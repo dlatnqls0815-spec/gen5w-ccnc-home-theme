@@ -1,5 +1,34 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test75 홈 전환 애니메이션(최신 공간감 감속 모션, 3인 분담, 차 설치·실차 Chrome 30/wanim 확인, 미커밋)
+
+- **Android 액티비티 레벨 전환(외부 앱·내비·물리 홈 키 → 테마 홈)**:
+  - 실차 덤프 확인(`mWindowAnimationScale=1.0`, `mTransitionWindowAnimationScale=1.0`). API 19 지원 보간기만 사용해 `res/anim/k8_home_enter.xml`(`zAdjustment="top"`, `scale 0.94→1.0` 240ms `decelerate_quint` + `alpha 0→1` 170ms `decelerate_cubic`)과 `res/anim/k8_home_exit.xml`(`scale 1.0→0.97` + `alpha 1→0.75` 240ms, 내비 GL SurfaceView 검은 깜빡임 방지) 작성.
+  - `res/values/styles.xml`(`K8HomeTheme` + `K8HomeWindowAnimation`, `windowBackground=@color/k8_home_bg`)을 `AndroidManifest.xml` `Launcher`에 적용(물리 HOME 키 `taskToFront` 대응).
+  - `HomeActivity.homeTransitionOptions()`(`ActivityOptions.makeCustomAnimation`)를 `NavBarService`(홈·메뉴·미디어: `startActivity` 먼저 호출 후 `endSession()`으로 순정 5W 하단바 1~2프레임 비침 제거), `CornerService`(호출 직후 `detach()`), `CustomKeyGuard.openCcncHome`에 적용. `resumeDeferredSync` 140→260ms로 창 전환과 동기화 분리.
+- **WebView 내부 전환(`assets/index.html`, Chrome 30 Mali GPU 전용 `translate3d`+`scale`+`opacity`)**:
+  - **상세/ccNC → 홈**: 나가는 `#view-detail`(pre-exit rect `position:fixed` 고정으로 `.in-detail` 해제 리플로우 0px)·`#view-ccnc` 축소·페이드(`scale .96, ty 14px`, 190ms) + `#detail-bottom-bar` 하강 페이드(150ms)와 동시에 `#view-home` 공간감 상승(`scale .975→1, ty 10px→0`, 260ms, `cubic-bezier(0.22, 1, 0.36, 1)`), `#home-pager`·`.wallpaper` 페이드.
+  - **앱스/대기 ↔ 홈(페이지 바 클릭·뒤로가기)**: `slideToDeckPage()`로 기존 rAF 연속 슬라이드(~235ms) 적용.
+  - **홈/덱 → 상세/ccNC**: 대칭 진입(`scale .975→1, ty 12px→0`, 200ms) + `#detail-bottom-bar` opacity-only 페이드(140ms, 좌표 불변).
+  - **안전장치**: 전환 중 `setMapLiveVisible(false)`로 네이티브 `stockMapPreview` 겹침 방지(`#home-map-snap`이 카드 안에서 함께 스케일) + 완료 후 rAF 복구, `perfNow()`로 `bar_guard`의 `Date.now()` 고정 대응, `wasBackgrounded`로 외부 복귀 이중 애니메이션 방지, `openHome()`/`#bb-home-btn`에서 `#cc-sheet` 정리, `syncUnderBar()`가 `.k8-exiting` 제외.
+- **검증**: `c30_check`(4개 HTML) 0곳, `legacy_clamp` 0, `bar_guard` 36개 화면 기준값 일치, Edge 전환·빠른 연타 중단(`Settings→Home→Music→Home`)·페이지 바 슬라이드 테스트 오류 0건. 산출: `deliverables/검수전/k8home-0.5.0-test75.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test75-USB.zip` (sha256 `bd53a36e…c24b88`). 정차 후 차 설치·확인 필요.
+
+## 0.5.0-test74 블루투스 앨범 표지 3인 분담 실차·코드 점검 및 수정 (2026-11-30, Antigravity 3-way, 차 설치·실차 확인, 미커밋)
+
+- **실차 ADB 곡 넘김 검증(test73, 19회)**: 18/19 정상 표시(나머지 1건은 폰 BIP가 파일 미생성). 스트리밍 로그에서 ① 순정 BIP가 매 곡 3.5초 뒤 같은 핸들 파일을 `O_TRUNC`로 한 번 더 받아 **매 곡 2회 중복 디코딩**되던 문제, ② 빠른 연속 넘김(A→B→C→D) 중 직전 다른 가수 핸들 파일이 새 곡에 임시로 잡힐 수 있는 경쟁 조건 확인.
+- **Java 파이프라인 수정(`BluetoothCoverArt.java`, `HomeActivity.java`, `NavBarService.java`, `CornerService.java`)**:
+  - `블루투스 오디오`(가수 없음) 임시 제목은 폴링·디스크 캐시 저장 없이 즉시 반환(첫 곡 표지 가로채기·캐시 오염 차단).
+  - 확정된 같은 경로·같은 크기 파일은 3.5초 뒤 순정 재다운로드 시 중복 디코딩·재전송 생략(실차 확인: 곡당 1회만 디코딩).
+  - `hasJpegEoi()`(마지막 16바이트 `FF D9` 확인, 초기 6초)로 BIP 전송 중 잘린 JPEG의 반쪽 회색 디코딩 방지.
+  - `pathArtist`(최근 16개 경로→가수) + `recentSkipKeys`(4개 링)으로 빠른 연속 넘김 시 다른 가수 직전 표지 훔침 차단.
+  - 넓은 `notBefore` 임시 파일이 이미 확정된 `recent`/`saved:` 표지를 덮지 못하게 차단, `HomeActivity`/`NavBarService` `notBefore` 5초 창은 복귀 직후 첫 곡 1회만 소비(`needWideCover`), 빈 제목(`"\n"`) 가드, `filledIn` 시 디스크 `save()`, `track.equals` 때 다른 화면이 찾은 `recent` 즉시 반영, `savedHash`에 `file.isFile()` 확인, `setSearching(true)`→`show("","")`·`changed(img)`→`setSearching(false)` 순서로 1프레임 깜빡임 제거, `NavBarService`→`media_sheet.html` `coverSearching` 연동.
+- **WebView UI 수정(`index.html`, `navbar.html`, `media_sheet.html`, `corners.html`)**:
+  - `index.html`: `.k8-shimmer.k8-inline`을 `position:absolute`로 고쳐 Chrome 30 `<button class="cc-k-art">` 안 쉬머 0px 축소 해결; `requestedCover` 디코딩 중 쉬머 유지 + BT·제목 가드; `#cc-sheet` SVG 그라데이션 ID(`ccRadioBgSheet`) 분리; `drawCover()` 0크기 가드.
+  - `navbar.html`: `requestedCoverUri` 토큰 가드로 빠른 넘김 중 지연 `onload`가 빈 이미지를 띄우는 경쟁 조건 차단, 디코딩 중 회색 칸 유지.
+  - `media_sheet.html`: 쉬머(`#art-skel`), `coverSearching()`, `onload`/`onerror` 및 토큰 가드 추가.
+  - `corners.html`: 재생 재개 시 `OFF_ICON` 잔류 제거, `.is-loading .off-icon` 숨김, `.thumb` `100vh→100rem`.
+- **검증(차 설치 `0.5.0-test74`)**: `c30_check`(4개 HTML 전부) 0곳, `legacy_clamp` 0, `bar_guard` 36화면 기준값 일치. 산출: `deliverables/검수전/k8home-0.5.0-test74.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test74-USB.zip` (sha256 `89e32f90…597a8`). 실차 내비 하단바·재생 시트(`media_sheet`)·블루투스 재생 화면 곡 넘김에서 표지 정상 표시 및 **곡당 1회 단일 디코딩**(`403~416ms`) 확인.
+
 ## 0.5.0-test73 실차 ADB 직접 검증 및 오류 수정 (2026-11-30, Antigravity, 차 설치·ADB 6종 전항목 통과, 미커밋)
 
 - **좌표 찍기 단추 `notext` 수정(`KeyHelper.java`, `NavBarService.java`, `navbar.html`)**:

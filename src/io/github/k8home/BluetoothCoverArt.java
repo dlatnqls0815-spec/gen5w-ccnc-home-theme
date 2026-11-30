@@ -68,6 +68,8 @@ final class BluetoothCoverArt {
     private static Handler saver;   // 저장은 한 줄로(먼저 맡긴 것이 먼저)
     /** 파일 버전(경로:크기:시각) → 인코딩한 그림. 세 화면이 같은 파일을 따로 인코딩하지 않게(랙 검토 2026-11-30). */
     private static final LinkedHashMap<String, String> encoded = new LinkedHashMap<String, String>(8, 0.75f, true);
+    /** 확정된 표지 파일 경로 → 가수: 빠른 연속 넘김(A→B→C→D) 때 다른 가수 곡의 직전 핸들 파일을 훔치지 않게(실차 2026-11-30). */
+    private static final LinkedHashMap<String, String> pathArtist = new LinkedHashMap<String, String>(24, 0.75f, true);
     /** 곡 → 저장한 그림의 해시: 같은 곡·같은 그림은 다시 쓰지 않는다. IO 잠금 안에서만. */
     private static final Map<String, Integer> savedHash = new java.util.HashMap<String, Integer>();
 
@@ -80,6 +82,11 @@ final class BluetoothCoverArt {
     private String shownImage = "";
     private volatile int generation;
     private String confirmedKey = "", confirmedImage = "";   // 마지막으로 곡과 확실히 맞춘 표지(빨리 넘겨 화면이 비어도 남음)
+    /** 최근 건너뛴 곡들의 파일 키(최대 4개): 빠른 연속 넘김에서 2~3곡 전 파일이 다시 잡히는 것을 막는다. */
+    private final java.util.ArrayDeque<String> recentSkipKeys = new java.util.ArrayDeque<String>();
+    private final Runnable stopSearching = new Runnable() {
+        @Override public void run() { setSearching(false); }
+    };
 
     BluetoothCoverArt(Context context, Listener listener) {
         this.listener = listener;
@@ -102,59 +109,79 @@ final class BluetoothCoverArt {
     /** notBefore: 이 시각(ms) 뒤에 생긴 표지도 받는다. 테마가 가려져 있는 동안 곡이 바뀌면 표지 파일이 4초보다 오래돼
      *  돌아왔을 때 못 찾았다(2026-11-27): 가려진 시각부터 찾게 한다. 0 이면 평소처럼 4초 안. */
     void setTrack(final String nextTrack, long notBefore) {
-        if (track.equals(nextTrack)) return;
+        if (track.equals(nextTrack)) {
+            // 다른 화면(하단바↔홈)이 같은 곡의 표지를 방금 찾아 recent 에 넣었으면 즉시 반영한다(2026-11-30).
+            if (!nextTrack.isEmpty() && shownImage.isEmpty()) {
+                String[] hit = recent.get(nextTrack);
+                if (hit != null) {
+                    confirmedKey = hit[0];
+                    confirmedImage = hit[1];
+                    show(hit[0], hit[1]);
+                }
+            }
+            return;
+        }
         final String previousTrack = track;
         track = nextTrack;
         final int request = ++generation;
         worker.removeCallbacksAndMessages(null);
-        if (nextTrack.isEmpty()) {
-            show("", "");
+        main.removeCallbacks(stopSearching);
+        // 소스만 블루투스로 바뀐 순간의 임시 제목(StockMedia.modeSource, 가수 없음)은 곡이 아니다: 폴링·캐시 저장하지 않고 바로 끝낸다.
+        final boolean placeholder = !nextTrack.isEmpty() && artist(nextTrack).isEmpty() && "블루투스 오디오".equals(title(nextTrack));
+        if (nextTrack.isEmpty() || placeholder) {
             setSearching(false);
+            show("", "");
             return;
         }
         final String previousKey = shownKey.isEmpty() || shownKey.startsWith("saved:") ? confirmedKey : shownKey;
         // 앞 곡 표지가 그 곡과 확실히 맞춘 것일 때만 같은 앨범 임시 표지로 쓴다.
         final String previousImage = !shownImage.isEmpty() && shownImage.equals(confirmedImage) ? confirmedImage : "";
-        final boolean filledIn = !shownImage.isEmpty() && shownImage.equals(confirmedImage) && title(previousTrack).equals(title(nextTrack))
-            && artist(previousTrack).isEmpty();   // 3. 가수만 나중에 옴: 같은 곡
+        final boolean sameTitleFill = title(previousTrack).equals(title(nextTrack)) && artist(previousTrack).isEmpty();
+        final boolean filledIn = !shownImage.isEmpty() && shownImage.equals(confirmedImage) && sameTitleFill;   // 3. 가수만 나중에 옴: 같은 곡
         final boolean sameArtist = !artist(nextTrack).isEmpty() && artist(nextTrack).equals(artist(previousTrack));
         final String[] hit = recent.get(nextTrack);
         boolean confirmedNow = false;
         if (filledIn) {
             remember(nextTrack, shownKey, shownImage);
+            save(nextTrack, shownImage);   // 가수까지 채워진 완전한 키도 디스크 캐시에 저장
             confirmedKey = shownKey;
             confirmedImage = shownImage;
             confirmedNow = true;
+            setSearching(false);
         } else if (hit != null) {
             confirmedKey = hit[0];
             confirmedImage = hit[1];
             show(hit[0], hit[1]);   // 5. 보여 주고 아래에서 새 파일은 계속 본다
             confirmedNow = true;
         } else {
+            // 로딩 표시를 먼저 켜고 표지를 지워야 기본 아이콘이 1프레임 깜빡이지 않는다(2026-11-30).
+            setSearching(true);
             show("", "");
-        }
-        // 3. 가수만 채워짐·5. 기억한 표지는 바로 보이므로 로딩 표시 없음
-        // 소스만 블루투스로 바뀐 순간의 임시 제목(StockMedia.modeSource, 가수 없음)은 곡이 아니다
-        final boolean placeholder = artist(nextTrack).isEmpty() && "블루투스 오디오".equals(title(nextTrack));
-        setSearching(shownImage.isEmpty() && !placeholder);
-        if (shownImage.isEmpty() && !placeholder) {
-            main.postDelayed(new Runnable() {
-                @Override public void run() { if (generation == request) setSearching(false); }
-            }, SEARCHING_MS);
+            main.postDelayed(stopSearching, SEARCHING_MS);
         }
         final boolean startConfirmed = confirmedNow;
-        // 앞 곡 파일은 이 곡 표지로 잡지 않는다(3 의 경우는 앞 곡 파일이 곧 이 곡 파일이라 예외).
-        final String skipKey = filledIn ? "" : previousKey;
-        final String skipKey2 = filledIn ? "" : confirmedKey;
+        // 앞 곡 파일은 이 곡 표지로 잡지 않는다(3 의 경우는 앞 곡 파일이 곧 이 곡 파일이라 예외). 최근 4곡 키를 기억.
+        if (!filledIn && !sameTitleFill) {
+            addSkipKey(previousKey);
+            addSkipKey(confirmedKey);
+        }
+        final Set<String> skipKeys = filledIn || sameTitleFill
+            ? java.util.Collections.<String>emptySet()
+            : new HashSet<String>(recentSkipKeys);
+        final String trackArtist = artist(nextTrack);
         final long now = System.currentTimeMillis();
         final long earliest = notBefore > 0 ? Math.min(notBefore, now - 4000) : now - 4000;
         final long startedAt = SystemClock.elapsedRealtime();
         final String startShown = shownKey;
+        final String initPath = startConfirmed ? pathFromKey(startShown) : "";
+        final long initSize = startConfirmed ? sizeFromKey(startShown) : -1;
         worker.post(new Runnable() {
             private boolean confirmed = startConfirmed, triedSaved;
             private String pendingKey = "";
             // 이 곡 반복이 보낸(보낼) 표지 키. 공유 shownKey 를 일꾼에서 쓰면 곡이 바뀐 직후 지난 반복이 새 곡 값을 덮었다(검토 2026-11-30).
             private String mine = startShown;
+            private String confirmedPath = initPath;
+            private long confirmedSize = initSize;
             private boolean provisional;   // 넓게 찾아 임시로 띄운 표지(확정 아님): 진짜 표지를 계속 기다린다
             private final Set<String> bad = new HashSet<String>();
 
@@ -167,26 +194,48 @@ final class BluetoothCoverArt {
                 }
                 String image = "", key = "";
                 boolean real = false;
-                File cover = newestCover(earliest, skipKey, skipKey2, bad);
+                File cover = newestCover(earliest, now, trackArtist, skipKeys, bad);
                 if (cover == null) pendingKey = "";
                 else {
                     String seen = key(cover);
-                    if (!seen.equals(pendingKey)) {
+                    // 순정 BIP 는 약 3.5초 뒤 같은 핸들 파일을 그대로 다시 내려받는다(실차 2026-11-30):
+                    // 이미 확정한 같은 경로·같은 크기면 중복 디코딩·재전송을 건너뛴다.
+                    boolean sameConfirmedFile = confirmed && !provisional && !confirmedPath.isEmpty()
+                        && cover.getPath().equals(confirmedPath) && cover.length() == confirmedSize;
+                    if (sameConfirmedFile) {
+                        mine = seen;
+                        pendingKey = "";
+                    } else if (!seen.equals(pendingKey)) {
                         pendingKey = seen;   // 1. 처음 본 버전: 다음 번에도 그대로면 읽는다
                     } else if (!seen.equals(mine)) {
-                        image = encodeShared(cover, seen);
-                        if (image.isEmpty() || !key(cover).equals(seen)) {
-                            // 읽는 사이 바뀌었으면 다음에 다시, 그대로인데 못 읽었으면 깨진 파일
-                            if (key(cover).equals(seen)) { bad.add(seen); Log.w(TAG, "bad cover " + seen); }
+                        // 전송 중 끊긴 JPEG(EOI FF D9 없음)가 반쪽 회색 그림으로 디코딩되는 것을 방지(초기 6초).
+                        if (elapsed < 6000 && !hasJpegEoi(cover)) {
                             pendingKey = "";
-                            image = "";
-                        }
-                        else {
-                            key = seen;
-                            // 하단바가 막 떴을 때처럼 넓게(1분 넘게 전부터) 찾은 경우, 곡이 바뀌기 전 파일은 앞 곡 표지일 수 있다:
-                            // 보여만 주고 이 곡 표지로 저장하지 않는다(검수).
-                            real = !(now - earliest > 60000 && cover.lastModified() < now - 4000);
-                            provisional = !real;
+                        } else {
+                            image = encodeShared(cover, seen);
+                            if (image.isEmpty() || !key(cover).equals(seen)) {
+                                // 읽는 사이 바뀌었으면 다음에 다시, 그대로인데 못 읽었으면 깨진 파일
+                                if (key(cover).equals(seen)) { bad.add(seen); Log.w(TAG, "bad cover " + seen); }
+                                pendingKey = "";
+                                image = "";
+                            } else {
+                                key = seen;
+                                // 하단바가 막 떴을 때처럼 넓게(1분 넘게 전부터) 찾은 경우, 곡이 바뀌기 전 파일은 앞 곡 표지일 수 있다:
+                                // 보여만 주고 이 곡 표지로 저장하지 않는다(검수). 이미 확정 표지가 있으면 임시 파일로 덮지 않는다.
+                                real = !(now - earliest > 60000 && cover.lastModified() < now - 4000);
+                                if (!real && confirmed) {
+                                    image = "";
+                                    key = "";
+                                    mine = seen;
+                                } else {
+                                    provisional = !real;
+                                    if (real) {
+                                        confirmedPath = cover.getPath();
+                                        confirmedSize = cover.length();
+                                        rememberPathArtist(confirmedPath, trackArtist);
+                                    }
+                                }
+                            }
                         }
                     } else if (!provisional) {
                         confirmed = true;
@@ -233,8 +282,68 @@ final class BluetoothCoverArt {
     }
 
     void close() {
+        main.removeCallbacks(stopSearching);
         setTrack("");
         thread.quitSafely();
+    }
+
+    private void addSkipKey(String k) {
+        if (k == null || k.isEmpty() || k.startsWith("saved:") || "provisional".equals(k)) return;
+        recentSkipKeys.remove(k);
+        recentSkipKeys.addLast(k);
+        while (recentSkipKeys.size() > 4) recentSkipKeys.removeFirst();
+    }
+
+    private static String pathFromKey(String k) {
+        if (k == null || k.startsWith("saved:")) return "";
+        int first = k.indexOf(':');
+        return first > 0 ? k.substring(0, first) : "";
+    }
+
+    private static long sizeFromKey(String k) {
+        if (k == null || k.startsWith("saved:")) return -1;
+        int first = k.indexOf(':');
+        int second = first > 0 ? k.indexOf(':', first + 1) : -1;
+        if (second <= first + 1) return -1;
+        try { return Long.parseLong(k.substring(first + 1, second)); } catch (NumberFormatException ignored) { return -1; }
+    }
+
+    private static void rememberPathArtist(String path, String artist) {
+        if (path == null || path.isEmpty() || artist == null || artist.isEmpty()) return;
+        synchronized (pathArtist) {
+            pathArtist.put(path, artist);
+            Iterator<Map.Entry<String, String>> it = pathArtist.entrySet().iterator();
+            while (pathArtist.size() > 16 && it.hasNext()) { it.next(); it.remove(); }
+        }
+    }
+
+    private static String artistForPath(String path) {
+        synchronized (pathArtist) {
+            String a = pathArtist.get(path);
+            return a == null ? "" : a;
+        }
+    }
+
+    /** JPEG 파일 끝(마지막 16바이트 안)에 EOI(FF D9) 마커가 있는지 확인. */
+    private static boolean hasJpegEoi(File file) {
+        long len = file.length();
+        if (len < 4) return false;
+        java.io.RandomAccessFile raf = null;
+        try {
+            raf = new java.io.RandomAccessFile(file, "r");
+            int tail = (int) Math.min(16, len);
+            raf.seek(len - tail);
+            byte[] buf = new byte[tail];
+            int read = raf.read(buf);
+            for (int i = read - 2; i >= 0; i--) {
+                if ((buf[i] & 0xff) == 0xff && (buf[i + 1] & 0xff) == 0xd9) return true;
+            }
+            return false;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            try { if (raf != null) raf.close(); } catch (Exception ignored) { }
+        }
     }
 
     private void setSearching(boolean on) {
@@ -245,10 +354,15 @@ final class BluetoothCoverArt {
 
     private void show(String key, String image) {
         shownKey = key;
-        if (!image.isEmpty()) setSearching(false);
-        if (image.equals(shownImage)) return;
-        shownImage = image;
-        listener.changed(image);
+        if (!image.equals(shownImage)) {
+            shownImage = image;
+            listener.changed(image);
+        }
+        // 새 표지를 먼저 넘긴 뒤 searching 을 꺼야 기본 아이콘이 중간에 깜빡이지 않는다(2026-11-30).
+        if (!image.isEmpty()) {
+            main.removeCallbacks(stopSearching);
+            setSearching(false);
+        }
     }
 
     private static String title(String track) {
@@ -360,11 +474,11 @@ final class BluetoothCoverArt {
             @Override public void run() {
                 synchronized (IO) {
                     try {
-                        Integer before = savedHash.get(track);
-                        if (before != null && before == image.hashCode()) return;   // 같은 곡·같은 그림(다른 화면이 이미 씀)
                         File savedDir = savedDir();
                         if (!savedDir.isDirectory() && !savedDir.mkdirs()) return;
                         File file = savedFile(track), temp = new File(savedDir, file.getName() + ".tmp");
+                        Integer before = savedHash.get(track);
+                        if (before != null && before == image.hashCode() && file.isFile()) return;   // 같은 곡·같은 그림이 디스크에 이미 있음
                         FileOutputStream out = new FileOutputStream(temp);
                         try {
                             out.write(Base64.decode(image.substring(PREFIX.length()), Base64.NO_WRAP));
@@ -394,7 +508,7 @@ final class BluetoothCoverArt {
         });
     }
 
-    private static File newestCover(long earliest, String skipKey, String skipKey2, Set<String> bad) {
+    private static File newestCover(long earliest, long trackSetWall, String trackArtist, Set<String> skipKeys, Set<String> bad) {
         File newest = null;
         for (File directory : DIRECTORIES) {
             File[] files = directory.listFiles();
@@ -405,7 +519,13 @@ final class BluetoothCoverArt {
                     && file.canRead() && modified >= earliest
                     && (newest == null || modified > newest.lastModified())) {
                     String k = key(file);
-                    if (!k.equals(skipKey) && !k.equals(skipKey2) && !bad.contains(k)) newest = file;
+                    if (skipKeys.contains(k) || bad.contains(k)) continue;
+                    // 직전 다른 가수 곡이 확정했던 핸들 파일이 새 곡 도착 이전 시각이면 빠른 연타 중 훔치지 않는다(실차 2026-11-30).
+                    if (trackArtist != null && !trackArtist.isEmpty() && modified < trackSetWall - 1000) {
+                        String owner = artistForPath(file.getPath());
+                        if (!owner.isEmpty() && !owner.equals(trackArtist)) continue;
+                    }
+                    newest = file;
                 }
             }
         }
@@ -424,20 +544,21 @@ final class BluetoothCoverArt {
         // 화면에 그리는 크기(최대 약 384px)로 줄여 보낸다: 차 WebView 가 처음 그릴 때 그림을 푸는 데 96ms 걸렸다(2026-11-27).
         Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
         if (decoded == null) return "";
-        int big = Math.max(decoded.getWidth(), decoded.getHeight());
         Bitmap bitmap = decoded;
-        if (big > 384) {
-            float k = 384f / big;
-            bitmap = Bitmap.createScaledBitmap(decoded, Math.max(1, Math.round(decoded.getWidth() * k)),
-                Math.max(1, Math.round(decoded.getHeight() * k)), true);
-            if (bitmap != decoded) decoded.recycle();
-        }
         try {
+            int big = Math.max(decoded.getWidth(), decoded.getHeight());
+            if (big > 384) {
+                float k = 384f / big;
+                bitmap = Bitmap.createScaledBitmap(decoded, Math.max(1, Math.round(decoded.getWidth() * k)),
+                    Math.max(1, Math.round(decoded.getHeight() * k)), true);
+                if (bitmap != decoded) { decoded.recycle(); decoded = null; }
+            }
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)) return "";
             return PREFIX + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
         } finally {
-            bitmap.recycle();
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            if (decoded != null && !decoded.isRecycled()) decoded.recycle();
         }
     }
 }

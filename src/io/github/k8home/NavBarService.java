@@ -114,7 +114,7 @@ public final class NavBarService extends Service {
     private int pickToken;   // 떼었다 붙일 때마다 올림: 늦게 온 화면 확인 결과를 버린다
     /** 도우미가 순정 단추 글자를 못 읽는 차면(GL) 이번 세션은 화면 구조를 다시 읽지 않고 예전처럼 하단바를 잠깐 내린다. */
     private boolean pickUnsupported;
-    private boolean cancelPending;
+    private boolean cancelPending, needWideCover;
     private StockMedia media = StockMedia.EMPTY;
     private long entryDeadline, resumeAfter, sessionStartedAt;
     private StockRoute route;
@@ -165,9 +165,14 @@ public final class NavBarService extends Service {
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            // 하단바가 뜬 직후 받은 곡은 하단바가 뜨기 전에 시작됐을 수 있다: 10분 안 표지 파일도 찾는다(전엔 4초 안만 봐 표지가 안 떴다).
-            long notBefore = SystemClock.elapsedRealtime() - sessionStartedAt < 5000 ? System.currentTimeMillis() - 600000 : 0;
-            coverArt.setTrack("bt".equals(media.source) ? media.title + "\n" + media.artist : "", notBefore);
+            // 하단바가 뜬 직후 첫 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(그 뒤 수동 넘김에는 4초 기본 창).
+            String btTrack = "bt".equals(media.source) && !media.title.isEmpty() ? media.title + "\n" + media.artist : "";
+            long notBefore = 0;
+            if (!btTrack.isEmpty() && needWideCover) {
+                needWideCover = false;
+                if (SystemClock.elapsedRealtime() - sessionStartedAt < 5000) notBefore = System.currentTimeMillis() - 600000;
+            }
+            coverArt.setTrack(btTrack, notBefore);
             pushMedia();
         }
     };
@@ -233,6 +238,7 @@ public final class NavBarService extends Service {
             @Override public void searching(boolean on) {
                 coverSearching = on;
                 if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.coverSearching(" + on + ")", null);
+                if (sheet != null && sheetReady) sheet.evaluateJavascript("window.K8Sheet && window.K8Sheet.coverSearching && window.K8Sheet.coverSearching(" + on + ")", null);
             }
         });
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -255,7 +261,7 @@ public final class NavBarService extends Service {
         }
         if (web == null) buildBar();
         sessionEnded = false;
-        if (!sessionActive) sessionStartedAt = SystemClock.elapsedRealtime();
+        if (!sessionActive) { sessionStartedAt = SystemClock.elapsedRealtime(); needWideCover = true; }
         sessionActive = true;
         searchSuspended = searching;
         searchSince = SystemClock.elapsedRealtime();
@@ -469,13 +475,17 @@ public final class NavBarService extends Service {
             return;
         }
         if ("home".equals(action) || "menu".equals(action)) {
-            endSession();
+            // 홈 전환 애니메이션이 시작된 뒤 하단바를 떼야 순정 5W 하단바가 1~2프레임 비치지 않는다(2026-11-30).
+            sessionEnded = true;
+            sessionActive = false;
             try {
-                startActivity(new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(HomeActivity.EXTRA_OPEN_APPS, "menu".equals(action)));
+                Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(HomeActivity.EXTRA_OPEN_APPS, "menu".equals(action));
+                startActivity(go, HomeActivity.homeTransitionOptions(this));
             } catch (RuntimeException failure) {
                 Log.w(TAG, "Theme home unavailable", failure);
             }
+            endSession();
         } else if ("back".equals(action)) {
             if (pickUntil != 0) showPick("");
             // 뒤로가기 버튼으로 하단바 세션을 종료(숨김)하지 않고 유지한다.
@@ -535,16 +545,19 @@ public final class NavBarService extends Service {
 
     /** Opens the theme media screen for the source that is playing. Falls back to the stock player. */
     private void openThemeMedia() {
-        endSession();
+        sessionEnded = true;
+        sessionActive = false;
         boolean opened = false;
         try {
-            startActivity(new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(HomeActivity.EXTRA_OPEN_MEDIA, true)
-                .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_SOURCE, media.source));
+                .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_SOURCE, media.source);
+            startActivity(go, HomeActivity.homeTransitionOptions(this));
             opened = true;
         } catch (RuntimeException failure) {
             Log.w(TAG, "Theme media screen unavailable", failure);
         }
+        endSession();
         if (!opened && !StockApps.openPlayer(this, media.source)) toast("미디어 화면을 열 수 없습니다.");
     }
 
@@ -679,6 +692,7 @@ public final class NavBarService extends Service {
         sheet.evaluateJavascript("window.K8Sheet.media(" + quote(media.title) + "," + quote(media.artist) + ","
             + Boolean.TRUE.equals(media.playing) + "," + media.position + "," + media.duration + ","
             + quote(media.source) + "," + quote(device) + "," + quote(sheetAlbum) + ")"
+            + ";window.K8Sheet.coverSearching(" + coverSearching + ")"
             + (coverImage.equals(sheetCover) ? "" : ";window.K8Sheet.cover(" + quote(coverImage) + ")"), null);   // 표지는 바뀔 때만
         sheetCover = coverImage;
     }

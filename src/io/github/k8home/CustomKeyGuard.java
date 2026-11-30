@@ -203,7 +203,7 @@ final class CustomKeyGuard {
             Intent intent = new Intent(app, com.android.launcher3.view.Launcher.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 .putExtra(HomeActivity.EXTRA_OPEN_APPS, false);
-            app.startActivity(intent);
+            app.startActivity(intent, HomeActivity.homeTransitionOptions(app));
             Log.i(TAG, "open ccNC theme home");
         } catch (RuntimeException failure) {
             Log.w(TAG, "openCcncHome failed", failure);

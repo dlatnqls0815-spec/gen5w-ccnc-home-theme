@@ -107,7 +107,7 @@ public final class CornerService extends Service {
             if (next == media) return;
             media = next;
             // 모서리 버튼이 꺼져 있으면 표지를 찾지 않는다(보일 곳이 없음)
-            coverArt.setTrack("bt".equals(media.source) && mediaBox != null ? media.title + "\n" + media.artist : "");
+            coverArt.setTrack("bt".equals(media.source) && !media.title.isEmpty() && mediaBox != null ? media.title + "\n" + media.artist : "");
             pushMedia();
         }
     };
@@ -255,8 +255,10 @@ public final class CornerService extends Service {
 
     private void openTheme(boolean apps, boolean mediaPage) {
         try {
-            startActivity(new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(HomeActivity.EXTRA_OPEN_APPS, apps).putExtra(HomeActivity.EXTRA_OPEN_MEDIA, mediaPage));
+            Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(HomeActivity.EXTRA_OPEN_APPS, apps).putExtra(HomeActivity.EXTRA_OPEN_MEDIA, mediaPage);
+            startActivity(go, HomeActivity.homeTransitionOptions(this));
+            detach();
         } catch (RuntimeException failure) {
             Log.w(TAG, "Theme home unavailable", failure);
         }

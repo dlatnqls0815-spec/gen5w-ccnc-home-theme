@@ -541,11 +541,12 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   var progressFill = document.getElementById('bb-media-progress-fill');
   var mediaPos = 0, mediaDur = 0, progressTimer = 0;
   // 앨범 그림이 있으면 그림, 없으면 기본 그림. 재생/정지 아이콘은 그리지 않는다.
-  var coverSearching = false, loadingShown = false;
+  var coverSearching = false, loadingShown = false, requestedCoverUri = '';
   function refreshCover() {
     var hasCover = !cover.hidden;
     setHidden(document.getElementById('bb-media-default'), hasCover);
-    var loading = coverSearching && !hasCover && songKnown;
+    // 디코딩 중(requestedCoverUri 있음)에도 회색 칸을 유지해 기본 아이콘 깜빡임을 막는다(2026-11-30).
+    var loading = (coverSearching || !!requestedCoverUri) && !hasCover && songKnown;
     if (loading !== loadingShown) {
       loadingShown = loading;
       document.getElementById('bb-media-btn').classList.toggle('is-loading', loading);
@@ -561,9 +562,20 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     mediaPos = Math.min(mediaDur, mediaPos + 1000);
     setProgress();
   }
-  cover.onload = function () { cover.hidden = false; refreshCover(); };
+  // 빠른 넘김 중 지연된 onload가 빈 src 이미지를 다시 보이게 만드는 경쟁 조건을 requestedCoverUri로 차단.
+  cover.onload = function () {
+    if (!requestedCoverUri || cover.getAttribute('src') !== requestedCoverUri) return;
+    requestedCoverUri = '';
+    cover.hidden = false;
+    refreshCover();
+  };
   // 못 읽은 그림은 src 도 지운다: 남겨 두면 다시 붙을 때 같은 표지가 와도 다시 읽지 않았다(2026-11-30).
-  cover.onerror = function () { cover.hidden = true; cover.removeAttribute('src'); refreshCover(); };
+  cover.onerror = function () {
+    requestedCoverUri = '';
+    cover.hidden = true;
+    cover.removeAttribute('src');
+    refreshCover();
+  };
 
   window.K8NavBarView = {
     media: function (title, artist, playing, position, duration) {
@@ -623,8 +635,17 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     },
     cover: function (uri) {
       if (uri && /^data:image\/jpeg;base64,/.test(uri)) {
-        if (cover.getAttribute('src') !== uri) cover.src = uri;
+        if (cover.getAttribute('src') === uri && cover.complete && cover.naturalWidth > 0) {
+          requestedCoverUri = '';
+          cover.hidden = false;
+          refreshCover();
+        } else {
+          requestedCoverUri = uri;
+          if (cover.getAttribute('src') !== uri) cover.src = uri;
+          refreshCover();
+        }
       } else {
+        requestedCoverUri = '';
         cover.hidden = true;
         cover.removeAttribute('src');
         refreshCover();

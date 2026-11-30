@@ -191,9 +191,14 @@ public class HomeActivity extends Activity {
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            // 돌아온 뒤 5초 안의 곡 바뀜은 가려진 동안 바뀐 것일 수 있다: 가려진 시각 뒤 표지도 찾는다.
-            long notBefore = SystemClock.elapsedRealtime() - startedAt < 5000 && stoppedAtWall > 0 ? stoppedAtWall - 2000 : 0;
-            coverArt.setTrack("bt".equals(media.source) ? media.title + "\n" + media.artist : "", notBefore);
+            // 돌아온 직후 첫 곡 동기화 1회만 가려진 시각 뒤 표지까지 찾는다(그 뒤 수동 곡 넘김에 5초 동안 넓게 잡히지 않게).
+            String btTrack = "bt".equals(media.source) && !media.title.isEmpty() ? media.title + "\n" + media.artist : "";
+            long notBefore = 0;
+            if (!btTrack.isEmpty() && needWideCover) {
+                needWideCover = false;
+                if (SystemClock.elapsedRealtime() - startedAt < 5000 && stoppedAtWall > 0) notBefore = stoppedAtWall - 2000;
+            }
+            coverArt.setTrack(btTrack, notBefore);
             if ("nature".equals(media.source) && pendingNatureIndex >= 0) {
                 int idx = pendingNatureIndex;
                 pendingNatureIndex = -1;
@@ -212,7 +217,7 @@ public class HomeActivity extends Activity {
         @Override public void run() { syncMedia(); }
     };
 
-    private boolean relaunching;
+    private boolean relaunching, needWideCover;
     private long startedAt, stoppedAtWall;
 
     @Override public void onCreate(Bundle state) {
@@ -392,6 +397,7 @@ public class HomeActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         startedAt = SystemClock.elapsedRealtime();
+        needWideCover = true;
         getSharedPreferences("projection", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(projectionListener);
         PopupGuardService.start(this); // 테마가 닫혀 있어도 곡이 바뀌면 순정 곡 팝업을 닫는다
         IntentFilter filter = new IntentFilter();
@@ -467,9 +473,9 @@ public class HomeActivity extends Activity {
         if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
         syncProjection();
         if (media.source.isEmpty()) syncVehicle();   // 테마가 다시 켜진 뒤 소스를 모르면(자연의 소리는 바뀔 때만 알림) 순정 모드를 읽는다
-        // 홈 복귀 첫 프레임 직후에 설정·저장장소 동기화를 실행해 복귀 600ms 프리징을 줄인다(실차 2026-11-27).
+        // 홈 복귀 창 애니메이션(240ms) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다(2026-11-30).
         uiHandler.removeCallbacks(resumeDeferredSync);
-        uiHandler.postDelayed(resumeDeferredSync, 140);
+        uiHandler.postDelayed(resumeDeferredSync, 260);
         stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
         splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
         uiHandler.removeCallbacks(rendererWatch);
@@ -530,6 +536,24 @@ public class HomeActivity extends Activity {
         // 곡 정보·표지는 비우지 않는다: 돌아오면 onStart 의 StockMedia.REQUEST 로 순정이 지금 곡을 다시 보낸다.
         // 전엔 비웠다가 같은 곡을 다시 받아 홈 전체를 다시 그려 내비에서 돌아올 때 멈칫했다(2026-11-27 차 측정).
         super.onStop();
+    }
+
+    private static int homeEnterAnimId = -1, homeExitAnimId = -1;
+
+    /** 외부 앱(내비·순정 화면·즐겨찾기)에서 테마 홈으로 돌아올 때의 부드러운 GPU 창 전환 옵션(API 19). */
+    static Bundle homeTransitionOptions(Context context) {
+        if (context == null) return null;
+        try {
+            if (homeEnterAnimId < 0) {
+                String pkg = context.getPackageName();
+                homeEnterAnimId = context.getResources().getIdentifier("k8_home_enter", "anim", pkg);
+                homeExitAnimId = context.getResources().getIdentifier("k8_home_exit", "anim", pkg);
+            }
+            if (homeEnterAnimId != 0 && homeExitAnimId != 0) {
+                return android.app.ActivityOptions.makeCustomAnimation(context, homeEnterAnimId, homeExitAnimId).toBundle();
+            }
+        } catch (RuntimeException ignored) { }
+        return null;
     }
 
     private static String javascriptString(String value) {

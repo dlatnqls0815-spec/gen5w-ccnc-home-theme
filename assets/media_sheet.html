@@ -28,7 +28,15 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
 #line { position: absolute; left: 159px; top: 528px; width: 1085px; height: 3px; background: #4d4d4d; }
 #line span { position: absolute; left: 0; top: 0; height: 3px; background: #c9a25a; }
 #art { position: absolute; left: 1390px; top: 106px; width: 435px; height: 435px; background: #1a1a1a; overflow: hidden; }
-#art img { display: block; width: 100%; height: 100%; }
+#art img { position: relative; z-index: 1; display: block; width: 100%; height: 100%; }
+#art-skel { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; background: #262c33; pointer-events: none; z-index: 2; }
+#art-skel:after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 60%;
+  background: -webkit-linear-gradient(left, rgba(255,255,255,0), rgba(255,255,255,.09), rgba(255,255,255,0));
+  background: linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,.09), rgba(255,255,255,0));
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: sheet-sweep 1.4s ease-in-out infinite; animation: sheet-sweep 1.4s ease-in-out infinite; }
+@-webkit-keyframes sheet-sweep { from { -webkit-transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(270%,0,0); } }
+@keyframes sheet-sweep { from { -webkit-transform: translate3d(-100%,0,0); transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(270%,0,0); transform: translate3d(270%,0,0); } }
 </style>
 </head>
 <body>
@@ -45,7 +53,7 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   <span id="line"><span id="played" style="width:0"></span></span>
   <span class="p" id="cur" style="left:159px;top:538px;font-size:22px;color:#b9b9bd"></span>
   <span class="p" id="dur" style="left:1144px;top:538px;width:100px;text-align:right;font-size:22px;color:#b9b9bd"></span>
-  <span id="art"><img id="cover" alt="" hidden></span>
+  <span id="art"><img id="cover" alt="" hidden><span id="art-skel" hidden></span></span>
 </div></div>
 <script>
 (function () {
@@ -106,9 +114,28 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
     };
   });
   setInterval(function () { if (playing && dur > 0) { pos += 1000; progress(); } }, 1000);
+  var coverImg = document.getElementById('cover'), artSkel = document.getElementById('art-skel');
+  var sheetSearching = false, sheetKnown = false, requestedSheetCover = '';
+  function refreshSheetArt() {
+    var hasCover = !coverImg.hidden;
+    artSkel.hidden = !((sheetSearching || !!requestedSheetCover) && !hasCover && sheetKnown);
+  }
+  coverImg.onload = function () {
+    if (!requestedSheetCover || coverImg.getAttribute('src') !== requestedSheetCover) return;
+    requestedSheetCover = '';
+    coverImg.hidden = false;
+    refreshSheetArt();
+  };
+  coverImg.onerror = function () {
+    requestedSheetCover = '';
+    coverImg.hidden = true;
+    coverImg.removeAttribute('src');
+    refreshSheetArt();
+  };
   window.K8Sheet = {
     media: function (title, artist, isPlaying, position, duration, source, device, album) {
       document.getElementById('album').textContent = album || '앨범 정보 없음';
+      sheetKnown = !!title;
       playing = isPlaying === true;
       pos = position > 0 ? position : 0;
       dur = duration > 0 ? duration : 0;
@@ -118,11 +145,28 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       document.getElementById('device').textContent = source === 'usb' ? 'USB' : (device || '블루투스 기기');
       document.getElementById('toggle').innerHTML = playing ? PAUSE : PLAY;
       progress();
+      refreshSheetArt();
+    },
+    coverSearching: function (on) {
+      sheetSearching = on === true;
+      refreshSheetArt();
     },
     cover: function (uri) {
-      var img = document.getElementById('cover');
-      if (uri && /^data:image\/jpeg;base64,/.test(uri)) { if (img.getAttribute('src') !== uri) img.src = uri; img.hidden = false; }
-      else { img.hidden = true; img.removeAttribute('src'); }
+      if (uri && /^data:image\/jpeg;base64,/.test(uri)) {
+        if (coverImg.getAttribute('src') === uri && coverImg.complete && coverImg.naturalWidth > 0) {
+          requestedSheetCover = '';
+          coverImg.hidden = false;
+        } else {
+          requestedSheetCover = uri;
+          coverImg.hidden = true;
+          if (coverImg.getAttribute('src') !== uri) coverImg.src = uri;
+        }
+      } else {
+        requestedSheetCover = '';
+        coverImg.hidden = true;
+        coverImg.removeAttribute('src');
+      }
+      refreshSheetArt();
     },
     close: close
   };

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.k8home"
-    android:versionCode="134"
-    android:versionName="0.5.0-test73">
+    android:versionCode="136"
+    android:versionName="0.5.0-test75">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -23,6 +23,7 @@
         <!-- 순정 라디오·자연의 소리는 앞 화면 클래스가 순정 홈(com.android.launcher3.view.Launcher)이면 오른쪽 팝업을 띄우지 않는다.
              테마 화면을 그 이름으로 둔다(별칭으로 열면 앞 화면 이름이 별칭이 되므로 모든 실행 경로는 진짜 이름을 쓴다). .HomeActivity 는 예전 바로가기용 별칭. -->
         <activity android:name="com.android.launcher3.view.Launcher" android:exported="true" android:launchMode="singleTask"
+            android:theme="@style/K8HomeTheme"
             android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

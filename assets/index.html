@@ -32,7 +32,82 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .wallpaper {
   position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   pointer-events: none; z-index: 0; overflow: hidden;
-  transition: opacity .25s ease;
+  -webkit-transition: opacity .26s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity .26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* 2026-11-30: 홈 복귀·진입 전환 애니메이션(Chrome 30 GPU 전용: translate3d + scale + opacity, 상단바·하단바 좌표 불변) */
+@-webkit-keyframes k8-home-return {
+  0%   { opacity: .01; -webkit-transform: translate3d(0, 10px, 0) scale(.975); }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes k8-home-return {
+  0%   { opacity: .01; -webkit-transform: translate3d(0, 10px, 0) scale(.975); transform: translate3d(0, 10px, 0) scale(.975); }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0) scale(1); transform: translate3d(0, 0, 0) scale(1); }
+}
+@-webkit-keyframes k8-exit-to-home {
+  0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0) scale(1); }
+  100% { opacity: 0; -webkit-transform: translate3d(0, 14px, 0) scale(.96); }
+}
+@keyframes k8-exit-to-home {
+  0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0) scale(1); transform: translate3d(0, 0, 0) scale(1); }
+  100% { opacity: 0; -webkit-transform: translate3d(0, 14px, 0) scale(.96); transform: translate3d(0, 14px, 0) scale(.96); }
+}
+@-webkit-keyframes k8-bar-exit {
+  0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; -webkit-transform: translate3d(0, 10px, 0); }
+}
+@keyframes k8-bar-exit {
+  0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; -webkit-transform: translate3d(0, 10px, 0); transform: translate3d(0, 10px, 0); }
+}
+@-webkit-keyframes k8-detail-enter {
+  0%   { opacity: .01; -webkit-transform: translate3d(0, 12px, 0) scale(.975); }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes k8-detail-enter {
+  0%   { opacity: .01; -webkit-transform: translate3d(0, 12px, 0) scale(.975); transform: translate3d(0, 12px, 0) scale(.975); }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0) scale(1); transform: translate3d(0, 0, 0) scale(1); }
+}
+@-webkit-keyframes k8-fade-in {
+  0%   { opacity: .01; }
+  100% { opacity: 1; }
+}
+@keyframes k8-fade-in {
+  0%   { opacity: .01; }
+  100% { opacity: 1; }
+}
+.k8-anim-home-return {
+  -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: k8-home-return .26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: k8-home-return .26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.k8-anim-exit-home {
+  pointer-events: none !important; z-index: 8;
+  -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: k8-exit-to-home .19s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  animation: k8-exit-to-home .19s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+}
+.k8-anim-bar-exit {
+  pointer-events: none !important;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: k8-bar-exit .15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  animation: k8-bar-exit .15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+}
+.k8-anim-detail-enter {
+  -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: k8-detail-enter .20s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: k8-detail-enter .20s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.k8-anim-pager-in {
+  -webkit-animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) .05s both;
+  animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) .05s both;
+}
+.k8-anim-bar-in {
+  -webkit-animation: k8-fade-in .14s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: k8-fade-in .14s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .wallpaper canvas { width: 100%; height: 100%; display: block; }
 .shell[data-bg="dark"] .wallpaper { opacity: 0; }
@@ -1127,7 +1202,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .map-loading.no-snap { background: #262c33; }
 .map-loading p { position: absolute; top: 42%; left: 0; right: 0; text-align: center; color: #c3d3df; }
 .media-album-art { position: relative; }
-.k8-shimmer.k8-inline { position: relative; display: block; }
+/* Chrome 30: <button class="cc-k-art"> 안의 인라인 요소는 height:100%가 0px로 줄어든다. absolute로 버튼 패딩 박스에 맞춘다. */
+.k8-shimmer.k8-inline { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
 .hcard-art[data-cover="true"] .art-badge { display: none; }
 .split-mini-btn .ico { width: 18px; height: 18px; display: block; margin: auto; flex-shrink: 0; }
 .view-chip { white-space: nowrap; }
@@ -3678,15 +3754,21 @@ var stockSub = '';
   }
 
   function drawCover(ctx, x, y, width, height) {
+    if (!mediaCover || !(mediaCover.naturalWidth > 0) || !(mediaCover.naturalHeight > 0)) return;
     var scale = Math.min(width / mediaCover.naturalWidth, height / mediaCover.naturalHeight);
     var w = mediaCover.naturalWidth * scale, h = mediaCover.naturalHeight * scale;
     ctx.drawImage(mediaCover, x + (width - w) / 2, y + (height - h) / 2, w, h);
   }
 
-  // 곡은 왔는데 표지를 찾는 중(Java 가 최대 12초 알려 줌)이면 앨범 칸에 쉬머. 모양이 바뀔 때만 DOM 을 만진다.
+  // 곡은 왔는데 표지를 찾는 중(Java 가 최대 12초 알려 줌)이거나 새 표지 디코딩 중이면 앨범 칸에 쉬머. 모양이 바뀔 때만 DOM 을 만진다.
   var coverSearching = false, lastSkelKey = '';
+  function coverLoadingActive() {
+    var tr = state.tracks[state.trackIndex] || {};
+    var known = !!(tr.title && tr.title !== '미디어 정보 대기');
+    return !mediaCover && known && state.mediaSource === 'bt' && (coverSearching || !!requestedCover);
+  }
   function syncCoverSkel() {
-    var on = coverSearching && !mediaCover;
+    var on = coverLoadingActive();
     var card = document.getElementById('home-media-skel');
     var canvas = document.getElementById('home-media-canvas');
     var key = String(on), cardOn = false;
@@ -4481,11 +4563,12 @@ var stockSub = '';
     thermo: '<svg viewBox="0 0 200 200"><path d="M86 30a14 14 0 0 1 28 0v86a30 30 0 1 1-28 0z" style="fill:none;stroke:#d8d8d8;stroke-width:6;stroke-linejoin:round"/><circle cx="100" cy="142" r="16" style="fill:#e2b43a"/><path d="M100 62v76" style="fill:none;stroke:#e2b43a;stroke-width:8;stroke-linecap:round"/><path d="M124 52h18M124 72h12M124 92h18" style="fill:none;stroke:#8a8d92;stroke-width:4;stroke-linecap:round"/></svg>'
   };
 
-  // 라디오 그림: 우리가 그린 추상 그림(설명서 그림을 옮기지 않는다).
-  function ccRadioArt() {
-    return '<svg viewBox="0 0 435 435"><defs><linearGradient id="ccRadioBg" x1="0" y1="0" x2="1" y2="1">' +
+  // 라디오 그림: 우리가 그린 추상 그림(설명서 그림을 옮기지 않는다). idSuffix 로 #view-ccnc(hidden) 와 #cc-sheet 간 gradient ID 충돌 방지.
+  function ccRadioArt(idSuffix) {
+    var gid = 'ccRadioBg' + (idSuffix || '');
+    return '<svg viewBox="0 0 435 435"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
       '<stop offset="0" stop-color="#c3b2dd"/><stop offset=".55" stop-color="#93b4e2"/><stop offset="1" stop-color="#6aa4dc"/></linearGradient></defs>' +
-      '<rect width="435" height="435" fill="url(#ccRadioBg)"/>' +
+      '<rect width="435" height="435" fill="url(#' + gid + ')"/>' +
       '<g style="fill:none;stroke:rgba(255,255,255,.55);stroke-width:3">' +
       '<circle cx="250" cy="200" r="40"/><circle cx="250" cy="200" r="90"/><circle cx="250" cy="200" r="150"/>' +
       '<circle cx="80" cy="110" r="38"/><path d="M40 420 400 30M120 435 435 90"/></g></svg>';
@@ -5012,9 +5095,9 @@ var stockSub = '';
      재생 상세(⌄ 접기, 곡·아티스트·앨범, 큰 조작, 진행선, 오른쪽 큰 앨범아트) 두 가지. 목록은 순정이 넘겨주는
      지금 곡 한 줄만 있다(휴대폰 재생 목록을 받을 길은 아직 없음). */
   var musicArtFor = '', musicArtUrl = '';
-  function musicArt() {
-    if (!mediaCover && coverSearching) return '<span class="k8-shimmer k8-inline"></span>';
-    if (!mediaCover) return ccRadioArt();
+  function musicArt(idSuffix) {
+    if (coverLoadingActive()) return '<span class="k8-shimmer k8-inline"></span>';
+    if (!mediaCover) return ccRadioArt(idSuffix);
     if (mediaCover.src !== musicArtFor) {   // 곡마다 바뀌므로 이전 앨범아트 주소는 지운다
       if (musicArtUrl.indexOf('blob:') === 0) { URL.revokeObjectURL(musicArtUrl); delete blobUrls[musicArtFor]; }
       musicArtFor = mediaCover.src;
@@ -5116,7 +5199,7 @@ var stockSub = '';
       '<span class="ccnc-pos cc-line"><span style="width:' + (tr.pct > 0 ? Math.round(tr.pct * 10.85) : 0) + 'px"></span></span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:175px">' + escapeText(tr.cur && tr.cur !== '—' ? tr.cur : '') + '</span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:1160px;width:100px;text-align:right">' + escapeText(tr.dur && tr.dur !== '—' ? tr.dur : '') + '</span>' +
-      '<span class="ccnc-pos cc-d-art">' + musicArt() + '</span>';
+      '<span class="ccnc-pos cc-d-art">' + musicArt('Sheet') + '</span>';
   }
   function renderSheet() {
     var canvas = document.getElementById('cc-sheet-canvas');
@@ -7389,8 +7472,89 @@ var stockSub = '';
     return p === 'navi' || p === 'media' || p === 'phone' || p === 'settings' || p === 'screenlayout' || p === 'search' || p === 'memo';
   }
 
+  var viewAnim = null;
+  var wasBackgrounded = false;
+  var bgResetTimer = 0;
+  function perfNow() {
+    return window.performance && typeof window.performance.now === 'function' ? window.performance.now() : Date.now();
+  }
+  function finishViewAnim(skipMapSync) {
+    if (!viewAnim) return;
+    var anim = viewAnim;
+    viewAnim = null;
+    window.clearTimeout(anim.timer);
+    if (anim.outEl) {
+      anim.outEl.classList.remove('k8-anim-exit-home');
+      anim.outEl.classList.remove('k8-exiting');
+      anim.outEl.style.position = '';
+      anim.outEl.style.left = '';
+      anim.outEl.style.top = '';
+      anim.outEl.style.width = '';
+      anim.outEl.style.height = '';
+      anim.outEl.style.zIndex = '';
+      var keepOut = (anim.outEl.id === 'view-detail' && isDetailPage(state.page) && !isCcncPage(state.page))
+        || (anim.outEl.id === 'view-ccnc' && isCcncPage(state.page));
+      if (!keepOut) anim.outEl.hidden = true;
+    }
+    if (anim.outStage && anim.outStage.id !== 'stage-' + state.page) anim.outStage.hidden = true;
+    if (anim.outBar) {
+      anim.outBar.classList.remove('k8-anim-bar-exit');
+      if (!isDetailPage(state.page) && !isCcncPage(state.page)) anim.outBar.hidden = true;
+    }
+    if (anim.inEl) {
+      anim.inEl.classList.remove('k8-anim-home-return');
+      anim.inEl.classList.remove('k8-anim-detail-enter');
+      // Chrome 30: #view-home 의 GPU 레이어 유지를 위해 translate3d(0,0,0) 고정(빈 값 복원 시 120ms 재그리기 방지).
+      if (anim.inEl.id === 'view-home') anim.inEl.style.webkitTransform = anim.inEl.style.transform = 'translate3d(0,0,0)';
+    }
+    if (anim.pagerEl) anim.pagerEl.classList.remove('k8-anim-pager-in');
+    if (anim.inBar) anim.inBar.classList.remove('k8-anim-bar-in');
+    if (anim.markedSliding && !slide) deck.classList.remove('is-sliding');
+    if (!skipMapSync) {
+      window.requestAnimationFrame(function () {
+        if (!viewAnim && !slide) syncNativeMapSlot();
+      });
+    }
+  }
+  function slideToDeckPage(next) {
+    if (!next || next === state.page) return;
+    var curIdx = homeOrder.indexOf(state.page), nextIdx = homeOrder.indexOf(next);
+    if (!reducedMotion && !wasBackgrounded && curIdx >= 0 && nextIdx >= 0 && deck && deck.clientWidth > 0) {
+      createSlide(next, nextIdx > curIdx ? 1 : -1);
+      settleSlide(true, 5.2);
+      return;
+    }
+    showPage(next);
+  }
+
   function showPage(next) {
+    var fromCommittedSlide = !!(slide && slide.committing);
     clearPageSlide();
+    finishViewAnim(true);
+    var prev = state.page;
+    var prevDetail = isDetailPage(prev), prevCcnc = isCcncPage(prev);
+    var prevDeck = homeOrder.indexOf(prev) >= 0;
+    var animToHome = !reducedMotion && !wasBackgrounded && !fromCommittedSlide && (prevDetail || prevCcnc) && next === 'home';
+    var animToDetail = !reducedMotion && !wasBackgrounded && !fromCommittedSlide && prevDeck && (isDetailPage(next) || isCcncPage(next));
+    var outEl = null, outStage = null, outBar = null;
+    if (animToHome) {
+      outBar = document.getElementById('detail-bottom-bar');
+      if (prevCcnc) {
+        outEl = document.getElementById('view-ccnc');
+      } else {
+        outEl = document.getElementById('view-detail');
+        outStage = document.getElementById('stage-' + prev);
+        if (outEl && !outEl.hidden) {
+          var dr = outEl.getBoundingClientRect();
+          outEl.style.position = 'fixed';
+          outEl.style.left = Math.round(dr.left) + 'px';
+          outEl.style.top = Math.round(dr.top) + 'px';
+          outEl.style.width = Math.round(dr.width) + 'px';
+          outEl.style.height = Math.round(dr.height) + 'px';
+          outEl.style.zIndex = '8';
+        }
+      }
+    }
     if (!(gesture && gesture.held)) clearDragCopies();
     if (state.page === 'memo' && next !== 'memo' && inVehicle) host('memo-stop');
     if (next !== 'settings') setClass(shell, 'sound-mode', false);
@@ -7437,11 +7601,11 @@ var stockSub = '';
       if (apEl) apEl.hidden = next !== ap;
     }
     var ccnc = isCcncPage(next);
-    document.getElementById('view-detail').hidden = !detail || ccnc;
-    document.getElementById('view-ccnc').hidden = !ccnc;
+    document.getElementById('view-detail').hidden = (!detail || ccnc) && !(animToHome && outEl && outEl.id === 'view-detail');
+    document.getElementById('view-ccnc').hidden = !ccnc && !(animToHome && outEl && outEl.id === 'view-ccnc');
 
     document.getElementById('home-pager').hidden = detail || ccnc;
-    document.getElementById('detail-bottom-bar').hidden = !detail;
+    document.getElementById('detail-bottom-bar').hidden = !detail && !animToHome;
 
     var showTopSearch = (detail && next !== 'navi' && next !== 'search') || ccnc;
     document.getElementById('profile-btn').hidden = detail || ccnc;
@@ -7466,13 +7630,40 @@ var stockSub = '';
       document.getElementById('detail-heading-text').textContent = titles[next];
     }
 
-    document.getElementById('stage-navi').hidden = next !== 'navi';
-    document.getElementById('stage-media').hidden = next !== 'media';
-    document.getElementById('stage-phone').hidden = next !== 'phone';
-    document.getElementById('stage-settings').hidden = next !== 'settings';
-    document.getElementById('stage-screenlayout').hidden = next !== 'screenlayout';
-    document.getElementById('stage-search').hidden = next !== 'search';
-    document.getElementById('stage-memo').hidden = next !== 'memo';
+    document.getElementById('stage-navi').hidden = next !== 'navi' && (!outStage || outStage.id !== 'stage-navi');
+    document.getElementById('stage-media').hidden = next !== 'media' && (!outStage || outStage.id !== 'stage-media');
+    document.getElementById('stage-phone').hidden = next !== 'phone' && (!outStage || outStage.id !== 'stage-phone');
+    document.getElementById('stage-settings').hidden = next !== 'settings' && (!outStage || outStage.id !== 'stage-settings');
+    document.getElementById('stage-screenlayout').hidden = next !== 'screenlayout' && (!outStage || outStage.id !== 'stage-screenlayout');
+    document.getElementById('stage-search').hidden = next !== 'search' && (!outStage || outStage.id !== 'stage-search');
+    document.getElementById('stage-memo').hidden = next !== 'memo' && (!outStage || outStage.id !== 'stage-memo');
+
+    if (animToHome) {
+      var homeEl = document.getElementById('view-home');
+      var pagerEl = document.getElementById('home-pager');
+      if (outEl) { outEl.classList.add('k8-exiting'); outEl.classList.add('k8-anim-exit-home'); }
+      if (outBar) outBar.classList.add('k8-anim-bar-exit');
+      if (homeEl) homeEl.classList.add('k8-anim-home-return');
+      if (pagerEl) pagerEl.classList.add('k8-anim-pager-in');
+      deck.classList.add('is-sliding');
+      viewAnim = {
+        to: 'home', outEl: outEl, outStage: outStage, outBar: outBar,
+        inEl: homeEl, pagerEl: pagerEl, inBar: null, markedSliding: true,
+        startAt: perfNow(),
+        timer: window.setTimeout(function () { finishViewAnim(false); }, 275)
+      };
+    } else if (animToDetail) {
+      var inTarget = ccnc ? document.getElementById('view-ccnc') : document.getElementById('view-detail');
+      var inBar = document.getElementById('detail-bottom-bar');
+      if (inTarget) inTarget.classList.add('k8-anim-detail-enter');
+      if (inBar) inBar.classList.add('k8-anim-bar-in');
+      viewAnim = {
+        to: next, outEl: null, outStage: null, outBar: null,
+        inEl: inTarget, pagerEl: null, inBar: inBar, markedSliding: false,
+        startAt: perfNow(),
+        timer: window.setTimeout(function () { finishViewAnim(false); }, 220)
+      };
+    }
 
     var pbars = document.querySelectorAll('.home-pager [data-page]');
     for (var i = 0; i < pbars.length; i++) {
@@ -7587,7 +7778,7 @@ var stockSub = '';
     var active = en.length ? en[state.splitActiveIdx % en.length] : null;
     var box = document.getElementById('split-content-box');
     var show = isDetailPage(state.page) && state.splitOpen && active && active.id === 'map' &&
-      state.splitSubPage !== 2 && !slide && document.getElementById('qc-drawer').hidden &&
+      state.splitSubPage !== 2 && !slide && !viewAnim && document.getElementById('qc-drawer').hidden &&
       !widget.classList.contains('is-closed') && box && box.offsetWidth > 0;
     var width = document.documentElement.clientWidth;
     renderSplitLoading(!!show);
@@ -7702,7 +7893,7 @@ var stockSub = '';
   }
 
   window.setInterval(function () {
-    if (slide || state.page !== 'home') return;
+    if (slide || viewAnim || state.page !== 'home') return;
     var slot = document.getElementById('map-slot');
     if (!slot || !window.K8Host) return;
     var r = slot.getBoundingClientRect();
@@ -7715,7 +7906,7 @@ var stockSub = '';
   // 홈 화면이 아무 조작 없이 정지해 있을 때만 가끔(25초 주기, 마지막 터치 후 5초 이상 경과)
   // 라이브 지도 스냅샷을 갱신해 getBitmap() UI 스레드 프리즈(230ms) 빈도를 크게 줄인다.
   window.setInterval(function () {
-    if (!slide && !gesture && state.page === 'home' && document.getElementById('qc-drawer').hidden &&
+    if (!slide && !viewAnim && !gesture && state.page === 'home' && document.getElementById('qc-drawer').hidden &&
         Date.now() - lastInputAt > 5000) {
       requestMapSnapshot();
     }
@@ -7762,8 +7953,10 @@ var stockSub = '';
     var slot = document.getElementById('map-slot');
     var qcHidden = document.getElementById('qc-drawer').hidden;
     var inDeck = homeOrder.indexOf(state.page) >= 0;
-    if (((slide && (state.page === 'home' || slide.next === 'home')) || (gesture && gesture.held)) && slot && qcHidden) {
-      // 넘김 중이나 카드 드래그 중에는 라이브 지도를 끄지 않고 표시만 숨겨 스냅샷·드래그 카드가 가리지 않게 한다.
+    if (((slide && (state.page === 'home' || slide.next === 'home'))
+        || (viewAnim && (state.page === 'home' || viewAnim.to === 'home'))
+        || (gesture && gesture.held)) && slot && qcHidden) {
+      // 넘김·전환·드래그 중에는 라이브 지도를 끄지 않고 표시만 숨겨 스냅샷이 카드와 함께 부드럽게 움직이게 한다.
       setMapLiveVisible(false);
       return;
     }
@@ -7815,6 +8008,7 @@ var stockSub = '';
       if (typeof updateAllStatuses === 'function') updateAllStatuses();
     },
     openHome: function () {
+      if (sheetOpen) closeSheet();
       if (qcDraft) closeQuickEditor();
       document.getElementById('qc-drawer').hidden = true;
       state.history.length = 0;
@@ -7846,9 +8040,12 @@ var stockSub = '';
         stockSub = '';
         renderSettingsStage();
       } else if (state.history.length) {
-        showPage(state.history.pop());
+        var backTarget = state.history.pop();
+        if (homeOrder.indexOf(state.page) >= 0 && homeOrder.indexOf(backTarget) >= 0) slideToDeckPage(backTarget);
+        else showPage(backTarget);
       } else if (state.page !== 'home') {
-        showPage('home');
+        if (homeOrder.indexOf(state.page) >= 0) slideToDeckPage('home');
+        else showPage('home');
       } else if (window.K8Host) {
         window.K8Host.performAction('exit');
       }
@@ -7972,12 +8169,17 @@ var stockSub = '';
       requestedCover = image;
       image.onload = function () {
         if (requestedCover !== image) return;
+        requestedCover = null;
         coverCache = { uri: uri, image: image };
         mediaCover = image;
         scheduleCoverRedraw();
       };
       image.onerror = function () {   // 못 읽으면 기다림만 풀어 다음 표지(같은 것이라도)를 다시 받게 한다
-        if (requestedCover === image) requestedCover = null;
+        if (requestedCover === image) {
+          requestedCover = null;
+          if (state.page === 'music' || sheetOpen) scheduleCoverRedraw();
+          else syncCoverSkel();
+        }
       };
       image.src = uri;
     },
@@ -8037,6 +8239,8 @@ var stockSub = '';
       if (state.homeThirdTile === 'aa') { lastPhoneCardKey = ''; renderHomeThirdCard(); }
     },
     resumed: function () {   // 테마가 다시 앞에 옴: 다른 화면으로 가느라 못 지운 눌림 색을 지운다
+      window.clearTimeout(bgResetTimer);
+      bgResetTimer = window.setTimeout(function () { wasBackgrounded = false; }, 120);
       if (slide && !slide.committing) clearPageSlide();   // 넘기다 다른 화면으로 가면 넘김 끝 처리가 안 와 표지 그리기가 밀렸다
       if (gesture) cancelGesture();   // 누르자마자 내비·플레이어로 가면 손 뗌이 안 와 '누르는 중'이 남아 표지·곡 정보 그리기가 계속 미뤄졌다
       Array.prototype.forEach.call(document.querySelectorAll('.circle-btn.holding'), function (b) { b.classList.remove('holding'); });
@@ -8826,16 +9030,16 @@ var stockSub = '';
 
   Array.prototype.forEach.call(document.querySelectorAll('.home-pager [data-page]'), function (b) {
     b.addEventListener('click', function () {
-      showPage(b.getAttribute('data-page'));
+      slideToDeckPage(b.getAttribute('data-page'));
     });
   });
   document.getElementById('pager-left-btn').addEventListener('click', function () {
-    if (state.page === 'standby') showPage('home');
-    else showPage('standby');
+    if (state.page === 'standby') slideToDeckPage('home');
+    else slideToDeckPage('standby');
   });
   document.getElementById('pager-right-btn').addEventListener('click', function () {
     var nextPage = appPages[appPages.indexOf(state.page) + 1];
-    showPage(nextPage && appsPageUsed(nextPage) ? nextPage : 'home');
+    slideToDeckPage(nextPage && appsPageUsed(nextPage) ? nextPage : 'home');
   });
   document.getElementById('reorder-toggle-btn').addEventListener('click', function () {
     if (!state.reordering) { showNotice('카드를 1초간 누른 뒤 옮기세요.'); return; }
@@ -8852,6 +9056,7 @@ var stockSub = '';
     window.K8Home.back();
   });
   document.getElementById('bb-home-btn').addEventListener('click', function () {
+    if (sheetOpen) closeSheet();
     state.history.length = 0;
     showPage('home');
   });
@@ -8953,7 +9158,9 @@ var stockSub = '';
   // 넘김·끌기 중이면 무거운 다시 그리기를 미룬다. 손 뗌을 못 받아 남은 누름(8초 넘음)은 누르는 중으로 보지 않는다.
   // 넘김도 3초 넘게 남아 있으면(화면이 가려져 끝 처리를 못 받음) 바쁜 것으로 보지 않는다: 전엔 표지 그리기가 30ms 마다 끝없이 미뤄졌다(2026-11-30).
   function touchBusy() {
-    return !!slide && Date.now() - (slide.startAt || 0) < 3000 || !!gesture && Date.now() - gesture.startAt < 8000;
+    return (!!slide && Date.now() - (slide.startAt || 0) < 3000)
+      || (!!viewAnim && perfNow() - viewAnim.startAt < 1000)
+      || (!!gesture && Date.now() - gesture.startAt < 8000);
   }
   var homeOrder = ['standby', 'home'].concat(appPages);
   var deck = document.getElementById('deck');
@@ -9231,6 +9438,7 @@ var stockSub = '';
   }
 
   function createSlide(next, direction) {
+    finishViewAnim(true);
     clearPageSlide();
     ensureAppsPanels();
     var current = panelFor(state.page);
@@ -9288,7 +9496,7 @@ var stockSub = '';
     var startTime = 0;
     function step() {
       if (slide !== pending) return;
-      var nowMs = Date.now();
+      var nowMs = perfNow();
       if (!startTime) startTime = nowMs - 16;
       var t = Math.min(1, (nowMs - startTime) / ms);
       var ease = 1 - Math.pow(1 - t, 3);
@@ -9578,12 +9786,22 @@ var stockSub = '';
       gesture = null;
     }
     clearDragCopies();
+    finishViewAnim(true);
     clearPageSlide();
     syncNativeMapSlot();
   }
   document.addEventListener('touchcancel', cancelGesture);
   window.addEventListener('blur', cancelGesture);
-  document.addEventListener('visibilitychange', function () { if (document.hidden) cancelGesture(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      wasBackgrounded = true;
+      window.clearTimeout(bgResetTimer);
+      cancelGesture();
+    } else {
+      window.clearTimeout(bgResetTimer);
+      bgResetTimer = window.setTimeout(function () { wasBackgrounded = false; }, 120);
+    }
+  });
   document.addEventListener('click', function (ev) {
     if (!suppressClick || !ev.detail) return;
     suppressClick = false;
@@ -9656,7 +9874,7 @@ var stockSub = '';
     var view = document.getElementById('view-detail');
     var bar = document.getElementById('detail-bottom-bar');
     var on = false;
-    if (view && !view.hidden && bar && !bar.hidden && bar.classList.contains('no-center')) {
+    if (view && !view.hidden && !view.classList.contains('k8-exiting') && bar && !bar.hidden && !bar.classList.contains('k8-anim-bar-exit') && bar.classList.contains('no-center')) {
       var cols = view.querySelectorAll('.stock-settings-layout, .screenlayout-stage');
       for (var i = 0; i < cols.length; i++) if (cols[i].offsetWidth) on = true;
     }
