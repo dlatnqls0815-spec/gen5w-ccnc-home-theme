@@ -131,8 +131,10 @@ final class MediaKeys {
             Log.i(TAG, "helper " + command + " -> " + reply);
             return reply;
         } catch (java.net.SocketTimeoutException slow) {
+            Log.w(TAG, "helper " + command + " timeout " + timeoutMs + "ms");
             return "timeout";   // 도우미는 있는데 늦음(없을 때의 "" 와 구분, 검수)
         } catch (Exception missing) {
+            Log.w(TAG, "helper " + command + " unavailable: " + missing);
             return ""; // helper not installed or not running
         } finally {
             try {

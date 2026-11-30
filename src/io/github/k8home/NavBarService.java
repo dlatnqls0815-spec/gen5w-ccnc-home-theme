@@ -176,7 +176,11 @@ public final class NavBarService extends Service {
                     // 검색 전환을 놓쳤거나 검색 요청이 실패해도 2분 지나 지도면 다시 붙인다(검수).
                     Boolean view = mapViewState();
                     if (Boolean.FALSE.equals(view)) sawOtherScreen = true;
-                    else if (Boolean.TRUE.equals(view) && (sawOtherScreen || now - searchSince > SEARCH_GIVE_UP_MS)) resumeOverlay();
+                    else if (Boolean.TRUE.equals(view) && sawOtherScreen) resumeOverlay();
+                    else if (Boolean.TRUE.equals(view) && now - searchSince > SEARCH_GIVE_UP_MS) {   // 확실히 지도일 때만(같은 화면 안 검색을 가리지 않게)
+                        Log.i(TAG, "search give-up: map state " + view + ", bar back");
+                        resumeOverlay();
+                    }
                 }
                 boolean split = splitScreenOn();
                 if (split && attached) {
@@ -230,6 +234,8 @@ public final class NavBarService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         boolean searching = intent != null && SEARCHING_MAP.equals(intent.getAction());
+        Log.i(TAG, "start " + (intent == null ? "null" : intent.getAction()) + " active=" + sessionActive + " attached=" + attached
+            + " always=" + ThemePrefs.navBarAlways(this));
         if (intent == null || (!searching && !OPENED_MAP.equals(intent.getAction())) || !ThemePrefs.navBar(this)) {
             endSession();
             return START_NOT_STICKY;
@@ -704,7 +710,7 @@ public final class NavBarService extends Service {
      * 도우미가 없거나 화면 구조를 못 읽으면 예전처럼 하단바를 잠깐 내려 순정 단추를 직접 누르게 한다.
      */
     private void mapTouched() {
-        if (pickUnsupported) { hideForStockPick(); return; }
+        if (pickUnsupported) { Log.i(TAG, "map touched: pick unsupported, hide bar"); hideForStockPick(); return; }
         if (sheet != null || panel != null) return;   // 우리 시트·패널을 닫는 누름
         long now = SystemClock.elapsedRealtime();
         // 좌표 찍기 중 다시 누름(십자선 옮김·순정에서 취소)도 다시 확인한다. 화면 구조 읽기는 한 번에 하나, 3초에 한 번까지.
@@ -735,7 +741,9 @@ public final class NavBarService extends Service {
                         } else {
                             // "" 도우미 없음, "timeout" 늦음, "fail" 화면 구조 못 읽음, "no-ui" 팝업 등, "notext" 글자 없는 내비:
                             // 순정 단추를 직접 누르게 예전처럼 잠깐 내린다. 글자 없는 내비·도우미 없음만 이번 세션은 다시 읽지 않는다.
-                            if ("notext".equals(reply) || reply.isEmpty()) pickUnsupported = true;
+                            // "bad": 옛 도우미(test69 이하)는 pickscan 을 모른다 → 이 세션은 예전 방식. "" 는 도우미가 막 켜지는 중일 수 있어
+                            // 다음 누름 때 다시 본다(검수).
+                            if ("notext".equals(reply) || "bad".equals(reply)) pickUnsupported = true;
                             hideForStockPick();
                         }
                     }
@@ -833,6 +841,7 @@ public final class NavBarService extends Service {
     }
 
     private void resumeOverlay() {
+        if (searchSuspended) Log.i(TAG, "search over: bar back");
         sawOtherScreen = false;
         if (!searchSuspended) return;
         searchSuspended = false;
@@ -879,6 +888,10 @@ public final class NavBarService extends Service {
     static volatile boolean sessionActive;
 
     private void endSession() {
+        // 왜 끝났는지 차에서 바로 알 수 있게 부른 줄 번호와 상태를 남긴다(검수).
+        StackTraceElement[] where = new Throwable().getStackTrace();
+        Log.i(TAG, "end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached
+            + " ready=" + pageReady + " search=" + searchSuspended);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
         sessionEnded = true;
         sessionActive = false;
         transport.close();

@@ -1,5 +1,13 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test71 차 가기 전 정리 (2026-11-30, Claude·GPT-6.2 Sol·Gemini Neon, 이 PC 에서 첫 실제 빌드 통과)
+- **빌드 깨짐 수정**: 99ea232 의 `KeyHelper.java`·`CornerService.java` 문자열 안에 실제 줄바꿈(파이썬으로 고치다 `
+` 이 풀림) → 테마·도우미 모두 javac 실패였다. 고친 뒤 이 PC 에 Android SDK·Node 설치하고 `build.py`·`build_nemesis.py`(c30_check·legacy_clamp·bar_guard 36화면 같음) 통과. 산출: `deliverables/검수전/k8home-0.5.0-test71.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test71-USB.zip`.
+- 오작동 대비: 옛 도우미(`bad`)면 그 세션 좌표 찍기 끔, 빈 응답(도우미 켜지는 중)은 다시 시도. 하단바가 막 떴을 때(1분 넘게 넓게 찾음) 곡 바뀌기 전 파일은 보여만 주고 저장 안 함. 검색 포기 기한은 지도 상태를 몰라도(null) 다시 붙임.
+- 차 진단 로그: 하단바 시작·종료(부른 줄 번호·상태), 검색 복귀, 좌표 찍기 미지원; 표지 깨진 파일·60초 동안 없음 요약(폴더 파일 수·최신 파일); CarPlay 방송 전체 값; 감시 서비스 하단바 재시작·종료; 도우미 호출 실패·늦음; 도우미 keys.log 에 좌표 찍기 실패 시 아래 줄 글자, `am start` 출력; USB 진단 로그에 서비스 상태·표지 폴더·설정 파일.
+- `tools/car_visit.ps1`: 손으로 볼 목록을 test70·71 항목 9개로, -Watch 로그에 K8HomeCover·K8HomeCorners·K8HomeMap·K8Home·ActivityManager:W 추가, 도우미 keys.log 를 70-helper-keys.log 로 받음.
+- 남김(차에서 랙 재고 결정): 지도 누름 디바운스·none 뒤 5초, 하단바 곡 제목 같은 글자면 안 쓰기, 두 서비스 폴링 중복.
+
 ## 0.5.0-test71 추가: 최종 검수(Sol xhigh·Neon high) 반영 (2026-11-30, 미커밋)
 - 좌표 찍기 단추: 누른 때부터 14초만 표시·도우미 좌표도 화면 읽기 시작부터 14초, 탭마다 도우미 세대(pickGen) 올려 늦은 읽기 결과 버림, 읽기 시작 때 좌표를 지우지 않음, 닫을 때 pickToken 올림, 스캔 번호로 진행 플래그 정리, 세션 끝나면 탭 안 함, 입력 주입 거절 시 "fail".
 - 글자 비교: text·content-desc 따로 정확히(별칭 "선택지 주변 검색"), 부모·자식이 겹치면 같은 단추.

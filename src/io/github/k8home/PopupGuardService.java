@@ -46,7 +46,14 @@ public final class PopupGuardService extends Service {
                 // 순정 런처와 같은 방송: 연결된 폰 프로젝션 앱(Android Auto·CarPlay). 방송이 남지 않아(sticky 아님) 늘 떠 있는 여기서 기억한다.
                 Bundle e = intent.getExtras();
                 String pkg = e == null ? "" : String.valueOf(e.get("PhoneProjection_PackageName"));
-                Log.i(TAG, "projection status " + (e == null ? "{}" : e.keySet()) + " package=" + pkg);
+                StringBuilder all = new StringBuilder();
+                // 값은 패키지·종류·상태처럼 기기 정보가 아닌 것만 남긴다(주소·MAC 이 섞일 수 있음).
+                if (e != null) for (String k : e.keySet()) {
+                    all.append(k);
+                    if (k.matches("(?i).*(package|class|status|type|mode|state).*")) all.append('=').append(e.get(k));
+                    all.append(' ');
+                }
+                Log.i(TAG, "projection status " + all + "package=" + pkg);
                 if ("null".equals(pkg)) pkg = "";
                 SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
                 String last = pkg.isEmpty() ? prefs.getString("last", "") : pkg;

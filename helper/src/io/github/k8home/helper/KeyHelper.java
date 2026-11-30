@@ -133,8 +133,7 @@ public final class KeyHelper {
                 return false;
             }
             if (!tap(GUIDE_X, GUIDE_Y)) {
-                out.write("fail
-".getBytes("US-ASCII"));
+                out.write("fail\n".getBytes("US-ASCII"));
                 return false;
             }
         } else if (code == BACK) {
@@ -315,13 +314,41 @@ public final class KeyHelper {
         log("pick scan " + mask + " navi nodes " + naviNodes + " texts " + naviTexts);
         if (naviNodes == 0) return "no-ui";      // 활성 창이 내비가 아님(팝업 등)
         if (naviTexts == 0) return "notext";     // 내비 단추가 글자 없는 그림(GL 등): 이 방법을 쓸 수 없다
-        if (!any) return "none";                 // 좌표 찍기가 아니었다(확대·이동 등)
+        if (!any) {                              // 좌표 찍기가 아니었다(확대·이동 등) — 혹시 글자가 달라 못 찾았는지 볼 수 있게 아래 줄 글자를 남긴다
+            log("pick none, bottom texts: " + bottomTexts(xml) + " " + (SystemClock.elapsedRealtime() - startedAt) + "ms");
+            return "none";
+        }
         synchronized (pickPoints) {
             if (gen != pickGen) return "none";   // 읽는 사이 이미 눌렀다: 좌표 찍기가 끝났다
             for (int i = 0; i < found.length; i++) pickPoints[i] = found[i];
             pickScanAt = startedAt;
         }
         return "ok " + mask;
+    }
+
+    /** 아래 줄(y 520 이상) 내비 노드의 글자 최대 8개(진단용). */
+    static String bottomTexts(String xml) {
+        StringBuilder out = new StringBuilder();
+        java.util.regex.Matcher node = java.util.regex.Pattern.compile("<node [^>]*>").matcher(xml);
+        java.util.regex.Pattern bounds = java.util.regex.Pattern.compile("bounds=\"\\[(\\d+),(\\d+)\\]");
+        int count = 0;
+        while (node.find() && count < 8) {
+            String tag = node.group();
+            if (tag.indexOf("package=\"" + NAVI_PACKAGE + "\"") < 0) continue;
+            String label = (shortText(attribute(tag, "text")) + "|" + shortText(attribute(tag, "content-desc"))).trim();
+            if ("|".equals(label)) continue;
+            java.util.regex.Matcher b = bounds.matcher(tag);
+            if (!b.find() || Integer.parseInt(b.group(2)) < 520) continue;
+            out.append('[').append(label).append(" @").append(b.group(1)).append(',').append(b.group(2)).append("] ");
+            count++;
+        }
+        return out.length() == 0 ? "(none)" : out.toString();
+    }
+
+    /** 단추 글자처럼 짧은 것만 그대로, 긴 것(주소 등)은 글자 수만. */
+    static String shortText(String value) {
+        String v = value.trim();
+        return v.length() <= 10 ? v : "<" + v.length() + "자>";
     }
 
     static boolean isLabel(String value, int index) {
@@ -337,9 +364,15 @@ public final class KeyHelper {
 
     /** am start as the system uid (allowed for these non-exported system activities). */
     static void startActivity(String component) throws Exception {
-        Process p = Runtime.getRuntime().exec(new String[] {"am", "start", "-n", component});
+        Process p = new ProcessBuilder("am", "start", "-n", component).redirectErrorStream(true).start();
+        // am start 는 화면을 못 열어도 0 으로 끝날 때가 있어 출력도 남긴다(CarPlay 실행 확인용).
+        StringBuilder said = new StringBuilder();
+        InputStream in = p.getInputStream();
+        byte[] chunk = new byte[512];
+        for (int n; (n = in.read(chunk)) > 0; ) if (said.length() < 400) said.append(new String(chunk, 0, n, "UTF-8"));
+        in.close();
         int code = p.waitFor();
-        log("start " + component + " -> " + code);
+        log("start " + component + " -> " + code + " " + said.toString().replace('\n', ' ').trim());
     }
 
     static String readLine(InputStream in) throws IOException {
@@ -511,6 +544,11 @@ public final class KeyHelper {
             out.write(("K8 ccNC 진단 로그 " + stamp + "\n").getBytes("UTF-8"));
             section(out, "theme version", new String[] {"dumpsys", "package", "io.github.k8home"}, "versionName");
             section(out, "focus", new String[] {"dumpsys", "window", "windows"}, "mCurrentFocus");
+            // logcat 은 몇 분이면 밀려나니, 그때 상태도 같이 남긴다(검수). 개인정보(주소·기기 이름)는 없다.
+            section(out, "theme services", new String[] {"dumpsys", "activity", "services", "io.github.k8home"}, null);
+            section(out, "bt cover files", new String[] {"ls", "-la", "/mnt/bt_cover_art/0", "/mnt/bt_cover_art/1"}, null);
+            section(out, "theme switches", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/theme.xml"}, null);
+            section(out, "projection", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/projection.xml"}, null);
             section(out, "logcat main+system", new String[] {"logcat", "-d", "-v", "time", "-b", "main", "-b", "system"}, null);
             out.write("\n===== helper keys.log =====\n".getBytes("UTF-8"));
             File own = new File(LOG);

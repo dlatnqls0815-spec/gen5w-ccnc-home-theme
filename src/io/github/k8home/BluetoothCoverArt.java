@@ -115,7 +115,7 @@ final class BluetoothCoverArt {
         final String previousKey = shownKey.isEmpty() || shownKey.startsWith("saved:") ? confirmedKey : shownKey;
         // 앞 곡 표지가 그 곡과 확실히 맞춘 것일 때만 같은 앨범 임시 표지로 쓴다.
         final String previousImage = !shownImage.isEmpty() && shownImage.equals(confirmedImage) ? confirmedImage : "";
-        final boolean filledIn = !shownImage.isEmpty() && title(previousTrack).equals(title(nextTrack))
+        final boolean filledIn = !shownImage.isEmpty() && shownImage.equals(confirmedImage) && title(previousTrack).equals(title(nextTrack))
             && artist(previousTrack).isEmpty();   // 3. 가수만 나중에 옴: 같은 곡
         final boolean sameArtist = !artist(nextTrack).isEmpty() && artist(nextTrack).equals(artist(previousTrack));
         final String[] hit = recent.get(nextTrack);
@@ -155,12 +155,16 @@ final class BluetoothCoverArt {
             private String pendingKey = "";
             // 이 곡 반복이 보낸(보낼) 표지 키. 공유 shownKey 를 일꾼에서 쓰면 곡이 바뀐 직후 지난 반복이 새 곡 값을 덮었다(검토 2026-11-30).
             private String mine = startShown;
+            private boolean provisional;   // 넓게 찾아 임시로 띄운 표지(확정 아님): 진짜 표지를 계속 기다린다
             private final Set<String> bad = new HashSet<String>();
 
             @Override public void run() {
                 if (generation != request) return;   // 이미 다른 곡: 지난 반복은 여기서 끝난다
                 final long elapsed = SystemClock.elapsedRealtime() - startedAt;
-                if (elapsed >= GIVE_UP_MS) return;
+                if (elapsed >= GIVE_UP_MS) {
+                    if (!confirmed && mine.isEmpty()) Log.i(TAG, "no cover after 60s: " + coverDirSummary());
+                    return;
+                }
                 String image = "", key = "";
                 boolean real = false;
                 File cover = newestCover(earliest, skipKey, skipKey2, bad);
@@ -173,12 +177,18 @@ final class BluetoothCoverArt {
                         image = encodeShared(cover, seen);
                         if (image.isEmpty() || !key(cover).equals(seen)) {
                             // 읽는 사이 바뀌었으면 다음에 다시, 그대로인데 못 읽었으면 깨진 파일
-                            if (key(cover).equals(seen)) bad.add(seen);
+                            if (key(cover).equals(seen)) { bad.add(seen); Log.w(TAG, "bad cover " + seen); }
                             pendingKey = "";
                             image = "";
                         }
-                        else { key = seen; real = true; }
-                    } else {
+                        else {
+                            key = seen;
+                            // 하단바가 막 떴을 때처럼 넓게(1분 넘게 전부터) 찾은 경우, 곡이 바뀌기 전 파일은 앞 곡 표지일 수 있다:
+                            // 보여만 주고 이 곡 표지로 저장하지 않는다(검수).
+                            real = !(now - earliest > 60000 && cover.lastModified() < now - 4000);
+                            provisional = !real;
+                        }
+                    } else if (!provisional) {
                         confirmed = true;
                     }
                 }
@@ -249,6 +259,24 @@ final class BluetoothCoverArt {
     private static String artist(String track) {
         int cut = track.indexOf('\n');
         return cut < 0 ? "" : track.substring(cut + 1);
+    }
+
+    /** 표지가 끝내 없을 때 원인을 보려고: 폴더마다 최신 파일 이름·크기·읽기 가능·몇 초 전. */
+    private static String coverDirSummary() {
+        StringBuilder out = new StringBuilder();
+        long now = System.currentTimeMillis();
+        for (File directory : DIRECTORIES) {
+            File[] files = directory.listFiles();
+            out.append(directory.getName()).append('=');
+            if (files == null) { out.append("unreadable "); continue; }
+            File newest = null;
+            for (File f : files) if (newest == null || f.lastModified() > newest.lastModified()) newest = f;
+            out.append(files.length).append(" files");
+            if (newest != null) out.append(" newest ").append(newest.getName()).append(' ').append(newest.length()).append('B')
+                .append(newest.canRead() ? " r " : " noread ").append((now - newest.lastModified()) / 1000).append("s ago");
+            out.append("; ");
+        }
+        return out.toString();
     }
 
     private static String key(File file) {

@@ -121,22 +121,32 @@ Start-Sleep -Seconds 3
 $sec = [int]((Get-Date) - $started).TotalSeconds
 Say "자동 단계 끝($sec 초). 결과: $out"
 Say ''
-Say '손으로 볼 것(docs/설정-차시험.md 2-8):'
+Say '손으로 볼 것(test70·71, docs/AI_HANDOFF.md 맨 위). -Watch 로 로그를 켜 두고 하면 원인이 같이 남는다:'
 @(
-  ' A. 하단바 미디어 칸 스와이프 → 블루투스 곡 넘어감',
-  ' B. 테마 닫고 순정 내비만 띄운 채 핸들로 곡 넘김 → 순정 곡 팝업 바로 닫힘',
-  ' C. 길안내 목록 버튼 위치·동작 / 하단바 ‹ (순정 내비 하위 화면 뒤로) / 진행선',
-  ' D. 길안내 중 시간 칸 5초 교대·"1시간 25분" 겹침',
-  ' E. 긴 곡 제목 굵기 / 라디오 타일·FM/AM → 순정 라디오',
-  ' F. 설정 전체: 5W 자리·스위치 모양·글자 꺾임, 하단바 가운데 경계 없음·세로선 맞춤·가운데 칸 아래까지',
-  ' G. 사운드: 고음/중음/저음 막대 = 순정 값, 아래 줄 앰프 값·단위 적기',
-  ' H. (그때 다시 승인받고) 사운드 직접 변경 쓰기 시험'
+  ' 1. 하단바: 음성 명령으로 목적지 → 하단바 있음 / 순정 5W 홈에서 내비 → 하단바 있음 / MAP 버튼 → 하단바 있음',
+  ' 2. 하단바: 길안내 중 지도 이동·확대 → 하단바 그대로 (사라지면 로그 "end session at line N")',
+  ' 3. 좌표 찍기: 지도 한 점 누름 → 1~3초 뒤 하단바 가운데에 목적지 설정·위치 저장 등 → 목적지 설정 눌러 동작',
+  '    (로그 "pick scan -> ...", 도우미 keys.log 의 "texts 0" 이면 순정 단추가 그림이라 이 방식 불가)',
+  ' 4. 검색: 하단바 "목적지 검색" → 검색 → 길안내 없이 뒤로 → 하단바 다시 붙음',
+  ' 5. 표지: 곡 넘김 5번·같은 앨범 연속·테마 재시작 직후 (로그 "cover ... after Nms", "no cover after 60s")',
+  ' 6. 로딩 표시: 홈 복귀 때 지도 칸, 곡 넘길 때 앨범 칸 띠가 표지 오면 사라짐',
+  ' 7. CarPlay(아이폰 있을 때만): 연결 → Android Auto 타일이 Apple CarPlay 로 → 눌러 CarPlay 화면 (로그 "projection status")',
+  ' 8. 랙: 곡 넘김·홈 복귀·지도 누름 때 버벅임 (top -t 로 k8-album-art·k8-cover-save)',
+  ' 9. 끝나기 전: 테마 설정 › 진단 로그 USB 저장 한 번 (아래 70-helper-keys.log 도 자동으로 받음)'
 ) | ForEach-Object { Say $_ }
+# 도우미 로그(좌표 찍기 스캔·CarPlay 실행 결과). system 소유라 못 읽으면 건너뛴다.
+Save '70-helper-keys-before.log' 'cat /data/nemesis/logs/k8home.keys/keys.log 2>&1 | tail -n 400' | Out-Null
 
 if ($Watch) {
   $log = Join-Path $out '60-logcat.txt'
   Say ''
   Say "로그 보는 중(Ctrl+C 로 끝): $log"
-  & $adb -s $Serial logcat -v time -s K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* AndroidRuntime:E 2>&1 |
-    ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }
+  try {
+    & $adb -s $Serial logcat -v time -s K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* K8HomeCover:* K8HomeCorners:* K8HomeMap:* K8Home:* ActivityManager:W AndroidRuntime:E 2>&1 |
+      ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }
+  } finally {
+    # Ctrl+C 로 끝낼 때 이번 시험의 도우미 기록(좌표 찍기 스캔·CarPlay 실행)을 받는다.
+    Save '70-helper-keys-after.log' 'cat /data/nemesis/logs/k8home.keys/keys.log 2>&1 | tail -n 400' | Out-Null
+    Write-Output "도우미 로그: $(Join-Path $out '70-helper-keys-after.log')"
+  }
 }

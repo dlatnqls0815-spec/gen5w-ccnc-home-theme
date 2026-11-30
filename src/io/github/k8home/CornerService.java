@@ -117,6 +117,7 @@ public final class CornerService extends Service {
             if (!running) return;
             boolean cornersOn = ThemePrefs.corners(CornerService.this);
             if (!cornersOn && !ThemePrefs.navBar(CornerService.this)) {
+                Log.i(TAG, "corners and nav bar off: stop watcher");
                 stopSelf();
                 return;
             }
@@ -127,6 +128,7 @@ public final class CornerService extends Service {
             if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive && screenOn()
                     && ThemePrefs.navBar(CornerService.this) && nowMs >= navBarRetryAt) {
                 navBarRetryAt = nowMs + 3000;
+                Log.i(TAG, "map in front without nav bar: start it");
                 try {
                     startService(new Intent(CornerService.this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
                 } catch (RuntimeException failure) {
@@ -185,8 +187,7 @@ public final class CornerService extends Service {
         }
         if (ThemePrefs.corners(this) && mediaBox == null) {   // 모서리 버튼을 켜면 그때 만들고 지금 곡 표지를 찾는다
             ensureViews();
-            coverArt.setTrack("bt".equals(media.source) ? media.title + "
-" + media.artist : "");
+            coverArt.setTrack("bt".equals(media.source) ? media.title + "\n" + media.artist : "");
         }
         if (!running) {
             running = true;
