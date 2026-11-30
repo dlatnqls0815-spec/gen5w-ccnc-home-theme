@@ -12,7 +12,9 @@ import android.os.RemoteException;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.Message;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
@@ -86,8 +88,9 @@ public final class NavBarService extends Service {
     };
     private String coverImage = "";
     private boolean coverSearching;
-    private boolean attached, pageReady;
-    private volatile boolean sessionEnded;   // 좌표 찍기 단추 스레드도 읽음
+    private boolean attached;
+    private volatile boolean pageReady;
+    private volatile boolean sessionEnded;   // 좌표 찍기 단추·ExSL 상태 스레드도 읽음
     /**
      * Stock guidance-list button stand-in (the stock one is under this row). 1920×720 positions of the
      * turn-box corner: list closed → top-right corner of the simple guidance box, list open → left of the
@@ -100,7 +103,8 @@ public final class NavBarService extends Service {
         GUIDE_OPEN_X = 1348, GUIDE_OPEN_Y = 18;
     private GuideButton guide;
     private WindowManager.LayoutParams rowParams, guideParams;
-    private boolean guideExpanded, guideBusy;
+    private boolean guideExpanded;
+    private volatile boolean guideBusy;
     private long guideQuietUntil;
     private boolean searchSuspended, sawOtherScreen, enteredNavi;
     private int naviScreen = -1;
@@ -108,12 +112,23 @@ public final class NavBarService extends Service {
     private static final long SEARCH_GIVE_UP_MS = 120000;
     /** 좌표 찍기 단추를 하단바에 띄운 동안(0 = 아님). */
     private long pickUntil, pickScanAt;
-    private boolean pickBusy, pickScanInFlight;
+    private volatile boolean pickBusy;
+    private boolean pickScanInFlight, pickRescanPending;
     private int pickScanSeq;
     static final long PICK_SHOW_MS = 14000;
     private int pickToken;   // 떼었다 붙일 때마다 올림: 늦게 온 화면 확인 결과를 버린다
     /** 도우미가 순정 단추 글자를 못 읽는 차면(GL) 이번 세션은 화면 구조를 다시 읽지 않고 예전처럼 하단바를 잠깐 내린다. */
     private boolean pickUnsupported;
+    private static final long NAVI_STATE_POLL_MS = 350;
+    private static final int MSG_NAVI_POLL = 1;
+    private static final int MSG_NAVI_CHECK_BASE = 1000;
+    private HandlerThread naviStateThread;
+    private volatile Handler naviStateHandler;
+    private boolean exslSubScreen;
+    private String lastNaviState = "";
+    private volatile boolean naviStateUnsupported;
+    private String currentPickMask = "";
+    private boolean lastRouteActive;
     private boolean cancelPending, needWideCover;
     private StockMedia media = StockMedia.EMPTY;
     private long entryDeadline, resumeAfter, sessionStartedAt;
@@ -121,11 +136,19 @@ public final class NavBarService extends Service {
     static final String NAVI_SCREEN_CHANGED = "com.mnsoft.navi.action.Navi_Screen_Changed";
     private StockTransport transport;
 
+    static boolean isNaviSubScreen(int screen) {
+        return screen == 2 || screen == 4 || screen == 5 || screen == 6;
+    }
+
     private final StockRoute.Listener routeListener = new StockRoute.Listener() {
         @Override public void routeChanged(boolean guidanceStarted) {
             if (sessionEnded) return;
             if (guidanceStarted && navigationInFront()) resumeOverlay();
             StockRoute.Snapshot data = route.snapshot();
+            if (guidanceStarted || (!lastRouteActive && data.active)) {
+                if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
+            }
+            lastRouteActive = data.active;
             if (data.known && !data.active && cancelPending) {
                 cancelPending = false;
                 handler.removeCallbacks(cancelFallback);
@@ -142,21 +165,23 @@ public final class NavBarService extends Service {
                 endSession(); // never draw over the rear camera; the stock row comes back
                 return;
             }
-            if (NAVI_SCREEN_CHANGED.equals(action)) {   // 순정 내비 화면 바뀜: 1=지도, 2=검색·저장편집·메뉴 등 하위 화면, 0=전환/숨김
+            if (NAVI_SCREEN_CHANGED.equals(action)) {   // 순정 내비 화면 바뀜: 1=지도, 2/4/5/6=검색·설정·메뉴·EV 등 하위 화면, 0=전환/숨김
                 StringBuilder v = new StringBuilder();
                 android.os.Bundle x = intent.getExtras();
                 if (x != null) for (String k : x.keySet()) v.append(k).append('=').append(x.get(k)).append(' ');
                 int screen = intent.getIntExtra("screen", -1);
                 if (screen >= 0) naviScreen = screen;
                 Log.i(TAG, "navi screen " + v);
-                if (screen == 2) {
+                if (isNaviSubScreen(screen)) {
                     if (searchSuspended) sawOtherScreen = true;
                     if (attached) {
-                        Log.i(TAG, "subscreen (screen=2): detach bar");
+                        Log.i(TAG, "subscreen (screen=" + screen + "): detach bar");
                         detach();
                     }
-                } else if (screen == 1 && searchSuspended && sawOtherScreen) {
-                    resumeOverlay();
+                } else if (screen == 1) {
+                    if (searchSuspended && sawOtherScreen) resumeOverlay();
+                    triggerNaviStateCheck(120);
+                    triggerNaviStateCheck(450);
                 }
                 return;
             }
@@ -187,21 +212,22 @@ public final class NavBarService extends Service {
             }
             if (navigationInFront()) enteredNavi = true;
             if (mapInFront() && pageReady) {
-                // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴 등)은 같은 NaviApp 안이라 screen=2 / isMapView_State 로 구분한다.
-                // 실차 확인(2026-11-30): 주변 검색·검색 화면(screen=2)에서도 isMapView_State()가 true 를 줄 수 있어 screen==2 를 우선 본다.
+                // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴·설정 등)은 같은 NaviApp 안이라 screen/ExSL/isMapView_State 로 구분한다.
+                // 실차 확인(2026-11-30): 주변 검색·검색 화면(screen=2)에서도 isMapView_State()가 true 를 줄 수 있어 screen·ExSL 을 우선 본다.
                 Boolean view = mapViewState();
-                boolean onSubScreen = naviScreen == 2 || Boolean.FALSE.equals(view);
+                boolean onSubScreen = isNaviSubScreen(naviScreen) || Boolean.FALSE.equals(view) || exslSubScreen;
+                boolean onMapNow = !onSubScreen && (naviScreen == 1 || (naviScreen != 0 && Boolean.TRUE.equals(view)));
                 if (searchSuspended) {
                     if (onSubScreen) sawOtherScreen = true;
-                    else if ((naviScreen == 1 || Boolean.TRUE.equals(view)) && sawOtherScreen) resumeOverlay();
-                    else if ((naviScreen == 1 || Boolean.TRUE.equals(view)) && now - searchSince > SEARCH_GIVE_UP_MS) {
+                    else if (onMapNow && sawOtherScreen) resumeOverlay();
+                    else if (onMapNow && now - searchSince > SEARCH_GIVE_UP_MS) {
                         Log.i(TAG, "search give-up: map state " + view + " screen=" + naviScreen + ", bar back");
                         resumeOverlay();
                     }
                 }
                 boolean split = splitScreenOn();
                 if ((split || onSubScreen) && attached) {
-                    if (onSubScreen) Log.i(TAG, "subscreen (mapView=" + view + " screen=" + naviScreen + "): detach bar");
+                    if (onSubScreen) Log.i(TAG, "subscreen (mapView=" + view + " screen=" + naviScreen + " exsl=" + exslSubScreen + "): detach bar");
                     detach();   // 분할화면 또는 내비 하위 화면이면 하단바를 내린다
                 } else if (!split && !onSubScreen && !searchSuspended && now >= resumeAfter && !attached && !attach()) {
                     endSession();
@@ -218,6 +244,131 @@ public final class NavBarService extends Service {
             handler.postDelayed(this, POLL_MS);
         }
     };
+
+    private final Handler.Callback naviStateCallback = new Handler.Callback() {
+        @Override public boolean handleMessage(Message msg) {
+            if (sessionEnded || naviStateUnsupported) return true;
+            runNaviStateQuery();
+            Handler h = naviStateHandler;
+            if (h != null && !sessionEnded && !naviStateUnsupported) {
+                h.removeMessages(MSG_NAVI_POLL);
+                h.sendEmptyMessageDelayed(MSG_NAVI_POLL, NAVI_STATE_POLL_MS);
+            }
+            return true;
+        }
+    };
+
+    private void ensureNaviStateThread() {
+        if (naviStateThread != null && naviStateHandler != null) return;
+        naviStateThread = new HandlerThread("k8home-navistate");
+        naviStateThread.start();
+        naviStateHandler = new Handler(naviStateThread.getLooper(), naviStateCallback);
+    }
+
+    private void startNaviStateMonitor() {
+        exslSubScreen = false;
+        lastNaviState = "";
+        currentPickMask = "";
+        naviStateUnsupported = false;
+        ensureNaviStateThread();
+        Handler h = naviStateHandler;
+        if (h != null) {
+            h.removeCallbacksAndMessages(null);
+            h.sendEmptyMessage(MSG_NAVI_POLL);
+        }
+    }
+
+    private void stopNaviStateMonitor() {
+        Handler h = naviStateHandler;
+        naviStateHandler = null;
+        if (h != null) h.removeCallbacksAndMessages(null);
+        HandlerThread t = naviStateThread;
+        naviStateThread = null;
+        if (t != null) t.quit();
+    }
+
+    private void triggerNaviStateCheck(long delayMs) {
+        if (sessionEnded || naviStateUnsupported) return;
+        Handler h = naviStateHandler;
+        if (h == null) return;
+        int what = MSG_NAVI_CHECK_BASE + (int) Math.max(0L, Math.min(delayMs, 60000L));
+        h.removeMessages(what);
+        h.sendEmptyMessageDelayed(what, Math.max(0L, delayMs));
+    }
+
+    private void runNaviStateQuery() {
+        if (sessionEnded || naviStateUnsupported) return;
+        if (!pageReady || pickBusy || guideBusy || !mapInFront()) return;
+        final String reply = MediaKeys.queryNaviState(splitScreenOn());
+        if (sessionEnded) return;
+        handler.post(new Runnable() {
+            @Override public void run() {
+                applyNaviState(reply);
+            }
+        });
+    }
+
+    private void applyNaviState(String reply) {
+        if (sessionEnded) return;
+        if (reply == null) reply = "";
+        if (!reply.equals(lastNaviState)) {
+            Log.i(TAG, "navi state -> " + reply);
+            lastNaviState = reply;
+        }
+        if ("bad".equals(reply)) {
+            naviStateUnsupported = true;
+            Handler h = naviStateHandler;
+            if (h != null) h.removeCallbacksAndMessages(null);
+            return;
+        }
+        if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
+            exslSubScreen = true;
+            if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
+            if (searchSuspended) sawOtherScreen = true;
+            if (attached) {
+                Log.i(TAG, "exsl subscreen (" + reply + "): detach bar");
+                detach();
+            }
+            syncSkin(false, !splitScreenOn());
+            return;
+        }
+        if (reply.startsWith("pick ") && reply.length() >= 9) {
+            boolean wasSub = exslSubScreen;
+            exslSubScreen = false;
+            if (!ThemePrefs.navBarAlways(this)) {
+                if (attached) hideForStockPick();
+                return;
+            }
+            boolean split = splitScreenOn();
+            if (wasSub && !split && !isNaviSubScreen(naviScreen) && !searchSuspended
+                    && SystemClock.elapsedRealtime() >= resumeAfter && !attached && mapInFront() && pageReady) {
+                attach();
+            }
+            if (attached && !split && !isNaviSubScreen(naviScreen)) {
+                String mask = reply.substring(5, 9);
+                if (!route.snapshot().active && mask.charAt(1) == '1') {
+                    mask = mask.charAt(0) + "0" + mask.substring(2);
+                }
+                pickUntil = SystemClock.elapsedRealtime() + PICK_SHOW_MS;
+                if (!mask.equals(currentPickMask)) showPick(mask);
+                schedulePickEnd();
+            }
+            return;
+        }
+        if ("map".equals(reply)) {
+            boolean wasSub = exslSubScreen;
+            exslSubScreen = false;
+            if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
+            boolean split = splitScreenOn();
+            if (wasSub && !split && !isNaviSubScreen(naviScreen) && !searchSuspended
+                    && SystemClock.elapsedRealtime() >= resumeAfter && !attached && mapInFront() && pageReady) {
+                attach();
+            }
+            if (wasSub && searchSuspended && sawOtherScreen && !isNaviSubScreen(naviScreen) && naviScreen != 0) {
+                resumeOverlay();
+            }
+        }
+    }
 
     private final Runnable cancelFallback = new Runnable() {
         @Override public void run() {
@@ -249,6 +400,7 @@ public final class NavBarService extends Service {
         registerReceiver(receiver, filter);
         route = StockRoute.of(this);
         route.start(routeListener);
+        ensureNaviStateThread();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -268,10 +420,12 @@ public final class NavBarService extends Service {
         sawOtherScreen = false;
         enteredNavi = navigationInFront();
         naviScreen = -1;
+        lastRouteActive = route != null && route.snapshot().active;
         // 지난 세션의 완료·복구 콜백이 endSession 에서 지워져 남은 값들(검수)
         pickBusy = false;
         guideBusy = false;
         pickScanInFlight = false;
+        pickRescanPending = false;
         pickUnsupported = false;
         showPick("");   // 붙어 있는 채 다시 시작돼도 남은 좌표 찍기 단추를 지운다(pickUntil·pickToken 도 정리)
         if (searching) detach();
@@ -279,6 +433,7 @@ public final class NavBarService extends Service {
         entryDeadline = SystemClock.elapsedRealtime() + ENTRY_TIMEOUT_MS;
         handler.removeCallbacks(poll);
         handler.post(poll);
+        startNaviStateMonitor();
         return START_NOT_STICKY;
     }
 
@@ -487,18 +642,20 @@ public final class NavBarService extends Service {
             }
             endSession();
         } else if ("back".equals(action)) {
-            if (pickUntil != 0) showPick("");
+            boolean wasPick = pickUntil != 0 || !currentPickMask.isEmpty();
+            if (wasPick) showPick("");
             // 뒤로가기 버튼으로 하단바 세션을 종료(숨김)하지 않고 유지한다.
             if (sheet != null) {
                 sheet.evaluateJavascript("window.K8Sheet && window.K8Sheet.close()", null);
             } else if (panel != null) {
                 dismissPanel();
-            } else if (navi != null && !mapView()) {
+            } else if (wasPick || (navi != null && !mapView())) {
                 new Thread(new Runnable() {
                     @Override public void run() {
                         MediaKeys.sendBack();
                     }
                 }, "k8home-back").start();
+                if (wasPick) triggerNaviStateCheck(250);
             }
         } else if ("search".equals(action)) {
             searchSuspended = true;
@@ -718,7 +875,13 @@ public final class NavBarService extends Service {
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getX() == 0 && event.getY() == 0
                     && attached && mapInFront() && !guideBusy && !pickBusy) {
                 if (ThemePrefs.navBarAlways(NavBarService.this)) {
-                    handler.post(new Runnable() { @Override public void run() { mapTouched(); } });
+                    if (!naviStateUnsupported) {
+                        triggerNaviStateCheck(120);
+                        triggerNaviStateCheck(380);
+                        triggerNaviStateCheck(750);
+                    } else {
+                        handler.post(new Runnable() { @Override public void run() { mapTouched(); } });
+                    }
                 } else {
                     Log.i(TAG, "map touched: hide bar for stock pick mode");
                     hideForStockPick();
@@ -729,34 +892,81 @@ public final class NavBarService extends Service {
     };
 
     private void hideForStockPick() {
+        pickRescanPending = false;
+        handler.removeCallbacks(pickRescan);
         resumeAfter = SystemClock.elapsedRealtime() + PICK_HIDE_MS;
         handler.post(new Runnable() { @Override public void run() { if (attached) detach(); } });
     }
 
+    private final Runnable pickRescan = new Runnable() {
+        @Override public void run() {
+            if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy) {
+                pickRescanPending = false;
+                return;
+            }
+            if (pickRescanPending) {
+                pickRescanPending = false;
+                startPickScan(200, false);
+            }
+        }
+    };
+
     /**
-     * 항상 표시: 지도를 누르면 도우미가 순정 하단줄에 좌표 찍기 단추가 나왔는지 화면 구조로 확인하고(수 초),
-     * 나왔으면 하단바 가운데에 같은 단추를 띄운다. 좌표 찍기 중 다시 누르면(십자선 옮김) 시간만 늘린다.
-     * 도우미가 없거나 화면 구조를 못 읽으면 예전처럼 하단바를 잠깐 내려 순정 단추를 직접 누르게 한다.
+     * 구형 도우미 폴백(항상 표시): 지도를 누르면 도우미가 순정 하단줄에 좌표 찍기 단추가 나왔는지 확인하고,
+     * 나왔으면 하단바 가운데에 같은 단추를 띄운다. 도우미가 없거나 화면 구조를 못 읽으면 예전처럼 하단바를 잠깐 내린다.
      */
     private void mapTouched() {
         if (pickUnsupported) { Log.i(TAG, "map touched: pick unsupported, hide bar"); hideForStockPick(); return; }
         if (sheet != null || panel != null) return;   // 우리 시트·패널을 닫는 누름
+        if (pickUntil != 0) handler.removeCallbacks(pickEnd);   // 14초 경계 타이머가 새 스캔 결과를 폐기하지 않게
         long now = SystemClock.elapsedRealtime();
-        // 좌표 찍기 중 다시 누름(십자선 옮김·빨간 화살표 취소)도 바로 반영한다. ExSL 감지는 ~50ms라 500ms 간격이면 충분.
-        if (pickScanInFlight || now - pickScanAt < 500) return;
+        // 스캔 진행 중이거나 500ms 쿨다운 중 터치가 들어오면 버리지 않고 1회 재실행을 예약한다.
+        if (pickScanInFlight) {
+            pickRescanPending = true;
+            return;
+        }
+        long wait = 500 - (now - pickScanAt);
+        if (wait > 0) {
+            pickRescanPending = true;
+            handler.removeCallbacks(pickRescan);
+            handler.postDelayed(pickRescan, wait);
+            return;
+        }
+        pickRescanPending = false;
+        handler.removeCallbacks(pickRescan);
+        startPickScan(200, false);
+    }
+
+    private void startPickScan(final long delayMs, final boolean isRetry) {
+        if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy || sheet != null || panel != null) return;
+        long now = SystemClock.elapsedRealtime();
         pickScanAt = now;
         pickScanInFlight = true;
         final int token = pickToken, scan = ++pickScanSeq;
         final long touchedAt = now;
+        final boolean split = splitScreenOn();
         new Thread(new Runnable() {
             @Override public void run() {
-                try { Thread.sleep(200); } catch (InterruptedException ignored) { }   // 순정 ExSL setScrollMode 기록될 때까지
-                final String reply = MediaKeys.scanPickButtons();
+                if (delayMs > 0) {
+                    try { Thread.sleep(delayMs); } catch (InterruptedException ignored) { }   // 순정 ExSL setScrollMode 기록될 때까지
+                }
+                if (sessionEnded) {
+                    handler.post(new Runnable() {
+                        @Override public void run() {
+                            if (scan == pickScanSeq) pickScanInFlight = false;
+                        }
+                    });
+                    return;
+                }
+                final String reply = MediaKeys.scanPickButtons(split);
                 handler.post(new Runnable() {
                     @Override public void run() {
                         if (scan == pickScanSeq) pickScanInFlight = false;
                         Log.i(TAG, "pick scan -> " + reply);
-                        if (token != pickToken || sessionEnded || !attached || !mapInFront()) return;
+                        if (token != pickToken || sessionEnded || !attached || !mapInFront()) {
+                            pickRescanPending = false;
+                            return;
+                        }
                         if (reply.startsWith("ok ") && reply.length() >= 7) {
                             // 순정 단추는 누른 때부터 15~18초에 사라진다: 누른 때부터 14초만 보인다(검수: 끝난 뒤 엉뚱한 탭)
                             pickUntil = touchedAt + PICK_SHOW_MS;
@@ -769,16 +979,40 @@ public final class NavBarService extends Service {
                             showPick(mask);
                             schedulePickEnd();
                         } else if ("none".equals(reply)) {
-                            if (pickUntil != 0) showPick("");   // 좌표 찍기가 끝났거나 아니었다(확대·이동 등)
+                            if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");   // 좌표 찍기가 끝났거나 아니었다(확대·이동 등)
+                            if (!isRetry && !pickRescanPending && scan == pickScanSeq) {
+                                // 첫 스캔 결과가 "none"이면 손가락 뗌/드래그 대응으로 450ms 뒤 1회 재스캔
+                                final int retryToken = pickToken;
+                                final int retryScan = scan;
+                                handler.postDelayed(new Runnable() {
+                                    @Override public void run() {
+                                        if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy) return;
+                                        if (retryToken != pickToken || retryScan != pickScanSeq || pickScanInFlight) return;
+                                        startPickScan(0, true);
+                                    }
+                                }, 450);
+                            }
+                        } else if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
+                            // 하위 화면 응답은 pickUnsupported로 봉인하지 않고 하단바만 내린다
+                            hideForStockPick();
                         } else if ("busy".equals(reply) || "not-navi".equals(reply)) {
-                            // 다음 누름 때 다시
+                            if (pickUntil != 0) schedulePickEnd();
                         } else {
                             // "" 도우미 없음, "timeout" 늦음, "fail" 화면 구조 못 읽음, "no-ui" 팝업 등, "notext" 글자 없는 내비:
-                            // 순정 단추를 직접 누르게 예전처럼 잠깐 내린다. 글자 없는 내비·도우미 없음만 이번 세션은 다시 읽지 않는다.
-                            // "bad": 옛 도우미(test69 이하)는 pickscan 을 모른다 → 이 세션은 예전 방식. "" 는 도우미가 막 켜지는 중일 수 있어
-                            // 다음 누름 때 다시 본다(검수).
+                            // 순정 단추를 직접 누르게 예전처럼 잠깐 내린다. 글자 없는 내비·옛 도우미만 이번 세션은 다시 읽지 않는다.
                             if ("notext".equals(reply) || "bad".equals(reply)) pickUnsupported = true;
                             hideForStockPick();
+                        }
+                        if (pickRescanPending && !pickScanInFlight && !sessionEnded && attached && mapInFront()
+                                && !pickBusy && !guideBusy) {
+                            long wait = Math.max(0, 500 - (SystemClock.elapsedRealtime() - pickScanAt));
+                            handler.removeCallbacks(pickRescan);
+                            if (wait == 0) {
+                                pickRescanPending = false;
+                                startPickScan(200, false);
+                            } else {
+                                handler.postDelayed(pickRescan, wait);
+                            }
                         }
                     }
                 });
@@ -800,8 +1034,17 @@ public final class NavBarService extends Service {
     }
 
     private void showPick(String mask) {
-        if (mask.isEmpty()) { pickUntil = 0; handler.removeCallbacks(pickEnd); pickToken++; }   // 늦게 온 결과가 다시 띄우지 않게
-        if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView && window.K8NavBarView.pickMode && window.K8NavBarView.pickMode('" + mask + "')", null);
+        if (mask.isEmpty()) {
+            pickUntil = 0;
+            currentPickMask = "";
+            handler.removeCallbacks(pickEnd);
+            pickToken++;   // 늦게 온 결과가 다시 띄우지 않게
+            if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView && window.K8NavBarView.pickMode && window.K8NavBarView.pickMode('')", null);
+            return;
+        }
+        if (!pageReady || !attached) return;
+        currentPickMask = mask;
+        web.evaluateJavascript("window.K8NavBarView && window.K8NavBarView.pickMode && window.K8NavBarView.pickMode('" + mask + "')", null);
     }
 
     /** 하단바의 좌표 찍기 단추: 하단바를 잠깐 터치 안 받음으로 하고 도우미가 그 아래 순정 단추를 누른다(안내 목록 단추와 같은 방식). */
@@ -823,6 +1066,10 @@ public final class NavBarService extends Service {
                         Log.i(TAG, "pick " + index + " -> " + reply);
                         if ("stale".equals(reply) || "fail".equals(reply)) toast("지도를 다시 눌러 주세요.");
                         else if (reply.isEmpty()) toast("이 단추는 NEMESIS 도우미가 필요합니다.");
+                        if (!sessionEnded) {
+                            triggerNaviStateCheck(300);
+                            triggerNaviStateCheck(850);
+                        }
                     }
                 }, 150);
             }
@@ -848,6 +1095,7 @@ public final class NavBarService extends Service {
             rowParams = params;
             attached = true;
             showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
+            triggerNaviStateCheck(80);   // 하위 화면(주변 검색 등) 복귀 시 순정 십자선이 살아 있으면 즉시 pick 버튼 복원
             pushRoute();
             pushMedia();
             pushCover();
@@ -928,6 +1176,7 @@ public final class NavBarService extends Service {
             + " ready=" + pageReady + " search=" + searchSuspended);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
         sessionEnded = true;
         sessionActive = false;
+        stopNaviStateMonitor();
         transport.close();
         detach();
         handler.removeCallbacksAndMessages(null);
@@ -1031,7 +1280,9 @@ public final class NavBarService extends Service {
     }
 
     private void detach() {
-        if (pickUntil != 0) showPick("");   // 다시 붙을 때 지난 좌표 찍기 단추가 남지 않게
+        if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");   // 다시 붙을 때 지난 좌표 찍기 단추가 남지 않게
+        pickRescanPending = false;
+        handler.removeCallbacks(pickRescan);
         pickToken++;
         removeGuide();
         detachSkin();
@@ -1049,6 +1300,8 @@ public final class NavBarService extends Service {
     @Override public void onDestroy() {
         sessionEnded = true;
         sessionActive = false;
+        pageReady = false;
+        stopNaviStateMonitor();
         transport.close();
         coverArt.close();
         handler.removeCallbacksAndMessages(null);

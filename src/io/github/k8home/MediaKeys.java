@@ -51,6 +51,7 @@ final class MediaKeys {
     private static boolean radioSplitInitTried;
     private static Object splitRadioManager;
     private static Method setRadioRightNotiMethod;
+    private static volatile boolean quietWarned;
     private static final String TAG = "K8HomeKeys";
 
     private MediaKeys() {}
@@ -94,9 +95,18 @@ final class MediaKeys {
         return askHelper("back");
     }
 
+    /** 순정 내비 ExSL 현재 상태 조회: "map" / "pick 1111" / "sub ..." / "route-sel" / "unknown" / "not-navi" / "bad" / "timeout" / "". */
+    static String queryNaviState(boolean split) {
+        return askHelper(split ? "navistate split" : "navistate", 800, true);
+    }
+
     /** 순정 내비 좌표 찍기 단추 찾기: "ok 1011" / "none" / "fail" / "not-navi" / ""(도우미 없음). 몇 초 걸린다. */
     static String scanPickButtons() {
-        return askHelper("pickscan", 8000);
+        return scanPickButtons(false);
+    }
+
+    static String scanPickButtons(boolean split) {
+        return askHelper(split ? "pickscan split" : "pickscan", 8000, false);
     }
 
     /** 찾아 둔 좌표 찍기 단추(1~4)를 누른다: "ok" / "stale" / "not-navi" / "". */
@@ -115,26 +125,57 @@ final class MediaKeys {
     }
 
     private static String askHelper(String command) {
-        return askHelper(command, 2000);
+        return askHelper(command, 2000, false);
     }
 
     private static String askHelper(String command, int timeoutMs) {
+        return askHelper(command, timeoutMs, false);
+    }
+
+    private static String askHelper(String command, int timeoutMs, boolean quiet) {
         LocalSocket socket = new LocalSocket();
         try {
             socket.connect(new LocalSocketAddress(SOCKET));
             socket.setSoTimeout(timeoutMs);
             socket.getOutputStream().write((command + "\n").getBytes("US-ASCII"));
             InputStream in = socket.getInputStream();
-            byte[] buf = new byte[16];
-            int n = in.read(buf);
-            String reply = n > 0 ? new String(buf, 0, n, "US-ASCII").trim() : "";
-            Log.i(TAG, "helper " + command + " -> " + reply);
+            byte[] buf = new byte[64];
+            int total = 0;
+            while (total < buf.length) {
+                int n = in.read(buf, total, buf.length - total);
+                if (n <= 0) break;
+                int end = total + n;
+                int nl = -1;
+                for (int i = total; i < end; i++) {
+                    if (buf[i] == '\n') {
+                        nl = i;
+                        break;
+                    }
+                }
+                if (nl >= 0) {
+                    total = nl;
+                    break;
+                }
+                total = end;
+            }
+            String reply = total > 0 ? new String(buf, 0, total, "US-ASCII").trim() : "";
+            if (quiet) {
+                quietWarned = false;
+            } else {
+                Log.i(TAG, "helper " + command + " -> " + reply);
+            }
             return reply;
         } catch (java.net.SocketTimeoutException slow) {
-            Log.w(TAG, "helper " + command + " timeout " + timeoutMs + "ms");
+            if (!quiet || !quietWarned) {
+                if (quiet) quietWarned = true;
+                Log.w(TAG, "helper " + command + " timeout " + timeoutMs + "ms");
+            }
             return "timeout";   // 도우미는 있는데 늦음(없을 때의 "" 와 구분, 검수)
         } catch (Exception missing) {
-            Log.w(TAG, "helper " + command + " unavailable: " + missing);
+            if (!quiet || !quietWarned) {
+                if (quiet) quietWarned = true;
+                Log.w(TAG, "helper " + command + " unavailable: " + missing);
+            }
             return ""; // helper not installed or not running
         } finally {
             try {

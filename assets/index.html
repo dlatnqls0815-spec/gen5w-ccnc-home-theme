@@ -89,7 +89,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   -webkit-animation: k8-exit-to-home .19s cubic-bezier(0.25, 0.8, 0.25, 1) both;
   animation: k8-exit-to-home .19s cubic-bezier(0.25, 0.8, 0.25, 1) both;
 }
-.k8-anim-bar-exit {
+.k8-anim-bar-exit, .k8-anim-bar-exit * {
   pointer-events: none !important;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-animation: k8-bar-exit .15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
@@ -104,6 +104,11 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .k8-anim-pager-in {
   -webkit-animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) .05s both;
   animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) .05s both;
+}
+/* 2026-11-30: 설정 안 메뉴 바꿈·하위 목록 드나들 때 오른쪽 칸만 짧게(투명도만, GPU) */
+.k8-anim-fade-in {
+  -webkit-animation: k8-fade-in .15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: k8-fade-in .15s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .k8-anim-bar-in {
   -webkit-animation: k8-fade-in .14s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -1061,6 +1066,23 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   transition: transform .25s ease, opacity .25s ease;
 }
 .qc-drawer[hidden] { display: none !important; }
+/* 2026-11-30: 빠른 설정 서랍이 뚝 나타나던 것 → 위에서 짧게 내려오며(숨김이 풀릴 때마다 저절로 시작, 투명도·이동만) */
+.qc-drawer:not([hidden]) {
+  -webkit-animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.qc-drawer:not([hidden]) > * {
+  -webkit-animation: k8-qc-in .18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: k8-qc-in .18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@-webkit-keyframes k8-qc-in {
+  0%   { opacity: .01; -webkit-transform: translate3d(0, -18px, 0); }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0); }
+}
+@keyframes k8-qc-in {
+  0%   { opacity: .01; -webkit-transform: translate3d(0, -18px, 0); transform: translate3d(0, -18px, 0); }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+}
 .qc-top-bar {
   display: flex; align-items: center; justify-content: space-between;
 }
@@ -1113,6 +1135,19 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   background: rgba(16, 28, 38, 0.95); border: 1px solid #53d7c0;
   font-size: 13px; font-size: 13.44px; /*c30*/ font-size: clamp(13px, 1.05vw, 17px); color: #f0f8ff;
   box-shadow: 0 8px 24px rgba(0,0,0,.55);
+}
+/* 2026-11-30: 안내 문구가 페이드 없이 켜지던 것 → 짧게 떠오르며(가운데 맞춤 translateX(-50%) 유지) */
+.notice:not([hidden]) {
+  -webkit-animation: k8-notice-in .16s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: k8-notice-in .16s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@-webkit-keyframes k8-notice-in {
+  0%   { opacity: .01; -webkit-transform: translate3d(-50%, 8px, 0); }
+  100% { opacity: 1;   -webkit-transform: translate3d(-50%, 0, 0); }
+}
+@keyframes k8-notice-in {
+  0%   { opacity: .01; -webkit-transform: translate3d(-50%, 8px, 0); transform: translate3d(-50%, 8px, 0); }
+  100% { opacity: 1;   -webkit-transform: translate3d(-50%, 0, 0); transform: translate3d(-50%, 0, 0); }
 }
 
 @media (max-width: 820px) {
@@ -5473,6 +5508,7 @@ var stockSub = '';
     document.getElementById('detail-heading-text').textContent = titles[settingsSection] || '설정';
     document.getElementById('settings-grid-toggle').hidden = !!settingsSection;
     if (settingsSection) { renderSettingsControls(); return; }
+    fadeSettingsIfMoved(grid);   // 하위 → 설정 카드 목록으로 돌아올 때
     setClass(grid, 'mode-6x1', state.settingsGrid6x1);
     // D-settings_main.png: 6x2 dark cards in the stock order, title top-left, outline icon bottom-right.
     var items = [
@@ -5556,7 +5592,44 @@ var stockSub = '';
         '<p data-system-row="hybridNote" hidden>하이브리드 값은 순정 하이브리드 서비스에서 읽기만 합니다. 배터리·모터 사용·연비 숫자의 단위는 차에서 확인 중입니다.</p>';
   }
 
+  // 2026-11-30: 메뉴 바꿈·하위 목록 진입·뒤로처럼 "보이는 화면"이 바뀔 때만 오른쪽 칸을 페이드한다.
+  // 값만 새로 그리는 재렌더(소리 값·스위치 갱신 등)는 키가 같아 애니메이션이 없다.
+  var lastSettingsKey = '';
+  function fadeInEl(el) {
+    if (!el || reducedMotion) return;
+    el.classList.remove('k8-anim-fade-in');
+    void el.offsetWidth;   // 같은 요소에 다시 걸 때 애니메이션을 처음부터
+    el.classList.add('k8-anim-fade-in');
+    window.clearTimeout(el.k8FadeTimer);
+    el.k8FadeTimer = window.setTimeout(function () { el.classList.remove('k8-anim-fade-in'); }, 200);
+  }
+  function settingsScreenKey() {
+    return [settingsSection, stockSub, stockScreenGroup, soundSection, deviceSection, displaySection, generalSection, profileMode].join('|');
+  }
+  var settingsFadeAt = 0;
+  function fadeSettingsIfMoved(target) {
+    var key = state.page === 'settings' ? settingsScreenKey() : '';
+    var moved = key !== lastSettingsKey && lastSettingsKey !== '' && key !== '';
+    lastSettingsKey = key;
+    var now = Date.now();
+    if (moved && !viewAnim) { settingsFadeAt = now; fadeInEl(target); return; }
+    // 페이드 도중 값 갱신(차량 상태 등)으로 내용이 새로 그려지면 새 노드에 남은 페이드를 이어 간다(뚝 불투명해지지 않게).
+    if (!moved && target && !reducedMotion && now - settingsFadeAt < 150 && !target.classList.contains('k8-anim-fade-in')) {
+      target.style.webkitAnimationDelay = target.style.animationDelay = '-' + (now - settingsFadeAt) + 'ms';
+      target.classList.add('k8-anim-fade-in');
+      window.clearTimeout(target.k8FadeTimer);
+      target.k8FadeTimer = window.setTimeout(function () {
+        target.classList.remove('k8-anim-fade-in');
+        target.style.webkitAnimationDelay = target.style.animationDelay = '';
+      }, 200);
+    }
+  }
   function renderSettingsControls() {
+    renderSettingsControlsNow();
+    var pane = document.getElementById('theme-settings-detail');
+    fadeSettingsIfMoved(pane && (pane.querySelector('.detail-settings-main') || pane.querySelector('.sl-main') || pane));
+  }
+  function renderSettingsControlsNow() {
     var pane = document.getElementById('theme-settings-detail');
     // 다시 그려도 왼쪽 메뉴 스크롤 위치는 그대로 둔다(메뉴가 길 때 고른 항목이 안 보이지 않게).
     var oldNav = pane.querySelector('.sl-nav');
@@ -7508,6 +7581,7 @@ var stockSub = '';
       if (anim.inEl.id === 'view-home') anim.inEl.style.webkitTransform = anim.inEl.style.transform = 'translate3d(0,0,0)';
     }
     if (anim.pagerEl) anim.pagerEl.classList.remove('k8-anim-pager-in');
+    if (state.page !== 'settings') { setClass(shell, 'sound-mode', false); setClass(shell, 'detail-settings', false); }
     if (anim.inBar) anim.inBar.classList.remove('k8-anim-bar-in');
     if (anim.markedSliding && !slide) deck.classList.remove('is-sliding');
     if (!skipMapSync) {
@@ -7534,8 +7608,11 @@ var stockSub = '';
     var prev = state.page;
     var prevDetail = isDetailPage(prev), prevCcnc = isCcncPage(prev);
     var prevDeck = homeOrder.indexOf(prev) >= 0;
-    var animToHome = !reducedMotion && !wasBackgrounded && !fromCommittedSlide && (prevDetail || prevCcnc) && next === 'home';
-    var animToDetail = !reducedMotion && !wasBackgrounded && !fromCommittedSlide && prevDeck && (isDetailPage(next) || isCcncPage(next));
+    // 2026-11-30: 전엔 홈으로 갈 때만 애니메이션이 있어 앱 목록에서 연 화면을 뒤로 닫으면 뚝 끊겼다 → 덱 페이지(대기·홈·앱 목록) 모두.
+    var animToHome = !reducedMotion && !wasBackgrounded && !fromCommittedSlide && (prevDetail || prevCcnc) && homeOrder.indexOf(next) >= 0;
+    // 상세 → 다른 상세(음악 → 라디오, 설정 → 화면구성 등)도 들어오는 쪽만 나타나게(하단바는 이미 보여 다시 페이드하지 않는다).
+    var animToDetail = !reducedMotion && !wasBackgrounded && !fromCommittedSlide && (prevDeck || prevDetail || prevCcnc)
+      && next !== prev && (isDetailPage(next) || isCcncPage(next));
     var outEl = null, outStage = null, outBar = null;
     if (animToHome) {
       outBar = document.getElementById('detail-bottom-bar');
@@ -7557,8 +7634,9 @@ var stockSub = '';
     }
     if (!(gesture && gesture.held)) clearDragCopies();
     if (state.page === 'memo' && next !== 'memo' && inVehicle) host('memo-stop');
-    if (next !== 'settings') setClass(shell, 'sound-mode', false);
-    if (next !== 'settings') setClass(shell, 'detail-settings', false);
+    // 설정에서 애니메이션으로 나갈 때는 나가는 화면이 숨을 때까지 설정 레이아웃을 둔다(finishViewAnim 에서 푼다).
+    if (next !== 'settings' && !(animToHome && prev === 'settings')) setClass(shell, 'sound-mode', false);
+    if (next !== 'settings' && !(animToHome && prev === 'settings')) setClass(shell, 'detail-settings', false);
     if (next !== 'phone') {
       setClass(shell, 'phone-keypad-mode', false);
       // 연락처(185명+) 1,500개 이상 DOM 노드가 다른 화면에서도 남아 스타일·레이아웃 계산을 느리게 하므로 나올 때 비운다.
@@ -7639,7 +7717,8 @@ var stockSub = '';
     document.getElementById('stage-memo').hidden = next !== 'memo' && (!outStage || outStage.id !== 'stage-memo');
 
     if (animToHome) {
-      var homeEl = document.getElementById('view-home');
+      var homeEl = next === 'home' ? document.getElementById('view-home')
+        : isAppsPage(next) ? appsPanelFor(next) : document.getElementById('view-standby');
       var pagerEl = document.getElementById('home-pager');
       if (outEl) { outEl.classList.add('k8-exiting'); outEl.classList.add('k8-anim-exit-home'); }
       if (outBar) outBar.classList.add('k8-anim-bar-exit');
@@ -7647,14 +7726,15 @@ var stockSub = '';
       if (pagerEl) pagerEl.classList.add('k8-anim-pager-in');
       deck.classList.add('is-sliding');
       viewAnim = {
-        to: 'home', outEl: outEl, outStage: outStage, outBar: outBar,
+        to: next, outEl: outEl, outStage: outStage, outBar: outBar,
         inEl: homeEl, pagerEl: pagerEl, inBar: null, markedSliding: true,
         startAt: perfNow(),
         timer: window.setTimeout(function () { finishViewAnim(false); }, 275)
       };
     } else if (animToDetail) {
       var inTarget = ccnc ? document.getElementById('view-ccnc') : document.getElementById('view-detail');
-      var inBar = document.getElementById('detail-bottom-bar');
+      var inBar = prevDeck ? document.getElementById('detail-bottom-bar') : null;
+      if (inTarget && !prevDeck) void inTarget.offsetWidth;   // 같은 화면 재사용: 앞 애니메이션을 끝낸 상태를 확정하고 새로 시작
       if (inTarget) inTarget.classList.add('k8-anim-detail-enter');
       if (inBar) inBar.classList.add('k8-anim-bar-in');
       viewAnim = {

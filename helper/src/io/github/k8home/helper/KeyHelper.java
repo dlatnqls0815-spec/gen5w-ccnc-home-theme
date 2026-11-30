@@ -49,25 +49,49 @@ public final class KeyHelper {
     /** "log": 테스터 진단 로그를 USB 에 저장(saveLog). */
     static final int SAVE_LOG = 1004;
     /**
-     * "pickscan": 순정 내비 지도를 누르면(좌표 찍기) 순정 하단줄에 나오는 단추 4개를 화면 구조(uiautomator dump)에서
-     * 글자로 찾아 자리를 기억하고, 찾은 단추를 "ok 1011"(목적지 설정·경유지 추가·위치 저장·주변 검색 순서)로 답한다.
-     * 하나도 없으면 "none", 화면 구조를 못 읽으면 "fail". "pick1".."pick4": 기억한 자리를 한 번 누른다
-     * (30초 안에 찾은 자리만, 순정 내비가 앞일 때만). 테마 하단바가 그 단추를 덮고 있어 ccNC 처럼 하단바에서 누르게 한다(2026-11-30).
+     * "navistate" / "navistate split": 상주 ExSL 로그 워처로 순정 내비의 현재 상태(map / pick 1111 /
+     * route-sel / sub <씬> / unknown / not-navi)를 1ms 안에 돌려준다.
+     * "pickscan" / "pickscan split": 좌표 찍기 단추 4개를 확인해 자리를 기억한다(ExSL 환경에서는
+     * uiautomator 폴백을 타지 않으며, 비-ExSL 기기에서만 uiautomator dump 로 폴백).
+     * "pick1".."pick4": 기억한 자리를 한 번 누른다(순정 내비가 앞일 때만).
      */
-    static final int PICK_SCAN = 1005, PICK_TAP = 1010;
+    static final int PICK_SCAN = 1005, NAVI_STATE = 1006, NAVI_STATE_SPLIT = 1007, PICK_SCAN_SPLIT = 1008;
+    static final int PICK_TAP = 1010;
     static final String[] PICK_LABELS = {"목적지 설정", "경유지 추가", "위치 저장", "주변 검색"};
     // K8 Gen5W 순정 내비(OpenGL SurfaceView, 1920x720) 좌표 찍기 하단 4버튼 중심(2026-11-30 실차 픽셀 측정).
     static final float[][] STOCK_PICK_POINTS = {
         {238f, 673f}, {720f, 673f}, {1201f, 673f}, {1682f, 673f}
     };
+    // 분할화면(좌 1280px, 실차 캡처 navi-nearby-result.png 확인) 좌표 찍기 하단 4버튼 중심.
+    static final float[][] STOCK_PICK_POINTS_SPLIT = {
+        {160f, 673f}, {480f, 673f}, {800f, 673f}, {1120f, 673f}
+    };
     static final String PICK_DUMP = "/data/system/k8home-pick.xml";
     // 순정 좌표 찍기는 지도를 누른 때부터 15~18초에 저절로 끝난다(실측). 화면 읽기 시작 때부터 14초만 쓴다(검수: 끝난 뒤 엉뚱한 탭).
     static final long PICK_VALID_MS = 14000;
-    static final long EXSL_FRESH_MS = 16000;
+    // 상주 ExSL 워처: 스크롤 모드 안전 상한(순정 15~18초 + 여유), 유휴 자동 정지(120초), 초기 버퍼 워밍업(250ms).
+    static final long EXSL_SCROLL_MAX_MS = 25000;
+    static final long EXSL_IDLE_STOP_MS = 120000;
+    static final long EXSL_WARMUP_MS = 250;
     /** 탭할 때마다 올림. 탭 뒤에 끝난 화면 읽기 결과는 버린다(검수: 늦은 결과가 지난 좌표를 되살림). */
     private static int pickGen;
     private static final float[][] pickPoints = new float[PICK_LABELS.length][];
     private static long pickScanAt;
+    private static volatile long lastPickTapAt;
+
+    private static final Object exslLock = new Object();
+    private static boolean everSawExsl;
+    private static long exslStartedAt;
+    private static long exslLastQueryAt;
+    private static int exslScrollMode;
+    private static long exslScrollAt;
+    private static String exslScene = "";
+    private static boolean exslSubScreen;
+    private static boolean exslWaitingRoute;
+    private static boolean exslWatcherRunning;
+    private static int exslWatcherGen;
+    private static Process exslProcess;
+    private static int exslWarmupThreads;
     static final String AA_COMPONENT = "com.google.android.projection.sink/.ui.MainActivity";
     static final String CARPLAY_COMPONENT = "com.daudio.app.dipo/.ui.DipoActivity";
     static final float GUIDE_X = 1850f, GUIDE_Y = 675f;
@@ -125,7 +149,12 @@ public final class KeyHelper {
             out.write("bad\n".getBytes("US-ASCII"));
             return false;
         }
-        if (code == PICK_SCAN) return startPickScan(client, out);   // 연타 제한(lastKeyMs)과 따로
+        if (code == NAVI_STATE || code == NAVI_STATE_SPLIT) {
+            return handleNaviState(client, out, code == NAVI_STATE_SPLIT);   // 연타 제한·pickScanning 과 무관
+        }
+        if (code == PICK_SCAN || code == PICK_SCAN_SPLIT) {
+            return startPickScan(client, out, code == PICK_SCAN_SPLIT);      // 연타 제한(lastKeyMs)과 따로
+        }
         long now = System.currentTimeMillis();
         if (now - lastKeyMs < MIN_INTERVAL_MS) {
             out.write("busy\n".getBytes("US-ASCII"));
@@ -169,9 +198,19 @@ public final class KeyHelper {
                 out.write("stale\n".getBytes("US-ASCII"));
                 return false;
             }
+            lastPickTapAt = SystemClock.elapsedRealtime();
             if (!tap(at[0], at[1])) {   // 주입이 거절되면 성공으로 답하지 않는다
                 out.write("fail\n".getBytes("US-ASCII"));
                 return false;
+            }
+            lastPickTapAt = SystemClock.elapsedRealtime();
+            // 목적지 설정(0)·경유지 추가(1)는 경로 탐색/경유지로 빠져나가므로 스크롤 모드를 닫는다.
+            // 위치 저장(2)·주변 검색(3)은 돌아왔을 때 순정 십자선이 살아 있으므로 강제로 지우지 않는다.
+            if (index == 0 || index == 1) {
+                synchronized (exslLock) {
+                    exslScrollMode = 0;
+                    exslScrollAt = 0;
+                }
             }
         } else if (code == SAVE_LOG) {
             String where = saveLog();
@@ -186,8 +225,51 @@ public final class KeyHelper {
 
     private static volatile boolean pickScanning;
 
+    /**
+     * navistate 요청 처리: 워처가 이미 warm 상태면 메모리에서 1ms 안에 즉시 응답하고,
+     * 최초 1회 워밍업(최대 250ms)만 별도 스레드로 넘겨 미디어 키 등 다른 명령을 막지 않는다.
+     */
+    static boolean handleNaviState(final LocalSocket client, final OutputStream out, final boolean split) throws IOException {
+        if (!NAVI_PACKAGE.equals(foregroundPackage())) {
+            out.write("not-navi\n".getBytes("US-ASCII"));
+            return false;
+        }
+        if (ensureExslWatcher()) {
+            out.write((readNaviState(split) + "\n").getBytes("US-ASCII"));
+            return false;
+        }
+        boolean spawn = false;
+        synchronized (exslLock) {
+            if (exslWarmupThreads < 4) {
+                exslWarmupThreads++;
+                spawn = true;
+            }
+        }
+        if (!spawn) {
+            out.write((readNaviState(split) + "\n").getBytes("US-ASCII"));
+            return false;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    waitExslWarmup(EXSL_WARMUP_MS);
+                    String reply = queryNaviState(split);
+                    out.write((reply + "\n").getBytes("US-ASCII"));
+                } catch (Exception e) {
+                    log("navistate: " + e);
+                } finally {
+                    synchronized (exslLock) {
+                        if (exslWarmupThreads > 0) exslWarmupThreads--;
+                    }
+                    try { client.close(); } catch (IOException ignored) { }
+                }
+            }
+        }, "k8home-navistate").start();
+        return true;
+    }
+
     /** 화면 구조 읽기는 따로 스레드에서 한 번에 하나만(진행 중이면 "busy"). 그동안 다른 명령은 그대로 받는다. */
-    static boolean startPickScan(final LocalSocket client, final OutputStream out) throws IOException {
+    static boolean startPickScan(final LocalSocket client, final OutputStream out, final boolean split) throws IOException {
         if (pickScanning) {
             out.write("busy\n".getBytes("US-ASCII"));
             return false;
@@ -196,7 +278,7 @@ public final class KeyHelper {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    String reply = NAVI_PACKAGE.equals(foregroundPackage()) ? scanPick() : "not-navi";
+                    String reply = NAVI_PACKAGE.equals(foregroundPackage()) ? scanPick(split) : "not-navi";
                     out.write((reply + "\n").getBytes("US-ASCII"));
                 } catch (Exception e) {
                     log("pick scan: " + e);
@@ -209,7 +291,7 @@ public final class KeyHelper {
         return true;
     }
 
-    /** Only the three media keys are accepted; anything else returns -1. */
+    /** Only the three media keys and fixed helper commands are accepted; anything else returns -1. */
     static int parseKey(String line) {
         if (line == null) return -1;
         String s = line.trim();
@@ -221,26 +303,102 @@ public final class KeyHelper {
         if ("aa".equals(s)) return AA;
         if ("carplay".equals(s)) return CARPLAY;
         if ("log".equals(s)) return SAVE_LOG;
+        if ("navistate".equals(s)) return NAVI_STATE;
+        if ("navistate split".equals(s)) return NAVI_STATE_SPLIT;
         if ("pickscan".equals(s)) return PICK_SCAN;
+        if ("pickscan split".equals(s)) return PICK_SCAN_SPLIT;
         if (s.length() == 5 && s.startsWith("pick") && s.charAt(4) >= '1' && s.charAt(4) <= '4') {
             return PICK_TAP + (s.charAt(4) - '0');
         }
         return -1;
     }
 
+    /** 상주 ExSL 워처 상태 기반 순정 내비 상태 조회(<1ms). */
+    static String queryNaviState(boolean split) {
+        if (!NAVI_PACKAGE.equals(foregroundPackage())) return "not-navi";
+        ensureExslWatcher();
+        return readNaviState(split);
+    }
+
+    /** 메모리상의 ExSL 상태를 해석해 응답 문자열을 만든다(순정 내비가 앞임을 확인한 뒤 호출). */
+    static String readNaviState(boolean split) {
+        final int currentPickGen;
+        synchronized (pickPoints) {
+            currentPickGen = pickGen;
+        }
+        synchronized (exslLock) {
+            if (!everSawExsl) return "unknown";
+            if (exslSubScreen) return "sub " + sanitizeToken(exslScene);
+            if (exslWaitingRoute) return "route-sel";
+            if (exslScrollMode == 1) {
+                long now = SystemClock.elapsedRealtime();
+                if (now - exslScrollAt <= EXSL_SCROLL_MAX_MS) {
+                    long tapAt = lastPickTapAt;
+                    if (tapAt > 0 && now - tapAt < 400) return "map";
+                    if (!fillStockPickPoints(split, now, currentPickGen)) return "map";
+                    return "pick 1111";
+                }
+                exslScrollMode = 0;
+                exslScrollAt = 0;
+            }
+            return "map";
+        }
+    }
+
+    /** 순정 내비 좌표 찍기 4버튼 좌표를 전체/분할 모드에 맞게 채운다. expectedGen 불일치 시 false. */
+    static boolean fillStockPickPoints(boolean split, long at, int expectedGen) {
+        float[][] src = split ? STOCK_PICK_POINTS_SPLIT : STOCK_PICK_POINTS;
+        synchronized (pickPoints) {
+            if (expectedGen >= 0 && expectedGen != pickGen) return false;
+            for (int i = 0; i < src.length; i++) {
+                pickPoints[i] = new float[] {src[i][0], src[i][1]};
+            }
+            pickScanAt = at;
+            return true;
+        }
+    }
+
     /**
      * 순정 내비 좌표 찍기(스크롤 모드) 감지:
      * 1) Gen5W 순정 내비(com.mnsoft.navi)는 전체 UI가 단일 OpenGL SurfaceView라 uiautomator에 텍스트가 0개다(실차 2026-11-30).
-     *    대신 ExSL이 지도 탭·드래그 진입 때 `_bScrollMode(1)`, 취소·15초 자동종료 때 `_bScrollMode(0)`을 정확히 남긴다.
-     *    확대/축소·음소거 등은 남기지 않으므로 50ms 안에 오탐 없이 판별된다.
+     *    상주 ExSL 워처가 한 번이라도 ExSL 로그를 본 기기에서는 절대 uiautomator로 폴백하지 않는다(notext 오염 차단).
      * 2) ExSL 로그가 없는 기기에서만 기존 uiautomator dump 경로로 폴백한다.
      */
     static String scanPick() {
+        return scanPick(false);
+    }
+
+    static String scanPick(boolean split) {
         final long startedAt = SystemClock.elapsedRealtime();
         final int gen;
         synchronized (pickPoints) { gen = pickGen; }
-        String exsl = scanPickExsl(startedAt, gen);
-        if (exsl != null) return exsl;
+        boolean wasWarm = ensureExslWatcher();
+        if (!wasWarm) {
+            long deadline = SystemClock.elapsedRealtime() + 350;
+            while (SystemClock.elapsedRealtime() < deadline) {
+                boolean ready;
+                synchronized (exslLock) {
+                    ready = everSawExsl && (SystemClock.elapsedRealtime() - exslStartedAt >= EXSL_WARMUP_MS);
+                }
+                if (ready) break;
+                try { Thread.sleep(50); } catch (InterruptedException ignored) { break; }
+            }
+        }
+        synchronized (exslLock) {
+            if (everSawExsl) {
+                if (exslSubScreen || exslWaitingRoute) return "sub";
+                if (exslScrollMode == 1) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - exslScrollAt <= EXSL_SCROLL_MAX_MS) {
+                        if (!fillStockPickPoints(split, startedAt, gen)) return "none";
+                        return "ok 1111";
+                    }
+                    exslScrollMode = 0;
+                    exslScrollAt = 0;
+                }
+                return "none";
+            }
+        }
         float[][] found = new float[PICK_LABELS.length][];
         boolean[] ambiguous = new boolean[PICK_LABELS.length];
         File dump = new File(PICK_DUMP);
@@ -337,61 +495,284 @@ public final class KeyHelper {
     }
 
     /**
-     * ExSL logcat(`setScrollMode ... _bScrollMode(1|0)`)으로 순정 내비 좌표 찍기 모드를 확인한다.
-     * ExSL 로그가 있으면 "ok 1111" 또는 "none"을 돌려주고, ExSL이 없는 환경이면 null(uiautomator 폴백).
+     * 상주 ExSL 로그 워처를 필요 시 시작하고 마지막 조회 시각을 갱신한다.
+     * 이미 실행 중이고 초기 버퍼 워밍업(EXSL_WARMUP_MS)이 지났으면 true.
      */
-    static String scanPickExsl(long startedAt, int gen) {
-        boolean sawExsl = false;
-        int scrollMode = -1;
-        long scrollTs = -1;
-        Process p = null;
-        Thread killer = null;
-        try {
-            p = new ProcessBuilder("logcat", "-d", "-v", "time", "-s", "ExSL:I").redirectErrorStream(true).start();
-            final Process proc = p;
-            killer = new Thread(new Runnable() {
-                @Override public void run() {
-                    try { Thread.sleep(2500); proc.destroy(); } catch (InterruptedException ignored) { }
-                }
-            });
-            killer.setDaemon(true);
-            killer.start();
-            BufferedReader r = new BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
-            try {
-                String line;
-                while ((line = r.readLine()) != null) {
-                    if (line.indexOf("ExSL") >= 0) sawExsl = true;
-                    if (line.indexOf("setScrollMode") < 0 || line.indexOf("session(Front)") < 0) continue;
-                    if (line.indexOf("_bScrollMode(1)") >= 0) {
-                        scrollMode = 1;
-                        scrollTs = parseLogcatTime(line);
-                    } else if (line.indexOf("_bScrollMode(0)") >= 0) {
-                        scrollMode = 0;
-                        scrollTs = parseLogcatTime(line);
+    static boolean ensureExslWatcher() {
+        synchronized (exslLock) {
+            long now = SystemClock.elapsedRealtime();
+            exslLastQueryAt = now;
+            if (!exslWatcherRunning) {
+                exslWatcherRunning = true;
+                exslStartedAt = now;
+                final int myGen = ++exslWatcherGen;
+                startExslWatcherLocked(myGen);
+                return false;
+            }
+            return now - exslStartedAt >= EXSL_WARMUP_MS;
+        }
+    }
+
+    /** 초기 워밍업(최대 maxWaitMs)이 끝날 때까지 짧게 대기한다. */
+    static void waitExslWarmup(long maxWaitMs) {
+        long deadline = SystemClock.elapsedRealtime() + maxWaitMs;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            synchronized (exslLock) {
+                if (!exslWatcherRunning || SystemClock.elapsedRealtime() - exslStartedAt >= maxWaitMs) return;
+            }
+            try { Thread.sleep(25); } catch (InterruptedException ignored) { return; }
+        }
+    }
+
+    /** 상주 `logcat -b main -v time -s ExSL:I` 리더 스레드 + 120초 유휴 자동 정지 감시 스레드를 시작한다. */
+    private static void startExslWatcherLocked(final int myGen) {
+        Thread reader = new Thread(new Runnable() {
+            @Override public void run() {
+                log("exsl watcher start");
+                while (true) {
+                    synchronized (exslLock) {
+                        if (!exslWatcherRunning || exslWatcherGen != myGen) break;
+                    }
+                    Process p = null;
+                    BufferedReader r = null;
+                    try {
+                        p = new ProcessBuilder("logcat", "-b", "main", "-v", "time", "-s", "ExSL:I")
+                            .redirectErrorStream(true).start();
+                        synchronized (exslLock) {
+                            if (!exslWatcherRunning || exslWatcherGen != myGen) {
+                                p.destroy();
+                                break;
+                            }
+                            exslProcess = p;
+                        }
+                        r = new BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+                        String line;
+                        while ((line = r.readLine()) != null) {
+                            feedExslLine(line);
+                            synchronized (exslLock) {
+                                if (!exslWatcherRunning || exslWatcherGen != myGen) break;
+                            }
+                        }
+                    } catch (Exception e) {
+                        boolean active;
+                        synchronized (exslLock) {
+                            active = exslWatcherRunning && exslWatcherGen == myGen;
+                        }
+                        if (active) log("exsl watcher err: " + e);
+                    } finally {
+                        if (r != null) {
+                            try { r.close(); } catch (IOException ignored) { }
+                        }
+                        if (p != null) {
+                            p.destroy();
+                            try { p.waitFor(); } catch (InterruptedException ignored) { }
+                            synchronized (exslLock) {
+                                if (exslProcess == p) exslProcess = null;
+                            }
+                        }
+                    }
+                    boolean shouldRestart = false;
+                    boolean stoppedIdle = false;
+                    synchronized (exslLock) {
+                        if (!exslWatcherRunning || exslWatcherGen != myGen) break;
+                        if (SystemClock.elapsedRealtime() - exslLastQueryAt >= EXSL_IDLE_STOP_MS) {
+                            stopExslWatcherLocked();
+                            stoppedIdle = true;
+                        } else {
+                            shouldRestart = true;
+                        }
+                    }
+                    if (stoppedIdle) {
+                        log("exsl watcher idle stop");
+                        break;
+                    }
+                    if (shouldRestart) {
+                        log("exsl logcat eof, restart in 1s");
+                        try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
                     }
                 }
-            } finally {
-                r.close();
             }
-            p.waitFor();
-            killer.interrupt();
-        } catch (Exception e) {
-            log("pick exsl: " + e);
-            return null;
-        }
-        if (!sawExsl) return null;
-        long ageMs = scrollTs > 0 ? Math.abs(System.currentTimeMillis() - scrollTs) : 0;
-        boolean active = scrollMode == 1 && (scrollTs <= 0 || ageMs <= EXSL_FRESH_MS);
-        log("pick exsl mode=" + scrollMode + " age=" + ageMs + "ms " + (SystemClock.elapsedRealtime() - startedAt) + "ms");
-        if (!active) return "none";
-        synchronized (pickPoints) {
-            if (gen != pickGen) return "none";
-            for (int i = 0; i < STOCK_PICK_POINTS.length; i++) {
-                pickPoints[i] = new float[] {STOCK_PICK_POINTS[i][0], STOCK_PICK_POINTS[i][1]};
+        }, "k8home-exsl-watch");
+        reader.setDaemon(true);
+        reader.start();
+
+        // readLine()이 조용한 구간에서 무기한 대기해도 120초 유휴 시 logcat을 확실히 종료하는 감시 스레드.
+        Thread reaper = new Thread(new Runnable() {
+            @Override public void run() {
+                while (true) {
+                    long sleepMs;
+                    boolean stopped = false;
+                    synchronized (exslLock) {
+                        if (!exslWatcherRunning || exslWatcherGen != myGen) return;
+                        long idle = SystemClock.elapsedRealtime() - exslLastQueryAt;
+                        if (idle >= EXSL_IDLE_STOP_MS) {
+                            stopExslWatcherLocked();
+                            stopped = true;
+                            sleepMs = 0;
+                        } else {
+                            long rem = EXSL_IDLE_STOP_MS - idle;
+                            sleepMs = rem < 1000 ? 1000 : (rem > 15000 ? 15000 : rem);
+                        }
+                    }
+                    if (stopped) {
+                        log("exsl watcher idle stop");
+                        return;
+                    }
+                    try { Thread.sleep(sleepMs); } catch (InterruptedException ignored) { }
+                }
             }
-            pickScanAt = startedAt;
+        }, "k8home-exsl-idle");
+        reaper.setDaemon(true);
+        reaper.start();
+    }
+
+    /** 유휴 정지 시 실행 중인 logcat을 닫고 일시 상태를 비운다(everSawExsl 은 영구 유지). */
+    private static void stopExslWatcherLocked() {
+        exslWatcherRunning = false;
+        exslWatcherGen++;
+        Process p = exslProcess;
+        exslProcess = null;
+        exslScrollMode = 0;
+        exslScrollAt = 0;
+        exslScene = "";
+        exslSubScreen = false;
+        exslWaitingRoute = false;
+        if (p != null) p.destroy();
+    }
+
+    /**
+     * 실차 ExSL 로그 1줄을 파싱해 상태(씬 전환·지도 스크롤 모드·경로 선택 대기)를 갱신한다.
+     * 단위 테스트에서 직접 호출할 수 있도록 static 메서드로 분리했다.
+     */
+    static void feedExslLine(String line) {
+        feedExslLine(line, SystemClock.elapsedRealtime(), System.currentTimeMillis());
+    }
+
+    static void feedExslLine(String line, long nowElapsed, long nowWall) {
+        if (line == null || line.length() == 0) return;
+        String sceneLog = null;
+        String scrollLog = null;
+        String routeLog = null;
+        synchronized (exslLock) {
+            if (line.indexOf("ExSL") >= 0) everSawExsl = true;
+
+            // ① 씬 전환 ([CSystemControl] 필수, [CSystemService]의 숫자 _eSceneID(2) 무시)
+            if (line.indexOf("[CSystemControl]") >= 0
+                    && line.indexOf("sceneChange") >= 0
+                    && line.indexOf("_eScreenID(1)") >= 0) {
+                String scene = extractParenValue(line, "_eSceneID(");
+                if (scene.length() > 0 && !isDigitsOnly(scene)) {
+                    if ("Map_Normal".equals(scene)) {
+                        exslSubScreen = false;
+                        exslWaitingRoute = false;
+                    } else {
+                        exslSubScreen = true;
+                    }
+                    if (!scene.equals(exslScene)) {
+                        exslScene = scene;
+                        sceneLog = "exsl scene -> " + scene;
+                    }
+                }
+            }
+
+            // ② 지도 위치선택(스크롤 모드) — Front 세션 + Mainview만 (SplitWidget / Enter(4) / m_eSessionType(4) 제외)
+            int scrollMatch = -1;
+            if (line.indexOf("setScrollMode") >= 0
+                    && line.indexOf("session(Front)") >= 0
+                    && line.indexOf("activity(Mainview)") >= 0) {
+                if (line.indexOf("_bScrollMode(1)") >= 0) scrollMatch = 1;
+                else if (line.indexOf("_bScrollMode(0)") >= 0) scrollMatch = 0;
+            } else if (line.indexOf("releaseScrollMode") >= 0
+                    && line.indexOf("session(Front)") >= 0
+                    && line.indexOf("activity(Mainview)") >= 0) {
+                scrollMatch = 0;
+            } else if (line.indexOf("ScrollCursor") >= 0) {
+                if (line.indexOf("Enter(0) : setElementVisible ScrollCursor 1") >= 0
+                        || (line.indexOf("m_eSessionType(0)") >= 0 && line.indexOf("_bShow(1)") >= 0)) {
+                    scrollMatch = 1;
+                } else if (line.indexOf("Enter(0) : setElementVisible ScrollCursor 0") >= 0
+                        || (line.indexOf("m_eSessionType(0)") >= 0 && line.indexOf("_bShow(0)") >= 0)) {
+                    scrollMatch = 0;
+                }
+            } else if (line.indexOf("onCurrentTopAppChanged") >= 0
+                    && line.indexOf("session(Front)") >= 0
+                    && line.indexOf("activity(Mainview)") >= 0) {
+                if (line.indexOf("isScrollMode(1)") >= 0) scrollMatch = 1;
+                else if (line.indexOf("isScrollMode(0)") >= 0) scrollMatch = 0;
+            }
+            if (scrollMatch == 1) {
+                long eventNow = nowElapsed;
+                long ts = parseLogcatTime(line);
+                if (ts > 0) {
+                    long diff = nowWall - ts;
+                    if (diff > 2000 && diff < 120000) eventNow = nowElapsed - diff;
+                }
+                scrollLog = setScrollStateLocked(1, eventNow);
+            } else if (scrollMatch == 0) {
+                scrollLog = setScrollStateLocked(0, 0);
+            }
+
+            // ③ 경로 선택 대기 (_isWaitingSelectRoute / Overview)
+            if (line.indexOf("updateRouteSymbol") >= 0 && line.indexOf("session(Front)") >= 0) {
+                if (line.indexOf("_isWaitingSelectRoute(1)") >= 0) {
+                    if (!exslWaitingRoute) {
+                        exslWaitingRoute = true;
+                        routeLog = "exsl waitingRoute -> 1";
+                    }
+                } else if (line.indexOf("_isWaitingSelectRoute(0)") >= 0) {
+                    if (exslWaitingRoute) {
+                        exslWaitingRoute = false;
+                        routeLog = "exsl waitingRoute -> 0";
+                    }
+                }
+            } else if (line.indexOf("setMapScrollMode") >= 0
+                    && line.indexOf("session(Front)") >= 0
+                    && line.indexOf("activity(Overview)") >= 0) {
+                if (!exslWaitingRoute) {
+                    exslWaitingRoute = true;
+                    routeLog = "exsl waitingRoute -> 1";
+                }
+            }
         }
-        return "ok 1111";
+        if (sceneLog != null) log(sceneLog);
+        if (scrollLog != null) log(scrollLog);
+        if (routeLog != null) log(routeLog);
+    }
+
+    /** exslLock 보유 상태에서 스크롤 모드를 갱신한다. 상태가 바뀔 때만 로그 문구를 돌려준다. */
+    private static String setScrollStateLocked(int mode, long at) {
+        String msg = exslScrollMode != mode ? ("exsl scroll -> " + mode) : null;
+        exslScrollMode = mode;
+        exslScrollAt = mode == 1 ? at : 0;
+        return msg;
+    }
+
+    static String extractParenValue(String line, String prefix) {
+        int start = line.indexOf(prefix);
+        if (start < 0) return "";
+        start += prefix.length();
+        int end = line.indexOf(')', start);
+        if (end <= start) return "";
+        return line.substring(start, end).trim();
+    }
+
+    static boolean isDigitsOnly(String s) {
+        if (s == null || s.length() == 0) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
+    static String sanitizeToken(String s) {
+        if (s == null) return "unknown";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length() && sb.length() < 32; i++) {
+            char c = s.charAt(i);
+            if (c > ' ' && c < 127) sb.append(c);
+        }
+        return sb.length() == 0 ? "unknown" : sb.toString();
     }
 
     /** `MM-DD HH:mm:ss.SSS` 앞부분을 현재 연도 기준 epoch ms 로 변환. 실패 시 -1. */
@@ -671,18 +1052,26 @@ public final class KeyHelper {
 
     /**
      * 테마를 업데이트하면 NEMESIS 가 새 도우미를 띄우지만 앞 도우미는 살아서 소켓을 쥐고 있어, 새 도우미가 60초씩 실패를 되풀이하고
-     * 그 사이 버튼이 한 번 먹통이 됐다(실차 2026-11-23). 내 dex 파일이 바뀌면(업데이트) 2초 안에 스스로 끝낸다.
+     * 그 사이 버튼이 한 번 먹통이 됐다(실차 2026-11-23). 내 dex 파일이 바뀌면(업데이트) 스스로 끝낸다.
+     * ZIP_TIME 고정 + 동일 길이 업데이트도 놓치지 않도록 5회마다(10초) CRC32 도 비교한다.
      */
     private static void watchOwnDex() {
         String cp = System.getenv("CLASSPATH");
         if (cp == null || cp.isEmpty()) return;
         final File dex = new File(cp.split(":")[0]);
-        final long stamp = dex.lastModified(), size = dex.length();
+        final long stamp = dex.lastModified(), size = dex.length(), hash = crc32(dex);
         Thread watcher = new Thread(new Runnable() {
             @Override public void run() {
+                int tick = 0;
                 while (true) {
                     try { Thread.sleep(2000); } catch (InterruptedException ignored) { }
-                    if (!dex.exists() || dex.lastModified() != stamp || dex.length() != size) {
+                    tick++;
+                    boolean changed = !dex.exists() || dex.lastModified() != stamp || dex.length() != size;
+                    if (!changed && hash >= 0 && tick % 5 == 0) {
+                        long cur = crc32(dex);
+                        if (cur >= 0 && cur != hash) changed = true;
+                    }
+                    if (changed) {
                         log("dex replaced, exiting for the new helper");
                         System.exit(0);
                     }
@@ -691,6 +1080,24 @@ public final class KeyHelper {
         }, "dex-watch");
         watcher.setDaemon(true);
         watcher.start();
+    }
+
+    static long crc32(File file) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        java.io.FileInputStream in = null;
+        try {
+            in = new java.io.FileInputStream(file);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) crc.update(buf, 0, n);
+            return crc.getValue();
+        } catch (IOException e) {
+            return -1L;
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (IOException ignored) { }
+            }
+        }
     }
 
     static void log(String msg) {
