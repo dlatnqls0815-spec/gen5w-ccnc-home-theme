@@ -132,9 +132,11 @@ final class StockRoute {
                 if (status == 0) {
                     markEnded();
                 } else if (status == 1) {
+                    boolean wasActive = active;
                     activate();
                     notifyListeners(!isInitialStickyBroadcast());
                     refresh();
+                    if (!wasActive) startBurst();   // 막 시작한 길안내는 순정이 목적지·시간을 늦게 채운다: 몇 번 더 묻는다
                 }
             } else if (StockNavigation.DESTINATION_RESPONSE.equals(action)) {
                 String destination = text(data.get("has_dest"));
@@ -144,6 +146,7 @@ final class StockRoute {
                     if (SystemClock.elapsedRealtime() - endedAt < 2000 && endedAt != 0) return;
                     boolean started = !active;
                     activate();
+                    if (started) startBurst();
                     String arrival = text(data.get("arrival_time"));
                     update(text(data.get("poi")), text(data.get("address")),
                         text(data.get("remain_dist")), arrival, arrival);
@@ -153,6 +156,14 @@ final class StockRoute {
                     if (update(text(data.get("poi")), text(data.get("address")),
                             text(data.get("remain_dist")), arrival, arrival)) notifyListeners(false);
                 }
+            } else if (!active && DESTINATION_INFO.equals(action) && !text(data.get(DEST + "PoiName")).isEmpty()
+                    && (endedAt == 0 || SystemClock.elapsedRealtime() - endedAt >= 2000)) {
+                // 2026-12-01: 시작 방송보다 목적지 정보가 먼저 오거나 시작 방송을 놓친 경우(음성 명령 등) 전엔 버려 최대 20초 늦었다.
+                // 이 방송만으로 길안내라고 정하지 않고(끝난 길안내가 되살아날 수 있음) 순정에 바로 묻는다 → has_dest 응답이 정한다.
+                refresh();
+            } else if (!active && GPS_CHANGED.equals(action) && positive(text(data.get(GIS + "DestRemainTime")))
+                    && (endedAt == 0 || SystemClock.elapsedRealtime() - endedAt >= 2000)) {
+                refresh();   // 남은 시간이 있는데 길안내로 모르는 상태: 순정에 목적지를 묻는다
             } else if (active) {
                 if (DESTINATION_INFO.equals(action)) {
                     String lat = text(data.get(DEST + "LAT")), lon = text(data.get(DEST + "LON"));
@@ -203,33 +214,67 @@ final class StockRoute {
         this.app = app;
     }
 
-    void start(Listener listener) {
-        if (!listeners.add(listener)) return;
-        if (listeners.size() == 1) {
-            IntentFilter filter = new IntentFilter(ROUTE_STATUS);
-            filter.addAction(DESTINATION_INFO);
-            filter.addAction(StockNavigation.DESTINATION_RESPONSE);
-            filter.addAction(GPS_CHANGED);
-            filter.addAction(StockNavigation.CURRENT_LOCATION_RESPONSE);
-            filter.addAction(ADDRESS_RESPONSE);
-            filter.addAction(StockNavigation.DAY_NIGHT);
-            filter.addAction(StockNavigation.MUTE_STATE);
-            filter.addAction(StockNavigation.BOOT_END);
-            app.registerReceiver(receiver, filter);
-            handler.post(poll);
-        }
-        listener.routeChanged(false);
+    /**
+     * 방송만 듣는 구독(감시 서비스용, 2026-12-01): 테마 홈·하단바가 모두 꺼진 틈에도 길안내 시작 방송을 놓치지 않게
+     * 수신은 유지하되, 위치·목적지를 20초마다 묻는 일은 화면이 있는 구독자가 있을 때만 한다.
+     */
+    private final Set<Listener> passive = new LinkedHashSet<>();
+    private boolean registered;
+
+    void startPassive(Listener listener) {
+        if (!passive.add(listener)) return;
+        register();
     }
 
-    void stop(Listener listener) {
-        if (!listeners.remove(listener) || !listeners.isEmpty()) return;
+    void stopPassive(Listener listener) {
+        if (!passive.remove(listener)) return;
+        unregisterIfIdle();
+    }
+
+    private void register() {
+        if (registered) return;
+        registered = true;
+        IntentFilter filter = new IntentFilter(ROUTE_STATUS);
+        filter.addAction(DESTINATION_INFO);
+        filter.addAction(StockNavigation.DESTINATION_RESPONSE);
+        filter.addAction(GPS_CHANGED);
+        filter.addAction(StockNavigation.CURRENT_LOCATION_RESPONSE);
+        filter.addAction(ADDRESS_RESPONSE);
+        filter.addAction(StockNavigation.DAY_NIGHT);
+        filter.addAction(StockNavigation.MUTE_STATE);
+        filter.addAction(StockNavigation.BOOT_END);
+        app.registerReceiver(receiver, filter);
+    }
+
+    private void unregisterIfIdle() {
+        if (!listeners.isEmpty() || !passive.isEmpty() || !registered) return;
+        registered = false;
         app.unregisterReceiver(receiver);
         handler.removeCallbacks(poll);
+        handler.removeCallbacks(burst);
+        burstStep = -1;
         known = active = false;
         endedAt = validatedAt = lastRequest = lastLocationRequest = roadAt = 0;
         road = area = "";
         areaRequest = areaAt = 0;
         clearDetails();
+    }
+
+    void start(Listener listener) {
+        if (!listeners.add(listener)) return;
+        if (listeners.size() == 1) {
+            register();
+            handler.post(poll);
+        }
+        // 음성 명령 등으로 하단바보다 먼저 길안내가 시작돼 목적지·시간이 비어 있으면 바로 다시 묻기 시작(검수 2026-12-01)
+        if (active && burstStep < 0 && ((name.isEmpty() && address.isEmpty()) || (duration.isEmpty() && eta.isEmpty()))) startBurst();
+        listener.routeChanged(false);
+    }
+
+    void stop(Listener listener) {
+        if (!listeners.remove(listener)) return;
+        if (listeners.isEmpty()) handler.removeCallbacks(poll);
+        unregisterIfIdle();
     }
 
     /** GIS coordinates arrive as raw numbers; pick the scale that lands inside Korea. */
@@ -275,7 +320,7 @@ final class StockRoute {
 
     void refresh() {
         long now = SystemClock.elapsedRealtime();
-        if (lastRequest != 0 && now - lastRequest < 1500) return;
+        if (lastRequest != 0 && now - lastRequest < 500) return;
         lastRequest = now;
         StockNavigation.request(app, StockNavigation.REQUEST_DESTINATION);
     }
@@ -301,6 +346,38 @@ final class StockRoute {
         return snapshot;
     }
 
+    // 길안내 시작 직후 0.7·1.8·4초에 목적지를 다시 묻는다(이름·남은 시간이 다 차면 멈춤).
+    private static final long[] BURST_MS = {700, 1800, 4000};
+    private int burstStep = -1;
+    private final Runnable burst = new Runnable() {
+        @Override public void run() {
+            if (!active || burstStep < 0 || (listeners.isEmpty() && passive.isEmpty())) { burstStep = -1; return; }
+            boolean complete = (!name.isEmpty() || !address.isEmpty()) && (!duration.isEmpty() || !eta.isEmpty());
+            if (complete) { burstStep = -1; return; }
+            refresh();
+            burstStep++;
+            if (burstStep < BURST_MS.length) handler.postDelayed(this, BURST_MS[burstStep] - BURST_MS[burstStep - 1]);
+            else burstStep = -1;
+        }
+    };
+
+    /** "0"·"0.0"·빈 값이 아닌 숫자/글자(길안내 중 GPS 방송에만 남은 시간이 들어 있다). */
+    private static boolean positive(String value) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\s*(\\d+(?:[.,]\\d+)?)").matcher(value);
+        if (!m.find()) return false;   // "-1"·"null"·글자는 아님
+        try {
+            return Double.parseDouble(m.group(1).replace(',', '.')) > 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private void startBurst() {
+        handler.removeCallbacks(burst);
+        burstStep = 0;
+        handler.postDelayed(burst, BURST_MS[0]);
+    }
+
     private void activate() {
         known = active = true;
         endedAt = 0;
@@ -308,6 +385,8 @@ final class StockRoute {
     }
 
     private void markEnded() {
+        handler.removeCallbacks(burst);
+        burstStep = -1;
         if (known && !active) return;
         known = true;
         active = false;
@@ -346,6 +425,7 @@ final class StockRoute {
 
     private void notifyListeners(boolean guidanceStarted) {
         for (Listener listener : new ArrayList<>(listeners)) listener.routeChanged(guidanceStarted);
+        for (Listener listener : new ArrayList<>(passive)) listener.routeChanged(guidanceStarted);
     }
 
     private static String text(Object value) {

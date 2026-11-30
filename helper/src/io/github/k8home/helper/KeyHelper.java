@@ -648,11 +648,17 @@ public final class KeyHelper {
         feedExslLine(line, SystemClock.elapsedRealtime(), System.currentTimeMillis());
     }
 
+    /** 이보다 오래된 지난 로그 줄은 하위 화면·경로 선택을 "세우지" 않는다(워처 재시작 때 옛 상태 부활 방지). */
+    static final long EXSL_STALE_MS = 60000;
+
     static void feedExslLine(String line, long nowElapsed, long nowWall) {
         if (line == null || line.length() == 0) return;
         String sceneLog = null;
         String scrollLog = null;
         String routeLog = null;
+        boolean tsParsed = false;
+        long ts = -1;
+        boolean stale = false;
         synchronized (exslLock) {
             if (line.indexOf("ExSL") >= 0) everSawExsl = true;
 
@@ -666,7 +672,12 @@ public final class KeyHelper {
                         exslSubScreen = false;
                         exslWaitingRoute = false;
                     } else {
-                        exslSubScreen = true;
+                        if (!tsParsed) {
+                            ts = parseLogcatTime(line);
+                            tsParsed = true;
+                            stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                        }
+                        if (!stale) exslSubScreen = true;
                     }
                     if (!scene.equals(exslScene)) {
                         exslScene = scene;
@@ -677,14 +688,17 @@ public final class KeyHelper {
 
             // ② 지도 위치선택(스크롤 모드) — Front 세션 + Mainview만 (SplitWidget / Enter(4) / m_eSessionType(4) 제외)
             int scrollMatch = -1;
+            boolean mainviewMap = false;
             if (line.indexOf("setScrollMode") >= 0
                     && line.indexOf("session(Front)") >= 0
                     && line.indexOf("activity(Mainview)") >= 0) {
+                mainviewMap = true;
                 if (line.indexOf("_bScrollMode(1)") >= 0) scrollMatch = 1;
                 else if (line.indexOf("_bScrollMode(0)") >= 0) scrollMatch = 0;
             } else if (line.indexOf("releaseScrollMode") >= 0
                     && line.indexOf("session(Front)") >= 0
                     && line.indexOf("activity(Mainview)") >= 0) {
+                mainviewMap = true;
                 scrollMatch = 0;
             } else if (line.indexOf("ScrollCursor") >= 0) {
                 if (line.indexOf("Enter(0) : setElementVisible ScrollCursor 1") >= 0
@@ -697,12 +711,31 @@ public final class KeyHelper {
             } else if (line.indexOf("onCurrentTopAppChanged") >= 0
                     && line.indexOf("session(Front)") >= 0
                     && line.indexOf("activity(Mainview)") >= 0) {
+                mainviewMap = true;
                 if (line.indexOf("isScrollMode(1)") >= 0) scrollMatch = 1;
                 else if (line.indexOf("isScrollMode(0)") >= 0) scrollMatch = 0;
             }
+            // 스크롤 모드가 끝나는 줄(releaseScrollMode·_bScrollMode(0)·isScrollMode(0))은 지도에서 하위 화면으로 넘어갈 때도
+            // 찍히므로 지도 복귀 증거로 쓰지 않는다(검수 2026-12-01). 지도에서 스크롤 모드가 켜질 때만 확실하다.
+            if (mainviewMap && scrollMatch == 1) {
+                if (!tsParsed) {
+                    ts = parseLogcatTime(line);
+                    tsParsed = true;
+                    stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                }
+                if (!stale && (exslSubScreen || exslWaitingRoute)) {
+                    exslSubScreen = false;
+                    exslWaitingRoute = false;
+                    routeLog = "exsl mainview -> map";
+                }
+            }
             if (scrollMatch == 1) {
                 long eventNow = nowElapsed;
-                long ts = parseLogcatTime(line);
+                if (!tsParsed) {
+                    ts = parseLogcatTime(line);
+                    tsParsed = true;
+                    stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                }
                 if (ts > 0) {
                     long diff = nowWall - ts;
                     // 워처 시작 때 다시 읽는 지난 로그: 오래된 줄은 그만큼 과거로 둬 25초 상한에 걸리게 한다(2분 넘은 줄을 새것으로 보던 문제).
@@ -716,7 +749,12 @@ public final class KeyHelper {
             // ③ 경로 선택 대기 (_isWaitingSelectRoute / Overview)
             if (line.indexOf("updateRouteSymbol") >= 0 && line.indexOf("session(Front)") >= 0) {
                 if (line.indexOf("_isWaitingSelectRoute(1)") >= 0) {
-                    if (!exslWaitingRoute) {
+                    if (!tsParsed) {
+                        ts = parseLogcatTime(line);
+                        tsParsed = true;
+                        stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                    }
+                    if (!stale && !exslWaitingRoute) {
                         exslWaitingRoute = true;
                         routeLog = "exsl waitingRoute -> 1";
                     }
@@ -729,7 +767,12 @@ public final class KeyHelper {
             } else if (line.indexOf("setMapScrollMode") >= 0
                     && line.indexOf("session(Front)") >= 0
                     && line.indexOf("activity(Overview)") >= 0) {
-                if (!exslWaitingRoute) {
+                if (!tsParsed) {
+                    ts = parseLogcatTime(line);
+                    tsParsed = true;
+                    stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                }
+                if (!stale && !exslWaitingRoute) {
                     exslWaitingRoute = true;
                     routeLog = "exsl waitingRoute -> 1";
                 }

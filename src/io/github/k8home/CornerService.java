@@ -53,6 +53,14 @@ public final class CornerService extends Service {
     private boolean keysReady, mediaReady, attached, running, rearView;
     // Elapsed-time marks; 0 = not shown. A missed close broadcast expires after the limit below.
     private long keyboardAt, voiceAt, navBarRetryAt;
+    // 하단바 재시작 간격: 3초 → 0.8초(2026-12-01). 음성 인식이 끝나거나 순정이 지도·길안내 시작을 알리면 기다리지 않고 바로 본다.
+    private static final long NAV_BAR_RETRY_MS = 800;
+    private StockRoute route;
+    private final StockRoute.Listener routeListener = new StockRoute.Listener() {
+        @Override public void routeChanged(boolean guidanceStarted) {
+            if (guidanceStarted) checkNavBarSoon();
+        }
+    };
     private static final long INPUT_LIMIT_MS = 120000;
     // Stock Korean keyboard and navi keyboard (split screen listens to the same), voice recognition.
     private static final String[] KEYBOARD_SHOW = {"com.android.inputmethod.Korean.action.showwindow", "com.mobis.intent.action.navi_keyboard_show"};
@@ -101,6 +109,11 @@ public final class CornerService extends Service {
             if (any(VOICE_START, action) || any(VOICE_END, action)) {
                 voiceAt = any(VOICE_START, action) ? android.os.SystemClock.elapsedRealtime() : 0;
                 if (voiceAt != 0) detach();
+                else checkNavBarSoon();   // 음성 명령으로 목적지를 고른 뒤 내비가 바로 앞에 온다
+                return;
+            }
+            if (NavBarService.NAVI_SCREEN_CHANGED.equals(action)) {
+                if (intent.getIntExtra("screen", -1) == 1) checkNavBarSoon();   // 순정 지도로 돌아옴
                 return;
             }
             StockMedia next = media.update(intent.getAction(), intent.getExtras());
@@ -111,6 +124,16 @@ public final class CornerService extends Service {
             pushMedia();
         }
     };
+
+    /** 재시작 대기를 풀고 지금·0.25초·0.7초 뒤에 하단바가 필요한지 본다(내비가 앞에 오는 시점이 조금씩 달라서). */
+    private void checkNavBarSoon() {
+        if (!running) return;
+        navBarRetryAt = 0;
+        handler.removeCallbacks(poll);
+        handler.post(poll);
+        handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; handler.removeCallbacks(poll); handler.post(poll); } } }, 240);
+        handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; handler.removeCallbacks(poll); handler.post(poll); } } }, 690);
+    }
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -127,7 +150,7 @@ public final class CornerService extends Service {
             long nowMs = android.os.SystemClock.elapsedRealtime();
             if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive && screenOn()
                     && ThemePrefs.navBar(CornerService.this) && nowMs >= navBarRetryAt) {
-                navBarRetryAt = nowMs + 3000;
+                navBarRetryAt = nowMs + NAV_BAR_RETRY_MS;
                 Log.i(TAG, "map in front without nav bar: start it");
                 try {
                     startService(new Intent(CornerService.this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
@@ -162,7 +185,11 @@ public final class CornerService extends Service {
         for (String[] list : new String[][] {KEYBOARD_SHOW, KEYBOARD_HIDE, VOICE_START, VOICE_END}) {
             for (String each : list) filter.addAction(each);
         }
+        filter.addAction(NavBarService.NAVI_SCREEN_CHANGED);
         registerReceiver(receiver, filter);
+        // 경로 방송 수신을 늘 유지한다: 테마 홈·하단바가 모두 꺼진 틈(음성 명령 중 등)에도 길안내 시작을 놓치지 않게(2026-12-01).
+        route = StockRoute.of(this);
+        route.startPassive(routeListener);
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         try {
             for (ResolveInfo info : getPackageManager().queryIntentActivities(home, 0)) {
@@ -356,6 +383,7 @@ public final class CornerService extends Service {
         running = false;
         handler.removeCallbacksAndMessages(null);
         unregisterReceiver(receiver);
+        if (route != null) route.stopPassive(routeListener);
         coverArt.close();
         detach();
         for (WebView view : new WebView[] { keys, mediaBox }) {

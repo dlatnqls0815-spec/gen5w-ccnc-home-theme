@@ -107,6 +107,11 @@ public final class NavBarService extends Service {
     private volatile boolean guideBusy;
     private long guideQuietUntil;
     private boolean searchSuspended, sawOtherScreen, enteredNavi;
+    /** 내비를 벗어난 때(0 = 내비 안). 잠깐 덮는 창에 세션을 끝내지 않게. */
+    private long awaySince;
+    private static final long AWAY_END_MS = 1200;
+    /** 이 세션에서 도우미가 한 번이라도 실제 내비 상태를 답했나: 그 뒤 일시적 늦음·빈 답은 18초 숨김으로 넘기지 않는다. */
+    private boolean everSawLiveNaviState;
     private int naviScreen = -1;
     private long searchSince;
     private static final long SEARCH_GIVE_UP_MS = 120000;
@@ -143,7 +148,10 @@ public final class NavBarService extends Service {
     private final StockRoute.Listener routeListener = new StockRoute.Listener() {
         @Override public void routeChanged(boolean guidanceStarted) {
             if (sessionEnded) return;
-            if (guidanceStarted && navigationInFront()) resumeOverlay();
+            if (guidanceStarted && navigationInFront()) {
+                resumeOverlay();
+                pollIn(260);   // 길안내 시작: 다음 폴링(최대 0.4초)을 기다리지 않는다
+            }
             StockRoute.Snapshot data = route.snapshot();
             if (guidanceStarted || (!lastRouteActive && data.active)) {
                 if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
@@ -179,9 +187,11 @@ public final class NavBarService extends Service {
                         detach();
                     }
                 } else if (screen == 1) {
+                    exslSubScreen = false;   // 순정이 지도라고 알림: 확인 응답(sub)으로 세운 판정이 남아 하단바가 안 붙지 않게
                     if (searchSuspended && sawOtherScreen) resumeOverlay();
                     triggerNaviStateCheck(120);
                     triggerNaviStateCheck(450);
+                    pollNow();
                 }
                 return;
             }
@@ -210,7 +220,10 @@ public final class NavBarService extends Service {
                 endSession();
                 return;
             }
-            if (navigationInFront()) enteredNavi = true;
+            if (navigationInFront()) {
+                enteredNavi = true;
+                awaySince = 0;
+            }
             if (mapInFront() && pageReady) {
                 // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴·설정 등)은 같은 NaviApp 안이라 screen/ExSL/isMapView_State 로 구분한다.
                 // 실차 확인(2026-11-30): 주변 검색·검색 화면(screen=2)에서도 isMapView_State()가 true 를 줄 수 있어 screen·ExSL 을 우선 본다.
@@ -236,10 +249,20 @@ public final class NavBarService extends Service {
                 syncSkin(!searchSuspended && !onSubScreen, !split);   // 하위 화면에선 손잡이도 숨긴다(분할 중엔 남김)
             } else if (searchSuspended && navigationInFront() && !mapInFront()) {
                 sawOtherScreen = true;   // 순정 검색 화면 등
-            } else if ((!navigationInFront() && (enteredNavi || attached || now >= entryDeadline))
-                    || (!searchSuspended && (attached || now >= entryDeadline))) {
-                endSession();
-                return;
+            } else if (navigationInFront()) {
+                // 2026-12-01: 내비 안의 다른 화면(팝업·하위 Activity)은 하단바만 떼고 세션은 둔다. 전엔 세션을 끝내 지도로
+                // 돌아와도 감시 서비스 재시작(최대 3초)·웹뷰 재로딩을 기다려 하단바가 늦게 나왔다.
+                detach();
+            } else {
+                // 내비를 벗어남: 하단바는 바로 떼고, 음성 인식 창처럼 잠깐 덮는 경우를 위해 1.2초 넘게 계속 벗어나 있을 때만 끝낸다.
+                // (화면 꺼짐·후방 카메라는 방송에서 바로 끝낸다.) 내비에 아직 못 들어갔으면 예전처럼 entryDeadline 까지 기다린다.
+                detach();
+                if (awaySince == 0) awaySince = now;
+                boolean gone = enteredNavi ? now - awaySince >= AWAY_END_MS : now >= entryDeadline;
+                if (gone) {
+                    endSession();
+                    return;
+                }
             }
             handler.postDelayed(this, POLL_MS);
         }
@@ -267,6 +290,8 @@ public final class NavBarService extends Service {
 
     private void startNaviStateMonitor() {
         exslSubScreen = false;
+        everSawLiveNaviState = false;
+        awaySince = 0;
         lastNaviState = "";
         currentPickMask = "";
         naviStateUnsupported = false;
@@ -321,6 +346,7 @@ public final class NavBarService extends Service {
             Log.i(TAG, "navi state -> " + reply);
             lastNaviState = reply;
         }
+        if (naviStateLive()) everSawLiveNaviState = true;
         if ("bad".equals(reply)) {
             naviStateUnsupported = true;
             Handler h = naviStateHandler;
@@ -452,7 +478,10 @@ public final class NavBarService extends Service {
             }
 
             @Override public void onPageFinished(WebView view, String url) {
-                if (!sessionEnded && PAGE.equals(url)) pageReady = true;
+                if (!sessionEnded && PAGE.equals(url)) {
+                    pageReady = true;
+                    pollNow();   // 웹뷰가 준비되면 바로 붙인다
+                }
             }
         });
         web.loadUrl(PAGE);
@@ -562,9 +591,26 @@ public final class NavBarService extends Service {
     }
 
     /** 순정 지도 화면이면 TRUE, 다른 화면이면 FALSE, 아직 모르면(연결 전) null. */
+    /** 순정 지도 화면이면 TRUE, 다른 화면이면 FALSE, 모르면(연결 전·조회 실패) null. 실패를 FALSE 로 보면 하단바가 떨어졌다. */
     private Boolean mapViewState() {
         if (navi == null) { mapView(); return null; }
-        return mapView();
+        return mapViewQuery();
+    }
+
+    private Boolean mapViewQuery() {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(NAVI_DESCRIPTOR);
+            if (!navi.transact(NAVI_IS_MAP_VIEW, data, reply, 0)) return null;
+            reply.readException();
+            return reply.readInt() != 0;
+        } catch (RemoteException | RuntimeException failure) {
+            return null;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
     }
 
     private boolean mapView() {
@@ -883,7 +929,7 @@ public final class NavBarService extends Service {
                 if (ThemePrefs.navBarAlways(NavBarService.this)) {
                     // 도우미가 실제 상태를 답할 때만 상태 조회로 처리한다. 도우미 없음("")·늦음·ExSL 아직 못 봄(unknown)은
                     // 예전 방식(화면 확인 → 못 하면 하단바 잠깐 내림)으로: 안 그러면 순정 좌표 찍기 단추가 가린 채 남는다.
-                    if (!naviStateUnsupported && naviStateLive()) {
+                    if (!naviStateUnsupported && (naviStateLive() || everSawLiveNaviState)) {
                         triggerNaviStateCheck(120);
                         triggerNaviStateCheck(380);
                         triggerNaviStateCheck(750);
@@ -1001,8 +1047,20 @@ public final class NavBarService extends Service {
                                 }, 450);
                             }
                         } else if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
-                            // 하위 화면 응답은 pickUnsupported로 봉인하지 않고 하단바만 내린다
-                            hideForStockPick();
+                            // 하위 화면: 18초 숨김 대신 떼기만 한다(지도로 돌아오면 바로 다시 붙게, 2026-12-01).
+                            exslSubScreen = true;
+                            if (attached) detach();
+                        } else if (!isRetry && ("timeout".equals(reply) || "no-ui".equals(reply) || reply.isEmpty())) {
+                            // 일시 실패(도우미 늦음·팝업·막 켜지는 중): 바로 숨기지 않고 0.3초 뒤 한 번 더 본다.
+                            final int retryToken = pickToken;
+                            final int retryScan = scan;
+                            handler.postDelayed(new Runnable() {
+                                @Override public void run() {
+                                    if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy) return;
+                                    if (retryToken != pickToken || retryScan != pickScanSeq || pickScanInFlight || pickRescanPending) return;
+                                    startPickScan(0, true);
+                                }
+                            }, 300);
                         } else if ("busy".equals(reply) || "not-navi".equals(reply)) {
                             if (pickUntil != 0) schedulePickEnd();
                         } else {
@@ -1136,8 +1194,20 @@ public final class NavBarService extends Service {
         if (!searchSuspended) return;
         searchSuspended = false;
         long now = SystemClock.elapsedRealtime();
-        resumeAfter = now + 850;
+        resumeAfter = now + 250;   // 전엔 850ms: 길안내 시작 뒤 하단바가 1초 넘게 늦었다
         entryDeadline = now + ENTRY_TIMEOUT_MS;
+    }
+
+    /** 다음 폴링을 지금 돌린다(세션이 살아 있을 때). */
+    private void pollNow() {
+        pollIn(0);
+    }
+
+    /** poll 밖에서만 부른다(남은 예약을 지우고 다시 건다: 루프는 늘 하나). */
+    private void pollIn(long delayMs) {
+        if (sessionEnded) return;
+        handler.removeCallbacks(poll);
+        handler.postDelayed(poll, delayMs);
     }
 
     private void pushRoute() {

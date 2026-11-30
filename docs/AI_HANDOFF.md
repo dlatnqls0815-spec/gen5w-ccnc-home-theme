@@ -1,5 +1,14 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test78: 내비 하단바 사라짐·늦음 3가지 (2026-12-01, Claude 구현·Neon 도우미·Sol/Neon 분석·검수 3회, PC 빌드·로그 재생, 차 확인 전, 미커밋)
+- 증상(사용자 실차): A 순정 내비에서 터치하면 하단바가 가끔 사라짐, B 길안내 시작 뒤 남은 시간·목적지로 늦게 바뀜, C 음성 명령 등으로 내비가 앞에 와도 하단바가 늦게 나옴.
+- A(NavBarService): 이번 세션에 도우미가 한 번이라도 실제 상태를 답했으면 터치 때 18초 숨김(예전 방식)으로 넘어가지 않음. 좌표 찍기 확인 응답 sub/route-sel 은 떼기만(18초 아님), timeout/no-ui/빈 답은 0.3초 뒤 한 번 더. 순정 지도 상태 조회 실패는 null(모름). 내비 안 다른 화면은 떼기만 하고 세션 유지, 내비 밖은 1.2초 넘게 벗어나 있을 때만 세션 종료(awaySince). screen=1 이면 확인 응답으로 세운 하위 화면 판정 해제.
+- B(StockRoute): 길안내 새로 시작 때 0.7·1.8·4초에 목적지 재조회(burst, 이름·시간 차면 멈춤, 끝나면 취소, 하단바가 늦게 붙어 비었으면 다시 시작), 조회 제한 1.5→0.5초, 시작 방송보다 먼저 온 DestinationInfo·GPS 남은 시간(양수)은 즉시 조회 신호(직접 활성화는 안 함, 종료 2초 가드 유지). resumeOverlay 850→250ms, 길안내 시작·페이지 준비·screen=1 때 폴링 즉시.
+- C(CornerService): 하단바 재시작 간격 3→0.8초, 음성 인식 종료·screen=1·길안내 시작 방송에 바로 확인(0·0.24·0.69초). 경로 방송은 듣기만 구독(startPassive)으로 늘 수신(테마 홈·하단바 모두 꺼진 틈의 시작 방송 놓침 방지, 20초 주기 조회는 안 함).
+- 도우미(KeyHelper, Neon): 워처 재시작 때 60초 넘은 지난 로그 줄은 하위 화면·경로 선택을 세우지 않음(EXSL_STALE_MS), 지도에서 스크롤 모드가 켜지는 Mainview 줄이면 둘 다 해제. 11-23 실차 ExSL 로그 재생: 실시간 8번 바뀜(끝은 Map_Normal), 1분 지난 로그 재시작 재생은 이전 버전 8번 → 0번.
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음, 도우미 javac·d8) 통과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test78-USB.zip`.
+- 차에서 볼 것(-Watch 로그 `K8HomeNavBar`·`K8HomeCorners`·`K8StockRoute`): ① 길안내 중 지도·줌·음소거·POI 터치 20번 → 하단바 사라지면 로그 "end session at line"/"exsl subscreen"/"pick scan ->" ② 목적지 설정 직후 남은 시간·목적지가 1~2초 안에 바뀌는지 ③ 음성 명령으로 목적지 → 내비 앞에 온 뒤 하단바까지 시간 ④ 검색 화면·경로 선택 화면 위에 하단바가 덮지 않는지(회귀).
+
 ## 0.5.0-test77: 순정 내비 위치선택·목적지 선택 때 하단바 바뀌게(상주 ExSL 감시) (2026-11-30, Neon 구현·Claude 검수, PC 확인, 차 확인 전, 미커밋)
 - 배경: 커밋 899b0e7 에 들어간 KeyHelper·MediaKeys·NavBarService 의 ExSL `navistate` 변경은 test76 APK(22:47) 빌드 **뒤**에 쓰였다. test76 APK·USB 에는 없다 → test77 로 다시 빌드.
 - 내용(Neon, d039d95 세션 "3인에서 수정해"): 도우미가 `logcat -b main -v time -s ExSL:I` 를 상주로 읽어(120초 안 물으면 정지) 씬(`[CSystemControl] sceneChange _eScreenID(1) _eSceneID(...)`, Map_Normal 외 = 하위 화면), 지도 위치선택(`setScrollMode session(Front) activity(Mainview) _bScrollMode(1|0)`, 25초 상한), 경로 선택 대기(`activity(Overview)` / `_isWaitingSelectRoute`)를 기억하고 `navistate` 에 map / pick 1111 / sub <씬> / route-sel 로 답한다. 앱은 내비가 앞일 때 350ms 마다 묻고 지도 터치·화면 바뀜 때 추가로 묻는다. 분할화면 좌표 찍기 4버튼(160/480/800/1120) 추가, ExSL 본 기기는 uiautomator 폴백 안 함(notext 봉인 방지), 도우미 dex 바뀜을 CRC32 로도 확인.
