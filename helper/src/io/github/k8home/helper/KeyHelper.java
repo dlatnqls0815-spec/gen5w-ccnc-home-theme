@@ -57,7 +57,10 @@ public final class KeyHelper {
     static final int PICK_SCAN = 1005, PICK_TAP = 1010;
     static final String[] PICK_LABELS = {"목적지 설정", "경유지 추가", "위치 저장", "주변 검색"};
     static final String PICK_DUMP = "/data/system/k8home-pick.xml";
-    static final long PICK_VALID_MS = 18000;   // 순정 좌표 찍기가 저절로 끝나는 시간(실측 15~18초)
+    // 순정 좌표 찍기는 지도를 누른 때부터 15~18초에 저절로 끝난다(실측). 화면 읽기 시작 때부터 14초만 쓴다(검수: 끝난 뒤 엉뚱한 탭).
+    static final long PICK_VALID_MS = 14000;
+    /** 탭할 때마다 올림. 탭 뒤에 끝난 화면 읽기 결과는 버린다(검수: 늦은 결과가 지난 좌표를 되살림). */
+    private static int pickGen;
     private static final float[][] pickPoints = new float[PICK_LABELS.length][];
     private static long pickScanAt;
     static final String AA_COMPONENT = "com.google.android.projection.sink/.ui.MainActivity";
@@ -129,7 +132,11 @@ public final class KeyHelper {
                 out.write("not-navi\n".getBytes("US-ASCII"));
                 return false;
             }
-            tap(GUIDE_X, GUIDE_Y);
+            if (!tap(GUIDE_X, GUIDE_Y)) {
+                out.write("fail
+".getBytes("US-ASCII"));
+                return false;
+            }
         } else if (code == BACK) {
             if (!NAVI_PACKAGE.equals(foregroundPackage())) {
                 out.write("not-navi\n".getBytes("US-ASCII"));
@@ -151,13 +158,17 @@ public final class KeyHelper {
                 // 한 번 누르면 좌표 찍기가 끝나므로 기억한 자리를 지운다(끝난 뒤 엉뚱한 단추를 누르지 않게).
                 for (int i = 0; i < pickPoints.length; i++) pickPoints[i] = null;
                 pickScanAt = 0;
+                pickGen++;
                 if (!fresh) at = null;
             }
             if (at == null) {
                 out.write("stale\n".getBytes("US-ASCII"));
                 return false;
             }
-            tap(at[0], at[1]);
+            if (!tap(at[0], at[1])) {   // 주입이 거절되면 성공으로 답하지 않는다
+                out.write("fail\n".getBytes("US-ASCII"));
+                return false;
+            }
         } else if (code == SAVE_LOG) {
             String where = saveLog();
             out.write(((where != null ? "ok " + where : "fail") + "\n").getBytes("US-ASCII"));
@@ -218,10 +229,9 @@ public final class KeyHelper {
      * 글자를 품은 것(예: "선택지 주변 검색"). 6초 안에 끝나지 않으면 "fail".
      */
     static String scanPick() {
-        synchronized (pickPoints) {
-            for (int i = 0; i < pickPoints.length; i++) pickPoints[i] = null;
-            pickScanAt = 0;
-        }
+        final long startedAt = SystemClock.elapsedRealtime();
+        final int gen;
+        synchronized (pickPoints) { gen = pickGen; }
         float[][] found = new float[PICK_LABELS.length][];
         boolean[] ambiguous = new boolean[PICK_LABELS.length];
         File dump = new File(PICK_DUMP);
@@ -239,7 +249,10 @@ public final class KeyHelper {
             StringBuilder said = new StringBuilder();
             InputStream talk = p.getInputStream();
             byte[] chunk = new byte[512];
-            for (int n; (n = talk.read(chunk)) > 0 && said.length() < 600; ) said.append(new String(chunk, 0, n, "UTF-8"));
+            for (int n; (n = talk.read(chunk)) > 0; ) {   // 끝까지 읽어 비운다(앞 600자만 남김)
+                if (said.length() < 600) said.append(new String(chunk, 0, n, "UTF-8"));
+            }
+            talk.close();
             int exit = p.waitFor();
             killer.interrupt();
             if (exit != 0 || !dump.isFile()) log("pick dump exit " + exit + ": " + said.toString().trim());
@@ -278,8 +291,8 @@ public final class KeyHelper {
             String tag = node.group();
             if (tag.indexOf("package=\"" + NAVI_PACKAGE + "\"") < 0) continue;
             naviNodes++;
-            String text = (attribute(tag, "text") + " " + attribute(tag, "content-desc")).trim();
-            if (text.length() > 0) naviTexts++;
+            String text = attribute(tag, "text").trim(), desc = attribute(tag, "content-desc").trim();
+            if (text.length() > 0 || desc.length() > 0) naviTexts++;
             if (tag.indexOf("enabled=\"false\"") >= 0) continue;
             java.util.regex.Matcher b = bounds.matcher(tag);
             if (!b.find()) continue;
@@ -287,11 +300,15 @@ public final class KeyHelper {
             int x2 = Integer.parseInt(b.group(3)), y2 = Integer.parseInt(b.group(4));
             if (y1 < 600 || x2 <= x1 || y2 <= y1 || x2 > 1920 || y2 > 720) continue;   // 화면 아래 줄 안
             for (int i = 0; i < PICK_LABELS.length; i++) {
-                // 글자가 같을 때만("주변 검색"은 "선택지 주변 검색"도). 같은 글자 단추가 둘이면 어느 쪽인지 몰라 쓰지 않는다.
-                boolean match = text.equals(PICK_LABELS[i]) || (i == 3 && text.endsWith(" " + PICK_LABELS[i]));
+                // text·content-desc 를 따로, 글자가 똑같을 때만(별칭은 ccNC 의 "선택지 주변 검색" 하나).
+                boolean match = isLabel(text, i) || isLabel(desc, i);
                 if (!match) continue;
-                if (found[i] == null && !ambiguous[i]) found[i] = new float[] {(x1 + x2) / 2f, (y1 + y2) / 2f};
-                else { found[i] = null; ambiguous[i] = true; }
+                float cx = (x1 + x2) / 2f, cy = (y1 + y2) / 2f;
+                if (found[i] == null && !ambiguous[i]) { found[i] = new float[] {cx, cy, x1, y1, x2, y2}; continue; }
+                // 부모(content-desc)·자식(text) 처럼 영역이 겹치면 같은 단추. 떨어진 곳에 또 있으면 어느 쪽인지 몰라 쓰지 않는다.
+                if (found[i] != null && cx >= found[i][2] && cx <= found[i][4] && cy >= found[i][3] && cy <= found[i][5]) continue;
+                found[i] = null;
+                ambiguous[i] = true;
             }
         }
         for (float[] at : found) { mask.append(at == null ? '0' : '1'); if (at != null) any = true; }
@@ -300,10 +317,15 @@ public final class KeyHelper {
         if (naviTexts == 0) return "notext";     // 내비 단추가 글자 없는 그림(GL 등): 이 방법을 쓸 수 없다
         if (!any) return "none";                 // 좌표 찍기가 아니었다(확대·이동 등)
         synchronized (pickPoints) {
+            if (gen != pickGen) return "none";   // 읽는 사이 이미 눌렀다: 좌표 찍기가 끝났다
             for (int i = 0; i < found.length; i++) pickPoints[i] = found[i];
-            pickScanAt = SystemClock.elapsedRealtime();
+            pickScanAt = startedAt;
         }
         return "ok " + mask;
+    }
+
+    static boolean isLabel(String value, int index) {
+        return value.equals(PICK_LABELS[index]) || (index == 3 && value.equals("선택지 주변 검색"));
     }
 
     static String attribute(String tag, String name) {
@@ -399,7 +421,7 @@ public final class KeyHelper {
     }
 
     /** One finger tap through InputManager (the system uid holds INJECT_EVENTS). */
-    static void tap(float x, float y) throws Exception {
+    static boolean tap(float x, float y) throws Exception {
         Class<?> im = Class.forName("android.hardware.input.InputManager");
         Object manager = im.getMethod("getInstance").invoke(null);
         Method inject = im.getMethod("injectInputEvent", Class.forName("android.view.InputEvent"), int.class);
@@ -409,10 +431,12 @@ public final class KeyHelper {
         press.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         release.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try {
-            inject.invoke(manager, press, 2); // INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH
+            Object down1 = inject.invoke(manager, press, 2); // INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH
             Thread.sleep(60);
-            inject.invoke(manager, release, 2);
-            log("guide tap " + (int) x + "," + (int) y);
+            Object up1 = inject.invoke(manager, release, 2);
+            boolean ok = !Boolean.FALSE.equals(down1) && !Boolean.FALSE.equals(up1);
+            log("tap " + (int) x + "," + (int) y + (ok ? "" : " refused"));
+            return ok;
         } finally {
             press.recycle();
             release.recycle();

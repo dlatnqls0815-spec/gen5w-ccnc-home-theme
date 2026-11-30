@@ -106,7 +106,8 @@ public final class CornerService extends Service {
             StockMedia next = media.update(intent.getAction(), intent.getExtras());
             if (next == media) return;
             media = next;
-            coverArt.setTrack("bt".equals(media.source) ? media.title + "\n" + media.artist : "");
+            // 모서리 버튼이 꺼져 있으면 표지를 찾지 않는다(보일 곳이 없음)
+            coverArt.setTrack("bt".equals(media.source) && mediaBox != null ? media.title + "\n" + media.artist : "");
             pushMedia();
         }
     };
@@ -123,7 +124,7 @@ public final class CornerService extends Service {
             // test65: ccNC 하단바는 테마에서 지도를 열 때만 켜져, MAP·NAV 버튼이나 공조 화면에서 내비로 돌아오면 없었다(실차).
             // 순정 지도가 앞인데 하단바가 꺼져 있으면 여기서 켠다(3초에 한 번까지).
             long nowMs = android.os.SystemClock.elapsedRealtime();
-            if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive
+            if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive && screenOn()
                     && ThemePrefs.navBar(CornerService.this) && nowMs >= navBarRetryAt) {
                 navBarRetryAt = nowMs + 3000;
                 try {
@@ -167,8 +168,12 @@ public final class CornerService extends Service {
             }
         } catch (RuntimeException ignored) { }
         launchers.add(getPackageName());
-        keys = createWebView(true);
-        mediaBox = createWebView(false);
+        if (ThemePrefs.corners(this)) ensureViews();   // 모서리 버튼이 꺼져 있으면(하단바 감시만) 화면을 만들지 않는다(검수: 메모리)
+    }
+
+    private void ensureViews() {
+        if (keys == null) keys = createWebView(true);
+        if (mediaBox == null) mediaBox = createWebView(false);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -177,6 +182,11 @@ public final class CornerService extends Service {
         if (!ThemePrefs.corners(this) && !ThemePrefs.navBar(this)) {
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (ThemePrefs.corners(this) && mediaBox == null) {   // 모서리 버튼을 켜면 그때 만들고 지금 곡 표지를 찾는다
+            ensureViews();
+            coverArt.setTrack("bt".equals(media.source) ? media.title + "
+" + media.artist : "");
         }
         if (!running) {
             running = true;

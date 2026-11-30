@@ -130,6 +130,8 @@ final class MediaKeys {
             String reply = n > 0 ? new String(buf, 0, n, "US-ASCII").trim() : "";
             Log.i(TAG, "helper " + command + " -> " + reply);
             return reply;
+        } catch (java.net.SocketTimeoutException slow) {
+            return "timeout";   // 도우미는 있는데 늦음(없을 때의 "" 와 구분, 검수)
         } catch (Exception missing) {
             return ""; // helper not installed or not running
         } finally {
