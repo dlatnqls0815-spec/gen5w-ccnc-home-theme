@@ -533,7 +533,8 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     setProgress();
   }
   cover.onload = function () { cover.hidden = false; refreshCover(); };
-  cover.onerror = function () { cover.hidden = true; refreshCover(); };
+  // 못 읽은 그림은 src 도 지운다: 남겨 두면 다시 붙을 때 같은 표지가 와도 다시 읽지 않았다(2026-11-30).
+  cover.onerror = function () { cover.hidden = true; cover.removeAttribute('src'); refreshCover(); };
 
   window.K8NavBarView = {
     media: function (title, artist, playing, position, duration) {

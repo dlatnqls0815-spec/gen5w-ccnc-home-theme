@@ -1,5 +1,27 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test70 추가: 랙 검토 반영 (2026-11-30, GPT-6.2 Sol·Gemini Neon 각각 검토, 빌드·차 계측 전, 미커밋)
+- 두 검토 모두 "상시 CPU 회전은 없지만 곡 바뀔 때 화면 3개(홈·하단바·모서리)가 같은 일을 중복"으로 판단. 반영:
+  - `BluetoothCoverArt`: 같은 파일 버전 인코딩 결과를 세 화면이 공유(`encoded` 6개), 반복 스케줄은 일꾼 스레드에서만(보여 줄 그림이 있을 때만 메인으로), 표지 확정 뒤 감시 0.4→1.5초, 초기화 잠금(INIT)과 디스크 잠금(IO) 분리·`getCacheDir` 를 메인 밖으로, 같은 곡·같은 그림 저장 생략·새 곡일 때만 캐시 정리. 곡 전환 직후 지난 반복이 새 곡 표지 키를 덮던 경쟁은 반복별 키(`mine`)로 막음.
+  - `CornerService`: 안 붙어 있으면 안 보냄(붙을 때 다시 보냄), 표지는 바뀔 때만(`null` = 그대로), 그림 못 읽으면 `cover-failed` 로 다음에 다시 보냄. 원래 있던 문제: 곡 정보 방송마다 약 30KB 를 보냈음.
+  - `NavBarService.pushSheet`: 재생 시트 표지도 바뀔 때만.
+  - `projectionChanged`: 앱 목록 전체 재생성·미리 그리기 대신 'aa' 타일 이름·아이콘만 고침(`paintTileCanvas` 분리, 숨은 쪽은 보일 때 다시 그림).
+- 차에서 볼 것: 곡 넘김·홈 복귀 때 `top -t`(k8-album-art·k8-cover-save 스레드), 넘김 rAF 간격이 test69 과 같은지.
+
+## 0.5.0-test70 추가: 블루투스 앨범 표지 가끔 안 나옴 — 원인별 수정 (2026-11-30, Claude 총괄·GPT-6.2 Sol 검수 2회, 빌드·차 확인 전, 미커밋)
+- 실차 로그(11-23): 순정은 곡마다 `/mnt/bt_cover_art/0/<이미지 핸들>.jpg` 를 약 1초에 걸쳐 쓰고, 같은 핸들을 4초 뒤 다시 받기도 하며 삭제 타이머(`MSG_SVC_TIMER_DELETE_IMAGE`)가 있다.
+- `BluetoothCoverArt` 다시 씀(머리 주석에 원인 1~7): ① 받는 중 파일 읽음 → 두 번 연달아 같은 크기·시각일 때만 읽고 읽은 뒤 재확인, 10초 동안 다시 쓰인 파일도 받음 ② 테마 재시작 시 몇 분 전 파일 못 찾음·순정이 지움 → 확정 표지를 `cache/bt-cover/<SHA-256>.jpg`(최근 24곡)에 저장·재사용, 저장은 한 줄 스레드 ③ 가수가 나중에 오면 방금 표지를 지난 곡 것으로 버림 → 가수만 채워지면 같은 곡 ④ 같은 앨범 같은 핸들 → 3초 안에 새 파일 없고 가수 같으면 앞 곡 그림을 임시로(저장 안 함, 진짜 오면 교체) ⑤ A→B→A → 메모리 8곡, 보여 준 뒤에도 새 파일 감시 ⑥ 늦은 표지 → 확정 전 60초까지 3초마다 ⑦ 깨진 파일 반복 → 건너뜀. 빨리 넘길 때(A→B→C) 마지막 확정 파일도 후보에서 뺌. 생성자에 Context 추가(Home/NavBar/Corner).
+- 화면: `index.html` 넘김(slide)이 남으면 표지 그리기가 끝없이 밀림 → 3초 상한·`resumed()` 에서 정리, 표지 `onerror` 추가. `navbar.html` onerror 때 src 지움(같은 표지 재수신 가능). `corners.html` 같은 표지면 img 재사용, onerror 시 제거.
+- 고칠 수 없음: 폰의 표지 전송 실패(0바이트, `-rw-------`)는 순정도 표지 없음. 남은 위험: 같은 가수 다른 앨범이면 최대 몇 초 앞 곡 표지가 임시로 보일 수 있음.
+- 차에서 볼 것: `logcat -s K8HomeCover` 의 `cover ... after Nms`, 곡 빨리 넘김·테마 재시작(멈춤 복구) 직후·같은 앨범 연속·가수 늦게 오는 앱에서 표지.
+
+## 0.5.0-test70: Android Auto 타일 → 연결이 CarPlay 면 Apple CarPlay (2026-11-30, Claude 총괄·GPT-6.2 Sol 검수, 빌드·차 확인 전, 미커밋)
+- `PopupGuardService`: `com_phoneprojection_status_change` 패키지를 `projection/package` 에 더해 `projection/last`(마지막으로 연결한 쪽, 끊겨도 유지)에도 저장. test69 이하에서 연결된 채 업데이트한 경우를 위해 last 가 비면 이전 package 를 씀.
+- `HomeActivity`: `projectionKind()`(package → 없으면 last, dipo 면 "carplay")를 `K8Home.projectionChanged` 로 보냄(페이지 로드·onResume·prefs 변경 리스너 onStart~onStop). `androidauto` 동작은 `openProjectionScreen(projectionKind())` → CarPlay 면 도우미 `carplay`(DipoActivity).
+- `index.html`: `state.projection`, 타일 id 는 'aa' 그대로(저장된 배치 유지), 이름 'Apple CarPlay'·둥근 사각+재생 삼각형 아이콘, 앱 목록 캐시 무효화·홈 세 번째 카드 다시 그리기.
+- 이 PC 에 Android SDK·Node 가 없어 APK 빌드·`bar_guard` 미실행(`c30_check` 0곳). 차에서 볼 것: iPhone 연결 시 `logcat -s K8HomePopup` 의 `projection status ... package=` 가 `com.daudio.app.dipo` 인지, 타일·홈 카드 이름·아이콘이 바뀌는지, 누르면 CarPlay 화면이 뜨는지(NEMESIS 도우미 필요).
+- `ai-worker.ps1`: 코덱스 경로 `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` 추가, `-Effort`(코덱스 추론 강도) 추가. agy 는 headless 에서 셸 명령 권한이 없으면 빈 응답(full 권한 실행은 이번엔 자동 승인에서 막힘).
+
 ## 0.5.0-test69: 테마 멈춤 자동 복구·강제종료·표지 미룸 (2026-11-27, Claude, 차 설치·확인, main 배포)
 - **멈춤(실차 21:37 재현)**: 테마에서 네메시스→와이파이 설정→ADB 화면을 거쳐 돌아온 순간부터 웹뷰 렌더러가 응답 없음(CDP `1+1` 도 무응답, 15분 지속, 다른 화면 다녀와도 안 풀림). 자바 쪽은 정상(입력 큐 비어 있음, 스레드 전부 대기, CPU 회전 없음). 강제종료·ANR 기록 없음. shell 권한으로는 스택(kill -3, debuggerd) 못 뜸 → 원인 코드 미확정. 18:10 부팅 뒤 18:12·18:15 `RESET_REQUEST_PIN` 리셋 두 번도 같은 현상으로 봄.
   - 대책 `HomeActivity.rendererWatch`: 앞에 있을 때 4초마다 `evaluateJavascript("1")`, 12초 넘게 답이 없으면 AlarmManager 로 1초 뒤 Launcher 다시 열고 프로세스 종료(같은 프로세스 렌더러는 프로세스를 새로 띄워야 풀림). onResume·onPageFinished 에서 기다림 초기화.

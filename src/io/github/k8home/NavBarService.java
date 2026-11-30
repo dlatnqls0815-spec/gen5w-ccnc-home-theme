@@ -185,7 +185,7 @@ public final class NavBarService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         transport = new StockTransport(this);
-        coverArt = new BluetoothCoverArt(new BluetoothCoverArt.Listener() {
+        coverArt = new BluetoothCoverArt(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
                 pushCover();
@@ -536,6 +536,7 @@ public final class NavBarService extends Service {
             @Override public void onPageFinished(WebView loaded, String url) {
                 if (sheet != loaded) return;
                 sheetReady = true;
+                sheetCover = null;   // 새 시트: 표지도 다시 보낸다
                 pushSheet();
             }
         });
@@ -599,13 +600,17 @@ public final class NavBarService extends Service {
         });
     }
 
+    private String sheetCover;   // 재생 시트에 마지막으로 보낸 표지(null = 아직 안 보냄)
+
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
         requestAlbum();
         String device = phone == null ? "" : phone.audioDevices().optString(0, "");
         sheet.evaluateJavascript("window.K8Sheet.media(" + quote(media.title) + "," + quote(media.artist) + ","
             + Boolean.TRUE.equals(media.playing) + "," + media.position + "," + media.duration + ","
-            + quote(media.source) + "," + quote(device) + "," + quote(sheetAlbum) + ");window.K8Sheet.cover(" + quote(coverImage) + ")", null);
+            + quote(media.source) + "," + quote(device) + "," + quote(sheetAlbum) + ")"
+            + (coverImage.equals(sheetCover) ? "" : ";window.K8Sheet.cover(" + quote(coverImage) + ")"), null);   // 표지는 바뀔 때만
+        sheetCover = coverImage;
     }
 
     private void dismissPanel() {

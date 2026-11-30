@@ -262,7 +262,7 @@ public class HomeActivity extends Activity {
         });
         if (state != null) memos.restoreExport(state.getString("memo-export-id"));
         root = new FrameLayout(this);
-        coverArt = new BluetoothCoverArt(new BluetoothCoverArt.Listener() {
+        coverArt = new BluetoothCoverArt(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
                 syncCover();
@@ -327,7 +327,8 @@ public class HomeActivity extends Activity {
                     pageReady = true;
                     rendererPingAt = 0;
                     lastControlsScript = lastPairedScript = lastPhoneScript = "";
-                    lastSavedPlacesScript = lastSystemSettingsScript = "";
+                    lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
+                    syncProjection();
                     syncMapContent();
                     syncRoute();
                     syncMedia();
@@ -386,6 +387,7 @@ public class HomeActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         startedAt = SystemClock.elapsedRealtime();
+        getSharedPreferences("projection", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(projectionListener);
         PopupGuardService.start(this); // 테마가 닫혀 있어도 곡이 바뀌면 순정 곡 팝업을 닫는다
         IntentFilter filter = new IntentFilter();
         StockMedia.addActions(filter);
@@ -458,6 +460,7 @@ public class HomeActivity extends Activity {
         sendBroadcast(MediaKeys.homePageZero());
         // 단추를 누르자마자 다른 화면(내비·플레이어)으로 가면 손 뗌이 안 와 눌림 색이 남았다: 돌아오면 지운다.
         if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
+        syncProjection();
         if (media.source.isEmpty()) syncVehicle();   // 테마가 다시 켜진 뒤 소스를 모르면(자연의 소리는 바뀔 때만 알림) 순정 모드를 읽는다
         // 홈 복귀 첫 프레임 직후에 설정·저장장소 동기화를 실행해 복귀 600ms 프리징을 줄인다(실차 2026-11-27).
         uiHandler.removeCallbacks(resumeDeferredSync);
@@ -508,6 +511,7 @@ public class HomeActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        getSharedPreferences("projection", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(projectionListener);
         unregisterReceiver(mediaReceiver);
         route.stop(routeListener);
         phone.stop();
@@ -1502,7 +1506,7 @@ public class HomeActivity extends Activity {
                 })
                 .setNegativeButton("닫기", null).show();
         } else if ("androidauto".equals(action)) {
-            openProjectionScreen("aa");   // 순정 Android Auto 화면 바로(폰 프로젝션 설정 아님)
+            openProjectionScreen(projectionKind());   // 순정 Android Auto / CarPlay 화면 바로(폰 프로젝션 설정 아님)
         } else if ("climate-sheet".equals(action)) {
             ClimateSheetService.open(this);   // test66 시트·공조 팝업(하단 가운데에서 위로 쓸기)
         } else if ("save-log".equals(action)) {
@@ -1641,6 +1645,29 @@ public class HomeActivity extends Activity {
         }
         openProjectionScreen(which);
     }
+
+    /** 지금 연결된(없으면 마지막으로 연결했던) 폰 프로젝션: CarPlay 면 "carplay", 아니면 "aa". */
+    private String projectionKind() {
+        SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
+        String pkg = prefs.getString("package", "");
+        if (pkg.isEmpty()) pkg = prefs.getString("last", "");
+        return "com.daudio.app.dipo".equals(pkg) ? "carplay" : "aa";
+    }
+
+    private String lastProjectionScript = "";
+    private void syncProjection() {
+        if (!pageReady) return;
+        String script = "window.K8Home && window.K8Home.projectionChanged && window.K8Home.projectionChanged('" + projectionKind() + "')";
+        if (script.equals(lastProjectionScript)) return;
+        lastProjectionScript = script;
+        web.evaluateJavascript(script, null);
+    }
+
+    // PopupGuardService(같은 프로세스)가 연결 방송을 받아 저장하면 타일을 바로 바꾼다.
+    private final SharedPreferences.OnSharedPreferenceChangeListener projectionListener =
+        new SharedPreferences.OnSharedPreferenceChangeListener() {
+            @Override public void onSharedPreferenceChanged(SharedPreferences prefs, String key) { syncProjection(); }
+        };
 
     /** "aa" / "carplay" through the system-uid helper; the stock projection settings when the helper is missing. */
     private void openProjectionScreen(final String which) {

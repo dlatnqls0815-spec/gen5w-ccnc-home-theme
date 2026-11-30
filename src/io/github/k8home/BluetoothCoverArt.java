@@ -1,5 +1,6 @@
 package io.github.k8home;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
@@ -7,31 +8,84 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Base64;
+import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
-/** Reads completed AVRCP covers using the same cache as K8 Now Playing. */
+/**
+ * Reads completed AVRCP covers using the same cache as K8 Now Playing.
+ *
+ * 순정 블루투스는 곡마다 폰에서 표지를 BIP 로 받아 /mnt/bt_cover_art/N/<이미지 핸들>.jpg 에 쓴다(약 1초에 걸쳐 조금씩 쓰고,
+ * 같은 핸들을 몇 초 뒤 다시 받기도 하며, 삭제 타이머로 지우기도 한다 — 실차 로그 2026-11-23).
+ * 표지가 가끔 안 나오던 원인과 대책(2026-11-30, GPT-6.2 Sol 검수 반영):
+ *  1. 받는 중인 파일을 읽어 잘린 그림·실패가 났고, 한 번 받으면 더 찾지 않았다
+ *     → 두 번 연달아 본 크기·시각이 같은 파일만 읽고, 읽은 뒤에도 그대로인지 본다. 10초 동안은 다시 쓰인 파일·새 파일도 받는다.
+ *  2. 테마가 새로 뜨면(부팅·업데이트·멈춤 복구) 지금 곡 표지는 몇 분 전 파일이라 "4초 안" 조건에 걸려 다음 곡까지 안 나왔고,
+ *     순정이 원본을 지우면 아예 없었다 → 곡과 확실히 맞춘 표지(줄인 JPEG)를 앱 캐시에 저장해 두고 다시 쓴다.
+ *  3. 곡 정보가 나눠 오면(가수가 나중에 옴) 방금 찾은 파일을 "지난 곡 표지"로 여겨 버렸다 → 가수만 채워지면 같은 곡으로 본다.
+ *  4. 같은 앨범이 이어지면 폰이 같은 핸들을 줘 새 파일이 안 생길 수 있다 → 3초 안에 새 파일이 없고 가수가 같으면
+ *     앞 곡 표지를 임시로 보여 준다(저장하지 않고, 진짜 표지가 오면 바꾼다).
+ *  5. A→B→A 처럼 돌아가면 표지를 다시 안 받을 수 있다 → 최근 곡 8개 표지를 메모리에 둔다(보여 준 뒤에도 새 파일은 계속 본다).
+ *  6. 폰이 늦게 보내면(10초 넘게) 25초 뒤 한 번만 다시 봤다 → 확실한 표지가 없으면 60초까지 3초마다 본다.
+ *  7. 읽지 못한 파일(깨진 JPEG)만 계속 다시 시도했다 → 실패한 파일 버전은 건너뛴다.
+ * 폰이 표지 전송에 실패하면(0바이트, -rw------- 파일) 순정도 표지가 없다: 고칠 수 없다.
+ */
 final class BluetoothCoverArt {
     interface Listener {
         void changed(String image);
     }
 
+    private static final String TAG = "K8HomeCover";
     private static final File[] DIRECTORIES = {
         new File("/mnt/bt_cover_art/0"), new File("/mnt/bt_cover_art/1")
     };
-    private static String cachedTrack = "", cachedImage = "", cachedFile = "";
+    private static final long CONFIRMED_POLL_MS = 1500;
+    private static final long POLL_MS = 400, WATCH_MS = 10000, SLOW_MS = 3000, GIVE_UP_MS = 60000, SAME_ALBUM_MS = 3000;
+    private static final int MEMORY = 8, SAVED = 24;
+    private static final String PREFIX = "data:image/jpeg;base64,";
+    /** 곡 → {파일 키, 그림}. 확실히 맞춘 표지만. 세 화면(홈·하단바·모서리)이 같이 쓰고 메인 스레드에서만 만진다. */
+    private static final LinkedHashMap<String, String[]> recent = new LinkedHashMap<String, String[]>(16, 0.75f, true);
+    private static final Object INIT = new Object(), IO = new Object();   // 초기화와 디스크 I/O 잠금을 나눈다(메인이 I/O 를 기다리지 않게)
+    private static Context app;
+    private static File savedDir;   // 일꾼·저장 스레드에서만 정한다(getCacheDir 는 디스크를 만짐)
+    private static Handler saver;   // 저장은 한 줄로(먼저 맡긴 것이 먼저)
+    /** 파일 버전(경로:크기:시각) → 인코딩한 그림. 세 화면이 같은 파일을 따로 인코딩하지 않게(랙 검토 2026-11-30). */
+    private static final LinkedHashMap<String, String> encoded = new LinkedHashMap<String, String>(8, 0.75f, true);
+    /** 곡 → 저장한 그림의 해시: 같은 곡·같은 그림은 다시 쓰지 않는다. IO 잠금 안에서만. */
+    private static final Map<String, Integer> savedHash = new java.util.HashMap<String, Integer>();
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread thread = new HandlerThread("k8-album-art");
     private final Handler worker;
     private final Listener listener;
     private String track = "";
-    private String lastFile = "";
-    private int generation;
+    private String shownKey = "";   // 메인 스레드에서만
+    private String shownImage = "";
+    private volatile int generation;
+    private String confirmedKey = "", confirmedImage = "";   // 마지막으로 곡과 확실히 맞춘 표지(빨리 넘겨 화면이 비어도 남음)
 
-    BluetoothCoverArt(Listener listener) {
+    BluetoothCoverArt(Context context, Listener listener) {
         this.listener = listener;
+        synchronized (INIT) {
+            if (app == null) {
+                app = context.getApplicationContext();
+                HandlerThread saving = new HandlerThread("k8-cover-save");
+                saving.start();
+                saver = new Handler(saving.getLooper());
+            }
+        }
         thread.start();
         worker = new Handler(thread.getLooper());
     }
@@ -42,46 +96,113 @@ final class BluetoothCoverArt {
 
     /** notBefore: 이 시각(ms) 뒤에 생긴 표지도 받는다. 테마가 가려져 있는 동안 곡이 바뀌면 표지 파일이 4초보다 오래돼
      *  돌아왔을 때 못 찾았다(2026-11-27): 가려진 시각부터 찾게 한다. 0 이면 평소처럼 4초 안. */
-    void setTrack(String nextTrack, long notBefore) {
+    void setTrack(final String nextTrack, long notBefore) {
         if (track.equals(nextTrack)) return;
+        final String previousTrack = track;
         track = nextTrack;
-        int request = ++generation;
+        final int request = ++generation;
         worker.removeCallbacksAndMessages(null);
-        if (!track.isEmpty() && track.equals(cachedTrack)) {
-            lastFile = cachedFile;
-            listener.changed(cachedImage);
+        if (nextTrack.isEmpty()) {
+            show("", "");
             return;
         }
-        listener.changed("");
-        if (track.isEmpty()) return;
-        String previousFile = lastFile.isEmpty() ? cachedFile : lastFile;
-        long earliest = notBefore > 0 ? Math.min(notBefore, System.currentTimeMillis() - 4000) : System.currentTimeMillis() - 4000;
-        long deadline = SystemClock.elapsedRealtime() + 10000;
-        final boolean[] retried = {false};
+        final String previousKey = shownKey.isEmpty() || shownKey.startsWith("saved:") ? confirmedKey : shownKey;
+        // 앞 곡 표지가 그 곡과 확실히 맞춘 것일 때만 같은 앨범 임시 표지로 쓴다.
+        final String previousImage = !shownImage.isEmpty() && shownImage.equals(confirmedImage) ? confirmedImage : "";
+        final boolean filledIn = !shownImage.isEmpty() && title(previousTrack).equals(title(nextTrack))
+            && artist(previousTrack).isEmpty();   // 3. 가수만 나중에 옴: 같은 곡
+        final boolean sameArtist = !artist(nextTrack).isEmpty() && artist(nextTrack).equals(artist(previousTrack));
+        final String[] hit = recent.get(nextTrack);
+        boolean confirmedNow = false;
+        if (filledIn) {
+            remember(nextTrack, shownKey, shownImage);
+            confirmedKey = shownKey;
+            confirmedImage = shownImage;
+            confirmedNow = true;
+        } else if (hit != null) {
+            confirmedKey = hit[0];
+            confirmedImage = hit[1];
+            show(hit[0], hit[1]);   // 5. 보여 주고 아래에서 새 파일은 계속 본다
+            confirmedNow = true;
+        } else {
+            show("", "");
+        }
+        final boolean startConfirmed = confirmedNow;
+        // 앞 곡 파일은 이 곡 표지로 잡지 않는다(3 의 경우는 앞 곡 파일이 곧 이 곡 파일이라 예외).
+        final String skipKey = filledIn ? "" : previousKey;
+        final String skipKey2 = filledIn ? "" : confirmedKey;
+        final long now = System.currentTimeMillis();
+        final long earliest = notBefore > 0 ? Math.min(notBefore, now - 4000) : now - 4000;
+        final long startedAt = SystemClock.elapsedRealtime();
+        final String startShown = shownKey;
         worker.post(new Runnable() {
+            private boolean confirmed = startConfirmed, triedSaved;
+            private String pendingKey = "";
+            // 이 곡 반복이 보낸(보낼) 표지 키. 공유 shownKey 를 일꾼에서 쓰면 곡이 바뀐 직후 지난 반복이 새 곡 값을 덮었다(검토 2026-11-30).
+            private String mine = startShown;
+            private final Set<String> bad = new HashSet<String>();
+
             @Override public void run() {
-                File cover = newestCover(earliest);
-                String key = cover == null ? "" : cover.getPath() + ":" + cover.length() + ":" + cover.lastModified();
-                String image = cover == null || key.equals(previousFile) ? "" : encodeCover(cover);
-                final Runnable lookup = this;
-                main.post(new Runnable() {
-                    @Override public void run() {
-                        if (generation != request) return;
-                        if (!image.isEmpty()) {
-                            lastFile = key;
-                            cachedTrack = nextTrack;
-                            cachedImage = image;
-                            cachedFile = key;
-                            listener.changed(image);
-                        } else if (SystemClock.elapsedRealtime() < deadline) {
-                            worker.postDelayed(lookup, 600);
-                        } else if (!retried[0]) {
-                            // 폰이 커버를 늦게 보낼 때가 있다(10초 뒤): 15초 뒤 한 번만 더 본다(곡 시작 뒤 파일이면 받음).
-                            retried[0] = true;
-                            worker.postDelayed(lookup, 15000);
+                if (generation != request) return;   // 이미 다른 곡: 지난 반복은 여기서 끝난다
+                final long elapsed = SystemClock.elapsedRealtime() - startedAt;
+                if (elapsed >= GIVE_UP_MS) return;
+                String image = "", key = "";
+                boolean real = false;
+                File cover = newestCover(earliest, skipKey, skipKey2, bad);
+                if (cover == null) pendingKey = "";
+                else {
+                    String seen = key(cover);
+                    if (!seen.equals(pendingKey)) {
+                        pendingKey = seen;   // 1. 처음 본 버전: 다음 번에도 그대로면 읽는다
+                    } else if (!seen.equals(mine)) {
+                        image = encodeShared(cover, seen);
+                        if (image.isEmpty() || !key(cover).equals(seen)) {
+                            // 읽는 사이 바뀌었으면 다음에 다시, 그대로인데 못 읽었으면 깨진 파일
+                            if (key(cover).equals(seen)) bad.add(seen);
+                            pendingKey = "";
+                            image = "";
                         }
+                        else { key = seen; real = true; }
+                    } else {
+                        confirmed = true;
                     }
-                });
+                }
+                if (image.isEmpty() && !confirmed && mine.isEmpty()) {
+                    if (!triedSaved) {   // 2. 테마가 다시 뜸: 저장해 둔 표지
+                        triedSaved = true;
+                        image = loadSaved(nextTrack);
+                        if (!image.isEmpty()) { key = "saved:" + nextTrack.hashCode(); real = true; }
+                    }
+                    if (image.isEmpty() && sameArtist && elapsed >= SAME_ALBUM_MS && !previousImage.isEmpty()) {
+                        image = previousImage;   // 4. 같은 앨범(임시): 파일은 덮였을 수 있어 앞 곡 그림 자체를 쓴다
+                        key = previousKey.isEmpty() ? "provisional" : previousKey;
+                    }
+                }
+                final String showImage = image, showKey = key;
+                final boolean confirmedCover = real;
+                final boolean waiting = pendingKey.length() > 0 && !pendingKey.equals(showKey) && !pendingKey.equals(mine);
+                if (!showImage.isEmpty()) {
+                    if (confirmedCover) confirmed = true;
+                    mine = showKey;   // 다음 반복이 같은 파일을 다시 읽지 않게 바로 적는다(화면 반영은 메인에서)
+                    main.post(new Runnable() {   // 보여 줄 그림이 있을 때만 메인으로
+                        @Override public void run() {
+                            if (generation != request) return;
+                            Log.i(TAG, "cover " + showKey + (confirmedCover ? "" : " (same artist, provisional)") + " after " + elapsed + "ms");
+                            show(showKey, showImage);
+                            if (confirmedCover) {
+                                confirmedKey = showKey;
+                                confirmedImage = showImage;
+                                remember(nextTrack, showKey, showImage);
+                                if (!showKey.startsWith("saved:")) save(nextTrack, showImage);
+                            }
+                        }
+                    });
+                }
+                // 6. 늦게 오는 표지·다시 쓰는 같은 파일까지 본다(60초 상한은 모든 경우에). 반복은 일꾼 스레드에서만.
+                // 표지가 확정되면 다시 쓰이는지만 1.5초마다 본다(전엔 0.4초, 세 화면이면 초당 7번 넘게 훑음).
+                if (waiting) worker.postDelayed(this, POLL_MS);
+                else if (elapsed < WATCH_MS) worker.postDelayed(this, confirmed ? CONFIRMED_POLL_MS : POLL_MS);
+                else if (!confirmed) worker.postDelayed(this, SLOW_MS);
             }
         });
     }
@@ -91,7 +212,139 @@ final class BluetoothCoverArt {
         thread.quitSafely();
     }
 
-    private static File newestCover(long earliest) {
+    private void show(String key, String image) {
+        shownKey = key;
+        if (image.equals(shownImage)) return;
+        shownImage = image;
+        listener.changed(image);
+    }
+
+    private static String title(String track) {
+        int cut = track.indexOf('\n');
+        return cut < 0 ? track : track.substring(0, cut);
+    }
+
+    private static String artist(String track) {
+        int cut = track.indexOf('\n');
+        return cut < 0 ? "" : track.substring(cut + 1);
+    }
+
+    private static String key(File file) {
+        return file.getPath() + ":" + file.length() + ":" + file.lastModified();
+    }
+
+    private static void remember(String track, String key, String image) {
+        if (key.isEmpty() || image.isEmpty()) return;
+        recent.put(track, new String[] {key, image});
+        Iterator<Map.Entry<String, String[]>> it = recent.entrySet().iterator();
+        while (recent.size() > MEMORY && it.hasNext()) { it.next(); it.remove(); }
+    }
+
+    /** 일꾼·저장 스레드에서. */
+    private static File savedDir() {
+        synchronized (INIT) {
+            if (savedDir == null) savedDir = new File(app.getCacheDir(), "bt-cover");
+            return savedDir;
+        }
+    }
+
+    /** 같은 파일 버전은 한 번만 인코딩해 세 화면이 나눠 쓴다. */
+    private static String encodeShared(File file, String version) {
+        synchronized (encoded) {
+            String done = encoded.get(version);
+            if (done != null) return done;
+        }
+        String image = encodeCover(file);
+        if (image.isEmpty()) return "";
+        synchronized (encoded) {
+            encoded.put(version, image);
+            Iterator<Map.Entry<String, String>> it = encoded.entrySet().iterator();
+            while (encoded.size() > 6 && it.hasNext()) { it.next(); it.remove(); }
+        }
+        return image;
+    }
+
+    private static File savedFile(String track) {
+        String name;
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(track.getBytes("UTF-8"));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 16; i++) hex.append(String.format(Locale.ROOT, "%02x", hash[i] & 0xff));
+            name = hex.toString();
+        } catch (Exception unavailable) {
+            name = Integer.toHexString(track.hashCode()) + "-" + track.length();
+        }
+        return new File(savedDir(), name + ".jpg");
+    }
+
+    /** 일꾼 스레드에서. 저장된 줄인 JPEG → data URI, 없으면 "". */
+    private static String loadSaved(String track) {
+        synchronized (IO) { return loadSavedLocked(track); }
+    }
+
+    private static String loadSavedLocked(String track) {
+        File file = savedFile(track);
+        if (!file.isFile() || file.length() <= 0 || file.length() > 512 * 1024) return "";
+        FileInputStream in = null;
+        try {
+            in = new FileInputStream(file);
+            byte[] data = new byte[(int) file.length()];
+            int at = 0;
+            while (at < data.length) {
+                int n = in.read(data, at, data.length - at);
+                if (n < 0) return "";
+                at += n;
+            }
+            file.setLastModified(System.currentTimeMillis());
+            return PREFIX + Base64.encodeToString(data, Base64.NO_WRAP);
+        } catch (Exception failed) {
+            return "";
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    /** 확실히 맞춘 표지를 앱 캐시에 쓴다(쓰기는 별도 스레드, 최근 SAVED 곡만 남김). */
+    private static void save(final String track, final String image) {
+        saver.post(new Runnable() {
+            @Override public void run() {
+                synchronized (IO) {
+                    try {
+                        Integer before = savedHash.get(track);
+                        if (before != null && before == image.hashCode()) return;   // 같은 곡·같은 그림(다른 화면이 이미 씀)
+                        File savedDir = savedDir();
+                        if (!savedDir.isDirectory() && !savedDir.mkdirs()) return;
+                        File file = savedFile(track), temp = new File(savedDir, file.getName() + ".tmp");
+                        FileOutputStream out = new FileOutputStream(temp);
+                        try {
+                            out.write(Base64.decode(image.substring(PREFIX.length()), Base64.NO_WRAP));
+                        } finally {
+                            out.close();
+                        }
+                        boolean existed = file.exists();
+                        if (existed) file.delete();
+                        if (!temp.renameTo(file)) { temp.delete(); return; }
+                        if (savedHash.size() > 64) savedHash.clear();
+                        savedHash.put(track, image.hashCode());
+                        File[] all = existed ? null : savedDir.listFiles();   // 새 곡일 때만 오래된 것 정리
+                        if (all != null && all.length > SAVED) {
+                            Arrays.sort(all, new Comparator<File>() {
+                                @Override public int compare(File a, File b) {
+                                    long x = a.lastModified(), y = b.lastModified();
+                                    return x < y ? 1 : x > y ? -1 : 0;
+                                }
+                            });
+                            for (int i = SAVED; i < all.length; i++) all[i].delete();
+                        }
+                    } catch (Exception failed) {
+                        Log.w(TAG, "cover cache write failed", failed);
+                    }
+                }
+            }
+        });
+    }
+
+    private static File newestCover(long earliest, String skipKey, String skipKey2, Set<String> bad) {
         File newest = null;
         for (File directory : DIRECTORIES) {
             File[] files = directory.listFiles();
@@ -100,7 +353,10 @@ final class BluetoothCoverArt {
                 long modified = file.lastModified();
                 if (file.getName().toLowerCase(Locale.ROOT).endsWith(".jpg") && file.length() > 0
                     && file.canRead() && modified >= earliest
-                    && (newest == null || modified > newest.lastModified())) newest = file;
+                    && (newest == null || modified > newest.lastModified())) {
+                    String k = key(file);
+                    if (!k.equals(skipKey) && !k.equals(skipKey2) && !bad.contains(k)) newest = file;
+                }
             }
         }
         return newest;
@@ -129,7 +385,7 @@ final class BluetoothCoverArt {
         try {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)) return "";
-            return "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+            return PREFIX + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
         } finally {
             bitmap.recycle();
         }

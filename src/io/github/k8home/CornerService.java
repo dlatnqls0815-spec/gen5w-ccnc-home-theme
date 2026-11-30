@@ -141,7 +141,7 @@ public final class CornerService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
-        coverArt = new BluetoothCoverArt(new BluetoothCoverArt.Listener() {
+        coverArt = new BluetoothCoverArt(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
                 pushMedia();
@@ -204,6 +204,7 @@ public final class CornerService extends Service {
                 if (isKeys) keysReady = true;
                 else {
                     mediaReady = true;
+                    sentCover = null;   // 새 페이지: 표지도 다시 보낸다
                     pushMedia();
                 }
             }
@@ -216,6 +217,7 @@ public final class CornerService extends Service {
         @JavascriptInterface public void action(final String action) {
             handler.post(new Runnable() {
                 @Override public void run() {
+                    if ("cover-failed".equals(action)) { sentCover = null; return; }   // 다음 갱신 때 표지를 다시 보낸다
                     if (attached) handle(action);
                 }
             });
@@ -311,11 +313,17 @@ public final class CornerService extends Service {
         }
     }
 
+    private String sentCover;   // 이 창에 마지막으로 보낸 표지(null = 아직 안 보냄)
+
     private void pushMedia() {
-        if (!mediaReady || mediaBox == null) return;
+        // 안 보이는 동안은 보내지 않는다: 붙을 때(attach) 다시 보낸다. 표지(약 30KB)는 바뀔 때만 보낸다(랙 검토 2026-11-30).
+        if (!attached || !mediaReady || mediaBox == null) return;
+        String cover = "bt".equals(media.source) && !media.title.isEmpty() ? coverImage : "";
+        String coverArg = cover.equals(sentCover) ? "null" : quote(cover);
+        sentCover = cover;
         mediaBox.evaluateJavascript("window.K8CornerView && window.K8CornerView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
-            + "," + quote("bt".equals(media.source) ? coverImage : "") + ")", null);
+            + "," + coverArg + ")", null);
     }
 
     @SuppressWarnings("deprecation")

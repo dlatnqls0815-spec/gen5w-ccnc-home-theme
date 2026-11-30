@@ -2844,6 +2844,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     reordering: false,
     homeCards: ['map', 'media', 'phone'],
     homeThirdTile: 'phone',
+    projection: 'aa',   // 'aa' | 'carplay' (K8Home.projectionChanged)
     driverIndex: 0,
     drivers: ['운전자 1', '운전자 2', '게스트'],
     devices: ['Phone Name (Galaxy S24)', 'iPhone 16 Pro'],
@@ -3728,7 +3729,14 @@ var stockSub = '';
   /* Draw App Tile Facet + Icon (5W mod video 6.2s, 14.2s, 16.5s) */
   function drawTileIcon(ctx, id) {
     ctx.beginPath();
-    if (id === 'aa') {
+    if (id === 'aa' && state.projection === 'carplay') {
+      // Apple CarPlay: 둥근 사각 화면 + 재생 삼각형
+      ctx.moveTo(22, 12); ctx.lineTo(48, 12); ctx.quadraticCurveTo(58, 12, 58, 22);
+      ctx.lineTo(58, 48); ctx.quadraticCurveTo(58, 58, 48, 58);
+      ctx.lineTo(22, 58); ctx.quadraticCurveTo(12, 58, 12, 48);
+      ctx.lineTo(12, 22); ctx.quadraticCurveTo(12, 12, 22, 12); ctx.closePath();
+      ctx.moveTo(29, 24); ctx.lineTo(46, 35); ctx.lineTo(29, 46); ctx.closePath();
+    } else if (id === 'aa') {
       ctx.moveTo(35, 11); ctx.lineTo(54, 54); ctx.lineTo(46, 54);
       ctx.lineTo(35, 28); ctx.lineTo(24, 54); ctx.lineTo(16, 54); ctx.closePath();
       ctx.moveTo(35, 21); ctx.lineTo(45, 46); ctx.lineTo(25, 46); ctx.closePath();
@@ -3851,8 +3859,14 @@ var stockSub = '';
       var c = canvases[i];
       // 숨겨진 상태(display:none)에서는 clientWidth/Height 가 0 이라 300x180 기본값으로 그려져 비율이 깨진다.
       if (!(c.clientWidth > 0 && c.clientHeight > 0)) continue;
+      paintTileCanvas(c);
+    }
+  }
+
+  function paintTileCanvas(c) {
+    {
       var info = setupCanvas(c);
-      if (!info) continue;
+      if (!info) return;
       c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h));
       var ctx = info.ctx, w = info.w, h = info.h;
       // ccNC all-features cards (E-gf_motion_swipe.gif): one flat dark tone for every app.
@@ -7833,6 +7847,9 @@ var stockSub = '';
         mediaCover = image;
         scheduleCoverRedraw();
       };
+      image.onerror = function () {   // 못 읽으면 기다림만 풀어 다음 표지(같은 것이라도)를 다시 받게 한다
+        if (requestedCover === image) requestedCover = null;
+      };
       image.src = uri;
     },
     routeChanged: function (known, active, destination, address, distance, remaining, arrival, road, navi) {
@@ -7867,7 +7884,31 @@ var stockSub = '';
       }
     },
     mediaPosition: function (ms) { mediaPos = ms; mediaPosAt = Date.now(); },   // 블루투스 1초 위치 방송(가사 줄 맞추기)
+    // 연결된(마지막으로 연결했던) 폰 프로젝션: 'carplay' 면 Android Auto 타일을 Apple CarPlay 로 바꾼다(아이콘·이름·홈 카드).
+    projectionChanged: function (which) {
+      var next = which === 'carplay' ? 'carplay' : 'aa';
+      if (state.projection === next) return;
+      state.projection = next;
+      var tile = findAppTile('aa');
+      if (tile && tile.id === 'aa') tile.label = next === 'carplay' ? 'Apple CarPlay' : 'Android Auto';
+      // 앱 목록 전체를 다시 만들지 않고 그 타일 하나의 이름·아이콘만 고친다(랙 검토 2026-11-30).
+      Array.prototype.forEach.call(document.querySelectorAll('canvas[data-tile-id="aa"]'), function (c) {
+        var art = c.parentNode, card = art && art.parentNode;
+        var label = card && card.querySelector('.app-tile-caption strong');
+        if (label) label.textContent = tile.label;
+        var launch = card && card.querySelector('.app-tile-launch');
+        if (launch) launch.setAttribute('aria-label', tile.label);
+        if (c.clientWidth > 0 && c.clientHeight > 0) { paintTileCanvas(c); return; }
+        // 안 보이는 쪽: 그 쪽이 보일 때 다시 그리도록 첫 칸의 그린 크기 표시를 지운다(appsCanvasesNeedPaint)
+        for (var i = 0; i < appPages.length; i++) {
+          var panel = appsPanelFor(appPages[i]);
+          if (panel && panel.contains(c)) { var first = panel.querySelector('canvas'); if (first) first.removeAttribute('data-painted-size'); break; }
+        }
+      });
+      if (state.homeThirdTile === 'aa') { lastPhoneCardKey = ''; renderHomeThirdCard(); }
+    },
     resumed: function () {   // 테마가 다시 앞에 옴: 다른 화면으로 가느라 못 지운 눌림 색을 지운다
+      if (slide && !slide.committing) clearPageSlide();   // 넘기다 다른 화면으로 가면 넘김 끝 처리가 안 와 표지 그리기가 밀렸다
       if (gesture) cancelGesture();   // 누르자마자 내비·플레이어로 가면 손 뗌이 안 와 '누르는 중'이 남아 표지·곡 정보 그리기가 계속 미뤄졌다
       Array.prototype.forEach.call(document.querySelectorAll('.circle-btn.holding'), function (b) { b.classList.remove('holding'); });
     },
@@ -8778,7 +8819,10 @@ var stockSub = '';
   /* ====== Touch & Pointer Gestures ====== */
   var gesture = null;
   // 넘김·끌기 중이면 무거운 다시 그리기를 미룬다. 손 뗌을 못 받아 남은 누름(8초 넘음)은 누르는 중으로 보지 않는다.
-  function touchBusy() { return !!slide || !!gesture && Date.now() - gesture.startAt < 8000; }
+  // 넘김도 3초 넘게 남아 있으면(화면이 가려져 끝 처리를 못 받음) 바쁜 것으로 보지 않는다: 전엔 표지 그리기가 30ms 마다 끝없이 미뤄졌다(2026-11-30).
+  function touchBusy() {
+    return !!slide && Date.now() - (slide.startAt || 0) < 3000 || !!gesture && Date.now() - gesture.startAt < 8000;
+  }
   var homeOrder = ['standby', 'home'].concat(appPages);
   var deck = document.getElementById('deck');
   var slide = null;
@@ -9072,7 +9116,7 @@ var stockSub = '';
     deck.classList.add('is-sliding');
     var mapHome = state.page === 'home' ? 'current' : (next === 'home' ? 'preview' : '');
     slide = { next: next, direction: direction, width: width, current: current, preview: preview,
-      offset: 0, mapHome: mapHome };
+      offset: 0, mapHome: mapHome, startAt: Date.now() };
     if (mapHome) {
       // 넘김 동안 네이티브 지도는 끄지 않고 표시만 숨긴다 → 웹뷰 카드 안의 최신 지도 스냅샷이 카드와 100% 칼싱크로 움직인다.
       setMapLiveVisible(false);

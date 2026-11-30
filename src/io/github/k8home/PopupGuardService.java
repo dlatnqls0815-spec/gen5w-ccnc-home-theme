@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.util.Log;
@@ -46,7 +47,13 @@ public final class PopupGuardService extends Service {
                 Bundle e = intent.getExtras();
                 String pkg = e == null ? "" : String.valueOf(e.get("PhoneProjection_PackageName"));
                 Log.i(TAG, "projection status " + (e == null ? "{}" : e.keySet()) + " package=" + pkg);
-                getSharedPreferences("projection", MODE_PRIVATE).edit().putString("package", "null".equals(pkg) ? "" : pkg).apply();
+                if ("null".equals(pkg)) pkg = "";
+                SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
+                String last = pkg.isEmpty() ? prefs.getString("last", "") : pkg;
+                if (last.isEmpty()) last = prefs.getString("package", "");   // test69 이하에서 연결된 채 업데이트한 경우
+                // 연결이 끊겨도 Android Auto 타일은 마지막으로 연결했던 쪽(AA·CarPlay)을 보여 준다.
+                SharedPreferences.Editor edit = prefs.edit().putString("package", pkg).putString("last", last);
+                edit.apply();
                 return;
             }
             if (CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(action)) {
