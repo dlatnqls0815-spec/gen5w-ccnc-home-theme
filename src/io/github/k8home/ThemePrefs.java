@@ -16,6 +16,7 @@ final class ThemePrefs {
     private static final String STOCK_WRITE = "stock-settings-write";
     private static final String SOUND_WRITE = "stock-sound-write";
     private static final String CUSTOM_KEY_HOME = "custom-key-home";
+    private static final String NAV_BAR_ALWAYS = "nav-bar-always";
 
     private ThemePrefs() { }
 
@@ -87,5 +88,17 @@ final class ThemePrefs {
 
     static void setCustomKeyHome(Context context, boolean value) {
         of(context).edit().putBoolean(CUSTOM_KEY_HOME, value).commit();
+    }
+
+    /**
+     * 순정 내비가 앞이면 하단바를 늘 둔다(ccNC 처럼). 지도를 눌러도 하단바를 내리지 않고, 좌표 찍기 단추는 하단바에 띄운다.
+     * 끄면 예전처럼 지도를 누를 때 18초 내려 순정 하단줄을 보인다. 기본 켜짐(2026-11-30).
+     */
+    static boolean navBarAlways(Context context) {
+        return of(context).getBoolean(NAV_BAR_ALWAYS, true);
+    }
+
+    static void setNavBarAlways(Context context, boolean value) {
+        of(context).edit().putBoolean(NAV_BAR_ALWAYS, value).commit();
     }
 }

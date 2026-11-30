@@ -96,6 +96,9 @@ img { -webkit-user-drag: none; user-select: none; }
   display: flex; align-items: center; justify-content: center;
 }
 .bb-media-play img.bb-cover { display: block; position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+/* 표지 찾는 중(2026-11-30): 기본 그림 대신 회색 칸. 이 창은 하드웨어 가속이 없어 움직이는 띠는 CPU 로 매 프레임 다시 그리므로 정지 표시. */
+.bb-media-play.is-loading { background: #262c33; }
+.bb-media-play.is-loading .bb-media-default { visibility: hidden; }
 /* 기본 앨범 그림. 재생/정지 아이콘은 쓰지 않는다. */
 .bb-media-default {
   width: 46px; height: 46px; fill: none; stroke: #cfcdc9; stroke-width: 2.4;
@@ -126,6 +129,15 @@ img { -webkit-user-drag: none; user-select: none; }
 #bb-home-btn { left: 157px; }
 #bb-menu-btn { left: 309px; }
 .bb-center { left: 526px; width: 902px; }
+/* 좌표 찍기(지도 누름) 단추: ccNC 처럼 하단바 가운데에. 첫 단추(목적지 설정)는 청록. 자리는 JS 가 px 로 정한다(Chrome 30). */
+.bb-pick { position: absolute; left: 526px; top: 10px; width: 862px; height: 68px; }
+.bb-pick[hidden] { display: none; }
+.bb-pick-btn { position: absolute; top: 0; height: 68px; border-radius: 999px; background: #525150; color: #f4f2ef;
+  font-family: devicedefault, sans-serif; font-size: 29px; font-weight: 400; white-space: nowrap; padding: 0; }
+.bb-pick-btn.is-main { background: #1e8a79; }
+.bb-pick-btn:active { background: #6a6968; }
+.bb-pick-btn.is-main:active { background: #26a08d; }
+body.is-picking .bb-center { visibility: hidden; }
 .bb-pill { position: absolute; left: 0; top: 10px; }
 .bb-route-cancel { display: block; }
 .bb-route-cancel .bb-icon { margin: 0 auto; }
@@ -265,6 +277,12 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     </div>
   </div>
 
+  <div class="bb-pick" id="bb-pick" hidden>
+    <button type="button" class="bb-pick-btn is-main" data-pick="1">목적지 설정</button>
+    <button type="button" class="bb-pick-btn" data-pick="2">경유지 추가</button>
+    <button type="button" class="bb-pick-btn" data-pick="3">위치 저장</button>
+    <button type="button" class="bb-pick-btn" data-pick="4">주변 검색</button>
+  </div>
   <div class="bb-media-zone" id="bb-media-zone">
     <span class="bb-media-progress" id="bb-media-progress"><i id="bb-media-progress-fill"></i></span>
     <button type="button" class="bb-media-play" id="bb-media-btn" aria-label="미디어 화면 열기">
@@ -295,6 +313,9 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   function send(action) {
     if (window.K8NavBar) window.K8NavBar.action(action);
   }
+  Array.prototype.forEach.call(document.querySelectorAll('.bb-pick-btn'), function (btn) {
+    btn.addEventListener('click', function () { send('pick' + btn.getAttribute('data-pick')); });
+  });
   document.getElementById('bb-back-btn').addEventListener('click', function () { send('back'); });
   document.getElementById('bb-home-btn').addEventListener('click', function () { send('home'); });
   document.getElementById('bb-menu-btn').addEventListener('click', function () { send('menu'); });
@@ -518,9 +539,15 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   var progressFill = document.getElementById('bb-media-progress-fill');
   var mediaPos = 0, mediaDur = 0, progressTimer = 0;
   // 앨범 그림이 있으면 그림, 없으면 기본 그림. 재생/정지 아이콘은 그리지 않는다.
+  var coverSearching = false, loadingShown = false;
   function refreshCover() {
     var hasCover = !cover.hidden;
     setHidden(document.getElementById('bb-media-default'), hasCover);
+    var loading = coverSearching && !hasCover && songKnown;
+    if (loading !== loadingShown) {
+      loadingShown = loading;
+      document.getElementById('bb-media-btn').classList.toggle('is-loading', loading);
+    }
   }
   function setProgress() {
     if (!progressFill) return;
@@ -564,6 +591,33 @@ button.bb-idle { padding: 0; white-space: nowrap; }
         meta.hidden = true;
         off.textContent = playing ? '재생 중' : 'Media Off';
       }
+    },
+    coverSearching: function (on) {
+      on = on === true;
+      if (coverSearching === on) return;
+      coverSearching = on;
+      refreshCover();
+    },
+    // 좌표 찍기 단추: mask 는 '1011'(목적지 설정·경유지 추가·위치 저장·주변 검색 중 나온 것), '' 이면 원래 하단바.
+    pickMode: function (mask) {
+      var row = document.getElementById('bb-pick');
+      var buttons = row.querySelectorAll('.bb-pick-btn');
+      var shown = [];
+      for (var i = 0; i < buttons.length; i++) {
+        var on = mask && mask.charAt(i) === '1';
+        setHidden(buttons[i], !on);
+        if (on) shown.push(buttons[i]);
+      }
+      var picking = shown.length > 0;
+      if (picking) {
+        var gap = 12, width = Math.floor((862 - gap * (shown.length - 1)) / shown.length);
+        for (var j = 0; j < shown.length; j++) {
+          shown[j].style.left = (j * (width + gap)) + 'px';
+          shown[j].style.width = width + 'px';
+        }
+      }
+      setHidden(row, !picking);
+      document.body.classList.toggle('is-picking', picking);
     },
     cover: function (uri) {
       if (uri && /^data:image\/jpeg;base64,/.test(uri)) {

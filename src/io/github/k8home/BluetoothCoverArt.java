@@ -45,6 +45,8 @@ import java.util.Set;
 final class BluetoothCoverArt {
     interface Listener {
         void changed(String image);
+        /** 곡은 있는데 표지를 아직 찾는 중이면 true. 화면이 로딩 표시를 띄운다. 메인 스레드에서 부른다. */
+        void searching(boolean on);
     }
 
     private static final String TAG = "K8HomeCover";
@@ -54,6 +56,9 @@ final class BluetoothCoverArt {
     private static final long CONFIRMED_POLL_MS = 1500;
     private static final long POLL_MS = 400, WATCH_MS = 10000, SLOW_MS = 3000, GIVE_UP_MS = 60000, SAME_ALBUM_MS = 3000;
     private static final int MEMORY = 8, SAVED = 24;
+    /** 로딩 표시는 이만큼만. 표지를 안 보내는 폰·앱도 있어 60초 내내 띄우지 않는다(찾기는 60초까지 계속). */
+    private static final long SEARCHING_MS = 12000;
+    private boolean searching;
     private static final String PREFIX = "data:image/jpeg;base64,";
     /** 곡 → {파일 키, 그림}. 확실히 맞춘 표지만. 세 화면(홈·하단바·모서리)이 같이 쓰고 메인 스레드에서만 만진다. */
     private static final LinkedHashMap<String, String[]> recent = new LinkedHashMap<String, String[]>(16, 0.75f, true);
@@ -104,6 +109,7 @@ final class BluetoothCoverArt {
         worker.removeCallbacksAndMessages(null);
         if (nextTrack.isEmpty()) {
             show("", "");
+            setSearching(false);
             return;
         }
         final String previousKey = shownKey.isEmpty() || shownKey.startsWith("saved:") ? confirmedKey : shownKey;
@@ -126,6 +132,15 @@ final class BluetoothCoverArt {
             confirmedNow = true;
         } else {
             show("", "");
+        }
+        // 3. 가수만 채워짐·5. 기억한 표지는 바로 보이므로 로딩 표시 없음
+        // 소스만 블루투스로 바뀐 순간의 임시 제목(StockMedia.modeSource, 가수 없음)은 곡이 아니다
+        final boolean placeholder = artist(nextTrack).isEmpty() && "블루투스 오디오".equals(title(nextTrack));
+        setSearching(shownImage.isEmpty() && !placeholder);
+        if (shownImage.isEmpty() && !placeholder) {
+            main.postDelayed(new Runnable() {
+                @Override public void run() { if (generation == request) setSearching(false); }
+            }, SEARCHING_MS);
         }
         final boolean startConfirmed = confirmedNow;
         // 앞 곡 파일은 이 곡 표지로 잡지 않는다(3 의 경우는 앞 곡 파일이 곧 이 곡 파일이라 예외).
@@ -212,8 +227,15 @@ final class BluetoothCoverArt {
         thread.quitSafely();
     }
 
+    private void setSearching(boolean on) {
+        if (searching == on) return;
+        searching = on;
+        listener.searching(on);
+    }
+
     private void show(String key, String image) {
         shownKey = key;
+        if (!image.isEmpty()) setSearching(false);
         if (image.equals(shownImage)) return;
         shownImage = image;
         listener.changed(image);

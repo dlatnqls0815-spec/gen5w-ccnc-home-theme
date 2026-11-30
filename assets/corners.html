@@ -42,6 +42,8 @@ button:active { background-color: #262626; }
   display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .thumb img { width: 100%; height: 100%; display: block; }
+/* 표지 찾는 중(2026-11-30): 회색 칸(정지). 이 창은 하드웨어 가속이 없어 움직이는 띠를 쓰지 않는다. */
+.thumb.is-loading { position: relative; background: #262c33; }
 .off-icon { width: 66%; height: 66%; fill: none; stroke: #eef3f9; stroke-width: 1.6; stroke-linejoin: round; }
 .meta { min-width: 0; flex: 1; }
 .meta strong, .meta span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
@@ -92,7 +94,7 @@ button:active { background-color: #262626; }
       document.getElementById('box').hidden = keys;
       document.body.className = keys ? 'keys-part' : 'media';
     },
-    media: function (title, sub, playing, cover) {
+    media: function (title, sub, playing, cover, searching) {
       var on = !!title;
       var box = document.getElementById('box');
       box.classList.toggle('off', !on);
@@ -119,6 +121,8 @@ button:active { background-color: #262626; }
       } else {
         thumb.innerHTML = on ? '' : OFF_ICON;
       }
+      var loading = on && searching === true && !thumb.querySelector('img');
+      if (thumb.classList.contains('is-loading') !== loading) thumb.classList.toggle('is-loading', loading);
     }
   };
 })();

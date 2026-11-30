@@ -94,6 +94,16 @@ final class MediaKeys {
         return askHelper("back");
     }
 
+    /** 순정 내비 좌표 찍기 단추 찾기: "ok 1011" / "none" / "fail" / "not-navi" / ""(도우미 없음). 몇 초 걸린다. */
+    static String scanPickButtons() {
+        return askHelper("pickscan", 8000);
+    }
+
+    /** 찾아 둔 좌표 찍기 단추(1~4)를 누른다: "ok" / "stale" / "not-navi" / "". */
+    static String tapPickButton(int index) {
+        return askHelper("pick" + index);
+    }
+
     /** Opens the connected phone projection screen ("aa" or "carplay") through the system-uid helper; blocking. */
     static String openProjection(String which) {
         return askHelper(which);

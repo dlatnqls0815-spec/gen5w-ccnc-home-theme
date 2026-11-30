@@ -48,6 +48,18 @@ public final class KeyHelper {
     static final int AA = 1002, CARPLAY = 1003;
     /** "log": 테스터 진단 로그를 USB 에 저장(saveLog). */
     static final int SAVE_LOG = 1004;
+    /**
+     * "pickscan": 순정 내비 지도를 누르면(좌표 찍기) 순정 하단줄에 나오는 단추 4개를 화면 구조(uiautomator dump)에서
+     * 글자로 찾아 자리를 기억하고, 찾은 단추를 "ok 1011"(목적지 설정·경유지 추가·위치 저장·주변 검색 순서)로 답한다.
+     * 하나도 없으면 "none", 화면 구조를 못 읽으면 "fail". "pick1".."pick4": 기억한 자리를 한 번 누른다
+     * (30초 안에 찾은 자리만, 순정 내비가 앞일 때만). 테마 하단바가 그 단추를 덮고 있어 ccNC 처럼 하단바에서 누르게 한다(2026-11-30).
+     */
+    static final int PICK_SCAN = 1005, PICK_TAP = 1010;
+    static final String[] PICK_LABELS = {"목적지 설정", "경유지 추가", "위치 저장", "주변 검색"};
+    static final String PICK_DUMP = "/data/system/k8home-pick.xml";
+    static final long PICK_VALID_MS = 18000;   // 순정 좌표 찍기가 저절로 끝나는 시간(실측 15~18초)
+    private static final float[][] pickPoints = new float[PICK_LABELS.length][];
+    private static long pickScanAt;
     static final String AA_COMPONENT = "com.google.android.projection.sink/.ui.MainActivity";
     static final String CARPLAY_COMPONENT = "com.daudio.app.dipo/.ui.DipoActivity";
     static final float GUIDE_X = 1850f, GUIDE_Y = 675f;
@@ -74,61 +86,112 @@ public final class KeyHelper {
         }
         while (true) {
             LocalSocket client = server.accept();
+            boolean handedOff = false;
             try {
-                handle(client);
+                handedOff = handle(client);
             } catch (Exception e) {
                 log("client error: " + e);
             } finally {
-                try {
-                    client.close();
-                } catch (IOException ignored) {
+                if (!handedOff) {
+                    try {
+                        client.close();
+                    } catch (IOException ignored) {
+                    }
                 }
             }
         }
     }
 
-    static void handle(LocalSocket client) throws Exception {
+    /** true 면 그 연결은 다른 스레드가 맡아 닫는다(좌표 찍기 화면 구조 읽기: 수 초 걸려 미디어 키 등을 막지 않게). */
+    static boolean handle(LocalSocket client) throws Exception {
         int uid = client.getPeerCredentials().getUid();
         int allowed = clientUid();
         OutputStream out = client.getOutputStream();
         if (uid != allowed) {
             log("rejected uid " + uid);
             out.write("denied\n".getBytes("US-ASCII"));
-            return;
+            return false;
         }
         int code = parseKey(readLine(client.getInputStream()));
         if (code < 0) {
             out.write("bad\n".getBytes("US-ASCII"));
-            return;
+            return false;
         }
+        if (code == PICK_SCAN) return startPickScan(client, out);   // 연타 제한(lastKeyMs)과 따로
         long now = System.currentTimeMillis();
         if (now - lastKeyMs < MIN_INTERVAL_MS) {
             out.write("busy\n".getBytes("US-ASCII"));
-            return;
+            return false;
         }
         lastKeyMs = now;
         if (code == GUIDE) {
             if (!NAVI_PACKAGE.equals(foregroundPackage())) {
                 out.write("not-navi\n".getBytes("US-ASCII"));
-                return;
+                return false;
             }
             tap(GUIDE_X, GUIDE_Y);
         } else if (code == BACK) {
             if (!NAVI_PACKAGE.equals(foregroundPackage())) {
                 out.write("not-navi\n".getBytes("US-ASCII"));
-                return;
+                return false;
             }
             sendBackKey();
         } else if (code == AA || code == CARPLAY) {
             startActivity(code == AA ? AA_COMPONENT : CARPLAY_COMPONENT);
+        } else if (code > PICK_TAP && code <= PICK_TAP + PICK_LABELS.length) {
+            int index = code - PICK_TAP - 1;
+            if (!NAVI_PACKAGE.equals(foregroundPackage())) {
+                out.write("not-navi\n".getBytes("US-ASCII"));
+                return false;
+            }
+            float[] at;
+            synchronized (pickPoints) {
+                at = pickPoints[index];
+                boolean fresh = at != null && SystemClock.elapsedRealtime() - pickScanAt <= PICK_VALID_MS;
+                // 한 번 누르면 좌표 찍기가 끝나므로 기억한 자리를 지운다(끝난 뒤 엉뚱한 단추를 누르지 않게).
+                for (int i = 0; i < pickPoints.length; i++) pickPoints[i] = null;
+                pickScanAt = 0;
+                if (!fresh) at = null;
+            }
+            if (at == null) {
+                out.write("stale\n".getBytes("US-ASCII"));
+                return false;
+            }
+            tap(at[0], at[1]);
         } else if (code == SAVE_LOG) {
             String where = saveLog();
             out.write(((where != null ? "ok " + where : "fail") + "\n").getBytes("US-ASCII"));
-            return;
+            return false;
         } else {
             sendKey(code);
         }
         out.write("ok\n".getBytes("US-ASCII"));
+        return false;
+    }
+
+    private static volatile boolean pickScanning;
+
+    /** 화면 구조 읽기는 따로 스레드에서 한 번에 하나만(진행 중이면 "busy"). 그동안 다른 명령은 그대로 받는다. */
+    static boolean startPickScan(final LocalSocket client, final OutputStream out) throws IOException {
+        if (pickScanning) {
+            out.write("busy\n".getBytes("US-ASCII"));
+            return false;
+        }
+        pickScanning = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    String reply = NAVI_PACKAGE.equals(foregroundPackage()) ? scanPick() : "not-navi";
+                    out.write((reply + "\n").getBytes("US-ASCII"));
+                } catch (Exception e) {
+                    log("pick scan: " + e);
+                } finally {
+                    pickScanning = false;
+                    try { client.close(); } catch (IOException ignored) { }
+                }
+            }
+        }, "k8home-pick-scan").start();
+        return true;
     }
 
     /** Only the three media keys are accepted; anything else returns -1. */
@@ -143,7 +206,111 @@ public final class KeyHelper {
         if ("aa".equals(s)) return AA;
         if ("carplay".equals(s)) return CARPLAY;
         if ("log".equals(s)) return SAVE_LOG;
+        if ("pickscan".equals(s)) return PICK_SCAN;
+        if (s.length() == 5 && s.startsWith("pick") && s.charAt(4) >= '1' && s.charAt(4) <= '4') {
+            return PICK_TAP + (s.charAt(4) - '0');
+        }
         return -1;
+    }
+
+    /**
+     * 순정 내비 화면 구조를 읽어 좌표 찍기 단추 자리를 찾는다. 아래 줄(y 600 이상)의 내비 단추만, 글자가 같거나
+     * 글자를 품은 것(예: "선택지 주변 검색"). 6초 안에 끝나지 않으면 "fail".
+     */
+    static String scanPick() {
+        synchronized (pickPoints) {
+            for (int i = 0; i < pickPoints.length; i++) pickPoints[i] = null;
+            pickScanAt = 0;
+        }
+        float[][] found = new float[PICK_LABELS.length][];
+        boolean[] ambiguous = new boolean[PICK_LABELS.length];
+        File dump = new File(PICK_DUMP);
+        dump.delete();
+        try {
+            final Process p = new ProcessBuilder("uiautomator", "dump", PICK_DUMP).redirectErrorStream(true).start();
+            Thread killer = new Thread(new Runnable() {
+                @Override public void run() {
+                    try { Thread.sleep(6000); p.destroy(); } catch (InterruptedException ignored) { }
+                }
+            });
+            killer.setDaemon(true);
+            killer.start();
+            // 실패 원인을 남긴다(차의 uiautomator 가 캐시 폴더 권한 등으로 안 될 수 있음, Sol 검토).
+            StringBuilder said = new StringBuilder();
+            InputStream talk = p.getInputStream();
+            byte[] chunk = new byte[512];
+            for (int n; (n = talk.read(chunk)) > 0 && said.length() < 600; ) said.append(new String(chunk, 0, n, "UTF-8"));
+            int exit = p.waitFor();
+            killer.interrupt();
+            if (exit != 0 || !dump.isFile()) log("pick dump exit " + exit + ": " + said.toString().trim());
+        } catch (Exception e) {
+            log("pick dump: " + e);
+            return "fail";
+        }
+        String xml;
+        try {
+            byte[] data = new byte[(int) Math.min(dump.length(), 2 * 1024 * 1024)];
+            java.io.FileInputStream in = new java.io.FileInputStream(dump);
+            try {
+                int at = 0;
+                while (at < data.length) {
+                    int n = in.read(data, at, data.length - at);
+                    if (n < 0) break;
+                    at += n;
+                }
+            } finally {
+                in.close();
+            }
+            xml = new String(data, "UTF-8");
+        } catch (Exception e) {
+            log("pick read: " + e);
+            return "fail";
+        } finally {
+            dump.delete();
+        }
+        if (xml.indexOf("<hierarchy") < 0) return "fail";
+        java.util.regex.Matcher node = java.util.regex.Pattern.compile("<node [^>]*>").matcher(xml);
+        java.util.regex.Pattern bounds = java.util.regex.Pattern.compile("bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"");
+        StringBuilder mask = new StringBuilder();
+        boolean any = false;
+        int naviNodes = 0, naviTexts = 0;
+        while (node.find()) {
+            String tag = node.group();
+            if (tag.indexOf("package=\"" + NAVI_PACKAGE + "\"") < 0) continue;
+            naviNodes++;
+            String text = (attribute(tag, "text") + " " + attribute(tag, "content-desc")).trim();
+            if (text.length() > 0) naviTexts++;
+            if (tag.indexOf("enabled=\"false\"") >= 0) continue;
+            java.util.regex.Matcher b = bounds.matcher(tag);
+            if (!b.find()) continue;
+            int x1 = Integer.parseInt(b.group(1)), y1 = Integer.parseInt(b.group(2));
+            int x2 = Integer.parseInt(b.group(3)), y2 = Integer.parseInt(b.group(4));
+            if (y1 < 600 || x2 <= x1 || y2 <= y1 || x2 > 1920 || y2 > 720) continue;   // 화면 아래 줄 안
+            for (int i = 0; i < PICK_LABELS.length; i++) {
+                // 글자가 같을 때만("주변 검색"은 "선택지 주변 검색"도). 같은 글자 단추가 둘이면 어느 쪽인지 몰라 쓰지 않는다.
+                boolean match = text.equals(PICK_LABELS[i]) || (i == 3 && text.endsWith(" " + PICK_LABELS[i]));
+                if (!match) continue;
+                if (found[i] == null && !ambiguous[i]) found[i] = new float[] {(x1 + x2) / 2f, (y1 + y2) / 2f};
+                else { found[i] = null; ambiguous[i] = true; }
+            }
+        }
+        for (float[] at : found) { mask.append(at == null ? '0' : '1'); if (at != null) any = true; }
+        log("pick scan " + mask + " navi nodes " + naviNodes + " texts " + naviTexts);
+        if (naviNodes == 0) return "no-ui";      // 활성 창이 내비가 아님(팝업 등)
+        if (naviTexts == 0) return "notext";     // 내비 단추가 글자 없는 그림(GL 등): 이 방법을 쓸 수 없다
+        if (!any) return "none";                 // 좌표 찍기가 아니었다(확대·이동 등)
+        synchronized (pickPoints) {
+            for (int i = 0; i < found.length; i++) pickPoints[i] = found[i];
+            pickScanAt = SystemClock.elapsedRealtime();
+        }
+        return "ok " + mask;
+    }
+
+    static String attribute(String tag, String name) {
+        int at = tag.indexOf(" " + name + "=\"");
+        if (at < 0) return "";
+        int start = at + name.length() + 3, end = tag.indexOf('"', start);
+        return end < 0 ? "" : tag.substring(start, end);
     }
 
     /** am start as the system uid (allowed for these non-exported system activities). */
@@ -155,7 +322,7 @@ public final class KeyHelper {
 
     static String readLine(InputStream in) throws IOException {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 32; i++) {   // 줄바꿈까지 읽는다("pickscan" 8글자 뒤 '\n' 이 남으면 닫을 때 연결이 끊길 수 있음)
             int c = in.read();
             if (c < 0 || c == '\n') break;
             sb.append((char) c);

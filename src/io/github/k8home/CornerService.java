@@ -71,6 +71,7 @@ public final class CornerService extends Service {
     private StockMedia media = StockMedia.EMPTY;
     private BluetoothCoverArt coverArt;
     private String coverImage = "";
+    private boolean coverSearching;
 
     /** Starts or stops the service to match the setting. */
     static void sync(Context context) {
@@ -146,6 +147,10 @@ public final class CornerService extends Service {
                 coverImage = image;
                 pushMedia();
             }
+            @Override public void searching(boolean on) {
+                coverSearching = on;
+                pushMedia();
+            }
         });
         IntentFilter filter = new IntentFilter();
         StockMedia.addActions(filter);
@@ -167,7 +172,9 @@ public final class CornerService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!ThemePrefs.corners(this)) {
+        // 모서리 버튼이 꺼져 있어도 내비 하단바가 켜져 있으면 돈다: 음성 명령·순정 홈·MAP 버튼으로 연 내비에 하단바를 켜는 감시가
+        // 이 서비스다. 전엔 모서리 버튼(test65 부터 기본 꺼짐)만 보고 바로 꺼져 그 경로에서 하단바가 없었다(2026-11-30, Neon 검토).
+        if (!ThemePrefs.corners(this) && !ThemePrefs.navBar(this)) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -323,7 +330,7 @@ public final class CornerService extends Service {
         sentCover = cover;
         mediaBox.evaluateJavascript("window.K8CornerView && window.K8CornerView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
-            + "," + coverArg + ")", null);
+            + "," + coverArg + "," + (coverSearching && "bt".equals(media.source) && !media.title.isEmpty()) + ")", null);
     }
 
     @SuppressWarnings("deprecation")

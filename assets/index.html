@@ -1108,6 +1108,26 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .theme-map-placeholder { position: absolute; inset: 0; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; }
 .theme-nav-content { margin: 0 auto; padding: 22px 24px; max-width: 460px; background: #172b3c; border-left: 3px solid #80b4d7; border-radius: 10px; }
 .map-art-status { position: absolute; top: 30%; left: 0; right: 0; text-align: center; pointer-events: none; }
+/* 로딩 표시(2026-11-30): 띠·선만 transform 으로 움직여 다시 그리기 없이 돈다. 숨기면(display:none) 애니메이션도 멈춘다. */
+.k8-shimmer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; background: #262c33; pointer-events: none; z-index: 2; }
+.k8-shimmer:after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 60%;
+  background: -webkit-linear-gradient(left, rgba(255,255,255,0), rgba(255,255,255,.09), rgba(255,255,255,0));
+  background: linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,.09), rgba(255,255,255,0));
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: k8-sweep 1.4s ease-in-out infinite; animation: k8-sweep 1.4s ease-in-out infinite; }
+@-webkit-keyframes k8-sweep { from { -webkit-transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(270%,0,0); } }
+@keyframes k8-sweep { from { -webkit-transform: translate3d(-100%,0,0); transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(270%,0,0); transform: translate3d(270%,0,0); } }
+.k8-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; background: rgba(31,181,176,.18); pointer-events: none; z-index: 3; }
+.k8-progress:after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: #1fb5b0;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: k8-run 1.2s ease-in-out infinite; animation: k8-run 1.2s ease-in-out infinite; }
+@-webkit-keyframes k8-run { from { -webkit-transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(300%,0,0); } }
+@keyframes k8-run { from { -webkit-transform: translate3d(-100%,0,0); transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(300%,0,0); transform: translate3d(300%,0,0); } }
+.map-loading { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; z-index: 2; background: rgba(0,0,0,.65); }
+.map-loading.no-snap { background: #262c33; }
+.map-loading p { position: absolute; top: 42%; left: 0; right: 0; text-align: center; color: #c3d3df; }
+.media-album-art { position: relative; }
+.k8-shimmer.k8-inline { position: relative; display: block; }
 .hcard-art[data-cover="true"] .art-badge { display: none; }
 .split-mini-btn .ico { width: 18px; height: 18px; display: block; margin: auto; flex-shrink: 0; }
 .view-chip { white-space: nowrap; }
@@ -2421,6 +2441,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         <div class="hcard-art" id="map-slot" data-open="navi">
           <canvas id="home-map-canvas" aria-hidden="true"></canvas>
           <img id="home-map-snap" class="map-snap-img" alt="" hidden>
+          <div class="map-loading" id="map-loading" hidden><p>지도 불러오는 중</p><div class="k8-progress"></div></div>
           <span class="map-scale-tag">Auto<br>50 m</span>
           <p id="map-note" class="art-badge" hidden>실차 지도 연결됨</p>
         </div>
@@ -2448,6 +2469,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         <div class="hcard-art" data-open="media">
           <span class="art-badge" id="home-media-badge">미디어</span>
           <canvas id="home-media-canvas" aria-hidden="true"></canvas>
+          <div class="k8-shimmer" id="home-media-skel" hidden></div>
           <div class="media-card-progress"><i id="home-media-prog"></i></div>
         </div>
         <div class="hcard-caption">
@@ -2604,7 +2626,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           </div>
 
           <div class="media-right-box">
-            <div class="media-album-art"><canvas id="detail-album-canvas"></canvas></div>
+            <div class="media-album-art"><canvas id="detail-album-canvas"></canvas><div class="k8-shimmer" id="detail-album-skel" hidden></div></div>
             <div class="media-transport-btns" id="list-mini-transport">
               <button type="button" class="transport-icon-btn" id="list-prev-btn" style="width:38px;height:38px" aria-label="이전 곡">
                 <svg class="ico" style="fill:currentColor;stroke:none;overflow:visible" viewBox="0 0 24 24"><path d="M3.65 5.55h3.13v12.9H3.65zM20.35 5.55v12.9L9.21 12z"/></svg>
@@ -2703,6 +2725,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           <div class="split-body">
             <button type="button" class="split-page-arrow prev" id="split-page-prev" aria-label="이전 페이지">‹</button>
             <div class="split-content-box" id="split-content-box"></div>
+            <div class="k8-progress" id="split-map-loading" hidden></div>
             <button type="button" class="split-page-arrow next" id="split-page-next" aria-label="다음 페이지">›</button>
           </div>
           <div class="split-dots" id="split-dots">
@@ -2950,7 +2973,7 @@ var stockSub = '';
   var searchRecent = [];
   var profileMode = 'detail';
   /* Switches that the native side owns: boot auto start and the bar over the stock navigation. */
-  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, customKeyHome:true };
+  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, customKeyHome:true, navBarAlways:true };
   var profileSelected = 0;
   var editingProfileName = false;
   var standbyClockOptions = false;
@@ -3593,7 +3616,9 @@ var stockSub = '';
   function drawMediaCardCanvas() {
     var canvas = document.getElementById('home-media-canvas');
     if (!canvas) return;
-    canvas.parentNode.setAttribute('data-cover', String(!!mediaCover));
+    var hasCoverAttr = String(!!mediaCover);
+    if (canvas.parentNode.getAttribute('data-cover') !== hasCoverAttr) canvas.parentNode.setAttribute('data-cover', hasCoverAttr);
+    syncCoverSkel();
     var tr = state.tracks[state.trackIndex];
     var key = [canvas.clientWidth, canvas.clientHeight, mediaCover ? mediaCover.src.length : 0, tr ? tr.palette.join(',') : ''].join('|');
     if (canvas.clientWidth > 0 && key === lastMediaCardKey) return;
@@ -3658,7 +3683,35 @@ var stockSub = '';
     ctx.drawImage(mediaCover, x + (width - w) / 2, y + (height - h) / 2, w, h);
   }
 
+  // 곡은 왔는데 표지를 찾는 중(Java 가 최대 12초 알려 줌)이면 앨범 칸에 쉬머. 모양이 바뀔 때만 DOM 을 만진다.
+  var coverSearching = false, lastSkelKey = '';
+  function syncCoverSkel() {
+    var on = coverSearching && !mediaCover;
+    var card = document.getElementById('home-media-skel');
+    var canvas = document.getElementById('home-media-canvas');
+    var key = String(on), cardOn = false;
+    if (on && card && canvas && canvas.clientWidth > 0) {
+      var w = canvas.clientWidth, h = canvas.clientHeight;
+      var inset = Math.max(12, Math.round(h * .07));   // drawMediaCardCanvas 의 정사각 표지 자리와 같게
+      var side = Math.max(1, Math.min(h - 2 * inset, w - 2 * inset));
+      var x = canvas.offsetLeft + inset, y = canvas.offsetTop + inset;
+      key += ':' + x + ',' + y + ',' + side;
+      cardOn = true;
+      if (key !== lastSkelKey) {
+        card.style.left = x + 'px';
+        card.style.top = y + 'px';
+        card.style.width = card.style.height = side + 'px';
+      }
+    }   // 홈이 숨어 크기를 못 재면 카드 쉬머는 숨겨 두고, 홈을 다시 그릴 때(drawMediaCardCanvas) 자리를 잡는다
+    if (key === lastSkelKey) return;
+    lastSkelKey = key;
+    if (card) card.hidden = !cardOn;
+    var detail = document.getElementById('detail-album-skel');
+    if (detail) detail.hidden = !on;
+  }
+
   function redrawMediaCover() {
+    syncCoverSkel();   // 미디어 화면 표지 칸용(홈 카드는 아래 drawMediaCardCanvas 가 키가 같으면 바로 끝난다)
     if (state.page === 'music') renderCcncScreen();
     renderSheet();
     lastMediaCardKey = '';
@@ -4960,6 +5013,7 @@ var stockSub = '';
      지금 곡 한 줄만 있다(휴대폰 재생 목록을 받을 길은 아직 없음). */
   var musicArtFor = '', musicArtUrl = '';
   function musicArt() {
+    if (!mediaCover && coverSearching) return '<span class="k8-shimmer k8-inline"></span>';
     if (!mediaCover) return ccRadioArt();
     if (mediaCover.src !== musicArtFor) {   // 곡마다 바뀌므로 이전 앨범아트 주소는 지운다
       if (musicArtUrl.indexOf('blob:') === 0) { URL.revokeObjectURL(musicArtUrl); delete blobUrls[musicArtFor]; }
@@ -6800,6 +6854,9 @@ var stockSub = '';
           '<span>즐겨찾기 버튼 홈 전환</span><output id="theme-custom-key-home">' + (flags.customKeyHome ? '켜짐' : '꺼짐') + '</output></button>' +
           '<button type="button" class="detail-settings-row" data-host="nav-bar-toggle"><span>순정 내비에서 ccNC 하단바 시험</span>' +
           '<output id="theme-nav-bar">' + (flags.navBar ? '켜짐' : '꺼짐') + '</output></button>' +
+          '<button type="button" class="detail-settings-row" data-host="nav-bar-always-toggle" data-switch-desc="' +
+          '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.">' +
+          '<span>내비에서 하단바 항상 표시</span><output id="theme-nav-bar-always">' + (flags.navBarAlways ? '켜짐' : '꺼짐') + '</output></button>' +
           '<button type="button" class="detail-settings-row" data-host="corners-toggle"><span>순정 화면에도 하단 버튼 띄우기</span>' +
           '<output id="theme-corners">' + (flags.corners ? '켜짐' : '꺼짐') + '</output></button>' +
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row') +
@@ -7531,8 +7588,9 @@ var stockSub = '';
     var box = document.getElementById('split-content-box');
     var show = isDetailPage(state.page) && state.splitOpen && active && active.id === 'map' &&
       state.splitSubPage !== 2 && !slide && document.getElementById('qc-drawer').hidden &&
-      !widget.classList.contains('is-closed') && box;
+      !widget.classList.contains('is-closed') && box && box.offsetWidth > 0;
     var width = document.documentElement.clientWidth;
+    renderSplitLoading(!!show);
     if (!show) { window.K8Host.updateSplitBounds(width, 0, 0, 0, 0); return; }
     var rect = box.getBoundingClientRect();
     window.K8Host.updateSplitBounds(width, Math.round(rect.left), Math.round(rect.top),
@@ -7584,7 +7642,57 @@ var stockSub = '';
     }
   }
 
+  var MAP_LOADING_MS = 8000;
+  var mapLoading = 'idle', mapLoadingTimer = 0;   // idle → loading → (ready 면 idle, 8초 지나면 gaveup)
+  function renderMapLoading() {
+    var el = document.getElementById('map-loading');
+    var snap = document.getElementById('home-map-snap');
+    var prompt = document.querySelector('#map-slot .map-art-status');
+    var on = mapLoading === 'loading' && !liveMapReady;
+    var hasSnap = !!(snap && !snap.hidden && snap.getAttribute('src'));
+    if (el) { el.hidden = !on; el.classList.toggle('no-snap', !hasSnap); }
+    if (prompt) prompt.hidden = liveMapReady || on;
+  }
+  function startMapLoading() {
+    if (liveMapReady || mapLoading !== 'idle') return;
+    mapLoading = 'loading';
+    clearTimeout(mapLoadingTimer);
+    mapLoadingTimer = setTimeout(function () {
+      mapLoadingTimer = 0;
+      if (mapLoading === 'loading') { mapLoading = 'gaveup'; renderMapLoading(); }
+    }, MAP_LOADING_MS);
+    renderMapLoading();
+  }
+  function stopMapLoading() {
+    clearTimeout(mapLoadingTimer);
+    mapLoadingTimer = 0;
+    if (mapLoading === 'idle') return;
+    mapLoading = 'idle';
+    renderMapLoading();
+  }
+
+  // 분할 지도: 지도 위젯이 보이기 시작해 8초까지, 실제 지도가 붙기 전이면 아래에 진행선.
+  var splitMapReady = false, splitMapShown = false, splitLoadingTimer = 0;
+  function renderSplitLoading(show, restart) {
+    if (show && !splitMapReady && (!splitMapShown || restart)) {
+      clearTimeout(splitLoadingTimer);
+      splitLoadingTimer = setTimeout(function () {
+        splitLoadingTimer = 0;
+        var done = document.getElementById('split-map-loading');
+        if (done) done.hidden = true;
+      }, MAP_LOADING_MS);
+    } else if (!show && splitLoadingTimer) {
+      clearTimeout(splitLoadingTimer);
+      splitLoadingTimer = 0;
+    }
+    splitMapShown = show;
+    var line = document.getElementById('split-map-loading');
+    var on = show && !splitMapReady && !!splitLoadingTimer;
+    if (line && line.hidden === on) line.hidden = !on;
+  }
+
   function hideNativeMapSlot() {
+    stopMapLoading();
     mapAlive = false;
     mapLiveShown = false;
     mapOffsetLast = 0;
@@ -7679,6 +7787,7 @@ var stockSub = '';
         if (window.K8Host.setMapLiveVisible) window.K8Host.setMapLiveVisible(true);
         window.K8Host.updateBounds(homeMapRect.vw, homeMapRect.l, homeMapRect.t, homeMapRect.w, homeMapRect.h);
         mapAlive = true;
+        startMapLoading();
       }
       return;
     }
@@ -7772,9 +7881,12 @@ var stockSub = '';
     stockWriteChanged: function (on) {
       updateStockWriteUi(on === true);
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways) {
       flags = { autoStart:autoStart === true, navBar:navBar === true, corners:corners === true, naviSkin:naviSkin === true,
-        stockWrite:stockWrite === true, soundWrite:soundWrite === true, customKeyHome:customKeyHome === true };
+        stockWrite:stockWrite === true, soundWrite:soundWrite === true, customKeyHome:customKeyHome === true,
+        navBarAlways:navBarAlways !== false };
+      var alwaysOut = document.getElementById('theme-nav-bar-always');
+      if (alwaysOut) alwaysOut.textContent = flags.navBarAlways ? '켜짐' : '꺼짐';
       var customKeyOut = document.getElementById('theme-custom-key-home');
       if (customKeyOut) customKeyOut.textContent = flags.customKeyHome ? '켜짐' : '꺼짐';
       var soundOut = document.getElementById('theme-sound-write');
@@ -7797,6 +7909,9 @@ var stockSub = '';
     },
     splitMapFrameChanged: function (ready) {
       document.getElementById('split-content-box').classList.toggle('native-map', ready === true);
+      var splitWasReady = splitMapReady;
+      splitMapReady = ready === true;
+      renderSplitLoading(splitMapShown, splitWasReady && !splitMapReady);
     },
     splitGesture: function (gesture) {
       if (!isDetailPage(state.page) || !state.splitOpen) return;
@@ -7814,9 +7929,14 @@ var stockSub = '';
       window.setTimeout(function () { updateAllStatuses(); }, 230);
     },
     mapFrameChanged: function (ready) {
+      var wasReady = liveMapReady;
       liveMapReady = ready === true;
-      var prompt = document.querySelector('#map-slot .map-art-status');
-      if (prompt) prompt.hidden = liveMapReady;
+      if (liveMapReady) { clearTimeout(mapLoadingTimer); mapLoadingTimer = 0; mapLoading = 'idle'; }
+      renderMapLoading();
+      if (wasReady && !liveMapReady && mapAlive && state.page === 'home') {
+        stopMapLoading();
+        startMapLoading();   // 다시 연결하는 동안 '불러오는 중'
+      }
       if (state.page === 'home') updateHomeRoute();
     },
     mapSnapshotReady: function (uri) {
@@ -7825,6 +7945,15 @@ var stockSub = '';
       if (!uri || uri.indexOf('data:image/') !== 0) return;
       img.src = uri;
       img.hidden = false;
+      if (mapLoading === 'loading') renderMapLoading();
+    },
+    coverSearching: function (on) {
+      on = on === true;
+      if (coverSearching === on) return;
+      coverSearching = on;
+      if (mediaCover) return;   // 표지가 이미 보이면 화면은 그대로
+      if (state.page === 'music' || sheetOpen) scheduleCoverRedraw();
+      else syncCoverSkel();
     },
     coverArtChanged: function (uri) {
       // 테마가 가려지면 표지가 비워졌다가 돌아올 때 같은 표지가 다시 온다(차에서 한 번에 0.58초 멈춤, 2026-11-27).
@@ -7911,6 +8040,9 @@ var stockSub = '';
       if (slide && !slide.committing) clearPageSlide();   // 넘기다 다른 화면으로 가면 넘김 끝 처리가 안 와 표지 그리기가 밀렸다
       if (gesture) cancelGesture();   // 누르자마자 내비·플레이어로 가면 손 뗌이 안 와 '누르는 중'이 남아 표지·곡 정보 그리기가 계속 미뤄졌다
       Array.prototype.forEach.call(document.querySelectorAll('.circle-btn.holding'), function (b) { b.classList.remove('holding'); });
+      // 가려진 동안 지도 로딩 8초가 다 지나 버렸으면, 돌아와 다시 붙는 동안 새로 센다(검토 2026-11-30)
+      if (!liveMapReady && mapLoading !== 'idle') { stopMapLoading(); if (mapAlive && state.page === 'home') startMapLoading(); }
+      if (splitMapShown && !splitMapReady) renderSplitLoading(true, true);
     },
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
       if (!livePreview) return;

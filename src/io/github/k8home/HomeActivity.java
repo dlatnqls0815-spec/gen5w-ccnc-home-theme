@@ -98,6 +98,7 @@ public class HomeActivity extends Activity {
     private StockMedia media = StockMedia.EMPTY;
     private BluetoothCoverArt coverArt;
     private String coverImage = "";
+    private boolean coverSearching;
     private int brightness = -1;
     private VoiceMemos memos;
     private int unmutedVolume = -1;
@@ -266,6 +267,10 @@ public class HomeActivity extends Activity {
             @Override public void changed(String image) {
                 coverImage = image;
                 syncCover();
+            }
+            @Override public void searching(boolean on) {
+                coverSearching = on;
+                if (pageReady) web.evaluateJavascript("window.K8Home.coverSearching(" + on + ")", null);
             }
         });
         web = new WebView(this);
@@ -601,7 +606,7 @@ public class HomeActivity extends Activity {
 
     private void syncCover() {
         if (pageReady) web.evaluateJavascript("window.K8Home.coverArtChanged("
-            + javascriptString(coverImage) + ")", null);
+            + javascriptString(coverImage) + ");window.K8Home.coverSearching(" + coverSearching + ")", null);
     }
 
     private synchronized Handler controlsWorker() {
@@ -795,7 +800,7 @@ public class HomeActivity extends Activity {
         web.evaluateJavascript("window.K8Home.systemFlagsChanged("
             + ThemePrefs.autoStart(this) + "," + ThemePrefs.navBar(this) + "," + ThemePrefs.corners(this) + ","
             + ThemePrefs.naviSkin(this) + "," + ThemePrefs.stockWrite(this) + "," + ThemePrefs.soundWrite(this) + ","
-            + ThemePrefs.customKeyHome(this) + ")", null);
+            + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + ")", null);
     }
 
     private interface SoundWrite { StockSound.Result run(); }
@@ -1486,6 +1491,12 @@ public class HomeActivity extends Activity {
             syncFlags();
             toast(on ? "고음/중음/저음·전후/좌우를 테마에서 직접 바꿉니다(시험). 되돌리려면 순정 사운드 설정을 쓰세요."
                     : "사운드 값은 보기만 합니다. 바꾸려면 순정 사운드 설정을 여세요.");
+        } else if ("nav-bar-always-toggle".equals(action)) {
+            boolean on = !ThemePrefs.navBarAlways(this);
+            ThemePrefs.setNavBarAlways(this, on);
+            syncFlags();
+            toast(on ? "순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 단추는 하단바에 나옵니다."
+                    : "지도를 누르면 하단바를 잠깐 내리고 순정 하단줄을 보입니다.");
         } else if ("custom-key-home-toggle".equals(action)) {
             boolean on = !ThemePrefs.customKeyHome(this);
             ThemePrefs.setCustomKeyHome(this, on);
