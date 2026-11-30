@@ -433,6 +433,8 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     bar.style.transform = scale;
     var keys = bar.querySelector('.bb-nav-keys'), center = bar.querySelector('.bb-center');
     keys.style.top = center.style.top = off + 'px';
+    var pick = document.getElementById('bb-pick');
+    if (pick) pick.style.top = (off + 10) + 'px';
     var zone = document.getElementById('bb-media-zone');
     zone.style.height = h + 'px';
     document.getElementById('bb-media-btn').style.height = h + 'px';

@@ -102,7 +102,8 @@ public final class NavBarService extends Service {
     private WindowManager.LayoutParams rowParams, guideParams;
     private boolean guideExpanded, guideBusy;
     private long guideQuietUntil;
-    private boolean searchSuspended, sawOtherScreen;
+    private boolean searchSuspended, sawOtherScreen, enteredNavi;
+    private int naviScreen = -1;
     private long searchSince;
     private static final long SEARCH_GIVE_UP_MS = 120000;
     /** 좌표 찍기 단추를 하단바에 띄운 동안(0 = 아님). */
@@ -141,11 +142,22 @@ public final class NavBarService extends Service {
                 endSession(); // never draw over the rear camera; the stock row comes back
                 return;
             }
-            if (NAVI_SCREEN_CHANGED.equals(action)) {   // 순정 내비 화면 바뀜: 지도 좌표 찍기 등에서 하단바를 내리려고 값을 본다
+            if (NAVI_SCREEN_CHANGED.equals(action)) {   // 순정 내비 화면 바뀜: 1=지도, 2=검색·저장편집·메뉴 등 하위 화면, 0=전환/숨김
                 StringBuilder v = new StringBuilder();
                 android.os.Bundle x = intent.getExtras();
                 if (x != null) for (String k : x.keySet()) v.append(k).append('=').append(x.get(k)).append(' ');
+                int screen = intent.getIntExtra("screen", -1);
+                if (screen >= 0) naviScreen = screen;
                 Log.i(TAG, "navi screen " + v);
+                if (screen == 2) {
+                    if (searchSuspended) sawOtherScreen = true;
+                    if (attached) {
+                        Log.i(TAG, "subscreen (screen=2): detach bar");
+                        detach();
+                    }
+                } else if (screen == 1 && searchSuspended && sawOtherScreen) {
+                    resumeOverlay();
+                }
                 return;
             }
             StockMedia next = media.update(action, intent.getExtras());
@@ -168,32 +180,33 @@ public final class NavBarService extends Service {
                 endSession();
                 return;
             }
+            if (navigationInFront()) enteredNavi = true;
             if (mapInFront() && pageReady) {
-                // 검색을 거쳐 길안내 없이 지도로 돌아오면 searchSuspended 가 남아 하단바가 다시 안 붙고, 세션은 살아 있어
-                // CornerService 도 다시 켜지 않았다(2026-11-30). 지도가 아닌 화면을 본 뒤 지도로 돌아오면 푼다.
+                // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴 등)은 같은 NaviApp 안이라 screen=2 / isMapView_State 로 구분한다.
+                // 실차 확인(2026-11-30): 주변 검색·검색 화면(screen=2)에서도 isMapView_State()가 true 를 줄 수 있어 screen==2 를 우선 본다.
+                Boolean view = mapViewState();
+                boolean onSubScreen = naviScreen == 2 || Boolean.FALSE.equals(view);
                 if (searchSuspended) {
-                    // 검색이 같은 NaviApp 안에서 열릴 수도 있어 순정 지도 상태(isMapView_State)로도 본다. 모르면(연결 전) 그대로.
-                    // 검색 전환을 놓쳤거나 검색 요청이 실패해도 2분 지나 지도면 다시 붙인다(검수).
-                    Boolean view = mapViewState();
-                    if (Boolean.FALSE.equals(view)) sawOtherScreen = true;
-                    else if (Boolean.TRUE.equals(view) && sawOtherScreen) resumeOverlay();
-                    else if (Boolean.TRUE.equals(view) && now - searchSince > SEARCH_GIVE_UP_MS) {   // 확실히 지도일 때만(같은 화면 안 검색을 가리지 않게)
-                        Log.i(TAG, "search give-up: map state " + view + ", bar back");
+                    if (onSubScreen) sawOtherScreen = true;
+                    else if ((naviScreen == 1 || Boolean.TRUE.equals(view)) && sawOtherScreen) resumeOverlay();
+                    else if ((naviScreen == 1 || Boolean.TRUE.equals(view)) && now - searchSince > SEARCH_GIVE_UP_MS) {
+                        Log.i(TAG, "search give-up: map state " + view + " screen=" + naviScreen + ", bar back");
                         resumeOverlay();
                     }
                 }
                 boolean split = splitScreenOn();
-                if (split && attached) {
-                    detach();   // 분할화면이 열리면 하단바를 내리고 순정 하단줄을 보인다
-                } else if (!split && !searchSuspended && now >= resumeAfter && !attached && !attach()) {
+                if ((split || onSubScreen) && attached) {
+                    if (onSubScreen) Log.i(TAG, "subscreen (mapView=" + view + " screen=" + naviScreen + "): detach bar");
+                    detach();   // 분할화면 또는 내비 하위 화면이면 하단바를 내린다
+                } else if (!split && !onSubScreen && !searchSuspended && now >= resumeAfter && !attached && !attach()) {
                     endSession();
                     return;
                 }
-                syncSkin(!searchSuspended, !split);   // 손잡이는 분할 중에도 남는다
+                syncSkin(!searchSuspended && !onSubScreen, !split);   // 하위 화면에선 손잡이도 숨긴다(분할 중엔 남김)
             } else if (searchSuspended && navigationInFront() && !mapInFront()) {
                 sawOtherScreen = true;   // 순정 검색 화면 등
-            } else if ((!searchSuspended || !navigationInFront())
-                    && (attached || now >= entryDeadline)) {
+            } else if ((!navigationInFront() && (enteredNavi || attached || now >= entryDeadline))
+                    || (!searchSuspended && (attached || now >= entryDeadline))) {
                 endSession();
                 return;
             }
@@ -247,6 +260,8 @@ public final class NavBarService extends Service {
         searchSuspended = searching;
         searchSince = SystemClock.elapsedRealtime();
         sawOtherScreen = false;
+        enteredNavi = navigationInFront();
+        naviScreen = -1;
         // 지난 세션의 완료·복구 콜백이 endSession 에서 지워져 남은 값들(검수)
         pickBusy = false;
         guideBusy = false;
@@ -713,15 +728,15 @@ public final class NavBarService extends Service {
         if (pickUnsupported) { Log.i(TAG, "map touched: pick unsupported, hide bar"); hideForStockPick(); return; }
         if (sheet != null || panel != null) return;   // 우리 시트·패널을 닫는 누름
         long now = SystemClock.elapsedRealtime();
-        // 좌표 찍기 중 다시 누름(십자선 옮김·순정에서 취소)도 다시 확인한다. 화면 구조 읽기는 한 번에 하나, 3초에 한 번까지.
-        if (pickScanInFlight || now - pickScanAt < 3000) return;
+        // 좌표 찍기 중 다시 누름(십자선 옮김·빨간 화살표 취소)도 바로 반영한다. ExSL 감지는 ~50ms라 500ms 간격이면 충분.
+        if (pickScanInFlight || now - pickScanAt < 500) return;
         pickScanAt = now;
         pickScanInFlight = true;
         final int token = pickToken, scan = ++pickScanSeq;
         final long touchedAt = now;
         new Thread(new Runnable() {
             @Override public void run() {
-                try { Thread.sleep(350); } catch (InterruptedException ignored) { }   // 순정 단추가 그려질 때까지
+                try { Thread.sleep(200); } catch (InterruptedException ignored) { }   // 순정 ExSL setScrollMode 기록될 때까지
                 final String reply = MediaKeys.scanPickButtons();
                 handler.post(new Runnable() {
                     @Override public void run() {
@@ -732,7 +747,12 @@ public final class NavBarService extends Service {
                             // 순정 단추는 누른 때부터 15~18초에 사라진다: 누른 때부터 14초만 보인다(검수: 끝난 뒤 엉뚱한 탭)
                             pickUntil = touchedAt + PICK_SHOW_MS;
                             if (pickUntil <= SystemClock.elapsedRealtime()) { pickUntil = 0; return; }
-                            showPick(reply.substring(3, 7));
+                            String mask = reply.substring(3, 7);
+                            // 길안내 중이 아니면 순정 '경유지 추가'(2번째)는 비활성이라 하단바에서도 뺀다(실차 2026-11-30).
+                            if (!route.snapshot().active && mask.charAt(1) == '1') {
+                                mask = mask.charAt(0) + "0" + mask.substring(2);
+                            }
+                            showPick(mask);
                             schedulePickEnd();
                         } else if ("none".equals(reply)) {
                             if (pickUntil != 0) showPick("");   // 좌표 찍기가 끝났거나 아니었다(확대·이동 등)

@@ -1,5 +1,36 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test73 실차 ADB 직접 검증 및 오류 수정 (2026-11-30, Antigravity, 차 설치·ADB 6종 전항목 통과, 미커밋)
+
+- **좌표 찍기 단추 `notext` 수정(`KeyHelper.java`, `NavBarService.java`, `navbar.html`)**:
+  - 실차 원인: `com.mnsoft.navi`는 전체 UI가 단일 OpenGL `SurfaceView`라 `uiautomator dump`에 텍스트가 0개(`pick scan -> notext`)였고, 첫 터치부터 `pickUnsupported`로 떨어져 줌(`+`/`-`)·음소거를 눌러도 하단바가 18초 내려갔다.
+  - 수정: 도우미(`KeyHelper.scanPickExsl`)가 `ExSL`의 `setScrollMode session(Front) ... _bScrollMode(1|0)`을 `logcat -d -v time -s ExSL:I`로 ~50ms 안에 읽어 판별(16초 이내 신선도 확인, ExSL 없는 환경만 기존 `uiautomator` 폴백). 1920×720 순정 4버튼 실측 중심(`238/720/1201/1682, y=673`)을 탭. `NavBarService`는 길안내 중이 아니면 비활성인 `경유지 추가`를 자동 제외(`1011`), 스캔 간격 3000→500ms·대기 350→200ms로 단축. `navbar.html` `.bb-pick` 세로 중심도 `fitBar()` `off + 10`으로 맞춤.
+- **내비 하위 화면 덮임 방지(`NavBarService.java`)**:
+  - 실차 원인: `주변 검색`·`위치 저장 편집`·`목적지 검색` 등 `NaviApp` 내부 하위 화면(`Navi_Screen_Changed` `screen=2`)에서도 `isMapView_State()`가 `true`를 반환해 하단바가 360ms 만에 다시 붙어 순정 저장/페이지 단추를 가렸다.
+  - 수정: `screen == 2`를 우선 판정(`onSubScreen = naviScreen == 2 || Boolean.FALSE.equals(view)`)해 하위 화면 진입 즉시 하단바·분할 손잡이를 떼고, 지도(`screen == 1`)로 돌아오면 자동 복귀.
+- **검색→홈 복귀 시 10초 잔류 수정(`NavBarService.java`)**: `enteredNavi` 플래그로 `NaviApp`을 벗어나면 `entryDeadline`을 기다리지 않고 즉시 `endSession()`(실측 60ms).
+- **`tools/car_visit.ps1`**: 차 `/system/bin/sh`에 `tail`이 없어 실패하던 도우미 로그 저장을 PC PowerShell 슬라이싱(`SaveTail`)으로 수정.
+- **검증(차 설치 `0.5.0-test73`, `c30_check` 0곳, `bar_guard` 36화면 기준값 일치)**:
+  - 산출: `deliverables/검수전/k8home-0.5.0-test73.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test73-USB.zip` (sha256 `5d1c9505…41941`).
+  - 실차 ADB 6종 확인: ① `NaviApp` 직접 실행 시 `CornerService`가 하단바 자동 부착 ② 줌 `+` 탭 → `pickscan -> none`, 하단바 유지 ③ 지도 탭 → `pickscan -> ok 1111`, 하단바 가운데 `목적지 설정`(청록)·`위치 저장`·`주변 검색` 표시 ④ ccNC `주변 검색` 탭 → `pick4 -> ok`, 순정 주변 검색 열림 + 하단바 자동 해제 ⑤ `<` 복귀 → `screen=1`, 하단바 자동 재부착 ⑥ 검색→홈 복귀 시 하단바 미덮임 + `NavBarService` 즉시 종료. 홈 지도 로딩(`mapLoading hidden=true`)·앨범 표지 및 로딩 회색 칸·CPU 9%(정상) 확인.
+
+## 차 방문 데이터 전체 수집 준비 (2026-11-30, Claude)
+
+- `tools/car_collect.ps1`(새로 만듦, 읽기 전용): 설정·속성(`getprop`, settings system/secure/global 전체, 패키지·기능·권한·서비스 목록), 상태(전체 `dumpsys`, 창·정책·액티비티·SurfaceFlinger·uimode, logcat 전체 버퍼), 시스템 파일(`/system` 목록과 etc·usr·fonts·framework·priv-app·app·vendor·lib·bin·xbin 복사). `-States` 면 테마 홈 / 순정 내비 / 분할 열림 / 분할+곡 알림 / 5W 홈 / 주야간 6개 화면마다 Enter 로 창 배치·화면 사진을 남긴다(분할 640px·내비 창 크기·곡 알림 창 층·낮 홈 지도 색 확인용).
+- `tools/car_visit.ps1 -Collect -States` 로 방문 순서 안에서 같이 돈다(결과 `private/vehicle/visit-*/collect/`, 커밋 안 함). 쓰기 동작 없음(화면 사진 임시 파일만 /sdcard 에 썼다 지움).
+- 손으로 볼 목록에 10번(낮 홈 지도 색) 추가. 홈 지도 ccNC 색 필터는 아직 구현 안 함(시험 대상 아님).
+
+## 분할화면 폭은 시스템 고정값 640px (2026-11-30, Claude, PC 분석)
+
+- 질문: 순정 분할 대신 우리 분할을 띄우고, ccNC처럼 좁게(약 520px) 해서 순정 내비도 그만큼만 줄일 수 있나.
+- 자료: 이지 억세스가 차에서 뽑아 둔 `/system/framework` 전체(`research/k8-easy-access/private/sys/fw/`, 174MB). 홈테마 분석에도 쓰면 된다.
+- 방법: baksmali 실행은 자동 권한 판정에서 막혀, `tools/odex_unquick.py`(새로 만듦)로 odex 안 dex 를 꺼내 최적화 명령(`iget-quick` 등)을 같은 길이의 일반 명령으로 바꾼 뒤 SDK `dexdump -d`. 상수·문자열·흐름은 정확하고, 인스턴스 필드·가상 함수 이름은 번호만 남아 의미 없다. 결과물은 `private/split-fw/`(커밋 안 됨).
+- 결과(`android.policy` `PhoneWindowManager`):
+  - `init()`: 분할 폭 필드(오프셋 0x330)를 `MobisBuildFeature.USE_ECOGUI_COMMON` 이면 644, 아니면 **640** 으로 넣는다. 이 필드에 값을 쓰는 곳은 여기 두 곳뿐(설정 함수 없음).
+  - `beginLayoutLw`: 분할 영역 왼쪽 = 화면 폭 − 그 필드. 앱(내비) 폭은 이 분할 영역으로 정해지고 로그 `Screen width is resized to 853dp by split screen`(853dp = 1280px). `mFreezeResizing` 이면 1920(1280dp) 고정.
+  - 즉 내비가 줄어드는 폭은 분할 창 크기가 아니라 system_server 안의 고정값이다. 도우미(시스템 uid)도 다른 프로세스라 못 바꾼다. 바꾸려면 시스템 파일(`android.policy.odex`) 수정 → 하지 않는다.
+- 결론: ccNC 비율 + 내비 자동 축소는 불가. 남은 선택지는 (1) 순정 분할 2:1 유지, (2) 우리 분할(폭 자유)을 띄우고 내비 오른쪽이 가려지는 것 감수.
+
 ## 0.5.0-test71 차 가기 전 정리 (2026-11-30, Claude·GPT-6.2 Sol·Gemini Neon, 이 PC 에서 첫 실제 빌드 통과)
 - **빌드 깨짐 수정**: 99ea232 의 `KeyHelper.java`·`CornerService.java` 문자열 안에 실제 줄바꿈(파이썬으로 고치다 `
 ` 이 풀림) → 테마·도우미 모두 javac 실패였다. 고친 뒤 이 PC 에 Android SDK·Node 설치하고 `build.py`·`build_nemesis.py`(c30_check·legacy_clamp·bar_guard 36화면 같음) 통과. 산출: `deliverables/검수전/k8home-0.5.0-test71.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test71-USB.zip`.

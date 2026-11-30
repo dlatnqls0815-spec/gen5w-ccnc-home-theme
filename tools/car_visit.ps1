@@ -16,7 +16,11 @@ param(
   [string]$Serial = '',
   [string]$Version = '',
   [switch]$Force,
-  [switch]$Watch
+  [switch]$Watch,
+  # -Collect: 시스템 파일·설정·상태 전체를 읽어 온다(tools/car_collect.ps1, 읽기 전용, 수 분~수십 분)
+  [switch]$Collect,
+  # -States: -Collect 때 화면 상태별(테마 홈·내비·분할·5W 홈) 기록을 Enter 로 하나씩 남긴다
+  [switch]$States
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -132,10 +136,23 @@ Say '손으로 볼 것(test70·71, docs/AI_HANDOFF.md 맨 위). -Watch 로 로�
   ' 6. 로딩 표시: 홈 복귀 때 지도 칸, 곡 넘길 때 앨범 칸 띠가 표지 오면 사라짐',
   ' 7. CarPlay(아이폰 있을 때만): 연결 → Android Auto 타일이 Apple CarPlay 로 → 눌러 CarPlay 화면 (로그 "projection status")',
   ' 8. 랙: 곡 넘김·홈 복귀·지도 누름 때 버벅임 (top -t 로 k8-album-art·k8-cover-save)',
-  ' 9. 끝나기 전: 테마 설정 › 진단 로그 USB 저장 한 번 (아래 70-helper-keys.log 도 자동으로 받음)'
+  ' 9. 끝나기 전: 테마 설정 › 진단 로그 USB 저장 한 번 (아래 70-helper-keys.log 도 자동으로 받음)',
+  '10. 홈 지도 색: 낮이면 테마 홈 지도 카드가 흰 지도인지 검은 지도인지 (-Collect -States 의 6번 사진으로 남음)'
 ) | ForEach-Object { Say $_ }
-# 도우미 로그(좌표 찍기 스캔·CarPlay 실행 결과). system 소유라 못 읽으면 건너뛴다.
-Save '70-helper-keys-before.log' 'cat /data/nemesis/logs/k8home.keys/keys.log 2>&1 | tail -n 400' | Out-Null
+if ($Collect) {
+  Say ''
+  Say '데이터 전체 수집(읽기 전용) 시작 → collect 폴더'
+  $collectArgs = @{ Serial = $Serial; Out = (Join-Path $out 'collect') }
+  if ($States) { $collectArgs.States = $true }
+  & (Join-Path $PSScriptRoot 'car_collect.ps1') @collectArgs
+}
+# 도우미 로그(좌표 찍기 스캔·CarPlay 실행 결과). system 소유라 못 읽으면 건너뛴다. 차 sh 엔 tail 이 없어 PC 에서 자른다.
+function SaveTail([string]$name, [string]$cmd, [int]$last = 400) {
+  $lines = (Sh $cmd) -split "`n"
+  if ($lines.Count -gt $last) { $lines = $lines[($lines.Count - $last)..($lines.Count - 1)] }
+  [IO.File]::WriteAllText((Join-Path $out $name), ($lines -join "`n"), [Text.UTF8Encoding]::new($false))
+}
+SaveTail '70-helper-keys-before.log' 'cat /data/nemesis/logs/k8home.keys/keys.log 2>&1' 400
 
 if ($Watch) {
   $log = Join-Path $out '60-logcat.txt'
@@ -146,7 +163,7 @@ if ($Watch) {
       ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }
   } finally {
     # Ctrl+C 로 끝낼 때 이번 시험의 도우미 기록(좌표 찍기 스캔·CarPlay 실행)을 받는다.
-    Save '70-helper-keys-after.log' 'cat /data/nemesis/logs/k8home.keys/keys.log 2>&1 | tail -n 400' | Out-Null
+    SaveTail '70-helper-keys-after.log' 'cat /data/nemesis/logs/k8home.keys/keys.log 2>&1' 400
     Write-Output "도우미 로그: $(Join-Path $out '70-helper-keys-after.log')"
   }
 }

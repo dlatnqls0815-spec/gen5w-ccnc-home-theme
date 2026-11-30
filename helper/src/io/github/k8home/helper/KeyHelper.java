@@ -56,9 +56,14 @@ public final class KeyHelper {
      */
     static final int PICK_SCAN = 1005, PICK_TAP = 1010;
     static final String[] PICK_LABELS = {"목적지 설정", "경유지 추가", "위치 저장", "주변 검색"};
+    // K8 Gen5W 순정 내비(OpenGL SurfaceView, 1920x720) 좌표 찍기 하단 4버튼 중심(2026-11-30 실차 픽셀 측정).
+    static final float[][] STOCK_PICK_POINTS = {
+        {238f, 673f}, {720f, 673f}, {1201f, 673f}, {1682f, 673f}
+    };
     static final String PICK_DUMP = "/data/system/k8home-pick.xml";
     // 순정 좌표 찍기는 지도를 누른 때부터 15~18초에 저절로 끝난다(실측). 화면 읽기 시작 때부터 14초만 쓴다(검수: 끝난 뒤 엉뚱한 탭).
     static final long PICK_VALID_MS = 14000;
+    static final long EXSL_FRESH_MS = 16000;
     /** 탭할 때마다 올림. 탭 뒤에 끝난 화면 읽기 결과는 버린다(검수: 늦은 결과가 지난 좌표를 되살림). */
     private static int pickGen;
     private static final float[][] pickPoints = new float[PICK_LABELS.length][];
@@ -224,13 +229,18 @@ public final class KeyHelper {
     }
 
     /**
-     * 순정 내비 화면 구조를 읽어 좌표 찍기 단추 자리를 찾는다. 아래 줄(y 600 이상)의 내비 단추만, 글자가 같거나
-     * 글자를 품은 것(예: "선택지 주변 검색"). 6초 안에 끝나지 않으면 "fail".
+     * 순정 내비 좌표 찍기(스크롤 모드) 감지:
+     * 1) Gen5W 순정 내비(com.mnsoft.navi)는 전체 UI가 단일 OpenGL SurfaceView라 uiautomator에 텍스트가 0개다(실차 2026-11-30).
+     *    대신 ExSL이 지도 탭·드래그 진입 때 `_bScrollMode(1)`, 취소·15초 자동종료 때 `_bScrollMode(0)`을 정확히 남긴다.
+     *    확대/축소·음소거 등은 남기지 않으므로 50ms 안에 오탐 없이 판별된다.
+     * 2) ExSL 로그가 없는 기기에서만 기존 uiautomator dump 경로로 폴백한다.
      */
     static String scanPick() {
         final long startedAt = SystemClock.elapsedRealtime();
         final int gen;
         synchronized (pickPoints) { gen = pickGen; }
+        String exsl = scanPickExsl(startedAt, gen);
+        if (exsl != null) return exsl;
         float[][] found = new float[PICK_LABELS.length][];
         boolean[] ambiguous = new boolean[PICK_LABELS.length];
         File dump = new File(PICK_DUMP);
@@ -324,6 +334,77 @@ public final class KeyHelper {
             pickScanAt = startedAt;
         }
         return "ok " + mask;
+    }
+
+    /**
+     * ExSL logcat(`setScrollMode ... _bScrollMode(1|0)`)으로 순정 내비 좌표 찍기 모드를 확인한다.
+     * ExSL 로그가 있으면 "ok 1111" 또는 "none"을 돌려주고, ExSL이 없는 환경이면 null(uiautomator 폴백).
+     */
+    static String scanPickExsl(long startedAt, int gen) {
+        boolean sawExsl = false;
+        int scrollMode = -1;
+        long scrollTs = -1;
+        Process p = null;
+        Thread killer = null;
+        try {
+            p = new ProcessBuilder("logcat", "-d", "-v", "time", "-s", "ExSL:I").redirectErrorStream(true).start();
+            final Process proc = p;
+            killer = new Thread(new Runnable() {
+                @Override public void run() {
+                    try { Thread.sleep(2500); proc.destroy(); } catch (InterruptedException ignored) { }
+                }
+            });
+            killer.setDaemon(true);
+            killer.start();
+            BufferedReader r = new BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+            try {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (line.indexOf("ExSL") >= 0) sawExsl = true;
+                    if (line.indexOf("setScrollMode") < 0 || line.indexOf("session(Front)") < 0) continue;
+                    if (line.indexOf("_bScrollMode(1)") >= 0) {
+                        scrollMode = 1;
+                        scrollTs = parseLogcatTime(line);
+                    } else if (line.indexOf("_bScrollMode(0)") >= 0) {
+                        scrollMode = 0;
+                        scrollTs = parseLogcatTime(line);
+                    }
+                }
+            } finally {
+                r.close();
+            }
+            p.waitFor();
+            killer.interrupt();
+        } catch (Exception e) {
+            log("pick exsl: " + e);
+            return null;
+        }
+        if (!sawExsl) return null;
+        long ageMs = scrollTs > 0 ? Math.abs(System.currentTimeMillis() - scrollTs) : 0;
+        boolean active = scrollMode == 1 && (scrollTs <= 0 || ageMs <= EXSL_FRESH_MS);
+        log("pick exsl mode=" + scrollMode + " age=" + ageMs + "ms " + (SystemClock.elapsedRealtime() - startedAt) + "ms");
+        if (!active) return "none";
+        synchronized (pickPoints) {
+            if (gen != pickGen) return "none";
+            for (int i = 0; i < STOCK_PICK_POINTS.length; i++) {
+                pickPoints[i] = new float[] {STOCK_PICK_POINTS[i][0], STOCK_PICK_POINTS[i][1]};
+            }
+            pickScanAt = startedAt;
+        }
+        return "ok 1111";
+    }
+
+    /** `MM-DD HH:mm:ss.SSS` 앞부분을 현재 연도 기준 epoch ms 로 변환. 실패 시 -1. */
+    static long parseLogcatTime(String line) {
+        if (line == null || line.length() < 18) return -1;
+        try {
+            int year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
+            Date d = fmt.parse(year + "-" + line.substring(0, 18));
+            return d == null ? -1 : d.getTime();
+        } catch (Exception ignored) {
+            return -1;
+        }
     }
 
     /** 아래 줄(y 520 이상) 내비 노드의 글자 최대 8개(진단용). */
