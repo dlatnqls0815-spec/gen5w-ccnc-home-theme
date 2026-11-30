@@ -308,6 +308,12 @@ public final class NavBarService extends Service {
         });
     }
 
+    /** 마지막 navistate 응답이 실제 내비 상태였나(map / pick / sub / route-sel). */
+    private boolean naviStateLive() {
+        String s = lastNaviState;
+        return "map".equals(s) || s.startsWith("pick ") || "sub".equals(s) || s.startsWith("sub ") || "route-sel".equals(s);
+    }
+
     private void applyNaviState(String reply) {
         if (sessionEnded) return;
         if (reply == null) reply = "";
@@ -875,7 +881,9 @@ public final class NavBarService extends Service {
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getX() == 0 && event.getY() == 0
                     && attached && mapInFront() && !guideBusy && !pickBusy) {
                 if (ThemePrefs.navBarAlways(NavBarService.this)) {
-                    if (!naviStateUnsupported) {
+                    // 도우미가 실제 상태를 답할 때만 상태 조회로 처리한다. 도우미 없음("")·늦음·ExSL 아직 못 봄(unknown)은
+                    // 예전 방식(화면 확인 → 못 하면 하단바 잠깐 내림)으로: 안 그러면 순정 좌표 찍기 단추가 가린 채 남는다.
+                    if (!naviStateUnsupported && naviStateLive()) {
                         triggerNaviStateCheck(120);
                         triggerNaviStateCheck(380);
                         triggerNaviStateCheck(750);

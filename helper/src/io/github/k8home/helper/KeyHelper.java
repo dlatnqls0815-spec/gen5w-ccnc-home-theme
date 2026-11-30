@@ -705,7 +705,8 @@ public final class KeyHelper {
                 long ts = parseLogcatTime(line);
                 if (ts > 0) {
                     long diff = nowWall - ts;
-                    if (diff > 2000 && diff < 120000) eventNow = nowElapsed - diff;
+                    // 워처 시작 때 다시 읽는 지난 로그: 오래된 줄은 그만큼 과거로 둬 25초 상한에 걸리게 한다(2분 넘은 줄을 새것으로 보던 문제).
+                    if (diff > 2000) eventNow = nowElapsed - diff;
                 }
                 scrollLog = setScrollStateLocked(1, eventNow);
             } else if (scrollMatch == 0) {

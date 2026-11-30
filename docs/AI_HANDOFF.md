@@ -1,5 +1,15 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test77: 순정 내비 위치선택·목적지 선택 때 하단바 바뀌게(상주 ExSL 감시) (2026-11-30, Neon 구현·Claude 검수, PC 확인, 차 확인 전, 미커밋)
+- 배경: 커밋 899b0e7 에 들어간 KeyHelper·MediaKeys·NavBarService 의 ExSL `navistate` 변경은 test76 APK(22:47) 빌드 **뒤**에 쓰였다. test76 APK·USB 에는 없다 → test77 로 다시 빌드.
+- 내용(Neon, d039d95 세션 "3인에서 수정해"): 도우미가 `logcat -b main -v time -s ExSL:I` 를 상주로 읽어(120초 안 물으면 정지) 씬(`[CSystemControl] sceneChange _eScreenID(1) _eSceneID(...)`, Map_Normal 외 = 하위 화면), 지도 위치선택(`setScrollMode session(Front) activity(Mainview) _bScrollMode(1|0)`, 25초 상한), 경로 선택 대기(`activity(Overview)` / `_isWaitingSelectRoute`)를 기억하고 `navistate` 에 map / pick 1111 / sub <씬> / route-sel 로 답한다. 앱은 내비가 앞일 때 350ms 마다 묻고 지도 터치·화면 바뀜 때 추가로 묻는다. 분할화면 좌표 찍기 4버튼(160/480/800/1120) 추가, ExSL 본 기기는 uiautomator 폴백 안 함(notext 봉인 방지), 도우미 dex 바뀜을 CRC32 로도 확인.
+- Claude 검수 수정 2건:
+  - NavBarService: 지도 터치 때 도우미가 실제 상태를 답할 때만 상태 조회 방식. 도우미 없음("")·늦음·`unknown`(ExSL 아직 못 봄)이면 예전 방식(화면 확인 → 하단바 잠깐 내림)으로. 전에는 이때 순정 좌표 찍기 단추를 가린 채 남았다.
+  - KeyHelper: 워처 시작 때 다시 읽는 지난 로그에서 2분 넘은 `_bScrollMode(1)` 줄을 방금 일로 보던 것 → 그만큼 과거로 둬 25초 상한에 걸림.
+- PC 확인: 차 로그(`visit-20261123-192925-live/logcat-guide.txt`)를 도우미 해석기에 그대로 넣어 메뉴·장소 검색 → 하위 화면, 지도 복귀 때마다 Map_Normal 로 해제, 경로 선택 대기 0.2초 뒤 해제 확인. 좌표 찍기 켜짐 줄은 저장된 로그에 없어 같은 형식으로 만들어 확인(분할 세션·숫자 씬 무시, 주변 검색 다녀와도 유지, 꺼짐 반영). bar_guard 36화면 같음, c30_check 0.
+- 산출: `deliverables/검수전/k8home-0.5.0-test77.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test77-USB.zip` (sha256 `65f90761…d70e83`). Bash 에서 묶을 땐 `K8_PLAYWRIGHT` 를 직접 넣어야 bar_guard 가 돈다.
+- 차에서 볼 것: ① 지도 손가락 탭·드래그 → 하단바 가운데에 좌표 찍기 단추(주행 중 포함, 전엔 notext 로 영구 꺼짐) ② 주변 검색 갔다 `<` 복귀 → 단추 다시 ③ 검색 결과 고른 뒤 미리보기·경로 선택 화면에서 하단바가 순정 "안내 시작" 등을 가리지 않는지(씬 이름 `sceneChange` 줄 수집) ④ 메뉴 → 지도 복귀 때 하단바가 다시 붙는지(Map_Normal 이 안 찍히면 계속 내려가 있음 — 가장 큰 위험) ⑤ 분할화면에서 좌표 찍기 단추 위치.
+
 ## 0.5.0-test76: 끊기던 화면 전환에 짧은 애니메이션(test75 위) (2026-11-30, Claude 구현·Neon 하단바·Sol 검수, PC 흉내 시험, 차 확인 전)
 - index.html: 상세 → 덱(대기·홈·앱 목록) 모두 "줄어들며 사라짐"(전엔 홈만), 상세 → 상세는 들어오는 쪽 나타남(하단바는 다시 페이드 안 함). 설정 안은 화면 키(섹션·하위·그룹·사운드/기기/디스플레이/일반 탭·프로필)가 바뀔 때만 오른쪽 칸 0.15초 페이드, 페이드 도중 값 갱신이면 남은 페이드를 이어 감. 빠른 설정 서랍은 제자리 페이드+안쪽만 내려옴, 안내 문구 떠오름(CSS, backwards). 나가는 하단바·페이드 중 요소는 입력 막음, 설정에서 나갈 때 sound-mode 는 애니메이션 끝난 뒤 해제.
 - navbar.html(Neon): 가운데 칸 목적지 검색 ↔ 경로, 경로 ↔ 좌표 찍기 단추 0.15초 교차 페이드(상태가 실제로 바뀔 때만, 페이드 중 입력 막음).
