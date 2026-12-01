@@ -3299,11 +3299,13 @@ var stockSub = '';
     if (active) node.classList.add(name);
     else node.classList.remove(name);
   }
-  var lastActionAt = Object.create(null);
+  var lastActionAt = Object.create(null), lastActionName = '';
   function allowAction(action) {
     var now = Date.now();
-    if (now - (lastActionAt[action] || 0) < 250) return false;
+    // 바로 앞과 같은 동작을 250ms 안에 또 누를 때만 막는다(USB→BT→USB 처럼 중간에 다른 걸 누른 마지막 선택은 반영, 검수 test97)
+    if (action === lastActionName && now - (lastActionAt[action] || 0) < 250) return false;
     lastActionAt[action] = now;
+    lastActionName = action;
     return true;
   }
   function host(action) {

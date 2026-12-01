@@ -30,11 +30,15 @@ final class StockTransport {
 
     private final Context context;
     private final MediaWork commands = new MediaWork();
+    // close()(세션 끝·음원 바뀜) 때 바로 올린다: 그 전에 밀려 있던 명령은 실행 직전에 버린다(검수 test97)
+    private final java.util.concurrent.atomic.AtomicInteger generation = new java.util.concurrent.atomic.AtomicInteger();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     void play(final String source, final int key) {
+        final int gen = generation.get();
         commands.submit("key:" + key, new Runnable() {
             @Override public void run() {
+                if (gen != generation.get()) return;
                 if (send(source, key)) {
                     MediaKeys.cancelStockPopup(context, source);
                     if ("nature".equals(source)) StockRadio.requestMediaRefresh(context);
@@ -46,8 +50,10 @@ final class StockTransport {
     }
 
     void playNature(final int index) {
+        final int gen = generation.get();
         commands.submit("nature-track", new Runnable() {
             @Override public void run() {
+                if (gen != generation.get()) return;
                 if (selectNature(index)) {
                     MediaKeys.cancelStockPopup(context, "nature");
                     StockRadio.requestMediaRefresh(context);
@@ -153,6 +159,7 @@ final class StockTransport {
     }
 
     void close() {
+        generation.incrementAndGet();
         handler.post(new Runnable() {
             @Override public void run() { closeOnWorker(); }
         });

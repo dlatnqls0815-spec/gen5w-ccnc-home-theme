@@ -72,7 +72,7 @@ public final class NavBarService extends Service {
     private boolean splitReady, splitPanelFailed;
     private int viewFalseStreak, otherNaviStreak;   // 하단바 떼기 전 두 번 연속 확인
     // 상태는 작업 스레드에서 따로 샘플링한다: 새 샘플이 왔을 때만 연속 횟수를 센다(늦은 샘플 하나를 두 번 세면 한 번 흔들림에 떼짐, 검수 test97)
-    private int stateSampleSeq, streakSampleSeq;
+    private int stateSampleSeq, streakSampleSeq, mapViewRevision;
     // 분할 칸을 닫아도 웹뷰는 버리지 않고 보관했다가 다음에 바로 붙인다(열 때 순정 화면이 먼저 보이지 않게, 사용자 요청 2026-12-01).
     private WebView splitParked;
     private boolean splitParkedReady;
@@ -238,6 +238,10 @@ public final class NavBarService extends Service {
                         detach("navi subscreen broadcast");
                     }
                 } else if (screen == 1) {
+                    // 순정이 지도라고 알림: 하위 화면 때의 "지도 아님" 샘플·연속 횟수를 버린다(새 샘플 전까지 하단바가 안 붙던 것, 검수 test97)
+                    viewFalseStreak = 0;
+                    cachedMapView = null;
+                    mapViewRevision++;
                     exslSubScreen = false;   // 순정이 지도라고 알림: 확인 응답(sub)으로 세운 판정이 남아 하단바가 안 붙지 않게
                     if (searchSuspended && sawOtherScreen) resumeOverlay();
                     triggerNaviStateCheck(120);
@@ -695,18 +699,27 @@ public final class NavBarService extends Service {
                 final boolean map = StockNavigation.MAP.equals(foreground);
                 final boolean splitOn = map && Boolean.TRUE.equals(
                     split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
-                final Boolean mapView = map ? mapViewQuery() : null;
+                // 앞 화면·분할은 먼저 알린다: 내비 지도 상태 조회(바인더)가 늦어도 다른 앱으로 넘어간 걸 바로 반영(검수 test97)
+                final int viewRev = mapViewRevision;
                 handler.post(new Runnable() {
                     @Override public void run() {
-                        stateSamplePending = false;
                         if (sessionEnded) return;
                         boolean changed = !java.util.Objects.equals(cachedForeground, foreground)
                             || (revision == splitStateRevision && cachedSplit != splitOn);
                         cachedForeground = foreground;
                         if (revision == splitStateRevision) cachedSplit = splitOn;
-                        cachedMapView = mapView;
-                        stateSampleSeq++;
+                        if (!map) cachedMapView = null;
                         if (changed) pollNow();
+                    }
+                });
+                final Boolean mapView = map ? mapViewQuery() : null;
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        stateSamplePending = false;
+                        if (sessionEnded) return;
+                        // 조회하는 사이 앞 화면이 바뀌었거나 지도 복귀 방송이 왔으면 이 결과는 버린다
+                        if (viewRev == mapViewRevision && java.util.Objects.equals(cachedForeground, foreground)) cachedMapView = mapView;
+                        stateSampleSeq++;
                     }
                 });
             }
@@ -2038,9 +2051,12 @@ public final class NavBarService extends Service {
                 // 하단바를 "터치 안 받음"으로 바꾼 것이 창에 적용되기 전에 도우미가 탭하면 탭이 하단바 미디어 칸으로 갔다
                 // (목록 접을 때 미디어 화면이 열림, 실차 2026-11-23). 적용될 때까지 잠깐 기다린다.
                 try { Thread.sleep(250); } catch (InterruptedException ignored) { }
-                final String reply = MediaKeys.toggleStockGuide();
+                // 기다리는 사이 화면 꺼짐·후방 카메라 등으로 세션이 끝났으면 누르지 않는다(검수 test97)
+                final String reply = sessionEnded ? "ended" : MediaKeys.toggleStockGuide();
+                if (sessionEnded) return;
                 handler.postDelayed(new Runnable() {
                     @Override public void run() {
+                        if (sessionEnded) return;
                         setRowTouchable(true);
                         guideBusy = false;
                         guideQuietUntil = SystemClock.uptimeMillis() + 400;
