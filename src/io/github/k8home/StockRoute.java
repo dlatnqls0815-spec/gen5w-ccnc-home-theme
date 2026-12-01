@@ -128,10 +128,17 @@ final class StockRoute {
                 return;
             }
             if (ROUTE_STATUS.equals(action)) {
-                int status = data.getInt("ROUTE_GUIDE_STATE", -1);
+                // 값 형식(Integer·String·Byte)과 상관없이 읽는다(getInt 는 형식이 다르면 -1). 0 없음, 3 경로 선택, 그 밖 양수는 길안내.
+                Object rawStatus = data.get("ROUTE_GUIDE_STATE");
+                int status = -1;
+                try { status = rawStatus == null ? -1 : Integer.parseInt(String.valueOf(rawStatus).trim()); } catch (NumberFormatException ignored) { }
+                Log.i(TAG, "route status " + rawStatus + " (" + (rawStatus == null ? "null" : rawStatus.getClass().getSimpleName())
+                    + ") active=" + active + " sticky=" + isInitialStickyBroadcast());
                 if (status == 0) {
                     markEnded();
-                } else if (status == 1) {
+                } else if (status == 3) {
+                    probe();   // 경로 선택 화면: 길안내 시작 전. 순정에 목적지를 물어 둔다
+                } else if (status > 0) {
                     boolean wasActive = active;
                     activate();
                     notifyListeners(!isInitialStickyBroadcast());
@@ -140,6 +147,7 @@ final class StockRoute {
                 }
             } else if (StockNavigation.DESTINATION_RESPONSE.equals(action)) {
                 String destination = text(data.get("has_dest"));
+                Log.i(TAG, "destination reply has_dest=" + destination + " active=" + active);
                 if ("0".equals(destination) || "false".equals(destination)) {
                     noDestAt = SystemClock.elapsedRealtime();   // 끝난 상태에서 다시 물어도 없다고 했다: 한동안 다시 묻지 않는다
                     markEnded();
