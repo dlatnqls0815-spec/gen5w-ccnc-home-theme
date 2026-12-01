@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>K8 분할화면</title>
 <style>
-/* test92: 오른쪽 끝 손잡이·오른쪽 밀기로 분할 닫기 */
+/* test93: 손잡이 틈 가운데·점 세로 가운데 */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { -webkit-tap-highlight-color: rgba(0,0,0,0); }
@@ -52,10 +52,9 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 #page-album { top: 0; }
 #page-lyrics { top: 100%; }
 
-/* 오른쪽 끝 세로 페이지 점 (2페이지). 분할 중 순정 ▶ 닫기 단추 창(SS_Button_Window, 화면 1840~1920 x 264~456,
-   이 창 기준 x 560~640 y 264~456)이 늘 위에 떠 있어 그 위쪽(y 약 200)에 둔다. */
+/* 오른쪽 끝 세로 페이지 점 (2페이지). test92 부터 펼친 분할에선 순정 ▶ 를 숨기므로 카드 세로 가운데에 둔다(점 2개 9+10+9=28px). */
 .dots {
-  position: absolute; right: 12px; top: 186px; width: 9px;
+  position: absolute; right: 12px; top: 50%; margin-top: -14px; width: 9px;
   z-index: 5; pointer-events: none;
 }
 .dots i {
@@ -65,17 +64,18 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 .dots i:first-child { margin-top: 0; }
 .dots i.on { background: #fff; }
 
-/* 오른쪽 끝 손잡이(naviskin #line 과 같은 자리·모양: 640 기준 x 634~640, y 280~400) */
+/* 오른쪽 끝 손잡이: 화면 끝에 붙이지 않고 카드(오른쪽 끝 626)와 화면 끝(640) 사이 틈 가운데(x 630~636),
+   세로는 카드 가운데(카드 14~622 → 가운데 318, 손잡이 258~378). */
 #edge-handle {
-  position: absolute; left: 634px; top: 280px; width: 6px; height: 120px;
-  border-radius: 3px 0 0 3px;
+  position: absolute; left: 630px; top: 258px; width: 6px; height: 120px;
+  border-radius: 3px;
   background: #8c8c8c;
   box-shadow: 0 0 0 1px rgba(255,255,255,.55), 0 1px 3px rgba(0,0,0,.35);
   pointer-events: none; z-index: 20;
 }
 #edge-handle.down { background: #2fae9c; }
 #edge-hit {
-  position: absolute; left: 580px; top: 230px; width: 60px; height: 220px;
+  position: absolute; left: 580px; top: 208px; width: 60px; height: 220px;
   background: transparent; cursor: pointer; z-index: 21;
 }
 
@@ -592,7 +592,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     })(ctlBtns[b]);
   }
 
-  // 오른쪽 끝 손잡이 영역(640 기준 x 580~640, y 230~450): 누르거나 오른쪽으로 40px 넘게 밀면 분할 닫기
+  // 오른쪽 끝 손잡이 영역(640 기준 x 580~640, y 208~428): 누르거나 오른쪽으로 40px 넘게 밀면 분할 닫기
   var lastTouchAt = 0;
   var edgeDrag = null;
   function setEdgeDown(on) {
