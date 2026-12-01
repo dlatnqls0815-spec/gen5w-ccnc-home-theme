@@ -431,8 +431,12 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     else subEl.textContent = mediaArtist || alb || '';
   }
 
+  var lastSrcIco = '', lastPlayIco = '';
   function renderPlayButton() {
-    btnPlay.innerHTML = playing ? ICO_PAUSE : ICO_PLAY;
+    var ico = playing ? ICO_PAUSE : ICO_PLAY;
+    if (ico === lastPlayIco) return;
+    lastPlayIco = ico;
+    btnPlay.innerHTML = ico;
     btnPlay.setAttribute('aria-label', playing ? '일시정지' : '재생');
   }
 
@@ -610,6 +614,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 
   card.addEventListener('touchstart', function (e) {
     if (!e.touches || e.touches.length !== 1) {
+      if (drag && drag.draggingY) applyPagesTransform(0, true);   // 두 번째 손가락: 끌던 쪽을 제자리로
       drag = null;
       return;
     }
@@ -671,7 +676,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       var trackChanged = newKey !== trackKey;
 
       mediaSource = src || 'bt';
-      srcIco.innerHTML = mediaSource === 'bt' ? ICO_BT : ICO_NOTE;
+      var nextIco = mediaSource === 'bt' ? ICO_BT : ICO_NOTE;
+      if (nextIco !== lastSrcIco) { lastSrcIco = nextIco; srcIco.innerHTML = nextIco; }   // 방송마다 SVG 다시 만들지 않게
       srcNameEl.textContent = SRC_NAMES[mediaSource] || '블루투스 오디오';
 
       songKnown = !!t && t !== '미디어 정보 대기';
@@ -736,6 +742,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 
     lyrics: function (key, json) {
       if (!key || key !== trackKey) return;
+      if (!json && lyricsState === 'wait') return;   // 새 곡 직후 빈 값(아직 찾는 중)은 '가사 찾는 중'을 지우지 않는다(검수 2026-12-01)
       var data = null;
       if (json) {
         try { data = JSON.parse(json); } catch (e) { data = null; }

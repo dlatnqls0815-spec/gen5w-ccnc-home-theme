@@ -58,13 +58,18 @@ final class MediaKeys {
 
     /** Sends a media key; returns true when it was handed to the helper or AudioManager. */
     static boolean dispatch(final Context context, final int keyCode) {
+        return dispatch(context, keyCode, "");
+    }
+
+    /** source 를 알면 그 음원 팝업에 필요한 취소만 보낸다(cancelStockPopup). */
+    static boolean dispatch(final Context context, final int keyCode, final String source) {
         final int wheel = wheelCode(keyCode);
         if (wheel < 0) return dispatchAudio(context, keyCode);
         final Context app = context.getApplicationContext();
         new Thread(new Runnable() {
             @Override public void run() {
                 if (!sendToHelper(wheel)) dispatchAudio(app, keyCode);
-                cancelStockPopup(app);
+                cancelStockPopup(app, source);
             }
         }, "k8home-key").start();
         return true;
@@ -326,27 +331,63 @@ final class MediaKeys {
         }
     }
 
+    // 음원별로 필요한 취소만 보낸다(test88, 실차 로그: 곡 바뀜 한 번에 라디오 취소 ~70번·PAGE_CHANGED 순서 방송 10번이
+    // 블루투스 곡에도 나가 순정 앱들이 매번 처리했다). 블루투스·USB·멜론·지니·프로젝션 팝업은 분할 취소 방송으로 닫히고
+    // (test31~33 실차 0.00~0.04초), 라디오는 SplitRadioManager, 자연의 소리·라디오는 홈 0쪽 방송이 필요하다. 모르면 다 보낸다.
+    private static final int CANCEL_MEDIA = 1, CANCEL_RADIO = 2, CANCEL_NATURE = 4, CANCEL_ALL = 7;
+    /** 처음 0.6초는 35ms, 그 뒤는 90ms(팝업이 늦게 떠도 0.25초 안에 닫힘). */
+    private static final long CANCEL_FAST_MS = 600, CANCEL_SLOW_EVERY_MS = 90;
+    private static int cancelMask;        // osd 워커 스레드에서만
+    private static long cancelStartedAt;  // osd 워커 스레드에서만
+
+    static int cancelMaskFor(String source) {
+        if (source == null || source.isEmpty()) return CANCEL_ALL;
+        if ("bt".equals(source) || "usb".equals(source) || "melon".equals(source) || "genie".equals(source)
+                || "carplay".equals(source) || "aa".equals(source)) return CANCEL_MEDIA;
+        if ("fm".equals(source) || "am".equals(source) || "radio".equals(source)) return CANCEL_RADIO;
+        if ("nature".equals(source)) return CANCEL_NATURE;
+        return CANCEL_ALL;
+    }
+
     /** Closes the stock BT/radio popup: sends BT cancel broadcast and SplitRadioManager.setRadioRightNotification(false). */
     static void cancelStockPopup(Context context) {
+        cancelStockPopup(context, "");
+    }
+
+    /** 음원을 알면 그 음원 팝업에 필요한 취소만 보낸다. 겹친 요청은 하나의 창으로 합치고 음원은 합집합. */
+    static void cancelStockPopup(Context context, String source) {
         final Context app = context.getApplicationContext();
-        if (!radioSplitInitTried) initRadioPopupGuard(app);
+        final int mask = cancelMaskFor(source);
+        if ((mask & CANCEL_RADIO) != 0 && !radioSplitInitTried) initRadioPopupGuard(app);
         final Handler worker = osdWorker();
         worker.post(new Runnable() {
             @Override public void run() {
                 cancelUntil = Math.max(cancelUntil, SystemClock.uptimeMillis() + CANCEL_WINDOW_MS);
+                cancelMask |= mask;
                 if (cancelling) return;
                 cancelling = true;
+                cancelStartedAt = SystemClock.uptimeMillis();
                 worker.post(new Runnable() {
                     private long lastPageZero;
                     @Override public void run() {
-                        app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
-                        cancelRadioOsdNow(app);
+                        int m = cancelMask;
+                        if ((m & CANCEL_MEDIA) != 0) {
+                            app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
+                        }
+                        if ((m & CANCEL_RADIO) != 0) cancelRadioOsdNow(app);
                         // 자연의 소리·라디오 팝업은 홈 0쪽 방송으로만 닫힌다. 팝업 알림이 안 올 때도 있어(2026-11-24 실차)
                         // 창이 열린 동안 0.25초마다 보내 팝업이 0.25초 넘게 남지 않게 한다.
                         long now = SystemClock.uptimeMillis();
-                        if (now - lastPageZero >= 250) { lastPageZero = now; app.sendBroadcast(homePageZero()); }
-                        if (SystemClock.uptimeMillis() < cancelUntil) worker.postDelayed(this, CANCEL_EVERY_MS);
-                        else cancelling = false;
+                        if ((m & (CANCEL_RADIO | CANCEL_NATURE)) != 0 && now - lastPageZero >= 250) {
+                            lastPageZero = now;
+                            app.sendBroadcast(homePageZero());
+                        }
+                        if (now < cancelUntil) {
+                            worker.postDelayed(this, now - cancelStartedAt < CANCEL_FAST_MS ? CANCEL_EVERY_MS : CANCEL_SLOW_EVERY_MS);
+                        } else {
+                            cancelling = false;
+                            cancelMask = 0;
+                        }
                     }
                 });
             }

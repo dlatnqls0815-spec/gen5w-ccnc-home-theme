@@ -119,8 +119,8 @@ public final class CornerService extends Service {
             StockMedia next = media.update(intent.getAction(), intent.getExtras());
             if (next == media) return;
             media = next;
-            // 모서리 버튼이 꺼져 있으면 표지를 찾지 않는다(보일 곳이 없음)
-            if (mediaBox != null) coverArt.update(media, 0);
+            // 모서리 버튼이 꺼져 있거나 블루투스가 아니면 표지를 찾지 않는다(모서리는 블루투스 표지만 보여 준다)
+            if (mediaBox != null && "bt".equals(media.source)) coverArt.update(media, 0);
             else coverArt.clear();
             pushMedia();
         }
@@ -150,7 +150,8 @@ public final class CornerService extends Service {
             // 순정 지도가 앞인데 하단바가 꺼져 있으면 여기서 켠다(3초에 한 번까지).
             long nowMs = android.os.SystemClock.elapsedRealtime();
             if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive && screenOn()
-                    && ThemePrefs.navBar(CornerService.this) && nowMs >= navBarRetryAt) {
+                    && ThemePrefs.navBar(CornerService.this) && nowMs >= navBarRetryAt
+                    && nowMs >= NavBarService.suppressRestartUntil) {   // 일부러 끈 직후·붙이기 실패 반복이면 쉰다
                 navBarRetryAt = nowMs + NAV_BAR_RETRY_MS;
                 Log.i(TAG, "map in front without nav bar: start it");
                 try {
@@ -215,7 +216,7 @@ public final class CornerService extends Service {
         }
         if (ThemePrefs.corners(this) && mediaBox == null) {   // 모서리 버튼을 켜면 그때 만들고 지금 곡 표지를 찾는다
             ensureViews();
-            coverArt.update(media, 0);
+            if ("bt".equals(media.source)) coverArt.update(media, 0);
         }
         if (!running) {
             running = true;

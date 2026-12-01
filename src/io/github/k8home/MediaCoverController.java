@@ -41,6 +41,7 @@ final class MediaCoverController {
     private int shownPriority = PRIO_NONE;
     private String shownImage = "";
     private int confirmedRawHash;
+    private int failedRawHash;   // 디코딩에 실패한 방송 표지: 같은 곡 동안 1초 방송마다 다시 풀지 않는다(검수 2026-12-01)
     private int pendingRawHash;
     private boolean searchingState;
     private boolean btSearching;
@@ -49,8 +50,15 @@ final class MediaCoverController {
     private boolean closed;
 
     private Runnable pendingOnline;
+    private long searchingSince;   // 이번 쉬머를 켠 때(uptime). 할 일이 남아도 40초를 넘기면 끈다
     private final Runnable stopSearching = new Runnable() {
         @Override public void run() {
+            // 방송 표지 디코딩·온라인 검색이 아직 돌면 쉬머를 끄지 않는다: 전엔 12초에 꺼져 표지가 오기 전에 효과만 사라졌다(실차 2026-12-01)
+            boolean pending = pendingRawHash != 0 || onlineInProgress || pendingOnline != null;
+            if (pending && android.os.SystemClock.uptimeMillis() - searchingSince < 40000L) {
+                main.postDelayed(this, 2000);
+                return;
+            }
             btSearching = false;
             setSearching(false);
         }
@@ -106,6 +114,7 @@ final class MediaCoverController {
                 currentArtist = "";
                 currentTrackKey = "";
                 confirmedRawHash = 0;
+                failedRawHash = 0;
                 pendingRawHash = 0;
                 btSearching = false;
                 onlineAttemptedKey = "";
@@ -139,6 +148,7 @@ final class MediaCoverController {
             currentTrackKey = nextTrackKey;
             shownPriority = PRIO_NONE;
             confirmedRawHash = 0;
+            failedRawHash = 0;
             pendingRawHash = 0;
             btSearching = false;
             onlineAttemptedKey = "";
@@ -193,7 +203,8 @@ final class MediaCoverController {
 
         // Priority 3: broadcast artwork_raw_image (confirmedRawHash only recorded after valid decode).
         if (media.artworkBytes != null && media.artworkHash != 0
-                && media.artworkHash != confirmedRawHash && media.artworkHash != pendingRawHash) {
+                && media.artworkHash != confirmedRawHash && media.artworkHash != pendingRawHash
+                && media.artworkHash != failedRawHash) {
             final int hash = media.artworkHash;
             pendingRawHash = hash;
             final int myRawSeq = ++rawSeq;
@@ -203,7 +214,10 @@ final class MediaCoverController {
                         @Override public void run() {
                             if (closed || generation != reqGen || rawSeq != myRawSeq) return;
                             if (pendingRawHash == hash) pendingRawHash = 0;
-                            if (image == null || image.isEmpty()) return;   // 깨진 배열은 기존 유효 표지를 지우지 않는다
+                            if (image == null || image.isEmpty()) {   // 깨진 배열은 기존 유효 표지를 지우지 않는다
+                                failedRawHash = hash;
+                                return;
+                            }
                             confirmedRawHash = hash;
                             cancelPendingOnline();
                             btSearching = false;
@@ -281,7 +295,8 @@ final class MediaCoverController {
             setSearching(false);
             return;
         }
-        boolean active = "bt".equals(currentSource) ? (btSearching || onlineInProgress) : onlineInProgress;
+        boolean pending = onlineInProgress || pendingRawHash != 0 || pendingOnline != null;   // 아직 올 표지가 있으면 계속
+        boolean active = "bt".equals(currentSource) ? (btSearching || pending) : pending;
         setSearching(active);
     }
 
@@ -295,6 +310,7 @@ final class MediaCoverController {
 
     private void setSearching(boolean on) {
         if (!on) main.removeCallbacks(stopSearching);
+        if (on && !searchingState) searchingSince = android.os.SystemClock.uptimeMillis();
         if (searchingState == on) return;
         searchingState = on;
         listener.searching(on);

@@ -97,7 +97,7 @@ final class StockMedia {
         else if (USB.equals(action)) nextSource = "usb";
         else if (NATURE.equals(action)) nextSource = "nature";
         else if (CARPLAY.equals(action)) nextSource = "carplay";
-        else if (ANDROID_AUTO.equals(action)) { nextSource = "aa"; android.util.Log.i("K8Media", "aa widget keys " + data.keySet()); }
+        else if (ANDROID_AUTO.equals(action)) nextSource = "aa";
         else if (MELON.equals(action)) nextSource = "melon";
         else if (GENIE.equals(action)) nextSource = "genie";
         else return this;
@@ -112,6 +112,12 @@ final class StockMedia {
         String nextTitle = hasTitleKey ? text(data.get(titleKey)) : sameSource ? title : "";
         if (nextTitle.isEmpty()) return sameSource && hasTitleKey ? EMPTY : this;
         boolean nextPlaceholder = hasTitleKey ? false : (sameSource && placeholderTitle);
+        // 순정 멜론·지니는 통신이 안 되면 곡 이름 자리에 안내 문구("통신이 원활한 지역에서 다시 사용해 주세요")를 보낸다(실차
+        // 2026-12-01). 곡 제목처럼 보이거나 온라인 표지·가사를 찾지 않게 음원 이름 자리표시로 바꾼다.
+        if (("melon".equals(nextSource) || "genie".equals(nextSource)) && isStreamingNotice(nextTitle)) {
+            nextTitle = "melon".equals(nextSource) ? "멜론" : "지니 뮤직";
+            nextPlaceholder = true;
+        }
         boolean sameTitle = sameSource && nextTitle.equals(title);
         String nextArtist = data.containsKey("artist_name") ? text(data.get("artist_name")) : sameTitle ? artist : "";
         boolean sameTrack = sameTitle && nextArtist.equals(artist);
@@ -240,6 +246,10 @@ final class StockMedia {
         else if (shuffleMode == 9 || shuffleMode == 10) shuffle = "셔플 켜짐";
         if (repeat.isEmpty()) return shuffle;
         return shuffle.isEmpty() ? repeat : repeat + " · " + shuffle;
+    }
+
+    private static boolean isStreamingNotice(String title) {
+        return title.contains("다시 사용해 주세요") || title.contains("통신이 원활");   // 실제 곡 이름과 안 겹치는 문구만
     }
 
     static String text(Object value) {

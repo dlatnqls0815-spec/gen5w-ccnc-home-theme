@@ -1957,7 +1957,7 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .circle-btn { background: transparent; border: 2px solid #474848; color: #dcdcdc; }
 .circle-btn.warm-ring { border-color: #8a7360; }
 .circle-btn .ico-grey { color: #dcdcdc; }
-.circle-btn.warm-ring .ico-grey { color: #787978; }
+.circle-btn.warm-ring .ico-grey { color: #dcdcdc; }   /* 우리 집·회사: 등록 전에도 옆 플레이어 아이콘과 같은 색(사용자 요청 2026-12-01) */
 .circle-btn.warm-ring.is-saved .ico-grey { color: #dcdcdc; }
 .circle-btn.warm-ring.is-saved .ico-plus { display: none; }
 .circle-btn.holding {
@@ -8102,7 +8102,7 @@ var stockSub = '';
       nature: '자연의 소리',
       weather: '날씨',
       hybrid: '하이브리드',
-      music: sourceLabel(state.mediaSource) || '블루투스 오디오'
+      music: (/^(bt|usb|melon|genie|carplay|aa)$/.test(state.mediaSource) && sourceLabel(state.mediaSource)) || '블루투스 오디오'
     };
     if (titles[next]) {
       document.getElementById('detail-heading-text').textContent = titles[next];
@@ -8329,7 +8329,7 @@ var stockSub = '';
     }
   }
 
-  var MAP_LOADING_MS = 8000;
+  var MAP_LOADING_MS = 20000;   // 8초면 순정 지도가 늦게 붙을 때 로딩 표시가 먼저 사라졌다(실차 2026-12-01)
   var mapLoading = 'idle', mapLoadingTimer = 0;   // idle → loading → (ready 면 idle, 8초 지나면 gaveup)
   function renderMapLoading() {
     var el = document.getElementById('map-loading');
@@ -8757,8 +8757,8 @@ var stockSub = '';
         if (incomingSource === mediaSourceLockId) {
           mediaSourceLockId = '';
           mediaSourceLockUntil = 0;
-        } else if (incomingSource) {
-          return;
+        } else {
+          return;   // 빈 소스도 잠금 동안은 무시(방금 누른 탭 강조가 사라지지 않게, 검수 2026-12-01)
         }
       }
       trackKnown = playing !== null;
@@ -10043,6 +10043,7 @@ var stockSub = '';
 
   var splitTouchTimer = 0;
   function beginGesture(ev) {
+    if (mediaBarEditorOpen) { if (gesture) cancelGesture(); return; }   // 하단 5칸 편집기 위에서는 공조 시트·빠른 설정 끌기 금지(검수 2026-12-01)
     if (gesture) {
       window.clearTimeout(gesture.holdTimer);
       window.clearTimeout(gesture.edgeTimer);

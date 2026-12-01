@@ -72,7 +72,7 @@ public final class PopupGuardService extends Service {
                 boolean changed = pos < 0 || (lastLen > 0 && len > 0 && len != lastLen)
                     || (lastPos > 5000 && pos >= 0 && pos + 3000 < lastPos);
                 if (changed && lastPos != Long.MIN_VALUE) {
-                    MediaKeys.cancelStockPopup(PopupGuardService.this);
+                    MediaKeys.cancelStockPopup(PopupGuardService.this, "bt");
                     Log.i(TAG, "track position reset: stock popup cancel window");
                 }
                 if (pos >= 0) lastPos = pos;
@@ -85,23 +85,25 @@ public final class PopupGuardService extends Service {
                 if (raw instanceof Number) {
                     String[] src = StockMedia.modeSource(((Number) raw).intValue());
                     if (src != null) {
-                        MediaKeys.cancelStockPopup(PopupGuardService.this);
+                        MediaKeys.cancelStockPopup(PopupGuardService.this, src[0]);
                         Log.i(TAG, "mode changed to " + src[0] + ": stock popup cancel window");
                     }
                 }
             } else if (StockMedia.RADIO.equals(action)) {
                 // 라디오 위젯 방송은 대역/주파수/방송국/프리셋 변경 직후 오므로 즉시 라디오 OSD 취소 창을 연다.
-                MediaKeys.cancelStockPopup(PopupGuardService.this);
+                MediaKeys.cancelStockPopup(PopupGuardService.this, "radio");
             }
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
             boolean radioSrc = "fm".equals(next.source) || "am".equals(next.source) || "radio".equals(next.source);
-            boolean mediaSrc = "bt".equals(next.source) || radioSrc || "usb".equals(next.source) || "nature".equals(next.source);
+            // 순정 멜론·지니도 곡이 바뀌면 오른쪽 곡 팝업을 띄운다(사용자 요청 2026-12-01: 멜론·지니 팝업 차단)
+            boolean mediaSrc = "bt".equals(next.source) || radioSrc || "usb".equals(next.source) || "nature".equals(next.source)
+                || "melon".equals(next.source) || "genie".equals(next.source);
             if (mediaSrc && !next.title.isEmpty()
                     && (media.title.isEmpty() || !next.source.equals(media.source)
                         || !next.title.equals(media.title)
                         || (radioSrc && !next.artist.equals(media.artist)))) {
-                MediaKeys.cancelStockPopup(PopupGuardService.this);
+                MediaKeys.cancelStockPopup(PopupGuardService.this, next.source);
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
             }
             media = next;
@@ -127,7 +129,11 @@ public final class PopupGuardService extends Service {
                             Log.i(TAG, "onOsdChanged(" + a + ", " + b + ")");
                             if (isMediaOsdType(a) || isMediaOsdType(b)) {
                                 MediaKeys.cancelMediaOsdAsync(PopupGuardService.this);
-                                MediaKeys.cancelStockPopup(PopupGuardService.this);
+                                // 뜬 OSD 종류로 필요한 취소만(라디오 6·자연의 소리 10·그 밖은 지금 음원)
+                                String osdSource = a == MediaKeys.OSD_TYPE_RADIO || b == MediaKeys.OSD_TYPE_RADIO ? "radio"
+                                    : a == MediaKeys.OSD_TYPE_NATURESOUND || b == MediaKeys.OSD_TYPE_NATURESOUND ? "nature"
+                                    : media.source;
+                                MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);
                             }
                         } else if ("toString".equals(name)) {
                             return "K8HomeSplitOsdListener";

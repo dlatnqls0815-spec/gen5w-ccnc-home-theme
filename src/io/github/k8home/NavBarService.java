@@ -109,6 +109,9 @@ public final class NavBarService extends Service {
         GUIDE_OPEN_X = 1348, GUIDE_OPEN_Y = 18;
     private GuideButton guide;
     private WindowManager.LayoutParams rowParams, guideParams;
+    private boolean rowHigh;
+    private boolean splitPickHidden;   // 분할 중 좌표 찍기: 순정 단추가 보이게 하단바를 내려 둔 상태
+    private long splitPickSince;   // 하단바 창이 지금 순정 분할 창 위 층(TYPE_SYSTEM_ERROR)인지
     private boolean guideExpanded;
     private volatile boolean guideBusy;
     private long guideQuietUntil;
@@ -117,7 +120,11 @@ public final class NavBarService extends Service {
     private long awaySince;
     private static final long AWAY_END_MS = 1200;
     /** 이 세션에서 도우미가 한 번이라도 실제 내비 상태를 답했나: 그 뒤 일시적 늦음·빈 답은 18초 숨김으로 넘기지 않는다. */
-    private boolean everSawLiveNaviState;
+    private long lastLiveNaviStateAt;   // 도우미가 실제 상태(map·pick·sub)를 마지막으로 답한 때: 멈추면 예전 방식으로 돌아간다
+    private boolean leftForOtherNaviActivity;   // 내비 안 다른 화면에 갔다가 지도로 돌아오는지
+    /** CornerService 가 하단바를 다시 켜지 않을 때까지(일부러 끈 직후·붙이기 실패 반복). elapsedRealtime. */
+    static volatile long suppressRestartUntil;
+    private static int attachFailStreak;
     private int naviScreen = -1;
     private long searchSince;
     private static final long SEARCH_GIVE_UP_MS = 120000;
@@ -245,6 +252,13 @@ public final class NavBarService extends Service {
                 awaySince = 0;
             }
             if (mapInFront() && pageReady) {
+                if (leftForOtherNaviActivity) {
+                    // 내비 안 다른 화면에서 지도로 돌아옴: 그 화면에서 남은 하위 화면 판정을 비우고 다시 확인한다(검수 2026-12-01)
+                    leftForOtherNaviActivity = false;
+                    naviScreen = -1;
+                    exslSubScreen = false;
+                    triggerNaviStateCheck(0);
+                }
                 // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴·설정 등)은 같은 NaviApp 안이라 screen/ExSL/isMapView_State 로 구분한다.
                 // 실차 확인(2026-11-30): 주변 검색·검색 화면(screen=2)에서도 isMapView_State()가 true 를 줄 수 있어 screen·ExSL 을 우선 본다.
                 Boolean view = mapViewState();
@@ -259,12 +273,20 @@ public final class NavBarService extends Service {
                     }
                 }
                 boolean split = splitScreenOn();
+                if (splitPickHidden && (!split || now - splitPickSince > 20000)) splitPickHidden = false;   // 분할 닫힘·안전 시간
+                if (attached && split != rowHigh) raiseRow(split);
                 if (onSubScreen && attached) {
                     Log.i(TAG, "subscreen (mapView=" + view + " screen=" + naviScreen + " exsl=" + exslSubScreen + "): detach bar");
                     detach("navi subscreen poll");
-                } else if (!onSubScreen && !searchSuspended && now >= resumeAfter && !attached && !attach()) {
-                    endSession();
-                    return;
+                } else if (!onSubScreen && !searchSuspended && !splitPickHidden && now >= resumeAfter && !attached) {
+                    if (!attach()) {
+                        // 붙이기가 계속 실패하면 감시 서비스가 0.8초마다 다시 띄우지 않게 3·6·12…최대 30초 쉰다(검수 2026-12-01)
+                        attachFailStreak = Math.min(attachFailStreak + 1, 6);
+                        suppressRestartUntil = now + Math.min(30000L, 1500L << attachFailStreak);
+                        endSession();
+                        return;
+                    }
+                    attachFailStreak = 0;
                 }
                 syncSkin(!searchSuspended && !onSubScreen, !split);   // 하위 화면에선 손잡이도 숨긴다(분할 중엔 남김)
                 if (!split) {
@@ -280,6 +302,7 @@ public final class NavBarService extends Service {
                 // 2026-12-01: 내비 안의 다른 화면(팝업·하위 Activity)은 하단바만 떼고 세션은 둔다. 전엔 세션을 끝내 지도로
                 // 돌아와도 감시 서비스 재시작(최대 3초)·웹뷰 재로딩을 기다려 하단바가 늦게 나왔다.
                 detach("other navi activity");
+                leftForOtherNaviActivity = true;
             } else {
                 // 내비를 벗어남: 하단바는 바로 떼고, 음성 인식 창처럼 잠깐 덮는 경우를 위해 1.2초 넘게 계속 벗어나 있을 때만 끝낸다.
                 // (화면 꺼짐·후방 카메라는 방송에서 바로 끝낸다.) 내비에 아직 못 들어갔으면 예전처럼 entryDeadline 까지 기다린다.
@@ -317,7 +340,9 @@ public final class NavBarService extends Service {
 
     private void startNaviStateMonitor() {
         exslSubScreen = false;
-        everSawLiveNaviState = false;
+        lastLiveNaviStateAt = 0;
+        splitPickHidden = false;
+        leftForOtherNaviActivity = false;
         awaySince = 0;
         lastNaviState = "";
         currentPickMask = "";
@@ -361,6 +386,13 @@ public final class NavBarService extends Service {
     }
 
     /** 마지막 navistate 응답이 실제 내비 상태였나(map / pick / sub / route-sel). */
+    /** 도우미 상태 감시를 믿어도 되는가: 지원되고, 최근 5초 안에 실제 상태를 답했다. */
+    private boolean naviMonitorTrusted() {
+        if (naviStateUnsupported || lastLiveNaviStateAt == 0) return false;
+        // 마지막 답(lastNaviState)은 도우미가 죽어도 남으므로 시간으로만 본다(상태 조회는 0.35초마다 돈다)
+        return SystemClock.elapsedRealtime() - lastLiveNaviStateAt < 5000;
+    }
+
     private boolean naviStateLive() {
         String s = lastNaviState;
         return "map".equals(s) || s.startsWith("pick ") || "sub".equals(s) || s.startsWith("sub ") || "route-sel".equals(s);
@@ -373,7 +405,9 @@ public final class NavBarService extends Service {
             Log.i(TAG, "navi state -> " + reply);
             lastNaviState = reply;
         }
-        if (naviStateLive()) everSawLiveNaviState = true;
+        if (naviStateLive()) {
+            lastLiveNaviStateAt = SystemClock.elapsedRealtime();
+        }
         if ("bad".equals(reply)) {
             naviStateUnsupported = true;
             Handler h = naviStateHandler;
@@ -399,6 +433,16 @@ public final class NavBarService extends Service {
                 return;
             }
             boolean split = splitScreenOn();
+            if (split) {
+                // 분할 중엔 순정 좌표 찍기 단추 자리가 달라 우리 단추로 누를 수 없다: 좌표 찍기 동안만 하단바(·분할 칸)를 내려
+                // 순정 단추를 보이게 하고, "map" 이 오면 바로 다시 붙인다(실차 2026-12-01: 분할에서 목적지 설정 불가).
+                if (!splitPickHidden) {
+                    splitPickHidden = true;
+                    splitPickSince = SystemClock.elapsedRealtime();
+                    if (attached) detach("split pick: show stock buttons");
+                }
+                return;
+            }
             if (wasSub && !isNaviSubScreen(naviScreen) && !searchSuspended
                     && SystemClock.elapsedRealtime() >= resumeAfter && !attached && mapInFront() && pageReady) {
                 attach();
@@ -415,6 +459,10 @@ public final class NavBarService extends Service {
             return;
         }
         if ("map".equals(reply)) {
+            if (splitPickHidden) {
+                splitPickHidden = false;
+                pollNow();   // 좌표 찍기 끝: 하단바·분할 칸 다시
+            }
             boolean wasSub = exslSubScreen;
             exslSubScreen = false;
             if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
@@ -432,6 +480,7 @@ public final class NavBarService extends Service {
         @Override public void run() {
             if (!cancelPending) return;
             if (mapInFront()) toast("순정 하단줄에서 경로 상태를 확인하세요.");
+            suppressRestartUntil = SystemClock.elapsedRealtime() + 5000;   // 순정 하단줄을 보라고 했으니 바로 다시 덮지 않는다
             endSession();
         }
     };
@@ -698,8 +747,9 @@ public final class NavBarService extends Service {
                 @Override public void run() {
                     if (action == null) return;
                     if ("split-ready".equals(action) || action.startsWith("split-page:")) {
-                        if (source == null || source != splitPanel || sessionEnded || !attached
-                                || !mapInFront() || !screenOn()) return;
+                        // split-ready 는 한 번만 오므로 앞 화면 조건으로 버리면 칸이 영영 빈 채로 남는다(검수 2026-12-01)
+                        if (source == null || source != splitPanel || sessionEnded) return;
+                        if (!"split-ready".equals(action) && (!attached || !mapInFront() || !screenOn())) return;
                         if ("split-ready".equals(action)) {
                             if (splitReady) return;
                             splitReady = true;
@@ -765,6 +815,7 @@ public final class NavBarService extends Service {
                 if (wasPick) triggerNaviStateCheck(250);
             }
         } else if ("search".equals(action)) {
+            searchOpenedAt = SystemClock.elapsedRealtime();   // 순정 검색에서 "<" 로 테마 홈에 떨어지면 지도로 되돌린다(HomeActivity)
             searchSuspended = true;
             searchSince = SystemClock.elapsedRealtime();
             sawOtherScreen = false;
@@ -776,6 +827,7 @@ public final class NavBarService extends Service {
                 cancelPending = true;
                 handler.postDelayed(cancelFallback, 2200);
             } else {
+                suppressRestartUntil = SystemClock.elapsedRealtime() + 5000;
                 endSession();
             }
         } else if ("media".equals(action)) {
@@ -798,7 +850,7 @@ public final class NavBarService extends Service {
         } else if ("play".equals(action) || "previous".equals(action) || "next".equals(action)) {
             int key = "previous".equals(action) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 : "next".equals(action) ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
-            if (!transport.send(media.source, key) && !MediaKeys.dispatch(this, key)) {
+            if (!transport.send(media.source, key) && !MediaKeys.dispatch(this, key, media.source)) {
                 toast("순정 미디어 제어를 사용할 수 없습니다.");
             }
             handler.postDelayed(new Runnable() {
@@ -889,12 +941,13 @@ public final class NavBarService extends Service {
                 sheetExtras = null;
                 sheetUser = Integer.MIN_VALUE;
                 sheetEffectAt = 0;
+                sheetDeviceAt = 0;
                 pushSheet();
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             size.x, Math.round(size.y * (REFERENCE_HEIGHT - SHEET_TOP) / (float) REFERENCE_HEIGHT),
-            WindowManager.LayoutParams.TYPE_PHONE,
+            rowType(splitScreenOn()),   // 분할 중엔 순정 분할 창 위로(아니면 오른쪽 1/3 이 순정 칸에 가린다)
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 // 서비스가 붙인 창은 이 깃발이 없으면 CPU 로 그려 올라오는 움직임이 뚝뚝 끊긴다(활동 창만 기본 GPU).
@@ -938,7 +991,10 @@ public final class NavBarService extends Service {
         int left = Math.round(size.x * 1280f / REFERENCE_WIDTH);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             size.x - left, Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT),   // 하단바 창(94px, 위 끝에 진행 막대)과 안 겹치게
-            WindowManager.LayoutParams.TYPE_PHONE,
+            // 순정 분할 창(com.mobis.splitscreen.right)은 OEM 종류 2045 로 층 21(211000)이라 TYPE_PHONE(층 3)은 그 밑에 깔려
+            // 안 보였다(실차 2026-12-01 dumpsys window). 앱 권한(SYSTEM_ALERT_WINDOW)으로 그 위에 갈 수 있는 건 TYPE_SYSTEM_ERROR 뿐.
+            // 순정 ▶ 닫기 단추(2026, 층 24)·헤즈업은 여전히 위. 후방 카메라(2035, 층 20)보다 위라 후진 방송에서 바로 닫는다(REARVIEW_ON).
+            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.OPAQUE);
         params.gravity = Gravity.TOP | Gravity.LEFT;
@@ -956,7 +1012,9 @@ public final class NavBarService extends Service {
                 if (failed != splitPanel || !SPLIT_PAGE.equals(url)) return;
                 splitPanelFailed = true;
                 Log.w(TAG, "Split panel page error " + code + ": " + description);
-                closeSplitPanel("page load failed");
+                handler.post(new Runnable() {   // 웹뷰 자기 콜백 안에서 destroy 하지 않는다
+                    @Override public void run() { closeSplitPanel("page load failed"); }
+                });
             }
         });
         try {
@@ -1059,12 +1117,20 @@ public final class NavBarService extends Service {
     private int sheetUser = Integer.MIN_VALUE;   // 시트를 연 동안의 순정 사용자(0 게스트, 1·2 운전자)
     private long sheetUserAt, sheetEffectAt;      // 사용자·사운드 모드를 마지막으로 읽은 때(pushSheet 는 1초마다 불린다)
     private int sheetEffectIndex = -1;
+    private String sheetDevice = "";
+    private long sheetDeviceAt;
     private String sheetEffectSource = "";
 
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
         requestAlbum();
-        String device = phone == null ? "" : phone.audioDevices().optString(0, "");
+        // 블루투스 기기 이름은 기기마다 프로세스 간 호출이라 1초 방송마다 묻지 않고 5초에 한 번(검수 2026-12-01)
+        long deviceNow = SystemClock.uptimeMillis();
+        if (phone != null && (sheetDeviceAt == 0 || deviceNow - sheetDeviceAt >= 5000)) {
+            sheetDevice = phone.audioDevices().optString(0, "");
+            sheetDeviceAt = deviceNow;
+        }
+        String device = phone == null ? "" : sheetDevice;
         sheet.evaluateJavascript("window.K8Sheet.media(" + quote(media.title) + "," + quote(media.artist) + ","
             + Boolean.TRUE.equals(media.playing) + "," + media.position + "," + media.duration + ","
             + quote(media.source) + "," + quote(device) + "," + quote(sheetAlbum) + ")"
@@ -1075,7 +1141,7 @@ public final class NavBarService extends Service {
         // 멜론·지니는 위젯 방송(filename·artist_name·시간·playstate·표지)밖에 안 내보내 랜덤·반복·좋아요·곡 번호·음질은 모른다
         // (HKMC_MusicStreaming WidgetSender 확인, 2026-12-01) → -1(숨김). USB 는 순정이 랜덤·반복 상태를 보낸다.
         long now = SystemClock.uptimeMillis();
-        if (sheetUser == Integer.MIN_VALUE || (sheetUser < 0 && now - sheetUserAt >= 5000)) {   // 실패하면 5초 뒤 다시
+        if (sheetUser == Integer.MIN_VALUE || (sheetUser < 0 && now - sheetUserAt >= 30000)) {   // 실패하면 30초 뒤 다시
             sheetUser = HeadUnitInfo.profile(this, new JSONObject());
             sheetUserAt = now;
             sheetEffectAt = 0;
@@ -1114,12 +1180,13 @@ public final class NavBarService extends Service {
     static final long PICK_HIDE_MS = 18000;
     private final View.OnTouchListener outsideTouch = new View.OnTouchListener() {
         @Override public boolean onTouch(View v, MotionEvent event) {
+            // 분할 화면에선 순정 분할 닫기 단추·왼쪽 지도 누름도 (0,0) 바깥 누름으로 온다: 하단바를 내리지 않는다(검수 2026-12-01)
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getX() == 0 && event.getY() == 0
-                    && attached && mapInFront() && !guideBusy && !pickBusy) {
+                    && attached && mapInFront() && !guideBusy && !pickBusy && !splitScreenOn()) {
                 if (ThemePrefs.navBarAlways(NavBarService.this)) {
                     // 도우미가 실제 상태를 답할 때만 상태 조회로 처리한다. 도우미 없음("")·늦음·ExSL 아직 못 봄(unknown)은
                     // 예전 방식(화면 확인 → 못 하면 하단바 잠깐 내림)으로: 안 그러면 순정 좌표 찍기 단추가 가린 채 남는다.
-                    if (!naviStateUnsupported && (naviStateLive() || everSawLiveNaviState)) {
+                    if (naviMonitorTrusted()) {
                         triggerNaviStateCheck(120);
                         triggerNaviStateCheck(380);
                         triggerNaviStateCheck(750);
@@ -1238,8 +1305,12 @@ public final class NavBarService extends Service {
                             }
                         } else if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
                             // 하위 화면: 18초 숨김 대신 떼기만 한다(지도로 돌아오면 바로 다시 붙게, 2026-12-01).
-                            exslSubScreen = true;
-                            if (attached) detach();
+                            if (naviMonitorTrusted()) {   // 상태 감시가 살아 있어야 지도로 돌아온 걸 알고 다시 붙인다
+                                exslSubScreen = true;
+                                if (attached) detach();
+                            } else if (attached) {
+                                hideForStockPick();   // 감시가 없으면 예전처럼 잠깐만 내린다(영영 안 붙는 것 방지)
+                            }
                         } else if (!isRetry && ("timeout".equals(reply) || "no-ui".equals(reply) || reply.isEmpty())) {
                             // 일시 실패(도우미 늦음·팝업·막 켜지는 중): 바로 숨기지 않고 0.3초 뒤 한 번 더 본다.
                             final int retryToken = pickToken;
@@ -1338,8 +1409,9 @@ public final class NavBarService extends Service {
         windows.getDefaultDisplay().getRealSize(size);
         if ((long) size.x * REFERENCE_HEIGHT != (long) size.y * REFERENCE_WIDTH || size.x <= 0) return false;
         int height = Math.round(size.y * ROW_HEIGHT / (float) REFERENCE_HEIGHT);
+        boolean high = splitScreenOn();
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            size.x, height, WindowManager.LayoutParams.TYPE_PHONE,
+            size.x, height, rowType(high),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.OPAQUE);
@@ -1349,6 +1421,7 @@ public final class NavBarService extends Service {
             web.setOnTouchListener(outsideTouch);
             windows.addView(web, params);
             rowParams = params;
+            rowHigh = high;
             attached = true;
             showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
             triggerNaviStateCheck(80);   // 하위 화면(주변 검색 등) 복귀 시 순정 십자선이 살아 있으면 즉시 pick 버튼 복원
@@ -1360,6 +1433,26 @@ public final class NavBarService extends Service {
         } catch (RuntimeException failure) {
             Log.w(TAG, "Navigation row unavailable", failure);
             return false;
+        }
+    }
+
+    /** 분할 화면 동안만 하단바·시트를 순정 분할 창(층 21) 위로: 평소엔 TYPE_PHONE 으로 시스템 팝업 밑에 둔다. */
+    private static int rowType(boolean overStockSplit) {
+        return overStockSplit ? WindowManager.LayoutParams.TYPE_SYSTEM_ERROR : WindowManager.LayoutParams.TYPE_PHONE;
+    }
+
+    /** 창 종류는 붙인 뒤 못 바꾼다: 하단바 창만 떼었다 다시 붙인다(시트·패널·세션은 그대로). */
+    private void raiseRow(boolean high) {
+        if (!attached || rowParams == null) return;
+        try {
+            windows.removeViewImmediate(web);
+            rowParams.type = rowType(high);
+            windows.addView(web, rowParams);
+            rowHigh = high;
+            Log.i(TAG, "nav row layer -> " + (high ? "over stock split" : "normal"));
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "nav row re-layer failed", failure);
+            attached = false;   // 다음 폴링에서 다시 붙인다
         }
     }
 
@@ -1378,7 +1471,11 @@ public final class NavBarService extends Service {
         return power != null && power.isScreenOn();
     }
 
+    /** 하단바 "목적지 검색"으로 순정 통합 검색을 연 때(0 = 아님). 지도로 돌아오면 지운다. elapsedRealtime. */
+    static volatile long searchOpenedAt;
+
     private void resumeOverlay() {
+        searchOpenedAt = 0;
         if (searchSuspended) Log.i(TAG, "search over: bar back");
         sawOtherScreen = false;
         if (!searchSuspended) return;

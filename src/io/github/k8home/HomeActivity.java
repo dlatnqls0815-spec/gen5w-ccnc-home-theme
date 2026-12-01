@@ -82,6 +82,7 @@ public class HomeActivity extends Activity {
     private float mapTranslationX = 0f;
     private boolean mapLiveVisible = true;
     private volatile boolean capturingMapSnap;
+    private long lastMapSnapAt;
     private static final TimeInterpolator MAP_EASE_OUT = new TimeInterpolator() {
         @Override public float getInterpolation(float t) {
             float u = 1f - t;
@@ -140,7 +141,7 @@ public class HomeActivity extends Activity {
             int idx = pendingNatureIndex;
             pendingNatureIndex = -1;
             if (transport.selectNature(idx)) {
-                MediaKeys.cancelStockPopup(HomeActivity.this);
+                MediaKeys.cancelStockPopup(HomeActivity.this, "nature");
                 StockRadio.requestMediaRefresh(HomeActivity.this);
             }
         }
@@ -212,7 +213,7 @@ public class HomeActivity extends Activity {
                 pendingNatureIndex = -1;
                 uiHandler.removeCallbacks(applyPendingNature);
                 if (transport.selectNature(idx)) {
-                    MediaKeys.cancelStockPopup(HomeActivity.this);
+                    MediaKeys.cancelStockPopup(HomeActivity.this, "nature");
                     StockRadio.requestMediaRefresh(HomeActivity.this);
                 }
             }
@@ -228,7 +229,11 @@ public class HomeActivity extends Activity {
     private boolean relaunching, needWideCover;
     private long startedAt, stoppedAtWall;
 
+    /** 마지막으로 홈 인텐트(홈 키·바로가기)를 받은 때. 뒤로로 앞에 온 것과 구분한다. */
+    private static long lastHomeIntentAt;
+
     @Override public void onCreate(Bundle state) {
+        lastHomeIntentAt = SystemClock.elapsedRealtime();
         super.onCreate(state);
         android.content.ComponentName opened = getIntent().getComponent();
         if (opened != null && opened.getClassName().endsWith(".HomeActivity")) {
@@ -451,6 +456,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        lastHomeIntentAt = SystemClock.elapsedRealtime();
         setIntent(intent);
         pendingHome = true;
         pendingApps = intent != null && intent.getBooleanExtra(EXTRA_OPEN_APPS, false);
@@ -471,7 +477,9 @@ public class HomeActivity extends Activity {
         activityResumed = false;
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.removeCallbacks(mapRevealFallback);
-        pushMapSnapshot();   // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다
+        // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로
+        // (getBitmap 은 UI 스레드 GPU 읽기) 지도가 실제로 보일 때만, 2초 안에 찍은 게 없을 때만 찍는다(검수 2026-12-01).
+        if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) pushMapSnapshot();
         stockMapPreview.setActive(false);
         splitMapPreview.setActive(false);
         memos.stop();
@@ -481,6 +489,18 @@ public class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         activityResumed = true;
+        // 하단바 "목적지 검색" → 순정 통합 검색에서 순정 "<" 를 누르면 순정은 바로가기를 연 앱(테마 홈)으로 돌아온다.
+        // 홈 키(홈 인텐트, onNewIntent)로 온 게 아니면 지도로 되돌린다(사용자 요청 2026-12-01). 순정 ⌂ 는 홈 인텐트라 그대로 홈.
+        // onNewIntent 는 onResume 전에 오므로 여기서 본다.
+        long searchAt = NavBarService.searchOpenedAt;
+        if (searchAt != 0) {
+            NavBarService.searchOpenedAt = 0;
+            long nowResume = SystemClock.elapsedRealtime();
+            if (nowResume - searchAt < 10 * 60 * 1000L && nowResume - lastHomeIntentAt > 1500) {
+                Log.i("K8Home", "back from stock search: reopen map");
+                openNavigation(true);
+            }
+        }
         // 순정 라디오·자연의 소리는 "앞 화면이 순정 홈(com.android.launcher3.view.Launcher)이고 홈이 미디어 위젯 페이지(0)"면
         // 오른쪽 팝업을 띄우지 않는다(위젯이 이미 보여 준다, RadioUtils.isDisabledAVWidget). 테마가 앞에 올 때 홈 0쪽이라고 알린다.
         sendBroadcast(MediaKeys.homePageZero());
@@ -557,6 +577,7 @@ public class HomeActivity extends Activity {
         mapRevealWait = true;
         cancelMapFade();
         mapSlot.setAlpha(0f);
+        syncMapFrame();   // 돌아오면 지도가 다시 보일 때까지 로딩 표시
         // 곡 정보·표지는 비우지 않는다: 돌아오면 onStart 의 StockMedia.REQUEST 로 순정이 지금 곡을 다시 보낸다.
         // 전엔 비웠다가 같은 곡을 다시 받아 홈 전체를 다시 그려 내비에서 돌아올 때 멈칫했다(2026-11-27 차 측정).
         super.onStop();
@@ -1031,14 +1052,23 @@ public class HomeActivity extends Activity {
     /** 웹 화면이 그려진 뒤 숨겨 둔 라이브 지도를 같은 자리의 스냅샷 위로 페이드해 보인다. */
     private void revealMap() {
         uiHandler.removeCallbacks(mapRevealFallback);
-        if (!mapRevealWait || pendingMedia || pendingApps) return;
+        if (!mapRevealWait) return;
         mapRevealWait = false;
-        if (isFinishing() || isDestroyed() || mapSlot.getVisibility() != View.VISIBLE || !mapLiveVisible) return;
+        // 미디어·앱 목록으로 바로 가는 중이면 페이드는 하지 않는다. 다만 기다림은 풀어야 한다: 남겨 두면 대기 타이머까지 지운 뒤라
+        // 꺼져 있던 테마가 미디어 바로가기로 켜진 경우 홈으로 돌아와도 지도가 계속 투명했다(검수 2026-12-01).
+        if (pendingMedia || pendingApps
+                || isFinishing() || isDestroyed() || mapSlot.getVisibility() != View.VISIBLE || !mapLiveVisible) {
+            syncMapFrame();   // 페이드 없이 풀림: 나중에 보일 때 applyMapLiveVisibility 가 바로 alpha 1
+            return;
+        }
         cancelMapFade();
         mapSlot.setTranslationX(mapTranslationX);
         mapFade = ObjectAnimator.ofFloat(mapSlot, View.ALPHA, mapSlot.getAlpha(), 1f);
         mapFade.setDuration(160);
         mapFade.setInterpolator(MAP_EASE_OUT);
+        mapFade.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) { syncMapFrame(); }
+        });
         mapFade.start();
     }
 
@@ -1051,8 +1081,11 @@ public class HomeActivity extends Activity {
 
     private void pushMapSnapshot() {
         if (isFinishing() || isDestroyed() || !pageReady || capturingMapSnap || stockMapPreview == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (lastMapSnapAt != 0 && now - lastMapSnapAt < 2000) return;   // 홈 왕복 한 번에 두 번 찍지 않게
         final Bitmap snap = stockMapPreview.captureSnapshot(320);
         if (snap == null) return;
+        lastMapSnapAt = now;
         capturingMapSnap = true;
         new Thread(new Runnable() {
             @Override public void run() {
@@ -1081,7 +1114,10 @@ public class HomeActivity extends Activity {
     }
 
     private void syncMapFrame() {
-        if (pageReady) web.evaluateJavascript("window.K8Home.mapFrameChanged(" + mapFrameReady + ")", null);
+        // 지도가 투명(돌아온 직후 숨김·페이드 전)인 동안은 "준비됨"을 알리지 않는다: 전엔 첫 프레임만 오면 로딩 표시를 꺼
+        // 빈 칸이 보였다(실차 2026-12-01). 페이드가 끝나면 다시 알린다(revealMap).
+        boolean shown = mapFrameReady && !mapRevealWait;
+        if (pageReady) web.evaluateJavascript("window.K8Home.mapFrameChanged(" + shown + ")", null);
     }
 
     public final class HomeBridge {
@@ -1193,7 +1229,7 @@ public class HomeActivity extends Activity {
                         pendingNatureIndex = -1;
                         uiHandler.removeCallbacks(applyPendingNature);
                         if (transport.selectNature(index)) {
-                            MediaKeys.cancelStockPopup(HomeActivity.this);
+                            MediaKeys.cancelStockPopup(HomeActivity.this, "nature");
                             StockRadio.requestMediaRefresh(HomeActivity.this);
                         }
                     } else {
@@ -1284,6 +1320,10 @@ public class HomeActivity extends Activity {
 
         private void applyMapLiveVisibility() {
             if (mapSlot.getVisibility() != View.VISIBLE) return;
+            if (mapFade != null && mapFade.isRunning() && mapLiveVisible && !mapRevealWait) {
+                mapSlot.setTranslationX(mapTranslationX);   // 경계만 다시 온 것: 나타나는 페이드를 끊지 않는다
+                return;
+            }
             cancelMapFade();
             if (mapLiveVisible) {
                 mapSlot.setTranslationX(mapTranslationX);
@@ -2009,9 +2049,9 @@ public class HomeActivity extends Activity {
 
     private void sendMediaKey(int key) {
         if (transport.send(media.source, key)) {
-            MediaKeys.cancelStockPopup(this);
+            MediaKeys.cancelStockPopup(this, media.source);
             if ("nature".equals(media.source)) StockRadio.requestMediaRefresh(this);
-        } else if (!MediaKeys.dispatch(this, key)) {
+        } else if (!MediaKeys.dispatch(this, key, media.source)) {
             toast("이 기기에서 미디어 키를 전달할 수 없습니다.");
         }
     }
@@ -2096,7 +2136,7 @@ public class HomeActivity extends Activity {
         }
         if (code == MediaKeys.WHEEL_PREVIOUS || code == MediaKeys.WHEEL_NEXT || code == MediaKeys.WHEEL_PLAY_PAUSE) {
             // 곡 넘기기 키면 순정 팝업이 1~1.5초 뒤 뜬다: 지금부터 닫기 창을 연다.
-            if (code != MediaKeys.WHEEL_PLAY_PAUSE && event.getAction() == KeyEvent.ACTION_DOWN) MediaKeys.cancelStockPopup(this);
+            if (code != MediaKeys.WHEEL_PLAY_PAUSE && event.getAction() == KeyEvent.ACTION_DOWN) MediaKeys.cancelStockPopup(this, media.source);
             return false;
         }
         // test64: 차 물리 버튼(MAP·NAV·SETUP·공조 등)도 같은 이유로 WebView 가 "처리함"을 돌려줘 순정이 무시했다(테스터 제보).

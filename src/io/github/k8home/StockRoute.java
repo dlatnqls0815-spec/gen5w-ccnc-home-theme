@@ -68,7 +68,7 @@ final class StockRoute {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<Listener> listeners = new LinkedHashSet<>();
     private boolean known, active;
-    private long validatedAt, detailsAt, lastRequest, endedAt;
+    private long validatedAt, detailsAt, lastRequest, endedAt, lastProbeAt, noDestAt;
     private String name = "", address = "", distance = "", duration = "", eta = "";
     private String road = "", dayNight = "", mute = "", appVersion = "", mapVersion = "";
     private String destLat = "", destLon = "", registPoint = "";
@@ -135,12 +135,13 @@ final class StockRoute {
                     boolean wasActive = active;
                     activate();
                     notifyListeners(!isInitialStickyBroadcast());
-                    refresh();
+                    refresh(true);
                     if (!wasActive) startBurst();   // 막 시작한 길안내는 순정이 목적지·시간을 늦게 채운다: 몇 번 더 묻는다
                 }
             } else if (StockNavigation.DESTINATION_RESPONSE.equals(action)) {
                 String destination = text(data.get("has_dest"));
                 if ("0".equals(destination) || "false".equals(destination)) {
+                    noDestAt = SystemClock.elapsedRealtime();   // 끝난 상태에서 다시 물어도 없다고 했다: 한동안 다시 묻지 않는다
                     markEnded();
                 } else if ("1".equals(destination) || "true".equals(destination)) {
                     if (SystemClock.elapsedRealtime() - endedAt < 2000 && endedAt != 0) return;
@@ -160,10 +161,10 @@ final class StockRoute {
                     && (endedAt == 0 || SystemClock.elapsedRealtime() - endedAt >= 2000)) {
                 // 2026-12-01: 시작 방송보다 목적지 정보가 먼저 오거나 시작 방송을 놓친 경우(음성 명령 등) 전엔 버려 최대 20초 늦었다.
                 // 이 방송만으로 길안내라고 정하지 않고(끝난 길안내가 되살아날 수 있음) 순정에 바로 묻는다 → has_dest 응답이 정한다.
-                refresh();
+                probe();
             } else if (!active && GPS_CHANGED.equals(action) && positive(text(data.get(GIS + "DestRemainTime")))
                     && (endedAt == 0 || SystemClock.elapsedRealtime() - endedAt >= 2000)) {
-                refresh();   // 남은 시간이 있는데 길안내로 모르는 상태: 순정에 목적지를 묻는다
+                probe();   // 남은 시간이 있는데 길안내로 모르는 상태: 순정에 목적지를 묻는다
             } else if (active) {
                 if (DESTINATION_INFO.equals(action)) {
                     String lat = text(data.get(DEST + "LAT")), lon = text(data.get(DEST + "LON"));
@@ -319,10 +320,26 @@ final class StockRoute {
     }
 
     void refresh() {
+        refresh(false);
+    }
+
+    /** 순정에 목적지를 묻는다. 보통은 1.5초에 한 번, 길안내 막 시작(burst)만 0.5초까지(검수 2026-12-01: 시간 없는 응답마다
+     *  화면이 다시 물어 초당 2번 주고받던 것 방지). */
+    private void refresh(boolean burst) {
         long now = SystemClock.elapsedRealtime();
-        if (lastRequest != 0 && now - lastRequest < 500) return;
+        if (lastRequest != 0 && now - lastRequest < (burst ? 500 : 1500)) return;
         lastRequest = now;
         StockNavigation.request(app, StockNavigation.REQUEST_DESTINATION);
+    }
+
+    /** 길안내로 모르는 상태에서 GPS·목적지 방송이 길안내 같아 보일 때 묻기: 10초에 한 번, "없음" 답 뒤 10초는 쉰다(음성 명령 새 길안내를 너무 늦추지 않게).
+     *  (길안내가 끝나도 남은 시간이 양수로 남으면 GPS 방송마다 물어 끝없이 오갔다, 검수 2026-12-01) */
+    private void probe() {
+        long now = SystemClock.elapsedRealtime();
+        if (lastProbeAt != 0 && now - lastProbeAt < 10000) return;
+        if (noDestAt != 0 && now - noDestAt < 10000) return;
+        lastProbeAt = now;
+        refresh(true);
     }
 
     Snapshot snapshot() {
@@ -354,7 +371,7 @@ final class StockRoute {
             if (!active || burstStep < 0 || (listeners.isEmpty() && passive.isEmpty())) { burstStep = -1; return; }
             boolean complete = (!name.isEmpty() || !address.isEmpty()) && (!duration.isEmpty() || !eta.isEmpty());
             if (complete) { burstStep = -1; return; }
-            refresh();
+            refresh(true);
             burstStep++;
             if (burstStep < BURST_MS.length) handler.postDelayed(this, BURST_MS[burstStep] - BURST_MS[burstStep - 1]);
             else burstStep = -1;

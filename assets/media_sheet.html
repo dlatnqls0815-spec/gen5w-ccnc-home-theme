@@ -101,7 +101,7 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   var trackEl = document.getElementById('track'), trackTextEl = document.getElementById('track-text');
   var shufBtn = document.getElementById('shuffle'), repBtn = document.getElementById('repeat'), hideBtn = document.getElementById('hide');
   var likeBtn = document.getElementById('like'), infoBtn = document.getElementById('info');
-  var lastRepOne = false, lastLikeOn = false;
+  var lastRepOne = false, lastLikeOn = false, lastToggleIco = '';
   var playing = false, pos = 0, dur = 0, closing = false;
   function send(action) { if (window.K8NavBar) window.K8NavBar.action(action); }
   function fit() {
@@ -192,7 +192,8 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       var devNames = { usb: 'USB', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
       document.getElementById('source').textContent = srcNames[source] || '블루투스 오디오';
       document.getElementById('device').textContent = devNames[source] || device || '블루투스 기기';
-      document.getElementById('toggle').innerHTML = playing ? PAUSE : PLAY;
+      var toggleIco = playing ? PAUSE : PLAY;
+      if (toggleIco !== lastToggleIco) { lastToggleIco = toggleIco; document.getElementById('toggle').innerHTML = toggleIco; }
       progress();
       refreshSheetArt();
     },

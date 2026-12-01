@@ -274,6 +274,7 @@ final class OnlineCoverArt {
     private static FetchOutcome fetchOnline(String trackKey, String title, String artist, int durationSec) {
         boolean anySearchSuccess = false;
         boolean anyDownloadFailed = false;
+        boolean anySearchFailed = false;   // 한 곳이라도 응답을 못 받았으면(시간 초과 등) '곡 없음'으로 10분 묶지 않는다
         // 1. iTunes Search API (kr -> us fallback)
         String[] countries = new String[] {"kr", "us"};
         for (int c = 0; c < countries.length; c++) {
@@ -296,6 +297,7 @@ final class OnlineCoverArt {
                 return new FetchOutcome("", false);
             } catch (IOException | JSONException failure) {
                 Log.w(TAG, "itunes(" + countries[c] + ") failed: " + failure);
+                anySearchFailed = true;
             }
         }
         // 2. NetEase Cloud Music fallback (same public search endpoint as StockLyrics)
@@ -318,9 +320,10 @@ final class OnlineCoverArt {
             return new FetchOutcome("", false);
         } catch (IOException | JSONException failure) {
             Log.w(TAG, "netease cover failed: " + failure);
+            anySearchFailed = true;
         }
         // URL은 찾았으나 이미지 다운로드/디코딩이 일시 실패한 경우는 '곡 없음' 캐시에 넣지 않는다.
-        return new FetchOutcome("", anySearchSuccess && !anyDownloadFailed);
+        return new FetchOutcome("", anySearchSuccess && !anyDownloadFailed && !anySearchFailed);
     }
 
     private static String searchItunes(String title, String artist, int durationSec, String country)
@@ -604,7 +607,10 @@ final class OnlineCoverArt {
 
     private static boolean titleMatches(String want, String got) {
         if (want.isEmpty() || got.isEmpty()) return false;
-        return got.equals(want) || got.contains(want) || want.contains(got);
+        if (got.equals(want)) return true;
+        // 짧은 제목("love")이 "lovely…"에 붙지 않게, 포함 일치는 짧은 쪽이 4글자 이상일 때만(검수 2026-12-01)
+        if (Math.min(want.length(), got.length()) < 4) return false;
+        return got.contains(want) || want.contains(got);
     }
 
     private static boolean artistMatches(String want, String got) {

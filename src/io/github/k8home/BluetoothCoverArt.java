@@ -57,7 +57,7 @@ final class BluetoothCoverArt {
     private static final long POLL_MS = 400, WATCH_MS = 10000, SLOW_MS = 3000, GIVE_UP_MS = 60000, SAME_ALBUM_MS = 3000;
     private static final int MEMORY = 8, SAVED = 24;
     /** 로딩 표시는 이만큼만. 표지를 안 보내는 폰·앱도 있어 60초 내내 띄우지 않는다(찾기는 60초까지 계속). */
-    private static final long SEARCHING_MS = 12000;
+    private static final long SEARCHING_MS = 25000;   // 12초면 블루투스 표지 파일(최대 60초 탐색)·온라인 검색 전에 쉬머가 꺼졌다
     private boolean searching;
     private static final String PREFIX = "data:image/jpeg;base64,";
     /** 곡 → {파일 키, 그림}. 확실히 맞춘 표지만. 세 화면(홈·하단바·모서리)이 같이 쓰고 메인 스레드에서만 만진다. */

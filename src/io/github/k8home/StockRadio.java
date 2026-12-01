@@ -140,7 +140,7 @@ final class StockRadio {
             .putExtra("Value1", fm ? 1 : 2).putExtra("Value2", kHz).putExtra("Value3", 0).putExtra("Value5", -1);
         try {
             app.sendBroadcast(intent);
-            MediaKeys.cancelStockPopup(app);
+            MediaKeys.cancelStockPopup(app, "radio");
             requestMediaRefresh(app);
             Log.i(TAG, "tune " + (fm ? "FM " : "AM ") + kHz);
             return true;
@@ -182,7 +182,7 @@ final class StockRadio {
             try {
                 appCtx.sendBroadcast(MediaKeys.homePageZero());   // 팝업이 뜰 틈을 주지 않게 먼저 알린다
                 appCtx.sendBroadcast(intent);
-                MediaKeys.cancelStockPopup(appCtx);
+                MediaKeys.cancelStockPopup(appCtx, "radio");
                 requestMediaRefresh(appCtx, false);
                 Log.i(TAG, "changeSource radio bg " + source);
                 return true;
@@ -204,7 +204,7 @@ final class StockRadio {
         try {
             appCtx.sendBroadcast(MediaKeys.homePageZero());
         } catch (RuntimeException ignored) { }
-        MediaKeys.cancelStockPopup(appCtx);
+        MediaKeys.cancelStockPopup(appCtx, source);
         requestMediaRefresh(appCtx, "bt".equals(source));
 
         if ("bt".equals(source)) {
@@ -248,7 +248,7 @@ final class StockRadio {
         if (launchModeByWidgetMethod != null) {
             try {
                 launchModeByWidgetMethod.invoke(manager, mode, false);
-                MediaKeys.cancelStockPopup(appCtx);
+                MediaKeys.cancelStockPopup(appCtx, source);
                 Log.i(TAG, "launchModeByWidget 0x" + Integer.toHexString(mode) + " bg");
                 return;
             } catch (Exception | LinkageError widgetFailure) {
@@ -258,7 +258,7 @@ final class StockRadio {
         if (changeModeMethod != null) {
             try {
                 Object result = changeModeMethod.invoke(manager, mode, false);
-                MediaKeys.cancelStockPopup(appCtx);
+                MediaKeys.cancelStockPopup(appCtx, source);
                 Log.i(TAG, "changeMode 0x" + Integer.toHexString(mode) + " -> " + result);
             } catch (Exception | LinkageError failure) {
                 Log.w(TAG, "changeMode " + source + " failed: " + failure);

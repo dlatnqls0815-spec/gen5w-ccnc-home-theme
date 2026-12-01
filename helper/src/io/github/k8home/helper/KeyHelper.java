@@ -672,12 +672,10 @@ public final class KeyHelper {
                         exslSubScreen = false;
                         exslWaitingRoute = false;
                     } else {
-                        if (!tsParsed) {
-                            ts = parseLogcatTime(line);
-                            tsParsed = true;
-                            stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
-                        }
-                        if (!stale) exslSubScreen = true;
+                        // 씬 줄은 바뀔 때만 찍히므로 오래됐어도 마지막 줄이 지금 화면이다. 나이를 따지면 설정·검색에 1분 넘게
+                        // 머문 뒤 워처가 다시 읽을 때 "지도"로 잘못 알아 하단바가 그 화면을 덮었다(검수 2026-12-01).
+                        // 오래된 줄 무시는 잠깐 상태인 스크롤 모드·경로 선택 줄에만 쓴다.
+                        exslSubScreen = true;
                     }
                     if (!scene.equals(exslScene)) {
                         exslScene = scene;
