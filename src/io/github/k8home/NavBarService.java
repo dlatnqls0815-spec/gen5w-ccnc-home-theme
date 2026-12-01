@@ -1537,8 +1537,21 @@ public final class NavBarService extends Service {
                             if ("notext".equals(reply) || "bad".equals(reply)) {
                                 pickUnsupported = true;
                                 hideForStockPick();
+                            } else if (!isRetry) {
+                                Log.i(TAG, "pick scan failed (" + reply + "): retry, keep bar");
+                                final int retryToken = pickToken;
+                                final int retryScan = scan;
+                                handler.postDelayed(new Runnable() {
+                                    @Override public void run() {
+                                        if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy) return;
+                                        if (retryToken != pickToken || retryScan != pickScanSeq || pickScanInFlight || pickRescanPending) return;
+                                        startPickScan(0, true);
+                                    }
+                                }, 400);
                             } else {
-                                Log.i(TAG, "pick scan failed (" + reply + "): keep bar");
+                                // 두 번 다 못 읽음(도우미 고장): 순정 목적지 설정 단추를 누를 수 있게 이때만 예전처럼 잠깐 내린다.
+                                Log.i(TAG, "pick scan failed twice (" + reply + "): stock buttons need the row");
+                                hideForStockPick();
                             }
                         }
                         if (pickRescanPending && !pickScanInFlight && !sessionEnded && attached && mapInFront()
