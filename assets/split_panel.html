@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>K8 분할화면</title>
 <style>
+/* test92: 오른쪽 끝 손잡이·오른쪽 밀기로 분할 닫기 */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { -webkit-tap-highlight-color: rgba(0,0,0,0); }
@@ -23,12 +24,18 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 
 #stage {
   position: absolute; left: 0; top: 0; width: 640px; height: 632px;
-  background: #0d0d0e; padding: 14px 14px 10px 10px;
+  background: #0d0d0e; padding: 14px 14px 10px 10px; overflow: hidden;
   -webkit-transform-origin: 0 0; transform-origin: 0 0;
 }
 .card {
   position: relative; width: 100%; height: 100%;
   background: #1d1e20; border-radius: 18px; overflow: hidden;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+}
+.card.anim {
+  -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .pages {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%;
@@ -57,6 +64,20 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 .dots i:first-child { margin-top: 0; }
 .dots i.on { background: #fff; }
+
+/* 오른쪽 끝 손잡이(naviskin #line 과 같은 자리·모양: 640 기준 x 634~640, y 280~400) */
+#edge-handle {
+  position: absolute; left: 634px; top: 280px; width: 6px; height: 120px;
+  border-radius: 3px 0 0 3px;
+  background: #8c8c8c;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.55), 0 1px 3px rgba(0,0,0,.35);
+  pointer-events: none; z-index: 20;
+}
+#edge-handle.down { background: #2fae9c; }
+#edge-hit {
+  position: absolute; left: 580px; top: 230px; width: 60px; height: 220px;
+  background: transparent; cursor: pointer; z-index: 21;
+}
 
 /* 페이지 1: 음원 표시 */
 .src {
@@ -254,6 +275,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 
     <div class="dots" id="dots" aria-hidden="true"><i class="on"></i><i></i></div>
   </div>
+  <div id="edge-handle" aria-hidden="true"></div>
+  <div id="edge-hit" aria-label="분할 화면 닫기"></div>
 </div>
 
 <script>
@@ -294,6 +317,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   var card = document.getElementById('card');
   var pagesEl = document.getElementById('pages');
   var dotsEl = document.getElementById('dots');
+  var edgeHandle = document.getElementById('edge-handle');
+  var edgeHit = document.getElementById('edge-hit');
   var srcIco = document.getElementById('src-ico');
   var srcNameEl = document.getElementById('src-name');
   var coverImg = document.getElementById('cover');
@@ -371,6 +396,15 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     pagesEl.style.transform = tf;
   }
 
+  function applyCardTransform(offsetPx, animate) {
+    if (animate) card.classList.add('anim');
+    else card.classList.remove('anim');
+    var x = Math.max(0, Math.min(120, Math.round(offsetPx || 0)));
+    var tf = 'translate3d(' + x + 'px,0,0)';
+    card.style.webkitTransform = tf;
+    card.style.transform = tf;
+  }
+
   function updateDots() {
     var kids = dotsEl.getElementsByTagName('i');
     for (var i = 0; i < kids.length; i++) {
@@ -401,6 +435,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     stage.style.transform = tf;
     cardHeight = card.clientHeight || 608;
     applyPagesTransform(0, false);
+    applyCardTransform(0, false);
     if (lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
   }
 
@@ -557,8 +592,99 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     })(ctlBtns[b]);
   }
 
-  // 위아래 밀기(40px 이상 & 세로 > 가로)로 페이지 전환
+  // 오른쪽 끝 손잡이 영역(640 기준 x 580~640, y 230~450): 누르거나 오른쪽으로 40px 넘게 밀면 분할 닫기
+  var lastTouchAt = 0;
+  var edgeDrag = null;
+  function setEdgeDown(on) {
+    if (on) edgeHandle.classList.add('down');
+    else edgeHandle.classList.remove('down');
+  }
+
+  function measureDrag(d, x, y) {
+    var s = stageScale || 1;
+    var sx = (x - d.x) / s;
+    var sy = (y - d.y) / s;
+    var dist = Math.max(Math.abs(sx), Math.abs(sy));
+    if (dist > d.maxMove) d.maxMove = dist;
+    return { sx: sx, sy: sy };
+  }
+
+  function startEdgeDrag(x, y, isMouse) {
+    edgeDrag = { x: x, y: y, maxMove: 0, fired: false, mouse: !!isMouse };
+    setEdgeDown(true);
+  }
+
+  function moveEdgeDrag(x, y) {
+    if (!edgeDrag) return;
+    var m = measureDrag(edgeDrag, x, y);
+    if (!edgeDrag.fired && m.sx > 40) {
+      edgeDrag.fired = true;
+      send('split-close');
+    }
+  }
+
+  function endEdgeDrag(x, y, hasPoint) {
+    setEdgeDown(false);
+    if (!edgeDrag) return;
+    var d = edgeDrag;
+    edgeDrag = null;
+    var sx = hasPoint ? measureDrag(d, x, y).sx : 0;
+    if (!d.fired && (d.maxMove <= 16 || sx > 40)) {
+      send('split-close');
+    }
+  }
+
+  edgeHit.addEventListener('touchstart', function (e) {
+    e.stopPropagation();
+    if (e.preventDefault) e.preventDefault();
+    lastTouchAt = Date.now();
+    if (!e.touches || e.touches.length !== 1) {
+      edgeDrag = null;
+      setEdgeDown(false);
+      return;
+    }
+    startEdgeDrag(e.touches[0].clientX, e.touches[0].clientY, false);
+  }, false);
+
+  edgeHit.addEventListener('touchmove', function (e) {
+    e.stopPropagation();
+    if (e.preventDefault) e.preventDefault();
+    if (!edgeDrag || edgeDrag.mouse || !e.touches || e.touches.length !== 1) return;
+    moveEdgeDrag(e.touches[0].clientX, e.touches[0].clientY);
+  }, false);
+
+  edgeHit.addEventListener('touchend', function (e) {
+    e.stopPropagation();
+    if (e.preventDefault) e.preventDefault();
+    lastTouchAt = Date.now();
+    ignoreClickUntil = lastTouchAt + 400;
+    var t = (e.changedTouches && e.changedTouches[0]) || null;
+    if (edgeDrag && !edgeDrag.mouse) endEdgeDrag(t ? t.clientX : 0, t ? t.clientY : 0, !!t);
+    else { edgeDrag = null; setEdgeDown(false); }
+  }, false);
+
+  edgeHit.addEventListener('touchcancel', function (e) {
+    e.stopPropagation();
+    if (e.preventDefault) e.preventDefault();
+    edgeDrag = null;
+    setEdgeDown(false);
+  }, false);
+
+  edgeHit.addEventListener('mousedown', function (e) {
+    e.stopPropagation();
+    if (e.button !== 0 || Date.now() - lastTouchAt < 600) return;
+    if (e.preventDefault) e.preventDefault();
+    startEdgeDrag(e.clientX, e.clientY, true);
+  }, false);
+
+  edgeHit.addEventListener('click', function (e) {
+    e.stopPropagation();
+    e.preventDefault();
+  }, false);
+
+  // 위아래 밀기(40px 이상 & 세로 > 가로)로 페이지 전환, 오른쪽 크게 밀기(120px 초과 & 세로 2배 이상)로 분할 닫기
   var drag = null;
+  var cardResetTimer = 0;
   function isInsideButton(target) {
     var el = target;
     while (el && el !== card) {
@@ -568,27 +694,47 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     return false;
   }
 
-  function startDrag(x, y, onButton) {
-    drag = { x: x, y: y, maxMove: 0, draggingY: false, onButton: onButton };
+  function clearCardReset() {
+    if (cardResetTimer) {
+      clearTimeout(cardResetTimer);
+      cardResetTimer = 0;
+    }
+  }
+
+  function cancelDrag() {
+    if (!drag) return;
+    if (drag.axis === 'y') applyPagesTransform(0, true);
+    else if (drag.axis === 'x') applyCardTransform(0, true);
+    drag = null;
+  }
+
+  function startDrag(x, y, onButton, isMouse) {
+    clearCardReset();
+    applyCardTransform(0, false);
+    drag = { x: x, y: y, maxMove: 0, axis: '', onButton: onButton, mouse: !!isMouse };
   }
 
   function moveDrag(x, y) {
     if (!drag) return;
-    var dx = x - drag.x;
-    var dy = y - drag.y;
-    var absX = Math.abs(dx);
-    var absY = Math.abs(dy);
-    var dist = Math.max(absX, absY);
-    if (dist > drag.maxMove) drag.maxMove = dist;
-    if (!drag.draggingY && absY > 8 && absY > absX) {
-      drag.draggingY = true;
+    var m = measureDrag(drag, x, y);
+    var absX = Math.abs(m.sx);
+    var absY = Math.abs(m.sy);
+    if (!drag.axis) {
+      var slop = drag.onButton ? 14 : 8;
+      if (absY > slop && absY > absX) {
+        drag.axis = 'y';
+      } else if (absX > slop && absX >= absY) {
+        drag.axis = m.sx > 0 ? 'x' : 'ignore';
+      }
     }
-    if (drag.draggingY) {
-      var offset = dy / (stageScale || 1);
+    if (drag.axis === 'y') {
+      var offset = m.sy;
       if ((currentPage === 0 && offset > 0) || (currentPage === PAGE_COUNT - 1 && offset < 0)) {
         offset = offset * 0.25;
       }
       applyPagesTransform(offset, false);
+    } else if (drag.axis === 'x') {
+      applyCardTransform(Math.max(0, Math.min(120, m.sx)), false);
     }
   }
 
@@ -596,62 +742,81 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     if (!drag) return;
     var d = drag;
     drag = null;
-    var dx = x - d.x;
-    var dy = y - d.y;
+    var m = measureDrag(d, x, y);
+    var absX = Math.abs(m.sx);
+    var absY = Math.abs(m.sy);
     if (d.maxMove > 14) ignoreClickUntil = Date.now() + 400;
-    if (Math.abs(dy) >= 40 && Math.abs(dy) > Math.abs(dx)) {
-      if (dy < 0 && currentPage < PAGE_COUNT - 1) {
-        goToPage(currentPage + 1, true);
-        return;
+    if (d.axis === 'y' || (!d.axis && absY >= 40 && absY > absX)) {
+      if (absY >= 40 && absY > absX) {
+        if (m.sy < 0 && currentPage < PAGE_COUNT - 1) {
+          goToPage(currentPage + 1, true);
+          return;
+        }
+        if (m.sy > 0 && currentPage > 0) {
+          goToPage(currentPage - 1, true);
+          return;
+        }
       }
-      if (dy > 0 && currentPage > 0) {
-        goToPage(currentPage - 1, true);
-        return;
+      applyPagesTransform(0, true);
+      return;
+    }
+    if (d.axis === 'x' || (!d.axis && m.sx > 120 && m.sx >= absY * 2)) {
+      if (m.sx > 120 && m.sx >= absY * 2) {
+        send('split-close');
+        clearCardReset();
+        cardResetTimer = setTimeout(function () {
+          cardResetTimer = 0;
+          applyCardTransform(0, true);
+        }, 450);
+      } else {
+        applyCardTransform(0, true);
       }
     }
-    if (d.draggingY) applyPagesTransform(0, true);
   }
 
   card.addEventListener('touchstart', function (e) {
+    lastTouchAt = Date.now();
     if (!e.touches || e.touches.length !== 1) {
-      if (drag && drag.draggingY) applyPagesTransform(0, true);   // 두 번째 손가락: 끌던 쪽을 제자리로
-      drag = null;
+      cancelDrag();   // 두 번째 손가락: 끌던 쪽을 제자리로
       return;
     }
     var onBtn = isInsideButton(e.target);
     if (!onBtn && e.preventDefault) e.preventDefault();
-    startDrag(e.touches[0].clientX, e.touches[0].clientY, onBtn);
+    startDrag(e.touches[0].clientX, e.touches[0].clientY, onBtn, false);
   }, false);
 
   card.addEventListener('touchmove', function (e) {
-    if (!drag || !e.touches || e.touches.length !== 1) return;
+    if (!drag || drag.mouse || !e.touches || e.touches.length !== 1) return;
     if (e.preventDefault) e.preventDefault();
     moveDrag(e.touches[0].clientX, e.touches[0].clientY);
   }, false);
 
   card.addEventListener('touchend', function (e) {
-    if (!drag) return;
+    lastTouchAt = Date.now();
+    if (!drag || drag.mouse) return;
     var t = (e.changedTouches && e.changedTouches[0]) || null;
     if (t) endDrag(t.clientX, t.clientY);
-    else { drag = null; applyPagesTransform(0, true); }
+    else cancelDrag();
   }, false);
 
   card.addEventListener('touchcancel', function () {
-    drag = null;
-    applyPagesTransform(0, true);
+    if (!drag || drag.mouse) return;
+    cancelDrag();
   }, false);
 
   card.addEventListener('mousedown', function (e) {
-    if (e.button !== 0) return;
-    startDrag(e.clientX, e.clientY, isInsideButton(e.target));
+    if (e.button !== 0 || Date.now() - lastTouchAt < 600) return;
+    startDrag(e.clientX, e.clientY, isInsideButton(e.target), true);
   }, false);
 
   window.addEventListener('mousemove', function (e) {
-    if (drag) moveDrag(e.clientX, e.clientY);
+    if (edgeDrag && edgeDrag.mouse) moveEdgeDrag(e.clientX, e.clientY);
+    else if (drag && drag.mouse) moveDrag(e.clientX, e.clientY);
   }, false);
 
   window.addEventListener('mouseup', function (e) {
-    if (drag) endDrag(e.clientX, e.clientY);
+    if (edgeDrag && edgeDrag.mouse) endEdgeDrag(e.clientX, e.clientY, true);
+    else if (drag && drag.mouse) endDrag(e.clientX, e.clientY);
   }, false);
 
   card.addEventListener('click', function (e) {

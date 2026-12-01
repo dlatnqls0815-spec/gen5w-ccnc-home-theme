@@ -1,5 +1,13 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test92: 분할 칸 오른쪽 끝 손잡이로 분할 닫기 (2026-12-01, Claude, PC 빌드·페이지 확인, 차 확인 전, 커밋)
+- 사용자 요청: 펼친 분할에서 순정 ▶ 대신 우리 분할 칸 오른쪽 끝 손잡이로 전체 화면으로.
+- split_panel.html: 오른쪽 끝 손잡이(640 기준 x 634~640, y 280~400, naviskin #line 과 같은 자리·모양), 누름 영역 x 580~640·y 230~450. 누르거나 오른쪽 40px 넘게 밀면 `split-close`. 카드 아무 데서나 오른쪽 120px 넘게(세로의 2배 이상) 밀어도 닫힘(카드가 따라 밀림). 터치 뒤 가짜 마우스 이벤트 무시(600ms).
+- NavBarService: `split-close` → requestSplitScreenOn(false, true). 우리 칸이 붙은 동안 순정 ▶ 는 requestSplitButton(false) 로 숨김(1.2초마다 isSplitButtonOn 확인), closeSplitPanel(분할 닫힘·좌표 찍기·하위 화면·세션 끝·후방 카메라 등)에서 requestSplitButton(true) 로 돌려줌. addBtnOffScreen 은 펼친 상태에서 순정이 분할을 닫아 못 씀(isBtnOff).
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음) 통과. Edge 터치 흉내: 손잡이 누름·오른쪽 밀기·카드 160px 밀기 → split-close, 카드 80px·왼쪽·세로 밀기 → 안 닫힘, 위로 밀기 → 가사 쪽, 재생·다음 단추 정상, 페이지 오류 0. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test92-USB.zip`(sha256 11d7a24e…2ecd4).
+- 차에서 볼 것: 펼친 분할에서 순정 ▶ 가 안 보이는지, 우리 손잡이 누름·오른쪽 밀기로 전체 화면이 되는지, 분할 닫힌 뒤·좌표 찍기 중 순정 ▶ 가 돌아오는지, 팝업 뒤 순정 ▶ 가 다시 나타나면 1.2초 안에 숨는지.
+- 참고: Git Bash 에서 build_nemesis.py 는 `K8_PLAYWRIGHT` 가 없으면 bar_guard 가 예전 경로를 찾아 실패한다 → `export K8_PLAYWRIGHT="$LOCALAPPDATA\k8-tools\pw\node_modules\playwright-core"`.
+
 ## 0.5.0-test91: 홈 우리 집·회사 버튼 아이콘 색 (2026-12-01, Claude, 차에서 확인, 커밋)
 - 등록 전 우리 집·회사 아이콘이 #787978 로 옆 플레이어 아이콘(#dcdcdc)보다 연했다 → 늘 #dcdcdc(등록 전 표시는 작은 + 로 유지).
 

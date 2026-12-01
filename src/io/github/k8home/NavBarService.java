@@ -296,6 +296,7 @@ public final class NavBarService extends Service {
                         && splitPanel == null && !splitPanelFailed && panel == null && sheet == null) {
                     openSplitPanel();
                 }
+                if (split && splitPanel != null && attached) syncSplitButton(true);   // 우리 칸 손잡이로 닫으니 순정 ▶ 숨김
             } else if (searchSuspended && navigationInFront() && !mapInFront()) {
                 sawOtherScreen = true;   // 순정 검색 화면 등
             } else if (navigationInFront()) {
@@ -652,6 +653,26 @@ public final class NavBarService extends Service {
         return Boolean.TRUE.equals(split("requestSplitScreenOn", new Class<?>[] {boolean.class, boolean.class}, on, true));
     }
 
+    private boolean splitBtnOff;     // 펼친 분할에서 순정 ▶ 를 requestSplitButton(false) 로 숨겼는지
+    private int splitBtnCheck;
+
+    /**
+     * 펼친 분할 동안 순정 ▶ 버튼을 숨기고 우리 분할 칸 오른쪽 끝 손잡이로 닫게 한다. addBtnOffScreen 은 펼친 상태에선
+     * 순정이 분할을 닫아 버려(차 로그 isBtnOff) 못 쓰고, requestSplitButton(false) 는 분할을 둔 채 버튼만 숨긴다(실차 2026-12-01).
+     * 순정이 팝업 등으로 다시 켤 수 있어 1.2초마다 확인한다.
+     */
+    private void syncSplitButton(boolean hide) {
+        if (hide) {
+            if (!splitBtnOff || (++splitBtnCheck >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
+                splitBtnCheck = 0;
+                splitBtnOff = Boolean.TRUE.equals(split("requestSplitButton", new Class<?>[] {boolean.class}, false));
+            }
+        } else if (splitBtnOff) {
+            splitBtnOff = false;
+            split("requestSplitButton", new Class<?>[] {boolean.class}, true);
+        }
+    }
+
     private void showStockButton() {
         if (!stockButtonHidden) return;
         stockButtonHidden = false;
@@ -746,6 +767,12 @@ public final class NavBarService extends Service {
             handler.post(new Runnable() {
                 @Override public void run() {
                     if (action == null) return;
+                    if ("split-close".equals(action)) {
+                        // 분할 칸 오른쪽 끝 손잡이 누름·오른쪽 밀기: 순정 ▶ 대신 전체 화면으로(사용자 요청 2026-12-01)
+                        if (source == null || source != splitPanel || sessionEnded) return;
+                        if (!requestSplitScreen(false)) toast("순정 분할 화면을 바꿀 수 없습니다.");
+                        return;
+                    }
                     if ("split-ready".equals(action) || action.startsWith("split-page:")) {
                         // split-ready 는 한 번만 오므로 앞 화면 조건으로 버리면 칸이 영영 빈 채로 남는다(검수 2026-12-01)
                         if (source == null || source != splitPanel || sessionEnded) return;
@@ -1042,6 +1069,7 @@ public final class NavBarService extends Service {
     }
 
     private void closeSplitPanel(String reason) {
+        syncSplitButton(false);   // 우리 칸이 없으면 순정 ▶ 를 돌려준다(닫을 방법이 있게)
         WebView view = splitPanel;
         if (view == null) return;
         splitPanel = null;
