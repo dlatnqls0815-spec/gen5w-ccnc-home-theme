@@ -71,6 +71,8 @@ public final class NavBarService extends Service {
     private WebView splitPanel;
     private boolean splitReady, splitPanelFailed;
     private int viewFalseStreak, otherNaviStreak;   // 하단바 떼기 전 두 번 연속 확인
+    // 상태는 작업 스레드에서 따로 샘플링한다: 새 샘플이 왔을 때만 연속 횟수를 센다(늦은 샘플 하나를 두 번 세면 한 번 흔들림에 떼짐, 검수 test97)
+    private int stateSampleSeq, streakSampleSeq;
     // 분할 칸을 닫아도 웹뷰는 버리지 않고 보관했다가 다음에 바로 붙인다(열 때 순정 화면이 먼저 보이지 않게, 사용자 요청 2026-12-01).
     private WebView splitParked;
     private boolean splitParkedReady;
@@ -279,7 +281,9 @@ public final class NavBarService extends Service {
                 awaySince = 0;
             }
             boolean mapNow = mapInFront();
-            otherNaviStreak = !mapNow && navigationInFront() ? otherNaviStreak + 1 : 0;
+            boolean freshSample = stateSampleSeq != streakSampleSeq;
+            streakSampleSeq = stateSampleSeq;
+            if (freshSample) otherNaviStreak = !mapNow && navigationInFront() ? otherNaviStreak + 1 : 0;
             if ((mapNow || (otherNaviStreak == 1 && attached)) && pageReady) {   // 앞 화면 판정 한 번 흔들림은 지도로 본다
                 if (leftForOtherNaviActivity) {
                     // 내비 안 다른 화면에서 지도로 돌아옴: 그 화면에서 남은 하위 화면 판정을 비우고 다시 확인한다(검수 2026-12-01)
@@ -293,7 +297,7 @@ public final class NavBarService extends Service {
                 Boolean view = cachedMapView;
                 // 순정 지도 상태 조회 하나만 "지도 아님"이면 두 번 연속일 때만 하위 화면으로 본다(한 번 흔들림에 하단바가 사라지지 않게,
                 // 사용자 요청 2026-12-01). 방송(screen)·도우미 ExSL 판정은 믿을 수 있어 바로 쓴다.
-                viewFalseStreak = Boolean.FALSE.equals(view) ? viewFalseStreak + 1 : 0;
+                if (freshSample) viewFalseStreak = Boolean.FALSE.equals(view) ? viewFalseStreak + 1 : 0;
                 boolean onSubScreen = isNaviSubScreen(naviScreen) || viewFalseStreak >= 2 || exslSubScreen;
                 boolean onMapNow = !onSubScreen && (naviScreen == 1 || (naviScreen != 0 && Boolean.TRUE.equals(view)));
                 if (searchSuspended) {
@@ -701,6 +705,7 @@ public final class NavBarService extends Service {
                         cachedForeground = foreground;
                         if (revision == splitStateRevision) cachedSplit = splitOn;
                         cachedMapView = mapView;
+                        stateSampleSeq++;
                         if (changed) pollNow();
                     }
                 });
