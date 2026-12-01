@@ -657,7 +657,7 @@ public final class NavBarService extends Service {
     private int splitBtnCheck;
 
     /**
-     * 펼친 분할 동안 순정 ▶ 버튼을 숨기고 우리 분할 칸 오른쪽 끝 손잡이로 닫게 한다. addBtnOffScreen 은 펼친 상태에선
+     * 펼친 분할 동안 순정 ▶ 버튼을 숨기고 우리 분할 칸 왼쪽 끝 손잡이로 닫게 한다. addBtnOffScreen 은 펼친 상태에선
      * 순정이 분할을 닫아 버려(차 로그 isBtnOff) 못 쓰고, requestSplitButton(false) 는 분할을 둔 채 버튼만 숨긴다(실차 2026-12-01).
      * 순정이 팝업 등으로 다시 켤 수 있어 1.2초마다 확인한다.
      */
@@ -768,7 +768,7 @@ public final class NavBarService extends Service {
                 @Override public void run() {
                     if (action == null) return;
                     if ("split-close".equals(action)) {
-                        // 분할 칸 오른쪽 끝 손잡이 누름·오른쪽 밀기: 순정 ▶ 대신 전체 화면으로(사용자 요청 2026-12-01)
+                        // 분할 칸 왼쪽 끝 손잡이 누름·오른쪽 밀기: 순정 ▶ 대신 전체 화면으로(사용자 요청 2026-12-01)
                         if (source == null || source != splitPanel || sessionEnded) return;
                         if (!requestSplitScreen(false)) toast("순정 분할 화면을 바꿀 수 없습니다.");
                         return;
