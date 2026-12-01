@@ -457,10 +457,12 @@ public class HomeActivity extends Activity {
         pendingMedia = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaSource = intent != null ? intent.getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
-        // 미디어로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 "홈 → 미디어" 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
-        if (pendingMedia && mapSlot.getVisibility() == View.VISIBLE) {
+        // 미디어·앱스로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
+        if ((pendingMedia || pendingApps) && mapSlot.getVisibility() == View.VISIBLE) {
+            mapLiveVisible = false;
             cancelMapFade();
             mapSlot.setAlpha(0f);
+            if (web != null && web.getWidth() > 0) mapSlot.setTranslationX(-(web.getWidth() + 200f));
         }
         openPendingHome();
     }
@@ -1029,7 +1031,7 @@ public class HomeActivity extends Activity {
     /** 웹 화면이 그려진 뒤 숨겨 둔 라이브 지도를 같은 자리의 스냅샷 위로 페이드해 보인다. */
     private void revealMap() {
         uiHandler.removeCallbacks(mapRevealFallback);
-        if (!mapRevealWait) return;
+        if (!mapRevealWait || pendingMedia || pendingApps) return;
         mapRevealWait = false;
         if (isFinishing() || isDestroyed() || mapSlot.getVisibility() != View.VISIBLE || !mapLiveVisible) return;
         cancelMapFade();

@@ -1,5 +1,18 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test82: test79·test80·test81 3인 오류·랙 감사 일괄 수정 (2026-12-01, Gemini 6배 감속 실측·구현 / Codex Java 감사 / Claude WebView 감사, PC 빌드·E2E·6배 감속 검증 통과, 차 확인 전)
+- Java 버그·랙 수정(Codex 감사 6건 반영):
+  - `StockMedia.artworkDigest`: 메인 스레드 3중 2MB CRC32 계산 → O(1) 64바이트 샘플링 해시로 교체.
+  - `OnlineCoverArt`: `encodeRawAsync`에 `inFlightRaw` 해시별 중복 병합 추가(3화면 1회 디코딩, `AbortPolicy`로 무음 드롭 방지), `latestOnlineKey`로 빠른 연속 곡 넘김 시 대기 중 옛 곡 HTTP I/O 즉시 스킵, 이미지 CDN 다운로드 실패는 `missCache`(10분)에 넣지 않음.
+  - `MediaCoverController`: `btSearching` 분리 + 새 BT 곡 12초 `stopSearching` 안전 타이머로 BT 쉬머 영구 회전 방지, `confirmedRawHash`/`pendingRawHash` 분리로 인코딩 성공 시에만 해시 확정.
+  - `HomeActivity`(test79 회귀 방지): `onNewIntent` `pendingMedia || pendingApps` 시 `mapLiveVisible = false` + 오프스크린 이동, `revealMap()`에 `pendingMedia || pendingApps` 가드 추가.
+  - `NavBarService`: `requestAlbum()`에 `media.placeholderTitle` 가드 추가(대기 라벨로 가사 요청 방지).
+- 웹 UI 버그·랙 수정(Claude 감사 + Gemini 6배 감속 실측 4건 반영):
+  - `assets/index.html`: 하단 5칸 꾹 누르기 `550ms → 450ms`(Android 기본 500ms 롱프레스 `touchcancel` 회피), `.bb-tab-btn` `-webkit-user-select:none; -webkit-touch-callout:none`, `contextmenu` 차단, 오버레이 바깥 닫기에만 `srcHoldUntil` 가드(버튼 탭은 즉시 허용).
+  - `#media-bar-editor`: 매 탭 전체 `innerHTML` 재조립 → `ensureMediaBarEditorDom` 1회 생성 + 슬롯/배지 부분 패치(6배 감속 시 스왑 최대 `710→212ms`, 탭 전환 `1372→277ms`, `rAF` 50ms 초과 `3→0건`·최대 `17.3ms`).
+  - `mediaChanged`: `detail-heading-text` 값 변경 시에만 쓰기 + 탭 전환 직후 1.5초 이전 소스 강조 깜빡임 차단(`mediaSourceLockId`), `DEFAULT_MEDIA_BAR`/`MEDIA_SRC_MAP`을 `renderBottomBar` 위로 이동, `!slot.firstChild` 방어, `coverLoadingActive` 대기 라벨 제외, `requestMapReveal` 홈 전용·중복 rAF 병합.
+- 검증: `legacy_clamp --check` 3파일 0건, `c30_check` 0곳, `bar_guard` 36화면 기준값 일치, Chrome 30 흉내 E2E 통과, 6배 CPU 감속 실측(JS/콘솔 오류 0건, `rAF` p50 `16.6ms`·p95 `17.1ms`·max `17.3ms`·50ms 초과 `0건`). 산출: `deliverables/검수전/k8home-0.5.0-test82.apk`, `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test82-USB.zip`(sha256 `aed5d2a0…1c324`).
+
 ## 0.5.0-test81: 분할화면에 우리 하단바·분할 칸(앨범·가사) (2026-12-01, Claude 조율·Gemini 페이지·GPT 자바·Claude 도구, PC 빌드·검사 통과, 차 확인 전, 미커밋)
 - 버전: test80 은 이미 멜론·지니 묶음으로 커밋(479f5d3)됨 → 이 묶음은 test81(versionCode 142, `AndroidManifest.xml`·`tools/build_nemesis.py` 올림).
 - 사용자 요청: 순정 내비에서 분할화면을 켜면 지금은 우리 하단바가 내려가고 순정 분할 칸(오른쪽 640px)이 그대로 보인다 → 분할 중에도 우리 하단바는 그대로 두고, 오른쪽에 우리 분할 칸을 띄운다. 시안 `docs/split-mockup.html`, `docs/images/split-mockup-sA.png`(앨범)·`split-mockup-sB.png`(가사).

@@ -41,12 +41,12 @@ import javax.net.ssl.HttpsURLConnection;
 /**
  * Shared album-art encoder & online cover fallback (iTunes Search API -> NetEase fallback).
  *
- * - Broadcast artwork_raw_image(byte[]): decoded & resized to <=384px JPEG once and shared across
- *   HomeActivity, NavBarService, and CornerService via LRU cache.
- * - Online fallback: used only when neither broadcast artwork nor BT BIP cover is available.
- *   Deduplicates concurrent requests for the same song across all surfaces, caches results in memory
- *   and in cache/online-cover/ (atomic temp-file rename, capped at 32 files), caches misses briefly
- *   (10 min), and backs off 30s on HTTP 429 / repeated errors.
+ * - Broadcast artwork_raw_image(byte[]): deduplicated per hash across HomeActivity, NavBarService,
+ *   and CornerService via inFlightRaw + shared LRU, decoded & resized to <=384px JPEG once.
+ * - Online fallback: latest-track prioritized (queued stale tracks skip HTTP I/O immediately so
+ *   rapid skipping never starves the newest song), deduplicated across all 3 screens, memory LRU +
+ *   atomic disk cache (cache/online-cover/, 32 files), 10 min miss TTL (only on definitive search
+ *   miss — never on CDN download failure), 30s 429 backoff.
  */
 final class OnlineCoverArt {
     interface Callback {
@@ -72,16 +72,19 @@ final class OnlineCoverArt {
     private static final LinkedHashMap<String, String> memCache = new LinkedHashMap<String, String>(32, 0.75f, true);
     private static final LinkedHashMap<Integer, String> rawCache = new LinkedHashMap<Integer, String>(12, 0.75f, true);
     private static final LinkedHashMap<String, Long> missCache = new LinkedHashMap<String, Long>(32, 0.75f, true);
-    private static final Map<String, List<Callback>> inFlight = new HashMap<String, List<Callback>>();
+    private static final Map<Integer, List<Callback>> inFlightRaw = new HashMap<Integer, List<Callback>>();
+    private static final Map<String, List<Callback>> inFlightNet = new HashMap<String, List<Callback>>();
     private static Context appContext;
     private static File cacheDir;
     private static volatile long backoffUntil;
+    /** Tracks the latest requested online trackKey so stale queued songs skip network immediately. */
+    private static volatile String latestOnlineKey = "";
 
     private static final ExecutorService rawPool = new ThreadPoolExecutor(
-        1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(4),
-        new ThreadPoolExecutor.DiscardOldestPolicy());
-    private static final ExecutorService netPool = new ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(8),
+        new ThreadPoolExecutor.AbortPolicy());
+    private static final ExecutorService netPool = new ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(16),
         new ThreadPoolExecutor.AbortPolicy());
 
     private OnlineCoverArt() {}
@@ -92,6 +95,11 @@ final class OnlineCoverArt {
                 appContext = context.getApplicationContext();
             }
         }
+    }
+
+    /** Marks the active track key so any earlier queued online fetches bail out before HTTP I/O. */
+    static void setLatestTrackKey(String trackKey) {
+        latestOnlineKey = trackKey == null ? "" : trackKey;
     }
 
     /** Fast non-blocking lookup in shared memory cache (returns empty string if absent). */
@@ -112,34 +120,55 @@ final class OnlineCoverArt {
         }
     }
 
-    /** Encodes broadcast artwork_raw_image bytes off the UI thread with shared hash cache. */
+    /** Encodes broadcast artwork_raw_image bytes off the UI thread, deduplicating across all 3 screens. */
     static void encodeRawAsync(final byte[] bytes, final int hash, final Callback callback) {
         if (bytes == null || bytes.length == 0 || hash == 0) {
             callback.done("");
             return;
         }
-        String cached = peekRaw(hash);
-        if (!cached.isEmpty()) {
-            callback.done(cached);
-            return;
+        synchronized (LOCK) {
+            String cached = rawCache.get(hash);
+            if (cached != null && !cached.isEmpty()) {
+                callback.done(cached);
+                return;
+            }
+            List<Callback> waiters = inFlightRaw.get(hash);
+            if (waiters != null) {
+                waiters.add(callback);
+                return;
+            }
+            waiters = new ArrayList<Callback>(3);
+            waiters.add(callback);
+            inFlightRaw.put(hash, waiters);
         }
-        rawPool.execute(new Runnable() {
-            @Override public void run() {
-                String again = peekRaw(hash);
-                if (!again.isEmpty()) {
-                    callback.done(again);
-                    return;
-                }
-                String encoded = decodeAndEncode(bytes);
-                if (!encoded.isEmpty()) {
-                    synchronized (LOCK) {
-                        rawCache.put(hash, encoded);
-                        trimLru(rawCache, RAW_MAX);
+        try {
+            rawPool.execute(new Runnable() {
+                @Override public void run() {
+                    String encoded = "";
+                    try {
+                        encoded = decodeAndEncode(bytes);
+                    } catch (Throwable failure) {
+                        Log.w(TAG, "raw cover decode error: " + failure);
+                    } finally {
+                        List<Callback> waiters;
+                        synchronized (LOCK) {
+                            if (!encoded.isEmpty()) {
+                                rawCache.put(hash, encoded);
+                                trimLru(rawCache, RAW_MAX);
+                            }
+                            waiters = inFlightRaw.remove(hash);
+                        }
+                        notifyAllWaiters(waiters, encoded);
                     }
                 }
-                callback.done(encoded);
+            });
+        } catch (RejectedExecutionException full) {
+            List<Callback> waiters;
+            synchronized (LOCK) {
+                waiters = inFlightRaw.remove(hash);
             }
-        });
+            notifyAllWaiters(waiters, "");
+        }
     }
 
     /** Looks up online cover art (memory -> disk -> iTunes -> NetEase), deduplicating across screens. */
@@ -150,6 +179,7 @@ final class OnlineCoverArt {
             callback.done("");
             return;
         }
+        latestOnlineKey = trackKey;
         long now = SystemClock.elapsedRealtime();
         synchronized (LOCK) {
             String hit = memCache.get(trackKey);
@@ -165,14 +195,14 @@ final class OnlineCoverArt {
                 }
                 missCache.remove(trackKey);
             }
-            List<Callback> waiters = inFlight.get(trackKey);
+            List<Callback> waiters = inFlightNet.get(trackKey);
             if (waiters != null) {
                 waiters.add(callback);
                 return;
             }
-            waiters = new ArrayList<Callback>(2);
+            waiters = new ArrayList<Callback>(3);
             waiters.add(callback);
-            inFlight.put(trackKey, waiters);
+            inFlightNet.put(trackKey, waiters);
         }
 
         try {
@@ -181,11 +211,14 @@ final class OnlineCoverArt {
                     String result = "";
                     boolean definitiveMiss = false;
                     try {
+                        // 빠른 연속 곡 넘김 중 이미 더 최신 곡이 요청됐으면 옛 곡의 디스크·네트워크 I/O를 즉시 건너뛴다.
+                        if (!trackKey.equals(latestOnlineKey)) return;
                         result = loadDisk(trackKey);
-                        if (result.isEmpty()) {
+                        if (result.isEmpty() && trackKey.equals(latestOnlineKey)) {
                             long nowMs = SystemClock.elapsedRealtime();
                             if (nowMs >= backoffUntil) {
-                                FetchOutcome outcome = fetchOnline(title.trim(), artist == null ? "" : artist.trim(),
+                                FetchOutcome outcome = fetchOnline(trackKey, title.trim(),
+                                    artist == null ? "" : artist.trim(),
                                     durationMs > 0 ? (int) (durationMs / 1000L) : 0);
                                 result = outcome.image;
                                 definitiveMiss = outcome.notFound;
@@ -207,26 +240,25 @@ final class OnlineCoverArt {
                                 missCache.put(trackKey, SystemClock.elapsedRealtime() + MISS_TTL_MS);
                                 trimLru(missCache, MISS_MAX);
                             }
-                            waiters = inFlight.remove(trackKey);
+                            waiters = inFlightNet.remove(trackKey);
                         }
-                        if (waiters != null) {
-                            for (int i = 0; i < waiters.size(); i++) {
-                                try { waiters.get(i).done(result); } catch (RuntimeException ignored) { }
-                            }
-                        }
+                        notifyAllWaiters(waiters, result);
                     }
                 }
             });
         } catch (RejectedExecutionException full) {
             List<Callback> waiters;
             synchronized (LOCK) {
-                waiters = inFlight.remove(trackKey);
+                waiters = inFlightNet.remove(trackKey);
             }
-            if (waiters != null) {
-                for (int i = 0; i < waiters.size(); i++) {
-                    try { waiters.get(i).done(""); } catch (RuntimeException ignored) { }
-                }
-            }
+            notifyAllWaiters(waiters, "");
+        }
+    }
+
+    private static void notifyAllWaiters(List<Callback> waiters, String image) {
+        if (waiters == null) return;
+        for (int i = 0; i < waiters.size(); i++) {
+            try { waiters.get(i).done(image); } catch (RuntimeException ignored) { }
         }
     }
 
@@ -239,20 +271,24 @@ final class OnlineCoverArt {
         }
     }
 
-    private static FetchOutcome fetchOnline(String title, String artist, int durationSec) {
-        boolean anyNetworkSuccess = false;
+    private static FetchOutcome fetchOnline(String trackKey, String title, String artist, int durationSec) {
+        boolean anySearchSuccess = false;
+        boolean anyDownloadFailed = false;
         // 1. iTunes Search API (kr -> us fallback)
         String[] countries = new String[] {"kr", "us"};
         for (int c = 0; c < countries.length; c++) {
+            if (!trackKey.equals(latestOnlineKey)) return new FetchOutcome("", false);
             try {
                 String url = searchItunes(title, artist, durationSec, countries[c]);
-                anyNetworkSuccess = true;
+                anySearchSuccess = true;
                 if (url != null && !url.isEmpty()) {
+                    if (!trackKey.equals(latestOnlineKey)) return new FetchOutcome("", false);
                     String img = downloadCoverUrl(url, null);
                     if (!img.isEmpty()) {
                         Log.i(TAG, "online cover hit itunes(" + countries[c] + ") for " + title);
                         return new FetchOutcome(img, false);
                     }
+                    anyDownloadFailed = true;
                 }
             } catch (RateLimitException limited) {
                 backoffUntil = SystemClock.elapsedRealtime() + BACKOFF_MS;
@@ -263,15 +299,18 @@ final class OnlineCoverArt {
             }
         }
         // 2. NetEase Cloud Music fallback (same public search endpoint as StockLyrics)
+        if (!trackKey.equals(latestOnlineKey)) return new FetchOutcome("", false);
         try {
             String url = searchNetease(title, artist, durationSec);
-            anyNetworkSuccess = true;
+            anySearchSuccess = true;
             if (url != null && !url.isEmpty()) {
+                if (!trackKey.equals(latestOnlineKey)) return new FetchOutcome("", false);
                 String img = downloadCoverUrl(url, "https://music.163.com/");
                 if (!img.isEmpty()) {
                     Log.i(TAG, "online cover hit netease for " + title);
                     return new FetchOutcome(img, false);
                 }
+                anyDownloadFailed = true;
             }
         } catch (RateLimitException limited) {
             backoffUntil = SystemClock.elapsedRealtime() + BACKOFF_MS;
@@ -280,7 +319,8 @@ final class OnlineCoverArt {
         } catch (IOException | JSONException failure) {
             Log.w(TAG, "netease cover failed: " + failure);
         }
-        return new FetchOutcome("", anyNetworkSuccess);
+        // URL은 찾았으나 이미지 다운로드/디코딩이 일시 실패한 경우는 '곡 없음' 캐시에 넣지 않는다.
+        return new FetchOutcome("", anySearchSuccess && !anyDownloadFailed);
     }
 
     private static String searchItunes(String title, String artist, int durationSec, String country)
@@ -383,7 +423,6 @@ final class OnlineCoverArt {
     }
 
     private static String downloadCoverUrl(String url, String referer) throws IOException, RateLimitException {
-        // iTunes artworkUrl100 -> 300x300bb.jpg 먼저 시도하고 실패하면 원본 URL 로 폴백한다.
         if (url.contains("100x100bb")) {
             String hi = url.replace("100x100bb", "300x300bb");
             try {

@@ -1027,7 +1027,7 @@ public final class NavBarService extends Service {
         albumKey = key;
         sheetAlbum = "";
         lyricsJson = "";
-        if (media.title.isEmpty()) return;
+        if (media.title.isEmpty() || media.placeholderTitle) return;
         if (lyrics == null) lyrics = new StockLyrics(this);
         lyrics.request(key, media.title.trim(), media.artist.trim(), (int) (media.duration / 1000), new StockLyrics.Callback() {
             @Override public void done(final String doneKey, final String json) {

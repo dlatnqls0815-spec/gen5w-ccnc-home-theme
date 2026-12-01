@@ -172,10 +172,24 @@ final class StockMedia {
             || (b0 == 0x42 && b1 == 0x4D);
     }
 
+    /** O(1) 64바이트 샘플링 해시: 메인 스레드 BroadcastReceiver(3개 화면)에서 최대 2MB 전체 CRC32 계산 부하를 없앤다. */
     private static int artworkDigest(byte[] bytes) {
-        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-        crc.update(bytes);
-        int h = (int) crc.getValue() ^ (bytes.length * 31);
+        int len = bytes.length;
+        int h = 0x811c9dc5 ^ len;
+        int head = Math.min(24, len);
+        for (int i = 0; i < head; i++) {
+            h = (h ^ (bytes[i] & 0xff)) * 0x01000193;
+        }
+        if (len > 44) {
+            int midStart = (len / 2) - 10;
+            for (int i = 0; i < 20; i++) {
+                h = (h ^ (bytes[midStart + i] & 0xff)) * 0x01000193;
+            }
+        }
+        int tailStart = Math.max(head, len - 20);
+        for (int i = tailStart; i < len; i++) {
+            h = (h ^ (bytes[i] & 0xff)) * 0x01000193;
+        }
         return h == 0 ? 1 : h;
     }
 
