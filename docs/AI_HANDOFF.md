@@ -1,5 +1,13 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test97: 분할 중 좌표 찍기·연속 터치 멈춤·가사 설정·메리디안 단추 + GPT 검수 반영 (2026-12-01 23:20 ~ 12-02, Claude·GPT(Codex), PC 빌드, 차 미설치, 커밋)
+- 사용자 보고(test95 실차): 중간엔 좌표 찍기 타일·하단바 잘 됐다가 나중에 다시 사라짐(= test95 도우미 12분 뒤 죽음, test96 에서 수정), 멜론·지니 여러 건(아래 남은 일), 메리디안 단추 하나로, 연속 터치하면 앱 멈춤, 분할 중 좌표 찍기 때 하단바·분할 칸 사라짐, 가사 지원 켜기/끄기·가사 탭에서만 받기.
+- Claude: 분할 중 좌표 찍기도 하단바·분할 칸 유지 — 도우미 STOCK_PICK_POINTS_SPLIT(왼쪽 1280px 하단 4개)로 우리 타일이 순정 단추를 누름(splitPickHidden 경로 안 씀). 분할 중 바깥 터치는 rowHigh 캐시로 판단, 도우미 감시가 살아 있을 때만 상태 조회.
+- GPT(Codex, docs/WORKER_CODEX.md, 다른 탭에서 합침 a51eef6): MediaWork 공용 작업 스레드(미디어 전송·키·소스 요청, 동작별 대기 한 건), 앞 화면·분할·지도 상태를 작업 스레드에서 샘플링(sampleStockState)·UI 는 캐시, 바깥 터치 도우미 조회 한 건, 네 화면 연타 제한, 가사 지원 ThemePrefs(기본 켜짐)·가사 탭/페이지 열렸을 때만 조회, 시트 메리디안 단추 하나(다음 모드로 sheet-effect).
+- GPT 검수(103d254..) 반영(Claude): 두 번 연속 판정을 새 샘플일 때만 셈(stateSampleSeq), 지도 복귀 방송(screen=1)에서 지난 "지도 아님" 샘플·횟수 버림(mapViewRevision), 앞 화면·분할은 지도 상태 바인더 조회 전에 먼저 반영, 세션 끝난 뒤 길안내 탭 안 함, StockTransport.close 때 밀린 명령 버림(generation), 연타 제한은 바로 앞과 같은 동작일 때만(USB→BT→USB 마지막 선택 반영). 남김: 가사 끈 직후 이미 나간 HTTP 한 건(응답은 버려짐).
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음 — 한 번 일시 실패 후 재실행 2회 통과) 통과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test97-USB.zip`(sha256 b681ed8a…2e64, test96 도우미 수정 포함).
+- 남은 일(진행 중, Claude 서브에이전트 worktree-agent-a65d11297ec6708e0, docs/WORKER_MELON.md): 멜론·지니 재생/일시정지 표시, 사이드 팝업, 앱 열기(MELONSTREAMING_SHORTCUT/GENIESTREAMING_SHORTCUT 방송), 미디어 화면 왼쪽 재생 목록(ccNC), 팝업 플레이어 앨범, 셔플·반복, 재생바 구간 이동.
+
 ## 0.5.0-test96: 도우미가 12분 만에 죽던 진짜 원인 (2026-12-01 23:05, Claude, PC 빌드, 차 미설치, 커밋)
 - test95 설치 뒤 실차 로그: 새 도우미(22:48 시작)가 23:00:48 에 또 `Too many open files`(accept). test95 의 Process 파이프 수정만으로는 부족했다.
 - 원인: 안드로이드 4.4 LocalServerSocket.accept 가 받은 LocalSocket 의 mFdCreatedInternally 를 켜지 않아 LocalSocket.close() 가 핸들을 닫지 않는다(5.0 에서 고쳐짐). 하단바의 0.4초 navistate 요청마다 1개씩 샘.
