@@ -1,5 +1,31 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test80: 순정 멜론·지니 스트리밍 연동, 온라인 앨범 표지 폴백, 미디어 하단 5칸 꾹 누름 편집·유튜브 바로가기 (2026-12-01, 3인 협업: Gemini 총괄·구현 / Codex 네이티브 설계·리뷰 / Claude ccNC UX·Chrome 30 설계·리뷰, PC 빌드·E2E·스크린샷 확인, 차 확인 전, 미커밋)
+- 순정 규격 확인(`private/oem/launcher/Launcher_WP3.odex` + `automotive.dex` + `docs/CCNC_MANUAL_PHOTOS.md`):
+  - 멜론 위젯 방송 `com.hkmc.melon_music.widgetupdate`(모드 `0x84`, `com.daudio.app.musicstreaming/.UI.melon.MelonActivity`), 지니 위젯 방송 `com.hkmc.genie_music.widgetupdate`(모드 `0x83`, `.UI.genie.GenieActivity`, 폴백 `.UI.MainActivity`).
+  - 방송 번들은 `filename`·`artist_name`·`playstate`·`audio_*_time`에 더해 `artwork_raw_image`(`byte[]`)로 앨범 표지를 직접 전달(CarPlay/AA/BTAudio 포함).
+- 네이티브 백엔드(`StockMedia`, `OnlineCoverArt`, `MediaCoverController`, `StockRadio`, `StockApps`, `StockLyrics`, `HomeActivity`, `NavBarService`, `CornerService`):
+  - `StockMedia`: 멜론·지니 방송/모드 추가, `artwork_raw_image` 이미지 매직 헤더 검증·CRC32 해시, `placeholderTitle` 플래그로 모드 초기 라벨이 온라인 검색/캐시를 오염시키지 않게 차단, `artistFillIn` 시 위치·총시간 보존.
+  - `OnlineCoverArt`(신규): 방송 `artwork_raw_image` 비동기 384px JPEG 인코딩(해시 LRU 공유) + 온라인 표지 폴백(iTunes Search API `kr`→`us` `300x300bb`→`100x100bb` 폴백 → NetEase `album.picUrl` 폴백, `StockLyrics.tls12Factory()` 공유, 3화면 중복 요청 병합·메모리 LRU·`cache/online-cover/` 원자적 디스크 캐시·429 30초 백오프·미검색 10분 TTL·유계 스레드풀·`finally` 정리).
+  - `MediaCoverController`(신규): `HomeActivity`·`NavBarService`·`CornerService` 공통 표지 우선순위(`방송 artwork_raw_image(3) > BT BIP(2) > OnlineCoverArt(1)`), 곡당 1회 지연 온라인 폴백(BT 2.5초 / 스트리밍·프로젝션 1초 / USB 0.3초), `generation`·`rawSeq`·`onlineReqId`·`onlineAttemptedKey`로 경쟁조건·1초 위치 방송 중복 예약 차단.
+  - `StockRadio`: `changeSource`에 `melon(0x84)`·`genie(0x83)` 추가, `sourceSwitchSeq`를 `AtomicInteger`로 바꾸고 FM/AM 전환 시에도 증가시켜 직전 BT 폴백 덮어쓰기 방지.
+  - `StockApps`: `openPlayer`에 `melon`/`genie` 순정 액티비티 실행(폴백 `MainActivity`→`MEDIA`).
+- 웹 UI(`assets/index.html`, `assets/media_sheet.html`):
+  - 미디어 하단 중앙 5칸 기본값(`bt, fm, am, usb, nature`) 유지(`bar_guard` 36화면 기준값 일치) + `#bb-center-slot` 위임 롱프레스(550ms, 16px 허용, 120ms 눌림 시각 지연, `k8LastMediaTabs` 캐시로 1초 위치 방송 시 DOM 파괴 방지, `srcHoldUntil` 클릭 차단).
+  - 1920 캔버스 기반 ccNC 스타일 5칸 편집 팝업(`#media-bar-editor`, 8종: 블루투스·FM·AM·USB·자연의 소리·멜론·지니 뮤직·유튜브 ↗): 꾹 누른 칸 자동 선택 → 아래 8종 중 탭해 교체(중복 시 자리 스왑), 기본값·취소·완료·뒤로·바깥 터치·20초 자동 닫힘, `serializeDisplay`/`restoreDisplay`(`mediaShortcuts`) 저장.
+  - 멜론·지니: ccNC `music` 화면(`renderCcncMusic`·`musicSheetHtml`·`media_sheet.html`)과 가사(`requestLyrics`)·쉬머(`coverLoadingActive`) 연동 + 좌측 카드에 `"멜론 앱 열기 ›"` / `"지니 뮤직 앱 열기 ›"` 버튼, 상단 제목(`#detail-heading-text`) 자동 갱신.
+  - 유튜브: 탭 클릭 시 현재 미디어 소스/화면을 건드리지 않고 `host('nemesis-youtube')`(SmartTube) 바로 실행.
+- 3인 교차 리뷰 반영: Codex(Java 7건: FM/AM 시퀀스, 유계 풀·`finally`, BT 곡전환 잔류, `artistFillIn` `onlineReqId`, 1초 위치 중복 예약, `rawSeq`·이미지 헤더 검증, `placeholderTitle`), Claude(Web 3건: `navi` 분기 캐시 초기화, `.mbe-title/.mbe-hint/.mbe-div` `pointer-events:none`, `resize` 시 편집기/시트 재스케일 + 120ms 눌림 지연).
+- 검증: `legacy_clamp --check` 0건, `c30_check` 4개 HTML 0곳, `bar_guard` 36화면 기준값 일치, Chrome 30 흉내 Edge E2E 테스트 통과(롱프레스→5칸 교체·저장→내비 왕복→멜론/지니/유튜브 동작·오류 0건), 스크린샷 육안 검증 완료. 산출: `deliverables/검수전/k8home-0.5.0-test80.apk`, `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test80-USB.zip`(sha256 `eebfb6a7…cf137`).
+- 차에서 볼 것: ① 미디어 화면 하단 중앙 꾹 누르기(0.55초) → 5칸 편집 팝업으로 멜론·지니·유튜브 배치 후 재시작 뒤 유지 확인 ② 유튜브 탭 → 네메시스 유튜브(SmartTube) 바로 열림 ③ 순정 멜론/지니 재생 시 홈·음악 화면·내비 하단바·재생 시트에 곡 정보·`artwork_raw_image` 표지·이전/재생/다음·앱 열기 동작 ④ 핫스팟/Wi-Fi 연결 상태에서 BIP 표지 없는 BT/USB 곡의 온라인 앨범 표지 로딩.
+
+## 0.5.0-test79: 테마 홈에 들어올 때 지도만 먼저 켜지던 것 (2026-12-01, Claude, PC 빌드·페이지 확인, 차 확인 전, 미커밋)
+- 증상(사용자): 다른 화면에서 테마 홈으로 들어오면 홈 화면보다 지도가 먼저 켜져 따로 보임.
+- 원인(추정, 코드): 지도는 웹뷰 위에 얹은 네이티브 TextureView 라 가려져 있던 동안의 마지막 그림을 그대로 들고 있어, 웹뷰(카드·지도 스냅샷)가 다시 그려지기 전에 먼저 보였다.
+- 수정(HomeActivity·index.html): onStop 에서 라이브 지도를 투명(alpha 0)으로 두고(mapRevealWait), 페이지가 다시 앞에서 두 프레임 그려진 뒤(requestMapReveal → K8Host.revealMap) 같은 자리의 스냅샷 위로 160ms 페이드. 알림이 안 오면 onResume 1.5초 뒤 강제로 보임. onPause 직전 지도 스냅샷을 새로 찍어(pushMapSnapshot) 돌아올 때 스냅샷과 라이브 지도가 거의 같게. 처음 켤 때도 같은 순서.
+- 검증: c30_check 0, bar_guard 36화면 같음, 빌드 통과, PC 브라우저에서 첫 로드·resumed 때 revealMap 호출·오류 없음. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test79-USB.zip`(test78 수정 포함).
+- 차에서 볼 것: 내비·순정 화면·음악에서 홈 키로 테마 홈 → 지도가 카드보다 먼저 보이지 않는지, 페이드 뒤 지도가 계속 움직이는지(멈춘 그림 아님), 홈 → 미디어 바로 가기(≡)에서 지도가 비치지 않는지(회귀).
+
 ## 0.5.0-test78: 내비 하단바 사라짐·늦음 3가지 (2026-12-01, Claude 구현·Neon 도우미·Sol/Neon 분석·검수 3회, PC 빌드·로그 재생, 차 확인 전, 미커밋)
 - 증상(사용자 실차): A 순정 내비에서 터치하면 하단바가 가끔 사라짐, B 길안내 시작 뒤 남은 시간·목적지로 늦게 바뀜, C 음성 명령 등으로 내비가 앞에 와도 하단바가 늦게 나옴.
 - A(NavBarService): 이번 세션에 도우미가 한 번이라도 실제 상태를 답했으면 터치 때 18초 숨김(예전 방식)으로 넘어가지 않음. 좌표 찍기 확인 응답 sub/route-sel 은 떼기만(18초 아님), timeout/no-ui/빈 답은 0.3초 뒤 한 번 더. 순정 지도 상태 조회 실패는 null(모름). 내비 안 다른 화면은 떼기만 하고 세션 유지, 내비 밖은 1.2초 넘게 벗어나 있을 때만 세션 종료(awaySince). screen=1 이면 확인 응답으로 세운 하위 화면 판정 해제.

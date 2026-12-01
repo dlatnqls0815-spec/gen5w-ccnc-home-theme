@@ -77,7 +77,7 @@ public final class CornerService extends Service {
         return false;
     }
     private StockMedia media = StockMedia.EMPTY;
-    private BluetoothCoverArt coverArt;
+    private MediaCoverController coverArt;
     private String coverImage = "";
     private boolean coverSearching;
 
@@ -120,7 +120,8 @@ public final class CornerService extends Service {
             if (next == media) return;
             media = next;
             // 모서리 버튼이 꺼져 있으면 표지를 찾지 않는다(보일 곳이 없음)
-            coverArt.setTrack("bt".equals(media.source) && !media.title.isEmpty() && mediaBox != null ? media.title + "\n" + media.artist : "");
+            if (mediaBox != null) coverArt.update(media, 0);
+            else coverArt.clear();
             pushMedia();
         }
     };
@@ -168,7 +169,7 @@ public final class CornerService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
-        coverArt = new BluetoothCoverArt(this, new BluetoothCoverArt.Listener() {
+        coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
                 pushMedia();
@@ -214,7 +215,7 @@ public final class CornerService extends Service {
         }
         if (ThemePrefs.corners(this) && mediaBox == null) {   // 모서리 버튼을 켜면 그때 만들고 지금 곡 표지를 찾는다
             ensureViews();
-            coverArt.setTrack("bt".equals(media.source) ? media.title + "\n" + media.artist : "");
+            coverArt.update(media, 0);
         }
         if (!running) {
             running = true;

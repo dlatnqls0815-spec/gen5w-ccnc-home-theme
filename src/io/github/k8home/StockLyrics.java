@@ -201,6 +201,11 @@ final class StockLyrics {
         }
     }
 
+    /** Android 4.4 TLS 1.2 소켓 팩토리(OnlineCoverArt 등과 공유). */
+    static SSLSocketFactory tls12Factory() {
+        return Tls12.INSTANCE;
+    }
+
     /** Android 4.4 supports TLS 1.2 but leaves it off; lrclib.net refuses TLS 1.0. */
     private static final class Tls12 extends SSLSocketFactory {
         static final Tls12 INSTANCE = new Tls12();

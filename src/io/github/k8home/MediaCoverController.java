@@ -1,0 +1,299 @@
+package io.github.k8home;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
+/**
+ * Unified album-art controller shared by HomeActivity, NavBarService, and CornerService.
+ *
+ * Priority per track:
+ *   3 = Broadcast artwork_raw_image (Melon, Genie, CarPlay, Android Auto, BT)
+ *   2 = Bluetooth AVRCP BIP file (/mnt/bt_cover_art/ via BluetoothCoverArt)
+ *   1 = Online cover fallback (OnlineCoverArt: iTunes -> NetEase)
+ *
+ * All Listener callbacks run on the main thread and are guarded by track generation, raw sequence,
+ * and online request id.
+ */
+final class MediaCoverController {
+    private static final int PRIO_NONE = 0;
+    private static final int PRIO_ONLINE = 1;
+    private static final int PRIO_BIP = 2;
+    private static final int PRIO_BROADCAST = 3;
+
+    private static final long DELAY_BT_ONLINE_MS = 2500L;
+    private static final long DELAY_STREAM_ONLINE_MS = 1000L;
+    private static final long DELAY_USB_ONLINE_MS = 300L;
+    private static final long SEARCHING_CAP_MS = 12000L;
+
+    private final Context appContext;
+    private final BluetoothCoverArt.Listener listener;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final BluetoothCoverArt btCover;
+
+    private String currentSource = "";
+    private String currentTitle = "";
+    private String currentArtist = "";
+    private String currentTrackKey = "";
+    private int generation;
+    private int rawSeq;
+    private int onlineReqId;
+    private int shownPriority = PRIO_NONE;
+    private String shownImage = "";
+    private int lastRawHash;
+    private boolean searchingState;
+    private String onlineAttemptedKey = "";
+    private boolean onlineInProgress;
+    private boolean closed;
+
+    private Runnable pendingOnline;
+    private final Runnable stopSearching = new Runnable() {
+        @Override public void run() { setSearching(false); }
+    };
+
+    MediaCoverController(Context context, BluetoothCoverArt.Listener listener) {
+        this.appContext = context.getApplicationContext();
+        this.listener = listener;
+        OnlineCoverArt.init(appContext);
+        this.btCover = new BluetoothCoverArt(appContext, new BluetoothCoverArt.Listener() {
+            @Override public void changed(String image) {
+                if (closed || !"bt".equals(currentSource)) return;
+                if (image != null && !image.isEmpty()) {
+                    // Broadcast raw artwork (prio 3) stays on top if already shown; BIP (prio 2) overrides online (prio 1).
+                    if (shownPriority <= PRIO_BIP) {
+                        cancelPendingOnline();
+                        emit(PRIO_BIP, image);
+                        setSearching(false);
+                    }
+                } else if (shownPriority == PRIO_BIP) {
+                    emit(PRIO_NONE, "");
+                }
+            }
+
+            @Override public void searching(boolean on) {
+                if (closed || !"bt".equals(currentSource)) return;
+                if (shownPriority > PRIO_NONE) {
+                    setSearching(false);
+                    return;
+                }
+                if (on) {
+                    setSearching(true);
+                } else if (!onlineInProgress) {
+                    setSearching(false);
+                }
+            }
+        });
+    }
+
+    /** Clears cover state (e.g. when view is hidden or audio stopped). */
+    void clear() {
+        update(StockMedia.EMPTY, 0);
+    }
+
+    /** Updates cover art tracking for the latest StockMedia snapshot (must be called on main thread). */
+    void update(StockMedia media, long btNotBefore) {
+        if (closed) return;
+        if (media == null) media = StockMedia.EMPTY;
+        final String source = media.source == null ? "" : media.source;
+        final String title = media.title == null ? "" : media.title;
+        final String artist = media.artist == null ? "" : media.artist;
+
+        if (!supportsCover(source) || title.isEmpty() || media.placeholderTitle || isPlaceholder(title, artist)) {
+            if (!currentTrackKey.isEmpty() || !shownImage.isEmpty() || searchingState) {
+                generation++;
+                rawSeq++;
+                onlineReqId++;
+                currentSource = source;
+                currentTitle = "";
+                currentArtist = "";
+                currentTrackKey = "";
+                lastRawHash = 0;
+                onlineAttemptedKey = "";
+                cancelPendingOnline();
+                main.removeCallbacks(stopSearching);
+                btCover.setTrack("");
+                setSearching(false);
+                emit(PRIO_NONE, "");
+            } else {
+                currentSource = source;
+                btCover.setTrack("");
+            }
+            return;
+        }
+
+        final String nextTrackKey = source + "\n" + title + "\n" + artist;
+        final boolean sameSource = source.equals(currentSource);
+        final boolean sameTitle = sameSource && title.equals(currentTitle);
+        final boolean artistFillIn = sameTitle && currentArtist.isEmpty() && !artist.isEmpty();
+        final boolean sameTrack = nextTrackKey.equals(currentTrackKey);
+
+        if (!sameTrack && !artistFillIn) {
+            generation++;
+            rawSeq++;
+            onlineReqId++;
+            currentSource = source;
+            currentTitle = title;
+            currentArtist = artist;
+            currentTrackKey = nextTrackKey;
+            shownPriority = PRIO_NONE;
+            lastRawHash = 0;
+            onlineAttemptedKey = "";
+            cancelPendingOnline();
+            main.removeCallbacks(stopSearching);
+
+            // Fast synchronous hits (broadcast raw cache or online memory cache) avoid shimmer flicker.
+            String immediateRaw = media.artworkHash != 0 ? OnlineCoverArt.peekRaw(media.artworkHash) : "";
+            if (!immediateRaw.isEmpty()) {
+                lastRawHash = media.artworkHash;
+                btCover.setTrack("bt".equals(source) ? title + "\n" + artist : "", btNotBefore);
+                emit(PRIO_BROADCAST, immediateRaw);
+                setSearching(false);
+                return;
+            }
+            if (!"bt".equals(source)) {
+                btCover.setTrack("");
+                String oKey = onlineKey(title, artist);
+                String onlineMem = OnlineCoverArt.peekMemory(oKey);
+                if (!onlineMem.isEmpty() && media.artworkBytes == null) {
+                    onlineAttemptedKey = oKey;
+                    emit(PRIO_ONLINE, onlineMem);
+                    setSearching(false);
+                } else {
+                    setSearching(true);
+                    emit(PRIO_NONE, "");
+                    main.postDelayed(stopSearching, SEARCHING_CAP_MS);
+                }
+            } else {
+                // BluetoothCoverArt may synchronously deliver a cached cover inside setTrack();
+                // if it did not, clear any previous track's image so stale cover never lingers.
+                btCover.setTrack(title + "\n" + artist, btNotBefore);
+                if (shownPriority == PRIO_NONE && !shownImage.isEmpty()) {
+                    emit(PRIO_NONE, "");
+                }
+            }
+        } else {
+            currentSource = source;
+            currentTitle = title;
+            currentArtist = artist;
+            currentTrackKey = nextTrackKey;
+            if (artistFillIn && shownPriority < PRIO_BIP) {
+                // 가수가 뒤늦게 채워졌으면 이전 제목 단독 검색을 무효화하고 가수 포함 검색을 다시 예약한다.
+                onlineReqId++;
+                onlineAttemptedKey = "";
+                cancelPendingOnline();
+            }
+            if ("bt".equals(source)) {
+                btCover.setTrack(title + "\n" + artist, btNotBefore);
+            }
+        }
+
+        final int reqGen = generation;
+
+        // Priority 3: broadcast artwork_raw_image (may arrive on the initial or a follow-up broadcast).
+        if (media.artworkBytes != null && media.artworkHash != 0 && media.artworkHash != lastRawHash) {
+            lastRawHash = media.artworkHash;
+            final int myRawSeq = ++rawSeq;
+            OnlineCoverArt.encodeRawAsync(media.artworkBytes, media.artworkHash, new OnlineCoverArt.Callback() {
+                @Override public void done(final String image) {
+                    if (image == null || image.isEmpty()) return;   // 깨진 배열은 기존 유효 표지를 지우지 않는다
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (closed || generation != reqGen || rawSeq != myRawSeq) return;
+                            cancelPendingOnline();
+                            emit(PRIO_BROADCAST, image);
+                            setSearching(false);
+                        }
+                    });
+                }
+            });
+        }
+
+        // Priority 1: one-shot delayed online fallback (at most once per (generation, onlineKey), never re-triggered by 1s ticks).
+        final String oKey = onlineKey(title, artist);
+        if (shownPriority == PRIO_NONE && !oKey.equals(onlineAttemptedKey)) {
+            onlineAttemptedKey = oKey;
+            onlineInProgress = true;
+            final int myOnlineId = ++onlineReqId;
+            long delay = "bt".equals(source) ? DELAY_BT_ONLINE_MS
+                : "usb".equals(source) ? DELAY_USB_ONLINE_MS : DELAY_STREAM_ONLINE_MS;
+            final String lookupTitle = title;
+            final String lookupArtist = artist;
+            final long lookupDur = media.duration;
+            pendingOnline = new Runnable() {
+                @Override public void run() {
+                    pendingOnline = null;
+                    if (closed || generation != reqGen || onlineReqId != myOnlineId || shownPriority >= PRIO_BIP) {
+                        if (onlineReqId == myOnlineId) onlineInProgress = false;
+                        return;
+                    }
+                    OnlineCoverArt.request(appContext, oKey, lookupTitle, lookupArtist, lookupDur, new OnlineCoverArt.Callback() {
+                        @Override public void done(final String image) {
+                            main.post(new Runnable() {
+                                @Override public void run() {
+                                    if (closed || generation != reqGen || onlineReqId != myOnlineId) return;
+                                    onlineInProgress = false;
+                                    if (image != null && !image.isEmpty() && shownPriority < PRIO_BIP) {
+                                        emit(PRIO_ONLINE, image);
+                                        setSearching(false);
+                                    } else if (!"bt".equals(currentSource) && shownPriority == PRIO_NONE) {
+                                        setSearching(false);
+                                    }
+                                }
+                            });
+                        }
+                    });
+                }
+            };
+            main.postDelayed(pendingOnline, delay);
+        }
+    }
+
+    void close() {
+        closed = true;
+        generation++;
+        rawSeq++;
+        onlineReqId++;
+        cancelPendingOnline();
+        main.removeCallbacks(stopSearching);
+        btCover.close();
+    }
+
+    private void cancelPendingOnline() {
+        if (pendingOnline != null) {
+            main.removeCallbacks(pendingOnline);
+            pendingOnline = null;
+        }
+        onlineInProgress = false;
+    }
+
+    private void emit(int priority, String image) {
+        String next = image == null ? "" : image;
+        shownPriority = next.isEmpty() ? PRIO_NONE : priority;
+        if (next.equals(shownImage)) return;
+        shownImage = next;
+        listener.changed(next);
+    }
+
+    private void setSearching(boolean on) {
+        if (!on) main.removeCallbacks(stopSearching);
+        if (searchingState == on) return;
+        searchingState = on;
+        listener.searching(on);
+    }
+
+    private static boolean supportsCover(String source) {
+        return "bt".equals(source) || "usb".equals(source) || "melon".equals(source)
+            || "genie".equals(source) || "carplay".equals(source) || "aa".equals(source);
+    }
+
+    private static boolean isPlaceholder(String title, String artist) {
+        if (!artist.isEmpty()) return false;
+        return "블루투스 오디오".equals(title) || "USB 음악".equals(title) || "멜론".equals(title)
+            || "지니 뮤직".equals(title) || "CarPlay".equals(title) || "Android Auto".equals(title)
+            || "미디어 정보 대기".equals(title);
+    }
+
+    private static String onlineKey(String title, String artist) {
+        return title.trim() + "\n" + artist.trim();
+    }
+}

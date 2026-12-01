@@ -71,7 +71,7 @@ public final class NavBarService extends Service {
     private boolean sheetReady;
     private StockPhone phone;
     private String panelPage = "";
-    private BluetoothCoverArt coverArt;
+    private MediaCoverController coverArt;
     private WebView skin;
     private boolean skinAttached, naviBound, stockButtonHidden;
     private IBinder navi;
@@ -201,13 +201,12 @@ public final class NavBarService extends Service {
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
             // 하단바가 뜬 직후 첫 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(그 뒤 수동 넘김에는 4초 기본 창).
-            String btTrack = "bt".equals(media.source) && !media.title.isEmpty() ? media.title + "\n" + media.artist : "";
             long notBefore = 0;
-            if (!btTrack.isEmpty() && needWideCover) {
+            if ("bt".equals(media.source) && !media.title.isEmpty() && needWideCover) {
                 needWideCover = false;
                 if (SystemClock.elapsedRealtime() - sessionStartedAt < 5000) notBefore = System.currentTimeMillis() - 600000;
             }
-            coverArt.setTrack(btTrack, notBefore);
+            coverArt.update(media, notBefore);
             pushMedia();
         }
     };
@@ -413,7 +412,7 @@ public final class NavBarService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         transport = new StockTransport(this);
-        coverArt = new BluetoothCoverArt(this, new BluetoothCoverArt.Listener() {
+        coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
                 pushCover();

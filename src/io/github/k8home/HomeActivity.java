@@ -1,5 +1,6 @@
 package io.github.k8home;
 
+import android.animation.ObjectAnimator;
 import android.animation.TimeInterpolator;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -92,11 +93,19 @@ public class HomeActivity extends Activity {
     private boolean splitFrameReady;
     private volatile boolean activityResumed;   // projection 스레드도 읽음
     private boolean mapFrameReady;
+    // 테마가 가려졌다 다시 앞에 오면 웹 화면(카드·지도 스냅샷)보다 라이브 지도(TextureView)가 먼저 비쳐
+    // 지도만 따로 켜지는 것처럼 보였다(2026-12-01). 웹이 한 번 그려졌다고 알리면(revealMap) 스냅샷 위로 페이드해 붙인다.
+    private boolean mapRevealWait = true;
+    private ObjectAnimator mapFade;
+    private static final long MAP_REVEAL_FALLBACK_MS = 1500;
+    private final Runnable mapRevealFallback = new Runnable() {
+        @Override public void run() { revealMap(); }
+    };
     private WebView web;
     private SharedPreferences shortcuts;
     private boolean pageReady;
     private StockMedia media = StockMedia.EMPTY;
-    private BluetoothCoverArt coverArt;
+    private MediaCoverController coverArt;
     private String coverImage = "";
     private boolean coverSearching;
     private int brightness = -1;
@@ -192,13 +201,12 @@ public class HomeActivity extends Activity {
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
             // 돌아온 직후 첫 곡 동기화 1회만 가려진 시각 뒤 표지까지 찾는다(그 뒤 수동 곡 넘김에 5초 동안 넓게 잡히지 않게).
-            String btTrack = "bt".equals(media.source) && !media.title.isEmpty() ? media.title + "\n" + media.artist : "";
             long notBefore = 0;
-            if (!btTrack.isEmpty() && needWideCover) {
+            if ("bt".equals(media.source) && !media.title.isEmpty() && needWideCover) {
                 needWideCover = false;
                 if (SystemClock.elapsedRealtime() - startedAt < 5000 && stoppedAtWall > 0) notBefore = stoppedAtWall - 2000;
             }
-            coverArt.setTrack(btTrack, notBefore);
+            coverArt.update(media, notBefore);
             if ("nature".equals(media.source) && pendingNatureIndex >= 0) {
                 int idx = pendingNatureIndex;
                 pendingNatureIndex = -1;
@@ -268,7 +276,7 @@ public class HomeActivity extends Activity {
         });
         if (state != null) memos.restoreExport(state.getString("memo-export-id"));
         root = new FrameLayout(this);
-        coverArt = new BluetoothCoverArt(this, new BluetoothCoverArt.Listener() {
+        coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
                 syncCover();
@@ -450,13 +458,18 @@ public class HomeActivity extends Activity {
         pendingMediaSource = intent != null ? intent.getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
         // 미디어로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 "홈 → 미디어" 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
-        if (pendingMedia && mapSlot.getVisibility() == View.VISIBLE) mapSlot.setAlpha(0f);
+        if (pendingMedia && mapSlot.getVisibility() == View.VISIBLE) {
+            cancelMapFade();
+            mapSlot.setAlpha(0f);
+        }
         openPendingHome();
     }
 
     @Override protected void onPause() {
         activityResumed = false;
         uiHandler.removeCallbacks(resumeDeferredSync);
+        uiHandler.removeCallbacks(mapRevealFallback);
+        pushMapSnapshot();   // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다
         stockMapPreview.setActive(false);
         splitMapPreview.setActive(false);
         memos.stop();
@@ -478,6 +491,10 @@ public class HomeActivity extends Activity {
         uiHandler.postDelayed(resumeDeferredSync, 260);
         stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
         splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
+        if (mapRevealWait) {   // 웹이 그렸다는 알림이 안 와도 지도가 계속 숨지 않게
+            uiHandler.removeCallbacks(mapRevealFallback);
+            uiHandler.postDelayed(mapRevealFallback, MAP_REVEAL_FALLBACK_MS);
+        }
         uiHandler.removeCallbacks(rendererWatch);
         rendererPingAt = 0;   // 가려져 있던 동안 보낸 질문은 세지 않는다
         uiHandler.postDelayed(rendererWatch, RENDERER_PING_MS);
@@ -533,6 +550,11 @@ public class HomeActivity extends Activity {
         transport.close();
         syncPhone();
         stoppedAtWall = System.currentTimeMillis();
+        // 다음에 앞에 올 때 웹 화면이 다시 그려지기 전에는 라이브 지도를 숨겨 둔다(revealMap 이 보인다)
+        uiHandler.removeCallbacks(mapRevealFallback);
+        mapRevealWait = true;
+        cancelMapFade();
+        mapSlot.setAlpha(0f);
         // 곡 정보·표지는 비우지 않는다: 돌아오면 onStart 의 StockMedia.REQUEST 로 순정이 지금 곡을 다시 보낸다.
         // 전엔 비웠다가 같은 곡을 다시 받아 홈 전체를 다시 그려 내비에서 돌아올 때 멈칫했다(2026-11-27 차 측정).
         super.onStop();
@@ -997,6 +1019,27 @@ public class HomeActivity extends Activity {
         syncMapContent();
     }
 
+    private void cancelMapFade() {
+        if (mapFade != null) {
+            mapFade.cancel();
+            mapFade = null;
+        }
+    }
+
+    /** 웹 화면이 그려진 뒤 숨겨 둔 라이브 지도를 같은 자리의 스냅샷 위로 페이드해 보인다. */
+    private void revealMap() {
+        uiHandler.removeCallbacks(mapRevealFallback);
+        if (!mapRevealWait) return;
+        mapRevealWait = false;
+        if (isFinishing() || isDestroyed() || mapSlot.getVisibility() != View.VISIBLE || !mapLiveVisible) return;
+        cancelMapFade();
+        mapSlot.setTranslationX(mapTranslationX);
+        mapFade = ObjectAnimator.ofFloat(mapSlot, View.ALPHA, mapSlot.getAlpha(), 1f);
+        mapFade.setDuration(160);
+        mapFade.setInterpolator(MAP_EASE_OUT);
+        mapFade.start();
+    }
+
     private void syncMapContent() {
         if (pageReady) {
             web.evaluateJavascript("window.K8Home.mapAttached(" + (mapSlot.getChildCount() != 0) + ")", null);
@@ -1239,9 +1282,10 @@ public class HomeActivity extends Activity {
 
         private void applyMapLiveVisibility() {
             if (mapSlot.getVisibility() != View.VISIBLE) return;
+            cancelMapFade();
             if (mapLiveVisible) {
                 mapSlot.setTranslationX(mapTranslationX);
-                mapSlot.setAlpha(1f);
+                mapSlot.setAlpha(mapRevealWait ? 0f : 1f);
             } else {
                 mapSlot.setAlpha(0f);
                 mapSlot.setTranslationX(-(web.getWidth() + 200f));
@@ -1257,6 +1301,13 @@ public class HomeActivity extends Activity {
                     mapLiveVisible = visible;
                     applyMapLiveVisibility();
                 }
+            });
+        }
+
+        /** 테마가 다시 앞에 와 웹 화면이 그려졌다: 숨겨 둔 라이브 지도를 보인다. */
+        @JavascriptInterface public void revealMap() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { HomeActivity.this.revealMap(); }
             });
         }
 
@@ -1628,6 +1679,10 @@ public class HomeActivity extends Activity {
                 return StockApps.openPlayer(this, "usb");
             case "source-nature":
                 return open(StockApps.NATURE) || open(StockApps.MEDIA);
+            case "source-melon":
+                return StockApps.openPlayer(this, "melon");
+            case "source-genie":
+                return StockApps.openPlayer(this, "genie");
             case "nemesis":
                 return open(new Intent(Intent.ACTION_MAIN)
                     .setClassName("com.nemesis.manager", "com.nemesis.manager.MainActivity"));

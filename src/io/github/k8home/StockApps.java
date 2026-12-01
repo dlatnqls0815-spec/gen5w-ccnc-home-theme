@@ -17,6 +17,9 @@ final class StockApps {
     static final ComponentName BLUETOOTH = component("com.daudio.av.app.btaudio.ui/.BtMusicMainActivity");
     static final ComponentName USB = component("com.daudio.av.app.usbmusic/.ui.MusicActivity");
     static final ComponentName NATURE = component("com.hkmc.av.app.naturesound/.ui.NatureSoundActivity");
+    static final ComponentName STREAMING = component("com.daudio.app.musicstreaming/.UI.MainActivity");
+    static final ComponentName MELON = component("com.daudio.app.musicstreaming/.UI.melon.MelonActivity");
+    static final ComponentName GENIE = component("com.daudio.app.musicstreaming/.UI.genie.GenieActivity");
     static final ComponentName PROJECTION = component("com.daudio.app.phoneprojection/.settings.ui.DeviceConnectionSettings");
     static final ComponentName SETTINGS = component("com.android.settings/.Settings");
     static final ComponentName VEHICLE = component("com.android.vehiclesettings/.VehicleSetting");
@@ -67,6 +70,12 @@ final class StockApps {
             case "fm":
             case "am": component = RADIO; break;
             case "nature": component = NATURE; break;
+            case "melon":
+                return open(context, MELON) || openActivity(context, MELON)
+                    || open(context, STREAMING) || open(context, MEDIA);
+            case "genie":
+                return open(context, GENIE) || openActivity(context, GENIE)
+                    || open(context, STREAMING) || open(context, MEDIA);
             default: component = MEDIA; break;
         }
         return open(context, component) || (!MEDIA.equals(component) && open(context, MEDIA));

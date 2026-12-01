@@ -141,8 +141,10 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       dur = duration > 0 ? duration : 0;
       document.getElementById('title').textContent = title || '타이틀 정보 없음';
       document.getElementById('artist').textContent = artist || '아티스트 정보 없음';
-      document.getElementById('source').textContent = source === 'usb' ? 'USB 음악' : '블루투스 오디오';
-      document.getElementById('device').textContent = source === 'usb' ? 'USB' : (device || '블루투스 기기');
+      var srcNames = { usb: 'USB 음악', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
+      var devNames = { usb: 'USB', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
+      document.getElementById('source').textContent = srcNames[source] || '블루투스 오디오';
+      document.getElementById('device').textContent = devNames[source] || device || '블루투스 기기';
       document.getElementById('toggle').innerHTML = playing ? PAUSE : PLAY;
       progress();
       refreshSheetArt();

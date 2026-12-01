@@ -2325,6 +2325,43 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .cc-sheet .ccnc-canvas { background: none; pointer-events: none; }
 .cc-sheet .ccnc-canvas > * { pointer-events: auto; }
 .cc-sheet-panel { left: 16px; top: 62px; width: 1888px; height: 658px; background: #262626; border-radius: 18px 18px 0 0; }
+/* 0.5.0-test80: 미디어 하단 5칸 꾹 누르기 피드백 & 1920 캔버스 기반 5칸 편집 팝업(Chrome 30 안전: flex/gap 미사용) */
+.bb-tab-btn.is-holding { background: rgba(47, 174, 156, .28) !important; border-radius: 999px; -webkit-transform: scale(.92); transform: scale(.92); }
+.cc-k-app-btn { left: 46px; top: 516px; width: 365px; height: 72px; border: 1px solid rgba(255, 255, 255, .18); border-radius: 10px; background: rgba(255, 255, 255, .08); color: #f0f2f4; font-size: 27px; font-weight: 500; text-align: center; line-height: 70px; padding: 0; cursor: pointer; }
+.cc-k-app-btn:active { background: rgba(47, 174, 156, .3); border-color: #2fae9c; }
+.mbe-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 65; background: rgba(0, 0, 0, .78); overflow: hidden; }
+.mbe-overlay[hidden] { display: none; }
+.mbe-overlay .ccnc-canvas { background: none; }
+.mbe-panel { left: 96px; top: 38px; width: 1728px; height: 644px; background: #16181c; border: 1px solid rgba(255, 255, 255, .14); border-radius: 18px; }
+.mbe-title { left: 148px; top: 72px; font-size: 36px; font-weight: 600; color: #f4f6f8; pointer-events: none; }
+.mbe-hint { left: 620px; top: 82px; font-size: 24px; color: #9ea5ae; pointer-events: none; }
+.mbe-reset { left: 1612px; top: 68px; width: 164px; height: 56px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 10px; background: rgba(255, 255, 255, .07); color: #dce1e7; font-size: 24px; cursor: pointer; }
+.mbe-reset:active { background: rgba(255, 255, 255, .16); }
+.mbe-slot { top: 152px; width: 304px; height: 146px; border: 2px solid rgba(255, 255, 255, .14); border-radius: 14px; background: #202329; color: #e2e6eb; padding: 0; cursor: pointer; text-align: center; }
+.mbe-slot.on { border-color: #2fae9c; background: #19312e; color: #ffffff; }
+.mbe-slot .mbe-num { position: absolute; left: 16px; top: 12px; width: 32px; height: 32px; border-radius: 16px; background: rgba(255, 255, 255, .12); color: #cfd5dc; font-size: 20px; line-height: 32px; text-align: center; }
+.mbe-slot.on .mbe-num { background: #2fae9c; color: #061614; font-weight: 700; }
+.mbe-slot svg { position: absolute; left: 122px; top: 24px; width: 60px; height: 60px; }
+.mbe-slot .mbe-lbl { position: absolute; left: 14px; right: 14px; top: 96px; font-size: 25px; color: #e8ecf0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mbe-slot.on .mbe-lbl { color: #ffffff; font-weight: 600; }
+.mbe-slot .ico-cut { stroke: #202329; }
+.mbe-slot .ico-cut-fill { fill: #202329; }
+.mbe-slot.on .ico-cut { stroke: #19312e; }
+.mbe-slot.on .ico-cut-fill { fill: #19312e; }
+.mbe-div { left: 148px; top: 322px; width: 1624px; height: 1px; background: rgba(255, 255, 255, .12); pointer-events: none; }
+.mbe-pick { width: 386px; height: 108px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 12px; background: #1e2126; color: #d8dde3; padding: 0; cursor: pointer; text-align: left; }
+.mbe-pick.used { border-color: rgba(47, 174, 156, .48); background: #1a2625; }
+.mbe-pick:active { background: rgba(47, 174, 156, .28); }
+.mbe-pick svg { position: absolute; left: 26px; top: 27px; width: 54px; height: 54px; }
+.mbe-pick .mbe-plbl { position: absolute; left: 98px; top: 34px; width: 214px; font-size: 28px; color: #eff2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mbe-pick .mbe-badge { position: absolute; right: 20px; top: 36px; width: 36px; height: 36px; border-radius: 18px; background: #1e8a79; color: #ffffff; font-size: 20px; font-weight: 600; line-height: 36px; text-align: center; }
+.mbe-pick .ico-cut { stroke: #1e2126; }
+.mbe-pick .ico-cut-fill { fill: #1e2126; }
+.mbe-pick.used .ico-cut { stroke: #1a2625; }
+.mbe-pick.used .ico-cut-fill { fill: #1a2625; }
+.mbe-cancel { left: 1380px; top: 590px; width: 184px; height: 64px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 12px; background: #262a30; color: #e2e6eb; font-size: 26px; cursor: pointer; }
+.mbe-save { left: 1584px; top: 590px; width: 188px; height: 64px; border: 0; border-radius: 12px; background: #1e8a79; color: #ffffff; font-size: 26px; font-weight: 600; cursor: pointer; }
+.mbe-save:active { background: #26a08d; }
 .cc-r-art { left: 1504px; top: 127px; width: 320px; height: 320px; border-radius: 14px; overflow: hidden; background: #efe9e3; }
 .cc-r-art > img, .cc-r-art > svg { display: block; width: 320px; height: 320px; }
 /* ccNC 블루투스·USB 음악(D-media_bluetooth_main = 목록, D-media_bluetooth_audio = 재생 상세). 흐린 앨범아트 바탕은 사용자 요청으로 뺌. */
@@ -2905,6 +2942,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     <div class="ccnc-canvas" id="ccnc-canvas"></div>
   </section>
   <div class="cc-sheet" id="cc-sheet" aria-label="재생 상세"><div class="ccnc-canvas" id="cc-sheet-canvas"></div></div>
+  <div class="mbe-overlay" id="media-bar-editor" aria-label="하단 미디어 바로가기 편집" hidden><div class="ccnc-canvas" id="media-bar-editor-canvas"></div></div>
 
   <!-- Top Quick Control Overlay Drawer (Systemoverview_quickcontrol_2.gif) -->
   <section class="qc-drawer" id="qc-drawer" aria-label="퀵 컨트롤" hidden>
@@ -2992,7 +3030,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     // Media state
     playing: true,
-    mediaSource: 'bt',     // 'nature' | 'bt' | 'fm' | 'am' | 'usb'
+    mediaSource: 'bt',     // 'nature' | 'bt' | 'fm' | 'am' | 'usb' | 'melon' | 'genie'
+    mediaShortcuts: ['bt', 'fm', 'am', 'usb', 'nature'],   // 하단 중앙 5칸 기본값(꾹 눌러 편집)
     radioBand: 'fm',       // ccNC 라디오 화면 대역: 'fm' | 'am'
     mediaView: 'list',     // 'list' (Media_btmusic_3) | 'single' (Media_btmusic_4) | 'full' (Media_btmusic_5)
     mediaTab: 'playlist',  // 'playlist' | 'library'
@@ -3001,7 +3040,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       { title: 'Synthetic Sympathy', artist: 'Who-ya Extended', album: '스마트폰 추천 · 무손실', cur: '0:35', dur: '3:44', pct: 34, palette: ['#2f5a52', '#c87d4b', '#1b3538'] },
       { title: '자연의 소리', artist: '생기 넘치는 숲', album: '기아 사운드 스케이프', cur: '1:12', dur: '5:00', pct: 24, palette: ['#2c5236', '#72ab68', '#15291c'] },
       { title: 'Night Drive in Seoul', artist: 'K8 Sound Lab', album: 'Meridian Horizon', cur: '2:04', dur: '4:15', pct: 48, palette: ['#293e5c', '#5b90c2', '#172235'] },
-      { title: 'FM 93.9', artist: '한동준의 FM POPS', album: 'CBS 음악FM', cur: 'LIVE', dur: '93.9 MHz', pct: 65, palette: ['#4e3629', '#d28a55', '#271b15'] }
+      { title: 'FM 93.9', artist: '한동준의 FM POPS', album: 'CBS 음악FM', cur: 'LIVE', dur: '93.9 MHz', pct: 65, palette: ['#4e3629', '#d28a55', '#271b15'] },
+      { title: '멜론 스트리밍', artist: '차량 순정 스트리밍', album: 'Melon', cur: '1:05', dur: '3:32', pct: 31, palette: ['#1d4d32', '#35b45e', '#112a1c'] },
+      { title: '지니 뮤직 스트리밍', artist: '차량 순정 스트리밍', album: 'genie', cur: '0:48', dur: '3:50', pct: 21, palette: ['#1b3f5e', '#2ea4dc', '#102438'] }
     ],
 
     // Phone state
@@ -3313,7 +3354,8 @@ var stockSub = '';
 
   function sourceLabel(source) {
     return {bt:'블루투스 오디오', usb:'USB 오디오', fm:'FM 라디오', am:'AM 라디오',
-      radio:'라디오', nature:'자연의 소리', carplay:'CarPlay 오디오', aa:'Android Auto 오디오'}[source] || '';
+      radio:'라디오', nature:'자연의 소리', melon:'멜론', genie:'지니 뮤직',
+      carplay:'CarPlay 오디오', aa:'Android Auto 오디오'}[source] || '';
   }
 
   // 앱 페이지(apps1~apps4)마다 독립된 상설 <section>을 유지해 전환 끝 DOM 재조립·깜빡임과 뚝 점프를 없앤다.
@@ -3402,6 +3444,7 @@ var stockSub = '';
       driverNames: state.drivers.slice(0, 2), qcOrder:qcOrder, qcHidden:qcHidden, searchRecent:searchRecent,
       homeCards: state.homeCards,
       homeThirdTile: state.homeThirdTile,
+      mediaShortcuts: state.mediaShortcuts,
       tiles: state.appTiles.map(function (item) { return item.id; }), hiddenTiles: hiddenTiles,
       widgets: state.splitWidgets.map(function (item) { return { id:item.id, enabled:item.enabled }; })
     });
@@ -3461,6 +3504,15 @@ var stockSub = '';
         for (var ht = 0; ht < state.appTiles.length; ht++) {
           if (state.appTiles[ht].id === data.homeThirdTile) { state.homeThirdTile = data.homeThirdTile; break; }
         }
+      }
+      if (Array.isArray(data.mediaShortcuts) && data.mediaShortcuts.length === 5) {
+        var validBar = ['bt', 'fm', 'am', 'usb', 'nature', 'melon', 'genie', 'youtube'];
+        var cleanBar = [];
+        for (var mb = 0; mb < data.mediaShortcuts.length; mb++) {
+          var mid = data.mediaShortcuts[mb];
+          if (typeof mid === 'string' && validBar.indexOf(mid) >= 0 && cleanBar.indexOf(mid) < 0) cleanBar.push(mid);
+        }
+        if (cleanBar.length === 5) state.mediaShortcuts = cleanBar;
       }
       var order = function (items, saved, getId) {
         if (!Array.isArray(saved)) return items;
@@ -3800,7 +3852,9 @@ var stockSub = '';
   function coverLoadingActive() {
     var tr = state.tracks[state.trackIndex] || {};
     var known = !!(tr.title && tr.title !== '미디어 정보 대기');
-    return !mediaCover && known && state.mediaSource === 'bt' && (coverSearching || !!requestedCover);
+    var src = state.mediaSource;
+    var okSrc = src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie' || src === 'carplay' || src === 'aa';
+    return !mediaCover && known && okSrc && (coverSearching || !!requestedCover);
   }
   function syncCoverSkel() {
     var on = coverLoadingActive();
@@ -5074,6 +5128,11 @@ var stockSub = '';
       if (what === 'mdetail') openSheet(); else closeSheet();
       return;
     }
+    if (what === 'open-streaming-app') {
+      if (state.mediaSource === 'melon' || state.mediaSource === 'genie') host('source-' + state.mediaSource);
+      else host('media-player');
+      return;
+    }
     var band = state.radioBand === 'am' ? 'am' : 'fm';
     if (what === 'prev' || what === 'next' || what === 'toggle') {
       cancelNatureStep();
@@ -5144,7 +5203,9 @@ var stockSub = '';
      답은 K8Home.lyricsChanged 로 온다. 줄 고르기는 마지막 재생 위치 + 그 뒤 흐른 시간. */
   var lyricsKey = '', lyricsState = '', lyricsLines = [], lyricsPlain = [], mediaPos = 0, mediaPosAt = 0, lyricsShown = -2;
   function requestLyrics(title, artist, duration) {
-    if ((state.mediaSource !== 'bt' && state.mediaSource !== 'usb') || !title || title === '미디어 정보 대기') return;
+    var src = state.mediaSource;
+    if ((src !== 'bt' && src !== 'usb' && src !== 'melon' && src !== 'genie') || !title || title === '미디어 정보 대기') return;
+    if (!artist && (title === '블루투스 오디오' || title === 'USB 음악' || title === '멜론' || title === '지니 뮤직')) return;
     var key = title + '\n' + artist;
     if (key === lyricsKey) return;
     lyricsKey = key; lyricsState = 'wait'; lyricsLines = []; lyricsPlain = [];   // test60: 고른 탭(가사)은 곡이 바뀌어도 그대로
@@ -5216,11 +5277,22 @@ var stockSub = '';
     return list.map(function (b, i) { return ccButton(528 + i * 163, 417, 'data-cc="' + b[0] + '"', b[1], b[2]); }).join('');
   }
 
+  function musicDeviceLabel() {
+    var src = state.mediaSource;
+    if (src === 'usb') return 'USB';
+    if (src === 'melon') return '멜론';
+    if (src === 'genie') return '지니 뮤직';
+    if (src === 'carplay') return 'CarPlay';
+    if (src === 'aa') return 'Android Auto';
+    return phoneData.audio.join(', ') || '블루투스 기기';
+  }
+
   var sheetOpen = false, lastSheetHtml = '';
   function musicSheetHtml() {
     var tr = state.tracks[state.trackIndex] || {};
     var known = tr.title && tr.title !== '미디어 정보 대기';
-    var dev = state.mediaSource === 'usb' ? 'USB' : (phoneData.audio.join(', ') || '블루투스 기기');
+    var dev = musicDeviceLabel();
+    var isStream = state.mediaSource === 'melon' || state.mediaSource === 'genie';
     return '<span class="ccnc-pos cc-sheet-panel"></span>' +
       ccBack(sourceLabel(state.mediaSource) || '블루투스 오디오') +
       '<span class="ccnc-pos ccnc-txt cc-d-dev">' + escapeText(dev) + '</span>' +
@@ -5230,7 +5302,7 @@ var stockSub = '';
       ccButton(175, 446, 'data-cc="prev"', CC_ICONS.prev, '이전') +
       ccButton(338, 446, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
       ccButton(496, 446, 'data-cc="next"', CC_ICONS.next, '다음') +
-      ccButton(1184, 446, 'data-cc="mlist"', CC_ICONS.list, '재생 목록') +
+      ccButton(1184, 446, 'data-cc="' + (isStream ? 'open-streaming-app' : 'mlist') + '"', CC_ICONS.list, isStream ? (dev + ' 앱 열기') : '재생 목록') +
       '<span class="ccnc-pos cc-line"><span style="width:' + (tr.pct > 0 ? Math.round(tr.pct * 10.85) : 0) + 'px"></span></span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:175px">' + escapeText(tr.cur && tr.cur !== '—' ? tr.cur : '') + '</span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:1160px;width:100px;text-align:right">' + escapeText(tr.dur && tr.dur !== '—' ? tr.dur : '') + '</span>' +
@@ -5256,6 +5328,12 @@ var stockSub = '';
       b.addEventListener('click', function () {
         var what = b.getAttribute('data-cc');
         if (what === 'mlist') { closeSheet(); return; }
+        if (what === 'open-streaming-app') {
+          closeSheet();
+          if (state.mediaSource === 'melon' || state.mediaSource === 'genie') host('source-' + state.mediaSource);
+          else host('media-player');
+          return;
+        }
         if (livePreview) { host('media-' + what); if (what !== 'toggle') state.playing = true; }
         else if (what === 'toggle') state.playing = !state.playing;
         renderSheet();
@@ -5275,7 +5353,8 @@ var stockSub = '';
   function renderCcncMusic() {
     var tr = state.tracks[state.trackIndex] || {};
     var known = tr.title && tr.title !== '미디어 정보 대기';
-    var dev = state.mediaSource === 'usb' ? 'USB' : (phoneData.audio.join(', ') || '블루투스 기기');
+    var dev = musicDeviceLabel();
+    var isStream = state.mediaSource === 'melon' || state.mediaSource === 'genie';
     var h = '';
     var showLyrics = state.musicTab ? state.musicTab === 'lyrics' : lyricsState === 'ok';
     h += ccTabs('재생 목록', '가사', showLyrics, 'tab-list', 'tab-lyrics');
@@ -5288,6 +5367,9 @@ var stockSub = '';
       center: showLyrics ? '<div class="ccnc-pos cc-m-list cc-lyr' + (lyricsLines.length ? '' : ' plain') + '">' + lyricsPanel() + '</div>' : '',
       art: musicArt(), artAttr: ' data-cc="mdetail" aria-label="재생 화면"'
     });
+    if (isStream) {
+      h += '<button type="button" class="ccnc-pos cc-k-app-btn" data-cc="open-streaming-app">' + escapeText(dev + ' 앱 열기 ›') + '</button>';
+    }
     return h;
   }
 
@@ -7348,6 +7430,7 @@ var stockSub = '';
     drawAlbumArt(document.getElementById('bb-thumb-canvas'));
 
     if (state.page === 'navi') {
+      slot.k8LastMediaTabs = '';
       if (state.dest) {
         var d = DESTINATIONS[state.dest];
         var distance = d.dist.split(' ');
@@ -7392,46 +7475,24 @@ var stockSub = '';
       }
     } else if (state.page === 'media' || state.page === 'radio' || state.page === 'nature' || state.page === 'music') {
       // Media_btmusic_3.png 5 monochrome SVG media source tabs (ccNC 라디오 화면 하단 가운데도 같은 탭)
-      // ccNC 순서(D-media_fmradio_channel): 맨 앞 칸 | FM AM USB 자연의 소리(잎). 맨 앞은 블루투스.
-      var sources = [
-        { id: 'bt',     trackIdx: 0, svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M10.5 2.5a6.5 6.5 0 0 1 6.5 6.5v5.4a6.5 6.5 0 0 1-13 0V9a6.5 6.5 0 0 1 6.5-6.5z"/><path class="ico-cut" d="m7.6 8.4 5.6 5.4-2.7 2.6V5.6l2.7 2.6-5.6 5.4"/><path d="M19 13.5v5.7a1.6 1.6 0 1 1-1.1-1.5M19 13.5l2.2 1.2" style="fill:none;stroke:currentColor;stroke-width:1.5"/></svg>' },
-        { id: 'fm',     trackIdx: 3, svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M3 8.5h18v11.5H3z"/><path d="M6.5 7.8 17 4.2l.4 1.1L8.6 8.4z"/><text class="ico-cut-fill" x="6.6" y="17.6" font-size="7" font-weight="bold">FM</text></svg>' },
-        { id: 'am',     trackIdx: 3, svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M3 8.5h18v11.5H3z"/><path d="M6.5 7.8 17 4.2l.4 1.1L8.6 8.4z"/><text class="ico-cut-fill" x="6.3" y="17.6" font-size="7" font-weight="bold">AM</text></svg>' },
-        { id: 'usb',    trackIdx: 2, svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M8.5 2.5h7v4.2h-7z"/><path d="M6 7.5h12V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20z"/><path class="ico-cut-fill" d="M13.6 10.5v5.4a1.8 1.8 0 1 1-1.1-1.7v-3.7z"/><path class="ico-cut" d="M10.4 4.2v1M13.6 4.2v1"/></svg>' },
-        { id: 'nature', trackIdx: 1, svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M20.5 3.5C11 3.5 4.5 8 4.5 15c0 1.6.4 3 1 4.2l-2 1.8 1.1 1.1 2-1.9c1.2.7 2.6 1 4.2 1 6.6 0 9.7-7 9.7-17.7z"/><path class="ico-cut" d="M7 19c3-4.5 6.5-8 10-10.5"/></svg>' }
-      ];
-      // 지금 탭: 라디오 화면은 고른 대역, 자연의 소리 화면은 자연의 소리, 미디어 화면은 나오는 소스.
+      // 기본 5칸은 블루투스 | FM AM USB 자연의 소리(bar_guard 기준 유지), 하단 꾹 누름으로 8개 중 5칸 자유 편집.
+      ensureMediaBarDelegate(slot);
       var current = state.page === 'radio' ? (state.radioBand === 'am' ? 'am' : 'fm') : state.page === 'nature' ? 'nature' : state.mediaSource;
+      var ids = Array.isArray(state.mediaShortcuts) && state.mediaShortcuts.length === 5 ? state.mediaShortcuts : DEFAULT_MEDIA_BAR;
       var shtml = '<div class="bb-icon-tabs" role="tablist">';
-      sources.forEach(function (s) {
-        var label = {nature:'자연의 소리',bt:'블루투스',fm:'FM',am:'AM',usb:'USB'}[s.id];
-        shtml += '<button type="button" class="bb-tab-btn" data-msrc="' + s.id + '" data-tidx="' + s.trackIdx + '" aria-label="' + label + '" aria-selected="' + (current === s.id) + '">' + s.svg + '<span class="tab-name">' + label + '</span></button>';
-      });
+      for (var mi = 0; mi < ids.length; mi++) {
+        var s = MEDIA_SRC_MAP[ids[mi]] || MEDIA_SRC_MAP[DEFAULT_MEDIA_BAR[mi]];
+        var sel = s.kind === 'link' ? false : (current === s.id);
+        shtml += '<button type="button" class="bb-tab-btn" data-msrc="' + s.id + '" data-tidx="' + s.trackIdx + '" aria-label="' + s.label + '" aria-selected="' + sel + '">' + s.svg + '<span class="tab-name">' + s.label + '</span></button>';
+      }
       shtml += '</div>';
-      slot.innerHTML = shtml;
-      Array.prototype.forEach.call(slot.querySelectorAll('[data-msrc]'), function (b) {
-        b.addEventListener('click', function () {
-          var id = b.getAttribute('data-msrc');
-          var prevSource = state.mediaSource;
-          cancelNatureStep();
-          /* 0.5.0-test55: 네이티브 소스 전환은 백그라운드 워커에서 즉시 실행하므로 50ms 대기 없이 바로 요청한다. */
-          if (inVehicle) host('source-direct-' + id);
-          state.mediaSource = id;   // 누른 탭을 바로 강조(차에서는 순정 방송이 오면 실제 소스로 맞춰짐)
-          if (livePreview && prevSource !== id && (id === 'bt' || id === 'usb') && state.tracks[state.trackIndex]) {
-            state.tracks[state.trackIndex].title = id === 'bt' ? '블루투스 오디오' : 'USB 음악';
-            state.tracks[state.trackIndex].artist = '';
-          }
-          if (!livePreview) {
-            state.trackIndex = parseInt(b.getAttribute('data-tidx'), 10);
-            state.playing = true;
-          }
-          if (id === 'fm' || id === 'am') { state.radioBand = id; state.radioView = id; scheduleRadioRefresh(); }
-          var target = id === 'fm' || id === 'am' ? 'radio' : id === 'nature' ? 'nature' : 'music';
-          if (state.page !== target) navigateTo(target);
-          else { updateAllStatuses(); renderBottomBar(); if (target === 'music') renderCcncScreen(); }
-        });
-      });
+      // 1초마다 오는 위치 방송 때 HTML 이 같으면 DOM 을 갈아 끼우지 않아 꾹 누르기(롱프레스)가 끊기지 않는다.
+      if (slot.k8LastMediaTabs !== shtml) {
+        slot.innerHTML = shtml;
+        slot.k8LastMediaTabs = shtml;
+      }
     } else if (state.page === 'phone') {
+      slot.k8LastMediaTabs = '';
       // Phone_callhistory_3.png 5 monochrome SVG phone tabs
       var ptabs = [
         { id: 'history',  svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M6.6 3.2 9.9 7.6 8 10a12.6 12.6 0 0 0 6 6l2.4-1.9 4.4 3.3-1.6 2.6c-.5.7-1.3 1-2.1.9C10.6 20.1 3.9 13.4 3.1 6.9c-.1-.8.2-1.6.9-2.1z"/><path d="M13.5 5.2h7.5m-2.2-2.2 2.2 2.2-2.2 2.2M21 10.2h-7.5m2.2-2.2-2.2 2.2 2.2 2.2" style="fill:none;stroke:currentColor;stroke-width:1.5"/></svg>' },
@@ -7455,10 +7516,270 @@ var stockSub = '';
         });
       });
     } else {
+      slot.k8LastMediaTabs = '';
       slot.innerHTML = '';
     }
     // ccNC: only the two corner blocks float; the middle shows the page behind (D-settings_theme_widget.png).
     document.getElementById('detail-bottom-bar').classList.toggle('no-center', !slot.firstChild);
+  }
+
+  /* 0.5.0-test80: 하단 미디어 바로가기 8종 카탈로그 + 꾹 누르기(550ms) 5칸 편집기 */
+  var DEFAULT_MEDIA_BAR = ['bt', 'fm', 'am', 'usb', 'nature'];
+  var MEDIA_SRC_LIST = [
+    { id: 'bt',      label: '블루투스',     trackIdx: 0, kind: 'source',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M10.5 2.5a6.5 6.5 0 0 1 6.5 6.5v5.4a6.5 6.5 0 0 1-13 0V9a6.5 6.5 0 0 1 6.5-6.5z"/><path class="ico-cut" d="m7.6 8.4 5.6 5.4-2.7 2.6V5.6l2.7 2.6-5.6 5.4"/><path d="M19 13.5v5.7a1.6 1.6 0 1 1-1.1-1.5M19 13.5l2.2 1.2" style="fill:none;stroke:currentColor;stroke-width:1.5"/></svg>' },
+    { id: 'fm',      label: 'FM',           trackIdx: 3, kind: 'source',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M3 8.5h18v11.5H3z"/><path d="M6.5 7.8 17 4.2l.4 1.1L8.6 8.4z"/><text class="ico-cut-fill" x="6.6" y="17.6" font-size="7" font-weight="bold">FM</text></svg>' },
+    { id: 'am',      label: 'AM',           trackIdx: 3, kind: 'source',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M3 8.5h18v11.5H3z"/><path d="M6.5 7.8 17 4.2l.4 1.1L8.6 8.4z"/><text class="ico-cut-fill" x="6.3" y="17.6" font-size="7" font-weight="bold">AM</text></svg>' },
+    { id: 'usb',     label: 'USB',          trackIdx: 2, kind: 'source',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M8.5 2.5h7v4.2h-7z"/><path d="M6 7.5h12V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20z"/><path class="ico-cut-fill" d="M13.6 10.5v5.4a1.8 1.8 0 1 1-1.1-1.7v-3.7z"/><path class="ico-cut" d="M10.4 4.2v1M13.6 4.2v1"/></svg>' },
+    { id: 'nature',  label: '자연의 소리',   trackIdx: 1, kind: 'source',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M20.5 3.5C11 3.5 4.5 8 4.5 15c0 1.6.4 3 1 4.2l-2 1.8 1.1 1.1 2-1.9c1.2.7 2.6 1 4.2 1 6.6 0 9.7-7 9.7-17.7z"/><path class="ico-cut" d="M7 19c3-4.5 6.5-8 10-10.5"/></svg>' },
+    { id: 'melon',   label: '멜론',         trackIdx: 4, kind: 'source',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><circle cx="10.2" cy="14" r="6.4"/><circle class="ico-cut-fill" cx="10.2" cy="14" r="2.7"/><circle cx="17.6" cy="6.6" r="2.6"/></svg>' },
+    { id: 'genie',   label: '지니 뮤직',     trackIdx: 5, kind: 'source',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5h-8.5v3.2h4.9a5.2 5.2 0 1 1-1.5-6.9l2.4-2.3A8.4 8.4 0 0 0 12 3.5z"/></svg>' },
+    { id: 'youtube', label: '유튜브',       trackIdx: 0, kind: 'link',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><rect x="2.4" y="5.6" width="19.2" height="12.8" rx="3.4"/><path class="ico-cut-fill" d="M10.2 9.2l5.4 2.8-5.4 2.8z"/></svg>' }
+  ];
+  var MEDIA_SRC_MAP = {};
+  for (var msi = 0; msi < MEDIA_SRC_LIST.length; msi++) MEDIA_SRC_MAP[MEDIA_SRC_LIST[msi].id] = MEDIA_SRC_LIST[msi];
+
+  var mediaBarEditorOpen = false;
+  var mediaBarDraft = null;
+  var mediaBarSelectedSlot = 0;
+  var mediaBarIdleTimer = 0;
+  var srcHoldTimer = 0;
+  var srcHoldVisualTimer = 0;
+  var srcHoldBtn = null;
+  var srcHoldStart = null;
+  var srcHoldUntil = 0;
+  var srcLastTouchAt = 0;
+
+  function clearMediaBarHold() {
+    if (srcHoldTimer) { window.clearTimeout(srcHoldTimer); srcHoldTimer = 0; }
+    if (srcHoldVisualTimer) { window.clearTimeout(srcHoldVisualTimer); srcHoldVisualTimer = 0; }
+    if (srcHoldBtn) { srcHoldBtn.classList.remove('is-holding'); srcHoldBtn = null; }
+    srcHoldStart = null;
+  }
+
+  function resetMediaBarIdle() {
+    if (mediaBarIdleTimer) window.clearTimeout(mediaBarIdleTimer);
+    if (!mediaBarEditorOpen) return;
+    mediaBarIdleTimer = window.setTimeout(closeMediaBarEditor, 20000);
+  }
+
+  function openMediaBarEditor(slotIdx) {
+    if (sheetOpen) closeSheet();
+    var base = Array.isArray(state.mediaShortcuts) && state.mediaShortcuts.length === 5 ? state.mediaShortcuts : DEFAULT_MEDIA_BAR;
+    mediaBarDraft = base.slice();
+    mediaBarSelectedSlot = typeof slotIdx === 'number' && slotIdx >= 0 && slotIdx < 5 ? slotIdx : 0;
+    mediaBarEditorOpen = true;
+    var overlay = document.getElementById('media-bar-editor');
+    if (overlay) overlay.hidden = false;
+    renderMediaBarEditor();
+    resetMediaBarIdle();
+  }
+
+  function closeMediaBarEditor() {
+    mediaBarEditorOpen = false;
+    mediaBarDraft = null;
+    if (mediaBarIdleTimer) { window.clearTimeout(mediaBarIdleTimer); mediaBarIdleTimer = 0; }
+    var overlay = document.getElementById('media-bar-editor');
+    if (overlay) overlay.hidden = true;
+  }
+
+  function renderMediaBarEditor() {
+    var canvas = document.getElementById('media-bar-editor-canvas');
+    if (!mediaBarEditorOpen || !mediaBarDraft || !canvas) return;
+    var h = '<span class="ccnc-pos mbe-panel"></span>' +
+      '<span class="ccnc-pos ccnc-txt mbe-title">하단 미디어 바로가기 편집</span>' +
+      '<span class="ccnc-pos ccnc-txt mbe-hint">바꿀 자리를 고른 뒤 아래에서 항목을 누르세요</span>' +
+      '<button type="button" class="ccnc-pos mbe-reset" data-mbe-act="reset">기본값</button>';
+    for (var i = 0; i < 5; i++) {
+      var item = MEDIA_SRC_MAP[mediaBarDraft[i]] || MEDIA_SRC_MAP[DEFAULT_MEDIA_BAR[i]];
+      var left = 148 + i * 330;
+      h += '<button type="button" class="ccnc-pos mbe-slot' + (i === mediaBarSelectedSlot ? ' on' : '') + '" style="left:' + left + 'px" data-mbe-slot="' + i + '">' +
+        '<span class="mbe-num">' + (i + 1) + '</span>' + item.svg +
+        '<span class="mbe-lbl">' + escapeText(item.label) + (item.kind === 'link' ? ' ↗' : '') + '</span></button>';
+    }
+    h += '<span class="ccnc-pos mbe-div"></span>';
+    for (var j = 0; j < MEDIA_SRC_LIST.length; j++) {
+      var src = MEDIA_SRC_LIST[j];
+      var col = j % 4;
+      var row = Math.floor(j / 4);
+      var pLeft = 148 + col * 412;
+      var pTop = 348 + row * 124;
+      var assigned = mediaBarDraft.indexOf(src.id);
+      h += '<button type="button" class="ccnc-pos mbe-pick' + (assigned >= 0 ? ' used' : '') + '" style="left:' + pLeft + 'px;top:' + pTop + 'px" data-mbe-pick="' + src.id + '">' +
+        src.svg + '<span class="mbe-plbl">' + escapeText(src.label) + (src.kind === 'link' ? ' ↗' : '') + '</span>' +
+        (assigned >= 0 ? '<span class="mbe-badge">' + (assigned + 1) + '</span>' : '') + '</button>';
+    }
+    h += '<button type="button" class="ccnc-pos mbe-cancel" data-mbe-act="cancel">취소</button>' +
+      '<button type="button" class="ccnc-pos mbe-save" data-mbe-act="save">완료</button>';
+    canvas.innerHTML = h;
+    var sc = (shell.clientWidth || 1920) / 1920;
+    canvas.style.webkitTransform = canvas.style.transform = 'scale(' + sc + ')';
+  }
+
+  (function bindMediaBarEditorEvents() {
+    var overlay = document.getElementById('media-bar-editor');
+    if (!overlay) return;
+    overlay.addEventListener('click', function (ev) {
+      if (!mediaBarEditorOpen || !mediaBarDraft) return;
+      resetMediaBarIdle();
+      var el = ev.target;
+      while (el && el !== overlay && el.nodeType === 1) {
+        if (el.hasAttribute('data-mbe-slot')) {
+          mediaBarSelectedSlot = parseInt(el.getAttribute('data-mbe-slot'), 10) || 0;
+          renderMediaBarEditor();
+          return;
+        }
+        if (el.hasAttribute('data-mbe-pick')) {
+          var pid = el.getAttribute('data-mbe-pick');
+          if (MEDIA_SRC_MAP[pid]) {
+            var existing = mediaBarDraft.indexOf(pid);
+            if (existing >= 0 && existing !== mediaBarSelectedSlot) {
+              var prev = mediaBarDraft[mediaBarSelectedSlot];
+              mediaBarDraft[mediaBarSelectedSlot] = pid;
+              mediaBarDraft[existing] = prev;
+            } else {
+              mediaBarDraft[mediaBarSelectedSlot] = pid;
+            }
+            mediaBarSelectedSlot = (mediaBarSelectedSlot + 1) % 5;
+            renderMediaBarEditor();
+          }
+          return;
+        }
+        if (el.hasAttribute('data-mbe-act')) {
+          var act = el.getAttribute('data-mbe-act');
+          if (act === 'reset') {
+            mediaBarDraft = DEFAULT_MEDIA_BAR.slice();
+            renderMediaBarEditor();
+          } else if (act === 'cancel') {
+            closeMediaBarEditor();
+          } else if (act === 'save') {
+            state.mediaShortcuts = mediaBarDraft.slice();
+            saveDisplay();
+            closeMediaBarEditor();
+            var cSlot = document.getElementById('bb-center-slot');
+            if (cSlot) cSlot.k8LastMediaTabs = '';
+            renderBottomBar();
+          }
+          return;
+        }
+        if (el.classList && el.classList.contains('mbe-panel')) return;
+        el = el.parentNode;
+      }
+      closeMediaBarEditor();
+    });
+  })();
+
+  function findMediaTabButton(node, root) {
+    for (; node && node !== root && node.nodeType === 1; node = node.parentNode) {
+      if (node.hasAttribute && node.hasAttribute('data-msrc')) return node;
+    }
+    return null;
+  }
+
+  function mediaTabSlotIndex(btn) {
+    if (!btn || !btn.parentNode) return 0;
+    var kids = btn.parentNode.querySelectorAll('[data-msrc]');
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i] === btn) return i;
+    }
+    return 0;
+  }
+
+  function isMediaBarPage() {
+    return state.page === 'media' || state.page === 'radio' || state.page === 'nature' || state.page === 'music';
+  }
+
+  function startMediaBarHold(btn, x, y) {
+    clearMediaBarHold();
+    if (!btn || !isMediaBarPage()) return;
+    srcHoldBtn = btn;
+    srcHoldStart = { x: x, y: y, idx: mediaTabSlotIndex(btn) };
+    srcHoldVisualTimer = window.setTimeout(function () {
+      srcHoldVisualTimer = 0;
+      if (srcHoldBtn === btn) btn.classList.add('is-holding');
+    }, 120);
+    srcHoldTimer = window.setTimeout(function () {
+      srcHoldTimer = 0;
+      var slotIdx = srcHoldStart ? srcHoldStart.idx : 0;
+      clearMediaBarHold();
+      srcHoldUntil = Date.now() + 800;
+      openMediaBarEditor(slotIdx);
+    }, 550);
+  }
+
+  function ensureMediaBarDelegate(slot) {
+    if (!slot || slot.k8MediaBound) return;
+    slot.k8MediaBound = true;
+    slot.addEventListener('touchstart', function (ev) {
+      srcLastTouchAt = Date.now();
+      if (!isMediaBarPage() || !ev.touches || ev.touches.length !== 1) { clearMediaBarHold(); return; }
+      var btn = findMediaTabButton(ev.target, slot);
+      if (btn) startMediaBarHold(btn, ev.touches[0].clientX, ev.touches[0].clientY);
+    });
+    slot.addEventListener('touchmove', function (ev) {
+      if (!srcHoldStart || !ev.touches || ev.touches.length !== 1) { clearMediaBarHold(); return; }
+      var dx = ev.touches[0].clientX - srcHoldStart.x;
+      var dy = ev.touches[0].clientY - srcHoldStart.y;
+      if (Math.abs(dx) > 16 || Math.abs(dy) > 16) clearMediaBarHold();
+    });
+    slot.addEventListener('touchend', clearMediaBarHold);
+    slot.addEventListener('touchcancel', clearMediaBarHold);
+    slot.addEventListener('mousedown', function (ev) {
+      if (Date.now() - srcLastTouchAt < 800 || ev.button !== 0) return;
+      var btn = findMediaTabButton(ev.target, slot);
+      if (btn) startMediaBarHold(btn, ev.clientX, ev.clientY);
+    });
+    slot.addEventListener('mousemove', function (ev) {
+      if (!srcHoldStart) return;
+      if (Math.abs(ev.clientX - srcHoldStart.x) > 16 || Math.abs(ev.clientY - srcHoldStart.y) > 16) clearMediaBarHold();
+    });
+    slot.addEventListener('mouseup', clearMediaBarHold);
+    slot.addEventListener('mouseleave', clearMediaBarHold);
+    slot.addEventListener('click', function (ev) {
+      if (Date.now() < srcHoldUntil) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return;
+      }
+      var b = findMediaTabButton(ev.target, slot);
+      if (!b || !isMediaBarPage()) return;
+      var id = b.getAttribute('data-msrc');
+      if (id === 'youtube') {
+        host('nemesis-youtube');
+        return;
+      }
+      var prevSource = state.mediaSource;
+      cancelNatureStep();
+      /* 0.5.0-test55: 네이티브 소스 전환은 백그라운드 워커에서 즉시 실행하므로 50ms 대기 없이 바로 요청한다. */
+      if (inVehicle) host('source-direct-' + id);
+      state.mediaSource = id;   // 누른 탭을 바로 강조(차에서는 순정 방송이 오면 실제 소스로 맞춰짐)
+      if (livePreview && prevSource !== id && (id === 'bt' || id === 'usb' || id === 'melon' || id === 'genie') && state.tracks[state.trackIndex]) {
+        state.tracks[state.trackIndex].title = id === 'bt' ? '블루투스 오디오' : id === 'usb' ? 'USB 음악' : id === 'melon' ? '멜론' : '지니 뮤직';
+        state.tracks[state.trackIndex].artist = '';
+        state.tracks[state.trackIndex].album = '';
+      }
+      if (!livePreview) {
+        state.trackIndex = parseInt(b.getAttribute('data-tidx'), 10);
+        state.playing = true;
+      }
+      if (id === 'fm' || id === 'am') { state.radioBand = id; state.radioView = id; scheduleRadioRefresh(); }
+      var target = id === 'fm' || id === 'am' ? 'radio' : id === 'nature' ? 'nature' : 'music';
+      if (state.page !== target) navigateTo(target);
+      else {
+        if (target === 'music') {
+          var hEl = document.getElementById('detail-heading-text');
+          if (hEl) hEl.textContent = sourceLabel(state.mediaSource) || '블루투스 오디오';
+        }
+        updateAllStatuses(); renderBottomBar(); if (target === 'music') renderCcncScreen();
+      }
+    });
   }
 
   /* Synchronize Home cards, Top bar, Detail stages & Native bridge */
@@ -7602,6 +7923,8 @@ var stockSub = '';
   }
 
   function showPage(next) {
+    clearMediaBarHold();
+    if (mediaBarEditorOpen) closeMediaBarEditor();
     var fromCommittedSlide = !!(slide && slide.committing);
     clearPageSlide();
     finishViewAnim(true);
@@ -7702,7 +8025,7 @@ var stockSub = '';
       nature: '자연의 소리',
       weather: '날씨',
       hybrid: '하이브리드',
-      music: sourceLabel(state.mediaSource === 'usb' ? 'usb' : 'bt') || '블루투스 오디오'
+      music: sourceLabel(state.mediaSource) || '블루투스 오디오'
     };
     if (titles[next]) {
       document.getElementById('detail-heading-text').textContent = titles[next];
@@ -7884,6 +8207,15 @@ var stockSub = '';
     if (window.K8Host && window.K8Host.setMapLiveVisible) {
       window.K8Host.setMapLiveVisible(visible);
     }
+  }
+
+  // 테마가 다시 앞에 옴: 이 페이지(카드·지도 스냅샷)가 실제로 그려진 뒤에 네이티브 라이브 지도를 보이게 한다.
+  // 전엔 라이브 지도가 웹 화면보다 먼저 비쳐 지도만 따로 켜진 뒤 홈이 나타났다(2026-12-01).
+  function requestMapReveal() {
+    if (!window.K8Host || !window.K8Host.revealMap) return;
+    var reveal = function () { window.setTimeout(function () { window.K8Host.revealMap(); }, 16); };
+    if (!window.requestAnimationFrame) { window.setTimeout(reveal, 32); return; }
+    window.requestAnimationFrame(function () { window.requestAnimationFrame(reveal); });
   }
 
   function requestMapSnapshot() {
@@ -8088,6 +8420,7 @@ var stockSub = '';
       if (typeof updateAllStatuses === 'function') updateAllStatuses();
     },
     openHome: function () {
+      if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();
       if (qcDraft) closeQuickEditor();
       document.getElementById('qc-drawer').hidden = true;
@@ -8097,6 +8430,7 @@ var stockSub = '';
     // 내비 시트의 ≡: 홈을 거치지 않고(같은 틱이라 홈은 안 그려짐) 지금 소스의 ccNC 재생 화면으로 한 번에. 뒤로는 홈.
     openMedia: function () {
       // 홈을 먼저 열면(showPage('home')) 지도·카드까지 켜졌다가 넘어가 두 번 보였다: 서랍만 닫고 바로 간다.
+      if (mediaBarEditorOpen) closeMediaBarEditor();
       if (qcDraft) closeQuickEditor();
       document.getElementById('qc-drawer').hidden = true;
       navigateTo('media');
@@ -8104,6 +8438,7 @@ var stockSub = '';
       state.history.push('home');
     },
     back: function () {
+      if (mediaBarEditorOpen) { closeMediaBarEditor(); return; }
       if (sheetOpen) { closeSheet(); return; }
       if (state.reordering) { setReordering(false); return; }   // 재배치 단추를 없애 뒤로 키로 끝낸다
       if (!document.getElementById('qc-drawer').hidden) {
@@ -8323,10 +8658,12 @@ var stockSub = '';
       bgResetTimer = window.setTimeout(function () { wasBackgrounded = false; }, 120);
       if (slide && !slide.committing) clearPageSlide();   // 넘기다 다른 화면으로 가면 넘김 끝 처리가 안 와 표지 그리기가 밀렸다
       if (gesture) cancelGesture();   // 누르자마자 내비·플레이어로 가면 손 뗌이 안 와 '누르는 중'이 남아 표지·곡 정보 그리기가 계속 미뤄졌다
+      clearMediaBarHold();
       Array.prototype.forEach.call(document.querySelectorAll('.circle-btn.holding'), function (b) { b.classList.remove('holding'); });
       // 가려진 동안 지도 로딩 8초가 다 지나 버렸으면, 돌아와 다시 붙는 동안 새로 센다(검토 2026-11-30)
       if (!liveMapReady && mapLoading !== 'idle') { stopMapLoading(); if (mapAlive && state.page === 'home') startMapLoading(); }
       if (splitMapShown && !splitMapReady) renderSplitLoading(true, true);
+      requestMapReveal();
     },
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
       if (!livePreview) return;
@@ -8334,8 +8671,8 @@ var stockSub = '';
       state.playing = playing === true;
       state.mediaSource = source || '';
       mediaSettings = settings || '';
-      if (state.page === 'media') document.getElementById('detail-heading-text').textContent =
-        sourceLabel(state.mediaSource) || '미디어';
+      if (state.page === 'media' || state.page === 'music') document.getElementById('detail-heading-text').textContent =
+        sourceLabel(state.mediaSource) || (state.page === 'music' ? '블루투스 오디오' : '미디어');
       var track = state.tracks[0];
       track.title = title || '미디어 정보 대기';
       track.artist = artist || '';
@@ -9136,6 +9473,7 @@ var stockSub = '';
     window.K8Home.back();
   });
   document.getElementById('bb-home-btn').addEventListener('click', function () {
+    if (mediaBarEditorOpen) closeMediaBarEditor();
     if (sheetOpen) closeSheet();
     state.history.length = 0;
     showPage('home');
@@ -9880,8 +10218,10 @@ var stockSub = '';
     } else {
       window.clearTimeout(bgResetTimer);
       bgResetTimer = window.setTimeout(function () { wasBackgrounded = false; }, 120);
+      requestMapReveal();
     }
   });
+  requestMapReveal();   // 처음 켜질 때도 페이지가 그려진 뒤에
   document.addEventListener('click', function (ev) {
     if (!suppressClick || !ev.detail) return;
     suppressClick = false;
@@ -9922,6 +10262,8 @@ var stockSub = '';
     layoutHomeCards();
     drawWallpaper();
     fitCcncCanvas();
+    if (sheetOpen) { lastSheetHtml = ''; renderSheet(); }
+    if (mediaBarEditorOpen) renderMediaBarEditor();
     updateAllStatuses();
   });
 

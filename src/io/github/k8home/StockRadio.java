@@ -50,7 +50,7 @@ final class StockRadio {
     private static Method changeModeMethod;
     private static Method getCurrentModeMethod;
     private static boolean modeReflectionLoaded;
-    private static int sourceSwitchSeq;
+    private static final java.util.concurrent.atomic.AtomicInteger sourceSwitchSeq = new java.util.concurrent.atomic.AtomicInteger();
 
     private final Context app;
     private Map<String, String> logoNames;
@@ -172,6 +172,7 @@ final class StockRadio {
     static boolean changeSource(Context context, final String source) {
         final Context appCtx = context.getApplicationContext();
         if ("fm".equals(source) || "am".equals(source)) {
+            sourceSwitchSeq.incrementAndGet();   // 대기 중인 이전 BT/스트리밍 폴백이 라디오 전환을 덮지 않게 무효화
             // ModeManager.changeMode 는 FM1_SHORTCUT(EXTRA_RUNNING_STATE=1)을 보내 순정 라디오 화면이 앞으로 뜬다.
             // 순정 라디오의 VIT_NOTI_AV_MODE_CHANGE(Value2=0, DealerMode=1)는 화면을 띄우지 않고 소리만 바꾼다.
             Intent intent = new Intent(MODE_CHANGE).setPackage(PACKAGE)
@@ -195,9 +196,11 @@ final class StockRadio {
             case "bt": mode = 0x36; break;
             case "usb": mode = 0x21; break;
             case "nature": mode = 0x81; break;
+            case "genie": mode = 0x83; break;
+            case "melon": mode = 0x84; break;
             default: return false;
         }
-        final int seq = ++sourceSwitchSeq;
+        final int seq = sourceSwitchSeq.incrementAndGet();
         try {
             appCtx.sendBroadcast(MediaKeys.homePageZero());
         } catch (RuntimeException ignored) { }
@@ -219,7 +222,7 @@ final class StockRadio {
             // 서비스 미기동 등으로 120ms 안에 BT 모드로 안 바뀌었으면 ModeManager.launchModeByWidget 으로 폴백한다.
             modeWorker().postDelayed(new Runnable() {
                 @Override public void run() {
-                    if (seq != sourceSwitchSeq) return;
+                    if (seq != sourceSwitchSeq.get()) return;
                     if (currentMode(appCtx) == 0x36) {
                         Log.i(TAG, "changeSource bt already active via fast broadcast");
                         return;
@@ -232,7 +235,7 @@ final class StockRadio {
 
         modeWorker().post(new Runnable() {
             @Override public void run() {
-                if (seq != sourceSwitchSeq) return;
+                if (seq != sourceSwitchSeq.get()) return;
                 invokeModeSwitch(appCtx, source, mode);
             }
         });
