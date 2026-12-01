@@ -33,6 +33,7 @@ final class StockTransport {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     void play(final String source, final int key) {
+        StockMedia.notePlayPress(source, key);   // 멜론·지니: 누른 직후 예상 재생 상태(순정이 playstate 를 늦게·드물게 보냄)
         commands.submit("key:" + key, new Runnable() {
             @Override public void run() {
                 if (send(source, key)) {

@@ -335,9 +335,12 @@ final class MediaKeys {
     }
 
     // 음원별로 필요한 취소만 보낸다(test88, 실차 로그: 곡 바뀜 한 번에 라디오 취소 ~70번·PAGE_CHANGED 순서 방송 10번이
-    // 블루투스 곡에도 나가 순정 앱들이 매번 처리했다). 블루투스·USB·멜론·지니·프로젝션 팝업은 분할 취소 방송으로 닫히고
+    // 블루투스 곡에도 나가 순정 앱들이 매번 처리했다). 블루투스·USB·프로젝션 팝업은 분할 취소 방송으로 닫히고
     // (test31~33 실차 0.00~0.04초), 라디오는 SplitRadioManager, 자연의 소리·라디오는 홈 0쪽 방송이 필요하다. 모르면 다 보낸다.
-    private static final int CANCEL_MEDIA = 1, CANCEL_RADIO = 2, CANCEL_NATURE = 4, CANCEL_ALL = 7;
+    // 멜론·지니(test98): 순정 분할 SplitScreenViewMusicStreaming(SSMusicStreaming)은 분할 취소 방송을 받지 않고(그 방송은
+    // SplitScreenViewBTAudio 만 받음, RightScreenHome 덤프) 홈 0쪽 방송에만 팝업을 닫는다(실차 로그 "current page == 0 ->
+    // SS OSD canceled", 순정 멜론 서비스도 같은 방송에 clearSplitOsd). 그래서 홈 0쪽만, 처음엔 0.2초·0.6초 뒤엔 0.6초마다.
+    private static final int CANCEL_MEDIA = 1, CANCEL_RADIO = 2, CANCEL_NATURE = 4, CANCEL_STREAM = 8, CANCEL_ALL = 15;
     /** 처음 0.6초는 35ms, 그 뒤는 90ms(팝업이 늦게 떠도 0.25초 안에 닫힘). */
     private static final long CANCEL_FAST_MS = 600, CANCEL_SLOW_EVERY_MS = 90;
     private static int cancelMask;        // osd 워커 스레드에서만
@@ -345,7 +348,8 @@ final class MediaKeys {
 
     static int cancelMaskFor(String source) {
         if (source == null || source.isEmpty()) return CANCEL_ALL;
-        if ("bt".equals(source) || "usb".equals(source) || "melon".equals(source) || "genie".equals(source)
+        if ("melon".equals(source) || "genie".equals(source)) return CANCEL_STREAM;
+        if ("bt".equals(source) || "usb".equals(source)
                 || "carplay".equals(source) || "aa".equals(source)) return CANCEL_MEDIA;
         if ("fm".equals(source) || "am".equals(source) || "radio".equals(source)) return CANCEL_RADIO;
         if ("nature".equals(source)) return CANCEL_NATURE;
@@ -381,7 +385,10 @@ final class MediaKeys {
                         // 자연의 소리·라디오 팝업은 홈 0쪽 방송으로만 닫힌다. 팝업 알림이 안 올 때도 있어(2026-11-24 실차)
                         // 창이 열린 동안 0.25초마다 보내 팝업이 0.25초 넘게 남지 않게 한다.
                         long now = SystemClock.uptimeMillis();
-                        if ((m & (CANCEL_RADIO | CANCEL_NATURE)) != 0 && now - lastPageZero >= 250) {
+                        long gap = Long.MAX_VALUE;
+                        if ((m & (CANCEL_RADIO | CANCEL_NATURE)) != 0) gap = 250;
+                        if ((m & CANCEL_STREAM) != 0) gap = Math.min(gap, now - cancelStartedAt < CANCEL_FAST_MS ? 200 : 600);
+                        if (gap != Long.MAX_VALUE && now - lastPageZero >= gap) {
                             lastPageZero = now;
                             app.sendBroadcast(homePageZero());
                         }

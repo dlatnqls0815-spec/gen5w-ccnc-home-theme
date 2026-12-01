@@ -2,7 +2,11 @@ package io.github.k8home;
 
 import android.content.IntentFilter;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.KeyEvent;
 
+import java.util.Arrays;
 import java.util.Locale;
 
 /** Payloads consumed by the stock Gen5W launcher's audio widgets. */
@@ -25,6 +29,73 @@ final class StockMedia {
     static final String MODE_TYPE = "com.hkmc.mode.EXTRA_MODE_TYPE";
 
     static final StockMedia EMPTY = new StockMedia("", "", "", "", null, -1, -1, -1, -1, null, 0, false);
+
+    /*
+     * 멜론·지니 재생 상태(순정 HKMC_MusicStreaming WidgetSender 확인, 2026-12-02): playstate 는 정수(1 재생, 0 일시정지, 순정 런처
+     * MelonMusicView 는 2·3 이면 표시만 지움)이고 깃발 0x2000 이 선 방송에만 들어간다. 재생 중 1초마다 오는 시간 방송에는 없어서,
+     * 누른 뒤 순정이 바로 다시 알려 주지 않으면 화면이 시간 방송마다 옛 상태로 되돌아갔다(실차 보고: 아이콘이 안 바뀜).
+     * 그래서 누른 순간의 예상 상태(hint)를 프로세스 안 모든 화면이 같이 쓰고, 순정이 playstate 를 보내면 그 값으로 맞춘다.
+     * 예상 1.5초 뒤에도 재생 시간이 앞으로 가면 실제로 재생 중인 것으로 본다(누름이 안 먹은 때).
+     */
+    private static final Object HINT_LOCK = new Object();
+    private static String hintSource = "";
+    private static boolean hintPlaying;
+    private static long hintAt;
+    private static String lastStreamSource = "";
+    private static Boolean lastStreamPlaying;
+    private static String lastStreamLog = "";
+    private static final long HINT_TRUST_MS = 1500;
+
+    static boolean isStreaming(String source) {
+        return "melon".equals(source) || "genie".equals(source);
+    }
+
+    /** 멜론·지니 재생/일시정지 키를 보낸 순간 부른다(어느 스레드든). 다음 방송부터 예상 상태를 쓴다. */
+    static void notePlayPress(String source, int keyCode) {
+        if (!isStreaming(source)) return;
+        if (keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && keyCode != KeyEvent.KEYCODE_MEDIA_PLAY
+                && keyCode != KeyEvent.KEYCODE_MEDIA_PAUSE) return;
+        synchronized (HINT_LOCK) {
+            boolean current = source.equals(hintSource) ? hintPlaying
+                : source.equals(lastStreamSource) && Boolean.TRUE.equals(lastStreamPlaying);
+            hintPlaying = keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || (keyCode != KeyEvent.KEYCODE_MEDIA_PAUSE && !current);
+            hintSource = source;
+            hintAt = SystemClock.elapsedRealtime();
+        }
+    }
+
+    /** 누른 직후 화면에 바로 보일 상태(예상이 있으면 그것). 바뀐 것이 없으면 this. */
+    StockMedia withPlayHint() {
+        Boolean hint;
+        synchronized (HINT_LOCK) {
+            hint = source.equals(hintSource) && isStreaming(source) ? Boolean.valueOf(hintPlaying) : null;
+        }
+        if (hint == null || hint.equals(playing)) return this;
+        return new StockMedia(source, title, artist, settings, hint, position, duration, repeatMode, shuffleMode,
+            artworkBytes, artworkHash, placeholderTitle);
+    }
+
+    /** 멜론·지니 playstate: 1 재생, 0 일시정지, 그 밖(2·3 등 표시 지움)·없음은 null(앞 상태 유지). */
+    private static Boolean streamPlayState(Object value) {
+        if (value instanceof Boolean) return (Boolean) value;
+        if (value instanceof Number) {
+            int state = ((Number) value).intValue();
+            return state == 1 ? Boolean.TRUE : state == 0 ? Boolean.FALSE : null;
+        }
+        return flag(value);
+    }
+
+    /** 차에서 순정이 실제로 무엇을 보내는지 보이게: 항목 조합·playstate 값이 바뀔 때만 한 줄(시간 방송은 한 번만 찍힘). */
+    private static void logStreamBroadcast(String source, Bundle data) {
+        Object[] keys = data.keySet().toArray();
+        Arrays.sort(keys);
+        String line = source + " keys=" + Arrays.toString(keys) + " playstate=" + data.get("playstate");
+        synchronized (HINT_LOCK) {
+            if (line.equals(lastStreamLog)) return;
+            lastStreamLog = line;
+        }
+        Log.i("K8Media", line);
+    }
 
     final String source, title, artist, settings;
     final Boolean playing;
@@ -106,9 +177,14 @@ final class StockMedia {
                 || Boolean.FALSE.equals(flag(data.get("valid_media")))) {
             return nextSource.equals(source) ? EMPTY : this;
         }
+        boolean streaming = isStreaming(nextSource);
+        if (streaming) logStreamBroadcast(nextSource, data);
         boolean sameSource = nextSource.equals(source);
         String titleKey = "nature".equals(nextSource) ? "title" : "filename";
-        boolean hasTitleKey = data.containsKey(titleKey);
+        // 멜론·지니가 곡 이름 없이(빈 filename) 보낸 방송은 지금 곡을 지우지 않는다: 지우면 뒤따르는 시간·playstate 방송이
+        // 곡 이름이 없어 모두 버려져 재생 상태·표지가 다음 곡까지 사라졌다.
+        boolean hasTitleKey = data.containsKey(titleKey)
+            && !(streaming && sameSource && text(data.get(titleKey)).isEmpty());
         String nextTitle = hasTitleKey ? text(data.get(titleKey)) : sameSource ? title : "";
         if (nextTitle.isEmpty()) return sameSource && hasTitleKey ? EMPTY : this;
         boolean nextPlaceholder = hasTitleKey ? false : (sameSource && placeholderTitle);
@@ -124,10 +200,13 @@ final class StockMedia {
         boolean sameTrack = sameTitle && nextArtist.equals(artist);
         boolean artistFillIn = sameTitle && artist.isEmpty() && !nextArtist.isEmpty();
         // 자연의 소리는 playstate=1 바로 뒤에 -1(바뀜 없음)을 보낸다(2026-11-24 실차): 0/1 이 아니면 앞 값을 유지한다.
-        Boolean sentPlaying = data.containsKey("playstate") ? flag(data.get("playstate")) : null;
+        Boolean sentPlaying = !data.containsKey("playstate") ? null
+            : streaming ? streamPlayState(data.get("playstate")) : flag(data.get("playstate"));
         Boolean nextPlaying = sentPlaying != null ? sentPlaying : sameSource ? playing : null;
         long nextPosition = data.containsKey("audio_current_time") ? time(data.get("audio_current_time"))
             : (sameTrack || artistFillIn) ? position : -1;
+        if (streaming) nextPlaying = reconcileStreamPlaying(nextSource, sentPlaying, nextPlaying, sameTrack || artistFillIn,
+            data.containsKey("audio_current_time") ? nextPosition : -1, position);
         long nextDuration = data.containsKey("audio_total_time") ? time(data.get("audio_total_time"))
             : (sameTrack || artistFillIn) ? duration : -1;
         boolean usb = "usb".equals(nextSource);
@@ -149,6 +228,34 @@ final class StockMedia {
         }
         return new StockMedia(nextSource, nextTitle, nextArtist, usbModes(nextRepeat, nextShuffle),
             nextPlaying, nextPosition, nextDuration, nextRepeat, nextShuffle, nextArtwork, nextArtworkHash, nextPlaceholder);
+    }
+
+    /** 멜론·지니: 순정 값 → 그대로(예상 지움), 없으면 누른 뒤 예상 → 시간이 앞으로 가면 재생 중. */
+    private static Boolean reconcileStreamPlaying(String source, Boolean sent, Boolean next, boolean sameTrack,
+            long sentPosition, long oldPosition) {
+        boolean advanced = sameTrack && sentPosition >= 0 && oldPosition >= 0
+            && sentPosition - oldPosition >= 400 && sentPosition - oldPosition < 5000;
+        Boolean result = next;
+        synchronized (HINT_LOCK) {
+            boolean hinted = source.equals(hintSource);
+            if (sent != null) {
+                if (hinted) hintSource = "";
+            } else if (hinted && !sameTrack) {
+                hintSource = "";   // 곡이 바뀌면 순정이 새 곡 상태를 보낸다
+            } else if (hinted) {
+                if (advanced && !hintPlaying && SystemClock.elapsedRealtime() - hintAt > HINT_TRUST_MS) {
+                    hintSource = "";   // 멈춤을 눌렀는데 계속 흘러간다: 실제는 재생 중
+                    result = Boolean.TRUE;
+                } else {
+                    result = Boolean.valueOf(hintPlaying);
+                }
+            } else if (advanced) {
+                result = Boolean.TRUE;
+            }
+            lastStreamSource = source;
+            lastStreamPlaying = result;
+        }
+        return result;
     }
 
     private StockMedia radio(Bundle data) {
