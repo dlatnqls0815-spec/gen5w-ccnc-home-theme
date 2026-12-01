@@ -366,6 +366,15 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   var lyricsLineEls = [];
   var lyricsShown = -2;
 
+  var lastActionAt = Object.create(null);
+  function allowAction(action) {
+    var now = Date.now();
+    if (now - (lastActionAt[action] || 0) < 250) return false;
+    lastActionAt[action] = now;
+    return true;
+  }
+  var lyricsEnabled = true;
+
   function send(act) {
     if (window.K8NavBar && window.K8NavBar.action) window.K8NavBar.action(act);
   }
@@ -537,7 +546,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       lyrFadeTop.hidden = true;
       lyrFadeBot.hidden = true;
       lyrEmpty.hidden = false;
-      lyrEmpty.textContent = lyricsState === 'wait' ? '가사 찾는 중' : '가사 정보 없음';
+      lyrEmpty.textContent = !lyricsEnabled ? '가사 꺼짐' : lyricsState === 'wait' ? '가사 찾는 중' : '가사 정보 없음';
       return;
     }
     lyrEmpty.hidden = true;
@@ -583,6 +592,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       btn.addEventListener('click', function () {
         if (Date.now() < ignoreClickUntil) return;
         var act = btn.getAttribute('data-act');
+        if (!allowAction(act)) return;
         posBase = currentPos();
         posAt = Date.now();
         playing = act === 'play' ? !playing : true;
@@ -905,8 +915,21 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       refreshArt();
     },
 
+    reportPage: function () { send('split-page:' + currentPage); },
+
+    lyricsEnabled: function (enabled) {
+      if (lyricsEnabled === enabled) return;
+      lyricsEnabled = enabled;
+      lyricsAlbum = '';
+      lyricsLines = [];
+      lyricsPlain = [];
+      lyricsState = enabled && trackKey ? 'wait' : 'none';
+      renderSubtitle();
+      renderLyricsContent();
+    },
+
     lyrics: function (key, json) {
-      if (!key || key !== trackKey) return;
+      if (!lyricsEnabled || currentPage !== 1 || !key || key !== trackKey) return;
       if (!json && lyricsState === 'wait') return;   // 새 곡 직후 빈 값(아직 찾는 중)은 '가사 찾는 중'을 지우지 않는다(검수 2026-12-01)
       var data = null;
       if (json) {

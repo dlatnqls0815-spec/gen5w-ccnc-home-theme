@@ -140,10 +140,7 @@ public class HomeActivity extends Activity {
             if (isDestroyed() || pendingNatureIndex < 0) return;
             int idx = pendingNatureIndex;
             pendingNatureIndex = -1;
-            if (transport.selectNature(idx)) {
-                MediaKeys.cancelStockPopup(HomeActivity.this, "nature");
-                StockRadio.requestMediaRefresh(HomeActivity.this);
-            }
+            transport.playNature(idx);
         }
     };
     private StockRoute route;
@@ -152,6 +149,8 @@ public class HomeActivity extends Activity {
     private StockRadio radio;
     private StockPhoneBook phoneBook;
     private StockLyrics lyrics;
+    private volatile String visibleLyricsKey = "";
+    private final MediaWork mediaWork = new MediaWork();
     private StockClimate climate;
     private StockHybrid hybrid;
     private StockWeather weather;
@@ -212,10 +211,7 @@ public class HomeActivity extends Activity {
                 int idx = pendingNatureIndex;
                 pendingNatureIndex = -1;
                 uiHandler.removeCallbacks(applyPendingNature);
-                if (transport.selectNature(idx)) {
-                    MediaKeys.cancelStockPopup(HomeActivity.this, "nature");
-                    StockRadio.requestMediaRefresh(HomeActivity.this);
-                }
+                transport.playNature(idx);
             }
             // 곡이 바뀔 때 제목·가수·재생 상태 방송이 잇따라 온다: 40ms 안의 것은 한 번에 넘긴다(화면 한 번만 그림).
             uiHandler.removeCallbacks(syncMediaSoon);
@@ -475,6 +471,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         activityResumed = false;
+        visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.removeCallbacks(mapRevealFallback);
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로
@@ -869,7 +866,7 @@ public class HomeActivity extends Activity {
         web.evaluateJavascript("window.K8Home.systemFlagsChanged("
             + ThemePrefs.autoStart(this) + "," + ThemePrefs.navBar(this) + "," + ThemePrefs.corners(this) + ","
             + ThemePrefs.naviSkin(this) + "," + ThemePrefs.stockWrite(this) + "," + ThemePrefs.soundWrite(this) + ","
-            + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + ")", null);
+            + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + "," + ThemePrefs.lyrics(this) + ")", null);
     }
 
     private interface SoundWrite { StockSound.Result run(); }
@@ -1172,13 +1169,22 @@ public class HomeActivity extends Activity {
         }
 
         /** Lyrics for the playing track (StockLyrics); the answer arrives as K8Home.lyricsChanged(key, json). */
-        @JavascriptInterface public void lyrics(String key, String title, String artist, int seconds) {
-            if (key == null || title == null || title.trim().isEmpty()) return;
-            lyrics.request(key, title.trim(), artist == null ? "" : artist.trim(), seconds, new StockLyrics.Callback() {
+        @JavascriptInterface public void lyricsHidden() {
+            visibleLyricsKey = "";
+        }
+
+        @JavascriptInterface public void lyrics(final String key, String title, String artist, int seconds) {
+            if (key == null || title == null || title.trim().isEmpty()
+                    || !activityResumed || !ThemePrefs.lyrics(HomeActivity.this)) return;
+            visibleLyricsKey = key;
+            lyrics.request(key, title.trim(), artist == null ? "" : artist.trim(), seconds, new StockLyrics.Visibility() {
+                @Override public boolean active() { return activityResumed && key.equals(visibleLyricsKey); }
+            }, new StockLyrics.Callback() {
                 @Override public void done(final String doneKey, final String json) {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (pageReady && !isDestroyed()) web.evaluateJavascript("window.K8Home.lyricsChanged("
+                            if (pageReady && activityResumed && doneKey.equals(visibleLyricsKey) && !isDestroyed()
+                                    && ThemePrefs.lyrics(HomeActivity.this)) web.evaluateJavascript("window.K8Home.lyricsChanged("
                                 + javascriptString(doneKey) + "," + javascriptString(json) + ")", null);
                         }
                     });
@@ -1228,13 +1234,10 @@ public class HomeActivity extends Activity {
                     if ("nature".equals(media.source)) {
                         pendingNatureIndex = -1;
                         uiHandler.removeCallbacks(applyPendingNature);
-                        if (transport.selectNature(index)) {
-                            MediaKeys.cancelStockPopup(HomeActivity.this, "nature");
-                            StockRadio.requestMediaRefresh(HomeActivity.this);
-                        }
+                        transport.playNature(index);
                     } else {
                         pendingNatureIndex = index;
-                        StockRadio.changeSource(HomeActivity.this, "nature");
+                        changeMediaSource("nature", false);
                         uiHandler.removeCallbacks(applyPendingNature);
                         uiHandler.postDelayed(applyPendingNature, 280);
                     }
@@ -1535,7 +1538,7 @@ public class HomeActivity extends Activity {
                 pendingNatureIndex = -1;
                 uiHandler.removeCallbacks(applyPendingNature);
             }
-            if (!StockRadio.changeSource(this, source)) handleAction("source-" + source);
+            changeMediaSource(source, true);
         } else if ("media-refresh".equals(action)) {
             sendBroadcast(new Intent(StockMedia.REQUEST));
         } else if ("media-player".equals(action)) {
@@ -1602,6 +1605,10 @@ public class HomeActivity extends Activity {
             }
             toast(on ? "순정 설정을 테마에서 직접 바꿉니다. 되돌리려면 순정 설정 화면을 쓰세요."
                     : "순정 설정은 읽기만 합니다. 바꾸려면 순정 설정 화면을 여세요.");
+        } else if ("lyrics-toggle".equals(action)) {
+            ThemePrefs.setLyrics(this, !ThemePrefs.lyrics(this));
+            if (!ThemePrefs.lyrics(this)) visibleLyricsKey = "";
+            syncFlags();
         } else if ("sound-write-toggle".equals(action)) {
             boolean on = !ThemePrefs.soundWrite(this);
             ThemePrefs.setSoundWrite(this, on);
@@ -2047,13 +2054,22 @@ public class HomeActivity extends Activity {
         }
     }
 
+    private void changeMediaSource(final String source, final boolean fallback) {
+        mediaWork.submit("source", new Runnable() {
+            @Override public void run() {
+                if (!StockRadio.changeSource(HomeActivity.this, source) && fallback) {
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            if (activityResumed && !isFinishing() && !isDestroyed()) handleAction("source-" + source);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
     private void sendMediaKey(int key) {
-        if (transport.send(media.source, key)) {
-            MediaKeys.cancelStockPopup(this, media.source);
-            if ("nature".equals(media.source)) StockRadio.requestMediaRefresh(this);
-        } else if (!MediaKeys.dispatch(this, key, media.source)) {
-            toast("이 기기에서 미디어 키를 전달할 수 없습니다.");
-        }
+        transport.play(media.source, key);
     }
 
     private boolean open(ComponentName component) {

@@ -61,13 +61,15 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   -webkit-animation: sheet-sweep 1.4s ease-in-out infinite; animation: sheet-sweep 1.4s ease-in-out infinite; }
 @-webkit-keyframes sheet-sweep { from { -webkit-transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(270%,0,0); } }
 @keyframes sheet-sweep { from { -webkit-transform: translate3d(-100%,0,0); transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(270%,0,0); transform: translate3d(270%,0,0); } }
+#sheet-lyrics-tab { position:absolute; left:965px; top:384px; color:#eee; background:#25282d; border:0; border-radius:6px; width:148px; height:56px; font-size:26px; }
+#sheet-lyrics-panel { position:absolute; left:158px; top:100px; width:1000px; height:245px; padding:14px 18px; box-sizing:border-box; background:#161719; color:#eee; font-size:30px; line-height:1.55; overflow:auto; white-space:pre-line; z-index:2; }
 </style>
 </head>
 <body>
 <div id="stage"><div id="panel">
   <button type="button" id="back" aria-label="닫기"><svg viewBox="0 0 30 30"><path d="M7 11l8 8 8-8" style="fill:none;stroke:#e8e8e8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round"/></svg><span id="source">블루투스 오디오</span></button>
   <span id="fx-quality" hidden></span>
-  <span id="fx" hidden><span id="fx-dots"><i id="fx-d0"></i><i id="fx-d1"></i><i id="fx-d2"></i></span><span id="fx-options" role="group" aria-label="사운드 모드"><button type="button">기본</button><button type="button">서라운드</button><button type="button">커스텀</button></span></span>
+  <span id="fx" hidden><span id="fx-dots"><i id="fx-d0"></i><i id="fx-d1"></i><i id="fx-d2"></i></span><span id="fx-options"><button type="button" id="fx-mode" class="on" aria-label="다음 사운드 모드">기본</button></span></span>
   <span class="p" id="device" style="left:161px;top:96px;width:1100px;font-size:28px;color:#c9c9cc"></span>
   <span class="p" id="title" style="left:159px;top:136px;width:1150px;font-size:54px;line-height:1.25;color:#f6f6f6">타이틀 정보 없음</span>
   <span class="p" id="artist" style="left:161px;top:228px;width:1100px;font-size:32px;color:#ececec">아티스트 정보 없음</span>
@@ -82,6 +84,8 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   <button type="button" class="btn" style="left:640px;top:384px" id="like" aria-label="좋아요" hidden></button>
   <button type="button" class="btn" style="left:800px;top:384px" id="info" aria-label="곡 정보" hidden><svg viewBox="0 0 40 52"><path fill-rule="evenodd" d="M20 10a16 16 0 1 0 0 32 16 16 0 1 0 0-32zm0 6.1a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 1 1 0-4.2zm-1.8 8.2a1.8 1.8 0 0 1 3.6 0v9.4a1.8 1.8 0 0 1-3.6 0z" style="fill:#f0f0f0"/></svg></button>
   <button type="button" class="btn" style="left:1176px;top:384px" id="list" aria-label="미디어 화면"><svg viewBox="0 0 40 52"><path d="M12 16h22M12 26h22M12 36h22" style="fill:none;stroke:#e8e8e8;stroke-width:3;stroke-linecap:round"/><circle cx="6" cy="16" r="2" style="fill:#e8e8e8"/><circle cx="6" cy="26" r="2" style="fill:#e8e8e8"/><circle cx="6" cy="36" r="2" style="fill:#e8e8e8"/></svg></button>
+  <button type="button" id="sheet-lyrics-tab" aria-pressed="false">가사</button>
+  <div id="sheet-lyrics-panel" hidden></div>
   <span id="line"><span id="played" style="width:0"></span></span>
   <span class="p" id="cur" style="left:159px;top:538px;font-size:22px;color:#b9b9bd"></span>
   <span class="p" id="dur" style="left:1144px;top:538px;width:100px;text-align:right;font-size:22px;color:#b9b9bd"></span>
@@ -99,16 +103,37 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   var stage = document.getElementById('stage'), panel = document.getElementById('panel');
   var fxEl = document.getElementById('fx');
   var fxDots = [document.getElementById('fx-d0'), document.getElementById('fx-d1'), document.getElementById('fx-d2')];
-  var fxButtons = document.getElementById('fx-options').getElementsByTagName('button');
-  Array.prototype.forEach.call(fxButtons, function (button, index) {
-    button.onclick = function () { send('sheet-effect:' + index); };
-  });
+  var fxButton = document.getElementById('fx-mode'), fxIndex = -1;
+  fxButton.onclick = function () {
+    if (fxIndex >= 0 && fxIndex < 3 && allowAction('sheet-effect')) send('sheet-effect:' + ((fxIndex + 1) % 3));
+  };
   var qualEl = document.getElementById('fx-quality');
   var trackEl = document.getElementById('track'), trackTextEl = document.getElementById('track-text');
   var shufBtn = document.getElementById('shuffle'), repBtn = document.getElementById('repeat'), hideBtn = document.getElementById('hide');
   var likeBtn = document.getElementById('like'), infoBtn = document.getElementById('info');
   var lastRepOne = false, lastLikeOn = false, lastToggleIco = '';
   var playing = false, pos = 0, dur = 0, closing = false;
+  var lastActionAt = Object.create(null);
+  function allowAction(action) {
+    var now = Date.now();
+    if (now - (lastActionAt[action] || 0) < 250) return false;
+    lastActionAt[action] = now;
+    return true;
+  }
+  var lyricsTab = document.getElementById('sheet-lyrics-tab');
+  var lyricsPanel = document.getElementById('sheet-lyrics-panel');
+  var lyricsOpen = false, lyricsEnabled = true, trackKey = '';
+  function showLyrics(open) {
+    lyricsOpen = open;
+    lyricsPanel.hidden = !open;
+    lyricsTab.setAttribute('aria-pressed', String(open));
+    if (open) {
+      lyricsPanel.textContent = trackKey ? '가사 찾는 중' : '가사 정보 없음';
+      lyricsPanel.scrollTop = 0;
+    }
+    send('sheet-lyrics:' + (open ? '1' : '0'));
+  }
+  lyricsTab.onclick = function () { if (lyricsEnabled) showLyrics(!lyricsOpen); };
   function send(action) { if (window.K8NavBar) window.K8NavBar.action(action); }
   function fit() {
     var s = (window.innerWidth || 1920) / 1920;
@@ -125,6 +150,7 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   }
   function close() {
     if (closing) return;
+    if (lyricsOpen) showLyrics(false);
     closing = true;
     panel.className = '';
     setTimeout(function () { send('sheet-close'); }, 350);
@@ -141,7 +167,7 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   var dragY = null, dragDy = 0, SLIDE = '-webkit-transform .34s cubic-bezier(.2, .8, .25, 1)';
   function move(y) { panel.style.webkitTransform = panel.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
   panel.addEventListener('touchstart', function (e) {
-    if (closing) return;
+    if (closing || lyricsPanel.contains(e.target)) return;
     dragY = e.touches[0].screenY; dragDy = 0;
   }, false);
   panel.addEventListener('touchmove', function (e) {
@@ -161,11 +187,18 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   Array.prototype.forEach.call(document.querySelectorAll('[data-act]'), function (b) {
     b.onclick = function () {
       var act = b.getAttribute('data-act');
+      if (!allowAction(act)) return;
       send(act);
-      playing = act === 'play' ? !playing : true;   // 순정 방송은 늦게 오므로 먼저 바꿔 보인다
-      document.getElementById('toggle').innerHTML = playing ? PAUSE : PLAY;
+      playing = act === 'play' ? !playing : true;
+      renderToggle();
     };
   });
+  function renderToggle() {
+    var icon = playing ? PAUSE : PLAY;
+    if (icon === lastToggleIco) return;
+    lastToggleIco = icon;
+    document.getElementById('toggle').innerHTML = icon;
+  }
   setInterval(function () { if (playing && dur > 0) { pos += 1000; progress(); } }, 1000);
   var coverImg = document.getElementById('cover'), artSkel = document.getElementById('art-skel');
   var sheetSearching = false, sheetKnown = false, requestedSheetCover = '';
@@ -187,6 +220,14 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   };
   window.K8Sheet = {
     media: function (title, artist, isPlaying, position, duration, source, device, album) {
+      var key = title ? title + '\n' + artist : '';
+      if (trackKey !== key) {
+        trackKey = key;
+        if (lyricsOpen) {
+          lyricsPanel.textContent = key ? '가사 찾는 중' : '가사 정보 없음';
+          lyricsPanel.scrollTop = 0;
+        }
+      }
       document.getElementById('album').textContent = album || '앨범 정보 없음';
       sheetKnown = !!title;
       playing = isPlaying === true;
@@ -198,10 +239,22 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       var devNames = { usb: 'USB', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
       document.getElementById('source').textContent = srcNames[source] || '블루투스 오디오';
       document.getElementById('device').textContent = devNames[source] || device || '블루투스 기기';
-      var toggleIco = playing ? PAUSE : PLAY;
-      if (toggleIco !== lastToggleIco) { lastToggleIco = toggleIco; document.getElementById('toggle').innerHTML = toggleIco; }
+      renderToggle();
       progress();
       refreshSheetArt();
+    },
+    lyricsEnabled: function (enabled) {
+      if (lyricsEnabled === enabled) return;
+      lyricsEnabled = enabled;
+      lyricsTab.disabled = !enabled;
+      lyricsTab.textContent = enabled ? '가사' : '가사 꺼짐';
+      if (!enabled && lyricsOpen) showLyrics(false);
+    },
+    lyrics: function (key, json) {
+      if (!lyricsOpen || !lyricsEnabled || key !== trackKey) return;
+      var data;
+      try { data = JSON.parse(json); } catch (e) { data = {}; }
+      lyricsPanel.textContent = data.plain || String(data.synced || '').replace(/\[[^\]]*\]/g, '').trim() || '가사 정보 없음';
     },
     coverSearching: function (on) {
       sheetSearching = on === true;
@@ -256,10 +309,9 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       var ef = o.effect ? String(o.effect).replace(/^\s+|\s+$/g, '') : '';
       fxEl.hidden = !ef;
       var idx = typeof o.effectIndex === 'number' ? o.effectIndex : -1;
-      for (var i = 0; i < 3; i++) {
-        fxButtons[i].className = fxDots[i].className = idx === i ? 'on' : '';
-        fxButtons[i].setAttribute('aria-pressed', idx === i ? 'true' : 'false');
-      }
+      fxIndex = idx;
+      fxButton.textContent = ef;
+      for (var i = 0; i < 3; i++) fxDots[i].className = idx === i ? 'on' : '';
       var ql = o.quality ? String(o.quality).replace(/^\s+|\s+$/g, '') : '';
       qualEl.textContent = ql;
       qualEl.hidden = !ql;
@@ -269,7 +321,7 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
     },
     close: close
   };
-  document.getElementById('toggle').innerHTML = PLAY;
+  renderToggle();
   repBtn.innerHTML = REP_ALL;
   likeBtn.innerHTML = LIKE_OFF;
   fit();

@@ -35,6 +35,7 @@ import javax.net.ssl.SSLSocketFactory;
  * Result JSON for the page: {"synced": LRC text, "plain": text, "album": name} or {"none": true}.
  */
 final class StockLyrics {
+    interface Visibility { boolean active(); }
     interface Callback { void done(String key, String json); }
 
     private static final String TAG = "K8Lyrics";
@@ -46,20 +47,33 @@ final class StockLyrics {
     private static final String NONE = "{\"none\":true}";
 
     private final File dir;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Context app;
+    private Runnable pending;
+    private boolean scheduled;
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     StockLyrics(Context context) {
+        app = context.getApplicationContext();
         dir = new File(context.getCacheDir(), "lyrics3");   // test60: NetEase·앨범 추가 전 저장분은 다시 찾는다
     }
 
     /** Fetches on a background thread; {@code callback} runs there too (caller moves it to the UI thread). */
-    void request(final String key, final String title, final String artist, final int seconds, final Callback callback) {
-        worker.execute(new Runnable() {
+    synchronized void request(final String key, final String title, final String artist, final int seconds,
+            final Visibility visibility, final Callback callback) {
+        if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
+        pending = new Runnable() {
             @Override public void run() {
+                if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
                 File cache = new File(dir, Integer.toHexString(key.hashCode()) + ".json");
                 String json = read(cache, key);
                 if (json == null) {
-                    json = fetch(title, artist, seconds);
+                    if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
+                    json = fetch(title, artist, seconds, new Visibility() {
+                        @Override public boolean active() {
+                            return ThemePrefs.lyrics(app) && visibility.active();
+                        }
+                    });
+                    if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
                     if (json == null) {   // 네트워크 실패: 저장하지 않아 다음에 다시 시도
                         callback.done(key, NONE);
                         return;
@@ -68,24 +82,48 @@ final class StockLyrics {
                 }
                 callback.done(key, json);
             }
+        };
+        schedule();
+    }
+
+    private synchronized void schedule() {
+        if (scheduled || pending == null) return;
+        scheduled = true;
+        worker.execute(new Runnable() {
+            @Override public void run() {
+                final Runnable request;
+                synchronized (StockLyrics.this) {
+                    request = pending;
+                    pending = null;
+                }
+                try {
+                    request.run();
+                } finally {
+                    synchronized (StockLyrics.this) {
+                        scheduled = false;
+                        schedule();
+                    }
+                }
+            }
         });
     }
 
     /** Lyrics JSON, NONE when LRCLIB has none, null when the network failed. */
-    private static String fetch(String title, String artist, int seconds) {
+    private static String fetch(String title, String artist, int seconds, Visibility visibility) {
         try {
             JSONObject hit = null;
             if (!artist.isEmpty() && seconds > 0) {
                 String body = get(API + "get?track_name=" + enc(title) + "&artist_name=" + enc(artist) + "&duration=" + seconds);
                 if (body != null) hit = new JSONObject(body);
             }
+            if (!visibility.active()) return null;
             if (hit == null || !hasLyrics(hit)) {
                 String query = artist.isEmpty() ? "q=" + enc(title) : "track_name=" + enc(title) + "&artist_name=" + enc(artist);
                 String body = get(API + "search?" + query);
                 hit = body == null ? null : best(new JSONArray(body), seconds);
             }
             Log.i(TAG, "lyrics " + (hit == null ? "none" : hit.optString("syncedLyrics").isEmpty() ? "plain" : "synced"));
-            if (hit == null) return netease(title, artist, seconds);
+            if (hit == null) return visibility.active() ? netease(title, artist, seconds, visibility) : null;
             return new JSONObject().put("synced", hit.optString("syncedLyrics", ""))
                 .put("plain", hit.optString("plainLyrics", "")).put("album", hit.optString("albumName", "")).toString();
         } catch (IOException | JSONException | RuntimeException failure) {
@@ -95,7 +133,7 @@ final class StockLyrics {
     }
 
     /** NetEase search: a song with the same title and a length within 3 s (or the same artist when the length is unknown). */
-    private static String netease(String title, String artist, int seconds) throws IOException, JSONException {
+    private static String netease(String title, String artist, int seconds, Visibility visibility) throws IOException, JSONException {
         String body = get(NETEASE + "search/get?type=1&limit=10&s=" + enc(artist.isEmpty() ? title : title + " " + artist));
         JSONArray songs = body == null ? null : new JSONObject(body).optJSONObject("result") == null ? null
             : new JSONObject(body).getJSONObject("result").optJSONArray("songs");
@@ -116,6 +154,7 @@ final class StockLyrics {
             Log.i(TAG, "netease none");
             return NONE;
         }
+        if (!visibility.active()) return null;
         String lyric = get(NETEASE + "song/lyric?lv=1&id=" + id);
         JSONObject lrc = lyric == null ? null : new JSONObject(lyric).optJSONObject("lrc");
         String text = lrc == null ? "" : CREDIT.matcher(lrc.optString("lyric", "")).replaceAll("").trim();
