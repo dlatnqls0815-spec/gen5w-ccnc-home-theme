@@ -1,5 +1,12 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test96: 도우미가 12분 만에 죽던 진짜 원인 (2026-12-01 23:05, Claude, PC 빌드, 차 미설치, 커밋)
+- test95 설치 뒤 실차 로그: 새 도우미(22:48 시작)가 23:00:48 에 또 `Too many open files`(accept). test95 의 Process 파이프 수정만으로는 부족했다.
+- 원인: 안드로이드 4.4 LocalServerSocket.accept 가 받은 LocalSocket 의 mFdCreatedInternally 를 켜지 않아 LocalSocket.close() 가 핸들을 닫지 않는다(5.0 에서 고쳐짐). 하단바의 0.4초 navistate 요청마다 1개씩 샘.
+- 수정(KeyHelper.closeClient): getFileDescriptor 를 잡아 두고 close 뒤에도 fd.valid() 면 libcore.io.Libcore.os.close(fd)(플랫폼이 닫았으면 -1 이라 이중 닫기 없음). 받은 소켓 닫는 세 곳 모두.
+- test95 실차 확인됨: 분할 — 순정 알림(stock split on) 수신, 다시 열 때 보관 페이지로 우리 칸이 순정보다 먼저 붙음(22:57:13.06 → 13.60). 사운드 모드 버튼 — `K8Sound setSound(60, n)` 로그(실제 소리는 사용자 확인 필요). 경로 — `route status 0 (Integer)`. 하단바 숨김 이유는 split pick·세션 끝·내비 밖·하위 화면 방송만 찍힘.
+- 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test96-USB.zip`(sha256 53683e5a…e0d4). 다음 연결 때 nemesis install --update(도우미 포함이라 APK 만으로는 안 됨) 후 20분 넘게 `Too many open files` 없는지 확인.
+
 ## 0.5.0-test95: 실차 보고 7건 일괄 (2026-12-01 22:10~22:50, Claude 하단바·분할·도우미·경로 / GPT(Codex) 표지·사운드·설정 저장 / Gemini 검수, 차에 설치, 커밋)
 - 사용자 보고: 곡 넘김 표지 느림·안 나옴, 사운드 모드 기본/서라운드/커스텀 버튼 안 됨, 하단바 목적지 설정 타일 전환 안 됨, 하단바 자꾸 사라짐(특정 상황 말고는 절대 안 사라지게), 분할 중 공조 팝업이 뒤로 감, 분할 열 때 순정 화면이 먼저 보임, 업데이트해도 미디어 설정 유지.
 - 차 로그 22:18: 도우미 KeyHelper 가 `IOException: Too many open files`(LocalServerSocket.accept)로 죽고 하단바가 `navi state -> denied` → 지도 터치마다 18초 숨김 경로로 떨어졌다.

@@ -137,10 +137,7 @@ public final class KeyHelper {
                 log("client error: " + e);
             } finally {
                 if (!handedOff) {
-                    try {
-                        client.close();
-                    } catch (IOException ignored) {
-                    }
+                    closeClient(client);
                 }
             }
         }
@@ -273,7 +270,7 @@ public final class KeyHelper {
                     synchronized (exslLock) {
                         if (exslWarmupThreads > 0) exslWarmupThreads--;
                     }
-                    try { client.close(); } catch (IOException ignored) { }
+                    closeClient(client);
                 }
             }
         }, "k8home-navistate").start();
@@ -296,7 +293,7 @@ public final class KeyHelper {
                     log("pick scan: " + e);
                 } finally {
                     pickScanning = false;
-                    try { client.close(); } catch (IOException ignored) { }
+                    closeClient(client);
                 }
             }
         }, "k8home-pick-scan").start();
@@ -1113,6 +1110,28 @@ public final class KeyHelper {
         try { p.getErrorStream().close(); } catch (Exception ignored) { }
         try { p.destroy(); } catch (Exception ignored) { }
     }
+
+    /**
+     * 받은 소켓 닫기. 안드로이드 4.4 의 LocalServerSocket.accept 는 받은 소켓의 mFdCreatedInternally 를 켜지 않아
+     * LocalSocket.close() 가 핸들을 닫지 않는다(5.0 에서 고쳐짐). 그래서 요청마다 하나씩 새어 12분 만에
+     * "Too many open files" 로 죽었다(실차 2026-12-01 23:00). close 뒤에도 핸들이 살아 있으면 직접 닫는다.
+     */
+    static void closeClient(LocalSocket client) {
+        if (client == null) return;
+        java.io.FileDescriptor fd = null;
+        try { fd = client.getFileDescriptor(); } catch (Exception ignored) { }
+        try { client.close(); } catch (Exception ignored) { }
+        if (fd == null || !fd.valid()) return;   // 플랫폼이 닫았으면 무효(-1)가 된다: 두 번 닫지 않는다
+        try {
+            Class<?> libcore = Class.forName("libcore.io.Libcore");
+            Object os = libcore.getField("os").get(null);
+            os.getClass().getMethod("close", java.io.FileDescriptor.class).invoke(os, fd);
+        } catch (Exception e) {
+            if (!closeWarned) { closeWarned = true; log("client fd close: " + e); }
+        }
+    }
+
+    private static boolean closeWarned;
 
     static void copy(InputStream in, OutputStream out) throws IOException {
         byte[] buf = new byte[16384];
