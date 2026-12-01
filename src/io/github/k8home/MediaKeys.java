@@ -54,6 +54,8 @@ final class MediaKeys {
     private static volatile boolean quietWarned;
     private static final String TAG = "K8HomeKeys";
 
+    private static final MediaWork keyWork = new MediaWork();
+
     private MediaKeys() {}
 
     /** Sends a media key; returns true when it was handed to the helper or AudioManager. */
@@ -64,14 +66,15 @@ final class MediaKeys {
     /** source 를 알면 그 음원 팝업에 필요한 취소만 보낸다(cancelStockPopup). */
     static boolean dispatch(final Context context, final int keyCode, final String source) {
         final int wheel = wheelCode(keyCode);
-        if (wheel < 0) return dispatchAudio(context, keyCode);
         final Context app = context.getApplicationContext();
-        new Thread(new Runnable() {
+        Runnable command = new Runnable() {
             @Override public void run() {
-                if (!sendToHelper(wheel)) dispatchAudio(app, keyCode);
-                cancelStockPopup(app, source);
+                if (wheel < 0 || !sendToHelper(wheel)) dispatchAudio(app, keyCode);
+                if (wheel >= 0) cancelStockPopup(app, source);
             }
-        }, "k8home-key").start();
+        };
+        if (Looper.myLooper() == MediaWork.HANDLER.getLooper()) command.run();
+        else keyWork.submit("key:" + keyCode, command);
         return true;
     }
 

@@ -333,8 +333,15 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     if (!el) return;
     if (on) el.setAttribute('hidden', ''); else el.removeAttribute('hidden');
   }
+  var lastActionAt = Object.create(null);
+  function allowAction(action) {
+    var now = Date.now();
+    if (now - (lastActionAt[action] || 0) < 250) return false;
+    lastActionAt[action] = now;
+    return true;
+  }
   function send(action) {
-    if (window.K8NavBar) window.K8NavBar.action(action);
+    if (window.K8NavBar && allowAction(action)) window.K8NavBar.action(action);
   }
   Array.prototype.forEach.call(document.querySelectorAll('.bb-pick-btn'), function (btn) {
     btn.addEventListener('click', function () { send('pick' + btn.getAttribute('data-pick')); });

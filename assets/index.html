@@ -3127,7 +3127,7 @@ var stockSub = '';
   var searchRecent = [];
   var profileMode = 'detail';
   /* Switches that the native side owns: boot auto start and the bar over the stock navigation. */
-  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, customKeyHome:true, navBarAlways:true };
+  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true };
   var profileSelected = 0;
   var editingProfileName = false;
   var standbyClockOptions = false;
@@ -3299,9 +3299,18 @@ var stockSub = '';
     if (active) node.classList.add(name);
     else node.classList.remove(name);
   }
+  var lastActionAt = Object.create(null);
+  function allowAction(action) {
+    var now = Date.now();
+    if (now - (lastActionAt[action] || 0) < 250) return false;
+    lastActionAt[action] = now;
+    return true;
+  }
   function host(action) {
+    if (!allowAction(action)) return false;
     if (inVehicle) window.K8Host.performAction(action);
     else showNotice('차량용 APK에서 사용할 수 있습니다.');
+    return true;
   }
   var statusIcons = {
     map:'<path d="M12 3l7 17-7-4-7 4z"/>',
@@ -4290,11 +4299,7 @@ var stockSub = '';
     document.getElementById('media-dur-time').textContent = curTrack.dur;
     document.getElementById('media-scrub-fill').style.width = curTrack.pct + '%';
 
-    var playSvg = state.playing
-      ? '<svg class="ico" style="fill:currentColor;stroke:none;overflow:visible" viewBox="0 0 24 24"><rect x="4.52" y="5.55" width="3.13" height="12.9"/><rect x="16.35" y="5.55" width="3.13" height="12.9"/></svg>'
-      : '<svg class="ico" style="fill:currentColor;stroke:none;overflow:visible" viewBox="0 0 24 24"><path d="M7 5.55 18.2 12 7 18.45z"/></svg>';
-    document.getElementById('media-play-btn').innerHTML = playSvg;
-    document.getElementById('list-play-btn').innerHTML = playSvg;
+    renderMediaPlayButtons();
 
     devicePane.hidden = state.mediaView === 'full';
     listPane.hidden = state.mediaView !== 'list';
@@ -5000,6 +5005,7 @@ var stockSub = '';
     Array.prototype.forEach.call(canvas.querySelectorAll('[data-nature]'), function (b) {
       b.addEventListener('click', function () {
         var i = parseInt(b.getAttribute('data-nature'), 10);
+        if (!allowAction('nature-track:' + i)) return;
         var list = natureList();
         cancelNatureStep();
         if (inVehicle && window.K8Host && window.K8Host.selectNature) {
@@ -5138,7 +5144,10 @@ var stockSub = '';
       return;
     }
     if (what === 'tab-list' || what === 'tab-lyrics') {
-      state.musicTab = what === 'tab-lyrics' ? 'lyrics' : 'list';
+      var nextTab = what === 'tab-lyrics' && flags.lyrics ? 'lyrics' : 'list';
+      if ((state.musicTab || 'list') === nextTab) return;
+      state.musicTab = nextTab;
+      syncVisibleLyrics();
       renderCcncScreen();
       return;
     }
@@ -5153,6 +5162,7 @@ var stockSub = '';
     }
     var band = state.radioBand === 'am' ? 'am' : 'fm';
     if (what === 'prev' || what === 'next' || what === 'toggle') {
+      if (!allowAction('transport-' + what)) return;
       cancelNatureStep();
       if (page === 'nature' && state.mediaSource !== 'nature') {
         if (inVehicle) host('source-direct-nature');
@@ -5179,8 +5189,14 @@ var stockSub = '';
             return;
           }
         }
-        host('media-' + what);
-        if (what !== 'toggle') { state.playing = true; renderCcncScreen(); }   // 곡을 넘기면 바로 재생 표시(순정 방송은 늦게 온다)
+        if (host('media-' + what)) {
+          var nextPlaying = what === 'toggle' ? !state.playing : true;
+          if (state.playing !== nextPlaying) {
+            state.playing = nextPlaying;
+            if (page === 'music') updateMusicPlayButtons();
+            else renderCcncScreen();
+          }
+        }   // 곡을 넘기면 바로 재생 표시(순정 방송은 늦게 온다)
         return;
       }
       if (what === 'toggle') state.playing = !state.playing;
@@ -5217,17 +5233,35 @@ var stockSub = '';
     }
     return '<img src="' + musicArtUrl + '" alt="">';
   }
-  /* 0.5.0-test56: 블루투스·USB 가사. 곡이 바뀌면 K8Host.lyrics 로 LRCLIB 에 묻고(StockLyrics, 차에 저장),
+  /* 가사 탭을 보는 동안만 K8Host.lyrics 로 해당 곡을 조회한다(StockLyrics 캐시 공유).
      답은 K8Home.lyricsChanged 로 온다. 줄 고르기는 마지막 재생 위치 + 그 뒤 흐른 시간. */
   var lyricsKey = '', lyricsState = '', lyricsLines = [], lyricsPlain = [], mediaPos = 0, mediaPosAt = 0, lyricsShown = -2;
+  var currentLyricsTrack = null;
+  function syncVisibleLyrics() {
+    var track = currentLyricsTrack;
+    if (!flags.lyrics || state.page !== 'music' || state.musicTab !== 'lyrics' || !track
+        || track.source !== state.mediaSource) {
+      clearVisibleLyrics();
+      return;
+    }
+    requestLyrics(track.title, track.artist, track.duration);
+  }
+
+  function clearVisibleLyrics() {
+    if (lyricsKey && inVehicle && window.K8Host.lyricsHidden) window.K8Host.lyricsHidden();
+    lyricsKey = ''; lyricsState = ''; lyricsLines = []; lyricsPlain = [];
+  }
+
   function requestLyrics(title, artist, duration) {
     var src = state.mediaSource;
-    if ((src !== 'bt' && src !== 'usb' && src !== 'melon' && src !== 'genie') || !title || title === '미디어 정보 대기') return;
-    if (!artist && (title === '블루투스 오디오' || title === 'USB 음악' || title === '멜론' || title === '지니 뮤직')) return;
+    if ((src !== 'bt' && src !== 'usb' && src !== 'melon' && src !== 'genie') || !title || title === '미디어 정보 대기'
+        || (!artist && (title === '블루투스 오디오' || title === 'USB 음악' || title === '멜론' || title === '지니 뮤직'))) {
+      clearVisibleLyrics();
+      return;
+    }
     var key = title + '\n' + artist;
     if (key === lyricsKey) return;
     lyricsKey = key; lyricsState = 'wait'; lyricsLines = []; lyricsPlain = [];   // test60: 고른 탭(가사)은 곡이 바뀌어도 그대로
-    state.tracks[0].album = '';   // 순정 블루투스 방송엔 앨범이 없다: 가사 검색 결과(LRCLIB·NetEase)의 앨범을 쓴다
     if (inVehicle && window.K8Host && window.K8Host.lyrics) window.K8Host.lyrics(key, title, artist, duration > 0 ? Math.round(duration / 1000) : 0);
     else lyricsState = 'none';
   }
@@ -5252,7 +5286,7 @@ var stockSub = '';
     return i;
   }
   setInterval(function () {
-    if (state.page !== 'music' || !lyricsLines.length) return;
+    if (!flags.lyrics || state.page !== 'music' || state.musicTab !== 'lyrics' || !lyricsLines.length) return;
     var i = lyricsIndex();
     if (i !== lyricsShown) { lyricsShown = i; renderCcncScreen(); }
   }, 300);
@@ -5326,6 +5360,32 @@ var stockSub = '';
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:1160px;width:100px;text-align:right">' + escapeText(tr.dur && tr.dur !== '—' ? tr.dur : '') + '</span>' +
       '<span class="ccnc-pos cc-d-art">' + musicArt('Sheet') + '</span>';
   }
+  function renderHomePlayButton() {
+    document.getElementById('home-play-ico').innerHTML = state.playing
+      ? '<rect x="5.15" y="3.7" width="3.4" height="16.6" rx=".6"/><rect x="15.45" y="3.7" width="3.4" height="16.6" rx=".6"/>'
+      : '<path d="M8 5.2 19 12 8 18.8z"/>';
+  }
+
+  function renderMediaPlayButtons() {
+    var playSvg = state.playing
+      ? '<svg class="ico" style="fill:currentColor;stroke:none;overflow:visible" viewBox="0 0 24 24"><rect x="4.52" y="5.55" width="3.13" height="12.9"/><rect x="16.35" y="5.55" width="3.13" height="12.9"/></svg>'
+      : '<svg class="ico" style="fill:currentColor;stroke:none;overflow:visible" viewBox="0 0 24 24"><path d="M7 5.55 18.2 12 7 18.45z"/></svg>';
+    document.getElementById('media-play-btn').innerHTML = playSvg;
+    document.getElementById('list-play-btn').innerHTML = playSvg;
+  }
+
+  function updateMusicPlayButtons() {
+    var label = state.playing ? '일시정지' : '재생';
+    var icon = state.playing ? CC_ICONS.pause : CC_ICONS.play;
+    Array.prototype.forEach.call(document.querySelectorAll('#ccnc-canvas [data-cc="toggle"], #cc-sheet-canvas [data-cc="toggle"]'), function (btn) {
+      if (btn.getAttribute('aria-label') === label) return;
+      btn.setAttribute('aria-label', label);
+      btn.innerHTML = icon;
+    });
+    lastCcncHtml = '';
+    lastSheetHtml = '';
+  }
+
   function renderSheet() {
     var canvas = document.getElementById('cc-sheet-canvas');
     if (!sheetOpen || !canvas) return;
@@ -5352,9 +5412,9 @@ var stockSub = '';
           else host('media-player');
           return;
         }
-        if (livePreview) { host('media-' + what); if (what !== 'toggle') state.playing = true; }
-        else if (what === 'toggle') state.playing = !state.playing;
-        renderSheet();
+        if (livePreview && !host('media-' + what)) return;
+        state.playing = what === 'toggle' ? !state.playing : livePreview || state.playing;
+        updateMusicPlayButtons();
       });
     });
   }
@@ -5374,8 +5434,9 @@ var stockSub = '';
     var dev = musicDeviceLabel();
     var isStream = state.mediaSource === 'melon' || state.mediaSource === 'genie';
     var h = '';
-    var showLyrics = state.musicTab ? state.musicTab === 'lyrics' : lyricsState === 'ok';
-    h += ccTabs('재생 목록', '가사', showLyrics, 'tab-list', 'tab-lyrics');
+    var showLyrics = flags.lyrics && state.musicTab === 'lyrics';
+    if (flags.lyrics) h += ccTabs('재생 목록', '가사', showLyrics, 'tab-list', 'tab-lyrics');
+    else h += '<div class="cc-r-empty">가사 꺼짐</div>';
     h += ccMain2({
       name: dev, label: dev,
       title: known ? tr.title : '타이틀 정보 없음', sub1: tr.artist || '아티스트 정보 없음', sub2: tr.album || '앨범 정보 없음',
@@ -7120,6 +7181,8 @@ var stockSub = '';
           '<output id="theme-corners">' + (flags.corners ? '켜짐' : '꺼짐') + '</output></button>' +
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row') +
         stockWriteSwitch() +
+          '<button type="button" class="detail-settings-row" data-host="lyrics-toggle" role="switch" aria-checked="' + flags.lyrics + '"><span>가사 지원</span>' +
+          '<output id="theme-lyrics">' + (flags.lyrics ? '켜짐' : '꺼짐') + '</output></button>' +
           '<button type="button" class="detail-settings-row" data-host="sound-write-toggle" data-switch-desc="' +
           '사운드 › 고음/중음/저음·전후/좌우를 순정 설정을 열지 않고 테마에서 바로 바꿉니다.">' +
           '<span>사운드 직접 변경</span><output id="theme-sound-write">' + (flags.soundWrite ? '켜짐' : '꺼짐') + '</output></button>' +
@@ -7843,10 +7906,11 @@ var stockSub = '';
         return;
       }
       var prevSource = state.mediaSource;
+      if (inVehicle && !host('source-direct-' + id)) return;
       cancelNatureStep();
       /* 0.5.0-test55: 네이티브 소스 전환은 백그라운드 워커에서 즉시 실행하므로 50ms 대기 없이 바로 요청한다. */
-      if (inVehicle) host('source-direct-' + id);
       state.mediaSource = id;   // 누른 탭을 바로 강조(차에서는 순정 방송이 오면 실제 소스로 맞춰짐)
+      if (prevSource !== id) syncVisibleLyrics();
       mediaSourceLockId = id;
       mediaSourceLockUntil = Date.now() + 1500;
       if (livePreview && prevSource !== id && (id === 'bt' || id === 'usb' || id === 'melon' || id === 'genie') && state.tracks[state.trackIndex]) {
@@ -7897,9 +7961,7 @@ var stockSub = '';
     document.getElementById('home-media-prog').style.width = tr.pct + '%';
     document.getElementById('standby-track').textContent = tr.title;
     document.getElementById('standby-artist').textContent = tr.artist + (tr.album ? ' · ' + tr.album : '');
-    document.getElementById('home-play-ico').innerHTML = state.playing
-      ? '<rect x="5.15" y="3.7" width="3.4" height="16.6" rx=".6"/><rect x="15.45" y="3.7" width="3.4" height="16.6" rx=".6"/>'
-      : '<path d="M8 5.2 19 12 8 18.8z"/>';
+    renderHomePlayButton();
 
     document.getElementById('navi-compass-label').textContent = state.naviViewMode;
     document.getElementById('navi-scale-text').textContent = state.naviScale;
@@ -8062,6 +8124,7 @@ var stockSub = '';
     if (next !== state.page && state.reordering && !isAppsPage(next)) { state.reordering = false; invalidateAppsCache(); }
     if (next !== 'settings' && next !== 'search') settingsSection = '';
     state.page = next;
+    syncVisibleLyrics();
     if (next === 'home') layoutHomeCards();
     /* 0.5.0-test18: ccNC 앱 화면(라디오·자연의 소리·날씨·하이브리드)도 상단 머리글을 쓰는 전체 화면이라
        in-detail 로 둔다(배경·머리글 규격은 다른 상세 화면과 같다). */
@@ -8590,10 +8653,18 @@ var stockSub = '';
     stockWriteChanged: function (on) {
       updateStockWriteUi(on === true);
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled) {
       flags = { autoStart:autoStart === true, navBar:navBar === true, corners:corners === true, naviSkin:naviSkin === true,
         stockWrite:stockWrite === true, soundWrite:soundWrite === true, customKeyHome:customKeyHome === true,
-        navBarAlways:navBarAlways !== false };
+        navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false };
+      if (!flags.lyrics && state.musicTab === 'lyrics') state.musicTab = 'list';
+      syncVisibleLyrics();
+      if (state.page === 'music') renderCcncScreen();
+      var lyricsOut = document.getElementById('theme-lyrics');
+      if (lyricsOut) {
+        lyricsOut.textContent = flags.lyrics ? '켜짐' : '꺼짐';
+        lyricsOut.parentNode.setAttribute('aria-checked', String(flags.lyrics));
+      }
       var alwaysOut = document.getElementById('theme-nav-bar-always');
       if (alwaysOut) alwaysOut.textContent = flags.navBarAlways ? '켜짐' : '꺼짐';
       var customKeyOut = document.getElementById('theme-custom-key-home');
@@ -8752,7 +8823,8 @@ var stockSub = '';
       });
       if (state.homeThirdTile === 'aa') { lastPhoneCardKey = ''; renderHomeThirdCard(); }
     },
-    resumed: function () {   // 테마가 다시 앞에 옴: 다른 화면으로 가느라 못 지운 눌림 색을 지운다
+    resumed: function () {
+      if (lyricsState === 'wait') { clearVisibleLyrics(); syncVisibleLyrics(); }   // 테마가 다시 앞에 옴: 다른 화면으로 가느라 못 지운 눌림 색을 지운다
       window.clearTimeout(bgResetTimer);
       bgResetTimer = window.setTimeout(function () { wasBackgrounded = false; }, 120);
       if (slide && !slide.committing) clearPageSlide();   // 넘기다 다른 화면으로 가면 넘김 끝 처리가 안 와 표지 그리기가 밀렸다
@@ -8777,7 +8849,13 @@ var stockSub = '';
         }
       }
       trackKnown = playing !== null;
+      var wasPlaying = state.playing;
       state.playing = playing === true;
+      if (wasPlaying !== state.playing) {
+        renderHomePlayButton();
+        renderMediaPlayButtons();
+        updateMusicPlayButtons();
+      }
       state.mediaSource = incomingSource;
       mediaSettings = settings || '';
       if (state.page === 'media' || state.page === 'music') {
@@ -8809,7 +8887,13 @@ var stockSub = '';
         return;
       }
       lastMediaKey = mediaKey;
-      requestLyrics(title || '', artist || '', duration);
+      if (!currentLyricsTrack || currentLyricsTrack.title !== title || currentLyricsTrack.artist !== artist
+          || currentLyricsTrack.source !== source) {
+        track.album = '';
+        clearVisibleLyrics();
+      }
+      currentLyricsTrack = { title: title || '', artist: artist || '', duration: duration, source: source };
+      syncVisibleLyrics();
       renderSheet();
       if (natureTarget >= 0 && state.mediaSource === 'nature' && natureIndex() >= 0) {
         var goNature = natureTarget;
@@ -9489,7 +9573,11 @@ var stockSub = '';
     if (livePreview) {
       // Play/pause toggle: the cached playing flag can lag behind the phone, and a PLAY sent while
       // playing did nothing on the car.
-      host('media-toggle');
+      if (host('media-toggle')) {
+        state.playing = !state.playing;
+        renderHomePlayButton();
+        renderMediaPlayButtons();
+      }
       return;
     }
     state.playing = !state.playing;

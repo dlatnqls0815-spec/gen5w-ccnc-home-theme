@@ -78,7 +78,9 @@ public final class NavBarService extends Service {
     private Object splitListener;        // 순정 SplitScreenManager$SplitListener(켜짐/꺼짐 알림)
     private long splitPosition = -1, splitPositionAt;
     private StockLyrics lyrics;
-    private String albumKey = "", sheetAlbum = "";
+    private volatile String albumKey = "";
+    private String sheetAlbum = "";
+    private boolean splitLyricsOpen, sheetLyricsOpen;
     private String lyricsJson = "";
     private boolean sheetReady;
     private StockPhone phone;
@@ -86,16 +88,33 @@ public final class NavBarService extends Service {
     private MediaCoverController coverArt;
     private WebView skin;
     private boolean skinAttached, naviBound, stockButtonHidden;
-    private IBinder navi;
+    private volatile IBinder navi;
+    private volatile ComponentName cachedForeground;
+    private volatile boolean cachedSplit;
+    private Boolean cachedMapView;
+    private HandlerThread stockStateThread;
+    private Handler stockStateHandler;
+    private boolean stateSamplePending;
+    private volatile boolean splitRequestBusy;
+    private int splitStateRevision;
+    private final MediaWork actionWork = new MediaWork();
+    private static final java.util.concurrent.ExecutorService helperActions =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
     private final ServiceConnection naviConnection = new ServiceConnection() {
-        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-            try {
-                if (NAVI_DESCRIPTOR.equals(binder.getInterfaceDescriptor())) navi = binder;
-            } catch (RemoteException ignored) { }
+        @Override public void onServiceConnected(ComponentName name, final IBinder binder) {
+            stockStateHandler.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (NAVI_DESCRIPTOR.equals(binder.getInterfaceDescriptor())) navi = binder;
+                    } catch (RemoteException ignored) { }
+                }
+            });
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
-            navi = null;
+            stockStateHandler.post(new Runnable() {
+                @Override public void run() { navi = null; }
+            });
         }
     };
     private String coverImage = "";
@@ -145,7 +164,7 @@ public final class NavBarService extends Service {
     private boolean pickUnsupported;
     private static final long NAVI_STATE_POLL_MS = 350;
     private static final int MSG_NAVI_POLL = 1;
-    private static final int MSG_NAVI_CHECK_BASE = 1000;
+    private static final int MSG_NAVI_CHECK = 2;
     private HandlerThread naviStateThread;
     private volatile Handler naviStateHandler;
     private boolean exslSubScreen;
@@ -248,6 +267,8 @@ public final class NavBarService extends Service {
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (sessionEnded) return;
+            sampleStockState();
+            if (!naviBound && mapInFront()) ensureMapViewConnection();
             long now = SystemClock.elapsedRealtime();
             if (!ThemePrefs.navBar(NavBarService.this) || !screenOn()) {
                 endSession();
@@ -269,7 +290,7 @@ public final class NavBarService extends Service {
                 }
                 // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴·설정 등)은 같은 NaviApp 안이라 screen/ExSL/isMapView_State 로 구분한다.
                 // 실차 확인(2026-11-30): 주변 검색·검색 화면(screen=2)에서도 isMapView_State()가 true 를 줄 수 있어 screen·ExSL 을 우선 본다.
-                Boolean view = mapViewState();
+                Boolean view = cachedMapView;
                 // 순정 지도 상태 조회 하나만 "지도 아님"이면 두 번 연속일 때만 하위 화면으로 본다(한 번 흔들림에 하단바가 사라지지 않게,
                 // 사용자 요청 2026-12-01). 방송(screen)·도우미 ExSL 판정은 믿을 수 있어 바로 쓴다.
                 viewFalseStreak = Boolean.FALSE.equals(view) ? viewFalseStreak + 1 : 0;
@@ -339,6 +360,9 @@ public final class NavBarService extends Service {
     private final Handler.Callback naviStateCallback = new Handler.Callback() {
         @Override public boolean handleMessage(Message msg) {
             if (sessionEnded || naviStateUnsupported) return true;
+            if (msg.what == MSG_NAVI_POLL && naviStateHandler != null) {
+                naviStateHandler.removeMessages(MSG_NAVI_CHECK);
+            }
             runNaviStateQuery();
             Handler h = naviStateHandler;
             if (h != null && !sessionEnded && !naviStateUnsupported) {
@@ -386,9 +410,9 @@ public final class NavBarService extends Service {
         if (sessionEnded || naviStateUnsupported) return;
         Handler h = naviStateHandler;
         if (h == null) return;
-        int what = MSG_NAVI_CHECK_BASE + (int) Math.max(0L, Math.min(delayMs, 60000L));
-        h.removeMessages(what);
-        h.sendEmptyMessageDelayed(what, Math.max(0L, delayMs));
+        if (delayMs == 0) h.removeMessages(MSG_NAVI_CHECK);
+        else if (h.hasMessages(MSG_NAVI_CHECK)) return;
+        h.sendEmptyMessageDelayed(MSG_NAVI_CHECK, Math.max(0L, delayMs));
     }
 
     private void runNaviStateQuery() {
@@ -505,6 +529,10 @@ public final class NavBarService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        stockStateThread = new HandlerThread("k8home-stock-state");
+        stockStateThread.start();
+        stockStateHandler = new Handler(stockStateThread.getLooper());
+        ensureMapViewConnection();
         transport = new StockTransport(this);
         coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
@@ -560,6 +588,7 @@ public final class NavBarService extends Service {
         resumeAfter = 0;
         entryDeadline = SystemClock.elapsedRealtime() + ENTRY_TIMEOUT_MS;
         handler.removeCallbacks(poll);
+        sampleStockState();
         handler.post(poll);
         startNaviStateMonitor();
         return START_NOT_STICKY;
@@ -608,13 +637,10 @@ public final class NavBarService extends Service {
                     float dx = event.getRawX() - downX, slop = view.getWidth() * 0.4f;
                     boolean open = splitScreenOn();
                     // closed: tap or left swipe opens; open: tap or right swipe closes
-                    if (open ? dx >= -slop : dx <= slop) {
+                    if (!splitRequestBusy && (open ? dx >= -slop : dx <= slop)) {
                         if (!open) openOurSplitFirst();
                         else splitOpenRequestedAt = 0;
-                        if (!requestSplitScreen(!open)) {
-                            if (!open) { splitOpenRequestedAt = 0; closeSplitPanel("split request failed"); }
-                            toast("순정 분할 화면을 바꿀 수 없습니다.");
-                        }
+                        changeSplitScreen(!open);
                     }
                     return true;
                 }
@@ -626,14 +652,7 @@ public final class NavBarService extends Service {
             return;
         }
         if (skin == null) return;
-        if (!hideStock) {
-            showStockButton();   // 분할 중에 순정 손잡이를 끄면 순정이 분할을 닫는다(차 로그 isBtnOff). 그동안은 순정 ▶ 로 닫는다.
-            splitBtnPollSkip = 0;
-        } else if (!stockButtonHidden || (++splitBtnPollSkip >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
-            splitBtnPollSkip = 0;
-            // 순정 회색 손잡이는 우리 창보다 높은 층이라 가린다(내비가 다시 켜도 다음 확인에서 또 끈다).
-            stockButtonHidden = Boolean.TRUE.equals(split("addBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN));
-        }
+        setStockHandleHidden(hideStock);
         if (skinAttached) return;
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
@@ -668,7 +687,58 @@ public final class NavBarService extends Service {
 
     /** Stock isSplitScreenOn(ignoreVR=false). */
     private boolean splitScreenOn() {
-        return Boolean.TRUE.equals(split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
+        return cachedSplit;
+    }
+
+    private void sampleStockState() {
+        if (sessionEnded || stateSamplePending) return;
+        stateSamplePending = true;
+        final int revision = splitStateRevision;
+        stockStateHandler.post(new Runnable() {
+            @Override public void run() {
+                final ComponentName foreground = StockNavigation.foreground(NavBarService.this);
+                final boolean map = StockNavigation.MAP.equals(foreground);
+                final boolean splitOn = map && Boolean.TRUE.equals(
+                    split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
+                final Boolean mapView = map ? mapViewQuery() : null;
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        stateSamplePending = false;
+                        if (sessionEnded) return;
+                        boolean changed = !java.util.Objects.equals(cachedForeground, foreground)
+                            || (revision == splitStateRevision && cachedSplit != splitOn);
+                        cachedForeground = foreground;
+                        if (revision == splitStateRevision) cachedSplit = splitOn;
+                        cachedMapView = mapView;
+                        if (changed) pollNow();
+                    }
+                });
+            }
+        });
+    }
+
+    private void changeSplitScreen(final boolean on) {
+        if (splitRequestBusy) return;
+        splitRequestBusy = true;
+        stockStateHandler.post(new Runnable() {
+            @Override public void run() {
+                final boolean ok = !sessionEnded && requestSplitScreen(on);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        splitRequestBusy = false;
+                        if (sessionEnded) return;
+                        if (ok) {
+                            splitStateRevision++;
+                            cachedSplit = on;
+                        } else {
+                            if (on) { splitOpenRequestedAt = 0; closeSplitPanel("split request failed"); }
+                            toast("순정 분할 화면을 바꿀 수 없습니다.");
+                        }
+                        pollNow();
+                    }
+                });
+            }
+        });
     }
 
     /** Same request the stock split button makes: requestSplitScreenOn(isOn, isUser). */
@@ -684,26 +754,51 @@ public final class NavBarService extends Service {
      * 순정이 분할을 닫아 버려(차 로그 isBtnOff) 못 쓰고, requestSplitButton(false) 는 분할을 둔 채 버튼만 숨긴다(실차 2026-12-01).
      * 순정이 팝업 등으로 다시 켤 수 있어 1.2초마다 확인한다.
      */
-    private void syncSplitButton(boolean hide) {
-        if (hide) {
-            if (!splitBtnOff || (++splitBtnCheck >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
-                splitBtnCheck = 0;
-                splitBtnOff = Boolean.TRUE.equals(split("requestSplitButton", new Class<?>[] {boolean.class}, false));
+    private volatile boolean hideStockSplitButton;
+    private volatile boolean hideStockHandle;
+    private final Runnable syncStockButtons = new Runnable() {
+        @Override public void run() {
+            if (hideStockSplitButton) {
+                if (!splitBtnOff || (++splitBtnCheck >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
+                    splitBtnCheck = 0;
+                    splitBtnOff = Boolean.TRUE.equals(split("requestSplitButton", new Class<?>[] {boolean.class}, false));
+                }
+            } else if (splitBtnOff) {
+                splitBtnOff = false;
+                split("requestSplitButton", new Class<?>[] {boolean.class}, true);
             }
-        } else if (splitBtnOff) {
-            splitBtnOff = false;
-            split("requestSplitButton", new Class<?>[] {boolean.class}, true);
+            if (hideStockHandle && !cachedSplit && !splitRequestBusy) {
+                if (!stockButtonHidden || (++splitBtnPollSkip >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
+                    splitBtnPollSkip = 0;
+                    stockButtonHidden = Boolean.TRUE.equals(split("addBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN));
+                }
+            } else if (stockButtonHidden) {
+                stockButtonHidden = false;
+                splitBtnPollSkip = 0;
+                split("removeBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN);
+            }
         }
+    };
+
+    private void queueStockButtons() {
+        stockStateHandler.removeCallbacks(syncStockButtons);
+        stockStateHandler.post(syncStockButtons);
     }
 
-    private void showStockButton() {
-        if (!stockButtonHidden) return;
-        stockButtonHidden = false;
-        split("removeBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN);
+    private void syncSplitButton(boolean hide) {
+        if (!hide && !hideStockSplitButton) return;
+        hideStockSplitButton = hide;
+        queueStockButtons();
+    }
+
+    private void setStockHandleHidden(boolean hide) {
+        if (!hide && !hideStockHandle) return;
+        hideStockHandle = hide;
+        queueStockButtons();
     }
 
     private void detachSkin() {
-        showStockButton();   // 우리 손잡이가 내려가면 순정 손잡이를 돌려준다
+        setStockHandleHidden(false);
         if (!skinAttached) return;
         skinAttached = false;
         try {
@@ -713,17 +808,14 @@ public final class NavBarService extends Service {
 
     /** 순정 지도 화면이면 TRUE, 다른 화면이면 FALSE, 아직 모르면(연결 전) null. */
     /** 순정 지도 화면이면 TRUE, 다른 화면이면 FALSE, 모르면(연결 전·조회 실패) null. 실패를 FALSE 로 보면 하단바가 떨어졌다. */
-    private Boolean mapViewState() {
-        if (navi == null) { mapView(); return null; }
-        return mapViewQuery();
-    }
-
     private Boolean mapViewQuery() {
+        IBinder binder = navi;
+        if (binder == null) return null;
         Parcel data = Parcel.obtain();
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(NAVI_DESCRIPTOR);
-            if (!navi.transact(NAVI_IS_MAP_VIEW, data, reply, 0)) return null;
+            if (!binder.transact(NAVI_IS_MAP_VIEW, data, reply, 0)) return null;
             reply.readException();
             return reply.readInt() != 0;
         } catch (RemoteException | RuntimeException failure) {
@@ -734,30 +826,13 @@ public final class NavBarService extends Service {
         }
     }
 
-    private boolean mapView() {
-        if (navi == null) {
-            if (!naviBound) {
-                try {
-                    naviBound = bindService(new Intent().setComponent(new ComponentName(StockNavigation.PACKAGE,
-                        StockNavigation.PACKAGE + ".InterfaceService")), naviConnection, BIND_AUTO_CREATE);
-                } catch (SecurityException failure) {
-                    Log.w(TAG, "Navigation state service refused", failure);
-                }
-            }
-            return false;
-        }
-        Parcel data = Parcel.obtain();
-        Parcel reply = Parcel.obtain();
+    private void ensureMapViewConnection() {
+        if (naviBound) return;
         try {
-            data.writeInterfaceToken(NAVI_DESCRIPTOR);
-            if (!navi.transact(NAVI_IS_MAP_VIEW, data, reply, 0)) return false;
-            reply.readException();
-            return reply.readInt() != 0;
-        } catch (RemoteException | RuntimeException failure) {
-            return false;
-        } finally {
-            data.recycle();
-            reply.recycle();
+            naviBound = bindService(new Intent().setComponent(new ComponentName(StockNavigation.PACKAGE,
+                StockNavigation.PACKAGE + ".InterfaceService")), naviConnection, BIND_AUTO_CREATE);
+        } catch (SecurityException failure) {
+            Log.w(TAG, "Navigation state service refused", failure);
         }
     }
 
@@ -792,10 +867,9 @@ public final class NavBarService extends Service {
                     if (action == null) return;
                     if ("split-close".equals(action)) {
                         // 분할 칸 왼쪽 끝 손잡이 누름·오른쪽 밀기: 순정 ▶ 대신 전체 화면으로(사용자 요청 2026-12-01)
-                        if (source == null || source != splitPanel || sessionEnded) return;
+                        if (source == null || source != splitPanel || sessionEnded || splitRequestBusy) return;
                         splitOpenRequestedAt = 0;
-                        if (!requestSplitScreen(false)) toast("순정 분할 화면을 바꿀 수 없습니다.");
-                        else pollNow();
+                        changeSplitScreen(false);
                         return;
                     }
                     if ("split-ready".equals(action) && source != null && source == splitParked) {
@@ -805,7 +879,7 @@ public final class NavBarService extends Service {
                     if ("split-ready".equals(action) || action.startsWith("split-page:")) {
                         // split-ready 는 한 번만 오므로 앞 화면 조건으로 버리면 칸이 영영 빈 채로 남는다(검수 2026-12-01)
                         if (source == null || source != splitPanel || sessionEnded) return;
-                        if (!"split-ready".equals(action) && (!attached || !mapInFront() || !screenOn())) return;
+                        if (!"split-ready".equals(action) && (!attached || !mapInFront())) return;
                         if ("split-ready".equals(action)) {
                             if (splitReady) return;
                             splitReady = true;
@@ -813,13 +887,22 @@ public final class NavBarService extends Service {
                             evalSplit("coverSearching(" + coverSearching + ")");
                             evalSplit("cover(" + quote(coverImage) + ")");
                             pushSplitLyrics();
+                            evalSplit("reportPage()");
                         } else if (splitReady) {
-                            Log.i(TAG, "Split panel " + action);
+                            splitLyricsOpen = "split-page:1".equals(action);
+                            refreshLyrics();
+                        }
+                        return;
+                    }
+                    if ("sheet-lyrics:1".equals(action) || "sheet-lyrics:0".equals(action)) {
+                        if (source == sheet && sheetReady && attached && !sessionEnded) {
+                            sheetLyricsOpen = "sheet-lyrics:1".equals(action) && ThemePrefs.lyrics(NavBarService.this);
+                            refreshLyrics();
                         }
                         return;
                     }
                     if (action.startsWith("sheet-effect:")) {
-                        if (source != null && source == sheet && sheetReady && !sessionEnded && attached && mapInFront() && screenOn()
+                        if (source != null && source == sheet && sheetReady && !sessionEnded && attached && mapInFront()
                                 && action.length() == 14) {
                             setSheetEffect(action.charAt(13) - '0');
                         }
@@ -834,11 +917,17 @@ public final class NavBarService extends Service {
                         Log.i(TAG, "ignored during guide tap: " + action);
                         return;
                     }
-                    if (!sessionEnded && attached && mapInFront() && screenOn()) handle(action);
+                    if (!sessionEnded && attached && mapInFront()) handle(action);
                 }
             });
         }
     }
+
+    private final Runnable refreshMedia = new Runnable() {
+        @Override public void run() {
+            if (!sessionEnded) sendBroadcast(new Intent(StockMedia.REQUEST));
+        }
+    };
 
     private void handle(String action) {
         if (action.length() == 5 && action.startsWith("pick") && action.charAt(4) >= '1' && action.charAt(4) <= '4') {
@@ -870,12 +959,12 @@ public final class NavBarService extends Service {
                 sheet.evaluateJavascript("window.K8Sheet && window.K8Sheet.close()", null);
             } else if (panel != null) {
                 dismissPanel();
-            } else if (wasPick || (navi != null && !mapView())) {
-                new Thread(new Runnable() {
+            } else if (wasPick || Boolean.FALSE.equals(cachedMapView)) {
+                actionWork.submit("back", new Runnable() {
                     @Override public void run() {
-                        MediaKeys.sendBack();
+                        if (!sessionEnded) MediaKeys.sendBack();
                     }
-                }, "k8home-back").start();
+                });
                 if (wasPick) triggerNaviStateCheck(250);
             }
         } else if ("search".equals(action)) {
@@ -914,14 +1003,9 @@ public final class NavBarService extends Service {
         } else if ("play".equals(action) || "previous".equals(action) || "next".equals(action)) {
             int key = "previous".equals(action) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 : "next".equals(action) ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
-            if (!transport.send(media.source, key) && !MediaKeys.dispatch(this, key, media.source)) {
-                toast("순정 미디어 제어를 사용할 수 없습니다.");
-            }
-            handler.postDelayed(new Runnable() {
-                @Override public void run() {
-                    if (!sessionEnded) sendBroadcast(new Intent(StockMedia.REQUEST));
-                }
-            }, 700);
+            transport.play(media.source, key);
+            handler.removeCallbacks(refreshMedia);
+            handler.postDelayed(refreshMedia, 700);
         }
     }
 
@@ -1002,10 +1086,13 @@ public final class NavBarService extends Service {
             @Override public void onPageFinished(WebView loaded, String url) {
                 if (sheet != loaded) return;
                 sheetReady = true;
+                sheetMediaScript = null;
                 sheetCover = null;   // 새 시트: 표지도 다시 보낸다
                 sheetExtras = null;
                 sheetUser = Integer.MIN_VALUE;
                 sheetEffectAt = 0;
+                sheetEffectSource = "";
+                sheetDevice = "";
                 sheetDeviceAt = 0;
                 pushSheet();
             }
@@ -1039,6 +1126,8 @@ public final class NavBarService extends Service {
     }
 
     private void closeSheet() {
+        sheetLyricsOpen = false;
+        if (!splitLyricsOpen) albumKey = "";
         if (phone != null) phone.stop();
         if (sheet == null) return;
         WebView view = sheet;
@@ -1118,6 +1207,8 @@ public final class NavBarService extends Service {
         boolean wasReady = splitReady;
         splitPanel = null;
         splitReady = false;
+        splitLyricsOpen = false;
+        if (!sheetLyricsOpen) albumKey = "";
         try {
             windows.removeViewImmediate(view);
         } catch (RuntimeException failure) {
@@ -1208,6 +1299,7 @@ public final class NavBarService extends Service {
     private void sendSplitInitial() {
         splitReady = true;
         pushSplitMedia();
+        evalSplit("reportPage()");
         evalSplit("coverSearching(" + coverSearching + ")");
         evalSplit("cover(" + quote(coverImage) + ")");
         pushSplitLyrics();
@@ -1225,7 +1317,13 @@ public final class NavBarService extends Service {
     }
 
     /** 순정 분할 켜짐/꺼짐 알림을 받아 폴링(0.4초)을 기다리지 않고 바로 맞춘다. */
-    private void listenStockSplit(boolean on) {
+    private void listenStockSplit(final boolean on) {
+        stockStateHandler.post(new Runnable() {
+            @Override public void run() { updateStockSplitListener(on); }
+        });
+    }
+
+    private void updateStockSplitListener(boolean on) {
         Object manager = MediaKeys.splitScreenManager(this);
         if (manager == null) return;
         try {
@@ -1241,6 +1339,8 @@ public final class NavBarService extends Service {
                                 handler.post(new Runnable() {
                                     @Override public void run() {
                                         if (sessionEnded) return;
+                                        splitStateRevision++;
+                                        cachedSplit = splitOn;
                                         Log.i(TAG, "stock split on=" + splitOn);
                                         if (splitOn && attached && mapInFront() && !splitPickHidden) openOurSplitFirst();
                                         else if (!splitOn) splitOpenRequestedAt = 0;
@@ -1284,46 +1384,62 @@ public final class NavBarService extends Service {
 
     private void pushSplitMedia() {
         if (!splitReady) return;
-        requestAlbum();
-        evalSplit("media(" + quote(media.title) + "," + quote(media.artist) + ","
+        evalSplit("lyricsEnabled(" + ThemePrefs.lyrics(this) + ");window.K8Split.media(" + quote(media.title) + "," + quote(media.artist) + ","
             + Boolean.TRUE.equals(media.playing) + "," + currentSplitPosition() + "," + media.duration + ","
             + quote(media.source) + "," + quote(sheetAlbum) + ")");
     }
 
     private void pushSplitLyrics() {
-        if (!splitReady) return;
-        evalSplit("lyrics(" + quote(media.title + "\n" + media.artist) + "," + quote(lyricsJson) + ")");
+        String key = media.title + "\n" + media.artist;
+        if (!ThemePrefs.lyrics(this) || !(media.source + "\n" + key).equals(albumKey) || lyricsJson.isEmpty()) return;
+        if (splitLyricsOpen) evalSplit("lyrics(" + quote(key) + "," + quote(lyricsJson) + ")");
+        if (sheetLyricsOpen && sheet != null && sheetReady) {
+            sheet.evaluateJavascript("window.K8Sheet.lyrics(" + quote(key) + "," + quote(lyricsJson) + ")", null);
+        }
     }
 
-    /** Album name from the lyrics lookup (LRCLIB/NetEase); the stock BT broadcast has none. Same cache key as the theme page. */
-    private void requestAlbum() {
-        String key = media.title + "\n" + media.artist;
-        if (key.equals(albumKey)) return;
-        albumKey = key;
-        sheetAlbum = "";
-        lyricsJson = "";
-        if (media.title.isEmpty() || media.placeholderTitle) return;
-        if (lyrics == null) lyrics = new StockLyrics(this);
-        lyrics.request(key, media.title.trim(), media.artist.trim(), (int) (media.duration / 1000), new StockLyrics.Callback() {
-            @Override public void done(final String doneKey, final String json) {
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        if (sessionEnded || !doneKey.equals(albumKey)
-                                || !doneKey.equals(media.title + "\n" + media.artist)) return;
-                        try {
-                            JSONObject result = new JSONObject(json);
-                            sheetAlbum = result.optString("album", "");
-                            lyricsJson = result.optBoolean("none") ? "" : json;
-                        } catch (org.json.JSONException ignored) { }
-                        pushSheet();
-                        pushSplitMedia();
-                        pushSplitLyrics();
+    private void refreshLyrics() {
+        boolean supported = "bt".equals(media.source) || "usb".equals(media.source)
+            || "melon".equals(media.source) || "genie".equals(media.source);
+        if (!ThemePrefs.lyrics(this) || (!splitLyricsOpen && !sheetLyricsOpen)
+                || !supported || media.title.isEmpty() || media.placeholderTitle) {
+            albumKey = "";
+            sheetAlbum = "";
+            lyricsJson = "";
+            return;
+        }
+        final String key = media.title + "\n" + media.artist;
+        if (!(media.source + "\n" + key).equals(albumKey)) {
+            final String requestKey = media.source + "\n" + key;
+            albumKey = requestKey;
+            sheetAlbum = "";
+            lyricsJson = "";
+            if (lyrics == null) lyrics = new StockLyrics(this);
+            lyrics.request(key, media.title.trim(), media.artist.trim(), (int) (media.duration / 1000),
+                new StockLyrics.Visibility() {
+                    @Override public boolean active() { return !sessionEnded && requestKey.equals(albumKey); }
+                }, new StockLyrics.Callback() {
+                    @Override public void done(String doneKey, final String json) {
+                        handler.post(new Runnable() {
+                            @Override public void run() {
+                                if (sessionEnded || !ThemePrefs.lyrics(NavBarService.this)
+                                        || !requestKey.equals(albumKey)) return;
+                                lyricsJson = json;
+                                try { sheetAlbum = new JSONObject(json).optString("album", ""); }
+                                catch (org.json.JSONException ignored) { }
+                                pushSheet();
+                                pushSplitMedia();
+                                pushSplitLyrics();
+                            }
+                        });
                     }
                 });
-            }
-        });
+        } else {
+            pushSplitLyrics();
+        }
     }
 
+    private String sheetMediaScript;
     private String sheetCover;   // 재생 시트에 마지막으로 보낸 표지(null = 아직 안 보냄)
     private String sheetExtras;  // 재생 시트에 마지막으로 보낸 오른쪽 열·배지 값(null = 아직 안 보냄)
     private int sheetUser = Integer.MIN_VALUE;   // 시트를 연 동안의 순정 사용자(0 게스트, 1·2 운전자)
@@ -1336,62 +1452,96 @@ public final class NavBarService extends Service {
     private boolean sheetEffectWriting;
 
     private void setSheetEffect(final int index) {
-        if (index < 0 || index > 2 || sheetEffectWriting) return;
+        if (index < 0 || index > 2 || sheetEffectWriting || index == sheetEffectIndex
+                || !media.source.equals(sheetEffectSource)) return;
         if (!ThemePrefs.soundWrite(this)) {
             toast("사운드 직접 변경 스위치가 꺼져 있습니다.");
             return;
         }
         final String mediaSource = media.source;
+        final WebView target = sheet;
         sheetEffectWriting = true;
-        new Thread(new Runnable() {
+        actionWork.submit("sheet-effect", new Runnable() {
             @Override public void run() {
                 int user = HeadUnitInfo.profile(NavBarService.this, new JSONObject());
                 final boolean ok = StockSound.setEffectIndex(NavBarService.this, mediaSource, user, index);
                 handler.post(new Runnable() {
                     @Override public void run() {
                         sheetEffectWriting = false;
-                        if (sheet == null || !sheetReady) return;
-                        sheetUser = Integer.MIN_VALUE;
+                        if (sheet != target || !sheetReady || !mediaSource.equals(media.source)) return;
+                        if (ok) sheetEffectIndex = index;
                         sheetEffectAt = 0;
                         pushSheet();
                         if (!ok) toast("순정 사운드 모드를 변경할 수 없습니다.");
                     }
                 });
             }
-        }, "k8home-sheet-sound").start();
+        });
+    }
+
+    private boolean sheetInfoPending;
+
+    private void refreshSheetInfo() {
+        if (sheetInfoPending || sheetEffectWriting) return;
+        final long now = SystemClock.uptimeMillis();
+        final boolean readDevice = phone != null && (sheetDeviceAt == 0 || now - sheetDeviceAt >= 5000);
+        final int previousUser = sheetUser;
+        final boolean readUser = previousUser == Integer.MIN_VALUE || (previousUser < 0 && now - sheetUserAt >= 30000);
+        final String source = media.source;
+        final boolean readEffect = readUser || !source.equals(sheetEffectSource)
+            || sheetEffectAt == 0 || now - sheetEffectAt >= 2000;
+        if (!readDevice && !readEffect) return;
+        final WebView target = sheet;
+        final StockPhone currentPhone = phone;
+        sheetInfoPending = true;
+        actionWork.submit("sheet-info", new Runnable() {
+            @Override public void run() {
+                final int user = readUser ? HeadUnitInfo.profile(NavBarService.this, new JSONObject()) : previousUser;
+                final int effect = readEffect ? StockSound.effectIndex(NavBarService.this, source, user) : -1;
+                final String device = readDevice ? currentPhone.audioDevices().optString(0, "") : "";
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        sheetInfoPending = false;
+                        if (sheet != target || !sheetReady) return;
+                        if (readUser) {
+                            sheetUser = user;
+                            sheetUserAt = now;
+                        }
+                        if (readEffect && source.equals(media.source)) {
+                            sheetEffectIndex = effect;
+                            sheetEffectSource = source;
+                            sheetEffectAt = now;
+                        }
+                        if (readDevice) {
+                            sheetDevice = device;
+                            sheetDeviceAt = now;
+                        }
+                        pushSheet();
+                    }
+                });
+            }
+        });
     }
 
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
-        requestAlbum();
-        // 블루투스 기기 이름은 기기마다 프로세스 간 호출이라 1초 방송마다 묻지 않고 5초에 한 번(검수 2026-12-01)
-        long deviceNow = SystemClock.uptimeMillis();
-        if (phone != null && (sheetDeviceAt == 0 || deviceNow - sheetDeviceAt >= 5000)) {
-            sheetDevice = phone.audioDevices().optString(0, "");
-            sheetDeviceAt = deviceNow;
-        }
+        refreshSheetInfo();
         String device = phone == null ? "" : sheetDevice;
-        sheet.evaluateJavascript("window.K8Sheet.media(" + quote(media.title) + "," + quote(media.artist) + ","
+        String script = "window.K8Sheet.media(" + quote(media.title) + "," + quote(media.artist) + ","
             + Boolean.TRUE.equals(media.playing) + "," + media.position + "," + media.duration + ","
             + quote(media.source) + "," + quote(device) + "," + quote(sheetAlbum) + ")"
-            + ";window.K8Sheet.coverSearching(" + coverSearching + ")"
-            + (coverImage.equals(sheetCover) ? "" : ";window.K8Sheet.cover(" + quote(coverImage) + ")"), null);   // 표지는 바뀔 때만
-        sheetCover = coverImage;
+            + ";window.K8Sheet.lyricsEnabled(" + ThemePrefs.lyrics(this) + ")"
+            + ";window.K8Sheet.coverSearching(" + coverSearching + ")";
+        boolean coverChanged = !coverImage.equals(sheetCover);
+        if (!script.equals(sheetMediaScript) || coverChanged) {
+            sheet.evaluateJavascript(script + (coverChanged ? ";window.K8Sheet.cover(" + quote(coverImage) + ")" : ""), null);
+            sheetMediaScript = script;
+            sheetCover = coverImage;
+        }
         // 순정 멜론 재생 화면처럼 오른쪽 위 사운드 모드 칸(네모 3개 + 기본·서라운드·커스텀)과 오른쪽 열(랜덤·반복).
         // 멜론·지니는 위젯 방송(filename·artist_name·시간·playstate·표지)밖에 안 내보내 랜덤·반복·좋아요·곡 번호·음질은 모른다
         // (HKMC_MusicStreaming WidgetSender 확인, 2026-12-01) → -1(숨김). USB 는 순정이 랜덤·반복 상태를 보낸다.
-        long now = SystemClock.uptimeMillis();
-        if (sheetUser == Integer.MIN_VALUE || (sheetUser < 0 && now - sheetUserAt >= 30000)) {   // 실패하면 30초 뒤 다시
-            sheetUser = HeadUnitInfo.profile(this, new JSONObject());
-            sheetUserAt = now;
-            sheetEffectAt = 0;
-        }
-        if (!media.source.equals(sheetEffectSource) || sheetEffectAt == 0 || now - sheetEffectAt >= 2000) {
-            sheetEffectIndex = StockSound.effectIndex(this, media.source, sheetUser);
-            sheetEffectSource = media.source;
-            sheetEffectAt = now;
-        }
-        int effect = sheetEffectIndex;
+        int effect = media.source.equals(sheetEffectSource) ? sheetEffectIndex : -1;
         String extras = "{\"track\":\"\",\"shuffle\":" + media.sheetShuffle() + ",\"repeat\":" + media.sheetRepeat()
             + ",\"hide\":-1,\"like\":-1,\"info\":-1,\"quality\":\"\",\"effect\":"
             + quote(effect == 0 ? "기본" : effect == 1 ? "서라운드" : effect == 2 ? "커스텀" : "")
@@ -1428,10 +1578,8 @@ public final class NavBarService extends Service {
                     // 예전 방식(화면 확인 → 못 하면 하단바 잠깐 내림)으로: 안 그러면 순정 좌표 찍기 단추가 가린 채 남는다.
                     if (naviMonitorTrusted()) {
                         triggerNaviStateCheck(120);
-                        triggerNaviStateCheck(380);
-                        triggerNaviStateCheck(750);
                     } else {
-                        handler.post(new Runnable() { @Override public void run() { mapTouched(); } });
+                        mapTouched();
                     }
                 } else {
                     Log.i(TAG, "map touched: hide bar for stock pick mode");
@@ -1497,7 +1645,7 @@ public final class NavBarService extends Service {
         final int token = pickToken, scan = ++pickScanSeq;
         final long touchedAt = now;
         final boolean split = splitScreenOn();
-        new Thread(new Runnable() {
+        helperActions.execute(new Runnable() {
             @Override public void run() {
                 if (delayMs > 0) {
                     try { Thread.sleep(delayMs); } catch (InterruptedException ignored) { }   // 순정 ExSL setScrollMode 기록될 때까지
@@ -1604,7 +1752,7 @@ public final class NavBarService extends Service {
                     }
                 });
             }
-        }, "k8home-pick-scan").start();
+        });
     }
 
     private final Runnable pickEnd = new Runnable() {
@@ -1639,7 +1787,7 @@ public final class NavBarService extends Service {
         if (pickBusy || guideBusy || !attached || rowParams == null || sessionEnded || !mapInFront() || pickUntil == 0) return;
         pickBusy = true;
         setRowTouchable(false);
-        new Thread(new Runnable() {
+        helperActions.execute(new Runnable() {
             @Override public void run() {
                 try { Thread.sleep(250); } catch (InterruptedException ignored) { }   // 터치 안 받음이 창에 적용될 때까지
                 // 그사이 후방 카메라·화면 꺼짐 등으로 세션이 끝났으면 누르지 않는다(검수)
@@ -1660,7 +1808,7 @@ public final class NavBarService extends Service {
                     }
                 }, 150);
             }
-        }, "k8home-pick").start();
+        });
     }
 
     private boolean attach() {
@@ -1719,11 +1867,11 @@ public final class NavBarService extends Service {
     }
 
     private boolean mapInFront() {
-        return StockNavigation.MAP.equals(StockNavigation.foreground(this));
+        return StockNavigation.MAP.equals(cachedForeground);
     }
 
     private boolean navigationInFront() {
-        ComponentName foreground = StockNavigation.foreground(this);
+        ComponentName foreground = cachedForeground;
         return foreground != null && StockNavigation.PACKAGE.equals(foreground.getPackageName());
     }
 
@@ -1780,11 +1928,19 @@ public final class NavBarService extends Service {
         }
     }
 
+    private void invalidateLyricsForNewTrack() {
+        if (!ThemePrefs.lyrics(this) || !(media.source + "\n" + media.title + "\n" + media.artist).equals(albumKey)) {
+            albumKey = "";
+            sheetAlbum = "";
+            lyricsJson = "";
+        }
+    }
+
     private void pushMedia() {
-        String previousLyricsKey = albumKey;
+        invalidateLyricsForNewTrack();
         pushSheet();
         pushSplitMedia();
-        if (!previousLyricsKey.equals(albumKey)) pushSplitLyrics();
+        if (albumKey.isEmpty()) refreshLyrics();
         if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
             + "," + media.position + "," + media.duration + ")", null);
@@ -1877,7 +2033,7 @@ public final class NavBarService extends Service {
         if (guideBusy || pickBusy || !attached || rowParams == null) return;
         guideBusy = true;
         setRowTouchable(false);
-        new Thread(new Runnable() {
+        helperActions.execute(new Runnable() {
             @Override public void run() {
                 // 하단바를 "터치 안 받음"으로 바꾼 것이 창에 적용되기 전에 도우미가 탭하면 탭이 하단바 미디어 칸으로 갔다
                 // (목록 접을 때 미디어 화면이 열림, 실차 2026-11-23). 적용될 때까지 잠깐 기다린다.
@@ -1900,7 +2056,7 @@ public final class NavBarService extends Service {
                     }
                 }, 150);
             }
-        }, "k8home-guide").start();
+        });
     }
 
     private void setRowTouchable(boolean touchable) {
@@ -1964,6 +2120,7 @@ public final class NavBarService extends Service {
             unbindService(naviConnection);
             naviBound = false;
         }
+        stockStateThread.quitSafely();
         super.onDestroy();
     }
 

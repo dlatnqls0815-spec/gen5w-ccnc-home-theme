@@ -18,6 +18,16 @@ final class ThemePrefs {
     private static final String CUSTOM_KEY_HOME = "custom-key-home";
     private static final String NAV_BAR_ALWAYS = "nav-bar-always";
 
+    private static final String LYRICS = "lyrics-enabled";
+
+    static boolean lyrics(Context context) {
+        return of(context).getBoolean(LYRICS, true);
+    }
+
+    static void setLyrics(Context context, boolean value) {
+        of(context).edit().putBoolean(LYRICS, value).apply();
+    }
+
     private ThemePrefs() { }
 
     static SharedPreferences of(Context context) {

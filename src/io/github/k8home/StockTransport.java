@@ -29,7 +29,33 @@ final class StockTransport {
     private static final long CONNECT_TIMEOUT_MS = 1500;
 
     private final Context context;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final MediaWork commands = new MediaWork();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    void play(final String source, final int key) {
+        commands.submit("key:" + key, new Runnable() {
+            @Override public void run() {
+                if (send(source, key)) {
+                    MediaKeys.cancelStockPopup(context, source);
+                    if ("nature".equals(source)) StockRadio.requestMediaRefresh(context);
+                } else if (!MediaKeys.dispatch(context, key, source)) {
+                    reportUnavailable();
+                }
+            }
+        });
+    }
+
+    void playNature(final int index) {
+        commands.submit("nature-track", new Runnable() {
+            @Override public void run() {
+                if (selectNature(index)) {
+                    MediaKeys.cancelStockPopup(context, "nature");
+                    StockRadio.requestMediaRefresh(context);
+                }
+            }
+        });
+    }
+    private final Handler handler = MediaWork.HANDLER;
     private final ArrayDeque<Integer> pending = new ArrayDeque<>();
     private Remote remote;
     private NatureDirect natureDirect;
@@ -40,7 +66,7 @@ final class StockTransport {
     }
 
     /** 자연의 소리 특정 트랙(0~9)을 하나씩 넘기지 않고 순정 원격 서비스로 즉시 재생한다. */
-    boolean selectNature(int index) {
+    private boolean selectNature(int index) {
         if (index < 0 || index > 20) return false;
         pendingNatureIndex = index;
         if (natureDirect != null) {
@@ -65,7 +91,7 @@ final class StockTransport {
         }
     }
 
-    void closeNatureDirect() {
+    private void closeNatureDirect() {
         pendingNatureIndex = -1;
         if (natureDirect == null) return;
         NatureDirect conn = natureDirect;
@@ -76,7 +102,7 @@ final class StockTransport {
         } catch (IllegalArgumentException ignored) { }
     }
 
-    boolean send(String source, int key) {
+    private boolean send(String source, int key) {
         boolean radio = "am".equals(source) || "fm".equals(source) || "radio".equals(source);
         String mode;
         String action;
@@ -105,11 +131,11 @@ final class StockTransport {
         }
 
         if (remote != null && remote.mode.equals(mode)) {
-            if (pending.size() < 12) pending.addLast(code);
+            if (!pending.contains(code)) pending.addLast(code);
             remote.flush();
             return true;
         }
-        close();
+        closeOnWorker();
         try {
             Class<?> api = Class.forName(API + mode + "Service");
             Class<?> stub = Class.forName(api.getName() + "$Stub");
@@ -127,6 +153,12 @@ final class StockTransport {
     }
 
     void close() {
+        handler.post(new Runnable() {
+            @Override public void run() { closeOnWorker(); }
+        });
+    }
+
+    private void closeOnWorker() {
         closeNatureDirect();
         pending.clear();
         if (remote == null) return;
@@ -149,7 +181,13 @@ final class StockTransport {
             }
         };
 
-        @Override public void onServiceConnected(ComponentName name, IBinder service) {
+        @Override public void onServiceConnected(ComponentName name, final IBinder service) {
+            handler.post(new Runnable() {
+                @Override public void run() { connected(service); }
+            });
+        }
+
+        private void connected(IBinder service) {
             if (natureDirect != this) return;
             handler.removeCallbacks(timeout);
             binder = service;
@@ -157,7 +195,11 @@ final class StockTransport {
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
-            if (natureDirect == this) closeNatureDirect();
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    if (natureDirect == NatureDirect.this) closeNatureDirect();
+                }
+            });
         }
 
         boolean flush() {
@@ -200,7 +242,13 @@ final class StockTransport {
             this.sendCommand = sendCommand;
         }
 
-        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+        @Override public void onServiceConnected(ComponentName name, final IBinder binder) {
+            handler.post(new Runnable() {
+                @Override public void run() { connected(binder); }
+            });
+        }
+
+        private void connected(IBinder binder) {
             if (remote != this) return;
             handler.removeCallbacks(timeout);
             try {
@@ -213,7 +261,11 @@ final class StockTransport {
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
-            if (remote == this) close();
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    if (remote == Remote.this) closeOnWorker();
+                }
+            });
         }
 
         void flush() {
@@ -227,7 +279,15 @@ final class StockTransport {
     }
 
     private void unavailable() {
-        close();
-        Toast.makeText(context, "순정 미디어 제어를 사용할 수 없습니다.", Toast.LENGTH_SHORT).show();
+        closeOnWorker();
+        reportUnavailable();
+    }
+
+    private void reportUnavailable() {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                Toast.makeText(context, "순정 미디어 제어를 사용할 수 없습니다.", Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 }
