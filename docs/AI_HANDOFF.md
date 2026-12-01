@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test95: 실차 보고 7건 일괄 (2026-12-01 22:10~22:50, Claude 하단바·분할·도우미·경로 / GPT(Codex) 표지·사운드·설정 저장 / Gemini 검수, 차에 설치, 커밋)
+- 사용자 보고: 곡 넘김 표지 느림·안 나옴, 사운드 모드 기본/서라운드/커스텀 버튼 안 됨, 하단바 목적지 설정 타일 전환 안 됨, 하단바 자꾸 사라짐(특정 상황 말고는 절대 안 사라지게), 분할 중 공조 팝업이 뒤로 감, 분할 열 때 순정 화면이 먼저 보임, 업데이트해도 미디어 설정 유지.
+- 차 로그 22:18: 도우미 KeyHelper 가 `IOException: Too many open files`(LocalServerSocket.accept)로 죽고 하단바가 `navi state -> denied` → 지도 터치마다 18초 숨김 경로로 떨어졌다.
+- 도우미(KeyHelper): uiautomator dump(지도 터치마다)·am start·진단 명령의 Process 입력/오류 파이프를 안 닫아 실행마다 핸들 2개 누수 → closeProcess 로 셋 다 닫음. accept 실패는 0.5초 쉬고 20번 연속일 때만 끝냄.
+- 하단바(NavBarService): 사라질 때마다 `bar hidden: <이유> screen= exsl= viewFalse= otherNavi= resumeIn=` 로그. 지도 상태 조회 "지도 아님"·앞 화면 흔들림은 두 번 연속일 때만 뗌. 좌표 찍기 화면 읽기 실패는 0.4초 뒤 한 번 더, 두 번 다 실패할 때만 예전처럼 18초 내림(순정 목적지 설정 단추를 누를 수 있게). 숨기는 곳: 내비 밖, 순정 하위 화면(방송 screen 2/4/5/6·도우미 ExSL), 후방 카메라, 화면 꺼짐, 분할 중 좌표 찍기, 도우미 고장 때 좌표 찍기.
+- 공조 팝업(ClimateSheetService): TYPE_PHONE → TYPE_SYSTEM_ERROR, 하단바·분할 칸·시트를 붙일 때마다 bringToFront 로 다시 맨 위. (순정 물리 버튼 공조 OSD 는 SS_OSD_Window ty=2046 층 341000 으로 원래 우리 위로 보임: 차에서 확인 필요.)
+- 분할 열기: 우리 손잡이로 열면 우리 칸·높은 층 하단바를 먼저 붙이고 순정 분할 요청(1.5초 유예 동안 닫지 않음). 분할 칸 웹뷰는 하단바가 붙고 2.5초 뒤 미리 불러 두고, 닫을 때도 onPause 로 보관했다가 다시 붙임(오류 3번이면 그 세션은 안 함). 순정 SplitScreenManager$SplitListener.onChangeOnOff 를 Proxy 로 받아 다른 경로로 열려도 즉시 맞춤.
+- 경로(StockRoute): Route_Guide_Status 의 ROUTE_GUIDE_STATE 를 형식 무관(Integer/String)하게 읽고 0 없음·3 경로 선택(목적지 조회)·그 밖 양수 = 길안내. 받은 값·has_dest 응답을 로그(`route status`, `destination reply`) — 타일이 안 바뀌면 이 로그로 원인 확인. (Gemini 가 두 번 10분 제한 안에 결과를 못 내 Claude 가 처리.)
+- GPT(Codex, docs/WORKER_CODEX.md): BT 표지 — 같은 가수 앞 곡 표지 임시 사용 제거, 곡 바뀌면 바로 비우고 쉬머, 파일 안정(100ms)·JPEG 끝 확인 뒤 표시, 곡 바뀐 시각 2초 전부터의 파일만(앞 곡 파일은 skipKeys), 표지 스레드 공유. 사운드 모드 버튼 — media_sheet 칸에 기본/서라운드/커스텀 단추, 사운드 직접 변경 스위치가 켜졌을 때만 순정과 같은 MicomAudioManager.setSound(60, 값) 후 hkmc_sndset_avmode_<음원>_<사용자> = "60,값"(Claude 가 setSound 추가: 키만 쓰면 소리는 안 바뀜), WRITE_SETTINGS. 설정 저장 — 배치·하단 5칸을 SharedPreferences 에 동기 commit, Java 값 우선 복원.
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음, 도우미 컴파일) 통과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test95-USB.zip`(sha256 234914a2…d2c7). 22:48 차에 nemesis install --update 로 설치(도우미 새로 뜸, 소켓 있음).
+- 차에서 볼 것: 하단바 사라지면 `bar hidden` 줄, 목적지 설정 뒤 `route status`, 분할 열기(우리 손잡이)에서 순정 화면 비침, 분할 중 시트·공조 팝업이 위인지, 사운드 모드 버튼(사운드 직접 변경 켜고) 실제 소리, 곡 연속 넘김 표지, 다음 업데이트 뒤 하단 5칸 유지, 몇 시간 뒤에도 도우미 살아 있는지(`Too many open files` 없음).
+
 ## 0.5.0-test94: 분할 칸 손잡이를 왼쪽 끝으로 (2026-12-01, Claude, PC 빌드·페이지 확인, 차 확인 전, 커밋)
 - 사용자(차 사진, test92): 손잡이가 화면 오른쪽 끝에 붙어 있음 → 지도와 맞닿는 분할 칸 왼쪽 끝에 붙이라고 함.
 - split_panel.html: 손잡이 x 0~6(오른쪽 모서리만 둥글게), 세로 카드 가운데 258~378, 누름 영역 x 0~60·y 208~428(누르거나 오른쪽 40px 밀면 닫기). 페이지 점은 test93 대로 카드 세로 가운데.
