@@ -1,5 +1,15 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test98: 멜론·지니 (2026-12-02, Claude 서브에이전트 구현·GPT 검수·Claude 수정, PC 빌드, 차 미설치, 커밋)
+- 근거·차에서 볼 것: docs/WORKER_MELON.md(덤프 줄 번호).
+- 재생/일시정지 표시: 순정 위젯 방송(com.hkmc.melon_music/genie_music.widgetupdate)은 playstate(1 재생/0 멈춤)를 일부 방송에만 넣음 → 누른 직후 예상 상태(StockMedia.notePlayPress/withPlayHint)를 홈·하단바·시트·분할 칸이 같이 쓰고 0.7초 뒤 위젯 재요청(StockMedia.REQUEST)으로 맞춤. 예상은 최대 4초(검수), 멈춤을 눌렀는데 시간이 흐르면 재생으로. 빈 제목 방송은 곡을 지우지 않음.
+- 옆 팝업: 멜론·지니 OSD 는 분할 취소 방송이 아니라 홈 0쪽 방송에만 닫힘(차 로그 `current page == 0 -> SS OSD canceled`) → cancelStockPopup 이 멜론·지니면 홈 0쪽만, 0.6초까지 0.2초·그 뒤 0.6초 간격 2.5초. (setSplitMusicStreamingOsd 직접 호출은 새 바인더 송신이라 승인 전 안 씀.)
+- 앱 열기: 바로가기 MELONSTREAMING_SHORTCUT/GENIESTREAMING_SHORTCUT 은 내보낸 서비스 MusicStreamingService 가 받음 → startService(미디어 작업 스레드), 1.5초 안에 순정 화면이 안 뜨면 활동 직접(마지막 요청만, 그사이 다른 앱으로 갔으면 안 끌어옴 — 검수).
+- 팝업 플레이어 표지: 멜론·지니 방송엔 표지가 없음(순정 송신기에 채우는 코드 없음) → 시트가 표지 없이 열리면 온라인 검색 한 번 더(스트리밍만).
+- 불가(순정 외부 API 없음): 재생 목록(provider·AIDL 없음, "앱 열기 ›" 로 순정 목록), 랜덤·반복(상태 방송·명령 없음, 시트 칸 숨김 유지), 재생바 위치 이동(앱 안에서만, 밖에선 SEEK 길게 = 빨리 감기뿐).
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test98-USB.zip`(sha256 ed3d4ee9…03d5, test96·97 포함).
+- 차에서 볼 것: `K8Media melon keys=[...] playstate=` 실제 값(멈춤 때 0 인지), 옆 팝업 안 뜨는지, 앱 열기(`shortcut sent=`), 시트 표지.
+
 ## 0.5.0-test97: 분할 중 좌표 찍기·연속 터치 멈춤·가사 설정·메리디안 단추 + GPT 검수 반영 (2026-12-01 23:20 ~ 12-02, Claude·GPT(Codex), PC 빌드, 차 미설치, 커밋)
 - 사용자 보고(test95 실차): 중간엔 좌표 찍기 타일·하단바 잘 됐다가 나중에 다시 사라짐(= test95 도우미 12분 뒤 죽음, test96 에서 수정), 멜론·지니 여러 건(아래 남은 일), 메리디안 단추 하나로, 연속 터치하면 앱 멈춤, 분할 중 좌표 찍기 때 하단바·분할 칸 사라짐, 가사 지원 켜기/끄기·가사 탭에서만 받기.
 - Claude: 분할 중 좌표 찍기도 하단바·분할 칸 유지 — 도우미 STOCK_PICK_POINTS_SPLIT(왼쪽 1280px 하단 4개)로 우리 타일이 순정 단추를 누름(splitPickHidden 경로 안 씀). 분할 중 바깥 터치는 rowHigh 캐시로 판단, 도우미 감시가 살아 있을 때만 상태 조회.
