@@ -1110,7 +1110,7 @@ public final class NavBarService extends Service {
                 sheetDevice = "";
                 sheetDeviceAt = 0;
                 pushSheet();
-                if (coverImage.isEmpty()) coverArt.retryIfMissing(media);   // 표지 없이 열리면 한 번 더 찾기(멜론·지니, test98)
+                if (coverImage.isEmpty() && StockMedia.isStreaming(media.source)) coverArt.retryIfMissing(media);   // 표지 없이 열리면 한 번 더 찾기(멜론·지니, test98)
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(

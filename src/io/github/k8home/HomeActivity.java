@@ -471,6 +471,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         activityResumed = false;
+        uiHandler.removeCallbacks(requestStreamWidget);   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
         visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.removeCallbacks(mapRevealFallback);
@@ -2086,7 +2087,12 @@ public class HomeActivity extends Activity {
 
     private final Runnable requestStreamWidget = new Runnable() {
         @Override public void run() {
-            if (StockMedia.isStreaming(media.source)) sendBroadcast(new Intent(StockMedia.REQUEST));
+            if (!StockMedia.isStreaming(media.source)) return;
+            // sendBroadcast 는 ActivityManager 바인더 호출: UI 스레드 밖에서(검수 test98)
+            final Context app = getApplicationContext();
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() { app.sendBroadcast(new Intent(StockMedia.REQUEST)); }
+            });
         }
     };
 
