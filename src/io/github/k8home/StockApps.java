@@ -90,6 +90,8 @@ final class StockApps {
      * 음원을 멜론(0x84)·지니(0x83)로 바꾸고 화면을 연다. 활동을 바로 열면 열리지 않았다(실차 보고) → 바로가기를 먼저 보내고,
      * 1.5초 안에 순정 스트리밍 화면이 앞에 오지 않으면 예전처럼 활동을 직접 연다. 바인더 호출은 미디어 작업 스레드에서.
      */
+    private static int streamingOpenSeq;   // 미디어 작업 스레드에서만: 마지막 열기 요청만 폴백한다(연타·이탈 뒤 다시 앞으로 오는 것 방지)
+
     private static boolean openStreaming(Context context, final boolean melon) {
         final Context app = context.getApplicationContext();
         MediaWork.HANDLER.post(new Runnable() {
@@ -102,14 +104,20 @@ final class StockApps {
                     Log.w(TAG, "streaming shortcut rejected", failure);
                 }
                 Log.i(TAG, (melon ? "melon" : "genie") + " shortcut sent=" + sent);
+                final int seq = ++streamingOpenSeq;
+                final ComponentName before = StockNavigation.foreground(app);
                 if (!sent) {
                     openStreamingActivity(app, melon);
                     return;
                 }
                 MediaWork.HANDLER.postDelayed(new Runnable() {
                     @Override public void run() {
+                        if (seq != streamingOpenSeq) return;   // 더 새 열기 요청이 있다
                         ComponentName top = StockNavigation.foreground(app);
                         if (top != null && STREAMING_PACKAGE.equals(top.getPackageName())) return;
+                        // 그사이 사용자가 다른 앱으로 갔으면 끌어오지 않는다(누른 때 화면 그대로이거나 테마일 때만 폴백)
+                        boolean same = top == null || top.equals(before) || app.getPackageName().equals(top.getPackageName());
+                        if (!same) return;
                         Log.i(TAG, "streaming shortcut did not open the player (top=" + top + "): open activity");
                         openStreamingActivity(app, melon);
                     }

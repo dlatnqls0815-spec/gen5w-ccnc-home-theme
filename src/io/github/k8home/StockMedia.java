@@ -45,6 +45,8 @@ final class StockMedia {
     private static Boolean lastStreamPlaying;
     private static String lastStreamLog = "";
     private static final long HINT_TRUST_MS = 1500;
+    // 예상 상태 최대 유지: 키가 안 먹어 순정이 playstate 를 끝내 안 보내도 이만큼 뒤엔 예상을 버린다(검수 test98)
+    private static final long HINT_MAX_MS = 4000;
 
     static boolean isStreaming(String source) {
         return "melon".equals(source) || "genie".equals(source);
@@ -242,6 +244,9 @@ final class StockMedia {
                 if (hinted) hintSource = "";
             } else if (hinted && !sameTrack) {
                 hintSource = "";   // 곡이 바뀌면 순정이 새 곡 상태를 보낸다
+            } else if (hinted && SystemClock.elapsedRealtime() - hintAt > HINT_MAX_MS) {
+                hintSource = "";   // 오래된 예상: 시간이 흐르면 재생, 아니면 누르기 전 값
+                result = advanced ? Boolean.TRUE : next;
             } else if (hinted) {
                 if (advanced && !hintPlaying && SystemClock.elapsedRealtime() - hintAt > HINT_TRUST_MS) {
                     hintSource = "";   // 멈춤을 눌렀는데 계속 흘러간다: 실제는 재생 중
