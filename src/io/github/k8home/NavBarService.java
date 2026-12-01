@@ -450,22 +450,13 @@ public final class NavBarService extends Service {
                 if (attached) hideForStockPick();
                 return;
             }
-            boolean split = splitScreenOn();
-            if (split) {
-                // 분할 중엔 순정 좌표 찍기 단추 자리가 달라 우리 단추로 누를 수 없다: 좌표 찍기 동안만 하단바(·분할 칸)를 내려
-                // 순정 단추를 보이게 하고, "map" 이 오면 바로 다시 붙인다(실차 2026-12-01: 분할에서 목적지 설정 불가).
-                if (!splitPickHidden) {
-                    splitPickHidden = true;
-                    splitPickSince = SystemClock.elapsedRealtime();
-                    if (attached) detach("split pick: show stock buttons");
-                }
-                return;
-            }
+            // 분할 중에도 하단바·분할 칸을 내리지 않는다(사용자 요청 2026-12-01 test97). 도우미가 "navistate split" 에서
+            // 분할용 순정 단추 자리(왼쪽 1280px, STOCK_PICK_POINTS_SPLIT)를 기억하므로 우리 타일로 누를 수 있다.
             if (wasSub && !isNaviSubScreen(naviScreen) && !searchSuspended
                     && SystemClock.elapsedRealtime() >= resumeAfter && !attached && mapInFront() && pageReady) {
                 attach();
             }
-            if (attached && !split && !isNaviSubScreen(naviScreen)) {
+            if (attached && !isNaviSubScreen(naviScreen)) {
                 String mask = reply.substring(5, 9);
                 if (!route.snapshot().active && mask.charAt(1) == '1') {
                     mask = mask.charAt(0) + "0" + mask.substring(2);
@@ -1422,8 +1413,16 @@ public final class NavBarService extends Service {
         @Override public boolean onTouch(View v, MotionEvent event) {
             // 분할 화면에선 순정 분할 닫기 단추·왼쪽 지도 누름도 (0,0) 바깥 누름으로 온다: 하단바를 내리지 않는다(검수 2026-12-01)
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getX() == 0 && event.getY() == 0
-                    && attached && mapInFront() && !guideBusy && !pickBusy && !splitScreenOn()) {
-                if (ThemePrefs.navBarAlways(NavBarService.this)) {
+                    && attached && mapInFront() && !guideBusy && !pickBusy) {
+                if (rowHigh) {
+                    // 분할 중(하단바가 높은 층 = 분할, 바인더 조회 없이 캐시 사용): 분할 닫기 단추·지도 누름도 (0,0) 으로 온다.
+                    // 하단바는 내리지 않고, 도우미 감시가 살아 있을 때만 상태를 물어 좌표 찍기 타일을 띄운다.
+                    if (naviMonitorTrusted()) {
+                        triggerNaviStateCheck(120);
+                        triggerNaviStateCheck(380);
+                        triggerNaviStateCheck(750);
+                    }
+                } else if (ThemePrefs.navBarAlways(NavBarService.this)) {
                     // 도우미가 실제 상태를 답할 때만 상태 조회로 처리한다. 도우미 없음("")·늦음·ExSL 아직 못 봄(unknown)은
                     // 예전 방식(화면 확인 → 못 하면 하단바 잠깐 내림)으로: 안 그러면 순정 좌표 찍기 단추가 가린 채 남는다.
                     if (naviMonitorTrusted()) {
