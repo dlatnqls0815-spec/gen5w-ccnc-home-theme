@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test81: 분할화면에 우리 하단바·분할 칸(앨범·가사) (2026-12-01, Claude 조율·Gemini 페이지·GPT 자바·Claude 도구, PC 빌드·검사 통과, 차 확인 전, 미커밋)
+- 버전: test80 은 이미 멜론·지니 묶음으로 커밋(479f5d3)됨 → 이 묶음은 test81(versionCode 142, `AndroidManifest.xml`·`tools/build_nemesis.py` 올림).
+- 사용자 요청: 순정 내비에서 분할화면을 켜면 지금은 우리 하단바가 내려가고 순정 분할 칸(오른쪽 640px)이 그대로 보인다 → 분할 중에도 우리 하단바는 그대로 두고, 오른쪽에 우리 분할 칸을 띄운다. 시안 `docs/split-mockup.html`, `docs/images/split-mockup-sA.png`(앨범)·`split-mockup-sB.png`(가사).
+- 방식: 분할 폭은 시스템 고정값 640px(아래 2026-11-30 분석, `PhoneWindowManager`)이라 내비를 우리 마음대로 줄일 수 없다. 그래서 **순정 분할은 그대로 켜서** 내비가 왼쪽 1280px 로 줄게 두고, 그 위 오른쪽 자리(x 1280~1920, y 0~626)에 우리 칸(불투명)을 덮는다. 하단바(창 88px, 전체 폭 1920)는 분할 중에도 내리지 않는다.
+- 사용자 결정:
+  - 페이지 1 = 앨범(위 왼쪽 음원 이름, 큰 표지, 제목, 가수·앨범, 진행선, 이전·재생/일시정지·다음), 페이지 2 = 가사만(지금 줄 크고 흰색·굵게 두 줄까지, 지난 줄 흐리게, 다음 줄 회색, 위아래 끝 흐려짐, 아래 진행선+시간).
+  - 배경 투명 안 함(불투명 어두운 카드). 진행선 손잡이(동그라미) 없음, 진행선은 보여 주기만 — 눌러서/끌어서 곡 위치 옮기기는 만들지 않음(사용자 거절).
+  - 페이지 넘기기는 위아래 밀기(위로 = 다음, 아래로 = 이전), 페이지 점은 카드 오른쪽 끝 세로.
+  - 음원 이름 자동: bt=블루투스 오디오, usb=USB 음악, melon=멜론, genie=지니 뮤직, carplay=CarPlay, aa=Android Auto(순정 멜론·지니 스트리밍은 test80 `StockMedia` 가 이미 melon/genie 로 받음). 블루투스 휴대폰 쪽 앱 이름(AVRCP 플레이어 이름)은 미조사 — 지금은 "블루투스 오디오".
+- 페이지 ↔ 자바 약속: `file:///android_asset/split_panel.html`, 창 640×632(1920×720 기준 비례), 브리지 `K8NavBar.action(String)`. 자바 → `window.K8Split.media(title, artist, isPlaying, positionMs, durationMs, source, album)`·`cover(uri)`·`coverSearching(bool)`·`lyrics(key, json)`·`position(ms)`·`night(bool)`(선택), pageReady(`split-ready`) 뒤에만 부름. 페이지 → `previous`·`play`·`next`·`split-page:<n>`(로그만)·`split-ready`.
+- 구현:
+  - 페이지 `assets/split_panel.html`(Gemini): 640×632 기준(높이는 창에 맞춰 늘림), 앨범/가사 두 페이지 세로 슬라이드(40px 넘는 세로 밀기, Chrome 30 이라 touchmove preventDefault), 표지 없으면 음표 기본 그림·찾는 중 반짝임, 가사 synced 250ms 마다 지금 줄 계산·plain 은 위부터·없으면 "가사 정보 없음", 위아래 흐림은 mask 대신 카드색 그라데이션 덮개. PC 에서 `K8NavBar` 없으면 예시 데이터. 통합 때(Claude) 순정 ▶ 닫기 단추 창(`SS_Button_Window`, 1840~1920 x 264~456, 분할 중 늘 우리 창 위)에 가리지 않게 페이지 점을 y 186 으로 올리고 가사 오른쪽 여백 96px.
+  - 자바 `NavBarService`(GPT, 새 파일 없음): poll 에서 분할은 하단바 떼는 조건에서 빠짐(하위 화면만 뗌), ExSL 복귀 때 분할이어도 다시 붙임. 분할 열림 + 하단바 붙음 + 하위 화면·검색 아님 + 재생 시트·경로 패널 없음이면 `K8HomeSplitPanel` 창(TYPE_PHONE, 불투명, x 1280 y 0 640×626) 붙임, 분할 닫힘·하단바 뗌(모든 detach 에 이유 로그)·화면 꺼짐·후방 카메라에 제거. `split-ready` 뒤 media·cover·coverSearching·lyrics 한 번에, 이후 바뀔 때마다. 가사 json 은 재생 시트 앨범 조회(`requestAlbum`, StockLyrics)와 같은 결과를 같이 씀(추가 요청 없음). 블루투스 1초 위치 방송(`PopupGuardService.BT_POSITION`) 수신 추가. 분할 칸 브리지는 previous/play/next 만, 분할 중일 때만. 붙인 1초 뒤 isShown·windowVisibility·좌표 로그. 끄기: 상수 `SPLIT_PANEL = false`.
+  - 도구(Claude): `build.py` 에 `assets/split_panel.html` 추가(다른 asset 처럼 없으면 빌드 실패). `tools/build_nemesis.py` 의 Chrome 30 검사(c30_check·legacy_clamp) 대상에 split_panel.html 추가, `--home-apk` 필수 항목에 `assets/split_panel.html` 추가. `tools/legacy_clamp.py` 가 첫 파일만 보던 것(→ 그동안 navbar.html 은 clamp 검사가 안 됐음)을 여러 파일 처리로 고침(지금 모든 HTML 0건). `tools/car_visit.ps1` 손으로 볼 목록에 분할 S1~S7 과 test78~80 요약 추가, -Watch 태그에 `K8StockRoute`·`K8Lyrics`·`K8OnlineCover`·`K8Radio` 추가(분할 칸 로그는 NavBarService 태그 `K8HomeNavBar` 로 이미 포함).
+  - bar_guard: 하단바 기준값은 navbar.html 을 1280×63 대기·길안내 두 상태로만 재고 분할 상태가 없다 → navbar.html 을 안 바꾸면 기준값(`tools/bar_baseline.json`) 그대로. split_panel.html 은 bar_guard 대상이 아님.
+- 검증: build.py·build_nemesis.py 통과(legacy_clamp 3파일 0건, c30_check 0, bar_guard 36화면 같음, APK 안 `assets/split_panel.html` 확인). Edge 640×632 에서 페이지 오류 0, 위아래 밀기·버튼·가사 줄 전환 확인(Gemini). 산출 `deliverables/검수전/k8home-0.5.0-test81.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test81-USB.zip`(sha256 62606007…9561). 통합 때(Claude) 칸 높이를 632 → 626(720 − 하단바 창 94px, `ROW_HEIGHT`)으로 고침: 하단바 창은 94px 전체를 그리고 위 끝에 미디어 진행 막대가 있어, 나중에 붙는 칸이 그 6px 을 덮었다. 페이지는 595px 넘는 높이에 맞춰 늘어난다.
+- 차에서 볼 것(`tools/car_visit.ps1 -Watch`, 로그 `K8HomeNavBar`): ① 내비 지도에서 분할 열기 → 하단바 그대로 ② 오른쪽에 우리 칸(앨범)이 순정 분할 칸을 덮는지(순정이 위에 보이면 실패 — 사진) ③ 위로 밀어 가사, 아래로 밀어 앨범 ④ 이전·재생·다음 ⑤ 블루투스/멜론/지니 음원 이름 ⑥ 분할 닫기(순정 ▶) → 칸 사라짐 ⑦ 분할 중 하위 화면(검색) 들어갔다 오기.
+
 ## 0.5.0-test80: 순정 멜론·지니 스트리밍 연동, 온라인 앨범 표지 폴백, 미디어 하단 5칸 꾹 누름 편집·유튜브 바로가기 (2026-12-01, 3인 협업: Gemini 총괄·구현 / Codex 네이티브 설계·리뷰 / Claude ccNC UX·Chrome 30 설계·리뷰, PC 빌드·E2E·스크린샷 확인, 차 확인 전, 미커밋)
 - 순정 규격 확인(`private/oem/launcher/Launcher_WP3.odex` + `automotive.dex` + `docs/CCNC_MANUAL_PHOTOS.md`):
   - 멜론 위젯 방송 `com.hkmc.melon_music.widgetupdate`(모드 `0x84`, `com.daudio.app.musicstreaming/.UI.melon.MelonActivity`), 지니 위젯 방송 `com.hkmc.genie_music.widgetupdate`(모드 `0x83`, `.UI.genie.GenieActivity`, 폴백 `.UI.MainActivity`).
