@@ -1,5 +1,15 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test83: 하단바 음악 팝업을 순정 멜론 화면처럼(사운드 모드 칸·오른쪽 열), 멜론·지니도 팝업 (2026-12-01, Claude 조율·자바·순정 분석 / Gemini 화면 / GPT 검수, PC 빌드·화면 확인, 차 확인 전, 미커밋)
+- 요청: 사용자 멜론 재생 화면 사진처럼. 배지 줄·오른쪽 열을 목록(≡) 끝에 맞추고, Live Dynamic 칸 옆 네모 3개(지금 모드 표시) 넣기, 브랜드 글자(Meridian) 빼기, 블루투스·멜론·지니 모두.
+- 순정 근거(private, 외부 전송 안 함): 라디오 앱 `SoundAdvancedManager`·`toggleMeridianSound`: 사운드 설정 60 = Meridian 사운드 EQ, 0 기본(첫째 네모)·1 서라운드(둘째)·2 커스텀(셋째). 음원별 키 `hkmc_sndset_avmode_<BLUETOOTH STREAMING|MUSIC STREAMING|USB Audio|DIPO|GPM>_<GUEST|USER_1|USER_2>` = "60,값"(11-22 덤프: 멜론만 60,2).
+  멜론·지니(`HKMC_MusicStreaming` odex 를 dexdump -j 로 풀어 `private/oem/musicstreaming/`): 위젯 방송 `WidgetSender` 는 filename·color·artwork_raw_image·invisible·audio_current/total_time·playstate·artist_name 뿐. 랜덤·반복·좋아요·곡 번호·음질(AAC+)을 밖으로 내보내거나 받는 통로 없음(받는 동작은 바로가기·로그인·서비스 시작/정지 정도) → 해당 칸 숨김.
+- 화면(`media_sheet.html`, Gemini): 오른쪽 위 배지 줄(오른쪽 끝 x1244 = 진행선 끝): 음질 칸(회색, 값 있을 때만)·사운드 모드 칸(테두리, 왼쪽 네모 3개 중 지금 모드 초록 + 이름). 오른쪽 열: ♪ 곡 번호, 랜덤·반복(한 곡 반복은 1)·곡 숨김, ≡(1168→1176, 아이콘 끝 1244). 재생 줄 하트·ⓘ. 자바 → `K8Sheet.extras({track, shuffle, repeat, hide, like, info, quality, effect, effectIndex})`, -1 이면 숨김. 랜덤·반복·숨김은 표시만(pointer-events none). 오른쪽 열이 보이면 제목·가수·앨범 폭 960.
+- 자바(Claude): `StockSound.effectIndex`, `StockMedia.sheetShuffle/sheetRepeat`(USB 만: 7 끔·9/10 켬, 0 끔·1 한 곡·2/3 전체), `NavBarService.pushSheet` 가 사용자는 시트당 한 번(실패면 5초 뒤 다시)·사운드 모드는 2초마다·음원 바뀔 때만 읽고 값이 바뀔 때만 extras. 하단바 음악 칸 → 멜론·지니도 팝업(전엔 테마 미디어 화면).
+- 검수(GPT): USB 버튼 눌러도 반응 없음 → 표시만으로, 1초마다 설정 읽기 → 2초 캐시, 프로필 실패 고정 → 재시도, 긴 글자 겹침 → 폭 제한 반영. ≡ 8px 이동은 요청(목록 끝 맞춤)이라 유지.
+- 검증: 빌드·c30_check 0·bar_guard 36화면 같음, Edge 1920×658 멜론·블루투스·USB 화면 오류 0.
+- 차에서 볼 것: 블루투스·멜론·지니에서 하단바 음악 → 팝업, 사운드 모드 칸 네모·이름이 순정 화면과 같은지, 사운드 설정에서 바꾸면 2초 안에 바뀌는지, USB 랜덤·반복 표시.
+
 ## 0.5.0-test82: test79·test80·test81 3인 오류·랙 감사 일괄 수정 (2026-12-01, Gemini 6배 감속 실측·구현 / Codex Java 감사 / Claude WebView 감사, PC 빌드·E2E·6배 감속 검증 통과, 차 확인 전)
 - Java 버그·랙 수정(Codex 감사 6건 반영):
   - `StockMedia.artworkDigest`: 메인 스레드 3중 2MB CRC32 계산 → O(1) 64바이트 샘플링 해시로 교체.

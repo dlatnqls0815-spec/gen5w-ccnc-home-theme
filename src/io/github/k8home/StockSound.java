@@ -156,6 +156,44 @@ final class StockSound {
         }
     }
 
+    /**
+     * 음원별 순정 사운드 모드(Meridian 기본·서라운드·커스텀).
+     * 순정 라디오 앱 SoundAdvancedManager·toggleMeridianSound 와 같은 키를 읽는다:
+     * hkmc_sndset_avmode_<ModeType 이름>_<GUEST|USER_1|USER_2> = "설정 번호,값", 60 = Meridian 사운드 EQ(0 기본, 1 서라운드, 2 커스텀).
+     * 차(2026-11-22 설정 덤프): 모든 음원이 60 번, 멜론(MUSIC STREAMING)만 2.
+     * 돌려주는 값은 순정 화면 왼쪽 네모 3개 중 켜지는 칸(0 기본, 1 서라운드, 2 커스텀), 모르면 -1.
+     */
+    static int effectIndex(Context context, String source, int user) {
+        String mode = avModeName(source);
+        if (mode == null || user < 0 || user > 2) return -1;
+        String who = user == 1 ? "USER_1" : user == 2 ? "USER_2" : "GUEST";
+        String value;
+        try {
+            value = Settings.System.getString(context.getContentResolver(), "hkmc_sndset_avmode_" + mode + "_" + who);
+        } catch (RuntimeException failure) {
+            return -1;
+        }
+        if (value == null) return -1;
+        String[] parts = value.split(",");
+        if (parts.length < 2) return -1;
+        try {
+            int id = Integer.parseInt(parts[0].trim());
+            int setting = Integer.parseInt(parts[1].trim());
+            if (id == 60 && setting >= 0 && setting <= 2) return setting;
+        } catch (NumberFormatException ignored) { }
+        return -1;
+    }
+
+    /** 테마 음원 이름 → 순정 ModeConstants.ModeType.toString 이름(설정 덤프에 있는 키 이름). */
+    private static String avModeName(String source) {
+        if ("bt".equals(source)) return "BLUETOOTH STREAMING";
+        if ("melon".equals(source) || "genie".equals(source)) return "MUSIC STREAMING";
+        if ("usb".equals(source)) return "USB Audio";
+        if ("carplay".equals(source)) return "DIPO";
+        if ("aa".equals(source)) return "GPM";
+        return null;
+    }
+
     /** 화면에 보낼 앰프 원시 값(단위 확인용). */
     static JSONObject raw(Context context) {
         JSONObject out = new JSONObject();

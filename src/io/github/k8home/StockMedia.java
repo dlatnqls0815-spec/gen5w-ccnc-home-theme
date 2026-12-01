@@ -205,6 +205,22 @@ final class StockMedia {
         return "";
     }
 
+    /** 재생 시트 랜덤 칸: 1 켜짐, 0 꺼짐, -1 모름(USB 만 순정이 알려 줌: 7 끔, 9·10 켬). */
+    int sheetShuffle() {
+        if (shuffleMode == 7) return 0;
+        return shuffleMode == 9 || shuffleMode == 10 ? 1 : -1;
+    }
+
+    /** 재생 시트 반복 칸: 0 끔, 1 전체(폴더) 반복, 2 한 곡 반복, -1 모름. */
+    int sheetRepeat() {
+        switch (repeatMode) {
+            case 0: return 0;
+            case 1: return 2;
+            case 2: case 3: return 1;
+            default: return -1;
+        }
+    }
+
     private static int mode(Bundle data, String key, int current) {
         Object value = data.get(key);
         return value instanceof Number ? ((Number) value).intValue() : current;

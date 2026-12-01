@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>재생 상세</title>
 <style>
-/* 0.5.0-test57: 순정 내비 지도 위로 밑에서 올라오는 ccNC 재생 상세(차 사진). NavBarService 가 위 62px 를 비운 창에 띄운다.
+/* test83: 멜론 화면처럼 오른쪽 열·배지
+   0.5.0-test57: 순정 내비 지도 위로 밑에서 올라오는 ccNC 재생 상세(차 사진). NavBarService 가 위 62px 를 비운 창에 띄운다.
    도판은 1920x658(화면 1920x720 의 62px 아래), 자리는 테마 재생 상세와 같다. */
 html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; font-family: sans-serif; -webkit-user-select: none; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -25,6 +26,27 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
 #back { left: 68px; top: 38px; width: 320px; height: 48px; }
 #back svg { position: absolute; left: 12px; top: 10px; width: 30px; height: 30px; }
 #back span { position: absolute; left: 66px; top: 4px; font-size: 30px; color: #f0f0f0; white-space: nowrap; }
+/* 순정 재생 화면 오른쪽 위 배지 줄(오른쪽 끝 1244, 칸 사이 12px): 음질(#fx-quality) + 사운드 모드(#fx) */
+#fx { position: absolute; right: 644px; top: 32px; min-width: 160px; height: 60px; border: 2px solid #8a8d92; border-radius: 6px; padding: 0 18px 0 42px; text-align: center; color: #ececec; white-space: nowrap; }
+#fx-dots { position: absolute; left: 13px; top: 8px; width: 12px; height: 40px; }
+#fx-dots i { position: absolute; left: 0; width: 12px; height: 12px; border-radius: 2px; background: #6b6e73; }
+#fx-d0 { top: 0; }
+#fx-d1 { top: 14px; }
+#fx-d2 { top: 28px; }
+#fx-dots i.on { background: #3fbf6f; }
+#fx-mode { display: inline-block; vertical-align: top; font-style: normal; font-size: 23px; font-weight: bold; line-height: 56px; color: #ececec; }
+#fx-quality { position: absolute; right: 644px; top: 32px; min-width: 152px; height: 60px; padding: 0 22px; border-radius: 6px; background: #cfd1d4; color: #222325; font-size: 24px; font-weight: bold; line-height: 60px; text-align: center; white-space: nowrap; }
+#track { position: absolute; right: 644px; top: 148px; height: 30px; line-height: 30px; font-size: 23px; color: #b9b9bd; white-space: nowrap; text-align: right; }
+#track svg { display: inline-block; width: 20px; height: 22px; vertical-align: middle; margin: -3px 6px 0 0; }
+#track-text { vertical-align: middle; }
+/* 랜덤·반복·곡 숨김은 순정 상태 표시만(밖에서 바꿀 방법이 없다) → 눌러도 반응 없게 */
+.rbtn { pointer-events: none; }
+/* 오른쪽 열이 보이면 긴 제목·가수·앨범이 아이콘에 닿지 않게 */
+#stage.has-col #title, #stage.has-col #artist, #stage.has-col #album, #stage.has-col #device { width: 960px !important; }
+.rbtn .ic-fill { fill: #8a8d92; }
+.rbtn .ic-stroke { fill: none; stroke: #8a8d92; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.rbtn.on .ic-fill { fill: #f0f0f0; }
+.rbtn.on .ic-stroke { stroke: #f0f0f0; }
 #line { position: absolute; left: 159px; top: 528px; width: 1085px; height: 3px; background: #4d4d4d; }
 #line span { position: absolute; left: 0; top: 0; height: 3px; background: #c9a25a; }
 #art { position: absolute; left: 1390px; top: 106px; width: 435px; height: 435px; background: #1a1a1a; overflow: hidden; }
@@ -42,14 +64,22 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
 <body>
 <div id="stage"><div id="panel">
   <button type="button" id="back" aria-label="닫기"><svg viewBox="0 0 30 30"><path d="M7 11l8 8 8-8" style="fill:none;stroke:#e8e8e8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round"/></svg><span id="source">블루투스 오디오</span></button>
+  <span id="fx-quality" hidden></span>
+  <span id="fx" hidden><span id="fx-dots"><i id="fx-d0"></i><i id="fx-d1"></i><i id="fx-d2"></i></span><i id="fx-mode"></i></span>
   <span class="p" id="device" style="left:161px;top:96px;width:1100px;font-size:28px;color:#c9c9cc"></span>
   <span class="p" id="title" style="left:159px;top:136px;width:1150px;font-size:54px;line-height:1.25;color:#f6f6f6">타이틀 정보 없음</span>
   <span class="p" id="artist" style="left:161px;top:228px;width:1100px;font-size:32px;color:#ececec">아티스트 정보 없음</span>
   <span class="p" id="album" style="left:161px;top:278px;width:1100px;font-size:28px;color:#8a8d92">앨범 정보 없음</span>
+  <span id="track" hidden><svg viewBox="0 0 24 24"><ellipse cx="9.2" cy="18" rx="4.5" ry="3.3" style="fill:#b9b9bd"/><path d="M12.1 18V3.5h1.8v1c3.8 1.5 5 4.2 4.3 6.8-.7-2-2.2-3.2-4.3-3.8V18h-1.8z" style="fill:#b9b9bd"/></svg><span id="track-text"></span></span>
+  <button type="button" class="btn rbtn" style="left:1176px;top:174px" id="shuffle" aria-label="랜덤 재생" hidden><svg viewBox="0 0 40 52"><path class="ic-stroke" d="M6 18h23M34 34H11"/><path class="ic-fill" d="M27 13l9 5-9 5zM13 29l-9 5 9 5z"/></svg></button>
+  <button type="button" class="btn rbtn" style="left:1176px;top:244px" id="repeat" aria-label="반복 재생" hidden></button>
+  <button type="button" class="btn rbtn" style="left:1176px;top:314px" id="hide" aria-label="곡 숨김" hidden><svg viewBox="0 0 40 52"><ellipse class="ic-fill" cx="15.5" cy="37.5" rx="4.8" ry="3.3"/><path class="ic-fill" d="M17.5 31v6.5H20v-8.7zM17.5 12v10.5l2.5-2.2V12zM20 12c3.2 1.1 5.5 2.4 6.5 4.3-1.4-1-3.6-1.6-6.5-1.8z"/><path class="ic-stroke" d="M7 36.5L32 14.5"/></svg></button>
   <button type="button" class="btn" style="left:159px;top:384px" data-act="previous" aria-label="이전"><svg viewBox="0 0 40 52"><path d="M8 8v36" style="fill:none;stroke:#e8e8e8;stroke-width:6"/><path d="M36 8 14 26l22 18z" style="fill:#e8e8e8"/></svg></button>
   <button type="button" class="btn" style="left:322px;top:384px" data-act="play" aria-label="재생 또는 일시정지" id="toggle"></button>
   <button type="button" class="btn" style="left:480px;top:384px" data-act="next" aria-label="다음"><svg viewBox="0 0 40 52"><path d="M32 8v36" style="fill:none;stroke:#e8e8e8;stroke-width:6"/><path d="M4 8l22 18L4 44z" style="fill:#e8e8e8"/></svg></button>
-  <button type="button" class="btn" style="left:1168px;top:384px" id="list" aria-label="미디어 화면"><svg viewBox="0 0 40 52"><path d="M12 16h22M12 26h22M12 36h22" style="fill:none;stroke:#e8e8e8;stroke-width:3;stroke-linecap:round"/><circle cx="6" cy="16" r="2" style="fill:#e8e8e8"/><circle cx="6" cy="26" r="2" style="fill:#e8e8e8"/><circle cx="6" cy="36" r="2" style="fill:#e8e8e8"/></svg></button>
+  <button type="button" class="btn" style="left:640px;top:384px" id="like" aria-label="좋아요" hidden></button>
+  <button type="button" class="btn" style="left:800px;top:384px" id="info" aria-label="곡 정보" hidden><svg viewBox="0 0 40 52"><path fill-rule="evenodd" d="M20 10a16 16 0 1 0 0 32 16 16 0 1 0 0-32zm0 6.1a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 1 1 0-4.2zm-1.8 8.2a1.8 1.8 0 0 1 3.6 0v9.4a1.8 1.8 0 0 1-3.6 0z" style="fill:#f0f0f0"/></svg></button>
+  <button type="button" class="btn" style="left:1176px;top:384px" id="list" aria-label="미디어 화면"><svg viewBox="0 0 40 52"><path d="M12 16h22M12 26h22M12 36h22" style="fill:none;stroke:#e8e8e8;stroke-width:3;stroke-linecap:round"/><circle cx="6" cy="16" r="2" style="fill:#e8e8e8"/><circle cx="6" cy="26" r="2" style="fill:#e8e8e8"/><circle cx="6" cy="36" r="2" style="fill:#e8e8e8"/></svg></button>
   <span id="line"><span id="played" style="width:0"></span></span>
   <span class="p" id="cur" style="left:159px;top:538px;font-size:22px;color:#b9b9bd"></span>
   <span class="p" id="dur" style="left:1144px;top:538px;width:100px;text-align:right;font-size:22px;color:#b9b9bd"></span>
@@ -60,7 +90,18 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   'use strict';
   var PLAY = '<svg viewBox="0 0 40 52"><path d="M8 6l28 20L8 46z" style="fill:#e8e8e8"/></svg>';
   var PAUSE = '<svg viewBox="0 0 40 52"><path d="M11 8v36M29 8v36" style="fill:none;stroke:#e8e8e8;stroke-width:7"/></svg>';
+  var REP_ALL = '<svg viewBox="0 0 40 52"><path class="ic-stroke" d="M6 26v-5c0-3.3 2.7-6 6-6h15M34 26v5c0 3.3-2.7 6-6 6H13"/><path class="ic-fill" d="M25 10.5l9 4.5-9 4.5zM15 32.5L6 37l9 4.5z"/></svg>';
+  var REP_ONE = '<svg viewBox="0 0 40 52"><path class="ic-stroke" d="M6 26v-5c0-3.3 2.7-6 6-6h15M34 26v5c0 3.3-2.7 6-6 6H13"/><path class="ic-fill" d="M25 10.5l9 4.5-9 4.5zM15 32.5L6 37l9 4.5z"/><path class="ic-fill" d="M17.4 22.8l2.7-2.2h1.6v11h-2.1v-8.4l-1.5 1.2z"/></svg>';
+  var LIKE_OFF = '<svg viewBox="0 0 40 52"><path d="M20 39.5C20 39.5 5 29.5 5 19.8 5 15.1 8.7 12 13 12c2.8 0 5.3 1.5 7 3.8 1.7-2.3 4.2-3.8 7-3.8 4.3 0 8 3.1 8 7.8 0 9.7-15 19.7-15 19.7z" style="fill:none;stroke:#8a8d92;stroke-width:3.2;stroke-linejoin:round"/></svg>';
+  var LIKE_ON = '<svg viewBox="0 0 40 52"><path d="M20 39.5C20 39.5 5 29.5 5 19.8 5 15.1 8.7 12 13 12c2.8 0 5.3 1.5 7 3.8 1.7-2.3 4.2-3.8 7-3.8 4.3 0 8 3.1 8 7.8 0 9.7-15 19.7-15 19.7z" style="fill:#f0f0f0;stroke:#f0f0f0;stroke-width:2;stroke-linejoin:round"/></svg>';
   var stage = document.getElementById('stage'), panel = document.getElementById('panel');
+  var fxEl = document.getElementById('fx'), fxModeEl = document.getElementById('fx-mode');
+  var fxDots = [document.getElementById('fx-d0'), document.getElementById('fx-d1'), document.getElementById('fx-d2')];
+  var qualEl = document.getElementById('fx-quality');
+  var trackEl = document.getElementById('track'), trackTextEl = document.getElementById('track-text');
+  var shufBtn = document.getElementById('shuffle'), repBtn = document.getElementById('repeat'), hideBtn = document.getElementById('hide');
+  var likeBtn = document.getElementById('like'), infoBtn = document.getElementById('info');
+  var lastRepOne = false, lastLikeOn = false;
   var playing = false, pos = 0, dur = 0, closing = false;
   function send(action) { if (window.K8NavBar) window.K8NavBar.action(action); }
   function fit() {
@@ -84,6 +125,12 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   }
   document.getElementById('back').onclick = close;
   document.getElementById('list').onclick = function () { send('media-page'); };
+  var extraActs = ['shuffle', 'repeat', 'hide', 'like', 'info'];
+  for (var ei = 0; ei < extraActs.length; ei++) {
+    (function (act) {
+      document.getElementById(act).onclick = function () { send(act); };
+    })(extraActs[ei]);
+  }
   // 아래로 끌어 닫기: 손가락을 따라 내려가고, 120px 넘게 내리면 닫힘, 아니면 제자리로.
   var dragY = null, dragDy = 0, SLIDE = '-webkit-transform .34s cubic-bezier(.2, .8, .25, 1)';
   function move(y) { panel.style.webkitTransform = panel.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
@@ -170,9 +217,52 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       }
       refreshSheetArt();
     },
+    extras: function (o) {
+      o = o || {};
+      var tr = o.track ? String(o.track).replace(/^\s+|\s+$/g, '') : '';
+      trackTextEl.textContent = tr;
+      trackEl.hidden = !tr;
+      var sh = typeof o.shuffle === 'number' ? o.shuffle : -1;
+      shufBtn.hidden = sh < 0;
+      shufBtn.className = sh === 1 ? 'btn rbtn on' : 'btn rbtn';
+      var rp = typeof o.repeat === 'number' ? o.repeat : -1;
+      repBtn.hidden = rp < 0;
+      repBtn.className = (rp === 1 || rp === 2) ? 'btn rbtn on' : 'btn rbtn';
+      var repOne = rp === 2;
+      if (repOne !== lastRepOne) {
+        lastRepOne = repOne;
+        repBtn.innerHTML = repOne ? REP_ONE : REP_ALL;
+      }
+      var hd = typeof o.hide === 'number' ? o.hide : -1;
+      hideBtn.hidden = hd < 0;
+      hideBtn.className = hd === 1 ? 'btn rbtn on' : 'btn rbtn';
+      var lk = typeof o.like === 'number' ? o.like : -1;
+      likeBtn.hidden = lk < 0;
+      likeBtn.className = lk === 1 ? 'btn on' : 'btn';
+      var likeOn = lk === 1;
+      if (likeOn !== lastLikeOn) {
+        lastLikeOn = likeOn;
+        likeBtn.innerHTML = likeOn ? LIKE_ON : LIKE_OFF;
+      }
+      var inf = typeof o.info === 'number' ? o.info : -1;
+      infoBtn.hidden = inf < 0;
+      var ef = o.effect ? String(o.effect).replace(/^\s+|\s+$/g, '') : '';
+      fxModeEl.textContent = ef;
+      fxEl.hidden = !ef;
+      var idx = typeof o.effectIndex === 'number' ? o.effectIndex : -1;
+      for (var i = 0; i < 3; i++) fxDots[i].className = idx === i ? 'on' : '';
+      var ql = o.quality ? String(o.quality).replace(/^\s+|\s+$/g, '') : '';
+      qualEl.textContent = ql;
+      qualEl.hidden = !ql;
+      if (ql) qualEl.style.right = (ef ? 644 + fxEl.offsetWidth + 12 : 644) + 'px';
+      var hasCol = !!tr || sh >= 0 || rp >= 0 || hd >= 0;
+      stage.className = hasCol ? 'has-col' : '';   // #panel 은 열림 표시(className = 'open')를 따로 쓴다
+    },
     close: close
   };
   document.getElementById('toggle').innerHTML = PLAY;
+  repBtn.innerHTML = REP_ALL;
+  likeBtn.innerHTML = LIKE_OFF;
   fit();
   window.addEventListener('resize', fit);
   // 창이 막 붙은 첫 프레임들은 그리기로 바쁘다: 두 번 그린 뒤 조금 기다렸다 올린다(바로 올리면 처음이 끊겼다).

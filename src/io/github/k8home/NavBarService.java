@@ -779,7 +779,9 @@ public final class NavBarService extends Service {
                 endSession();
             }
         } else if ("media".equals(action)) {
-            if ("bt".equals(media.source) || "usb".equals(media.source)) openSheet();
+            // 순정 멜론·지니도 같은 재생 팝업(test83, 사용자 요청: 멜론 화면처럼)
+            if ("bt".equals(media.source) || "usb".equals(media.source)
+                    || "melon".equals(media.source) || "genie".equals(media.source)) openSheet();
             else openThemeMedia();
         } else if ("sheet-close".equals(action)) {
             closeSheet();
@@ -884,6 +886,9 @@ public final class NavBarService extends Service {
                 if (sheet != loaded) return;
                 sheetReady = true;
                 sheetCover = null;   // 새 시트: 표지도 다시 보낸다
+                sheetExtras = null;
+                sheetUser = Integer.MIN_VALUE;
+                sheetEffectAt = 0;
                 pushSheet();
             }
         });
@@ -1050,6 +1055,11 @@ public final class NavBarService extends Service {
     }
 
     private String sheetCover;   // 재생 시트에 마지막으로 보낸 표지(null = 아직 안 보냄)
+    private String sheetExtras;  // 재생 시트에 마지막으로 보낸 오른쪽 열·배지 값(null = 아직 안 보냄)
+    private int sheetUser = Integer.MIN_VALUE;   // 시트를 연 동안의 순정 사용자(0 게스트, 1·2 운전자)
+    private long sheetUserAt, sheetEffectAt;      // 사용자·사운드 모드를 마지막으로 읽은 때(pushSheet 는 1초마다 불린다)
+    private int sheetEffectIndex = -1;
+    private String sheetEffectSource = "";
 
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
@@ -1061,6 +1071,29 @@ public final class NavBarService extends Service {
             + ";window.K8Sheet.coverSearching(" + coverSearching + ")"
             + (coverImage.equals(sheetCover) ? "" : ";window.K8Sheet.cover(" + quote(coverImage) + ")"), null);   // 표지는 바뀔 때만
         sheetCover = coverImage;
+        // 순정 멜론 재생 화면처럼 오른쪽 위 사운드 모드 칸(네모 3개 + 기본·서라운드·커스텀)과 오른쪽 열(랜덤·반복).
+        // 멜론·지니는 위젯 방송(filename·artist_name·시간·playstate·표지)밖에 안 내보내 랜덤·반복·좋아요·곡 번호·음질은 모른다
+        // (HKMC_MusicStreaming WidgetSender 확인, 2026-12-01) → -1(숨김). USB 는 순정이 랜덤·반복 상태를 보낸다.
+        long now = SystemClock.uptimeMillis();
+        if (sheetUser == Integer.MIN_VALUE || (sheetUser < 0 && now - sheetUserAt >= 5000)) {   // 실패하면 5초 뒤 다시
+            sheetUser = HeadUnitInfo.profile(this, new JSONObject());
+            sheetUserAt = now;
+            sheetEffectAt = 0;
+        }
+        if (!media.source.equals(sheetEffectSource) || sheetEffectAt == 0 || now - sheetEffectAt >= 2000) {
+            sheetEffectIndex = StockSound.effectIndex(this, media.source, sheetUser);
+            sheetEffectSource = media.source;
+            sheetEffectAt = now;
+        }
+        int effect = sheetEffectIndex;
+        String extras = "{\"track\":\"\",\"shuffle\":" + media.sheetShuffle() + ",\"repeat\":" + media.sheetRepeat()
+            + ",\"hide\":-1,\"like\":-1,\"info\":-1,\"quality\":\"\",\"effect\":"
+            + quote(effect == 0 ? "기본" : effect == 1 ? "서라운드" : effect == 2 ? "커스텀" : "")
+            + ",\"effectIndex\":" + effect + "}";
+        if (!extras.equals(sheetExtras)) {
+            sheet.evaluateJavascript("window.K8Sheet.extras && window.K8Sheet.extras(" + extras + ")", null);
+            sheetExtras = extras;
+        }
     }
 
     private void dismissPanel() {
