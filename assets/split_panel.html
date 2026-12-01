@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>K8 분할화면</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html { -webkit-tap-highlight-color: rgba(0,0,0,0); }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+  background: #0d0d0e; color: #f4f2ef;
+  font: 400 26px/1.2 devicedefault, Roboto, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  -webkit-user-select: none; user-select: none;
+}
+button {
+  padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit;
+  outline: none; cursor: pointer;
+}
+button:focus { outline: none; }
+img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
+
+#stage {
+  position: absolute; left: 0; top: 0; width: 640px; height: 632px;
+  background: #0d0d0e; padding: 14px 14px 10px 10px;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0;
+}
+.card {
+  position: relative; width: 100%; height: 100%;
+  background: #1d1e20; border-radius: 18px; overflow: hidden;
+}
+.pages {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+}
+.pages.anim {
+  -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.page {
+  position: absolute; left: 0; width: 100%; height: 100%; overflow: hidden;
+}
+#page-album { top: 0; }
+#page-lyrics { top: 100%; }
+
+/* 오른쪽 끝 세로 페이지 점 (2페이지). 분할 중 순정 ▶ 닫기 단추 창(SS_Button_Window, 화면 1840~1920 x 264~456,
+   이 창 기준 x 560~640 y 264~456)이 늘 위에 떠 있어 그 위쪽(y 약 200)에 둔다. */
+.dots {
+  position: absolute; right: 12px; top: 186px; width: 9px;
+  z-index: 5; pointer-events: none;
+}
+.dots i {
+  display: block; width: 9px; height: 9px; border-radius: 50%;
+  background: #55585d; margin-top: 10px;
+}
+.dots i:first-child { margin-top: 0; }
+.dots i.on { background: #fff; }
+
+/* 페이지 1: 음원 표시 */
+.src {
+  position: absolute; left: 30px; top: 22px; right: 34px; height: 28px;
+  font-size: 22px; line-height: 28px; color: #9aa0a6;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.src-ico {
+  display: inline-block; vertical-align: middle; width: 22px; height: 22px;
+  margin-right: 10px; margin-top: -3px;
+}
+.src-ico svg { display: block; width: 22px; height: 22px; }
+.src-name { display: inline; vertical-align: middle; }
+
+/* 앨범 표지 */
+.art {
+  position: absolute; left: 50%; top: 64px; width: 270px; height: 270px; margin-left: -135px;
+  border-radius: 14px; overflow: hidden; background: #26282c;
+  box-shadow: 0 14px 36px rgba(0,0,0,0.55);
+}
+.art-default {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  background: #25272b; border: 1px solid rgba(255,255,255,0.06); border-radius: 14px;
+}
+.art-note {
+  position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px;
+}
+.art img {
+  position: relative; z-index: 1; display: block; width: 100%; height: 100%;
+}
+.art-skel {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  overflow: hidden; background: #262c33; pointer-events: none; z-index: 2;
+}
+.art-skel:after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 60%;
+  background: -webkit-linear-gradient(left, rgba(255,255,255,0), rgba(255,255,255,0.09), rgba(255,255,255,0));
+  background: linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,0.09), rgba(255,255,255,0));
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: split-sweep 1.4s ease-in-out infinite;
+  animation: split-sweep 1.4s ease-in-out infinite;
+}
+@-webkit-keyframes split-sweep {
+  from { -webkit-transform: translate3d(-100%,0,0); }
+  to { -webkit-transform: translate3d(270%,0,0); }
+}
+@keyframes split-sweep {
+  from { -webkit-transform: translate3d(-100%,0,0); transform: translate3d(-100%,0,0); }
+  to { -webkit-transform: translate3d(270%,0,0); transform: translate3d(270%,0,0); }
+}
+
+/* 제목 · 가수/앨범 */
+.ttl {
+  position: absolute; left: 34px; right: 34px; top: 352px; height: 44px;
+  text-align: center; font-size: 36px; line-height: 44px; font-weight: 700; color: #f4f2ef;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.art-sub {
+  position: absolute; left: 34px; right: 34px; top: 400px; height: 30px;
+  text-align: center; font-size: 24px; line-height: 30px; color: #b9bdc2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* 진행선 (동그라미 없음, 터치 없음) */
+.bar {
+  position: absolute; left: 48px; right: 48px; top: 450px; height: 4px;
+  background: #3d3d3d; border-radius: 2px; overflow: hidden; pointer-events: none;
+}
+.bar span {
+  display: block; height: 4px; width: 0; background: #2fae9c; border-radius: 2px;
+}
+.times {
+  position: absolute; left: 48px; right: 48px; top: 462px; height: 22px;
+  font-size: 18px; line-height: 22px; color: #8d9297; pointer-events: none;
+}
+.times .t-cur { float: left; }
+.times .t-dur { float: right; }
+
+/* 재생 버튼 */
+.ctl {
+  position: absolute; left: 0; right: 0; top: 484px; height: 76px;
+}
+.ctl-btn {
+  position: absolute; top: 0; width: 76px; height: 76px; border-radius: 50%;
+}
+.ctl-btn:active { background: rgba(255,255,255,0.08); }
+.ctl-btn svg {
+  position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; fill: #f2f0ed;
+}
+.ctl-prev { left: 140px; }
+.ctl-next { left: 400px; }
+.ctl-play {
+  position: absolute; left: 270px; top: 0; width: 76px; height: 76px;
+  border-radius: 50%; background: #f2f0ed;
+}
+.ctl-play:active { background: #d8d5d0; }
+.ctl-play svg {
+  position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; fill: #1d1e20;
+}
+
+/* 페이지 2: 가사 */
+.lyr {
+  position: absolute; left: 0; right: 0; top: 24px; bottom: 96px;
+  overflow: hidden;
+}
+.lyr-track {
+  position: relative; padding: 0 96px 0 36px;   /* 오른쪽 끝은 순정 ▶ 닫기 단추가 덮는다 */
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+}
+.lyr-track.anim {
+  -webkit-transition: -webkit-transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lyr-track p {
+  margin: 0; font-size: 27px; line-height: 58px; color: #7d8792;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+}
+.lyr-track p.past { color: #4e5660; }
+.lyr-track p.now {
+  color: #fff; font-size: 36px; font-weight: 700; line-height: 48px;
+  padding: 10px 0; max-height: 116px; overflow: hidden;
+  white-space: normal; word-break: keep-all;
+}
+.lyr-track.is-plain p {
+  white-space: normal; word-break: keep-all; text-overflow: clip;
+  font-size: 25px; line-height: 38px; color: #c5c9cf; padding: 4px 0;
+}
+.lyr-empty {
+  position: absolute; left: 36px; right: 38px; top: 50%; margin-top: -18px;
+  text-align: center; font-size: 26px; line-height: 36px; color: #8d9297;
+}
+.lyr-fade-top, .lyr-fade-bot {
+  position: absolute; left: 0; right: 0; height: 104px; pointer-events: none; z-index: 2;
+}
+.lyr-fade-top {
+  top: 0;
+  background: -webkit-linear-gradient(top, #1d1e20, rgba(29,30,32,0));
+  background: linear-gradient(to bottom, #1d1e20, rgba(29,30,32,0));
+}
+.lyr-fade-bot {
+  bottom: 0;
+  background: -webkit-linear-gradient(top, rgba(29,30,32,0), #1d1e20);
+  background: linear-gradient(to bottom, rgba(29,30,32,0), #1d1e20);
+}
+
+.lbar { top: auto; bottom: 62px; left: 40px; right: 40px; }
+.ltimes { top: auto; bottom: 30px; left: 40px; right: 40px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="card" id="card">
+    <div class="pages" id="pages">
+      <section class="page" id="page-album" aria-label="앨범">
+        <div class="src"><span class="src-ico" id="src-ico"></span><span class="src-name" id="src-name">블루투스 오디오</span></div>
+        <div class="art" id="art-box">
+          <div class="art-default" id="art-default">
+            <svg class="art-note" viewBox="0 0 64 64" aria-hidden="true">
+              <rect x="6" y="6" width="52" height="52" rx="10" fill="none" stroke="#5c6068" stroke-width="2.5"/>
+              <path d="M27 42V22l15-3v19" fill="none" stroke="#8c919b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="23.5" cy="42" r="4.5" fill="#8c919b"/>
+              <circle cx="38.5" cy="38" r="4.5" fill="#8c919b"/>
+            </svg>
+          </div>
+          <img id="cover" alt="" hidden>
+          <div class="art-skel" id="art-skel" hidden></div>
+        </div>
+        <div class="ttl" id="title">재생 중인 미디어 없음</div>
+        <div class="art-sub" id="sub"></div>
+        <div class="bar"><span id="prog-album"></span></div>
+        <div class="times"><span class="t-cur" id="cur-album"></span><span class="t-dur" id="dur-album"></span></div>
+        <div class="ctl" id="ctl">
+          <button type="button" class="ctl-btn ctl-prev" data-act="previous" aria-label="이전 곡">
+            <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="8" width="5" height="28" rx="1"/><polygon points="36,8 36,36 15,22"/></svg>
+          </button>
+          <button type="button" class="ctl-play" id="btn-play" data-act="play" aria-label="재생 또는 일시정지"></button>
+          <button type="button" class="ctl-btn ctl-next" data-act="next" aria-label="다음 곡">
+            <svg viewBox="0 0 44 44" aria-hidden="true"><polygon points="8,8 8,36 29,22"/><rect x="31" y="8" width="5" height="28" rx="1"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="page" id="page-lyrics" aria-label="가사">
+        <div class="lyr" id="lyr-view">
+          <div class="lyr-track" id="lyr-track" hidden></div>
+          <div class="lyr-empty" id="lyr-empty">가사 정보 없음</div>
+          <div class="lyr-fade-top" id="lyr-fade-top" hidden></div>
+          <div class="lyr-fade-bot" id="lyr-fade-bot" hidden></div>
+        </div>
+        <div class="bar lbar"><span id="prog-lyrics"></span></div>
+        <div class="times ltimes"><span class="t-cur" id="cur-lyrics"></span><span class="t-dur" id="dur-lyrics"></span></div>
+      </section>
+    </div>
+
+    <div class="dots" id="dots" aria-hidden="true"><i class="on"></i><i></i></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var ICO_BT = '<svg viewBox="0 0 24 24" fill="none" stroke="#9aa0a6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7 L17 17 L12 22 V2 L17 7 L7 17"/></svg>';
+  var ICO_NOTE = '<svg viewBox="0 0 24 24" fill="none" stroke="#9aa0a6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17V6l10-2v11"/><circle cx="7" cy="17" r="2.5" fill="#9aa0a6" stroke="none"/><circle cx="17" cy="15" r="2.5" fill="#9aa0a6" stroke="none"/></svg>';
+  var ICO_PLAY = '<svg viewBox="0 0 34 34" aria-hidden="true"><polygon points="9,5 29,17 9,29"/></svg>';
+  var ICO_PAUSE = '<svg viewBox="0 0 34 34" aria-hidden="true"><rect x="7" y="5" width="7" height="24" rx="1"/><rect x="20" y="5" width="7" height="24" rx="1"/></svg>';
+
+  var SRC_NAMES = {
+    bt: '블루투스 오디오',
+    usb: 'USB 음악',
+    melon: '멜론',
+    genie: '지니 뮤직',
+    carplay: 'CarPlay',
+    aa: 'Android Auto',
+    fm: 'FM 라디오',
+    am: 'AM 라디오',
+    radio: '라디오',
+    nature: '자연의 소리'
+  };
+  var PLACEHOLDER_TITLES = {
+    '블루투스 오디오': 1,
+    'USB 음악': 1,
+    '멜론': 1,
+    '지니 뮤직': 1,
+    'CarPlay': 1,
+    'Android Auto': 1,
+    'FM': 1,
+    'AM': 1,
+    '자연의 소리': 1,
+    '미디어 정보 대기': 1
+  };
+
+  var stage = document.getElementById('stage');
+  var card = document.getElementById('card');
+  var pagesEl = document.getElementById('pages');
+  var dotsEl = document.getElementById('dots');
+  var srcIco = document.getElementById('src-ico');
+  var srcNameEl = document.getElementById('src-name');
+  var coverImg = document.getElementById('cover');
+  var artDefault = document.getElementById('art-default');
+  var artSkel = document.getElementById('art-skel');
+  var titleEl = document.getElementById('title');
+  var subEl = document.getElementById('sub');
+  var btnPlay = document.getElementById('btn-play');
+  var progAlbum = document.getElementById('prog-album');
+  var progLyrics = document.getElementById('prog-lyrics');
+  var curAlbum = document.getElementById('cur-album');
+  var durAlbum = document.getElementById('dur-album');
+  var curLyrics = document.getElementById('cur-lyrics');
+  var durLyrics = document.getElementById('dur-lyrics');
+  var lyrView = document.getElementById('lyr-view');
+  var lyrTrack = document.getElementById('lyr-track');
+  var lyrEmpty = document.getElementById('lyr-empty');
+  var lyrFadeTop = document.getElementById('lyr-fade-top');
+  var lyrFadeBot = document.getElementById('lyr-fade-bot');
+
+  var PAGE_COUNT = 2;
+  var currentPage = 0;
+  var stageScale = 1;
+  var cardHeight = 608;
+
+  var playing = false;
+  var posBase = 0;
+  var posAt = Date.now();
+  var dur = 0;
+  var songKnown = false;
+  var trackKey = '';
+  var mediaArtist = '';
+  var mediaAlbum = '';
+  var mediaSource = 'bt';
+  var lastDrawnSec = -1;
+  var lastDrawnDur = -1;
+
+  var coverSearchingFlag = false;
+  var requestedCoverUri = '';
+
+  var lyricsAlbum = '';
+  var lyricsState = 'none'; // 'wait' | 'ok' | 'none'
+  var lyricsLines = [];
+  var lyricsPlain = [];
+  var lyricsLineEls = [];
+  var lyricsShown = -2;
+
+  function send(act) {
+    if (window.K8NavBar && window.K8NavBar.action) window.K8NavBar.action(act);
+  }
+
+  function currentPos() {
+    var p = posBase + (playing ? (Date.now() - posAt) : 0);
+    if (dur > 0 && p > dur) p = dur;
+    return p < 0 ? 0 : p;
+  }
+
+  function clock(ms) {
+    var sec = Math.max(0, Math.floor(ms / 1000));
+    if (sec >= 3600) {
+      var h = Math.floor(sec / 3600);
+      var m = Math.floor((sec % 3600) / 60);
+      var s = sec % 60;
+      return h + ':' + ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2);
+    }
+    return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+  }
+
+  function applyPagesTransform(offsetPx, animate) {
+    if (animate) pagesEl.classList.add('anim');
+    else pagesEl.classList.remove('anim');
+    var y = -currentPage * cardHeight + (offsetPx || 0);
+    var tf = 'translate3d(0,' + Math.round(y) + 'px,0)';
+    pagesEl.style.webkitTransform = tf;
+    pagesEl.style.transform = tf;
+  }
+
+  function updateDots() {
+    var kids = dotsEl.getElementsByTagName('i');
+    for (var i = 0; i < kids.length; i++) {
+      kids[i].className = i === currentPage ? 'on' : '';
+    }
+  }
+
+  function fit() {
+    var w = window.innerWidth || document.documentElement.clientWidth || 640;
+    var h = window.innerHeight || document.documentElement.clientHeight || 632;
+    var sx = w / 640;
+    var scaledH = sx > 0 ? Math.round(h / sx) : 632;
+    if (scaledH >= 595) {
+      stageScale = sx;
+      stage.style.width = '640px';
+      stage.style.height = scaledH + 'px';
+      stage.style.left = '0px';
+      stage.style.top = '0px';
+    } else {
+      stageScale = Math.min(sx, h / 632);
+      stage.style.width = '640px';
+      stage.style.height = '632px';
+      stage.style.left = Math.round((w - 640 * stageScale) / 2) + 'px';
+      stage.style.top = Math.round((h - 632 * stageScale) / 2) + 'px';
+    }
+    var tf = 'scale(' + stageScale + ')';
+    stage.style.webkitTransform = tf;
+    stage.style.transform = tf;
+    cardHeight = card.clientHeight || 608;
+    applyPagesTransform(0, false);
+    if (lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
+  }
+
+  function refreshArt() {
+    var hasCover = !coverImg.hidden;
+    artDefault.hidden = hasCover;
+    var loading = (coverSearchingFlag || !!requestedCoverUri) && !hasCover && songKnown;
+    artSkel.hidden = !loading;
+  }
+
+  coverImg.onload = function () {
+    if (!requestedCoverUri || coverImg.getAttribute('src') !== requestedCoverUri) return;
+    requestedCoverUri = '';
+    coverImg.hidden = false;
+    refreshArt();
+  };
+
+  coverImg.onerror = function () {
+    requestedCoverUri = '';
+    coverImg.hidden = true;
+    coverImg.removeAttribute('src');
+    refreshArt();
+  };
+
+  function renderSubtitle() {
+    var alb = mediaAlbum || lyricsAlbum;
+    if (mediaArtist && alb) subEl.textContent = mediaArtist + ' · ' + alb;
+    else subEl.textContent = mediaArtist || alb || '';
+  }
+
+  function renderPlayButton() {
+    btnPlay.innerHTML = playing ? ICO_PAUSE : ICO_PLAY;
+    btnPlay.setAttribute('aria-label', playing ? '일시정지' : '재생');
+  }
+
+  function renderProgress(force) {
+    var p = currentPos();
+    var sec = dur > 0 ? Math.floor(p / 1000) : -1;
+    if (!force && sec === lastDrawnSec && dur === lastDrawnDur) return;
+    lastDrawnSec = sec;
+    lastDrawnDur = dur;
+    var pct = dur > 0 ? Math.max(0, Math.min(100, (p / dur) * 100)).toFixed(2) + '%' : '0%';
+    progAlbum.style.width = pct;
+    progLyrics.style.width = pct;
+    var curTxt = dur > 0 ? clock(p) : '';
+    var durTxt = dur > 0 ? clock(dur) : '';
+    curAlbum.textContent = curTxt;
+    durAlbum.textContent = durTxt;
+    curLyrics.textContent = curTxt;
+    durLyrics.textContent = durTxt;
+  }
+
+  function setLyricsTrackY(y, animate) {
+    if (animate) lyrTrack.classList.add('anim');
+    else lyrTrack.classList.remove('anim');
+    var tf = 'translate3d(0,' + Math.round(y) + 'px,0)';
+    lyrTrack.style.webkitTransform = tf;
+    lyrTrack.style.transform = tf;
+  }
+
+  function scrollLyricsTo(idx, animate) {
+    if (!lyricsLineEls.length) return;
+    var viewH = lyrView.clientHeight || 488;
+    var anchor = Math.round(viewH * 0.42);
+    var targetEl = lyricsLineEls[idx >= 0 ? idx : 0];
+    if (!targetEl) return;
+    var center = targetEl.offsetTop + Math.round(targetEl.offsetHeight / 2);
+    setLyricsTrackY(anchor - center, animate);
+  }
+
+  function calcLyricsIndex() {
+    var p = currentPos() + 300;
+    var i = -1;
+    while (i + 1 < lyricsLines.length && lyricsLines[i + 1].t <= p) i++;
+    return i;
+  }
+
+  function syncLyricsHighlight(animate) {
+    if (lyricsState !== 'ok' || !lyricsLines.length) return;
+    var idx = calcLyricsIndex();
+    if (idx === lyricsShown) return;
+    lyricsShown = idx;
+    for (var i = 0; i < lyricsLineEls.length; i++) {
+      lyricsLineEls[i].className = i < idx ? 'past' : (i === idx ? 'now' : '');
+    }
+    scrollLyricsTo(idx, animate);
+  }
+
+  function renderLyricsContent() {
+    while (lyrTrack.firstChild) lyrTrack.removeChild(lyrTrack.firstChild);
+    lyricsLineEls = [];
+    lyrTrack.className = 'lyr-track';
+    if (lyricsState !== 'ok') {
+      lyrTrack.hidden = true;
+      lyrFadeTop.hidden = true;
+      lyrFadeBot.hidden = true;
+      lyrEmpty.hidden = false;
+      lyrEmpty.textContent = lyricsState === 'wait' ? '가사 찾는 중' : '가사 정보 없음';
+      return;
+    }
+    lyrEmpty.hidden = true;
+    lyrTrack.hidden = false;
+    if (lyricsLines.length) {
+      for (var i = 0; i < lyricsLines.length; i++) {
+        var p = document.createElement('p');
+        p.textContent = lyricsLines[i].text;
+        lyrTrack.appendChild(p);
+        lyricsLineEls.push(p);
+      }
+      lyrFadeTop.hidden = false;
+      lyrFadeBot.hidden = false;
+      lyricsShown = -2;
+      syncLyricsHighlight(false);
+    } else {
+      lyrTrack.className = 'lyr-track is-plain';
+      setLyricsTrackY(0, false);
+      for (var j = 0; j < lyricsPlain.length; j++) {
+        var line = document.createElement('p');
+        line.textContent = lyricsPlain[j] || '\u00a0';
+        lyrTrack.appendChild(line);
+      }
+      lyrFadeTop.hidden = true;
+      lyrFadeBot.hidden = lyrTrack.offsetHeight <= (lyrView.clientHeight || 488);
+    }
+  }
+
+  function goToPage(next, emit) {
+    var clamped = Math.max(0, Math.min(PAGE_COUNT - 1, next));
+    var changed = clamped !== currentPage;
+    currentPage = clamped;
+    applyPagesTransform(0, true);
+    updateDots();
+    if (changed && emit !== false) send('split-page:' + currentPage);
+  }
+
+  // 제어 버튼 (누르자마자 재생 표시 토글)
+  var ignoreClickUntil = 0;
+  var ctlBtns = document.querySelectorAll('[data-act]');
+  for (var b = 0; b < ctlBtns.length; b++) {
+    (function (btn) {
+      btn.addEventListener('click', function () {
+        if (Date.now() < ignoreClickUntil) return;
+        var act = btn.getAttribute('data-act');
+        posBase = currentPos();
+        posAt = Date.now();
+        playing = act === 'play' ? !playing : true;
+        renderPlayButton();
+        send(act);
+      }, false);
+    })(ctlBtns[b]);
+  }
+
+  // 위아래 밀기(40px 이상 & 세로 > 가로)로 페이지 전환
+  var drag = null;
+  function isInsideButton(target) {
+    var el = target;
+    while (el && el !== card) {
+      if (el.tagName === 'BUTTON') return true;
+      el = el.parentNode;
+    }
+    return false;
+  }
+
+  function startDrag(x, y, onButton) {
+    drag = { x: x, y: y, maxMove: 0, draggingY: false, onButton: onButton };
+  }
+
+  function moveDrag(x, y) {
+    if (!drag) return;
+    var dx = x - drag.x;
+    var dy = y - drag.y;
+    var absX = Math.abs(dx);
+    var absY = Math.abs(dy);
+    var dist = Math.max(absX, absY);
+    if (dist > drag.maxMove) drag.maxMove = dist;
+    if (!drag.draggingY && absY > 8 && absY > absX) {
+      drag.draggingY = true;
+    }
+    if (drag.draggingY) {
+      var offset = dy / (stageScale || 1);
+      if ((currentPage === 0 && offset > 0) || (currentPage === PAGE_COUNT - 1 && offset < 0)) {
+        offset = offset * 0.25;
+      }
+      applyPagesTransform(offset, false);
+    }
+  }
+
+  function endDrag(x, y) {
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    var dx = x - d.x;
+    var dy = y - d.y;
+    if (d.maxMove > 14) ignoreClickUntil = Date.now() + 400;
+    if (Math.abs(dy) >= 40 && Math.abs(dy) > Math.abs(dx)) {
+      if (dy < 0 && currentPage < PAGE_COUNT - 1) {
+        goToPage(currentPage + 1, true);
+        return;
+      }
+      if (dy > 0 && currentPage > 0) {
+        goToPage(currentPage - 1, true);
+        return;
+      }
+    }
+    if (d.draggingY) applyPagesTransform(0, true);
+  }
+
+  card.addEventListener('touchstart', function (e) {
+    if (!e.touches || e.touches.length !== 1) {
+      drag = null;
+      return;
+    }
+    var onBtn = isInsideButton(e.target);
+    if (!onBtn && e.preventDefault) e.preventDefault();
+    startDrag(e.touches[0].clientX, e.touches[0].clientY, onBtn);
+  }, false);
+
+  card.addEventListener('touchmove', function (e) {
+    if (!drag || !e.touches || e.touches.length !== 1) return;
+    if (e.preventDefault) e.preventDefault();
+    moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+  }, false);
+
+  card.addEventListener('touchend', function (e) {
+    if (!drag) return;
+    var t = (e.changedTouches && e.changedTouches[0]) || null;
+    if (t) endDrag(t.clientX, t.clientY);
+    else { drag = null; applyPagesTransform(0, true); }
+  }, false);
+
+  card.addEventListener('touchcancel', function () {
+    drag = null;
+    applyPagesTransform(0, true);
+  }, false);
+
+  card.addEventListener('mousedown', function (e) {
+    if (e.button !== 0) return;
+    startDrag(e.clientX, e.clientY, isInsideButton(e.target));
+  }, false);
+
+  window.addEventListener('mousemove', function (e) {
+    if (drag) moveDrag(e.clientX, e.clientY);
+  }, false);
+
+  window.addEventListener('mouseup', function (e) {
+    if (drag) endDrag(e.clientX, e.clientY);
+  }, false);
+
+  card.addEventListener('click', function (e) {
+    if (Date.now() >= ignoreClickUntil) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }, true);
+
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, false);
+
+  window.K8Split = {
+    media: function (title, artist, isPlaying, positionMs, durationMs, source, album) {
+      var t = title ? String(title) : '';
+      var a = artist ? String(artist) : '';
+      var src = source ? String(source) : '';
+      var alb = album ? String(album) : '';
+      var nextPlaying = isPlaying === true;
+      var nextPos = (typeof positionMs === 'number' && !isNaN(positionMs) && positionMs >= 0) ? positionMs : -1;
+      var nextDur = (typeof durationMs === 'number' && !isNaN(durationMs) && durationMs > 0) ? durationMs : 0;
+
+      var newKey = t + '\n' + a;
+      var trackChanged = newKey !== trackKey;
+
+      mediaSource = src || 'bt';
+      srcIco.innerHTML = mediaSource === 'bt' ? ICO_BT : ICO_NOTE;
+      srcNameEl.textContent = SRC_NAMES[mediaSource] || '블루투스 오디오';
+
+      songKnown = !!t && t !== '미디어 정보 대기';
+      mediaArtist = a;
+      mediaAlbum = alb;
+
+      if (trackChanged) {
+        trackKey = newKey;
+        lyricsAlbum = '';
+        posBase = nextPos >= 0 ? nextPos : 0;
+        posAt = Date.now();
+        dur = nextDur;
+        playing = nextPlaying;
+
+        var isPlaceholder = !t || (!a && !!PLACEHOLDER_TITLES[t]) ||
+          mediaSource === 'fm' || mediaSource === 'am' || mediaSource === 'radio' || mediaSource === 'nature';
+        lyricsState = isPlaceholder ? 'none' : 'wait';
+        lyricsLines = [];
+        lyricsPlain = [];
+        lyricsShown = -2;
+        renderLyricsContent();
+      } else {
+        var cur = currentPos();
+        posBase = nextPos >= 0 ? nextPos : cur;
+        posAt = Date.now();
+        dur = nextDur;
+        playing = nextPlaying;
+      }
+
+      titleEl.textContent = t || '재생 중인 미디어 없음';
+      renderSubtitle();
+      renderPlayButton();
+      renderProgress(true);
+      refreshArt();
+      if (!trackChanged) syncLyricsHighlight(true);
+    },
+
+    cover: function (uri) {
+      if (uri && /^data:image\//.test(uri)) {
+        if (coverImg.getAttribute('src') === uri && coverImg.complete && coverImg.naturalWidth > 0) {
+          requestedCoverUri = '';
+          coverImg.hidden = false;
+        } else {
+          requestedCoverUri = uri;
+          coverImg.hidden = true;
+          if (coverImg.getAttribute('src') !== uri) coverImg.src = uri;
+        }
+      } else {
+        requestedCoverUri = '';
+        coverImg.hidden = true;
+        coverImg.removeAttribute('src');
+      }
+      refreshArt();
+    },
+
+    coverSearching: function (on) {
+      on = on === true;
+      if (coverSearchingFlag === on) return;
+      coverSearchingFlag = on;
+      refreshArt();
+    },
+
+    lyrics: function (key, json) {
+      if (!key || key !== trackKey) return;
+      var data = null;
+      if (json) {
+        try { data = JSON.parse(json); } catch (e) { data = null; }
+      }
+      if (!data || data.none) {
+        lyricsAlbum = '';
+        lyricsLines = [];
+        lyricsPlain = [];
+        lyricsState = 'none';
+        renderSubtitle();
+        renderLyricsContent();
+        return;
+      }
+      lyricsAlbum = data.album ? String(data.album) : '';
+      renderSubtitle();
+
+      var lines = [];
+      String(data.synced || '').replace(/\r/g, '').split('\n').forEach(function (raw) {
+        var text = raw.replace(/\[[^\]]*\]/g, '').trim();
+        var m, re = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
+        while ((m = re.exec(raw))) {
+          lines.push({ t: (+m[1] * 60 + +m[2]) * 1000, text: text });
+        }
+      });
+      lines.sort(function (a, b) { return a.t - b.t; });
+      lyricsLines = lines.filter(function (l) { return l.text; });
+
+      var plainStr = String(data.plain || '').replace(/\r/g, '');
+      lyricsPlain = (!lyricsLines.length && plainStr.trim()) ? plainStr.split('\n') : [];
+      lyricsState = (lyricsLines.length || lyricsPlain.length) ? 'ok' : 'none';
+      renderLyricsContent();
+    },
+
+    position: function (ms) {
+      if (typeof ms !== 'number' || isNaN(ms) || ms < 0) return;
+      posBase = ms;
+      posAt = Date.now();
+      renderProgress(true);
+      syncLyricsHighlight(true);
+    },
+
+    night: function (on) {
+      if (on === true) document.body.classList.add('is-night');
+      else document.body.classList.remove('is-night');
+    },
+
+    page: function (n) {
+      if (typeof n === 'number' && !isNaN(n)) goToPage(n, false);
+    }
+  };
+
+  setInterval(function () {
+    if (!playing) return;
+    if (dur > 0) renderProgress(false);
+    if (lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
+  }, 250);
+
+  srcIco.innerHTML = ICO_BT;
+  renderPlayButton();
+  fit();
+  window.addEventListener('resize', fit, false);
+  send('split-ready');
+
+  // PC 미리보기 데모 (K8NavBar 인터페이스가 없을 때만)
+  if (!window.K8NavBar) {
+    window.K8Split.media('노래 제목 예시', '가수 이름', true, 102000, 253000, 'bt', '앨범 이름');
+    window.K8Split.cover('');
+    window.K8Split.lyrics('노래 제목 예시\n가수 이름', JSON.stringify({
+      synced: [
+        '[01:28.00] (예시) 창밖으로 지나가는 불빛들',
+        '[01:33.00] 조용히 흐르는 밤의 도로 위로',
+        '[01:37.50] 앞 줄들은 흐리게 남고',
+        '[01:41.00] 지금 부르는 가사 줄은 이렇게 크게',
+        '[01:47.00] 다음 줄은 회색으로 미리 보여요',
+        '[01:52.00] 그다음 줄도 이어서',
+        '[01:57.00] 위아래 끝은 부드럽게 흐려져요',
+        '[02:02.00] 가장 아래 줄은 흐려지며 사라져요'
+      ].join('\n'),
+      plain: '',
+      album: '앨범 이름'
+    }));
+  }
+})();
+</script>
+</body>
+</html>

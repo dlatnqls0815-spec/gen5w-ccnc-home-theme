@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>분할화면 시안 — 내 하단바 + 앨범 / 가사</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #111; color: #f4f2ef; font: 400 26px/1.2 "Malgun Gothic", sans-serif; }
+h2 { font-size: 26px; color: #ccc; margin: 26px 30px 12px; font-weight: 500; }
+.screen { position: relative; width: 1920px; height: 720px; overflow: hidden; margin: 0 30px 20px; background: #dfe3e6; }
+
+/* 순정 내비 지도(가짜). 분할 중 내비는 왼쪽 1280 */
+.map { position: absolute; left: 0; top: 0; width: 1280px; height: 632px; background: #e8ebe4; overflow: hidden; }
+.map svg { position: absolute; left: 0; top: 0; }
+.map .turn { position: absolute; left: 24px; top: 24px; width: 230px; height: 150px; background: #1f6f5f; border-radius: 12px; color: #fff; padding: 14px 18px; }
+.map .turn b { font-size: 54px; display: block; }
+.map .turn span { font-size: 22px; opacity: .9; }
+.map .speed { position: absolute; left: 30px; bottom: 30px; width: 86px; height: 86px; border-radius: 50%; background: #fff; border: 8px solid #d33; color: #222; font-size: 34px; font-weight: 700; text-align: center; line-height: 70px; }
+
+/* 우리 분할 칸: 오른쪽 640 x (720-88) */
+.split { position: absolute; left: 1280px; top: 0; width: 640px; height: 632px; background: #0d0d0e; padding: 14px 14px 10px 10px; }
+.card { position: relative; width: 100%; height: 100%; background: #1d1e20; border-radius: 18px; overflow: hidden; }
+/* 위젯은 위아래로 밀어 넘김: 페이지 점은 오른쪽 끝 세로 */
+.dots { position: absolute; right: 12px; top: 50%; bottom: auto !important; width: 9px; margin-top: -42px; }
+.dots i { display: block; width: 9px; height: 9px; border-radius: 50%; background: #55585d; margin: 10px 0; }
+.dots i.on { background: #fff; }
+.src { position: absolute; left: 30px; top: 22px; font-size: 22px; color: #9aa0a6; display: flex; align-items: center; gap: 10px; }
+.src svg { width: 22px; height: 22px; }
+
+/* 앨범 */
+.art { position: absolute; left: 50%; top: 64px; width: 270px; height: 270px; margin-left: -135px; border-radius: 14px; overflow: hidden;
+  box-shadow: 0 14px 36px rgba(0,0,0,.55); background: linear-gradient(135deg, #f0a46b, #c4457a 55%, #3b2d7a); }
+.art .disc { position: absolute; left: 50px; top: 50px; width: 170px; height: 170px; border-radius: 50%; border: 3px solid rgba(255,255,255,.55); }
+.art .disc::after { content: ""; position: absolute; left: 61px; top: 61px; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,.7); }
+.art .lbl { position: absolute; left: 18px; bottom: 14px; font-size: 20px; color: rgba(255,255,255,.85); letter-spacing: 2px; }
+.ttl { position: absolute; left: 30px; right: 30px; top: 352px; text-align: center; font-size: 36px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.art-sub { position: absolute; left: 30px; right: 30px; top: 400px; text-align: center; font-size: 24px; color: #b9bdc2; }
+.bar { position: absolute; left: 48px; right: 48px; height: 4px; background: #3d3d3d; border-radius: 2px; }
+.bar span { position: absolute; left: 0; top: 0; height: 4px; background: #2fae9c; border-radius: 2px; }
+.bar b { position: absolute; top: -6px; width: 16px; height: 16px; border-radius: 50%; background: #fff; margin-left: -8px; }
+.times { position: absolute; left: 48px; right: 48px; font-size: 18px; color: #8d9297; display: flex; justify-content: space-between; }
+.ctl { position: absolute; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 70px; }
+.ctl svg { width: 44px; height: 44px; fill: #f2f0ed; }
+.ctl .play { width: 76px; height: 76px; border-radius: 50%; background: #f2f0ed; display: flex; align-items: center; justify-content: center; }
+.ctl .play svg { fill: #1d1e20; width: 34px; height: 34px; }
+
+/* 가사 */
+.lhead { position: absolute; left: 26px; right: 26px; top: 22px; height: 84px; display: flex; align-items: center; gap: 18px; }
+.lhead .thumb { width: 84px; height: 84px; border-radius: 10px; background: linear-gradient(135deg, #f0a46b, #c4457a 55%, #3b2d7a); flex: 0 0 84px; }
+.lhead .meta { flex: 1; min-width: 0; }
+.lhead strong { display: block; font-size: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lhead span { font-size: 21px; color: #9aa0a6; }
+.lhead .mini { display: flex; gap: 26px; }
+.lhead .mini svg { width: 34px; height: 34px; fill: #f2f0ed; }
+.lyr { position: absolute; left: 0; right: 0; top: 24px; bottom: 96px; overflow: hidden; padding: 0 40px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22%, #000 78%, transparent 100%); }
+.lyr p { margin: 0; font-size: 27px; line-height: 58px; color: #7d8792; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.lyr p.past { color: #4e5660; }
+.lyr p.now { color: #fff; font-size: 36px; font-weight: 700; line-height: 48px; padding: 10px 0; white-space: normal; word-break: keep-all; }
+.lbar { bottom: 62px; left: 40px; right: 40px; }
+.ltimes { bottom: 30px; left: 40px; right: 40px; }
+
+/* 내 하단바(navbar.html 축약) */
+.bottom-bar { position: absolute; left: 0; bottom: 0; width: 1920px; height: 88px; background: #686765; display: flex; }
+.keys { width: 526px; display: flex; padding-left: 5px; }
+.key { width: 152px; display: flex; align-items: center; justify-content: center; }
+.ico { width: 32px; height: 32px; fill: none; stroke: #f2f0ed; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.center { width: 902px; display: flex; align-items: center; }
+.pill { position: relative; height: 68px; width: 862px; background: #525150; border-radius: 999px; display: flex; align-items: center; padding: 0 36px 0 70px; }
+.cancel { position: absolute; left: 6px; top: 10px; width: 48px; height: 48px; border-radius: 50%; background: #464544; display: flex; align-items: center; justify-content: center; }
+.cancel .ico { width: 22px; height: 22px; }
+.metrics { background: #6f6157; border-radius: 12px; padding: 4px 16px; display: flex; gap: 22px; align-items: baseline; }
+.metrics b { font-size: 30px; font-weight: 500; } .metrics small { font-size: 21px; margin-left: 4px; }
+.div { width: 2px; height: 36px; background: #6c6b69; margin: 0 26px; }
+.dest { display: flex; align-items: center; gap: 16px; font-size: 26px; }
+.media { width: 492px; display: flex; align-items: center; }
+.cover { width: 88px; height: 88px; background: linear-gradient(135deg, #f0a46b, #c4457a 55%, #3b2d7a); position: relative; }
+.cover::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,.3); }
+.mmeta { padding: 0 18px; min-width: 0; }
+.mmeta strong { display: block; font-size: 24px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mmeta span { font-size: 19px; color: #dedcd8; }
+.note { margin: 0 30px 30px; color: #9a9a9a; font-size: 20px; line-height: 1.6; }
+
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="mapbase">
+      <rect width="1280" height="632" fill="#e9ece4"/>
+      <path d="M0 120 L1280 80" stroke="#fff" stroke-width="26"/>
+      <path d="M0 470 L1280 520" stroke="#fff" stroke-width="22"/>
+      <path d="M300 0 L380 632" stroke="#fff" stroke-width="20"/>
+      <path d="M930 0 L860 632" stroke="#fff" stroke-width="30"/>
+      <rect x="430" y="170" width="240" height="160" fill="#cfe5c4" rx="8"/>
+      <rect x="980" y="230" width="220" height="190" fill="#d6dbe6" rx="8"/>
+      <path d="M640 632 L640 420 Q640 300 760 290 L1280 250" stroke="#2f7de1" stroke-width="18" fill="none" stroke-linecap="round"/>
+      <polygon points="640,410 618,456 640,446 662,456" fill="#fff" stroke="#1b4ea0" stroke-width="3"/>
+    </g>
+  </defs>
+</svg>
+
+<template id="bar">
+  <div class="bottom-bar">
+    <div class="keys">
+      <div class="key"><svg class="ico" viewBox="0 0 32 32"><path d="M20 6 L10 16 L20 26"/></svg></div>
+      <div class="key"><svg class="ico" viewBox="0 0 32 32"><path d="M5 15 L16 6 L27 15 M8 13 V26 H24 V13"/></svg></div>
+      <div class="key"><svg class="ico" viewBox="0 0 32 32"><path d="M6 9 H26 M6 16 H26 M6 23 H26"/></svg></div>
+    </div>
+    <div class="center"><div class="pill">
+      <div class="cancel"><svg class="ico" viewBox="0 0 22 22"><path d="M4 4 L18 18 M18 4 L4 18"/></svg></div>
+      <div class="metrics"><span><b>23.4</b><small>km</small></span><span><b>14:52</b></span></div>
+      <div class="div"></div>
+      <div class="dest"><svg width="26" height="26" viewBox="0 0 26 26"><polygon points="13,2 3,24 13,19 23,24" fill="#f2f0ed"/></svg>강남구 봉은사로</div>
+    </div></div>
+    <div class="media"><div class="cover"></div><div class="mmeta"><strong>노래 제목 예시</strong><span>가수 이름</span></div></div>
+  </div>
+</template>
+
+<h2>시안 A — 분할화면: 앨범</h2>
+<div class="screen" id="sA">
+  <div class="map"><svg width="1280" height="632"><use href="#mapbase"/></svg>
+    <div class="turn"><b>300m</b><span>우회전 · 테헤란로</span></div><div class="speed">60</div></div>
+  <div class="split"><div class="card">
+    <div class="src"><svg viewBox="0 0 24 24" fill="none" stroke="#9aa0a6" stroke-width="2"><path d="M7 7 L17 17 L12 22 V2 L17 7 L7 17"/></svg>블루투스 오디오</div>
+    <div class="art"><div class="disc"></div><div class="lbl">ALBUM</div></div>
+    <div class="ttl">노래 제목 예시</div>
+    <div class="art-sub">가수 이름 · 앨범 이름</div>
+    <div class="bar" style="top:450px"><span style="width:38%"></span></div>
+    <div class="times" style="top:462px"><span>1:42</span><span>4:13</span></div>
+    <div class="ctl" style="top:484px">
+      <svg viewBox="0 0 44 44"><rect x="8" y="8" width="5" height="28"/><polygon points="36,8 36,36 15,22"/></svg>
+      <div class="play"><svg viewBox="0 0 34 34"><rect x="7" y="5" width="7" height="24"/><rect x="20" y="5" width="7" height="24"/></svg></div>
+      <svg viewBox="0 0 44 44"><polygon points="8,8 8,36 29,22"/><rect x="31" y="8" width="5" height="28"/></svg>
+    </div>
+    <div class="dots"><i class="on"></i><i></i><i></i></div>
+  </div></div>
+</div>
+
+<h2>시안 B — 분할화면: 가사</h2>
+<div class="screen" id="sB">
+  <div class="map"><svg width="1280" height="632"><use href="#mapbase"/></svg>
+    <div class="turn"><b>300m</b><span>우회전 · 테헤란로</span></div><div class="speed">60</div></div>
+  <div class="split"><div class="card">
+    <div class="lyr">
+      <p class="past">(예시) 창밖으로 지나가는 불빛들</p>
+      <p class="past">조용히 흐르는 밤의 도로 위로</p>
+      <p class="past">앞 줄들은 흐리게 남고</p>
+      <p class="now">지금 부르는 가사 줄은 이렇게 크게</p>
+      <p>다음 줄은 회색으로 미리 보여요</p>
+      <p>그다음 줄도 이어서</p>
+      <p>위아래 끝은 부드럽게 흐려져요</p>
+      <p>가장 아래 줄은 흐려지며 사라져요</p>
+    </div>
+    <div class="bar lbar"><span style="width:38%"></span></div>
+    <div class="times ltimes"><span>1:42</span><span>4:13</span></div>
+    <div class="dots" style="bottom:8px"><i></i><i class="on"></i><i></i></div>
+  </div></div>
+</div>
+
+<p class="note">
+· 내비는 왼쪽 1280px(순정 분할과 같은 폭), 오른쪽 640px 은 우리 분할 칸, 맨 아래 88px 은 지금 쓰는 하단바 그대로(분할 중에도 안 숨김).<br>
+· 분할 칸은 위아래로 밀어 앨범 → 가사 → (다음 위젯) 전환, 오른쪽 끝 세로 점이 페이지.<br>
+· 가사는 지금 홈에서 쓰는 LRCLIB 가사(지금 줄 크게·하얗게, 지난 줄 흐리게)를 그대로 씀. 가사 줄 글자는 예시.
+</p>
+
+<script>
+var t = document.getElementById('bar');
+['sA', 'sB'].forEach(function (id) { document.getElementById(id).appendChild(t.content.cloneNode(true)); });
+</script>
+</body>
+</html>
