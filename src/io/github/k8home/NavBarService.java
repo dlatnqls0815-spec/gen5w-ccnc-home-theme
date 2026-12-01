@@ -1013,6 +1013,12 @@ public final class NavBarService extends Service {
             int key = "previous".equals(action) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 : "next".equals(action) ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
             transport.play(media.source, key);
+            // 멜론·지니: 누른 상태를 하단바·시트·분할 칸에 바로 보이고, 0.7초 뒤 위젯 다시 받기로 실제 상태에 맞춘다(test98)
+            StockMedia hinted = media.withPlayHint();
+            if (hinted != media) {
+                media = hinted;
+                pushMedia();
+            }
             handler.removeCallbacks(refreshMedia);
             handler.postDelayed(refreshMedia, 700);
         }
@@ -1104,6 +1110,7 @@ public final class NavBarService extends Service {
                 sheetDevice = "";
                 sheetDeviceAt = 0;
                 pushSheet();
+                if (coverImage.isEmpty()) coverArt.retryIfMissing(media);   // 표지 없이 열리면 한 번 더 찾기(멜론·지니, test98)
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(

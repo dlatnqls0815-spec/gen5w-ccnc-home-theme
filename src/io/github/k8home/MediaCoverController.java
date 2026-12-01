@@ -8,7 +8,7 @@ import android.os.Looper;
  * Unified album-art controller shared by HomeActivity, NavBarService, and CornerService.
  *
  * Priority per track:
- *   3 = Broadcast artwork_raw_image (Melon, Genie, CarPlay, Android Auto, BT)
+ *   3 = Broadcast artwork_raw_image (CarPlay, Android Auto, BT; 멜론·지니 순정 송신기는 이 값을 채우지 않는다)
  *   2 = Bluetooth AVRCP BIP file (/mnt/bt_cover_art/ via BluetoothCoverArt)
  *   1 = Online cover fallback (OnlineCoverArt: iTunes -> NetEase)
  *
@@ -270,6 +270,25 @@ final class MediaCoverController {
             };
             if (!OnlineCoverArt.peekMemory(oKey).isEmpty()) delay = 0;
             main.postDelayed(pendingOnline, delay);
+        }
+    }
+
+    /**
+     * 표지가 아직 없을 때 온라인 검색을 한 번 더(재생 시트·분할 칸을 열 때). 멜론·지니는 순정 위젯 방송에 표지 바이트가 없다
+     * (WidgetSender 에 표지 값을 넣는 곳이 없음, 2026-12-02 덤프) → 온라인 검색뿐인데, 곡이 바뀌던 때 다른 곡 요청에 밀려 빈 값으로
+     * 끝나면(latestOnlineKey) 같은 곡 동안 다시 찾지 않아 시트에 표지가 안 나왔다.
+     */
+    void retryIfMissing(StockMedia media) {
+        if (closed || media == null || shownPriority != PRIO_NONE || onlineInProgress || pendingOnline != null
+                || pendingRawHash != 0) return;
+        String key = media.source + "\n" + media.title + "\n" + media.artist;
+        if (currentTrackKey.isEmpty() || !key.equals(currentTrackKey)) return;
+        onlineAttemptedKey = "";
+        update(media, 0);
+        if (onlineInProgress || pendingOnline != null) {
+            setSearching(true);
+            main.removeCallbacks(stopSearching);
+            main.postDelayed(stopSearching, SEARCHING_CAP_MS);
         }
     }
 

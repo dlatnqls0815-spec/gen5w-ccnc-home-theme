@@ -2070,7 +2070,25 @@ public class HomeActivity extends Activity {
 
     private void sendMediaKey(int key) {
         transport.play(media.source, key);
+        if (StockMedia.isStreaming(media.source)) {
+            // 멜론·지니: 누른 상태를 바로 Java 쪽에도 반영(다음 시간 방송이 옛 상태로 되돌리지 않게)하고,
+            // 0.7초 뒤 순정에 위젯 전체를 다시 달라고 해 실제 playstate 로 맞춘다(test98).
+            StockMedia hinted = media.withPlayHint();
+            if (hinted != media) {
+                media = hinted;
+                uiHandler.removeCallbacks(syncMediaSoon);
+                uiHandler.postDelayed(syncMediaSoon, 40);
+            }
+            uiHandler.removeCallbacks(requestStreamWidget);
+            uiHandler.postDelayed(requestStreamWidget, 700);
+        }
     }
+
+    private final Runnable requestStreamWidget = new Runnable() {
+        @Override public void run() {
+            if (StockMedia.isStreaming(media.source)) sendBroadcast(new Intent(StockMedia.REQUEST));
+        }
+    };
 
     private boolean open(ComponentName component) {
         return StockApps.open(this, component);
