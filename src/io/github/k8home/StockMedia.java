@@ -120,6 +120,7 @@ final class StockMedia {
         }
         boolean sameTitle = sameSource && nextTitle.equals(title);
         String nextArtist = data.containsKey("artist_name") ? text(data.get("artist_name")) : sameTitle ? artist : "";
+        if (sameTitle && !nextPlaceholder && nextArtist.isEmpty()) nextArtist = artist;
         boolean sameTrack = sameTitle && nextArtist.equals(artist);
         boolean artistFillIn = sameTitle && artist.isEmpty() && !nextArtist.isEmpty();
         // 자연의 소리는 playstate=1 바로 뒤에 -1(바뀜 없음)을 보낸다(2026-11-24 실차): 0/1 이 아니면 앞 값을 유지한다.

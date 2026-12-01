@@ -3456,24 +3456,34 @@ var stockSub = '';
       var saved = serializeDisplay();
       // 변경이 없으면 클릭마다 캐시 파괴·워밍업·localStorage/JavaBridge 디스크 쓰기를 반복하지 않는다(실차 2026-11-27).
       if (saved === lastSavedDisplay) return;
-      lastSavedDisplay = saved;
       var appsSig = appsCacheSignature();
       if (appsSig !== lastAppsCacheSig) {
         lastAppsCacheSig = appsSig;
         invalidateAppsCache();
         scheduleAppsWarmup(260);
       }
-      localStorage.setItem(saveKey, saved);
-      // test60: Chrome 30 localStorage 는 디스크에 늦게 써서 업데이트로 앱이 곧 끝나면 바뀐 배치가 사라졌다 → 앱 설정에도 바로 저장.
-      if (window.K8Host && window.K8Host.saveDisplay) window.K8Host.saveDisplay(saved);
+      if (window.K8Host && window.K8Host.saveDisplay) {
+        if (window.K8Host.saveDisplay(saved)) lastSavedDisplay = saved;
+      } else {
+        localStorage.setItem(saveKey, saved);
+        lastSavedDisplay = saved;
+      }
     } catch (ignored) {}
   }
   function restoreDisplay() {
     try {
-      var hostSaved = window.K8Host && window.K8Host.loadDisplay ? window.K8Host.loadDisplay() : '';
-      var localSaved = localStorage.getItem(saveKey) || '';
-      if (!hostSaved && localSaved && window.K8Host && window.K8Host.saveDisplay) window.K8Host.saveDisplay(localSaved);   // 처음 한 번 옮겨 둔다
-      var data = JSON.parse(hostSaved || localSaved || '{}');
+      var host = window.K8Host, nativeData = null, localData = null;
+      try { nativeData = host && host.loadDisplay ? JSON.parse(host.loadDisplay() || 'null') : null; } catch (ignoredNative) {}
+      if (!nativeData || !Array.isArray(nativeData.mediaShortcuts)) {
+        try { localData = JSON.parse(localStorage.getItem(saveKey) || 'null'); } catch (ignoredLocal) {}
+      }
+      var data = nativeData || localData || {};
+      var migrateShortcuts = nativeData && localData && !Array.isArray(nativeData.mediaShortcuts)
+        && Array.isArray(localData.mediaShortcuts);
+      if (migrateShortcuts) data.mediaShortcuts = localData.mediaShortcuts;
+      if (host && host.saveDisplay && localData && (!nativeData || migrateShortcuts)) {
+        try { host.saveDisplay(JSON.stringify(data)); } catch (ignoredMigration) {}
+      }
       var bg = ['blue','dark'];
       if (data.design === 2 && bg.indexOf(data.bgMode) >= 0) state.bgMode = data.bgMode;
       if (['A','B','C'].indexOf(data.graphicStyle) >= 0) state.graphicStyle = data.graphicStyle;
@@ -5858,7 +5868,10 @@ var stockSub = '';
         range.onchange = function () { if (inVehicle) window.K8Host.setBrightness(Number(range.value)); };
       } else {
         var level = pane.querySelector('#warmth-level');
-        if (level) level.oninput = function () { state.warmth.level = Number(this.value); saveDisplay(); updateClock(); };
+        if (level) {
+          level.oninput = function () { state.warmth.level = Number(this.value); updateClock(); };
+          level.onchange = saveDisplay;
+        }
         ['start', 'end'].forEach(function (key) {
           var box = pane.querySelector('#warmth-' + key);
           if (!box) return;
@@ -8654,9 +8667,11 @@ var stockSub = '';
     coverArtChanged: function (uri) {
       // 테마가 가려지면 표지가 비워졌다가 돌아올 때 같은 표지가 다시 온다(차에서 한 번에 0.58초 멈춤, 2026-11-27).
       // 풀어 둔 그림을 다시 쓰고, 다시 그리기는 한 번으로 모은다.
+      if (requestedCover && requestedCover.src === uri) return;
+      var wasLoading = !!requestedCover;
       requestedCover = null;
       if (!uri || uri.indexOf('data:image/jpeg;base64,') !== 0) {
-        if (mediaCover) { mediaCover = null; scheduleCoverRedraw(); }
+        if (mediaCover || wasLoading) { mediaCover = null; scheduleCoverRedraw(); }
         return;
       }
       if (coverCache && coverCache.uri === uri) {
