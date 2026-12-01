@@ -34,7 +34,9 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
 #fx-d1 { top: 14px; }
 #fx-d2 { top: 28px; }
 #fx-dots i.on { background: #3fbf6f; }
-#fx-mode { display: inline-block; vertical-align: top; font-style: normal; font-size: 23px; font-weight: bold; line-height: 56px; color: #ececec; }
+#fx-options { display: inline-block; margin-left: 10px; vertical-align: top; }
+#fx-options button { position: relative; min-width: 74px; height: 54px; padding: 0 8px; color: #bbb; font-size: 19px; }
+#fx-options button.on { color: #56d487; }
 #fx-quality { position: absolute; right: 644px; top: 32px; min-width: 152px; height: 60px; padding: 0 22px; border-radius: 6px; background: #cfd1d4; color: #222325; font-size: 24px; font-weight: bold; line-height: 60px; text-align: center; white-space: nowrap; }
 #track { position: absolute; right: 644px; top: 148px; height: 30px; line-height: 30px; font-size: 23px; color: #b9b9bd; white-space: nowrap; text-align: right; }
 #track svg { display: inline-block; width: 20px; height: 22px; vertical-align: middle; margin: -3px 6px 0 0; }
@@ -65,7 +67,7 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
 <div id="stage"><div id="panel">
   <button type="button" id="back" aria-label="닫기"><svg viewBox="0 0 30 30"><path d="M7 11l8 8 8-8" style="fill:none;stroke:#e8e8e8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round"/></svg><span id="source">블루투스 오디오</span></button>
   <span id="fx-quality" hidden></span>
-  <span id="fx" hidden><span id="fx-dots"><i id="fx-d0"></i><i id="fx-d1"></i><i id="fx-d2"></i></span><i id="fx-mode"></i></span>
+  <span id="fx" hidden><span id="fx-dots"><i id="fx-d0"></i><i id="fx-d1"></i><i id="fx-d2"></i></span><span id="fx-options" role="group" aria-label="사운드 모드"><button type="button">기본</button><button type="button">서라운드</button><button type="button">커스텀</button></span></span>
   <span class="p" id="device" style="left:161px;top:96px;width:1100px;font-size:28px;color:#c9c9cc"></span>
   <span class="p" id="title" style="left:159px;top:136px;width:1150px;font-size:54px;line-height:1.25;color:#f6f6f6">타이틀 정보 없음</span>
   <span class="p" id="artist" style="left:161px;top:228px;width:1100px;font-size:32px;color:#ececec">아티스트 정보 없음</span>
@@ -95,8 +97,12 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   var LIKE_OFF = '<svg viewBox="0 0 40 52"><path d="M20 39.5C20 39.5 5 29.5 5 19.8 5 15.1 8.7 12 13 12c2.8 0 5.3 1.5 7 3.8 1.7-2.3 4.2-3.8 7-3.8 4.3 0 8 3.1 8 7.8 0 9.7-15 19.7-15 19.7z" style="fill:none;stroke:#8a8d92;stroke-width:3.2;stroke-linejoin:round"/></svg>';
   var LIKE_ON = '<svg viewBox="0 0 40 52"><path d="M20 39.5C20 39.5 5 29.5 5 19.8 5 15.1 8.7 12 13 12c2.8 0 5.3 1.5 7 3.8 1.7-2.3 4.2-3.8 7-3.8 4.3 0 8 3.1 8 7.8 0 9.7-15 19.7-15 19.7z" style="fill:#f0f0f0;stroke:#f0f0f0;stroke-width:2;stroke-linejoin:round"/></svg>';
   var stage = document.getElementById('stage'), panel = document.getElementById('panel');
-  var fxEl = document.getElementById('fx'), fxModeEl = document.getElementById('fx-mode');
+  var fxEl = document.getElementById('fx');
   var fxDots = [document.getElementById('fx-d0'), document.getElementById('fx-d1'), document.getElementById('fx-d2')];
+  var fxButtons = document.getElementById('fx-options').getElementsByTagName('button');
+  Array.prototype.forEach.call(fxButtons, function (button, index) {
+    button.onclick = function () { send('sheet-effect:' + index); };
+  });
   var qualEl = document.getElementById('fx-quality');
   var trackEl = document.getElementById('track'), trackTextEl = document.getElementById('track-text');
   var shufBtn = document.getElementById('shuffle'), repBtn = document.getElementById('repeat'), hideBtn = document.getElementById('hide');
@@ -248,10 +254,12 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       var inf = typeof o.info === 'number' ? o.info : -1;
       infoBtn.hidden = inf < 0;
       var ef = o.effect ? String(o.effect).replace(/^\s+|\s+$/g, '') : '';
-      fxModeEl.textContent = ef;
       fxEl.hidden = !ef;
       var idx = typeof o.effectIndex === 'number' ? o.effectIndex : -1;
-      for (var i = 0; i < 3; i++) fxDots[i].className = idx === i ? 'on' : '';
+      for (var i = 0; i < 3; i++) {
+        fxButtons[i].className = fxDots[i].className = idx === i ? 'on' : '';
+        fxButtons[i].setAttribute('aria-pressed', idx === i ? 'true' : 'false');
+      }
       var ql = o.quality ? String(o.quality).replace(/^\s+|\s+$/g, '') : '';
       qualEl.textContent = ql;
       qualEl.hidden = !ql;

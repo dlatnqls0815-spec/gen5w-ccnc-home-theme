@@ -158,8 +158,8 @@ final class MediaCoverController {
             String immediateRaw = media.artworkHash != 0 ? OnlineCoverArt.peekRaw(media.artworkHash) : "";
             if (!immediateRaw.isEmpty()) {
                 confirmedRawHash = media.artworkHash;
-                btCover.setTrack("bt".equals(source) ? title + "\n" + artist : "", btNotBefore);
                 emit(PRIO_BROADCAST, immediateRaw);
+                btCover.setTrack("bt".equals(source) ? title + "\n" + artist : "", btNotBefore);
                 setSearching(false);
                 return;
             }
@@ -176,10 +176,9 @@ final class MediaCoverController {
                     main.postDelayed(stopSearching, SEARCHING_CAP_MS);
                 }
             } else {
+                setSearching(true);
+                emit(PRIO_NONE, "");
                 btCover.setTrack(title + "\n" + artist, btNotBefore);
-                if (shownPriority == PRIO_NONE && !shownImage.isEmpty()) {
-                    emit(PRIO_NONE, "");
-                }
                 if (shownPriority == PRIO_NONE) {
                     main.postDelayed(stopSearching, SEARCHING_CAP_MS);
                 }
@@ -216,6 +215,7 @@ final class MediaCoverController {
                             if (pendingRawHash == hash) pendingRawHash = 0;
                             if (image == null || image.isEmpty()) {   // 깨진 배열은 기존 유효 표지를 지우지 않는다
                                 failedRawHash = hash;
+                                refreshSearching();
                                 return;
                             }
                             confirmedRawHash = hash;
@@ -268,6 +268,7 @@ final class MediaCoverController {
                     });
                 }
             };
+            if (!OnlineCoverArt.peekMemory(oKey).isEmpty()) delay = 0;
             main.postDelayed(pendingOnline, delay);
         }
     }

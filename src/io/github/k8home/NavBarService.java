@@ -789,7 +789,15 @@ public final class NavBarService extends Service {
                         }
                         return;
                     }
-                    if (source != null && (source != splitPanel || !splitReady
+                    if (action.startsWith("sheet-effect:")) {
+                        if (source != null && source == sheet && sheetReady && !sessionEnded && attached && mapInFront() && screenOn()
+                                && action.length() == 14) {
+                            setSheetEffect(action.charAt(13) - '0');
+                        }
+                        return;
+                    }
+                    if (source != null && source == sheet && !sheetReady) return;
+                    if (source != null && source != sheet && (source != splitPanel || !splitReady
                             || (!"previous".equals(action) && !"play".equals(action) && !"next".equals(action))
                             || !splitScreenOn())) return;
                     // 길안내 목록 버튼 탭 중에는 도우미의 탭이 하단바(미디어 칸)로 들어올 수 있다 → 무시(실차 2026-11-23).
@@ -954,7 +962,7 @@ public final class NavBarService extends Service {
         dismissPanel();
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
-        final WebView view = createWebView();
+        final WebView view = createWebView(true);
         view.setBackgroundColor(0);
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -1148,6 +1156,34 @@ public final class NavBarService extends Service {
     private String sheetDevice = "";
     private long sheetDeviceAt;
     private String sheetEffectSource = "";
+
+    private boolean sheetEffectWriting;
+
+    private void setSheetEffect(final int index) {
+        if (index < 0 || index > 2 || sheetEffectWriting) return;
+        if (!ThemePrefs.soundWrite(this)) {
+            toast("사운드 직접 변경 스위치가 꺼져 있습니다.");
+            return;
+        }
+        final String mediaSource = media.source;
+        sheetEffectWriting = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                int user = HeadUnitInfo.profile(NavBarService.this, new JSONObject());
+                final boolean ok = StockSound.setEffectIndex(NavBarService.this, mediaSource, user, index);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        sheetEffectWriting = false;
+                        if (sheet == null || !sheetReady) return;
+                        sheetUser = Integer.MIN_VALUE;
+                        sheetEffectAt = 0;
+                        pushSheet();
+                        if (!ok) toast("순정 사운드 모드를 변경할 수 없습니다.");
+                    }
+                });
+            }
+        }, "k8home-sheet-sound").start();
+    }
 
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;

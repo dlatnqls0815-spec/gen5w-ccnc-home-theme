@@ -164,12 +164,11 @@ final class StockSound {
      * 돌려주는 값은 순정 화면 왼쪽 네모 3개 중 켜지는 칸(0 기본, 1 서라운드, 2 커스텀), 모르면 -1.
      */
     static int effectIndex(Context context, String source, int user) {
-        String mode = avModeName(source);
-        if (mode == null || user < 0 || user > 2) return -1;
-        String who = user == 1 ? "USER_1" : user == 2 ? "USER_2" : "GUEST";
+        String key = effectKey(source, user);
+        if (key == null) return -1;
         String value;
         try {
-            value = Settings.System.getString(context.getContentResolver(), "hkmc_sndset_avmode_" + mode + "_" + who);
+            value = Settings.System.getString(context.getContentResolver(), key);
         } catch (RuntimeException failure) {
             return -1;
         }
@@ -182,6 +181,36 @@ final class StockSound {
             if (id == 60 && setting >= 0 && setting <= 2) return setting;
         } catch (NumberFormatException ignored) { }
         return -1;
+    }
+
+    private static String effectKey(String source, int user) {
+        String mode = avModeName(source);
+        if (mode == null || user < 0 || user > 2) return null;
+        String who = user == 1 ? "USER_1" : user == 2 ? "USER_2" : "GUEST";
+        return "hkmc_sndset_avmode_" + mode + "_" + who;
+    }
+
+    static boolean setEffectIndex(Context context, String source, int user, int index) {
+        String key = effectKey(source, user);
+        if (key == null || index < 0 || index > 2) return false;
+        int current = effectIndex(context, source, user);
+        if (current < 0) return false;
+        if (current == index) return true;
+        try {
+            // 순정 라디오 앱 SoundAdvancedManager.setDataMeridianSoundEQ 와 같은 순서: 앰프에 setSound(60, 값)로 적용한 뒤
+            // 지금 음원 키(hkmc_sndset_avmode_<음원>_<사용자>)에 "60,값"을 쓴다(키만 쓰면 표시만 바뀌고 소리는 그대로).
+            Object manager = manager(context);
+            manager.getClass().getMethod("setSound", int.class, int.class).invoke(manager, 60, index);
+            Log.i(TAG, "setSound(60, " + index + ") for " + key);
+            return Settings.System.putString(context.getContentResolver(), key, "60," + index)
+                && effectIndex(context, source, user) == index;
+        } catch (SecurityException denied) {
+            Log.w(TAG, "Sound mode rejected", denied);
+            return false;
+        } catch (Exception | LinkageError failure) {
+            Log.w(TAG, "Sound mode setting failed", failure);
+            return false;
+        }
     }
 
     /** 테마 음원 이름 → 순정 ModeConstants.ModeType.toString 이름(설정 덤프에 있는 키 이름). */

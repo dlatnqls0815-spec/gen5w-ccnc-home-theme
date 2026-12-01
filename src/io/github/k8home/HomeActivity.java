@@ -1122,9 +1122,9 @@ public class HomeActivity extends Activity {
 
     public final class HomeBridge {
         /** Home layout (cards, tile order, hidden tiles…) written at once, so an update right after a change keeps it. */
-        @JavascriptInterface public void saveDisplay(String json) {
-            // apply()는 메모리에 즉시 반영하고 디스크 fsync는 비동기 처리해 JavaBridge 동기 블로킹을 없앤다(실차 2026-11-27).
-            if (json != null && json.length() < 200000) getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).apply();
+        @JavascriptInterface public boolean saveDisplay(String json) {
+            return json != null && json.length() < 200000
+                && getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).commit();
         }
 
         @JavascriptInterface public String loadDisplay() {
