@@ -70,6 +70,12 @@ public final class NavBarService extends Service {
     private WebView sheet;
     private WebView splitPanel;
     private boolean splitReady, splitPanelFailed;
+    private int viewFalseStreak, otherNaviStreak;   // 하단바 떼기 전 두 번 연속 확인
+    // 분할 칸을 닫아도 웹뷰는 버리지 않고 보관했다가 다음에 바로 붙인다(열 때 순정 화면이 먼저 보이지 않게, 사용자 요청 2026-12-01).
+    private WebView splitParked;
+    private boolean splitParkedReady;
+    private long splitOpenRequestedAt;   // 우리 손잡이로 열기를 요청한 때: 순정이 켜졌다고 답하기 전 우리 칸을 닫지 않는다
+    private Object splitListener;        // 순정 SplitScreenManager$SplitListener(켜짐/꺼짐 알림)
     private long splitPosition = -1, splitPositionAt;
     private StockLyrics lyrics;
     private String albumKey = "", sheetAlbum = "";
@@ -251,7 +257,9 @@ public final class NavBarService extends Service {
                 enteredNavi = true;
                 awaySince = 0;
             }
-            if (mapInFront() && pageReady) {
+            boolean mapNow = mapInFront();
+            otherNaviStreak = !mapNow && navigationInFront() ? otherNaviStreak + 1 : 0;
+            if ((mapNow || (otherNaviStreak == 1 && attached)) && pageReady) {   // 앞 화면 판정 한 번 흔들림은 지도로 본다
                 if (leftForOtherNaviActivity) {
                     // 내비 안 다른 화면에서 지도로 돌아옴: 그 화면에서 남은 하위 화면 판정을 비우고 다시 확인한다(검수 2026-12-01)
                     leftForOtherNaviActivity = false;
@@ -262,7 +270,10 @@ public final class NavBarService extends Service {
                 // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴·설정 등)은 같은 NaviApp 안이라 screen/ExSL/isMapView_State 로 구분한다.
                 // 실차 확인(2026-11-30): 주변 검색·검색 화면(screen=2)에서도 isMapView_State()가 true 를 줄 수 있어 screen·ExSL 을 우선 본다.
                 Boolean view = mapViewState();
-                boolean onSubScreen = isNaviSubScreen(naviScreen) || Boolean.FALSE.equals(view) || exslSubScreen;
+                // 순정 지도 상태 조회 하나만 "지도 아님"이면 두 번 연속일 때만 하위 화면으로 본다(한 번 흔들림에 하단바가 사라지지 않게,
+                // 사용자 요청 2026-12-01). 방송(screen)·도우미 ExSL 판정은 믿을 수 있어 바로 쓴다.
+                viewFalseStreak = Boolean.FALSE.equals(view) ? viewFalseStreak + 1 : 0;
+                boolean onSubScreen = isNaviSubScreen(naviScreen) || viewFalseStreak >= 2 || exslSubScreen;
                 boolean onMapNow = !onSubScreen && (naviScreen == 1 || (naviScreen != 0 && Boolean.TRUE.equals(view)));
                 if (searchSuspended) {
                     if (onSubScreen) sawOtherScreen = true;
@@ -273,8 +284,10 @@ public final class NavBarService extends Service {
                     }
                 }
                 boolean split = splitScreenOn();
+                // 우리 손잡이·순정 알림으로 막 열기 시작한 동안(순정이 아직 꺼짐이라 답함)도 분할로 본다.
+                boolean splitSoon = split || now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS;
                 if (splitPickHidden && (!split || now - splitPickSince > 20000)) splitPickHidden = false;   // 분할 닫힘·안전 시간
-                if (attached && split != rowHigh) raiseRow(split);
+                if (attached && splitSoon != rowHigh) raiseRow(splitSoon);
                 if (onSubScreen && attached) {
                     Log.i(TAG, "subscreen (mapView=" + view + " screen=" + naviScreen + " exsl=" + exslSubScreen + "): detach bar");
                     detach("navi subscreen poll");
@@ -287,11 +300,15 @@ public final class NavBarService extends Service {
                         return;
                     }
                     attachFailStreak = 0;
+                    if (!splitSoon) prewarmSplitPanel();   // 분할 칸을 미리 불러 둔다(열 때 바로 보이게)
                 }
-                syncSkin(!searchSuspended && !onSubScreen, !split);   // 하위 화면에선 손잡이도 숨긴다(분할 중엔 남김)
-                if (!split) {
+                syncSkin(!searchSuspended && !onSubScreen, !splitSoon);   // 하위 화면에선 손잡이도 숨긴다(분할 중엔 남김)
+                if (!split && now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS) {
+                    // 우리 손잡이로 열기 요청 직후: 순정이 아직 켜졌다고 답하지 않았다. 먼저 붙인 우리 칸을 그대로 둔다.
+                } else if (!split) {
                     closeSplitPanel("stock split closed");
                     splitPanelFailed = false;
+                    if (splitParked == null && attached && pageReady) prewarmSplitPanel();
                 } else if (SPLIT_PANEL && attached && !onSubScreen && !searchSuspended
                         && splitPanel == null && !splitPanelFailed && panel == null && sheet == null) {
                     openSplitPanel();
@@ -508,6 +525,7 @@ public final class NavBarService extends Service {
         filter.addAction(PopupGuardService.BT_POSITION);
         StockMedia.addActions(filter);
         registerReceiver(receiver, filter);
+        listenStockSplit(true);
         route = StockRoute.of(this);
         route.start(routeListener);
         ensureNaviStateThread();
@@ -590,8 +608,13 @@ public final class NavBarService extends Service {
                     float dx = event.getRawX() - downX, slop = view.getWidth() * 0.4f;
                     boolean open = splitScreenOn();
                     // closed: tap or left swipe opens; open: tap or right swipe closes
-                    if ((open ? dx >= -slop : dx <= slop) && !requestSplitScreen(!open)) {
-                        toast("순정 분할 화면을 바꿀 수 없습니다.");
+                    if (open ? dx >= -slop : dx <= slop) {
+                        if (!open) openOurSplitFirst();
+                        else splitOpenRequestedAt = 0;
+                        if (!requestSplitScreen(!open)) {
+                            if (!open) { splitOpenRequestedAt = 0; closeSplitPanel("split request failed"); }
+                            toast("순정 분할 화면을 바꿀 수 없습니다.");
+                        }
                     }
                     return true;
                 }
@@ -770,7 +793,13 @@ public final class NavBarService extends Service {
                     if ("split-close".equals(action)) {
                         // 분할 칸 왼쪽 끝 손잡이 누름·오른쪽 밀기: 순정 ▶ 대신 전체 화면으로(사용자 요청 2026-12-01)
                         if (source == null || source != splitPanel || sessionEnded) return;
+                        splitOpenRequestedAt = 0;
                         if (!requestSplitScreen(false)) toast("순정 분할 화면을 바꿀 수 없습니다.");
+                        else pollNow();
+                        return;
+                    }
+                    if ("split-ready".equals(action) && source != null && source == splitParked) {
+                        splitParkedReady = true;   // 미리 불러 둔 칸: 붙일 때 바로 곡 정보를 넣는다
                         return;
                     }
                     if ("split-ready".equals(action) || action.startsWith("split-page:")) {
@@ -938,6 +967,7 @@ public final class NavBarService extends Service {
         params.setTitle("K8HomeRoutePanel");
         try {
             windows.addView(view, params);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             panel = view;
             panelPage = page;
             view.loadUrl(page);
@@ -983,6 +1013,7 @@ public final class NavBarService extends Service {
         params.setTitle("K8HomeMediaSheet");
         try {
             windows.addView(view, params);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             sheet = view;
             sheetReady = false;
             if (phone == null) {
@@ -1028,24 +1059,28 @@ public final class NavBarService extends Service {
         params.x = left;
         params.setTitle("K8HomeSplitPanel");
 
-        final WebView view = createWebView(true);
-        view.setBackgroundColor(0xff0d0d0e);
-        view.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return true;
+        if (splitParked != null) {
+            final WebView parked = splitParked;
+            boolean ready = splitParkedReady;
+            splitParked = null;
+            splitParkedReady = false;
+            try {
+                parked.onResume();
+                windows.addView(parked, params);
+                ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
+                splitPanel = parked;
+                Log.i(TAG, "Split panel attached (kept page, ready=" + ready + ")");
+                if (ready) sendSplitInitial();
+                return;
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Split panel re-attach failed", failure);
+                destroySplitView(parked);   // 아래에서 새로 만든다
             }
-
-            @Override public void onReceivedError(WebView failed, int code, String description, String url) {
-                if (failed != splitPanel || !SPLIT_PAGE.equals(url)) return;
-                splitPanelFailed = true;
-                Log.w(TAG, "Split panel page error " + code + ": " + description);
-                handler.post(new Runnable() {   // 웹뷰 자기 콜백 안에서 destroy 하지 않는다
-                    @Override public void run() { closeSplitPanel("page load failed"); }
-                });
-            }
-        });
+        }
+        final WebView view = newSplitView();
         try {
             windows.addView(view, params);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             splitPanel = view;
             Log.i(TAG, "Split panel attached: stock split open, x=" + left + " y=0 "
                 + params.width + "x" + params.height);
@@ -1072,6 +1107,7 @@ public final class NavBarService extends Service {
         syncSplitButton(false);   // 우리 칸이 없으면 순정 ▶ 를 돌려준다(닫을 방법이 있게)
         WebView view = splitPanel;
         if (view == null) return;
+        boolean wasReady = splitReady;
         splitPanel = null;
         splitReady = false;
         try {
@@ -1079,8 +1115,148 @@ public final class NavBarService extends Service {
         } catch (RuntimeException failure) {
             Log.w(TAG, "Split panel removeView failed", failure);
         }
-        destroySplitView(view);
-        Log.i(TAG, "Split panel detached: " + reason);
+        // 세션이 이어지면 페이지를 버리지 않고 보관한다(다음에 열 때 바로 그림). 오류·세션 끝은 버린다.
+        boolean keep = !sessionEnded && wasReady && !reason.startsWith("page load failed")
+            && !"session ended".equals(reason) && !"service destroyed".equals(reason);
+        if (keep && splitParked == null) {
+            view.onPause();   // 보관 중엔 그리기·애니메이션을 멈춘다
+            splitParked = view;
+            splitParkedReady = true;
+        } else {
+            destroySplitView(view);
+        }
+        Log.i(TAG, "Split panel detached: " + reason + (keep ? " (kept)" : ""));
+    }
+
+    /** 분할 칸 웹뷰(페이지는 안 불러옴). */
+    private WebView newSplitView() {
+        final WebView view = createWebView(true);
+        view.setBackgroundColor(0xff0d0d0e);
+        view.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return true;
+            }
+
+            @Override public void onReceivedError(final WebView failed, int code, String description, String url) {
+                if (!SPLIT_PAGE.equals(url)) return;
+                if (failed == splitParked) {
+                    Log.w(TAG, "Split panel prewarm error " + code + ": " + description);
+                    prewarmFails++;
+                    handler.post(new Runnable() {
+                        @Override public void run() { if (splitParked == failed) dropParkedSplit(); }
+                    });
+                    return;
+                }
+                if (failed != splitPanel) return;
+                splitPanelFailed = true;
+                Log.w(TAG, "Split panel page error " + code + ": " + description);
+                handler.post(new Runnable() {   // 웹뷰 자기 콜백 안에서 destroy 하지 않는다
+                    @Override public void run() { closeSplitPanel("page load failed"); }
+                });
+            }
+        });
+        return view;
+    }
+
+    /** 하단바가 붙은 뒤 분할 칸 페이지를 미리 불러 둔다(처음 열 때도 순정 화면이 먼저 안 보이게). */
+    private boolean prewarmPending;
+    private int prewarmFails;
+
+    private void prewarmSplitPanel() {
+        // 폴링마다 불려도 예약은 하나만(다시 걸면 영영 안 돈다). 페이지 오류가 3번이면 이번 세션은 미리 불러 두지 않는다.
+        if (!SPLIT_PANEL || sessionEnded || prewarmPending || prewarmFails >= 3
+                || splitParked != null || splitPanel != null || splitPanelFailed) return;
+        prewarmPending = true;
+        handler.postDelayed(prewarmSplit, 2500);   // 하단바 첫 그림이 늦어지지 않게 조금 뒤에
+    }
+
+    private final Runnable prewarmSplit = new Runnable() {
+        @Override public void run() {
+            prewarmPending = false;
+            if (!SPLIT_PANEL || sessionEnded || splitParked != null || splitPanel != null || !attached) return;
+            WebView view = newSplitView();
+            splitParked = view;
+            splitParkedReady = false;
+            try {
+                view.loadUrl(SPLIT_PAGE);
+                Log.i(TAG, "Split panel prewarm");
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Split panel prewarm failed", failure);
+                dropParkedSplit();
+            }
+        }
+    };
+
+    private void dropParkedSplit() {
+        handler.removeCallbacks(prewarmSplit);
+        prewarmPending = false;
+        WebView view = splitParked;
+        splitParked = null;
+        splitParkedReady = false;
+        if (view != null) destroySplitView(view);
+    }
+
+    /** 붙인 칸에 지금 곡·표지·가사를 넣는다(split-ready 와 같은 일). */
+    private void sendSplitInitial() {
+        splitReady = true;
+        pushSplitMedia();
+        evalSplit("coverSearching(" + coverSearching + ")");
+        evalSplit("cover(" + quote(coverImage) + ")");
+        pushSplitLyrics();
+    }
+
+    static final long SPLIT_OPEN_GRACE_MS = 1500;
+
+    /** 우리 손잡이로 열 때: 순정 분할을 켜기 전에 우리 칸·높은 층 하단바를 먼저 붙인다(순정 화면이 먼저 안 보이게). */
+    private void openOurSplitFirst() {
+        if (!SPLIT_PANEL || !attached || splitPanel != null || panel != null || sheet != null || searchSuspended) return;
+        splitOpenRequestedAt = SystemClock.elapsedRealtime();
+        if (!rowHigh) raiseRow(true);
+        openSplitPanel();
+        syncSplitButton(true);
+    }
+
+    /** 순정 분할 켜짐/꺼짐 알림을 받아 폴링(0.4초)을 기다리지 않고 바로 맞춘다. */
+    private void listenStockSplit(boolean on) {
+        Object manager = MediaKeys.splitScreenManager(this);
+        if (manager == null) return;
+        try {
+            Class<?> type = Class.forName("com.hkmc.split.manager.SplitScreenManager$SplitListener", true,
+                manager.getClass().getClassLoader());
+            if (on && splitListener == null) {
+                splitListener = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+                    new java.lang.reflect.InvocationHandler() {
+                        @Override public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+                            String name = method.getName();
+                            if ("onChangeOnOff".equals(name)) {
+                                final boolean splitOn = args != null && args.length > 0 && Boolean.TRUE.equals(args[0]);
+                                handler.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (sessionEnded) return;
+                                        Log.i(TAG, "stock split on=" + splitOn);
+                                        if (splitOn && attached && mapInFront() && !splitPickHidden) openOurSplitFirst();
+                                        else if (!splitOn) splitOpenRequestedAt = 0;
+                                        pollNow();
+                                    }
+                                });
+                                return null;
+                            }
+                            if ("hashCode".equals(name)) return System.identityHashCode(proxy);
+                            if ("equals".equals(name)) return args != null && args.length > 0 && proxy == args[0];
+                            if ("toString".equals(name)) return "K8SplitListener";
+                            return null;
+                        }
+                    });
+                manager.getClass().getMethod("addSplitListener", type).invoke(manager, splitListener);
+            } else if (!on && splitListener != null) {
+                Object listener = splitListener;
+                splitListener = null;
+                manager.getClass().getMethod("removeSplitListener", type).invoke(manager, listener);
+            }
+        } catch (Exception | LinkageError failure) {
+            Log.w(TAG, "split listener " + (on ? "add" : "remove") + " failed: " + failure);
+            if (on) splitListener = null;
+        }
     }
 
     private void destroySplitView(WebView view) {
@@ -1231,6 +1407,7 @@ public final class NavBarService extends Service {
     };
 
     private void hideForStockPick() {
+        Log.i(TAG, "hide bar for stock pick " + PICK_HIDE_MS + "ms");
         pickRescanPending = false;
         handler.removeCallbacks(pickRescan);
         resumeAfter = SystemClock.elapsedRealtime() + PICK_HIDE_MS;
@@ -1355,8 +1532,14 @@ public final class NavBarService extends Service {
                         } else {
                             // "" 도우미 없음, "timeout" 늦음, "fail" 화면 구조 못 읽음, "no-ui" 팝업 등, "notext" 글자 없는 내비:
                             // 순정 단추를 직접 누르게 예전처럼 잠깐 내린다. 글자 없는 내비·옛 도우미만 이번 세션은 다시 읽지 않는다.
-                            if ("notext".equals(reply) || "bad".equals(reply)) pickUnsupported = true;
-                            hideForStockPick();
+                            // 2026-12-01 사용자 요청(특정 상황 말고는 절대 안 사라지게): 도우미 없음·늦음·화면 못 읽음 같은 일시 실패로는
+                            // 하단바를 내리지 않는다(전엔 지도를 누를 때마다 18초 사라졌다). 글자 없는 내비·옛 도우미만 예전처럼 내린다.
+                            if ("notext".equals(reply) || "bad".equals(reply)) {
+                                pickUnsupported = true;
+                                hideForStockPick();
+                            } else {
+                                Log.i(TAG, "pick scan failed (" + reply + "): keep bar");
+                            }
                         }
                         if (pickRescanPending && !pickScanInFlight && !sessionEnded && attached && mapInFront()
                                 && !pickBusy && !guideBusy) {
@@ -1448,6 +1631,7 @@ public final class NavBarService extends Service {
         try {
             web.setOnTouchListener(outsideTouch);
             windows.addView(web, params);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             rowParams = params;
             rowHigh = high;
             attached = true;
@@ -1476,6 +1660,7 @@ public final class NavBarService extends Service {
             windows.removeViewImmediate(web);
             rowParams.type = rowType(high);
             windows.addView(web, rowParams);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             rowHigh = high;
             Log.i(TAG, "nav row layer -> " + (high ? "over stock split" : "normal"));
         } catch (RuntimeException failure) {
@@ -1576,6 +1761,8 @@ public final class NavBarService extends Service {
         stopNaviStateMonitor();
         transport.close();
         detach("session ended");
+        dropParkedSplit();
+        listenStockSplit(false);
         handler.removeCallbacksAndMessages(null);
         stopSelf();
     }
@@ -1692,6 +1879,9 @@ public final class NavBarService extends Service {
         closeSheet();
         if (!attached) return;
         attached = false;
+        // 하단바가 사라진 이유를 늘 남긴다(차에서 "K8HomeNavBar bar hidden" 으로 확인, 사용자 요청 2026-12-01)
+        Log.i(TAG, "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
+            + " otherNavi=" + otherNaviStreak + " resumeIn=" + Math.max(0, resumeAfter - SystemClock.elapsedRealtime()));
         try {
             windows.removeViewImmediate(web);
         } catch (RuntimeException failure) {
@@ -1710,6 +1900,8 @@ public final class NavBarService extends Service {
         unregisterReceiver(receiver);
         route.stop(routeListener);
         detach("service destroyed");
+        dropParkedSplit();
+        listenStockSplit(false);
         if (web != null) {
             web.removeJavascriptInterface("K8NavBar");
             web.destroy();

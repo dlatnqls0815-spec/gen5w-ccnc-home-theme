@@ -99,6 +99,8 @@ public final class KeyHelper {
 
     private static long lastKeyMs;
 
+    private static int acceptFails;
+
     private KeyHelper() {}
 
     public static void main(String[] args) throws IOException {
@@ -117,7 +119,17 @@ public final class KeyHelper {
             }
         }
         while (true) {
-            LocalSocket client = server.accept();
+            LocalSocket client;
+            try {
+                client = server.accept();
+                acceptFails = 0;
+            } catch (IOException e) {
+                // 핸들이 모자라면(EMFILE) 바로 죽지 않고 잠깐 쉬었다 다시. 계속되면 끝내 NEMESIS 가 새로 띄우게 한다.
+                log("accept: " + e);
+                if (++acceptFails >= 20) throw e;
+                try { Thread.sleep(500); } catch (InterruptedException ignored) { }
+                continue;
+            }
             boolean handedOff = false;
             try {
                 handedOff = handle(client);
@@ -403,8 +415,10 @@ public final class KeyHelper {
         boolean[] ambiguous = new boolean[PICK_LABELS.length];
         File dump = new File(PICK_DUMP);
         dump.delete();
+        Process pickProc = null;
         try {
             final Process p = new ProcessBuilder("uiautomator", "dump", PICK_DUMP).redirectErrorStream(true).start();
+            pickProc = p;
             Thread killer = new Thread(new Runnable() {
                 @Override public void run() {
                     try { Thread.sleep(6000); p.destroy(); } catch (InterruptedException ignored) { }
@@ -422,9 +436,11 @@ public final class KeyHelper {
             talk.close();
             int exit = p.waitFor();
             killer.interrupt();
+            closeProcess(p);   // 입력·오류 파이프까지 닫는다(안 닫으면 터치마다 2개씩 새어 "Too many open files" 로 죽음, 실차 2026-12-01)
             if (exit != 0 || !dump.isFile()) log("pick dump exit " + exit + ": " + said.toString().trim());
         } catch (Exception e) {
             log("pick dump: " + e);
+            closeProcess(pickProc);
             return "fail";
         }
         String xml;
@@ -566,6 +582,7 @@ public final class KeyHelper {
                         if (p != null) {
                             p.destroy();
                             try { p.waitFor(); } catch (InterruptedException ignored) { }
+                            closeProcess(p);
                             synchronized (exslLock) {
                                 if (exslProcess == p) exslProcess = null;
                             }
@@ -876,6 +893,7 @@ public final class KeyHelper {
         for (int n; (n = in.read(chunk)) > 0; ) if (said.length() < 400) said.append(new String(chunk, 0, n, "UTF-8"));
         in.close();
         int code = p.waitFor();
+        closeProcess(p);
         log("start " + component + " -> " + code + " " + said.toString().replace('\n', ' ').trim());
     }
 
@@ -1083,7 +1101,17 @@ public final class KeyHelper {
         } finally {
             in.close();
             p.waitFor();
+            closeProcess(p);
         }
+    }
+
+    /** 끝난(또는 끝낼) 프로세스의 세 파이프를 모두 닫는다. 4.4 는 destroy 를 안 부르면 입력·오류 파이프가 남는다. */
+    static void closeProcess(Process p) {
+        if (p == null) return;
+        try { p.getOutputStream().close(); } catch (Exception ignored) { }
+        try { p.getInputStream().close(); } catch (Exception ignored) { }
+        try { p.getErrorStream().close(); } catch (Exception ignored) { }
+        try { p.destroy(); } catch (Exception ignored) { }
     }
 
     static void copy(InputStream in, OutputStream out) throws IOException {
