@@ -96,6 +96,10 @@ public final class KeyHelper {
     static final String CARPLAY_COMPONENT = "com.daudio.app.dipo/.ui.DipoActivity";
     static final float GUIDE_X = 1850f, GUIDE_Y = 675f;
     static final String NAVI_PACKAGE = "com.mnsoft.navi";
+    static final String STREAM_COVER_DIR = "/data/data/com.daudio.app.musicstreaming/cache/image_manager_disk_cache";
+    static final int STREAM_COVER_MIN_BYTES = 128;
+    static final int STREAM_COVER_MAX_BYTES = 2 * 1024 * 1024;
+    static final int STREAM_COVER_SKIP_MAX_LEN = 160;
 
     private static long lastKeyMs;
 
@@ -153,7 +157,12 @@ public final class KeyHelper {
             out.write("denied\n".getBytes("US-ASCII"));
             return false;
         }
-        int code = parseKey(readLine(client.getInputStream()));
+        String line = readLine(client.getInputStream());
+        String trimmed = line == null ? "" : line.trim();
+        if (trimmed.equals("streamcover") || trimmed.startsWith("streamcover ")) {
+            return handleStreamCover(out, trimmed);
+        }
+        int code = parseKey(trimmed);
         if (code < 0) {
             out.write("bad\n".getBytes("US-ASCII"));
             return false;
@@ -298,6 +307,198 @@ public final class KeyHelper {
             }
         }, "k8home-pick-scan").start();
         return true;
+    }
+
+    private static final class StreamCoverCandidate {
+        final File file;
+        final String name;
+        final long len;
+        final long mtime;
+        final String version;
+
+        StreamCoverCandidate(File file, String name, long len, long mtime) {
+            this.file = file;
+            this.name = name;
+            this.len = len;
+            this.mtime = mtime;
+            this.version = name + ":" + len + ":" + mtime;
+        }
+    }
+
+    static boolean handleStreamCover(OutputStream out, String line) throws IOException {
+        return handleStreamCover(out, line, new File(STREAM_COVER_DIR));
+    }
+
+    /**
+     * Read-only lookup of the newest valid album-art image in Melon/Genie's Glide disk cache.
+     * Request : "streamcover <earliestMs>" or "streamcover <earliestMs> <skipVersion>"
+     * Reply   : "bad\n" | "none\n" | "same <version>\n" | "ok <version> <len>\n" + <bytes>
+     */
+    static boolean handleStreamCover(OutputStream out, String line, File dir) throws IOException {
+        if (line == null) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        String[] parts = line.trim().split("\\s+");
+        if ((parts.length != 2 && parts.length != 3) || !"streamcover".equals(parts[0])) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        long earliestMs;
+        try {
+            earliestMs = Long.parseLong(parts[1]);
+        } catch (NumberFormatException e) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        if (earliestMs < 0) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        final String skipVersion;
+        if (parts.length == 3) {
+            skipVersion = parts[2].trim();
+            if (skipVersion.length() > STREAM_COVER_SKIP_MAX_LEN) {
+                out.write("bad\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+        } else {
+            skipVersion = "";
+        }
+        if (dir == null || !dir.isDirectory()) {
+            out.write("none\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        File[] files = dir.listFiles();
+        if (files == null || files.length == 0) {
+            out.write("none\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        java.util.List<StreamCoverCandidate> candidates = new java.util.ArrayList<StreamCoverCandidate>();
+        for (int i = 0; i < files.length; i++) {
+            File f = files[i];
+            if (f == null || !f.isFile()) continue;
+            String name = f.getName();
+            if (name == null || name.isEmpty() || "journal".equals(name)
+                    || name.startsWith("journal.") || name.endsWith(".tmp")
+                    || !isSafeTokenName(name)) {
+                continue;
+            }
+            long len = f.length();
+            if (len < STREAM_COVER_MIN_BYTES || len > STREAM_COVER_MAX_BYTES) continue;
+            long mtime = f.lastModified();
+            if (mtime < earliestMs) continue;
+            candidates.add(new StreamCoverCandidate(f, name, len, mtime));
+        }
+        if (candidates.isEmpty()) {
+            out.write("none\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        java.util.Collections.sort(candidates, new java.util.Comparator<StreamCoverCandidate>() {
+            @Override public int compare(StreamCoverCandidate a, StreamCoverCandidate b) {
+                if (a.mtime != b.mtime) return a.mtime < b.mtime ? 1 : -1;
+                if (!skipVersion.isEmpty()) {
+                    boolean aSkip = a.version.equals(skipVersion);
+                    boolean bSkip = b.version.equals(skipVersion);
+                    if (aSkip != bSkip) return aSkip ? 1 : -1;
+                }
+                return b.name.compareTo(a.name);
+            }
+        });
+        for (int i = 0; i < candidates.size(); i++) {
+            StreamCoverCandidate c = candidates.get(i);
+            if (!isImageFile(c.file)) continue;
+            if (!skipVersion.isEmpty() && c.version.equals(skipVersion)) {
+                out.write(("same " + c.version + "\n").getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            byte[] data = readFileBounded(c.file, c.len, c.mtime);
+            if (data == null) {
+                out.write("none\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            out.write(("ok " + c.version + " " + data.length + "\n").getBytes("US-ASCII"));
+            out.write(data);
+            out.flush();
+            return false;
+        }
+        out.write("none\n".getBytes("US-ASCII"));
+        out.flush();
+        return false;
+    }
+
+    private static boolean isSafeTokenName(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c <= ' ' || c >= 127) return false;
+        }
+        return true;
+    }
+
+    private static boolean isImageFile(File file) {
+        java.io.FileInputStream in = null;
+        try {
+            in = new java.io.FileInputStream(file);
+            byte[] head = new byte[12];
+            int off = 0;
+            while (off < head.length) {
+                int n = in.read(head, off, head.length - off);
+                if (n < 0) break;
+                off += n;
+            }
+            return hasImageMagic(head, off);
+        } catch (IOException e) {
+            return false;
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (IOException ignored) { }
+            }
+        }
+    }
+
+    static boolean hasImageMagic(byte[] b, int n) {
+        if (b == null || n < 4) return false;
+        int b0 = b[0] & 0xFF, b1 = b[1] & 0xFF, b2 = b[2] & 0xFF, b3 = b[3] & 0xFF;
+        if (b0 == 0xFF && b1 == 0xD8) return true;
+        if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47) return true;
+        if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46) return true;
+        if (b0 == 0x47 && b1 == 0x49 && b2 == 0x46 && b3 == 0x38) return true;
+        return false;
+    }
+
+    private static byte[] readFileBounded(File file, long expectedLen, long expectedMtime) {
+        if (expectedLen < STREAM_COVER_MIN_BYTES || expectedLen > STREAM_COVER_MAX_BYTES) return null;
+        int len = (int) expectedLen;
+        byte[] data = new byte[len];
+        java.io.FileInputStream in = null;
+        try {
+            in = new java.io.FileInputStream(file);
+            int off = 0;
+            while (off < len) {
+                int n = in.read(data, off, len - off);
+                if (n < 0) return null;
+                off += n;
+            }
+            if (in.read() != -1) return null;
+        } catch (IOException e) {
+            return null;
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (IOException ignored) { }
+            }
+        }
+        if (file.length() != expectedLen || file.lastModified() != expectedMtime) return null;
+        return data;
     }
 
     /** Only the three media keys and fixed helper commands are accepted; anything else returns -1. */
@@ -896,7 +1097,7 @@ public final class KeyHelper {
 
     static String readLine(InputStream in) throws IOException {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 32; i++) {   // 줄바꿈까지 읽는다("pickscan" 8글자 뒤 '\n' 이 남으면 닫을 때 연결이 끊길 수 있음)
+        for (int i = 0; i < 256; i++) {   // 줄바꿈까지 읽는다(streamcover + version 포함 최대 256자, '\n' 이 남으면 닫을 때 끊길 수 있음)
             int c = in.read();
             if (c < 0 || c == '\n') break;
             sb.append((char) c);
@@ -1066,6 +1267,7 @@ public final class KeyHelper {
             // logcat 은 몇 분이면 밀려나니, 그때 상태도 같이 남긴다(검수). 개인정보(주소·기기 이름)는 없다.
             section(out, "theme services", new String[] {"dumpsys", "activity", "services", "io.github.k8home"}, null);
             section(out, "bt cover files", new String[] {"ls", "-la", "/mnt/bt_cover_art/0", "/mnt/bt_cover_art/1"}, null);
+            section(out, "streaming cover cache", new String[] {"ls", "-la", STREAM_COVER_DIR}, null);
             section(out, "theme switches", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/theme.xml"}, null);
             section(out, "projection", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/projection.xml"}, null);
             section(out, "logcat main+system", new String[] {"logcat", "-d", "-v", "time", "-b", "main", "-b", "system"}, null);

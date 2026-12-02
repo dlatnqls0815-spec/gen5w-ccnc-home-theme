@@ -259,9 +259,10 @@ public final class NavBarService extends Service {
             splitPositionAt = SystemClock.elapsedRealtime();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            // 하단바가 뜬 직후 첫 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(그 뒤 수동 넘김에는 4초 기본 창).
+            // 하단바가 뜬 직후 첫 실제 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(임시 라벨에는 소진하지 않음).
             long notBefore = 0;
-            if ("bt".equals(media.source) && !media.title.isEmpty() && needWideCover) {
+            if (("bt".equals(media.source) || StockMedia.isStreaming(media.source))
+                    && !media.title.isEmpty() && !media.placeholderTitle && needWideCover) {
                 needWideCover = false;
                 if (SystemClock.elapsedRealtime() - sessionStartedAt < 5000) notBefore = System.currentTimeMillis() - 600000;
             }
@@ -1110,7 +1111,6 @@ public final class NavBarService extends Service {
                 sheetDevice = "";
                 sheetDeviceAt = 0;
                 pushSheet();
-                if (coverImage.isEmpty() && StockMedia.isStreaming(media.source)) coverArt.retryIfMissing(media);   // 표지 없이 열리면 한 번 더 찾기(멜론·지니, test98)
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(

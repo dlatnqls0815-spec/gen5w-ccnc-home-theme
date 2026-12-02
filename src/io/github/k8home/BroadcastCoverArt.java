@@ -1,0 +1,278 @@
+package io.github.k8home;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.util.Base64;
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Shared encoder for broadcast artwork_raw_image(byte[]) across HomeActivity, NavBarService,
+ * and CornerService. Deduplicates per hash via inFlightRaw + shared LRU and resizes to <=384px JPEG.
+ */
+final class BroadcastCoverArt {
+    interface Callback {
+        /** Called on background thread; empty string when unavailable. */
+        void done(String image);
+    }
+
+    private static final String TAG = "K8HomeCover";
+    private static final String PREFIX = "data:image/jpeg;base64,";
+    private static final int MAX_DIM = 384;
+    private static final int MAX_BYTES = 2 * 1024 * 1024;
+    private static final int RAW_MAX = 8;
+    private static final int URI_MAX = 8;
+
+    private static final Object LOCK = new Object();
+    private static final LinkedHashMap<Integer, String> rawCache = new LinkedHashMap<Integer, String>(12, 0.75f, true);
+    private static final Map<Integer, List<Callback>> inFlightRaw = new HashMap<Integer, List<Callback>>();
+    private static final LinkedHashMap<String, String> uriCache = new LinkedHashMap<String, String>(12, 0.75f, true);
+    private static final Map<String, List<Callback>> inFlightUri = new HashMap<String, List<Callback>>();
+    private static final ExecutorService rawPool = new ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(8),
+        new ThreadPoolExecutor.AbortPolicy());
+
+    private BroadcastCoverArt() {}
+
+    /** Fast non-blocking lookup of previously encoded broadcast raw artwork. */
+    static String peekRaw(int hash) {
+        if (hash == 0) return "";
+        synchronized (LOCK) {
+            String hit = rawCache.get(hash);
+            return hit != null ? hit : "";
+        }
+    }
+
+    /** Encodes broadcast artwork_raw_image bytes off the UI thread, deduplicating across all 3 screens. */
+    static void encodeRawAsync(final byte[] bytes, final int hash, final Callback callback) {
+        if (bytes == null || bytes.length == 0 || hash == 0) {
+            callback.done("");
+            return;
+        }
+        synchronized (LOCK) {
+            String cached = rawCache.get(hash);
+            if (cached != null && !cached.isEmpty()) {
+                callback.done(cached);
+                return;
+            }
+            List<Callback> waiters = inFlightRaw.get(hash);
+            if (waiters != null) {
+                waiters.add(callback);
+                return;
+            }
+            waiters = new ArrayList<Callback>(3);
+            waiters.add(callback);
+            inFlightRaw.put(hash, waiters);
+        }
+        try {
+            rawPool.execute(new Runnable() {
+                @Override public void run() {
+                    String encoded = "";
+                    try {
+                        encoded = decodeAndEncode(bytes);
+                    } catch (Throwable failure) {
+                        Log.w(TAG, "raw cover decode error: " + failure);
+                    } finally {
+                        List<Callback> waiters;
+                        synchronized (LOCK) {
+                            if (!encoded.isEmpty()) {
+                                rawCache.put(hash, encoded);
+                                trimLru(rawCache, RAW_MAX);
+                            }
+                            waiters = inFlightRaw.remove(hash);
+                        }
+                        notifyAllWaiters(waiters, encoded);
+                    }
+                }
+            });
+        } catch (RejectedExecutionException full) {
+            List<Callback> waiters;
+            synchronized (LOCK) {
+                waiters = inFlightRaw.remove(hash);
+            }
+            notifyAllWaiters(waiters, "");
+        }
+    }
+
+    /** Fast non-blocking lookup of previously encoded URI artwork (e.g. USB Music artwork_uri). */
+    static String peekUri(String uri) {
+        if (uri == null || uri.isEmpty()) return "";
+        synchronized (LOCK) {
+            String hit = uriCache.get(uri);
+            return hit != null ? hit : "";
+        }
+    }
+
+    /** Loads and encodes a content://, file://, or file path cover URI off the UI thread, deduplicating across screens. */
+    static void loadUriAsync(final Context context, final String uri, final Callback callback) {
+        if (callback == null) return;
+        if (context == null || uri == null || uri.isEmpty()) {
+            callback.done("");
+            return;
+        }
+        String cached;
+        synchronized (LOCK) {
+            cached = uriCache.get(uri);
+            if (cached == null || cached.isEmpty()) {
+                List<Callback> waiters = inFlightUri.get(uri);
+                if (waiters != null) {
+                    waiters.add(callback);
+                    return;
+                }
+                waiters = new ArrayList<Callback>(3);
+                waiters.add(callback);
+                inFlightUri.put(uri, waiters);
+                cached = null;
+            }
+        }
+        if (cached != null) {
+            callback.done(cached);
+            return;
+        }
+        final Context appContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        try {
+            rawPool.execute(new Runnable() {
+                @Override public void run() {
+                    String encoded = "";
+                    try {
+                        byte[] bytes = readUriBytes(appContext, uri);
+                        if (bytes != null && bytes.length > 0) {
+                            encoded = decodeAndEncode(bytes);
+                        }
+                    } catch (Throwable failure) {
+                        Log.w(TAG, "uri cover load error (" + uri + "): " + failure);
+                    } finally {
+                        List<Callback> waiters;
+                        synchronized (LOCK) {
+                            if (!encoded.isEmpty()) {
+                                uriCache.put(uri, encoded);
+                                trimLru(uriCache, URI_MAX);
+                            }
+                            waiters = inFlightUri.remove(uri);
+                        }
+                        notifyAllWaiters(waiters, encoded);
+                    }
+                }
+            });
+        } catch (RejectedExecutionException full) {
+            List<Callback> waiters;
+            synchronized (LOCK) {
+                waiters = inFlightUri.remove(uri);
+            }
+            notifyAllWaiters(waiters, "");
+        }
+    }
+
+    private static byte[] readUriBytes(Context appContext, String uri) throws IOException {
+        InputStream in;
+        if (uri.startsWith("content://")) {
+            in = appContext.getContentResolver().openInputStream(Uri.parse(uri));
+        } else if (uri.startsWith("file://")) {
+            String path = Uri.parse(uri).getPath();
+            if (path == null || path.isEmpty()) return null;
+            in = new FileInputStream(path);
+        } else if (uri.startsWith("/")) {
+            in = new FileInputStream(uri);
+        } else {
+            return null;
+        }
+        return readBounded(in, MAX_BYTES);
+    }
+
+    private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
+        if (in == null) return null;
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
+            byte[] buf = new byte[8192];
+            int total = 0;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > maxBytes) return null;
+                out.write(buf, 0, n);
+            }
+            return total > 0 ? out.toByteArray() : null;
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) { }
+        }
+    }
+
+    private static void notifyAllWaiters(List<Callback> waiters, String image) {
+        if (waiters == null) return;
+        for (int i = 0; i < waiters.size(); i++) {
+            try { waiters.get(i).done(image); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    static String decodeAndEncode(byte[] raw) {
+        if (raw == null || raw.length < 32 || raw.length > MAX_BYTES) return "";
+        Bitmap decoded = null;
+        Bitmap scaled = null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
+            int w = bounds.outWidth;
+            int h = bounds.outHeight;
+            if (w <= 0 || h <= 0 || w > 6000 || h > 6000) return "";
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            int sample = 1;
+            int longest = Math.max(w, h);
+            while (longest / (sample * 2) >= MAX_DIM) sample *= 2;
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            decoded = BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
+            if (decoded == null) return "";
+
+            int dw = decoded.getWidth();
+            int dh = decoded.getHeight();
+            int side = Math.max(dw, dh);
+            Bitmap src = decoded;
+            if (side > MAX_DIM) {
+                int tw = Math.max(1, Math.round((float) dw * MAX_DIM / side));
+                int th = Math.max(1, Math.round((float) dh * MAX_DIM / side));
+                scaled = Bitmap.createScaledBitmap(decoded, tw, th, true);
+                src = scaled;
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (!src.compress(Bitmap.CompressFormat.JPEG, 85, out)) return "";
+            byte[] jpeg = out.toByteArray();
+            if (jpeg.length == 0) return "";
+            return PREFIX + Base64.encodeToString(jpeg, Base64.NO_WRAP);
+        } catch (OutOfMemoryError | RuntimeException failure) {
+            Log.w(TAG, "cover decode failed: " + failure);
+            return "";
+        } finally {
+            if (scaled != null && scaled != decoded) scaled.recycle();
+            if (decoded != null) decoded.recycle();
+        }
+    }
+
+    private static <K, V> void trimLru(LinkedHashMap<K, V> map, int max) {
+        Iterator<Map.Entry<K, V>> it = map.entrySet().iterator();
+        while (map.size() > max && it.hasNext()) {
+            it.next();
+            it.remove();
+        }
+    }
+}

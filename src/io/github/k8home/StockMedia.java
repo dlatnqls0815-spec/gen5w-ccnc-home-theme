@@ -1,6 +1,7 @@
 package io.github.k8home;
 
 import android.content.IntentFilter;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
@@ -28,7 +29,7 @@ final class StockMedia {
     static final String MODE_CHANGED = "com.hkmc.intent.action.MODE_CHANGED";
     static final String MODE_TYPE = "com.hkmc.mode.EXTRA_MODE_TYPE";
 
-    static final StockMedia EMPTY = new StockMedia("", "", "", "", null, -1, -1, -1, -1, null, 0, false);
+    static final StockMedia EMPTY = new StockMedia("", "", "", "", null, -1, -1, -1, -1, null, 0, "", false);
 
     /*
      * 멜론·지니 재생 상태(순정 HKMC_MusicStreaming WidgetSender 확인, 2026-12-02): playstate 는 정수(1 재생, 0 일시정지, 순정 런처
@@ -74,7 +75,7 @@ final class StockMedia {
         }
         if (hint == null || hint.equals(playing)) return this;
         return new StockMedia(source, title, artist, settings, hint, position, duration, repeatMode, shuffleMode,
-            artworkBytes, artworkHash, placeholderTitle);
+            artworkBytes, artworkHash, artworkUri, placeholderTitle);
     }
 
     /** 멜론·지니 playstate: 1 재생, 0 일시정지, 그 밖(2·3 등 표시 지움)·없음은 null(앞 상태 유지). */
@@ -106,12 +107,14 @@ final class StockMedia {
     /** 위젯 방송에 함께 온 artwork_raw_image(멜론·지니·CarPlay·AA·BT 등). 없으면 null. */
     final byte[] artworkBytes;
     final int artworkHash;
+    /** 위젯 방송에 함께 온 artwork_uri(USB 음악 등 content://, file://, / 경로). 없으면 "". */
+    final String artworkUri;
     /** MODE_CHANGED 초기 라벨로만 채워진 임시 제목인지(실제 곡 메타데이터 도착 전). */
     final boolean placeholderTitle;
 
     private StockMedia(String source, String title, String artist, String settings, Boolean playing,
             long position, long duration, int repeatMode, int shuffleMode, byte[] artworkBytes, int artworkHash,
-            boolean placeholderTitle) {
+            String artworkUri, boolean placeholderTitle) {
         this.source = source;
         this.title = title;
         this.artist = artist;
@@ -123,6 +126,7 @@ final class StockMedia {
         this.shuffleMode = shuffleMode;
         this.artworkBytes = artworkBytes;
         this.artworkHash = artworkHash;
+        this.artworkUri = artworkUri == null ? "" : artworkUri;
         this.placeholderTitle = placeholderTitle;
     }
 
@@ -163,7 +167,7 @@ final class StockMedia {
             String[] next = modeSource(((Number) raw).intValue());
             // Keep the current details when the source did not change; widget broadcasts fill the rest.
             if (next == null || next[0].equals(source)) return this;
-            return new StockMedia(next[0], next[1], "", "", null, -1, -1, -1, -1, null, 0, true);
+            return new StockMedia(next[0], next[1], "", "", null, -1, -1, -1, -1, null, 0, "", true);
         }
         if (RADIO.equals(action)) return radio(data);
         if (BT.equals(action)) nextSource = "bt";
@@ -216,7 +220,11 @@ final class StockMedia {
         int nextShuffle = usb ? mode(data, "shuffle", sameSource ? shuffleMode : -1) : -1;
         byte[] nextArtwork = null;
         int nextArtworkHash = 0;
-        Object rawArt = data.get("artwork_raw_image");
+        // 순정 BTAudio 기본 음표 자리표시(artwork_index 존재 또는 albumart_type==0)는 실제 BIP 표지를 가리지 않도록 무시한다.
+        boolean ignoreBtPlaceholder = "bt".equals(nextSource)
+            && (data.containsKey("artwork_index")
+                || (data.containsKey("albumart_type") && intExtra(data, "albumart_type") == 0));
+        Object rawArt = ignoreBtPlaceholder ? null : data.get("artwork_raw_image");
         if (rawArt instanceof byte[]) {
             byte[] bytes = (byte[]) rawArt;
             if (isImageHeader(bytes) && bytes.length <= MAX_ARTWORK_BYTES) {
@@ -228,8 +236,15 @@ final class StockMedia {
             nextArtwork = artworkBytes;
             nextArtworkHash = artworkHash;
         }
+        String nextArtworkUri = "";
+        if (data.containsKey("artwork_uri")) {
+            nextArtworkUri = parseArtworkUri(data.get("artwork_uri"));
+        } else if (sameTrack || artistFillIn) {
+            nextArtworkUri = artworkUri;
+        }
         return new StockMedia(nextSource, nextTitle, nextArtist, usbModes(nextRepeat, nextShuffle),
-            nextPlaying, nextPosition, nextDuration, nextRepeat, nextShuffle, nextArtwork, nextArtworkHash, nextPlaceholder);
+            nextPlaying, nextPosition, nextDuration, nextRepeat, nextShuffle, nextArtwork, nextArtworkHash,
+            nextArtworkUri, nextPlaceholder);
     }
 
     /** 멜론·지니: 순정 값 → 그대로(예상 지움), 없으면 누른 뒤 예상 → 시간이 앞으로 가면 재생 중. */
@@ -278,7 +293,7 @@ final class StockMedia {
         if (nextFrequency.isEmpty() && station.isEmpty() && off == null) return this;
         String label = nextFrequency.isEmpty() ? (Boolean.TRUE.equals(off) ? "라디오 꺼짐" : station) : nextFrequency;
         Boolean playing = off == null ? sameSource ? this.playing : null : !off;
-        return new StockMedia(nextSource, label, label.equals(station) ? "" : station, presetLabel, playing, -1, -1, -1, -1, null, 0, false);
+        return new StockMedia(nextSource, label, label.equals(station) ? "" : station, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false);
     }
 
     private static boolean isImageHeader(byte[] b) {
@@ -363,6 +378,33 @@ final class StockMedia {
 
     private static boolean isStreamingNotice(String title) {
         return title.contains("다시 사용해 주세요") || title.contains("통신이 원활");   // 실제 곡 이름과 안 겹치는 문구만
+    }
+
+    private static String parseArtworkUri(Object value) {
+        String raw;
+        if (value instanceof CharSequence) {
+            raw = value.toString().trim();
+        } else if (value instanceof Uri) {
+            raw = value.toString().trim();
+        } else {
+            return "";
+        }
+        if (raw.length() > 512) return "";
+        if (raw.startsWith("content://") || raw.startsWith("file://") || raw.startsWith("/")) {
+            return raw;
+        }
+        return "";
+    }
+
+    private static int intExtra(Bundle data, String key) {
+        Object value = data.get(key);
+        if (value instanceof Number) return ((Number) value).intValue();
+        if (value instanceof CharSequence) {
+            try {
+                return Integer.parseInt(value.toString().trim());
+            } catch (NumberFormatException ignored) { }
+        }
+        return -1;
     }
 
     static String text(Object value) {

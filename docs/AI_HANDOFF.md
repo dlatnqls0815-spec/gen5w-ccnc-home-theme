@@ -1,5 +1,12 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test100: 외부 앨범 검색 제거·BT/USB 표지 속도·누락 개선·멜론/지니 도우미 표지 (2026-12-02, 3 AI 병렬 구현·통합·PC 빌드, 차 미설치, 커밋)
+- 외부 온라인 앨범 표지 검색 제거: `OnlineCoverArt.java`(iTunes/NetEase) 삭제, 방송 `artwork_raw_image`·URI 디코더를 `BroadcastCoverArt.java` 로 분리(`StockLyrics` 가사 기능은 유지).
+- 순정 방송·USB 표지(`StockMedia`, `BroadcastCoverArt`): 순정 `BTAudio` 기본 음표 자리표시(`artwork_index` 또는 `albumart_type == 0`)를 무시해 진짜 BIP/카카오i 표지가 차단되던 버그 수정. USB 음악용 `artwork_uri`(`content://`·`file://`·절대경로) 읽기 및 공유 LRU 추가.
+- BT 표지 고속화·누락 수정(`BluetoothCoverArt`, `HomeActivity`, `NavBarService`, `CornerService`): `Math.max(notBefore, now - 4000)` → `Math.min` 수정(4초 지난 재생 곡 표지 누락 해소), `placeholderTitle` 에서 `needWideCover` 소진 방지, `CornerService`·홈 첫 실행 10분 광역 탐색 추가. `/mnt/bt_cover_art/0,1` 공용 `FileObserver`(`CLOSE_WRITE|ATTRIB|MOVED_TO`) + `canRead() && hasJpegEoi()` 즉시 디코딩으로 100ms 중복 대기·2차 다운로드 덮어쓰기 누락 제거.
+- 멜론·지니 표지(`KeyHelper`, `MediaKeys`, `StreamingCoverArt`, `MediaCoverController`): 순정 `HKMC_MusicStreaming`(`sharedUserId="android.uid.system"`)의 Glide 디스크 캐시(`/data/data/com.daudio.app.musicstreaming/cache/image_manager_disk_cache`)를 같은 `uid=system` 도우미의 읽기 전용 `streamcover <earliestMs> [skipVersion]` 명령으로 조회(메모리 LRU 16곡·디스크 캐시 24곡·3화면 공유, 진단 로그에 캐시 목록 추가).
+- 검증: `build.py`·`build_nemesis.py`(도우미 DEX 컴파일·`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test100-USB.zip`(sha256 2f721894…3e6ba6). 도우미 변경 포함이므로 차 설치 시 `nemesis install --update` 필요.
+
 ## 0.5.0-test99: 홈 진입 미세 슬라이드·긴 감속 전환 (2026-12-02, Gemini 구현·PC 빌드·E2E, 차 미설치, 커밋)
 - 문제: 홈 진입 시 200ms 이상 렉이 걸리면 시간 기반 전환(`k8_home_enter.xml` 240ms / `k8-anim-home-return` 260ms·275ms 강제 종료)이 이미 끝나 애니메이션 없이 뚝 떴고, 저프레임에서 `scale` 끊김이 눈에 띄었다.
 - 웹(`assets/index.html`): `k8-home-return`·`k8-exit-to-home`·`k8-detail-enter` 에서 `scale` 제거, 홈 복귀는 **10px 미세 상승 + 340ms 긴 감속(`cubic-bezier(0.16, 1, 0.3, 1)`, 투명도 45% 선안착)**. `scheduleReadyAnim` 으로 `.k8-pre-enter` 유지 후 `rAF` 2프레임(레이아웃·페인트 끝) 뒤 시작, `animationend`(+여유 타임아웃)로 정리. 외부 앱 복귀도 `prepareResumeEnter` → `triggerResumeHomeAnim` 경로로 같은 전환을 돌리고 끝난 뒤 `requestMapReveal` 로 라이브 지도를 붙임.

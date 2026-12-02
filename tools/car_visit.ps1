@@ -135,7 +135,7 @@ Say '손으로 볼 것(test81 분할 칸 → test78~80 → test70·71, docs/AI_H
   'S6. 분할 닫기(순정 ▶) → 우리 칸 사라지고 지도 전체·하단바 정상',
   'S7. 분할 중 하위 화면(검색) 들어갔다 오기 → 들어가면 칸·하단바가 검색을 가리지 않고, 돌아오면 다시 붙는지',
   '    (로그 K8HomeNavBar 의 split 줄, split-ready / split-page:<n>)',
-  'T80. 미디어 하단 가운데 꾹 → 5칸 편집(멜론·지니·유튜브) 재시작 뒤 유지 / 멜론·지니 곡 정보·표지 / BT 온라인 표지(K8OnlineCover)',
+  'T80. 미디어 하단 가운데 꾹 → 5칸 편집(멜론·지니·유튜브) 재시작 뒤 유지 / 멜론·지니 곡 정보·표지',
   'T79. 내비·음악에서 홈 키 → 지도가 카드보다 먼저 보이지 않음, 페이드 뒤 지도 움직임',
   'T78. 길안내 중 지도 터치 20번 하단바 유지 / 목적지 설정 직후 1~2초 안에 남은 시간 / 음성 명령 뒤 하단바 (K8StockRoute)',
   ' 1. 하단바: 음성 명령으로 목적지 → 하단바 있음 / 순정 5W 홈에서 내비 → 하단바 있음 / MAP 버튼 → 하단바 있음',
@@ -170,7 +170,7 @@ if ($Watch) {
   Say ''
   Say "로그 보는 중(Ctrl+C 로 끝): $log"
   try {
-    & $adb -s $Serial logcat -v time -s K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* K8HomeCover:* K8HomeCorners:* K8HomeMap:* K8Home:* K8StockRoute:* K8Lyrics:* K8OnlineCover:* K8Radio:* ActivityManager:W AndroidRuntime:E 2>&1 |
+    & $adb -s $Serial logcat -v time -s K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* K8HomeCover:* K8HomeCorners:* K8HomeMap:* K8Home:* K8StockRoute:* K8Lyrics:* K8Radio:* ActivityManager:W AndroidRuntime:E 2>&1 |
       ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }
   } finally {
     # Ctrl+C 로 끝낼 때 이번 시험의 도우미 기록(좌표 찍기 스캔·CarPlay 실행)을 받는다.

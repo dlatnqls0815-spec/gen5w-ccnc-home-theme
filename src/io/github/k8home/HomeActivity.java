@@ -200,11 +200,14 @@ public class HomeActivity extends Activity {
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            // 돌아온 직후 첫 곡 동기화 1회만 가려진 시각 뒤 표지까지 찾는다(그 뒤 수동 곡 넘김에 5초 동안 넓게 잡히지 않게).
+            // 돌아온 직후(또는 첫 실행) 첫 실제 곡 동기화 1회만 가려진 시각/10분 전 표지까지 찾는다(임시 라벨에는 소진하지 않음).
             long notBefore = 0;
-            if ("bt".equals(media.source) && !media.title.isEmpty() && needWideCover) {
+            if (("bt".equals(media.source) || StockMedia.isStreaming(media.source))
+                    && !media.title.isEmpty() && !media.placeholderTitle && needWideCover) {
                 needWideCover = false;
-                if (SystemClock.elapsedRealtime() - startedAt < 5000 && stoppedAtWall > 0) notBefore = stoppedAtWall - 2000;
+                if (SystemClock.elapsedRealtime() - startedAt < 5000) {
+                    notBefore = stoppedAtWall > 0 ? stoppedAtWall - 2000 : System.currentTimeMillis() - 600000;
+                }
             }
             coverArt.update(media, notBefore);
             if ("nature".equals(media.source) && pendingNatureIndex >= 0) {

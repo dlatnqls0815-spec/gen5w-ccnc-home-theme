@@ -52,7 +52,22 @@ final class MediaKeys {
     private static Object splitRadioManager;
     private static Method setRadioRightNotiMethod;
     private static volatile boolean quietWarned;
+    private static volatile boolean streamCoverWarned;
+    private static final int STREAM_COVER_TIMEOUT_MS = 1500;
+    private static final int STREAM_COVER_MAX_BYTES = 2 * 1024 * 1024;
     private static final String TAG = "K8HomeKeys";
+
+    static final class StreamCoverReply {
+        final String status;   // "ok", "same", "none", ""
+        final String version;
+        final byte[] bytes;
+
+        StreamCoverReply(String status, String version, byte[] bytes) {
+            this.status = status;
+            this.version = version;
+            this.bytes = bytes;
+        }
+    }
 
     private static final MediaWork keyWork = new MediaWork();
 
@@ -130,6 +145,103 @@ final class MediaKeys {
     /** 테스터 진단 로그를 도우미가 USB 에 쓴다("ok usb0" / "fail" / "" 도우미 없음). 몇 초 걸리니 UI 스레드 밖에서. */
     static String saveDiagnosticLog() {
         return askHelper("log", 30000);
+    }
+
+    /**
+     * Queries the system-uid helper for the newest cached album art from Melon/Genie's Glide disk cache.
+     * Blocking: call off the main thread. Returns status "" when the helper is unreachable/unsupported.
+     */
+    static StreamCoverReply queryStreamingCover(long earliestMs, String skipVersion) {
+        String skip = skipVersion == null ? "" : skipVersion.trim();
+        for (int i = 0; i < skip.length(); i++) {
+            char c = skip.charAt(i);
+            if (c <= ' ' || c >= 127) {
+                skip = "";
+                break;
+            }
+        }
+        String command = "streamcover " + Math.max(0L, earliestMs)
+            + (skip.isEmpty() ? "" : " " + skip) + "\n";
+        LocalSocket socket = new LocalSocket();
+        try {
+            socket.connect(new LocalSocketAddress(SOCKET));
+            socket.setSoTimeout(STREAM_COVER_TIMEOUT_MS);
+            socket.getOutputStream().write(command.getBytes("US-ASCII"));
+            socket.getOutputStream().flush();
+            InputStream in = socket.getInputStream();
+            byte[] headerBuf = new byte[256];
+            int hLen = 0;
+            boolean sawNewline = false;
+            while (hLen < headerBuf.length) {
+                int b = in.read();
+                if (b < 0) break;
+                if (b == '\n') {
+                    sawNewline = true;
+                    break;
+                }
+                headerBuf[hLen++] = (byte) b;
+            }
+            if (!sawNewline) {
+                if (hLen == 0) {
+                    return new StreamCoverReply("", "", null);
+                }
+                return new StreamCoverReply("none", "", null);
+            }
+            String header = new String(headerBuf, 0, hLen, "US-ASCII").trim();
+            streamCoverWarned = false;
+            if ("none".equals(header)) {
+                return new StreamCoverReply("none", "", null);
+            }
+            if (header.startsWith("same ")) {
+                String ver = header.substring(5).trim();
+                return new StreamCoverReply("same", ver, null);
+            }
+            if (header.startsWith("ok ")) {
+                String rest = header.substring(3).trim();
+                int sp = rest.lastIndexOf(' ');
+                if (sp <= 0 || sp >= rest.length() - 1) {
+                    return new StreamCoverReply("none", "", null);
+                }
+                String ver = rest.substring(0, sp).trim();
+                int len;
+                try {
+                    len = Integer.parseInt(rest.substring(sp + 1).trim());
+                } catch (NumberFormatException e) {
+                    return new StreamCoverReply("none", "", null);
+                }
+                if (ver.isEmpty() || len <= 0 || len > STREAM_COVER_MAX_BYTES) {
+                    return new StreamCoverReply("none", "", null);
+                }
+                byte[] data = new byte[len];
+                int off = 0;
+                while (off < len) {
+                    int n = in.read(data, off, len - off);
+                    if (n <= 0) {
+                        return new StreamCoverReply("none", "", null);
+                    }
+                    off += n;
+                }
+                return new StreamCoverReply("ok", ver, data);
+            }
+            if ("bad".equals(header) || "denied".equals(header)) {
+                if (!streamCoverWarned) {
+                    streamCoverWarned = true;
+                    Log.w(TAG, "helper streamcover rejected: " + header);
+                }
+                return new StreamCoverReply("", "", null);
+            }
+            return new StreamCoverReply("none", "", null);
+        } catch (Exception missing) {
+            if (!streamCoverWarned) {
+                streamCoverWarned = true;
+                Log.w(TAG, "helper streamcover unavailable: " + missing);
+            }
+            return new StreamCoverReply("", "", null);
+        } finally {
+            try {
+                socket.close();
+            } catch (Exception ignored) { }
+        }
     }
 
     private static String askHelper(String command) {

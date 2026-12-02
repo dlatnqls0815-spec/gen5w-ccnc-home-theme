@@ -3,6 +3,7 @@ package io.github.k8home;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
@@ -53,15 +54,20 @@ final class BluetoothCoverArt {
     private static final File[] DIRECTORIES = {
         new File("/mnt/bt_cover_art/0"), new File("/mnt/bt_cover_art/1")
     };
-    private static final long POLL_MS = 200, STABLE_MS = 100, WATCH_MS = 10000, SLOW_MS = 3000, GIVE_UP_MS = 60000;
+    private static final long POLL_MS = 120, STABLE_MS = 80, WATCH_MS = 10000, SLOW_MS = 3000, GIVE_UP_MS = 60000;
     private static final int MEMORY = 8, SAVED = 24;
+    private static final int OBSERVER_MASK =
+        FileObserver.CLOSE_WRITE | FileObserver.ATTRIB | FileObserver.MOVED_TO;
     /** 로딩 표시는 이만큼만. 표지를 안 보내는 폰·앱도 있어 60초 내내 띄우지 않는다(찾기는 60초까지 계속). */
-    private static final long SEARCHING_MS = 25000;   // 12초면 블루투스 표지 파일(최대 60초 탐색)·온라인 검색 전에 쉬머가 꺼졌다
+    private static final long SEARCHING_MS = 25000;   // 12초면 블루투스 표지 파일(최대 60초 탐색) 도착 전에 쉬머가 꺼졌다
     private boolean searching;
     private static final String PREFIX = "data:image/jpeg;base64,";
     /** 곡 → {파일 키, 그림}. 확실히 맞춘 표지만. 세 화면(홈·하단바·모서리)이 같이 쓰고 메인 스레드에서만 만진다. */
     private static final LinkedHashMap<String, String[]> recent = new LinkedHashMap<String, String[]>(16, 0.75f, true);
     private static final Object INIT = new Object(), IO = new Object();   // 초기화와 디스크 I/O 잠금을 나눈다(메인이 I/O 를 기다리지 않게)
+    private static final Object ACTIVE_LOCK = new Object();
+    private static final Set<BluetoothCoverArt> activeInstances = new HashSet<BluetoothCoverArt>();
+    private static final FileObserver[] observers = new FileObserver[DIRECTORIES.length];
     private static Context app;
     private static File savedDir;   // 일꾼·저장 스레드에서만 정한다(getCacheDir 는 디스크를 만짐)
     private static Handler saver;   // 저장은 한 줄로(먼저 맡긴 것이 먼저)
@@ -81,6 +87,9 @@ final class BluetoothCoverArt {
     private String shownImage = "";
     private volatile int generation;
     private volatile String pendingPath = "";
+    private Runnable activeScan;    // ACTIVE_LOCK 안에서만
+    private int activeRequest;      // ACTIVE_LOCK 안에서만
+    private boolean poked;          // ACTIVE_LOCK 안에서만
     private String confirmedKey = "", confirmedImage = "";   // 마지막으로 곡과 확실히 맞춘 표지(빨리 넘겨 화면이 비어도 남음)
     /** 최근 건너뛴 곡들의 파일 키(최대 4개): 빠른 연속 넘김에서 2~3곡 전 파일이 다시 잡히는 것을 막는다. */
     private final java.util.ArrayDeque<String> recentSkipKeys = new java.util.ArrayDeque<String>();
@@ -98,6 +107,7 @@ final class BluetoothCoverArt {
                 saver = new Handler(saving.getLooper());
                 coverThread = new HandlerThread("k8-album-art");
                 coverThread.start();
+                startObserversLocked();
             }
         }
         worker = new Handler(coverThread.getLooper());
@@ -109,23 +119,36 @@ final class BluetoothCoverArt {
 
     /** notBefore: optional lower bound for the first track after becoming visible. */
     void setTrack(final String nextTrack, long notBefore) {
+        boolean retryWithNotBefore = false;
         if (track.equals(nextTrack)) {
             // 다른 화면(하단바↔홈)이 같은 곡의 표지를 방금 찾아 recent 에 넣었으면 즉시 반영한다(2026-11-30).
             if (!nextTrack.isEmpty() && shownImage.isEmpty()) {
                 String[] hit = recent.get(nextTrack);
                 if (hit != null) {
+                    ++generation;
+                    pendingPath = "";
+                    clearActiveScan();
+                    worker.removeCallbacksAndMessages(null);
                     confirmedKey = hit[0];
                     confirmedImage = hit[1];
                     show(hit[0], hit[1]);
+                    return;
                 }
+                if (notBefore > 0 && !searching) {
+                    retryWithNotBefore = true;
+                } else {
+                    return;
+                }
+            } else {
+                return;
             }
-            return;
         }
         final String previousTrack = track;
         track = nextTrack;
         final int request = ++generation;
         final String interruptedPath = pendingPath;
         pendingPath = "";
+        clearActiveScan();
         worker.removeCallbacksAndMessages(null);
         main.removeCallbacks(stopSearching);
         // 소스만 블루투스로 바뀐 순간의 임시 제목(StockMedia.modeSource, 가수 없음)은 곡이 아니다: 폴링·캐시 저장하지 않고 바로 끝낸다.
@@ -136,7 +159,7 @@ final class BluetoothCoverArt {
             return;
         }
         final String previousKey = shownKey.isEmpty() || shownKey.startsWith("saved:") ? confirmedKey : shownKey;
-        final boolean sameTitleFill = title(previousTrack).equals(title(nextTrack)) && artist(previousTrack).isEmpty();
+        final boolean sameTitleFill = !retryWithNotBefore && title(previousTrack).equals(title(nextTrack)) && artist(previousTrack).isEmpty();
         final boolean filledIn = !shownImage.isEmpty() && shownImage.equals(confirmedImage) && sameTitleFill;   // 3. 가수만 나중에 옴: 같은 곡
         final String[] hit = recent.get(nextTrack);
         boolean confirmedNow = false;
@@ -160,7 +183,7 @@ final class BluetoothCoverArt {
         }
         if (confirmedNow) return;
         // 앞 곡 파일은 이 곡 표지로 잡지 않는다(3 의 경우는 앞 곡 파일이 곧 이 곡 파일이라 예외). 최근 4곡 키를 기억.
-        if (!filledIn && !sameTitleFill) {
+        if (!filledIn && !sameTitleFill && !retryWithNotBefore) {
             addSkipKey(previousKey);
             addSkipKey(confirmedKey);
         }
@@ -170,49 +193,62 @@ final class BluetoothCoverArt {
         final String trackArtist = artist(nextTrack);
         final long now = System.currentTimeMillis();
         // The head unit reports file modification times at one-second resolution.
-        final long earliest = previousTrack.isEmpty() || sameTitleFill
-            ? Math.max(notBefore, now - 4000) : now / 1000 * 1000 - 2000;   // 표지가 곡 정보보다 조금 먼저 오는 폰도 받는다(앞 곡 파일은 skipKeys 로 뺀다)
-        final String skipPath = sameTitleFill ? "" : interruptedPath;
+        final long earliest = notBefore > 0
+            ? Math.min(notBefore, now - 4000)
+            : previousTrack.isEmpty() || sameTitleFill
+                ? now - 4000
+                : now / 1000 * 1000 - 2000;   // 표지가 곡 정보보다 조금 먼저 오는 폰도 받는다(앞 곡 파일은 skipKeys 로 뺀다)
+        final String skipPath = sameTitleFill || retryWithNotBefore ? "" : interruptedPath;
         final long startedAt = SystemClock.elapsedRealtime();
-        worker.post(new Runnable() {
+        final Runnable scan = new Runnable() {
             private boolean triedSaved;
+            private boolean done;
             private String pendingKey = "";
             private final Set<String> bad = new HashSet<String>();
 
             @Override public void run() {
-                if (generation != request) return;   // 이미 다른 곡: 지난 반복은 여기서 끝난다
+                if (done || generation != request) return;   // 이미 다른 곡: 지난 반복은 여기서 끝난다
+                synchronized (ACTIVE_LOCK) {
+                    if (activeScan != this || activeRequest != request) return;
+                    poked = false;
+                }
                 final long elapsed = SystemClock.elapsedRealtime() - startedAt;
                 if (elapsed >= GIVE_UP_MS) {
+                    done = true;
+                    finishActiveScan(request);
                     Log.i(TAG, "no cover after 60s: " + coverDirSummary());
                     return;
                 }
                 String image = "", key = "";
                 File cover = newestCover(earliest, now, trackArtist, skipPath, skipKeys, bad);
                 if (generation != request) return;
-                if (cover == null) pendingKey = "";
-                else {
+                if (cover == null) {
+                    pendingKey = "";
+                } else {
                     String seen = key(cover);
-                    if (!seen.equals(pendingKey)) {
-                        pendingPath = cover.getPath();
-                        pendingKey = seen;   // 1. 처음 본 버전: 다음 번에도 그대로면 읽는다
-                    } else {
-                        // A partial JPEG can remain unchanged between writes.
-                        if (!hasJpegEoi(cover)) {
-                            pendingKey = "";
-                        } else {
-                            image = encodeShared(cover, seen);
-                            if (image.isEmpty() || !key(cover).equals(seen)) {
-                                // 읽는 사이 바뀌었으면 다음에 다시, 그대로인데 못 읽었으면 깨진 파일
-                                if (elapsed >= WATCH_MS && key(cover).equals(seen)) { bad.add(seen); Log.w(TAG, "bad cover " + seen); }
-                                pendingKey = "";
-                                image = "";
-                            } else {
-                                if (generation != request) return;
-                                pendingPath = "";
-                                key = seen;
-                                rememberPathArtist(cover.getPath(), trackArtist);
+                    pendingPath = cover.getPath();
+                    if (cover.canRead() && cover.length() > 0 && hasJpegEoi(cover)) {
+                        // 이미 읽기 가능하고 EOI 까지 완전한 JPEG 면 STABLE_MS 대기 없이 즉시 인코딩한다.
+                        image = encodeShared(cover, seen);
+                        String afterKey = key(cover);
+                        if (image.isEmpty() || !afterKey.equals(seen)) {
+                            // 읽는 사이 바뀌었으면 다음에 다시, 그대로인데 못 읽었으면 깨진 파일
+                            if (elapsed >= WATCH_MS && afterKey.equals(seen)) {
+                                bad.add(seen);
+                                Log.w(TAG, "bad cover " + seen);
                             }
+                            pendingKey = afterKey.equals(seen) ? "" : seen;
+                            image = "";
+                        } else {
+                            if (generation != request) return;
+                            pendingPath = "";
+                            pendingKey = "";
+                            key = seen;
+                            rememberPathArtist(cover.getPath(), trackArtist);
                         }
+                    } else {
+                        // 부분 쓰기(EOI 없음) 또는 전송 중: STABLE_MS 뒤 재확인
+                        pendingKey = seen;
                     }
                 }
                 if (image.isEmpty() && !triedSaved) {
@@ -221,6 +257,8 @@ final class BluetoothCoverArt {
                     if (!image.isEmpty()) key = "saved:" + nextTrack.hashCode();
                 }
                 if (!image.isEmpty()) {
+                    done = true;
+                    finishActiveScan(request);
                     final String showImage = image, showKey = key;
                     main.post(new Runnable() {
                         @Override public void run() {
@@ -236,14 +274,98 @@ final class BluetoothCoverArt {
                     return;
                 }
                 long delay = !pendingKey.isEmpty() ? STABLE_MS : elapsed < WATCH_MS ? POLL_MS : SLOW_MS;
-                worker.postDelayed(this, delay);
+                synchronized (ACTIVE_LOCK) {
+                    if (activeScan != this || activeRequest != request || generation != request) return;
+                    worker.removeCallbacks(this);
+                    if (poked) {
+                        poked = false;
+                        worker.post(this);
+                    } else {
+                        worker.postDelayed(this, delay);
+                    }
+                }
             }
-        });
+        };
+        startActiveScan(scan, request);
+        worker.post(scan);
     }
 
     void close() {
         main.removeCallbacks(stopSearching);
         setTrack("");
+        clearActiveScan();
+        worker.removeCallbacksAndMessages(null);
+    }
+
+    private static void startObserversLocked() {
+        for (int i = 0; i < DIRECTORIES.length; i++) {
+            if (observers[i] != null) continue;
+            final File dir = DIRECTORIES[i];
+            try {
+                if (!dir.isDirectory()) continue;
+                FileObserver observer = new FileObserver(dir.getPath(), OBSERVER_MASK) {
+                    @Override public void onEvent(int event, String path) {
+                        if (path == null || (event & OBSERVER_MASK) == 0) return;
+                        if (!path.toLowerCase(Locale.ROOT).endsWith(".jpg")) return;
+                        pokeActiveInstances();
+                    }
+                };
+                observer.startWatching();
+                observers[i] = observer;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "cover observer failed: " + dir, e);
+            }
+        }
+    }
+
+    private static void pokeActiveInstances() {
+        final BluetoothCoverArt[] targets;
+        synchronized (ACTIVE_LOCK) {
+            if (activeInstances.isEmpty()) return;
+            targets = activeInstances.toArray(new BluetoothCoverArt[activeInstances.size()]);
+        }
+        for (BluetoothCoverArt instance : targets) {
+            instance.poke();
+        }
+    }
+
+    private void startActiveScan(Runnable scan, int request) {
+        synchronized (ACTIVE_LOCK) {
+            activeScan = scan;
+            activeRequest = request;
+            poked = false;
+            activeInstances.add(this);
+        }
+    }
+
+    private void clearActiveScan() {
+        synchronized (ACTIVE_LOCK) {
+            activeScan = null;
+            activeRequest = 0;
+            poked = false;
+            activeInstances.remove(this);
+        }
+    }
+
+    private void finishActiveScan(int request) {
+        synchronized (ACTIVE_LOCK) {
+            if (activeRequest != request) return;
+            Runnable scan = activeScan;
+            activeScan = null;
+            activeRequest = 0;
+            poked = false;
+            activeInstances.remove(this);
+            if (scan != null) worker.removeCallbacks(scan);
+        }
+    }
+
+    private void poke() {
+        synchronized (ACTIVE_LOCK) {
+            if (activeScan == null || activeRequest != generation) return;
+            poked = true;
+            worker.removeCallbacks(activeScan);
+            worker.post(activeScan);
+        }
     }
 
     private void addSkipKey(String k) {

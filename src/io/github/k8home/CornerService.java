@@ -80,6 +80,7 @@ public final class CornerService extends Service {
     private MediaCoverController coverArt;
     private String coverImage = "";
     private boolean coverSearching;
+    private boolean needWideCover = true;
 
     /** Starts or stops the service to match the setting. */
     static void sync(Context context) {
@@ -120,8 +121,14 @@ public final class CornerService extends Service {
             if (next == media) return;
             media = next;
             // 모서리 버튼이 꺼져 있거나 블루투스가 아니면 표지를 찾지 않는다(모서리는 블루투스 표지만 보여 준다)
-            if (mediaBox != null && "bt".equals(media.source)) coverArt.update(media, 0);
-            else coverArt.clear();
+            if (mediaBox != null && "bt".equals(media.source)) {
+                long notBefore = 0;
+                if (!media.title.isEmpty() && !media.placeholderTitle && needWideCover) {
+                    needWideCover = false;
+                    notBefore = System.currentTimeMillis() - 600000;
+                }
+                coverArt.update(media, notBefore);
+            } else coverArt.clear();
             pushMedia();
         }
     };
@@ -216,7 +223,12 @@ public final class CornerService extends Service {
         }
         if (ThemePrefs.corners(this) && mediaBox == null) {   // 모서리 버튼을 켜면 그때 만들고 지금 곡 표지를 찾는다
             ensureViews();
-            if ("bt".equals(media.source)) coverArt.update(media, 0);
+            needWideCover = true;
+            if ("bt".equals(media.source)) {
+                long notBefore = !media.title.isEmpty() && !media.placeholderTitle ? System.currentTimeMillis() - 600000 : 0;
+                if (notBefore > 0) needWideCover = false;
+                coverArt.update(media, notBefore);
+            }
         }
         if (!running) {
             running = true;

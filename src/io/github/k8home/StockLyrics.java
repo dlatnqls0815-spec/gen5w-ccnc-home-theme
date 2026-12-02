@@ -240,7 +240,7 @@ final class StockLyrics {
         }
     }
 
-    /** Android 4.4 TLS 1.2 소켓 팩토리(OnlineCoverArt 등과 공유). */
+    /** Android 4.4 TLS 1.2 소켓 팩토리. */
     static SSLSocketFactory tls12Factory() {
         return Tls12.INSTANCE;
     }
