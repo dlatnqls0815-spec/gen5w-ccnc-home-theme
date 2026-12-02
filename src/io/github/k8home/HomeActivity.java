@@ -506,9 +506,9 @@ public class HomeActivity extends Activity {
         if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
         syncProjection();
         if (media.source.isEmpty()) syncVehicle();   // 테마가 다시 켜진 뒤 소스를 모르면(자연의 소리는 바뀔 때만 알림) 순정 모드를 읽는다
-        // 홈 복귀 창 애니메이션(240ms) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다(2026-11-30).
+        // 홈 복귀 미세 슬라이드·긴 감속 애니메이션(340ms + 2프레임 대기) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
-        uiHandler.postDelayed(resumeDeferredSync, 260);
+        uiHandler.postDelayed(resumeDeferredSync, 420);
         stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
         splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
         if (mapRevealWait) {   // 웹이 그렸다는 알림이 안 와도 지도가 계속 숨지 않게
@@ -576,6 +576,9 @@ public class HomeActivity extends Activity {
         cancelMapFade();
         mapSlot.setAlpha(0f);
         syncMapFrame();   // 돌아오면 지도가 다시 보일 때까지 로딩 표시
+        if (pageReady && web != null) {
+            web.evaluateJavascript("window.K8Home && window.K8Home.prepareResumeEnter && window.K8Home.prepareResumeEnter()", null);
+        }
         // 곡 정보·표지는 비우지 않는다: 돌아오면 onStart 의 StockMedia.REQUEST 로 순정이 지금 곡을 다시 보낸다.
         // 전엔 비웠다가 같은 곡을 다시 받아 홈 전체를 다시 그려 내비에서 돌아올 때 멈칫했다(2026-11-27 차 측정).
         super.onStop();

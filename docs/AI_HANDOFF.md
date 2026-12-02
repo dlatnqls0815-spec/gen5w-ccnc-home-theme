@@ -1,5 +1,11 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test99: 홈 진입 미세 슬라이드·긴 감속 전환 (2026-12-02, Gemini 구현·PC 빌드·E2E, 차 미설치, 커밋)
+- 문제: 홈 진입 시 200ms 이상 렉이 걸리면 시간 기반 전환(`k8_home_enter.xml` 240ms / `k8-anim-home-return` 260ms·275ms 강제 종료)이 이미 끝나 애니메이션 없이 뚝 떴고, 저프레임에서 `scale` 끊김이 눈에 띄었다.
+- 웹(`assets/index.html`): `k8-home-return`·`k8-exit-to-home`·`k8-detail-enter` 에서 `scale` 제거, 홈 복귀는 **10px 미세 상승 + 340ms 긴 감속(`cubic-bezier(0.16, 1, 0.3, 1)`, 투명도 45% 선안착)**. `scheduleReadyAnim` 으로 `.k8-pre-enter` 유지 후 `rAF` 2프레임(레이아웃·페인트 끝) 뒤 시작, `animationend`(+여유 타임아웃)로 정리. 외부 앱 복귀도 `prepareResumeEnter` → `triggerResumeHomeAnim` 경로로 같은 전환을 돌리고 끝난 뒤 `requestMapReveal` 로 라이브 지도를 붙임.
+- 안드로이드(`res/anim/k8_home_enter.xml`·`k8_home_exit.xml`, `HomeActivity.java`): 창 전환 `scale` 제거(순수 `alpha` 150ms/160ms), `onStop` 에서 `prepareResumeEnter` 예약, `resumeDeferredSync` 260→420ms 로 340ms 감속 구간 방해 차단.
+- 검증: `legacy_clamp --check` 0건, `c30_check` 0곳, `bar_guard` 36화면 같음, Edge E2E(250ms 강제 렉 주입 후 복귀·내부 전환·중간 인터럽트 오류 0건). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test99-USB.zip`(sha256 f0fd2992…9be961d8).
+
 ## 0.5.0-test98: 멜론·지니 (2026-12-02, Claude 서브에이전트 구현·GPT 검수·Claude 수정, PC 빌드, 차 미설치, 커밋)
 - 근거·차에서 볼 것: docs/WORKER_MELON.md(덤프 줄 번호).
 - 재생/일시정지 표시: 순정 위젯 방송(com.hkmc.melon_music/genie_music.widgetupdate)은 playstate(1 재생/0 멈춤)를 일부 방송에만 넣음 → 누른 직후 예상 상태(StockMedia.notePlayPress/withPlayHint)를 홈·하단바·시트·분할 칸이 같이 쓰고 0.7초 뒤 위젯 재요청(StockMedia.REQUEST)으로 맞춤. 예상은 최대 4초(검수), 멈춤을 눌렀는데 시간이 흐르면 재생으로. 빈 제목 방송은 곡을 지우지 않음.

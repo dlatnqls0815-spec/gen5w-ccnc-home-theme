@@ -2,18 +2,10 @@
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:shareInterpolator="false"
     android:zAdjustment="top">
-    <scale
-        android:fromXScale="0.94"
-        android:toXScale="1.0"
-        android:fromYScale="0.94"
-        android:toYScale="1.0"
-        android:pivotX="50%p"
-        android:pivotY="50%p"
-        android:duration="240"
-        android:interpolator="@android:interpolator/decelerate_quint" />
+    <!-- 2026-12-02: scale 제거(저프레임 끊김·상단바 축소 방지), 가벼운 창 페이드 후 웹에서 2프레임 대기 미세 슬라이드 실행 -->
     <alpha
         android:fromAlpha="0.0"
         android:toAlpha="1.0"
-        android:duration="170"
+        android:duration="150"
         android:interpolator="@android:interpolator/decelerate_cubic" />
 </set>

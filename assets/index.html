@@ -35,38 +35,42 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   -webkit-transition: opacity .26s cubic-bezier(0.22, 1, 0.36, 1);
   transition: opacity .26s cubic-bezier(0.22, 1, 0.36, 1);
 }
-/* 2026-11-30: 홈 복귀·진입 전환 애니메이션(Chrome 30 GPU 전용: translate3d + scale + opacity, 상단바·하단바 좌표 불변) */
+/* 2026-12-02: 홈 복귀·진입 전환 애니메이션(#2 미세 슬라이드 + 긴 감속 꼬리, scale 제거, Chrome 30 GPU 전용, 상단바·하단바 좌표 불변) */
 @-webkit-keyframes k8-home-return {
-  0%   { opacity: .01; -webkit-transform: translate3d(0, 10px, 0) scale(.975); }
-  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0) scale(1); }
+  0%   { opacity: .01; -webkit-transform: translate3d(0, 10px, 0); }
+  45%  { opacity: 1; }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0); }
 }
 @keyframes k8-home-return {
-  0%   { opacity: .01; -webkit-transform: translate3d(0, 10px, 0) scale(.975); transform: translate3d(0, 10px, 0) scale(.975); }
-  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0) scale(1); transform: translate3d(0, 0, 0) scale(1); }
+  0%   { opacity: .01; -webkit-transform: translate3d(0, 10px, 0); transform: translate3d(0, 10px, 0); }
+  45%  { opacity: 1; }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
 }
 @-webkit-keyframes k8-exit-to-home {
-  0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0) scale(1); }
-  100% { opacity: 0; -webkit-transform: translate3d(0, 14px, 0) scale(.96); }
+  0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; -webkit-transform: translate3d(0, 8px, 0); }
 }
 @keyframes k8-exit-to-home {
-  0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0) scale(1); transform: translate3d(0, 0, 0) scale(1); }
-  100% { opacity: 0; -webkit-transform: translate3d(0, 14px, 0) scale(.96); transform: translate3d(0, 14px, 0) scale(.96); }
+  0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; -webkit-transform: translate3d(0, 8px, 0); transform: translate3d(0, 8px, 0); }
 }
 @-webkit-keyframes k8-bar-exit {
   0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0); }
-  100% { opacity: 0; -webkit-transform: translate3d(0, 10px, 0); }
+  100% { opacity: 0; -webkit-transform: translate3d(0, 8px, 0); }
 }
 @keyframes k8-bar-exit {
   0%   { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
-  100% { opacity: 0; -webkit-transform: translate3d(0, 10px, 0); transform: translate3d(0, 10px, 0); }
+  100% { opacity: 0; -webkit-transform: translate3d(0, 8px, 0); transform: translate3d(0, 8px, 0); }
 }
 @-webkit-keyframes k8-detail-enter {
-  0%   { opacity: .01; -webkit-transform: translate3d(0, 12px, 0) scale(.975); }
-  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0) scale(1); }
+  0%   { opacity: .01; -webkit-transform: translate3d(0, 10px, 0); }
+  50%  { opacity: 1; }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0); }
 }
 @keyframes k8-detail-enter {
-  0%   { opacity: .01; -webkit-transform: translate3d(0, 12px, 0) scale(.975); transform: translate3d(0, 12px, 0) scale(.975); }
-  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0) scale(1); transform: translate3d(0, 0, 0) scale(1); }
+  0%   { opacity: .01; -webkit-transform: translate3d(0, 10px, 0); transform: translate3d(0, 10px, 0); }
+  50%  { opacity: 1; }
+  100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
 }
 @-webkit-keyframes k8-fade-in {
   0%   { opacity: .01; }
@@ -76,18 +80,26 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   0%   { opacity: .01; }
   100% { opacity: 1; }
 }
-.k8-anim-home-return {
-  -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%;
+/* 2프레임 준비 대기 중 깜빡임 방지용 시작 자세(애니메이션 시작 직전 제거) */
+.k8-pre-enter {
+  opacity: .01 !important;
+  -webkit-transform: translate3d(0, 10px, 0) !important;
+  transform: translate3d(0, 10px, 0) !important;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-animation: k8-home-return .26s cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation: k8-home-return .26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.k8-pre-pager {
+  opacity: .01 !important;
+}
+.k8-anim-home-return {
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: k8-home-return .34s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: k8-home-return .34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .k8-anim-exit-home {
   pointer-events: none !important; z-index: 8;
-  -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-animation: k8-exit-to-home .19s cubic-bezier(0.25, 0.8, 0.25, 1) both;
-  animation: k8-exit-to-home .19s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  -webkit-animation: k8-exit-to-home .18s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  animation: k8-exit-to-home .18s cubic-bezier(0.25, 0.8, 0.25, 1) both;
 }
 .k8-anim-bar-exit, .k8-anim-bar-exit * {
   pointer-events: none !important;
@@ -96,14 +108,13 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   animation: k8-bar-exit .15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
 }
 .k8-anim-detail-enter {
-  -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-animation: k8-detail-enter .20s cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation: k8-detail-enter .20s cubic-bezier(0.22, 1, 0.36, 1) both;
+  -webkit-animation: k8-detail-enter .26s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: k8-detail-enter .26s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .k8-anim-pager-in {
-  -webkit-animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) .05s both;
-  animation: k8-fade-in .18s cubic-bezier(0.22, 1, 0.36, 1) .05s both;
+  -webkit-animation: k8-fade-in .26s cubic-bezier(0.16, 1, 0.3, 1) .04s both;
+  animation: k8-fade-in .26s cubic-bezier(0.16, 1, 0.3, 1) .04s both;
 }
 /* 2026-11-30: 설정 안 메뉴 바꿈·하위 목록 드나들 때 오른쪽 칸만 짧게(투명도만, GPU) */
 .k8-anim-fade-in {
@@ -8023,14 +8034,55 @@ var stockSub = '';
   var viewAnim = null;
   var wasBackgrounded = false;
   var bgResetTimer = 0;
+  var resumeEnterPending = false;
   function perfNow() {
     return window.performance && typeof window.performance.now === 'function' ? window.performance.now() : Date.now();
+  }
+  function deckElFor(page) {
+    if (page === 'home') return document.getElementById('view-home');
+    if (isAppsPage(page)) return appsPanelFor(page);
+    if (page === 'standby') return document.getElementById('view-standby');
+    return null;
+  }
+  function clearPreEnter() {
+    var ids = ['view-home', 'view-standby', 'view-detail', 'view-ccnc'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el) el.classList.remove('k8-pre-enter');
+    }
+    for (var j = 0; j < appPages.length; j++) {
+      var apEl = appsPanelFor(appPages[j]);
+      if (apEl) apEl.classList.remove('k8-pre-enter');
+    }
+    var pg = document.getElementById('home-pager');
+    if (pg) pg.classList.remove('k8-pre-pager');
+    var bar = document.getElementById('detail-bottom-bar');
+    if (bar) bar.classList.remove('k8-pre-pager');
+  }
+  function armPreEnter(page) {
+    if (reducedMotion || homeOrder.indexOf(page) < 0) return;
+    clearPreEnter();
+    var target = deckElFor(page);
+    if (target) target.classList.add('k8-pre-enter');
+    var pg = document.getElementById('home-pager');
+    if (pg) pg.classList.add('k8-pre-pager');
+    resumeEnterPending = true;
+  }
+  function detachAnimEnd(anim) {
+    if (anim && anim.inEl && anim.onEnd) {
+      anim.inEl.removeEventListener('webkitAnimationEnd', anim.onEnd);
+      anim.inEl.removeEventListener('animationend', anim.onEnd);
+      anim.onEnd = null;
+    }
   }
   function finishViewAnim(skipMapSync) {
     if (!viewAnim) return;
     var anim = viewAnim;
     viewAnim = null;
     window.clearTimeout(anim.timer);
+    if (anim.raf1 && window.cancelAnimationFrame) window.cancelAnimationFrame(anim.raf1);
+    if (anim.raf2 && window.cancelAnimationFrame) window.cancelAnimationFrame(anim.raf2);
+    detachAnimEnd(anim);
     if (anim.outEl) {
       anim.outEl.classList.remove('k8-anim-exit-home');
       anim.outEl.classList.remove('k8-exiting');
@@ -8050,20 +8102,106 @@ var stockSub = '';
       if (!isDetailPage(state.page) && !isCcncPage(state.page)) anim.outBar.hidden = true;
     }
     if (anim.inEl) {
+      anim.inEl.classList.remove('k8-pre-enter');
       anim.inEl.classList.remove('k8-anim-home-return');
       anim.inEl.classList.remove('k8-anim-detail-enter');
       // Chrome 30: #view-home 의 GPU 레이어 유지를 위해 translate3d(0,0,0) 고정(빈 값 복원 시 120ms 재그리기 방지).
       if (anim.inEl.id === 'view-home') anim.inEl.style.webkitTransform = anim.inEl.style.transform = 'translate3d(0,0,0)';
     }
-    if (anim.pagerEl) anim.pagerEl.classList.remove('k8-anim-pager-in');
+    if (anim.pagerEl) {
+      anim.pagerEl.classList.remove('k8-pre-pager');
+      anim.pagerEl.classList.remove('k8-anim-pager-in');
+    }
     if (state.page !== 'settings') { setClass(shell, 'sound-mode', false); setClass(shell, 'detail-settings', false); }
-    if (anim.inBar) anim.inBar.classList.remove('k8-anim-bar-in');
+    if (anim.inBar) {
+      anim.inBar.classList.remove('k8-pre-pager');
+      anim.inBar.classList.remove('k8-anim-bar-in');
+    }
     if (anim.markedSliding && !slide) deck.classList.remove('is-sliding');
     if (!skipMapSync) {
       window.requestAnimationFrame(function () {
-        if (!viewAnim && !slide) syncNativeMapSlot();
+        if (!viewAnim && !slide) {
+          syncNativeMapSlot();
+          if (state.page === 'home') requestMapReveal();
+        }
       });
     }
+  }
+  /* 2026-12-02: 렉이 걸려도 애니메이션이 통째로 날아가지 않도록 2프레임(레이아웃·페인트 완료) 뒤
+     실제 애니메이션을 시작하고, animationend(+여유 타임아웃)로 마무리한다. */
+  function scheduleReadyAnim(anim, inClass, durationMs, pagerEl, inBar) {
+    if (anim.inEl) {
+      anim.inEl.classList.remove('k8-anim-home-return');
+      anim.inEl.classList.remove('k8-anim-detail-enter');
+      anim.inEl.classList.add('k8-pre-enter');
+    }
+    if (pagerEl) {
+      pagerEl.classList.remove('k8-anim-pager-in');
+      pagerEl.classList.add('k8-pre-pager');
+    }
+    if (inBar) {
+      inBar.classList.remove('k8-anim-bar-in');
+      inBar.classList.add('k8-pre-pager');
+    }
+    anim.timer = window.setTimeout(function () { finishViewAnim(false); }, Math.max(760, durationMs + 420));
+    var begin = function () {
+      if (viewAnim !== anim) return;
+      anim.raf1 = 0;
+      anim.raf2 = 0;
+      if (anim.inEl) {
+        anim.inEl.classList.remove('k8-pre-enter');
+        void anim.inEl.offsetWidth;
+        anim.inEl.classList.add(inClass);
+        anim.onEnd = function (ev) {
+          if (ev && ev.target !== anim.inEl) return;
+          if (viewAnim === anim) finishViewAnim(false);
+        };
+        anim.inEl.addEventListener('webkitAnimationEnd', anim.onEnd);
+        anim.inEl.addEventListener('animationend', anim.onEnd);
+      }
+      if (pagerEl) {
+        pagerEl.classList.remove('k8-pre-pager');
+        pagerEl.classList.add('k8-anim-pager-in');
+      }
+      if (inBar) {
+        inBar.classList.remove('k8-pre-pager');
+        inBar.classList.add('k8-anim-bar-in');
+      }
+      window.clearTimeout(anim.timer);
+      anim.timer = window.setTimeout(function () { finishViewAnim(false); }, durationMs + 90);
+    };
+    if (!window.requestAnimationFrame) {
+      anim.timer = window.setTimeout(begin, 16);
+      return;
+    }
+    anim.raf1 = window.requestAnimationFrame(function () {
+      if (viewAnim !== anim) return;
+      anim.raf2 = window.requestAnimationFrame(begin);
+    });
+  }
+  function triggerResumeHomeAnim() {
+    if (reducedMotion || !resumeEnterPending) {
+      resumeEnterPending = false;
+      clearPreEnter();
+      return false;
+    }
+    resumeEnterPending = false;
+    if (homeOrder.indexOf(state.page) < 0 || viewAnim || slide) {
+      clearPreEnter();
+      return false;
+    }
+    var homeEl = deckElFor(state.page);
+    if (!homeEl) { clearPreEnter(); return false; }
+    var pagerEl = document.getElementById('home-pager');
+    deck.classList.add('is-sliding');
+    viewAnim = {
+      to: state.page, outEl: null, outStage: null, outBar: null,
+      inEl: homeEl, pagerEl: pagerEl, inBar: null, markedSliding: true,
+      startAt: perfNow(), raf1: 0, raf2: 0, onEnd: null, timer: 0
+    };
+    scheduleReadyAnim(viewAnim, 'k8-anim-home-return', 340, pagerEl, null);
+    syncNativeMapSlot();
+    return true;
   }
   function slideToDeckPage(next) {
     if (!next || next === state.page) return;
@@ -8195,32 +8333,35 @@ var stockSub = '';
     document.getElementById('stage-memo').hidden = next !== 'memo' && (!outStage || outStage.id !== 'stage-memo');
 
     if (animToHome) {
-      var homeEl = next === 'home' ? document.getElementById('view-home')
-        : isAppsPage(next) ? appsPanelFor(next) : document.getElementById('view-standby');
+      resumeEnterPending = false;
+      clearPreEnter();
+      var homeEl = deckElFor(next);
       var pagerEl = document.getElementById('home-pager');
       if (outEl) { outEl.classList.add('k8-exiting'); outEl.classList.add('k8-anim-exit-home'); }
       if (outBar) outBar.classList.add('k8-anim-bar-exit');
-      if (homeEl) homeEl.classList.add('k8-anim-home-return');
-      if (pagerEl) pagerEl.classList.add('k8-anim-pager-in');
       deck.classList.add('is-sliding');
       viewAnim = {
         to: next, outEl: outEl, outStage: outStage, outBar: outBar,
         inEl: homeEl, pagerEl: pagerEl, inBar: null, markedSliding: true,
-        startAt: perfNow(),
-        timer: window.setTimeout(function () { finishViewAnim(false); }, 275)
+        startAt: perfNow(), raf1: 0, raf2: 0, onEnd: null, timer: 0
       };
+      scheduleReadyAnim(viewAnim, 'k8-anim-home-return', 340, pagerEl, null);
     } else if (animToDetail) {
+      resumeEnterPending = false;
+      clearPreEnter();
       var inTarget = ccnc ? document.getElementById('view-ccnc') : document.getElementById('view-detail');
       var inBar = prevDeck ? document.getElementById('detail-bottom-bar') : null;
-      if (inTarget && !prevDeck) void inTarget.offsetWidth;   // 같은 화면 재사용: 앞 애니메이션을 끝낸 상태를 확정하고 새로 시작
-      if (inTarget) inTarget.classList.add('k8-anim-detail-enter');
-      if (inBar) inBar.classList.add('k8-anim-bar-in');
       viewAnim = {
         to: next, outEl: null, outStage: null, outBar: null,
         inEl: inTarget, pagerEl: null, inBar: inBar, markedSliding: false,
-        startAt: perfNow(),
-        timer: window.setTimeout(function () { finishViewAnim(false); }, 220)
+        startAt: perfNow(), raf1: 0, raf2: 0, onEnd: null, timer: 0
       };
+      scheduleReadyAnim(viewAnim, 'k8-anim-detail-enter', 260, null, inBar);
+    } else if ((wasBackgrounded || resumeEnterPending) && !reducedMotion && homeOrder.indexOf(next) >= 0) {
+      armPreEnter(next);
+    } else {
+      resumeEnterPending = false;
+      clearPreEnter();
     }
 
     var pbars = document.querySelectorAll('.home-pager [data-page]');
@@ -8369,11 +8510,14 @@ var stockSub = '';
   var mapRevealQueued = false;
   function requestMapReveal() {
     if (!window.K8Host || !window.K8Host.revealMap || mapRevealQueued || state.page !== 'home') return;
+    if (viewAnim && viewAnim.to === 'home') return;   // 홈 복귀 미세 슬라이드가 끝난 뒤(finishViewAnim) 라이브 지도를 붙인다
     mapRevealQueued = true;
     var reveal = function () {
       window.setTimeout(function () {
         mapRevealQueued = false;
-        if (state.page === 'home' && window.K8Host && window.K8Host.revealMap) window.K8Host.revealMap();
+        if (state.page === 'home' && !(viewAnim && viewAnim.to === 'home') && window.K8Host && window.K8Host.revealMap) {
+          window.K8Host.revealMap();
+        }
       }, 16);
     };
     if (!window.requestAnimationFrame) { window.setTimeout(reveal, 32); return; }
@@ -8825,6 +8969,9 @@ var stockSub = '';
       });
       if (state.homeThirdTile === 'aa') { lastPhoneCardKey = ''; renderHomeThirdCard(); }
     },
+    prepareResumeEnter: function () {
+      if (!reducedMotion && homeOrder.indexOf(state.page) >= 0) armPreEnter(state.page);
+    },
     resumed: function () {
       if (lyricsState === 'wait') { clearVisibleLyrics(); syncVisibleLyrics(); }   // 테마가 다시 앞에 옴: 다른 화면으로 가느라 못 지운 눌림 색을 지운다
       window.clearTimeout(bgResetTimer);
@@ -8836,7 +8983,7 @@ var stockSub = '';
       // 가려진 동안 지도 로딩 8초가 다 지나 버렸으면, 돌아와 다시 붙는 동안 새로 센다(검토 2026-11-30)
       if (!liveMapReady && mapLoading !== 'idle') { stopMapLoading(); if (mapAlive && state.page === 'home') startMapLoading(); }
       if (splitMapShown && !splitMapReady) renderSplitLoading(true, true);
-      requestMapReveal();
+      if (!triggerResumeHomeAnim()) requestMapReveal();
     },
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
       if (!livePreview) return;
@@ -10418,10 +10565,11 @@ var stockSub = '';
       wasBackgrounded = true;
       window.clearTimeout(bgResetTimer);
       cancelGesture();
+      if (!reducedMotion && homeOrder.indexOf(state.page) >= 0) armPreEnter(state.page);
     } else {
       window.clearTimeout(bgResetTimer);
       bgResetTimer = window.setTimeout(function () { wasBackgrounded = false; }, 120);
-      requestMapReveal();
+      if (!triggerResumeHomeAnim()) requestMapReveal();
     }
   });
   requestMapReveal();   // 처음 켜질 때도 페이지가 그려진 뒤에
