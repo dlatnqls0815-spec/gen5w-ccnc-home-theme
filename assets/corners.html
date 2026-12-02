@@ -38,10 +38,13 @@ button:active { background-color: #262626; }
 
 .box { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 16px 0 0; text-align: left; }
 .thumb {
-  width: 100vh; height: 100vh; flex-shrink: 0; margin-right: 4.5vw; background: #292d2e;
+  width: 100vh; height: 100vh; width: 100rem; height: 100rem; flex-shrink: 0; margin-right: 4.5vw; background: #292d2e;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .thumb img { width: 100%; height: 100%; display: block; }
+/* 표지 찾는 중(2026-11-30): 회색 칸(정지). 이 창은 하드웨어 가속이 없어 움직이는 띠를 쓰지 않는다. */
+.thumb.is-loading { position: relative; background: #262c33; }
+.thumb.is-loading .off-icon { visibility: hidden; }
 .off-icon { width: 66%; height: 66%; fill: none; stroke: #eef3f9; stroke-width: 1.6; stroke-linejoin: round; }
 .meta { min-width: 0; flex: 1; }
 .meta strong, .meta span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
@@ -92,7 +95,7 @@ button:active { background-color: #262626; }
       document.getElementById('box').hidden = keys;
       document.body.className = keys ? 'keys-part' : 'media';
     },
-    media: function (title, sub, playing, cover) {
+    media: function (title, sub, playing, cover, searching) {
       var on = !!title;
       var box = document.getElementById('box');
       box.classList.toggle('off', !on);
@@ -101,15 +104,27 @@ button:active { background-color: #262626; }
       subNode.textContent = on ? (sub || '') : '';
       subNode.hidden = !on || !sub;
       var thumb = document.getElementById('thumb');
-      if (on && cover && /^data:image\/jpeg;base64,/.test(cover)) {
+      var old = thumb.querySelector('img');
+      if (on && cover === null) {
+        // 표지는 그대로(바뀔 때만 보낸다). 단 Media Off 에서 재생으로 바뀐 직후 OFF_ICON 이 남아 있으면 비운다.
+        if (thumb.querySelector('.off-icon')) thumb.innerHTML = '';
+      } else if (on && cover && /^data:image\/jpeg;base64,/.test(cover) && old && old.getAttribute('src') === cover) {
+        // 같은 표지: 곡 정보만 바뀔 때마다 그림을 새로 만들어 깜빡이거나 읽는 중 비던 것을 막는다(2026-11-30).
+      } else if (on && cover && /^data:image\/jpeg;base64,/.test(cover)) {
         thumb.innerHTML = '';
         var img = document.createElement('img');
         img.alt = '';
+        img.onerror = function () {
+          if (img.parentNode) img.parentNode.removeChild(img);
+          send('cover-failed');   // 같은 표지라도 다음 갱신 때 다시 받는다
+        };
         img.src = cover;
         thumb.appendChild(img);
       } else {
         thumb.innerHTML = on ? '' : OFF_ICON;
       }
+      var loading = on && searching === true && !thumb.querySelector('img');
+      if (thumb.classList.contains('is-loading') !== loading) thumb.classList.toggle('is-loading', loading);
     }
   };
 })();

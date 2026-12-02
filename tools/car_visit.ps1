@@ -16,7 +16,11 @@ param(
   [string]$Serial = '',
   [string]$Version = '',
   [switch]$Force,
-  [switch]$Watch
+  [switch]$Watch,
+  # -Collect: 시스템 파일·설정·상태 전체를 읽어 온다(tools/car_collect.ps1, 읽기 전용, 수 분~수십 분)
+  [switch]$Collect,
+  # -States: -Collect 때 화면 상태별(테마 홈·내비·분할·5W 홈) 기록을 Enter 로 하나씩 남긴다
+  [switch]$States
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -121,22 +125,56 @@ Start-Sleep -Seconds 3
 $sec = [int]((Get-Date) - $started).TotalSeconds
 Say "자동 단계 끝($sec 초). 결과: $out"
 Say ''
-Say '손으로 볼 것(docs/설정-차시험.md 2-8):'
+Say '손으로 볼 것(test81 분할 칸 → test78~80 → test70·71, docs/AI_HANDOFF.md 맨 위). -Watch 로 로그를 켜 두고 하면 원인이 같이 남는다:'
 @(
-  ' A. 하단바 미디어 칸 스와이프 → 블루투스 곡 넘어감',
-  ' B. 테마 닫고 순정 내비만 띄운 채 핸들로 곡 넘김 → 순정 곡 팝업 바로 닫힘',
-  ' C. 길안내 목록 버튼 위치·동작 / 하단바 ‹ (순정 내비 하위 화면 뒤로) / 진행선',
-  ' D. 길안내 중 시간 칸 5초 교대·"1시간 25분" 겹침',
-  ' E. 긴 곡 제목 굵기 / 라디오 타일·FM/AM → 순정 라디오',
-  ' F. 설정 전체: 5W 자리·스위치 모양·글자 꺾임, 하단바 가운데 경계 없음·세로선 맞춤·가운데 칸 아래까지',
-  ' G. 사운드: 고음/중음/저음 막대 = 순정 값, 아래 줄 앰프 값·단위 적기',
-  ' H. (그때 다시 승인받고) 사운드 직접 변경 쓰기 시험'
+  'S1. 분할: 내비 지도에서 분할 열기(오른쪽 손잡이) → 우리 하단바가 내려가지 않고 그대로 있는지',
+  'S2. 분할: 오른쪽(1280~1920)에 우리 분할 칸(앨범, 불투명)이 순정 분할 칸을 덮는지 — 순정 칸이 위에 보이면 실패, 사진',
+  'S3. 분할: 칸을 위로 밀면 가사, 아래로 밀면 앨범 (오른쪽 끝 세로 점이 따라 바뀜, 진행선에 동그라미 없음)',
+  'S4. 분할: 이전·재생/일시정지·다음 누름 → 곡·표지·진행선 바뀜',
+  'S5. 분할: 블루투스 / 멜론 / 지니 각각 위 왼쪽 음원 이름(블루투스 오디오·멜론·지니 뮤직)',
+  'S6. 분할 닫기(순정 ▶) → 우리 칸 사라지고 지도 전체·하단바 정상',
+  'S7. 분할 중 하위 화면(검색) 들어갔다 오기 → 들어가면 칸·하단바가 검색을 가리지 않고, 돌아오면 다시 붙는지',
+  '    (로그 K8HomeNavBar 의 split 줄, split-ready / split-page:<n>)',
+  'T80. 미디어 하단 가운데 꾹 → 5칸 편집(멜론·지니·유튜브) 재시작 뒤 유지 / 멜론·지니 곡 정보·표지',
+  'T79. 내비·음악에서 홈 키 → 지도가 카드보다 먼저 보이지 않음, 페이드 뒤 지도 움직임',
+  'T78. 길안내 중 지도 터치 20번 하단바 유지 / 목적지 설정 직후 1~2초 안에 남은 시간 / 음성 명령 뒤 하단바 (K8StockRoute)',
+  ' 1. 하단바: 음성 명령으로 목적지 → 하단바 있음 / 순정 5W 홈에서 내비 → 하단바 있음 / MAP 버튼 → 하단바 있음',
+  ' 2. 하단바: 길안내 중 지도 이동·확대 → 하단바 그대로 (사라지면 로그 "end session at line N")',
+  ' 3. 좌표 찍기: 지도 한 점 누름 → 1~3초 뒤 하단바 가운데에 목적지 설정·위치 저장 등 → 목적지 설정 눌러 동작',
+  '    (로그 "pick scan -> ...", 도우미 keys.log 의 "texts 0" 이면 순정 단추가 그림이라 이 방식 불가)',
+  ' 4. 검색: 하단바 "목적지 검색" → 검색 → 길안내 없이 뒤로 → 하단바 다시 붙음',
+  ' 5. 표지: 곡 넘김 5번·같은 앨범 연속·테마 재시작 직후 (로그 "cover ... after Nms", "no cover after 60s")',
+  ' 6. 로딩 표시: 홈 복귀 때 지도 칸, 곡 넘길 때 앨범 칸 띠가 표지 오면 사라짐',
+  ' 7. CarPlay(아이폰 있을 때만): 연결 → Android Auto 타일이 Apple CarPlay 로 → 눌러 CarPlay 화면 (로그 "projection status")',
+  ' 8. 랙: 곡 넘김·홈 복귀·지도 누름 때 버벅임 (top -t 로 k8-album-art·k8-cover-save)',
+  ' 9. 끝나기 전: 테마 설정 › 진단 로그 USB 저장 한 번 (아래 70-helper-keys.log 도 자동으로 받음)',
+  '10. 홈 지도 색: 낮이면 테마 홈 지도 카드가 흰 지도인지 검은 지도인지 (-Collect -States 의 6번 사진으로 남음)'
 ) | ForEach-Object { Say $_ }
+if ($Collect) {
+  Say ''
+  Say '데이터 전체 수집(읽기 전용) 시작 → collect 폴더'
+  $collectArgs = @{ Serial = $Serial; Out = (Join-Path $out 'collect') }
+  if ($States) { $collectArgs.States = $true }
+  & (Join-Path $PSScriptRoot 'car_collect.ps1') @collectArgs
+}
+# 도우미 로그(좌표 찍기 스캔·CarPlay 실행 결과). system 소유라 못 읽으면 건너뛴다. 차 sh 엔 tail 이 없어 PC 에서 자른다.
+function SaveTail([string]$name, [string]$cmd, [int]$last = 400) {
+  $lines = (Sh $cmd) -split "`n"
+  if ($lines.Count -gt $last) { $lines = $lines[($lines.Count - $last)..($lines.Count - 1)] }
+  [IO.File]::WriteAllText((Join-Path $out $name), ($lines -join "`n"), [Text.UTF8Encoding]::new($false))
+}
+SaveTail '70-helper-keys-before.log' 'cat /data/nemesis/logs/k8home.keys/keys.log 2>&1' 400
 
 if ($Watch) {
   $log = Join-Path $out '60-logcat.txt'
   Say ''
   Say "로그 보는 중(Ctrl+C 로 끝): $log"
-  & $adb -s $Serial logcat -v time -s K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* AndroidRuntime:E 2>&1 |
-    ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }
+  try {
+    & $adb -s $Serial logcat -v time -s K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* K8HomeCover:* K8HomeCorners:* K8HomeMap:* K8Home:* K8StockRoute:* K8Lyrics:* K8Radio:* ActivityManager:W AndroidRuntime:E 2>&1 |
+      ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }
+  } finally {
+    # Ctrl+C 로 끝낼 때 이번 시험의 도우미 기록(좌표 찍기 스캔·CarPlay 실행)을 받는다.
+    SaveTail '70-helper-keys-after.log' 'cat /data/nemesis/logs/k8home.keys/keys.log 2>&1' 400
+    Write-Output "도우미 로그: $(Join-Path $out '70-helper-keys-after.log')"
+  }
 }

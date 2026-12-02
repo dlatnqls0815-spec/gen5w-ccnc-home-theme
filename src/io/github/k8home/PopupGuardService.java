@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.util.Log;
@@ -45,8 +46,21 @@ public final class PopupGuardService extends Service {
                 // 순정 런처와 같은 방송: 연결된 폰 프로젝션 앱(Android Auto·CarPlay). 방송이 남지 않아(sticky 아님) 늘 떠 있는 여기서 기억한다.
                 Bundle e = intent.getExtras();
                 String pkg = e == null ? "" : String.valueOf(e.get("PhoneProjection_PackageName"));
-                Log.i(TAG, "projection status " + (e == null ? "{}" : e.keySet()) + " package=" + pkg);
-                getSharedPreferences("projection", MODE_PRIVATE).edit().putString("package", "null".equals(pkg) ? "" : pkg).apply();
+                StringBuilder all = new StringBuilder();
+                // 값은 패키지·종류·상태처럼 기기 정보가 아닌 것만 남긴다(주소·MAC 이 섞일 수 있음).
+                if (e != null) for (String k : e.keySet()) {
+                    all.append(k);
+                    if (k.matches("(?i).*(package|class|status|type|mode|state).*")) all.append('=').append(e.get(k));
+                    all.append(' ');
+                }
+                Log.i(TAG, "projection status " + all + "package=" + pkg);
+                if ("null".equals(pkg)) pkg = "";
+                SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
+                String last = pkg.isEmpty() ? prefs.getString("last", "") : pkg;
+                if (last.isEmpty()) last = prefs.getString("package", "");   // test69 이하에서 연결된 채 업데이트한 경우
+                // 연결이 끊겨도 Android Auto 타일은 마지막으로 연결했던 쪽(AA·CarPlay)을 보여 준다.
+                SharedPreferences.Editor edit = prefs.edit().putString("package", pkg).putString("last", last);
+                edit.apply();
                 return;
             }
             if (CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(action)) {
@@ -58,7 +72,7 @@ public final class PopupGuardService extends Service {
                 boolean changed = pos < 0 || (lastLen > 0 && len > 0 && len != lastLen)
                     || (lastPos > 5000 && pos >= 0 && pos + 3000 < lastPos);
                 if (changed && lastPos != Long.MIN_VALUE) {
-                    MediaKeys.cancelStockPopup(PopupGuardService.this);
+                    MediaKeys.cancelStockPopup(PopupGuardService.this, "bt");
                     Log.i(TAG, "track position reset: stock popup cancel window");
                 }
                 if (pos >= 0) lastPos = pos;
@@ -71,23 +85,25 @@ public final class PopupGuardService extends Service {
                 if (raw instanceof Number) {
                     String[] src = StockMedia.modeSource(((Number) raw).intValue());
                     if (src != null) {
-                        MediaKeys.cancelStockPopup(PopupGuardService.this);
+                        MediaKeys.cancelStockPopup(PopupGuardService.this, src[0]);
                         Log.i(TAG, "mode changed to " + src[0] + ": stock popup cancel window");
                     }
                 }
             } else if (StockMedia.RADIO.equals(action)) {
                 // 라디오 위젯 방송은 대역/주파수/방송국/프리셋 변경 직후 오므로 즉시 라디오 OSD 취소 창을 연다.
-                MediaKeys.cancelStockPopup(PopupGuardService.this);
+                MediaKeys.cancelStockPopup(PopupGuardService.this, "radio");
             }
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
             boolean radioSrc = "fm".equals(next.source) || "am".equals(next.source) || "radio".equals(next.source);
-            boolean mediaSrc = "bt".equals(next.source) || radioSrc || "usb".equals(next.source) || "nature".equals(next.source);
+            // 순정 멜론·지니도 곡이 바뀌면 오른쪽 곡 팝업을 띄운다(사용자 요청 2026-12-01: 멜론·지니 팝업 차단)
+            boolean mediaSrc = "bt".equals(next.source) || radioSrc || "usb".equals(next.source) || "nature".equals(next.source)
+                || "melon".equals(next.source) || "genie".equals(next.source);
             if (mediaSrc && !next.title.isEmpty()
                     && (media.title.isEmpty() || !next.source.equals(media.source)
                         || !next.title.equals(media.title)
                         || (radioSrc && !next.artist.equals(media.artist)))) {
-                MediaKeys.cancelStockPopup(PopupGuardService.this);
+                MediaKeys.cancelStockPopup(PopupGuardService.this, next.source);
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
             }
             media = next;
@@ -105,15 +121,23 @@ public final class PopupGuardService extends Service {
                         String name = method.getName();
                         if ("onOsdShow".equals(name)) {
                             // 어떤 OSD든 뜰 때 비동기 스레드에서 라디오(6)·미디어(1)·자연의 소리(10) 여부만 확인해 즉시 닫는다.
-                            MediaKeys.cancelMediaOsdAsync(PopupGuardService.this);
+                            String src = media.source;
+                            MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, src);
+                            if (StockMedia.isStreaming(src)) {
+                                MediaKeys.cancelStockPopup(PopupGuardService.this, src);
+                            }
                         } else if ("onOsdChanged".equals(name) && args != null && args.length >= 2
                                 && args[0] instanceof Number && args[1] instanceof Number) {
                             int a = ((Number) args[0]).intValue();
                             int b = ((Number) args[1]).intValue();
                             Log.i(TAG, "onOsdChanged(" + a + ", " + b + ")");
                             if (isMediaOsdType(a) || isMediaOsdType(b)) {
-                                MediaKeys.cancelMediaOsdAsync(PopupGuardService.this);
-                                MediaKeys.cancelStockPopup(PopupGuardService.this);
+                                // 뜬 OSD 종류로 필요한 취소만(라디오 6·자연의 소리 10·그 밖은 지금 음원)
+                                String osdSource = a == MediaKeys.OSD_TYPE_RADIO || b == MediaKeys.OSD_TYPE_RADIO ? "radio"
+                                    : a == MediaKeys.OSD_TYPE_NATURESOUND || b == MediaKeys.OSD_TYPE_NATURESOUND ? "nature"
+                                    : media.source;
+                                MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, osdSource);
+                                MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);
                             }
                         } else if ("toString".equals(name)) {
                             return "K8HomeSplitOsdListener";
@@ -170,6 +194,7 @@ public final class PopupGuardService extends Service {
         filter.addAction(PROJECTION_STATUS);
         registerReceiver(receiver, filter);
         MediaKeys.initRadioPopupGuard(this);
+        MediaKeys.initStreamPopupGuard(this);
         registerSplitOsdListener();
         customKeyGuard = new CustomKeyGuard(this);
         customKeyGuard.start();

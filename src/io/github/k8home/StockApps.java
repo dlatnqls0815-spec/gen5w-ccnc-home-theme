@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
@@ -17,6 +18,9 @@ final class StockApps {
     static final ComponentName BLUETOOTH = component("com.daudio.av.app.btaudio.ui/.BtMusicMainActivity");
     static final ComponentName USB = component("com.daudio.av.app.usbmusic/.ui.MusicActivity");
     static final ComponentName NATURE = component("com.hkmc.av.app.naturesound/.ui.NatureSoundActivity");
+    static final ComponentName STREAMING = component("com.daudio.app.musicstreaming/.UI.MainActivity");
+    static final ComponentName MELON = component("com.daudio.app.musicstreaming/.UI.melon.MelonActivity");
+    static final ComponentName GENIE = component("com.daudio.app.musicstreaming/.UI.genie.GenieActivity");
     static final ComponentName PROJECTION = component("com.daudio.app.phoneprojection/.settings.ui.DeviceConnectionSettings");
     static final ComponentName SETTINGS = component("com.android.settings/.Settings");
     static final ComponentName VEHICLE = component("com.android.vehiclesettings/.VehicleSetting");
@@ -30,6 +34,15 @@ final class StockApps {
         component("com.android.btsettings/com.android.settings2.bluetooth.BluetoothSettings");
     static final ComponentName THEME = component("com.android.themesettings/.MainActivity");
     private static final ComponentName RADIO_SERVICE = component("com.hkmc.av.app.radioge/.services.RadioAppService");
+    private static final String STREAMING_PACKAGE = "com.daudio.app.musicstreaming";
+    private static final ComponentName STREAMING_SERVICE = component("com.daudio.app.musicstreaming/.MusicStreamingService");
+    private static final String MELON_SHORTCUT = "com.mobis.intent.action.MELONSTREAMING_SHORTCUT";
+    private static final String GENIE_SHORTCUT = "com.mobis.intent.action.GENIESTREAMING_SHORTCUT";
+    private static final String EXTRA_SHORTCUT_REASON = "com.hkmc.mode.EXTRA_SHORTCUT_REASON";
+    private static final String EXTRA_RUNNING_STATE = "com.hkmc.mode.EXTRA_RUNNING_STATE";
+    private static final int STREAMING_ACTIVITY_FLAGS =
+        Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP;
+    private static final String TAG = "K8StockApps";
 
     private StockApps() {}
 
@@ -67,9 +80,64 @@ final class StockApps {
             case "fm":
             case "am": component = RADIO; break;
             case "nature": component = NATURE; break;
+            case "melon":
+            case "genie":
+                return openStreaming(context, "melon".equals(source));
             default: component = MEDIA; break;
         }
         return open(context, component) || (!MEDIA.equals(component) && open(context, MEDIA));
+    }
+
+    /*
+     * 멜론·지니 열기(test98). 순정 HKMC_MusicStreaming 매니페스트: MELONSTREAMING_SHORTCUT·GENIESTREAMING_SHORTCUT 은 리시버가 아니라
+     * 내보낸 서비스 .MusicStreamingService 의 intent-filter 다(권한 없음). 서비스는 receiveShortcutFromModeManager 에서 계정·활성 확인 뒤
+     * 음원을 멜론(0x84)·지니(0x83)로 바꾸고 화면을 연다. 활동을 바로 열면 열리지 않았다(실차 보고) → 바로가기를 먼저 보내고,
+     * 1.5초 안에 순정 스트리밍 화면이 앞에 오지 않으면 예전처럼 활동을 직접 연다. 바인더 호출은 미디어 작업 스레드에서.
+     */
+    private static int streamingOpenSeq;   // 미디어 작업 스레드에서만: 마지막 열기 요청만 폴백한다(연타·이탈 뒤 다시 앞으로 오는 것 방지)
+
+    private static boolean openStreaming(Context context, final boolean melon) {
+        final Context app = context.getApplicationContext();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                boolean sent = false;
+                try {
+                    Intent shortcut = new Intent(melon ? MELON_SHORTCUT : GENIE_SHORTCUT)
+                        .setComponent(STREAMING_SERVICE)
+                        .putExtra(EXTRA_SHORTCUT_REASON, 1)
+                        .putExtra(EXTRA_RUNNING_STATE, 1);
+                    sent = app.startService(shortcut) != null;
+                } catch (RuntimeException failure) {
+                    Log.w(TAG, "streaming shortcut rejected", failure);
+                }
+                Log.i(TAG, (melon ? "melon" : "genie") + " shortcut sent=" + sent);
+                final int seq = ++streamingOpenSeq;
+                final ComponentName before = StockNavigation.foreground(app);
+                if (!sent) {
+                    openStreamingActivity(app, melon);
+                    return;
+                }
+                MediaWork.HANDLER.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (seq != streamingOpenSeq) return;   // 더 새 열기 요청이 있다
+                        ComponentName top = StockNavigation.foreground(app);
+                        if (top != null && STREAMING_PACKAGE.equals(top.getPackageName())) return;
+                        // 그사이 사용자가 다른 앱으로 갔으면 끌어오지 않는다(누른 때 화면 그대로이거나 테마일 때만 폴백)
+                        boolean same = top == null || top.equals(before) || app.getPackageName().equals(top.getPackageName());
+                        if (!same) return;
+                        Log.i(TAG, "streaming shortcut did not open the player (top=" + top + "): open activity");
+                        openStreamingActivity(app, melon);
+                    }
+                }, 550);
+            }
+        });
+        return true;
+    }
+
+    private static void openStreamingActivity(Context context, boolean melon) {
+        ComponentName activity = melon ? MELON : GENIE;
+        Intent direct = new Intent().setComponent(activity).addFlags(STREAMING_ACTIVITY_FLAGS);
+        if (!open(context, direct) && !open(context, STREAMING)) open(context, MEDIA);
     }
 
     static boolean openRadioBand(Context context, boolean fm) {

@@ -69,6 +69,10 @@
   }
 
   function update(el) {
+    if (el.querySelector && el.querySelector('.k8-skel-line, .skel-line, .bb-skel-line')) {
+      if (el.__mq) stop(el);
+      return;
+    }
     var width = el.clientWidth;
     var key = el.textContent + '|' + width;
     var state = el.__mq;

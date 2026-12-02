@@ -6,7 +6,8 @@ Chrome 30 은 clamp() 를 모르므로 그 선언을 버리고 앞의 예비 값
 (1280 CSS px)에서 계산한 값을 같은 속성으로 넣는다. 최신 엔진은 뒤의 clamp() 를, 차는 계산값을 쓴다.
 이미 넣은 자리는 건너뛰므로 여러 번 돌려도 같다.
 
-사용: python tools/legacy_clamp.py assets/index.html [--check]
+사용: python tools/legacy_clamp.py assets/index.html [다른 파일 ...] [--check]
+주의: vw 는 차 화면 폭 1280 CSS px 로 계산한다. 폭이 다른 창(분할 칸 split_panel.html 등)에는 clamp(..vw..)를 쓰지 말 것.
 """
 import re
 import sys
@@ -55,14 +56,21 @@ def convert(text):
 
 
 def main():
-    path = sys.argv[1]
-    text = open(path, encoding='utf-8').read()
-    new, count = convert(text)
-    if '--check' in sys.argv:
-        print('%s: %d clamp() declarations without a Chrome 30 value' % (path, count))
-        sys.exit(1 if count else 0)
-    open(path, 'w', encoding='utf-8', newline='').write(new)
-    print('%s: added %d Chrome 30 values' % (path, count))
+    # 파일을 여러 개 받는다(test81 전까지는 첫 파일만 봐서 build_nemesis 가 넘기던 navbar.html 은 검사가 안 됐다).
+    paths = [a for a in sys.argv[1:] if not a.startswith('--')]
+    check = '--check' in sys.argv
+    missing = 0
+    for path in paths:
+        text = open(path, encoding='utf-8').read()
+        new, count = convert(text)
+        if check:
+            print('%s: %d clamp() declarations without a Chrome 30 value' % (path, count))
+            missing += count
+            continue
+        open(path, 'w', encoding='utf-8', newline='').write(new)
+        print('%s: added %d Chrome 30 values' % (path, count))
+    if check:
+        sys.exit(1 if missing else 0)
 
 
 if __name__ == '__main__':

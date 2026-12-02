@@ -1,5 +1,6 @@
 package io.github.k8home;
 
+import android.animation.ObjectAnimator;
 import android.animation.TimeInterpolator;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -66,11 +67,11 @@ public class HomeActivity extends Activity {
         "settings-car", "settings-general", "settings-nav", "settings-sound",
         "settings-devices", "settings-profile", "settings-voice", "settings-display",
         "voicememo", "connect", "alerts", "source-bt", "source-usb", "source-fm", "source-am", "source-nature",
-        "nemesis", "nemesis-mydrive", "nemesis-youtube"};
+        "source-melon", "source-genie", "nemesis", "nemesis-mydrive", "nemesis-youtube"};
     private static final String[] LABELS = {"미디어", "전화", "라디오", "폰 프로젝션", "순정 설정",
         "차량", "일반", "내비게이션", "사운드", "기기 연결", "사용자 프로필", "음성인식", "디스플레이",
         "음성 메모", "Kia Connect", "알림", "블루투스 오디오", "USB 오디오", "FM 라디오", "AM 라디오", "자연의 소리",
-        "네메시스", "K8 마이드라이브", "유튜브"};
+        "멜론", "지니 뮤직", "네메시스", "K8 마이드라이브", "유튜브"};
     private FrameLayout root;
     private FrameLayout mapClip;
     private FrameLayout mapSlot;
@@ -81,23 +82,51 @@ public class HomeActivity extends Activity {
     private float mapTranslationX = 0f;
     private boolean mapLiveVisible = true;
     private volatile boolean capturingMapSnap;
+    private long lastMapSnapAt;
     private static final TimeInterpolator MAP_EASE_OUT = new TimeInterpolator() {
         @Override public float getInterpolation(float t) {
             float u = 1f - t;
             return 1f - u * u * u;
         }
     };
+    private static final TimeInterpolator RESUME_EASE_OUT = new TimeInterpolator() {
+        @Override public float getInterpolation(float t) {
+            float u = 1f - t;
+            float u2 = u * u;
+            return 1f - u2 * u2;
+        }
+    };
+    // 2026-12-02(test102): 외부 앱 복귀 시 WebView JS 선숨김은 백그라운드 Blink 커밋 정지로
+    // "이전 밝은 테마 → 검은 화면 → 다시 테마" 이중 깜빡임이 발생한다. 네이티브 web 뷰 속성(alpha/translationY)으로
+    // onStop()에서 시작 자세를 고정해 Frame 0부터 완벽히 가린 뒤, 웹 2프레임 준비 완료 신호(resumeReady)에 맞춰
+    // 10px 미세 상승(340ms 긴 감속) + 앞 170ms 페이드인을 실행한다.
+    private boolean resumeAnimArmed;
+    private android.animation.AnimatorSet resumeAnim;
+    private static final float RESUME_SLIDE_PX = 10f;
+    private static final long RESUME_REVEAL_FALLBACK_MS = 480L;
+    private final Runnable resumeRevealFallback = new Runnable() {
+        @Override public void run() { playResumeAnim(); }
+    };
     private FrameLayout splitSlot;
     private StockMapPreview splitMapPreview;
     private boolean splitFrameReady;
     private volatile boolean activityResumed;   // projection 스레드도 읽음
     private boolean mapFrameReady;
+    // 테마가 가려졌다 다시 앞에 오면 웹 화면(카드·지도 스냅샷)보다 라이브 지도(TextureView)가 먼저 비쳐
+    // 지도만 따로 켜지는 것처럼 보였다(2026-12-01). 웹이 한 번 그려졌다고 알리면(revealMap) 스냅샷 위로 페이드해 붙인다.
+    private boolean mapRevealWait = true;
+    private ObjectAnimator mapFade;
+    private static final long MAP_REVEAL_FALLBACK_MS = 1500;
+    private final Runnable mapRevealFallback = new Runnable() {
+        @Override public void run() { revealMap(); }
+    };
     private WebView web;
     private SharedPreferences shortcuts;
     private boolean pageReady;
     private StockMedia media = StockMedia.EMPTY;
-    private BluetoothCoverArt coverArt;
+    private MediaCoverController coverArt;
     private String coverImage = "";
+    private boolean coverSearching;
     private int brightness = -1;
     private VoiceMemos memos;
     private int unmutedVolume = -1;
@@ -122,6 +151,7 @@ public class HomeActivity extends Activity {
             syncSavedPlaces();
             syncSystemSettings();
             refreshVehicleSettings();
+            NavBarService.prewarm(getApplicationContext());
         }
     };
     private final Runnable applyPendingNature = new Runnable() {
@@ -129,10 +159,7 @@ public class HomeActivity extends Activity {
             if (isDestroyed() || pendingNatureIndex < 0) return;
             int idx = pendingNatureIndex;
             pendingNatureIndex = -1;
-            if (transport.selectNature(idx)) {
-                MediaKeys.cancelStockPopup(HomeActivity.this);
-                StockRadio.requestMediaRefresh(HomeActivity.this);
-            }
+            transport.playNature(idx);
         }
     };
     private StockRoute route;
@@ -141,6 +168,8 @@ public class HomeActivity extends Activity {
     private StockRadio radio;
     private StockPhoneBook phoneBook;
     private StockLyrics lyrics;
+    private volatile String visibleLyricsKey = "";
+    private final MediaWork mediaWork = new MediaWork();
     private StockClimate climate;
     private StockHybrid hybrid;
     private StockWeather weather;
@@ -190,17 +219,25 @@ public class HomeActivity extends Activity {
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            // 돌아온 뒤 5초 안의 곡 바뀜은 가려진 동안 바뀐 것일 수 있다: 가려진 시각 뒤 표지도 찾는다.
-            long notBefore = SystemClock.elapsedRealtime() - startedAt < 5000 && stoppedAtWall > 0 ? stoppedAtWall - 2000 : 0;
-            coverArt.setTrack("bt".equals(media.source) ? media.title + "\n" + media.artist : "", notBefore);
+            // 돌아온 직후(또는 첫 실행) 첫 실제 곡 동기화 1회만 가려진 시각/10분 전 표지까지 찾는다(BT·스트리밍 독립, 5초 만료 없음).
+            long notBefore = 0;
+            if (!media.title.isEmpty() && !media.placeholderTitle) {
+                if ("bt".equals(media.source) && needWideBtCover) {
+                    needWideBtCover = false;
+                    notBefore = stoppedAtWall > 0 ? Math.min(stoppedAtWall - 2000, System.currentTimeMillis() - 600000)
+                        : System.currentTimeMillis() - 600000;
+                } else if (StockMedia.isStreaming(media.source) && needWideStreamCover) {
+                    needWideStreamCover = false;
+                    notBefore = stoppedAtWall > 0 ? Math.min(stoppedAtWall - 2000, System.currentTimeMillis() - 600000)
+                        : System.currentTimeMillis() - 600000;
+                }
+            }
+            coverArt.update(media, notBefore);
             if ("nature".equals(media.source) && pendingNatureIndex >= 0) {
                 int idx = pendingNatureIndex;
                 pendingNatureIndex = -1;
                 uiHandler.removeCallbacks(applyPendingNature);
-                if (transport.selectNature(idx)) {
-                    MediaKeys.cancelStockPopup(HomeActivity.this);
-                    StockRadio.requestMediaRefresh(HomeActivity.this);
-                }
+                transport.playNature(idx);
             }
             // 곡이 바뀔 때 제목·가수·재생 상태 방송이 잇따라 온다: 40ms 안의 것은 한 번에 넘긴다(화면 한 번만 그림).
             uiHandler.removeCallbacks(syncMediaSoon);
@@ -211,10 +248,14 @@ public class HomeActivity extends Activity {
         @Override public void run() { syncMedia(); }
     };
 
-    private boolean relaunching;
+    private boolean relaunching, needWideBtCover, needWideStreamCover;
     private long startedAt, stoppedAtWall;
 
+    /** 마지막으로 홈 인텐트(홈 키·바로가기)를 받은 때. 뒤로로 앞에 온 것과 구분한다. */
+    private static long lastHomeIntentAt;
+
     @Override public void onCreate(Bundle state) {
+        lastHomeIntentAt = SystemClock.elapsedRealtime();
         super.onCreate(state);
         android.content.ComponentName opened = getIntent().getComponent();
         if (opened != null && opened.getClassName().endsWith(".HomeActivity")) {
@@ -262,10 +303,14 @@ public class HomeActivity extends Activity {
         });
         if (state != null) memos.restoreExport(state.getString("memo-export-id"));
         root = new FrameLayout(this);
-        coverArt = new BluetoothCoverArt(new BluetoothCoverArt.Listener() {
+        coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
                 syncCover();
+            }
+            @Override public void searching(boolean on) {
+                coverSearching = on;
+                if (pageReady) web.evaluateJavascript("window.K8Home.coverSearching(" + on + ")", null);
             }
         });
         web = new WebView(this);
@@ -327,7 +372,8 @@ public class HomeActivity extends Activity {
                     pageReady = true;
                     rendererPingAt = 0;
                     lastControlsScript = lastPairedScript = lastPhoneScript = "";
-                    lastSavedPlacesScript = lastSystemSettingsScript = "";
+                    lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
+                    syncProjection();
                     syncMapContent();
                     syncRoute();
                     syncMedia();
@@ -348,6 +394,7 @@ public class HomeActivity extends Activity {
                 }
             }
         });
+        root.setBackgroundColor(0xFF000000);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         mapClip = new FrameLayout(this);
         mapClip.setClipChildren(true);
@@ -386,6 +433,9 @@ public class HomeActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         startedAt = SystemClock.elapsedRealtime();
+        needWideBtCover = true;
+        needWideStreamCover = true;
+        getSharedPreferences("projection", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(projectionListener);
         PopupGuardService.start(this); // 테마가 닫혀 있어도 곡이 바뀌면 순정 곡 팝업을 닫는다
         IntentFilter filter = new IntentFilter();
         StockMedia.addActions(filter);
@@ -430,20 +480,33 @@ public class HomeActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        lastHomeIntentAt = SystemClock.elapsedRealtime();
         setIntent(intent);
         pendingHome = true;
         pendingApps = intent != null && intent.getBooleanExtra(EXTRA_OPEN_APPS, false);
         pendingMedia = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaSource = intent != null ? intent.getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
-        // 미디어로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 "홈 → 미디어" 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
-        if (pendingMedia && mapSlot.getVisibility() == View.VISIBLE) mapSlot.setAlpha(0f);
+        // 미디어·앱스로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
+        if ((pendingMedia || pendingApps) && mapSlot.getVisibility() == View.VISIBLE) {
+            mapLiveVisible = false;
+            cancelMapFade();
+            mapSlot.setAlpha(0f);
+            if (web != null && web.getWidth() > 0) mapSlot.setTranslationX(-(web.getWidth() + 200f));
+        }
         openPendingHome();
     }
 
     @Override protected void onPause() {
         activityResumed = false;
+        uiHandler.removeCallbacks(requestStreamWidget);   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
+        visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
+        uiHandler.removeCallbacks(mapRevealFallback);
+        uiHandler.removeCallbacks(resumeRevealFallback);
+        // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로
+        // (getBitmap 은 UI 스레드 GPU 읽기) 지도가 실제로 보일 때만, 2초 안에 찍은 게 없을 때만 찍는다(검수 2026-12-01).
+        if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) pushMapSnapshot();
         stockMapPreview.setActive(false);
         splitMapPreview.setActive(false);
         memos.stop();
@@ -453,17 +516,38 @@ public class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         activityResumed = true;
+        // 하단바 "목적지 검색" → 순정 통합 검색에서 순정 "<" 를 누르면 순정은 바로가기를 연 앱(테마 홈)으로 돌아온다.
+        // 홈 키(홈 인텐트, onNewIntent)로 온 게 아니면 지도로 되돌린다(사용자 요청 2026-12-01). 순정 ⌂ 는 홈 인텐트라 그대로 홈.
+        // onNewIntent 는 onResume 전에 오므로 여기서 본다.
+        long searchAt = NavBarService.searchOpenedAt;
+        if (searchAt != 0) {
+            NavBarService.searchOpenedAt = 0;
+            long nowResume = SystemClock.elapsedRealtime();
+            if (nowResume - searchAt < 10 * 60 * 1000L && nowResume - lastHomeIntentAt > 1500) {
+                Log.i("K8Home", "back from stock search: reopen map");
+                openNavigation(true);
+            }
+        }
         // 순정 라디오·자연의 소리는 "앞 화면이 순정 홈(com.android.launcher3.view.Launcher)이고 홈이 미디어 위젯 페이지(0)"면
         // 오른쪽 팝업을 띄우지 않는다(위젯이 이미 보여 준다, RadioUtils.isDisabledAVWidget). 테마가 앞에 올 때 홈 0쪽이라고 알린다.
         sendBroadcast(MediaKeys.homePageZero());
         // 단추를 누르자마자 다른 화면(내비·플레이어)으로 가면 손 뗌이 안 와 눌림 색이 남았다: 돌아오면 지운다.
         if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
+        syncProjection();
         if (media.source.isEmpty()) syncVehicle();   // 테마가 다시 켜진 뒤 소스를 모르면(자연의 소리는 바뀔 때만 알림) 순정 모드를 읽는다
-        // 홈 복귀 첫 프레임 직후에 설정·저장장소 동기화를 실행해 복귀 600ms 프리징을 줄인다(실차 2026-11-27).
+        // 홈 복귀 미세 슬라이드·긴 감속 애니메이션(340ms + 2프레임 대기) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
-        uiHandler.postDelayed(resumeDeferredSync, 140);
+        uiHandler.postDelayed(resumeDeferredSync, 420);
         stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
         splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
+        if (resumeAnimArmed) {
+            uiHandler.removeCallbacks(resumeRevealFallback);
+            uiHandler.postDelayed(resumeRevealFallback, RESUME_REVEAL_FALLBACK_MS);
+        }
+        if (mapRevealWait) {   // 웹이 그렸다는 알림이 안 와도 지도가 계속 숨지 않게
+            uiHandler.removeCallbacks(mapRevealFallback);
+            uiHandler.postDelayed(mapRevealFallback, MAP_REVEAL_FALLBACK_MS);
+        }
         uiHandler.removeCallbacks(rendererWatch);
         rendererPingAt = 0;   // 가려져 있던 동안 보낸 질문은 세지 않는다
         uiHandler.postDelayed(rendererWatch, RENDERER_PING_MS);
@@ -508,6 +592,7 @@ public class HomeActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        getSharedPreferences("projection", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(projectionListener);
         unregisterReceiver(mediaReceiver);
         route.stop(routeListener);
         phone.stop();
@@ -518,9 +603,40 @@ public class HomeActivity extends Activity {
         transport.close();
         syncPhone();
         stoppedAtWall = System.currentTimeMillis();
+        // 다음에 앞에 올 때 웹 화면이 다시 그려지기 전에는 라이브 지도를 숨겨 둔다(revealMap 이 보인다)
+        uiHandler.removeCallbacks(mapRevealFallback);
+        uiHandler.removeCallbacks(resumeRevealFallback);
+        mapRevealWait = true;
+        cancelMapFade();
+        mapSlot.setAlpha(0f);
+        syncMapFrame();   // 돌아오면 지도가 다시 보일 때까지 로딩 표시
+        cancelResumeAnim();
+        if (pageReady && web != null) {
+            resumeAnimArmed = true;
+            web.setAlpha(0.01f);   // 시각적 순흑(#000)이면서 Android 4.4 WebView rAF 유지
+            web.setTranslationY(RESUME_SLIDE_PX);
+        }
         // 곡 정보·표지는 비우지 않는다: 돌아오면 onStart 의 StockMedia.REQUEST 로 순정이 지금 곡을 다시 보낸다.
         // 전엔 비웠다가 같은 곡을 다시 받아 홈 전체를 다시 그려 내비에서 돌아올 때 멈칫했다(2026-11-27 차 측정).
         super.onStop();
+    }
+
+    private static int homeEnterAnimId = -1, homeExitAnimId = -1;
+
+    /** 외부 앱(내비·순정 화면·즐겨찾기)에서 테마 홈으로 돌아올 때의 부드러운 GPU 창 전환 옵션(API 19). */
+    static Bundle homeTransitionOptions(Context context) {
+        if (context == null) return null;
+        try {
+            if (homeEnterAnimId < 0) {
+                String pkg = context.getPackageName();
+                homeEnterAnimId = context.getResources().getIdentifier("k8_home_enter", "anim", pkg);
+                homeExitAnimId = context.getResources().getIdentifier("k8_home_exit", "anim", pkg);
+            }
+            if (homeEnterAnimId != 0 && homeExitAnimId != 0) {
+                return android.app.ActivityOptions.makeCustomAnimation(context, homeEnterAnimId, homeExitAnimId).toBundle();
+            }
+        } catch (RuntimeException ignored) { }
+        return null;
     }
 
     private static String javascriptString(String value) {
@@ -597,7 +713,7 @@ public class HomeActivity extends Activity {
 
     private void syncCover() {
         if (pageReady) web.evaluateJavascript("window.K8Home.coverArtChanged("
-            + javascriptString(coverImage) + ")", null);
+            + javascriptString(coverImage) + ");window.K8Home.coverSearching(" + coverSearching + ")", null);
     }
 
     private synchronized Handler controlsWorker() {
@@ -791,7 +907,7 @@ public class HomeActivity extends Activity {
         web.evaluateJavascript("window.K8Home.systemFlagsChanged("
             + ThemePrefs.autoStart(this) + "," + ThemePrefs.navBar(this) + "," + ThemePrefs.corners(this) + ","
             + ThemePrefs.naviSkin(this) + "," + ThemePrefs.stockWrite(this) + "," + ThemePrefs.soundWrite(this) + ","
-            + ThemePrefs.customKeyHome(this) + ")", null);
+            + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + "," + ThemePrefs.lyrics(this) + ")", null);
     }
 
     private interface SoundWrite { StockSound.Result run(); }
@@ -964,6 +1080,78 @@ public class HomeActivity extends Activity {
         syncMapContent();
     }
 
+    private void cancelResumeAnim() {
+        uiHandler.removeCallbacks(resumeRevealFallback);
+        if (resumeAnim != null) {
+            resumeAnim.cancel();
+            resumeAnim = null;
+        }
+    }
+
+    private void playResumeAnim() {
+        uiHandler.removeCallbacks(resumeRevealFallback);
+        if (!resumeAnimArmed) return;
+        resumeAnimArmed = false;
+        if (web == null || isFinishing() || isDestroyed()) return;
+        cancelResumeAnim();
+        ObjectAnimator fade = ObjectAnimator.ofFloat(web, View.ALPHA, web.getAlpha(), 1f);
+        fade.setDuration(170);
+        fade.setInterpolator(MAP_EASE_OUT);
+        ObjectAnimator slide = ObjectAnimator.ofFloat(web, View.TRANSLATION_Y, web.getTranslationY(), 0f);
+        slide.setDuration(340);
+        slide.setInterpolator(RESUME_EASE_OUT);
+        final android.animation.AnimatorSet set = new android.animation.AnimatorSet();
+        set.playTogether(fade, slide);
+        set.addListener(new android.animation.AnimatorListenerAdapter() {
+            private void finishSet() {
+                if (resumeAnim == set) resumeAnim = null;
+                if (web != null) {
+                    web.setAlpha(1f);
+                    web.setTranslationY(0f);
+                }
+                if (mapRevealWait && activityResumed && !isFinishing() && !isDestroyed()) {
+                    revealMap();
+                }
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) { finishSet(); }
+            @Override public void onAnimationCancel(android.animation.Animator animation) { finishSet(); }
+        });
+        resumeAnim = set;
+        set.start();
+    }
+
+    private void cancelMapFade() {
+        if (mapFade != null) {
+            mapFade.cancel();
+            mapFade = null;
+        }
+    }
+
+    /** 웹 화면이 그려진 뒤 숨겨 둔 라이브 지도를 같은 자리의 스냅샷 위로 페이드해 보인다. */
+    private void revealMap() {
+        // 네이티브 복귀 슬라이드가 아직 대기·진행 중이면 끝난 시점(finishSet)에 스냅샷 위로 라이브 지도를 붙인다.
+        if (resumeAnimArmed || (resumeAnim != null && resumeAnim.isRunning())) return;
+        uiHandler.removeCallbacks(mapRevealFallback);
+        if (!mapRevealWait) return;
+        mapRevealWait = false;
+        // 미디어·앱 목록으로 바로 가는 중이면 페이드는 하지 않는다. 다만 기다림은 풀어야 한다: 남겨 두면 대기 타이머까지 지운 뒤라
+        // 꺼져 있던 테마가 미디어 바로가기로 켜진 경우 홈으로 돌아와도 지도가 계속 투명했다(검수 2026-12-01).
+        if (pendingMedia || pendingApps
+                || isFinishing() || isDestroyed() || mapSlot.getVisibility() != View.VISIBLE || !mapLiveVisible) {
+            syncMapFrame();   // 페이드 없이 풀림: 나중에 보일 때 applyMapLiveVisibility 가 바로 alpha 1
+            return;
+        }
+        cancelMapFade();
+        mapSlot.setTranslationX(mapTranslationX);
+        mapFade = ObjectAnimator.ofFloat(mapSlot, View.ALPHA, mapSlot.getAlpha(), 1f);
+        mapFade.setDuration(160);
+        mapFade.setInterpolator(MAP_EASE_OUT);
+        mapFade.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) { syncMapFrame(); }
+        });
+        mapFade.start();
+    }
+
     private void syncMapContent() {
         if (pageReady) {
             web.evaluateJavascript("window.K8Home.mapAttached(" + (mapSlot.getChildCount() != 0) + ")", null);
@@ -973,8 +1161,11 @@ public class HomeActivity extends Activity {
 
     private void pushMapSnapshot() {
         if (isFinishing() || isDestroyed() || !pageReady || capturingMapSnap || stockMapPreview == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (lastMapSnapAt != 0 && now - lastMapSnapAt < 2000) return;   // 홈 왕복 한 번에 두 번 찍지 않게
         final Bitmap snap = stockMapPreview.captureSnapshot(320);
         if (snap == null) return;
+        lastMapSnapAt = now;
         capturingMapSnap = true;
         new Thread(new Runnable() {
             @Override public void run() {
@@ -1003,14 +1194,17 @@ public class HomeActivity extends Activity {
     }
 
     private void syncMapFrame() {
-        if (pageReady) web.evaluateJavascript("window.K8Home.mapFrameChanged(" + mapFrameReady + ")", null);
+        // 지도가 투명(돌아온 직후 숨김·페이드 전)인 동안은 "준비됨"을 알리지 않는다: 전엔 첫 프레임만 오면 로딩 표시를 꺼
+        // 빈 칸이 보였다(실차 2026-12-01). 페이드가 끝나면 다시 알린다(revealMap).
+        boolean shown = mapFrameReady && !mapRevealWait;
+        if (pageReady) web.evaluateJavascript("window.K8Home.mapFrameChanged(" + shown + ")", null);
     }
 
     public final class HomeBridge {
         /** Home layout (cards, tile order, hidden tiles…) written at once, so an update right after a change keeps it. */
-        @JavascriptInterface public void saveDisplay(String json) {
-            // apply()는 메모리에 즉시 반영하고 디스크 fsync는 비동기 처리해 JavaBridge 동기 블로킹을 없앤다(실차 2026-11-27).
-            if (json != null && json.length() < 200000) getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).apply();
+        @JavascriptInterface public boolean saveDisplay(String json) {
+            return json != null && json.length() < 200000
+                && getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).commit();
         }
 
         @JavascriptInterface public String loadDisplay() {
@@ -1058,13 +1252,22 @@ public class HomeActivity extends Activity {
         }
 
         /** Lyrics for the playing track (StockLyrics); the answer arrives as K8Home.lyricsChanged(key, json). */
-        @JavascriptInterface public void lyrics(String key, String title, String artist, int seconds) {
-            if (key == null || title == null || title.trim().isEmpty()) return;
-            lyrics.request(key, title.trim(), artist == null ? "" : artist.trim(), seconds, new StockLyrics.Callback() {
+        @JavascriptInterface public void lyricsHidden() {
+            visibleLyricsKey = "";
+        }
+
+        @JavascriptInterface public void lyrics(final String key, String title, String artist, int seconds) {
+            if (key == null || title == null || title.trim().isEmpty()
+                    || !activityResumed || !ThemePrefs.lyrics(HomeActivity.this)) return;
+            visibleLyricsKey = key;
+            lyrics.request(key, title.trim(), artist == null ? "" : artist.trim(), seconds, new StockLyrics.Visibility() {
+                @Override public boolean active() { return activityResumed && key.equals(visibleLyricsKey); }
+            }, new StockLyrics.Callback() {
                 @Override public void done(final String doneKey, final String json) {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (pageReady && !isDestroyed()) web.evaluateJavascript("window.K8Home.lyricsChanged("
+                            if (pageReady && activityResumed && doneKey.equals(visibleLyricsKey) && !isDestroyed()
+                                    && ThemePrefs.lyrics(HomeActivity.this)) web.evaluateJavascript("window.K8Home.lyricsChanged("
                                 + javascriptString(doneKey) + "," + javascriptString(json) + ")", null);
                         }
                     });
@@ -1114,13 +1317,10 @@ public class HomeActivity extends Activity {
                     if ("nature".equals(media.source)) {
                         pendingNatureIndex = -1;
                         uiHandler.removeCallbacks(applyPendingNature);
-                        if (transport.selectNature(index)) {
-                            MediaKeys.cancelStockPopup(HomeActivity.this);
-                            StockRadio.requestMediaRefresh(HomeActivity.this);
-                        }
+                        transport.playNature(index);
                     } else {
                         pendingNatureIndex = index;
-                        StockRadio.changeSource(HomeActivity.this, "nature");
+                        changeMediaSource("nature", false);
                         uiHandler.removeCallbacks(applyPendingNature);
                         uiHandler.postDelayed(applyPendingNature, 280);
                     }
@@ -1206,9 +1406,14 @@ public class HomeActivity extends Activity {
 
         private void applyMapLiveVisibility() {
             if (mapSlot.getVisibility() != View.VISIBLE) return;
+            if (mapFade != null && mapFade.isRunning() && mapLiveVisible && !mapRevealWait) {
+                mapSlot.setTranslationX(mapTranslationX);   // 경계만 다시 온 것: 나타나는 페이드를 끊지 않는다
+                return;
+            }
+            cancelMapFade();
             if (mapLiveVisible) {
                 mapSlot.setTranslationX(mapTranslationX);
-                mapSlot.setAlpha(1f);
+                mapSlot.setAlpha(mapRevealWait ? 0f : 1f);
             } else {
                 mapSlot.setAlpha(0f);
                 mapSlot.setTranslationX(-(web.getWidth() + 200f));
@@ -1224,6 +1429,20 @@ public class HomeActivity extends Activity {
                     mapLiveVisible = visible;
                     applyMapLiveVisibility();
                 }
+            });
+        }
+
+        /** 테마가 다시 앞에 와 웹 화면이 그려졌다: 숨겨 둔 라이브 지도를 보인다. */
+        @JavascriptInterface public void revealMap() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { HomeActivity.this.revealMap(); }
+            });
+        }
+
+        /** 외부 앱 복귀 뒤 WebView가 2프레임 준비를 마쳤다: 네이티브 미세 슬라이드·페이드인을 시작한다. */
+        @JavascriptInterface public void resumeReady() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { HomeActivity.this.playResumeAnim(); }
             });
         }
 
@@ -1409,7 +1628,7 @@ public class HomeActivity extends Activity {
                 pendingNatureIndex = -1;
                 uiHandler.removeCallbacks(applyPendingNature);
             }
-            if (!StockRadio.changeSource(this, source)) handleAction("source-" + source);
+            changeMediaSource(source, true);
         } else if ("media-refresh".equals(action)) {
             sendBroadcast(new Intent(StockMedia.REQUEST));
         } else if ("media-player".equals(action)) {
@@ -1457,7 +1676,12 @@ public class HomeActivity extends Activity {
         } else if ("nav-bar-toggle".equals(action)) {
             boolean on = !ThemePrefs.navBar(this);
             ThemePrefs.setNavBar(this, on);
-            if (!on) stopService(new Intent(this, NavBarService.class));
+            if (!on) {
+                stopService(new Intent(this, NavBarService.class));
+                NavBarService.dropPrewarmed();
+            } else {
+                NavBarService.prewarm(getApplicationContext());
+            }
             CornerService.sync(this);   // 내비 하단바 자동 켜기 감시도 이 서비스가 한다
             syncFlags();
             toast(on ? "테마에서 지도를 열면 하단바 시험이 시작됩니다." : "순정 하단줄을 사용합니다.");
@@ -1476,12 +1700,22 @@ public class HomeActivity extends Activity {
             }
             toast(on ? "순정 설정을 테마에서 직접 바꿉니다. 되돌리려면 순정 설정 화면을 쓰세요."
                     : "순정 설정은 읽기만 합니다. 바꾸려면 순정 설정 화면을 여세요.");
+        } else if ("lyrics-toggle".equals(action)) {
+            ThemePrefs.setLyrics(this, !ThemePrefs.lyrics(this));
+            if (!ThemePrefs.lyrics(this)) visibleLyricsKey = "";
+            syncFlags();
         } else if ("sound-write-toggle".equals(action)) {
             boolean on = !ThemePrefs.soundWrite(this);
             ThemePrefs.setSoundWrite(this, on);
             syncFlags();
             toast(on ? "고음/중음/저음·전후/좌우를 테마에서 직접 바꿉니다(시험). 되돌리려면 순정 사운드 설정을 쓰세요."
                     : "사운드 값은 보기만 합니다. 바꾸려면 순정 사운드 설정을 여세요.");
+        } else if ("nav-bar-always-toggle".equals(action)) {
+            boolean on = !ThemePrefs.navBarAlways(this);
+            ThemePrefs.setNavBarAlways(this, on);
+            syncFlags();
+            toast(on ? "순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 단추는 하단바에 나옵니다."
+                    : "지도를 누르면 하단바를 잠깐 내리고 순정 하단줄을 보입니다.");
         } else if ("custom-key-home-toggle".equals(action)) {
             boolean on = !ThemePrefs.customKeyHome(this);
             ThemePrefs.setCustomKeyHome(this, on);
@@ -1502,7 +1736,7 @@ public class HomeActivity extends Activity {
                 })
                 .setNegativeButton("닫기", null).show();
         } else if ("androidauto".equals(action)) {
-            openProjectionScreen("aa");   // 순정 Android Auto 화면 바로(폰 프로젝션 설정 아님)
+            openProjectionScreen(projectionKind());   // 순정 Android Auto / CarPlay 화면 바로(폰 프로젝션 설정 아님)
         } else if ("climate-sheet".equals(action)) {
             ClimateSheetService.open(this);   // test66 시트·공조 팝업(하단 가운데에서 위로 쓸기)
         } else if ("save-log".equals(action)) {
@@ -1589,6 +1823,10 @@ public class HomeActivity extends Activity {
                 return StockApps.openPlayer(this, "usb");
             case "source-nature":
                 return open(StockApps.NATURE) || open(StockApps.MEDIA);
+            case "source-melon":
+                return StockApps.openPlayer(this, "melon");
+            case "source-genie":
+                return StockApps.openPlayer(this, "genie");
             case "nemesis":
                 return open(new Intent(Intent.ACTION_MAIN)
                     .setClassName("com.nemesis.manager", "com.nemesis.manager.MainActivity"));
@@ -1642,6 +1880,29 @@ public class HomeActivity extends Activity {
         openProjectionScreen(which);
     }
 
+    /** 지금 연결된(없으면 마지막으로 연결했던) 폰 프로젝션: CarPlay 면 "carplay", 아니면 "aa". */
+    private String projectionKind() {
+        SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
+        String pkg = prefs.getString("package", "");
+        if (pkg.isEmpty()) pkg = prefs.getString("last", "");
+        return "com.daudio.app.dipo".equals(pkg) ? "carplay" : "aa";
+    }
+
+    private String lastProjectionScript = "";
+    private void syncProjection() {
+        if (!pageReady) return;
+        String script = "window.K8Home && window.K8Home.projectionChanged && window.K8Home.projectionChanged('" + projectionKind() + "')";
+        if (script.equals(lastProjectionScript)) return;
+        lastProjectionScript = script;
+        web.evaluateJavascript(script, null);
+    }
+
+    // PopupGuardService(같은 프로세스)가 연결 방송을 받아 저장하면 타일을 바로 바꾼다.
+    private final SharedPreferences.OnSharedPreferenceChangeListener projectionListener =
+        new SharedPreferences.OnSharedPreferenceChangeListener() {
+            @Override public void onSharedPreferenceChanged(SharedPreferences prefs, String key) { syncProjection(); }
+        };
+
     /** "aa" / "carplay" through the system-uid helper; the stock projection settings when the helper is missing. */
     private void openProjectionScreen(final String which) {
         new Thread(new Runnable() {
@@ -1661,16 +1922,19 @@ public class HomeActivity extends Activity {
     }
 
     private boolean openNavigation(boolean withBar) {
-        if (!open(StockNavigation.MAP)) {
-            toast("이 기기에서 순정 내비게이션을 열 수 없습니다.");
-            return false;
-        }
+        boolean barStarted = false;
         if (withBar && ThemePrefs.navBar(this)) {
             try {
                 startService(new Intent(this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
+                barStarted = true;
             } catch (RuntimeException e) {
                 toast("하단바를 시작할 수 없습니다. 순정 하단줄을 사용합니다.");
             }
+        }
+        if (!open(StockNavigation.MAP)) {
+            if (barStarted) stopService(new Intent(this, NavBarService.class));
+            toast("이 기기에서 순정 내비게이션을 열 수 없습니다.");
+            return false;
         }
         return true;
     }
@@ -1888,14 +2152,46 @@ public class HomeActivity extends Activity {
         }
     }
 
+    private void changeMediaSource(final String source, final boolean fallback) {
+        mediaWork.submit("source", new Runnable() {
+            @Override public void run() {
+                if (!StockRadio.changeSource(HomeActivity.this, source) && fallback) {
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            if (activityResumed && !isFinishing() && !isDestroyed()) handleAction("source-" + source);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
     private void sendMediaKey(int key) {
-        if (transport.send(media.source, key)) {
-            MediaKeys.cancelStockPopup(this);
-            if ("nature".equals(media.source)) StockRadio.requestMediaRefresh(this);
-        } else if (!MediaKeys.dispatch(this, key)) {
-            toast("이 기기에서 미디어 키를 전달할 수 없습니다.");
+        transport.play(media.source, key);
+        if (StockMedia.isStreaming(media.source)) {
+            // 멜론·지니: 누른 상태를 바로 Java 쪽에도 반영(다음 시간 방송이 옛 상태로 되돌리지 않게)하고,
+            // 0.7초 뒤 순정에 위젯 전체를 다시 달라고 해 실제 playstate 로 맞춘다(test98).
+            StockMedia hinted = media.withPlayHint();
+            if (hinted != media) {
+                media = hinted;
+                uiHandler.removeCallbacks(syncMediaSoon);
+                uiHandler.postDelayed(syncMediaSoon, 40);
+            }
+            uiHandler.removeCallbacks(requestStreamWidget);
+            uiHandler.postDelayed(requestStreamWidget, 700);
         }
     }
+
+    private final Runnable requestStreamWidget = new Runnable() {
+        @Override public void run() {
+            if (!StockMedia.isStreaming(media.source)) return;
+            // sendBroadcast 는 ActivityManager 바인더 호출: UI 스레드 밖에서(검수 test98)
+            final Context app = getApplicationContext();
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() { app.sendBroadcast(new Intent(StockMedia.REQUEST)); }
+            });
+        }
+    };
 
     private boolean open(ComponentName component) {
         return StockApps.open(this, component);
@@ -1977,7 +2273,7 @@ public class HomeActivity extends Activity {
         }
         if (code == MediaKeys.WHEEL_PREVIOUS || code == MediaKeys.WHEEL_NEXT || code == MediaKeys.WHEEL_PLAY_PAUSE) {
             // 곡 넘기기 키면 순정 팝업이 1~1.5초 뒤 뜬다: 지금부터 닫기 창을 연다.
-            if (code != MediaKeys.WHEEL_PLAY_PAUSE && event.getAction() == KeyEvent.ACTION_DOWN) MediaKeys.cancelStockPopup(this);
+            if (code != MediaKeys.WHEEL_PLAY_PAUSE && event.getAction() == KeyEvent.ACTION_DOWN) MediaKeys.cancelStockPopup(this, media.source);
             return false;
         }
         // test64: 차 물리 버튼(MAP·NAV·SETUP·공조 등)도 같은 이유로 WebView 가 "처리함"을 돌려줘 순정이 무시했다(테스터 제보).

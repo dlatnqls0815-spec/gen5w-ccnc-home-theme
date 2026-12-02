@@ -96,6 +96,11 @@ img { -webkit-user-drag: none; user-select: none; }
   display: flex; align-items: center; justify-content: center;
 }
 .bb-media-play img.bb-cover { display: block; position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+/* 표지 찾는 중(2026-11-30): 기본 그림 대신 회색 칸. 이 창은 하드웨어 가속이 없어 움직이는 띠는 CPU 로 매 프레임 다시 그리므로 정지 표시. */
+.bb-media-play.is-loading { background: #262c33; }
+.bb-media-play.is-loading .bb-media-default { visibility: hidden; }
+.bb-media-play.is-loading img.bb-cover { visibility: hidden; }
+.bb-skel-line { display: inline-block; vertical-align: middle; height: .76em; max-width: 100%; border-radius: 4px; background: #262c33; font-style: normal; pointer-events: none; }
 /* 기본 앨범 그림. 재생/정지 아이콘은 쓰지 않는다. */
 .bb-media-default {
   width: 46px; height: 46px; fill: none; stroke: #cfcdc9; stroke-width: 2.4;
@@ -126,6 +131,38 @@ img { -webkit-user-drag: none; user-select: none; }
 #bb-home-btn { left: 157px; }
 #bb-menu-btn { left: 309px; }
 .bb-center { left: 526px; width: 902px; }
+/* 좌표 찍기(지도 누름) 단추: ccNC 처럼 하단바 가운데에. 첫 단추(목적지 설정)는 청록. 자리는 JS 가 px 로 정한다(Chrome 30). */
+.bb-pick { position: absolute; left: 526px; top: 10px; width: 862px; height: 68px; }
+.bb-pick[hidden] { display: none; }
+.bb-pick-btn { position: absolute; top: 0; height: 68px; border-radius: 999px; background: #525150; color: #f4f2ef;
+  font-family: devicedefault, sans-serif; font-size: 29px; font-weight: 400; white-space: nowrap; padding: 0; }
+.bb-pick-btn.is-main { background: #1e8a79; }
+.bb-pick-btn:active { background: #6a6968; }
+.bb-pick-btn.is-main:active { background: #26a08d; }
+body.is-picking .bb-center { visibility: hidden; pointer-events: none; }
+body.is-picking .bb-center.bb-xfade-out { visibility: visible; }
+/* 가운데 알약(#bb-idle-pill ↔ #bb-route-pill)과 좌표 찍기 줄(#bb-pick ↔ .bb-center) 0.15초 교차 페이드.
+   transform/opacity 만 쓰고 끝나면 클래스를 떼어 정지 상태 레이아웃·좌표·글자 선명도를 유지한다. */
+.bottom-bar .bb-xfade {
+  -webkit-transition: opacity .15s ease-out, -webkit-transform .15s ease-out;
+  transition: opacity .15s ease-out, transform .15s ease-out;
+  -webkit-transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0);
+}
+.bottom-bar .bb-xfade-in-from {
+  opacity: 0;
+  -webkit-transform: translate3d(0, 3px, 0);
+  transform: translate3d(0, 3px, 0);
+}
+/* 페이드 도중엔 들어오는 쪽·나가는 쪽 모두 누를 수 없다(아직 투명한 단추가 눌리지 않게, 검수 2026-11-30) */
+.bottom-bar .bb-xfade-entering, .bottom-bar .bb-xfade-entering *,
+.bottom-bar .bb-xfade-out * { pointer-events: none !important; }
+.bottom-bar .bb-xfade-out {
+  opacity: 0;
+  -webkit-transform: translate3d(0, -3px, 0);
+  transform: translate3d(0, -3px, 0);
+  pointer-events: none;
+}
 .bb-pill { position: absolute; left: 0; top: 10px; }
 .bb-route-cancel { display: block; }
 .bb-route-cancel .bb-icon { margin: 0 auto; }
@@ -265,6 +302,12 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     </div>
   </div>
 
+  <div class="bb-pick" id="bb-pick" hidden>
+    <button type="button" class="bb-pick-btn is-main" data-pick="1">목적지 설정</button>
+    <button type="button" class="bb-pick-btn" data-pick="2">경유지 추가</button>
+    <button type="button" class="bb-pick-btn" data-pick="3">위치 저장</button>
+    <button type="button" class="bb-pick-btn" data-pick="4">주변 검색</button>
+  </div>
   <div class="bb-media-zone" id="bb-media-zone">
     <span class="bb-media-progress" id="bb-media-progress"><i id="bb-media-progress-fill"></i></span>
     <button type="button" class="bb-media-play" id="bb-media-btn" aria-label="미디어 화면 열기">
@@ -292,9 +335,21 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     if (!el) return;
     if (on) el.setAttribute('hidden', ''); else el.removeAttribute('hidden');
   }
-  function send(action) {
-    if (window.K8NavBar) window.K8NavBar.action(action);
+  var lastActionAt = Object.create(null), lastActionName = '';
+  function allowAction(action) {
+    var now = Date.now();
+    // 바로 앞과 같은 동작을 250ms 안에 또 누를 때만 막는다(USB→BT→USB 처럼 중간에 다른 걸 누른 마지막 선택은 반영, 검수 test97)
+    if (action === lastActionName && now - (lastActionAt[action] || 0) < 250) return false;
+    lastActionAt[action] = now;
+    lastActionName = action;
+    return true;
   }
+  function send(action) {
+    if (window.K8NavBar && allowAction(action)) window.K8NavBar.action(action);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.bb-pick-btn'), function (btn) {
+    btn.addEventListener('click', function () { send('pick' + btn.getAttribute('data-pick')); });
+  });
   document.getElementById('bb-back-btn').addEventListener('click', function () { send('back'); });
   document.getElementById('bb-home-btn').addEventListener('click', function () { send('home'); });
   document.getElementById('bb-menu-btn').addEventListener('click', function () { send('menu'); });
@@ -336,7 +391,68 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   // 남은 시간과 도착 시각이 5초마다 번갈아 바뀌어도 구분선·깃발·목적지가 움직이지 않게, 둘 중 넓은 쪽 너비로 시간 칸을 잡는다.
   // 단, 5초 교대만 일어날 때는 이미 잰 timeSlot 을 그대로 써서 불필요한 리플로우·마키 재스캔을 없앤다.
   var timeSlot = 0, timeMeasure = null, lastTimeSlotKey = '';
+  var routeActive = false, pickingActive = false;
+  var XFADE_MS = 180; // CSS 0.15s 전환 + 여유 30ms(느린 차 CPU·bar_guard 300ms 측정 전 종료)
+  var pillFade = { timer: 0 };
+  var pickFade = { timer: 0 };
+  function clearFadeClasses(el) {
+    if (!el) return;
+    el.classList.remove('bb-xfade');
+    el.classList.remove('bb-xfade-in-from');
+    el.classList.remove('bb-xfade-out');
+    el.classList.remove('bb-xfade-entering');
+  }
+  function cancelFade(slot) {
+    if (!slot.timer) return;
+    window.clearTimeout(slot.timer);
+    slot.timer = 0;
+  }
+  function finishFade(slot, hideEl, showEl, onDone) {
+    cancelFade(slot);
+    clearFadeClasses(hideEl);
+    clearFadeClasses(showEl);
+    if (onDone) onDone();
+  }
+  function startCrossFade(slot, hideEl, showEl, prepareShow, commitState, onDone) {
+    var reversing = !!slot.timer;
+    cancelFade(slot);
+    if (reversing) {
+      if (prepareShow) prepareShow(true);
+      if (commitState) commitState();
+      showEl.classList.add('bb-xfade');
+      showEl.classList.add('bb-xfade-entering');
+      showEl.classList.remove('bb-xfade-in-from');
+      showEl.classList.remove('bb-xfade-out');
+      hideEl.classList.remove('bb-xfade-entering');
+      hideEl.classList.add('bb-xfade');
+      hideEl.classList.remove('bb-xfade-in-from');
+      hideEl.classList.add('bb-xfade-out');
+    } else {
+      clearFadeClasses(showEl);
+      clearFadeClasses(hideEl);
+      showEl.classList.add('bb-xfade-in-from');
+      if (prepareShow) prepareShow(false);
+      // Chrome 30: hidden 해제 또는 visibility 복귀 직후 시작 상태(opacity:0, translate3d)를 확정.
+      void showEl.offsetWidth;
+      void hideEl.offsetWidth;
+      if (commitState) commitState();
+      showEl.classList.add('bb-xfade');
+      showEl.classList.add('bb-xfade-entering');
+      showEl.classList.remove('bb-xfade-in-from');
+      hideEl.classList.add('bb-xfade');
+      hideEl.classList.add('bb-xfade-out');
+    }
+    slot.timer = window.setTimeout(function () {
+      finishFade(slot, hideEl, showEl, onDone);
+    }, XFADE_MS);
+  }
   function measureTimeSlot(force) {
+    var pill = document.getElementById('bb-route-pill');
+    if (!routeActive || !pill || pill.hidden) {
+      timeSlot = 0;
+      lastTimeSlotKey = '';
+      return false;
+    }
     var key = currentRemain + '|' + currentArrival;
     if (!force && timeSlot > 0 && key === lastTimeSlotKey) return false;
     lastTimeSlotKey = key;
@@ -412,6 +528,8 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     bar.style.transform = scale;
     var keys = bar.querySelector('.bb-nav-keys'), center = bar.querySelector('.bb-center');
     keys.style.top = center.style.top = off + 'px';
+    var pick = document.getElementById('bb-pick');
+    if (pick) pick.style.top = (off + 10) + 'px';
     var zone = document.getElementById('bb-media-zone');
     zone.style.height = h + 'px';
     document.getElementById('bb-media-btn').style.height = h + 'px';
@@ -429,6 +547,8 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   }
   // 알약 안 항목을 실제 너비로 같은 간격에 놓는다. 시간 칸은 남은 시간·도착 시각 중 넓은 쪽 너비로 고정.
   function layoutRoute() {
+    var pill = document.getElementById('bb-route-pill');
+    if (!routeActive || !pill || pill.hidden) return;
     var GAP = 34, ICON_GAP = 14, x = 0;
     var place = function (el, w) { if (!el || el.hidden || el.getAttribute('hidden') !== null) return; el.style.left = Math.round(x) + 'px'; x = Math.round(x + w + GAP); };
     var dist = document.getElementById('bb-distance-metric'), time = document.getElementById('bb-time-metric');
@@ -470,6 +590,7 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     ignoreClickUntil = Date.now() + 400;
     if (event && event.preventDefault) event.preventDefault();
     send(dx < 0 ? 'next' : 'previous');
+    beginNavTrackSwitch();
   }
   mediaZone.addEventListener('touchstart', function (event) {
     startSwipe(event.touches.length === 1 ? event.touches[0] : null);
@@ -514,13 +635,102 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   }, true);
 
   var songPlaying = false, songKnown = false;
+  var lastNavTitle = '', lastNavArtist = '';
+  var navMetaWaitKey = '', navMetaWaitUntil = 0, navMetaWaitTimer = 0;
+  var navSwitchUntil = 0, navSwitchFromKey = '', navSwitchTimer = 0;
+  var NAV_PLACEHOLDERS = {
+    '미디어 정보 대기': 1, '타이틀 정보 없음': 1, '재생 중인 미디어 없음': 1,
+    '블루투스 오디오': 1, 'USB 음악': 1, '멜론': 1, '지니 뮤직': 1, 'CarPlay': 1, 'Android Auto': 1
+  };
+  function isNavPlaceholderTitle(t, a) {
+    if (!t) return true;
+    if (t === '미디어 정보 대기' || t === '타이틀 정보 없음' || t === '재생 중인 미디어 없음') return true;
+    return !a && !!NAV_PLACEHOLDERS[t];
+  }
+  function isNavTrackLike(t) {
+    return !(t && (/^(FM|AM)\s/.test(t) || t === '자연의 소리'));
+  }
+  function syncNavMetaWait() {
+    var shouldWait = ((!!lastNavTitle && isNavPlaceholderTitle(lastNavTitle, lastNavArtist)) || (!lastNavTitle && songPlaying))
+      && isNavTrackLike(lastNavTitle);
+    if (!shouldWait) {
+      navMetaWaitKey = '';
+      navMetaWaitUntil = 0;
+      if (navMetaWaitTimer) { window.clearTimeout(navMetaWaitTimer); navMetaWaitTimer = 0; }
+      return;
+    }
+    var key = (lastNavTitle || '') + '|' + (songPlaying ? '1' : '0');
+    if (key !== navMetaWaitKey) {
+      navMetaWaitKey = key;
+      navMetaWaitUntil = Date.now() + 10000;
+      if (navMetaWaitTimer) window.clearTimeout(navMetaWaitTimer);
+      navMetaWaitTimer = window.setTimeout(function () {
+        navMetaWaitTimer = 0;
+        navMetaWaitUntil = 0;
+        renderNavMediaDisplay();
+      }, 10050);
+    }
+  }
+  function beginNavTrackSwitch() {
+    if (!songKnown && !songPlaying) return;
+    if (!isNavTrackLike(lastNavTitle)) return;
+    navSwitchFromKey = (lastNavTitle || '') + '\n' + (lastNavArtist || '');
+    navSwitchUntil = Date.now() + 2600;
+    if (navSwitchTimer) window.clearTimeout(navSwitchTimer);
+    navSwitchTimer = window.setTimeout(function () {
+      navSwitchTimer = 0;
+      navSwitchUntil = 0;
+      renderNavMediaDisplay();
+    }, 2650);
+    renderNavMediaDisplay();
+  }
+  function navMetaLoading() {
+    var now = Date.now();
+    if (navSwitchUntil > now) return true;
+    if (!lastNavTitle && !songPlaying) return false;
+    if (!isNavPlaceholderTitle(lastNavTitle, lastNavArtist)) return false;
+    syncNavMetaWait();
+    return navMetaWaitUntil > now;
+  }
   var cover = document.getElementById('bb-media-cover');
   var progressFill = document.getElementById('bb-media-progress-fill');
   var mediaPos = 0, mediaDur = 0, progressTimer = 0;
   // 앨범 그림이 있으면 그림, 없으면 기본 그림. 재생/정지 아이콘은 그리지 않는다.
+  var coverSearching = false, loadingShown = false, requestedCoverUri = '';
   function refreshCover() {
     var hasCover = !cover.hidden;
     setHidden(document.getElementById('bb-media-default'), hasCover);
+    // 디코딩 중(requestedCoverUri 있음)과 곡 전환·메타 대기 중에도 회색 칸을 유지해 기본 아이콘 깜빡임을 막는다.
+    var loading = navMetaLoading() || ((coverSearching || !!requestedCoverUri) && !hasCover && songKnown);
+    if (loading !== loadingShown) {
+      loadingShown = loading;
+      document.getElementById('bb-media-btn').classList.toggle('is-loading', loading);
+    }
+  }
+  function renderNavMediaDisplay() {
+    var off = document.getElementById('bb-media-off');
+    var meta = document.getElementById('bb-media-meta');
+    var titleEl = document.getElementById('bb-media-title');
+    var subEl = document.getElementById('bb-media-sub');
+    var loading = navMetaLoading();
+    refreshCover();
+    if (loading) {
+      off.hidden = true;
+      meta.hidden = false;
+      var tSkel = '<i class="bb-skel-line" style="width:68%"></i>';
+      var sSkel = '<i class="bb-skel-line" style="width:46%"></i>';
+      if (titleEl.innerHTML !== tSkel) titleEl.innerHTML = tSkel;
+      if (subEl.innerHTML !== sSkel) subEl.innerHTML = sSkel;
+    } else if (lastNavTitle) {
+      off.hidden = true;
+      meta.hidden = false;
+      if (titleEl.querySelector('.bb-skel-line') || titleEl.textContent !== lastNavTitle) titleEl.textContent = lastNavTitle;
+      if (subEl.querySelector('.bb-skel-line') || subEl.textContent !== lastNavArtist) subEl.textContent = lastNavArtist;
+    } else {
+      off.hidden = false;
+      meta.hidden = true;
+      off.textContent = songPlaying ? '재생 중' : 'Media Off';
+    }
   }
   function setProgress() {
     if (!progressFill) return;
@@ -532,15 +742,34 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     mediaPos = Math.min(mediaDur, mediaPos + 1000);
     setProgress();
   }
-  cover.onload = function () { cover.hidden = false; refreshCover(); };
-  cover.onerror = function () { cover.hidden = true; refreshCover(); };
+  // 빠른 넘김 중 지연된 onload가 빈 src 이미지를 다시 보이게 만드는 경쟁 조건을 requestedCoverUri로 차단.
+  cover.onload = function () {
+    if (!requestedCoverUri || cover.getAttribute('src') !== requestedCoverUri) return;
+    requestedCoverUri = '';
+    cover.hidden = false;
+    refreshCover();
+  };
+  // 못 읽은 그림은 src 도 지운다: 남겨 두면 다시 붙을 때 같은 표지가 와도 다시 읽지 않았다(2026-11-30).
+  cover.onerror = function () {
+    requestedCoverUri = '';
+    cover.hidden = true;
+    cover.removeAttribute('src');
+    refreshCover();
+  };
 
   window.K8NavBarView = {
     media: function (title, artist, playing, position, duration) {
-      var name = title || '';
-      var off = document.getElementById('bb-media-off');
-      var meta = document.getElementById('bb-media-meta');
-      songKnown = !!name;
+      var name = title ? String(title) : '';
+      var art = artist ? String(artist) : '';
+      var curKey = name + '\n' + art;
+      if (navSwitchUntil && curKey !== navSwitchFromKey && !isNavPlaceholderTitle(name, art)) {
+        navSwitchUntil = 0;
+        navSwitchFromKey = '';
+        if (navSwitchTimer) { window.clearTimeout(navSwitchTimer); navSwitchTimer = 0; }
+      }
+      lastNavTitle = name;
+      lastNavArtist = art;
+      songKnown = !!(name && !isNavPlaceholderTitle(name, art));
       songPlaying = playing === true;
       if (!name) {
         mediaPos = 0;
@@ -551,23 +780,83 @@ button.bb-idle { padding: 0; white-space: nowrap; }
       }
       setProgress();
       if (!progressTimer) progressTimer = window.setInterval(tickProgress, 1000);
-      refreshCover();
       document.getElementById('bb-media-btn').setAttribute('aria-label', '미디어 화면 열기');
-      if (name) {
-        off.hidden = true;
-        meta.hidden = false;
-        document.getElementById('bb-media-title').textContent = name;
-        document.getElementById('bb-media-sub').textContent = artist || '';
+      syncNavMetaWait();
+      renderNavMediaDisplay();
+    },
+    coverSearching: function (on) {
+      on = on === true;
+      if (coverSearching === on) return;
+      coverSearching = on;
+      refreshCover();
+    },
+    // 좌표 찍기 단추: mask 는 '1011'(목적지 설정·경유지 추가·위치 저장·주변 검색 중 나온 것), '' 이면 원래 하단바.
+    pickMode: function (mask) {
+      var row = document.getElementById('bb-pick');
+      var center = document.querySelector('.bb-center');
+      var buttons = row.querySelectorAll('.bb-pick-btn');
+      var shown = [];
+      for (var i = 0; i < buttons.length; i++) {
+        if (mask && mask.charAt(i) === '1') shown.push(buttons[i]);
+      }
+      var picking = shown.length > 0;
+      var changed = picking !== pickingActive;
+      var applyButtons = function () {
+        for (var k = 0; k < buttons.length; k++) {
+          setHidden(buttons[k], !(mask && mask.charAt(k) === '1'));
+        }
+        if (picking) {
+          var gap = 12, width = Math.floor((862 - gap * (shown.length - 1)) / shown.length);
+          for (var j = 0; j < shown.length; j++) {
+            shown[j].style.left = (j * (width + gap)) + 'px';
+            shown[j].style.width = width + 'px';
+          }
+        }
+      };
+      if (!changed) {
+        if (picking) {
+          applyButtons();
+          if (!pickFade.timer) {
+            setHidden(row, false);
+            document.body.classList.add('is-picking');
+          }
+        } else if (!pickFade.timer) {
+          applyButtons();
+          setHidden(row, true);
+          document.body.classList.remove('is-picking');
+        }
+        return;
+      }
+      pickingActive = picking;
+      if (picking) {
+        applyButtons();
+        startCrossFade(pickFade, center, row, function () {
+          setHidden(row, false);
+        }, function () {
+          document.body.classList.add('is-picking');
+        }, null);
       } else {
-        off.hidden = false;
-        meta.hidden = true;
-        off.textContent = playing ? '재생 중' : 'Media Off';
+        startCrossFade(pickFade, row, center, function () {
+          document.body.classList.remove('is-picking');
+        }, null, function () {
+          setHidden(row, true);
+          for (var k = 0; k < buttons.length; k++) setHidden(buttons[k], true);
+        });
       }
     },
     cover: function (uri) {
       if (uri && /^data:image\/jpeg;base64,/.test(uri)) {
-        if (cover.getAttribute('src') !== uri) cover.src = uri;
+        if (cover.getAttribute('src') === uri && cover.complete && cover.naturalWidth > 0) {
+          requestedCoverUri = '';
+          cover.hidden = false;
+          refreshCover();
+        } else {
+          requestedCoverUri = uri;
+          if (cover.getAttribute('src') !== uri) cover.src = uri;
+          refreshCover();
+        }
       } else {
+        requestedCoverUri = '';
         cover.hidden = true;
         cover.removeAttribute('src');
         refreshCover();
@@ -578,32 +867,76 @@ button.bb-idle { padding: 0; white-space: nowrap; }
       var route = document.getElementById('bb-route-pill');
       // D-map_main.png: without a route the pill shows the current location, like "서울 서초구 부근".
       document.getElementById('bb-idle-label').textContent = road || '목적지 검색';
-      if (!dest && !guidanceActive) {
+      var nextActive = !!(dest || guidanceActive);
+      var changed = nextActive !== routeActive;
+      var centerHidden = pickingActive && !pickFade.timer;
+      if (!nextActive) {
+        routeActive = false;
         arrivalMode = true;
         currentRemain = currentArrival = '';
         syncTimeToggle(true);
-        route.hidden = true;
-        idle.hidden = false;
+        if (!changed) {
+          if (!pillFade.timer) {
+            setHidden(route, true);
+            setHidden(idle, false);
+          }
+          return;
+        }
+        if (centerHidden) {
+          finishFade(pillFade, route, idle, function () {
+            setHidden(route, true);
+            setHidden(idle, false);
+          });
+          return;
+        }
+        startCrossFade(pillFade, route, idle, function () {
+          setHidden(idle, false);
+        }, null, function () {
+          setHidden(route, true);
+        });
         return;
       }
-      idle.hidden = true;
-      route.hidden = false;
-      var parts = String(dist || '').match(/^([0-9][0-9.,]*)\s*(km|m|mi)$/i);
-      document.getElementById('bb-route-dist').textContent = parts ? parts[1] : '';
-      document.getElementById('bb-route-unit').textContent = parts ? parts[2] : '';
-      unitClass(document.getElementById('bb-route-unit'), parts ? parts[2] : '');
-      currentRemain = remain || '';
-      currentArrival = arrival || '';
-      document.getElementById('bb-distance-metric').hidden = !parts;
-      // 목적지가 없으면 깃발·목적지·구분선을 모두 숨겨 빈 칸이 남지 않게 한다.
-      var hasDest = !!(dest && String(dest).trim());
-      document.getElementById('bb-route-divider').hidden = !hasDest;
-      setHidden(document.getElementById('bb-route-flag'), !hasDest);
-      document.getElementById('bb-dest-info').hidden = !hasDest;
-      renderTime();
-      syncTimeToggle(false);
-      document.getElementById('bb-dest-text').textContent = hasDest ? dest : '';
-      layoutRoute();
+      routeActive = true;
+      var fillRoute = function () {
+        var parts = String(dist || '').match(/^([0-9][0-9.,]*)\s*(km|m|mi)$/i);
+        document.getElementById('bb-route-dist').textContent = parts ? parts[1] : '';
+        document.getElementById('bb-route-unit').textContent = parts ? parts[2] : '';
+        unitClass(document.getElementById('bb-route-unit'), parts ? parts[2] : '');
+        currentRemain = remain || '';
+        currentArrival = arrival || '';
+        document.getElementById('bb-distance-metric').hidden = !parts;
+        // 목적지가 없으면 깃발·목적지·구분선을 모두 숨겨 빈 칸이 남지 않게 한다.
+        var hasDest = !!(dest && String(dest).trim());
+        document.getElementById('bb-route-divider').hidden = !hasDest;
+        setHidden(document.getElementById('bb-route-flag'), !hasDest);
+        document.getElementById('bb-dest-info').hidden = !hasDest;
+        renderTime();
+        syncTimeToggle(false);
+        document.getElementById('bb-dest-text').textContent = hasDest ? dest : '';
+        layoutRoute();
+      };
+      if (!changed) {
+        if (!pillFade.timer) {
+          setHidden(idle, true);
+          setHidden(route, false);
+        }
+        fillRoute();
+        return;
+      }
+      if (centerHidden) {
+        finishFade(pillFade, idle, route, function () {
+          setHidden(idle, true);
+          setHidden(route, false);
+        });
+        fillRoute();
+        return;
+      }
+      startCrossFade(pillFade, idle, route, function () {
+        setHidden(route, false);
+        fillRoute();
+      }, null, function () {
+        setHidden(idle, true);
+      });
     }
   };
 </script>

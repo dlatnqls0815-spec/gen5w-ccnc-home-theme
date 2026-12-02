@@ -187,14 +187,29 @@ final class StockNavigation {
     }
 
     @SuppressWarnings("deprecation")
+    private static final Object FOREGROUND_LOCK = new Object();
+    private static ComponentName foregroundCached;
+    private static long foregroundAt;
+
+    /** 맨 앞 활동. 하단바 폴링 한 번에 3~4번 불려(0.4초마다, 실차 메인 스레드 7%) 0.12초 안의 결과는 다시 쓴다. */
     static ComponentName foreground(Context context) {
+        long now = SystemClock.uptimeMillis();
+        synchronized (FOREGROUND_LOCK) {
+            if (foregroundAt != 0 && now - foregroundAt < 120) return foregroundCached;
+        }
         ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         if (manager == null) return null;
+        ComponentName top;
         try {
             List<ActivityManager.RunningTaskInfo> tasks = manager.getRunningTasks(1);
-            return tasks.isEmpty() ? null : tasks.get(0).topActivity;
+            top = tasks.isEmpty() ? null : tasks.get(0).topActivity;
         } catch (RuntimeException failure) {
             return null;
         }
+        synchronized (FOREGROUND_LOCK) {
+            foregroundCached = top;
+            foregroundAt = now;
+        }
+        return top;
     }
 }

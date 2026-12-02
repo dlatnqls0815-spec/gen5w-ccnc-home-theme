@@ -53,6 +53,14 @@ public final class CornerService extends Service {
     private boolean keysReady, mediaReady, attached, running, rearView;
     // Elapsed-time marks; 0 = not shown. A missed close broadcast expires after the limit below.
     private long keyboardAt, voiceAt, navBarRetryAt;
+    // 하단바 재시작 간격: 3초 → 0.8초(2026-12-01). 음성 인식이 끝나거나 순정이 지도·길안내 시작을 알리면 기다리지 않고 바로 본다.
+    private static final long NAV_BAR_RETRY_MS = 800;
+    private StockRoute route;
+    private final StockRoute.Listener routeListener = new StockRoute.Listener() {
+        @Override public void routeChanged(boolean guidanceStarted) {
+            if (guidanceStarted) checkNavBarSoon();
+        }
+    };
     private static final long INPUT_LIMIT_MS = 120000;
     // Stock Korean keyboard and navi keyboard (split screen listens to the same), voice recognition.
     private static final String[] KEYBOARD_SHOW = {"com.android.inputmethod.Korean.action.showwindow", "com.mobis.intent.action.navi_keyboard_show"};
@@ -69,8 +77,11 @@ public final class CornerService extends Service {
         return false;
     }
     private StockMedia media = StockMedia.EMPTY;
-    private BluetoothCoverArt coverArt;
+    private MediaCoverController coverArt;
     private String coverImage = "";
+    private boolean coverSearching;
+    private boolean needWideBtCover = true;
+    private boolean needWideStreamCover = true;
 
     /** Starts or stops the service to match the setting. */
     static void sync(Context context) {
@@ -100,21 +111,52 @@ public final class CornerService extends Service {
             if (any(VOICE_START, action) || any(VOICE_END, action)) {
                 voiceAt = any(VOICE_START, action) ? android.os.SystemClock.elapsedRealtime() : 0;
                 if (voiceAt != 0) detach();
+                else checkNavBarSoon();   // 음성 명령으로 목적지를 고른 뒤 내비가 바로 앞에 온다
+                return;
+            }
+            if (NavBarService.NAVI_SCREEN_CHANGED.equals(action)) {
+                if (intent.getIntExtra("screen", -1) == 1) checkNavBarSoon();   // 순정 지도로 돌아옴
                 return;
             }
             StockMedia next = media.update(intent.getAction(), intent.getExtras());
             if (next == media) return;
             media = next;
-            coverArt.setTrack("bt".equals(media.source) ? media.title + "\n" + media.artist : "");
+            // 모서리 버튼이 꺼져 있거나 BT·스트리밍이 아니면 표지를 찾지 않는다
+            boolean isBt = "bt".equals(media.source);
+            boolean isStream = StockMedia.isStreaming(media.source);
+            if (mediaBox != null && (isBt || isStream)) {
+                long notBefore = 0;
+                if (!media.title.isEmpty() && !media.placeholderTitle) {
+                    if (isBt && needWideBtCover) {
+                        needWideBtCover = false;
+                        notBefore = System.currentTimeMillis() - 600000;
+                    } else if (isStream && needWideStreamCover) {
+                        needWideStreamCover = false;
+                        notBefore = System.currentTimeMillis() - 600000;
+                    }
+                }
+                coverArt.update(media, notBefore);
+            } else coverArt.clear();
             pushMedia();
         }
     };
+
+    /** 재시작 대기를 풀고 지금·0.25초·0.7초 뒤에 하단바가 필요한지 본다(내비가 앞에 오는 시점이 조금씩 달라서). */
+    private void checkNavBarSoon() {
+        if (!running) return;
+        navBarRetryAt = 0;
+        handler.removeCallbacks(poll);
+        handler.post(poll);
+        handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; handler.removeCallbacks(poll); handler.post(poll); } } }, 240);
+        handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; handler.removeCallbacks(poll); handler.post(poll); } } }, 690);
+    }
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (!running) return;
             boolean cornersOn = ThemePrefs.corners(CornerService.this);
             if (!cornersOn && !ThemePrefs.navBar(CornerService.this)) {
+                Log.i(TAG, "corners and nav bar off: stop watcher");
                 stopSelf();
                 return;
             }
@@ -122,9 +164,11 @@ public final class CornerService extends Service {
             // test65: ccNC 하단바는 테마에서 지도를 열 때만 켜져, MAP·NAV 버튼이나 공조 화면에서 내비로 돌아오면 없었다(실차).
             // 순정 지도가 앞인데 하단바가 꺼져 있으면 여기서 켠다(3초에 한 번까지).
             long nowMs = android.os.SystemClock.elapsedRealtime();
-            if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive
-                    && ThemePrefs.navBar(CornerService.this) && nowMs >= navBarRetryAt) {
-                navBarRetryAt = nowMs + 3000;
+            if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive && screenOn()
+                    && ThemePrefs.navBar(CornerService.this) && nowMs >= navBarRetryAt
+                    && nowMs >= NavBarService.suppressRestartUntil) {   // 일부러 끈 직후·붙이기 실패 반복이면 쉰다
+                navBarRetryAt = nowMs + NAV_BAR_RETRY_MS;
+                Log.i(TAG, "map in front without nav bar: start it");
                 try {
                     startService(new Intent(CornerService.this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
                 } catch (RuntimeException failure) {
@@ -141,9 +185,13 @@ public final class CornerService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
-        coverArt = new BluetoothCoverArt(new BluetoothCoverArt.Listener() {
+        coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
+                pushMedia();
+            }
+            @Override public void searching(boolean on) {
+                coverSearching = on;
                 pushMedia();
             }
         });
@@ -154,7 +202,11 @@ public final class CornerService extends Service {
         for (String[] list : new String[][] {KEYBOARD_SHOW, KEYBOARD_HIDE, VOICE_START, VOICE_END}) {
             for (String each : list) filter.addAction(each);
         }
+        filter.addAction(NavBarService.NAVI_SCREEN_CHANGED);
         registerReceiver(receiver, filter);
+        // 경로 방송 수신을 늘 유지한다: 테마 홈·하단바가 모두 꺼진 틈(음성 명령 중 등)에도 길안내 시작을 놓치지 않게(2026-12-01).
+        route = StockRoute.of(this);
+        route.startPassive(routeListener);
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         try {
             for (ResolveInfo info : getPackageManager().queryIntentActivities(home, 0)) {
@@ -162,14 +214,33 @@ public final class CornerService extends Service {
             }
         } catch (RuntimeException ignored) { }
         launchers.add(getPackageName());
-        keys = createWebView(true);
-        mediaBox = createWebView(false);
+        if (ThemePrefs.corners(this)) ensureViews();   // 모서리 버튼이 꺼져 있으면(하단바 감시만) 화면을 만들지 않는다(검수: 메모리)
+    }
+
+    private void ensureViews() {
+        if (keys == null) keys = createWebView(true);
+        if (mediaBox == null) mediaBox = createWebView(false);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!ThemePrefs.corners(this)) {
+        // 모서리 버튼이 꺼져 있어도 내비 하단바가 켜져 있으면 돈다: 음성 명령·순정 홈·MAP 버튼으로 연 내비에 하단바를 켜는 감시가
+        // 이 서비스다. 전엔 모서리 버튼(test65 부터 기본 꺼짐)만 보고 바로 꺼져 그 경로에서 하단바가 없었다(2026-11-30, Neon 검토).
+        if (!ThemePrefs.corners(this) && !ThemePrefs.navBar(this)) {
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (ThemePrefs.corners(this) && mediaBox == null) {   // 모서리 버튼을 켜면 그때 만들고 지금 곡 표지를 찾는다
+            ensureViews();
+            needWideBtCover = true;
+            needWideStreamCover = true;
+            if ("bt".equals(media.source) || StockMedia.isStreaming(media.source)) {
+                long notBefore = !media.title.isEmpty() && !media.placeholderTitle ? System.currentTimeMillis() - 600000 : 0;
+                if (notBefore > 0) {
+                    if ("bt".equals(media.source)) needWideBtCover = false;
+                    else needWideStreamCover = false;
+                }
+                coverArt.update(media, notBefore);
+            }
         }
         if (!running) {
             running = true;
@@ -204,6 +275,7 @@ public final class CornerService extends Service {
                 if (isKeys) keysReady = true;
                 else {
                     mediaReady = true;
+                    sentCover = null;   // 새 페이지: 표지도 다시 보낸다
                     pushMedia();
                 }
             }
@@ -216,6 +288,7 @@ public final class CornerService extends Service {
         @JavascriptInterface public void action(final String action) {
             handler.post(new Runnable() {
                 @Override public void run() {
+                    if ("cover-failed".equals(action)) { sentCover = null; return; }   // 다음 갱신 때 표지를 다시 보낸다
                     if (attached) handle(action);
                 }
             });
@@ -235,8 +308,10 @@ public final class CornerService extends Service {
 
     private void openTheme(boolean apps, boolean mediaPage) {
         try {
-            startActivity(new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(HomeActivity.EXTRA_OPEN_APPS, apps).putExtra(HomeActivity.EXTRA_OPEN_MEDIA, mediaPage));
+            Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(HomeActivity.EXTRA_OPEN_APPS, apps).putExtra(HomeActivity.EXTRA_OPEN_MEDIA, mediaPage);
+            startActivity(go, HomeActivity.homeTransitionOptions(this));
+            detach();
         } catch (RuntimeException failure) {
             Log.w(TAG, "Theme home unavailable", failure);
         }
@@ -311,11 +386,18 @@ public final class CornerService extends Service {
         }
     }
 
+    private String sentCover;   // 이 창에 마지막으로 보낸 표지(null = 아직 안 보냄)
+
     private void pushMedia() {
-        if (!mediaReady || mediaBox == null) return;
+        // 안 보이는 동안은 보내지 않는다: 붙을 때(attach) 다시 보낸다. 표지(약 30KB)는 바뀔 때만 보낸다(랙 검토 2026-11-30).
+        if (!attached || !mediaReady || mediaBox == null) return;
+        boolean hasCoverSrc = "bt".equals(media.source) || StockMedia.isStreaming(media.source);
+        String cover = hasCoverSrc && !media.title.isEmpty() ? coverImage : "";
+        String coverArg = cover.equals(sentCover) ? "null" : quote(cover);
+        sentCover = cover;
         mediaBox.evaluateJavascript("window.K8CornerView && window.K8CornerView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
-            + "," + quote("bt".equals(media.source) ? coverImage : "") + ")", null);
+            + "," + coverArg + "," + (coverSearching && hasCoverSrc && !media.title.isEmpty()) + ")", null);
     }
 
     @SuppressWarnings("deprecation")
@@ -328,6 +410,7 @@ public final class CornerService extends Service {
         running = false;
         handler.removeCallbacksAndMessages(null);
         unregisterReceiver(receiver);
+        if (route != null) route.stopPassive(routeListener);
         coverArt.close();
         detach();
         for (WebView view : new WebView[] { keys, mediaBox }) {

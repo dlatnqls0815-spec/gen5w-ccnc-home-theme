@@ -1,5 +1,399 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test107: 지도 좌표 선택·하단바 사라짐(도우미 동기 logcat -d 제거)·BT/멜론 앨범아트 복구·축약 TBT 버튼 좌상단 정렬 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋·main 배포)
+- ① **지도 좌표 선택 미전환 & 하단바 사라짐 근본 수정 (`KeyHelper.java`, `NavBarService.java`)**:
+  - 원인: `test106`에서 추가된 `KeyHelper.handleStreamCover()`가 단일 스레드 `server.accept()` 루프에서 동기적으로 `logcat -d -s MusicStreaming:D` + `waitFor()`를 200ms마다 실행해 accept 루프를 블로킹 → `NavBarService.queryNaviState()`(800ms 타임아웃) 연속 실패 → `naviMonitorTrusted()==false` → 지도 터치 시 구형 `startPickScan()` 실패 → `hideForStockPick()`으로 하단바가 18초씩 사라지고 좌표 선택 타일 미전환.
+  - 수정(`KeyHelper.java`): 동기 `logcat -d` 완전 제거 → `ExSL` 워처와 완전히 독립된 상주 데몬 워처(`k8home-stream-watch`, `logcat -b main -v time -s MusicStreaming:D`, 120초 유휴 자동 종료)로 분리. `handleStreamCover()`는 프로세스 실행 없이 메모리(`lastObservedStreamUrl`/`lastObservedStreamUrlWall` + `earliestMs` 필터)와 Glide 캐시 파일만 <1ms로 응답. `parseLogcatTime()` `ThreadLocal<SimpleDateFormat>` 캐싱.
+  - 수정(`NavBarService.java`): ExSL `"sub ..."`/`"route-sel"`은 2회 연속(`exslSubStreak >= 2`) 또는 `naviScreen`/`cachedMapView` 교차 일치 시에만 `detach("ExSL subscreen")`; `startPickScan()`의 일시 실패(`timeout`/`""`/`fail`/`no-ui`)에서 `hideForStockPick()`(18초 숨김) 제거(`notext`/`bad`만 폴백).
+- ② **블루투스·멜론/지니 앨범아트 복구 (`BluetoothCoverArt.java`, `HomeActivity.java`, `NavBarService.java`, `CornerService.java`, `StockMedia.java`, `MediaKeys.java`, `StreamingCoverArt.java`)**:
+  - BT: `needWideBtCover`/`needWideStreamCover` 분리 및 5초 만료 제거; `previousTrack.isEmpty()`(초기 진입·타 소스→BT 전환) 시 10분 광역 탐색(`INITIAL_WINDOW_MS`); `hasCompleteImage()`(JPEG EOI 256B·PNG IEND·WebP) + 2회 안정화 폴백 디코딩; 3.5초 이상 새 파일 없고 동일 가수일 때만 동일 앨범 BIP 핸들 재사용 허용; `StockMedia.ignoreBtPlaceholder` `artwork_index >= 0` 한정.
+  - 멜론/지니: `MediaKeys.queryStreamingCover()` `"rejected"` vs `"timeout"` 구분; `StreamingCoverArt` 타임아웃 1회 포기 제거 및 URL 다운로드 실패 시 `skipVersion` 즉시 차단 대신 최대 3회 백오프(`400ms→1000ms`) 재시도; `CornerService` `coverArt.update()` 스트리밍 누락 보완.
+- ③ **지도 상단 축약 TBT 카드 상태 `GuideButton` 좌측 상단 끝 정렬 (`NavBarService.java`)**:
+  - 축약 TBT 카드(`!guideExpanded`, `80m | 250m`): TBT 카드 좌측 상단 끝(`x=1310, y=14` / 분할 `x=764, y=14`) — 주황 화살표 및 우측 `250m` 가림 방지.
+  - 펼친 목록(`guideExpanded`, `요약 | 휴게소 | 전체`): 우측 상단 구석(`x=1856, y=14` / 분할 `x=1216, y=14`).
+- 검증: `legacy_clamp` 0건, `c30_check` 0곳, `bar_guard` 36화면 기준값 같음, `build.py` + `build_nemesis.py` 통과 (`deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test107-USB.zip`, sha256 `d0c5ecb0…550a438`).
+- 실차 확인(`nemesis install --update`, `versionCode=168`, `@k8home.keys` 활성):
+  - 축약 TBT 카드(`20m 시청.시의회 | 300m`) 좌측 상단 끝에 `GuideButton`(`⌜ ⌟`) 정확히 정렬, 겹침 0건.
+  - 지도 중앙 탭 → `navi state -> pick 1111` 즉시 전환(4버튼 표시), `<` 뒤로가기 → `helper back -> ok` → `navi state -> map` 정상 복귀, `bar hidden` 오발생 0건.
+  - 블루투스 곡 전환(`Candy Pink Magic Hole Flip Phone / 키키`) 시 앨범아트 정상 표시 확인(참고: 직전 트랙 `Midnight Fiction`은 `/mnt/bt_cover_art/0/` 파일이 0B `-rw-------`라 순정 BIP 미전송 상태).
+
+## 0.5.0-test105: 타일 모서리 네이티브 렌더링·사이드바 순정 비침 차단·지도 경로 상세 버튼 ccNC화 및 분할 대응 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
+- ① **테마 타일·홈 카드 모서리 네이티브 모양 렌더링 (`assets/index.html`)**:
+  - 원인: Chrome 30이 CSS `clip-path: polygon(... calc(100% - 2.1vw) ...)`을 무시해 90° 사각형으로 먼저 그린 뒤, JS `scheduleChamfers()`가 **350ms 지연** 후 강제 리플로우(`offsetWidth`/`offsetHeight`)를 일으켜 인라인 `webkitClipPath`로 자르는 구조였다.
+  - 수정: `clip-path`·`applyChamfers()`·`scheduleChamfers()`·`.tile-shade` 완전 제거. 좌상단 잘린 상단 아트(`drawPhoneCardCanvas()`, `paintTileCanvas()`)는 캔버스에서 5각형 경로 `(cut,0)→(w,0)→(w,h)→(0,h)→(0,cut)` + 1px `#464748` 테두리를 직접 그림(알파 투명, 숨긴 타일 어둠 덮개도 내부 칠). 하단 캡션(`.hcard-caption`, `.app-tile-caption`)은 45° 그라데이션(`-webkit-linear-gradient(135deg, ...)` / `linear-gradient(315deg, ...)`, `.legacy` px 고정 `19px/20.5px`)으로 우하단 삼각형을 첫 프레임부터 투명으로 비우고 `::before`/`::after` 직선 테두리(`right:27px`/`bottom:27px`)로 이어 `ccNC 다크배경`과 `5W 파란배경` 모두 Frame 0부터 즉시 완성.
+- ② **사이드바(분할화면·순정 분할 버튼) 순정 잠깐 노출 차단 (`NavBarService.java`)**:
+  - `onStartCommand(OPENED_MAP)`·`attach()` 즉시 `setStockHandleHidden(true)` 큐잉.
+  - `syncStockButtons`·`changeSplitScreen(true)`에서 `removeBtnOffScreen(NAVI_SCREEN)` → `requestSplitButton(false)` 순서로 정정하고, 지도 위 분할 닫기 시 `requestSplitButton(true)` 선호출 제거(내비 완전 이탈 시에만 복원).
+  - 분할 열기 시 `openOurSplitFirst()` 후 `45ms` 유예 뒤 `changeSplitScreen(true)` 요청(`K8HomeSplitPanel` 첫 프레임 커밋 보장), `onChangeOnOff(true)` `+80ms/+220ms` 재억제, `prewarmSplitPanel()` `2500ms→500ms` 단축, 분할 닫기 유예 `140ms→220ms`(안전 `520ms`).
+- ③ **지도 경로 상세검색(`GuideButton`) ccNC 디자인·고정 배치(방식 A)·분할화면 대응 (`GuideButton.java`, `NavBarService.java`, `KeyHelper.java`, `MediaKeys.java`)**:
+  - `GuideButton`: `<≡` → 순정 ccNC(`ccNC_D-map_guidance.png` ① / `ccNC_D-map_guideinfo.png`) 스타일 라운드 사각형 + 확장(`⌜ ⌟`)/축소(`⌟ ⌜`) 코너 화살표.
+  - 위치 점프 제거: 접힘/펼침 클릭으로 좌표가 튀던 버그 제거. 전체화면(`1920`) `x=1310, y=14`(순정 TBT·목록 좌측 끝 `1368` 바로 바깥 상단), 분할화면(`1280`) `x=764, y=14`(상단 시계 `~755` 오른쪽과 분할 TBT 사이)로 고정·자동 전환. 좌표 찍기·재생 시트 표시 중 자동 숨김.
+  - 도우미 `KeyHelper.java`: `"guide split"`(`GUIDE_SPLIT_X=1210, GUIDE_SPLIT_Y=675`) 추가, `MediaKeys.toggleStockGuide(boolean split)` 연동.
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음·도우미 DEX 컴파일), Edge 네이티브 모서리 시각 검증(원본/Chrome 30 `.legacy`, 다크/파랑 배경 Frame 0 `clip-path: none`, 오류 0건), 쉬머 E2E 15/15 통과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test105-USB.zip`(sha256 81364b31…9d71271).
+- 실차 확인(`nemesis install --update`, `versionCode=166`, `@k8home.keys` 활성):
+  - 홈·전체 앱 6타일(`v02`, `v13`) Chrome 30 네이티브 잘린 모서리 선명 확인(350ms 지연·`clip-path` 없음).
+  - ccNC 경로 상세 버튼(`v04`, `v05`, `v08`, `v11`): `helper guide -> ok`, `⌜ ⌟` ↔ `⌟ ⌜` 제자리 토글, 분할 열기 시 `5:17 PM` 시계 우측(`x=764, y=14`) 자동 이동·닫기 시 복귀 확인.
+  - 분할 열기/닫기(`v07→v08`, `v10→v11→v12`): 순정 분할 패널 비침 0건·단일 `Split panel detached`·하단바 유지(참고: 순정 시스템 레이어 241000 `SS_Button_Window` `◀`/`▶` 탭은 내비 진입·열기 순간 OEM 내부 표시 후 즉시 숨김).
+
+## 0.5.0-test104: 분할 닫기 순정 비침 제거·멜론/지니 팝업 억제(옵션 A)·전 화면 미디어 쉬머 통일 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
+- ① **분할화면 닫기 순정 분할 비침 제거 (`NavBarService.java`)**:
+  - 원인: `test103`에서 `split-close` 직후 `closeSplitPanel()`을 먼저 호출해, 순정 `changeSplitScreen(false)`가 닫히기 전 70~140ms 동안 뒤에 깔린 순정 분할화면이 그대로 노출됐다.
+  - 수정: `splitClosePending` + `deferredSplitClose` 추가 — `split-close` 시 `K8HomeSplitPanel`로 오른쪽 640px를 덮은 채 `changeSplitScreen(false)`를 요청하고 `onChangeOnOff(false)` 수신 후 `+140ms`(안전 480ms)에 패널을 떼어 순정 분할 비침과 검은 재부착 깜빡임을 동시에 차단.
+- ② **멜론·지니 곡 전환 순정 OSD 팝업 억제 — 옵션 A (`MediaKeys.java`, `PopupGuardService.java`)**:
+  - 사용자 승인 후 OEM 바인더 `com.hkmc.split.media.SplitMusicStreamingManager.setSplitMusicStreamingOsd(false)` 연동(`initStreamPopupGuard`, `cancelStreamOsdNow`).
+  - `sendStreamOsdCancel()`에서 위 바인더 호출 + `com.mobis.splitscreen.right`·`com.daudio.app.musicstreaming` 패키지 지정 `com.android.launcher3.PAGE_CHANGED(current_page=0)` 방송을 함께 송신.
+  - `cancelStockPopup()` 재진입 시 `cancelStartedAt` 리셋 + `cancelForceNow` 즉시 송신, 초기 1.2초 `40ms` 집중 간격 / 이후 `150ms` 간격으로 보강. `PopupGuardService` `onOsdShow`/`onOsdChanged`에서도 스트리밍 소스 감지 즉시 차단 호출.
+- ③ **전 화면 미디어 로딩/전환 쉬머 통일 (`assets/index.html`, `assets/media_sheet.html`, `assets/split_panel.html`, `assets/navbar.html`, `assets/marquee.js`)**:
+  - 홈 카드·음악 상세(`ccMain2`·`musicSheetHtml`)·내비 팝업 시트(`media_sheet.html`)·분할 패널(`split_panel.html`)·내비 하단바(`navbar.html`) 전반에서 곡 전환 직후(2.6초, 새 곡 도착 시 즉시 해제) 및 `"미디어 정보 대기"`·`"타이틀 정보 없음"`·자리표시자 대기(최대 10초 자동 만료) 동안 표지+제목/부제를 쉬머/스켈레톤으로 통일(`Media Off`·`mock=1` 제외).
+  - `marquee.js`의 `update()`에서 `.k8-skel-line, .skel-line, .bb-skel-line`을 제외해 `MutationObserver` 감싸기/풀기 무한 루프 차단.
+  - `index.html`·`navbar.html`은 `.legacy .hcard-caption-main span`·`.bb-media-meta span` 하위 규칙 충돌 방지를 위해 `<i class="k8-skel-line">` / `<i class="bb-skel-line">` 태그 사용, `mediaChanged`에서 `music` 페이지 즉시 `renderCcncScreen()` 갱신 보강.
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 기준값 같음), Edge E2E 쉬머 15/15(오류 0건). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test104-USB.zip`(sha256 70ac12be…412b8).
+- 실차 확인(`nemesis install --update`, `versionCode=165`, `@k8home.keys` 활성):
+  - `SplitMusicStreamingManager: initBinding() → onServiceConnected()` 정상 바인딩(170ms), `SSMusicStreaming` `PAGE_CHANGED` 수신 10ms 내 `SS OSD canceled`·`onOsdDismissed : OSD_TYPE_MEDIA` 확인.
+  - 분할 닫기 `+50ms/+150ms/+450ms` 순정 분할 비침 0건·검은 깜빡임 0건·하단바 유지.
+  - 홈 부팅 미디어 정보 대기 쉬머(`s01_home`)·분할 전환 쉬머(`s08`)·하단바 스와이프 스켈레톤(`s10`)·시트 곡 전환(`s14→s15`)·홈 복귀(`s16`) 모두 실차 캡처 확인.
+
+## 0.5.0-test103: 내비 진입 하단바 사전 예열·즉시 부착 및 분할 닫기 검은 깜빡임 제거 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
+- ① **순정 내비 진입 하단바 지연 제거 (`NavBarService.java`, `HomeActivity.java`)**:
+  - 원인: 홈 복귀 시 `NavBarService` 종료마다 `navbar.html` WebView 를 파괴해, 내비 진입 시 WebView 콜드 생성·로드(350~600ms) + `poll()` 400ms 대기가 겹쳐 하단바가 지도보다 0.8~1.2초 늦게 떴다.
+  - 수정: `NavBarService` 에 `ApplicationContext` + 정적 위임 브리지(`StaticBarBridge`)·정적 `BAR_WEB_CLIENT` 기반 `parkedBarWeb` 예열·보관 풀 추가(`size.x × rowHeight` 사전 measure/layout, `onDestroy` 시 파괴 대신 `setOnTouchListener(null)`·`onPause()` 보관, 하단바 설정 OFF 시 `dropPrewarmed()` 회수). `HomeActivity.resumeDeferredSync`(+420ms)에서 `NavBarService.prewarm()` 1회 실행, `openNavigation()` 에서 `startService(OPENED_MAP)` 를 `open(NaviApp)` 직전 선기동, `NavBarService` 진입 초기 1.5초 동안 `80ms` 빠른 폴링(`FAST_POLL_MS`) 적용.
+- ② **분할화면 닫기 검은 화면 깜빡임 제거 (`NavBarService.java`)**:
+  - 원인(실차 로그 확인): `split-close` → `changeSplitScreen(false)` 로 1차 `closeSplitPanel()` 직후, 순정 `isSplitScreenOn()` 이 아직 `true` 인 10ms 틈에 폴링이 `openSplitPanel()` 을 다시 불러 검은 불투명 창(`#0d0d0e`)이 80ms 깜빡였다가 `onChangeOnOff(false)` 에 2차로 닫혔다.
+  - 수정: `splitCloseRequestedAt` + `SPLIT_CLOSE_GRACE_MS(1500ms)` 유예 가드 추가 — 닫는 동안 `poll()`·`sampleStockState()`·`onChangeOnOff(true)` 의 재부착을 차단하고 `onChangeOnOff(false)`·`openOurSplitFirst()` 에서 즉시 해제.
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test103-USB.zip`(sha256 6456c8be…0022b45).
+- 실차 확인(`nemesis install --update`, `versionCode=164`, `@k8home.keys` 활성): `reused prewarmed bar ready=true` 0ms 재사용으로 1·2차 내비 진입 모두 `+0.35s` 만에 지도와 함께 하단바 표시, 정적 위임 브리지 `⌂` 홈 복귀 정상, 분할 닫기 시 `Split panel detached` 정확히 1회(재부착 0회) 및 즉시 재열기 정상.
+
+## 0.5.0-test102: 홈 복귀 이중 깜빡임 제거·분할 첫 비율 깨짐 방지·분할 중 하단바 무중단 유지 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
+- ① **홈 진입 이중 깜빡임 제거 (`HomeActivity.java`, `assets/index.html`, `styles.xml`, `k8_home_enter.xml`)**:
+  - 원인: `test99`에서 `onStop()`·`visibilitychange(hidden)`가 WebView JS(`.k8-pre-enter`)로 숨김을 걸었지만, Android 4.4 WebView는 백그라운드 진입 시 Blink 커밋이 멈춰 GPU 백버퍼에 이전 밝은 테마가 남았다 → 복귀 시 "밝은 테마 먼저 노출 → 검은 화면 → 다시 테마" 3단계 깜빡임 발생.
+  - 수정: 외부 앱 복귀 시 `HomeActivity.onStop()`에서 네이티브 `web` 뷰에 직접 `alpha=0.01f, translationY=10px`를 걸어 Frame 0부터 가리고, 복귀 후 웹 2프레임 준비 완료 신호(`K8Host.resumeReady()`, 480ms 안전 타임아웃) 시 네이티브 `AnimatorSet`으로 **10px 미세 상승(340ms `1-(1-t)^4` 긴 감속) + 앞 170ms 페이드인** 실행 후 `revealMap()` 연동. `k8_home_bg` `#ff000000` 일치, `k8_home_enter` 100ms. 웹 외부 복귀용 `.k8-pre-enter` 제거(테마 내부 상세↔홈 전환은 기존 2번 미세 슬라이드 유지).
+- ② **분할화면 첫 등장 비율 깨짐 방지 + 자연스러운 등장 (`NavBarService.java`, `assets/split_panel.html`, `assets/media_sheet.html`)**:
+  - 원인: `prewarmSplit()`이 미부착 `0×0` WebView에 `split_panel.html`을 로드해 `fit()`이 `scale=1.0`(실차 density 1.5 기준 1.5배 확대)으로 렌더링됐다가 부착 후 `resize`로 `0.666` 축소.
+  - 수정: `newSplitView()`에서 실제 분할 크기(`splitW×splitH`)로 `measure(EXACTLY)`·`layout()` 사전 배치. `split_panel.html`은 `#stage` 바탕 `#0d0d0e`은 유지(순정 분할 비침 차단)하면서 `.card`·`#edge-handle`만 `.is-loading` 숨김 → `window.innerWidth > 0` 확정 및 `sendSplitInitial()` → `K8Split.reveal()` 후 2프레임 뒤 `8px → 0px` + `opacity 0 → 1`(220/260ms) 자연스럽게 등장(420ms 안전 타임아웃). `media_sheet.html`도 `panel.className = 'open'` 직전 `fit()` 재확인.
+- ③ **분할화면 열기/닫기 시 하단바 사라짐 제거 (`NavBarService.java`)**:
+  - 원인: `raiseRow(true/false)`가 `TYPE_PHONE ↔ TYPE_SYSTEM_ERROR` 전환을 위해 `removeViewImmediate(web)` + `addView(web)`을 실행해 150~300ms 동안 하단바 Surface가 파괴·재생성됨.
+  - 수정: 내비 지도 세션 시작(`attach()`)부터 하단바·시트를 `TYPE_SYSTEM_ERROR`로 부착해 `raiseRow()` 제거(후방 카메라 `REARVIEW_ON`·화면 꺼짐·하위 화면·내비 이탈 즉시 `detach()` 유지, `ClimateSheetService.bringToFront()` 유지). `outsideTouch`의 `rowHigh` 분기는 실제 분할 상태(`splitPanel != null || cachedSplit`)로 치환해 일반/분할 좌표 찍기 모두 정상 동작 유지.
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음), Edge E2E(홈 250ms 렉·내부 전환·분할 `0.6656` 스케일·오류 0건). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test102-USB.zip`(sha256 94a53e03…37e3a24).
+- 실차 확인(`nemesis install --update`, `versionCode=163`, 도우미 `@k8home.keys` 활성): 분할 첫 열기 초반(`+0.15s`) 비율 깨짐 없이 `#0d0d0e` 대기 후 정확한 비율로 페이드인, 분할 열기·닫기 모두 하단바 단 1프레임도 안 사라짐(`bar hidden` 미발생), 분할/일반 좌표 찍기 4버튼 정상, 내비→홈 복귀 이중 깜빡임 없이 `+0.7s` 내 라이브 지도까지 안착 확인. (test96~101 포함: 도우미 생존, 분할 중 좌표 찍기, 메리디안 1버튼, BT 표지 고속 표시, Wi-Fi 가사 탭 조회 모두 정상.)
+
+## 0.5.0-test101: 가사 Wi-Fi 연결 시에만 외부 조회 고정 (2026-12-02, PC 빌드, 차 미설치, 커밋)
+- `AndroidManifest.xml`: `ACCESS_NETWORK_STATE` 권한 추가, `versionCode=162`·`0.5.0-test101` (`build_nemesis.py` 동일).
+- `StockLyrics.java`: 디스크 캐시(`cache/lyrics3/`)에 없는 새 곡을 조회하기 직전과 LRCLIB→NetEase 전환 시점에 `ConnectivityManager` 활성 네트워크가 `TYPE_WIFI` + `isConnected()` 인지 검사. 차량 내장 LTE/모뎀 등 비-Wi-Fi 경로에서는 외부 요청을 보내지 않고 `NONE` 반환(캐시 저장 안 해 나중에 Wi-Fi 연결 시 정상 조회).
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test101-USB.zip`(sha256 3996097d…29a435d6).
+
+## 0.5.0-test100: 외부 앨범 검색 제거·BT/USB 표지 속도·누락 개선·멜론/지니 도우미 표지 (2026-12-02, 3 AI 병렬 구현·통합·PC 빌드, 차 미설치, 커밋)
+- 외부 온라인 앨범 표지 검색 제거: `OnlineCoverArt.java`(iTunes/NetEase) 삭제, 방송 `artwork_raw_image`·URI 디코더를 `BroadcastCoverArt.java` 로 분리(`StockLyrics` 가사 기능은 유지).
+- 순정 방송·USB 표지(`StockMedia`, `BroadcastCoverArt`): 순정 `BTAudio` 기본 음표 자리표시(`artwork_index` 또는 `albumart_type == 0`)를 무시해 진짜 BIP/카카오i 표지가 차단되던 버그 수정. USB 음악용 `artwork_uri`(`content://`·`file://`·절대경로) 읽기 및 공유 LRU 추가.
+- BT 표지 고속화·누락 수정(`BluetoothCoverArt`, `HomeActivity`, `NavBarService`, `CornerService`): `Math.max(notBefore, now - 4000)` → `Math.min` 수정(4초 지난 재생 곡 표지 누락 해소), `placeholderTitle` 에서 `needWideCover` 소진 방지, `CornerService`·홈 첫 실행 10분 광역 탐색 추가. `/mnt/bt_cover_art/0,1` 공용 `FileObserver`(`CLOSE_WRITE|ATTRIB|MOVED_TO`) + `canRead() && hasJpegEoi()` 즉시 디코딩으로 100ms 중복 대기·2차 다운로드 덮어쓰기 누락 제거.
+- 멜론·지니 표지(`KeyHelper`, `MediaKeys`, `StreamingCoverArt`, `MediaCoverController`): 순정 `HKMC_MusicStreaming`(`sharedUserId="android.uid.system"`)의 Glide 디스크 캐시(`/data/data/com.daudio.app.musicstreaming/cache/image_manager_disk_cache`)를 같은 `uid=system` 도우미의 읽기 전용 `streamcover <earliestMs> [skipVersion]` 명령으로 조회(메모리 LRU 16곡·디스크 캐시 24곡·3화면 공유, 진단 로그에 캐시 목록 추가).
+- 검증: `build.py`·`build_nemesis.py`(도우미 DEX 컴파일·`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test100-USB.zip`(sha256 2f721894…3e6ba6). 도우미 변경 포함이므로 차 설치 시 `nemesis install --update` 필요.
+
+## 0.5.0-test99: 홈 진입 미세 슬라이드·긴 감속 전환 (2026-12-02, Gemini 구현·PC 빌드·E2E, 차 미설치, 커밋)
+- 문제: 홈 진입 시 200ms 이상 렉이 걸리면 시간 기반 전환(`k8_home_enter.xml` 240ms / `k8-anim-home-return` 260ms·275ms 강제 종료)이 이미 끝나 애니메이션 없이 뚝 떴고, 저프레임에서 `scale` 끊김이 눈에 띄었다.
+- 웹(`assets/index.html`): `k8-home-return`·`k8-exit-to-home`·`k8-detail-enter` 에서 `scale` 제거, 홈 복귀는 **10px 미세 상승 + 340ms 긴 감속(`cubic-bezier(0.16, 1, 0.3, 1)`, 투명도 45% 선안착)**. `scheduleReadyAnim` 으로 `.k8-pre-enter` 유지 후 `rAF` 2프레임(레이아웃·페인트 끝) 뒤 시작, `animationend`(+여유 타임아웃)로 정리. 외부 앱 복귀도 `prepareResumeEnter` → `triggerResumeHomeAnim` 경로로 같은 전환을 돌리고 끝난 뒤 `requestMapReveal` 로 라이브 지도를 붙임.
+- 안드로이드(`res/anim/k8_home_enter.xml`·`k8_home_exit.xml`, `HomeActivity.java`): 창 전환 `scale` 제거(순수 `alpha` 150ms/160ms), `onStop` 에서 `prepareResumeEnter` 예약, `resumeDeferredSync` 260→420ms 로 340ms 감속 구간 방해 차단.
+- 검증: `legacy_clamp --check` 0건, `c30_check` 0곳, `bar_guard` 36화면 같음, Edge E2E(250ms 강제 렉 주입 후 복귀·내부 전환·중간 인터럽트 오류 0건). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test99-USB.zip`(sha256 f0fd2992…9be961d8).
+
+## 0.5.0-test98: 멜론·지니 (2026-12-02, Claude 서브에이전트 구현·GPT 검수·Claude 수정, PC 빌드, 차 미설치, 커밋)
+- 근거·차에서 볼 것: docs/WORKER_MELON.md(덤프 줄 번호).
+- 재생/일시정지 표시: 순정 위젯 방송(com.hkmc.melon_music/genie_music.widgetupdate)은 playstate(1 재생/0 멈춤)를 일부 방송에만 넣음 → 누른 직후 예상 상태(StockMedia.notePlayPress/withPlayHint)를 홈·하단바·시트·분할 칸이 같이 쓰고 0.7초 뒤 위젯 재요청(StockMedia.REQUEST)으로 맞춤. 예상은 최대 4초(검수), 멈춤을 눌렀는데 시간이 흐르면 재생으로. 빈 제목 방송은 곡을 지우지 않음.
+- 옆 팝업: 멜론·지니 OSD 는 분할 취소 방송이 아니라 홈 0쪽 방송에만 닫힘(차 로그 `current page == 0 -> SS OSD canceled`) → cancelStockPopup 이 멜론·지니면 홈 0쪽만, 0.6초까지 0.2초·그 뒤 0.6초 간격 2.5초. (setSplitMusicStreamingOsd 직접 호출은 새 바인더 송신이라 승인 전 안 씀.)
+- 앱 열기: 바로가기 MELONSTREAMING_SHORTCUT/GENIESTREAMING_SHORTCUT 은 내보낸 서비스 MusicStreamingService 가 받음 → startService(미디어 작업 스레드), 1.5초 안에 순정 화면이 안 뜨면 활동 직접(마지막 요청만, 그사이 다른 앱으로 갔으면 안 끌어옴 — 검수).
+- 팝업 플레이어 표지: 멜론·지니 방송엔 표지가 없음(순정 송신기에 채우는 코드 없음) → 시트가 표지 없이 열리면 온라인 검색 한 번 더(스트리밍만).
+- 불가(순정 외부 API 없음): 재생 목록(provider·AIDL 없음, "앱 열기 ›" 로 순정 목록), 랜덤·반복(상태 방송·명령 없음, 시트 칸 숨김 유지), 재생바 위치 이동(앱 안에서만, 밖에선 SEEK 길게 = 빨리 감기뿐).
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test98-USB.zip`(sha256 ed3d4ee9…03d5, test96·97 포함).
+- 차에서 볼 것: `K8Media melon keys=[...] playstate=` 실제 값(멈춤 때 0 인지), 옆 팝업 안 뜨는지, 앱 열기(`shortcut sent=`), 시트 표지.
+
+## 0.5.0-test97: 분할 중 좌표 찍기·연속 터치 멈춤·가사 설정·메리디안 단추 + GPT 검수 반영 (2026-12-01 23:20 ~ 12-02, Claude·GPT(Codex), PC 빌드, 차 미설치, 커밋)
+- 사용자 보고(test95 실차): 중간엔 좌표 찍기 타일·하단바 잘 됐다가 나중에 다시 사라짐(= test95 도우미 12분 뒤 죽음, test96 에서 수정), 멜론·지니 여러 건(아래 남은 일), 메리디안 단추 하나로, 연속 터치하면 앱 멈춤, 분할 중 좌표 찍기 때 하단바·분할 칸 사라짐, 가사 지원 켜기/끄기·가사 탭에서만 받기.
+- Claude: 분할 중 좌표 찍기도 하단바·분할 칸 유지 — 도우미 STOCK_PICK_POINTS_SPLIT(왼쪽 1280px 하단 4개)로 우리 타일이 순정 단추를 누름(splitPickHidden 경로 안 씀). 분할 중 바깥 터치는 rowHigh 캐시로 판단, 도우미 감시가 살아 있을 때만 상태 조회.
+- GPT(Codex, docs/WORKER_CODEX.md, 다른 탭에서 합침 a51eef6): MediaWork 공용 작업 스레드(미디어 전송·키·소스 요청, 동작별 대기 한 건), 앞 화면·분할·지도 상태를 작업 스레드에서 샘플링(sampleStockState)·UI 는 캐시, 바깥 터치 도우미 조회 한 건, 네 화면 연타 제한, 가사 지원 ThemePrefs(기본 켜짐)·가사 탭/페이지 열렸을 때만 조회, 시트 메리디안 단추 하나(다음 모드로 sheet-effect).
+- GPT 검수(103d254..) 반영(Claude): 두 번 연속 판정을 새 샘플일 때만 셈(stateSampleSeq), 지도 복귀 방송(screen=1)에서 지난 "지도 아님" 샘플·횟수 버림(mapViewRevision), 앞 화면·분할은 지도 상태 바인더 조회 전에 먼저 반영, 세션 끝난 뒤 길안내 탭 안 함, StockTransport.close 때 밀린 명령 버림(generation), 연타 제한은 바로 앞과 같은 동작일 때만(USB→BT→USB 마지막 선택 반영). 남김: 가사 끈 직후 이미 나간 HTTP 한 건(응답은 버려짐).
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음 — 한 번 일시 실패 후 재실행 2회 통과) 통과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test97-USB.zip`(sha256 b681ed8a…2e64, test96 도우미 수정 포함).
+- 남은 일(진행 중, Claude 서브에이전트 worktree-agent-a65d11297ec6708e0, docs/WORKER_MELON.md): 멜론·지니 재생/일시정지 표시, 사이드 팝업, 앱 열기(MELONSTREAMING_SHORTCUT/GENIESTREAMING_SHORTCUT 방송), 미디어 화면 왼쪽 재생 목록(ccNC), 팝업 플레이어 앨범, 셔플·반복, 재생바 구간 이동.
+
+## 0.5.0-test96: 도우미가 12분 만에 죽던 진짜 원인 (2026-12-01 23:05, Claude, PC 빌드, 차 미설치, 커밋)
+- test95 설치 뒤 실차 로그: 새 도우미(22:48 시작)가 23:00:48 에 또 `Too many open files`(accept). test95 의 Process 파이프 수정만으로는 부족했다.
+- 원인: 안드로이드 4.4 LocalServerSocket.accept 가 받은 LocalSocket 의 mFdCreatedInternally 를 켜지 않아 LocalSocket.close() 가 핸들을 닫지 않는다(5.0 에서 고쳐짐). 하단바의 0.4초 navistate 요청마다 1개씩 샘.
+- 수정(KeyHelper.closeClient): getFileDescriptor 를 잡아 두고 close 뒤에도 fd.valid() 면 libcore.io.Libcore.os.close(fd)(플랫폼이 닫았으면 -1 이라 이중 닫기 없음). 받은 소켓 닫는 세 곳 모두.
+- test95 실차 확인됨: 분할 — 순정 알림(stock split on) 수신, 다시 열 때 보관 페이지로 우리 칸이 순정보다 먼저 붙음(22:57:13.06 → 13.60). 사운드 모드 버튼 — `K8Sound setSound(60, n)` 로그(실제 소리는 사용자 확인 필요). 경로 — `route status 0 (Integer)`. 하단바 숨김 이유는 split pick·세션 끝·내비 밖·하위 화면 방송만 찍힘.
+- 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test96-USB.zip`(sha256 53683e5a…e0d4). 다음 연결 때 nemesis install --update(도우미 포함이라 APK 만으로는 안 됨) 후 20분 넘게 `Too many open files` 없는지 확인.
+
+## 0.5.0-test95: 실차 보고 7건 일괄 (2026-12-01 22:10~22:50, Claude 하단바·분할·도우미·경로 / GPT(Codex) 표지·사운드·설정 저장 / Gemini 검수, 차에 설치, 커밋)
+- 사용자 보고: 곡 넘김 표지 느림·안 나옴, 사운드 모드 기본/서라운드/커스텀 버튼 안 됨, 하단바 목적지 설정 타일 전환 안 됨, 하단바 자꾸 사라짐(특정 상황 말고는 절대 안 사라지게), 분할 중 공조 팝업이 뒤로 감, 분할 열 때 순정 화면이 먼저 보임, 업데이트해도 미디어 설정 유지.
+- 차 로그 22:18: 도우미 KeyHelper 가 `IOException: Too many open files`(LocalServerSocket.accept)로 죽고 하단바가 `navi state -> denied` → 지도 터치마다 18초 숨김 경로로 떨어졌다.
+- 도우미(KeyHelper): uiautomator dump(지도 터치마다)·am start·진단 명령의 Process 입력/오류 파이프를 안 닫아 실행마다 핸들 2개 누수 → closeProcess 로 셋 다 닫음. accept 실패는 0.5초 쉬고 20번 연속일 때만 끝냄.
+- 하단바(NavBarService): 사라질 때마다 `bar hidden: <이유> screen= exsl= viewFalse= otherNavi= resumeIn=` 로그. 지도 상태 조회 "지도 아님"·앞 화면 흔들림은 두 번 연속일 때만 뗌. 좌표 찍기 화면 읽기 실패는 0.4초 뒤 한 번 더, 두 번 다 실패할 때만 예전처럼 18초 내림(순정 목적지 설정 단추를 누를 수 있게). 숨기는 곳: 내비 밖, 순정 하위 화면(방송 screen 2/4/5/6·도우미 ExSL), 후방 카메라, 화면 꺼짐, 분할 중 좌표 찍기, 도우미 고장 때 좌표 찍기.
+- 공조 팝업(ClimateSheetService): TYPE_PHONE → TYPE_SYSTEM_ERROR, 하단바·분할 칸·시트를 붙일 때마다 bringToFront 로 다시 맨 위. (순정 물리 버튼 공조 OSD 는 SS_OSD_Window ty=2046 층 341000 으로 원래 우리 위로 보임: 차에서 확인 필요.)
+- 분할 열기: 우리 손잡이로 열면 우리 칸·높은 층 하단바를 먼저 붙이고 순정 분할 요청(1.5초 유예 동안 닫지 않음). 분할 칸 웹뷰는 하단바가 붙고 2.5초 뒤 미리 불러 두고, 닫을 때도 onPause 로 보관했다가 다시 붙임(오류 3번이면 그 세션은 안 함). 순정 SplitScreenManager$SplitListener.onChangeOnOff 를 Proxy 로 받아 다른 경로로 열려도 즉시 맞춤.
+- 경로(StockRoute): Route_Guide_Status 의 ROUTE_GUIDE_STATE 를 형식 무관(Integer/String)하게 읽고 0 없음·3 경로 선택(목적지 조회)·그 밖 양수 = 길안내. 받은 값·has_dest 응답을 로그(`route status`, `destination reply`) — 타일이 안 바뀌면 이 로그로 원인 확인. (Gemini 가 두 번 10분 제한 안에 결과를 못 내 Claude 가 처리.)
+- GPT(Codex, docs/WORKER_CODEX.md): BT 표지 — 같은 가수 앞 곡 표지 임시 사용 제거, 곡 바뀌면 바로 비우고 쉬머, 파일 안정(100ms)·JPEG 끝 확인 뒤 표시, 곡 바뀐 시각 2초 전부터의 파일만(앞 곡 파일은 skipKeys), 표지 스레드 공유. 사운드 모드 버튼 — media_sheet 칸에 기본/서라운드/커스텀 단추, 사운드 직접 변경 스위치가 켜졌을 때만 순정과 같은 MicomAudioManager.setSound(60, 값) 후 hkmc_sndset_avmode_<음원>_<사용자> = "60,값"(Claude 가 setSound 추가: 키만 쓰면 소리는 안 바뀜), WRITE_SETTINGS. 설정 저장 — 배치·하단 5칸을 SharedPreferences 에 동기 commit, Java 값 우선 복원.
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음, 도우미 컴파일) 통과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test95-USB.zip`(sha256 234914a2…d2c7). 22:48 차에 nemesis install --update 로 설치(도우미 새로 뜸, 소켓 있음).
+- 차에서 볼 것: 하단바 사라지면 `bar hidden` 줄, 목적지 설정 뒤 `route status`, 분할 열기(우리 손잡이)에서 순정 화면 비침, 분할 중 시트·공조 팝업이 위인지, 사운드 모드 버튼(사운드 직접 변경 켜고) 실제 소리, 곡 연속 넘김 표지, 다음 업데이트 뒤 하단 5칸 유지, 몇 시간 뒤에도 도우미 살아 있는지(`Too many open files` 없음).
+
+## 0.5.0-test94: 분할 칸 손잡이를 왼쪽 끝으로 (2026-12-01, Claude, PC 빌드·페이지 확인, 차 확인 전, 커밋)
+- 사용자(차 사진, test92): 손잡이가 화면 오른쪽 끝에 붙어 있음 → 지도와 맞닿는 분할 칸 왼쪽 끝에 붙이라고 함.
+- split_panel.html: 손잡이 x 0~6(오른쪽 모서리만 둥글게), 세로 카드 가운데 258~378, 누름 영역 x 0~60·y 208~428(누르거나 오른쪽 40px 밀면 닫기). 페이지 점은 test93 대로 카드 세로 가운데.
+- 검증: 빌드·c30_check 0·bar_guard 36화면 같음(한 번 일시 실패 후 재실행 2회 통과), 터치 흉내(왼쪽 손잡이 누름·밀기·카드 160px 밀기 → 닫기, 짧은·왼쪽·세로 밀기 → 안 닫힘, 재생·다음 정상). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test94-USB.zip`(sha256 55f56ecd…f179c4).
+
+## 0.5.0-test93: 분할 칸 손잡이·페이지 점 위치 (2026-12-01, Claude, PC 빌드·페이지 확인, 차 확인 전, 커밋)
+- 사용자: 펼친 분할에서 손잡이가 오른쪽 끝에 붙어 있음, 오른쪽 점을 가운데로.
+- split_panel.html: 손잡이를 카드 끝(626)과 화면 끝(640) 틈 가운데 x 630~636·네 모서리 둥글게, 세로 카드 가운데(258~378), 누름 영역 y 208~428. 페이지 점은 순정 ▶ 를 피해 y 186 에 두던 것을 카드 세로 가운데(top 50%)로(test92 부터 ▶ 숨김).
+- 검증: 빌드·c30_check 0·bar_guard 36화면 같음, test92 터치 흉내 같은 결과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test93-USB.zip`(sha256 434ccd15…e6d7).
+
+## 0.5.0-test92: 분할 칸 오른쪽 끝 손잡이로 분할 닫기 (2026-12-01, Claude, PC 빌드·페이지 확인, 차 확인 전, 커밋)
+- 사용자 요청: 펼친 분할에서 순정 ▶ 대신 우리 분할 칸 오른쪽 끝 손잡이로 전체 화면으로.
+- split_panel.html: 오른쪽 끝 손잡이(640 기준 x 634~640, y 280~400, naviskin #line 과 같은 자리·모양), 누름 영역 x 580~640·y 230~450. 누르거나 오른쪽 40px 넘게 밀면 `split-close`. 카드 아무 데서나 오른쪽 120px 넘게(세로의 2배 이상) 밀어도 닫힘(카드가 따라 밀림). 터치 뒤 가짜 마우스 이벤트 무시(600ms).
+- NavBarService: `split-close` → requestSplitScreenOn(false, true). 우리 칸이 붙은 동안 순정 ▶ 는 requestSplitButton(false) 로 숨김(1.2초마다 isSplitButtonOn 확인), closeSplitPanel(분할 닫힘·좌표 찍기·하위 화면·세션 끝·후방 카메라 등)에서 requestSplitButton(true) 로 돌려줌. addBtnOffScreen 은 펼친 상태에서 순정이 분할을 닫아 못 씀(isBtnOff).
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음) 통과. Edge 터치 흉내: 손잡이 누름·오른쪽 밀기·카드 160px 밀기 → split-close, 카드 80px·왼쪽·세로 밀기 → 안 닫힘, 위로 밀기 → 가사 쪽, 재생·다음 단추 정상, 페이지 오류 0. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test92-USB.zip`(sha256 11d7a24e…2ecd4).
+- 차에서 볼 것: 펼친 분할에서 순정 ▶ 가 안 보이는지, 우리 손잡이 누름·오른쪽 밀기로 전체 화면이 되는지, 분할 닫힌 뒤·좌표 찍기 중 순정 ▶ 가 돌아오는지, 팝업 뒤 순정 ▶ 가 다시 나타나면 1.2초 안에 숨는지.
+- 참고: Git Bash 에서 build_nemesis.py 는 `K8_PLAYWRIGHT` 가 없으면 bar_guard 가 예전 경로를 찾아 실패한다 → `export K8_PLAYWRIGHT="$LOCALAPPDATA\k8-tools\pw\node_modules\playwright-core"`.
+
+## 0.5.0-test91: 홈 우리 집·회사 버튼 아이콘 색 (2026-12-01, Claude, 차에서 확인, 커밋)
+- 등록 전 우리 집·회사 아이콘이 #787978 로 옆 플레이어 아이콘(#dcdcdc)보다 연했다 → 늘 #dcdcdc(등록 전 표시는 작은 + 로 유지).
+
+## 0.5.0-test88~90: 검색 뒤로 → 지도, 팝업 막기 최적화, 멜론·지니 팝업, 로딩 표시 (2026-12-01 18:00~18:25, Claude 구현·실차 / GPT 로딩 분석 / Gemini 팝업 최적화 설계, 차에서 확인, 미커밋)
+- ① 하단바 "목적지 검색" → 순정 통합 검색에서 순정 "<" 는 테마 홈으로 돌아왔다(바로가기 방송이라 순정이 연 앱으로 돌려보냄). NavBarService.searchOpenedAt + HomeActivity.onResume 에서 홈 인텐트(onNewIntent) 없이 앞에 오면 지도 다시 열기. 순정 ⌂(홈 인텐트)는 홈에 남음. 실차: "<" → 0.2초 뒤 지도·하단바, ⌂ → 홈 유지(홈 앱 선택 창은 기본 홈 미지정이라 원래 뜸).
+- ② 팝업 막기: cancelStockPopup(context, source) — 음원별 필요한 취소만(BT·USB·멜론·지니·프로젝션 = 분할 취소 방송, 라디오 = SplitRadioManager + 홈 0쪽, 자연의 소리 = 홈 0쪽, 모르면 전부). 처음 0.6초 35ms 뒤 90ms. 호출부(PopupGuardService·HomeActivity·NavBarService·StockRadio·MediaKeys.dispatch)에 음원 전달. 실차 BT 곡 넘김 1번: setRadioRightNotification 58→0, PAGE_CHANGED 563→0 줄, 순정 BT 팝업 창 0.15초에 닫혀 캡처 3장 모두 안 보임. (Gemini 설계안 중 isSSOsdShowing 게이팅·메시지 루프 개편은 차 검증이 더 필요해 보류.)
+- ③ 멜론·지니: PopupGuardService 곡 바뀜 팝업 막기 대상에 melon/genie 추가. 차의 멜론이 통신 안 돼 재생 불가라 팝업 자체는 실차 미확인. 멜론이 곡 이름 대신 보내는 안내 문구("통신이 원활한 지역에서 다시 사용해 주세요")는 음원 이름 자리표시로(StockMedia.isStreamingNotice).
+- ④ 로딩 표시가 먼저 꺼짐(GPT 분석 7건 중 반영): 지도 — HomeActivity.syncMapFrame 이 지도가 투명(돌아온 직후·페이드 전)이면 준비 안 됨으로 알리고 페이드 끝에 다시 알림, 지도 포기 8→20초. 앨범 — MediaCoverController 쉬머가 방송 표지 디코딩·온라인 검색이 남으면 안 꺼짐(최대 40초), BT 표지 쉬머 12→25초. 남은 GPT 제안: 이미지 onload 후에만 끄기, 곡별 요청 번호, 스냅샷 onload 표시.
+- 버전 test88(①③ 일부)·test89(④·② 1차)·test90(② 호출부 음원 전달) 모두 차에 설치, 최종 test90.
+
+## 0.5.0-test85~87: 실차 ADB 직접 조작 확인·분할 화면 수정 (2026-12-01 17:44~18:00, Claude 조작·Claude 서브에이전트 로그 분석, 차에서 확인, 미커밋)
+- 차 주소가 바뀜(사용자 제공, private/k8-addr 갱신). adb exec-out 없음(4.4) → screencap 후 pull, Git Bash 는 MSYS_NO_PATHCONV=1 필요.
+- test85 분할 칸 안 보임(사용자 지적): dumpsys window 결과 순정 분할 창 `com.mobis.splitscreen.right` 는 OEM 종류 2045·층 211000, 우리 칸 TYPE_PHONE 은 31000 이라 밑에 깔림(하단바 오른쪽 1/3 도 가림). → 분할 칸은 TYPE_SYSTEM_ERROR(앱 권한으로 그 위 가능한 유일한 종류), 하단바·재생 시트는 분할이 켜진 동안만 TYPE_SYSTEM_ERROR 로 다시 붙임(raiseRow, 닫히면 TYPE_PHONE). 순정 ▶ 닫기(2026, 241000)·헤즈업은 여전히 위. 후방 카메라(2035, 201000)보다 위라 REARVIEW_ON 에서 바로 닫는 기존 처리에 의존.
+- test86 분할 중 좌표 찍기: 순정 단추 자리가 달라 우리 단추를 못 씀 → pick 동안 하단바·분할 칸을 내려 순정 단추(목적지 설정·경유지 추가·위치 저장·주변 검색)를 보이게, "map" 오면 다시 붙임(splitPickHidden, 20초 안전·분할 닫힘 때 해제). 실차: 13.0s pick → 28.1s map 에 다시 붙음.
+- test87: StockNavigation.foreground 0.12초 캐시(폴링 한 번에 3~4번 getRunningTasks) → 내비 화면 테마 메인 스레드 7%→5%.
+- 차에서 확인됨: 분할 칸(앨범·가사 밀기·곡 정보), 분할 닫기 뒤 하단바 정상 층, 지도 10번 연속 터치에 하단바 유지·좌표 찍기 단추, 음악 팝업 사운드 모드 칸(BT 운전자1 = 60,1 서라운드, 가운데 네모) 순정 값과 일치, 홈 복귀 때 지도가 카드보다 먼저 안 보임, 검색 화면 안 덮음. 로그 분석: 충돌·ANR·프레임 끊김 없음.
+- 남은 것: 순정 통합 검색(바로가기 방송)에서 순정 "<" 는 지도 아닌 테마 홈으로 감(순정 동작으로 보임). 곡 바뀔 때 순정 팝업 막기(MediaKeys 35ms·2.5초, PAGE_CHANGED 0.25초)가 순정 쪽 부하 — 11-24 실차 조정값이라 유지. 길안내·음성 명령·멜론/지니 팝업은 이번에 조작 안 함.
+
+## 0.5.0-test84: 오늘(test78~83) 작업 에이전트 4개 분할 검수 → 버그·랙 수정 (2026-12-01, Claude 서브에이전트 4개 검수·Claude 수정, PC 빌드·페이지 확인, 차 확인 전, 미커밋)
+- 검수 범위: f7481b6..HEAD(다른 세션 test80~82 포함). ① 하단바·경로·감시·도우미 ② 음악·표지·사운드 ③ 웹 화면 ④ 홈 자바·빌드 도구. 에이전트는 읽기만, 수정은 Claude 가 코드 대조 후.
+- 하단바(NavBarService·CornerService·StockRoute·KeyHelper):
+  - 도우미 상태 감시를 "최근 5초 안에 실제 답"일 때만 믿음(naviMonitorTrusted, lastLiveNaviStateAt). 전엔 한 번 답하면 도우미가 죽어도 계속 믿어 순정 좌표 찍기 단추를 덮은 채 남을 수 있었음.
+  - 좌표 찍기 확인의 sub 응답: 감시를 믿을 때만 떼기만, 아니면 예전 18초 숨김(영영 안 붙는 것 방지).
+  - 내비 안 다른 화면 → 지도 복귀 때 naviScreen·exslSubScreen 비우고 바로 상태 확인(남은 하위 화면 판정으로 하단바가 안 나오던 것).
+  - 도우미 씬 줄은 나이와 상관없이 마지막 줄 적용(설정·검색에 1분 넘게 있다가 워처가 다시 읽을 때 지도로 오판해 덮던 것). 오래된 줄 무시는 스크롤·경로 선택 줄만.
+  - StockRoute: refresh 기본 1.5초(길안내 시작 burst 만 0.5초), 길안내 아닌 상태의 GPS·목적지 방송 확인(probe)은 10초에 한 번·"없음" 답 뒤 10초 쉼(끝난 뒤 GPS 방송마다 끝없이 묻던 것).
+  - 감시 서비스 재시작 억제(suppressRestartUntil): 경로 취소 확인 실패로 일부러 끈 뒤 5초, 붙이기 실패 반복 시 3·6·12…최대 30초(0.8초마다 웹뷰 생성·파괴 방지).
+  - 분할 화면: 바깥 누름으로 하단바 내리지 않음(순정 분할 닫기 단추), split-ready 는 앞 화면 조건으로 버리지 않음(빈 칸 고착), 페이지 오류 때 destroy 는 post 로.
+- 음악·표지: 깨진 방송 표지 해시 기억(1초마다 재디코딩 방지), 검색 한 곳이라도 실패면 '곡 없음' 10분 캐시 안 함, 짧은 제목(4글자 미만) 포함 일치 금지, 모서리는 블루투스일 때만 표지 찾기, AA 방송마다 찍던 로그 제거, 시트 블루투스 기기 이름 5초 캐시, 프로필 실패 재시도 30초.
+- 웹: 분할 칸 '가사 찾는 중'이 빈 응답에 덮이던 것, 분할 칸 두 손가락 때 위치 고착, 분할 칸·시트 재생 단추 SVG 매번 다시 만들기 → 바뀔 때만, 소스 잠금 중 빈 소스 무시, 음악 화면 제목에 라디오 이름 안 나오게, 하단 5칸 편집기 위 제스처 막기.
+- 홈(HomeActivity): 미디어·앱 바로가기로 꺼진 테마가 켜지면 홈 지도가 계속 투명하던 것(revealMap 이 기다림을 안 풀고 대기 타이머만 지움) 수정, onPause 지도 사진은 지도가 보일 때·2초 안에 찍은 게 없을 때만(UI 스레드 GPU 읽기로 다음 앱이 늦게 뜨던 것), 경계 재전송이 페이드를 끊지 않게.
+- 남긴 것(차에서 보고 판단): 미디어 방송 byte[] 를 수신기 4곳이 각각 복사(구조 변경 큼), 400ms 폴링의 앞 화면 조회 중복, 하단바·분할 칸 붙일 때 표지 재전송, 지도 페이드가 실제 지도 첫 프레임 전에 시작될 수 있음, 분할 지도는 숨김·페이드 없음, 음악 화면이 위치 방송마다 통째로 다시 그림(기존).
+- 검증: 빌드·c30_check 0·bar_guard 36화면 같음·도우미 컴파일, Edge 에서 index·media_sheet·split_panel 로드·호출 오류 0. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test84-USB.zip`.
+
+## 0.5.0-test83: 하단바 음악 팝업을 순정 멜론 화면처럼(사운드 모드 칸·오른쪽 열), 멜론·지니도 팝업 (2026-12-01, Claude 조율·자바·순정 분석 / Gemini 화면 / GPT 검수, PC 빌드·화면 확인, 차 확인 전, 미커밋)
+- 요청: 사용자 멜론 재생 화면 사진처럼. 배지 줄·오른쪽 열을 목록(≡) 끝에 맞추고, Live Dynamic 칸 옆 네모 3개(지금 모드 표시) 넣기, 브랜드 글자(Meridian) 빼기, 블루투스·멜론·지니 모두.
+- 순정 근거(private, 외부 전송 안 함): 라디오 앱 `SoundAdvancedManager`·`toggleMeridianSound`: 사운드 설정 60 = Meridian 사운드 EQ, 0 기본(첫째 네모)·1 서라운드(둘째)·2 커스텀(셋째). 음원별 키 `hkmc_sndset_avmode_<BLUETOOTH STREAMING|MUSIC STREAMING|USB Audio|DIPO|GPM>_<GUEST|USER_1|USER_2>` = "60,값"(11-22 덤프: 멜론만 60,2).
+  멜론·지니(`HKMC_MusicStreaming` odex 를 dexdump -j 로 풀어 `private/oem/musicstreaming/`): 위젯 방송 `WidgetSender` 는 filename·color·artwork_raw_image·invisible·audio_current/total_time·playstate·artist_name 뿐. 랜덤·반복·좋아요·곡 번호·음질(AAC+)을 밖으로 내보내거나 받는 통로 없음(받는 동작은 바로가기·로그인·서비스 시작/정지 정도) → 해당 칸 숨김.
+- 화면(`media_sheet.html`, Gemini): 오른쪽 위 배지 줄(오른쪽 끝 x1244 = 진행선 끝): 음질 칸(회색, 값 있을 때만)·사운드 모드 칸(테두리, 왼쪽 네모 3개 중 지금 모드 초록 + 이름). 오른쪽 열: ♪ 곡 번호, 랜덤·반복(한 곡 반복은 1)·곡 숨김, ≡(1168→1176, 아이콘 끝 1244). 재생 줄 하트·ⓘ. 자바 → `K8Sheet.extras({track, shuffle, repeat, hide, like, info, quality, effect, effectIndex})`, -1 이면 숨김. 랜덤·반복·숨김은 표시만(pointer-events none). 오른쪽 열이 보이면 제목·가수·앨범 폭 960.
+- 자바(Claude): `StockSound.effectIndex`, `StockMedia.sheetShuffle/sheetRepeat`(USB 만: 7 끔·9/10 켬, 0 끔·1 한 곡·2/3 전체), `NavBarService.pushSheet` 가 사용자는 시트당 한 번(실패면 5초 뒤 다시)·사운드 모드는 2초마다·음원 바뀔 때만 읽고 값이 바뀔 때만 extras. 하단바 음악 칸 → 멜론·지니도 팝업(전엔 테마 미디어 화면).
+- 검수(GPT): USB 버튼 눌러도 반응 없음 → 표시만으로, 1초마다 설정 읽기 → 2초 캐시, 프로필 실패 고정 → 재시도, 긴 글자 겹침 → 폭 제한 반영. ≡ 8px 이동은 요청(목록 끝 맞춤)이라 유지.
+- 검증: 빌드·c30_check 0·bar_guard 36화면 같음, Edge 1920×658 멜론·블루투스·USB 화면 오류 0.
+- 차에서 볼 것: 블루투스·멜론·지니에서 하단바 음악 → 팝업, 사운드 모드 칸 네모·이름이 순정 화면과 같은지, 사운드 설정에서 바꾸면 2초 안에 바뀌는지, USB 랜덤·반복 표시.
+
+## 0.5.0-test82: test79·test80·test81 3인 오류·랙 감사 일괄 수정 (2026-12-01, Gemini 6배 감속 실측·구현 / Codex Java 감사 / Claude WebView 감사, PC 빌드·E2E·6배 감속 검증 통과, 차 확인 전)
+- Java 버그·랙 수정(Codex 감사 6건 반영):
+  - `StockMedia.artworkDigest`: 메인 스레드 3중 2MB CRC32 계산 → O(1) 64바이트 샘플링 해시로 교체.
+  - `OnlineCoverArt`: `encodeRawAsync`에 `inFlightRaw` 해시별 중복 병합 추가(3화면 1회 디코딩, `AbortPolicy`로 무음 드롭 방지), `latestOnlineKey`로 빠른 연속 곡 넘김 시 대기 중 옛 곡 HTTP I/O 즉시 스킵, 이미지 CDN 다운로드 실패는 `missCache`(10분)에 넣지 않음.
+  - `MediaCoverController`: `btSearching` 분리 + 새 BT 곡 12초 `stopSearching` 안전 타이머로 BT 쉬머 영구 회전 방지, `confirmedRawHash`/`pendingRawHash` 분리로 인코딩 성공 시에만 해시 확정.
+  - `HomeActivity`(test79 회귀 방지): `onNewIntent` `pendingMedia || pendingApps` 시 `mapLiveVisible = false` + 오프스크린 이동, `revealMap()`에 `pendingMedia || pendingApps` 가드 추가.
+  - `NavBarService`: `requestAlbum()`에 `media.placeholderTitle` 가드 추가(대기 라벨로 가사 요청 방지).
+- 웹 UI 버그·랙 수정(Claude 감사 + Gemini 6배 감속 실측 4건 반영):
+  - `assets/index.html`: 하단 5칸 꾹 누르기 `550ms → 450ms`(Android 기본 500ms 롱프레스 `touchcancel` 회피), `.bb-tab-btn` `-webkit-user-select:none; -webkit-touch-callout:none`, `contextmenu` 차단, 오버레이 바깥 닫기에만 `srcHoldUntil` 가드(버튼 탭은 즉시 허용).
+  - `#media-bar-editor`: 매 탭 전체 `innerHTML` 재조립 → `ensureMediaBarEditorDom` 1회 생성 + 슬롯/배지 부분 패치(6배 감속 시 스왑 최대 `710→212ms`, 탭 전환 `1372→277ms`, `rAF` 50ms 초과 `3→0건`·최대 `17.3ms`).
+  - `mediaChanged`: `detail-heading-text` 값 변경 시에만 쓰기 + 탭 전환 직후 1.5초 이전 소스 강조 깜빡임 차단(`mediaSourceLockId`), `DEFAULT_MEDIA_BAR`/`MEDIA_SRC_MAP`을 `renderBottomBar` 위로 이동, `!slot.firstChild` 방어, `coverLoadingActive` 대기 라벨 제외, `requestMapReveal` 홈 전용·중복 rAF 병합.
+- 검증: `legacy_clamp --check` 3파일 0건, `c30_check` 0곳, `bar_guard` 36화면 기준값 일치, Chrome 30 흉내 E2E 통과, 6배 CPU 감속 실측(JS/콘솔 오류 0건, `rAF` p50 `16.6ms`·p95 `17.1ms`·max `17.3ms`·50ms 초과 `0건`). 산출: `deliverables/검수전/k8home-0.5.0-test82.apk`, `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test82-USB.zip`(sha256 `aed5d2a0…1c324`).
+
+## 0.5.0-test81: 분할화면에 우리 하단바·분할 칸(앨범·가사) (2026-12-01, Claude 조율·Gemini 페이지·GPT 자바·Claude 도구, PC 빌드·검사 통과, 차 확인 전, 미커밋)
+- 버전: test80 은 이미 멜론·지니 묶음으로 커밋(479f5d3)됨 → 이 묶음은 test81(versionCode 142, `AndroidManifest.xml`·`tools/build_nemesis.py` 올림).
+- 사용자 요청: 순정 내비에서 분할화면을 켜면 지금은 우리 하단바가 내려가고 순정 분할 칸(오른쪽 640px)이 그대로 보인다 → 분할 중에도 우리 하단바는 그대로 두고, 오른쪽에 우리 분할 칸을 띄운다. 시안 `docs/split-mockup.html`, `docs/images/split-mockup-sA.png`(앨범)·`split-mockup-sB.png`(가사).
+- 방식: 분할 폭은 시스템 고정값 640px(아래 2026-11-30 분석, `PhoneWindowManager`)이라 내비를 우리 마음대로 줄일 수 없다. 그래서 **순정 분할은 그대로 켜서** 내비가 왼쪽 1280px 로 줄게 두고, 그 위 오른쪽 자리(x 1280~1920, y 0~626)에 우리 칸(불투명)을 덮는다. 하단바(창 88px, 전체 폭 1920)는 분할 중에도 내리지 않는다.
+- 사용자 결정:
+  - 페이지 1 = 앨범(위 왼쪽 음원 이름, 큰 표지, 제목, 가수·앨범, 진행선, 이전·재생/일시정지·다음), 페이지 2 = 가사만(지금 줄 크고 흰색·굵게 두 줄까지, 지난 줄 흐리게, 다음 줄 회색, 위아래 끝 흐려짐, 아래 진행선+시간).
+  - 배경 투명 안 함(불투명 어두운 카드). 진행선 손잡이(동그라미) 없음, 진행선은 보여 주기만 — 눌러서/끌어서 곡 위치 옮기기는 만들지 않음(사용자 거절).
+  - 페이지 넘기기는 위아래 밀기(위로 = 다음, 아래로 = 이전), 페이지 점은 카드 오른쪽 끝 세로.
+  - 음원 이름 자동: bt=블루투스 오디오, usb=USB 음악, melon=멜론, genie=지니 뮤직, carplay=CarPlay, aa=Android Auto(순정 멜론·지니 스트리밍은 test80 `StockMedia` 가 이미 melon/genie 로 받음). 블루투스 휴대폰 쪽 앱 이름(AVRCP 플레이어 이름)은 미조사 — 지금은 "블루투스 오디오".
+- 페이지 ↔ 자바 약속: `file:///android_asset/split_panel.html`, 창 640×632(1920×720 기준 비례), 브리지 `K8NavBar.action(String)`. 자바 → `window.K8Split.media(title, artist, isPlaying, positionMs, durationMs, source, album)`·`cover(uri)`·`coverSearching(bool)`·`lyrics(key, json)`·`position(ms)`·`night(bool)`(선택), pageReady(`split-ready`) 뒤에만 부름. 페이지 → `previous`·`play`·`next`·`split-page:<n>`(로그만)·`split-ready`.
+- 구현:
+  - 페이지 `assets/split_panel.html`(Gemini): 640×632 기준(높이는 창에 맞춰 늘림), 앨범/가사 두 페이지 세로 슬라이드(40px 넘는 세로 밀기, Chrome 30 이라 touchmove preventDefault), 표지 없으면 음표 기본 그림·찾는 중 반짝임, 가사 synced 250ms 마다 지금 줄 계산·plain 은 위부터·없으면 "가사 정보 없음", 위아래 흐림은 mask 대신 카드색 그라데이션 덮개. PC 에서 `K8NavBar` 없으면 예시 데이터. 통합 때(Claude) 순정 ▶ 닫기 단추 창(`SS_Button_Window`, 1840~1920 x 264~456, 분할 중 늘 우리 창 위)에 가리지 않게 페이지 점을 y 186 으로 올리고 가사 오른쪽 여백 96px.
+  - 자바 `NavBarService`(GPT, 새 파일 없음): poll 에서 분할은 하단바 떼는 조건에서 빠짐(하위 화면만 뗌), ExSL 복귀 때 분할이어도 다시 붙임. 분할 열림 + 하단바 붙음 + 하위 화면·검색 아님 + 재생 시트·경로 패널 없음이면 `K8HomeSplitPanel` 창(TYPE_PHONE, 불투명, x 1280 y 0 640×626) 붙임, 분할 닫힘·하단바 뗌(모든 detach 에 이유 로그)·화면 꺼짐·후방 카메라에 제거. `split-ready` 뒤 media·cover·coverSearching·lyrics 한 번에, 이후 바뀔 때마다. 가사 json 은 재생 시트 앨범 조회(`requestAlbum`, StockLyrics)와 같은 결과를 같이 씀(추가 요청 없음). 블루투스 1초 위치 방송(`PopupGuardService.BT_POSITION`) 수신 추가. 분할 칸 브리지는 previous/play/next 만, 분할 중일 때만. 붙인 1초 뒤 isShown·windowVisibility·좌표 로그. 끄기: 상수 `SPLIT_PANEL = false`.
+  - 도구(Claude): `build.py` 에 `assets/split_panel.html` 추가(다른 asset 처럼 없으면 빌드 실패). `tools/build_nemesis.py` 의 Chrome 30 검사(c30_check·legacy_clamp) 대상에 split_panel.html 추가, `--home-apk` 필수 항목에 `assets/split_panel.html` 추가. `tools/legacy_clamp.py` 가 첫 파일만 보던 것(→ 그동안 navbar.html 은 clamp 검사가 안 됐음)을 여러 파일 처리로 고침(지금 모든 HTML 0건). `tools/car_visit.ps1` 손으로 볼 목록에 분할 S1~S7 과 test78~80 요약 추가, -Watch 태그에 `K8StockRoute`·`K8Lyrics`·`K8OnlineCover`·`K8Radio` 추가(분할 칸 로그는 NavBarService 태그 `K8HomeNavBar` 로 이미 포함).
+  - bar_guard: 하단바 기준값은 navbar.html 을 1280×63 대기·길안내 두 상태로만 재고 분할 상태가 없다 → navbar.html 을 안 바꾸면 기준값(`tools/bar_baseline.json`) 그대로. split_panel.html 은 bar_guard 대상이 아님.
+- 검증: build.py·build_nemesis.py 통과(legacy_clamp 3파일 0건, c30_check 0, bar_guard 36화면 같음, APK 안 `assets/split_panel.html` 확인). Edge 640×632 에서 페이지 오류 0, 위아래 밀기·버튼·가사 줄 전환 확인(Gemini). 산출 `deliverables/검수전/k8home-0.5.0-test81.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test81-USB.zip`(sha256 62606007…9561). 통합 때(Claude) 칸 높이를 632 → 626(720 − 하단바 창 94px, `ROW_HEIGHT`)으로 고침: 하단바 창은 94px 전체를 그리고 위 끝에 미디어 진행 막대가 있어, 나중에 붙는 칸이 그 6px 을 덮었다. 페이지는 595px 넘는 높이에 맞춰 늘어난다.
+- 차에서 볼 것(`tools/car_visit.ps1 -Watch`, 로그 `K8HomeNavBar`): ① 내비 지도에서 분할 열기 → 하단바 그대로 ② 오른쪽에 우리 칸(앨범)이 순정 분할 칸을 덮는지(순정이 위에 보이면 실패 — 사진) ③ 위로 밀어 가사, 아래로 밀어 앨범 ④ 이전·재생·다음 ⑤ 블루투스/멜론/지니 음원 이름 ⑥ 분할 닫기(순정 ▶) → 칸 사라짐 ⑦ 분할 중 하위 화면(검색) 들어갔다 오기.
+
+## 0.5.0-test80: 순정 멜론·지니 스트리밍 연동, 온라인 앨범 표지 폴백, 미디어 하단 5칸 꾹 누름 편집·유튜브 바로가기 (2026-12-01, 3인 협업: Gemini 총괄·구현 / Codex 네이티브 설계·리뷰 / Claude ccNC UX·Chrome 30 설계·리뷰, PC 빌드·E2E·스크린샷 확인, 차 확인 전, 미커밋)
+- 순정 규격 확인(`private/oem/launcher/Launcher_WP3.odex` + `automotive.dex` + `docs/CCNC_MANUAL_PHOTOS.md`):
+  - 멜론 위젯 방송 `com.hkmc.melon_music.widgetupdate`(모드 `0x84`, `com.daudio.app.musicstreaming/.UI.melon.MelonActivity`), 지니 위젯 방송 `com.hkmc.genie_music.widgetupdate`(모드 `0x83`, `.UI.genie.GenieActivity`, 폴백 `.UI.MainActivity`).
+  - 방송 번들은 `filename`·`artist_name`·`playstate`·`audio_*_time`에 더해 `artwork_raw_image`(`byte[]`)로 앨범 표지를 직접 전달(CarPlay/AA/BTAudio 포함).
+- 네이티브 백엔드(`StockMedia`, `OnlineCoverArt`, `MediaCoverController`, `StockRadio`, `StockApps`, `StockLyrics`, `HomeActivity`, `NavBarService`, `CornerService`):
+  - `StockMedia`: 멜론·지니 방송/모드 추가, `artwork_raw_image` 이미지 매직 헤더 검증·CRC32 해시, `placeholderTitle` 플래그로 모드 초기 라벨이 온라인 검색/캐시를 오염시키지 않게 차단, `artistFillIn` 시 위치·총시간 보존.
+  - `OnlineCoverArt`(신규): 방송 `artwork_raw_image` 비동기 384px JPEG 인코딩(해시 LRU 공유) + 온라인 표지 폴백(iTunes Search API `kr`→`us` `300x300bb`→`100x100bb` 폴백 → NetEase `album.picUrl` 폴백, `StockLyrics.tls12Factory()` 공유, 3화면 중복 요청 병합·메모리 LRU·`cache/online-cover/` 원자적 디스크 캐시·429 30초 백오프·미검색 10분 TTL·유계 스레드풀·`finally` 정리).
+  - `MediaCoverController`(신규): `HomeActivity`·`NavBarService`·`CornerService` 공통 표지 우선순위(`방송 artwork_raw_image(3) > BT BIP(2) > OnlineCoverArt(1)`), 곡당 1회 지연 온라인 폴백(BT 2.5초 / 스트리밍·프로젝션 1초 / USB 0.3초), `generation`·`rawSeq`·`onlineReqId`·`onlineAttemptedKey`로 경쟁조건·1초 위치 방송 중복 예약 차단.
+  - `StockRadio`: `changeSource`에 `melon(0x84)`·`genie(0x83)` 추가, `sourceSwitchSeq`를 `AtomicInteger`로 바꾸고 FM/AM 전환 시에도 증가시켜 직전 BT 폴백 덮어쓰기 방지.
+  - `StockApps`: `openPlayer`에 `melon`/`genie` 순정 액티비티 실행(폴백 `MainActivity`→`MEDIA`).
+- 웹 UI(`assets/index.html`, `assets/media_sheet.html`):
+  - 미디어 하단 중앙 5칸 기본값(`bt, fm, am, usb, nature`) 유지(`bar_guard` 36화면 기준값 일치) + `#bb-center-slot` 위임 롱프레스(550ms, 16px 허용, 120ms 눌림 시각 지연, `k8LastMediaTabs` 캐시로 1초 위치 방송 시 DOM 파괴 방지, `srcHoldUntil` 클릭 차단).
+  - 1920 캔버스 기반 ccNC 스타일 5칸 편집 팝업(`#media-bar-editor`, 8종: 블루투스·FM·AM·USB·자연의 소리·멜론·지니 뮤직·유튜브 ↗): 꾹 누른 칸 자동 선택 → 아래 8종 중 탭해 교체(중복 시 자리 스왑), 기본값·취소·완료·뒤로·바깥 터치·20초 자동 닫힘, `serializeDisplay`/`restoreDisplay`(`mediaShortcuts`) 저장.
+  - 멜론·지니: ccNC `music` 화면(`renderCcncMusic`·`musicSheetHtml`·`media_sheet.html`)과 가사(`requestLyrics`)·쉬머(`coverLoadingActive`) 연동 + 좌측 카드에 `"멜론 앱 열기 ›"` / `"지니 뮤직 앱 열기 ›"` 버튼, 상단 제목(`#detail-heading-text`) 자동 갱신.
+  - 유튜브: 탭 클릭 시 현재 미디어 소스/화면을 건드리지 않고 `host('nemesis-youtube')`(SmartTube) 바로 실행.
+- 3인 교차 리뷰 반영: Codex(Java 7건: FM/AM 시퀀스, 유계 풀·`finally`, BT 곡전환 잔류, `artistFillIn` `onlineReqId`, 1초 위치 중복 예약, `rawSeq`·이미지 헤더 검증, `placeholderTitle`), Claude(Web 3건: `navi` 분기 캐시 초기화, `.mbe-title/.mbe-hint/.mbe-div` `pointer-events:none`, `resize` 시 편집기/시트 재스케일 + 120ms 눌림 지연).
+- 검증: `legacy_clamp --check` 0건, `c30_check` 4개 HTML 0곳, `bar_guard` 36화면 기준값 일치, Chrome 30 흉내 Edge E2E 테스트 통과(롱프레스→5칸 교체·저장→내비 왕복→멜론/지니/유튜브 동작·오류 0건), 스크린샷 육안 검증 완료. 산출: `deliverables/검수전/k8home-0.5.0-test80.apk`, `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test80-USB.zip`(sha256 `eebfb6a7…cf137`).
+- 차에서 볼 것: ① 미디어 화면 하단 중앙 꾹 누르기(0.55초) → 5칸 편집 팝업으로 멜론·지니·유튜브 배치 후 재시작 뒤 유지 확인 ② 유튜브 탭 → 네메시스 유튜브(SmartTube) 바로 열림 ③ 순정 멜론/지니 재생 시 홈·음악 화면·내비 하단바·재생 시트에 곡 정보·`artwork_raw_image` 표지·이전/재생/다음·앱 열기 동작 ④ 핫스팟/Wi-Fi 연결 상태에서 BIP 표지 없는 BT/USB 곡의 온라인 앨범 표지 로딩.
+
+## 0.5.0-test79: 테마 홈에 들어올 때 지도만 먼저 켜지던 것 (2026-12-01, Claude, PC 빌드·페이지 확인, 차 확인 전, 미커밋)
+- 증상(사용자): 다른 화면에서 테마 홈으로 들어오면 홈 화면보다 지도가 먼저 켜져 따로 보임.
+- 원인(추정, 코드): 지도는 웹뷰 위에 얹은 네이티브 TextureView 라 가려져 있던 동안의 마지막 그림을 그대로 들고 있어, 웹뷰(카드·지도 스냅샷)가 다시 그려지기 전에 먼저 보였다.
+- 수정(HomeActivity·index.html): onStop 에서 라이브 지도를 투명(alpha 0)으로 두고(mapRevealWait), 페이지가 다시 앞에서 두 프레임 그려진 뒤(requestMapReveal → K8Host.revealMap) 같은 자리의 스냅샷 위로 160ms 페이드. 알림이 안 오면 onResume 1.5초 뒤 강제로 보임. onPause 직전 지도 스냅샷을 새로 찍어(pushMapSnapshot) 돌아올 때 스냅샷과 라이브 지도가 거의 같게. 처음 켤 때도 같은 순서.
+- 검증: c30_check 0, bar_guard 36화면 같음, 빌드 통과, PC 브라우저에서 첫 로드·resumed 때 revealMap 호출·오류 없음. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test79-USB.zip`(test78 수정 포함).
+- 차에서 볼 것: 내비·순정 화면·음악에서 홈 키로 테마 홈 → 지도가 카드보다 먼저 보이지 않는지, 페이드 뒤 지도가 계속 움직이는지(멈춘 그림 아님), 홈 → 미디어 바로 가기(≡)에서 지도가 비치지 않는지(회귀).
+
+## 0.5.0-test78: 내비 하단바 사라짐·늦음 3가지 (2026-12-01, Claude 구현·Neon 도우미·Sol/Neon 분석·검수 3회, PC 빌드·로그 재생, 차 확인 전, 미커밋)
+- 증상(사용자 실차): A 순정 내비에서 터치하면 하단바가 가끔 사라짐, B 길안내 시작 뒤 남은 시간·목적지로 늦게 바뀜, C 음성 명령 등으로 내비가 앞에 와도 하단바가 늦게 나옴.
+- A(NavBarService): 이번 세션에 도우미가 한 번이라도 실제 상태를 답했으면 터치 때 18초 숨김(예전 방식)으로 넘어가지 않음. 좌표 찍기 확인 응답 sub/route-sel 은 떼기만(18초 아님), timeout/no-ui/빈 답은 0.3초 뒤 한 번 더. 순정 지도 상태 조회 실패는 null(모름). 내비 안 다른 화면은 떼기만 하고 세션 유지, 내비 밖은 1.2초 넘게 벗어나 있을 때만 세션 종료(awaySince). screen=1 이면 확인 응답으로 세운 하위 화면 판정 해제.
+- B(StockRoute): 길안내 새로 시작 때 0.7·1.8·4초에 목적지 재조회(burst, 이름·시간 차면 멈춤, 끝나면 취소, 하단바가 늦게 붙어 비었으면 다시 시작), 조회 제한 1.5→0.5초, 시작 방송보다 먼저 온 DestinationInfo·GPS 남은 시간(양수)은 즉시 조회 신호(직접 활성화는 안 함, 종료 2초 가드 유지). resumeOverlay 850→250ms, 길안내 시작·페이지 준비·screen=1 때 폴링 즉시.
+- C(CornerService): 하단바 재시작 간격 3→0.8초, 음성 인식 종료·screen=1·길안내 시작 방송에 바로 확인(0·0.24·0.69초). 경로 방송은 듣기만 구독(startPassive)으로 늘 수신(테마 홈·하단바 모두 꺼진 틈의 시작 방송 놓침 방지, 20초 주기 조회는 안 함).
+- 도우미(KeyHelper, Neon): 워처 재시작 때 60초 넘은 지난 로그 줄은 하위 화면·경로 선택을 세우지 않음(EXSL_STALE_MS), 지도에서 스크롤 모드가 켜지는 Mainview 줄이면 둘 다 해제. 11-23 실차 ExSL 로그 재생: 실시간 8번 바뀜(끝은 Map_Normal), 1분 지난 로그 재시작 재생은 이전 버전 8번 → 0번.
+- 검증: build.py·build_nemesis.py(c30_check 0, bar_guard 36화면 같음, 도우미 javac·d8) 통과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test78-USB.zip`.
+- 차에서 볼 것(-Watch 로그 `K8HomeNavBar`·`K8HomeCorners`·`K8StockRoute`): ① 길안내 중 지도·줌·음소거·POI 터치 20번 → 하단바 사라지면 로그 "end session at line"/"exsl subscreen"/"pick scan ->" ② 목적지 설정 직후 남은 시간·목적지가 1~2초 안에 바뀌는지 ③ 음성 명령으로 목적지 → 내비 앞에 온 뒤 하단바까지 시간 ④ 검색 화면·경로 선택 화면 위에 하단바가 덮지 않는지(회귀).
+
+## 0.5.0-test77: 순정 내비 위치선택·목적지 선택 때 하단바 바뀌게(상주 ExSL 감시) (2026-11-30, Neon 구현·Claude 검수, PC 확인, 차 확인 전, 미커밋)
+- 배경: 커밋 899b0e7 에 들어간 KeyHelper·MediaKeys·NavBarService 의 ExSL `navistate` 변경은 test76 APK(22:47) 빌드 **뒤**에 쓰였다. test76 APK·USB 에는 없다 → test77 로 다시 빌드.
+- 내용(Neon, d039d95 세션 "3인에서 수정해"): 도우미가 `logcat -b main -v time -s ExSL:I` 를 상주로 읽어(120초 안 물으면 정지) 씬(`[CSystemControl] sceneChange _eScreenID(1) _eSceneID(...)`, Map_Normal 외 = 하위 화면), 지도 위치선택(`setScrollMode session(Front) activity(Mainview) _bScrollMode(1|0)`, 25초 상한), 경로 선택 대기(`activity(Overview)` / `_isWaitingSelectRoute`)를 기억하고 `navistate` 에 map / pick 1111 / sub <씬> / route-sel 로 답한다. 앱은 내비가 앞일 때 350ms 마다 묻고 지도 터치·화면 바뀜 때 추가로 묻는다. 분할화면 좌표 찍기 4버튼(160/480/800/1120) 추가, ExSL 본 기기는 uiautomator 폴백 안 함(notext 봉인 방지), 도우미 dex 바뀜을 CRC32 로도 확인.
+- Claude 검수 수정 2건:
+  - NavBarService: 지도 터치 때 도우미가 실제 상태를 답할 때만 상태 조회 방식. 도우미 없음("")·늦음·`unknown`(ExSL 아직 못 봄)이면 예전 방식(화면 확인 → 하단바 잠깐 내림)으로. 전에는 이때 순정 좌표 찍기 단추를 가린 채 남았다.
+  - KeyHelper: 워처 시작 때 다시 읽는 지난 로그에서 2분 넘은 `_bScrollMode(1)` 줄을 방금 일로 보던 것 → 그만큼 과거로 둬 25초 상한에 걸림.
+- PC 확인: 차 로그(`visit-20261123-192925-live/logcat-guide.txt`)를 도우미 해석기에 그대로 넣어 메뉴·장소 검색 → 하위 화면, 지도 복귀 때마다 Map_Normal 로 해제, 경로 선택 대기 0.2초 뒤 해제 확인. 좌표 찍기 켜짐 줄은 저장된 로그에 없어 같은 형식으로 만들어 확인(분할 세션·숫자 씬 무시, 주변 검색 다녀와도 유지, 꺼짐 반영). bar_guard 36화면 같음, c30_check 0.
+- 산출: `deliverables/검수전/k8home-0.5.0-test77.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test77-USB.zip` (sha256 `65f90761…d70e83`). Bash 에서 묶을 땐 `K8_PLAYWRIGHT` 를 직접 넣어야 bar_guard 가 돈다.
+- 차에서 볼 것: ① 지도 손가락 탭·드래그 → 하단바 가운데에 좌표 찍기 단추(주행 중 포함, 전엔 notext 로 영구 꺼짐) ② 주변 검색 갔다 `<` 복귀 → 단추 다시 ③ 검색 결과 고른 뒤 미리보기·경로 선택 화면에서 하단바가 순정 "안내 시작" 등을 가리지 않는지(씬 이름 `sceneChange` 줄 수집) ④ 메뉴 → 지도 복귀 때 하단바가 다시 붙는지(Map_Normal 이 안 찍히면 계속 내려가 있음 — 가장 큰 위험) ⑤ 분할화면에서 좌표 찍기 단추 위치.
+
+## 0.5.0-test76: 끊기던 화면 전환에 짧은 애니메이션(test75 위) (2026-11-30, Claude 구현·Neon 하단바·Sol 검수, PC 흉내 시험, 차 확인 전)
+- index.html: 상세 → 덱(대기·홈·앱 목록) 모두 "줄어들며 사라짐"(전엔 홈만), 상세 → 상세는 들어오는 쪽 나타남(하단바는 다시 페이드 안 함). 설정 안은 화면 키(섹션·하위·그룹·사운드/기기/디스플레이/일반 탭·프로필)가 바뀔 때만 오른쪽 칸 0.15초 페이드, 페이드 도중 값 갱신이면 남은 페이드를 이어 감. 빠른 설정 서랍은 제자리 페이드+안쪽만 내려옴, 안내 문구 떠오름(CSS, backwards). 나가는 하단바·페이드 중 요소는 입력 막음, 설정에서 나갈 때 sound-mode 는 애니메이션 끝난 뒤 해제.
+- navbar.html(Neon): 가운데 칸 목적지 검색 ↔ 경로, 경로 ↔ 좌표 찍기 단추 0.15초 교차 페이드(상태가 실제로 바뀔 때만, 페이드 중 입력 막음).
+- PC 흉내 시험(Chrome 30 변환·CPU 6배 느림·1920x720, 시험 스크립트는 저장소 밖 cpwork/anim_test.cjs): 11개 전환 모두 50ms 넘는 끊김 0~1번, 이전 버전과 같거나 좋음(이전 버전도 첫 설정 그리기는 최대 483ms 흔들림). bar_guard 36화면 같음, c30_check 0.
+- 차에서 볼 것: 같은 전환들을 실제로 넘기며 버벅임, 하단바 페이드가 내비 위에서 깜빡이지 않는지.
+
+## 0.5.0-test75 홈 전환 애니메이션(최신 공간감 감속 모션, 3인 분담, 차 설치·실차 Chrome 30/wanim 확인, 미커밋)
+
+- **Android 액티비티 레벨 전환(외부 앱·내비·물리 홈 키 → 테마 홈)**:
+  - 실차 덤프 확인(`mWindowAnimationScale=1.0`, `mTransitionWindowAnimationScale=1.0`). API 19 지원 보간기만 사용해 `res/anim/k8_home_enter.xml`(`zAdjustment="top"`, `scale 0.94→1.0` 240ms `decelerate_quint` + `alpha 0→1` 170ms `decelerate_cubic`)과 `res/anim/k8_home_exit.xml`(`scale 1.0→0.97` + `alpha 1→0.75` 240ms, 내비 GL SurfaceView 검은 깜빡임 방지) 작성.
+  - `res/values/styles.xml`(`K8HomeTheme` + `K8HomeWindowAnimation`, `windowBackground=@color/k8_home_bg`)을 `AndroidManifest.xml` `Launcher`에 적용(물리 HOME 키 `taskToFront` 대응).
+  - `HomeActivity.homeTransitionOptions()`(`ActivityOptions.makeCustomAnimation`)를 `NavBarService`(홈·메뉴·미디어: `startActivity` 먼저 호출 후 `endSession()`으로 순정 5W 하단바 1~2프레임 비침 제거), `CornerService`(호출 직후 `detach()`), `CustomKeyGuard.openCcncHome`에 적용. `resumeDeferredSync` 140→260ms로 창 전환과 동기화 분리.
+- **WebView 내부 전환(`assets/index.html`, Chrome 30 Mali GPU 전용 `translate3d`+`scale`+`opacity`)**:
+  - **상세/ccNC → 홈**: 나가는 `#view-detail`(pre-exit rect `position:fixed` 고정으로 `.in-detail` 해제 리플로우 0px)·`#view-ccnc` 축소·페이드(`scale .96, ty 14px`, 190ms) + `#detail-bottom-bar` 하강 페이드(150ms)와 동시에 `#view-home` 공간감 상승(`scale .975→1, ty 10px→0`, 260ms, `cubic-bezier(0.22, 1, 0.36, 1)`), `#home-pager`·`.wallpaper` 페이드.
+  - **앱스/대기 ↔ 홈(페이지 바 클릭·뒤로가기)**: `slideToDeckPage()`로 기존 rAF 연속 슬라이드(~235ms) 적용.
+  - **홈/덱 → 상세/ccNC**: 대칭 진입(`scale .975→1, ty 12px→0`, 200ms) + `#detail-bottom-bar` opacity-only 페이드(140ms, 좌표 불변).
+  - **안전장치**: 전환 중 `setMapLiveVisible(false)`로 네이티브 `stockMapPreview` 겹침 방지(`#home-map-snap`이 카드 안에서 함께 스케일) + 완료 후 rAF 복구, `perfNow()`로 `bar_guard`의 `Date.now()` 고정 대응, `wasBackgrounded`로 외부 복귀 이중 애니메이션 방지, `openHome()`/`#bb-home-btn`에서 `#cc-sheet` 정리, `syncUnderBar()`가 `.k8-exiting` 제외.
+- **검증**: `c30_check`(4개 HTML) 0곳, `legacy_clamp` 0, `bar_guard` 36개 화면 기준값 일치, Edge 전환·빠른 연타 중단(`Settings→Home→Music→Home`)·페이지 바 슬라이드 테스트 오류 0건. 산출: `deliverables/검수전/k8home-0.5.0-test75.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test75-USB.zip` (sha256 `bd53a36e…c24b88`). 정차 후 차 설치·확인 필요.
+
+## 0.5.0-test74 블루투스 앨범 표지 3인 분담 실차·코드 점검 및 수정 (2026-11-30, Antigravity 3-way, 차 설치·실차 확인, 미커밋)
+
+- **실차 ADB 곡 넘김 검증(test73, 19회)**: 18/19 정상 표시(나머지 1건은 폰 BIP가 파일 미생성). 스트리밍 로그에서 ① 순정 BIP가 매 곡 3.5초 뒤 같은 핸들 파일을 `O_TRUNC`로 한 번 더 받아 **매 곡 2회 중복 디코딩**되던 문제, ② 빠른 연속 넘김(A→B→C→D) 중 직전 다른 가수 핸들 파일이 새 곡에 임시로 잡힐 수 있는 경쟁 조건 확인.
+- **Java 파이프라인 수정(`BluetoothCoverArt.java`, `HomeActivity.java`, `NavBarService.java`, `CornerService.java`)**:
+  - `블루투스 오디오`(가수 없음) 임시 제목은 폴링·디스크 캐시 저장 없이 즉시 반환(첫 곡 표지 가로채기·캐시 오염 차단).
+  - 확정된 같은 경로·같은 크기 파일은 3.5초 뒤 순정 재다운로드 시 중복 디코딩·재전송 생략(실차 확인: 곡당 1회만 디코딩).
+  - `hasJpegEoi()`(마지막 16바이트 `FF D9` 확인, 초기 6초)로 BIP 전송 중 잘린 JPEG의 반쪽 회색 디코딩 방지.
+  - `pathArtist`(최근 16개 경로→가수) + `recentSkipKeys`(4개 링)으로 빠른 연속 넘김 시 다른 가수 직전 표지 훔침 차단.
+  - 넓은 `notBefore` 임시 파일이 이미 확정된 `recent`/`saved:` 표지를 덮지 못하게 차단, `HomeActivity`/`NavBarService` `notBefore` 5초 창은 복귀 직후 첫 곡 1회만 소비(`needWideCover`), 빈 제목(`"\n"`) 가드, `filledIn` 시 디스크 `save()`, `track.equals` 때 다른 화면이 찾은 `recent` 즉시 반영, `savedHash`에 `file.isFile()` 확인, `setSearching(true)`→`show("","")`·`changed(img)`→`setSearching(false)` 순서로 1프레임 깜빡임 제거, `NavBarService`→`media_sheet.html` `coverSearching` 연동.
+- **WebView UI 수정(`index.html`, `navbar.html`, `media_sheet.html`, `corners.html`)**:
+  - `index.html`: `.k8-shimmer.k8-inline`을 `position:absolute`로 고쳐 Chrome 30 `<button class="cc-k-art">` 안 쉬머 0px 축소 해결; `requestedCover` 디코딩 중 쉬머 유지 + BT·제목 가드; `#cc-sheet` SVG 그라데이션 ID(`ccRadioBgSheet`) 분리; `drawCover()` 0크기 가드.
+  - `navbar.html`: `requestedCoverUri` 토큰 가드로 빠른 넘김 중 지연 `onload`가 빈 이미지를 띄우는 경쟁 조건 차단, 디코딩 중 회색 칸 유지.
+  - `media_sheet.html`: 쉬머(`#art-skel`), `coverSearching()`, `onload`/`onerror` 및 토큰 가드 추가.
+  - `corners.html`: 재생 재개 시 `OFF_ICON` 잔류 제거, `.is-loading .off-icon` 숨김, `.thumb` `100vh→100rem`.
+- **검증(차 설치 `0.5.0-test74`)**: `c30_check`(4개 HTML 전부) 0곳, `legacy_clamp` 0, `bar_guard` 36화면 기준값 일치. 산출: `deliverables/검수전/k8home-0.5.0-test74.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test74-USB.zip` (sha256 `89e32f90…597a8`). 실차 내비 하단바·재생 시트(`media_sheet`)·블루투스 재생 화면 곡 넘김에서 표지 정상 표시 및 **곡당 1회 단일 디코딩**(`403~416ms`) 확인.
+
+## 0.5.0-test73 실차 ADB 직접 검증 및 오류 수정 (2026-11-30, Antigravity, 차 설치·ADB 6종 전항목 통과, 미커밋)
+
+- **좌표 찍기 단추 `notext` 수정(`KeyHelper.java`, `NavBarService.java`, `navbar.html`)**:
+  - 실차 원인: `com.mnsoft.navi`는 전체 UI가 단일 OpenGL `SurfaceView`라 `uiautomator dump`에 텍스트가 0개(`pick scan -> notext`)였고, 첫 터치부터 `pickUnsupported`로 떨어져 줌(`+`/`-`)·음소거를 눌러도 하단바가 18초 내려갔다.
+  - 수정: 도우미(`KeyHelper.scanPickExsl`)가 `ExSL`의 `setScrollMode session(Front) ... _bScrollMode(1|0)`을 `logcat -d -v time -s ExSL:I`로 ~50ms 안에 읽어 판별(16초 이내 신선도 확인, ExSL 없는 환경만 기존 `uiautomator` 폴백). 1920×720 순정 4버튼 실측 중심(`238/720/1201/1682, y=673`)을 탭. `NavBarService`는 길안내 중이 아니면 비활성인 `경유지 추가`를 자동 제외(`1011`), 스캔 간격 3000→500ms·대기 350→200ms로 단축. `navbar.html` `.bb-pick` 세로 중심도 `fitBar()` `off + 10`으로 맞춤.
+- **내비 하위 화면 덮임 방지(`NavBarService.java`)**:
+  - 실차 원인: `주변 검색`·`위치 저장 편집`·`목적지 검색` 등 `NaviApp` 내부 하위 화면(`Navi_Screen_Changed` `screen=2`)에서도 `isMapView_State()`가 `true`를 반환해 하단바가 360ms 만에 다시 붙어 순정 저장/페이지 단추를 가렸다.
+  - 수정: `screen == 2`를 우선 판정(`onSubScreen = naviScreen == 2 || Boolean.FALSE.equals(view)`)해 하위 화면 진입 즉시 하단바·분할 손잡이를 떼고, 지도(`screen == 1`)로 돌아오면 자동 복귀.
+- **검색→홈 복귀 시 10초 잔류 수정(`NavBarService.java`)**: `enteredNavi` 플래그로 `NaviApp`을 벗어나면 `entryDeadline`을 기다리지 않고 즉시 `endSession()`(실측 60ms).
+- **`tools/car_visit.ps1`**: 차 `/system/bin/sh`에 `tail`이 없어 실패하던 도우미 로그 저장을 PC PowerShell 슬라이싱(`SaveTail`)으로 수정.
+- **검증(차 설치 `0.5.0-test73`, `c30_check` 0곳, `bar_guard` 36화면 기준값 일치)**:
+  - 산출: `deliverables/검수전/k8home-0.5.0-test73.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test73-USB.zip` (sha256 `5d1c9505…41941`).
+  - 실차 ADB 6종 확인: ① `NaviApp` 직접 실행 시 `CornerService`가 하단바 자동 부착 ② 줌 `+` 탭 → `pickscan -> none`, 하단바 유지 ③ 지도 탭 → `pickscan -> ok 1111`, 하단바 가운데 `목적지 설정`(청록)·`위치 저장`·`주변 검색` 표시 ④ ccNC `주변 검색` 탭 → `pick4 -> ok`, 순정 주변 검색 열림 + 하단바 자동 해제 ⑤ `<` 복귀 → `screen=1`, 하단바 자동 재부착 ⑥ 검색→홈 복귀 시 하단바 미덮임 + `NavBarService` 즉시 종료. 홈 지도 로딩(`mapLoading hidden=true`)·앨범 표지 및 로딩 회색 칸·CPU 9%(정상) 확인.
+
+## 차 방문 데이터 전체 수집 준비 (2026-11-30, Claude)
+
+- `tools/car_collect.ps1`(새로 만듦, 읽기 전용): 설정·속성(`getprop`, settings system/secure/global 전체, 패키지·기능·권한·서비스 목록), 상태(전체 `dumpsys`, 창·정책·액티비티·SurfaceFlinger·uimode, logcat 전체 버퍼), 시스템 파일(`/system` 목록과 etc·usr·fonts·framework·priv-app·app·vendor·lib·bin·xbin 복사). `-States` 면 테마 홈 / 순정 내비 / 분할 열림 / 분할+곡 알림 / 5W 홈 / 주야간 6개 화면마다 Enter 로 창 배치·화면 사진을 남긴다(분할 640px·내비 창 크기·곡 알림 창 층·낮 홈 지도 색 확인용).
+- `tools/car_visit.ps1 -Collect -States` 로 방문 순서 안에서 같이 돈다(결과 `private/vehicle/visit-*/collect/`, 커밋 안 함). 쓰기 동작 없음(화면 사진 임시 파일만 /sdcard 에 썼다 지움).
+- 손으로 볼 목록에 10번(낮 홈 지도 색) 추가. 홈 지도 ccNC 색 필터는 아직 구현 안 함(시험 대상 아님).
+
+## 분할화면 폭은 시스템 고정값 640px (2026-11-30, Claude, PC 분석)
+
+- 질문: 순정 분할 대신 우리 분할을 띄우고, ccNC처럼 좁게(약 520px) 해서 순정 내비도 그만큼만 줄일 수 있나.
+- 자료: 이지 억세스가 차에서 뽑아 둔 `/system/framework` 전체(`research/k8-easy-access/private/sys/fw/`, 174MB). 홈테마 분석에도 쓰면 된다.
+- 방법: baksmali 실행은 자동 권한 판정에서 막혀, `tools/odex_unquick.py`(새로 만듦)로 odex 안 dex 를 꺼내 최적화 명령(`iget-quick` 등)을 같은 길이의 일반 명령으로 바꾼 뒤 SDK `dexdump -d`. 상수·문자열·흐름은 정확하고, 인스턴스 필드·가상 함수 이름은 번호만 남아 의미 없다. 결과물은 `private/split-fw/`(커밋 안 됨).
+- 결과(`android.policy` `PhoneWindowManager`):
+  - `init()`: 분할 폭 필드(오프셋 0x330)를 `MobisBuildFeature.USE_ECOGUI_COMMON` 이면 644, 아니면 **640** 으로 넣는다. 이 필드에 값을 쓰는 곳은 여기 두 곳뿐(설정 함수 없음).
+  - `beginLayoutLw`: 분할 영역 왼쪽 = 화면 폭 − 그 필드. 앱(내비) 폭은 이 분할 영역으로 정해지고 로그 `Screen width is resized to 853dp by split screen`(853dp = 1280px). `mFreezeResizing` 이면 1920(1280dp) 고정.
+  - 즉 내비가 줄어드는 폭은 분할 창 크기가 아니라 system_server 안의 고정값이다. 도우미(시스템 uid)도 다른 프로세스라 못 바꾼다. 바꾸려면 시스템 파일(`android.policy.odex`) 수정 → 하지 않는다.
+- 결론: ccNC 비율 + 내비 자동 축소는 불가. 남은 선택지는 (1) 순정 분할 2:1 유지, (2) 우리 분할(폭 자유)을 띄우고 내비 오른쪽이 가려지는 것 감수.
+
+## 0.5.0-test71 차 가기 전 정리 (2026-11-30, Claude·GPT-6.2 Sol·Gemini Neon, 이 PC 에서 첫 실제 빌드 통과)
+- **빌드 깨짐 수정**: 99ea232 의 `KeyHelper.java`·`CornerService.java` 문자열 안에 실제 줄바꿈(파이썬으로 고치다 `
+` 이 풀림) → 테마·도우미 모두 javac 실패였다. 고친 뒤 이 PC 에 Android SDK·Node 설치하고 `build.py`·`build_nemesis.py`(c30_check·legacy_clamp·bar_guard 36화면 같음) 통과. 산출: `deliverables/검수전/k8home-0.5.0-test71.apk`, `K8-ccNC-Home-NEMESIS-0.5.0-test71-USB.zip`.
+- 오작동 대비: 옛 도우미(`bad`)면 그 세션 좌표 찍기 끔, 빈 응답(도우미 켜지는 중)은 다시 시도. 하단바가 막 떴을 때(1분 넘게 넓게 찾음) 곡 바뀌기 전 파일은 보여만 주고 저장 안 함. 검색 포기 기한은 지도 상태를 몰라도(null) 다시 붙임.
+- 차 진단 로그: 하단바 시작·종료(부른 줄 번호·상태), 검색 복귀, 좌표 찍기 미지원; 표지 깨진 파일·60초 동안 없음 요약(폴더 파일 수·최신 파일); CarPlay 방송 전체 값; 감시 서비스 하단바 재시작·종료; 도우미 호출 실패·늦음; 도우미 keys.log 에 좌표 찍기 실패 시 아래 줄 글자, `am start` 출력; USB 진단 로그에 서비스 상태·표지 폴더·설정 파일.
+- `tools/car_visit.ps1`: 손으로 볼 목록을 test70·71 항목 9개로, -Watch 로그에 K8HomeCover·K8HomeCorners·K8HomeMap·K8Home·ActivityManager:W 추가, 도우미 keys.log 를 70-helper-keys.log 로 받음.
+- 남김(차에서 랙 재고 결정): 지도 누름 디바운스·none 뒤 5초, 하단바 곡 제목 같은 글자면 안 쓰기, 두 서비스 폴링 중복.
+
+## 0.5.0-test71 추가: 최종 검수(Sol xhigh·Neon high) 반영 (2026-11-30, 미커밋)
+- 좌표 찍기 단추: 누른 때부터 14초만 표시·도우미 좌표도 화면 읽기 시작부터 14초, 탭마다 도우미 세대(pickGen) 올려 늦은 읽기 결과 버림, 읽기 시작 때 좌표를 지우지 않음, 닫을 때 pickToken 올림, 스캔 번호로 진행 플래그 정리, 세션 끝나면 탭 안 함, 입력 주입 거절 시 "fail".
+- 글자 비교: text·content-desc 따로 정확히(별칭 "선택지 주변 검색"), 부모·자식이 겹치면 같은 단추.
+- 도우미 늦음은 "timeout"(도우미 없음 "" 과 구분) → 그 세션 화면 읽기를 끄지 않음.
+- 검색 복귀: 지도 상태 미확인(null)과 지도 아님(false) 구분, 지도인데 sawOtherScreen 기록 안 함, 2분 지나면 지도일 때 다시 붙임. 다시 시작 때 guideBusy·pickScanInFlight 등 초기화.
+- CornerService: 화면 꺼짐이면 하단바 재시작 안 함, 모서리 버튼 꺼져 있으면 웹뷰·표지 찾기 안 함(켜면 그때 만들고 지금 곡 표지 찾음).
+- 남김: 재스캔 중 이전 좌표 유효(아래 줄 단추 자리는 같아 영향 적음), Binder 조회 실패를 false 로 봄(드묾).
+
+## 0.5.0-test71 추가: 내비 하단바 항상 표시·좌표 찍기 단추를 하단바에 (2026-11-30, Claude 총괄·GPT-6.2 Sol xhigh·Gemini Neon high 검토, 빌드·차 확인 전, 미커밋)
+- **하단바가 안 붙던 진짜 원인(Neon 검토)**: `CornerService.onStartCommand` 가 모서리 버튼(test65 부터 기본 꺼짐)만 보고 바로 `stopSelf()` → 음성 명령·순정 홈·MAP 버튼으로 연 내비에 하단바를 켜는 감시가 기본 설정에서 안 돌았다. `corners || navBar` 로 고침.
+- 지도 밖 아무 곳 누름(ACTION_OUTSIDE 0,0: 이동·확대·안내 시작 등)마다 하단바를 18초 내리던 것 → 설정 `nav-bar-always`(테마 설정 "내비에서 하단바 항상 표시", 기본 켜짐)면 내리지 않는다.
+- 검색 뒤 길안내 없이 지도로 오면 `searchSuspended` 가 남아 하단바가 안 붙음 → 지도 아닌 화면(다른 Activity 또는 `isMapView_State` false)을 본 뒤 지도로 오면 푼다.
+- 좌표 찍기 단추(ccNC 처럼 하단바 가운데, 목적지 설정은 청록): 지도 누르면 도우미 `pickscan` 이 `uiautomator dump /data/system/k8home-pick.xml` 로 순정 아래 줄(y≥600, 활성, 글자 정확히 같음·중복이면 버림)의 "목적지 설정/경유지 추가/위치 저장/주변 검색" 자리를 찾아 "ok 1011" 로 답 → 하단바에 띄움. 누르면 하단바 FLAG_NOT_TOUCHABLE → 도우미 `pick1~4` 가 그 자리 탭(18초 안 좌표만, 한 번 쓰면 지움). 스캔은 도우미의 별도 스레드(미디어 키 안 막음), 한 번에 하나·3초에 한 번. "none" 이면 좌표 찍기 아님, "fail/no-ui/notext/도우미 없음" 이면 예전처럼 18초 내림(notext·도우미 없음이면 그 세션은 다시 안 읽음).
+- 도우미 `readLine` 8→32글자(줄바꿈까지 읽기). 안내 목록 단추와 좌표 찍기 단추가 서로 막음(pickBusy/guideBusy).
+- 차에서 볼 것(한 번에): ① 음성 명령으로 목적지 → 하단바, 순정 홈 → 내비 → 하단바 ② 지도 누름 후 `logcat -s K8HomeNavBar` 의 `pick scan -> ...` 와 `cat /data/.../k8home` 도우미 로그 `pick scan 1011 navi nodes N texts M`(texts 0 이면 순정 단추가 그림이라 이 방법 불가) ③ 하단바 단추로 목적지 설정·위치 저장이 되는지 ④ 지도 이동·확대 때 랙.
+
+## 0.5.0-test71 지도·앨범 로딩 표시 (2026-11-30, Claude + GPT-6.2 Sol + Gemini Neon, 빌드·차 확인 전)
+
+- 미리보기: `docs/loading-preview.html`(1280×480). 사용자가 추천 조합을 골랐다: 지도 = 어둡게 덮은 마지막 지도 + 얇은 진행선, 앨범 = 스켈레톤 + 쉬머.
+- 홈 지도 카드: 순정 지도 화면을 붙인 뒤 첫 프레임까지 "지도 불러오는 중" + 진행선. 8초 안에 안 붙으면 원래 "지도 열기". 붙었던 지도가 끊기면 다시 8초. 테마가 가려진 동안 8초가 지나 버렸으면 돌아올 때 다시 센다.
+- 분할 지도: 지도 위젯이 실제로 보일 때(`box.offsetWidth > 0`)부터 8초 동안 아래에 진행선. 프레임을 잃으면 다시.
+- 앨범: `BluetoothCoverArt.Listener.searching(boolean)` 추가. 곡은 왔는데 표지가 없을 때 최대 12초(`SEARCHING_MS`, 찾기는 60초까지 그대로) 켜짐. 기억한 표지가 바로 나오거나, 소스만 블루투스로 바뀐 임시 제목("블루투스 오디오", 가수 없음)이면 안 켬.
+  - 홈 미디어 카드(표지 정사각 자리에 맞춤), 미디어 화면, 블루투스 재생 화면·재생 시트(`musicArt`): 쉬머(`translate3d` 띠, `backface-visibility`).
+  - 하단바·모서리: **움직이지 않는 회색 칸**. 이 서비스 창들은 하드웨어 가속이 없어 움직이는 띠를 CPU로 매 프레임 다시 그린다(Neon 지적).
+- 검토: Sol xhigh(정확성 7건), Neon high(성능·Chrome 30 7건 + 추측 3건), Sol medium(최종 2건). 반영하지 않은 것: 가려진 퀵 컨트롤 서랍 뒤에서 최대 12초 쉬머가 도는 것, 계속 만지는 동안 재생 화면 쉬머 해제가 손 뗄 때까지 밀리는 것.
+- `c30_check` 0곳. 이 PC에는 Android SDK·Node가 없어 빌드와 `bar_guard`는 못 돌렸다.
+- 주의: 이 작업 중 다른 작업(하단바 늘 두기 `nav-bar-always`, 좌표 찍기 단추 `pickscan`)이 `NavBarService.java`, `navbar.html`, `MediaKeys.java`, `ThemePrefs.java`, `KeyHelper.java`를 동시에 고치고 있었다. 이 기록은 로딩 표시만 다룬다.
+- 차에서 볼 것: 홈으로 돌아올 때 지도 칸에 "불러오는 중"이 잠깐 뜨고 지도가 붙으면 사라지는지(순정 지도 창이 붙기 전 검게 덮으면 안 보일 수 있음), 곡을 넘길 때 앨범 칸 쉬머가 표지가 오면 사라지는지, `top -t`로 쉬머 중 CPU.
+
+## 0.5.0-test70 추가: 랙 검토 반영 (2026-11-30, GPT-6.2 Sol·Gemini Neon 각각 검토, 빌드·차 계측 전, 미커밋)
+- 두 검토 모두 "상시 CPU 회전은 없지만 곡 바뀔 때 화면 3개(홈·하단바·모서리)가 같은 일을 중복"으로 판단. 반영:
+  - `BluetoothCoverArt`: 같은 파일 버전 인코딩 결과를 세 화면이 공유(`encoded` 6개), 반복 스케줄은 일꾼 스레드에서만(보여 줄 그림이 있을 때만 메인으로), 표지 확정 뒤 감시 0.4→1.5초, 초기화 잠금(INIT)과 디스크 잠금(IO) 분리·`getCacheDir` 를 메인 밖으로, 같은 곡·같은 그림 저장 생략·새 곡일 때만 캐시 정리. 곡 전환 직후 지난 반복이 새 곡 표지 키를 덮던 경쟁은 반복별 키(`mine`)로 막음.
+  - `CornerService`: 안 붙어 있으면 안 보냄(붙을 때 다시 보냄), 표지는 바뀔 때만(`null` = 그대로), 그림 못 읽으면 `cover-failed` 로 다음에 다시 보냄. 원래 있던 문제: 곡 정보 방송마다 약 30KB 를 보냈음.
+  - `NavBarService.pushSheet`: 재생 시트 표지도 바뀔 때만.
+  - `projectionChanged`: 앱 목록 전체 재생성·미리 그리기 대신 'aa' 타일 이름·아이콘만 고침(`paintTileCanvas` 분리, 숨은 쪽은 보일 때 다시 그림).
+- 차에서 볼 것: 곡 넘김·홈 복귀 때 `top -t`(k8-album-art·k8-cover-save 스레드), 넘김 rAF 간격이 test69 과 같은지.
+
+## 0.5.0-test70 추가: 블루투스 앨범 표지 가끔 안 나옴 — 원인별 수정 (2026-11-30, Claude 총괄·GPT-6.2 Sol 검수 2회, 빌드·차 확인 전, 미커밋)
+- 실차 로그(11-23): 순정은 곡마다 `/mnt/bt_cover_art/0/<이미지 핸들>.jpg` 를 약 1초에 걸쳐 쓰고, 같은 핸들을 4초 뒤 다시 받기도 하며 삭제 타이머(`MSG_SVC_TIMER_DELETE_IMAGE`)가 있다.
+- `BluetoothCoverArt` 다시 씀(머리 주석에 원인 1~7): ① 받는 중 파일 읽음 → 두 번 연달아 같은 크기·시각일 때만 읽고 읽은 뒤 재확인, 10초 동안 다시 쓰인 파일도 받음 ② 테마 재시작 시 몇 분 전 파일 못 찾음·순정이 지움 → 확정 표지를 `cache/bt-cover/<SHA-256>.jpg`(최근 24곡)에 저장·재사용, 저장은 한 줄 스레드 ③ 가수가 나중에 오면 방금 표지를 지난 곡 것으로 버림 → 가수만 채워지면 같은 곡 ④ 같은 앨범 같은 핸들 → 3초 안에 새 파일 없고 가수 같으면 앞 곡 그림을 임시로(저장 안 함, 진짜 오면 교체) ⑤ A→B→A → 메모리 8곡, 보여 준 뒤에도 새 파일 감시 ⑥ 늦은 표지 → 확정 전 60초까지 3초마다 ⑦ 깨진 파일 반복 → 건너뜀. 빨리 넘길 때(A→B→C) 마지막 확정 파일도 후보에서 뺌. 생성자에 Context 추가(Home/NavBar/Corner).
+- 화면: `index.html` 넘김(slide)이 남으면 표지 그리기가 끝없이 밀림 → 3초 상한·`resumed()` 에서 정리, 표지 `onerror` 추가. `navbar.html` onerror 때 src 지움(같은 표지 재수신 가능). `corners.html` 같은 표지면 img 재사용, onerror 시 제거.
+- 고칠 수 없음: 폰의 표지 전송 실패(0바이트, `-rw-------`)는 순정도 표지 없음. 남은 위험: 같은 가수 다른 앨범이면 최대 몇 초 앞 곡 표지가 임시로 보일 수 있음.
+- 차에서 볼 것: `logcat -s K8HomeCover` 의 `cover ... after Nms`, 곡 빨리 넘김·테마 재시작(멈춤 복구) 직후·같은 앨범 연속·가수 늦게 오는 앱에서 표지.
+
+## 0.5.0-test70: Android Auto 타일 → 연결이 CarPlay 면 Apple CarPlay (2026-11-30, Claude 총괄·GPT-6.2 Sol 검수, 빌드·차 확인 전, 미커밋)
+- `PopupGuardService`: `com_phoneprojection_status_change` 패키지를 `projection/package` 에 더해 `projection/last`(마지막으로 연결한 쪽, 끊겨도 유지)에도 저장. test69 이하에서 연결된 채 업데이트한 경우를 위해 last 가 비면 이전 package 를 씀.
+- `HomeActivity`: `projectionKind()`(package → 없으면 last, dipo 면 "carplay")를 `K8Home.projectionChanged` 로 보냄(페이지 로드·onResume·prefs 변경 리스너 onStart~onStop). `androidauto` 동작은 `openProjectionScreen(projectionKind())` → CarPlay 면 도우미 `carplay`(DipoActivity).
+- `index.html`: `state.projection`, 타일 id 는 'aa' 그대로(저장된 배치 유지), 이름 'Apple CarPlay'·둥근 사각+재생 삼각형 아이콘, 앱 목록 캐시 무효화·홈 세 번째 카드 다시 그리기.
+- 이 PC 에 Android SDK·Node 가 없어 APK 빌드·`bar_guard` 미실행(`c30_check` 0곳). 차에서 볼 것: iPhone 연결 시 `logcat -s K8HomePopup` 의 `projection status ... package=` 가 `com.daudio.app.dipo` 인지, 타일·홈 카드 이름·아이콘이 바뀌는지, 누르면 CarPlay 화면이 뜨는지(NEMESIS 도우미 필요).
+- `ai-worker.ps1`: 코덱스 경로 `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` 추가, `-Effort`(코덱스 추론 강도) 추가. agy 는 headless 에서 셸 명령 권한이 없으면 빈 응답(full 권한 실행은 이번엔 자동 승인에서 막힘).
+
 ## 0.5.0-test69: 테마 멈춤 자동 복구·강제종료·표지 미룸 (2026-11-27, Claude, 차 설치·확인, main 배포)
 - **멈춤(실차 21:37 재현)**: 테마에서 네메시스→와이파이 설정→ADB 화면을 거쳐 돌아온 순간부터 웹뷰 렌더러가 응답 없음(CDP `1+1` 도 무응답, 15분 지속, 다른 화면 다녀와도 안 풀림). 자바 쪽은 정상(입력 큐 비어 있음, 스레드 전부 대기, CPU 회전 없음). 강제종료·ANR 기록 없음. shell 권한으로는 스택(kill -3, debuggerd) 못 뜸 → 원인 코드 미확정. 18:10 부팅 뒤 18:12·18:15 `RESET_REQUEST_PIN` 리셋 두 번도 같은 현상으로 봄.
   - 대책 `HomeActivity.rendererWatch`: 앞에 있을 때 4초마다 `evaluateJavascript("1")`, 12초 넘게 답이 없으면 AlarmManager 로 1초 뒤 Launcher 다시 열고 프로세스 종료(같은 프로세스 렌더러는 프로세스를 새로 띄워야 풀림). onResume·onPageFinished 에서 기다림 초기화.

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false"
+    android:zAdjustment="top">
+    <!-- 2026-12-02: scale 제거, 빠른 창 페이드 후 HomeActivity 네이티브 web 10px 미세 슬라이드·긴 감속 실행 -->
+    <alpha
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0"
+        android:duration="100"
+        android:interpolator="@android:interpolator/decelerate_cubic" />
+</set>

@@ -37,6 +37,23 @@ public final class ClimateSheetService extends Service {
     private StockCabin cabin;
     private HandlerThread workerThread;
     private Handler worker;
+    private WindowManager.LayoutParams sheetParams;
+    private static ClimateSheetService shown;   // 메인 스레드에서만 읽고 쓴다
+
+    /**
+     * 공조 팝업은 늘 맨 앞(사용자 요청 2026-12-01): 분할 화면 동안 하단바·분할 칸이 TYPE_SYSTEM_ERROR 로 다시 붙으면
+     * 같은 층에서 나중에 붙은 창이 위라 공조 팝업이 뒤로 갔다. 그 창들을 붙인 뒤 이걸 불러 공조 팝업을 다시 맨 위로 올린다.
+     */
+    static void bringToFront() {
+        final ClimateSheetService s = shown;
+        if (s == null || s.web == null || s.sheetParams == null) return;
+        try {
+            s.windows.removeViewImmediate(s.web);
+            s.windows.addView(s.web, s.sheetParams);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "sheet re-raise failed", failure);
+        }
+    }
 
     static void open(Context context) {
         try {
@@ -92,7 +109,8 @@ public final class ClimateSheetService extends Service {
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_PHONE,
+            // 순정 분할 창(층 211000)·분할 중 우리 하단바·분할 칸(TYPE_SYSTEM_ERROR)보다 위여야 해서 같은 종류로 맨 나중에 붙인다.
+            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 // 서비스 창은 이 깃발이 없으면 CPU 로 그려 올라오는 움직임이 끊긴다(test62 재생 시트와 같다).
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
@@ -100,6 +118,8 @@ public final class ClimateSheetService extends Service {
         params.setTitle("K8HomeClimateSheet");
         try {
             windows.addView(web, params);
+            sheetParams = params;
+            shown = this;
             climate.start();
             worker.post(new Runnable() { @Override public void run() { cabin.listen(true); cabin.listenVr(true); } });
             cabin.useDatc(climate.manager());
@@ -139,6 +159,7 @@ public final class ClimateSheetService extends Service {
     };
 
     private void close() {
+        if (shown == this) shown = null;
         handler.removeCallbacks(poll);
         if (climate != null) climate.stop();
         if (web != null && worker != null) worker.post(new Runnable() { @Override public void run() { cabin.listen(false); cabin.listenVr(false); } });

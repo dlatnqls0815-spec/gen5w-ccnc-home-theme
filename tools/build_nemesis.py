@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "private" / "nemesis"
 PACKAGE_ID = "k8home.shortcuts"
 PACKAGE_VERSION = "0.4.13"
-HOME_PACKAGE_VERSION = "0.5.0-test69"
+HOME_PACKAGE_VERSION = "0.5.0-test107"
 HOME_PACKAGE_ID = "k8home.install"
 HOME_APP_ID = "io.github.k8home"
 ZIP_TIME = (2026, 11, 21, 0, 0, 0)
@@ -235,7 +235,8 @@ def main():
     # 차량 WebView(Chrome 30) 호환 검사. 걸린 것이 있으면 APK 를 만들지 않는다.
     for check in ("legacy_clamp.py", "c30_check.py"):
         script = Path(__file__).resolve().parent / check
-        targets = [str(ROOT / "assets" / name) for name in ("index.html", "navbar.html")]
+        # test81: 분할화면 우리 칸(split_panel.html)도 차 WebView 에서 돈다.
+        targets = [str(ROOT / "assets" / name) for name in ("index.html", "navbar.html", "split_panel.html")]
         cmd = [sys.executable, str(script)] + targets
         if check == "legacy_clamp.py":
             cmd += ["--check"]
@@ -269,7 +270,7 @@ def main():
         with zipfile.ZipFile(args.home_apk) as apk:
             required = {
                 "AndroidManifest.xml", "classes.dex", "assets/index.html", "assets/navbar.html",
-                "assets/route_panel.html", "assets/corners.html",
+                "assets/route_panel.html", "assets/corners.html", "assets/split_panel.html",
             }
             if not required.issubset(apk.namelist()) or apk.testzip() is not None:
                 parser.error("--home-apk is missing K8 Home contents or is corrupted")

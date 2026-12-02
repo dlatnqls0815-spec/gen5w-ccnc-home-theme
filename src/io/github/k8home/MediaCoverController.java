@@ -1,0 +1,366 @@
+package io.github.k8home;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
+/**
+ * Unified album-art controller shared by HomeActivity, NavBarService, and CornerService.
+ *
+ * Priority per track:
+ *   3 = Broadcast artwork_raw_image (CarPlay, Android Auto, real BT broadcast — default placeholder filtered in StockMedia)
+ *   2 = Broadcast artwork_uri (USB Music content:// or file:// via BroadcastCoverArt)
+ *   1 = Local cover source:
+ *       - Bluetooth AVRCP BIP file (/mnt/bt_cover_art/ via BluetoothCoverArt)
+ *       - Melon / Genie Glide disk cache via system-uid helper (StreamingCoverArt)
+ *
+ * All Listener callbacks run on the main thread and are guarded by track generation and sequence IDs.
+ */
+final class MediaCoverController {
+    private static final int PRIO_NONE = 0;
+    private static final int PRIO_LOCAL = 1;
+    private static final int PRIO_URI = 2;
+    private static final int PRIO_BROADCAST = 3;
+
+    private static final long SEARCHING_CAP_MS = 25000L;
+
+    private final Context appContext;
+    private final BluetoothCoverArt.Listener listener;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final BluetoothCoverArt btCover;
+    private final StreamingCoverArt streamCover;
+
+    private String currentSource = "";
+    private String currentTitle = "";
+    private String currentArtist = "";
+    private String currentTrackKey = "";
+    private int generation;
+    private int rawSeq;
+    private int uriSeq;
+    private int shownPriority = PRIO_NONE;
+    private String shownImage = "";
+    private int confirmedRawHash;
+    private int failedRawHash;   // 디코딩에 실패한 방송 표지: 같은 곡 동안 1초 방송마다 다시 풀지 않는다(검수 2026-12-01)
+    private int pendingRawHash;
+    private String confirmedUri = "";
+    private String failedUri = "";
+    private String pendingUri = "";
+    private boolean searchingState;
+    private boolean btSearching;
+    private boolean streamSearching;
+    private boolean closed;
+
+    private long searchingSince;   // 이번 쉬머를 켠 때(uptime). 할 일이 남아도 40초를 넘기면 끈다
+    private final Runnable stopSearching = new Runnable() {
+        @Override public void run() {
+            boolean pending = pendingRawHash != 0 || !pendingUri.isEmpty();
+            if (pending && android.os.SystemClock.uptimeMillis() - searchingSince < 40000L) {
+                main.postDelayed(this, 2000);
+                return;
+            }
+            btSearching = false;
+            streamSearching = false;
+            setSearching(false);
+        }
+    };
+
+    MediaCoverController(Context context, BluetoothCoverArt.Listener listener) {
+        this.appContext = context.getApplicationContext();
+        this.listener = listener;
+        this.btCover = new BluetoothCoverArt(appContext, new BluetoothCoverArt.Listener() {
+            @Override public void changed(String image) {
+                if (closed || !"bt".equals(currentSource)) return;
+                if (image != null && !image.isEmpty()) {
+                    if (shownPriority <= PRIO_LOCAL) {
+                        btSearching = false;
+                        emit(PRIO_LOCAL, image);
+                        setSearching(false);
+                    }
+                } else if (shownPriority == PRIO_LOCAL) {
+                    emit(PRIO_NONE, "");
+                }
+            }
+
+            @Override public void searching(boolean on) {
+                if (closed || !"bt".equals(currentSource)) return;
+                btSearching = on;
+                refreshSearching();
+            }
+        });
+        this.streamCover = new StreamingCoverArt(appContext, new BluetoothCoverArt.Listener() {
+            @Override public void changed(String image) {
+                if (closed || !StockMedia.isStreaming(currentSource)) return;
+                if (image != null && !image.isEmpty()) {
+                    if (shownPriority <= PRIO_LOCAL) {
+                        streamSearching = false;
+                        emit(PRIO_LOCAL, image);
+                        setSearching(false);
+                    }
+                } else if (shownPriority == PRIO_LOCAL) {
+                    emit(PRIO_NONE, "");
+                }
+            }
+
+            @Override public void searching(boolean on) {
+                if (closed || !StockMedia.isStreaming(currentSource)) return;
+                streamSearching = on;
+                refreshSearching();
+            }
+        });
+    }
+
+    /** Clears cover state (e.g. when view is hidden or audio stopped). */
+    void clear() {
+        update(StockMedia.EMPTY, 0);
+    }
+
+    /** Updates cover art tracking for the latest StockMedia snapshot (must be called on main thread). */
+    void update(StockMedia media, long notBefore) {
+        if (closed) return;
+        if (media == null) media = StockMedia.EMPTY;
+        final String source = media.source == null ? "" : media.source;
+        final String title = media.title == null ? "" : media.title;
+        final String artist = media.artist == null ? "" : media.artist;
+        final String artworkUri = media.artworkUri == null ? "" : media.artworkUri;
+
+        if (!supportsCover(source) || title.isEmpty() || media.placeholderTitle || isPlaceholder(title, artist)) {
+            if (!currentTrackKey.isEmpty() || !shownImage.isEmpty() || searchingState) {
+                generation++;
+                rawSeq++;
+                uriSeq++;
+                currentSource = source;
+                currentTitle = "";
+                currentArtist = "";
+                currentTrackKey = "";
+                confirmedRawHash = 0;
+                failedRawHash = 0;
+                pendingRawHash = 0;
+                confirmedUri = "";
+                failedUri = "";
+                pendingUri = "";
+                btSearching = false;
+                streamSearching = false;
+                main.removeCallbacks(stopSearching);
+                btCover.setTrack("");
+                streamCover.setTrack("", 0L);
+                setSearching(false);
+                emit(PRIO_NONE, "");
+            } else {
+                currentSource = source;
+                btCover.setTrack("");
+                streamCover.setTrack("", 0L);
+            }
+            return;
+        }
+
+        final String nextTrackKey = source + "\n" + title + "\n" + artist;
+        final boolean sameSource = source.equals(currentSource);
+        final boolean sameTitle = sameSource && title.equals(currentTitle);
+        final boolean artistFillIn = sameTitle && currentArtist.isEmpty() && !artist.isEmpty();
+        final boolean sameTrack = nextTrackKey.equals(currentTrackKey);
+        final boolean isBt = "bt".equals(source);
+        final boolean isStream = StockMedia.isStreaming(source);
+
+        if (!sameTrack && !artistFillIn) {
+            generation++;
+            rawSeq++;
+            uriSeq++;
+            currentSource = source;
+            currentTitle = title;
+            currentArtist = artist;
+            currentTrackKey = nextTrackKey;
+            shownPriority = PRIO_NONE;
+            confirmedRawHash = 0;
+            failedRawHash = 0;
+            pendingRawHash = 0;
+            confirmedUri = "";
+            failedUri = "";
+            pendingUri = "";
+            btSearching = false;
+            streamSearching = false;
+            main.removeCallbacks(stopSearching);
+
+            String immediateRaw = media.artworkHash != 0 ? BroadcastCoverArt.peekRaw(media.artworkHash) : "";
+            if (!immediateRaw.isEmpty()) {
+                confirmedRawHash = media.artworkHash;
+                emit(PRIO_BROADCAST, immediateRaw);
+                btCover.setTrack(isBt ? title + "\n" + artist : "", notBefore);
+                streamCover.setTrack(isStream ? nextTrackKey : "", notBefore);
+                setSearching(false);
+                return;
+            }
+            String immediateUri = !artworkUri.isEmpty() ? BroadcastCoverArt.peekUri(artworkUri) : "";
+            if (!immediateUri.isEmpty() && media.artworkBytes == null) {
+                confirmedUri = artworkUri;
+                emit(PRIO_URI, immediateUri);
+                btCover.setTrack(isBt ? title + "\n" + artist : "", notBefore);
+                streamCover.setTrack(isStream ? nextTrackKey : "", notBefore);
+                setSearching(false);
+                return;
+            }
+            if (isBt) {
+                streamCover.setTrack("", 0L);
+                setSearching(true);
+                emit(PRIO_NONE, "");
+                btCover.setTrack(title + "\n" + artist, notBefore);
+                if (shownPriority == PRIO_NONE) {
+                    main.postDelayed(stopSearching, SEARCHING_CAP_MS);
+                }
+            } else if (isStream) {
+                btCover.setTrack("");
+                setSearching(true);
+                emit(PRIO_NONE, "");
+                streamCover.setTrack(nextTrackKey, notBefore);
+                if (shownPriority == PRIO_NONE) {
+                    main.postDelayed(stopSearching, SEARCHING_CAP_MS);
+                }
+            } else {
+                btCover.setTrack("");
+                streamCover.setTrack("", 0L);
+                boolean willDecode = (media.artworkBytes != null && media.artworkHash != 0) || !artworkUri.isEmpty();
+                if (willDecode) {
+                    setSearching(true);
+                    emit(PRIO_NONE, "");
+                    main.postDelayed(stopSearching, SEARCHING_CAP_MS);
+                } else {
+                    emit(PRIO_NONE, "");
+                    setSearching(false);
+                }
+            }
+        } else {
+            currentSource = source;
+            currentTitle = title;
+            currentArtist = artist;
+            currentTrackKey = nextTrackKey;
+            if (isBt) {
+                btCover.setTrack(title + "\n" + artist, notBefore);
+            } else if (isStream) {
+                streamCover.setTrack(nextTrackKey, notBefore);
+            }
+        }
+
+        final int reqGen = generation;
+
+        // Priority 3: broadcast artwork_raw_image (confirmedRawHash only recorded after valid decode).
+        if (media.artworkBytes != null && media.artworkHash != 0
+                && media.artworkHash != confirmedRawHash && media.artworkHash != pendingRawHash
+                && media.artworkHash != failedRawHash) {
+            final int hash = media.artworkHash;
+            pendingRawHash = hash;
+            if (shownPriority == PRIO_NONE) {
+                refreshSearching();
+                main.removeCallbacks(stopSearching);
+                main.postDelayed(stopSearching, SEARCHING_CAP_MS);
+            }
+            final int myRawSeq = ++rawSeq;
+            BroadcastCoverArt.encodeRawAsync(media.artworkBytes, hash, new BroadcastCoverArt.Callback() {
+                @Override public void done(final String image) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (closed || generation != reqGen || rawSeq != myRawSeq) return;
+                            if (pendingRawHash == hash) pendingRawHash = 0;
+                            if (image == null || image.isEmpty()) {   // 깨진 배열은 기존 유효 표지를 지우지 않는다
+                                failedRawHash = hash;
+                                refreshSearching();
+                                return;
+                            }
+                            confirmedRawHash = hash;
+                            btSearching = false;
+                            streamSearching = false;
+                            emit(PRIO_BROADCAST, image);
+                            setSearching(false);
+                        }
+                    });
+                }
+            });
+        }
+
+        // Priority 2: broadcast artwork_uri (USB Music content:// or file://).
+        if (shownPriority < PRIO_BROADCAST && !artworkUri.isEmpty()
+                && !artworkUri.equals(confirmedUri) && !artworkUri.equals(pendingUri)
+                && !artworkUri.equals(failedUri)) {
+            final String targetUri = artworkUri;
+            pendingUri = targetUri;
+            if (shownPriority == PRIO_NONE) {
+                refreshSearching();
+                main.removeCallbacks(stopSearching);
+                main.postDelayed(stopSearching, SEARCHING_CAP_MS);
+            }
+            final int myUriSeq = ++uriSeq;
+            BroadcastCoverArt.loadUriAsync(appContext, targetUri, new BroadcastCoverArt.Callback() {
+                @Override public void done(final String image) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (closed || generation != reqGen || uriSeq != myUriSeq) return;
+                            if (pendingUri.equals(targetUri)) pendingUri = "";
+                            if (image == null || image.isEmpty()) {
+                                failedUri = targetUri;
+                                refreshSearching();
+                                return;
+                            }
+                            confirmedUri = targetUri;
+                            if (shownPriority < PRIO_BROADCAST) {
+                                btSearching = false;
+                                streamSearching = false;
+                                emit(PRIO_URI, image);
+                                setSearching(false);
+                            } else {
+                                refreshSearching();
+                            }
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    void close() {
+        closed = true;
+        generation++;
+        rawSeq++;
+        uriSeq++;
+        main.removeCallbacks(stopSearching);
+        btCover.close();
+        streamCover.close();
+    }
+
+    private void refreshSearching() {
+        if (shownPriority > PRIO_NONE) {
+            setSearching(false);
+            return;
+        }
+        boolean pending = pendingRawHash != 0 || !pendingUri.isEmpty();
+        boolean active = "bt".equals(currentSource) ? (btSearching || pending)
+            : StockMedia.isStreaming(currentSource) ? (streamSearching || pending)
+            : pending;
+        setSearching(active);
+    }
+
+    private void emit(int priority, String image) {
+        String next = image == null ? "" : image;
+        shownPriority = next.isEmpty() ? PRIO_NONE : priority;
+        if (next.equals(shownImage)) return;
+        shownImage = next;
+        listener.changed(next);
+    }
+
+    private void setSearching(boolean on) {
+        if (!on) main.removeCallbacks(stopSearching);
+        if (on && !searchingState) searchingSince = android.os.SystemClock.uptimeMillis();
+        if (searchingState == on) return;
+        searchingState = on;
+        listener.searching(on);
+    }
+
+    private static boolean supportsCover(String source) {
+        return "bt".equals(source) || "usb".equals(source) || "melon".equals(source)
+            || "genie".equals(source) || "carplay".equals(source) || "aa".equals(source);
+    }
+
+    private static boolean isPlaceholder(String title, String artist) {
+        if (!artist.isEmpty()) return false;
+        return "블루투스 오디오".equals(title) || "USB 음악".equals(title) || "멜론".equals(title)
+            || "지니 뮤직".equals(title) || "CarPlay".equals(title) || "Android Auto".equals(title)
+            || "미디어 정보 대기".equals(title);
+    }
+}

@@ -12,7 +12,9 @@ import android.os.RemoteException;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.Message;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
@@ -41,6 +43,8 @@ public final class NavBarService extends Service {
     // The stock navi hides the stock split button the same way (NativeCall.controlSplitScreenStatus).
     private static final String NAVI_SCREEN = "com.mnsoft.navi.NaviApp";
     private static final String SHEET_PAGE = "file:///android_asset/media_sheet.html";
+    private static final boolean SPLIT_PANEL = true;
+    private static final String SPLIT_PAGE = "file:///android_asset/split_panel.html";
     // 재생 상세 시트: 화면 위 62px(1920x720 기준)은 지도가 보이게 비운다(순정 ccNC 사진).
     private static final int SHEET_TOP = 62;
     // Navigation IInterfaceService call 5 = isMapView_State() (vtable order of com.mnsoft.navi.g, 2026-11-22).
@@ -56,7 +60,34 @@ public final class NavBarService extends Service {
     private static final int ROW_HEIGHT = 94;
     // 250ms 마다 메인 스레드에서 Binder IPC 3개를 돌리면 순정 내비 주행 중 버벅임이 생긴다 → 400ms + 버튼 재확인 간격 완화.
     private static final long POLL_MS = 400;
+    private static final long FAST_POLL_MS = 80, FAST_POLL_WINDOW_MS = 1500;
     private static final long ENTRY_TIMEOUT_MS = 10000;
+    // 2026-12-02(test103): 하단바 WebView 를 ApplicationContext + 정적 위임 브리지로 사전 예열·보관해
+    // 내비 진입 시 WebView 콜드 부팅(350~600ms) 없이 즉시 띄운다.
+    private static volatile NavBarService activeService;
+    private static WebView parkedBarWeb;
+    private static boolean parkedBarReady;
+    private static final StaticBarBridge STATIC_BAR_BRIDGE = new StaticBarBridge();
+    private static final WebViewClient BAR_WEB_CLIENT = new WebViewClient() {
+        @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            return true;
+        }
+        @Override public void onPageFinished(WebView view, String url) {
+            if (!PAGE.equals(url)) return;
+            if (view == parkedBarWeb) {
+                parkedBarReady = true;
+                view.onPause();
+                Log.i(TAG, "nav bar prewarm ready");
+                return;
+            }
+            NavBarService svc = activeService;
+            if (svc != null && svc.web == view && !svc.sessionEnded) {
+                svc.pageReady = true;
+                svc.pollNow();
+            }
+        }
+    };
+    private long fastPollUntil;
     private int splitBtnPollSkip;
 
     private final Handler handler = new Handler();
@@ -64,28 +95,70 @@ public final class NavBarService extends Service {
     private WebView web;
     private WebView panel;
     private WebView sheet;
+    private WebView splitPanel;
+    private boolean splitReady, splitPanelFailed;
+    private int viewFalseStreak, otherNaviStreak;   // 하단바 떼기 전 두 번 연속 확인
+    // 상태는 작업 스레드에서 따로 샘플링한다: 새 샘플이 왔을 때만 연속 횟수를 센다(늦은 샘플 하나를 두 번 세면 한 번 흔들림에 떼짐, 검수 test97)
+    private int stateSampleSeq, streakSampleSeq, mapViewRevision;
+    // 분할 칸을 닫아도 웹뷰는 버리지 않고 보관했다가 다음에 바로 붙인다(열 때 순정 화면이 먼저 보이지 않게, 사용자 요청 2026-12-01).
+    private WebView splitParked;
+    private boolean splitParkedReady;
+    private long splitOpenRequestedAt;   // 우리 손잡이로 열기를 요청한 때: 순정이 켜졌다고 답하기 전 우리 칸을 닫지 않는다
+    private long splitCloseRequestedAt;  // 우리 손잡이로 닫기를 요청한 때: 순정이 아직 true 를 주는 틈에 재부착(검은 깜빡임)을 막는다
+    private boolean splitClosePending;   // 순정 분할 닫힘 애니메이션이 끝날 때까지 우리 칸으로 가려 두는 중
+    private final Runnable deferredSplitClose = new Runnable() {
+        @Override public void run() {
+            splitClosePending = false;
+            closeSplitPanel("stock split closed");
+        }
+    };
+    private Object splitListener;        // 순정 SplitScreenManager$SplitListener(켜짐/꺼짐 알림)
+    private long splitPosition = -1, splitPositionAt;
     private StockLyrics lyrics;
-    private String albumKey = "", sheetAlbum = "";
+    private volatile String albumKey = "";
+    private String sheetAlbum = "";
+    private boolean splitLyricsOpen, sheetLyricsOpen;
+    private String lyricsJson = "";
     private boolean sheetReady;
     private StockPhone phone;
     private String panelPage = "";
-    private BluetoothCoverArt coverArt;
+    private MediaCoverController coverArt;
     private WebView skin;
     private boolean skinAttached, naviBound, stockButtonHidden;
-    private IBinder navi;
+    private volatile IBinder navi;
+    private volatile ComponentName cachedForeground;
+    private volatile boolean cachedSplit;
+    private Boolean cachedMapView;
+    private HandlerThread stockStateThread;
+    private Handler stockStateHandler;
+    private boolean stateSamplePending;
+    private volatile boolean splitRequestBusy;
+    private int splitStateRevision;
+    private final MediaWork actionWork = new MediaWork();
+    private static final java.util.concurrent.ExecutorService helperActions =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
     private final ServiceConnection naviConnection = new ServiceConnection() {
-        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-            try {
-                if (NAVI_DESCRIPTOR.equals(binder.getInterfaceDescriptor())) navi = binder;
-            } catch (RemoteException ignored) { }
+        @Override public void onServiceConnected(ComponentName name, final IBinder binder) {
+            stockStateHandler.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (NAVI_DESCRIPTOR.equals(binder.getInterfaceDescriptor())) navi = binder;
+                    } catch (RemoteException ignored) { }
+                }
+            });
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
-            navi = null;
+            stockStateHandler.post(new Runnable() {
+                @Override public void run() { navi = null; }
+            });
         }
     };
     private String coverImage = "";
-    private boolean attached, pageReady, sessionEnded;
+    private boolean coverSearching;
+    private boolean attached;
+    private volatile boolean pageReady;
+    private volatile boolean sessionEnded;   // 좌표 찍기 단추·ExSL 상태 스레드도 읽음
     /**
      * Stock guidance-list button stand-in (the stock one is under this row). 1920×720 positions of the
      * turn-box corner: list closed → top-right corner of the simple guidance box, list open → left of the
@@ -94,25 +167,76 @@ public final class NavBarService extends Service {
      * evidence that a tap landed). The button draws itself on the pixel grid, so the 48 unit window keeps
      * the same look on every screen scale.
      */
-    private static final int GUIDE_SIZE = 48, GUIDE_CLOSED_X = 1864, GUIDE_CLOSED_Y = 94,
-        GUIDE_OPEN_X = 1348, GUIDE_OPEN_Y = 18;
+    // 2026-12-02(test107): 지도 상단 길안내 상세 펼치기/접기 버튼(GuideButton) 상태별 정렬.
+    // - 축약 TBT 카드(!guideExpanded, 예: 80m | 250m): TBT 카드 좌측 상단 끝(전체 1310, 분할 764)에 맞춰 화살표·250m 가림 방지.
+    // - 펼친 목록(guideExpanded, 요약|휴게소|전체): 우측 상단 구석(전체 1856, 분할 1216) 배치.
+    private static final int GUIDE_SIZE = 50, GUIDE_Y = 14;
+    private static final int GUIDE_COLLAPSED_FULL_X = 1310, GUIDE_COLLAPSED_SPLIT_X = 764;
+    private static final int GUIDE_EXPANDED_FULL_X = 1856, GUIDE_EXPANDED_SPLIT_X = 1216;
     private GuideButton guide;
     private WindowManager.LayoutParams rowParams, guideParams;
-    private boolean guideExpanded, guideBusy;
+    private boolean rowHigh;
+    private boolean splitPickHidden;   // 분할 중 좌표 찍기: 순정 단추가 보이게 하단바를 내려 둔 상태
+    private long splitPickSince;   // 하단바 창이 지금 순정 분할 창 위 층(TYPE_SYSTEM_ERROR)인지
+    private boolean guideExpanded;
+    private volatile boolean guideBusy;
     private long guideQuietUntil;
-    private boolean searchSuspended;
-    private boolean cancelPending;
+    private boolean searchSuspended, sawOtherScreen, enteredNavi;
+    /** 내비를 벗어난 때(0 = 내비 안). 잠깐 덮는 창에 세션을 끝내지 않게. */
+    private long awaySince;
+    private static final long AWAY_END_MS = 1200;
+    /** 이 세션에서 도우미가 한 번이라도 실제 내비 상태를 답했나: 그 뒤 일시적 늦음·빈 답은 18초 숨김으로 넘기지 않는다. */
+    private long lastLiveNaviStateAt;   // 도우미가 실제 상태(map·pick·sub)를 마지막으로 답한 때: 멈추면 예전 방식으로 돌아간다
+    private boolean leftForOtherNaviActivity;   // 내비 안 다른 화면에 갔다가 지도로 돌아오는지
+    /** CornerService 가 하단바를 다시 켜지 않을 때까지(일부러 끈 직후·붙이기 실패 반복). elapsedRealtime. */
+    static volatile long suppressRestartUntil;
+    private static int attachFailStreak;
+    private int naviScreen = -1;
+    private long searchSince;
+    private static final long SEARCH_GIVE_UP_MS = 120000;
+    /** 좌표 찍기 단추를 하단바에 띄운 동안(0 = 아님). */
+    private long pickUntil, pickScanAt;
+    private volatile boolean pickBusy;
+    private boolean pickScanInFlight, pickRescanPending;
+    private int pickScanSeq;
+    static final long PICK_SHOW_MS = 14000;
+    private int pickToken;   // 떼었다 붙일 때마다 올림: 늦게 온 화면 확인 결과를 버린다
+    /** 도우미가 순정 단추 글자를 못 읽는 차면(GL) 이번 세션은 화면 구조를 다시 읽지 않고 예전처럼 하단바를 잠깐 내린다. */
+    private boolean pickUnsupported;
+    private static final long NAVI_STATE_POLL_MS = 350;
+    private static final int MSG_NAVI_POLL = 1;
+    private static final int MSG_NAVI_CHECK = 2;
+    private HandlerThread naviStateThread;
+    private volatile Handler naviStateHandler;
+    private boolean exslSubScreen;
+    private int exslSubStreak;
+    private String lastNaviState = "";
+    private volatile boolean naviStateUnsupported;
+    private String currentPickMask = "";
+    private boolean lastRouteActive;
+    private boolean cancelPending, needWideBtCover, needWideStreamCover;
     private StockMedia media = StockMedia.EMPTY;
     private long entryDeadline, resumeAfter, sessionStartedAt;
     private StockRoute route;
     static final String NAVI_SCREEN_CHANGED = "com.mnsoft.navi.action.Navi_Screen_Changed";
     private StockTransport transport;
 
+    static boolean isNaviSubScreen(int screen) {
+        return screen == 2 || screen == 4 || screen == 5 || screen == 6;
+    }
+
     private final StockRoute.Listener routeListener = new StockRoute.Listener() {
         @Override public void routeChanged(boolean guidanceStarted) {
             if (sessionEnded) return;
-            if (guidanceStarted && navigationInFront()) resumeOverlay();
+            if (guidanceStarted && navigationInFront()) {
+                resumeOverlay();
+                pollIn(260);   // 길안내 시작: 다음 폴링(최대 0.4초)을 기다리지 않는다
+            }
             StockRoute.Snapshot data = route.snapshot();
+            if (guidanceStarted || (!lastRouteActive && data.active)) {
+                if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
+            }
+            lastRouteActive = data.active;
             if (data.known && !data.active && cancelPending) {
                 cancelPending = false;
                 handler.removeCallbacks(cancelFallback);
@@ -126,24 +250,68 @@ public final class NavBarService extends Service {
             if (sessionEnded) return;
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(action) || StockNavigation.REARVIEW_ON.equals(action)) {
+                closeSplitPanel(Intent.ACTION_SCREEN_OFF.equals(action) ? "screen off" : "rear camera");
                 endSession(); // never draw over the rear camera; the stock row comes back
                 return;
             }
-            if (NAVI_SCREEN_CHANGED.equals(action)) {   // 순정 내비 화면 바뀜: 지도 좌표 찍기 등에서 하단바를 내리려고 값을 본다
+            if (PopupGuardService.BT_POSITION.equals(action)) {
+                Object pos = intent.getExtras() == null ? null : intent.getExtras().get("POSITION");
+                if ("bt".equals(media.source) && pos instanceof Number) {
+                    long ms = ((Number) pos).longValue();
+                    splitPosition = ms;
+                    splitPositionAt = SystemClock.elapsedRealtime();
+                    if (splitReady && ms >= 0) evalSplit("position(" + ms + ")");
+                }
+                return;
+            }
+            if (NAVI_SCREEN_CHANGED.equals(action)) {   // 순정 내비 화면 바뀜: 1=지도, 2/4/5/6=검색·설정·메뉴·EV 등 하위 화면, 0=전환/숨김
                 StringBuilder v = new StringBuilder();
                 android.os.Bundle x = intent.getExtras();
                 if (x != null) for (String k : x.keySet()) v.append(k).append('=').append(x.get(k)).append(' ');
+                int screen = intent.getIntExtra("screen", -1);
+                if (screen >= 0) naviScreen = screen;
                 Log.i(TAG, "navi screen " + v);
+                if (isNaviSubScreen(screen)) {
+                    if (searchSuspended) sawOtherScreen = true;
+                    if (attached) {
+                        Log.i(TAG, "subscreen (screen=" + screen + "): detach bar");
+                        detach("navi subscreen broadcast");
+                    }
+                } else if (screen == 1) {
+                    // 순정이 지도라고 알림: 하위 화면 때의 "지도 아님" 샘플·연속 횟수를 버린다(새 샘플 전까지 하단바가 안 붙던 것, 검수 test97)
+                    viewFalseStreak = 0;
+                    cachedMapView = null;
+                    mapViewRevision++;
+                    exslSubScreen = false;   // 순정이 지도라고 알림: 확인 응답(sub)으로 세운 판정이 남아 하단바가 안 붙지 않게
+                    exslSubStreak = 0;
+                    if (searchSuspended && sawOtherScreen) resumeOverlay();
+                    triggerNaviStateCheck(120);
+                    triggerNaviStateCheck(450);
+                    pollNow();
+                }
                 return;
             }
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
             if (!media.source.equals(next.source)) transport.close();
+            boolean sameTrack = media.source.equals(next.source) && media.title.equals(next.title)
+                && (media.artist.equals(next.artist) || media.artist.isEmpty());
+            splitPosition = !sameTrack || intent.hasExtra("audio_current_time") ? next.position : currentSplitPosition();
+            splitPositionAt = SystemClock.elapsedRealtime();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            // 하단바가 뜬 직후 받은 곡은 하단바가 뜨기 전에 시작됐을 수 있다: 10분 안 표지 파일도 찾는다(전엔 4초 안만 봐 표지가 안 떴다).
-            long notBefore = SystemClock.elapsedRealtime() - sessionStartedAt < 5000 ? System.currentTimeMillis() - 600000 : 0;
-            coverArt.setTrack("bt".equals(media.source) ? media.title + "\n" + media.artist : "", notBefore);
+            // 하단바가 뜬 직후 첫 실제 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(BT·스트리밍 각각 독립 유지, 5초 만료 없음).
+            long notBefore = 0;
+            if (!media.title.isEmpty() && !media.placeholderTitle) {
+                if ("bt".equals(media.source) && needWideBtCover) {
+                    needWideBtCover = false;
+                    notBefore = System.currentTimeMillis() - 600000;
+                } else if (StockMedia.isStreaming(media.source) && needWideStreamCover) {
+                    needWideStreamCover = false;
+                    notBefore = System.currentTimeMillis() - 600000;
+                }
+            }
+            coverArt.update(media, notBefore);
             pushMedia();
         }
     };
@@ -151,87 +319,419 @@ public final class NavBarService extends Service {
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (sessionEnded) return;
+            sampleStockState();
+            if (!naviBound && mapInFront()) ensureMapViewConnection();
             long now = SystemClock.elapsedRealtime();
             if (!ThemePrefs.navBar(NavBarService.this) || !screenOn()) {
                 endSession();
                 return;
             }
-            if (mapInFront() && pageReady) {
-                boolean split = splitScreenOn();
-                if (split && attached) {
-                    detach();   // 분할화면이 열리면 하단바를 내리고 순정 하단줄을 보인다
-                } else if (!split && !searchSuspended && now >= resumeAfter && !attached && !attach()) {
+            if (navigationInFront()) {
+                enteredNavi = true;
+                awaySince = 0;
+            }
+            boolean mapNow = mapInFront();
+            boolean freshSample = stateSampleSeq != streakSampleSeq;
+            streakSampleSeq = stateSampleSeq;
+            if (freshSample) otherNaviStreak = !mapNow && navigationInFront() ? otherNaviStreak + 1 : 0;
+            if ((mapNow || (otherNaviStreak == 1 && attached)) && pageReady) {   // 앞 화면 판정 한 번 흔들림은 지도로 본다
+                if (leftForOtherNaviActivity) {
+                    // 내비 안 다른 화면에서 지도로 돌아옴: 그 화면에서 남은 하위 화면 판정을 비우고 다시 확인한다(검수 2026-12-01)
+                    leftForOtherNaviActivity = false;
+                    naviScreen = -1;
+                    exslSubScreen = false;
+                    exslSubStreak = 0;
+                    triggerNaviStateCheck(0);
+                }
+                // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴·설정 등)은 같은 NaviApp 안이라 screen/ExSL/isMapView_State 로 구분한다.
+                // 실차 확인(2026-11-30): 주변 검색·검색 화면(screen=2)에서도 isMapView_State()가 true 를 줄 수 있어 screen·ExSL 을 우선 본다.
+                Boolean view = cachedMapView;
+                // 순정 지도 상태 조회 하나만 "지도 아님"이면 두 번 연속일 때만 하위 화면으로 본다(한 번 흔들림에 하단바가 사라지지 않게,
+                // 사용자 요청 2026-12-01). 방송(screen)·도우미 ExSL 판정은 믿을 수 있어 바로 쓴다.
+                if (freshSample) viewFalseStreak = Boolean.FALSE.equals(view) ? viewFalseStreak + 1 : 0;
+                boolean onSubScreen = isNaviSubScreen(naviScreen) || viewFalseStreak >= 2 || exslSubScreen;
+                boolean onMapNow = !onSubScreen && (naviScreen == 1 || (naviScreen != 0 && Boolean.TRUE.equals(view)));
+                if (searchSuspended) {
+                    if (onSubScreen) sawOtherScreen = true;
+                    else if (onMapNow && sawOtherScreen) resumeOverlay();
+                    else if (onMapNow && now - searchSince > SEARCH_GIVE_UP_MS) {
+                        Log.i(TAG, "search give-up: map state " + view + " screen=" + naviScreen + ", bar back");
+                        resumeOverlay();
+                    }
+                }
+                boolean closingSplit = now - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS;
+                boolean split = !closingSplit && splitScreenOn();
+                // 우리 손잡이·순정 알림으로 막 열기 시작한 동안(순정이 아직 꺼짐이라 답함)도 분할로 본다.
+                boolean splitSoon = !closingSplit && (split || now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS);
+                if (splitPickHidden && (!split || now - splitPickSince > 20000)) splitPickHidden = false;   // 분할 닫힘·안전 시간
+                if (onSubScreen && attached) {
+                    Log.i(TAG, "subscreen (mapView=" + view + " screen=" + naviScreen + " exsl=" + exslSubScreen + "): detach bar");
+                    detach("navi subscreen poll");
+                } else if (!onSubScreen && !searchSuspended && !splitPickHidden && now >= resumeAfter && !attached) {
+                    if (!attach()) {
+                        // 붙이기가 계속 실패하면 감시 서비스가 0.8초마다 다시 띄우지 않게 3·6·12…최대 30초 쉰다(검수 2026-12-01)
+                        attachFailStreak = Math.min(attachFailStreak + 1, 6);
+                        suppressRestartUntil = now + Math.min(30000L, 1500L << attachFailStreak);
+                        endSession();
+                        return;
+                    }
+                    attachFailStreak = 0;
+                    if (!splitSoon) prewarmSplitPanel();   // 분할 칸을 미리 불러 둔다(열 때 바로 보이게)
+                }
+                syncSkin(!searchSuspended && !onSubScreen, !splitSoon);   // 하위 화면에선 손잡이도 숨긴다(분할 중엔 남김)
+                if (!split && now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS) {
+                    // 우리 손잡이로 열기 요청 직후: 순정이 아직 켜졌다고 답하지 않았다. 먼저 붙인 우리 칸을 그대로 둔다.
+                } else if (splitClosePending) {
+                    // 우리 손잡이로 닫기 요청 중: 순정 분할이 완전히 내려간 뒤(deferredSplitClose) 우리 칸을 떼어 순정 비침을 막는다.
+                } else if (!split) {
+                    closeSplitPanel("stock split closed");
+                    splitPanelFailed = false;
+                    if (splitParked == null && attached && pageReady) prewarmSplitPanel();
+                } else if (SPLIT_PANEL && attached && !onSubScreen && !searchSuspended
+                        && splitPanel == null && !splitPanelFailed && panel == null && sheet == null) {
+                    openSplitPanel();
+                }
+                if (split && splitPanel != null && attached) syncSplitButton(true);   // 우리 칸 손잡이로 닫으니 순정 ▶ 숨김
+            } else if (searchSuspended && navigationInFront() && !mapInFront()) {
+                sawOtherScreen = true;   // 순정 검색 화면 등
+            } else if (navigationInFront()) {
+                // 2026-12-01: 내비 안의 다른 화면(팝업·하위 Activity)은 하단바만 떼고 세션은 둔다. 전엔 세션을 끝내 지도로
+                // 돌아와도 감시 서비스 재시작(최대 3초)·웹뷰 재로딩을 기다려 하단바가 늦게 나왔다.
+                detach("other navi activity");
+                leftForOtherNaviActivity = true;
+            } else {
+                // 내비를 벗어남: 하단바는 바로 떼고, 음성 인식 창처럼 잠깐 덮는 경우를 위해 1.2초 넘게 계속 벗어나 있을 때만 끝낸다.
+                // (화면 꺼짐·후방 카메라는 방송에서 바로 끝낸다.) 내비에 아직 못 들어갔으면 예전처럼 entryDeadline 까지 기다린다.
+                detach("left navi");
+                if (awaySince == 0) awaySince = now;
+                boolean gone = enteredNavi ? now - awaySince >= AWAY_END_MS : now >= entryDeadline;
+                if (gone) {
                     endSession();
                     return;
                 }
-                syncSkin(!searchSuspended, !split);   // 손잡이는 분할 중에도 남는다
-            } else if ((!searchSuspended || !navigationInFront())
-                    && (attached || now >= entryDeadline)) {
-                endSession();
-                return;
             }
-            handler.postDelayed(this, POLL_MS);
+            long nextDelay = (!attached && !searchSuspended && now < fastPollUntil) ? FAST_POLL_MS : POLL_MS;
+            handler.postDelayed(this, nextDelay);
         }
     };
+
+    private final Handler.Callback naviStateCallback = new Handler.Callback() {
+        @Override public boolean handleMessage(Message msg) {
+            if (sessionEnded || naviStateUnsupported) return true;
+            if (msg.what == MSG_NAVI_POLL && naviStateHandler != null) {
+                naviStateHandler.removeMessages(MSG_NAVI_CHECK);
+            }
+            runNaviStateQuery();
+            Handler h = naviStateHandler;
+            if (h != null && !sessionEnded && !naviStateUnsupported) {
+                h.removeMessages(MSG_NAVI_POLL);
+                h.sendEmptyMessageDelayed(MSG_NAVI_POLL, NAVI_STATE_POLL_MS);
+            }
+            return true;
+        }
+    };
+
+    private void ensureNaviStateThread() {
+        if (naviStateThread != null && naviStateHandler != null) return;
+        naviStateThread = new HandlerThread("k8home-navistate");
+        naviStateThread.start();
+        naviStateHandler = new Handler(naviStateThread.getLooper(), naviStateCallback);
+    }
+
+    private void startNaviStateMonitor() {
+        exslSubScreen = false;
+        exslSubStreak = 0;
+        lastLiveNaviStateAt = 0;
+        splitPickHidden = false;
+        leftForOtherNaviActivity = false;
+        awaySince = 0;
+        lastNaviState = "";
+        currentPickMask = "";
+        naviStateUnsupported = false;
+        ensureNaviStateThread();
+        Handler h = naviStateHandler;
+        if (h != null) {
+            h.removeCallbacksAndMessages(null);
+            h.sendEmptyMessage(MSG_NAVI_POLL);
+        }
+    }
+
+    private void stopNaviStateMonitor() {
+        Handler h = naviStateHandler;
+        naviStateHandler = null;
+        if (h != null) h.removeCallbacksAndMessages(null);
+        HandlerThread t = naviStateThread;
+        naviStateThread = null;
+        if (t != null) t.quit();
+    }
+
+    private void triggerNaviStateCheck(long delayMs) {
+        if (sessionEnded || naviStateUnsupported) return;
+        Handler h = naviStateHandler;
+        if (h == null) return;
+        if (delayMs == 0) h.removeMessages(MSG_NAVI_CHECK);
+        else if (h.hasMessages(MSG_NAVI_CHECK)) return;
+        h.sendEmptyMessageDelayed(MSG_NAVI_CHECK, Math.max(0L, delayMs));
+    }
+
+    private void runNaviStateQuery() {
+        if (sessionEnded || naviStateUnsupported) return;
+        if (!pageReady || pickBusy || guideBusy || !mapInFront()) return;
+        final String reply = MediaKeys.queryNaviState(splitScreenOn());
+        if (sessionEnded) return;
+        handler.post(new Runnable() {
+            @Override public void run() {
+                applyNaviState(reply);
+            }
+        });
+    }
+
+    /** 마지막 navistate 응답이 실제 내비 상태였나(map / pick / sub / route-sel). */
+    /** 도우미 상태 감시를 믿어도 되는가: 지원되고, 최근 5초 안에 실제 상태를 답했다. */
+    private boolean naviMonitorTrusted() {
+        if (naviStateUnsupported || lastLiveNaviStateAt == 0) return false;
+        // 마지막 답(lastNaviState)은 도우미가 죽어도 남으므로 시간으로만 본다(상태 조회는 0.35초마다 돈다)
+        return SystemClock.elapsedRealtime() - lastLiveNaviStateAt < 5000;
+    }
+
+    private boolean naviStateLive() {
+        String s = lastNaviState;
+        return "map".equals(s) || s.startsWith("pick ") || "sub".equals(s) || s.startsWith("sub ") || "route-sel".equals(s);
+    }
+
+    private void applyNaviState(String reply) {
+        if (sessionEnded) return;
+        if (reply == null) reply = "";
+        if (!reply.equals(lastNaviState)) {
+            Log.i(TAG, "navi state -> " + reply);
+            lastNaviState = reply;
+        }
+        if (naviStateLive()) {
+            lastLiveNaviStateAt = SystemClock.elapsedRealtime();
+        }
+        if ("bad".equals(reply)) {
+            naviStateUnsupported = true;
+            Handler h = naviStateHandler;
+            if (h != null) h.removeCallbacksAndMessages(null);
+            return;
+        }
+        if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
+            exslSubStreak++;
+            boolean corroborated = isNaviSubScreen(naviScreen) || Boolean.FALSE.equals(cachedMapView) || exslSubStreak >= 2;
+            if (!corroborated) {
+                triggerNaviStateCheck(180);
+                return;
+            }
+            exslSubScreen = true;
+            if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
+            if (searchSuspended) sawOtherScreen = true;
+            if (attached) {
+                Log.i(TAG, "exsl subscreen (" + reply + "): detach bar");
+                detach("ExSL subscreen");
+            }
+            syncSkin(false, !splitScreenOn());
+            return;
+        }
+        if (reply.startsWith("pick ") && reply.length() >= 9) {
+            boolean wasSub = exslSubScreen;
+            exslSubScreen = false;
+            exslSubStreak = 0;
+            if (!ThemePrefs.navBarAlways(this)) {
+                if (attached) hideForStockPick();
+                return;
+            }
+            // 분할 중에도 하단바·분할 칸을 내리지 않는다(사용자 요청 2026-12-01 test97). 도우미가 "navistate split" 에서
+            // 분할용 순정 단추 자리(왼쪽 1280px, STOCK_PICK_POINTS_SPLIT)를 기억하므로 우리 타일로 누를 수 있다.
+            if (wasSub && !isNaviSubScreen(naviScreen) && !searchSuspended
+                    && SystemClock.elapsedRealtime() >= resumeAfter && !attached && mapInFront() && pageReady) {
+                attach();
+            }
+            if (attached && !isNaviSubScreen(naviScreen)) {
+                String mask = reply.substring(5, 9);
+                if (!route.snapshot().active && mask.charAt(1) == '1') {
+                    mask = mask.charAt(0) + "0" + mask.substring(2);
+                }
+                pickUntil = SystemClock.elapsedRealtime() + PICK_SHOW_MS;
+                if (!mask.equals(currentPickMask)) showPick(mask);
+                schedulePickEnd();
+            }
+            return;
+        }
+        if ("map".equals(reply)) {
+            if (splitPickHidden) {
+                splitPickHidden = false;
+                pollNow();   // 좌표 찍기 끝: 하단바·분할 칸 다시
+            }
+            boolean wasSub = exslSubScreen;
+            exslSubScreen = false;
+            exslSubStreak = 0;
+            if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
+            if (wasSub && !isNaviSubScreen(naviScreen) && !searchSuspended
+                    && SystemClock.elapsedRealtime() >= resumeAfter && !attached && mapInFront() && pageReady) {
+                attach();
+            }
+            if (wasSub && searchSuspended && sawOtherScreen && !isNaviSubScreen(naviScreen) && naviScreen != 0) {
+                resumeOverlay();
+            }
+        }
+    }
 
     private final Runnable cancelFallback = new Runnable() {
         @Override public void run() {
             if (!cancelPending) return;
             if (mapInFront()) toast("순정 하단줄에서 경로 상태를 확인하세요.");
+            suppressRestartUntil = SystemClock.elapsedRealtime() + 5000;   // 순정 하단줄을 보라고 했으니 바로 다시 덮지 않는다
             endSession();
         }
     };
 
     @Override public void onCreate() {
         super.onCreate();
+        activeService = this;
+        stockStateThread = new HandlerThread("k8home-stock-state");
+        stockStateThread.start();
+        stockStateHandler = new Handler(stockStateThread.getLooper());
+        ensureMapViewConnection();
         transport = new StockTransport(this);
-        coverArt = new BluetoothCoverArt(new BluetoothCoverArt.Listener() {
+        coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
                 pushCover();
+            }
+            @Override public void searching(boolean on) {
+                coverSearching = on;
+                if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.coverSearching(" + on + ")", null);
+                if (sheet != null && sheetReady) sheet.evaluateJavascript("window.K8Sheet && window.K8Sheet.coverSearching && window.K8Sheet.coverSearching(" + on + ")", null);
+                evalSplit("coverSearching(" + on + ")");
             }
         });
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(StockNavigation.REARVIEW_ON);
         filter.addAction(NAVI_SCREEN_CHANGED);
+        filter.addAction(PopupGuardService.BT_POSITION);
         StockMedia.addActions(filter);
         registerReceiver(receiver, filter);
+        listenStockSplit(true);
         route = StockRoute.of(this);
         route.start(routeListener);
+        ensureNaviStateThread();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         boolean searching = intent != null && SEARCHING_MAP.equals(intent.getAction());
+        Log.i(TAG, "start " + (intent == null ? "null" : intent.getAction()) + " active=" + sessionActive + " attached=" + attached
+            + " always=" + ThemePrefs.navBarAlways(this));
         if (intent == null || (!searching && !OPENED_MAP.equals(intent.getAction())) || !ThemePrefs.navBar(this)) {
             endSession();
             return START_NOT_STICKY;
         }
         if (web == null) buildBar();
         sessionEnded = false;
-        if (!sessionActive) sessionStartedAt = SystemClock.elapsedRealtime();
+        if (!sessionActive) {
+            sessionStartedAt = SystemClock.elapsedRealtime();
+            needWideBtCover = true;
+            needWideStreamCover = true;
+        }
         sessionActive = true;
         searchSuspended = searching;
+        searchSince = SystemClock.elapsedRealtime();
+        sawOtherScreen = false;
+        enteredNavi = navigationInFront();
+        naviScreen = -1;
+        lastRouteActive = route != null && route.snapshot().active;
+        // 지난 세션의 완료·복구 콜백이 endSession 에서 지워져 남은 값들(검수)
+        pickBusy = false;
+        guideBusy = false;
+        pickScanInFlight = false;
+        pickRescanPending = false;
+        pickUnsupported = false;
+        showPick("");   // 붙어 있는 채 다시 시작돼도 남은 좌표 찍기 단추를 지운다(pickUntil·pickToken 도 정리)
         if (searching) detach();
+        else setStockHandleHidden(true);   // 내비 진입 첫 프레임부터 순정 오른쪽 분할 버튼(SS_Button_Window) 노출 차단
         resumeAfter = 0;
-        entryDeadline = SystemClock.elapsedRealtime() + ENTRY_TIMEOUT_MS;
+        long nowStart = SystemClock.elapsedRealtime();
+        entryDeadline = nowStart + ENTRY_TIMEOUT_MS;
+        fastPollUntil = searching ? 0 : nowStart + FAST_POLL_WINDOW_MS;
         handler.removeCallbacks(poll);
+        sampleStockState();
         handler.post(poll);
+        startNaviStateMonitor();
         return START_NOT_STICKY;
     }
 
-    private void buildBar() {
-        web = createWebView();
-        web.setBackgroundColor(0xff686765);
-        web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return true;
-            }
+    /** 홈 화면이 안정된 뒤 하단바 WebView 를 백그라운드에 미리 불러 둔다(내비 진입 시 콜드 부팅 0ms). 메인 스레드에서 호출. */
+    static void prewarm(Context context) {
+        if (context == null || !ThemePrefs.navBar(context) || sessionActive || activeService != null || parkedBarWeb != null) return;
+        Context app = context.getApplicationContext();
+        try {
+            WebView view = createPrewarmableBarView(app);
+            parkedBarWeb = view;
+            parkedBarReady = false;
+            view.loadUrl(PAGE);
+            Log.i(TAG, "nav bar prewarm started");
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "nav bar prewarm failed", failure);
+            dropPrewarmed();
+        }
+    }
 
-            @Override public void onPageFinished(WebView view, String url) {
-                if (!sessionEnded && PAGE.equals(url)) pageReady = true;
+    static void dropPrewarmed() {
+        WebView view = parkedBarWeb;
+        parkedBarWeb = null;
+        parkedBarReady = false;
+        if (view != null) {
+            try {
+                view.setOnTouchListener(null);
+                view.removeJavascriptInterface("K8NavBar");
+                view.destroy();
+            } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private static WebView createPrewarmableBarView(Context app) {
+        WebView view = new WebView(app);
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setTextZoom(100);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setBlockNetworkLoads(true);
+        view.setVerticalScrollBarEnabled(false);
+        view.setHorizontalScrollBarEnabled(false);
+        view.setBackgroundColor(0xff686765);
+        view.addJavascriptInterface(STATIC_BAR_BRIDGE, "K8NavBar");
+        view.setWebViewClient(BAR_WEB_CLIENT);
+        WindowManager wm = (WindowManager) app.getSystemService(WINDOW_SERVICE);
+        if (wm != null) {
+            Point size = new Point();
+            wm.getDefaultDisplay().getRealSize(size);
+            if (size.x > 0 && size.y > 0) {
+                int height = Math.round(size.y * ROW_HEIGHT / (float) REFERENCE_HEIGHT);
+                if (height > 0) {
+                    view.measure(View.MeasureSpec.makeMeasureSpec(size.x, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                    view.layout(0, 0, size.x, height);
+                }
             }
-        });
+        }
+        return view;
+    }
+
+    private void buildBar() {
+        if (parkedBarWeb != null) {
+            web = parkedBarWeb;
+            boolean ready = parkedBarReady;
+            parkedBarWeb = null;
+            parkedBarReady = false;
+            web.onResume();
+            pageReady = ready;
+            Log.i(TAG, "reused prewarmed bar ready=" + ready);
+            return;
+        }
+        web = createPrewarmableBarView(getApplicationContext());
         web.loadUrl(PAGE);
     }
 
@@ -260,8 +760,19 @@ public final class NavBarService extends Service {
                     float dx = event.getRawX() - downX, slop = view.getWidth() * 0.4f;
                     boolean open = splitScreenOn();
                     // closed: tap or left swipe opens; open: tap or right swipe closes
-                    if ((open ? dx >= -slop : dx <= slop) && !requestSplitScreen(!open)) {
-                        toast("순정 분할 화면을 바꿀 수 없습니다.");
+                    if (!splitRequestBusy && (open ? dx >= -slop : dx <= slop)) {
+                        if (!open) {
+                            openOurSplitFirst();
+                            // 45ms 유예: 우리 불투명 분할 창(#0d0d0e) 첫 프레임이 SurfaceFlinger 에 올라간 뒤 순정 분할을 시작해 비침 차단
+                            handler.postDelayed(new Runnable() {
+                                @Override public void run() {
+                                    if (!sessionEnded && splitPanel != null && !splitClosePending) changeSplitScreen(true);
+                                }
+                            }, 45);
+                        } else {
+                            splitOpenRequestedAt = 0;
+                            changeSplitScreen(false);
+                        }
                     }
                     return true;
                 }
@@ -273,14 +784,7 @@ public final class NavBarService extends Service {
             return;
         }
         if (skin == null) return;
-        if (!hideStock) {
-            showStockButton();   // 분할 중에 순정 손잡이를 끄면 순정이 분할을 닫는다(차 로그 isBtnOff). 그동안은 순정 ▶ 로 닫는다.
-            splitBtnPollSkip = 0;
-        } else if (!stockButtonHidden || (++splitBtnPollSkip >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
-            splitBtnPollSkip = 0;
-            // 순정 회색 손잡이는 우리 창보다 높은 층이라 가린다(내비가 다시 켜도 다음 확인에서 또 끈다).
-            stockButtonHidden = Boolean.TRUE.equals(split("addBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN));
-        }
+        setStockHandleHidden(hideStock);
         if (skinAttached) return;
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
@@ -315,7 +819,87 @@ public final class NavBarService extends Service {
 
     /** Stock isSplitScreenOn(ignoreVR=false). */
     private boolean splitScreenOn() {
-        return Boolean.TRUE.equals(split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
+        return cachedSplit;
+    }
+
+    private void sampleStockState() {
+        if (sessionEnded || stateSamplePending) return;
+        stateSamplePending = true;
+        final int revision = splitStateRevision;
+        stockStateHandler.post(new Runnable() {
+            @Override public void run() {
+                final ComponentName foreground = StockNavigation.foreground(NavBarService.this);
+                final boolean map = StockNavigation.MAP.equals(foreground);
+                final boolean splitOn = map && Boolean.TRUE.equals(
+                    split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
+                // 앞 화면·분할은 먼저 알린다: 내비 지도 상태 조회(바인더)가 늦어도 다른 앱으로 넘어간 걸 바로 반영(검수 test97)
+                final int viewRev = mapViewRevision;
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (sessionEnded) return;
+                        boolean closing = SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS;
+                        boolean effectiveSplit = (closing && splitOn) ? false : splitOn;
+                        boolean changed = !java.util.Objects.equals(cachedForeground, foreground)
+                            || (revision == splitStateRevision && cachedSplit != effectiveSplit);
+                        cachedForeground = foreground;
+                        if (revision == splitStateRevision) cachedSplit = effectiveSplit;
+                        if (!map) cachedMapView = null;
+                        if (changed) pollNow();
+                    }
+                });
+                final Boolean mapView = map ? mapViewQuery() : null;
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        stateSamplePending = false;
+                        if (sessionEnded) return;
+                        // 조회하는 사이 앞 화면이 바뀌었거나 지도 복귀 방송이 왔으면 이 결과는 버린다
+                        if (viewRev == mapViewRevision && java.util.Objects.equals(cachedForeground, foreground)) cachedMapView = mapView;
+                        stateSampleSeq++;
+                    }
+                });
+            }
+        });
+    }
+
+    private void changeSplitScreen(final boolean on) {
+        if (splitRequestBusy) return;
+        splitRequestBusy = true;
+        stockStateHandler.post(new Runnable() {
+            @Override public void run() {
+                if (on && !sessionEnded) {
+                    // removeBtnOffScreen → requestSplitButton(false) 순서로 호출해 순정 ▶ 버튼(층 241000)이 1프레임도 켜지지 않게 차단
+                    if (stockButtonHidden) {
+                        stockButtonHidden = false;
+                        splitBtnPollSkip = 0;
+                        split("removeBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN);
+                    }
+                    splitBtnOff = Boolean.TRUE.equals(split("requestSplitButton", new Class<?>[] {boolean.class}, false));
+                }
+                final boolean ok = !sessionEnded && requestSplitScreen(on);
+                if (on && ok && !sessionEnded) {
+                    splitBtnOff = Boolean.TRUE.equals(split("requestSplitButton", new Class<?>[] {boolean.class}, false));
+                }
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        splitRequestBusy = false;
+                        if (sessionEnded) return;
+                        if (ok) {
+                            splitStateRevision++;
+                            cachedSplit = on;
+                        } else {
+                            if (on) { splitOpenRequestedAt = 0; closeSplitPanel("split request failed"); }
+                            else {
+                                handler.removeCallbacks(deferredSplitClose);
+                                splitClosePending = false;
+                                splitCloseRequestedAt = 0;
+                            }
+                            toast("순정 분할 화면을 바꿀 수 없습니다.");
+                        }
+                        pollNow();
+                    }
+                });
+            }
+        });
     }
 
     /** Same request the stock split button makes: requestSplitScreenOn(isOn, isUser). */
@@ -323,14 +907,75 @@ public final class NavBarService extends Service {
         return Boolean.TRUE.equals(split("requestSplitScreenOn", new Class<?>[] {boolean.class, boolean.class}, on, true));
     }
 
-    private void showStockButton() {
-        if (!stockButtonHidden) return;
-        stockButtonHidden = false;
-        split("removeBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN);
+    private boolean splitBtnOff;     // 펼친 분할에서 순정 ▶ 를 requestSplitButton(false) 로 숨겼는지
+    private int splitBtnCheck;
+
+    /**
+     * 펼친 분할 동안 순정 ▶ 버튼을 숨기고 우리 분할 칸 왼쪽 끝 손잡이로 닫게 한다. addBtnOffScreen 은 펼친 상태에선
+     * 순정이 분할을 닫아 버려(차 로그 isBtnOff) 못 쓰고, requestSplitButton(false) 는 분할을 둔 채 버튼만 숨긴다(실차 2026-12-01).
+     * 2026-12-02(test105): 지도 위에서 분할을 닫을 때 requestSplitButton(true) 를 먼저 부르면 순정 ◀ 버튼이
+     * 깜빡였으므로, 지도 위(!cachedSplit && hideStockHandle)에선 addBtnOffScreen 만 즉시 걸고 순정 버튼 복원은
+     * 내비를 벗어날 때(!hideStockHandle)만 수행한다.
+     */
+    private volatile boolean hideStockSplitButton;
+    private volatile boolean hideStockHandle;
+    private final Runnable syncStockButtons = new Runnable() {
+        @Override public void run() {
+            if (hideStockHandle && !cachedSplit) {
+                if (!stockButtonHidden || (++splitBtnPollSkip >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
+                    splitBtnPollSkip = 0;
+                    stockButtonHidden = Boolean.TRUE.equals(split("addBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN));
+                }
+                if (!hideStockSplitButton && splitBtnOff) splitBtnOff = false;
+            } else {
+                if (stockButtonHidden) {
+                    stockButtonHidden = false;
+                    splitBtnPollSkip = 0;
+                    split("removeBtnOffScreen", new Class<?>[] {String.class}, NAVI_SCREEN);
+                    // removeBtnOffScreen 직후 순정이 SS_Button_Window 를 다시 켜므로 아래에서 requestSplitButton(false) 를 반드시 재실행
+                    splitBtnOff = false;
+                }
+                if (!hideStockHandle && !hideStockSplitButton && splitBtnOff) {
+                    splitBtnOff = false;
+                    split("requestSplitButton", new Class<?>[] {boolean.class}, true);
+                }
+            }
+            if (hideStockSplitButton) {
+                if (!splitBtnOff || (++splitBtnCheck >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
+                    splitBtnCheck = 0;
+                    splitBtnOff = Boolean.TRUE.equals(split("requestSplitButton", new Class<?>[] {boolean.class}, false));
+                }
+            }
+        }
+    };
+
+    private final Runnable forceHideStockSplitButton = new Runnable() {
+        @Override public void run() {
+            if (sessionEnded || !hideStockSplitButton) return;
+            splitBtnCheck = 0;
+            splitBtnOff = Boolean.TRUE.equals(split("requestSplitButton", new Class<?>[] {boolean.class}, false));
+        }
+    };
+
+    private void queueStockButtons() {
+        stockStateHandler.removeCallbacks(syncStockButtons);
+        stockStateHandler.post(syncStockButtons);
+    }
+
+    private void syncSplitButton(boolean hide) {
+        if (!hide && !hideStockSplitButton) return;
+        hideStockSplitButton = hide;
+        queueStockButtons();
+    }
+
+    private void setStockHandleHidden(boolean hide) {
+        if (!hide && !hideStockHandle) return;
+        hideStockHandle = hide;
+        queueStockButtons();
     }
 
     private void detachSkin() {
-        showStockButton();   // 우리 손잡이가 내려가면 순정 손잡이를 돌려준다
+        setStockHandleHidden(false);
         if (!skinAttached) return;
         skinAttached = false;
         try {
@@ -338,34 +983,41 @@ public final class NavBarService extends Service {
         } catch (RuntimeException ignored) { }
     }
 
-    private boolean mapView() {
-        if (navi == null) {
-            if (!naviBound) {
-                try {
-                    naviBound = bindService(new Intent().setComponent(new ComponentName(StockNavigation.PACKAGE,
-                        StockNavigation.PACKAGE + ".InterfaceService")), naviConnection, BIND_AUTO_CREATE);
-                } catch (SecurityException failure) {
-                    Log.w(TAG, "Navigation state service refused", failure);
-                }
-            }
-            return false;
-        }
+    /** 순정 지도 화면이면 TRUE, 다른 화면이면 FALSE, 아직 모르면(연결 전) null. */
+    /** 순정 지도 화면이면 TRUE, 다른 화면이면 FALSE, 모르면(연결 전·조회 실패) null. 실패를 FALSE 로 보면 하단바가 떨어졌다. */
+    private Boolean mapViewQuery() {
+        IBinder binder = navi;
+        if (binder == null) return null;
         Parcel data = Parcel.obtain();
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(NAVI_DESCRIPTOR);
-            if (!navi.transact(NAVI_IS_MAP_VIEW, data, reply, 0)) return false;
+            if (!binder.transact(NAVI_IS_MAP_VIEW, data, reply, 0)) return null;
             reply.readException();
             return reply.readInt() != 0;
         } catch (RemoteException | RuntimeException failure) {
-            return false;
+            return null;
         } finally {
             data.recycle();
             reply.recycle();
         }
     }
 
+    private void ensureMapViewConnection() {
+        if (naviBound) return;
+        try {
+            naviBound = bindService(new Intent().setComponent(new ComponentName(StockNavigation.PACKAGE,
+                StockNavigation.PACKAGE + ".InterfaceService")), naviConnection, BIND_AUTO_CREATE);
+        } catch (SecurityException failure) {
+            Log.w(TAG, "Navigation state service refused", failure);
+        }
+    }
+
     private WebView createWebView() {
+        return createWebView(false);
+    }
+
+    private WebView createWebView(boolean forSplitPanel) {
         WebView view = new WebView(this);
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -377,53 +1029,147 @@ public final class NavBarService extends Service {
         settings.setBlockNetworkLoads(true);
         view.setVerticalScrollBarEnabled(false);
         view.setHorizontalScrollBarEnabled(false);
-        view.addJavascriptInterface(new Bridge(), "K8NavBar");
+        view.addJavascriptInterface(new Bridge(forSplitPanel ? view : null), "K8NavBar");
         return view;
     }
 
+    private static final class StaticBarBridge {
+        @JavascriptInterface public void action(final String action) {
+            final NavBarService svc = activeService;
+            if (svc == null || action == null) return;
+            svc.handler.post(new Runnable() {
+                @Override public void run() { svc.dispatchBarAction(action); }
+            });
+        }
+    }
+
+    private void dispatchBarAction(String action) {
+        if (guideBusy || pickBusy || SystemClock.uptimeMillis() < guideQuietUntil) {
+            Log.i(TAG, "ignored during guide tap: " + action);
+            return;
+        }
+        if (!sessionEnded && attached && mapInFront()) handle(action);
+    }
+
     private final class Bridge {
+        private final WebView source;
+
+        Bridge(WebView source) { this.source = source; }
+
         @JavascriptInterface public void action(final String action) {
             handler.post(new Runnable() {
                 @Override public void run() {
+                    if (action == null) return;
+                    if ("split-close".equals(action)) {
+                        // 분할 칸 왼쪽 끝 손잡이 누름·오른쪽 밀기: 순정 ▶ 대신 전체 화면으로(사용자 요청 2026-12-01)
+                        // 순정 분할이 닫히기 전에 우리 칸을 먼저 떼면 순정 화면이 잠깐 비친다(실차 test103) →
+                        // 우리 칸으로 덮어 둔 채 순정에 닫기 요청 후 onChangeOnOff(false)+140ms(안전 480ms)에 뗀다.
+                        if (source == null || source != splitPanel || sessionEnded || splitRequestBusy) return;
+                        splitOpenRequestedAt = 0;
+                        splitCloseRequestedAt = SystemClock.elapsedRealtime();
+                        splitClosePending = true;
+                        splitStateRevision++;
+                        cachedSplit = false;
+                        handler.removeCallbacks(deferredSplitClose);
+                        handler.postDelayed(deferredSplitClose, 520);
+                        changeSplitScreen(false);
+                        return;
+                    }
+                    if ("split-ready".equals(action) && source != null && source == splitParked) {
+                        splitParkedReady = true;   // 미리 불러 둔 칸: 붙일 때 바로 곡 정보를 넣는다
+                        return;
+                    }
+                    if ("split-ready".equals(action) || action.startsWith("split-page:")) {
+                        // split-ready 는 한 번만 오므로 앞 화면 조건으로 버리면 칸이 영영 빈 채로 남는다(검수 2026-12-01)
+                        if (source == null || source != splitPanel || sessionEnded) return;
+                        if (!"split-ready".equals(action) && (!attached || !mapInFront())) return;
+                        if ("split-ready".equals(action)) {
+                            if (splitReady) return;
+                            sendSplitInitial();
+                        } else if (splitReady) {
+                            splitLyricsOpen = "split-page:1".equals(action);
+                            refreshLyrics();
+                        }
+                        return;
+                    }
+                    if ("sheet-lyrics:1".equals(action) || "sheet-lyrics:0".equals(action)) {
+                        if (source == sheet && sheetReady && attached && !sessionEnded) {
+                            sheetLyricsOpen = "sheet-lyrics:1".equals(action) && ThemePrefs.lyrics(NavBarService.this);
+                            refreshLyrics();
+                        }
+                        return;
+                    }
+                    if (action.startsWith("sheet-effect:")) {
+                        if (source != null && source == sheet && sheetReady && !sessionEnded && attached && mapInFront()
+                                && action.length() == 14) {
+                            setSheetEffect(action.charAt(13) - '0');
+                        }
+                        return;
+                    }
+                    if (source != null && source == sheet && !sheetReady) return;
+                    if (source != null && source != sheet && (source != splitPanel || !splitReady
+                            || (!"previous".equals(action) && !"play".equals(action) && !"next".equals(action))
+                            || !splitScreenOn())) return;
                     // 길안내 목록 버튼 탭 중에는 도우미의 탭이 하단바(미디어 칸)로 들어올 수 있다 → 무시(실차 2026-11-23).
-                    if (guideBusy || SystemClock.uptimeMillis() < guideQuietUntil) {
+                    if (guideBusy || pickBusy || SystemClock.uptimeMillis() < guideQuietUntil) {
                         Log.i(TAG, "ignored during guide tap: " + action);
                         return;
                     }
-                    if (!sessionEnded && attached && mapInFront() && screenOn()) handle(action);
+                    if (!sessionEnded && attached && mapInFront()) handle(action);
                 }
             });
         }
     }
 
+    private final Runnable refreshMedia = new Runnable() {
+        @Override public void run() {
+            if (!sessionEnded) sendBroadcast(new Intent(StockMedia.REQUEST));
+        }
+    };
+
     private void handle(String action) {
+        if (action.length() == 5 && action.startsWith("pick") && action.charAt(4) >= '1' && action.charAt(4) <= '4') {
+            pressPick(action.charAt(4) - '0');
+            return;
+        }
+        if ("pick-close".equals(action)) { showPick(""); return; }
         if ("climate-sheet".equals(action)) {   // test66: 미디어 칸 밖에서 위로 쓸면 시트·공조 팝업
             ClimateSheetService.open(this);
             return;
         }
         if ("home".equals(action) || "menu".equals(action)) {
-            endSession();
+            // 홈 전환 애니메이션이 시작된 뒤 하단바를 떼야 순정 5W 하단바가 1~2프레임 비치지 않는다(2026-11-30).
+            sessionEnded = true;
+            sessionActive = false;
             try {
-                startActivity(new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(HomeActivity.EXTRA_OPEN_APPS, "menu".equals(action)));
+                Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(HomeActivity.EXTRA_OPEN_APPS, "menu".equals(action));
+                startActivity(go, HomeActivity.homeTransitionOptions(this));
             } catch (RuntimeException failure) {
                 Log.w(TAG, "Theme home unavailable", failure);
             }
+            endSession();
         } else if ("back".equals(action)) {
+            boolean wasPick = pickUntil != 0 || !currentPickMask.isEmpty();
+            if (wasPick) showPick("");
             // 뒤로가기 버튼으로 하단바 세션을 종료(숨김)하지 않고 유지한다.
             if (sheet != null) {
                 sheet.evaluateJavascript("window.K8Sheet && window.K8Sheet.close()", null);
             } else if (panel != null) {
                 dismissPanel();
-            } else if (navi != null && !mapView()) {
-                new Thread(new Runnable() {
+            } else if (wasPick || Boolean.FALSE.equals(cachedMapView)) {
+                actionWork.submit("back", new Runnable() {
                     @Override public void run() {
-                        MediaKeys.sendBack();
+                        if (!sessionEnded) MediaKeys.sendBack();
                     }
-                }, "k8home-back").start();
+                });
+                if (wasPick) triggerNaviStateCheck(250);
             }
         } else if ("search".equals(action)) {
+            searchOpenedAt = SystemClock.elapsedRealtime();   // 순정 검색에서 "<" 로 테마 홈에 떨어지면 지도로 되돌린다(HomeActivity)
             searchSuspended = true;
+            searchSince = SystemClock.elapsedRealtime();
+            sawOtherScreen = false;
             entryDeadline = SystemClock.elapsedRealtime() + ENTRY_TIMEOUT_MS;
             detach();
             StockNavigation.request(this, StockNavigation.SEARCH);
@@ -432,10 +1178,13 @@ public final class NavBarService extends Service {
                 cancelPending = true;
                 handler.postDelayed(cancelFallback, 2200);
             } else {
+                suppressRestartUntil = SystemClock.elapsedRealtime() + 5000;
                 endSession();
             }
         } else if ("media".equals(action)) {
-            if ("bt".equals(media.source) || "usb".equals(media.source)) openSheet();
+            // 순정 멜론·지니도 같은 재생 팝업(test83, 사용자 요청: 멜론 화면처럼)
+            if ("bt".equals(media.source) || "usb".equals(media.source)
+                    || "melon".equals(media.source) || "genie".equals(media.source)) openSheet();
             else openThemeMedia();
         } else if ("sheet-close".equals(action)) {
             closeSheet();
@@ -452,29 +1201,33 @@ public final class NavBarService extends Service {
         } else if ("play".equals(action) || "previous".equals(action) || "next".equals(action)) {
             int key = "previous".equals(action) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 : "next".equals(action) ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
-            if (!transport.send(media.source, key) && !MediaKeys.dispatch(this, key)) {
-                toast("순정 미디어 제어를 사용할 수 없습니다.");
+            transport.play(media.source, key);
+            // 멜론·지니: 누른 상태를 하단바·시트·분할 칸에 바로 보이고, 0.7초 뒤 위젯 다시 받기로 실제 상태에 맞춘다(test98)
+            StockMedia hinted = media.withPlayHint();
+            if (hinted != media) {
+                media = hinted;
+                pushMedia();
             }
-            handler.postDelayed(new Runnable() {
-                @Override public void run() {
-                    if (!sessionEnded) sendBroadcast(new Intent(StockMedia.REQUEST));
-                }
-            }, 700);
+            handler.removeCallbacks(refreshMedia);
+            handler.postDelayed(refreshMedia, 700);
         }
     }
 
     /** Opens the theme media screen for the source that is playing. Falls back to the stock player. */
     private void openThemeMedia() {
-        endSession();
+        sessionEnded = true;
+        sessionActive = false;
         boolean opened = false;
         try {
-            startActivity(new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(HomeActivity.EXTRA_OPEN_MEDIA, true)
-                .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_SOURCE, media.source));
+                .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_SOURCE, media.source);
+            startActivity(go, HomeActivity.homeTransitionOptions(this));
             opened = true;
         } catch (RuntimeException failure) {
             Log.w(TAG, "Theme media screen unavailable", failure);
         }
+        endSession();
         if (!opened && !StockApps.openPlayer(this, media.source)) toast("미디어 화면을 열 수 없습니다.");
     }
 
@@ -510,6 +1263,7 @@ public final class NavBarService extends Service {
         params.setTitle("K8HomeRoutePanel");
         try {
             windows.addView(view, params);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             panel = view;
             panelPage = page;
             view.loadUrl(page);
@@ -526,7 +1280,7 @@ public final class NavBarService extends Service {
         dismissPanel();
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
-        final WebView view = createWebView();
+        final WebView view = createWebView(true);
         view.setBackgroundColor(0);
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -536,12 +1290,20 @@ public final class NavBarService extends Service {
             @Override public void onPageFinished(WebView loaded, String url) {
                 if (sheet != loaded) return;
                 sheetReady = true;
+                sheetMediaScript = null;
+                sheetCover = null;   // 새 시트: 표지도 다시 보낸다
+                sheetExtras = null;
+                sheetUser = Integer.MIN_VALUE;
+                sheetEffectAt = 0;
+                sheetEffectSource = "";
+                sheetDevice = "";
+                sheetDeviceAt = 0;
                 pushSheet();
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             size.x, Math.round(size.y * (REFERENCE_HEIGHT - SHEET_TOP) / (float) REFERENCE_HEIGHT),
-            WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,   // 하단바·분할 칸과 같은 층(공조 팝업은 bringToFront 로 늘 위)
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 // 서비스가 붙인 창은 이 깃발이 없으면 CPU 로 그려 올라오는 움직임이 뚝뚝 끊긴다(활동 창만 기본 GPU).
@@ -550,8 +1312,10 @@ public final class NavBarService extends Service {
         params.setTitle("K8HomeMediaSheet");
         try {
             windows.addView(view, params);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             sheet = view;
             sheetReady = false;
+            syncGuide(route != null && route.snapshot().active);
             if (phone == null) {
                 phone = new StockPhone(this, new Runnable() {
                     @Override public void run() { pushSheet(); }
@@ -567,6 +1331,8 @@ public final class NavBarService extends Service {
     }
 
     private void closeSheet() {
+        sheetLyricsOpen = false;
+        if (!splitLyricsOpen) albumKey = "";
         if (phone != null) phone.stop();
         if (sheet == null) return;
         WebView view = sheet;
@@ -577,21 +1343,426 @@ public final class NavBarService extends Service {
         } catch (IllegalArgumentException ignored) { }
         view.removeJavascriptInterface("K8NavBar");
         view.destroy();
+        syncGuide(route != null && route.snapshot().active);
     }
 
-    /** Album name from the lyrics lookup (LRCLIB/NetEase); the stock BT broadcast has none. Same cache key as the theme page. */
-    private void requestAlbum() {
+    private void openSplitPanel() {
+        Point size = new Point();
+        windows.getDefaultDisplay().getRealSize(size);
+        int left = Math.round(size.x * 1280f / REFERENCE_WIDTH);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            size.x - left, Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT),   // 하단바 창(94px, 위 끝에 진행 막대)과 안 겹치게
+            // 순정 분할 창(com.mobis.splitscreen.right)은 OEM 종류 2045 로 층 21(211000)이라 TYPE_PHONE(층 3)은 그 밑에 깔려
+            // 안 보였다(실차 2026-12-01 dumpsys window). 앱 권한(SYSTEM_ALERT_WINDOW)으로 그 위에 갈 수 있는 건 TYPE_SYSTEM_ERROR 뿐.
+            // 순정 ▶ 닫기 단추(2026, 층 24)·헤즈업은 여전히 위. 후방 카메라(2035, 층 20)보다 위라 후진 방송에서 바로 닫는다(REARVIEW_ON).
+            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.OPAQUE);
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.x = left;
+        params.setTitle("K8HomeSplitPanel");
+
+        if (splitParked != null) {
+            final WebView parked = splitParked;
+            boolean ready = splitParkedReady;
+            splitParked = null;
+            splitParkedReady = false;
+            try {
+                parked.onResume();
+                windows.addView(parked, params);
+                ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
+                splitPanel = parked;
+                Log.i(TAG, "Split panel attached (kept page, ready=" + ready + ")");
+                guideExpanded = false;
+                syncGuide(route != null && route.snapshot().active);
+                if (ready) sendSplitInitial();
+                return;
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Split panel re-attach failed", failure);
+                destroySplitView(parked);   // 아래에서 새로 만든다
+            }
+        }
+        final WebView view = newSplitView();
+        try {
+            windows.addView(view, params);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
+            splitPanel = view;
+            guideExpanded = false;
+            syncGuide(route != null && route.snapshot().active);
+            Log.i(TAG, "Split panel attached: stock split open, x=" + left + " y=0 "
+                + params.width + "x" + params.height);
+            view.loadUrl(SPLIT_PAGE);
+        } catch (RuntimeException failure) {
+            splitPanelFailed = true;
+            Log.w(TAG, splitPanel == view ? "Split panel loadUrl failed" : "Split panel addView failed", failure);
+            if (splitPanel == view) closeSplitPanel("page load failed");
+            else destroySplitView(view);
+            return;
+        }
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (splitPanel != view) return;
+                int[] location = new int[2];
+                view.getLocationOnScreen(location);
+                Log.i(TAG, "Split panel isShown=" + view.isShown() + " windowVisibility="
+                    + view.getWindowVisibility() + " location=" + location[0] + "," + location[1]);
+            }
+        }, 1000);
+    }
+
+    private void closeSplitPanel(String reason) {
+        syncSplitButton(false);   // 우리 칸이 없으면 순정 ▶ 를 돌려준다(닫을 방법이 있게)
+        WebView view = splitPanel;
+        if (view == null) return;
+        boolean wasReady = splitReady;
+        splitPanel = null;
+        splitReady = false;
+        splitLyricsOpen = false;
+        if (!sheetLyricsOpen) albumKey = "";
+        try {
+            windows.removeViewImmediate(view);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Split panel removeView failed", failure);
+        }
+        // 세션이 이어지면 페이지를 버리지 않고 보관한다(다음에 열 때 바로 그림). 오류·세션 끝은 버린다.
+        boolean keep = !sessionEnded && wasReady && !reason.startsWith("page load failed")
+            && !"session ended".equals(reason) && !"service destroyed".equals(reason);
+        if (keep && splitParked == null) {
+            view.onPause();   // 보관 중엔 그리기·애니메이션을 멈춘다
+            splitParked = view;
+            splitParkedReady = true;
+        } else {
+            destroySplitView(view);
+        }
+        Log.i(TAG, "Split panel detached: " + reason + (keep ? " (kept)" : ""));
+        guideExpanded = false;
+        syncGuide(route != null && route.snapshot().active);
+    }
+
+    /** 분할 칸 웹뷰(페이지는 안 불러옴). prewarm 시 0x0 으로 로드돼 scale=1.0 비율이 깨지지 않도록 실제 분할 크기로 미리 배치한다. */
+    private WebView newSplitView() {
+        final WebView view = createWebView(true);
+        view.setBackgroundColor(0xff0d0d0e);
+        if (windows != null) {
+            Point size = new Point();
+            windows.getDefaultDisplay().getRealSize(size);
+            if (size.x > 0 && size.y > 0) {
+                int left = Math.round(size.x * 1280f / REFERENCE_WIDTH);
+                int w = size.x - left;
+                int h = Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT);
+                if (w > 0 && h > 0) {
+                    view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                    view.layout(0, 0, w, h);
+                }
+            }
+        }
+        view.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return true;
+            }
+
+            @Override public void onReceivedError(final WebView failed, int code, String description, String url) {
+                if (!SPLIT_PAGE.equals(url)) return;
+                if (failed == splitParked) {
+                    Log.w(TAG, "Split panel prewarm error " + code + ": " + description);
+                    prewarmFails++;
+                    handler.post(new Runnable() {
+                        @Override public void run() { if (splitParked == failed) dropParkedSplit(); }
+                    });
+                    return;
+                }
+                if (failed != splitPanel) return;
+                splitPanelFailed = true;
+                Log.w(TAG, "Split panel page error " + code + ": " + description);
+                handler.post(new Runnable() {   // 웹뷰 자기 콜백 안에서 destroy 하지 않는다
+                    @Override public void run() { closeSplitPanel("page load failed"); }
+                });
+            }
+        });
+        return view;
+    }
+
+    /** 하단바가 붙은 뒤 분할 칸 페이지를 미리 불러 둔다(처음 열 때도 순정 화면이 먼저 안 보이게). */
+    private boolean prewarmPending;
+    private int prewarmFails;
+
+    private void prewarmSplitPanel() {
+        // 폴링마다 불려도 예약은 하나만(다시 걸면 영영 안 돈다). 페이지 오류가 3번이면 이번 세션은 미리 불러 두지 않는다.
+        if (!SPLIT_PANEL || sessionEnded || prewarmPending || prewarmFails >= 3
+                || splitParked != null || splitPanel != null || splitPanelFailed) return;
+        prewarmPending = true;
+        handler.postDelayed(prewarmSplit, 500);   // 내비 진입 직후 분할을 열어도 즉시 예열된 창을 쓰도록 500ms로 단축
+    }
+
+    private final Runnable prewarmSplit = new Runnable() {
+        @Override public void run() {
+            prewarmPending = false;
+            if (!SPLIT_PANEL || sessionEnded || splitParked != null || splitPanel != null || !attached) return;
+            WebView view = newSplitView();
+            splitParked = view;
+            splitParkedReady = false;
+            try {
+                view.loadUrl(SPLIT_PAGE);
+                Log.i(TAG, "Split panel prewarm");
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Split panel prewarm failed", failure);
+                dropParkedSplit();
+            }
+        }
+    };
+
+    private void dropParkedSplit() {
+        handler.removeCallbacks(prewarmSplit);
+        prewarmPending = false;
+        WebView view = splitParked;
+        splitParked = null;
+        splitParkedReady = false;
+        if (view != null) destroySplitView(view);
+    }
+
+    /** 붙인 칸에 지금 곡·표지·가사를 넣는다(split-ready 와 같은 일). */
+    private void sendSplitInitial() {
+        splitReady = true;
+        pushSplitMedia();
+        evalSplit("reportPage()");
+        evalSplit("coverSearching(" + coverSearching + ")");
+        evalSplit("cover(" + quote(coverImage) + ")");
+        pushSplitLyrics();
+        evalSplit("reveal()");
+    }
+
+    static final long SPLIT_OPEN_GRACE_MS = 1500;
+    static final long SPLIT_CLOSE_GRACE_MS = 1500;
+
+    /** 우리 손잡이로 열 때: 순정 분할을 켜기 전에 우리 칸을 먼저 붙인다(순정 화면이 먼저 안 보이게, 하단바는 창 교체 없이 유지). */
+    private void openOurSplitFirst() {
+        if (!SPLIT_PANEL || !attached || splitPanel != null || panel != null || sheet != null || searchSuspended) return;
+        handler.removeCallbacks(deferredSplitClose);
+        splitClosePending = false;
+        splitCloseRequestedAt = 0;
+        splitOpenRequestedAt = SystemClock.elapsedRealtime();
+        openSplitPanel();
+        syncSplitButton(true);
+    }
+
+    /** 순정 분할 켜짐/꺼짐 알림을 받아 폴링(0.4초)을 기다리지 않고 바로 맞춘다. */
+    private void listenStockSplit(final boolean on) {
+        stockStateHandler.post(new Runnable() {
+            @Override public void run() { updateStockSplitListener(on); }
+        });
+    }
+
+    private void updateStockSplitListener(boolean on) {
+        Object manager = MediaKeys.splitScreenManager(this);
+        if (manager == null) return;
+        try {
+            Class<?> type = Class.forName("com.hkmc.split.manager.SplitScreenManager$SplitListener", true,
+                manager.getClass().getClassLoader());
+            if (on && splitListener == null) {
+                splitListener = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+                    new java.lang.reflect.InvocationHandler() {
+                        @Override public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+                            String name = method.getName();
+                            if ("onChangeOnOff".equals(name)) {
+                                final boolean splitOn = args != null && args.length > 0 && Boolean.TRUE.equals(args[0]);
+                                handler.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (sessionEnded) return;
+                                        if (splitOn && SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS) return;
+                                        splitStateRevision++;
+                                        cachedSplit = splitOn;
+                                        Log.i(TAG, "stock split on=" + splitOn);
+                                        if (splitOn && attached && mapInFront() && !splitPickHidden) {
+                                            openOurSplitFirst();
+                                            // 순정 분할이 열리며 SS_Button_Window(▶) 를 다시 켤 수 있어 +80ms, +220ms 에 재차 억제
+                                            stockStateHandler.postDelayed(forceHideStockSplitButton, 80);
+                                            stockStateHandler.postDelayed(forceHideStockSplitButton, 220);
+                                        } else if (!splitOn) {
+                                            splitOpenRequestedAt = 0;
+                                            if (splitClosePending && splitPanel != null) {
+                                                // 순정 분할 닫기 시작 알림 수신: 부하 상황에서도 슬라이드아웃이 완전히 끝난 뒤(+220ms) 우리 칸을 떼어 순정 비침을 없앤다.
+                                                handler.removeCallbacks(deferredSplitClose);
+                                                handler.postDelayed(deferredSplitClose, 220);
+                                            } else {
+                                                splitClosePending = false;
+                                                splitCloseRequestedAt = 0;
+                                                closeSplitPanel("stock split closed");
+                                            }
+                                        }
+                                        syncGuide(route != null && route.snapshot().active);
+                                        pollNow();
+                                    }
+                                });
+                                return null;
+                            }
+                            if ("hashCode".equals(name)) return System.identityHashCode(proxy);
+                            if ("equals".equals(name)) return args != null && args.length > 0 && proxy == args[0];
+                            if ("toString".equals(name)) return "K8SplitListener";
+                            return null;
+                        }
+                    });
+                manager.getClass().getMethod("addSplitListener", type).invoke(manager, splitListener);
+            } else if (!on && splitListener != null) {
+                Object listener = splitListener;
+                splitListener = null;
+                manager.getClass().getMethod("removeSplitListener", type).invoke(manager, listener);
+            }
+        } catch (Exception | LinkageError failure) {
+            Log.w(TAG, "split listener " + (on ? "add" : "remove") + " failed: " + failure);
+            if (on) splitListener = null;
+        }
+    }
+
+    private void destroySplitView(WebView view) {
+        view.removeJavascriptInterface("K8NavBar");
+        view.destroy();
+    }
+
+    private void evalSplit(String call) {
+        if (splitReady && !sessionEnded) splitPanel.evaluateJavascript("window.K8Split." + call, null);
+    }
+
+    private long currentSplitPosition() {
+        if (splitPosition < 0 || !Boolean.TRUE.equals(media.playing)) return splitPosition;
+        long now = splitPosition + SystemClock.elapsedRealtime() - splitPositionAt;
+        return media.duration > 0 ? Math.min(now, media.duration) : now;
+    }
+
+    private void pushSplitMedia() {
+        if (!splitReady) return;
+        evalSplit("lyricsEnabled(" + ThemePrefs.lyrics(this) + ");window.K8Split.media(" + quote(media.title) + "," + quote(media.artist) + ","
+            + Boolean.TRUE.equals(media.playing) + "," + currentSplitPosition() + "," + media.duration + ","
+            + quote(media.source) + "," + quote(sheetAlbum) + ")");
+    }
+
+    private void pushSplitLyrics() {
         String key = media.title + "\n" + media.artist;
-        if (key.equals(albumKey) || media.title.isEmpty()) return;
-        albumKey = key;
-        sheetAlbum = "";
-        if (lyrics == null) lyrics = new StockLyrics(this);
-        lyrics.request(key, media.title.trim(), media.artist.trim(), (int) (media.duration / 1000), new StockLyrics.Callback() {
-            @Override public void done(final String doneKey, final String json) {
+        if (!ThemePrefs.lyrics(this) || !(media.source + "\n" + key).equals(albumKey) || lyricsJson.isEmpty()) return;
+        if (splitLyricsOpen) evalSplit("lyrics(" + quote(key) + "," + quote(lyricsJson) + ")");
+        if (sheetLyricsOpen && sheet != null && sheetReady) {
+            sheet.evaluateJavascript("window.K8Sheet.lyrics(" + quote(key) + "," + quote(lyricsJson) + ")", null);
+        }
+    }
+
+    private void refreshLyrics() {
+        boolean supported = "bt".equals(media.source) || "usb".equals(media.source)
+            || "melon".equals(media.source) || "genie".equals(media.source);
+        if (!ThemePrefs.lyrics(this) || (!splitLyricsOpen && !sheetLyricsOpen)
+                || !supported || media.title.isEmpty() || media.placeholderTitle) {
+            albumKey = "";
+            sheetAlbum = "";
+            lyricsJson = "";
+            return;
+        }
+        final String key = media.title + "\n" + media.artist;
+        if (!(media.source + "\n" + key).equals(albumKey)) {
+            final String requestKey = media.source + "\n" + key;
+            albumKey = requestKey;
+            sheetAlbum = "";
+            lyricsJson = "";
+            if (lyrics == null) lyrics = new StockLyrics(this);
+            lyrics.request(key, media.title.trim(), media.artist.trim(), (int) (media.duration / 1000),
+                new StockLyrics.Visibility() {
+                    @Override public boolean active() { return !sessionEnded && requestKey.equals(albumKey); }
+                }, new StockLyrics.Callback() {
+                    @Override public void done(String doneKey, final String json) {
+                        handler.post(new Runnable() {
+                            @Override public void run() {
+                                if (sessionEnded || !ThemePrefs.lyrics(NavBarService.this)
+                                        || !requestKey.equals(albumKey)) return;
+                                lyricsJson = json;
+                                try { sheetAlbum = new JSONObject(json).optString("album", ""); }
+                                catch (org.json.JSONException ignored) { }
+                                pushSheet();
+                                pushSplitMedia();
+                                pushSplitLyrics();
+                            }
+                        });
+                    }
+                });
+        } else {
+            pushSplitLyrics();
+        }
+    }
+
+    private String sheetMediaScript;
+    private String sheetCover;   // 재생 시트에 마지막으로 보낸 표지(null = 아직 안 보냄)
+    private String sheetExtras;  // 재생 시트에 마지막으로 보낸 오른쪽 열·배지 값(null = 아직 안 보냄)
+    private int sheetUser = Integer.MIN_VALUE;   // 시트를 연 동안의 순정 사용자(0 게스트, 1·2 운전자)
+    private long sheetUserAt, sheetEffectAt;      // 사용자·사운드 모드를 마지막으로 읽은 때(pushSheet 는 1초마다 불린다)
+    private int sheetEffectIndex = -1;
+    private String sheetDevice = "";
+    private long sheetDeviceAt;
+    private String sheetEffectSource = "";
+
+    private boolean sheetEffectWriting;
+
+    private void setSheetEffect(final int index) {
+        if (index < 0 || index > 2 || sheetEffectWriting || index == sheetEffectIndex
+                || !media.source.equals(sheetEffectSource)) return;
+        if (!ThemePrefs.soundWrite(this)) {
+            toast("사운드 직접 변경 스위치가 꺼져 있습니다.");
+            return;
+        }
+        final String mediaSource = media.source;
+        final WebView target = sheet;
+        sheetEffectWriting = true;
+        actionWork.submit("sheet-effect", new Runnable() {
+            @Override public void run() {
+                int user = HeadUnitInfo.profile(NavBarService.this, new JSONObject());
+                final boolean ok = StockSound.setEffectIndex(NavBarService.this, mediaSource, user, index);
                 handler.post(new Runnable() {
                     @Override public void run() {
-                        if (!doneKey.equals(albumKey)) return;
-                        try { sheetAlbum = new org.json.JSONObject(json).optString("album", ""); } catch (org.json.JSONException ignored) { }
+                        sheetEffectWriting = false;
+                        if (sheet != target || !sheetReady || !mediaSource.equals(media.source)) return;
+                        if (ok) sheetEffectIndex = index;
+                        sheetEffectAt = 0;
+                        pushSheet();
+                        if (!ok) toast("순정 사운드 모드를 변경할 수 없습니다.");
+                    }
+                });
+            }
+        });
+    }
+
+    private boolean sheetInfoPending;
+
+    private void refreshSheetInfo() {
+        if (sheetInfoPending || sheetEffectWriting) return;
+        final long now = SystemClock.uptimeMillis();
+        final boolean readDevice = phone != null && (sheetDeviceAt == 0 || now - sheetDeviceAt >= 5000);
+        final int previousUser = sheetUser;
+        final boolean readUser = previousUser == Integer.MIN_VALUE || (previousUser < 0 && now - sheetUserAt >= 30000);
+        final String source = media.source;
+        final boolean readEffect = readUser || !source.equals(sheetEffectSource)
+            || sheetEffectAt == 0 || now - sheetEffectAt >= 2000;
+        if (!readDevice && !readEffect) return;
+        final WebView target = sheet;
+        final StockPhone currentPhone = phone;
+        sheetInfoPending = true;
+        actionWork.submit("sheet-info", new Runnable() {
+            @Override public void run() {
+                final int user = readUser ? HeadUnitInfo.profile(NavBarService.this, new JSONObject()) : previousUser;
+                final int effect = readEffect ? StockSound.effectIndex(NavBarService.this, source, user) : -1;
+                final String device = readDevice ? currentPhone.audioDevices().optString(0, "") : "";
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        sheetInfoPending = false;
+                        if (sheet != target || !sheetReady) return;
+                        if (readUser) {
+                            sheetUser = user;
+                            sheetUserAt = now;
+                        }
+                        if (readEffect && source.equals(media.source)) {
+                            sheetEffectIndex = effect;
+                            sheetEffectSource = source;
+                            sheetEffectAt = now;
+                        }
+                        if (readDevice) {
+                            sheetDevice = device;
+                            sheetDeviceAt = now;
+                        }
                         pushSheet();
                     }
                 });
@@ -601,11 +1772,31 @@ public final class NavBarService extends Service {
 
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
-        requestAlbum();
-        String device = phone == null ? "" : phone.audioDevices().optString(0, "");
-        sheet.evaluateJavascript("window.K8Sheet.media(" + quote(media.title) + "," + quote(media.artist) + ","
+        refreshSheetInfo();
+        String device = phone == null ? "" : sheetDevice;
+        String script = "window.K8Sheet.media(" + quote(media.title) + "," + quote(media.artist) + ","
             + Boolean.TRUE.equals(media.playing) + "," + media.position + "," + media.duration + ","
-            + quote(media.source) + "," + quote(device) + "," + quote(sheetAlbum) + ");window.K8Sheet.cover(" + quote(coverImage) + ")", null);
+            + quote(media.source) + "," + quote(device) + "," + quote(sheetAlbum) + ")"
+            + ";window.K8Sheet.lyricsEnabled(" + ThemePrefs.lyrics(this) + ")"
+            + ";window.K8Sheet.coverSearching(" + coverSearching + ")";
+        boolean coverChanged = !coverImage.equals(sheetCover);
+        if (!script.equals(sheetMediaScript) || coverChanged) {
+            sheet.evaluateJavascript(script + (coverChanged ? ";window.K8Sheet.cover(" + quote(coverImage) + ")" : ""), null);
+            sheetMediaScript = script;
+            sheetCover = coverImage;
+        }
+        // 순정 멜론 재생 화면처럼 오른쪽 위 사운드 모드 칸(네모 3개 + 기본·서라운드·커스텀)과 오른쪽 열(랜덤·반복).
+        // 멜론·지니는 위젯 방송(filename·artist_name·시간·playstate·표지)밖에 안 내보내 랜덤·반복·좋아요·곡 번호·음질은 모른다
+        // (HKMC_MusicStreaming WidgetSender 확인, 2026-12-01) → -1(숨김). USB 는 순정이 랜덤·반복 상태를 보낸다.
+        int effect = media.source.equals(sheetEffectSource) ? sheetEffectIndex : -1;
+        String extras = "{\"track\":\"\",\"shuffle\":" + media.sheetShuffle() + ",\"repeat\":" + media.sheetRepeat()
+            + ",\"hide\":-1,\"like\":-1,\"info\":-1,\"quality\":\"\",\"effect\":"
+            + quote(effect == 0 ? "기본" : effect == 1 ? "서라운드" : effect == 2 ? "커스텀" : "")
+            + ",\"effectIndex\":" + effect + "}";
+        if (!extras.equals(sheetExtras)) {
+            sheet.evaluateJavascript("window.K8Sheet.extras && window.K8Sheet.extras(" + extras + ")", null);
+            sheetExtras = extras;
+        }
     }
 
     private void dismissPanel() {
@@ -618,6 +1809,7 @@ public final class NavBarService extends Service {
         } catch (IllegalArgumentException ignored) { }
         view.removeJavascriptInterface("K8NavBar");
         view.destroy();
+        syncGuide(route != null && route.snapshot().active);
     }
 
     // 순정 내비 지도를 누르면 좌표 찍기 화면이 되고 순정 하단줄에 그 화면 단추가 나온다. 내비가 이를 알려 주지 않아
@@ -626,15 +1818,252 @@ public final class NavBarService extends Service {
     static final long PICK_HIDE_MS = 18000;
     private final View.OnTouchListener outsideTouch = new View.OnTouchListener() {
         @Override public boolean onTouch(View v, MotionEvent event) {
+            // 분할 화면에선 순정 분할 닫기 단추·왼쪽 지도 누름도 (0,0) 바깥 누름으로 온다: 하단바를 내리지 않는다(검수 2026-12-01)
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getX() == 0 && event.getY() == 0
-                    && attached && mapInFront()) {
-                Log.i(TAG, "map touched: hide bar for stock pick mode");
-                resumeAfter = SystemClock.elapsedRealtime() + PICK_HIDE_MS;
-                handler.post(new Runnable() { @Override public void run() { if (attached) detach(); } });
+                    && attached && mapInFront() && !guideBusy && !pickBusy) {
+                if (splitPanel != null || cachedSplit) {
+                    // 분할 중(바인더 조회 없이 캐시 사용): 분할 닫기 단추·지도 누름도 (0,0) 으로 온다.
+                    // 하단바는 내리지 않고, 도우미 감시가 살아 있을 때만 상태를 물어 좌표 찍기 타일을 띄운다.
+                    if (naviMonitorTrusted()) triggerNaviStateCheck(120);   // 한 건만(상태 조회는 0.35초마다 따로 돈다)
+                } else if (ThemePrefs.navBarAlways(NavBarService.this)) {
+                    // 도우미가 실제 상태를 답할 때만 상태 조회로 처리한다. 도우미 없음("")·늦음·ExSL 아직 못 봄(unknown)은
+                    // 예전 방식(화면 확인 → 못 하면 하단바 잠깐 내림)으로: 안 그러면 순정 좌표 찍기 단추가 가린 채 남는다.
+                    if (naviMonitorTrusted()) {
+                        triggerNaviStateCheck(120);
+                    } else {
+                        mapTouched();
+                    }
+                } else {
+                    Log.i(TAG, "map touched: hide bar for stock pick mode");
+                    hideForStockPick();
+                }
             }
             return false;
         }
     };
+
+    private void hideForStockPick() {
+        Log.i(TAG, "hide bar for stock pick " + PICK_HIDE_MS + "ms");
+        pickRescanPending = false;
+        handler.removeCallbacks(pickRescan);
+        resumeAfter = SystemClock.elapsedRealtime() + PICK_HIDE_MS;
+        handler.post(new Runnable() { @Override public void run() { if (attached) detach(); } });
+    }
+
+    private final Runnable pickRescan = new Runnable() {
+        @Override public void run() {
+            if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy) {
+                pickRescanPending = false;
+                return;
+            }
+            if (pickRescanPending) {
+                pickRescanPending = false;
+                startPickScan(200, false);
+            }
+        }
+    };
+
+    /**
+     * 구형 도우미 폴백(항상 표시): 지도를 누르면 도우미가 순정 하단줄에 좌표 찍기 단추가 나왔는지 확인하고,
+     * 나왔으면 하단바 가운데에 같은 단추를 띄운다. 도우미가 없거나 화면 구조를 못 읽으면 예전처럼 하단바를 잠깐 내린다.
+     */
+    private void mapTouched() {
+        if (pickUnsupported) { Log.i(TAG, "map touched: pick unsupported, hide bar"); hideForStockPick(); return; }
+        if (sheet != null || panel != null) return;   // 우리 시트·패널을 닫는 누름
+        if (pickUntil != 0) handler.removeCallbacks(pickEnd);   // 14초 경계 타이머가 새 스캔 결과를 폐기하지 않게
+        long now = SystemClock.elapsedRealtime();
+        // 스캔 진행 중이거나 500ms 쿨다운 중 터치가 들어오면 버리지 않고 1회 재실행을 예약한다.
+        if (pickScanInFlight) {
+            pickRescanPending = true;
+            return;
+        }
+        long wait = 500 - (now - pickScanAt);
+        if (wait > 0) {
+            pickRescanPending = true;
+            handler.removeCallbacks(pickRescan);
+            handler.postDelayed(pickRescan, wait);
+            return;
+        }
+        pickRescanPending = false;
+        handler.removeCallbacks(pickRescan);
+        startPickScan(200, false);
+    }
+
+    private void startPickScan(final long delayMs, final boolean isRetry) {
+        if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy || sheet != null || panel != null) return;
+        long now = SystemClock.elapsedRealtime();
+        pickScanAt = now;
+        pickScanInFlight = true;
+        final int token = pickToken, scan = ++pickScanSeq;
+        final long touchedAt = now;
+        final boolean split = splitScreenOn();
+        helperActions.execute(new Runnable() {
+            @Override public void run() {
+                if (delayMs > 0) {
+                    try { Thread.sleep(delayMs); } catch (InterruptedException ignored) { }   // 순정 ExSL setScrollMode 기록될 때까지
+                }
+                if (sessionEnded) {
+                    handler.post(new Runnable() {
+                        @Override public void run() {
+                            if (scan == pickScanSeq) pickScanInFlight = false;
+                        }
+                    });
+                    return;
+                }
+                final String reply = MediaKeys.scanPickButtons(split);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (scan == pickScanSeq) pickScanInFlight = false;
+                        Log.i(TAG, "pick scan -> " + reply);
+                        if (token != pickToken || sessionEnded || !attached || !mapInFront()) {
+                            pickRescanPending = false;
+                            return;
+                        }
+                        if (reply.startsWith("ok ") && reply.length() >= 7) {
+                            // 순정 단추는 누른 때부터 15~18초에 사라진다: 누른 때부터 14초만 보인다(검수: 끝난 뒤 엉뚱한 탭)
+                            pickUntil = touchedAt + PICK_SHOW_MS;
+                            if (pickUntil <= SystemClock.elapsedRealtime()) { pickUntil = 0; return; }
+                            String mask = reply.substring(3, 7);
+                            // 길안내 중이 아니면 순정 '경유지 추가'(2번째)는 비활성이라 하단바에서도 뺀다(실차 2026-11-30).
+                            if (!route.snapshot().active && mask.charAt(1) == '1') {
+                                mask = mask.charAt(0) + "0" + mask.substring(2);
+                            }
+                            showPick(mask);
+                            schedulePickEnd();
+                        } else if ("none".equals(reply)) {
+                            if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");   // 좌표 찍기가 끝났거나 아니었다(확대·이동 등)
+                            if (!isRetry && !pickRescanPending && scan == pickScanSeq) {
+                                // 첫 스캔 결과가 "none"이면 손가락 뗌/드래그 대응으로 450ms 뒤 1회 재스캔
+                                final int retryToken = pickToken;
+                                final int retryScan = scan;
+                                handler.postDelayed(new Runnable() {
+                                    @Override public void run() {
+                                        if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy) return;
+                                        if (retryToken != pickToken || retryScan != pickScanSeq || pickScanInFlight) return;
+                                        startPickScan(0, true);
+                                    }
+                                }, 450);
+                            }
+                        } else if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
+                            // 하위 화면: 18초 숨김 대신 떼기만 한다(지도로 돌아오면 바로 다시 붙게, 2026-12-01).
+                            if (naviMonitorTrusted()) {   // 상태 감시가 살아 있어야 지도로 돌아온 걸 알고 다시 붙인다
+                                exslSubScreen = true;
+                                if (attached) detach();
+                            } else if (attached) {
+                                hideForStockPick();   // 감시가 없으면 예전처럼 잠깐만 내린다(영영 안 붙는 것 방지)
+                            }
+                        } else if (!isRetry && ("timeout".equals(reply) || "no-ui".equals(reply) || reply.isEmpty())) {
+                            // 일시 실패(도우미 늦음·팝업·막 켜지는 중): 바로 숨기지 않고 0.3초 뒤 한 번 더 본다.
+                            final int retryToken = pickToken;
+                            final int retryScan = scan;
+                            handler.postDelayed(new Runnable() {
+                                @Override public void run() {
+                                    if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy) return;
+                                    if (retryToken != pickToken || retryScan != pickScanSeq || pickScanInFlight || pickRescanPending) return;
+                                    startPickScan(0, true);
+                                }
+                            }, 300);
+                        } else if ("busy".equals(reply) || "not-navi".equals(reply)) {
+                            if (pickUntil != 0) schedulePickEnd();
+                        } else {
+                            // "" 도우미 없음, "timeout" 늦음, "fail" 화면 구조 못 읽음, "no-ui" 팝업 등, "notext" 글자 없는 내비:
+                            // 순정 단추를 직접 누르게 예전처럼 잠깐 내린다. 글자 없는 내비·옛 도우미만 이번 세션은 다시 읽지 않는다.
+                            // 2026-12-01 사용자 요청(특정 상황 말고는 절대 안 사라지게): 도우미 없음·늦음·화면 못 읽음 같은 일시 실패로는
+                            // 하단바를 내리지 않는다(전엔 지도를 누를 때마다 18초 사라졌다). 글자 없는 내비·옛 도우미만 예전처럼 내린다.
+                            if ("notext".equals(reply) || "bad".equals(reply)) {
+                                pickUnsupported = true;
+                                hideForStockPick();
+                            } else if (!isRetry) {
+                                Log.i(TAG, "pick scan failed (" + reply + "): retry, keep bar");
+                                final int retryToken = pickToken;
+                                final int retryScan = scan;
+                                handler.postDelayed(new Runnable() {
+                                    @Override public void run() {
+                                        if (sessionEnded || !attached || !mapInFront() || pickBusy || guideBusy) return;
+                                        if (retryToken != pickToken || retryScan != pickScanSeq || pickScanInFlight || pickRescanPending) return;
+                                        startPickScan(0, true);
+                                    }
+                                }, 400);
+                            } else {
+                                // 일시적 타임아웃·응답 없음으로 하단바를 18초 숨기지 않는다(test107: navBarAlways 유지).
+                                Log.i(TAG, "pick scan failed twice (" + reply + "): keep bar");
+                            }
+                        }
+                        if (pickRescanPending && !pickScanInFlight && !sessionEnded && attached && mapInFront()
+                                && !pickBusy && !guideBusy) {
+                            long wait = Math.max(0, 500 - (SystemClock.elapsedRealtime() - pickScanAt));
+                            handler.removeCallbacks(pickRescan);
+                            if (wait == 0) {
+                                pickRescanPending = false;
+                                startPickScan(200, false);
+                            } else {
+                                handler.postDelayed(pickRescan, wait);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private final Runnable pickEnd = new Runnable() {
+        @Override public void run() {
+            if (pickUntil == 0) return;
+            if (SystemClock.elapsedRealtime() < pickUntil) { schedulePickEnd(); return; }
+            showPick("");
+        }
+    };
+
+    private void schedulePickEnd() {
+        handler.removeCallbacks(pickEnd);
+        handler.postDelayed(pickEnd, Math.max(200, pickUntil - SystemClock.elapsedRealtime()));
+    }
+
+    private void showPick(String mask) {
+        if (mask.isEmpty()) {
+            pickUntil = 0;
+            currentPickMask = "";
+            handler.removeCallbacks(pickEnd);
+            pickToken++;   // 늦게 온 결과가 다시 띄우지 않게
+            if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView && window.K8NavBarView.pickMode && window.K8NavBarView.pickMode('')", null);
+            syncGuide(route != null && route.snapshot().active);
+            return;
+        }
+        if (!pageReady || !attached) return;
+        currentPickMask = mask;
+        guideExpanded = false;
+        syncGuide(route != null && route.snapshot().active);
+        web.evaluateJavascript("window.K8NavBarView && window.K8NavBarView.pickMode && window.K8NavBarView.pickMode('" + mask + "')", null);
+    }
+
+    /** 하단바의 좌표 찍기 단추: 하단바를 잠깐 터치 안 받음으로 하고 도우미가 그 아래 순정 단추를 누른다(안내 목록 단추와 같은 방식). */
+    private void pressPick(final int index) {
+        if (pickBusy || guideBusy || !attached || rowParams == null || sessionEnded || !mapInFront() || pickUntil == 0) return;
+        pickBusy = true;
+        setRowTouchable(false);
+        helperActions.execute(new Runnable() {
+            @Override public void run() {
+                try { Thread.sleep(250); } catch (InterruptedException ignored) { }   // 터치 안 받음이 창에 적용될 때까지
+                // 그사이 후방 카메라·화면 꺼짐 등으로 세션이 끝났으면 누르지 않는다(검수)
+                final String reply = sessionEnded ? "ended" : MediaKeys.tapPickButton(index);
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        setRowTouchable(true);
+                        pickBusy = false;
+                        guideQuietUntil = SystemClock.uptimeMillis() + 400;
+                        showPick("");
+                        Log.i(TAG, "pick " + index + " -> " + reply);
+                        if ("stale".equals(reply) || "fail".equals(reply)) toast("지도를 다시 눌러 주세요.");
+                        else if (reply.isEmpty()) toast("이 단추는 NEMESIS 도우미가 필요합니다.");
+                        if (!sessionEnded) {
+                            triggerNaviStateCheck(300);
+                            triggerNaviStateCheck(850);
+                        }
+                    }
+                }, 150);
+            }
+        });
+    }
 
     private boolean attach() {
         if (windows == null) return false;
@@ -642,8 +2071,11 @@ public final class NavBarService extends Service {
         windows.getDefaultDisplay().getRealSize(size);
         if ((long) size.x * REFERENCE_HEIGHT != (long) size.y * REFERENCE_WIDTH || size.x <= 0) return false;
         int height = Math.round(size.y * ROW_HEIGHT / (float) REFERENCE_HEIGHT);
+        // 2026-12-02(test102): 하단바를 처음부터 TYPE_SYSTEM_ERROR 로 붙여 분할 열기/닫기 시
+        // removeViewImmediate/addView(raiseRow) 로 하단바가 150~300ms 사라지는 깜빡임을 없앤다.
+        // 후방 카메라(REARVIEW_ON)·화면 꺼짐·내비 이탈·하위 화면에선 즉시 detach/endSession 된다.
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            size.x, height, WindowManager.LayoutParams.TYPE_PHONE,
+            size.x, height, WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.OPAQUE);
@@ -652,8 +2084,13 @@ public final class NavBarService extends Service {
         try {
             web.setOnTouchListener(outsideTouch);
             windows.addView(web, params);
+            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             rowParams = params;
+            rowHigh = true;
             attached = true;
+            if (!cachedSplit) setStockHandleHidden(true);
+            showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
+            triggerNaviStateCheck(80);   // 하위 화면(주변 검색 등) 복귀 시 순정 십자선이 살아 있으면 즉시 pick 버튼 복원
             pushRoute();
             pushMedia();
             pushCover();
@@ -666,11 +2103,11 @@ public final class NavBarService extends Service {
     }
 
     private boolean mapInFront() {
-        return StockNavigation.MAP.equals(StockNavigation.foreground(this));
+        return StockNavigation.MAP.equals(cachedForeground);
     }
 
     private boolean navigationInFront() {
-        ComponentName foreground = StockNavigation.foreground(this);
+        ComponentName foreground = cachedForeground;
         return foreground != null && StockNavigation.PACKAGE.equals(foreground.getPackageName());
     }
 
@@ -680,12 +2117,30 @@ public final class NavBarService extends Service {
         return power != null && power.isScreenOn();
     }
 
+    /** 하단바 "목적지 검색"으로 순정 통합 검색을 연 때(0 = 아님). 지도로 돌아오면 지운다. elapsedRealtime. */
+    static volatile long searchOpenedAt;
+
     private void resumeOverlay() {
+        searchOpenedAt = 0;
+        if (searchSuspended) Log.i(TAG, "search over: bar back");
+        sawOtherScreen = false;
         if (!searchSuspended) return;
         searchSuspended = false;
         long now = SystemClock.elapsedRealtime();
-        resumeAfter = now + 850;
+        resumeAfter = now + 250;   // 전엔 850ms: 길안내 시작 뒤 하단바가 1초 넘게 늦었다
         entryDeadline = now + ENTRY_TIMEOUT_MS;
+    }
+
+    /** 다음 폴링을 지금 돌린다(세션이 살아 있을 때). */
+    private void pollNow() {
+        pollIn(0);
+    }
+
+    /** poll 밖에서만 부른다(남은 예약을 지우고 다시 건다: 루프는 늘 하나). */
+    private void pollIn(long delayMs) {
+        if (sessionEnded) return;
+        handler.removeCallbacks(poll);
+        handler.postDelayed(poll, delayMs);
     }
 
     private void pushRoute() {
@@ -709,8 +2164,19 @@ public final class NavBarService extends Service {
         }
     }
 
+    private void invalidateLyricsForNewTrack() {
+        if (!ThemePrefs.lyrics(this) || !(media.source + "\n" + media.title + "\n" + media.artist).equals(albumKey)) {
+            albumKey = "";
+            sheetAlbum = "";
+            lyricsJson = "";
+        }
+    }
+
     private void pushMedia() {
+        invalidateLyricsForNewTrack();
         pushSheet();
+        pushSplitMedia();
+        if (albumKey.isEmpty()) refreshLyrics();
         if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
             + "," + media.position + "," + media.duration + ")", null);
@@ -718,34 +2184,49 @@ public final class NavBarService extends Service {
 
     private void pushCover() {
         pushSheet();
-        if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.cover(" + quote(coverImage) + ")", null);
+        if (splitReady) evalSplit("cover(" + quote(coverImage) + ")");
+        if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.cover(" + quote(coverImage)
+            + ");window.K8NavBarView.coverSearching(" + coverSearching + ")", null);
     }
 
     /** CornerService 가 본다: 내비가 앞인데 하단바가 없으면(MAP·NAV 버튼, 공조에서 돌아옴 등) 다시 켠다. */
     static volatile boolean sessionActive;
 
     private void endSession() {
+        // 왜 끝났는지 차에서 바로 알 수 있게 부른 줄 번호와 상태를 남긴다(검수).
+        StackTraceElement[] where = new Throwable().getStackTrace();
+        Log.i(TAG, "end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached
+            + " ready=" + pageReady + " search=" + searchSuspended);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
         sessionEnded = true;
         sessionActive = false;
+        stopNaviStateMonitor();
         transport.close();
-        detach();
+        detach("session ended");
+        dropParkedSplit();
+        listenStockSplit(false);
         handler.removeCallbacksAndMessages(null);
         stopSelf();
     }
 
-    /** Shows the small guidance-list button while a route is being guided, hides it otherwise. */
+    /** Shows the ccNC guidance-list button while a route is being guided (fixed per full/split map mode, hidden in pick/sheet). */
     private void syncGuide(boolean active) {
-        if (!active || !attached || windows == null) {
+        boolean hidden = !active || !attached || windows == null
+            || pickUntil != 0 || !currentPickMask.isEmpty() || sheet != null || panel != null;
+        if (hidden) {
             removeGuide();
             if (!active) guideExpanded = false;
             return;
         }
+        boolean splitNow = (splitPanel != null && !splitClosePending) || cachedSplit;
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
         float scale = size.x / (float) REFERENCE_WIDTH;
         int px = Math.round(GUIDE_SIZE * scale);
-        int x = Math.round((guideExpanded ? GUIDE_OPEN_X : GUIDE_CLOSED_X) * scale);
-        int y = Math.round((guideExpanded ? GUIDE_OPEN_Y : GUIDE_CLOSED_Y) * scale);
+        int baseX = guideExpanded
+            ? (splitNow ? GUIDE_EXPANDED_SPLIT_X : GUIDE_EXPANDED_FULL_X)
+            : (splitNow ? GUIDE_COLLAPSED_SPLIT_X : GUIDE_COLLAPSED_FULL_X);
+        int x = Math.round(baseX * scale);
+        int y = Math.round(GUIDE_Y * scale);
         if (guide == null) {
             guide = new GuideButton(this);
             guide.setOnClickListener(new android.view.View.OnClickListener() {
@@ -791,17 +2272,21 @@ public final class NavBarService extends Service {
      * is in front and answers "not-navi" otherwise; the button stays (the navi can come back) and says so.
      */
     private void toggleGuide() {
-        if (guideBusy || !attached || rowParams == null) return;
+        if (guideBusy || pickBusy || !attached || rowParams == null) return;
+        final boolean splitNow = (splitPanel != null && !splitClosePending) || cachedSplit;
         guideBusy = true;
         setRowTouchable(false);
-        new Thread(new Runnable() {
+        helperActions.execute(new Runnable() {
             @Override public void run() {
                 // 하단바를 "터치 안 받음"으로 바꾼 것이 창에 적용되기 전에 도우미가 탭하면 탭이 하단바 미디어 칸으로 갔다
                 // (목록 접을 때 미디어 화면이 열림, 실차 2026-11-23). 적용될 때까지 잠깐 기다린다.
                 try { Thread.sleep(250); } catch (InterruptedException ignored) { }
-                final String reply = MediaKeys.toggleStockGuide();
+                // 기다리는 사이 화면 꺼짐·후방 카메라 등으로 세션이 끝났으면 누르지 않는다(검수 test97)
+                final String reply = sessionEnded ? "ended" : MediaKeys.toggleStockGuide(splitNow);
+                if (sessionEnded) return;
                 handler.postDelayed(new Runnable() {
                     @Override public void run() {
+                        if (sessionEnded) return;
                         setRowTouchable(true);
                         guideBusy = false;
                         guideQuietUntil = SystemClock.uptimeMillis() + 400;
@@ -817,7 +2302,7 @@ public final class NavBarService extends Service {
                     }
                 }, 150);
             }
-        }, "k8home-guide").start();
+        });
     }
 
     private void setRowTouchable(boolean touchable) {
@@ -830,12 +2315,26 @@ public final class NavBarService extends Service {
     }
 
     private void detach() {
+        detach("bar detached");
+    }
+
+    private void detach(String reason) {
+        handler.removeCallbacks(deferredSplitClose);
+        splitClosePending = false;
+        closeSplitPanel(reason);
+        if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");   // 다시 붙을 때 지난 좌표 찍기 단추가 남지 않게
+        pickRescanPending = false;
+        handler.removeCallbacks(pickRescan);
+        pickToken++;
         removeGuide();
         detachSkin();
         dismissPanel();
         closeSheet();
         if (!attached) return;
         attached = false;
+        // 하단바가 사라진 이유를 늘 남긴다(차에서 "K8HomeNavBar bar hidden" 으로 확인, 사용자 요청 2026-12-01)
+        Log.i(TAG, "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
+            + " otherNavi=" + otherNaviStreak + " resumeIn=" + Math.max(0, resumeAfter - SystemClock.elapsedRealtime()));
         try {
             windows.removeViewImmediate(web);
         } catch (RuntimeException failure) {
@@ -844,17 +2343,31 @@ public final class NavBarService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (activeService == this) activeService = null;
         sessionEnded = true;
         sessionActive = false;
+        boolean wasReady = pageReady;
+        pageReady = false;
+        stopNaviStateMonitor();
         transport.close();
         coverArt.close();
         handler.removeCallbacksAndMessages(null);
         unregisterReceiver(receiver);
         route.stop(routeListener);
-        detach();
+        detach("service destroyed");
+        dropParkedSplit();
+        listenStockSplit(false);
         if (web != null) {
-            web.removeJavascriptInterface("K8NavBar");
-            web.destroy();
+            web.setOnTouchListener(null);
+            if (ThemePrefs.navBar(this) && wasReady && parkedBarWeb == null) {
+                web.onPause();
+                parkedBarWeb = web;
+                parkedBarReady = true;
+            } else {
+                web.removeJavascriptInterface("K8NavBar");
+                web.destroy();
+            }
+            web = null;
         }
         if (skin != null) {
             skin.removeJavascriptInterface("K8NavBar");
@@ -865,6 +2378,7 @@ public final class NavBarService extends Service {
             unbindService(naviConnection);
             naviBound = false;
         }
+        stockStateThread.quitSafely();
         super.onDestroy();
     }
 
