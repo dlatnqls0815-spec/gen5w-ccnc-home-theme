@@ -38,6 +38,10 @@ final class StockApps {
     private static final ComponentName STREAMING_SERVICE = component("com.daudio.app.musicstreaming/.MusicStreamingService");
     private static final String MELON_SHORTCUT = "com.mobis.intent.action.MELONSTREAMING_SHORTCUT";
     private static final String GENIE_SHORTCUT = "com.mobis.intent.action.GENIESTREAMING_SHORTCUT";
+    private static final String EXTRA_SHORTCUT_REASON = "com.hkmc.mode.EXTRA_SHORTCUT_REASON";
+    private static final String EXTRA_RUNNING_STATE = "com.hkmc.mode.EXTRA_RUNNING_STATE";
+    private static final int STREAMING_ACTIVITY_FLAGS =
+        Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP;
     private static final String TAG = "K8StockApps";
 
     private StockApps() {}
@@ -98,8 +102,11 @@ final class StockApps {
             @Override public void run() {
                 boolean sent = false;
                 try {
-                    sent = app.startService(new Intent(melon ? MELON_SHORTCUT : GENIE_SHORTCUT)
-                        .setComponent(STREAMING_SERVICE)) != null;
+                    Intent shortcut = new Intent(melon ? MELON_SHORTCUT : GENIE_SHORTCUT)
+                        .setComponent(STREAMING_SERVICE)
+                        .putExtra(EXTRA_SHORTCUT_REASON, 1)
+                        .putExtra(EXTRA_RUNNING_STATE, 1);
+                    sent = app.startService(shortcut) != null;
                 } catch (RuntimeException failure) {
                     Log.w(TAG, "streaming shortcut rejected", failure);
                 }
@@ -121,7 +128,7 @@ final class StockApps {
                         Log.i(TAG, "streaming shortcut did not open the player (top=" + top + "): open activity");
                         openStreamingActivity(app, melon);
                     }
-                }, 1500);
+                }, 550);
             }
         });
         return true;
@@ -129,7 +136,8 @@ final class StockApps {
 
     private static void openStreamingActivity(Context context, boolean melon) {
         ComponentName activity = melon ? MELON : GENIE;
-        if (!openActivity(context, activity) && !open(context, STREAMING)) open(context, MEDIA);
+        Intent direct = new Intent().setComponent(activity).addFlags(STREAMING_ACTIVITY_FLAGS);
+        if (!open(context, direct) && !open(context, STREAMING)) open(context, MEDIA);
     }
 
     static boolean openRadioBand(Context context, boolean fm) {

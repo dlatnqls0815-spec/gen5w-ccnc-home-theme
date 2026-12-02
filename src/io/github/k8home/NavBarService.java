@@ -167,10 +167,12 @@ public final class NavBarService extends Service {
      * evidence that a tap landed). The button draws itself on the pixel grid, so the 48 unit window keeps
      * the same look on every screen scale.
      */
-    // 2026-12-02(test105): 순정 ccNC(D-map_guidance ①) 방식 고정 배치 — 접힘/펼침으로 튀지 않는다.
-    // 전체화면(1920): 순정 TBT·목록 왼쪽 끝(1368) 바로 바깥 상단(1310, 14).
-    // 분할화면(1280): 상단 시계(~755) 오른쪽과 분할 TBT 사이 상단(764, 14).
-    private static final int GUIDE_SIZE = 50, GUIDE_FULL_X = 1310, GUIDE_SPLIT_X = 764, GUIDE_Y = 14;
+    // 2026-12-02(test107): 지도 상단 길안내 상세 펼치기/접기 버튼(GuideButton) 상태별 정렬.
+    // - 축약 TBT 카드(!guideExpanded, 예: 80m | 250m): TBT 카드 좌측 상단 끝(전체 1310, 분할 764)에 맞춰 화살표·250m 가림 방지.
+    // - 펼친 목록(guideExpanded, 요약|휴게소|전체): 우측 상단 구석(전체 1856, 분할 1216) 배치.
+    private static final int GUIDE_SIZE = 50, GUIDE_Y = 14;
+    private static final int GUIDE_COLLAPSED_FULL_X = 1310, GUIDE_COLLAPSED_SPLIT_X = 764;
+    private static final int GUIDE_EXPANDED_FULL_X = 1856, GUIDE_EXPANDED_SPLIT_X = 1216;
     private GuideButton guide;
     private WindowManager.LayoutParams rowParams, guideParams;
     private boolean rowHigh;
@@ -207,11 +209,12 @@ public final class NavBarService extends Service {
     private HandlerThread naviStateThread;
     private volatile Handler naviStateHandler;
     private boolean exslSubScreen;
+    private int exslSubStreak;
     private String lastNaviState = "";
     private volatile boolean naviStateUnsupported;
     private String currentPickMask = "";
     private boolean lastRouteActive;
-    private boolean cancelPending, needWideCover;
+    private boolean cancelPending, needWideBtCover, needWideStreamCover;
     private StockMedia media = StockMedia.EMPTY;
     private long entryDeadline, resumeAfter, sessionStartedAt;
     private StockRoute route;
@@ -280,6 +283,7 @@ public final class NavBarService extends Service {
                     cachedMapView = null;
                     mapViewRevision++;
                     exslSubScreen = false;   // 순정이 지도라고 알림: 확인 응답(sub)으로 세운 판정이 남아 하단바가 안 붙지 않게
+                    exslSubStreak = 0;
                     if (searchSuspended && sawOtherScreen) resumeOverlay();
                     triggerNaviStateCheck(120);
                     triggerNaviStateCheck(450);
@@ -296,12 +300,16 @@ public final class NavBarService extends Service {
             splitPositionAt = SystemClock.elapsedRealtime();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            // 하단바가 뜬 직후 첫 실제 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(임시 라벨에는 소진하지 않음).
+            // 하단바가 뜬 직후 첫 실제 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(BT·스트리밍 각각 독립 유지, 5초 만료 없음).
             long notBefore = 0;
-            if (("bt".equals(media.source) || StockMedia.isStreaming(media.source))
-                    && !media.title.isEmpty() && !media.placeholderTitle && needWideCover) {
-                needWideCover = false;
-                if (SystemClock.elapsedRealtime() - sessionStartedAt < 5000) notBefore = System.currentTimeMillis() - 600000;
+            if (!media.title.isEmpty() && !media.placeholderTitle) {
+                if ("bt".equals(media.source) && needWideBtCover) {
+                    needWideBtCover = false;
+                    notBefore = System.currentTimeMillis() - 600000;
+                } else if (StockMedia.isStreaming(media.source) && needWideStreamCover) {
+                    needWideStreamCover = false;
+                    notBefore = System.currentTimeMillis() - 600000;
+                }
             }
             coverArt.update(media, notBefore);
             pushMedia();
@@ -332,6 +340,7 @@ public final class NavBarService extends Service {
                     leftForOtherNaviActivity = false;
                     naviScreen = -1;
                     exslSubScreen = false;
+                    exslSubStreak = 0;
                     triggerNaviStateCheck(0);
                 }
                 // 순정 내비 하위 화면(검색·위치 저장 편집·주변 검색·메뉴·설정 등)은 같은 NaviApp 안이라 screen/ExSL/isMapView_State 로 구분한다.
@@ -431,6 +440,7 @@ public final class NavBarService extends Service {
 
     private void startNaviStateMonitor() {
         exslSubScreen = false;
+        exslSubStreak = 0;
         lastLiveNaviStateAt = 0;
         splitPickHidden = false;
         leftForOtherNaviActivity = false;
@@ -506,6 +516,12 @@ public final class NavBarService extends Service {
             return;
         }
         if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
+            exslSubStreak++;
+            boolean corroborated = isNaviSubScreen(naviScreen) || Boolean.FALSE.equals(cachedMapView) || exslSubStreak >= 2;
+            if (!corroborated) {
+                triggerNaviStateCheck(180);
+                return;
+            }
             exslSubScreen = true;
             if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
             if (searchSuspended) sawOtherScreen = true;
@@ -519,6 +535,7 @@ public final class NavBarService extends Service {
         if (reply.startsWith("pick ") && reply.length() >= 9) {
             boolean wasSub = exslSubScreen;
             exslSubScreen = false;
+            exslSubStreak = 0;
             if (!ThemePrefs.navBarAlways(this)) {
                 if (attached) hideForStockPick();
                 return;
@@ -547,6 +564,7 @@ public final class NavBarService extends Service {
             }
             boolean wasSub = exslSubScreen;
             exslSubScreen = false;
+            exslSubStreak = 0;
             if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
             if (wasSub && !isNaviSubScreen(naviScreen) && !searchSuspended
                     && SystemClock.elapsedRealtime() >= resumeAfter && !attached && mapInFront() && pageReady) {
@@ -610,7 +628,11 @@ public final class NavBarService extends Service {
         }
         if (web == null) buildBar();
         sessionEnded = false;
-        if (!sessionActive) { sessionStartedAt = SystemClock.elapsedRealtime(); needWideCover = true; }
+        if (!sessionActive) {
+            sessionStartedAt = SystemClock.elapsedRealtime();
+            needWideBtCover = true;
+            needWideStreamCover = true;
+        }
         sessionActive = true;
         searchSuspended = searching;
         searchSince = SystemClock.elapsedRealtime();
@@ -1963,9 +1985,8 @@ public final class NavBarService extends Service {
                                     }
                                 }, 400);
                             } else {
-                                // 두 번 다 못 읽음(도우미 고장): 순정 목적지 설정 단추를 누를 수 있게 이때만 예전처럼 잠깐 내린다.
-                                Log.i(TAG, "pick scan failed twice (" + reply + "): stock buttons need the row");
-                                hideForStockPick();
+                                // 일시적 타임아웃·응답 없음으로 하단바를 18초 숨기지 않는다(test107: navBarAlways 유지).
+                                Log.i(TAG, "pick scan failed twice (" + reply + "): keep bar");
                             }
                         }
                         if (pickRescanPending && !pickScanInFlight && !sessionEnded && attached && mapInFront()
@@ -2201,7 +2222,10 @@ public final class NavBarService extends Service {
         windows.getDefaultDisplay().getRealSize(size);
         float scale = size.x / (float) REFERENCE_WIDTH;
         int px = Math.round(GUIDE_SIZE * scale);
-        int x = Math.round((splitNow ? GUIDE_SPLIT_X : GUIDE_FULL_X) * scale);
+        int baseX = guideExpanded
+            ? (splitNow ? GUIDE_EXPANDED_SPLIT_X : GUIDE_EXPANDED_FULL_X)
+            : (splitNow ? GUIDE_COLLAPSED_SPLIT_X : GUIDE_COLLAPSED_FULL_X);
+        int x = Math.round(baseX * scale);
         int y = Math.round(GUIDE_Y * scale);
         if (guide == null) {
             guide = new GuideButton(this);

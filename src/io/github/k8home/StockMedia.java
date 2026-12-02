@@ -220,9 +220,9 @@ final class StockMedia {
         int nextShuffle = usb ? mode(data, "shuffle", sameSource ? shuffleMode : -1) : -1;
         byte[] nextArtwork = null;
         int nextArtworkHash = 0;
-        // 순정 BTAudio 기본 음표 자리표시(artwork_index 존재 또는 albumart_type==0)는 실제 BIP 표지를 가리지 않도록 무시한다.
+        // 순정 BTAudio 기본 음표 자리표시(artwork_index>=0 또는 albumart_type==0)는 실제 BIP 표지를 가리지 않도록 무시한다.
         boolean ignoreBtPlaceholder = "bt".equals(nextSource)
-            && (data.containsKey("artwork_index")
+            && ((data.containsKey("artwork_index") && intExtra(data, "artwork_index") >= 0)
                 || (data.containsKey("albumart_type") && intExtra(data, "albumart_type") == 0));
         Object rawArt = ignoreBtPlaceholder ? null : data.get("artwork_raw_image");
         if (rawArt instanceof byte[]) {

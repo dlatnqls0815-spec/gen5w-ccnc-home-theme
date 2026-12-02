@@ -67,11 +67,11 @@ public class HomeActivity extends Activity {
         "settings-car", "settings-general", "settings-nav", "settings-sound",
         "settings-devices", "settings-profile", "settings-voice", "settings-display",
         "voicememo", "connect", "alerts", "source-bt", "source-usb", "source-fm", "source-am", "source-nature",
-        "nemesis", "nemesis-mydrive", "nemesis-youtube"};
+        "source-melon", "source-genie", "nemesis", "nemesis-mydrive", "nemesis-youtube"};
     private static final String[] LABELS = {"미디어", "전화", "라디오", "폰 프로젝션", "순정 설정",
         "차량", "일반", "내비게이션", "사운드", "기기 연결", "사용자 프로필", "음성인식", "디스플레이",
         "음성 메모", "Kia Connect", "알림", "블루투스 오디오", "USB 오디오", "FM 라디오", "AM 라디오", "자연의 소리",
-        "네메시스", "K8 마이드라이브", "유튜브"};
+        "멜론", "지니 뮤직", "네메시스", "K8 마이드라이브", "유튜브"};
     private FrameLayout root;
     private FrameLayout mapClip;
     private FrameLayout mapSlot;
@@ -219,13 +219,17 @@ public class HomeActivity extends Activity {
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            // 돌아온 직후(또는 첫 실행) 첫 실제 곡 동기화 1회만 가려진 시각/10분 전 표지까지 찾는다(임시 라벨에는 소진하지 않음).
+            // 돌아온 직후(또는 첫 실행) 첫 실제 곡 동기화 1회만 가려진 시각/10분 전 표지까지 찾는다(BT·스트리밍 독립, 5초 만료 없음).
             long notBefore = 0;
-            if (("bt".equals(media.source) || StockMedia.isStreaming(media.source))
-                    && !media.title.isEmpty() && !media.placeholderTitle && needWideCover) {
-                needWideCover = false;
-                if (SystemClock.elapsedRealtime() - startedAt < 5000) {
-                    notBefore = stoppedAtWall > 0 ? stoppedAtWall - 2000 : System.currentTimeMillis() - 600000;
+            if (!media.title.isEmpty() && !media.placeholderTitle) {
+                if ("bt".equals(media.source) && needWideBtCover) {
+                    needWideBtCover = false;
+                    notBefore = stoppedAtWall > 0 ? Math.min(stoppedAtWall - 2000, System.currentTimeMillis() - 600000)
+                        : System.currentTimeMillis() - 600000;
+                } else if (StockMedia.isStreaming(media.source) && needWideStreamCover) {
+                    needWideStreamCover = false;
+                    notBefore = stoppedAtWall > 0 ? Math.min(stoppedAtWall - 2000, System.currentTimeMillis() - 600000)
+                        : System.currentTimeMillis() - 600000;
                 }
             }
             coverArt.update(media, notBefore);
@@ -244,7 +248,7 @@ public class HomeActivity extends Activity {
         @Override public void run() { syncMedia(); }
     };
 
-    private boolean relaunching, needWideCover;
+    private boolean relaunching, needWideBtCover, needWideStreamCover;
     private long startedAt, stoppedAtWall;
 
     /** 마지막으로 홈 인텐트(홈 키·바로가기)를 받은 때. 뒤로로 앞에 온 것과 구분한다. */
@@ -429,7 +433,8 @@ public class HomeActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         startedAt = SystemClock.elapsedRealtime();
-        needWideCover = true;
+        needWideBtCover = true;
+        needWideStreamCover = true;
         getSharedPreferences("projection", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(projectionListener);
         PopupGuardService.start(this); // 테마가 닫혀 있어도 곡이 바뀌면 순정 곡 팝업을 닫는다
         IntentFilter filter = new IntentFilter();

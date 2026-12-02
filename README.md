@@ -2,15 +2,27 @@
 
 기아 K8 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 기아 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
 
-## ⬇️ 내려받기 (0.5.0-test69, 2026-11-27)
+## ⬇️ 내려받기 (0.5.0-test107, 2026-12-02)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**K8-ccNC-Home-NEMESIS-0.5.0-test69-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test69-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA 실행·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test69.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test69/k8home-0.5.0-test69.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**K8-ccNC-Home-NEMESIS-0.5.0-test107-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test107-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
+| [**k8home-0.5.0-test107.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test107/k8home-0.5.0-test107.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
 
 **설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → K8 ccNC Home Theme** 설치 → **My Packages → K8 ccNC Home Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+
+**test107 (2026-12-02 K8 실차 확인)**
+- **순정 내비 하단바·분할화면·좌표 선택 완성**:
+  - 하단바 WebView 사전 예열(`reused prewarmed bar`)로 내비 진입 즉시 부착, 분할화면 열기/닫기 시 하단바 무중단 유지 및 순정 분할 비침·검은 깜빡임 완전 차단
+  - 상주 `ExSL` 워처 + 비동기 스트리밍 워처 분리(`KeyHelper`)로 지도 터치 시 하단바 4버튼(`목적지 설정 · 경유지 추가 · 위치 저장 · 주변 검색`) 즉시 전환 및 하단바 오숨김 제거(분할 화면 포함)
+  - 길안내 상세 펼치기/접기 버튼(`GuideButton`) ccNC 디자인 적용 — 축약 TBT 카드(`80m | 250m`)일 때는 카드 좌측 상단 끝, 펼친 목록(`요약 | 휴게소 | 전체`)일 때는 우측 상단 구석에 자동 정렬(분할화면 대응)
+- **멜론 · 지니 뮤직 순정 연동 & 앨범아트**:
+  - 멜론/지니 앱 바로 열기(`MELONSTREAMING_SHORTCUT`/`GENIESTREAMING_SHORTCUT` + Activity 폴백), 곡 전환 순정 우측 OSD 팝업 억제(`SplitMusicStreamingManager`), 공식 CDN/Glide 캐시 기반 앨범아트 표시
+  - 블루투스 앨범아트 광역 탐색·완료 판별 폴백·동일 앨범 핸들 재사용 보강, 가사 외부 조회는 Wi-Fi 연결 시에만 수행(가사 탭 열림 시 온디맨드 조회)
+- **UI · 전환 품질 개선**:
+  - 홈·전체 앱 타일 모서리를 Chrome 30 네이티브 캔버스/그라데이션으로 0ms 즉시 렌더링(`clip-path` 지연 제거), 홈 복귀 이중 깜빡임 제거(미세 슬라이드 + 긴 감속), 전 화면 미디어 전환 쉬머/스켈레톤 통일
+  - 하단 미디어 5칸 편집 팝업·메리디안 사운드 모드 단일 순환 버튼·연속 터치 멈춤 방지(작업 스레드 분리)
 
 **test69 (2026-11-27 K8 실차 확인)**
 - **테마 멈춤 자동 복구**: 다른 앱(네메시스·와이파이 설정 등)에 갔다 돌아온 뒤 테마 화면이 멈춰 헤드유닛을 리셋해야 하던 현상 → 화면이 12초 넘게 응답이 없으면 테마가 스스로 다시 켜짐(실차: 멈춤 12초 만에 재시작·정상 복귀)

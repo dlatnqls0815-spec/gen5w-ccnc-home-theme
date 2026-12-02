@@ -62,14 +62,20 @@ final class MediaKeys {
     private static final String TAG = "K8HomeKeys";
 
     static final class StreamCoverReply {
-        final String status;   // "ok", "same", "none", ""
+        final String status;   // "ok", "url", "same", "none", ""
         final String version;
         final byte[] bytes;
+        final String url;
 
         StreamCoverReply(String status, String version, byte[] bytes) {
+            this(status, version, bytes, "");
+        }
+
+        StreamCoverReply(String status, String version, byte[] bytes, String url) {
             this.status = status;
             this.version = version;
             this.bytes = bytes;
+            this.url = url == null ? "" : url;
         }
     }
 
@@ -173,7 +179,7 @@ final class MediaKeys {
             socket.getOutputStream().write(command.getBytes("US-ASCII"));
             socket.getOutputStream().flush();
             InputStream in = socket.getInputStream();
-            byte[] headerBuf = new byte[256];
+            byte[] headerBuf = new byte[768];
             int hLen = 0;
             boolean sawNewline = false;
             while (hLen < headerBuf.length) {
@@ -199,6 +205,19 @@ final class MediaKeys {
             if (header.startsWith("same ")) {
                 String ver = header.substring(5).trim();
                 return new StreamCoverReply("same", ver, null);
+            }
+            if (header.startsWith("url ")) {
+                String rest = header.substring(4).trim();
+                int sp = rest.indexOf(' ');
+                if (sp <= 0 || sp >= rest.length() - 1) {
+                    return new StreamCoverReply("none", "", null);
+                }
+                String ver = rest.substring(0, sp).trim();
+                String url = rest.substring(sp + 1).trim();
+                if (ver.isEmpty() || (!url.startsWith("https://") && !url.startsWith("http://"))) {
+                    return new StreamCoverReply("none", "", null);
+                }
+                return new StreamCoverReply("url", ver, null, url);
             }
             if (header.startsWith("ok ")) {
                 String rest = header.substring(3).trim();
@@ -232,9 +251,11 @@ final class MediaKeys {
                     streamCoverWarned = true;
                     Log.w(TAG, "helper streamcover rejected: " + header);
                 }
-                return new StreamCoverReply("", "", null);
+                return new StreamCoverReply("rejected", "", null);
             }
             return new StreamCoverReply("none", "", null);
+        } catch (java.net.SocketTimeoutException timeout) {
+            return new StreamCoverReply("timeout", "", null);
         } catch (Exception missing) {
             if (!streamCoverWarned) {
                 streamCoverWarned = true;

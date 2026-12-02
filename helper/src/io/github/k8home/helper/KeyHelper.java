@@ -101,6 +101,16 @@ public final class KeyHelper {
     static final int STREAM_COVER_MIN_BYTES = 128;
     static final int STREAM_COVER_MAX_BYTES = 2 * 1024 * 1024;
     static final int STREAM_COVER_SKIP_MAX_LEN = 160;
+    private static final int STREAM_URL_MAX_LEN = 512;
+    private static final long STREAM_WATCH_IDLE_STOP_MS = 120000L;
+    private static final String STREAM_THUMB_MARKER = "getThumbImage url:";
+    private static final Object streamLock = new Object();
+    private static boolean streamWatcherRunning;
+    private static int streamWatcherGen;
+    private static long streamLastQueryAt;
+    private static Process streamProcess;
+    private static String lastObservedStreamUrl = "";
+    private static long lastObservedStreamUrlWall;
 
     private static long lastKeyMs;
 
@@ -333,9 +343,14 @@ public final class KeyHelper {
     }
 
     /**
-     * Read-only lookup of the newest valid album-art image in Melon/Genie's Glide disk cache.
+     * Read-only lookup of the active Melon/Genie track's album art:
+     * 1) Extract the exact album-art URL from stock HKMC_MusicStreaming's own MusicStreaming:D log
+     *    ("getThumbImage url: https://..."), then check Glide 3.x disk cache (<sha256(url)>.0) with no mtime cutoff.
+     * 2) If not in Glide disk cache (background playback downloads via AsyncTaskGetAlbumImg to RAM only),
+     *    reply with "url <ver> <url>\n" so the theme can fetch that exact official CDN image once and cache it.
+     * 3) If no URL log is available yet, fall back to scanning STREAM_COVER_DIR by mtime >= earliestMs.
      * Request : "streamcover <earliestMs>" or "streamcover <earliestMs> <skipVersion>"
-     * Reply   : "bad\n" | "none\n" | "same <version>\n" | "ok <version> <len>\n" + <bytes>
+     * Reply   : "bad\n" | "none\n" | "same <version>\n" | "url <version> <url>\n" | "ok <version> <len>\n" + <bytes>
      */
     static boolean handleStreamCover(OutputStream out, String line, File dir) throws IOException {
         if (line == null) {
@@ -372,6 +387,54 @@ public final class KeyHelper {
             }
         } else {
             skipVersion = "";
+        }
+        ensureStreamWatcher();
+        final String thumbUrl;
+        final long thumbWall;
+        synchronized (streamLock) {
+            thumbUrl = lastObservedStreamUrl;
+            thumbWall = lastObservedStreamUrlWall;
+        }
+        if (!thumbUrl.isEmpty()) {
+            String sha = sha256Hex(thumbUrl);
+            if (sha.length() >= 16) {
+                boolean urlFresh = earliestMs <= 0 || thumbWall <= 0 || thumbWall >= earliestMs;
+                String urlVer = "url:" + sha.substring(0, 16);
+                if (dir != null && dir.isDirectory()) {
+                    File exact = new File(dir, sha + ".0");
+                    if (exact.isFile()) {
+                        long len = exact.length();
+                        long mtime = exact.lastModified();
+                        if (len >= STREAM_COVER_MIN_BYTES && len <= STREAM_COVER_MAX_BYTES && isImageFile(exact)) {
+                            String ver = "glide:" + sha.substring(0, 16) + ":" + len;
+                            if (!skipVersion.isEmpty() && ver.equals(skipVersion)) {
+                                out.write(("same " + ver + "\n").getBytes("US-ASCII"));
+                                out.flush();
+                                return false;
+                            }
+                            if (urlFresh || mtime >= earliestMs) {
+                                byte[] data = readFileBounded(exact, len, mtime);
+                                if (data != null) {
+                                    out.write(("ok " + ver + " " + data.length + "\n").getBytes("US-ASCII"));
+                                    out.write(data);
+                                    out.flush();
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!skipVersion.isEmpty() && urlVer.equals(skipVersion)) {
+                    out.write(("same " + urlVer + "\n").getBytes("US-ASCII"));
+                    out.flush();
+                    return false;
+                }
+                if (urlFresh) {
+                    out.write(("url " + urlVer + " " + thumbUrl + "\n").getBytes("US-ASCII"));
+                    out.flush();
+                    return false;
+                }
+            }
         }
         if (dir == null || !dir.isDirectory()) {
             out.write("none\n".getBytes("US-ASCII"));
@@ -438,6 +501,146 @@ public final class KeyHelper {
         out.write("none\n".getBytes("US-ASCII"));
         out.flush();
         return false;
+    }
+
+    /**
+     * 상주 `logcat -b main -v time -s MusicStreaming:D` 워처를 필요 시 시작한다(120초 미조회 시 자동 종료).
+     * 동기 `logcat -d`로 단일 accept 루프가 막혀 navistate·pickscan 타임아웃이 나던 회귀(test106)를 원천 차단한다.
+     */
+    private static void ensureStreamWatcher() {
+        synchronized (streamLock) {
+            streamLastQueryAt = SystemClock.elapsedRealtime();
+            if (streamWatcherRunning) return;
+            streamWatcherRunning = true;
+            final int myGen = ++streamWatcherGen;
+            startStreamWatcherLocked(myGen);
+        }
+    }
+
+    private static void startStreamWatcherLocked(final int myGen) {
+        Thread reader = new Thread(new Runnable() {
+            @Override public void run() {
+                while (true) {
+                    synchronized (streamLock) {
+                        if (!streamWatcherRunning || streamWatcherGen != myGen) break;
+                    }
+                    Process p = null;
+                    BufferedReader r = null;
+                    try {
+                        p = new ProcessBuilder("logcat", "-b", "main", "-v", "time", "-s", "MusicStreaming:D")
+                            .redirectErrorStream(true).start();
+                        synchronized (streamLock) {
+                            if (!streamWatcherRunning || streamWatcherGen != myGen) {
+                                p.destroy();
+                                break;
+                            }
+                            streamProcess = p;
+                        }
+                        r = new BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+                        String row;
+                        while ((row = r.readLine()) != null) {
+                            feedStreamLogLine(row);
+                            synchronized (streamLock) {
+                                if (!streamWatcherRunning || streamWatcherGen != myGen) break;
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (r != null) {
+                            try { r.close(); } catch (IOException ignored) { }
+                        }
+                        if (p != null) {
+                            p.destroy();
+                            try { p.waitFor(); } catch (InterruptedException ignored) { }
+                            closeProcess(p);
+                            synchronized (streamLock) {
+                                if (streamProcess == p) streamProcess = null;
+                            }
+                        }
+                    }
+                    boolean shouldRestart = false;
+                    synchronized (streamLock) {
+                        if (!streamWatcherRunning || streamWatcherGen != myGen) break;
+                        if (SystemClock.elapsedRealtime() - streamLastQueryAt >= STREAM_WATCH_IDLE_STOP_MS) {
+                            stopStreamWatcherLocked();
+                            break;
+                        }
+                        shouldRestart = true;
+                    }
+                    if (shouldRestart) {
+                        try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
+                    }
+                }
+            }
+        }, "k8home-stream-watch");
+        reader.setDaemon(true);
+        reader.start();
+
+        Thread reaper = new Thread(new Runnable() {
+            @Override public void run() {
+                while (true) {
+                    long sleepMs;
+                    synchronized (streamLock) {
+                        if (!streamWatcherRunning || streamWatcherGen != myGen) return;
+                        long idle = SystemClock.elapsedRealtime() - streamLastQueryAt;
+                        if (idle >= STREAM_WATCH_IDLE_STOP_MS) {
+                            stopStreamWatcherLocked();
+                            return;
+                        }
+                        long rem = STREAM_WATCH_IDLE_STOP_MS - idle;
+                        sleepMs = rem < 1000 ? 1000 : (rem > 15000 ? 15000 : rem);
+                    }
+                    try { Thread.sleep(sleepMs); } catch (InterruptedException ignored) { }
+                }
+            }
+        }, "k8home-stream-idle");
+        reaper.setDaemon(true);
+        reaper.start();
+    }
+
+    private static void stopStreamWatcherLocked() {
+        streamWatcherRunning = false;
+        streamWatcherGen++;
+        Process p = streamProcess;
+        streamProcess = null;
+        if (p != null) p.destroy();
+    }
+
+    static void feedStreamLogLine(String row) {
+        if (row == null) return;
+        int idx = row.indexOf(STREAM_THUMB_MARKER);
+        if (idx < 0) return;
+        String cand = row.substring(idx + STREAM_THUMB_MARKER.length()).trim();
+        int sp = cand.indexOf(' ');
+        if (sp > 0) cand = cand.substring(0, sp);
+        if (!isSafeStreamUrl(cand)) return;
+        long ts = parseLogcatTime(row);
+        long wall = ts > 0 ? ts : System.currentTimeMillis();
+        synchronized (streamLock) {
+            lastObservedStreamUrl = cand;
+            lastObservedStreamUrlWall = wall;
+        }
+    }
+
+    private static boolean isSafeStreamUrl(String url) {
+        if (url == null || url.length() < 12 || url.length() > STREAM_URL_MAX_LEN) return false;
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return false;
+        return isSafeTokenName(url);
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder(hash.length * 2);
+            for (int i = 0; i < hash.length; i++) {
+                int v = hash[i] & 0xFF;
+                if (v < 16) sb.append('0');
+                sb.append(Integer.toHexString(v));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private static boolean isSafeTokenName(String name) {
@@ -1036,13 +1239,18 @@ public final class KeyHelper {
         return sb.length() == 0 ? "unknown" : sb.toString();
     }
 
+    private static final ThreadLocal<SimpleDateFormat> LOGCAT_TIME_FMT = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() {
+            return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
+        }
+    };
+
     /** `MM-DD HH:mm:ss.SSS` 앞부분을 현재 연도 기준 epoch ms 로 변환. 실패 시 -1. */
     static long parseLogcatTime(String line) {
         if (line == null || line.length() < 18) return -1;
         try {
             int year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
-            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
-            Date d = fmt.parse(year + "-" + line.substring(0, 18));
+            Date d = LOGCAT_TIME_FMT.get().parse(year + "-" + line.substring(0, 18));
             return d == null ? -1 : d.getTime();
         } catch (Exception ignored) {
             return -1;

@@ -55,6 +55,7 @@ final class BluetoothCoverArt {
         new File("/mnt/bt_cover_art/0"), new File("/mnt/bt_cover_art/1")
     };
     private static final long POLL_MS = 120, STABLE_MS = 80, WATCH_MS = 10000, SLOW_MS = 3000, GIVE_UP_MS = 60000;
+    private static final long INITIAL_WINDOW_MS = 600000, SAME_ALBUM_ACCEPT_MS = 3500;
     private static final int MEMORY = 8, SAVED = 24;
     private static final int OBSERVER_MASK =
         FileObserver.CLOSE_WRITE | FileObserver.ATTRIB | FileObserver.MOVED_TO;
@@ -193,17 +194,21 @@ final class BluetoothCoverArt {
         final String trackArtist = artist(nextTrack);
         final long now = System.currentTimeMillis();
         // The head unit reports file modification times at one-second resolution.
+        // 첫 BT 트랙·타 소스(멜론·라디오 등)에서 BT 전환 시에도 이미 내려온 표지(10분 안)를 놓치지 않는다(test107).
         final long earliest = notBefore > 0
             ? Math.min(notBefore, now - 4000)
-            : previousTrack.isEmpty() || sameTitleFill
-                ? now - 4000
-                : now / 1000 * 1000 - 2000;   // 표지가 곡 정보보다 조금 먼저 오는 폰도 받는다(앞 곡 파일은 skipKeys 로 뺀다)
+            : previousTrack.isEmpty()
+                ? now - INITIAL_WINDOW_MS
+                : sameTitleFill
+                    ? now - 4000
+                    : now / 1000 * 1000 - 2000;   // 표지가 곡 정보보다 조금 먼저 오는 폰도 받는다(앞 곡 파일은 skipKeys 로 뺀다)
         final String skipPath = sameTitleFill || retryWithNotBefore ? "" : interruptedPath;
         final long startedAt = SystemClock.elapsedRealtime();
         final Runnable scan = new Runnable() {
             private boolean triedSaved;
             private boolean done;
             private String pendingKey = "";
+            private int pendingStableCount;
             private final Set<String> bad = new HashSet<String>();
 
             @Override public void run() {
@@ -220,15 +225,24 @@ final class BluetoothCoverArt {
                     return;
                 }
                 String image = "", key = "";
-                File cover = newestCover(earliest, now, trackArtist, skipPath, skipKeys, bad);
+                boolean allowSameArtistReuse = elapsed >= SAME_ALBUM_ACCEPT_MS && !trackArtist.isEmpty();
+                File cover = newestCover(earliest, now, trackArtist, skipPath, skipKeys, bad, allowSameArtistReuse);
                 if (generation != request) return;
                 if (cover == null) {
                     pendingKey = "";
+                    pendingStableCount = 0;
                 } else {
                     String seen = key(cover);
                     pendingPath = cover.getPath();
-                    if (cover.canRead() && cover.length() > 0 && hasJpegEoi(cover)) {
-                        // 이미 읽기 가능하고 EOI 까지 완전한 JPEG 면 STABLE_MS 대기 없이 즉시 인코딩한다.
+                    if (seen.equals(pendingKey)) {
+                        pendingStableCount++;
+                    } else {
+                        pendingStableCount = 0;
+                    }
+                    boolean complete = cover.canRead() && cover.length() > 0 && hasCompleteImage(cover);
+                    boolean stableFallback = !complete && cover.canRead() && cover.length() > 0 && pendingStableCount >= 2;
+                    if (complete || stableFallback) {
+                        // 완료 마커(JPEG EOI / PNG IEND / WebP)가 있으면 즉시, 없으면 2회 연속 안정화 뒤 디코딩 폴백.
                         image = encodeShared(cover, seen);
                         String afterKey = key(cover);
                         if (image.isEmpty() || !afterKey.equals(seen)) {
@@ -238,16 +252,18 @@ final class BluetoothCoverArt {
                                 Log.w(TAG, "bad cover " + seen);
                             }
                             pendingKey = afterKey.equals(seen) ? "" : seen;
+                            pendingStableCount = 0;
                             image = "";
                         } else {
                             if (generation != request) return;
                             pendingPath = "";
                             pendingKey = "";
+                            pendingStableCount = 0;
                             key = seen;
                             rememberPathArtist(cover.getPath(), trackArtist);
                         }
                     } else {
-                        // 부분 쓰기(EOI 없음) 또는 전송 중: STABLE_MS 뒤 재확인
+                        // 부분 쓰기(완료 마커 없음) 또는 전송 중: STABLE_MS 뒤 재확인
                         pendingKey = seen;
                     }
                 }
@@ -391,14 +407,33 @@ final class BluetoothCoverArt {
         }
     }
 
-    /** JPEG 파일 끝(마지막 16바이트 안)에 EOI(FF D9) 마커가 있는지 확인. */
-    private static boolean hasJpegEoi(File file) {
+    /** JPEG EOI(마지막 256바이트), PNG IEND(마지막 32바이트), WebP RIFF/WEBP 완료 여부를 확인. */
+    private static boolean hasCompleteImage(File file) {
         long len = file.length();
-        if (len < 4) return false;
+        if (len < 12) return false;
         java.io.RandomAccessFile raf = null;
         try {
             raf = new java.io.RandomAccessFile(file, "r");
-            int tail = (int) Math.min(16, len);
+            byte[] head = new byte[12];
+            int hRead = raf.read(head);
+            if (hRead < 4) return false;
+            int b0 = head[0] & 0xff, b1 = head[1] & 0xff, b2 = head[2] & 0xff, b3 = head[3] & 0xff;
+            if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4e && b3 == 0x47) {
+                int tail = (int) Math.min(32, len);
+                raf.seek(len - tail);
+                byte[] buf = new byte[tail];
+                int read = raf.read(buf);
+                for (int i = read - 4; i >= 0; i--) {
+                    if (buf[i] == 0x49 && buf[i + 1] == 0x45 && buf[i + 2] == 0x4e && buf[i + 3] == 0x44) return true;
+                }
+                return false;
+            }
+            if (hRead >= 12 && b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46
+                    && (head[8] & 0xff) == 0x57 && (head[9] & 0xff) == 0x45
+                    && (head[10] & 0xff) == 0x42 && (head[11] & 0xff) == 0x50) {
+                return true;
+            }
+            int tail = (int) Math.min(256, len);
             raf.seek(len - tail);
             byte[] buf = new byte[tail];
             int read = raf.read(buf);
@@ -575,28 +610,37 @@ final class BluetoothCoverArt {
         });
     }
 
-    private static File newestCover(long earliest, long trackSetWall, String trackArtist, String skipPath, Set<String> skipKeys, Set<String> bad) {
+    private static File newestCover(long earliest, long trackSetWall, String trackArtist, String skipPath,
+            Set<String> skipKeys, Set<String> bad, boolean allowSameArtistReuse) {
         File newest = null;
+        File sameArtistFallback = null;
         for (File directory : DIRECTORIES) {
             File[] files = directory.listFiles();
             if (files == null) continue;
             for (File file : files) {
                 long modified = file.lastModified();
-                if (file.getName().toLowerCase(Locale.ROOT).endsWith(".jpg") && file.length() > 0
-                    && file.canRead() && modified >= earliest
-                    && (newest == null || modified > newest.lastModified())) {
-                    String k = key(file);
-                    if (file.getPath().equals(skipPath) || skipKeys.contains(k) || bad.contains(k)) continue;
-                    // 직전 다른 가수 곡이 확정했던 핸들 파일이 새 곡 도착 이전 시각이면 빠른 연타 중 훔치지 않는다(실차 2026-11-30).
-                    if (trackArtist != null && !trackArtist.isEmpty() && modified < trackSetWall - 1000) {
-                        String owner = artistForPath(file.getPath());
-                        if (!owner.isEmpty() && !owner.equals(trackArtist)) continue;
-                    }
-                    newest = file;
+                if (!file.getName().toLowerCase(Locale.ROOT).endsWith(".jpg") || file.length() <= 0
+                        || !file.canRead()) {
+                    continue;
                 }
+                String k = key(file);
+                if (bad.contains(k)) continue;
+                String owner = artistForPath(file.getPath());
+                if (allowSameArtistReuse && !owner.isEmpty() && owner.equals(trackArtist)
+                        && modified >= trackSetWall - INITIAL_WINDOW_MS
+                        && (sameArtistFallback == null || modified > sameArtistFallback.lastModified())) {
+                    sameArtistFallback = file;
+                }
+                if (modified < earliest || (newest != null && modified <= newest.lastModified())) continue;
+                if (file.getPath().equals(skipPath) || skipKeys.contains(k)) continue;
+                // 직전 다른 가수 곡이 확정했던 핸들 파일이 새 곡 도착 이전 시각이면 빠른 연타 중 훔치지 않는다(실차 2026-11-30).
+                if (trackArtist != null && !trackArtist.isEmpty() && modified < trackSetWall - 1000) {
+                    if (!owner.isEmpty() && !owner.equals(trackArtist)) continue;
+                }
+                newest = file;
             }
         }
-        return newest;
+        return newest != null ? newest : sameArtistFallback;
     }
 
     private static String encodeCover(File file) {

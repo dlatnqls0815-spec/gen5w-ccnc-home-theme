@@ -8,9 +8,13 @@ import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -19,6 +23,8 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+
+import javax.net.ssl.HttpsURLConnection;
 
 /**
  * Loads Melon & Genie album art from the stock streaming app's Glide disk cache via the system-uid
@@ -32,10 +38,15 @@ final class StreamingCoverArt {
     private static final long SLOW_MS = 1000L;
     private static final long GIVE_UP_MS = 15000L;
     private static final long SEARCHING_MS = 10000L;
+    private static final long SAME_ACCEPT_MS = 2500L;
     private static final long INITIAL_WINDOW_MS = 600000L;
-    private static final int MEMORY = 16;
-    private static final int ENCODED_MAX = 6;
-    private static final int SAVED = 24;
+    private static final int MEMORY = 24;
+    private static final int ENCODED_MAX = 12;
+    private static final int SAVED = 48;
+    private static final int FETCH_CONNECT_MS = 4000;
+    private static final int FETCH_READ_MS = 6000;
+    private static final int FETCH_MAX_BYTES = 2 * 1024 * 1024;
+    private static final int FETCH_MAX_REDIRECTS = 2;
 
     private static final Object INIT = new Object();
     private static final Object IO = new Object();
@@ -161,7 +172,10 @@ final class StreamingCoverArt {
         final long startedAt = SystemClock.elapsedRealtime();
         worker.post(new Runnable() {
             private boolean triedSaved;
+            private boolean clearedSameSkip;
             private String skipVersion = initialSkip == null ? "" : initialSkip;
+            private String failedUrlVersion = "";
+            private int failedUrlAttempts;
 
             @Override public void run() {
                 if (generation != request) return;
@@ -192,32 +206,81 @@ final class StreamingCoverArt {
                 }
                 MediaKeys.StreamCoverReply reply = MediaKeys.queryStreamingCover(earliest, skipVersion);
                 if (generation != request) return;
-                if (reply == null || reply.status == null || reply.status.isEmpty()) {
+                if (reply == null || "rejected".equals(reply.status)) {
                     postStopSearching(request);
                     return;
                 }
-                if ("ok".equals(reply.status) && reply.bytes != null && reply.bytes.length > 0) {
-                    String image = encodeShared(reply.version, reply.bytes);
-                    if (generation != request) return;
-                    if (!image.isEmpty()) {
-                        final String showImage = image;
-                        final String showVersion = reply.version == null ? "" : reply.version;
-                        final long took = SystemClock.elapsedRealtime() - startedAt;
-                        main.post(new Runnable() {
-                            @Override public void run() {
-                                if (generation != request) return;
-                                Log.i(TAG, "stream cover " + showVersion + " after " + took + "ms");
-                                if (!showVersion.isEmpty()) lastConfirmedVersion = showVersion;
-                                remember(nextTrack, showVersion, showImage);
-                                show(showVersion, showImage);
-                                save(nextTrack, showImage);
-                            }
-                        });
+                if (reply.status == null || reply.status.isEmpty() || "timeout".equals(reply.status)) {
+                    long after = SystemClock.elapsedRealtime() - startedAt;
+                    if (after >= GIVE_UP_MS) {
+                        Log.i(TAG, "no stream cover after " + after + "ms (" + (reply.status == null ? "" : reply.status) + ")");
+                        postStopSearching(request);
                         return;
                     }
-                    if (reply.version != null && !reply.version.isEmpty()) {
-                        skipVersion = reply.version;
+                    worker.postDelayed(this, SLOW_MS);
+                    return;
+                }
+                String resolvedImage = "";
+                String resolvedVersion = reply.version == null ? "" : reply.version;
+                boolean urlFetchFailed = false;
+                if ("ok".equals(reply.status) && reply.bytes != null && reply.bytes.length > 0) {
+                    resolvedImage = encodeShared(resolvedVersion, reply.bytes);
+                } else if ("url".equals(reply.status) && reply.url != null && !reply.url.isEmpty()) {
+                    resolvedImage = peekEncoded(resolvedVersion);
+                    if (resolvedImage.isEmpty()) {
+                        byte[] downloaded = fetchStreamImage(reply.url);
+                        if (generation != request) return;
+                        if (downloaded != null && downloaded.length > 0) {
+                            resolvedImage = encodeShared(resolvedVersion, downloaded);
+                        } else {
+                            urlFetchFailed = true;
+                        }
                     }
+                } else if ("same".equals(reply.status) && !clearedSameSkip && elapsed >= SAME_ACCEPT_MS
+                        && !skipVersion.isEmpty() && (skipVersion.startsWith("url:") || skipVersion.startsWith("glide:"))) {
+                    // 같은 앨범 연속 곡이면 URL 이 이전 곡과 같다: 2.5초 기다린 뒤에도 같으면 같은 앨범 표지로 채택한다.
+                    clearedSameSkip = true;
+                    String cachedSame = peekEncoded(resolvedVersion);
+                    if (!cachedSame.isEmpty()) {
+                        resolvedImage = cachedSame;
+                    } else {
+                        skipVersion = "";
+                        worker.postDelayed(this, 60L);
+                        return;
+                    }
+                }
+                if (generation != request) return;
+                if (!resolvedImage.isEmpty()) {
+                    final String showImage = resolvedImage;
+                    final String showVersion = resolvedVersion;
+                    final long took = SystemClock.elapsedRealtime() - startedAt;
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (generation != request) return;
+                            Log.i(TAG, "stream cover " + showVersion + " after " + took + "ms");
+                            if (!showVersion.isEmpty()) lastConfirmedVersion = showVersion;
+                            remember(nextTrack, showVersion, showImage);
+                            show(showVersion, showImage);
+                            save(nextTrack, showImage);
+                        }
+                    });
+                    return;
+                }
+                long retryDelayOverride = -1L;
+                if (urlFetchFailed && !resolvedVersion.isEmpty()) {
+                    if (resolvedVersion.equals(failedUrlVersion)) {
+                        failedUrlAttempts++;
+                    } else {
+                        failedUrlVersion = resolvedVersion;
+                        failedUrlAttempts = 1;
+                    }
+                    if (failedUrlAttempts >= 3) {
+                        skipVersion = resolvedVersion;
+                    } else {
+                        retryDelayOverride = failedUrlAttempts == 1 ? 400L : 1000L;
+                    }
+                } else if ("ok".equals(reply.status) && reply.version != null && !reply.version.isEmpty()) {
+                    skipVersion = reply.version;
                 }
                 long after = SystemClock.elapsedRealtime() - startedAt;
                 if (after >= GIVE_UP_MS) {
@@ -225,7 +288,7 @@ final class StreamingCoverArt {
                     postStopSearching(request);
                     return;
                 }
-                long delay = after < FAST_WINDOW_MS ? POLL_MS : SLOW_MS;
+                long delay = retryDelayOverride > 0 ? retryDelayOverride : (after < FAST_WINDOW_MS ? POLL_MS : SLOW_MS);
                 worker.postDelayed(this, delay);
             }
         });
@@ -292,6 +355,89 @@ final class StreamingCoverArt {
             it.next();
             it.remove();
         }
+    }
+
+    private static String peekEncoded(String version) {
+        if (version == null || version.isEmpty()) return "";
+        synchronized (encoded) {
+            String done = encoded.get(version);
+            return done != null ? done : "";
+        }
+    }
+
+    /** Downloads the exact official album-art URL reported by stock HKMC_MusicStreaming (TLS 1.2 enabled for KitKat). */
+    private static byte[] fetchStreamImage(String rawUrl) {
+        String current = rawUrl;
+        for (int hops = 0; hops <= FETCH_MAX_REDIRECTS; hops++) {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(current);
+                String proto = url.getProtocol();
+                if (!"https".equalsIgnoreCase(proto) && !"http".equalsIgnoreCase(proto)) return null;
+                if (!isAllowedImageHost(url.getHost())) return null;
+                conn = (HttpURLConnection) url.openConnection();
+                if (conn instanceof HttpsURLConnection) {
+                    ((HttpsURLConnection) conn).setSSLSocketFactory(StockLyrics.tls12Factory());
+                }
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(FETCH_CONNECT_MS);
+                conn.setReadTimeout(FETCH_READ_MS);
+                conn.setRequestProperty("Accept", "image/*");
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.trim().isEmpty()) return null;
+                    current = new URL(url, loc.trim()).toString();
+                    continue;
+                }
+                if (code != HttpURLConnection.HTTP_OK) return null;
+                int contentLen = conn.getContentLength();
+                if (contentLen > FETCH_MAX_BYTES) return null;
+                InputStream in = conn.getInputStream();
+                try {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(contentLen > 0 ? Math.min(contentLen, 65536) : 16384);
+                    byte[] buf = new byte[8192];
+                    int total = 0;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        total += n;
+                        if (total > FETCH_MAX_BYTES) return null;
+                        out.write(buf, 0, n);
+                    }
+                    return total >= 32 ? out.toByteArray() : null;
+                } finally {
+                    try { in.close(); } catch (Exception ignored) { }
+                }
+            } catch (Exception failed) {
+                Log.w(TAG, "stream cover url fetch failed: " + failed);
+                return null;
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return null;
+    }
+
+    private static boolean isAllowedImageHost(String host) {
+        if (host == null) return false;
+        String h = host.trim().toLowerCase(Locale.ROOT);
+        if (h.isEmpty() || h.indexOf('.') < 0) return false;
+        if ("localhost".equals(h) || h.endsWith(".local") || h.startsWith("127.")
+                || h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.")
+                || h.startsWith("0.") || h.indexOf(':') >= 0) {
+            return false;
+        }
+        if (h.startsWith("172.")) {
+            int dot = h.indexOf('.', 4);
+            if (dot > 4) {
+                try {
+                    int second = Integer.parseInt(h.substring(4, dot));
+                    if (second >= 16 && second <= 31) return false;
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        return true;
     }
 
     private static String encodeShared(String version, byte[] raw) {

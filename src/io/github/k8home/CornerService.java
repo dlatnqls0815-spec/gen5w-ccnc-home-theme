@@ -80,7 +80,8 @@ public final class CornerService extends Service {
     private MediaCoverController coverArt;
     private String coverImage = "";
     private boolean coverSearching;
-    private boolean needWideCover = true;
+    private boolean needWideBtCover = true;
+    private boolean needWideStreamCover = true;
 
     /** Starts or stops the service to match the setting. */
     static void sync(Context context) {
@@ -120,12 +121,19 @@ public final class CornerService extends Service {
             StockMedia next = media.update(intent.getAction(), intent.getExtras());
             if (next == media) return;
             media = next;
-            // 모서리 버튼이 꺼져 있거나 블루투스가 아니면 표지를 찾지 않는다(모서리는 블루투스 표지만 보여 준다)
-            if (mediaBox != null && "bt".equals(media.source)) {
+            // 모서리 버튼이 꺼져 있거나 BT·스트리밍이 아니면 표지를 찾지 않는다
+            boolean isBt = "bt".equals(media.source);
+            boolean isStream = StockMedia.isStreaming(media.source);
+            if (mediaBox != null && (isBt || isStream)) {
                 long notBefore = 0;
-                if (!media.title.isEmpty() && !media.placeholderTitle && needWideCover) {
-                    needWideCover = false;
-                    notBefore = System.currentTimeMillis() - 600000;
+                if (!media.title.isEmpty() && !media.placeholderTitle) {
+                    if (isBt && needWideBtCover) {
+                        needWideBtCover = false;
+                        notBefore = System.currentTimeMillis() - 600000;
+                    } else if (isStream && needWideStreamCover) {
+                        needWideStreamCover = false;
+                        notBefore = System.currentTimeMillis() - 600000;
+                    }
                 }
                 coverArt.update(media, notBefore);
             } else coverArt.clear();
@@ -223,10 +231,14 @@ public final class CornerService extends Service {
         }
         if (ThemePrefs.corners(this) && mediaBox == null) {   // 모서리 버튼을 켜면 그때 만들고 지금 곡 표지를 찾는다
             ensureViews();
-            needWideCover = true;
-            if ("bt".equals(media.source)) {
+            needWideBtCover = true;
+            needWideStreamCover = true;
+            if ("bt".equals(media.source) || StockMedia.isStreaming(media.source)) {
                 long notBefore = !media.title.isEmpty() && !media.placeholderTitle ? System.currentTimeMillis() - 600000 : 0;
-                if (notBefore > 0) needWideCover = false;
+                if (notBefore > 0) {
+                    if ("bt".equals(media.source)) needWideBtCover = false;
+                    else needWideStreamCover = false;
+                }
                 coverArt.update(media, notBefore);
             }
         }
@@ -379,12 +391,13 @@ public final class CornerService extends Service {
     private void pushMedia() {
         // 안 보이는 동안은 보내지 않는다: 붙을 때(attach) 다시 보낸다. 표지(약 30KB)는 바뀔 때만 보낸다(랙 검토 2026-11-30).
         if (!attached || !mediaReady || mediaBox == null) return;
-        String cover = "bt".equals(media.source) && !media.title.isEmpty() ? coverImage : "";
+        boolean hasCoverSrc = "bt".equals(media.source) || StockMedia.isStreaming(media.source);
+        String cover = hasCoverSrc && !media.title.isEmpty() ? coverImage : "";
         String coverArg = cover.equals(sentCover) ? "null" : quote(cover);
         sentCover = cover;
         mediaBox.evaluateJavascript("window.K8CornerView && window.K8CornerView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
-            + "," + coverArg + "," + (coverSearching && "bt".equals(media.source) && !media.title.isEmpty()) + ")", null);
+            + "," + coverArg + "," + (coverSearching && hasCoverSrc && !media.title.isEmpty()) + ")", null);
     }
 
     @SuppressWarnings("deprecation")

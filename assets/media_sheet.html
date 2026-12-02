@@ -164,7 +164,9 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
     setTimeout(function () { send('sheet-close'); }, 350);
   }
   document.getElementById('back').onclick = close;
-  document.getElementById('list').onclick = function () { send('media-page'); };
+  document.getElementById('list').onclick = function () {
+    send((lastSource === 'melon' || lastSource === 'genie') ? 'media-player' : 'media-page');
+  };
   var extraActs = ['shuffle', 'repeat', 'hide', 'like', 'info'];
   for (var ei = 0; ei < extraActs.length; ei++) {
     (function (act) {

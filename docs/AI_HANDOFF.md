@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test107: 지도 좌표 선택·하단바 사라짐(도우미 동기 logcat -d 제거)·BT/멜론 앨범아트 복구·축약 TBT 버튼 좌상단 정렬 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋·main 배포)
+- ① **지도 좌표 선택 미전환 & 하단바 사라짐 근본 수정 (`KeyHelper.java`, `NavBarService.java`)**:
+  - 원인: `test106`에서 추가된 `KeyHelper.handleStreamCover()`가 단일 스레드 `server.accept()` 루프에서 동기적으로 `logcat -d -s MusicStreaming:D` + `waitFor()`를 200ms마다 실행해 accept 루프를 블로킹 → `NavBarService.queryNaviState()`(800ms 타임아웃) 연속 실패 → `naviMonitorTrusted()==false` → 지도 터치 시 구형 `startPickScan()` 실패 → `hideForStockPick()`으로 하단바가 18초씩 사라지고 좌표 선택 타일 미전환.
+  - 수정(`KeyHelper.java`): 동기 `logcat -d` 완전 제거 → `ExSL` 워처와 완전히 독립된 상주 데몬 워처(`k8home-stream-watch`, `logcat -b main -v time -s MusicStreaming:D`, 120초 유휴 자동 종료)로 분리. `handleStreamCover()`는 프로세스 실행 없이 메모리(`lastObservedStreamUrl`/`lastObservedStreamUrlWall` + `earliestMs` 필터)와 Glide 캐시 파일만 <1ms로 응답. `parseLogcatTime()` `ThreadLocal<SimpleDateFormat>` 캐싱.
+  - 수정(`NavBarService.java`): ExSL `"sub ..."`/`"route-sel"`은 2회 연속(`exslSubStreak >= 2`) 또는 `naviScreen`/`cachedMapView` 교차 일치 시에만 `detach("ExSL subscreen")`; `startPickScan()`의 일시 실패(`timeout`/`""`/`fail`/`no-ui`)에서 `hideForStockPick()`(18초 숨김) 제거(`notext`/`bad`만 폴백).
+- ② **블루투스·멜론/지니 앨범아트 복구 (`BluetoothCoverArt.java`, `HomeActivity.java`, `NavBarService.java`, `CornerService.java`, `StockMedia.java`, `MediaKeys.java`, `StreamingCoverArt.java`)**:
+  - BT: `needWideBtCover`/`needWideStreamCover` 분리 및 5초 만료 제거; `previousTrack.isEmpty()`(초기 진입·타 소스→BT 전환) 시 10분 광역 탐색(`INITIAL_WINDOW_MS`); `hasCompleteImage()`(JPEG EOI 256B·PNG IEND·WebP) + 2회 안정화 폴백 디코딩; 3.5초 이상 새 파일 없고 동일 가수일 때만 동일 앨범 BIP 핸들 재사용 허용; `StockMedia.ignoreBtPlaceholder` `artwork_index >= 0` 한정.
+  - 멜론/지니: `MediaKeys.queryStreamingCover()` `"rejected"` vs `"timeout"` 구분; `StreamingCoverArt` 타임아웃 1회 포기 제거 및 URL 다운로드 실패 시 `skipVersion` 즉시 차단 대신 최대 3회 백오프(`400ms→1000ms`) 재시도; `CornerService` `coverArt.update()` 스트리밍 누락 보완.
+- ③ **지도 상단 축약 TBT 카드 상태 `GuideButton` 좌측 상단 끝 정렬 (`NavBarService.java`)**:
+  - 축약 TBT 카드(`!guideExpanded`, `80m | 250m`): TBT 카드 좌측 상단 끝(`x=1310, y=14` / 분할 `x=764, y=14`) — 주황 화살표 및 우측 `250m` 가림 방지.
+  - 펼친 목록(`guideExpanded`, `요약 | 휴게소 | 전체`): 우측 상단 구석(`x=1856, y=14` / 분할 `x=1216, y=14`).
+- 검증: `legacy_clamp` 0건, `c30_check` 0곳, `bar_guard` 36화면 기준값 같음, `build.py` + `build_nemesis.py` 통과 (`deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test107-USB.zip`, sha256 `d0c5ecb0…550a438`).
+- 실차 확인(`nemesis install --update`, `versionCode=168`, `@k8home.keys` 활성):
+  - 축약 TBT 카드(`20m 시청.시의회 | 300m`) 좌측 상단 끝에 `GuideButton`(`⌜ ⌟`) 정확히 정렬, 겹침 0건.
+  - 지도 중앙 탭 → `navi state -> pick 1111` 즉시 전환(4버튼 표시), `<` 뒤로가기 → `helper back -> ok` → `navi state -> map` 정상 복귀, `bar hidden` 오발생 0건.
+  - 블루투스 곡 전환(`Candy Pink Magic Hole Flip Phone / 키키`) 시 앨범아트 정상 표시 확인(참고: 직전 트랙 `Midnight Fiction`은 `/mnt/bt_cover_art/0/` 파일이 0B `-rw-------`라 순정 BIP 미전송 상태).
+
 ## 0.5.0-test105: 타일 모서리 네이티브 렌더링·사이드바 순정 비침 차단·지도 경로 상세 버튼 ccNC화 및 분할 대응 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
 - ① **테마 타일·홈 카드 모서리 네이티브 모양 렌더링 (`assets/index.html`)**:
   - 원인: Chrome 30이 CSS `clip-path: polygon(... calc(100% - 2.1vw) ...)`을 무시해 90° 사각형으로 먼저 그린 뒤, JS `scheduleChamfers()`가 **350ms 지연** 후 강제 리플로우(`offsetWidth`/`offsetHeight`)를 일으켜 인라인 `webkitClipPath`로 자르는 구조였다.
