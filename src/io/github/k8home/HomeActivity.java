@@ -89,6 +89,24 @@ public class HomeActivity extends Activity {
             return 1f - u * u * u;
         }
     };
+    private static final TimeInterpolator RESUME_EASE_OUT = new TimeInterpolator() {
+        @Override public float getInterpolation(float t) {
+            float u = 1f - t;
+            float u2 = u * u;
+            return 1f - u2 * u2;
+        }
+    };
+    // 2026-12-02(test102): 외부 앱 복귀 시 WebView JS 선숨김은 백그라운드 Blink 커밋 정지로
+    // "이전 밝은 테마 → 검은 화면 → 다시 테마" 이중 깜빡임이 발생한다. 네이티브 web 뷰 속성(alpha/translationY)으로
+    // onStop()에서 시작 자세를 고정해 Frame 0부터 완벽히 가린 뒤, 웹 2프레임 준비 완료 신호(resumeReady)에 맞춰
+    // 10px 미세 상승(340ms 긴 감속) + 앞 170ms 페이드인을 실행한다.
+    private boolean resumeAnimArmed;
+    private android.animation.AnimatorSet resumeAnim;
+    private static final float RESUME_SLIDE_PX = 10f;
+    private static final long RESUME_REVEAL_FALLBACK_MS = 480L;
+    private final Runnable resumeRevealFallback = new Runnable() {
+        @Override public void run() { playResumeAnim(); }
+    };
     private FrameLayout splitSlot;
     private StockMapPreview splitMapPreview;
     private boolean splitFrameReady;
@@ -371,6 +389,7 @@ public class HomeActivity extends Activity {
                 }
             }
         });
+        root.setBackgroundColor(0xFF000000);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         mapClip = new FrameLayout(this);
         mapClip.setClipChildren(true);
@@ -478,6 +497,7 @@ public class HomeActivity extends Activity {
         visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.removeCallbacks(mapRevealFallback);
+        uiHandler.removeCallbacks(resumeRevealFallback);
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로
         // (getBitmap 은 UI 스레드 GPU 읽기) 지도가 실제로 보일 때만, 2초 안에 찍은 게 없을 때만 찍는다(검수 2026-12-01).
         if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) pushMapSnapshot();
@@ -514,6 +534,10 @@ public class HomeActivity extends Activity {
         uiHandler.postDelayed(resumeDeferredSync, 420);
         stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
         splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
+        if (resumeAnimArmed) {
+            uiHandler.removeCallbacks(resumeRevealFallback);
+            uiHandler.postDelayed(resumeRevealFallback, RESUME_REVEAL_FALLBACK_MS);
+        }
         if (mapRevealWait) {   // 웹이 그렸다는 알림이 안 와도 지도가 계속 숨지 않게
             uiHandler.removeCallbacks(mapRevealFallback);
             uiHandler.postDelayed(mapRevealFallback, MAP_REVEAL_FALLBACK_MS);
@@ -575,12 +599,16 @@ public class HomeActivity extends Activity {
         stoppedAtWall = System.currentTimeMillis();
         // 다음에 앞에 올 때 웹 화면이 다시 그려지기 전에는 라이브 지도를 숨겨 둔다(revealMap 이 보인다)
         uiHandler.removeCallbacks(mapRevealFallback);
+        uiHandler.removeCallbacks(resumeRevealFallback);
         mapRevealWait = true;
         cancelMapFade();
         mapSlot.setAlpha(0f);
         syncMapFrame();   // 돌아오면 지도가 다시 보일 때까지 로딩 표시
+        cancelResumeAnim();
         if (pageReady && web != null) {
-            web.evaluateJavascript("window.K8Home && window.K8Home.prepareResumeEnter && window.K8Home.prepareResumeEnter()", null);
+            resumeAnimArmed = true;
+            web.setAlpha(0.01f);   // 시각적 순흑(#000)이면서 Android 4.4 WebView rAF 유지
+            web.setTranslationY(RESUME_SLIDE_PX);
         }
         // 곡 정보·표지는 비우지 않는다: 돌아오면 onStart 의 StockMedia.REQUEST 로 순정이 지금 곡을 다시 보낸다.
         // 전엔 비웠다가 같은 곡을 다시 받아 홈 전체를 다시 그려 내비에서 돌아올 때 멈칫했다(2026-11-27 차 측정).
@@ -1046,6 +1074,46 @@ public class HomeActivity extends Activity {
         syncMapContent();
     }
 
+    private void cancelResumeAnim() {
+        uiHandler.removeCallbacks(resumeRevealFallback);
+        if (resumeAnim != null) {
+            resumeAnim.cancel();
+            resumeAnim = null;
+        }
+    }
+
+    private void playResumeAnim() {
+        uiHandler.removeCallbacks(resumeRevealFallback);
+        if (!resumeAnimArmed) return;
+        resumeAnimArmed = false;
+        if (web == null || isFinishing() || isDestroyed()) return;
+        cancelResumeAnim();
+        ObjectAnimator fade = ObjectAnimator.ofFloat(web, View.ALPHA, web.getAlpha(), 1f);
+        fade.setDuration(170);
+        fade.setInterpolator(MAP_EASE_OUT);
+        ObjectAnimator slide = ObjectAnimator.ofFloat(web, View.TRANSLATION_Y, web.getTranslationY(), 0f);
+        slide.setDuration(340);
+        slide.setInterpolator(RESUME_EASE_OUT);
+        final android.animation.AnimatorSet set = new android.animation.AnimatorSet();
+        set.playTogether(fade, slide);
+        set.addListener(new android.animation.AnimatorListenerAdapter() {
+            private void finishSet() {
+                if (resumeAnim == set) resumeAnim = null;
+                if (web != null) {
+                    web.setAlpha(1f);
+                    web.setTranslationY(0f);
+                }
+                if (mapRevealWait && activityResumed && !isFinishing() && !isDestroyed()) {
+                    revealMap();
+                }
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) { finishSet(); }
+            @Override public void onAnimationCancel(android.animation.Animator animation) { finishSet(); }
+        });
+        resumeAnim = set;
+        set.start();
+    }
+
     private void cancelMapFade() {
         if (mapFade != null) {
             mapFade.cancel();
@@ -1055,6 +1123,8 @@ public class HomeActivity extends Activity {
 
     /** 웹 화면이 그려진 뒤 숨겨 둔 라이브 지도를 같은 자리의 스냅샷 위로 페이드해 보인다. */
     private void revealMap() {
+        // 네이티브 복귀 슬라이드가 아직 대기·진행 중이면 끝난 시점(finishSet)에 스냅샷 위로 라이브 지도를 붙인다.
+        if (resumeAnimArmed || (resumeAnim != null && resumeAnim.isRunning())) return;
         uiHandler.removeCallbacks(mapRevealFallback);
         if (!mapRevealWait) return;
         mapRevealWait = false;
@@ -1360,6 +1430,13 @@ public class HomeActivity extends Activity {
         @JavascriptInterface public void revealMap() {
             runOnUiThread(new Runnable() {
                 @Override public void run() { HomeActivity.this.revealMap(); }
+            });
+        }
+
+        /** 외부 앱 복귀 뒤 WebView가 2프레임 준비를 마쳤다: 네이티브 미세 슬라이드·페이드인을 시작한다. */
+        @JavascriptInterface public void resumeReady() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { HomeActivity.this.playResumeAnim(); }
             });
         }
 

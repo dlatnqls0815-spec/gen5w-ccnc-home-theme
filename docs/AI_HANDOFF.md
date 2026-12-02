@@ -1,5 +1,18 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test102: 홈 복귀 이중 깜빡임 제거·분할 첫 비율 깨짐 방지·분할 중 하단바 무중단 유지 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
+- ① **홈 진입 이중 깜빡임 제거 (`HomeActivity.java`, `assets/index.html`, `styles.xml`, `k8_home_enter.xml`)**:
+  - 원인: `test99`에서 `onStop()`·`visibilitychange(hidden)`가 WebView JS(`.k8-pre-enter`)로 숨김을 걸었지만, Android 4.4 WebView는 백그라운드 진입 시 Blink 커밋이 멈춰 GPU 백버퍼에 이전 밝은 테마가 남았다 → 복귀 시 "밝은 테마 먼저 노출 → 검은 화면 → 다시 테마" 3단계 깜빡임 발생.
+  - 수정: 외부 앱 복귀 시 `HomeActivity.onStop()`에서 네이티브 `web` 뷰에 직접 `alpha=0.01f, translationY=10px`를 걸어 Frame 0부터 가리고, 복귀 후 웹 2프레임 준비 완료 신호(`K8Host.resumeReady()`, 480ms 안전 타임아웃) 시 네이티브 `AnimatorSet`으로 **10px 미세 상승(340ms `1-(1-t)^4` 긴 감속) + 앞 170ms 페이드인** 실행 후 `revealMap()` 연동. `k8_home_bg` `#ff000000` 일치, `k8_home_enter` 100ms. 웹 외부 복귀용 `.k8-pre-enter` 제거(테마 내부 상세↔홈 전환은 기존 2번 미세 슬라이드 유지).
+- ② **분할화면 첫 등장 비율 깨짐 방지 + 자연스러운 등장 (`NavBarService.java`, `assets/split_panel.html`, `assets/media_sheet.html`)**:
+  - 원인: `prewarmSplit()`이 미부착 `0×0` WebView에 `split_panel.html`을 로드해 `fit()`이 `scale=1.0`(실차 density 1.5 기준 1.5배 확대)으로 렌더링됐다가 부착 후 `resize`로 `0.666` 축소.
+  - 수정: `newSplitView()`에서 실제 분할 크기(`splitW×splitH`)로 `measure(EXACTLY)`·`layout()` 사전 배치. `split_panel.html`은 `#stage` 바탕 `#0d0d0e`은 유지(순정 분할 비침 차단)하면서 `.card`·`#edge-handle`만 `.is-loading` 숨김 → `window.innerWidth > 0` 확정 및 `sendSplitInitial()` → `K8Split.reveal()` 후 2프레임 뒤 `8px → 0px` + `opacity 0 → 1`(220/260ms) 자연스럽게 등장(420ms 안전 타임아웃). `media_sheet.html`도 `panel.className = 'open'` 직전 `fit()` 재확인.
+- ③ **분할화면 열기/닫기 시 하단바 사라짐 제거 (`NavBarService.java`)**:
+  - 원인: `raiseRow(true/false)`가 `TYPE_PHONE ↔ TYPE_SYSTEM_ERROR` 전환을 위해 `removeViewImmediate(web)` + `addView(web)`을 실행해 150~300ms 동안 하단바 Surface가 파괴·재생성됨.
+  - 수정: 내비 지도 세션 시작(`attach()`)부터 하단바·시트를 `TYPE_SYSTEM_ERROR`로 부착해 `raiseRow()` 제거(후방 카메라 `REARVIEW_ON`·화면 꺼짐·하위 화면·내비 이탈 즉시 `detach()` 유지, `ClimateSheetService.bringToFront()` 유지). `outsideTouch`의 `rowHigh` 분기는 실제 분할 상태(`splitPanel != null || cachedSplit`)로 치환해 일반/분할 좌표 찍기 모두 정상 동작 유지.
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음), Edge E2E(홈 250ms 렉·내부 전환·분할 `0.6656` 스케일·오류 0건). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test102-USB.zip`(sha256 94a53e03…37e3a24).
+- 실차 확인(`nemesis install --update`, `versionCode=163`, 도우미 `@k8home.keys` 활성): 분할 첫 열기 초반(`+0.15s`) 비율 깨짐 없이 `#0d0d0e` 대기 후 정확한 비율로 페이드인, 분할 열기·닫기 모두 하단바 단 1프레임도 안 사라짐(`bar hidden` 미발생), 분할/일반 좌표 찍기 4버튼 정상, 내비→홈 복귀 이중 깜빡임 없이 `+0.7s` 내 라이브 지도까지 안착 확인. (test96~101 포함: 도우미 생존, 분할 중 좌표 찍기, 메리디안 1버튼, BT 표지 고속 표시, Wi-Fi 가사 탭 조회 모두 정상.)
+
 ## 0.5.0-test101: 가사 Wi-Fi 연결 시에만 외부 조회 고정 (2026-12-02, PC 빌드, 차 미설치, 커밋)
 - `AndroidManifest.xml`: `ACCESS_NETWORK_STATE` 권한 추가, `versionCode=162`·`0.5.0-test101` (`build_nemesis.py` 동일).
 - `StockLyrics.java`: 디스크 캐시(`cache/lyrics3/`)에 없는 새 곡을 조회하기 직전과 LRCLIB→NetEase 전환 시점에 `ConnectivityManager` 활성 네트워크가 `TYPE_WIFI` + `isConnected()` 인지 검사. 차량 내장 LTE/모뎀 등 비-Wi-Fi 경로에서는 외부 요청을 보내지 않고 `NONE` 반환(캐시 저장 안 해 나중에 Wi-Fi 연결 시 정상 조회).

@@ -8034,7 +8034,6 @@ var stockSub = '';
   var viewAnim = null;
   var wasBackgrounded = false;
   var bgResetTimer = 0;
-  var resumeEnterPending = false;
   function perfNow() {
     return window.performance && typeof window.performance.now === 'function' ? window.performance.now() : Date.now();
   }
@@ -8058,15 +8057,6 @@ var stockSub = '';
     if (pg) pg.classList.remove('k8-pre-pager');
     var bar = document.getElementById('detail-bottom-bar');
     if (bar) bar.classList.remove('k8-pre-pager');
-  }
-  function armPreEnter(page) {
-    if (reducedMotion || homeOrder.indexOf(page) < 0) return;
-    clearPreEnter();
-    var target = deckElFor(page);
-    if (target) target.classList.add('k8-pre-enter');
-    var pg = document.getElementById('home-pager');
-    if (pg) pg.classList.add('k8-pre-pager');
-    resumeEnterPending = true;
   }
   function detachAnimEnd(anim) {
     if (anim && anim.inEl && anim.onEnd) {
@@ -8179,29 +8169,18 @@ var stockSub = '';
       anim.raf2 = window.requestAnimationFrame(begin);
     });
   }
-  function triggerResumeHomeAnim() {
-    if (reducedMotion || !resumeEnterPending) {
-      resumeEnterPending = false;
-      clearPreEnter();
-      return false;
-    }
-    resumeEnterPending = false;
-    if (homeOrder.indexOf(state.page) < 0 || viewAnim || slide) {
-      clearPreEnter();
-      return false;
-    }
-    var homeEl = deckElFor(state.page);
-    if (!homeEl) { clearPreEnter(); return false; }
-    var pagerEl = document.getElementById('home-pager');
-    deck.classList.add('is-sliding');
-    viewAnim = {
-      to: state.page, outEl: null, outStage: null, outBar: null,
-      inEl: homeEl, pagerEl: pagerEl, inBar: null, markedSliding: true,
-      startAt: perfNow(), raf1: 0, raf2: 0, onEnd: null, timer: 0
+  /* 2026-12-02(test102): 외부 앱 복귀는 HomeActivity 네이티브 web 뷰가 alpha/translationY 를 제어한다.
+     웹은 복원·레이아웃·openHome/openMedia 반영이 끝난 2프레임 뒤 네이티브에 신호만 보낸다. */
+  var resumeReadyQueued = false;
+  function requestResumeReady() {
+    if (!window.K8Host || !window.K8Host.resumeReady || resumeReadyQueued) return;
+    resumeReadyQueued = true;
+    var notify = function () {
+      resumeReadyQueued = false;
+      if (window.K8Host && window.K8Host.resumeReady) window.K8Host.resumeReady();
     };
-    scheduleReadyAnim(viewAnim, 'k8-anim-home-return', 340, pagerEl, null);
-    syncNativeMapSlot();
-    return true;
+    if (!window.requestAnimationFrame) { window.setTimeout(notify, 32); return; }
+    window.requestAnimationFrame(function () { window.requestAnimationFrame(notify); });
   }
   function slideToDeckPage(next) {
     if (!next || next === state.page) return;
@@ -8333,7 +8312,6 @@ var stockSub = '';
     document.getElementById('stage-memo').hidden = next !== 'memo' && (!outStage || outStage.id !== 'stage-memo');
 
     if (animToHome) {
-      resumeEnterPending = false;
       clearPreEnter();
       var homeEl = deckElFor(next);
       var pagerEl = document.getElementById('home-pager');
@@ -8347,7 +8325,6 @@ var stockSub = '';
       };
       scheduleReadyAnim(viewAnim, 'k8-anim-home-return', 340, pagerEl, null);
     } else if (animToDetail) {
-      resumeEnterPending = false;
       clearPreEnter();
       var inTarget = ccnc ? document.getElementById('view-ccnc') : document.getElementById('view-detail');
       var inBar = prevDeck ? document.getElementById('detail-bottom-bar') : null;
@@ -8357,10 +8334,7 @@ var stockSub = '';
         startAt: perfNow(), raf1: 0, raf2: 0, onEnd: null, timer: 0
       };
       scheduleReadyAnim(viewAnim, 'k8-anim-detail-enter', 260, null, inBar);
-    } else if ((wasBackgrounded || resumeEnterPending) && !reducedMotion && homeOrder.indexOf(next) >= 0) {
-      armPreEnter(next);
     } else {
-      resumeEnterPending = false;
       clearPreEnter();
     }
 
@@ -8969,9 +8943,6 @@ var stockSub = '';
       });
       if (state.homeThirdTile === 'aa') { lastPhoneCardKey = ''; renderHomeThirdCard(); }
     },
-    prepareResumeEnter: function () {
-      if (!reducedMotion && homeOrder.indexOf(state.page) >= 0) armPreEnter(state.page);
-    },
     resumed: function () {
       if (lyricsState === 'wait') { clearVisibleLyrics(); syncVisibleLyrics(); }   // 테마가 다시 앞에 옴: 다른 화면으로 가느라 못 지운 눌림 색을 지운다
       window.clearTimeout(bgResetTimer);
@@ -8983,7 +8954,8 @@ var stockSub = '';
       // 가려진 동안 지도 로딩 8초가 다 지나 버렸으면, 돌아와 다시 붙는 동안 새로 센다(검토 2026-11-30)
       if (!liveMapReady && mapLoading !== 'idle') { stopMapLoading(); if (mapAlive && state.page === 'home') startMapLoading(); }
       if (splitMapShown && !splitMapReady) renderSplitLoading(true, true);
-      if (!triggerResumeHomeAnim()) requestMapReveal();
+      requestResumeReady();
+      requestMapReveal();
     },
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
       if (!livePreview) return;
@@ -10565,11 +10537,11 @@ var stockSub = '';
       wasBackgrounded = true;
       window.clearTimeout(bgResetTimer);
       cancelGesture();
-      if (!reducedMotion && homeOrder.indexOf(state.page) >= 0) armPreEnter(state.page);
     } else {
       window.clearTimeout(bgResetTimer);
       bgResetTimer = window.setTimeout(function () { wasBackgrounded = false; }, 120);
-      if (!triggerResumeHomeAnim()) requestMapReveal();
+      requestResumeReady();
+      requestMapReveal();
     }
   });
   requestMapReveal();   // 처음 켜질 때도 페이지가 그려진 뒤에

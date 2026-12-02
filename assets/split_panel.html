@@ -27,6 +27,24 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   background: #0d0d0e; padding: 14px 14px 10px 10px; overflow: hidden;
   -webkit-transform-origin: 0 0; transform-origin: 0 0;
 }
+/* 2026-12-02(test102): 첫 등장 시 실제 창 크기(fit)와 초기 데이터 확정 전까지 콘텐츠를 숨겨
+   미부착 prewarm(scale=1.0) 비율 깨짐이 보이지 않게 하고, 준비 후 부드럽게 띄운다. */
+#stage.is-loading .card,
+#stage.is-loading #edge-handle {
+  opacity: 0;
+  -webkit-transform: translate3d(0, 8px, 0) !important;
+  transform: translate3d(0, 8px, 0) !important;
+  -webkit-transition: none !important;
+  transition: none !important;
+}
+#stage.is-reveal .card,
+#stage.is-reveal #edge-handle {
+  opacity: 1;
+  -webkit-transition: opacity .22s cubic-bezier(0.16, 1, 0.3, 1),
+                      -webkit-transform .26s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity .22s cubic-bezier(0.16, 1, 0.3, 1),
+              transform .26s cubic-bezier(0.16, 1, 0.3, 1);
+}
 .card {
   position: relative; width: 100%; height: 100%;
   background: #1d1e20; border-radius: 18px; overflow: hidden;
@@ -229,7 +247,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 </style>
 </head>
 <body>
-<div id="stage">
+<div id="stage" class="is-loading">
   <div class="card" id="card">
     <div class="pages" id="pages">
       <section class="page" id="page-album" aria-label="앨범">
@@ -343,6 +361,11 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   var currentPage = 0;
   var stageScale = 1;
   var cardHeight = 608;
+  var layoutReady = false;
+  var revealRequested = false;
+  var revealed = false;
+  var revealTimer = 0;
+  var revealCleanTimer = 0;
 
   var playing = false;
   var posBase = 0;
@@ -424,8 +447,11 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   }
 
   function fit() {
-    var w = window.innerWidth || document.documentElement.clientWidth || 640;
-    var h = window.innerHeight || document.documentElement.clientHeight || 632;
+    var rw = window.innerWidth || document.documentElement.clientWidth || 0;
+    var rh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (rw > 0 && rh > 0) layoutReady = true;
+    var w = rw || 640;
+    var h = rh || 632;
     var sx = w / 640;
     var scaledH = sx > 0 ? Math.round(h / sx) : 632;
     if (scaledH >= 595) {
@@ -448,6 +474,38 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     applyPagesTransform(0, false);
     applyCardTransform(0, false);
     if (lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
+    if (layoutReady && revealRequested && !revealed) scheduleReveal();
+  }
+
+  function finishReveal() {
+    if (revealed) return;
+    revealed = true;
+    clearTimeout(revealTimer);
+    revealTimer = 0;
+    fit();
+    void stage.offsetWidth;
+    stage.classList.add('is-reveal');
+    stage.classList.remove('is-loading');
+    clearTimeout(revealCleanTimer);
+    revealCleanTimer = setTimeout(function () {
+      stage.classList.remove('is-reveal');
+    }, 300);
+  }
+
+  function scheduleReveal() {
+    if (revealed) return;
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(finishReveal, 420);
+    if (!layoutReady) return;
+    var run = function () {
+      if (revealed) return;
+      if (!layoutReady) return;
+      finishReveal();
+    };
+    if (!window.requestAnimationFrame) { setTimeout(run, 32); return; }
+    window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(run);
+    });
   }
 
   function refreshArt() {
@@ -981,6 +1039,12 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 
     page: function (n) {
       if (typeof n === 'number' && !isNaN(n)) goToPage(n, false);
+    },
+
+    reveal: function () {
+      revealRequested = true;
+      fit();
+      if (!revealed) scheduleReveal();
     }
   };
 
@@ -1014,6 +1078,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       plain: '',
       album: '앨범 이름'
     }));
+    window.K8Split.reveal();
   }
 })();
 </script>

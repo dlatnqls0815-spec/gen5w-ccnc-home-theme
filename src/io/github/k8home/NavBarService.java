@@ -317,7 +317,6 @@ public final class NavBarService extends Service {
                 // 우리 손잡이·순정 알림으로 막 열기 시작한 동안(순정이 아직 꺼짐이라 답함)도 분할로 본다.
                 boolean splitSoon = split || now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS;
                 if (splitPickHidden && (!split || now - splitPickSince > 20000)) splitPickHidden = false;   // 분할 닫힘·안전 시간
-                if (attached && splitSoon != rowHigh) raiseRow(splitSoon);
                 if (onSubScreen && attached) {
                     Log.i(TAG, "subscreen (mapView=" + view + " screen=" + naviScreen + " exsl=" + exslSubScreen + "): detach bar");
                     detach("navi subscreen poll");
@@ -892,12 +891,7 @@ public final class NavBarService extends Service {
                         if (!"split-ready".equals(action) && (!attached || !mapInFront())) return;
                         if ("split-ready".equals(action)) {
                             if (splitReady) return;
-                            splitReady = true;
-                            pushSplitMedia();
-                            evalSplit("coverSearching(" + coverSearching + ")");
-                            evalSplit("cover(" + quote(coverImage) + ")");
-                            pushSplitLyrics();
-                            evalSplit("reportPage()");
+                            sendSplitInitial();
                         } else if (splitReady) {
                             splitLyricsOpen = "split-page:1".equals(action);
                             refreshLyrics();
@@ -1115,7 +1109,7 @@ public final class NavBarService extends Service {
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             size.x, Math.round(size.y * (REFERENCE_HEIGHT - SHEET_TOP) / (float) REFERENCE_HEIGHT),
-            rowType(splitScreenOn()),   // 분할 중엔 순정 분할 창 위로(아니면 오른쪽 1/3 이 순정 칸에 가린다)
+            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,   // 하단바·분할 칸과 같은 층(공조 팝업은 bringToFront 로 늘 위)
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 // 서비스가 붙인 창은 이 깃발이 없으면 CPU 로 그려 올라오는 움직임이 뚝뚝 끊긴다(활동 창만 기본 GPU).
@@ -1243,10 +1237,24 @@ public final class NavBarService extends Service {
         Log.i(TAG, "Split panel detached: " + reason + (keep ? " (kept)" : ""));
     }
 
-    /** 분할 칸 웹뷰(페이지는 안 불러옴). */
+    /** 분할 칸 웹뷰(페이지는 안 불러옴). prewarm 시 0x0 으로 로드돼 scale=1.0 비율이 깨지지 않도록 실제 분할 크기로 미리 배치한다. */
     private WebView newSplitView() {
         final WebView view = createWebView(true);
         view.setBackgroundColor(0xff0d0d0e);
+        if (windows != null) {
+            Point size = new Point();
+            windows.getDefaultDisplay().getRealSize(size);
+            if (size.x > 0 && size.y > 0) {
+                int left = Math.round(size.x * 1280f / REFERENCE_WIDTH);
+                int w = size.x - left;
+                int h = Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT);
+                if (w > 0 && h > 0) {
+                    view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                    view.layout(0, 0, w, h);
+                }
+            }
+        }
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
                 return true;
@@ -1319,15 +1327,15 @@ public final class NavBarService extends Service {
         evalSplit("coverSearching(" + coverSearching + ")");
         evalSplit("cover(" + quote(coverImage) + ")");
         pushSplitLyrics();
+        evalSplit("reveal()");
     }
 
     static final long SPLIT_OPEN_GRACE_MS = 1500;
 
-    /** 우리 손잡이로 열 때: 순정 분할을 켜기 전에 우리 칸·높은 층 하단바를 먼저 붙인다(순정 화면이 먼저 안 보이게). */
+    /** 우리 손잡이로 열 때: 순정 분할을 켜기 전에 우리 칸을 먼저 붙인다(순정 화면이 먼저 안 보이게, 하단바는 창 교체 없이 유지). */
     private void openOurSplitFirst() {
         if (!SPLIT_PANEL || !attached || splitPanel != null || panel != null || sheet != null || searchSuspended) return;
         splitOpenRequestedAt = SystemClock.elapsedRealtime();
-        if (!rowHigh) raiseRow(true);
         openSplitPanel();
         syncSplitButton(true);
     }
@@ -1589,8 +1597,8 @@ public final class NavBarService extends Service {
             // 분할 화면에선 순정 분할 닫기 단추·왼쪽 지도 누름도 (0,0) 바깥 누름으로 온다: 하단바를 내리지 않는다(검수 2026-12-01)
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getX() == 0 && event.getY() == 0
                     && attached && mapInFront() && !guideBusy && !pickBusy) {
-                if (rowHigh) {
-                    // 분할 중(하단바가 높은 층 = 분할, 바인더 조회 없이 캐시 사용): 분할 닫기 단추·지도 누름도 (0,0) 으로 온다.
+                if (splitPanel != null || cachedSplit) {
+                    // 분할 중(바인더 조회 없이 캐시 사용): 분할 닫기 단추·지도 누름도 (0,0) 으로 온다.
                     // 하단바는 내리지 않고, 도우미 감시가 살아 있을 때만 상태를 물어 좌표 찍기 타일을 띄운다.
                     if (naviMonitorTrusted()) triggerNaviStateCheck(120);   // 한 건만(상태 조회는 0.35초마다 따로 돈다)
                 } else if (ThemePrefs.navBarAlways(NavBarService.this)) {
@@ -1837,9 +1845,11 @@ public final class NavBarService extends Service {
         windows.getDefaultDisplay().getRealSize(size);
         if ((long) size.x * REFERENCE_HEIGHT != (long) size.y * REFERENCE_WIDTH || size.x <= 0) return false;
         int height = Math.round(size.y * ROW_HEIGHT / (float) REFERENCE_HEIGHT);
-        boolean high = splitScreenOn();
+        // 2026-12-02(test102): 하단바를 처음부터 TYPE_SYSTEM_ERROR 로 붙여 분할 열기/닫기 시
+        // removeViewImmediate/addView(raiseRow) 로 하단바가 150~300ms 사라지는 깜빡임을 없앤다.
+        // 후방 카메라(REARVIEW_ON)·화면 꺼짐·내비 이탈·하위 화면에선 즉시 detach/endSession 된다.
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            size.x, height, rowType(high),
+            size.x, height, WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.OPAQUE);
@@ -1850,7 +1860,7 @@ public final class NavBarService extends Service {
             windows.addView(web, params);
             ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
             rowParams = params;
-            rowHigh = high;
+            rowHigh = true;
             attached = true;
             showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
             triggerNaviStateCheck(80);   // 하위 화면(주변 검색 등) 복귀 시 순정 십자선이 살아 있으면 즉시 pick 버튼 복원
@@ -1862,27 +1872,6 @@ public final class NavBarService extends Service {
         } catch (RuntimeException failure) {
             Log.w(TAG, "Navigation row unavailable", failure);
             return false;
-        }
-    }
-
-    /** 분할 화면 동안만 하단바·시트를 순정 분할 창(층 21) 위로: 평소엔 TYPE_PHONE 으로 시스템 팝업 밑에 둔다. */
-    private static int rowType(boolean overStockSplit) {
-        return overStockSplit ? WindowManager.LayoutParams.TYPE_SYSTEM_ERROR : WindowManager.LayoutParams.TYPE_PHONE;
-    }
-
-    /** 창 종류는 붙인 뒤 못 바꾼다: 하단바 창만 떼었다 다시 붙인다(시트·패널·세션은 그대로). */
-    private void raiseRow(boolean high) {
-        if (!attached || rowParams == null) return;
-        try {
-            windows.removeViewImmediate(web);
-            rowParams.type = rowType(high);
-            windows.addView(web, rowParams);
-            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
-            rowHigh = high;
-            Log.i(TAG, "nav row layer -> " + (high ? "over stock split" : "normal"));
-        } catch (RuntimeException failure) {
-            Log.w(TAG, "nav row re-layer failed", failure);
-            attached = false;   // 다음 폴링에서 다시 붙인다
         }
     }
 

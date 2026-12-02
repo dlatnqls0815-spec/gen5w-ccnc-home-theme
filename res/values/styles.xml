@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="k8_home_bg">#ff0c121b</color>
+    <color name="k8_home_bg">#ff000000</color>
     <style name="K8HomeWindowAnimation" parent="@android:style/Animation.Activity">
         <item name="android:taskToFrontEnterAnimation">@anim/k8_home_enter</item>
         <item name="android:taskToFrontExitAnimation">@anim/k8_home_exit</item>

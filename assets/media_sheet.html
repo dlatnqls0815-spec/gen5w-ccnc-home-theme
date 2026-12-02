@@ -330,7 +330,7 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   window.addEventListener('resize', fit);
   // 창이 막 붙은 첫 프레임들은 그리기로 바쁘다: 두 번 그린 뒤 조금 기다렸다 올린다(바로 올리면 처음이 끊겼다).
   requestAnimationFrame(function () { requestAnimationFrame(function () {
-    setTimeout(function () { panel.className = 'open'; }, 60);
+    setTimeout(function () { fit(); panel.className = 'open'; }, 60);
   }); });
 })();
 </script>
