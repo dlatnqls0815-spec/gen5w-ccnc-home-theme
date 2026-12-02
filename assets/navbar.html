@@ -99,6 +99,8 @@ img { -webkit-user-drag: none; user-select: none; }
 /* 표지 찾는 중(2026-11-30): 기본 그림 대신 회색 칸. 이 창은 하드웨어 가속이 없어 움직이는 띠는 CPU 로 매 프레임 다시 그리므로 정지 표시. */
 .bb-media-play.is-loading { background: #262c33; }
 .bb-media-play.is-loading .bb-media-default { visibility: hidden; }
+.bb-media-play.is-loading img.bb-cover { visibility: hidden; }
+.bb-skel-line { display: inline-block; vertical-align: middle; height: .76em; max-width: 100%; border-radius: 4px; background: #262c33; font-style: normal; pointer-events: none; }
 /* 기본 앨범 그림. 재생/정지 아이콘은 쓰지 않는다. */
 .bb-media-default {
   width: 46px; height: 46px; fill: none; stroke: #cfcdc9; stroke-width: 2.4;
@@ -588,6 +590,7 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     ignoreClickUntil = Date.now() + 400;
     if (event && event.preventDefault) event.preventDefault();
     send(dx < 0 ? 'next' : 'previous');
+    beginNavTrackSwitch();
   }
   mediaZone.addEventListener('touchstart', function (event) {
     startSwipe(event.touches.length === 1 ? event.touches[0] : null);
@@ -632,6 +635,63 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   }, true);
 
   var songPlaying = false, songKnown = false;
+  var lastNavTitle = '', lastNavArtist = '';
+  var navMetaWaitKey = '', navMetaWaitUntil = 0, navMetaWaitTimer = 0;
+  var navSwitchUntil = 0, navSwitchFromKey = '', navSwitchTimer = 0;
+  var NAV_PLACEHOLDERS = {
+    '미디어 정보 대기': 1, '타이틀 정보 없음': 1, '재생 중인 미디어 없음': 1,
+    '블루투스 오디오': 1, 'USB 음악': 1, '멜론': 1, '지니 뮤직': 1, 'CarPlay': 1, 'Android Auto': 1
+  };
+  function isNavPlaceholderTitle(t, a) {
+    if (!t) return true;
+    if (t === '미디어 정보 대기' || t === '타이틀 정보 없음' || t === '재생 중인 미디어 없음') return true;
+    return !a && !!NAV_PLACEHOLDERS[t];
+  }
+  function isNavTrackLike(t) {
+    return !(t && (/^(FM|AM)\s/.test(t) || t === '자연의 소리'));
+  }
+  function syncNavMetaWait() {
+    var shouldWait = ((!!lastNavTitle && isNavPlaceholderTitle(lastNavTitle, lastNavArtist)) || (!lastNavTitle && songPlaying))
+      && isNavTrackLike(lastNavTitle);
+    if (!shouldWait) {
+      navMetaWaitKey = '';
+      navMetaWaitUntil = 0;
+      if (navMetaWaitTimer) { window.clearTimeout(navMetaWaitTimer); navMetaWaitTimer = 0; }
+      return;
+    }
+    var key = (lastNavTitle || '') + '|' + (songPlaying ? '1' : '0');
+    if (key !== navMetaWaitKey) {
+      navMetaWaitKey = key;
+      navMetaWaitUntil = Date.now() + 10000;
+      if (navMetaWaitTimer) window.clearTimeout(navMetaWaitTimer);
+      navMetaWaitTimer = window.setTimeout(function () {
+        navMetaWaitTimer = 0;
+        navMetaWaitUntil = 0;
+        renderNavMediaDisplay();
+      }, 10050);
+    }
+  }
+  function beginNavTrackSwitch() {
+    if (!songKnown && !songPlaying) return;
+    if (!isNavTrackLike(lastNavTitle)) return;
+    navSwitchFromKey = (lastNavTitle || '') + '\n' + (lastNavArtist || '');
+    navSwitchUntil = Date.now() + 2600;
+    if (navSwitchTimer) window.clearTimeout(navSwitchTimer);
+    navSwitchTimer = window.setTimeout(function () {
+      navSwitchTimer = 0;
+      navSwitchUntil = 0;
+      renderNavMediaDisplay();
+    }, 2650);
+    renderNavMediaDisplay();
+  }
+  function navMetaLoading() {
+    var now = Date.now();
+    if (navSwitchUntil > now) return true;
+    if (!lastNavTitle && !songPlaying) return false;
+    if (!isNavPlaceholderTitle(lastNavTitle, lastNavArtist)) return false;
+    syncNavMetaWait();
+    return navMetaWaitUntil > now;
+  }
   var cover = document.getElementById('bb-media-cover');
   var progressFill = document.getElementById('bb-media-progress-fill');
   var mediaPos = 0, mediaDur = 0, progressTimer = 0;
@@ -640,11 +700,36 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   function refreshCover() {
     var hasCover = !cover.hidden;
     setHidden(document.getElementById('bb-media-default'), hasCover);
-    // 디코딩 중(requestedCoverUri 있음)에도 회색 칸을 유지해 기본 아이콘 깜빡임을 막는다(2026-11-30).
-    var loading = (coverSearching || !!requestedCoverUri) && !hasCover && songKnown;
+    // 디코딩 중(requestedCoverUri 있음)과 곡 전환·메타 대기 중에도 회색 칸을 유지해 기본 아이콘 깜빡임을 막는다.
+    var loading = navMetaLoading() || ((coverSearching || !!requestedCoverUri) && !hasCover && songKnown);
     if (loading !== loadingShown) {
       loadingShown = loading;
       document.getElementById('bb-media-btn').classList.toggle('is-loading', loading);
+    }
+  }
+  function renderNavMediaDisplay() {
+    var off = document.getElementById('bb-media-off');
+    var meta = document.getElementById('bb-media-meta');
+    var titleEl = document.getElementById('bb-media-title');
+    var subEl = document.getElementById('bb-media-sub');
+    var loading = navMetaLoading();
+    refreshCover();
+    if (loading) {
+      off.hidden = true;
+      meta.hidden = false;
+      var tSkel = '<i class="bb-skel-line" style="width:68%"></i>';
+      var sSkel = '<i class="bb-skel-line" style="width:46%"></i>';
+      if (titleEl.innerHTML !== tSkel) titleEl.innerHTML = tSkel;
+      if (subEl.innerHTML !== sSkel) subEl.innerHTML = sSkel;
+    } else if (lastNavTitle) {
+      off.hidden = true;
+      meta.hidden = false;
+      if (titleEl.querySelector('.bb-skel-line') || titleEl.textContent !== lastNavTitle) titleEl.textContent = lastNavTitle;
+      if (subEl.querySelector('.bb-skel-line') || subEl.textContent !== lastNavArtist) subEl.textContent = lastNavArtist;
+    } else {
+      off.hidden = false;
+      meta.hidden = true;
+      off.textContent = songPlaying ? '재생 중' : 'Media Off';
     }
   }
   function setProgress() {
@@ -674,10 +759,17 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 
   window.K8NavBarView = {
     media: function (title, artist, playing, position, duration) {
-      var name = title || '';
-      var off = document.getElementById('bb-media-off');
-      var meta = document.getElementById('bb-media-meta');
-      songKnown = !!name;
+      var name = title ? String(title) : '';
+      var art = artist ? String(artist) : '';
+      var curKey = name + '\n' + art;
+      if (navSwitchUntil && curKey !== navSwitchFromKey && !isNavPlaceholderTitle(name, art)) {
+        navSwitchUntil = 0;
+        navSwitchFromKey = '';
+        if (navSwitchTimer) { window.clearTimeout(navSwitchTimer); navSwitchTimer = 0; }
+      }
+      lastNavTitle = name;
+      lastNavArtist = art;
+      songKnown = !!(name && !isNavPlaceholderTitle(name, art));
       songPlaying = playing === true;
       if (!name) {
         mediaPos = 0;
@@ -688,18 +780,9 @@ button.bb-idle { padding: 0; white-space: nowrap; }
       }
       setProgress();
       if (!progressTimer) progressTimer = window.setInterval(tickProgress, 1000);
-      refreshCover();
       document.getElementById('bb-media-btn').setAttribute('aria-label', '미디어 화면 열기');
-      if (name) {
-        off.hidden = true;
-        meta.hidden = false;
-        document.getElementById('bb-media-title').textContent = name;
-        document.getElementById('bb-media-sub').textContent = artist || '';
-      } else {
-        off.hidden = false;
-        meta.hidden = true;
-        off.textContent = playing ? '재생 중' : 'Media Off';
-      }
+      syncNavMetaWait();
+      renderNavMediaDisplay();
     },
     coverSearching: function (on) {
       on = on === true;

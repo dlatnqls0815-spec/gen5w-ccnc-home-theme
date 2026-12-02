@@ -121,18 +121,22 @@ public final class PopupGuardService extends Service {
                         String name = method.getName();
                         if ("onOsdShow".equals(name)) {
                             // 어떤 OSD든 뜰 때 비동기 스레드에서 라디오(6)·미디어(1)·자연의 소리(10) 여부만 확인해 즉시 닫는다.
-                            MediaKeys.cancelMediaOsdAsync(PopupGuardService.this);
+                            String src = media.source;
+                            MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, src);
+                            if (StockMedia.isStreaming(src)) {
+                                MediaKeys.cancelStockPopup(PopupGuardService.this, src);
+                            }
                         } else if ("onOsdChanged".equals(name) && args != null && args.length >= 2
                                 && args[0] instanceof Number && args[1] instanceof Number) {
                             int a = ((Number) args[0]).intValue();
                             int b = ((Number) args[1]).intValue();
                             Log.i(TAG, "onOsdChanged(" + a + ", " + b + ")");
                             if (isMediaOsdType(a) || isMediaOsdType(b)) {
-                                MediaKeys.cancelMediaOsdAsync(PopupGuardService.this);
                                 // 뜬 OSD 종류로 필요한 취소만(라디오 6·자연의 소리 10·그 밖은 지금 음원)
                                 String osdSource = a == MediaKeys.OSD_TYPE_RADIO || b == MediaKeys.OSD_TYPE_RADIO ? "radio"
                                     : a == MediaKeys.OSD_TYPE_NATURESOUND || b == MediaKeys.OSD_TYPE_NATURESOUND ? "nature"
                                     : media.source;
+                                MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, osdSource);
                                 MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);
                             }
                         } else if ("toString".equals(name)) {
@@ -190,6 +194,7 @@ public final class PopupGuardService extends Service {
         filter.addAction(PROJECTION_STATUS);
         registerReceiver(receiver, filter);
         MediaKeys.initRadioPopupGuard(this);
+        MediaKeys.initStreamPopupGuard(this);
         registerSplitOsdListener();
         customKeyGuard = new CustomKeyGuard(this);
         customKeyGuard.start();

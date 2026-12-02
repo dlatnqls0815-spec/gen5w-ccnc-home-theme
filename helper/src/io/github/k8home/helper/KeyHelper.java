@@ -39,7 +39,7 @@ public final class KeyHelper {
      * row (bottom-right of the 1920x720 navi screen; another Gen5W theme taps the same spot from inside the
      * navi app). Only this one point, and only while the stock navi is in front.
      */
-    static final int GUIDE = 1000;
+    static final int GUIDE = 1000, GUIDE_SPLIT = 1009;
     static final int BACK = 1001;
     /**
      * "aa" / "carplay": open the connected projection screen. Their activities are not exported (system uid only);
@@ -95,6 +95,7 @@ public final class KeyHelper {
     static final String AA_COMPONENT = "com.google.android.projection.sink/.ui.MainActivity";
     static final String CARPLAY_COMPONENT = "com.daudio.app.dipo/.ui.DipoActivity";
     static final float GUIDE_X = 1850f, GUIDE_Y = 675f;
+    static final float GUIDE_SPLIT_X = 1210f, GUIDE_SPLIT_Y = 675f;
     static final String NAVI_PACKAGE = "com.mnsoft.navi";
     static final String STREAM_COVER_DIR = "/data/data/com.daudio.app.musicstreaming/cache/image_manager_disk_cache";
     static final int STREAM_COVER_MIN_BYTES = 128;
@@ -179,12 +180,14 @@ public final class KeyHelper {
             return false;
         }
         lastKeyMs = now;
-        if (code == GUIDE) {
+        if (code == GUIDE || code == GUIDE_SPLIT) {
             if (!NAVI_PACKAGE.equals(foregroundPackage())) {
                 out.write("not-navi\n".getBytes("US-ASCII"));
                 return false;
             }
-            if (!tap(GUIDE_X, GUIDE_Y)) {
+            float gx = code == GUIDE_SPLIT ? GUIDE_SPLIT_X : GUIDE_X;
+            float gy = code == GUIDE_SPLIT ? GUIDE_SPLIT_Y : GUIDE_Y;
+            if (!tap(gx, gy)) {
                 out.write("fail\n".getBytes("US-ASCII"));
                 return false;
             }
@@ -509,6 +512,7 @@ public final class KeyHelper {
         if ("91".equals(s)) return 91;
         if ("167".equals(s)) return 167;
         if ("guide".equals(s)) return GUIDE;
+        if ("guide split".equals(s)) return GUIDE_SPLIT;
         if ("back".equals(s)) return BACK;
         if ("aa".equals(s)) return AA;
         if ("carplay".equals(s)) return CARPLAY;

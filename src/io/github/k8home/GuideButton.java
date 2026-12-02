@@ -62,31 +62,40 @@ final class GuideButton extends View {
         if (w <= 0 || h <= 0) return;
         float u = unit(w, h);
         float outline = strokePx(1f, u);
-        float inner = strokePx(2.6f, u);
+        float inner = strokePx(2.8f, u);
         box.set(outline / 2, outline / 2, w - outline / 2, h - outline / 2);
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(pressed ? 0xff3e4448 : 0xe6262b2e);
-        canvas.drawRoundRect(box, 8 * u, 8 * u, fill);
+        fill.setColor(pressed ? 0xf035404d : 0xe21e252e);
+        canvas.drawRoundRect(box, 9 * u, 9 * u, fill);
         fill.setStyle(Paint.Style.STROKE);
         fill.setStrokeWidth(outline);
-        fill.setColor(0xff7d878c);
-        canvas.drawRoundRect(box, 8 * u, 8 * u, fill);
+        fill.setColor(0x998c9aa6);
+        canvas.drawRoundRect(box, 9 * u, 9 * u, fill);
 
         line.setStrokeWidth(inner);
-        line.setColor(0xfff0f2f3);
-        // Three list lines on the right half.
-        float left = onGrid(22f, u, inner), right = onGrid(36f, u, inner);
-        for (int i = 0; i < 3; i++) {
-            float y = onGrid(16f + i * 8f, u, inner);
-            canvas.drawLine(left, y, right, y, line);
+        line.setColor(0xfff2f5f7);
+        // 순정 ccNC 길안내 상세 펼치기/접기 아이콘(ccNC_D-map_guidance.png ① / ccNC_D-map_guideinfo.png):
+        // 접힘: 바깥 모서리 ⌜ ⌟ (확장), 펼침: 안쪽 모서리 ⌟ ⌜ (축소).
+        float outerL = onGrid(13f, u, inner), outerT = onGrid(13f, u, inner);
+        float outerR = onGrid(35f, u, inner), outerB = onGrid(35f, u, inner);
+        float arm = Math.round(9f * u);
+        if (!expanded) {
+            // 좌상단 ⌜
+            canvas.drawLine(outerL, outerT, outerL + arm, outerT, line);
+            canvas.drawLine(outerL, outerT, outerL, outerT + arm, line);
+            // 우하단 ⌟
+            canvas.drawLine(outerR, outerB, outerR - arm, outerB, line);
+            canvas.drawLine(outerR, outerB, outerR, outerB - arm, line);
+        } else {
+            // 좌상단 안쪽 모서리 ⌟ (중심 쪽으로 접기)
+            float inL = onGrid(21f, u, inner), inT = onGrid(21f, u, inner);
+            float inR = onGrid(27f, u, inner), inB = onGrid(27f, u, inner);
+            canvas.drawLine(inL, inT, inL - arm, inT, line);
+            canvas.drawLine(inL, inT, inL, inT - arm, line);
+            // 우하단 안쪽 모서리 ⌜
+            canvas.drawLine(inR, inB, inR + arm, inB, line);
+            canvas.drawLine(inR, inB, inR, inB + arm, line);
         }
-        // Arrow on the left: points left to open the list (it slides in from the side), right to close it.
-        float cy = onGrid(24f, u, inner);
-        float tip = Math.round((expanded ? 17f : 10f) * u);
-        float back = Math.round((expanded ? 10f : 17f) * u);
-        float arm = Math.round(6f * u);
-        canvas.drawLine(tip, cy, back, cy - arm, line);
-        canvas.drawLine(tip, cy, back, cy + arm, line);
     }
 
     /** One logical unit (the button is a 48 unit square) in device pixels. */

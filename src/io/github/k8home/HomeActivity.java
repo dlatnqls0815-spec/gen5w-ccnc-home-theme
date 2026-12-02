@@ -151,6 +151,7 @@ public class HomeActivity extends Activity {
             syncSavedPlaces();
             syncSystemSettings();
             refreshVehicleSettings();
+            NavBarService.prewarm(getApplicationContext());
         }
     };
     private final Runnable applyPendingNature = new Runnable() {
@@ -1670,7 +1671,12 @@ public class HomeActivity extends Activity {
         } else if ("nav-bar-toggle".equals(action)) {
             boolean on = !ThemePrefs.navBar(this);
             ThemePrefs.setNavBar(this, on);
-            if (!on) stopService(new Intent(this, NavBarService.class));
+            if (!on) {
+                stopService(new Intent(this, NavBarService.class));
+                NavBarService.dropPrewarmed();
+            } else {
+                NavBarService.prewarm(getApplicationContext());
+            }
             CornerService.sync(this);   // 내비 하단바 자동 켜기 감시도 이 서비스가 한다
             syncFlags();
             toast(on ? "테마에서 지도를 열면 하단바 시험이 시작됩니다." : "순정 하단줄을 사용합니다.");
@@ -1911,16 +1917,19 @@ public class HomeActivity extends Activity {
     }
 
     private boolean openNavigation(boolean withBar) {
-        if (!open(StockNavigation.MAP)) {
-            toast("이 기기에서 순정 내비게이션을 열 수 없습니다.");
-            return false;
-        }
+        boolean barStarted = false;
         if (withBar && ThemePrefs.navBar(this)) {
             try {
                 startService(new Intent(this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
+                barStarted = true;
             } catch (RuntimeException e) {
                 toast("하단바를 시작할 수 없습니다. 순정 하단줄을 사용합니다.");
             }
+        }
+        if (!open(StockNavigation.MAP)) {
+            if (barStarted) stopService(new Intent(this, NavBarService.class));
+            toast("이 기기에서 순정 내비게이션을 열 수 없습니다.");
+            return false;
         }
         return true;
     }

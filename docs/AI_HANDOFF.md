@@ -1,5 +1,51 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test105: 타일 모서리 네이티브 렌더링·사이드바 순정 비침 차단·지도 경로 상세 버튼 ccNC화 및 분할 대응 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
+- ① **테마 타일·홈 카드 모서리 네이티브 모양 렌더링 (`assets/index.html`)**:
+  - 원인: Chrome 30이 CSS `clip-path: polygon(... calc(100% - 2.1vw) ...)`을 무시해 90° 사각형으로 먼저 그린 뒤, JS `scheduleChamfers()`가 **350ms 지연** 후 강제 리플로우(`offsetWidth`/`offsetHeight`)를 일으켜 인라인 `webkitClipPath`로 자르는 구조였다.
+  - 수정: `clip-path`·`applyChamfers()`·`scheduleChamfers()`·`.tile-shade` 완전 제거. 좌상단 잘린 상단 아트(`drawPhoneCardCanvas()`, `paintTileCanvas()`)는 캔버스에서 5각형 경로 `(cut,0)→(w,0)→(w,h)→(0,h)→(0,cut)` + 1px `#464748` 테두리를 직접 그림(알파 투명, 숨긴 타일 어둠 덮개도 내부 칠). 하단 캡션(`.hcard-caption`, `.app-tile-caption`)은 45° 그라데이션(`-webkit-linear-gradient(135deg, ...)` / `linear-gradient(315deg, ...)`, `.legacy` px 고정 `19px/20.5px`)으로 우하단 삼각형을 첫 프레임부터 투명으로 비우고 `::before`/`::after` 직선 테두리(`right:27px`/`bottom:27px`)로 이어 `ccNC 다크배경`과 `5W 파란배경` 모두 Frame 0부터 즉시 완성.
+- ② **사이드바(분할화면·순정 분할 버튼) 순정 잠깐 노출 차단 (`NavBarService.java`)**:
+  - `onStartCommand(OPENED_MAP)`·`attach()` 즉시 `setStockHandleHidden(true)` 큐잉.
+  - `syncStockButtons`·`changeSplitScreen(true)`에서 `removeBtnOffScreen(NAVI_SCREEN)` → `requestSplitButton(false)` 순서로 정정하고, 지도 위 분할 닫기 시 `requestSplitButton(true)` 선호출 제거(내비 완전 이탈 시에만 복원).
+  - 분할 열기 시 `openOurSplitFirst()` 후 `45ms` 유예 뒤 `changeSplitScreen(true)` 요청(`K8HomeSplitPanel` 첫 프레임 커밋 보장), `onChangeOnOff(true)` `+80ms/+220ms` 재억제, `prewarmSplitPanel()` `2500ms→500ms` 단축, 분할 닫기 유예 `140ms→220ms`(안전 `520ms`).
+- ③ **지도 경로 상세검색(`GuideButton`) ccNC 디자인·고정 배치(방식 A)·분할화면 대응 (`GuideButton.java`, `NavBarService.java`, `KeyHelper.java`, `MediaKeys.java`)**:
+  - `GuideButton`: `<≡` → 순정 ccNC(`ccNC_D-map_guidance.png` ① / `ccNC_D-map_guideinfo.png`) 스타일 라운드 사각형 + 확장(`⌜ ⌟`)/축소(`⌟ ⌜`) 코너 화살표.
+  - 위치 점프 제거: 접힘/펼침 클릭으로 좌표가 튀던 버그 제거. 전체화면(`1920`) `x=1310, y=14`(순정 TBT·목록 좌측 끝 `1368` 바로 바깥 상단), 분할화면(`1280`) `x=764, y=14`(상단 시계 `~755` 오른쪽과 분할 TBT 사이)로 고정·자동 전환. 좌표 찍기·재생 시트 표시 중 자동 숨김.
+  - 도우미 `KeyHelper.java`: `"guide split"`(`GUIDE_SPLIT_X=1210, GUIDE_SPLIT_Y=675`) 추가, `MediaKeys.toggleStockGuide(boolean split)` 연동.
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음·도우미 DEX 컴파일), Edge 네이티브 모서리 시각 검증(원본/Chrome 30 `.legacy`, 다크/파랑 배경 Frame 0 `clip-path: none`, 오류 0건), 쉬머 E2E 15/15 통과. 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test105-USB.zip`(sha256 81364b31…9d71271).
+- 실차 확인(`nemesis install --update`, `versionCode=166`, `@k8home.keys` 활성):
+  - 홈·전체 앱 6타일(`v02`, `v13`) Chrome 30 네이티브 잘린 모서리 선명 확인(350ms 지연·`clip-path` 없음).
+  - ccNC 경로 상세 버튼(`v04`, `v05`, `v08`, `v11`): `helper guide -> ok`, `⌜ ⌟` ↔ `⌟ ⌜` 제자리 토글, 분할 열기 시 `5:17 PM` 시계 우측(`x=764, y=14`) 자동 이동·닫기 시 복귀 확인.
+  - 분할 열기/닫기(`v07→v08`, `v10→v11→v12`): 순정 분할 패널 비침 0건·단일 `Split panel detached`·하단바 유지(참고: 순정 시스템 레이어 241000 `SS_Button_Window` `◀`/`▶` 탭은 내비 진입·열기 순간 OEM 내부 표시 후 즉시 숨김).
+
+## 0.5.0-test104: 분할 닫기 순정 비침 제거·멜론/지니 팝업 억제(옵션 A)·전 화면 미디어 쉬머 통일 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
+- ① **분할화면 닫기 순정 분할 비침 제거 (`NavBarService.java`)**:
+  - 원인: `test103`에서 `split-close` 직후 `closeSplitPanel()`을 먼저 호출해, 순정 `changeSplitScreen(false)`가 닫히기 전 70~140ms 동안 뒤에 깔린 순정 분할화면이 그대로 노출됐다.
+  - 수정: `splitClosePending` + `deferredSplitClose` 추가 — `split-close` 시 `K8HomeSplitPanel`로 오른쪽 640px를 덮은 채 `changeSplitScreen(false)`를 요청하고 `onChangeOnOff(false)` 수신 후 `+140ms`(안전 480ms)에 패널을 떼어 순정 분할 비침과 검은 재부착 깜빡임을 동시에 차단.
+- ② **멜론·지니 곡 전환 순정 OSD 팝업 억제 — 옵션 A (`MediaKeys.java`, `PopupGuardService.java`)**:
+  - 사용자 승인 후 OEM 바인더 `com.hkmc.split.media.SplitMusicStreamingManager.setSplitMusicStreamingOsd(false)` 연동(`initStreamPopupGuard`, `cancelStreamOsdNow`).
+  - `sendStreamOsdCancel()`에서 위 바인더 호출 + `com.mobis.splitscreen.right`·`com.daudio.app.musicstreaming` 패키지 지정 `com.android.launcher3.PAGE_CHANGED(current_page=0)` 방송을 함께 송신.
+  - `cancelStockPopup()` 재진입 시 `cancelStartedAt` 리셋 + `cancelForceNow` 즉시 송신, 초기 1.2초 `40ms` 집중 간격 / 이후 `150ms` 간격으로 보강. `PopupGuardService` `onOsdShow`/`onOsdChanged`에서도 스트리밍 소스 감지 즉시 차단 호출.
+- ③ **전 화면 미디어 로딩/전환 쉬머 통일 (`assets/index.html`, `assets/media_sheet.html`, `assets/split_panel.html`, `assets/navbar.html`, `assets/marquee.js`)**:
+  - 홈 카드·음악 상세(`ccMain2`·`musicSheetHtml`)·내비 팝업 시트(`media_sheet.html`)·분할 패널(`split_panel.html`)·내비 하단바(`navbar.html`) 전반에서 곡 전환 직후(2.6초, 새 곡 도착 시 즉시 해제) 및 `"미디어 정보 대기"`·`"타이틀 정보 없음"`·자리표시자 대기(최대 10초 자동 만료) 동안 표지+제목/부제를 쉬머/스켈레톤으로 통일(`Media Off`·`mock=1` 제외).
+  - `marquee.js`의 `update()`에서 `.k8-skel-line, .skel-line, .bb-skel-line`을 제외해 `MutationObserver` 감싸기/풀기 무한 루프 차단.
+  - `index.html`·`navbar.html`은 `.legacy .hcard-caption-main span`·`.bb-media-meta span` 하위 규칙 충돌 방지를 위해 `<i class="k8-skel-line">` / `<i class="bb-skel-line">` 태그 사용, `mediaChanged`에서 `music` 페이지 즉시 `renderCcncScreen()` 갱신 보강.
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 기준값 같음), Edge E2E 쉬머 15/15(오류 0건). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test104-USB.zip`(sha256 70ac12be…412b8).
+- 실차 확인(`nemesis install --update`, `versionCode=165`, `@k8home.keys` 활성):
+  - `SplitMusicStreamingManager: initBinding() → onServiceConnected()` 정상 바인딩(170ms), `SSMusicStreaming` `PAGE_CHANGED` 수신 10ms 내 `SS OSD canceled`·`onOsdDismissed : OSD_TYPE_MEDIA` 확인.
+  - 분할 닫기 `+50ms/+150ms/+450ms` 순정 분할 비침 0건·검은 깜빡임 0건·하단바 유지.
+  - 홈 부팅 미디어 정보 대기 쉬머(`s01_home`)·분할 전환 쉬머(`s08`)·하단바 스와이프 스켈레톤(`s10`)·시트 곡 전환(`s14→s15`)·홈 복귀(`s16`) 모두 실차 캡처 확인.
+
+## 0.5.0-test103: 내비 진입 하단바 사전 예열·즉시 부착 및 분할 닫기 검은 깜빡임 제거 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
+- ① **순정 내비 진입 하단바 지연 제거 (`NavBarService.java`, `HomeActivity.java`)**:
+  - 원인: 홈 복귀 시 `NavBarService` 종료마다 `navbar.html` WebView 를 파괴해, 내비 진입 시 WebView 콜드 생성·로드(350~600ms) + `poll()` 400ms 대기가 겹쳐 하단바가 지도보다 0.8~1.2초 늦게 떴다.
+  - 수정: `NavBarService` 에 `ApplicationContext` + 정적 위임 브리지(`StaticBarBridge`)·정적 `BAR_WEB_CLIENT` 기반 `parkedBarWeb` 예열·보관 풀 추가(`size.x × rowHeight` 사전 measure/layout, `onDestroy` 시 파괴 대신 `setOnTouchListener(null)`·`onPause()` 보관, 하단바 설정 OFF 시 `dropPrewarmed()` 회수). `HomeActivity.resumeDeferredSync`(+420ms)에서 `NavBarService.prewarm()` 1회 실행, `openNavigation()` 에서 `startService(OPENED_MAP)` 를 `open(NaviApp)` 직전 선기동, `NavBarService` 진입 초기 1.5초 동안 `80ms` 빠른 폴링(`FAST_POLL_MS`) 적용.
+- ② **분할화면 닫기 검은 화면 깜빡임 제거 (`NavBarService.java`)**:
+  - 원인(실차 로그 확인): `split-close` → `changeSplitScreen(false)` 로 1차 `closeSplitPanel()` 직후, 순정 `isSplitScreenOn()` 이 아직 `true` 인 10ms 틈에 폴링이 `openSplitPanel()` 을 다시 불러 검은 불투명 창(`#0d0d0e`)이 80ms 깜빡였다가 `onChangeOnOff(false)` 에 2차로 닫혔다.
+  - 수정: `splitCloseRequestedAt` + `SPLIT_CLOSE_GRACE_MS(1500ms)` 유예 가드 추가 — 닫는 동안 `poll()`·`sampleStockState()`·`onChangeOnOff(true)` 의 재부착을 차단하고 `onChangeOnOff(false)`·`openOurSplitFirst()` 에서 즉시 해제.
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test103-USB.zip`(sha256 6456c8be…0022b45).
+- 실차 확인(`nemesis install --update`, `versionCode=164`, `@k8home.keys` 활성): `reused prewarmed bar ready=true` 0ms 재사용으로 1·2차 내비 진입 모두 `+0.35s` 만에 지도와 함께 하단바 표시, 정적 위임 브리지 `⌂` 홈 복귀 정상, 분할 닫기 시 `Split panel detached` 정확히 1회(재부착 0회) 및 즉시 재열기 정상.
+
 ## 0.5.0-test102: 홈 복귀 이중 깜빡임 제거·분할 첫 비율 깨짐 방지·분할 중 하단바 무중단 유지 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋)
 - ① **홈 진입 이중 깜빡임 제거 (`HomeActivity.java`, `assets/index.html`, `styles.xml`, `k8_home_enter.xml`)**:
   - 원인: `test99`에서 `onStop()`·`visibilitychange(hidden)`가 WebView JS(`.k8-pre-enter`)로 숨김을 걸었지만, Android 4.4 WebView는 백그라운드 진입 시 Blink 커밋이 멈춰 GPU 백버퍼에 이전 밝은 테마가 남았다 → 복귀 시 "밝은 테마 먼저 노출 → 검은 화면 → 다시 테마" 3단계 깜빡임 발생.

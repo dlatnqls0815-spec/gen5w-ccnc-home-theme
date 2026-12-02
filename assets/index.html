@@ -241,15 +241,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   bottom: 62.6667px; /*c30*/ bottom: 4.8958vw;
 }
 
-/* Chamfered card common style (ccNC signature cut corners) */
-.chamfer-br { /*c30-ok: 차는 이 선언을 통째로 버려 자르지 않는다(대체 값을 넣으면 다각형이 깨진다)*/
-  border-radius: 4px;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
-}
-.chamfer-both { /*c30-ok: 차는 이 선언을 통째로 버려 자르지 않는다(대체 값을 넣으면 다각형이 깨진다)*/
-  border-radius: 4px;
-  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
-}
+/* Chamfered card common style (2026-12-02 test105: clip-path + 350ms JS 잘라내기 제거, 네이티브 모양으로 즉시 렌더) */
+.chamfer-br, .chamfer-both { -webkit-clip-path: none; clip-path: none; }
 
 /* Standby / Wallpaper screen (5W mod video 1s) */
 .standby-view {
@@ -1250,6 +1243,13 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .media-album-art { position: relative; }
 /* Chrome 30: <button class="cc-k-art"> 안의 인라인 요소는 height:100%가 0px로 줄어든다. absolute로 버튼 패딩 박스에 맞춘다. */
 .k8-shimmer.k8-inline { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+/* 글자 자리 로딩 쉬머(2026-12-02): 곡 전환·미디어 정보 대기 중 "타이틀 정보 없음"/"미디어 정보 대기" 대신 표시. */
+.k8-skel-line { position: relative; display: inline-block; vertical-align: middle; overflow: hidden; height: .78em; max-width: 100%; border-radius: 5px; background: #262c33; font-style: normal; pointer-events: none; }
+.k8-skel-line:after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 60%;
+  background: -webkit-linear-gradient(left, rgba(255,255,255,0), rgba(255,255,255,.11), rgba(255,255,255,0));
+  background: linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,.11), rgba(255,255,255,0));
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: k8-sweep 1.4s ease-in-out infinite; animation: k8-sweep 1.4s ease-in-out infinite; }
 .hcard-art[data-cover="true"] .art-badge { display: none; }
 .split-mini-btn .ico { width: 18px; height: 18px; display: block; margin: auto; flex-shrink: 0; }
 .view-chip { white-space: nowrap; }
@@ -1920,19 +1920,55 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 /* 0.4.57 기아 K8 설명서 D-systemoverview_home_main.png(1920×720 환산)와 겹쳐 맞춤. 차 WebView는 gap을 못 써서
    간격은 margin으로만 준다. 메뉴 아이콘 줄 50~83·33~60, 이름 글자 109부터, 시계 숫자 높이 38(밑 66),
    페이지 막대 36×5·간격 10·가운데 692, 켜진 막대 #bdbdbd·꺼진 막대 #454747, 카드 테두리 #3f4143. */
-/* 잘린 모서리: 설명서 기준 한 변 40px(1920 기준 = 2.1vw), 잘린 선에도 테두리선을 긋는다. */
-/* 차(Chrome 30)는 clip-path 안의 calc() 를 못 읽어 다각형이 깨지고 타일 오른쪽이 잘렸다(실차 test18). vw 가 든 이 선언은 차에서 통째로 버려져 모서리를 자르지 않는다(test17 과 같음). */
-.chamfer-br { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 2.1vw), calc(100% - 2.1vw) 100%, 0 100%); } /*c30-ok: 차는 이 선언을 통째로 버려 자르지 않는다(대체 값을 넣으면 다각형이 깨진다)*/
-.chamfer-both { clip-path: polygon(2.1vw 0, 100% 0, 100% calc(100% - 2.1vw), calc(100% - 2.1vw) 100%, 0 100%, 0 2.1vw); } /*c30-ok: 차는 이 선언을 통째로 버려 자르지 않는다(대체 값을 넣으면 다각형이 깨진다)*/
-.hcard.chamfer-br::after, .hcard.chamfer-both::after, .app-tile.chamfer-both::after, .hcard.chamfer-both::before, .app-tile.chamfer-both::before {
-  content: ""; position: absolute; z-index: 3; width: 2.1vw; height: 2.1vw; pointer-events: none;
+/* 잘린 모서리(2026-12-02 test105): clip-path + 350ms JS 잘라내기 완전 제거.
+   - 상단 아트(.chamfer-both: 홈 3번 카드·전체 앱 타일)는 캔버스가 좌상단 잘린 5각형 + 1px 테두리를 직접 그림(알파 투명).
+   - 상단 아트(.chamfer-br: 홈 지도·미디어 카드)는 좌상단 직각이므로 일반 border.
+   - 하단 캡션(.hcard-caption / .app-tile-caption)은 45도 그라데이션으로 우하단 삼각형을 첫 프레임부터 투명으로 비우고
+     calc() 없는 ::before(하단선)·::after(우측선)로 테두리를 정확히 잇는다. */
+.hcard, .app-tile, .legacy .hcard, .legacy .app-tile {
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  -webkit-clip-path: none; clip-path: none;
 }
-.hcard.chamfer-br::after, .hcard.chamfer-both::after, .app-tile.chamfer-both::after {
-  right: 0; bottom: 0; background: linear-gradient(to bottom right, transparent 44%, #464748 44%, #464748 50%, transparent 50%);
+.hcard.chamfer-br > .hcard-art {
+  border: 1px solid #464748; border-bottom: 0;
 }
-.hcard.chamfer-both::before, .app-tile.chamfer-both::before {
-  left: 0; top: 0; background: linear-gradient(to bottom right, transparent 50%, #464748 50%, #464748 56%, transparent 56%);
+.hcard.chamfer-both > .hcard-art, .app-tile > .app-tile-art {
+  border: 0; background: transparent;
 }
+.hcard-caption, .app-tile-caption {
+  position: relative;
+  border: 0;
+  border-left: 1px solid #464748;
+  border-top: 1px solid rgba(255,255,255,.07);
+}
+.app-tile-caption { border-top: 0; }
+.hcard-caption {
+  background: -webkit-linear-gradient(135deg, transparent 1.485vw, #464748 1.485vw, #464748 1.56vw, #1d1e20 1.56vw);
+  background: linear-gradient(315deg, transparent 1.485vw, #464748 1.485vw, #464748 1.56vw, #1d1e20 1.56vw);
+}
+.app-tile-caption {
+  background: -webkit-linear-gradient(135deg, transparent 1.485vw, #464748 1.485vw, #464748 1.56vw, #181615 1.56vw);
+  background: linear-gradient(315deg, transparent 1.485vw, #464748 1.485vw, #464748 1.56vw, #181615 1.56vw);
+}
+.hcard-caption::before, .app-tile-caption::before {
+  content: ""; position: absolute; left: 0; right: 2.1vw; bottom: 0; height: 1px;
+  background: #464748; pointer-events: none; z-index: 3;
+}
+.hcard-caption::after, .app-tile-caption::after {
+  content: ""; position: absolute; right: 0; top: 0; bottom: 2.1vw; width: 1px;
+  background: #464748; pointer-events: none; z-index: 3;
+}
+/* Chrome 30(.legacy, 1280px 기준): 그라데이션 정지점의 vw 계산 오차를 피하기 위해 px 고정값(2.1vw=27px, 27/sqrt(2)=19px). */
+.legacy .hcard-caption {
+  background: -webkit-linear-gradient(135deg, transparent 19px, #464748 19px, #464748 20.5px, #1d1e20 20.5px);
+  background: linear-gradient(315deg, transparent 19px, #464748 19px, #464748 20.5px, #1d1e20 20.5px);
+}
+.legacy .app-tile-caption {
+  background: -webkit-linear-gradient(135deg, transparent 19px, #464748 19px, #464748 20.5px, #181615 20.5px);
+  background: linear-gradient(315deg, transparent 19px, #464748 19px, #464748 20.5px, #181615 20.5px);
+}
+.legacy .hcard-caption::before, .legacy .app-tile-caption::before { right: 27px; }
+.legacy .hcard-caption::after, .legacy .app-tile-caption::after { bottom: 27px; }
 .profile-btn { gap: 0; }
 .profile-btn { font-size: 0; }
 #profile-btn #driver-name { font-size: 1.77vw; }
@@ -3126,6 +3162,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var appPages = ['apps1', 'apps2', 'apps3', 'apps4', 'apps5'];   // 타일 수만큼만 쓴다(appsPageUsed)
   var tilesPerPage = 6;
   var inVehicle = !!window.K8Host;
+  var mockPreview = !inVehicle && /(?:^|[?&])mock=1(?:&|$)/.test(location.search);
   var livePreview = inVehicle || /(?:^|[?&])vehicle=1(?:&|$)/.test(location.search);
   var settingsSection = '';
 var stockScreenGroup = '';
@@ -3882,14 +3919,112 @@ var stockSub = '';
   }
 
   // 곡은 왔는데 표지를 찾는 중(Java 가 최대 12초 알려 줌)이거나 새 표지 디코딩 중이면 앨범 칸에 쉬머. 모양이 바뀔 때만 DOM 을 만진다.
+  // 2026-12-02(test104): 곡 전환 직후(최대 2.6초)와 미디어 정보 대기/자리표시자(최대 10초) 동안 제목·부제·표지 모두 쉬머.
   var coverSearching = false, lastSkelKey = '';
+  var metaWaitKey = '', metaWaitUntil = 0, metaWaitTimer = 0;
+  var trackSwitchUntil = 0, trackSwitchFromKey = '', trackSwitchTimer = 0;
   function isMediaPlaceholderTitle(title, artist) {
+    if (!title) return true;
+    if (title === '미디어 정보 대기' || title === '타이틀 정보 없음' || title === '재생 중인 미디어 없음') return true;
     if (artist) return false;
     return title === '블루투스 오디오' || title === 'USB 음악' || title === '멜론'
-      || title === '지니 뮤직' || title === 'CarPlay' || title === 'Android Auto'
-      || title === '미디어 정보 대기';
+      || title === '지니 뮤직' || title === 'CarPlay' || title === 'Android Auto';
+  }
+  function isTrackMediaSource(src) {
+    return !src || src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie' || src === 'carplay' || src === 'aa';
+  }
+  function currentTrackMetaKey() {
+    var tr = state.tracks[state.trackIndex] || {};
+    return (tr.title || '') + '\n' + (tr.artist || '') + '\n' + (state.mediaSource || '');
+  }
+  function skelLineHtml(width) {
+    return '<i class="k8-skel-line" style="width:' + width + '"></i>';
+  }
+  function refreshMediaShimmerViews() {
+    syncCoverSkel();
+    updateHomeMediaText();
+    if (state.page === 'music') renderCcncScreen();
+    renderSheet();
+    if (isDetailPage(state.page)) renderBottomBar();
+  }
+  function syncMetaWaitWindow() {
+    if (!livePreview) return;
+    var tr = state.tracks[state.trackIndex] || {};
+    var src = state.mediaSource || '';
+    var placeholder = isMediaPlaceholderTitle(tr.title, tr.artist);
+    if (!isTrackMediaSource(src) || !placeholder) {
+      metaWaitKey = '';
+      metaWaitUntil = 0;
+      if (metaWaitTimer) { window.clearTimeout(metaWaitTimer); metaWaitTimer = 0; }
+      return;
+    }
+    var key = src + '|' + (tr.title || '');
+    if (key !== metaWaitKey) {
+      metaWaitKey = key;
+      metaWaitUntil = Date.now() + 10000;
+      if (metaWaitTimer) window.clearTimeout(metaWaitTimer);
+      metaWaitTimer = window.setTimeout(function () {
+        metaWaitTimer = 0;
+        metaWaitUntil = 0;
+        refreshMediaShimmerViews();
+      }, 10050);
+    }
+  }
+  function beginTrackSwitchShimmer() {
+    if (!livePreview || !isTrackMediaSource(state.mediaSource)) return;
+    trackSwitchFromKey = currentTrackMetaKey();
+    trackSwitchUntil = Date.now() + 2600;
+    if (trackSwitchTimer) window.clearTimeout(trackSwitchTimer);
+    trackSwitchTimer = window.setTimeout(function () {
+      trackSwitchTimer = 0;
+      trackSwitchUntil = 0;
+      refreshMediaShimmerViews();
+    }, 2650);
+    refreshMediaShimmerViews();
+  }
+  function clearTrackSwitchShimmer() {
+    if (!trackSwitchUntil) return;
+    trackSwitchUntil = 0;
+    trackSwitchFromKey = '';
+    if (trackSwitchTimer) { window.clearTimeout(trackSwitchTimer); trackSwitchTimer = 0; }
+  }
+  function mediaMetaLoading() {
+    if (!livePreview || mockPreview) return false;
+    var src = state.mediaSource || '';
+    if (!isTrackMediaSource(src)) return false;
+    var now = Date.now();
+    if (trackSwitchUntil > now) return true;
+    var tr = state.tracks[state.trackIndex] || {};
+    if (!isMediaPlaceholderTitle(tr.title, tr.artist)) return false;
+    syncMetaWaitWindow();
+    return metaWaitUntil > now;
+  }
+  function updateHomeMediaText() {
+    var tr = state.tracks[state.trackIndex] || {};
+    var loading = mediaMetaLoading();
+    var titleEl = document.getElementById('home-media-title');
+    var subEl = document.getElementById('home-media-sub');
+    var stTrack = document.getElementById('standby-track');
+    var stArtist = document.getElementById('standby-artist');
+    if (loading) {
+      var tSkel = skelLineHtml('68%');
+      var sSkel = skelLineHtml('46%');
+      if (titleEl && titleEl.innerHTML !== tSkel) titleEl.innerHTML = tSkel;
+      if (subEl && subEl.innerHTML !== sSkel) subEl.innerHTML = sSkel;
+      if (stTrack && stTrack.innerHTML !== tSkel) stTrack.innerHTML = tSkel;
+      if (stArtist && stArtist.innerHTML !== sSkel) stArtist.innerHTML = sSkel;
+    } else {
+      var titleTxt = tr.title || '';
+      var subTxt = [tr.artist, tr.album, mediaSettings].filter(Boolean).join(' · ');
+      var stSub = (tr.artist || '') + (tr.album ? ' · ' + tr.album : '');
+      if (titleEl && (titleEl.querySelector('.k8-skel-line') || titleEl.textContent !== titleTxt)) titleEl.textContent = titleTxt;
+      if (subEl && (subEl.querySelector('.k8-skel-line') || subEl.textContent !== subTxt)) subEl.textContent = subTxt;
+      if (stTrack && (stTrack.querySelector('.k8-skel-line') || stTrack.textContent !== titleTxt)) stTrack.textContent = titleTxt;
+      if (stArtist && (stArtist.querySelector('.k8-skel-line') || stArtist.textContent !== stSub)) stArtist.textContent = stSub;
+    }
   }
   function coverLoadingActive() {
+    if (mediaMetaLoading()) return true;
     var tr = state.tracks[state.trackIndex] || {};
     var known = !!(tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist));
     var src = state.mediaSource;
@@ -3943,16 +4078,50 @@ var stockSub = '';
     drawPhoneCardCanvas();
   }
 
+  function chamferCutPx() {
+    if (document.documentElement.classList.contains('legacy')) return 27;
+    return Math.round((window.innerWidth || 1280) * 0.021);
+  }
+  function traceChamferTopLeft(ctx, w, h, cut) {
+    var c = Math.max(0, Math.min(cut, w - 1, h - 1));
+    ctx.beginPath();
+    ctx.moveTo(c, 0);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.lineTo(0, c);
+    ctx.closePath();
+  }
+  function strokeChamferTopLeft(ctx, w, h, cut) {
+    var c = Math.max(0, Math.min(cut, w - 1, h - 1));
+    ctx.save();
+    ctx.strokeStyle = '#464748';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0.5, h);
+    ctx.lineTo(0.5, c);
+    ctx.lineTo(c, 0.5);
+    ctx.lineTo(w - 0.5, 0.5);
+    ctx.lineTo(w - 0.5, h);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawPhoneCardCanvas() {
     var canvas = document.getElementById('home-phone-canvas');
     if (!canvas) return;
     var tileId = state.homeThirdTile || 'phone';
-    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight;
+    var cut = chamferCutPx();
+    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut;
     if (canvas.clientWidth > 0 && key === lastPhoneCardKey) return;
     var info = setupCanvas(canvas);
     if (!info) return;
     if (canvas.clientWidth > 0) lastPhoneCardKey = key;
     var ctx = info.ctx, w = info.w, h = info.h;
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    traceChamferTopLeft(ctx, w, h, cut);
+    ctx.clip();
     ctx.fillStyle = '#151925';
     ctx.fillRect(0, 0, w, h);
 
@@ -3975,19 +4144,20 @@ var stockSub = '';
       ctx.closePath();
       ctx.stroke();
       ctx.restore();
-      return;
+    } else {
+      var scale = Math.min(w * 0.46, h * 0.42, 82) / 70;
+      ctx.save();
+      ctx.translate((w - scale * 70) / 2, (h - scale * 70) / 2);
+      ctx.scale(scale, scale);
+      ctx.lineWidth = 3.1;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#eef1f4';
+      drawTileIcon(ctx, tileId);
+      ctx.restore();
     }
-
-    var scale = Math.min(w * 0.46, h * 0.42, 82) / 70;
-    ctx.save();
-    ctx.translate((w - scale * 70) / 2, (h - scale * 70) / 2);
-    ctx.scale(scale, scale);
-    ctx.lineWidth = 3.1;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#eef1f4';
-    drawTileIcon(ctx, tileId);
     ctx.restore();
+    strokeChamferTopLeft(ctx, w, h, cut);
   }
 
   /* Draw App Tile Facet + Icon (5W mod video 6.2s, 14.2s, 16.5s) */
@@ -4133,6 +4303,11 @@ var stockSub = '';
       if (!info) return;
       c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h));
       var ctx = info.ctx, w = info.w, h = info.h;
+      var cut = chamferCutPx();
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      traceChamferTopLeft(ctx, w, h, cut);
+      ctx.clip();
       // ccNC all-features cards (E-gf_motion_swipe.gif): one flat dark tone for every app.
       ctx.fillStyle = '#25211f';
       ctx.fillRect(0, 0, w, h);
@@ -4147,6 +4322,14 @@ var stockSub = '';
       ctx.strokeStyle = '#f3f8ff';
       drawTileIcon(ctx, c.getAttribute('data-tile-id'));
       ctx.restore();
+      // 숨긴 타일 어둠 덮개도 좌상단 잘린 5각형 안에서 직접 칠한다(직사각 .tile-shade 제거)
+      var tileArticle = c.parentNode && c.parentNode.parentNode;
+      if (tileArticle && tileArticle.classList && tileArticle.classList.contains('tile-hidden')) {
+        ctx.fillStyle = 'rgba(0,0,0,0.62)';
+        ctx.fillRect(0, 0, w, h);
+      }
+      ctx.restore();
+      strokeChamferTopLeft(ctx, w, h, cut);
     }
   }
 
@@ -4180,7 +4363,6 @@ var stockSub = '';
       el.innerHTML =
         '<div class="app-tile-art">' + badgeHtml +
           '<canvas data-tile-id="' + tile.id + '" data-color="' + tile.color + '"></canvas>' +
-          (tileHidden(tile) ? '<span class="tile-shade"></span>' : '') +
         '</div>' +
         '<div class="app-tile-caption">' +
           '<strong>' + tile.label + '</strong>' +
@@ -4226,34 +4408,11 @@ var stockSub = '';
       container.appendChild(el);
     });
     paintAppTiles(container);
-    scheduleChamfers();
     if (container.offsetWidth > 0 && container.offsetHeight > 0 && !appsCanvasesNeedPaint(container)) {
       appsPageRendered[targetPage] = true;
     } else {
       appsPageRendered[targetPage] = false;
     }
-  }
-
-  /* 잘린 모서리: 차(Chrome 30)는 clip-path 안 calc() 를 못 읽어 CSS 다각형을 버린다(test18 부터 줄만 그려짐).
-     카드 크기를 재서 px 다각형을 직접 넣는다(한 변 = 화면 폭의 2.1%, 설명서 1920 기준 40px). 크기가 같으면 다시 넣지 않는다. */
-  function applyChamfers() {
-    var cut = Math.round(window.innerWidth * 0.021);
-    Array.prototype.forEach.call(document.querySelectorAll('.chamfer-br, .chamfer-both'), function (el) {
-      var w = el.offsetWidth, h = el.offsetHeight;
-      if (!w || !h) return;
-      var both = /(^|\s)chamfer-both(\s|$)/.test(el.className), key = w + 'x' + h + 'x' + cut + (both ? 'b' : 'r');
-      if (el.getAttribute('data-cut') === key) return;
-      el.setAttribute('data-cut', key);
-      var poly = 'polygon(' + (both ? cut + 'px 0, ' : '0 0, ') + w + 'px 0, ' + w + 'px ' + (h - cut) + 'px, ' + (w - cut) + 'px ' + h + 'px, 0 ' + h + 'px' +
-        (both ? ', 0 ' + cut + 'px' : '') + ')';
-      el.style.webkitClipPath = poly;
-      el.style.clipPath = poly;
-    });
-  }
-  var chamferTimer = 0;
-  function scheduleChamfers() {   // 넘김이 끝난 뒤 한 번(넘기는 동안 크기를 재지 않게)
-    clearTimeout(chamferTimer);
-    chamferTimer = setTimeout(applyChamfers, 350);
   }
 
   function layoutHomeCards() {
@@ -4267,7 +4426,6 @@ var stockSub = '';
       if (card.style.left !== want) card.style.left = want;   // 같은 값을 다시 넣으면 홈을 통째로 다시 배치한다
       left += width[name] + .75;
     });
-    scheduleChamfers();
   }
 
   function handleTileAction(tile) {
@@ -5209,6 +5367,7 @@ var stockSub = '';
             if (page === 'music') updateMusicPlayButtons();
             else renderCcncScreen();
           }
+          if (what === 'prev' || what === 'next') beginTrackSwitchShimmer();
         }   // 곡을 넘기면 바로 재생 표시(순정 방송은 늦게 온다)
         return;
       }
@@ -5326,9 +5485,9 @@ var stockSub = '';
     if (o.center) h += o.center;
     else {
       if (o.label) h += '<span class="ccnc-pos ccnc-txt cc-k-label">' + escapeText(o.label) + '</span>';
-      h += '<span class="ccnc-pos ccnc-txt cc-k-title">' + escapeText(o.title || '') + '</span>';
-      if (o.sub1) h += '<span class="ccnc-pos ccnc-txt cc-k-sub" style="top:272px">' + escapeText(o.sub1) + '</span>';
-      if (o.sub2) h += '<span class="ccnc-pos ccnc-txt cc-k-sub dim" style="top:324px">' + escapeText(o.sub2) + '</span>';
+      h += '<span class="ccnc-pos ccnc-txt cc-k-title">' + (o.titleHtml || escapeText(o.title || '')) + '</span>';
+      if (o.sub1Html || o.sub1) h += '<span class="ccnc-pos ccnc-txt cc-k-sub" style="top:272px">' + (o.sub1Html || escapeText(o.sub1)) + '</span>';
+      if (o.sub2Html || o.sub2) h += '<span class="ccnc-pos ccnc-txt cc-k-sub dim" style="top:324px">' + (o.sub2Html || escapeText(o.sub2)) + '</span>';
       h += o.buttons || '';
       if (o.pct !== undefined) {
         h += '<span class="ccnc-pos cc-k-line"><span style="width:' + Math.round(o.pct * 8.8) + 'px"></span></span>';
@@ -5355,15 +5514,16 @@ var stockSub = '';
   var sheetOpen = false, lastSheetHtml = '';
   function musicSheetHtml() {
     var tr = state.tracks[state.trackIndex] || {};
-    var known = tr.title && tr.title !== '미디어 정보 대기';
+    var loading = mediaMetaLoading();
+    var known = tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist);
     var dev = musicDeviceLabel();
     var isStream = state.mediaSource === 'melon' || state.mediaSource === 'genie';
     return '<span class="ccnc-pos cc-sheet-panel"></span>' +
       ccBack(sourceLabel(state.mediaSource) || '블루투스 오디오') +
       '<span class="ccnc-pos ccnc-txt cc-d-dev">' + escapeText(dev) + '</span>' +
-      '<span class="ccnc-pos ccnc-txt cc-big" style="top:206px">' + escapeText(known ? tr.title : '타이틀 정보 없음') + '</span>' +
-      '<span class="ccnc-pos ccnc-txt cc-d-artist">' + escapeText(tr.artist || '아티스트 정보 없음') + '</span>' +
-      '<span class="ccnc-pos ccnc-txt cc-d-album">' + escapeText(tr.album || '앨범 정보 없음') + '</span>' +
+      '<span class="ccnc-pos ccnc-txt cc-big" style="top:206px">' + (loading ? skelLineHtml('640px') : escapeText(known ? tr.title : '타이틀 정보 없음')) + '</span>' +
+      '<span class="ccnc-pos ccnc-txt cc-d-artist">' + (loading ? skelLineHtml('380px') : escapeText(tr.artist || '아티스트 정보 없음')) + '</span>' +
+      '<span class="ccnc-pos ccnc-txt cc-d-album">' + (loading ? skelLineHtml('280px') : escapeText(tr.album || '앨범 정보 없음')) + '</span>' +
       ccButton(175, 446, 'data-cc="prev"', CC_ICONS.prev, '이전') +
       ccButton(338, 446, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
       ccButton(496, 446, 'data-cc="next"', CC_ICONS.next, '다음') +
@@ -5428,6 +5588,7 @@ var stockSub = '';
         if (livePreview && !host('media-' + what)) return;
         state.playing = what === 'toggle' ? !state.playing : livePreview || state.playing;
         updateMusicPlayButtons();
+        if (livePreview && (what === 'prev' || what === 'next')) beginTrackSwitchShimmer();
       });
     });
   }
@@ -5443,7 +5604,8 @@ var stockSub = '';
 
   function renderCcncMusic() {
     var tr = state.tracks[state.trackIndex] || {};
-    var known = tr.title && tr.title !== '미디어 정보 대기';
+    var loading = mediaMetaLoading();
+    var known = tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist);
     var dev = musicDeviceLabel();
     var isStream = state.mediaSource === 'melon' || state.mediaSource === 'genie';
     var h = '';
@@ -5453,6 +5615,9 @@ var stockSub = '';
     h += ccMain2({
       name: dev, label: dev,
       title: known ? tr.title : '타이틀 정보 없음', sub1: tr.artist || '아티스트 정보 없음', sub2: tr.album || '앨범 정보 없음',
+      titleHtml: loading ? skelLineHtml('580px') : '',
+      sub1Html: loading ? skelLineHtml('360px') : '',
+      sub2Html: loading ? skelLineHtml('260px') : '',
       buttons: ccMainButtons([['prev', CC_ICONS.prev, '이전'],
         ['toggle', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생'], ['next', CC_ICONS.next, '다음']]),
       pct: tr.pct > 0 ? tr.pct : 0, cur: tr.cur && tr.cur !== '—' ? tr.cur : '', dur: tr.dur && tr.dur !== '—' ? tr.dur : '',
@@ -7543,10 +7708,21 @@ var stockSub = '';
     var tr = state.tracks[state.trackIndex];
 
     // ccNC shows the boxed play icon and "Off" until a source has a real track.
-    var mediaOn = !!(state.playing || (livePreview && tr && tr.title && tr.title !== '미디어 정보 대기'));
+    var loading = mediaMetaLoading();
+    var mediaOn = !!(loading || state.playing || (livePreview && tr && tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist)));
     document.getElementById('bb-media-btn').classList.toggle('media-off', !mediaOn);
-    document.getElementById('bb-media-title').textContent = mediaOn ? tr.title : 'Off';
-    document.getElementById('bb-media-sub').textContent = mediaOn ? tr.artist || mediaSettings : '';
+    var bbTitle = document.getElementById('bb-media-title');
+    var bbSub = document.getElementById('bb-media-sub');
+    if (loading) {
+      var btSkel = skelLineHtml('68%'), bsSkel = skelLineHtml('46%');
+      if (bbTitle.innerHTML !== btSkel) bbTitle.innerHTML = btSkel;
+      if (bbSub.innerHTML !== bsSkel) bbSub.innerHTML = bsSkel;
+    } else {
+      var nextBt = mediaOn ? tr.title : 'Off';
+      var nextBs = mediaOn ? tr.artist || mediaSettings : '';
+      if (bbTitle.querySelector('.k8-skel-line') || bbTitle.textContent !== nextBt) bbTitle.textContent = nextBt;
+      if (bbSub.querySelector('.k8-skel-line') || bbSub.textContent !== nextBs) bbSub.textContent = nextBs;
+    }
     document.getElementById('bb-media-topline').style.width = state.playing ? (tr.pct + '%') : '0%';
     drawAlbumArt(document.getElementById('bb-thumb-canvas'));
 
@@ -7969,11 +8145,8 @@ var stockSub = '';
       destBtns[i].setAttribute('aria-pressed', String(destBtns[i].getAttribute('data-dest') === state.dest));
     }
 
-    document.getElementById('home-media-title').textContent = tr.title;
-    document.getElementById('home-media-sub').textContent = [tr.artist, tr.album, mediaSettings].filter(Boolean).join(' · ');
+    updateHomeMediaText();
     document.getElementById('home-media-prog').style.width = tr.pct + '%';
-    document.getElementById('standby-track').textContent = tr.title;
-    document.getElementById('standby-artist').textContent = tr.artist + (tr.album ? ' · ' + tr.album : '');
     renderHomePlayButton();
 
     document.getElementById('navi-compass-label').textContent = state.naviViewMode;
@@ -8355,7 +8528,6 @@ var stockSub = '';
     updateAllStatuses();
     if (next === 'search') renderSearch();
     if (next === 'memo' && inVehicle) host('memo-refresh');
-    if (next === 'home' || isAppsPage(next)) scheduleChamfers();
   }
 
   function navigateTo(next) {
@@ -8996,6 +9168,11 @@ var stockSub = '';
       track.dur = format(duration);
       track.pct = duration > 0 ? Math.max(0, Math.min(100, 100 * position / duration)) : 0;
       if (position >= 0) { mediaPos = position; mediaPosAt = Date.now(); }
+      var curMetaKey = (title || '') + '\n' + (artist || '') + '\n' + incomingSource;
+      if (trackSwitchUntil && curMetaKey !== trackSwitchFromKey && !isMediaPlaceholderTitle(title, artist)) {
+        clearTrackSwitchShimmer();
+      }
+      syncMetaWaitWindow();
       // 곡·재생 상태가 그대로고 재생 위치만 바뀐 방송(재생 중 0.3~0.5초마다 옴)은 진행 막대와 재생 시트만 고친다.
       // 전엔 매번 홈 전체를 다시 그려 차에서 한 번에 12~36ms 씩 화면을 붙잡았다(2026-11-27).
       var mediaKey = [title, artist, playing, source, settings, duration].join('|');
@@ -9008,6 +9185,7 @@ var stockSub = '';
         return;
       }
       lastMediaKey = mediaKey;
+      syncCoverSkel();
       if (!currentLyricsTrack || currentLyricsTrack.title !== title || currentLyricsTrack.artist !== artist
           || currentLyricsTrack.source !== source) {
         track.album = '';
@@ -9023,6 +9201,7 @@ var stockSub = '';
       }
       if (isDetailPage(state.page) && state.page !== 'media') {
         renderBottomBar(); renderSplitWidget();
+        if (state.page === 'music') renderCcncScreen();
         if (state.page === 'settings' && settingsSection === 'devices') updateControlLabels();
       } else if (!isAppsPage(state.page)) statusesWhenIdle();
     },
@@ -9679,13 +9858,13 @@ var stockSub = '';
     renderMediaStage();
   });
   function prevTrack() {
-    if (livePreview) { host('media-prev'); return; }
+    if (livePreview) { if (host('media-prev')) beginTrackSwitchShimmer(); return; }
     state.trackIndex = (state.trackIndex - 1 + state.tracks.length) % state.tracks.length;
     state.playing = true;
     updateAllStatuses();
   }
   function nextTrack() {
-    if (livePreview) { host('media-next'); return; }
+    if (livePreview) { if (host('media-next')) beginTrackSwitchShimmer(); return; }
     state.trackIndex = (state.trackIndex + 1) % state.tracks.length;
     state.playing = true;
     updateAllStatuses();
@@ -10435,7 +10614,7 @@ var stockSub = '';
     }
     // 하단 미디어 칸의 좌우 스와이프: 왼쪽=다음 곡, 오른쪽=이전 곡(60px 이상).
     if (g.inMediaBox && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      host(dx < 0 ? 'media-next' : 'media-prev');
+      if (host(dx < 0 ? 'media-next' : 'media-prev')) beginTrackSwitchShimmer();
       return true;
     }
     if (g.inMediaBox && isDetailPage(state.page) && dy < -36 && Math.abs(dy) > Math.abs(dx)) {

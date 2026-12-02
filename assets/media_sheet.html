@@ -61,6 +61,12 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   -webkit-animation: sheet-sweep 1.4s ease-in-out infinite; animation: sheet-sweep 1.4s ease-in-out infinite; }
 @-webkit-keyframes sheet-sweep { from { -webkit-transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(270%,0,0); } }
 @keyframes sheet-sweep { from { -webkit-transform: translate3d(-100%,0,0); transform: translate3d(-100%,0,0); } to { -webkit-transform: translate3d(270%,0,0); transform: translate3d(270%,0,0); } }
+.skel-line { position: relative; display: inline-block; vertical-align: middle; overflow: hidden; height: .78em; max-width: 100%; border-radius: 5px; background: #262c33; pointer-events: none; }
+.skel-line:after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 60%;
+  background: -webkit-linear-gradient(left, rgba(255,255,255,0), rgba(255,255,255,.11), rgba(255,255,255,0));
+  background: linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,.11), rgba(255,255,255,0));
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation: sheet-sweep 1.4s ease-in-out infinite; animation: sheet-sweep 1.4s ease-in-out infinite; }
 #sheet-lyrics-tab { position:absolute; left:965px; top:384px; color:#eee; background:#25282d; border:0; border-radius:6px; width:148px; height:56px; font-size:26px; }
 #sheet-lyrics-panel { position:absolute; left:158px; top:100px; width:1000px; height:245px; padding:14px 18px; box-sizing:border-box; background:#161719; color:#eee; font-size:30px; line-height:1.55; overflow:auto; white-space:pre-line; z-index:2; }
 </style>
@@ -193,6 +199,7 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       send(act);
       playing = act === 'play' ? !playing : true;
       renderToggle();
+      if (act === 'previous' || act === 'next') beginSwitchShimmer();
     };
   });
   function renderToggle() {
@@ -204,9 +211,83 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   setInterval(function () { if (playing && dur > 0) { pos += 1000; progress(); } }, 1000);
   var coverImg = document.getElementById('cover'), artSkel = document.getElementById('art-skel');
   var sheetSearching = false, sheetKnown = false, requestedSheetCover = '';
+  var lastTitle = '', lastArtist = '', lastAlbum = '', lastSource = '';
+  var metaWaitKey = '', metaWaitUntil = 0, metaWaitTimer = 0;
+  var switchUntil = 0, switchFromKey = '', switchTimer = 0;
+  var PLACEHOLDER_TITLES = {
+    '미디어 정보 대기': 1, '타이틀 정보 없음': 1, '재생 중인 미디어 없음': 1,
+    '블루투스 오디오': 1, 'USB 음악': 1, '멜론': 1, '지니 뮤직': 1, 'CarPlay': 1, 'Android Auto': 1
+  };
+  function isTrackSource(src) {
+    return !src || src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie' || src === 'carplay' || src === 'aa';
+  }
+  function isPlaceholderTitle(t, a) {
+    if (!t) return true;
+    if (t === '미디어 정보 대기' || t === '타이틀 정보 없음' || t === '재생 중인 미디어 없음') return true;
+    return !a && !!PLACEHOLDER_TITLES[t];
+  }
+  function skelLineHtml(width) {
+    return '<span class="skel-line" style="width:' + width + '"></span>';
+  }
+  function syncMetaWaitWindow() {
+    var placeholder = isPlaceholderTitle(lastTitle, lastArtist);
+    if (!isTrackSource(lastSource) || !placeholder) {
+      metaWaitKey = '';
+      metaWaitUntil = 0;
+      if (metaWaitTimer) { clearTimeout(metaWaitTimer); metaWaitTimer = 0; }
+      return;
+    }
+    var key = (lastSource || '') + '|' + (lastTitle || '');
+    if (key !== metaWaitKey) {
+      metaWaitKey = key;
+      metaWaitUntil = Date.now() + 10000;
+      if (metaWaitTimer) clearTimeout(metaWaitTimer);
+      metaWaitTimer = setTimeout(function () {
+        metaWaitTimer = 0;
+        metaWaitUntil = 0;
+        renderSheetMeta();
+      }, 10050);
+    }
+  }
+  function beginSwitchShimmer() {
+    if (!isTrackSource(lastSource)) return;
+    switchFromKey = (lastTitle || '') + '\n' + (lastArtist || '') + '\n' + (lastSource || '');
+    switchUntil = Date.now() + 2600;
+    if (switchTimer) clearTimeout(switchTimer);
+    switchTimer = setTimeout(function () {
+      switchTimer = 0;
+      switchUntil = 0;
+      renderSheetMeta();
+    }, 2650);
+    renderSheetMeta();
+  }
+  function sheetMetaLoading() {
+    if (!isTrackSource(lastSource)) return false;
+    var now = Date.now();
+    if (switchUntil > now) return true;
+    if (!isPlaceholderTitle(lastTitle, lastArtist)) return false;
+    syncMetaWaitWindow();
+    return metaWaitUntil > now;
+  }
   function refreshSheetArt() {
     var hasCover = !coverImg.hidden;
-    artSkel.hidden = !((sheetSearching || !!requestedSheetCover) && !hasCover && sheetKnown);
+    artSkel.hidden = !(sheetMetaLoading() || ((sheetSearching || !!requestedSheetCover) && !hasCover && sheetKnown));
+  }
+  function renderSheetMeta() {
+    var loading = sheetMetaLoading();
+    var titleEl = document.getElementById('title');
+    var artistEl = document.getElementById('artist');
+    var albumEl = document.getElementById('album');
+    if (loading) {
+      titleEl.innerHTML = skelLineHtml('640px');
+      artistEl.innerHTML = skelLineHtml('380px');
+      albumEl.innerHTML = skelLineHtml('280px');
+    } else {
+      titleEl.textContent = (lastTitle && !isPlaceholderTitle(lastTitle, lastArtist)) ? lastTitle : '타이틀 정보 없음';
+      artistEl.textContent = lastArtist || '아티스트 정보 없음';
+      albumEl.textContent = lastAlbum || '앨범 정보 없음';
+    }
+    refreshSheetArt();
   }
   coverImg.onload = function () {
     if (!requestedSheetCover || coverImg.getAttribute('src') !== requestedSheetCover) return;
@@ -220,9 +301,25 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
     coverImg.removeAttribute('src');
     refreshSheetArt();
   };
+  syncMetaWaitWindow();
+  renderSheetMeta();
   window.K8Sheet = {
     media: function (title, artist, isPlaying, position, duration, source, device, album) {
-      var key = title ? title + '\n' + artist : '';
+      var t = title ? String(title) : '';
+      var a = artist ? String(artist) : '';
+      var alb = album ? String(album) : '';
+      var src = source ? String(source) : '';
+      var curMetaKey = t + '\n' + a + '\n' + src;
+      if (switchUntil && curMetaKey !== switchFromKey && !isPlaceholderTitle(t, a)) {
+        switchUntil = 0;
+        switchFromKey = '';
+        if (switchTimer) { clearTimeout(switchTimer); switchTimer = 0; }
+      }
+      lastTitle = t;
+      lastArtist = a;
+      lastAlbum = alb;
+      lastSource = src;
+      var key = (t && !isPlaceholderTitle(t, a)) ? t + '\n' + a : '';
       if (trackKey !== key) {
         trackKey = key;
         if (lyricsOpen) {
@@ -230,20 +327,18 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
           lyricsPanel.scrollTop = 0;
         }
       }
-      document.getElementById('album').textContent = album || '앨범 정보 없음';
-      sheetKnown = !!title;
+      sheetKnown = !!key;
       playing = isPlaying === true;
       pos = position > 0 ? position : 0;
       dur = duration > 0 ? duration : 0;
-      document.getElementById('title').textContent = title || '타이틀 정보 없음';
-      document.getElementById('artist').textContent = artist || '아티스트 정보 없음';
       var srcNames = { usb: 'USB 음악', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
       var devNames = { usb: 'USB', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
-      document.getElementById('source').textContent = srcNames[source] || '블루투스 오디오';
-      document.getElementById('device').textContent = devNames[source] || device || '블루투스 기기';
+      document.getElementById('source').textContent = srcNames[src] || '블루투스 오디오';
+      document.getElementById('device').textContent = devNames[src] || device || '블루투스 기기';
+      syncMetaWaitWindow();
+      renderSheetMeta();
       renderToggle();
       progress();
-      refreshSheetArt();
     },
     lyricsEnabled: function (enabled) {
       if (lyricsEnabled === enabled) return;

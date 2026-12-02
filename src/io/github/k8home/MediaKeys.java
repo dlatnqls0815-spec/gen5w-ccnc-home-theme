@@ -51,6 +51,10 @@ final class MediaKeys {
     private static boolean radioSplitInitTried;
     private static Object splitRadioManager;
     private static Method setRadioRightNotiMethod;
+    // 2026-12-02(test104, 사용자 승인): 멜론·지니 순정 분할 OSD 즉시 차단용 SplitMusicStreamingManager
+    private static boolean streamSplitInitTried;
+    private static Object splitStreamManager;
+    private static Method setStreamOsdMethod;
     private static volatile boolean quietWarned;
     private static volatile boolean streamCoverWarned;
     private static final int STREAM_COVER_TIMEOUT_MS = 1500;
@@ -109,8 +113,8 @@ final class MediaKeys {
      * Asks the helper to tap the stock navigation's guidance-list button (hidden under the theme row).
      * Blocking: call off the main thread. Returns the helper's reply ("ok", "not-navi", ...) or "" without it.
      */
-    static String toggleStockGuide() {
-        return askHelper("guide");
+    static String toggleStockGuide(boolean split) {
+        return askHelper(split ? "guide split" : "guide");
     }
 
     /** 순정 내비 하위 화면에서 뒤로가기 키를 NEMESIS 도우미로 전달한다(메인 스레드 외에서 호출). */
@@ -384,14 +388,67 @@ final class MediaKeys {
         }
     }
 
+    /** 순정 SplitMusicStreamingManager 를 메인 스레드에서 1회 생성·바인드(initBinding)한다(사용자 승인 2026-12-02). */
+    static void initStreamPopupGuard(Context context) {
+        final Context app = context.getApplicationContext();
+        Runnable init = new Runnable() {
+            @Override public void run() {
+                synchronized (MediaKeys.class) {
+                    if (streamSplitInitTried) return;
+                    streamSplitInitTried = true;
+                    try {
+                        Class<?> cls = Class.forName("com.hkmc.split.media.SplitMusicStreamingManager");
+                        Object mgr = cls.getConstructor(Context.class).newInstance(app);
+                        cls.getMethod("initBinding").invoke(mgr);
+                        setStreamOsdMethod = cls.getMethod("setSplitMusicStreamingOsd", boolean.class);
+                        splitStreamManager = mgr;
+                        Log.i(TAG, "SplitMusicStreamingManager bound for stream OSD guard");
+                    } catch (Exception | LinkageError failure) {
+                        Log.w(TAG, "SplitMusicStreamingManager unavailable: " + failure);
+                    }
+                }
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) init.run();
+        else new Handler(Looper.getMainLooper()).post(init);
+    }
+
+    /** 멜론·지니 전용 오른쪽 팝업(SplitScreenViewMusicStreaming)을 바인더로 즉시 닫는다. */
+    static boolean cancelStreamOsdNow(Context context) {
+        if (!streamSplitInitTried) initStreamPopupGuard(context);
+        Object mgr = splitStreamManager;
+        Method method = setStreamOsdMethod;
+        if (mgr == null || method == null) return false;
+        try {
+            method.invoke(mgr, Boolean.FALSE);
+            return true;
+        } catch (Exception failure) {
+            Log.w(TAG, "setSplitMusicStreamingOsd(false) failed: " + failure);
+            return false;
+        }
+    }
+
     /** 순정 홈이 "0쪽(미디어 위젯 쪽)을 보여 준다"는 방송. 순정 앱·SplitScreen 이 이것을 보고 미디어 팝업을 띄우지 않거나 닫는다. */
     static Intent homePageZero() {
         return new Intent("com.android.launcher3.PAGE_CHANGED").putExtra("com.android.launcher3.current_page", 0);
     }
 
-    /** 비동기 스레드에서 라디오·블루투스 팝업을 즉시 닫는다. */
+    /** 멜론·지니 OSD 수신자 두 곳에만 직접 홈 0쪽 방송을 보낸다(HomeSettingReceiver 75ms 지연 우회). */
+    static void sendStreamOsdCancel(Context context) {
+        Context app = context.getApplicationContext();
+        cancelStreamOsdNow(app);
+        app.sendBroadcast(homePageZero().setPackage("com.mobis.splitscreen.right"));
+        app.sendBroadcast(homePageZero().setPackage("com.daudio.app.musicstreaming"));
+    }
+
+    /** 비동기 스레드에서 라디오·블루투스·스트리밍 팝업을 즉시 닫는다. */
     static void cancelMediaOsdAsync(Context context) {
+        cancelMediaOsdAsync(context, "");
+    }
+
+    static void cancelMediaOsdAsync(Context context, final String source) {
         final Context app = context.getApplicationContext();
+        final boolean stream = StockMedia.isStreaming(source);
         Runnable check = new Runnable() {
             @Override public void run() {
                 boolean radioShowing = false;
@@ -402,6 +459,9 @@ final class MediaKeys {
                     app.sendBroadcast(homePageZero());
                     Log.i(TAG, "nature OSD showing -> home page 0");
                     return;
+                }
+                if (stream) {
+                    sendStreamOsdCancel(app);
                 }
                 if (mgr != null && isOsdShowingMethod != null) {
                     try {
@@ -416,8 +476,9 @@ final class MediaKeys {
                 }
                 if (mediaShowing) {
                     app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
+                    if (!stream) sendStreamOsdCancel(app);
                 }
-                if (radioShowing || mediaShowing) {
+                if (radioShowing || (mediaShowing && !stream)) {
                     // 순정 SplitScreen 은 홈 0쪽 방송을 받으면 떠 있는 미디어 팝업을 닫는다("current page == 0 -> SS OSD canceled",
                     // RightScreenHome, 2026-11-24 실차: 자연의 소리 팝업이 이것으로 닫힘). 자연의 소리는 다른 닫기 신호를 받지 않는다.
                     app.sendBroadcast(homePageZero());
@@ -426,15 +487,25 @@ final class MediaKeys {
             }
         };
         osdWorker().post(check);
-        // onOsdShow 가 '보이는 중' 표시보다 먼저 올 수 있어 잠시 뒤 한 번 더 본다. shortcut: 150ms 는 어림값, 차 로그로 재기.
+        // onOsdShow 가 '보이는 중' 표시보다 먼저 올 수 있어 잠시 뒤 한 번 더 본다.
         osdWorker().postDelayed(new Runnable() {
             @Override public void run() {
-                if (natureOsdShowing(splitScreenManager(app))) {
+                Object mgr = splitScreenManager(app);
+                if (natureOsdShowing(mgr)) {
                     app.sendBroadcast(homePageZero());
                     Log.i(TAG, "nature OSD showing (recheck) -> home page 0");
+                } else if (stream) {
+                    sendStreamOsdCancel(app);
+                } else if (mgr != null && isOsdShowingMethod != null) {
+                    try {
+                        if (Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_MEDIA))) {
+                            app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
+                            sendStreamOsdCancel(app);
+                        }
+                    } catch (Exception ignored) { }
                 }
             }
-        }, 150);
+        }, 120);
     }
 
     private static boolean natureOsdShowing(Object mgr) {
@@ -457,6 +528,7 @@ final class MediaKeys {
     private static final long CANCEL_FAST_MS = 600, CANCEL_SLOW_EVERY_MS = 90;
     private static int cancelMask;        // osd 워커 스레드에서만
     private static long cancelStartedAt;  // osd 워커 스레드에서만
+    private static boolean cancelForceNow;   // 재요청 시 즉시 0ms 발사
 
     static int cancelMaskFor(String source) {
         if (source == null || source.isEmpty()) return CANCEL_ALL;
@@ -478,29 +550,42 @@ final class MediaKeys {
         final Context app = context.getApplicationContext();
         final int mask = cancelMaskFor(source);
         if ((mask & CANCEL_RADIO) != 0 && !radioSplitInitTried) initRadioPopupGuard(app);
+        if ((mask & CANCEL_STREAM) != 0 && !streamSplitInitTried) initStreamPopupGuard(app);
         final Handler worker = osdWorker();
         worker.post(new Runnable() {
             @Override public void run() {
-                cancelUntil = Math.max(cancelUntil, SystemClock.uptimeMillis() + CANCEL_WINDOW_MS);
+                long nowReq = SystemClock.uptimeMillis();
+                cancelUntil = Math.max(cancelUntil, nowReq + CANCEL_WINDOW_MS);
                 cancelMask |= mask;
+                // 새 곡 방송이 0.8초 뒤 도착해도 느린 주기(600ms)에 갇히지 않게 즉시 고속 버스트로 되돌린다.
+                cancelStartedAt = nowReq;
+                cancelForceNow = true;
+                if ((mask & CANCEL_STREAM) != 0) sendStreamOsdCancel(app);
                 if (cancelling) return;
                 cancelling = true;
-                cancelStartedAt = SystemClock.uptimeMillis();
                 worker.post(new Runnable() {
-                    private long lastPageZero;
+                    private long lastPageZero, lastStreamZero;
                     @Override public void run() {
                         int m = cancelMask;
+                        long now = SystemClock.uptimeMillis();
+                        boolean forced = cancelForceNow;
+                        cancelForceNow = false;
                         if ((m & CANCEL_MEDIA) != 0) {
                             app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
                         }
                         if ((m & CANCEL_RADIO) != 0) cancelRadioOsdNow(app);
+                        if ((m & CANCEL_STREAM) != 0) {
+                            cancelStreamOsdNow(app);
+                            long sGap = now - cancelStartedAt < 1200 ? 40 : 150;
+                            if (forced || now - lastStreamZero >= sGap) {
+                                lastStreamZero = now;
+                                app.sendBroadcast(homePageZero().setPackage("com.mobis.splitscreen.right"));
+                                app.sendBroadcast(homePageZero().setPackage("com.daudio.app.musicstreaming"));
+                            }
+                        }
                         // 자연의 소리·라디오 팝업은 홈 0쪽 방송으로만 닫힌다. 팝업 알림이 안 올 때도 있어(2026-11-24 실차)
                         // 창이 열린 동안 0.25초마다 보내 팝업이 0.25초 넘게 남지 않게 한다.
-                        long now = SystemClock.uptimeMillis();
-                        long gap = Long.MAX_VALUE;
-                        if ((m & (CANCEL_RADIO | CANCEL_NATURE)) != 0) gap = 250;
-                        if ((m & CANCEL_STREAM) != 0) gap = Math.min(gap, now - cancelStartedAt < CANCEL_FAST_MS ? 200 : 600);
-                        if (gap != Long.MAX_VALUE && now - lastPageZero >= gap) {
+                        if ((m & (CANCEL_RADIO | CANCEL_NATURE)) != 0 && (forced || now - lastPageZero >= 250)) {
                             lastPageZero = now;
                             app.sendBroadcast(homePageZero());
                         }
