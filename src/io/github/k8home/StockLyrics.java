@@ -1,6 +1,8 @@
 package io.github.k8home;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -68,9 +70,14 @@ final class StockLyrics {
                 String json = read(cache, key);
                 if (json == null) {
                     if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
+                    if (!isWifiConnected(app)) {   // 차량 내장 LTE/모뎀 등 비-Wi-Fi 경로에서는 가사 외부 요청을 보내지 않는다
+                        Log.i(TAG, "lyrics skipped: wifi not connected");
+                        callback.done(key, NONE);
+                        return;
+                    }
                     json = fetch(title, artist, seconds, new Visibility() {
                         @Override public boolean active() {
-                            return ThemePrefs.lyrics(app) && visibility.active();
+                            return ThemePrefs.lyrics(app) && visibility.active() && isWifiConnected(app);
                         }
                     });
                     if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
@@ -106,6 +113,19 @@ final class StockLyrics {
                 }
             }
         });
+    }
+
+    /** 활성 네트워크가 Wi-Fi(TYPE_WIFI)로 연결된 경우에만 true. */
+    private static boolean isWifiConnected(Context context) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            NetworkInfo active = cm.getActiveNetworkInfo();
+            return active != null && active.isConnected() && active.getType() == ConnectivityManager.TYPE_WIFI;
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "wifi state check failed: " + failure);
+            return false;
+        }
     }
 
     /** Lyrics JSON, NONE when LRCLIB has none, null when the network failed. */

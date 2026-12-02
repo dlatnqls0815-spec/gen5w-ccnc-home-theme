@@ -1,5 +1,10 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test101: 가사 Wi-Fi 연결 시에만 외부 조회 고정 (2026-12-02, PC 빌드, 차 미설치, 커밋)
+- `AndroidManifest.xml`: `ACCESS_NETWORK_STATE` 권한 추가, `versionCode=162`·`0.5.0-test101` (`build_nemesis.py` 동일).
+- `StockLyrics.java`: 디스크 캐시(`cache/lyrics3/`)에 없는 새 곡을 조회하기 직전과 LRCLIB→NetEase 전환 시점에 `ConnectivityManager` 활성 네트워크가 `TYPE_WIFI` + `isConnected()` 인지 검사. 차량 내장 LTE/모뎀 등 비-Wi-Fi 경로에서는 외부 요청을 보내지 않고 `NONE` 반환(캐시 저장 안 해 나중에 Wi-Fi 연결 시 정상 조회).
+- 검증: `build.py`·`build_nemesis.py`(`legacy_clamp` 0건·`c30_check` 0곳·`bar_guard` 36화면 같음). 산출 `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test101-USB.zip`(sha256 3996097d…29a435d6).
+
 ## 0.5.0-test100: 외부 앨범 검색 제거·BT/USB 표지 속도·누락 개선·멜론/지니 도우미 표지 (2026-12-02, 3 AI 병렬 구현·통합·PC 빌드, 차 미설치, 커밋)
 - 외부 온라인 앨범 표지 검색 제거: `OnlineCoverArt.java`(iTunes/NetEase) 삭제, 방송 `artwork_raw_image`·URI 디코더를 `BroadcastCoverArt.java` 로 분리(`StockLyrics` 가사 기능은 유지).
 - 순정 방송·USB 표지(`StockMedia`, `BroadcastCoverArt`): 순정 `BTAudio` 기본 음표 자리표시(`artwork_index` 또는 `albumart_type == 0`)를 무시해 진짜 BIP/카카오i 표지가 차단되던 버그 수정. USB 음악용 `artwork_uri`(`content://`·`file://`·절대경로) 읽기 및 공유 LRU 추가.
