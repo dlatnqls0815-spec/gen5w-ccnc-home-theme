@@ -203,6 +203,19 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 }
 
 /* Top Quick Control pull handle */
+/* 기아 ccNC 실차(사용자 사진 2026-12-03): 홈·전체 메뉴·설정 첫 화면 위 가운데 날짜 "9월 30일 (월)".
+   손잡이(투명)와 같은 가운데 자리, 터치는 그대로 손잡이·화면으로. */
+.top-date {
+  position: absolute; left: 50%; top: 50%; z-index: 11; display: none;
+  -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%);
+  font-size: 1.56vw; font-weight: 400; color: #e6e6e6; white-space: nowrap; pointer-events: none;
+}
+.shell.show-date .top-date { display: block; }
+/* PC 미리보기 전용: 홈 지도 카드 현재 속도(차에서는 순정 지도 위에 자바 MapMotionView 가 같은 모양으로 그린다).
+   실차 사진 실측: 지도 칸 높이(1920 기준 368px = 19.17vw)의 숫자 높이 10%·왼쪽 7%·위 8.4%, 단위 없음. */
+.map-motion-preview { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 3; pointer-events: none; }
+.mmp-speed { position: absolute; left: 1.24vw; top: 1.1vw; color: #fff; font-weight: 700; font-size: 2.66vw; line-height: 1;
+  text-shadow: 0 1px 4px rgba(0,0,0,.8); }
 .qc-handle-btn {
   position: absolute; left: 50%; top: 3px; -webkit-transform: translateX(-50%); transform: translateX(-50%);
   padding: 6px 36px 12px; z-index: 12;
@@ -2076,16 +2089,17 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .bb-nav-keys, .bb-media-box { background: #1b1a1b; }
 .bb-icon-tabs, .bb-pill { background: #131313; }
 /* 주간(순정 내비 주간 지도일 때, 기아 ccNC 지도 하단바 #686765·알약 #525150 = 내비 위 하단바와 같은 색).
-   야간·모름은 위의 어두운 색 그대로. 가운데 칸이 없는 화면(설정 등, .no-center)은 늘 어둡게. */
+   야간·모름은 위의 어두운 색 그대로. 가운데 칸이 없는 화면(설정·화면구성, .no-center)은 가운데가 위 화면과
+   이어져야 하므로(bar_guard) 바 바탕은 그대로 두고 양쪽 칸(뒤로·홈·메뉴, 미디어)만 회색. */
 .shell[data-daynight="day"] .bottom-bar:not(.no-center),
-.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-nav-keys,
-.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-media-box { background: #686765; }
+.shell[data-daynight="day"] .bottom-bar .bb-nav-keys,
+.shell[data-daynight="day"] .bottom-bar .bb-media-box { background: #686765; }
 .shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-icon-tabs,
 .shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-pill { background: #525150; }
 .shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-tab-btn { color: #e4e2df; }
-.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-media-box .bb-media-meta strong { color: #f2f0ed; }
-.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-media-box .bb-media-meta span { color: #d0cecb; }
-.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-media-box:hover { background: #727170; }
+.shell[data-daynight="day"] .bottom-bar .bb-media-box .bb-media-meta strong { color: #f2f0ed; }
+.shell[data-daynight="day"] .bottom-bar .bb-media-box .bb-media-meta span { color: #d0cecb; }
+.shell[data-daynight="day"] .bottom-bar .bb-media-box:hover { background: #727170; }
 .bb-tab-btn { color: #a0a0a0; }
 .bb-tab-btn svg { width: 3.07vw !important; height: 3.07vw !important; }
 .bb-icon-tabs { position: relative; left: .26vw; }
@@ -2626,6 +2640,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     </div>
 
     <!-- Top Quick Control Handle (Systemoverview_quickcontrol_2.gif & online_navi.jpeg) -->
+    <span class="top-date" id="top-date" aria-hidden="true"></span>
     <button type="button" class="qc-handle-btn" id="qc-open-btn" aria-label="상단 퀵 컨트롤 열기" title="상단에서 내려 퀵 컨트롤 열기">
       <span class="qc-handle-bar"></span>
     </button>
@@ -2693,6 +2708,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           <img id="home-map-snap" class="map-snap-img" alt="" hidden>
           <div class="map-loading" id="map-loading" hidden><p>지도 불러오는 중</p><div class="k8-progress"></div></div>
           <span class="map-scale-tag">Auto<br>50 m</span>
+          <div class="map-motion-preview" id="map-motion-preview" aria-hidden="true"><span class="mmp-speed">127</span></div>
           <p id="map-note" class="art-badge" hidden>실차 지도 연결됨</p>
         </div>
         <div class="hcard-caption">
@@ -3754,6 +3770,7 @@ var stockSub = '';
     state.splitWidgets.forEach(function (item) { if (item.id === 'media') item.label = '미디어'; });
     document.querySelector('.standby-weather').hidden = true;
     document.querySelector('.map-scale-tag').hidden = true;
+    document.getElementById('map-motion-preview').hidden = true;
     ['navi-speed-box','navi-tbt-box','navi-lane-box','navi-viewmode-btn','navi-mute-btn','navi-scale-btn','navi-zoom-btn']
       .forEach(function (id) { document.getElementById(id).hidden = true; });
     var mapStatus = document.createElement('div');
@@ -6306,7 +6323,13 @@ var stockSub = '';
   }
 
   /* Render Settings Main Grid (5W mod video 22s/26s vector icons) */
+  /* 위 가운데 날짜: 홈·전체 메뉴·설정 첫 화면(하위 설정 화면은 순정처럼 제목만). */
+  function syncTopDate(page) {
+    page = page || state.page;
+    setClass(shell, 'show-date', page === 'home' || isAppsPage(page) || (page === 'settings' && !settingsSection));
+  }
   function renderSettingsStage() {
+    syncTopDate();
     var grid = document.getElementById('settings-cards-grid');
     var detail = document.getElementById('theme-settings-detail');
     grid.hidden = !!settingsSection;
@@ -8914,6 +8937,7 @@ var stockSub = '';
     var detail = isDetailPage(next) || isCcncPage(next);
     setClass(shell, 'in-detail', detail);
     setClass(shell, 'in-navi', next === 'navi');
+    syncTopDate(next);
     setClass(shell, 'cc-tint', next === 'radio' || next === 'music' || next === 'nature');   // ccNC 라디오: 상단바도 화면과 같은 푸른 회색 바탕
     if (next === 'radio') { scheduleRadioRefresh(); if (inVehicle) host('media-refresh'); }   // 들어올 때마다 순정 목록·현재 방송을 새로 읽는다
     if (next !== 'music') cancelPlaylistStep();
@@ -11281,6 +11305,9 @@ var stockSub = '';
     document.getElementById('clock').innerHTML = html;
     document.getElementById('standby-clock').innerHTML = html;
     document.getElementById('standby-date').textContent = now.toLocaleDateString();
+    var topDate = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + '일월화수목금토'.charAt(now.getDay()) + ')';
+    var topDateEl = document.getElementById('top-date');
+    if (topDateEl.textContent !== topDate) topDateEl.textContent = topDate;
     document.getElementById('standby-hour').setAttribute('transform', 'rotate(' + (h12 * 30 + now.getMinutes() / 2) + ' 50 50)');
     document.getElementById('standby-minute').setAttribute('transform', 'rotate(' + now.getMinutes() * 6 + ' 50 50)');
     var current = ('0' + h24).slice(-2) + ':' + min;

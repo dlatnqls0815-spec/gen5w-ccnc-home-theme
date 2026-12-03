@@ -1,6 +1,24 @@
 # K8 Gen5W 홈
 
-## 0.5.0-test119: 하단바(순정 내비 위·테마 안)·재생 팝업 주야간 자동 색 (2026-12-03, 미설치·미커밋)
+## 0.5.0-test121: 홈·전체 메뉴·설정 위 가운데 날짜 + 홈 지도 카드 현재 속도 (2026-12-03, 미설치, 커밋)
+- 근거: 사용자 기아 ccNC 실차 사진 2장(전체 메뉴 위 가운데 "9월 30일 (월)", 홈 지도 카드 왼쪽 위 현재 속도 "127", 오른쪽 위 회전 안내). 기아 매뉴얼 사진(옛 소프트웨어)에는 날짜 없음.
+- 날짜(`index.html`): `#top-date`(상단바 가운데, 터치 통과, `1.56vw` `#e6e6e6`), 글은 `updateClock` 에서 "M월 D일 (요일)". `syncTopDate()` 로 홈·전체 메뉴(`isAppsPage`)·설정 첫 화면(`settings` + `settingsSection` 없음)에서만 `.shell.show-date`. showPage·renderSettingsStage 에서 부름. 미디어·화면구성 등 하위 화면은 없음(캡처 확인).
+- 현재 속도(방향은 사용자 요청으로 뺌, GPS 계산 대신 차량 차속 — 사용자 요청):
+  - `VehicleSpeed`(새 파일): 반사로 `com.hkmc.micom.VehicleInfoManager(Context).getVehicleSpeed()`(→ `ISystemService.getVehicleSpeed`, 마이컴 차속. 실차 로그에서 순정 라디오 `HKMC_RadioGE` 도 같은 값을 읽음 `[SystemService.getVehicleSpeed] speed: 0, called by …`). 안 되면 `com.hkmc.tmu.TMUManager.getCarSpeed()`(StockVehicle 이 실차에서 13~36 값 받음). 0~300 아니면 -1. 읽기만, 전용 스레드 `k8home-speed`. 처음 값이 오면 `K8VehicleSpeed vehicle speed source micom|tmu = N` 로그.
+  - `HomeActivity.speedTick`: 홈이 앞에 있고(onResume~onPause) 지도 카드(`mapSlot`)가 보일 때만 1초마다 한 번 읽음(겹쳐 쌓이지 않게 `speedPending`). 순정 `SystemService` 가 읽을 때마다 로그 한 줄을 찍는 점 참고(라디오 앱도 같음).
+  - 리스너(`VehicleInfoListener.onVehicleSpeedChanged`)는 클래스라 반사로 상속할 수 없어 1초 읽기로 함.
+  - `MapMotionView`(새 파일): 홈 지도 카드 `mapSlot` 안에서 순정 지도(TextureView) 위에 얹는 그림(터치 안 받음). 사진 실측(지도 칸 높이 h): 굵은 흰 숫자, 숫자 실제 높이 0.10h(글꼴의 "0" 높이로 맞춤), 왼쪽 0.07h, 위 0.084h, 단위 없음. 값이 같으면 다시 안 그림. `setMapContent` 가 지도 다음에 다시 붙인다.
+  - 차에서는 순정 지도가 WebView 위에 겹쳐 그려져 HTML 로는 못 그림 → 자바 그림. PC 미리보기용 HTML(`#map-motion-preview`)은 차에서 숨김.
+  - 회전 안내(↱ 6.6km)·다음 시설 거리는 넣지 않음: 순정 내비가 TBT 를 클러스터로만 보내고 공개 방송이 없음(`docs/내비-ccNC-스킨-조사.md`).
+- 검증: `build.py`(`versionCode=182`) + `build_nemesis.py` 통과(sha256 `eecd9992…56fbce18`), `c30_check` 0곳, `bar_guard` 36화면 같음, PC 캡처 홈·전체 메뉴·설정(날짜 보임)·미디어·화면구성(없음), 페이지 오류 0.
+- 차에서 볼 것: 홈 지도 카드 왼쪽 위 속도가 계기판과 같은지, 정차 시 0, `logcat -s K8VehicleSpeed` 에 `source micom` (안 나오면 `unavailable` 로그로 원인).
+
+## 0.5.0-test120: 설정·화면구성 하단바 양쪽 칸도 주야간 색 (2026-12-03, 미설치, test121 과 같은 커밋)
+- 요청 "설정칸도 해줘": test119 에서 가운데 칸 없는 화면(`.no-center`, 설정·화면구성 등)은 늘 어둡게 뒀던 것을 주간에도 바꿈.
+- `index.html`: 주간 규칙을 `.bottom-bar .bb-nav-keys` / `.bottom-bar .bb-media-box` 로 넓힘(가운데 칸 유무 상관없이 양쪽 칸 `#686765`, 미디어 글자 `#f2f0ed`/`#d0cecb`). `.no-center` 바 바탕(#000, 가운데가 위 화면과 이어지는 색 — bar_guard 가 지킴)은 그대로. 야간·모름은 예전 색.
+- 검증: `build.py`(`versionCode=181`) + `build_nemesis.py` 통과(sha256 `303ebffc…f492bcfa`), `c30_check` 0곳, `bar_guard` 36화면 같음, PC 캡처 설정·화면구성 주간/야간, 지도·미디어·재생 팝업 다시 확인, 페이지 오류 0.
+
+## 0.5.0-test119: 하단바(순정 내비 위·테마 안)·재생 팝업 주야간 자동 색 (2026-12-03, 미설치, 커밋 b2149ad)
 - 요청: 하단바 색을 순정 ccNC처럼 주야간 자동 전환. 기준은 **기아** 공식 웹 매뉴얼(ownersmanual.kia.com, ccNC) 사진(현대 매뉴얼 아님):
   - 주간 지도 `D-map_main`·`D-map_parking_transform`: 바 `#686765`, 알약 `#525150`(= 지금 색 그대로).
   - 어두운 화면 `D-ev_main`: 바 `#1b1a1b`. 기아 매뉴얼에 야간 지도 사진이 없어 야간은 이 색 기준.

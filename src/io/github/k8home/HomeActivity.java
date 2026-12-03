@@ -76,6 +76,30 @@ public class HomeActivity extends Activity {
     private FrameLayout mapClip;
     private FrameLayout mapSlot;
     private StockMapPreview stockMapPreview;
+    /** 홈 지도 카드 위 현재 속도(순정 지도 위에 얹는 그림, 터치 안 받음). 값은 차량 차속(VehicleSpeed). */
+    private MapMotionView mapMotion;
+    private VehicleSpeed vehicleSpeed;
+    private boolean speedPending;
+    /** 홈이 앞에 있고 지도 카드가 보일 때만 1초마다 차속을 읽는다(바인더 호출은 전용 스레드). */
+    private final Runnable speedTick = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || isDestroyed()) return;
+            uiHandler.postDelayed(this, 1000);
+            if (speedPending || mapMotion == null || mapSlot.getVisibility() != View.VISIBLE || mapSlot.getAlpha() <= 0f) return;
+            speedPending = true;
+            VehicleSpeed.worker().post(new Runnable() {
+                @Override public void run() {
+                    final int kmh = vehicleSpeed.read();
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            speedPending = false;
+                            if (mapMotion != null && !isDestroyed()) mapMotion.setSpeed(kmh);
+                        }
+                    });
+                }
+            });
+        }
+    };
     private int mapAbsX = -1, mapAbsY = -1, mapW = -1, mapH = -1;
     private int clipX = 0, clipY = 0, clipW = -1, clipH = -1;
     private int appliedRelX = Integer.MIN_VALUE, appliedRelY = Integer.MIN_VALUE, appliedW = -1, appliedH = -1;
@@ -426,6 +450,8 @@ public class HomeActivity extends Activity {
         splitSlot.setVisibility(View.GONE);
         root.addView(splitSlot, new FrameLayout.LayoutParams(0, 0));
         setContentView(root);
+        mapMotion = new MapMotionView(this);
+        vehicleSpeed = new VehicleSpeed(this);
         stockMapPreview = new StockMapPreview(this, new StockMapPreview.Listener() {
             @Override public void frameChanged(boolean ready) {
                 mapFrameReady = ready;
@@ -519,6 +545,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         activityResumed = false;
+        uiHandler.removeCallbacks(speedTick);
         uiHandler.removeCallbacks(requestStreamWidget);   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
         visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
@@ -536,6 +563,8 @@ public class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         activityResumed = true;
+        uiHandler.removeCallbacks(speedTick);
+        uiHandler.post(speedTick);
         // 하단바 "목적지 검색" → 순정 통합 검색에서 순정 "<" 를 누르면 순정은 바로가기를 연 앱(테마 홈)으로 돌아온다.
         // 홈 키(홈 인텐트, onNewIntent)로 온 게 아니면 지도로 되돌린다(사용자 요청 2026-12-01). 순정 ⌂ 는 홈 인텐트라 그대로 홈.
         // onNewIntent 는 onResume 전에 오므로 여기서 본다.
@@ -1161,6 +1190,7 @@ public class HomeActivity extends Activity {
         mapSlot.removeAllViews();
         mapSlot.setVisibility(View.GONE);
         if (content != null) mapSlot.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        if (content != null && mapMotion != null) mapSlot.addView(mapMotion, new FrameLayout.LayoutParams(-1, -1));
         syncMapContent();
     }
 
