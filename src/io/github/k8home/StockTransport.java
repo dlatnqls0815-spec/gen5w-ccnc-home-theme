@@ -26,6 +26,13 @@ final class StockTransport {
         "com.hkmc.av.app.naturesound.remoteservice.aidl.INatureSoundServiceListener";
     // HKMC_NatureSound.odex 분석: INatureSoundServiceListener.u(int index) -> FilePlayerManager.playByIndex(index)
     private static final int NATURE_TX_PLAY_BY_INDEX = 19;
+    static final String USB_DIRECT_ACTION = "android.intent.action.USBMUSIC_REMOTE_SERVICE";
+    static final String USB_DIRECT_COMPONENT = "com.daudio.av.app.usbmusic/.service.MusicService";
+    static final String USB_DIRECT_DESCRIPTOR =
+        "com.daudio.av.app.usbmusic.remoteservice.aidl.IMusicServiceListener";
+    // HKMC_USBMusic.odex 분석: IMusicServiceListener.a(playListType, listKey, itemKey, isUpdateMainListInfo)
+    // -> MusicService.updatePlayListAndPlayByKey(PlayListType.valueOf(playListType), listKey, itemKey, false)
+    private static final int USB_TX_PLAY_BY_KEY = 46;
     private static final long CONNECT_TIMEOUT_MS = 1500;
 
     private final Context context;
@@ -62,11 +69,31 @@ final class StockTransport {
             }
         });
     }
+
+    /** USB 음악 특정 곡을 순정 USBMUSIC_REMOTE_SERVICE 로 즉시 재생한다(1곡씩 넘기지 않음). */
+    void playUsbTrack(final String playListType, final String listKey, final String itemKey) {
+        if (playListType == null || listKey == null || itemKey == null
+                || playListType.isEmpty() || listKey.isEmpty() || itemKey.isEmpty()) return;
+        final int gen = generation.get();
+        commands.submit("usb-track", new Runnable() {
+            @Override public void run() {
+                if (gen != generation.get()) return;
+                if (selectUsb(playListType, listKey, itemKey)) {
+                    MediaKeys.cancelStockPopup(context, "usb");
+                    StockRadio.requestMediaRefresh(context);
+                }
+            }
+        });
+    }
     private final Handler handler = MediaWork.HANDLER;
     private final ArrayDeque<Integer> pending = new ArrayDeque<>();
     private Remote remote;
     private NatureDirect natureDirect;
     private int pendingNatureIndex = -1;
+    private UsbDirect usbDirect;
+    private String pendingUsbType;
+    private String pendingUsbListKey;
+    private String pendingUsbItemKey;
 
     StockTransport(Context context) {
         this.context = context;
@@ -103,6 +130,50 @@ final class StockTransport {
         if (natureDirect == null) return;
         NatureDirect conn = natureDirect;
         natureDirect = null;
+        handler.removeCallbacks(conn.timeout);
+        try {
+            context.unbindService(conn);
+        } catch (IllegalArgumentException ignored) { }
+    }
+
+    /** USB 음악 재생 목록의 특정 곡을 순정 원격 서비스(tx=46 updatePlayListAndPlayByKey)로 즉시 재생한다. */
+    private boolean selectUsb(String playListType, String listKey, String itemKey) {
+        pendingUsbType = playListType;
+        pendingUsbListKey = listKey;
+        pendingUsbItemKey = itemKey;
+        if (usbDirect != null) {
+            if (usbDirect.binder != null) return usbDirect.flush();
+            return true;
+        }
+        try {
+            UsbDirect conn = new UsbDirect();
+            Intent intent = new Intent(USB_DIRECT_ACTION)
+                .setComponent(ComponentName.unflattenFromString(USB_DIRECT_COMPONENT));
+            if (!context.bindService(intent, conn, Context.BIND_AUTO_CREATE)) {
+                clearPendingUsb();
+                return false;
+            }
+            usbDirect = conn;
+            handler.postDelayed(conn.timeout, CONNECT_TIMEOUT_MS);
+            return true;
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "selectUsb bind failed", failure);
+            clearPendingUsb();
+            return false;
+        }
+    }
+
+    private void clearPendingUsb() {
+        pendingUsbType = null;
+        pendingUsbListKey = null;
+        pendingUsbItemKey = null;
+    }
+
+    private void closeUsbDirect() {
+        clearPendingUsb();
+        if (usbDirect == null) return;
+        UsbDirect conn = usbDirect;
+        usbDirect = null;
         handler.removeCallbacks(conn.timeout);
         try {
             context.unbindService(conn);
@@ -168,6 +239,7 @@ final class StockTransport {
 
     private void closeOnWorker() {
         closeNatureDirect();
+        closeUsbDirect();
         pending.clear();
         if (remote == null) return;
         Remote connection = remote;
@@ -226,6 +298,71 @@ final class StockTransport {
             } catch (Exception failure) {
                 Log.w(TAG, "selectNature transact failed", failure);
                 closeNatureDirect();
+                return false;
+            } finally {
+                data.recycle();
+                reply.recycle();
+            }
+        }
+    }
+
+    private final class UsbDirect implements ServiceConnection {
+        IBinder binder;
+        final Runnable timeout = new Runnable() {
+            @Override public void run() {
+                if (usbDirect == UsbDirect.this) {
+                    Log.w(TAG, "selectUsb bind timeout");
+                    closeUsbDirect();
+                }
+            }
+        };
+
+        @Override public void onServiceConnected(ComponentName name, final IBinder service) {
+            handler.post(new Runnable() {
+                @Override public void run() { connected(service); }
+            });
+        }
+
+        private void connected(IBinder service) {
+            if (usbDirect != this) return;
+            handler.removeCallbacks(timeout);
+            binder = service;
+            if (flush()) {
+                MediaKeys.cancelStockPopup(context, "usb");
+                StockRadio.requestMediaRefresh(context);
+            }
+        }
+
+        @Override public void onServiceDisconnected(ComponentName name) {
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    if (usbDirect == UsbDirect.this) closeUsbDirect();
+                }
+            });
+        }
+
+        boolean flush() {
+            if (binder == null || pendingUsbType == null || pendingUsbListKey == null
+                    || pendingUsbItemKey == null) return false;
+            String pt = pendingUsbType;
+            String lk = pendingUsbListKey;
+            String ik = pendingUsbItemKey;
+            clearPendingUsb();
+            Parcel data = Parcel.obtain();
+            Parcel reply = Parcel.obtain();
+            try {
+                data.writeInterfaceToken(USB_DIRECT_DESCRIPTOR);
+                data.writeString(pt);
+                data.writeString(lk);
+                data.writeString(ik);
+                data.writeInt(0); // isUpdateMainListInfo = false (순정 onSongItemClicked 과 동일)
+                boolean ok = binder.transact(USB_TX_PLAY_BY_KEY, data, reply, 0);
+                reply.readException();
+                Log.i(TAG, "selectUsb direct type=" + pt + " ok=" + ok);
+                return ok;
+            } catch (Exception failure) {
+                Log.w(TAG, "selectUsb transact failed", failure);
+                closeUsbDirect();
                 return false;
             } finally {
                 data.recycle();

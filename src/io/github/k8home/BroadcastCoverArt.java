@@ -3,11 +3,13 @@ package io.github.k8home;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.util.Base64;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +18,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -180,6 +183,18 @@ final class BroadcastCoverArt {
         }
     }
 
+    static boolean isAudioFilePath(String path) {
+        if (path == null || path.isEmpty()) return false;
+        int q = path.indexOf('?');
+        String clean = q >= 0 ? path.substring(0, q) : path;
+        int dot = clean.lastIndexOf('.');
+        if (dot < 0 || dot >= clean.length() - 1) return false;
+        String ext = clean.substring(dot + 1).toLowerCase(Locale.US);
+        return "mp3".equals(ext) || "flac".equals(ext) || "wav".equals(ext) || "m4a".equals(ext)
+            || "aac".equals(ext) || "ogg".equals(ext) || "wma".equals(ext) || "opus".equals(ext)
+            || "mp2".equals(ext) || "aif".equals(ext) || "aiff".equals(ext);
+    }
+
     private static byte[] readUriBytes(Context appContext, String uri) throws IOException {
         InputStream in;
         if (uri.startsWith("content://")) {
@@ -187,13 +202,34 @@ final class BroadcastCoverArt {
         } else if (uri.startsWith("file://")) {
             String path = Uri.parse(uri).getPath();
             if (path == null || path.isEmpty()) return null;
+            if (isAudioFilePath(path)) return extractAudioEmbeddedPicture(path);
             in = new FileInputStream(path);
         } else if (uri.startsWith("/")) {
+            // 순정 HKMC_USBMusic(isUseDBAlbumart=false)은 artwork_uri 에 MP3 파일 경로 자체를 보낼 수 있다.
+            if (isAudioFilePath(uri)) return extractAudioEmbeddedPicture(uri);
             in = new FileInputStream(uri);
         } else {
             return null;
         }
         return readBounded(in, MAX_BYTES);
+    }
+
+    private static byte[] extractAudioEmbeddedPicture(String path) {
+        if (path == null || path.isEmpty()) return null;
+        File f = new File(path);
+        if (f.isFile() && f.canRead()) {
+            MediaMetadataRetriever mmr = null;
+            try {
+                mmr = new MediaMetadataRetriever();
+                mmr.setDataSource(f.getAbsolutePath());
+                byte[] pic = mmr.getEmbeddedPicture();
+                if (pic != null && pic.length >= 32 && pic.length <= MAX_BYTES) return pic;
+            } catch (Throwable ignored) {
+            } finally {
+                if (mmr != null) try { mmr.release(); } catch (Throwable ignored) { }
+            }
+        }
+        return MediaKeys.queryUsbArtwork(path);
     }
 
     private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {

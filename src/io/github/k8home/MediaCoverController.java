@@ -29,6 +29,7 @@ final class MediaCoverController {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final BluetoothCoverArt btCover;
     private final StreamingCoverArt streamCover;
+    private final UsbCoverArt usbCover;
 
     private String currentSource = "";
     private String currentTitle = "";
@@ -48,6 +49,7 @@ final class MediaCoverController {
     private boolean searchingState;
     private boolean btSearching;
     private boolean streamSearching;
+    private boolean usbSearching;
     private boolean closed;
 
     private long searchingSince;   // 이번 쉬머를 켠 때(uptime). 할 일이 남아도 40초를 넘기면 끈다
@@ -60,6 +62,7 @@ final class MediaCoverController {
             }
             btSearching = false;
             streamSearching = false;
+            usbSearching = false;
             setSearching(false);
         }
     };
@@ -107,6 +110,35 @@ final class MediaCoverController {
                 refreshSearching();
             }
         });
+        this.usbCover = new UsbCoverArt(appContext, new BluetoothCoverArt.Listener() {
+            @Override public void changed(String image) {
+                if (closed || !"usb".equals(currentSource)) return;
+                if (image != null && !image.isEmpty()) {
+                    if (shownPriority <= PRIO_LOCAL) {
+                        usbSearching = false;
+                        emit(PRIO_LOCAL, image);
+                        setSearching(false);
+                    }
+                } else if (shownPriority == PRIO_LOCAL) {
+                    emit(PRIO_NONE, "");
+                }
+            }
+
+            @Override public void searching(boolean on) {
+                if (closed || !"usb".equals(currentSource)) return;
+                usbSearching = on;
+                refreshSearching();
+            }
+        });
+    }
+
+    void setUsbMetaListener(UsbCoverArt.MetaListener listener) {
+        usbCover.setMetaListener(listener);
+    }
+
+    void probeUsbNow() {
+        if (closed) return;
+        usbCover.probeNow();
     }
 
     /** Clears cover state (e.g. when view is hidden or audio stopped). */
@@ -140,15 +172,20 @@ final class MediaCoverController {
                 pendingUri = "";
                 btSearching = false;
                 streamSearching = false;
+                usbSearching = false;
                 main.removeCallbacks(stopSearching);
                 btCover.setTrack("");
                 streamCover.setTrack("", 0L);
+                if ("usb".equals(source)) usbCover.setTrack("usb-pending", "", "");
+                else usbCover.setTrack("", "", "");
                 setSearching(false);
                 emit(PRIO_NONE, "");
             } else {
                 currentSource = source;
                 btCover.setTrack("");
                 streamCover.setTrack("", 0L);
+                if ("usb".equals(source)) usbCover.setTrack("usb-pending", "", "");
+                else usbCover.setTrack("", "", "");
             }
             return;
         }
@@ -160,6 +197,7 @@ final class MediaCoverController {
         final boolean sameTrack = nextTrackKey.equals(currentTrackKey);
         final boolean isBt = "bt".equals(source);
         final boolean isStream = StockMedia.isStreaming(source);
+        final boolean isUsb = "usb".equals(source);
 
         if (!sameTrack && !artistFillIn) {
             generation++;
@@ -178,6 +216,7 @@ final class MediaCoverController {
             pendingUri = "";
             btSearching = false;
             streamSearching = false;
+            usbSearching = false;
             main.removeCallbacks(stopSearching);
 
             String immediateRaw = media.artworkHash != 0 ? BroadcastCoverArt.peekRaw(media.artworkHash) : "";
@@ -186,6 +225,7 @@ final class MediaCoverController {
                 emit(PRIO_BROADCAST, immediateRaw);
                 btCover.setTrack(isBt ? title + "\n" + artist : "", notBefore);
                 streamCover.setTrack(isStream ? nextTrackKey : "", notBefore);
+                usbCover.setTrack(isUsb ? nextTrackKey : "", title, artist);
                 setSearching(false);
                 return;
             }
@@ -195,11 +235,13 @@ final class MediaCoverController {
                 emit(PRIO_URI, immediateUri);
                 btCover.setTrack(isBt ? title + "\n" + artist : "", notBefore);
                 streamCover.setTrack(isStream ? nextTrackKey : "", notBefore);
+                usbCover.setTrack(isUsb ? nextTrackKey : "", title, artist);
                 setSearching(false);
                 return;
             }
             if (isBt) {
                 streamCover.setTrack("", 0L);
+                usbCover.setTrack("", "", "");
                 setSearching(true);
                 emit(PRIO_NONE, "");
                 btCover.setTrack(title + "\n" + artist, notBefore);
@@ -208,15 +250,26 @@ final class MediaCoverController {
                 }
             } else if (isStream) {
                 btCover.setTrack("");
+                usbCover.setTrack("", "", "");
                 setSearching(true);
                 emit(PRIO_NONE, "");
                 streamCover.setTrack(nextTrackKey, notBefore);
                 if (shownPriority == PRIO_NONE) {
                     main.postDelayed(stopSearching, SEARCHING_CAP_MS);
                 }
+            } else if (isUsb) {
+                btCover.setTrack("");
+                streamCover.setTrack("", 0L);
+                setSearching(true);
+                emit(PRIO_NONE, "");
+                usbCover.setTrack(nextTrackKey, title, artist);
+                if (shownPriority == PRIO_NONE) {
+                    main.postDelayed(stopSearching, SEARCHING_CAP_MS);
+                }
             } else {
                 btCover.setTrack("");
                 streamCover.setTrack("", 0L);
+                usbCover.setTrack("", "", "");
                 boolean willDecode = (media.artworkBytes != null && media.artworkHash != 0) || !artworkUri.isEmpty();
                 if (willDecode) {
                     setSearching(true);
@@ -236,6 +289,8 @@ final class MediaCoverController {
                 btCover.setTrack(title + "\n" + artist, notBefore);
             } else if (isStream) {
                 streamCover.setTrack(nextTrackKey, notBefore);
+            } else if (isUsb) {
+                usbCover.setTrack(nextTrackKey, title, artist);
             }
         }
 
@@ -267,6 +322,7 @@ final class MediaCoverController {
                             confirmedRawHash = hash;
                             btSearching = false;
                             streamSearching = false;
+                            usbSearching = false;
                             emit(PRIO_BROADCAST, image);
                             setSearching(false);
                         }
@@ -302,6 +358,7 @@ final class MediaCoverController {
                             if (shownPriority < PRIO_BROADCAST) {
                                 btSearching = false;
                                 streamSearching = false;
+                                usbSearching = false;
                                 emit(PRIO_URI, image);
                                 setSearching(false);
                             } else {
@@ -322,6 +379,7 @@ final class MediaCoverController {
         main.removeCallbacks(stopSearching);
         btCover.close();
         streamCover.close();
+        usbCover.close();
     }
 
     private void refreshSearching() {
@@ -332,6 +390,7 @@ final class MediaCoverController {
         boolean pending = pendingRawHash != 0 || !pendingUri.isEmpty();
         boolean active = "bt".equals(currentSource) ? (btSearching || pending)
             : StockMedia.isStreaming(currentSource) ? (streamSearching || pending)
+            : "usb".equals(currentSource) ? (usbSearching || pending)
             : pending;
         setSearching(active);
     }

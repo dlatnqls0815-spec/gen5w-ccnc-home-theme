@@ -68,7 +68,34 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-animation: sheet-sweep 1.4s ease-in-out infinite; animation: sheet-sweep 1.4s ease-in-out infinite; }
 #sheet-lyrics-tab { position:absolute; left:965px; top:384px; color:#eee; background:#25282d; border:0; border-radius:6px; width:148px; height:56px; font-size:26px; }
-#sheet-lyrics-panel { position:absolute; left:158px; top:100px; width:1000px; height:245px; padding:14px 18px; box-sizing:border-box; background:#161719; color:#eee; font-size:30px; line-height:1.55; overflow:auto; white-space:pre-line; z-index:2; }
+#sheet-lyrics-tab[aria-pressed="true"] { background:#2fae9c; color:#ffffff; font-weight:700; }
+#sheet-lyrics-tab:disabled { opacity:.45; }
+body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, body.lyrics-open #album { visibility:hidden; }
+#sheet-lyrics-panel { position:absolute; left:158px; top:102px; width:1000px; height:260px; border-radius:12px; background:#161719; color:#eee; overflow:hidden; z-index:2; }
+#sheet-lyrics-panel.is-plain { overflow-y:auto; -webkit-overflow-scrolling:touch; }
+#sheet-lyrics-track { position:relative; padding:0 28px;
+  -webkit-backface-visibility:hidden; backface-visibility:hidden;
+  -webkit-transform:translate3d(0,0,0); transform:translate3d(0,0,0); }
+#sheet-lyrics-track.anim {
+  -webkit-transition:-webkit-transform .28s cubic-bezier(.22,1,.36,1);
+  transition:transform .28s cubic-bezier(.22,1,.36,1); }
+#sheet-lyrics-track p { margin:0; font-size:26px; line-height:50px; color:#7d8792;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+#sheet-lyrics-track p.past { color:#4e5660; }
+#sheet-lyrics-track p.now { color:#ffffff; font-size:36px; font-weight:700; line-height:46px;
+  padding:8px 0; max-height:108px; overflow:hidden; white-space:normal; word-break:keep-all; }
+#sheet-lyrics-track.is-plain { padding:16px 28px; }
+#sheet-lyrics-track.is-plain p { white-space:normal; word-break:keep-all; text-overflow:clip;
+  font-size:26px; line-height:40px; color:#d5d9df; padding:3px 0; }
+#sheet-lyrics-empty { position:absolute; left:28px; right:28px; top:50%; margin-top:-18px;
+  text-align:center; font-size:28px; line-height:36px; color:#8d9297; }
+#sheet-lyrics-fade-top, #sheet-lyrics-fade-bot { position:absolute; left:0; right:0; height:54px; pointer-events:none; z-index:2; }
+#sheet-lyrics-fade-top { top:0;
+  background:-webkit-linear-gradient(top, #161719, rgba(22,23,25,0));
+  background:linear-gradient(to bottom, #161719, rgba(22,23,25,0)); }
+#sheet-lyrics-fade-bot { bottom:0;
+  background:-webkit-linear-gradient(top, rgba(22,23,25,0), #161719);
+  background:linear-gradient(to bottom, rgba(22,23,25,0), #161719); }
 </style>
 </head>
 <body>
@@ -91,7 +118,12 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   <button type="button" class="btn" style="left:800px;top:384px" id="info" aria-label="곡 정보" hidden><svg viewBox="0 0 40 52"><path fill-rule="evenodd" d="M20 10a16 16 0 1 0 0 32 16 16 0 1 0 0-32zm0 6.1a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 1 1 0-4.2zm-1.8 8.2a1.8 1.8 0 0 1 3.6 0v9.4a1.8 1.8 0 0 1-3.6 0z" style="fill:#f0f0f0"/></svg></button>
   <button type="button" class="btn" style="left:1176px;top:384px" id="list" aria-label="미디어 화면"><svg viewBox="0 0 40 52"><path d="M12 16h22M12 26h22M12 36h22" style="fill:none;stroke:#e8e8e8;stroke-width:3;stroke-linecap:round"/><circle cx="6" cy="16" r="2" style="fill:#e8e8e8"/><circle cx="6" cy="26" r="2" style="fill:#e8e8e8"/><circle cx="6" cy="36" r="2" style="fill:#e8e8e8"/></svg></button>
   <button type="button" id="sheet-lyrics-tab" aria-pressed="false">가사</button>
-  <div id="sheet-lyrics-panel" hidden></div>
+  <div id="sheet-lyrics-panel" hidden>
+    <div id="sheet-lyrics-track" hidden></div>
+    <div id="sheet-lyrics-empty">가사 정보 없음</div>
+    <div id="sheet-lyrics-fade-top" hidden></div>
+    <div id="sheet-lyrics-fade-bot" hidden></div>
+  </div>
   <span id="line"><span id="played" style="width:0"></span></span>
   <span class="p" id="cur" style="left:159px;top:538px;font-size:22px;color:#b9b9bd"></span>
   <span class="p" id="dur" style="left:1144px;top:538px;width:100px;text-align:right;font-size:22px;color:#b9b9bd"></span>
@@ -118,7 +150,8 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   var shufBtn = document.getElementById('shuffle'), repBtn = document.getElementById('repeat'), hideBtn = document.getElementById('hide');
   var likeBtn = document.getElementById('like'), infoBtn = document.getElementById('info');
   var lastRepOne = false, lastLikeOn = false, lastToggleIco = '';
-  var playing = false, pos = 0, dur = 0, closing = false;
+  var playing = false, posBase = 0, posAt = Date.now(), dur = 0, closing = false;
+  var lastDrawnSec = -1, lastDrawnDur = -1;
   var lastActionAt = Object.create(null), lastActionName = '';
   function allowAction(action) {
     var now = Date.now();
@@ -130,14 +163,113 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   }
   var lyricsTab = document.getElementById('sheet-lyrics-tab');
   var lyricsPanel = document.getElementById('sheet-lyrics-panel');
+  var lyricsTrack = document.getElementById('sheet-lyrics-track');
+  var lyricsEmpty = document.getElementById('sheet-lyrics-empty');
+  var lyricsFadeTop = document.getElementById('sheet-lyrics-fade-top');
+  var lyricsFadeBot = document.getElementById('sheet-lyrics-fade-bot');
   var lyricsOpen = false, lyricsEnabled = true, trackKey = '';
+  var lyricsKey = '', lyricsRawJson = '', lyricsState = 'none';
+  var lyricsLines = [], lyricsPlain = [], lyricsLineEls = [], lyricsShown = -2;
+  function currentPos() {
+    var p = posBase + (playing ? (Date.now() - posAt) : 0);
+    if (dur > 0 && p > dur) p = dur;
+    return p < 0 ? 0 : p;
+  }
+  function isLyricsSource(src) {
+    return !src || src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie';
+  }
+  function setLyricsTrackY(y, animate) {
+    if (animate) lyricsTrack.classList.add('anim');
+    else lyricsTrack.classList.remove('anim');
+    var tf = 'translate3d(0,' + Math.round(y) + 'px,0)';
+    lyricsTrack.style.webkitTransform = tf;
+    lyricsTrack.style.transform = tf;
+  }
+  function scrollLyricsTo(idx, animate) {
+    if (!lyricsLineEls.length || !lyricsOpen) return;
+    var viewH = lyricsPanel.clientHeight || 260;
+    var anchor = Math.round(viewH * 0.48);
+    var targetEl = lyricsLineEls[idx >= 0 ? idx : 0];
+    if (!targetEl) return;
+    var center = targetEl.offsetTop + Math.round(targetEl.offsetHeight / 2);
+    setLyricsTrackY(anchor - center, animate);
+  }
+  function calcLyricsIndex() {
+    var p = currentPos() + 300;
+    var i = -1;
+    while (i + 1 < lyricsLines.length && lyricsLines[i + 1].t <= p) i++;
+    return i;
+  }
+  function syncLyricsHighlight(animate) {
+    if (!lyricsOpen || lyricsState !== 'ok' || !lyricsLines.length) return;
+    var idx = calcLyricsIndex();
+    if (idx === lyricsShown) return;
+    lyricsShown = idx;
+    for (var i = 0; i < lyricsLineEls.length; i++) {
+      lyricsLineEls[i].className = i < idx ? 'past' : (i === idx ? 'now' : '');
+    }
+    scrollLyricsTo(idx, animate);
+  }
+  function renderLyricsContent() {
+    while (lyricsTrack.firstChild) lyricsTrack.removeChild(lyricsTrack.firstChild);
+    lyricsLineEls = [];
+    lyricsPanel.className = '';
+    lyricsTrack.className = '';
+    if (lyricsState !== 'ok') {
+      lyricsTrack.hidden = true;
+      lyricsFadeTop.hidden = true;
+      lyricsFadeBot.hidden = true;
+      lyricsEmpty.hidden = false;
+      lyricsEmpty.textContent = !lyricsEnabled ? '가사 꺼짐' : lyricsState === 'wait' ? '가사 찾는 중' : '가사 정보 없음';
+      return;
+    }
+    lyricsEmpty.hidden = true;
+    lyricsTrack.hidden = false;
+    if (lyricsLines.length) {
+      for (var i = 0; i < lyricsLines.length; i++) {
+        var p = document.createElement('p');
+        p.textContent = lyricsLines[i].text;
+        lyricsTrack.appendChild(p);
+        lyricsLineEls.push(p);
+      }
+      lyricsFadeTop.hidden = false;
+      lyricsFadeBot.hidden = false;
+      lyricsShown = -2;
+      syncLyricsHighlight(false);
+    } else {
+      lyricsPanel.className = 'is-plain';
+      lyricsTrack.className = 'is-plain';
+      setLyricsTrackY(0, false);
+      lyricsPanel.scrollTop = 0;
+      for (var j = 0; j < lyricsPlain.length; j++) {
+        var line = document.createElement('p');
+        line.textContent = lyricsPlain[j] || '\u00a0';
+        lyricsTrack.appendChild(line);
+      }
+      lyricsFadeTop.hidden = true;
+      lyricsFadeBot.hidden = true;
+    }
+  }
   function showLyrics(open) {
     lyricsOpen = open;
+    document.body.className = open ? 'lyrics-open' : '';
     lyricsPanel.hidden = !open;
     lyricsTab.setAttribute('aria-pressed', String(open));
     if (open) {
-      lyricsPanel.textContent = trackKey ? '가사 찾는 중' : '가사 정보 없음';
-      lyricsPanel.scrollTop = 0;
+      if (lyricsKey === trackKey && lyricsState === 'ok' && (lyricsLines.length || lyricsPlain.length)) {
+        if (lyricsLines.length) {
+          lyricsShown = -2;
+          syncLyricsHighlight(false);
+        }
+      } else {
+        lyricsKey = '';
+        lyricsRawJson = '';
+        lyricsLines = [];
+        lyricsPlain = [];
+        lyricsShown = -2;
+        lyricsState = (trackKey && isLyricsSource(lastSource)) ? 'wait' : 'none';
+        renderLyricsContent();
+      }
     }
     send('sheet-lyrics:' + (open ? '1' : '0'));
   }
@@ -146,14 +278,26 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
   function fit() {
     var s = (window.innerWidth || 1920) / 1920;
     stage.style.webkitTransform = stage.style.transform = 'scale(' + s + ')';
+    if (lyricsOpen && lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
   }
   function clock(ms) {
-    var sec = Math.floor(ms / 1000);
+    var sec = Math.max(0, Math.floor(ms / 1000));
+    if (sec >= 3600) {
+      var h = Math.floor(sec / 3600);
+      var m = Math.floor((sec % 3600) / 60);
+      var s = sec % 60;
+      return h + ':' + ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2);
+    }
     return Math.floor(sec / 60) + ':' + ('0' + sec % 60).slice(-2);
   }
-  function progress() {
-    document.getElementById('played').style.width = (dur > 0 ? Math.round(1085 * Math.min(pos, dur) / dur) : 0) + 'px';
-    document.getElementById('cur').textContent = dur > 0 ? clock(pos) : '';
+  function progress(force) {
+    var p = currentPos();
+    var sec = dur > 0 ? Math.floor(p / 1000) : -1;
+    if (!force && sec === lastDrawnSec && dur === lastDrawnDur) return;
+    lastDrawnSec = sec;
+    lastDrawnDur = dur;
+    document.getElementById('played').style.width = (dur > 0 ? Math.round(1085 * Math.min(p, dur) / dur) : 0) + 'px';
+    document.getElementById('cur').textContent = dur > 0 ? clock(p) : '';
     document.getElementById('dur').textContent = dur > 0 ? clock(dur) : '';
   }
   function close() {
@@ -198,6 +342,8 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
     b.onclick = function () {
       var act = b.getAttribute('data-act');
       if (!allowAction(act)) return;
+      posBase = currentPos();
+      posAt = Date.now();
       send(act);
       playing = act === 'play' ? !playing : true;
       renderToggle();
@@ -210,7 +356,11 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
     lastToggleIco = icon;
     document.getElementById('toggle').innerHTML = icon;
   }
-  setInterval(function () { if (playing && dur > 0) { pos += 1000; progress(); } }, 1000);
+  setInterval(function () {
+    if (!playing) return;
+    if (dur > 0) progress(false);
+    if (lyricsOpen && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
+  }, 250);
   var coverImg = document.getElementById('cover'), artSkel = document.getElementById('art-skel');
   var sheetSearching = false, sheetKnown = false, requestedSheetCover = '';
   var lastTitle = '', lastArtist = '', lastAlbum = '', lastSource = '';
@@ -317,22 +467,34 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
         switchFromKey = '';
         if (switchTimer) { clearTimeout(switchTimer); switchTimer = 0; }
       }
+      var prevSource = lastSource;
       lastTitle = t;
       lastArtist = a;
       lastAlbum = alb;
       lastSource = src;
       var key = (t && !isPlaceholderTitle(t, a)) ? t + '\n' + a : '';
-      if (trackKey !== key) {
+      var nextPos = (typeof position === 'number' && !isNaN(position) && position >= 0) ? position : -1;
+      var nextDur = (typeof duration === 'number' && !isNaN(duration) && duration > 0) ? duration : 0;
+      var trackChanged = trackKey !== key || (!!key && prevSource !== src);
+      if (trackChanged) {
         trackKey = key;
-        if (lyricsOpen) {
-          lyricsPanel.textContent = key ? '가사 찾는 중' : '가사 정보 없음';
-          lyricsPanel.scrollTop = 0;
-        }
+        posBase = nextPos >= 0 ? nextPos : 0;
+        posAt = Date.now();
+        lyricsKey = '';
+        lyricsRawJson = '';
+        lyricsLines = [];
+        lyricsPlain = [];
+        lyricsShown = -2;
+        lyricsState = (key && isLyricsSource(src)) ? 'wait' : 'none';
+        if (lyricsOpen) renderLyricsContent();
+      } else {
+        var cur = currentPos();
+        posBase = nextPos >= 0 ? nextPos : cur;
+        posAt = Date.now();
       }
       sheetKnown = !!key;
       playing = isPlaying === true;
-      pos = position > 0 ? position : 0;
-      dur = duration > 0 ? duration : 0;
+      dur = nextDur;
       var srcNames = { usb: 'USB 음악', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
       var devNames = { usb: 'USB', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
       document.getElementById('source').textContent = srcNames[src] || '블루투스 오디오';
@@ -340,20 +502,67 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
       syncMetaWaitWindow();
       renderSheetMeta();
       renderToggle();
-      progress();
+      progress(true);
+      if (!trackChanged && lyricsOpen) syncLyricsHighlight(true);
+    },
+    position: function (ms) {
+      if (typeof ms !== 'number' || isNaN(ms) || ms < 0) return;
+      posBase = ms;
+      posAt = Date.now();
+      progress(true);
+      syncLyricsHighlight(true);
     },
     lyricsEnabled: function (enabled) {
       if (lyricsEnabled === enabled) return;
       lyricsEnabled = enabled;
       lyricsTab.disabled = !enabled;
       lyricsTab.textContent = enabled ? '가사' : '가사 꺼짐';
-      if (!enabled && lyricsOpen) showLyrics(false);
+      if (!enabled) {
+        lyricsKey = '';
+        lyricsRawJson = '';
+        lyricsLines = [];
+        lyricsPlain = [];
+        lyricsShown = -2;
+        lyricsState = 'none';
+        if (lyricsOpen) showLyrics(false);
+        else renderLyricsContent();
+      }
     },
     lyrics: function (key, json) {
-      if (!lyricsOpen || !lyricsEnabled || key !== trackKey) return;
-      var data;
-      try { data = JSON.parse(json); } catch (e) { data = {}; }
-      lyricsPanel.textContent = data.plain || String(data.synced || '').replace(/\[[^\]]*\]/g, '').trim() || '가사 정보 없음';
+      if (!lyricsOpen || !lyricsEnabled || !key || key !== trackKey) return;
+      if (!json && lyricsState === 'wait') return;
+      if (key === lyricsKey && json === lyricsRawJson && lyricsState === 'ok') {
+        if (lyricsLines.length) syncLyricsHighlight(false);
+        return;
+      }
+      var data = null;
+      if (json) {
+        try { data = JSON.parse(json); } catch (e) { data = null; }
+      }
+      lyricsKey = key;
+      lyricsRawJson = json || '';
+      if (!data || data.none) {
+        lyricsLines = [];
+        lyricsPlain = [];
+        lyricsState = 'none';
+        renderLyricsContent();
+        return;
+      }
+      var lines = [];
+      String(data.synced || '').replace(/\r/g, '').split('\n').forEach(function (raw) {
+        var text = raw.replace(/\[[^\]]*\]/g, '').trim();
+        var m, re = /\[(\d+):(\d+)(?:[.:](\d+))?\]/g;
+        while ((m = re.exec(raw))) {
+          var frac = m[3] ? +('0.' + m[3]) : 0;
+          lines.push({ t: (+m[1] * 60 + +m[2] + frac) * 1000, text: text });
+        }
+      });
+      lines.sort(function (a, b) { return a.t - b.t; });
+      lyricsLines = lines.filter(function (l) { return l.text; });
+      var plainStr = String(data.plain || '').replace(/\r/g, '');
+      lyricsPlain = (!lyricsLines.length && plainStr.trim()) ? plainStr.split('\n') : [];
+      lyricsState = (lyricsLines.length || lyricsPlain.length) ? 'ok' : 'none';
+      renderLyricsContent();
     },
     coverSearching: function (on) {
       sheetSearching = on === true;

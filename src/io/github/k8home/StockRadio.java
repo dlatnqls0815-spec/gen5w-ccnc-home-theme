@@ -48,6 +48,8 @@ final class StockRadio {
     private static Object cachedModeManager;
     private static Method launchModeByWidgetMethod;
     private static Method changeModeMethod;
+    private static Method getMediaStatusMethod;
+    private static Method isRearViewOnMethod;
     private static Method getCurrentModeMethod;
     private static boolean modeReflectionLoaded;
     private static final java.util.concurrent.atomic.AtomicInteger sourceSwitchSeq = new java.util.concurrent.atomic.AtomicInteger();
@@ -81,6 +83,10 @@ final class StockRadio {
             try { changeModeMethod = type.getMethod("changeMode", Integer.class, boolean.class); }
             catch (NoSuchMethodException ignored) { }
             try { getCurrentModeMethod = type.getMethod("getCurrentMode"); }
+            catch (NoSuchMethodException ignored) { }
+            try { getMediaStatusMethod = type.getMethod("getMediaStatus", int.class); }
+            catch (NoSuchMethodException ignored) { }
+            try { isRearViewOnMethod = type.getMethod("isRearViewOn"); }
             catch (NoSuchMethodException ignored) { }
         } catch (Exception | LinkageError failure) {
             Log.w(TAG, "ModeManager init failed: " + failure);
@@ -194,7 +200,8 @@ final class StockRadio {
         final int mode;
         switch (source) {
             case "bt": mode = 0x36; break;
-            case "usb": mode = 0x21; break;
+            // dumpsys com.hkmc.micom.mode 실차 확인: USB Audio = 0x31 (49, com.daudio.av.app.usbmusic). 0x21 은 미지원.
+            case "usb": mode = 0x31; break;
             case "nature": mode = 0x81; break;
             case "genie": mode = 0x83; break;
             case "melon": mode = 0x84; break;
@@ -205,7 +212,7 @@ final class StockRadio {
             appCtx.sendBroadcast(MediaKeys.homePageZero());
         } catch (RuntimeException ignored) { }
         MediaKeys.cancelStockPopup(appCtx, source);
-        requestMediaRefresh(appCtx, "bt".equals(source));
+        requestMediaRefresh(appCtx, "bt".equals(source) || "usb".equals(source));
 
         if ("bt".equals(source)) {
             // 순정 BTAudio 는 VIT_NOTI_AV_MODE_CHANGE(Value1=13, Value2=2)를 받으면 100ms+350ms 숏컷 지연 없이
@@ -239,6 +246,30 @@ final class StockRadio {
                 invokeModeSwitch(appCtx, source, mode);
             }
         });
+        if ("usb".equals(source)) {
+            // launchModeByWidget(0x31, false) 뒤 350ms 내 USB 모드로 전환되지 않았으면 changeMode(0x31, false)로 폴백한다.
+            modeWorker().postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (seq != sourceSwitchSeq.get()) return;
+                    int cur = currentMode(appCtx);
+                    if (cur == 0x31 || cur == 0x21) {
+                        Log.i(TAG, "changeSource usb active mode=0x" + Integer.toHexString(cur));
+                        return;
+                    }
+                    Log.i(TAG, "changeSource usb check mode=0x" + Integer.toHexString(cur) + " -> fallback changeMode(0x31)");
+                    Object manager = modeManager(appCtx);
+                    if (manager != null && changeModeMethod != null) {
+                        try {
+                            Object result = changeModeMethod.invoke(manager, 0x31, false);
+                            MediaKeys.cancelStockPopup(appCtx, "usb");
+                            Log.i(TAG, "changeSource usb fallback changeMode(0x31) -> " + result);
+                        } catch (Exception | LinkageError failure) {
+                            Log.w(TAG, "changeSource usb fallback failed: " + failure);
+                        }
+                    }
+                }
+            }, 350);
+        }
         return true;
     }
 
@@ -373,6 +404,39 @@ final class StockRadio {
         bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out);
         bitmap.recycle();
         return out.toByteArray();
+    }
+
+    /**
+     * USB 음악을 지금 쓸 수 있는지(ModeManager.getMediaStatus(0x31), dumpsys com.hkmc.micom.mode 의 Status 값).
+     * USB 저장장치가 없으면 0 이고 launchModeByWidget/changeMode 가 "Mode is not available" 로 거절돼(실차 test111)
+     * 블루투스가 그대로 재생됐다. 모르면 false(전처럼 전환을 시도한다).
+     */
+    /**
+     * 후방·어라운드뷰(SVM) 카메라 화면이 켜져 있나(ModeManager.isRearViewOn). 어라운드뷰 버튼으로 켜면
+     * SYSTEM_STATE_REARVIEW_ON 방송 없이 RearView 상태만 바뀐다(실차 2026-12-03 15:00:17, 각 앱 onRearViewStatusChanged(true)).
+     * 바인더 조회라 UI 스레드가 아닌 곳에서 부른다. 모르면 false.
+     */
+    static boolean rearViewOn(Context context) {
+        try {
+            Object manager = modeManager(context);
+            if (manager == null || isRearViewOnMethod == null) return false;
+            return Boolean.TRUE.equals(isRearViewOnMethod.invoke(manager));
+        } catch (Exception | LinkageError failure) {
+            return false;
+        }
+    }
+
+    static boolean usbUnavailable(Context context) {
+        try {
+            Object manager = modeManager(context);
+            if (manager == null || getMediaStatusMethod == null) return false;
+            int status = ((Number) getMediaStatusMethod.invoke(manager, 0x31)).intValue();
+            if (status == 0) Log.i(TAG, "changeSource usb skipped: USB Audio not available (status 0)");
+            return status == 0;
+        } catch (Exception | LinkageError failure) {
+            Log.w(TAG, "getMediaStatus usb failed: " + failure);
+            return false;
+        }
     }
 
     /** Stock current audio mode (ModeManager.getCurrentMode, same as the stock home widget), -1 when unknown. */

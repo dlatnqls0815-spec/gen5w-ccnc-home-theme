@@ -168,6 +168,7 @@ public class HomeActivity extends Activity {
     private StockRadio radio;
     private StockPhoneBook phoneBook;
     private StockLyrics lyrics;
+    private StockPlaylist playlist;
     private volatile String visibleLyricsKey = "";
     private final MediaWork mediaWork = new MediaWork();
     private StockClimate climate;
@@ -272,6 +273,7 @@ public class HomeActivity extends Activity {
         radio.preloadNatureList();
         phoneBook = new StockPhoneBook(this);
         lyrics = new StockLyrics(this);
+        playlist = new StockPlaylist(this);
         vehicle = new StockVehicle(this, new Runnable() {
             @Override public void run() { syncVehicle(); }
         });
@@ -311,6 +313,18 @@ public class HomeActivity extends Activity {
             @Override public void searching(boolean on) {
                 coverSearching = on;
                 if (pageReady) web.evaluateJavascript("window.K8Home.coverSearching(" + on + ")", null);
+            }
+        });
+        coverArt.setUsbMetaListener(new UsbCoverArt.MetaListener() {
+            @Override public void onUsbMeta(String title, String artist, String album, long duration) {
+                if (isFinishing() || isDestroyed() || !"usb".equals(media.source)) return;
+                StockMedia enriched = media.withUsbMetadata(title, artist, duration);
+                if (enriched != media) {
+                    media = enriched;
+                    coverArt.update(media, 0);
+                    uiHandler.removeCallbacks(syncMediaSoon);
+                    uiHandler.postDelayed(syncMediaSoon, 40);
+                }
             }
         });
         web = new WebView(this);
@@ -435,6 +449,7 @@ public class HomeActivity extends Activity {
         startedAt = SystemClock.elapsedRealtime();
         needWideBtCover = true;
         needWideStreamCover = true;
+        if (playlist != null) playlist.invalidate(null);
         getSharedPreferences("projection", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(projectionListener);
         PopupGuardService.start(this); // 테마가 닫혀 있어도 곡이 바뀌면 순정 곡 팝업을 닫는다
         IntentFilter filter = new IntentFilter();
@@ -1309,6 +1324,29 @@ public class HomeActivity extends Activity {
             return radio.natureList();
         }
 
+        /** 멜론·지니·USB 재생 목록을 읽기 전용으로 비동기 조회한다. 결과는 K8Home.playlistChanged(source, json). */
+        @JavascriptInterface public void requestPlaylist(final String source, final boolean force) {
+            if (!"melon".equals(source) && !"genie".equals(source) && !"usb".equals(source)) return;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed() || playlist == null) return;
+                    int userType = vehicle == null ? 0 : vehicle.snapshot().optInt("userType", 0);
+                    String curTitle = (source.equals(media.source) && !media.placeholderTitle) ? media.title : "";
+                    playlist.request(source, userType, curTitle, force, new StockPlaylist.Callback() {
+                        @Override public void onPlaylist(final String src, final String json) {
+                            runOnUiThread(new Runnable() {
+                                @Override public void run() {
+                                    if (!pageReady || isFinishing() || isDestroyed()) return;
+                                    web.evaluateJavascript("window.K8Home && window.K8Home.playlistChanged && window.K8Home.playlistChanged("
+                                        + javascriptString(src) + "," + javascriptString(json) + ")", null);
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+        }
+
         /** 자연의 소리 특정 트랙(0~9)을 하나씩 넘기지 않고 바로 재생한다. */
         @JavascriptInterface public void selectNature(final int index) {
             runOnUiThread(new Runnable() {
@@ -1323,6 +1361,30 @@ public class HomeActivity extends Activity {
                         changeMediaSource("nature", false);
                         uiHandler.removeCallbacks(applyPendingNature);
                         uiHandler.postDelayed(applyPendingNature, 280);
+                    }
+                }
+            });
+        }
+
+        /** USB 음악 재생 목록의 특정 곡을 순정 원격 서비스(USBMUSIC_REMOTE_SERVICE)로 즉시 재생한다. */
+        @JavascriptInterface public void selectUsbTrack(final String playListType, final String listKey,
+                final String itemKey) {
+            if (playListType == null || listKey == null || itemKey == null) return;
+            final String pt = playListType.trim();
+            if (pt.isEmpty() || listKey.isEmpty() || itemKey.isEmpty()
+                    || pt.length() > 32 || listKey.length() > 512 || itemKey.length() > 512) return;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    if ("usb".equals(media.source)) {
+                        transport.playUsbTrack(pt, listKey, itemKey);
+                    } else {
+                        changeMediaSource("usb", false);
+                        uiHandler.postDelayed(new Runnable() {
+                            @Override public void run() {
+                                if (!isFinishing() && !isDestroyed()) transport.playUsbTrack(pt, listKey, itemKey);
+                            }
+                        }, 280);
                     }
                 }
             });
@@ -2153,8 +2215,25 @@ public class HomeActivity extends Activity {
     }
 
     private void changeMediaSource(final String source, final boolean fallback) {
+        uiHandler.removeCallbacks(usbProbeTask);
+        if ("usb".equals(source)) {
+            uiHandler.postDelayed(usbProbeTask, 450);
+            uiHandler.postDelayed(usbProbeTask, 1200);
+        }
         mediaWork.submit("source", new Runnable() {
             @Override public void run() {
+                if ("usb".equals(source) && StockRadio.usbUnavailable(HomeActivity.this)) {
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            uiHandler.removeCallbacks(usbProbeTask);
+                            if (isFinishing() || isDestroyed()) return;
+                            toast("USB 기기가 연결되어 있지 않습니다.");
+                            if (pageReady) web.evaluateJavascript("window.K8Home.sourceRefused && window.K8Home.sourceRefused('usb')", null);
+                            syncMedia();
+                        }
+                    });
+                    return;
+                }
                 if (!StockRadio.changeSource(HomeActivity.this, source) && fallback) {
                     uiHandler.post(new Runnable() {
                         @Override public void run() {
@@ -2165,6 +2244,14 @@ public class HomeActivity extends Activity {
             }
         });
     }
+
+    private final Runnable usbProbeTask = new Runnable() {
+        @Override public void run() {
+            if (!isFinishing() && !isDestroyed() && coverArt != null && "usb".equals(media.source)) {
+                coverArt.probeUsbNow();
+            }
+        }
+    };
 
     private void sendMediaKey(int key) {
         transport.play(media.source, key);
@@ -2297,6 +2384,7 @@ public class HomeActivity extends Activity {
             if (controlsThread != null) { controlsThread.quit(); controlsThread = null; }
         }
         coverArt.close();
+        if (playlist != null) playlist.close();
         stockMapPreview.setActive(false);
         splitMapPreview.setActive(false);
         mapSlot.removeAllViews();

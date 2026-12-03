@@ -1,5 +1,63 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test114: 경로 선택 화면 하단바 유지 + 순정 3버튼 타일, 어라운드뷰 카메라 때 하단바 끄기 (2026-12-03, 차에 설치·실차 정상 확인, 커밋·main 배포)
+- 경로 선택(검색 → 경로 개요, 추천/빠른 경로, 순정 하단 안내 시작·경유지 추가·경로 탐색 옵션):
+  - 원인: 검색 → 경로 개요는 `[CSystemControl] sceneChange` 없이 `top scene updated: screen(1), updateScene(Map_Overview)` 만 찍혀 도우미가 `sub Search_Places` 로 남음 → route-sel 을 못 알아봄. route-sel 이어도 하단바는 하위 화면처럼 떼었다.
+  - `KeyHelper`: `top scene updated` 줄도 씬으로 읽음(Map_Normal → 지도, 그 밖 → 하위). Map_Overview + `_isWaitingSelectRoute(1)` 이면 하위 화면 해제, 이때만 `route-sel`(그 밖의 경로 대기는 `sub route-wait` 로 예전처럼 떼기). `pick5..7` = 순정 3버튼 탭(전체 320/960/1600, 분할 213/640/1067 추정, y 673), Map_Overview 경로 대기가 아니면 `stale`.
+  - `NavBarService`: `route-sel` 이면 하단바 유지(필요하면 attach) + `showPick("0000111")`(상태 조회 0.35초마다 3초 연장), `pick5..7` 은 `pressPick` 으로 도우미 탭. `navbar.html` `bb-pick` 에 5~7번 단추(안내 시작 청록).
+- 어라운드뷰: 실차 15:00:17 SVM 켜짐은 `SYSTEM_STATE_REARVIEW_ON` 방송 없이 RearView 상태만 바뀜(각 앱 `onRearViewStatusChanged(true)`). `StockRadio.rearViewOn()`(ModeManager.isRearViewOn) 을 하단바 상태 샘플(0.4초, 배경 스레드)에서 보고 켜지면 `endSession()`, `attach()` 도 막음.
+- 확인: test113 의 `exsl.seen` 이 차에 생김(15:06). `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=175`) + `build_nemesis.py` 통과(`K8-ccNC-Home-NEMESIS-0.5.0-test114-USB.zip`, sha256 `1183d431…6bd69bae`). 15:06 설치.
+- 차에서 볼 것: 경로 선택 화면 하단바 3버튼·각 버튼이 순정 단추를 누르는지(특히 분할 좌표), 어라운드뷰 켜면 하단바 사라지고 끄면 돌아오는지(`K8HomeNavBar rear view on`).
+
+## 0.5.0-test113: 도우미 재시작 뒤 좌표 선택·경로 선택에서 하단바 18초 사라짐 + 경로 상세 버튼 우측 구석 고정 (2026-12-03, 차에 설치·test114 와 함께 실차 정상 확인, 커밋·main 배포)
+- 실차 로그(`private/logs/car-test112-barhide-live.txt`): `navi state -> unknown`, `map touched: pick unsupported, hide bar` → `hide bar for stock pick 18000ms`.
+- 원인: 하단바 로직 변경이 아니라 도우미 재시작(오늘 test111·112 설치). `KeyHelper.everSawExsl` 이 메모리에만 있어 재시작 직후 로그 버퍼(실차 2~3분)에 ExSL 줄이 없으면 `readNaviState` 가 `unknown`, `scanPick` 이 350ms 만 기다리고 uiautomator 로 폴백 → GL 내비라 `notext` → `NavBarService` 가 `pickUnsupported=true` 로 세션 내내 굳혀 지도 누를 때마다 `hideForStockPick()`.
+- 수정:
+  - `KeyHelper`: ExSL 을 처음 보면 `/data/nemesis/logs/k8home.keys/exsl.seen` 표시 파일을 남기고, 시작할 때 있으면 `everSawExsl=true`. 표시 파일이 없을 때 첫 `scanPick` 은 ExSL 을 1.2초까지 기다린다.
+  - `NavBarService`: `notext` 는 일시 실패로 보고(재시도·하단바 유지) `pickUnsupported` 는 옛 도우미(`bad`)만.
+  - `NavBarService` GuideButton: 펼침·접힘 상관없이 항상 우측 상단 구석(전체 1856, 분할 1216). test107 의 축약 TBT 때 좌측(1310/764) 배치는 사용자 요청으로 폐기.
+- 검증: `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=174`) + `build_nemesis.py`(도우미 DEX 에 `exsl.seen` 포함 확인) 통과(`K8-ccNC-Home-NEMESIS-0.5.0-test113-USB.zip`, sha256 `bfc36c17…2fa78ee1`). 14:54 `nemesis install --update`.
+- 차에서 볼 것: 지도 검색→경로 선택, 지도 터치 좌표 선택에서 하단바 유지(4버튼 타일), `ls /data/nemesis/logs/k8home.keys/` 에 `exsl.seen` 생김, 경로 안내 중 상세 버튼 우측 상단 구석.
+
+## 0.5.0-test112: 멜론·지니·USB 로딩 중 블루투스로 되돌아감 + USB 없을 때 무반응 (2026-12-03, 차에 설치, 실차 재확인 대기, 커밋)
+- 실차 로그(`private/logs/car-test111-repro.txt`, test111):
+  - 멜론: 14:11:07.77 모드 0x84 전환 성공 → 14:11:08.55 순정 BTAudio 가 우리 `widgetupdate` 요청에 답해 `sendMetaDataToHomeWidget` → 멜론은 로딩 중이라 곡 방송 없음 → `StockMedia.update` 가 마지막 방송 출처(bt)로 음원을 바꿔 잠금(1.5초) 뒤 화면이 블루투스로 돌아감(소리는 멜론).
+  - USB: `launchModeByWidget USB Audio` → `E/ModeManagerService: Mode is not available.`, `changeMode(0x31) -> false`. `dumpsys com.hkmc.micom.mode` 의 USB Audio `Status 0`, `USB Mode Changed Stack: []`, mount 에 USB 저장장치 없음 → USB 저장장치가 인식 안 된 상태라 거절, 블루투스 소리가 그대로 남.
+- 수정:
+  - `StockMedia`: `MODE_CHANGED` 로 받은 지금 모드 음원(`modeOwner`)과 다른 음원의 위젯 방송은 버린다(로그 `K8Media ignore <src> widget broadcast: stock mode is <owner>`).
+  - `StockRadio.usbUnavailable`: `ModeManager.getMediaStatus(0x31)==0` 이면 USB 전환을 보내지 않고 `HomeActivity` 가 토스트 "USB 기기가 연결되어 있지 않습니다." + `K8Home.sourceRefused('usb')`(탭 잠금 해제) + `syncMedia()` 로 탭을 바로 원래 음원으로.
+- 검증: `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=173`) + `build_nemesis.py` 통과(`K8-ccNC-Home-NEMESIS-0.5.0-test112-USB.zip`, sha256 `c7b3c32a…cf5768e3`). 14:16 `nemesis install --update` 로 차에 설치.
+- Git Bash 에서 adb 로 차 경로(`/data/local/tmp/...`)를 넘길 땐 `MSYS_NO_PATHCONV=1` 필요(안 하면 `C:/Program Files/Git/data/...` 로 바뀌어 push 실패).
+
+## 0.5.0-test111: 무선충전 중 상단바 충전 아이콘 2개 → 1개 (2026-12-03, 빌드 검증 완료, test112 와 함께 차에 설치, 커밋)
+- 원인: `renderTopStatus`가 `wpc=2`(무선충전 중)일 때 배터리 아이콘에 초록 번개를 넣고, 순정 `I-top_wireless_charging` 아이콘도 따로 띄움.
+- 수정(`assets/index.html`): 배터리 아이콘은 잔량만 표시(충전 중엔 주황 경고색도 끔), 충전 표시는 순정 무선충전 아이콘(충전 중/완료/오류) 하나만. 전화 화면 폰 칸도 같은 아이콘을 쓴다.
+- 유선 충전 표시는 불가: 핸즈프리 방송 `MOBIS_BT_BATTERY_LEVEL`은 `LEVEL`(0~5) 하나만 실음(실차 dumpsys extras 32바이트). HFP 표준에도 충전 상태 없음. `USB_CHARGING_MODE`/`SYS_USB_CHARGING_MODE_C`(0x130)는 차 USB 포트 충전 방식 설정이라 폰 상태가 아님. 순정 ccNC 상단바도 무선충전 아이콘만 있다.
+- 검증: 인라인 스크립트 문법, `c30_check` 0곳, `bar_guard` 36개 화면 기준값 같음, `build.py`(`versionCode=172`, `0.5.0-test111`) + `build_nemesis.py` 통과(`deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test111-USB.zip`, sha256 `c63baec1…027122a`).
+- Git Bash에서 `build_nemesis.py`를 돌릴 땐 `K8_PLAYWRIGHT`를 직접 지정해야 함(안 하면 `bar_guard`가 예전 경로 `C:/AI-Work/...playwright-core`를 찾다 실패).
+
+## 0.5.0-test110: 멜론·지니·USB 좌측 플레이리스트·USB 모드(0x31)·ID3/앨범아트·새로고침 보정 + 하단바 미디어 팝업 가사 싱크 자동 스크롤 (2026-12-03, 구현·빌드 검증 완료, 실차 설치 대기, 커밋)
+- ① **멜론·지니·USB 순정 ccNC 스타일 좌측 플레이리스트 (`assets/index.html`, `KeyHelper.java`, `MediaKeys.java`, `StockPlaylist.java`, `StockTransport.java`, `HomeActivity.java`)**:
+  - 음악 화면 좌측 레일에 멜론·지니·USB 재생목록(헤더/곡 수/새로고침/`앱 열기 ›`, 5줄 표시·스크롤, 현재곡 강조·자동 스크롤, 탭 곡 점프) 구현.
+  - 멜론/지니: `KeyHelper` `streamlist`(독립 워커 스레드, 시스템 uid 읽기 전용) + `StockPlaylist` 폴백, 곡 탭 시 순정 트랙 스텝 점프.
+  - USB: `USBMUSIC_REMOTE_SERVICE` 바인더 `tx=115`(`getCurrentListInfo`)→`tx=117`(`getListInfo("SONG")`) 조회 및 `KeyHelper` `usblist`·MediaStore 폴백, 곡 탭 시 `StockTransport` `tx=46`(`updatePlayListAndPlayByKey`) 직행 점프(폴백 스텝 포함).
+- ② **실차 새로고침 버튼 아이콘 비율·정렬 보정 (`assets/index.html`)**:
+  - 원인: Chrome 30 `.legacy`에서 `.legacy button > svg`(특이도 `0,1,2`)가 `.cc-pl-ref svg`(`0,1,1`)를 덮어 `display:inline-block`/`margin-top:8px`로 우하단 치우침 발생.
+  - 수정: `.ccnc-canvas .cc-pl-ref > svg`(`0,2,1`) + `position:absolute; left:50%; top:50%; width:20px; height:20px; margin:-10px 0 0 -10px` 대칭 SVG 경로로 보정(`.legacy` 검증 `refCenterDx=0, refCenterDy=0`).
+- ③ **BT 재생 중 USB 전환 실패·BT 되돌아감 수정 (`StockRadio.java`, `assets/index.html`)**:
+  - 원인: 실차 `ModeManagerService`의 USB 오디오 모드는 `0x31`(`USB Audio`, `MicomAudioMode: USB(0x9)`)인데 기존 코드가 존재하지 않는 `0x21`을 호출해 모드 전환 실패 → 1초마다 오는 BT 방송에 의해 `mediaSourceLockUntil`(1.5초) 만료 즉시 BT로 복귀.
+  - 수정: `StockRadio` `case "usb"` 모드를 `0x31`로 정정 + 350ms 후 현재 모드 검증/`changeMode(0x31, false)` 재시도 + USB `requestMediaRefresh` `{200, 500, 950, 1500}ms` 확대 + `index.html` USB 소스 잠금 `3200ms` 연장(`usb` 수신 시 즉시 해제).
+- ④ **USB MP3 ID3 태그(제목·아티스트) 및 앨범아트 즉시 추출 (`UsbCoverArt.java`, `BroadcastCoverArt.java`, `MediaCoverController.java`, `StockMedia.java`, `StockPlaylist.java`, `KeyHelper.java`, `MediaKeys.java`, `HomeActivity.java`)**:
+  - 원인: 실차 `HKMC_USBMusic`는 `isUseDBAlbumart=false`로 동작해 `artwork_uri`에 오디오 파일 경로 자체가 오거나 비어 있으며, 순정 앱 진입 전에는 ID3 태그가 방송에 채워지지 않음.
+  - 수정: `UsbCoverArt`에서 `USBMUSIC_REMOTE_SERVICE` `tx=114`(`getCurrentPlayInfo` → `IPlayInfo`/`IFileInfo`)로 현재 재생 `audioId`/`albumId`/`fullPath`/태그 조회 → `external_udisk` albumart → `MediaMetadataRetriever`(파일/`external_udisk`) → MediaStore → 폴더 `cover/folder.jpg` → 도우미 `usbart`(시스템 uid, 읽기 전용) 순으로 앨범아트 추출 및 누락 ID3 태그(`TITLE`/`ARTIST`/`ALBUM`) 보강. `BroadcastCoverArt`도 오디오 파일 경로 `artwork_uri` 시 임베디드 픽처 추출로 전환. `StockPlaylist`에 450ms 제한 ID3 태그 보강 추가.
+- ⑤ **Windows `build.py` D8 명령줄 길이 초과(`WinError 206`) 수정**: 컴파일된 `.class` 파일을 임시 `classes.jar`로 묶어 D8에 전달.
+- ⑥ **하단바 미디어 팝업 가사 싱크·자동 스크롤 (`assets/media_sheet.html`, `NavBarService.java`)**:
+  - 원인: `media_sheet.html`이 `data.plain` 우선으로 타임스탬프를 제거한 정적 텍스트만 출력했고, `NavBarService`가 `BT_POSITION`을 시트(`K8Sheet`)로 전달하지 않고 `pushSheet()`에서도 오래된 `media.position`을 보내고 있었음.
+  - 수정(`NavBarService.java`): `BT_POSITION` 수신 시 `K8Sheet.position(ms)` 전달, `pushSheet()`에서 `currentSplitPosition()` 전달 및 표지 단독 갱신 시 `media()` 중복 호출 방지, `audio_current_time` 유효성 검사 및 멜론·지니 `withPlayHint()` 전환 시 위치 스냅샷 보강.
+  - 수정(`assets/media_sheet.html`): LRC `data.synced` 우선 파싱(`[mm:ss.xx]`·`[mm:ss:xx]`·복수 타임스탬프), `posBase`/`posAt` 기반 250ms 보간 및 `K8Sheet.position(ms)` 연동, 현재 줄 강조(2줄 줄바꿈 지원)·지난 줄 흐림·상하 페이드·GPU `translate3d` 부드러운 자동 스크롤 구현(일반 가사는 수동 스크롤 폴백).
+- 검증: `legacy_clamp` 0건(`media_sheet.html` 포함), `c30_check` 0곳, `bar_guard` 36개 화면 기준값 같음, `verify_playlist_ui.cjs` 통과(`refCenterDx=0, refCenterDy=0`), `media_sheet.html` 가사 싱크 E2E 10/10 통과(오류 0건), `build.py`(`versionCode=171`, `0.5.0-test110`) + `build_nemesis.py` 통과 (`deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test110-USB.zip`, sha256 `0da4997c…c5513939`).
+- 다음 실차 확인 예정: `0.5.0-test110` 설치 후 ① 새로고침 아이콘 비율 ② BT→USB 전환 유지 및 미디어 시트 USB 버튼 전환 ③ 순정 USB 앱 미방문 상태에서 MP3 ID3 제목·아티스트·앨범아트 표시 ④ 좌측 플레이리스트 곡 직행 점프 ⑤ 하단바 미디어 팝업 가사 자동 넘김·탐색/일시정지 동기화 확인.
+
 ## 0.5.0-test107: 지도 좌표 선택·하단바 사라짐(도우미 동기 logcat -d 제거)·BT/멜론 앨범아트 복구·축약 TBT 버튼 좌상단 정렬 (2026-12-02, Gemini 구현·실차 설치 및 검증 완료, 커밋·main 배포)
 - ① **지도 좌표 선택 미전환 & 하단바 사라짐 근본 수정 (`KeyHelper.java`, `NavBarService.java`)**:
   - 원인: `test106`에서 추가된 `KeyHelper.handleStreamCover()`가 단일 스레드 `server.accept()` 루프에서 동기적으로 `logcat -d -s MusicStreaming:D` + `waitFor()`를 200ms마다 실행해 accept 루프를 블로킹 → `NavBarService.queryNaviState()`(800ms 타임아웃) 연속 실패 → `naviMonitorTrusted()==false` → 지도 터치 시 구형 `startPickScan()` 실패 → `hideForStockPick()`으로 하단바가 18초씩 사라지고 좌표 선택 타일 미전환.
