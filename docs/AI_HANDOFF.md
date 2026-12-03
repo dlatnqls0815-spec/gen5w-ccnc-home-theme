@@ -1,5 +1,20 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test117: 업데이트해도 테마 설정 유지 + 경로 상세 버튼 칸 맞춤 + 경로 선택 3버튼 복구(도우미 ExSL 워처 멈춤 감시) (2026-12-03, 17:07 차에 설치·실차 미확인, 미커밋)
+- 원인(실차 로그 `car-test112-barhide-live.txt` 14:54:45): NEMESIS `install --update` 는 덮어 설치가 아니라 `Force stopping io.github.k8home … uninstall pkg` → `PACKAGE_REMOVED` → `PACKAGE_ADDED`. 앱 데이터(SharedPreferences `theme`·`display`·`shortcuts`·`projection`)가 업데이트마다 지워졌다.
+- 수정: `K8App`(Application, 매니페스트 `android:name=".K8App"`) → `SettingsBackup.start()`.
+  - 네 prefs 파일이 바뀔 때마다 1.5초 뒤 `/data/nemesis/logs/k8home.keys/theme-settings.json`(postinstall 이 777 로 만드는 폴더, 업데이트 뒤에도 남음) 과 `/sdcard/K8Home/theme-settings.json` 에 백업(tmp→rename, 모두 읽기 허용). `WRITE_EXTERNAL_STORAGE` 권한 추가.
+  - 앱 데이터에 `backup_state/initialized` 가 없을 때(새 데이터 폴더)만 더 최근 백업으로 되살림. 이미 켜진 설치는 덮지 않음.
+  - 첫 적용(test116 → test117) 때는 백업이 아직 없어 이번 한 번은 초기화됨. 그 뒤 업데이트부터 유지.
+- 차에서 볼 것: 설치 후 설정 바꾸고 `ls /data/nemesis/logs/k8home.keys/ /sdcard/K8Home/` 에 `theme-settings.json`, 다시 업데이트 뒤 `logcat -s K8SettingsBackup` 에 `restored N settings` 와 설정 유지.
+- 경로 상세 버튼 칸 맞춤(실차 캡처 16:57 `private/logs/guide-now.png`): test116 위치(50px, y 86~135)가 위 "다음 회전(220m)" 칸 경계선(y 92~93)에 걸쳐 있었음. 아랫줄 칸은 y 94~145, 오른쪽 끝 x 1916 → 접힘일 때 40px 로 줄여 칸 정중앙 y 100~139, x 1870~1909(위·아래·오른쪽 여백 6). 분할은 1230. 펼침은 그대로(50px, 1856/1216, y 14).
+- 경로 선택 하단바 3버튼(안내 시작·경유지 추가·경로 탐색 옵션)이 안 나오던 문제(실차 `car-routesel2-live.txt` 16:51·16:53, test116):
+  - 테마 로그에 `navi state -> map` 뒤로 `sub Search_Places`·`route-sel` 이 한 번도 안 나옴(test114 15:07 세션에선 정상). 같은 줄을 PC 에서 도우미 `feedExslLine` 으로 재생하면 16:51:50.58 `route-sel` 이 정상으로 나옴 → 해석 코드는 맞고, 도우미가 줄을 못 받음.
+  - 차에서 도우미(pid 258)의 `logcat -b main -v time -s ExSL:I` 자식은 살아 있으나 poll 대기, 읽기 스레드 `k8home-exsl-wat` 는 pipe_wait — ExSL 은 계속 찍히는데(셸 logcat 으로 확인) 도우미 쪽 흐름만 멈춤. test113 `exsl.seen` 때문에 "unknown" 대신 "map" 이 나가 티가 안 났다. 원인(재부팅 뒤 로거 문제로 추정)은 미상.
+  - 수정(`KeyHelper`): 줄마다 `exslLastLineAt` 기록, 감시 스레드가 테마가 묻는 중(3초 안)이면 2초마다 확인해 6초 넘게 한 줄도 없으면 logcat 을 죽여 1초 뒤 다시 띄움(버퍼의 최근 줄로 현재 화면 복구). 로그 `exsl watcher stalled Nms: restart logcat`. 실차에서 ExSL 은 15분 동안 2초 넘게 조용한 적 없음.
+- 빌드: `build.py`(`versionCode=178`) + `build_nemesis.py` 통과, `c30_check` 0곳, `bar_guard` 36화면 같음, sha256 `1cd34c9a…6bf9774`. 17:07 `nemesis install --update` 로 차에 설치(exit 0, 새 도우미 pid 15174, versionName test117).
+- 차에서 볼 것(추가): 길안내 중 상세 버튼이 아랫줄 칸 안 오른쪽 구석, 검색 → 경로 선택에서 하단바 가운데 3버튼(`navi state -> route-sel`).
+
 ## 0.5.0-test116: 경로 상세 버튼 카드 안쪽 오른쪽 아래 구석 정렬 (2026-12-03, 차에 설치·실차 확인, 커밋·main 배포·릴리스 v0.5.0-test116)
 - test115 위치(y 100~149)는 카드 아래 끝선(실차 캡처 y=146)보다 3~4px 밖으로 나옴 → `GUIDE_COLLAPSED_Y=86`: 오른쪽 여백(카드 끝선 x=1916 − 버튼 1905 = 11)과 같게 아래 여백 11(버튼 86~135). 사용자 "됐다" 확인.
 - 검증: `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=177`) + `build_nemesis.py` 통과(sha256 `950475f1…fa5740d9`).
