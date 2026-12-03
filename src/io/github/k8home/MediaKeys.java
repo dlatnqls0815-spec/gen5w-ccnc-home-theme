@@ -335,11 +335,21 @@ final class MediaKeys {
             return null;
         }
         if (encoded.isEmpty() || encoded.length() > 780) return null;
+        return queryHelperBytes("usbart " + encoded, 3500, STREAM_COVER_MAX_BYTES);
+    }
+
+    /** 순정 디지털 액자 › 대기 화면 이미지(운전자 1·2) 바이트. 도우미가 순정 DigitalFrame.db 를 읽기 전용으로 연다. */
+    static byte[] queryStockFrame(int user) {
+        return queryHelperBytes("stockframe " + (user == 2 ? 2 : 1), 4000, 6 * 1024 * 1024);
+    }
+
+    /** "ok 길이\n"+바이트 로 답하는 도우미 명령(메인 스레드 밖에서 호출). */
+    private static byte[] queryHelperBytes(String command, int timeoutMs, int maxBytes) {
         LocalSocket socket = new LocalSocket();
         try {
             socket.connect(new LocalSocketAddress(SOCKET));
-            socket.setSoTimeout(3500);
-            socket.getOutputStream().write(("usbart " + encoded + "\n").getBytes("US-ASCII"));
+            socket.setSoTimeout(timeoutMs);
+            socket.getOutputStream().write((command + "\n").getBytes("US-ASCII"));
             socket.getOutputStream().flush();
             InputStream in = socket.getInputStream();
             byte[] headerBuf = new byte[128];
@@ -358,7 +368,7 @@ final class MediaKeys {
             String header = new String(headerBuf, 0, hLen, "US-ASCII").trim();
             if (!header.startsWith("ok ")) return null;
             int len = Integer.parseInt(header.substring(3).trim());
-            if (len < 32 || len > STREAM_COVER_MAX_BYTES) return null;
+            if (len < 32 || len > maxBytes) return null;
             byte[] data = new byte[len];
             int off = 0;
             while (off < len) {

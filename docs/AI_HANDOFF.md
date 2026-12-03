@@ -1,6 +1,19 @@
 # K8 Gen5W 홈
 
-## 0.5.0-test117: 업데이트해도 테마 설정 유지 + 경로 상세 버튼 칸 맞춤 + 경로 선택 3버튼 복구(도우미 ExSL 워처 멈춤 감시) (2026-12-03, 17:07 차에 설치·실차 미확인, 미커밋)
+## 0.5.0-test118: 테마 홈 배경을 디지털 액자 대기 화면 이미지로 + 전체 메뉴 타일 색 면·큰 아이콘 (2026-12-03, 미설치·미커밋)
+- 요청: "테마 배경화면을 디지털액자 대기화면으로 할수 있게".
+- 홈 배경(`state.bgMode`)에 세 번째 값 `frame`: ccNC 검정 → 5W 파란 배경 → 디지털 액자 순으로 돌림(테마 설정 › 홈 배경, 홈 아래 배경 버튼). 화면구성 › 디지털 액자 끝에 `홈 배경으로 사용` 스위치(켜면 frame, 끄면 검정).
+  - 그림: `.wallpaper` 안 `#wallpaper-photo`(cover, 위·아래 살짝 어둡게). frame 이 아닐 때는 배경 그림을 떼어 디코딩 메모리를 놓음. 상세 화면은 예전처럼 검정.
+  - 사진 순서: 테마에서 고른 `대기 화면 이미지`(photo.standby) → 없으면 순정 디지털 액자 사진(photo.stockframe). 테마 대기 화면(standby, 디지털 액자 모드)도 같은 순서로 씀. 설정 미리보기 글 `대기 화면 · 순정 디지털 액자 사진`.
+- 순정 사진 읽기(근거: `ThemeSettings.dex` 문자열 `DigitalFrame.db`, `CREATE TABLE ... driver1_front( _id, name, file_path )`, `driver2_front`, 분할 앱 `content://com.android.themesettings.digitalframe.db.DBProvider`):
+  - 도우미 `stockframe 1|2`: `/data/data/com.android.themesettings/databases/DigitalFrame.db` 를 읽기 전용으로 열어 `driverN_front` 의 file_path(최대 8개) 중 처음 읽히는 JPEG/PNG(≤6MB)를 `ok 길이
+`+바이트로. 없으면 `none`. 쓰기 없음.
+  - 앱: `MediaKeys.queryStockFrame`(usbart 와 같은 이진 응답 읽기를 `queryHelperBytes` 로 묶음) → `HomeActivity.refreshStockFrame`(따로 스레드 하나, 현재 순정 사용자 `HeadUnitInfo.profile`, 게스트는 운전자 1) → 1920×720 보다 크면 줄여 JPEG → `k8photo/stockframe-<해시>.jpg` 로 `photoChanged('stockframe')`. 페이지는 frame 배경·디지털 액자 탭·액자 대기 화면일 때만 1분에 한 번까지 묻는다(같은 사진이면 다시 안 그림).
+- 전체 메뉴 타일(사용자가 보낸 기아 ccNC 실차 사진 기준): 그림 칸에 칸 자리(0~5)마다 다른 비스듬한 반투명 색 면 1~2개(`TILE_FACETS`, `drawTileFacets`), 색은 그래픽 스타일 A(올리브·녹청·적갈)/B(청록·남색)/C(보라·자주). 아이콘 상자 `min(w*.60, h*.54, 112)`(예전 `min(w*.44, h*.40, 76)`, 약 1.4배), 단위 굵기 2.5, 3% 위로. canvas 에 `data-col`, 그린 크기 표시에 스타일을 붙여 스타일을 바꾸면 다시 그린다. 캔버스 한 번 그릴 때 다각형 2개 + 그라데이션 3개만 늘어 랙 없음.
+- 검증: `build.py`(`versionCode=179`) + `build_nemesis.py` 통과(sha256 `fb514cd8…932ea5`), `c30_check` 0곳, `bar_guard` 36화면 같음. PC Edge 캡처(`captures/frame/`, 커밋 안 함)로 홈·대기·화면구성 확인, 페이지 오류 0.
+- 차에서 볼 것: 순정 화면구성 › 디지털 액자에 사진이 있는지(블루링크 앱 업로드 필요), 테마 홈 배경을 디지털 액자로 → `logcat -s K8Home | grep "stock frame"` 에 `NNNB -> NNNB`. `none` 이면 `keys.log` 의 `stockframe db:` / `no readable image` 로 DB 경로·표 이름·파일 권한 확인. 순정 사진이 없으면 테마 `대기 화면 이미지`로 고른 사진이 배경에 나와야 함.
+
+## 0.5.0-test117: 업데이트해도 테마 설정 유지 + 경로 상세 버튼 칸 맞춤 + 경로 선택 3버튼 복구(도우미 ExSL 워처 멈춤 감시) (2026-12-03, 17:07 차에 설치·실차 미확인, 커밋 ddfcce9·main 배포·릴리스 v0.5.0-test117 Latest)
 - 원인(실차 로그 `car-test112-barhide-live.txt` 14:54:45): NEMESIS `install --update` 는 덮어 설치가 아니라 `Force stopping io.github.k8home … uninstall pkg` → `PACKAGE_REMOVED` → `PACKAGE_ADDED`. 앱 데이터(SharedPreferences `theme`·`display`·`shortcuts`·`projection`)가 업데이트마다 지워졌다.
 - 수정: `K8App`(Application, 매니페스트 `android:name=".K8App"`) → `SettingsBackup.start()`.
   - 네 prefs 파일이 바뀔 때마다 1.5초 뒤 `/data/nemesis/logs/k8home.keys/theme-settings.json`(postinstall 이 777 로 만드는 폴더, 업데이트 뒤에도 남음) 과 `/sdcard/K8Home/theme-settings.json` 에 백업(tmp→rename, 모두 읽기 허용). `WRITE_EXTERNAL_STORAGE` 권한 추가.

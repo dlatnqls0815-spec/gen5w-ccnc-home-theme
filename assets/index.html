@@ -128,6 +128,15 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .wallpaper canvas { width: 100%; height: 100%; display: block; }
 .shell[data-bg="dark"] .wallpaper { opacity: 0; }
 .shell[data-bg="blue"] .wallpaper { opacity: 1; }
+/* 디지털 액자 배경: 화면구성 › 디지털 액자의 대기 화면 이미지(테마에서 고른 사진, 없으면 순정 디지털 액자 사진).
+   글자가 묻히지 않게 위·아래를 살짝 어둡게. */
+.wallpaper-photo { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: none;
+  background: #000 center / cover no-repeat; }
+.wallpaper-photo::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,.45) 0%, rgba(0,0,0,.18) 30%, rgba(0,0,0,.22) 70%, rgba(0,0,0,.55) 100%); }
+.shell[data-bg="frame"] .wallpaper { opacity: 1; }
+.shell[data-bg="frame"] .wallpaper canvas { display: none; }
+.shell[data-bg="frame"] .wallpaper-photo { display: block; }
 /* Detail pages use pure dark ccNC header/background like official manual */
 .shell.in-detail .wallpaper { opacity: 0 !important; }
 
@@ -2584,7 +2593,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 <body>
 <div class="shell" id="shell" data-bg="blue" data-style="A">
   <!-- 5W Mod Blue Wallpaper Canvas -->
-  <div class="wallpaper" aria-hidden="true"><canvas id="wallpaper-canvas"></canvas></div>
+  <div class="wallpaper" aria-hidden="true"><canvas id="wallpaper-canvas"></canvas><div class="wallpaper-photo" id="wallpaper-photo"></div></div>
 
   <!-- Top Header Bar -->
   <header class="top" id="top-bar">
@@ -3091,7 +3100,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var state = {
     page: 'home',
     history: [],
-    bgMode: 'dark',        // 'dark' (ccNC official) | 'blue' (5W mod wallpaper)
+    bgMode: 'dark',        // 'dark' (ccNC official) | 'blue' (5W mod wallpaper) | 'frame' (디지털 액자 대기 화면 이미지)
     graphicStyle: 'A',     // 'A' | 'B' | 'C' (Settings_screenlayout_3.png)
     gaugeStyle: 'Classic', // 'Classic' | 'Simple'
     standbyMode: 'frame',  // 'frame' (디지털 액자) | 'clock' (시계) | 'none' (표시 없음)
@@ -3322,7 +3331,41 @@ var stockSub = '';
       '</svg>';
   }
   var dialNumber = '';
-  var photo = { standby: '', split: '', profile0: '', profile1: '' };
+  var photo = { standby: '', split: '', profile0: '', profile1: '', stockframe: '' };
+  /* 디지털 액자 대기 화면 이미지: 테마에서 고른 사진 → 없으면 순정 화면구성 › 디지털 액자 사진(도우미가 읽음). */
+  function framePhoto() { return photo.standby || photo.stockframe; }
+  var BG_MODES = ['dark', 'blue', 'frame'];
+  var BG_LABELS = { dark: 'ccNC 검정', blue: '5W 파란 배경', frame: '디지털 액자' };
+  var stockFrameAskedAt = 0;
+  /* 순정 액자 사진은 쓸 때만, 1분에 한 번까지 묻는다(답이 photoChanged 로 오며, 그 안에서 다시 묻지 않는다). */
+  function requestStockFrame(force) {
+    if (!inVehicle || !window.K8Host.performAction) return;
+    var now = Date.now();
+    if (!force && stockFrameAskedAt && now - stockFrameAskedAt < 60000) return;
+    stockFrameAskedAt = now;
+    try { window.K8Host.performAction(force ? 'stock-frame-reload' : 'stock-frame'); } catch (ignored) {}
+  }
+  var wallpaperPhotoSrc = null;
+  function applyWallpaperPhoto() {
+    var src = state.bgMode === 'frame' ? framePhoto() : '';
+    if (src === wallpaperPhotoSrc) return;
+    wallpaperPhotoSrc = src;
+    // 다른 배경일 때는 그림을 떼어 디코딩된 사진 메모리를 놓는다.
+    document.getElementById('wallpaper-photo').style.backgroundImage = src ? 'url("' + src + '")' : '';
+  }
+  function setBgMode(mode) {
+    if (BG_MODES.indexOf(mode) < 0) mode = 'dark';
+    state.bgMode = mode;
+    shell.setAttribute('data-bg', mode);
+    if (mode === 'frame') {
+      requestStockFrame(false);
+      if (!framePhoto()) showNotice('디지털 액자 대기 화면 이미지가 없습니다. 화면구성 › 디지털 액자에서 선택하세요.');
+    }
+    applyWallpaperPhoto();
+  }
+  function nextBgMode() {
+    return BG_MODES[(BG_MODES.indexOf(state.bgMode) + 1) % BG_MODES.length];
+  }
   var frameTarget = 'standby';
   var saveKey = 'k8-theme-ui-v1';
   if (!window.CSS || !window.CSS.supports || !window.CSS.supports('display', 'grid')) {
@@ -3576,7 +3619,7 @@ var stockSub = '';
       if (host && host.saveDisplay && localData && (!nativeData || migrateShortcuts)) {
         try { host.saveDisplay(JSON.stringify(data)); } catch (ignoredMigration) {}
       }
-      var bg = ['blue','dark'];
+      var bg = ['blue','dark','frame'];
       if (data.design === 2 && bg.indexOf(data.bgMode) >= 0) state.bgMode = data.bgMode;
       if (['A','B','C'].indexOf(data.graphicStyle) >= 0) state.graphicStyle = data.graphicStyle;
       if (['Classic','Simple'].indexOf(data.gaugeStyle) >= 0) state.gaugeStyle = data.gaugeStyle;
@@ -3680,6 +3723,7 @@ var stockSub = '';
   }
 
   restoreDisplay();
+  if (state.bgMode === 'frame') requestStockFrame(false);
   applyMockStockValues();
   setTimeout(applyPcSectionParam, 0);
   if (livePreview) {
@@ -4318,6 +4362,49 @@ var stockSub = '';
     ctx.stroke();
   }
 
+  /* 기아 ccNC 전체 메뉴 실차 사진(2026-12-03)처럼 칸마다 크게 비스듬한 면 1~2개. 칸 자리(0~5)마다 모양이 다르고
+     색은 그래픽 스타일(A 올리브·녹청·적갈, B 청록·남색, C 보라·자주)을 따른다. 반투명 다각형 두세 개라 그리기는 가볍다. */
+  var TILE_FACET_COLORS = {
+    A: ['#7a7442', '#2f6b66', '#8a4a2c', '#56677c', '#a0662e', '#3f6a4a'],
+    B: ['#2f6b7e', '#3b4f78', '#2a7a6c', '#56708a', '#24506a', '#3f8a8a'],
+    C: ['#5d4580', '#7a3f6e', '#3f4a82', '#8a4f7a', '#4f3a6e', '#6c5a96']
+  };
+  // [색 번호, 진하기, 진한 쪽 x,y, 옅은 쪽 x,y, 꼭짓점들...] (칸 너비·그림 칸 높이 1 기준)
+  var TILE_FACETS = [
+    [[0, .55, 1, .2, 0, .9, 0, .58, 1, .16, 1, .62, 0, 1.02], [1, .5, 0, 1, 1, .7, 0, .86, 1, .7, 1, 1.02, 0, 1.02]],
+    [[0, .5, 0, .35, .6, 1, 0, .18, .58, 1.02, 0, 1.02], [2, .55, 1, 0, .55, .5, .48, 0, 1, 0, 1, .58]],
+    [[3, .5, 0, .2, .7, .8, 0, 0, .46, 0, .62, 1.02, 0, 1.02], [2, .3, 1, 0, .6, .4, .46, 0, 1, 0, 1, .5]],
+    [[5, .5, 0, .5, .8, .6, 0, .44, .72, .14, .42, 1.02, 0, 1.02], [1, .3, 1, 1, .6, .7, .55, 1.02, 1, .5, 1, 1.02]],
+    [[3, .55, 0, .7, 1, .5, 0, .6, 1, .42, 1, .8, 0, .96], [4, .25, 1, 0, .6, .3, .5, 0, 1, 0, 1, .4]],
+    [[4, .6, 0, 0, .6, .5, 0, 0, .72, 0, 0, .76], [2, .35, 1, .3, .7, .9, 1, .1, 1, .95, .55, 1.02]]
+  ];
+  function hexRgba(hex, a) {
+    return 'rgba(' + parseInt(hex.substr(1, 2), 16) + ',' + parseInt(hex.substr(3, 2), 16) + ',' +
+      parseInt(hex.substr(5, 2), 16) + ',' + a + ')';
+  }
+  function drawTileFacets(ctx, w, h, col) {
+    var colors = TILE_FACET_COLORS[state.graphicStyle] || TILE_FACET_COLORS.A;
+    var facets = TILE_FACETS[col % TILE_FACETS.length];
+    for (var i = 0; i < facets.length; i++) {
+      var f = facets[i];
+      var g = ctx.createLinearGradient(f[2] * w, f[3] * h, f[4] * w, f[5] * h);
+      g.addColorStop(0, hexRgba(colors[f[0]], f[1]));
+      g.addColorStop(1, hexRgba(colors[f[0]], .04));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(f[6] * w, f[7] * h);
+      for (var j = 8; j < f.length; j += 2) ctx.lineTo(f[j] * w, f[j + 1] * h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // 아래쪽은 글자 칸 색으로 살짝 가라앉힌다(경계가 튀지 않게)
+    var shade = ctx.createLinearGradient(0, h * .6, 0, h);
+    shade.addColorStop(0, 'rgba(24,22,21,0)');
+    shade.addColorStop(1, 'rgba(24,22,21,.45)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, h * .6, w, h * .4);
+  }
+
   function paintAppTiles(container) {
     var rootEl = container || appsPanelFor(state.page) || document.getElementById('view-apps');
     if (!rootEl) return;
@@ -4334,22 +4421,24 @@ var stockSub = '';
     {
       var info = setupCanvas(c);
       if (!info) return;
-      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h));
+      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle);
       var ctx = info.ctx, w = info.w, h = info.h;
       var cut = chamferCutPx();
       ctx.clearRect(0, 0, w, h);
       ctx.save();
       traceChamferTopLeft(ctx, w, h, cut);
       ctx.clip();
-      // ccNC all-features cards (E-gf_motion_swipe.gif): one flat dark tone for every app.
+      // 기아 ccNC 전체 메뉴(실차 사진 2026-12-03): 어두운 바탕 위에 비스듬한 색 면. 한 줄 6칸이 한 그림처럼 이어진다.
       ctx.fillStyle = '#25211f';
       ctx.fillRect(0, 0, w, h);
+      drawTileFacets(ctx, w, h, parseInt(c.getAttribute('data-col'), 10) || 0);
 
-      var size = Math.min(w * 0.44, h * 0.40, 76) / 70;
+      // 아이콘: 순정처럼 칸 너비의 약 1/3(예전 약 1/4). 굵기는 그대로 보이게 단위 굵기를 줄인다.
+      var size = Math.min(w * 0.60, h * 0.54, 112) / 70;
       ctx.save();
-      ctx.translate((w - size * 70) / 2, (h - size * 70) / 2);
+      ctx.translate((w - size * 70) / 2, (h - size * 70) / 2 - h * 0.03);
       ctx.scale(size, size);
-      ctx.lineWidth = 3.1;
+      ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.strokeStyle = '#f3f8ff';
@@ -4371,7 +4460,7 @@ var stockSub = '';
     var first = rootEl && rootEl.querySelector('canvas');
     if (!first) return true;
     if (!(first.clientWidth > 0 && first.clientHeight > 0)) return false;
-    return first.getAttribute('data-painted-size') !== Math.round(first.clientWidth) + 'x' + Math.round(first.clientHeight);
+    return first.getAttribute('data-painted-size') !== Math.round(first.clientWidth) + 'x' + Math.round(first.clientHeight) + state.graphicStyle;
   }
 
   /* ====== Build & Render Views ====== */
@@ -4395,7 +4484,7 @@ var stockSub = '';
       var badgeHtml = tile.badge ? '<span class="app-badge">' + tile.badge + '</span>' : '';
       el.innerHTML =
         '<div class="app-tile-art">' + badgeHtml +
-          '<canvas data-tile-id="' + tile.id + '" data-color="' + tile.color + '"></canvas>' +
+          '<canvas data-tile-id="' + tile.id + '" data-col="' + (localIdx % 6) + '" data-color="' + tile.color + '"></canvas>' +
         '</div>' +
         '<div class="app-tile-caption">' +
           '<strong>' + tile.label + '</strong>' +
@@ -7621,7 +7710,15 @@ var stockSub = '';
         '<p class="sl-desc">대기 화면과 분할 화면에 선택한 이미지가 표시됩니다.</p>' +
         '<div class="sl-frame-block">' +
         '<button type="button" class="sl-row-link" data-frame-act="standby"><span>대기 화면 이미지</span><span class="sl-chevron" aria-hidden="true"><svg viewBox="0 0 12 24"><path d="m2 3 8 9-8 9"/></svg></span></button>' +
-        '<button type="button" class="sl-row-link" data-frame-act="split"><span>분할 화면 이미지</span><span class="sl-chevron" aria-hidden="true"><svg viewBox="0 0 12 24"><path d="m2 3 8 9-8 9"/></svg></span></button></div>';
+        '<button type="button" class="sl-row-link" data-frame-act="split"><span>분할 화면 이미지</span><span class="sl-chevron" aria-hidden="true"><svg viewBox="0 0 12 24"><path d="m2 3 8 9-8 9"/></svg></span></button>' +
+        '<button type="button" class="detail-settings-row" data-frame-bg role="switch" aria-checked="' + (state.bgMode === 'frame') +
+          '"><span>홈 배경으로 사용<small class="stock-row-note">대기 화면 이미지를 홈 배경에 표시합니다(없으면 순정 디지털 액자 사진).</small></span>' +
+          '<output>' + (state.bgMode === 'frame' ? '켜짐' : '꺼짐') + '</output></button></div>';
+      panel.querySelector('[data-frame-bg]').addEventListener('click', function () {
+        setBgMode(state.bgMode === 'frame' ? 'dark' : 'frame');
+        saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
+      });
+      requestStockFrame(false);
       Array.prototype.forEach.call(panel.querySelectorAll('[data-frame-act]'), function (b) {
         b.addEventListener('click', function () {
           frameTarget = b.getAttribute('data-frame-act');
@@ -7713,7 +7810,7 @@ var stockSub = '';
       };
       panel.innerHTML = '<p class="sl-desc">ccNC 테마의 화면과 동작을 설정합니다.</p>' +
         '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>홈 배경</span><output>' +
-        (state.bgMode === 'blue' ? '5W 파란 배경' : 'ccNC 검정') + '</output></button>' +
+        (BG_LABELS[state.bgMode] || BG_LABELS.dark) + '</output></button>' +
           '<div class="detail-settings-row"><span>테마 화면 밝기</span><div>' +
           slExternal('brightness-down', '−') + '<output id="theme-brightness"></output>' + slExternal('brightness-up', '+') + '</div></div>' +
           '<button type="button" class="detail-settings-row" data-host="auto-start-toggle"><span>시동 후 자동 실행</span>' +
@@ -7744,8 +7841,7 @@ var stockSub = '';
         if (!b || b === panel) return;
         if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
         else if (b.getAttribute('data-local') === 'toggle-bg') {
-          state.bgMode = state.bgMode === 'blue' ? 'dark' : 'blue';
-          shell.setAttribute('data-bg', state.bgMode);
+          setBgMode(nextBgMode());
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
         }
       };
@@ -7810,11 +7906,12 @@ var stockSub = '';
     var frame = document.getElementById('sl-frame-preview');
     var caption = document.getElementById('sl-frame-caption');
     var inFrame = state.slTab === 'frame';
-    frame.hidden = !inFrame || !photo[frameTarget];
-    if (!frame.hidden) frame.src = photo[frameTarget];
-    caption.hidden = !inFrame || !photo[frameTarget];
+    var framePic = frameTarget === 'standby' ? framePhoto() : photo[frameTarget];
+    frame.hidden = !inFrame || !framePic;
+    if (!frame.hidden && frame.getAttribute('src') !== framePic) frame.src = framePic;
+    caption.hidden = !inFrame || !framePic;
     caption.textContent = (frameTarget === 'standby' ? '대기 화면' : '분할 화면') +
-      (photo[frameTarget] ? ' 사진' : ' · 선택한 사진 없음');
+      (frameTarget === 'standby' && !photo.standby && photo.stockframe ? ' · 순정 디지털 액자 사진' : framePic ? ' 사진' : ' · 선택한 사진 없음');
     canvas.hidden = !frame.hidden;
     if (canvas.hidden) return;
     var info = setupCanvas(canvas);
@@ -8537,8 +8634,8 @@ var stockSub = '';
       fitDriverName();
     }
     document.getElementById('qc-driver-label').textContent = '현재: ' + state.drivers[state.driverIndex];
-    document.getElementById('bg-toggle-btn').textContent = state.bgMode === 'blue' ? '5W 파란배경' : 'ccNC 다크배경';
-    document.getElementById('bg-toggle-btn').setAttribute('aria-pressed', String(state.bgMode === 'blue'));
+    document.getElementById('bg-toggle-btn').textContent = state.bgMode === 'blue' ? '5W 파란배경' : state.bgMode === 'frame' ? '디지털 액자 배경' : 'ccNC 다크배경';
+    document.getElementById('bg-toggle-btn').setAttribute('aria-pressed', String(state.bgMode !== 'dark'));
 
     if (state.page === 'home') {
       if (!livePreview) drawMapCanvas(document.getElementById('home-map-canvas'), false);
@@ -8811,7 +8908,8 @@ var stockSub = '';
     if (next !== 'music') cancelPlaylistStep();
     setClass(shell, 'aux-mode', next === 'search' || next === 'memo');
     var standby = document.getElementById('view-standby');
-    standby.style.backgroundImage = state.standbyMode === 'frame' && photo.standby ? 'url("' + photo.standby + '")' : '';
+    if (next === 'standby' && state.standbyMode === 'frame' && !photo.standby) requestStockFrame(false);
+    standby.style.backgroundImage = state.standbyMode === 'frame' && framePhoto() ? 'url("' + framePhoto() + '")' : '';
     standby.style.backgroundSize = 'cover';
     standby.style.backgroundPosition = 'center';
     document.getElementById('standby-date').hidden = state.standbyMode === 'none';
@@ -9770,8 +9868,11 @@ var stockSub = '';
     photoChanged: function (target, value) {
       if (!Object.prototype.hasOwnProperty.call(photo, target)) return;
       // test60: 차에선 큰 base64 대신 짧은 주소(HomeActivity 가 사진 바이트로 답함)가 온다.
-      photo[target] = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value) ||
+      var nextPhoto = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value) ||
         /^file:\/\/\/android_asset\/k8photo\/[a-z0-9]+-[0-9a-f]+\.jpg$/.test(value) ? value : '';
+      if (target === 'stockframe' && nextPhoto === photo.stockframe) return;   // 같은 순정 사진이면 다시 그리지 않는다
+      photo[target] = nextPhoto;
+      applyWallpaperPhoto();
       if (state.page === 'standby') showPage('standby');
       if (state.page === 'screenlayout' && state.slTab === 'frame') renderScreenLayoutStage();
       if (state.page === 'settings' && settingsSection === 'profile') renderSettingsControls();
@@ -10384,8 +10485,7 @@ var stockSub = '';
     showNotice('아이콘 재배치가 완료되었습니다.');
   });
   document.getElementById('bg-toggle-btn').addEventListener('click', function () {
-    state.bgMode = state.bgMode === 'blue' ? 'dark' : 'blue';
-    shell.setAttribute('data-bg', state.bgMode);
+    setBgMode(nextBgMode());
     updateAllStatuses();
   });
 
@@ -10475,8 +10575,7 @@ var stockSub = '';
         saveDisplay();
         updateAllStatuses();
       } else if (local === 'toggle-bg') {
-        state.bgMode = state.bgMode === 'blue' ? 'dark' : 'blue';
-        shell.setAttribute('data-bg', state.bgMode);
+        setBgMode(nextBgMode());
         saveDisplay();
         updateAllStatuses();
         renderSettingsControls();

@@ -223,6 +223,9 @@ public final class KeyHelper {
         if (trimmed.startsWith("usbart ")) {
             return startUsbArt(client, out, trimmed);
         }
+        if (trimmed.startsWith("stockframe ")) {
+            return startStockFrame(client, out, trimmed);
+        }
         int code = parseKey(trimmed);
         if (code < 0) {
             out.write("bad\n".getBytes("US-ASCII"));
@@ -725,6 +728,103 @@ public final class KeyHelper {
             }
         }, "k8home-usbart").start();
         return true;
+    }
+
+    /**
+     * "stockframe 1|2": 순정 화면구성 › 디지털 액자 › 대기 화면 이미지(운전자 1·2)를 읽기 전용으로 돌려준다.
+     * 순정 테마설정(com.android.themesettings, system uid)의 DigitalFrame.db 표 driverN_front(name, file_path)
+     * 첫 줄의 파일. 답은 "ok 길이\n"+바이트 / "none\n". DB·파일은 열기만 하고 바꾸지 않는다.
+     */
+    static final String[] STOCK_FRAME_DB_PATHS = {
+        "/data/data/com.android.themesettings/databases/DigitalFrame.db",
+        "/data/user/0/com.android.themesettings/databases/DigitalFrame.db"
+    };
+    static final int STOCK_FRAME_MAX_BYTES = 6 * 1024 * 1024;
+
+    private static boolean startStockFrame(final LocalSocket client, final OutputStream out, String command)
+            throws IOException {
+        String arg = command.substring("stockframe ".length()).trim();
+        final int user = "2".equals(arg) ? 2 : "1".equals(arg) ? 1 : 0;
+        if (user == 0) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        synchronized (playlistLock) {
+            if (playlistWorkers >= 2) {
+                out.write("busy\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            playlistWorkers++;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    byte[] img = readStockFrame(user);
+                    if (img != null) {
+                        out.write(("ok " + img.length + "\n").getBytes("US-ASCII"));
+                        out.write(img);
+                    } else {
+                        out.write("none\n".getBytes("US-ASCII"));
+                    }
+                    out.flush();
+                } catch (Exception e) {
+                    log("stockframe: " + e);
+                    try {
+                        out.write("none\n".getBytes("US-ASCII"));
+                        out.flush();
+                    } catch (IOException ignored) { }
+                } finally {
+                    synchronized (playlistLock) {
+                        if (playlistWorkers > 0) playlistWorkers--;
+                    }
+                    closeClient(client);
+                }
+            }
+        }, "k8home-stockframe").start();
+        return true;
+    }
+
+    private static byte[] readStockFrame(int user) {
+        java.util.List<String> paths = new java.util.ArrayList<String>();
+        for (int i = 0; i < STOCK_FRAME_DB_PATHS.length && paths.isEmpty(); i++) {
+            File f = new File(STOCK_FRAME_DB_PATHS[i]);
+            if (!f.isFile() || !f.canRead()) continue;
+            SQLiteDatabase db = null;
+            android.database.Cursor c = null;
+            try {
+                db = SQLiteDatabase.openDatabase(f.getAbsolutePath(), null,
+                    SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                c = db.rawQuery("SELECT file_path FROM driver" + user + "_front ORDER BY _id LIMIT 8", null);
+                while (c.moveToNext()) {
+                    String p = c.getString(0);
+                    if (p != null && !p.isEmpty()) paths.add(p.trim());
+                }
+            } catch (Throwable t) {
+                log("stockframe db: " + t);
+            } finally {
+                if (c != null) {
+                    try { c.close(); } catch (Throwable ignored) { }
+                }
+                if (db != null) {
+                    try { db.close(); } catch (Throwable ignored) { }
+                }
+            }
+        }
+        for (int i = 0; i < paths.size(); i++) {
+            String p = paths.get(i);
+            if (!p.startsWith("/") || p.indexOf("..") >= 0 || p.indexOf('\0') >= 0 || p.length() > 512) continue;
+            File img = new File(p);
+            if (!img.isFile() || !img.canRead() || img.length() < 64 || img.length() > STOCK_FRAME_MAX_BYTES) continue;
+            byte[] bytes = readSmallFileBytes(img, STOCK_FRAME_MAX_BYTES);
+            if (bytes == null || bytes.length < 64) continue;
+            boolean jpeg = (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8;
+            boolean png = (bytes[0] & 0xff) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
+            if (jpeg || png) return bytes;
+        }
+        if (!paths.isEmpty()) log("stockframe: no readable image among " + paths.size());
+        return null;
     }
 
     private static boolean isAllowedUsbAudioPath(String path) {

@@ -370,6 +370,10 @@ public class HomeActivity extends Activity {
                 }
                 if (!url.startsWith(PHOTO_URL)) return null;
                 String target = url.substring(PHOTO_URL.length()).replaceAll("[-?].*$", "");
+                if (STOCK_FRAME.equals(target)) {
+                    byte[] frame = stockFrameBytes;
+                    return frame == null ? null : new android.webkit.WebResourceResponse("image/jpeg", null, new java.io.ByteArrayInputStream(frame));
+                }
                 String data = shortcuts.getString("photo-" + target, "");
                 int comma = data.indexOf(',');
                 if (!data.startsWith("data:image/jpeg;base64,") || comma < 0) return null;
@@ -404,6 +408,7 @@ public class HomeActivity extends Activity {
                     syncPhoto("split");
                     syncPhoto("profile0");
                     syncPhoto("profile1");
+                    if (!stockFrameLink.isEmpty()) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
                     openPendingHome();
                 }
             }
@@ -914,6 +919,69 @@ public class HomeActivity extends Activity {
         String data = shortcuts.getString("photo-" + target, "");
         String link = data.isEmpty() ? "" : PHOTO_URL + target + "-" + Integer.toHexString(data.hashCode()) + ".jpg";
         web.evaluateJavascript("window.K8Home.photoChanged(" + javascriptString(target) + "," + javascriptString(link) + ")", null);
+    }
+
+    /**
+     * 순정 화면구성 › 디지털 액자 › 대기 화면 이미지(현재 운전자, 게스트는 운전자 1)를 도우미로 읽어
+     * k8photo/stockframe-<해시>.jpg 로 페이지에 알린다. 페이지가 홈 배경·대기 화면에 쓸 때만 부르고, 1분에 한 번까지.
+     */
+    private static final String STOCK_FRAME = "stockframe";
+    private volatile byte[] stockFrameBytes;
+    private boolean stockFramePending;
+    private long stockFrameAt;
+    private String stockFrameLink = "";
+
+    private void refreshStockFrame(boolean force) {
+        long now = SystemClock.elapsedRealtime();
+        if (stockFramePending) return;
+        if (!force && stockFrameAt != 0 && now - stockFrameAt < 60000) {
+            if (pageReady) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
+            return;
+        }
+        stockFramePending = true;
+        stockFrameAt = now;
+        new Thread(new Runnable() {   // 미디어 명령 줄(mediaWork)을 최대 4초 막지 않게 따로(한 번에 하나만)
+            @Override public void run() {
+                int user = HeadUnitInfo.profile(HomeActivity.this, new JSONObject());
+                byte[] raw = MediaKeys.queryStockFrame(user == 2 ? 2 : 1);
+                final byte[] jpeg = raw == null ? null : fitStockFrame(raw);
+                Log.i("K8Home", "stock frame user " + user + ": " + (raw == null ? "none" : raw.length + "B -> " + (jpeg == null ? "bad" : jpeg.length + "B")));
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        stockFramePending = false;
+                        if (isDestroyed()) return;
+                        stockFrameBytes = jpeg;
+                        stockFrameLink = jpeg == null ? "" : PHOTO_URL + STOCK_FRAME + "-" + Integer.toHexString(java.util.Arrays.hashCode(jpeg)) + ".jpg";
+                        if (pageReady) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
+                    }
+                });
+            }
+        }, "theme-stock-frame").start();
+    }
+
+    /** 화면(1920×720)보다 큰 사진은 줄여 JPEG 로(WebView 디코딩·메모리 절약). PNG 도 JPEG 로 바꾼다. */
+    private static byte[] fitStockFrame(byte[] raw) {
+        try {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(raw, 0, raw.length, options);
+            if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+            boolean jpeg = (raw[0] & 0xff) == 0xff && (raw[1] & 0xff) == 0xd8;
+            options.inJustDecodeBounds = false;
+            options.inSampleSize = 1;
+            while (options.outWidth / (options.inSampleSize * 2) >= 1920 && options.outHeight / (options.inSampleSize * 2) >= 720) {
+                options.inSampleSize *= 2;
+            }
+            if (jpeg && options.inSampleSize == 1 && raw.length <= 1500000) return raw;
+            Bitmap image = BitmapFactory.decodeByteArray(raw, 0, raw.length, options);
+            if (image == null) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            boolean ok = image.compress(Bitmap.CompressFormat.JPEG, 85, out);
+            image.recycle();
+            return ok ? out.toByteArray() : null;
+        } catch (RuntimeException | OutOfMemoryError bad) {
+            return null;
+        }
     }
 
     /** Sends the two switches of the general settings screen to the page. */
@@ -1728,6 +1796,8 @@ public class HomeActivity extends Activity {
             memos.action(action);
         } else if ("photo-standby".equals(action) || "photo-split".equals(action)) {
             choosePhoto("photo-standby".equals(action) ? STANDBY_PHOTO : SPLIT_PHOTO);
+        } else if ("stock-frame".equals(action) || "stock-frame-reload".equals(action)) {
+            refreshStockFrame("stock-frame-reload".equals(action));
         } else if ("photo-profile0".equals(action) || "photo-profile1".equals(action)) {
             choosePhoto("photo-profile0".equals(action) ? DRIVER_ONE_PHOTO : DRIVER_TWO_PHOTO);
         } else if ("auto-start-toggle".equals(action)) {
