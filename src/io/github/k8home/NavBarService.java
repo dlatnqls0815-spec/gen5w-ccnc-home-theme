@@ -169,7 +169,10 @@ public final class NavBarService extends Service {
      */
     // 지도 상단 길안내 상세 펼치기/접기 버튼(GuideButton): 펼침·접힘과 상관없이 항상 우측 상단 구석(전체 1856, 분할 1216).
     // test107 은 축약 TBT 카드일 때 카드 좌측 상단(1310/764)으로 옮겼으나, 사용자 요청(2026-12-03)으로 구석에 고정.
-    private static final int GUIDE_SIZE = 50, GUIDE_Y = 14;
+    // 세로: 접힌 TBT 카드(윗줄 "← 700m")에선 윗줄 숫자를 가리지 않게 아랫줄(도로명 줄) 오른쪽 구석. 실차 캡처(2026-12-03)
+    // 카드 아래 끝선 y=146·오른쪽 끝선 x=1916 → 오른쪽 여백(1916-1905=11)과 같게 아래 여백 11(버튼 86~135).
+    // 펼친 목록(요약|휴게소|전체)에선 예전처럼 맨 위 구석(y 14).
+    private static final int GUIDE_SIZE = 50, GUIDE_Y = 14, GUIDE_COLLAPSED_Y = 86;
     private static final int GUIDE_FULL_X = 1856, GUIDE_SPLIT_X = 1216;
     private GuideButton guide;
     private WindowManager.LayoutParams rowParams, guideParams;
@@ -2277,7 +2280,7 @@ public final class NavBarService extends Service {
         int px = Math.round(GUIDE_SIZE * scale);
         int baseX = splitNow ? GUIDE_SPLIT_X : GUIDE_FULL_X;
         int x = Math.round(baseX * scale);
-        int y = Math.round(GUIDE_Y * scale);
+        int y = Math.round((guideExpanded ? GUIDE_Y : GUIDE_COLLAPSED_Y) * scale);
         if (guide == null) {
             guide = new GuideButton(this);
             guide.setOnClickListener(new android.view.View.OnClickListener() {

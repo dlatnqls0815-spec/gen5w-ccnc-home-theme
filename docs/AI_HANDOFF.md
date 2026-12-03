@@ -1,5 +1,14 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test116: 경로 상세 버튼 카드 안쪽 오른쪽 아래 구석 정렬 (2026-12-03, 차에 설치·실차 확인, 커밋·main 배포·릴리스 v0.5.0-test116)
+- test115 위치(y 100~149)는 카드 아래 끝선(실차 캡처 y=146)보다 3~4px 밖으로 나옴 → `GUIDE_COLLAPSED_Y=86`: 오른쪽 여백(카드 끝선 x=1916 − 버튼 1905 = 11)과 같게 아래 여백 11(버튼 86~135). 사용자 "됐다" 확인.
+- 검증: `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=177`) + `build_nemesis.py` 통과(sha256 `950475f1…fa5740d9`).
+
+## 0.5.0-test115: 경로 상세 버튼이 TBT 윗줄 거리 숫자를 가리지 않게 아랫줄로 (2026-12-03, 차에 설치, test116 으로 위치 보정)
+- 실차 사진: 접힌 TBT 카드에서 GuideButton(1856,14)이 윗줄 "← 700m" 의 m 을 가림. 사용자 요청으로 아랫줄(도로명 줄) 오른쪽 빈자리로.
+- `NavBarService`: 접힘 `GUIDE_COLLAPSED_Y=100`(사진 비례로 아랫줄 y≈97~150 추정), 펼침은 그대로 y 14. x 는 전체 1856·분할 1216 그대로. 누르면 도우미가 순정 고정 위치를 누르므로 동작은 그대로.
+- 검증: `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=176`) + `build_nemesis.py` 통과(sha256 `5586c4cd…e93c80a6a`), 차에 설치.
+
 ## 0.5.0-test114: 경로 선택 화면 하단바 유지 + 순정 3버튼 타일, 어라운드뷰 카메라 때 하단바 끄기 (2026-12-03, 차에 설치·실차 정상 확인, 커밋·main 배포)
 - 경로 선택(검색 → 경로 개요, 추천/빠른 경로, 순정 하단 안내 시작·경유지 추가·경로 탐색 옵션):
   - 원인: 검색 → 경로 개요는 `[CSystemControl] sceneChange` 없이 `top scene updated: screen(1), updateScene(Map_Overview)` 만 찍혀 도우미가 `sub Search_Places` 로 남음 → route-sel 을 못 알아봄. route-sel 이어도 하단바는 하위 화면처럼 떼었다.
