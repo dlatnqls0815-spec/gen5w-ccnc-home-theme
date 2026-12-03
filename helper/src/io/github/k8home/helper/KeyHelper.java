@@ -86,6 +86,12 @@ public final class KeyHelper {
     static final long EXSL_SCROLL_MAX_MS = 25000;
     static final long EXSL_IDLE_STOP_MS = 120000;
     static final long EXSL_WARMUP_MS = 250;
+    // 워처 멈춤 감시: 실차(2026-12-03 16:47~, 재부팅 뒤) 도우미의 "logcat -s ExSL:I" 가 살아 있는데 줄을 하나도 안 내보내
+    // (logcat poll 대기·읽기 스레드 pipe_wait) 상태가 "map" 에 굳었다 → 검색·경로 선택(route-sel)·좌표 찍기를 못 알아봄.
+    // 내비가 켜져 있으면 ExSL 은 2초 넘게 조용한 적이 없다(실차 15분 기록). 테마가 상태를 묻는 중(지도 앞)인데
+    // 6초 동안 한 줄도 없으면 logcat 을 죽여 다시 띄운다(다시 띄우면 버퍼의 최근 줄로 지금 화면을 되찾는다).
+    static final long EXSL_STALL_MS = 6000;
+    private static volatile long exslLastLineAt;
     /** 탭할 때마다 올림. 탭 뒤에 끝난 화면 읽기 결과는 버린다(검수: 늦은 결과가 지난 좌표를 되살림). */
     private static int pickGen;
     private static final float[][] pickPoints = new float[PICK_LABELS.length][];
@@ -1605,9 +1611,11 @@ public final class KeyHelper {
                             }
                             exslProcess = p;
                         }
+                        exslLastLineAt = SystemClock.elapsedRealtime();
                         r = new BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
                         String line;
                         while ((line = r.readLine()) != null) {
+                            exslLastLineAt = SystemClock.elapsedRealtime();
                             feedExslLine(line);
                             synchronized (exslLock) {
                                 if (!exslWatcherRunning || exslWatcherGen != myGen) break;
@@ -1663,18 +1671,30 @@ public final class KeyHelper {
                 while (true) {
                     long sleepMs;
                     boolean stopped = false;
+                    long stalledFor = 0;
                     synchronized (exslLock) {
                         if (!exslWatcherRunning || exslWatcherGen != myGen) return;
-                        long idle = SystemClock.elapsedRealtime() - exslLastQueryAt;
+                        long now = SystemClock.elapsedRealtime();
+                        long idle = now - exslLastQueryAt;
                         if (idle >= EXSL_IDLE_STOP_MS) {
                             stopExslWatcherLocked();
                             stopped = true;
                             sleepMs = 0;
                         } else {
                             long rem = EXSL_IDLE_STOP_MS - idle;
-                            sleepMs = rem < 1000 ? 1000 : (rem > 15000 ? 15000 : rem);
+                            // 테마가 묻는 중(최근 3초)이면 2초마다 멈춤을 본다
+                            sleepMs = idle < 3000 ? 2000 : (rem < 1000 ? 1000 : (rem > 15000 ? 15000 : rem));
+                            Process p = exslProcess;
+                            long quiet = now - exslLastLineAt;
+                            // exslLastQueryAt 은 순정 내비가 앞일 때만 올라간다(handleNaviState 가 먼저 not-navi 로 돌려보냄)
+                            if (idle < 3000 && p != null && now - exslStartedAt > EXSL_STALL_MS && quiet > EXSL_STALL_MS) {
+                                stalledFor = quiet;
+                                exslLastLineAt = now;   // 다시 띄우는 동안 또 죽이지 않게
+                                p.destroy();            // 읽기 스레드가 EOF 를 받고 1초 뒤 다시 띄운다
+                            }
                         }
                     }
+                    if (stalledFor > 0) log("exsl watcher stalled " + stalledFor + "ms: restart logcat");
                     if (stopped) {
                         log("exsl watcher idle stop");
                         return;

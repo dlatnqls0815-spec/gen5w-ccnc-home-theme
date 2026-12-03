@@ -2,15 +2,20 @@
 
 기아 K8 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 기아 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
 
-## ⬇️ 내려받기 (0.5.0-test116, 2026-12-03)
+## ⬇️ 내려받기 (0.5.0-test117, 2026-12-03)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**K8-ccNC-Home-NEMESIS-0.5.0-test116-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test116-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test116.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test116/k8home-0.5.0-test116.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**K8-ccNC-Home-NEMESIS-0.5.0-test117-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test117-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
+| [**k8home-0.5.0-test117.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test117/k8home-0.5.0-test117.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
 
 **설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → K8 ccNC Home Theme** 설치 → **My Packages → K8 ccNC Home Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+
+**test117 (2026-12-03 K8 실차 설치)**
+- 업데이트해도 테마 설정 유지: NEMESIS 업데이트는 앱을 지우고 다시 설치해 설정이 매번 초기화됐음 → 설정을 앱 밖(`/data/nemesis/logs/k8home.keys/`, `/sdcard/K8Home/`)에 백업하고 새로 설치된 뒤 자동 복원. **test117 로 올리는 이번 한 번은 아직 백업이 없어 초기화되고, 다음 업데이트부터 유지**
+- 경로 선택 화면(추천·빠른 경로)에서 하단바 가운데가 `안내 시작 · 경유지 추가 · 경로 탐색 옵션` 3버튼으로 안 바뀌던 문제 수정(도우미의 내비 로그 감시가 멈추면 6초 안에 다시 시작)
+- 길안내 상세 펼치기/접기 버튼: 접힌 안내 카드에서 위 칸 경계선에 걸치던 것을 아랫줄 칸 안 정중앙·오른쪽 구석으로(크기 40px, 여백 6px)
 
 **test116 (2026-12-03 K8 실차 확인)**
 - 길안내 상세 펼치기/접기 버튼: 접힌 안내 카드에서 윗줄 거리 숫자(예: `700m`)를 가리던 것을 카드 아랫줄 오른쪽 구석(카드 끝선 안쪽)으로 옮김. 목록을 펼친 상태에서는 맨 위 오른쪽 구석
