@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Base64;
 import android.util.Log;
 import android.view.KeyEvent;
 import java.io.InputStream;
@@ -57,8 +58,11 @@ final class MediaKeys {
     private static Method setStreamOsdMethod;
     private static volatile boolean quietWarned;
     private static volatile boolean streamCoverWarned;
+    private static volatile boolean playlistWarned;
     private static final int STREAM_COVER_TIMEOUT_MS = 1500;
     private static final int STREAM_COVER_MAX_BYTES = 2 * 1024 * 1024;
+    private static final int PLAYLIST_TIMEOUT_MS = 2500;
+    private static final int PLAYLIST_MAX_BYTES = 196 * 1024;
     private static final String TAG = "K8HomeKeys";
 
     static final class StreamCoverReply {
@@ -76,6 +80,16 @@ final class MediaKeys {
             this.version = version;
             this.bytes = bytes;
             this.url = url == null ? "" : url;
+        }
+    }
+
+    static final class PlaylistReply {
+        final String status;   // "ok", "empty", "none", "busy", "timeout", "rejected", ""
+        final String json;
+
+        PlaylistReply(String status, String json) {
+            this.status = status == null ? "" : status;
+            this.json = json == null ? "" : json;
         }
     }
 
@@ -262,6 +276,169 @@ final class MediaKeys {
                 Log.w(TAG, "helper streamcover unavailable: " + missing);
             }
             return new StreamCoverReply("", "", null);
+        } finally {
+            try {
+                socket.close();
+            } catch (Exception ignored) { }
+        }
+    }
+
+    /**
+     * 멜론·지니 순정 DB 재생 목록을 system-uid 도우미에서 읽기 전용으로 가져온다(메인 스레드 밖에서 호출).
+     */
+    static PlaylistReply queryStreamingPlaylist(String source, int userType, String currentTitle) {
+        if (!"melon".equals(source) && !"genie".equals(source)) {
+            return new PlaylistReply("bad", "");
+        }
+        int u = (userType == 1 || userType == 2) ? userType : 0;
+        String encodedTitle = "-";
+        if (currentTitle != null) {
+            String trimmed = currentTitle.trim();
+            if (!trimmed.isEmpty()) {
+                try {
+                    byte[] utf8 = trimmed.getBytes("UTF-8");
+                    if (utf8.length > 120) {
+                        // UTF-8 중간 바이트를 자르지 않도록 문자 단위로 줄인다.
+                        StringBuilder sb = new StringBuilder();
+                        int bytes = 0;
+                        for (int i = 0; i < trimmed.length(); i++) {
+                            char ch = trimmed.charAt(i);
+                            int add = ch < 0x80 ? 1 : (ch < 0x800 ? 2 : 3);
+                            if (bytes + add > 120) break;
+                            sb.append(ch);
+                            bytes += add;
+                        }
+                        utf8 = sb.toString().getBytes("UTF-8");
+                    }
+                    String b64 = Base64.encodeToString(utf8, Base64.URL_SAFE | Base64.NO_WRAP);
+                    if (!b64.isEmpty() && b64.length() <= 200) encodedTitle = b64;
+                } catch (Exception ignored) {
+                    encodedTitle = "-";
+                }
+            }
+        }
+        return queryHelperPlaylist("streamlist " + source + " " + u + " " + encodedTitle);
+    }
+
+    /** USB 오디오 파일 목록 도우미 폴백 조회(읽기 전용, 메인 스레드 밖에서 호출). */
+    static PlaylistReply queryUsbPlaylistFromHelper() {
+        return queryHelperPlaylist("usblist");
+    }
+
+    /** USB 오디오 파일의 내장 ID3 앨범아트를 system-uid 도우미에서 읽기 전용으로 추출한다(메인 스레드 밖에서 호출). */
+    static byte[] queryUsbArtwork(String filePath) {
+        if (filePath == null || filePath.isEmpty() || filePath.length() > 512) return null;
+        String encoded;
+        try {
+            encoded = Base64.encodeToString(filePath.getBytes("UTF-8"), Base64.URL_SAFE | Base64.NO_WRAP);
+        } catch (Exception e) {
+            return null;
+        }
+        if (encoded.isEmpty() || encoded.length() > 780) return null;
+        LocalSocket socket = new LocalSocket();
+        try {
+            socket.connect(new LocalSocketAddress(SOCKET));
+            socket.setSoTimeout(3500);
+            socket.getOutputStream().write(("usbart " + encoded + "\n").getBytes("US-ASCII"));
+            socket.getOutputStream().flush();
+            InputStream in = socket.getInputStream();
+            byte[] headerBuf = new byte[128];
+            int hLen = 0;
+            boolean sawNewline = false;
+            while (hLen < headerBuf.length) {
+                int b = in.read();
+                if (b < 0) break;
+                if (b == '\n') {
+                    sawNewline = true;
+                    break;
+                }
+                headerBuf[hLen++] = (byte) b;
+            }
+            if (!sawNewline) return null;
+            String header = new String(headerBuf, 0, hLen, "US-ASCII").trim();
+            if (!header.startsWith("ok ")) return null;
+            int len = Integer.parseInt(header.substring(3).trim());
+            if (len < 32 || len > STREAM_COVER_MAX_BYTES) return null;
+            byte[] data = new byte[len];
+            int off = 0;
+            while (off < len) {
+                int n = in.read(data, off, len - off);
+                if (n <= 0) return null;
+                off += n;
+            }
+            return data;
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            try {
+                socket.close();
+            } catch (Exception ignored) { }
+        }
+    }
+
+    private static PlaylistReply queryHelperPlaylist(String command) {
+        LocalSocket socket = new LocalSocket();
+        try {
+            socket.connect(new LocalSocketAddress(SOCKET));
+            socket.setSoTimeout(PLAYLIST_TIMEOUT_MS);
+            socket.getOutputStream().write((command + "\n").getBytes("US-ASCII"));
+            socket.getOutputStream().flush();
+            InputStream in = socket.getInputStream();
+            byte[] headerBuf = new byte[128];
+            int hLen = 0;
+            boolean sawNewline = false;
+            while (hLen < headerBuf.length) {
+                int b = in.read();
+                if (b < 0) break;
+                if (b == '\n') {
+                    sawNewline = true;
+                    break;
+                }
+                headerBuf[hLen++] = (byte) b;
+            }
+            if (!sawNewline) {
+                return new PlaylistReply(hLen == 0 ? "" : "none", "");
+            }
+            String header = new String(headerBuf, 0, hLen, "US-ASCII").trim();
+            playlistWarned = false;
+            if ("empty".equals(header)) return new PlaylistReply("empty", "");
+            if ("none".equals(header)) return new PlaylistReply("none", "");
+            if ("busy".equals(header)) return new PlaylistReply("busy", "");
+            if ("bad".equals(header) || "denied".equals(header)) {
+                if (!playlistWarned) {
+                    playlistWarned = true;
+                    Log.w(TAG, "helper playlist rejected: " + header);
+                }
+                return new PlaylistReply("rejected", "");
+            }
+            if (header.startsWith("ok ")) {
+                int len;
+                try {
+                    len = Integer.parseInt(header.substring(3).trim());
+                } catch (NumberFormatException e) {
+                    return new PlaylistReply("none", "");
+                }
+                if (len <= 0 || len > PLAYLIST_MAX_BYTES) {
+                    return new PlaylistReply("none", "");
+                }
+                byte[] data = new byte[len];
+                int off = 0;
+                while (off < len) {
+                    int n = in.read(data, off, len - off);
+                    if (n <= 0) return new PlaylistReply("none", "");
+                    off += n;
+                }
+                return new PlaylistReply("ok", new String(data, "UTF-8"));
+            }
+            return new PlaylistReply("none", "");
+        } catch (java.net.SocketTimeoutException timeout) {
+            return new PlaylistReply("timeout", "");
+        } catch (Exception missing) {
+            if (!playlistWarned) {
+                playlistWarned = true;
+                Log.w(TAG, "helper playlist unavailable: " + missing);
+            }
+            return new PlaylistReply("", "");
         } finally {
             try {
                 socket.close();

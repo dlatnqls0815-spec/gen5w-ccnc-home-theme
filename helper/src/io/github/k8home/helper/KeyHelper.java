@@ -1,10 +1,14 @@
 package io.github.k8home.helper;
 
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.media.MediaMetadataRetriever;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.SystemClock;
+import android.util.Base64;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -19,6 +23,8 @@ import java.lang.reflect.Method;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Runs as the system uid (NEMESIS service). Accepts one media key per connection on the abstract
@@ -98,6 +104,18 @@ public final class KeyHelper {
     static final float GUIDE_SPLIT_X = 1210f, GUIDE_SPLIT_Y = 675f;
     static final String NAVI_PACKAGE = "com.mnsoft.navi";
     static final String STREAM_COVER_DIR = "/data/data/com.daudio.app.musicstreaming/cache/image_manager_disk_cache";
+    static final String[] STREAM_DB_PATHS = {
+        "/securedata/com.daudio.app.musicstreaming/StreamingMusic.db",
+        "/data/data/com.daudio.app.musicstreaming/databases/StreamingMusic.db"
+    };
+    static final int STREAM_LIST_MAX_ITEMS = 200;
+    static final int USB_LIST_MAX_ITEMS = 300;
+    static final int USB_SCAN_MAX_DEPTH = 5;
+    static final int USB_SCAN_MAX_ENTRIES = 2500;
+    static final int PLAYLIST_MAX_BYTES = 196 * 1024;
+    private static final int MAX_PLAYLIST_WORKERS = 2;
+    private static final Object playlistLock = new Object();
+    private static int playlistWorkers;
     static final int STREAM_COVER_MIN_BYTES = 128;
     static final int STREAM_COVER_MAX_BYTES = 2 * 1024 * 1024;
     static final int STREAM_COVER_SKIP_MAX_LEN = 160;
@@ -172,6 +190,15 @@ public final class KeyHelper {
         String trimmed = line == null ? "" : line.trim();
         if (trimmed.equals("streamcover") || trimmed.startsWith("streamcover ")) {
             return handleStreamCover(out, trimmed);
+        }
+        if (trimmed.equals("streamlist") || trimmed.startsWith("streamlist ")) {
+            return startStreamList(client, out, trimmed);
+        }
+        if (trimmed.equals("usblist")) {
+            return startUsbList(client, out);
+        }
+        if (trimmed.startsWith("usbart ")) {
+            return startUsbArt(client, out, trimmed);
         }
         int code = parseKey(trimmed);
         if (code < 0) {
@@ -501,6 +528,578 @@ public final class KeyHelper {
         out.write("none\n".getBytes("US-ASCII"));
         out.flush();
         return false;
+    }
+
+    /**
+     * 멜론·지니 순정 SQLite DB(StreamingMusic.db)에서 현재 재생 목록을 읽기 전용으로 조회한다.
+     * 단일 accept 루프를 막지 않기 위해 별도 워커 스레드로 넘기고, finally 에서 반드시 소켓을 닫는다.
+     * 요청: "streamlist <melon|genie> [userType] [base64UrlTitle]"
+     * 응답: "ok <byteLen>\n" + <UTF-8 JSON> | "empty\n" | "none\n" | "busy\n" | "bad\n"
+     */
+    static boolean startStreamList(final LocalSocket client, final OutputStream out, final String line) throws IOException {
+        String[] parts = line == null ? new String[0] : line.trim().split("\\s+");
+        if (parts.length < 2 || parts.length > 4 || !"streamlist".equals(parts[0])) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        final String source = parts[1];
+        if (!"melon".equals(source) && !"genie".equals(source)) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        int userType = 0;
+        if (parts.length >= 3) {
+            try {
+                userType = Integer.parseInt(parts[2]);
+            } catch (NumberFormatException ignored) {
+                userType = 0;
+            }
+        }
+        final int prefUser = (userType == 1 || userType == 2) ? userType : 0;
+        String decodedTitle = "";
+        if (parts.length >= 4 && parts[3].length() <= 240 && !"-".equals(parts[3])) {
+            try {
+                byte[] raw = Base64.decode(parts[3], Base64.URL_SAFE | Base64.NO_WRAP);
+                decodedTitle = new String(raw, "UTF-8").trim();
+            } catch (Exception ignored) {
+                decodedTitle = "";
+            }
+        }
+        final String currentTitle = decodedTitle;
+        synchronized (playlistLock) {
+            if (playlistWorkers >= MAX_PLAYLIST_WORKERS) {
+                out.write("busy\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            playlistWorkers++;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    writePlaylistReply(out, readStreamingPlaylistJson(source, prefUser, currentTitle));
+                } catch (Exception e) {
+                    log("streamlist " + source + ": " + e);
+                    try {
+                        out.write("none\n".getBytes("US-ASCII"));
+                        out.flush();
+                    } catch (IOException ignored) { }
+                } finally {
+                    synchronized (playlistLock) {
+                        if (playlistWorkers > 0) playlistWorkers--;
+                    }
+                    closeClient(client);
+                }
+            }
+        }, "k8home-streamlist").start();
+        return true;
+    }
+
+    /** USB 마운트 디렉터리에서 오디오 파일 목록을 읽기 전용으로 스캔한다(워커 스레드). */
+    static boolean startUsbList(final LocalSocket client, final OutputStream out) throws IOException {
+        synchronized (playlistLock) {
+            if (playlistWorkers >= MAX_PLAYLIST_WORKERS) {
+                out.write("busy\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            playlistWorkers++;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    writePlaylistReply(out, scanUsbPlaylistJson());
+                } catch (Exception e) {
+                    log("usblist: " + e);
+                    try {
+                        out.write("none\n".getBytes("US-ASCII"));
+                        out.flush();
+                    } catch (IOException ignored) { }
+                } finally {
+                    synchronized (playlistLock) {
+                        if (playlistWorkers > 0) playlistWorkers--;
+                    }
+                    closeClient(client);
+                }
+            }
+        }, "k8home-usblist").start();
+        return true;
+    }
+
+    /** USB 오디오 파일의 내장 ID3 앨범아트(또는 같은 폴더 cover/folder 이미지)를 읽기 전용으로 추출한다. */
+    private static boolean startUsbArt(final LocalSocket client, final OutputStream out, String command)
+            throws IOException {
+        final String arg = command.substring("usbart ".length()).trim();
+        if (arg.isEmpty() || arg.length() > 800) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        final String path;
+        try {
+            path = new String(Base64.decode(arg, Base64.URL_SAFE), "UTF-8").trim();
+        } catch (Exception e) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        if (!isAllowedUsbAudioPath(path)) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        synchronized (playlistLock) {
+            if (playlistWorkers >= 2) {
+                out.write("busy\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            playlistWorkers++;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    byte[] img = extractUsbArtworkBytes(path);
+                    if (img != null && img.length >= 32 && img.length <= STREAM_COVER_MAX_BYTES) {
+                        out.write(("ok " + img.length + "\n").getBytes("US-ASCII"));
+                        out.write(img);
+                    } else {
+                        out.write("none\n".getBytes("US-ASCII"));
+                    }
+                    out.flush();
+                } catch (Exception e) {
+                    log("usbart: " + e);
+                    try {
+                        out.write("none\n".getBytes("US-ASCII"));
+                        out.flush();
+                    } catch (IOException ignored) { }
+                } finally {
+                    synchronized (playlistLock) {
+                        if (playlistWorkers > 0) playlistWorkers--;
+                    }
+                    closeClient(client);
+                }
+            }
+        }, "k8home-usbart").start();
+        return true;
+    }
+
+    private static boolean isAllowedUsbAudioPath(String path) {
+        if (path == null || path.isEmpty() || path.length() > 512) return false;
+        if (path.indexOf("..") >= 0 || path.indexOf('\0') >= 0) return false;
+        return path.startsWith("/storage/usb") || path.startsWith("/mnt/media_rw/usb");
+    }
+
+    private static byte[] extractUsbArtworkBytes(String path) {
+        File f = new File(path);
+        if (!f.isFile() && path.startsWith("/storage/usb")) {
+            File alt = new File("/mnt/media_rw/" + path.substring("/storage/".length()));
+            if (alt.isFile()) f = alt;
+        }
+        if (!f.isFile() || !f.canRead()) return null;
+        MediaMetadataRetriever mmr = null;
+        try {
+            mmr = new MediaMetadataRetriever();
+            mmr.setDataSource(f.getAbsolutePath());
+            byte[] pic = mmr.getEmbeddedPicture();
+            if (pic != null && pic.length >= 32 && pic.length <= STREAM_COVER_MAX_BYTES) {
+                return pic;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (mmr != null) {
+                try { mmr.release(); } catch (Throwable ignored) { }
+            }
+        }
+        File parent = f.getParentFile();
+        if (parent != null && parent.isDirectory()) {
+            String[] names = { "cover.jpg", "folder.jpg", "albumart.jpg", "Cover.jpg", "Folder.jpg", "cover.png", "folder.png" };
+            for (int i = 0; i < names.length; i++) {
+                File img = new File(parent, names[i]);
+                if (img.isFile() && img.canRead() && img.length() >= 32 && img.length() <= STREAM_COVER_MAX_BYTES) {
+                    byte[] bytes = readSmallFileBytes(img, STREAM_COVER_MAX_BYTES);
+                    if (bytes != null) return bytes;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readSmallFileBytes(File file, int maxBytes) {
+        java.io.FileInputStream in = null;
+        try {
+            long len = file.length();
+            if (len < 32 || len > maxBytes) return null;
+            byte[] buf = new byte[(int) len];
+            in = new java.io.FileInputStream(file);
+            int off = 0;
+            while (off < buf.length) {
+                int n = in.read(buf, off, buf.length - off);
+                if (n <= 0) break;
+                off += n;
+            }
+            return off == buf.length ? buf : null;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static void writePlaylistReply(OutputStream out, String json) throws IOException {
+        if (json == null) {
+            out.write("none\n".getBytes("US-ASCII"));
+            out.flush();
+            return;
+        }
+        if (json.isEmpty()) {
+            out.write("empty\n".getBytes("US-ASCII"));
+            out.flush();
+            return;
+        }
+        byte[] data = json.getBytes("UTF-8");
+        if (data.length > PLAYLIST_MAX_BYTES) {
+            out.write("none\n".getBytes("US-ASCII"));
+            out.flush();
+            return;
+        }
+        out.write(("ok " + data.length + "\n").getBytes("US-ASCII"));
+        out.write(data);
+        out.flush();
+    }
+
+    private static String readStreamingPlaylistJson(String source, int prefUser, String currentTitle) {
+        java.util.List<File> dbs = new java.util.ArrayList<File>();
+        for (int i = 0; i < STREAM_DB_PATHS.length; i++) {
+            File f = new File(STREAM_DB_PATHS[i]);
+            if (f.isFile() && f.canRead() && f.length() > 0) dbs.add(f);
+        }
+        if (dbs.isEmpty()) return null;
+        java.util.Collections.sort(dbs, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) {
+                long am = a.lastModified(), bm = b.lastModified();
+                return am == bm ? 0 : (am < bm ? 1 : -1);
+            }
+        });
+        boolean openedAny = false;
+        for (int i = 0; i < dbs.size(); i++) {
+            SQLiteDatabase db = null;
+            try {
+                db = SQLiteDatabase.openDatabase(dbs.get(i).getAbsolutePath(), null,
+                    SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                openedAny = true;
+                String json = queryStreamingDb(db, source, prefUser, currentTitle);
+                if (json != null && !json.isEmpty()) return json;
+            } catch (Throwable t) {
+                log("streamlist open " + dbs.get(i).getName() + ": " + t);
+            } finally {
+                if (db != null) {
+                    try { db.close(); } catch (Throwable ignored) { }
+                }
+            }
+        }
+        return openedAny ? "" : null;
+    }
+
+    private static String queryStreamingDb(SQLiteDatabase db, String source, int prefUser, String currentTitle) {
+        java.util.Set<String> tables = new java.util.HashSet<String>();
+        Cursor mc = null;
+        try {
+            mc = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null);
+            while (mc != null && mc.moveToNext()) {
+                String n = mc.getString(0);
+                if (n != null) tables.add(n);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (mc != null) try { mc.close(); } catch (Throwable ignored) { }
+        }
+        if (tables.isEmpty()) return "";
+
+        final String serviceKey = "melon".equals(source) ? "Melon" : "genie_music";
+        int[] userCurIdx = new int[] { -1, -1, -1 };   // index 1 -> userId 1, index 2 -> userId 2
+        int infoMatchedUser = 0;
+        if (tables.contains("UserStreamingInfo")) {
+            Cursor uc = null;
+            try {
+                uc = db.rawQuery(
+                    "SELECT userId, user_last_streaming_song_cur_index, user_last_streaming_song_name "
+                        + "FROM UserStreamingInfo WHERE streaming_service=?",
+                    new String[] { serviceKey });
+                while (uc != null && uc.moveToNext()) {
+                    int uid = uc.getInt(0);
+                    int cidx = uc.getInt(1);
+                    String lastName = uc.getString(2);
+                    if (uid == 1 || uid == 2) {
+                        userCurIdx[uid] = cidx;
+                        if (!currentTitle.isEmpty() && lastName != null
+                                && currentTitle.equalsIgnoreCase(lastName.trim())) {
+                            infoMatchedUser = uid;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (uc != null) try { uc.close(); } catch (Throwable ignored) { }
+            }
+        }
+
+        int firstUser = prefUser == 2 ? 2 : (infoMatchedUser == 2 && prefUser == 0 ? 2 : 1);
+        int secondUser = firstUser == 1 ? 2 : 1;
+        String[] candidates = "melon".equals(source)
+            ? new String[] {
+                firstUser == 1 ? "FirstUserMelonSong" : "SecondUserMelonSong",
+                secondUser == 1 ? "FirstUserMelonSong" : "SecondUserMelonSong",
+                firstUser == 1 ? "FirstUserRadioSearchMelonSong" : "SecondUserRadioSearchMelonSong",
+                secondUser == 1 ? "FirstUserRadioSearchMelonSong" : "SecondUserRadioSearchMelonSong"
+            }
+            : new String[] {
+                firstUser == 1 ? "FirstUserGenieSong" : "SecondUserGenieSong",
+                secondUser == 1 ? "FirstUserGenieSong" : "SecondUserGenieSong",
+                firstUser == 1 ? "FirstUserRadioSearchGenieSong" : "SecondUserRadioSearchGenieSong",
+                secondUser == 1 ? "FirstUserRadioSearchGenieSong" : "SecondUserRadioSearchGenieSong"
+            };
+
+        JSONArray bestItems = null;
+        String bestTable = "";
+        int bestCur = -1;
+        for (int i = 0; i < candidates.length; i++) {
+            String tbl = candidates[i];
+            if (!tables.contains(tbl)) continue;
+            boolean radioTable = tbl.contains("RadioSearch");
+            int tableUser = tbl.startsWith("SecondUser") ? 2 : 1;
+            JSONArray items = readSongTable(db, tbl, radioTable);
+            if (items == null || items.length() == 0) continue;
+            int matchedPos = findTitleInItems(items, currentTitle);
+            if (matchedPos >= 0) {
+                bestItems = items;
+                bestTable = tbl;
+                bestCur = matchedPos;
+                break;
+            }
+            if (bestItems == null) {
+                bestItems = items;
+                bestTable = tbl;
+                bestCur = !radioTable ? userCurIdx[tableUser] : -1;
+            }
+        }
+        if ((bestItems == null || bestItems.length() == 0) && tables.contains("DataCommonSong")) {
+            JSONArray common = readCommonSongTable(db, "DataCommonSong", serviceKey);
+            if (common != null && common.length() > 0) {
+                bestItems = common;
+                bestTable = "DataCommonSong";
+                bestCur = findTitleInItems(common, currentTitle);
+            }
+        }
+        if (bestItems == null || bestItems.length() == 0) return "";
+        try {
+            JSONObject root = new JSONObject();
+            root.put("ok", true);
+            root.put("source", source);
+            root.put("layer", "helper-db");
+            root.put("cur", bestCur);
+            root.put("items", bestItems);
+            return root.toString();
+        } catch (Exception e) {
+            log("streamlist json " + bestTable + ": " + e);
+            return "";
+        }
+    }
+
+    private static JSONArray readSongTable(SQLiteDatabase db, String table, boolean radioTable) {
+        String sql = radioTable
+            ? ("SELECT song_name, artist_name, album_name, id FROM " + table + " ORDER BY id ASC LIMIT " + STREAM_LIST_MAX_ITEMS)
+            : ("SELECT song_name, artist_name, album_name, duration, song_index FROM " + table
+                + " ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS);
+        Cursor c = null;
+        try {
+            c = db.rawQuery(sql, null);
+            return cursorToSongArray(c, radioTable);
+        } catch (Throwable ignored) {
+            if (c != null) { try { c.close(); } catch (Throwable ignored2) { } c = null; }
+            try {
+                c = db.rawQuery("SELECT * FROM " + table + " ORDER BY id ASC LIMIT " + STREAM_LIST_MAX_ITEMS, null);
+                return cursorToSongArray(c, true);
+            } catch (Throwable ignored3) {
+                return null;
+            }
+        } finally {
+            if (c != null) try { c.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static JSONArray readCommonSongTable(SQLiteDatabase db, String table, String serviceKey) {
+        Cursor c = null;
+        try {
+            c = db.rawQuery(
+                "SELECT song_name, artist_name, album_name, duration, song_index FROM " + table
+                    + " WHERE streaming_service=? ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS,
+                new String[] { serviceKey });
+            return cursorToSongArray(c, false);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (c != null) try { c.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static JSONArray cursorToSongArray(Cursor c, boolean radioTable) throws Exception {
+        JSONArray arr = new JSONArray();
+        if (c == null) return arr;
+        int iName = c.getColumnIndex("song_name");
+        int iArtist = c.getColumnIndex("artist_name");
+        int iAlbum = c.getColumnIndex("album_name");
+        int iDur = radioTable ? -1 : c.getColumnIndex("duration");
+        int iSongIdx = radioTable ? -1 : c.getColumnIndex("song_index");
+        int approxBytes = 64;
+        int seq = 0;
+        while (c.moveToNext()) {
+            String title = iName >= 0 ? safeTrim(c.getString(iName), 120) : "";
+            if (title.isEmpty()) continue;
+            String artist = iArtist >= 0 ? safeTrim(c.getString(iArtist), 100) : "";
+            String album = iAlbum >= 0 ? safeTrim(c.getString(iAlbum), 100) : "";
+            long dur = (iDur >= 0 && !c.isNull(iDur)) ? c.getLong(iDur) : 0L;
+            if (dur > 0 && dur < 3600) dur *= 1000L;   // 초 단위 저장 대응
+            int sidx = (iSongIdx >= 0 && !c.isNull(iSongIdx)) ? c.getInt(iSongIdx) : seq;
+            approxBytes += 48 + (title.length() + artist.length() + album.length()) * 3;
+            if (approxBytes > PLAYLIST_MAX_BYTES - 2048) break;
+            JSONObject obj = new JSONObject();
+            obj.put("t", title);
+            obj.put("a", artist);
+            if (!album.isEmpty()) obj.put("al", album);
+            if (dur > 0) obj.put("d", dur);
+            obj.put("i", sidx);
+            arr.put(obj);
+            seq++;
+        }
+        return arr;
+    }
+
+    private static int findTitleInItems(JSONArray items, String currentTitle) {
+        if (items == null || currentTitle == null || currentTitle.isEmpty()) return -1;
+        String needle = currentTitle.trim();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject o = items.optJSONObject(i);
+            if (o == null) continue;
+            String t = o.optString("t", "").trim();
+            if (t.equalsIgnoreCase(needle)) return i;
+        }
+        return -1;
+    }
+
+    private static String safeTrim(String s, int maxLen) {
+        if (s == null) return "";
+        String t = s.trim();
+        return t.length() > maxLen ? t.substring(0, maxLen) : t;
+    }
+
+    private static String scanUsbPlaylistJson() {
+        java.util.List<String> dirs = usbDirs();
+        if (dirs.isEmpty()) return "";
+        java.util.List<String> storageDirs = new java.util.ArrayList<String>();
+        java.util.List<String> rawDirs = new java.util.ArrayList<String>();
+        for (int i = 0; i < dirs.size(); i++) {
+            String d = dirs.get(i);
+            if (d.startsWith("/storage/")) storageDirs.add(d);
+            else rawDirs.add(d);
+        }
+        java.util.List<String[]> found = new java.util.ArrayList<String[]>();
+        int[] budget = new int[] { USB_SCAN_MAX_ENTRIES };
+        scanUsbRoots(storageDirs, found, budget);
+        if (found.isEmpty()) {
+            budget[0] = USB_SCAN_MAX_ENTRIES;
+            scanUsbRoots(rawDirs, found, budget);
+        }
+        if (found.isEmpty()) return "";
+        java.util.Collections.sort(found, new java.util.Comparator<String[]>() {
+            @Override public int compare(String[] a, String[] b) {
+                return a[0].compareToIgnoreCase(b[0]);
+            }
+        });
+        try {
+            JSONArray items = new JSONArray();
+            int approxBytes = 64;
+            int limit = Math.min(found.size(), USB_LIST_MAX_ITEMS);
+            for (int i = 0; i < limit; i++) {
+                String[] row = found.get(i);   // [relPath, titleNoExt, folder]
+                approxBytes += 48 + (row[1].length() + row[2].length()) * 3;
+                if (approxBytes > PLAYLIST_MAX_BYTES - 2048) break;
+                JSONObject o = new JSONObject();
+                o.put("t", row[1]);
+                o.put("f", row[1]);
+                o.put("a", row[2]);
+                o.put("i", i);
+                items.put(o);
+            }
+            JSONObject root = new JSONObject();
+            root.put("ok", true);
+            root.put("source", "usb");
+            root.put("layer", "helper-fs");
+            root.put("cur", -1);
+            root.put("items", items);
+            return root.toString();
+        } catch (Exception e) {
+            log("usblist json: " + e);
+            return "";
+        }
+    }
+
+    private static void scanUsbRoots(java.util.List<String> roots, java.util.List<String[]> out, int[] budget) {
+        for (int i = 0; i < roots.size(); i++) {
+            File root = new File(roots.get(i));
+            if (!root.isDirectory()) continue;
+            scanUsbDir(root, "", "", 0, out, budget);
+            if (out.size() >= USB_LIST_MAX_ITEMS || budget[0] <= 0) break;
+        }
+    }
+
+    private static void scanUsbDir(File dir, String relPrefix, String folderName, int depth,
+            java.util.List<String[]> out, int[] budget) {
+        if (depth > USB_SCAN_MAX_DEPTH || out.size() >= USB_LIST_MAX_ITEMS || budget[0] <= 0) return;
+        File[] list = dir.listFiles();
+        if (list == null || list.length == 0) return;
+        java.util.Arrays.sort(list, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) {
+                boolean ad = a.isDirectory(), bd = b.isDirectory();
+                if (ad != bd) return ad ? 1 : -1;
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+        });
+        for (int i = 0; i < list.length; i++) {
+            if (out.size() >= USB_LIST_MAX_ITEMS || budget[0] <= 0) return;
+            budget[0]--;
+            File f = list[i];
+            if (f == null) continue;
+            String name = f.getName();
+            if (name == null || name.isEmpty() || name.startsWith(".")) continue;
+            if (f.isDirectory()) {
+                if ("System Volume Information".equalsIgnoreCase(name)
+                        || "$RECYCLE.BIN".equalsIgnoreCase(name)
+                        || "LOST.DIR".equals(name)
+                        || "Android".equals(name)) {
+                    continue;
+                }
+                String nextPrefix = relPrefix.isEmpty() ? name : (relPrefix + "/" + name);
+                scanUsbDir(f, nextPrefix, name, depth + 1, out, budget);
+            } else if (f.isFile() && isAudioFileName(name)) {
+                int dot = name.lastIndexOf('.');
+                String base = dot > 0 ? name.substring(0, dot).trim() : name.trim();
+                if (base.isEmpty()) continue;
+                String rel = relPrefix.isEmpty() ? name : (relPrefix + "/" + name);
+                out.add(new String[] { rel, safeTrim(base, 120), safeTrim(folderName, 80) });
+            }
+        }
+    }
+
+    private static boolean isAudioFileName(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot >= name.length() - 1) return false;
+        String ext = name.substring(dot + 1).toLowerCase(Locale.US);
+        return "mp3".equals(ext) || "flac".equals(ext) || "wav".equals(ext) || "m4a".equals(ext)
+            || "aac".equals(ext) || "ogg".equals(ext) || "wma".equals(ext) || "opus".equals(ext)
+            || "mp2".equals(ext) || "aif".equals(ext) || "aiff".equals(ext);
     }
 
     /**
@@ -1309,7 +1908,7 @@ public final class KeyHelper {
 
     static String readLine(InputStream in) throws IOException {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 256; i++) {   // 줄바꿈까지 읽는다(streamcover + version 포함 최대 256자, '\n' 이 남으면 닫을 때 끊길 수 있음)
+        for (int i = 0; i < 1024; i++) {   // 줄바꿈까지 읽는다(streamcover·streamlist·usbart 명령 포함 최대 1024자)
             int c = in.read();
             if (c < 0 || c == '\n') break;
             sb.append((char) c);
@@ -1480,6 +2079,9 @@ public final class KeyHelper {
             section(out, "theme services", new String[] {"dumpsys", "activity", "services", "io.github.k8home"}, null);
             section(out, "bt cover files", new String[] {"ls", "-la", "/mnt/bt_cover_art/0", "/mnt/bt_cover_art/1"}, null);
             section(out, "streaming cover cache", new String[] {"ls", "-la", STREAM_COVER_DIR}, null);
+            section(out, "streaming db files", new String[] {"ls", "-la",
+                "/securedata/com.daudio.app.musicstreaming",
+                "/data/data/com.daudio.app.musicstreaming/databases"}, null);
             section(out, "theme switches", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/theme.xml"}, null);
             section(out, "projection", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/projection.xml"}, null);
             section(out, "logcat main+system", new String[] {"logcat", "-d", "-v", "time", "-b", "main", "-b", "system"}, null);

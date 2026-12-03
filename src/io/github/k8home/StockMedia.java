@@ -45,6 +45,7 @@ final class StockMedia {
     private static String lastStreamSource = "";
     private static Boolean lastStreamPlaying;
     private static String lastStreamLog = "";
+    private static String lastUsbLog = "";
     private static final long HINT_TRUST_MS = 1500;
     // 예상 상태 최대 유지: 키가 안 먹어 순정이 playstate 를 끝내 안 보내도 이만큼 뒤엔 예상을 버린다(검수 test98)
     private static final long HINT_MAX_MS = 4000;
@@ -76,6 +77,24 @@ final class StockMedia {
         if (hint == null || hint.equals(playing)) return this;
         return new StockMedia(source, title, artist, settings, hint, position, duration, repeatMode, shuffleMode,
             artworkBytes, artworkHash, artworkUri, placeholderTitle);
+    }
+
+    /** USB 바인더(getCurrentPlayInfo) 또는 ID3 태그로 제목·아티스트·재생시간을 보강한다. */
+    StockMedia withUsbMetadata(String metaTitle, String metaArtist, long metaDuration) {
+        if (!"usb".equals(source)) return this;
+        String cleanT = metaTitle == null ? "" : metaTitle.trim();
+        String cleanA = metaArtist == null ? "" : metaArtist.trim();
+        boolean useTitle = !cleanT.isEmpty() && (placeholderTitle || title.isEmpty()
+            || BroadcastCoverArt.isAudioFilePath(title));
+        boolean useArtist = !cleanA.isEmpty() && (placeholderTitle || artist.isEmpty());
+        boolean useDur = metaDuration > 0 && duration <= 0;
+        if (!useTitle && !useArtist && !useDur) return this;
+        String nextT = useTitle ? cleanT : title;
+        String nextA = useArtist ? cleanA : artist;
+        long nextD = useDur ? metaDuration : duration;
+        boolean nextPh = placeholderTitle && !useTitle && !useArtist;
+        return new StockMedia(source, nextT, nextA, settings, playing, position, nextD, repeatMode, shuffleMode,
+            artworkBytes, artworkHash, artworkUri, nextPh);
     }
 
     /** 멜론·지니 playstate: 1 재생, 0 일시정지, 그 밖(2·3 등 표시 지움)·없음은 null(앞 상태 유지). */
@@ -184,13 +203,13 @@ final class StockMedia {
             return nextSource.equals(source) ? EMPTY : this;
         }
         boolean streaming = isStreaming(nextSource);
+        boolean usb = "usb".equals(nextSource);
         if (streaming) logStreamBroadcast(nextSource, data);
         boolean sameSource = nextSource.equals(source);
         String titleKey = "nature".equals(nextSource) ? "title" : "filename";
-        // 멜론·지니가 곡 이름 없이(빈 filename) 보낸 방송은 지금 곡을 지우지 않는다: 지우면 뒤따르는 시간·playstate 방송이
-        // 곡 이름이 없어 모두 버려져 재생 상태·표지가 다음 곡까지 사라졌다.
+        // 멜론·지니·USB 가 곡 이름 없이(빈 filename) 보낸 표지/시간 방송은 지금 곡을 지우지 않는다.
         boolean hasTitleKey = data.containsKey(titleKey)
-            && !(streaming && sameSource && text(data.get(titleKey)).isEmpty());
+            && !((streaming || usb) && sameSource && text(data.get(titleKey)).isEmpty());
         String nextTitle = hasTitleKey ? text(data.get(titleKey)) : sameSource ? title : "";
         if (nextTitle.isEmpty()) return sameSource && hasTitleKey ? EMPTY : this;
         boolean nextPlaceholder = hasTitleKey ? false : (sameSource && placeholderTitle);
@@ -215,7 +234,6 @@ final class StockMedia {
             data.containsKey("audio_current_time") ? nextPosition : -1, position);
         long nextDuration = data.containsKey("audio_total_time") ? time(data.get("audio_total_time"))
             : (sameTrack || artistFillIn) ? duration : -1;
-        boolean usb = "usb".equals(nextSource);
         int nextRepeat = usb ? mode(data, "repeat", sameSource ? repeatMode : -1) : -1;
         int nextShuffle = usb ? mode(data, "shuffle", sameSource ? shuffleMode : -1) : -1;
         byte[] nextArtwork = null;
@@ -241,6 +259,15 @@ final class StockMedia {
             nextArtworkUri = parseArtworkUri(data.get("artwork_uri"));
         } else if (sameTrack || artistFillIn) {
             nextArtworkUri = artworkUri;
+        }
+        if (usb) {
+            String uLog = nextTitle + "|" + nextArtist + "|" + nextArtworkUri;
+            synchronized (HINT_LOCK) {
+                if (!uLog.equals(lastUsbLog)) {
+                    lastUsbLog = uLog;
+                    Log.i("K8Media", "usb title=" + nextTitle + " artist=" + nextArtist + " artUri=" + nextArtworkUri);
+                }
+            }
         }
         return new StockMedia(nextSource, nextTitle, nextArtist, usbModes(nextRepeat, nextShuffle),
             nextPlaying, nextPosition, nextDuration, nextRepeat, nextShuffle, nextArtwork, nextArtworkHash,

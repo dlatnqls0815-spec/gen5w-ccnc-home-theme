@@ -44,8 +44,12 @@ def build(sdk, jdk, output):
             "-bootclasspath", jar, "-d", stubs, *sorted((ROOT / "stubs").rglob("*.java")))
         run(javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options",
             "-bootclasspath", jar, "-classpath", stubs, "-d", classes, *sorted((ROOT / "src").rglob("*.java")))
+        classes_jar = stage / "classes.jar"
+        with zipfile.ZipFile(classes_jar, "w", zipfile.ZIP_STORED) as cj:
+            for cls in sorted(classes.rglob("*.class")):
+                cj.write(cls, cls.relative_to(classes).as_posix())
         run(java, "-cp", d8, "com.android.tools.r8.D8", "--min-api", "19", "--lib", jar,
-            "--output", stage, *sorted(classes.rglob("*.class")))
+            "--output", stage, classes_jar)
         manifest = stage / "AndroidManifest.xml"
         shutil.copyfile(ROOT / "AndroidManifest.xml", manifest)
         resources = stage / "resources.zip"

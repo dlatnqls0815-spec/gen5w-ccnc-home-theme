@@ -1,0 +1,752 @@
+package io.github.k8home;
+
+import android.content.ComponentName;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.database.Cursor;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * 멜론·지니·USB 음악의 재생 목록을 비동기 조회한다.
+ * - 멜론·지니: system-uid 도우미(KeyHelper.streamlist)로 순정 StreamingMusic.db 를 OPEN_READONLY 조회.
+ * - USB 음악: ① 순정 USBMUSIC_REMOTE_SERVICE 바인더(getCurrentListInfo → getListInfo("SONG"))
+ *             → ② MediaStore(external_udisk) → ③ MediaStore(external USB 경로)
+ *             → ④ 앱 USB 경로 스캔 → ⑤ 도우미(KeyHelper.usblist) 폴백 순으로 조회.
+ */
+final class StockPlaylist {
+    private static final String TAG = "K8Playlist";
+    private static final long CACHE_TTL_MS = 25000L;
+    private static final int USB_MAX_ITEMS = 300;
+    private static final int USB_PARCEL_MAX_SCAN = 2000;
+    private static final int USB_META_MAX_ROWS = 2500;
+    private static final long USB_BIND_TIMEOUT_MS = 1200L;
+    // HKMC_USBMusic.odex 분석: IMusicServiceListener.dm() -> getCurrentListInfo(), t(String) -> getListInfo(type)
+    private static final int USB_TX_GET_CURRENT_LIST = 115;
+    private static final int USB_TX_GET_LIST_BY_TYPE = 117;
+    private static final int USB_SCAN_MAX_DEPTH = 5;
+    private static final int USB_SCAN_MAX_ENTRIES = 2500;
+    private static final String[] USB_SCAN_ROOTS = {
+        "/storage/usb0", "/storage/usb1", "/storage/usb2",
+        "/mnt/media_rw/usb0", "/mnt/media_rw/usb1", "/mnt/media_rw/usb2"
+    };
+
+    interface Callback {
+        void onPlaylist(String source, String json);
+    }
+
+    private static final class CacheEntry {
+        final String json;
+        final long atMs;
+        final int count;
+
+        CacheEntry(String json, long atMs, int count) {
+            this.json = json;
+            this.atMs = atMs;
+            this.count = count;
+        }
+    }
+
+    private final Context appContext;
+    private final HandlerThread workerThread;
+    private final Handler worker;
+    private final AtomicInteger generation = new AtomicInteger();
+    private final Map<String, CacheEntry> cache = new HashMap<>();
+    private volatile boolean closed;
+
+    StockPlaylist(Context context) {
+        this.appContext = context.getApplicationContext();
+        this.workerThread = new HandlerThread("k8home-playlist");
+        this.workerThread.start();
+        this.worker = new Handler(this.workerThread.getLooper());
+    }
+
+    void close() {
+        closed = true;
+        generation.incrementAndGet();
+        worker.removeCallbacksAndMessages(null);
+        workerThread.quit();
+    }
+
+    void invalidate(String source) {
+        synchronized (cache) {
+            if (source == null || source.isEmpty()) cache.clear();
+            else cache.remove(source);
+        }
+    }
+
+    void request(final String source, final int userType, final String currentTitle,
+            final boolean force, final Callback callback) {
+        if (closed || callback == null) return;
+        if (!"melon".equals(source) && !"genie".equals(source) && !"usb".equals(source)) return;
+        if (!force) {
+            CacheEntry cached;
+            synchronized (cache) {
+                cached = cache.get(source);
+            }
+            if (cached != null && cached.count > 0
+                    && SystemClock.elapsedRealtime() - cached.atMs < CACHE_TTL_MS) {
+                callback.onPlaylist(source, cached.json);
+                return;
+            }
+        }
+        final int gen = generation.incrementAndGet();
+        final String safeTitle = currentTitle == null ? "" : currentTitle.trim();
+        worker.removeCallbacksAndMessages(null);
+        worker.post(new Runnable() {
+            @Override public void run() {
+                if (closed || gen != generation.get()) return;
+                String json = "usb".equals(source)
+                    ? loadUsbPlaylist(safeTitle)
+                    : loadStreamingPlaylist(source, userType, safeTitle);
+                if (closed || gen != generation.get()) return;
+                int count = countItems(json);
+                if (count > 0) {
+                    synchronized (cache) {
+                        cache.put(source, new CacheEntry(json, SystemClock.elapsedRealtime(), count));
+                    }
+                }
+                callback.onPlaylist(source, json);
+            }
+        });
+    }
+
+    private String loadStreamingPlaylist(String source, int userType, String currentTitle) {
+        MediaKeys.PlaylistReply reply = MediaKeys.queryStreamingPlaylist(source, userType, currentTitle);
+        if ("ok".equals(reply.status) && !reply.json.isEmpty()) {
+            Log.i(TAG, source + " helper-db count=" + countItems(reply.json));
+            return reply.json;
+        }
+        String status = "empty".equals(reply.status) ? "empty"
+            : ("rejected".equals(reply.status) || reply.status.isEmpty()) ? "helper_old"
+            : "busy".equals(reply.status) || "timeout".equals(reply.status) ? "retry"
+            : "empty";
+        Log.i(TAG, source + " helper-db status=" + reply.status + " -> " + status);
+        return buildStatusJson(source, status, "helper-db");
+    }
+
+    private static final class UsbBinderSong {
+        final String itemKey;
+        final String displayName;
+        final String subText;
+
+        UsbBinderSong(String itemKey, String displayName, String subText) {
+            this.itemKey = itemKey;
+            this.displayName = displayName;
+            this.subText = subText;
+        }
+    }
+
+    private static final class UsbBinderList {
+        final String playListType;
+        final String listKey;
+        final String listName;
+        final List<UsbBinderSong> songs;
+
+        UsbBinderList(String playListType, String listKey, String listName, List<UsbBinderSong> songs) {
+            this.playListType = playListType;
+            this.listKey = listKey;
+            this.listName = listName;
+            this.songs = songs;
+        }
+
+        boolean isUsable() {
+            return !playListType.isEmpty() && !"NONE".equals(playListType)
+                && !listKey.isEmpty() && !songs.isEmpty();
+        }
+    }
+
+    private static final class TrackMeta {
+        final String title;
+        final String fileBase;
+        final String artist;
+        final String album;
+        final String folder;
+        final long dur;
+
+        TrackMeta(String title, String fileBase, String artist, String album, String folder, long dur) {
+            this.title = title;
+            this.fileBase = fileBase;
+            this.artist = artist;
+            this.album = album;
+            this.folder = folder;
+            this.dur = dur;
+        }
+    }
+
+    private String loadUsbPlaylist(String currentTitle) {
+        // 0) 순정 HKMC_USBMusic 원격 바인더: 현재 재생 목록(폴더/앨범/전체곡)과 직접 점프 키를 바로 읽는다.
+        String binderJson = queryUsbBinderPlaylist(currentTitle);
+        if (binderJson != null) return binderJson;
+
+        // 1) 순정 HKMC_USBMusic 과 동일한 MediaStore volume: external_udisk
+        JSONArray items = queryMediaStore(MediaStore.Audio.Media.getContentUri("external_udisk"), true, false);
+        String layer = "udisk-db";
+        if (items.length() == 0) {
+            items = queryMediaStore(MediaStore.Audio.Media.getContentUri("external_udisk"), false, false);
+        }
+        // 2) 표준 external 볼륨 중 USB 경로 필터
+        if (items.length() == 0) {
+            layer = "ext-db";
+            items = queryMediaStore(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, true);
+        }
+        if (items.length() == 0) {
+            items = queryMediaStore(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, false, true);
+        }
+        // 3) 앱 직접 USB 경로 읽기 전용 스캔 (READ_EXTERNAL_STORAGE)
+        if (items.length() == 0) {
+            layer = "app-fs";
+            items = scanUsbStorageLocal();
+        }
+        if (items.length() > 0) {
+            Log.i(TAG, "usb " + layer + " count=" + items.length());
+            return buildItemsJson("usb", layer, -1, items, "", "");
+        }
+        // 4) system-uid 도우미 USB 경로 읽기 전용 스캔 (/mnt/media_rw/usb* 대응)
+        MediaKeys.PlaylistReply helper = MediaKeys.queryUsbPlaylistFromHelper();
+        if ("ok".equals(helper.status) && !helper.json.isEmpty()) {
+            Log.i(TAG, "usb helper-fs count=" + countItems(helper.json));
+            return helper.json;
+        }
+        Log.i(TAG, "usb empty helper=" + helper.status);
+        return buildStatusJson("usb", "empty", "usb");
+    }
+
+    /**
+     * 순정 USBMUSIC_REMOTE_SERVICE(IMusicServiceListener)에 일시 바인드해 활성 재생 목록을 읽는다.
+     * 현재 목록이 폴더 전용이거나 비어 있으면 전체 곡 목록("SONG")으로 자동 폴백하고, 완료 즉시 언바인드한다.
+     */
+    private String queryUsbBinderPlaylist(String currentTitle) {
+        final CountDownLatch latch = new CountDownLatch(1);
+        final AtomicReference<IBinder> ref = new AtomicReference<>();
+        ServiceConnection conn = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder service) {
+                ref.set(service);
+                latch.countDown();
+            }
+            @Override public void onServiceDisconnected(ComponentName name) {
+                ref.set(null);
+            }
+        };
+        boolean bound = false;
+        try {
+            Intent intent = new Intent(StockTransport.USB_DIRECT_ACTION)
+                .setComponent(ComponentName.unflattenFromString(StockTransport.USB_DIRECT_COMPONENT));
+            bound = appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE);
+            if (!bound) return null;
+            if (!latch.await(USB_BIND_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                Log.w(TAG, "usb-binder connect timeout");
+                return null;
+            }
+            IBinder binder = ref.get();
+            if (binder == null || closed) return null;
+            UsbBinderList list = transactUsbList(binder, USB_TX_GET_CURRENT_LIST, null);
+            if (list == null || !list.isUsable()) {
+                list = transactUsbList(binder, USB_TX_GET_LIST_BY_TYPE, "SONG");
+            }
+            if (list == null || !list.isUsable()) return null;
+            return formatUsbBinderList(list, currentTitle);
+        } catch (Throwable failure) {
+            Log.w(TAG, "usb-binder query failed: " + failure.getClass().getSimpleName());
+            return null;
+        } finally {
+            if (bound) {
+                try {
+                    appContext.unbindService(conn);
+                } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    private UsbBinderList transactUsbList(IBinder binder, int txCode, String arg) {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(StockTransport.USB_DIRECT_DESCRIPTOR);
+            if (arg != null) data.writeString(arg);
+            if (!binder.transact(txCode, data, reply, 0)) return null;
+            reply.readException();
+            if (reply.dataAvail() < 4 || reply.readInt() == 0) return null;
+            return parseUsbListInfo(reply);
+        } catch (Throwable failure) {
+            Log.w(TAG, "usb-binder tx=" + txCode + " failed: " + failure.getClass().getSimpleName());
+            return null;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    /** HKMC_USBMusic IListInfo(a/a/q) + IListItem(a/a/t) Parcel 직렬화 순서에 맞춰 방어적으로 읽는다. */
+    private UsbBinderList parseUsbListInfo(Parcel reply) {
+        if (reply.dataAvail() < 36) return null;
+        reply.readInt();  // foff 0x48
+        reply.readInt();  // foff 0x44
+        reply.readLong(); // foff 0x30
+        reply.readInt();  // foff 0x3c
+        reply.readInt();  // foff 0x38
+        reply.readLong(); // foff 0x28
+        reply.readInt();  // foff 0x24
+        String playListType = safeStr(reply.readString(), 32); // foff 0x10
+        String listKey = rawKeyStr(reply.readString(), 512);   // foff 0x20 (원본 키 그대로 유지)
+        reply.readString();                                    // foff 0x18 parentKey
+        String listName = cleanTag(reply.readString(), 120);   // foff 0x14 mDisplayName
+        if (reply.dataAvail() < 4) return null;
+        int count = reply.readInt();                           // writeTypedList length
+        if (count <= 0 || count > 50000) return null;
+        int scanCap = Math.min(count, USB_PARCEL_MAX_SCAN);
+        List<UsbBinderSong> songs = new ArrayList<>();
+        for (int i = 0; i < scanCap; i++) {
+            if (reply.dataAvail() < 4) break;
+            if (reply.readInt() == 0) continue; // null element
+            if (reply.dataAvail() < 44) break;
+            reply.readByte();                        // foff 0x44 (dL)
+            reply.readByte();                        // foff 0x34 (as)
+            boolean isSong = reply.readByte() != 0;  // foff 0x28 (dM -> isSong)
+            reply.readByte();                        // foff 0x40 (isChecked)
+            reply.readLong();                        // foff 0x20 (fileSize)
+            reply.readLong();                        // foff 0x18 (dw)
+            reply.readInt();                         // foff 0x2c (dK)
+            reply.readInt();                         // foff 0x14 (dN)
+            reply.readInt();                         // foff 0x30 (dO)
+            String itemKey = rawKeyStr(reply.readString(), 512); // foff 0x10 (getKey, 원본 유지)
+            String dispName = safeStr(reply.readString(), 160); // foff 0x08 (mDisplayName)
+            String subText = cleanTag(reply.readString(), 100); // foff 0x0c (dQ)
+            if (reply.dataAvail() < 8) break;
+            reply.readInt();                         // foff 0x38 (dP)
+            reply.readInt();                         // foff 0x3c (dR)
+            if (!isSong || itemKey.isEmpty() || dispName.isEmpty()) continue;
+            songs.add(new UsbBinderSong(itemKey, dispName, subText));
+        }
+        return new UsbBinderList(playListType, listKey, listName, songs);
+    }
+
+    private String formatUsbBinderList(UsbBinderList list, String currentTitle) {
+        Map<String, TrackMeta> metaMap = queryUsbMetaLookup();
+        String fallbackArtist = (!list.listName.isEmpty() && !"ROOT".equalsIgnoreCase(list.listName))
+            ? list.listName : "";
+        int total = list.songs.size();
+        String[] titles = new String[total];
+        String[] files = new String[total];
+        String[] artists = new String[total];
+        String[] albums = new String[total];
+        long[] durs = new long[total];
+        String normCur = normMatchKey(currentTitle);
+        int matchIdx = -1;
+
+        for (int i = 0; i < total; i++) {
+            UsbBinderSong s = list.songs.get(i);
+            String cleanDisp = stripAudioExt(s.displayName);
+            String dispKey = normMatchKey(cleanDisp);
+            TrackMeta meta = metaMap.get("id:" + s.itemKey);
+            if (meta == null) meta = metaMap.get("p:" + s.itemKey);
+            if (meta == null && !dispKey.isEmpty()) meta = metaMap.get("f:" + dispKey);
+            if (meta == null && !dispKey.isEmpty()) meta = metaMap.get("t:" + dispKey);
+
+            String title = (meta != null && !meta.title.isEmpty()) ? meta.title : cleanDisp;
+            String fileBase = (meta != null && !meta.fileBase.isEmpty()) ? meta.fileBase : cleanDisp;
+            String artist = !s.subText.isEmpty() ? s.subText
+                : (meta != null && !meta.artist.isEmpty() ? meta.artist
+                : (meta != null && !meta.folder.isEmpty() ? meta.folder : fallbackArtist));
+            titles[i] = title;
+            files[i] = fileBase;
+            artists[i] = artist;
+            albums[i] = meta != null ? meta.album : "";
+            durs[i] = meta != null ? meta.dur : 0L;
+
+            if (matchIdx < 0 && !normCur.isEmpty()) {
+                if (normCur.equals(normMatchKey(title)) || normCur.equals(normMatchKey(fileBase))) {
+                    matchIdx = i;
+                }
+            }
+        }
+
+        int start = 0;
+        int end = Math.min(total, USB_MAX_ITEMS);
+        if (total > USB_MAX_ITEMS && matchIdx >= 0) {
+            start = Math.max(0, Math.min(total - USB_MAX_ITEMS, matchIdx - 100));
+            end = Math.min(total, start + USB_MAX_ITEMS);
+        }
+
+        // MediaStore 에 ID3 태그가 없거나 FILE 모드라 파일명만 나온 경우, 읽을 수 있는 MP3에서 ID3 제목·아티스트를 빠르게 보강한다(최대 450ms).
+        long id3Deadline = SystemClock.elapsedRealtime() + 450L;
+        int id3Checked = 0;
+        for (int i = start; i < end && id3Checked < 35 && SystemClock.elapsedRealtime() < id3Deadline; i++) {
+            boolean needTag = artists[i].isEmpty() || artists[i].equals(fallbackArtist);
+            if (!needTag) continue;
+            UsbBinderSong s = list.songs.get(i);
+            File audioFile = resolveReadableAudioFile(list.listKey, s.itemKey, s.displayName);
+            if (audioFile == null) continue;
+            id3Checked++;
+            MediaMetadataRetriever mmr = null;
+            try {
+                mmr = new MediaMetadataRetriever();
+                mmr.setDataSource(audioFile.getAbsolutePath());
+                String id3Title = cleanTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE), 120);
+                String id3Artist = cleanTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST), 100);
+                String id3Album = cleanTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM), 100);
+                if (!id3Title.isEmpty()) titles[i] = id3Title;
+                if (!id3Artist.isEmpty()) artists[i] = id3Artist;
+                if (!id3Album.isEmpty() && albums[i].isEmpty()) albums[i] = id3Album;
+            } catch (Throwable ignored) {
+            } finally {
+                if (mmr != null) try { mmr.release(); } catch (Throwable ignored) { }
+            }
+        }
+
+        JSONArray arr = new JSONArray();
+        for (int i = start; i < end; i++) {
+            UsbBinderSong s = list.songs.get(i);
+            try {
+                JSONObject o = new JSONObject();
+                o.put("t", titles[i]);
+                if (!files[i].isEmpty() && !files[i].equals(titles[i])) o.put("f", files[i]);
+                o.put("a", artists[i]);
+                if (!albums[i].isEmpty()) o.put("al", albums[i]);
+                if (durs[i] > 0) o.put("d", durs[i]);
+                o.put("k", s.itemKey);
+                o.put("i", i - start);
+                arr.put(o);
+            } catch (JSONException ignored) { }
+        }
+        Log.i(TAG, "usb usb-binder type=" + list.playListType + " total=" + total + " sent=" + arr.length());
+        return buildItemsJson("usb", "usb-binder", -1, arr, list.playListType, list.listKey);
+    }
+
+    private static File resolveReadableAudioFile(String listKey, String itemKey, String displayName) {
+        String[] candidates = {
+            itemKey,
+            (listKey != null && listKey.startsWith("/") && displayName != null && !displayName.isEmpty())
+                ? (listKey.endsWith("/") ? listKey + displayName : listKey + "/" + displayName) : ""
+        };
+        for (int i = 0; i < candidates.length; i++) {
+            String p = candidates[i];
+            if (p == null || !p.startsWith("/")) continue;
+            File f = new File(p);
+            if (f.isFile() && f.canRead()) return f;
+            if (p.startsWith("/storage/usb")) {
+                File alt = new File("/mnt/media_rw/" + p.substring("/storage/".length()));
+                if (alt.isFile() && alt.canRead()) return alt;
+            }
+        }
+        return null;
+    }
+
+    /** USB 바인더 목록 항목에 ID3 아티스트·앨범·재생시간·파일명을 보강하기 위한 빠른 MediaStore 조회. */
+    private Map<String, TrackMeta> queryUsbMetaLookup() {
+        Map<String, TrackMeta> map = new HashMap<>();
+        populateMetaFromUri(map, MediaStore.Audio.Media.getContentUri("external_udisk"), null);
+        if (map.isEmpty()) {
+            populateMetaFromUri(map, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                "(" + MediaStore.Audio.Media.DATA + " LIKE '/storage/usb%' OR "
+                    + MediaStore.Audio.Media.DATA + " LIKE '/mnt/media_rw/usb%')");
+        }
+        return map;
+    }
+
+    private void populateMetaFromUri(Map<String, TrackMeta> map, Uri uri, String selection) {
+        Cursor c = null;
+        try {
+            String[] projection = {
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.DATA,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.DURATION
+            };
+            c = appContext.getContentResolver().query(uri, projection, selection, null, null);
+            if (c == null) return;
+            int iId = c.getColumnIndex(MediaStore.Audio.Media._ID);
+            int iData = c.getColumnIndex(MediaStore.Audio.Media.DATA);
+            int iTitle = c.getColumnIndex(MediaStore.Audio.Media.TITLE);
+            int iArtist = c.getColumnIndex(MediaStore.Audio.Media.ARTIST);
+            int iAlbum = c.getColumnIndex(MediaStore.Audio.Media.ALBUM);
+            int iDur = c.getColumnIndex(MediaStore.Audio.Media.DURATION);
+            int rows = 0;
+            while (c.moveToNext() && rows++ < USB_META_MAX_ROWS) {
+                String path = iData >= 0 ? safeStr(c.getString(iData), 260) : "";
+                String fileBase = fileBaseName(path);
+                String folder = parentFolderName(path);
+                String rawTitle = iTitle >= 0 ? cleanTag(c.getString(iTitle), 120) : "";
+                String title = !rawTitle.isEmpty() ? rawTitle : fileBase;
+                if (title.isEmpty()) continue;
+                String artist = iArtist >= 0 ? cleanTag(c.getString(iArtist), 100) : "";
+                String album = iAlbum >= 0 ? cleanTag(c.getString(iAlbum), 100) : "";
+                long dur = (iDur >= 0 && !c.isNull(iDur)) ? c.getLong(iDur) : 0L;
+                TrackMeta meta = new TrackMeta(title, fileBase, artist, album, folder, dur);
+                if (iId >= 0 && !c.isNull(iId)) map.put("id:" + c.getLong(iId), meta);
+                if (!path.isEmpty()) map.put("p:" + path, meta);
+                String fKey = normMatchKey(fileBase);
+                if (!fKey.isEmpty() && !map.containsKey("f:" + fKey)) map.put("f:" + fKey, meta);
+                String tKey = normMatchKey(title);
+                if (!tKey.isEmpty() && !map.containsKey("t:" + tKey)) map.put("t:" + tKey, meta);
+            }
+        } catch (Throwable ignored) {
+            // external_udisk 미지원/권한 없음 시 바인더 항목 기본 텍스트만 사용
+        } finally {
+            if (c != null) try { c.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private JSONArray queryMediaStore(Uri uri, boolean onlyMusic, boolean filterUsbPath) {
+        JSONArray arr = new JSONArray();
+        if (uri == null) return arr;
+        ContentResolver resolver = appContext.getContentResolver();
+        String[] projection = {
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DURATION
+        };
+        StringBuilder sel = new StringBuilder();
+        if (onlyMusic) sel.append(MediaStore.Audio.Media.IS_MUSIC).append("!=0");
+        if (filterUsbPath) {
+            if (sel.length() > 0) sel.append(" AND ");
+            sel.append("(").append(MediaStore.Audio.Media.DATA).append(" LIKE '/storage/usb%' OR ")
+                .append(MediaStore.Audio.Media.DATA).append(" LIKE '/mnt/media_rw/usb%')");
+        }
+        Cursor c = null;
+        try {
+            c = resolver.query(uri, projection, sel.length() > 0 ? sel.toString() : null,
+                null, MediaStore.Audio.Media.DATA + " ASC");
+            if (c == null) return arr;
+            int iData = c.getColumnIndex(MediaStore.Audio.Media.DATA);
+            int iTitle = c.getColumnIndex(MediaStore.Audio.Media.TITLE);
+            int iArtist = c.getColumnIndex(MediaStore.Audio.Media.ARTIST);
+            int iAlbum = c.getColumnIndex(MediaStore.Audio.Media.ALBUM);
+            int iDur = c.getColumnIndex(MediaStore.Audio.Media.DURATION);
+            int seq = 0;
+            while (c.moveToNext() && arr.length() < USB_MAX_ITEMS) {
+                String path = iData >= 0 ? safeStr(c.getString(iData), 260) : "";
+                String fileBase = fileBaseName(path);
+                String folder = parentFolderName(path);
+                String rawTitle = iTitle >= 0 ? cleanTag(c.getString(iTitle), 120) : "";
+                String title = !rawTitle.isEmpty() ? rawTitle : fileBase;
+                if (title.isEmpty()) continue;
+                String artist = iArtist >= 0 ? cleanTag(c.getString(iArtist), 100) : "";
+                if (artist.isEmpty() && !folder.isEmpty()) artist = folder;
+                String album = iAlbum >= 0 ? cleanTag(c.getString(iAlbum), 100) : "";
+                long dur = (iDur >= 0 && !c.isNull(iDur)) ? c.getLong(iDur) : 0L;
+                JSONObject o = new JSONObject();
+                o.put("t", title);
+                if (!fileBase.isEmpty() && !fileBase.equals(title)) o.put("f", fileBase);
+                o.put("a", artist);
+                if (!album.isEmpty()) o.put("al", album);
+                if (dur > 0) o.put("d", dur);
+                o.put("i", seq++);
+                arr.put(o);
+            }
+        } catch (Throwable ignored) {
+            // external_udisk 미지원 또는 권한 없음 시 다음 레이어로 폴백
+        } finally {
+            if (c != null) try { c.close(); } catch (Throwable ignored) { }
+        }
+        return arr;
+    }
+
+    private JSONArray scanUsbStorageLocal() {
+        List<String[]> found = new ArrayList<>();
+        int[] budget = new int[] { USB_SCAN_MAX_ENTRIES };
+        for (int i = 0; i < 3; i++) {
+            File root = new File(USB_SCAN_ROOTS[i]);
+            if (root.isDirectory()) scanDir(root, "", "", 0, found, budget);
+            if (found.size() >= USB_MAX_ITEMS || budget[0] <= 0) break;
+        }
+        if (found.isEmpty()) {
+            budget[0] = USB_SCAN_MAX_ENTRIES;
+            for (int i = 3; i < USB_SCAN_ROOTS.length; i++) {
+                File root = new File(USB_SCAN_ROOTS[i]);
+                if (root.isDirectory()) scanDir(root, "", "", 0, found, budget);
+                if (found.size() >= USB_MAX_ITEMS || budget[0] <= 0) break;
+            }
+        }
+        Collections.sort(found, new Comparator<String[]>() {
+            @Override public int compare(String[] a, String[] b) {
+                return a[0].compareToIgnoreCase(b[0]);
+            }
+        });
+        JSONArray arr = new JSONArray();
+        int limit = Math.min(found.size(), USB_MAX_ITEMS);
+        for (int i = 0; i < limit; i++) {
+            String[] row = found.get(i);
+            try {
+                JSONObject o = new JSONObject();
+                o.put("t", row[1]);
+                o.put("f", row[1]);
+                o.put("a", row[2]);
+                o.put("i", i);
+                arr.put(o);
+            } catch (JSONException ignored) { }
+        }
+        return arr;
+    }
+
+    private static void scanDir(File dir, String relPrefix, String folder, int depth,
+            List<String[]> out, int[] budget) {
+        if (depth > USB_SCAN_MAX_DEPTH || out.size() >= USB_MAX_ITEMS || budget[0] <= 0) return;
+        File[] list = dir.listFiles();
+        if (list == null || list.length == 0) return;
+        Arrays.sort(list, new Comparator<File>() {
+            @Override public int compare(File a, File b) {
+                boolean ad = a.isDirectory(), bd = b.isDirectory();
+                if (ad != bd) return ad ? 1 : -1;
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+        });
+        for (File f : list) {
+            if (out.size() >= USB_MAX_ITEMS || budget[0] <= 0) return;
+            budget[0]--;
+            if (f == null) continue;
+            String name = f.getName();
+            if (name == null || name.isEmpty() || name.startsWith(".")) continue;
+            if (f.isDirectory()) {
+                if ("System Volume Information".equalsIgnoreCase(name)
+                        || "$RECYCLE.BIN".equalsIgnoreCase(name)
+                        || "LOST.DIR".equals(name)
+                        || "Android".equals(name)) continue;
+                String nextPrefix = relPrefix.isEmpty() ? name : (relPrefix + "/" + name);
+                scanDir(f, nextPrefix, name, depth + 1, out, budget);
+            } else if (f.isFile() && isAudioFile(name)) {
+                int dot = name.lastIndexOf('.');
+                String base = dot > 0 ? name.substring(0, dot).trim() : name.trim();
+                if (base.isEmpty()) continue;
+                String rel = relPrefix.isEmpty() ? name : (relPrefix + "/" + name);
+                out.add(new String[] { rel, safeStr(base, 120), safeStr(folder, 80) });
+            }
+        }
+    }
+
+    private static boolean isAudioFile(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot >= name.length() - 1) return false;
+        String ext = name.substring(dot + 1).toLowerCase(Locale.US);
+        return "mp3".equals(ext) || "flac".equals(ext) || "wav".equals(ext) || "m4a".equals(ext)
+            || "aac".equals(ext) || "ogg".equals(ext) || "wma".equals(ext) || "opus".equals(ext)
+            || "mp2".equals(ext) || "aif".equals(ext) || "aiff".equals(ext);
+    }
+
+    private static String fileBaseName(String path) {
+        if (path == null || path.isEmpty()) return "";
+        int slash = path.lastIndexOf('/');
+        String name = slash >= 0 ? path.substring(slash + 1) : path;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        return safeStr(base, 120);
+    }
+
+    private static String parentFolderName(String path) {
+        if (path == null || path.isEmpty()) return "";
+        int slash = path.lastIndexOf('/');
+        if (slash <= 0) return "";
+        String parent = path.substring(0, slash);
+        if (parent.matches("/storage/usb[0-9]") || parent.matches("/mnt/media_rw/usb[0-9]")) return "";
+        int prev = parent.lastIndexOf('/');
+        String folder = prev >= 0 ? parent.substring(prev + 1) : parent;
+        return safeStr(folder, 80);
+    }
+
+    private static String cleanTag(String value, int maxLen) {
+        String s = safeStr(value, maxLen);
+        if (s.isEmpty() || "<unknown>".equalsIgnoreCase(s) || "unknown".equalsIgnoreCase(s)) return "";
+        return s;
+    }
+
+    private static String stripAudioExt(String name) {
+        if (name == null || name.isEmpty()) return "";
+        String t = name.trim();
+        if (isAudioFile(t)) {
+            int dot = t.lastIndexOf('.');
+            if (dot > 0) t = t.substring(0, dot).trim();
+        }
+        return safeStr(t, 120);
+    }
+
+    private static String normMatchKey(String s) {
+        if (s == null || s.isEmpty()) return "";
+        String t = stripAudioExt(s).toLowerCase(Locale.US);
+        return t.replaceAll("\\s+", " ").trim();
+    }
+
+    private static String rawKeyStr(String value, int maxLen) {
+        if (value == null || value.isEmpty() || value.length() > maxLen) return "";
+        return value;
+    }
+
+    private static String safeStr(String value, int maxLen) {
+        if (value == null) return "";
+        String t = value.trim();
+        return t.length() > maxLen ? t.substring(0, maxLen) : t;
+    }
+
+    private static String buildItemsJson(String source, String layer, int cur, JSONArray items,
+            String playListType, String listKey) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("ok", true);
+            obj.put("status", items.length() > 0 ? "ok" : "empty");
+            obj.put("source", source);
+            obj.put("layer", layer);
+            if (playListType != null && !playListType.isEmpty()) obj.put("pt", playListType);
+            if (listKey != null && !listKey.isEmpty()) obj.put("lk", listKey);
+            obj.put("cur", cur);
+            obj.put("items", items);
+            return obj.toString();
+        } catch (JSONException ignored) {
+            return "{\"ok\":false,\"status\":\"empty\",\"items\":[]}";
+        }
+    }
+
+    private static String buildStatusJson(String source, String status, String layer) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("ok", false);
+            obj.put("status", status);
+            obj.put("source", source);
+            obj.put("layer", layer);
+            obj.put("cur", -1);
+            obj.put("items", new JSONArray());
+            return obj.toString();
+        } catch (JSONException ignored) {
+            return "{\"ok\":false,\"status\":\"empty\",\"items\":[]}";
+        }
+    }
+
+    private static int countItems(String json) {
+        if (json == null || json.isEmpty()) return 0;
+        try {
+            JSONArray arr = new JSONObject(json).optJSONArray("items");
+            return arr == null ? 0 : arr.length();
+        } catch (JSONException ignored) {
+            return 0;
+        }
+    }
+}

@@ -260,7 +260,12 @@ public final class NavBarService extends Service {
                     long ms = ((Number) pos).longValue();
                     splitPosition = ms;
                     splitPositionAt = SystemClock.elapsedRealtime();
-                    if (splitReady && ms >= 0) evalSplit("position(" + ms + ")");
+                    if (ms >= 0) {
+                        if (splitReady) evalSplit("position(" + ms + ")");
+                        if (sheet != null && sheetReady) {
+                            sheet.evaluateJavascript("window.K8Sheet && window.K8Sheet.position && window.K8Sheet.position(" + ms + ")", null);
+                        }
+                    }
                 }
                 return;
             }
@@ -296,7 +301,8 @@ public final class NavBarService extends Service {
             if (!media.source.equals(next.source)) transport.close();
             boolean sameTrack = media.source.equals(next.source) && media.title.equals(next.title)
                 && (media.artist.equals(next.artist) || media.artist.isEmpty());
-            splitPosition = !sameTrack || intent.hasExtra("audio_current_time") ? next.position : currentSplitPosition();
+            splitPosition = !sameTrack || (intent.hasExtra("audio_current_time") && next.position >= 0)
+                ? next.position : currentSplitPosition();
             splitPositionAt = SystemClock.elapsedRealtime();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
@@ -1205,6 +1211,8 @@ public final class NavBarService extends Service {
             // 멜론·지니: 누른 상태를 하단바·시트·분할 칸에 바로 보이고, 0.7초 뒤 위젯 다시 받기로 실제 상태에 맞춘다(test98)
             StockMedia hinted = media.withPlayHint();
             if (hinted != media) {
+                splitPosition = currentSplitPosition();
+                splitPositionAt = SystemClock.elapsedRealtime();
                 media = hinted;
                 pushMedia();
             }
@@ -1774,16 +1782,27 @@ public final class NavBarService extends Service {
         if (sheet == null || !sheetReady) return;
         refreshSheetInfo();
         String device = phone == null ? "" : sheetDevice;
-        String script = "window.K8Sheet.media(" + quote(media.title) + "," + quote(media.artist) + ","
-            + Boolean.TRUE.equals(media.playing) + "," + media.position + "," + media.duration + ","
-            + quote(media.source) + "," + quote(device) + "," + quote(sheetAlbum) + ")"
-            + ";window.K8Sheet.lyricsEnabled(" + ThemePrefs.lyrics(this) + ")"
-            + ";window.K8Sheet.coverSearching(" + coverSearching + ")";
+        String mediaKey = media.title + "\0" + media.artist + "\0" + Boolean.TRUE.equals(media.playing) + "\0"
+            + media.position + "\0" + media.duration + "\0" + media.source + "\0" + device + "\0"
+            + sheetAlbum + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching;
+        boolean mediaChanged = !mediaKey.equals(sheetMediaScript);
         boolean coverChanged = !coverImage.equals(sheetCover);
-        if (!script.equals(sheetMediaScript) || coverChanged) {
-            sheet.evaluateJavascript(script + (coverChanged ? ";window.K8Sheet.cover(" + quote(coverImage) + ")" : ""), null);
-            sheetMediaScript = script;
-            sheetCover = coverImage;
+        if (mediaChanged || coverChanged) {
+            StringBuilder js = new StringBuilder();
+            if (mediaChanged) {
+                js.append("window.K8Sheet.media(").append(quote(media.title)).append(',').append(quote(media.artist)).append(',')
+                    .append(Boolean.TRUE.equals(media.playing)).append(',').append(currentSplitPosition()).append(',').append(media.duration).append(',')
+                    .append(quote(media.source)).append(',').append(quote(device)).append(',').append(quote(sheetAlbum)).append(")")
+                    .append(";window.K8Sheet.lyricsEnabled(").append(ThemePrefs.lyrics(this)).append(")")
+                    .append(";window.K8Sheet.coverSearching(").append(coverSearching).append(")");
+                sheetMediaScript = mediaKey;
+            }
+            if (coverChanged) {
+                if (js.length() > 0) js.append(';');
+                js.append("window.K8Sheet.cover(").append(quote(coverImage)).append(")");
+                sheetCover = coverImage;
+            }
+            sheet.evaluateJavascript(js.toString(), null);
         }
         // 순정 멜론 재생 화면처럼 오른쪽 위 사운드 모드 칸(네모 3개 + 기본·서라운드·커스텀)과 오른쪽 열(랜덤·반복).
         // 멜론·지니는 위젯 방송(filename·artist_name·시간·playstate·표지)밖에 안 내보내 랜덤·반복·좋아요·곡 번호·음질은 모른다

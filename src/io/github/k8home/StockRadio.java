@@ -194,7 +194,8 @@ final class StockRadio {
         final int mode;
         switch (source) {
             case "bt": mode = 0x36; break;
-            case "usb": mode = 0x21; break;
+            // dumpsys com.hkmc.micom.mode 실차 확인: USB Audio = 0x31 (49, com.daudio.av.app.usbmusic). 0x21 은 미지원.
+            case "usb": mode = 0x31; break;
             case "nature": mode = 0x81; break;
             case "genie": mode = 0x83; break;
             case "melon": mode = 0x84; break;
@@ -205,7 +206,7 @@ final class StockRadio {
             appCtx.sendBroadcast(MediaKeys.homePageZero());
         } catch (RuntimeException ignored) { }
         MediaKeys.cancelStockPopup(appCtx, source);
-        requestMediaRefresh(appCtx, "bt".equals(source));
+        requestMediaRefresh(appCtx, "bt".equals(source) || "usb".equals(source));
 
         if ("bt".equals(source)) {
             // 순정 BTAudio 는 VIT_NOTI_AV_MODE_CHANGE(Value1=13, Value2=2)를 받으면 100ms+350ms 숏컷 지연 없이
@@ -239,6 +240,30 @@ final class StockRadio {
                 invokeModeSwitch(appCtx, source, mode);
             }
         });
+        if ("usb".equals(source)) {
+            // launchModeByWidget(0x31, false) 뒤 350ms 내 USB 모드로 전환되지 않았으면 changeMode(0x31, false)로 폴백한다.
+            modeWorker().postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (seq != sourceSwitchSeq.get()) return;
+                    int cur = currentMode(appCtx);
+                    if (cur == 0x31 || cur == 0x21) {
+                        Log.i(TAG, "changeSource usb active mode=0x" + Integer.toHexString(cur));
+                        return;
+                    }
+                    Log.i(TAG, "changeSource usb check mode=0x" + Integer.toHexString(cur) + " -> fallback changeMode(0x31)");
+                    Object manager = modeManager(appCtx);
+                    if (manager != null && changeModeMethod != null) {
+                        try {
+                            Object result = changeModeMethod.invoke(manager, 0x31, false);
+                            MediaKeys.cancelStockPopup(appCtx, "usb");
+                            Log.i(TAG, "changeSource usb fallback changeMode(0x31) -> " + result);
+                        } catch (Exception | LinkageError failure) {
+                            Log.w(TAG, "changeSource usb fallback failed: " + failure);
+                        }
+                    }
+                }
+            }, 350);
+        }
         return true;
     }
 
