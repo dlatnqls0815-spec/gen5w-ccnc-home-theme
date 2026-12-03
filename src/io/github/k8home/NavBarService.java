@@ -167,12 +167,10 @@ public final class NavBarService extends Service {
      * evidence that a tap landed). The button draws itself on the pixel grid, so the 48 unit window keeps
      * the same look on every screen scale.
      */
-    // 2026-12-02(test107): 지도 상단 길안내 상세 펼치기/접기 버튼(GuideButton) 상태별 정렬.
-    // - 축약 TBT 카드(!guideExpanded, 예: 80m | 250m): TBT 카드 좌측 상단 끝(전체 1310, 분할 764)에 맞춰 화살표·250m 가림 방지.
-    // - 펼친 목록(guideExpanded, 요약|휴게소|전체): 우측 상단 구석(전체 1856, 분할 1216) 배치.
+    // 지도 상단 길안내 상세 펼치기/접기 버튼(GuideButton): 펼침·접힘과 상관없이 항상 우측 상단 구석(전체 1856, 분할 1216).
+    // test107 은 축약 TBT 카드일 때 카드 좌측 상단(1310/764)으로 옮겼으나, 사용자 요청(2026-12-03)으로 구석에 고정.
     private static final int GUIDE_SIZE = 50, GUIDE_Y = 14;
-    private static final int GUIDE_COLLAPSED_FULL_X = 1310, GUIDE_COLLAPSED_SPLIT_X = 764;
-    private static final int GUIDE_EXPANDED_FULL_X = 1856, GUIDE_EXPANDED_SPLIT_X = 1216;
+    private static final int GUIDE_FULL_X = 1856, GUIDE_SPLIT_X = 1216;
     private GuideButton guide;
     private WindowManager.LayoutParams rowParams, guideParams;
     private boolean rowHigh;
@@ -200,6 +198,10 @@ public final class NavBarService extends Service {
     private boolean pickScanInFlight, pickRescanPending;
     private int pickScanSeq;
     static final long PICK_SHOW_MS = 14000;
+    // 경로 선택 화면(추천/빠른 경로): 하단바 가운데를 순정 하단 3버튼(안내 시작·경유지 추가·경로 탐색 옵션)으로 바꾼다.
+    // navbar.html 의 bb-pick 단추 5~7번. 상태 조회(0.35초)마다 늘리고, 화면이 끝나면 "map"/"sub" 에서 지운다.
+    static final String ROUTE_MASK = "0000111";
+    static final long ROUTE_SHOW_MS = 3000;
     private int pickToken;   // 떼었다 붙일 때마다 올림: 늦게 온 화면 확인 결과를 버린다
     /** 도우미가 순정 단추 글자를 못 읽는 차면(GL) 이번 세션은 화면 구조를 다시 읽지 않고 예전처럼 하단바를 잠깐 내린다. */
     private boolean pickUnsupported;
@@ -521,6 +523,21 @@ public final class NavBarService extends Service {
             if (h != null) h.removeCallbacksAndMessages(null);
             return;
         }
+        if ("route-sel".equals(reply) && ThemePrefs.navBarAlways(this)) {
+            // 사용자 요청(2026-12-03): 경로 선택 화면에서도 하단바는 살아 있고 좌표 찍기처럼 순정 단추로 바뀐다.
+            exslSubScreen = false;
+            exslSubStreak = 0;
+            if (!attached && !isNaviSubScreen(naviScreen) && !searchSuspended
+                    && SystemClock.elapsedRealtime() >= resumeAfter && mapInFront() && pageReady) {
+                attach();
+            }
+            if (attached && !pickBusy) {
+                pickUntil = SystemClock.elapsedRealtime() + ROUTE_SHOW_MS;
+                if (!ROUTE_MASK.equals(currentPickMask)) showPick(ROUTE_MASK);
+                schedulePickEnd();
+            }
+            return;
+        }
         if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
             exslSubStreak++;
             boolean corroborated = isNaviSubScreen(naviScreen) || Boolean.FALSE.equals(cachedMapView) || exslSubStreak >= 2;
@@ -834,6 +851,19 @@ public final class NavBarService extends Service {
         final int revision = splitStateRevision;
         stockStateHandler.post(new Runnable() {
             @Override public void run() {
+                if (StockRadio.rearViewOn(NavBarService.this)) {
+                    // 어라운드뷰·후방 카메라: 하단바(TYPE_SYSTEM_ERROR)가 카메라 화면 위에 남지 않게 후진 방송과 같이 끝낸다.
+                    handler.post(new Runnable() {
+                        @Override public void run() {
+                            stateSamplePending = false;
+                            if (sessionEnded) return;
+                            Log.i(TAG, "rear view on (around view / camera): end session");
+                            closeSplitPanel("rear camera");
+                            endSession();
+                        }
+                    });
+                    return;
+                }
                 final ComponentName foreground = StockNavigation.foreground(NavBarService.this);
                 final boolean map = StockNavigation.MAP.equals(foreground);
                 final boolean splitOn = map && Boolean.TRUE.equals(
@@ -1134,7 +1164,7 @@ public final class NavBarService extends Service {
     };
 
     private void handle(String action) {
-        if (action.length() == 5 && action.startsWith("pick") && action.charAt(4) >= '1' && action.charAt(4) <= '4') {
+        if (action.length() == 5 && action.startsWith("pick") && action.charAt(4) >= '1' && action.charAt(4) <= '7') {
             pressPick(action.charAt(4) - '0');
             return;
         }
@@ -1989,7 +2019,9 @@ public final class NavBarService extends Service {
                             // 순정 단추를 직접 누르게 예전처럼 잠깐 내린다. 글자 없는 내비·옛 도우미만 이번 세션은 다시 읽지 않는다.
                             // 2026-12-01 사용자 요청(특정 상황 말고는 절대 안 사라지게): 도우미 없음·늦음·화면 못 읽음 같은 일시 실패로는
                             // 하단바를 내리지 않는다(전엔 지도를 누를 때마다 18초 사라졌다). 글자 없는 내비·옛 도우미만 예전처럼 내린다.
-                            if ("notext".equals(reply) || "bad".equals(reply)) {
+                            // "notext" 는 이 차(내비 GL 화면)에선 도우미가 ExSL 을 아직 못 본 일시 상태였다(실차 test112): 세션 내내
+                            // 지원 안 함으로 굳히면 지도를 누를 때마다 하단바가 18초 사라졌다. 옛 도우미("bad")만 지원 안 함으로 본다.
+                            if ("bad".equals(reply)) {
                                 pickUnsupported = true;
                                 hideForStockPick();
                             } else if (!isRetry) {
@@ -2072,7 +2104,8 @@ public final class NavBarService extends Service {
                         guideQuietUntil = SystemClock.uptimeMillis() + 400;
                         showPick("");
                         Log.i(TAG, "pick " + index + " -> " + reply);
-                        if ("stale".equals(reply) || "fail".equals(reply)) toast("지도를 다시 눌러 주세요.");
+                        if (index >= 5 && "stale".equals(reply)) toast("경로 선택이 이미 끝났습니다.");
+                        else if ("stale".equals(reply) || "fail".equals(reply)) toast(index >= 5 ? "순정 단추를 직접 눌러 주세요." : "지도를 다시 눌러 주세요.");
                         else if (reply.isEmpty()) toast("이 단추는 NEMESIS 도우미가 필요합니다.");
                         if (!sessionEnded) {
                             triggerNaviStateCheck(300);
@@ -2086,6 +2119,7 @@ public final class NavBarService extends Service {
 
     private boolean attach() {
         if (windows == null) return false;
+        if (StockRadio.rearViewOn(this)) return false;   // 어라운드뷰·후방 카메라 화면 위에는 붙이지 않는다
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
         if ((long) size.x * REFERENCE_HEIGHT != (long) size.y * REFERENCE_WIDTH || size.x <= 0) return false;
@@ -2241,9 +2275,7 @@ public final class NavBarService extends Service {
         windows.getDefaultDisplay().getRealSize(size);
         float scale = size.x / (float) REFERENCE_WIDTH;
         int px = Math.round(GUIDE_SIZE * scale);
-        int baseX = guideExpanded
-            ? (splitNow ? GUIDE_EXPANDED_SPLIT_X : GUIDE_EXPANDED_FULL_X)
-            : (splitNow ? GUIDE_COLLAPSED_SPLIT_X : GUIDE_COLLAPSED_FULL_X);
+        int baseX = splitNow ? GUIDE_SPLIT_X : GUIDE_FULL_X;
         int x = Math.round(baseX * scale);
         int y = Math.round(GUIDE_Y * scale);
         if (guide == null) {

@@ -1,5 +1,24 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test114: 경로 선택 화면 하단바 유지 + 순정 3버튼 타일, 어라운드뷰 카메라 때 하단바 끄기 (2026-12-03, 차에 설치·실차 정상 확인, 커밋·main 배포)
+- 경로 선택(검색 → 경로 개요, 추천/빠른 경로, 순정 하단 안내 시작·경유지 추가·경로 탐색 옵션):
+  - 원인: 검색 → 경로 개요는 `[CSystemControl] sceneChange` 없이 `top scene updated: screen(1), updateScene(Map_Overview)` 만 찍혀 도우미가 `sub Search_Places` 로 남음 → route-sel 을 못 알아봄. route-sel 이어도 하단바는 하위 화면처럼 떼었다.
+  - `KeyHelper`: `top scene updated` 줄도 씬으로 읽음(Map_Normal → 지도, 그 밖 → 하위). Map_Overview + `_isWaitingSelectRoute(1)` 이면 하위 화면 해제, 이때만 `route-sel`(그 밖의 경로 대기는 `sub route-wait` 로 예전처럼 떼기). `pick5..7` = 순정 3버튼 탭(전체 320/960/1600, 분할 213/640/1067 추정, y 673), Map_Overview 경로 대기가 아니면 `stale`.
+  - `NavBarService`: `route-sel` 이면 하단바 유지(필요하면 attach) + `showPick("0000111")`(상태 조회 0.35초마다 3초 연장), `pick5..7` 은 `pressPick` 으로 도우미 탭. `navbar.html` `bb-pick` 에 5~7번 단추(안내 시작 청록).
+- 어라운드뷰: 실차 15:00:17 SVM 켜짐은 `SYSTEM_STATE_REARVIEW_ON` 방송 없이 RearView 상태만 바뀜(각 앱 `onRearViewStatusChanged(true)`). `StockRadio.rearViewOn()`(ModeManager.isRearViewOn) 을 하단바 상태 샘플(0.4초, 배경 스레드)에서 보고 켜지면 `endSession()`, `attach()` 도 막음.
+- 확인: test113 의 `exsl.seen` 이 차에 생김(15:06). `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=175`) + `build_nemesis.py` 통과(`K8-ccNC-Home-NEMESIS-0.5.0-test114-USB.zip`, sha256 `1183d431…6bd69bae`). 15:06 설치.
+- 차에서 볼 것: 경로 선택 화면 하단바 3버튼·각 버튼이 순정 단추를 누르는지(특히 분할 좌표), 어라운드뷰 켜면 하단바 사라지고 끄면 돌아오는지(`K8HomeNavBar rear view on`).
+
+## 0.5.0-test113: 도우미 재시작 뒤 좌표 선택·경로 선택에서 하단바 18초 사라짐 + 경로 상세 버튼 우측 구석 고정 (2026-12-03, 차에 설치·test114 와 함께 실차 정상 확인, 커밋·main 배포)
+- 실차 로그(`private/logs/car-test112-barhide-live.txt`): `navi state -> unknown`, `map touched: pick unsupported, hide bar` → `hide bar for stock pick 18000ms`.
+- 원인: 하단바 로직 변경이 아니라 도우미 재시작(오늘 test111·112 설치). `KeyHelper.everSawExsl` 이 메모리에만 있어 재시작 직후 로그 버퍼(실차 2~3분)에 ExSL 줄이 없으면 `readNaviState` 가 `unknown`, `scanPick` 이 350ms 만 기다리고 uiautomator 로 폴백 → GL 내비라 `notext` → `NavBarService` 가 `pickUnsupported=true` 로 세션 내내 굳혀 지도 누를 때마다 `hideForStockPick()`.
+- 수정:
+  - `KeyHelper`: ExSL 을 처음 보면 `/data/nemesis/logs/k8home.keys/exsl.seen` 표시 파일을 남기고, 시작할 때 있으면 `everSawExsl=true`. 표시 파일이 없을 때 첫 `scanPick` 은 ExSL 을 1.2초까지 기다린다.
+  - `NavBarService`: `notext` 는 일시 실패로 보고(재시도·하단바 유지) `pickUnsupported` 는 옛 도우미(`bad`)만.
+  - `NavBarService` GuideButton: 펼침·접힘 상관없이 항상 우측 상단 구석(전체 1856, 분할 1216). test107 의 축약 TBT 때 좌측(1310/764) 배치는 사용자 요청으로 폐기.
+- 검증: `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=174`) + `build_nemesis.py`(도우미 DEX 에 `exsl.seen` 포함 확인) 통과(`K8-ccNC-Home-NEMESIS-0.5.0-test113-USB.zip`, sha256 `bfc36c17…2fa78ee1`). 14:54 `nemesis install --update`.
+- 차에서 볼 것: 지도 검색→경로 선택, 지도 터치 좌표 선택에서 하단바 유지(4버튼 타일), `ls /data/nemesis/logs/k8home.keys/` 에 `exsl.seen` 생김, 경로 안내 중 상세 버튼 우측 상단 구석.
+
 ## 0.5.0-test112: 멜론·지니·USB 로딩 중 블루투스로 되돌아감 + USB 없을 때 무반응 (2026-12-03, 차에 설치, 실차 재확인 대기, 커밋)
 - 실차 로그(`private/logs/car-test111-repro.txt`, test111):
   - 멜론: 14:11:07.77 모드 0x84 전환 성공 → 14:11:08.55 순정 BTAudio 가 우리 `widgetupdate` 요청에 답해 `sendMetaDataToHomeWidget` → 멜론은 로딩 중이라 곡 방송 없음 → `StockMedia.update` 가 마지막 방송 출처(bt)로 음원을 바꿔 잠금(1.5초) 뒤 화면이 블루투스로 돌아감(소리는 멜론).

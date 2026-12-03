@@ -72,6 +72,13 @@ public final class KeyHelper {
     static final float[][] STOCK_PICK_POINTS_SPLIT = {
         {160f, 673f}, {480f, 673f}, {800f, 673f}, {1120f, 673f}
     };
+    // 경로 선택 화면(검색 → 경로 개요, 추천/빠른 경로) 순정 하단 3버튼: 안내 시작·경유지 추가·경로 탐색 옵션.
+    // 하단 줄을 3등분한 칸 가운데(실차 사진 2026-12-03, 전체 1920). 분할(왼쪽 1280px)은 같은 비율로 추정(실차 미확인).
+    static final String[] ROUTE_LABELS = {"안내 시작", "경유지 추가", "경로 탐색 옵션"};
+    static final float[][] STOCK_ROUTE_POINTS = { {320f, 673f}, {960f, 673f}, {1600f, 673f} };
+    static final float[][] STOCK_ROUTE_POINTS_SPLIT = { {213f, 673f}, {640f, 673f}, {1067f, 673f} };
+    static final int ROUTE_TAP = PICK_TAP + 4;   // "pick5".."pick7"
+    private static volatile boolean lastStateSplit;
     static final String PICK_DUMP = "/data/system/k8home-pick.xml";
     // 순정 좌표 찍기는 지도를 누른 때부터 15~18초에 저절로 끝난다(실측). 화면 읽기 시작 때부터 14초만 쓴다(검수: 끝난 뒤 엉뚱한 탭).
     static final long PICK_VALID_MS = 14000;
@@ -87,6 +94,12 @@ public final class KeyHelper {
 
     private static final Object exslLock = new Object();
     private static boolean everSawExsl;
+    // everSawExsl 을 도우미 재시작(업데이트 설치·NEMESIS 재기동) 뒤에도 기억하는 표시 파일. 메모리에만 두면 재시작 직후
+    // 로그 버퍼(실차 2~3분 분량)에 ExSL 줄이 없을 때 uiautomator 로 폴백해 "notext" 가 나고, 테마가 그 세션 내내
+    // 좌표 찍기를 못 한다고 보고 지도를 누를 때마다 하단바를 18초 숨겼다(실차 test112, 2026-12-03).
+    static final String EXSL_SEEN_MARK = "/data/nemesis/logs/k8home.keys/exsl.seen";
+    // 표시 파일이 없을 때 첫 좌표 찍기 조회가 ExSL 줄을 기다리는 시간(지도를 누르면 곧 ExSL 스크롤 로그가 나온다).
+    static final long EXSL_FIRST_WAIT_MS = 1200;
     private static long exslStartedAt;
     private static long exslLastQueryAt;
     private static int exslScrollMode;
@@ -138,6 +151,10 @@ public final class KeyHelper {
 
     public static void main(String[] args) throws IOException {
         log("start");
+        if (new File(EXSL_SEEN_MARK).isFile()) {
+            synchronized (exslLock) { everSawExsl = true; }
+            log("exsl seen before (mark)");
+        }
         watchOwnDex();
         // 업데이트 때 앞 도우미가 아직 소켓을 쥐고 있으면 바로 실패해 NEMESIS 가 5번 만에 포기했다(실차 2026-11-23).
         // 최대 60초 동안 1초마다 다시 잡는다.
@@ -270,6 +287,24 @@ public final class KeyHelper {
                     exslScrollAt = 0;
                 }
             }
+        } else if (code > ROUTE_TAP && code <= ROUTE_TAP + ROUTE_LABELS.length) {
+            int index = code - ROUTE_TAP - 1;
+            if (!NAVI_PACKAGE.equals(foregroundPackage())) {
+                out.write("not-navi\n".getBytes("US-ASCII"));
+                return false;
+            }
+            boolean waiting;
+            synchronized (exslLock) { waiting = exslWaitingRoute && !exslSubScreen && "Map_Overview".equals(exslScene); }
+            if (!waiting) {   // 경로 선택 화면이 이미 끝났으면(자동 안내 시작 등) 엉뚱한 자리를 누르지 않는다
+                out.write("stale\n".getBytes("US-ASCII"));
+                return false;
+            }
+            float[] at = (lastStateSplit ? STOCK_ROUTE_POINTS_SPLIT : STOCK_ROUTE_POINTS)[index];
+            if (!tap(at[0], at[1])) {
+                out.write("fail\n".getBytes("US-ASCII"));
+                return false;
+            }
+            log("route tap " + ROUTE_LABELS[index] + (lastStateSplit ? " split" : ""));
         } else if (code == SAVE_LOG) {
             String where = saveLog();
             out.write(((where != null ? "ok " + where : "fail") + "\n").getBytes("US-ASCII"));
@@ -1323,7 +1358,7 @@ public final class KeyHelper {
         if ("navistate split".equals(s)) return NAVI_STATE_SPLIT;
         if ("pickscan".equals(s)) return PICK_SCAN;
         if ("pickscan split".equals(s)) return PICK_SCAN_SPLIT;
-        if (s.length() == 5 && s.startsWith("pick") && s.charAt(4) >= '1' && s.charAt(4) <= '4') {
+        if (s.length() == 5 && s.startsWith("pick") && s.charAt(4) >= '1' && s.charAt(4) <= '7') {
             return PICK_TAP + (s.charAt(4) - '0');
         }
         return -1;
@@ -1338,6 +1373,7 @@ public final class KeyHelper {
 
     /** 메모리상의 ExSL 상태를 해석해 응답 문자열을 만든다(순정 내비가 앞임을 확인한 뒤 호출). */
     static String readNaviState(boolean split) {
+        lastStateSplit = split;
         final int currentPickGen;
         synchronized (pickPoints) {
             currentPickGen = pickGen;
@@ -1345,7 +1381,9 @@ public final class KeyHelper {
         synchronized (exslLock) {
             if (!everSawExsl) return "unknown";
             if (exslSubScreen) return "sub " + sanitizeToken(exslScene);
-            if (exslWaitingRoute) return "route-sel";
+            // 하단바를 3버튼으로 바꾸는 "route-sel" 은 경로 개요 화면에서 경로 선택을 기다릴 때만. 다른 화면에서 켜진 대기
+            // (setMapScrollMode Overview 줄만 온 경우 등)는 예전처럼 하위 화면으로 알려 하단바를 떼게 한다.
+            if (exslWaitingRoute) return "Map_Overview".equals(exslScene) ? "route-sel" : "sub route-wait";
             if (exslScrollMode == 1) {
                 long now = SystemClock.elapsedRealtime();
                 if (now - exslScrollAt <= EXSL_SCROLL_MAX_MS) {
@@ -1389,8 +1427,10 @@ public final class KeyHelper {
         final int gen;
         synchronized (pickPoints) { gen = pickGen; }
         boolean wasWarm = ensureExslWatcher();
-        if (!wasWarm) {
-            long deadline = SystemClock.elapsedRealtime() + 350;
+        boolean seen;
+        synchronized (exslLock) { seen = everSawExsl; }
+        if (!wasWarm || !seen) {
+            long deadline = SystemClock.elapsedRealtime() + (seen ? 350 : EXSL_FIRST_WAIT_MS);
             while (SystemClock.elapsedRealtime() < deadline) {
                 boolean ready;
                 synchronized (exslLock) {
@@ -1647,6 +1687,19 @@ public final class KeyHelper {
         reaper.start();
     }
 
+    /** ExSL 을 처음 본 순간 표시 파일을 남긴다(실패해도 이번 실행 동안은 메모리 값으로 동작). */
+    private static void markExslSeen() {
+        try {
+            File mark = new File(EXSL_SEEN_MARK);
+            if (!mark.isFile()) {
+                java.io.FileOutputStream o = new java.io.FileOutputStream(mark);
+                try { o.write('1'); } finally { o.close(); }
+            }
+        } catch (IOException e) {
+            log("exsl mark: " + e);
+        }
+    }
+
     /** 유휴 정지 시 실행 중인 logcat을 닫고 일시 상태를 비운다(everSawExsl 은 영구 유지). */
     private static void stopExslWatcherLocked() {
         exslWatcherRunning = false;
@@ -1681,7 +1734,10 @@ public final class KeyHelper {
         long ts = -1;
         boolean stale = false;
         synchronized (exslLock) {
-            if (line.indexOf("ExSL") >= 0) everSawExsl = true;
+            if (!everSawExsl && line.indexOf("ExSL") >= 0) {
+                everSawExsl = true;
+                markExslSeen();
+            }
 
             // ① 씬 전환 ([CSystemControl] 필수, [CSystemService]의 숫자 _eSceneID(2) 무시)
             if (line.indexOf("[CSystemControl]") >= 0
@@ -1696,6 +1752,26 @@ public final class KeyHelper {
                         // 씬 줄은 바뀔 때만 찍히므로 오래됐어도 마지막 줄이 지금 화면이다. 나이를 따지면 설정·검색에 1분 넘게
                         // 머문 뒤 워처가 다시 읽을 때 "지도"로 잘못 알아 하단바가 그 화면을 덮었다(검수 2026-12-01).
                         // 오래된 줄 무시는 잠깐 상태인 스크롤 모드·경로 선택 줄에만 쓴다.
+                        exslSubScreen = true;
+                    }
+                    if (!scene.equals(exslScene)) {
+                        exslScene = scene;
+                        sceneLog = "exsl scene -> " + scene;
+                    }
+                }
+            }
+
+            // ①-2 "top scene updated: screen(1), updateScene(X)": 검색 → 경로 개요(Map_Overview)·경로 확정 → 지도(Map_Normal)는
+            // [CSystemControl] sceneChange 줄 없이 이 줄만 찍힌다(실차 2026-12-03). 안 보면 검색(Search_Places) 하위 화면으로 남아
+            // 경로 선택(route-sel)을 못 알아봤다. 경로 개요는 안내 중 전체 보기 등에도 쓰여 일단 하위 화면으로 두고,
+            // 바로 뒤 _isWaitingSelectRoute(1)(아래 ③)이 오면 경로 선택 대기로 바꾼다.
+            else if (line.indexOf("top scene updated: screen(1)") >= 0) {
+                String scene = extractParenValue(line, "updateScene(");
+                if (scene.length() > 0 && !isDigitsOnly(scene)) {
+                    if ("Map_Normal".equals(scene)) {
+                        exslSubScreen = false;
+                        exslWaitingRoute = false;
+                    } else {
                         exslSubScreen = true;
                     }
                     if (!scene.equals(exslScene)) {
@@ -1777,11 +1853,14 @@ public final class KeyHelper {
                         exslWaitingRoute = true;
                         routeLog = "exsl waitingRoute -> 1";
                     }
+                    // 경로 개요 화면의 경로 선택 대기: 하위 화면이 아니라 하단바가 3버튼으로 바뀌는 상태(사용자 요청 2026-12-03)
+                    if (!stale && "Map_Overview".equals(exslScene)) exslSubScreen = false;
                 } else if (line.indexOf("_isWaitingSelectRoute(0)") >= 0) {
                     if (exslWaitingRoute) {
                         exslWaitingRoute = false;
                         routeLog = "exsl waitingRoute -> 0";
                     }
+                    if ("Map_Overview".equals(exslScene)) exslSubScreen = true;
                 }
             } else if (line.indexOf("setMapScrollMode") >= 0
                     && line.indexOf("session(Front)") >= 0

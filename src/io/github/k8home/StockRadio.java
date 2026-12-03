@@ -49,6 +49,7 @@ final class StockRadio {
     private static Method launchModeByWidgetMethod;
     private static Method changeModeMethod;
     private static Method getMediaStatusMethod;
+    private static Method isRearViewOnMethod;
     private static Method getCurrentModeMethod;
     private static boolean modeReflectionLoaded;
     private static final java.util.concurrent.atomic.AtomicInteger sourceSwitchSeq = new java.util.concurrent.atomic.AtomicInteger();
@@ -84,6 +85,8 @@ final class StockRadio {
             try { getCurrentModeMethod = type.getMethod("getCurrentMode"); }
             catch (NoSuchMethodException ignored) { }
             try { getMediaStatusMethod = type.getMethod("getMediaStatus", int.class); }
+            catch (NoSuchMethodException ignored) { }
+            try { isRearViewOnMethod = type.getMethod("isRearViewOn"); }
             catch (NoSuchMethodException ignored) { }
         } catch (Exception | LinkageError failure) {
             Log.w(TAG, "ModeManager init failed: " + failure);
@@ -408,6 +411,21 @@ final class StockRadio {
      * USB 저장장치가 없으면 0 이고 launchModeByWidget/changeMode 가 "Mode is not available" 로 거절돼(실차 test111)
      * 블루투스가 그대로 재생됐다. 모르면 false(전처럼 전환을 시도한다).
      */
+    /**
+     * 후방·어라운드뷰(SVM) 카메라 화면이 켜져 있나(ModeManager.isRearViewOn). 어라운드뷰 버튼으로 켜면
+     * SYSTEM_STATE_REARVIEW_ON 방송 없이 RearView 상태만 바뀐다(실차 2026-12-03 15:00:17, 각 앱 onRearViewStatusChanged(true)).
+     * 바인더 조회라 UI 스레드가 아닌 곳에서 부른다. 모르면 false.
+     */
+    static boolean rearViewOn(Context context) {
+        try {
+            Object manager = modeManager(context);
+            if (manager == null || isRearViewOnMethod == null) return false;
+            return Boolean.TRUE.equals(isRearViewOnMethod.invoke(manager));
+        } catch (Exception | LinkageError failure) {
+            return false;
+        }
+    }
+
     static boolean usbUnavailable(Context context) {
         try {
             Object manager = modeManager(context);
