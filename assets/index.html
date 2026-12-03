@@ -2075,6 +2075,17 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .bottom-bar:not(.no-center) { background: #1b1a1b; }
 .bb-nav-keys, .bb-media-box { background: #1b1a1b; }
 .bb-icon-tabs, .bb-pill { background: #131313; }
+/* 주간(순정 내비 주간 지도일 때, 기아 ccNC 지도 하단바 #686765·알약 #525150 = 내비 위 하단바와 같은 색).
+   야간·모름은 위의 어두운 색 그대로. 가운데 칸이 없는 화면(설정 등, .no-center)은 늘 어둡게. */
+.shell[data-daynight="day"] .bottom-bar:not(.no-center),
+.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-nav-keys,
+.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-media-box { background: #686765; }
+.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-icon-tabs,
+.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-pill { background: #525150; }
+.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-tab-btn { color: #e4e2df; }
+.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-media-box .bb-media-meta strong { color: #f2f0ed; }
+.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-media-box .bb-media-meta span { color: #d0cecb; }
+.shell[data-daynight="day"] .bottom-bar:not(.no-center) .bb-media-box:hover { background: #727170; }
 .bb-tab-btn { color: #a0a0a0; }
 .bb-tab-btn svg { width: 3.07vw !important; height: 3.07vw !important; }
 .bb-icon-tabs { position: relative; left: .26vw; }
@@ -9561,9 +9572,14 @@ var stockSub = '';
       routeData = {known:known, active:active, destination:destination, address:address,
         distance:distance, remaining:remaining, arrival:arrival, road:road || ''};
       var status = parseHostJson(navi, {});
+      // 순정 내비 주야간 → 하단바 색(1 야간, 0 주간, 그 밖은 예전처럼 어둡게)
+      var dn = status.night === 0 ? 'day' : status.night === 1 ? 'night' : '';
+      if ((shell.getAttribute('data-daynight') || '') !== dn) {
+        if (dn) shell.setAttribute('data-daynight', dn); else shell.removeAttribute('data-daynight');
+      }
       naviStatus = {
         mapVersion:status.mapVersion || naviStatus.mapVersion,
-        naviDayNight:status.dayNight ? '신호 ' + status.dayNight + ' (해석 전)' : naviStatus.naviDayNight,
+        naviDayNight:dn ? (dn === 'night' ? '야간' : '주간') : status.dayNight ? '신호 ' + status.dayNight : naviStatus.naviDayNight,
         naviMute:status.mute ? '신호 ' + status.mute + ' (해석 전)' : naviStatus.naviMute
       };
       updateSystemLabels();

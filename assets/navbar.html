@@ -201,6 +201,16 @@ button.bb-idle { display: block; text-align: left; line-height: 68px; }
 #bb-menu-btn { left: 305px; }
 .bb-pill { left: -13px; top: 4px; height: 80px; width: 860px; }
 .bb-route-cancel { left: 1px; top: 2px; width: 76px; height: 76px; background: #5b5a58; }
+/* 야간(순정 내비가 야간 지도일 때, 기아 ccNC 어두운 화면 하단바 #1b1a1b 기준). 색만 바꾸고 크기·자리는 그대로. */
+html.night, html.night body, html.night .bottom-bar { background: #1b1a1b; }
+html.night .bb-pill, html.night .bb-pick-btn { background: #2f2e2d; }
+html.night .bb-pick-btn.is-main { background: #1e8a79; }
+html.night .bb-pick-btn:active { background: #3d3c3b; }
+html.night .bb-pick-btn.is-main:active { background: #26a08d; }
+html.night .bb-route-cancel { background: #403f3e; }
+html.night .bb-media-play { background: #0f0f0f; }
+html.night .bb-media-play.is-loading { background: #262c33; }
+html.night .bb-media-meta span { color: #a9a7a4; }
 .bb-route-cancel .bb-icon { position: absolute; left: 50%; top: 50%; margin: -13px 0 0 -13px; width: 26px; height: 26px; }
 .bb-route-info { left: 136px; top: 16px; height: 48px; line-height: 48px; }
 button.bb-idle { line-height: 80px; }
@@ -760,7 +770,16 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     refreshCover();
   };
 
+  var navNight = false;
   window.K8NavBarView = {
+    // 순정 내비 주야간(자바가 길안내 정보와 함께 보냄). 같은 값이면 아무것도 안 한다.
+    night: function (on) {
+      on = on === true;
+      if (on === navNight) return;
+      navNight = on;
+      if (on) document.documentElement.classList.add('night');
+      else document.documentElement.classList.remove('night');
+    },
     media: function (title, artist, playing, position, duration) {
       var name = title ? String(title) : '';
       var art = artist ? String(artist) : '';

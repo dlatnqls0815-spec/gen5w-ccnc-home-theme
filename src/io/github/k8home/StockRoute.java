@@ -40,6 +40,8 @@ final class StockRoute {
         final boolean known, active;
         final String destination, address, distance, remaining, arrival;
         String road = "", dayNight = "", mute = "", appVersion = "", mapVersion = "";
+        /** 순정 내비 주야간: 1 야간, 0 주간, -1 모름(하단바는 주간 색). */
+        int night = -1;
         /** Destination coordinates from DestinationInfo as sent (navi units), and its registpoint code. */
         String destLat = "", destLon = "", registPoint = "";
         /** Last navi GPS fix in decimal degrees, "" when none. */
@@ -119,7 +121,16 @@ final class StockRoute {
             if (StockNavigation.DAY_NIGHT.equals(action) || StockNavigation.MUTE_STATE.equals(action)
                     || StockNavigation.BOOT_END.equals(action)) {
                 String before = dayNight + mute + appVersion + mapVersion;
-                if (data.containsKey("daynight_status")) dayNight = text(data.get("daynight_status"));
+                if (data.containsKey("daynight_status")) {
+                    dayNight = text(data.get("daynight_status"));
+                    int next = nightFrom(dayNight);
+                    if (next >= 0 && next != night) {
+                        night = next;
+                        Log.i(TAG, "navi day/night -> " + (next == 1 ? "night" : "day"));
+                        app.getSharedPreferences(NIGHT_PREFS, Context.MODE_PRIVATE).edit().putInt("night", next).apply();
+                        notifyListeners(false);
+                    }
+                }
                 if (data.containsKey("Value")) mute = text(data.get("Value"));
                 if (data.containsKey("appVersion")) appVersion = text(data.get("appVersion"));
                 if (data.containsKey("mapVersion")) mapVersion = text(data.get("mapVersion"));
@@ -221,6 +232,19 @@ final class StockRoute {
 
     private StockRoute(Context app) {
         this.app = app;
+        // 주야간 방송은 바뀔 때만 온다 → 마지막 값을 기억해 테마가 다시 켜져도 바로 맞는 색으로(모르면 주간).
+        night = app.getSharedPreferences(NIGHT_PREFS, Context.MODE_PRIVATE).getInt("night", -1);
+    }
+
+    private static final String NIGHT_PREFS = "navi_state";
+    private int night;
+
+    /** daynight_status: true(또는 내비 uimode 2) = 야간, false(1·0) = 주간, 그 밖은 모름. */
+    static int nightFrom(String status) {
+        String v = status == null ? "" : status.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("true".equals(v) || "2".equals(v)) return 1;
+        if ("false".equals(v) || "1".equals(v) || "0".equals(v)) return 0;
+        return -1;
     }
 
     /**
@@ -358,6 +382,7 @@ final class StockRoute {
         // ccNC shows the district ("서울시 서초구 부근"); the road name is the fallback.
         snapshot.road = area.isEmpty() ? road : area;
         snapshot.dayNight = dayNight;
+        snapshot.night = night;
         snapshot.mute = mute;
         snapshot.appVersion = appVersion;
         snapshot.mapVersion = mapVersion;

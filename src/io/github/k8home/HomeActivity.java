@@ -724,6 +724,7 @@ public class HomeActivity extends Activity {
         JSONObject status = new JSONObject();
         try {
             if (!data.dayNight.isEmpty()) status.put("dayNight", data.dayNight);
+            status.put("night", data.night);   // 1 야간, 0 주간, -1 모름(하단바 색)
             if (!data.mute.isEmpty()) status.put("mute", data.mute);
             if (!data.mapVersion.isEmpty()) status.put("mapVersion", data.mapVersion);
             if (!data.appVersion.isEmpty()) status.put("appVersion", data.appVersion);

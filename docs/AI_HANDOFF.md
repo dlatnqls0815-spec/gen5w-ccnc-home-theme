@@ -1,6 +1,19 @@
 # K8 Gen5W 홈
 
-## 0.5.0-test118: 테마 홈 배경을 디지털 액자 대기 화면 이미지로 + 전체 메뉴 타일 색 면·큰 아이콘 (2026-12-03, 미설치·미커밋)
+## 0.5.0-test119: 하단바(순정 내비 위·테마 안)·재생 팝업 주야간 자동 색 (2026-12-03, 미설치·미커밋)
+- 요청: 하단바 색을 순정 ccNC처럼 주야간 자동 전환. 기준은 **기아** 공식 웹 매뉴얼(ownersmanual.kia.com, ccNC) 사진(현대 매뉴얼 아님):
+  - 주간 지도 `D-map_main`·`D-map_parking_transform`: 바 `#686765`, 알약 `#525150`(= 지금 색 그대로).
+  - 어두운 화면 `D-ev_main`: 바 `#1b1a1b`. 기아 매뉴얼에 야간 지도 사진이 없어 야간은 이 색 기준.
+- 신호: 순정 내비 방송 `com.mnsoft.navi.action.DAYNIGHT_CHANGED` `daynight_status`(true 야간, false 주간; 실차 로그 `SYS_HU_DAYNIGHTSTATE` 2 → true, 1 → false). 차 전조등/조도 기준이라 낮에도 주차장·터널이면 야간이 될 수 있음(14:16 true 기록).
+  - `StockRoute`: `nightFrom()` 으로 해석, 바뀌면 `navi_state` prefs 에 저장(방송은 바뀔 때만 와서 테마 재시작 뒤에도 마지막 값으로), `Snapshot.night`(1/0/-1). 모르면 주간 색(예전과 같음).
+  - `NavBarService.pushRoute`: 기존 `K8NavBarView.route(...)` 호출 문자열 뒤에 `night(true|false)` 를 붙여 보냄(추가 호출 없음). 주야간 바뀔 때 `notifyListeners` → pushRoute.
+  - `navbar.html`: `K8NavBarView.night(on)` 같은 값이면 무시, `html.night` 클래스. 야간 색: 바 `#1b1a1b`, 알약·경로 선택 단추 `#2f2e2d`(누름 `#3d3c3b`), 청록 주 단추 그대로, X 원 `#403f3e`, 미디어 칸 `#0f0f0f`, 부제 글자 `#a9a7a4`. 크기·자리 변화 없음.
+- 테마 안 하단바(`index.html` `#detail-bottom-bar`): `HomeActivity.naviStatus` 에 `night`(1/0/-1) 추가 → `K8Home.routeChanged` 가 `#shell[data-daynight=day|night]`. 주간이면 기아 지도 하단바 색(바·키·미디어 칸 `#686765`, 알약·소스 탭 `#525150`, 탭 아이콘 `#e4e2df`, 미디어 글자 `#f2f0ed`/`#d0cecb`), 야간·모름은 예전 어두운 색(`#1b1a1b`/`#131313`). 가운데 칸 없는 화면(설정 등 `.no-center`)은 늘 예전 그대로. 시스템 정보의 `내비 주야간` 표시도 `주간/야간`.
+- 재생 팝업(`media_sheet.html`): `NavBarService.barNight`(pushRoute 에서 갱신)를 `pushSheet` 의 media 키에 넣어 바뀌면 `K8Sheet.night(on)`. 야간: 바탕 `#262626`→`#1b1a1b`, 재생 줄 `#3a3a3a`, 표지 칸 `#2a2a2a`(표지 없을 때 묻히지 않게). 주간은 그대로.
+- 검증: `build.py`(`versionCode=180`) + `build_nemesis.py` 통과(sha256 `ed98c077…ac48e85`), `c30_check` 0곳, `bar_guard` 36화면 같음. PC 에서 실제 navbar.html 로 주간→야간→주간 색 계산값, 경로 선택 3단추 야간, 50회 연속 전환 뒤 클래스 정상. index.html 지도·미디어·설정 주야간·모름(-1 → 속성 없음), media_sheet 야간 캡처. 페이지 오류 0.
+- 차에서 볼 것: 전조등 켜거나 야간 지도로 바뀔 때 `logcat -s K8StockRoute | grep "day/night"` 에 `navi day/night -> night`, 하단바 즉시 어두워짐. 테마 재시작(업데이트) 뒤에도 마지막 상태 색. 순정 지도 주간 전환 때 다시 회색.
+
+## 0.5.0-test118: 테마 홈 배경을 디지털 액자 대기 화면 이미지로 + 전체 메뉴 타일 색 면·큰 아이콘 (2026-12-03, 미설치, 커밋 8a55c34)
 - 요청: "테마 배경화면을 디지털액자 대기화면으로 할수 있게".
 - 홈 배경(`state.bgMode`)에 세 번째 값 `frame`: ccNC 검정 → 5W 파란 배경 → 디지털 액자 순으로 돌림(테마 설정 › 홈 배경, 홈 아래 배경 버튼). 화면구성 › 디지털 액자 끝에 `홈 배경으로 사용` 스위치(켜면 frame, 끄면 검정).
   - 그림: `.wallpaper` 안 `#wallpaper-photo`(cover, 위·아래 살짝 어둡게). frame 이 아닐 때는 배경 그림을 떼어 디코딩 메모리를 놓음. 상세 화면은 예전처럼 검정.

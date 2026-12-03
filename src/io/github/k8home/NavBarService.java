@@ -1815,13 +1815,16 @@ public final class NavBarService extends Service {
         });
     }
 
+    /** 순정 내비 주야간(pushRoute 가 갱신, 1 야간). 재생 팝업 색에 쓴다. */
+    private int barNight = -1;
+
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
         refreshSheetInfo();
         String device = phone == null ? "" : sheetDevice;
         String mediaKey = media.title + "\0" + media.artist + "\0" + Boolean.TRUE.equals(media.playing) + "\0"
             + media.position + "\0" + media.duration + "\0" + media.source + "\0" + device + "\0"
-            + sheetAlbum + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching;
+            + sheetAlbum + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching + "\0" + barNight;
         boolean mediaChanged = !mediaKey.equals(sheetMediaScript);
         boolean coverChanged = !coverImage.equals(sheetCover);
         if (mediaChanged || coverChanged) {
@@ -1831,7 +1834,8 @@ public final class NavBarService extends Service {
                     .append(Boolean.TRUE.equals(media.playing)).append(',').append(currentSplitPosition()).append(',').append(media.duration).append(',')
                     .append(quote(media.source)).append(',').append(quote(device)).append(',').append(quote(sheetAlbum)).append(")")
                     .append(";window.K8Sheet.lyricsEnabled(").append(ThemePrefs.lyrics(this)).append(")")
-                    .append(";window.K8Sheet.coverSearching(").append(coverSearching).append(")");
+                    .append(";window.K8Sheet.coverSearching(").append(coverSearching).append(")")
+                    .append(";window.K8Sheet.night&&window.K8Sheet.night(").append(barNight == 1).append(")");
                 sheetMediaScript = mediaKey;
             }
             if (coverChanged) {
@@ -2210,9 +2214,12 @@ public final class NavBarService extends Service {
         // 묻는다. 답(DestRemainTime)에 남은 시간이 온다(1.5초 간격 제한은 refresh 안에 있다).
         if (data.active && data.remaining.isEmpty() && data.arrival.isEmpty()) route.refresh();
         syncGuide(data.active);
+        barNight = data.night;
         web.evaluateJavascript("window.K8NavBarView.route(" + quote(data.distance) + ","
             + quote(data.remaining) + "," + quote(data.destination) + "," + data.active + ","
-            + quote(data.arrival) + "," + quote(data.road) + ")", null);
+            + quote(data.arrival) + "," + quote(data.road) + ");"
+            // 순정 내비 주야간에 맞춰 하단바 색(같은 호출에 붙여 보냄, 페이지는 바뀔 때만 다시 칠한다)
+            + "window.K8NavBarView.night&&window.K8NavBarView.night(" + (data.night == 1) + ")", null);
         if (ROUTE_PAGE.equals(panelPage)) {
             if (!data.active) {
                 dismissPanel();
