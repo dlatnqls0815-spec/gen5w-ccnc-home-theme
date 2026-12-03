@@ -2,15 +2,29 @@
 
 기아 K8 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 기아 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
 
-## ⬇️ 내려받기 (0.5.0-test107, 2026-12-02)
+## ⬇️ 내려받기 (0.5.0-test114, 2026-12-03)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**K8-ccNC-Home-NEMESIS-0.5.0-test107-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test107-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test107.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test107/k8home-0.5.0-test107.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**K8-ccNC-Home-NEMESIS-0.5.0-test114-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test114-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
+| [**k8home-0.5.0-test114.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test114/k8home-0.5.0-test114.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
 
 **설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → K8 ccNC Home Theme** 설치 → **My Packages → K8 ccNC Home Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+
+**test114 (2026-12-03 K8 실차 확인, test108~113 포함)**
+- **순정 내비 하단바**:
+  - 경로 선택 화면(추천·빠른 경로)에서도 하단바 유지 — 가운데가 순정 `안내 시작 · 경유지 추가 · 경로 탐색 옵션` 3버튼으로 바뀜(좌표 선택과 같은 방식)
+  - 어라운드뷰(SVM) 카메라를 켜면 하단바가 바로 꺼지고, 끄면 돌아옴(후진 기어뿐 아니라 어라운드뷰 버튼도)
+  - 업데이트·재시작 직후 지도를 누르면 하단바가 18초 사라지던 문제 수정(도우미가 내비 로그 감지 상태를 기억)
+  - 길안내 상세 펼치기/접기 버튼은 항상 오른쪽 위 구석
+- **미디어**:
+  - 음악 화면 왼쪽에 멜론·지니·USB 재생목록(곡을 누르면 그 곡으로 바로 이동)
+  - 멜론·지니로 바꾼 뒤 로딩 중에 화면이 블루투스로 되돌아가던 문제 수정, USB 모드 전환 수정, USB 저장장치가 없으면 "USB 기기가 연결되어 있지 않습니다" 안내
+  - USB MP3 제목·가수·앨범아트를 순정 USB 앱에 들어가지 않아도 표시
+  - 하단바 미디어 팝업 가사가 재생에 맞춰 자동으로 넘어감
+- **상단바**: 무선충전 중 충전 아이콘이 두 개 뜨던 것을 순정 무선충전 아이콘 하나로(유선 충전은 차가 폰 충전 상태를 받을 수 없어 표시하지 않음)
+- 앱·NEMESIS 패키지 표시 이름 `88_ccNC_Theme`
 
 **test107 (2026-12-02 K8 실차 확인)**
 - **순정 내비 하단바·분할화면·좌표 선택 완성**:
