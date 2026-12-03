@@ -50,6 +50,14 @@ final class StockMedia {
     // 예상 상태 최대 유지: 키가 안 먹어 순정이 playstate 를 끝내 안 보내도 이만큼 뒤엔 예상을 버린다(검수 test98)
     private static final long HINT_MAX_MS = 4000;
 
+    /**
+     * 순정 오디오 모드(MODE_CHANGED)가 알려 준 지금 음원. USB·멜론·지니로 모드를 바꾼 뒤 그 앱이 로딩하느라 곡 방송을
+     * 아직 안 보내는 동안에도 순정 BTAudio 는 위젯 방송을 계속 보내, 마지막 방송 출처로 음원을 정하면 화면이 블루투스로
+     * 되돌아갔다(실차 test111). 모드를 아는 동안은 그 모드와 다른 음원의 위젯 방송을 버린다. 프로세스 안 모든 화면이 같이 쓴다.
+     */
+    private static volatile String modeOwner = "";
+    private static String lastDropLog = "";
+
     static boolean isStreaming(String source) {
         return "melon".equals(source) || "genie".equals(source);
     }
@@ -184,6 +192,7 @@ final class StockMedia {
             Object raw = data.get(MODE_TYPE);
             if (!(raw instanceof Number)) return this;
             String[] next = modeSource(((Number) raw).intValue());
+            if (next != null) { modeOwner = next[0]; lastDropLog = ""; }
             // Keep the current details when the source did not change; widget broadcasts fill the rest.
             if (next == null || next[0].equals(source)) return this;
             return new StockMedia(next[0], next[1], "", "", null, -1, -1, -1, -1, null, 0, "", true);
@@ -197,6 +206,18 @@ final class StockMedia {
         else if (MELON.equals(action)) nextSource = "melon";
         else if (GENIE.equals(action)) nextSource = "genie";
         else return this;
+
+        String owner = modeOwner;
+        if (!owner.isEmpty() && !owner.equals(nextSource)) {
+            String drop = owner + "<" + nextSource;
+            synchronized (HINT_LOCK) {
+                if (!drop.equals(lastDropLog)) {
+                    lastDropLog = drop;
+                    Log.i("K8Media", "ignore " + nextSource + " widget broadcast: stock mode is " + owner);
+                }
+            }
+            return this;
+        }
 
         if (Boolean.TRUE.equals(flag(data.get("invisible")))
                 || Boolean.FALSE.equals(flag(data.get("valid_media")))) {

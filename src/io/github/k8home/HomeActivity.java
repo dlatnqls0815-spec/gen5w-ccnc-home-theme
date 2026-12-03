@@ -2222,6 +2222,18 @@ public class HomeActivity extends Activity {
         }
         mediaWork.submit("source", new Runnable() {
             @Override public void run() {
+                if ("usb".equals(source) && StockRadio.usbUnavailable(HomeActivity.this)) {
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            uiHandler.removeCallbacks(usbProbeTask);
+                            if (isFinishing() || isDestroyed()) return;
+                            toast("USB 기기가 연결되어 있지 않습니다.");
+                            if (pageReady) web.evaluateJavascript("window.K8Home.sourceRefused && window.K8Home.sourceRefused('usb')", null);
+                            syncMedia();
+                        }
+                    });
+                    return;
+                }
                 if (!StockRadio.changeSource(HomeActivity.this, source) && fallback) {
                     uiHandler.post(new Runnable() {
                         @Override public void run() {

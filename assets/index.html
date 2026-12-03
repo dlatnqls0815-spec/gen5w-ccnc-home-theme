@@ -8943,11 +8943,13 @@ var stockSub = '';
       }
       icons.push('<svg viewBox="0 0 24 24" aria-label="휴대폰 신호 ' + sig + '">' + bars + '</svg>');
     }
+    // 배터리 칸은 잔량만 그린다. 충전 표시는 아래 순정 무선충전 아이콘 하나로만 한다
+    // (전에는 번개까지 넣어 무선충전 때 충전 아이콘이 두 개 떴다). 휴대폰 핸즈프리 배터리 방송은
+    // 잔량(LEVEL 0~5)만 실어 보내 유선 충전 여부는 헤드유닛이 알 수 없다.
     if (typeof bat === 'number') {
       var w = Math.max(0, Math.min(5, bat)) / 5 * 13;
-      var bolt = charging ? '<path d="M12.5 5.5 9.2 12h3.1l-1 6.5 4-7h-3.1z" style="fill:#2fae9c;stroke:#000;stroke-width:.7"/>' : '';
-      icons.push('<svg' + (charging ? ' class="is-charge"' : bat <= 1 ? ' class="is-warn"' : '') + ' viewBox="0 0 24 24" aria-label="휴대폰 배터리 ' + bat + (charging ? ' 충전 중' : '') + '"><rect x="3" y="7.5" width="17" height="9" rx="2"/><path d="M21.5 10.5v3"/>' +
-        '<rect x="5" y="9.5" width="' + w.toFixed(1) + '" height="5" rx=".8" style="fill:currentColor;stroke:none"/>' + bolt + '</svg>');
+      icons.push('<svg' + (bat <= 1 && !charging ? ' class="is-warn"' : '') + ' viewBox="0 0 24 24" aria-label="휴대폰 배터리 ' + bat + '"><rect x="3" y="7.5" width="17" height="9" rx="2"/><path d="M21.5 10.5v3"/>' +
+        '<rect x="5" y="9.5" width="' + w.toFixed(1) + '" height="5" rx=".8" style="fill:currentColor;stroke:none"/></svg>');
     }
     // 순정 ccNC 무선충전 아이콘(I-top_wireless_charging): wpc 2=충전 중, 3=충전 완료, 5=충전 오류(SystemUI l.1.smali 확인)
     var wpcIcon = '';
@@ -9527,6 +9529,12 @@ var stockSub = '';
       if (splitMapShown && !splitMapReady) renderSplitLoading(true, true);
       requestResumeReady();
       requestMapReveal();
+    },
+    // 네이티브가 소스 전환을 보내지 않음(예: USB 저장장치 없음): 누른 탭 잠금을 풀고 바로 뒤따르는 mediaChanged 로 지금 음원에 맞춘다.
+    sourceRefused: function (id) {
+      if (mediaSourceLockId === id) { mediaSourceLockId = ''; mediaSourceLockUntil = 0; }
+      lastMediaKey = '';
+      if (isPlaylistSource(id)) lastPlScrollKey = '';
     },
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
       if (!livePreview) return;

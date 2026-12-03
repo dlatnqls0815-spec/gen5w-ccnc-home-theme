@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test112: 멜론·지니·USB 로딩 중 블루투스로 되돌아감 + USB 없을 때 무반응 (2026-12-03, 차에 설치, 실차 재확인 대기, 커밋)
+- 실차 로그(`private/logs/car-test111-repro.txt`, test111):
+  - 멜론: 14:11:07.77 모드 0x84 전환 성공 → 14:11:08.55 순정 BTAudio 가 우리 `widgetupdate` 요청에 답해 `sendMetaDataToHomeWidget` → 멜론은 로딩 중이라 곡 방송 없음 → `StockMedia.update` 가 마지막 방송 출처(bt)로 음원을 바꿔 잠금(1.5초) 뒤 화면이 블루투스로 돌아감(소리는 멜론).
+  - USB: `launchModeByWidget USB Audio` → `E/ModeManagerService: Mode is not available.`, `changeMode(0x31) -> false`. `dumpsys com.hkmc.micom.mode` 의 USB Audio `Status 0`, `USB Mode Changed Stack: []`, mount 에 USB 저장장치 없음 → USB 저장장치가 인식 안 된 상태라 거절, 블루투스 소리가 그대로 남.
+- 수정:
+  - `StockMedia`: `MODE_CHANGED` 로 받은 지금 모드 음원(`modeOwner`)과 다른 음원의 위젯 방송은 버린다(로그 `K8Media ignore <src> widget broadcast: stock mode is <owner>`).
+  - `StockRadio.usbUnavailable`: `ModeManager.getMediaStatus(0x31)==0` 이면 USB 전환을 보내지 않고 `HomeActivity` 가 토스트 "USB 기기가 연결되어 있지 않습니다." + `K8Home.sourceRefused('usb')`(탭 잠금 해제) + `syncMedia()` 로 탭을 바로 원래 음원으로.
+- 검증: `c30_check` 0곳, `bar_guard` 36화면 같음, `build.py`(`versionCode=173`) + `build_nemesis.py` 통과(`K8-ccNC-Home-NEMESIS-0.5.0-test112-USB.zip`, sha256 `c7b3c32a…cf5768e3`). 14:16 `nemesis install --update` 로 차에 설치.
+- Git Bash 에서 adb 로 차 경로(`/data/local/tmp/...`)를 넘길 땐 `MSYS_NO_PATHCONV=1` 필요(안 하면 `C:/Program Files/Git/data/...` 로 바뀌어 push 실패).
+
+## 0.5.0-test111: 무선충전 중 상단바 충전 아이콘 2개 → 1개 (2026-12-03, 빌드 검증 완료, test112 와 함께 차에 설치, 커밋)
+- 원인: `renderTopStatus`가 `wpc=2`(무선충전 중)일 때 배터리 아이콘에 초록 번개를 넣고, 순정 `I-top_wireless_charging` 아이콘도 따로 띄움.
+- 수정(`assets/index.html`): 배터리 아이콘은 잔량만 표시(충전 중엔 주황 경고색도 끔), 충전 표시는 순정 무선충전 아이콘(충전 중/완료/오류) 하나만. 전화 화면 폰 칸도 같은 아이콘을 쓴다.
+- 유선 충전 표시는 불가: 핸즈프리 방송 `MOBIS_BT_BATTERY_LEVEL`은 `LEVEL`(0~5) 하나만 실음(실차 dumpsys extras 32바이트). HFP 표준에도 충전 상태 없음. `USB_CHARGING_MODE`/`SYS_USB_CHARGING_MODE_C`(0x130)는 차 USB 포트 충전 방식 설정이라 폰 상태가 아님. 순정 ccNC 상단바도 무선충전 아이콘만 있다.
+- 검증: 인라인 스크립트 문법, `c30_check` 0곳, `bar_guard` 36개 화면 기준값 같음, `build.py`(`versionCode=172`, `0.5.0-test111`) + `build_nemesis.py` 통과(`deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test111-USB.zip`, sha256 `c63baec1…027122a`).
+- Git Bash에서 `build_nemesis.py`를 돌릴 땐 `K8_PLAYWRIGHT`를 직접 지정해야 함(안 하면 `bar_guard`가 예전 경로 `C:/AI-Work/...playwright-core`를 찾다 실패).
+
 ## 0.5.0-test110: 멜론·지니·USB 좌측 플레이리스트·USB 모드(0x31)·ID3/앨범아트·새로고침 보정 + 하단바 미디어 팝업 가사 싱크 자동 스크롤 (2026-12-03, 구현·빌드 검증 완료, 실차 설치 대기, 커밋)
 - ① **멜론·지니·USB 순정 ccNC 스타일 좌측 플레이리스트 (`assets/index.html`, `KeyHelper.java`, `MediaKeys.java`, `StockPlaylist.java`, `StockTransport.java`, `HomeActivity.java`)**:
   - 음악 화면 좌측 레일에 멜론·지니·USB 재생목록(헤더/곡 수/새로고침/`앱 열기 ›`, 5줄 표시·스크롤, 현재곡 강조·자동 스크롤, 탭 곡 점프) 구현.

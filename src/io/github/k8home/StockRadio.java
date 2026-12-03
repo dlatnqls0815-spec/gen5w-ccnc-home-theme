@@ -48,6 +48,7 @@ final class StockRadio {
     private static Object cachedModeManager;
     private static Method launchModeByWidgetMethod;
     private static Method changeModeMethod;
+    private static Method getMediaStatusMethod;
     private static Method getCurrentModeMethod;
     private static boolean modeReflectionLoaded;
     private static final java.util.concurrent.atomic.AtomicInteger sourceSwitchSeq = new java.util.concurrent.atomic.AtomicInteger();
@@ -81,6 +82,8 @@ final class StockRadio {
             try { changeModeMethod = type.getMethod("changeMode", Integer.class, boolean.class); }
             catch (NoSuchMethodException ignored) { }
             try { getCurrentModeMethod = type.getMethod("getCurrentMode"); }
+            catch (NoSuchMethodException ignored) { }
+            try { getMediaStatusMethod = type.getMethod("getMediaStatus", int.class); }
             catch (NoSuchMethodException ignored) { }
         } catch (Exception | LinkageError failure) {
             Log.w(TAG, "ModeManager init failed: " + failure);
@@ -398,6 +401,24 @@ final class StockRadio {
         bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out);
         bitmap.recycle();
         return out.toByteArray();
+    }
+
+    /**
+     * USB 음악을 지금 쓸 수 있는지(ModeManager.getMediaStatus(0x31), dumpsys com.hkmc.micom.mode 의 Status 값).
+     * USB 저장장치가 없으면 0 이고 launchModeByWidget/changeMode 가 "Mode is not available" 로 거절돼(실차 test111)
+     * 블루투스가 그대로 재생됐다. 모르면 false(전처럼 전환을 시도한다).
+     */
+    static boolean usbUnavailable(Context context) {
+        try {
+            Object manager = modeManager(context);
+            if (manager == null || getMediaStatusMethod == null) return false;
+            int status = ((Number) getMediaStatusMethod.invoke(manager, 0x31)).intValue();
+            if (status == 0) Log.i(TAG, "changeSource usb skipped: USB Audio not available (status 0)");
+            return status == 0;
+        } catch (Exception | LinkageError failure) {
+            Log.w(TAG, "getMediaStatus usb failed: " + failure);
+            return false;
+        }
     }
 
     /** Stock current audio mode (ModeManager.getCurrentMode, same as the stock home widget), -1 when unknown. */
