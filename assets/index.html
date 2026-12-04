@@ -2032,9 +2032,9 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .legacy .top-right > :last-child { margin-right: 0; }
 .legacy .top-status > * + * { margin-left: 10px; }
 .legacy .top-tabs > * + * { margin-left: 32px; }
-/* Home cards: art 65% / caption 35%, title at the top, subtitle and round keys at the bottom. */
-.legacy .hcard-art { height: 65%; }
-.legacy .hcard-caption { height: 35%; }
+/* Home cards & All Menus tiles: art 65% / caption 35% (matches modern CSS line 1654). */
+.legacy .hcard-art, .legacy .app-tile-art { height: 65%; }
+.legacy .hcard-caption, .legacy .app-tile-caption { height: 35%; }
 .legacy .hcard-caption-main { position: relative; display: block; text-align: left; height: 100%; padding: 0; }
 .legacy .hcard-caption-main strong { position: absolute; top: 1.4vw; left: 0; right: 0; }
 .legacy .hcard-caption-main span { position: absolute; bottom: 1.8vw; left: 0; right: 0; display: block; }
@@ -2930,16 +2930,21 @@ button.detail-settings-row.switch-row .stock-row-note {
   background: linear-gradient(315deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #111826 1.59vw);
 }
 .shell[data-season="christmas"] .app-tile-caption {
-  background: -webkit-linear-gradient(135deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #131824 1.59vw);
-  background: linear-gradient(315deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #131824 1.59vw);
+  border-top: 1px solid rgba(218, 190, 136, 0.24);
+  -webkit-align-items: flex-start;
+  align-items: flex-start;
+  padding-top: 1.4vw;
+  background: -webkit-linear-gradient(135deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #2c251c 1.59vw, #131a29 38%, #111826 76%);
+  background: linear-gradient(315deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #2c251c 1.59vw, #131a29 38%, #111826 76%);
+}
+.legacy .shell[data-season="christmas"] .app-tile-caption {
+  padding-top: 18px;
+  background: -webkit-linear-gradient(135deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #2c251c 21px, #131a29 40%, #111826 76%);
+  background: linear-gradient(315deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #2c251c 21px, #131a29 40%, #111826 76%);
 }
 .legacy .shell[data-season="christmas"] .hcard-caption {
   background: -webkit-linear-gradient(135deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #111826 21px);
   background: linear-gradient(315deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #111826 21px);
-}
-.legacy .shell[data-season="christmas"] .app-tile-caption {
-  background: -webkit-linear-gradient(135deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #131824 21px);
-  background: linear-gradient(315deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #131824 21px);
 }
 .shell[data-season="christmas"] .hcard-caption::before,
 .shell[data-season="christmas"] .hcard-caption::after,
@@ -2949,24 +2954,25 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="christmas"] .app-tile-caption strong { color: #f6f2e8; }
 .shell[data-season="christmas"] .app-tile.tile-hidden .app-tile-caption strong { color: #6b6b6b; }
 .shell[data-season="christmas"] .hcard-caption-main span { color: #a7b4c8; }
-.shell[data-season="christmas"] .circle-btn.warm-ring { background: rgba(16, 23, 38, 0.72); border-color: #9e8458; }
-.shell[data-season="christmas"] .circle-btn.warm-ring .ico-grey { color: #d9c49a; }
+/* 홈 지도·미디어 원형 버튼 4개 모두 동일한 샴페인 골드 테두리·아이콘 톤으로 통일 */
+.shell[data-season="christmas"] .circle-btn.warm-ring,
+.shell[data-season="christmas"] .circle-btn.media-ring,
+.shell[data-season="christmas"] #home-play-btn,
+.shell[data-season="christmas"] #home-source-btn {
+  background: rgba(15, 22, 36, 0.80);
+  border-color: #c6a76c;
+  color: #e8d4aa;
+  box-shadow: 0 0 8px rgba(214, 180, 116, 0.22), inset 0 0 7px rgba(214, 180, 116, 0.12);
+}
+.shell[data-season="christmas"] .circle-btn.warm-ring .ico-grey,
+.shell[data-season="christmas"] .circle-btn.media-ring .ico-grey,
+.shell[data-season="christmas"] #home-source-btn .ico-grey { color: #e8d4aa; }
 .shell[data-season="christmas"] .circle-btn .ico-cut { stroke: #111826; }
 .shell[data-season="christmas"] .circle-btn .ico-cut-fill { fill: #111826; }
-.shell[data-season="christmas"] #home-source-btn { background: rgba(20, 29, 46, 0.76); border-color: #717d90; }
-.shell[data-season="christmas"] #home-source-btn .ico-grey { color: #dde5f2; }
-.shell[data-season="christmas"] #home-play-btn {
-  background: #d6b272;
-  background: -webkit-radial-gradient(35% 30%, circle, #f6e4bc 0%, #d8b370 58%, #a68244 100%);
-  background: radial-gradient(circle at 35% 30%, #f6e4bc 0%, #d8b370 58%, #a68244 100%);
-  border-color: #edd5a4; color: #151924;
-  box-shadow: 0 0 12px rgba(226, 189, 118, 0.42);
-}
-.shell[data-season="christmas"]:not(.in-detail) .circle-btn.holding {
-  background: rgba(226, 189, 118, 0.28); border-color: #f2d9a4; color: #fff;
-}
-.shell[data-season="christmas"] #home-play-btn.holding {
-  background: #f0d7a2; border-color: #fff2cf; color: #151924;
+.shell[data-season="christmas"]:not(.in-detail) .circle-btn.holding,
+.shell[data-season="christmas"] #home-play-btn.holding,
+.shell[data-season="christmas"] #home-source-btn.holding {
+  background: rgba(226, 189, 118, 0.26); border-color: #f4dca6; color: #fff;
 }
 .shell[data-season="christmas"] .pager-bar { background: rgba(165, 182, 208, 0.34); }
 .shell[data-season="christmas"] .pager-bar[aria-current="true"] {
@@ -3834,6 +3840,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     state.seasonTheme = theme;
     lastMediaCardKey = '';
     lastPhoneCardKey = '';
+    if (theme !== 'christmas') releaseXmasTileImages();
     if (theme !== 'christmas' && state.bgMode === 'frame') requestStockFrame(false);
     applyWallpaperPhoto();
     drawWallpaper();
@@ -5044,7 +5051,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!canvas) return;
     var tileId = state.homeThirdTile || 'phone';
     var cut = chamferCutPx();
-    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut + ':' + state.seasonTheme;
+    var xmas = state.seasonTheme === 'christmas';
+    var artIdx = xmas ? xmasArtIndexForTile(tileId, 3) : -1;
+    var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
+    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut + ':' + state.seasonTheme + (xmas ? ':' + artIdx + ':' + (xmasImg ? '1' : '0') : '');
     if (canvas.clientWidth > 0 && key === lastPhoneCardKey) return;
     var info = setupCanvas(canvas);
     if (!info) return;
@@ -5054,47 +5064,29 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.save();
     traceChamferTopLeft(ctx, w, h, cut);
     ctx.clip();
-    if (state.seasonTheme === 'christmas') {
-      var pg = ctx.createLinearGradient(0, 0, w, h);
-      pg.addColorStop(0, '#0b1426');
-      pg.addColorStop(0.55, '#111f38');
-      pg.addColorStop(1, '#08101f');
-      ctx.fillStyle = pg;
-      ctx.fillRect(0, 0, w, h);
-
-      // 시안 A: 우상단 샴페인 골드 사선 면 + 어두운 네이비 대각선 음영
-      var gf = ctx.createLinearGradient(w, 0, w * 0.22, h * 0.65);
-      gf.addColorStop(0, 'rgba(218, 184, 122, 0.42)');
-      gf.addColorStop(0.65, 'rgba(182, 150, 96, 0.16)');
-      gf.addColorStop(1, 'rgba(140, 114, 74, 0.02)');
-      ctx.fillStyle = gf;
-      ctx.beginPath();
-      ctx.moveTo(w * 0.24, 0); ctx.lineTo(w, 0);
-      ctx.lineTo(w, h * 0.44); ctx.lineTo(w * 0.24, h * 0.68);
-      ctx.closePath(); ctx.fill();
-
-      ctx.fillStyle = 'rgba(5, 11, 24, 0.56)';
-      ctx.beginPath();
-      ctx.moveTo(w * 0.24, h * 0.68); ctx.lineTo(w, h * 0.44);
-      ctx.lineTo(w, h); ctx.lineTo(0, h);
-      ctx.closePath(); ctx.fill();
-    } else {
-      ctx.fillStyle = '#151925';
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.fillStyle = 'rgba(200, 175, 140, 0.14)';
-      ctx.beginPath();
-      ctx.moveTo(w * 0.24, 0); ctx.lineTo(w, 0);
-      ctx.lineTo(w, h * 0.42); ctx.lineTo(w * 0.24, h * 0.68);
-      ctx.closePath(); ctx.fill();
+    if (xmas) {
+      drawChristmasTileArt(ctx, w, h, artIdx, xmasImg);
+      drawChristmasTopLeftIcon(ctx, w, h, cut, tileId);
+      ctx.restore();
+      strokeChamferTopLeft(ctx, w, h, cut);
+      return;
     }
+
+    ctx.fillStyle = '#151925';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = 'rgba(200, 175, 140, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.24, 0); ctx.lineTo(w, 0);
+    ctx.lineTo(w, h * 0.42); ctx.lineTo(w * 0.24, h * 0.68);
+    ctx.closePath(); ctx.fill();
 
     if (tileId === 'phone') {
       // Home card phone glyph from D-systemoverview_home_main.png: angular handset outline, ~82px at 1920.
       var size = Math.min(w, h) * 0.36, ox = w * 0.5 - size * 0.5, oy = h * 0.5 - size * 0.52;
       var pts = [[0, 0], [.36, 0], [.44, .34], [.32, .44], [.64, .78], [.75, .66], [1, .72], [1, 1], [.62, 1], [0, .38]];
       ctx.save();
-      ctx.strokeStyle = state.seasonTheme === 'christmas' ? '#f6f3ec' : '#eef1f4';
+      ctx.strokeStyle = '#eef1f4';
       ctx.lineWidth = Math.max(2.5, size * 0.075);
       ctx.lineJoin = 'miter';
       ctx.beginPath();
@@ -5102,9 +5094,6 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.closePath();
       ctx.stroke();
       ctx.restore();
-      if (state.seasonTheme === 'christmas') {
-        drawSparkle4(ctx, ox + size * 0.84, oy + size * 0.14, Math.max(8, size * 0.18), '#f6e1b4', 0.62);
-      }
     } else {
       var scale = Math.min(w * 0.46, h * 0.42, 82) / 70;
       ctx.save();
@@ -5113,12 +5102,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.lineWidth = 3.1;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = state.seasonTheme === 'christmas' ? '#f6f3ec' : '#eef1f4';
+      ctx.strokeStyle = '#eef1f4';
       drawTileIcon(ctx, tileId);
       ctx.restore();
-      if (state.seasonTheme === 'christmas') {
-        drawSparkle4(ctx, w * 0.72, h * 0.34, Math.max(8, Math.min(w, h) * 0.065), '#f6e1b4', 0.58);
-      }
     }
     ctx.restore();
     strokeChamferTopLeft(ctx, w, h, cut);
@@ -5307,106 +5293,187 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   }
 
-  var TILE_XMAS_COLS = [
-    { base: '#0e281f', c0: '#227251', c1: '#134c38' },  // 0: 에메랄드 파인
-    { base: '#38131a', c0: '#982c37', c1: '#611b25' },  // 1: 크랜베리 버건디
-    { base: '#101d32', c0: '#284a78', c1: '#182f4f' },  // 2: 미드나잇 네이비
-    { base: '#3d2f1a', c0: '#d4b06a', c1: '#9c7c42' },  // 3: 샴페인 골드
-    { base: '#21364c', c0: '#84acd0', c1: '#4f769a' },  // 4: 프로스트 아이스 블루
-    { base: '#2f1628', c0: '#78325a', c1: '#4a1e39' }   // 5: 윈터 플럼
-  ];
-  function drawChristmasTileArt(ctx, w, h, col) {
-    var pal = TILE_XMAS_COLS[col % TILE_XMAS_COLS.length];
-    var bg = ctx.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, pal.base);
-    bg.addColorStop(1, '#0e141f');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    var facets = TILE_FACETS[col % TILE_FACETS.length];
-    var pair = [pal.c0, pal.c1];
-    for (var i = 0; i < facets.length; i++) {
-      var f = facets[i];
-      var colHex = pair[i % 2];
-      var g = ctx.createLinearGradient(f[2] * w, f[3] * h, f[4] * w, f[5] * h);
-      g.addColorStop(0, hexRgba(colHex, Math.min(0.76, f[1] + 0.16)));
-      g.addColorStop(1, hexRgba(colHex, 0.06));
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(f[6] * w, f[7] * h);
-      for (var j = 8; j < f.length; j += 2) ctx.lineTo(f[j] * w, f[j + 1] * h);
-      ctx.closePath();
-      ctx.fill();
+  /* 크리스마스 사진형 타일 이미지(assets/xmas/tile-0..8.jpg, 자체 생성 오리지널 아트).
+     앱 id 별로 다른 이미지를 매핑해 1·2페이지와 홈 3번 카드가 서로 겹치지 않게 표시하며,
+     실제 그릴 때 필요한 이미지만 지연 로드하고 테마를 끄면 메모리를 즉시 놓는다. */
+  var XMAS_TILE_COUNT = 9;
+  var XMAS_TILE_ART = {
+    aa: 0,           // 트리
+    navi: 1,         // 눈길 소나무
+    search: 2,       // 골드 오너먼트
+    phone: 3,        // 별빛 루돌프
+    projection: 4,   // 선물 상자
+    settings: 5,     // 겨울 리스
+    dvrs: 6,         // 스노우볼 (홈 3번 카드 빌트인 캠)
+    ccnctheme: 7,    // 눈 속 오두막
+    nemesis: 8,      // 겨울 현수교
+    mydrive: 1,
+    youtube: 4,
+    streaming: 2,
+    voicememo: 7,
+    dmb: 0, climate: 5, weather: 6, theme: 3, rearcare: 8,
+    usbvideo: 4, hev: 1, connect: 2, hmgapi: 7, media: 5, alerts: 3, mods: 8
+  };
+  var xmasTileImgs = {};
+  function xmasArtIndexForTile(tileId, fallbackIdx) {
+    if (tileId && XMAS_TILE_ART[tileId] !== undefined) return XMAS_TILE_ART[tileId] % XMAS_TILE_COUNT;
+    return (fallbackIdx || 0) % XMAS_TILE_COUNT;
+  }
+  function releaseXmasTileImages() {
+    for (var k in xmasTileImgs) {
+      if (!Object.prototype.hasOwnProperty.call(xmasTileImgs, k)) continue;
+      var img = xmasTileImgs[k];
+      if (img) {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+      }
     }
-
-    // 타일마다 은은한 별빛·눈발 입자 + 아이콘 주변 눈꽃·별 포인트
-    var specks = [
-      [0.20, 0.14, 1.3], [0.76, 0.19, 1.5], [0.46, 0.25, 1.1],
-      [0.16, 0.66, 1.2], [0.84, 0.72, 1.4], [0.34, 0.80, 1.0]
-    ];
-    for (var si = 0; si < specks.length; si++) {
-      var sp = specks[si];
-      var ox = ((sp[0] + col * 0.07) % 0.84) + 0.08;
-      var oy = ((sp[1] + col * 0.05) % 0.80) + 0.08;
-      ctx.fillStyle = (si % 2 === 0) ? 'rgba(255, 242, 210, 0.42)' : 'rgba(226, 240, 255, 0.40)';
-      ctx.beginPath();
-      ctx.arc(w * ox, h * oy, sp[2], 0, Math.PI * 2);
-      ctx.fill();
+    xmasTileImgs = {};
+  }
+  function getXmasTileImg(artIdx) {
+    var idx = ((artIdx || 0) % XMAS_TILE_COUNT + XMAS_TILE_COUNT) % XMAS_TILE_COUNT;
+    var img = xmasTileImgs[idx];
+    if (!img) {
+      img = new Image();
+      (function (loadedIdx) {
+        img.onload = function () {
+          if (state.seasonTheme !== 'christmas') return;
+          var list = document.querySelectorAll('.apps-view canvas');
+          for (var j = 0; j < list.length; j++) {
+            var c = list[j];
+            var tid = c.getAttribute('data-tile-id');
+            var col = parseInt(c.getAttribute('data-col'), 10) || 0;
+            if (xmasArtIndexForTile(tid, col) !== loadedIdx) continue;
+            if (c.clientWidth > 0 && c.clientHeight > 0) paintTileCanvas(c);
+            else c.removeAttribute('data-painted-size');
+          }
+          var thirdId = state.homeThirdTile || 'phone';
+          if (xmasArtIndexForTile(thirdId, 3) === loadedIdx) {
+            lastPhoneCardKey = '';
+            drawPhoneCardCanvas();
+          }
+        };
+      })(idx);
+      img.src = 'xmas/tile-' + idx + '.jpg';
+      xmasTileImgs[idx] = img;
     }
-    var flakeR = Math.min(w, h) * 0.085;
-    if (col % 2 === 0) {
-      drawSnowflake(ctx, w * 0.72, h * 0.34, flakeR, 'rgba(232, 244, 255, 0.36)', 1.15);
-      drawSparkle4(ctx, w * 0.28, h * 0.64, flakeR * 0.58, '#f5e1b6', 0.32);
+    return (img && img.complete && img.naturalWidth > 0) ? img : null;
+  }
+  function drawChristmasTopLeftIcon(ctx, w, h, cut, tileId) {
+    // 공식 기아 ccNC 디스플레이 테마 스타일: 사진이 중앙을 채우고 작은 흰 선 아이콘을 좌측 상단에 배치
+    var iconBox = Math.min(w * 0.24, h * 0.22, 46);
+    var scale = iconBox / 70;
+    var ix = Math.max(12, Math.round(cut * 0.62));
+    var iy = Math.max(10, Math.round(cut * 0.44));
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.scale(scale, scale);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4.8;
+    ctx.strokeStyle = 'rgba(5, 10, 20, 0.56)';
+    drawTileIcon(ctx, tileId);
+    ctx.lineWidth = 2.9;
+    ctx.strokeStyle = '#f8fafc';
+    drawTileIcon(ctx, tileId);
+    ctx.restore();
+  }
+  function drawChristmasTileArt(ctx, w, h, artIdx, img) {
+    if (img) {
+      var iw = img.naturalWidth, ih = img.naturalHeight;
+      var targetRatio = w / h, srcRatio = iw / ih;
+      var sx = 0, sy = 0, sw = iw, sh = ih;
+      if (srcRatio > targetRatio) {
+        sw = ih * targetRatio;
+        sx = (iw - sw) * 0.5;
+      } else {
+        sh = iw / targetRatio;
+        sy = (ih - sh) * 0.5;
+      }
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
     } else {
-      drawSparkle4(ctx, w * 0.72, h * 0.35, flakeR * 0.72, '#f5e1b6', 0.40);
-      drawSnowflake(ctx, w * 0.29, h * 0.64, flakeR * 0.82, 'rgba(232, 244, 255, 0.30)', 1.05);
+      // 이미지 디코딩 직전에도 빈 칸 없이 미드나잇 네이비·골드 빛줄기 예비 배경 표시
+      var bg = ctx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, '#091426');
+      bg.addColorStop(0.55, '#11223d');
+      bg.addColorStop(1, '#111826');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      var streak = ctx.createLinearGradient(0, h * 0.28, w, h * 0.04);
+      streak.addColorStop(0, 'rgba(232, 198, 130, 0.06)');
+      streak.addColorStop(0.5, 'rgba(244, 214, 146, 0.28)');
+      streak.addColorStop(1, 'rgba(232, 198, 130, 0.14)');
+      ctx.fillStyle = streak;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.22); ctx.lineTo(w, h * 0.02);
+      ctx.lineTo(w, h * 0.14); ctx.lineTo(0, h * 0.34);
+      ctx.closePath(); ctx.fill();
     }
 
-    var shade = ctx.createLinearGradient(0, h * .62, 0, h);
-    shade.addColorStop(0, 'rgba(19,24,36,0)');
-    shade.addColorStop(1, 'rgba(19,24,36,.68)');
+    // 좌상단 작은 아이콘이 어떤 사진 위에서도 또렷하도록 은은한 어둠 비네팅
+    var topVig = ctx.createRadialGradient(w * 0.18, h * 0.14, 0, w * 0.18, h * 0.14, Math.max(w * 0.42, h * 0.32));
+    topVig.addColorStop(0, 'rgba(5, 11, 22, 0.52)');
+    topVig.addColorStop(1, 'rgba(5, 11, 22, 0)');
+    ctx.fillStyle = topVig;
+    ctx.fillRect(0, 0, w, h * 0.45);
+
+    // 65% 가로 구분선 위쪽이 자연스럽게 가라앉도록 은은한 하단 페이드
+    var shade = ctx.createLinearGradient(0, h * 0.78, 0, h);
+    shade.addColorStop(0, 'rgba(17, 24, 38, 0)');
+    shade.addColorStop(1, 'rgba(17, 24, 38, 0.62)');
     ctx.fillStyle = shade;
-    ctx.fillRect(0, h * .62, w, h * .38);
+    ctx.fillRect(0, h * 0.78, w, h * 0.22);
+  }
+
+  function tilePaintSig(c, w, h) {
+    var colIdx = parseInt(c.getAttribute('data-col'), 10) || 0;
+    var tid = c.getAttribute('data-tile-id');
+    var ready = '';
+    if (state.seasonTheme === 'christmas') {
+      var artIdx = xmasArtIndexForTile(tid, colIdx);
+      ready = ':' + artIdx + (getXmasTileImg(artIdx) ? ':1' : ':0');
+    }
+    return Math.round(w) + 'x' + Math.round(h) + state.graphicStyle + ':' + state.seasonTheme + ready;
   }
 
   function paintTileCanvas(c) {
     {
       var info = setupCanvas(c);
       if (!info) return;
-      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme);
+      var colIdx = parseInt(c.getAttribute('data-col'), 10) || 0;
+      var tileId = c.getAttribute('data-tile-id');
+      var xmas = state.seasonTheme === 'christmas';
+      var artIdx = xmas ? xmasArtIndexForTile(tileId, colIdx) : -1;
+      var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
+      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme + (xmas ? ':' + artIdx + (xmasImg ? ':1' : ':0') : ''));
       var ctx = info.ctx, w = info.w, h = info.h;
       var cut = chamferCutPx();
       ctx.clearRect(0, 0, w, h);
       ctx.save();
       traceChamferTopLeft(ctx, w, h, cut);
       ctx.clip();
-      var colIdx = parseInt(c.getAttribute('data-col'), 10) || 0;
-      if (state.seasonTheme === 'christmas') {
-        drawChristmasTileArt(ctx, w, h, colIdx);
+      if (xmas) {
+        drawChristmasTileArt(ctx, w, h, artIdx, xmasImg);
+        drawChristmasTopLeftIcon(ctx, w, h, cut, tileId);
       } else {
         // 기아 ccNC 전체 메뉴(실차 사진 2026-12-03): 어두운 바탕 위에 비스듬한 색 면. 한 줄 6칸이 한 그림처럼 이어진다.
         ctx.fillStyle = '#25211f';
         ctx.fillRect(0, 0, w, h);
         drawTileFacets(ctx, w, h, colIdx);
-      }
 
-      // 아이콘: 순정처럼 칸 너비의 약 1/3(예전 약 1/4). 굵기는 그대로 보이게 단위 굵기를 줄인다.
-      var size = Math.min(w * 0.60, h * 0.54, 112) / 70;
-      ctx.save();
-      ctx.translate((w - size * 70) / 2, (h - size * 70) / 2 - h * 0.03);
-      ctx.scale(size, size);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      if (state.seasonTheme === 'christmas') {
-        // Mali GPU 에서 shadowBlur 대신 가벼운 어두운 테두리 1회로 밝은 골드·아이스 타일 대비 확보
-        ctx.lineWidth = 4.6;
-        ctx.strokeStyle = 'rgba(6, 10, 18, 0.38)';
-        drawTileIcon(ctx, c.getAttribute('data-tile-id'));
+        // 아이콘: 순정처럼 칸 너비의 약 1/3(예전 약 1/4). 굵기는 그대로 보이게 단위 굵기를 줄인다.
+        var size = Math.min(w * 0.60, h * 0.54, 112) / 70;
+        ctx.save();
+        ctx.translate((w - size * 70) / 2, (h - size * 70) / 2 - h * 0.03);
+        ctx.scale(size, size);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#f3f8ff';
+        drawTileIcon(ctx, tileId);
+        ctx.restore();
       }
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#f3f8ff';
-      drawTileIcon(ctx, c.getAttribute('data-tile-id'));
-      ctx.restore();
       // 숨긴 타일 어둠 덮개도 좌상단 잘린 5각형 안에서 직접 칠한다(직사각 .tile-shade 제거)
       var tileArticle = c.parentNode && c.parentNode.parentNode;
       if (tileArticle && tileArticle.classList && tileArticle.classList.contains('tile-hidden')) {
@@ -5420,10 +5487,15 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function appsCanvasesNeedPaint(container) {
     var rootEl = container || appsPanelFor(state.page) || document.getElementById('view-apps');
-    var first = rootEl && rootEl.querySelector('canvas');
-    if (!first) return true;
-    if (!(first.clientWidth > 0 && first.clientHeight > 0)) return false;
-    return first.getAttribute('data-painted-size') !== Math.round(first.clientWidth) + 'x' + Math.round(first.clientHeight) + state.graphicStyle + ':' + state.seasonTheme;
+    if (!rootEl) return true;
+    var canvases = rootEl.querySelectorAll('canvas');
+    if (!canvases.length) return true;
+    for (var i = 0; i < canvases.length; i++) {
+      var c = canvases[i];
+      if (!(c.clientWidth > 0 && c.clientHeight > 0)) continue;
+      if (c.getAttribute('data-painted-size') !== tilePaintSig(c, c.clientWidth, c.clientHeight)) return true;
+    }
+    return false;
   }
 
   /* ====== Build & Render Views ====== */
@@ -9639,7 +9711,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       panel.innerHTML = '<p class="sl-desc">ccNC 테마의 화면과 동작을 설정합니다.</p>' +
         '<button type="button" class="detail-settings-row" data-local="toggle-christmas" role="switch" aria-checked="' +
         (state.seasonTheme === 'christmas') + '" data-switch-desc="' +
-        '겨울 밤 네이비·골드 배경과 크리스마스 메뉴 타일을 적용합니다.">' +
+        '겨울 밤 네이비·골드 홈과 사진형 크리스마스 타일을 적용합니다.">' +
         '<span>크리스마스 테마</span><output>' + (state.seasonTheme === 'christmas' ? '켜짐' : '꺼짐') + '</output></button>' +
         '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>홈 배경</span><output>' +
         (BG_LABELS[state.bgMode] || BG_LABELS.dark) + (state.seasonTheme === 'christmas' ? ' (크리스마스 우선)' : '') + '</output></button>' +
@@ -9884,10 +9956,16 @@ button.detail-settings-row.switch-row .stock-row-note {
           ctx.lineWidth = 1.2;
           ctx.strokeRect(cx0, cy0, cw0, ch0);
         }
-        ctx.fillStyle = '#e2bf7a';
-        ctx.beginPath();
-        ctx.arc(rx + rw * 0.72, cy0 + ch0 * 0.78, Math.max(3, rw * 0.028), 0, Math.PI * 2);
-        ctx.fill();
+        // 통일된 샴페인 골드 원형 버튼 4개 미니어처
+        var br0 = Math.max(2.6, rw * 0.025);
+        var bxs = [0.35, 0.43, 0.67, 0.745];
+        ctx.strokeStyle = '#c6a76c';
+        ctx.lineWidth = 1.2;
+        for (var bi = 0; bi < bxs.length; bi++) {
+          ctx.beginPath();
+          ctx.arc(rx + rw * bxs[bi], cy0 + ch0 * 0.78, br0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.strokeStyle = '#a88f60';
         ctx.lineWidth = 2;
         ctx.strokeRect(rx, ry, rw, rh);
@@ -13802,6 +13880,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     shell.setAttribute('data-bg', state.bgMode);
     shell.setAttribute('data-style', state.graphicStyle);
     shell.setAttribute('data-season', state.seasonTheme);
+    if (state.seasonTheme !== 'christmas') releaseXmasTileImages();
     drawWallpaper();
     showPage(pageName);
     if (opts && opts.qcOpen) {

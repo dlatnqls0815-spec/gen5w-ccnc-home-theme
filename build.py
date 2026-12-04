@@ -73,6 +73,12 @@ def build(sdk, jdk, output):
             apk.write(ROOT / "assets" / "radio_logos.tsv", "assets/radio_logos.tsv")
             for icon in sorted((ROOT / "assets" / "icons").glob("*.png")):
                 apk.write(icon, "assets/icons/" + icon.name)
+            xmas_dir = ROOT / "assets" / "xmas"
+            for i in range(9):
+                art = xmas_dir / f"tile-{i}.jpg"
+                if not art.is_file():
+                    raise FileNotFoundError(f"Missing Christmas tile asset: {art}")
+                apk.write(art, "assets/xmas/" + art.name)
         aligned = stage / "aligned.apk"
         run(zipalign, "-f", "4", unsigned, aligned)
         stage_key = stage / "k8-home.p12"

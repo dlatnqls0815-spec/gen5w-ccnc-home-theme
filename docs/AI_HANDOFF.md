@@ -1,6 +1,6 @@
 # K8 Gen5W 홈
 
-## 0.5.0-test134: 홈 지도 카드 속도를 CAN 차속(계기판과 같은 값)으로, 0.25초마다 (2026-12-05, 미설치·미커밋, test133 위에 쌓음)
+## 0.5.0-test134: 홈 지도 카드 속도를 CAN 차속(계기판과 같은 값)으로, 0.25초마다 (2026-12-05, 미설치·커밋, test133 위에 쌓음)
 - 사용자 보고: 홈 지도 속도가 GPS 같은 값이라 느리고 부정확 → CAN 속도로.
 - **원인(12-03 실차 주행 로그 `car-test114-live.txt` 분석)**: test121 부터 쓰던 `VehicleInfoManager.getVehicleSpeed()`(마이컴 `SYS_SPEED_M`)는
   계기판 표시 속도의 약 0.94배(늘 4~7km/h 낮음, 예: 계기판 104.5 → 100, 20.5 → 16)이고 바뀔 때만 와서(중간값 0.8초, 최대 4.8초 늦음) 거기에 1초 읽기까지 더해졌다.
@@ -11,6 +11,23 @@
 - **검증**: `build.py`(versionCode 195) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB sha256 `378650d77861560c19f3996b6e08c5c4d135aecbb0cdcb07fe2acfecf7401db4`.
   실차 로그 대입: round(원시/2) − 내비 VehicleSpeed(0.6초 안 짝 330개) = 0: 168, ±1: 159, −2: 3(따로 읽은 시각 차이). 에뮬레이터는 순정 라이브러리·지도가 없어 속도 칸이 안 돌고 설치·실행·오류 0 만 확인.
 - **차에서 볼 것**: 주행 중 홈 지도 카드 왼쪽 위 숫자가 계기판과 같은지·바로 따라오는지, `logcat -s K8VehicleSpeed` 에 `source can`, `can speed scale 2`. 정차 시 0.
+- **함께 반영한 크리스마스 테마 3차 보완(클로드 최종 검수 승인)**:
+  - 전체 메뉴 `.legacy .app-tile-art/caption`을 기본·크리스마스 테마 모두 홈 카드·PC 원본과 동일한 **65%/35%**로 통일(예전 `.legacy 73%` 불일치 해소). 크리스마스 테마는 얇은 골드 가로 구분선(`border-top: 1px solid rgba(218,190,136,0.24)`) + 상단 정렬(`padding-top: 18px`/`1.4vw`) 적용.
+  - 홈 오른쪽 3번 카드(`drawPhoneCardCanvas`)도 `drawChristmasTileArt` + `drawChristmasTopLeftIcon` 공유 함수로 사진형 + 좌상단 작은 아이콘 적용(`img.onload` 자동 재렌더 포함).
+  - 자체 AI 생성 오리지널 아트 3장 추가(`assets/xmas/tile-6.jpg` 스노우볼·`tile-7.jpg` 눈 속 오두막·`tile-8.jpg` 겨울 현수교, 총 9장 각 300×400 non-progressive JPEG 262KB, `build.py` 9장 필수 검증) + 앱 id 기준 온디맨드 로드(`XMAS_TILE_ART`). 나머지 4종(`mydrive`·`youtube`·`streaming`·`voicememo`)은 이미지 생성 한도 `429` 해제 후 추가 교체 가능.
+  - 통합 빌드(CAN 차속 + 크리스마스 3차 + 전체 메뉴 65/35 통일): `private/nemesis/k8home-0.5.0-test134.apk`(versionCode 195) + `K8-ccNC-Home-NEMESIS-0.5.0-test134-USB.zip` sha256 `64eee3da9bbb7119b8720e42dc4a8e271fe052e6ccd158806c0f1c7367aec686`, `c30_check` 0곳, `bar_guard` 36화면 일치, 에뮬레이터 `private/emu/test134-xmas/`·`private/emu/test134-default/` 실측 `65%/35%`, 페이지 오류 0.
+
+## 0.5.0-test133: 크리스마스 테마 홈 원형 버튼 4개 테두리 통일 + 사진형 전체 메뉴 6타일·좌상단 아이콘 (2026-12-05, 미설치·커밋, 클로드 검수 승인)
+- 요청: 홈 미디어 버튼 테두리를 옆 버튼들과 동일하게 통일 + 전체 메뉴 타일을 기아 공식 ccNC 디스플레이 테마 레이아웃(사진형 배경 + 좌상단 작은 아이콘) 참고로 개편.
+- **구현**:
+  - `assets/xmas/tile-0.jpg`~`tile-5.jpg` (신규, 자체 AI 생성 오리지널 일러스트 6종, 각 300×432, 총 186KB, non-progressive JPEG — 순정 이미지 미사용): 시안 A(미드나잇 네이비 & 샴페인 골드) 톤의 크리스마스 아트 6종(트리·눈길 소나무·골드 오너먼트·별빛 루돌프·선물 상자·겨울 리스). `build.py` 가 6장 존재를 검증하고 APK `assets/xmas/` 에 포함.
+  - `assets/index.html`:
+    - 홈 원형 버튼 4개(`.circle-btn.warm-ring`, `.circle-btn.media-ring`, `#home-play-btn`, `#home-source-btn`): 모두 동일한 샴페인 골드 테두리(`#c6a76c`)·미드나잇 바탕(`rgba(15,22,36,0.80)`)·아이보리 골드 아이콘(`#e8d4aa`)으로 통일, 테마 설정 우측 미리보기에도 반영.
+    - 전체 메뉴 사진형 타일(`ensureXmasTileImages`/`releaseXmasTileImages`/`drawChristmasTileArt`/`paintTileCanvas`): 크리스마스 테마를 켤 때만 6장 지연 로드, 끄면 `src=''` 및 배열 비움으로 메모리 해제. 칸 자리(`data-col % 6`) 기준으로 `cover` 비율 그림 + 좌상단 비네팅 + 하단 `#0f1624` 페이드로 `.app-tile-caption`(어두운 네이비 → 우하단 은은한 샴페인 골드 `#352d20`)과 자연스럽게 연결. 작은 흰 선 아이콘(`drawTileIcon`)을 좌상단 모서리에 동적 2패스로 그려 타일 재배치·2~3페이지 전환에서도 각 앱의 실제 아이콘과 이름이 정확히 표시됨. `tilePaintSig`/`appsCanvasesNeedPaint` 가 모든 캔버스의 이미지 로드 여부(`:0`/`:1`)까지 추적.
+- **검증**:
+  - `c30_check` 0곳, `legacy_clamp --check` 0곳, `bar_guard` 36개 화면 일치.
+  - Android 4.4 에뮬레이터(`private/emu/test133-xmas/`): 테마 설정 ON·미리보기, 홈 대기·실차 샘플 재생(4개 버튼 모두 `rgb(198,167,108)` 일치 확인), 전체 메뉴 1·2페이지(6장 모두 `:1` 로드 확인), 대기 화면, 설정 상세 격리, 숨긴 타일 글자색(`rgb(107,107,107)`), 재실행 유지, OFF 원복, 페이지 오류 0건 확인.
+  - 빌드: `private/nemesis/k8home-0.5.0-test133.apk`(versionCode 194) + `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test133-USB.zip` sha256 `e709735f80a8ee13e8c5a08a2da2c4d813a5edb4bf31d6e729659b3d86b38816`.
 
 ## 0.5.0-test132: 하단바 주야간 자동 전환이 안 되던 원인 — 지금 상태를 읽는 길이 없었음 (2026-12-05, 미설치·미커밋, test131 크리스마스 위에 쌓음)
 - 사용자 보고: test119 에서 넣은 하단바 주야간 자동 전환이 안 됨.
