@@ -85,11 +85,11 @@ public class HomeActivity extends Activity {
     private MapMotionView mapMotion;
     private VehicleSpeed vehicleSpeed;
     private boolean speedPending;
-    /** 홈이 앞에 있고 지도 카드가 보일 때만 1초마다 차속을 읽는다(바인더 호출은 전용 스레드). */
+    /** 홈이 앞에 있고 지도 카드가 보일 때만 0.25초마다 차속을 읽는다(순정 내비와 같은 간격, 바인더 호출은 전용 스레드·겹치지 않게). */
     private final Runnable speedTick = new Runnable() {
         @Override public void run() {
             if (!activityResumed || isDestroyed()) return;
-            uiHandler.postDelayed(this, 1000);
+            uiHandler.postDelayed(this, 250);   // 2026-12-05: 1초 → 0.25초(계기판과 같이 바로 바뀌게)
             if (speedPending || mapMotion == null || mapSlot.getVisibility() != View.VISIBLE || mapSlot.getAlpha() <= 0f) return;
             speedPending = true;
             VehicleSpeed.worker().post(new Runnable() {

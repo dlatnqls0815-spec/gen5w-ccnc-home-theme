@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test134: 홈 지도 카드 속도를 CAN 차속(계기판과 같은 값)으로, 0.25초마다 (2026-12-05, 미설치·미커밋, test133 위에 쌓음)
+- 사용자 보고: 홈 지도 속도가 GPS 같은 값이라 느리고 부정확 → CAN 속도로.
+- **원인(12-03 실차 주행 로그 `car-test114-live.txt` 분석)**: test121 부터 쓰던 `VehicleInfoManager.getVehicleSpeed()`(마이컴 `SYS_SPEED_M`)는
+  계기판 표시 속도의 약 0.94배(늘 4~7km/h 낮음, 예: 계기판 104.5 → 100, 20.5 → 16)이고 바뀔 때만 와서(중간값 0.8초, 최대 4.8초 늦음) 거기에 1초 읽기까지 더해졌다.
+  순정 내비가 0.25초마다 읽는 `com.hkmc.bcm.BCMManager.getSpeed_KMHUnit()`(로그 태그 `BCMCanManager`)은 783건 모두 내비 `ClusterSpeed`(계기판 속도)의 **정확히 2배**(0.5km/h 단위 원시값).
+- **수정**:
+  - `VehicleSpeed`: 1순위 CAN `getSpeed_KMHUnit()/2` 반올림(내비 `VehicleSpeed` 와 같은 계산), 2순위 마이컴, 3순위 TMU. 나눗수 2 는 주행 중(원시 60 이상) 마이컴 값과 한 번 비교해 확인(원시/마이컴 > 1.5 → 2, 아니면 1), 로그 `can speed scale N (raw …, micom …)`. 첫 값 로그 `vehicle speed source can = N`.
+  - `HomeActivity.speedTick`: 1초 → 0.25초(홈이 앞이고 지도 카드가 보일 때만, 겹치지 않게 그대로). `MapMotionView` 는 값이 같으면 다시 그리지 않음(그대로).
+- **검증**: `build.py`(versionCode 195) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB sha256 `378650d77861560c19f3996b6e08c5c4d135aecbb0cdcb07fe2acfecf7401db4`.
+  실차 로그 대입: round(원시/2) − 내비 VehicleSpeed(0.6초 안 짝 330개) = 0: 168, ±1: 159, −2: 3(따로 읽은 시각 차이). 에뮬레이터는 순정 라이브러리·지도가 없어 속도 칸이 안 돌고 설치·실행·오류 0 만 확인.
+- **차에서 볼 것**: 주행 중 홈 지도 카드 왼쪽 위 숫자가 계기판과 같은지·바로 따라오는지, `logcat -s K8VehicleSpeed` 에 `source can`, `can speed scale 2`. 정차 시 0.
+
 ## 0.5.0-test132: 하단바 주야간 자동 전환이 안 되던 원인 — 지금 상태를 읽는 길이 없었음 (2026-12-05, 미설치·미커밋, test131 크리스마스 위에 쌓음)
 - 사용자 보고: test119 에서 넣은 하단바 주야간 자동 전환이 안 됨.
 - **원인**: 주야간을 순정 내비 `DAYNIGHT_CHANGED` 방송 하나로만 알았는데, 이 방송은 **바뀌는 순간에만** 온다. 테마는 마지막 값을 prefs(`navi_state`)에 두고 썼다.
@@ -74,7 +86,7 @@
   - `list`: 녹화 목록.
   - Chrome 30 WebView 는 `Page.addScriptToEvaluateOnLoad` 를 받아 놓고 실행하지 않음(확인) → "붙이는" 방식.
 - `tools/car_visit.ps1 -Record 300`: 차 방문 끝에 5분 녹화(`visit-<시각>.json`). 녹화 동안 차에서 음악·내비·USB 를 평소처럼 쓰면 같이 담김.
-- 시험 장면 `private/replay/sample-car-1204.json`: PC 기록으로 만든 것(실차 녹화 아님) — 18:44 실차 캡처에서 자른 지도 사진·표지, BT 박효신, 사운드 모드 서라운드, 야간, 현재 위치 주소, 기온. 에뮬레이터 재생 확인(`private/emu/replay-home.png`).
+- 시험 장면 `private/replay/sample-car-1204.json`: PC 기록으로 만든 것(실차 녹화 아님) — 18:44 실차 캡처에서 자른 지도 사진·표지(디지털 액자 사진은 2026-12-05 부터 만든 풍경 그림 — 예전엔 홈 화면 캡처 통째라 대기 화면이 홈 위에 시계가 겹친 것처럼 보였음), BT 박효신, 사운드 모드 서라운드, 야간, 현재 위치 주소, 기온. 에뮬레이터 재생 확인(`private/emu/replay-home.png`).
 - test129(Java): `onPageFinished` 의 상태 묶음을 `pushAllToPage()` 로 빼고 `k8-resync` 동작 추가(+ 지도 사진 다시 찍기). 읽기만. 빌드 `K8-ccNC-Home-NEMESIS-0.5.0-test129-USB.zip`(versionCode 190) sha256 `9d5a2795…8ee067`, `c30_check` 0곳, `bar_guard` 36화면 같음. test127·128 수정 포함. 녹화의 "처음 상태 한 번에 받기"는 차에 test129 이상이 있어야 함(아니면 녹화 중 바뀌는 값만).
 - 한계: 내비 위 하단바·재생 팝업·분할 칸(다른 WebView)은 아직 녹화 안 함, 차 속도(자바 그림)는 지도 사진에 찍힌 값만.
 - 에뮬레이터 Java 의 `systemSettingsChanged` 한글이 깨져 오는 것은 에뮬레이터 쪽 문제(CDP 한글은 정상).

@@ -121,6 +121,8 @@ const SCREENS = [
   }
   const errs = await evaluate('window.__emuErr||[]');
   report.push('페이지 오류: ' + (errs.length ? errs.join(' / ') : '없음'));
+  // 마지막 화면(대기 화면 등)에 그대로 두면 창으로 열었을 때 첫 화면이 그 화면이라 홈이 깨진 것처럼 보인다(2026-12-05): 홈으로 돌려 둔다.
+  await evaluate('(function(){try{var d=document.getElementById("qc-drawer");if(d)d.hidden=true;if(window.__k8playCall)__k8playCall("openHome",[]);else K8Home.openHome()}catch(e){}return 1})()');   // k8_replay 재생 중엔 밖에서 부른 K8Home 이 막힌다
   fs.writeFileSync(path.join(out, '00-report.txt'), report.join('\n') + '\n', 'utf8');
   console.log(report.join('\n'));
   console.log('사진: ' + out);

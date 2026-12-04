@@ -12,7 +12,7 @@ import android.view.View;
  * 홈 지도 카드 왼쪽 위 현재 속도(기아 ccNC 실차 사진 2026-12-03 "127": 단위 없이 굵은 흰 숫자).
  * 사진 실측(지도 칸 높이 h 기준): 숫자 높이 0.10h, 왼쪽 0.07h, 위 0.084h.
  * 순정 지도(TextureView) 위에 같은 칸으로 얹고 터치는 받지 않는다(아래 지도 카드로 그대로).
- * 값은 HomeActivity 가 차량 차속(VehicleSpeed, 계기판과 같은 값)을 1초마다 읽어 준다. 같으면 다시 그리지 않는다.
+ * 값은 HomeActivity 가 CAN 차속(VehicleSpeed, 계기판과 같은 값)을 0.25초마다 읽어 준다. 같으면 다시 그리지 않는다.
  */
 final class MapMotionView extends View {
     private final Paint speedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
