@@ -140,8 +140,17 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .shell.standby-frame .wallpaper { opacity: 1; }
 .shell.standby-frame .wallpaper canvas { display: none; }
 .shell.standby-frame .wallpaper-photo { display: block; }
-/* Detail pages use pure dark ccNC header/background like official manual */
-.shell.in-detail .wallpaper { opacity: 0 !important; }
+/* Detail pages use pure dark ccNC header/background only in default dark mode (or native navi);
+   custom backgrounds (5W blue / digital frame photo / Christmas theme) extend across every screen inside the theme. */
+.shell.in-detail[data-bg="dark"][data-season="none"] .wallpaper,
+.shell.in-navi .wallpaper { opacity: 0 !important; }
+.wallpaper::after {
+  content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  background: transparent; pointer-events: none; z-index: 2;
+}
+.shell.in-detail:not(.in-navi)[data-bg="blue"] .wallpaper::after { background: rgba(6, 10, 18, 0.48); }
+.shell.in-detail:not(.in-navi)[data-bg="frame"] .wallpaper::after { background: rgba(6, 10, 18, 0.42); }
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .wallpaper::after { background: rgba(4, 9, 20, 0.30); }
 
 /* Top Bar */
 .top {
@@ -2814,10 +2823,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .cc-hub-np-open { position: absolute; right: 24px; top: 234px; font-size: 21px; color: #2fae9c; font-weight: 500; pointer-events: none; }
 .cc-hub-np-bar { position: absolute; left: 22px; right: 22px; top: 292px; height: 4px; background: #33373d; border-radius: 2px; overflow: hidden; }
 .cc-hub-np-bar span { position: absolute; left: 0; top: 0; bottom: 0; background: #d0662e; }
-.cc-hub-np-ctrl { position: absolute; top: 324px; width: 108px; height: 96px; border: 0; border-radius: 14px; background: rgba(255,255,255,.06); color: #f0f2f4; padding: 0; cursor: pointer; }
-.cc-hub-np-ctrl:active { background: rgba(47, 174, 156, .28); }
-.cc-hub-np-ctrl svg { display: block; width: 38px; height: 48px; margin: 24px auto 0; }
-.cc-hub-np-time { position: absolute; right: 24px; top: 356px; font-size: 22px; color: #9ea4ac; text-align: right; white-space: nowrap; pointer-events: none; }
+.ccnc-canvas .cc-hub-np-ctrl { position: absolute; top: 325px; width: 112px; height: 92px; margin: 0; border: 0; border-radius: 14px; background: rgba(255,255,255,.06); color: #f0f2f4; padding: 0; text-align: center; line-height: 92px; font-size: 0; cursor: pointer; }
+.ccnc-canvas .cc-hub-np-ctrl:active { background: rgba(47, 174, 156, .28); }
+.ccnc-canvas .cc-hub-np-ctrl svg { display: inline-block; vertical-align: middle; width: 38px; height: 48px; margin: 0; }
+.cc-hub-np-time { position: absolute; right: 24px; top: 357px; font-size: 22px; line-height: 28px; color: #9ea4ac; text-align: right; white-space: nowrap; pointer-events: none; }
 /* 미디어 허브 페이지 인디케이터(.pager-bars 와 완전히 분리해 bar_guard BOTTOM 측정에 영향 없음) */
 .hub-pager-bars { position: absolute; left: 0; right: 0; top: 578px; height: 24px; text-align: center; font-size: 0; line-height: 24px; }
 .hub-pager-dot { display: inline-block; vertical-align: middle; width: 36px; height: 5px; margin: 0 6px; padding: 0; border: 0; border-radius: 3px; background: #454747; cursor: pointer; }
@@ -2902,16 +2911,93 @@ button.detail-settings-row.switch-row .stock-row-note {
 .cc-s-confirm-btn { position: absolute; bottom: 28px; width: 220px; height: 68px; border-radius: 12px; font-size: 26px; font-weight: 600; cursor: pointer; }
 .cc-s-confirm-cancel { left: 160px; border: 1px solid rgba(255,255,255,.2); background: #2a2e34; color: #e8ecf0; }
 .cc-s-confirm-ok { right: 160px; border: 0; background: #c94c4c; color: #ffffff; }
+/* 0.5.0-test135: 사용자가 고른 배경(5W 파란 배경·디지털 액자 사진·크리스마스 테마)을 테마 안 모든 화면
+   (미디어 허브·설정·설정 하위·라디오·음악·자연의 소리·날씨·하이브리드·전화·메모·검색)에 끊김 없이 이어 붙인다.
+   기본 ccNC 검정(data-bg="dark" + data-season="none")은 100% 그대로 두어 bar_guard 기준값과 완전히 일치. */
+.shell.in-detail:not(.in-navi)[data-bg="blue"] .top,
+.shell.in-detail:not(.in-navi)[data-bg="frame"] .top,
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .top,
+.shell.in-detail:not(.in-navi)[data-bg="blue"] .detail-view,
+.shell.in-detail:not(.in-navi)[data-bg="frame"] .detail-view,
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .detail-view,
+.shell.in-detail:not(.in-navi)[data-bg="blue"] .ccnc-canvas,
+.shell.in-detail:not(.in-navi)[data-bg="frame"] .ccnc-canvas,
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .ccnc-canvas,
+.shell.in-detail:not(.in-navi)[data-bg="blue"] .bottom-bar.no-center,
+.shell.in-detail:not(.in-navi)[data-bg="frame"] .bottom-bar.no-center,
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar.no-center {
+  background: transparent;
+}
+.shell.in-detail:not(.in-navi)[data-bg="blue"] .bottom-bar:not(.no-center),
+.shell.in-detail:not(.in-navi)[data-bg="frame"] .bottom-bar:not(.no-center) {
+  background: rgba(14, 17, 22, 0.78);
+}
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) {
+  background: rgba(10, 16, 28, 0.84);
+}
+.shell.in-detail:not(.in-navi)[data-bg="blue"] .bb-nav-keys,
+.shell.in-detail:not(.in-navi)[data-bg="frame"] .bb-nav-keys,
+.shell.in-detail:not(.in-navi)[data-bg="blue"] .bb-media-box,
+.shell.in-detail:not(.in-navi)[data-bg="frame"] .bb-media-box {
+  background: rgba(20, 23, 28, 0.78);
+}
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bb-nav-keys,
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bb-media-box {
+  background: rgba(15, 22, 36, 0.84);
+}
+.shell[data-bg="blue"] .set-card,
+.shell[data-bg="frame"] .set-card {
+  background: rgba(18, 21, 27, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.shell[data-season="christmas"] .set-card {
+  background: rgba(14, 22, 38, 0.70);
+  border: 1px solid rgba(218, 190, 136, 0.24);
+}
+.shell[data-bg="blue"] .cc-hub-np,
+.shell[data-bg="frame"] .cc-hub-np {
+  background: rgba(18, 21, 27, 0.76);
+}
+.shell[data-season="christmas"] .cc-hub-np {
+  background: rgba(14, 22, 38, 0.80);
+  border-color: rgba(218, 190, 136, 0.48);
+}
+.shell[data-season="christmas"] .cc-hub-art {
+  border-color: rgba(218, 190, 136, 0.28);
+}
+.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np-ctrl {
+  background: rgba(255, 240, 205, 0.09);
+}
+.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np-ctrl:active {
+  background: rgba(226, 189, 118, 0.28);
+}
+.shell[data-season="christmas"] .hub-pager-dot.on {
+  background: #dec084;
+}
+.shell[data-bg="blue"] .cc-h-panel,
+.shell[data-bg="frame"] .cc-h-panel {
+  background: rgba(20, 22, 26, 0.72);
+}
+.shell[data-season="christmas"] .cc-h-panel {
+  background: rgba(14, 22, 38, 0.76);
+}
+.shell[data-bg="blue"] .detail-settings-art img.ccnc-art,
+.shell[data-bg="frame"] .detail-settings-art img.ccnc-art {
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.shell[data-season="christmas"] .detail-settings-art img.ccnc-art {
+  border-radius: 14px;
+  border: 1px solid rgba(218, 190, 136, 0.22);
+}
 /* 0.5.0-test131: 크리스마스 테마(시안 A — 겨울 밤 네이비 & 샴페인 골드).
    화면구성 › 테마 설정에서 켜고 끈다. 기본은 꺼짐(none)이라 bar_guard 기준값과 기본 테마에 영향 없음.
-   상단바·하단바 크기·위치·상세 화면 바탕(#000)은 건드리지 않는다. */
+   상단바·하단바 크기·위치는 건드리지 않는다. */
 .shell[data-season="christmas"] { background: #060b16; }
 .shell[data-season="christmas"] .wallpaper { opacity: 1; }
 .shell[data-season="christmas"] .wallpaper canvas { display: block; }
 .shell[data-season="christmas"] .wallpaper-photo { display: none; }
-.shell.standby-frame[data-season="christmas"] .wallpaper canvas { display: none; }
-.shell.standby-frame[data-season="christmas"] .wallpaper-photo { display: block; }
-.shell[data-season="christmas"]:not(.in-detail) .top-date { color: #f6f0e2; }
+.shell[data-season="christmas"] .top-date { color: #f6f0e2; }
 .shell[data-season="christmas"] .hcard.chamfer-br > .hcard-art { border-color: #a88f60; }
 .shell[data-season="christmas"] #map-slot { background: rgba(11, 18, 32, 0.90); }
 .shell[data-season="christmas"] .map-loading.no-snap { background: #10192b; }
@@ -2978,9 +3064,23 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="christmas"] .pager-bar[aria-current="true"] {
   background: #dec084; box-shadow: 0 0 8px rgba(222, 192, 132, 0.55);
 }
+.standby-xmas-art { display: none; }
+.shell[data-season="christmas"] .standby-date,
+.shell[data-season="christmas"] .standby-clock,
+.shell[data-season="christmas"] .standby-dial,
+.shell[data-season="christmas"] .standby-weather,
+.shell[data-season="christmas"] .standby-media { position: relative; z-index: 2; }
+.shell[data-season="christmas"] .standby-xmas-art {
+  display: block; position: absolute; right: 0; top: 0; bottom: 0; width: 64%; height: 100%;
+  pointer-events: none; z-index: 1; overflow: visible;
+}
 .shell[data-season="christmas"] .standby-date,
 .shell[data-season="christmas"] .standby-media-tag { color: #e2c896; }
+.shell[data-season="christmas"] .standby-clock { color: #f7f3e9; }
 .shell[data-season="christmas"] .standby-clock small { color: #dec084; }
+.shell[data-season="christmas"] .standby-weather { color: #dce6f5; }
+.shell[data-season="christmas"] .standby-media-title { color: #f6f2e8; }
+.shell[data-season="christmas"] .standby-media-sub { color: #a7b4c8; }
 .shell[data-season="christmas"] .standby-dial { color: #e8cfa0; }
 .shell[data-season="christmas"] .standby-dial circle,
 .shell[data-season="christmas"] .standby-dial path { stroke: #c9ad74; }
@@ -3038,6 +3138,88 @@ button.detail-settings-row.switch-row .stock-row-note {
   <main class="deck" id="deck">
     <!-- Page 0: Standby / Wallpaper Screen (5W mod video 1s) -->
     <section id="view-standby" class="standby-view" aria-label="대기 화면" hidden>
+      <svg class="standby-xmas-art" viewBox="0 0 760 400" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">
+        <defs>
+          <radialGradient id="sx-aura" cx="68%" cy="44%" r="44%">
+            <stop offset="0%" stop-color="#f5dca2" stop-opacity="0.24"/>
+            <stop offset="48%" stop-color="#d7b068" stop-opacity="0.09"/>
+            <stop offset="100%" stop-color="#060b16" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="sx-star-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fff6d8" stop-opacity="0.95"/>
+            <stop offset="38%" stop-color="#ebd090" stop-opacity="0.38"/>
+            <stop offset="100%" stop-color="#ebd090" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="sx-tree-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#133d35"/>
+            <stop offset="52%" stop-color="#0a2626"/>
+            <stop offset="100%" stop-color="#06141c"/>
+          </linearGradient>
+          <linearGradient id="sx-ribbon" x1="0%" y1="60%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#f2d694" stop-opacity="0"/>
+            <stop offset="28%" stop-color="#f2d694" stop-opacity="0.32"/>
+            <stop offset="68%" stop-color="#fff0c6" stop-opacity="0.78"/>
+            <stop offset="100%" stop-color="#f2d694" stop-opacity="0.18"/>
+          </linearGradient>
+          <linearGradient id="sx-snow-mist" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#b8d6f5" stop-opacity="0"/>
+            <stop offset="100%" stop-color="#96bde6" stop-opacity="0.14"/>
+          </linearGradient>
+        </defs>
+        <ellipse cx="520" cy="180" rx="250" ry="180" fill="url(#sx-aura)"/>
+        <path d="M55,165 C190,175 340,115 470,74 C575,41 670,38 760,22" fill="none" stroke="url(#sx-ribbon)" stroke-width="10" stroke-linecap="round" opacity="0.28"/>
+        <path d="M55,165 C190,175 340,115 470,74 C575,41 670,38 760,22" fill="none" stroke="url(#sx-ribbon)" stroke-width="2" stroke-linecap="round"/>
+        <path d="M125,186 C265,182 400,130 530,96 C625,72 695,68 760,52" fill="none" stroke="url(#sx-ribbon)" stroke-width="1.2" stroke-linecap="round" opacity="0.62"/>
+        <g fill="#faebb8">
+          <circle cx="195" cy="156" r="1.4" opacity="0.55"/><circle cx="268" cy="140" r="1.8" opacity="0.72"/>
+          <circle cx="332" cy="118" r="1.5" opacity="0.65"/><circle cx="392" cy="98" r="2.1" opacity="0.82"/>
+          <circle cx="445" cy="81" r="1.6" opacity="0.75"/><circle cx="585" cy="52" r="2.0" opacity="0.85"/>
+          <circle cx="648" cy="42" r="1.6" opacity="0.72"/><circle cx="705" cy="33" r="1.8" opacity="0.68"/>
+          <circle cx="298" cy="162" r="1.2" opacity="0.45"/><circle cx="418" cy="122" r="1.4" opacity="0.58"/>
+          <circle cx="615" cy="76" r="1.5" opacity="0.65"/><circle cx="688" cy="64" r="1.2" opacity="0.52"/>
+        </g>
+        <g fill="#081629" stroke="#7ea5d0" stroke-opacity="0.16" stroke-width="1">
+          <polygon points="365,248 328,396 402,396"/>
+          <polygon points="424,214 378,396 470,396"/>
+          <polygon points="628,226 584,396 672,396"/>
+          <polygon points="694,254 654,396 734,396"/>
+        </g>
+        <g>
+          <polygon points="520,76 468,158 572,158" fill="url(#sx-tree-grad)" stroke="#d8b97c" stroke-opacity="0.28" stroke-width="1"/>
+          <polygon points="520,118 450,214 590,214" fill="url(#sx-tree-grad)" stroke="#d8b97c" stroke-opacity="0.26" stroke-width="1"/>
+          <polygon points="520,168 430,276 610,276" fill="url(#sx-tree-grad)" stroke="#d8b97c" stroke-opacity="0.24" stroke-width="1"/>
+          <polygon points="520,224 410,338 630,338" fill="url(#sx-tree-grad)" stroke="#d8b97c" stroke-opacity="0.22" stroke-width="1"/>
+          <polygon points="520,282 390,396 650,396" fill="url(#sx-tree-grad)" stroke="#d8b97c" stroke-opacity="0.20" stroke-width="1"/>
+        </g>
+        <g fill="none" stroke="#e4c686" stroke-linecap="round">
+          <path d="M482,146 Q520,162 558,142" stroke-width="1.3" stroke-opacity="0.58"/>
+          <path d="M466,198 Q520,222 574,194" stroke-width="1.5" stroke-opacity="0.62"/>
+          <path d="M448,256 Q520,286 592,250" stroke-width="1.6" stroke-opacity="0.60"/>
+          <path d="M428,318 Q520,352 612,312" stroke-width="1.7" stroke-opacity="0.55"/>
+        </g>
+        <g>
+          <circle cx="496" cy="149" r="5.5" fill="#f5d996" opacity="0.25"/><circle cx="496" cy="149" r="2.2" fill="#fff5d8"/>
+          <circle cx="536" cy="149" r="5.5" fill="#f5d996" opacity="0.25"/><circle cx="536" cy="149" r="2.2" fill="#fff5d8"/>
+          <circle cx="484" cy="204" r="6" fill="#f5d996" opacity="0.24"/><circle cx="484" cy="204" r="2.4" fill="#fff5d8"/>
+          <circle cx="520" cy="211" r="6.5" fill="#f5d996" opacity="0.28"/><circle cx="520" cy="211" r="2.6" fill="#fff5d8"/>
+          <circle cx="556" cy="201" r="6" fill="#f5d996" opacity="0.24"/><circle cx="556" cy="201" r="2.4" fill="#fff5d8"/>
+          <circle cx="468" cy="262" r="6.5" fill="#f5d996" opacity="0.24"/><circle cx="468" cy="262" r="2.5" fill="#fff5d8"/>
+          <circle cx="508" cy="272" r="7" fill="#f5d996" opacity="0.28"/><circle cx="508" cy="272" r="2.7" fill="#fff5d8"/>
+          <circle cx="548" cy="268" r="6.5" fill="#f5d996" opacity="0.25"/><circle cx="548" cy="268" r="2.5" fill="#fff5d8"/>
+          <circle cx="578" cy="256" r="5.5" fill="#f5d996" opacity="0.22"/><circle cx="578" cy="256" r="2.2" fill="#fff5d8"/>
+          <circle cx="450" cy="324" r="6.5" fill="#f5d996" opacity="0.24"/><circle cx="450" cy="324" r="2.6" fill="#fff5d8"/>
+          <circle cx="496" cy="336" r="7" fill="#f5d996" opacity="0.28"/><circle cx="496" cy="336" r="2.8" fill="#fff5d8"/>
+          <circle cx="546" cy="334" r="7" fill="#f5d996" opacity="0.26"/><circle cx="546" cy="334" r="2.7" fill="#fff5d8"/>
+          <circle cx="592" cy="320" r="6.5" fill="#f5d996" opacity="0.24"/><circle cx="592" cy="320" r="2.5" fill="#fff5d8"/>
+          <circle cx="478" cy="370" r="6" fill="#f5d996" opacity="0.22"/><circle cx="478" cy="370" r="2.3" fill="#fff5d8"/>
+          <circle cx="566" cy="368" r="6" fill="#f5d996" opacity="0.22"/><circle cx="566" cy="368" r="2.3" fill="#fff5d8"/>
+        </g>
+        <circle cx="520" cy="64" r="34" fill="url(#sx-star-glow)"/>
+        <polygon points="520,42 524,59 540,64 524,69 520,86 516,69 500,64 516,59" fill="#fff4d2"/>
+        <polygon points="338,68 340,76 348,78 340,80 338,88 336,80 328,78 336,76" fill="#f3d89c" opacity="0.72"/>
+        <polygon points="658,116 660,122 666,124 660,126 658,132 656,126 650,124 656,122" fill="#f3d89c" opacity="0.65"/>
+        <path d="M220,400 Q430,362 560,378 Q670,390 760,366 L760,400 Z" fill="url(#sx-snow-mist)"/>
+      </svg>
       <p class="standby-date" id="standby-date">11월 18일 (수)</p>
       <div class="standby-clock" id="standby-clock">11:29<small>PM</small></div>
       <svg class="standby-dial" id="standby-dial" viewBox="0 0 100 100" role="img" aria-label="아날로그 시계" hidden>
@@ -3803,10 +3985,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   var wallpaperPhotoSrc = null;
   function applyWallpaperPhoto() {
     if (shell && state.page === 'standby' && state.standbyMode === 'frame') {
-      setClass(shell, 'standby-frame', state.seasonTheme !== 'christmas' || !!framePhoto());
+      setClass(shell, 'standby-frame', state.seasonTheme !== 'christmas');
     }
-    var useFrame = (state.bgMode === 'frame' && state.seasonTheme !== 'christmas') ||
-      (shell && shell.className.indexOf('standby-frame') >= 0);
+    var useFrame = state.seasonTheme !== 'christmas' &&
+      (state.bgMode === 'frame' || (shell && shell.className.indexOf('standby-frame') >= 0));
     var src = useFrame ? framePhoto() : '';
     if (src === wallpaperPhotoSrc) return;
     wallpaperPhotoSrc = src;
@@ -3841,7 +4023,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     lastMediaCardKey = '';
     lastPhoneCardKey = '';
     if (theme !== 'christmas') releaseXmasTileImages();
-    if (theme !== 'christmas' && state.bgMode === 'frame') requestStockFrame(false);
+    if (theme !== 'christmas' && (state.bgMode === 'frame' || (state.page === 'standby' && state.standbyMode === 'frame')) && !photo.standby) requestStockFrame(false);
     applyWallpaperPhoto();
     drawWallpaper();
     invalidateAppsCache();
@@ -4232,7 +4414,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   restoreDisplay();
-  if (state.bgMode === 'frame') requestStockFrame(false);
+  if (state.bgMode === 'frame' && state.seasonTheme !== 'christmas') requestStockFrame(false);
   applyMockStockValues();
   setTimeout(applyPcSectionParam, 0);
   if (livePreview) {
@@ -6689,12 +6871,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         (npAlbum ? '<div class="cc-hub-np-album">' + escapeText(npAlbum) + '</div>' : '') +
         '<span class="cc-hub-np-open">자세히 ›</span>' +
         '<button type="button" class="cc-hub-np-ctrl" style="left:22px" data-hub-ctrl="prev" aria-label="이전">' + (isRadio ? CC_ICONS.prevCh : CC_ICONS.prev) + '</button>' +
-        '<button type="button" class="cc-hub-np-ctrl" style="left:142px" data-hub-ctrl="toggle" aria-label="' + (state.playing ? '일시정지' : '재생') + '">' + (state.playing ? CC_ICONS.pause : CC_ICONS.play) + '</button>' +
-        '<button type="button" class="cc-hub-np-ctrl" style="left:262px" data-hub-ctrl="next" aria-label="다음">' + (isRadio ? CC_ICONS.nextCh : CC_ICONS.next) + '</button>' +
+        '<button type="button" class="cc-hub-np-ctrl" style="left:158px" data-hub-ctrl="toggle" aria-label="' + (state.playing ? '일시정지' : '재생') + '">' + (state.playing ? CC_ICONS.pause : CC_ICONS.play) + '</button>' +
+        '<button type="button" class="cc-hub-np-ctrl" style="left:294px" data-hub-ctrl="next" aria-label="다음">' + (isRadio ? CC_ICONS.nextCh : CC_ICONS.next) + '</button>' +
       '</div>' +
       // 진행 막대·시간은 카드 밖 따로 조각: 1초마다 바뀌어도 카드(표지 그림)는 다시 만들지 않는다.
       '<span class="ccnc-pos cc-hub-np-bar hub-pg"' + pgAttr + ' style="left:56px;right:auto;width:552px;top:396px"><span style="width:' + (isRadio ? 100 : pct) + '%"></span></span>' +
-      '<span class="ccnc-pos cc-hub-np-time hub-pg"' + pgAttr + ' style="left:378px;right:auto;width:228px;top:460px">' + escapeText(timeText) + '</span>';
+      '<span class="ccnc-pos cc-hub-np-time hub-pg"' + pgAttr + ' style="left:452px;right:auto;width:156px;top:461px">' + escapeText(timeText) + '</span>';
       col = 2;
     }
     for (var ci = 0; ci < curPage.items.length; ci++) {
@@ -7121,8 +7303,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       '<span class="ccnc-pos ccnc-txt cc-d-artist" style="' + tw + '">' + (loading ? skelLineHtml('380px') : escapeText(tr.artist || '아티스트 정보 없음')) + '</span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-album" style="' + tw + '">' + (loading ? skelLineHtml('280px') : escapeText(tr.album || (usbLive && usbState.album) || '앨범 정보 없음')) + '</span>' +
       ccButton(175, 446, 'data-cc="prev"', CC_ICONS.prev, '이전') +
-      ccButton(338, 446, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
-      ccButton(496, 446, 'data-cc="next"', CC_ICONS.next, '다음') +
+      ccButton(336, 446, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
+      ccButton(497, 446, 'data-cc="next"', CC_ICONS.next, '다음') +
       ccButton(1184, 446, 'data-cc="' + (isStream ? 'open-streaming-app' : 'mlist') + '"', CC_ICONS.list, isStream ? (dev + ' 앱 열기') : '재생 목록') +
       '<span class="ccnc-pos cc-line"><span style="width:' + (tr.pct > 0 ? Math.round(tr.pct * 10.85) : 0) + 'px"></span></span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:175px">' + escapeText(tr.cur && tr.cur !== '—' ? tr.cur : '') + '</span>' +
@@ -9711,9 +9893,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       panel.innerHTML = '<p class="sl-desc">ccNC 테마의 화면과 동작을 설정합니다.</p>' +
         '<button type="button" class="detail-settings-row" data-local="toggle-christmas" role="switch" aria-checked="' +
         (state.seasonTheme === 'christmas') + '" data-switch-desc="' +
-        '겨울 밤 네이비·골드 홈과 사진형 크리스마스 타일을 적용합니다.">' +
+        '겨울 밤 네이비·골드 배경을 테마 전체 화면에 적용하고 사진형 크리스마스 타일을 표시합니다.">' +
         '<span>크리스마스 테마</span><output>' + (state.seasonTheme === 'christmas' ? '켜짐' : '꺼짐') + '</output></button>' +
-        '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>홈 배경</span><output>' +
+        '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>테마 배경</span><output>' +
         (BG_LABELS[state.bgMode] || BG_LABELS.dark) + (state.seasonTheme === 'christmas' ? ' (크리스마스 우선)' : '') + '</output></button>' +
           '<div class="detail-settings-row"><span>테마 화면 밝기</span><div>' +
           slExternal('brightness-down', '−') + '<output id="theme-brightness"></output>' + slExternal('brightness-up', '+') + '</div></div>' +
@@ -10930,11 +11112,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (next !== 'music') cancelPlaylistStep();
     setClass(shell, 'aux-mode', next === 'search' || next === 'memo');
     var standby = document.getElementById('view-standby');
-    if (next === 'standby' && state.standbyMode === 'frame' && !photo.standby) requestStockFrame(false);
+    if (next === 'standby' && state.standbyMode === 'frame' && state.seasonTheme !== 'christmas' && !photo.standby) requestStockFrame(false);
     // test127: 대기 화면 칸(.deck 안, 가장자리에서 들어간 자리)에 사진을 따로 깔면 전체 배경 사진 위에 한 장이 더 겹쳐
     // 테두리처럼 보였다(실차 사진 12-04) → 사진은 화면 전체 배경(.wallpaper-photo) 한 장만.
     standby.style.backgroundImage = '';
-    setClass(shell, 'standby-frame', next === 'standby' && state.standbyMode === 'frame' && (state.seasonTheme !== 'christmas' || !!framePhoto()));
+    setClass(shell, 'standby-frame', next === 'standby' && state.standbyMode === 'frame' && state.seasonTheme !== 'christmas');
     applyWallpaperPhoto();
     document.getElementById('standby-date').hidden = state.standbyMode === 'none';
     var analog = state.standbyMode === 'clock' && state.standbyClock === 'analog';
@@ -11344,19 +11526,29 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (mapIdleTimer) { clearTimeout(mapIdleTimer); mapIdleTimer = 0; }
       var rect = slot.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        homeMapRect = {
-          vw: document.documentElement.clientWidth,
-          l: Math.round(rect.left),
-          t: Math.round(rect.top),
-          w: Math.round(rect.right - rect.left),
-          h: Math.round(rect.bottom - rect.top)
-        };
-        sendMapOffsetNow(0);
-        mapLiveShown = true;
-        if (window.K8Host.setMapLiveVisible) window.K8Host.setMapLiveVisible(true);
-        window.K8Host.updateBounds(homeMapRect.vw, homeMapRect.l, homeMapRect.t, homeMapRect.w, homeMapRect.h);
-        mapAlive = true;
-        startMapLoading();
+        // test135: 네이티브 라이브 지도(mapSlot)가 #map-slot 의 위·양옆 1px 테두리를 덮지 않도록 테두리 안쪽 좌표만 전달.
+        var cs = window.getComputedStyle ? window.getComputedStyle(slot) : null;
+        var bl = cs ? (parseFloat(cs.borderLeftWidth) || 0) : (slot.clientLeft || 0);
+        var bt = cs ? (parseFloat(cs.borderTopWidth) || 0) : (slot.clientTop || 0);
+        var br = cs ? (parseFloat(cs.borderRightWidth) || 0) : bl;
+        var bb = cs ? (parseFloat(cs.borderBottomWidth) || 0) : 0;
+        var inW = rect.width - bl - br;
+        var inH = rect.height - bt - bb;
+        if (inW > 0 && inH > 0) {
+          homeMapRect = {
+            vw: document.documentElement.clientWidth,
+            l: rect.left + bl,
+            t: rect.top + bt,
+            w: inW,
+            h: inH
+          };
+          sendMapOffsetNow(0);
+          mapLiveShown = true;
+          if (window.K8Host.setMapLiveVisible) window.K8Host.setMapLiveVisible(true);
+          window.K8Host.updateBounds(homeMapRect.vw, homeMapRect.l, homeMapRect.t, homeMapRect.w, homeMapRect.h);
+          mapAlive = true;
+          startMapLoading();
+        }
       }
       return;
     }

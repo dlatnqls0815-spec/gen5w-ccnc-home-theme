@@ -1837,12 +1837,12 @@ public class HomeActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public void updateBounds(final int viewport, final int left, final int top,
-                                                       final int width, final int height) {
+        @JavascriptInterface public void updateBounds(final int viewport, final float left, final float top,
+                                                       final float width, final float height) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     if (isFinishing() || isDestroyed() || mapSlot.getChildCount() == 0) return;
-                    if (viewport <= 0 || width <= 0 || height <= 0 || left < 0 || top < 0) {
+                    if (viewport <= 0 || width <= 0f || height <= 0f || left < 0f || top < 0f) {
                         mapSlot.animate().cancel();
                         stockMapPreview.setActive(false);
                         mapTranslationX = 0f;
@@ -1853,10 +1853,12 @@ public class HomeActivity extends Activity {
                         return;
                     }
                     float scale = web.getWidth() / (float) viewport;
-                    int x = Math.round(left * scale);
-                    int y = Math.round(top * scale);
-                    int w = Math.min(Math.round(width * scale), web.getWidth() - x);
-                    int h = Math.min(Math.round(height * scale), web.getHeight() - y);
+                    int x = (int) Math.ceil(left * scale);
+                    int y = (int) Math.ceil(top * scale);
+                    int right = Math.min((int) Math.floor((left + width) * scale), web.getWidth());
+                    int bottom = Math.min(Math.round((top + height) * scale), web.getHeight());
+                    int w = right - x;
+                    int h = bottom - y;
                     if (w <= 0 || h <= 0) {
                         mapSlot.animate().cancel();
                         stockMapPreview.setActive(false);

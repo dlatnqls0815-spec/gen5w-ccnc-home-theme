@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test135: 대기 화면 테마 적용 + 홈 지도 3면 테두리 정렬 + 테마 전체 배경 통일 + 미디어 허브 버튼 간격 보정 (2026-12-05, 실차 설치 완료·커밋)
+- 사용자 실차 보고 4건 반영:
+  1. **1번째 화면(대기 화면) 크리스마스 테마 미적용**: 순정/사용자 디지털 액자 사진(`framePhoto()`)이 있으면 `standby-frame` 이 유지돼 크리스마스 배경을 덮던 문제 수정(`applyWallpaperPhoto`/`showPage`/`setSeasonTheme` 및 CSS). 크리스마스 테마 켜짐 시 겨울 밤하늘 + 우측 트리·스타더스트 일러스트(`.standby-xmas-art`)가 표시되고, 끄면 기존 액자 사진으로 원복.
+  2. **2번째 화면(홈 지도 카드) 위·양옆 테두리 가려짐**: `syncNativeMapSlot()` 이 `#map-slot` 의 바깥 테두리 포함 `getBoundingClientRect()` 를 전달해 네이티브 라이브 지도(`mapSlot`)가 위·좌·우 1px 테두리를 덮던 문제 수정. `border*Width` 를 제외한 안쪽 float 좌표를 전달하고 `HomeActivity.updateBounds(int, float, float, float, float)` 에서 물리 픽셀 `ceil`(좌·위)/`floor`(우)/`round`(아래) 정렬(1920×720 실측 `x=44, y=96, right=954, bottom=464` → 좌 `42..43`·우 `954..955`·위 `94..95` 3면 테두리 온전히 노출).
+  3. **테마 안 모든 화면 배경 통일**: 사용자가 고른 배경(`크리스마스 테마`·`5W 파란 배경`·`디지털 액자` 사진)이 대기·홈·전체 메뉴뿐 아니라 미디어 허브·설정·설정 하위(차량·사운드·화면구성 등)·라디오·음악·자연의 소리·날씨·하이브리드·전화·메모·검색 등 테마 안 모든 화면(`.in-detail:not(.in-navi)`)에 끊김 없이 이어지도록 적용(`.wallpaper::after` 가독성 베일 + 반투명 카드/하단바/차량 일러스트 라운드 프레임). 기본 `ccNC 검정`(`data-bg="dark"` + `data-season="none"`)은 100% 그대로 유지해 `bar_guard` 기준값 무변경.
+  4. **미디어 허브 재생 카드 버튼 정렬**: `.ccnc-canvas .cc-hub-np-ctrl` 에 `margin: 0` 적용(Chrome 30 기본 2px 여백 제거), 3개 버튼(`|<`, `||`, `>|`) 24px 균등 간격(`left: 22 / 158 / 294`, `112×92`, `top: 325`), 아이콘 상하·좌우 정중앙 정렬(`svgDy: 0`), 시간 표시 우측 정렬. 재생 시트(`renderCcncMusicSheet`) 버튼 3개도 `175 / 336 / 497`(161px 균등)으로 맞춤.
+- **검증·실차 설치**:
+  - `build.py`(versionCode 196) + `build_nemesis.py` 통과: `c30_check` 0곳, `legacy_clamp --check` 0곳, `bar_guard` 36개 화면 기준값 일치.
+  - USB 묶음 `K8-ccNC-Home-NEMESIS-0.5.0-test135-USB.zip` sha256 `857e68a64567364f5c20738359b6cb58b2be48e9ce10892f7adfa066c6b2ef22`.
+  - Chrome 30 에뮬레이터(`private/emu/test135/`, `private/emu/test135-v2/`): 대기 화면 크리스마스 ON/OFF, 미디어 허브 버튼 정중앙(`svgDy: 0`)·균등 간격, 설정·차량 하위 화면 전체 배경 확인.
+  - 실차 무선 ADB 설치 완료(`private/vehicle/visit-20261205-075423/`, `0.5.0-test134` → `0.5.0-test135`, `exit=0`, 도우미 `uid=1000/gid=1007 otherAppLogs=yes`, `55-theme-home.png` 에서 홈 지도 카드 3면 골드 테두리 실차 확인).
+
 ## 0.5.0-test134: 홈 지도 카드 속도를 CAN 차속(계기판과 같은 값)으로, 0.25초마다 (2026-12-05, 미설치·커밋, test133 위에 쌓음)
 - 사용자 보고: 홈 지도 속도가 GPS 같은 값이라 느리고 부정확 → CAN 속도로.
 - **원인(12-03 실차 주행 로그 `car-test114-live.txt` 분석)**: test121 부터 쓰던 `VehicleInfoManager.getVehicleSpeed()`(마이컴 `SYS_SPEED_M`)는
