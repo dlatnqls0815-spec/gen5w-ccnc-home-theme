@@ -137,6 +137,9 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .shell[data-bg="frame"] .wallpaper { opacity: 1; }
 .shell[data-bg="frame"] .wallpaper canvas { display: none; }
 .shell[data-bg="frame"] .wallpaper-photo { display: block; }
+.shell.standby-frame .wallpaper { opacity: 1; }
+.shell.standby-frame .wallpaper canvas { display: none; }
+.shell.standby-frame .wallpaper-photo { display: block; }
 /* Detail pages use pure dark ccNC header/background like official manual */
 .shell.in-detail .wallpaper { opacity: 0 !important; }
 
@@ -208,7 +211,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .top-date {
   position: absolute; left: 50%; top: 50%; z-index: 11; display: none;
   -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%);
-  font-size: 1.56vw; font-weight: 400; color: #e6e6e6; white-space: nowrap; pointer-events: none;
+  /* test126: 사용자 요청으로 왼쪽 위 제목(.top-title-wrap 1.77vw)과 같은 크기 */
+  font-size: 1.77vw; font-weight: 400; color: #e6e6e6; white-space: nowrap; pointer-events: none;
 }
 .shell.show-date .top-date { display: block; }
 /* PC 미리보기 전용: 홈 지도 카드 현재 속도(차에서는 순정 지도 위에 자바 MapMotionView 가 같은 모양으로 그린다).
@@ -1991,6 +1995,33 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .legacy .qc-tile { text-align: left; }
 .legacy .qc-tile > svg, .legacy .qc-icon-btn > svg, .legacy .qc-sub-btn > svg { margin: 0; display: block; }
 .legacy .qc-edit-list .qc-col > * + * { margin-top: 14px; }
+/* test127: 차(Chrome 30)는 flex:1 로 늘어난 상자 안의 % 높이(height:100%, calc(50% - 13px))를 풀지 못해
+   퀵 컨트롤 칸이 제목 한 줄 높이로 찌그러졌다(실차 사진 12-04). 홈 카드처럼 블록 배치로: 열은 그리드 안에 위아래 0 으로
+   절대 배치(높이가 정해짐) → 칸 % 높이가 그 열 높이 기준으로 풀린다. 자리·크기는 현대 브라우저와 같다. */
+.legacy .qc-grid { display: block; position: relative; }
+.legacy .qc-grid > .qc-col { display: block; position: absolute; top: 0; bottom: 0; height: auto; width: calc((100% - 54px) / 3); margin-left: 0; }
+.legacy .qc-grid > .qc-col:nth-child(1) { left: 0; }
+.legacy .qc-grid > .qc-col:nth-child(2) { left: calc((100% - 54px) / 3 + 27px); }
+.legacy .qc-grid > .qc-col:nth-child(3) { left: calc((100% - 54px) / 3 * 2 + 54px); }
+.legacy .qc-grid > .qc-col > * { display: block; }
+.legacy .qc-grid > .qc-col > .qc-tile { display: -webkit-flex; display: flex; width: 100%; }   /* 버튼은 블록 안에서 폭이 줄어든다 */
+.legacy .qc-grid > .qc-col > .qc-tile[hidden], .legacy .qc-grid > .qc-col > [hidden] { display: none !important; }
+/* test128: 차(Chrome 30)는 <button> 을 flex 상자로 못 써서(에뮬레이터 Android 4.4 WebView 30.0.0.0 에서 확인) 버튼 안
+   가운데·양끝 정렬이 풀렸다 → 버튼은 블록 + 위치 지정으로. 자리·크기는 현대 브라우저와 같다. */
+.legacy .qc-grid > .qc-col > .qc-tile.slim { display: block; position: relative; line-height: 68px; padding: 0 21px; }
+.legacy .qc-tile.slim > .qc-tile-ico { position: absolute; right: 21px; top: 50%; margin-top: -13px; }
+.legacy .qc-sub-btn, .legacy .qc-memo-rec { display: block; position: relative; height: 60px; padding: 0; text-align: center; line-height: 58px; }
+.legacy .qc-bar-row > .qc-sub-btn, .legacy .qc-bar-row > .qc-memo-rec { float: left; }
+.legacy .qc-sub-btn > .qc-sub-ico { position: absolute; left: 50%; top: 50%; margin: -16px 0 0 -17px; }
+.legacy .qc-memo-rec > .qc-rec-dot { position: absolute; left: 50%; top: 50%; margin: -11px 0 0 -11px; }
+.legacy .qc-memo-rec[aria-pressed="true"] > .qc-rec-dot { margin: -9px 0 0 -9px; }
+.legacy .qc-bar-row { display: block; position: relative; }
+.legacy .qc-bar-row > .qc-bar-wrap { position: absolute; left: 107px; right: 0; top: 0; bottom: 0; }
+.legacy .qc-bar-row > .qc-memo-open { display: block; position: absolute; left: 107px; right: 0; top: 0; bottom: 0; padding: 0 8px; }
+.legacy .qc-memo-open > span { position: absolute; left: 8px; right: 8px; top: 50%; max-width: none;
+  -webkit-transform: translate3d(0, -50%, 0); transform: translate3d(0, -50%, 0); }
+/* Chrome 30 은 word-break: keep-all 을 몰라 "중입/니다" 처럼 낱말 가운데서 꺾였다 → 낱말마다 nowrap 조각(JS qcWords) */
+.qc-memo-open .qcw { white-space: nowrap; }
 .legacy .bb-key > svg, .legacy .bb-tab-btn > svg { display: block; }
 #detail-heading-text, #driver-name { white-space: nowrap; }
 .legacy .top-title-wrap, .legacy .profile-btn { flex-shrink: 0; }
@@ -2440,6 +2471,7 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
   -webkit-transform-origin: 0 0; transform-origin: 0 0;
 }
 .ccnc-canvas button { display: block; padding: 0; }
+.ccnc-canvas[data-page="mediahub"] { overflow: hidden; }   /* 옆 쪽 카드는 화면 밖(±1920)에 있다 */
 .ccnc-canvas button:focus { outline: none; }
 .ccnc-pos { position: absolute; }
 .ccnc-txt { white-space: nowrap; }
@@ -2846,6 +2878,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .cc-u-cnt { margin-left: 10px; font-size: 20px; color: #8c939d; }
 
 /* 0.5.0-test124: USB 팝업 시트 ①~⑪ 확장(시크바 터치 히트박스, 우측 열, 숨김 확인 팝업) */
+.cc-s-fx { position: absolute; left: 1094px; top: 94px; min-width: 166px; height: 60px; border: 2px solid #8a8d92; border-radius: 6px; padding: 0 18px 0 42px; background: none; color: #56d487; font-size: 19px; line-height: 56px; text-align: center; white-space: nowrap; cursor: pointer; }
+.cc-s-fx:active { background: rgba(255,255,255,.08); }
+.cc-s-fx i { position: absolute; left: 13px; width: 12px; height: 12px; border-radius: 2px; background: #6b6e73; }
+.cc-s-fx i.on { background: #3fbf6f; }
 .cc-s-order { position: absolute; left: 1106px; top: 162px; width: 170px; height: 34px; line-height: 34px; font-size: 24px; color: #b9b9bd; text-align: right; white-space: nowrap; }
 .cc-s-order svg { display: inline-block; vertical-align: middle; width: 20px; height: 22px; margin: -3px 6px 0 0; }
 .cc-s-rbtn { position: absolute; left: 1184px; width: 96px; height: 74px; border: 0; background: none; padding: 0; color: #9ea4ac; cursor: pointer; }
@@ -3682,7 +3718,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   var wallpaperPhotoSrc = null;
   function applyWallpaperPhoto() {
-    var src = state.bgMode === 'frame' ? framePhoto() : '';
+    var src = state.bgMode === 'frame' || (shell && shell.className.indexOf('standby-frame') >= 0) ? framePhoto() : '';
     if (src === wallpaperPhotoSrc) return;
     wallpaperPhotoSrc = src;
     // 다른 배경일 때는 그림을 떼어 디코딩된 사진 메모리를 놓는다.
@@ -3703,6 +3739,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   var frameTarget = 'standby';
   var saveKey = 'k8-theme-ui-v1';
+  var hubRecent = [];   // 미디어 허브 최근 사용 순서(restoreDisplay 보다 먼저 선언해야 덮이지 않는다)
   if (!window.CSS || !window.CSS.supports || !window.CSS.supports('display', 'grid')) {
     document.documentElement.className = 'legacy';
   }
@@ -3916,7 +3953,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       driverNames: state.drivers.slice(0, 2), qcVersion: 2, qcOrder:qcOrder, qcHidden:qcHidden, searchRecent:searchRecent,
       homeCards: state.homeCards,
       homeThirdTile: state.homeThirdTile,
-      mediaShortcuts: state.mediaShortcuts,
+      mediaShortcuts: state.mediaShortcuts, hubRecent: hubRecent,
       tiles: state.appTiles.map(function (item) { return item.id; }), hiddenTiles: hiddenTiles,
       widgets: state.splitWidgets.map(function (item) { return { id:item.id, enabled:item.enabled }; })
     });
@@ -3966,6 +4003,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         state.warmth = {enabled:data.warmth.enabled === true, level:Math.min(5, Math.max(1, Number(data.warmth.level) || 2)),
           start:data.warmth.start, end:data.warmth.end};
       }
+      if (Array.isArray(data.hubRecent)) hubRecent = data.hubRecent.filter(function (id, i, a) {
+        return typeof id === 'string' && /^[a-z]{2,10}$/.test(id) && a.indexOf(id) === i;
+      }).slice(0, 12);
       if (Array.isArray(data.searchRecent)) searchRecent = data.searchRecent.filter(function (key) {
         return typeof key === 'string' && key.length <= 70;
       }).slice(0, 6);
@@ -5807,6 +5847,16 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   /* ===== 0.5.0-test124: ccNC 미디어 허브(첫 화면) + 현재 재생 중 소스 2칸 확장 카드 ===== */
   var mediaHubPage = 0;
+  /* 순정 ccNC 미디어 홈: "최근 재생한 미디어 순으로 아이콘이 표시됩니다"(매뉴얼). 쓴 음원이 맨 앞, 나머지는 한 칸씩 뒤로. */
+  function noteHubRecent(id) {
+    if (!id || !/^(fm|am|dmb|bt|usb|usbvideo|melon|genie|nature|carplay|aa)$/.test(id)) return;
+    if (hubRecent[0] === id) return;
+    var i = hubRecent.indexOf(id);
+    if (i >= 0) hubRecent.splice(i, 1);
+    hubRecent.unshift(id);
+    if (hubRecent.length > 12) hubRecent.length = 12;
+    saveDisplay();
+  }
   var mediaHubAvail = { usb: true, usbVideo: true, bt: true, dmb: true };
   var HUB_BASE_SOURCES = [
     { id: 'fm',       name: 'FM',             kind: 'source' },
@@ -5902,6 +5952,9 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function hubSourceList() {
     var list = HUB_BASE_SOURCES.slice();
+    var rank = function (id) { var r = hubRecent.indexOf(id); return r < 0 ? 100 : r; };
+    var base = function (id) { for (var bi = 0; bi < HUB_BASE_SOURCES.length; bi++) if (HUB_BASE_SOURCES[bi].id === id) return bi; return 99; };
+    list.sort(function (a, b) { return (rank(a.id) - rank(b.id)) || (base(a.id) - base(b.id)); });
     var act = activeHubSource();
     if (act === 'carplay') list.push({ id: 'carplay', name: 'Apple CarPlay', kind: 'source' });
     else if (act === 'aa') list.push({ id: 'aa', name: 'Android Auto', kind: 'source' });
@@ -5938,6 +5991,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function renderCcncMediaHub() {
     var act = activeHubSource();
+    noteHubRecent(act);
     var all = hubSourceList();
     var others = [];
     for (var i = 0; i < all.length; i++) {
@@ -5958,8 +6012,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!pages.length) pages.push({ np: '', items: [] });
     if (mediaHubPage >= pages.length) mediaHubPage = pages.length - 1;
     if (mediaHubPage < 0) mediaHubPage = 0;
-    var curPage = pages[mediaHubPage];
+    // test127: 모든 쪽을 그려 두고(쪽마다 data-hub-pi) 자리는 syncHubOffset 이 transform 으로만 옮긴다
+    // → 밀 때 다음 쪽이 손가락과 같이 따라 들어온다. 오른쪽 끝 ‹ › 화살표는 뺐다(사용자 요청).
     var h = '';
+    for (var pgi = 0; pgi < pages.length; pgi++) {
+    var curPage = pages[pgi];
+    var pgAttr = ' data-hub-pi="' + pgi + '"';
     var col = 0;
     if (curPage.np) {
       var tr = state.tracks[state.trackIndex] || {};
@@ -5986,7 +6044,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var pct = tr.pct > 0 ? Math.round(tr.pct) : 0;
       var timeText = (tr.cur && tr.cur !== '—' && tr.dur && tr.dur !== '—') ? (tr.cur + ' / ' + tr.dur) : '';
       var isRadio = act === 'fm' || act === 'am';
-      h += '<div class="ccnc-pos cc-hub-np" style="left:34px" data-hub-open="' + act + '">' +
+      h += '<div class="ccnc-pos cc-hub-np hub-pg"' + pgAttr + ' style="left:34px" data-hub-open="' + act + '">' +
         '<span class="cc-hub-np-tri"></span>' +
         '<span class="cc-hub-np-art">' + npArt + '</span>' +
         '<div class="cc-hub-np-badge">' +
@@ -6003,8 +6061,8 @@ button.detail-settings-row.switch-row .stock-row-note {
         '<button type="button" class="cc-hub-np-ctrl" style="left:262px" data-hub-ctrl="next" aria-label="다음">' + (isRadio ? CC_ICONS.nextCh : CC_ICONS.next) + '</button>' +
       '</div>' +
       // 진행 막대·시간은 카드 밖 따로 조각: 1초마다 바뀌어도 카드(표지 그림)는 다시 만들지 않는다.
-      '<span class="ccnc-pos cc-hub-np-bar" style="left:56px;right:auto;width:552px;top:396px"><span style="width:' + (isRadio ? 100 : pct) + '%"></span></span>' +
-      '<span class="ccnc-pos cc-hub-np-time" style="left:378px;right:auto;width:228px;top:460px">' + escapeText(timeText) + '</span>';
+      '<span class="ccnc-pos cc-hub-np-bar hub-pg"' + pgAttr + ' style="left:56px;right:auto;width:552px;top:396px"><span style="width:' + (isRadio ? 100 : pct) + '%"></span></span>' +
+      '<span class="ccnc-pos cc-hub-np-time hub-pg"' + pgAttr + ' style="left:378px;right:auto;width:228px;top:460px">' + escapeText(timeText) + '</span>';
       col = 2;
     }
     for (var ci = 0; ci < curPage.items.length; ci++) {
@@ -6012,12 +6070,13 @@ button.detail-settings-row.switch-row .stock-row-note {
       var left = 34 + col * 314;
       var dim = inVehicle && ((item.id === 'usb' && !mediaHubAvail.usb) || (item.id === 'usbvideo' && !mediaHubAvail.usbVideo));
       var sub1 = hubSourceSubtitle(item.id);
-      h += '<button type="button" class="ccnc-pos cc-hub-card' + (dim ? ' dim' : '') + '" style="left:' + left + 'px" data-hub-src="' + item.id + '">' +
+      h += '<button type="button" class="ccnc-pos cc-hub-card hub-pg' + (dim ? ' dim' : '') + '"' + pgAttr + ' style="left:' + left + 'px" data-hub-src="' + item.id + '">' +
         '<span class="cc-hub-art">' + hubCardArt(item.id) + '</span>' +
         '<span class="cc-hub-name">' + escapeText(item.name) + '</span>' +
         (sub1 ? '<span class="cc-hub-sub1">' + escapeText(sub1) + '</span>' : '') +
       '</button>';
       col++;
+    }
     }
     if (pages.length > 1) {
       h += '<div class="ccnc-pos hub-pager-bars">';
@@ -6025,12 +6084,6 @@ button.detail-settings-row.switch-row .stock-row-note {
         h += '<button type="button" class="hub-pager-dot' + (pi === mediaHubPage ? ' on' : '') + '" data-hub-page="' + pi + '" aria-label="미디어 페이지 ' + (pi + 1) + '"></button>';
       }
       h += '</div>';
-      if (mediaHubPage > 0) {
-        h += '<button type="button" class="ccnc-pos hub-page-arrow" style="left:0" data-hub-page="' + (mediaHubPage - 1) + '" aria-label="이전 페이지">‹</button>';
-      }
-      if (mediaHubPage < pages.length - 1) {
-        h += '<button type="button" class="ccnc-pos hub-page-arrow" style="right:0" data-hub-page="' + (mediaHubPage + 1) + '" aria-label="다음 페이지">›</button>';
-      }
     }
     return h;
   }
@@ -6076,6 +6129,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       b.k8Bound = true;
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-hub-src');
+        if (id === 'dmb' || id === 'usbvideo') noteHubRecent(id);
         if (id === 'dmb') { host('pkg:com.daudio.av.app.dmb'); return; }
         if (id === 'usbvideo') { host('pkg:com.daudio.av.app.usbvideo'); return; }
         selectMediaSourceFromUi(id);
@@ -6088,29 +6142,77 @@ button.detail-settings-row.switch-row .stock-row-note {
         var p = parseInt(b.getAttribute('data-hub-page'), 10);
         if (isNaN(p) || p === mediaHubPage) return;
         mediaHubPage = p;
-        renderCcncScreen();
+        syncHubOffset(0, true);
+        setTimeout(renderCcncScreen, 260);
       });
     });
+    syncHubOffset(hubDragPx, false);
     if (!canvas.k8HubSwipe) {
       canvas.k8HubSwipe = true;
-      var sx = 0, sy = 0, tracking = false;
+      // 손가락을 따라 지금 쪽과 옆 쪽이 같이 밀리고(1:1), 놓으면 그 자리에서 이어서 미끄러져 멈춘다.
+      // Android 4.4 WebView 는 touchmove 를 막지 않으면 가로 끌기 중 touchcancel 만 와서 넘어가지 않았다(test126).
+      var sx = 0, sy = 0, lx = 0, lt = 0, vx = 0, tracking = false, horiz = false;
+      var scale = function () { var sc = (shell.clientWidth || 1920) / 1920; return sc > 0 ? sc : 1; };
+      var pageCount = function () { return canvas.querySelectorAll('.hub-pager-dot').length || 1; };
       canvas.addEventListener('touchstart', function (ev) {
         if (state.page !== 'mediahub' || !ev.touches || ev.touches.length !== 1) { tracking = false; return; }
-        sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; tracking = true;
+        sx = lx = ev.touches[0].clientX; sy = ev.touches[0].clientY; lt = Date.now(); vx = 0;
+        tracking = true; horiz = false;
       });
-      canvas.addEventListener('touchend', function (ev) {
-        if (!tracking || state.page !== 'mediahub' || !ev.changedTouches || !ev.changedTouches.length) return;
+      canvas.addEventListener('touchmove', function (ev) {
+        if (!tracking || !ev.touches || !ev.touches.length) return;
+        var x = ev.touches[0].clientX, now = Date.now();
+        if (now > lt) vx = (x - lx) / (now - lt);
+        lx = x; lt = now;
+        var dx = x - sx, dy = ev.touches[0].clientY - sy;
+        if (!horiz && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) horiz = true;
+        if (!horiz) return;
+        ev.preventDefault();
+        var d = dx / scale();
+        var edge = (d > 0 && mediaHubPage === 0) || (d < 0 && mediaHubPage >= pageCount() - 1);
+        hubDragPx = edge ? d / 4 : d;
+        syncHubOffset(hubDragPx, false);
+      });
+      var end = function () {
+        if (!tracking) return;
         tracking = false;
-        var dx = ev.changedTouches[0].clientX - sx;
-        var dy = ev.changedTouches[0].clientY - sy;
-        if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-          var nextP = mediaHubPage + (dx < 0 ? 1 : -1);
-          if (nextP < 0) nextP = 0;
-          mediaHubPage = nextP;
-          renderCcncScreen();
-        }
-      });
+        if (!horiz) return;
+        horiz = false;
+        var d = (lx - sx) / scale();
+        var fling = Math.abs(vx) > 0.35;   // 빠르게 튕기면 짧게 밀어도 넘어간다
+        var nextP = mediaHubPage;
+        if ((d < -240 || (fling && vx < 0 && d < -30)) && mediaHubPage < pageCount() - 1) nextP++;
+        else if ((d > 240 || (fling && vx > 0 && d > 30)) && mediaHubPage > 0) nextP--;
+        hubDragPx = 0;
+        mediaHubPage = nextP;
+        syncHubOffset(0, true);            // 손을 뗀 자리에서 바로 이어서 미끄러진다(빈 화면 없음)
+        setTimeout(function () {
+          if (state.page !== 'mediahub' || tracking) return;
+          lastCcncHtml = '';
+          renderCcncScreen();             // 쪽 점만 바뀐다(카드는 그대로)
+        }, 260);
+      };
+      canvas.addEventListener('touchend', end);
+      canvas.addEventListener('touchcancel', end);
+      // 끌고 난 뒤 손을 뗀 자리의 카드가 눌리지 않게
+      canvas.addEventListener('click', function (ev) {
+        if (Math.abs(lx - sx) > 10 && state.page === 'mediahub') { ev.stopPropagation(); ev.preventDefault(); sx = lx; }
+      }, true);
     }
+  }
+  var hubDragPx = 0;
+  /* 허브 쪽 자리: 쪽 번호(data-hub-pi) - 지금 쪽 = 몇 화면 옆인지. 그리기·조각 교체 뒤에도 늘 다시 맞춘다. */
+  function syncHubOffset(drag, anim) {
+    var canvas = document.getElementById('ccnc-canvas');
+    if (!canvas) return;
+    Array.prototype.forEach.call(canvas.querySelectorAll('.hub-pg'), function (el) {
+      var pi = parseInt(el.getAttribute('data-hub-pi'), 10) || 0;
+      var x = Math.round((pi - mediaHubPage) * 1920 + (drag || 0));
+      var tr = anim ? '-webkit-transform .24s cubic-bezier(.2,.8,.25,1)' : 'none';
+      el.style.webkitTransition = tr;
+      el.style.transition = anim ? 'transform .24s cubic-bezier(.2,.8,.25,1)' : 'none';
+      el.style.webkitTransform = el.style.transform = 'translate3d(' + x + 'px,0,0)';
+    });
   }
 
   function ccncAction(what) {
@@ -6327,6 +6429,19 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   var sheetOpen = false, lastSheetHtml = '';
+  // 순정 재생 화면 오른쪽 위 사운드 모드 칸(Meridian 기본·서라운드·커스텀). 앰프에 설정이 없으면 -1 → 숨김.
+  var sheetFx = { source: '', index: -1, askedAt: 0 };
+  var FX_NAMES = ['기본', '서라운드', '커스텀'];
+  function sheetFxSource(src) { return /^(bt|usb|melon|genie|carplay|aa)$/.test(src || ''); }
+  function requestSheetFx(force) {
+    var src = state.mediaSource;
+    if (!sheetFxSource(src) || !inVehicle || !window.K8Host || !window.K8Host.requestSoundEffect) return;
+    var now = Date.now();
+    if (!force && sheetFx.source === src && now - sheetFx.askedAt < 2000) return;
+    sheetFx.askedAt = now;
+    if (sheetFx.source !== src) { sheetFx.source = src; sheetFx.index = -1; }
+    window.K8Host.requestSoundEffect(src);
+  }
   var SHEET_ICO = {
     shuffle: '<svg viewBox="0 0 40 40"><path d="M5 12h8c6 0 8 16 14 16h7M5 28h8c2.4 0 4-2.4 5.4-5.2M22 16.6c1.3-2.5 2.9-4.6 5-4.6h7" style="fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round"/><path d="M30 7l6 5-6 5zM30 23l6 5-6 5z" style="fill:currentColor"/></svg>',
     repAll: '<svg viewBox="0 0 40 40"><path d="M6 20v-4c0-3.3 2.7-6 6-6h17M34 20v4c0 3.3-2.7 6-6 6H11" style="fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round"/><path d="M27 5l8 5-8 5zM13 25l-8 5 8 5z" style="fill:currentColor"/></svg>',
@@ -6361,8 +6476,14 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<button type="button" class="cc-s-confirm-btn cc-s-confirm-cancel" data-cc="usb-hide-no">취소</button>' +
           '<button type="button" class="cc-s-confirm-btn cc-s-confirm-ok" data-cc="usb-hide-yes">숨기기</button></div>' : '');
     }
+    var fxIdx = sheetFx.source === state.mediaSource ? sheetFx.index : -1;
+    var fxHtml = fxIdx >= 0 && fxIdx < 3
+      ? '<button type="button" class="ccnc-pos cc-s-fx" data-cc="sound-fx" aria-label="사운드 모드 ' + FX_NAMES[fxIdx] + ', 다음 모드로">' +
+        '<i style="top:8px"' + (fxIdx === 0 ? ' class="on"' : '') + '></i><i style="top:22px"' + (fxIdx === 1 ? ' class="on"' : '') + '></i>' +
+        '<i style="top:36px"' + (fxIdx === 2 ? ' class="on"' : '') + '></i>' + FX_NAMES[fxIdx] + '</button>'
+      : '';
     return '<span class="ccnc-pos cc-sheet-panel"></span>' +
-      ccBack(sourceLabel(state.mediaSource) || '블루투스 오디오') +
+      ccBack(sourceLabel(state.mediaSource) || '블루투스 오디오') + fxHtml +
       '<span class="ccnc-pos ccnc-txt cc-d-dev">' + escapeText(dev) + '</span>' +
       '<span class="ccnc-pos ccnc-txt cc-big" style="top:206px;' + tw + '">' + (loading ? skelLineHtml('640px') : escapeText(known ? tr.title : '타이틀 정보 없음')) + '</span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-artist" style="' + tw + '">' + (loading ? skelLineHtml('380px') : escapeText(tr.artist || '아티스트 정보 없음')) + '</span>' +
@@ -6411,6 +6532,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function renderSheet() {
     var canvas = document.getElementById('cc-sheet-canvas');
     if (!sheetOpen || !canvas) return;
+    requestSheetFx(false);
     var html = musicSheetHtml();
     if (html === lastSheetHtml) { syncSheetKnob(canvas); return; }
     lastSheetHtml = html;
@@ -6430,6 +6552,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         var what = b.getAttribute('data-cc');
         if (what === 'mlist') { closeSheet(); return; }
         if (what.indexOf('usb-') === 0) { sheetUsbAction(what); return; }
+        if (what === 'sound-fx') {
+          var cur = sheetFx.source === state.mediaSource ? sheetFx.index : -1;
+          if (cur < 0 || !allowAction('sheet-sound-fx') || !window.K8Host || !window.K8Host.setSoundEffect) return;
+          window.K8Host.setSoundEffect(state.mediaSource, (cur + 1) % 3);
+          return;
+        }
         if (what === 'open-streaming-app') {
           closeSheet();
           if (state.mediaSource === 'melon' || state.mediaSource === 'genie') host('source-' + state.mediaSource);
@@ -6531,6 +6659,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function openSheet() {
     sheetOpen = true; lastSheetHtml = ''; usbHideConfirm = false;
+    requestSheetFx(true);
     renderSheet();
     document.getElementById('cc-sheet').className = 'cc-sheet open';
   }
@@ -10128,9 +10257,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     setClass(shell, 'aux-mode', next === 'search' || next === 'memo');
     var standby = document.getElementById('view-standby');
     if (next === 'standby' && state.standbyMode === 'frame' && !photo.standby) requestStockFrame(false);
-    standby.style.backgroundImage = state.standbyMode === 'frame' && framePhoto() ? 'url("' + framePhoto() + '")' : '';
-    standby.style.backgroundSize = 'cover';
-    standby.style.backgroundPosition = 'center';
+    // test127: 대기 화면 칸(.deck 안, 가장자리에서 들어간 자리)에 사진을 따로 깔면 전체 배경 사진 위에 한 장이 더 겹쳐
+    // 테두리처럼 보였다(실차 사진 12-04) → 사진은 화면 전체 배경(.wallpaper-photo) 한 장만.
+    standby.style.backgroundImage = '';
+    setClass(shell, 'standby-frame', next === 'standby' && state.standbyMode === 'frame');
+    applyWallpaperPhoto();
     document.getElementById('standby-date').hidden = state.standbyMode === 'none';
     var analog = state.standbyMode === 'clock' && state.standbyClock === 'analog';
     document.getElementById('standby-clock').hidden = state.standbyMode === 'none' || analog;
@@ -10576,6 +10707,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     setMediaSource: function (source) {
       if (!source) return;
       state.mediaSource = source;
+      noteHubRecent(source);
       if (!livePreview) {
         var idxMap = { bt: 0, nature: 1, usb: 2, fm: 3, am: 3, melon: 4, genie: 5 };
         if (idxMap[source] !== undefined) state.trackIndex = idxMap[source];
@@ -10667,6 +10799,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       var note = document.getElementById('stock-write-note');
       if (!note) return;
       note.textContent = (ok ? '저장됨: ' : '저장 안 됨: ') + (message || '') + (key ? ' (' + key + ')' : '');
+    },
+    soundEffectChanged: function (source, index) {
+      var idx = typeof index === 'number' && index >= 0 && index <= 2 ? index : -1;
+      if (sheetFx.source === source && sheetFx.index === idx) return;
+      sheetFx.source = String(source || '');
+      sheetFx.index = idx;
+      lastSheetHtml = '';
+      if (sheetOpen) renderSheet();
     },
     soundWriteResult: function (ok, message) {
       soundPendingWrite = false;
@@ -10932,6 +11072,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         updateMusicPlayButtons();
       }
       state.mediaSource = incomingSource;
+      noteHubRecent(incomingSource);
       mediaSettings = settings || '';
       if (state.page === 'media' || state.page === 'music') {
         var hEl = document.getElementById('detail-heading-text');
@@ -11569,8 +11710,13 @@ button.detail-settings-row.switch-row .stock-row-note {
       setClass(qcTiles.voiceMemo, 'is-recording', rec);
       setClass(qcTiles.voiceMemo, 'is-busy', busy);
       if (qcMemoStatus) {
-        qcMemoStatus.textContent = busy ? '음성 메모 연결 중...'
+        var memoText = busy ? '음성 메모 연결 중...'
           : (rec ? '음성 메모 녹음 중입니다.' : '음성 메모 녹음 대기 중입니다.');
+        // Chrome 30 은 keep-all 이 없어 낱말 가운데서 꺾인다 → 낱말마다 nowrap 조각, 같은 글이면 다시 쓰지 않는다
+        if (qcMemoStatus.getAttribute('data-text') !== memoText) {
+          qcMemoStatus.setAttribute('data-text', memoText);
+          qcMemoStatus.innerHTML = memoText.split(' ').map(function (w) { return '<span class="qcw">' + escapeText(w) + '</span>'; }).join(' ');
+        }
       }
     }
   }

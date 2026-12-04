@@ -84,7 +84,8 @@ html.night #art { background: #2a2a2a; }   /* 표지 없을 때 칸이 바탕(#1
   background: linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,.11), rgba(255,255,255,0));
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-animation: sheet-sweep 1.4s ease-in-out infinite; animation: sheet-sweep 1.4s ease-in-out infinite; }
-#sheet-lyrics-tab { position:absolute; left:965px; top:384px; color:#eee; background:#25282d; border:0; border-radius:6px; width:148px; height:56px; font-size:26px; }
+/* 순정 재생 줄(이전·재생·다음) 다음 칸 = 순정 좋아요(👍) 자리. 좋아요·곡 정보가 보이면 그 뒤로 민다. */
+#sheet-lyrics-tab { position:absolute; left:640px; top:404px; color:#eee; background:#25282d; border:0; border-radius:6px; width:148px; height:56px; font-size:26px; }
 #sheet-lyrics-tab[aria-pressed="true"] { background:#2fae9c; color:#ffffff; font-weight:700; }
 #sheet-lyrics-tab:disabled { opacity:.45; }
 body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, body.lyrics-open #album { visibility:hidden; }
@@ -719,6 +720,7 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       }
       var inf = typeof o.info === 'number' ? o.info : -1;
       infoBtn.hidden = inf < 0;
+      lyricsTab.style.left = (inf >= 0 ? 960 : lk >= 0 ? 800 : 640) + 'px';
       var ef = o.effect ? String(o.effect).replace(/^\s+|\s+$/g, '') : '';
       fxEl.hidden = !ef;
       var idx = typeof o.effectIndex === 'number' ? o.effectIndex : -1;

@@ -20,7 +20,9 @@ param(
   # -Collect: 시스템 파일·설정·상태 전체를 읽어 온다(tools/car_collect.ps1, 읽기 전용, 수 분~수십 분)
   [switch]$Collect,
   # -States: -Collect 때 화면 상태별(테마 홈·내비·분할·5W 홈) 기록을 Enter 로 하나씩 남긴다
-  [switch]$States
+  [switch]$States,
+  # -Record 초: 차 데이터 녹화(tools/k8_replay.cjs, 테마가 받는 값만 읽음) → private/replay/visit-<시각>.json, 에뮬레이터에서 재생
+  [int]$Record = 0
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -121,6 +123,15 @@ Start-Sleep -Seconds 3
 & $adb -s $Serial shell 'screencap -p /sdcard/k8visit.png' | Out-Null
 & $adb -s $Serial pull /sdcard/k8visit.png (Join-Path $out '55-theme-home.png') 2>&1 | Out-Null
 & $adb -s $Serial shell 'rm /sdcard/k8visit.png' | Out-Null
+
+if ($Record -gt 0) {
+  $node = Join-Path $env:LOCALAPPDATA 'k8-tools
+ode
+ode.exe'
+  if (-not (Test-Path $node)) { $node = 'node' }
+  Say "   차 데이터 녹화 $Record 초(그동안 음악·내비·USB 화면을 평소처럼 쓰면 같이 담김)…"
+  & $node (Join-Path $PSScriptRoot 'k8_replay.cjs') record --serial $Serial --seconds $Record --name ("visit-" + $stamp) 2>&1 | ForEach-Object { Say ("   " + $_) }
+}
 
 $sec = [int]((Get-Date) - $started).TotalSeconds
 Say "자동 단계 끝($sec 초). 결과: $out"

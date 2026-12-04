@@ -457,28 +457,7 @@ public class HomeActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (PAGE.equals(url)) {
                     pageReady = true;
-                    rendererPingAt = 0;
-                    lastControlsScript = lastPairedScript = lastPhoneScript = "";
-                    lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
-                    syncProjection();
-                    syncMapContent();
-                    syncRoute();
-                    syncMedia();
-                    syncCover();
-                    syncControls();
-                    syncSystemSettings();
-                    syncClimate();
-                    syncHybrid();
-                    syncWeather();
-                    syncVehicle();
-                    if (quickControl != null) quickControl.refresh();
-                    syncFlags();
-                    syncSavedPlaces();
-                    syncPhoto("standby");
-                    syncPhoto("split");
-                    syncPhoto("profile0");
-                    syncPhoto("profile1");
-                    if (!stockFrameLink.isEmpty()) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
+                    pushAllToPage();
                     openPendingHome();
                 }
             }
@@ -1133,6 +1112,33 @@ public class HomeActivity extends Activity {
             + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ")", null);
     }
 
+    /** 페이지가 뜰 때 보내는 현재 상태 묶음. "k8-resync" 동작(녹화 도구 tools/k8_replay.cjs)도 이것으로 다시 보낸다(읽기만). */
+    private void pushAllToPage() {
+        if (!pageReady) return;
+        rendererPingAt = 0;
+        lastControlsScript = lastPairedScript = lastPhoneScript = "";
+        lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
+        syncProjection();
+        syncMapContent();
+        syncRoute();
+        syncMedia();
+        syncCover();
+        syncControls();
+        syncSystemSettings();
+        syncClimate();
+        syncHybrid();
+        syncWeather();
+        syncVehicle();
+        if (quickControl != null) quickControl.refresh();
+        syncFlags();
+        syncSavedPlaces();
+        syncPhoto("standby");
+        syncPhoto("split");
+        syncPhoto("profile0");
+        syncPhoto("profile1");
+        if (!stockFrameLink.isEmpty()) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
+    }
+
     private interface SoundWrite { StockSound.Result run(); }
 
     /** 사운드 쓰기는 한 번에 하나만, UI 스레드 밖에서. 끝나면 결과를 화면에 알리고 값을 다시 읽는다. */
@@ -1160,6 +1166,35 @@ public class HomeActivity extends Activity {
                 });
             }
         }, "K8HomeSoundWrite").start();
+    }
+
+    /**
+     * 테마 재생 팝업의 사운드 모드 칸(Meridian 기본·서라운드·커스텀, 내비 위 팝업과 같은 값).
+     * write < 0 이면 읽기만, 0~2 면 순정과 같은 setSound(60, 값) + 음원 키 쓰기 뒤 다시 읽는다.
+     * 결과는 K8Home.soundEffectChanged(source, index) — 앰프에 Meridian 설정이 없으면 -1(칸 숨김).
+     */
+    private volatile boolean soundEffectBusy;
+    private void soundEffect(final String source, final int write) {
+        if (source == null || soundEffectBusy) return;
+        soundEffectBusy = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                int user = HeadUnitInfo.profile(HomeActivity.this, new org.json.JSONObject());
+                boolean ok = true;
+                if (write >= 0) ok = StockSound.setEffectIndex(HomeActivity.this, source, user, write);
+                final int index = StockSound.effectIndex(HomeActivity.this, source, user);
+                final boolean failed = !ok;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        soundEffectBusy = false;
+                        if (isDestroyed() || !pageReady) return;
+                        web.evaluateJavascript("window.K8Home.soundEffectChanged && window.K8Home.soundEffectChanged("
+                            + javascriptString(source) + "," + index + ")", null);
+                        if (failed) toast("순정 사운드 모드를 변경할 수 없습니다.");
+                    }
+                });
+            }
+        }, "K8HomeSoundEffect").start();
     }
 
     private void reportSoundResult(boolean ok, String message) {
@@ -1641,6 +1676,23 @@ public class HomeActivity extends Activity {
             });
         }
 
+        /** 재생 팝업 사운드 모드 읽기(bt·usb·melon·genie·carplay·aa). */
+        @JavascriptInterface public void requestSoundEffect(final String source) {
+            soundEffect(source, -1);
+        }
+
+        /** 재생 팝업 사운드 모드 바꾸기(0 기본, 1 서라운드, 2 커스텀). "사운드 직접 변경" 스위치가 켜져 있을 때만. */
+        @JavascriptInterface public void setSoundEffect(final String source, final int index) {
+            if (index < 0 || index > 2) return;
+            if (!ThemePrefs.soundWrite(HomeActivity.this)) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() { toast("사운드 직접 변경 스위치가 꺼져 있습니다."); }
+                });
+                return;
+            }
+            soundEffect(source, index);
+        }
+
         /** 전후/좌우(테마 단위 -10~10). "사운드 직접 변경" 스위치가 켜져 있을 때만 쓴다. */
         @JavascriptInterface public void setSoundFadeBalance(final int fade, final int balance) {
             writeSound(new SoundWrite() {
@@ -1935,6 +1987,10 @@ public class HomeActivity extends Activity {
                 uiHandler.removeCallbacks(applyPendingNature);
             }
             changeMediaSource(source, true);
+        } else if ("k8-resync".equals(action)) {
+            pushAllToPage();
+            lastMapSnapAt = 0;
+            pushMapSnapshot();
         } else if ("media-refresh".equals(action)) {
             sendBroadcast(new Intent(StockMedia.REQUEST));
         } else if ("media-player".equals(action)) {

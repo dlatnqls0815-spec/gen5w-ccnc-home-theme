@@ -799,7 +799,11 @@ public final class KeyHelper {
                 c = db.rawQuery("SELECT file_path FROM driver" + user + "_front ORDER BY _id LIMIT 8", null);
                 while (c.moveToNext()) {
                     String p = c.getString(0);
-                    if (p != null && !p.isEmpty()) paths.add(p.trim());
+                    if (p == null) continue;
+                    p = p.trim();
+                    // 순정은 "file:///oem_data/wallpaper/User_1/front_image/<시각>_0" 처럼 URL 로 저장한다(2026-12-04 실차).
+                    if (p.startsWith("file://")) p = android.net.Uri.decode(p.substring("file://".length()));
+                    if (!p.isEmpty()) paths.add(p);
                 }
             } catch (Throwable t) {
                 log("stockframe db: " + t);
@@ -821,7 +825,12 @@ public final class KeyHelper {
             if (bytes == null || bytes.length < 64) continue;
             boolean jpeg = (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8;
             boolean png = (bytes[0] & 0xff) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
-            if (jpeg || png) return bytes;
+            boolean webp = bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+            boolean bmp = bytes[0] == 'B' && bytes[1] == 'M';
+            if (jpeg || png || webp || bmp) return bytes;
+            log("stockframe: unknown image header " + String.format(Locale.US, "%02x%02x%02x%02x",
+                bytes[0] & 0xff, bytes[1] & 0xff, bytes[2] & 0xff, bytes[3] & 0xff) + " in " + img.getName());
         }
         if (!paths.isEmpty()) log("stockframe: no readable image among " + paths.size());
         return null;

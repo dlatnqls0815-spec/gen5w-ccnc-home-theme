@@ -1,5 +1,54 @@
 # K8 Gen5W 홈
 
+## 차 데이터 녹화·재생 + 0.5.0-test129 (2026-12-04, 미설치·미커밋)
+- 목적: 5W 통째 에뮬레이션은 불가(TCC803x ARM 보드·마이컴/CAN/앰프 HAL·odex) → 테마가 차에서 받는 값을 녹화해 에뮬레이터(AVD k8-ccnc)에서 다시 넣는다.
+- `tools/k8_replay.cjs`:
+  - `record --serial <차> --seconds N --name X`: 떠 있는 테마 페이지에 녹화기를 붙여 Java→페이지 호출(`window.K8Home.*`, 스택에 android_asset 프레임이 없는 것 = Java)과 `K8Host` 돌려주는 함수 값(loadDisplay·mediaHubStatus·radioList…)을 적는다. 시작 때 `performAction('k8-resync')` 로 현재 상태 전체를 한 번 더 받고, `k8photo/` 사진은 그 자리에서 JPEG data: 로 바꿔 둔다. 큰 글(표지·지도 사진)은 `blobs` 로 한 번만. 끝나면 녹화기를 뗀다(K8Home 감싼 함수는 통과만). 결과 `private/replay/*.json`(곡·주소·사진 → 커밋·외부 전송 금지).
+  - `play <파일> [--at 초] [--live] [--keep-display]`: 에뮬레이터 테마를 다시 띄우고 재생기를 붙여(에뮬레이터 Java 가 넣는 빈 값은 막음) 녹화 호출을 차례로 넣는다. 묻는 값은 녹화값, `requestUsbCategory`·`requestPlaylist`·`requestSoundEffect`·`lyrics` 는 녹화된 답을 돌려줌. 페이지를 다시 읽으면 풀린다.
+  - `list`: 녹화 목록.
+  - Chrome 30 WebView 는 `Page.addScriptToEvaluateOnLoad` 를 받아 놓고 실행하지 않음(확인) → "붙이는" 방식.
+- `tools/car_visit.ps1 -Record 300`: 차 방문 끝에 5분 녹화(`visit-<시각>.json`). 녹화 동안 차에서 음악·내비·USB 를 평소처럼 쓰면 같이 담김.
+- 시험 장면 `private/replay/sample-car-1204.json`: PC 기록으로 만든 것(실차 녹화 아님) — 18:44 실차 캡처에서 자른 지도 사진·표지, BT 박효신, 사운드 모드 서라운드, 야간, 현재 위치 주소, 기온. 에뮬레이터 재생 확인(`private/emu/replay-home.png`).
+- test129(Java): `onPageFinished` 의 상태 묶음을 `pushAllToPage()` 로 빼고 `k8-resync` 동작 추가(+ 지도 사진 다시 찍기). 읽기만. 빌드 `K8-ccNC-Home-NEMESIS-0.5.0-test129-USB.zip`(versionCode 190) sha256 `9d5a2795…8ee067`, `c30_check` 0곳, `bar_guard` 36화면 같음. test127·128 수정 포함. 녹화의 "처음 상태 한 번에 받기"는 차에 test129 이상이 있어야 함(아니면 녹화 중 바뀌는 값만).
+- 한계: 내비 위 하단바·재생 팝업·분할 칸(다른 WebView)은 아직 녹화 안 함, 차 속도(자바 그림)는 지도 사진에 찍힌 값만.
+- 에뮬레이터 Java 의 `systemSettingsChanged` 한글이 깨져 오는 것은 에뮬레이터 쪽 문제(CDP 한글은 정상).
+
+## 차 없이 차와 같은 화면 확인: Android 4.4 에뮬레이터 (2026-12-04 구축)
+- 이유: PC Edge 의 Chrome 30 흉내(`c30_preview`)는 진짜 Chrome 30 계산 차이를 못 잡는다(test124 퀵 컨트롤이 PC 에선 멀쩡, 차에선 찌그러짐).
+- 구성: SDK `emulator` + `system-images;android-19;default;x86`, AVD `k8-ccnc`(1920x720, density 240, WHPX 가속). WebView = `Chrome/30.0.0.0`, 웹 1280x480, 배율 1.5, `legacy` — 차와 같음. 차 글꼴(`private/vehicle/visit-20261130-175925/collect/A/system/fonts` + `system_fonts.xml`·`fallback_fonts.xml`)을 `/system` 에 넣고 ko-KR(에뮬레이터는 `-writable-system` 으로 켜야 유지).
+- 사용: `node tools/emu_screens.cjs --apk <k8home.apk> [--only qc,mediahub] [--out 폴더]` → 에뮬레이터 켜기(없으면)·글꼴(없으면)·설치·실행·CDP(포트 9333)·화면 11개 screencap(`private/emu/<시각>/`, 페이지 오류는 `00-report.txt`). 화면 목록은 파일 안 `SCREENS`. CSS 시험은 `K8_CDP_PORT=9333 node tools/car_cdp.cjs -e ...` 로 `<style>` 끼워 바로 확인 가능.
+- 한계: 순정 내비·BT·USB·도우미 없음(값은 빈 상태/대기). 화면 모양 확인용.
+- 실차 비교: 홈 화면이 실차 캡처(`visit-20261204-182044/55-theme-home.png`)와 위치·글자 모양 같음.
+
+## 0.5.0-test128: 퀵 컨트롤 버튼 정렬·줄바꿈(에뮬레이터로 찾음) (2026-12-04, 미설치·미커밋)
+- 에뮬레이터에서 test127 퀵 컨트롤: 칸 크기는 맞았지만 Chrome 30 은 **`<button>` 을 flex 상자로 못 씀** → 얇은 칸 아이콘이 글자 옆에 붙고, Auto·음성·벨·녹음 단추 안 내용이 왼쪽으로 쏠림. 또 **`word-break: keep-all` 없음** → "중입/니다" 로 꺾임.
+- 수정(`.legacy` 만): 얇은 칸 block + line-height 68px, 아이콘 absolute right 21px. `.qc-sub-btn`/`.qc-memo-rec` block + 가운데 absolute, `.qc-bar-row` block(막대·메모 글은 left 107px absolute). 메모 상태 글은 낱말마다 `.qcw` nowrap 조각(같은 글이면 다시 안 씀).
+- 검증: 에뮬레이터 `private/emu/test128/`(홈·전체 메뉴·퀵·퀵 편집·허브·음악·USB·라디오·설정·화면구성·대기 화면) 페이지 오류 0, `c30_check` 0곳, `bar_guard` 36화면 같음. 빌드 `K8-ccNC-Home-NEMESIS-0.5.0-test128-USB.zip`(versionCode 189) sha256 `0bf0d523…14e4fb5`. test127 의 대기 화면·허브 수정 포함.
+
+## 0.5.0-test127: 퀵 컨트롤 Chrome 30 찌그러짐 + 대기 화면 액자 테두리 + 허브 쪽 넘김 손가락 동기 (2026-12-04, 미설치(차 꺼짐)·미커밋)
+- 퀵 컨트롤(실차 사진: 칸이 제목 한 줄 높이로 찌그러지고 얇은 칸 글자 없음): test124 배치가 `.qc-grid{flex:1}` → `.qc-col{height:100%}` → 칸 `calc(50% - 13px)`/`calc(25% - 19.5px)` 로 **flex 로 늘어난 상자 안의 % 높이**에 기대는데, Chrome 30 은 이걸 auto 로 푼다(PC Edge 흉내로는 안 보임 — 홈 카드도 같은 이유로 legacy 블록 배치). → `.legacy .qc-grid` block+relative, 열 3개 absolute top/bottom 0 + `calc((100% - 54px)/3)` 폭·left, 칸 block(버튼은 width:100%). PC legacy 실측 29/61, 폭 389, 높이 70/166, 간격 27/26 = test124 기준과 같음. 차에서 확인 필요.
+- 대기 화면 디지털 액자 테두리: `showPage` 가 `#view-standby`(.deck 안, 가장자리에서 2.2%/11.5% 들어간 칸)에 같은 사진을 cover 로 따로 깔아 전체 배경 사진 위에 한 장이 겹쳐 보였음 → 그 배경 제거, `shell.standby-frame` 일 때 `.wallpaper-photo`(화면 전체) 한 장만.
+- 미디어 허브: ‹ › 화살표 삭제. 모든 쪽을 그려 두고(`.hub-pg` + `data-hub-pi`) `syncHubOffset(drag, anim)` 이 transform 으로 (쪽-지금 쪽)×1920+끌기만큼 옮김 → 지금 쪽·옆 쪽이 손가락과 1:1, 놓으면 그 자리에서 .24s 로 이어 미끄러짐(240px 넘거나 빠르게 튕기면 넘어감, 끝 쪽은 1/4 저항). 그리기·조각 교체 뒤 bind 에서 늘 다시 맞춤(patch 는 `__k8html` 원문 비교라 transform 때문에 갈리지 않음). 쪽 점 눌러도 미끄러짐. `.ccnc-canvas[data-page=mediahub]{overflow:hidden}`.
+- 빌드: `k8home-0.5.0-test127.apk`(versionCode 188) + `K8-ccNC-Home-NEMESIS-0.5.0-test127-USB.zip` sha256 `7312f44f…cf1da70`. `c30_check` 0곳, `bar_guard` 36화면 같음, PC 터치 시험 오류 0. 차 응답 없어 설치 못 함.
+
+## 0.5.0-test126: 순정 디지털 액자 사진 읽기 고침 + 미디어 허브 밀어 넘기기·최근 순서 + 날짜 크기 (2026-12-04, 18:43 차 설치·미커밋)
+- 실차 확인(18:44): `K8Home: stock frame user 1: 1043598B -> 1043598B`, 홈 배경에 순정 디지털 액자 사진 표시(`60-after-frame.png`), 날짜 글자 제목과 같음(WebView 23px = 1.77vw). 허브 밀기·최근 순서는 사용자 확인 대기.
+- test125 는 18:20 차에 설치함(전엔 test117). 차 주소가 바뀌어 `private/k8-addr` 갱신.
+- 디지털 액자 "대기 화면 설정했는데 못 가져옴": 실차 CDP 로 `stock-frame-reload` → `K8Home: stock frame user 1: none`. `content query --uri content://com.android.themesettings.digitalframe.db.DBProvider/driver1_front`(읽기) 결과 `file_path=file:///oem_data/wallpaper/User_1/front_image/<시각>_0`(확장자 없음, system 0600, 1MB). 도우미가 `/` 로 시작하는 경로만 받아 건너뛰던 것 → `file://` 떼고 `Uri.decode`, 머리글 JPEG/PNG/WEBP/BMP 허용, 모르는 머리글은 keys.log 에 남김. (adb shell 은 keys.log·DB 를 못 읽음, 진단 로그 USB 저장은 USB 없어서 실패)
+- 미디어 허브: ① 밀어 넘기기 — 손가락 따라 카드가 밀리고(끝 쪽은 1/4 저항), 65px 넘으면 옆으로 빠지고 다음 쪽이 반대편에서 들어옴. Android 4.4 는 touchmove 를 막지 않으면 touchcancel 만 와서 예전 코드가 안 넘어갔음 → 가로 끌기면 preventDefault, touchcancel 도 끝으로 처리, 끈 뒤 클릭 막음. ② 최근 순서 — `hubRecent`(saveDisplay 에 저장) 쓴 음원이 맨 앞, 나머지 한 칸씩 뒤로, 안 쓴 건 기본 순서. 재생 중 소스 바뀔 때(setMediaSource·미디어 방송·허브 그리기)와 DMB·USB 비디오 누를 때 기록. `var hubRecent` 는 restoreDisplay 보다 앞에 선언해야 함(뒤에 두면 다시 [] 로 덮임 — PC 에서 잡음).
+- 날짜: `.top-date` 1.56vw → 1.77vw(왼쪽 위 제목과 같은 34px, 사용자 선택).
+- 빌드: `k8home-0.5.0-test126.apk`(versionCode 187) + `K8-ccNC-Home-NEMESIS-0.5.0-test126-USB.zip` sha256 `9ff20783…b770c8`. `c30_check` 0곳, `bar_guard` 36화면 같음, PC 터치 시험(밀기 왕복·저장 후 다시 불러오기) 페이지 오류 0.
+- 차에서 볼 것: 홈 배경 디지털 액자·대기 화면·화면구성 미리보기에 순정 대기 화면 사진(로그 `stock frame user 1: NNNB -> NNNB`), 허브 밀기, 음원 바꾼 뒤 허브 순서, 날짜 크기.
+
+## 0.5.0-test125: 테마 재생 팝업에 Meridian 사운드 모드 칸 + 내비 위 팝업 가사 단추 순정 자리 (2026-12-04, 미설치·미커밋)
+- 사용자 질문 "미디어 팝업에서 메리디안 설정이 빠져 보이는데 메리디안 있는 차는 보이나?":
+  - 내비 위 팝업(`media_sheet.html`): 원래 있음(test83, 12-02 실차에서 BT 운전자1 = 60,1 서라운드 일치 확인). test124 캡처 스크립트가 `effect:''` 를 넣어서 안 보였던 것. 사용자 차 설정 덤프에 모든 음원 `hkmc_sndset_avmode_*` = `60,x`(Meridian 있음). FM·AM·USB 비디오는 `StockSound.avModeName` 에 없어 숨김(키는 있음, DMB 는 59번이라 다른 설정).
+  - 테마 안 재생 팝업(`index.html` `musicSheetHtml`): 진짜로 없었음 → 추가. `.cc-s-fx` 화면 좌표 (1094,94,166×60) = 내비 위 팝업과 같은 자리. 누르면 다음 모드.
+  - Java: `K8Host.requestSoundEffect(source)` / `setSoundEffect(source, index)`(사운드 직접 변경 스위치 켜졌을 때만, `StockSound.setEffectIndex`) → `K8Home.soundEffectChanged(source, index)`. 팝업 열 때와 열린 동안 2초마다 읽음. -1 이면 칸 숨김.
+- 내비 위 팝업 `가사` 단추: 재생 줄과 진행선 사이에 떠 있던 자리(965,384) → 순정 재생 줄의 다음 칸(순정 매뉴얼 `D-media_music_main` 좋아요 자리, left 640 top 404). 좋아요·곡 정보가 보이면 그 뒤로 밀림.
+- 빌드: `k8home-0.5.0-test125.apk`(versionCode 186) + `K8-ccNC-Home-NEMESIS-0.5.0-test125-USB.zip` sha256 `672358ba…67f55c00`. `c30_check` 0곳, `bar_guard` 36화면 같음, 1920×720 캡처 `captures/test125/`(페이지 오류 0).
+- 차에서 볼 것: 블루투스·USB·멜론 재생 팝업(테마 안·내비 위 둘 다) 오른쪽 위 사운드 모드 칸이 순정 사운드 설정 값과 같은지, 눌러서 바뀌는지(사운드 직접 변경 켜고), 가사 단추 자리.
+
 ## 0.5.0-test124: 퀵 컨트롤 5W 순정 이식(7타일 1:1 비율) + 미디어 허브 + USB/멜론/지니 3단 화면 + USB 팝업 (2026-12-04, 미설치·커밋)
 - 진행: 안티그래비티(계정 2)가 계획서(`~/.gemini/antigravity-cli/brain/de90d02d…/implementation_plan.md`, Claude 1차 검수 반영, 사용자 "진행해" 승인)대로 Java 쪽과 CSS 를 넣다가 한도로 멈춤 → Claude 가 이어서 웹 쪽(index.html·media_sheet.html)·검사·빌드.
 - **퀵 컨트롤 5W 순정 이식 + 1:1 ccNC 비율 정합 (Claude 3차 검수 최종 승인)**:
