@@ -1749,6 +1749,13 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
   border: 1px solid rgba(255,255,255,.12); color: #dce2e8; font-size: 1.15vw;
 }
 .ccnc-tone-reset:active { background: #2b313a; }
+/* ccNC 디스플레이 밝기 초기값(ccNC_D-settings_display_Illumination.png): 가운데 정렬 중간 폭 버튼 */
+.ccnc-reset-row { margin: 1.8vw 0 .6vw; text-align: center; }
+.ccnc-reset-btn {
+  display: inline-block; min-width: 14.5vw; height: 4vw; padding: 0 2.4vw; border: 0; border-radius: .35vw;
+  background: #23262b; color: #eceff4; font-size: 1.52vw; line-height: 4vw; text-align: center;
+}
+.ccnc-reset-btn:active { background: #31363d; }
 
 /* ccNC 사운드 전후/좌우 소리 위치 좌표 패드 (ccNC_D-settings_sound_position.png) */
 .ccnc-pos-stage { display: flex; align-items: center; justify-content: space-between; margin-top: .8vw; }
@@ -2181,9 +2188,12 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .screenlayout-stage .sl-cluster-graphic .sl-seg-btn[aria-pressed="true"] { width: 13.7vw; }
 /* 0.4.61 디지털 액자 탭: .sl-frame-block으로 감싸면서 줄 버튼이 글자 폭으로 줄고 ›가 글자 옆에 붙던 것 수정.
    설명서처럼 줄은 목록 끝까지, ›는 오른쪽 끝. 차 WebView는 버튼 안 flex가 없어 ›를 절대 위치로 둔다. */
-.screenlayout-stage .sl-frame-block > .sl-row-link { width: 100%; box-sizing: border-box; text-align: left; position: relative; padding-left: 1.41vw; }
-.legacy .screenlayout-stage .sl-frame-block > .sl-row-link { display: block; height: 6.45vw; line-height: 6.45vw; }
-.legacy .screenlayout-stage .sl-frame-block .sl-chevron { position: absolute; right: 1.6vw; top: 50%; height: 2vw; margin: -1vw 2.2vw 0 0; line-height: 0; }
+.screenlayout-stage .sl-frame-block > .sl-row-link { width: 100%; box-sizing: border-box; text-align: left; position: relative; padding-left: 1.41vw; font-weight: 500; }
+.screenlayout-stage .sl-cluster-link { width: 100%; box-sizing: border-box; text-align: left; position: relative; margin-top: 2.1vw; padding-left: 2.55vw; border-top: 1px solid rgba(255,255,255,.08); font-weight: 500; }
+.legacy .screenlayout-stage .sl-frame-block > .sl-row-link,
+.legacy .screenlayout-stage .sl-cluster-link { display: block; height: 6.45vw; line-height: 6.45vw; }
+.legacy .screenlayout-stage .sl-frame-block .sl-chevron,
+.legacy .screenlayout-stage .sl-cluster-link .sl-chevron { position: absolute; right: 1.6vw; top: 50%; height: 2vw; margin: -1vw 2.2vw 0 0; line-height: 0; }
 /* 0.5.0-test7: › 줄은 버튼이라 .legacy button{text-align:center} 를 더 강한 선택자로 되돌린다. */
 .detail-settings-layout.stock-settings-layout button.detail-settings-row { text-align: left; }
 .detail-settings-layout.stock-settings-layout button.detail-settings-row > span:first-child { text-align: left; }
@@ -2224,6 +2234,7 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
   margin: 0 0 1.4vw .83vw; padding-left: 0; border-left: 0; font-size: 1.4vw; color: #8c96a3; line-height: 1.4;
 }
 .detail-settings-layout.stock-settings-layout .stock-row-nav { position: relative; }
+.detail-settings-layout.stock-settings-layout .stock-row-nav > output { margin-right: 1.8vw; color: #9aa5b4; }
 .detail-settings-layout.stock-settings-layout .stock-chevron {
   position: absolute; right: 0; top: 50%; margin-top: -0.65vw; width: 0.62vw; height: 1.3vw;
   fill: none; stroke: #7d8794; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
@@ -2235,6 +2246,10 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
    붙던 것, 긴 값이 두 줄로 꺾이던 것. */
 .detail-settings-layout.stock-settings-layout .detail-settings-art { padding-top: 4vw; align-self: flex-start; }
 .detail-settings-layout.stock-settings-layout .detail-settings-row > output { white-space: nowrap; }
+.detail-settings-layout.stock-settings-layout .detail-settings-row.stock-ver-row > span:first-child { white-space: nowrap; flex-shrink: 0; margin-right: 1.4vw; }
+.detail-settings-layout.stock-settings-layout .detail-settings-row.stock-ver-row > output.stock-ver-val {
+  min-width: 0; white-space: normal; word-break: break-all; text-align: right; font-size: 1.38vw; color: #cfd6df;
+}
 .legacy .stock-settings-layout button.detail-settings-row { position: relative; padding-right: 2.6vw; }
 .legacy .stock-settings-layout button.detail-settings-row:after { position: absolute; right: 1.2vw; top: 50%; margin-top: -1vw;
   line-height: 2vw; padding: 0; }
@@ -2355,6 +2370,11 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .cc-w-row b { position: absolute; left: 0; top: 0; font-weight: 400; color: #9a9da2; }
 .cc-w-row span { position: absolute; right: 0; top: 0; color: #f0f0f0; }
 .cc-w-note { left: 40px; top: 560px; width: 1840px; font-size: 24px; color: #8a8d92; }
+.ccnc-canvas .cc-stock-open {
+  right: 54px; top: 550px; height: 44px; padding: 0 14px; border: 0; border-radius: 6px; z-index: 2;
+  background: transparent; color: #9ea4ac; font-size: 23px; line-height: 44px;
+}
+.ccnc-canvas .cc-stock-open:active { background: rgba(255,255,255,.10); color: #eef2f6; }
 /* 하이브리드 */
 .cc-h-panel { top: 98px; height: 510px; border-radius: 14px; background: #1b1916; }
 .cc-h-label { font-size: 28px; color: #e4e4e4; }
@@ -2365,7 +2385,7 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .cc-h-value { left: 690px; width: 230px; font-size: 64px; color: #f4f4f4; text-align: right; line-height: 1; }
 .cc-h-unit { left: 690px; width: 230px; font-size: 24px; color: #c8c8c8; text-align: right; }
 .cc-h-mode { left: 1007px; top: 122px; width: 884px; font-size: 32px; color: #e8e8e8; text-align: center; }
-.cc-h-flow { left: 1129px; top: 186px; width: 640px; height: 400px; }
+.cc-h-flow { left: 1129px; top: 186px; width: 640px; height: 400px; pointer-events: none; }
 .ccnc-canvas .cc-h-flow .hybrid-flow { width: 640px; height: 400px; max-height: none; }
 
 /* 0.5.0-test40 라디오(ccNC D-media_fmradio_channel): 푸른 회색 바탕 위에 반투명 칸 두 개와 로고 그림. */
@@ -3129,7 +3149,6 @@ button.detail-settings-row.switch-row .stock-row-note {
     history: [],
     bgMode: 'dark',        // 'dark' (ccNC official) | 'blue' (5W mod wallpaper) | 'frame' (디지털 액자 대기 화면 이미지)
     graphicStyle: 'A',     // 'A' | 'B' | 'C' (Settings_screenlayout_3.png)
-    gaugeStyle: 'Classic', // 'Classic' | 'Simple'
     standbyMode: 'frame',  // 'frame' (디지털 액자) | 'clock' (시계) | 'none' (표시 없음)
     reordering: false,
     homeCards: ['map', 'media', 'phone'],
@@ -3189,7 +3208,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       { id: 'voicememo', label: '음성 메모', color: '#6e5e4d', action: 'voicememo' },
       // 기본 숨김 12개 (재배치 화면에서 눈 버튼으로 표시 전환 가능)
       { id: 'dmb', label: 'DMB', color: '#555', action: 'pkg:com.daudio.av.app.dmb' },
-      { id: 'findcar', label: '주차 위치', color: '#555', action: 'pkg:com.daudio.app.findmyvehicle' },
+      { id: 'climate', label: '공조', color: '#4d6a70', action: 'climate-sheet' },
       { id: 'weather', label: '날씨', color: '#555', action: 'weather' },
       { id: 'theme', label: '테마', color: '#555', action: 'pkg:com.android.themesettings' },
       { id: 'rearcare', label: '후석 케어', color: '#555', action: 'pkg:com.android.rear_care' },
@@ -3215,9 +3234,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       { id: 'map', label: '지도', enabled: true, fixed: true },
       { id: 'energy', label: '에너지 흐름', enabled: true, fixed: false },
       { id: 'car', label: '차량 정보', enabled: true, fixed: false },
-      { id: 'media', label: '동영상', enabled: true, fixed: false },
-      { id: 'weather', label: '날씨', enabled: true, fixed: false },
-      { id: 'sports', label: '스포츠', enabled: true, fixed: false }
+      { id: 'media', label: '미디어', enabled: true, fixed: false },
+      { id: 'weather', label: '날씨', enabled: true, fixed: false }
     ]
   };
 
@@ -3234,8 +3252,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var mockPreview = !inVehicle && /(?:^|[?&])mock=1(?:&|$)/.test(location.search);
   var livePreview = inVehicle || /(?:^|[?&])vehicle=1(?:&|$)/.test(location.search);
   var settingsSection = '';
-var stockScreenGroup = '';
-var stockSub = '';
+  var stockScreenGroup = '';
   var deviceSection = 'bluetooth';
   var displaySection = 'brightness';
   var generalSection = 'date';
@@ -3399,7 +3416,7 @@ var stockSub = '';
     document.documentElement.className = 'legacy';
   }
   /* 숨긴 앱 타일(id). state.appTiles 는 늘 "보이는 것 → 숨긴 것" 순서라 보이는 타일의 번호(data-idx)가 그대로 맞다. */
-  var hiddenTiles = ['dmb', 'findcar', 'weather', 'theme', 'rearcare', 'usbvideo', 'hev', 'connect', 'hmgapi', 'media', 'alerts', 'mods'];
+  var hiddenTiles = ['dmb', 'climate', 'weather', 'theme', 'rearcare', 'usbvideo', 'hev', 'connect', 'hmgapi', 'media', 'alerts', 'mods'];
   function tileHidden(tile) { return hiddenTiles.indexOf(tile.id) >= 0; }
   function sortHiddenLast() {
     state.appTiles = state.appTiles.filter(function (t) { return !tileHidden(t); })
@@ -3601,7 +3618,7 @@ var stockSub = '';
   }
   function serializeDisplay() {
     return JSON.stringify({
-      design: 2, bgMode: state.bgMode, graphicStyle: state.graphicStyle, gaugeStyle: state.gaugeStyle,
+      design: 2, bgMode: state.bgMode, graphicStyle: state.graphicStyle,
       standbyMode: state.standbyMode, settingsGrid6x1: state.settingsGrid6x1, clock24: state.clock24,
       standbyClock:state.standbyClock, warmth:state.warmth,
       splitOpen: state.splitOpen, driverIndex: state.driverIndex,
@@ -3649,7 +3666,6 @@ var stockSub = '';
       var bg = ['blue','dark','frame'];
       if (data.design === 2 && bg.indexOf(data.bgMode) >= 0) state.bgMode = data.bgMode;
       if (['A','B','C'].indexOf(data.graphicStyle) >= 0) state.graphicStyle = data.graphicStyle;
-      if (['Classic','Simple'].indexOf(data.gaugeStyle) >= 0) state.gaugeStyle = data.gaugeStyle;
       if (['frame','clock','none'].indexOf(data.standbyMode) >= 0) state.standbyMode = data.standbyMode;
       state.settingsGrid6x1 = data.settingsGrid6x1 === true;
       state.clock24 = typeof data.clock24 === 'boolean' ? data.clock24 : null;
@@ -3702,9 +3718,14 @@ var stockSub = '';
         return result.concat(items.filter(function (item) { return result.indexOf(item) < 0; }));
       };
       state.appTiles = order(state.appTiles, data.tiles, function (item) { return item; });
-      if (Array.isArray(data.hiddenTiles)) hiddenTiles = state.appTiles.filter(function (t) {
-        return t.id !== 'ccnctheme' && data.hiddenTiles.indexOf(t.id) >= 0;
-      }).map(function (t) { return t.id; });
+      if (Array.isArray(data.hiddenTiles)) {
+        hiddenTiles = state.appTiles.filter(function (t) {
+          return t.id !== 'ccnctheme' && data.hiddenTiles.indexOf(t.id) >= 0;
+        }).map(function (t) { return t.id; });
+        if (Array.isArray(data.tiles) && data.tiles.indexOf('climate') < 0 && hiddenTiles.indexOf('climate') < 0) {
+          hiddenTiles.push('climate');
+        }
+      }
       sortHiddenLast();
       state.splitWidgets = order(state.splitWidgets, data.widgets, function (item) { return item && item.id; });
     } catch (ignored) {}
@@ -3726,9 +3747,13 @@ var stockSub = '';
       timeFormat12: 12, gpsAutoTime: 1, summerTime: 0, volTuneSwap: 0, tuneKnobFunction: 1,
       buttonSeek: 0, soundPositionMode: 0, soundPositionSeat: 15, rearSleepMode: 0,
       daylightBright: 5, nightBright: 5, splitScreenOn: 0, waitingDisplayType: 0, clockWidgetType: 0,
-      analogClockType: 1, rearCameraOption: 1, cameraBrightDay: 5, mediaRepeatFolder: 1,
+      analogClockType: 1, rearCameraOption: 1, cameraBrightDay: 5, cameraBrightNight: 5, mediaRepeatFolder: 1,
       androidAutoOsd: 0, carPlayOsd: 0, videoAspectRatio: 0, soundRnc: 1, soundAdpAnc: 1,
       driveModeNotification: 2, seatPositionAlert: 1,
+      climateTunnel: '1', climateOther: '1',
+      platform: '표준형 5W세대 내비게이션', vehicleCode: 'GL3AH.S5BM',
+      swVersion: 'GL3HEV.KOR.S5W_M.V039.001.260902', btName: 'K8',
+      storageFreeMb: 4096, storageTotalMb: 12288,
       soundTreble: 4, soundMiddle: 0, soundBass: 10, soundAutoVolume: 1,
       buttonNavi: 'com.mobis.intent.action.CONNECTIVITY_SHORTCUT',
       buttonHandle: 'com.hkmc.intent.action.MAP_SHORTCUT', buttonMode: 129
@@ -4358,9 +4383,12 @@ var stockSub = '';
       ctx.moveTo(20, 56); ctx.lineTo(20, 26); ctx.quadraticCurveTo(20, 16, 30, 16); ctx.lineTo(34, 16);
       ctx.lineTo(34, 40); ctx.lineTo(52, 40); ctx.lineTo(52, 56);
       ctx.moveTo(48, 14); ctx.quadraticCurveTo(56, 18, 54, 27); ctx.quadraticCurveTo(46, 27, 48, 14);
-    } else if (id === 'findcar') {
-      ctx.moveTo(35, 58); ctx.quadraticCurveTo(16, 36, 16, 29); ctx.arc(35, 29, 19, Math.PI, 0); ctx.quadraticCurveTo(54, 36, 35, 58);
-      ctx.moveTo(31, 38); ctx.lineTo(31, 21); ctx.lineTo(37, 21); ctx.quadraticCurveTo(43, 21, 43, 26); ctx.quadraticCurveTo(43, 31, 37, 31); ctx.lineTo(31, 31);
+    } else if (id === 'climate') {
+      ctx.arc(35, 35, 5, 0, Math.PI * 2);
+      ctx.moveTo(35, 30); ctx.quadraticCurveTo(26, 14, 38, 13); ctx.quadraticCurveTo(46, 17, 39, 31);
+      ctx.moveTo(40, 35); ctx.quadraticCurveTo(56, 26, 57, 38); ctx.quadraticCurveTo(53, 46, 39, 39);
+      ctx.moveTo(35, 40); ctx.quadraticCurveTo(44, 56, 32, 57); ctx.quadraticCurveTo(24, 53, 31, 39);
+      ctx.moveTo(30, 35); ctx.quadraticCurveTo(14, 44, 13, 32); ctx.quadraticCurveTo(17, 24, 31, 31);
     } else if (id === 'theme' || id === 'ccnctheme') {
       ctx.arc(35, 35, 21, 0, Math.PI * 2);
       ctx.moveTo(35, 14); ctx.lineTo(35, 56);
@@ -4587,9 +4615,12 @@ var stockSub = '';
       navigateTo(tile.action === 'voicememo' ? 'memo' : tile.action);
       return;
     }
-    if (['projection','androidauto','configure','connect','alerts','nemesis','nemesis-mydrive','nemesis-youtube'].indexOf(tile.action) >= 0 ||
+    if (['projection','androidauto','configure','connect','alerts','climate-sheet','nemesis','nemesis-mydrive','nemesis-youtube'].indexOf(tile.action) >= 0 ||
         tile.action.indexOf('pkg:') === 0) {
-      if (!inVehicle && tile.action.indexOf('pkg:') === 0) { showNotice(tile.label + ' · 차에서 순정 앱을 엽니다'); return; }
+      if (!inVehicle && (tile.action.indexOf('pkg:') === 0 || tile.action === 'climate-sheet')) {
+        showNotice(tile.label + ' · 차에서 순정 연동을 엽니다');
+        return;
+      }
       host(tile.action);
       return;
     }
@@ -4760,6 +4791,14 @@ var stockSub = '';
         var callDetail = [phoneData.caller, phoneData.source, phoneState[1]].filter(Boolean).join(' · ');
         statusCard(list, 'phone', phoneData.state || phoneState[0], phoneData.state ? callDetail : phoneState[1],
           label, function () { host(nativePhoneAction); });
+      return;
+    }
+    if (state.phoneTab === 'messages') {
+      statusCard(list, 'phone', '메시지', '차량에서 블루투스 연결 후 수신된 메시지가 표시됩니다.', '순정 메시지 열기', function () { host('phone-messages'); });
+      return;
+    }
+    if (state.phoneTab === 'privacy') {
+      statusCard(list, 'phone', '프라이버시 모드', '차량용 APK에서 순정 프라이버시 모드를 켜거나 끌 수 있습니다.', '기기 연결 설정', openDeviceSettings);
       return;
     }
     var typeSvgs = PHONE_TYPE_SVGS;
@@ -5455,10 +5494,12 @@ var stockSub = '';
     var hasMode = typeof hybridInfo.mode === 'number';
     h += '<span class="ccnc-pos ccnc-txt cc-h-mode">' + escapeText(hasMode ? (HYBRID_MODE_NAMES[hybridInfo.mode] || '상태 ' + hybridInfo.mode) : '하이브리드 정보 대기') + '</span>';
     h += '<span class="ccnc-pos cc-h-flow">' + hybridFlowSvg(hybridInfo) + '</span>';
+    h += '<button type="button" class="ccnc-pos cc-stock-open cc-h-stock-open" data-cc="stock-hev">순정 하이브리드 ›</button>';
     return h;
   }
 
   function ccncAction(what) {
+    if (what === 'stock-hev') { host(what); return; }
     var page = state.page;
     if (what === 'tab-now' || what === 'tab-more') {
       ccTab[page] = what === 'tab-more' ? 'list' : 'now';
@@ -6381,7 +6422,7 @@ var stockSub = '';
 
   function openSettingsSection(section) {
     settingsSection = section;
-    stockSub = ''; stockScreenGroup = '';
+    stockScreenGroup = '';
     if (section === 'sound') soundSection = 'premium';
     if (section === 'devices') deviceSection = 'bluetooth';
     if (section === 'display') displaySection = 'brightness';
@@ -6393,7 +6434,7 @@ var stockSub = '';
   /** 차량·공조·하이브리드 상태(읽기 전용). 차량 화면 아래에 둔다. */
   function vehicleStatusHtml() {
     return '' +
-        '<div class="detail-settings-row" data-system-row="vehicleCode" hidden><span>차량 사양 코드</span><output data-system-value="vehicleCode"></output></div>' +
+        '<div class="detail-settings-row" data-system-row="vehicleCode" hidden><span>차량 코드</span><output data-system-value="vehicleCode"></output></div>' +
         '<div class="detail-settings-row" data-system-row="driveModeOption" hidden><span>드라이브 모드 사양 코드</span><output data-system-value="driveModeOption"></output></div>' +
         [['climateDriver','운전석 온도'],['climatePassenger','조수석 온도'],['climateOutside','외부 온도'],['climateAc','에어컨'],
           ['climateAuto','오토'],['climateBlower','바람 세기'],['climateMode','바람 방향'],['climateIntake','공기 유입']]
@@ -6437,7 +6478,7 @@ var stockSub = '';
     el.k8FadeTimer = window.setTimeout(function () { el.classList.remove('k8-anim-fade-in'); }, 200);
   }
   function settingsScreenKey() {
-    return [settingsSection, stockSub, stockScreenGroup, soundSection, deviceSection, displaySection, generalSection, profileMode].join('|');
+    return [settingsSection, stockScreenGroup, soundSection, deviceSection, displaySection, generalSection, profileMode].join('|');
   }
   var settingsFadeAt = 0;
   function fadeSettingsIfMoved(target) {
@@ -6487,30 +6528,31 @@ var stockSub = '';
         return '<button type="button" class="sl-tab" data-general-section="' + item[0] + '" aria-selected="' +
           (item[0] === generalSection) + '">' + escapeText(item[1]) + '</button>';
       }).join('');
+      var chevronSvg = '<svg class="stock-chevron" viewBox="0 0 12 24" aria-hidden="true"><path d="m2 3 8 9-8 9"/></svg>';
       var gBody = '';
       if (generalSection === 'sw') {
         gBody = '<p class="sl-desc">소프트웨어 및 업데이트 정보를 표시합니다.</p>' +
-          '<div class="detail-settings-row"><span>플랫폼</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>차량 모델</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row" data-system-row="build" hidden><span>소프트웨어 버전</span><output data-system-value="build"></output></div>' +
+          '<div class="detail-settings-row" data-system-row="platform" hidden><span>플랫폼</span><output data-system-value="platform"></output></div>' +
+          '<div class="detail-settings-row" data-system-row="vehicleCode" hidden><span>차량 코드</span><output data-system-value="vehicleCode"></output></div>' +
+          '<div class="detail-settings-row stock-ver-row" data-system-row="swVersion" hidden><span>소프트웨어 버전</span><output class="stock-ver-val" data-system-value="swVersion"></output></div>' +
           '<div class="detail-settings-row" data-system-row="navigationAppVersion" hidden><span>내비 앱 버전</span><output data-system-value="navigationAppVersion"></output></div>' +
           '<div class="detail-settings-row" data-system-row="mapVersion" hidden><span>지도 버전</span><output data-system-value="mapVersion"></output></div>' +
           '<div class="detail-settings-actions">' + external('settings-general', '순정 SW 정보 열기') + '</div>';
       } else if (generalSection === 'system') {
-        gBody = '<p class="sl-desc">시스템 정보를 표시합니다.</p>' +
-          '<div class="detail-settings-row"><span>저장 공간</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>웹 매뉴얼</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>모뎀 정보</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
+        gBody = '<p class="sl-desc">시스템 정보를 표시합니다. 모뎀 정보 등 세부 항목은 순정 일반 설정에서 확인합니다.</p>' +
+          '<button type="button" class="detail-settings-row stock-row-nav" data-host="settings-storage"><span>저장 공간</span><output data-system-value="storageSpace"></output>' + chevronSvg + '</button>' +
+          '<button type="button" class="detail-settings-row stock-row-nav" data-host="settings-manual"><span>웹 매뉴얼</span>' + chevronSvg + '</button>' +
           '<div class="detail-settings-actions">' + external('settings-general', '순정 시스템 정보 열기') + '</div>';
       } else if (generalSection === 'date') {
         var is24 = clockUses24Hours();
         gBody = '<p class="sl-desc">날짜와 시간을 설정합니다.</p>' +
           '<div class="detail-settings-row" data-switch-desc="GPS 또는 네트워크를 활용해 시간이 자동으로 설정됩니다."><span>시간 자동 설정</span><output data-system-value="gpsAutoTime"></output></div>' +
           external('settings-date', '<span>날짜/시간 설정<small id="theme-date-time"></small></span>', 'detail-settings-row sl-nav-row') +
-          '<div class="detail-settings-row"><span>시간 표기 방식</span><div class="sl-seg-group">' +
+          '<div class="detail-settings-row" data-system-row="timeFormat" hidden><span>차량 시계 표기</span><output data-system-value="timeFormat"></output></div>' +
+          '<div class="detail-settings-row"><span>테마 시계 표기 방식</span><div class="sl-seg-group">' +
           '<button type="button" class="sl-seg-btn" data-clock="24" aria-pressed="' + is24 + '">24시간</button>' +
           '<button type="button" class="sl-seg-btn" data-clock="12" aria-pressed="' + (!is24) + '">12시간</button></div></div>' +
-          '';
+          '<div class="detail-settings-actions">' + external('settings-general', '순정 날짜/시간 설정 열기') + '</div>';
       } else if (generalSection === 'language') {
         gBody = '<p class="sl-desc">시스템 언어를 설정합니다.</p>' +
           '<div class="detail-settings-row"><span>언어/Language</span><output data-system-value="language"></output></div>' +
@@ -6520,22 +6562,19 @@ var stockSub = '';
           '<div class="detail-settings-row"><span>키보드</span><output data-system-value="keyboard"></output></div>' +
           '<div class="detail-settings-actions">' + external('settings-keyboard', '순정 키보드 설정 열기') + '</div>';
       } else if (generalSection === 'unit') {
-        gBody = '<p class="sl-desc">시스템 표시 단위를 설정합니다.</p>' +
-          '<div class="detail-settings-row"><span>온도 단위</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>연비 단위</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>타이어 공기압 단위</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
+        gBody = '<p class="sl-desc">차량에 설정된 표시 단위를 보여 줍니다. 단위 변경은 순정 일반 설정에서 합니다.</p>' +
+          '<div class="detail-settings-row" data-system-row="tempUnit" hidden><span>온도 단위</span><output data-system-value="tempUnit"></output></div>' +
+          '<div class="detail-settings-row" data-system-row="distanceUnit" hidden><span>거리/속도 단위</span><output data-system-value="distanceUnit"></output></div>' +
+          '<div class="detail-settings-row" data-system-row="economyUnit" hidden><span>연비 단위</span><output data-system-value="economyUnit"></output></div>' +
           '<div class="detail-settings-actions">' + external('settings-general', '순정 단위 설정 열기') + '</div>';
       } else if (generalSection === 'media') {
         gBody = '<p class="sl-desc">미디어 재생 방식 및 알림을 설정합니다.</p>' +
-          '<div class="detail-settings-row" data-switch-desc="시동을 켤 때 미디어를 자동으로 재생하지 않습니다."><span>시동 켤 때 미디어 자동 재생 안 함</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
           '<div class="detail-settings-row" data-switch-desc="시동을 끌 때 오디오 시스템의 전원을 유지합니다. 운전자가 내리거나 일정 시간이 지나면 시스템이 자동 종료됩니다."><span>시동 끌 때 미디어 재생 유지하기</span><output data-system-value="keepLastMode"></output></div>' +
           '<div class="detail-settings-row" data-switch-desc="미디어 화면이 아닐 때 다음 미디어 항목이 재생되는 경우, 미디어 정보를 화면 상단 또는 분할 화면에 표시합니다."><span>미디어 알림 설정</span><output data-system-value="mediaNotification"></output></div>' +
+          '<div class="detail-settings-row" data-switch-desc="USB 등 폴더 재생 시 현재 폴더를 반복합니다."><span>폴더 반복 재생</span><output data-system-value="mediaRepeatFolder"></output></div>' +
           '<div class="detail-settings-actions">' + external('settings-general', '순정 미디어 동작 설정 열기') + '</div>';
       } else {
-        gBody = '<p class="sl-desc">현재 로그인 중인 계정 또는 전체 계정의 정보를 초기화합니다.</p>' +
-          '<div class="detail-settings-row"><span>프로필 삭제</span><output class="stock-value-wait">순정 설정에서 삭제</output></div>' +
-          '<div class="detail-settings-row"><span>전체 초기화</span><output class="stock-value-wait">순정 설정에서 초기화</output></div>' +
-          '<div class="detail-settings-row"><span>초기화</span><output class="stock-value-wait">순정 설정에서 초기화</output></div>' +
+        gBody = '<p class="sl-desc">프로필 삭제 및 시스템 초기화는 안전을 위해 순정 일반 설정에서만 진행할 수 있습니다.</p>' +
           '<div class="detail-settings-actions">' + external('settings-general', '순정 초기화 화면 열기') + '</div>';
       }
       var generalArtKey = generalSection === 'date' ? 'calendar' :
@@ -6551,6 +6590,7 @@ var stockSub = '';
         return '<button type="button" class="sl-tab" data-display="' + item[0] + '" aria-selected="' +
           (item[0] === displaySection) + '">' + escapeText(item[1]) + '</button>';
       }).join('');
+      var dChevron = '<svg class="stock-chevron" viewBox="0 0 12 24" aria-hidden="true"><path d="m2 3 8 9-8 9"/></svg>';
       var dBody = '';
       if (displaySection === 'brightness') {
         dBody = '<p class="sl-desc">화면 밝기가 자동으로 조절되도록 설정하거나, 일정한 밝기로 유지되도록 수동 설정할 수 있습니다.</p>' +
@@ -6558,36 +6598,35 @@ var stockSub = '';
           '<div class="detail-settings-row"><div class="settings-brightness">' + external('brightness-down', '−') +
           '<input id="theme-brightness-range" type="range" min="25" max="100" aria-label="테마 창 밝기">' + external('brightness-up', '+') +
           '<output id="theme-brightness"></output></div></div>' +
-          '<div class="detail-settings-actions">' + external('brightness-reset', '초기값') + '</div>' +
+          '<div class="ccnc-reset-row">' + external('brightness-reset', '초기값', 'ccnc-reset-btn') + '</div>' +
           '<div class="detail-settings-row" data-system-row="brightness" hidden><span>기기 밝기</span><output data-system-value="brightness"></output></div>' +
-          '<div class="detail-settings-row" data-system-row="night" hidden><span>시스템 화면 모드</span><output data-system-value="night"></output></div>';
+          '<div class="detail-settings-row" data-system-row="daylightBright" hidden><span>주간 밝기</span><output data-system-value="daylightBright"></output></div>' +
+          '<div class="detail-settings-row" data-system-row="nightBright" hidden><span>야간 밝기</span><output data-system-value="nightBright"></output></div>' +
+          '<div class="detail-settings-row" data-system-row="night" hidden><span>시스템 화면 모드</span><output data-system-value="night"></output></div>' +
+          '<div class="detail-settings-actions">' + external('settings-display', '순정 화면 밝기 열기') + '</div>';
       } else if (displaySection === 'warmth') {
         dBody = '<p class="sl-desc">블루라이트 색온도 및 작동 방식을 설정합니다.</p>' +
           '<button type="button" class="detail-settings-row" data-local="toggle-warmth" aria-pressed="' + state.warmth.enabled +
-          '"><span>블루라이트 차단</span><output>' + (state.warmth.enabled ? '켜짐' : '꺼짐') + '</output></button>' +
+          '"><span>테마 블루라이트 차단</span><output>' + (state.warmth.enabled ? '켜짐' : '꺼짐') + '</output></button>' +
           '<label class="detail-settings-row">색온도<input id="warmth-level" type="range" min="1" max="5" value="' + state.warmth.level + '"></label>' +
           '<div class="detail-settings-row">사용자 설정<div class="warmth-timing">' +
           '<input id="warmth-start" type="time" aria-label="시작 시간" value="' + state.warmth.start + '"> ~ ' +
           '<input id="warmth-end" type="time" aria-label="종료 시간" value="' + state.warmth.end + '"></div></div>' +
           '<div class="detail-settings-row" data-system-row="blueStock" hidden><span>순정 블루라이트</span><output data-system-value="blueStock"></output></div>' +
-          '<p data-system-row="blueOverlap" hidden>순정 블루라이트가 켜져 있어 테마 효과를 켜면 두 번 겹쳐 적용됩니다. 순정 설정은 차량 설정의 화면 메뉴에서 바꿉니다.</p>';
+          '<p data-system-row="blueOverlap" hidden>순정 블루라이트가 켜져 있어 테마 효과를 켜면 두 번 겹쳐 적용됩니다.</p>' +
+          '<button type="button" class="detail-settings-row stock-row-nav" data-host="settings-bluelight-time"><span>블루라이트 시간 설정</span>' + dChevron + '</button>' +
+          '<div class="detail-settings-actions">' + external('settings-display', '순정 블루라이트 설정 열기') + '</div>';
       } else if (displaySection === 'videoColor') {
-        dBody = '<p class="sl-desc">영상의 색감을 설정합니다.</p>' +
-          '<div class="detail-settings-row"><span>영상 색상</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
+        dBody = '<p class="sl-desc">영상의 밝기·명암·채도는 순정 디스플레이 설정에서 조절할 수 있습니다.</p>' +
           '<div class="detail-settings-actions">' + external('settings-display', '순정 영상 색상 열기') + '</div>';
       } else if (displaySection === 'videoRatio') {
         dBody = '<p class="sl-desc">영상의 화면 비율을 설정합니다.</p>' +
           '<div class="detail-settings-row"><span>영상 비율</span><output data-system-value="videoAspectRatio"></output></div>' +
           '<div class="detail-settings-actions">' + external('settings-display', '순정 영상 비율 열기') + '</div>';
       } else {
-        dBody = '<p class="sl-desc">카메라를 설정합니다.</p>' +
-          '<div class="detail-settings-row"><span>표시 정보</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>후방 카메라 옵션</span><output data-system-value="rearCameraOption"></output></div>' +
+        dBody = '<p class="sl-desc">카메라 밝기를 표시합니다. 후방 카메라 가이드라인·표시 정보는 순정 디스플레이 설정에서 변경합니다.</p>' +
           '<div class="detail-settings-row"><span>카메라 밝기(주간)</span><output data-system-value="cameraBrightDay"></output></div>' +
-          '<div class="detail-settings-row"><span>후방 모니터 유지</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>주차 거리 경고</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>탑 뷰 주차 가이드라인</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-          '<div class="detail-settings-row"><span>후방 주차 가이드라인</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
+          '<div class="detail-settings-row" data-system-row="cameraBrightNight" hidden><span>카메라 밝기(야간)</span><output data-system-value="cameraBrightNight"></output></div>' +
           '<div class="detail-settings-actions">' + external('settings-display', '순정 카메라 설정 열기') + '</div>';
       }
       var displayArtKey = displaySection === 'camera' ? 'camera' :
@@ -6623,23 +6662,43 @@ var stockSub = '';
         return '<button type="button" class="sl-tab" data-device-section="' + item[0] + '" aria-selected="' +
           (item[0] === deviceSection) + '">' + escapeText(item[1]) + '</button>';
       }).join('');
-      var deviceName = (deviceNav.filter(function (it) { return it[0] === deviceSection; })[0] || ['', ''])[1];
-      var deviceBody = deviceSection === 'bluetooth' ?
-        '<div class="detail-settings-row" id="theme-bt-call-row" hidden><span>통화 기기</span><output id="theme-bt-call"></output></div>' +
-        '<div class="detail-settings-row" id="theme-bt-audio-row" hidden><span>오디오 기기</span><output id="theme-bt-audio"></output></div>' +
-        '<div class="detail-settings-row"><span>등록 기기</span><output id="theme-bluetooth"></output></div><ol class="device-settings-list" id="theme-paired-devices"></ol>' +
-        '<div class="detail-settings-row" id="theme-projection-row" hidden><span>현재 사용 중</span><output id="theme-projection-state"></output></div>' +
-        '<div class="detail-settings-row" data-system-row="projectionUsb" hidden><span>USB 폰 프로젝션</span><output data-system-value="projectionUsb"></output></div>' +
-        '<div class="detail-settings-row" data-system-row="projectionWireless" hidden><span>무선 폰 프로젝션</span><output data-system-value="projectionWireless"></output></div>' +
-        '<div class="detail-settings-row" data-switch-desc="Android Auto 사용 중 분할 화면에 정보를 표시합니다."><span>Android Auto 분할 표시</span><output data-system-value="androidAutoOsd"></output></div>' +
-        '<div class="detail-settings-row" data-switch-desc="Apple CarPlay 사용 중 분할 화면에 정보를 표시합니다."><span>CarPlay 분할 표시</span><output data-system-value="carPlayOsd"></output></div>' +
-        '<div class="detail-settings-actions">' +
-        (controls.bluetooth === false ? external('bluetooth-enable', '블루투스 켜기') : '') +
-        external('projection', '폰 프로젝션 설정 열기') +
-        external('settings-devices', '블루투스 연결 관리') + '</div>' :
-        '<p class="sl-desc">' + escapeText(deviceName) + ' 설정은 순정 기기 연결 설정에서 변경합니다.</p>' +
-        '<div class="detail-settings-row"><span>' + escapeText(deviceName) + '</span><output class="stock-value-wait">순정 연동 대기</output></div>' +
-        '<div class="detail-settings-actions">' + external('settings-devices', '순정 기기 연결 설정 열기') + '</div>';
+      var deviceBody = '';
+      if (deviceSection === 'bluetooth') {
+        deviceBody = '<div class="detail-settings-row" id="theme-bt-call-row" hidden><span>통화 기기</span><output id="theme-bt-call"></output></div>' +
+          '<div class="detail-settings-row" id="theme-bt-audio-row" hidden><span>오디오 기기</span><output id="theme-bt-audio"></output></div>' +
+          '<div class="detail-settings-row"><span>등록 기기</span><output id="theme-bluetooth"></output></div><ol class="device-settings-list" id="theme-paired-devices"></ol>' +
+          '<div class="detail-settings-row" id="theme-projection-row" hidden><span>현재 사용 중</span><output id="theme-projection-state"></output></div>' +
+          '<div class="detail-settings-row" data-system-row="projectionUsb" hidden><span>USB 폰 프로젝션</span><output data-system-value="projectionUsb"></output></div>' +
+          '<div class="detail-settings-row" data-system-row="projectionWireless" hidden><span>무선 폰 프로젝션</span><output data-system-value="projectionWireless"></output></div>' +
+          '<div class="detail-settings-row" data-switch-desc="Android Auto 사용 중 분할 화면에 정보를 표시합니다."><span>Android Auto 분할 표시</span><output data-system-value="androidAutoOsd"></output></div>' +
+          '<div class="detail-settings-row" data-switch-desc="Apple CarPlay 사용 중 분할 화면에 정보를 표시합니다."><span>CarPlay 분할 표시</span><output data-system-value="carPlayOsd"></output></div>' +
+          '<div class="detail-settings-actions">' +
+          (controls.bluetooth === false ? external('bluetooth-enable', '블루투스 켜기') : '') +
+          external('projection', '폰 프로젝션 설정 열기') +
+          external('settings-devices', '블루투스 연결 관리') + '</div>';
+      } else if (deviceSection === 'privacy') {
+        var devPvOn = (window.K8Host && window.K8Host.privacyMode) ? !!window.K8Host.privacyMode() : false;
+        deviceBody = '<button type="button" class="detail-settings-row" data-local="toggle-privacy" data-switch-desc="사생활 보호를 위해 프라이버시 모드로 설정합니다. 전화번호부·최근 통화·메시지 등 사적인 정보가 화면에 표시되지 않습니다." aria-pressed="' + devPvOn + '">' +
+          '<span>프라이버시 모드</span><output>' + (devPvOn ? '켜짐' : '꺼짐') + '</output></button>' +
+          '<div class="detail-settings-actions">' + external('settings-devices', '순정 기기 연결 설정 열기') + '</div>';
+      } else if (deviceSection === 'filtersettings') {
+        deviceBody = '<p class="sl-desc">수신 차단 번호 및 메시지 알림 필터는 순정 메시지 설정에서 관리합니다.</p>' +
+          '<div class="detail-settings-actions">' + external('settings-bt-messages', '순정 메시지 설정 열기') + '</div>';
+      } else if (deviceSection === 'autoreply') {
+        deviceBody = '<p class="sl-desc">통화 거절 및 문자 자동 회신 문구는 순정 자동 회신 메시지 화면에서 편집합니다.</p>' +
+          '<div class="detail-settings-actions">' + external('settings-bt-reply', '순정 자동 회신 메시지 열기') + '</div>';
+      } else if (deviceSection === 'audio') {
+        deviceBody = '<p class="sl-desc">연결된 블루투스 오디오 기기 전환 설정을 순정 화면에서 변경합니다.</p>' +
+          '<div class="detail-settings-row" id="theme-bt-audio-row" hidden><span>현재 오디오 기기</span><output id="theme-bt-audio"></output></div>' +
+          '<div class="detail-settings-actions">' + external('settings-bt-switch', '순정 블루투스 오디오 전환 열기') + '</div>';
+      } else {
+        deviceBody = '<p class="sl-desc">차량 블루투스 기기 이름과 연결 상태를 표시합니다.</p>' +
+          '<div class="detail-settings-row" data-system-row="btName" hidden><span>차량 이름</span><output data-system-value="btName"></output></div>' +
+          '<div class="detail-settings-row"><span>블루투스 상태</span><output id="theme-bluetooth"></output></div>' +
+          '<div class="detail-settings-row" id="theme-bt-call-row" hidden><span>통화 기기</span><output id="theme-bt-call"></output></div>' +
+          '<div class="detail-settings-row" id="theme-bt-audio-row" hidden><span>오디오 기기</span><output id="theme-bt-audio"></output></div>' +
+          '<div class="detail-settings-actions">' + external('settings-bt-info', '순정 시스템 블루투스 정보 열기') + '</div>';
+      }
       detailSettings(pane, '기기 연결 메뉴', deviceNavHtml, deviceBody, ccncArt('phone'), ' stock-settings-layout');
     } else if (settingsSection === 'profile') {
       renderProfile(pane);
@@ -6678,16 +6737,25 @@ var stockSub = '';
     rearVoiceLock: { '1': '켜짐', '0': '꺼짐' },
     keepLastMode: { '1': '켜짐', '0': '꺼짐' },
     mediaNotification: { '1': '켜짐', '0': '꺼짐' },
+    mediaRepeatFolder: { '1': '켜짐', '0': '꺼짐' },
+    seatPositionAlert: { '1': '켜짐', '0': '꺼짐' },
+    volTuneSwap: { '1': '켜짐', '0': '꺼짐' },
     androidAutoOsd: { '1': '켜짐', '0': '꺼짐' },
     carPlayOsd: { '1': '켜짐', '0': '꺼짐' },
+    // persist.sys.climate.* 차량 사양 지원 속성(1=지원, 0=미지원)
+    climateTunnel: { '1': '지원', '0': '미지원' },
+    climateOther: { '1': '지원', '0': '미지원' },
     languageType: { 'ko_KR': '한국어' }
   };
 
   /** 값 하나를 화면 글자로 바꾼다. 근거가 없으면 "순정 값 N". */
   function stockValueText(field, value) {
     if (value === undefined || value === null || value === '') return '순정 연동 대기';
-    // 블루라이트 색감은 슬라이더 단계(순정 화면 숫자)다.
-    if (field === 'bluelightLevel' && /^\d+$/.test(String(value))) return value + '단계';
+    // 블루라이트·화면·카메라 밝기 단계는 순정 화면 숫자다.
+    if ((field === 'bluelightLevel' || field === 'daylightBright' || field === 'nightBright' ||
+        field === 'cameraBrightDay' || field === 'cameraBrightNight') && /^\d+$/.test(String(value))) {
+      return value + '단계';
+    }
     var table = STOCK_VALUE_MEANING[field];
     if (table) {
       var hit = table[String(value)];
@@ -6708,15 +6776,32 @@ var stockSub = '';
     return suffix + ' ' + hour12 + ':' + minute;
   }
 
+  function formatStorageMb(mb) {
+    if (!(typeof mb === 'number' && mb >= 0)) return '';
+    return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+  }
+
   function updateSystemLabels() {
     var stockValue = function (value) {
       return typeof value === 'number' ? value + ' (값 번호)' : '';
     };
+    var buildText = [systemSettings.build, systemSettings.release && 'Android ' + systemSettings.release].filter(Boolean).join(' · ');
+    var freeStr = formatStorageMb(vehicleSettings.storageFreeMb);
+    var totalStr = formatStorageMb(vehicleSettings.storageTotalMb);
     var readouts = {
       language:systemSettings.language, keyboard:systemSettings.keyboard,
       navigationAppVersion:systemSettings.navigationAppVersion,
       mapVersion:naviStatus.mapVersion, naviDayNight:naviStatus.naviDayNight, naviMute:naviStatus.naviMute,
-      build:[systemSettings.build, systemSettings.release && 'Android ' + systemSettings.release].filter(Boolean).join(' · '),
+      build:buildText,
+      swVersion:vehicleSettings.swVersion || buildText,
+      platform:vehicleSettings.platform,
+      btName:vehicleSettings.btName,
+      storageSpace:freeStr && totalStr ? freeStr + ' 남음 / ' + totalStr : '',
+      // 온도(DATCFlag TEMP_UNIT_C=1 / TEMP_UNIT_F=2, climateLabels 와 동일),
+      // 거리(1=km, 2=mi), 연비(실차 K8StockVehicle 로그: km/L 설정 시 economyUnit=1; 미확인 값은 숨김)
+      tempUnit:climateInfo.unit === 2 ? '℉' : climateInfo.unit === 1 ? '℃' : '',
+      distanceUnit:vehicleInfo.distanceUnit === 2 ? 'mi' : vehicleInfo.distanceUnit === 1 ? 'km' : '',
+      economyUnit:vehicleInfo.economyUnit === 1 ? 'km/L' : '',
       brightness:[typeof systemSettings.brightness === 'number' && systemSettings.brightness + '%',
         systemSettings.brightnessMode].filter(Boolean).join(' · '),
       night:systemSettings.night, vehicleCode:vehicleSettings.vehicleCode, driveModeOption:vehicleSettings.driveModeOption,
@@ -6760,7 +6845,7 @@ var stockSub = '';
     };
     ['soundTreble', 'soundMiddle', 'soundBass', 'soundFade', 'soundBalance', 'soundSdvc', 'soundPriority',
      'soundAutoVolume', 'soundNaviDuringCall', 'soundRearSleep', 'soundReverseDim', 'soundVolume',
-     'soundBeepMode', 'soundSurround', 'soundPowerTreble', 'soundEqMode', 'soundAsd'].forEach(function (key) {
+     'soundBeepMode', 'soundSurround', 'soundMeridian', 'soundPowerTreble', 'soundEqMode', 'soundAsd'].forEach(function (key) {
       readouts[key] = soundPick(key);
     });
     // 실차에서 모은 순정 설정 키 값(읽기 전용). 근거가 있는 짝만 글자로, 나머지는 "순정 값 N"으로.
@@ -6769,9 +6854,9 @@ var stockSub = '';
       'keepLastMode', 'mediaNotification', 'timeFormat12', 'gpsAutoTime', 'summerTime', 'volTuneSwap',
       'tuneKnobFunction', 'buttonSeek', 'soundPositionMode', 'soundPositionSeat', 'rearSleepMode',
       'daylightBright', 'nightBright', 'splitScreenOn', 'waitingDisplayType', 'clockWidgetType', 'analogClockType',
-      'rearCameraOption', 'cameraBrightDay', 'mediaRepeatFolder', 'androidAutoOsd', 'carPlayOsd',
+      'rearCameraOption', 'cameraBrightDay', 'cameraBrightNight', 'mediaRepeatFolder', 'androidAutoOsd', 'carPlayOsd',
       'videoAspectRatio', 'soundRnc', 'soundAdpAnc', 'driveModeNotification', 'seatPositionAlert',
-      'languageType', 'buttonNavi', 'buttonHandle', 'buttonMode'];
+      'climateTunnel', 'climateOther', 'languageType', 'buttonNavi', 'buttonHandle', 'buttonMode'];
     collectedFields.forEach(function (field) {
       var value = vehicleSettings[field];
       if (value === undefined || value === null || value === '') return;
@@ -6830,227 +6915,83 @@ var stockSub = '';
    * 키가 없으면 "순정 연동 대기" 로 보여 준다. 근거와 상태는 docs/설정-연동표.md 를 본다.
    * 5W 에 없는 ccNC 항목(하이패스·빌트인 캠 등)은 넣지 않았다.
    */
-  /**
-   * › 줄이 들어가는 하위 화면. 5W 설명서에 그 하위 항목이 있을 때만 만든다.
-   * (docs/설정-연동표.md 2·7절 근거) 없으면 해당 순정 설정 화면을 연다.
-   */
-  var STOCK_SETTING_SUBS = {
-    'car-convenience': { title: '주행 편의', desc: '주행 편의 시스템을 설정합니다.', parent: '운전자 보조',
-      toggles: [
-        { label: '고속도로 주행 보조', note: '고속도로에서 설정속도와 차간거리에 맞춰 차로를 유지하며 주행하도록 도와줍니다.' },
-        { label: '고속도로 차로변경 보조', note: '고속도로 주행 보조 작동 중 방향지시등 스위치를 움직이면 자동으로 차로를 변경합니다.' },
-        { label: '고속도로 주행속도 자동 조절', note: '고속도로에서 내비게이션 정보에 맞춰 자동으로 주행속도를 조절합니다.' } ] },
-    'car-frontsafe': { title: '전방 안전', desc: '전방 안전 시스템을 설정합니다.', parent: '운전자 보조',
-      choices: [
-        { label: '전방 교차 안전', note: '전방 교차 충돌 위험 시 경고와 차량 제어로 충돌하지 않도록 도와줍니다.' },
-        { label: '충돌방지 보조', note: '전방 충돌 위험 시 경고와 차량 제어로 충돌하지 않도록 도와줍니다.' },
-        { label: '충돌 경고', note: '전방 충돌 위험 시 경고합니다.' },
-        { label: '끄기', note: '전방 안전 기능을 끕니다.' } ] },
-    'car-scc': { title: '스마트 크루즈 컨트롤', desc: '스마트 크루즈 컨트롤 시스템을 설정합니다.', parent: '운전자 보조',
-      choices: [
-        { label: '드라이브 모드 연동', note: '드라이브 모드에 맞춰 스마트 크루즈 컨트롤 시스템의 가속 강도와 반응 속도를 조절합니다.' },
-        { label: '운전 스타일 연동', note: '운전 스타일에 맞춰 자동으로 스마트 크루즈 컨트롤 시스템의 차간거리, 가속 강도와 반응 속도를 조절합니다.' } ],
-      rows: [['운전 스타일 설정', '']] },
-    'car-speedlimit': { title: '속도 제한', desc: '속도 제한 시스템을 설정합니다.', parent: '운전자 보조',
-      choices: [
-        { label: '속도 제한 보조', note: '설정속도 변경 안내에 따라 +/- 스위치를 조작하면, 도로의 제한속도에 맞춰 주행속도를 조절합니다.' },
-        { label: '속도 제한 경고', note: '도로의 제한속도보다 빠르게 주행 시 경고합니다.' },
-        { label: '끄기', note: '도로의 제한속도에 맞춰 작동하는 주행속도 조절 기능을 끕니다.' } ],
-      rows: [['속도 오프셋 설정', '']] },
-    'car-lanesafe': { title: '차로 안전', desc: '차로 안전 시스템을 설정합니다.', parent: '운전자 보조',
-      choices: [
-        { label: '이탈방지 보조', note: '차로 이탈 위험 시 자동으로 핸들을 조작하여 차로를 이탈하지 않도록 도와줍니다.' },
-        { label: '이탈 경고', note: '차로 이탈 시 경고합니다.' },
-        { label: '끄기', note: '차로 안전 기능을 끕니다.' } ] },
-    'car-driverwarn': { title: '운전자 주의 경고', desc: '운전자 주의 경고 시스템을 설정합니다.', parent: '운전자 보조',
-      toggles: [
-        { label: '전방 차량 출발 알림', note: '전방 차량 출발 시 알려줍니다.' },
-        { label: '부주의 운전 경고', note: '부주의하게 운전하면 경고하고, 필요 시 휴식을 권유합니다.' } ] },
-    'car-parksafe': { title: '주차 안전', desc: '주차 안전 시스템을 설정합니다.', parent: '운전자 보조',
-      rows: [{ label: '카메라 설정', nav: true, host: 'settings-display' }],
-      toggles: [
-        { label: '서라운드 뷰 모니터 자동 켜짐', note: '주차 거리 경고 시 자동으로 서라운드 뷰 모니터가 켜집니다.' },
-        { label: '주차 거리 경고 자동 켜짐', note: '저속 주행 시 자동으로 주차 거리 경고 기능이 켜집니다.' } ],
-      choices: [
-        { label: '후방 교차 안전', note: '후진 중 후방 교차 충돌 위험 시 경고와 차량 제어로 충돌하지 않도록 도와줍니다.' },
-        { label: '후방 충돌방지 보조', note: '후진 중 충돌 위험 시 경고와 차량 제어로 충돌하지 않도록 도와줍니다.' },
-        { label: '후방 충차 경고', note: '후진 중 충돌 위험 시 경고합니다.' },
-        { label: '끄기', note: '주차 안전 기능을 끕니다.' } ] },
-    'car-rearsafe': { title: '후측방 안전', desc: '후측방 안전 시스템을 설정합니다.', parent: '운전자 보조',
-      choices: [
-        { label: '후측방 모니터', note: '방향지시등 스위치를 작동하면 후측방 영상을 클러스터에 표시합니다.' },
-        { label: '안전 하차 보조', note: '하차 중 후측방 차량과 충돌 위험 시 경고와 도어 제어로 안전하게 하차하도록 도와줍니다.' },
-        { label: '충돌방지 보조', note: '후측방 차량과 충돌 위험 시 경고와 차량 제어로 충돌하지 않도록 도와줍니다.' },
-        { label: '충돌 경고', note: '후측방 차량과 충돌 위험 시 경고합니다.' },
-        { label: '끄기', note: '후측방 안전 기능을 끕니다.' } ] },
-    'car-dm-custom': { title: 'CUSTOM · MY DRIVE MODE', desc: '시스템별 모드 선택을 통해 최적의 모드를 설정합니다.',
-      parent: '드라이브 모드',
-      choices: [
-        { label: 'MY DRIVE MODE', note: '운전자가 개별 시스템의 모드를 조합하여 구성한 드라이브 모드' },
-        { label: 'SMART', note: '운전 스타일에 맞춰 자동으로 최적화된 모드' } ] },
-    'car-coasting-sound': { title: '관성 주행 안내 · 사운드 켬', desc: '연료 절약을 위해 가속 페달에서 발을 떼는 시점을 알려줍니다.',
-      parent: '환경차',
-      toggles: [{ label: '관성 주행 안내' }],
-      choices: [{ label: '사운드 켬' }, { label: '사운드 끔' }] },
-    'car-coasting-timing': { title: '관성 주행 안내 시점', desc: '연료 절약을 위해 가속 페달에서 발을 떼는 제안 시점을 선택합니다.',
-      parent: '환경차',
-      choices: [
-        { label: '빠르게' }, { label: '보통' }, { label: '느리게' } ] },
-    'hud-use': { title: 'HUD 사용', desc: 'HUD를 앞유리에 표시합니다.', parent: 'HUD',
-      toggles: [{ label: 'HUD 사용', note: 'HUD를 앞유리에 표시합니다.' }] },
-    'hud-video': { title: 'HUD 영상 조정', desc: 'HUD 영상의 높이·기울기와 밝기를 조정합니다.', parent: 'HUD',
-      sliders: [
-        { label: '높이 / 기울기', valueKey: 'hudHeight', min: -10, max: 10 },
-        { label: '밝기', valueKey: 'hudBrightness', min: 0, max: 100 } ] },
-    'hud-info': { title: 'HUD 표시 정보', desc: 'HUD에 표시할 정보를 선택합니다.', parent: 'HUD',
-      toggles: [
-        { label: '주행 경로 안내', note: '주행 경로 안내를 HUD에 표시합니다.' },
-        { label: '주행 편의 정보', note: '경고 및 차량 제어 등 주행 편의 정보를 HUD에 표시합니다.' },
-        { label: '후측방 안전 정보', note: '후측방 차량에 대한 정보를 HUD에 표시합니다.' },
-        { label: '라디오/미디어 정보', note: '라디오와 미디어 정보를 HUD에 표시합니다.' } ] },
-    'cluster-bright': { title: '클러스터 화면 밝기', desc: '화면 밝기가 자동으로 조절되도록 설정하거나, 일정한 밝기로 유지되도록 수동 설정할 수 있습니다.',
-      parent: '클러스터',
-      toggles: [{ label: '자동 밝기', note: '주변 밝기에 따라 화면 밝기가 자동으로 조절됩니다.' }],
-      rows: [['초기화', '']] },
-    'cluster-theme': { title: '클러스터 테마 선택', desc: '선택된 테마로 표시합니다.', parent: '클러스터',
-      valueKey: 'clusterTheme',
-      rows: [['Dynamic 테마', ''], ['Classic 테마', '']],
-      choices: [
-        { label: '시간 및 날씨 연동', note: '시간, 주위 날씨에 따라 자동으로 변경됩니다.' },
-        { label: '드라이브 모드 연동', note: '드라이브 모드에 따라 자동으로 변경됩니다.' },
-        { label: 'Classic A' }, { label: 'Classic B' }, { label: 'Classic C' } ] },
-    'cluster-eco': { title: '평균연비 표시', desc: '클러스터에 표시되는 평균연비를 선택합니다.', parent: '클러스터',
-      choices: [{ label: '재시동 후 연비' }, { label: '주유 후 연비' }, { label: '누적 연비' }] },
-    'cluster-info': { title: '클러스터 표시 정보', desc: '클러스터에 표시할 정보를 선택합니다.', parent: '클러스터',
-      toggles: [
-        { label: '와이퍼/라이트 모드 표시', note: '와이퍼 및 라이트 레버를 조작할 때 작동 모드를 표시합니다.' },
-        { label: '후측방 모니터', note: '방향지시등 스위치를 작동하면 후측방 영상을 클러스터에 표시합니다.' },
-        { label: '도로 결빙 알림', note: '외기온이 약 4℃(39℉) 이하일 시 도로 결빙 가능성을 알려줍니다.' } ] },
-    'cluster-voice': { title: '클러스터 음성 안내 음량', desc: '클러스터 음성 안내 음량을 조절합니다.', parent: '클러스터',
-      sliders: [{ label: '클러스터 음성 안내 음량', valueKey: 'clusterVoiceVolume', min: 0, max: 5 }] },
-    'hvac-intake': { title: '외부 공기 차단', desc: '외부공기의 유입을 차단하기 위한 기능을 설정합니다. 창문이 닫힐 때 신체의 일부가 끼이지 않도록 주의하십시오.',
-      parent: '공조',
-      toggles: [
-        { label: '와셔액 연동', note: '와셔액을 분사할 경우, 내부 공기 순환 모드로 전환해 냄새 유입을 줄입니다.' },
-        { label: '터널 구간', note: '터널 진입 시, 창문을 자동으로 닫고 외부 공기를 차단합니다.', valueKey: 'climateTunnel' },
-        { label: '기타 차단 구간', note: '공기 유입 차단 필요 시, 창문을 자동으로 닫고 외부 공기를 차단합니다.', valueKey: 'climateOther' } ] },
-    'hvac-vent': { title: '자동 환기', desc: '차량의 환기를 위한 기능을 설정합니다.', parent: '공조',
-      toggles: [{ label: '습기 발생 저감', note: '긴 시간 내부 공기 순환 모드를 유지한 경우, 차량 내 습도가 높아지지 않게 외부 공기 유입 모드로 전환합니다.', valueKey: 'climateRecMode' }] },
-    'hvac-defog': { title: '창문 습기 방지', desc: '유리창의 습기 발생을 줄이거나 제거하는 기능을 설정합니다.', parent: '공조',
-      toggles: [
-        { label: '앞유리 습기 신속 제거', note: '앞유리 습기 제거 버튼을 선택하면, 외부 공기 유입 모드 전환과 에어컨 작동을 통해 유리창 습기를 신속하게 제거합니다.' },
-        { label: '앞유리 습기 발생 방지', note: '앞유리 김서림을 방지하기 위하여 공조 장치를 자동으로 작동합니다.' } ] },
-    'hvac-comfort': { title: '열선/통풍 편의', desc: '열선과 통풍의 편의 기능을 설정합니다.', parent: '공조',
-      toggles: [{ label: '공조 연동 자동 제어' }] },
-    'seat-posture': { title: '스마트 자세 제어', desc: '운전자의 신체 정보를 입력하면 운전자가 앉아있는 시트의 상태를 고려해 자세를 분석하고, 추천 자세에 맞춰 시트의 위치를 조절합니다.',
-      parent: '시트',
-      toggles: [
-        { label: '승하차 편의' }, { label: '스마트 서포트' }, { label: '에르고 모션 시트' } ],
-      rows: [['신체 정보 입력', '']] },
-    'seat-comfort': { title: '열선/통풍 편의', desc: '열선과 통풍의 편의 기능을 설정합니다.', parent: '시트',
-      toggles: [
-        { label: '승하차 편의' }, { label: '스마트 서포트' }, { label: '에르고 모션 시트' },
-        { label: '공조 연동 자동 제어' } ] },
-    'light-mood': { title: '실내 무드 조명', desc: '실내 무드 조명을 설정합니다.', parent: '라이트',
-      rows: [{ label: '밝기', nav: true, host: 'settings-display' },
-        { label: '색상', nav: true, host: 'settings-display' }],
-      toggles: [
-        { label: '드라이브 모드 연동', note: '무드 조명 색상이 드라이브 모드에 따라 바뀝니다.' },
-        { label: '어두운 곳 주행 시 밝기 낮춤', note: '주행 중 어두운 곳에 진입하면 실내 무드 조명 밝기를 자동으로 낮춥니다.', valueKey: 'ambientLight' },
-        { label: '과속 안내 연동', note: '내비게이션에서 과속 안내가 제공될 경우 실내 무드 조명이 깜박이며 이를 알려줍니다.' } ] },
-    'light-blink': { title: '원터치 방향지시등', desc: '방향지시등 레버를 살짝 움직일 때 방향지시등이 깜빡이는 횟수를 선택합니다.',
-      parent: '라이트',
-      choices: [{ label: '7회 깜빡임' }, { label: '5회 깜빡임' }, { label: '3회 깜빡임' }, { label: '끄기' }] },
-    'light-welcome': { title: '웰컴 미러/라이트', desc: '사이드 미러가 펴지는 시점과 퍼들 램프 혹은 도어 핸들 램프가 켜지는 시점을 선택합니다.',
-      parent: '라이트',
-      choices: [{ label: '도어 잠금 해제 시' }, { label: '운전자 접근 시' }] },
-    'door-lock': { title: '자동 잠금', desc: '모든 도어가 자동으로 잠기는 시점을 선택합니다.', parent: '도어',
-      choices: [
-        { label: '주행할 때' }, { label: 'R, N, D단으로 이동할 때' }, { label: '자동 잠금 해제' },
-        { label: 'P단 이동할 때' }, { label: '끄기' } ] },
-    'door-unlock': { title: '자동 잠금 해제', desc: '자동 잠금이 해제되는 시점을 선택합니다.', parent: '도어',
-      rows: [['자동 잠금 해제', '']] },
-    'door-trunk': { title: '파워 트렁크 열림 높이', desc: '파워 트렁크의 열림 높이를 선택합니다.', parent: '도어',
-      choices: [{ label: '완전 열림' }, { label: '절반 열림' }] },
-    'key-use': { title: '디지털 키 사용', desc: '디지털 키를 이용하여 도어를 잠금/해제하거나 시동을 겁니다.', parent: '디지털 키',
-      rows: [['디지털 키 사용', '']] },
-    'key-phone': { title: '스마트폰 키', desc: '스마트폰 키를 등록 또는 삭제합니다.', parent: '디지털 키',
-      rows: [['등록', ''], ['삭제', '']] },
-    'key-nfc': { title: 'NFC 카드 키', desc: '카드 키를 등록 또는 삭제합니다.', parent: '디지털 키',
-      rows: [['등록', ''], ['삭제', '']] },
-    'key-info': { title: '디지털 키 정보', desc: '등록된 디지털 키 정보를 보여 줍니다.', parent: '디지털 키',
-      rows: [['일련번호', '']] },
-    'conv-service': { title: '서비스 시기 알림', desc: '설정한 서비스 점검 시기까지 남은 거리와 기간을 확인할 수 있으며 점검 받을 때가 되면 알려줍니다.',
-      parent: '편의',
-      toggles: [{ label: '서비스 시기 알림 사용' }],
-      rows: [['알림 거리', ''], ['알림 기간', ''], ['초기화', '']] }
-  };
   var STOCK_SETTING_SCREENS = {
     vehicle: {
       title: '차량', host: 'settings-car', hostLabel: '순정 차량 설정 열기', fallback: 'settings-car',
       groups: [
-        { name: '운전자 보조', art: 'carAdas', rows: [
-          { label: '주행 편의', nav: true, sub: 'car-convenience' },
-          { label: '전방 안전', nav: true, sub: 'car-frontsafe' },
-          { label: '스마트 크루즈 컨트롤', nav: true, sub: 'car-scc' },
-          { label: '속도 제한', nav: true, sub: 'car-speedlimit' },
-          { label: '차로 안전', nav: true, sub: 'car-lanesafe' },
-          { label: '운전자 주의 경고', nav: true, sub: 'car-driverwarn' },
-          { label: '주차 안전', nav: true, sub: 'car-parksafe' },
-          { label: '후측방 안전', nav: true, sub: 'car-rearsafe' } ] },
-        { name: '드라이브 모드', art: 'carDriveMode', rows: [
-          { label: 'CUSTOM · MY DRIVE MODE', nav: true, sub: 'car-dm-custom' } ],
-          toggles: [{ label: '드라이브 모드 변경 알림', note: '변경된 드라이브 모드 정보를 차량 이미지와 함께 자세히 표시합니다.', valueKey: 'driveModeNotification', onOff: true }] },
-        { name: '환경차', art: 'carEco', rows: [
-          { label: '관성 주행 안내 · 사운드 켬', nav: true, sub: 'car-coasting-sound' },
-          { label: '관성 주행 안내 시점', nav: true, sub: 'car-coasting-timing' } ],
-          toggles: [{ label: '그린존 드라이브 모드', note: '탑승자 및 보행자의 대기 환경 개선이 필요한 지역에서 EV 주행을 확대합니다.' }] },
-        { name: 'HUD', art: 'hud', rows: [
-          { label: '영상 조정', nav: true, sub: 'hud-video' },
-          { label: '표시 정보', nav: true, sub: 'hud-info' } ],
-          toggles: [{ label: 'HUD 사용', note: 'HUD를 앞유리에 표시합니다.' }] },
-        { name: '클러스터', art: 'cluster', rows: [
-          { label: '화면 밝기', nav: true, host: 'settings-display' },
-          { label: '클러스터 테마 선택', nav: true, sub: 'cluster-theme' },
-          { label: '평균연비 표시', nav: true, sub: 'cluster-eco' },
-          { label: '표시 정보', nav: true, sub: 'cluster-info' },
-          { label: '클러스터 음성 안내 음량', nav: true, sub: 'cluster-voice' } ],
+        { name: '운전자 보조', art: 'carAdas',
+          desc: '주행 편의·전방 안전·스마트 크루즈 컨트롤·차로 안전·후측방 안전 등 CAN 제어 항목은 순정 차량 설정에서 변경합니다.',
+          rows: [
+            { label: '순정 운전자 보조 설정', nav: true, host: 'settings-car' },
+            { label: '카메라 설정', nav: true, host: 'settings-display' } ] },
+        { name: '드라이브 모드', art: 'carDriveMode',
+          desc: '현재 주행 모드를 표시합니다. 드라이브 모드 세부 조합과 변경 알림은 순정 차량 설정에서 변경합니다.',
+          rows: [
+            ['현재 주행 모드', 'carDriveMode'],
+            { label: '드라이브 모드 설정', nav: true, host: 'settings-car', note: 'MY DRIVE MODE 조합과 드라이브 모드 변경 알림을 설정합니다.' } ] },
+        { name: '환경차', art: 'carEco',
+          desc: '하이브리드 관성 주행·에너지 흐름·배터리 상태를 표시합니다.',
+          rows: [
+            ['에코 관성 주행', 'carCoasting'],
+            ['에너지 흐름', 'hybridMode'],
+            ['배터리 상태', 'hybridSoc'],
+            ['주행 가능 거리', 'hybridTotalRange'],
+            { label: '하이브리드 화면 보기', nav: true, local: 'open-hybrid' } ] },
+        { name: 'HUD', art: 'hud',
+          desc: 'HUD 사용 여부, 영상 높이·기울기·밝기, 표시 정보는 순정 차량 설정에서 변경합니다.',
+          rows: [{ label: '순정 HUD 설정', nav: true, host: 'settings-car' }] },
+        { name: '클러스터', art: 'cluster',
+          desc: '클러스터 테마와 웰컴 사운드 상태를 표시합니다.',
+          rows: [
+            { label: '화면 밝기', nav: true, host: 'settings-display' },
+            ['클러스터 테마 번호', 'clusterTheme'],
+            ['실내 조명 밝기', 'carDimmer'] ],
           toggles: [{ label: '웰컴 사운드', note: '클러스터 화면이 켜지거나 꺼질 때 사운드를 출력합니다.', valueKey: 'welcomeSound', onOff: true }] },
-        { name: '공조', art: 'fan', rows: [
-          { label: '외부 공기 차단', nav: true, sub: 'hvac-intake' },
-          { label: '자동 환기', nav: true, sub: 'hvac-vent' },
-          { label: '창문 습기 방지', nav: true, sub: 'hvac-defog' },
-          { label: '열선/통풍 편의', nav: true, sub: 'hvac-comfort' } ] },
-        { name: '시트', art: 'seat', rows: [
-          { label: '스마트 자세 제어', nav: true, sub: 'seat-posture' },
-          { label: '열선/통풍 편의', nav: true, sub: 'seat-comfort' } ],
+        { name: '공조', art: 'fan',
+          desc: '현재 공조 상태와 외부 공기 차단 지원 상태를 표시합니다.',
+          rows: [
+            { label: '시트·공조 팝업 열기', nav: true, host: 'climate-sheet' },
+            { label: '순정 공조 화면 열기', nav: true, host: 'stock-climate' },
+            ['운전석 온도', 'climateDriver'],
+            ['조수석 온도', 'climatePassenger'],
+            ['외부 온도', 'climateOutside'],
+            ['에어컨', 'climateAc'],
+            ['공기 유입', 'climateIntake'],
+            ['터널 구간 외부 공기 차단', 'climateTunnel'],
+            ['기타 차단 구간', 'climateOther'] ] },
+        { name: '시트', art: 'seat',
+          desc: '시트 위치 변경 알림과 열선 상태를 표시합니다.',
+          rows: [
+            { label: '시트·공조 팝업 열기', nav: true, host: 'climate-sheet' },
+            ['운전석 열선', 'carDriverSeat'],
+            ['조수석 열선', 'carPassengerSeat'],
+            ['핸들 열선', 'carWheelHeat'] ],
           toggles: [
-            { label: '시트 위치 변경 알림', note: '변경된 시트 위치 정보를 시트 이미지와 함께 표시합니다.', valueKey: 'seatPositionAlert', onOff: true },
-            { label: '에르고 모션 동작 알림', note: '에르고 모션을 동작하면 작동 정보가 시트 이미지와 함께 표시됩니다.' } ] },
-        { name: '라이트', art: 'carLights', rows: [
-          { label: '실내 무드 조명', nav: true, sub: 'light-mood' },
-          { label: '원터치 방향지시등', nav: true, sub: 'light-blink' },
-          { label: '웰컴 미러/라이트', nav: true, sub: 'light-welcome' } ],
-          toggles: [
-            { label: '헤드램프 에스코트', note: '시동을 끄고 하차한 후 도어를 닫으면, 미등과 전조등이 즉시 꺼지지 않고 약 15초간 켜져 있습니다.' },
-            { label: '하이빔 보조' } ] },
-        { name: '도어', art: 'carDoor', rows: [
-          { label: '자동 잠금', nav: true, sub: 'door-lock' },
-          { label: '자동 잠금 해제', nav: true, sub: 'door-unlock' },
-          { label: '파워 트렁크 열림 높이', nav: true, sub: 'door-trunk' } ],
-          toggles: [
-            { label: '스마트 트렁크', note: '스마트 키를 소지하고 트렁크에 접근하면 자동으로 트렁크가 열립니다.' },
-            { label: '원격 창문 제어' } ] },
-        { name: '디지털 키', art: 'digitalKey', rows: [
-          { label: '스마트폰 키', nav: true, sub: 'key-phone' },
-          { label: 'NFC 카드 키', nav: true, sub: 'key-nfc' },
-          { label: '디지털 키 정보', nav: true, sub: 'key-info' } ],
-          toggles: [{ label: '디지털 키 사용', note: '디지털 키를 이용하여 도어를 잠금/해제하거나 시동을 겁니다.' }] },
-        { name: '편의', art: 'convenience', rows: [
-          { label: '서비스 시기 알림', nav: true, sub: 'conv-service' } ],
-          toggles: [
-            { label: '후석 승객 알림', note: '뒷좌석에 탑승자를 두고 내리는 것을 방지하기 위해 알림을 줍니다.' },
-            { label: '휴대기기용 무선 충전 시스템', note: '무선 충전을 지원하는 휴대폰을 케이블 연결없이 충전할 수 있습니다.' } ] },
+            { label: '시트 위치 변경 알림', note: '변경된 시트 위치 정보를 시트 이미지와 함께 표시합니다.', valueKey: 'seatPositionAlert', onOff: true } ] },
+        { name: '라이트', art: 'carLights',
+          desc: '외부 조명과 실내 조명 상태를 표시합니다. 실내 무드 조명과 방향지시등 설정은 순정 차량 설정에서 변경합니다.',
+          rows: [
+            ['미등·전조등', 'carLamp'],
+            ['실내 조명 밝기', 'carDimmer'],
+            { label: '순정 실내 무드 조명·라이트 설정', nav: true, host: 'settings-car' } ] },
+        { name: '도어', art: 'carDoor',
+          desc: '현재 도어·트렁크·창문 개폐 상태를 표시합니다. 자동 잠금 등 설정은 순정 차량 설정에서 변경합니다.',
+          rows: [
+            ['앞문', 'carDoor'],
+            ['문 잠금', 'carDoorLock'],
+            ['트렁크', 'carTrunk'],
+            ['후드', 'carHood'],
+            ['창문', 'carWindows'],
+            ['선루프', 'carSunroof'] ] },
+        { name: '디지털 키', art: 'digitalKey',
+          desc: '보안을 위해 디지털 키 등록·삭제 및 정보 확인은 순정 차량 설정에서만 지원합니다.',
+          rows: [{ label: '순정 디지털 키 설정', nav: true, host: 'settings-car' }] },
+        { name: '편의', art: 'convenience',
+          desc: '무선 충전기 및 발레 모드 상태를 표시합니다. 후석 승객 알림·서비스 시기는 순정 차량 설정에서 변경합니다.',
+          rows: [
+            ['무선 충전기', 'carWpc'],
+            ['발레 모드', 'carValet'],
+            ['주차 브레이크', 'carEpb'] ] },
         { name: '차량 상태', art: 'vehicleStatus', desc: '순정 차량 서비스에서 읽은 차량 상태입니다(읽기 전용).', rows: [],
           extra: vehicleStatusHtml() }
       ]
@@ -7069,23 +7010,19 @@ var stockSub = '';
       title: '버튼', host: 'settings-buttons', hostLabel: '순정 버튼 설정 열기', fallback: 'settings-buttons',
       groups: [
         { name: '사용자 버튼 ☆ (내비게이션)', art: 'btnNavi', lines: ['사용자 버튼 ☆', '(내비게이션)'],
-          desc: '이 버튼으로 실행할 기능을 선택하십시오. (내비게이션)', valueKey: 'buttonNavi',
-          choices: [
-            { label: '폰 프로젝션', value: 'com.mobis.intent.action.CONNECTIVITY_SHORTCUT' }, '프라이버시 모드', '하이브리드', '핸즈프리 기기 연결 변경', '홈',
-            '화면 켜기/끄기', '후석 취침 모드', 'DMB', 'Kia Connect', 'MAP', 'Radio/Media On/Off', '없음' ] },
-        { name: '사용자 버튼 ★ (핸들)', art: 'btnHandle', desc: '이 버튼으로 실행할 기능을 선택하십시오. (핸들)',
-          valueKey: 'buttonHandle',
-          choices: ['DMB', 'Kia Connect', { label: 'MAP', value: 'com.hkmc.intent.action.MAP_SHORTCUT' }, 'Radio/Media On/Off', '없음'] },
-        { name: 'MODE 버튼', art: 'btnMode', desc: 'MODE 버튼을 눌러 재생할 미디어를 선택합니다. 재생 가능한 미디어에 한하여 동작합니다.',
-          valueKey: 'buttonMode',
-          choices: ['블루투스 오디오', '지니 뮤직', '멜론', '폰 프로젝션', { label: '자연의 소리', value: '129' },
-            'USB 음악', 'USB 비디오', 'FM', 'AM', 'DMB'] },
+          desc: '현재 설정된 내비게이션 사용자 버튼(☆) 기능입니다. 변경은 순정 버튼 설정에서 합니다.',
+          rows: [['현재 설정', 'buttonNavi']] },
+        { name: '사용자 버튼 ★ (핸들)', art: 'btnHandle',
+          desc: '현재 설정된 핸들 사용자 버튼(★) 기능입니다. 변경은 순정 버튼 설정에서 합니다.',
+          rows: [['현재 설정', 'buttonHandle']] },
+        { name: 'MODE 버튼', art: 'btnMode',
+          desc: '현재 설정된 MODE 버튼 기능입니다. 변경은 순정 버튼 설정에서 합니다.',
+          rows: [['현재 설정', 'buttonMode']] },
         { name: '[∧]/[∨] 버튼 (핸들)', art: 'btnUpDown',
-          desc: '라디오 청취 중 핸들의 [∧]/[∨] 버튼으로 실행할 기능을 선택하십시오.',
-          valueKey: 'buttonSeek',
-          choices: [{ label: '프리셋 채널 변경', value: '0' }, '방송 탐색 / 주파수 이동'] },
-        { name: '후석 잠금', art: 'btnRearLock', desc: '후석 컨트롤러 잠금을 설정합니다.',
-          rows: [['후석 잠금', '']] },
+          desc: '라디오 청취 중 핸들의 [∧]/[∨] 버튼 동작입니다. 변경은 순정 버튼 설정에서 합니다.',
+          rows: [['현재 설정', 'buttonSeek']] },
+        { name: '후석 잠금', art: 'btnRearLock', desc: '후석 컨트롤러 잠금은 순정 버튼 설정에서 변경합니다.',
+          rows: [{ label: '순정 버튼 설정에서 변경', nav: true, host: 'settings-buttons' }] },
         { name: 'VOL/TUNE 노브', art: 'btnVolTune',
           desc: 'VOL 노브와 TUNE 노브 기능의 위치를 서로 바꿉니다. 기본은 좌측 음량/전원, 우측 미디어 탐색·지도 확대/축소입니다.',
           rows: [['VOL/TUNE 노브 위치 바꾸기', 'volTuneSwap'], ['TUNE 노브 기능', 'tuneKnobFunction']] }
@@ -7122,29 +7059,8 @@ var stockSub = '';
       '<path d="M30 45c0 11 8 17 18 17s18-6 18-17M48 62v13M37 75h22"/></g>'
   };
 
-  function stockWriteSwitch() {
-    return '<button type="button" class="detail-settings-row switch-row" data-host="stock-settings-write-toggle" data-on="' +
-      (flags.stockWrite ? 'true' : 'false') + '"><span>순정 설정 직접 변경(시험)</span>' +
-      '<output>' + (flags.stockWrite ? '켜짐' : '꺼짐') + '</output></button>' +
-      '<p class="settings-write-note" id="stock-write-note">' + (flags.stockWrite
-        ? '켜짐: 순정 설정 값을 이 화면에서 바로 씁니다. 시험 끝나면 끄세요.'
-        : '꺼짐: 값은 읽기만 합니다. 바꾸려면 순정 설정 화면을 여세요.') + '</p>';
-  }
-
   function updateStockWriteUi(on) {
     flags.stockWrite = on === true;
-    var row = document.querySelector('[data-host="stock-settings-write-toggle"]');
-    if (row) {
-      row.setAttribute('data-on', flags.stockWrite ? 'true' : 'false');
-      var out = row.querySelector('output');
-      if (out) out.textContent = flags.stockWrite ? '켜짐' : '꺼짐';
-    }
-    var note = document.getElementById('stock-write-note');
-    if (note) {
-      note.textContent = flags.stockWrite
-        ? '켜짐: 순정 설정 값을 이 화면에서 바로 씁니다. 시험 끝나면 끄세요.'
-        : '꺼짐: 값은 읽기만 합니다. 바꾸려면 순정 설정 화면을 여세요.';
-    }
   }
 
   /**
@@ -7232,7 +7148,7 @@ var stockSub = '';
       : '<span>' + escapeText(label) + '</span>';
     var body = text + value + chevron;
     if (nav) {
-      var action = (!isArray && row.sub) ? 'data-stock-sub="' + escapeText(row.sub) + '"' :
+      var action = (!isArray && row.local) ? 'data-local="' + escapeText(row.local) + '"' :
         'data-host="' + escapeText((!isArray && row.host) ? row.host : (fallback || '')) + '"';
       return '<button type="button" class="detail-settings-row stock-row-nav" ' + action + '>' + body + '</button>';
     }
@@ -7253,24 +7169,21 @@ var stockSub = '';
       nav += '<button type="button" class="sl-tab' + (item.lines ? ' sl-tab-2line' : '') +
         '" data-stock-group="' + escapeText(item.name) + '" aria-selected="' + (i === index) + '">' + label + '</button>';
     });
-    var sub = STOCK_SETTING_SUBS[stockSub];
-    var showSub = !!(sub && sub.parent === group.name);
-    var rows = (showSub ? (sub.rows || []) : (group.rows || [])).map(function (row) {
+    var rows = (group.rows || []).map(function (row) {
       return stockRowHtml(row, screen.fallback);
     }).join('');
-    var choices = stockChoicesHtml(showSub ? sub.choices : group.choices, showSub ? sub.valueKey : group.valueKey);
-    var switches = (showSub ? (sub.switches || []) : (group.switches || [])).map(function (item) {
+    var choices = stockChoicesHtml(group.choices, group.valueKey);
+    var switches = (group.switches || []).map(function (item) {
       var key = item[2];
       var value = key ? '<output data-system-value="' + key + '"></output>' :
         '<output class="stock-value-wait">순정 연동 대기</output>';
       return '<div class="detail-settings-row"><span class="sl-switch-text"><span>' + escapeText(item[0]) + '</span>' +
         '<small>' + escapeText(item[1]) + '</small></span>' + value + '</div>';
     }).join('');
-    var toggles = stockSwitchHtml(showSub ? (sub.toggles || []) : (group.toggles || []));
-    var sliders = stockSliderHtml(showSub ? (sub.sliders || []) : (group.sliders || []));
+    var toggles = stockSwitchHtml(group.toggles || []);
+    var sliders = stockSliderHtml(group.sliders || []);
     // 본문: 설명이 있으면 맨 위. 본문 제목(h2)은 설명서에 없어 넣지 않는다.
-    var main = ((showSub ? sub.desc : group.desc) ?
-      '<p class="sl-desc">' + escapeText((showSub ? sub.desc : group.desc)) + '</p>' : '') +
+    var main = (group.desc ? '<p class="sl-desc">' + escapeText(group.desc) + '</p>' : '') +
       rows + choices + switches + toggles + sliders + (group.extra || '') +
       '<div class="detail-settings-actions">' +
       '<button type="button" class="theme-control" data-host="' + screen.host + '">' + escapeText(screen.hostLabel) + '</button>' +
@@ -7307,28 +7220,36 @@ var stockSub = '';
 
   function renderProfile(pane) {
     var selecting = profileMode === 'picker';
-    var index = selecting ? profileSelected : state.driverIndex;
+    var index = selecting && !inVehicle ? profileSelected : state.driverIndex;
     var name = escapeText(state.drivers[index]);
     var side = '<button type="button" class="sl-tab" data-local="profile-detail" aria-selected="' + !selecting +
       '">프로필 설정</button><button type="button" class="sl-tab" data-local="profile-picker" aria-selected="' +
       selecting + '">사용자 변경</button>';
     var main = '<div class="detail-settings-row" data-system-row="profileName" hidden><span>순정 사용자</span><output data-system-value="profileName"></output></div>';
     if (selecting) {
-      state.drivers.forEach(function (driver, i) {
-        main += '<button type="button" class="detail-settings-row" data-driver="' + i +
-          '" aria-pressed="' + (i === index) + '">' + escapeText(driver) + '</button>';
-      });
-      main += '<div class="detail-settings-actions"><button type="button" data-local="profile-confirm">확인</button></div>';
-    } else if (index === 2) {
-      main += '<p>게스트는 프로필 이름과 사진을 편집할 수 없습니다.</p>';
-    } else {
-      main += '<button type="button" class="detail-settings-row" data-local="profile-name" aria-expanded="' + editingProfileName +
-        '"><span>이름<small>' + name + '</small></span></button>';
-      if (editingProfileName) {
-        main += '<div class="detail-settings-row"><input id="theme-profile-name" aria-label="프로필 이름" maxlength="20" value="' +
-          name + '"><button type="button" class="theme-control" data-local="profile-save">저장</button></div>';
+      if (inVehicle) {
+        main += '<p class="sl-desc">운전자 전환은 차량 시트·사운드·설정이 함께 바뀌므로 순정 사용자 프로필 화면에서 진행합니다.</p>' +
+          '<button type="button" class="detail-settings-row stock-row-nav" data-host="settings-profile"><span>순정 사용자 변경 열기</span>' +
+          '<svg class="stock-chevron" viewBox="0 0 12 24" aria-hidden="true"><path d="m2 3 8 9-8 9"/></svg></button>';
+      } else {
+        state.drivers.forEach(function (driver, i) {
+          main += '<button type="button" class="detail-settings-row" data-driver="' + i +
+            '" aria-pressed="' + (i === index) + '">' + escapeText(driver) + '</button>';
+        });
+        main += '<div class="detail-settings-actions"><button type="button" data-local="profile-confirm">확인</button></div>';
       }
-      main += '<button type="button" class="detail-settings-row" data-host="photo-profile' + index + '">프로필 이미지</button>';
+    } else if (index === 2) {
+      main += '<p class="sl-desc">게스트는 프로필 이름과 사진을 편집할 수 없습니다.</p>';
+    } else {
+      if (!inVehicle) {
+        main += '<button type="button" class="detail-settings-row" data-local="profile-name" aria-expanded="' + editingProfileName +
+          '"><span>이름<small>' + name + '</small></span></button>';
+        if (editingProfileName) {
+          main += '<div class="detail-settings-row"><input id="theme-profile-name" aria-label="프로필 이름" maxlength="20" value="' +
+            name + '"><button type="button" class="theme-control" data-local="profile-save">저장</button></div>';
+        }
+      }
+      main += '<button type="button" class="detail-settings-row" data-host="photo-profile' + index + '">테마 프로필 이미지</button>';
     }
     if (!selecting) {
       main += '<button type="button" class="detail-settings-row" data-host="connect">Kia Connect 앱 열기</button>' +
@@ -7346,27 +7267,28 @@ var stockSub = '';
    */
   var SOUND_SCREENS = [
     { id: 'premium', name: '고급 음향', desc: '고급 음향 시스템을 제어합니다.', art: 'soundPremium',
-      rows: [{ label: 'Meridian Horizon 커스텀', nav: true, sub: '' },
-        { label: 'Meridian Intelli-Q', nav: true, sub: 'sound-advanced' },
+      rows: [{ label: 'Meridian Horizon 커스텀', nav: true },
+        { label: 'Meridian Intelli-Q', nav: true, note: '강하게 · 보통 · 약하게 · 끄기는 순정 사운드 설정에서 변경합니다.' },
         ['오디오 음량 자동 줄이기', 'soundAutoVolume']] },
     { id: 'balance', name: '전후/좌우', desc: '좌석 위치에 맞춰 소리를 조절할 수 있습니다. 전후, 좌우 버튼으로 상세 조정이 가능합니다.',
       art: 'soundSpeaker',
       rows: [['전후 (전=후)', 'soundFade'], ['좌우 (좌=우)', 'soundBalance']] },
     { id: 'tone', name: '고음/중음/저음', desc: '고음, 중음, 저음 값을 설정합니다.', art: 'soundTone',
-      rows: [['고음', 'soundTreble'], ['중음', 'soundMiddle'], ['저음', 'soundBass'],
-        { label: '초기값', nav: true, sub: 'sound-tone-init' }] },
+      rows: [['고음', 'soundTreble'], ['중음', 'soundMiddle'], ['저음', 'soundBass']] },
     { id: 'guidance', name: '안내음', desc: '상황별 안내음 및 음성 유형을 설정합니다.', art: 'soundGuide',
-      rows: [{ label: '음성 변경', nav: true, sub: 'sound-voicechange' },
-        { label: '안내 음량', nav: true, sub: '' }, { label: '내비게이션 경고', nav: true, sub: '' },
+      rows: [['음성 변경', 'voiceType'], ['카카오 프렌즈 음성', 'kakaoVoice'],
+        { label: '안내 음량', nav: true }, { label: '내비게이션 경고', nav: true },
         ['통화 중 내비게이션 안내', 'soundNaviDuringCall'], ['내비게이션 안내 우선', 'soundPriority'],
-        ['내비게이션 안내 일시 정지', 'navGuideMute'], ['날씨 정보 브리핑', ''],
+        ['내비게이션 안내 일시 정지', 'navGuideMute'],
+        { label: '날씨 정보 브리핑', nav: true },
         ['웰컴 사운드', 'welcomeSound']] },
     { id: 'radio', name: '라디오 음질', desc: '라디오 노이즈 조절 방식을 설정합니다.', art: 'soundRadio',
-      rows: [{ label: '라디오 음질', nav: true, sub: 'sound-radio' }] },
+      rows: [{ label: '라디오 음질 설정', nav: true, note: '원음 강조 · 원음/노이즈 균형 · 노이즈 최소화는 순정 사운드 설정에서 변경합니다.' }] },
     { id: 'driver', name: '운전자 보조', desc: '운전자 보조 시스템의 경고 방식을 설정합니다.', art: 'soundWarning',
-      choices: ['경고 음량', '핸들 진동 경고', '주행 안전 우선', '주차 안전 우선'] },
+      rows: [{ label: '경고 음량 · 핸들 진동 경고', nav: true },
+        { label: '주행 안전 우선 · 주차 안전 우선', nav: true, note: '안전한 주행·주차를 위해 경고음이나 주차 중 오디오 음량을 줄입니다. 순정 사운드 설정에서 변경합니다.' }] },
     { id: 'devices', name: '연결 기기', desc: '연결 기기의 기능별 음량을 설정합니다.', art: 'phone',
-      rows: [{ label: 'Android Auto', nav: true, sub: 'sound-devices' }, { label: 'Apple CarPlay', nav: true, sub: 'sound-devices' }] }
+      rows: [{ label: 'Android Auto 음량', nav: true }, { label: 'Apple CarPlay 음량', nav: true }] }
   ];
 
   /* 사운드 직접 변경: 마지막 입력 뒤 500ms 멈추면 한 번만 보내고, 실패 시에만 짧은 안내를 보인다. */
@@ -7415,10 +7337,8 @@ var stockSub = '';
       nav += '<button type="button" class="sl-tab" data-sound-section="' + item.id + '" aria-selected="' +
         (item.id === soundSection) + '">' + escapeText(item.name) + '</button>';
     });
-    var sub = STOCK_SETTING_SUBS[stockSub];
-    var showSub = !!(sub && sub.parent === selected.name);
-    var main = '<p class="sl-desc">' + escapeText(showSub ? sub.desc : selected.desc) + '</p>';
-    if (selected.id === 'tone' && !showSub) {
+    var main = '<p class="sl-desc">' + escapeText(selected.desc) + '</p>';
+    if (selected.id === 'tone') {
       var toneItems = [
         { key: 'soundTreble', label: '고음' },
         { key: 'soundMiddle', label: '중음' },
@@ -7442,7 +7362,7 @@ var stockSub = '';
       '<div class="ccnc-tone-footer">' +
         '<button type="button" class="ccnc-tone-reset" id="ccnc-tone-reset" data-host="settings-sound">초기값</button>' +
       '</div></div>' + soundWriteNote();
-    } else if (selected.id === 'balance' && !showSub) {
+    } else if (selected.id === 'balance') {
       var gridLines = '';
       for (var gi = 1; gi < 10; gi++) {
         var gp = gi * 10;
@@ -7499,7 +7419,7 @@ var stockSub = '';
             '</div>' +
           '</div>' +
         '</div>' + soundWriteNote();
-    } else if (selected.id === 'guidance' && !showSub) {
+    } else if (selected.id === 'guidance') {
       main += (selected.rows || []).map(function (row) { return stockRowHtml(row, 'settings-sound'); }).join('') +
         '<section class="sound-panel"><label for="theme-volume-range">미디어 음량</label><br>' +
         '<output id="theme-volume"></output><input id="theme-volume-range" aria-label="미디어 음량" type="range" min="0" value="0">' +
@@ -7507,12 +7427,10 @@ var stockSub = '';
         '<button type="button" class="theme-control sound-step" data-host="volume-up" aria-label="음량 높이기">+</button>' +
         '<button type="button" class="theme-control" id="theme-mute" data-host="volume-mute">음소거</button></section>';
     } else {
-      var rowList = showSub ? (sub.rows || []) : (selected.rows || []);
-      main += rowList.map(function (row) {
+      main += (selected.rows || []).map(function (row) {
         return stockRowHtml(row, 'settings-sound');
       }).join('');
-      var choiceList = showSub ? (sub.choices || []) : (selected.choices || []);
-      main += stockChoicesHtml(choiceList, showSub ? sub.valueKey : selected.valueKey);
+      main += stockChoicesHtml(selected.choices || [], selected.valueKey);
     }
     main += '<div class="detail-settings-actions">' +
       '<button type="button" class="theme-control" data-host="settings-sound">순정 사운드 설정 열기</button></div>';
@@ -7549,7 +7467,7 @@ var stockSub = '';
       var v = vehicleSettings[key];
       return typeof v === 'number' && !isNaN(v) ? Math.max(-10, Math.min(10, Math.round(v))) : null;
     };
-    if (selected.id === 'tone' && !showSub) {
+    if (selected.id === 'tone') {
       var toneShown = {};
       var paintTone = function (group, value) {
         var key = group.getAttribute('data-tone-key');
@@ -7605,7 +7523,7 @@ var stockSub = '';
           sendTone();
         });
       }
-    } else if (selected.id === 'balance' && !showSub) {
+    } else if (selected.id === 'balance') {
       // 앰프 전후·좌우 값(MicomAudioStatus mFade/mBalance)은 단위·방향을 아직 차에서 확인하지 못했다.
       // -10~10 안의 값만 그 자리에 찍고, 그 밖이면 가운데에 흐리게 둔다.
       var posVal = function (v) {
@@ -7747,7 +7665,8 @@ var stockSub = '';
         '<button type="button" class="sl-row-link" data-frame-act="split"><span>분할 화면 이미지</span><span class="sl-chevron" aria-hidden="true"><svg viewBox="0 0 12 24"><path d="m2 3 8 9-8 9"/></svg></span></button>' +
         '<button type="button" class="detail-settings-row" data-frame-bg role="switch" aria-checked="' + (state.bgMode === 'frame') +
           '"><span>홈 배경으로 사용<small class="stock-row-note">대기 화면 이미지를 홈 배경에 표시합니다(없으면 순정 디지털 액자 사진).</small></span>' +
-          '<output>' + (state.bgMode === 'frame' ? '켜짐' : '꺼짐') + '</output></button></div>';
+          '<output>' + (state.bgMode === 'frame' ? '켜짐' : '꺼짐') + '</output></button>' +
+        '<button type="button" class="sl-row-link" data-sl-host="settings-digitalframe"><span>디지털 액자 설정에서 변경</span><span class="sl-chevron" aria-hidden="true"><svg viewBox="0 0 12 24"><path d="m2 3 8 9-8 9"/></svg></span></button></div>';
       panel.querySelector('[data-frame-bg]').addEventListener('click', function () {
         setBgMode(state.bgMode === 'frame' ? 'dark' : 'frame');
         saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
@@ -7760,40 +7679,35 @@ var stockSub = '';
           host('photo-' + frameTarget);
         });
       });
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-sl-host]'), function (b) {
+        b.addEventListener('click', function () { host(b.getAttribute('data-sl-host')); });
+      });
     } else if (state.slTab === 'cluster') {
       panel.innerHTML =
-        '<p class="sl-desc">선택된 테마로 표시합니다.</p>' +
+        '<p class="sl-desc">테마 그래픽 스타일을 선택합니다. 차량 계기판(클러스터) 테마는 순정 차량 설정에서 변경합니다.</p>' +
         '<div class="detail-settings-row" data-system-row="clusterTheme" hidden><span>순정 저장 테마 번호</span><output data-system-value="clusterTheme"></output></div>' +
-        '<div class="sl-cluster-block sl-cluster-gauge">' +
-          '<strong style="font-size: 16.64px; /*c30*/ font-size:clamp(15px,1.3vw,22px)">게이지 스타일</strong>' +
-          '<p style="color:#8b94a0;font-size:14px;margin-top:3px">게이지의 스타일을 선택합니다.</p>' +
-          '<div class="sl-seg-group sl-seg-gauge">' +
-            '<button type="button" class="sl-seg-btn" data-gauge="Classic" aria-pressed="' + (state.gaugeStyle === 'Classic') + '">Classic</button>' +
-            '<button type="button" class="sl-seg-btn" data-gauge="Simple" aria-pressed="' + (state.gaugeStyle === 'Simple') + '">Simple</button>' +
-          '</div>' +
-        '</div>' +
         '<div class="sl-cluster-block sl-cluster-graphic">' +
-          '<strong style="font-size: 16.64px; /*c30*/ font-size:clamp(15px,1.3vw,22px)">그래픽 스타일</strong>' +
-          '<p style="color:#8b94a0;font-size:14px;margin-top:3px">홈 화면의 그래픽 스타일을 선택합니다.</p>' +
+          '<strong style="font-size: 16.64px; /*c30*/ font-size:clamp(15px,1.3vw,22px)">테마 그래픽 스타일</strong>' +
+          '<p style="color:#8b94a0;font-size:14px;margin-top:3px">테마 배경과 전체 메뉴 타일의 색감 스타일을 선택합니다.</p>' +
           '<div class="sl-seg-group sl-seg-graphic">' +
             '<button type="button" class="sl-seg-btn" data-gstyle="A" aria-pressed="' + (state.graphicStyle === 'A') + '">Style A</button>' +
             '<button type="button" class="sl-seg-btn" data-gstyle="B" aria-pressed="' + (state.graphicStyle === 'B') + '">Style B</button>' +
             '<button type="button" class="sl-seg-btn" data-gstyle="C" aria-pressed="' + (state.graphicStyle === 'C') + '">Style C</button>' +
           '</div>' +
-        '</div>';
-      Array.prototype.forEach.call(panel.querySelectorAll('[data-gauge]'), function (b) {
-        b.addEventListener('click', function () {
-          state.gaugeStyle = b.getAttribute('data-gauge');
-          renderScreenLayoutStage();
-        });
-      });
+        '</div>' +
+        '<button type="button" class="sl-row-link sl-cluster-link" data-sl-host="settings-cluster"><span>클러스터 테마 설정에서 변경</span><span class="sl-chevron" aria-hidden="true"><svg viewBox="0 0 12 24"><path d="m2 3 8 9-8 9"/></svg></span></button>';
       Array.prototype.forEach.call(panel.querySelectorAll('[data-gstyle]'), function (b) {
         b.addEventListener('click', function () {
           state.graphicStyle = b.getAttribute('data-gstyle');
           shell.setAttribute('data-style', state.graphicStyle);
           drawWallpaper();
+          invalidateAppsCache();
+          saveDisplay();
           renderScreenLayoutStage();
         });
+      });
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-sl-host]'), function (b) {
+        b.addEventListener('click', function () { host(b.getAttribute('data-sl-host')); });
       });
     } else if (state.slTab === 'standby') {
       var opts = [
@@ -7860,7 +7774,6 @@ var stockSub = '';
           '<button type="button" class="detail-settings-row" data-host="corners-toggle"><span>순정 화면에도 하단 버튼 띄우기</span>' +
           '<output id="theme-corners">' + (flags.corners ? '켜짐' : '꺼짐') + '</output></button>' +
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row') +
-        stockWriteSwitch() +
           '<button type="button" class="detail-settings-row" data-host="lyrics-toggle" role="switch" aria-checked="' + flags.lyrics + '"><span>가사 지원</span>' +
           '<output id="theme-lyrics">' + (flags.lyrics ? '켜짐' : '꺼짐') + '</output></button>' +
           '<button type="button" class="detail-settings-row" data-host="sound-write-toggle" data-switch-desc="' +
@@ -7903,6 +7816,7 @@ var stockSub = '';
             return;
           }
           state.splitWidgets[i].enabled = !state.splitWidgets[i].enabled;
+          saveDisplay();
           renderScreenLayoutStage();
           renderSplitWidget();
         });
@@ -7914,6 +7828,7 @@ var stockSub = '';
           var tmp = state.splitWidgets[i - 1];
           state.splitWidgets[i - 1] = state.splitWidgets[i];
           state.splitWidgets[i] = tmp;
+          saveDisplay();
           renderScreenLayoutStage();
           renderSplitWidget();
         });
@@ -7925,6 +7840,7 @@ var stockSub = '';
           var tmp = state.splitWidgets[i + 1];
           state.splitWidgets[i + 1] = state.splitWidgets[i];
           state.splitWidgets[i] = tmp;
+          saveDisplay();
           renderScreenLayoutStage();
           renderSplitWidget();
         });
@@ -7985,26 +7901,55 @@ var stockSub = '';
       arrow(w * 0.425, by + bh * 0.80, by + bh + h * .14, true);
       arrow(w * 0.535, by + bh * 0.78, by + bh + h * .12, false);
     } else if (state.slTab === 'cluster') {
-      ctx.fillStyle = '#142230';
-      ctx.fillRect(w * .11, h * .20, w * .78, h * .59);
-      ctx.strokeRect(w * .11, h * .20, w * .78, h * .59);
-      ctx.strokeStyle = '#70a6c6';
-      var r = Math.min(w * .13, h * .16);
-      if (state.gaugeStyle === 'Classic') {
-        [0.32,0.68].forEach(function (center) {
-          ctx.beginPath();
-          ctx.arc(w * center, h * .55, r, Math.PI * .8, Math.PI * 2.2);
-          ctx.stroke();
-        });
-      } else {
-        ctx.strokeRect(w * .25, h * .60, w * .50, h * .04);
-        ctx.fillStyle = '#70a6c6';
-        ctx.fillRect(w * .25, h * .60, w * .19, h * .04);
-      }
-      ctx.fillStyle = '#d6e7f3';
-      ctx.font = '13px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(state.gaugeStyle, w * .5, h * .40);
+      // ccNC_D-settings_theme_cluster.png: 겹친 선화 패널 2장 + 양옆 곡선 화살표(Style A/B/C 악센트 색)
+      var accent = state.graphicStyle === 'B' ? '#3ca0d8' : state.graphicStyle === 'C' ? '#c98856' : '#2bb79b';
+      var rRect = function (x, y, rw, rh, r) {
+        ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + rw - r, y); ctx.quadraticCurveTo(x + rw, y, x + rw, y + r);
+        ctx.lineTo(x + rw, y + rh - r); ctx.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
+        ctx.lineTo(x + r, y + rh); ctx.quadraticCurveTo(x, y + rh, x, y + rh - r); ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+      };
+      // 뒤 패널
+      ctx.fillStyle = 'rgba(20,24,30,.45)';
+      ctx.strokeStyle = 'rgba(138,144,152,.35)';
+      ctx.lineWidth = 1.6;
+      rRect(w * .31, h * .22, w * .49, h * .38, w * .018);
+      ctx.fill(); ctx.stroke();
+      // 앞 패널
+      var fg = ctx.createLinearGradient(w * .19, h * .33, w * .68, h * .71);
+      fg.addColorStop(0, '#22272f'); fg.addColorStop(1, '#101318');
+      ctx.fillStyle = fg;
+      ctx.strokeStyle = '#8a9098';
+      ctx.lineWidth = 2.2;
+      rRect(w * .19, h * .33, w * .49, h * .38, w * .018);
+      ctx.fill(); ctx.stroke();
+      // 왼쪽 곡선 화살표 (앞쪽으로 감아 들어오는 모양)
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = w * .038;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(w * .09, h * .46);
+      ctx.quadraticCurveTo(w * .07, h * .59, w * .17, h * .60);
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(w * .23, h * .60);
+      ctx.lineTo(w * .15, h * .53);
+      ctx.lineTo(w * .15, h * .67);
+      ctx.closePath(); ctx.fill();
+      // 오른쪽 곡선 화살표 (뒤쪽으로 돌아 나가는 모양)
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = w * .038;
+      ctx.beginPath();
+      ctx.moveTo(w * .74, h * .57);
+      ctx.quadraticCurveTo(w * .90, h * .57, w * .89, h * .42);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(138,144,152,.35)';
+      ctx.beginPath();
+      ctx.moveTo(w * .79, h * .37);
+      ctx.lineTo(w * .87, h * .32);
+      ctx.lineTo(w * .87, h * .44);
+      ctx.closePath(); ctx.fill();
     } else if (state.slTab === 'frame') {
       // D-settings_theme_digitalpicture.png: tilted picture frame with a diagonal sheen.
       var q = function (pts) { ctx.beginPath(); ctx.moveTo(w * pts[0], h * pts[1]); for (var i = 2; i < pts.length; i += 2) ctx.lineTo(w * pts[i], h * pts[i + 1]); ctx.closePath(); };
@@ -8165,18 +8110,25 @@ var stockSub = '';
       box.innerHTML = mediaPages[state.splitSubPage];
     } else if (active.id === 'weather') {
       var weatherPages = [
-        '<div><strong style="font-size:22px">4°C 흐림</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">인천시 미추홀구 · 대기질 <b style="color:#7ce89e">보통</b></p></div>',
-        '<div><strong style="font-size:17px">시간대별 예보</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">자정 3°C · 새벽 2°C · 내일 낮 11°C</p></div>',
-        '<div><strong style="font-size:17px">주간 날씨</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">목 맑음 · 금 구름조금 · 토 맑음</p></div>'
+        '<div><strong style="font-size:22px">4°C 흐림</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">인천시 미추홀구</p></div>',
+        '<div><strong style="font-size:17px">일출 · 일몰</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">차량 Kia Connect 연결 시 표시</p></div>',
+        '<div><strong style="font-size:17px">실내 공조</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">운전석 22.0°C · 조수석 22.0°C</p></div>'
       ];
       box.innerHTML = weatherPages[state.splitSubPage];
-    } else {
-      var sportsPages = [
-        '<div><strong style="font-size:17px">KBO 리그</strong><p style="color:#53d7c0;font-size:15px;margin-top:4px">KIA 타이거즈 5 : 2 승리</p><p style="color:#9aa5b4;font-size:12px;margin-top:4px">경기 종료 · 광주-기아 챔피언스 필드</p></div>',
-        '<div><strong style="font-size:17px">프리미어리그</strong><p style="color:#cfd8e3;font-size:14px;margin-top:4px">토트넘 2 : 1 맨체스터 시티</p></div>',
-        '<div><strong style="font-size:17px">프로농구</strong><p style="color:#cfd8e3;font-size:14px;margin-top:4px">서울 SK 84 : 79 울산 현대모비스</p></div>'
+    } else if (active.id === 'energy') {
+      var energyPages = [
+        '<div><strong style="font-size:17px">에너지 흐름</strong><p style="color:#53d7c0;font-size:14px;margin-top:4px">차량 하이브리드 실시간 연동</p></div>',
+        '<div><strong style="font-size:17px">평균 연비</strong><p style="color:#cfd8e3;font-size:14px;margin-top:4px">주행 중 km/L 값 표시</p></div>',
+        '<div><strong style="font-size:17px">주행 모드</strong><p style="color:#cfd8e3;font-size:14px;margin-top:4px">에코 · 스마트 · 스포츠</p></div>'
       ];
-      box.innerHTML = sportsPages[state.splitSubPage];
+      box.innerHTML = energyPages[state.splitSubPage];
+    } else {
+      var carPages = [
+        '<div><strong style="font-size:17px">차량 정보</strong><p style="color:#53d7c0;font-size:14px;margin-top:4px">연료 · 주행거리 · 개폐 상태</p></div>',
+        '<div><strong style="font-size:17px">도어 · 창문</strong><p style="color:#cfd8e3;font-size:14px;margin-top:4px">차량 센서 연동</p></div>',
+        '<div><strong style="font-size:17px">주행 요약</strong><p style="color:#cfd8e3;font-size:14px;margin-top:4px">구간 거리 · 평균 연비</p></div>'
+      ];
+      box.innerHTML = carPages[state.splitSubPage];
     }
   }
 
@@ -8922,7 +8874,7 @@ var stockSub = '';
       setClass(shell, 'phone-keypad-mode', false);
       // 연락처(185명+) 1,500개 이상 DOM 노드가 다른 화면에서도 남아 스타일·레이아웃 계산을 느리게 하므로 나올 때 비운다.
       if (state.page === 'phone') {
-        var plist = document.getElementById('phone-list');
+        var plist = document.getElementById('phone-call-list');
         if (plist) plist.innerHTML = '';
       }
     }
@@ -9430,13 +9382,8 @@ var stockSub = '';
         document.getElementById('qc-drawer').hidden = true;
         return;
       }
-      if (state.page === 'settings' && settingsSection && stockSub) {
-        // 하위 화면(경고 방식 등)에서는 뒤로 누르면 그 위 목록으로 돌아간다.
-        stockSub = '';
-        renderSettingsControls();
-      } else if (state.page === 'settings' && settingsSection) {
+      if (state.page === 'settings' && settingsSection) {
         settingsSection = '';
-        stockSub = '';
         renderSettingsStage();
       } else if (state.history.length) {
         var backTarget = state.history.pop();
@@ -9810,7 +9757,6 @@ var stockSub = '';
       var en = getEnabledSplitWidgets();
       var shown = en.length ? en[state.splitActiveIdx % en.length] : null;
       if (shown && shown.id === 'car') renderSplitWidget();
-      if (state.page === 'settings' && settingsSection === 'sound' && soundSection !== 'volume') renderSettingsControls();
       if (state.page === 'hybrid') renderCcncScreen();
     },
     weatherChanged: function (info) {
@@ -9927,19 +9873,24 @@ var stockSub = '';
     ['우리 집', '집 주소 등록 지점', 'feature', function () { host('nav-home'); }],
     ['회사', '직장 주소 등록 지점', 'feature', function () { host('nav-work'); }],
     ['미디어', '음악 블루투스 USB FM AM 라디오', 'feature', function () { navigateTo('media'); }],
-    ['전화', '통화 연락처 메시지 키패드', 'feature', function () { navigateTo('phone'); }],
+    ['전화', '통화 연락처 메시지 키패드 프라이버시', 'feature', function () { navigateTo('phone'); }],
+    ['공조', '에어컨 히터 열선 통풍 시트 온도', 'feature', function () { host('climate-sheet'); }],
+    ['날씨', '기온 강수 일출 일몰 Kia Connect', 'feature', function () { navigateTo('weather'); }],
+    ['하이브리드', '연비 에너지 흐름 배터리 EV', 'feature', function () { navigateTo('hybrid'); }],
     ['음성 메모', '녹음 재생', 'feature', function () { navigateTo('memo'); }],
     ['폰 프로젝션', 'Android Auto Apple CarPlay 안드로이드 오토 카플레이', 'feature', function () { host('projection'); }],
     ['Kia Connect', '기아 커넥트 계정', 'feature', function () { host('connect'); }],
-    ['차량', '순정 운전자 보조 드라이브 모드', 'setting', function () { openSettingsSection('vehicle'); }],
-    ['일반', '날짜 시간 표기 언어 키보드', 'setting', function () { openSettingsSection('general'); }],
+    ['차량', '순정 운전자 보조 드라이브 모드 클러스터 공조 시트 라이트 도어', 'setting', function () { openSettingsSection('vehicle'); }],
+    ['일반', '날짜 시간 표기 언어 키보드 단위 저장 공간 SW 정보', 'setting', function () { openSettingsSection('general'); }],
     ['내비게이션 설정', '지도 표시 안내 경로 옵션', 'setting', function () { openSettingsSection('navi'); }],
-    ['사운드', '음량 음소거 이퀄라이저', 'setting', function () { openSettingsSection('sound'); }],
-    ['기기 연결', '블루투스 페어링 등록 기기', 'setting', openDeviceSettings],
+    ['사운드', '음량 음소거 이퀄라이저 고음 중음 저음 전후 좌우 메리디안', 'setting', function () { openSettingsSection('sound'); }],
+    ['기기 연결', '블루투스 페어링 등록 기기 프라이버시 자동 회신', 'setting', openDeviceSettings],
     ['사용자 프로필', '운전자 이름 사진 게스트', 'setting', function () { openSettingsSection('profile'); }],
-    ['음성인식', '호출어 명령', 'setting', function () { openSettingsSection('voice'); }],
-    ['화면구성', '분할 위젯 클러스터 디지털 액자 대기 화면', 'setting', function () { navigateTo('screenlayout'); }],
-    ['디스플레이', '화면 밝기 조절', 'setting', function () { openSettingsSection('display'); }]
+    ['음성인식', '호출어 명령 카카오 프렌즈', 'setting', function () { openSettingsSection('voice'); }],
+    ['버튼', '사용자 버튼 즐겨찾기 MODE VOL TUNE 노브', 'setting', function () { openSettingsSection('buttons'); }],
+    ['화면구성', '분할 위젯 테마 디지털 액자 대기 화면', 'setting', function () { navigateTo('screenlayout'); }],
+    ['디스플레이', '화면 밝기 블루라이트 카메라 영상 비율', 'setting', function () { openSettingsSection('display'); }],
+    ['5W 순정 설정', '원래 설정 전체 열기', 'setting', function () { host('settings'); }]
   ];
 
   function renderSearch() {
@@ -10225,7 +10176,7 @@ var stockSub = '';
         navigateTo('screenlayout');
       } else if (act === 'soundSettings') {
         qcDrawer.hidden = true;
-        soundSection = 'volume';
+        soundSection = 'guidance';
         settingsSection = 'sound';
         navigateTo('settings');
         renderSettingsStage();
@@ -10239,7 +10190,8 @@ var stockSub = '';
         navigateTo('memo');
       } else if (act === 'driverSwitch') {
         qcDrawer.hidden = true;
-        openProfilePicker();
+        if (inVehicle) host('settings-profile');
+        else openProfilePicker();
       } else {
         var cur = btn.getAttribute('aria-pressed') === 'true';
         btn.setAttribute('aria-pressed', String(!cur));
@@ -10556,17 +10508,9 @@ var stockSub = '';
     if (button === event.currentTarget) return;
     var action = button.getAttribute('data-host');
     if (action) host(action);
-    else if (button.hasAttribute('data-stock-sub')) {
-      stockSub = button.getAttribute('data-stock-sub');
-      renderSettingsControls();
-    } else if (button.hasAttribute('data-stock-group')) {
-      stockSub = '';
+    else if (button.hasAttribute('data-stock-group')) {
       stockScreenGroup = button.getAttribute('data-stock-group');
       renderSettingsControls();
-    } else if (button.hasAttribute('data-stock-write')) {
-      var write = button.getAttribute('data-stock-write').split('|');
-      if (!flags.stockWrite) { host('settings-general'); return; }
-      if (window.K8Host) window.K8Host.setStockSetting(write[0], write[1]);
     } else if (button.hasAttribute('data-clock')) {
       var selectedClock = button.getAttribute('data-clock');
       state.clock24 = selectedClock === 'system' ? null : selectedClock === '24';
@@ -10624,7 +10568,18 @@ var stockSub = '';
         saveDisplay();
         updateClock();
         renderSettingsControls();
-      } else if (local === 'open-layout') navigateTo('screenlayout');
+      } else if (local === 'toggle-privacy') {
+        if (window.K8Host && window.K8Host.setPrivacyMode) {
+          var curPv = window.K8Host.privacyMode ? !!window.K8Host.privacyMode() : false;
+          var nextPv = !!window.K8Host.setPrivacyMode(!curPv);
+          phoneBookCache = {};
+          showNotice(nextPv ? '프라이버시 모드를 켰습니다.' : '프라이버시 모드를 껐습니다.');
+          renderSettingsControls();
+        } else {
+          host('settings-devices');
+        }
+      } else if (local === 'open-hybrid') navigateTo('hybrid');
+      else if (local === 'open-layout') navigateTo('screenlayout');
       else if (local === 'settings-back') window.K8Home.back();
     }
   });

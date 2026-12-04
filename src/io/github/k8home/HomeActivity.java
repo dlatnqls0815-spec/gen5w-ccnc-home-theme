@@ -66,10 +66,12 @@ public class HomeActivity extends Activity {
     private static final String[] SHORTCUTS = {"media", "phone", "radio", "projection", "settings",
         "settings-car", "settings-general", "settings-nav", "settings-sound",
         "settings-devices", "settings-profile", "settings-voice", "settings-display",
+        "settings-buttons", "settings-cluster",
         "voicememo", "connect", "alerts", "source-bt", "source-usb", "source-fm", "source-am", "source-nature",
         "source-melon", "source-genie", "nemesis", "nemesis-mydrive", "nemesis-youtube"};
     private static final String[] LABELS = {"미디어", "전화", "라디오", "폰 프로젝션", "순정 설정",
         "차량", "일반", "내비게이션", "사운드", "기기 연결", "사용자 프로필", "음성인식", "디스플레이",
+        "버튼", "클러스터",
         "음성 메모", "Kia Connect", "알림", "블루투스 오디오", "USB 오디오", "FM 라디오", "AM 라디오", "자연의 소리",
         "멜론", "지니 뮤직", "네메시스", "K8 마이드라이브", "유튜브"};
     private FrameLayout root;
@@ -1019,7 +1021,7 @@ public class HomeActivity extends Activity {
         if (!pageReady) return;
         web.evaluateJavascript("window.K8Home.systemFlagsChanged("
             + ThemePrefs.autoStart(this) + "," + ThemePrefs.navBar(this) + "," + ThemePrefs.corners(this) + ","
-            + ThemePrefs.naviSkin(this) + "," + ThemePrefs.stockWrite(this) + "," + ThemePrefs.soundWrite(this) + ","
+            + ThemePrefs.naviSkin(this) + ",false," + ThemePrefs.soundWrite(this) + ","
             + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + "," + ThemePrefs.lyrics(this) + ")", null);
     }
 
@@ -1065,58 +1067,11 @@ public class HomeActivity extends Activity {
     }
 
     /**
-     * Writes one stock (5W) setting value. The theme's test switch has to be on, and the head unit
-     * usually refuses the write because a normal app has no WRITE_SETTINGS. Both the reason and the
-     * key go to the log so the car test can tell "not allowed" from "wrong key".
+     * Stock (5W) setting direct write is disabled; settings are changed via stock 5W settings screens.
      */
     private void writeStockSetting(String key, String value) {
-        if (!ThemePrefs.stockWrite(this)) {
-            reportSettingResult(key, false, "순정 설정 직접 변경 스위치가 꺼져 있습니다.");
-            return;
-        }
-        // 화면에 버튼이 있는 키와 값만 받는다. 페이지가 아무 키나 쓰게 두지 않는다.
-        boolean allowed = ("auto_time".equals(key) && ("0".equals(value) || "1".equals(value)))
-            || ("time_12_24".equals(key) && ("12".equals(value) || "24".equals(value)));
-        if (!allowed) {
-            Log.w(TAG_SETTINGS, "refused " + key + "=" + value);
-            reportSettingResult(key, false, "허용 목록에 없는 설정입니다.");
-            return;
-        }
-        ContentResolver resolver = getContentResolver();
-        Integer number;
-        try {
-            number = Integer.valueOf(value);
-        } catch (NumberFormatException ignored) {
-            number = null;
-        }
-        SecurityException denied = null;
-        for (String space : new String[] {"system", "global", "secure"}) {
-            try {
-                if ("screen_brightness".equals(key)) {
-                    if (!"system".equals(space) || number == null) continue;
-                    Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, number);
-                } else if ("auto_time".equals(key)) {
-                    if (!"system".equals(space) || number == null) continue;
-                    Settings.System.putInt(resolver, Settings.System.AUTO_TIME, number);
-                } else if ("time_12_24".equals(key)) {
-                    if (!"system".equals(space)) continue;
-                    Settings.System.putString(resolver, Settings.System.TIME_12_24, value);
-                } else {
-                    continue;
-                }
-                Log.i(TAG_SETTINGS, "wrote " + space + " " + key + "=" + value);
-                reportSettingResult(key, true, space + " 저장에 성공했습니다.");
-                return;
-            } catch (SecurityException failure) {
-                denied = failure;
-            } catch (IllegalArgumentException failure) {
-                Log.w(TAG_SETTINGS, "bad value for " + key, failure);
-                reportSettingResult(key, false, "이 키는 이 방식으로 저장할 수 없습니다.");
-                return;
-            }
-        }
-        Log.w(TAG_SETTINGS, "denied writing " + key + " (WRITE_SETTINGS 없음)", denied);
-        reportSettingResult(key, false, "차량이 이 앱의 쓰기를 막았습니다(WRITE_SETTINGS 없음).");
+        if (ThemePrefs.stockWrite(this)) ThemePrefs.setStockWrite(this, false);
+        reportSettingResult(key, false, "순정 설정은 순정 설정 화면에서 변경할 수 있습니다.");
     }
 
     private void choosePhoto(int request) {
@@ -1855,14 +1810,12 @@ public class HomeActivity extends Activity {
             syncFlags();
             toast(on ? "순정 화면에도 하단 버튼을 띄웁니다." : "순정 화면의 하단 버튼을 껐습니다.");
         } else if ("stock-settings-write-toggle".equals(action)) {
-            boolean on = !ThemePrefs.stockWrite(this);
-            ThemePrefs.setStockWrite(this, on);
+            ThemePrefs.setStockWrite(this, false);
             syncFlags();
             if (pageReady) {
-                web.evaluateJavascript("window.K8Home.stockWriteChanged(" + on + ")", null);
+                web.evaluateJavascript("window.K8Home.stockWriteChanged(false)", null);
             }
-            toast(on ? "순정 설정을 테마에서 직접 바꿉니다. 되돌리려면 순정 설정 화면을 쓰세요."
-                    : "순정 설정은 읽기만 합니다. 바꾸려면 순정 설정 화면을 여세요.");
+            toast("순정 설정은 읽기만 합니다. 바꾸려면 순정 설정 화면을 여세요.");
         } else if ("lyrics-toggle".equals(action)) {
             ThemePrefs.setLyrics(this, !ThemePrefs.lyrics(this));
             if (!ThemePrefs.lyrics(this)) visibleLyricsKey = "";
@@ -1902,6 +1855,46 @@ public class HomeActivity extends Activity {
             openProjectionScreen(projectionKind());   // 순정 Android Auto / CarPlay 화면 바로(폰 프로젝션 설정 아님)
         } else if ("climate-sheet".equals(action)) {
             ClimateSheetService.open(this);   // test66 시트·공조 팝업(하단 가운데에서 위로 쓸기)
+        } else if ("stock-climate".equals(action)) {
+            if (!openActivity(StockApps.CLIMATE) && !openPackage("com.hkmc.telematics.service.apps.climate")) {
+                toast("순정 공조 화면을 열 수 없습니다.");
+            }
+        } else if ("stock-hev".equals(action)) {
+            if (!open(StockApps.HEV) && !openActivity(StockApps.HEV) && !openPackage("com.hkmc.daudio.app.hev2")) {
+                toast("순정 하이브리드 앱을 열 수 없습니다.");
+            }
+        } else if ("settings-bt-messages".equals(action)) {
+            if (!openActivity(StockApps.BT_MESSAGE_SETTINGS) && !openActivity(StockApps.BLUETOOTH_SETTINGS)) {
+                showSettingsFallback("메시지 수신 필터 설정");
+            }
+        } else if ("settings-bt-reply".equals(action)) {
+            if (!openActivity(StockApps.BT_PREDEFINE_MSG) && !openActivity(StockApps.BLUETOOTH_SETTINGS)) {
+                showSettingsFallback("자동 회신 메시지");
+            }
+        } else if ("settings-bt-switch".equals(action)) {
+            if (!openActivity(StockApps.BT_SWITCH_AUDIO) && !openActivity(StockApps.BLUETOOTH_SETTINGS)) {
+                showSettingsFallback("블루투스 오디오 전환");
+            }
+        } else if ("settings-bt-info".equals(action)) {
+            if (!openActivity(StockApps.BT_SYSTEM_INFO) && !openActivity(StockApps.BLUETOOTH_SETTINGS)) {
+                showSettingsFallback("시스템 블루투스 정보");
+            }
+        } else if ("settings-storage".equals(action)) {
+            if (!open(StockApps.GENERAL_STORAGE) && !openActivity(StockApps.GENERAL_STORAGE) && !openActivity(StockApps.GENERAL)) {
+                openSettingsRoot();
+            }
+        } else if ("settings-manual".equals(action)) {
+            if (!openActivity(StockApps.WEB_MANUAL) && !openActivity(StockApps.GENERAL)) {
+                openSettingsRoot();
+            }
+        } else if ("settings-digitalframe".equals(action)) {
+            if (!openActivity(StockApps.THEME_DIGITAL_FRAME) && !open(StockApps.THEME) && !openActivity(StockApps.THEME)) {
+                openSettingsRoot();
+            }
+        } else if ("settings-bluelight-time".equals(action)) {
+            if (!openActivity(StockApps.DISPLAY_BLUELIGHT_TIME) && !openActivity(StockApps.DISPLAY)) {
+                openSettingsPanel(Settings.ACTION_DISPLAY_SETTINGS, "블루라이트");
+            }
         } else if ("save-log".equals(action)) {
             toast("진단 로그를 USB에 저장하는 중…");
             new Thread(new Runnable() {
@@ -1946,7 +1939,7 @@ public class HomeActivity extends Activity {
                 if (openActivity(StockApps.GENERAL)) return true;
                 return openSettingsRoot();
             case "settings-car":
-                if (open(StockApps.VEHICLE) || openPackage("com.hkmc.software.vehiclesetting")) return true;
+                if (open(StockApps.VEHICLE) || openActivity(StockApps.VEHICLE) || openPackage("com.hkmc.software.vehiclesetting")) return true;
                 showSettingsFallback(label);
                 return true;
             case "settings-nav":
@@ -1960,11 +1953,12 @@ public class HomeActivity extends Activity {
                 return openSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS, label);
             case "projection":
                 openConnectedProjection();
-                return true;            case "settings-display":
+                return true;
+            case "settings-display":
                 if (openActivity(StockApps.DISPLAY)) return true;
                 return openSettingsPanel(Settings.ACTION_DISPLAY_SETTINGS, label);
             case "settings-profile":
-                if (open(StockApps.PROFILE)) return true;
+                if (open(StockApps.PROFILE) || openActivity(StockApps.PROFILE)) return true;
                 showSettingsFallback(label);
                 return true;
             case "settings-voice":
@@ -1975,8 +1969,16 @@ public class HomeActivity extends Activity {
                 showSettingsFallback(label);
                 return true;
             case "settings-cluster":
+                if (open(StockApps.VEHICLE) || openActivity(StockApps.VEHICLE)) return true;
                 showSettingsFallback(label);
                 return true;
+            case "voicememo":
+                return open(StockApps.VOICE_MEMO) || openActivity(StockApps.VOICE_MEMO) || openPackage("com.daudio.app.voicememo");
+            case "connect":
+                return openActivity(StockApps.KIA_CONNECT) || openPackage("com.hkmc.telematics.apps.Vrm.main");
+            case "alerts":
+                return open(new Intent(StockApps.NOTIFICATIONS_ACTION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    || openActivity(StockApps.NOTIFICATIONS);
             case "source-fm":
             case "source-am":
                 return openSaved("radio") || StockApps.openRadioBand(this, "source-fm".equals(action));
@@ -2009,7 +2011,23 @@ public class HomeActivity extends Activity {
 
     private boolean openPackage(String packageName) {
         Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
-        return launch != null && open(launch);
+        if (launch != null && open(launch)) return true;
+        ComponentName fallback = stockPackageComponent(packageName);
+        return fallback != null && (open(fallback) || openActivity(fallback));
+    }
+
+    /** 런처 인텐트가 누락되었거나 지연되는 5W 순정 패키지의 확인된 활동 폴백. */
+    private static ComponentName stockPackageComponent(String packageName) {
+        if ("com.daudio.app.dvrs".equals(packageName)) return StockApps.DVRS;
+        if ("com.android.rear_care".equals(packageName)) return StockApps.REAR_CARE;
+        if ("com.daudio.av.app.dmb".equals(packageName)) return StockApps.DMB;
+        if ("com.daudio.av.app.usbvideo".equals(packageName)) return StockApps.USB_VIDEO;
+        if ("com.android.themesettings".equals(packageName)) return StockApps.THEME;
+        if ("com.hkmc.daudio.app.hev2".equals(packageName)) return StockApps.HEV;
+        if ("com.hkmc.telematics.apps.Vrm.main".equals(packageName)) return StockApps.KIA_CONNECT;
+        if ("com.hkmc.telematics.service.apps.climate".equals(packageName)) return StockApps.CLIMATE;
+        if ("com.daudio.app.voicememo".equals(packageName)) return StockApps.VOICE_MEMO;
+        return null;
     }
 
     private boolean openSettingsPanel(String action, String label) {
