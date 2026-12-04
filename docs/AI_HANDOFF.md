@@ -1,5 +1,37 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test132: 하단바 주야간 자동 전환이 안 되던 원인 — 지금 상태를 읽는 길이 없었음 (2026-12-05, 미설치·미커밋, test131 크리스마스 위에 쌓음)
+- 사용자 보고: test119 에서 넣은 하단바 주야간 자동 전환이 안 됨.
+- **원인**: 주야간을 순정 내비 `DAYNIGHT_CHANGED` 방송 하나로만 알았는데, 이 방송은 **바뀌는 순간에만** 온다. 테마는 마지막 값을 prefs(`navi_state`)에 두고 썼다.
+  시동을 밤에 켜면(내비는 켜질 때 `BOOTEND` 만 보냄, 12-03 17:07 로그) 또는 설치·재시작 사이에 바뀌면 못 받아 옛 색에 고정. 수신 자체는 정상이었다(12-03 15:15:20/15:15:54/16:56:56 `K8StockRoute navi status ...DAYNIGHT_CHANGED`).
+  시스템 `uiMode` 는 못 쓴다: 이 차는 낮에도 `mComputedNightMode is set to TRUE even daytime temporarily` 로 늘 야간(그래서 시스템 정보의 Configuration 주야간 표시도 틀림).
+- **수정**:
+  - `StockRoute`: 순정 `VideoSetupService` sticky 방송 `com.hkmc.intent.action.SYSTEM_STATE_ILLUMINATE_ON`(주간)/`_OFF`(야간)을 같이 등록. `registerReceiver` 반환 sticky 로 **등록 순간 지금 값**을 채우고, 바뀌면 onReceive. 내비 방송도 그대로(나중 값이 이김). 로그 `system (register)|system|navi day/night -> night|day`, sticky 없으면 `no system day/night sticky, keep N`.
+    근거: 12-03 로그 15:15:20 `on2wayDayNightInfo state=0`·`illuminate false` → 내비 야간, 15:15:53 `state=1`·`illuminate true` → 주간(내비 방송보다 0.4초 먼저). 11-30 17:59(밤) 덤프 sticky 목록에 `ILLUMINATE_OFF` 하나만(반대쪽은 지워짐), `Illuminate : false`, `m2wayDayNight : 0`. 이름과 달리 ON = 주간.
+  - `StockQuickControl.readBrightFloorLocked`: `getIlluminateStatus()` true 를 야간으로 읽던 것을 반대로(true = 주간, 같은 로그 근거).
+  - 남은 것: 설정 › 차량의 `미등·전조등`(`StockVehicle` `illuminate`) 표시도 이 차에선 실제로는 주야간(ON=주간)이라 뜻이 반대로 보임 — 손대지 않음.
+- **검증**: `build.py`(versionCode 193) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB sha256 `077e20a2d03be58aac6871ff290274b4cc9e6c5c6355ad63fb3bea235bd47512`.
+  에뮬레이터(`private/emu/sticky/StickySend.java` → `app_process` 로 sticky 보내기·지우기, 차처럼 한쪽만 남김): OFF sticky 상태로 테마 시작 → `system (register) day/night -> night`, `#shell[data-daynight=night]` /
+  OFF 지우고 ON → 켜진 채로 `system day/night -> day`, `data-daynight=day`, 하단바 회색(`private/emu/test132-day`) / 낮 prefs 로 꺼 둔 뒤 OFF 로 바꾸고 시작 → 바로 야간 / 내비 방송 false → 주간. 페이지 오류 0. 순정 내비 위 하단바(navbar.html)는 에뮬레이터에 순정 내비가 없어 못 봄(같은 `Snapshot.night` 경로).
+- **차에서 볼 것**: 저녁에 시동 → 내비 위 하단바가 바로 어두운지, `logcat -s K8StockRoute | grep day/night` 에 `system (register) day/night -> night`. 주차장·터널 드나들 때 전환.
+
+## 0.5.0-test131: 크리스마스 테마(시안 A — 겨울 밤 네이비 & 샴페인 골드) + 화면구성 › 테마 설정 스위치 (2026-12-05, 미설치·미커밋, 클로드 2차 최종 승인)
+- 요청: 테마 설정에서 크리스마스 테마를 켜고 끌 수 있게(시안 A: 겨울 밤 네이비 & 샴페인 골드), 에뮬레이터 시험 및 클로드 검수.
+- **구현 (`assets/index.html`)**:
+  - 상태·저장: `state.seasonTheme` (`'none'` | `'christmas'`, 기본 `'none'`). `serializeDisplay`/`restoreDisplay`/`appsCacheSignature` 연동, `setSeasonTheme`·`window.K8Home.setSeasonTheme`(알 수 없는 값은 무시, 같은 값 중복 호출 시 앱 타일 캐시 유지).
+  - 설정 UI: `화면구성 › 테마 설정` 맨 위에 `크리스마스 테마` 스위치 추가 + 우측 미리보기(`drawScreenLayoutPreview`) 미니어처 홈 화면 + `홈 배경` 출력칸에 `(크리스마스 우선)` 표기 및 안내 문구 통합.
+  - 홈·대기·전체 메뉴 디자인(시안 A + 6색 전체 메뉴 타일):
+    - 배경 캔버스(`drawChristmasWallpaper`, 정적 1회 그리기): 미드나잇 네이비 밤하늘 + 샴페인 골드 보케·4각 별빛·눈송이·하단 눈 덮인 침엽수 실루엣.
+    - 홈 3카드: 샴페인 골드 잘린 모서리 테두리(`#a88f60`, `.legacy` px 그라데이션 포함)·미드나잇 캡션(`#111826`)·빛나는 골드 재생 버튼(`#home-play-btn`)·표지 없을 때 소나무 가지와 골드 오너먼트 기본 커버(`drawMediaCardCanvas`)·3번 카드 골드 사선 면과 별빛(`drawPhoneCardCanvas`). 실차 홈 왼쪽 지도 칸은 순정 지도 TextureView 가 그대로 올라오며, PC 미리보기(`!livePreview`)에서만 겨울 밤 지도·골드 경로를 그림.
+    - 전체 메뉴 6타일(`drawChristmasTileArt`): 에메랄드·크랜베리·네이비·샴페인 골드·아이스 블루·플럼 6색 다각형 면 + 눈꽃/별빛 포인트. 아이콘 대비는 Mali GPU 부담 없는 2패스 어두운 테두리 선(`shadowBlur` 미사용).
+    - 대기 화면: 디지털 액자 사진이 없을 때 크리스마스 겨울 밤 배경 유지 + 날짜·AM/PM·아날로그 시계 골드 포인트.
+    - 상세 화면(`.in-detail`): 배경 `#000`·상단바·하단바·날짜·앨범 로딩 쉬머 등 일절 번지지 않게 `:not(.in-detail)` 로 격리, 숨긴 타일(`.tile-hidden`) 글자색 `#6b6b6b` 유지, 크리스마스 사용 중 홈 디지털 액자 사진 메모리 해제.
+- **검증**:
+  - `c30_check` 0곳, `legacy_clamp --check` 0곳, `bar_guard` 36개 화면 기준값 일치.
+  - Android 4.4 에뮬레이터(`AVD k8-ccnc`, WebView `Chrome/30.0.0.0`, `private/emu/test131-xmas/`): 테마 설정 ON·미리보기, 홈 대기(오너먼트 커버)·실차 샘플 재생(`sample-car-1204.json`), 전체 메뉴 6타일, 대기 화면, 설정 상세, 앱 재실행 후 유지, OFF 원복, 숨긴 타일 글자색(`rgb(107,107,107)`), 상세 화면 격리, 오타 무시, 페이지 오류 0건 모두 확인.
+  - 빌드: `private/nemesis/k8home-0.5.0-test131.apk`(versionCode 192) + `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test131-USB.zip` sha256 `d26676ed43430d065cd4b28348b2fe7f8ac19cf14d0b808d8d54bd0e37c3081e` (`uid=root` 도우미 유지).
+- **차에서 볼 것(설치는 사용자 승인 뒤)**: `화면구성 › 테마 설정 › 크리스마스 테마` 켜기 → 홈·전체 메뉴·대기 화면·설정 전환 및 시동 재시작 후 유지·끄기 복원 확인.
+
 ## 0.5.0-test130: 경로 선택 하단바 3버튼이 "또" 안 나오던 근본 원인 — 재부팅 뒤 도우미가 순정 내비 로그를 못 읽음 (2026-12-04, 차 꺼져 미설치, 커밋)
 - 사용자 보고: 순정 내비 하단바 경로 선택(안내 시작·경유지 추가·경로 탐색 옵션)이 또 안 나옴. test114 에 넣고 test117 에서 "고친" 뒤 반복.
 - **원인(확정)**: Android 4.4 커널 로거는 log 그룹(1007)도 CAP_SYSLOG 도 없는 프로세스에게 **자기 uid 가 쓴 줄만** 보여 준다.

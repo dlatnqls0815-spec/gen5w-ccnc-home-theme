@@ -2902,10 +2902,87 @@ button.detail-settings-row.switch-row .stock-row-note {
 .cc-s-confirm-btn { position: absolute; bottom: 28px; width: 220px; height: 68px; border-radius: 12px; font-size: 26px; font-weight: 600; cursor: pointer; }
 .cc-s-confirm-cancel { left: 160px; border: 1px solid rgba(255,255,255,.2); background: #2a2e34; color: #e8ecf0; }
 .cc-s-confirm-ok { right: 160px; border: 0; background: #c94c4c; color: #ffffff; }
+/* 0.5.0-test131: 크리스마스 테마(시안 A — 겨울 밤 네이비 & 샴페인 골드).
+   화면구성 › 테마 설정에서 켜고 끈다. 기본은 꺼짐(none)이라 bar_guard 기준값과 기본 테마에 영향 없음.
+   상단바·하단바 크기·위치·상세 화면 바탕(#000)은 건드리지 않는다. */
+.shell[data-season="christmas"] { background: #060b16; }
+.shell[data-season="christmas"] .wallpaper { opacity: 1; }
+.shell[data-season="christmas"] .wallpaper canvas { display: block; }
+.shell[data-season="christmas"] .wallpaper-photo { display: none; }
+.shell.standby-frame[data-season="christmas"] .wallpaper canvas { display: none; }
+.shell.standby-frame[data-season="christmas"] .wallpaper-photo { display: block; }
+.shell[data-season="christmas"]:not(.in-detail) .top-date { color: #f6f0e2; }
+.shell[data-season="christmas"] .hcard.chamfer-br > .hcard-art { border-color: #a88f60; }
+.shell[data-season="christmas"] #map-slot { background: rgba(11, 18, 32, 0.90); }
+.shell[data-season="christmas"] .map-loading.no-snap { background: #10192b; }
+.shell[data-season="christmas"] .map-loading p { color: #c7d4e6; }
+.shell[data-season="christmas"] #map-loading .k8-progress { background: rgba(222, 192, 132, 0.20); }
+.shell[data-season="christmas"] #map-loading .k8-progress:after { background: #dec084; }
+.shell[data-season="christmas"]:not(.in-detail) .k8-shimmer { background: #141f34; }
+.shell[data-season="christmas"]:not(.in-detail) .k8-skel-line { background: rgba(130, 158, 200, 0.22); }
+.shell[data-season="christmas"] .map-art-status .ico { color: #e5cb98; }
+.shell[data-season="christmas"] .map-art-status p { color: #dce6f5; }
+.shell[data-season="christmas"] .hcard-caption,
+.shell[data-season="christmas"] .app-tile-caption { border-left-color: #a88f60; }
+.shell[data-season="christmas"] .hcard-caption {
+  border-top-color: rgba(218, 190, 136, 0.22);
+  background: -webkit-linear-gradient(135deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #111826 1.59vw);
+  background: linear-gradient(315deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #111826 1.59vw);
+}
+.shell[data-season="christmas"] .app-tile-caption {
+  background: -webkit-linear-gradient(135deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #131824 1.59vw);
+  background: linear-gradient(315deg, transparent 1.46vw, #a88f60 1.49vw, #a88f60 1.56vw, #131824 1.59vw);
+}
+.legacy .shell[data-season="christmas"] .hcard-caption {
+  background: -webkit-linear-gradient(135deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #111826 21px);
+  background: linear-gradient(315deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #111826 21px);
+}
+.legacy .shell[data-season="christmas"] .app-tile-caption {
+  background: -webkit-linear-gradient(135deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #131824 21px);
+  background: linear-gradient(315deg, transparent 18.6px, #a88f60 19.2px, #a88f60 20.4px, #131824 21px);
+}
+.shell[data-season="christmas"] .hcard-caption::before,
+.shell[data-season="christmas"] .hcard-caption::after,
+.shell[data-season="christmas"] .app-tile-caption::before,
+.shell[data-season="christmas"] .app-tile-caption::after { background: #a88f60; }
+.shell[data-season="christmas"] .hcard-caption-main strong,
+.shell[data-season="christmas"] .app-tile-caption strong { color: #f6f2e8; }
+.shell[data-season="christmas"] .app-tile.tile-hidden .app-tile-caption strong { color: #6b6b6b; }
+.shell[data-season="christmas"] .hcard-caption-main span { color: #a7b4c8; }
+.shell[data-season="christmas"] .circle-btn.warm-ring { background: rgba(16, 23, 38, 0.72); border-color: #9e8458; }
+.shell[data-season="christmas"] .circle-btn.warm-ring .ico-grey { color: #d9c49a; }
+.shell[data-season="christmas"] .circle-btn .ico-cut { stroke: #111826; }
+.shell[data-season="christmas"] .circle-btn .ico-cut-fill { fill: #111826; }
+.shell[data-season="christmas"] #home-source-btn { background: rgba(20, 29, 46, 0.76); border-color: #717d90; }
+.shell[data-season="christmas"] #home-source-btn .ico-grey { color: #dde5f2; }
+.shell[data-season="christmas"] #home-play-btn {
+  background: #d6b272;
+  background: -webkit-radial-gradient(35% 30%, circle, #f6e4bc 0%, #d8b370 58%, #a68244 100%);
+  background: radial-gradient(circle at 35% 30%, #f6e4bc 0%, #d8b370 58%, #a68244 100%);
+  border-color: #edd5a4; color: #151924;
+  box-shadow: 0 0 12px rgba(226, 189, 118, 0.42);
+}
+.shell[data-season="christmas"]:not(.in-detail) .circle-btn.holding {
+  background: rgba(226, 189, 118, 0.28); border-color: #f2d9a4; color: #fff;
+}
+.shell[data-season="christmas"] #home-play-btn.holding {
+  background: #f0d7a2; border-color: #fff2cf; color: #151924;
+}
+.shell[data-season="christmas"] .pager-bar { background: rgba(165, 182, 208, 0.34); }
+.shell[data-season="christmas"] .pager-bar[aria-current="true"] {
+  background: #dec084; box-shadow: 0 0 8px rgba(222, 192, 132, 0.55);
+}
+.shell[data-season="christmas"] .standby-date,
+.shell[data-season="christmas"] .standby-media-tag { color: #e2c896; }
+.shell[data-season="christmas"] .standby-clock small { color: #dec084; }
+.shell[data-season="christmas"] .standby-dial { color: #e8cfa0; }
+.shell[data-season="christmas"] .standby-dial circle,
+.shell[data-season="christmas"] .standby-dial path { stroke: #c9ad74; }
+.shell[data-season="christmas"] .standby-dial line { stroke: #f6f2e8; }
 </style>
 </head>
 <body>
-<div class="shell" id="shell" data-bg="blue" data-style="A">
+<div class="shell" id="shell" data-bg="blue" data-style="A" data-season="none">
   <!-- 5W Mod Blue Wallpaper Canvas -->
   <div class="wallpaper" aria-hidden="true"><canvas id="wallpaper-canvas"></canvas><div class="wallpaper-photo" id="wallpaper-photo"></div></div>
 
@@ -3461,6 +3538,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     history: [],
     bgMode: 'dark',        // 'dark' (ccNC official) | 'blue' (5W mod wallpaper) | 'frame' (디지털 액자 대기 화면 이미지)
     graphicStyle: 'A',     // 'A' | 'B' | 'C' (Settings_screenlayout_3.png)
+    seasonTheme: 'none',   // 'none' | 'christmas' (겨울 밤 네이비 & 샴페인 골드)
     standbyMode: 'frame',  // 'frame' (디지털 액자) | 'clock' (시계) | 'none' (표시 없음)
     reordering: false,
     homeCards: ['map', 'media', 'phone'],
@@ -3718,7 +3796,12 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   var wallpaperPhotoSrc = null;
   function applyWallpaperPhoto() {
-    var src = state.bgMode === 'frame' || (shell && shell.className.indexOf('standby-frame') >= 0) ? framePhoto() : '';
+    if (shell && state.page === 'standby' && state.standbyMode === 'frame') {
+      setClass(shell, 'standby-frame', state.seasonTheme !== 'christmas' || !!framePhoto());
+    }
+    var useFrame = (state.bgMode === 'frame' && state.seasonTheme !== 'christmas') ||
+      (shell && shell.className.indexOf('standby-frame') >= 0);
+    var src = useFrame ? framePhoto() : '';
     if (src === wallpaperPhotoSrc) return;
     wallpaperPhotoSrc = src;
     // 다른 배경일 때는 그림을 떼어 디코딩된 사진 메모리를 놓는다.
@@ -3728,7 +3811,13 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (BG_MODES.indexOf(mode) < 0) mode = 'dark';
     state.bgMode = mode;
     shell.setAttribute('data-bg', mode);
-    if (mode === 'frame') {
+    if (state.seasonTheme === 'christmas') {
+      if (mode === 'frame' && !framePhoto()) {
+        showNotice('디지털 액자 이미지가 없습니다. 크리스마스 테마를 끄면 선택한 홈 배경이 적용됩니다.');
+      } else {
+        showNotice('크리스마스 테마를 끄면 선택한 홈 배경이 적용됩니다.');
+      }
+    } else if (mode === 'frame') {
       requestStockFrame(false);
       if (!framePhoto()) showNotice('디지털 액자 대기 화면 이미지가 없습니다. 화면구성 › 디지털 액자에서 선택하세요.');
     }
@@ -3736,6 +3825,19 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function nextBgMode() {
     return BG_MODES[(BG_MODES.indexOf(state.bgMode) + 1) % BG_MODES.length];
+  }
+  var SEASON_THEMES = ['none', 'christmas'];
+  function setSeasonTheme(theme) {
+    if (SEASON_THEMES.indexOf(theme) < 0) theme = 'none';
+    shell.setAttribute('data-season', theme);
+    if (state.seasonTheme === theme) return;
+    state.seasonTheme = theme;
+    lastMediaCardKey = '';
+    lastPhoneCardKey = '';
+    if (theme !== 'christmas' && state.bgMode === 'frame') requestStockFrame(false);
+    applyWallpaperPhoto();
+    drawWallpaper();
+    invalidateAppsCache();
   }
   var frameTarget = 'standby';
   var saveKey = 'k8-theme-ui-v1';
@@ -3939,14 +4041,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   var lastAppsCacheSig = '';
   function appsCacheSignature() {
     return [
-      state.bgMode, state.graphicStyle, state.homeThirdTile,
+      state.bgMode, state.graphicStyle, state.seasonTheme, state.homeThirdTile,
       hiddenTiles.join(','),
       state.appTiles.map(function (item) { return item.id; }).join(',')
     ].join('|');
   }
   function serializeDisplay() {
     return JSON.stringify({
-      design: 2, bgMode: state.bgMode, graphicStyle: state.graphicStyle,
+      design: 2, bgMode: state.bgMode, graphicStyle: state.graphicStyle, seasonTheme: state.seasonTheme,
       standbyMode: state.standbyMode, settingsGrid6x1: state.settingsGrid6x1, clock24: state.clock24,
       standbyClock:state.standbyClock, warmth:state.warmth,
       splitOpen: state.splitOpen, driverIndex: state.driverIndex,
@@ -3994,6 +4096,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var bg = ['blue','dark','frame'];
       if (data.design === 2 && bg.indexOf(data.bgMode) >= 0) state.bgMode = data.bgMode;
       if (['A','B','C'].indexOf(data.graphicStyle) >= 0) state.graphicStyle = data.graphicStyle;
+      if (SEASON_THEMES.indexOf(data.seasonTheme) >= 0) state.seasonTheme = data.seasonTheme;
       if (['frame','clock','none'].indexOf(data.standbyMode) >= 0) state.standbyMode = data.standbyMode;
       state.settingsGrid6x1 = data.settingsGrid6x1 === true;
       state.clock24 = typeof data.clock24 === 'boolean' ? data.clock24 : null;
@@ -4197,11 +4300,226 @@ button.detail-settings-row.switch-row .stock-row-note {
     return { ctx: ctx, w: w, h: h };
   }
 
+  /* 크리스마스 테마(시안 A) 캔버스 보조 도형 — Chrome 30 호환(ellipse/roundRect 미사용, 정적 1회 그리기) */
+  function drawSnowflake(ctx, x, y, r, color, lw) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw || 1.1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (var i = 0; i < 6; i++) {
+      var a = i * Math.PI / 3;
+      var ca = Math.cos(a), sa = Math.sin(a);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(ca * r, sa * r);
+      var bx = ca * r * 0.62, by = sa * r * 0.62;
+      var br = r * 0.30;
+      var a1 = a + 0.62, a2 = a - 0.62;
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + Math.cos(a1) * br, by + Math.sin(a1) * br);
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + Math.cos(a2) * br, by + Math.sin(a2) * br);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSparkle4(ctx, x, y, r, color, haloAlpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    var a = haloAlpha || 0.42;
+    var halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.55);
+    halo.addColorStop(0, 'rgba(255, 244, 214, ' + a + ')');
+    halo.addColorStop(0.40, 'rgba(226, 192, 122, ' + (a * 0.34) + ')');
+    halo.addColorStop(1, 'rgba(226, 192, 122, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 시안 A 처럼 가늘고 섬세한 빛줄기 4각 별빛
+    var k = Math.max(0.7, r * 0.055);
+    var ry = r * 1.12, rx = r * 0.92;
+    ctx.fillStyle = color || '#f7e5bc';
+    ctx.beginPath();
+    ctx.moveTo(0, -ry);
+    ctx.quadraticCurveTo(k, -k, rx, 0);
+    ctx.quadraticCurveTo(k, k, 0, ry);
+    ctx.quadraticCurveTo(-k, k, -rx, 0);
+    ctx.quadraticCurveTo(-k, -k, 0, -ry);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 250, 236, 0.92)';
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1.1, r * 0.095), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPineTree(ctx, x, baseY, tw, th, fillColor, snowColor) {
+    ctx.save();
+    // 5단 자연스러운 침엽수 실루엣(반복 꺾쇠 선 없이 부드러운 음영 + 설원 하이라이트)
+    var tiers = [
+      [0.00, 0.24, 0.28],
+      [0.14, 0.42, 0.48],
+      [0.32, 0.62, 0.68],
+      [0.50, 0.82, 0.86],
+      [0.68, 1.00, 1.00]
+    ];
+    ctx.fillStyle = fillColor;
+    for (var i = 0; i < tiers.length; i++) {
+      var topY = baseY - th * (1 - tiers[i][0]);
+      var botY = baseY - th * (1 - tiers[i][1]);
+      var half = tw * 0.5 * tiers[i][2];
+      ctx.beginPath();
+      ctx.moveTo(x, topY);
+      ctx.quadraticCurveTo(x + half * 0.55, (topY + botY) * 0.54, x + half, botY);
+      ctx.lineTo(x + half * 0.35, botY - th * 0.025);
+      ctx.lineTo(x - half * 0.35, botY - th * 0.025);
+      ctx.lineTo(x - half, botY);
+      ctx.quadraticCurveTo(x - half * 0.55, (topY + botY) * 0.54, x, topY);
+      ctx.closePath();
+      ctx.fill();
+      if (snowColor && i < 3) {
+        ctx.fillStyle = snowColor;
+        ctx.beginPath();
+        ctx.moveTo(x, topY);
+        ctx.lineTo(x + half * 0.46, topY + (botY - topY) * 0.36);
+        ctx.lineTo(x + half * 0.08, topY + (botY - topY) * 0.22);
+        ctx.lineTo(x - half * 0.34, topY + (botY - topY) * 0.34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = fillColor;
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawChristmasWallpaper(ctx, w, h) {
+    // 시안 A — 겨울 밤의 소원: 미드나잇 네이비 밤하늘 + 샴페인 골드 보케 + 눈발 + 하단 설송 실루엣
+    var sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#040914');
+    sky.addColorStop(0.42, '#081224');
+    sky.addColorStop(0.78, '#0c1b33');
+    sky.addColorStop(1, '#060d1a');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // 은은한 골드·아이스 대기광 (상단 우측·좌측 가장자리·하단 지평선)
+    var glows = [
+      [0.84, 0.14, 0.30, 'rgba(232, 194, 120, 0.18)', 'rgba(232, 194, 120, 0)'],
+      [0.06, 0.52, 0.24, 'rgba(218, 184, 122, 0.13)', 'rgba(218, 184, 122, 0)'],
+      [0.95, 0.62, 0.22, 'rgba(232, 196, 126, 0.15)', 'rgba(232, 196, 126, 0)'],
+      [0.45, 0.96, 0.44, 'rgba(72, 118, 176, 0.16)', 'rgba(72, 118, 176, 0)']
+    ];
+    for (var gi = 0; gi < glows.length; gi++) {
+      var gl = glows[gi];
+      var gr = Math.max(w, h) * gl[2];
+      var rg = ctx.createRadialGradient(w * gl[0], h * gl[1], 0, w * gl[0], h * gl[1], gr);
+      rg.addColorStop(0, gl[3]);
+      rg.addColorStop(1, gl[4]);
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // 따뜻한 골드·아이보리 보케 빛망울 (상단·양옆·카드 사이 여백 중심으로 배치)
+    var bokeh = [
+      [0.74, 0.05, 22, 0.20, 1], [0.80, 0.09, 34, 0.24, 1], [0.85, 0.04, 18, 0.16, 1],
+      [0.88, 0.13, 28, 0.18, 1], [0.97, 0.18, 24, 0.22, 1], [0.985, 0.36, 26, 0.24, 1],
+      [0.988, 0.60, 22, 0.22, 1], [0.015, 0.34, 24, 0.18, 1], [0.012, 0.62, 30, 0.24, 1],
+      [0.045, 0.78, 18, 0.15, 0], [0.22, 0.06, 16, 0.12, 0], [0.36, 0.04, 20, 0.11, 1],
+      [0.505, 0.10, 14, 0.15, 1], [0.68, 0.08, 15, 0.14, 1], [0.91, 0.94, 20, 0.16, 1],
+      [0.14, 0.93, 18, 0.14, 0]
+    ];
+    var scale = w / 1280;
+    for (var bi = 0; bi < bokeh.length; bi++) {
+      var bk = bokeh[bi];
+      var bx = w * bk[0], by = h * bk[1], br = bk[2] * scale;
+      var bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+      if (bk[4]) {
+        bg.addColorStop(0, 'rgba(255, 238, 198, ' + bk[3] + ')');
+        bg.addColorStop(0.55, 'rgba(226, 186, 114, ' + (bk[3] * 0.45) + ')');
+        bg.addColorStop(1, 'rgba(226, 186, 114, 0)');
+      } else {
+        bg.addColorStop(0, 'rgba(225, 240, 255, ' + bk[3] + ')');
+        bg.addColorStop(0.55, 'rgba(155, 195, 238, ' + (bk[3] * 0.4) + ')');
+        bg.addColorStop(1, 'rgba(155, 195, 238, 0)');
+      }
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 상단 중앙 날짜 옆 샴페인 골드 4각 별빛 (시안 A 시그니처 포인트 — 가늘고 은은하게)
+    drawSparkle4(ctx, w * 0.592, h * 0.056, 18 * scale, 'rgba(248, 229, 184, 0.90)', 0.40);
+
+    // 눈송이 입자 (결정적 분포라 매번 같은 깨끗한 구도)
+    var seed = 20261225;
+    function rnd() {
+      seed = (seed * 1664525 + 1013904223) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    }
+    for (var fi = 0; fi < 78; fi++) {
+      var fx = rnd() * w;
+      var fy = rnd() * h;
+      var fr = (0.75 + rnd() * 2.0) * scale;
+      var fa = 0.22 + rnd() * 0.62;
+      ctx.fillStyle = (fi % 5 === 0)
+        ? 'rgba(246, 224, 174, ' + (fa * 0.85).toFixed(2) + ')'
+        : 'rgba(232, 243, 255, ' + fa.toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 여백·상하단 섬세한 눈꽃 결정
+    var flakes = [
+      [0.29, 0.06, 7.0, 0.32], [0.70, 0.07, 6.2, 0.28], [0.014, 0.48, 7.5, 0.34],
+      [0.986, 0.46, 7.5, 0.34], [0.24, 0.94, 6.8, 0.30], [0.76, 0.94, 6.8, 0.30]
+    ];
+    for (var ki = 0; ki < flakes.length; ki++) {
+      var fl = flakes[ki];
+      drawSnowflake(ctx, w * fl[0], h * fl[1], fl[2] * scale, 'rgba(224, 238, 255, ' + fl[3] + ')', 0.95 * scale);
+    }
+
+    // 하단 눈 덮인 소나무 숲 실루엣 (불규칙 높이·부드러운 안개 그라데이션)
+    var backPines = [
+      [0.015, 48, 74], [0.055, 36, 56], [0.102, 46, 68], [0.156, 34, 48], [0.215, 42, 60],
+      [0.282, 32, 46], [0.345, 36, 48], [0.415, 28, 38], [0.595, 30, 40], [0.665, 38, 52],
+      [0.728, 44, 62], [0.792, 52, 74], [0.858, 42, 62], [0.918, 50, 72], [0.972, 46, 68]
+    ];
+    for (var bp = 0; bp < backPines.length; bp++) {
+      drawPineTree(ctx, w * backPines[bp][0], h + 8 * scale, backPines[bp][1] * scale, backPines[bp][2] * scale,
+        '#0a182d', 'rgba(182, 212, 245, 0.14)');
+    }
+    var frontPines = [
+      [0.004, 54, 86], [0.036, 40, 62], [0.082, 44, 66], [0.132, 36, 52], [0.184, 46, 64],
+      [0.246, 34, 48], [0.312, 28, 40], [0.692, 32, 46], [0.758, 44, 64], [0.822, 52, 78],
+      [0.888, 44, 66], [0.944, 50, 76], [0.992, 58, 90]
+    ];
+    for (var fp = 0; fp < frontPines.length; fp++) {
+      drawPineTree(ctx, w * frontPines[fp][0], h + 10 * scale, frontPines[fp][1] * scale, frontPines[fp][2] * scale,
+        '#050c19', 'rgba(205, 228, 252, 0.18)');
+    }
+    var mist = ctx.createLinearGradient(0, h * 0.88, 0, h);
+    mist.addColorStop(0, 'rgba(6, 13, 26, 0)');
+    mist.addColorStop(1, 'rgba(4, 9, 19, 0.58)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, h * 0.88, w, h * 0.12);
+  }
+
   /* Draw 5W Mod Blue Wallpaper (1s / 2.5s / 14.2s) */
   function drawWallpaper() {
     var info = setupCanvas(document.getElementById('wallpaper-canvas'));
     if (!info) return;
     var ctx = info.ctx, w = info.w, h = info.h;
+    if (state.seasonTheme === 'christmas') {
+      drawChristmasWallpaper(ctx, w, h);
+      return;
+    }
     var grad = ctx.createLinearGradient(0, 0, w, h);
     if (state.graphicStyle === 'B') {
       grad.addColorStop(0, '#1e3c4c'); grad.addColorStop(0.5, '#2b5f72'); grad.addColorStop(1, '#102430');
@@ -4237,10 +4555,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!info) return;
     var ctx = info.ctx, w = info.w, h = info.h;
 
-    ctx.fillStyle = '#0d131c';
+    var xmas = state.seasonTheme === 'christmas' && !isDetail;
+    ctx.fillStyle = xmas ? '#0c1526' : '#0d131c';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = '#161f2c';
+    ctx.fillStyle = xmas ? '#142138' : '#161f2c';
     var blocks = [
       [0.06, 0.08, 0.25, 0.34], [0.36, 0.06, 0.28, 0.26], [0.70, 0.10, 0.24, 0.32],
       [0.08, 0.52, 0.26, 0.38], [0.58, 0.50, 0.32, 0.38]
@@ -4275,8 +4594,19 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.stroke();
 
     if (state.dest) {
-      ctx.strokeStyle = isDetail ? '#1db992' : '#e04f8a';
-      ctx.lineWidth = isDetail ? 12 : 9;
+      if (xmas) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(240, 206, 138, 0.34)';
+        ctx.lineWidth = 17;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.47, h * 0.72);
+        ctx.lineTo(w * 0.47, h * 0.24);
+        ctx.lineTo(w * 0.92, h * 0.34);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.strokeStyle = xmas ? '#f5dca4' : (isDetail ? '#1db992' : '#e04f8a');
+      ctx.lineWidth = isDetail ? 12 : (xmas ? 6.5 : 9);
       ctx.beginPath();
       if (isDetail) {
         ctx.moveTo(w * 0.48, h * 0.85);
@@ -4306,6 +4636,20 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     var cx = w * 0.48, cy = isDetail ? h * 0.74 : h * 0.64;
     var r = isDetail ? 20 : 17;
+    if (xmas) {
+      var halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.9);
+      halo.addColorStop(0, 'rgba(242, 208, 140, 0.42)');
+      halo.addColorStop(1, 'rgba(242, 208, 140, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(cx, cy, r * 1.9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(18, 28, 46, 0.88)';
+      ctx.beginPath(); ctx.arc(cx, cy, r * 0.95, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#e5c689';
+      ctx.stroke();
+      drawSnowflake(ctx, cx, cy, r * 0.56, '#f8e6bd', 1.5);
+      return;
+    }
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.lineWidth = 2.5;
@@ -4331,12 +4675,123 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (canvas.parentNode.getAttribute('data-cover') !== hasCoverAttr) canvas.parentNode.setAttribute('data-cover', hasCoverAttr);
     syncCoverSkel();
     var tr = state.tracks[state.trackIndex];
-    var key = [canvas.clientWidth, canvas.clientHeight, mediaCover ? mediaCover.src.length : 0, tr ? tr.palette.join(',') : ''].join('|');
+    var key = [canvas.clientWidth, canvas.clientHeight, mediaCover ? mediaCover.src.length : 0, tr ? tr.palette.join(',') : '', state.seasonTheme].join('|');
     if (canvas.clientWidth > 0 && key === lastMediaCardKey) return;
     var info = setupCanvas(canvas);
     if (!info) return;
     if (canvas.clientWidth > 0) lastMediaCardKey = key;
     var ctx = info.ctx, w = info.w, h = info.h;
+
+    if (state.seasonTheme === 'christmas') {
+      var mg = ctx.createLinearGradient(0, 0, w, h);
+      mg.addColorStop(0, '#0f182a');
+      mg.addColorStop(0.55, '#19263e');
+      mg.addColorStop(1, '#101829');
+      ctx.fillStyle = mg;
+      ctx.fillRect(0, 0, w, h);
+
+      // 시안 A: 대각선 샴페인 골드 빛줄기
+      var beam = ctx.createLinearGradient(w * 0.88, 0, w * 0.16, h);
+      beam.addColorStop(0, 'rgba(222, 190, 128, 0.52)');
+      beam.addColorStop(0.45, 'rgba(196, 162, 102, 0.24)');
+      beam.addColorStop(1, 'rgba(152, 126, 82, 0.04)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.44, 0); ctx.lineTo(w, 0);
+      ctx.lineTo(w, h * 0.36); ctx.lineTo(w * 0.16, h);
+      ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+
+      // 미세한 별빛
+      var dust = [[0.84, 0.18, 1.4], [0.91, 0.32, 1.1], [0.78, 0.64, 1.3], [0.89, 0.78, 1.6], [0.68, 0.86, 1.1]];
+      ctx.fillStyle = 'rgba(248, 232, 192, 0.45)';
+      for (var di = 0; di < dust.length; di++) {
+        ctx.beginPath();
+        ctx.arc(w * dust[di][0], h * dust[di][1], dust[di][2], 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      var xInset = Math.max(12, Math.round(h * .07));
+      var xSide = Math.max(1, Math.min(h - 2 * xInset, w - 2 * xInset));
+      if (mediaCover) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 4;
+        ctx.fillStyle = '#0a1220';
+        ctx.fillRect(xInset, xInset, xSide, xSide);
+        ctx.restore();
+        drawCover(ctx, xInset, xInset, xSide, xSide);
+        ctx.strokeStyle = 'rgba(224, 194, 136, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(xInset + 0.5, xInset + 0.5, xSide - 1, xSide - 1);
+        return;
+      }
+
+      // 표지 없을 때: 시안 A 소나무 가지 + 샴페인 골드 오너먼트 커버
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 5;
+      var cg = ctx.createLinearGradient(xInset, xInset, xInset + xSide, xInset + xSide);
+      cg.addColorStop(0, '#0a332b');
+      cg.addColorStop(0.55, '#06221e');
+      cg.addColorStop(1, '#041414');
+      ctx.fillStyle = cg;
+      ctx.fillRect(xInset, xInset, xSide, xSide);
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(xInset, xInset, xSide, xSide); ctx.clip();
+      var ox = xInset + xSide * 0.66, oy = xInset + xSide * 0.63, orad = xSide * 0.175;
+      // 골드 소나무 가지 & 솔잎
+      ctx.strokeStyle = '#d7b572';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1.2, xSide * 0.011);
+      ctx.beginPath();
+      ctx.moveTo(xInset + xSide * 0.98, xInset + xSide * 0.08);
+      ctx.quadraticCurveTo(xInset + xSide * 0.64, xInset + xSide * 0.24, xInset + xSide * 0.26, xInset + xSide * 0.31);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(0.9, xSide * 0.0075);
+      for (var ni = 0; ni < 14; ni++) {
+        var t = 0.08 + ni * 0.062;
+        var px = xInset + xSide * (0.94 - t * 0.68);
+        var py = xInset + xSide * (0.10 + t * 0.22 - Math.sin(t * Math.PI) * 0.04);
+        var nl = xSide * (0.10 + (ni % 3) * 0.025);
+        ctx.strokeStyle = (ni % 2 === 0) ? 'rgba(235, 205, 140, 0.85)' : 'rgba(196, 160, 94, 0.72)';
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - nl * 0.85, py - nl * 0.65);
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - nl * 0.42, py + nl * 0.82);
+        ctx.stroke();
+      }
+      // 오너먼트 매단 줄 + 고리 + 본체 + 가로 띠
+      ctx.strokeStyle = '#e6c989';
+      ctx.lineWidth = Math.max(1, xSide * 0.008);
+      ctx.beginPath();
+      ctx.moveTo(ox, xInset + xSide * 0.24);
+      ctx.lineTo(ox, oy - orad - xSide * 0.032);
+      ctx.stroke();
+      ctx.strokeRect(ox - orad * 0.24, oy - orad - xSide * 0.034, orad * 0.48, xSide * 0.034);
+      ctx.lineWidth = Math.max(1.4, xSide * 0.011);
+      ctx.beginPath();
+      ctx.arc(ox, oy, orad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(ox - orad * 0.94, oy - orad * 0.24);
+      ctx.lineTo(ox + orad * 0.94, oy - orad * 0.24);
+      ctx.moveTo(ox - orad * 0.98, oy + orad * 0.02);
+      ctx.lineTo(ox + orad * 0.98, oy + orad * 0.02);
+      ctx.moveTo(ox - orad * 0.92, oy + orad * 0.28);
+      ctx.lineTo(ox + orad * 0.92, oy + orad * 0.28);
+      ctx.stroke();
+      drawSparkle4(ctx, xInset + xSide * 0.24, xInset + xSide * 0.76, xSide * 0.055, '#f2d9a2', 0.35);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(218, 188, 130, 0.26)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(xInset + 0.5, xInset + 0.5, xSide - 1, xSide - 1);
+      return;
+    }
 
     // Systemoverview_home_main.png: dark card, soft diagonal light, square artwork on the left.
     ctx.fillStyle = '#262423';
@@ -4572,7 +5027,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function strokeChamferTopLeft(ctx, w, h, cut) {
     var c = Math.max(0, Math.min(cut, w - 1, h - 1));
     ctx.save();
-    ctx.strokeStyle = '#464748';
+    ctx.strokeStyle = state.seasonTheme === 'christmas' ? '#a88f60' : '#464748';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0.5, h);
@@ -4589,7 +5044,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!canvas) return;
     var tileId = state.homeThirdTile || 'phone';
     var cut = chamferCutPx();
-    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut;
+    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut + ':' + state.seasonTheme;
     if (canvas.clientWidth > 0 && key === lastPhoneCardKey) return;
     var info = setupCanvas(canvas);
     if (!info) return;
@@ -4599,21 +5054,47 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.save();
     traceChamferTopLeft(ctx, w, h, cut);
     ctx.clip();
-    ctx.fillStyle = '#151925';
-    ctx.fillRect(0, 0, w, h);
+    if (state.seasonTheme === 'christmas') {
+      var pg = ctx.createLinearGradient(0, 0, w, h);
+      pg.addColorStop(0, '#0b1426');
+      pg.addColorStop(0.55, '#111f38');
+      pg.addColorStop(1, '#08101f');
+      ctx.fillStyle = pg;
+      ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = 'rgba(200, 175, 140, 0.14)';
-    ctx.beginPath();
-    ctx.moveTo(w * 0.24, 0); ctx.lineTo(w, 0);
-    ctx.lineTo(w, h * 0.42); ctx.lineTo(w * 0.24, h * 0.68);
-    ctx.closePath(); ctx.fill();
+      // 시안 A: 우상단 샴페인 골드 사선 면 + 어두운 네이비 대각선 음영
+      var gf = ctx.createLinearGradient(w, 0, w * 0.22, h * 0.65);
+      gf.addColorStop(0, 'rgba(218, 184, 122, 0.42)');
+      gf.addColorStop(0.65, 'rgba(182, 150, 96, 0.16)');
+      gf.addColorStop(1, 'rgba(140, 114, 74, 0.02)');
+      ctx.fillStyle = gf;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.24, 0); ctx.lineTo(w, 0);
+      ctx.lineTo(w, h * 0.44); ctx.lineTo(w * 0.24, h * 0.68);
+      ctx.closePath(); ctx.fill();
+
+      ctx.fillStyle = 'rgba(5, 11, 24, 0.56)';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.24, h * 0.68); ctx.lineTo(w, h * 0.44);
+      ctx.lineTo(w, h); ctx.lineTo(0, h);
+      ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillStyle = '#151925';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.fillStyle = 'rgba(200, 175, 140, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.24, 0); ctx.lineTo(w, 0);
+      ctx.lineTo(w, h * 0.42); ctx.lineTo(w * 0.24, h * 0.68);
+      ctx.closePath(); ctx.fill();
+    }
 
     if (tileId === 'phone') {
       // Home card phone glyph from D-systemoverview_home_main.png: angular handset outline, ~82px at 1920.
       var size = Math.min(w, h) * 0.36, ox = w * 0.5 - size * 0.5, oy = h * 0.5 - size * 0.52;
       var pts = [[0, 0], [.36, 0], [.44, .34], [.32, .44], [.64, .78], [.75, .66], [1, .72], [1, 1], [.62, 1], [0, .38]];
       ctx.save();
-      ctx.strokeStyle = '#eef1f4';
+      ctx.strokeStyle = state.seasonTheme === 'christmas' ? '#f6f3ec' : '#eef1f4';
       ctx.lineWidth = Math.max(2.5, size * 0.075);
       ctx.lineJoin = 'miter';
       ctx.beginPath();
@@ -4621,6 +5102,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.closePath();
       ctx.stroke();
       ctx.restore();
+      if (state.seasonTheme === 'christmas') {
+        drawSparkle4(ctx, ox + size * 0.84, oy + size * 0.14, Math.max(8, size * 0.18), '#f6e1b4', 0.62);
+      }
     } else {
       var scale = Math.min(w * 0.46, h * 0.42, 82) / 70;
       ctx.save();
@@ -4629,9 +5113,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.lineWidth = 3.1;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#eef1f4';
+      ctx.strokeStyle = state.seasonTheme === 'christmas' ? '#f6f3ec' : '#eef1f4';
       drawTileIcon(ctx, tileId);
       ctx.restore();
+      if (state.seasonTheme === 'christmas') {
+        drawSparkle4(ctx, w * 0.72, h * 0.34, Math.max(8, Math.min(w, h) * 0.065), '#f6e1b4', 0.58);
+      }
     }
     ctx.restore();
     strokeChamferTopLeft(ctx, w, h, cut);
@@ -4820,30 +5307,103 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   }
 
+  var TILE_XMAS_COLS = [
+    { base: '#0e281f', c0: '#227251', c1: '#134c38' },  // 0: 에메랄드 파인
+    { base: '#38131a', c0: '#982c37', c1: '#611b25' },  // 1: 크랜베리 버건디
+    { base: '#101d32', c0: '#284a78', c1: '#182f4f' },  // 2: 미드나잇 네이비
+    { base: '#3d2f1a', c0: '#d4b06a', c1: '#9c7c42' },  // 3: 샴페인 골드
+    { base: '#21364c', c0: '#84acd0', c1: '#4f769a' },  // 4: 프로스트 아이스 블루
+    { base: '#2f1628', c0: '#78325a', c1: '#4a1e39' }   // 5: 윈터 플럼
+  ];
+  function drawChristmasTileArt(ctx, w, h, col) {
+    var pal = TILE_XMAS_COLS[col % TILE_XMAS_COLS.length];
+    var bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, pal.base);
+    bg.addColorStop(1, '#0e141f');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    var facets = TILE_FACETS[col % TILE_FACETS.length];
+    var pair = [pal.c0, pal.c1];
+    for (var i = 0; i < facets.length; i++) {
+      var f = facets[i];
+      var colHex = pair[i % 2];
+      var g = ctx.createLinearGradient(f[2] * w, f[3] * h, f[4] * w, f[5] * h);
+      g.addColorStop(0, hexRgba(colHex, Math.min(0.76, f[1] + 0.16)));
+      g.addColorStop(1, hexRgba(colHex, 0.06));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(f[6] * w, f[7] * h);
+      for (var j = 8; j < f.length; j += 2) ctx.lineTo(f[j] * w, f[j + 1] * h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 타일마다 은은한 별빛·눈발 입자 + 아이콘 주변 눈꽃·별 포인트
+    var specks = [
+      [0.20, 0.14, 1.3], [0.76, 0.19, 1.5], [0.46, 0.25, 1.1],
+      [0.16, 0.66, 1.2], [0.84, 0.72, 1.4], [0.34, 0.80, 1.0]
+    ];
+    for (var si = 0; si < specks.length; si++) {
+      var sp = specks[si];
+      var ox = ((sp[0] + col * 0.07) % 0.84) + 0.08;
+      var oy = ((sp[1] + col * 0.05) % 0.80) + 0.08;
+      ctx.fillStyle = (si % 2 === 0) ? 'rgba(255, 242, 210, 0.42)' : 'rgba(226, 240, 255, 0.40)';
+      ctx.beginPath();
+      ctx.arc(w * ox, h * oy, sp[2], 0, Math.PI * 2);
+      ctx.fill();
+    }
+    var flakeR = Math.min(w, h) * 0.085;
+    if (col % 2 === 0) {
+      drawSnowflake(ctx, w * 0.72, h * 0.34, flakeR, 'rgba(232, 244, 255, 0.36)', 1.15);
+      drawSparkle4(ctx, w * 0.28, h * 0.64, flakeR * 0.58, '#f5e1b6', 0.32);
+    } else {
+      drawSparkle4(ctx, w * 0.72, h * 0.35, flakeR * 0.72, '#f5e1b6', 0.40);
+      drawSnowflake(ctx, w * 0.29, h * 0.64, flakeR * 0.82, 'rgba(232, 244, 255, 0.30)', 1.05);
+    }
+
+    var shade = ctx.createLinearGradient(0, h * .62, 0, h);
+    shade.addColorStop(0, 'rgba(19,24,36,0)');
+    shade.addColorStop(1, 'rgba(19,24,36,.68)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, h * .62, w, h * .38);
+  }
+
   function paintTileCanvas(c) {
     {
       var info = setupCanvas(c);
       if (!info) return;
-      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle);
+      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme);
       var ctx = info.ctx, w = info.w, h = info.h;
       var cut = chamferCutPx();
       ctx.clearRect(0, 0, w, h);
       ctx.save();
       traceChamferTopLeft(ctx, w, h, cut);
       ctx.clip();
-      // 기아 ccNC 전체 메뉴(실차 사진 2026-12-03): 어두운 바탕 위에 비스듬한 색 면. 한 줄 6칸이 한 그림처럼 이어진다.
-      ctx.fillStyle = '#25211f';
-      ctx.fillRect(0, 0, w, h);
-      drawTileFacets(ctx, w, h, parseInt(c.getAttribute('data-col'), 10) || 0);
+      var colIdx = parseInt(c.getAttribute('data-col'), 10) || 0;
+      if (state.seasonTheme === 'christmas') {
+        drawChristmasTileArt(ctx, w, h, colIdx);
+      } else {
+        // 기아 ccNC 전체 메뉴(실차 사진 2026-12-03): 어두운 바탕 위에 비스듬한 색 면. 한 줄 6칸이 한 그림처럼 이어진다.
+        ctx.fillStyle = '#25211f';
+        ctx.fillRect(0, 0, w, h);
+        drawTileFacets(ctx, w, h, colIdx);
+      }
 
       // 아이콘: 순정처럼 칸 너비의 약 1/3(예전 약 1/4). 굵기는 그대로 보이게 단위 굵기를 줄인다.
       var size = Math.min(w * 0.60, h * 0.54, 112) / 70;
       ctx.save();
       ctx.translate((w - size * 70) / 2, (h - size * 70) / 2 - h * 0.03);
       ctx.scale(size, size);
-      ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      if (state.seasonTheme === 'christmas') {
+        // Mali GPU 에서 shadowBlur 대신 가벼운 어두운 테두리 1회로 밝은 골드·아이스 타일 대비 확보
+        ctx.lineWidth = 4.6;
+        ctx.strokeStyle = 'rgba(6, 10, 18, 0.38)';
+        drawTileIcon(ctx, c.getAttribute('data-tile-id'));
+      }
+      ctx.lineWidth = 2.5;
       ctx.strokeStyle = '#f3f8ff';
       drawTileIcon(ctx, c.getAttribute('data-tile-id'));
       ctx.restore();
@@ -4863,7 +5423,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var first = rootEl && rootEl.querySelector('canvas');
     if (!first) return true;
     if (!(first.clientWidth > 0 && first.clientHeight > 0)) return false;
-    return first.getAttribute('data-painted-size') !== Math.round(first.clientWidth) + 'x' + Math.round(first.clientHeight) + state.graphicStyle;
+    return first.getAttribute('data-painted-size') !== Math.round(first.clientWidth) + 'x' + Math.round(first.clientHeight) + state.graphicStyle + ':' + state.seasonTheme;
   }
 
   /* ====== Build & Render Views ====== */
@@ -9077,8 +9637,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         return '<button type="button" class="' + (style || 'theme-control') + '" data-host="' + action + '">' + title + '</button>';
       };
       panel.innerHTML = '<p class="sl-desc">ccNC 테마의 화면과 동작을 설정합니다.</p>' +
+        '<button type="button" class="detail-settings-row" data-local="toggle-christmas" role="switch" aria-checked="' +
+        (state.seasonTheme === 'christmas') + '" data-switch-desc="' +
+        '겨울 밤 네이비·골드 배경과 크리스마스 메뉴 타일을 적용합니다.">' +
+        '<span>크리스마스 테마</span><output>' + (state.seasonTheme === 'christmas' ? '켜짐' : '꺼짐') + '</output></button>' +
         '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>홈 배경</span><output>' +
-        (BG_LABELS[state.bgMode] || BG_LABELS.dark) + '</output></button>' +
+        (BG_LABELS[state.bgMode] || BG_LABELS.dark) + (state.seasonTheme === 'christmas' ? ' (크리스마스 우선)' : '') + '</output></button>' +
           '<div class="detail-settings-row"><span>테마 화면 밝기</span><div>' +
           slExternal('brightness-down', '−') + '<output id="theme-brightness"></output>' + slExternal('brightness-up', '+') + '</div></div>' +
           '<button type="button" class="detail-settings-row" data-host="auto-start-toggle"><span>시동 후 자동 실행</span>' +
@@ -9113,7 +9677,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         while (b && b !== panel && b.tagName !== 'BUTTON') b = b.parentNode;
         if (!b || b === panel) return;
         if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
-        else if (b.getAttribute('data-local') === 'toggle-bg') {
+        else if (b.getAttribute('data-local') === 'toggle-christmas') {
+          setSeasonTheme(state.seasonTheme === 'christmas' ? 'none' : 'christmas');
+          saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
+        } else if (b.getAttribute('data-local') === 'toggle-bg') {
           setBgMode(nextBgMode());
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
         }
@@ -9295,6 +9862,35 @@ button.detail-settings-row.switch-row .stock-row-note {
         ctx.fillRect(w * .088, h * .144, w * .781, h * .491);
         ctx.fillStyle = '#050505';
         ctx.fillRect(w * .12, h * .19, w * .717, h * .40);
+      } else if (state.slTab === 'theme' && state.seasonTheme === 'christmas') {
+        var rx = w * 0.10, ry = h * 0.22, rw = w * 0.80, rh = h * 0.50;
+        var sg = ctx.createLinearGradient(rx, ry, rx, ry + rh);
+        sg.addColorStop(0, '#050b18'); sg.addColorStop(1, '#0e1e38');
+        ctx.fillStyle = sg;
+        ctx.fillRect(rx, ry, rw, rh);
+        // 작은 보케 & 별빛 & 설송
+        drawSparkle4(ctx, rx + rw * 0.62, ry + rh * 0.14, rw * 0.045, '#f6e2b4', 0.5);
+        drawSnowflake(ctx, rx + rw * 0.22, ry + rh * 0.14, rw * 0.032, 'rgba(225,240,255,0.45)', 1);
+        drawPineTree(ctx, rx + rw * 0.10, ry + rh, rw * 0.16, rh * 0.28, '#060f1e', 'rgba(200,224,248,0.28)');
+        drawPineTree(ctx, rx + rw * 0.88, ry + rh, rw * 0.18, rh * 0.30, '#060f1e', 'rgba(200,224,248,0.28)');
+        // 홈 3카드 미니어처 (샴페인 골드 테두리 + 골드 재생 버튼)
+        var cy0 = ry + rh * 0.24, ch0 = rh * 0.60;
+        var cards = [[0.04, 0.45], [0.51, 0.29], [0.82, 0.14]];
+        for (var ci = 0; ci < cards.length; ci++) {
+          var cx0 = rx + rw * cards[ci][0], cw0 = rw * cards[ci][1];
+          ctx.fillStyle = ci === 1 ? '#17243b' : '#101829';
+          ctx.fillRect(cx0, cy0, cw0, ch0);
+          ctx.strokeStyle = '#a88f60';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(cx0, cy0, cw0, ch0);
+        }
+        ctx.fillStyle = '#e2bf7a';
+        ctx.beginPath();
+        ctx.arc(rx + rw * 0.72, cy0 + ch0 * 0.78, Math.max(3, rw * 0.028), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#a88f60';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(rx, ry, rw, rh);
       } else {
       ctx.fillRect(w * 0.16, h * 0.20, w * 0.68, h * 0.56);
       ctx.strokeRect(w * 0.16, h * 0.20, w * 0.68, h * 0.56);
@@ -10260,7 +10856,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     // test127: 대기 화면 칸(.deck 안, 가장자리에서 들어간 자리)에 사진을 따로 깔면 전체 배경 사진 위에 한 장이 더 겹쳐
     // 테두리처럼 보였다(실차 사진 12-04) → 사진은 화면 전체 배경(.wallpaper-photo) 한 장만.
     standby.style.backgroundImage = '';
-    setClass(shell, 'standby-frame', next === 'standby' && state.standbyMode === 'frame');
+    setClass(shell, 'standby-frame', next === 'standby' && state.standbyMode === 'frame' && (state.seasonTheme !== 'christmas' || !!framePhoto()));
     applyWallpaperPhoto();
     document.getElementById('standby-date').hidden = state.standbyMode === 'none';
     var analog = state.standbyMode === 'clock' && state.standbyClock === 'analog';
@@ -10703,6 +11299,12 @@ button.detail-settings-row.switch-row .stock-row-note {
   var mapIdleTimer = 0;
 
   window.K8Home = {
+    setSeasonTheme: function (theme) {
+      if (SEASON_THEMES.indexOf(theme) < 0) return;
+      setSeasonTheme(theme);
+      saveDisplay();
+      if (typeof updateAllStatuses === 'function') updateAllStatuses();
+    },
     /** Opens the media screen on a given source ("bt", "usb", "fm", ...). */
     setMediaSource: function (source) {
       if (!source) return;
@@ -13199,6 +13801,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     shell.setAttribute('data-bg', state.bgMode);
     shell.setAttribute('data-style', state.graphicStyle);
+    shell.setAttribute('data-season', state.seasonTheme);
     drawWallpaper();
     showPage(pageName);
     if (opts && opts.qcOpen) {
@@ -13211,6 +13814,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   updateClock();
   shell.setAttribute('data-bg', state.bgMode);
   shell.setAttribute('data-style', state.graphicStyle);
+  shell.setAttribute('data-season', state.seasonTheme);
   window.setInterval(updateClock, 10000);
   drawWallpaper();
   /* 설정·화면구성 화면은 순정 ccNC 처럼 가운데 칸만 하단바의 빈 가운데까지 내려 쓴다(사용자 확인 2026-11-23).

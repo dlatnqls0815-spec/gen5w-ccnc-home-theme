@@ -759,7 +759,8 @@ final class StockQuickControl {
 
     private int readBrightFloorLocked(Object vm, boolean newSensor) {
         if (newSensor) {
-            boolean night = invokeBool(vm, "getIlluminateStatus", false);
+            // 실차 12-03 로그: getIlluminateStatus true = 주간(2way 주야간 1), false = 야간. 예전엔 반대로 읽었다(2026-12-05).
+            boolean night = !invokeBool(vm, "getIlluminateStatus", true);
             brightDay = !night;
             return night ? 1 : 10;
         }
