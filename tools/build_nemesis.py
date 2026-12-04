@@ -15,14 +15,15 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "private" / "nemesis"
 PACKAGE_ID = "k8home.shortcuts"
 PACKAGE_VERSION = "0.4.13"
-HOME_PACKAGE_VERSION = "0.5.0-test129"
+HOME_PACKAGE_VERSION = "0.5.0-test130"
 HOME_PACKAGE_ID = "k8home.install"
 HOME_APP_ID = "io.github.k8home"
 ZIP_TIME = (2026, 11, 21, 0, 0, 0)
-# 곡 넘김 도우미(system uid NEMESIS 서비스). 일반 앱은 핸들 키(166/167/91)를 순정 모드 관리자에 넣을 수 없어
+# 곡 넘김 도우미(NEMESIS 서비스, root 로 떠서 uid system·gid log 로 내려감). 일반 앱은 핸들 키(166/167/91)를 순정 모드 관리자에 넣을 수 없어
 # 도우미가 대신 보낸다. K8 Now Playing 의 k8np.keys 와 같은 코드(2026-11-16 이 차에서 확인).
 HELPER_SRC = ROOT / "helper" / "src"
 HELPER_MAIN = b"Lio/github/k8home/helper/KeyHelper;"
+HELPER_LAUNCH = b"Lio/github/k8home/helper/HelperLaunch;"
 NEMESIS_DIR = ROOT / "nemesis"
 DEFAULT_ANDROID_JAR = ROOT.parent / "k8-ambient-sync" / ".tools" / "android19" / "android-4.4.2" / "android.jar"
 DEFAULT_D8 = Path.home() / ".local/share/android-sdk/build-tools/35.0.1/lib/d8.jar"
@@ -133,6 +134,10 @@ def compile_helper(jdk, d8_jar, android_jar):
         data = (dex_dir / "classes.dex").read_bytes()
     if not data.startswith(b"dex\n035\x00") or HELPER_MAIN not in data:
         raise SystemExit("unexpected helper DEX output")
+    # 부팅 뒤에도 순정 내비 ExSL 로그를 읽으려면 root 로 떠서 gid log 로 내려가야 한다(2026-12-04). 빠지면 묶지 않는다.
+    keys_sh = (NEMESIS_DIR / "svc" / "keys.sh").read_text(encoding="utf-8")
+    if HELPER_LAUNCH not in data or "K8_HELPER_DATA" not in keys_sh:
+        raise SystemExit("helper must start as root and drop to uid system + gid log (HelperLaunch / keys.sh)")
     return data
 
 
@@ -170,10 +175,14 @@ def build_home(out, apk, helper_dex):
         "name=keys",
         "kind=sh",
         "path=svc/keys.sh",
-        "uid=system",
+        # root 로 띄우고 도우미가 곧바로 uid system·gid log 로 내려간다(HelperLaunch). uid=system 으로 띄우면 부팅 뒤
+        # 도우미가 순정 내비(u0_a19)의 ExSL 로그를 못 읽어 경로 선택·좌표 찍기가 안 나왔다(2026-12-04 원인 확정).
+        "uid=root",
         "mode=restart",
         "",
     ])
+    if "path=svc/keys.sh\nuid=root\n" not in package_descriptor:
+        raise SystemExit("keys service must be uid=root (HelperLaunch drops to uid system + gid log)")
     package = io.BytesIO()
     with zipfile.ZipFile(package, "w", allowZip64=False) as archive:
         archive.writestr(entry("NEMESIS.data"), package_descriptor)

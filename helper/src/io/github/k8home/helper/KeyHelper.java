@@ -27,7 +27,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Runs as the system uid (NEMESIS service). Accepts one media key per connection on the abstract
+ * Runs as the system uid with gid log (NEMESIS starts it as root; HelperLaunch drops to uid 1000 / gid 1007 at once so
+ * the stock navi's ExSL log lines are readable). Accepts one media key per connection on the abstract
  * socket "k8home.keys", only from the K8 home theme app's uid and only previous / play-pause / next,
  * and replays it through IModeManager.generateKeyEvent like the steering-wheel switch.
  * A normal app cannot do this itself: the mode manager drops keys from callers without
@@ -92,6 +93,15 @@ public final class KeyHelper {
     // 6초 동안 한 줄도 없으면 logcat 을 죽여 다시 띄운다(다시 띄우면 버퍼의 최근 줄로 지금 화면을 되찾는다).
     static final long EXSL_STALL_MS = 6000;
     private static volatile long exslLastLineAt;
+    // 2026-12-04: 위 "멈춤"의 실제 원인은 권한이었다(HelperLaunch). 다시 띄워도 소용없으므로 줄 없이 다시 띄운 횟수만큼
+    // 간격을 늘리고(6·12·24·48·60초), 테마가 10초 넘게 물었는데 ExSL 을 한 줄도 못 받았으면 "못 읽음"으로 본다.
+    // 못 읽음이면 exsl.seen 표시 파일이 있어도 "map" 대신 "unknown" 을 답한다(전엔 "map" 이 고장을 가려 경로 선택·좌표 찍기가
+    // 조용히 안 나왔다). 내비가 앞이면 ExSL 은 1초마다 찍히므로(실차 15분 기록) 10초 0줄은 정상일 수 없다.
+    static final long EXSL_BLIND_MS = 10000;
+    static final long EXSL_STALL_MAX_MS = 60000;
+    private static long exslLinesTotal;
+    private static int exslQuietRestarts;
+    private static boolean exslBlind;
     /** 탭할 때마다 올림. 탭 뒤에 끝난 화면 읽기 결과는 버린다(검수: 늦은 결과가 지난 좌표를 되살림). */
     private static int pickGen;
     private static final float[][] pickPoints = new float[PICK_LABELS.length][];
@@ -156,11 +166,11 @@ public final class KeyHelper {
     private KeyHelper() {}
 
     public static void main(String[] args) throws IOException {
+        // NEMESIS 가 root 로 띄우면 gid=log·uid=system 으로 내려가 다시 실행한다(그래야 순정 내비 ExSL 이 보인다, HelperLaunch).
+        HelperLaunch.dropRootIfNeeded(KeyHelper.class.getName(), args);
         log("start");
-        if (new File(EXSL_SEEN_MARK).isFile()) {
-            synchronized (exslLock) { everSawExsl = true; }
-            log("exsl seen before (mark)");
-        }
+        log("creds " + HelperLaunch.describeCreds());
+        loadExslSeenMark();
         watchOwnDex();
         // 업데이트 때 앞 도우미가 아직 소켓을 쥐고 있으면 바로 실패해 NEMESIS 가 5번 만에 포기했다(실차 2026-11-23).
         // 최대 60초 동안 1초마다 다시 잡는다.
@@ -1522,7 +1532,7 @@ public final class KeyHelper {
             currentPickGen = pickGen;
         }
         synchronized (exslLock) {
-            if (!everSawExsl) return "unknown";
+            if (!everSawExsl || exslBlind) return "unknown";
             if (exslSubScreen) return "sub " + sanitizeToken(exslScene);
             // 하단바를 3버튼으로 바꾸는 "route-sel" 은 경로 개요 화면에서 경로 선택을 기다릴 때만. 다른 화면에서 켜진 대기
             // (setMapScrollMode Overview 줄만 온 경우 등)는 예전처럼 하위 화면으로 알려 하단바를 떼게 한다.
@@ -1731,7 +1741,8 @@ public final class KeyHelper {
     private static void startExslWatcherLocked(final int myGen) {
         Thread reader = new Thread(new Runnable() {
             @Override public void run() {
-                log("exsl watcher start");
+                // 차 logcat 은 몇 분이면 밀려나 시작 때 권한 줄이 안 남으므로, 내비가 앞에 올 때마다 여기서도 남긴다
+                log("exsl watcher start; " + HelperLaunch.describeCreds());
                 while (true) {
                     synchronized (exslLock) {
                         if (!exslWatcherRunning || exslWatcherGen != myGen) break;
@@ -1809,6 +1820,7 @@ public final class KeyHelper {
                     long sleepMs;
                     boolean stopped = false;
                     long stalledFor = 0;
+                    long blindAfter = 0;
                     synchronized (exslLock) {
                         if (!exslWatcherRunning || exslWatcherGen != myGen) return;
                         long now = SystemClock.elapsedRealtime();
@@ -1823,15 +1835,26 @@ public final class KeyHelper {
                             sleepMs = idle < 3000 ? 2000 : (rem < 1000 ? 1000 : (rem > 15000 ? 15000 : rem));
                             Process p = exslProcess;
                             long quiet = now - exslLastLineAt;
+                            // 줄 없이 다시 띄울수록 기다림을 늘린다(권한 문제면 다시 띄워도 소용없다)
+                            long stallMs = Math.min(EXSL_STALL_MAX_MS, EXSL_STALL_MS << Math.min(exslQuietRestarts, 4));
                             // exslLastQueryAt 은 순정 내비가 앞일 때만 올라간다(handleNaviState 가 먼저 not-navi 로 돌려보냄)
-                            if (idle < 3000 && p != null && now - exslStartedAt > EXSL_STALL_MS && quiet > EXSL_STALL_MS) {
+                            if (idle < 3000 && p != null && now - exslStartedAt > EXSL_STALL_MS && quiet > stallMs) {
                                 stalledFor = quiet;
+                                exslQuietRestarts++;
                                 exslLastLineAt = now;   // 다시 띄우는 동안 또 죽이지 않게
                                 p.destroy();            // 읽기 스레드가 EOF 를 받고 1초 뒤 다시 띄운다
+                            }
+                            if (idle < 3000 && !exslBlind && exslLinesTotal == 0 && now - exslStartedAt >= EXSL_BLIND_MS) {
+                                exslBlind = true;
+                                blindAfter = now - exslStartedAt;
                             }
                         }
                     }
                     if (stalledFor > 0) log("exsl watcher stalled " + stalledFor + "ms: restart logcat");
+                    if (blindAfter > 0) {
+                        log("exsl BLIND: no ExSL line in " + blindAfter + "ms while navi in front -> answer unknown; "
+                            + HelperLaunch.describeCreds());
+                    }
                     if (stopped) {
                         log("exsl watcher idle stop");
                         return;
@@ -1842,6 +1865,14 @@ public final class KeyHelper {
         }, "k8home-exsl-idle");
         reaper.setDaemon(true);
         reaper.start();
+    }
+
+    /** 시작 때: 전에 ExSL 을 본 기기면(표시 파일) 처음부터 ExSL 기기로 본다. */
+    static void loadExslSeenMark() {
+        if (new File(EXSL_SEEN_MARK).isFile()) {
+            synchronized (exslLock) { everSawExsl = true; }
+            log("exsl seen before (mark)");
+        }
     }
 
     /** ExSL 을 처음 본 순간 표시 파일을 남긴다(실패해도 이번 실행 동안은 메모리 값으로 동작). */
@@ -1890,7 +1921,16 @@ public final class KeyHelper {
         boolean tsParsed = false;
         long ts = -1;
         boolean stale = false;
+        boolean visibleAgain = false;
         synchronized (exslLock) {
+            if (line.indexOf("ExSL") >= 0) {
+                exslLinesTotal++;
+                exslQuietRestarts = 0;
+                if (exslBlind) {
+                    exslBlind = false;
+                    visibleAgain = true;
+                }
+            }
             if (!everSawExsl && line.indexOf("ExSL") >= 0) {
                 everSawExsl = true;
                 markExslSeen();
@@ -2033,9 +2073,19 @@ public final class KeyHelper {
                 }
             }
         }
+        if (visibleAgain) log("exsl lines visible again");
         if (sceneLog != null) log(sceneLog);
         if (scrollLog != null) log(scrollLog);
         if (routeLog != null) log(routeLog);
+    }
+
+    /** 시험·진단용: 도우미 시작 뒤 받은 ExSL 줄 수와 "못 읽음" 판정. */
+    static long exslLinesSeen() {
+        synchronized (exslLock) { return exslLinesTotal; }
+    }
+
+    static boolean exslBlindNow() {
+        synchronized (exslLock) { return exslBlind; }
     }
 
     /** exslLock 보유 상태에서 스크롤 모드를 갱신한다. 상태가 바뀔 때만 로그 문구를 돌려준다. */
@@ -2264,7 +2314,8 @@ public final class KeyHelper {
 
     /**
      * 테스터 진단 로그: 차 전체 logcat(main·system) + 테마 버전 + 이 도우미 기록을 꽂힌 USB 맨 위에
-     * K8-ccNC-log-날짜.txt 로 쓴다. 시스템 uid 라서 다른 앱 로그도 읽힌다. 돌려주는 값: "usb0" 같은 자리, 실패면 null.
+     * K8-ccNC-log-날짜.txt 로 쓴다. gid 가 log 라서 다른 앱 로그도 읽힌다(uid system 만으로는 system uid 로그만 보인다,
+     * HelperLaunch). 돌려주는 값: "usb0" 같은 자리, 실패면 null.
      */
     static String saveLog() {
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
@@ -2444,6 +2495,8 @@ public final class KeyHelper {
     static void log(String msg) {
         String line = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date()) + " " + msg;
         System.out.println(line);
+        // keys.log 는 adb 셸이 못 읽는다(실차 Permission denied). 같은 줄을 logcat 에도 남겨 `logcat -s K8KeyHelper` 로 본다.
+        try { android.util.Log.i("K8KeyHelper", msg); } catch (Throwable ignored) { }
         try {
             File f = new File(LOG);
             if (f.length() > LOG_LIMIT) f.renameTo(new File(LOG + ".1"));

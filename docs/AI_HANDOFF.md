@@ -1,5 +1,39 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test130: 경로 선택 하단바 3버튼이 "또" 안 나오던 근본 원인 — 재부팅 뒤 도우미가 순정 내비 로그를 못 읽음 (2026-12-04, 차 꺼져 미설치, 커밋)
+- 사용자 보고: 순정 내비 하단바 경로 선택(안내 시작·경유지 추가·경로 탐색 옵션)이 또 안 나옴. test114 에 넣고 test117 에서 "고친" 뒤 반복.
+- **원인(확정)**: Android 4.4 커널 로거는 log 그룹(1007)도 CAP_SYSLOG 도 없는 프로세스에게 **자기 uid 가 쓴 줄만** 보여 준다.
+  경로 선택·좌표 찍기·내비 하위 화면은 순정 내비 `com.mnsoft.navi`(**u0_a19**)의 ExSL 줄로 아는데, 도우미는 NEMESIS `uid=system` 서비스라
+  부팅 때(NEMESIS 데몬이 띄움) uid/gid 1000·보조 그룹 없음 → ExSL 을 **한 줄도** 못 받는다. adb 로 `nemesis install --update` 하면
+  NEMESIS 가 adb 셸의 보조 그룹(log 포함)을 물려준 채 띄워 **설치 직후에만** 됐다. 그래서 설치 직후 시험은 늘 통과하고 다음 시동부터 다시 안 됐다.
+  - 실차 근거(12-03 로그, `private/logs/`): 14:08 정상 → (재부팅) 14:51 `navi state -> unknown` → 14:54 adb 설치 → 14:56·15:07 정상 →
+    (재부팅) 16:51~17:04 `map` 고정(그동안 셸 logcat 엔 `Map_Overview`·`_isWaitingSelectRoute(1)` 가 정상으로 찍힘) → 17:07 adb 설치 → 17:08 정상.
+    11-24 `ps`: 부팅 서비스는 NEMESIS 데몬(pid 205) 자식, adb 설치로 뜬 도우미는 부모가 init(1).
+  - 같은 이유로 uid=system 인 마이드라이브·이지억세스는 system uid 가 쓰는 SystemService 로그만 읽어 문제없었고, uid=root 앰비언트 중계는 부팅 직후에도
+    system_server 로그를 읽었다(앰비언트 PROGRESS 11-11). 멜론·지니 표지 로그(`musicstreaming` = system uid)는 도우미가 늘 읽었다.
+  - **예전 기록 정정**: test113 "재시작 직후 로그 버퍼에 ExSL 이 없어서 unknown" 과 test117 "도우미 logcat 이 멈춤(pipe_wait)" 은 둘 다 이 권한 문제였다.
+    test113 의 `exsl.seen` 표시 파일은 못 읽는 상태를 `map` 으로 가렸고, test117 의 멈춤 감시(6초마다 logcat 다시 띄우기)는 소용이 없었다.
+  - 에뮬레이터(Android 4.4, 같은 커널 로거) 재현: 같은 프로세스가 uid 1000·gid 1000·그룹 없음이면 uid 10019 가 쓴 ExSL 0줄, gid 1007 이면 보임, root 면 보임.
+- **수정**:
+  - `tools/build_nemesis.py`: keys 서비스 `uid=system` → **`uid=root`**(빌드 때 검사해 되돌리면 묶지 않음).
+  - `nemesis/svc/keys.sh`: 유효 uid(`/proc/self/status`, adb 의 "유효 uid 만 root" 도 잡음)가 0 이면 root 전용 dalvik 폴더 `k8home.keys/boot`(0700 root, 남이 만든 폴더면 치움)로
+    `K8_HELPER_DATA=<private>` 를 넘겨 실행. 옛 등록(uid=system)으로 뜨면 예전처럼 실행.
+  - `helper/.../HelperLaunch.java`(새 파일): root 면 즉시 `setGid(1007 log)` → `setUid(1000 system)`(실패하면 root 로 돌지 않고 끝냄) →
+    `private` 를 uid 1000 소유로 확인 → **execve 로 자기 자신을 다시 실행**(4.4 bionic 의 setuid 는 부른 스레드만 바꿔 바인더·GC 스레드가 root 로 남기 때문, 실패하면 그대로 계속).
+    결과: 도우미 uid 1000·gid 1007, 스레드 전부 uid 1000. uid 는 그대로라 여는 파일(모두 uid 1000 소유)·바인더 권한은 예전과 같다. 4.4 엔 setgroups API 가 없어 주 gid 를 log 로 둔다.
+  - `KeyHelper`: 시작 때 `creds uid=… gid=… otherAppLogs=yes|NO` 를 남김, 모든 도우미 기록을 logcat `K8KeyHelper` 에도(keys.log 는 adb 가 못 읽음).
+    테마가 10초 넘게 물었는데 ExSL 0줄이면 `exsl BLIND …`(권한 포함) 기록 후 `map` 대신 **`unknown`**(다시는 고장이 숨지 않게), 멈춤 감시는 줄 없이 다시 띄울수록 6→60초로 늘림.
+  - `tools/car_visit.ps1`: 설치 뒤 도우미 프로세스의 `/proc/<pid>/status` 를 읽어 "순정 내비 로그 읽기 가능/못 읽음" 요약, 손으로 볼 것 맨 앞에 R1(재시동 뒤 경로 선택), `-Watch` 에 K8KeyHelper.
+    덤: `-Record` 의 node 경로가 `\n` 이 줄바꿈으로 들어가 깨져 있던 것 고침.
+  - 해석기(`feedExslLine`)·하단바(NavBarService)는 그대로: 실차 로그 전부에서 순서가 늘 검색 → Map_Overview → W1 → 지도 → W0 이라 맞게 동작한다.
+- **검증(차 없이)**: `python tools/helper_exsl_emu.py --package <USB zip>`(새 시험): 에뮬레이터에서 uid 10019(내비 흉내)로 실차 ExSL 줄을 찍어
+  ① 예전(uid=system 부팅): `otherAppLogs=NO`, 0줄, `map`→`unknown`, 6초 뒤 "stalled" (test117 때 차와 같은 증상) ② 지금(keys.sh): `map → sub Search_Places → route-sel → map`, 17줄
+  ③ 옛 등록으로 떠도 도우미는 돌고 `BLIND` 알림 ④ 실제 빌드 묶음: Uid 1000×4·Gid 1007×4, 스레드 11개 root 0, 소켓 열림, 테마 앱 uid 답함·shell uid `denied`. 모두 통과.
+  `c30_check` 0곳, `bar_guard` 36화면 같음. 빌드 `k8home-0.5.0-test130.apk`(versionCode 191) + `K8-ccNC-Home-NEMESIS-0.5.0-test130-USB.zip` sha256 `49ad3522…1df560`.
+- **차에서 볼 것(설치는 사용자 승인 뒤)**: 설치 → **시동 껐다 켜기** → `car_visit.ps1` 다시(설치 건너뜀) 요약 `도우미 권한 … gid=1007 … 읽기 가능` →
+  검색 → 경로 선택에서 3버튼(`K8HomeNavBar navi state -> route-sel`), 지도 한 점 → 좌표 찍기 4버튼. `logcat -s K8KeyHelper` 에 `creds … otherAppLogs=yes`, `exsl BLIND` 가 없어야 함.
+  첫 NEMESIS 업데이트 때 앞 도우미(uid 1000)는 NEMESIS(adb)가 못 끄므로 dex 바뀜을 보고 스스로 끝난다(2~10초, 예전과 같음).
+
 ## 차 데이터 녹화·재생 + 0.5.0-test129 (2026-12-04, 미설치·미커밋)
 - 목적: 5W 통째 에뮬레이션은 불가(TCC803x ARM 보드·마이컴/CAN/앰프 HAL·odex) → 테마가 차에서 받는 값을 녹화해 에뮬레이터(AVD k8-ccnc)에서 다시 넣는다.
 - `tools/k8_replay.cjs`:

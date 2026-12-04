@@ -4,7 +4,7 @@
 #   2) 겹침 확인: Now Playing 오버레이 앱, ccNC 오버레이(서개모) 모듈 — 경고만 하고 끄지 않는다
 #   3) 최신 테마 NEMESIS 묶음 설치(adb push → nemesis install --update, 사용자 승인 2026-11-23)
 #      이미 같은 버전이고 도우미 소켓이 살아 있으면 건너뛴다(-Force 로 다시 설치)
-#   4) 도우미 소켓(k8home.keys) 확인
+#   4) 도우미 소켓(k8home.keys) 확인 + 도우미 권한(순정 내비 로그를 읽을 수 있는 gid/그룹인지, test130)
 #   5) 읽기만: 순정 글꼴(이름·위치), 고음/중음/저음 순정 키, 테마 화면 사진 1장
 #   6) 손으로 볼 항목 목록을 출력
 #   -Watch: 위 다음에 테마 로그(곡 넘기기·팝업·사운드)를 화면과 파일에 계속 남긴다(Ctrl+C 로 끝).
@@ -108,6 +108,22 @@ if (-not $Force -and $before -eq $Version -and (SocketUp)) {
 $up = $false
 for ($i = 0; $i -lt 10 -and -not $up; $i++) { if (SocketUp) { $up = $true } else { Start-Sleep -Seconds 2 } }
 Say ("4) 도우미 소켓 k8home.keys: " + ($(if ($up) { '있음(곡 넘기기 준비됨)' } else { '없음 → 재시동 후 다시 확인, 30-install.txt·logcat 확인' })))
+# 4-1) 도우미 권한(test130): 순정 내비(u0_a19)의 ExSL 로그를 읽어야 경로 선택·좌표 찍기·하위 화면을 안다.
+#      커널 로거는 gid 나 보조 그룹에 log(1007)가 없으면 남의 로그를 숨긴다. adb 로 설치한 직후엔 adb 셸의 log 그룹을
+#      물려받아 늘 "가능"으로 나오므로(예전 버그가 숨던 이유), 시동을 껐다 켠 뒤 다시 돌려 확인한다.
+Start-Sleep -Seconds 4   # 업데이트 직후 앞 도우미가 스스로 끝나고 새 도우미가 다시 실행될 때까지
+$hp = [regex]::Matches((Sh "grep -l 'io.github.k8home.helper.KeyHelpe[r]' /proc/[0-9]*/cmdline 2>/dev/null"), '/proc/(\d+)/cmdline') | ForEach-Object { $_.Groups[1].Value }
+if (-not $hp) { Say '   도우미 권한: 도우미 프로세스를 못 찾음' }
+foreach ($p in $hp) {
+  $st = Sh "cat /proc/$p/status"
+  $uid = (([regex]::Match($st, 'Uid:\s+(\d+)\s+(\d+)')).Groups[2].Value)
+  $gid = (([regex]::Match($st, 'Gid:\s+(\d+)\s+(\d+)')).Groups[2].Value)
+  $groups = (([regex]::Match($st, 'Groups:[ \t]*([^\n]*)')).Groups[1].Value).Trim()
+  $ok = ($gid -eq '1007') -or ((' ' + $groups + ' ') -match ' 1007 ')
+  Say ("   도우미 권한(pid $p): uid=$uid gid=$gid groups=" + ($(if ($groups) { $groups } else { '-' })) + ' → ' +
+    ($(if ($ok) { '순정 내비 로그 읽기 가능(경로 선택·좌표 찍기 됨)' } else { '순정 내비 로그 못 읽음 → 경로 선택·좌표 찍기 안 나옴(test130 이상 필요)' })))
+}
+Save '40-helper-creds.txt' "logcat -d -v time -s K8KeyHelper" | Out-Null
 
 # 5) 읽기만
 Save '50-fonts-dir.txt' 'ls -l /system/fonts' | Out-Null
@@ -125,9 +141,7 @@ Start-Sleep -Seconds 3
 & $adb -s $Serial shell 'rm /sdcard/k8visit.png' | Out-Null
 
 if ($Record -gt 0) {
-  $node = Join-Path $env:LOCALAPPDATA 'k8-tools
-ode
-ode.exe'
+  $node = Join-Path $env:LOCALAPPDATA 'k8-tools\node\node.exe'
   if (-not (Test-Path $node)) { $node = 'node' }
   Say "   차 데이터 녹화 $Record 초(그동안 음악·내비·USB 화면을 평소처럼 쓰면 같이 담김)…"
   & $node (Join-Path $PSScriptRoot 'k8_replay.cjs') record --serial $Serial --seconds $Record --name ("visit-" + $stamp) 2>&1 | ForEach-Object { Say ("   " + $_) }
@@ -138,6 +152,9 @@ Say "자동 단계 끝($sec 초). 결과: $out"
 Say ''
 Say '손으로 볼 것(test81 분할 칸 → test78~80 → test70·71, docs/AI_HANDOFF.md 맨 위). -Watch 로 로그를 켜 두고 하면 원인이 같이 남는다:'
 @(
+  'R1. 경로 선택(test130): 반드시 시동을 껐다 켠 뒤(설치 직후 말고) 목적지 검색 → 경로 선택 화면에서 하단바 가운데',
+  '    안내 시작·경유지 추가·경로 탐색 옵션 3버튼 → 안내 시작 눌러 동작 (로그 K8HomeNavBar "navi state -> route-sel",',
+  '    K8KeyHelper "creds ... otherAppLogs=yes"; "exsl BLIND" 가 보이면 도우미가 내비 로그를 못 읽는 것). 지도 한 점 눌러 좌표 찍기 4버튼도 같이',
   'S1. 분할: 내비 지도에서 분할 열기(오른쪽 손잡이) → 우리 하단바가 내려가지 않고 그대로 있는지',
   'S2. 분할: 오른쪽(1280~1920)에 우리 분할 칸(앨범, 불투명)이 순정 분할 칸을 덮는지 — 순정 칸이 위에 보이면 실패, 사진',
   'S3. 분할: 칸을 위로 밀면 가사, 아래로 밀면 앨범 (오른쪽 끝 세로 점이 따라 바뀜, 진행선에 동그라미 없음)',
@@ -181,7 +198,7 @@ if ($Watch) {
   Say ''
   Say "로그 보는 중(Ctrl+C 로 끝): $log"
   try {
-    & $adb -s $Serial logcat -v time -s K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* K8HomeCover:* K8HomeCorners:* K8HomeMap:* K8Home:* K8StockRoute:* K8Lyrics:* K8Radio:* ActivityManager:W AndroidRuntime:E 2>&1 |
+    & $adb -s $Serial logcat -v time -s K8KeyHelper:* K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* K8HomeCover:* K8HomeCorners:* K8HomeMap:* K8Home:* K8StockRoute:* K8Lyrics:* K8Radio:* ActivityManager:W AndroidRuntime:E 2>&1 |
       ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }
   } finally {
     # Ctrl+C 로 끝낼 때 이번 시험의 도우미 기록(좌표 찍기 스캔·CarPlay 실행)을 받는다.
