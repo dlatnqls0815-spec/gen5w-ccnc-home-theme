@@ -35,6 +35,9 @@ final class MediaCoverController {
     private String currentTitle = "";
     private String currentArtist = "";
     private String currentTrackKey = "";
+    private int currentUsbAudioId = -1;
+    private String currentUsbPath = "";
+    private String currentUsbRawFile = "";
     private int generation;
     private int rawSeq;
     private int uriSeq;
@@ -64,6 +67,7 @@ final class MediaCoverController {
             streamSearching = false;
             usbSearching = false;
             setSearching(false);
+            if ("usb".equals(currentSource) && shownPriority == PRIO_NONE && !shownImage.isEmpty()) emit(PRIO_NONE, "");
         }
     };
 
@@ -119,7 +123,8 @@ final class MediaCoverController {
                         emit(PRIO_LOCAL, image);
                         setSearching(false);
                     }
-                } else if (shownPriority == PRIO_LOCAL) {
+                } else if (shownPriority == PRIO_LOCAL || (shownPriority == PRIO_NONE && !shownImage.isEmpty())) {
+                    // 같은 USB 다음 곡에서 깜빡임 방지로 남겨 둔 앞 곡 표지(PRIO_NONE)도 새 곡 표지가 없으면 비운다(검수 test124).
                     emit(PRIO_NONE, "");
                 }
             }
@@ -139,6 +144,25 @@ final class MediaCoverController {
     void probeUsbNow() {
         if (closed) return;
         usbCover.probeNow();
+    }
+
+    /**
+     * USB 바인더/ID3 메타 보강으로 제목·가수·식별자만 갱신됐을 때 호출한다.
+     * 기존 update() 를 다시 부르면 sameTitle=false 로 판단해 표지를 지우고(PRIO_NONE) 재조회하며 2~3회 깜빡인다(버그 3).
+     * 표시 중인 표지를 그대로 유지하면서 키·식별자만 최신 값으로 맞춘다.
+     */
+    void notifyUsbMetaEnriched(StockMedia media) {
+        if (closed || media == null || !"usb".equals(media.source) || !"usb".equals(currentSource)) return;
+        String nextTitle = media.title == null ? "" : media.title;
+        String nextArtist = media.artist == null ? "" : media.artist;
+        String nextKey = "usb\n" + nextTitle + "\n" + nextArtist;
+        currentTitle = nextTitle;
+        currentArtist = nextArtist;
+        currentTrackKey = nextKey;
+        if (media.usbAudioId > 0) currentUsbAudioId = media.usbAudioId;
+        if (!media.usbFullPath.isEmpty()) currentUsbPath = media.usbFullPath;
+        if (!media.rawFilename.isEmpty()) currentUsbRawFile = media.rawFilename;
+        usbCover.updateTrackIdentity(nextKey, nextTitle, nextArtist);
     }
 
     /** Clears cover state (e.g. when view is hidden or audio stopped). */
@@ -164,6 +188,9 @@ final class MediaCoverController {
                 currentTitle = "";
                 currentArtist = "";
                 currentTrackKey = "";
+                currentUsbAudioId = -1;
+                currentUsbPath = "";
+                currentUsbRawFile = "";
                 confirmedRawHash = 0;
                 failedRawHash = 0;
                 pendingRawHash = 0;
@@ -194,10 +221,17 @@ final class MediaCoverController {
         final boolean sameSource = source.equals(currentSource);
         final boolean sameTitle = sameSource && title.equals(currentTitle);
         final boolean artistFillIn = sameTitle && currentArtist.isEmpty() && !artist.isEmpty();
-        final boolean sameTrack = nextTrackKey.equals(currentTrackKey);
         final boolean isBt = "bt".equals(source);
         final boolean isStream = StockMedia.isStreaming(source);
         final boolean isUsb = "usb".equals(source);
+        final boolean sameUsbIdentity = isUsb && sameSource && (
+            (media.usbAudioId > 0 && media.usbAudioId == currentUsbAudioId)
+            || (!media.usbFullPath.isEmpty() && media.usbFullPath.equals(currentUsbPath))
+            || (!media.rawFilename.isEmpty() && (media.rawFilename.equals(currentUsbRawFile)
+                || media.rawFilename.equals(currentTitle)))
+            || (!currentUsbRawFile.isEmpty() && title.equals(currentUsbRawFile))
+        );
+        final boolean sameTrack = nextTrackKey.equals(currentTrackKey) || sameUsbIdentity;
 
         if (!sameTrack && !artistFillIn) {
             generation++;
@@ -207,6 +241,9 @@ final class MediaCoverController {
             currentTitle = title;
             currentArtist = artist;
             currentTrackKey = nextTrackKey;
+            currentUsbAudioId = isUsb ? media.usbAudioId : -1;
+            currentUsbPath = isUsb ? media.usbFullPath : "";
+            currentUsbRawFile = isUsb ? media.rawFilename : "";
             shownPriority = PRIO_NONE;
             confirmedRawHash = 0;
             failedRawHash = 0;
@@ -261,7 +298,8 @@ final class MediaCoverController {
                 btCover.setTrack("");
                 streamCover.setTrack("", 0L);
                 setSearching(true);
-                emit(PRIO_NONE, "");
+                // 같은 USB 소스 내 다음 곡 전환에서는 이전 표지를 즉시 지워 깜빡이지 않고 새 표지 디코딩 완료 시 교체한다.
+                if (!sameSource) emit(PRIO_NONE, "");
                 usbCover.setTrack(nextTrackKey, title, artist);
                 if (shownPriority == PRIO_NONE) {
                     main.postDelayed(stopSearching, SEARCHING_CAP_MS);
@@ -285,12 +323,17 @@ final class MediaCoverController {
             currentTitle = title;
             currentArtist = artist;
             currentTrackKey = nextTrackKey;
+            if (isUsb) {
+                if (media.usbAudioId > 0) currentUsbAudioId = media.usbAudioId;
+                if (!media.usbFullPath.isEmpty()) currentUsbPath = media.usbFullPath;
+                if (!media.rawFilename.isEmpty()) currentUsbRawFile = media.rawFilename;
+            }
             if (isBt) {
                 btCover.setTrack(title + "\n" + artist, notBefore);
             } else if (isStream) {
                 streamCover.setTrack(nextTrackKey, notBefore);
             } else if (isUsb) {
-                usbCover.setTrack(nextTrackKey, title, artist);
+                usbCover.updateTrackIdentity(nextTrackKey, title, artist);
             }
         }
 

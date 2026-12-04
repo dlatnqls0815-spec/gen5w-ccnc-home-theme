@@ -78,6 +78,10 @@ final class StockPlaylist {
     private final HandlerThread workerThread;
     private final Handler worker;
     private final AtomicInteger generation = new AtomicInteger();
+    /** request()(소스별 재생 목록) 작업 표식: USB 카테고리 작업까지 지우지 않게 이것만 지운다. */
+    private final Object playlistToken = new Object();
+    /** USB 카테고리는 키(카테고리+드릴다운)마다 최신 요청만 살린다. 다른 키 요청은 서로 취소하지 않는다(검수 test124). */
+    private final Map<String, Integer> usbCategoryGen = new HashMap<>();
     private final Map<String, CacheEntry> cache = new HashMap<>();
     private volatile boolean closed;
 
@@ -119,8 +123,8 @@ final class StockPlaylist {
         }
         final int gen = generation.incrementAndGet();
         final String safeTitle = currentTitle == null ? "" : currentTitle.trim();
-        worker.removeCallbacksAndMessages(null);
-        worker.post(new Runnable() {
+        worker.removeCallbacksAndMessages(playlistToken);
+        worker.postAtTime(new Runnable() {
             @Override public void run() {
                 if (closed || gen != generation.get()) return;
                 String json = "usb".equals(source)
@@ -135,7 +139,7 @@ final class StockPlaylist {
                 }
                 callback.onPlaylist(source, json);
             }
-        });
+        }, playlistToken, SystemClock.uptimeMillis());
     }
 
     private String loadStreamingPlaylist(String source, int userType, String currentTitle) {
@@ -184,6 +188,9 @@ final class StockPlaylist {
     }
 
     private static final class TrackMeta {
+        final int audioId;
+        final int albumId;
+        final String fullPath;
         final String title;
         final String fileBase;
         final String artist;
@@ -191,13 +198,252 @@ final class StockPlaylist {
         final String folder;
         final long dur;
 
-        TrackMeta(String title, String fileBase, String artist, String album, String folder, long dur) {
+        TrackMeta(int audioId, int albumId, String fullPath, String title, String fileBase,
+                String artist, String album, String folder, long dur) {
+            this.audioId = audioId;
+            this.albumId = albumId;
+            this.fullPath = fullPath == null ? "" : fullPath;
             this.title = title;
             this.fileBase = fileBase;
             this.artist = artist;
             this.album = album;
             this.folder = folder;
             this.dur = dur;
+        }
+    }
+
+    private boolean isLatestUsbCategory(String cacheKey, int gen) {
+        synchronized (usbCategoryGen) {
+            Integer cur = usbCategoryGen.get(cacheKey);
+            return cur != null && cur == gen;
+        }
+    }
+
+    /** USB 6개 카테고리(CURRENT/FILE/SONG/ALBUM/ARTIST/FAVORITE_LIST) + 폴더·앨범·아티스트 드릴다운 비동기 조회. */
+    void requestUsbCategory(final String category, final String drillKey, final String currentTitle,
+            final boolean force, final Callback callback) {
+        if (closed || callback == null) return;
+        final String cat = (category == null || category.isEmpty()) ? "CURRENT" : category.trim().toUpperCase(Locale.US);
+        final String key = drillKey == null ? "" : drillKey;
+        final String cacheKey = "usb:" + cat + ":" + key;
+        if (!force) {
+            CacheEntry cached;
+            synchronized (cache) {
+                cached = cache.get(cacheKey);
+            }
+            if (cached != null && cached.count > 0
+                    && SystemClock.elapsedRealtime() - cached.atMs < CACHE_TTL_MS) {
+                callback.onPlaylist(cacheKey, cached.json);
+                return;
+            }
+        }
+        final int gen;
+        synchronized (usbCategoryGen) {
+            Integer prev = usbCategoryGen.get(cacheKey);
+            gen = prev == null ? 1 : prev + 1;
+            usbCategoryGen.put(cacheKey, gen);
+        }
+        final String safeTitle = currentTitle == null ? "" : currentTitle.trim();
+        worker.post(new Runnable() {
+            @Override public void run() {
+                if (closed || !isLatestUsbCategory(cacheKey, gen)) return;
+                String json = loadUsbCategory(cat, key, safeTitle);
+                if (closed || !isLatestUsbCategory(cacheKey, gen)) return;
+                int count = countItems(json);
+                if (count > 0) {
+                    synchronized (cache) {
+                        cache.put(cacheKey, new CacheEntry(json, SystemClock.elapsedRealtime(), count));
+                    }
+                }
+                callback.onPlaylist(cacheKey, json);
+            }
+        });
+    }
+
+    private String loadUsbCategory(String category, String drillKey, String currentTitle) {
+        UsbMusicClient client = UsbMusicClient.get(appContext);
+        UsbMusicClient.ListPage page = client.queryListSync(category, drillKey);
+        if ((page == null || page.items.isEmpty()) && "CURRENT".equals(category)) {
+            page = client.queryListSync("SONG", "");
+        }
+        if (page != null && !page.items.isEmpty()) {
+            return formatUsbCategoryPage(client, category, drillKey, page, currentTitle);
+        }
+        // 바인더 미응답 시 CURRENT/SONG 은 기존 MediaStore/파일시스템 폴백으로 최소 목록을 제공한다.
+        if ("CURRENT".equals(category) || "SONG".equals(category) || "FILE".equals(category)
+                || "ALBUM".equals(category) || "ARTIST".equals(category)) {
+            String fallback = loadUsbCategoryFromMediaStore(client, category, drillKey, currentTitle);
+            if (fallback != null) return fallback;
+        }
+        return buildCategoryJson(category, drillKey, "", "", "", -1, 0, new JSONArray(), "empty");
+    }
+
+    private String formatUsbCategoryPage(UsbMusicClient client, String reqCat, String drillKey,
+            UsbMusicClient.ListPage page, String currentTitle) {
+        Map<String, TrackMeta> metaMap = queryUsbMetaLookup();
+        String normCur = normMatchKey(currentTitle);
+        int matchIdx = page.currentIndex;
+        JSONArray arr = new JSONArray();
+        int total = page.items.size();
+        int cap = Math.min(total, USB_MAX_ITEMS);
+        for (int i = 0; i < cap; i++) {
+            UsbMusicClient.ListItem it = page.items.get(i);
+            try {
+                JSONObject o = new JSONObject();
+                o.put("k", it.itemKey);
+                o.put("i", i);
+                if (!it.isSong) {
+                    o.put("g", true);
+                    o.put("t", it.displayName);
+                    if (!it.subText.isEmpty()) o.put("a", it.subText);
+                    if (it.songCount > 0) o.put("cnt", it.songCount);
+                    if (it.albumId > 0) {
+                        String thumb = client.registerUsbThumb(it.albumId, -1, "");
+                        if (!thumb.isEmpty()) o.put("art", thumb);
+                    }
+                    arr.put(o);
+                    continue;
+                }
+                String cleanDisp = stripAudioExt(it.displayName);
+                String dispKey = normMatchKey(cleanDisp);
+                TrackMeta meta = metaMap.get("id:" + it.itemKey);
+                if (meta == null && it.audioId > 0) meta = metaMap.get("id:" + it.audioId);
+                if (meta == null) meta = metaMap.get("p:" + it.itemKey);
+                if (meta == null && !dispKey.isEmpty()) meta = metaMap.get("f:" + dispKey);
+                if (meta == null && !dispKey.isEmpty()) meta = metaMap.get("t:" + dispKey);
+                String title = (meta != null && !meta.title.isEmpty()) ? meta.title : cleanDisp;
+                String fileBase = (meta != null && !meta.fileBase.isEmpty()) ? meta.fileBase : cleanDisp;
+                String artist = !it.subText.isEmpty() ? it.subText
+                    : (meta != null && !meta.artist.isEmpty() ? meta.artist
+                    : (meta != null && !meta.folder.isEmpty() ? meta.folder : ""));
+                String album = meta != null ? meta.album : "";
+                int albId = it.albumId > 0 ? it.albumId : (meta != null ? meta.albumId : -1);
+                int audId = it.audioId > 0 ? it.audioId : (meta != null ? meta.audioId : -1);
+                String fullPath = meta != null && !meta.fullPath.isEmpty() ? meta.fullPath
+                    : (it.itemKey.startsWith("/") ? it.itemKey : "");
+                String thumb = client.registerUsbThumb(albId, audId, fullPath);
+                o.put("t", title);
+                if (!fileBase.isEmpty() && !fileBase.equals(title)) o.put("f", fileBase);
+                o.put("a", artist);
+                if (!album.isEmpty()) o.put("al", album);
+                if (meta != null && meta.dur > 0) o.put("d", meta.dur);
+                if (!thumb.isEmpty()) o.put("art", thumb);
+                arr.put(o);
+                if (matchIdx < 0 && !normCur.isEmpty()
+                        && (normCur.equals(normMatchKey(title)) || normCur.equals(normMatchKey(fileBase)))) {
+                    matchIdx = i;
+                }
+            } catch (JSONException ignored) { }
+        }
+        int effectiveTotal = Math.max(page.totalCount, total);
+        if ("CURRENT".equals(reqCat) && effectiveTotal > 0) {
+            client.noteTrackOrder(matchIdx >= 0 ? matchIdx + 1 : 0, effectiveTotal,
+                page.playListType, page.listKey, page.listName);
+        }
+        Log.i(TAG, "usb-cat " + reqCat + " type=" + page.playListType + " total=" + effectiveTotal + " sent=" + arr.length());
+        return buildCategoryJson(reqCat, drillKey, page.playListType, page.listKey, page.listName,
+            matchIdx, effectiveTotal, arr, "ok");
+    }
+
+    private String loadUsbCategoryFromMediaStore(UsbMusicClient client, String cat, String drillKey, String currentTitle) {
+        Map<String, TrackMeta> metaMap = queryUsbMetaLookup();
+        if (metaMap.isEmpty()) return null;
+        // 중복 키 제거 후 경로순 정렬
+        Map<String, TrackMeta> unique = new HashMap<String, TrackMeta>();
+        for (TrackMeta m : metaMap.values()) {
+            String uk = !m.fullPath.isEmpty() ? m.fullPath : (m.title + "|" + m.artist);
+            unique.put(uk, m);
+        }
+        List<TrackMeta> all = new ArrayList<TrackMeta>(unique.values());
+        Collections.sort(all, new Comparator<TrackMeta>() {
+            @Override public int compare(TrackMeta a, TrackMeta b) {
+                return a.fullPath.compareToIgnoreCase(b.fullPath);
+            }
+        });
+        JSONArray arr = new JSONArray();
+        String normCur = normMatchKey(currentTitle);
+        int matchIdx = -1;
+        if (("FILE".equals(cat) || "ALBUM".equals(cat) || "ARTIST".equals(cat)) && drillKey.isEmpty()) {
+            Map<String, Integer> counts = new HashMap<String, Integer>();
+            Map<String, Integer> albIds = new HashMap<String, Integer>();
+            List<String> keys = new ArrayList<String>();
+            for (TrackMeta m : all) {
+                String gk = "FILE".equals(cat) ? (m.folder.isEmpty() ? "USB" : m.folder)
+                    : "ALBUM".equals(cat) ? (m.album.isEmpty() ? "알 수 없는 앨범" : m.album)
+                    : (m.artist.isEmpty() ? "알 수 없는 아티스트" : m.artist);
+                if (!counts.containsKey(gk)) {
+                    keys.add(gk);
+                    counts.put(gk, 1);
+                    if (m.albumId > 0) albIds.put(gk, m.albumId);
+                } else {
+                    counts.put(gk, counts.get(gk) + 1);
+                }
+            }
+            Collections.sort(keys, String.CASE_INSENSITIVE_ORDER);
+            for (int i = 0; i < Math.min(keys.size(), USB_MAX_ITEMS); i++) {
+                String gk = keys.get(i);
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("g", true);
+                    o.put("k", gk);
+                    o.put("t", gk);
+                    o.put("cnt", counts.get(gk));
+                    Integer aid = albIds.get(gk);
+                    if (aid != null && aid > 0) o.put("art", client.registerUsbThumb(aid, -1, ""));
+                    o.put("i", i);
+                    arr.put(o);
+                } catch (JSONException ignored) { }
+            }
+            return buildCategoryJson(cat, "", cat, "", "", -1, arr.length(), arr, "ok");
+        }
+        int idx = 0;
+        for (TrackMeta m : all) {
+            if (!drillKey.isEmpty()) {
+                String gk = "FILE".equals(cat) ? (m.folder.isEmpty() ? "USB" : m.folder)
+                    : "ALBUM".equals(cat) ? (m.album.isEmpty() ? "알 수 없는 앨범" : m.album)
+                    : "ARTIST".equals(cat) ? (m.artist.isEmpty() ? "알 수 없는 아티스트" : m.artist) : "";
+                if (!drillKey.equalsIgnoreCase(gk)) continue;
+            }
+            if (idx >= USB_MAX_ITEMS) break;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("t", m.title);
+                if (!m.fileBase.isEmpty() && !m.fileBase.equals(m.title)) o.put("f", m.fileBase);
+                o.put("a", m.artist.isEmpty() ? m.folder : m.artist);
+                if (!m.album.isEmpty()) o.put("al", m.album);
+                if (m.dur > 0) o.put("d", m.dur);
+                String thumb = client.registerUsbThumb(m.albumId, m.audioId, m.fullPath);
+                if (!thumb.isEmpty()) o.put("art", thumb);
+                o.put("i", idx);
+                arr.put(o);
+                if (matchIdx < 0 && !normCur.isEmpty()
+                        && (normCur.equals(normMatchKey(m.title)) || normCur.equals(normMatchKey(m.fileBase)))) {
+                    matchIdx = idx;
+                }
+                idx++;
+            } catch (JSONException ignored) { }
+        }
+        return arr.length() > 0 ? buildCategoryJson(cat, drillKey, cat, drillKey, drillKey, matchIdx, arr.length(), arr, "ok") : null;
+    }
+
+    private static String buildCategoryJson(String category, String drillKey, String playListType,
+            String listKey, String listName, int cur, int total, JSONArray items, String status) {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("ok", "ok".equals(status) && items.length() > 0);
+            root.put("source", "usb");
+            root.put("cat", category);
+            root.put("drill", drillKey == null ? "" : drillKey);
+            root.put("status", status);
+            root.put("cur", cur);
+            root.put("total", total);
+            if (playListType != null && !playListType.isEmpty()) root.put("pt", playListType);
+            if (listKey != null && !listKey.isEmpty()) root.put("lk", listKey);
+            if (listName != null && !listName.isEmpty()) root.put("ln", listName);
+            root.put("items", items);
+            return root.toString();
+        } catch (JSONException ignored) {
+            return "{\"ok\":false,\"source\":\"usb\",\"items\":[]}";
         }
     }
 
@@ -421,6 +667,7 @@ final class StockPlaylist {
             }
         }
 
+        UsbMusicClient usbClient = UsbMusicClient.get(appContext);
         JSONArray arr = new JSONArray();
         for (int i = start; i < end; i++) {
             UsbBinderSong s = list.songs.get(i);
@@ -431,13 +678,24 @@ final class StockPlaylist {
                 o.put("a", artists[i]);
                 if (!albums[i].isEmpty()) o.put("al", albums[i]);
                 if (durs[i] > 0) o.put("d", durs[i]);
+                String dispKey = normMatchKey(stripAudioExt(s.displayName));
+                TrackMeta m = metaMap.get("id:" + s.itemKey);
+                if (m == null) m = metaMap.get("p:" + s.itemKey);
+                if (m == null && !dispKey.isEmpty()) m = metaMap.get("f:" + dispKey);
+                if (m == null && !dispKey.isEmpty()) m = metaMap.get("t:" + dispKey);
+                String thumb = m != null ? usbClient.registerUsbThumb(m.albumId, m.audioId, m.fullPath) : "";
+                if (!thumb.isEmpty()) o.put("art", thumb);
                 o.put("k", s.itemKey);
                 o.put("i", i - start);
                 arr.put(o);
             } catch (JSONException ignored) { }
         }
+        if (total > 0) {
+            usbClient.noteTrackOrder(matchIdx >= 0 ? matchIdx + 1 : 0, total,
+                list.playListType, list.listKey, list.listName);
+        }
         Log.i(TAG, "usb usb-binder type=" + list.playListType + " total=" + total + " sent=" + arr.length());
-        return buildItemsJson("usb", "usb-binder", -1, arr, list.playListType, list.listKey);
+        return buildItemsJson("usb", "usb-binder", matchIdx >= start ? matchIdx - start : -1, arr, list.playListType, list.listKey);
     }
 
     private static File resolveReadableAudioFile(String listKey, String itemKey, String displayName) {
@@ -476,6 +734,7 @@ final class StockPlaylist {
         try {
             String[] projection = {
                 MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.ALBUM_ID,
                 MediaStore.Audio.Media.DATA,
                 MediaStore.Audio.Media.TITLE,
                 MediaStore.Audio.Media.ARTIST,
@@ -485,6 +744,7 @@ final class StockPlaylist {
             c = appContext.getContentResolver().query(uri, projection, selection, null, null);
             if (c == null) return;
             int iId = c.getColumnIndex(MediaStore.Audio.Media._ID);
+            int iAlbId = c.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID);
             int iData = c.getColumnIndex(MediaStore.Audio.Media.DATA);
             int iTitle = c.getColumnIndex(MediaStore.Audio.Media.TITLE);
             int iArtist = c.getColumnIndex(MediaStore.Audio.Media.ARTIST);
@@ -492,6 +752,8 @@ final class StockPlaylist {
             int iDur = c.getColumnIndex(MediaStore.Audio.Media.DURATION);
             int rows = 0;
             while (c.moveToNext() && rows++ < USB_META_MAX_ROWS) {
+                int audioId = (iId >= 0 && !c.isNull(iId)) ? c.getInt(iId) : -1;
+                int albumId = (iAlbId >= 0 && !c.isNull(iAlbId)) ? c.getInt(iAlbId) : -1;
                 String path = iData >= 0 ? safeStr(c.getString(iData), 260) : "";
                 String fileBase = fileBaseName(path);
                 String folder = parentFolderName(path);
@@ -501,8 +763,8 @@ final class StockPlaylist {
                 String artist = iArtist >= 0 ? cleanTag(c.getString(iArtist), 100) : "";
                 String album = iAlbum >= 0 ? cleanTag(c.getString(iAlbum), 100) : "";
                 long dur = (iDur >= 0 && !c.isNull(iDur)) ? c.getLong(iDur) : 0L;
-                TrackMeta meta = new TrackMeta(title, fileBase, artist, album, folder, dur);
-                if (iId >= 0 && !c.isNull(iId)) map.put("id:" + c.getLong(iId), meta);
+                TrackMeta meta = new TrackMeta(audioId, albumId, path, title, fileBase, artist, album, folder, dur);
+                if (audioId > 0) map.put("id:" + audioId, meta);
                 if (!path.isEmpty()) map.put("p:" + path, meta);
                 String fKey = normMatchKey(fileBase);
                 if (!fKey.isEmpty() && !map.containsKey("f:" + fKey)) map.put("f:" + fKey, meta);

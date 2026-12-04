@@ -72,13 +72,18 @@ final class StockTransport {
 
     /** USB 음악 특정 곡을 순정 USBMUSIC_REMOTE_SERVICE 로 즉시 재생한다(1곡씩 넘기지 않음). */
     void playUsbTrack(final String playListType, final String listKey, final String itemKey) {
+        playUsbTrack(playListType, listKey, itemKey, false);
+    }
+
+    void playUsbTrack(final String playListType, final String listKey, final String itemKey,
+            final boolean updateMainListInfo) {
         if (playListType == null || listKey == null || itemKey == null
                 || playListType.isEmpty() || listKey.isEmpty() || itemKey.isEmpty()) return;
         final int gen = generation.get();
         commands.submit("usb-track", new Runnable() {
             @Override public void run() {
                 if (gen != generation.get()) return;
-                if (selectUsb(playListType, listKey, itemKey)) {
+                if (selectUsb(playListType, listKey, itemKey, updateMainListInfo)) {
                     MediaKeys.cancelStockPopup(context, "usb");
                     StockRadio.requestMediaRefresh(context);
                 }
@@ -94,6 +99,7 @@ final class StockTransport {
     private String pendingUsbType;
     private String pendingUsbListKey;
     private String pendingUsbItemKey;
+    private boolean pendingUsbUpdateMain;
 
     StockTransport(Context context) {
         this.context = context;
@@ -137,10 +143,11 @@ final class StockTransport {
     }
 
     /** USB 음악 재생 목록의 특정 곡을 순정 원격 서비스(tx=46 updatePlayListAndPlayByKey)로 즉시 재생한다. */
-    private boolean selectUsb(String playListType, String listKey, String itemKey) {
+    private boolean selectUsb(String playListType, String listKey, String itemKey, boolean updateMain) {
         pendingUsbType = playListType;
         pendingUsbListKey = listKey;
         pendingUsbItemKey = itemKey;
+        pendingUsbUpdateMain = updateMain;
         if (usbDirect != null) {
             if (usbDirect.binder != null) return usbDirect.flush();
             return true;
@@ -167,6 +174,7 @@ final class StockTransport {
         pendingUsbType = null;
         pendingUsbListKey = null;
         pendingUsbItemKey = null;
+        pendingUsbUpdateMain = false;
     }
 
     private void closeUsbDirect() {
@@ -347,6 +355,7 @@ final class StockTransport {
             String pt = pendingUsbType;
             String lk = pendingUsbListKey;
             String ik = pendingUsbItemKey;
+            boolean upd = pendingUsbUpdateMain;
             clearPendingUsb();
             Parcel data = Parcel.obtain();
             Parcel reply = Parcel.obtain();
@@ -355,10 +364,10 @@ final class StockTransport {
                 data.writeString(pt);
                 data.writeString(lk);
                 data.writeString(ik);
-                data.writeInt(0); // isUpdateMainListInfo = false (순정 onSongItemClicked 과 동일)
+                data.writeInt(upd ? 1 : 0); // 재생 목록 탭 내부=false(기존 큐 유지), 카테고리 드릴다운=true(새 메인 목록 반영)
                 boolean ok = binder.transact(USB_TX_PLAY_BY_KEY, data, reply, 0);
                 reply.readException();
-                Log.i(TAG, "selectUsb direct type=" + pt + " ok=" + ok);
+                Log.i(TAG, "selectUsb direct type=" + pt + " upd=" + upd + " ok=" + ok);
                 return ok;
             } catch (Exception failure) {
                 Log.w(TAG, "selectUsb transact failed", failure);

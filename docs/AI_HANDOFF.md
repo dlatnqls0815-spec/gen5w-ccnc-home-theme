@@ -1,5 +1,27 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test124: 퀵 컨트롤 5W 순정 이식(7타일 1:1 비율) + 미디어 허브 + USB/멜론/지니 3단 화면 + USB 팝업 (2026-12-04, 미설치·커밋)
+- 진행: 안티그래비티(계정 2)가 계획서(`~/.gemini/antigravity-cli/brain/de90d02d…/implementation_plan.md`, Claude 1차 검수 반영, 사용자 "진행해" 승인)대로 Java 쪽과 CSS 를 넣다가 한도로 멈춤 → Claude 가 이어서 웹 쪽(index.html·media_sheet.html)·검사·빌드.
+- **퀵 컨트롤 5W 순정 이식 + 1:1 ccNC 비율 정합 (Claude 3차 검수 최종 승인)**:
+  - `StockQuickControl.java` 신규 + `ThemePrefs.quickWrite`(기본 켬, `화면 구성 설정 › 테마 › 퀵 컨트롤 직접 제어` 토글) + `HomeActivity` 2인자 `(val, commit)` 브리지 연동.
+  - 사진과 동일한 7개 타일 전용 3열 구성(기존 5개 추가 타일 제거): ① 화면 끄기(`MicomPowerManager.setScreenOn(false)` → 300ms 검증 → `BlackScreenManager` → `standby` 폴백), ② 화면 분할(`state.splitOpen`), ③ 화면 밝기 Auto/슬라이더(`VideoSetupManager` `setNewBrightnessSettingOption(1|2)`·`setUserBrightness(val*10)`, 주간 하한 10/야간 1, `Settings.System` 직접 쓰기 제거), ④ 내비 안내 음성(stream 3/group 6, `VIT_NOTI_NAVI_MUTE_STATE` 분리), ⑤ 내비 안내 효과음(stream 69/group 64), ⑥ 음성 메모(`VoiceMemoService` AIDL `startRecord`/`stopRecord` + `voiceBusy`), ⑦ 후석 취침 모드(`MODE_ONOFF` + `CountDownLatch`/1.5초 `getRearSleepMode` 검증).
+  - UI 비율·간격·폰트·아이콘을 순정 ccNC 사진(1280×480) 0.3px 오차로 정합(좌우 29px, 상하 61px, 가로 27px/세로 26px 간격, 슬림 70px/큰 카드 166px, 버튼 93×60px, 폰트 23/20/18px, `#shell` 포커스 스크롤 잠금). `c30_check` 0곳, `legacy_clamp` 0곳, `bar_guard` 36개 화면 일치, 현대/Chrome 30 E2E 전 항목 통과.
+  - 최신 빌드: `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test124-USB.zip` sha256 `b87b19d5…625e` (기존 `test123` 묶음은 사용 금지).
+- 하단바(`index.html` `renderBottomBar`): 미디어 계열 화면(media·radio·nature·music·**mediahub**)에서 1번 칸 = 미디어 허브 고정(`data-mhub`, 순정 5W 미디어 안 엶), 얇은 구분선(`.bb-tab-sep`), 2~5번 4칸(`mediaBarIds()`, 기본 `bt fm am usb`)은 꾹 눌러 편집. 편집기 1번 칸은 잠김("고정"), 예전 5칸 저장값은 앞 4개로 옮김. `bar_guard` 는 `.bb-center` 만 재므로 기준값 같음.
+- 차량 MEDIA 버튼(251, `CustomKeyGuard` MEDIA 칸): 짧게 → `EXTRA_OPEN_MEDIA_HUB` → `K8Home.openMediaHub()`, 길게(0.55초) → 순정 MediaGate. 테마 설정 › `차량 MEDIA 버튼 연동`(기본 켬). 후방카메라·통화 중에는 안 가로챔(☆ 키도 같게 됨).
+- 미디어 허브(`page === 'mediahub'`, `renderCcncMediaHub`): 재생 중 소스는 2칸 카드(표지·소스·재생 중·제목/가수·이전/재생/다음·진행), 나머지 FM·AM·DMB·블루투스·USB 음악·USB 비디오·멜론·지니·자연의 소리 1칸 카드, 페이지 점·좌우 넘김. 진행 막대·시간은 카드 밖 조각이라 1초마다 카드를 다시 만들지 않음. 연결 상태는 `K8Host.mediaHubStatus()`(ModeManager 미디어 가용).
+- USB 음악(`renderMusicBrowser`): 왼쪽 재생 목록/파일/곡/앨범/아티스트/좋아요, 가운데 목록(폴더·앨범·아티스트는 들어가기, `‹ 뒤로`·`전체 재생`), 오른쪽은 기존 자리 표지(1503,186,327)·조작 3개(아래 522). 목록은 `K8Host.requestUsbCategory` → `usbCategoryChanged`(tx=115/117/118), 곡 고르기 `selectUsbTrackMode`(재생 목록 탭 false, 다른 탭 true = tx=46), 썸네일은 보이는 줄만 `k8usbart` 지연 로드. 가사 탭은 예전 화면.
+- 멜론·지니: 같은 3단, 재생 목록/좋아요(fav)/앨범/아티스트/라디오 검색(있을 때). 곡 이동은 순정 재생 목록 안에서만(이전/다음 단계), 목록에 없으면 앱에서 고르라는 안내.
+- USB 팝업: 테마 안 시트(`musicSheetHtml`)와 내비 위 시트(`media_sheet.html`) 모두 ⑥ 곡 순서 n/N, ⑦ 랜덤(tx=22), ⑧ 반복 전체/폴더/한 곡 아이콘(tx=23), ⑨ 숨김은 확인창 뒤에만(tx=83, /Hidden_ 이동), ⑤ 시크바 누르기·끌기(뗄 때 tx=26 한 번), ⑪ 표지 탭 → 그 앨범 곡 목록(`openUsbAlbum`). ④ 좋아요(tx=109/112)는 계획대로 아직 끔.
+- 버그 1: 지금 곡이 재생 목록에 없으면 1.5초 간격으로 다시 읽음, 순정 목록 이름이 바뀌면(`usbStateChanged`) 바로 다시 읽음, 반복 표시가 폴더 반복을 구분.
+- 버그 2: `patchCcncChildren` 이 조각을 만든 원문(`__k8html`)과 비교 → 흐르는 제목(감싸기)·썸네일 때문에 매초 조각을 갈아 끼우던 것 멈춤. 흐르기 대상에 가운데 제목·왼쪽/가운데 지금 곡 줄·허브·시트 추가(지금 곡 줄만이라 긴 목록도 부담 없음). `media_sheet.html` 에 marquee.js, 같은 글이면 다시 안 씀.
+- 버그 3: Java(안티그래비티) — `invisible`(Time Dim)을 끝남으로 보지 않음, `IPlayInfo` long(date_added)은 읽고 버림, 시간은 tx=96/100, 메타 보강 때 표지를 지우지 않음(`notifyUsbMetaEnriched`). 웹 — USB 중 빈 소스가 오면 3.5초 기다렸다 반영, 24시간 넘는 길이는 모름.
+- Claude 2차 검수 반영(10건 중 9건): ① USB 카테고리 요청이 서로/재생 목록 요청을 취소하던 것 → 키마다 세대 번호(`StockPlaylist.usbCategoryGen`), 재생 목록 작업은 `playlistToken` 만 지움. ② 테마 시트 시크바 터치가 조각 교체로 끊김 → 시크 칸 html 고정, 손잡이는 `syncSheetKnob` 이 style 로만. ③ 같은 USB 다음 곡에 표지가 없으면 앞 곡 표지가 남던 것 → 비움. ④ 앞 곡 표지가 새 곡 키로 캐시되던 것 → `lastImageKey` 일치할 때만. ⑤ 승인 목록 밖 tx=47(전체 재생) 삭제 → 첫 곡을 tx=46(새 재생 목록)으로. ⑥ `setUsbState` 값 같으면 안 그림, 목록 html 메모. ⑦ 화면 하나가 꺼질 때 USB 모드를 false 로 덮어 다른 화면 연결까지 끊던 것. ⑨ MediaGate 백업 방송이 누르는 중·길게 누르기를 덮지 않게. ⑩ `<unknown>` 앨범/아티스트 묶음 표시·현재 곡 번호를 걸러낸 목록 기준으로.
+  - 남김(⑧): 키 누를 때 `StockRadio.rearViewOn()` 바인더 조회가 메인 스레드. 순정이 후방 방송 없이 상태만 바꾸는 경우가 있어(12-03 실차) 방송 캐시로 바꾸지 않음.
+- 빌드: `deliverables/검수전/k8home-0.5.0-test124.apk`(versionCode 185) + `K8-ccNC-Home-NEMESIS-0.5.0-test124-USB.zip` sha256 `17af1e10…dcea5096` (네메시스 폴더 기준).
+- 검증: `c30_check` 0곳(index·media_sheet·navbar), `bar_guard` 36화면 같음, `build.py` 컴파일 통과, PC Edge Chrome30 흉내 캡처(허브 1·2쪽, USB 재생 목록·앨범·드릴다운, 멜론, 테마 시트·숨김 확인, 내비 시트, 편집기) 페이지 오류 0.
+- 차에서 볼 것: 하단바 1번·홈 미디어 카드·차 MEDIA 버튼(짧게/길게) → 허브, `logcat -s K8CustomKey` 에 `media(251)`. USB 카테고리·들어가기·곡 고르기·전체 재생, 폴더 끝 다음 폴더에서 목록 즉시 바뀜, 다음 곡 때 표지 깜빡임·블루투스로 빠짐·시간 이상 없음, 긴 제목 세 곳 흐름, 팝업 랜덤·반복·시크·숨김(확인창)·표지 탭. `logcat -s K8UsbClient K8Playlist K8UsbArt K8CustomKey`.
+
 ## 0.5.0-test121: 홈·전체 메뉴·설정 위 가운데 날짜 + 홈 지도 카드 현재 속도 (2026-12-03, 미설치, 커밋)
 - 근거: 사용자 기아 ccNC 실차 사진 2장(전체 메뉴 위 가운데 "9월 30일 (월)", 홈 지도 카드 왼쪽 위 현재 속도 "127", 오른쪽 위 회전 안내). 기아 매뉴얼 사진(옛 소프트웨어)에는 날짜 없음.
 - 날짜(`index.html`): `#top-date`(상단바 가운데, 터치 통과, `1.56vw` `#e6e6e6`), 글은 `updateClock` 에서 "M월 D일 (요일)". `syncTopDate()` 로 홈·전체 메뉴(`isAppsPage`)·설정 첫 화면(`settings` + `settingsSection` 없음)에서만 `.shell.show-date`. showPage·renderSettingsStage 에서 부름. 미디어·화면구성 등 하위 화면은 없음(캡처 확인).

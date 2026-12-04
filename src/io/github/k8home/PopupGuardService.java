@@ -26,6 +26,7 @@ import java.lang.reflect.Proxy;
 public final class PopupGuardService extends Service {
     private static final String TAG = "K8HomePopup";
     private StockMedia media = StockMedia.EMPTY;
+    static volatile boolean callActive;
     /** 블루투스 서비스의 재생 위치 방송(1초마다). 곡이 바뀌면 위치 -1 이거나 길이가 바뀌거나 위치가 처음으로 돌아간다. */
     static final String BT_POSITION = "com.broadcom.bt.avrcp.profile.action.CURRENT_PLAY_POSITION";
     private long lastPos = Long.MIN_VALUE, lastLen = Long.MIN_VALUE;
@@ -65,6 +66,20 @@ public final class PopupGuardService extends Service {
             }
             if (CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(action)) {
                 CustomKeyGuard.handleCustomShortcutBroadcast(PopupGuardService.this, intent);
+                return;
+            }
+            if (CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT.equals(action)) {
+                CustomKeyGuard.handleMediaGateBroadcast(PopupGuardService.this, intent);
+                return;
+            }
+            if ("com.hkmc.phone.widgetupdate".equals(action)
+                    || "com.hkmc.carplay.call.widgetupdate".equals(action)
+                    || "com.hkmc.bluelink.call.widgetupdate".equals(action)) {
+                Bundle e = intent.getExtras();
+                boolean inv = e != null && Boolean.TRUE.equals(e.get("invisible"));
+                String st = e == null ? "" : String.valueOf(e.get("call_state"));
+                callActive = !inv && e != null && !st.isEmpty() && !"null".equals(st) && !"0".equals(st)
+                    && !"IDLE".equalsIgnoreCase(st);
                 return;
             }
             if (BT_POSITION.equals(action)) {
@@ -187,10 +202,15 @@ public final class PopupGuardService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         IntentFilter filter = new IntentFilter();
         StockMedia.addActions(filter);
         filter.addAction(BT_POSITION);
         filter.addAction(CustomKeyGuard.ACTION_CUSTOM_SHORTCUT);
+        filter.addAction(CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT);
+        filter.addAction("com.hkmc.phone.widgetupdate");
+        filter.addAction("com.hkmc.carplay.call.widgetupdate");
+        filter.addAction("com.hkmc.bluelink.call.widgetupdate");
         filter.addAction(PROJECTION_STATUS);
         registerReceiver(receiver, filter);
         MediaKeys.initRadioPopupGuard(this);

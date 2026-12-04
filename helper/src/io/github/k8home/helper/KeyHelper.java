@@ -1035,6 +1035,25 @@ public final class KeyHelper {
             }
         }
         if (bestItems == null || bestItems.length() == 0) return "";
+        // 라디오 검색곡 테이블이 따로 있으면 함께 첨부해 멜론/지니 좌측 "라디오 검색" 카테고리에 표시한다.
+        JSONArray radioItems = null;
+        if (!bestTable.contains("RadioSearch")) {
+            String[] radioTables = "melon".equals(source)
+                ? new String[] {
+                    firstUser == 1 ? "FirstUserRadioSearchMelonSong" : "SecondUserRadioSearchMelonSong",
+                    secondUser == 1 ? "FirstUserRadioSearchMelonSong" : "SecondUserRadioSearchMelonSong"
+                }
+                : new String[] {
+                    firstUser == 1 ? "FirstUserRadioSearchGenieSong" : "SecondUserRadioSearchGenieSong",
+                    secondUser == 1 ? "FirstUserRadioSearchGenieSong" : "SecondUserRadioSearchGenieSong"
+                };
+            for (int r = 0; r < radioTables.length; r++) {
+                if (tables.contains(radioTables[r])) {
+                    JSONArray tmp = readSongTable(db, radioTables[r], true);
+                    if (tmp != null && tmp.length() > 0) { radioItems = tmp; break; }
+                }
+            }
+        }
         try {
             JSONObject root = new JSONObject();
             root.put("ok", true);
@@ -1042,6 +1061,7 @@ public final class KeyHelper {
             root.put("layer", "helper-db");
             root.put("cur", bestCur);
             root.put("items", bestItems);
+            if (radioItems != null && radioItems.length() > 0) root.put("radioItems", radioItems);
             return root.toString();
         } catch (Exception e) {
             log("streamlist json " + bestTable + ": " + e);
@@ -1051,9 +1071,8 @@ public final class KeyHelper {
 
     private static JSONArray readSongTable(SQLiteDatabase db, String table, boolean radioTable) {
         String sql = radioTable
-            ? ("SELECT song_name, artist_name, album_name, id FROM " + table + " ORDER BY id ASC LIMIT " + STREAM_LIST_MAX_ITEMS)
-            : ("SELECT song_name, artist_name, album_name, duration, song_index FROM " + table
-                + " ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS);
+            ? ("SELECT * FROM " + table + " ORDER BY id ASC LIMIT " + STREAM_LIST_MAX_ITEMS)
+            : ("SELECT * FROM " + table + " ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS);
         Cursor c = null;
         try {
             c = db.rawQuery(sql, null);
@@ -1075,7 +1094,7 @@ public final class KeyHelper {
         Cursor c = null;
         try {
             c = db.rawQuery(
-                "SELECT song_name, artist_name, album_name, duration, song_index FROM " + table
+                "SELECT * FROM " + table
                     + " WHERE streaming_service=? ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS,
                 new String[] { serviceKey });
             return cursorToSongArray(c, false);
@@ -1092,6 +1111,9 @@ public final class KeyHelper {
         int iName = c.getColumnIndex("song_name");
         int iArtist = c.getColumnIndex("artist_name");
         int iAlbum = c.getColumnIndex("album_name");
+        int iAlbumId = c.getColumnIndex("album_id");
+        int iSongId = c.getColumnIndex("song_id");
+        int iFav = c.getColumnIndex("favorite");
         int iDur = radioTable ? -1 : c.getColumnIndex("duration");
         int iSongIdx = radioTable ? -1 : c.getColumnIndex("song_index");
         int approxBytes = 64;
@@ -1101,15 +1123,21 @@ public final class KeyHelper {
             if (title.isEmpty()) continue;
             String artist = iArtist >= 0 ? safeTrim(c.getString(iArtist), 100) : "";
             String album = iAlbum >= 0 ? safeTrim(c.getString(iAlbum), 100) : "";
+            String albumId = iAlbumId >= 0 ? safeTrim(c.getString(iAlbumId), 48) : "";
+            String songId = iSongId >= 0 ? safeTrim(c.getString(iSongId), 48) : "";
+            int fav = (iFav >= 0 && !c.isNull(iFav)) ? c.getInt(iFav) : 0;
             long dur = (iDur >= 0 && !c.isNull(iDur)) ? c.getLong(iDur) : 0L;
             if (dur > 0 && dur < 3600) dur *= 1000L;   // 초 단위 저장 대응
             int sidx = (iSongIdx >= 0 && !c.isNull(iSongIdx)) ? c.getInt(iSongIdx) : seq;
-            approxBytes += 48 + (title.length() + artist.length() + album.length()) * 3;
+            approxBytes += 64 + (title.length() + artist.length() + album.length()) * 3;
             if (approxBytes > PLAYLIST_MAX_BYTES - 2048) break;
             JSONObject obj = new JSONObject();
             obj.put("t", title);
             obj.put("a", artist);
             if (!album.isEmpty()) obj.put("al", album);
+            if (!albumId.isEmpty()) obj.put("aid", albumId);
+            if (!songId.isEmpty()) obj.put("sid", songId);
+            if (fav > 0) obj.put("fav", 1);
             if (dur > 0) obj.put("d", dur);
             obj.put("i", sidx);
             arr.put(obj);

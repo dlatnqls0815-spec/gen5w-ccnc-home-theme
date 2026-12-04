@@ -15,7 +15,9 @@ final class ThemePrefs {
     private static final String NAVI_SKIN = "stock-navi-ccnc-buttons";
     private static final String STOCK_WRITE = "stock-settings-write";
     private static final String SOUND_WRITE = "stock-sound-write";
+    private static final String QUICK_WRITE = "stock-quick-write";
     private static final String CUSTOM_KEY_HOME = "custom-key-home";
+    private static final String MEDIA_KEY_HUB = "media-key-hub";
     private static final String NAV_BAR_ALWAYS = "nav-bar-always";
 
     private static final String LYRICS = "lyrics-enabled";
@@ -87,6 +89,15 @@ final class ThemePrefs {
         of(context).edit().putBoolean(SOUND_WRITE, value).commit();
     }
 
+    /** 퀵 컨트롤(밝기·내비 음량·화면 끄기·음성 메모·후석 취침)을 5W 순정 API로 직접 제어하는지. 기본 켜짐. */
+    static boolean quickWrite(Context context) {
+        return of(context).getBoolean(QUICK_WRITE, true);
+    }
+
+    static void setQuickWrite(Context context, boolean value) {
+        of(context).edit().putBoolean(QUICK_WRITE, value).commit();
+    }
+
     static void setStockWrite(Context context, boolean value) {
         of(context).edit().putBoolean(STOCK_WRITE, value).commit();
     }
@@ -98,6 +109,15 @@ final class ThemePrefs {
 
     static void setCustomKeyHome(Context context, boolean value) {
         of(context).edit().putBoolean(CUSTOM_KEY_HOME, value).commit();
+    }
+
+    /** 차량 MEDIA 버튼으로 짧게 ccNC 미디어 허브 / 길게 순정 5W MediaGate 탈출구 사용 여부. 기본 켜짐. */
+    static boolean mediaKeyHub(Context context) {
+        return of(context).getBoolean(MEDIA_KEY_HUB, true);
+    }
+
+    static void setMediaKeyHub(Context context, boolean value) {
+        of(context).edit().putBoolean(MEDIA_KEY_HUB, value).commit();
     }
 
     /**

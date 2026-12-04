@@ -1083,12 +1083,12 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .bb-media-box.media-off .bb-off-icon { display: block; }
 .bb-media-box.media-off .bb-media-thumb { background: #292d2e; }
 
-/* Top Quick Control Drawer Overlay (Systemoverview_quickcontrol_2.gif) */
+/* Top Quick Control Drawer Overlay (1:1 ccNC 1280x480 ratio + K8 5W native controls) */
 .qc-drawer {
   position: absolute; z-index: 30; top: 0; right: 0; bottom: 0; left: 0;
-  background: rgba(8, 10, 14, 0.96);
+  background: #222325;
   display: flex; flex-direction: column; justify-content: space-between;
-  padding: 1.5% 3%;
+  padding: 0 29px;
   transition: transform .25s ease, opacity .25s ease;
 }
 .qc-drawer[hidden] { display: none !important; }
@@ -1111,39 +1111,151 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 }
 .qc-top-bar {
   display: flex; align-items: center; justify-content: space-between;
+  height: 61px; flex-shrink: 0;
+}
+.qc-top-left {
+  display: flex; align-items: center; min-width: 0;
+}
+.qc-top-left strong {
+  margin-left: 12px; font-weight: 400; letter-spacing: -0.02em;
+  font-size: 23px; /*c30*/ font-size: clamp(20px, 1.8vw, 32px);
+  color: #e2e6ea; cursor: pointer;
 }
 .qc-icon-btn {
-  width: 40px; height: 40px; border-radius: 50%;
+  width: 38px; height: 38px; border-radius: 6px;
   display: inline-flex; align-items: center; justify-content: center;
-  color: #dbe4ef; background: rgba(255,255,255,.07);
+  color: #e2e6ea; background: transparent; flex-shrink: 0;
 }
-.qc-icon-btn:hover { background: rgba(255,255,255,.16); }
+#qc-close-top { width: 30px; margin-left: 1px; }
+#qc-settings-btn { margin-right: 4px; }
+.qc-icon-btn:hover, .qc-icon-btn:active { background: rgba(255,255,255,.12); }
+.qc-icon-btn .ico { width: 24px; height: 24px; stroke-width: 2; }
 .qc-grid {
-  flex: 1; margin: 12px 0;
-  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px;
+  flex: 1; min-height: 0; margin: 0;
+  display: flex; align-items: stretch;
 }
-.qc-col { display: flex; flex-direction: column; gap: 12px; }
+.qc-col {
+  flex: 1; min-width: 0; height: 100%;
+  display: flex; flex-direction: column;
+}
+.qc-col + .qc-col { margin-left: 27px; }
+.qc-col > * + * { margin-top: 26px; }
+.qc-spacer { flex: 0 0 auto; height: calc(25% - 19.5px); min-height: 0; pointer-events: none; box-sizing: border-box; }
 .qc-tile {
-  flex: 1; border-radius: 8px;
-  background: #23201e; border: 1px solid rgba(255,255,255,.12);
-  padding: 14px 18px; display: flex; align-items: center; justify-content: space-between;
-  text-align: left; font-size: 14px; font-size: 15.36px; /*c30*/ font-size: clamp(14px, 1.2vw, 20px); color: #ece6e0;
+  flex: 0 0 auto; height: calc(50% - 13px); min-height: 0; border-radius: 2px;
+  background: #33373a; border: 1px solid rgba(255,255,255,.13);
+  padding: 20px 21px; display: flex; align-items: center; justify-content: space-between;
+  text-align: left; font-size: 20px; /*c30*/ font-size: clamp(18px, 1.58vw, 28px);
+  color: #e6eaee; font-weight: 400; letter-spacing: -0.02em; box-sizing: border-box;
 }
-.qc-tile.slim { flex: 0.48; }
+.qc-tile strong { font-weight: 400; color: #e6eaee; }
+.qc-tile.slim { height: calc(25% - 19.5px); padding: 0 21px; }
+.qc-tile[aria-pressed="true"] {
+  background: #1e3d3b; border-color: #2fb89e; color: #fff;
+}
+.qc-tile[aria-pressed="true"] .qc-tile-ico,
+.qc-tile[aria-pressed="true"] .ico { color: #5ce0c8; }
+.qc-tile small { display: block; font-size: 0.74em; color: #9199a3; margin-top: 3px; font-weight: 400; }
+.qc-tile-ico { width: 30px; height: 26px; color: #e2e6ea; flex-shrink: 0; display: block; }
+/* Tall interactive cards (화면 밝기, 내비 음성/효과음, 음성 메모) */
+.qc-card {
+  flex-direction: column; align-items: stretch; justify-content: space-between;
+  padding: 22px 21px 19px;
+}
+.qc-card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 24px;
+}
+.qc-val {
+  font-size: 0.85em; color: #a8b0b8; font-weight: 400;
+  opacity: 0; transition: opacity .14s ease;
+}
+.qc-card.is-dragging .qc-val { opacity: 1; color: #eef2f6; }
+.qc-bar-row {
+  display: flex; align-items: stretch;
+  height: 60px; margin-top: 0;
+}
+.qc-sub-btn {
+  width: 93px; flex-shrink: 0; margin-right: 14px;
+  border-radius: 2px; background: #474b4e;
+  border: 1px solid rgba(255,255,255,.06);
+  color: #e4e8ec; font-size: 20px; /*c30*/ font-size: clamp(18px, 1.58vw, 28px);
+  font-weight: 400; display: flex; align-items: center; justify-content: center;
+  touch-action: none;
+}
+.qc-sub-btn:active { background: #555a5e; }
+.qc-sub-btn[aria-pressed="true"] {
+  background: #23544e; border-color: #2fb89e; color: #fff;
+}
+.qc-sub-btn.qc-mute-btn[aria-pressed="true"] {
+  background: #3d4144; border-color: rgba(255,255,255,.22); color: #9aa2aa;
+}
+.qc-sub-ico { width: 34px; height: 32px; display: block; color: currentColor; }
+.qc-mute-slash { display: none; }
+.qc-mute-btn[aria-pressed="true"] .qc-mute-slash,
+.qc-bar-wrap.is-muted .qc-mute-slash { display: inline; }
+.qc-mute-btn[aria-pressed="true"] .qc-wave,
+.qc-bar-wrap.is-muted .qc-wave { display: none; }
+.qc-bar-wrap {
+  position: relative; flex: 1; min-width: 0; overflow: hidden;
+  border-radius: 2px; background: #505559;
+  border: 0;
+  cursor: pointer; touch-action: none;
+}
+.qc-bar-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 50%;
+  background: #929699; pointer-events: none;
+}
+.qc-bar-wrap.is-muted .qc-bar-fill { width: 0% !important; background: #596069; }
+.qc-bar-ico {
+  position: absolute; left: 21px; top: 50%; margin-top: -13px;
+  width: 26px; height: 26px; color: #f2f5f8; pointer-events: none; z-index: 2;
+}
+.qc-bar-wrap.is-muted .qc-bar-ico { color: #959da5; }
+/* Voice memo card */
+.qc-memo-rec {
+  width: 93px; flex-shrink: 0; margin-right: 14px;
+  border-radius: 2px; background: #474b4e;
+  border: 1px solid rgba(255,255,255,.06);
+  display: flex; align-items: center; justify-content: center;
+  touch-action: none;
+}
+.qc-memo-rec:active { background: #555a5e; }
+.qc-rec-dot {
+  display: block; width: 22px; height: 22px; border-radius: 50%;
+  background: #c6352e;
+}
+.qc-memo-rec[aria-pressed="true"] {
+  background: #482829; border-color: #d94a44;
+}
+.qc-memo-rec[aria-pressed="true"] .qc-rec-dot {
+  width: 18px; height: 18px; border-radius: 3px; background: #eb4d46;
+}
+.qc-memo-open {
+  flex: 1; min-width: 0; padding: 0 8px;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  color: #8f9499; font-size: 18px; /*c30*/ font-size: clamp(16px, 1.42vw, 25px);
+  line-height: 1.36; font-weight: 400; letter-spacing: -0.02em; background: transparent; border-radius: 2px;
+}
+.qc-memo-open span { max-width: 11em; word-break: keep-all; }
+.qc-memo-open:active { background: rgba(255,255,255,.06); }
+.qc-card.is-recording .qc-memo-open { color: #eef3f9; font-weight: 500; }
+.qc-card.is-busy .qc-memo-rec { opacity: .55; }
+.qc-card.is-busy .qc-memo-open { color: #cfd8e3; }
+.legacy .qc-tile { text-align: left; }
+.legacy .qc-tile > svg, .legacy .qc-icon-btn > svg, .legacy .qc-sub-btn > svg { margin: 0; }
 /* D-settings_theme_*.png: reorder by the ≡ handle only, fixed map row dimmed, chevrons on link rows. */
 .sl-grip { display: block; width: 36px; height: 22px; width: 26.88px; /*c30*/ width: clamp(24px, 2.1vw, 40px); fill: none; stroke: #c9ccd0; stroke-width: 2; stroke-linecap: round; pointer-events: none; }
 [data-split-up], [data-split-dn] { display: none !important; }
 .sl-check-row.is-fixed .check-box, .sl-check-row.is-fixed .sl-check-left { opacity: .45; }
 .sl-chevron { font-size: 1.5em; line-height: 1; color: #9aa1a9; }
 [data-standby-options] { font-size: 1.45em; color: #9aa1a9; }
-/* E-gf_motion_quickcontrol.gif: the last column leaves empty space under its short tile. */
-.qc-col:last-child::after { content: ""; flex: 0.52; }
-.qc-tile[aria-pressed="true"] {
-  background: rgba(43, 183, 155, 0.25); border-color: #53d7c0; color: #fff;
-}
-.qc-tile small { display: block; font-size: 0.78em; color: #9c948d; margin-top: 3px; }
 .qc-bottom-handle {
-  align-self: center; padding: 8px 40px;
+  align-self: center; height: 61px; padding: 0 48px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.qc-bottom-handle .qc-handle-bar {
+  width: 118px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.30);
 }
 
 /* SVG Glyph helper */
@@ -1216,7 +1328,6 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .legacy .screenlayout-stage > .sl-nav, .legacy .bb-nav-keys { width: 24.4%; }
 .legacy .screenlayout-stage > .sl-main, .legacy .bb-center { width: 50.8%; }
 .legacy .screenlayout-stage > .sl-preview, .legacy .bb-media-box { width: 24.8%; }
-.legacy .qc-grid > * { width: 32%; padding-right: 1%; }
 .legacy .sl-main, #theme-settings-detail { overflow: auto; }
 .legacy .hcard, .legacy .set-card, .legacy .app-tile { border-radius: 4px; box-shadow: none; }
 .legacy .standby-view, .legacy .standby-clock, .legacy .standby-date { text-shadow: none; }
@@ -1292,7 +1403,6 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .sl-preview-caption { color: #bdcbd8; font-size: 13px; margin: 6px 0; }
 .legacy .sl-preview > img { margin-right: auto; margin-left: auto; }
 .settings-grid.mode-6x1 { overflow-x: auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.qc-col > button + button { margin-top: 5px; }
 #theme-settings-detail { padding: 6px 0 14px; box-sizing: border-box; }
 .sound-panel { padding: 16px 20px; margin: 12px 0; max-width: 680px; border: 1px solid #395568; border-radius: 10px; background: #162634; }
 .sound-panel output { color: #b6d9f1; font-size: 20px; }
@@ -1348,18 +1458,19 @@ button.detail-settings-row[data-driver][aria-pressed=true]:after { content: '✓
 .detail-settings-art svg { width: 48%; height: auto; max-width: 140px; color: #8caac1; }
 .detail-settings-main input { max-width: 16em; min-width: 4em; width: 58%; color: #eef3f9; background: #20262e; border: 1px solid #667986; border-radius: 4px; padding: 10px; font: inherit; }
 .detail-settings-main .theme-control { background: #2a2d32; border-color: #424852; }
-.qc-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 12px 0 0; }
+.qc-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 0; }
 .qc-edit-list { display: flex; flex: 1; min-height: 0; overflow: auto; }
-.qc-edit-list .qc-col { flex: 1; min-width: 0; padding: 0 6px; gap: 0; }
-.qc-edit-row { flex: 1; min-height: 58px; border: 1px solid #4b4846; border-radius: 8px; background: #23201e; padding: 6px 12px; display: flex; align-items: center; font-size: 16px; font-size: 16px; /*c30*/ font-size: clamp(16px, 1.2vw, 20px); }
-.qc-edit-row.slim { flex: .48; }
-.qc-edit-row + .qc-edit-row { margin-top: 10px; }
+.qc-edit-list .qc-col { flex: 1; min-width: 0; height: auto; padding: 0; }
+.qc-edit-list .qc-col + .qc-col { margin-left: 27px; }
+.qc-edit-row { flex: 0 0 auto; min-height: 58px; border: 1px solid rgba(255,255,255,.13); border-radius: 2px; background: #33373a; padding: 4px 16px; display: flex; align-items: center; color: #e6eaee; font-size: 18px; /*c30*/ font-size: clamp(16px, 1.42vw, 24px); box-sizing: border-box; }
+.qc-edit-row.slim { flex: 0 0 auto; }
+.qc-edit-row + .qc-edit-row { margin-top: 14px; }
 .qc-edit-row label { flex: 1; min-width: 0; min-height: 44px; align-self: stretch; display: flex; align-items: center; cursor: pointer; }
-.qc-edit-row input { width: 20px; height: 20px; margin-right: 8px; flex-shrink: 0; accent-color: #55bba9; }
-.qc-edit-row button { width: 36px; height: 44px; color: #cbd3dd; }
+.qc-edit-row input { width: 22px; height: 22px; margin-right: 12px; flex-shrink: 0; accent-color: #2fb89e; }
+.qc-edit-row button { width: 36px; height: 42px; color: #d4dce4; }
 .qc-edit-row button[disabled] { opacity: .35; }
-.qc-edit-actions { display: flex; margin: 12px 6px 0; }
-.qc-edit-actions [data-qc-edit=save], .detail-settings-actions [data-local=profile-confirm] { background: #2a655e; }
+.qc-edit-actions { display: flex; flex-shrink: 0; margin: 12px 0 0; }
+.qc-edit-actions [data-qc-edit=save], .detail-settings-actions [data-local=profile-confirm] { background: #22665c; color: #fff; }
 .qc-tile, [data-widget-handle] { touch-action: none; }
 [data-widget-handle] { cursor: move; color: #a0afbb; min-width: 30px; min-height: 34px; }
 @media(max-width: 760px) {
@@ -1875,9 +1986,11 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .legacy .phone-device-pane > * + * { margin-top: 14px; }
 .legacy .bb-icon-tabs > * + * { margin-left: 8px; }
 .legacy .fuel-notice > * + * { margin-left: 16px; }
-.legacy .qc-col > * + * { margin-top: 12px; }
 .legacy button { text-align: center; }
 .legacy button > svg { display: inline-block; vertical-align: middle; margin-left: auto; margin-right: auto; }
+.legacy .qc-tile { text-align: left; }
+.legacy .qc-tile > svg, .legacy .qc-icon-btn > svg, .legacy .qc-sub-btn > svg { margin: 0; display: block; }
+.legacy .qc-edit-list .qc-col > * + * { margin-top: 14px; }
 .legacy .bb-key > svg, .legacy .bb-tab-btn > svg { display: block; }
 #detail-heading-text, #driver-name { white-space: nowrap; }
 .legacy .top-title-wrap, .legacy .profile-btn { flex-shrink: 0; }
@@ -2633,6 +2746,126 @@ button.detail-settings-row.switch-row .stock-row-note {
 .bottom-bar button { margin: 0; }
 /* 왼쪽 메뉴는 위쪽 margin -0.52vw 로 올려 둔 만큼 아래 여백도 더해야 하단바 위(417)에서 끝난다. */
 .shell.under-bar .stock-settings-layout .sl-nav { margin-bottom: 69.33px; margin-bottom: 5.4158vw; }
+
+/* 0.5.0-test124: 하단바 1번 고정(미디어 허브) 구분선 & 편집기 잠금 슬롯 (Chrome 30 안전: .bb-center 외곽 불변) */
+.bb-tab-sep { display: inline-block; width: 1px; height: 58%; background: rgba(255,255,255,.18); -webkit-flex: 0 0 1px; flex: 0 0 1px; -webkit-align-self: center; align-self: center; pointer-events: none; }
+.mbe-slot.locked { border-color: rgba(47, 174, 156, .42); background: #182322; opacity: .88; cursor: default; }
+.mbe-slot.locked .mbe-num { background: #1e8a79; color: #ffffff; font-weight: 700; }
+.mbe-slot.locked .mbe-lock { position: absolute; right: 14px; top: 14px; font-size: 17px; color: #53d7c0; font-weight: 600; }
+
+/* 0.5.0-test124: ccNC 미디어 허브(첫 화면) + 현재 재생 중 소스 2칸 확장 카드 (1920x720 캔버스, Chrome 30 안전) */
+.cc-hub-card { position: absolute; top: 104px; width: 282px; height: 448px; padding: 0; border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: pointer; }
+.cc-hub-card:active .cc-hub-art { opacity: .82; }
+.cc-hub-card.dim { opacity: .48; }
+.cc-hub-art { position: absolute; left: 0; top: 0; width: 282px; height: 282px; border-radius: 10px; overflow: hidden; background: #14171c; border: 1px solid rgba(255,255,255,.08); }
+.cc-hub-art svg, .cc-hub-art img { display: block; width: 100%; height: 100%; }
+.cc-hub-name { position: absolute; left: 4px; top: 302px; width: 274px; font-size: 30px; line-height: 38px; font-weight: 500; color: #f2f4f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.cc-hub-sub1 { position: absolute; left: 4px; top: 350px; width: 274px; font-size: 22px; line-height: 30px; color: #8c929a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.cc-hub-sub2 { position: absolute; left: 4px; top: 384px; width: 274px; font-size: 20px; line-height: 28px; color: #697079; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+/* 재생 중 소스 2칸 확장 카드 (282*2 + 32 = 596px) */
+.cc-hub-np { position: absolute; top: 104px; width: 596px; height: 448px; border-radius: 12px; background: #16181c; border: 1px solid rgba(47, 174, 156, .52); overflow: hidden; cursor: pointer; }
+.cc-hub-np-tri { position: absolute; left: 0; top: 0; width: 0; height: 0; border-top: 28px solid #2fae9c; border-right: 28px solid transparent; pointer-events: none; z-index: 3; }
+.cc-hub-np-art { position: absolute; left: 22px; top: 22px; width: 244px; height: 244px; border-radius: 8px; overflow: hidden; background: #1a1c20; }
+.cc-hub-np-art img, .cc-hub-np-art svg { display: block; width: 100%; height: 100%; }
+.cc-hub-np-badge { position: absolute; left: 288px; top: 28px; width: 286px; height: 34px; line-height: 34px; text-align: left; }
+.cc-hub-np-src { display: inline-block; vertical-align: middle; font-size: 26px; font-weight: 600; color: #2fae9c; max-width: 175px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-hub-np-state { display: inline-block; vertical-align: middle; margin-left: 10px; padding: 0 10px; height: 26px; line-height: 26px; border-radius: 13px; background: rgba(47, 174, 156, .20); color: #53d7c0; font-size: 16px; font-weight: 600; }
+.cc-hub-np-badge .eq-bars { position: absolute; right: 0; top: 8px; }
+.cc-hub-np-badge .eq-bars i { height: 100%; background: #2fae9c; -webkit-transform-origin: 50% 100%; transform-origin: 50% 100%; -webkit-animation: eq-bounce .9s ease-in-out infinite alternate; animation: eq-bounce .9s ease-in-out infinite alternate; }
+.cc-hub-np-badge .eq-bars i:nth-child(2) { -webkit-animation-duration: .7s; animation-duration: .7s; -webkit-animation-delay: -.4s; animation-delay: -.4s; }
+.cc-hub-np-badge .eq-bars i:nth-child(3) { -webkit-animation-duration: 1.1s; animation-duration: 1.1s; -webkit-animation-delay: -.7s; animation-delay: -.7s; }
+.cc-hub-np-badge .eq-bars i:nth-child(4) { -webkit-animation-duration: .8s; animation-duration: .8s; -webkit-animation-delay: -.2s; animation-delay: -.2s; }
+.cc-hub-np-badge .eq-bars.paused i { -webkit-animation: none; animation: none; -webkit-transform: scaleY(.45); transform: scaleY(.45); opacity: .7; }
+.cc-hub-np-title { position: absolute; left: 288px; top: 84px; width: 286px; font-size: 36px; line-height: 46px; font-weight: 600; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.cc-hub-np-sub { position: absolute; left: 288px; top: 142px; width: 286px; font-size: 24px; line-height: 32px; color: #c4cad2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.cc-hub-np-album { position: absolute; left: 288px; top: 184px; width: 286px; font-size: 20px; line-height: 28px; color: #7e858f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.cc-hub-np-open { position: absolute; right: 24px; top: 234px; font-size: 21px; color: #2fae9c; font-weight: 500; pointer-events: none; }
+.cc-hub-np-bar { position: absolute; left: 22px; right: 22px; top: 292px; height: 4px; background: #33373d; border-radius: 2px; overflow: hidden; }
+.cc-hub-np-bar span { position: absolute; left: 0; top: 0; bottom: 0; background: #d0662e; }
+.cc-hub-np-ctrl { position: absolute; top: 324px; width: 108px; height: 96px; border: 0; border-radius: 14px; background: rgba(255,255,255,.06); color: #f0f2f4; padding: 0; cursor: pointer; }
+.cc-hub-np-ctrl:active { background: rgba(47, 174, 156, .28); }
+.cc-hub-np-ctrl svg { display: block; width: 38px; height: 48px; margin: 24px auto 0; }
+.cc-hub-np-time { position: absolute; right: 24px; top: 356px; font-size: 22px; color: #9ea4ac; text-align: right; white-space: nowrap; pointer-events: none; }
+/* 미디어 허브 페이지 인디케이터(.pager-bars 와 완전히 분리해 bar_guard BOTTOM 측정에 영향 없음) */
+.hub-pager-bars { position: absolute; left: 0; right: 0; top: 578px; height: 24px; text-align: center; font-size: 0; line-height: 24px; }
+.hub-pager-dot { display: inline-block; vertical-align: middle; width: 36px; height: 5px; margin: 0 6px; padding: 0; border: 0; border-radius: 3px; background: #454747; cursor: pointer; }
+.hub-pager-dot.on { background: #bdbdbd; }
+.hub-page-arrow { position: absolute; top: 280px; width: 34px; height: 84px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #dce1e7; font-size: 32px; line-height: 84px; text-align: center; padding: 0; cursor: pointer; z-index: 4; }
+.hub-page-arrow:active { background: rgba(47, 174, 156, .3); }
+
+/* 0.5.0-test124: USB 오디오 & 멜론/지니 순정 ccNC 3단 레이아웃(첨부 3번 사진 + 기존 우측 .cc-k-art 비율/위치/색상 100% 유지) */
+.cc-u-cats { position: absolute; left: 19px; top: 104px; width: 290px; height: 510px; border-right: 1px solid rgba(255,255,255,.10); overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+.cc-u-cat { position: relative; display: block; width: 100%; height: 78px; padding: 0 18px 0 36px; border: 0; background: none; color: #9ea4ac; font-size: 33px; line-height: 78px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cc-u-cat:active { background: rgba(255,255,255,.06); }
+.cc-u-cat.on { color: #2fae9c; font-weight: 500; }
+/* .ccnc-canvas button { display:block; padding:0 } 이 이기지 않게 캔버스 안 새 단추는 한 단계 더 구체적으로 */
+.ccnc-canvas .cc-u-cat { text-align: left; padding: 0 18px 0 36px; }
+.ccnc-canvas .cc-u-back, .ccnc-canvas .cc-u-playall { padding: 0 18px; }
+.ccnc-canvas .hub-pager-dot { display: inline-block; padding: 0; }
+.cc-u-cat-tri { position: absolute; left: 0; top: 18px; width: 16px; height: 42px; overflow: hidden; pointer-events: none; }
+.cc-u-cat-tri:before { content: ""; position: absolute; left: -12px; top: 6px; width: 22px; height: 30px; background: #2fae9c; -webkit-transform: skewX(-38deg); transform: skewX(-38deg); }
+.cc-u-app-btn { position: absolute; left: 24px; top: 552px; width: 262px; height: 54px; border: 1px solid rgba(255,255,255,.16); border-radius: 8px; background: rgba(255,255,255,.06); color: #dce1e7; font-size: 22px; line-height: 52px; text-align: center; padding: 0; cursor: pointer; }
+.cc-u-app-btn:active { background: rgba(47, 174, 156, .28); border-color: #2fae9c; }
+.cc-u-mid-head { position: absolute; left: 326px; top: 104px; width: 1126px; height: 64px; border-bottom: 1px solid rgba(255,255,255,.12); background: #0b0d10; z-index: 2; }
+.cc-u-back { position: absolute; left: 8px; top: 8px; height: 48px; padding: 0 18px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #f0f2f4; font-size: 24px; line-height: 48px; cursor: pointer; }
+.cc-u-back:active { background: rgba(47, 174, 156, .28); }
+.cc-u-crumb { position: absolute; left: 132px; right: 200px; top: 0; height: 64px; line-height: 64px; font-size: 26px; color: #2fae9c; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.cc-u-playall { position: absolute; right: 12px; top: 10px; height: 44px; padding: 0 18px; border: 1px solid rgba(47,174,156,.5); border-radius: 8px; background: rgba(47,174,156,.16); color: #53d7c0; font-size: 21px; line-height: 42px; cursor: pointer; }
+.cc-u-list { position: absolute; left: 326px; top: 104px; width: 1126px; height: 510px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+.cc-u-list.has-head { top: 168px; height: 446px; }
+.cc-u-list::-webkit-scrollbar { width: 6px; }
+.cc-u-list::-webkit-scrollbar-track { background: transparent; }
+.cc-u-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 3px; }
+.cc-u-row { position: relative; display: block; width: 100%; height: 98px; padding: 0; border: 0; border-bottom: 1px solid rgba(255,255,255,.08); background: none; text-align: left; cursor: pointer; }
+.cc-u-row:active { background: rgba(255,255,255,.07); }
+.cc-u-row.cur { background: rgba(47, 174, 156, .12); }
+.cc-u-row.seeking { background: rgba(47, 174, 156, .22); }
+.cc-u-thumb { position: absolute; left: 18px; top: 13px; width: 72px; height: 72px; border-radius: 6px; overflow: hidden; background: #1d2025; border: 1px solid rgba(255,255,255,.08); text-align: center; }
+.cc-u-thumb svg { display: block; width: 38px; height: 38px; margin: 16px auto 0; color: #7e858f; }
+.cc-u-thumb img { position: absolute; left: 0; top: 0; width: 72px; height: 72px; display: block; }
+.cc-u-title { position: absolute; left: 114px; right: 108px; top: 16px; font-size: 30px; line-height: 36px; color: #f2f4f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.cc-u-row.cur .cc-u-title { color: #2fae9c; font-weight: 600; }
+.cc-u-sub { position: absolute; left: 114px; right: 108px; top: 56px; font-size: 21px; line-height: 28px; color: #8c939d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.cc-u-row.cur .cc-u-sub { color: #7ecbc0; }
+.cc-u-row .eq-bars { position: absolute; right: 32px; top: 38px; }
+.cc-u-row .eq-bars i { height: 100%; background: #2fae9c; -webkit-transform-origin: 50% 100%; transform-origin: 50% 100%; -webkit-animation: eq-bounce .9s ease-in-out infinite alternate; animation: eq-bounce .9s ease-in-out infinite alternate; }
+.cc-u-row .eq-bars i:nth-child(2) { -webkit-animation-duration: .7s; animation-duration: .7s; -webkit-animation-delay: -.4s; animation-delay: -.4s; }
+.cc-u-row .eq-bars i:nth-child(3) { -webkit-animation-duration: 1.1s; animation-duration: 1.1s; -webkit-animation-delay: -.7s; animation-delay: -.7s; }
+.cc-u-row .eq-bars i:nth-child(4) { -webkit-animation-duration: .8s; animation-duration: .8s; -webkit-animation-delay: -.2s; animation-delay: -.2s; }
+.cc-u-row .eq-bars.paused i { -webkit-animation: none; animation: none; -webkit-transform: scaleY(.45); transform: scaleY(.45); opacity: .7; }
+.cc-u-chev { position: absolute; right: 34px; top: 30px; font-size: 32px; line-height: 36px; color: #7e858f; }
+.cc-u-cur-title { position: absolute; left: 1490px; top: 114px; width: 356px; font-size: 25px; line-height: 32px; color: #f2f4f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.cc-u-cur-sub { position: absolute; left: 1490px; top: 148px; width: 356px; font-size: 19px; line-height: 26px; color: #8c939d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.cc-u-ref { position: absolute; right: 16px; top: 10px; width: 44px; height: 44px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: rgba(255,255,255,.06); color: #cfd5dc; padding: 0; cursor: pointer; z-index: 3; }
+.cc-u-ref svg { display: block; width: 22px; height: 22px; margin: 10px auto 0; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.cc-u-prog { left: 1503px; top: 179px; width: 327px; height: 3px; background: #3d3d3d; pointer-events: none; }
+.cc-u-prog span { position: absolute; left: 0; top: 0; height: 3px; background: #d0662e; }
+.cc-u-empty { padding: 150px 40px 0; text-align: center; font-size: 26px; line-height: 1.55; color: #8e96a0; white-space: pre-line; }
+.ccnc-canvas .cc-u-empty-btn { display: inline-block; margin: 26px auto 0; padding: 0 30px; height: 54px; line-height: 52px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 10px; background: rgba(255, 255, 255, .08); color: #e8ecf0; font-size: 23px; cursor: pointer; }
+.cc-u-tag { position: absolute; right: 26px; top: 36px; font-size: 19px; color: #2fae9c; font-weight: 500; }
+.cc-u-cnt { margin-left: 10px; font-size: 20px; color: #8c939d; }
+
+/* 0.5.0-test124: USB 팝업 시트 ①~⑪ 확장(시크바 터치 히트박스, 우측 열, 숨김 확인 팝업) */
+.cc-s-order { position: absolute; left: 1106px; top: 162px; width: 170px; height: 34px; line-height: 34px; font-size: 24px; color: #b9b9bd; text-align: right; white-space: nowrap; }
+.cc-s-order svg { display: inline-block; vertical-align: middle; width: 20px; height: 22px; margin: -3px 6px 0 0; }
+.cc-s-rbtn { position: absolute; left: 1184px; width: 96px; height: 74px; border: 0; background: none; padding: 0; color: #9ea4ac; cursor: pointer; }
+.cc-s-rbtn:active { background: rgba(255,255,255,.08); border-radius: 12px; }
+.cc-s-rbtn.on { color: #2fae9c; }
+.cc-s-rbtn svg { display: block; width: 40px; height: 40px; margin: 17px auto 0; }
+.cc-s-like { position: absolute; left: 654px; top: 446px; width: 96px; height: 96px; border: 0; background: none; padding: 0; color: #6c727a; cursor: pointer; }
+.cc-s-like.on { color: #2fae9c; }
+.cc-s-like svg { display: block; width: 42px; height: 42px; margin: 27px auto 0; }
+.cc-s-seek-hit { position: absolute; left: 175px; top: 568px; width: 1085px; height: 48px; z-index: 4; cursor: pointer; }
+.cc-s-knob { position: absolute; top: -8px; width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; background: #f2f4f7; }
+.cc-d-art.clickable { cursor: pointer; }
+.cc-d-art.clickable:active { opacity: .82; }
+.cc-s-confirm-bg { position: absolute; left: 16px; top: 62px; width: 1888px; height: 658px; background: rgba(0,0,0,.72); z-index: 20; border-radius: 18px 18px 0 0; }
+.cc-s-confirm-box { position: absolute; left: 560px; top: 210px; width: 800px; height: 280px; border-radius: 16px; background: #1d2024; border: 1px solid rgba(255,255,255,.16); z-index: 21; text-align: center; }
+.cc-s-confirm-t { position: absolute; left: 40px; right: 40px; top: 44px; font-size: 32px; font-weight: 600; color: #f4f6f8; }
+.cc-s-confirm-d { position: absolute; left: 40px; right: 40px; top: 100px; font-size: 23px; line-height: 34px; color: #a8afb7; }
+.cc-s-confirm-btn { position: absolute; bottom: 28px; width: 220px; height: 68px; border-radius: 12px; font-size: 26px; font-weight: 600; cursor: pointer; }
+.cc-s-confirm-cancel { left: 160px; border: 1px solid rgba(255,255,255,.2); background: #2a2e34; color: #e8ecf0; }
+.cc-s-confirm-ok { right: 160px; border: 0; background: #c94c4c; color: #ffffff; }
 </style>
 </head>
 <body>
@@ -2706,7 +2939,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           <span>흐림 · 대기질 <b class="standby-air">보통</b></span>
         </div>
       </div>
-      <div class="standby-media" data-open="media">
+      <div class="standby-media" data-open="mediahub">
         <div class="standby-media-tag">미디어</div>
         <div class="standby-media-title" id="standby-track">Synthetic Sympathy</div>
         <div class="standby-media-sub" id="standby-artist">Who-ya Extended · 스마트폰 추천 · 무손실</div>
@@ -2752,14 +2985,14 @@ button.detail-settings-row.switch-row .stock-row-note {
 
       <!-- 2. Media Card -->
       <article class="hcard hcard-media chamfer-br" data-card="media">
-        <div class="hcard-art" data-open="media">
+        <div class="hcard-art" data-open="mediahub">
           <span class="art-badge" id="home-media-badge">미디어</span>
           <canvas id="home-media-canvas" aria-hidden="true"></canvas>
           <div class="k8-shimmer" id="home-media-skel" hidden></div>
           <div class="media-card-progress"><i id="home-media-prog"></i></div>
         </div>
         <div class="hcard-caption">
-          <button type="button" class="hcard-caption-main" data-open="media">
+          <button type="button" class="hcard-caption-main" data-open="mediahub">
             <strong id="home-media-title">Synthetic Sympathy</strong>
             <span id="home-media-sub">Who-ya Extended · 스마트폰 추천 · 무손실</span>
           </button>
@@ -3082,53 +3315,96 @@ button.detail-settings-row.switch-row .stock-row-note {
   <div class="cc-sheet" id="cc-sheet" aria-label="재생 상세"><div class="ccnc-canvas" id="cc-sheet-canvas"></div></div>
   <div class="mbe-overlay" id="media-bar-editor" aria-label="하단 미디어 바로가기 편집" hidden><div class="ccnc-canvas" id="media-bar-editor-canvas"></div></div>
 
-  <!-- Top Quick Control Overlay Drawer (Systemoverview_quickcontrol_2.gif) -->
+  <!-- Top Quick Control Overlay Drawer (ccNC 7-tile layout) -->
   <section class="qc-drawer" id="qc-drawer" aria-label="퀵 컨트롤" hidden>
     <div class="qc-top-bar">
-      <button type="button" class="qc-icon-btn" id="qc-close-top" aria-label="퀵 컨트롤 닫기">
-        <svg class="ico" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
-      </button>
-      <strong id="qc-heading" style="font-size: 16px; /*c30*/ font-size:clamp(15px,1.25vw,21px);color:#cfd8e3"></strong>
+      <div class="qc-top-left">
+        <button type="button" class="qc-icon-btn" id="qc-close-top" aria-label="퀵 컨트롤 닫기">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg>
+        </button>
+        <strong id="qc-heading">퀵 컨트롤</strong>
+      </div>
       <button type="button" class="qc-icon-btn" id="qc-settings-btn" aria-label="퀵 컨트롤 편집">
-        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 3-.5 2.5-2 .9-2.3-1L3 7.7l1.2 2.2v2.2L3 14.3l2.2 2.3 2.3-1 2 .9.5 2.5h3.7l.5-2.5 2-.9 2.3 1 2.2-2.3-1.2-2.2V9.9l1.2-2.2-2.2-2.3-2.3 1-2-.9-.5-2.5z" transform="translate(0 1)"/></svg>
+        <svg class="ico" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.2 2h3.6l.6 2.6a7.7 7.7 0 0 1 2 .8l2.2-1.4 2.5 2.5-1.4 2.2c.3.6.6 1.3.8 2L23 11.3v3.4l-2.6.6a7.7 7.7 0 0 1-.8 2l1.4 2.2-2.5 2.5-2.2-1.4a7.7 7.7 0 0 1-2 .8L13.8 24h-3.6l-.6-2.6a7.7 7.7 0 0 1-2-.8l-2.2 1.4-2.5-2.5 1.4-2.2a7.7 7.7 0 0 1-.8-2L1 14.7v-3.4l2.6-.6a7.7 7.7 0 0 1 .8-2L3 6.5 5.5 4l2.2 1.4a7.7 7.7 0 0 1 2-.8L10.2 2zM12 8.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6z" transform="translate(0 -1)"/></svg>
       </button>
     </div>
     <div class="qc-grid" id="qc-grid">
       <div class="qc-col">
-        <button type="button" class="qc-tile slim" data-qc="displayOff" aria-pressed="false">
-          <div><strong>대기 화면</strong><small>시계·사진 표시 전환</small></div>
-          <svg class="ico" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <button type="button" class="qc-tile slim" data-qc="displayOff">
+          <strong>화면 끄기</strong>
+          <svg class="qc-tile-ico" viewBox="0 0 26 26"><path fill="currentColor" d="M2 3h19L2 22V3z"/><path fill="currentColor" opacity=".42" d="M24 5v18H6L24 5z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2 24L24 2"/></svg>
         </button>
-        <button type="button" class="qc-tile slim" data-qc="quietMode" aria-pressed="false">
-          <div><strong>미디어 음소거</strong><small>미디어 음량만 조절</small></div>
-          <svg class="ico" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></svg>
+        <button type="button" class="qc-tile slim" data-qc="splitScreen" aria-pressed="false">
+          <strong>화면 분할</strong>
+          <svg class="qc-tile-ico" viewBox="0 0 28 24"><rect x="3" y="4" width="22" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="17" y="4" width="8" height="16" fill="currentColor"/></svg>
         </button>
-        <button type="button" class="qc-tile" data-qc="voiceMemo">
-          <div><strong>음성 메모</strong><small>주행 중 음성 녹음</small></div>
-          <svg class="ico" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
-        </button>
+        <div class="qc-tile qc-card" data-qc="brightness">
+          <div class="qc-card-head">
+            <strong>화면 밝기</strong>
+            <span class="qc-val" id="qc-bright-val">50</span>
+          </div>
+          <div class="qc-bar-row">
+            <button type="button" class="qc-sub-btn" id="qc-bright-auto" aria-pressed="true" aria-label="자동 밝기 전환">Auto</button>
+            <div class="qc-bar-wrap" id="qc-bright-bar" role="slider" aria-label="화면 밝기 조절" aria-valuemin="10" aria-valuemax="100" aria-valuenow="50">
+              <div class="qc-bar-fill" id="qc-bright-fill" style="width:50%"></div>
+              <svg class="qc-bar-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7"/></svg>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="qc-col">
-        <button type="button" class="qc-tile" data-qc="soundSettings">
-          <div><strong>사운드 설정</strong><small>미디어 음량</small></div>
-          <svg class="ico" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
-        </button>
-        <button type="button" class="qc-tile" data-qc="screenLayout">
-          <div><strong>화면 구성 설정</strong><small>분할 화면 · 클러스터 테마 · 대기 화면</small></div>
-          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M14 4v14"/></svg>
-        </button>
+        <div class="qc-tile qc-card" data-qc="naviVoice">
+          <div class="qc-card-head">
+            <strong>내비게이션 안내 음성</strong>
+            <span class="qc-val" id="qc-nvoice-val">16</span>
+          </div>
+          <div class="qc-bar-row">
+            <button type="button" class="qc-sub-btn qc-mute-btn" id="qc-nvoice-mute" aria-pressed="false" aria-label="내비게이션 안내 음성 음소거">
+              <svg class="qc-sub-ico" viewBox="0 0 28 24"><path fill="currentColor" d="M10.5 4.2c-3.8 0-6.5 2.7-6.5 6.4 0 2 .8 3.8 2.2 5l-.4 3.4h6.8l.4-2.2c1.2-.2 2.1-.6 2.5-1.3.3-.6.1-1.3.4-1.8.4-.3.9-.6.9-1.1 0-.5-.7-1.1-1-1.7.1-3.8-1.9-6.7-5.3-6.7z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M18.5 9.2a3.8 3.8 0 0 1 0 5.4M21 7.2a6.6 6.6 0 0 1 0 9.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 20L24 4"/></svg>
+            </button>
+            <div class="qc-bar-wrap" id="qc-nvoice-bar" role="slider" aria-label="내비게이션 안내 음성 음량" aria-valuemin="0" aria-valuemax="45" aria-valuenow="16">
+              <div class="qc-bar-fill" id="qc-nvoice-fill" style="width:36%"></div>
+              <svg class="qc-bar-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M4 9.2h4.2L13 5.2v13.6l-4.8-4H4z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 9a4.2 4.2 0 0 1 0 6M18.6 6.8a7.2 7.2 0 0 1 0 10.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.8 9.2l5 5.6M20.8 9.2l-5 5.6"/></svg>
+            </div>
+          </div>
+        </div>
+        <div class="qc-tile qc-card" data-qc="naviEffect">
+          <div class="qc-card-head">
+            <strong>내비게이션 안내 효과음</strong>
+            <span class="qc-val" id="qc-neffect-val">14</span>
+          </div>
+          <div class="qc-bar-row">
+            <button type="button" class="qc-sub-btn qc-mute-btn" id="qc-neffect-mute" aria-pressed="false" aria-label="내비게이션 안내 효과음 음소거">
+              <svg class="qc-sub-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3a1.5 1.5 0 0 0-1.5 1.5v.4A5.5 5.5 0 0 0 6.5 10v4.3L5 16.5v1h14v-1l-1.5-2.2V10a5.5 5.5 0 0 0-4-5.1v-.4A1.5 1.5 0 0 0 12 3zm-2 15.5a2 2 0 0 0 4 0z"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 20L20 4"/></svg>
+            </button>
+            <div class="qc-bar-wrap" id="qc-neffect-bar" role="slider" aria-label="내비게이션 안내 효과음 음량" aria-valuemin="0" aria-valuemax="45" aria-valuenow="14">
+              <div class="qc-bar-fill" id="qc-neffect-fill" style="width:31%"></div>
+              <svg class="qc-bar-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M4 9.2h4.2L13 5.2v13.6l-4.8-4H4z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 9a4.2 4.2 0 0 1 0 6M18.6 6.8a7.2 7.2 0 0 1 0 10.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.8 9.2l5 5.6M20.8 9.2l-5 5.6"/></svg>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="qc-col">
-        <button type="button" class="qc-tile" data-qc="connectivity" aria-pressed="false">
-          <div><strong>기기 연결</strong><small id="qc-device-status">블루투스 상태 대기</small></div>
-          <svg class="ico" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
-        </button>
-        <button type="button" class="qc-tile slim" data-qc="driverSwitch">
-          <div><strong>프로필 전환</strong><small id="qc-driver-label">현재: 운전자 1</small></div>
-          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 14.5-4 16 0"/></svg>
+        <div class="qc-tile qc-card" data-qc="voiceMemo">
+          <div class="qc-card-head">
+            <strong>음성 메모</strong>
+          </div>
+          <div class="qc-bar-row">
+            <button type="button" class="qc-memo-rec" id="qc-memo-rec-btn" aria-pressed="false" aria-label="음성 메모 녹음 시작 또는 중지">
+              <span class="qc-rec-dot"></span>
+            </button>
+            <button type="button" class="qc-memo-open" id="qc-memo-open">
+              <span id="qc-memo-status">음성 메모 녹음 대기 중입니다.</span>
+            </button>
+          </div>
+        </div>
+        <button type="button" class="qc-tile slim" data-qc="rearSleep" aria-pressed="false">
+          <strong>후석 취침 모드</strong>
+          <svg class="qc-tile-ico" viewBox="2 2 24 20"><path fill="currentColor" d="M21 15.2a7.2 7.2 0 0 1-9.2-9.2 8 8 0 1 0 9.2 9.2z"/><path fill="currentColor" d="M16.4 3.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM21.4 7.8l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></svg>
         </button>
       </div>
     </div>
+    <div id="qc-hidden-pool" hidden></div>
     <div class="qc-editor" id="qc-editor" hidden></div>
     <button type="button" class="qc-bottom-handle" id="qc-close-bottom" aria-label="위로 밀어 닫기">
       <span class="qc-handle-bar"></span>
@@ -3168,7 +3444,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     // Media state
     playing: true,
     mediaSource: 'bt',     // 'nature' | 'bt' | 'fm' | 'am' | 'usb' | 'melon' | 'genie'
-    mediaShortcuts: ['bt', 'fm', 'am', 'usb', 'nature'],   // 하단 중앙 5칸 기본값(꾹 눌러 편집)
+    mediaShortcuts: ['bt', 'fm', 'am', 'usb'],   // 하단 1번은 미디어 고정, 2~5번 4칸 기본값(꾹 눌러 편집)
     radioBand: 'fm',       // ccNC 라디오 화면 대역: 'fm' | 'am'
     mediaView: 'list',     // 'list' (Media_btmusic_3) | 'single' (Media_btmusic_4) | 'full' (Media_btmusic_5)
     mediaTab: 'playlist',  // 'playlist' | 'library'
@@ -3216,7 +3492,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       { id: 'hev', label: '하이브리드', color: '#555', action: 'hybrid' },
       { id: 'connect', label: 'Kia Connect', color: '#766652', action: 'connect' },
       { id: 'hmgapi', label: 'HMG API', color: '#5c5b6e', action: 'configure' },
-      { id: 'media', label: '미디어', color: '#5b5a70', action: 'media' },
+      { id: 'media', label: '미디어', color: '#5b5a70', action: 'mediahub' },
       { id: 'alerts', label: '알림', color: '#53686d', action: 'alerts' },
       { id: 'mods', label: '모드', color: '#6e5e4d', action: 'screenlayout' }
     ],
@@ -3261,14 +3537,29 @@ button.detail-settings-row.switch-row .stock-row-note {
   var searchRecent = [];
   var profileMode = 'detail';
   /* Switches that the native side owns: boot auto start and the bar over the stock navigation. */
-  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true };
+  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, quickWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true, mediaKeyHub:true };
   var profileSelected = 0;
   var editingProfileName = false;
   var standbyClockOptions = false;
-  var qcDefaults = ['displayOff','quietMode','voiceMemo','soundSettings','screenLayout','connectivity','driverSwitch'];
+  var qcDefaults = [
+    'displayOff', 'splitScreen', 'brightness',
+    'naviVoice', 'naviEffect',
+    'voiceMemo', 'rearSleep'
+  ];
+  var qcDefaultHidden = [];
   var qcOrder = qcDefaults.slice();
   var qcHidden = [];
   var qcDraft = null;
+  var qcState = {
+    quickWrite: true, soundWrite: true,
+    brightAvailable: true, brightAuto: true, brightLevel: 50, brightMin: 10, brightDay: true,
+    audioAvailable: true,
+    naviVoice: 16, naviVoiceMin: 0, naviVoiceMax: 45, naviAppMuted: false, naviVoiceMuted: false,
+    naviEffect: 14, naviEffectMin: 0, naviEffectMax: 45, naviEffectMuted: false,
+    voiceRecording: false, voiceBusy: false, rearSleep: false, displayOff: false
+  };
+  var qcLock = { bright: 0, brightAuto: 0, nvoice: 0, neffect: 0 };
+  var qcLastVoice = 16, qcLastEffect = 14;
   var soundSection = 'premium';
   var controls = { volume: null, maxVolume: 0, brightness: 75, bluetooth: null };
   var trackKnown = false;
@@ -3622,7 +3913,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       standbyMode: state.standbyMode, settingsGrid6x1: state.settingsGrid6x1, clock24: state.clock24,
       standbyClock:state.standbyClock, warmth:state.warmth,
       splitOpen: state.splitOpen, driverIndex: state.driverIndex,
-      driverNames: state.drivers.slice(0, 2), qcOrder:qcOrder, qcHidden:qcHidden, searchRecent:searchRecent,
+      driverNames: state.drivers.slice(0, 2), qcVersion: 2, qcOrder:qcOrder, qcHidden:qcHidden, searchRecent:searchRecent,
       homeCards: state.homeCards,
       homeThirdTile: state.homeThirdTile,
       mediaShortcuts: state.mediaShortcuts,
@@ -3683,10 +3974,21 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (Array.isArray(data.driverNames)) data.driverNames.slice(0,2).forEach(function (name, i) {
         if (typeof name === 'string' && name.trim()) state.drivers[i] = name.trim().slice(0,20);
       });
-      if (Array.isArray(data.qcOrder) && data.qcOrder.slice().sort().join(',') === qcDefaults.slice().sort().join(',')) {
-        qcOrder = data.qcOrder.slice();
+      if (data.qcVersion === 2 && Array.isArray(data.qcOrder)) {
+        var mergedQc = [];
+        for (var qi = 0; qi < data.qcOrder.length; qi++) {
+          var qid = data.qcOrder[qi];
+          if (qcDefaults.indexOf(qid) >= 0 && mergedQc.indexOf(qid) < 0) mergedQc.push(qid);
+        }
+        for (var qj = 0; qj < qcDefaults.length; qj++) {
+          if (mergedQc.indexOf(qcDefaults[qj]) < 0) mergedQc.push(qcDefaults[qj]);
+        }
+        qcOrder = mergedQc;
+        if (Array.isArray(data.qcHidden)) {
+          var restoredHidden = qcDefaults.filter(function (id) { return data.qcHidden.indexOf(id) >= 0; });
+          if (restoredHidden.length < qcDefaults.length) qcHidden = restoredHidden;
+        }
       }
-      if (Array.isArray(data.qcHidden)) qcHidden = qcDefaults.filter(function (id) { return data.qcHidden.indexOf(id) >= 0; });
       if (Array.isArray(data.homeCards) && data.homeCards.slice().sort().join(',') === 'map,media,phone') {
         state.homeCards = data.homeCards.slice();
       }
@@ -3695,14 +3997,19 @@ button.detail-settings-row.switch-row .stock-row-note {
           if (state.appTiles[ht].id === data.homeThirdTile) { state.homeThirdTile = data.homeThirdTile; break; }
         }
       }
-      if (Array.isArray(data.mediaShortcuts) && data.mediaShortcuts.length === 5) {
+      if (Array.isArray(data.mediaShortcuts) && (data.mediaShortcuts.length === 4 || data.mediaShortcuts.length === 5)) {
         var validBar = ['bt', 'fm', 'am', 'usb', 'nature', 'melon', 'genie', 'youtube'];
+        var defBar = ['bt', 'fm', 'am', 'usb'];
         var cleanBar = [];
         for (var mb = 0; mb < data.mediaShortcuts.length; mb++) {
           var mid = data.mediaShortcuts[mb];
           if (typeof mid === 'string' && validBar.indexOf(mid) >= 0 && cleanBar.indexOf(mid) < 0) cleanBar.push(mid);
+          if (cleanBar.length === 4) break;
         }
-        if (cleanBar.length === 5) state.mediaShortcuts = cleanBar;
+        for (var mp = 0; mp < defBar.length && cleanBar.length < 4; mp++) {
+          if (cleanBar.indexOf(defBar[mp]) < 0) cleanBar.push(defBar[mp]);
+        }
+        if (cleanBar.length === 4) state.mediaShortcuts = cleanBar;
       }
       var order = function (items, saved, getId) {
         if (!Array.isArray(saved)) return items;
@@ -4073,9 +4380,9 @@ button.detail-settings-row.switch-row .stock-row-note {
   function refreshMediaShimmerViews() {
     syncCoverSkel();
     updateHomeMediaText();
-    if (state.page === 'music') renderCcncScreen();
+    if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
     renderSheet();
-    if (isDetailPage(state.page)) renderBottomBar();
+    if (isDetailPage(state.page) || isCcncPage(state.page)) renderBottomBar();
   }
   function syncMetaWaitWindow() {
     if (!livePreview) return;
@@ -4188,7 +4495,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function redrawMediaCover() {
     syncCoverSkel();   // 미디어 화면 표지 칸용(홈 카드는 아래 drawMediaCardCanvas 가 키가 같으면 바로 끝난다)
-    if (state.page === 'music') renderCcncScreen();
+    if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
     renderSheet();
     lastMediaCardKey = '';
     drawMediaCardCanvas();
@@ -5008,7 +5315,7 @@ button.detail-settings-row.switch-row .stock-row-note {
      - 날씨: Kia Connect 오늘 날씨(StockWeather)와 공조 바깥 기온. 예보는 받을 길이 없어 그리지 않는다.
      - 하이브리드: 에너지 흐름·배터리(StockHybrid), 평균 연비(차량 서비스, km/L), 모터 사용 값(단위 확인 전).
        그래프는 설명서처럼 2분 30초마다 한 칸, 최근 40분. 테마가 켜진 동안 받은 값만 그린다. */
-  var CCNC_PAGES = ['radio', 'nature', 'weather', 'hybrid', 'music'];
+  var CCNC_PAGES = ['radio', 'nature', 'weather', 'hybrid', 'music', 'mediahub'];
 
   function isCcncPage(page) { return CCNC_PAGES.indexOf(page) >= 0; }
 
@@ -5498,6 +5805,314 @@ button.detail-settings-row.switch-row .stock-row-note {
     return h;
   }
 
+  /* ===== 0.5.0-test124: ccNC 미디어 허브(첫 화면) + 현재 재생 중 소스 2칸 확장 카드 ===== */
+  var mediaHubPage = 0;
+  var mediaHubAvail = { usb: true, usbVideo: true, bt: true, dmb: true };
+  var HUB_BASE_SOURCES = [
+    { id: 'fm',       name: 'FM',             kind: 'source' },
+    { id: 'am',       name: 'AM',             kind: 'source' },
+    { id: 'dmb',      name: 'DMB',            kind: 'pkg', pkg: 'pkg:com.daudio.av.app.dmb' },
+    { id: 'bt',       name: '블루투스 오디오', kind: 'source' },
+    { id: 'usb',      name: 'USB 음악',       kind: 'source' },
+    { id: 'usbvideo', name: 'USB 비디오',     kind: 'pkg', pkg: 'pkg:com.daudio.av.app.usbvideo' },
+    { id: 'melon',    name: '멜론',           kind: 'source' },
+    { id: 'genie',    name: '지니 뮤직',      kind: 'source' },
+    { id: 'nature',   name: '자연의 소리',    kind: 'source' }
+  ];
+
+  function refreshMediaHubStatus() {
+    if (!inVehicle || !window.K8Host || !window.K8Host.mediaHubStatus) return;
+    var st = parseHostJson(window.K8Host.mediaHubStatus(), null);
+    if (!st || typeof st !== 'object') return;
+    if (typeof st.usb === 'boolean') mediaHubAvail.usb = st.usb;
+    if (typeof st.usbVideo === 'boolean') mediaHubAvail.usbVideo = st.usbVideo;
+    if (typeof st.bt === 'boolean') mediaHubAvail.bt = st.bt;
+    if (typeof st.dmb === 'boolean') mediaHubAvail.dmb = st.dmb;
+  }
+
+  function hubCardArt(id) {
+    var gid = 'hubG_' + id;
+    var bgMap = {
+      fm:       ['#1e231c', '#3c3820', '#121519', '#8a7a3a'],
+      am:       ['#1a222b', '#273847', '#101419', '#4a6b84'],
+      dmb:      ['#151c24', '#1f2e3a', '#0e1217', '#35546a'],
+      bt:       ['#1e211a', '#3a341e', '#111418', '#7d7038'],
+      usb:      ['#152028', '#223644', '#0e1318', '#2f7276'],
+      usbvideo: ['#182028', '#2b323b', '#101418', '#6b4e38'],
+      melon:    ['#14241c', '#1c402c', '#0e1612', '#2f9e5a'],
+      genie:    ['#13212c', '#1b3850', '#0e141b', '#2a8fc2'],
+      nature:   ['#16231b', '#274230', '#0e1511', '#4d8a5e'],
+      carplay:  ['#1c1e2a', '#2b3048', '#10121a', '#4a68b0'],
+      aa:       ['#152424', '#1d3e3a', '#0e1516', '#2fae9c']
+    };
+    var p = bgMap[id] || bgMap.bt;
+    var icon = '';
+    if (id === 'fm' || id === 'am') {
+      icon = '<path d="M96 116l88-26" style="fill:none;stroke:#eef2f6;stroke-width:8;stroke-linecap:round"/>' +
+        '<path d="M84 118h114v76l-18 16H84z" style="fill:none;stroke:#eef2f6;stroke-width:8;stroke-linejoin:round"/>' +
+        '<text x="141" y="176" text-anchor="middle" font-size="38" font-weight="600" fill="#eef2f6">' + (id === 'fm' ? 'FM' : 'AM') + '</text>';
+    } else if (id === 'dmb') {
+      icon = '<path d="M114 96l27 28 27-28" style="fill:none;stroke:#eef2f6;stroke-width:8;stroke-linecap:round;stroke-linejoin:round"/>' +
+        '<path d="M82 124h118v72l-18 16H82z" style="fill:none;stroke:#eef2f6;stroke-width:8;stroke-linejoin:round"/>';
+    } else if (id === 'bt') {
+      icon = '<rect x="102" y="80" width="76" height="122" rx="38" style="fill:none;stroke:#eef2f6;stroke-width:8"/>' +
+        '<path d="M122 118l38 36-20 18v-66l20 18-38 36" style="fill:none;stroke:#eef2f6;stroke-width:7;stroke-linecap:round;stroke-linejoin:round"/>' +
+        '<path d="M192 146v44" style="fill:none;stroke:#eef2f6;stroke-width:7;stroke-linecap:round"/>' +
+        '<path d="M192 146l18 8" style="fill:none;stroke:#eef2f6;stroke-width:7;stroke-linecap:round"/>' +
+        '<circle cx="182" cy="192" r="10" style="fill:#eef2f6"/>';
+    } else if (id === 'usb' || id === 'usbvideo') {
+      icon = '<rect x="114" y="76" width="54" height="34" style="fill:none;stroke:#eef2f6;stroke-width:7;stroke-linejoin:round"/>' +
+        '<path d="M131 89v8M151 89v8" style="fill:none;stroke:#eef2f6;stroke-width:6;stroke-linecap:round"/>' +
+        '<path d="M98 110h86v86l-18 18H98z" style="fill:none;stroke:#eef2f6;stroke-width:8;stroke-linejoin:round"/>' +
+        (id === 'usb'
+          ? '<path d="M148 134v46M148 134l18 8" style="fill:none;stroke:#eef2f6;stroke-width:7;stroke-linecap:round"/><circle cx="137" cy="182" r="11" style="fill:#eef2f6"/>'
+          : '<path d="M128 136l36 24-36 24z" style="fill:none;stroke:#eef2f6;stroke-width:7;stroke-linejoin:round"/>');
+    } else if (id === 'melon') {
+      icon = '<circle cx="128" cy="156" r="46" style="fill:none;stroke:#eef2f6;stroke-width:9"/>' +
+        '<circle cx="128" cy="156" r="18" style="fill:#35c46b"/>' +
+        '<circle cx="182" cy="100" r="17" style="fill:#eef2f6"/>';
+    } else if (id === 'genie') {
+      icon = '<path d="M141 84a58 58 0 1 0 58 58h-58v20h34a36 36 0 1 1-11-48l16-16a58 58 0 0 0-39-14z" style="fill:#eef2f6"/>';
+    } else if (id === 'nature') {
+      icon = '<path d="M196 86c-62 0-106 32-106 78 0 12 3 22 8 30l-14 14 9 9 14-14c9 5 19 8 31 8 44 0 58-46 58-125z" style="fill:none;stroke:#eef2f6;stroke-width:8;stroke-linejoin:round"/>' +
+        '<path d="M108 190c20-28 44-50 68-66" style="fill:none;stroke:#eef2f6;stroke-width:7;stroke-linecap:round"/>';
+    } else {
+      icon = '<rect x="86" y="92" width="110" height="98" rx="18" style="fill:none;stroke:#eef2f6;stroke-width:8"/>' +
+        '<path d="M128 120l34 21-34 21z" style="fill:#eef2f6"/>';
+    }
+    return '<svg viewBox="0 0 282 282"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0" stop-color="' + p[0] + '"/><stop offset=".55" stop-color="' + p[1] + '"/><stop offset="1" stop-color="' + p[2] + '"/></linearGradient></defs>' +
+      '<rect width="282" height="282" fill="url(#' + gid + ')"/>' +
+      '<path d="M0 196L282 26v64L0 260z" fill="' + p[3] + '" opacity=".24"/>' +
+      '<path d="M96 282L282 140v142z" fill="#000" opacity=".28"/>' +
+      icon + '</svg>';
+  }
+
+  function activeHubSource() {
+    var src = state.mediaSource || '';
+    if (!src) return '';
+    if (!/^(fm|am|bt|usb|melon|genie|nature|carplay|aa)$/.test(src)) return '';
+    if (livePreview) {
+      var tr = state.tracks[state.trackIndex] || {};
+      var hasInfo = state.playing || trackKnown || (tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist));
+      if (!hasInfo && src !== 'fm' && src !== 'am' && src !== 'nature') return '';
+    }
+    return src;
+  }
+
+  function hubSourceList() {
+    var list = HUB_BASE_SOURCES.slice();
+    var act = activeHubSource();
+    if (act === 'carplay') list.push({ id: 'carplay', name: 'Apple CarPlay', kind: 'source' });
+    else if (act === 'aa') list.push({ id: 'aa', name: 'Android Auto', kind: 'source' });
+    return list;
+  }
+
+  function hubSourceSubtitle(id) {
+    if (id === 'fm') {
+      if (state.mediaSource === 'fm' && radioLastNow.kHz >= 76000) return (radioLastNow.kHz / 1000).toFixed(1);
+      var frows = radioLists.fm;
+      return frows && frows.length ? (frows[0].kHz / 1000).toFixed(1) : '87.5';
+    }
+    if (id === 'am') {
+      if (state.mediaSource === 'am' && radioLastNow.kHz > 0 && radioLastNow.kHz < 76000) return String(radioLastNow.kHz);
+      var arows = radioLists.am;
+      return arows && arows.length ? String(arows[0].kHz) : '531';
+    }
+    if (id === 'bt') {
+      if (inVehicle && !mediaHubAvail.bt) return '연결된 기기 없음';
+      return phoneData.audio.join(', ') || '';
+    }
+    if (id === 'usb') {
+      if (inVehicle && !mediaHubAvail.usb) return 'USB 연결 없음';
+      return '';
+    }
+    if (id === 'usbvideo') {
+      if (inVehicle && !mediaHubAvail.usbVideo) return 'USB 연결 없음';
+      return '';
+    }
+    if (id === 'melon' || id === 'genie') return '차량 스트리밍';
+    if (id === 'nature') return '사운드 스케이프';
+    return '';
+  }
+
+  function renderCcncMediaHub() {
+    var act = activeHubSource();
+    var all = hubSourceList();
+    var others = [];
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].id !== act) others.push(all[i]);
+    }
+    // 페이지 분할: 재생 중 소스가 있으면 1페이지 [2칸 NP + 4칸], 다음 페이지부터 6칸씩. 없으면 6칸씩.
+    var pages = [];
+    if (act) {
+      pages.push({ np: act, items: others.slice(0, 4) });
+      for (var p = 4; p < others.length; p += 6) {
+        pages.push({ np: '', items: others.slice(p, p + 6) });
+      }
+    } else {
+      for (var q = 0; q < others.length; q += 6) {
+        pages.push({ np: '', items: others.slice(q, q + 6) });
+      }
+    }
+    if (!pages.length) pages.push({ np: '', items: [] });
+    if (mediaHubPage >= pages.length) mediaHubPage = pages.length - 1;
+    if (mediaHubPage < 0) mediaHubPage = 0;
+    var curPage = pages[mediaHubPage];
+    var h = '';
+    var col = 0;
+    if (curPage.np) {
+      var tr = state.tracks[state.trackIndex] || {};
+      var loading = mediaMetaLoading();
+      var known = tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist);
+      var srcName = sourceLabel(act) || act.toUpperCase();
+      if (act === 'usb') srcName = 'USB 음악';
+      var npArt = '';
+      if (act === 'fm' || act === 'am') {
+        var rLogo = radioLastNow.name ? radioLogo(radioLastNow.name) : '';
+        npArt = rLogo ? '<img src="' + rLogo + '" alt="">' : ccRadioArt('Hub');
+      } else if (act === 'nature') {
+        npArt = ccForestArt();
+      } else {
+        npArt = musicArt('Hub');
+      }
+      var npTitle = (act === 'fm' || act === 'am')
+        ? (radioLastNow.kHz ? radioLabel(radioLastNow.kHz) : (known ? tr.title : (act === 'fm' ? 'FM 라디오' : 'AM 라디오')))
+        : (known ? tr.title : (srcName + ' 대기'));
+      var npSub = (act === 'fm' || act === 'am')
+        ? (radioLastNow.name || tr.artist || '라디오 방송')
+        : (tr.artist || (act === 'nature' ? '기아 사운드 스케이프' : '아티스트 정보 없음'));
+      var npAlbum = (act === 'fm' || act === 'am' || act === 'nature') ? '' : (tr.album || (act === 'usb' ? usbState.album : '') || '');
+      var pct = tr.pct > 0 ? Math.round(tr.pct) : 0;
+      var timeText = (tr.cur && tr.cur !== '—' && tr.dur && tr.dur !== '—') ? (tr.cur + ' / ' + tr.dur) : '';
+      var isRadio = act === 'fm' || act === 'am';
+      h += '<div class="ccnc-pos cc-hub-np" style="left:34px" data-hub-open="' + act + '">' +
+        '<span class="cc-hub-np-tri"></span>' +
+        '<span class="cc-hub-np-art">' + npArt + '</span>' +
+        '<div class="cc-hub-np-badge">' +
+          '<span class="cc-hub-np-src">' + escapeText(srcName) + '</span>' +
+          '<span class="cc-hub-np-state">' + (state.playing ? '재생 중' : '일시정지') + '</span>' +
+          '<span class="eq-bars' + (state.playing ? '' : ' paused') + '" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
+        '</div>' +
+        '<div class="cc-hub-np-title">' + (loading ? skelLineHtml('250px') : escapeText(npTitle)) + '</div>' +
+        '<div class="cc-hub-np-sub">' + (loading ? skelLineHtml('190px') : escapeText(npSub)) + '</div>' +
+        (npAlbum ? '<div class="cc-hub-np-album">' + escapeText(npAlbum) + '</div>' : '') +
+        '<span class="cc-hub-np-open">자세히 ›</span>' +
+        '<button type="button" class="cc-hub-np-ctrl" style="left:22px" data-hub-ctrl="prev" aria-label="이전">' + (isRadio ? CC_ICONS.prevCh : CC_ICONS.prev) + '</button>' +
+        '<button type="button" class="cc-hub-np-ctrl" style="left:142px" data-hub-ctrl="toggle" aria-label="' + (state.playing ? '일시정지' : '재생') + '">' + (state.playing ? CC_ICONS.pause : CC_ICONS.play) + '</button>' +
+        '<button type="button" class="cc-hub-np-ctrl" style="left:262px" data-hub-ctrl="next" aria-label="다음">' + (isRadio ? CC_ICONS.nextCh : CC_ICONS.next) + '</button>' +
+      '</div>' +
+      // 진행 막대·시간은 카드 밖 따로 조각: 1초마다 바뀌어도 카드(표지 그림)는 다시 만들지 않는다.
+      '<span class="ccnc-pos cc-hub-np-bar" style="left:56px;right:auto;width:552px;top:396px"><span style="width:' + (isRadio ? 100 : pct) + '%"></span></span>' +
+      '<span class="ccnc-pos cc-hub-np-time" style="left:378px;right:auto;width:228px;top:460px">' + escapeText(timeText) + '</span>';
+      col = 2;
+    }
+    for (var ci = 0; ci < curPage.items.length; ci++) {
+      var item = curPage.items[ci];
+      var left = 34 + col * 314;
+      var dim = inVehicle && ((item.id === 'usb' && !mediaHubAvail.usb) || (item.id === 'usbvideo' && !mediaHubAvail.usbVideo));
+      var sub1 = hubSourceSubtitle(item.id);
+      h += '<button type="button" class="ccnc-pos cc-hub-card' + (dim ? ' dim' : '') + '" style="left:' + left + 'px" data-hub-src="' + item.id + '">' +
+        '<span class="cc-hub-art">' + hubCardArt(item.id) + '</span>' +
+        '<span class="cc-hub-name">' + escapeText(item.name) + '</span>' +
+        (sub1 ? '<span class="cc-hub-sub1">' + escapeText(sub1) + '</span>' : '') +
+      '</button>';
+      col++;
+    }
+    if (pages.length > 1) {
+      h += '<div class="ccnc-pos hub-pager-bars">';
+      for (var pi = 0; pi < pages.length; pi++) {
+        h += '<button type="button" class="hub-pager-dot' + (pi === mediaHubPage ? ' on' : '') + '" data-hub-page="' + pi + '" aria-label="미디어 페이지 ' + (pi + 1) + '"></button>';
+      }
+      h += '</div>';
+      if (mediaHubPage > 0) {
+        h += '<button type="button" class="ccnc-pos hub-page-arrow" style="left:0" data-hub-page="' + (mediaHubPage - 1) + '" aria-label="이전 페이지">‹</button>';
+      }
+      if (mediaHubPage < pages.length - 1) {
+        h += '<button type="button" class="ccnc-pos hub-page-arrow" style="right:0" data-hub-page="' + (mediaHubPage + 1) + '" aria-label="다음 페이지">›</button>';
+      }
+    }
+    return h;
+  }
+
+  function bindCcncMediaHub(canvas) {
+    Array.prototype.forEach.call(canvas.querySelectorAll('[data-hub-ctrl]'), function (b) {
+      if (b.k8Bound) return;
+      b.k8Bound = true;
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var act = b.getAttribute('data-hub-ctrl');
+        if (!allowAction('hub-ctrl-' + act)) return;
+        if (livePreview) {
+          if (host('media-' + act)) {
+            state.playing = act === 'toggle' ? !state.playing : true;
+            updateMusicPlayButtons();
+            if (act === 'prev' || act === 'next') beginTrackSwitchShimmer();
+            renderCcncScreen();
+            renderBottomBar();
+          }
+        } else {
+          if (act === 'toggle') state.playing = !state.playing;
+          else if (act === 'prev') prevTrack();
+          else if (act === 'next') nextTrack();
+          renderCcncScreen();
+          renderBottomBar();
+        }
+      });
+    });
+    Array.prototype.forEach.call(canvas.querySelectorAll('[data-hub-open]'), function (el) {
+      if (el.k8Bound) return;
+      el.k8Bound = true;
+      el.addEventListener('click', function (ev) {
+        if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-hub-ctrl')) return;
+        var id = el.getAttribute('data-hub-open');
+        if (id === 'fm' || id === 'am') { state.radioBand = id; state.radioView = id; scheduleRadioRefresh(); navigateTo('radio'); }
+        else if (id === 'nature') navigateTo('nature');
+        else navigateTo('music');
+      });
+    });
+    Array.prototype.forEach.call(canvas.querySelectorAll('[data-hub-src]'), function (b) {
+      if (b.k8Bound) return;
+      b.k8Bound = true;
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-hub-src');
+        if (id === 'dmb') { host('pkg:com.daudio.av.app.dmb'); return; }
+        if (id === 'usbvideo') { host('pkg:com.daudio.av.app.usbvideo'); return; }
+        selectMediaSourceFromUi(id);
+      });
+    });
+    Array.prototype.forEach.call(canvas.querySelectorAll('[data-hub-page]'), function (b) {
+      if (b.k8Bound) return;
+      b.k8Bound = true;
+      b.addEventListener('click', function () {
+        var p = parseInt(b.getAttribute('data-hub-page'), 10);
+        if (isNaN(p) || p === mediaHubPage) return;
+        mediaHubPage = p;
+        renderCcncScreen();
+      });
+    });
+    if (!canvas.k8HubSwipe) {
+      canvas.k8HubSwipe = true;
+      var sx = 0, sy = 0, tracking = false;
+      canvas.addEventListener('touchstart', function (ev) {
+        if (state.page !== 'mediahub' || !ev.touches || ev.touches.length !== 1) { tracking = false; return; }
+        sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; tracking = true;
+      });
+      canvas.addEventListener('touchend', function (ev) {
+        if (!tracking || state.page !== 'mediahub' || !ev.changedTouches || !ev.changedTouches.length) return;
+        tracking = false;
+        var dx = ev.changedTouches[0].clientX - sx;
+        var dy = ev.changedTouches[0].clientY - sy;
+        if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          var nextP = mediaHubPage + (dx < 0 ? 1 : -1);
+          if (nextP < 0) nextP = 0;
+          mediaHubPage = nextP;
+          renderCcncScreen();
+        }
+      });
+    }
+  }
+
   function ccncAction(what) {
     if (what === 'stock-hev') { host(what); return; }
     var page = state.page;
@@ -5524,6 +6139,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       return;
     }
     if (what === 'pl-refresh') {
+      if (state.mediaSource === 'usb') { usbCatCache = {}; ensureUsbView(true); renderCcncScreen(); }
       if (isPlaylistSource(state.mediaSource)) ensureMusicPlaylist(state.mediaSource, true);
       return;
     }
@@ -5711,18 +6327,46 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   var sheetOpen = false, lastSheetHtml = '';
+  var SHEET_ICO = {
+    shuffle: '<svg viewBox="0 0 40 40"><path d="M5 12h8c6 0 8 16 14 16h7M5 28h8c2.4 0 4-2.4 5.4-5.2M22 16.6c1.3-2.5 2.9-4.6 5-4.6h7" style="fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round"/><path d="M30 7l6 5-6 5zM30 23l6 5-6 5z" style="fill:currentColor"/></svg>',
+    repAll: '<svg viewBox="0 0 40 40"><path d="M6 20v-4c0-3.3 2.7-6 6-6h17M34 20v4c0 3.3-2.7 6-6 6H11" style="fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round"/><path d="M27 5l8 5-8 5zM13 25l-8 5 8 5z" style="fill:currentColor"/></svg>',
+    repOne: '<svg viewBox="0 0 40 40"><path d="M6 20v-4c0-3.3 2.7-6 6-6h17M34 20v4c0 3.3-2.7 6-6 6H11" style="fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round"/><path d="M27 5l8 5-8 5zM13 25l-8 5 8 5z" style="fill:currentColor"/><path d="M18 17.4l2.6-2h1.6v10h-2v-7.6l-1.4 1.1z" style="fill:currentColor"/></svg>',
+    repFolder: '<svg viewBox="0 0 40 40"><path d="M6 20v-4c0-3.3 2.7-6 6-6h17M34 20v4c0 3.3-2.7 6-6 6H11" style="fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round"/><path d="M27 5l8 5-8 5zM13 25l-8 5 8 5z" style="fill:currentColor"/><path d="M14 16h5l1.6 1.8H26v6.8H14z" style="fill:currentColor"/></svg>',
+    hide: '<svg viewBox="0 0 40 40"><path d="M17 8v17.2a4.6 3.4 0 1 1-2.4-3V8zM17 8c4 1.2 7 3 8 5.6-1.8-1-4.6-1.6-8-1.8" style="fill:currentColor"/><path d="M7 32 33 8" style="fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round"/></svg>',
+    note: '<svg viewBox="0 0 24 24"><ellipse cx="9.2" cy="18" rx="4.5" ry="3.3" style="fill:#b9b9bd"/><path d="M12.1 18V3.5h1.8v1c3.8 1.5 5 4.2 4.3 6.8-.7-2-2.2-3.2-4.3-3.8V18h-1.8z" style="fill:#b9b9bd"/></svg>'
+  };
   function musicSheetHtml() {
     var tr = state.tracks[state.trackIndex] || {};
     var loading = mediaMetaLoading();
     var known = tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist);
     var dev = musicDeviceLabel();
     var isStream = state.mediaSource === 'melon' || state.mediaSource === 'genie';
+    var usbLive = state.mediaSource === 'usb';
+    var tw = usbLive ? 'width:960px;' : '';   // 오른쪽 열(셔플·반복·숨김)이 보이면 긴 글자가 닿지 않게
+    var usbHtml = '';
+    if (usbLive) {
+      var order = usbState.total > 0 ? (Math.max(1, usbState.idx) + '/' + usbState.total)
+        : (musicPlaylists.usb.items.length && playlistCurrentIndex('usb') >= 0 ? (playlistCurrentIndex('usb') + 1) + '/' + musicPlaylists.usb.items.length : '');
+      var rp = usbState.repeat;
+      usbHtml =
+        (order ? '<span class="ccnc-pos cc-s-order" style="top:210px">' + SHEET_ICO.note + escapeText(order) + '</span>' : '') +
+        '<button type="button" class="ccnc-pos cc-s-rbtn' + (usbState.shuffle === 1 ? ' on' : '') + '" style="top:236px;height:70px" data-cc="usb-shuffle" aria-label="랜덤 재생 ' + (usbState.shuffle === 1 ? '켜짐' : '꺼짐') + '">' + SHEET_ICO.shuffle + '</button>' +
+        '<button type="button" class="ccnc-pos cc-s-rbtn' + (rp >= 0 ? ' on' : '') + '" style="top:306px;height:70px" data-cc="usb-repeat" aria-label="' + (rp === 2 ? '한 곡 반복' : rp === 1 ? '폴더 반복' : '전체 반복') + '">' + (rp === 2 ? SHEET_ICO.repOne : rp === 1 ? SHEET_ICO.repFolder : SHEET_ICO.repAll) + '</button>' +
+        '<button type="button" class="ccnc-pos cc-s-rbtn" style="top:376px;height:70px" data-cc="usb-hide" aria-label="현재 곡 숨김">' + SHEET_ICO.hide + '</button>' +
+        // 시크 칸 html 은 늘 같게 둔다(손잡이 자리는 renderSheet 가 style 로만): 바뀌면 조각이 갈려 터치가 끊겼다(검수 test124).
+        '<span class="ccnc-pos cc-s-seek-hit" data-usb-seek="1"><span class="cc-s-knob" style="top:14px"></span></span>' +
+        (usbHideConfirm ? '<span class="ccnc-pos cc-s-confirm-bg" data-cc="usb-hide-no"></span>' +
+          '<div class="ccnc-pos cc-s-confirm-box"><div class="cc-s-confirm-t">현재 곡 숨김</div>' +
+          '<div class="cc-s-confirm-d">이 곡을 USB의 /Hidden_ 폴더로 옮겨 숨길까요?</div>' +
+          '<button type="button" class="cc-s-confirm-btn cc-s-confirm-cancel" data-cc="usb-hide-no">취소</button>' +
+          '<button type="button" class="cc-s-confirm-btn cc-s-confirm-ok" data-cc="usb-hide-yes">숨기기</button></div>' : '');
+    }
     return '<span class="ccnc-pos cc-sheet-panel"></span>' +
       ccBack(sourceLabel(state.mediaSource) || '블루투스 오디오') +
       '<span class="ccnc-pos ccnc-txt cc-d-dev">' + escapeText(dev) + '</span>' +
-      '<span class="ccnc-pos ccnc-txt cc-big" style="top:206px">' + (loading ? skelLineHtml('640px') : escapeText(known ? tr.title : '타이틀 정보 없음')) + '</span>' +
-      '<span class="ccnc-pos ccnc-txt cc-d-artist">' + (loading ? skelLineHtml('380px') : escapeText(tr.artist || '아티스트 정보 없음')) + '</span>' +
-      '<span class="ccnc-pos ccnc-txt cc-d-album">' + (loading ? skelLineHtml('280px') : escapeText(tr.album || '앨범 정보 없음')) + '</span>' +
+      '<span class="ccnc-pos ccnc-txt cc-big" style="top:206px;' + tw + '">' + (loading ? skelLineHtml('640px') : escapeText(known ? tr.title : '타이틀 정보 없음')) + '</span>' +
+      '<span class="ccnc-pos ccnc-txt cc-d-artist" style="' + tw + '">' + (loading ? skelLineHtml('380px') : escapeText(tr.artist || '아티스트 정보 없음')) + '</span>' +
+      '<span class="ccnc-pos ccnc-txt cc-d-album" style="' + tw + '">' + (loading ? skelLineHtml('280px') : escapeText(tr.album || (usbLive && usbState.album) || '앨범 정보 없음')) + '</span>' +
       ccButton(175, 446, 'data-cc="prev"', CC_ICONS.prev, '이전') +
       ccButton(338, 446, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
       ccButton(496, 446, 'data-cc="next"', CC_ICONS.next, '다음') +
@@ -5730,7 +6374,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       '<span class="ccnc-pos cc-line"><span style="width:' + (tr.pct > 0 ? Math.round(tr.pct * 10.85) : 0) + 'px"></span></span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:175px">' + escapeText(tr.cur && tr.cur !== '—' ? tr.cur : '') + '</span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:1160px;width:100px;text-align:right">' + escapeText(tr.dur && tr.dur !== '—' ? tr.dur : '') + '</span>' +
-      '<span class="ccnc-pos cc-d-art">' + musicArt('Sheet') + '</span>';
+      '<span class="ccnc-pos cc-d-art' + (usbLive ? ' clickable' : '') + '"' + (usbLive ? ' data-cc="usb-album"' : '') + '>' + musicArt('Sheet') + '</span>' +
+      usbHtml;
   }
   function renderHomePlayButton() {
     document.getElementById('home-play-ico').innerHTML = state.playing
@@ -5753,6 +6398,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (btn.getAttribute('aria-label') === label) return;
       btn.setAttribute('aria-label', label);
       btn.innerHTML = icon;
+      btn.__k8html = '';
     });
     Array.prototype.forEach.call(document.querySelectorAll('#cc-pl-list .eq-bars'), function (eq) {
       eq.className = state.playing ? 'eq-bars' : 'eq-bars paused';
@@ -5766,9 +6412,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     var canvas = document.getElementById('cc-sheet-canvas');
     if (!sheetOpen || !canvas) return;
     var html = musicSheetHtml();
-    if (html === lastSheetHtml) return;
+    if (html === lastSheetHtml) { syncSheetKnob(canvas); return; }
     lastSheetHtml = html;
-    if (!canvas.children.length || !patchCcncChildren(canvas, html)) canvas.innerHTML = html;   // 재생 시간만 바뀌면 그 조각만
+    if (!canvas.children.length || !patchCcncChildren(canvas, html)) setCcncHtml(canvas, html);   // 재생 시간만 바뀌면 그 조각만
+    syncSheetKnob(canvas);
     var sc = (shell.clientWidth || 1920) / 1920;
     canvas.style.webkitTransform = canvas.style.transform = 'scale(' + sc + ')';
     Array.prototype.forEach.call(canvas.querySelectorAll('[data-ccnc-back]'), function (b) {
@@ -5782,6 +6429,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       b.addEventListener('click', function () {
         var what = b.getAttribute('data-cc');
         if (what === 'mlist') { closeSheet(); return; }
+        if (what.indexOf('usb-') === 0) { sheetUsbAction(what); return; }
         if (what === 'open-streaming-app') {
           closeSheet();
           if (state.mediaSource === 'melon' || state.mediaSource === 'genie') host('source-' + state.mediaSource);
@@ -5795,8 +6443,94 @@ button.detail-settings-row.switch-row .stock-row-note {
       });
     });
   }
+  function syncSheetKnob(canvas) {
+    var knob = canvas && canvas.querySelector('.cc-s-knob');
+    if (!knob) return;
+    var tr = state.tracks[state.trackIndex] || {};
+    var left = (tr.pct > 0 ? Math.round(Math.min(100, tr.pct) * 10.85) : 0) + 'px';
+    if (knob.style.left !== left) knob.style.left = left;
+  }
+  function sheetUsbAction(what) {
+    if (state.mediaSource !== 'usb') return;
+    if (what === 'usb-hide') { usbHideConfirm = true; lastSheetHtml = ''; renderSheet(); return; }
+    if (what === 'usb-hide-no') { usbHideConfirm = false; lastSheetHtml = ''; renderSheet(); return; }
+    if (what === 'usb-album') {   // ⑪ 앨범 그림 → 이 곡의 앨범 목록
+      var tr = state.tracks[state.trackIndex] || {};
+      closeSheet();
+      openUsbAlbumView(usbState.albumId > 0 ? String(usbState.albumId) : '', usbState.album || tr.album || '');
+      if (state.page !== 'music') navigateTo('music'); else renderCcncScreen();
+      return;
+    }
+    if (!allowAction('sheet-' + what)) return;
+    if (!inVehicle || !window.K8Host) { showNotice('차량용 APK에서 사용할 수 있습니다.'); usbHideConfirm = false; renderSheet(); return; }
+    if (what === 'usb-hide-yes') {
+      usbHideConfirm = false; lastSheetHtml = '';
+      if (window.K8Host.hideUsbTrack) { window.K8Host.hideUsbTrack(); beginTrackSwitchShimmer(); }
+      renderSheet();
+      setTimeout(function () { requestUsbCat('CURRENT', '', true); }, 1500);
+    } else if (what === 'usb-shuffle' && window.K8Host.toggleUsbShuffle) {
+      window.K8Host.toggleUsbShuffle();
+    } else if (what === 'usb-repeat' && window.K8Host.toggleUsbRepeat) {
+      window.K8Host.toggleUsbRepeat();
+    }
+  }
+  // ⑤ USB 시크바: 누르거나 끌어 위치를 보고, 손을 뗄 때 한 번만 순정에 보낸다(tx=26).
+  (function bindSheetSeek() {
+    var sheetEl = document.getElementById('cc-sheet');
+    if (!sheetEl) return;
+    var dragging = false, lastTouchAt = 0;
+    function hit(t) { return t && t.getAttribute && t.getAttribute('data-usb-seek') ? t : (t && t.parentNode && t.parentNode.getAttribute && t.parentNode.getAttribute('data-usb-seek') ? t.parentNode : null); }
+    function msAt(clientX) {
+      var tr = state.tracks[state.trackIndex] || {};
+      var durMs = parseClockMs(tr.dur);
+      if (!(durMs > 0)) return -1;
+      var sc = (shell.clientWidth || 1920) / 1920;
+      var shellLeft = shell.getBoundingClientRect().left;
+      var x = (clientX - shellLeft) / sc - 175;
+      return Math.round(Math.max(0, Math.min(1, x / 1085)) * durMs);
+    }
+    function preview(ms) {
+      var tr = state.tracks[state.trackIndex];
+      var durMs = tr ? parseClockMs(tr.dur) : 0;
+      if (!tr || !(durMs > 0) || ms < 0) return;
+      tr.pct = 100 * ms / durMs;
+      tr.cur = formatMsShort(ms) === '—' ? '0:00' : formatMsShort(ms);
+      renderSheet();
+    }
+    function commit(ms) {
+      if (ms < 0 || state.mediaSource !== 'usb') return;
+      if (inVehicle && window.K8Host && window.K8Host.seekUsb) window.K8Host.seekUsb(ms);
+      mediaPos = ms; mediaPosAt = Date.now();
+    }
+    sheetEl.addEventListener('touchstart', function (ev) {
+      dragging = false;   // 앞 끌기가 끊겨 남았어도 다른 곳을 누르면 풀린다
+      if (!sheetOpen || !ev.touches || ev.touches.length !== 1 || !hit(ev.target)) return;
+      dragging = true; lastTouchAt = Date.now();
+      preview(msAt(ev.touches[0].clientX));
+    });
+    sheetEl.addEventListener('touchmove', function (ev) {
+      if (!dragging || !ev.touches || !ev.touches.length) return;
+      ev.preventDefault();
+      preview(msAt(ev.touches[0].clientX));
+    });
+    sheetEl.addEventListener('touchend', function (ev) {
+      if (!dragging) return;
+      dragging = false; lastTouchAt = Date.now();
+      var t = ev.changedTouches && ev.changedTouches[0];
+      if (t) { var ms = msAt(t.clientX); preview(ms); commit(ms); }
+    });
+    sheetEl.addEventListener('touchcancel', function () { dragging = false; });
+    sheetEl.addEventListener('click', function (ev) {
+      if (!sheetOpen || !hit(ev.target) || Date.now() - lastTouchAt < 700) return;
+      var ms = msAt(ev.clientX); preview(ms); commit(ms);
+    });
+  })();
+  function parseClockMs(text) {
+    var m = /^(\d+):(\d{2})$/.exec(String(text || ''));
+    return m ? (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) * 1000 : 0;
+  }
   function openSheet() {
-    sheetOpen = true; lastSheetHtml = '';
+    sheetOpen = true; lastSheetHtml = ''; usbHideConfirm = false;
     renderSheet();
     document.getElementById('cc-sheet').className = 'cc-sheet open';
   }
@@ -5893,6 +6627,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   function ensureMusicPlaylist(src, force) {
     if (!isPlaylistSource(src)) return;
     var entry = getPlaylistEntry(src);
+    if (src === 'usb' && inVehicle && window.K8Host && window.K8Host.requestUsbCategory) {
+      var ce = usbCatCache[usbCatKey('CURRENT', '')];
+      if (!force && ce && ((ce.status === 'loading' && Date.now() - ce.at < 3500) || (ce.status === 'ok' && Date.now() - ce.at < 20000))) return;
+      entry.fetchedAt = Date.now();
+      if (!entry.items.length || force) entry.status = 'loading';
+      requestUsbCat('CURRENT', '', force);
+      return;
+    }
     if (!inVehicle) {
       if (state.page === 'music' && state.mediaSource === src) renderCcncScreen();
       return;
@@ -5915,6 +6657,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     entry.curHint = typeof data.cur === 'number' ? data.cur : -1;
     entry.pt = typeof data.pt === 'string' ? data.pt : '';
     entry.lk = typeof data.lk === 'string' ? data.lk : '';
+    entry.radio = Array.isArray(data.radioItems) ? data.radioItems : [];
     entry.fetchedAt = Date.now();
     entry.status = items.length ? 'ok' : (data.status || 'empty');
     if (state.page === 'music' && state.mediaSource === src) {
@@ -6122,6 +6865,427 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   }
 
+  /* ===== 0.5.0-test124: USB 음악·멜론·지니 3단 화면(왼쪽 카테고리 · 가운데 목록 · 오른쪽 기존 표지/조작) =====
+     USB: 순정 HKMC_USBMusic 원격 서비스(tx=115/117/118, 곡 선택 tx=46·전체 재생 tx=47).
+     멜론·지니: 순정 StreamingMusic.db 읽기(KeyHelper.streamlist) 목록을 좋아요·앨범·아티스트·라디오 검색으로 묶는다. */
+  var USB_CATS = [['CURRENT', '재생 목록'], ['FILE', '파일'], ['SONG', '곡'], ['ALBUM', '앨범'], ['ARTIST', '아티스트'], ['FAVORITE_LIST', '좋아요']];
+  var STREAM_CATS = [['CURRENT', '재생 목록'], ['FAV', '좋아요'], ['ALBUM', '앨범'], ['ARTIST', '아티스트'], ['RADIO', '라디오 검색']];
+  var usbState = { album: '', albumId: -1, shuffle: -1, repeat: -1, idx: 0, total: 0, listType: '', listName: '' };
+  var usbView = { cat: 'CURRENT', drill: '', drillName: '' };
+  var streamView = { melon: { cat: 'CURRENT', drill: '', drillName: '' }, genie: { cat: 'CURRENT', drill: '', drillName: '' } };
+  var usbCatCache = {};          // 'CAT|drill' -> { status, items, cur, total, pt, lk, ln, at }
+  var usbPendingAlbum = null;    // 내비 시트 ⑪: { key, name } 앨범 목록이 오면 그 앨범으로 들어간다
+  var lastUsbListKey = '', usbThumbTimer = 0;
+  var usbHideConfirm = false;
+
+  function usbCatKey(cat, drill) { return cat + '|' + (drill || ''); }
+  function usbCatLabel(cat) {
+    for (var i = 0; i < USB_CATS.length; i++) if (USB_CATS[i][0] === cat) return USB_CATS[i][1];
+    for (var j = 0; j < STREAM_CATS.length; j++) if (STREAM_CATS[j][0] === cat) return STREAM_CATS[j][1];
+    return '';
+  }
+  function usbMockPage(cat, drill) {
+    var base = MOCK_PLAYLISTS.usb.map(function (m, i) {
+      return { t: m.t, f: m.f, a: m.a, al: m.al, d: m.d, i: i, k: '/mnt/usb/' + (m.a || 'USB') + '/' + (m.f || m.t) + '.mp3' };
+    });
+    if (cat === 'CURRENT' || cat === 'SONG') return { status: 'ok', items: base, cur: 0, total: base.length, pt: 'MOCK', lk: 'mock' };
+    if (cat === 'FAVORITE_LIST') return { status: 'ok', items: base.slice(1, 3), cur: -1, total: 2, pt: 'MOCK', lk: 'fav' };
+    var field = cat === 'FILE' ? 'a' : cat === 'ALBUM' ? 'al' : 'a';
+    if (!drill) {
+      var groups = [], seen = {};
+      base.forEach(function (m) {
+        var g = m[field] || 'USB';
+        if (!seen[g]) { seen[g] = { g: true, t: g, k: g, cnt: 0, i: groups.length }; groups.push(seen[g]); }
+        seen[g].cnt++;
+      });
+      return { status: 'ok', items: groups, cur: -1, total: groups.length, pt: 'MOCK', lk: '' };
+    }
+    var rows = base.filter(function (m) { return (m[field] || 'USB') === drill; });
+    return { status: 'ok', items: rows, cur: -1, total: rows.length, pt: 'MOCK', lk: drill, ln: drill };
+  }
+  function getUsbCat(cat, drill) {
+    var key = usbCatKey(cat, drill);
+    if (!inVehicle && !usbCatCache[key]) { usbCatCache[key] = usbMockPage(cat, drill); usbCatCache[key].at = Date.now(); }
+    return usbCatCache[key] || null;
+  }
+  function requestUsbCat(cat, drill, force) {
+    var key = usbCatKey(cat, drill);
+    var e = usbCatCache[key];
+    var now = Date.now();
+    if (!inVehicle) { getUsbCat(cat, drill); return; }
+    if (!window.K8Host || !window.K8Host.requestUsbCategory) {
+      if (cat === 'CURRENT') ensureMusicPlaylist('usb', force);
+      return;
+    }
+    if (!force && e && e.status === 'loading' && now - e.at < 4000) return;
+    if (!force && e && e.status === 'ok' && now - e.at < 20000) return;
+    if (!e) usbCatCache[key] = e = { status: 'loading', items: [], cur: -1, total: 0, pt: '', lk: '', ln: '', at: now };
+    else { if (!e.items.length || force) e.status = 'loading'; e.at = now; }
+    window.K8Host.requestUsbCategory(cat, drill || '', !!force);
+  }
+  function ensureUsbView(force) {
+    if (usbView.cat !== 'CURRENT' || usbView.drill) requestUsbCat(usbView.cat, usbView.drill, force);
+    requestUsbCat('CURRENT', '', force);
+  }
+  function setUsbCategory(cat, drill, json) {
+    cat = cat || 'CURRENT';
+    var data = parseHostJson(json, {});
+    var items = Array.isArray(data.items) ? data.items : [];
+    var key = usbCatKey(cat, drill);
+    usbCatCache[key] = {
+      status: items.length ? 'ok' : (data.status || 'empty'), items: items,
+      cur: typeof data.cur === 'number' ? data.cur : -1, total: typeof data.total === 'number' ? data.total : items.length,
+      pt: typeof data.pt === 'string' ? data.pt : '', lk: typeof data.lk === 'string' ? data.lk : '',
+      ln: typeof data.ln === 'string' ? data.ln : '', at: Date.now()
+    };
+    if (cat === 'CURRENT' && !drill) {
+      // 기존 재생 목록(왼쪽 목록·가사 탭·곡 번호)도 같은 값으로 맞춘다.
+      var entry = musicPlaylists.usb;
+      entry.items = items.filter(function (it) { return !it.g; });
+      entry.curHint = usbCatCache[key].cur;
+      entry.pt = usbCatCache[key].pt;
+      entry.lk = usbCatCache[key].lk;
+      entry.fetchedAt = Date.now();
+      entry.status = entry.items.length ? 'ok' : usbCatCache[key].status;
+    }
+    if (usbPendingAlbum && cat === 'ALBUM' && !drill) {
+      var want = usbPendingAlbum;
+      usbPendingAlbum = null;
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (it.g && ((want.key && String(it.k) === want.key) || (want.name && it.t === want.name))) {
+          usbView = { cat: 'ALBUM', drill: String(it.k), drillName: it.t || want.name };
+          requestUsbCat('ALBUM', usbView.drill, false);
+          break;
+        }
+      }
+    }
+    if (state.page === 'music' && state.mediaSource === 'usb') {
+      syncPlaylistAlbumFallback('usb');
+      renderCcncScreen();
+    }
+  }
+  var lastUsbStateKey = '';
+  function setUsbState(album, albumId, shuffle, repeat, idx, total, listType, listName) {
+    // 매 재생 위치 방송마다 같이 오므로 값이 그대로면 아무것도 다시 그리지 않는다(검수 test124 랙).
+    var stKey = [album, albumId, shuffle, repeat, idx, total, listType, listName].join('|');
+    if (stKey === lastUsbStateKey) return;
+    lastUsbStateKey = stKey;
+    var prevList = usbState.listType + '|' + usbState.listName;
+    usbState = {
+      album: album ? String(album) : '', albumId: typeof albumId === 'number' ? albumId : -1,
+      shuffle: typeof shuffle === 'number' ? shuffle : -1, repeat: typeof repeat === 'number' ? repeat : -1,
+      idx: typeof idx === 'number' ? idx : 0, total: typeof total === 'number' ? total : 0,
+      listType: listType ? String(listType) : '', listName: listName ? String(listName) : ''
+    };
+    var tr = state.tracks[state.trackIndex];
+    if (tr && !tr.album && usbState.album && state.mediaSource === 'usb') tr.album = usbState.album;
+    // 순정 재생 목록이 바뀌면(다음 폴더로 넘어감 등) 현재 목록을 바로 다시 읽는다(버그 1).
+    if (prevList !== '|' && prevList !== usbState.listType + '|' + usbState.listName && state.mediaSource === 'usb') {
+      var cur = usbCatCache[usbCatKey('CURRENT', '')];
+      if (!cur || Date.now() - cur.at > 1200) requestUsbCat('CURRENT', '', true);
+    }
+    renderSheet();
+    if (state.page === 'music' && state.mediaSource === 'usb') renderCcncScreen();
+  }
+  function openUsbAlbumView(key, name) {
+    state.mediaSource = 'usb';
+    state.musicTab = 'list';
+    var root = getUsbCat('ALBUM', '');
+    var hit = null;
+    if (root && root.items) {
+      for (var i = 0; i < root.items.length; i++) {
+        var it = root.items[i];
+        if (it.g && ((key && String(it.k) === key) || (name && it.t === name))) { hit = it; break; }
+      }
+    }
+    if (hit) {
+      usbView = { cat: 'ALBUM', drill: String(hit.k), drillName: hit.t || name };
+      requestUsbCat('ALBUM', usbView.drill, false);
+    } else {
+      usbView = { cat: 'ALBUM', drill: '', drillName: '' };
+      usbPendingAlbum = { key: key, name: name };
+      requestUsbCat('ALBUM', '', true);
+      if (!inVehicle) { var mock = getUsbCat('ALBUM', ''); setUsbCategory('ALBUM', '', JSON.stringify(mock)); }
+    }
+    lastUsbListKey = '';
+  }
+  function curTrackNorms() {
+    var tr = state.tracks[state.trackIndex] || {};
+    var known = tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist);
+    return known ? { t: normTrackStr(tr.title), a: normTrackStr(tr.artist) } : null;
+  }
+  function rowIsCurrent(it, norms) {
+    if (!norms || !it || it.g) return false;
+    var t = normTrackStr(it.t), f = it.f ? normTrackStr(it.f) : '';
+    return t === norms.t || (!!f && f === norms.t);
+  }
+  // 지금 보는 목록(USB 카테고리 또는 스트리밍 묶음)
+  function browseView() { return state.mediaSource === 'usb' ? usbView : (streamView[state.mediaSource] || streamView.melon); }
+  function streamPage(src, view) {
+    var entry = getPlaylistEntry(src) || { items: [], status: 'empty' };
+    var all = entry.items || [];
+    var cat = view.cat;
+    if (cat === 'CURRENT') return { status: entry.status, items: all, cur: playlistCurrentIndex(src), total: all.length };
+    if (cat === 'FAV') {
+      var fav = all.filter(function (it) { return it.fav; });
+      return { status: fav.length ? 'ok' : 'none', items: fav, cur: -1, total: fav.length };
+    }
+    if (cat === 'RADIO') {
+      var radio = entry.radio || [];
+      return { status: radio.length ? 'ok' : 'none', items: radio, cur: -1, total: radio.length };
+    }
+    var field = cat === 'ALBUM' ? 'al' : 'a';
+    if (!view.drill) {
+      var groups = [], seen = {};
+      all.forEach(function (it) {
+        var g = it[field] || (cat === 'ALBUM' ? '알 수 없는 앨범' : '알 수 없는 아티스트');
+        if (!seen[g]) { seen[g] = { g: true, t: g, k: g, cnt: 0 }; groups.push(seen[g]); }
+        seen[g].cnt++;
+      });
+      return { status: groups.length ? 'ok' : entry.status, items: groups, cur: -1, total: groups.length };
+    }
+    var rows = all.filter(function (it) {
+      return (it[field] || (cat === 'ALBUM' ? '알 수 없는 앨범' : '알 수 없는 아티스트')) === view.drill;
+    });
+    return { status: rows.length ? 'ok' : 'none', items: rows, cur: -1, total: rows.length };
+  }
+  function browsePage() {
+    var src = state.mediaSource, view = browseView();
+    if (src === 'usb') {
+      var pg = getUsbCat(view.cat, view.drill);
+      if (!pg && view.cat === 'CURRENT' && !view.drill) {
+        var e = getPlaylistEntry('usb');   // 원격 서비스가 없는 옛 경로: 기존 재생 목록
+        if (e && e.items.length) return { status: 'ok', items: e.items, cur: playlistCurrentIndex('usb'), total: e.items.length, pt: e.pt, lk: e.lk };
+      }
+      return pg || { status: 'loading', items: [], cur: -1, total: 0 };
+    }
+    return streamPage(src, view);
+  }
+  var USB_NOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5 20 2.5v12.3a2.8 2.8 0 1 1-1.6-2.5V6.6L10.6 8v9.3A2.8 2.8 0 1 1 9 14.8z" style="fill:currentColor"/></svg>';
+  var USB_FOLDER_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 5.5h7l2 2.2h10v11.8h-19z" style="fill:currentColor"/></svg>';
+  var browserMemoKey = '', browserMemoHtml = '';
+  function renderMusicBrowser(src, dev) {
+    var view = browseView();
+    // 목록(최대 300줄) html 은 내용이 그대로면 다시 만들지 않는다(1초마다 재생 위치만 바뀔 때).
+    var mpg = browsePage();
+    var mEntry = src === 'usb' ? null : getPlaylistEntry(src);
+    var mNorm = curTrackNorms();
+    var memoKey = [src, dev, view.cat, view.drill, view.drillName, mpg.status, (mpg.items || []).length, mpg.at || '', mpg.cur,
+      mEntry ? mEntry.fetchedAt + ':' + (mEntry.radio ? mEntry.radio.length : 0) : '', mNorm ? mNorm.t + '/' + mNorm.a : '',
+      state.playing, plStep ? plStep.source + ':' + plStep.targetIdx : '', src === 'usb' ? playlistCurrentIndex('usb') : ''].join('|');
+    if (memoKey === browserMemoKey) return browserMemoHtml;
+    browserMemoKey = memoKey;
+    browserMemoHtml = buildMusicBrowser(src, dev, view);
+    return browserMemoHtml;
+  }
+  function buildMusicBrowser(src, dev, view) {
+    var cats = src === 'usb' ? USB_CATS : STREAM_CATS;
+    var entry = src === 'usb' ? null : getPlaylistEntry(src);
+    var h = '<div class="ccnc-pos cc-u-cats" id="cc-u-cats">';
+    for (var ci = 0; ci < cats.length; ci++) {
+      if (cats[ci][0] === 'RADIO' && !(entry && entry.radio && entry.radio.length)) continue;
+      var on = view.cat === cats[ci][0];
+      h += '<button type="button" class="cc-u-cat' + (on ? ' on' : '') + '" data-ucat="' + cats[ci][0] + '">' +
+        (on ? '<span class="cc-u-cat-tri"></span>' : '') + escapeText(cats[ci][1]) + '</button>';
+    }
+    h += '</div>';
+    if (src !== 'usb') h += '<button type="button" class="ccnc-pos cc-u-app-btn" data-cc="open-streaming-app">' + escapeText(dev) + ' 앱 열기 ›</button>';
+    var pg = browsePage();
+    var items = pg.items || [];
+    var norms = curTrackNorms();
+    var curIdx = -1;
+    if (view.cat === 'CURRENT' && !view.drill) curIdx = src === 'usb' ? playlistCurrentIndex('usb') : pg.cur;
+    if (curIdx < 0) for (var fi = 0; fi < items.length; fi++) if (rowIsCurrent(items[fi], norms)) { curIdx = fi; break; }
+    if (view.drill) {
+      h += '<div class="ccnc-pos cc-u-mid-head">' +
+        '<button type="button" class="cc-u-back" data-uback="1">‹ 뒤로</button>' +
+        '<span class="cc-u-crumb">' + escapeText(view.drillName || view.drill) +
+          '<span class="cc-u-cnt">' + (pg.total > 0 ? pg.total + '곡' : '') + '</span></span>' +
+        (src === 'usb' && pg.pt && pg.lk && items.length ? '<button type="button" class="cc-u-playall" data-uplayall="1">전체 재생</button>' : '') +
+      '</div>';
+    }
+    var body = '';
+    if (!items.length) {
+      var st = pg.status;
+      var msg = st === 'loading' ? '목록을 불러오는 중…'
+        : st === 'helper_old' ? '도우미 업데이트 후\n목록이 표시됩니다'
+        : st === 'retry' ? '목록을 불러오지 못했습니다'
+        : view.cat === 'FAVORITE_LIST' || view.cat === 'FAV' ? '좋아요 한 곡이 없습니다'
+        : src === 'usb' ? 'USB에서 음악 파일을\n찾지 못했습니다'
+        : '저장된 목록이 없습니다\n순정 앱에서 목록을 먼저 열어 주세요';
+      body = '<div class="cc-u-empty">' + escapeText(msg) +
+        (st !== 'loading' ? '<div><button type="button" class="cc-u-empty-btn" data-cc="pl-refresh">다시 불러오기</button></div>' : '') + '</div>';
+    } else {
+      var seekingIdx = (plStep && plStep.source === src && view.cat === 'CURRENT' && !view.drill) ? plStep.targetIdx : -1;
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var isCur = i === curIdx;
+        var isSeek = i === seekingIdx && !isCur;
+        var sub = it.g ? (it.a || '') + (it.cnt ? (it.a ? ' · ' : '') + it.cnt + '곡' : '')
+          : [it.a || (src === 'usb' ? 'USB 음악' : dev), it.al || ''].filter(Boolean).join(' · ');
+        body += '<button type="button" class="cc-u-row' + (isCur ? ' cur' : '') + (isSeek ? ' seeking' : '') + '" data-uidx="' + i + '">' +
+          '<span class="cc-u-thumb">' + (it.g ? USB_FOLDER_SVG : USB_NOTE_SVG) +
+            (it.art ? '<img alt="" data-art="' + escapeText(it.art) + '">' : '') + '</span>' +
+          '<span class="cc-u-title">' + escapeText(it.t || '') + '</span>' +
+          '<span class="cc-u-sub">' + escapeText(sub) + '</span>' +
+          (it.g ? '<span class="cc-u-chev">›</span>'
+            : isCur ? '<span class="eq-bars' + (state.playing ? '' : ' paused') + '" aria-label="' + (state.playing ? '재생 중' : '일시정지') + '"><i></i><i></i><i></i><i></i></span>'
+            : isSeek ? '<span class="cc-u-tag">이동 중</span>' : '') +
+        '</button>';
+      }
+    }
+    h += '<div class="ccnc-pos cc-u-list' + (view.drill ? ' has-head' : '') + '" id="cc-u-list" data-ucur="' + curIdx + '">' + body + '</div>';
+    return h;
+  }
+  function renderMusicBrowserRight(tr, known, loading) {
+    var pct = tr.pct > 0 ? tr.pct : 0;
+    return '<span class="ccnc-pos cc-u-cur-title">' + (loading ? skelLineHtml('260px') : escapeText(known ? tr.title : '타이틀 정보 없음')) + '</span>' +
+      '<span class="ccnc-pos cc-u-cur-sub">' + (loading ? skelLineHtml('180px') : escapeText(tr.artist || '아티스트 정보 없음')) + '</span>' +
+      '<span class="ccnc-pos cc-u-prog"><span style="width:' + Math.round(pct * 3.27) + 'px"></span></span>' +
+      '<button type="button" class="ccnc-pos cc-k-art" data-cc="mdetail" aria-label="재생 화면">' + musicArt() + '</button>' +
+      ccButton(1508, 522, 'data-cc="prev"', CC_ICONS.prev, '이전') +
+      ccButton(1618, 522, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
+      ccButton(1728, 522, 'data-cc="next"', CC_ICONS.next, '다음');
+  }
+  function loadUsbThumbs() {
+    var list = document.getElementById('cc-u-list');
+    if (!list) return;
+    var top = list.scrollTop, hgt = list.clientHeight || 510;
+    var rows = list.querySelectorAll('.cc-u-row');
+    var first = Math.max(0, Math.floor(top / 98) - 2), last = Math.min(rows.length - 1, Math.ceil((top + hgt) / 98) + 2);
+    for (var i = first; i <= last; i++) {
+      var img = rows[i].querySelector('img[data-art]');
+      if (!img || img.getAttribute('src')) continue;
+      img.onerror = function () { this.style.display = 'none'; };
+      img.src = img.getAttribute('data-art');
+    }
+  }
+  function syncUsbListScroll(prevEl, prevScroll) {
+    var list = document.getElementById('cc-u-list');
+    if (!list) { lastUsbListKey = ''; return; }
+    var view = browseView();
+    var cur = parseInt(list.getAttribute('data-ucur'), 10);
+    var key = state.mediaSource + '|' + view.cat + '|' + view.drill + '|' + cur + '|' + list.querySelectorAll('.cc-u-row').length;
+    var viewKey = state.mediaSource + '|' + view.cat + '|' + view.drill;
+    if (list !== prevEl && lastUsbListKey.indexOf(viewKey + '|') === 0) list.scrollTop = prevScroll;
+    if (key !== lastUsbListKey) {
+      var sameView = lastUsbListKey.indexOf(viewKey + '|') === 0;
+      lastUsbListKey = key;
+      if (cur >= 0) list.scrollTop = Math.max(0, cur * 98 - 196);
+      else if (!sameView) list.scrollTop = 0;
+    }
+    loadUsbThumbs();
+  }
+  function selectBrowseRow(idx) {
+    var src = state.mediaSource, view = browseView(), pg = browsePage();
+    var it = pg.items && pg.items[idx];
+    if (!it) return;
+    if (it.g) {   // 폴더·앨범·아티스트 → 그 안 곡 목록
+      if (src === 'usb') { usbView = { cat: view.cat, drill: String(it.k), drillName: it.t || '' }; requestUsbCat(view.cat, usbView.drill, false); }
+      else streamView[src] = { cat: view.cat, drill: String(it.k), drillName: it.t || '' };
+      lastUsbListKey = '';
+      renderCcncScreen();
+      return;
+    }
+    if (src !== 'usb') {
+      // 스트리밍은 순정 재생 목록 안에서만 옮길 수 있다(이전/다음 단계 이동).
+      var all = (getPlaylistEntry(src) || {}).items || [];
+      var target = view.cat === 'CURRENT' ? idx : -1;
+      if (target < 0) {
+        for (var j = 0; j < all.length; j++) {
+          if (normTrackStr(all[j].t) === normTrackStr(it.t) && normTrackStr(all[j].a) === normTrackStr(it.a)) { target = j; break; }
+        }
+      }
+      if (target < 0) { showNotice('이 곡은 ' + musicDeviceLabel() + ' 앱에서 바로 선택해 주세요.'); return; }
+      selectPlaylistTrack(src, target);
+      return;
+    }
+    if (!livePreview) {
+      var tr = state.tracks[state.trackIndex];
+      if (tr) { tr.title = it.t; tr.artist = it.a || ''; tr.album = it.al || ''; tr.cur = '0:00'; tr.dur = formatMsShort(it.d); tr.pct = 0; }
+      state.playing = true;
+      renderCcncScreen(); renderBottomBar(); updateAllStatuses();
+      return;
+    }
+    if (!pg.pt || !pg.lk || !it.k || !window.K8Host) {
+      showNotice('이 목록은 순정 USB 음악 앱에서 선택해 주세요.');
+      return;
+    }
+    cancelPlaylistStep();
+    // 재생 목록 탭은 지금 대기열 유지(isUpdateMainListInfo=false), 다른 카테고리는 고른 목록이 새 재생 목록(true).
+    var updateMain = !(view.cat === 'CURRENT' && !view.drill);
+    if (window.K8Host.selectUsbTrackMode) window.K8Host.selectUsbTrackMode(pg.pt, pg.lk, String(it.k), updateMain);
+    else if (window.K8Host.selectUsbTrack) window.K8Host.selectUsbTrack(pg.pt, pg.lk, String(it.k));
+    plStep = { source: 'usb', targetIdx: view.cat === 'CURRENT' && !view.drill ? idx : -1, targetTitle: it.t || '', remaining: 0, action: 'usb-direct', timer: 0 };
+    beginTrackSwitchShimmer();
+    renderCcncScreen();
+    plStep.timer = window.setTimeout(function () {
+      cancelPlaylistStep();
+      if (updateMain) requestUsbCat('CURRENT', '', true);   // 새 재생 목록으로 바뀜
+      if (state.page === 'music') renderCcncScreen();
+    }, 2400);
+  }
+  function bindCcncUsb(canvas) {
+    Array.prototype.forEach.call(canvas.querySelectorAll('[data-ucat]'), function (b) {
+      if (b.k8Bound) return;
+      b.k8Bound = true;
+      b.addEventListener('click', function () {
+        var cat = b.getAttribute('data-ucat');
+        var src = state.mediaSource;
+        if (src === 'usb') {
+          usbView = { cat: cat, drill: '', drillName: '' };
+          requestUsbCat(cat, '', cat === 'CURRENT');
+        } else if (streamView[src]) {
+          streamView[src] = { cat: cat, drill: '', drillName: '' };
+        }
+        lastUsbListKey = '';
+        renderCcncScreen();
+      });
+    });
+    Array.prototype.forEach.call(canvas.querySelectorAll('[data-uidx]'), function (b) {
+      if (b.k8Bound) return;
+      b.k8Bound = true;
+      b.addEventListener('click', function () {
+        var idx = parseInt(b.getAttribute('data-uidx'), 10);
+        if (isNaN(idx) || !allowAction('u-row:' + browseView().cat + ':' + idx)) return;
+        selectBrowseRow(idx);
+      });
+    });
+    Array.prototype.forEach.call(canvas.querySelectorAll('[data-uback]'), function (b) {
+      if (b.k8Bound) return;
+      b.k8Bound = true;
+      b.addEventListener('click', function () {
+        var src = state.mediaSource, view = browseView();
+        if (src === 'usb') usbView = { cat: view.cat, drill: '', drillName: '' };
+        else if (streamView[src]) streamView[src] = { cat: view.cat, drill: '', drillName: '' };
+        if (src === 'usb') requestUsbCat(view.cat, '', false);
+        lastUsbListKey = '';
+        renderCcncScreen();
+      });
+    });
+    Array.prototype.forEach.call(canvas.querySelectorAll('[data-uplayall]'), function (b) {
+      if (b.k8Bound) return;
+      b.k8Bound = true;
+      b.addEventListener('click', function () {
+        var pg = browsePage();
+        if (!allowAction('u-playall') || !pg.pt || !pg.lk) return;
+        // 전체 재생 = 이 목록 첫 곡을 새 재생 목록으로(tx=46, 승인된 곡 선택). tx=47 은 승인 목록 밖이라 쓰지 않는다.
+        for (var fi = 0; pg.items && fi < pg.items.length; fi++) {
+          if (!pg.items[fi].g) { selectBrowseRow(fi); return; }
+        }
+      });
+    });
+    var list = document.getElementById('cc-u-list');
+    if (list && !list.k8ScrollBound) {
+      list.k8ScrollBound = true;
+      list.addEventListener('scroll', function () {
+        if (usbThumbTimer) return;
+        usbThumbTimer = setTimeout(function () { usbThumbTimer = 0; loadUsbThumbs(); }, 120);
+      });
+    }
+  }
+
   function renderCcncMusic() {
     var tr = state.tracks[state.trackIndex] || {};
     var loading = mediaMetaLoading();
@@ -6133,6 +7297,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     var showLyrics = flags.lyrics && state.musicTab === 'lyrics';
     if (flags.lyrics) h += ccTabs('재생 목록', '가사', showLyrics, 'tab-list', 'tab-lyrics');
     else h += '<div class="cc-r-empty">가사 꺼짐</div>';
+    if (showPl && !showLyrics) {
+      // 0.5.0-test124: USB·멜론·지니는 순정 ccNC 3단(카테고리 · 목록 · 기존 자리의 표지와 조작)
+      return h + renderMusicBrowser(state.mediaSource, dev) + renderMusicBrowserRight(tr, known, loading);
+    }
     h += ccMain2({
       name: dev, label: dev,
       left: showPl ? renderLeftPlaylist(state.mediaSource, dev) : '',
@@ -6159,6 +7327,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     else if (state.page === 'weather') html = renderCcncWeather();
     else if (state.page === 'hybrid') html = renderCcncHybrid();
     else if (state.page === 'music') html = renderCcncMusic();
+    else if (state.page === 'mediahub') html = renderCcncMediaHub();
     // 보이는 것이 같으면 다시 그리지 않는다(1초마다 오는 재생 위치 방송이 막대 움직임·목록 스크롤을 끊지 않게).
     if (canvas.getAttribute('data-page') === state.page && canvas.getAttribute('data-html') === String(html.length) && lastCcncHtml === html) {
       fitCcncCanvas();
@@ -6167,18 +7336,26 @@ button.detail-settings-row.switch-row .stock-row-note {
     lastCcncHtml = html;
     canvas.setAttribute('data-html', String(html.length));
     var plOld = document.getElementById('cc-pl-list'), plScroll = plOld ? plOld.scrollTop : 0;
+    var uOld = document.getElementById('cc-u-list'), uScroll = uOld ? uOld.scrollTop : 0;
     // 음악 화면: 재생 시간·가사 줄만 바뀌면 바뀐 조각만 갈아 끼운다(1초마다 앨범 그림·재생 목록까지 새로 만들면 차에서 끊긴다).
     if (state.page === 'music' && canvas.getAttribute('data-page') === 'music' && patchCcncChildren(canvas, html)) {
       bindCcncButtons(canvas);
       bindCcncPlaylist(canvas);
+      bindCcncUsb(canvas);
       syncPlaylistScroll(plOld, plScroll);
+      syncUsbListScroll(uOld, uScroll);
+      return;
+    }
+    if (state.page === 'mediahub' && canvas.getAttribute('data-page') === 'mediahub' && patchCcncChildren(canvas, html)) {
+      bindCcncMediaHub(canvas);
       return;
     }
     var list = document.getElementById('cc-r-list'), scroll = list ? list.scrollTop : 0;
     canvas.setAttribute('data-page', state.page);
-    canvas.innerHTML = html;
+    setCcncHtml(canvas, html);
     fitCcncCanvas();
     if (state.page === 'nature') bindCcncNature(canvas);
+    if (state.page === 'mediahub') bindCcncMediaHub(canvas);
     if (state.page === 'radio') {
       bindCcncRadio(canvas);
       list = document.getElementById('cc-r-list');
@@ -6187,7 +7364,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     bindCcncButtons(canvas);
     if (state.page === 'music') {
       bindCcncPlaylist(canvas);
+      bindCcncUsb(canvas);
       syncPlaylistScroll(null, plScroll);
+      syncUsbListScroll(null, uScroll);
     }
   }
   /* 아이오닉5 실차: Chrome 30 의 <button> 은 넘친 글자를 잘라 "운전자 2" 끝이 잘렸다(버튼 너비를 vw 글꼴로 덜 잼).
@@ -6253,9 +7432,21 @@ button.detail-settings-row.switch-row .stock-row-note {
     var olds = Array.prototype.slice.call(canvas.children), news = Array.prototype.slice.call(tmp.children);
     if (olds.length !== news.length) return false;
     for (var i = 0; i < news.length; i++) {
-      if (olds[i].outerHTML !== news[i].outerHTML) canvas.replaceChild(news[i], olds[i]);
+      // 0.5.0-test124: 그 조각을 만든 원문(__k8html)과 비교한다. 흐르는 제목(marquee 감싸기)·늦게 붙는 썸네일은
+      // outerHTML 을 바꿔 1초마다 조각을 갈아 끼웠고, 그때마다 흐르기가 처음(2초 정지)으로 돌아갔다(버그 2).
+      var nh = news[i].outerHTML;
+      var oh = typeof olds[i].__k8html === 'string' ? olds[i].__k8html : olds[i].outerHTML;
+      if (oh !== nh) {
+        news[i].__k8html = nh;
+        canvas.replaceChild(news[i], olds[i]);
+      }
     }
     return true;
+  }
+  function setCcncHtml(canvas, html) {
+    canvas.innerHTML = html;
+    var kids = canvas.children;
+    for (var i = 0; i < kids.length; i++) kids[i].__k8html = kids[i].outerHTML;
   }
 
   /* ccNC 설정 화면 모양 맞추기(설명서 D-settings_*.png): 켜기/끄기는 줄 왼쪽 스위치와 아래 회색 설명,
@@ -7766,6 +8957,9 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<button type="button" class="detail-settings-row" data-host="custom-key-home-toggle" data-switch-desc="' +
           '즐겨찾기(☆) 버튼을 짧게 누르면 ccNC 테마, 길게 누르면 순정 5W 홈으로 이동합니다.">' +
           '<span>즐겨찾기 버튼 홈 전환</span><output id="theme-custom-key-home">' + (flags.customKeyHome ? '켜짐' : '꺼짐') + '</output></button>' +
+          '<button type="button" class="detail-settings-row" data-host="media-key-hub-toggle" data-switch-desc="' +
+          '차량 MEDIA 버튼을 짧게 누르면 ccNC 미디어 첫 화면, 길게 누르면 순정 5W 미디어 화면을 엽니다.">' +
+          '<span>차량 MEDIA 버튼 연동</span><output id="theme-media-key-hub">' + (flags.mediaKeyHub ? '켜짐' : '꺼짐') + '</output></button>' +
           '<button type="button" class="detail-settings-row" data-host="nav-bar-toggle"><span>순정 내비에서 ccNC 하단바 시험</span>' +
           '<output id="theme-nav-bar">' + (flags.navBar ? '켜짐' : '꺼짐') + '</output></button>' +
           '<button type="button" class="detail-settings-row" data-host="nav-bar-always-toggle" data-switch-desc="' +
@@ -7779,6 +8973,9 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<button type="button" class="detail-settings-row" data-host="sound-write-toggle" data-switch-desc="' +
           '사운드 › 고음/중음/저음·전후/좌우를 순정 설정을 열지 않고 테마에서 바로 바꿉니다.">' +
           '<span>사운드 직접 변경</span><output id="theme-sound-write">' + (flags.soundWrite ? '켜짐' : '꺼짐') + '</output></button>' +
+          '<button type="button" class="detail-settings-row" data-host="quick-write-toggle" data-switch-desc="' +
+          '퀵 컨트롤의 화면 끄기·밝기·안내 음량·음성 메모·후석 취침 모드를 5W 순정 기능으로 직접 제어합니다. 끄면 해당 순정 화면을 엽니다.">' +
+          '<span>퀵 컨트롤 직접 제어</span><output id="theme-quick-write">' + (flags.quickWrite ? '켜짐' : '꺼짐') + '</output></button>' +
           // 테스터: 문제가 생긴 직후 누르면 도우미가 차 로그를 USB 에 K8-ccNC-log-날짜.txt 로 저장한다.
           slExternal('save-log', '<span>진단 로그 USB에 저장<small class="stock-row-note">문제가 생긴 직후 USB를 꽂고 누르세요. 블루투스 기기 이름 같은 정보가 들어갈 수 있습니다.</small></span>', 'detail-settings-row');
       updateControlLabels();
@@ -8052,7 +9249,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
       } else if (active.id === 'media') {
         statusCard(box, 'media', tr.title, [tr.artist, tr.dur === '—' ? '' : tr.cur + ' / ' + tr.dur, mediaSettings].filter(Boolean).join(' · '),
-          '미디어 화면', function () { navigateTo('media'); }).classList.add('split-live-state');
+          '미디어 화면', function () { navigateTo('mediahub'); }).classList.add('split-live-state');
       } else if (active.id === 'energy') {
         var hasMode = typeof hybridInfo.mode === 'number';
         var energyCard = statusCard(box, 'energy', hasMode ? (HYBRID_MODE_NAMES[hybridInfo.mode] || '상태 ' + hybridInfo.mode) : '에너지 흐름 대기',
@@ -8133,7 +9330,15 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   /* 0.5.0-test80/81: 하단 미디어 바로가기 8종 카탈로그(renderBottomBar 보다 먼저 선언) */
-  var DEFAULT_MEDIA_BAR = ['bt', 'fm', 'am', 'usb', 'nature'];
+  var DEFAULT_MEDIA_BAR = ['bt', 'fm', 'am', 'usb'];   // 0.5.0-test124: 1번은 미디어(허브) 고정, 편집 가능한 2~5번 4칸
+  var MEDIA_HUB_TAB_SVG = '<svg class="ico ico-fill" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="8" height="8" rx="1.2"/><rect x="13.5" y="3.5" width="8" height="8" rx="1.2"/><rect x="2.5" y="13.5" width="8" height="8" rx="1.2"/><path d="M15.6 13.4 21.4 17.5l-5.8 4.1z"/></svg>';
+  function mediaBarIds() {
+    var ids = Array.isArray(state.mediaShortcuts) && state.mediaShortcuts.length === 4 ? state.mediaShortcuts : DEFAULT_MEDIA_BAR;
+    var out = [];
+    for (var i = 0; i < ids.length; i++) if (MEDIA_SRC_MAP[ids[i]] && out.indexOf(ids[i]) < 0) out.push(ids[i]);
+    for (var j = 0; j < DEFAULT_MEDIA_BAR.length && out.length < 4; j++) if (out.indexOf(DEFAULT_MEDIA_BAR[j]) < 0) out.push(DEFAULT_MEDIA_BAR[j]);
+    return out.slice(0, 4);
+  }
   var MEDIA_SRC_LIST = [
     { id: 'bt',      label: '블루투스',     trackIdx: 0, kind: 'source',
       svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M10.5 2.5a6.5 6.5 0 0 1 6.5 6.5v5.4a6.5 6.5 0 0 1-13 0V9a6.5 6.5 0 0 1 6.5-6.5z"/><path class="ico-cut" d="m7.6 8.4 5.6 5.4-2.7 2.6V5.6l2.7 2.6-5.6 5.4"/><path d="M19 13.5v5.7a1.6 1.6 0 1 1-1.1-1.5M19 13.5l2.2 1.2" style="fill:none;stroke:currentColor;stroke-width:1.5"/></svg>' },
@@ -8155,6 +9360,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var MEDIA_SRC_MAP = {};
   for (var msi = 0; msi < MEDIA_SRC_LIST.length; msi++) MEDIA_SRC_MAP[MEDIA_SRC_LIST[msi].id] = MEDIA_SRC_LIST[msi];
   var mediaSourceLockId = '', mediaSourceLockUntil = 0;
+  var lastUsbMediaAt = 0, usbEmptyTimer = 0;
 
   /* Render Bottom Bar Context in Detail Screens (Map_1.png, online_navi.jpeg, Media_btmusic_3.png, Phone_callhistory_3.png) */
   function renderBottomBar() {
@@ -8224,13 +9430,17 @@ button.detail-settings-row.switch-row .stock-row-note {
             '</div>' +
           '</div>';
       }
-    } else if (state.page === 'media' || state.page === 'radio' || state.page === 'nature' || state.page === 'music') {
-      // Media_btmusic_3.png 5 monochrome SVG media source tabs (ccNC 라디오 화면 하단 가운데도 같은 탭)
-      // 기본 5칸은 블루투스 | FM AM USB 자연의 소리(bar_guard 기준 유지), 하단 꾹 누름으로 8개 중 5칸 자유 편집.
+    } else if (isMediaBarPage()) {
+      // Media_btmusic_3.png 미디어 하단 탭(ccNC 라디오 화면 하단 가운데도 같은 탭).
+      // 0.5.0-test124: 1번은 미디어 허브 고정(순정 5W 미디어 안 엶), 구분선 뒤 2~5번 4칸은 꾹 눌러 편집.
       ensureMediaBarDelegate(slot);
-      var current = state.page === 'radio' ? (state.radioBand === 'am' ? 'am' : 'fm') : state.page === 'nature' ? 'nature' : state.mediaSource;
-      var ids = Array.isArray(state.mediaShortcuts) && state.mediaShortcuts.length === 5 ? state.mediaShortcuts : DEFAULT_MEDIA_BAR;
-      var shtml = '<div class="bb-icon-tabs" role="tablist">';
+      var onHub = state.page === 'mediahub';
+      var current = onHub ? '' : state.page === 'radio' ? (state.radioBand === 'am' ? 'am' : 'fm') : state.page === 'nature' ? 'nature' : state.mediaSource;
+      var ids = mediaBarIds();
+      var shtml = '<div class="bb-icon-tabs" role="tablist">' +
+        '<button type="button" class="bb-tab-btn bb-hub-btn" data-mhub="1" aria-label="미디어" aria-selected="' + onHub + '">' +
+          MEDIA_HUB_TAB_SVG + '<span class="tab-name">미디어</span></button>' +
+        '<span class="bb-tab-sep" aria-hidden="true"></span>';
       for (var mi = 0; mi < ids.length; mi++) {
         var s = MEDIA_SRC_MAP[ids[mi]] || MEDIA_SRC_MAP[DEFAULT_MEDIA_BAR[mi]];
         var sel = s.kind === 'link' ? false : (current === s.id);
@@ -8303,9 +9513,9 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function openMediaBarEditor(slotIdx) {
     if (sheetOpen) closeSheet();
-    var base = Array.isArray(state.mediaShortcuts) && state.mediaShortcuts.length === 5 ? state.mediaShortcuts : DEFAULT_MEDIA_BAR;
-    mediaBarDraft = base.slice();
-    mediaBarSelectedSlot = typeof slotIdx === 'number' && slotIdx >= 0 && slotIdx < 5 ? slotIdx : 0;
+    mediaBarDraft = mediaBarIds();
+    // 편집기 칸 0 은 미디어 고정(잠김), 1~4 가 draft[0~3]. slotIdx 는 하단 편집 가능 칸 번호(0~3).
+    mediaBarSelectedSlot = typeof slotIdx === 'number' && slotIdx >= 0 && slotIdx < 4 ? slotIdx + 1 : 1;
     mediaBarEditorOpen = true;
     var overlay = document.getElementById('media-bar-editor');
     if (overlay) overlay.hidden = false;
@@ -8325,12 +9535,13 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (mbeSlotNodes && mbePickNodes && canvas.firstChild) return;
     var h = '<span class="ccnc-pos mbe-panel"></span>' +
       '<span class="ccnc-pos ccnc-txt mbe-title">하단 미디어 바로가기 편집</span>' +
-      '<span class="ccnc-pos ccnc-txt mbe-hint">바꿀 자리를 고른 뒤 아래에서 항목을 누르세요</span>' +
+      '<span class="ccnc-pos ccnc-txt mbe-hint">1번은 미디어로 고정 · 2~5번 자리를 고른 뒤 아래에서 항목을 누르세요</span>' +
       '<button type="button" class="ccnc-pos mbe-reset" data-mbe-act="reset">기본값</button>';
     for (var i = 0; i < 5; i++) {
       var left = 148 + i * 330;
-      h += '<button type="button" class="ccnc-pos mbe-slot" style="left:' + left + 'px" data-mbe-slot="' + i + '">' +
-        '<span class="mbe-num">' + (i + 1) + '</span><span class="mbe-ico"></span><span class="mbe-lbl"></span></button>';
+      h += '<button type="button" class="ccnc-pos mbe-slot' + (i === 0 ? ' locked' : '') + '" style="left:' + left + 'px" data-mbe-slot="' + i + '">' +
+        '<span class="mbe-num">' + (i + 1) + '</span><span class="mbe-ico"></span><span class="mbe-lbl"></span>' +
+        (i === 0 ? '<span class="mbe-lock">고정</span>' : '') + '</button>';
     }
     h += '<span class="ccnc-pos mbe-div"></span>';
     for (var j = 0; j < MEDIA_SRC_LIST.length; j++) {
@@ -8375,7 +9586,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     ensureMediaBarEditorDom(canvas);
     for (var i = 0; i < mbeSlotNodes.length; i++) {
       var slotNode = mbeSlotNodes[i];
-      var item = MEDIA_SRC_MAP[mediaBarDraft[i]] || MEDIA_SRC_MAP[DEFAULT_MEDIA_BAR[i]];
+      var item = i === 0 ? { id: 'mediahub', svg: MEDIA_HUB_TAB_SVG, label: '미디어', kind: 'fixed' }
+        : (MEDIA_SRC_MAP[mediaBarDraft[i - 1]] || MEDIA_SRC_MAP[DEFAULT_MEDIA_BAR[i - 1]]);
       var isOn = i === mediaBarSelectedSlot;
       if (slotNode.on !== isOn) {
         slotNode.on = isOn;
@@ -8396,7 +9608,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         pNode.slot = assigned;
         pNode.btn.classList.toggle('used', assigned >= 0);
         if (assigned >= 0) {
-          pNode.badge.textContent = String(assigned + 1);
+          pNode.badge.textContent = String(assigned + 2);
           pNode.badge.hidden = false;
         } else {
           pNode.badge.hidden = true;
@@ -8419,22 +9631,25 @@ button.detail-settings-row.switch-row .stock-row-note {
       var el = ev.target;
       while (el && el !== overlay && el.nodeType === 1) {
         if (el.hasAttribute('data-mbe-slot')) {
-          mediaBarSelectedSlot = parseInt(el.getAttribute('data-mbe-slot'), 10) || 0;
+          var pickedSlot = parseInt(el.getAttribute('data-mbe-slot'), 10) || 0;
+          if (pickedSlot === 0) { showNotice('1번 칸은 미디어로 고정되어 있습니다.'); return; }
+          mediaBarSelectedSlot = pickedSlot;
           renderMediaBarEditor();
           return;
         }
         if (el.hasAttribute('data-mbe-pick')) {
           var pid = el.getAttribute('data-mbe-pick');
           if (MEDIA_SRC_MAP[pid]) {
+            var di = Math.max(1, Math.min(4, mediaBarSelectedSlot)) - 1;   // draft 칸(0~3)
             var existing = mediaBarDraft.indexOf(pid);
-            if (existing >= 0 && existing !== mediaBarSelectedSlot) {
-              var prev = mediaBarDraft[mediaBarSelectedSlot];
-              mediaBarDraft[mediaBarSelectedSlot] = pid;
+            if (existing >= 0 && existing !== di) {
+              var prev = mediaBarDraft[di];
+              mediaBarDraft[di] = pid;
               mediaBarDraft[existing] = prev;
             } else {
-              mediaBarDraft[mediaBarSelectedSlot] = pid;
+              mediaBarDraft[di] = pid;
             }
-            mediaBarSelectedSlot = (mediaBarSelectedSlot + 1) % 5;
+            mediaBarSelectedSlot = di + 2 > 4 ? 1 : di + 2;
             renderMediaBarEditor();
           }
           return;
@@ -8447,7 +9662,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           } else if (act === 'cancel') {
             closeMediaBarEditor();
           } else if (act === 'save') {
-            state.mediaShortcuts = mediaBarDraft.slice();
+            state.mediaShortcuts = mediaBarDraft.slice(0, 4);
             saveDisplay();
             closeMediaBarEditor();
             var cSlot = document.getElementById('bb-center-slot');
@@ -8482,7 +9697,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function isMediaBarPage() {
-    return state.page === 'media' || state.page === 'radio' || state.page === 'nature' || state.page === 'music';
+    return state.page === 'media' || state.page === 'radio' || state.page === 'nature' || state.page === 'music' || state.page === 'mediahub';
   }
 
   function startMediaBarHold(btn, x, y) {
@@ -8541,13 +9756,29 @@ button.detail-settings-row.switch-row .stock-row-note {
         ev.stopPropagation();
         return;
       }
+      if (!isMediaBarPage()) return;
+      for (var hn = ev.target; hn && hn !== slot && hn.nodeType === 1; hn = hn.parentNode) {
+        if (hn.hasAttribute && hn.hasAttribute('data-mhub')) {
+          cancelPlaylistStep();
+          if (state.page !== 'mediahub') navigateTo('mediahub');
+          return;
+        }
+      }
       var b = findMediaTabButton(ev.target, slot);
-      if (!b || !isMediaBarPage()) return;
-      var id = b.getAttribute('data-msrc');
+      if (!b) return;
+      selectMediaSourceFromUi(b.getAttribute('data-msrc'), parseInt(b.getAttribute('data-tidx'), 10));
+    });
+  }
+
+  /* 하단 탭·미디어 허브 카드 공용: 소스를 바꾸고 그 소스의 ccNC 화면으로 간다. */
+  function selectMediaSourceFromUi(id, trackIdx) {
+    {
+      if (!id || !MEDIA_SRC_MAP[id]) return;
       if (id === 'youtube') {
         host('nemesis-youtube');
         return;
       }
+      if (isNaN(trackIdx)) trackIdx = MEDIA_SRC_MAP[id].trackIdx;
       var prevSource = state.mediaSource;
       if (inVehicle && !host('source-direct-' + id)) return;
       cancelNatureStep();
@@ -8567,10 +9798,11 @@ button.detail-settings-row.switch-row .stock-row-note {
         state.tracks[state.trackIndex].album = '';
       }
       if (!livePreview) {
-        state.trackIndex = parseInt(b.getAttribute('data-tidx'), 10);
+        state.trackIndex = trackIdx;
         state.playing = true;
       }
       if (id === 'fm' || id === 'am') { state.radioBand = id; state.radioView = id; scheduleRadioRefresh(); }
+      if (id === 'usb') ensureUsbView(false);
       var target = id === 'fm' || id === 'am' ? 'radio' : id === 'nature' ? 'nature' : 'music';
       if (state.page !== target) navigateTo(target);
       else {
@@ -8581,7 +9813,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
         updateAllStatuses(); renderBottomBar(); if (target === 'music') renderCcncScreen();
       }
-    });
+    }
   }
 
   /* Synchronize Home cards, Top bar, Detail stages & Native bridge */
@@ -8619,7 +9851,6 @@ button.detail-settings-row.switch-row .stock-row-note {
       driverEl.textContent = state.drivers[state.driverIndex];
       fitDriverName();
     }
-    document.getElementById('qc-driver-label').textContent = '현재: ' + state.drivers[state.driverIndex];
     document.getElementById('bg-toggle-btn').textContent = state.bgMode === 'blue' ? '5W 파란배경' : state.bgMode === 'frame' ? '디지털 액자 배경' : 'ccNC 다크배경';
     document.getElementById('bg-toggle-btn').setAttribute('aria-pressed', String(state.bgMode !== 'dark'));
 
@@ -8643,6 +9874,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     } else if (state.page === 'screenlayout') {
       renderScreenLayoutStage();
     } else if (isCcncPage(state.page)) {
+      if (state.page === 'mediahub') refreshMediaHubStatus();
       renderCcncScreen();
     }
 
@@ -8890,7 +10122,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     setClass(shell, 'in-detail', detail);
     setClass(shell, 'in-navi', next === 'navi');
     syncTopDate(next);
-    setClass(shell, 'cc-tint', next === 'radio' || next === 'music' || next === 'nature');   // ccNC 라디오: 상단바도 화면과 같은 푸른 회색 바탕
+    setClass(shell, 'cc-tint', next === 'radio' || next === 'music' || next === 'nature' || next === 'mediahub');   // ccNC 라디오: 상단바도 화면과 같은 푸른 회색 바탕
     if (next === 'radio') { scheduleRadioRefresh(); if (inVehicle) host('media-refresh'); }   // 들어올 때마다 순정 목록·현재 방송을 새로 읽는다
     if (next !== 'music') cancelPlaylistStep();
     setClass(shell, 'aux-mode', next === 'search' || next === 'memo');
@@ -8939,6 +10171,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       nature: '자연의 소리',
       weather: '날씨',
       hybrid: '하이브리드',
+      mediahub: '미디어',
       music: (/^(bt|usb|melon|genie|carplay|aa)$/.test(state.mediaSource) && sourceLabel(state.mediaSource)) || '블루투스 오디오'
     };
     if (titles[next]) {
@@ -8996,6 +10229,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     updateAllStatuses();
     if (next === 'music' && isPlaylistSource(state.mediaSource)) ensureMusicPlaylist(state.mediaSource, false);
+    if (next === 'music' && state.mediaSource === 'usb') ensureUsbView(false);
+    if (next === 'mediahub') { refreshMediaHubStatus(); renderCcncScreen(); }
     if (next === 'search') renderSearch();
     if (next === 'memo' && inVehicle) host('memo-refresh');
   }
@@ -9363,6 +10598,33 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.history.length = 0;
       showPage('home');
     },
+    // 0.5.0-test124: 차량 MEDIA 버튼·하단바 1번: ccNC 미디어 허브(첫 화면). 뒤로는 홈.
+    openMediaHub: function () {
+      if (mediaBarEditorOpen) closeMediaBarEditor();
+      if (sheetOpen) closeSheet();
+      if (qcDraft) closeQuickEditor();
+      document.getElementById('qc-drawer').hidden = true;
+      mediaHubPage = 0;
+      if (state.page === 'mediahub') { refreshMediaHubStatus(); renderCcncScreen(); }
+      else navigateTo('mediahub');
+      state.history.length = 0;
+      state.history.push('home');
+    },
+    // 내비 시트 ⑪(앨범 그림): USB 음악 화면의 그 앨범 곡 목록으로.
+    openUsbAlbum: function (key, name) {
+      if (mediaBarEditorOpen) closeMediaBarEditor();
+      if (sheetOpen) closeSheet();
+      document.getElementById('qc-drawer').hidden = true;
+      openUsbAlbumView(key ? String(key) : '', name ? String(name) : '');
+      if (state.page !== 'music') navigateTo('music');
+      else renderCcncScreen();
+      state.history.length = 0;
+      state.history.push('home');
+    },
+    usbCategoryChanged: function (cat, drill, json) { setUsbCategory(cat, drill, json); },
+    usbStateChanged: function (album, albumId, shuffle, repeat, idx, total, listType, listName) {
+      setUsbState(album, albumId, shuffle, repeat, idx, total, listType, listName);
+    },
     // 내비 시트의 ≡: 홈을 거치지 않고(같은 틱이라 홈은 안 그려짐) 지금 소스의 ccNC 재생 화면으로 한 번에. 뒤로는 홈.
     openMedia: function () {
       // 홈을 먼저 열면(showPage('home')) 지도·카드까지 켜졌다가 넘어가 두 번 보였다: 서랍만 닫고 바로 간다.
@@ -9424,10 +10686,15 @@ button.detail-settings-row.switch-row .stock-row-note {
     stockWriteChanged: function (on) {
       updateStockWriteUi(on === true);
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite) {
       flags = { autoStart:autoStart === true, navBar:navBar === true, corners:corners === true, naviSkin:naviSkin === true,
-        stockWrite:stockWrite === true, soundWrite:soundWrite === true, customKeyHome:customKeyHome === true,
-        navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false };
+        stockWrite:stockWrite === true, soundWrite:soundWrite === true, quickWrite:quickWrite !== false,
+        customKeyHome:customKeyHome === true, navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false,
+        mediaKeyHub:mediaKeyHub !== false };
+      qcState.quickWrite = flags.quickWrite;
+      qcState.soundWrite = flags.soundWrite;
+      if (!flags.quickWrite) { qcLock.bright = 0; qcLock.brightAuto = 0; qcLock.nvoice = 0; qcLock.neffect = 0; }
+      if (!flags.soundWrite) { qcLock.nvoice = 0; qcLock.neffect = 0; }
       if (!flags.lyrics && state.musicTab === 'lyrics') state.musicTab = 'list';
       syncVisibleLyrics();
       if (state.page === 'music') renderCcncScreen();
@@ -9440,8 +10707,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (alwaysOut) alwaysOut.textContent = flags.navBarAlways ? '켜짐' : '꺼짐';
       var customKeyOut = document.getElementById('theme-custom-key-home');
       if (customKeyOut) customKeyOut.textContent = flags.customKeyHome ? '켜짐' : '꺼짐';
+      var mediaKeyOut = document.getElementById('theme-media-key-hub');
+      if (mediaKeyOut) mediaKeyOut.textContent = flags.mediaKeyHub ? '켜짐' : '꺼짐';
       var soundOut = document.getElementById('theme-sound-write');
       if (soundOut) soundOut.textContent = flags.soundWrite ? '켜짐' : '꺼짐';
+      var quickOut = document.getElementById('theme-quick-write');
+      if (quickOut) quickOut.textContent = flags.quickWrite ? '켜짐' : '꺼짐';
       if (state.page === 'settings' && settingsSection === 'sound') renderSettingsControls();
       updateStockWriteUi(flags.stockWrite);
       var skinOut = document.getElementById('theme-navi-skin');
@@ -9453,6 +10724,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var bar = document.getElementById('theme-nav-bar');
       if (bar) bar.textContent = flags.navBar ? '켜짐' : '꺼짐';
       if (state.page === 'settings' && settingsSection === 'general') renderSettingsControls();
+      if (state.page === 'screenlayout' && state.slTab === 'theme') renderScreenLayoutStage();
     },
     mapAttached: function (attached) {
       if (!attached) window.K8Home.mapFrameChanged(false);
@@ -9624,6 +10896,24 @@ button.detail-settings-row.switch-row .stock-row-note {
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
       if (!livePreview) return;
       var incomingSource = source || '';
+      // 0.5.0-test124(버그 3): USB 곡 넘김 중 순간 빈 소스가 와도 '블루투스 기기'로 넘어가지 않게 3.5초 기다린다.
+      // 그동안 USB 방송이 다시 오면 버리고, 안 오면(진짜 USB 해제·다른 소스) 그때 반영한다.
+      if (!incomingSource && state.mediaSource === 'usb' && Date.now() - lastUsbMediaAt < 3500) {
+        var heldArgs = arguments;
+        if (usbEmptyTimer) clearTimeout(usbEmptyTimer);
+        usbEmptyTimer = setTimeout(function () {
+          usbEmptyTimer = 0;
+          if (Date.now() - lastUsbMediaAt >= 3400) window.K8Home.mediaChanged.apply(window.K8Home, heldArgs);
+        }, 3500);
+        return;
+      }
+      if (incomingSource === 'usb') {
+        lastUsbMediaAt = Date.now();
+        if (usbEmptyTimer) { clearTimeout(usbEmptyTimer); usbEmptyTimer = 0; }
+        // 순정 date_added 등 말이 안 되는 길이(24시간 넘음)는 모름으로
+        if (!(duration > 0 && duration <= 86400000)) duration = -1;
+        if (duration > 0 && position > duration) position = duration;
+      }
       // 탭을 막 눌러 소스를 바꾼 직후 1.5초 안에 이전 소스 방송이 끼어들면 강조가 되돌아가 깜빡이는 것을 막는다.
       if (mediaSourceLockId && Date.now() < mediaSourceLockUntil) {
         if (incomingSource === mediaSourceLockId) {
@@ -9673,7 +10963,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (prog) prog.style.width = track.pct + '%';
         renderSheet();
         if (state.page === 'media') renderMediaStage();
-        else if (state.page === 'music') renderCcncScreen();
+        else if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
         return;
       }
       lastMediaKey = mediaKey;
@@ -9691,7 +10981,8 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (state.page === 'music') {
           var plEnt = getPlaylistEntry(state.mediaSource);
           var hasRealTrack = title && !isMediaPlaceholderTitle(title, artist);
-          if (plEnt && (plEnt.status === 'idle' || (hasRealTrack && playlistCurrentIndex(state.mediaSource) < 0 && Date.now() - plEnt.fetchedAt > 4000))) {
+          var plGap = state.mediaSource === 'usb' ? 1500 : 4000;   // USB 폴더 끝 → 다음 폴더: 목록을 바로 새로(버그 1)
+          if (plEnt && (plEnt.status === 'idle' || (hasRealTrack && playlistCurrentIndex(state.mediaSource) < 0 && Date.now() - plEnt.fetchedAt > plGap))) {
             ensureMusicPlaylist(state.mediaSource, plEnt.status !== 'idle');
           }
         }
@@ -9705,6 +10996,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (isDetailPage(state.page) && state.page !== 'media') {
         renderBottomBar(); renderSplitWidget();
         if (state.page === 'music') renderCcncScreen();
+      } else if (state.page === 'mediahub') {
+        renderBottomBar(); renderCcncScreen();
         if (state.page === 'settings' && settingsSection === 'devices') updateControlLabels();
       } else if (!isAppsPage(state.page)) statusesWhenIdle();
     },
@@ -9713,15 +11006,77 @@ button.detail-settings-row.switch-row .stock-row-note {
       controls = { volume:volume, maxVolume:maxVolume, brightness:brightness, bluetooth:bluetooth };
       renderTopStatus();
       state.devices[0] = bluetooth === null ? '블루투스 상태 대기' : bluetooth ? '블루투스 켜짐' : '블루투스 꺼짐';
-      document.getElementById('qc-device-status').textContent = state.devices[0];
       document.getElementById('top-bluetooth-label').textContent =
         bluetooth === null ? 'BT 상태 대기' : bluetooth ? 'BT 켜짐' : 'BT 꺼짐';
-      document.querySelector('[data-qc="connectivity"]').setAttribute('aria-pressed', String(bluetooth === true));
-      document.querySelector('[data-qc="quietMode"]').setAttribute('aria-pressed', String(volume === 0));
       if (changed && state.page === 'settings' && settingsSection === 'devices') renderSettingsControls();
       else updateControlLabels();
       var label = document.getElementById('phone-device-label');
       if (label) label.textContent = phoneData.calls.join(', ') || state.devices[0];
+    },
+    quickControlChanged: function (raw) {
+      var data = typeof raw === 'string' ? parseHostJson(raw, null) : raw;
+      if (!data || typeof data !== 'object') return;
+      var now = Date.now();
+      if (typeof data.quickWrite === 'boolean') {
+        qcState.quickWrite = data.quickWrite;
+        if (!data.quickWrite) { qcLock.bright = 0; qcLock.brightAuto = 0; qcLock.nvoice = 0; qcLock.neffect = 0; }
+      }
+      if (typeof data.soundWrite === 'boolean') {
+        qcState.soundWrite = data.soundWrite;
+        if (!data.soundWrite) { qcLock.nvoice = 0; qcLock.neffect = 0; }
+      }
+      if (typeof data.brightAvailable === 'boolean') {
+        qcState.brightAvailable = data.brightAvailable;
+        if (!data.brightAvailable) { qcLock.bright = 0; qcLock.brightAuto = 0; }
+      }
+      if (typeof data.brightAuto === 'boolean' && now >= qcLock.brightAuto) {
+        qcState.brightAuto = data.brightAuto;
+      }
+      if (typeof data.brightDay === 'boolean') qcState.brightDay = data.brightDay;
+      if (typeof data.brightMin === 'number' && !isNaN(data.brightMin)) {
+        qcState.brightMin = Math.max(1, Math.min(50, Math.round(data.brightMin)));
+      }
+      if (typeof data.brightLevel === 'number' && !isNaN(data.brightLevel) && now >= qcLock.bright) {
+        qcState.brightLevel = Math.max(qcState.brightMin, Math.min(100, Math.round(data.brightLevel)));
+      }
+      if (typeof data.audioAvailable === 'boolean') {
+        qcState.audioAvailable = data.audioAvailable;
+        if (!data.audioAvailable) { qcLock.nvoice = 0; qcLock.neffect = 0; }
+      }
+      if (typeof data.naviVoiceMin === 'number' && !isNaN(data.naviVoiceMin)) {
+        qcState.naviVoiceMin = Math.max(0, Math.round(data.naviVoiceMin));
+      }
+      if (typeof data.naviVoiceMax === 'number' && !isNaN(data.naviVoiceMax) && data.naviVoiceMax > 0) {
+        qcState.naviVoiceMax = Math.round(data.naviVoiceMax);
+      }
+      if (typeof data.naviAppMuted === 'boolean') qcState.naviAppMuted = data.naviAppMuted;
+      if (now >= qcLock.nvoice) {
+        if (typeof data.naviVoice === 'number' && !isNaN(data.naviVoice)) {
+          qcState.naviVoice = Math.max(qcState.naviVoiceMin, Math.min(qcState.naviVoiceMax, Math.round(data.naviVoice)));
+          if (qcState.naviVoice > 0) qcLastVoice = qcState.naviVoice;
+        }
+        if (typeof data.naviVoiceMuted === 'boolean') qcState.naviVoiceMuted = data.naviVoiceMuted;
+        else qcState.naviVoiceMuted = (qcState.naviVoice === 0 || qcState.naviAppMuted);
+      }
+      if (typeof data.naviEffectMin === 'number' && !isNaN(data.naviEffectMin)) {
+        qcState.naviEffectMin = Math.max(0, Math.round(data.naviEffectMin));
+      }
+      if (typeof data.naviEffectMax === 'number' && !isNaN(data.naviEffectMax) && data.naviEffectMax > 0) {
+        qcState.naviEffectMax = Math.round(data.naviEffectMax);
+      }
+      if (now >= qcLock.neffect) {
+        if (typeof data.naviEffect === 'number' && !isNaN(data.naviEffect)) {
+          qcState.naviEffect = Math.max(qcState.naviEffectMin, Math.min(qcState.naviEffectMax, Math.round(data.naviEffect)));
+          if (qcState.naviEffect > 0) qcLastEffect = qcState.naviEffect;
+        }
+        if (typeof data.naviEffectMuted === 'boolean') qcState.naviEffectMuted = data.naviEffectMuted;
+        else qcState.naviEffectMuted = (qcState.naviEffect === 0);
+      }
+      if (typeof data.voiceRecording === 'boolean') qcState.voiceRecording = data.voiceRecording;
+      if (typeof data.voiceBusy === 'boolean') qcState.voiceBusy = data.voiceBusy;
+      if (typeof data.rearSleep === 'boolean') qcState.rearSleep = data.rearSleep;
+      if (typeof data.displayOff === 'boolean') qcState.displayOff = data.displayOff;
+      renderQuickControlState();
     },
     phoneChanged: function (callDevices, audioDevices, callState, caller, source) {
       phoneData = {calls:parseHostJson(callDevices, []), audio:parseHostJson(audioDevices, []),
@@ -9872,7 +11227,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     ['지도', '내비게이션 길안내 경로 목적지', 'feature', function () { navigateTo('navi'); }],
     ['우리 집', '집 주소 등록 지점', 'feature', function () { host('nav-home'); }],
     ['회사', '직장 주소 등록 지점', 'feature', function () { host('nav-work'); }],
-    ['미디어', '음악 블루투스 USB FM AM 라디오', 'feature', function () { navigateTo('media'); }],
+    ['미디어', '음악 블루투스 USB FM AM 라디오', 'feature', function () { navigateTo('mediahub'); }],
     ['전화', '통화 연락처 메시지 키패드 프라이버시', 'feature', function () { navigateTo('phone'); }],
     ['공조', '에어컨 히터 열선 통풍 시트 온도', 'feature', function () { host('climate-sheet'); }],
     ['날씨', '기온 강수 일출 일몰 Kia Connect', 'feature', function () { navigateTo('weather'); }],
@@ -10078,46 +11433,328 @@ button.detail-settings-row.switch-row .stock-row-note {
     new MutationObserver(syncNativeMapSlot).observe(qcDrawer, { attributes: true, attributeFilter: ['hidden'] });
   }
   var qcGrid = document.getElementById('qc-grid');
+  var qcPool = document.getElementById('qc-hidden-pool');
   var qcEditor = document.getElementById('qc-editor');
+  var qcHeading = document.getElementById('qc-heading');
+  var qcBrightAuto = document.getElementById('qc-bright-auto');
+  var qcBrightBar = document.getElementById('qc-bright-bar');
+  var qcBrightFill = document.getElementById('qc-bright-fill');
+  var qcBrightVal = document.getElementById('qc-bright-val');
+  var qcNVoiceMute = document.getElementById('qc-nvoice-mute');
+  var qcNVoiceBar = document.getElementById('qc-nvoice-bar');
+  var qcNVoiceFill = document.getElementById('qc-nvoice-fill');
+  var qcNVoiceVal = document.getElementById('qc-nvoice-val');
+  var qcNEffectMute = document.getElementById('qc-neffect-mute');
+  var qcNEffectBar = document.getElementById('qc-neffect-bar');
+  var qcNEffectFill = document.getElementById('qc-neffect-fill');
+  var qcNEffectVal = document.getElementById('qc-neffect-val');
+  var qcMemoRecBtn = document.getElementById('qc-memo-rec-btn');
+  var qcMemoOpen = document.getElementById('qc-memo-open');
+  var qcMemoStatus = document.getElementById('qc-memo-status');
   var qcTiles = {};
-  Array.prototype.forEach.call(qcGrid.querySelectorAll('[data-qc]'), function (tile) {
+  Array.prototype.forEach.call(qcDrawer.querySelectorAll('[data-qc]'), function (tile) {
     qcTiles[tile.getAttribute('data-qc')] = tile;
   });
+  var qcCancelDrags = [];
+  function qcTileWeight(tile) {
+    return tile && tile.classList.contains('slim') ? 1 : 2;
+  }
+  function packQuickColumns(ids) {
+    var totalW = 0;
+    for (var i = 0; i < ids.length; i++) totalW += qcTileWeight(qcTiles[ids[i]]);
+    var cap = Math.max(4, Math.ceil(totalW / 3));
+    var cols = [[], [], []];
+    var colW = [0, 0, 0];
+    var colIdx = 0;
+    for (var j = 0; j < ids.length; j++) {
+      var id = ids[j];
+      var w = qcTileWeight(qcTiles[id]);
+      if (colIdx < 2 && colW[colIdx] > 0 && colW[colIdx] + w > cap) colIdx += 1;
+      cols[colIdx].push(id);
+      colW[colIdx] += w;
+    }
+    return { cols: cols, colW: colW, maxW: Math.max(4, colW[0], colW[1], colW[2]) };
+  }
   function layoutQuickControls() {
     var columns = qcGrid.querySelectorAll('.qc-col');
-    var visible = 0;
+    for (var c = 0; c < columns.length; c++) {
+      var oldSpacers = columns[c].querySelectorAll('.qc-spacer');
+      for (var s = 0; s < oldSpacers.length; s++) {
+        if (oldSpacers[s].parentNode) oldSpacers[s].parentNode.removeChild(oldSpacers[s]);
+      }
+    }
+    var visibleIds = [];
     qcOrder.forEach(function (id) {
       var tile = qcTiles[id];
-      tile.hidden = qcHidden.indexOf(id) >= 0;
-      columns[Math.min(2, Math.floor(visible * 3 / Math.max(1,qcOrder.length - qcHidden.length)))].appendChild(tile);
-      if (!tile.hidden) visible += 1;
+      if (!tile) return;
+      if (qcHidden.indexOf(id) >= 0) {
+        tile.hidden = true;
+        if (qcPool) qcPool.appendChild(tile);
+      } else {
+        tile.hidden = false;
+        visibleIds.push(id);
+      }
     });
+    if (!visibleIds.length && qcTiles[qcDefaults[0]]) {
+      qcHidden = qcHidden.filter(function (id) { return id !== qcDefaults[0]; });
+      qcTiles[qcDefaults[0]].hidden = false;
+      visibleIds.push(qcDefaults[0]);
+    }
+    var packed = packQuickColumns(visibleIds);
+    var maxW = packed.maxW;
+    function qcHeightExpr(w) {
+      var pct = (w * 100 / maxW).toFixed(4);
+      var sub = ((maxW - w) * 26 / maxW).toFixed(2);
+      return 'calc(' + pct + '% - ' + sub + 'px)';
+    }
+    for (var ci = 0; ci < columns.length; ci++) {
+      var colIds = packed.cols[ci];
+      for (var ri = 0; ri < colIds.length; ri++) {
+        var tileEl = qcTiles[colIds[ri]];
+        tileEl.style.height = qcHeightExpr(qcTileWeight(tileEl));
+        columns[ci].appendChild(tileEl);
+      }
+      for (var pad = packed.colW[ci]; pad < maxW; pad++) {
+        var spacer = document.createElement('div');
+        spacer.className = 'qc-spacer';
+        spacer.style.height = qcHeightExpr(1);
+        spacer.setAttribute('aria-hidden', 'true');
+        columns[ci].appendChild(spacer);
+      }
+    }
+  }
+  function renderQuickControlState() {
+    if (!qcGrid) return;
+    if (qcTiles.splitScreen) qcTiles.splitScreen.setAttribute('aria-pressed', String(state.splitOpen === true));
+    if (qcTiles.rearSleep) qcTiles.rearSleep.setAttribute('aria-pressed', String(qcState.rearSleep === true));
+    if (qcBrightAuto) qcBrightAuto.setAttribute('aria-pressed', String(qcState.brightAuto === true));
+    if (qcBrightBar && qcBrightFill) {
+      var bPct = Math.max(0, Math.min(100, qcState.brightLevel));
+      qcBrightBar.setAttribute('aria-valuemin', String(qcState.brightMin));
+      qcBrightBar.setAttribute('aria-valuenow', String(qcState.brightLevel));
+      qcBrightFill.style.width = bPct + '%';
+      if (qcBrightVal) qcBrightVal.textContent = String(qcState.brightLevel);
+    }
+    if (qcNVoiceMute && qcNVoiceBar && qcNVoiceFill) {
+      var nvMuted = qcState.naviVoiceMuted === true || qcState.naviAppMuted === true || qcState.naviVoice === 0;
+      var nvMax = Math.max(1, qcState.naviVoiceMax || 45);
+      var nvVal = nvMuted ? 0 : Math.max(0, Math.min(nvMax, qcState.naviVoice));
+      var nvPct = Math.round(nvVal * 100 / nvMax);
+      qcNVoiceMute.setAttribute('aria-pressed', String(nvMuted));
+      setClass(qcNVoiceBar, 'is-muted', nvMuted);
+      qcNVoiceBar.setAttribute('aria-valuemin', String(qcState.naviVoiceMin));
+      qcNVoiceBar.setAttribute('aria-valuemax', String(nvMax));
+      qcNVoiceBar.setAttribute('aria-valuenow', String(nvVal));
+      qcNVoiceFill.style.width = Math.max(0, Math.min(100, nvPct)) + '%';
+      if (qcNVoiceVal) qcNVoiceVal.textContent = nvMuted ? '음소거' : String(nvVal);
+    }
+    if (qcNEffectMute && qcNEffectBar && qcNEffectFill) {
+      var neMuted = qcState.naviEffectMuted === true || qcState.naviEffect === 0;
+      var neMax = Math.max(1, qcState.naviEffectMax || 45);
+      var neVal = neMuted ? 0 : Math.max(0, Math.min(neMax, qcState.naviEffect));
+      var nePct = Math.round(neVal * 100 / neMax);
+      qcNEffectMute.setAttribute('aria-pressed', String(neMuted));
+      setClass(qcNEffectBar, 'is-muted', neMuted);
+      qcNEffectBar.setAttribute('aria-valuemin', String(qcState.naviEffectMin));
+      qcNEffectBar.setAttribute('aria-valuemax', String(neMax));
+      qcNEffectBar.setAttribute('aria-valuenow', String(neVal));
+      qcNEffectFill.style.width = Math.max(0, Math.min(100, nePct)) + '%';
+      if (qcNEffectVal) qcNEffectVal.textContent = neMuted ? '음소거' : String(neVal);
+    }
+    if (qcMemoRecBtn && qcTiles.voiceMemo) {
+      var rec = qcState.voiceRecording === true;
+      var busy = qcState.voiceBusy === true;
+      qcMemoRecBtn.setAttribute('aria-pressed', String(rec));
+      qcMemoRecBtn.disabled = busy;
+      setClass(qcTiles.voiceMemo, 'is-recording', rec);
+      setClass(qcTiles.voiceMemo, 'is-busy', busy);
+      if (qcMemoStatus) {
+        qcMemoStatus.textContent = busy ? '음성 메모 연결 중...'
+          : (rec ? '음성 메모 녹음 중입니다.' : '음성 메모 녹음 대기 중입니다.');
+      }
+    }
+  }
+  function bindQcBar(opts) {
+    var bar = opts.bar;
+    if (!bar) return;
+    var card = opts.card;
+    var active = false;
+    var rect = null;
+    var timer = 0;
+    var lastSent = null;
+    var curVal = null;
+    function flushNative(commit) {
+      if (timer) { window.clearTimeout(timer); timer = 0; }
+      if (curVal === null) return;
+      if (commit) {
+        lastSent = curVal;
+        opts.sendNative(curVal, true);
+      } else if (curVal !== lastSent) {
+        if (opts.isAvailable && !opts.isAvailable()) return;
+        lastSent = curVal;
+        opts.sendNative(curVal, false);
+      }
+    }
+    function scheduleNative() {
+      if (timer) return;
+      if (opts.isAvailable && !opts.isAvailable()) return;
+      timer = window.setTimeout(function () {
+        timer = 0;
+        flushNative(false);
+      }, opts.delayMs || 130);
+    }
+    function applyAt(clientX) {
+      if (!rect || rect.width <= 0) rect = bar.getBoundingClientRect();
+      var ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      var nextVal = opts.fromRatio(ratio);
+      if (nextVal === curVal) return;
+      curVal = nextVal;
+      opts.applyLocal(nextVal);
+      renderQuickControlState();
+      scheduleNative();
+    }
+    function finishDrag(sendCommit) {
+      if (!active) return;
+      active = false;
+      rect = null;
+      if (card) card.classList.remove('is-dragging');
+      var canWrite = !opts.isAvailable || opts.isAvailable();
+      qcLock[opts.lockKey] = canWrite ? (Date.now() + 500) : 0;
+      if (sendCommit !== false) flushNative(true);
+      else if (timer) { window.clearTimeout(timer); timer = 0; }
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', onWindowBlur);
+    }
+    function onWindowBlur() { finishDrag(true); }
+    qcCancelDrags.push(function () { finishDrag(false); });
+    function onMouseMove(ev) {
+      if (!active) return;
+      ev.preventDefault();
+      applyAt(ev.clientX);
+    }
+    function onMouseUp(ev) {
+      if (!active) return;
+      ev.preventDefault();
+      applyAt(ev.clientX);
+      finishDrag(true);
+    }
+    bar.addEventListener('mousedown', function (ev) {
+      if (ev.button !== 0) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      active = true;
+      curVal = null;
+      lastSent = null;
+      rect = bar.getBoundingClientRect();
+      qcLock[opts.lockKey] = Date.now() + 60000;
+      if (card) card.classList.add('is-dragging');
+      applyAt(ev.clientX);
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+      window.addEventListener('blur', onWindowBlur);
+    });
+    bar.addEventListener('touchstart', function (ev) {
+      if (!ev.touches || !ev.touches.length) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      active = true;
+      curVal = null;
+      lastSent = null;
+      rect = bar.getBoundingClientRect();
+      qcLock[opts.lockKey] = Date.now() + 60000;
+      if (card) card.classList.add('is-dragging');
+      applyAt(ev.touches[0].clientX);
+    }, { passive: false });
+    bar.addEventListener('touchmove', function (ev) {
+      if (!active || !ev.touches || !ev.touches.length) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      applyAt(ev.touches[0].clientX);
+    }, { passive: false });
+    bar.addEventListener('touchend', function (ev) {
+      if (!active) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      if (ev.changedTouches && ev.changedTouches.length) applyAt(ev.changedTouches[0].clientX);
+      finishDrag(true);
+    }, { passive: false });
+    bar.addEventListener('touchcancel', function (ev) {
+      if (!active) return;
+      ev.stopPropagation();
+      finishDrag(true);
+    });
+  }
+  if (shell) {
+    shell.addEventListener('scroll', function () {
+      if (shell.scrollTop) shell.scrollTop = 0;
+      if (shell.scrollLeft) shell.scrollLeft = 0;
+    });
+  }
+  function openQuickDrawer() {
+    if (shell) { shell.scrollTop = 0; shell.scrollLeft = 0; }
+    if (qcDraft) closeQuickEditor();
+    qcDrawer.hidden = false;
+    renderQuickControlState();
+    syncNativeMapSlot();
+    if (window.K8Host && window.K8Host.refreshQuickControl) {
+      try { window.K8Host.refreshQuickControl(); } catch (ignoredQcRefresh) {}
+    }
+  }
+  function closeQuickDrawer() {
+    for (var di = 0; di < qcCancelDrags.length; di++) qcCancelDrags[di]();
+    if (qcDraft) closeQuickEditor();
+    qcDrawer.hidden = true;
+    if (shell) { shell.scrollTop = 0; shell.scrollLeft = 0; }
+    syncNativeMapSlot();
   }
   function showQuickEditor() {
     qcDraft = { order:qcOrder.slice(), hidden:qcHidden.slice() };
     qcGrid.hidden = true;
     qcEditor.hidden = false;
-    document.getElementById('qc-heading').textContent = '퀵 컨트롤 편집';
+    qcHeading.textContent = '퀵 컨트롤 편집';
     renderQuickEditor();
+    if (shell) { shell.scrollTop = 0; shell.scrollLeft = 0; }
   }
   function closeQuickEditor() {
     qcDraft = null;
     qcGrid.hidden = false;
     qcEditor.hidden = true;
-    document.getElementById('qc-heading').textContent = '';
+    qcHeading.textContent = '퀵 컨트롤';
+    if (shell) { shell.scrollTop = 0; shell.scrollLeft = 0; }
   }
   function renderQuickEditor() {
-    var columns = ['', '', ''];
-    qcDraft.order.forEach(function (id, i) {
-      var column = Math.floor(i * columns.length / qcDraft.order.length);
-      columns[column] += '<div class="qc-edit-row' + (qcTiles[id].classList.contains('slim') ? ' slim' : '') +
-        '"><label><input type="checkbox" data-qc-visible="' + id + '"' +
-        (qcDraft.hidden.indexOf(id) === -1 ? ' checked' : '') + '>' + qcTiles[id].querySelector('strong').textContent +
-        '</label><button type="button" aria-label="앞으로 이동" data-qc-step="' + (i - 1) +
-        '" data-qc-index="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
-        '<button type="button" aria-label="뒤로 이동" data-qc-step="' + (i + 1) +
-        '" data-qc-index="' + i + '"' + (i === qcDraft.order.length - 1 ? ' disabled' : '') + '>↓</button></div>';
+    var visibleIds = [];
+    var hiddenIds = [];
+    qcDraft.order.forEach(function (id) {
+      if (qcDraft.hidden.indexOf(id) === -1) visibleIds.push(id);
+      else hiddenIds.push(id);
     });
+    // 실제 퀵 컨트롤 화면과 동일한 가중치 기반 3열 배치로 표시 항목 열을 일치시키고, 숨김 항목은 남은 열에 고르게 채운다.
+    var packed = packQuickColumns(visibleIds);
+    var colIds = [packed.cols[0].slice(), packed.cols[1].slice(), packed.cols[2].slice()];
+    for (var hi = 0; hi < hiddenIds.length; hi++) {
+      var minCol = 0;
+      for (var ci = 1; ci < 3; ci++) {
+        if (colIds[ci].length < colIds[minCol].length) minCol = ci;
+      }
+      colIds[minCol].push(hiddenIds[hi]);
+    }
+    var columns = ['', '', ''];
+    for (var c = 0; c < 3; c++) {
+      for (var r = 0; r < colIds[c].length; r++) {
+        var id = colIds[c][r];
+        var i = qcDraft.order.indexOf(id);
+        var titleEl = qcTiles[id] && qcTiles[id].querySelector('strong');
+        columns[c] += '<div class="qc-edit-row' + (qcTiles[id] && qcTiles[id].classList.contains('slim') ? ' slim' : '') +
+          '"><label><input type="checkbox" data-qc-visible="' + id + '"' +
+          (qcDraft.hidden.indexOf(id) === -1 ? ' checked' : '') + '>' + (titleEl ? titleEl.textContent : id) +
+          '</label><button type="button" aria-label="앞으로 이동" data-qc-step="' + (i - 1) +
+          '" data-qc-index="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button type="button" aria-label="뒤로 이동" data-qc-step="' + (i + 1) +
+          '" data-qc-index="' + i + '"' + (i === qcDraft.order.length - 1 ? ' disabled' : '') + '>↓</button></div>';
+      }
+    }
     qcEditor.innerHTML = '<div class="qc-edit-list"><div class="qc-col">' + columns.join('</div><div class="qc-col">') +
       '</div></div><div class="qc-edit-actions"><button type="button" data-qc-edit="reset">초기화</button>' +
       '<button type="button" data-qc-edit="cancel">취소</button>' +
@@ -10126,8 +11763,17 @@ button.detail-settings-row.switch-row .stock-row-note {
   qcEditor.addEventListener('change', function (ev) {
     var id = ev.target.getAttribute('data-qc-visible');
     if (!qcDraft || !id) return;
-    if (ev.target.checked) qcDraft.hidden = qcDraft.hidden.filter(function (item) { return item !== id; });
-    else if (qcDraft.hidden.indexOf(id) < 0) qcDraft.hidden.push(id);
+    if (ev.target.checked) {
+      qcDraft.hidden = qcDraft.hidden.filter(function (item) { return item !== id; });
+    } else if (qcDraft.hidden.indexOf(id) < 0) {
+      if (qcDraft.hidden.length >= qcDraft.order.length - 1) {
+        ev.target.checked = true;
+        showNotice('최소 1개 이상의 항목이 필요합니다.');
+        return;
+      }
+      qcDraft.hidden.push(id);
+    }
+    renderQuickEditor();
   });
   qcEditor.addEventListener('click', function (ev) {
     if (!qcDraft) return;
@@ -10138,7 +11784,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       layoutQuickControls(); saveDisplay(); closeQuickEditor();
     } else if (action === 'cancel') closeQuickEditor();
     else if (action === 'reset') {
-      qcDraft = { order:qcDefaults.slice(), hidden:[] };
+      qcDraft = { order:qcDefaults.slice(), hidden:qcDefaultHidden.slice() };
       renderQuickEditor();
     } else if (target.hasAttribute('data-qc-step') && !target.disabled) {
       var from = Number(target.getAttribute('data-qc-index'));
@@ -10150,51 +11796,163 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   });
   layoutQuickControls();
-  document.getElementById('qc-open-btn').addEventListener('click', function () {
-    qcDrawer.hidden = false;
+  renderQuickControlState();
+  bindQcBar({
+    bar: qcBrightBar,
+    card: qcTiles.brightness,
+    lockKey: 'bright',
+    delayMs: 140,
+    isAvailable: function () { return qcState.brightAvailable !== false && qcState.quickWrite !== false; },
+    fromRatio: function (r) {
+      var v = Math.round(r * 100);
+      return Math.max(qcState.brightMin, Math.min(100, v));
+    },
+    applyLocal: function (val) { qcState.brightLevel = val; },
+    sendNative: function (val, commit) {
+      if (window.K8Host && window.K8Host.setQcBrightness) window.K8Host.setQcBrightness(val, commit === true);
+    }
   });
-  document.getElementById('qc-close-top').addEventListener('click', function () {
-    closeQuickEditor();
-    qcDrawer.hidden = true;
+  bindQcBar({
+    bar: qcNVoiceBar,
+    card: qcTiles.naviVoice,
+    lockKey: 'nvoice',
+    delayMs: 120,
+    isAvailable: function () { return qcState.audioAvailable !== false && qcState.quickWrite !== false && qcState.soundWrite !== false; },
+    fromRatio: function (r) {
+      var max = Math.max(1, qcState.naviVoiceMax || 45);
+      return Math.max(qcState.naviVoiceMin, Math.min(max, Math.round(r * max)));
+    },
+    applyLocal: function (val) {
+      qcState.naviVoice = val;
+      qcState.naviVoiceMuted = (val === 0 || qcState.naviAppMuted);
+      if (val > 0) qcLastVoice = val;
+    },
+    sendNative: function (val, commit) {
+      if (window.K8Host && window.K8Host.setQcNaviVoice) window.K8Host.setQcNaviVoice(val, commit === true);
+    }
   });
-  document.getElementById('qc-close-bottom').addEventListener('click', function () {
-    closeQuickEditor();
-    qcDrawer.hidden = true;
+  bindQcBar({
+    bar: qcNEffectBar,
+    card: qcTiles.naviEffect,
+    lockKey: 'neffect',
+    delayMs: 120,
+    isAvailable: function () { return qcState.audioAvailable !== false && qcState.quickWrite !== false && qcState.soundWrite !== false; },
+    fromRatio: function (r) {
+      var max = Math.max(1, qcState.naviEffectMax || 45);
+      return Math.max(qcState.naviEffectMin, Math.min(max, Math.round(r * max)));
+    },
+    applyLocal: function (val) {
+      qcState.naviEffect = val;
+      qcState.naviEffectMuted = (val === 0);
+      if (val > 0) qcLastEffect = val;
+    },
+    sendNative: function (val, commit) {
+      if (window.K8Host && window.K8Host.setQcNaviEffect) window.K8Host.setQcNaviEffect(val, commit === true);
+    }
   });
+  if (qcBrightAuto) {
+    qcBrightAuto.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var nextAuto = !qcState.brightAuto;
+      if (inVehicle && qcState.quickWrite === false) {
+        qcLock.brightAuto = 0;
+        if (window.K8Host && window.K8Host.setQcBrightnessAuto) window.K8Host.setQcBrightnessAuto(nextAuto);
+        return;
+      }
+      qcLock.brightAuto = Date.now() + 900;
+      qcState.brightAuto = nextAuto;
+      renderQuickControlState();
+      if (window.K8Host && window.K8Host.setQcBrightnessAuto) window.K8Host.setQcBrightnessAuto(nextAuto);
+    });
+  }
+  if (qcNVoiceMute) {
+    qcNVoiceMute.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (inVehicle) {
+        if (!host('qc-navi-voice-mute')) return;
+        if (qcState.naviAppMuted || qcState.quickWrite === false || qcState.soundWrite === false) return;
+      }
+      qcLock.nvoice = 0;
+      var nextMute = !(qcState.naviVoiceMuted || qcState.naviVoice === 0);
+      if (nextMute) {
+        if (qcState.naviVoice > 0) qcLastVoice = qcState.naviVoice;
+        qcState.naviVoiceMuted = true;
+      } else {
+        qcState.naviVoiceMuted = false;
+        if (qcState.naviVoice === 0) qcState.naviVoice = qcLastVoice || 16;
+      }
+      renderQuickControlState();
+    });
+  }
+  if (qcNEffectMute) {
+    qcNEffectMute.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (inVehicle) {
+        if (!host('qc-navi-effect-mute')) return;
+        if (qcState.quickWrite === false || qcState.soundWrite === false) return;
+      }
+      qcLock.neffect = 0;
+      var nextMute = !(qcState.naviEffectMuted || qcState.naviEffect === 0);
+      if (nextMute) {
+        if (qcState.naviEffect > 0) qcLastEffect = qcState.naviEffect;
+        qcState.naviEffectMuted = true;
+      } else {
+        qcState.naviEffectMuted = false;
+        if (qcState.naviEffect === 0) qcState.naviEffect = qcLastEffect || 14;
+      }
+      renderQuickControlState();
+    });
+  }
+  if (qcMemoRecBtn) {
+    qcMemoRecBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (qcState.voiceBusy) return;
+      if (inVehicle) {
+        host('qc-voice-memo');
+      } else {
+        qcState.voiceRecording = !qcState.voiceRecording;
+        renderQuickControlState();
+      }
+    });
+  }
+  if (qcMemoOpen) {
+    qcMemoOpen.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      closeQuickDrawer();
+      if (inVehicle) host('voicememo');
+      else navigateTo('memo');
+    });
+  }
+  document.getElementById('qc-open-btn').addEventListener('click', openQuickDrawer);
+  document.getElementById('qc-close-top').addEventListener('click', closeQuickDrawer);
+  qcHeading.addEventListener('click', function () {
+    if (!qcDraft) closeQuickDrawer();
+  });
+  document.getElementById('qc-close-bottom').addEventListener('click', closeQuickDrawer);
   document.getElementById('qc-settings-btn').addEventListener('click', function () {
     if (qcDraft) closeQuickEditor();
     else showQuickEditor();
   });
-  Array.prototype.forEach.call(qcDrawer.querySelectorAll('[data-qc]'), function (btn) {
+  Array.prototype.forEach.call(qcDrawer.querySelectorAll('button[data-qc]'), function (btn) {
     btn.addEventListener('click', function () {
       var act = btn.getAttribute('data-qc');
       if (act === 'displayOff') {
-        qcDrawer.hidden = true;
-        navigateTo('standby');
-      } else if (act === 'screenLayout') {
-        qcDrawer.hidden = true;
-        navigateTo('screenlayout');
-      } else if (act === 'soundSettings') {
-        qcDrawer.hidden = true;
-        soundSection = 'guidance';
-        settingsSection = 'sound';
-        navigateTo('settings');
-        renderSettingsStage();
-      } else if (act === 'quietMode' && livePreview) {
-        host('volume-mute');
-      } else if (act === 'connectivity') {
-        qcDrawer.hidden = true;
-        openDeviceSettings();
-      } else if (act === 'voiceMemo') {
-        qcDrawer.hidden = true;
-        navigateTo('memo');
-      } else if (act === 'driverSwitch') {
-        qcDrawer.hidden = true;
-        if (inVehicle) host('settings-profile');
-        else openProfilePicker();
-      } else {
-        var cur = btn.getAttribute('aria-pressed') === 'true';
-        btn.setAttribute('aria-pressed', String(!cur));
+        closeQuickDrawer();
+        if (inVehicle) host('qc-display-off');
+        else navigateTo('standby');
+      } else if (act === 'splitScreen') {
+        state.splitOpen = !state.splitOpen;
+        saveDisplay();
+        renderSplitWidget();
+        renderQuickControlState();
+        showNotice(state.splitOpen ? '분할 화면을 켰습니다.' : '분할 화면을 껐습니다.');
+      } else if (act === 'rearSleep') {
+        if (inVehicle) {
+          if (!host('qc-rear-sleep')) return;
+          if (qcState.quickWrite === false) return;
+        }
+        qcState.rearSleep = !qcState.rearSleep;
+        renderQuickControlState();
       }
     });
   });
@@ -11015,7 +12773,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       splitTouchTimer = window.setTimeout(function () { splitCard.classList.remove('touching'); }, 2500);
     }
     var card = cardAt(ev.target);
-    var fromControl = ev.target.closest ? ev.target.closest('.circle-btn, .reorder-btn') : closestMove(ev.target); // c30-ok: 없으면 closestMove
+    var inQcCtrl = false;
+    for (var qn = ev.target; qn && qn.nodeType === 1; qn = qn.parentNode) {
+      if (/(^|\s)(qc-bar-wrap|qc-sub-btn|qc-memo-rec|qc-memo-open)(\s|$)/.test(qn.className || '')) { inQcCtrl = true; break; }
+    }
+    var fromControl = inQcCtrl || (ev.target.closest ? ev.target.closest('.circle-btn, .reorder-btn') : closestMove(ev.target)); // c30-ok: 없으면 closestMove
     var stacked = window.innerWidth <= 650 && window.innerHeight > window.innerWidth;
     var widgetHandle = ev.target.hasAttribute && ev.target.hasAttribute('data-widget-handle');
     if (card && !fromControl && (!card.hasAttribute('data-widget-card') || widgetHandle) &&
@@ -11116,14 +12878,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       return true;
     }
     if (g.fromTop && dy > 45 && Math.abs(dy) > Math.abs(dx)) {
-      qcDrawer.hidden = false;
-      syncNativeMapSlot();
+      openQuickDrawer();
       return true;
     }
     if (!qcDrawer.hidden && dy < -45 && Math.abs(dy) > Math.abs(dx)) {
-      closeQuickEditor();
-      qcDrawer.hidden = true;
-      syncNativeMapSlot();
+      closeQuickDrawer();
       return true;
     }
     // 하단 미디어 칸의 좌우 스와이프: 왼쪽=다음 곡, 오른쪽=이전 곡(60px 이상).
@@ -11297,9 +13056,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     drawWallpaper();
     showPage(pageName);
     if (opts && opts.qcOpen) {
-      document.getElementById('qc-drawer').hidden = false;
+      openQuickDrawer();
     } else {
-      document.getElementById('qc-drawer').hidden = true;
+      closeQuickDrawer();
     }
   };
 
@@ -11336,7 +13095,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   showPage('home');
 }());
 </script>
-<script>window.K8_MARQUEE = '.hcard-caption-main strong, .hcard-caption-main span, .app-tile-caption strong, .media-single-title, .media-single-artist, .media-single-album, .bb-destination, .bb-media-meta strong, .bb-media-meta span';</script>
+<script>window.K8_MARQUEE = '.hcard-caption-main strong, .hcard-caption-main span, .app-tile-caption strong, .media-single-title, .media-single-artist, .media-single-album, .bb-destination, .bb-media-meta strong, .bb-media-meta span, ' +
+  '.cc-k-title, .cc-k-sub, .cc-pl-row.cur .cc-pl-t, .cc-u-row.cur .cc-u-title, .cc-u-cur-title, .cc-u-cur-sub, .cc-hub-np-title, .cc-hub-np-sub, .cc-big, .cc-d-artist, .cc-d-album';</script>
 <script src="marquee.js"></script>
 </body>
 </html>

@@ -43,6 +43,19 @@ button:active { background: rgba(255,255,255,.08); border-radius: 12px; }
 #track-text { vertical-align: middle; }
 /* 랜덤·반복·곡 숨김은 순정 상태 표시만(밖에서 바꿀 방법이 없다) → 눌러도 반응 없게 */
 .rbtn { pointer-events: none; }
+/* 0.5.0-test124: USB 는 순정 USB 음악 원격 서비스(tx=22/23/83)로 실제 조작 → 누를 수 있게 */
+#stage.usb-live .rbtn { pointer-events: auto; }
+/* USB 시크바: 3px 선 위아래로 넉넉한 터치 칸(선·시간 자리는 그대로) */
+#seek { position: absolute; left: 139px; top: 500px; width: 1125px; height: 60px; z-index: 1; }
+#seek-knob { position: absolute; top: 21px; width: 18px; height: 18px; margin-left: -9px; border-radius: 9px; background: #f0f0f0; pointer-events: none; }
+#art.tappable:active { opacity: .85; }
+/* 곡 숨김 확인창(⑨): 시트 안에서만 뜬다 */
+#confirm { position: absolute; left: 0; top: 0; width: 1888px; height: 658px; background: rgba(0,0,0,.62); z-index: 5; border-radius: 18px 18px 0 0; }
+#confirm-box { position: absolute; left: 524px; top: 170px; width: 840px; height: 300px; background: #303133; border-radius: 14px; }
+#confirm-text { position: absolute; left: 40px; right: 40px; top: 52px; font-size: 30px; line-height: 44px; color: #f0f0f0; text-align: center; white-space: normal; word-break: keep-all; }
+#confirm-box button { top: 196px; width: 360px; height: 76px; border-radius: 10px; font-size: 28px; color: #f0f0f0; background: #45474a; }
+#confirm-no { left: 40px; }
+#confirm-yes { left: 440px; background: #1e8a79 !important; font-weight: bold; }
 /* 오른쪽 열이 보이면 긴 제목·가수·앨범이 아이콘에 닿지 않게 */
 #stage.has-col #title, #stage.has-col #artist, #stage.has-col #album, #stage.has-col #device { width: 960px !important; }
 .rbtn .ic-fill { fill: #8a8d92; }
@@ -132,7 +145,11 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   <span class="p" id="cur" style="left:159px;top:538px;font-size:22px;color:#b9b9bd"></span>
   <span class="p" id="dur" style="left:1144px;top:538px;width:100px;text-align:right;font-size:22px;color:#b9b9bd"></span>
   <span id="art"><img id="cover" alt="" hidden><span id="art-skel" hidden></span></span>
+  <span id="seek" hidden><span id="seek-knob"></span></span>
+  <div id="confirm" hidden><div id="confirm-box"><div id="confirm-text">이 곡을 USB의 /Hidden_ 폴더로 옮겨 숨길까요?</div><button type="button" id="confirm-no">취소</button><button type="button" id="confirm-yes">숨기기</button></div></div>
 </div></div>
+<script>window.K8_MARQUEE = '#title, #artist, #album, #device';</script>
+<script src="marquee.js"></script>
 <script>
 (function () {
   'use strict';
@@ -142,6 +159,8 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   var REP_ONE = '<svg viewBox="0 0 40 52"><path class="ic-stroke" d="M6 26v-5c0-3.3 2.7-6 6-6h15M34 26v5c0 3.3-2.7 6-6 6H13"/><path class="ic-fill" d="M25 10.5l9 4.5-9 4.5zM15 32.5L6 37l9 4.5z"/><path class="ic-fill" d="M17.4 22.8l2.7-2.2h1.6v11h-2.1v-8.4l-1.5 1.2z"/></svg>';
   var LIKE_OFF = '<svg viewBox="0 0 40 52"><path d="M20 39.5C20 39.5 5 29.5 5 19.8 5 15.1 8.7 12 13 12c2.8 0 5.3 1.5 7 3.8 1.7-2.3 4.2-3.8 7-3.8 4.3 0 8 3.1 8 7.8 0 9.7-15 19.7-15 19.7z" style="fill:none;stroke:#8a8d92;stroke-width:3.2;stroke-linejoin:round"/></svg>';
   var LIKE_ON = '<svg viewBox="0 0 40 52"><path d="M20 39.5C20 39.5 5 29.5 5 19.8 5 15.1 8.7 12 13 12c2.8 0 5.3 1.5 7 3.8 1.7-2.3 4.2-3.8 7-3.8 4.3 0 8 3.1 8 7.8 0 9.7-15 19.7-15 19.7z" style="fill:#f0f0f0;stroke:#f0f0f0;stroke-width:2;stroke-linejoin:round"/></svg>';
+  // 0.5.0-test124: 폴더(카테고리) 반복 — 반복 화살표 가운데 작은 폴더
+  var REP_FOLDER = '<svg viewBox="0 0 40 52"><path class="ic-stroke" d="M6 26v-5c0-3.3 2.7-6 6-6h15M34 26v5c0 3.3-2.7 6-6 6H13"/><path class="ic-fill" d="M25 10.5l9 4.5-9 4.5zM15 32.5L6 37l9 4.5z"/><path class="ic-fill" d="M14 21.5h5l1.6 1.8H26v7.7H14z"/></svg>';
   var stage = document.getElementById('stage'), panel = document.getElementById('panel');
   var fxEl = document.getElementById('fx');
   var fxDots = [document.getElementById('fx-d0'), document.getElementById('fx-d1'), document.getElementById('fx-d2')];
@@ -153,7 +172,10 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   var trackEl = document.getElementById('track'), trackTextEl = document.getElementById('track-text');
   var shufBtn = document.getElementById('shuffle'), repBtn = document.getElementById('repeat'), hideBtn = document.getElementById('hide');
   var likeBtn = document.getElementById('like'), infoBtn = document.getElementById('info');
-  var lastRepOne = false, lastLikeOn = false, lastToggleIco = '';
+  var lastRepIco = '', lastLikeOn = false, lastToggleIco = '';
+  var usbLive = false, seekable = false;
+  var seekEl = document.getElementById('seek'), seekKnob = document.getElementById('seek-knob');
+  var confirmEl = document.getElementById('confirm'), artEl = document.getElementById('art');
   var playing = false, posBase = 0, posAt = Date.now(), dur = 0, closing = false;
   var lastDrawnSec = -1, lastDrawnDur = -1;
   var lastActionAt = Object.create(null), lastActionName = '';
@@ -300,7 +322,9 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     if (!force && sec === lastDrawnSec && dur === lastDrawnDur) return;
     lastDrawnSec = sec;
     lastDrawnDur = dur;
-    document.getElementById('played').style.width = (dur > 0 ? Math.round(1085 * Math.min(p, dur) / dur) : 0) + 'px';
+    var playedPx = dur > 0 ? Math.round(1085 * Math.min(p, dur) / dur) : 0;
+    document.getElementById('played').style.width = playedPx + 'px';
+    if (seekable) seekKnob.style.left = (20 + playedPx) + 'px';
     document.getElementById('cur').textContent = dur > 0 ? clock(p) : '';
     document.getElementById('dur').textContent = dur > 0 ? clock(dur) : '';
   }
@@ -318,14 +342,68 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   var extraActs = ['shuffle', 'repeat', 'hide', 'like', 'info'];
   for (var ei = 0; ei < extraActs.length; ei++) {
     (function (act) {
-      document.getElementById(act).onclick = function () { send(act); };
+      document.getElementById(act).onclick = function () {
+        if (!usbLive) { send(act); return; }
+        if (act === 'hide') { confirmEl.hidden = false; return; }   // ⑨ 확인 후에만 숨김
+        if ((act === 'shuffle' || act === 'repeat') && allowAction('usb-' + act)) send('usb-' + act);
+      };
     })(extraActs[ei]);
   }
+  document.getElementById('confirm-no').onclick = function () { confirmEl.hidden = true; };
+  document.getElementById('confirm-yes').onclick = function () {
+    confirmEl.hidden = true;
+    if (usbLive && allowAction('usb-hide')) { send('usb-hide'); beginSwitchShimmer(); }
+  };
+  // ⑪ 앨범 이미지 탭 → 테마 USB 음악의 그 앨범 곡 목록
+  artEl.onclick = function () {
+    if (usbLive && allowAction('usb-album')) send('usb-album');
+  };
+  // ⑤ USB 시크바: 누르거나 끌면 손가락 자리로, 뗄 때 한 번만 순정에 보낸다(tx=26)
+  var seekDrag = false, seekTouchAt = 0;
+  function seekMsAt(e) {
+    var t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]) || e;
+    var s = (window.innerWidth || 1920) / 1920;
+    var x = (t.clientX / s) - 16 - 159;   // 16: #panel left, 159: #line left
+    var r = Math.max(0, Math.min(1, x / 1085));
+    return Math.round(r * dur);
+  }
+  function previewSeek(ms) {
+    posBase = ms; posAt = Date.now();
+    progress(true);
+  }
+  seekEl.addEventListener('touchstart', function (e) {
+    if (!seekable || dur <= 0) return;
+    e.stopPropagation();
+    seekDrag = true;
+    previewSeek(seekMsAt(e));
+  }, false);
+  seekEl.addEventListener('touchmove', function (e) {
+    if (!seekDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    previewSeek(seekMsAt(e));
+  }, false);
+  seekEl.addEventListener('touchend', function (e) {
+    if (!seekDrag) return;
+    e.stopPropagation();
+    seekDrag = false;
+    seekTouchAt = Date.now();
+    var ms = seekMsAt(e);
+    previewSeek(ms);
+    send('usb-seek:' + ms);
+  }, false);
+  seekEl.addEventListener('touchcancel', function () { seekDrag = false; }, false);
+  seekEl.addEventListener('click', function (e) {   // 마우스(PC 미리보기)
+    if (!seekable || dur <= 0 || seekDrag || Date.now() - seekTouchAt < 700) return;   // 터치 뒤 따라오는 click 은 무시
+    var ms = seekMsAt(e);
+    previewSeek(ms);
+    send('usb-seek:' + ms);
+  }, false);
   // 아래로 끌어 닫기: 손가락을 따라 내려가고, 120px 넘게 내리면 닫힘, 아니면 제자리로.
   var dragY = null, dragDy = 0, SLIDE = '-webkit-transform .34s cubic-bezier(.2, .8, .25, 1)';
   function move(y) { panel.style.webkitTransform = panel.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
   panel.addEventListener('touchstart', function (e) {
-    if (closing || lyricsPanel.contains(e.target)) return;
+    if (closing || lyricsPanel.contains(e.target) || !confirmEl.hidden) return;
     dragY = e.touches[0].screenY; dragDy = 0;
   }, false);
   panel.addEventListener('touchmove', function (e) {
@@ -429,6 +507,9 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     var hasCover = !coverImg.hidden;
     artSkel.hidden = !(sheetMetaLoading() || ((sheetSearching || !!requestedSheetCover) && !hasCover && sheetKnown));
   }
+  function setSheetText(el, text) {
+    if (el.querySelector('.skel-line') || el.textContent !== text) el.textContent = text;
+  }
   function renderSheetMeta() {
     var loading = sheetMetaLoading();
     var titleEl = document.getElementById('title');
@@ -439,9 +520,10 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       artistEl.innerHTML = skelLineHtml('380px');
       albumEl.innerHTML = skelLineHtml('280px');
     } else {
-      titleEl.textContent = (lastTitle && !isPlaceholderTitle(lastTitle, lastArtist)) ? lastTitle : '타이틀 정보 없음';
-      artistEl.textContent = lastArtist || '아티스트 정보 없음';
-      albumEl.textContent = lastAlbum || '앨범 정보 없음';
+      // 같은 글이면 다시 쓰지 않는다: 긴 제목 흐르기(marquee.js)가 매초 처음으로 돌아가지 않게(버그 2)
+      setSheetText(titleEl, (lastTitle && !isPlaceholderTitle(lastTitle, lastArtist)) ? lastTitle : '타이틀 정보 없음');
+      setSheetText(artistEl, lastArtist || '아티스트 정보 없음');
+      setSheetText(albumEl, lastAlbum || '앨범 정보 없음');
     }
     refreshSheetArt();
   }
@@ -605,17 +687,28 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       var sh = typeof o.shuffle === 'number' ? o.shuffle : -1;
       shufBtn.hidden = sh < 0;
       shufBtn.className = sh === 1 ? 'btn rbtn on' : 'btn rbtn';
+      // 0.5.0-test124: StockMedia.sheetRepeat() 0 전체 반복 / 1 폴더(카테고리) 반복 / 2 한 곡 반복 / -1 모름.
+      // 순정 USB 는 반복 끔이 없다(늘 셋 중 하나) → 모두 켜진 색, 아이콘으로 구분.
       var rp = typeof o.repeat === 'number' ? o.repeat : -1;
       repBtn.hidden = rp < 0;
-      repBtn.className = (rp === 1 || rp === 2) ? 'btn rbtn on' : 'btn rbtn';
-      var repOne = rp === 2;
-      if (repOne !== lastRepOne) {
-        lastRepOne = repOne;
-        repBtn.innerHTML = repOne ? REP_ONE : REP_ALL;
+      repBtn.className = rp >= 0 ? 'btn rbtn on' : 'btn rbtn';
+      var repIco = rp === 2 ? REP_ONE : rp === 1 ? REP_FOLDER : REP_ALL;
+      if (repIco !== lastRepIco) {
+        lastRepIco = repIco;
+        repBtn.innerHTML = repIco;
       }
+      repBtn.setAttribute('aria-label', rp === 2 ? '한 곡 반복' : rp === 1 ? '폴더 반복' : '전체 반복');
       var hd = typeof o.hide === 'number' ? o.hide : -1;
       hideBtn.hidden = hd < 0;
       hideBtn.className = hd === 1 ? 'btn rbtn on' : 'btn rbtn';
+      // USB 는 순정 원격 서비스로 실제 조작(셔플·반복·숨김·시크·앨범 이동)
+      usbLive = o.seekable === true && lastSource === 'usb';
+      seekable = usbLive;
+      seekEl.hidden = !seekable;
+      artEl.className = usbLive ? 'tappable' : '';
+      if (usbLive) stage.classList.add('usb-live'); else stage.classList.remove('usb-live');
+      if (!usbLive) confirmEl.hidden = true;
+      if (o.album && lastSource === 'usb' && !lastAlbum) { lastAlbum = String(o.album); renderSheetMeta(); }
       var lk = typeof o.like === 'number' ? o.like : -1;
       likeBtn.hidden = lk < 0;
       likeBtn.className = lk === 1 ? 'btn on' : 'btn';
@@ -637,12 +730,14 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       qualEl.hidden = !ql;
       if (ql) qualEl.style.right = (ef ? 644 + fxEl.offsetWidth + 12 : 644) + 'px';
       var hasCol = !!tr || sh >= 0 || rp >= 0 || hd >= 0;
-      stage.className = hasCol ? 'has-col' : '';   // #panel 은 열림 표시(className = 'open')를 따로 쓴다
+      if (hasCol) stage.classList.add('has-col'); else stage.classList.remove('has-col');   // #panel 은 열림 표시(className = 'open')를 따로 쓴다
+      progress(true);
     },
     close: close
   };
   renderToggle();
   repBtn.innerHTML = REP_ALL;
+  lastRepIco = REP_ALL;
   likeBtn.innerHTML = LIKE_OFF;
   fit();
   window.addEventListener('resize', fit);
