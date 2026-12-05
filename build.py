@@ -79,7 +79,7 @@ def build(sdk, jdk, output):
                 if not art.is_file():
                     raise FileNotFoundError(f"Missing Christmas tile asset: {art}")
                 apk.write(art, "assets/xmas/" + art.name)
-            for name in ("standby-tree.jpg", "standby-tree-mask.png"):   # test137 대기 화면 트리 그림 + 가장자리 마스크
+            for name in ("standby-tree.webp",):   # test142 대기 화면 풀블리드 단일 알파 트리
                 art = xmas_dir / name
                 if not art.is_file():
                     raise FileNotFoundError(f"Missing Christmas standby asset: {art}")

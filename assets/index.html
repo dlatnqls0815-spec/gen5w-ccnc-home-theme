@@ -3123,11 +3123,12 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="christmas"] .standby-weather,
 .shell[data-season="christmas"] .standby-media { position: relative; z-index: 2; }
 .shell[data-season="christmas"] .standby-xmas-art {
-  display: block; position: absolute; right: 0; top: 0; bottom: 0; width: 64%; height: 100%;
-  pointer-events: none; z-index: 1; overflow: visible;
-  /* 크리스마스일 때만 규칙이 맞아 그때만 읽는다. 가장자리는 작은 알파 마스크로 캔버스 배경에 녹인다(Chrome 30 -webkit-mask). */
-  background: url(xmas/standby-tree.jpg) center center no-repeat; background-size: 100% 100%;
-  -webkit-mask-image: url(xmas/standby-tree-mask.png); -webkit-mask-size: 100% 100%; -webkit-mask-repeat: no-repeat;
+  display: block; position: absolute; right: 0; top: 0; bottom: 0; width: 65%; height: 100%;
+  pointer-events: none; z-index: 1;
+  -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  /* test142: .deck 바깥(#shell z-index:1) 풀블리드 + 밤하늘 투명화 단일 알파 에셋(Chrome 30 마스크 미사용). */
+  background: url(xmas/standby-tree.webp) right bottom no-repeat; background-size: auto 100%;
 }
 .shell[data-season="christmas"] .standby-date,
 .shell[data-season="christmas"] .standby-media-tag { color: #e2c896; }
@@ -3146,6 +3147,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 <div class="shell" id="shell" data-bg="blue" data-style="A" data-season="none">
   <!-- 5W Mod Blue Wallpaper Canvas -->
   <div class="wallpaper" aria-hidden="true"><canvas id="wallpaper-canvas"></canvas><div class="wallpaper-photo" id="wallpaper-photo"></div></div>
+  <!-- 0.5.0-test142: 크리스마스 대기 화면 풀블리드 트리 배경(assets/xmas/standby-tree.webp, tools/xmas_standby_art.py). -->
+  <div class="standby-xmas-art" id="standby-xmas-art" aria-hidden="true" hidden></div>
 
   <!-- Top Header Bar -->
   <header class="top" id="top-bar">
@@ -3193,8 +3196,6 @@ button.detail-settings-row.switch-row .stock-row-note {
   <main class="deck" id="deck">
     <!-- Page 0: Standby / Wallpaper Screen (5W mod video 1s) -->
     <section id="view-standby" class="standby-view" aria-label="대기 화면" hidden>
-      <!-- 0.5.0-test137: 코드로 그린 SVG 트리 대신 GPT 생성 오리지널 그림(assets/xmas/standby-tree.jpg, tools/xmas_standby_art.py). -->
-      <div class="standby-xmas-art" aria-hidden="true"></div>
       <p class="standby-date" id="standby-date">11월 18일 (수)</p>
       <div class="standby-clock" id="standby-clock">11:29<small>PM</small></div>
       <svg class="standby-dial" id="standby-dial" viewBox="0 0 100 100" role="img" aria-label="아날로그 시계" hidden>
@@ -8532,10 +8533,12 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   /* Render Settings Main Grid (5W mod video 22s/26s vector icons) */
-  /* 위 가운데 날짜: 홈·전체 메뉴·설정 첫 화면(하위 설정 화면은 순정처럼 제목만). */
+  /* 위 가운데 날짜. test141(사용자 요청, 실차 사진): 홈·전체 메뉴·설정 첫 화면만 → 대기·미디어 허브·설정 하위 등 모든 화면.
+     위 가운데를 다른 것이 쓰는 화면만 뺀다: 검색·지도, 가운데 탭이 있는 라디오·음악·자연의 소리·미디어 재생. */
+  var TOP_DATE_OFF = ['search', 'navi', 'radio', 'music', 'nature', 'media'];
   function syncTopDate(page) {
     page = page || state.page;
-    setClass(shell, 'show-date', page === 'home' || isAppsPage(page) || (page === 'settings' && !settingsSection));
+    setClass(shell, 'show-date', TOP_DATE_OFF.indexOf(page) === -1);
   }
   function renderSettingsStage() {
     syncTopDate();
@@ -11161,6 +11164,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     document.querySelector('.standby-media').hidden = state.standbyMode !== 'frame';
 
     document.getElementById('view-standby').hidden = next !== 'standby';
+    var standbyXmasArt = document.getElementById('standby-xmas-art');
+    if (standbyXmasArt) {
+      standbyXmasArt.hidden = next !== 'standby';
+      standbyXmasArt.style.webkitTransform = standbyXmasArt.style.transform = 'translate3d(0,0,0)';
+    }
     document.getElementById('view-home').hidden = next !== 'home';
     ensureAppsPanels();
     for (var ai = 0; ai < appPages.length; ai++) {
@@ -13676,6 +13684,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     slide.preview.style.transform = slide.preview.style.webkitTransform = 'translate3d(0,0,0)';
     slide.preview.style.transition = slide.preview.style.webkitTransition = '';
     if (slide.preview !== panelFor(state.page)) slide.preview.hidden = true;
+    if (slide.xmasArt) {
+      offsetPanel(slide.xmasArt, 0);
+      slide.xmasArt.hidden = state.page !== 'standby';
+    }
     deck.classList.remove('is-sliding');
     var endPage = slide.committing ? slide.next : state.page;
     var hadMap = !!slide.mapHome;
@@ -13735,8 +13747,18 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     void preview.offsetWidth;
     deck.classList.add('is-sliding');
+    var xmasArt = document.getElementById('standby-xmas-art');
+    var xmasRole = state.seasonTheme === 'christmas'
+      ? (state.page === 'standby' ? 'current' : (next === 'standby' ? 'preview' : ''))
+      : '';
+    var shellW = shell.clientWidth || width;
+    if (xmasRole && xmasArt) {
+      xmasArt.hidden = false;
+      offsetPanel(xmasArt, xmasRole === 'preview' ? direction * shellW : 0);
+    }
     var mapHome = state.page === 'home' ? 'current' : (next === 'home' ? 'preview' : '');
     slide = { next: next, direction: direction, width: width, current: current, preview: preview,
+      xmasArt: xmasRole ? xmasArt : null, xmasRole: xmasRole, shellW: shellW,
       offset: 0, mapHome: mapHome, startAt: Date.now() };
     if (mapHome) {
       // 넘김 동안 네이티브 지도는 끄지 않고 표시만 숨긴다 → 웹뷰 카드 안의 최신 지도 스냅샷이 카드와 100% 칼싱크로 움직인다.
@@ -13749,6 +13771,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   function applySlidePosition(s, x) {
     offsetPanel(s.current, x);
     offsetPanel(s.preview, x + s.direction * s.width);
+    if (s.xmasArt && s.xmasRole) {
+      var sx = s.width ? (x * s.shellW / s.width) : x;
+      offsetPanel(s.xmasArt, s.xmasRole === 'preview' ? sx + s.direction * s.shellW : sx);
+    }
     s.offset = x;
   }
 

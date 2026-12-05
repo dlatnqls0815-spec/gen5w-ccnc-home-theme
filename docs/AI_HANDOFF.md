@@ -1,5 +1,24 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test142: 크리스마스 대기 화면 트리–배경 경계선 제거 (풀블리드 + 밤하늘 투명화 단일 알파 WebP) (2026-12-05, 미설치, test141 위, 22:30 USB 메모리에 묶음 넣음)
+- 제보: 홈 화면 왼쪽 스와이프(대기 화면)에서 크리스마스 트리와 화면 배경 사이에 경계선이 보임.
+- 원인: ① `standby-tree.jpg` 의 어두운 밤하늘(`RGB 4,17,35`)이 캔버스 배경(`RGB 21,33,53`)·골드 보케를 가려 상·좌·우 어두운 사각형 띠 발생
+  ② `.deck` 여백(`top:13.1%`, `right:2.2%`, `bottom:7.9%`) 안에 갇혀 하단 눈밭이 바닥보다 57px 위에서 수평으로 끊기고 우측 42px 앞에서 잘림
+  ③ 왼쪽 거울 이어붙임 이음새(`u=0.274`)에서 마스크 알파가 233/255(91%)로 노출 ④ `-webkit-mask-image` 사각형 곱 페이드 및 Chrome 30 GPU 리스크.
+- **수정**:
+  - `tools/xmas_standby_art.py`: 거울 패딩·별도 마스크 PNG 제거. `standby-tree-B.png` 를 `1080x720`(3:2)으로 리사이즈하고 균일 밤하늘(`RGB 4,17,35`)을 픽셀 단위 투명화(sky knockout + `a_content` 기준 역보정) + 트리 원뿔·우측 소나무·하단 눈밭 보호 + 좌측 넓은 유기적 페이드 + 하단 끝 13% 은은한 밤안개 비네팅(`#050c19`) → `assets/xmas/standby-tree.webp`(194KB, lossy q86 + lossless alpha). 기존 `standby-tree.jpg`·`standby-tree-mask.png` 삭제.
+  - `assets/index.html`: `#standby-xmas-art` 를 `#view-standby` 내부에서 `#shell` 직계 자식(`z-index: 1`, `.wallpaper` 위 · `.deck`/`.home-pager`/`.top` 아래)으로 옮겨 `right: 0; top: 0; bottom: 0; width: 65%; height: 100%; background: url(xmas/standby-tree.webp) right bottom no-repeat; background-size: auto 100%;` 풀블리드 배치(`-webkit-mask-image` 제거).
+  - `showPage`·`createSlide`·`applySlidePosition`·`clearPageSlide` 에서 `#standby-xmas-art` 의 `hidden` 및 `translate3d` 를 `#view-standby` 와 1:1 동기화.
+  - `build.py` 에셋 목록 갱신(`standby-tree.webp`), `AndroidManifest.xml`(versionCode 203)·`tools/build_nemesis.py` 버전 `0.5.0-test142` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음, `c30_preview.cjs standby home` 통과,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test142-USB.zip` sha256 `ab896a63a0e12baaba704ee0cac29c782a6b43c1f7772b0f7cc665c9878daed8`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test142/standby-xmas.png`, `swipe-mid.png`, `home-xmas.png`): 알파 WebP 정상 렌더, 상·하·좌·우 경계선·거울 이음새 없음, 스와이프 동기화 정상, 페이지 오류 없음.
+- **차에서 볼 것**: 크리스마스 테마에서 홈 → 왼쪽 스와이프(대기 화면) 시 트리 상·하·좌·우 경계선이 보이지 않는지, 홈↔대기 왕복 스와이프 때 트리가 시계와 함께 끊김 없이 움직이는지.
+- **(같은 test142, 다른 세션 Claude 추가) 위 가운데 날짜를 거의 모든 화면에**: 사용자 실차 사진(미디어 허브·대기 화면·설정 › 차량)에서 크리스마스 별(날짜 옆 장식, `drawSparkle4` w*0.592)만 있고 날짜가 없었음.
+  `syncTopDate`: 홈·전체 메뉴·설정 첫 화면만 → `TOP_DATE_OFF`(`search`·`navi`·가운데 탭이 있는 `radio`·`music`·`nature`·`media`)만 빼고 모두. 테마 상관없이.
+  Edge 1920x720 겹침 검사(`elementsFromPoint`): 탭 화면 4곳 외엔 겹침 없음. 사진 `private/emu/test141-date/`(빼기 전 상태 포함). 에뮬레이터는 다른 작업이 쓰는 중이라 안 돌림.
+  이 수정이 들어간 묶음: `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test142-USB.zip` sha256 `bcb58aefa5ef4605b088f7eee3e6f9506b3372880d09d2a0d103e75bb745ead9`(트리 webp 작업 포함, `c30_check` 0곳·`bar_guard` 36화면 같음). 미커밋.
+
 ## 0.5.0-test141: CarPlay 카드 열기 값 · 퀵 컨트롤 내비 음량 5W 연결 · 퀵 컨트롤 닫기 애니메이션 (2026-12-05, 미설치, test140 위)
 - 제보: Android Auto 는 카드로 바로 열리는데 Apple CarPlay 는 안 됨.
 - 근거(`private/oem/launcher/Launcher_WP3.dump.txt`, UTF-16): 순정 런처는 `com.daudio.app.dipo/.ui.DipoActivity` 를 열 때 `CarPlayMode=2`(int)·`EXTRA_TAB_VALUE=-1`(int)을 넣는다
