@@ -1,5 +1,25 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test140: 크리스마스 미디어 허브 맨 왼쪽 '재생 중' 카드도 GPT 그림 바탕 (2026-12-05, 미설치·미커밋, test139 위)
+- 요청: 허브 맨 왼쪽(재생 중 2칸 카드)도 타일과 비슷하게.
+- 그림: 코덱스 이미지 생성 2안(`private/xmas-art/hub-np/hub-np-A/B.png`, 1536x1024, 가운데 비우고 오른쪽 위 소나무 가지·아래 눈빛·청록 빛줄기).
+  B안을 **좌우 뒤집어** 씀(가지가 오른쪽 위 '재생 중' 표시 뒤에 겹쳐 글씨가 안 보였음 → 왼쪽 위 앨범 표지 뒤로).
+  `tools/xmas_hub_art.py <폴더>` 가 `hub-np.png` 를 카드 비율 596:448 로 가운데 잘라 600x451 `assets/xmas/hub-np.jpg`(18KB).
+- `index.html`: `.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np` 에 남색 막(위 0.38→아래 0.58) + `url(xmas/hub-np.jpg)` cover. 카드 크기·글자 자리 그대로.
+- 검증: `build.py`(versionCode 201) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB zip sha256 `6e802bbd33d8336398869220288fe247008aec960c76ff1a084d56907d362a68`.
+  에뮬레이터 `private/emu/test140/hub-xmas-np.png`, 페이지 오류 없음.
+
+## 0.5.0-test139: 크리스마스 테마 미디어 허브 타일을 GPT 생성 그림으로 (2026-12-05, 미설치·미커밋, test138 위)
+- 요청(실차 사진): 미디어 허브 타일(멜론·지니·FM·AM…)도 테마에 맞게, GPT 로, 비율은 그대로.
+- **그림**: 코덱스 이미지 생성(`ai-worker.ps1 -Worker codex`, 3묶음 동시)으로 소스 11개(fm·am·dmb·bt·usb·usbvideo·melon·genie·nature·carplay·aa) 정사각형 1024 원본
+  (`private/xmas-art/hub1~3/`, 지시문 `prompt.md`, 모아 보기 `private/xmas-art/hub-sheet.jpg`). 공통: 밤 남색 + 샴페인 금색, 소스마다 대표색 빛줄기(왼쪽 아래→오른쪽 위),
+  가운데는 비워 두고 장식은 가장자리. 글자·로고·아이콘 없음(멜론·지니 상표를 그리지 않고 기존 흰 아이콘을 위에 얹음).
+- **넣는 법**: `python tools/xmas_hub_art.py private/xmas-art/hub1 private/xmas-art/hub2 private/xmas-art/hub3` → `assets/xmas/hub-<id>.jpg`(300x300 non-progressive, 11~20KB).
+  `build.py` 가 `assets/xmas/hub-*.jpg` 를 모두 담음. `index.html` `hubCardArt()` → 크리스마스면 `hubXmasLayer(id)`: 기존 그라데이션 위에 SVG `<image xlink:href="xmas/hub-<id>.jpg">`
+  + 가운데 약한 어둡게(방사형, 0.28) + 기존 아이콘. 타일 칸 282x282·이름 칸 그대로. 그림이 없거나 테마를 끄면 원래 그라데이션.
+- **검증**: `build.py`(versionCode 200) + `build_nemesis.py` 통과(`bar_guard` 36화면 같음), USB zip sha256 `a45f83196beeca4336a903d62fe5deb1a90b5eae17ad66b71e97cc90a16f4cf8`.
+  에뮬레이터 `private/emu/test136-media/hub.cjs` → `hub-xmas-p1.png`·`hub-xmas-p2.png`(그림·아이콘 정상), `hub-none-p2.png`(테마 끄면 원래 타일), 페이지 오류 없음.
+
 ## 0.5.0-test138: 테마 배경일 때 하단바 가운데 알약 색 통일 (2026-12-05, 미설치·미커밋, test137 위)
 - 사용자 실차 사진(크리스마스·낮, 블루투스 음악): 하단바 양쪽 칸은 남색인데 가운데 소스 아이콘 줄만 순정 주간 회색(`#525150`).
   원인: 테마 배경 규칙은 `.bb-nav-keys`·`.bb-media-box`·바 바탕만 바꾸고 `.bb-icon-tabs`·`.bb-pill` 은 주간 규칙(`[data-daynight="day"]`)이 남음.

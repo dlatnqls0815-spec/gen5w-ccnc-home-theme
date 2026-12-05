@@ -84,6 +84,9 @@ def build(sdk, jdk, output):
                 if not art.is_file():
                     raise FileNotFoundError(f"Missing Christmas standby asset: {art}")
                 apk.write(art, "assets/xmas/" + name)
+            # test139 크리스마스 미디어 허브 타일 배경(tools/xmas_hub_art.py, 300x300). 없는 것은 기본 그라데이션으로 그린다.
+            for art in sorted(xmas_dir.glob("hub-*.jpg")):
+                apk.write(art, "assets/xmas/" + art.name)
         aligned = stage / "aligned.apk"
         run(zipalign, "-f", "4", unsigned, aligned)
         stage_key = stage / "k8-home.p12"

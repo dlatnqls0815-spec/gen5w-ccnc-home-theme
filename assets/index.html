@@ -2984,6 +2984,16 @@ button.detail-settings-row.switch-row .stock-row-note {
   background: rgba(14, 22, 38, 0.80);
   border-color: rgba(218, 190, 136, 0.48);
 }
+/* test140(사용자 요청): 재생 중 카드도 허브 타일처럼 GPT 생성 그림 바탕(assets/xmas/hub-np.jpg, 596:448).
+   글자·버튼이 읽히게 위에 남색 막을 깐다. 크리스마스일 때만 규칙이 맞아 그때만 그림을 읽는다. */
+.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np {
+  background-color: #0b1426;
+  background-image: -webkit-linear-gradient(top, rgba(8, 14, 28, 0.38), rgba(8, 14, 28, 0.58)), url(xmas/hub-np.jpg);
+  background-image: linear-gradient(to bottom, rgba(8, 14, 28, 0.38), rgba(8, 14, 28, 0.58)), url(xmas/hub-np.jpg);
+  background-size: 100% 100%, cover;
+  background-position: 0 0, center;
+  background-repeat: no-repeat;
+}
 .shell[data-season="christmas"] .cc-hub-art {
   border-color: rgba(218, 190, 136, 0.28);
 }
@@ -6694,7 +6704,18 @@ button.detail-settings-row.switch-row .stock-row-note {
       '<rect width="282" height="282" fill="url(#' + gid + ')"/>' +
       '<path d="M0 196L282 26v64L0 260z" fill="' + p[3] + '" opacity=".24"/>' +
       '<path d="M96 282L282 140v142z" fill="#000" opacity=".28"/>' +
-      icon + '</svg>';
+      hubXmasLayer(id) + icon + '</svg>';
+  }
+  // test139(사용자 요청): 크리스마스 테마면 허브 타일 바탕을 GPT 생성 오리지널 그림(assets/xmas/hub-<id>.jpg, 정사각형 300px)으로.
+  // 아이콘은 그대로 위에 얹고, 가운데를 살짝 어둡게 해 흰 아이콘이 읽히게 한다. 그림이 없으면 아래 그라데이션이 그대로 보인다.
+  var XMAS_HUB_IDS = /^(fm|am|dmb|bt|usb|usbvideo|melon|genie|nature|carplay|aa)$/;
+  function hubXmasLayer(id) {
+    if (state.seasonTheme !== 'christmas' || !XMAS_HUB_IDS.test(id)) return '';
+    return '<defs><radialGradient id="hubV_' + id + '" cx=".5" cy=".5" r=".5">' +
+      '<stop offset="0" stop-color="#040914" stop-opacity=".28"/><stop offset=".75" stop-color="#040914" stop-opacity=".08"/>' +
+      '<stop offset="1" stop-color="#040914" stop-opacity="0"/></radialGradient></defs>' +
+      '<image x="0" y="0" width="282" height="282" preserveAspectRatio="xMidYMid slice" xlink:href="xmas/hub-' + id + '.jpg"/>' +
+      '<rect width="282" height="282" fill="url(#hubV_' + id + ')"/>';
   }
 
   function activeHubSource() {
