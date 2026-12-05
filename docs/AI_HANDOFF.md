@@ -18,6 +18,12 @@
   주의: 복사 루프 셸이 adb 터미널(`/dev/tty`)을 물어 시험 세션이 안 끝나 시험 도구가 결과 줄 뒤 루프를 끈다(차 NEMESIS 는 제어 터미널 없음).
 - 차에서 볼 것: 퀵 컨트롤 밝기 막대(Auto 켠 채로 움직이면 수동으로 바뀌며 밝기 변화), 음성 메모 녹음 버튼·글자 → 녹음 시작/정지·파일 생김, 진단 로그 USB 저장 토스트 "USB(usb0)…".
   안 되면 진단 로그(저장되면)나 ADB 로 `logcat -s K8QuickControl` 의 `brightness`·`VoiceMemo sendCommand`.
+- **아반떼 N · 타 5W 차량 공조 자동 연동 · 2/3단계 시트 자동 인식 · 풍향 아이콘 5종 리디자인**(`src/io/github/k8home/StockCabin.java`, `assets/climate_sheet.html`):
+  - **동적 바인더 거래 번호 조회(`ensureTx`)**: `IDATCService$Stub` · `IBCMService$Stub` · `IVRService$Stub`의 `TRANSACTION_*` 필드를 차량 자체 `automotive.jar`에서 런타임 리플렉션으로 조회(차종·연식별 번호 어긋남 방지, 미발견 시 K8 폴백).
+  - **VR 공조 자동 폴백(`climateViaVr`)**: 화면 터치 공조 미지원(`supportFrontClimateControl()==0`)이면서 수동 에어컨(`isFrontMTCType()==1`)이 아닌 풀오토(DATC) 차종(아반떼 N 등)은 순정 음성인식(`HKMC_VoiceHandler`)과 동일한 `IDATCService.setVRClimateStatus(flag, val, -1)` · `setVRClimateFloatVal(2, targetTempC, seatPos)` 경로로 자동 전환(`climateMode: "vr"`). K8(`frontControl==1`)은 기존 `setFrontClimateControl` 그대로 유지.
+  - **2/3단계 시트 자동 인식 & 뒷좌석 BCM 폴백**: `BCMConstants` `HEATER_ONLY_2STEP(1)` / `HEATER_ONLY_3STEP(2)` 사양에 맞춰 2단계 좌석(아반떼 N 뒷좌석 등)은 2칸 막대(`.lv.two`) + `8→6→2` 순환, 3단계 좌석은 3칸 + `8→7→6→2` 유지. 뒷좌석 USM 미응답 시 `IBCMService` 폴백.
+  - **풍향 아이콘 5종 리디자인**: 표준 ISO 7000 착석 실루엣 + 대칭 45°/수평 화살표 + 곡선 앞유리 김서림(정면 · 정면+발 · 발 · 발+앞유리 · 앞유리).
+  - **검증**: `legacy_clamp` 0곳, `c30_check` 0곳(`climate_sheet.html` 포함), `bar_guard` 36/36 통과, Playwright 시트/아이콘 5종 시각 검수(JS 에러 0건), 합본 USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test149-USB.zip` sha256 `e1a9dbaac78f7681160b45ac0c03dd21a5fe982363188a3b2843f6bb180e6d6c`.
 
 ## 0.5.0-test148: 주간(Day) 상단 블루투스 아이콘 컷아웃 및 동종 SVG 아이콘 수정 (2026-12-06, 미설치, test147 위)
 - 요청: 실차 주간 모드에서 상단 상태바(`.top-status`) 블루투스 전화 연결 아이콘 안쪽 `B`가 검정 덩어리처럼 뭉개지는 문제 수정.
