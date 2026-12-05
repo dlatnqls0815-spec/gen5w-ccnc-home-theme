@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test148: 주간(Day) 상단 블루투스 아이콘 컷아웃 및 동종 SVG 아이콘 수정 (2026-12-06, 미설치, test147 위)
+- 요청: 실차 주간 모드에서 상단 상태바(`.top-status`) 블루투스 전화 연결 아이콘 안쪽 `B`가 검정 덩어리처럼 뭉개지는 문제 수정.
+- **코드**(`assets/index.html`, `AndroidManifest.xml`, `tools/build_nemesis.py`):
+  - 상단 블루투스 아이콘(`renderTopStatus`): 인라인 `stroke:#000`을 `.st-cut` 클래스로 분리해 야간(`#000`) 불변 + 주간(`#f4f8fc`) 밝은 컷아웃 적용.
+  - 전화 목록 직장/회사 아이콘(`office`/`work`): 인라인 `stroke:#1f1f20`을 `.ico-cut`으로 전환 및 주간 `.ico .ico-cut`/`.ico-cut-fill` 밝은 컷아웃 적용(`.mbe-slot`/`.mbe-pick` 다크 모달 보호).
+  - 대기 화면 아날로그 시계판 주간 밝은 원판(`rgba(255, 255, 255, 0.78)`), 대기질(`.standby-air`), 상단 상태 통화/충전/경고(`.is-call`, `.is-charge`, `.is-warn`) 주간 고대비 보강.
+  - `AndroidManifest.xml`(versionCode 209)·`tools/build_nemesis.py` `0.5.0-test148` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test148-USB.zip` sha256 `b1c8a08746b76adc50099f333fb9dee8be7f6835221c43c1fa1e5650b4ba9964`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test148/`): 주간 시티팝·카피바라 상단 블루투스 `B` 컷아웃 3배 확대 정상 + 야간 회귀 정상, 페이지 오류 0건.
+
 ## 0.5.0-test147: 주간(Day) 테마 전 화면 글자·아이콘 가독성 및 4개 테마 강조색 전면 개선 (2026-12-06, 미설치, test146 위)
 - 요청: 주간(Day) 모드에서 설정 허브·블루투스 오디오 등 세부 화면의 흰색/연회색 글자·아이콘 및 야간 밝은 강조색으로 인해 가독성이 떨어지는 문제를 전 화면 점검 후 일괄 수정.
 - **코드**(`assets/index.html`, `AndroidManifest.xml`, `tools/build_nemesis.py`):
