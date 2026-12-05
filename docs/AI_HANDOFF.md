@@ -1,5 +1,10 @@
 # K8 Gen5W 홈
 
+## 배포: 0.5.0-test140 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-05 09:31)
+- 커밋 `7cd33e3`(test138~140) + `a3f5800`(README·downloads test140) → `main` 병합 `b36e91f` 푸시(브랜치 `minimax/ccnc-settings` 도 푸시).
+- Release `v0.5.0-test140` "✅ 배포용", Latest: NEMESIS USB zip(sha256 `6e802bbd…d362a68`)·`k8home.install-0.5.0-test140.zip`(스토어용)·`k8home-0.5.0-test140.apk`. 알려진 문제(목록 곡 탭 엉뚱한 곡) 적어 둠.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test140.zip`(USB 묶음 안 `packages/` 의 그 파일, 이름 88_ccNC_Theme).
+
 ## 0.5.0-test140: 크리스마스 미디어 허브 맨 왼쪽 '재생 중' 카드도 GPT 그림 바탕 (2026-12-05, 미설치·미커밋, test139 위)
 - 요청: 허브 맨 왼쪽(재생 중 2칸 카드)도 타일과 비슷하게.
 - 그림: 코덱스 이미지 생성 2안(`private/xmas-art/hub-np/hub-np-A/B.png`, 1536x1024, 가운데 비우고 오른쪽 위 소나무 가지·아래 눈빛·청록 빛줄기).
