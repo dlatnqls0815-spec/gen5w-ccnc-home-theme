@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test150: 테마 주간 + 차(내비) 야간이면 홈 지도 밝게 (2026-12-06, 미설치, test149 위)
+- 요청: 주간 테마일 때 홈 화면 지도 색을 밝게. 홈 지도는 순정 내비가 우리 TextureView(`StockMapPreview`)에 직접 그리고, 주야간은 내비가
+  시스템 야간 모드(차 조명, `getNightMode`·`DAYNIGHT_CHANGED`)로 정한다 → 내비·시스템 주야간은 건드리지 않음(차 전체가 바뀜).
+- 테마 "자동"은 내비와 같은 신호라 주간이면 지도도 이미 주간. 어긋나는 건 **테마 주간 고정 + 차 야간**뿐 → 그때만 홈 지도 칸 색 보정.
+  - `index.html` `syncHomeMapLight(tone)`(syncThemeTone 안): tone day && (`data-daynight=night` 또는 신호 없고 `qcState.brightDay === false`) → `.shell.map-lighten` + `K8Host.setHomeMapLight(bool)`.
+  - 자바 `StockMapPreview.setLighten`: `setLayerPaint(ColorMatrixColorFilter)` = 밝기 반전 + 색상 180° (= CSS `invert(1) hue-rotate(180deg)`), 스냅숏 `#home-map-snap` 은 같은 CSS 필터.
+    `MapMotionView.setDarkText`: 속도 숫자 흰색 → `#15181c`(밝은 그림자). 분할 지도(`splitMapPreview`)·내비 화면 자체는 그대로.
+- 시험: 실차 야간 홈 지도 사진(replay `sample-car-1204`)에 행렬 적용 `private/emu/test150-map/compare.png`(검은 바탕·회색 도로 → 밝은 바탕·회색 도로, 차 표시·경로색 유지).
+  Edge: 주간 고정+내비 야간 → 켜짐·필터, 자동+야간 → 꺼짐(테마도 야간), 주간+내비 주간 → 꺼짐. 페이지 오류 없음.
+- 차에서 볼 것: 테마 설정 › 테마 주/야간 "주간" + 전조등 켜짐(야간)일 때 홈 지도가 밝은지·도로가 보이는지, 자동으로 돌리면 원래 야간 지도. `logcat -s K8HomeMap` `home map lighten`.
+
 ## 0.5.0-test149: 퀵 컨트롤 밝기 막대·음성 메모 바로 녹음·진단 로그 USB 저장 (2026-12-06, 미설치, test148 위)
 - 실차 결과(test142 설치, 사용자): 화면 끄기·내비 안내 음성·효과음·후석 취침 **됨**. 밝기 Auto 만 되고 막대(%) 안 됨, 음성 메모 안 됨, 진단 로그 USB 저장 안 됨.
 - **밝기 막대**: `setUserBrightness`/`setManualBrightness` 에 `×10`(10~1000)을 보내고 있었다. 순정 화면 설정(`private/oem/smali-DisplaySettings` `bu.A` "setDataToMicom")은

@@ -1376,6 +1376,9 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .deck.is-sliding { overflow: hidden; }
 .deck > .pager-preview { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; -webkit-backface-visibility: hidden; }
 .map-snap-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; z-index: 1; }
+/* test150: 테마 주간 + 내비 야간 → 홈 지도 스냅숏도 실시간 지도(StockMapPreview.LIGHTEN)와 같은 밝게 보정 */
+.shell.map-lighten #home-map-snap { -webkit-filter: invert(1) hue-rotate(180deg); filter: invert(1) hue-rotate(180deg); }
+.shell.map-lighten .mmp-speed { color: #15181c; text-shadow: 0 1px 4px rgba(255,255,255,.6); }
 .card-held { outline: 3px solid #a4d5f8; outline-offset: -4px; }
 .card-target { outline: 3px solid #7fa6c2; outline-offset: -4px; }
 .card-drag-copy { position: fixed !important; pointer-events: none; z-index: 50; margin: 0; transition: none;
@@ -5593,8 +5596,23 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     return THEME_LIGHT_LABELS[state.themeLightMode] || '자동';
   }
+  /* test150(사용자 요청): 테마가 주간인데 내비(차 조명)는 야간이면 홈 지도만 밝게. 실시간 지도는 자바가 색 보정,
+     넘김·전환 때 보이는 스냅숏은 같은 CSS 필터(.map-lighten). 테마 "자동"이면 내비와 같은 신호라 보통 켜지지 않는다. */
+  var lastHomeMapLight;
+  function syncHomeMapLight(tone) {
+    var dn = shell.getAttribute('data-daynight') || '';
+    var naviNight = dn === 'night' || (!dn && inVehicle && qcState.brightDay === false);
+    var on = tone === 'day' && naviNight;
+    setClass(shell, 'map-lighten', on);
+    if (on === lastHomeMapLight) return;
+    lastHomeMapLight = on;
+    if (window.K8Host && window.K8Host.setHomeMapLight) {
+      try { window.K8Host.setHomeMapLight(on); } catch (ignoredMapLight) {}
+    }
+  }
   function syncThemeTone(redraw) {
     var want = hasSeasonTheme() ? resolvedThemeTone() : '';
+    syncHomeMapLight(want);
     var cur = shell.getAttribute('data-theme-tone') || '';
     if (cur !== want) {
       if (want) shell.setAttribute('data-theme-tone', want);

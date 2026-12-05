@@ -60,6 +60,32 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
+    /**
+     * test150: 테마는 주간인데 순정 내비가 야간 지도를 그릴 때(차 조명이 야간) 홈 지도만 밝게 보이게 한다.
+     * 내비 설정·시스템 주야간은 건드리지 않고 이 칸을 그릴 때 색만 바꾼다: 밝기 반전 + 색상 180° 회전
+     * (= CSS invert(1) hue-rotate(180deg)) → 어두운 바탕·밝은 도로가 밝은 바탕·어두운 도로로, 경로·물·숲 색은 대체로 그대로.
+     */
+    private static final float[] LIGHTEN = {
+         0.574f, -1.430f, -0.144f, 0f, 255f,
+        -0.426f, -0.430f, -0.144f, 0f, 255f,
+        -0.426f, -1.430f,  0.856f, 0f, 255f,
+         0f,      0f,      0f,     1f,   0f,
+    };
+    private boolean lighten;
+
+    void setLighten(boolean on) {
+        if (lighten == on) return;
+        lighten = on;
+        Paint paint = null;
+        if (on) {
+            paint = new Paint();
+            paint.setColorFilter(new android.graphics.ColorMatrixColorFilter(LIGHTEN));
+        }
+        setLayerPaint(paint);
+        invalidate();
+        Log.i(TAG, "home map lighten " + on);
+    }
+
     void setActive(boolean value) {
         if (active == value) return;
         active = value;

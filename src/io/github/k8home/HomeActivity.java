@@ -1730,6 +1730,17 @@ public class HomeActivity extends Activity {
         }
 
         /** 퀵 컨트롤 화면 밝기 슬라이더(1..100 -> 5W VideoSetupManager val * 10). commit=true 일 때만 폴백. */
+        /** test150: 테마 주간 + 내비 야간이면 홈 지도 칸만 밝게(색 보정). 내비·시스템 주야간은 그대로. */
+        @JavascriptInterface public void setHomeMapLight(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing()) return;
+                    if (stockMapPreview != null) stockMapPreview.setLighten(on);
+                    if (mapMotion != null) mapMotion.setDarkText(on);
+                }
+            });
+        }
+
         @JavascriptInterface public void setQcBrightness(final int level, final boolean commit) {
             if (!isFinishing() && !isDestroyed() && quickControl != null) quickControl.setBrightnessLevel(level, commit);
         }
