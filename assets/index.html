@@ -3001,10 +3001,37 @@ button.detail-settings-row.switch-row .stock-row-note {
   background: rgba(28, 20, 15, 0.86);
   border-color: rgba(232, 182, 102, 0.26); box-shadow: inset 0 0 0 1px rgba(232, 182, 102, 0.26);
 }
-.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn,
-.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn,
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .bottom-bar:not(.no-center) .bb-tab-btn,
 .shell.in-detail:not(.in-navi)[data-bg="frame"] .bottom-bar:not(.no-center) .bb-tab-btn { color: #c9ccd2; }
+/* test144(사용자 요청): 크리스마스·카피바라 2D 테마 활성 시 하단바 활성 탭 및 화면 내 민트초록 포인트를 테마 골드로 통일.
+   기본 ccNC 검정(data-season="none")과 요소 크기·위치는 일절 변경하지 않아 bar_guard 36화면을 그대로 유지. */
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn { color: #cfd6e2; }
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn .ico-cut { stroke: #0f1624; }
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn .ico-cut-fill { fill: #0f1624; }
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn[aria-selected="true"],
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn[data-msrc][aria-selected="true"],
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn.phone-active[aria-selected="true"] {
+  background: #9c7d42; color: #fffaf0;
+}
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn[aria-selected="true"] .ico-cut,
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn[data-msrc][aria-selected="true"] .ico-cut { stroke: #9c7d42; }
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn[aria-selected="true"] .ico-cut-fill,
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn[data-msrc][aria-selected="true"] .ico-cut-fill { fill: #9c7d42; }
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn.is-holding { background: rgba(218, 190, 136, 0.28) !important; }
+
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn { color: #d8c8b4; }
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn .ico-cut { stroke: #1c140f; }
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn .ico-cut-fill { fill: #1c140f; }
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn[aria-selected="true"],
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn[data-msrc][aria-selected="true"],
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn.phone-active[aria-selected="true"] {
+  background: #b87d32; color: #fff7e8;
+}
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn[aria-selected="true"] .ico-cut,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn[data-msrc][aria-selected="true"] .ico-cut { stroke: #b87d32; }
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn[aria-selected="true"] .ico-cut-fill,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn[data-msrc][aria-selected="true"] .ico-cut-fill { fill: #b87d32; }
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn.is-holding { background: rgba(232, 182, 102, 0.28) !important; }
 .shell[data-bg="blue"] .set-card,
 .shell[data-bg="frame"] .set-card {
   background: rgba(18, 21, 27, 0.66);
@@ -3284,6 +3311,149 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="capybara"] .standby-dial circle,
 .shell[data-season="capybara"] .standby-dial path { stroke: #d6a65a; }
 .shell[data-season="capybara"] .standby-dial line { stroke: #faf2e4; }
+/* test144: 크리스마스·카피바라 2D 화면 내 강조색(탭·좌측 메뉴 막대·토글 스위치·라디오·슬라이더·재생 중 배지·목록) 테마 골드 통일 */
+.shell[data-season="christmas"] .top-tab[aria-selected="true"],
+.shell[data-season="christmas"] .sl-tab[aria-selected="true"],
+.shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .sl-tab[aria-selected="true"],
+.shell[data-season="christmas"] .sound-nav button[aria-pressed="true"],
+.shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .stock-choice-current .sl-radio-left span + span,
+.shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .stock-choice-mark,
+.shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .stock-switch-on,
+.shell[data-season="christmas"] .privacy-state,
+.shell[data-season="christmas"] .cc-m-tab.on,
+.shell[data-season="christmas"] .cc-hub-np-src,
+.shell[data-season="christmas"] .cc-hub-np-open,
+.shell[data-season="christmas"] .cc-u-cat.on,
+.shell[data-season="christmas"] .cc-u-crumb,
+.shell[data-season="christmas"] .cc-u-row.cur .cc-u-title,
+.shell[data-season="christmas"] .cc-u-tag,
+.shell[data-season="christmas"] .cc-u-like.on,
+.shell[data-season="christmas"] .cc-btn.cc-like.on,
+.shell[data-season="christmas"] .cc-s-rbtn.on,
+.shell[data-season="christmas"] .cc-s-like.on,
+.shell[data-season="christmas"] .cc-pl-tag,
+.shell[data-season="christmas"] .media-track-row[aria-current="true"],
+.shell[data-season="christmas"] .theme-state .ico { color: #e5c88a; }
+.shell[data-season="christmas"] .top-tab[aria-selected="true"]::after,
+.shell[data-season="christmas"] .sl-tab[aria-selected="true"]::before,
+.shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .sl-tab[aria-selected="true"]::before,
+.shell[data-season="christmas"] .sound-nav button[aria-pressed="true"]::before,
+.shell[data-season="christmas"] .cc-u-cat-tri:before,
+.shell[data-season="christmas"] .cc-hub-np-badge .eq-bars i,
+.shell[data-season="christmas"] .cc-u-row .eq-bars i,
+.shell[data-season="christmas"] .cc-pl-row .eq-bars i,
+.shell[data-season="christmas"] .k8-progress:after { background: #dec084 !important; }
+.shell[data-season="christmas"] .k8-progress { background: rgba(222, 192, 132, 0.20); }
+.shell[data-season="christmas"] .cc-m-tab.on { border-bottom-color: #dec084; }
+.shell[data-season="christmas"] .cc-hub-np-tri { border-top-color: #dec084; }
+.shell[data-season="christmas"] .cc-hub-np-state { background: rgba(222, 192, 132, 0.22); color: #f6e2b4; }
+.shell[data-season="christmas"] .sl-seg-btn[aria-pressed="true"],
+.shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .stock-toggle-on,
+.shell[data-season="christmas"] .ccnc-switch-row .stock-toggle-on,
+.shell[data-season="christmas"] .privacy-switch.on,
+.shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .stock-slider-fill,
+.shell[data-season="christmas"] .mbe-pick .mbe-badge,
+.shell[data-season="christmas"] .mbe-slot.locked .mbe-num,
+.shell[data-season="christmas"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) { background: #9c7d42; color: #fffaf0; }
+.shell[data-season="christmas"] button.detail-settings-row.switch-row[data-on="true"]::before { background-color: #9c7d42; }
+.shell[data-season="christmas"] .sl-radio-row[aria-checked="true"] .radio-circle,
+.shell[data-season="christmas"] .sl-check-row[aria-checked="true"] .check-box,
+.shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .stock-choice-current .radio-circle { border-color: #c9a664; background: #9c7d42; }
+.shell[data-season="christmas"] .cc-u-row.cur,
+.shell[data-season="christmas"] .media-track-row[aria-current="true"] { background: rgba(222, 192, 132, 0.12); }
+.shell[data-season="christmas"] .cc-u-playall { border-color: rgba(222, 192, 132, 0.48); background: rgba(222, 192, 132, 0.16); color: #f6e2b4; }
+.shell[data-season="christmas"] .mbe-slot.on { border-color: #dec084; background: rgba(156, 125, 66, 0.28); }
+.shell[data-season="christmas"] .mbe-slot.on .mbe-num { background: #dec084; color: #0e1624; }
+.shell[data-season="christmas"] .mbe-slot.locked .mbe-lock { color: #e5c88a; }
+
+.shell[data-season="capybara"] .top-tab[aria-selected="true"],
+.shell[data-season="capybara"] .sl-tab[aria-selected="true"],
+.shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .sl-tab[aria-selected="true"],
+.shell[data-season="capybara"] .sound-nav button[aria-pressed="true"],
+.shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .stock-choice-current .sl-radio-left span + span,
+.shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .stock-choice-mark,
+.shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .stock-switch-on,
+.shell[data-season="capybara"] .privacy-state,
+.shell[data-season="capybara"] .cc-m-tab.on,
+.shell[data-season="capybara"] .cc-hub-np-src,
+.shell[data-season="capybara"] .cc-hub-np-open,
+.shell[data-season="capybara"] .cc-u-cat.on,
+.shell[data-season="capybara"] .cc-u-crumb,
+.shell[data-season="capybara"] .cc-u-row.cur .cc-u-title,
+.shell[data-season="capybara"] .cc-u-tag,
+.shell[data-season="capybara"] .cc-u-like.on,
+.shell[data-season="capybara"] .cc-btn.cc-like.on,
+.shell[data-season="capybara"] .cc-s-rbtn.on,
+.shell[data-season="capybara"] .cc-s-like.on,
+.shell[data-season="capybara"] .cc-pl-tag,
+.shell[data-season="capybara"] .media-track-row[aria-current="true"],
+.shell[data-season="capybara"] .theme-state .ico { color: #f0c46c; }
+.shell[data-season="capybara"] .top-tab[aria-selected="true"]::after,
+.shell[data-season="capybara"] .sl-tab[aria-selected="true"]::before,
+.shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .sl-tab[aria-selected="true"]::before,
+.shell[data-season="capybara"] .sound-nav button[aria-pressed="true"]::before,
+.shell[data-season="capybara"] .cc-u-cat-tri:before,
+.shell[data-season="capybara"] .cc-hub-np-badge .eq-bars i,
+.shell[data-season="capybara"] .cc-u-row .eq-bars i,
+.shell[data-season="capybara"] .cc-pl-row .eq-bars i,
+.shell[data-season="capybara"] .k8-progress:after { background: #f0c46c !important; }
+.shell[data-season="capybara"] .k8-progress { background: rgba(240, 196, 108, 0.20); }
+.shell[data-season="capybara"] .cc-m-tab.on { border-bottom-color: #f0c46c; }
+.shell[data-season="capybara"] .cc-hub-np-tri { border-top-color: #f0c46c; }
+.shell[data-season="capybara"] .cc-hub-np-state { background: rgba(240, 196, 108, 0.22); color: #ffe2a4; }
+.shell[data-season="capybara"] .sl-seg-btn[aria-pressed="true"],
+.shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .stock-toggle-on,
+.shell[data-season="capybara"] .ccnc-switch-row .stock-toggle-on,
+.shell[data-season="capybara"] .privacy-switch.on,
+.shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .stock-slider-fill,
+.shell[data-season="capybara"] .mbe-pick .mbe-badge,
+.shell[data-season="capybara"] .mbe-slot.locked .mbe-num,
+.shell[data-season="capybara"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) { background: #b87d32; color: #fff7e8; }
+.shell[data-season="capybara"] button.detail-settings-row.switch-row[data-on="true"]::before { background-color: #b87d32; }
+.shell[data-season="capybara"] .sl-radio-row[aria-checked="true"] .radio-circle,
+.shell[data-season="capybara"] .sl-check-row[aria-checked="true"] .check-box,
+.shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .stock-choice-current .radio-circle { border-color: #e0aa56; background: #b87d32; }
+.shell[data-season="capybara"] .cc-u-row.cur,
+.shell[data-season="capybara"] .media-track-row[aria-current="true"] { background: rgba(240, 196, 108, 0.12); }
+.shell[data-season="capybara"] .cc-u-playall { border-color: rgba(240, 196, 108, 0.48); background: rgba(240, 196, 108, 0.16); color: #ffe2a4; }
+.shell[data-season="capybara"] .mbe-slot.on { border-color: #f0c46c; background: rgba(184, 125, 50, 0.28); }
+.shell[data-season="capybara"] .mbe-slot.on .mbe-num { background: #f0c46c; color: #1c140f; }
+.shell[data-season="capybara"] .mbe-slot.locked .mbe-lock { color: #f0c46c; }
+/* 0.5.0-test144: 화면구성 › 테마 설정 — 디스플레이 테마 인라인 라디오 리스트 (Chrome 30 안전) */
+.screenlayout-stage button.detail-settings-row.sl-theme-toggle[aria-expanded="true"]:after {
+  display: inline-block; padding-left: 0; margin-left: 16px;
+  -webkit-transform: rotate(90deg); transform: rotate(90deg);
+}
+.sl-theme-list {
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.screenlayout-stage .sl-theme-list .sl-radio-row.sl-theme-row {
+  display: block; width: 100%; box-sizing: border-box; text-align: left;
+  min-height: 0; padding: 1.15vw 1.6vw 1.15vw 3.1vw;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+}
+.screenlayout-stage .sl-theme-list .sl-radio-row.sl-theme-row:last-child { border-bottom: 0; }
+.screenlayout-stage .sl-theme-list .sl-theme-row .sl-radio-left {
+  display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
+  font-weight: 500;
+}
+.screenlayout-stage .sl-theme-list .sl-theme-row .radio-circle { -webkit-flex: none; flex: none; }
+.sl-theme-row-text { display: block; -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; }
+.sl-theme-row-name { display: block; font-size: 1.46vw; color: #eef3f9; line-height: 1.25; }
+.sl-theme-row-desc {
+  display: block; margin-top: .28vw; font-size: 1.1vw; font-weight: 400;
+  color: #8c96a3; line-height: 1.3; white-space: normal;
+}
+.screenlayout-stage .sl-theme-list .sl-theme-row[aria-checked="true"] { background: rgba(39, 148, 128, 0.12); }
+.screenlayout-stage .sl-theme-list .sl-theme-row[aria-checked="true"] .sl-theme-row-name { color: #53d7c0; font-weight: 600; }
+.shell[data-season="christmas"] .sl-theme-list { background: rgba(222, 192, 132, 0.04); border-bottom-color: rgba(222, 192, 132, 0.18); }
+.shell[data-season="christmas"] .screenlayout-stage .sl-theme-list .sl-theme-row[aria-checked="true"] { background: rgba(222, 192, 132, 0.12); }
+.shell[data-season="christmas"] .screenlayout-stage .sl-theme-list .sl-theme-row[aria-checked="true"] .sl-theme-row-name { color: #e5c88a; }
+.shell[data-season="capybara"] .sl-theme-list { background: rgba(240, 196, 108, 0.04); border-bottom-color: rgba(240, 196, 108, 0.18); }
+.shell[data-season="capybara"] .screenlayout-stage .sl-theme-list .sl-theme-row[aria-checked="true"] { background: rgba(240, 196, 108, 0.12); }
+.shell[data-season="capybara"] .screenlayout-stage .sl-theme-list .sl-theme-row[aria-checked="true"] .sl-theme-row-name { color: #f0c46c; }
 </style>
 </head>
 <body>
@@ -3962,6 +4132,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var profileSelected = 0;
   var editingProfileName = false;
   var standbyClockOptions = false;
+  var themePickerOpen = false;
   var qcDefaults = [
     'displayOff', 'splitScreen', 'brightness',
     'naviVoice', 'naviEffect',
@@ -4136,6 +4307,11 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   var SEASON_THEMES = ['none', 'christmas', 'capybara'];
   var SEASON_LABELS = { none: '꺼짐', christmas: '크리스마스', capybara: '카피바라 2D' };
+  var SEASON_LIST = [
+    { id: 'none', label: '꺼짐', desc: '기본 ccNC 검정 화면' },
+    { id: 'christmas', label: '크리스마스', desc: '겨울 밤 네이비 · 샴페인 골드 · 겨울 일러스트' },
+    { id: 'capybara', label: '카피바라 2D', desc: '코코아 나이트 · 버터 크림 골드 · 2D 카피바라 일러스트' }
+  ];
   var SEASON_DIR = { christmas: 'xmas', capybara: 'capybara' };
   function hasSeasonTheme() { return state.seasonTheme !== 'none'; }
   function nextSeasonTheme() {
@@ -7015,22 +7191,26 @@ button.detail-settings-row.switch-row .stock-row-note {
       icon = '<rect x="86" y="92" width="110" height="98" rx="18" style="fill:none;stroke:#eef2f6;stroke-width:8"/>' +
         '<path d="M128 120l34 21-34 21z" style="fill:#eef2f6"/>';
     }
+    var themed = !!(SEASON_DIR[state.seasonTheme] && XMAS_HUB_IDS.test(id));
+    var iconMarkup = themed
+      ? '<g transform="translate(-17,-16) scale(0.42)">' + icon + '</g>'
+      : icon;
     return '<svg viewBox="0 0 282 282"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
       '<stop offset="0" stop-color="' + p[0] + '"/><stop offset=".55" stop-color="' + p[1] + '"/><stop offset="1" stop-color="' + p[2] + '"/></linearGradient></defs>' +
       '<rect width="282" height="282" fill="url(#' + gid + ')"/>' +
       '<path d="M0 196L282 26v64L0 260z" fill="' + p[3] + '" opacity=".24"/>' +
       '<path d="M96 282L282 140v142z" fill="#000" opacity=".28"/>' +
-      hubXmasLayer(id) + icon + '</svg>';
+      hubXmasLayer(id) + iconMarkup + '</svg>';
   }
-  // test139(사용자 요청): 크리스마스 테마면 허브 타일 바탕을 GPT 생성 오리지널 그림(assets/xmas/hub-<id>.jpg, 정사각형 300px)으로.
-  // 아이콘은 그대로 위에 얹고, 가운데를 살짝 어둡게 해 흰 아이콘이 읽히게 한다. 그림이 없으면 아래 그라데이션이 그대로 보인다.
+  // test144(사용자 요청): 테마(크리스마스·카피바라 2D) 활성 시 허브 타일도 앱 타일처럼 정사각형 비율(282x282)은 유지하고
+  // 아이콘을 좌측 상단에 작게 배치 + 중앙에 상황별 메인 캐릭터/일러스트를 채운다. 기본(꺼짐)은 기존 중앙 큰 아이콘 유지.
   var XMAS_HUB_IDS = /^(fm|am|dmb|bt|usb|usbvideo|melon|genie|nature|carplay|aa)$/;
   function hubXmasLayer(id) {
     var dir = SEASON_DIR[state.seasonTheme];
     if (!dir || !XMAS_HUB_IDS.test(id)) return '';
     var vc = state.seasonTheme === 'capybara' ? '#120c09' : '#040914';
-    return '<defs><radialGradient id="hubV_' + id + '" cx=".5" cy=".5" r=".5">' +
-      '<stop offset="0" stop-color="' + vc + '" stop-opacity=".28"/><stop offset=".75" stop-color="' + vc + '" stop-opacity=".08"/>' +
+    return '<defs><radialGradient id="hubV_' + id + '" cx=".18" cy=".16" r=".42">' +
+      '<stop offset="0" stop-color="' + vc + '" stop-opacity=".58"/><stop offset=".65" stop-color="' + vc + '" stop-opacity=".20"/>' +
       '<stop offset="1" stop-color="' + vc + '" stop-opacity="0"/></radialGradient></defs>' +
       '<image x="0" y="0" width="282" height="282" preserveAspectRatio="xMidYMid slice" xlink:href="' + dir + '/hub-' + id + '.jpg"/>' +
       '<rect width="282" height="282" fill="url(#hubV_' + id + ')"/>';
@@ -8743,6 +8923,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     var text = out.textContent.replace(/\s+/g, ' ').trim();
     var wait = CCNC_WAIT_TEXT.test(text) || /^순정 값 /.test(text);
     var desc = row.getAttribute('data-switch-desc');
+    if (row.getAttribute('data-no-switch') === '1') {
+      if (wait) out.classList.add('ccnc-hide-value');
+      else out.classList.remove('ccnc-hide-value');
+      return;
+    }
     var on = text === '켜짐', off = text === '꺼짐';
     if (row.tagName === 'BUTTON' && (on || off || row.classList.contains('switch-row'))) {
       // 누르는 줄: 원래 있는 switch-row 그림(::before)을 쓴다. 차의 버튼 줄은 flex 가 아니라 block 이라
@@ -10224,10 +10409,30 @@ button.detail-settings-row.switch-row .stock-row-note {
       var slExternal = function (action, title, style) {
         return '<button type="button" class="' + (style || 'theme-control') + '" data-host="' + action + '">' + title + '</button>';
       };
+      var themeListHtml = '';
+      if (themePickerOpen) {
+        themeListHtml = '<div class="sl-theme-list" role="radiogroup" aria-label="디스플레이 테마">';
+        for (var ti = 0; ti < SEASON_LIST.length; ti++) {
+          var tItem = SEASON_LIST[ti];
+          themeListHtml +=
+            '<button type="button" class="sl-radio-row sl-theme-row" role="radio" data-season-pick="' + tItem.id +
+            '" aria-checked="' + (state.seasonTheme === tItem.id) + '">' +
+              '<span class="sl-radio-left">' +
+                '<span class="radio-circle"></span>' +
+                '<span class="sl-theme-row-text">' +
+                  '<span class="sl-theme-row-name">' + tItem.label + '</span>' +
+                  '<small class="sl-theme-row-desc">' + tItem.desc + '</small>' +
+                '</span>' +
+              '</span>' +
+            '</button>';
+        }
+        themeListHtml += '</div>';
+      }
       panel.innerHTML = '<p class="sl-desc">ccNC 테마의 화면과 동작을 설정합니다.</p>' +
-        '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-christmas" data-switch-desc="' +
-        '크리스마스 또는 카피바라 2D 테마를 전체 화면에 적용하고 전용 일러스트 타일을 표시합니다.">' +
+        '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-christmas" data-no-switch="1" aria-expanded="' +
+        themePickerOpen + '">' +
         '<span>디스플레이 테마</span><output>' + (SEASON_LABELS[state.seasonTheme] || '꺼짐') + '</output></button>' +
+        themeListHtml +
         '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>테마 배경</span><output>' +
         (BG_LABELS[state.bgMode] || BG_LABELS.dark) + (hasSeasonTheme() ? ' (' + (SEASON_LABELS[state.seasonTheme] || '테마') + ' 우선)' : '') + '</output></button>' +
           '<div class="detail-settings-row"><span>테마 화면 밝기</span><div>' +
@@ -10264,9 +10469,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         while (b && b !== panel && b.tagName !== 'BUTTON') b = b.parentNode;
         if (!b || b === panel) return;
         if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
-        else if (b.getAttribute('data-local') === 'toggle-christmas') {
-          setSeasonTheme(nextSeasonTheme());
+        else if (b.getAttribute('data-season-pick')) {
+          setSeasonTheme(b.getAttribute('data-season-pick'));
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
+        } else if (b.getAttribute('data-local') === 'toggle-christmas') {
+          themePickerOpen = !themePickerOpen;
+          renderScreenLayoutStage();
         } else if (b.getAttribute('data-local') === 'toggle-bg') {
           setBgMode(nextBgMode());
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
@@ -11196,6 +11404,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'mediahub') refreshMediaHubStatus();
       renderCcncScreen();
     }
+    if (state.page !== 'screenlayout') themePickerOpen = false;
 
     if (isDetailPage(state.page)) {
       renderSplitWidget();
@@ -13572,6 +13781,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   Array.prototype.forEach.call(document.querySelectorAll('[data-sl-tab]'), function (t) {
     t.addEventListener('click', function () {
       state.slTab = t.getAttribute('data-sl-tab');
+      if (state.slTab !== 'theme') themePickerOpen = false;
       renderScreenLayoutStage();
     });
   });
