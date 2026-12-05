@@ -15375,7 +15375,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   });
   document.getElementById('home-source-btn').addEventListener('click', function (ev) {
     ev.stopPropagation();
-    if (livePreview) { host('media'); return; }
+    // test152(사용자 요청): 차에서도 순정 5W 미디어(host 'media') 대신 테마 ccNC 미디어 허브로(차 MEDIA 버튼과 같음).
+    if (livePreview) { mediaHubPage = 0; navigateTo('mediahub'); return; }
     state.trackIndex = (state.trackIndex + 1) % state.tracks.length;
     state.playing = true;
     updateAllStatuses();

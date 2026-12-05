@@ -1,5 +1,12 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test152: 홈 미디어 카드 미디어 버튼 → 테마 ccNC 미디어 허브 (2026-12-06, test151 위)
+- 요청(실차 사진: 홈 미디어 카드 "아로하 / 조정석" ⏸ · 미디어 버튼): 메인 화면 미디어를 누르면 순정 5W 미디어가 아니라 ccNC 테마 미디어로.
+- 원인: `#home-source-btn` 이 차에서 `host('media')` → `HomeActivity.openDefaultShortcut("media")` → `StockApps.MEDIA`(순정 5W 미디어).
+  카드 글자·그림(`data-open="nowplaying"`)은 이미 테마 재생 화면(test136).
+- 수정(`index.html`): 차에서도 `mediaHubPage = 0; navigateTo('mediahub')`(차 MEDIA 버튼 `openMediaHub` 와 같은 허브). PC 미리보기는 예전처럼 곡 넘김.
+- 같은 시각 다른 세션이 `index.html`·`HomeActivity`·`StockQuickControl`·`StockRoute` 를 고치는 중이라 이 커밋은 그 변경 없이(임시 인덱스) 만들고 빌드도 커밋 기준.
+
 ## 0.5.0-test151: 진단 로그 USB 복사기를 uid system·gid media_rw 프로세스로 (2026-12-06, test150 위)
 - **사용자 실차 확인(2026-12-06, test151): "다 정상"** — 퀵 컨트롤 밝기 막대(1~100, Auto→수동)·음성 메모 바로 녹음(sendCommand)·홈 지도 밝게(test150) 포함.
   USB 의 진단 로그는 `K8-ccNC-log-20261206-041239.txt`(test149, 2.5MB) 하나: 04:05 설치 직후라 도우미가 설치 쪽 보조 그룹(1015 sdcard_rw 등)을 물려받아
