@@ -4,6 +4,7 @@
 - 커밋 `7cd33e3`(test138~140) + `a3f5800`(README·downloads test140) → `main` 병합 `b36e91f` 푸시(브랜치 `minimax/ccnc-settings` 도 푸시).
 - Release `v0.5.0-test140` "✅ 배포용", Latest: NEMESIS USB zip(sha256 `6e802bbd…d362a68`)·`k8home.install-0.5.0-test140.zip`(스토어용)·`k8home-0.5.0-test140.apk`. 알려진 문제(목록 곡 탭 엉뚱한 곡) 적어 둠.
 - 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test140.zip`(USB 묶음 안 `packages/` 의 그 파일, 이름 88_ccNC_Theme).
+- 2026-12-05 17:59 차에 test140 설치(test137 → test140, 도우미 소켓 정상). 사용자 실차 확인 완료: 하단바 가운데 색 통일(test138), 허브 타일·재생 중 카드 그림(test139·140).
 
 ## 0.5.0-test140: 크리스마스 미디어 허브 맨 왼쪽 '재생 중' 카드도 GPT 그림 바탕 (2026-12-05, 미설치·미커밋, test139 위)
 - 요청: 허브 맨 왼쪽(재생 중 2칸 카드)도 타일과 비슷하게.
