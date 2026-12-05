@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 final class UsbCoverArt {
     interface MetaListener {
-        void onUsbMeta(String title, String artist, String album, long duration);
+        void onUsbMeta(PlayInfo info);
     }
 
     static final class PlayInfo {
@@ -53,22 +53,27 @@ final class UsbCoverArt {
         final String title;
         final String artist;
         final String album;
+        final long position;
         final long duration;
 
-        PlayInfo(int audioId, int albumId, String fullPath, String title, String artist, String album, long duration) {
+        PlayInfo(int audioId, int albumId, String fullPath, String title, String artist, String album,
+                long position, long duration) {
             this.audioId = audioId;
             this.albumId = albumId;
             this.fullPath = fullPath == null ? "" : fullPath;
             this.title = title == null ? "" : title;
             this.artist = artist == null ? "" : artist;
             this.album = album == null ? "" : album;
+            this.position = position;
             this.duration = duration;
         }
     }
 
     private static final String TAG = "K8UsbArt";
-    // HKMC_USBMusic.odex 분석: IMusicServiceListener.dl() -> getCurrentPlayInfo() -> IPlayInfo (a/a/p)
+    // HKMC_USBMusic.odex 분석: IMusicServiceListener.dl() -> getCurrentPlayInfo(), tx=96 getDuration(), tx=100 bL()
     private static final int USB_TX_GET_CURRENT_PLAY_INFO = 114;
+    private static final int USB_TX_GET_DURATION = 96;
+    private static final int USB_TX_GET_POSITION = 100;
     private static final long BIND_TIMEOUT_MS = 1000L;
     private static final int CACHE_MAX = 16;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
@@ -92,6 +97,8 @@ final class UsbCoverArt {
     private int generation;
     private boolean searching;
     private String lastImage = "";
+    /** lastImage 가 확정된 곡 키(앞 곡 표지를 새 곡 키로 캐시에 넣지 않게, 검수 test124). */
+    private String lastImageKey = "";
 
     UsbCoverArt(Context context, BluetoothCoverArt.Listener listener) {
         this.appContext = context.getApplicationContext();
@@ -134,6 +141,7 @@ final class UsbCoverArt {
         if (!cached.isEmpty()) {
             emitSearching(false);
             emitImage(cached);
+            lastImageKey = nextKey;
             // 캐시된 표지가 있어도 태그 보강이 필요하면 백그라운드로 1회만 확인한다.
             if (metaListener != null && (nextArtist.isEmpty() || "usb-pending".equals(nextKey)
                     || BroadcastCoverArt.isAudioFilePath(nextTitle))) {
@@ -142,8 +150,21 @@ final class UsbCoverArt {
             return;
         }
         emitSearching(true);
-        emitImage("");
+        // 다음 곡으로 넘어갈 때 기존 표지를 즉시 비우지 않아 깜빡임(들락날락)을 줄이고, 실패/다른 소스 전환 시에만 비운다.
+        if ("usb-pending".equals(nextKey)) emitImage("");
         scheduleResolve(gen, nextKey, nextTitle, nextArtist, false);
+    }
+
+    /** ID3 메타 보강으로 제목/키만 정제됐을 때 표지를 지우거나 재조회하지 않고 키만 동기화한다. */
+    void updateTrackIdentity(String newKey, String newTitle, String newArtist) {
+        if (closed || newKey == null || newKey.isEmpty()) return;
+        if (!lastImage.isEmpty() && lastImageKey.equals(trackKey)) {
+            putCache(newKey, lastImage);
+            lastImageKey = newKey;
+        }
+        trackKey = newKey;
+        if (newTitle != null && !newTitle.isEmpty()) trackTitle = newTitle.trim();
+        if (newArtist != null && !newArtist.isEmpty()) trackArtist = newArtist.trim();
     }
 
     /** USB 전환 직후 브로드캐스트가 아직 도착하지 않았을 때도 순정 바인더로 즉시 1회 조회한다. */
@@ -184,19 +205,24 @@ final class UsbCoverArt {
         String metaTitle = info != null ? cleanTag(info.title) : "";
         String metaArtist = info != null ? cleanTag(info.artist) : "";
         String metaAlbum = info != null ? cleanTag(info.album) : "";
-        long metaDur = info != null ? info.duration : -1L;
+        long metaPos = info != null ? info.position : -1L;
+        long metaDur = (info != null && StockMedia.isValidDuration(info.duration)) ? info.duration : -1L;
 
-        // 1) 파일 경로가 없으면 MediaStore(external_udisk -> external)에서 제목/가수로 찾는다.
-        if (filePath.isEmpty() && albumId <= 0 && !title.isEmpty() && !"usb-pending".equals(key)) {
-            PlayInfo dbMatch = queryMediaStoreByTrack(title, artist);
-            if (dbMatch != null) {
-                if (filePath.isEmpty()) filePath = dbMatch.fullPath;
-                if (albumId <= 0) albumId = dbMatch.albumId;
-                if (audioId <= 0) audioId = dbMatch.audioId;
-                if (metaTitle.isEmpty()) metaTitle = cleanTag(dbMatch.title);
-                if (metaArtist.isEmpty()) metaArtist = cleanTag(dbMatch.artist);
-                if (metaAlbum.isEmpty()) metaAlbum = cleanTag(dbMatch.album);
-                if (metaDur <= 0) metaDur = dbMatch.duration;
+        // 1) 파일 경로가 없거나 duration 이 비면 MediaStore(external_udisk -> external)에서 보강한다.
+        if ((filePath.isEmpty() && albumId <= 0) || metaDur <= 0) {
+            String lookupTitle = !metaTitle.isEmpty() ? metaTitle : title;
+            String lookupArtist = !metaArtist.isEmpty() ? metaArtist : artist;
+            if (!lookupTitle.isEmpty() && !"usb-pending".equals(key)) {
+                PlayInfo dbMatch = queryMediaStoreByTrack(lookupTitle, lookupArtist);
+                if (dbMatch != null) {
+                    if (filePath.isEmpty()) filePath = dbMatch.fullPath;
+                    if (albumId <= 0) albumId = dbMatch.albumId;
+                    if (audioId <= 0) audioId = dbMatch.audioId;
+                    if (metaTitle.isEmpty()) metaTitle = cleanTag(dbMatch.title);
+                    if (metaArtist.isEmpty()) metaArtist = cleanTag(dbMatch.artist);
+                    if (metaAlbum.isEmpty()) metaAlbum = cleanTag(dbMatch.album);
+                    if (metaDur <= 0 && StockMedia.isValidDuration(dbMatch.duration)) metaDur = dbMatch.duration;
+                }
             }
         }
 
@@ -225,13 +251,17 @@ final class UsbCoverArt {
                             artSource = "mmr-path";
                         }
                     }
-                    if (needId3Tags) {
+                    if (needId3Tags || metaDur <= 0) {
                         String t = cleanTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE));
                         String a = cleanTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST));
                         String al = cleanTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM));
                         if (!t.isEmpty()) metaTitle = t;
                         if (!a.isEmpty()) metaArtist = a;
                         if (!al.isEmpty() && metaAlbum.isEmpty()) metaAlbum = al;
+                        if (metaDur <= 0) {
+                            long d = parseDurStr(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                            if (StockMedia.isValidDuration(d)) metaDur = d;
+                        }
                     }
                 }
             } catch (Throwable ignored) {
@@ -284,16 +314,15 @@ final class UsbCoverArt {
 
         if (closed || gen != generation) return;
 
-        // 추출한 ID3 제목·아티스트·앨범을 HomeActivity 에 전달(순정 갔다 오지 않아도 즉시 태그 표시)
+        // 추출한 ID3 제목·아티스트·앨범·정확한 시간·식별자를 리스너에 전달(순정 갔다 오지 않아도 즉시 태그 표시)
         final MetaListener ml = metaListener;
-        if (ml != null && (!metaTitle.isEmpty() || !metaArtist.isEmpty() || !metaAlbum.isEmpty())) {
-            final String outT = metaTitle;
-            final String outA = metaArtist;
-            final String outAl = metaAlbum;
-            final long outD = metaDur;
+        if (ml != null && (!metaTitle.isEmpty() || !metaArtist.isEmpty() || !metaAlbum.isEmpty()
+                || metaDur > 0 || metaPos >= 0 || audioId > 0 || !filePath.isEmpty())) {
+            final PlayInfo enriched = new PlayInfo(audioId, albumId, filePath, metaTitle, metaArtist,
+                metaAlbum, metaPos, metaDur);
             main.post(new Runnable() {
                 @Override public void run() {
-                    if (!closed && gen == generation) ml.onUsbMeta(outT, outA, outAl, outD);
+                    if (!closed && gen == generation) ml.onUsbMeta(enriched);
                 }
             });
         }
@@ -303,6 +332,7 @@ final class UsbCoverArt {
         String encoded = artBytes != null ? BroadcastCoverArt.decodeAndEncode(artBytes) : "";
         if (!encoded.isEmpty()) {
             putCache(key, encoded);
+            if (audioId > 0) putCache("aid:" + audioId, encoded);
             if (!filePath.isEmpty()) putCache("path:" + filePath, encoded);
             Log.i(TAG, "usb cover ok via=" + artSource + " path=" + shortName(filePath));
         } else {
@@ -312,16 +342,23 @@ final class UsbCoverArt {
         final String finalImage = encoded;
         main.post(new Runnable() {
             @Override public void run() {
-                if (closed || gen != generation) return;
-                emitSearching(false);
-                if (!finalImage.isEmpty()) emitImage(finalImage);
+                if (!closed && gen == generation) {
+                    emitSearching(false);
+                    emitImage(finalImage);
+                    lastImageKey = finalImage.isEmpty() ? "" : trackKey;
+                }
             }
         });
     }
 
-    /** 순정 USBMUSIC_REMOTE_SERVICE(tx=114 getCurrentPlayInfo)에서 현재 재생 곡의 IPlayInfo 를 읽는다. */
+    /** 순정 USBMUSIC_REMOTE_SERVICE(tx=114 getCurrentPlayInfo + tx=96/100)에서 현재 재생 곡의 PlayInfo 를 읽는다. */
     static PlayInfo queryCurrentPlayInfo(Context context) {
         if (context == null) return null;
+        IBinder shared = UsbMusicClient.peekBinder();
+        if (shared != null) {
+            PlayInfo fast = transactPlayInfo(shared);
+            if (fast != null) return fast;
+        }
         final Context app = context.getApplicationContext();
         final CountDownLatch latch = new CountDownLatch(1);
         final AtomicReference<IBinder> ref = new AtomicReference<IBinder>();
@@ -361,7 +398,11 @@ final class UsbCoverArt {
             if (!binder.transact(USB_TX_GET_CURRENT_PLAY_INFO, data, reply, 0)) return null;
             reply.readException();
             if (reply.dataAvail() < 4 || reply.readInt() == 0) return null;
-            return parsePlayInfo(reply);
+            long realDur = transactInt(binder, USB_TX_GET_DURATION);
+            long realPos = transactInt(binder, USB_TX_GET_POSITION);
+            if (!StockMedia.isValidDuration(realDur)) realDur = -1L;
+            if (realPos < 0 || (realDur > 0 && realPos > realDur + 2000L)) realPos = -1L;
+            return parsePlayInfo(reply, realPos, realDur);
         } catch (Throwable failure) {
             Log.w(TAG, "getCurrentPlayInfo failed: " + failure.getClass().getSimpleName());
             return null;
@@ -371,8 +412,25 @@ final class UsbCoverArt {
         }
     }
 
+    static int transactInt(IBinder binder, int txCode) {
+        if (binder == null) return -1;
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(StockTransport.USB_DIRECT_DESCRIPTOR);
+            if (!binder.transact(txCode, data, reply, 0)) return -1;
+            reply.readException();
+            return reply.dataAvail() >= 4 ? reply.readInt() : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
     /** HKMC_USBMusic IPlayInfo(a/a/p) + IFileInfo(a/a/k) Parcel 직렬화 순서에 맞춰 방어적으로 읽는다. */
-    private static PlayInfo parsePlayInfo(Parcel reply) {
+    private static PlayInfo parsePlayInfo(Parcel reply, long realPos, long realDur) {
         if (reply.dataAvail() < 8) return null;
         int audioId = reply.readInt();                     // foff=0x28 (gC)
         // writeParcelable(IFileInfo tE): className String (null이면 생략) + IFileInfo fields
@@ -392,10 +450,14 @@ final class UsbCoverArt {
         }
         String title = safeStr(reply.readString(), 160);   // foff=0x0c (mTitleName)
         String artist = safeStr(reply.readString(), 120);  // foff=0x10 (mArtistName)
-        long duration = reply.dataAvail() >= 8 ? reply.readLong() : -1L; // foff=0x18 (dw)
+        // HKMC_USBMusic.odex list/f.<clinit> 검증: gE(long)는 재생시간이 아니라 MediaStore date_added 타임스탬프!
+        // Parcel 오프셋 유지를 위해 반드시 readLong()으로 읽고 버린다(Claude 검수 #1 반영).
+        long rawDateAdded = reply.dataAvail() >= 8 ? reply.readLong() : -1L;
         String album = reply.dataAvail() >= 4 ? safeStr(reply.readString(), 120) : ""; // foff=0x14 (mAlbumName)
         int albumId = reply.dataAvail() >= 4 ? reply.readInt() : -1;     // foff=0x20 (dx)
-        return new PlayInfo(audioId, albumId, fullPath, title, artist, album, duration);
+        Log.i(TAG, "playInfo audioId=" + audioId + " albumId=" + albumId + " gE=" + rawDateAdded
+            + " dur=" + realDur + " pos=" + realPos);
+        return new PlayInfo(audioId, albumId, fullPath, title, artist, album, realPos, realDur);
     }
 
     private PlayInfo queryMediaStoreByTrack(String title, String artist) {
@@ -443,7 +505,7 @@ final class UsbCoverArt {
                     int albId = (iAlbId >= 0 && !c.isNull(iAlbId)) ? c.getInt(iAlbId) : -1;
                     String al = iAlbum >= 0 ? safeStr(c.getString(iAlbum), 120) : "";
                     long dur = (iDur >= 0 && !c.isNull(iDur)) ? c.getLong(iDur) : -1L;
-                    PlayInfo hit = new PlayInfo(id, albId, p, t, a, al, dur);
+                    PlayInfo hit = new PlayInfo(id, albId, p, t, a, al, -1L, dur);
                     if (normArtist.isEmpty() || normArtist.equals(norm(a))) return hit;
                     if (fallback == null) fallback = hit;
                 }
@@ -580,6 +642,72 @@ final class UsbCoverArt {
             if (dot > 0) t = t.substring(0, dot).trim();
         }
         return t.replaceAll("\\s+", " ");
+    }
+
+    /** 썸네일 서빙(UsbMusicClient) 공용: MediaStore external_udisk 앨범아트 → 임베디드 ID3 순서로 경량 추출. */
+    static byte[] readAlbumArtFast(Context context, int albumId) {
+        if (context == null || albumId <= 0) return null;
+        InputStream in = null;
+        try {
+            in = context.getContentResolver().openInputStream(ContentUris.withAppendedId(UDISK_ALBUMART, albumId));
+            if (in == null) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
+            byte[] buf = new byte[8192];
+            int total = 0, n;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > MAX_BYTES) return null;
+                out.write(buf, 0, n);
+            }
+            return total >= 32 ? out.toByteArray() : null;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    static byte[] readEmbeddedArt(Context context, int audioId, String fullPath) {
+        if (context == null) return null;
+        String readable = resolveReadablePath(fullPath);
+        if (!readable.isEmpty()) {
+            MediaMetadataRetriever mmr = null;
+            try {
+                mmr = new MediaMetadataRetriever();
+                mmr.setDataSource(readable);
+                byte[] pic = mmr.getEmbeddedPicture();
+                if (pic != null && pic.length >= 32 && pic.length <= MAX_BYTES) return pic;
+            } catch (Throwable ignored) {
+            } finally {
+                if (mmr != null) try { mmr.release(); } catch (Throwable ignored) { }
+            }
+            byte[] folder = readFolderCover(readable);
+            if (folder != null) return folder;
+        }
+        if (audioId > 0) {
+            MediaMetadataRetriever mmr = null;
+            try {
+                Uri contentUri = ContentUris.withAppendedId(
+                    MediaStore.Audio.Media.getContentUri("external_udisk"), audioId);
+                mmr = new MediaMetadataRetriever();
+                mmr.setDataSource(context, contentUri);
+                byte[] pic = mmr.getEmbeddedPicture();
+                if (pic != null && pic.length >= 32 && pic.length <= MAX_BYTES) return pic;
+            } catch (Throwable ignored) {
+            } finally {
+                if (mmr != null) try { mmr.release(); } catch (Throwable ignored) { }
+            }
+        }
+        return null;
+    }
+
+    private static long parseDurStr(String raw) {
+        if (raw == null || raw.isEmpty()) return -1L;
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return -1L;
+        }
     }
 
     private static String shortName(String path) {

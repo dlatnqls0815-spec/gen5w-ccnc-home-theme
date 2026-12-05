@@ -315,6 +315,8 @@ public final class NavBarService extends Service {
             splitPositionAt = SystemClock.elapsedRealtime();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
+            UsbMusicClient.get(NavBarService.this).setClientActive("navbar",
+                attached || sheet != null || splitPanel != null, "usb".equals(media.source));
             // 하단바가 뜬 직후 첫 실제 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(BT·스트리밍 각각 독립 유지, 5초 만료 없음).
             long notBefore = 0;
             if (!media.title.isEmpty() && !media.placeholderTitle) {
@@ -615,9 +617,28 @@ public final class NavBarService extends Service {
         }
     };
 
+    private final UsbMusicClient.StateListener usbClientListener = new UsbMusicClient.StateListener() {
+        @Override public void onUsbTiming(long positionMs, long durationMs) {
+            if (sessionEnded || !"usb".equals(media.source)) return;
+            StockMedia next = media.withUsbTiming(positionMs, durationMs);
+            if (next != media) {
+                splitPosition = next.position >= 0 ? next.position : currentSplitPosition();
+                splitPositionAt = SystemClock.elapsedRealtime();
+                media = next;
+                pushMedia();
+            }
+        }
+
+        @Override public void onUsbTrackOrder(int idx, int total, String lt, String lk, String ln) {
+            if (sessionEnded || !"usb".equals(media.source)) return;
+            pushSheet();
+        }
+    };
+
     @Override public void onCreate() {
         super.onCreate();
         activeService = this;
+        StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         stockStateThread = new HandlerThread("k8home-stock-state");
         stockStateThread.start();
         stockStateHandler = new Handler(stockStateThread.getLooper());
@@ -635,6 +656,24 @@ public final class NavBarService extends Service {
                 evalSplit("coverSearching(" + on + ")");
             }
         });
+        coverArt.setUsbMetaListener(new UsbCoverArt.MetaListener() {
+            @Override public void onUsbMeta(UsbCoverArt.PlayInfo info) {
+                if (sessionEnded || info == null || !"usb".equals(media.source)) return;
+                StockMedia enriched = media.withUsbMetadata(info.title, info.artist, info.album,
+                    info.position, info.duration, info.audioId, info.albumId, info.fullPath);
+                if (enriched != media) {
+                    if (enriched.position >= 0) {
+                        splitPosition = enriched.position;
+                        splitPositionAt = SystemClock.elapsedRealtime();
+                    }
+                    media = enriched;
+                    if (!media.usbAlbum.isEmpty()) sheetAlbum = media.usbAlbum;
+                    coverArt.notifyUsbMetaEnriched(media);
+                    pushMedia();
+                }
+            }
+        });
+        UsbMusicClient.get(this).addListener(usbClientListener);
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(StockNavigation.REARVIEW_ON);
@@ -1234,6 +1273,35 @@ public final class NavBarService extends Service {
         } else if ("media-page".equals(action)) {   // 시트의 ≡: 테마 미디어 화면으로
             closeSheet();
             openThemeMedia();
+        } else if ("usb-album".equals(action)) {    // USB 시트 ⑪ 앨범아트 탭 -> 해당 곡의 앨범 목록으로 이동
+            closeSheet();
+            openThemeUsbAlbum();
+        } else if ("usb-shuffle".equals(action)) {
+            UsbMusicClient.get(this).toggleShuffle(new Runnable() {
+                @Override public void run() { pushSheet(); }
+            });
+        } else if ("usb-repeat".equals(action)) {
+            UsbMusicClient.get(this).toggleRepeat(new Runnable() {
+                @Override public void run() { pushSheet(); }
+            });
+        } else if ("usb-like".equals(action)) {
+            toggleUsbLike();
+        } else if ("usb-hide".equals(action)) {
+            UsbMusicClient.get(this).hideCurrentTrack(new Runnable() {
+                @Override public void run() {
+                    sendBroadcast(new Intent(StockMedia.REQUEST));
+                    pushSheet();
+                }
+            });
+        } else if (action != null && action.startsWith("usb-seek:")) {
+            try {
+                int ms = Integer.parseInt(action.substring("usb-seek:".length()));
+                if (ms >= 0) {
+                    UsbMusicClient.get(this).seekTo(ms, new Runnable() {
+                        @Override public void run() { pushSheet(); }
+                    });
+                }
+            } catch (NumberFormatException ignored) { }
         } else if ("route-details".equals(action) && route.snapshot().active) {
             togglePanel(ROUTE_PAGE, 432, 166);
         } else if ("route-close".equals(action)) {
@@ -1274,6 +1342,24 @@ public final class NavBarService extends Service {
         }
         endSession();
         if (!opened && !StockApps.openPlayer(this, media.source)) toast("미디어 화면을 열 수 없습니다.");
+    }
+
+    /** USB 시트 ⑪ 앨범아트 탭: HomeActivity 의 USB 음악 -> 해당 앨범 드릴다운 목록으로 바로 연다. */
+    private void openThemeUsbAlbum() {
+        sessionEnded = true;
+        sessionActive = false;
+        try {
+            Intent go = new Intent(this, com.android.launcher3.view.Launcher.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(HomeActivity.EXTRA_OPEN_MEDIA, true)
+                .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_SOURCE, "usb")
+                .putExtra(HomeActivity.EXTRA_OPEN_USB_ALBUM_KEY, media.usbAlbumId > 0 ? String.valueOf(media.usbAlbumId) : "")
+                .putExtra(HomeActivity.EXTRA_OPEN_USB_ALBUM_NAME, !media.usbAlbum.isEmpty() ? media.usbAlbum : sheetAlbum);
+            startActivity(go, HomeActivity.homeTransitionOptions(this));
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Theme USB album screen unavailable", failure);
+        }
+        endSession();
     }
 
     private void togglePanel(final String page, int width, int height) {
@@ -1367,6 +1453,7 @@ public final class NavBarService extends Service {
                 });
             }
             phone.start();
+            UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
             view.loadUrl(SHEET_PAGE);
         } catch (RuntimeException failure) {
             view.destroy();
@@ -1388,6 +1475,7 @@ public final class NavBarService extends Service {
         } catch (IllegalArgumentException ignored) { }
         view.removeJavascriptInterface("K8NavBar");
         view.destroy();
+        UsbMusicClient.get(this).setClientActive("navbar", attached || splitPanel != null, "usb".equals(media.source));
         syncGuide(route != null && route.snapshot().active);
     }
 
@@ -1734,6 +1822,11 @@ public final class NavBarService extends Service {
     private String sheetMediaScript;
     private String sheetCover;   // 재생 시트에 마지막으로 보낸 표지(null = 아직 안 보냄)
     private String sheetExtras;  // 재생 시트에 마지막으로 보낸 오른쪽 열·배지 값(null = 아직 안 보냄)
+    // USB 좋아요(test136): 곡(제목·가수·앨범)마다 순정 FavoriteSongManager 에 한 번만 묻고 기억한다. -1 = 모름·숨김.
+    private String sheetLikeKey = "";
+    private String sheetLikeTitle = "", sheetLikeArtist = "", sheetLikeAlbum = "";
+    private int sheetLike = -1;
+    private boolean sheetLikeBusy;
     private int sheetUser = Integer.MIN_VALUE;   // 시트를 연 동안의 순정 사용자(0 게스트, 1·2 운전자)
     private long sheetUserAt, sheetEffectAt;      // 사용자·사운드 모드를 마지막으로 읽은 때(pushSheet 는 1초마다 불린다)
     private int sheetEffectIndex = -1;
@@ -1815,13 +1908,69 @@ public final class NavBarService extends Service {
         });
     }
 
+    /** 순정 내비 주야간(pushRoute 가 갱신, 1 야간). 재생 팝업 색에 쓴다. */
+    private int barNight = -1;
+
+    /** 지금 USB 곡의 좋아요 상태(캐시). 곡이 바뀌면 작업 스레드에서 순정 서비스에 묻고 시트를 다시 보낸다. */
+    private int usbLikeFor(String rawTitle, String rawArtist, String rawAlbum) {
+        final String title = rawTitle == null ? "" : rawTitle;
+        final String artist = rawArtist == null ? "" : rawArtist;
+        final String album = rawAlbum == null ? "" : rawAlbum;
+        final String key = title.length() + "|" + artist.length() + "|" + title + artist + album;
+        if (key.equals(sheetLikeKey)) return sheetLike;
+        sheetLikeKey = key;
+        sheetLikeTitle = title;
+        sheetLikeArtist = artist;
+        sheetLikeAlbum = album;
+        sheetLike = -1;
+        if (title.isEmpty()) return -1;
+        final Context app = getApplicationContext();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                final int state = StockFavorite.usbState(app, title, artist, album);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (!key.equals(sheetLikeKey)) return;
+                        sheetLike = state;
+                        pushSheet();
+                    }
+                });
+            }
+        });
+        return -1;
+    }
+
+    private void toggleUsbLike() {
+        if (!"usb".equals(media.source) || sheetLike < 0 || sheetLikeBusy) return;
+        final String key = sheetLikeKey;
+        final String title = sheetLikeTitle, artist = sheetLikeArtist, album = sheetLikeAlbum;
+        if (title.isEmpty()) return;
+        final boolean on = sheetLike != 1;
+        final Context app = getApplicationContext();
+        sheetLikeBusy = true;
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                final int state = StockFavorite.setUsb(app, title, artist, album, on);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        sheetLikeBusy = false;
+                        if (!key.equals(sheetLikeKey)) return;
+                        if (state >= 0) sheetLike = state;
+                        else toast("좋아요를 저장하지 못했습니다.");
+                        pushSheet();
+                    }
+                });
+            }
+        });
+    }
+
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
         refreshSheetInfo();
         String device = phone == null ? "" : sheetDevice;
         String mediaKey = media.title + "\0" + media.artist + "\0" + Boolean.TRUE.equals(media.playing) + "\0"
             + media.position + "\0" + media.duration + "\0" + media.source + "\0" + device + "\0"
-            + sheetAlbum + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching;
+            + sheetAlbum + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching + "\0" + barNight;
         boolean mediaChanged = !mediaKey.equals(sheetMediaScript);
         boolean coverChanged = !coverImage.equals(sheetCover);
         if (mediaChanged || coverChanged) {
@@ -1831,7 +1980,8 @@ public final class NavBarService extends Service {
                     .append(Boolean.TRUE.equals(media.playing)).append(',').append(currentSplitPosition()).append(',').append(media.duration).append(',')
                     .append(quote(media.source)).append(',').append(quote(device)).append(',').append(quote(sheetAlbum)).append(")")
                     .append(";window.K8Sheet.lyricsEnabled(").append(ThemePrefs.lyrics(this)).append(")")
-                    .append(";window.K8Sheet.coverSearching(").append(coverSearching).append(")");
+                    .append(";window.K8Sheet.coverSearching(").append(coverSearching).append(")")
+                    .append(";window.K8Sheet.night&&window.K8Sheet.night(").append(barNight == 1).append(")");
                 sheetMediaScript = mediaKey;
             }
             if (coverChanged) {
@@ -1845,10 +1995,22 @@ public final class NavBarService extends Service {
         // 멜론·지니는 위젯 방송(filename·artist_name·시간·playstate·표지)밖에 안 내보내 랜덤·반복·좋아요·곡 번호·음질은 모른다
         // (HKMC_MusicStreaming WidgetSender 확인, 2026-12-01) → -1(숨김). USB 는 순정이 랜덤·반복 상태를 보낸다.
         int effect = media.source.equals(sheetEffectSource) ? sheetEffectIndex : -1;
-        String extras = "{\"track\":\"\",\"shuffle\":" + media.sheetShuffle() + ",\"repeat\":" + media.sheetRepeat()
-            + ",\"hide\":-1,\"like\":-1,\"info\":-1,\"quality\":\"\",\"effect\":"
+        boolean isUsb = "usb".equals(media.source);
+        UsbMusicClient usbClient = UsbMusicClient.get(this);
+        String trackOrder = "";
+        if (isUsb && usbClient.lastTrackTotal() > 0) {
+            trackOrder = (usbClient.lastTrackIndex() > 0 ? usbClient.lastTrackIndex() : 1) + "/" + usbClient.lastTrackTotal();
+        }
+        String albumText = isUsb && !media.usbAlbum.isEmpty() ? media.usbAlbum : sheetAlbum;
+        String extras = "{\"track\":" + quote(trackOrder) + ",\"shuffle\":" + media.sheetShuffle()
+            + ",\"repeat\":" + media.sheetRepeat()
+            + ",\"hide\":" + (isUsb ? 1 : -1)
+            + ",\"like\":" + (isUsb ? usbLikeFor(media.title, media.artist, media.usbAlbum) : -1)
+            + ",\"info\":-1,\"quality\":\"\",\"effect\":"
             + quote(effect == 0 ? "기본" : effect == 1 ? "서라운드" : effect == 2 ? "커스텀" : "")
-            + ",\"effectIndex\":" + effect + "}";
+            + ",\"effectIndex\":" + effect
+            + ",\"seekable\":" + isUsb
+            + ",\"album\":" + quote(albumText) + "}";
         if (!extras.equals(sheetExtras)) {
             sheet.evaluateJavascript("window.K8Sheet.extras && window.K8Sheet.extras(" + extras + ")", null);
             sheetExtras = extras;
@@ -2148,6 +2310,7 @@ public final class NavBarService extends Service {
             rowParams = params;
             rowHigh = true;
             attached = true;
+            UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
             if (!cachedSplit) setStockHandleHidden(true);
             showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
             triggerNaviStateCheck(80);   // 하위 화면(주변 검색 등) 복귀 시 순정 십자선이 살아 있으면 즉시 pick 버튼 복원
@@ -2210,9 +2373,12 @@ public final class NavBarService extends Service {
         // 묻는다. 답(DestRemainTime)에 남은 시간이 온다(1.5초 간격 제한은 refresh 안에 있다).
         if (data.active && data.remaining.isEmpty() && data.arrival.isEmpty()) route.refresh();
         syncGuide(data.active);
+        barNight = data.night;
         web.evaluateJavascript("window.K8NavBarView.route(" + quote(data.distance) + ","
             + quote(data.remaining) + "," + quote(data.destination) + "," + data.active + ","
-            + quote(data.arrival) + "," + quote(data.road) + ")", null);
+            + quote(data.arrival) + "," + quote(data.road) + ");"
+            // 순정 내비 주야간에 맞춰 하단바 색(같은 호출에 붙여 보냄, 페이지는 바뀔 때만 다시 칠한다)
+            + "window.K8NavBarView.night&&window.K8NavBarView.night(" + (data.night == 1) + ")", null);
         if (ROUTE_PAGE.equals(panelPage)) {
             if (!data.active) {
                 dismissPanel();
@@ -2259,6 +2425,7 @@ public final class NavBarService extends Service {
             + " ready=" + pageReady + " search=" + searchSuspended);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
         sessionEnded = true;
         sessionActive = false;
+        UsbMusicClient.get(this).setClientActive("navbar", false, false);
         stopNaviStateMonitor();
         transport.close();
         detach("session ended");
@@ -2409,6 +2576,8 @@ public final class NavBarService extends Service {
         boolean wasReady = pageReady;
         pageReady = false;
         stopNaviStateMonitor();
+        UsbMusicClient.get(this).removeListener(usbClientListener);
+        UsbMusicClient.get(this).setClientActive("navbar", false, false);
         transport.close();
         coverArt.close();
         handler.removeCallbacksAndMessages(null);

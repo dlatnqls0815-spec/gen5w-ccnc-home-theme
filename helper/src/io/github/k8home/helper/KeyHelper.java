@@ -27,7 +27,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Runs as the system uid (NEMESIS service). Accepts one media key per connection on the abstract
+ * Runs as the system uid with gid log (NEMESIS starts it as root; HelperLaunch drops to uid 1000 / gid 1007 at once so
+ * the stock navi's ExSL log lines are readable). Accepts one media key per connection on the abstract
  * socket "k8home.keys", only from the K8 home theme app's uid and only previous / play-pause / next,
  * and replays it through IModeManager.generateKeyEvent like the steering-wheel switch.
  * A normal app cannot do this itself: the mode manager drops keys from callers without
@@ -92,6 +93,15 @@ public final class KeyHelper {
     // 6초 동안 한 줄도 없으면 logcat 을 죽여 다시 띄운다(다시 띄우면 버퍼의 최근 줄로 지금 화면을 되찾는다).
     static final long EXSL_STALL_MS = 6000;
     private static volatile long exslLastLineAt;
+    // 2026-12-04: 위 "멈춤"의 실제 원인은 권한이었다(HelperLaunch). 다시 띄워도 소용없으므로 줄 없이 다시 띄운 횟수만큼
+    // 간격을 늘리고(6·12·24·48·60초), 테마가 10초 넘게 물었는데 ExSL 을 한 줄도 못 받았으면 "못 읽음"으로 본다.
+    // 못 읽음이면 exsl.seen 표시 파일이 있어도 "map" 대신 "unknown" 을 답한다(전엔 "map" 이 고장을 가려 경로 선택·좌표 찍기가
+    // 조용히 안 나왔다). 내비가 앞이면 ExSL 은 1초마다 찍히므로(실차 15분 기록) 10초 0줄은 정상일 수 없다.
+    static final long EXSL_BLIND_MS = 10000;
+    static final long EXSL_STALL_MAX_MS = 60000;
+    private static long exslLinesTotal;
+    private static int exslQuietRestarts;
+    private static boolean exslBlind;
     /** 탭할 때마다 올림. 탭 뒤에 끝난 화면 읽기 결과는 버린다(검수: 늦은 결과가 지난 좌표를 되살림). */
     private static int pickGen;
     private static final float[][] pickPoints = new float[PICK_LABELS.length][];
@@ -156,11 +166,11 @@ public final class KeyHelper {
     private KeyHelper() {}
 
     public static void main(String[] args) throws IOException {
+        // NEMESIS 가 root 로 띄우면 gid=log·uid=system 으로 내려가 다시 실행한다(그래야 순정 내비 ExSL 이 보인다, HelperLaunch).
+        HelperLaunch.dropRootIfNeeded(KeyHelper.class.getName(), args);
         log("start");
-        if (new File(EXSL_SEEN_MARK).isFile()) {
-            synchronized (exslLock) { everSawExsl = true; }
-            log("exsl seen before (mark)");
-        }
+        log("creds " + HelperLaunch.describeCreds());
+        loadExslSeenMark();
         watchOwnDex();
         // 업데이트 때 앞 도우미가 아직 소켓을 쥐고 있으면 바로 실패해 NEMESIS 가 5번 만에 포기했다(실차 2026-11-23).
         // 최대 60초 동안 1초마다 다시 잡는다.
@@ -222,6 +232,9 @@ public final class KeyHelper {
         }
         if (trimmed.startsWith("usbart ")) {
             return startUsbArt(client, out, trimmed);
+        }
+        if (trimmed.startsWith("stockframe ")) {
+            return startStockFrame(client, out, trimmed);
         }
         int code = parseKey(trimmed);
         if (code < 0) {
@@ -727,6 +740,112 @@ public final class KeyHelper {
         return true;
     }
 
+    /**
+     * "stockframe 1|2": 순정 화면구성 › 디지털 액자 › 대기 화면 이미지(운전자 1·2)를 읽기 전용으로 돌려준다.
+     * 순정 테마설정(com.android.themesettings, system uid)의 DigitalFrame.db 표 driverN_front(name, file_path)
+     * 첫 줄의 파일. 답은 "ok 길이\n"+바이트 / "none\n". DB·파일은 열기만 하고 바꾸지 않는다.
+     */
+    static final String[] STOCK_FRAME_DB_PATHS = {
+        "/data/data/com.android.themesettings/databases/DigitalFrame.db",
+        "/data/user/0/com.android.themesettings/databases/DigitalFrame.db"
+    };
+    static final int STOCK_FRAME_MAX_BYTES = 6 * 1024 * 1024;
+
+    private static boolean startStockFrame(final LocalSocket client, final OutputStream out, String command)
+            throws IOException {
+        String arg = command.substring("stockframe ".length()).trim();
+        final int user = "2".equals(arg) ? 2 : "1".equals(arg) ? 1 : 0;
+        if (user == 0) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        synchronized (playlistLock) {
+            if (playlistWorkers >= 2) {
+                out.write("busy\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            playlistWorkers++;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    byte[] img = readStockFrame(user);
+                    if (img != null) {
+                        out.write(("ok " + img.length + "\n").getBytes("US-ASCII"));
+                        out.write(img);
+                    } else {
+                        out.write("none\n".getBytes("US-ASCII"));
+                    }
+                    out.flush();
+                } catch (Exception e) {
+                    log("stockframe: " + e);
+                    try {
+                        out.write("none\n".getBytes("US-ASCII"));
+                        out.flush();
+                    } catch (IOException ignored) { }
+                } finally {
+                    synchronized (playlistLock) {
+                        if (playlistWorkers > 0) playlistWorkers--;
+                    }
+                    closeClient(client);
+                }
+            }
+        }, "k8home-stockframe").start();
+        return true;
+    }
+
+    private static byte[] readStockFrame(int user) {
+        java.util.List<String> paths = new java.util.ArrayList<String>();
+        for (int i = 0; i < STOCK_FRAME_DB_PATHS.length && paths.isEmpty(); i++) {
+            File f = new File(STOCK_FRAME_DB_PATHS[i]);
+            if (!f.isFile() || !f.canRead()) continue;
+            SQLiteDatabase db = null;
+            android.database.Cursor c = null;
+            try {
+                db = SQLiteDatabase.openDatabase(f.getAbsolutePath(), null,
+                    SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                c = db.rawQuery("SELECT file_path FROM driver" + user + "_front ORDER BY _id LIMIT 8", null);
+                while (c.moveToNext()) {
+                    String p = c.getString(0);
+                    if (p == null) continue;
+                    p = p.trim();
+                    // 순정은 "file:///oem_data/wallpaper/User_1/front_image/<시각>_0" 처럼 URL 로 저장한다(2026-12-04 실차).
+                    if (p.startsWith("file://")) p = android.net.Uri.decode(p.substring("file://".length()));
+                    if (!p.isEmpty()) paths.add(p);
+                }
+            } catch (Throwable t) {
+                log("stockframe db: " + t);
+            } finally {
+                if (c != null) {
+                    try { c.close(); } catch (Throwable ignored) { }
+                }
+                if (db != null) {
+                    try { db.close(); } catch (Throwable ignored) { }
+                }
+            }
+        }
+        for (int i = 0; i < paths.size(); i++) {
+            String p = paths.get(i);
+            if (!p.startsWith("/") || p.indexOf("..") >= 0 || p.indexOf('\0') >= 0 || p.length() > 512) continue;
+            File img = new File(p);
+            if (!img.isFile() || !img.canRead() || img.length() < 64 || img.length() > STOCK_FRAME_MAX_BYTES) continue;
+            byte[] bytes = readSmallFileBytes(img, STOCK_FRAME_MAX_BYTES);
+            if (bytes == null || bytes.length < 64) continue;
+            boolean jpeg = (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8;
+            boolean png = (bytes[0] & 0xff) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
+            boolean webp = bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+            boolean bmp = bytes[0] == 'B' && bytes[1] == 'M';
+            if (jpeg || png || webp || bmp) return bytes;
+            log("stockframe: unknown image header " + String.format(Locale.US, "%02x%02x%02x%02x",
+                bytes[0] & 0xff, bytes[1] & 0xff, bytes[2] & 0xff, bytes[3] & 0xff) + " in " + img.getName());
+        }
+        if (!paths.isEmpty()) log("stockframe: no readable image among " + paths.size());
+        return null;
+    }
+
     private static boolean isAllowedUsbAudioPath(String path) {
         if (path == null || path.isEmpty() || path.length() > 512) return false;
         if (path.indexOf("..") >= 0 || path.indexOf('\0') >= 0) return false;
@@ -935,6 +1054,25 @@ public final class KeyHelper {
             }
         }
         if (bestItems == null || bestItems.length() == 0) return "";
+        // 라디오 검색곡 테이블이 따로 있으면 함께 첨부해 멜론/지니 좌측 "라디오 검색" 카테고리에 표시한다.
+        JSONArray radioItems = null;
+        if (!bestTable.contains("RadioSearch")) {
+            String[] radioTables = "melon".equals(source)
+                ? new String[] {
+                    firstUser == 1 ? "FirstUserRadioSearchMelonSong" : "SecondUserRadioSearchMelonSong",
+                    secondUser == 1 ? "FirstUserRadioSearchMelonSong" : "SecondUserRadioSearchMelonSong"
+                }
+                : new String[] {
+                    firstUser == 1 ? "FirstUserRadioSearchGenieSong" : "SecondUserRadioSearchGenieSong",
+                    secondUser == 1 ? "FirstUserRadioSearchGenieSong" : "SecondUserRadioSearchGenieSong"
+                };
+            for (int r = 0; r < radioTables.length; r++) {
+                if (tables.contains(radioTables[r])) {
+                    JSONArray tmp = readSongTable(db, radioTables[r], true);
+                    if (tmp != null && tmp.length() > 0) { radioItems = tmp; break; }
+                }
+            }
+        }
         try {
             JSONObject root = new JSONObject();
             root.put("ok", true);
@@ -942,6 +1080,7 @@ public final class KeyHelper {
             root.put("layer", "helper-db");
             root.put("cur", bestCur);
             root.put("items", bestItems);
+            if (radioItems != null && radioItems.length() > 0) root.put("radioItems", radioItems);
             return root.toString();
         } catch (Exception e) {
             log("streamlist json " + bestTable + ": " + e);
@@ -951,9 +1090,8 @@ public final class KeyHelper {
 
     private static JSONArray readSongTable(SQLiteDatabase db, String table, boolean radioTable) {
         String sql = radioTable
-            ? ("SELECT song_name, artist_name, album_name, id FROM " + table + " ORDER BY id ASC LIMIT " + STREAM_LIST_MAX_ITEMS)
-            : ("SELECT song_name, artist_name, album_name, duration, song_index FROM " + table
-                + " ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS);
+            ? ("SELECT * FROM " + table + " ORDER BY id ASC LIMIT " + STREAM_LIST_MAX_ITEMS)
+            : ("SELECT * FROM " + table + " ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS);
         Cursor c = null;
         try {
             c = db.rawQuery(sql, null);
@@ -975,7 +1113,7 @@ public final class KeyHelper {
         Cursor c = null;
         try {
             c = db.rawQuery(
-                "SELECT song_name, artist_name, album_name, duration, song_index FROM " + table
+                "SELECT * FROM " + table
                     + " WHERE streaming_service=? ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS,
                 new String[] { serviceKey });
             return cursorToSongArray(c, false);
@@ -992,6 +1130,9 @@ public final class KeyHelper {
         int iName = c.getColumnIndex("song_name");
         int iArtist = c.getColumnIndex("artist_name");
         int iAlbum = c.getColumnIndex("album_name");
+        int iAlbumId = c.getColumnIndex("album_id");
+        int iSongId = c.getColumnIndex("song_id");
+        int iFav = c.getColumnIndex("favorite");
         int iDur = radioTable ? -1 : c.getColumnIndex("duration");
         int iSongIdx = radioTable ? -1 : c.getColumnIndex("song_index");
         int approxBytes = 64;
@@ -1001,15 +1142,21 @@ public final class KeyHelper {
             if (title.isEmpty()) continue;
             String artist = iArtist >= 0 ? safeTrim(c.getString(iArtist), 100) : "";
             String album = iAlbum >= 0 ? safeTrim(c.getString(iAlbum), 100) : "";
+            String albumId = iAlbumId >= 0 ? safeTrim(c.getString(iAlbumId), 48) : "";
+            String songId = iSongId >= 0 ? safeTrim(c.getString(iSongId), 48) : "";
+            int fav = (iFav >= 0 && !c.isNull(iFav)) ? c.getInt(iFav) : 0;
             long dur = (iDur >= 0 && !c.isNull(iDur)) ? c.getLong(iDur) : 0L;
             if (dur > 0 && dur < 3600) dur *= 1000L;   // 초 단위 저장 대응
             int sidx = (iSongIdx >= 0 && !c.isNull(iSongIdx)) ? c.getInt(iSongIdx) : seq;
-            approxBytes += 48 + (title.length() + artist.length() + album.length()) * 3;
+            approxBytes += 64 + (title.length() + artist.length() + album.length()) * 3;
             if (approxBytes > PLAYLIST_MAX_BYTES - 2048) break;
             JSONObject obj = new JSONObject();
             obj.put("t", title);
             obj.put("a", artist);
             if (!album.isEmpty()) obj.put("al", album);
+            if (!albumId.isEmpty()) obj.put("aid", albumId);
+            if (!songId.isEmpty()) obj.put("sid", songId);
+            if (fav > 0) obj.put("fav", 1);
             if (dur > 0) obj.put("d", dur);
             obj.put("i", sidx);
             arr.put(obj);
@@ -1385,7 +1532,7 @@ public final class KeyHelper {
             currentPickGen = pickGen;
         }
         synchronized (exslLock) {
-            if (!everSawExsl) return "unknown";
+            if (!everSawExsl || exslBlind) return "unknown";
             if (exslSubScreen) return "sub " + sanitizeToken(exslScene);
             // 하단바를 3버튼으로 바꾸는 "route-sel" 은 경로 개요 화면에서 경로 선택을 기다릴 때만. 다른 화면에서 켜진 대기
             // (setMapScrollMode Overview 줄만 온 경우 등)는 예전처럼 하위 화면으로 알려 하단바를 떼게 한다.
@@ -1594,7 +1741,8 @@ public final class KeyHelper {
     private static void startExslWatcherLocked(final int myGen) {
         Thread reader = new Thread(new Runnable() {
             @Override public void run() {
-                log("exsl watcher start");
+                // 차 logcat 은 몇 분이면 밀려나 시작 때 권한 줄이 안 남으므로, 내비가 앞에 올 때마다 여기서도 남긴다
+                log("exsl watcher start; " + HelperLaunch.describeCreds());
                 while (true) {
                     synchronized (exslLock) {
                         if (!exslWatcherRunning || exslWatcherGen != myGen) break;
@@ -1672,6 +1820,7 @@ public final class KeyHelper {
                     long sleepMs;
                     boolean stopped = false;
                     long stalledFor = 0;
+                    long blindAfter = 0;
                     synchronized (exslLock) {
                         if (!exslWatcherRunning || exslWatcherGen != myGen) return;
                         long now = SystemClock.elapsedRealtime();
@@ -1686,15 +1835,26 @@ public final class KeyHelper {
                             sleepMs = idle < 3000 ? 2000 : (rem < 1000 ? 1000 : (rem > 15000 ? 15000 : rem));
                             Process p = exslProcess;
                             long quiet = now - exslLastLineAt;
+                            // 줄 없이 다시 띄울수록 기다림을 늘린다(권한 문제면 다시 띄워도 소용없다)
+                            long stallMs = Math.min(EXSL_STALL_MAX_MS, EXSL_STALL_MS << Math.min(exslQuietRestarts, 4));
                             // exslLastQueryAt 은 순정 내비가 앞일 때만 올라간다(handleNaviState 가 먼저 not-navi 로 돌려보냄)
-                            if (idle < 3000 && p != null && now - exslStartedAt > EXSL_STALL_MS && quiet > EXSL_STALL_MS) {
+                            if (idle < 3000 && p != null && now - exslStartedAt > EXSL_STALL_MS && quiet > stallMs) {
                                 stalledFor = quiet;
+                                exslQuietRestarts++;
                                 exslLastLineAt = now;   // 다시 띄우는 동안 또 죽이지 않게
                                 p.destroy();            // 읽기 스레드가 EOF 를 받고 1초 뒤 다시 띄운다
+                            }
+                            if (idle < 3000 && !exslBlind && exslLinesTotal == 0 && now - exslStartedAt >= EXSL_BLIND_MS) {
+                                exslBlind = true;
+                                blindAfter = now - exslStartedAt;
                             }
                         }
                     }
                     if (stalledFor > 0) log("exsl watcher stalled " + stalledFor + "ms: restart logcat");
+                    if (blindAfter > 0) {
+                        log("exsl BLIND: no ExSL line in " + blindAfter + "ms while navi in front -> answer unknown; "
+                            + HelperLaunch.describeCreds());
+                    }
                     if (stopped) {
                         log("exsl watcher idle stop");
                         return;
@@ -1705,6 +1865,14 @@ public final class KeyHelper {
         }, "k8home-exsl-idle");
         reaper.setDaemon(true);
         reaper.start();
+    }
+
+    /** 시작 때: 전에 ExSL 을 본 기기면(표시 파일) 처음부터 ExSL 기기로 본다. */
+    static void loadExslSeenMark() {
+        if (new File(EXSL_SEEN_MARK).isFile()) {
+            synchronized (exslLock) { everSawExsl = true; }
+            log("exsl seen before (mark)");
+        }
     }
 
     /** ExSL 을 처음 본 순간 표시 파일을 남긴다(실패해도 이번 실행 동안은 메모리 값으로 동작). */
@@ -1753,7 +1921,16 @@ public final class KeyHelper {
         boolean tsParsed = false;
         long ts = -1;
         boolean stale = false;
+        boolean visibleAgain = false;
         synchronized (exslLock) {
+            if (line.indexOf("ExSL") >= 0) {
+                exslLinesTotal++;
+                exslQuietRestarts = 0;
+                if (exslBlind) {
+                    exslBlind = false;
+                    visibleAgain = true;
+                }
+            }
             if (!everSawExsl && line.indexOf("ExSL") >= 0) {
                 everSawExsl = true;
                 markExslSeen();
@@ -1896,9 +2073,19 @@ public final class KeyHelper {
                 }
             }
         }
+        if (visibleAgain) log("exsl lines visible again");
         if (sceneLog != null) log(sceneLog);
         if (scrollLog != null) log(scrollLog);
         if (routeLog != null) log(routeLog);
+    }
+
+    /** 시험·진단용: 도우미 시작 뒤 받은 ExSL 줄 수와 "못 읽음" 판정. */
+    static long exslLinesSeen() {
+        synchronized (exslLock) { return exslLinesTotal; }
+    }
+
+    static boolean exslBlindNow() {
+        synchronized (exslLock) { return exslBlind; }
     }
 
     /** exslLock 보유 상태에서 스크롤 모드를 갱신한다. 상태가 바뀔 때만 로그 문구를 돌려준다. */
@@ -2127,7 +2314,8 @@ public final class KeyHelper {
 
     /**
      * 테스터 진단 로그: 차 전체 logcat(main·system) + 테마 버전 + 이 도우미 기록을 꽂힌 USB 맨 위에
-     * K8-ccNC-log-날짜.txt 로 쓴다. 시스템 uid 라서 다른 앱 로그도 읽힌다. 돌려주는 값: "usb0" 같은 자리, 실패면 null.
+     * K8-ccNC-log-날짜.txt 로 쓴다. gid 가 log 라서 다른 앱 로그도 읽힌다(uid system 만으로는 system uid 로그만 보인다,
+     * HelperLaunch). 돌려주는 값: "usb0" 같은 자리, 실패면 null.
      */
     static String saveLog() {
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
@@ -2307,6 +2495,8 @@ public final class KeyHelper {
     static void log(String msg) {
         String line = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date()) + " " + msg;
         System.out.println(line);
+        // keys.log 는 adb 셸이 못 읽는다(실차 Permission denied). 같은 줄을 logcat 에도 남겨 `logcat -s K8KeyHelper` 로 본다.
+        try { android.util.Log.i("K8KeyHelper", msg); } catch (Throwable ignored) { }
         try {
             File f = new File(LOG);
             if (f.length() > LOG_LIMIT) f.renameTo(new File(LOG + ".1"));

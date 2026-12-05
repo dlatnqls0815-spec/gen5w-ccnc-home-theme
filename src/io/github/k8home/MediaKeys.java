@@ -56,6 +56,13 @@ final class MediaKeys {
     private static boolean streamSplitInitTried;
     private static Object splitStreamManager;
     private static Method setStreamOsdMethod;
+    // 2026-12-05(test136, 사용자 승인): USB 음악 오른쪽 팝업(SplitScreenViewMedia) 즉시 차단용 SplitMediaManager.
+    // 블루투스용 ACTION_SPLITSCREEN_CONTROL 방송은 USB 팝업이 받지 않는다(RightScreenHome 덤프). 순정 USB 앱이 쓰는
+    // SplitMediaManager.setSplitOsd(false) 만 USB 팝업을 닫는다.
+    private static boolean usbSplitInitTried;
+    private static Object splitUsbManager;
+    private static Method setUsbOsdMethod;
+    private static volatile boolean usbOsdWarned;
     private static volatile boolean quietWarned;
     private static volatile boolean streamCoverWarned;
     private static volatile boolean playlistWarned;
@@ -335,11 +342,21 @@ final class MediaKeys {
             return null;
         }
         if (encoded.isEmpty() || encoded.length() > 780) return null;
+        return queryHelperBytes("usbart " + encoded, 3500, STREAM_COVER_MAX_BYTES);
+    }
+
+    /** 순정 디지털 액자 › 대기 화면 이미지(운전자 1·2) 바이트. 도우미가 순정 DigitalFrame.db 를 읽기 전용으로 연다. */
+    static byte[] queryStockFrame(int user) {
+        return queryHelperBytes("stockframe " + (user == 2 ? 2 : 1), 4000, 6 * 1024 * 1024);
+    }
+
+    /** "ok 길이\n"+바이트 로 답하는 도우미 명령(메인 스레드 밖에서 호출). */
+    private static byte[] queryHelperBytes(String command, int timeoutMs, int maxBytes) {
         LocalSocket socket = new LocalSocket();
         try {
             socket.connect(new LocalSocketAddress(SOCKET));
-            socket.setSoTimeout(3500);
-            socket.getOutputStream().write(("usbart " + encoded + "\n").getBytes("US-ASCII"));
+            socket.setSoTimeout(timeoutMs);
+            socket.getOutputStream().write((command + "\n").getBytes("US-ASCII"));
             socket.getOutputStream().flush();
             InputStream in = socket.getInputStream();
             byte[] headerBuf = new byte[128];
@@ -358,7 +375,7 @@ final class MediaKeys {
             String header = new String(headerBuf, 0, hLen, "US-ASCII").trim();
             if (!header.startsWith("ok ")) return null;
             int len = Integer.parseInt(header.substring(3).trim());
-            if (len < 32 || len > STREAM_COVER_MAX_BYTES) return null;
+            if (len < 32 || len > maxBytes) return null;
             byte[] data = new byte[len];
             int off = 0;
             while (off < len) {
@@ -611,6 +628,48 @@ final class MediaKeys {
         else new Handler(Looper.getMainLooper()).post(init);
     }
 
+    static void initUsbPopupGuard(Context context) {
+        final Context app = context.getApplicationContext();
+        Runnable init = new Runnable() {
+            @Override public void run() {
+                synchronized (MediaKeys.class) {
+                    if (usbSplitInitTried) return;
+                    usbSplitInitTried = true;
+                    try {
+                        Class<?> cls = Class.forName("com.hkmc.split.media.SplitMediaManager");
+                        Object mgr = cls.getConstructor(Context.class).newInstance(app);
+                        cls.getMethod("initBinding").invoke(mgr);
+                        setUsbOsdMethod = cls.getMethod("setSplitOsd", boolean.class);
+                        splitUsbManager = mgr;
+                        Log.i(TAG, "SplitMediaManager bound for USB OSD guard");
+                    } catch (Exception | LinkageError failure) {
+                        Log.w(TAG, "SplitMediaManager unavailable: " + failure);
+                    }
+                }
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) init.run();
+        else new Handler(Looper.getMainLooper()).post(init);
+    }
+
+    /** USB 음악 오른쪽 팝업(SplitScreenViewMedia)을 바인더로 즉시 닫는다. 다른 음원 팝업은 건드리지 않는다. */
+    static boolean cancelUsbOsdNow(Context context) {
+        if (!usbSplitInitTried) initUsbPopupGuard(context);
+        Object mgr = splitUsbManager;
+        Method method = setUsbOsdMethod;
+        if (mgr == null || method == null) return false;
+        try {
+            method.invoke(mgr, Boolean.FALSE);
+            return true;
+        } catch (Exception failure) {
+            if (!usbOsdWarned) {
+                usbOsdWarned = true;
+                Log.w(TAG, "setSplitOsd(false) failed: " + failure);
+            }
+            return false;
+        }
+    }
+
     /** 멜론·지니 전용 오른쪽 팝업(SplitScreenViewMusicStreaming)을 바인더로 즉시 닫는다. */
     static boolean cancelStreamOsdNow(Context context) {
         if (!streamSplitInitTried) initStreamPopupGuard(context);
@@ -647,6 +706,8 @@ final class MediaKeys {
     static void cancelMediaOsdAsync(Context context, final String source) {
         final Context app = context.getApplicationContext();
         final boolean stream = StockMedia.isStreaming(source);
+        final boolean usb = "usb".equals(source);
+        if (usb && !usbSplitInitTried) initUsbPopupGuard(app);
         Runnable check = new Runnable() {
             @Override public void run() {
                 boolean radioShowing = false;
@@ -661,6 +722,7 @@ final class MediaKeys {
                 if (stream) {
                     sendStreamOsdCancel(app);
                 }
+                if (usb) cancelUsbOsdNow(app);
                 if (mgr != null && isOsdShowingMethod != null) {
                     try {
                         radioShowing = Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_RADIO));
@@ -694,6 +756,8 @@ final class MediaKeys {
                     Log.i(TAG, "nature OSD showing (recheck) -> home page 0");
                 } else if (stream) {
                     sendStreamOsdCancel(app);
+                } else if (usb) {
+                    cancelUsbOsdNow(app);
                 } else if (mgr != null && isOsdShowingMethod != null) {
                     try {
                         if (Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_MEDIA))) {
@@ -721,7 +785,9 @@ final class MediaKeys {
     // 멜론·지니(test98): 순정 분할 SplitScreenViewMusicStreaming(SSMusicStreaming)은 분할 취소 방송을 받지 않고(그 방송은
     // SplitScreenViewBTAudio 만 받음, RightScreenHome 덤프) 홈 0쪽 방송에만 팝업을 닫는다(실차 로그 "current page == 0 ->
     // SS OSD canceled", 순정 멜론 서비스도 같은 방송에 clearSplitOsd). 그래서 홈 0쪽만, 처음엔 0.2초·0.6초 뒤엔 0.6초마다.
-    private static final int CANCEL_MEDIA = 1, CANCEL_RADIO = 2, CANCEL_NATURE = 4, CANCEL_STREAM = 8, CANCEL_ALL = 15;
+    // CANCEL_USB(test136): USB 음악 팝업은 분할 취소 방송이 아니라 SplitMediaManager.setSplitOsd(false) 로만 닫힌다.
+    private static final int CANCEL_MEDIA = 1, CANCEL_RADIO = 2, CANCEL_NATURE = 4, CANCEL_STREAM = 8, CANCEL_USB = 16,
+        CANCEL_ALL = 31;
     /** 처음 0.6초는 35ms, 그 뒤는 90ms(팝업이 늦게 떠도 0.25초 안에 닫힘). */
     private static final long CANCEL_FAST_MS = 600, CANCEL_SLOW_EVERY_MS = 90;
     private static int cancelMask;        // osd 워커 스레드에서만
@@ -731,8 +797,8 @@ final class MediaKeys {
     static int cancelMaskFor(String source) {
         if (source == null || source.isEmpty()) return CANCEL_ALL;
         if ("melon".equals(source) || "genie".equals(source)) return CANCEL_STREAM;
-        if ("bt".equals(source) || "usb".equals(source)
-                || "carplay".equals(source) || "aa".equals(source)) return CANCEL_MEDIA;
+        if ("usb".equals(source)) return CANCEL_MEDIA | CANCEL_USB;
+        if ("bt".equals(source) || "carplay".equals(source) || "aa".equals(source)) return CANCEL_MEDIA;
         if ("fm".equals(source) || "am".equals(source) || "radio".equals(source)) return CANCEL_RADIO;
         if ("nature".equals(source)) return CANCEL_NATURE;
         return CANCEL_ALL;
@@ -749,6 +815,7 @@ final class MediaKeys {
         final int mask = cancelMaskFor(source);
         if ((mask & CANCEL_RADIO) != 0 && !radioSplitInitTried) initRadioPopupGuard(app);
         if ((mask & CANCEL_STREAM) != 0 && !streamSplitInitTried) initStreamPopupGuard(app);
+        if ((mask & CANCEL_USB) != 0 && !usbSplitInitTried) initUsbPopupGuard(app);
         final Handler worker = osdWorker();
         worker.post(new Runnable() {
             @Override public void run() {
@@ -759,6 +826,7 @@ final class MediaKeys {
                 cancelStartedAt = nowReq;
                 cancelForceNow = true;
                 if ((mask & CANCEL_STREAM) != 0) sendStreamOsdCancel(app);
+                if ((mask & CANCEL_USB) != 0) cancelUsbOsdNow(app);
                 if (cancelling) return;
                 cancelling = true;
                 worker.post(new Runnable() {
@@ -772,6 +840,7 @@ final class MediaKeys {
                             app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
                         }
                         if ((m & CANCEL_RADIO) != 0) cancelRadioOsdNow(app);
+                        if ((m & CANCEL_USB) != 0) cancelUsbOsdNow(app);
                         if ((m & CANCEL_STREAM) != 0) {
                             cancelStreamOsdNow(app);
                             long sGap = now - cancelStartedAt < 1200 ? 40 : 150;

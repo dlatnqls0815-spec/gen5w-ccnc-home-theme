@@ -1,6 +1,324 @@
 # K8 Gen5W 홈
 
-## 0.5.0-test117: 업데이트해도 테마 설정 유지 + 경로 상세 버튼 칸 맞춤 + 경로 선택 3버튼 복구(도우미 ExSL 워처 멈춤 감시) (2026-12-03, 17:07 차에 설치·실차 미확인, 미커밋)
+## 0.5.0-test140: 크리스마스 미디어 허브 맨 왼쪽 '재생 중' 카드도 GPT 그림 바탕 (2026-12-05, 미설치·미커밋, test139 위)
+- 요청: 허브 맨 왼쪽(재생 중 2칸 카드)도 타일과 비슷하게.
+- 그림: 코덱스 이미지 생성 2안(`private/xmas-art/hub-np/hub-np-A/B.png`, 1536x1024, 가운데 비우고 오른쪽 위 소나무 가지·아래 눈빛·청록 빛줄기).
+  B안을 **좌우 뒤집어** 씀(가지가 오른쪽 위 '재생 중' 표시 뒤에 겹쳐 글씨가 안 보였음 → 왼쪽 위 앨범 표지 뒤로).
+  `tools/xmas_hub_art.py <폴더>` 가 `hub-np.png` 를 카드 비율 596:448 로 가운데 잘라 600x451 `assets/xmas/hub-np.jpg`(18KB).
+- `index.html`: `.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np` 에 남색 막(위 0.38→아래 0.58) + `url(xmas/hub-np.jpg)` cover. 카드 크기·글자 자리 그대로.
+- 검증: `build.py`(versionCode 201) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB zip sha256 `6e802bbd33d8336398869220288fe247008aec960c76ff1a084d56907d362a68`.
+  에뮬레이터 `private/emu/test140/hub-xmas-np.png`, 페이지 오류 없음.
+
+## 0.5.0-test139: 크리스마스 테마 미디어 허브 타일을 GPT 생성 그림으로 (2026-12-05, 미설치·미커밋, test138 위)
+- 요청(실차 사진): 미디어 허브 타일(멜론·지니·FM·AM…)도 테마에 맞게, GPT 로, 비율은 그대로.
+- **그림**: 코덱스 이미지 생성(`ai-worker.ps1 -Worker codex`, 3묶음 동시)으로 소스 11개(fm·am·dmb·bt·usb·usbvideo·melon·genie·nature·carplay·aa) 정사각형 1024 원본
+  (`private/xmas-art/hub1~3/`, 지시문 `prompt.md`, 모아 보기 `private/xmas-art/hub-sheet.jpg`). 공통: 밤 남색 + 샴페인 금색, 소스마다 대표색 빛줄기(왼쪽 아래→오른쪽 위),
+  가운데는 비워 두고 장식은 가장자리. 글자·로고·아이콘 없음(멜론·지니 상표를 그리지 않고 기존 흰 아이콘을 위에 얹음).
+- **넣는 법**: `python tools/xmas_hub_art.py private/xmas-art/hub1 private/xmas-art/hub2 private/xmas-art/hub3` → `assets/xmas/hub-<id>.jpg`(300x300 non-progressive, 11~20KB).
+  `build.py` 가 `assets/xmas/hub-*.jpg` 를 모두 담음. `index.html` `hubCardArt()` → 크리스마스면 `hubXmasLayer(id)`: 기존 그라데이션 위에 SVG `<image xlink:href="xmas/hub-<id>.jpg">`
+  + 가운데 약한 어둡게(방사형, 0.28) + 기존 아이콘. 타일 칸 282x282·이름 칸 그대로. 그림이 없거나 테마를 끄면 원래 그라데이션.
+- **검증**: `build.py`(versionCode 200) + `build_nemesis.py` 통과(`bar_guard` 36화면 같음), USB zip sha256 `a45f83196beeca4336a903d62fe5deb1a90b5eae17ad66b71e97cc90a16f4cf8`.
+  에뮬레이터 `private/emu/test136-media/hub.cjs` → `hub-xmas-p1.png`·`hub-xmas-p2.png`(그림·아이콘 정상), `hub-none-p2.png`(테마 끄면 원래 타일), 페이지 오류 없음.
+
+## 0.5.0-test138: 테마 배경일 때 하단바 가운데 알약 색 통일 (2026-12-05, 미설치·미커밋, test137 위)
+- 사용자 실차 사진(크리스마스·낮, 블루투스 음악): 하단바 양쪽 칸은 남색인데 가운데 소스 아이콘 줄만 순정 주간 회색(`#525150`).
+  원인: 테마 배경 규칙은 `.bb-nav-keys`·`.bb-media-box`·바 바탕만 바꾸고 `.bb-icon-tabs`·`.bb-pill` 은 주간 규칙(`[data-daynight="day"]`)이 남음.
+- **수정**(`index.html`): 크리스마스는 `rgba(15,22,36,.84)` + 금색 안쪽 테두리(box-shadow, 크기 안 바뀜), 파란 배경·액자는 `rgba(20,23,28,.78)`, 아이콘 `#c9ccd2`.
+  기본 ccNC 검정은 그대로(`bar_guard` 36화면 같음). 내비 위 하단바(navbar.html)는 안 건드림.
+- **검증**: `build.py`(versionCode 199) + `build_nemesis.py` 통과, USB zip sha256 `a1a2c12179bf8255f188463ba5577b5af66ebc1bdc0030d6867057f0efac699d`.
+  에뮬레이터 `private/emu/test136-media/bar.cjs` → `bar-christmas-day.png` 등: 낮·밤 모두 세 칸 같은 색.
+- **미해결(사용자 보고)**: "목록에서 곡을 누르면 바로 바뀌는데 엉뚱한 곡". 차 무선 adb 거부(USB 메모리 쓰려고 USB ADB 를 끈 상태 → adbd 도 꺼짐)라 로그 없음.
+  USB 바로 재생(tx=46)은 오늘 USB 메모리가 처음 인식돼 실차에서 처음 쓰인 경로. 멜론·지니는 이전/다음 단계 이동이라 순정 셔플이 켜져 있으면 목록 순서와 달라 엉뚱한 곡에 멈출 수 있음.
+  로그: USB 는 재현 직후 테마 설정 › 진단 로그 USB 저장(USB 메모리에 `K8-ccNC-log-*.txt`, 태그 `K8Transport`·`K8UsbMusic`·`selectUsb direct`), 멜론·지니는 ADB 켜고 재현.
+
+## 0.5.0-test137: 크리스마스 대기 화면 트리를 GPT 생성 그림으로 (2026-12-05, 실차 설치 08:51·미커밋, test136 위)
+- 요청: 대기 화면의 코드(SVG)로 그린 트리를 GPT 이미지 생성으로 예쁘게.
+- **그림**: 코덱스(GPT 이미지 생성, `ai-worker.ps1 -Worker codex`)에 기존 SVG 구도·색(미드나잇 네이비·샴페인 골드·에메랄드 트리·골드 유성 리본·작은 소나무·눈밭)을
+  설명해 오리지널 그림 2장 생성(`private/xmas-art/prompt-standby-tree.md`, 원본 `standby-tree-A/B.png` 1536x1024). 더 화사한 B 채택.
+- **넣는 법**: `tools/xmas_standby_art.py <PNG>` → `assets/xmas/standby-tree.jpg`(1176x569, 그림 전체를 높이에 맞춰 오른쪽에 두고 모자란 왼쪽은 거울로 이어 붙임, 98KB)
+  + `assets/xmas/standby-tree-mask.png`(196x95 알파 마스크: 왼쪽 34%·위 30%·오른쪽 14%·아래 16% 부드럽게 투명).
+  `index.html`: `<svg class="standby-xmas-art">…</svg>` 를 `<div class="standby-xmas-art">` 로 바꾸고 크리스마스 규칙에 `background: url(xmas/standby-tree.jpg)` +
+  `-webkit-mask-image: url(xmas/standby-tree-mask.png)`(100% 늘림). 크리스마스일 때만 규칙이 맞아 그때만 읽음. `build.py` 가 두 파일 필수로 묶음.
+  그림 칸은 그대로(대기 화면 오른쪽 64%, 783x379 CSS) — 덱이 넘길 때 `overflow:hidden` 이라 칸을 화면 끝까지 넓히지 않음.
+- **검증**: Chrome 30 에뮬레이터 `private/emu/test137/standby-xmas3.png`(배경·마스크 적용, 가장자리 경계 안 보임, 페이지 오류 없음).
+  `build.py`(versionCode 198) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음),
+  `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test137-USB.zip` sha256 `e8d3524714a99a115ab3007cd5ea39ec93a2d21b57f274fea71ea2228cc8a667`.
+- **차에서 볼 것**: 대기 화면 트리 그림·가장자리 이음새, 대기↔홈 넘길 때 끊김 없는지.
+
+## 0.5.0-test137 (같은 묶음): 홈 미디어 → 지금 재생 화면 · USB 오른쪽 팝업 차단 · USB 좋아요 버튼 (2026-12-05, 미설치·미커밋, 사용자 승인)
+- 다른 세션이 같은 작업 트리에서 동시에 작업해 **위 트리 그림과 한 묶음**이 됐다: `K8-ccNC-Home-NEMESIS-0.5.0-test137-USB.zip`(sha256 `e8d35247…`)에 이 절의 변경이 모두 들어 있음
+  (APK 안 `index.html`·`media_sheet.html` = 작업 트리, `classes.dex` 에 `StockFavorite`·`SplitMediaManager` 확인).
+- 사용자 요청 4건 + 바인더 2건 승인(`SplitMediaManager.setSplitOsd(false)`, `FavoriteSongManager`). 멜론·지니 곡 탭은 **① 단계 이동 유지(팝업만 차단)** 선택.
+  1. **홈·대기 화면 미디어 카드 → 지금 재생 화면**: 홈 미디어 카드(그림·글자)·대기 화면 미디어를 `data-open="nowplaying"` 으로,
+     `navigateTo('nowplaying')` 가 허브 재생 카드와 같은 규칙(`activeHubSource()`: FM/AM→radio, 자연의 소리→nature, 그 밖→music, 없으면 mediahub).
+     하단바 1번·전체 메뉴 미디어 타일·MEDIA 키는 허브 그대로.
+  2. **USB 음악 오른쪽 팝업**: `MediaKeys` 에 `CANCEL_USB`(16) — `cancelMaskFor("usb")` = 분할 취소 방송 + `SplitMediaManager.setSplitOsd(false)`
+     (`initUsbPopupGuard`/`cancelUsbOsdNow`, `PopupGuardService` 시작 때 바인딩, `cancelMediaOsdAsync` 도 usb 면 호출). BT 용 `ACTION_SPLITSCREEN_CONTROL` 은 USB 뷰(SplitScreenViewMedia)가 안 받음.
+     `SplitMediaManager` 시그니처: `<init>(Context)`, `initBinding()`, `setSplitOsd(Z)`(`private/oem/automotive.dump.txt` 786505).
+  3. **멜론·지니 곡 탭**: 순정 앱에 곡 번호 점프 API 없음 → 기존 이전/다음 단계 이동 유지. 단계마다 `StockTransport.play` → `cancelStockPopup("melon"/"genie")`(CANCEL_STREAM)가 이미 돌아 코드 변경 없음.
+  4. **USB 좋아요**: 새 `StockFavorite.java` — `com.hkmc.favorite.FavoriteSongManager` `isThumbUpSong(제목,가수,앨범)` / `addThumbUpSongFromApp(…,1)` / `releaseThumbUpSongFromApp(…,1)`
+     (인자 순서는 순정 라디오 앱 jadx `RadioUtils.fS/fR/fT`·`KakaoiMediaInfo`, `FavoriteConstants$SourceType` USB_MUSIC=1·RADIO=2·BT_AUDIO=3). 순정 USB 앱 '좋아요' 목록과 같은 저장소.
+     곡 정보는 Java 의 순정 방송 값(`media.title`·`media.artist`·`media.usbAlbum`)으로 통일: 테마 `K8Host.usbThumbUp()`/`setUsbThumbUp(on)`(HomeActivity `media` 는 volatile 로),
+     내비 시트 `NavBarService.usbLikeFor`/`toggleUsbLike`(MediaWork 스레드에서 묻고 `pushSheet`).
+     버튼: 테마 USB 3단 표지 오른쪽 아래 둥근 하트(`.cc-u-like`), 테마 재생 시트 다음 버튼 옆(658,446, `.cc-like`), 내비 재생 시트 기존 숨김 `#like`(640,384) 살림. 상태 모름(-1)이면 숨김.
+     멜론·지니 좋아요는 순정 앱이 서버 토큰으로 저장해 외부 API 없음 → 미지원.
+     순정 USB 원격 서비스에도 `isCurrentSongThumbUp`/`onThumbUpClicked` 가 있지만 Parcelable 곡 정보(`a/a/n`)를 넘겨야 해 안 씀.
+- **검증**: 에뮬레이터 `private/emu/test136-media/probe.cjs`·`probe2.cjs`, `private/emu/test137-media/`(페이지 오류 없음): 홈 미디어 탭 usb→music(연속 4회), fm→radio, nature→nature,
+  소스 없음→mediahub, 대기 화면→music. 좋아요는 브리지 흉내로 3단·시트 켜기/끄기(get/set:true/get/set:false) 확인. 순정 서비스·분할 팝업은 에뮬레이터에 없어 실차 확인 필요.
+- **사고 기록**: 이 작업을 처음엔 test136 으로 빌드해 08:39 에 `private/nemesis/k8home-0.5.0-test136.apk`·test136 zip 을 덮어썼다(차엔 08:31 에 marquee 만 든 test136 이 이미 설치됨).
+  차에서 설치된 APK 를 읽어 와(읽기만) 그대로 `build_nemesis.py --home-apk` 로 묶어 기록된 sha256 `1cbdac33…` 과 같은 zip 으로 되돌림(APK sha256 `9e46092d…` = 차 설치본).
+- **차에서 볼 것**: ① USB 곡 바뀜·목록 탭 때 오른쪽 팝업이 안 뜨는지(`logcat -s K8HomeKeys` 에 `SplitMediaManager bound for USB OSD guard`),
+  ② 하트 누른 곡이 순정 USB 음악 '좋아요' 목록·테마 좋아요 탭에 보이는지, 순정 USB 화면 엄지 표시와 같은지(`logcat -s K8Favorite FavoriteSongService`).
+  다르면 순정 USB 앱이 넘기는 제목·가수·앨범 문자열(태그 없는 곡의 파일명·빈 앨범 등)이 우리 방송 값과 다른 것.
+  ③ 멜론·지니 목록 탭 단계 이동 중 팝업이 안 뜨는지. ④ 홈 미디어 카드 탭 → 바로 재생 화면.
+
+## 0.5.0-test136: 긴 곡 제목이 흐를 때 카드 테두리가 굵어졌다 얇아지고 상단 시계가 왼쪽으로 밀리던 문제 (2026-12-05, 실차 설치 08:31·미커밋)
+- 사용자 보고: 홈에서 곡 이름이 길어 흘러가면 테두리가 굵어졌다 얇아짐 + 시계도 왼쪽으로 살짝 움직임.
+- **원인**: `marquee.js` 가 CSS `transition`(transform)으로 글자를 움직였다. Chrome 30 은 가속 애니메이션이 도는 동안 그 뒤에 그려지는 요소
+  (캡션 `::before/::after` 테두리선 `z-index:3`, 상단 시계 등)를 겹친다고 가정하고 따로 레이어로 뽑아, 1.5배 화면에서 픽셀 반올림이 달라졌다.
+  멈춘 `translate3d` 는 문제없음(실제 겹침만 따짐).
+- **수정**: `assets/marquee.js` — transition 제거, `requestAnimationFrame` 으로 프레임마다 `translate3d` 위치만 바꿈(같은 속도·멈춤 주기, 여러 칸 한 루프, 움직이는 동안만 돎).
+  같은 파일을 쓰는 navbar·media_sheet·route_panel·corners 에도 같이 적용.
+- **검증(에뮬레이터, `private/emu/mq-border/probe.cjs`, 긴 제목을 넣고 45장 연속 캡처해 미디어 카드 캡션 테두리 픽셀·시계 밝기 중심 측정)**:
+  test135 = 움직일 때 오른쪽·아래 선 `167,93`→`167,168`(2px로 굵어짐), 시계 중심 1801.5→1799.4(왼쪽으로 약 2 화면 px) /
+  test136 = 45장(이동·끝 멈춤·처음 멈춤) 전부 같은 값. `build.py`(versionCode 197) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음),
+  `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test136-USB.zip` sha256 `1cbdac331c9a0d1278aa86249ee8677590500775fa9ab7e206b58352c54c1a61`.
+  (주의: `build_nemesis.py` 의 `HOME_PACKAGE_VERSION` 을 안 올리면 이전 버전 zip 을 덮어씀 — 이번에 한 번 덮어써서 test135 zip 을 다시 만들어 기록된 sha256 과 같게 되돌림.)
+- **차에서 볼 것**: 긴 제목 흐를 때 카드 테두리·시계가 그대로인지, 글자 흐름이 끊기지 않는지(rAF 부하).
+
+## 차 USB 메모리(음악) 인식 안 됨 → USB ADB 끔 (2026-12-05, 사용자 승인)
+- 증상: USB 메모리에 음악 넣어 꽂아도 인식 안 됨. 사용자가 디버깅 스위치를 껐는데도 안 됨(그 스위치는 아래 값을 못 바꿈).
+- **원인**: `persist.sys.usb.config=adb`(USB ADB 켜짐, 11-22 기록부터 계속). `/init.usb.rc` 에서 `sys.usb.config=adb` → `sys.usb.mode usb_device` + `sys.usb.vbus_ctrl off`
+  → 바깥 USB 포트(유일한 OTG `11980000.dwc_otg`, `drdmode` "Device", `GUSBCFG` 강제 기기 비트)가 기기 모드·전원 꺼짐 → 커널에 `sd*` 없음, `USB_AUDIO:0`.
+  `host,adb` 면 `usb_host`. 다른 USB 호스트(EHCI)는 내장 LG 모뎀만 씀. 그동안 로그에 USB 메모리 연결 흔적 없음.
+- **조치**: 바꾸기 전 `getprop` 전체를 `private/vehicle/usb-off-20261205/before-getprop.txt` 에 백업 → `nemesis adb usb-off`. 되돌리기: `nemesis adb usb-on`.
+  직후 무선 adb 5555 가 거부됨(adbd 멈춤·재시작으로 보임, 핑은 됨). 결과(USB 인식·무선 adb 복귀)는 시동 재시작 뒤 확인 필요.
+- `persist.service.adb.tcp.enable=1` 은 그대로(무선 AA 충돌 이력, 사용자 판단 대기).
+- **이후 확인**: 이 차는 USB ADB 를 끄면(`host,adb`) adbd 가 멈춰 무선 adb(5555)도 죽는다. 켜면(`adb`) 무선 adb 는 되지만 USB 메모리가 안 됨 → 둘 중 하나. 사용자가 네메시스 매니저 ADB 화면에서 필요할 때 켜고 끈다. 둘 다 되게 하려면 `host,adb` 상태에서 부팅 때 adbd 만 다시 띄우는 서비스(제안만, 미시험).
+
+## 0.5.0-test135: 대기 화면 테마 적용 + 홈 지도 3면 테두리 정렬 + 테마 전체 배경 통일 + 미디어 허브 버튼 간격 보정 (2026-12-05, 실차 설치 완료·커밋)
+- 사용자 실차 보고 4건 반영:
+  1. **1번째 화면(대기 화면) 크리스마스 테마 미적용**: 순정/사용자 디지털 액자 사진(`framePhoto()`)이 있으면 `standby-frame` 이 유지돼 크리스마스 배경을 덮던 문제 수정(`applyWallpaperPhoto`/`showPage`/`setSeasonTheme` 및 CSS). 크리스마스 테마 켜짐 시 겨울 밤하늘 + 우측 트리·스타더스트 일러스트(`.standby-xmas-art`)가 표시되고, 끄면 기존 액자 사진으로 원복.
+  2. **2번째 화면(홈 지도 카드) 위·양옆 테두리 가려짐**: `syncNativeMapSlot()` 이 `#map-slot` 의 바깥 테두리 포함 `getBoundingClientRect()` 를 전달해 네이티브 라이브 지도(`mapSlot`)가 위·좌·우 1px 테두리를 덮던 문제 수정. `border*Width` 를 제외한 안쪽 float 좌표를 전달하고 `HomeActivity.updateBounds(int, float, float, float, float)` 에서 물리 픽셀 `ceil`(좌·위)/`floor`(우)/`round`(아래) 정렬(1920×720 실측 `x=44, y=96, right=954, bottom=464` → 좌 `42..43`·우 `954..955`·위 `94..95` 3면 테두리 온전히 노출).
+  3. **테마 안 모든 화면 배경 통일**: 사용자가 고른 배경(`크리스마스 테마`·`5W 파란 배경`·`디지털 액자` 사진)이 대기·홈·전체 메뉴뿐 아니라 미디어 허브·설정·설정 하위(차량·사운드·화면구성 등)·라디오·음악·자연의 소리·날씨·하이브리드·전화·메모·검색 등 테마 안 모든 화면(`.in-detail:not(.in-navi)`)에 끊김 없이 이어지도록 적용(`.wallpaper::after` 가독성 베일 + 반투명 카드/하단바/차량 일러스트 라운드 프레임). 기본 `ccNC 검정`(`data-bg="dark"` + `data-season="none"`)은 100% 그대로 유지해 `bar_guard` 기준값 무변경.
+  4. **미디어 허브 재생 카드 버튼 정렬**: `.ccnc-canvas .cc-hub-np-ctrl` 에 `margin: 0` 적용(Chrome 30 기본 2px 여백 제거), 3개 버튼(`|<`, `||`, `>|`) 24px 균등 간격(`left: 22 / 158 / 294`, `112×92`, `top: 325`), 아이콘 상하·좌우 정중앙 정렬(`svgDy: 0`), 시간 표시 우측 정렬. 재생 시트(`renderCcncMusicSheet`) 버튼 3개도 `175 / 336 / 497`(161px 균등)으로 맞춤.
+- **검증·실차 설치**:
+  - `build.py`(versionCode 196) + `build_nemesis.py` 통과: `c30_check` 0곳, `legacy_clamp --check` 0곳, `bar_guard` 36개 화면 기준값 일치.
+  - USB 묶음 `K8-ccNC-Home-NEMESIS-0.5.0-test135-USB.zip` sha256 `857e68a64567364f5c20738359b6cb58b2be48e9ce10892f7adfa066c6b2ef22`.
+  - Chrome 30 에뮬레이터(`private/emu/test135/`, `private/emu/test135-v2/`): 대기 화면 크리스마스 ON/OFF, 미디어 허브 버튼 정중앙(`svgDy: 0`)·균등 간격, 설정·차량 하위 화면 전체 배경 확인.
+  - 실차 무선 ADB 설치 완료(`private/vehicle/visit-20261205-075423/`, `0.5.0-test134` → `0.5.0-test135`, `exit=0`, 도우미 `uid=1000/gid=1007 otherAppLogs=yes`, `55-theme-home.png` 에서 홈 지도 카드 3면 골드 테두리 실차 확인).
+
+## 0.5.0-test134: 홈 지도 카드 속도를 CAN 차속(계기판과 같은 값)으로, 0.25초마다 (2026-12-05, 미설치·커밋, test133 위에 쌓음)
+- 사용자 보고: 홈 지도 속도가 GPS 같은 값이라 느리고 부정확 → CAN 속도로.
+- **원인(12-03 실차 주행 로그 `car-test114-live.txt` 분석)**: test121 부터 쓰던 `VehicleInfoManager.getVehicleSpeed()`(마이컴 `SYS_SPEED_M`)는
+  계기판 표시 속도의 약 0.94배(늘 4~7km/h 낮음, 예: 계기판 104.5 → 100, 20.5 → 16)이고 바뀔 때만 와서(중간값 0.8초, 최대 4.8초 늦음) 거기에 1초 읽기까지 더해졌다.
+  순정 내비가 0.25초마다 읽는 `com.hkmc.bcm.BCMManager.getSpeed_KMHUnit()`(로그 태그 `BCMCanManager`)은 783건 모두 내비 `ClusterSpeed`(계기판 속도)의 **정확히 2배**(0.5km/h 단위 원시값).
+- **수정**:
+  - `VehicleSpeed`: 1순위 CAN `getSpeed_KMHUnit()/2` 반올림(내비 `VehicleSpeed` 와 같은 계산), 2순위 마이컴, 3순위 TMU. 나눗수 2 는 주행 중(원시 60 이상) 마이컴 값과 한 번 비교해 확인(원시/마이컴 > 1.5 → 2, 아니면 1), 로그 `can speed scale N (raw …, micom …)`. 첫 값 로그 `vehicle speed source can = N`.
+  - `HomeActivity.speedTick`: 1초 → 0.25초(홈이 앞이고 지도 카드가 보일 때만, 겹치지 않게 그대로). `MapMotionView` 는 값이 같으면 다시 그리지 않음(그대로).
+- **검증**: `build.py`(versionCode 195) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB sha256 `378650d77861560c19f3996b6e08c5c4d135aecbb0cdcb07fe2acfecf7401db4`.
+  실차 로그 대입: round(원시/2) − 내비 VehicleSpeed(0.6초 안 짝 330개) = 0: 168, ±1: 159, −2: 3(따로 읽은 시각 차이). 에뮬레이터는 순정 라이브러리·지도가 없어 속도 칸이 안 돌고 설치·실행·오류 0 만 확인.
+- **차에서 볼 것**: 주행 중 홈 지도 카드 왼쪽 위 숫자가 계기판과 같은지·바로 따라오는지, `logcat -s K8VehicleSpeed` 에 `source can`, `can speed scale 2`. 정차 시 0.
+- **함께 반영한 크리스마스 테마 3차 보완(클로드 최종 검수 승인)**:
+  - 전체 메뉴 `.legacy .app-tile-art/caption`을 기본·크리스마스 테마 모두 홈 카드·PC 원본과 동일한 **65%/35%**로 통일(예전 `.legacy 73%` 불일치 해소). 크리스마스 테마는 얇은 골드 가로 구분선(`border-top: 1px solid rgba(218,190,136,0.24)`) + 상단 정렬(`padding-top: 18px`/`1.4vw`) 적용.
+  - 홈 오른쪽 3번 카드(`drawPhoneCardCanvas`)도 `drawChristmasTileArt` + `drawChristmasTopLeftIcon` 공유 함수로 사진형 + 좌상단 작은 아이콘 적용(`img.onload` 자동 재렌더 포함).
+  - 자체 AI 생성 오리지널 아트 3장 추가(`assets/xmas/tile-6.jpg` 스노우볼·`tile-7.jpg` 눈 속 오두막·`tile-8.jpg` 겨울 현수교, 총 9장 각 300×400 non-progressive JPEG 262KB, `build.py` 9장 필수 검증) + 앱 id 기준 온디맨드 로드(`XMAS_TILE_ART`). 나머지 4종(`mydrive`·`youtube`·`streaming`·`voicememo`)은 이미지 생성 한도 `429` 해제 후 추가 교체 가능.
+  - 통합 빌드(CAN 차속 + 크리스마스 3차 + 전체 메뉴 65/35 통일): `private/nemesis/k8home-0.5.0-test134.apk`(versionCode 195) + `K8-ccNC-Home-NEMESIS-0.5.0-test134-USB.zip` sha256 `64eee3da9bbb7119b8720e42dc4a8e271fe052e6ccd158806c0f1c7367aec686`, `c30_check` 0곳, `bar_guard` 36화면 일치, 에뮬레이터 `private/emu/test134-xmas/`·`private/emu/test134-default/` 실측 `65%/35%`, 페이지 오류 0.
+
+## 0.5.0-test133: 크리스마스 테마 홈 원형 버튼 4개 테두리 통일 + 사진형 전체 메뉴 6타일·좌상단 아이콘 (2026-12-05, 미설치·커밋, 클로드 검수 승인)
+- 요청: 홈 미디어 버튼 테두리를 옆 버튼들과 동일하게 통일 + 전체 메뉴 타일을 기아 공식 ccNC 디스플레이 테마 레이아웃(사진형 배경 + 좌상단 작은 아이콘) 참고로 개편.
+- **구현**:
+  - `assets/xmas/tile-0.jpg`~`tile-5.jpg` (신규, 자체 AI 생성 오리지널 일러스트 6종, 각 300×432, 총 186KB, non-progressive JPEG — 순정 이미지 미사용): 시안 A(미드나잇 네이비 & 샴페인 골드) 톤의 크리스마스 아트 6종(트리·눈길 소나무·골드 오너먼트·별빛 루돌프·선물 상자·겨울 리스). `build.py` 가 6장 존재를 검증하고 APK `assets/xmas/` 에 포함.
+  - `assets/index.html`:
+    - 홈 원형 버튼 4개(`.circle-btn.warm-ring`, `.circle-btn.media-ring`, `#home-play-btn`, `#home-source-btn`): 모두 동일한 샴페인 골드 테두리(`#c6a76c`)·미드나잇 바탕(`rgba(15,22,36,0.80)`)·아이보리 골드 아이콘(`#e8d4aa`)으로 통일, 테마 설정 우측 미리보기에도 반영.
+    - 전체 메뉴 사진형 타일(`ensureXmasTileImages`/`releaseXmasTileImages`/`drawChristmasTileArt`/`paintTileCanvas`): 크리스마스 테마를 켤 때만 6장 지연 로드, 끄면 `src=''` 및 배열 비움으로 메모리 해제. 칸 자리(`data-col % 6`) 기준으로 `cover` 비율 그림 + 좌상단 비네팅 + 하단 `#0f1624` 페이드로 `.app-tile-caption`(어두운 네이비 → 우하단 은은한 샴페인 골드 `#352d20`)과 자연스럽게 연결. 작은 흰 선 아이콘(`drawTileIcon`)을 좌상단 모서리에 동적 2패스로 그려 타일 재배치·2~3페이지 전환에서도 각 앱의 실제 아이콘과 이름이 정확히 표시됨. `tilePaintSig`/`appsCanvasesNeedPaint` 가 모든 캔버스의 이미지 로드 여부(`:0`/`:1`)까지 추적.
+- **검증**:
+  - `c30_check` 0곳, `legacy_clamp --check` 0곳, `bar_guard` 36개 화면 일치.
+  - Android 4.4 에뮬레이터(`private/emu/test133-xmas/`): 테마 설정 ON·미리보기, 홈 대기·실차 샘플 재생(4개 버튼 모두 `rgb(198,167,108)` 일치 확인), 전체 메뉴 1·2페이지(6장 모두 `:1` 로드 확인), 대기 화면, 설정 상세 격리, 숨긴 타일 글자색(`rgb(107,107,107)`), 재실행 유지, OFF 원복, 페이지 오류 0건 확인.
+  - 빌드: `private/nemesis/k8home-0.5.0-test133.apk`(versionCode 194) + `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test133-USB.zip` sha256 `e709735f80a8ee13e8c5a08a2da2c4d813a5edb4bf31d6e729659b3d86b38816`.
+
+## 0.5.0-test132: 하단바 주야간 자동 전환이 안 되던 원인 — 지금 상태를 읽는 길이 없었음 (2026-12-05, 미설치·미커밋, test131 크리스마스 위에 쌓음)
+- 사용자 보고: test119 에서 넣은 하단바 주야간 자동 전환이 안 됨.
+- **원인**: 주야간을 순정 내비 `DAYNIGHT_CHANGED` 방송 하나로만 알았는데, 이 방송은 **바뀌는 순간에만** 온다. 테마는 마지막 값을 prefs(`navi_state`)에 두고 썼다.
+  시동을 밤에 켜면(내비는 켜질 때 `BOOTEND` 만 보냄, 12-03 17:07 로그) 또는 설치·재시작 사이에 바뀌면 못 받아 옛 색에 고정. 수신 자체는 정상이었다(12-03 15:15:20/15:15:54/16:56:56 `K8StockRoute navi status ...DAYNIGHT_CHANGED`).
+  시스템 `uiMode` 는 못 쓴다: 이 차는 낮에도 `mComputedNightMode is set to TRUE even daytime temporarily` 로 늘 야간(그래서 시스템 정보의 Configuration 주야간 표시도 틀림).
+- **수정**:
+  - `StockRoute`: 순정 `VideoSetupService` sticky 방송 `com.hkmc.intent.action.SYSTEM_STATE_ILLUMINATE_ON`(주간)/`_OFF`(야간)을 같이 등록. `registerReceiver` 반환 sticky 로 **등록 순간 지금 값**을 채우고, 바뀌면 onReceive. 내비 방송도 그대로(나중 값이 이김). 로그 `system (register)|system|navi day/night -> night|day`, sticky 없으면 `no system day/night sticky, keep N`.
+    근거: 12-03 로그 15:15:20 `on2wayDayNightInfo state=0`·`illuminate false` → 내비 야간, 15:15:53 `state=1`·`illuminate true` → 주간(내비 방송보다 0.4초 먼저). 11-30 17:59(밤) 덤프 sticky 목록에 `ILLUMINATE_OFF` 하나만(반대쪽은 지워짐), `Illuminate : false`, `m2wayDayNight : 0`. 이름과 달리 ON = 주간.
+  - `StockQuickControl.readBrightFloorLocked`: `getIlluminateStatus()` true 를 야간으로 읽던 것을 반대로(true = 주간, 같은 로그 근거).
+  - 남은 것: 설정 › 차량의 `미등·전조등`(`StockVehicle` `illuminate`) 표시도 이 차에선 실제로는 주야간(ON=주간)이라 뜻이 반대로 보임 — 손대지 않음.
+- **검증**: `build.py`(versionCode 193) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB sha256 `077e20a2d03be58aac6871ff290274b4cc9e6c5c6355ad63fb3bea235bd47512`.
+  에뮬레이터(`private/emu/sticky/StickySend.java` → `app_process` 로 sticky 보내기·지우기, 차처럼 한쪽만 남김): OFF sticky 상태로 테마 시작 → `system (register) day/night -> night`, `#shell[data-daynight=night]` /
+  OFF 지우고 ON → 켜진 채로 `system day/night -> day`, `data-daynight=day`, 하단바 회색(`private/emu/test132-day`) / 낮 prefs 로 꺼 둔 뒤 OFF 로 바꾸고 시작 → 바로 야간 / 내비 방송 false → 주간. 페이지 오류 0. 순정 내비 위 하단바(navbar.html)는 에뮬레이터에 순정 내비가 없어 못 봄(같은 `Snapshot.night` 경로).
+- **차에서 볼 것**: 저녁에 시동 → 내비 위 하단바가 바로 어두운지, `logcat -s K8StockRoute | grep day/night` 에 `system (register) day/night -> night`. 주차장·터널 드나들 때 전환.
+
+## 0.5.0-test131: 크리스마스 테마(시안 A — 겨울 밤 네이비 & 샴페인 골드) + 화면구성 › 테마 설정 스위치 (2026-12-05, 미설치·미커밋, 클로드 2차 최종 승인)
+- 요청: 테마 설정에서 크리스마스 테마를 켜고 끌 수 있게(시안 A: 겨울 밤 네이비 & 샴페인 골드), 에뮬레이터 시험 및 클로드 검수.
+- **구현 (`assets/index.html`)**:
+  - 상태·저장: `state.seasonTheme` (`'none'` | `'christmas'`, 기본 `'none'`). `serializeDisplay`/`restoreDisplay`/`appsCacheSignature` 연동, `setSeasonTheme`·`window.K8Home.setSeasonTheme`(알 수 없는 값은 무시, 같은 값 중복 호출 시 앱 타일 캐시 유지).
+  - 설정 UI: `화면구성 › 테마 설정` 맨 위에 `크리스마스 테마` 스위치 추가 + 우측 미리보기(`drawScreenLayoutPreview`) 미니어처 홈 화면 + `홈 배경` 출력칸에 `(크리스마스 우선)` 표기 및 안내 문구 통합.
+  - 홈·대기·전체 메뉴 디자인(시안 A + 6색 전체 메뉴 타일):
+    - 배경 캔버스(`drawChristmasWallpaper`, 정적 1회 그리기): 미드나잇 네이비 밤하늘 + 샴페인 골드 보케·4각 별빛·눈송이·하단 눈 덮인 침엽수 실루엣.
+    - 홈 3카드: 샴페인 골드 잘린 모서리 테두리(`#a88f60`, `.legacy` px 그라데이션 포함)·미드나잇 캡션(`#111826`)·빛나는 골드 재생 버튼(`#home-play-btn`)·표지 없을 때 소나무 가지와 골드 오너먼트 기본 커버(`drawMediaCardCanvas`)·3번 카드 골드 사선 면과 별빛(`drawPhoneCardCanvas`). 실차 홈 왼쪽 지도 칸은 순정 지도 TextureView 가 그대로 올라오며, PC 미리보기(`!livePreview`)에서만 겨울 밤 지도·골드 경로를 그림.
+    - 전체 메뉴 6타일(`drawChristmasTileArt`): 에메랄드·크랜베리·네이비·샴페인 골드·아이스 블루·플럼 6색 다각형 면 + 눈꽃/별빛 포인트. 아이콘 대비는 Mali GPU 부담 없는 2패스 어두운 테두리 선(`shadowBlur` 미사용).
+    - 대기 화면: 디지털 액자 사진이 없을 때 크리스마스 겨울 밤 배경 유지 + 날짜·AM/PM·아날로그 시계 골드 포인트.
+    - 상세 화면(`.in-detail`): 배경 `#000`·상단바·하단바·날짜·앨범 로딩 쉬머 등 일절 번지지 않게 `:not(.in-detail)` 로 격리, 숨긴 타일(`.tile-hidden`) 글자색 `#6b6b6b` 유지, 크리스마스 사용 중 홈 디지털 액자 사진 메모리 해제.
+- **검증**:
+  - `c30_check` 0곳, `legacy_clamp --check` 0곳, `bar_guard` 36개 화면 기준값 일치.
+  - Android 4.4 에뮬레이터(`AVD k8-ccnc`, WebView `Chrome/30.0.0.0`, `private/emu/test131-xmas/`): 테마 설정 ON·미리보기, 홈 대기(오너먼트 커버)·실차 샘플 재생(`sample-car-1204.json`), 전체 메뉴 6타일, 대기 화면, 설정 상세, 앱 재실행 후 유지, OFF 원복, 숨긴 타일 글자색(`rgb(107,107,107)`), 상세 화면 격리, 오타 무시, 페이지 오류 0건 모두 확인.
+  - 빌드: `private/nemesis/k8home-0.5.0-test131.apk`(versionCode 192) + `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test131-USB.zip` sha256 `d26676ed43430d065cd4b28348b2fe7f8ac19cf14d0b808d8d54bd0e37c3081e` (`uid=root` 도우미 유지).
+- **차에서 볼 것(설치는 사용자 승인 뒤)**: `화면구성 › 테마 설정 › 크리스마스 테마` 켜기 → 홈·전체 메뉴·대기 화면·설정 전환 및 시동 재시작 후 유지·끄기 복원 확인.
+
+## 0.5.0-test130: 경로 선택 하단바 3버튼이 "또" 안 나오던 근본 원인 — 재부팅 뒤 도우미가 순정 내비 로그를 못 읽음 (2026-12-04, 차 꺼져 미설치, 커밋)
+- 사용자 보고: 순정 내비 하단바 경로 선택(안내 시작·경유지 추가·경로 탐색 옵션)이 또 안 나옴. test114 에 넣고 test117 에서 "고친" 뒤 반복.
+- **원인(확정)**: Android 4.4 커널 로거는 log 그룹(1007)도 CAP_SYSLOG 도 없는 프로세스에게 **자기 uid 가 쓴 줄만** 보여 준다.
+  경로 선택·좌표 찍기·내비 하위 화면은 순정 내비 `com.mnsoft.navi`(**u0_a19**)의 ExSL 줄로 아는데, 도우미는 NEMESIS `uid=system` 서비스라
+  부팅 때(NEMESIS 데몬이 띄움) uid/gid 1000·보조 그룹 없음 → ExSL 을 **한 줄도** 못 받는다. adb 로 `nemesis install --update` 하면
+  NEMESIS 가 adb 셸의 보조 그룹(log 포함)을 물려준 채 띄워 **설치 직후에만** 됐다. 그래서 설치 직후 시험은 늘 통과하고 다음 시동부터 다시 안 됐다.
+  - 실차 근거(12-03 로그, `private/logs/`): 14:08 정상 → (재부팅) 14:51 `navi state -> unknown` → 14:54 adb 설치 → 14:56·15:07 정상 →
+    (재부팅) 16:51~17:04 `map` 고정(그동안 셸 logcat 엔 `Map_Overview`·`_isWaitingSelectRoute(1)` 가 정상으로 찍힘) → 17:07 adb 설치 → 17:08 정상.
+    11-24 `ps`: 부팅 서비스는 NEMESIS 데몬(pid 205) 자식, adb 설치로 뜬 도우미는 부모가 init(1).
+  - 같은 이유로 uid=system 인 마이드라이브·이지억세스는 system uid 가 쓰는 SystemService 로그만 읽어 문제없었고, uid=root 앰비언트 중계는 부팅 직후에도
+    system_server 로그를 읽었다(앰비언트 PROGRESS 11-11). 멜론·지니 표지 로그(`musicstreaming` = system uid)는 도우미가 늘 읽었다.
+  - **예전 기록 정정**: test113 "재시작 직후 로그 버퍼에 ExSL 이 없어서 unknown" 과 test117 "도우미 logcat 이 멈춤(pipe_wait)" 은 둘 다 이 권한 문제였다.
+    test113 의 `exsl.seen` 표시 파일은 못 읽는 상태를 `map` 으로 가렸고, test117 의 멈춤 감시(6초마다 logcat 다시 띄우기)는 소용이 없었다.
+  - 에뮬레이터(Android 4.4, 같은 커널 로거) 재현: 같은 프로세스가 uid 1000·gid 1000·그룹 없음이면 uid 10019 가 쓴 ExSL 0줄, gid 1007 이면 보임, root 면 보임.
+- **수정**:
+  - `tools/build_nemesis.py`: keys 서비스 `uid=system` → **`uid=root`**(빌드 때 검사해 되돌리면 묶지 않음).
+  - `nemesis/svc/keys.sh`: 유효 uid(`/proc/self/status`, adb 의 "유효 uid 만 root" 도 잡음)가 0 이면 root 전용 dalvik 폴더 `k8home.keys/boot`(0700 root, 남이 만든 폴더면 치움)로
+    `K8_HELPER_DATA=<private>` 를 넘겨 실행. 옛 등록(uid=system)으로 뜨면 예전처럼 실행.
+  - `helper/.../HelperLaunch.java`(새 파일): root 면 즉시 `setGid(1007 log)` → `setUid(1000 system)`(실패하면 root 로 돌지 않고 끝냄) →
+    `private` 를 uid 1000 소유로 확인 → **execve 로 자기 자신을 다시 실행**(4.4 bionic 의 setuid 는 부른 스레드만 바꿔 바인더·GC 스레드가 root 로 남기 때문, 실패하면 그대로 계속).
+    결과: 도우미 uid 1000·gid 1007, 스레드 전부 uid 1000. uid 는 그대로라 여는 파일(모두 uid 1000 소유)·바인더 권한은 예전과 같다. 4.4 엔 setgroups API 가 없어 주 gid 를 log 로 둔다.
+  - `KeyHelper`: 시작 때 `creds uid=… gid=… otherAppLogs=yes|NO` 를 남김, 모든 도우미 기록을 logcat `K8KeyHelper` 에도(keys.log 는 adb 가 못 읽음).
+    테마가 10초 넘게 물었는데 ExSL 0줄이면 `exsl BLIND …`(권한 포함) 기록 후 `map` 대신 **`unknown`**(다시는 고장이 숨지 않게), 멈춤 감시는 줄 없이 다시 띄울수록 6→60초로 늘림.
+  - `tools/car_visit.ps1`: 설치 뒤 도우미 프로세스의 `/proc/<pid>/status` 를 읽어 "순정 내비 로그 읽기 가능/못 읽음" 요약, 손으로 볼 것 맨 앞에 R1(재시동 뒤 경로 선택), `-Watch` 에 K8KeyHelper.
+    덤: `-Record` 의 node 경로가 `\n` 이 줄바꿈으로 들어가 깨져 있던 것 고침.
+  - 해석기(`feedExslLine`)·하단바(NavBarService)는 그대로: 실차 로그 전부에서 순서가 늘 검색 → Map_Overview → W1 → 지도 → W0 이라 맞게 동작한다.
+- **검증(차 없이)**: `python tools/helper_exsl_emu.py --package <USB zip>`(새 시험): 에뮬레이터에서 uid 10019(내비 흉내)로 실차 ExSL 줄을 찍어
+  ① 예전(uid=system 부팅): `otherAppLogs=NO`, 0줄, `map`→`unknown`, 6초 뒤 "stalled" (test117 때 차와 같은 증상) ② 지금(keys.sh): `map → sub Search_Places → route-sel → map`, 17줄
+  ③ 옛 등록으로 떠도 도우미는 돌고 `BLIND` 알림 ④ 실제 빌드 묶음: Uid 1000×4·Gid 1007×4, 스레드 11개 root 0, 소켓 열림, 테마 앱 uid 답함·shell uid `denied`. 모두 통과.
+  `c30_check` 0곳, `bar_guard` 36화면 같음. 빌드 `k8home-0.5.0-test130.apk`(versionCode 191) + `K8-ccNC-Home-NEMESIS-0.5.0-test130-USB.zip` sha256 `49ad3522…1df560`.
+- **차에서 볼 것(설치는 사용자 승인 뒤)**: 설치 → **시동 껐다 켜기** → `car_visit.ps1` 다시(설치 건너뜀) 요약 `도우미 권한 … gid=1007 … 읽기 가능` →
+  검색 → 경로 선택에서 3버튼(`K8HomeNavBar navi state -> route-sel`), 지도 한 점 → 좌표 찍기 4버튼. `logcat -s K8KeyHelper` 에 `creds … otherAppLogs=yes`, `exsl BLIND` 가 없어야 함.
+  첫 NEMESIS 업데이트 때 앞 도우미(uid 1000)는 NEMESIS(adb)가 못 끄므로 dex 바뀜을 보고 스스로 끝난다(2~10초, 예전과 같음).
+
+## 차 데이터 녹화·재생 + 0.5.0-test129 (2026-12-04, 미설치·미커밋)
+- 목적: 5W 통째 에뮬레이션은 불가(TCC803x ARM 보드·마이컴/CAN/앰프 HAL·odex) → 테마가 차에서 받는 값을 녹화해 에뮬레이터(AVD k8-ccnc)에서 다시 넣는다.
+- `tools/k8_replay.cjs`:
+  - `record --serial <차> --seconds N --name X`: 떠 있는 테마 페이지에 녹화기를 붙여 Java→페이지 호출(`window.K8Home.*`, 스택에 android_asset 프레임이 없는 것 = Java)과 `K8Host` 돌려주는 함수 값(loadDisplay·mediaHubStatus·radioList…)을 적는다. 시작 때 `performAction('k8-resync')` 로 현재 상태 전체를 한 번 더 받고, `k8photo/` 사진은 그 자리에서 JPEG data: 로 바꿔 둔다. 큰 글(표지·지도 사진)은 `blobs` 로 한 번만. 끝나면 녹화기를 뗀다(K8Home 감싼 함수는 통과만). 결과 `private/replay/*.json`(곡·주소·사진 → 커밋·외부 전송 금지).
+  - `play <파일> [--at 초] [--live] [--keep-display]`: 에뮬레이터 테마를 다시 띄우고 재생기를 붙여(에뮬레이터 Java 가 넣는 빈 값은 막음) 녹화 호출을 차례로 넣는다. 묻는 값은 녹화값, `requestUsbCategory`·`requestPlaylist`·`requestSoundEffect`·`lyrics` 는 녹화된 답을 돌려줌. 페이지를 다시 읽으면 풀린다.
+  - `list`: 녹화 목록.
+  - Chrome 30 WebView 는 `Page.addScriptToEvaluateOnLoad` 를 받아 놓고 실행하지 않음(확인) → "붙이는" 방식.
+- `tools/car_visit.ps1 -Record 300`: 차 방문 끝에 5분 녹화(`visit-<시각>.json`). 녹화 동안 차에서 음악·내비·USB 를 평소처럼 쓰면 같이 담김.
+- 시험 장면 `private/replay/sample-car-1204.json`: PC 기록으로 만든 것(실차 녹화 아님) — 18:44 실차 캡처에서 자른 지도 사진·표지(디지털 액자 사진은 2026-12-05 부터 만든 풍경 그림 — 예전엔 홈 화면 캡처 통째라 대기 화면이 홈 위에 시계가 겹친 것처럼 보였음), BT 박효신, 사운드 모드 서라운드, 야간, 현재 위치 주소, 기온. 에뮬레이터 재생 확인(`private/emu/replay-home.png`).
+- test129(Java): `onPageFinished` 의 상태 묶음을 `pushAllToPage()` 로 빼고 `k8-resync` 동작 추가(+ 지도 사진 다시 찍기). 읽기만. 빌드 `K8-ccNC-Home-NEMESIS-0.5.0-test129-USB.zip`(versionCode 190) sha256 `9d5a2795…8ee067`, `c30_check` 0곳, `bar_guard` 36화면 같음. test127·128 수정 포함. 녹화의 "처음 상태 한 번에 받기"는 차에 test129 이상이 있어야 함(아니면 녹화 중 바뀌는 값만).
+- 한계: 내비 위 하단바·재생 팝업·분할 칸(다른 WebView)은 아직 녹화 안 함, 차 속도(자바 그림)는 지도 사진에 찍힌 값만.
+- 에뮬레이터 Java 의 `systemSettingsChanged` 한글이 깨져 오는 것은 에뮬레이터 쪽 문제(CDP 한글은 정상).
+
+## 차 없이 차와 같은 화면 확인: Android 4.4 에뮬레이터 (2026-12-04 구축)
+- 이유: PC Edge 의 Chrome 30 흉내(`c30_preview`)는 진짜 Chrome 30 계산 차이를 못 잡는다(test124 퀵 컨트롤이 PC 에선 멀쩡, 차에선 찌그러짐).
+- 구성: SDK `emulator` + `system-images;android-19;default;x86`, AVD `k8-ccnc`(1920x720, density 240, WHPX 가속). WebView = `Chrome/30.0.0.0`, 웹 1280x480, 배율 1.5, `legacy` — 차와 같음. 차 글꼴(`private/vehicle/visit-20261130-175925/collect/A/system/fonts` + `system_fonts.xml`·`fallback_fonts.xml`)을 `/system` 에 넣고 ko-KR(에뮬레이터는 `-writable-system` 으로 켜야 유지).
+- 사용: `node tools/emu_screens.cjs --apk <k8home.apk> [--only qc,mediahub] [--out 폴더]` → 에뮬레이터 켜기(없으면)·글꼴(없으면)·설치·실행·CDP(포트 9333)·화면 11개 screencap(`private/emu/<시각>/`, 페이지 오류는 `00-report.txt`). 화면 목록은 파일 안 `SCREENS`. CSS 시험은 `K8_CDP_PORT=9333 node tools/car_cdp.cjs -e ...` 로 `<style>` 끼워 바로 확인 가능.
+- 한계: 순정 내비·BT·USB·도우미 없음(값은 빈 상태/대기). 화면 모양 확인용.
+- 실차 비교: 홈 화면이 실차 캡처(`visit-20261204-182044/55-theme-home.png`)와 위치·글자 모양 같음.
+
+## 0.5.0-test128: 퀵 컨트롤 버튼 정렬·줄바꿈(에뮬레이터로 찾음) (2026-12-04, 미설치·미커밋)
+- 에뮬레이터에서 test127 퀵 컨트롤: 칸 크기는 맞았지만 Chrome 30 은 **`<button>` 을 flex 상자로 못 씀** → 얇은 칸 아이콘이 글자 옆에 붙고, Auto·음성·벨·녹음 단추 안 내용이 왼쪽으로 쏠림. 또 **`word-break: keep-all` 없음** → "중입/니다" 로 꺾임.
+- 수정(`.legacy` 만): 얇은 칸 block + line-height 68px, 아이콘 absolute right 21px. `.qc-sub-btn`/`.qc-memo-rec` block + 가운데 absolute, `.qc-bar-row` block(막대·메모 글은 left 107px absolute). 메모 상태 글은 낱말마다 `.qcw` nowrap 조각(같은 글이면 다시 안 씀).
+- 검증: 에뮬레이터 `private/emu/test128/`(홈·전체 메뉴·퀵·퀵 편집·허브·음악·USB·라디오·설정·화면구성·대기 화면) 페이지 오류 0, `c30_check` 0곳, `bar_guard` 36화면 같음. 빌드 `K8-ccNC-Home-NEMESIS-0.5.0-test128-USB.zip`(versionCode 189) sha256 `0bf0d523…14e4fb5`. test127 의 대기 화면·허브 수정 포함.
+
+## 0.5.0-test127: 퀵 컨트롤 Chrome 30 찌그러짐 + 대기 화면 액자 테두리 + 허브 쪽 넘김 손가락 동기 (2026-12-04, 미설치(차 꺼짐)·미커밋)
+- 퀵 컨트롤(실차 사진: 칸이 제목 한 줄 높이로 찌그러지고 얇은 칸 글자 없음): test124 배치가 `.qc-grid{flex:1}` → `.qc-col{height:100%}` → 칸 `calc(50% - 13px)`/`calc(25% - 19.5px)` 로 **flex 로 늘어난 상자 안의 % 높이**에 기대는데, Chrome 30 은 이걸 auto 로 푼다(PC Edge 흉내로는 안 보임 — 홈 카드도 같은 이유로 legacy 블록 배치). → `.legacy .qc-grid` block+relative, 열 3개 absolute top/bottom 0 + `calc((100% - 54px)/3)` 폭·left, 칸 block(버튼은 width:100%). PC legacy 실측 29/61, 폭 389, 높이 70/166, 간격 27/26 = test124 기준과 같음. 차에서 확인 필요.
+- 대기 화면 디지털 액자 테두리: `showPage` 가 `#view-standby`(.deck 안, 가장자리에서 2.2%/11.5% 들어간 칸)에 같은 사진을 cover 로 따로 깔아 전체 배경 사진 위에 한 장이 겹쳐 보였음 → 그 배경 제거, `shell.standby-frame` 일 때 `.wallpaper-photo`(화면 전체) 한 장만.
+- 미디어 허브: ‹ › 화살표 삭제. 모든 쪽을 그려 두고(`.hub-pg` + `data-hub-pi`) `syncHubOffset(drag, anim)` 이 transform 으로 (쪽-지금 쪽)×1920+끌기만큼 옮김 → 지금 쪽·옆 쪽이 손가락과 1:1, 놓으면 그 자리에서 .24s 로 이어 미끄러짐(240px 넘거나 빠르게 튕기면 넘어감, 끝 쪽은 1/4 저항). 그리기·조각 교체 뒤 bind 에서 늘 다시 맞춤(patch 는 `__k8html` 원문 비교라 transform 때문에 갈리지 않음). 쪽 점 눌러도 미끄러짐. `.ccnc-canvas[data-page=mediahub]{overflow:hidden}`.
+- 빌드: `k8home-0.5.0-test127.apk`(versionCode 188) + `K8-ccNC-Home-NEMESIS-0.5.0-test127-USB.zip` sha256 `7312f44f…cf1da70`. `c30_check` 0곳, `bar_guard` 36화면 같음, PC 터치 시험 오류 0. 차 응답 없어 설치 못 함.
+
+## 0.5.0-test126: 순정 디지털 액자 사진 읽기 고침 + 미디어 허브 밀어 넘기기·최근 순서 + 날짜 크기 (2026-12-04, 18:43 차 설치·미커밋)
+- 실차 확인(18:44): `K8Home: stock frame user 1: 1043598B -> 1043598B`, 홈 배경에 순정 디지털 액자 사진 표시(`60-after-frame.png`), 날짜 글자 제목과 같음(WebView 23px = 1.77vw). 허브 밀기·최근 순서는 사용자 확인 대기.
+- test125 는 18:20 차에 설치함(전엔 test117). 차 주소가 바뀌어 `private/k8-addr` 갱신.
+- 디지털 액자 "대기 화면 설정했는데 못 가져옴": 실차 CDP 로 `stock-frame-reload` → `K8Home: stock frame user 1: none`. `content query --uri content://com.android.themesettings.digitalframe.db.DBProvider/driver1_front`(읽기) 결과 `file_path=file:///oem_data/wallpaper/User_1/front_image/<시각>_0`(확장자 없음, system 0600, 1MB). 도우미가 `/` 로 시작하는 경로만 받아 건너뛰던 것 → `file://` 떼고 `Uri.decode`, 머리글 JPEG/PNG/WEBP/BMP 허용, 모르는 머리글은 keys.log 에 남김. (adb shell 은 keys.log·DB 를 못 읽음, 진단 로그 USB 저장은 USB 없어서 실패)
+- 미디어 허브: ① 밀어 넘기기 — 손가락 따라 카드가 밀리고(끝 쪽은 1/4 저항), 65px 넘으면 옆으로 빠지고 다음 쪽이 반대편에서 들어옴. Android 4.4 는 touchmove 를 막지 않으면 touchcancel 만 와서 예전 코드가 안 넘어갔음 → 가로 끌기면 preventDefault, touchcancel 도 끝으로 처리, 끈 뒤 클릭 막음. ② 최근 순서 — `hubRecent`(saveDisplay 에 저장) 쓴 음원이 맨 앞, 나머지 한 칸씩 뒤로, 안 쓴 건 기본 순서. 재생 중 소스 바뀔 때(setMediaSource·미디어 방송·허브 그리기)와 DMB·USB 비디오 누를 때 기록. `var hubRecent` 는 restoreDisplay 보다 앞에 선언해야 함(뒤에 두면 다시 [] 로 덮임 — PC 에서 잡음).
+- 날짜: `.top-date` 1.56vw → 1.77vw(왼쪽 위 제목과 같은 34px, 사용자 선택).
+- 빌드: `k8home-0.5.0-test126.apk`(versionCode 187) + `K8-ccNC-Home-NEMESIS-0.5.0-test126-USB.zip` sha256 `9ff20783…b770c8`. `c30_check` 0곳, `bar_guard` 36화면 같음, PC 터치 시험(밀기 왕복·저장 후 다시 불러오기) 페이지 오류 0.
+- 차에서 볼 것: 홈 배경 디지털 액자·대기 화면·화면구성 미리보기에 순정 대기 화면 사진(로그 `stock frame user 1: NNNB -> NNNB`), 허브 밀기, 음원 바꾼 뒤 허브 순서, 날짜 크기.
+
+## 0.5.0-test125: 테마 재생 팝업에 Meridian 사운드 모드 칸 + 내비 위 팝업 가사 단추 순정 자리 (2026-12-04, 미설치·미커밋)
+- 사용자 질문 "미디어 팝업에서 메리디안 설정이 빠져 보이는데 메리디안 있는 차는 보이나?":
+  - 내비 위 팝업(`media_sheet.html`): 원래 있음(test83, 12-02 실차에서 BT 운전자1 = 60,1 서라운드 일치 확인). test124 캡처 스크립트가 `effect:''` 를 넣어서 안 보였던 것. 사용자 차 설정 덤프에 모든 음원 `hkmc_sndset_avmode_*` = `60,x`(Meridian 있음). FM·AM·USB 비디오는 `StockSound.avModeName` 에 없어 숨김(키는 있음, DMB 는 59번이라 다른 설정).
+  - 테마 안 재생 팝업(`index.html` `musicSheetHtml`): 진짜로 없었음 → 추가. `.cc-s-fx` 화면 좌표 (1094,94,166×60) = 내비 위 팝업과 같은 자리. 누르면 다음 모드.
+  - Java: `K8Host.requestSoundEffect(source)` / `setSoundEffect(source, index)`(사운드 직접 변경 스위치 켜졌을 때만, `StockSound.setEffectIndex`) → `K8Home.soundEffectChanged(source, index)`. 팝업 열 때와 열린 동안 2초마다 읽음. -1 이면 칸 숨김.
+- 내비 위 팝업 `가사` 단추: 재생 줄과 진행선 사이에 떠 있던 자리(965,384) → 순정 재생 줄의 다음 칸(순정 매뉴얼 `D-media_music_main` 좋아요 자리, left 640 top 404). 좋아요·곡 정보가 보이면 그 뒤로 밀림.
+- 빌드: `k8home-0.5.0-test125.apk`(versionCode 186) + `K8-ccNC-Home-NEMESIS-0.5.0-test125-USB.zip` sha256 `672358ba…67f55c00`. `c30_check` 0곳, `bar_guard` 36화면 같음, 1920×720 캡처 `captures/test125/`(페이지 오류 0).
+- 차에서 볼 것: 블루투스·USB·멜론 재생 팝업(테마 안·내비 위 둘 다) 오른쪽 위 사운드 모드 칸이 순정 사운드 설정 값과 같은지, 눌러서 바뀌는지(사운드 직접 변경 켜고), 가사 단추 자리.
+
+## 0.5.0-test124: 퀵 컨트롤 5W 순정 이식(7타일 1:1 비율) + 미디어 허브 + USB/멜론/지니 3단 화면 + USB 팝업 (2026-12-04, 미설치·커밋)
+- 진행: 안티그래비티(계정 2)가 계획서(`~/.gemini/antigravity-cli/brain/de90d02d…/implementation_plan.md`, Claude 1차 검수 반영, 사용자 "진행해" 승인)대로 Java 쪽과 CSS 를 넣다가 한도로 멈춤 → Claude 가 이어서 웹 쪽(index.html·media_sheet.html)·검사·빌드.
+- **퀵 컨트롤 5W 순정 이식 + 1:1 ccNC 비율 정합 (Claude 3차 검수 최종 승인)**:
+  - `StockQuickControl.java` 신규 + `ThemePrefs.quickWrite`(기본 켬, `화면 구성 설정 › 테마 › 퀵 컨트롤 직접 제어` 토글) + `HomeActivity` 2인자 `(val, commit)` 브리지 연동.
+  - 사진과 동일한 7개 타일 전용 3열 구성(기존 5개 추가 타일 제거): ① 화면 끄기(`MicomPowerManager.setScreenOn(false)` → 300ms 검증 → `BlackScreenManager` → `standby` 폴백), ② 화면 분할(`state.splitOpen`), ③ 화면 밝기 Auto/슬라이더(`VideoSetupManager` `setNewBrightnessSettingOption(1|2)`·`setUserBrightness(val*10)`, 주간 하한 10/야간 1, `Settings.System` 직접 쓰기 제거), ④ 내비 안내 음성(stream 3/group 6, `VIT_NOTI_NAVI_MUTE_STATE` 분리), ⑤ 내비 안내 효과음(stream 69/group 64), ⑥ 음성 메모(`VoiceMemoService` AIDL `startRecord`/`stopRecord` + `voiceBusy`), ⑦ 후석 취침 모드(`MODE_ONOFF` + `CountDownLatch`/1.5초 `getRearSleepMode` 검증).
+  - UI 비율·간격·폰트·아이콘을 순정 ccNC 사진(1280×480) 0.3px 오차로 정합(좌우 29px, 상하 61px, 가로 27px/세로 26px 간격, 슬림 70px/큰 카드 166px, 버튼 93×60px, 폰트 23/20/18px, `#shell` 포커스 스크롤 잠금). `c30_check` 0곳, `legacy_clamp` 0곳, `bar_guard` 36개 화면 일치, 현대/Chrome 30 E2E 전 항목 통과.
+  - 최신 빌드: `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test124-USB.zip` sha256 `b87b19d5…625e` (기존 `test123` 묶음은 사용 금지).
+- 하단바(`index.html` `renderBottomBar`): 미디어 계열 화면(media·radio·nature·music·**mediahub**)에서 1번 칸 = 미디어 허브 고정(`data-mhub`, 순정 5W 미디어 안 엶), 얇은 구분선(`.bb-tab-sep`), 2~5번 4칸(`mediaBarIds()`, 기본 `bt fm am usb`)은 꾹 눌러 편집. 편집기 1번 칸은 잠김("고정"), 예전 5칸 저장값은 앞 4개로 옮김. `bar_guard` 는 `.bb-center` 만 재므로 기준값 같음.
+- 차량 MEDIA 버튼(251, `CustomKeyGuard` MEDIA 칸): 짧게 → `EXTRA_OPEN_MEDIA_HUB` → `K8Home.openMediaHub()`, 길게(0.55초) → 순정 MediaGate. 테마 설정 › `차량 MEDIA 버튼 연동`(기본 켬). 후방카메라·통화 중에는 안 가로챔(☆ 키도 같게 됨).
+- 미디어 허브(`page === 'mediahub'`, `renderCcncMediaHub`): 재생 중 소스는 2칸 카드(표지·소스·재생 중·제목/가수·이전/재생/다음·진행), 나머지 FM·AM·DMB·블루투스·USB 음악·USB 비디오·멜론·지니·자연의 소리 1칸 카드, 페이지 점·좌우 넘김. 진행 막대·시간은 카드 밖 조각이라 1초마다 카드를 다시 만들지 않음. 연결 상태는 `K8Host.mediaHubStatus()`(ModeManager 미디어 가용).
+- USB 음악(`renderMusicBrowser`): 왼쪽 재생 목록/파일/곡/앨범/아티스트/좋아요, 가운데 목록(폴더·앨범·아티스트는 들어가기, `‹ 뒤로`·`전체 재생`), 오른쪽은 기존 자리 표지(1503,186,327)·조작 3개(아래 522). 목록은 `K8Host.requestUsbCategory` → `usbCategoryChanged`(tx=115/117/118), 곡 고르기 `selectUsbTrackMode`(재생 목록 탭 false, 다른 탭 true = tx=46), 썸네일은 보이는 줄만 `k8usbart` 지연 로드. 가사 탭은 예전 화면.
+- 멜론·지니: 같은 3단, 재생 목록/좋아요(fav)/앨범/아티스트/라디오 검색(있을 때). 곡 이동은 순정 재생 목록 안에서만(이전/다음 단계), 목록에 없으면 앱에서 고르라는 안내.
+- USB 팝업: 테마 안 시트(`musicSheetHtml`)와 내비 위 시트(`media_sheet.html`) 모두 ⑥ 곡 순서 n/N, ⑦ 랜덤(tx=22), ⑧ 반복 전체/폴더/한 곡 아이콘(tx=23), ⑨ 숨김은 확인창 뒤에만(tx=83, /Hidden_ 이동), ⑤ 시크바 누르기·끌기(뗄 때 tx=26 한 번), ⑪ 표지 탭 → 그 앨범 곡 목록(`openUsbAlbum`). ④ 좋아요(tx=109/112)는 계획대로 아직 끔.
+- 버그 1: 지금 곡이 재생 목록에 없으면 1.5초 간격으로 다시 읽음, 순정 목록 이름이 바뀌면(`usbStateChanged`) 바로 다시 읽음, 반복 표시가 폴더 반복을 구분.
+- 버그 2: `patchCcncChildren` 이 조각을 만든 원문(`__k8html`)과 비교 → 흐르는 제목(감싸기)·썸네일 때문에 매초 조각을 갈아 끼우던 것 멈춤. 흐르기 대상에 가운데 제목·왼쪽/가운데 지금 곡 줄·허브·시트 추가(지금 곡 줄만이라 긴 목록도 부담 없음). `media_sheet.html` 에 marquee.js, 같은 글이면 다시 안 씀.
+- 버그 3: Java(안티그래비티) — `invisible`(Time Dim)을 끝남으로 보지 않음, `IPlayInfo` long(date_added)은 읽고 버림, 시간은 tx=96/100, 메타 보강 때 표지를 지우지 않음(`notifyUsbMetaEnriched`). 웹 — USB 중 빈 소스가 오면 3.5초 기다렸다 반영, 24시간 넘는 길이는 모름.
+- Claude 2차 검수 반영(10건 중 9건): ① USB 카테고리 요청이 서로/재생 목록 요청을 취소하던 것 → 키마다 세대 번호(`StockPlaylist.usbCategoryGen`), 재생 목록 작업은 `playlistToken` 만 지움. ② 테마 시트 시크바 터치가 조각 교체로 끊김 → 시크 칸 html 고정, 손잡이는 `syncSheetKnob` 이 style 로만. ③ 같은 USB 다음 곡에 표지가 없으면 앞 곡 표지가 남던 것 → 비움. ④ 앞 곡 표지가 새 곡 키로 캐시되던 것 → `lastImageKey` 일치할 때만. ⑤ 승인 목록 밖 tx=47(전체 재생) 삭제 → 첫 곡을 tx=46(새 재생 목록)으로. ⑥ `setUsbState` 값 같으면 안 그림, 목록 html 메모. ⑦ 화면 하나가 꺼질 때 USB 모드를 false 로 덮어 다른 화면 연결까지 끊던 것. ⑨ MediaGate 백업 방송이 누르는 중·길게 누르기를 덮지 않게. ⑩ `<unknown>` 앨범/아티스트 묶음 표시·현재 곡 번호를 걸러낸 목록 기준으로.
+  - 남김(⑧): 키 누를 때 `StockRadio.rearViewOn()` 바인더 조회가 메인 스레드. 순정이 후방 방송 없이 상태만 바꾸는 경우가 있어(12-03 실차) 방송 캐시로 바꾸지 않음.
+- 빌드: `deliverables/검수전/k8home-0.5.0-test124.apk`(versionCode 185) + `K8-ccNC-Home-NEMESIS-0.5.0-test124-USB.zip` sha256 `17af1e10…dcea5096` (네메시스 폴더 기준).
+- 검증: `c30_check` 0곳(index·media_sheet·navbar), `bar_guard` 36화면 같음, `build.py` 컴파일 통과, PC Edge Chrome30 흉내 캡처(허브 1·2쪽, USB 재생 목록·앨범·드릴다운, 멜론, 테마 시트·숨김 확인, 내비 시트, 편집기) 페이지 오류 0.
+- 차에서 볼 것: 하단바 1번·홈 미디어 카드·차 MEDIA 버튼(짧게/길게) → 허브, `logcat -s K8CustomKey` 에 `media(251)`. USB 카테고리·들어가기·곡 고르기·전체 재생, 폴더 끝 다음 폴더에서 목록 즉시 바뀜, 다음 곡 때 표지 깜빡임·블루투스로 빠짐·시간 이상 없음, 긴 제목 세 곳 흐름, 팝업 랜덤·반복·시크·숨김(확인창)·표지 탭. `logcat -s K8UsbClient K8Playlist K8UsbArt K8CustomKey`.
+
+## 0.5.0-test121: 홈·전체 메뉴·설정 위 가운데 날짜 + 홈 지도 카드 현재 속도 (2026-12-03, 미설치, 커밋)
+- 근거: 사용자 기아 ccNC 실차 사진 2장(전체 메뉴 위 가운데 "9월 30일 (월)", 홈 지도 카드 왼쪽 위 현재 속도 "127", 오른쪽 위 회전 안내). 기아 매뉴얼 사진(옛 소프트웨어)에는 날짜 없음.
+- 날짜(`index.html`): `#top-date`(상단바 가운데, 터치 통과, `1.56vw` `#e6e6e6`), 글은 `updateClock` 에서 "M월 D일 (요일)". `syncTopDate()` 로 홈·전체 메뉴(`isAppsPage`)·설정 첫 화면(`settings` + `settingsSection` 없음)에서만 `.shell.show-date`. showPage·renderSettingsStage 에서 부름. 미디어·화면구성 등 하위 화면은 없음(캡처 확인).
+- 현재 속도(방향은 사용자 요청으로 뺌, GPS 계산 대신 차량 차속 — 사용자 요청):
+  - `VehicleSpeed`(새 파일): 반사로 `com.hkmc.micom.VehicleInfoManager(Context).getVehicleSpeed()`(→ `ISystemService.getVehicleSpeed`, 마이컴 차속. 실차 로그에서 순정 라디오 `HKMC_RadioGE` 도 같은 값을 읽음 `[SystemService.getVehicleSpeed] speed: 0, called by …`). 안 되면 `com.hkmc.tmu.TMUManager.getCarSpeed()`(StockVehicle 이 실차에서 13~36 값 받음). 0~300 아니면 -1. 읽기만, 전용 스레드 `k8home-speed`. 처음 값이 오면 `K8VehicleSpeed vehicle speed source micom|tmu = N` 로그.
+  - `HomeActivity.speedTick`: 홈이 앞에 있고(onResume~onPause) 지도 카드(`mapSlot`)가 보일 때만 1초마다 한 번 읽음(겹쳐 쌓이지 않게 `speedPending`). 순정 `SystemService` 가 읽을 때마다 로그 한 줄을 찍는 점 참고(라디오 앱도 같음).
+  - 리스너(`VehicleInfoListener.onVehicleSpeedChanged`)는 클래스라 반사로 상속할 수 없어 1초 읽기로 함.
+  - `MapMotionView`(새 파일): 홈 지도 카드 `mapSlot` 안에서 순정 지도(TextureView) 위에 얹는 그림(터치 안 받음). 사진 실측(지도 칸 높이 h): 굵은 흰 숫자, 숫자 실제 높이 0.10h(글꼴의 "0" 높이로 맞춤), 왼쪽 0.07h, 위 0.084h, 단위 없음. 값이 같으면 다시 안 그림. `setMapContent` 가 지도 다음에 다시 붙인다.
+  - 차에서는 순정 지도가 WebView 위에 겹쳐 그려져 HTML 로는 못 그림 → 자바 그림. PC 미리보기용 HTML(`#map-motion-preview`)은 차에서 숨김.
+  - 회전 안내(↱ 6.6km)·다음 시설 거리는 넣지 않음: 순정 내비가 TBT 를 클러스터로만 보내고 공개 방송이 없음(`docs/내비-ccNC-스킨-조사.md`).
+- 검증: `build.py`(`versionCode=182`) + `build_nemesis.py` 통과(sha256 `eecd9992…56fbce18`), `c30_check` 0곳, `bar_guard` 36화면 같음, PC 캡처 홈·전체 메뉴·설정(날짜 보임)·미디어·화면구성(없음), 페이지 오류 0.
+- 차에서 볼 것: 홈 지도 카드 왼쪽 위 속도가 계기판과 같은지, 정차 시 0, `logcat -s K8VehicleSpeed` 에 `source micom` (안 나오면 `unavailable` 로그로 원인).
+
+## 0.5.0-test120: 설정·화면구성 하단바 양쪽 칸도 주야간 색 (2026-12-03, 미설치, test121 과 같은 커밋)
+- 요청 "설정칸도 해줘": test119 에서 가운데 칸 없는 화면(`.no-center`, 설정·화면구성 등)은 늘 어둡게 뒀던 것을 주간에도 바꿈.
+- `index.html`: 주간 규칙을 `.bottom-bar .bb-nav-keys` / `.bottom-bar .bb-media-box` 로 넓힘(가운데 칸 유무 상관없이 양쪽 칸 `#686765`, 미디어 글자 `#f2f0ed`/`#d0cecb`). `.no-center` 바 바탕(#000, 가운데가 위 화면과 이어지는 색 — bar_guard 가 지킴)은 그대로. 야간·모름은 예전 색.
+- 검증: `build.py`(`versionCode=181`) + `build_nemesis.py` 통과(sha256 `303ebffc…f492bcfa`), `c30_check` 0곳, `bar_guard` 36화면 같음, PC 캡처 설정·화면구성 주간/야간, 지도·미디어·재생 팝업 다시 확인, 페이지 오류 0.
+
+## 0.5.0-test119: 하단바(순정 내비 위·테마 안)·재생 팝업 주야간 자동 색 (2026-12-03, 미설치, 커밋 b2149ad)
+- 요청: 하단바 색을 순정 ccNC처럼 주야간 자동 전환. 기준은 **기아** 공식 웹 매뉴얼(ownersmanual.kia.com, ccNC) 사진(현대 매뉴얼 아님):
+  - 주간 지도 `D-map_main`·`D-map_parking_transform`: 바 `#686765`, 알약 `#525150`(= 지금 색 그대로).
+  - 어두운 화면 `D-ev_main`: 바 `#1b1a1b`. 기아 매뉴얼에 야간 지도 사진이 없어 야간은 이 색 기준.
+- 신호: 순정 내비 방송 `com.mnsoft.navi.action.DAYNIGHT_CHANGED` `daynight_status`(true 야간, false 주간; 실차 로그 `SYS_HU_DAYNIGHTSTATE` 2 → true, 1 → false). 차 전조등/조도 기준이라 낮에도 주차장·터널이면 야간이 될 수 있음(14:16 true 기록).
+  - `StockRoute`: `nightFrom()` 으로 해석, 바뀌면 `navi_state` prefs 에 저장(방송은 바뀔 때만 와서 테마 재시작 뒤에도 마지막 값으로), `Snapshot.night`(1/0/-1). 모르면 주간 색(예전과 같음).
+  - `NavBarService.pushRoute`: 기존 `K8NavBarView.route(...)` 호출 문자열 뒤에 `night(true|false)` 를 붙여 보냄(추가 호출 없음). 주야간 바뀔 때 `notifyListeners` → pushRoute.
+  - `navbar.html`: `K8NavBarView.night(on)` 같은 값이면 무시, `html.night` 클래스. 야간 색: 바 `#1b1a1b`, 알약·경로 선택 단추 `#2f2e2d`(누름 `#3d3c3b`), 청록 주 단추 그대로, X 원 `#403f3e`, 미디어 칸 `#0f0f0f`, 부제 글자 `#a9a7a4`. 크기·자리 변화 없음.
+- 테마 안 하단바(`index.html` `#detail-bottom-bar`): `HomeActivity.naviStatus` 에 `night`(1/0/-1) 추가 → `K8Home.routeChanged` 가 `#shell[data-daynight=day|night]`. 주간이면 기아 지도 하단바 색(바·키·미디어 칸 `#686765`, 알약·소스 탭 `#525150`, 탭 아이콘 `#e4e2df`, 미디어 글자 `#f2f0ed`/`#d0cecb`), 야간·모름은 예전 어두운 색(`#1b1a1b`/`#131313`). 가운데 칸 없는 화면(설정 등 `.no-center`)은 늘 예전 그대로. 시스템 정보의 `내비 주야간` 표시도 `주간/야간`.
+- 재생 팝업(`media_sheet.html`): `NavBarService.barNight`(pushRoute 에서 갱신)를 `pushSheet` 의 media 키에 넣어 바뀌면 `K8Sheet.night(on)`. 야간: 바탕 `#262626`→`#1b1a1b`, 재생 줄 `#3a3a3a`, 표지 칸 `#2a2a2a`(표지 없을 때 묻히지 않게). 주간은 그대로.
+- 검증: `build.py`(`versionCode=180`) + `build_nemesis.py` 통과(sha256 `ed98c077…ac48e85`), `c30_check` 0곳, `bar_guard` 36화면 같음. PC 에서 실제 navbar.html 로 주간→야간→주간 색 계산값, 경로 선택 3단추 야간, 50회 연속 전환 뒤 클래스 정상. index.html 지도·미디어·설정 주야간·모름(-1 → 속성 없음), media_sheet 야간 캡처. 페이지 오류 0.
+- 차에서 볼 것: 전조등 켜거나 야간 지도로 바뀔 때 `logcat -s K8StockRoute | grep "day/night"` 에 `navi day/night -> night`, 하단바 즉시 어두워짐. 테마 재시작(업데이트) 뒤에도 마지막 상태 색. 순정 지도 주간 전환 때 다시 회색.
+
+## 0.5.0-test118: 테마 홈 배경을 디지털 액자 대기 화면 이미지로 + 전체 메뉴 타일 색 면·큰 아이콘 (2026-12-03, 미설치, 커밋 8a55c34)
+- 요청: "테마 배경화면을 디지털액자 대기화면으로 할수 있게".
+- 홈 배경(`state.bgMode`)에 세 번째 값 `frame`: ccNC 검정 → 5W 파란 배경 → 디지털 액자 순으로 돌림(테마 설정 › 홈 배경, 홈 아래 배경 버튼). 화면구성 › 디지털 액자 끝에 `홈 배경으로 사용` 스위치(켜면 frame, 끄면 검정).
+  - 그림: `.wallpaper` 안 `#wallpaper-photo`(cover, 위·아래 살짝 어둡게). frame 이 아닐 때는 배경 그림을 떼어 디코딩 메모리를 놓음. 상세 화면은 예전처럼 검정.
+  - 사진 순서: 테마에서 고른 `대기 화면 이미지`(photo.standby) → 없으면 순정 디지털 액자 사진(photo.stockframe). 테마 대기 화면(standby, 디지털 액자 모드)도 같은 순서로 씀. 설정 미리보기 글 `대기 화면 · 순정 디지털 액자 사진`.
+- 순정 사진 읽기(근거: `ThemeSettings.dex` 문자열 `DigitalFrame.db`, `CREATE TABLE ... driver1_front( _id, name, file_path )`, `driver2_front`, 분할 앱 `content://com.android.themesettings.digitalframe.db.DBProvider`):
+  - 도우미 `stockframe 1|2`: `/data/data/com.android.themesettings/databases/DigitalFrame.db` 를 읽기 전용으로 열어 `driverN_front` 의 file_path(최대 8개) 중 처음 읽히는 JPEG/PNG(≤6MB)를 `ok 길이
+`+바이트로. 없으면 `none`. 쓰기 없음.
+  - 앱: `MediaKeys.queryStockFrame`(usbart 와 같은 이진 응답 읽기를 `queryHelperBytes` 로 묶음) → `HomeActivity.refreshStockFrame`(따로 스레드 하나, 현재 순정 사용자 `HeadUnitInfo.profile`, 게스트는 운전자 1) → 1920×720 보다 크면 줄여 JPEG → `k8photo/stockframe-<해시>.jpg` 로 `photoChanged('stockframe')`. 페이지는 frame 배경·디지털 액자 탭·액자 대기 화면일 때만 1분에 한 번까지 묻는다(같은 사진이면 다시 안 그림).
+- 전체 메뉴 타일(사용자가 보낸 기아 ccNC 실차 사진 기준): 그림 칸에 칸 자리(0~5)마다 다른 비스듬한 반투명 색 면 1~2개(`TILE_FACETS`, `drawTileFacets`), 색은 그래픽 스타일 A(올리브·녹청·적갈)/B(청록·남색)/C(보라·자주). 아이콘 상자 `min(w*.60, h*.54, 112)`(예전 `min(w*.44, h*.40, 76)`, 약 1.4배), 단위 굵기 2.5, 3% 위로. canvas 에 `data-col`, 그린 크기 표시에 스타일을 붙여 스타일을 바꾸면 다시 그린다. 캔버스 한 번 그릴 때 다각형 2개 + 그라데이션 3개만 늘어 랙 없음.
+- 검증: `build.py`(`versionCode=179`) + `build_nemesis.py` 통과(sha256 `fb514cd8…932ea5`), `c30_check` 0곳, `bar_guard` 36화면 같음. PC Edge 캡처(`captures/frame/`, 커밋 안 함)로 홈·대기·화면구성 확인, 페이지 오류 0.
+- 차에서 볼 것: 순정 화면구성 › 디지털 액자에 사진이 있는지(블루링크 앱 업로드 필요), 테마 홈 배경을 디지털 액자로 → `logcat -s K8Home | grep "stock frame"` 에 `NNNB -> NNNB`. `none` 이면 `keys.log` 의 `stockframe db:` / `no readable image` 로 DB 경로·표 이름·파일 권한 확인. 순정 사진이 없으면 테마 `대기 화면 이미지`로 고른 사진이 배경에 나와야 함.
+
+## 0.5.0-test117: 업데이트해도 테마 설정 유지 + 경로 상세 버튼 칸 맞춤 + 경로 선택 3버튼 복구(도우미 ExSL 워처 멈춤 감시) (2026-12-03, 17:07 차에 설치·실차 미확인, 커밋 ddfcce9·main 배포·릴리스 v0.5.0-test117 Latest)
 - 원인(실차 로그 `car-test112-barhide-live.txt` 14:54:45): NEMESIS `install --update` 는 덮어 설치가 아니라 `Force stopping io.github.k8home … uninstall pkg` → `PACKAGE_REMOVED` → `PACKAGE_ADDED`. 앱 데이터(SharedPreferences `theme`·`display`·`shortcuts`·`projection`)가 업데이트마다 지워졌다.
 - 수정: `K8App`(Application, 매니페스트 `android:name=".K8App"`) → `SettingsBackup.start()`.
   - 네 prefs 파일이 바뀔 때마다 1.5초 뒤 `/data/nemesis/logs/k8home.keys/theme-settings.json`(postinstall 이 777 로 만드는 폴더, 업데이트 뒤에도 남음) 과 `/sdcard/K8Home/theme-settings.json` 에 백업(tmp→rename, 모두 읽기 허용). `WRITE_EXTERNAL_STORAGE` 권한 추가.

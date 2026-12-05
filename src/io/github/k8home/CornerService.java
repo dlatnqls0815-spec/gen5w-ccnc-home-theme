@@ -121,10 +121,11 @@ public final class CornerService extends Service {
             StockMedia next = media.update(intent.getAction(), intent.getExtras());
             if (next == media) return;
             media = next;
-            // 모서리 버튼이 꺼져 있거나 BT·스트리밍이 아니면 표지를 찾지 않는다
+            UsbMusicClient.get(CornerService.this).setClientActive("corner", attached, "usb".equals(media.source));
             boolean isBt = "bt".equals(media.source);
             boolean isStream = StockMedia.isStreaming(media.source);
-            if (mediaBox != null && (isBt || isStream)) {
+            boolean isUsb = "usb".equals(media.source);
+            if (mediaBox != null && (isBt || isStream || isUsb)) {
                 long notBefore = 0;
                 if (!media.title.isEmpty() && !media.placeholderTitle) {
                     if (isBt && needWideBtCover) {
@@ -182,8 +183,21 @@ public final class CornerService extends Service {
         }
     };
 
+    private final UsbMusicClient.StateListener usbClientListener = new UsbMusicClient.StateListener() {
+        @Override public void onUsbTiming(long positionMs, long durationMs) {
+            if (!"usb".equals(media.source)) return;
+            StockMedia next = media.withUsbTiming(positionMs, durationMs);
+            if (next != media) {
+                media = next;
+                pushMedia();
+            }
+        }
+        @Override public void onUsbTrackOrder(int idx, int total, String lt, String lk, String ln) { }
+    };
+
     @Override public void onCreate() {
         super.onCreate();
+        StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
         coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
@@ -195,6 +209,19 @@ public final class CornerService extends Service {
                 pushMedia();
             }
         });
+        coverArt.setUsbMetaListener(new UsbCoverArt.MetaListener() {
+            @Override public void onUsbMeta(UsbCoverArt.PlayInfo info) {
+                if (info == null || !"usb".equals(media.source)) return;
+                StockMedia enriched = media.withUsbMetadata(info.title, info.artist, info.album,
+                    info.position, info.duration, info.audioId, info.albumId, info.fullPath);
+                if (enriched != media) {
+                    media = enriched;
+                    coverArt.notifyUsbMetaEnriched(media);
+                    pushMedia();
+                }
+            }
+        });
+        UsbMusicClient.get(this).addListener(usbClientListener);
         IntentFilter filter = new IntentFilter();
         StockMedia.addActions(filter);
         filter.addAction(StockNavigation.REARVIEW_ON);
@@ -360,6 +387,7 @@ public final class CornerService extends Service {
                 throw failure;
             }
             attached = true;
+            UsbMusicClient.get(this).setClientActive("corner", true, "usb".equals(media.source));
             pushMedia();
         } catch (RuntimeException failure) {
             Log.w(TAG, "overlay window was refused", failure);
@@ -379,6 +407,7 @@ public final class CornerService extends Service {
     private void detach() {
         if (!attached) return;
         attached = false;
+        UsbMusicClient.get(this).setClientActive("corner", false, "usb".equals(media.source));
         for (WebView view : new WebView[] { keys, mediaBox }) {
             try {
                 windows.removeViewImmediate(view);
@@ -391,7 +420,7 @@ public final class CornerService extends Service {
     private void pushMedia() {
         // 안 보이는 동안은 보내지 않는다: 붙을 때(attach) 다시 보낸다. 표지(약 30KB)는 바뀔 때만 보낸다(랙 검토 2026-11-30).
         if (!attached || !mediaReady || mediaBox == null) return;
-        boolean hasCoverSrc = "bt".equals(media.source) || StockMedia.isStreaming(media.source);
+        boolean hasCoverSrc = "bt".equals(media.source) || "usb".equals(media.source) || StockMedia.isStreaming(media.source);
         String cover = hasCoverSrc && !media.title.isEmpty() ? coverImage : "";
         String coverArg = cover.equals(sentCover) ? "null" : quote(cover);
         sentCover = cover;
@@ -410,6 +439,8 @@ public final class CornerService extends Service {
         running = false;
         handler.removeCallbacksAndMessages(null);
         unregisterReceiver(receiver);
+        UsbMusicClient.get(this).removeListener(usbClientListener);
+        UsbMusicClient.get(this).setClientActive("corner", false, false);
         if (route != null) route.stopPassive(routeListener);
         coverArt.close();
         detach();

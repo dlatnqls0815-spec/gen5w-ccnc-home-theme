@@ -73,6 +73,20 @@ def build(sdk, jdk, output):
             apk.write(ROOT / "assets" / "radio_logos.tsv", "assets/radio_logos.tsv")
             for icon in sorted((ROOT / "assets" / "icons").glob("*.png")):
                 apk.write(icon, "assets/icons/" + icon.name)
+            xmas_dir = ROOT / "assets" / "xmas"
+            for i in range(9):
+                art = xmas_dir / f"tile-{i}.jpg"
+                if not art.is_file():
+                    raise FileNotFoundError(f"Missing Christmas tile asset: {art}")
+                apk.write(art, "assets/xmas/" + art.name)
+            for name in ("standby-tree.jpg", "standby-tree-mask.png"):   # test137 대기 화면 트리 그림 + 가장자리 마스크
+                art = xmas_dir / name
+                if not art.is_file():
+                    raise FileNotFoundError(f"Missing Christmas standby asset: {art}")
+                apk.write(art, "assets/xmas/" + name)
+            # test139 크리스마스 미디어 허브 타일 배경(tools/xmas_hub_art.py, 300x300). 없는 것은 기본 그라데이션으로 그린다.
+            for art in sorted(xmas_dir.glob("hub-*.jpg")):
+                apk.write(art, "assets/xmas/" + art.name)
         aligned = stage / "aligned.apk"
         run(zipalign, "-f", "4", unsigned, aligned)
         stage_key = stage / "k8-home.p12"

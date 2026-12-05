@@ -3,6 +3,7 @@ package io.github.k8home;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -13,35 +14,59 @@ import com.hkmc.mode.ModeKeyListener;
 import com.hkmc.mode.ModeManager;
 
 /**
- * 즐겨찾기(☆) 물리 버튼(KEYCODE_SHORTCUT_CUSTOM = 279) 처리기.
- * 테마 설정(ThemePrefs.customKeyHome)이 켜져 있을 때만 동작한다:
- * - 짧게 누르기 (< 0.55초) -> ccNC 테마 홈 열기
- * - 길게 누르기 (>= 0.55초 또는 FLAG_LONG_PRESS) -> 순정 5W 홈(com.android.launcher3/.view.Launcher) 열기
+ * 차량 물리 버튼 처리기:
+ * 1) 즐겨찾기(☆, KEYCODE_SHORTCUT_CUSTOM = 279, ThemePrefs.customKeyHome):
+ *    - 짧게 (< 0.55초) -> ccNC 테마 홈 / 길게 (>= 0.55초) -> 순정 5W 홈
+ * 2) 미디어(MEDIA, KEYCODE_SHORTCUT_MEDIA = 251, ThemePrefs.mediaKeyHub):
+ *    - 짧게 (< 0.55초) -> ccNC 테마 미디어 허브(첫 화면) / 길게 (>= 0.55초) -> 순정 5W MediaGate 탈출구
  *
- * HomeActivity.dispatchKeyEvent(테마 앞)와 ModeManager.registerModeKeyListener(ALLKEY, 다른 앱 앞)가
- * 같은 상태 머신과 쿨다운을 공유해 어느 화면에서나 1회 누름 = 정확히 1회 전환을 보장한다.
+ * 두 키는 독립된 상태 머신(KeySlot)과 쿨다운을 사용하며, 후방 카메라·통화 중에는 개입하지 않는다.
  */
 final class CustomKeyGuard {
     private static final String TAG = "K8CustomKey";
-    /** 차량 즐겨찾기(☆) 물리 버튼 키코드(실차 확인: KEYCODE_SHORTCUT_CUSTOM). */
+    /** 차량 즐겨찾기(☆) 물리 버튼 키코드(실차 확인). */
     static final int KEYCODE_SHORTCUT_CUSTOM = 279;
-    /** 순정 ModeManagerService가 즐겨찾기 버튼 입력 시 전 앱에 보내는 공식 브로드캐스트(백업 경로). */
+    /** 차량 미디어(MEDIA) 물리 버튼 키코드(framework.odex 확인: KEYCODE_SHORTCUT_MEDIA). */
+    static final int KEYCODE_SHORTCUT_MEDIA = 251;
+    /** 순정 ModeManagerService 공식 브로드캐스트(백업 경로). */
     static final String ACTION_CUSTOM_SHORTCUT = "com.mobis.intent.action.CUSTOM_SHORTCUT";
+    static final String ACTION_MEDIAGATE_SHORTCUT = "com.mobis.intent.action.MEDIAGATE_SHORTCUT";
     /** ModeConstants$ModeType.ALLKEY (0x79, automotive.dex 확인). */
     private static final int MODE_ALLKEY = 121;
     private static final ComponentName STOCK_5W_HOME =
         new ComponentName("com.android.launcher3", "com.android.launcher3.view.Launcher");
+    private static final ComponentName STOCK_MEDIAGATE =
+        new ComponentName("com.hkmc.av.app.mediagate", "com.hkmc.av.app.mediagate.MediaGateActivity");
     private static final long LONG_PRESS_MS = 550L;
     private static final long ACTION_COOLDOWN_MS = 450L;
     private static final long BROADCAST_BACKUP_COOLDOWN_MS = 1500L;
 
-    private static final Object LOCK = new Object();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static boolean keyDown;
-    private static boolean longTriggered;
-    private static long lastLaunchAt;
-    private static int launchSeq;
-    private static Runnable pendingLong;
+    private static final KeySlot CUSTOM_SLOT = new KeySlot(KEYCODE_SHORTCUT_CUSTOM, "custom");
+    private static final KeySlot MEDIA_SLOT = new KeySlot(KEYCODE_SHORTCUT_MEDIA, "media");
+
+    private static final class KeySlot {
+        final int keyCode;
+        final String label;
+        final Object lock = new Object();
+        boolean keyDown;
+        boolean longTriggered;
+        long lastLaunchAt;
+        int launchSeq;
+        Runnable pendingLong;
+
+        KeySlot(int keyCode, String label) {
+            this.keyCode = keyCode;
+            this.label = label;
+        }
+
+        void cancelPendingLongLocked() {
+            if (pendingLong != null) {
+                MAIN.removeCallbacks(pendingLong);
+                pendingLong = null;
+            }
+        }
+    }
 
     private final Context app;
     private Binding binding;
@@ -69,120 +94,169 @@ final class CustomKeyGuard {
         binding = null;
     }
 
-    /** HomeActivity.dispatchKeyEvent 경로: 스위치가 켜져 있으면 279 키를 직접 소비해 순정 버튼 설정이 뜨지 않게 한다. */
+    /** HomeActivity.dispatchKeyEvent 경로: 스위치가 켜져 있으면 279 / 251 키를 직접 소비해 순정 화면이 뜨지 않게 한다. */
     static boolean handleActivityKey(Context context, KeyEvent event) {
-        if (event == null || event.getKeyCode() != KEYCODE_SHORTCUT_CUSTOM) return false;
-        if (!ThemePrefs.customKeyHome(context)) return false;
-        processKey(context.getApplicationContext(), "activity",
+        if (event == null || context == null) return false;
+        int code = event.getKeyCode();
+        KeySlot slot = slotFor(code);
+        if (slot == null) return false;
+        if (!isEnabled(context, slot)) return false;
+        if (isUnsafeToInterrupt(context)) return false;
+        processKey(context.getApplicationContext(), slot, "activity",
             event.getAction(), event.getFlags(), event.getRepeatCount());
         return true;
     }
 
-    private static void processKey(final Context app, String source, int action, int flags, int repeat) {
-        if (!ThemePrefs.customKeyHome(app)) {
+    private static KeySlot slotFor(int keyCode) {
+        if (keyCode == KEYCODE_SHORTCUT_CUSTOM) return CUSTOM_SLOT;
+        if (keyCode == KEYCODE_SHORTCUT_MEDIA) return MEDIA_SLOT;
+        return null;
+    }
+
+    private static boolean isEnabled(Context context, KeySlot slot) {
+        return slot == MEDIA_SLOT ? ThemePrefs.mediaKeyHub(context) : ThemePrefs.customKeyHome(context);
+    }
+
+    /** 후방/어라운드뷰 카메라 활성 또는 통화/벨소리 중에는 물리 버튼 가로채기를 건너뛴다. */
+    static boolean isUnsafeToInterrupt(Context context) {
+        if (context == null) return false;
+        if (StockRadio.rearViewOn(context)) return true;
+        if (PopupGuardService.callActive) return true;
+        try {
+            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int mode = am.getMode();
+                if (mode == AudioManager.MODE_RINGTONE
+                        || mode == AudioManager.MODE_IN_CALL
+                        || mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    private static void processKey(final Context app, final KeySlot slot, String source,
+            int action, int flags, int repeat) {
+        if (!isEnabled(app, slot) || isUnsafeToInterrupt(app)) {
             if (action == KeyEvent.ACTION_UP) {
-                synchronized (LOCK) {
-                    cancelPendingLongLocked();
-                    keyDown = false;
-                    longTriggered = false;
+                synchronized (slot.lock) {
+                    slot.cancelPendingLongLocked();
+                    slot.keyDown = false;
+                    slot.longTriggered = false;
                 }
             }
             return;
         }
         boolean isLong = (flags & KeyEvent.FLAG_LONG_PRESS) != 0;
         long now = SystemClock.uptimeMillis();
-        Log.i(TAG, source + " action=" + action + " flags=0x" + Integer.toHexString(flags)
-            + " repeat=" + repeat + " long=" + isLong);
+        Log.i(TAG, slot.label + "(" + slot.keyCode + ") " + source + " action=" + action
+            + " flags=0x" + Integer.toHexString(flags) + " repeat=" + repeat + " long=" + isLong);
 
         boolean triggerShort = false;
         boolean triggerLong = false;
-        synchronized (LOCK) {
+        synchronized (slot.lock) {
             if (action == KeyEvent.ACTION_DOWN) {
-                if (!keyDown && repeat == 0) {
-                    keyDown = true;
-                    longTriggered = false;
-                    cancelPendingLongLocked();
-                    pendingLong = new Runnable() {
+                if (!slot.keyDown && repeat == 0) {
+                    slot.keyDown = true;
+                    slot.longTriggered = false;
+                    slot.cancelPendingLongLocked();
+                    slot.pendingLong = new Runnable() {
                         @Override public void run() {
                             boolean fire = false;
-                            synchronized (LOCK) {
-                                pendingLong = null;
-                                if (keyDown && !longTriggered && ThemePrefs.customKeyHome(app)) {
-                                    longTriggered = true;
-                                    lastLaunchAt = SystemClock.uptimeMillis();
+                            synchronized (slot.lock) {
+                                slot.pendingLong = null;
+                                if (slot.keyDown && !slot.longTriggered
+                                        && isEnabled(app, slot) && !isUnsafeToInterrupt(app)) {
+                                    slot.longTriggered = true;
+                                    slot.lastLaunchAt = SystemClock.uptimeMillis();
                                     fire = true;
                                 }
                             }
-                            if (fire) launchTargetWithGuard(app, true);
+                            if (fire) launchTargetWithGuard(app, slot, true);
                         }
                     };
-                    MAIN.postDelayed(pendingLong, LONG_PRESS_MS);
-                } else if (isLong && !longTriggered) {
-                    longTriggered = true;
-                    cancelPendingLongLocked();
-                    if (now - lastLaunchAt >= ACTION_COOLDOWN_MS) {
-                        lastLaunchAt = now;
+                    MAIN.postDelayed(slot.pendingLong, LONG_PRESS_MS);
+                } else if (isLong && !slot.longTriggered) {
+                    slot.longTriggered = true;
+                    slot.cancelPendingLongLocked();
+                    if (now - slot.lastLaunchAt >= ACTION_COOLDOWN_MS) {
+                        slot.lastLaunchAt = now;
                         triggerLong = true;
                     }
                 }
             } else if (action == KeyEvent.ACTION_UP) {
-                cancelPendingLongLocked();
+                slot.cancelPendingLongLocked();
                 boolean canceled = (flags & KeyEvent.FLAG_CANCELED) != 0;
-                boolean wasLong = longTriggered || isLong;
-                boolean wasDown = keyDown;
-                keyDown = false;
-                longTriggered = false;
-                if (wasDown && !canceled && !wasLong && now - lastLaunchAt >= ACTION_COOLDOWN_MS) {
-                    lastLaunchAt = now;
+                boolean wasLong = slot.longTriggered || isLong;
+                boolean wasDown = slot.keyDown;
+                slot.keyDown = false;
+                slot.longTriggered = false;
+                if (wasDown && !canceled && !wasLong && now - slot.lastLaunchAt >= ACTION_COOLDOWN_MS) {
+                    slot.lastLaunchAt = now;
                     triggerShort = true;
                 }
             }
         }
 
-        if (triggerLong) launchTargetWithGuard(app, true);
-        else if (triggerShort) launchTargetWithGuard(app, false);
+        if (triggerLong) launchTargetWithGuard(app, slot, true);
+        else if (triggerShort) launchTargetWithGuard(app, slot, false);
     }
 
-    /**
-     * 백업 경로: onAllKeyForService가 직전(1.5초 이내)에 처리하지 못한 경우에만
-     * CUSTOM_SHORTCUT 브로드캐스트로 ccNC 테마 홈을 연다.
-     */
+    /** 백업 경로: onAllKeyForService가 1.5초 이내 처리하지 못한 CUSTOM_SHORTCUT 브로드캐스트. */
     static void handleCustomShortcutBroadcast(Context context, Intent intent) {
-        if (!ThemePrefs.customKeyHome(context)) return;
+        if (!ThemePrefs.customKeyHome(context) || isUnsafeToInterrupt(context)) return;
         final Context app = context.getApplicationContext();
         long now = SystemClock.uptimeMillis();
-        synchronized (LOCK) {
-            if (now - lastLaunchAt < BROADCAST_BACKUP_COOLDOWN_MS) return;
-            lastLaunchAt = now;
+        synchronized (CUSTOM_SLOT.lock) {
+            if (now - CUSTOM_SLOT.lastLaunchAt < BROADCAST_BACKUP_COOLDOWN_MS) return;
+            CUSTOM_SLOT.lastLaunchAt = now;
         }
         Log.i(TAG, "broadcast CUSTOM_SHORTCUT backup -> open ccNC theme home");
-        launchTargetWithGuard(app, false);
+        launchTargetWithGuard(app, CUSTOM_SLOT, false);
     }
 
     /**
-     * 목표 홈(short=ccNC 테마, long=순정 5W 홈)을 즉시 열고,
-     * 다른 앱 화면에서 누를 때 순정 ButtonSettings(버튼 설정)가 100~800ms 뒤 덮으려 하면 다시 목표 홈으로 올린다.
-     * 빠른 연속 조작 시 이전 가드가 새 전환을 방해하지 않도록 launchSeq로 최신 요청만 실행한다.
+     * 백업 경로: MEDIAGATE_SHORTCUT 브로드캐스트.
+     * 길게 누르기로 의도적으로 순정 MediaGate 탈출구를 연 직후(1.5초)는 가로채지 않는다.
      */
-    private static void launchTargetWithGuard(final Context app, final boolean toStock5w) {
-        final int seq;
-        synchronized (LOCK) {
-            seq = ++launchSeq;
+    static void handleMediaGateBroadcast(Context context, Intent intent) {
+        if (!ThemePrefs.mediaKeyHub(context) || isUnsafeToInterrupt(context)) return;
+        final Context app = context.getApplicationContext();
+        long now = SystemClock.uptimeMillis();
+        synchronized (MEDIA_SLOT.lock) {
+            // 키를 누르고 있거나(길게 누르기 판단 중) 길게 누르기가 막 동작했으면 백업 방송으로 덮지 않는다(검수 test124).
+            if (MEDIA_SLOT.keyDown || MEDIA_SLOT.longTriggered) return;
+            if (now - MEDIA_SLOT.lastLaunchAt < BROADCAST_BACKUP_COOLDOWN_MS) return;
+            MEDIA_SLOT.lastLaunchAt = now;
         }
-        if (toStock5w) openStock5wHome(app);
-        else openCcncHome(app);
+        Log.i(TAG, "broadcast MEDIAGATE_SHORTCUT backup -> open ccNC media hub");
+        launchTargetWithGuard(app, MEDIA_SLOT, false);
+    }
+
+    /**
+     * 목표 화면을 즉시 열고, 다른 앱 화면에서 눌렀을 때 순정 앱(ButtonSettings / MediaGate / 5W 플레이어)이
+     * 100~850ms 뒤 덮으려 하면 다시 목표 화면을 전면으로 올린다.
+     */
+    private static void launchTargetWithGuard(final Context app, final KeySlot slot, final boolean longEscape) {
+        final int seq;
+        synchronized (slot.lock) {
+            seq = ++slot.launchSeq;
+        }
+        launchOnce(app, slot, longEscape);
         Runnable guard = new Runnable() {
             @Override public void run() {
-                if (!ThemePrefs.customKeyHome(app)) return;
-                synchronized (LOCK) {
-                    if (seq != launchSeq) return;
+                if (!isEnabled(app, slot) || isUnsafeToInterrupt(app)) return;
+                synchronized (slot.lock) {
+                    if (seq != slot.launchSeq) return;
                 }
                 ComponentName top = StockNavigation.foreground(app);
                 String pkg = top == null ? "" : top.getPackageName();
-                String wantPkg = toStock5w ? STOCK_5W_HOME.getPackageName() : app.getPackageName();
+                String wantPkg = longEscape
+                    ? (slot == MEDIA_SLOT ? STOCK_MEDIAGATE.getPackageName() : STOCK_5W_HOME.getPackageName())
+                    : app.getPackageName();
                 if (!wantPkg.equals(pkg)) {
-                    if (toStock5w) openStock5wHome(app);
-                    else openCcncHome(app);
+                    launchOnce(app, slot, longEscape);
                 }
             }
         };
@@ -191,10 +265,13 @@ final class CustomKeyGuard {
         MAIN.postDelayed(guard, 850L);
     }
 
-    private static void cancelPendingLongLocked() {
-        if (pendingLong != null) {
-            MAIN.removeCallbacks(pendingLong);
-            pendingLong = null;
+    private static void launchOnce(Context app, KeySlot slot, boolean longEscape) {
+        if (slot == MEDIA_SLOT) {
+            if (longEscape) openStockMediaGate(app);
+            else openCcncMediaHub(app);
+        } else {
+            if (longEscape) openStock5wHome(app);
+            else openCcncHome(app);
         }
     }
 
@@ -210,6 +287,18 @@ final class CustomKeyGuard {
         }
     }
 
+    static void openCcncMediaHub(Context app) {
+        try {
+            Intent intent = new Intent(app, com.android.launcher3.view.Launcher.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_HUB, true);
+            app.startActivity(intent, HomeActivity.homeTransitionOptions(app));
+            Log.i(TAG, "open ccNC media hub");
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "openCcncMediaHub failed", failure);
+        }
+    }
+
     static void openStock5wHome(Context app) {
         try {
             Intent intent = new Intent(Intent.ACTION_MAIN)
@@ -220,6 +309,18 @@ final class CustomKeyGuard {
             Log.i(TAG, "open stock 5W home");
         } catch (RuntimeException failure) {
             Log.w(TAG, "openStock5wHome failed", failure);
+        }
+    }
+
+    static void openStockMediaGate(Context app) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_MAIN)
+                .setComponent(STOCK_MEDIAGATE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            app.startActivity(intent);
+            Log.i(TAG, "open stock 5W MediaGate (long-press escape)");
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "openStockMediaGate failed", failure);
         }
     }
 
@@ -248,8 +349,9 @@ final class CustomKeyGuard {
 
         @Override public void onAllKeyForService(int action, int flags, int deviceId, int keyCode,
                 int scanCode, int metaState, int repeatCount, boolean isViewHandled) {
-            if (keyCode != KEYCODE_SHORTCUT_CUSTOM) return;
-            processKey(owner.app, "onAllKeyForService", action, flags, repeatCount);
+            KeySlot slot = slotFor(keyCode);
+            if (slot == null) return;
+            processKey(owner.app, slot, "onAllKeyForService", action, flags, repeatCount);
         }
     }
 }

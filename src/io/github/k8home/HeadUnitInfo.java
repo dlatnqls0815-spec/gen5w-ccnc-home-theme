@@ -5,6 +5,8 @@ import android.content.pm.PackageManager;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Build;
+import android.os.Environment;
+import android.os.StatFs;
 import android.provider.Settings;
 import android.util.Log;
 import android.text.format.DateFormat;
@@ -86,6 +88,33 @@ final class HeadUnitInfo {
         JSONObject info = new JSONObject();
         try {
             info.put("vehicleCode", property("ro.product.vehicleinfo"));
+            String swVer = property("ro.build.product2");
+            if (swVer.isEmpty()) swVer = property("ro.build.product");
+            if (!swVer.isEmpty()) info.put("swVersion", swVer);
+            String model = property("ro.product.model");
+            if (swVer.contains("S5W") || "wp_daudioplus".equals(model)) {
+                info.put("platform", "표준형 5W세대 내비게이션");
+            } else {
+                String board = property("ro.board.platform");
+                if (!board.isEmpty()) info.put("platform", board);
+            }
+            String btName = "";
+            try {
+                btName = StockMedia.text(Settings.Secure.getString(context.getContentResolver(), "bluetooth_name"));
+            } catch (Exception ignored) { }
+            if (btName.isEmpty()) btName = property("ro.product.bt.device.name");
+            if (btName.length() > 40) btName = btName.substring(0, 40);
+            if (!btName.isEmpty()) info.put("btName", btName);
+            try {
+                StatFs stat = new StatFs(Environment.getDataDirectory().getPath());
+                long blockSize = stat.getBlockSizeLong();
+                long availMb = (stat.getAvailableBlocksLong() * blockSize) / (1024L * 1024L);
+                long totalMb = (stat.getBlockCountLong() * blockSize) / (1024L * 1024L);
+                if (totalMb > 0) {
+                    info.put("storageFreeMb", availMb);
+                    info.put("storageTotalMb", totalMb);
+                }
+            } catch (Exception ignored) { }
             info.put("driveModeOption", property("ro.product.opt.drivemode"));
             info.put("clusterTheme", property("persist.sys.setting.cluster"));
             sound(context, info);
@@ -218,6 +247,7 @@ final class HeadUnitInfo {
                 {"splitScreenOn", "split_screen_on"}, {"waitingDisplayType", "waiting_display_type"},
                 {"clockWidgetType", "clock_widget_type"}, {"analogClockType", "analog_clock_type"},
                 {"rearCameraOption", "rear_camera_option"}, {"cameraBrightDay", "camera_bright_setting_day"},
+                {"cameraBrightNight", "camera_bright_setting_night"},
                 {"mediaRepeatFolder", "media_repeat_folder"}, {"androidAutoOsd", "androidauto_ss_osd"},
                 {"carPlayOsd", "carplay_ss_osd"}, {"soundRnc", "sound_rnc"}, {"soundAdpAnc", "sound_adp_anc"}
             };

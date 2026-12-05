@@ -29,7 +29,7 @@ final class StockMedia {
     static final String MODE_CHANGED = "com.hkmc.intent.action.MODE_CHANGED";
     static final String MODE_TYPE = "com.hkmc.mode.EXTRA_MODE_TYPE";
 
-    static final StockMedia EMPTY = new StockMedia("", "", "", "", null, -1, -1, -1, -1, null, 0, "", false);
+    static final StockMedia EMPTY = new StockMedia("", "", "", "", null, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
 
     /*
      * 멜론·지니 재생 상태(순정 HKMC_MusicStreaming WidgetSender 확인, 2026-12-02): playstate 는 정수(1 재생, 0 일시정지, 순정 런처
@@ -49,6 +49,7 @@ final class StockMedia {
     private static final long HINT_TRUST_MS = 1500;
     // 예상 상태 최대 유지: 키가 안 먹어 순정이 playstate 를 끝내 안 보내도 이만큼 뒤엔 예상을 버린다(검수 test98)
     private static final long HINT_MAX_MS = 4000;
+    static final long MAX_VALID_DURATION_MS = 24L * 60L * 60L * 1000L;
 
     /**
      * 순정 오디오 모드(MODE_CHANGED)가 알려 준 지금 음원. USB·멜론·지니로 모드를 바꾼 뒤 그 앱이 로딩하느라 곡 방송을
@@ -57,6 +58,19 @@ final class StockMedia {
      */
     private static volatile String modeOwner = "";
     private static String lastDropLog = "";
+
+    static void setModeOwner(String owner) {
+        modeOwner = owner == null ? "" : owner;
+    }
+
+    static void syncModeOwnerFromMode(int mode) {
+        String[] mapped = modeSource(mode);
+        if (mapped != null) modeOwner = mapped[0];
+    }
+
+    static String modeOwner() {
+        return modeOwner;
+    }
 
     static boolean isStreaming(String source) {
         return "melon".equals(source) || "genie".equals(source);
@@ -84,25 +98,58 @@ final class StockMedia {
         }
         if (hint == null || hint.equals(playing)) return this;
         return new StockMedia(source, title, artist, settings, hint, position, duration, repeatMode, shuffleMode,
-            artworkBytes, artworkHash, artworkUri, placeholderTitle);
+            artworkBytes, artworkHash, artworkUri, placeholderTitle, rawFilename, usbAlbum, usbAudioId, usbAlbumId, usbFullPath);
     }
 
-    /** USB 바인더(getCurrentPlayInfo) 또는 ID3 태그로 제목·아티스트·재생시간을 보강한다. */
-    StockMedia withUsbMetadata(String metaTitle, String metaArtist, long metaDuration) {
+    /** USB 바인더(getCurrentPlayInfo + tx=96/100) 또는 ID3 태그로 제목·아티스트·앨범·정확한 재생시간·식별자를 보강한다. */
+    StockMedia withUsbMetadata(String metaTitle, String metaArtist, String metaAlbum, long metaPosition, long metaDuration,
+            int audioId, int albumId, String fullPath) {
         if (!"usb".equals(source)) return this;
         String cleanT = metaTitle == null ? "" : metaTitle.trim();
         String cleanA = metaArtist == null ? "" : metaArtist.trim();
+        String cleanAl = metaAlbum == null ? "" : metaAlbum.trim();
+        String cleanPath = fullPath == null ? "" : fullPath.trim();
         boolean useTitle = !cleanT.isEmpty() && (placeholderTitle || title.isEmpty()
             || BroadcastCoverArt.isAudioFilePath(title));
         boolean useArtist = !cleanA.isEmpty() && (placeholderTitle || artist.isEmpty());
-        boolean useDur = metaDuration > 0 && duration <= 0;
-        if (!useTitle && !useArtist && !useDur) return this;
+        boolean useAlbum = !cleanAl.isEmpty() && !cleanAl.equals(usbAlbum);
+        long validDur = isValidDuration(metaDuration) ? metaDuration : -1L;
+        boolean useDur = validDur > 0 && (!isValidDuration(duration) || duration <= 0);
+        long nextD = useDur ? validDur : (isValidDuration(duration) ? duration : -1L);
+        long validPos = (metaPosition >= 0 && (nextD <= 0 || metaPosition <= nextD + 2000L)) ? metaPosition : -1L;
+        boolean usePos = validPos >= 0 && (position < 0 || Math.abs(validPos - position) >= 1500L);
+        int nextAudioId = audioId > 0 ? audioId : usbAudioId;
+        int nextAlbumId = albumId > 0 ? albumId : usbAlbumId;
+        String nextPath = !cleanPath.isEmpty() ? cleanPath : usbFullPath;
+        boolean idChanged = nextAudioId != usbAudioId || nextAlbumId != usbAlbumId || !nextPath.equals(usbFullPath);
+        if (!useTitle && !useArtist && !useAlbum && !useDur && !usePos && !idChanged) return this;
         String nextT = useTitle ? cleanT : title;
         String nextA = useArtist ? cleanA : artist;
-        long nextD = useDur ? metaDuration : duration;
+        String nextAl = useAlbum ? cleanAl : usbAlbum;
+        long nextP = usePos ? validPos : position;
+        String nextRaw = rawFilename.isEmpty() && BroadcastCoverArt.isAudioFilePath(title) ? title : rawFilename;
         boolean nextPh = placeholderTitle && !useTitle && !useArtist;
-        return new StockMedia(source, nextT, nextA, settings, playing, position, nextD, repeatMode, shuffleMode,
-            artworkBytes, artworkHash, artworkUri, nextPh);
+        return new StockMedia(source, nextT, nextA, settings, playing, nextP, nextD, repeatMode, shuffleMode,
+            artworkBytes, artworkHash, artworkUri, nextPh, nextRaw, nextAl, nextAudioId, nextAlbumId, nextPath);
+    }
+
+    /** 하위 호환 오버로드. */
+    StockMedia withUsbMetadata(String metaTitle, String metaArtist, long metaDuration) {
+        return withUsbMetadata(metaTitle, metaArtist, "", -1L, metaDuration, -1, -1, "");
+    }
+
+    /** 공용 UsbMusicClient(tx=96/100)가 1초 폴링으로 얻은 정확한 USB 재생 위치·총 길이를 반영한다. */
+    StockMedia withUsbTiming(long posMs, long durMs) {
+        if (!"usb".equals(source)) return this;
+        long nextD = isValidDuration(durMs) ? durMs : (isValidDuration(duration) ? duration : -1L);
+        long nextP = (posMs >= 0 && (nextD <= 0 || posMs <= nextD + 2000L)) ? posMs : position;
+        if (nextP == position && nextD == duration) return this;
+        return new StockMedia(source, title, artist, settings, playing, nextP, nextD, repeatMode, shuffleMode,
+            artworkBytes, artworkHash, artworkUri, placeholderTitle, rawFilename, usbAlbum, usbAudioId, usbAlbumId, usbFullPath);
+    }
+
+    static boolean isValidDuration(long ms) {
+        return ms >= 1000L && ms <= MAX_VALID_DURATION_MS;
     }
 
     /** 멜론·지니 playstate: 1 재생, 0 일시정지, 그 밖(2·3 등 표시 지움)·없음은 null(앞 상태 유지). */
@@ -138,10 +185,18 @@ final class StockMedia {
     final String artworkUri;
     /** MODE_CHANGED 초기 라벨로만 채워진 임시 제목인지(실제 곡 메타데이터 도착 전). */
     final boolean placeholderTitle;
+    /** USB 위젯 방송이 보낸 원본 파일명(ID3 보강 뒤에도 다음 시간 방송과 동일 곡 판별에 사용). */
+    final String rawFilename;
+    /** USB 바인더/ID3 로 보강한 앨범명·식별자(표지 키 및 앨범 이동용). */
+    final String usbAlbum;
+    final int usbAudioId;
+    final int usbAlbumId;
+    final String usbFullPath;
 
     private StockMedia(String source, String title, String artist, String settings, Boolean playing,
             long position, long duration, int repeatMode, int shuffleMode, byte[] artworkBytes, int artworkHash,
-            String artworkUri, boolean placeholderTitle) {
+            String artworkUri, boolean placeholderTitle, String rawFilename, String usbAlbum,
+            int usbAudioId, int usbAlbumId, String usbFullPath) {
         this.source = source;
         this.title = title;
         this.artist = artist;
@@ -155,6 +210,11 @@ final class StockMedia {
         this.artworkHash = artworkHash;
         this.artworkUri = artworkUri == null ? "" : artworkUri;
         this.placeholderTitle = placeholderTitle;
+        this.rawFilename = rawFilename == null ? "" : rawFilename;
+        this.usbAlbum = usbAlbum == null ? "" : usbAlbum;
+        this.usbAudioId = usbAudioId;
+        this.usbAlbumId = usbAlbumId;
+        this.usbFullPath = usbFullPath == null ? "" : usbFullPath;
     }
 
     static void addActions(IntentFilter filter) {
@@ -195,7 +255,7 @@ final class StockMedia {
             if (next != null) { modeOwner = next[0]; lastDropLog = ""; }
             // Keep the current details when the source did not change; widget broadcasts fill the rest.
             if (next == null || next[0].equals(source)) return this;
-            return new StockMedia(next[0], next[1], "", "", null, -1, -1, -1, -1, null, 0, "", true);
+            return new StockMedia(next[0], next[1], "", "", null, -1, -1, -1, -1, null, 0, "", true, "", "", -1, -1, "");
         }
         if (RADIO.equals(action)) return radio(data);
         if (BT.equals(action)) nextSource = "bt";
@@ -219,20 +279,42 @@ final class StockMedia {
             return this;
         }
 
-        if (Boolean.TRUE.equals(flag(data.get("invisible")))
-                || Boolean.FALSE.equals(flag(data.get("valid_media")))) {
+        boolean usb = "usb".equals(nextSource);
+        boolean invisibleFlag = Boolean.TRUE.equals(flag(data.get("invisible")));
+        boolean invalidMedia = Boolean.FALSE.equals(flag(data.get("valid_media")));
+        // HKMC_USBMusic(j/a.send): USB 위젯의 "invisible"=true 는 "send Time Dim is true"(곡 전환 중 시간 표시 흐림)이지
+        // 재생 종료가 아니다. 이를 EMPTY 로 바꾸면 다음 곡마다 USB 를 잃고 블루투스로 이탈한다(버그 3 실차 수정).
+        if (usb) {
+            if (invalidMedia && !"usb".equals(owner)) {
+                return nextSource.equals(source) ? EMPTY : this;
+            }
+            if (invisibleFlag && !data.containsKey("filename") && !data.containsKey("artist_name")
+                    && !data.containsKey("audio_current_time") && !data.containsKey("audio_total_time")
+                    && !data.containsKey("playstate") && !data.containsKey("repeat") && !data.containsKey("artwork_uri")) {
+                return this;
+            }
+        } else if (invisibleFlag || invalidMedia) {
             return nextSource.equals(source) ? EMPTY : this;
         }
         boolean streaming = isStreaming(nextSource);
-        boolean usb = "usb".equals(nextSource);
         if (streaming) logStreamBroadcast(nextSource, data);
         boolean sameSource = nextSource.equals(source);
         String titleKey = "nature".equals(nextSource) ? "title" : "filename";
         // 멜론·지니·USB 가 곡 이름 없이(빈 filename) 보낸 표지/시간 방송은 지금 곡을 지우지 않는다.
+        String incomingRawTitle = data.containsKey(titleKey) ? text(data.get(titleKey)) : "";
         boolean hasTitleKey = data.containsKey(titleKey)
-            && !((streaming || usb) && sameSource && text(data.get(titleKey)).isEmpty());
-        String nextTitle = hasTitleKey ? text(data.get(titleKey)) : sameSource ? title : "";
-        if (nextTitle.isEmpty()) return sameSource && hasTitleKey ? EMPTY : this;
+            && !((streaming || usb) && sameSource && incomingRawTitle.isEmpty());
+        // USB: ID3 제목으로 보강된 상태에서 순정이 원본 파일명(rawFilename)을 다시 보내면 동일 곡으로 보고 ID3 제목을 유지한다.
+        boolean usbMatchesRaw = usb && sameSource && hasTitleKey && !rawFilename.isEmpty()
+            && incomingRawTitle.equals(rawFilename);
+        String nextTitle = usbMatchesRaw ? title
+            : hasTitleKey ? incomingRawTitle : sameSource ? title : "";
+        if (nextTitle.isEmpty()) return sameSource && hasTitleKey && !usb ? EMPTY : this;
+        String nextRawFilename = usb
+            ? (usbMatchesRaw ? rawFilename
+                : (hasTitleKey && BroadcastCoverArt.isAudioFilePath(incomingRawTitle) ? incomingRawTitle
+                    : (sameSource && !hasTitleKey ? rawFilename : "")))
+            : "";
         boolean nextPlaceholder = hasTitleKey ? false : (sameSource && placeholderTitle);
         // 순정 멜론·지니는 통신이 안 되면 곡 이름 자리에 안내 문구("통신이 원활한 지역에서 다시 사용해 주세요")를 보낸다(실차
         // 2026-12-01). 곡 제목처럼 보이거나 온라인 표지·가사를 찾지 않게 음원 이름 자리표시로 바꾼다.
@@ -240,7 +322,7 @@ final class StockMedia {
             nextTitle = "melon".equals(nextSource) ? "멜론" : "지니 뮤직";
             nextPlaceholder = true;
         }
-        boolean sameTitle = sameSource && nextTitle.equals(title);
+        boolean sameTitle = sameSource && (nextTitle.equals(title) || usbMatchesRaw);
         String nextArtist = data.containsKey("artist_name") ? text(data.get("artist_name")) : sameTitle ? artist : "";
         if (sameTitle && !nextPlaceholder && nextArtist.isEmpty()) nextArtist = artist;
         boolean sameTrack = sameTitle && nextArtist.equals(artist);
@@ -249,12 +331,16 @@ final class StockMedia {
         Boolean sentPlaying = !data.containsKey("playstate") ? null
             : streaming ? streamPlayState(data.get("playstate")) : flag(data.get("playstate"));
         Boolean nextPlaying = sentPlaying != null ? sentPlaying : sameSource ? playing : null;
-        long nextPosition = data.containsKey("audio_current_time") ? time(data.get("audio_current_time"))
-            : (sameTrack || artistFillIn) ? position : -1;
+        long rawDur = data.containsKey("audio_total_time") ? time(data.get("audio_total_time")) : -1L;
+        long nextDuration = data.containsKey("audio_total_time")
+            ? (isValidDuration(rawDur) ? rawDur : (sameTrack || artistFillIn) ? duration : -1L)
+            : (sameTrack || artistFillIn) ? duration : -1L;
+        long rawPos = data.containsKey("audio_current_time") ? time(data.get("audio_current_time")) : -1L;
+        long nextPosition = data.containsKey("audio_current_time")
+            ? ((rawPos >= 0 && (nextDuration <= 0 || rawPos <= nextDuration + 2000L)) ? rawPos : position)
+            : (sameTrack || artistFillIn) ? position : -1L;
         if (streaming) nextPlaying = reconcileStreamPlaying(nextSource, sentPlaying, nextPlaying, sameTrack || artistFillIn,
             data.containsKey("audio_current_time") ? nextPosition : -1, position);
-        long nextDuration = data.containsKey("audio_total_time") ? time(data.get("audio_total_time"))
-            : (sameTrack || artistFillIn) ? duration : -1;
         int nextRepeat = usb ? mode(data, "repeat", sameSource ? repeatMode : -1) : -1;
         int nextShuffle = usb ? mode(data, "shuffle", sameSource ? shuffleMode : -1) : -1;
         byte[] nextArtwork = null;
@@ -281,18 +367,23 @@ final class StockMedia {
         } else if (sameTrack || artistFillIn) {
             nextArtworkUri = artworkUri;
         }
+        String nextUsbAlbum = usb && (sameTrack || artistFillIn) ? usbAlbum : "";
+        int nextUsbAudioId = usb && (sameTrack || artistFillIn) ? usbAudioId : -1;
+        int nextUsbAlbumId = usb && (sameTrack || artistFillIn) ? usbAlbumId : -1;
+        String nextUsbFullPath = usb && (sameTrack || artistFillIn) ? usbFullPath : "";
         if (usb) {
-            String uLog = nextTitle + "|" + nextArtist + "|" + nextArtworkUri;
+            String uLog = nextTitle + "|" + nextArtist + "|" + nextArtworkUri + "|r=" + nextRepeat;
             synchronized (HINT_LOCK) {
                 if (!uLog.equals(lastUsbLog)) {
                     lastUsbLog = uLog;
-                    Log.i("K8Media", "usb title=" + nextTitle + " artist=" + nextArtist + " artUri=" + nextArtworkUri);
+                    Log.i("K8Media", "usb title=" + nextTitle + " artist=" + nextArtist
+                        + " artUri=" + nextArtworkUri + " repeat=" + nextRepeat + " inv=" + invisibleFlag);
                 }
             }
         }
         return new StockMedia(nextSource, nextTitle, nextArtist, usbModes(nextRepeat, nextShuffle),
             nextPlaying, nextPosition, nextDuration, nextRepeat, nextShuffle, nextArtwork, nextArtworkHash,
-            nextArtworkUri, nextPlaceholder);
+            nextArtworkUri, nextPlaceholder, nextRawFilename, nextUsbAlbum, nextUsbAudioId, nextUsbAlbumId, nextUsbFullPath);
     }
 
     /** 멜론·지니: 순정 값 → 그대로(예상 지움), 없으면 누른 뒤 예상 → 시간이 앞으로 가면 재생 중. */
@@ -341,7 +432,7 @@ final class StockMedia {
         if (nextFrequency.isEmpty() && station.isEmpty() && off == null) return this;
         String label = nextFrequency.isEmpty() ? (Boolean.TRUE.equals(off) ? "라디오 꺼짐" : station) : nextFrequency;
         Boolean playing = off == null ? sameSource ? this.playing : null : !off;
-        return new StockMedia(nextSource, label, label.equals(station) ? "" : station, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false);
+        return new StockMedia(nextSource, label, label.equals(station) ? "" : station, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
     }
 
     private static boolean isImageHeader(byte[] b) {
@@ -387,18 +478,34 @@ final class StockMedia {
         return "";
     }
 
-    /** 재생 시트 랜덤 칸: 1 켜짐, 0 꺼짐, -1 모름(USB 만 순정이 알려 줌: 7 끔, 9·10 켬). */
+    /**
+     * 재생 시트 랜덤 칸: 1 켜짐, 0 꺼짐, -1 모름.
+     * HKMC_USBMusic(j/a.g + j/b.gy) 검증: USB 는 "repeat" 단일 정수에 반복+셔플을 함께 담아 보낸다.
+     *   0,4: 전체반복(셔플끔) / 1: 한곡(셔플끔) / 2,3,5,6: 폴더·카테고리(셔플끔)
+     *   7: 전체+셔플 / 9,10: 폴더·카테고리+셔플 / 12,14: 한곡+셔플
+     */
     int sheetShuffle() {
-        if (shuffleMode == 7) return 0;
-        return shuffleMode == 9 || shuffleMode == 10 ? 1 : -1;
+        if (repeatMode >= 0) {
+            switch (repeatMode) {
+                case 7: case 9: case 10: case 12: case 14: return 1;
+                case 0: case 1: case 2: case 3: case 4: case 5: case 6: return 0;
+                default: break;
+            }
+        }
+        if (shuffleMode == 7 || shuffleMode == 9 || shuffleMode == 10 || shuffleMode == 1) return 1;
+        if (shuffleMode == 0) return 0;
+        return -1;
     }
 
-    /** 재생 시트 반복 칸: 0 끔, 1 전체(폴더) 반복, 2 한 곡 반복, -1 모름. */
+    /**
+     * 재생 시트 반복 칸: 0 전체 반복(REPEAT_ALL), 1 폴더/카테고리 반복(REPEAT_FOLDER/CATEGORY),
+     * 2 한 곡 반복(REPEAT_ONE), -1 모름.
+     */
     int sheetRepeat() {
         switch (repeatMode) {
-            case 0: return 0;
-            case 1: return 2;
-            case 2: case 3: return 1;
+            case 0: case 4: case 7: return 0;
+            case 2: case 3: case 5: case 6: case 9: case 10: return 1;
+            case 1: case 12: case 14: return 2;
             default: return -1;
         }
     }
@@ -409,17 +516,23 @@ final class StockMedia {
     }
 
     private static String usbModes(int repeatMode, int shuffleMode) {
-        String repeat;
+        String repeat = "";
+        int sh = -1;
         switch (repeatMode) {
-            case 0: repeat = "반복 끔"; break;
-            case 1: repeat = "한 곡 반복"; break;
-            case 2: repeat = "폴더 반복"; break;
-            case 3: repeat = "반복 켜짐"; break;
-            default: repeat = ""; break;
+            case 0: case 4: repeat = "전체 반복"; sh = 0; break;
+            case 1: repeat = "한 곡 반복"; sh = 0; break;
+            case 2: case 6: repeat = "폴더 반복"; sh = 0; break;
+            case 3: case 5: repeat = "카테고리 반복"; sh = 0; break;
+            case 7: repeat = "전체 반복"; sh = 1; break;
+            case 9: case 10: repeat = "폴더 반복"; sh = 1; break;
+            case 12: case 14: repeat = "한 곡 반복"; sh = 1; break;
+            default: break;
         }
-        String shuffle = "";
-        if (shuffleMode == 7) shuffle = "셔플 끔";
-        else if (shuffleMode == 9 || shuffleMode == 10) shuffle = "셔플 켜짐";
+        if (sh < 0) {
+            if (shuffleMode == 7 || shuffleMode == 9 || shuffleMode == 10 || shuffleMode == 1) sh = 1;
+            else if (shuffleMode == 0) sh = 0;
+        }
+        String shuffle = sh == 1 ? "셔플 켜짐" : "";
         if (repeat.isEmpty()) return shuffle;
         return shuffle.isEmpty() ? repeat : repeat + " · " + shuffle;
     }

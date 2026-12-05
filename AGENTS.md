@@ -24,6 +24,14 @@
 - `python tools/c30_check.py assets/index.html assets/navbar.html` 이 0곳이어야 한다.
 - 차 흉내 비교: `node tools/c30_preview.cjs` (사진은 `captures/c30/`, 커밋하지 않음).
 
+## 도우미는 root 로 띄워 log 그룹으로 내려간다 (0.5.0-test130)
+
+- NEMESIS keys 서비스는 `uid=root` 이고, 도우미(`HelperLaunch`)가 곧바로 uid system·gid log(1007)로 내려가 자신을 다시 실행한다.
+  `uid=system` 으로 되돌리면 부팅 뒤 도우미가 순정 내비(u0_a19)의 ExSL 로그를 못 읽어 경로 선택·좌표 찍기·내비 하위 화면이
+  조용히 안 된다(Android 4.4 커널 로거는 log 그룹이 없으면 자기 uid 로그만 보여 줌). `build_nemesis.py` 가 되돌린 묶음을 막는다.
+- 도우미·`keys.sh` 를 바꾸면 `python tools/helper_exsl_emu.py --package <USB zip>`(에뮬레이터)를 돌린다.
+- 경로 선택·좌표 찍기 실차 확인은 adb 설치 직후가 아니라 **시동을 껐다 켠 뒤** 한다. 설치 직후엔 adb 셸 권한을 물려받아 늘 되므로 고장이 숨는다.
+
 ## 지켜야 할 것
 
 - 차량 설정 쓰기, CAN/LIN/Binder 송신, 모듈 설치는 사용자 승인 전 금지.

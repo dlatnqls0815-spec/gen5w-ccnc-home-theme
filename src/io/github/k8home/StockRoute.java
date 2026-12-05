@@ -31,6 +31,12 @@ final class StockRoute {
     private static final String TAG = "K8StockRoute";
     private static final long REFRESH_MS = 20000;
     private static final long EXPIRE_MS = 45000;
+    // 순정 VideoSetupService 의 주야간(sticky 방송, 2026-12-05): 계기 조도(2way DAY_NIGHT_INFO) 를 그대로 옮긴 것.
+    // 실차 12-03 로그: 15:15:20 OFF → 내비 야간, 15:15:53 ON → 내비 주간(내비 DAYNIGHT_CHANGED 보다 0.4초 먼저).
+    // 11-30 17:59(밤) 덤프: sticky 목록에 OFF 만 남음(반대쪽은 지워짐), Illuminate false. 이름과 달리 ON = 주간, OFF = 야간.
+    // 내비 방송은 바뀔 때만 와서 시동을 밤에 켜면 못 받는다 → 등록 순간 sticky 로 지금 값을 읽는다.
+    static final String ILLUMINATE_ON = "com.hkmc.intent.action.SYSTEM_STATE_ILLUMINATE_ON";
+    static final String ILLUMINATE_OFF = "com.hkmc.intent.action.SYSTEM_STATE_ILLUMINATE_OFF";
 
     interface Listener {
         void routeChanged(boolean guidanceStarted);
@@ -40,6 +46,8 @@ final class StockRoute {
         final boolean known, active;
         final String destination, address, distance, remaining, arrival;
         String road = "", dayNight = "", mute = "", appVersion = "", mapVersion = "";
+        /** 순정 내비 주야간: 1 야간, 0 주간, -1 모름(하단바는 주간 색). */
+        int night = -1;
         /** Destination coordinates from DestinationInfo as sent (navi units), and its registpoint code. */
         String destLat = "", destLon = "", registPoint = "";
         /** Last navi GPS fix in decimal degrees, "" when none. */
@@ -79,9 +87,13 @@ final class StockRoute {
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            if (ILLUMINATE_ON.equals(action) || ILLUMINATE_OFF.equals(action)) {
+                setNight(ILLUMINATE_OFF.equals(action) ? 1 : 0, isInitialStickyBroadcast() ? "system (sticky)" : "system");
+                return;   // 엑스트라 없는 방송(flg 만 있음)
+            }
             Bundle data = intent.getExtras();
             if (data == null) return;
-            String action = intent.getAction();
             if (GPS_CHANGED.equals(action)) {
                 double lat = koreanDegrees(data.get(GIS + "LAT"), 32, 39.5);
                 double lon = koreanDegrees(data.get(GIS + "LON"), 123, 132.5);
@@ -119,7 +131,11 @@ final class StockRoute {
             if (StockNavigation.DAY_NIGHT.equals(action) || StockNavigation.MUTE_STATE.equals(action)
                     || StockNavigation.BOOT_END.equals(action)) {
                 String before = dayNight + mute + appVersion + mapVersion;
-                if (data.containsKey("daynight_status")) dayNight = text(data.get("daynight_status"));
+                if (data.containsKey("daynight_status")) {
+                    dayNight = text(data.get("daynight_status"));
+                    int next = nightFrom(dayNight);
+                    if (next >= 0) setNight(next, "navi");
+                }
                 if (data.containsKey("Value")) mute = text(data.get("Value"));
                 if (data.containsKey("appVersion")) appVersion = text(data.get("appVersion"));
                 if (data.containsKey("mapVersion")) mapVersion = text(data.get("mapVersion"));
@@ -221,6 +237,28 @@ final class StockRoute {
 
     private StockRoute(Context app) {
         this.app = app;
+        // 순정 sticky(register) 가 없을 때(에뮬레이터 등)를 위한 마지막 값(모르면 주간).
+        night = app.getSharedPreferences(NIGHT_PREFS, Context.MODE_PRIVATE).getInt("night", -1);
+    }
+
+    private static final String NIGHT_PREFS = "navi_state";
+    private int night;
+
+    /** 주야간이 바뀌었으면 기억하고 화면에 알린다. 순정 sticky·내비 방송 중 나중에 온 값이 이긴다(둘은 같은 신호에서 나온다). */
+    private void setNight(int next, String source) {
+        if (next == night) return;
+        night = next;
+        Log.i(TAG, source + " day/night -> " + (next == 1 ? "night" : "day"));
+        app.getSharedPreferences(NIGHT_PREFS, Context.MODE_PRIVATE).edit().putInt("night", next).apply();
+        notifyListeners(false);
+    }
+
+    /** daynight_status: true(또는 내비 uimode 2) = 야간, false(1·0) = 주간, 그 밖은 모름. */
+    static int nightFrom(String status) {
+        String v = status == null ? "" : status.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("true".equals(v) || "2".equals(v)) return 1;
+        if ("false".equals(v) || "1".equals(v) || "0".equals(v)) return 0;
+        return -1;
     }
 
     /**
@@ -252,7 +290,16 @@ final class StockRoute {
         filter.addAction(StockNavigation.DAY_NIGHT);
         filter.addAction(StockNavigation.MUTE_STATE);
         filter.addAction(StockNavigation.BOOT_END);
-        app.registerReceiver(receiver, filter);
+        filter.addAction(ILLUMINATE_ON);
+        filter.addAction(ILLUMINATE_OFF);
+        Intent sticky = app.registerReceiver(receiver, filter);
+        // 지금 주야간을 바로 채운다(같은 sticky 가 onReceive 로도 오지만 그건 다음 루프라 첫 화면이 옛 색으로 한 번 칠해진다).
+        String stickyAction = sticky == null ? null : sticky.getAction();
+        if (ILLUMINATE_ON.equals(stickyAction) || ILLUMINATE_OFF.equals(stickyAction)) {
+            setNight(ILLUMINATE_OFF.equals(stickyAction) ? 1 : 0, "system (register)");
+        } else {
+            Log.i(TAG, "no system day/night sticky, keep " + night);
+        }
     }
 
     private void unregisterIfIdle() {
@@ -358,6 +405,7 @@ final class StockRoute {
         // ccNC shows the district ("서울시 서초구 부근"); the road name is the fallback.
         snapshot.road = area.isEmpty() ? road : area;
         snapshot.dayNight = dayNight;
+        snapshot.night = night;
         snapshot.mute = mute;
         snapshot.appVersion = appVersion;
         snapshot.mapVersion = mapVersion;

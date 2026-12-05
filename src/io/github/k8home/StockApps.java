@@ -32,7 +32,30 @@ final class StockApps {
     static final ComponentName BUTTONS = component("com.android.buttonsettings/.ButtonSettings");
     static final ComponentName BLUETOOTH_SETTINGS =
         component("com.android.btsettings/com.android.settings2.bluetooth.BluetoothSettings");
+    static final ComponentName BT_MESSAGE_SETTINGS =
+        component("com.android.btsettings/com.android.settings2.bluetooth.MessageSettings");
+    static final ComponentName BT_PREDEFINE_MSG =
+        component("com.android.btsettings/com.android.settings2.bluetooth.PredefineMessageSettings");
+    static final ComponentName BT_SWITCH_AUDIO =
+        component("com.android.btsettings/com.android.settings2.bluetooth.SwitchingBTAMode");
+    static final ComponentName BT_SYSTEM_INFO =
+        component("com.android.btsettings/com.android.settings2.bluetooth.SystemBluetoothInfo");
+    static final ComponentName GENERAL_STORAGE = component("com.android.generalsettings/.deviceinfo.StorageMemory");
+    // exported=true(매니페스트 확인); 실차 진입 시 extra 필요 여부 확인 필요(실패 시 GENERAL/SETTINGS 폴백).
+    static final ComponentName WEB_MANUAL = component("com.android.settings/.customviews.WebManualSub");
     static final ComponentName THEME = component("com.android.themesettings/.MainActivity");
+    static final ComponentName THEME_DIGITAL_FRAME = component("com.android.themesettings/.digitalframe.DigitalFrameActivity");
+    static final ComponentName DISPLAY_BLUELIGHT_TIME = component("com.android.displaysettings/.DisplayBluelightTime");
+    static final ComponentName KIA_CONNECT = component("com.hkmc.telematics.apps.Vrm.main/.BluelinkUvoMenu");
+    static final String NOTIFICATIONS_ACTION = "com.hkmc.telematics.apps.notification.NotiManage";
+    static final ComponentName NOTIFICATIONS = component("com.hkmc.telematics.apps.Notification/.Management.NotiManage");
+    static final ComponentName CLIMATE = component("com.hkmc.telematics.service.apps.climate/.activities.UIClimate");
+    static final ComponentName HEV = component("com.hkmc.daudio.app.hev2/.ui.EV_MainActivity");
+    static final ComponentName DVRS = component("com.daudio.app.dvrs/.ui.DvrsActivity");
+    static final ComponentName REAR_CARE = component("com.android.rear_care/.RearCareModeMainActivity");
+    static final ComponentName DMB = component("com.daudio.av.app.dmb/.ui.DMBActivity");
+    static final ComponentName USB_VIDEO = component("com.daudio.av.app.usbvideo/.ui.VideoActivity");
+    static final ComponentName VOICE_MEMO = component("com.daudio.app.voicememo/.MainActivity");
     private static final ComponentName RADIO_SERVICE = component("com.hkmc.av.app.radioge/.services.RadioAppService");
     private static final String STREAMING_PACKAGE = "com.daudio.app.musicstreaming";
     private static final ComponentName STREAMING_SERVICE = component("com.daudio.app.musicstreaming/.MusicStreamingService");

@@ -439,6 +439,31 @@ final class StockRadio {
         }
     }
 
+    static boolean mediaAvailable(Context context, int modeType) {
+        try {
+            Object manager = modeManager(context);
+            if (manager == null || getMediaStatusMethod == null) return true;
+            return ((Number) getMediaStatusMethod.invoke(manager, modeType)).intValue() != 0;
+        } catch (Exception | LinkageError failure) {
+            return true;
+        }
+    }
+
+    static String mediaHubStatusJson(Context context) {
+        JSONObject out = new JSONObject();
+        try {
+            int cur = currentMode(context);
+            String[] mapped = StockMedia.modeSource(cur);
+            out.put("mode", cur);
+            out.put("source", mapped != null ? mapped[0] : "");
+            out.put("usb", mediaAvailable(context, 0x31));
+            out.put("usbVideo", mediaAvailable(context, 0x32));
+            out.put("bt", mediaAvailable(context, 0x36));
+            out.put("dmb", mediaAvailable(context, 0x06));
+        } catch (JSONException ignored) { }
+        return out.toString();
+    }
+
     /** Stock current audio mode (ModeManager.getCurrentMode, same as the stock home widget), -1 when unknown. */
     static int currentMode(Context context) {
         try {
