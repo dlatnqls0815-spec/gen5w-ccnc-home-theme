@@ -79,7 +79,7 @@ def build(sdk, jdk, output):
                 if not art.is_file():
                     raise FileNotFoundError(f"Missing Christmas tile asset: {art}")
                 apk.write(art, "assets/xmas/" + art.name)
-            for name in ("standby-tree.webp",):   # test142 대기 화면 풀블리드 단일 알파 트리
+            for name in ("standby-tree.webp", "standby-day.webp"):   # test142~145 대기 화면 풀블리드(야간/주간)
                 art = xmas_dir / name
                 if not art.is_file():
                     raise FileNotFoundError(f"Missing Christmas standby asset: {art}")
@@ -87,19 +87,21 @@ def build(sdk, jdk, output):
             # test139 크리스마스 미디어 허브 타일 배경(tools/xmas_hub_art.py, 300x300). 없는 것은 기본 그라데이션으로 그린다.
             for art in sorted(xmas_dir.glob("hub-*.jpg")):
                 apk.write(art, "assets/xmas/" + art.name)
-            # test143 카피바라 2D 테마 에셋(tools/capybara_art.py: standby-art.webp + tile-0..8.jpg + hub-*.jpg).
-            capy_dir = ROOT / "assets" / "capybara"
-            for i in range(9):
-                art = capy_dir / f"tile-{i}.jpg"
-                if not art.is_file():
-                    raise FileNotFoundError(f"Missing Capybara tile asset: {art}")
-                apk.write(art, "assets/capybara/" + art.name)
-            capy_standby = capy_dir / "standby-art.webp"
-            if not capy_standby.is_file():
-                raise FileNotFoundError(f"Missing Capybara standby asset: {capy_standby}")
-            apk.write(capy_standby, "assets/capybara/" + capy_standby.name)
-            for art in sorted(capy_dir.glob("hub-*.jpg")):
-                apk.write(art, "assets/capybara/" + art.name)
+            # test143~145 일러스트 테마 에셋(standby-art.webp + standby-day.webp + tile-0..8.jpg + hub-*.jpg).
+            for theme_name in ("capybara", "cheesecat", "citypop"):
+                theme_dir = ROOT / "assets" / theme_name
+                for i in range(9):
+                    art = theme_dir / f"tile-{i}.jpg"
+                    if not art.is_file():
+                        raise FileNotFoundError(f"Missing {theme_name} tile asset: {art}")
+                    apk.write(art, f"assets/{theme_name}/" + art.name)
+                for sname in ("standby-art.webp", "standby-day.webp"):
+                    theme_standby = theme_dir / sname
+                    if not theme_standby.is_file():
+                        raise FileNotFoundError(f"Missing {theme_name} standby asset: {theme_standby}")
+                    apk.write(theme_standby, f"assets/{theme_name}/" + theme_standby.name)
+                for art in sorted(theme_dir.glob("hub-*.jpg")):
+                    apk.write(art, f"assets/{theme_name}/" + art.name)
         aligned = stage / "aligned.apk"
         run(zipalign, "-f", "4", unsigned, aligned)
         stage_key = stage / "k8-home.p12"

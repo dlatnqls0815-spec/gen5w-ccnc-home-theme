@@ -1,5 +1,21 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test145: 신규 테마 2종(치즈냥이 2D·시티팝 드라이브) + 4종 주/야간 자동 전환(방식 C) + 상단 날짜·별·하단 사선 1px 정밀 보정 (2026-12-06, 미설치, test144 위)
+- 요청: ① 저작권 없는 오리지널 신규 테마 2종(**치즈냥이 2D**, **시티팝 드라이브**) 풀세트 추가. ② 상단 중앙 4각 별(`drawSparkle4`)은 크리스마스에만 유지하고 나머지 3종에서 제거. ③ 차량 조도 센서(`data-daynight` / `qcState.brightDay`) 연동 **주/야간 자동 전환**(방식 C: 4개 테마 UI·배경·하단바·미리보기 + 주간 전용 대기 화면 4장). ④ 상단 날짜 세로 정렬 보정 + 하단 우측 사선(chamfer) 굵기/끊김 원인 파악·수정.
+- **공용 에셋 도구**(`tools/theme_art.py` [NEW]): 야간(`--vignette`)·주간(`--standby-only --day-sky` 대칭 색거리 하늘 투명화) 겸용 가공 도구.
+- **에셋**(총 48종):
+  - `assets/cheesecat/` 23종(야간 풀세트 22 + `standby-day.webp` 80KB) · `assets/citypop/` 23종(야간 풀세트 22 + `standby-day.webp` 105KB)
+  - `assets/xmas/standby-day.webp`(76KB 화이트 크리스마스 낮 트리) · `assets/capybara/standby-day.webp`(59KB 햇살 온천 낮 카피바라)
+- **원인 파악 및 정밀 수정**(`assets/index.html`):
+  - **하단 우측 사선 굵기·분리 원인**: ① 테마 CSS의 `18.6..21.0px`(2.4px) 그라데이션이 `::before`/`::after`(1px)보다 2.4배 굵고 0.5px 바깥으로 삐져나왔음. ② Chrome 30(Skia)은 `linear-gradient`를 256단계 LUT로 래스터화해 넓은 카드(580px)에서 1px 정지점이 건너뛰어 끊기거나 사라짐. → **수정**: 30×30px(`2.3vw×2.3vw`) 우하단 전용 코너 그라데이션 레이어(대각선 41px → LUT 0.16px 간격) + 컷아웃 배경 2중 레이어로 전 카드(지도·미디어·3번·앱타일 6종)에서 1.0px 끊김 없는 모서리 구현.
+  - **상단 날짜 세로 정렬**: `.top-date`가 `top: 50%`(`y=41px`)로 왼쪽 `.profile-btn`(`top: .21vw`, `y=45.5px`)·오른쪽 시계(`y=44.5px`)보다 4px 높았던 것을 `.top-date { margin-top: .21vw; }`로 통일(`y=44.0px`).
+  - **상단 중앙 별**: `drawChristmasWallpaper`에만 유지, 카피바라·치즈냥이·시티팝에서 제거.
+  - **주/야간 자동 전환**: `state.themeLightMode` (`auto` / `day` / `night`) + `화면구성 › 테마 설정`의 `테마 주/야간` 행 추가, `routeChanged()`(`data-daynight`)·`quickStateChanged`(`brightDay`) 변화 시 `syncThemeTone(true)`로 즉시 전환. 4개 테마 주간 배경 캔버스(`drawThemeDayWallpaper`)·주간 대기 화면 4장·밝은 프로스티드 UI/하단바/실시간 미리보기 추가(`data-season="none"` 불변).
+- **패키징 & 버전**: `build.py`(`standby-day.webp` 4장 포함), `AndroidManifest.xml`(versionCode 206), `tools/build_nemesis.py` `0.5.0-test145`.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test145-USB.zip` sha256 `4a42536ecfd1a5ea4694122243abdd8f2c8b5effac9474e9430d66d4f4a2748e`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test145/`, `private/emu/test145-dn/`): 치즈냥이 2D·시티팝 야간 전 화면 + 4개 테마 주간 대기·주간 홈·주간 허브·주간 설정 + 6배 확대 사선 1px 연속성 + 상단 날짜 정렬(`y=44.0px`) 확인, 페이지 오류 0건.
+
 ## 0.5.0-test144: 미디어 허브 중앙 히어로 타일 · 하단바/화면 강조색 테마 골드 통일 · 디스플레이 테마 선택 리스트 (2026-12-05, 미설치, test143 위)
 - 요청(실차 사진): ① 미디어 허브 정사각형 타일(282×282)도 비율은 그대로 두고, 전체 메뉴 타일처럼 아이콘을 좌측 상단에 작게 배치하고 중앙에 상황별 메인 캐릭터/일러스트 배치(카피바라 2D + 크리스마스). ② 하단바 활성 탭·설정 스위치·왼쪽 메뉴 선택 막대·재생 중 배지 등 민트초록 강조색도 두 테마 모두 각 테마 골드로 통일. ③ `화면구성 › 테마 설정`의 `디스플레이 테마`를 순환 토글 대신 인라인 라디오 리스트로 펼쳐 한눈에 선택하게 변경(방식 A).
 - **코드**(`assets/index.html`, `tools/xmas_hub_art.py`):
