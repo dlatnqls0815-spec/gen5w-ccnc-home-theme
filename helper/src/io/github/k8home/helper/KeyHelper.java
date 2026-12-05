@@ -2326,7 +2326,9 @@ public final class KeyHelper {
      */
     static String saveLog() {
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
-        for (String dir : usbDirs()) {
+        java.util.List<String> dirs = usbDirs();
+        log("log save: usb mounts " + dirs);
+        for (String dir : dirs) {
             File file = new File(dir, "K8-ccNC-log-" + stamp + ".txt");
             try {
                 writeLog(file, stamp);
@@ -2337,6 +2339,45 @@ public final class KeyHelper {
                 file.delete();
             }
         }
+        // test149: 실차에서 저장 실패. 도우미는 uid system + gid log 라 media_rw 그룹만 쓸 수 있는 USB 에 못 쓴다
+        // (4.4 는 보조 그룹을 못 붙임). root 인 keys.sh 의 복사 루프에 넘긴다: 우리 폴더에 쓰고 .ready → 결과 .result.
+        return saveLogViaRoot(stamp);
+    }
+
+    static final String USB_OUTBOX = "/data/nemesis/logs/k8home.keys/usb-out";
+
+    static String saveLogViaRoot(String stamp) {
+        File box = new File(USB_OUTBOX);
+        if (!box.isDirectory() || !box.canWrite()) {
+            log("log save: no root copier outbox " + USB_OUTBOX);
+            return null;
+        }
+        File file = new File(box, "K8-ccNC-log-" + stamp + ".txt");
+        File ready = new File(box, file.getName() + ".ready");
+        File result = new File(box, file.getName() + ".result");
+        try {
+            writeLog(file, stamp);
+            if (!ready.createNewFile()) throw new IOException("ready marker");
+            log("log handed to root copier: " + file + " (" + file.length() + " bytes)");
+            long until = SystemClock.uptimeMillis() + 20000;   // 로그 쓰기 시간 + 이것이 테마 쪽 대기 30초 안
+            while (SystemClock.uptimeMillis() < until) {
+                if (result.isFile()) {
+                    BufferedReader r = new BufferedReader(new FileReader(result));
+                    String said;
+                    try { said = r.readLine(); } finally { r.close(); }
+                    result.delete();
+                    log("root copier: " + said);
+                    if (said != null && said.startsWith("usb")) return said.trim();
+                    return null;
+                }
+                SystemClock.sleep(250);
+            }
+            log("root copier: no answer in 20s");
+        } catch (Exception e) {
+            log("log save via root: " + e);
+        }
+        file.delete();
+        ready.delete();
         return null;
     }
 

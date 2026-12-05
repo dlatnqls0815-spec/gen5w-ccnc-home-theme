@@ -215,6 +215,7 @@ final class StockQuickControl {
         if (latch != null) latch.countDown();
         fastWorker.shutdownNow();
         asyncWorker.shutdownNow();
+        dropVoiceBinding();
     }
 
     JSONObject snapshot() {
@@ -384,13 +385,23 @@ final class StockQuickControl {
             int minFloor = readBrightFloorLocked(vm, newSensor);
             int clamped = Math.max(minFloor, Math.min(100, level));
             lastBrightWriteAt = SystemClock.elapsedRealtime();
+            // test149: 실차에서 Auto 만 되고 막대(%)는 안 됨. 순정 화면 설정(DisplaySettings bu.A setDataToMicom)은 밝기를
+            // 1~100(0x64) 범위로 검사해 보낸다 → 예전처럼 ×10(10~1000) 하지 않고 1~100 그대로.
+            // 막대를 움직이면 순정처럼 수동으로 바꾼다(Auto 인 채로 수동 밝기를 써도 자동 값이 덮어씀).
+            if (brightAuto) {
+                if (newSensor) vm.getClass().getMethod("setNewBrightnessSettingOption", int.class).invoke(vm, BRIGHT_OPT_MANUAL);
+                else vm.getClass().getMethod("setDim", int.class).invoke(vm, DIM_MANUAL);
+                brightAuto = false;
+                Log.i(TAG, "brightness bar moved: auto -> manual");
+            }
             if (newSensor) {
                 Method setUser = vm.getClass().getMethod("setUserBrightness", int.class);
-                setUser.invoke(vm, clamped * 10);
+                setUser.invoke(vm, clamped);
             } else {
                 Method setManual = vm.getClass().getMethod("setManualBrightness", int.class);
-                setManual.invoke(vm, clamped * 10);
+                setManual.invoke(vm, clamped);
             }
+            if (commit) Log.i(TAG, "brightness " + clamped + " (newSensor=" + newSensor + ", floor=" + minFloor + ")");
             brightMin = minFloor;
             brightLevel = clamped;
             brightLocalWritten = true;
@@ -566,7 +577,55 @@ final class StockQuickControl {
         }
     }
 
-    /** 6. 음성 메모 녹음 시작/중지: asyncWorker 에서 VoiceMemoService 바인딩 → 인터페이스 메서드 호출 → 반드시 unbind */
+    /** 순정 음성 메모 위젯 명령(IRemoteVoiceMemoService.sendCommand): 1 = 녹음 시작/일시정지, 2 = 정지(저장). */
+    private static final int VOICE_CMD_RECORD = 1, VOICE_CMD_STOP = 2;
+    private volatile ServiceConnection voiceConn;
+    private volatile IBinder voiceBinder;
+    private volatile Object voiceProxy;
+
+    /** asyncWorker 전용. 순정 런처처럼 한 번 붙으면 계속 붙여 둔다(shutdown 때 끊음). 못 붙으면 null. */
+    private Object voiceProxyLocked() throws Exception {
+        IBinder b = voiceBinder;
+        if (voiceProxy != null && b != null && b.isBinderAlive()) return voiceProxy;
+        dropVoiceBinding();
+        final CountDownLatch latch = new CountDownLatch(1);
+        final AtomicReference<IBinder> binderRef = new AtomicReference<IBinder>();
+        ServiceConnection conn = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder service) {
+                binderRef.set(service);
+                voiceBinder = service;
+                latch.countDown();
+            }
+            @Override public void onServiceDisconnected(ComponentName name) { voiceBinder = null; }
+        };
+        Intent intent = new Intent(ACTION_REMOTE_VOICEMEMO);
+        intent.setComponent(new ComponentName(VOICEMEMO_PKG, VOICEMEMO_SVC));
+        if (!app.bindService(intent, conn, Context.BIND_AUTO_CREATE)) {
+            try { app.unbindService(conn); } catch (RuntimeException ignored) { }
+            return null;
+        }
+        voiceConn = conn;
+        if (!latch.await(2500, TimeUnit.MILLISECONDS) || binderRef.get() == null) {
+            dropVoiceBinding();
+            return null;
+        }
+        Method asInterface = Class.forName(VOICEMEMO_IFACE + "$Stub").getMethod("asInterface", IBinder.class);
+        voiceProxy = asInterface.invoke(null, binderRef.get());
+        if (voiceProxy == null) dropVoiceBinding();
+        return voiceProxy;
+    }
+
+    private void dropVoiceBinding() {
+        ServiceConnection conn = voiceConn;
+        voiceConn = null;
+        voiceProxy = null;
+        voiceBinder = null;
+        if (conn != null) {
+            try { app.unbindService(conn); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    /** 6. 음성 메모 녹음 시작/중지: asyncWorker 에서 VoiceMemoService(계속 연결) → sendCommand */
     void toggleVoiceMemo() {
         if (shutdown) return;
         if (!ThemePrefs.quickWrite(app)) {
@@ -577,38 +636,25 @@ final class StockQuickControl {
         notifyState(); // UI 에 '연결 중' 표시 즉시 전달
         boolean submitted = submitAsync(new Runnable() {
             @Override public void run() {
-                ServiceConnection conn = null;
-                boolean bound = false;
                 try {
                     final boolean stopTarget = voiceRecording;
-                    final CountDownLatch latch = new CountDownLatch(1);
-                    final AtomicReference<IBinder> binderRef = new AtomicReference<IBinder>();
-                    conn = new ServiceConnection() {
-                        @Override public void onServiceConnected(ComponentName name, IBinder service) {
-                            binderRef.set(service);
-                            latch.countDown();
-                        }
-                        @Override public void onServiceDisconnected(ComponentName name) { }
-                    };
-                    Intent intent = new Intent(ACTION_REMOTE_VOICEMEMO);
-                    intent.setComponent(new ComponentName(VOICEMEMO_PKG, VOICEMEMO_SVC));
-                    bound = app.bindService(intent, conn, Context.BIND_AUTO_CREATE);
-                    if (!bound || !latch.await(2000, TimeUnit.MILLISECONDS) || binderRef.get() == null) {
+                    Object proxy = voiceProxyLocked();
+                    if (proxy == null) {
                         notifyState();
                         notifyFallback("voiceMemo", "VoiceMemoService 바인딩 실패");
                         return;
                     }
+                    // test149: 순정 런처 음성 메모 위젯과 같게 sendCommand 를 쓴다(Launcher_WP3 view.b.i.onClick:
+                    // voice_idle/rec_play_pause → 1, voice_idle/rec_stop → 2). startRecord()/stopRecord() 는 실차에서 녹음이 안 됐다.
                     Class<?> ifaceCls = Class.forName(VOICEMEMO_IFACE);
-                    Class<?> stubCls = Class.forName(VOICEMEMO_IFACE + "$Stub");
-                    Method asInterface = stubCls.getMethod("asInterface", IBinder.class);
-                    Object proxy = asInterface.invoke(null, binderRef.get());
-                    if (proxy == null) {
-                        notifyState();
-                        notifyFallback("voiceMemo", "IRemoteVoiceMemoService 획득 실패");
-                        return;
+                    int command = stopTarget ? VOICE_CMD_STOP : VOICE_CMD_RECORD;
+                    try {
+                        ifaceCls.getMethod("sendCommand", int.class, int.class).invoke(proxy, command, 0);
+                        Log.i(TAG, "VoiceMemo sendCommand(" + command + ",0)");
+                    } catch (Exception first) {
+                        Log.w(TAG, "VoiceMemo sendCommand(" + command + ") failed, trying " + (stopTarget ? "stopRecord" : "startRecord") + ": " + first);
+                        ifaceCls.getMethod(stopTarget ? "stopRecord" : "startRecord").invoke(proxy);
                     }
-                    Method call = ifaceCls.getMethod(stopTarget ? "stopRecord" : "startRecord");
-                    call.invoke(proxy);
                     // RPC 성공 시 즉시 낙관적 반영 (확인되지 않은 getVoiceMemoAppStatus 상수로 되돌리지 않음)
                     voiceRecording = !stopTarget;
                     notifyState();
@@ -624,13 +670,12 @@ final class StockQuickControl {
                         notifyState();
                     }
                 } catch (Exception | LinkageError e) {
-                    Log.w(TAG, "toggleVoiceMemo failed: " + e.getMessage());
+                    Log.w(TAG, "toggleVoiceMemo failed: " + e);
+                    dropVoiceBinding();   // 다음에 다시 연결
                     notifyState();
                     notifyFallback("voiceMemo", "음성 메모 원격 제어 실패");
                 } finally {
-                    if (bound && conn != null) {
-                        try { app.unbindService(conn); } catch (RuntimeException ignored) { }
-                    }
+                    // 연결은 끊지 않는다: 순정 런처처럼 붙어 있어야 녹음 서비스가 살아 있다(끊으면 서비스가 내려가 녹음이 멈출 수 있음).
                     voiceBusy.set(false);
                     notifyState();
                 }
@@ -737,9 +782,9 @@ final class StockQuickControl {
                 lastLoggedBrightRaw = rawLast;
                 Log.i(TAG, "VideoSetupManager.getLastManualBrightLevel raw=" + rawLast);
             }
-            // 쓸 때 clamped * 10 (10..1000 단위)으로 송신하므로 읽을 때도 일관되게 / 10 으로 환산한다.
-            if (rawLast >= 10 && rawLast <= 1000) {
-                int normalized = Math.round(rawLast / 10f);
+            // test149: 1~100 그대로 쓴다. 101~1000 은 test148 이하가 ×10 으로 써 둔 값이라 /10.
+            if (rawLast >= 1 && rawLast <= 1000) {
+                int normalized = rawLast <= 100 ? rawLast : Math.round(rawLast / 10f);
                 brightLevel = Math.max(floor, Math.min(100, normalized));
                 brightSeeded = true;
             } else if (!brightLocalWritten && !brightSeeded) {

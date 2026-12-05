@@ -1,5 +1,24 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test149: 퀵 컨트롤 밝기 막대·음성 메모 바로 녹음·진단 로그 USB 저장 (2026-12-06, 미설치, test148 위)
+- 실차 결과(test142 설치, 사용자): 화면 끄기·내비 안내 음성·효과음·후석 취침 **됨**. 밝기 Auto 만 되고 막대(%) 안 됨, 음성 메모 안 됨, 진단 로그 USB 저장 안 됨.
+- **밝기 막대**: `setUserBrightness`/`setManualBrightness` 에 `×10`(10~1000)을 보내고 있었다. 순정 화면 설정(`private/oem/smali-DisplaySettings` `bu.A` "setDataToMicom")은
+  단계 1~20(0x14) → 밝기 1~100(0x64) 범위 검사 뒤 보냄 → **1~100 그대로**. 막대를 움직이면 Auto 를 먼저 수동으로(`setNewBrightnessSettingOption(2)`/`setDim(3)`).
+  읽기 `getLastManualBrightLevel` 1~100 그대로(101~1000 은 예전 ×10 값이라 /10). 로그 `K8QuickControl brightness N`·`auto -> manual`. **단위는 실차 확인 필요**(순정 앱 odex 일부만 풀림).
+- **음성 메모**: 순정 런처 음성 메모 위젯(`Launcher_WP3` `view.b.i.onClick`, 버튼 id 는 aapt 로 확인)은 `IRemoteVoiceMemoService.sendCommand(1,0)`(voice_idle/rec_play_pause = 녹음/일시정지),
+  `sendCommand(2,0)`(voice_idle/rec_stop = 정지·저장)을 쓰고 연결을 **계속 유지**. 테마는 `startRecord()` 뒤 바로 `unbindService` → 바인드만으로 뜬 서비스가 내려가 녹음이 멈췄을 것.
+  → 연결 유지(`voiceProxyLocked`, shutdown 때만 끊음), `sendCommand(1|2, 0)`, 실패하면 `startRecord/stopRecord`. 글자 칸(`#qc-memo-open`)도 순정 앱 열기 대신 바로 녹음(사용자 요청).
+- **진단 로그 USB 저장 실패 원인(확정)**: 도우미는 12-04 부터 root → uid system·gid log 로 내려가 돈다. vold 가 USB 를 `media_rw` 만 쓰게 마운트(`utf8,uid=%d,gid=%d,fmask=%o,dmask=%o`, 4.4)
+  → 도우미가 못 씀(4.4 는 보조 그룹 못 붙임). 에뮬레이터 재현: uid 1000·gid 1007 로 `EACCES`.
+  → `nemesis/svc/keys.sh` root 단계에서 **복사 루프**(`keys.sh usb-copier`, 새 셸, pid `$data/boot/usb-copier.pid`)를 띄움. 도우미는 직접 시도 → 실패하면 `$data/usb-out/`(system 700)에
+  쓰고 `.ready` → 루프가 system 소유 일반 파일만 `/proc/mounts` 의 `/mnt/media_rw/usbN`(→`/storage/usbN`)에 `cat` + `sync` → `.result`("usbN"/"fail") → 도우미가 20초 안에 읽어 답.
+  `usb-out` 이 링크·남의 폴더면 치움(`$data` 는 777). root 소유 파일을 끼워 넣으면 거부(시험함).
+- 시험: `tools/helper_exsl_emu.py --package …test149…` 에 USB 단계 추가(tmpfs uid/gid 1023 mode 0770 을 `/mnt/media_rw/usb0` 에 붙이고 앱 uid 로 "log") →
+  `log save …: EACCES` → `log handed to root copier (15880 bytes)` → 2초 뒤 `root copier: usb0` → `ok usb0`. 내비 ExSL 시험(경로 선택)도 그대로 통과.
+  주의: 복사 루프 셸이 adb 터미널(`/dev/tty`)을 물어 시험 세션이 안 끝나 시험 도구가 결과 줄 뒤 루프를 끈다(차 NEMESIS 는 제어 터미널 없음).
+- 차에서 볼 것: 퀵 컨트롤 밝기 막대(Auto 켠 채로 움직이면 수동으로 바뀌며 밝기 변화), 음성 메모 녹음 버튼·글자 → 녹음 시작/정지·파일 생김, 진단 로그 USB 저장 토스트 "USB(usb0)…".
+  안 되면 진단 로그(저장되면)나 ADB 로 `logcat -s K8QuickControl` 의 `brightness`·`VoiceMemo sendCommand`.
+
 ## 0.5.0-test148: 주간(Day) 상단 블루투스 아이콘 컷아웃 및 동종 SVG 아이콘 수정 (2026-12-06, 미설치, test147 위)
 - 요청: 실차 주간 모드에서 상단 상태바(`.top-status`) 블루투스 전화 연결 아이콘 안쪽 `B`가 검정 덩어리처럼 뭉개지는 문제 수정.
 - **코드**(`assets/index.html`, `AndroidManifest.xml`, `tools/build_nemesis.py`):

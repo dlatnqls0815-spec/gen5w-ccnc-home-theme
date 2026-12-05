@@ -113,6 +113,10 @@ def run_scenario(adb, name, cmd):
         print("    " + line)
         if line.endswith(" ready"):
             ready.set()
+        if " result lines=" in line:
+            # keys.sh 의 root 복사 루프(test149, 진단 로그 USB)가 adb 터미널(/dev/tty)을 물고 있어 세션이 안 끝난다.
+            # 차(NEMESIS)에는 제어 터미널이 없어 해당 없음. 시험에서는 결과 줄 뒤에 끈다.
+            adb.sh(f"kill $(cat {DATA}/boot/usb-copier.pid) 2>/dev/null", check=False)
     proc.wait(timeout=90)
     done.wait(30)
     return out
@@ -195,7 +199,25 @@ def check_package(adb, usb_zip, test_dex, tmp):
                 print("    " + l.strip())
         if "otherAppLogs=yes" not in logs:
             problems.append("도우미 logcat 에 otherAppLogs=yes 없음")
+        # test149: 진단 로그 USB 저장. 차처럼 media_rw 만 쓸 수 있는 USB 자리를 붙이고 테마 앱 uid 로 "log" 를 보낸다.
+        # 도우미(uid 1000·gid log)는 직접 못 쓰고 keys.sh 의 root 복사 루프가 옮겨야 한다.
+        adb.sh("mount -o remount,rw /; mkdir -p /mnt/media_rw/usb0; mount -o remount,ro /; "
+               "mount -t tmpfs -o uid=1023,gid=1023,mode=0770 tmpfs /mnt/media_rw/usb0", check=False)
+        as_log = adb.sh(f"su {app_uid} sh -c '{ping.format(d='a').replace('navistate', 'log')}'", check=False, timeout=90)
+        reply_log = re.findall(r"reply (.*)", as_log)
+        saved = adb.sh("ls -l /mnt/media_rw/usb0", check=False)
+        print(f"    진단 로그 'log' → {reply_log}   USB: {' '.join(saved.split()[-1:]) or '(없음)'}")
+        if reply_log != ["ok usb0"] or "K8-ccNC-log-" not in saved:
+            problems.append(f"진단 로그 USB 저장 실패: {as_log.strip()} / {saved.strip()}")
+        size = re.search(r"\s(\d+)\s+\d{4}-\d\d-\d\d \d\d:\d\d K8-ccNC-log-", saved)
+        if size and int(size.group(1)) < 1000:
+            problems.append(f"진단 로그가 너무 작음({size.group(1)} 바이트)")
+        for l in adb.sh(f"cat {DATA}/keys.log", check=False).splitlines():
+            if "log save" in l or "root copier" in l or "log handed" in l:
+                print("    " + l.strip())
         adb.sh(f"kill {pid}", check=False)
+        adb.sh(f"kill $(cat {DATA}/boot/usb-copier.pid) 2>/dev/null; umount /mnt/media_rw/usb0; "
+               "mount -o remount,rw /; rmdir /mnt/media_rw/usb0; mount -o remount,ro /", check=False)
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:

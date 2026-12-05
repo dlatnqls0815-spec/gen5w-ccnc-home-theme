@@ -15210,12 +15210,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
     });
   }
-  if (qcMemoOpen) {
+  // test149(사용자 요청 "음성 메모는 바로 녹음"): 글자 칸도 순정 앱을 열지 않고 녹음 버튼과 같이 바로 녹음 시작/정지.
+  if (qcMemoOpen && qcMemoRecBtn) {
     qcMemoOpen.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      closeQuickDrawer(true);
-      if (inVehicle) host('voicememo');
-      else navigateTo('memo');
+      qcMemoRecBtn.click();
     });
   }
   document.getElementById('qc-open-btn').addEventListener('click', openQuickDrawer);
