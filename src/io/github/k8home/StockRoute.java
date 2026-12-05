@@ -244,6 +244,23 @@ final class StockRoute {
     private static final String NIGHT_PREFS = "navi_state";
     private int night;
 
+    /**
+     * 첫 화면을 칠하기 전에 쓰는 지금 주야간(1 야간, 0 주간, -1 모름). 화면 스크립트가 동기로 묻는다(test152:
+     * 밤에 켜도 로딩 중 주간 테마가 잠깐 보였다). 구독 중이면 그 값, 아니면 순정 sticky, 없으면 마지막 값.
+     */
+    static int peekNight(Context context) {
+        Context app = context.getApplicationContext();
+        if (instance != null && instance.registered && instance.night >= 0) return instance.night;
+        try {
+            Intent off = app.registerReceiver(null, new IntentFilter(ILLUMINATE_OFF));
+            Intent on = app.registerReceiver(null, new IntentFilter(ILLUMINATE_ON));
+            if (off != null && on == null) return 1;
+            if (on != null && off == null) return 0;
+        } catch (RuntimeException ignored) { }
+        if (instance != null && instance.night >= 0) return instance.night;
+        return app.getSharedPreferences(NIGHT_PREFS, Context.MODE_PRIVATE).getInt("night", -1);
+    }
+
     /** 주야간이 바뀌었으면 기억하고 화면에 알린다. 순정 sticky·내비 방송 중 나중에 온 값이 이긴다(둘은 같은 신호에서 나온다). */
     private void setNight(int next, String source) {
         if (next == night) return;

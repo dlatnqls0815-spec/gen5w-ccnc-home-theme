@@ -282,16 +282,29 @@ final class StockPlaylist {
             UsbMusicClient.ListPage page, String currentTitle) {
         Map<String, TrackMeta> metaMap = queryUsbMetaLookup();
         String normCur = normMatchKey(currentTitle);
-        int matchIdx = page.currentIndex;
+        // test152: 파일(폴더) 목록에서 곡을 고르면 순정 "현재 목록"이 그 폴더 목록 자체가 된다(하위 폴더 섞임).
+        // 재생 목록 탭은 순정처럼 곡만 보여 준다 → 폴더 항목을 빼고 현재 곡 번호도 곡 기준으로 다시 센다.
+        boolean songsOnly = "CURRENT".equals(reqCat);
+        // 순정 파일 목록(addFileListInfo)은 항목의 audioId·albumId 칸에 MediaStore 번호가 아니라 파일 순번을 넣는다.
+        // 그 숫자로 곡 정보를 찾으면 다른 곡의 제목·표지가 붙어, 누르면 "이상한 곡"(실제 그 파일)이 나왔다 → 경로로만 찾는다.
+        boolean fileList = "FILE".equalsIgnoreCase(page.playListType) || "FILE".equals(reqCat);
+        int matchIdx = -1;
         JSONArray arr = new JSONArray();
         int total = page.items.size();
         int cap = Math.min(total, USB_MAX_ITEMS);
+        int dropped = 0;
         for (int i = 0; i < cap; i++) {
             UsbMusicClient.ListItem it = page.items.get(i);
+            if (songsOnly && !it.isSong) {
+                dropped++;
+                continue;
+            }
+            int row = i - dropped;
+            if (i == page.currentIndex) matchIdx = row;
             try {
                 JSONObject o = new JSONObject();
                 o.put("k", it.itemKey);
-                o.put("i", i);
+                o.put("i", row);
                 if (!it.isSong) {
                     o.put("g", true);
                     o.put("t", it.displayName);
@@ -306,19 +319,23 @@ final class StockPlaylist {
                 }
                 String cleanDisp = stripAudioExt(it.displayName);
                 String dispKey = normMatchKey(cleanDisp);
-                TrackMeta meta = metaMap.get("id:" + it.itemKey);
-                if (meta == null && it.audioId > 0) meta = metaMap.get("id:" + it.audioId);
-                if (meta == null) meta = metaMap.get("p:" + it.itemKey);
+                boolean pathKey = it.itemKey.startsWith("/");
+                boolean trustIds = !fileList && !pathKey;
+                TrackMeta meta = pathKey ? metaMap.get("p:" + it.itemKey) : null;
+                if (meta == null && pathKey) meta = metaMap.get("r:" + usbRelPath(it.itemKey));
+                if (meta == null && trustIds) meta = metaMap.get("id:" + it.itemKey);
+                if (meta == null && trustIds && it.audioId > 0) meta = metaMap.get("id:" + it.audioId);
+                if (meta == null && !pathKey) meta = metaMap.get("p:" + it.itemKey);
                 if (meta == null && !dispKey.isEmpty()) meta = metaMap.get("f:" + dispKey);
-                if (meta == null && !dispKey.isEmpty()) meta = metaMap.get("t:" + dispKey);
+                if (meta == null && !fileList && !dispKey.isEmpty()) meta = metaMap.get("t:" + dispKey);
                 String title = (meta != null && !meta.title.isEmpty()) ? meta.title : cleanDisp;
                 String fileBase = (meta != null && !meta.fileBase.isEmpty()) ? meta.fileBase : cleanDisp;
                 String artist = !it.subText.isEmpty() ? it.subText
                     : (meta != null && !meta.artist.isEmpty() ? meta.artist
                     : (meta != null && !meta.folder.isEmpty() ? meta.folder : ""));
                 String album = meta != null ? meta.album : "";
-                int albId = it.albumId > 0 ? it.albumId : (meta != null ? meta.albumId : -1);
-                int audId = it.audioId > 0 ? it.audioId : (meta != null ? meta.audioId : -1);
+                int albId = trustIds && it.albumId > 0 ? it.albumId : (meta != null ? meta.albumId : -1);
+                int audId = trustIds && it.audioId > 0 ? it.audioId : (meta != null ? meta.audioId : -1);
                 String fullPath = meta != null && !meta.fullPath.isEmpty() ? meta.fullPath
                     : (it.itemKey.startsWith("/") ? it.itemKey : "");
                 String thumb = client.registerUsbThumb(albId, audId, fullPath);
@@ -331,11 +348,12 @@ final class StockPlaylist {
                 arr.put(o);
                 if (matchIdx < 0 && !normCur.isEmpty()
                         && (normCur.equals(normMatchKey(title)) || normCur.equals(normMatchKey(fileBase)))) {
-                    matchIdx = i;
+                    matchIdx = row;
                 }
             } catch (JSONException ignored) { }
         }
-        int effectiveTotal = Math.max(page.totalCount, total);
+        int effectiveTotal = Math.max(page.totalCount, total) - dropped;
+        if (songsOnly && dropped > 0) Log.i(TAG, "usb-cat CURRENT: dropped " + dropped + " folder rows (type=" + page.playListType + ")");
         if ("CURRENT".equals(reqCat) && effectiveTotal > 0) {
             client.noteTrackOrder(matchIdx >= 0 ? matchIdx + 1 : 0, effectiveTotal,
                 page.playListType, page.listKey, page.listName);
@@ -425,6 +443,17 @@ final class StockPlaylist {
         }
         return arr.length() > 0 ? buildCategoryJson(cat, drillKey, cat, drillKey, drillKey, matchIdx, arr.length(), arr, "ok") : null;
     }
+
+    /** USB 안쪽 경로(소문자): /storage/usb0/a/b.mp3 · /mnt/media_rw/usb0/a/b.mp3 → "a/b.mp3". 마운트 이름이 달라도 같은 파일로 맞춘다. */
+    static String usbRelPath(String path) {
+        if (path == null || path.isEmpty()) return "";
+        java.util.regex.Matcher m = USB_ROOT.matcher(path);
+        String rel = m.find() ? path.substring(m.end()) : "";
+        return rel.toLowerCase(Locale.ROOT);
+    }
+
+    private static final java.util.regex.Pattern USB_ROOT =
+        java.util.regex.Pattern.compile("^/(?:storage|mnt/media_rw|mnt/usb_storage|mnt)/(?:usb|udisk|sd[a-z])[^/]*/");
 
     private static String buildCategoryJson(String category, String drillKey, String playListType,
             String listKey, String listName, int cur, int total, JSONArray items, String status) {
@@ -766,6 +795,8 @@ final class StockPlaylist {
                 TrackMeta meta = new TrackMeta(audioId, albumId, path, title, fileBase, artist, album, folder, dur);
                 if (audioId > 0) map.put("id:" + audioId, meta);
                 if (!path.isEmpty()) map.put("p:" + path, meta);
+                String rel = usbRelPath(path);
+                if (!rel.isEmpty() && !map.containsKey("r:" + rel)) map.put("r:" + rel, meta);
                 String fKey = normMatchKey(fileBase);
                 if (!fKey.isEmpty() && !map.containsKey("f:" + fKey)) map.put("f:" + fKey, meta);
                 String tKey = normMatchKey(title);

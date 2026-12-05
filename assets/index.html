@@ -5400,7 +5400,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var qcDraft = null;
   var qcState = {
     quickWrite: true, soundWrite: true,
-    brightAvailable: true, brightAuto: true, brightLevel: 50, brightMin: 10, brightDay: true,
+    brightAvailable: true, brightAuto: true, brightLevel: 50, brightMin: 10, brightDay: null,
     audioAvailable: true,
     naviVoice: 16, naviVoiceMin: 0, naviVoiceMax: 45, naviAppMuted: false, naviVoiceMuted: false,
     naviEffect: 14, naviEffectMin: 0, naviEffectMax: 45, naviEffectMuted: false,
@@ -6039,6 +6039,13 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   restoreDisplay();
+  // test152: 밤에 켜면 로딩 중 주간 테마가 잠깐 보였다(주야간 신호 오기 전 기본이 주간). 첫 칠 전에 자바에 지금 값을 묻는다.
+  (function seedDayNight() {
+    if (!inVehicle || !window.K8Host || typeof window.K8Host.dayNight !== 'function') return;
+    var dn = '';
+    try { dn = String(window.K8Host.dayNight() || ''); } catch (e) { dn = ''; }
+    if ((dn === 'day' || dn === 'night') && !shell.getAttribute('data-daynight')) shell.setAttribute('data-daynight', dn);
+  })();
   syncThemeTone(false);
   if (state.bgMode === 'frame' && !hasSeasonTheme()) requestStockFrame(false);
   applyMockStockValues();
@@ -14089,7 +14096,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       var status = parseHostJson(navi, {});
       // 순정 내비 주야간 → 하단바 색(1 야간, 0 주간, 그 밖은 예전처럼 어둡게)
       var dn = status.night === 0 ? 'day' : status.night === 1 ? 'night' : '';
-      if ((shell.getAttribute('data-daynight') || '') !== dn) {
+      // 모름(-1)이 와도 이미 아는 값(첫 화면에 자바에서 받은 값 등)은 지우지 않는다(test152).
+      if (dn && (shell.getAttribute('data-daynight') || '') !== dn) {
         if (dn) shell.setAttribute('data-daynight', dn); else shell.removeAttribute('data-daynight');
         syncThemeTone(true);
       }

@@ -114,7 +114,8 @@ final class StockQuickControl {
     private volatile boolean brightAuto = true;
     private volatile int brightLevel = 50;
     private volatile int brightMin = 10;
-    private volatile boolean brightDay = true;
+    // 1 주간, 0 야간, -1 모름(test152: 읽기 전엔 보내지 않는다. 예전엔 기본 주간이라 밤에 켜면 주간 테마가 잠깐 보였다).
+    private volatile int brightDay = -1;
     private volatile boolean brightLocalWritten;
     private volatile boolean brightSeeded;
     private volatile long lastBrightWriteAt;
@@ -227,7 +228,7 @@ final class StockQuickControl {
             out.put("brightAuto", brightAuto);
             out.put("brightLevel", brightLevel);
             out.put("brightMin", brightMin);
-            out.put("brightDay", brightDay);
+            if (brightDay >= 0) out.put("brightDay", brightDay == 1);
             out.put("audioAvailable", audioAvailable);
             out.put("naviVoice", naviVoice);
             out.put("naviVoiceMin", naviVoiceMin);
@@ -806,7 +807,7 @@ final class StockQuickControl {
         if (newSensor) {
             // 실차 12-03 로그: getIlluminateStatus true = 주간(2way 주야간 1), false = 야간. 예전엔 반대로 읽었다(2026-12-05).
             boolean night = !invokeBool(vm, "getIlluminateStatus", true);
-            brightDay = !night;
+            brightDay = night ? 0 : 1;
             return night ? 1 : 10;
         }
         int rawMin = invokeInt(vm, "getMinManualBrightLevel", -1);
@@ -814,7 +815,7 @@ final class StockQuickControl {
             lastLoggedBrightMinRaw = rawMin;
             Log.i(TAG, "VideoSetupManager.getMinManualBrightLevel raw=" + rawMin);
         }
-        brightDay = true;
+        brightDay = -1;   // 옛 센서는 주야간을 모른다(내비 주야간 신호를 따른다)
         if (rawMin >= 10 && rawMin <= 500) {
             return Math.max(1, Math.min(50, Math.round(rawMin / 10f)));
         }

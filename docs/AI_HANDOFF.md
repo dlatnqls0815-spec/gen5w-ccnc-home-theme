@@ -1,5 +1,24 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test153: USB 재생목록 곡만·파일 곡 정보 경로로·USB 팝업 홈 0쪽 방송·야간 첫 화면 (2026-12-06, test152 위)
+- 사용자 실차 결과(test149, USB 진단 로그 `private/usblog/K8-ccNC-log-20261206-041239.txt` — 2분 분량이라 음악 목록 동작은 안 찍힘, 코드·순정 smali 로 원인 확인.
+  제미나이(antigravity-3)가 분석하다 한도로 멈춘 것 이어받음, 순정 USB 음악 smali 는 `~/.agy-home-3/.gemini/antigravity-cli/brain/875a623b-…/scratch/usbmusic_smali`).
+- **파일 → 재생목록이 파일 화면처럼 뜸**: USB 최상위(곡+폴더 섞임)나 폴더에서 곡을 고르면(updateMain=true) 순정 "현재 목록"(tx 115)이 그 폴더 목록 자체가 됨
+  → `StockPlaylist.formatUsbCategoryPage` 가 CURRENT 에선 폴더 항목(isSong=false)을 빼고 현재 곡 번호·총수를 곡 기준으로 다시 셈(로그 `usb-cat CURRENT: dropped N folder rows`).
+- **파일에서 곡 고르면 이상한 곡**: 순정 `list/f.a(k/a,I)`(addFileListInfo)가 파일 항목 `aq(순번)`·`ar(순번)` — audioId·albumId 칸에 MediaStore 번호가 아니라 **파일 순번**.
+  테마가 그 숫자로 `id:` 메타를 찾아 다른 곡 제목·표지를 붙였고, 누르면 실제 그 파일(다른 곡)이 재생됨. → 키가 경로(`/…`)거나 FILE 목록이면 id 를 안 믿고
+  경로(`p:`) → USB 안쪽 경로(`r:`, `/storage/usb0`·`/mnt/media_rw/usb0` 차이 무시) → 파일명(`f:`) 순으로 찾음. 표지도 메타 id 또는 경로로만.
+- **곡 고른 뒤 팝업이 잠깐 남음**: 순정 USB 서비스는 홈 0쪽 방송(PAGE_CHANGED page 0)을 받아야 자기 OSD 를 지움(로그 `Clearing OSD receving luncher page 0 without AV widget`).
+  → `MediaKeys.sendUsbOsdCancel`(USB 앱 `com.daudio.av.app.usbmusic` 에만 직접), 취소 창 동안 0.04/0.15초 간격, onOsdShow 경로에도. `StockTransport.playUsbTrack` 은 재생 요청 **전에** 취소 창을 엶.
+- **야간인데 로딩 중 주간 테마 잠깐**: 화면 `qcState.brightDay` 기본 true(자바도 읽기 전 true) → 내비 주야간 신호 오기 전 첫 칠이 주간.
+  → 기본 null/-1(모르면 안 보냄), 새 `K8Host.dayNight()`(`StockRoute.peekNight`: 구독 값 → 순정 sticky ILLUMINATE → 마지막 저장값)를 첫 `syncThemeTone` 전에 동기로 읽어 `data-daynight` 채움.
+  routeChanged 가 모름(-1)을 보내도 아는 값은 지우지 않음.
+- 시험: 에뮬레이터 citypop·자동, 저장 night=1 → 첫 화면 `tone=night`, night=0 → `day`(`private/emu/test152/night_check.cjs`). c30 0곳, bar_guard 36개 같음.
+  USB zip `K8-ccNC-Home-NEMESIS-0.5.0-test153-USB.zip` sha256 `b04ebb491846d6cc27365e6072b6ce513dd30a4aec0cae37ec693972f1e43c29`.
+- 번호: 같은 시각 다른 에이전트가 test152(미디어 카드 버튼 → 미디어 허브)를 커밋해 이건 test153.
+- 차에서 볼 것: USB 파일 → 폴더 곡 고르기 → 맞는 곡이 나오는지, 재생목록 탭에 곡만 나오는지, 팝업 안 남는지, 밤에 시동 걸 때 주간 테마 안 비치는지.
+  `logcat -s K8StockPlaylist K8Transport K8MediaKeys` (`usb-cat CURRENT`, `selectUsb direct`).
+
 ## 0.5.0-test152: 홈 미디어 카드 미디어 버튼 → 테마 ccNC 미디어 허브 (2026-12-06, test151 위)
 - 요청(실차 사진: 홈 미디어 카드 "아로하 / 조정석" ⏸ · 미디어 버튼): 메인 화면 미디어를 누르면 순정 5W 미디어가 아니라 ccNC 테마 미디어로.
 - 원인: `#home-source-btn` 이 차에서 `host('media')` → `HomeActivity.openDefaultShortcut("media")` → `StockApps.MEDIA`(순정 5W 미디어).

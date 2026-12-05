@@ -1563,6 +1563,12 @@ public class HomeActivity extends Activity {
             });
         }
 
+        /** 첫 화면용 지금 주야간: "night" / "day" / ""(모름). 로딩 중 주간 테마가 잠깐 보이지 않게 동기로 묻는다. */
+        @JavascriptInterface public String dayNight() {
+            int n = StockRoute.peekNight(HomeActivity.this);
+            return n == 1 ? "night" : n == 0 ? "day" : "";
+        }
+
         /** ccNC 미디어 허브(첫 화면)용 실시간 소스 가용 여부·현재 모드 JSON. */
         @JavascriptInterface public String mediaHubStatus() {
             return StockRadio.mediaHubStatusJson(HomeActivity.this);
