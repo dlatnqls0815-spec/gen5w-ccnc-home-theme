@@ -1114,6 +1114,26 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   -webkit-animation: k8-qc-in .18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation: k8-qc-in .18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
+/* test141: 위로 밀어 닫을 때 뚝 사라지던 것 → 여는 것의 거꾸로(위로 올라가며 흐려짐) 뒤에 숨긴다(closeQuickDrawer). */
+.qc-drawer.qc-closing { pointer-events: none; }
+.qc-drawer.qc-closing:not([hidden]) {
+  -webkit-animation: k8-qc-fade-out .2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: k8-qc-fade-out .2s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.qc-drawer.qc-closing:not([hidden]) > * {
+  -webkit-animation: k8-qc-out .2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: k8-qc-out .2s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@-webkit-keyframes k8-qc-fade-out { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes k8-qc-fade-out { 0% { opacity: 1; } 100% { opacity: 0; } }
+@-webkit-keyframes k8-qc-out {
+  0%   { -webkit-transform: translate3d(0, 0, 0); }
+  100% { -webkit-transform: translate3d(0, -28px, 0); }
+}
+@keyframes k8-qc-out {
+  0%   { -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+  100% { -webkit-transform: translate3d(0, -28px, 0); transform: translate3d(0, -28px, 0); }
+}
 @-webkit-keyframes k8-qc-in {
   0%   { opacity: .01; -webkit-transform: translate3d(0, -18px, 0); }
   100% { opacity: 1;   -webkit-transform: translate3d(0, 0, 0); }
@@ -12731,9 +12751,21 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (shell.scrollLeft) shell.scrollLeft = 0;
     });
   }
+  var qcCloseTimer = 0;
+  function stopQuickDrawerClosing() {
+    if (qcCloseTimer) { window.clearTimeout(qcCloseTimer); qcCloseTimer = 0; }
+    qcDrawer.classList.remove('qc-closing');
+  }
   function openQuickDrawer() {
     if (shell) { shell.scrollTop = 0; shell.scrollLeft = 0; }
     if (qcDraft) closeQuickEditor();
+    var wasClosing = !!qcCloseTimer;
+    stopQuickDrawerClosing();
+    if (wasClosing) {
+      // 닫히는 중에 다시 열면 여는 애니메이션이 다시 돌도록 한 번 숨겼다 보인다.
+      qcDrawer.hidden = true;
+      void qcDrawer.offsetHeight;
+    }
     qcDrawer.hidden = false;
     renderQuickControlState();
     syncNativeMapSlot();
@@ -12741,8 +12773,27 @@ button.detail-settings-row.switch-row .stock-row-note {
       try { window.K8Host.refreshQuickControl(); } catch (ignoredQcRefresh) {}
     }
   }
-  function closeQuickDrawer() {
+  /** instant: 화면 전환 등에서 애니메이션 없이 바로 숨긴다. 기본은 위로 올라가며 흐려진 뒤 숨김(test141). */
+  function closeQuickDrawer(instant) {
     for (var di = 0; di < qcCancelDrags.length; di++) qcCancelDrags[di]();
+    if (qcDrawer.hidden) {
+      stopQuickDrawerClosing();
+      return;
+    }
+    if (qcCloseTimer && instant !== true) return;   // 이미 닫히는 중
+    if (instant === true) {
+      stopQuickDrawerClosing();
+      finishQuickDrawerClose();
+      return;
+    }
+    qcDrawer.classList.add('qc-closing');
+    qcCloseTimer = window.setTimeout(function () {
+      qcCloseTimer = 0;
+      qcDrawer.classList.remove('qc-closing');
+      finishQuickDrawerClose();
+    }, 210);
+  }
+  function finishQuickDrawerClose() {
     if (qcDraft) closeQuickEditor();
     qcDrawer.hidden = true;
     if (shell) { shell.scrollTop = 0; shell.scrollLeft = 0; }
@@ -12958,7 +13009,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   if (qcMemoOpen) {
     qcMemoOpen.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      closeQuickDrawer();
+      closeQuickDrawer(true);
       if (inVehicle) host('voicememo');
       else navigateTo('memo');
     });
@@ -12977,7 +13028,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     btn.addEventListener('click', function () {
       var act = btn.getAttribute('data-qc');
       if (act === 'displayOff') {
-        closeQuickDrawer();
+        closeQuickDrawer(true);
         if (inVehicle) host('qc-display-off');
         else navigateTo('standby');
       } else if (act === 'splitScreen') {
@@ -14100,7 +14151,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (opts && opts.qcOpen) {
       openQuickDrawer();
     } else {
-      closeQuickDrawer();
+      closeQuickDrawer(true);
     }
   };
 

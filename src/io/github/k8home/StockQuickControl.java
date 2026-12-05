@@ -854,7 +854,7 @@ final class StockQuickControl {
     private Object getAudioManager() {
         Object mgr = cachedAudioMgr;
         if (mgr == null) {
-            mgr = newManager("com.hkmc.audio.MicomAudioManager");
+            mgr = newManager("com.hkmc.media.MicomAudioManager");
             if (mgr != null) cachedAudioMgr = mgr;
         }
         return mgr;

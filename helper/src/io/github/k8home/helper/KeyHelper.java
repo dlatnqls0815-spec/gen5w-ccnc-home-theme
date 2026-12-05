@@ -271,7 +271,10 @@ public final class KeyHelper {
             }
             sendBackKey();
         } else if (code == AA || code == CARPLAY) {
-            startActivity(code == AA ? AA_COMPONENT : CARPLAY_COMPONENT);
+            if (code == AA) startActivity(AA_COMPONENT);
+            // test141: 순정 런처(Launcher_WP3)는 DipoActivity 를 CarPlayMode=2·EXTRA_TAB_VALUE=-1 을 실어 연다.
+            // 값 없이 열면 CarPlay 화면이 안 뜬다는 제보(AA 는 값 없이도 됨) → 순정과 같은 값을 넘긴다.
+            else startActivity(CARPLAY_COMPONENT, "--ei", "CarPlayMode", "2", "--ei", "EXTRA_TAB_VALUE", "-1");
         } else if (code > PICK_TAP && code <= PICK_TAP + PICK_LABELS.length) {
             int index = code - PICK_TAP - 1;
             if (!NAVI_PACKAGE.equals(foregroundPackage())) {
@@ -2179,8 +2182,11 @@ public final class KeyHelper {
     }
 
     /** am start as the system uid (allowed for these non-exported system activities). */
-    static void startActivity(String component) throws Exception {
-        Process p = new ProcessBuilder("am", "start", "-n", component).redirectErrorStream(true).start();
+    static void startActivity(String component, String... extras) throws Exception {
+        java.util.List<String> cmd = new java.util.ArrayList<String>();
+        cmd.add("am"); cmd.add("start"); cmd.add("-n"); cmd.add(component);
+        for (String e : extras) cmd.add(e);
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         // am start 는 화면을 못 열어도 0 으로 끝날 때가 있어 출력도 남긴다(CarPlay 실행 확인용).
         StringBuilder said = new StringBuilder();
         InputStream in = p.getInputStream();
@@ -2189,7 +2195,8 @@ public final class KeyHelper {
         in.close();
         int code = p.waitFor();
         closeProcess(p);
-        log("start " + component + " -> " + code + " " + said.toString().replace('\n', ' ').trim());
+        log("start " + component + (extras.length > 0 ? " " + java.util.Arrays.toString(extras) : "")
+            + " -> " + code + " " + said.toString().replace('\n', ' ').trim());
     }
 
     static String readLine(InputStream in) throws IOException {

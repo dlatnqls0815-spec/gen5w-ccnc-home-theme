@@ -1,5 +1,25 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test141: CarPlay 카드 열기 값 · 퀵 컨트롤 내비 음량 5W 연결 · 퀵 컨트롤 닫기 애니메이션 (2026-12-05, 미설치, test140 위)
+- 제보: Android Auto 는 카드로 바로 열리는데 Apple CarPlay 는 안 됨.
+- 근거(`private/oem/launcher/Launcher_WP3.dump.txt`, UTF-16): 순정 런처는 `com.daudio.app.dipo/.ui.DipoActivity` 를 열 때 `CarPlayMode=2`(int)·`EXTRA_TAB_VALUE=-1`(int)을 넣는다
+  (전화 버튼 `PHONE_CALL_CARPLAY` 도 `CarPlayMode=2` + NEW_TASK|SINGLE_TOP|CLEAR_TOP). 우리 도우미는 `am start -n` 만 해 값이 없었다.
+- 도우미 `KeyHelper`: `carplay` → `am start -n …DipoActivity --ei CarPlayMode 2 --ei EXTRA_TAB_VALUE -1`. `startActivity(component, extras...)`, keys.log 에 넘긴 값도 남김. `aa` 는 그대로.
+- `HomeActivity.openProjectionScreen`: `K8Home` 로그 `projection open <aa|carplay> package=… last=… helper=…`, 1.5초 뒤 `screen stayed` / `back on theme -> stock connection settings`.
+- **퀵 컨트롤 내비 음량이 5W 와 안 이어지고 순정 사운드 첫 화면(Meridian)으로 넘어감**(사용자 제보): `StockQuickControl.getAudioManager()` 가
+  없는 클래스 `com.hkmc.audio.MicomAudioManager` 를 찾고 있었다(실제는 `com.hkmc.media.MicomAudioManager`, `StockSound`·`HeadUnitInfo`·`automotive.dump` 확인).
+  → 늘 null → `notifyFallback("sound", "MicomAudioManager 없음")` → `StockApps.SOUND`(사운드 설정 첫 탭 = Meridian). test124 부터의 버그. 같은 이유로 **후석 취침 모드 확인값·내비 음량 읽기도 안 됐음**.
+  이름만 고침. 쓰는 함수·값은 순정과 대조함: `setVolume(III)Z`(= 순정 `setNaviVolume` 이 `setVolume(3, vol, flag)`), 스트림 NAVI 3·NAVI_SOUNDEFFECT 69, 그룹 6·64,
+  `getVolumeGroupInfoMember` 의 `VOLUME_MIN_LEVEL` 6·`VOLUME_MAX_LEVEL` 7, `getRearSleepMode()I`.
+- **퀵 컨트롤(상단바) 위로 밀어 닫을 때 뚝 끊김**: 열 때만 애니메이션(k8-qc-in)이 있었음. `closeQuickDrawer()` 가 `.qc-closing`(서랍 흐려짐 + 내용 28px 위로, 0.2초) 뒤 숨김.
+  닫는 중 다시 열기·중복 닫기 처리. 화면 끄기·음성 메모 열기·`__ccncShow` 는 `closeQuickDrawer(true)` 로 바로 숨김. 페이지 이동 때 `hidden=true` 직접 넣는 곳은 그대로.
+  Edge 시험: 닫기 80ms 뒤 보임+closing(투명도 .76) → 330ms 뒤 숨김, 닫는 중 다시 열기 정상, 페이지 오류 없음.
+- 검증: `build.py`(versionCode 202) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB zip sha256 `48455c5d174e87f3556d5352d651ff7af3c4b107ffdd2c3d62ada18bd90b9d83`.
+  묶음 안 `k8-home.apk` dex·`bin/k8home-keys.dex` 에 새 문자열 확인. 에뮬레이터엔 순정 CarPlay 앱이 없어 실행 시험 불가.
+- 차에서 볼 것(추가): 퀵 컨트롤 내비 안내 음성·효과음 막대 → 순정 설정 › 사운드 › 안내음 › 안내 음량 숫자가 같이 바뀌는지, Meridian 화면으로 안 넘어가는지. 후석 취침 켜고 끄기. 위로 밀어 닫을 때 부드러운지.
+- 차에서 볼 것(아이폰 CarPlay 연결 → 홈 카드 누름 → 설정의 진단 로그 USB 저장): ① 카드 이름이 'Apple CarPlay' 로 바뀌는지(`projection` 섹션 package/last 가 `com.daudio.app.dipo`, `K8HomePopup projection status`)
+  ② CarPlay 화면이 뜨는지(`projection open carplay … screen stayed`, keys.log `start …DipoActivity [--ei, CarPlayMode, …] -> 0`). 이름이 안 바뀌면 연결 방송 쪽 문제(값 문제 아님).
+
 ## 배포: 0.5.0-test140 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-05 09:31)
 - 커밋 `7cd33e3`(test138~140) + `a3f5800`(README·downloads test140) → `main` 병합 `b36e91f` 푸시(브랜치 `minimax/ccnc-settings` 도 푸시).
 - Release `v0.5.0-test140` "✅ 배포용", Latest: NEMESIS USB zip(sha256 `6e802bbd…d362a68`)·`k8home.install-0.5.0-test140.zip`(스토어용)·`k8home-0.5.0-test140.apk`. 알려진 문제(목록 곡 탭 엉뚱한 곡) 적어 둠.
