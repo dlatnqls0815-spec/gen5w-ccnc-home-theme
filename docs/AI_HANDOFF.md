@@ -9,6 +9,9 @@
   2초마다 보고 `/proc/mounts` 첫 USB(`/mnt/media_rw/usbN`→`/storage/usbN`)로 복사·fsync → `.result`. root 가 남지 않음.
   pid 는 `$data/boot/usb-copier.pid`, 살아 있는지는 `/proc/<pid>/cmdline` 의 UsbCopier 로(다른 uid 라 `kill -0` 은 CAP_KILL 필요). 예전 셸 루프는 kill, `usb-out` rmdir.
   `HelperLaunch` 로그가 `KeyHelper started as root: now uid 1000 gid 1007 (log)` / `UsbCopier … gid 1023 (media_rw)` 로 바뀜.
+- 실차 설치 04:38(무선 ADB `car_visit.ps1`, test150 → test151 성공, 도우미 소켓 정상). 확인: `UsbCopier` uid 1000·**gid 1023** 로 돎, 예전 root 셸 루프 없음·`usb-out` 지움.
+  차 `/mnt/media_rw` 는 `drwxrwx--- media_rw media_rw`(0770, 그룹 허용) — 에뮬레이터는 0700 이라 에뮬레이터에선 끝까지 시험 불가(차와 다름).
+  USB 는 FUSE `/storage/usb0`(로그 `volume mkdirs /storage/usb0/Android/data/...`). 차에 USB 가 없어 저장 자체는 아직 미확인.
 - 차에서 볼 것: 시동 껐다 켠 뒤 USB 꽂고 진단 로그 저장 → "USB(usb0)…" 토스트, keys.log 에 `usb copier ready: uid=1000 gid=1023`·`usb copier: … -> /mnt/media_rw/usb0/…`.
 
 ## 0.5.0-test150: 테마 주간 + 차(내비) 야간이면 홈 지도 밝게 (2026-12-06, 미설치, test149 위)
