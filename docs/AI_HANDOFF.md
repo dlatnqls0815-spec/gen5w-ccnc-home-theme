@@ -1,5 +1,21 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test146: 4개 테마 전체 카드 주간(Day) 풀버전 (84종 주간 일러스트 + 홈 미디어/지도 주간화 + 주간 진한 잉크 아이콘) (2026-12-06, 미설치, test145 위)
+- 요청: 주간(Day) 모드에서 대기 화면·배경·UI뿐 아니라 **홈 2번 미디어 카드·전체 메뉴 앱 타일 9종(홈 3번 포함)·미디어 허브 12종**까지 4개 테마 모두 완전한 낮 버전으로 자동 전환.
+- **에셋**(총 84종, `tools/theme_art.py --cards-only` 가공, non-progressive JPEG):
+  - `assets/xmas/day/` (21종: 화이트 크리스마스 겨울 아침 타일 9 + 허브 12)
+  - `assets/capybara/day/` (21종: 햇살 크림 2D 카피바라 타일 9 + 허브 12)
+  - `assets/cheesecat/day/` (21종: 오후 파스텔 라벤더-피치 2D 치즈냥이 타일 9 + 허브 12)
+  - `assets/citypop/day/` (21종: 80년대 맑은 해안 시티팝 타일 9 + 허브 12)
+- **코드**(`assets/index.html`, `tools/theme_art.py`, `build.py`, `AndroidManifest.xml`, `tools/build_nemesis.py`):
+  - `getXmasTileImg`·`hubXmasLayer`: `isThemeDay()`일 때 `day/tile-*.jpg`·`day/hub-*.jpg` 자동 로드, 야간은 기존 경로 유지(`syncThemeTone` 전환 시 이미지 캐시 해제 + 미디어 허브 즉시 재렌더).
+  - 주간 좌상단 아이콘 시인성: `drawChristmasTopLeftIcon`(흰 후광 + `#1b2432` 진한 잉크), `hubCardArt`(주간 `#1b2432` 치환 + 밝은 안개 비네팅), `cc-hub-np`(주간 `day/hub-np.jpg` + 밝은 베일 + 진한 글자/버튼).
+  - 홈 2번 `drawMediaCardCanvas` & `drawMapCanvas`: 주간 전용 밝은 파스텔 그라데이션·테마별 주간 기본 엠블럼(눈송이 / 유자 / 햇살 링 / 시안-로즈 LP)·밝은 지도 톤 추가.
+  - `build.py`: 4개 테마 `day/` 84종 APK 패키징 추가. `AndroidManifest.xml`(versionCode 207)·`tools/build_nemesis.py` `0.5.0-test146` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test146-USB.zip` sha256 `3b2a576c4765864aedb0221ec89273e4261720a17a4f6cfb66421595f2503fa0`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test146/`): 4개 테마 주간 홈·전체 메뉴·미디어 허브 12화면 + 시티팝 야간 회귀 1화면 모두 정상 렌더, 좌상단 진한 잉크 아이콘·1px 사선·밝은 홈 미디어 엠블럼 확인, 페이지 오류 0건.
+
 ## 0.5.0-test145: 신규 테마 2종(치즈냥이 2D·시티팝 드라이브) + 4종 주/야간 자동 전환(방식 C) + 상단 날짜·별·하단 사선 1px 정밀 보정 (2026-12-06, 미설치, test144 위)
 - 요청: ① 저작권 없는 오리지널 신규 테마 2종(**치즈냥이 2D**, **시티팝 드라이브**) 풀세트 추가. ② 상단 중앙 4각 별(`drawSparkle4`)은 크리스마스에만 유지하고 나머지 3종에서 제거. ③ 차량 조도 센서(`data-daynight` / `qcState.brightDay`) 연동 **주/야간 자동 전환**(방식 C: 4개 테마 UI·배경·하단바·미리보기 + 주간 전용 대기 화면 4장). ④ 상단 날짜 세로 정렬 보정 + 하단 우측 사선(chamfer) 굵기/끊김 원인 파악·수정.
 - **공용 에셋 도구**(`tools/theme_art.py` [NEW]): 야간(`--vignette`)·주간(`--standby-only --day-sky` 대칭 색거리 하늘 투명화) 겸용 가공 도구.

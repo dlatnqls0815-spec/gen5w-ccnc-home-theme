@@ -112,6 +112,7 @@ def main():
     ap.add_argument("--top-pad", type=int, default=44)
     ap.add_argument("--fade-left", type=float, default=0.30)
     ap.add_argument("--standby-only", action="store_true")
+    ap.add_argument("--cards-only", action="store_true")
     ap.add_argument("--day-sky", action="store_true")
     args = ap.parse_args()
 
@@ -130,12 +131,13 @@ def main():
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    standby_files = list(src_root.rglob("standby.png"))
-    if standby_files:
-        build_standby_webp(standby_files[0], out_dir / "standby-art.webp", vignette_rgb, args.top_pad, args.fade_left, day_sky=args.day_sky)
-    else:
-        print("MISSING: standby.png")
-        raise SystemExit(1)
+    if not args.cards_only:
+        standby_files = list(src_root.rglob("standby.png"))
+        if standby_files:
+            build_standby_webp(standby_files[0], out_dir / "standby-art.webp", vignette_rgb, args.top_pad, args.fade_left, day_sky=args.day_sky)
+        else:
+            print("MISSING: standby.png")
+            raise SystemExit(1)
 
     missing = []
     for i in range(9):

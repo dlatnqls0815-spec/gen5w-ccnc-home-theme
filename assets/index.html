@@ -4218,6 +4218,49 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell.in-detail:not(.in-navi)[data-season="citypop"][data-theme-tone="day"] .bottom-bar:not(.no-center) .bb-tab-btn[data-msrc][aria-selected="true"] .ico-cut { stroke: #b53f78; }
 .shell.in-detail:not(.in-navi)[data-season="citypop"][data-theme-tone="day"] .bottom-bar:not(.no-center) .bb-tab-btn[aria-selected="true"] .ico-cut-fill,
 .shell.in-detail:not(.in-navi)[data-season="citypop"][data-theme-tone="day"] .bottom-bar:not(.no-center) .bb-tab-btn[data-msrc][aria-selected="true"] .ico-cut-fill { fill: #b53f78; }
+
+/* 0.5.0-test146: 미디어 허브 주간 좌측 재생 중 카드(cc-hub-np) 낮 전용 일러스트 + 밝은 베일 + 진한 잉크 글자 */
+.shell[data-theme-tone="day"] .cc-hub-np-title { color: #182130; }
+.shell[data-theme-tone="day"] .cc-hub-np-sub { color: #4a586e; }
+.shell[data-theme-tone="day"] .cc-hub-np-state { background: rgba(24, 34, 52, 0.10); color: #1b2432; }
+.shell[data-theme-tone="day"] .ccnc-canvas .cc-hub-np-ctrl { background: rgba(255, 255, 255, 0.72); color: #1b2432; border: 1px solid rgba(24, 34, 52, 0.14); }
+.shell[data-theme-tone="day"] .ccnc-canvas .cc-hub-np-ctrl:active { background: rgba(24, 34, 52, 0.14); }
+.shell[data-season="christmas"][data-theme-tone="day"] .ccnc-canvas .cc-hub-np {
+  background-color: #e6f0fa;
+  background-image: -webkit-linear-gradient(top, rgba(238, 246, 255, 0.42), rgba(232, 243, 254, 0.68)), url(xmas/day/hub-np.jpg);
+  background-image: linear-gradient(to bottom, rgba(238, 246, 255, 0.42), rgba(232, 243, 254, 0.68)), url(xmas/day/hub-np.jpg);
+}
+.shell[data-season="christmas"][data-theme-tone="day"] .cc-hub-np-src,
+.shell[data-season="christmas"][data-theme-tone="day"] .cc-hub-np-open { color: #8c6928; }
+.shell[data-season="christmas"][data-theme-tone="day"] .cc-hub-np-tri { border-top-color: #8c6928; }
+.shell[data-season="christmas"][data-theme-tone="day"] .cc-hub-np-badge .eq-bars i { background: #8c6928 !important; }
+.shell[data-season="capybara"][data-theme-tone="day"] .ccnc-canvas .cc-hub-np {
+  background-color: #f7efe2;
+  background-image: -webkit-linear-gradient(top, rgba(250, 243, 232, 0.42), rgba(246, 236, 220, 0.68)), url(capybara/day/hub-np.jpg);
+  background-image: linear-gradient(to bottom, rgba(250, 243, 232, 0.42), rgba(246, 236, 220, 0.68)), url(capybara/day/hub-np.jpg);
+}
+.shell[data-season="capybara"][data-theme-tone="day"] .cc-hub-np-src,
+.shell[data-season="capybara"][data-theme-tone="day"] .cc-hub-np-open { color: #a6691e; }
+.shell[data-season="capybara"][data-theme-tone="day"] .cc-hub-np-tri { border-top-color: #a6691e; }
+.shell[data-season="capybara"][data-theme-tone="day"] .cc-hub-np-badge .eq-bars i { background: #a6691e !important; }
+.shell[data-season="cheesecat"][data-theme-tone="day"] .ccnc-canvas .cc-hub-np {
+  background-color: #f5f0fb;
+  background-image: -webkit-linear-gradient(top, rgba(247, 242, 252, 0.42), rgba(242, 234, 250, 0.68)), url(cheesecat/day/hub-np.jpg);
+  background-image: linear-gradient(to bottom, rgba(247, 242, 252, 0.42), rgba(242, 234, 250, 0.68)), url(cheesecat/day/hub-np.jpg);
+}
+.shell[data-season="cheesecat"][data-theme-tone="day"] .cc-hub-np-src,
+.shell[data-season="cheesecat"][data-theme-tone="day"] .cc-hub-np-open { color: #9c6e1e; }
+.shell[data-season="cheesecat"][data-theme-tone="day"] .cc-hub-np-tri { border-top-color: #9c6e1e; }
+.shell[data-season="cheesecat"][data-theme-tone="day"] .cc-hub-np-badge .eq-bars i { background: #9c6e1e !important; }
+.shell[data-season="citypop"][data-theme-tone="day"] .ccnc-canvas .cc-hub-np {
+  background-color: #e2f2fc;
+  background-image: -webkit-linear-gradient(top, rgba(234, 246, 254, 0.42), rgba(226, 242, 252, 0.68)), url(citypop/day/hub-np.jpg);
+  background-image: linear-gradient(to bottom, rgba(234, 246, 254, 0.42), rgba(226, 242, 252, 0.68)), url(citypop/day/hub-np.jpg);
+}
+.shell[data-season="citypop"][data-theme-tone="day"] .cc-hub-np-src,
+.shell[data-season="citypop"][data-theme-tone="day"] .cc-hub-np-open { color: #187286; }
+.shell[data-season="citypop"][data-theme-tone="day"] .cc-hub-np-tri { border-top-color: #187286; }
+.shell[data-season="citypop"][data-theme-tone="day"] .cc-hub-np-badge .eq-bars i { background: #b53f78 !important; }
 </style>
 </head>
 <body>
@@ -5115,6 +5158,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (redraw && cur !== want) {
       lastMediaCardKey = '';
       lastPhoneCardKey = '';
+      releaseXmasTileImages();
       drawWallpaper();
       invalidateAppsCache();
       if (state.page === 'home') {
@@ -5126,6 +5170,8 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (curApps) paintAppTiles(curApps);
       } else if (state.page === 'screenlayout') {
         renderScreenLayoutStage();
+      } else if (state.page === 'mediahub') {
+        renderCcncScreen();
       }
     }
   }
@@ -6142,14 +6188,19 @@ button.detail-settings-row.switch-row .stock-row-note {
     var ctx = info.ctx, w = info.w, h = info.h;
 
     var xmas = hasSeasonTheme() && !isDetail;
+    var dayM = xmas && isThemeDay();
     var st = state.seasonTheme;
     var capy = st === 'capybara' && !isDetail;
     var ccat = st === 'cheesecat' && !isDetail;
     var cpop = st === 'citypop' && !isDetail;
-    ctx.fillStyle = capy ? '#17110d' : (ccat ? '#120e22' : (cpop ? '#0b0a1c' : (xmas ? '#0c1526' : '#0d131c')));
+    ctx.fillStyle = dayM
+      ? (capy ? '#f5ede0' : (ccat ? '#f1ebf8' : (cpop ? '#e6f3fb' : '#eaf2fa')))
+      : (capy ? '#17110d' : (ccat ? '#120e22' : (cpop ? '#0b0a1c' : (xmas ? '#0c1526' : '#0d131c'))));
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = capy ? '#241b15' : (ccat ? '#1d1734' : (cpop ? '#151230' : (xmas ? '#142138' : '#161f2c')));
+    ctx.fillStyle = dayM
+      ? (capy ? '#e8dcc8' : (ccat ? '#e3daf0' : (cpop ? '#cfe6f5' : '#d5e2ef')))
+      : (capy ? '#241b15' : (ccat ? '#1d1734' : (cpop ? '#151230' : (xmas ? '#142138' : '#161f2c'))));
     var blocks = [
       [0.06, 0.08, 0.25, 0.34], [0.36, 0.06, 0.28, 0.26], [0.70, 0.10, 0.24, 0.32],
       [0.08, 0.52, 0.26, 0.38], [0.58, 0.50, 0.32, 0.38]
@@ -6175,7 +6226,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#243244';
+    ctx.strokeStyle = dayM ? '#ffffff' : '#243244';
     ctx.lineWidth = isDetail ? 18 : 13;
     ctx.beginPath();
     ctx.moveTo(0, h * 0.32); ctx.lineTo(w, h * 0.72);
@@ -6195,7 +6246,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         ctx.stroke();
         ctx.restore();
       }
-      ctx.strokeStyle = cpop ? '#6ae2ea' : (xmas ? '#f5dca4' : (isDetail ? '#1db992' : '#e04f8a'));
+      ctx.strokeStyle = dayM ? (cpop ? '#1e8196' : '#a87624') : (cpop ? '#6ae2ea' : (xmas ? '#f5dca4' : (isDetail ? '#1db992' : '#e04f8a')));
       ctx.lineWidth = isDetail ? 12 : (xmas ? 6.5 : 9);
       ctx.beginPath();
       if (isDetail) {
@@ -6218,7 +6269,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
     }
 
-    ctx.fillStyle = '#8b9bb0';
+    ctx.fillStyle = dayM ? '#56667a' : '#8b9bb0';
     ctx.font = (isDetail ? '600 13px' : '600 11px') + ' "Malgun Gothic", sans-serif';
     ctx.fillText('현대차·기아', w * 0.28, h * 0.36);
     ctx.fillText('한국연구재단', w * 0.66, h * 0.46);
@@ -6232,14 +6283,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       halo.addColorStop(1, cpop ? 'rgba(106, 226, 234, 0)' : 'rgba(242, 208, 140, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath(); ctx.arc(cx, cy, r * 1.9, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = capy ? 'rgba(32, 22, 16, 0.90)' : (ccat ? 'rgba(23, 18, 42, 0.90)' : (cpop ? 'rgba(18, 15, 36, 0.92)' : 'rgba(18, 28, 46, 0.88)'));
+      ctx.fillStyle = dayM ? 'rgba(255, 255, 255, 0.94)' : (capy ? 'rgba(32, 22, 16, 0.90)' : (ccat ? 'rgba(23, 18, 42, 0.90)' : (cpop ? 'rgba(18, 15, 36, 0.92)' : 'rgba(18, 28, 46, 0.88)')));
       ctx.beginPath(); ctx.arc(cx, cy, r * 0.95, 0, Math.PI * 2); ctx.fill();
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = capy ? '#f0c46c' : (ccat ? '#f5d278' : (cpop ? '#6ae2ea' : '#e5c689'));
+      ctx.strokeStyle = dayM ? (cpop ? '#1e8196' : '#a87624') : (capy ? '#f0c46c' : (ccat ? '#f5d278' : (cpop ? '#6ae2ea' : '#e5c689')));
       ctx.stroke();
-      if (capy || ccat) drawSparkle4(ctx, cx, cy, r * 0.62, ccat ? '#ffea9e' : '#ffe094', 0.45);
-      else if (cpop) drawSparkle4(ctx, cx, cy, r * 0.62, '#f288b8', 0.42);
-      else drawSnowflake(ctx, cx, cy, r * 0.56, '#f8e6bd', 1.5);
+      if (capy || ccat) drawSparkle4(ctx, cx, cy, r * 0.62, dayM ? '#b87a24' : (ccat ? '#ffea9e' : '#ffe094'), 0.40);
+      else if (cpop) drawSparkle4(ctx, cx, cy, r * 0.62, dayM ? '#c24b84' : '#f288b8', 0.40);
+      else drawSnowflake(ctx, cx, cy, r * 0.56, dayM ? '#7c6228' : '#f8e6bd', 1.5);
       return;
     }
     ctx.fillStyle = '#ffffff';
@@ -6279,18 +6330,31 @@ button.detail-settings-row.switch-row .stock-row-note {
       var capyM = stM === 'capybara';
       var ccatM = stM === 'cheesecat';
       var cpopM = stM === 'citypop';
+      var dayMc = isThemeDay();
       var mg = ctx.createLinearGradient(0, 0, w, h);
-      mg.addColorStop(0, capyM ? '#1c1410' : (ccatM ? '#151028' : (cpopM ? '#0e0b20' : '#0f182a')));
-      mg.addColorStop(0.55, capyM ? '#291d16' : (ccatM ? '#231b40' : (cpopM ? '#1d1436' : '#19263e')));
-      mg.addColorStop(1, capyM ? '#1a120e' : (ccatM ? '#140f24' : (cpopM ? '#0c091a' : '#101829')));
+      if (dayMc) {
+        mg.addColorStop(0, capyM ? '#f6ecdc' : (ccatM ? '#f0e8fa' : (cpopM ? '#dff0fb' : '#e6f0fa')));
+        mg.addColorStop(0.55, capyM ? '#fbf5eb' : (ccatM ? '#f8f4fd' : (cpopM ? '#eff8fe' : '#f4f9fe')));
+        mg.addColorStop(1, capyM ? '#f0e1c9' : (ccatM ? '#f6ebe3' : (cpopM ? '#f4e6ef' : '#dfecf8')));
+      } else {
+        mg.addColorStop(0, capyM ? '#1c1410' : (ccatM ? '#151028' : (cpopM ? '#0e0b20' : '#0f182a')));
+        mg.addColorStop(0.55, capyM ? '#291d16' : (ccatM ? '#231b40' : (cpopM ? '#1d1436' : '#19263e')));
+        mg.addColorStop(1, capyM ? '#1a120e' : (ccatM ? '#140f24' : (cpopM ? '#0c091a' : '#101829')));
+      }
       ctx.fillStyle = mg;
       ctx.fillRect(0, 0, w, h);
 
       // 대각선 빛줄기
       var beam = ctx.createLinearGradient(w * 0.88, 0, w * 0.16, h);
-      beam.addColorStop(0, capyM ? 'rgba(244, 198, 114, 0.48)' : (ccatM ? 'rgba(245, 210, 120, 0.42)' : (cpopM ? 'rgba(106, 226, 234, 0.38)' : 'rgba(222, 190, 128, 0.52)')));
-      beam.addColorStop(0.45, capyM ? 'rgba(220, 166, 92, 0.22)' : (ccatM ? 'rgba(184, 164, 232, 0.22)' : (cpopM ? 'rgba(232, 108, 168, 0.22)' : 'rgba(196, 162, 102, 0.24)')));
-      beam.addColorStop(1, capyM ? 'rgba(176, 124, 72, 0.04)' : (ccatM ? 'rgba(140, 116, 200, 0.04)' : (cpopM ? 'rgba(158, 60, 110, 0.04)' : 'rgba(152, 126, 82, 0.04)')));
+      if (dayMc) {
+        beam.addColorStop(0, 'rgba(255, 255, 255, 0.62)');
+        beam.addColorStop(0.5, 'rgba(255, 255, 255, 0.22)');
+        beam.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      } else {
+        beam.addColorStop(0, capyM ? 'rgba(244, 198, 114, 0.48)' : (ccatM ? 'rgba(245, 210, 120, 0.42)' : (cpopM ? 'rgba(106, 226, 234, 0.38)' : 'rgba(222, 190, 128, 0.52)')));
+        beam.addColorStop(0.45, capyM ? 'rgba(220, 166, 92, 0.22)' : (ccatM ? 'rgba(184, 164, 232, 0.22)' : (cpopM ? 'rgba(232, 108, 168, 0.22)' : 'rgba(196, 162, 102, 0.24)')));
+        beam.addColorStop(1, capyM ? 'rgba(176, 124, 72, 0.04)' : (ccatM ? 'rgba(140, 116, 200, 0.04)' : (cpopM ? 'rgba(158, 60, 110, 0.04)' : 'rgba(152, 126, 82, 0.04)')));
+      }
       ctx.fillStyle = beam;
       ctx.beginPath();
       ctx.moveTo(w * 0.44, 0); ctx.lineTo(w, 0);
@@ -6299,7 +6363,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
       // 미세한 별빛
       var dust = [[0.84, 0.18, 1.4], [0.91, 0.32, 1.1], [0.78, 0.64, 1.3], [0.89, 0.78, 1.6], [0.68, 0.86, 1.1]];
-      ctx.fillStyle = cpopM ? 'rgba(140, 240, 248, 0.45)' : 'rgba(248, 232, 192, 0.45)';
+      ctx.fillStyle = dayMc ? 'rgba(255, 255, 255, 0.68)' : (cpopM ? 'rgba(140, 240, 248, 0.45)' : 'rgba(248, 232, 192, 0.45)');
       for (var di = 0; di < dust.length; di++) {
         ctx.beginPath();
         ctx.arc(w * dust[di][0], h * dust[di][1], dust[di][2], 0, Math.PI * 2);
@@ -6310,14 +6374,69 @@ button.detail-settings-row.switch-row .stock-row-note {
       var xSide = Math.max(1, Math.min(h - 2 * xInset, w - 2 * xInset));
       if (mediaCover) {
         ctx.save();
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+        ctx.shadowColor = dayMc ? 'rgba(24, 38, 60, 0.20)' : 'rgba(0, 0, 0, 0.5)';
         ctx.shadowBlur = 14;
         ctx.shadowOffsetY = 4;
-        ctx.fillStyle = '#0a1220';
+        ctx.fillStyle = dayMc ? '#ffffff' : '#0a1220';
         ctx.fillRect(xInset, xInset, xSide, xSide);
         ctx.restore();
         drawCover(ctx, xInset, xInset, xSide, xSide);
-        ctx.strokeStyle = cpopM ? 'rgba(106, 226, 234, 0.34)' : 'rgba(224, 194, 136, 0.32)';
+        ctx.strokeStyle = dayMc ? 'rgba(24, 38, 60, 0.18)' : (cpopM ? 'rgba(106, 226, 234, 0.34)' : 'rgba(224, 194, 136, 0.32)');
+        ctx.lineWidth = 1;
+        ctx.strokeRect(xInset + 0.5, xInset + 0.5, xSide - 1, xSide - 1);
+        return;
+      }
+
+      if (dayMc) {
+        // 0.5.0-test146: 주간 표지 없을 때 밝은 파스텔 카드 + 테마별 주간 엠블럼
+        ctx.save();
+        ctx.shadowColor = 'rgba(24, 38, 60, 0.16)';
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 4;
+        var dcg = ctx.createLinearGradient(xInset, xInset, xInset + xSide, xInset + xSide);
+        if (capyM) { dcg.addColorStop(0, '#fffaf2'); dcg.addColorStop(1, '#f0dec2'); }
+        else if (ccatM) { dcg.addColorStop(0, '#fcfaff'); dcg.addColorStop(1, '#e8ddf6'); }
+        else if (cpopM) { dcg.addColorStop(0, '#f4fbff'); dcg.addColorStop(1, '#cde9f8'); }
+        else { dcg.addColorStop(0, '#f7fbff'); dcg.addColorStop(1, '#d2e6f7'); }
+        ctx.fillStyle = dcg;
+        ctx.fillRect(xInset, xInset, xSide, xSide);
+        ctx.restore();
+        ctx.save();
+        ctx.beginPath(); ctx.rect(xInset, xInset, xSide, xSide); ctx.clip();
+        var dcx = xInset + xSide * 0.50, dcy = xInset + xSide * 0.52;
+        var dRing = cpopM ? 'rgba(36, 138, 158, 0.24)' : 'rgba(168, 122, 42, 0.24)';
+        ctx.strokeStyle = dRing;
+        ctx.lineWidth = Math.max(1.1, xSide * 0.008);
+        for (var dri = 1; dri <= 3; dri++) {
+          ctx.beginPath(); ctx.arc(dcx, dcy, xSide * (0.15 + dri * 0.085), 0, Math.PI * 2); ctx.stroke();
+        }
+        if (cpopM) {
+          ctx.fillStyle = 'rgba(194, 75, 132, 0.18)'; ctx.strokeStyle = '#c24b84';
+          ctx.lineWidth = Math.max(1.5, xSide * 0.012);
+          ctx.beginPath(); ctx.arc(dcx, dcy, xSide * 0.135, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#1e8196';
+          ctx.beginPath(); ctx.arc(dcx, dcy, xSide * 0.036, 0, Math.PI * 2); ctx.fill();
+        } else if (capyM) {
+          var dyr = xSide * 0.145;
+          ctx.fillStyle = 'rgba(244, 184, 58, 0.34)'; ctx.strokeStyle = '#c48120';
+          ctx.lineWidth = Math.max(1.5, xSide * 0.012);
+          ctx.beginPath(); ctx.arc(dcx, dcy + dyr * 0.10, dyr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(92, 154, 78, 0.55)'; ctx.strokeStyle = '#568c44';
+          ctx.beginPath(); ctx.moveTo(dcx, dcy - dyr * 0.92);
+          ctx.quadraticCurveTo(dcx + dyr * 0.58, dcy - dyr * 1.32, dcx + dyr * 0.82, dcy - dyr * 0.84);
+          ctx.quadraticCurveTo(dcx + dyr * 0.36, dcy - dyr * 0.68, dcx, dcy - dyr * 0.92);
+          ctx.fill(); ctx.stroke();
+        } else if (ccatM) {
+          ctx.fillStyle = 'rgba(244, 192, 86, 0.38)'; ctx.strokeStyle = '#b48436';
+          ctx.lineWidth = Math.max(1.5, xSide * 0.012);
+          ctx.beginPath(); ctx.arc(dcx, dcy, xSide * 0.15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          drawSparkle4(ctx, xInset + xSide * 0.24, xInset + xSide * 0.26, xSide * 0.055, '#d49a38', 0.25);
+          drawSparkle4(ctx, xInset + xSide * 0.78, xInset + xSide * 0.76, xSide * 0.045, '#9d7cc8', 0.25);
+        } else {
+          drawSnowflake(ctx, dcx, dcy, xSide * 0.20, '#967840', Math.max(1.5, xSide * 0.012));
+        }
+        ctx.restore();
+        ctx.strokeStyle = cpopM ? 'rgba(36, 138, 158, 0.30)' : 'rgba(156, 120, 56, 0.28)';
         ctx.lineWidth = 1;
         ctx.strokeRect(xInset + 0.5, xInset + 0.5, xSide - 1, xSide - 1);
         return;
@@ -6753,7 +6872,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var xmas = hasSeasonTheme();
     var artIdx = xmas ? xmasArtIndexForTile(tileId, 3) : -1;
     var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
-    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut + ':' + state.seasonTheme + (xmas ? ':' + artIdx + ':' + (xmasImg ? '1' : '0') : '');
+    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut + ':' + state.seasonTheme + ':' + resolvedThemeTone() + (xmas ? ':' + artIdx + ':' + (xmasImg ? '1' : '0') : '');
     if (canvas.clientWidth > 0 && key === lastPhoneCardKey) return;
     var info = setupCanvas(canvas);
     if (!info) return;
@@ -7034,14 +7153,16 @@ button.detail-settings-row.switch-row .stock-row-note {
     var theme = state.seasonTheme;
     var dir = SEASON_DIR[theme];
     if (!dir) return null;
+    var day = isThemeDay();
+    var sub = day ? 'day/' : '';
     var idx = ((artIdx || 0) % XMAS_TILE_COUNT + XMAS_TILE_COUNT) % XMAS_TILE_COUNT;
-    var cacheKey = theme + ':' + idx;
+    var cacheKey = theme + ':' + sub + idx;
     var img = xmasTileImgs[cacheKey];
     if (!img) {
       img = new Image();
-      (function (loadedTheme, loadedIdx) {
+      (function (loadedTheme, loadedDay, loadedIdx) {
         img.onload = function () {
-          if (state.seasonTheme !== loadedTheme) return;
+          if (state.seasonTheme !== loadedTheme || isThemeDay() !== loadedDay) return;
           var list = document.querySelectorAll('.apps-view canvas');
           for (var j = 0; j < list.length; j++) {
             var c = list[j];
@@ -7057,32 +7178,34 @@ button.detail-settings-row.switch-row .stock-row-note {
             drawPhoneCardCanvas();
           }
         };
-      })(theme, idx);
-      img.src = dir + '/tile-' + idx + '.jpg';
+      })(theme, day, idx);
+      img.src = dir + '/' + sub + 'tile-' + idx + '.jpg';
       xmasTileImgs[cacheKey] = img;
     }
     return (img && img.complete && img.naturalWidth > 0) ? img : null;
   }
   function drawChristmasTopLeftIcon(ctx, w, h, cut, tileId) {
-    // 공식 기아 ccNC 디스플레이 테마 스타일: 사진이 중앙을 채우고 작은 흰 선 아이콘을 좌측 상단에 배치
+    // 공식 기아 ccNC 디스플레이 테마 스타일: 사진이 중앙을 채우고 작은 선 아이콘을 좌측 상단에 배치(주간: 진한 잉크색)
     var iconBox = Math.min(w * 0.24, h * 0.22, 46);
     var scale = iconBox / 70;
     var ix = Math.max(12, Math.round(cut * 0.62));
     var iy = Math.max(10, Math.round(cut * 0.44));
+    var dayIco = isThemeDay();
     ctx.save();
     ctx.translate(ix, iy);
     ctx.scale(scale, scale);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 4.8;
-    ctx.strokeStyle = 'rgba(5, 10, 20, 0.56)';
+    ctx.lineWidth = dayIco ? 5.0 : 4.8;
+    ctx.strokeStyle = dayIco ? 'rgba(255, 255, 255, 0.72)' : 'rgba(5, 10, 20, 0.56)';
     drawTileIcon(ctx, tileId);
     ctx.lineWidth = 2.9;
-    ctx.strokeStyle = '#f8fafc';
+    ctx.strokeStyle = dayIco ? '#1b2432' : '#f8fafc';
     drawTileIcon(ctx, tileId);
     ctx.restore();
   }
   function drawChristmasTileArt(ctx, w, h, artIdx, img) {
+    var dayT = isThemeDay();
     if (img) {
       var iw = img.naturalWidth, ih = img.naturalHeight;
       var targetRatio = w / h, srcRatio = iw / ih;
@@ -7097,9 +7220,13 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
     } else {
       var stT = state.seasonTheme;
-      var tPal = stT === 'capybara' ? ['#18110d', '#261b14', '#1c1410']
-        : (stT === 'cheesecat' ? ['#0e0b1c', '#1b1534', '#17122a']
-        : (stT === 'citypop' ? ['#090816', '#171230', '#131026'] : ['#091426', '#11223d', '#111826']));
+      var tPal = dayT
+        ? (stT === 'capybara' ? ['#f6ecdc', '#efe0c8', '#faf3e8']
+          : (stT === 'cheesecat' ? ['#f0e8fa', '#f6edf8', '#f7f2fc']
+          : (stT === 'citypop' ? ['#cde8fa', '#def0fc', '#eef7fc'] : ['#dcebf8', '#eaf3fc', '#eef5fc'])))
+        : (stT === 'capybara' ? ['#18110d', '#261b14', '#1c1410']
+          : (stT === 'cheesecat' ? ['#0e0b1c', '#1b1534', '#17122a']
+          : (stT === 'citypop' ? ['#090816', '#171230', '#131026'] : ['#091426', '#11223d', '#111826'])));
       // 이미지 디코딩 직전에도 빈 칸 없이 테마 색 예비 배경 표시
       var bg = ctx.createLinearGradient(0, 0, w, h);
       bg.addColorStop(0, tPal[0]);
@@ -7108,9 +7235,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
       var streak = ctx.createLinearGradient(0, h * 0.28, w, h * 0.04);
-      streak.addColorStop(0, 'rgba(232, 198, 130, 0.06)');
-      streak.addColorStop(0.5, 'rgba(244, 214, 146, 0.28)');
-      streak.addColorStop(1, 'rgba(232, 198, 130, 0.14)');
+      streak.addColorStop(0, dayT ? 'rgba(255, 255, 255, 0.12)' : 'rgba(232, 198, 130, 0.06)');
+      streak.addColorStop(0.5, dayT ? 'rgba(255, 255, 255, 0.45)' : 'rgba(244, 214, 146, 0.28)');
+      streak.addColorStop(1, dayT ? 'rgba(255, 255, 255, 0.18)' : 'rgba(232, 198, 130, 0.14)');
       ctx.fillStyle = streak;
       ctx.beginPath();
       ctx.moveTo(0, h * 0.22); ctx.lineTo(w, h * 0.02);
@@ -7118,19 +7245,21 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.closePath(); ctx.fill();
     }
 
-    // 좌상단 작은 아이콘이 어떤 사진 위에서도 또렷하도록 은은한 어둠 비네팅
-    var vigRgb = { capybara: '18, 12, 9', cheesecat: '14, 11, 28', citypop: '9, 8, 22' }[state.seasonTheme] || '5, 11, 22';
+    // 좌상단 작은 아이콘이 어떤 사진 위에서도 또렷하도록 은은한 비네팅(주간: 밝은 안개, 야간: 어둠)
+    var vigRgb = dayT ? '255, 255, 255' : ({ capybara: '18, 12, 9', cheesecat: '14, 11, 28', citypop: '9, 8, 22' }[state.seasonTheme] || '5, 11, 22');
     var topVig = ctx.createRadialGradient(w * 0.18, h * 0.14, 0, w * 0.18, h * 0.14, Math.max(w * 0.42, h * 0.32));
-    topVig.addColorStop(0, 'rgba(' + vigRgb + ', 0.52)');
+    topVig.addColorStop(0, 'rgba(' + vigRgb + ', ' + (dayT ? '0.42' : '0.52') + ')');
     topVig.addColorStop(1, 'rgba(' + vigRgb + ', 0)');
     ctx.fillStyle = topVig;
     ctx.fillRect(0, 0, w, h * 0.45);
 
-    // 65% 가로 구분선 위쪽이 자연스럽게 가라앉도록 은은한 하단 페이드
-    var shRgb = { capybara: '28, 20, 16', cheesecat: '23, 18, 42', citypop: '19, 16, 38' }[state.seasonTheme] || '17, 24, 38';
+    // 65% 가로 구분선 위쪽이 캡션과 자연스럽게 이어지도록 은은한 하단 페이드
+    var shRgb = dayT
+      ? ({ capybara: '250, 243, 232', cheesecat: '247, 242, 252', citypop: '238, 247, 252' }[state.seasonTheme] || '238, 245, 252')
+      : ({ capybara: '28, 20, 16', cheesecat: '23, 18, 42', citypop: '19, 16, 38' }[state.seasonTheme] || '17, 24, 38');
     var shade = ctx.createLinearGradient(0, h * 0.78, 0, h);
     shade.addColorStop(0, 'rgba(' + shRgb + ', 0)');
-    shade.addColorStop(1, 'rgba(' + shRgb + ', 0.62)');
+    shade.addColorStop(1, 'rgba(' + shRgb + ', ' + (dayT ? '0.45' : '0.62') + ')');
     ctx.fillStyle = shade;
     ctx.fillRect(0, h * 0.78, w, h * 0.22);
   }
@@ -8272,8 +8401,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         '<path d="M128 120l34 21-34 21z" style="fill:#eef2f6"/>';
     }
     var themed = !!(SEASON_DIR[state.seasonTheme] && XMAS_HUB_IDS.test(id));
+    var dayHub = themed && isThemeDay();
+    var iconSvg = dayHub ? icon.replace(/#eef2f6/g, '#1b2432') : icon;
     var iconMarkup = themed
-      ? '<g transform="translate(-17,-16) scale(0.42)">' + icon + '</g>'
+      ? '<g transform="translate(-17,-16) scale(0.42)">' + iconSvg + '</g>'
       : icon;
     return '<svg viewBox="0 0 282 282"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
       '<stop offset="0" stop-color="' + p[0] + '"/><stop offset=".55" stop-color="' + p[1] + '"/><stop offset="1" stop-color="' + p[2] + '"/></linearGradient></defs>' +
@@ -8282,17 +8413,19 @@ button.detail-settings-row.switch-row .stock-row-note {
       '<path d="M96 282L282 140v142z" fill="#000" opacity=".28"/>' +
       hubXmasLayer(id) + iconMarkup + '</svg>';
   }
-  // test144(사용자 요청): 테마(크리스마스·카피바라 2D) 활성 시 허브 타일도 앱 타일처럼 정사각형 비율(282x282)은 유지하고
-  // 아이콘을 좌측 상단에 작게 배치 + 중앙에 상황별 메인 캐릭터/일러스트를 채운다. 기본(꺼짐)은 기존 중앙 큰 아이콘 유지.
+  // test144~146: 테마 활성 시 허브 타일 좌상단 아이콘 + 중앙 일러스트(주간: day/ 낮 전용 일러스트 + 진한 잉크 아이콘).
   var XMAS_HUB_IDS = /^(fm|am|dmb|bt|usb|usbvideo|melon|genie|nature|carplay|aa)$/;
   function hubXmasLayer(id) {
     var dir = SEASON_DIR[state.seasonTheme];
     if (!dir || !XMAS_HUB_IDS.test(id)) return '';
-    var vc = { capybara: '#120c09', cheesecat: '#0d0a1a', citypop: '#090816' }[state.seasonTheme] || '#040914';
+    var dayH = isThemeDay();
+    var sub = dayH ? 'day/' : '';
+    var vc = dayH ? '#ffffff' : ({ capybara: '#120c09', cheesecat: '#0d0a1a', citypop: '#090816' }[state.seasonTheme] || '#040914');
+    var op0 = dayH ? '.48' : '.58';
     return '<defs><radialGradient id="hubV_' + id + '" cx=".18" cy=".16" r=".42">' +
-      '<stop offset="0" stop-color="' + vc + '" stop-opacity=".58"/><stop offset=".65" stop-color="' + vc + '" stop-opacity=".20"/>' +
+      '<stop offset="0" stop-color="' + vc + '" stop-opacity="' + op0 + '"/><stop offset=".65" stop-color="' + vc + '" stop-opacity=".18"/>' +
       '<stop offset="1" stop-color="' + vc + '" stop-opacity="0"/></radialGradient></defs>' +
-      '<image x="0" y="0" width="282" height="282" preserveAspectRatio="xMidYMid slice" xlink:href="' + dir + '/hub-' + id + '.jpg"/>' +
+      '<image x="0" y="0" width="282" height="282" preserveAspectRatio="xMidYMid slice" xlink:href="' + dir + '/' + sub + 'hub-' + id + '.jpg"/>' +
       '<rect width="282" height="282" fill="url(#hubV_' + id + ')"/>';
   }
 
