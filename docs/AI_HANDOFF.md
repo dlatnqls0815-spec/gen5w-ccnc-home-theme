@@ -1,5 +1,18 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test147: 주간(Day) 테마 전 화면 글자·아이콘 가독성 및 4개 테마 강조색 전면 개선 (2026-12-06, 미설치, test146 위)
+- 요청: 주간(Day) 모드에서 설정 허브·블루투스 오디오 등 세부 화면의 흰색/연회색 글자·아이콘 및 야간 밝은 강조색으로 인해 가독성이 떨어지는 문제를 전 화면 점검 후 일괄 수정.
+- **코드**(`assets/index.html`, `AndroidManifest.xml`, `tools/build_nemesis.py`):
+  - `.shell[data-theme-tone="day"]` 기본 잉크(`#1b2432`) 상속 지정 + 다크 오버레이(`.qc-drawer`, `.mbe-panel`, `.cc-s-confirm-box`, `.notice`, `.fuel-notice`) 보호.
+  - **설정·미디어·전화·날씨·하이브리드·검색·음성 메모·상세 설정**: `.set-card strong/span/icon`, `.cc-k-*`/`.cc-d-*`/`.cc-u-*`/`.cc-r-*`/`.cc-n-*`/`.cc-pl-*`/`.cc-lyr*`, `.theme-state h2`, `.phone-*`/`.msg-*`/`.privacy-*`, `.cc-w-*`, `.cc-h-*`, `.search-results .detail-settings-row`(검정 배경+검정 글씨 충돌 해소), `.search-key-row button`, `.memo-*`, `.sound-panel`/`.ccnc-tone-*`/`.ccnc-pos-*`, `.split-card` 주간 잉크 및 밝은 반투명 표면 보강.
+  - **상세 화면 스켈레톤**: `.shell[data-theme-tone="day"] .k8-shimmer`/`.k8-skel-line`의 `:not(.in-detail)` 제한을 제거해 BT/USB 로딩 시 검은 박스 대신 밝은 시머로 표시.
+  - **인라인 SVG 아이콘(`CC_ICONS`, `SHEET_ICO.note`)**: 하드코딩된 `#e8e8e8`/`#d8d8d8`/`#b9b9bd`를 `currentColor`로 전환해 야간(`#e8e8e8`) 불변 + 주간(`#1e2a3b`) 진한 잉크 자동 전환(`|<`, `>`, `>|`, `<`, `>`, 날씨 핀·온도계).
+  - **4개 테마 주간 고대비 강조색 통일**: 크리스마스(`#85601c`), 카피바라 2D(`#9a5c14`), 치즈냥이 2D(`#8f6216`), 시티팝 드라이브(`#0f6b7e`/`#b53f78`)로 야간 강조색 누수 차단.
+  - `AndroidManifest.xml`(versionCode 208)·`tools/build_nemesis.py` `0.5.0-test147` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test147-USB.zip` sha256 `1d630f1eaf812fa0844b83732baa4e592375a005c73702d29cf3c6d385f4759e`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test147/`): 설정 허브·차량·사운드·화면구성·BT·USB·FM·자연의소리·전화·날씨·하이브리드·검색·음성메모·퀵컨트롤 14화면 + 4개 테마 설정/BT + 야간 회귀 2화면 총 22화면 실측 검수 완료, 페이지 오류 0건.
+
 ## 0.5.0-test146: 4개 테마 전체 카드 주간(Day) 풀버전 (84종 주간 일러스트 + 홈 미디어/지도 주간화 + 주간 진한 잉크 아이콘) (2026-12-06, 미설치, test145 위)
 - 요청: 주간(Day) 모드에서 대기 화면·배경·UI뿐 아니라 **홈 2번 미디어 카드·전체 메뉴 앱 타일 9종(홈 3번 포함)·미디어 허브 12종**까지 4개 테마 모두 완전한 낮 버전으로 자동 전환.
 - **에셋**(총 84종, `tools/theme_art.py --cards-only` 가공, non-progressive JPEG):
