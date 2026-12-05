@@ -1,5 +1,81 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test138: 테마 배경일 때 하단바 가운데 알약 색 통일 (2026-12-05, 미설치·미커밋, test137 위)
+- 사용자 실차 사진(크리스마스·낮, 블루투스 음악): 하단바 양쪽 칸은 남색인데 가운데 소스 아이콘 줄만 순정 주간 회색(`#525150`).
+  원인: 테마 배경 규칙은 `.bb-nav-keys`·`.bb-media-box`·바 바탕만 바꾸고 `.bb-icon-tabs`·`.bb-pill` 은 주간 규칙(`[data-daynight="day"]`)이 남음.
+- **수정**(`index.html`): 크리스마스는 `rgba(15,22,36,.84)` + 금색 안쪽 테두리(box-shadow, 크기 안 바뀜), 파란 배경·액자는 `rgba(20,23,28,.78)`, 아이콘 `#c9ccd2`.
+  기본 ccNC 검정은 그대로(`bar_guard` 36화면 같음). 내비 위 하단바(navbar.html)는 안 건드림.
+- **검증**: `build.py`(versionCode 199) + `build_nemesis.py` 통과, USB zip sha256 `a1a2c12179bf8255f188463ba5577b5af66ebc1bdc0030d6867057f0efac699d`.
+  에뮬레이터 `private/emu/test136-media/bar.cjs` → `bar-christmas-day.png` 등: 낮·밤 모두 세 칸 같은 색.
+- **미해결(사용자 보고)**: "목록에서 곡을 누르면 바로 바뀌는데 엉뚱한 곡". 차 무선 adb 거부(USB 메모리 쓰려고 USB ADB 를 끈 상태 → adbd 도 꺼짐)라 로그 없음.
+  USB 바로 재생(tx=46)은 오늘 USB 메모리가 처음 인식돼 실차에서 처음 쓰인 경로. 멜론·지니는 이전/다음 단계 이동이라 순정 셔플이 켜져 있으면 목록 순서와 달라 엉뚱한 곡에 멈출 수 있음.
+  로그: USB 는 재현 직후 테마 설정 › 진단 로그 USB 저장(USB 메모리에 `K8-ccNC-log-*.txt`, 태그 `K8Transport`·`K8UsbMusic`·`selectUsb direct`), 멜론·지니는 ADB 켜고 재현.
+
+## 0.5.0-test137: 크리스마스 대기 화면 트리를 GPT 생성 그림으로 (2026-12-05, 실차 설치 08:51·미커밋, test136 위)
+- 요청: 대기 화면의 코드(SVG)로 그린 트리를 GPT 이미지 생성으로 예쁘게.
+- **그림**: 코덱스(GPT 이미지 생성, `ai-worker.ps1 -Worker codex`)에 기존 SVG 구도·색(미드나잇 네이비·샴페인 골드·에메랄드 트리·골드 유성 리본·작은 소나무·눈밭)을
+  설명해 오리지널 그림 2장 생성(`private/xmas-art/prompt-standby-tree.md`, 원본 `standby-tree-A/B.png` 1536x1024). 더 화사한 B 채택.
+- **넣는 법**: `tools/xmas_standby_art.py <PNG>` → `assets/xmas/standby-tree.jpg`(1176x569, 그림 전체를 높이에 맞춰 오른쪽에 두고 모자란 왼쪽은 거울로 이어 붙임, 98KB)
+  + `assets/xmas/standby-tree-mask.png`(196x95 알파 마스크: 왼쪽 34%·위 30%·오른쪽 14%·아래 16% 부드럽게 투명).
+  `index.html`: `<svg class="standby-xmas-art">…</svg>` 를 `<div class="standby-xmas-art">` 로 바꾸고 크리스마스 규칙에 `background: url(xmas/standby-tree.jpg)` +
+  `-webkit-mask-image: url(xmas/standby-tree-mask.png)`(100% 늘림). 크리스마스일 때만 규칙이 맞아 그때만 읽음. `build.py` 가 두 파일 필수로 묶음.
+  그림 칸은 그대로(대기 화면 오른쪽 64%, 783x379 CSS) — 덱이 넘길 때 `overflow:hidden` 이라 칸을 화면 끝까지 넓히지 않음.
+- **검증**: Chrome 30 에뮬레이터 `private/emu/test137/standby-xmas3.png`(배경·마스크 적용, 가장자리 경계 안 보임, 페이지 오류 없음).
+  `build.py`(versionCode 198) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음),
+  `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test137-USB.zip` sha256 `e8d3524714a99a115ab3007cd5ea39ec93a2d21b57f274fea71ea2228cc8a667`.
+- **차에서 볼 것**: 대기 화면 트리 그림·가장자리 이음새, 대기↔홈 넘길 때 끊김 없는지.
+
+## 0.5.0-test137 (같은 묶음): 홈 미디어 → 지금 재생 화면 · USB 오른쪽 팝업 차단 · USB 좋아요 버튼 (2026-12-05, 미설치·미커밋, 사용자 승인)
+- 다른 세션이 같은 작업 트리에서 동시에 작업해 **위 트리 그림과 한 묶음**이 됐다: `K8-ccNC-Home-NEMESIS-0.5.0-test137-USB.zip`(sha256 `e8d35247…`)에 이 절의 변경이 모두 들어 있음
+  (APK 안 `index.html`·`media_sheet.html` = 작업 트리, `classes.dex` 에 `StockFavorite`·`SplitMediaManager` 확인).
+- 사용자 요청 4건 + 바인더 2건 승인(`SplitMediaManager.setSplitOsd(false)`, `FavoriteSongManager`). 멜론·지니 곡 탭은 **① 단계 이동 유지(팝업만 차단)** 선택.
+  1. **홈·대기 화면 미디어 카드 → 지금 재생 화면**: 홈 미디어 카드(그림·글자)·대기 화면 미디어를 `data-open="nowplaying"` 으로,
+     `navigateTo('nowplaying')` 가 허브 재생 카드와 같은 규칙(`activeHubSource()`: FM/AM→radio, 자연의 소리→nature, 그 밖→music, 없으면 mediahub).
+     하단바 1번·전체 메뉴 미디어 타일·MEDIA 키는 허브 그대로.
+  2. **USB 음악 오른쪽 팝업**: `MediaKeys` 에 `CANCEL_USB`(16) — `cancelMaskFor("usb")` = 분할 취소 방송 + `SplitMediaManager.setSplitOsd(false)`
+     (`initUsbPopupGuard`/`cancelUsbOsdNow`, `PopupGuardService` 시작 때 바인딩, `cancelMediaOsdAsync` 도 usb 면 호출). BT 용 `ACTION_SPLITSCREEN_CONTROL` 은 USB 뷰(SplitScreenViewMedia)가 안 받음.
+     `SplitMediaManager` 시그니처: `<init>(Context)`, `initBinding()`, `setSplitOsd(Z)`(`private/oem/automotive.dump.txt` 786505).
+  3. **멜론·지니 곡 탭**: 순정 앱에 곡 번호 점프 API 없음 → 기존 이전/다음 단계 이동 유지. 단계마다 `StockTransport.play` → `cancelStockPopup("melon"/"genie")`(CANCEL_STREAM)가 이미 돌아 코드 변경 없음.
+  4. **USB 좋아요**: 새 `StockFavorite.java` — `com.hkmc.favorite.FavoriteSongManager` `isThumbUpSong(제목,가수,앨범)` / `addThumbUpSongFromApp(…,1)` / `releaseThumbUpSongFromApp(…,1)`
+     (인자 순서는 순정 라디오 앱 jadx `RadioUtils.fS/fR/fT`·`KakaoiMediaInfo`, `FavoriteConstants$SourceType` USB_MUSIC=1·RADIO=2·BT_AUDIO=3). 순정 USB 앱 '좋아요' 목록과 같은 저장소.
+     곡 정보는 Java 의 순정 방송 값(`media.title`·`media.artist`·`media.usbAlbum`)으로 통일: 테마 `K8Host.usbThumbUp()`/`setUsbThumbUp(on)`(HomeActivity `media` 는 volatile 로),
+     내비 시트 `NavBarService.usbLikeFor`/`toggleUsbLike`(MediaWork 스레드에서 묻고 `pushSheet`).
+     버튼: 테마 USB 3단 표지 오른쪽 아래 둥근 하트(`.cc-u-like`), 테마 재생 시트 다음 버튼 옆(658,446, `.cc-like`), 내비 재생 시트 기존 숨김 `#like`(640,384) 살림. 상태 모름(-1)이면 숨김.
+     멜론·지니 좋아요는 순정 앱이 서버 토큰으로 저장해 외부 API 없음 → 미지원.
+     순정 USB 원격 서비스에도 `isCurrentSongThumbUp`/`onThumbUpClicked` 가 있지만 Parcelable 곡 정보(`a/a/n`)를 넘겨야 해 안 씀.
+- **검증**: 에뮬레이터 `private/emu/test136-media/probe.cjs`·`probe2.cjs`, `private/emu/test137-media/`(페이지 오류 없음): 홈 미디어 탭 usb→music(연속 4회), fm→radio, nature→nature,
+  소스 없음→mediahub, 대기 화면→music. 좋아요는 브리지 흉내로 3단·시트 켜기/끄기(get/set:true/get/set:false) 확인. 순정 서비스·분할 팝업은 에뮬레이터에 없어 실차 확인 필요.
+- **사고 기록**: 이 작업을 처음엔 test136 으로 빌드해 08:39 에 `private/nemesis/k8home-0.5.0-test136.apk`·test136 zip 을 덮어썼다(차엔 08:31 에 marquee 만 든 test136 이 이미 설치됨).
+  차에서 설치된 APK 를 읽어 와(읽기만) 그대로 `build_nemesis.py --home-apk` 로 묶어 기록된 sha256 `1cbdac33…` 과 같은 zip 으로 되돌림(APK sha256 `9e46092d…` = 차 설치본).
+- **차에서 볼 것**: ① USB 곡 바뀜·목록 탭 때 오른쪽 팝업이 안 뜨는지(`logcat -s K8HomeKeys` 에 `SplitMediaManager bound for USB OSD guard`),
+  ② 하트 누른 곡이 순정 USB 음악 '좋아요' 목록·테마 좋아요 탭에 보이는지, 순정 USB 화면 엄지 표시와 같은지(`logcat -s K8Favorite FavoriteSongService`).
+  다르면 순정 USB 앱이 넘기는 제목·가수·앨범 문자열(태그 없는 곡의 파일명·빈 앨범 등)이 우리 방송 값과 다른 것.
+  ③ 멜론·지니 목록 탭 단계 이동 중 팝업이 안 뜨는지. ④ 홈 미디어 카드 탭 → 바로 재생 화면.
+
+## 0.5.0-test136: 긴 곡 제목이 흐를 때 카드 테두리가 굵어졌다 얇아지고 상단 시계가 왼쪽으로 밀리던 문제 (2026-12-05, 실차 설치 08:31·미커밋)
+- 사용자 보고: 홈에서 곡 이름이 길어 흘러가면 테두리가 굵어졌다 얇아짐 + 시계도 왼쪽으로 살짝 움직임.
+- **원인**: `marquee.js` 가 CSS `transition`(transform)으로 글자를 움직였다. Chrome 30 은 가속 애니메이션이 도는 동안 그 뒤에 그려지는 요소
+  (캡션 `::before/::after` 테두리선 `z-index:3`, 상단 시계 등)를 겹친다고 가정하고 따로 레이어로 뽑아, 1.5배 화면에서 픽셀 반올림이 달라졌다.
+  멈춘 `translate3d` 는 문제없음(실제 겹침만 따짐).
+- **수정**: `assets/marquee.js` — transition 제거, `requestAnimationFrame` 으로 프레임마다 `translate3d` 위치만 바꿈(같은 속도·멈춤 주기, 여러 칸 한 루프, 움직이는 동안만 돎).
+  같은 파일을 쓰는 navbar·media_sheet·route_panel·corners 에도 같이 적용.
+- **검증(에뮬레이터, `private/emu/mq-border/probe.cjs`, 긴 제목을 넣고 45장 연속 캡처해 미디어 카드 캡션 테두리 픽셀·시계 밝기 중심 측정)**:
+  test135 = 움직일 때 오른쪽·아래 선 `167,93`→`167,168`(2px로 굵어짐), 시계 중심 1801.5→1799.4(왼쪽으로 약 2 화면 px) /
+  test136 = 45장(이동·끝 멈춤·처음 멈춤) 전부 같은 값. `build.py`(versionCode 197) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음),
+  `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test136-USB.zip` sha256 `1cbdac331c9a0d1278aa86249ee8677590500775fa9ab7e206b58352c54c1a61`.
+  (주의: `build_nemesis.py` 의 `HOME_PACKAGE_VERSION` 을 안 올리면 이전 버전 zip 을 덮어씀 — 이번에 한 번 덮어써서 test135 zip 을 다시 만들어 기록된 sha256 과 같게 되돌림.)
+- **차에서 볼 것**: 긴 제목 흐를 때 카드 테두리·시계가 그대로인지, 글자 흐름이 끊기지 않는지(rAF 부하).
+
+## 차 USB 메모리(음악) 인식 안 됨 → USB ADB 끔 (2026-12-05, 사용자 승인)
+- 증상: USB 메모리에 음악 넣어 꽂아도 인식 안 됨. 사용자가 디버깅 스위치를 껐는데도 안 됨(그 스위치는 아래 값을 못 바꿈).
+- **원인**: `persist.sys.usb.config=adb`(USB ADB 켜짐, 11-22 기록부터 계속). `/init.usb.rc` 에서 `sys.usb.config=adb` → `sys.usb.mode usb_device` + `sys.usb.vbus_ctrl off`
+  → 바깥 USB 포트(유일한 OTG `11980000.dwc_otg`, `drdmode` "Device", `GUSBCFG` 강제 기기 비트)가 기기 모드·전원 꺼짐 → 커널에 `sd*` 없음, `USB_AUDIO:0`.
+  `host,adb` 면 `usb_host`. 다른 USB 호스트(EHCI)는 내장 LG 모뎀만 씀. 그동안 로그에 USB 메모리 연결 흔적 없음.
+- **조치**: 바꾸기 전 `getprop` 전체를 `private/vehicle/usb-off-20261205/before-getprop.txt` 에 백업 → `nemesis adb usb-off`. 되돌리기: `nemesis adb usb-on`.
+  직후 무선 adb 5555 가 거부됨(adbd 멈춤·재시작으로 보임, 핑은 됨). 결과(USB 인식·무선 adb 복귀)는 시동 재시작 뒤 확인 필요.
+- `persist.service.adb.tcp.enable=1` 은 그대로(무선 AA 충돌 이력, 사용자 판단 대기).
+- **이후 확인**: 이 차는 USB ADB 를 끄면(`host,adb`) adbd 가 멈춰 무선 adb(5555)도 죽는다. 켜면(`adb`) 무선 adb 는 되지만 USB 메모리가 안 됨 → 둘 중 하나. 사용자가 네메시스 매니저 ADB 화면에서 필요할 때 켜고 끈다. 둘 다 되게 하려면 `host,adb` 상태에서 부팅 때 adbd 만 다시 띄우는 서비스(제안만, 미시험).
+
 ## 0.5.0-test135: 대기 화면 테마 적용 + 홈 지도 3면 테두리 정렬 + 테마 전체 배경 통일 + 미디어 허브 버튼 간격 보정 (2026-12-05, 실차 설치 완료·커밋)
 - 사용자 실차 보고 4건 반영:
   1. **1번째 화면(대기 화면) 크리스마스 테마 미적용**: 순정/사용자 디지털 액자 사진(`framePhoto()`)이 있으면 `standby-frame` 이 유지돼 크리스마스 배경을 덮던 문제 수정(`applyWallpaperPhoto`/`showPage`/`setSeasonTheme` 및 CSS). 크리스마스 테마 켜짐 시 겨울 밤하늘 + 우측 트리·스타더스트 일러스트(`.standby-xmas-art`)가 표시되고, 끄면 기존 액자 사진으로 원복.

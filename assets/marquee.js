@@ -21,17 +21,47 @@
     '-webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }';
   document.head.appendChild(style);
 
-  function setX(inner, x, seconds) {
-    var transition = seconds ? seconds + 's linear' : 'none';
-    inner.style.webkitTransition = seconds ? '-webkit-transform ' + transition : 'none';
-    inner.style.transition = seconds ? 'transform ' + transition : 'none';
+  function setX(inner, x) {
     inner.style.webkitTransform = inner.style.transform = 'translate3d(' + x + 'px,0,0)';
+  }
+
+  // 0.5.0-test136: 움직임은 CSS transition 대신 프레임마다 위치를 직접 준다.
+  // Chrome 30 은 transform 'transition'(가속 애니메이션)이 도는 동안 그 뒤에 그려지는 요소를 모두 겹친다고 보고 따로 레이어로
+  // 뽑는다(assumed overlap). 1.5배 화면에서 그 레이어들이 픽셀 반올림이 달라져 카드 테두리 1px 선이 굵어졌다 얇아지고
+  // 상단 시계가 왼쪽으로 살짝 밀렸다(에뮬레이터 실측: 움직일 때만 선 픽셀이 바뀜, 멈춘 translate3d 는 정상).
+  // 멈춘 translate3d 는 실제 겹침만 따지므로 위치만 바꿔 주면 다른 요소는 그대로다.
+  var moving = [], frame = 0;
+  var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame ||
+    function (fn) { return window.setTimeout(function () { fn(Date.now()); }, 16); };
+  function tick() {
+    frame = 0;
+    var now = Date.now();
+    for (var i = moving.length - 1; i >= 0; i--) {
+      var st = moving[i], a = st.anim;
+      if (!a) { moving.splice(i, 1); continue; }
+      var p = (now - a.t0) / a.dur;
+      if (p >= 1) { p = 1; st.anim = null; moving.splice(i, 1); }
+      setX(st.inner, Math.round((a.x0 + (a.x1 - a.x0) * p) * 100) / 100);
+    }
+    if (moving.length) frame = raf(tick);
+  }
+  function animate(state, x0, x1, ms) {
+    state.anim = { x0: x0, x1: x1, t0: Date.now(), dur: Math.max(ms, 1) };
+    if (moving.indexOf(state) < 0) moving.push(state);
+    setX(state.inner, x0);
+    if (!frame) frame = raf(tick);
+  }
+  function halt(state) {
+    state.anim = null;
+    var i = moving.indexOf(state);
+    if (i >= 0) moving.splice(i, 1);
   }
 
   function stop(el) {
     var state = el.__mq;
     if (!state) return;
     window.clearTimeout(state.timer);
+    halt(state);
     el.__mq = null;
     el.classList.remove('mq-on');
     var inner = el.firstChild;
@@ -47,6 +77,7 @@
     var state = el.__mq;
     if (!state || !document.documentElement.contains(el)) return;
     window.clearTimeout(state.timer);
+    halt(state);
     var inner = state.inner;
     var distance = inner.offsetWidth - el.clientWidth;
     if (distance <= 1) { stop(el); return; }
@@ -54,16 +85,14 @@
     var cycle = START_PAUSE + move + END_PAUSE;
     var t = (Date.now() - state.since) % cycle;
     if (t < START_PAUSE) {
-      setX(inner, 0, 0);
+      setX(inner, 0);
       state.timer = window.setTimeout(function () { place(el); }, START_PAUSE - t + 5);
     } else if (t < START_PAUSE + move) {
       var done = (t - START_PAUSE) / move;
-      setX(inner, -distance * done, 0);
-      inner.offsetWidth; // apply the start position before the transition
-      setX(inner, -distance, (move - (t - START_PAUSE)) / 1000);
+      animate(state, -distance * done, -distance, move - (t - START_PAUSE));
       state.timer = window.setTimeout(function () { place(el); }, START_PAUSE + move - t + 5);
     } else {
-      setX(inner, -distance, 0);
+      setX(inner, -distance);
       state.timer = window.setTimeout(function () { state.since = Date.now(); place(el); }, cycle - t);
     }
   }

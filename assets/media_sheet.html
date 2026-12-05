@@ -347,6 +347,8 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
         if (!usbLive) { send(act); return; }
         if (act === 'hide') { confirmEl.hidden = false; return; }   // ⑨ 확인 후에만 숨김
         if ((act === 'shuffle' || act === 'repeat') && allowAction('usb-' + act)) send('usb-' + act);
+        // test136: USB 좋아요 — 순정 FavoriteSongManager(순정 USB '좋아요' 목록과 같은 저장소)
+        if (act === 'like' && allowAction('usb-like')) send('usb-like');
       };
     })(extraActs[ei]);
   }

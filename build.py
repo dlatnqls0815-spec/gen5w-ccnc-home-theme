@@ -79,6 +79,11 @@ def build(sdk, jdk, output):
                 if not art.is_file():
                     raise FileNotFoundError(f"Missing Christmas tile asset: {art}")
                 apk.write(art, "assets/xmas/" + art.name)
+            for name in ("standby-tree.jpg", "standby-tree-mask.png"):   # test137 대기 화면 트리 그림 + 가장자리 마스크
+                art = xmas_dir / name
+                if not art.is_file():
+                    raise FileNotFoundError(f"Missing Christmas standby asset: {art}")
+                apk.write(art, "assets/xmas/" + name)
         aligned = stage / "aligned.apk"
         run(zipalign, "-f", "4", unsigned, aligned)
         stage_key = stage / "k8-home.p12"

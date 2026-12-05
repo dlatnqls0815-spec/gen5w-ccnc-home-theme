@@ -1284,6 +1284,8 @@ public final class NavBarService extends Service {
             UsbMusicClient.get(this).toggleRepeat(new Runnable() {
                 @Override public void run() { pushSheet(); }
             });
+        } else if ("usb-like".equals(action)) {
+            toggleUsbLike();
         } else if ("usb-hide".equals(action)) {
             UsbMusicClient.get(this).hideCurrentTrack(new Runnable() {
                 @Override public void run() {
@@ -1820,6 +1822,11 @@ public final class NavBarService extends Service {
     private String sheetMediaScript;
     private String sheetCover;   // 재생 시트에 마지막으로 보낸 표지(null = 아직 안 보냄)
     private String sheetExtras;  // 재생 시트에 마지막으로 보낸 오른쪽 열·배지 값(null = 아직 안 보냄)
+    // USB 좋아요(test136): 곡(제목·가수·앨범)마다 순정 FavoriteSongManager 에 한 번만 묻고 기억한다. -1 = 모름·숨김.
+    private String sheetLikeKey = "";
+    private String sheetLikeTitle = "", sheetLikeArtist = "", sheetLikeAlbum = "";
+    private int sheetLike = -1;
+    private boolean sheetLikeBusy;
     private int sheetUser = Integer.MIN_VALUE;   // 시트를 연 동안의 순정 사용자(0 게스트, 1·2 운전자)
     private long sheetUserAt, sheetEffectAt;      // 사용자·사운드 모드를 마지막으로 읽은 때(pushSheet 는 1초마다 불린다)
     private int sheetEffectIndex = -1;
@@ -1904,6 +1911,59 @@ public final class NavBarService extends Service {
     /** 순정 내비 주야간(pushRoute 가 갱신, 1 야간). 재생 팝업 색에 쓴다. */
     private int barNight = -1;
 
+    /** 지금 USB 곡의 좋아요 상태(캐시). 곡이 바뀌면 작업 스레드에서 순정 서비스에 묻고 시트를 다시 보낸다. */
+    private int usbLikeFor(String rawTitle, String rawArtist, String rawAlbum) {
+        final String title = rawTitle == null ? "" : rawTitle;
+        final String artist = rawArtist == null ? "" : rawArtist;
+        final String album = rawAlbum == null ? "" : rawAlbum;
+        final String key = title.length() + "|" + artist.length() + "|" + title + artist + album;
+        if (key.equals(sheetLikeKey)) return sheetLike;
+        sheetLikeKey = key;
+        sheetLikeTitle = title;
+        sheetLikeArtist = artist;
+        sheetLikeAlbum = album;
+        sheetLike = -1;
+        if (title.isEmpty()) return -1;
+        final Context app = getApplicationContext();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                final int state = StockFavorite.usbState(app, title, artist, album);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (!key.equals(sheetLikeKey)) return;
+                        sheetLike = state;
+                        pushSheet();
+                    }
+                });
+            }
+        });
+        return -1;
+    }
+
+    private void toggleUsbLike() {
+        if (!"usb".equals(media.source) || sheetLike < 0 || sheetLikeBusy) return;
+        final String key = sheetLikeKey;
+        final String title = sheetLikeTitle, artist = sheetLikeArtist, album = sheetLikeAlbum;
+        if (title.isEmpty()) return;
+        final boolean on = sheetLike != 1;
+        final Context app = getApplicationContext();
+        sheetLikeBusy = true;
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                final int state = StockFavorite.setUsb(app, title, artist, album, on);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        sheetLikeBusy = false;
+                        if (!key.equals(sheetLikeKey)) return;
+                        if (state >= 0) sheetLike = state;
+                        else toast("좋아요를 저장하지 못했습니다.");
+                        pushSheet();
+                    }
+                });
+            }
+        });
+    }
+
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
         refreshSheetInfo();
@@ -1945,7 +2005,8 @@ public final class NavBarService extends Service {
         String extras = "{\"track\":" + quote(trackOrder) + ",\"shuffle\":" + media.sheetShuffle()
             + ",\"repeat\":" + media.sheetRepeat()
             + ",\"hide\":" + (isUsb ? 1 : -1)
-            + ",\"like\":-1,\"info\":-1,\"quality\":\"\",\"effect\":"
+            + ",\"like\":" + (isUsb ? usbLikeFor(media.title, media.artist, media.usbAlbum) : -1)
+            + ",\"info\":-1,\"quality\":\"\",\"effect\":"
             + quote(effect == 0 ? "기본" : effect == 1 ? "서라운드" : effect == 2 ? "커스텀" : "")
             + ",\"effectIndex\":" + effect
             + ",\"seekable\":" + isUsb

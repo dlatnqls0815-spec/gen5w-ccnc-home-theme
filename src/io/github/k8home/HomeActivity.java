@@ -152,7 +152,7 @@ public class HomeActivity extends Activity {
     private WebView web;
     private SharedPreferences shortcuts;
     private boolean pageReady;
-    private StockMedia media = StockMedia.EMPTY;
+    private volatile StockMedia media = StockMedia.EMPTY;   // volatile: JS 브리지 스레드(usbThumbUp)도 읽는다
     private MediaCoverController coverArt;
     private String coverImage = "";
     private boolean coverSearching;
@@ -1631,6 +1631,25 @@ public class HomeActivity extends Activity {
 
         @JavascriptInterface public void seekUsb(final int ms) {
             UsbMusicClient.get(HomeActivity.this).seekTo(ms, null);
+        }
+
+        /**
+         * 지금 USB 곡의 좋아요 상태 "1"/"0", 모르면 "". 곡 정보는 Java 가 가진 순정 방송 값(제목·가수·USB 태그 앨범)을
+         * 그대로 써서 내비 재생 시트(NavBarService)와 같은 키로 묻는다. 순정 FavoriteSongManager 바인더(JavaBridge 스레드).
+         */
+        @JavascriptInterface public String usbThumbUp() {
+            StockMedia m = media;
+            if (!"usb".equals(m.source)) return "";
+            int state = StockFavorite.usbState(HomeActivity.this, m.title, m.artist, m.usbAlbum);
+            return state < 0 ? "" : String.valueOf(state);
+        }
+
+        /** USB 곡 좋아요 켜기/끄기(순정 USB 음악 '좋아요' 목록과 같은 저장소). 바꾼 뒤 상태를 돌려준다. */
+        @JavascriptInterface public String setUsbThumbUp(boolean on) {
+            StockMedia m = media;
+            if (!"usb".equals(m.source)) return "";
+            int state = StockFavorite.setUsb(HomeActivity.this, m.title, m.artist, m.usbAlbum, on);
+            return state < 0 ? "" : String.valueOf(state);
         }
 
         /** 확인 팝업 승인 뒤에만 호출: 현재 USB 곡을 /Hidden_ 폴더로 이동해 숨긴다. */

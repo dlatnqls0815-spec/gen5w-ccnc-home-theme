@@ -215,6 +215,7 @@ public final class PopupGuardService extends Service {
         registerReceiver(receiver, filter);
         MediaKeys.initRadioPopupGuard(this);
         MediaKeys.initStreamPopupGuard(this);
+        MediaKeys.initUsbPopupGuard(this);
         registerSplitOsdListener();
         customKeyGuard = new CustomKeyGuard(this);
         customKeyGuard.start();
