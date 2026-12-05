@@ -151,6 +151,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .wallpaper::after { background: rgba(6, 10, 18, 0.48); }
 .shell.in-detail:not(.in-navi)[data-bg="frame"] .wallpaper::after { background: rgba(6, 10, 18, 0.42); }
 .shell.in-detail:not(.in-navi)[data-season="christmas"] .wallpaper::after { background: rgba(4, 9, 20, 0.30); }
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .wallpaper::after { background: rgba(18, 12, 9, 0.32); }
 
 /* Top Bar */
 .top {
@@ -2942,15 +2943,19 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .top,
 .shell.in-detail:not(.in-navi)[data-bg="frame"] .top,
 .shell.in-detail:not(.in-navi)[data-season="christmas"] .top,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .top,
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .detail-view,
 .shell.in-detail:not(.in-navi)[data-bg="frame"] .detail-view,
 .shell.in-detail:not(.in-navi)[data-season="christmas"] .detail-view,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .detail-view,
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .ccnc-canvas,
 .shell.in-detail:not(.in-navi)[data-bg="frame"] .ccnc-canvas,
 .shell.in-detail:not(.in-navi)[data-season="christmas"] .ccnc-canvas,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .ccnc-canvas,
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .bottom-bar.no-center,
 .shell.in-detail:not(.in-navi)[data-bg="frame"] .bottom-bar.no-center,
-.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar.no-center {
+.shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar.no-center,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar.no-center {
   background: transparent;
 }
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .bottom-bar:not(.no-center),
@@ -2959,6 +2964,9 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) {
   background: rgba(10, 16, 28, 0.84);
+}
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) {
+  background: rgba(22, 16, 12, 0.86);
 }
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .bb-nav-keys,
 .shell.in-detail:not(.in-navi)[data-bg="frame"] .bb-nav-keys,
@@ -2969,6 +2977,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell.in-detail:not(.in-navi)[data-season="christmas"] .bb-nav-keys,
 .shell.in-detail:not(.in-navi)[data-season="christmas"] .bb-media-box {
   background: rgba(15, 22, 36, 0.84);
+}
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bb-nav-keys,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bb-media-box {
+  background: rgba(28, 20, 15, 0.86);
 }
 /* test137(사용자 요청, 실차 사진): 테마 배경일 때 가운데 알약(소스 아이콘 줄·길안내 칸)도 양쪽 칸과 같은 색.
    낮이면 순정 주간 회색(#525150)이 알약에만 남아 하단바가 세 가지 색으로 보였다. 기본 ccNC 검정(bar_guard 기준)은 그대로. */
@@ -2984,7 +2996,13 @@ button.detail-settings-row.switch-row .stock-row-note {
   background: rgba(15, 22, 36, 0.84);
   border-color: rgba(218, 190, 136, 0.24); box-shadow: inset 0 0 0 1px rgba(218, 190, 136, 0.24);
 }
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-icon-tabs,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-pill {
+  background: rgba(28, 20, 15, 0.86);
+  border-color: rgba(232, 182, 102, 0.26); box-shadow: inset 0 0 0 1px rgba(232, 182, 102, 0.26);
+}
 .shell.in-detail:not(.in-navi)[data-season="christmas"] .bottom-bar:not(.no-center) .bb-tab-btn,
+.shell.in-detail:not(.in-navi)[data-season="capybara"] .bottom-bar:not(.no-center) .bb-tab-btn,
 .shell.in-detail:not(.in-navi)[data-bg="blue"] .bottom-bar:not(.no-center) .bb-tab-btn,
 .shell.in-detail:not(.in-navi)[data-bg="frame"] .bottom-bar:not(.no-center) .bb-tab-btn { color: #c9ccd2; }
 .shell[data-bg="blue"] .set-card,
@@ -2996,6 +3014,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   background: rgba(14, 22, 38, 0.70);
   border: 1px solid rgba(218, 190, 136, 0.24);
 }
+.shell[data-season="capybara"] .set-card {
+  background: rgba(28, 20, 15, 0.72);
+  border: 1px solid rgba(232, 182, 102, 0.26);
+}
 .shell[data-bg="blue"] .cc-hub-np,
 .shell[data-bg="frame"] .cc-hub-np {
   background: rgba(18, 21, 27, 0.76);
@@ -3003,6 +3025,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="christmas"] .cc-hub-np {
   background: rgba(14, 22, 38, 0.80);
   border-color: rgba(218, 190, 136, 0.48);
+}
+.shell[data-season="capybara"] .cc-hub-np {
+  background: rgba(28, 20, 15, 0.82);
+  border-color: rgba(232, 182, 102, 0.50);
 }
 /* test140(사용자 요청): 재생 중 카드도 허브 타일처럼 GPT 생성 그림 바탕(assets/xmas/hub-np.jpg, 596:448).
    글자·버튼이 읽히게 위에 남색 막을 깐다. 크리스마스일 때만 규칙이 맞아 그때만 그림을 읽는다. */
@@ -3014,17 +3040,33 @@ button.detail-settings-row.switch-row .stock-row-note {
   background-position: 0 0, center;
   background-repeat: no-repeat;
 }
+.shell[data-season="capybara"] .ccnc-canvas .cc-hub-np {
+  background-color: #19120e;
+  background-image: -webkit-linear-gradient(top, rgba(20, 14, 10, 0.36), rgba(20, 14, 10, 0.58)), url(capybara/hub-np.jpg);
+  background-image: linear-gradient(to bottom, rgba(20, 14, 10, 0.36), rgba(20, 14, 10, 0.58)), url(capybara/hub-np.jpg);
+  background-size: 100% 100%, cover;
+  background-position: 0 0, center;
+  background-repeat: no-repeat;
+}
 .shell[data-season="christmas"] .cc-hub-art {
   border-color: rgba(218, 190, 136, 0.28);
 }
-.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np-ctrl {
+.shell[data-season="capybara"] .cc-hub-art {
+  border-color: rgba(232, 182, 102, 0.30);
+}
+.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np-ctrl,
+.shell[data-season="capybara"] .ccnc-canvas .cc-hub-np-ctrl {
   background: rgba(255, 240, 205, 0.09);
 }
-.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np-ctrl:active {
+.shell[data-season="christmas"] .ccnc-canvas .cc-hub-np-ctrl:active,
+.shell[data-season="capybara"] .ccnc-canvas .cc-hub-np-ctrl:active {
   background: rgba(226, 189, 118, 0.28);
 }
 .shell[data-season="christmas"] .hub-pager-dot.on {
   background: #dec084;
+}
+.shell[data-season="capybara"] .hub-pager-dot.on {
+  background: #f0c46c;
 }
 .shell[data-bg="blue"] .cc-h-panel,
 .shell[data-bg="frame"] .cc-h-panel {
@@ -3032,6 +3074,9 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .shell[data-season="christmas"] .cc-h-panel {
   background: rgba(14, 22, 38, 0.76);
+}
+.shell[data-season="capybara"] .cc-h-panel {
+  background: rgba(28, 20, 15, 0.78);
 }
 .shell[data-bg="blue"] .detail-settings-art img.ccnc-art,
 .shell[data-bg="frame"] .detail-settings-art img.ccnc-art {
@@ -3041,6 +3086,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="christmas"] .detail-settings-art img.ccnc-art {
   border-radius: 14px;
   border: 1px solid rgba(218, 190, 136, 0.22);
+}
+.shell[data-season="capybara"] .detail-settings-art img.ccnc-art {
+  border-radius: 14px;
+  border: 1px solid rgba(232, 182, 102, 0.24);
 }
 /* 0.5.0-test131: 크리스마스 테마(시안 A — 겨울 밤 네이비 & 샴페인 골드).
    화면구성 › 테마 설정에서 켜고 끈다. 기본은 꺼짐(none)이라 bar_guard 기준값과 기본 테마에 영향 없음.
@@ -3141,6 +3190,100 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="christmas"] .standby-dial circle,
 .shell[data-season="christmas"] .standby-dial path { stroke: #c9ad74; }
 .shell[data-season="christmas"] .standby-dial line { stroke: #f6f2e8; }
+/* 0.5.0-test143: 카피바라 2D 테마(코코아 나이트 & 버터 크림 골드). */
+.shell[data-season="capybara"] { background: #120d0a; }
+.shell[data-season="capybara"] .wallpaper { opacity: 1; }
+.shell[data-season="capybara"] .wallpaper canvas { display: block; }
+.shell[data-season="capybara"] .wallpaper-photo { display: none; }
+.shell[data-season="capybara"] .top-date { color: #faf0dc; }
+.shell[data-season="capybara"] .hcard.chamfer-br > .hcard-art { border-color: #cfa058; }
+.shell[data-season="capybara"] #map-slot { background: rgba(23, 17, 13, 0.90); }
+.shell[data-season="capybara"] .map-loading.no-snap { background: #1b130f; }
+.shell[data-season="capybara"] .map-loading p { color: #dfd2c2; }
+.shell[data-season="capybara"] #map-loading .k8-progress { background: rgba(240, 196, 108, 0.20); }
+.shell[data-season="capybara"] #map-loading .k8-progress:after { background: #f0c46c; }
+.shell[data-season="capybara"]:not(.in-detail) .k8-shimmer { background: #241a14; }
+.shell[data-season="capybara"]:not(.in-detail) .k8-skel-line { background: rgba(210, 176, 136, 0.22); }
+.shell[data-season="capybara"] .map-art-status .ico { color: #f0c87e; }
+.shell[data-season="capybara"] .map-art-status p { color: #f0e4d2; }
+.shell[data-season="capybara"] .hcard-caption,
+.shell[data-season="capybara"] .app-tile-caption { border-left-color: #cfa058; }
+.shell[data-season="capybara"] .hcard-caption {
+  border-top-color: rgba(232, 182, 102, 0.24);
+  background: -webkit-linear-gradient(135deg, transparent 1.46vw, #cfa058 1.49vw, #cfa058 1.56vw, #1c1410 1.59vw);
+  background: linear-gradient(315deg, transparent 1.46vw, #cfa058 1.49vw, #cfa058 1.56vw, #1c1410 1.59vw);
+}
+.shell[data-season="capybara"] .app-tile-caption {
+  border-top: 1px solid rgba(232, 182, 102, 0.26);
+  -webkit-align-items: flex-start;
+  align-items: flex-start;
+  padding-top: 1.4vw;
+  background: -webkit-linear-gradient(135deg, transparent 1.46vw, #cfa058 1.49vw, #cfa058 1.56vw, #332419 1.59vw, #201712 38%, #1c1410 76%);
+  background: linear-gradient(315deg, transparent 1.46vw, #cfa058 1.49vw, #cfa058 1.56vw, #332419 1.59vw, #201712 38%, #1c1410 76%);
+}
+.legacy .shell[data-season="capybara"] .app-tile-caption {
+  padding-top: 18px;
+  background: -webkit-linear-gradient(135deg, transparent 18.6px, #cfa058 19.2px, #cfa058 20.4px, #332419 21px, #201712 40%, #1c1410 76%);
+  background: linear-gradient(315deg, transparent 18.6px, #cfa058 19.2px, #cfa058 20.4px, #332419 21px, #201712 40%, #1c1410 76%);
+}
+.legacy .shell[data-season="capybara"] .hcard-caption {
+  background: -webkit-linear-gradient(135deg, transparent 18.6px, #cfa058 19.2px, #cfa058 20.4px, #1c1410 21px);
+  background: linear-gradient(315deg, transparent 18.6px, #cfa058 19.2px, #cfa058 20.4px, #1c1410 21px);
+}
+.shell[data-season="capybara"] .hcard-caption::before,
+.shell[data-season="capybara"] .hcard-caption::after,
+.shell[data-season="capybara"] .app-tile-caption::before,
+.shell[data-season="capybara"] .app-tile-caption::after { background: #cfa058; }
+.shell[data-season="capybara"] .hcard-caption-main strong,
+.shell[data-season="capybara"] .app-tile-caption strong { color: #faf2e4; }
+.shell[data-season="capybara"] .app-tile.tile-hidden .app-tile-caption strong { color: #6b6b6b; }
+.shell[data-season="capybara"] .hcard-caption-main span { color: #c4b098; }
+.shell[data-season="capybara"] .circle-btn.warm-ring,
+.shell[data-season="capybara"] .circle-btn.media-ring,
+.shell[data-season="capybara"] #home-play-btn,
+.shell[data-season="capybara"] #home-source-btn {
+  background: rgba(30, 21, 16, 0.82);
+  border-color: #dfa958;
+  color: #f4d89e;
+  box-shadow: 0 0 8px rgba(232, 182, 102, 0.24), inset 0 0 7px rgba(232, 182, 102, 0.14);
+}
+.shell[data-season="capybara"] .circle-btn.warm-ring .ico-grey,
+.shell[data-season="capybara"] .circle-btn.media-ring .ico-grey,
+.shell[data-season="capybara"] #home-source-btn .ico-grey { color: #f4d89e; }
+.shell[data-season="capybara"] .circle-btn .ico-cut { stroke: #1c1410; }
+.shell[data-season="capybara"] .circle-btn .ico-cut-fill { fill: #1c1410; }
+.shell[data-season="capybara"]:not(.in-detail) .circle-btn.holding,
+.shell[data-season="capybara"] #home-play-btn.holding,
+.shell[data-season="capybara"] #home-source-btn.holding {
+  background: rgba(240, 196, 108, 0.28); border-color: #ffe2a4; color: #fff;
+}
+.shell[data-season="capybara"] .pager-bar { background: rgba(216, 196, 172, 0.34); }
+.shell[data-season="capybara"] .pager-bar[aria-current="true"] {
+  background: #f0c46c; box-shadow: 0 0 8px rgba(240, 196, 108, 0.58);
+}
+.shell[data-season="capybara"] .standby-date,
+.shell[data-season="capybara"] .standby-clock,
+.shell[data-season="capybara"] .standby-dial,
+.shell[data-season="capybara"] .standby-weather,
+.shell[data-season="capybara"] .standby-media { position: relative; z-index: 2; }
+.shell[data-season="capybara"] .standby-xmas-art {
+  display: block; position: absolute; right: 0; top: 0; bottom: 0; width: 65%; height: 100%;
+  pointer-events: none; z-index: 1;
+  -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  background: url(capybara/standby-art.webp) right bottom no-repeat; background-size: auto 100%;
+}
+.shell[data-season="capybara"] .standby-date,
+.shell[data-season="capybara"] .standby-media-tag { color: #f0c678; }
+.shell[data-season="capybara"] .standby-clock { color: #faf2e4; }
+.shell[data-season="capybara"] .standby-clock small { color: #e6ba6c; }
+.shell[data-season="capybara"] .standby-weather { color: #ede0ce; }
+.shell[data-season="capybara"] .standby-media-title { color: #faf2e4; }
+.shell[data-season="capybara"] .standby-media-sub { color: #c4b098; }
+.shell[data-season="capybara"] .standby-dial { color: #f2cf8a; }
+.shell[data-season="capybara"] .standby-dial circle,
+.shell[data-season="capybara"] .standby-dial path { stroke: #d6a65a; }
+.shell[data-season="capybara"] .standby-dial line { stroke: #faf2e4; }
 </style>
 </head>
 <body>
@@ -3961,9 +4104,9 @@ button.detail-settings-row.switch-row .stock-row-note {
   var wallpaperPhotoSrc = null;
   function applyWallpaperPhoto() {
     if (shell && state.page === 'standby' && state.standbyMode === 'frame') {
-      setClass(shell, 'standby-frame', state.seasonTheme !== 'christmas');
+      setClass(shell, 'standby-frame', !hasSeasonTheme());
     }
-    var useFrame = state.seasonTheme !== 'christmas' &&
+    var useFrame = !hasSeasonTheme() &&
       (state.bgMode === 'frame' || (shell && shell.className.indexOf('standby-frame') >= 0));
     var src = useFrame ? framePhoto() : '';
     if (src === wallpaperPhotoSrc) return;
@@ -3975,11 +4118,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (BG_MODES.indexOf(mode) < 0) mode = 'dark';
     state.bgMode = mode;
     shell.setAttribute('data-bg', mode);
-    if (state.seasonTheme === 'christmas') {
+    if (hasSeasonTheme()) {
+      var tName = SEASON_LABELS[state.seasonTheme] || '테마';
       if (mode === 'frame' && !framePhoto()) {
-        showNotice('디지털 액자 이미지가 없습니다. 크리스마스 테마를 끄면 선택한 홈 배경이 적용됩니다.');
+        showNotice('디지털 액자 이미지가 없습니다. ' + tName + ' 테마를 끄면 선택한 홈 배경이 적용됩니다.');
       } else {
-        showNotice('크리스마스 테마를 끄면 선택한 홈 배경이 적용됩니다.');
+        showNotice(tName + ' 테마를 끄면 선택한 홈 배경이 적용됩니다.');
       }
     } else if (mode === 'frame') {
       requestStockFrame(false);
@@ -3990,7 +4134,13 @@ button.detail-settings-row.switch-row .stock-row-note {
   function nextBgMode() {
     return BG_MODES[(BG_MODES.indexOf(state.bgMode) + 1) % BG_MODES.length];
   }
-  var SEASON_THEMES = ['none', 'christmas'];
+  var SEASON_THEMES = ['none', 'christmas', 'capybara'];
+  var SEASON_LABELS = { none: '꺼짐', christmas: '크리스마스', capybara: '카피바라 2D' };
+  var SEASON_DIR = { christmas: 'xmas', capybara: 'capybara' };
+  function hasSeasonTheme() { return state.seasonTheme !== 'none'; }
+  function nextSeasonTheme() {
+    return SEASON_THEMES[(SEASON_THEMES.indexOf(state.seasonTheme) + 1) % SEASON_THEMES.length];
+  }
   function setSeasonTheme(theme) {
     if (SEASON_THEMES.indexOf(theme) < 0) theme = 'none';
     shell.setAttribute('data-season', theme);
@@ -3998,8 +4148,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     state.seasonTheme = theme;
     lastMediaCardKey = '';
     lastPhoneCardKey = '';
-    if (theme !== 'christmas') releaseXmasTileImages();
-    if (theme !== 'christmas' && (state.bgMode === 'frame' || (state.page === 'standby' && state.standbyMode === 'frame')) && !photo.standby) requestStockFrame(false);
+    releaseXmasTileImages();
+    if (!hasSeasonTheme() && (state.bgMode === 'frame' || (state.page === 'standby' && state.standbyMode === 'frame')) && !photo.standby) requestStockFrame(false);
     applyWallpaperPhoto();
     drawWallpaper();
     invalidateAppsCache();
@@ -4390,7 +4540,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   restoreDisplay();
-  if (state.bgMode === 'frame' && state.seasonTheme !== 'christmas') requestStockFrame(false);
+  if (state.bgMode === 'frame' && !hasSeasonTheme()) requestStockFrame(false);
   applyMockStockValues();
   setTimeout(applyPcSectionParam, 0);
   if (livePreview) {
@@ -4676,6 +4826,87 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.fillRect(0, h * 0.88, w, h * 0.12);
   }
 
+  function drawCapybaraWallpaper(ctx, w, h) {
+    // 0.5.0-test143: 카피바라 2D — 따뜻한 코코아 나이트 + 버터 크림 골드 보케 + 미세한 반딧불이 별빛
+    var sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#120c09');
+    sky.addColorStop(0.45, '#1b130e');
+    sky.addColorStop(0.80, '#221812');
+    sky.addColorStop(1, '#140e0b');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    var glows = [
+      [0.84, 0.14, 0.30, 'rgba(246, 196, 106, 0.18)', 'rgba(246, 196, 106, 0)'],
+      [0.06, 0.52, 0.24, 'rgba(240, 178, 96, 0.13)', 'rgba(240, 178, 96, 0)'],
+      [0.95, 0.62, 0.22, 'rgba(244, 188, 102, 0.15)', 'rgba(244, 188, 102, 0)'],
+      [0.45, 0.96, 0.44, 'rgba(176, 122, 82, 0.14)', 'rgba(176, 122, 82, 0)']
+    ];
+    for (var gi = 0; gi < glows.length; gi++) {
+      var gl = glows[gi];
+      var gr = Math.max(w, h) * gl[2];
+      var rg = ctx.createRadialGradient(w * gl[0], h * gl[1], 0, w * gl[0], h * gl[1], gr);
+      rg.addColorStop(0, gl[3]);
+      rg.addColorStop(1, gl[4]);
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    var bokeh = [
+      [0.74, 0.05, 22, 0.20, 1], [0.80, 0.09, 34, 0.22, 1], [0.85, 0.04, 18, 0.16, 1],
+      [0.88, 0.13, 28, 0.18, 1], [0.97, 0.18, 24, 0.20, 1], [0.985, 0.36, 26, 0.22, 1],
+      [0.988, 0.60, 22, 0.20, 1], [0.015, 0.34, 24, 0.17, 1], [0.012, 0.62, 30, 0.22, 1],
+      [0.045, 0.78, 18, 0.14, 0], [0.22, 0.06, 16, 0.12, 0], [0.36, 0.04, 20, 0.11, 1],
+      [0.505, 0.10, 14, 0.15, 1], [0.68, 0.08, 15, 0.14, 1], [0.91, 0.94, 20, 0.16, 1],
+      [0.14, 0.93, 18, 0.14, 0]
+    ];
+    var scale = w / 1280;
+    for (var bi = 0; bi < bokeh.length; bi++) {
+      var bk = bokeh[bi];
+      var bx = w * bk[0], by = h * bk[1], br = bk[2] * scale;
+      var bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+      if (bk[4]) {
+        bg.addColorStop(0, 'rgba(255, 232, 174, ' + bk[3] + ')');
+        bg.addColorStop(0.55, 'rgba(238, 184, 96, ' + (bk[3] * 0.45) + ')');
+        bg.addColorStop(1, 'rgba(238, 184, 96, 0)');
+      } else {
+        bg.addColorStop(0, 'rgba(255, 240, 214, ' + bk[3] + ')');
+        bg.addColorStop(0.55, 'rgba(224, 176, 128, ' + (bk[3] * 0.4) + ')');
+        bg.addColorStop(1, 'rgba(224, 176, 128, 0)');
+      }
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawSparkle4(ctx, w * 0.592, h * 0.056, 18 * scale, 'rgba(255, 224, 148, 0.92)', 0.42);
+
+    var seed = 20261207;
+    function rnd() {
+      seed = (seed * 1664525 + 1013904223) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    }
+    for (var fi = 0; fi < 70; fi++) {
+      var fx = rnd() * w;
+      var fy = rnd() * h;
+      var fr = (0.75 + rnd() * 1.9) * scale;
+      var fa = 0.20 + rnd() * 0.58;
+      ctx.fillStyle = (fi % 3 === 0)
+        ? 'rgba(255, 224, 148, ' + (fa * 0.9).toFixed(2) + ')'
+        : 'rgba(255, 242, 218, ' + (fa * 0.78).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    var mist = ctx.createLinearGradient(0, h * 0.88, 0, h);
+    mist.addColorStop(0, 'rgba(18, 12, 9, 0)');
+    mist.addColorStop(1, 'rgba(12, 8, 6, 0.56)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, h * 0.88, w, h * 0.12);
+  }
+
   /* Draw 5W Mod Blue Wallpaper (1s / 2.5s / 14.2s) */
   function drawWallpaper() {
     var info = setupCanvas(document.getElementById('wallpaper-canvas'));
@@ -4683,6 +4914,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     var ctx = info.ctx, w = info.w, h = info.h;
     if (state.seasonTheme === 'christmas') {
       drawChristmasWallpaper(ctx, w, h);
+      return;
+    }
+    if (state.seasonTheme === 'capybara') {
+      drawCapybaraWallpaper(ctx, w, h);
       return;
     }
     var grad = ctx.createLinearGradient(0, 0, w, h);
@@ -4720,11 +4955,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!info) return;
     var ctx = info.ctx, w = info.w, h = info.h;
 
-    var xmas = state.seasonTheme === 'christmas' && !isDetail;
-    ctx.fillStyle = xmas ? '#0c1526' : '#0d131c';
+    var xmas = hasSeasonTheme() && !isDetail;
+    var capy = state.seasonTheme === 'capybara' && !isDetail;
+    ctx.fillStyle = capy ? '#17110d' : (xmas ? '#0c1526' : '#0d131c');
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = xmas ? '#142138' : '#161f2c';
+    ctx.fillStyle = capy ? '#241b15' : (xmas ? '#142138' : '#161f2c');
     var blocks = [
       [0.06, 0.08, 0.25, 0.34], [0.36, 0.06, 0.28, 0.26], [0.70, 0.10, 0.24, 0.32],
       [0.08, 0.52, 0.26, 0.38], [0.58, 0.50, 0.32, 0.38]
@@ -4807,12 +5043,13 @@ button.detail-settings-row.switch-row .stock-row-note {
       halo.addColorStop(1, 'rgba(242, 208, 140, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath(); ctx.arc(cx, cy, r * 1.9, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(18, 28, 46, 0.88)';
+      ctx.fillStyle = capy ? 'rgba(32, 22, 16, 0.90)' : 'rgba(18, 28, 46, 0.88)';
       ctx.beginPath(); ctx.arc(cx, cy, r * 0.95, 0, Math.PI * 2); ctx.fill();
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = '#e5c689';
+      ctx.strokeStyle = capy ? '#f0c46c' : '#e5c689';
       ctx.stroke();
-      drawSnowflake(ctx, cx, cy, r * 0.56, '#f8e6bd', 1.5);
+      if (capy) drawSparkle4(ctx, cx, cy, r * 0.62, '#ffe094', 0.45);
+      else drawSnowflake(ctx, cx, cy, r * 0.56, '#f8e6bd', 1.5);
       return;
     }
     ctx.fillStyle = '#ffffff';
@@ -4847,19 +5084,20 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (canvas.clientWidth > 0) lastMediaCardKey = key;
     var ctx = info.ctx, w = info.w, h = info.h;
 
-    if (state.seasonTheme === 'christmas') {
+    if (hasSeasonTheme()) {
+      var capyM = state.seasonTheme === 'capybara';
       var mg = ctx.createLinearGradient(0, 0, w, h);
-      mg.addColorStop(0, '#0f182a');
-      mg.addColorStop(0.55, '#19263e');
-      mg.addColorStop(1, '#101829');
+      mg.addColorStop(0, capyM ? '#1c1410' : '#0f182a');
+      mg.addColorStop(0.55, capyM ? '#291d16' : '#19263e');
+      mg.addColorStop(1, capyM ? '#1a120e' : '#101829');
       ctx.fillStyle = mg;
       ctx.fillRect(0, 0, w, h);
 
-      // 시안 A: 대각선 샴페인 골드 빛줄기
+      // 대각선 골드 빛줄기
       var beam = ctx.createLinearGradient(w * 0.88, 0, w * 0.16, h);
-      beam.addColorStop(0, 'rgba(222, 190, 128, 0.52)');
-      beam.addColorStop(0.45, 'rgba(196, 162, 102, 0.24)');
-      beam.addColorStop(1, 'rgba(152, 126, 82, 0.04)');
+      beam.addColorStop(0, capyM ? 'rgba(244, 198, 114, 0.48)' : 'rgba(222, 190, 128, 0.52)');
+      beam.addColorStop(0.45, capyM ? 'rgba(220, 166, 92, 0.22)' : 'rgba(196, 162, 102, 0.24)');
+      beam.addColorStop(1, capyM ? 'rgba(176, 124, 72, 0.04)' : 'rgba(152, 126, 82, 0.04)');
       ctx.fillStyle = beam;
       ctx.beginPath();
       ctx.moveTo(w * 0.44, 0); ctx.lineTo(w, 0);
@@ -4887,6 +5125,58 @@ button.detail-settings-row.switch-row .stock-row-note {
         ctx.restore();
         drawCover(ctx, xInset, xInset, xSide, xSide);
         ctx.strokeStyle = 'rgba(224, 194, 136, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(xInset + 0.5, xInset + 0.5, xSide - 1, xSide - 1);
+        return;
+      }
+
+      if (capyM) {
+        // 카피바라 2D 표지 없을 때: 따뜻한 코코아 바탕 + 골드 LP 링 + 유자 엠블럼
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+        ctx.shadowBlur = 16;
+        ctx.shadowOffsetY = 5;
+        var ccg = ctx.createLinearGradient(xInset, xInset, xInset + xSide, xInset + xSide);
+        ccg.addColorStop(0, '#2c1f17');
+        ccg.addColorStop(0.55, '#1e1510');
+        ccg.addColorStop(1, '#140e0a');
+        ctx.fillStyle = ccg;
+        ctx.fillRect(xInset, xInset, xSide, xSide);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath(); ctx.rect(xInset, xInset, xSide, xSide); ctx.clip();
+        var mcx = xInset + xSide * 0.50, mcy = xInset + xSide * 0.52;
+        ctx.strokeStyle = 'rgba(240, 196, 108, 0.22)';
+        ctx.lineWidth = Math.max(1, xSide * 0.008);
+        for (var ri = 1; ri <= 3; ri++) {
+          ctx.beginPath();
+          ctx.arc(mcx, mcy, xSide * (0.16 + ri * 0.085), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // 작은 황금 유자 & 잎사귀 라인 아트
+        var yr = xSide * 0.145;
+        ctx.fillStyle = 'rgba(242, 186, 82, 0.22)';
+        ctx.beginPath(); ctx.arc(mcx, mcy + yr * 0.12, yr, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#f0c46c';
+        ctx.lineWidth = Math.max(1.5, xSide * 0.012);
+        ctx.beginPath(); ctx.arc(mcx, mcy + yr * 0.12, yr, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(mcx, mcy - yr * 0.88);
+        ctx.lineTo(mcx, mcy - yr * 1.18);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(138, 186, 114, 0.45)';
+        ctx.strokeStyle = '#c8de9a';
+        ctx.lineWidth = Math.max(1.2, xSide * 0.009);
+        ctx.beginPath();
+        ctx.moveTo(mcx, mcy - yr * 0.96);
+        ctx.quadraticCurveTo(mcx + yr * 0.58, mcy - yr * 1.38, mcx + yr * 0.84, mcy - yr * 0.88);
+        ctx.quadraticCurveTo(mcx + yr * 0.36, mcy - yr * 0.72, mcx, mcy - yr * 0.96);
+        ctx.fill(); ctx.stroke();
+        drawSparkle4(ctx, xInset + xSide * 0.22, xInset + xSide * 0.26, xSide * 0.055, '#ffe094', 0.38);
+        drawSparkle4(ctx, xInset + xSide * 0.80, xInset + xSide * 0.76, xSide * 0.042, '#f4cf82', 0.35);
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(232, 182, 102, 0.30)';
         ctx.lineWidth = 1;
         ctx.strokeRect(xInset + 0.5, xInset + 0.5, xSide - 1, xSide - 1);
         return;
@@ -5192,7 +5482,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function strokeChamferTopLeft(ctx, w, h, cut) {
     var c = Math.max(0, Math.min(cut, w - 1, h - 1));
     ctx.save();
-    ctx.strokeStyle = state.seasonTheme === 'christmas' ? '#a88f60' : '#464748';
+    ctx.strokeStyle = state.seasonTheme === 'capybara' ? '#cfa058' : (state.seasonTheme === 'christmas' ? '#a88f60' : '#464748');
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0.5, h);
@@ -5209,7 +5499,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!canvas) return;
     var tileId = state.homeThirdTile || 'phone';
     var cut = chamferCutPx();
-    var xmas = state.seasonTheme === 'christmas';
+    var xmas = hasSeasonTheme();
     var artIdx = xmas ? xmasArtIndexForTile(tileId, 3) : -1;
     var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
     var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut + ':' + state.seasonTheme + (xmas ? ':' + artIdx + ':' + (xmasImg ? '1' : '0') : '');
@@ -5490,13 +5780,17 @@ button.detail-settings-row.switch-row .stock-row-note {
     xmasTileImgs = {};
   }
   function getXmasTileImg(artIdx) {
+    var theme = state.seasonTheme;
+    var dir = SEASON_DIR[theme];
+    if (!dir) return null;
     var idx = ((artIdx || 0) % XMAS_TILE_COUNT + XMAS_TILE_COUNT) % XMAS_TILE_COUNT;
-    var img = xmasTileImgs[idx];
+    var cacheKey = theme + ':' + idx;
+    var img = xmasTileImgs[cacheKey];
     if (!img) {
       img = new Image();
-      (function (loadedIdx) {
+      (function (loadedTheme, loadedIdx) {
         img.onload = function () {
-          if (state.seasonTheme !== 'christmas') return;
+          if (state.seasonTheme !== loadedTheme) return;
           var list = document.querySelectorAll('.apps-view canvas');
           for (var j = 0; j < list.length; j++) {
             var c = list[j];
@@ -5512,9 +5806,9 @@ button.detail-settings-row.switch-row .stock-row-note {
             drawPhoneCardCanvas();
           }
         };
-      })(idx);
-      img.src = 'xmas/tile-' + idx + '.jpg';
-      xmasTileImgs[idx] = img;
+      })(theme, idx);
+      img.src = dir + '/tile-' + idx + '.jpg';
+      xmasTileImgs[cacheKey] = img;
     }
     return (img && img.complete && img.naturalWidth > 0) ? img : null;
   }
@@ -5551,11 +5845,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
     } else {
-      // 이미지 디코딩 직전에도 빈 칸 없이 미드나잇 네이비·골드 빛줄기 예비 배경 표시
+      var capyT = state.seasonTheme === 'capybara';
+      // 이미지 디코딩 직전에도 빈 칸 없이 테마 색 예비 배경 표시
       var bg = ctx.createLinearGradient(0, 0, w, h);
-      bg.addColorStop(0, '#091426');
-      bg.addColorStop(0.55, '#11223d');
-      bg.addColorStop(1, '#111826');
+      bg.addColorStop(0, capyT ? '#18110d' : '#091426');
+      bg.addColorStop(0.55, capyT ? '#261b14' : '#11223d');
+      bg.addColorStop(1, capyT ? '#1c1410' : '#111826');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
       var streak = ctx.createLinearGradient(0, h * 0.28, w, h * 0.04);
@@ -5571,15 +5866,15 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     // 좌상단 작은 아이콘이 어떤 사진 위에서도 또렷하도록 은은한 어둠 비네팅
     var topVig = ctx.createRadialGradient(w * 0.18, h * 0.14, 0, w * 0.18, h * 0.14, Math.max(w * 0.42, h * 0.32));
-    topVig.addColorStop(0, 'rgba(5, 11, 22, 0.52)');
+    topVig.addColorStop(0, state.seasonTheme === 'capybara' ? 'rgba(18, 12, 9, 0.52)' : 'rgba(5, 11, 22, 0.52)');
     topVig.addColorStop(1, 'rgba(5, 11, 22, 0)');
     ctx.fillStyle = topVig;
     ctx.fillRect(0, 0, w, h * 0.45);
 
     // 65% 가로 구분선 위쪽이 자연스럽게 가라앉도록 은은한 하단 페이드
     var shade = ctx.createLinearGradient(0, h * 0.78, 0, h);
-    shade.addColorStop(0, 'rgba(17, 24, 38, 0)');
-    shade.addColorStop(1, 'rgba(17, 24, 38, 0.62)');
+    shade.addColorStop(0, state.seasonTheme === 'capybara' ? 'rgba(28, 20, 16, 0)' : 'rgba(17, 24, 38, 0)');
+    shade.addColorStop(1, state.seasonTheme === 'capybara' ? 'rgba(28, 20, 16, 0.62)' : 'rgba(17, 24, 38, 0.62)');
     ctx.fillStyle = shade;
     ctx.fillRect(0, h * 0.78, w, h * 0.22);
   }
@@ -5588,7 +5883,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var colIdx = parseInt(c.getAttribute('data-col'), 10) || 0;
     var tid = c.getAttribute('data-tile-id');
     var ready = '';
-    if (state.seasonTheme === 'christmas') {
+    if (hasSeasonTheme()) {
       var artIdx = xmasArtIndexForTile(tid, colIdx);
       ready = ':' + artIdx + (getXmasTileImg(artIdx) ? ':1' : ':0');
     }
@@ -5601,7 +5896,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (!info) return;
       var colIdx = parseInt(c.getAttribute('data-col'), 10) || 0;
       var tileId = c.getAttribute('data-tile-id');
-      var xmas = state.seasonTheme === 'christmas';
+      var xmas = hasSeasonTheme();
       var artIdx = xmas ? xmasArtIndexForTile(tileId, colIdx) : -1;
       var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
       c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme + (xmas ? ':' + artIdx + (xmasImg ? ':1' : ':0') : ''));
@@ -6731,11 +7026,13 @@ button.detail-settings-row.switch-row .stock-row-note {
   // 아이콘은 그대로 위에 얹고, 가운데를 살짝 어둡게 해 흰 아이콘이 읽히게 한다. 그림이 없으면 아래 그라데이션이 그대로 보인다.
   var XMAS_HUB_IDS = /^(fm|am|dmb|bt|usb|usbvideo|melon|genie|nature|carplay|aa)$/;
   function hubXmasLayer(id) {
-    if (state.seasonTheme !== 'christmas' || !XMAS_HUB_IDS.test(id)) return '';
+    var dir = SEASON_DIR[state.seasonTheme];
+    if (!dir || !XMAS_HUB_IDS.test(id)) return '';
+    var vc = state.seasonTheme === 'capybara' ? '#120c09' : '#040914';
     return '<defs><radialGradient id="hubV_' + id + '" cx=".5" cy=".5" r=".5">' +
-      '<stop offset="0" stop-color="#040914" stop-opacity=".28"/><stop offset=".75" stop-color="#040914" stop-opacity=".08"/>' +
-      '<stop offset="1" stop-color="#040914" stop-opacity="0"/></radialGradient></defs>' +
-      '<image x="0" y="0" width="282" height="282" preserveAspectRatio="xMidYMid slice" xlink:href="xmas/hub-' + id + '.jpg"/>' +
+      '<stop offset="0" stop-color="' + vc + '" stop-opacity=".28"/><stop offset=".75" stop-color="' + vc + '" stop-opacity=".08"/>' +
+      '<stop offset="1" stop-color="' + vc + '" stop-opacity="0"/></radialGradient></defs>' +
+      '<image x="0" y="0" width="282" height="282" preserveAspectRatio="xMidYMid slice" xlink:href="' + dir + '/hub-' + id + '.jpg"/>' +
       '<rect width="282" height="282" fill="url(#hubV_' + id + ')"/>';
   }
 
@@ -9928,12 +10225,11 @@ button.detail-settings-row.switch-row .stock-row-note {
         return '<button type="button" class="' + (style || 'theme-control') + '" data-host="' + action + '">' + title + '</button>';
       };
       panel.innerHTML = '<p class="sl-desc">ccNC 테마의 화면과 동작을 설정합니다.</p>' +
-        '<button type="button" class="detail-settings-row" data-local="toggle-christmas" role="switch" aria-checked="' +
-        (state.seasonTheme === 'christmas') + '" data-switch-desc="' +
-        '겨울 밤 네이비·골드 배경을 테마 전체 화면에 적용하고 사진형 크리스마스 타일을 표시합니다.">' +
-        '<span>크리스마스 테마</span><output>' + (state.seasonTheme === 'christmas' ? '켜짐' : '꺼짐') + '</output></button>' +
+        '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-christmas" data-switch-desc="' +
+        '크리스마스 또는 카피바라 2D 테마를 전체 화면에 적용하고 전용 일러스트 타일을 표시합니다.">' +
+        '<span>디스플레이 테마</span><output>' + (SEASON_LABELS[state.seasonTheme] || '꺼짐') + '</output></button>' +
         '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>테마 배경</span><output>' +
-        (BG_LABELS[state.bgMode] || BG_LABELS.dark) + (state.seasonTheme === 'christmas' ? ' (크리스마스 우선)' : '') + '</output></button>' +
+        (BG_LABELS[state.bgMode] || BG_LABELS.dark) + (hasSeasonTheme() ? ' (' + (SEASON_LABELS[state.seasonTheme] || '테마') + ' 우선)' : '') + '</output></button>' +
           '<div class="detail-settings-row"><span>테마 화면 밝기</span><div>' +
           slExternal('brightness-down', '−') + '<output id="theme-brightness"></output>' + slExternal('brightness-up', '+') + '</div></div>' +
           '<button type="button" class="detail-settings-row" data-host="auto-start-toggle"><span>시동 후 자동 실행</span>' +
@@ -9969,7 +10265,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (!b || b === panel) return;
         if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
         else if (b.getAttribute('data-local') === 'toggle-christmas') {
-          setSeasonTheme(state.seasonTheme === 'christmas' ? 'none' : 'christmas');
+          setSeasonTheme(nextSeasonTheme());
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
         } else if (b.getAttribute('data-local') === 'toggle-bg') {
           setBgMode(nextBgMode());
@@ -10153,39 +10449,40 @@ button.detail-settings-row.switch-row .stock-row-note {
         ctx.fillRect(w * .088, h * .144, w * .781, h * .491);
         ctx.fillStyle = '#050505';
         ctx.fillRect(w * .12, h * .19, w * .717, h * .40);
-      } else if (state.slTab === 'theme' && state.seasonTheme === 'christmas') {
+      } else if (state.slTab === 'theme' && hasSeasonTheme()) {
         var rx = w * 0.10, ry = h * 0.22, rw = w * 0.80, rh = h * 0.50;
+        var isCapy = state.seasonTheme === 'capybara';
         var sg = ctx.createLinearGradient(rx, ry, rx, ry + rh);
-        sg.addColorStop(0, '#050b18'); sg.addColorStop(1, '#0e1e38');
+        sg.addColorStop(0, isCapy ? '#120c09' : '#050b18'); sg.addColorStop(1, isCapy ? '#221812' : '#0e1e38');
         ctx.fillStyle = sg;
         ctx.fillRect(rx, ry, rw, rh);
-        // 작은 보케 & 별빛 & 설송
-        drawSparkle4(ctx, rx + rw * 0.62, ry + rh * 0.14, rw * 0.045, '#f6e2b4', 0.5);
-        drawSnowflake(ctx, rx + rw * 0.22, ry + rh * 0.14, rw * 0.032, 'rgba(225,240,255,0.45)', 1);
-        drawPineTree(ctx, rx + rw * 0.10, ry + rh, rw * 0.16, rh * 0.28, '#060f1e', 'rgba(200,224,248,0.28)');
-        drawPineTree(ctx, rx + rw * 0.88, ry + rh, rw * 0.18, rh * 0.30, '#060f1e', 'rgba(200,224,248,0.28)');
-        // 홈 3카드 미니어처 (샴페인 골드 테두리 + 골드 재생 버튼)
+        drawSparkle4(ctx, rx + rw * 0.62, ry + rh * 0.14, rw * 0.045, isCapy ? '#ffe094' : '#f6e2b4', 0.5);
+        if (!isCapy) {
+          drawSnowflake(ctx, rx + rw * 0.22, ry + rh * 0.14, rw * 0.032, 'rgba(225,240,255,0.45)', 1);
+          drawPineTree(ctx, rx + rw * 0.10, ry + rh, rw * 0.16, rh * 0.28, '#060f1e', 'rgba(200,224,248,0.28)');
+          drawPineTree(ctx, rx + rw * 0.88, ry + rh, rw * 0.18, rh * 0.30, '#060f1e', 'rgba(200,224,248,0.28)');
+        }
         var cy0 = ry + rh * 0.24, ch0 = rh * 0.60;
         var cards = [[0.04, 0.45], [0.51, 0.29], [0.82, 0.14]];
+        var bdCol = isCapy ? '#cfa058' : '#a88f60';
         for (var ci = 0; ci < cards.length; ci++) {
           var cx0 = rx + rw * cards[ci][0], cw0 = rw * cards[ci][1];
-          ctx.fillStyle = ci === 1 ? '#17243b' : '#101829';
+          ctx.fillStyle = isCapy ? (ci === 1 ? '#291d16' : '#1c1410') : (ci === 1 ? '#17243b' : '#101829');
           ctx.fillRect(cx0, cy0, cw0, ch0);
-          ctx.strokeStyle = '#a88f60';
+          ctx.strokeStyle = bdCol;
           ctx.lineWidth = 1.2;
           ctx.strokeRect(cx0, cy0, cw0, ch0);
         }
-        // 통일된 샴페인 골드 원형 버튼 4개 미니어처
         var br0 = Math.max(2.6, rw * 0.025);
         var bxs = [0.35, 0.43, 0.67, 0.745];
-        ctx.strokeStyle = '#c6a76c';
+        ctx.strokeStyle = isCapy ? '#dfa958' : '#c6a76c';
         ctx.lineWidth = 1.2;
         for (var bi = 0; bi < bxs.length; bi++) {
           ctx.beginPath();
           ctx.arc(rx + rw * bxs[bi], cy0 + ch0 * 0.78, br0, 0, Math.PI * 2);
           ctx.stroke();
         }
-        ctx.strokeStyle = '#a88f60';
+        ctx.strokeStyle = bdCol;
         ctx.lineWidth = 2;
         ctx.strokeRect(rx, ry, rw, rh);
       } else {
@@ -11149,11 +11446,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (next !== 'music') cancelPlaylistStep();
     setClass(shell, 'aux-mode', next === 'search' || next === 'memo');
     var standby = document.getElementById('view-standby');
-    if (next === 'standby' && state.standbyMode === 'frame' && state.seasonTheme !== 'christmas' && !photo.standby) requestStockFrame(false);
+    if (next === 'standby' && state.standbyMode === 'frame' && !hasSeasonTheme() && !photo.standby) requestStockFrame(false);
     // test127: 대기 화면 칸(.deck 안, 가장자리에서 들어간 자리)에 사진을 따로 깔면 전체 배경 사진 위에 한 장이 더 겹쳐
     // 테두리처럼 보였다(실차 사진 12-04) → 사진은 화면 전체 배경(.wallpaper-photo) 한 장만.
     standby.style.backgroundImage = '';
-    setClass(shell, 'standby-frame', next === 'standby' && state.standbyMode === 'frame' && state.seasonTheme !== 'christmas');
+    setClass(shell, 'standby-frame', next === 'standby' && state.standbyMode === 'frame' && !hasSeasonTheme());
     applyWallpaperPhoto();
     document.getElementById('standby-date').hidden = state.standbyMode === 'none';
     var analog = state.standbyMode === 'clock' && state.standbyClock === 'analog';
@@ -13748,7 +14045,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     void preview.offsetWidth;
     deck.classList.add('is-sliding');
     var xmasArt = document.getElementById('standby-xmas-art');
-    var xmasRole = state.seasonTheme === 'christmas'
+    var xmasRole = hasSeasonTheme()
       ? (state.page === 'standby' ? 'current' : (next === 'standby' ? 'preview' : ''))
       : '';
     var shellW = shell.clientWidth || width;
@@ -14171,7 +14468,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     shell.setAttribute('data-bg', state.bgMode);
     shell.setAttribute('data-style', state.graphicStyle);
     shell.setAttribute('data-season', state.seasonTheme);
-    if (state.seasonTheme !== 'christmas') releaseXmasTileImages();
+    releaseXmasTileImages();
     drawWallpaper();
     showPage(pageName);
     if (opts && opts.qcOpen) {

@@ -87,6 +87,19 @@ def build(sdk, jdk, output):
             # test139 크리스마스 미디어 허브 타일 배경(tools/xmas_hub_art.py, 300x300). 없는 것은 기본 그라데이션으로 그린다.
             for art in sorted(xmas_dir.glob("hub-*.jpg")):
                 apk.write(art, "assets/xmas/" + art.name)
+            # test143 카피바라 2D 테마 에셋(tools/capybara_art.py: standby-art.webp + tile-0..8.jpg + hub-*.jpg).
+            capy_dir = ROOT / "assets" / "capybara"
+            for i in range(9):
+                art = capy_dir / f"tile-{i}.jpg"
+                if not art.is_file():
+                    raise FileNotFoundError(f"Missing Capybara tile asset: {art}")
+                apk.write(art, "assets/capybara/" + art.name)
+            capy_standby = capy_dir / "standby-art.webp"
+            if not capy_standby.is_file():
+                raise FileNotFoundError(f"Missing Capybara standby asset: {capy_standby}")
+            apk.write(capy_standby, "assets/capybara/" + capy_standby.name)
+            for art in sorted(capy_dir.glob("hub-*.jpg")):
+                apk.write(art, "assets/capybara/" + art.name)
         aligned = stage / "aligned.apk"
         run(zipalign, "-f", "4", unsigned, aligned)
         stage_key = stage / "k8-home.p12"

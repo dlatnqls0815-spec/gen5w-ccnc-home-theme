@@ -1,5 +1,21 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test143: 카피바라 2D 테마 추가 (22종 전용 일러스트 + 코코아 나이트 & 버터 크림 골드 UI) (2026-12-05, 미설치, test142 위)
+- 요청: 저작권 걱정 없는 오리지널 2D 카피바라 캐릭터 테마를 크리스마스 테마와 같은 범위로 추가(각 앱 상황에 맞는 9종 타일 + 미디어 허브 12종 + 대기 화면 풀블리드).
+- **에셋**(`private/capybara-art/` 원본, `tools/capybara_art.py` 가공 → `assets/capybara/` 총 22장, 약 440KB):
+  - `standby-art.webp`(1080x720, 79KB, 단일 알파 WebP): 코코아 밤하늘 투명화 + 상단 44px 여백으로 우측 상단 시계 겹침 방지 + 하단 코코아 비네팅.
+  - `tile-0..8.jpg`(300x400 non-progressive JPEG 9장): `#0` 온천(AA)·`#1` 오픈카 드라이브(지도)·`#2` 나침반 탐험(검색/경로)·`#3` 클래식 통화(전화)·`#4` 숲속 시네마(프로젝션)·`#5` LP 턴테이블(설정)·`#6` 빈티지 카메라 사진가(빌트인 캠/홈 3번)·`#7` 군고구마 숲속 카페(테마 설정)·`#8` 모닥불 캠핑(NEMESIS).
+  - `hub-np.jpg`(600x451) + `hub-<id>.jpg` 11종(`fm, am, dmb, bt, usb, usbvideo, melon, genie, nature, carplay, aa`, 300x300, 가운데 어둡게 비워 흰 소스 아이콘 가독성 유지).
+- **코드**(`assets/index.html`, `build.py`):
+  - `SEASON_THEMES = ['none', 'christmas', 'capybara']`, `SEASON_LABELS`·`SEASON_DIR` 공용화. `화면구성 › 테마 설정` 의 `크리스마스 테마` 스위치를 `디스플레이 테마` 순환 선택(`꺼짐 / 크리스마스 / 카피바라 2D`)으로 확장(기존 저장값 하위 호환).
+  - `[data-season="capybara"]` CSS 팔레트(코코아 나이트 `#120d0a` · 캡션 `#1c1410` · 버터 골드 `#cfa058`/`#f0c46c` · 하단바 양쪽/가운데 알약 `rgba(28, 20, 15, 0.86)` · 대기 화면 풀블리드 `capybara/standby-art.webp`).
+  - `drawCapybaraWallpaper`, 지도 코코아 톤 + 골드 별빛 마커, 홈 미디어 카드 표지 없을 때 유자 LP 엠블럼, 앱 타일/허브 공용 로더(`releaseXmasTileImages()` 테마 전환 시 즉시 해제), 홈↔대기 스와이프 풀블리드 1:1 동기화 공용화.
+  - `build.py` 에 `assets/capybara/` 22장 패키징 추가, `AndroidManifest.xml`(versionCode 204)·`tools/build_nemesis.py` 버전 `0.5.0-test143` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test143-USB.zip` sha256 `74abe2d95c4d2961a4f2fb7776935e0dd2865232c88080f26044689c4882c56e`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test143/01~09`): 설정·대기(경계선/시계 겹침 없음)·홈 3카드(유자 LP 기본 커버 + 카메라 카피바라)·전체 메뉴 1~2페이지(9종 전부 다른 상황)·미디어 허브 1~2페이지·홈↔대기 스와이프·크리스마스 회귀 모두 정상, 페이지 오류 없음.
+- **차에서 볼 것**: `화면구성 › 테마 설정 › 디스플레이 테마` 에서 `꺼짐 / 크리스마스 / 카피바라 2D` 전환 및 대기·홈·전체 메뉴·미디어 허브 표시, 야간 밝기 편안함 확인.
+
 ## 0.5.0-test142: 크리스마스 대기 화면 트리–배경 경계선 제거 (풀블리드 + 밤하늘 투명화 단일 알파 WebP) (2026-12-05, 미설치, test141 위, 22:30 USB 메모리에 묶음 넣음)
 - 제보: 홈 화면 왼쪽 스와이프(대기 화면)에서 크리스마스 트리와 화면 배경 사이에 경계선이 보임.
 - 원인: ① `standby-tree.jpg` 의 어두운 밤하늘(`RGB 4,17,35`)이 캔버스 배경(`RGB 21,33,53`)·골드 보케를 가려 상·좌·우 어두운 사각형 띠 발생
