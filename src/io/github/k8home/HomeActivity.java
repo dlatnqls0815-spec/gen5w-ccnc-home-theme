@@ -1563,6 +1563,12 @@ public class HomeActivity extends Activity {
             });
         }
 
+        /** 첫 화면용 지금 주야간: "night" / "day" / ""(모름). 로딩 중 주간 테마가 잠깐 보이지 않게 동기로 묻는다. */
+        @JavascriptInterface public String dayNight() {
+            int n = StockRoute.peekNight(HomeActivity.this);
+            return n == 1 ? "night" : n == 0 ? "day" : "";
+        }
+
         /** ccNC 미디어 허브(첫 화면)용 실시간 소스 가용 여부·현재 모드 JSON. */
         @JavascriptInterface public String mediaHubStatus() {
             return StockRadio.mediaHubStatusJson(HomeActivity.this);
@@ -1730,6 +1736,17 @@ public class HomeActivity extends Activity {
         }
 
         /** 퀵 컨트롤 화면 밝기 슬라이더(1..100 -> 5W VideoSetupManager val * 10). commit=true 일 때만 폴백. */
+        /** test150: 테마 주간 + 내비 야간이면 홈 지도 칸만 밝게(색 보정). 내비·시스템 주야간은 그대로. */
+        @JavascriptInterface public void setHomeMapLight(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing()) return;
+                    if (stockMapPreview != null) stockMapPreview.setLighten(on);
+                    if (mapMotion != null) mapMotion.setDarkText(on);
+                }
+            });
+        }
+
         @JavascriptInterface public void setQcBrightness(final int level, final boolean commit) {
             if (!isFinishing() && !isDestroyed() && quickControl != null) quickControl.setBrightnessLevel(level, commit);
         }
@@ -2380,11 +2397,20 @@ public class HomeActivity extends Activity {
     private void openProjectionScreen(final String which) {
         new Thread(new Runnable() {
             @Override public void run() {
-                if ("ok".equals(MediaKeys.openProjection(which))) {
+                SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
+                String reply = MediaKeys.openProjection(which);
+                // test141: CarPlay 카드 실패 제보 → 어떤 화면을 어떤 근거로 열었는지 남긴다(차 진단 로그에 포함).
+                Log.i("K8Home", "projection open " + which + " package=" + prefs.getString("package", "")
+                    + " last=" + prefs.getString("last", "") + " helper=" + (reply.isEmpty() ? "none" : reply));
+                if ("ok".equals(reply)) {
                     // 폰이 연결돼 있지 않으면 AA 화면이 바로 닫혀 테마로 돌아온다(실차): 그땐 순정 연결 설정을 연다.
                     try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
-                    if (!activityResumed) return;
+                    if (!activityResumed) {
+                        Log.i("K8Home", "projection open " + which + ": screen stayed");
+                        return;
+                    }
                 }
+                Log.i("K8Home", "projection open " + which + ": back on theme -> stock connection settings");
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (!open(StockApps.PROJECTION)) openPackage("com.daudio.app.dipo");

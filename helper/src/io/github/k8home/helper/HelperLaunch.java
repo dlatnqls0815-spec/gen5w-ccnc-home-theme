@@ -31,7 +31,7 @@ import java.util.Map;
  * 스레드·자식 프로세스는 이미 uid 1000·gid 1007).
  */
 final class HelperLaunch {
-    static final int AID_ROOT = 0, AID_SYSTEM = 1000, AID_LOG = 1007;
+    static final int AID_ROOT = 0, AID_SYSTEM = 1000, AID_LOG = 1007, AID_MEDIA_RW = 1023;
     static final int CAP_SYSLOG = 34;
     /** keys.sh 가 넘기는 uid system 용 dalvik-cache 폴더(다시 실행할 때 ANDROID_DATA). */
     static final String ENV_DATA = "K8_HELPER_DATA";
@@ -47,13 +47,22 @@ final class HelperLaunch {
      * system 으로 못 내려가면 root 로 돌지 않고 끝낸다(NEMESIS 가 다시 띄운다).
      */
     static void dropRootIfNeeded(String mainClass, String[] args) {
+        dropRootIfNeeded(mainClass, args, AID_LOG);
+    }
+
+    /**
+     * gid 를 고를 수 있는 판(test151): USB 복사기(UsbCopier)는 media_rw(1023)로 내려가 USB 에 쓴다.
+     * 차의 NEMESIS root 는 CapBnd 0xc0(SETUID·SETGID 만, CHOWN·DAC_OVERRIDE 없음)이라 root 로는 USB 에 못 쓰고,
+     * gid 바꾸기만 된다(2026-12-06 실차 /proc/<pid>/status).
+     */
+    static void dropRootIfNeeded(String mainClass, String[] args, int gid) {
         if (euid() != AID_ROOT && android.os.Process.myUid() != AID_ROOT) return;
         if ("2".equals(System.getenv(ENV_STAGE))) {
             System.err.println("k8home helper: still root after re-exec, refusing to run as root");
             System.exit(1);
         }
-        // gid 를 먼저 바꾼다(uid 를 내리면 gid 를 못 바꾼다). log 가 안 되면 system 으로라도(그룹 root 로 남지 않게).
-        boolean logGroup = setId("setGid", AID_LOG);
+        // gid 를 먼저 바꾼다(uid 를 내리면 gid 를 못 바꾼다). 안 되면 system 으로라도(그룹 root 로 남지 않게).
+        boolean logGroup = setId("setGid", gid);
         if (!logGroup && !setId("setGid", AID_SYSTEM)) {
             System.err.println("k8home helper: setgid failed, refusing to run as root");
             System.exit(1);
@@ -63,7 +72,8 @@ final class HelperLaunch {
             System.exit(1);
         }
         // 여기부터 uid 1000: 파일(keys.log 등)을 써도 예전과 같은 주인으로 생긴다.
-        KeyHelper.log("started as root: now uid " + AID_SYSTEM + " gid " + (logGroup ? AID_LOG + " (log)" : AID_SYSTEM + " (log group refused)"));
+        KeyHelper.log(shortName(mainClass) + " started as root: now uid " + AID_SYSTEM + " gid "
+            + (logGroup ? gid + (gid == AID_LOG ? " (log)" : gid == AID_MEDIA_RW ? " (media_rw)" : "") : AID_SYSTEM + " (gid " + gid + " refused)"));
         String data = System.getenv(ENV_DATA);
         if (data == null || data.length() == 0 || !prepareDalvikData(new File(data))) {
             KeyHelper.log("re-exec skipped (dalvik data " + data + " not usable): continue in this process");
@@ -91,6 +101,10 @@ final class HelperLaunch {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    static String shortName(String cls) {
+        return cls.substring(cls.lastIndexOf('.') + 1);
     }
 
     /** 유효 uid(libcore geteuid). 못 읽으면 실제 uid. */

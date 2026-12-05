@@ -29,6 +29,17 @@ final class MapMotionView extends View {
         speedPaint.setShadowLayer(4f, 0f, 1f, 0xCC000000);
     }
 
+    private boolean dark;
+
+    /** test150: 홈 지도를 밝게 보정할 때(StockMapPreview.setLighten) 흰 숫자가 안 보여 어두운 숫자로. */
+    void setDarkText(boolean on) {
+        if (dark == on) return;
+        dark = on;
+        speedPaint.setColor(on ? 0xFF15181C : Color.WHITE);
+        speedPaint.setShadowLayer(4f, 0f, 1f, on ? 0x99FFFFFF : 0xCC000000);
+        invalidate();
+    }
+
     /** 값이 같으면 다시 그리지 않는다. -1 이면 숨김. */
     void setSpeed(int kmh) {
         if (kmh == this.kmh) return;

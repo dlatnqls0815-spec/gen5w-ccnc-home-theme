@@ -7,7 +7,7 @@
 - 정사각형이 아니면 가운데를 정사각형으로 잘라 쓴다.
 - `hub-np.png`(재생 중 카드 바탕, test140)는 카드 비율 596:448 로 가운데를 잘라 600x451 `hub-np.jpg` 로 저장한다.
 """
-import sys
+import argparse
 from pathlib import Path
 
 from PIL import Image
@@ -19,8 +19,14 @@ SIZE = 300
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", type=Path, default=OUT, help="출력 폴더 (기본 assets/xmas)")
+    ap.add_argument("dirs", nargs="+")
+    args = ap.parse_args()
+    out_dir = args.out
+    out_dir.mkdir(parents=True, exist_ok=True)
     found = {}
-    for d in sys.argv[1:]:
+    for d in args.dirs:
         for p in Path(d).glob("hub-*.png"):
             hid = p.stem[4:]
             if hid in IDS or hid == "np":
@@ -37,7 +43,7 @@ def main():
             s = min(w, h)
             im = im.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s, (h - s) // 2 + s))
             im = im.resize((SIZE, SIZE), Image.LANCZOS)
-        out = OUT / f"hub-{hid}.jpg"
+        out = out_dir / f"hub-{hid}.jpg"
         im.save(out, "JPEG", quality=86, optimize=True, progressive=False)
         print(f"{hid}: {p.name} {w}x{h} -> {out.name} {out.stat().st_size} bytes")
     missing = [i for i in IDS if i not in found]

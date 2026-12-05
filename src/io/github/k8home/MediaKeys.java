@@ -690,6 +690,17 @@ final class MediaKeys {
         return new Intent("com.android.launcher3.PAGE_CHANGED").putExtra("com.android.launcher3.current_page", 0);
     }
 
+    static final String USB_MUSIC_PACKAGE = "com.daudio.av.app.usbmusic";
+
+    /**
+     * 순정 USB 음악 서비스는 홈 0쪽 방송(PAGE_CHANGED page 0)을 받아야 자기 곡 팝업을 지운다
+     * (실차 12-06 로그 "cancelosdview true" · "Clearing OSD receving luncher page 0 without AV widget").
+     * setSplitOsd(false) 만으로는 곡을 고른 뒤 팝업이 잠깐 남았다(test152) → USB 앱에만 직접 보낸다.
+     */
+    static void sendUsbOsdCancel(Context context) {
+        context.getApplicationContext().sendBroadcast(homePageZero().setPackage(USB_MUSIC_PACKAGE));
+    }
+
     /** 멜론·지니 OSD 수신자 두 곳에만 직접 홈 0쪽 방송을 보낸다(HomeSettingReceiver 75ms 지연 우회). */
     static void sendStreamOsdCancel(Context context) {
         Context app = context.getApplicationContext();
@@ -722,7 +733,10 @@ final class MediaKeys {
                 if (stream) {
                     sendStreamOsdCancel(app);
                 }
-                if (usb) cancelUsbOsdNow(app);
+                if (usb) {
+                    cancelUsbOsdNow(app);
+                    sendUsbOsdCancel(app);
+                }
                 if (mgr != null && isOsdShowingMethod != null) {
                     try {
                         radioShowing = Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_RADIO));
@@ -826,11 +840,14 @@ final class MediaKeys {
                 cancelStartedAt = nowReq;
                 cancelForceNow = true;
                 if ((mask & CANCEL_STREAM) != 0) sendStreamOsdCancel(app);
-                if ((mask & CANCEL_USB) != 0) cancelUsbOsdNow(app);
+                if ((mask & CANCEL_USB) != 0) {
+                    cancelUsbOsdNow(app);
+                    sendUsbOsdCancel(app);
+                }
                 if (cancelling) return;
                 cancelling = true;
                 worker.post(new Runnable() {
-                    private long lastPageZero, lastStreamZero;
+                    private long lastPageZero, lastStreamZero, lastUsbZero;
                     @Override public void run() {
                         int m = cancelMask;
                         long now = SystemClock.uptimeMillis();
@@ -840,7 +857,14 @@ final class MediaKeys {
                             app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
                         }
                         if ((m & CANCEL_RADIO) != 0) cancelRadioOsdNow(app);
-                        if ((m & CANCEL_USB) != 0) cancelUsbOsdNow(app);
+                        if ((m & CANCEL_USB) != 0) {
+                            cancelUsbOsdNow(app);
+                            long uGap = now - cancelStartedAt < 1200 ? 40 : 150;
+                            if (forced || now - lastUsbZero >= uGap) {
+                                lastUsbZero = now;
+                                sendUsbOsdCancel(app);
+                            }
+                        }
                         if ((m & CANCEL_STREAM) != 0) {
                             cancelStreamOsdNow(app);
                             long sGap = now - cancelStartedAt < 1200 ? 40 : 150;

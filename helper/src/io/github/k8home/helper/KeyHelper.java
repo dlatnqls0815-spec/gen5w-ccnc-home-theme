@@ -271,7 +271,10 @@ public final class KeyHelper {
             }
             sendBackKey();
         } else if (code == AA || code == CARPLAY) {
-            startActivity(code == AA ? AA_COMPONENT : CARPLAY_COMPONENT);
+            if (code == AA) startActivity(AA_COMPONENT);
+            // test141: 순정 런처(Launcher_WP3)는 DipoActivity 를 CarPlayMode=2·EXTRA_TAB_VALUE=-1 을 실어 연다.
+            // 값 없이 열면 CarPlay 화면이 안 뜬다는 제보(AA 는 값 없이도 됨) → 순정과 같은 값을 넘긴다.
+            else startActivity(CARPLAY_COMPONENT, "--ei", "CarPlayMode", "2", "--ei", "EXTRA_TAB_VALUE", "-1");
         } else if (code > PICK_TAP && code <= PICK_TAP + PICK_LABELS.length) {
             int index = code - PICK_TAP - 1;
             if (!NAVI_PACKAGE.equals(foregroundPackage())) {
@@ -2179,8 +2182,11 @@ public final class KeyHelper {
     }
 
     /** am start as the system uid (allowed for these non-exported system activities). */
-    static void startActivity(String component) throws Exception {
-        Process p = new ProcessBuilder("am", "start", "-n", component).redirectErrorStream(true).start();
+    static void startActivity(String component, String... extras) throws Exception {
+        java.util.List<String> cmd = new java.util.ArrayList<String>();
+        cmd.add("am"); cmd.add("start"); cmd.add("-n"); cmd.add(component);
+        for (String e : extras) cmd.add(e);
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         // am start 는 화면을 못 열어도 0 으로 끝날 때가 있어 출력도 남긴다(CarPlay 실행 확인용).
         StringBuilder said = new StringBuilder();
         InputStream in = p.getInputStream();
@@ -2189,7 +2195,8 @@ public final class KeyHelper {
         in.close();
         int code = p.waitFor();
         closeProcess(p);
-        log("start " + component + " -> " + code + " " + said.toString().replace('\n', ' ').trim());
+        log("start " + component + (extras.length > 0 ? " " + java.util.Arrays.toString(extras) : "")
+            + " -> " + code + " " + said.toString().replace('\n', ' ').trim());
     }
 
     static String readLine(InputStream in) throws IOException {
@@ -2319,7 +2326,9 @@ public final class KeyHelper {
      */
     static String saveLog() {
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
-        for (String dir : usbDirs()) {
+        java.util.List<String> dirs = usbDirs();
+        log("log save: usb mounts " + dirs);
+        for (String dir : dirs) {
             File file = new File(dir, "K8-ccNC-log-" + stamp + ".txt");
             try {
                 writeLog(file, stamp);
@@ -2330,6 +2339,51 @@ public final class KeyHelper {
                 file.delete();
             }
         }
+        // test149·151: 도우미(uid system·gid log)는 media_rw 만 쓰는 USB 에 못 쓴다(4.4 는 보조 그룹 못 붙임).
+        // keys.sh 가 따로 띄운 UsbCopier(uid system·gid media_rw)에 넘긴다: 우리 폴더에 쓰고 .ready → 답 .result.
+        return saveLogViaRoot(stamp);
+    }
+
+    /** UsbCopier 와 주고받는 폴더. 도우미(system)가 직접 만든다(test149 의 usb-out 은 root 가 만들어 못 씀). */
+    static final String USB_LOG_BOX = "/data/nemesis/logs/k8home.keys/usb-logs";
+
+    static String saveLogViaRoot(String stamp) {
+        File box = new File(USB_LOG_BOX);
+        if (!box.isDirectory()) box.mkdirs();
+        try {   // 로그에 logcat 이 들어가니 다른 앱이 못 읽게(같은 uid 인 UsbCopier 만)
+            Object os = HelperLaunch.libcoreOs();
+            os.getClass().getMethod("chmod", String.class, int.class).invoke(os, box.getPath(), 0700);
+        } catch (Throwable ignored) { }
+        if (!box.isDirectory() || !box.canWrite()) {
+            log("log save: usb log box not usable " + USB_LOG_BOX);
+            return null;
+        }
+        File file = new File(box, "K8-ccNC-log-" + stamp + ".txt");
+        File ready = new File(box, file.getName() + ".ready");
+        File result = new File(box, file.getName() + ".result");
+        try {
+            writeLog(file, stamp);
+            if (!ready.createNewFile()) throw new IOException("ready marker");
+            log("log handed to usb copier: " + file + " (" + file.length() + " bytes)");
+            long until = SystemClock.uptimeMillis() + 20000;   // 로그 쓰기 시간 + 이것이 테마 쪽 대기 30초 안
+            while (SystemClock.uptimeMillis() < until) {
+                if (result.isFile()) {
+                    BufferedReader r = new BufferedReader(new FileReader(result));
+                    String said;
+                    try { said = r.readLine(); } finally { r.close(); }
+                    result.delete();
+                    log("usb copier answered: " + said);
+                    if (said != null && said.startsWith("usb")) return said.trim();
+                    return null;
+                }
+                SystemClock.sleep(250);
+            }
+            log("usb copier: no answer in 20s (copier not running? keys.sh must start as root)");
+        } catch (Exception e) {
+            log("log save via usb copier: " + e);
+        }
+        file.delete();
+        ready.delete();
         return null;
     }
 

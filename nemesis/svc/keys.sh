@@ -18,6 +18,28 @@ data=/data/nemesis/logs/k8home.keys
 main=io.github.k8home.helper.KeyHelper
 [ -f "$dex" ] || { echo "dex missing"; exit 1; }
 
+# Tester log to USB (test149, reworked test151). The helper (uid system, gid log) cannot write to the USB stick:
+# vold mounts it for the media_rw group only and Android 4.4 cannot add a supplementary group. NEMESIS's root here
+# cannot either: on the car it only has CAP_SETUID/CAP_SETGID (CapBnd 0xc0, no CHOWN or DAC_OVERRIDE; seen
+# 2026-12-06), so a root shell copier failed. Instead the root step starts UsbCopier (same dex), which drops at once
+# to uid system + gid media_rw and copies only the K8-ccNC-log-*.txt files the helper hands it (see UsbCopier.java).
+copier=io.github.k8home.helper.UsbCopier
+copier_pid="$data/boot/usb-copier.pid"   # root-only folder, checked before start_usb_copier runs
+start_usb_copier() {
+    p=$(cat "$copier_pid" 2>/dev/null)
+    # kill -0 needs CAP_KILL for another uid, so look at the command line instead
+    if [ -n "$p" ] && grep -q UsbCopier "/proc/$p/cmdline" 2>/dev/null; then
+        return 0
+    fi
+    # test149/150 left a root shell copier ("keys.sh usb-copier") and its root-owned folder: stop and remove them
+    if [ -n "$p" ] && grep -q usb-copier "/proc/$p/cmdline" 2>/dev/null; then
+        kill "$p" 2>/dev/null
+    fi
+    rmdir "$data/usb-out" 2>/dev/null
+    K8_HELPER_DATA="$priv" ANDROID_DATA="$boot" CLASSPATH="$dex" app_process /system/bin $copier </dev/null >/dev/null 2>&1 &
+    echo $! > "$copier_pid"
+}
+
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
     sleep 5
 done
@@ -51,6 +73,7 @@ case "$euid" in
             sleep 60
             exit 1
         fi
+        start_usb_copier
         K8_HELPER_DATA="$priv" ANDROID_DATA="$boot" CLASSPATH="$dex" exec app_process /system/bin $main
         ;;
 esac

@@ -19,15 +19,86 @@ import java.lang.reflect.Method;
 final class StockCabin {
     private static final String TAG = "K8Cabin";
     // DATCFlag 번호(K8 automotive.odex 와 같은 값을 StockClimate 가 이미 읽고 있다).
-    static final int C_AIR_CLEANING = 0x7, C_BLOWER_LEVEL = 0x5, C_AUTO = 0x8, C_AC = 0x9, C_FRONT_DEFOG = 0xa, C_INTAKE = 0xb,
-        C_SYNC = 0x16, C_TEMP_PS_UPDN = 0x31, C_TEMP_DR_UPDN = 0x32, C_OFF_REQ = 0x33, C_BLOWER_MODE = 0x6;
+    static final int C_TEMP = 0x2, C_TEMP_UP_DN = 0x3, C_BLOWER_LEVEL = 0x5, C_BLOWER_MODE = 0x6,
+        C_AIR_CLEANING = 0x7, C_AUTO = 0x8, C_AC = 0x9, C_FRONT_DEFOG = 0xa, C_INTAKE = 0xb,
+        C_OP_STATE = 0xc, C_SYNC = 0x16, C_TEMP_PS_UPDN = 0x31, C_TEMP_DR_UPDN = 0x32, C_OFF_REQ = 0x33;
 
     private final Context app;
     private Object usm, datc;
     private long lastWheel;
+    private volatile boolean climateViaVr;
+    private volatile int optDrv = -1, optAst = -1, optRl = -1, optRr = -1;
+    private boolean txInited;
+    // 차종·펌웨어 연식별로 달라질 수 있는 바인더 거래 번호는 차량 자체 automotive.jar Stub 에서 동적 조회(미발견 시 K8 기준값 폴백).
+    private int txDatcReg = T_REGISTER_LISTENER, txDatcUnreg = T_UNREGISTER_LISTENER,
+        txTempUnit = T_TEMPERATURE_UNIT, txClimateType = T_CLIMATE_TYPE, txIsFrontMtc = T_IS_FRONT_MTC,
+        txGetInfo = T_GET_INFO, txSetVrStatus = T_SET_VR_STATUS, txAirColor = T_AIR_CLEANING_STEP_COLOR,
+        txSupportFront = T_SUPPORT_FRONT, txSetFrontCtrl = T_SET_FRONT_CONTROL,
+        txSetVrFloat = T_SET_VR_FLOAT, txIsPurifier = T_IS_AIR_PURIFIER;
+    private int txBcmReg = 1, txBcmUnreg = 2,
+        txBcmDrvOpt = B_DRV_OPT, txBcmDrvState = B_DRV_STATE,
+        txBcmAstOpt = B_AST_OPT, txBcmAstState = B_AST_STATE,
+        txBcmRlOpt = B_RL_OPT, txBcmRlState = B_RL_STATE,
+        txBcmRrOpt = B_RR_OPT, txBcmRrState = B_RR_STATE,
+        txBcmWheelOpt = B_WHEEL_OPT;
+    private int txVrReg = 1, txVrUnreg = 2,
+        txVrWheel = V_WHEEL, txVrWheelReq = 23, txVrFlSeat = V_FL_SEAT, txVrFrSeat = V_FR_SEAT;
 
     StockCabin(Context context) {
         app = context.getApplicationContext();
+    }
+
+    private static int resolveTx(String stubClass, String method, int fallback) {
+        try {
+            java.lang.reflect.Field f = Class.forName(stubClass).getDeclaredField("TRANSACTION_" + method);
+            f.setAccessible(true);
+            return f.getInt(null);
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
+    private void ensureTx() {
+        if (txInited) return;
+        txInited = true;
+        String dStub = "com.hkmc.datc.IDATCService$Stub";
+        txDatcReg = resolveTx(dStub, "registerDATCListener", T_REGISTER_LISTENER);
+        txDatcUnreg = resolveTx(dStub, "unregisterDATCListener", T_UNREGISTER_LISTENER);
+        txTempUnit = resolveTx(dStub, "getTemperatureUnit", T_TEMPERATURE_UNIT);
+        txClimateType = resolveTx(dStub, "getClimateType", T_CLIMATE_TYPE);
+        txIsFrontMtc = resolveTx(dStub, "isFrontMTCType", T_IS_FRONT_MTC);
+        txGetInfo = resolveTx(dStub, "getClimateInfo", T_GET_INFO);
+        txSetVrStatus = resolveTx(dStub, "setVRClimateStatus", T_SET_VR_STATUS);
+        txAirColor = resolveTx(dStub, "getAirCleaningStepColor", T_AIR_CLEANING_STEP_COLOR);
+        txSupportFront = resolveTx(dStub, "supportFrontClimateControl", T_SUPPORT_FRONT);
+        txSetFrontCtrl = resolveTx(dStub, "setFrontClimateControl", T_SET_FRONT_CONTROL);
+        txSetVrFloat = resolveTx(dStub, "setVRClimateFloatVal", T_SET_VR_FLOAT);
+        txIsPurifier = resolveTx(dStub, "isAirPurifier", T_IS_AIR_PURIFIER);
+
+        String bStub = "com.hkmc.bcm.IBCMService$Stub";
+        txBcmReg = resolveTx(bStub, "registerBCMListener", 1);
+        txBcmUnreg = resolveTx(bStub, "unregisterBCMListener", 2);
+        txBcmDrvOpt = resolveTx(bStub, "getDrvSeatHeatOption", B_DRV_OPT);
+        txBcmDrvState = resolveTx(bStub, "getDrvSeatHeatState", B_DRV_STATE);
+        txBcmAstOpt = resolveTx(bStub, "getAstSeatHeatOption", B_AST_OPT);
+        txBcmAstState = resolveTx(bStub, "getAstSeatHeatState", B_AST_STATE);
+        txBcmRlOpt = resolveTx(bStub, "getRLSeatHeatOption", B_RL_OPT);
+        txBcmRlState = resolveTx(bStub, "getRLSeatHeatState", B_RL_STATE);
+        txBcmRrOpt = resolveTx(bStub, "getRRSeatHeatOption", B_RR_OPT);
+        txBcmRrState = resolveTx(bStub, "getRRSeatHeatState", B_RR_STATE);
+        txBcmWheelOpt = resolveTx(bStub, "getStrgWhlHeatingOpt", B_WHEEL_OPT);
+
+        String vStub = "com.hkmc.vr.IVRService$Stub";
+        txVrReg = resolveTx(vStub, "addListener", 1);
+        txVrUnreg = resolveTx(vStub, "removeListener", 2);
+        txVrWheel = resolveTx(vStub, "set_StrgWhlHeated_Cmd_AVN", V_WHEEL);
+        txVrWheelReq = resolveTx(vStub, "All_StrgWhlHeated_Req", 23);
+        txVrFlSeat = resolveTx(vStub, "set_FLSeatHeatVRcmd_Cmd_AVN", V_FL_SEAT);
+        txVrFrSeat = resolveTx(vStub, "set_FRSeatHeatVRcmd_Cmd_AVN", V_FR_SEAT);
+
+        Log.i(TAG, "tx datc(sup=" + txSupportFront + ",set=" + txSetFrontCtrl + ",vrS=" + txSetVrStatus
+            + ",vrF=" + txSetVrFloat + ",mtc=" + txIsFrontMtc + ") bcm(drv=" + txBcmDrvOpt + ",rl=" + txBcmRlOpt
+            + ") vr(fl=" + txVrFlSeat + ",wh=" + txVrWheel + ")");
     }
 
     private Object usm() {
@@ -94,6 +165,7 @@ final class StockCabin {
 
     /** 화면에 보낼 상태. 읽을 수 없는 값은 -1. */
     JSONObject snapshot() {
+        ensureTx();
         JSONObject out = new JSONObject();
         Object u = usm(), d = datc();
         try {
@@ -101,29 +173,49 @@ final class StockCabin {
             int drvOpt = getInt(u, "getFrontSeatHeat_DrvOption"), astOpt = getInt(u, "getFrontSeatHeat_AstOption");
             frontViaBcm = drvOpt <= 0 && astOpt <= 0;
             if (frontViaBcm) {
-                out.put("drvOpt", bcmInt(B_DRV_OPT)).put("drv", bcmInt(B_DRV_STATE));
-                out.put("astOpt", bcmInt(B_AST_OPT)).put("ast", bcmInt(B_AST_STATE));
+                drvOpt = bcmInt(txBcmDrvOpt);
+                astOpt = bcmInt(txBcmAstOpt);
+                out.put("drvOpt", drvOpt).put("drv", bcmInt(txBcmDrvState));
+                out.put("astOpt", astOpt).put("ast", bcmInt(txBcmAstState));
             } else {
                 out.put("drvOpt", drvOpt).put("drv", getInt(u, "getFrontSeatHeat_DrvState"));
                 out.put("astOpt", astOpt).put("ast", getInt(u, "getFrontSeatHeat_AstState"));
             }
-            out.put("rlOpt", getInt(u, "getRearSeatHeat_LeftOption")).put("rl", getInt(u, "getRearSeatHeat_LeftState"));
-            out.put("rrOpt", getInt(u, "getRearSeatHeat_RightOption")).put("rr", getInt(u, "getRearSeatHeat_RightState"));
+            // 뒷좌석: USM 우선, 안 되면 BCM 폴백(타차량 대응). 옵션 1 = 2단계 열선(아반떼 N 등), 2 = 3단계 열선(K8 등).
+            int rlOpt = getInt(u, "getRearSeatHeat_LeftOption"), rlState = getInt(u, "getRearSeatHeat_LeftState");
+            int rrOpt = getInt(u, "getRearSeatHeat_RightOption"), rrState = getInt(u, "getRearSeatHeat_RightState");
+            if (rlOpt <= 0 && rrOpt <= 0) {
+                int bRl = bcmInt(txBcmRlOpt), bRr = bcmInt(txBcmRrOpt);
+                if (bRl > 0 || bRr > 0) {
+                    rlOpt = bRl; rlState = bcmInt(txBcmRlState);
+                    rrOpt = bRr; rrState = bcmInt(txBcmRrState);
+                }
+            }
+            optDrv = drvOpt; optAst = astOpt; optRl = rlOpt; optRr = rrOpt;
+            out.put("rlOpt", rlOpt).put("rl", rlState);
+            out.put("rrOpt", rrOpt).put("rr", rrState);
             int swOpt = getInt(u, "getSWRC_SteeringwheelHeatingOpt");
-            if (swOpt <= 0 && bcmInt(B_WHEEL_OPT) == 1) { swOpt = 1; wheelViaVr = true; }   // K8: BCM 이 1(있음)
+            if (swOpt <= 0 && bcmInt(txBcmWheelOpt) == 1) { swOpt = 1; wheelViaVr = true; }   // K8: BCM 이 1(있음)
             out.put("swOpt", swOpt).put("swInf", getInt(u, "getSWRC_SteeringwheelHeatingSWInf")).put("wheelState", wheelState);
             out.put("swStep1", getInt(u, "getSWRC_SteeringwheelHeatIndStep1")).put("swStep2", getInt(u, "getSWRC_SteeringwheelHeatIndStep2"));
-            // 공조: K8 에선 DATCManager 가 일반 앱에서 서비스를 못 잡아(NPE) 순정 서비스 바인더를 직접 부른다(2026-11-27 차 확인).
-            out.put("frontControl", datcCall(T_SUPPORT_FRONT)).put("climateType", datcCall(T_CLIMATE_TYPE));
-            out.put("purifier", datcCall(T_IS_AIR_PURIFIER));
-            out.put("airQuality", datcInfo(0x22)).put("airColor", datcCall(T_AIR_CLEANING_STEP_COLOR));
+            // 공조: K8 등 화면 공조 지원 차는 setFrontClimateControl(front),
+            // 아반떼 N 등 물리 공조 패널 풀오토(DATC) 차는 순정 음성인식 경로(setVRClimateStatus/FloatVal, vr)로 자동 연동.
+            int frontCtrl = datcCall(txSupportFront);
+            int frontMtc = datcCall(txIsFrontMtc);
+            boolean hasDatc = frontCtrl >= 0 || liveKnown || (datcBinder != null && datcBinder.isBinderAlive());
+            climateViaVr = frontCtrl != 1 && frontMtc != 1 && txSetVrStatus > 0 && hasDatc;
+            String climateMode = frontCtrl == 1 ? "front" : (climateViaVr ? "vr" : "none");
+            out.put("frontControl", frontCtrl).put("frontMtc", frontMtc).put("climateMode", climateMode);
+            out.put("climateType", datcCall(txClimateType));
+            out.put("purifier", datcCall(txIsPurifier));
+            out.put("airQuality", datcInfo(0x22)).put("airColor", datcCall(txAirColor));
             JSONObject c = new JSONObject();
             // getClimateInfo 는 저장된 값(바람·풍향·내외기·온도)만 준다. A/C·AUTO·앞유리·SYNC·공기청정·켜짐(7·8·9·10·12·22)은
             // "flag error" 라 읽지 않는다(2026-11-27 K8 DATCService 로그). 내외기: 1 내기, 2 외기.
             c.put("intake", datcInfo(C_INTAKE) == 1 ? 1 : 0).put("mode", datcInfo(C_BLOWER_MODE));
             int level = datcInfo(C_BLOWER_LEVEL);   // 2..9 = 1..8단, 0 꺼짐
             c.put("blower", level >= 2 && level <= 9 ? level - 1 : level == 0 ? 0 : -1);
-            c.put("drRaw", datcInfo(0x1c)).put("psRaw", datcInfo(0x1d)).put("unit", datcCall(T_TEMPERATURE_UNIT) == 2 ? 1 : 0);
+            c.put("drRaw", datcInfo(0x1c)).put("psRaw", datcInfo(0x1d)).put("unit", datcCall(txTempUnit) == 2 ? 1 : 0);
             if (liveKnown) {
                 synchronized (live) {
                     // 실시간 값(리스너)으로 채운다. 바람 단계 2..9 = 1..8, 켜짐 1, 내외기 1 내기.
@@ -153,14 +245,22 @@ final class StockCabin {
         return out;
     }
 
-    /** 좌석 버튼: 순정 팝업과 같은 순서로 돈다(열선 8→7→6→2, 통풍 5→4→3→2). 다른 쪽이 켜져 있으면 처음부터. */
+    /** 좌석 버튼: 3단계(열선 8→7→6→2, 통풍 5→4→3→2) / 2단계(opt 1 열선 8→6→2, opt 3 통풍 5→3→2) 차량 사양에 맞춰 순환. */
     boolean seat(String which, boolean heat, int current) {
-        int next;
-        int[] cycle = heat ? new int[] {8, 7, 6, 2} : new int[] {5, 4, 3, 2};
-        next = cycle[0];
-        for (int i = 0; i < cycle.length - 1; i++) if (cycle[i] == current) next = cycle[i + 1];
-        if (current == cycle[cycle.length - 2]) next = 2;
-        if (frontViaBcm && ("drv".equals(which) || "ast".equals(which))) return vrSend("drv".equals(which) ? V_FL_SEAT : V_FR_SEAT, next);
+        ensureTx();
+        int opt = "drv".equals(which) ? optDrv : "ast".equals(which) ? optAst
+            : "rl".equals(which) ? optRl : "rr".equals(which) ? optRr : -1;
+        boolean twoStep = heat ? (opt == 1) : (opt == 3);
+        int[] cycle = heat
+            ? (twoStep ? new int[] {8, 6, 2} : new int[] {8, 7, 6, 2})
+            : (twoStep ? new int[] {5, 3, 2} : new int[] {5, 4, 3, 2});
+        int cur = current;
+        if (twoStep && heat && cur == 7) cur = 8;   // 2단계 좌석에서 일부 ECU 가 강단을 7 로 보고해도 약단(6)으로 넘어가게
+        if (twoStep && !heat && cur == 4) cur = 5;
+        int next = cycle[0];
+        for (int i = 0; i < cycle.length - 1; i++) if (cycle[i] == cur) next = cycle[i + 1];
+        if (cur == cycle[cycle.length - 2]) next = 2;
+        if (frontViaBcm && ("drv".equals(which) || "ast".equals(which))) return vrSend("drv".equals(which) ? txVrFlSeat : txVrFrSeat, next);
         String method = "drv".equals(which) ? "setFrontSeatHeatDrvStep" : "ast".equals(which) ? "setFrontSeatHeatAstStep"
             : "rl".equals(which) ? "setRearSeatHeatLeftStep" : "rr".equals(which) ? "setRearSeatHeatRightStep" : null;
         return method != null && call(usm(), method, new Class<?>[] {int.class}, next);
@@ -168,10 +268,11 @@ final class StockCabin {
 
     /** 핸들 열선은 누름(1)·뗌(0) 버튼이다. 0.15초 뒤 뗀다(부른 스레드=시트 창 작업 스레드에서). */
     boolean wheel() {
+        ensureTx();
         if (wheelViaVr) {   // 순정 음성 경로: 켜기 1, 끄기 0(실차 확인)
             final int want = wheelState == 1 ? 0 : 1;
             wheelHeard = false;
-            boolean sent = vrSend(V_WHEEL, want);
+            boolean sent = vrSend(txVrWheel, want);
             // 상태는 바뀔 때만 알려 준다: 처음 상태를 모를 때 "켜기"를 보냈는데 1초 안에 알림이 없으면 이미 켜져 있던 것이다.
             new android.os.Handler(android.os.Looper.myLooper()).postDelayed(new Runnable() {
                 @Override public void run() { if (!wheelHeard) wheelState = want; }
@@ -189,21 +290,47 @@ final class StockCabin {
         return sent;
     }
 
-    /** 앞좌석 공조 한 번 보내기(순정 서비스 바인더 직접). */
+    /** 앞좌석 공조 한 번 보내기(화면 지원 차=setFrontClimateControl, 미지원 DATC 차=순정 VR 공조 경로 setVRClimateStatus/FloatVal). */
     boolean climate(int control, int value) {
-        boolean ok = datcTransact(T_SET_FRONT_CONTROL, control, value) != Integer.MIN_VALUE;
-        Log.i(TAG, (ok ? "SENT" : "FAILED") + " setFrontClimateControl(" + control + "," + value + ")");
+        ensureTx();
+        if (!climateViaVr) {
+            boolean ok = datcTransact(txSetFrontCtrl, control, value) != Integer.MIN_VALUE;
+            Log.i(TAG, (ok ? "SENT" : "FAILED") + " setFrontClimateControl(" + control + "," + value + ")");
+            return ok;
+        }
+        if (control == C_TEMP_DR_UPDN || control == C_TEMP_PS_UPDN) {
+            boolean isDrv = control == C_TEMP_DR_UPDN;
+            int seatPos = isDrv ? 1 : 2;
+            double cur = Double.NaN;
+            synchronized (live) { cur = live.optDouble(isDrv ? "drTemp" : "psTemp", Double.NaN); }
+            if (cur > 10.0 && cur < 40.0) {
+                float target = (float) (Math.round((cur + (value == 1 ? 0.5 : -0.5)) * 2.0) / 2.0);
+                if (target < 14.5f) target = 14.5f;
+                if (target > 32.5f) target = 32.5f;
+                boolean ok = datcTransactFloat(txSetVrFloat, C_TEMP, target, seatPos) != Integer.MIN_VALUE;
+                Log.i(TAG, (ok ? "SENT" : "FAILED") + " setVRClimateFloatVal(" + C_TEMP + "," + target + "," + seatPos + ")");
+                return ok;
+            }
+            boolean ok = datcTransact(txSetVrStatus, C_TEMP_UP_DN, value, seatPos) != Integer.MIN_VALUE;
+            Log.i(TAG, (ok ? "SENT" : "FAILED") + " setVRClimateStatus(TEMP_UP_DN," + value + "," + seatPos + ")");
+            return ok;
+        }
+        int vrFlag = control == C_OFF_REQ ? C_OP_STATE : control;
+        int vrVal = control == C_OFF_REQ ? 0 : value;
+        boolean ok = datcTransact(txSetVrStatus, vrFlag, vrVal, -1) != Integer.MIN_VALUE;
+        Log.i(TAG, (ok ? "SENT" : "FAILED") + " setVRClimateStatus(" + vrFlag + "," + vrVal + ",-1)");
         return ok;
     }
 
-    // IDATCService$Stub 거래 번호(K8 automotive.dex)
-    static final int T_CLIMATE_TYPE = 31, T_GET_INFO = 38, T_SUPPORT_FRONT = 64, T_SET_FRONT_CONTROL = 65,
-        T_IS_AIR_PURIFIER = 71, T_AIR_CLEANING_STEP_COLOR = 61, T_TEMPERATURE_UNIT = 3;
+    // IDATCService$Stub 기본 거래 번호(K8 automotive.dex 기준 폴백 — 실행 시 ensureTx()가 차량 Stub 에서 동적 조회)
+    static final int T_TEMPERATURE_UNIT = 3, T_CLIMATE_TYPE = 31, T_IS_FRONT_MTC = 36, T_GET_INFO = 38,
+        T_SET_VR_STATUS = 40, T_AIR_CLEANING_STEP_COLOR = 61, T_SUPPORT_FRONT = 64, T_SET_FRONT_CONTROL = 65,
+        T_SET_VR_FLOAT = 67, T_IS_AIR_PURIFIER = 71;
     private static final String DATC_SERVICE = "com.hkmc.micom.datc", DATC_DESCRIPTOR = "com.hkmc.datc.IDATCService";
     private android.os.IBinder datcBinder;
 
     private int datcInfo(int flag) {
-        int v = datcTransact(T_GET_INFO, flag);
+        int v = datcTransact(txGetInfo, flag);
         return v == Integer.MIN_VALUE ? -1 : v;
     }
 
@@ -267,7 +394,8 @@ final class StockCabin {
 
     /** 공조 리스너 붙이기(창이 뜰 때) / 떼기(닫을 때). */
     void listen(boolean on) {
-        int r = datcTransactBinder(on ? T_REGISTER_LISTENER : T_UNREGISTER_LISTENER, listener);
+        ensureTx();
+        int r = datcTransactBinder(on ? txDatcReg : txDatcUnreg, listener);
         Log.i(TAG, (on ? "register" : "unregister") + " datc listener -> " + r);
     }
 
@@ -318,9 +446,10 @@ final class StockCabin {
         }
     }
 
-    // 앞좌석·핸들: K8 은 USM 이 -1 을 준다. 순정 음성 앱(HKMC_VoiceHandler)처럼 BCM 으로 읽는다(IBCMService$Stub).
+    // 앞좌석·뒷좌석·핸들 BCM 기본 거래 번호(실행 시 ensureTx()가 동적 조회)
     static final String BCM = "com.hkmc.micom.bcm", BCM_DESCRIPTOR = "com.hkmc.bcm.IBCMService";
-    static final int B_DRV_OPT = 20, B_DRV_STATE = 21, B_AST_OPT = 22, B_AST_STATE = 23, B_WHEEL_OPT = 62;
+    static final int B_DRV_OPT = 20, B_DRV_STATE = 21, B_AST_OPT = 22, B_AST_STATE = 23,
+        B_RL_OPT = 24, B_RL_STATE = 25, B_RR_OPT = 26, B_RR_STATE = 27, B_WHEEL_OPT = 62;
 
     private volatile boolean frontViaBcm, wheelViaVr;
 
@@ -396,7 +525,8 @@ final class StockCabin {
     }
 
     void listenVr(boolean on) {
-        try { register(BCM, BCM_DESCRIPTOR, on ? 1 : 2, bcmListener); Log.i(TAG, (on ? "add" : "remove") + " bcm listener"); }
+        ensureTx();
+        try { register(BCM, BCM_DESCRIPTOR, on ? txBcmReg : txBcmUnreg, bcmListener); Log.i(TAG, (on ? "add" : "remove") + " bcm listener"); }
         catch (Throwable failure) { Log.w(TAG, "bcm listener failed: " + failure); }
         try {
             android.os.IBinder b = (android.os.IBinder) Class.forName("android.os.ServiceManager")
@@ -406,14 +536,14 @@ final class StockCabin {
             try {
                 data.writeInterfaceToken(VR_DESCRIPTOR);
                 data.writeStrongBinder(vrListener);
-                b.transact(on ? 1 : 2, data, reply, 0);
+                b.transact(on ? txVrReg : txVrUnreg, data, reply, 0);
                 reply.readException();
             } finally {
                 data.recycle();
                 reply.recycle();
             }
             Log.i(TAG, (on ? "add" : "remove") + " vr listener");
-            if (on) vrSend(23, 1);   // All_StrgWhlHeated_Req: 핸들 열선 상태 물어보기
+            if (on) vrSend(txVrWheelReq, 1);   // All_StrgWhlHeated_Req: 핸들 열선 상태 물어보기
         } catch (Throwable failure) {
             Log.w(TAG, "vr listener " + on + " failed: " + failure);
         }
@@ -423,6 +553,34 @@ final class StockCabin {
         boolean ok = serviceInt(VR, VR_DESCRIPTOR, code, value) != Integer.MIN_VALUE;
         Log.i(TAG, (ok ? "SENT" : "FAILED") + " vr " + code + "(" + value + ")");
         return ok;
+    }
+
+    /** setVRClimateFloatVal(int flag, float value, int pos) 호출용 바인더 거래. */
+    private int datcTransactFloat(int code, int flag, float value, int pos) {
+        try {
+            if (datcBinder == null || !datcBinder.isBinderAlive()) {
+                datcBinder = (android.os.IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, DATC_SERVICE);
+            }
+            if (datcBinder == null) return Integer.MIN_VALUE;
+            android.os.Parcel data = android.os.Parcel.obtain(), reply = android.os.Parcel.obtain();
+            try {
+                data.writeInterfaceToken(DATC_DESCRIPTOR);
+                data.writeInt(flag);
+                data.writeFloat(value);
+                data.writeInt(pos);
+                datcBinder.transact(code, data, reply, 0);
+                reply.readException();
+                return reply.dataAvail() >= 4 ? reply.readInt() : 0;
+            } finally {
+                data.recycle();
+                reply.recycle();
+            }
+        } catch (Throwable failure) {
+            Log.w(TAG, "datc float " + code + " failed: " + failure);
+            datcBinder = null;
+            return Integer.MIN_VALUE;
+        }
     }
 
     /** 결과 int, 실패면 Integer.MIN_VALUE. */

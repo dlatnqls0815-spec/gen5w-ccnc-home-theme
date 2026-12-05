@@ -83,6 +83,8 @@ final class StockTransport {
         commands.submit("usb-track", new Runnable() {
             @Override public void run() {
                 if (gen != generation.get()) return;
+                // 팝업은 재생 요청 중에 뜬다 → 요청 전에 취소 창을 먼저 연다(test152: 곡 고른 뒤 팝업이 잠깐 남음).
+                MediaKeys.cancelStockPopup(context, "usb");
                 if (selectUsb(playListType, listKey, itemKey, updateMainListInfo)) {
                     MediaKeys.cancelStockPopup(context, "usb");
                     StockRadio.requestMediaRefresh(context);

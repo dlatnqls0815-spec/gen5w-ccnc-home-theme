@@ -1,5 +1,223 @@
 # K8 Gen5W 홈
 
+## 배포: 0.5.0-test153 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-06)
+- 사용자 실차 확인 "잘된다"(test153: USB 파일 곡·재생목록·팝업, 야간 첫 화면). README·downloads 를 test153 으로 바꾸고 `main` 에 병합·푸시, Release `v0.5.0-test153` Latest.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test153.zip`(sha256 `61cee719…866e3d`, USB 묶음 안 `packages/` 의 그 파일).
+- 테마 4종 주간/야간 홈 한 장: `private/emu/test153-gallery/theme-day-night-test153.jpg`(에뮬레이터 + replay `sample-car-1204`, 찍는 스크립트 `shoot.cjs`).
+
+## 0.5.0-test153: USB 재생목록 곡만·파일 곡 정보 경로로·USB 팝업 홈 0쪽 방송·야간 첫 화면 (2026-12-06, test152 위)
+- 사용자 실차 결과(test149, USB 진단 로그 `private/usblog/K8-ccNC-log-20261206-041239.txt` — 2분 분량이라 음악 목록 동작은 안 찍힘, 코드·순정 smali 로 원인 확인.
+  제미나이(antigravity-3)가 분석하다 한도로 멈춘 것 이어받음, 순정 USB 음악 smali 는 `~/.agy-home-3/.gemini/antigravity-cli/brain/875a623b-…/scratch/usbmusic_smali`).
+- **파일 → 재생목록이 파일 화면처럼 뜸**: USB 최상위(곡+폴더 섞임)나 폴더에서 곡을 고르면(updateMain=true) 순정 "현재 목록"(tx 115)이 그 폴더 목록 자체가 됨
+  → `StockPlaylist.formatUsbCategoryPage` 가 CURRENT 에선 폴더 항목(isSong=false)을 빼고 현재 곡 번호·총수를 곡 기준으로 다시 셈(로그 `usb-cat CURRENT: dropped N folder rows`).
+- **파일에서 곡 고르면 이상한 곡**: 순정 `list/f.a(k/a,I)`(addFileListInfo)가 파일 항목 `aq(순번)`·`ar(순번)` — audioId·albumId 칸에 MediaStore 번호가 아니라 **파일 순번**.
+  테마가 그 숫자로 `id:` 메타를 찾아 다른 곡 제목·표지를 붙였고, 누르면 실제 그 파일(다른 곡)이 재생됨. → 키가 경로(`/…`)거나 FILE 목록이면 id 를 안 믿고
+  경로(`p:`) → USB 안쪽 경로(`r:`, `/storage/usb0`·`/mnt/media_rw/usb0` 차이 무시) → 파일명(`f:`) 순으로 찾음. 표지도 메타 id 또는 경로로만.
+- **곡 고른 뒤 팝업이 잠깐 남음**: 순정 USB 서비스는 홈 0쪽 방송(PAGE_CHANGED page 0)을 받아야 자기 OSD 를 지움(로그 `Clearing OSD receving luncher page 0 without AV widget`).
+  → `MediaKeys.sendUsbOsdCancel`(USB 앱 `com.daudio.av.app.usbmusic` 에만 직접), 취소 창 동안 0.04/0.15초 간격, onOsdShow 경로에도. `StockTransport.playUsbTrack` 은 재생 요청 **전에** 취소 창을 엶.
+- **야간인데 로딩 중 주간 테마 잠깐**: 화면 `qcState.brightDay` 기본 true(자바도 읽기 전 true) → 내비 주야간 신호 오기 전 첫 칠이 주간.
+  → 기본 null/-1(모르면 안 보냄), 새 `K8Host.dayNight()`(`StockRoute.peekNight`: 구독 값 → 순정 sticky ILLUMINATE → 마지막 저장값)를 첫 `syncThemeTone` 전에 동기로 읽어 `data-daynight` 채움.
+  routeChanged 가 모름(-1)을 보내도 아는 값은 지우지 않음.
+- 시험: 에뮬레이터 citypop·자동, 저장 night=1 → 첫 화면 `tone=night`, night=0 → `day`(`private/emu/test152/night_check.cjs`). c30 0곳, bar_guard 36개 같음.
+  USB zip `K8-ccNC-Home-NEMESIS-0.5.0-test153-USB.zip` sha256 `b04ebb491846d6cc27365e6072b6ce513dd30a4aec0cae37ec693972f1e43c29`.
+- 번호: 같은 시각 다른 에이전트가 test152(미디어 카드 버튼 → 미디어 허브)를 커밋해 이건 test153.
+- 차에서 볼 것: USB 파일 → 폴더 곡 고르기 → 맞는 곡이 나오는지, 재생목록 탭에 곡만 나오는지, 팝업 안 남는지, 밤에 시동 걸 때 주간 테마 안 비치는지.
+  `logcat -s K8StockPlaylist K8Transport K8MediaKeys` (`usb-cat CURRENT`, `selectUsb direct`).
+
+## 0.5.0-test152: 홈 미디어 카드 미디어 버튼 → 테마 ccNC 미디어 허브 (2026-12-06, test151 위)
+- 요청(실차 사진: 홈 미디어 카드 "아로하 / 조정석" ⏸ · 미디어 버튼): 메인 화면 미디어를 누르면 순정 5W 미디어가 아니라 ccNC 테마 미디어로.
+- 원인: `#home-source-btn` 이 차에서 `host('media')` → `HomeActivity.openDefaultShortcut("media")` → `StockApps.MEDIA`(순정 5W 미디어).
+  카드 글자·그림(`data-open="nowplaying"`)은 이미 테마 재생 화면(test136).
+- 수정(`index.html`): 차에서도 `mediaHubPage = 0; navigateTo('mediahub')`(차 MEDIA 버튼 `openMediaHub` 와 같은 허브). PC 미리보기는 예전처럼 곡 넘김.
+- 같은 시각 다른 세션이 `index.html`·`HomeActivity`·`StockQuickControl`·`StockRoute` 를 고치는 중이라 이 커밋은 그 변경 없이(임시 인덱스) 만들고 빌드도 커밋 기준.
+
+## 0.5.0-test151: 진단 로그 USB 복사기를 uid system·gid media_rw 프로세스로 (2026-12-06, test150 위)
+- **사용자 실차 확인(2026-12-06, test151): "다 정상"** — 퀵 컨트롤 밝기 막대(1~100, Auto→수동)·음성 메모 바로 녹음(sendCommand)·홈 지도 밝게(test150) 포함.
+  USB 의 진단 로그는 `K8-ccNC-log-20261206-041239.txt`(test149, 2.5MB) 하나: 04:05 설치 직후라 도우미가 설치 쪽 보조 그룹(1015 sdcard_rw 등)을 물려받아
+  **FUSE `/storage/usb0` 에 직접 쓴 것**(`log save: usb mounts [/storage/usb0, /mnt/media_rw/usb0]`). → sdcard_rw 면 `/storage/usb0` 쓰기 가능.
+  시동 뒤(보조 그룹 없음) UsbCopier 경로(`/storage/usb0` 실패 시 `/mnt/media_rw/usb0`, gid 1023) 저장은 **아직 확인 안 됨** — 다음에 시동 껐다 켠 뒤 저장해 볼 것.
+- test150 실차 설치(04:29, 무선 ADB `car_visit.ps1`, test149 → test150 성공, 도우미 소켓 정상) 뒤 확인: `usb-out` 이 **root 소유**로 남고 셸 복사 루프는
+  `CapBnd 0xc0`(SETUID·SETGID 만, **CHOWN·DAC_OVERRIDE 없음**). → NEMESIS root 는 폴더 주인도 못 바꾸고 media_rw 전용 USB 에도 못 씀. test149 방식은 차에서 안 됨
+  (에뮬레이터 root 는 권한이 다 있어 못 잡음). adb 로 띄운 서비스는 adb 셸 보조 그룹(1015 등)도 물려받지만 1023 은 없다.
+- 수정: 셸 루프 대신 `UsbCopier`(도우미 dex, 새 클래스)를 keys.sh root 단계가 띄움 → `HelperLaunch.dropRootIfNeeded(…, AID_MEDIA_RW=1023)` 로
+  **uid 1000·gid 1023** 으로 내려가 다시 실행(SETGID·SETUID 만 필요). 도우미가 직접 만든 `$data/usb-logs`(0700, system)의 `K8-ccNC-log-*.txt` + `.ready` 를
+  2초마다 보고 `/proc/mounts` 첫 USB(`/mnt/media_rw/usbN`→`/storage/usbN`)로 복사·fsync → `.result`. root 가 남지 않음.
+  pid 는 `$data/boot/usb-copier.pid`, 살아 있는지는 `/proc/<pid>/cmdline` 의 UsbCopier 로(다른 uid 라 `kill -0` 은 CAP_KILL 필요). 예전 셸 루프는 kill, `usb-out` rmdir.
+  `HelperLaunch` 로그가 `KeyHelper started as root: now uid 1000 gid 1007 (log)` / `UsbCopier … gid 1023 (media_rw)` 로 바뀜.
+- 실차 설치 04:38(무선 ADB `car_visit.ps1`, test150 → test151 성공, 도우미 소켓 정상). 확인: `UsbCopier` uid 1000·**gid 1023** 로 돎, 예전 root 셸 루프 없음·`usb-out` 지움.
+  차 `/mnt/media_rw` 는 `drwxrwx--- media_rw media_rw`(0770, 그룹 허용) — 에뮬레이터는 0700 이라 에뮬레이터에선 끝까지 시험 불가(차와 다름).
+  USB 는 FUSE `/storage/usb0`(로그 `volume mkdirs /storage/usb0/Android/data/...`). 차에 USB 가 없어 저장 자체는 아직 미확인.
+- 차에서 볼 것: 시동 껐다 켠 뒤 USB 꽂고 진단 로그 저장 → "USB(usb0)…" 토스트, keys.log 에 `usb copier ready: uid=1000 gid=1023`·`usb copier: … -> /mnt/media_rw/usb0/…`.
+
+## 0.5.0-test150: 테마 주간 + 차(내비) 야간이면 홈 지도 밝게 (2026-12-06, 미설치, test149 위)
+- 요청: 주간 테마일 때 홈 화면 지도 색을 밝게. 홈 지도는 순정 내비가 우리 TextureView(`StockMapPreview`)에 직접 그리고, 주야간은 내비가
+  시스템 야간 모드(차 조명, `getNightMode`·`DAYNIGHT_CHANGED`)로 정한다 → 내비·시스템 주야간은 건드리지 않음(차 전체가 바뀜).
+- 테마 "자동"은 내비와 같은 신호라 주간이면 지도도 이미 주간. 어긋나는 건 **테마 주간 고정 + 차 야간**뿐 → 그때만 홈 지도 칸 색 보정.
+  - `index.html` `syncHomeMapLight(tone)`(syncThemeTone 안): tone day && (`data-daynight=night` 또는 신호 없고 `qcState.brightDay === false`) → `.shell.map-lighten` + `K8Host.setHomeMapLight(bool)`.
+  - 자바 `StockMapPreview.setLighten`: `setLayerPaint(ColorMatrixColorFilter)` = 밝기 반전 + 색상 180° (= CSS `invert(1) hue-rotate(180deg)`), 스냅숏 `#home-map-snap` 은 같은 CSS 필터.
+    `MapMotionView.setDarkText`: 속도 숫자 흰색 → `#15181c`(밝은 그림자). 분할 지도(`splitMapPreview`)·내비 화면 자체는 그대로.
+- 시험: 실차 야간 홈 지도 사진(replay `sample-car-1204`)에 행렬 적용 `private/emu/test150-map/compare.png`(검은 바탕·회색 도로 → 밝은 바탕·회색 도로, 차 표시·경로색 유지).
+  Edge: 주간 고정+내비 야간 → 켜짐·필터, 자동+야간 → 꺼짐(테마도 야간), 주간+내비 주간 → 꺼짐. 페이지 오류 없음.
+- 차에서 볼 것: 테마 설정 › 테마 주/야간 "주간" + 전조등 켜짐(야간)일 때 홈 지도가 밝은지·도로가 보이는지, 자동으로 돌리면 원래 야간 지도. `logcat -s K8HomeMap` `home map lighten`.
+
+## 0.5.0-test149: 퀵 컨트롤 밝기 막대·음성 메모 바로 녹음·진단 로그 USB 저장 (2026-12-06, 미설치, test148 위)
+- 실차 결과(test142 설치, 사용자): 화면 끄기·내비 안내 음성·효과음·후석 취침 **됨**. 밝기 Auto 만 되고 막대(%) 안 됨, 음성 메모 안 됨, 진단 로그 USB 저장 안 됨.
+- **밝기 막대**: `setUserBrightness`/`setManualBrightness` 에 `×10`(10~1000)을 보내고 있었다. 순정 화면 설정(`private/oem/smali-DisplaySettings` `bu.A` "setDataToMicom")은
+  단계 1~20(0x14) → 밝기 1~100(0x64) 범위 검사 뒤 보냄 → **1~100 그대로**. 막대를 움직이면 Auto 를 먼저 수동으로(`setNewBrightnessSettingOption(2)`/`setDim(3)`).
+  읽기 `getLastManualBrightLevel` 1~100 그대로(101~1000 은 예전 ×10 값이라 /10). 로그 `K8QuickControl brightness N`·`auto -> manual`. **단위는 실차 확인 필요**(순정 앱 odex 일부만 풀림).
+- **음성 메모**: 순정 런처 음성 메모 위젯(`Launcher_WP3` `view.b.i.onClick`, 버튼 id 는 aapt 로 확인)은 `IRemoteVoiceMemoService.sendCommand(1,0)`(voice_idle/rec_play_pause = 녹음/일시정지),
+  `sendCommand(2,0)`(voice_idle/rec_stop = 정지·저장)을 쓰고 연결을 **계속 유지**. 테마는 `startRecord()` 뒤 바로 `unbindService` → 바인드만으로 뜬 서비스가 내려가 녹음이 멈췄을 것.
+  → 연결 유지(`voiceProxyLocked`, shutdown 때만 끊음), `sendCommand(1|2, 0)`, 실패하면 `startRecord/stopRecord`. 글자 칸(`#qc-memo-open`)도 순정 앱 열기 대신 바로 녹음(사용자 요청).
+- **진단 로그 USB 저장 실패 원인(확정)**: 도우미는 12-04 부터 root → uid system·gid log 로 내려가 돈다. vold 가 USB 를 `media_rw` 만 쓰게 마운트(`utf8,uid=%d,gid=%d,fmask=%o,dmask=%o`, 4.4)
+  → 도우미가 못 씀(4.4 는 보조 그룹 못 붙임). 에뮬레이터 재현: uid 1000·gid 1007 로 `EACCES`.
+  → `nemesis/svc/keys.sh` root 단계에서 **복사 루프**(`keys.sh usb-copier`, 새 셸, pid `$data/boot/usb-copier.pid`)를 띄움. 도우미는 직접 시도 → 실패하면 `$data/usb-out/`(system 700)에
+  쓰고 `.ready` → 루프가 system 소유 일반 파일만 `/proc/mounts` 의 `/mnt/media_rw/usbN`(→`/storage/usbN`)에 `cat` + `sync` → `.result`("usbN"/"fail") → 도우미가 20초 안에 읽어 답.
+  `usb-out` 이 링크·남의 폴더면 치움(`$data` 는 777). root 소유 파일을 끼워 넣으면 거부(시험함).
+- 시험: `tools/helper_exsl_emu.py --package …test149…` 에 USB 단계 추가(tmpfs uid/gid 1023 mode 0770 을 `/mnt/media_rw/usb0` 에 붙이고 앱 uid 로 "log") →
+  `log save …: EACCES` → `log handed to root copier (15880 bytes)` → 2초 뒤 `root copier: usb0` → `ok usb0`. 내비 ExSL 시험(경로 선택)도 그대로 통과.
+  주의: 복사 루프 셸이 adb 터미널(`/dev/tty`)을 물어 시험 세션이 안 끝나 시험 도구가 결과 줄 뒤 루프를 끈다(차 NEMESIS 는 제어 터미널 없음).
+- 차에서 볼 것: 퀵 컨트롤 밝기 막대(Auto 켠 채로 움직이면 수동으로 바뀌며 밝기 변화), 음성 메모 녹음 버튼·글자 → 녹음 시작/정지·파일 생김, 진단 로그 USB 저장 토스트 "USB(usb0)…".
+  안 되면 진단 로그(저장되면)나 ADB 로 `logcat -s K8QuickControl` 의 `brightness`·`VoiceMemo sendCommand`.
+- **아반떼 N · 타 5W 차량 공조 자동 연동 · 2/3단계 시트 자동 인식 · 풍향 아이콘 5종 리디자인**(`src/io/github/k8home/StockCabin.java`, `assets/climate_sheet.html`):
+  - **동적 바인더 거래 번호 조회(`ensureTx`)**: `IDATCService$Stub` · `IBCMService$Stub` · `IVRService$Stub`의 `TRANSACTION_*` 필드를 차량 자체 `automotive.jar`에서 런타임 리플렉션으로 조회(차종·연식별 번호 어긋남 방지, 미발견 시 K8 폴백).
+  - **VR 공조 자동 폴백(`climateViaVr`)**: 화면 터치 공조 미지원(`supportFrontClimateControl()==0`)이면서 수동 에어컨(`isFrontMTCType()==1`)이 아닌 풀오토(DATC) 차종(아반떼 N 등)은 순정 음성인식(`HKMC_VoiceHandler`)과 동일한 `IDATCService.setVRClimateStatus(flag, val, -1)` · `setVRClimateFloatVal(2, targetTempC, seatPos)` 경로로 자동 전환(`climateMode: "vr"`). K8(`frontControl==1`)은 기존 `setFrontClimateControl` 그대로 유지.
+  - **2/3단계 시트 자동 인식 & 뒷좌석 BCM 폴백**: `BCMConstants` `HEATER_ONLY_2STEP(1)` / `HEATER_ONLY_3STEP(2)` 사양에 맞춰 2단계 좌석(아반떼 N 뒷좌석 등)은 2칸 막대(`.lv.two`) + `8→6→2` 순환, 3단계 좌석은 3칸 + `8→7→6→2` 유지. 뒷좌석 USM 미응답 시 `IBCMService` 폴백.
+  - **풍향 아이콘 5종 리디자인**: 표준 ISO 7000 착석 실루엣 + 대칭 45°/수평 화살표 + 곡선 앞유리 김서림(정면 · 정면+발 · 발 · 발+앞유리 · 앞유리).
+  - **검증**: `legacy_clamp` 0곳, `c30_check` 0곳(`climate_sheet.html` 포함), `bar_guard` 36/36 통과, Playwright 시트/아이콘 5종 시각 검수(JS 에러 0건), 합본 USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test149-USB.zip` sha256 `e1a9dbaac78f7681160b45ac0c03dd21a5fe982363188a3b2843f6bb180e6d6c`.
+
+## 0.5.0-test148: 주간(Day) 상단 블루투스 아이콘 컷아웃 및 동종 SVG 아이콘 수정 (2026-12-06, 미설치, test147 위)
+- 요청: 실차 주간 모드에서 상단 상태바(`.top-status`) 블루투스 전화 연결 아이콘 안쪽 `B`가 검정 덩어리처럼 뭉개지는 문제 수정.
+- **코드**(`assets/index.html`, `AndroidManifest.xml`, `tools/build_nemesis.py`):
+  - 상단 블루투스 아이콘(`renderTopStatus`): 인라인 `stroke:#000`을 `.st-cut` 클래스로 분리해 야간(`#000`) 불변 + 주간(`#f4f8fc`) 밝은 컷아웃 적용.
+  - 전화 목록 직장/회사 아이콘(`office`/`work`): 인라인 `stroke:#1f1f20`을 `.ico-cut`으로 전환 및 주간 `.ico .ico-cut`/`.ico-cut-fill` 밝은 컷아웃 적용(`.mbe-slot`/`.mbe-pick` 다크 모달 보호).
+  - 대기 화면 아날로그 시계판 주간 밝은 원판(`rgba(255, 255, 255, 0.78)`), 대기질(`.standby-air`), 상단 상태 통화/충전/경고(`.is-call`, `.is-charge`, `.is-warn`) 주간 고대비 보강.
+  - `AndroidManifest.xml`(versionCode 209)·`tools/build_nemesis.py` `0.5.0-test148` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test148-USB.zip` sha256 `b1c8a08746b76adc50099f333fb9dee8be7f6835221c43c1fa1e5650b4ba9964`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test148/`): 주간 시티팝·카피바라 상단 블루투스 `B` 컷아웃 3배 확대 정상 + 야간 회귀 정상, 페이지 오류 0건.
+
+## 0.5.0-test147: 주간(Day) 테마 전 화면 글자·아이콘 가독성 및 4개 테마 강조색 전면 개선 (2026-12-06, 미설치, test146 위)
+- 요청: 주간(Day) 모드에서 설정 허브·블루투스 오디오 등 세부 화면의 흰색/연회색 글자·아이콘 및 야간 밝은 강조색으로 인해 가독성이 떨어지는 문제를 전 화면 점검 후 일괄 수정.
+- **코드**(`assets/index.html`, `AndroidManifest.xml`, `tools/build_nemesis.py`):
+  - `.shell[data-theme-tone="day"]` 기본 잉크(`#1b2432`) 상속 지정 + 다크 오버레이(`.qc-drawer`, `.mbe-panel`, `.cc-s-confirm-box`, `.notice`, `.fuel-notice`) 보호.
+  - **설정·미디어·전화·날씨·하이브리드·검색·음성 메모·상세 설정**: `.set-card strong/span/icon`, `.cc-k-*`/`.cc-d-*`/`.cc-u-*`/`.cc-r-*`/`.cc-n-*`/`.cc-pl-*`/`.cc-lyr*`, `.theme-state h2`, `.phone-*`/`.msg-*`/`.privacy-*`, `.cc-w-*`, `.cc-h-*`, `.search-results .detail-settings-row`(검정 배경+검정 글씨 충돌 해소), `.search-key-row button`, `.memo-*`, `.sound-panel`/`.ccnc-tone-*`/`.ccnc-pos-*`, `.split-card` 주간 잉크 및 밝은 반투명 표면 보강.
+  - **상세 화면 스켈레톤**: `.shell[data-theme-tone="day"] .k8-shimmer`/`.k8-skel-line`의 `:not(.in-detail)` 제한을 제거해 BT/USB 로딩 시 검은 박스 대신 밝은 시머로 표시.
+  - **인라인 SVG 아이콘(`CC_ICONS`, `SHEET_ICO.note`)**: 하드코딩된 `#e8e8e8`/`#d8d8d8`/`#b9b9bd`를 `currentColor`로 전환해 야간(`#e8e8e8`) 불변 + 주간(`#1e2a3b`) 진한 잉크 자동 전환(`|<`, `>`, `>|`, `<`, `>`, 날씨 핀·온도계).
+  - **4개 테마 주간 고대비 강조색 통일**: 크리스마스(`#85601c`), 카피바라 2D(`#9a5c14`), 치즈냥이 2D(`#8f6216`), 시티팝 드라이브(`#0f6b7e`/`#b53f78`)로 야간 강조색 누수 차단.
+  - `AndroidManifest.xml`(versionCode 208)·`tools/build_nemesis.py` `0.5.0-test147` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test147-USB.zip` sha256 `1d630f1eaf812fa0844b83732baa4e592375a005c73702d29cf3c6d385f4759e`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test147/`): 설정 허브·차량·사운드·화면구성·BT·USB·FM·자연의소리·전화·날씨·하이브리드·검색·음성메모·퀵컨트롤 14화면 + 4개 테마 설정/BT + 야간 회귀 2화면 총 22화면 실측 검수 완료, 페이지 오류 0건.
+
+## 0.5.0-test146: 4개 테마 전체 카드 주간(Day) 풀버전 (84종 주간 일러스트 + 홈 미디어/지도 주간화 + 주간 진한 잉크 아이콘) (2026-12-06, 미설치, test145 위)
+- 요청: 주간(Day) 모드에서 대기 화면·배경·UI뿐 아니라 **홈 2번 미디어 카드·전체 메뉴 앱 타일 9종(홈 3번 포함)·미디어 허브 12종**까지 4개 테마 모두 완전한 낮 버전으로 자동 전환.
+- **에셋**(총 84종, `tools/theme_art.py --cards-only` 가공, non-progressive JPEG):
+  - `assets/xmas/day/` (21종: 화이트 크리스마스 겨울 아침 타일 9 + 허브 12)
+  - `assets/capybara/day/` (21종: 햇살 크림 2D 카피바라 타일 9 + 허브 12)
+  - `assets/cheesecat/day/` (21종: 오후 파스텔 라벤더-피치 2D 치즈냥이 타일 9 + 허브 12)
+  - `assets/citypop/day/` (21종: 80년대 맑은 해안 시티팝 타일 9 + 허브 12)
+- **코드**(`assets/index.html`, `tools/theme_art.py`, `build.py`, `AndroidManifest.xml`, `tools/build_nemesis.py`):
+  - `getXmasTileImg`·`hubXmasLayer`: `isThemeDay()`일 때 `day/tile-*.jpg`·`day/hub-*.jpg` 자동 로드, 야간은 기존 경로 유지(`syncThemeTone` 전환 시 이미지 캐시 해제 + 미디어 허브 즉시 재렌더).
+  - 주간 좌상단 아이콘 시인성: `drawChristmasTopLeftIcon`(흰 후광 + `#1b2432` 진한 잉크), `hubCardArt`(주간 `#1b2432` 치환 + 밝은 안개 비네팅), `cc-hub-np`(주간 `day/hub-np.jpg` + 밝은 베일 + 진한 글자/버튼).
+  - 홈 2번 `drawMediaCardCanvas` & `drawMapCanvas`: 주간 전용 밝은 파스텔 그라데이션·테마별 주간 기본 엠블럼(눈송이 / 유자 / 햇살 링 / 시안-로즈 LP)·밝은 지도 톤 추가.
+  - `build.py`: 4개 테마 `day/` 84종 APK 패키징 추가. `AndroidManifest.xml`(versionCode 207)·`tools/build_nemesis.py` `0.5.0-test146` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test146-USB.zip` sha256 `3b2a576c4765864aedb0221ec89273e4261720a17a4f6cfb66421595f2503fa0`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test146/`): 4개 테마 주간 홈·전체 메뉴·미디어 허브 12화면 + 시티팝 야간 회귀 1화면 모두 정상 렌더, 좌상단 진한 잉크 아이콘·1px 사선·밝은 홈 미디어 엠블럼 확인, 페이지 오류 0건.
+
+## 0.5.0-test145: 신규 테마 2종(치즈냥이 2D·시티팝 드라이브) + 4종 주/야간 자동 전환(방식 C) + 상단 날짜·별·하단 사선 1px 정밀 보정 (2026-12-06, 미설치, test144 위)
+- 요청: ① 저작권 없는 오리지널 신규 테마 2종(**치즈냥이 2D**, **시티팝 드라이브**) 풀세트 추가. ② 상단 중앙 4각 별(`drawSparkle4`)은 크리스마스에만 유지하고 나머지 3종에서 제거. ③ 차량 조도 센서(`data-daynight` / `qcState.brightDay`) 연동 **주/야간 자동 전환**(방식 C: 4개 테마 UI·배경·하단바·미리보기 + 주간 전용 대기 화면 4장). ④ 상단 날짜 세로 정렬 보정 + 하단 우측 사선(chamfer) 굵기/끊김 원인 파악·수정.
+- **공용 에셋 도구**(`tools/theme_art.py` [NEW]): 야간(`--vignette`)·주간(`--standby-only --day-sky` 대칭 색거리 하늘 투명화) 겸용 가공 도구.
+- **에셋**(총 48종):
+  - `assets/cheesecat/` 23종(야간 풀세트 22 + `standby-day.webp` 80KB) · `assets/citypop/` 23종(야간 풀세트 22 + `standby-day.webp` 105KB)
+  - `assets/xmas/standby-day.webp`(76KB 화이트 크리스마스 낮 트리) · `assets/capybara/standby-day.webp`(59KB 햇살 온천 낮 카피바라)
+- **원인 파악 및 정밀 수정**(`assets/index.html`):
+  - **하단 우측 사선 굵기·분리 원인**: ① 테마 CSS의 `18.6..21.0px`(2.4px) 그라데이션이 `::before`/`::after`(1px)보다 2.4배 굵고 0.5px 바깥으로 삐져나왔음. ② Chrome 30(Skia)은 `linear-gradient`를 256단계 LUT로 래스터화해 넓은 카드(580px)에서 1px 정지점이 건너뛰어 끊기거나 사라짐. → **수정**: 30×30px(`2.3vw×2.3vw`) 우하단 전용 코너 그라데이션 레이어(대각선 41px → LUT 0.16px 간격) + 컷아웃 배경 2중 레이어로 전 카드(지도·미디어·3번·앱타일 6종)에서 1.0px 끊김 없는 모서리 구현.
+  - **상단 날짜 세로 정렬**: `.top-date`가 `top: 50%`(`y=41px`)로 왼쪽 `.profile-btn`(`top: .21vw`, `y=45.5px`)·오른쪽 시계(`y=44.5px`)보다 4px 높았던 것을 `.top-date { margin-top: .21vw; }`로 통일(`y=44.0px`).
+  - **상단 중앙 별**: `drawChristmasWallpaper`에만 유지, 카피바라·치즈냥이·시티팝에서 제거.
+  - **주/야간 자동 전환**: `state.themeLightMode` (`auto` / `day` / `night`) + `화면구성 › 테마 설정`의 `테마 주/야간` 행 추가, `routeChanged()`(`data-daynight`)·`quickStateChanged`(`brightDay`) 변화 시 `syncThemeTone(true)`로 즉시 전환. 4개 테마 주간 배경 캔버스(`drawThemeDayWallpaper`)·주간 대기 화면 4장·밝은 프로스티드 UI/하단바/실시간 미리보기 추가(`data-season="none"` 불변).
+- **패키징 & 버전**: `build.py`(`standby-day.webp` 4장 포함), `AndroidManifest.xml`(versionCode 206), `tools/build_nemesis.py` `0.5.0-test145`.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test145-USB.zip` sha256 `4a42536ecfd1a5ea4694122243abdd8f2c8b5effac9474e9430d66d4f4a2748e`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test145/`, `private/emu/test145-dn/`): 치즈냥이 2D·시티팝 야간 전 화면 + 4개 테마 주간 대기·주간 홈·주간 허브·주간 설정 + 6배 확대 사선 1px 연속성 + 상단 날짜 정렬(`y=44.0px`) 확인, 페이지 오류 0건.
+
+## 0.5.0-test144: 미디어 허브 중앙 히어로 타일 · 하단바/화면 강조색 테마 골드 통일 · 디스플레이 테마 선택 리스트 (2026-12-05, 미설치, test143 위)
+- 요청(실차 사진): ① 미디어 허브 정사각형 타일(282×282)도 비율은 그대로 두고, 전체 메뉴 타일처럼 아이콘을 좌측 상단에 작게 배치하고 중앙에 상황별 메인 캐릭터/일러스트 배치(카피바라 2D + 크리스마스). ② 하단바 활성 탭·설정 스위치·왼쪽 메뉴 선택 막대·재생 중 배지 등 민트초록 강조색도 두 테마 모두 각 테마 골드로 통일. ③ `화면구성 › 테마 설정`의 `디스플레이 테마`를 순환 토글 대신 인라인 라디오 리스트로 펼쳐 한눈에 선택하게 변경(방식 A).
+- **코드**(`assets/index.html`, `tools/xmas_hub_art.py`):
+  - `hubCardArt(id)`: 테마(`christmas`·`capybara`) 활성 시 SVG 소스 아이콘을 `<g transform="translate(-17,-16) scale(0.42)">`로 좌측 상단(`x≈17..69, y≈16..74`)에 축소 배치. 기본(`none`) 테마는 기존 중앙 큰 아이콘 유지.
+  - `hubXmasLayer(id)`: 어둠 비네팅 중심을 가운데(`0.5, 0.5`)에서 좌측 상단(`0.18, 0.16`, r `0.42`, 불투명도 `0.58→0`)으로 옮겨 중앙 일러스트 선명도 + 좌상단 아이콘 가독성 동시 확보.
+  - 하단바 활성 탭(`.bb-tab-btn[aria-selected="true"]`·`[data-msrc]`·`.phone-active`·`.ico-cut`/`.ico-cut-fill`·`.is-holding`) 및 화면 내 강조색(상단 탭·`.sl-tab` 선택 막대·토글 스위치·라디오·슬라이더·재생 중 배지/이퀄라이저·현재 곡 강조): 크리스마스 `#9c7d42`/`#e5c88a`, 카피바라 2D `#b87d32`/`#f0c46c`로 통일(기본 `none` 테마 불변).
+  - `화면구성 › 테마 설정` 인라인 테마 라디오 리스트(`SEASON_LIST`, `themePickerOpen`, `.sl-theme-list` / `.sl-theme-row`): `디스플레이 테마` 행 클릭 시 화살표 90° 회전과 함께 바로 아래 `꺼짐` / `크리스마스` / `카피바라 2D` 라디오 목록(이름 + 1줄 설명) 펼침/접힘. 항목 클릭 시 배경·강조색·우측 미리보기 즉시 전환. `ccncTidyRow`에 `data-no-switch="1"` 가드를 추가해 `꺼짐` 선택 시에도 토글 스위치로 오변환되지 않게 방지. 다른 탭·화면 이동 시 자동 접힘.
+  - `tools/xmas_hub_art.py`: `--out <폴더>` 옵션 추가(크리스마스·카피바라 공용).
+- **에셋**(총 22장 300×300 non-progressive JPEG, 좌상단 28% 어둡게 비워 아이콘 가독성 확보):
+  - `assets/capybara/hub-<id>.jpg` 11종(`private/capybara-art/hub-v2-a/b/`): FM(나무 라디오)·AM(스탠드+유자차)·DMB(미니 TV)·BT(무선 헤드폰)·USB 음악(카세트)·USB 비디오(영사기+팝콘)·멜론(멜론+이어폰)·지니(요술 램프)·자연의 소리(편백 온천 빗방울)·CarPlay(사과 드라이브)·AA(밤숲 드라이브).
+  - `assets/xmas/hub-<id>.jpg` 11종(`private/xmas-art/hub-v2-a/b/`): FM(창가 라디오)·AM(벽난로 라디오)·DMB(브라운관 TV)·BT(골드 헤드폰)·USB 음악(오르골+LP)·USB 비디오(필름 영사기)·멜론(에메랄드 오너먼트)·지니(유리 랜턴+스노우볼)·자연의 소리(달빛 겨울 오두막)·CarPlay(선물+겨울 클래식카)·AA(눈숲 야간 도로).
+  - `hub-np.jpg`(좌측 재생 중 카드)는 두 테마 모두 기존 유지.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음, `AndroidManifest.xml`(versionCode 205)·`tools/build_nemesis.py` `0.5.0-test144`,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test144-USB.zip` sha256 `1a0d8468b565fb5b98f0c278a16c823245f4016fabdbedde47d3b9e05a2042fc`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test144/`): 카피바라 2D·크리스마스 허브 1~2p, 하단바/화면 강조색 골드 통일, 인라인 테마 리스트 펼침·전환(`카피바라 2D` / `크리스마스` / `꺼짐`)·접힘 정상 렌더, 기본 테마 원형 유지, 페이지 오류 0건.
+
+## 0.5.0-test143: 카피바라 2D 테마 추가 (22종 전용 일러스트 + 코코아 나이트 & 버터 크림 골드 UI) (2026-12-05, 미설치, test142 위)
+- 요청: 저작권 걱정 없는 오리지널 2D 카피바라 캐릭터 테마를 크리스마스 테마와 같은 범위로 추가(각 앱 상황에 맞는 9종 타일 + 미디어 허브 12종 + 대기 화면 풀블리드).
+- **에셋**(`private/capybara-art/` 원본, `tools/capybara_art.py` 가공 → `assets/capybara/` 총 22장, 약 440KB):
+  - `standby-art.webp`(1080x720, 79KB, 단일 알파 WebP): 코코아 밤하늘 투명화 + 상단 44px 여백으로 우측 상단 시계 겹침 방지 + 하단 코코아 비네팅.
+  - `tile-0..8.jpg`(300x400 non-progressive JPEG 9장): `#0` 온천(AA)·`#1` 오픈카 드라이브(지도)·`#2` 나침반 탐험(검색/경로)·`#3` 클래식 통화(전화)·`#4` 숲속 시네마(프로젝션)·`#5` LP 턴테이블(설정)·`#6` 빈티지 카메라 사진가(빌트인 캠/홈 3번)·`#7` 군고구마 숲속 카페(테마 설정)·`#8` 모닥불 캠핑(NEMESIS).
+  - `hub-np.jpg`(600x451) + `hub-<id>.jpg` 11종(`fm, am, dmb, bt, usb, usbvideo, melon, genie, nature, carplay, aa`, 300x300, 가운데 어둡게 비워 흰 소스 아이콘 가독성 유지).
+- **코드**(`assets/index.html`, `build.py`):
+  - `SEASON_THEMES = ['none', 'christmas', 'capybara']`, `SEASON_LABELS`·`SEASON_DIR` 공용화. `화면구성 › 테마 설정` 의 `크리스마스 테마` 스위치를 `디스플레이 테마` 순환 선택(`꺼짐 / 크리스마스 / 카피바라 2D`)으로 확장(기존 저장값 하위 호환).
+  - `[data-season="capybara"]` CSS 팔레트(코코아 나이트 `#120d0a` · 캡션 `#1c1410` · 버터 골드 `#cfa058`/`#f0c46c` · 하단바 양쪽/가운데 알약 `rgba(28, 20, 15, 0.86)` · 대기 화면 풀블리드 `capybara/standby-art.webp`).
+  - `drawCapybaraWallpaper`, 지도 코코아 톤 + 골드 별빛 마커, 홈 미디어 카드 표지 없을 때 유자 LP 엠블럼, 앱 타일/허브 공용 로더(`releaseXmasTileImages()` 테마 전환 시 즉시 해제), 홈↔대기 스와이프 풀블리드 1:1 동기화 공용화.
+  - `build.py` 에 `assets/capybara/` 22장 패키징 추가, `AndroidManifest.xml`(versionCode 204)·`tools/build_nemesis.py` 버전 `0.5.0-test143` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test143-USB.zip` sha256 `74abe2d95c4d2961a4f2fb7776935e0dd2865232c88080f26044689c4882c56e`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test143/01~09`): 설정·대기(경계선/시계 겹침 없음)·홈 3카드(유자 LP 기본 커버 + 카메라 카피바라)·전체 메뉴 1~2페이지(9종 전부 다른 상황)·미디어 허브 1~2페이지·홈↔대기 스와이프·크리스마스 회귀 모두 정상, 페이지 오류 없음.
+- **차에서 볼 것**: `화면구성 › 테마 설정 › 디스플레이 테마` 에서 `꺼짐 / 크리스마스 / 카피바라 2D` 전환 및 대기·홈·전체 메뉴·미디어 허브 표시, 야간 밝기 편안함 확인.
+
+## 0.5.0-test142: 크리스마스 대기 화면 트리–배경 경계선 제거 (풀블리드 + 밤하늘 투명화 단일 알파 WebP) (2026-12-05, 미설치, test141 위, 22:30 USB 메모리에 묶음 넣음)
+- 제보: 홈 화면 왼쪽 스와이프(대기 화면)에서 크리스마스 트리와 화면 배경 사이에 경계선이 보임.
+- 원인: ① `standby-tree.jpg` 의 어두운 밤하늘(`RGB 4,17,35`)이 캔버스 배경(`RGB 21,33,53`)·골드 보케를 가려 상·좌·우 어두운 사각형 띠 발생
+  ② `.deck` 여백(`top:13.1%`, `right:2.2%`, `bottom:7.9%`) 안에 갇혀 하단 눈밭이 바닥보다 57px 위에서 수평으로 끊기고 우측 42px 앞에서 잘림
+  ③ 왼쪽 거울 이어붙임 이음새(`u=0.274`)에서 마스크 알파가 233/255(91%)로 노출 ④ `-webkit-mask-image` 사각형 곱 페이드 및 Chrome 30 GPU 리스크.
+- **수정**:
+  - `tools/xmas_standby_art.py`: 거울 패딩·별도 마스크 PNG 제거. `standby-tree-B.png` 를 `1080x720`(3:2)으로 리사이즈하고 균일 밤하늘(`RGB 4,17,35`)을 픽셀 단위 투명화(sky knockout + `a_content` 기준 역보정) + 트리 원뿔·우측 소나무·하단 눈밭 보호 + 좌측 넓은 유기적 페이드 + 하단 끝 13% 은은한 밤안개 비네팅(`#050c19`) → `assets/xmas/standby-tree.webp`(194KB, lossy q86 + lossless alpha). 기존 `standby-tree.jpg`·`standby-tree-mask.png` 삭제.
+  - `assets/index.html`: `#standby-xmas-art` 를 `#view-standby` 내부에서 `#shell` 직계 자식(`z-index: 1`, `.wallpaper` 위 · `.deck`/`.home-pager`/`.top` 아래)으로 옮겨 `right: 0; top: 0; bottom: 0; width: 65%; height: 100%; background: url(xmas/standby-tree.webp) right bottom no-repeat; background-size: auto 100%;` 풀블리드 배치(`-webkit-mask-image` 제거).
+  - `showPage`·`createSlide`·`applySlidePosition`·`clearPageSlide` 에서 `#standby-xmas-art` 의 `hidden` 및 `translate3d` 를 `#view-standby` 와 1:1 동기화.
+  - `build.py` 에셋 목록 갱신(`standby-tree.webp`), `AndroidManifest.xml`(versionCode 203)·`tools/build_nemesis.py` 버전 `0.5.0-test142` 상향.
+- **검증**: `legacy_clamp` 0곳, `c30_check` 0곳, `bar_guard` 36개 화면 기준값과 같음, `c30_preview.cjs standby home` 통과,
+  USB zip `private/nemesis/K8-ccNC-Home-NEMESIS-0.5.0-test142-USB.zip` sha256 `ab896a63a0e12baaba704ee0cac29c782a6b43c1f7772b0f7cc665c9878daed8`.
+  Android 4.4 Chrome 30.0.0.0 에뮬레이터(`private/emu/test142/standby-xmas.png`, `swipe-mid.png`, `home-xmas.png`): 알파 WebP 정상 렌더, 상·하·좌·우 경계선·거울 이음새 없음, 스와이프 동기화 정상, 페이지 오류 없음.
+- **차에서 볼 것**: 크리스마스 테마에서 홈 → 왼쪽 스와이프(대기 화면) 시 트리 상·하·좌·우 경계선이 보이지 않는지, 홈↔대기 왕복 스와이프 때 트리가 시계와 함께 끊김 없이 움직이는지.
+- **(같은 test142, 다른 세션 Claude 추가) 위 가운데 날짜를 거의 모든 화면에**: 사용자 실차 사진(미디어 허브·대기 화면·설정 › 차량)에서 크리스마스 별(날짜 옆 장식, `drawSparkle4` w*0.592)만 있고 날짜가 없었음.
+  `syncTopDate`: 홈·전체 메뉴·설정 첫 화면만 → `TOP_DATE_OFF`(`search`·`navi`·가운데 탭이 있는 `radio`·`music`·`nature`·`media`)만 빼고 모두. 테마 상관없이.
+  Edge 1920x720 겹침 검사(`elementsFromPoint`): 탭 화면 4곳 외엔 겹침 없음. 사진 `private/emu/test141-date/`(빼기 전 상태 포함). 에뮬레이터는 다른 작업이 쓰는 중이라 안 돌림.
+  이 수정이 들어간 묶음: `deliverables/검수전/K8-ccNC-Home-NEMESIS-0.5.0-test142-USB.zip` sha256 `bcb58aefa5ef4605b088f7eee3e6f9506b3372880d09d2a0d103e75bb745ead9`(트리 webp 작업 포함, `c30_check` 0곳·`bar_guard` 36화면 같음). 미커밋.
+
+## 0.5.0-test141: CarPlay 카드 열기 값 · 퀵 컨트롤 내비 음량 5W 연결 · 퀵 컨트롤 닫기 애니메이션 (2026-12-05, 미설치, test140 위)
+- 제보: Android Auto 는 카드로 바로 열리는데 Apple CarPlay 는 안 됨.
+- 근거(`private/oem/launcher/Launcher_WP3.dump.txt`, UTF-16): 순정 런처는 `com.daudio.app.dipo/.ui.DipoActivity` 를 열 때 `CarPlayMode=2`(int)·`EXTRA_TAB_VALUE=-1`(int)을 넣는다
+  (전화 버튼 `PHONE_CALL_CARPLAY` 도 `CarPlayMode=2` + NEW_TASK|SINGLE_TOP|CLEAR_TOP). 우리 도우미는 `am start -n` 만 해 값이 없었다.
+- 도우미 `KeyHelper`: `carplay` → `am start -n …DipoActivity --ei CarPlayMode 2 --ei EXTRA_TAB_VALUE -1`. `startActivity(component, extras...)`, keys.log 에 넘긴 값도 남김. `aa` 는 그대로.
+- `HomeActivity.openProjectionScreen`: `K8Home` 로그 `projection open <aa|carplay> package=… last=… helper=…`, 1.5초 뒤 `screen stayed` / `back on theme -> stock connection settings`.
+- **퀵 컨트롤 내비 음량이 5W 와 안 이어지고 순정 사운드 첫 화면(Meridian)으로 넘어감**(사용자 제보): `StockQuickControl.getAudioManager()` 가
+  없는 클래스 `com.hkmc.audio.MicomAudioManager` 를 찾고 있었다(실제는 `com.hkmc.media.MicomAudioManager`, `StockSound`·`HeadUnitInfo`·`automotive.dump` 확인).
+  → 늘 null → `notifyFallback("sound", "MicomAudioManager 없음")` → `StockApps.SOUND`(사운드 설정 첫 탭 = Meridian). test124 부터의 버그. 같은 이유로 **후석 취침 모드 확인값·내비 음량 읽기도 안 됐음**.
+  이름만 고침. 쓰는 함수·값은 순정과 대조함: `setVolume(III)Z`(= 순정 `setNaviVolume` 이 `setVolume(3, vol, flag)`), 스트림 NAVI 3·NAVI_SOUNDEFFECT 69, 그룹 6·64,
+  `getVolumeGroupInfoMember` 의 `VOLUME_MIN_LEVEL` 6·`VOLUME_MAX_LEVEL` 7, `getRearSleepMode()I`.
+- **퀵 컨트롤(상단바) 위로 밀어 닫을 때 뚝 끊김**: 열 때만 애니메이션(k8-qc-in)이 있었음. `closeQuickDrawer()` 가 `.qc-closing`(서랍 흐려짐 + 내용 28px 위로, 0.2초) 뒤 숨김.
+  닫는 중 다시 열기·중복 닫기 처리. 화면 끄기·음성 메모 열기·`__ccncShow` 는 `closeQuickDrawer(true)` 로 바로 숨김. 페이지 이동 때 `hidden=true` 직접 넣는 곳은 그대로.
+  Edge 시험: 닫기 80ms 뒤 보임+closing(투명도 .76) → 330ms 뒤 숨김, 닫는 중 다시 열기 정상, 페이지 오류 없음.
+- 검증: `build.py`(versionCode 202) + `build_nemesis.py` 통과(`c30_check` 0곳, `bar_guard` 36화면 같음), USB zip sha256 `48455c5d174e87f3556d5352d651ff7af3c4b107ffdd2c3d62ada18bd90b9d83`.
+  묶음 안 `k8-home.apk` dex·`bin/k8home-keys.dex` 에 새 문자열 확인. 에뮬레이터엔 순정 CarPlay 앱이 없어 실행 시험 불가.
+- 차에서 볼 것(추가): 퀵 컨트롤 내비 안내 음성·효과음 막대 → 순정 설정 › 사운드 › 안내음 › 안내 음량 숫자가 같이 바뀌는지, Meridian 화면으로 안 넘어가는지. 후석 취침 켜고 끄기. 위로 밀어 닫을 때 부드러운지.
+- 차에서 볼 것(아이폰 CarPlay 연결 → 홈 카드 누름 → 설정의 진단 로그 USB 저장): ① 카드 이름이 'Apple CarPlay' 로 바뀌는지(`projection` 섹션 package/last 가 `com.daudio.app.dipo`, `K8HomePopup projection status`)
+  ② CarPlay 화면이 뜨는지(`projection open carplay … screen stayed`, keys.log `start …DipoActivity [--ei, CarPlayMode, …] -> 0`). 이름이 안 바뀌면 연결 방송 쪽 문제(값 문제 아님).
+
+## 배포: 0.5.0-test140 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-05 09:31)
+- 커밋 `7cd33e3`(test138~140) + `a3f5800`(README·downloads test140) → `main` 병합 `b36e91f` 푸시(브랜치 `minimax/ccnc-settings` 도 푸시).
+- Release `v0.5.0-test140` "✅ 배포용", Latest: NEMESIS USB zip(sha256 `6e802bbd…d362a68`)·`k8home.install-0.5.0-test140.zip`(스토어용)·`k8home-0.5.0-test140.apk`. 알려진 문제(목록 곡 탭 엉뚱한 곡) 적어 둠.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test140.zip`(USB 묶음 안 `packages/` 의 그 파일, 이름 88_ccNC_Theme).
+- 2026-12-05 17:59 차에 test140 설치(test137 → test140, 도우미 소켓 정상). 사용자 실차 확인 완료: 하단바 가운데 색 통일(test138), 허브 타일·재생 중 카드 그림(test139·140).
+
 ## 0.5.0-test140: 크리스마스 미디어 허브 맨 왼쪽 '재생 중' 카드도 GPT 그림 바탕 (2026-12-05, 미설치·미커밋, test139 위)
 - 요청: 허브 맨 왼쪽(재생 중 2칸 카드)도 타일과 비슷하게.
 - 그림: 코덱스 이미지 생성 2안(`private/xmas-art/hub-np/hub-np-A/B.png`, 1536x1024, 가운데 비우고 오른쪽 위 소나무 가지·아래 눈빛·청록 빛줄기).
