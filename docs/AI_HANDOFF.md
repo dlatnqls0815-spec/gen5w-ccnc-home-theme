@@ -1,5 +1,10 @@
 # K8 Gen5W 홈
 
+## 배포: 0.5.0-test153 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-06)
+- 사용자 실차 확인 "잘된다"(test153: USB 파일 곡·재생목록·팝업, 야간 첫 화면). README·downloads 를 test153 으로 바꾸고 `main` 에 병합·푸시, Release `v0.5.0-test153` Latest.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test153.zip`(sha256 `61cee719…866e3d`, USB 묶음 안 `packages/` 의 그 파일).
+- 테마 4종 주간/야간 홈 한 장: `private/emu/test153-gallery/theme-day-night-test153.jpg`(에뮬레이터 + replay `sample-car-1204`, 찍는 스크립트 `shoot.cjs`).
+
 ## 0.5.0-test153: USB 재생목록 곡만·파일 곡 정보 경로로·USB 팝업 홈 0쪽 방송·야간 첫 화면 (2026-12-06, test152 위)
 - 사용자 실차 결과(test149, USB 진단 로그 `private/usblog/K8-ccNC-log-20261206-041239.txt` — 2분 분량이라 음악 목록 동작은 안 찍힘, 코드·순정 smali 로 원인 확인.
   제미나이(antigravity-3)가 분석하다 한도로 멈춘 것 이어받음, 순정 USB 음악 smali 는 `~/.agy-home-3/.gemini/antigravity-cli/brain/875a623b-…/scratch/usbmusic_smali`).

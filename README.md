@@ -2,15 +2,24 @@
 
 기아 K8 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 기아 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
 
-## ⬇️ 내려받기 (0.5.0-test140, 2026-12-05)
+## ⬇️ 내려받기 (0.5.0-test153, 2026-12-06)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**K8-ccNC-Home-NEMESIS-0.5.0-test140-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test140-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test140.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test140/k8home-0.5.0-test140.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**K8-ccNC-Home-NEMESIS-0.5.0-test153-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test153-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
+| [**k8home-0.5.0-test153.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test153/k8home-0.5.0-test153.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
 
 **설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → K8 ccNC Home Theme** 설치 → **My Packages → K8 ccNC Home Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+
+**test153 (2026-12-06, test141~153 포함 · K8 실차 설치 확인)**
+- **테마 4종 + 주간/야간**: 크리스마스·카피바라 2D·치즈냥이 2D·시티팝 드라이브, 각 테마 주간 그림·글자색. 테마 설정 › 주/야간 자동(차 조명)·항상 주간·항상 야간
+  - 밤에 켤 때 로딩 중 주간 테마가 잠깐 보이던 문제 수정, 테마 주간 + 차 야간이면 홈 지도도 밝게
+- **USB 음악**: 파일(폴더)에서 곡을 고르면 엉뚱한 곡이 나오던 문제 수정, 그 뒤 재생목록 탭에 폴더가 섞여 나오던 것 → 곡만, 곡 고른 뒤 순정 팝업이 잠깐 남던 것 수정
+- **퀵 컨트롤**: 밝기 막대(1~100), 내비 안내 음성·효과음 순정 5W 음량과 연결, 음성 메모 바로 녹음, 닫기 애니메이션
+- **미디어 허브**: 가운데 큰 타일, 홈 미디어 카드 미디어 버튼 → 테마 미디어 허브
+- **진단 로그 USB 저장** 동작(테마 설정 › 진단 로그 USB 저장)
+- CarPlay 카드 열기 값 수정, 공조 다른 5W 차종(아반떼 N 등) 연동 시도, 상단 블루투스 아이콘 주간 색
 
 **test140 (2026-12-05, test118~140 포함 · K8 실차는 test137 까지 설치 확인, test138~140 은 화면 그림·색만 바뀜)**
 - **크리스마스 테마**: 홈·전체 메뉴 사진형 타일, 대기 화면 크리스마스 트리 그림, 미디어 허브 타일·재생 중 카드 그림, 테마 배경일 때 하단바 세 칸 같은 색
