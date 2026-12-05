@@ -1,6 +1,10 @@
 # K8 Gen5W 홈
 
 ## 0.5.0-test151: 진단 로그 USB 복사기를 uid system·gid media_rw 프로세스로 (2026-12-06, test150 위)
+- **사용자 실차 확인(2026-12-06, test151): "다 정상"** — 퀵 컨트롤 밝기 막대(1~100, Auto→수동)·음성 메모 바로 녹음(sendCommand)·홈 지도 밝게(test150) 포함.
+  USB 의 진단 로그는 `K8-ccNC-log-20261206-041239.txt`(test149, 2.5MB) 하나: 04:05 설치 직후라 도우미가 설치 쪽 보조 그룹(1015 sdcard_rw 등)을 물려받아
+  **FUSE `/storage/usb0` 에 직접 쓴 것**(`log save: usb mounts [/storage/usb0, /mnt/media_rw/usb0]`). → sdcard_rw 면 `/storage/usb0` 쓰기 가능.
+  시동 뒤(보조 그룹 없음) UsbCopier 경로(`/storage/usb0` 실패 시 `/mnt/media_rw/usb0`, gid 1023) 저장은 **아직 확인 안 됨** — 다음에 시동 껐다 켠 뒤 저장해 볼 것.
 - test150 실차 설치(04:29, 무선 ADB `car_visit.ps1`, test149 → test150 성공, 도우미 소켓 정상) 뒤 확인: `usb-out` 이 **root 소유**로 남고 셸 복사 루프는
   `CapBnd 0xc0`(SETUID·SETGID 만, **CHOWN·DAC_OVERRIDE 없음**). → NEMESIS root 는 폴더 주인도 못 바꾸고 media_rw 전용 USB 에도 못 씀. test149 방식은 차에서 안 됨
   (에뮬레이터 root 는 권한이 다 있어 못 잡음). adb 로 띄운 서비스는 adb 셸 보조 그룹(1015 등)도 물려받지만 1023 은 없다.
