@@ -2,15 +2,23 @@
 
 기아 K8 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 기아 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
 
-## ⬇️ 내려받기 (0.5.0-test117, 2026-12-03)
+## ⬇️ 내려받기 (0.5.0-test140, 2026-12-05)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**K8-ccNC-Home-NEMESIS-0.5.0-test117-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test117-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test117.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test117/k8home-0.5.0-test117.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**K8-ccNC-Home-NEMESIS-0.5.0-test140-USB.zip**](downloads/K8-ccNC-Home-NEMESIS-0.5.0-test140-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
+| [**k8home-0.5.0-test140.apk**](https://github.com/dlatnqls0815-spec/k8-ccnc-home-theme/releases/download/v0.5.0-test140/k8home-0.5.0-test140.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
 
 **설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → K8 ccNC Home Theme** 설치 → **My Packages → K8 ccNC Home Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+
+**test140 (2026-12-05, test118~140 포함 · K8 실차는 test137 까지 설치 확인, test138~140 은 화면 그림·색만 바뀜)**
+- **크리스마스 테마**: 홈·전체 메뉴 사진형 타일, 대기 화면 크리스마스 트리 그림, 미디어 허브 타일·재생 중 카드 그림, 테마 배경일 때 하단바 세 칸 같은 색
+- **홈**: 배경을 디지털 액자 대기 화면 사진으로(순정 디지털 액자 사진 자동), 위 가운데 날짜, 지도 카드에 현재 속도(CAN 차속, 계기판과 같은 값)
+- **미디어**: 미디어 허브(최근 쓴 순서, 손가락 따라 넘기기), USB·멜론·지니 3단 화면(폴더·앨범·아티스트·좋아요), USB 팝업(랜덤·반복·숨김·시크·좋아요), 홈 미디어 카드 → 지금 재생 화면, 재생 팝업 Meridian 사운드 모드 칸, 순정 USB 오른쪽 팝업 차단
+- **퀵 컨트롤**: 순정 5W 7칸(화면 끄기·분할·밝기·내비 안내 음성/효과음·음성 메모·후석 취침) 실제 동작, 차 화면(Chrome 30)에서 찌그러지던 배치 수정
+- **하단바**: 순정 내비 주야간에 맞춰 색 자동 전환, 재부팅 뒤 경로 선택 3버튼이 안 나오던 문제 수정
+- 차 MEDIA 버튼: 짧게 → 미디어 허브, 길게 → 순정 미디어
 
 **test117 (2026-12-03 K8 실차 설치)**
 - 업데이트해도 테마 설정 유지: NEMESIS 업데이트는 앱을 지우고 다시 설치해 설정이 매번 초기화됐음 → 설정을 앱 밖(`/data/nemesis/logs/k8home.keys/`, `/sdcard/K8Home/`)에 백업하고 새로 설치된 뒤 자동 복원. **test117 로 올리는 이번 한 번은 아직 백업이 없어 초기화되고, 다음 업데이트부터 유지**
