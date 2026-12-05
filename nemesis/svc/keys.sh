@@ -18,75 +18,27 @@ data=/data/nemesis/logs/k8home.keys
 main=io.github.k8home.helper.KeyHelper
 [ -f "$dex" ] || { echo "dex missing"; exit 1; }
 
-# Tester log to USB (test149). The helper (uid system, gid log) cannot write to the USB stick: vold mounts it for
-# the media_rw group only and Android 4.4 cannot add a supplementary group. This root loop copies only finished
-# K8-ccNC-log-*.txt files the helper put in usb-out (regular file owned by system, with a ".ready" marker)
-# to the top of the first mounted USB stick, then answers in "<name>.result" ("usbN" or "fail").
-# One copier per boot (pid file); it never reads anything else and never runs other commands.
-# Runs as "keys.sh usb-copier" (started by start_usb_copier from the root step below).
-outbox="$data/usb-out"
+# Tester log to USB (test149, reworked test151). The helper (uid system, gid log) cannot write to the USB stick:
+# vold mounts it for the media_rw group only and Android 4.4 cannot add a supplementary group. NEMESIS's root here
+# cannot either: on the car it only has CAP_SETUID/CAP_SETGID (CapBnd 0xc0, no CHOWN or DAC_OVERRIDE; seen
+# 2026-12-06), so a root shell copier failed. Instead the root step starts UsbCopier (same dex), which drops at once
+# to uid system + gid media_rw and copies only the K8-ccNC-log-*.txt files the helper hands it (see UsbCopier.java).
+copier=io.github.k8home.helper.UsbCopier
 copier_pid="$data/boot/usb-copier.pid"   # root-only folder, checked before start_usb_copier runs
-copy_one() {
-    f=$1
-    set -- $(ls -l "$f" 2>/dev/null)
-    case "$1" in -*) ;; *) return 1 ;; esac      # regular file only (no symlink, no folder)
-    [ "$2" = system ] || return 1                # written by the helper (a hard link to a root file shows root)
-    answer=fail
-    while read -r dev mnt rest; do
-        case "$mnt" in
-            /mnt/media_rw/usb[0-9]|/storage/usb[0-9]) ;;
-            *) continue ;;
-        esac
-        if cat "$f" > "$mnt/${f##*/}" 2>/dev/null; then
-            sync
-            answer=${mnt##*/}
-            break
-        fi
-        rm -f "$mnt/${f##*/}" 2>/dev/null
-    done < /proc/mounts
-    rm -f "$f.result"
-    echo "$answer" > "$f.result"
-    return 0
-}
 start_usb_copier() {
-    if [ -f "$copier_pid" ] && kill -0 "$(cat "$copier_pid" 2>/dev/null)" 2>/dev/null; then
+    p=$(cat "$copier_pid" 2>/dev/null)
+    # kill -0 needs CAP_KILL for another uid, so look at the command line instead
+    if [ -n "$p" ] && grep -q UsbCopier "/proc/$p/cmdline" 2>/dev/null; then
         return 0
     fi
-    # $data is world-writable: anything already at usb-out that is not our own folder (a link, a file, someone
-    # else's folder) is moved away before root touches it.
-    if [ -e "$outbox" ] || [ -L "$outbox" ]; then
-        set -- $(ls -ld "$outbox" 2>/dev/null)
-        case "$1" in d*) ;; *) mv "$outbox" "$outbox.bad.$$" ;; esac
-        [ -d "$outbox" ] && [ "$2" != system ] && [ "$2" != root ] && mv "$outbox" "$outbox.bad.$$"
+    # test149/150 left a root shell copier ("keys.sh usb-copier") and its root-owned folder: stop and remove them
+    if [ -n "$p" ] && grep -q usb-copier "/proc/$p/cmdline" 2>/dev/null; then
+        kill "$p" 2>/dev/null
     fi
-    mkdir -p "$outbox" 2>/dev/null
-    set -- $(ls -ld "$outbox" 2>/dev/null)
-    case "$1" in d*) ;; *) return 1 ;; esac
-    chown system:system "$outbox" 2>/dev/null
-    chmod 700 "$outbox" 2>/dev/null
-    # A fresh shell, not a subshell: a subshell keeps the parent shell's tty/pipe descriptors open
-    # (seen on the emulator: the adb session never ended), so whoever started keys.sh would wait on it.
-    sh "$pkg_dir/svc/keys.sh" usb-copier </dev/null >/dev/null 2>&1 &
+    rmdir "$data/usb-out" 2>/dev/null
+    K8_HELPER_DATA="$priv" ANDROID_DATA="$boot" CLASSPATH="$dex" app_process /system/bin $copier </dev/null >/dev/null 2>&1 &
     echo $! > "$copier_pid"
 }
-
-if [ "$1" = usb-copier ]; then
-    trap '' HUP
-    exec 3>&- 4>&- 5>&- 6>&- 7>&- 9>&-
-    while :; do
-        for ready in "$outbox"/K8-ccNC-log-*.txt.ready; do
-            [ -f "$ready" ] || continue
-            f=${ready%.ready}
-            if ! copy_one "$f"; then
-                rm -f "$f.result"
-                echo fail > "$f.result"
-            fi
-            chown system:system "$f.result" 2>/dev/null
-            rm -f "$f" "$ready"
-        done
-        sleep 2
-    done
-fi
 
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
     sleep 5

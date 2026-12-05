@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test151: 진단 로그 USB 복사기를 uid system·gid media_rw 프로세스로 (2026-12-06, test150 위)
+- test150 실차 설치(04:29, 무선 ADB `car_visit.ps1`, test149 → test150 성공, 도우미 소켓 정상) 뒤 확인: `usb-out` 이 **root 소유**로 남고 셸 복사 루프는
+  `CapBnd 0xc0`(SETUID·SETGID 만, **CHOWN·DAC_OVERRIDE 없음**). → NEMESIS root 는 폴더 주인도 못 바꾸고 media_rw 전용 USB 에도 못 씀. test149 방식은 차에서 안 됨
+  (에뮬레이터 root 는 권한이 다 있어 못 잡음). adb 로 띄운 서비스는 adb 셸 보조 그룹(1015 등)도 물려받지만 1023 은 없다.
+- 수정: 셸 루프 대신 `UsbCopier`(도우미 dex, 새 클래스)를 keys.sh root 단계가 띄움 → `HelperLaunch.dropRootIfNeeded(…, AID_MEDIA_RW=1023)` 로
+  **uid 1000·gid 1023** 으로 내려가 다시 실행(SETGID·SETUID 만 필요). 도우미가 직접 만든 `$data/usb-logs`(0700, system)의 `K8-ccNC-log-*.txt` + `.ready` 를
+  2초마다 보고 `/proc/mounts` 첫 USB(`/mnt/media_rw/usbN`→`/storage/usbN`)로 복사·fsync → `.result`. root 가 남지 않음.
+  pid 는 `$data/boot/usb-copier.pid`, 살아 있는지는 `/proc/<pid>/cmdline` 의 UsbCopier 로(다른 uid 라 `kill -0` 은 CAP_KILL 필요). 예전 셸 루프는 kill, `usb-out` rmdir.
+  `HelperLaunch` 로그가 `KeyHelper started as root: now uid 1000 gid 1007 (log)` / `UsbCopier … gid 1023 (media_rw)` 로 바뀜.
+- 차에서 볼 것: 시동 껐다 켠 뒤 USB 꽂고 진단 로그 저장 → "USB(usb0)…" 토스트, keys.log 에 `usb copier ready: uid=1000 gid=1023`·`usb copier: … -> /mnt/media_rw/usb0/…`.
+
 ## 0.5.0-test150: 테마 주간 + 차(내비) 야간이면 홈 지도 밝게 (2026-12-06, 미설치, test149 위)
 - 요청: 주간 테마일 때 홈 화면 지도 색을 밝게. 홈 지도는 순정 내비가 우리 TextureView(`StockMapPreview`)에 직접 그리고, 주야간은 내비가
   시스템 야간 모드(차 조명, `getNightMode`·`DAYNIGHT_CHANGED`)로 정한다 → 내비·시스템 주야간은 건드리지 않음(차 전체가 바뀜).

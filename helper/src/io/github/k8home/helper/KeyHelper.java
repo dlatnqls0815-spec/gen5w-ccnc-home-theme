@@ -2339,17 +2339,23 @@ public final class KeyHelper {
                 file.delete();
             }
         }
-        // test149: 실차에서 저장 실패. 도우미는 uid system + gid log 라 media_rw 그룹만 쓸 수 있는 USB 에 못 쓴다
-        // (4.4 는 보조 그룹을 못 붙임). root 인 keys.sh 의 복사 루프에 넘긴다: 우리 폴더에 쓰고 .ready → 결과 .result.
+        // test149·151: 도우미(uid system·gid log)는 media_rw 만 쓰는 USB 에 못 쓴다(4.4 는 보조 그룹 못 붙임).
+        // keys.sh 가 따로 띄운 UsbCopier(uid system·gid media_rw)에 넘긴다: 우리 폴더에 쓰고 .ready → 답 .result.
         return saveLogViaRoot(stamp);
     }
 
-    static final String USB_OUTBOX = "/data/nemesis/logs/k8home.keys/usb-out";
+    /** UsbCopier 와 주고받는 폴더. 도우미(system)가 직접 만든다(test149 의 usb-out 은 root 가 만들어 못 씀). */
+    static final String USB_LOG_BOX = "/data/nemesis/logs/k8home.keys/usb-logs";
 
     static String saveLogViaRoot(String stamp) {
-        File box = new File(USB_OUTBOX);
+        File box = new File(USB_LOG_BOX);
+        if (!box.isDirectory()) box.mkdirs();
+        try {   // 로그에 logcat 이 들어가니 다른 앱이 못 읽게(같은 uid 인 UsbCopier 만)
+            Object os = HelperLaunch.libcoreOs();
+            os.getClass().getMethod("chmod", String.class, int.class).invoke(os, box.getPath(), 0700);
+        } catch (Throwable ignored) { }
         if (!box.isDirectory() || !box.canWrite()) {
-            log("log save: no root copier outbox " + USB_OUTBOX);
+            log("log save: usb log box not usable " + USB_LOG_BOX);
             return null;
         }
         File file = new File(box, "K8-ccNC-log-" + stamp + ".txt");
@@ -2358,7 +2364,7 @@ public final class KeyHelper {
         try {
             writeLog(file, stamp);
             if (!ready.createNewFile()) throw new IOException("ready marker");
-            log("log handed to root copier: " + file + " (" + file.length() + " bytes)");
+            log("log handed to usb copier: " + file + " (" + file.length() + " bytes)");
             long until = SystemClock.uptimeMillis() + 20000;   // 로그 쓰기 시간 + 이것이 테마 쪽 대기 30초 안
             while (SystemClock.uptimeMillis() < until) {
                 if (result.isFile()) {
@@ -2366,15 +2372,15 @@ public final class KeyHelper {
                     String said;
                     try { said = r.readLine(); } finally { r.close(); }
                     result.delete();
-                    log("root copier: " + said);
+                    log("usb copier answered: " + said);
                     if (said != null && said.startsWith("usb")) return said.trim();
                     return null;
                 }
                 SystemClock.sleep(250);
             }
-            log("root copier: no answer in 20s");
+            log("usb copier: no answer in 20s (copier not running? keys.sh must start as root)");
         } catch (Exception e) {
-            log("log save via root: " + e);
+            log("log save via usb copier: " + e);
         }
         file.delete();
         ready.delete();

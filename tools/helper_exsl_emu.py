@@ -213,7 +213,7 @@ def check_package(adb, usb_zip, test_dex, tmp):
         if size and int(size.group(1)) < 1000:
             problems.append(f"진단 로그가 너무 작음({size.group(1)} 바이트)")
         for l in adb.sh(f"cat {DATA}/keys.log", check=False).splitlines():
-            if "log save" in l or "root copier" in l or "log handed" in l:
+            if "log save" in l or "usb copier" in l or "log handed" in l or "UsbCopier" in l:
                 print("    " + l.strip())
         adb.sh(f"kill {pid}", check=False)
         adb.sh(f"kill $(cat {DATA}/boot/usb-copier.pid) 2>/dev/null; umount /mnt/media_rw/usb0; "
