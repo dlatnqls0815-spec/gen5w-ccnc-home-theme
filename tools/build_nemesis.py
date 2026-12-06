@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build K8 Gen5W packages for NEMESIS Manager."""
+"""Build Gen5W packages for NEMESIS Manager."""
 import argparse
 import hashlib
 import io
@@ -49,10 +49,10 @@ def descriptor(package_id, label):
         "[nemesis]",
         "version=1.1",
         f"id={package_id}",
-        f"name=K8 {label}",
+        f"name=Gen5W {label}",
         "type=application",
         f"package-version={PACKAGE_VERSION}",
-        f'short-desc="Open stock {label} on K8 Gen5W"',
+        f'short-desc="Open stock {label} on Gen5W"',
         f'detailed-desc="Opens the stock {label} screen from NEMESIS Manager."',
         "os=any",
         "models=any",
@@ -160,7 +160,7 @@ def build_home(out, apk, helper_dex):
         "name=88_ccNC_Theme",
         "type=application,service",
         f"package-version={numeric_version(HOME_PACKAGE_VERSION)}",
-        "short-desc=K8 ccNC home with stock navigation",
+        "short-desc=Gen5W ccNC home with stock navigation",
         "os=any",
         "models=any",
         "postinstall=scripts/postinstall.sh",
@@ -199,11 +199,11 @@ def build_home(out, apk, helper_dex):
         "[package.0]",
         f"path={usb_path}",
         "name=88_ccNC_Theme",
-        "short-desc=K8 ccNC home with stock navigation",
+        "short-desc=Gen5W ccNC home with stock navigation",
         "published=2026-11-21",
         "",
     ])
-    usb = out / f"K8-ccNC-Home-NEMESIS-{HOME_PACKAGE_VERSION}-USB.zip"
+    usb = out / f"Gen5W-ccNC-Home-NEMESIS-{HOME_PACKAGE_VERSION}-USB.zip"
     with zipfile.ZipFile(usb, "w", allowZip64=False) as archive:
         archive.writestr(entry("NEMESIS.data"), usb_descriptor)
         archive.writestr(entry(usb_path, compress=zipfile.ZIP_STORED), package.getvalue())
@@ -212,7 +212,7 @@ def build_home(out, apk, helper_dex):
 
 def build_shortcuts(out):
     rows = ["[nemesis]", "version=1.1", "type=list", ""]
-    usb = out / f"K8-NEMESIS-Shortcuts-{PACKAGE_VERSION}-USB.zip"
+    usb = out / f"Gen5W-NEMESIS-Shortcuts-{PACKAGE_VERSION}-USB.zip"
     with zipfile.ZipFile(usb, "w", allowZip64=False) as archive:
         for index, (key, label, component) in enumerate(SHORTCUTS):
             package_id = PACKAGE_ID if key == "map" else f"{PACKAGE_ID}.{key}"
@@ -224,8 +224,8 @@ def build_shortcuts(out):
             rows.extend([
                 f"[package.{index}]",
                 f"path={usb_path}",
-                f"name=K8 {label}",
-                f"short-desc=Open stock {label} on K8 Gen5W",
+                f"name=Gen5W {label}",
+                f"short-desc=Open stock {label} on Gen5W",
                 "published=2026-11-21",
                 "",
             ])
