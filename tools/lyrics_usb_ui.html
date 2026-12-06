@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>가사 USB 만들기</title>
+<link rel="icon" href="/favicon.ico">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0f1216; --card: #171b21; --line: #262c35; --text: #e8edf2; --sub: #8b96a3;
+    --accent: #2fd0b5; --accent2: #1aa892; --warn: #ffb547; --bad: #ff6b6b; --ok: #4ade80;
+    --ytm: #ff3b30; --melon: #00cd3c; --genie: #2a7bff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "Pretendard", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif; }
+  body { padding: 22px 24px 28px; max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 2px; letter-spacing: -.3px; display: flex; align-items: center; gap: 10px; }
+  h1 .logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), #3b82f6);
+    display: grid; place-items: center; font-size: 17px; }
+  .lead { color: var(--sub); margin: 0 0 18px; font-size: 13.5px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+  .card h2 { font-size: 14px; margin: 0 0 12px; color: var(--sub); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .card h2 .step { color: var(--accent); margin-right: 6px; }
+  .svc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .svc label { position: relative; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 12px 10px; cursor: pointer;
+    transition: border-color .15s, background .15s; user-select: none; }
+  .svc label:hover { background: #1c2128; }
+  .svc input { position: absolute; opacity: 0; pointer-events: none; }
+  .svc label.on { border-color: var(--accent); background: #13221f; }
+  .svc .name { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .svc .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .svc .check { position: absolute; right: 10px; top: 10px; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #3a434f;
+    display: grid; place-items: center; font-size: 12px; color: #0f1216; }
+  .svc label.on .check { background: var(--accent); border-color: var(--accent); }
+  .badge { display: inline-block; margin-top: 6px; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #222831; color: var(--sub); }
+  .badge.ok { background: #143323; color: var(--ok); }
+  .badge.no { background: #3a2a12; color: var(--warn); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row.end { justify-content: flex-end; margin-top: 12px; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 9px 14px; cursor: pointer; background: #252c36; color: var(--text); }
+  button:hover:not(:disabled) { background: #2e3743; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.link { background: none; color: var(--sub); padding: 4px 6px; font-size: 13px; text-decoration: underline; }
+  button.primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #06221d; font-weight: 800;
+    font-size: 17px; padding: 15px; width: 100%; border-radius: 12px; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.06); background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+  button.danger { background: #3a1f22; color: #ffb4b4; }
+  select, textarea { font: inherit; color: var(--text); background: #0f1318; border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; width: 100%; }
+  textarea { min-height: 90px; resize: vertical; font-size: 13.5px; }
+  .hint { color: var(--sub); font-size: 12.5px; margin-top: 6px; }
+  .usb-empty { display: flex; align-items: center; gap: 12px; color: var(--warn); }
+  .usb-empty .big { font-size: 26px; }
+  details summary { cursor: pointer; color: var(--sub); font-size: 13.5px; }
+  details[open] summary { margin-bottom: 8px; }
+  .progress { height: 10px; background: #0f1318; border-radius: 999px; overflow: hidden; border: 1px solid var(--line); }
+  .progress > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #3b82f6); transition: width .3s; }
+  .progress.indet > i { width: 35% !important; animation: slide 1.3s infinite ease-in-out; }
+  @keyframes slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+  .stage { display: flex; justify-content: space-between; font-size: 13.5px; margin: 10px 0 8px; }
+  .stage b { font-weight: 700; }
+  .nums { color: var(--sub); }
+  .result { text-align: center; padding: 8px 0 2px; }
+  .result .big { font-size: 38px; font-weight: 800; color: var(--ok); letter-spacing: -1px; }
+  .result .sub { color: var(--sub); }
+  .result .next { margin-top: 14px; background: #13221f; border: 1px solid #1f4a40; color: #bff3e8; border-radius: 12px; padding: 12px; font-size: 14px; }
+  .error { background: #2b1618; border: 1px solid #5a2a2e; color: #ffc9c9; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+  pre.log { background: #0b0e12; border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: 190px; overflow: auto;
+    font: 12px/1.45 Consolas, "D2Coding", monospace; color: #aab4bf; white-space: pre-wrap; margin: 0; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; place-items: center; z-index: 9; }
+  .modal.show { display: grid; }
+  .modal .box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; width: min(460px, 92vw); }
+  .modal h3 { margin: 0 0 10px; }
+  .modal ol { margin: 0 0 14px; padding-left: 20px; color: #cfd7df; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #3a434f; border-top-color: var(--accent); border-radius: 50%;
+    animation: r 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <h1><span class="logo">♪</span>가사 USB 만들기</h1>
+  <p class="lead">내 재생목록 곡의 가사를 미리 받아 USB에 담습니다. 차에 꽂으면 인터넷 없이도 가사가 나와요.</p>
+
+  <div id="err" class="error hidden"></div>
+
+  <div class="card" id="svcCard">
+    <h2><span><span class="step">①</span>음악 서비스</span>
+      <span><button class="link" id="recheck">로그인 다시 확인</button></span></h2>
+    <div class="svc" id="svc"></div>
+    <div class="row end">
+      <span class="hint" id="loginHint" style="margin:0 auto 0 0"></span>
+      <button id="loginBtn">로그인하기</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span><span class="step">②</span>USB</span><button class="link" id="driveRefresh">새로고침</button></h2>
+    <div id="usbEmpty" class="usb-empty"><span class="big">🔌</span><div><b>USB가 안 보여요</b><br><span class="hint" style="margin:0">PC에 USB를 꽂으면 자동으로 나타나요.</span></div></div>
+    <select id="drive" class="hidden"></select>
+  </div>
+
+  <div class="card">
+    <details id="extraBox">
+      <summary>직접 추가할 곡 (선택)</summary>
+      <textarea id="songs" placeholder="한 줄에 한 곡: 제목 - 가수&#10;예) 밤양갱 - 비비&#10;예) Supernova - aespa"></textarea>
+      <div class="hint">재생목록에 없는 곡이나 다른 앱에서 듣는 곡을 적어 두면 같이 받아요.</div>
+    </details>
+  </div>
+
+  <div class="card" id="runCard">
+    <button class="primary" id="run">가사 USB 만들기</button>
+    <div id="runHint" class="hint" style="text-align:center"></div>
+    <div id="running" class="hidden">
+      <div class="stage"><b id="stageText">준비 중…</b><span class="nums" id="nums"></span></div>
+      <div class="progress" id="bar"><i></i></div>
+      <div class="row end"><button class="danger" id="cancel">취소</button></div>
+    </div>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <div class="result">
+      <div class="big" id="rBig"></div>
+      <div class="sub" id="rSub"></div>
+      <div class="row" style="justify-content:center;margin-top:12px">
+        <button id="openMiss">못 찾은 곡 보기</button>
+        <button id="openUsb">USB 폴더 열기</button>
+      </div>
+      <div class="next">✅ 이제 USB를 <b>안전하게 제거</b>한 뒤 차에 꽂으세요.<br>1분 안에 홈 화면에 “USB 가사 N곡을 가져왔어요”가 뜹니다.</div>
+    </div>
+  </div>
+
+  <details>
+    <summary>진행 기록</summary>
+    <pre class="log" id="log"></pre>
+  </details>
+
+  <div class="modal" id="loginModal">
+    <div class="box">
+      <h3>🔑 Edge 창에서 로그인해 주세요</h3>
+      <ol>
+        <li>새로 열린 Edge 창의 탭에서 쓰는 서비스에 로그인</li>
+        <li>안 쓰는 서비스 탭은 그냥 닫아도 돼요</li>
+        <li>다 했으면 <b>Edge 창을 닫으세요</b></li>
+      </ol>
+      <div class="hint" style="margin-bottom:12px">로그인 정보는 이 PC의 전용 Edge 프로필에만 저장돼요. 비밀번호를 이 프로그램이 받지 않아요.</div>
+      <div class="row end"><button id="loginDone" class="hidden">로그인 끝났어요</button><span class="hint" id="loginWait"><span class="spin"></span>Edge 창이 닫히길 기다리는 중…</span></div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  var T = new URLSearchParams(location.search).get('t');
+  var $ = function (id) { return document.getElementById(id); };
+  var SVC = [
+    { id: 'ytm', name: '유튜브 뮤직', color: 'var(--ytm)' },
+    { id: 'melon', name: '멜론', color: 'var(--melon)' },
+    { id: 'genie', name: '지니', color: 'var(--genie)' },
+  ];
+  var S = null, chosen = null, firstState = true;
+
+  function api(p, body) {
+    return fetch(p + '?t=' + T, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': T }, body: JSON.stringify(body || {}) });
+  }
+  function selected() { return SVC.map(function (s) { return s.id; }).filter(function (id) { return chosen[id]; }); }
+
+  function drawSvc() {
+    var box = $('svc');
+    box.innerHTML = '';
+    SVC.forEach(function (s) {
+      var st = S.login[s.id];
+      var badge = S.busy === 'status' || st === null ? '<span class="badge"><span class="spin"></span>확인 중</span>'
+        : st ? '<span class="badge ok">✓ 로그인됨</span>' : '<span class="badge no">로그인 필요</span>';
+      var l = document.createElement('label');
+      l.className = chosen[s.id] ? 'on' : '';
+      l.innerHTML = '<input type="checkbox"' + (chosen[s.id] ? ' checked' : '') + '><span class="check">✓</span>' +
+        '<div class="name"><span class="dot" style="background:' + s.color + '"></span>' + s.name + '</div>' + badge;
+      l.querySelector('input').addEventListener('change', function (e) {
+        chosen[s.id] = e.target.checked;
+        api('/api/settings', { sites: selected() });
+        draw();
+      });
+      box.appendChild(l);
+    });
+  }
+
+  function draw() {
+    if (!S) return;
+    if (firstState) {
+      firstState = false;
+      chosen = { ytm: false, melon: false, genie: false };
+      (S.settings.sites || []).forEach(function (id) { chosen[id] = true; });
+      $('songs').value = S.settings.songs || '';
+      if ($('songs').value.trim()) $('extraBox').open = true;
+    }
+    drawSvc();
+    var busy = !!S.busy;
+    var sel = selected();
+    var needLogin = sel.filter(function (id) { return S.login[id] === false; });
+    var loggedSel = sel.filter(function (id) { return S.login[id] === true; });
+    $('loginHint').textContent = S.firstTime ? '처음이면 먼저 로그인해 주세요.'
+      : needLogin.length ? '고른 서비스 중 ' + needLogin.length + '곳이 로그인 안 돼 있어요.' : '';
+    $('loginBtn').disabled = busy || !sel.length;
+    $('loginBtn').textContent = needLogin.length ? '로그인하기 (' + needLogin.length + ')' : '로그인하기';
+    $('recheck').disabled = busy;
+
+    // USB
+    var drives = S.drives || [];
+    $('usbEmpty').classList.toggle('hidden', drives.length > 0);
+    $('drive').classList.toggle('hidden', drives.length === 0);
+    var cur = $('drive').value || S.settings.drive;
+    var html = drives.map(function (d) {
+      return '<option value="' + d.root.replace(/"/g, '') + '">' + d.root.replace(/\\$/, '') + '  ' + (d.label || 'USB') +
+        ' — 빈 공간 ' + d.freeGB + 'GB' + (d.hasK8 ? '  · K8Home 있음' : '') + '</option>';
+    }).join('');
+    if ($('drive').innerHTML !== html) $('drive').innerHTML = html;
+    if (drives.some(function (d) { return d.root === cur; })) $('drive').value = cur;
+    else { var k8 = drives.filter(function (d) { return d.hasK8; })[0]; if (k8) $('drive').value = k8.root; }
+
+    // 실행
+    var extra = $('songs').value.trim();
+    var canRun = !busy && drives.length > 0 && (loggedSel.length > 0 || extra);
+    $('run').disabled = !canRun;
+    $('run').classList.toggle('hidden', S.busy === 'run');
+    $('runHint').textContent = busy && S.busy !== 'run' ? '' : !drives.length ? 'USB를 꽂아 주세요.'
+      : !(loggedSel.length || extra) ? '로그인된 서비스를 하나 이상 골라 주세요.' : '';
+    $('running').classList.toggle('hidden', S.busy !== 'run');
+    if (S.busy === 'run') {
+      var p = S.progress, names = { ytm: '유튜브 뮤직', melon: '멜론', genie: '지니' };
+      var t = S.stage === 'collect' ? (names[S.stageSite] || '') + ' 재생목록 모으는 중…'
+        : S.stage === 'lyrics' ? '가사 받는 중…' : S.stage === 'write' ? 'USB에 쓰는 중…' : '준비 중…';
+      $('stageText').textContent = t;
+      var indet = S.stage !== 'lyrics' || !p.total;
+      $('bar').classList.toggle('indet', indet);
+      $('bar').firstElementChild.style.width = indet ? '' : Math.round(p.n / p.total * 100) + '%';
+      $('nums').textContent = S.stage === 'lyrics' && p.total ? p.n + ' / ' + p.total + '곡 · 가사 ' + p.ok + ' · 없음 ' + p.miss : '';
+    }
+
+    // 결과·오류
+    $('err').classList.toggle('hidden', !S.error);
+    $('err').textContent = S.error ? '⚠️ ' + S.error : '';
+    var r = S.result;
+    var wasHidden = $('resultCard').classList.contains('hidden');
+    $('resultCard').classList.toggle('hidden', !r || busy);
+    if (r && !busy && wasHidden) setTimeout(function () { $('resultCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 50);
+    if (S.error && !busy) $('err').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (r) {
+      $('rBig').textContent = r.ok.toLocaleString() + '곡 가사 저장';
+      var parts = [];
+      var names2 = { ytm: '유튜브 뮤직', melon: '멜론', genie: '지니', file: '직접 입력' };
+      for (var k in r.perSite) parts.push(names2[k] + ' ' + r.perSite[k]);
+      $('rSub').textContent = '전체 ' + r.total.toLocaleString() + '곡 중 · 못 찾은 곡 ' + r.miss + '곡' + (parts.length ? '  (' + parts.join(', ') + ')' : '');
+      $('openMiss').classList.toggle('hidden', !r.miss);
+    }
+
+    // 로그인 안내 창
+    $('loginModal').classList.toggle('show', S.busy === 'login');
+    $('loginDone').classList.toggle('hidden', !S.waitLoginButton);
+    $('loginWait').classList.toggle('hidden', !!S.waitLoginButton);
+
+    var log = $('log'), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+    log.textContent = (S.log || []).join('\n');
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+
+  $('recheck').onclick = function () { api('/api/status'); };
+  $('driveRefresh').onclick = function () { api('/api/drives'); };
+  $('drive').onchange = function () { api('/api/settings', { drive: $('drive').value }); };
+  $('songs').oninput = function () { draw(); };
+  $('songs').onchange = function () { api('/api/settings', { songs: $('songs').value }); };
+  $('loginBtn').onclick = function () {
+    var sel = selected(), need = sel.filter(function (id) { return S.login[id] !== true; });
+    api('/api/login', { sites: need.length ? need : sel });
+  };
+  $('loginDone').onclick = function () { api('/api/login-done'); };
+  $('run').onclick = function () { api('/api/run', { sites: selected(), drive: $('drive').value, songs: $('songs').value }); };
+  $('cancel').onclick = function () { api('/api/cancel'); };
+  $('openMiss').onclick = function () { api('/api/open-miss'); };
+  $('openUsb').onclick = function () { api('/api/open-usb'); };
+
+  function connect() {
+    var es = new EventSource('/events?t=' + T);
+    es.onmessage = function (e) { S = JSON.parse(e.data); draw(); };
+    es.onerror = function () { es.close(); setTimeout(connect, 1500); };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

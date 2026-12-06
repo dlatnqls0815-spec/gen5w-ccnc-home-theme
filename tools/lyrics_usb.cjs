@@ -33,7 +33,16 @@ const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
 const flag = (name) => args.includes(name);
 const ONLY = (opt('--only') || 'ytm,melon,genie').split(',').map((s) => s.trim());
-const log = (...m) => console.log(...m);
+// 화면 프로그램(lyrics_usb_app.cjs)이 setHooks 로 바꿔 끼운다.
+const hooks = {
+  log: (...m) => console.log(...m),
+  progress: (n, total, ok, miss) => process.stdout.write(`\r  ${n}/${total}  (가사 ${ok}, 없음 ${miss})   `),
+  cancelled: () => false,
+  // Edge 가 바로 손을 놓았을 때(이미 열린 같은 프로필 등) 로그인이 끝났다는 신호를 기다린다
+  waitLoginDone: () => { console.log('로그인을 마치고 Edge 창을 닫은 뒤 여기서 Enter 를 누르세요.'); return new Promise((r) => process.stdin.once('data', r)); },
+};
+const log = (...m) => hooks.log(...m);
+const checkCancel = () => { if (hooks.cancelled()) throw new Error('취소했습니다'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ───────────── 키·정규화 (StockLyrics.java 의 javaHash·norm 과 똑같아야 한다) ─────────────
@@ -79,10 +88,7 @@ async function loginWindow(which) {
     p.on('exit', resolve);
     p.on('error', resolve);
   });
-  if (Date.now() - started < 5000) {   // Edge 가 바로 손을 놓은 경우: 사용자가 엔터를 칠 때까지
-    log('로그인을 마치고 Edge 창을 닫은 뒤 여기서 Enter 를 누르세요.');
-    await new Promise((r) => process.stdin.once('data', r));
-  }
+  if (Date.now() - started < 5000) await hooks.waitLoginDone();   // Edge 가 바로 손을 놓은 경우
   await sleep(1500);
   fs.writeFileSync(LOGIN_MARK, new Date().toISOString());
 }
@@ -176,6 +182,7 @@ async function ytmSongs(context) {
     songs.push({ src: 'ytm', list: listName, title, artists, sec });
   };
   for (const [id, name] of lists) {
+    checkCancel();
     let page;
     try { page = await browse({ browseId: id }); } catch (e) { log('  건너뜀', name, e.message); continue; }
     // 첫 화면: 재생목록 칸(musicPlaylistShelfRenderer)만 — 아래쪽 "추천 곡" 칸은 넣지 않는다
@@ -188,6 +195,7 @@ async function ytmSongs(context) {
     let tok = tokensIn(shelf)[0];
     const used = new Set();
     while (tok && !used.has(tok) && songs.length - before < 5000) {
+      checkCancel();
       used.add(tok);
       await sleep(300);
       let more;
@@ -257,6 +265,7 @@ async function readListPage(page, site, url, label, songs, visitIdx) {
   let count = 0;
   const seen = new Set();
   for (let n = 2; n < 200; n++) {
+    checkCancel();
     const rows = await page.evaluate(ROW_EXTRACT[site]);
     let fresh = 0;
     for (const r of rows) {
@@ -467,14 +476,6 @@ async function lyricsFor(song) {
 }
 
 // ───────────── USB 쓰기 ─────────────
-function findUsb() {
-  try {
-    const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
-      "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | ForEach-Object { $_.DeviceID }"], { encoding: 'utf8' });
-    const drives = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((d) => d + '\\');
-    return drives.find((d) => fs.existsSync(path.join(d, 'K8Home'))) || drives[0] || null;
-  } catch (_) { return null; }
-}
 
 function writeOut(root, results) {
   const dir = path.join(root, 'K8Home', 'lyrics');
@@ -511,87 +512,154 @@ function writeOut(root, results) {
   return files.size;
 }
 
-function readSongFile(file) {
-  return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => {
-    const csv = l.split('\t').length > 1 ? l.split('\t') : null;
-    const [title, artist] = csv || l.split(/\s+-\s+/);
-    return { src: 'file', list: path.basename(file), title: (title || '').trim(), artists: splitArtists(artist), sec: 0 };
-  }).filter((s) => s.title);
-}
 
 // ───────────── 본체 ─────────────
-async function main() {
-  if (args[0] === 'login') { await loginWindow(ONLY); log('로그인 저장됨. 이제 그냥 실행하면 됩니다.'); return; }
-  const outRoot = opt('--out') || findUsb();
-  if (!outRoot) throw new Error('USB 를 찾지 못했습니다. USB 를 꽂고 다시 실행하세요(또는 --out 폴더).');
-  log('저장할 곳:', outRoot);
+const SITES = [['ytm', ytmSongs, '유튜브 뮤직'], ['melon', melonSongs, '멜론'], ['genie', genieSongs, '지니']];
 
-  const web = ONLY.filter((s) => ['ytm', 'melon', 'genie'].includes(s));
-  if (web.length && !fs.existsSync(LOGIN_MARK)) await loginWindow(web);
+/** 로그인 상태: 쿠키만 본다(유튜브 뮤직·멜론), 지니는 내 음악 페이지를 한 번 연다. */
+async function loginStatus() {
+  const out = { ytm: false, melon: false, genie: false };
+  if (!fs.existsSync(PROFILE)) return out;
+  const context = await openContext();
+  try {
+    const yc = await context.cookies('https://music.youtube.com');
+    out.ytm = yc.some((c) => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID');
+    const mc = await context.cookies('https://www.melon.com');
+    out.melon = mc.some((c) => c.name === 'keyCookie' && /^\d+$/.test(c.value));
+    const page = await context.newPage();
+    try {
+      await page.goto('https://www.genie.co.kr/myMusic/main', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      const html = await page.content();
+      out.genie = !/popLogin|login\.genie/.test(page.url()) && /로그아웃|logout/i.test(html);
+    } catch (_) { /* 네트워크 문제면 false */ } finally { await page.close(); }
+  } finally { await context.close(); }
+  return out;
+}
+
+/** 이동식 드라이브 목록 [{root,label,sizeGB,freeGB,hasK8}] */
+function listDrives() {
+  try {
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
+      "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.DeviceID, $_.VolumeName, $_.Size, $_.FreeSpace }"],
+    { encoding: 'utf8', windowsHide: true });
+    return out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [id, label, size, free] = l.split('|');
+      const root = id + '\\';
+      return { root, label: label || 'USB', sizeGB: +(Number(size || 0) / 1e9).toFixed(1), freeGB: +(Number(free || 0) / 1e9).toFixed(1),
+        hasK8: fs.existsSync(path.join(root, 'K8Home')) };
+    }).filter((d) => d.sizeGB > 0);
+  } catch (_) { return []; }
+}
+function findUsb() {
+  const d = listDrives();
+  return (d.find((x) => x.hasK8) || d[0] || {}).root || null;
+}
+
+/** 곡 목록 줄: "제목 - 가수" 또는 "제목<TAB>가수" */
+function parseSongLines(text, label) {
+  return String(text || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => {
+    const tab = l.split('\t');
+    const [title, artist] = tab.length > 1 ? tab : l.split(/\s+-\s+/);
+    return { src: 'file', list: label, title: (title || '').trim(), artists: splitArtists(artist), sec: 0 };
+  }).filter((x) => x.title);
+}
+function readSongFile(file) { return parseSongLines(fs.readFileSync(file, 'utf8'), path.basename(file)); }
+
+/**
+ * 전체 작업. opts = { sites:[…], outRoot, extraSongs:[…] }
+ * 돌려줌: { total, ok, miss, files, needLogin:[…], perSite:{site:n}, missFile, lyricsDir }
+ */
+async function build(opts) {
+  const sites = (opts.sites || []).filter((x) => SITES.some(([k]) => k === x));
+  const outRoot = opts.outRoot;
+  if (!outRoot) throw new Error('USB 를 찾지 못했습니다. USB 를 꽂아 주세요.');
+  log('저장할 곳: ' + outRoot);
   let all = [];
   const needLogin = [];
-  const context = web.length ? await openContext() : null;
+  const perSite = {};
+  const context = sites.length ? await openContext() : null;
   if (context) try {
-    for (const [site, fn, label] of [['ytm', ytmSongs, '유튜브 뮤직'], ['melon', melonSongs, '멜론'], ['genie', genieSongs, '지니']]) {
-      if (!ONLY.includes(site)) continue;
-      log(`\n[${label}] 목록 모으는 중…`);
+    for (const [site, fn, label] of SITES) {
+      if (!sites.includes(site)) continue;
+      checkCancel();
+      hooks.stage && hooks.stage('collect', site);
+      log(`[${label}] 목록 모으는 중…`);
       fs.rmSync(path.join(PROBE, site), { recursive: true, force: true });
       try {
         const r = await fn(context);
         if (!r.login) { needLogin.push(site); log('  로그인 안 됨 — 건너뜀'); continue; }
-        if (!r.songs.length) log(`  곡을 못 찾음 (페이지 저장: ${path.join(PROBE, site)})`);
+        perSite[site] = r.songs.length;
+        if (!r.songs.length) log(`  곡을 못 찾음 (읽은 페이지: ${path.join(PROBE, site)})`);
         all = all.concat(r.songs);
-      } catch (e) { log('  실패:', e.message); }
+      } catch (e) {
+        if (hooks.cancelled()) throw e;
+        log('  실패: ' + e.message);
+      }
     }
   } finally { await context.close(); }
-  if (needLogin.length && all.length === 0 && !opt('--songs')) {
-    log('\n로그인이 안 된 서비스가 있어 로그인 창을 엽니다:', needLogin.join(', '));
-    await loginWindow(needLogin);
-    log('다시 실행해 주세요.');
-    return;
-  }
-  if (opt('--songs')) all = all.concat(readSongFile(opt('--songs')));
+  if (opts.extraSongs && opts.extraSongs.length) { perSite.file = opts.extraSongs.length; all = all.concat(opts.extraSongs); }
+  if (!all.length) return { total: 0, ok: 0, miss: 0, files: 0, needLogin, perSite };
 
   // 같은 곡 하나로(제목·첫 가수 정규화)
   const uniq = new Map();
-  for (const s of all) {
-    const k = norm(s.title) + '\n' + norm(s.artists[0] || '');
+  for (const x of all) {
+    const k = norm(x.title) + '\n' + norm(x.artists[0] || '');
     const prev = uniq.get(k);
-    if (!prev) uniq.set(k, s);
-    else if (!prev.sec && s.sec) prev.sec = s.sec;
+    if (!prev) uniq.set(k, x);
+    else if (!prev.sec && x.sec) prev.sec = x.sec;
   }
   const songs = [...uniq.values()].slice(0, MAX_SONGS);
-  log(`\n곡 ${all.length}개 → 겹친 것 빼고 ${songs.length}곡. 가사 받는 중…`);
+  hooks.stage && hooks.stage('lyrics', '');
+  log(`곡 ${all.length}개 → 겹친 것 빼고 ${songs.length}곡. 가사 받는 중…`);
 
   const results = [];
   let i = 0, ok = 0, miss = 0;
   const missed = [];
   async function worker() {
-    while (i < songs.length) {
-      const s = songs[i++];
+    while (i < songs.length && !hooks.cancelled()) {
+      const x = songs[i++];
       try {
-        const c = await lyricsFor(s);
-        if (c.json) { ok++; results.push({ song: s, json: c.json, altArtist: c.altArtist, foundSec: c.sec || 0 }); }
-        else { miss++; missed.push(s); }
-      } catch (e) { miss++; missed.push(s); }
-      const n = ok + miss;
-      if (n % 20 === 0 || n === songs.length) process.stdout.write(`\r  ${n}/${songs.length}  (가사 ${ok}, 없음 ${miss})   `);
+        const c = await lyricsFor(x);
+        if (c.json) { ok++; results.push({ song: x, json: c.json, altArtist: c.altArtist, foundSec: c.sec || 0 }); }
+        else { miss++; missed.push(x); }
+      } catch (e) { miss++; missed.push(x); }
+      hooks.progress(ok + miss, songs.length, ok, miss);
       await sleep(250);
     }
   }
   await Promise.all([worker(), worker(), worker()]);
   log('');
+  checkCancel();
+  hooks.stage && hooks.stage('write', '');
   const files = writeOut(outRoot, results);
   fs.mkdirSync(HOME, { recursive: true });
   const missFile = path.join(HOME, '가사없는곡.txt');
-  fs.writeFileSync(missFile, missed.map((s) => `${s.title} - ${s.artists.join(', ')}  [${s.src}]`).join('\r\n'), 'utf8');
-  log(`\n완료: ${songs.length}곡 중 ${ok}곡 가사 저장 (파일 ${files}개) → ${path.join(outRoot, 'K8Home', 'lyrics')}`);
-  if (miss) log(`가사를 못 찾은 ${miss}곡 목록: ${missFile}`);
-  if (needLogin.length) log(`로그인이 필요한 서비스: ${needLogin.join(', ')}  →  "로그인" 으로 다시 실행`);
+  fs.writeFileSync(missFile, missed.map((x) => `${x.title} - ${x.artists.join(', ')}  [${x.src}]`).join('\r\n'), 'utf8');
+  const lyricsDir = path.join(outRoot, 'K8Home', 'lyrics');
+  log(`완료: ${songs.length}곡 중 ${ok}곡 가사 저장 (파일 ${files}개) → ${lyricsDir}`);
+  return { total: songs.length, ok, miss, files, needLogin, perSite, missFile, lyricsDir,
+    missed: missed.slice(0, 500).map((x) => `${x.title} - ${x.artists.join(', ')}`) };
+}
+
+async function main() {
+  if (args[0] === 'login') { await loginWindow(ONLY); log('로그인 저장됨. 이제 그냥 실행하면 됩니다.'); return; }
+  const outRoot = opt('--out') || findUsb();
+  const web = ONLY.filter((x) => SITES.some(([k]) => k === x));
+  if (web.length && !fs.existsSync(LOGIN_MARK)) await loginWindow(web);
+  const extra = opt('--songs') ? readSongFile(opt('--songs')) : [];
+  const r = await build({ sites: web, outRoot, extraSongs: extra });
+  if (r.needLogin.length && !r.total) {
+    log('\n로그인이 안 된 서비스가 있어 로그인 창을 엽니다: ' + r.needLogin.join(', '));
+    await loginWindow(r.needLogin);
+    log('다시 실행해 주세요.');
+    return;
+  }
+  if (r.miss) log(`가사를 못 찾은 ${r.miss}곡 목록: ${r.missFile}`);
+  if (r.needLogin.length) log(`로그인이 필요한 서비스: ${r.needLogin.join(', ')}  →  "로그인" 으로 다시 실행`);
   log('USB 를 차에 꽂으면 홈 앱이 가사를 가져갑니다.');
 }
 
 if (require.main === module) {
   main().catch((e) => { console.error('\n오류:', e.message); process.exitCode = 1; });
 }
-module.exports = { openContext, ytmSongs, melonSongs, genieSongs, javaHash, norm, variants, splitArtists, writeOut, lookup, searchTitle };
+module.exports = { hooks, build, loginStatus, loginWindow, listDrives, parseSongLines, HOME, PROFILE, LOGIN_MARK, openContext, ytmSongs, melonSongs, genieSongs, javaHash, norm, variants, splitArtists, writeOut, lookup, searchTitle };
