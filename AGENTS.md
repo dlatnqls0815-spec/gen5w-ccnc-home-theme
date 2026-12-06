@@ -34,6 +34,7 @@
 
 ## 지켜야 할 것
 
+- Windows용 `가사 USB 만들기`는 차량 테마 배포와 별개다. 사용자가 가사 USB의 GitHub 배포를 별도로 요청한 경우에만 `lyrics-usb-v<버전>` 태그의 릴리스에 Windows ZIP을 올린다. 차량 테마 `main` 배포에 ZIP을 포함하지 않고 가사 USB 릴리스를 Latest로 지정하지 않는다.
 - 차량 설정 쓰기, CAN/LIN/Binder 송신, 모듈 설치는 사용자 승인 전 금지.
 - 도우미(helper) 코드나 앱 동작을 바꾸면 `AndroidManifest.xml` 버전과 `tools/build_nemesis.py` 의 `HOME_PACKAGE_VERSION` 을 올린다.
 - `captures/`, `private/`, 설명서 사진, 차 IP·기기 식별 정보는 커밋하지 않는다.

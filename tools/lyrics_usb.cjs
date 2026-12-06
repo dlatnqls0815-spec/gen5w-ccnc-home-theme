@@ -24,7 +24,12 @@ const PROFILE = path.join(HOME, 'profile');
 const CACHE = path.join(HOME, 'cache');
 const PROBE = path.join(HOME, 'probe');
 const LOGIN_MARK = path.join(HOME, 'login-done');
-const PW = process.env.K8_PLAYWRIGHT || path.join(process.env.LOCALAPPDATA || '.', 'k8-tools', 'pw', 'node_modules', 'playwright-core');
+// playwright-core: 환경변수 → 배포 묶음(이 파일 옆 node_modules) → 개발 PC(k8-tools\pw) 순
+const PW = process.env.K8_PLAYWRIGHT || [
+  path.join(__dirname, 'node_modules', 'playwright-core'),
+  path.join(process.env.LOCALAPPDATA || '.', 'k8-tools', 'pw', 'node_modules', 'playwright-core'),
+].find((p) => fs.existsSync(p)) || 'playwright-core';
+const VERSION = '1.1.1';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
 const NONE_RETRY_MS = 7 * 24 * 3600 * 1000;
 const MAX_SONGS = 6000;
@@ -112,7 +117,7 @@ async function ytmClient(context, anonymous) {
   const d = new Date(Date.now() - 3 * 86400000);
   const clientVersion = '1.' + d.toISOString().slice(0, 10).replace(/-/g, '') + '.01.00';
   let pageId = '';
-  async function call(endpoint, body) {
+  async function call(endpoint, body, legacyToken) {
     const ts = Math.floor(Date.now() / 1000);
     const headers = { 'Content-Type': 'application/json', 'User-Agent': UA, Origin: origin, 'X-Origin': origin };
     if (sapisid) {
@@ -121,8 +126,14 @@ async function ytmClient(context, anonymous) {
     }
     const ctx = { client: { clientName: 'WEB_REMIX', clientVersion, hl: 'ko', gl: 'KR' } };
     if (pageId) ctx.user = { onBehalfOfUser: pageId };
-    const r = await fetch(origin + '/youtubei/v1/' + endpoint + '?prettyPrint=false', {
+    const url = new URL(origin + '/youtubei/v1/' + endpoint + '?prettyPrint=false');
+    if (legacyToken) {
+      url.searchParams.set('ctoken', legacyToken);
+      url.searchParams.set('continuation', legacyToken);
+    }
+    const r = await fetch(url.href, {
       method: 'POST', headers, body: JSON.stringify(Object.assign({ context: ctx }, body)),
+      signal: AbortSignal.timeout(20000),
     });
     if (!r.ok) throw new Error('YTM HTTP ' + r.status);
     return r.json();
@@ -150,24 +161,52 @@ async function ytmAccounts(context) {
 
 /**
  * pub(시험용): [[browseId, 이름]…] 를 주면 로그인 없이 그 공개 재생목록만 읽는다(구문 분석 시험).
- * channel: 쓸 채널의 핸들(@l5108-y6h 등) 또는 이름. 비우면 브라우저에서 고른 채널(isSelected).
+ * channel: 쓸 채널의 핸들 또는 이름. 비우면 저장한 곡이 가장 많은 채널을 고른다.
  */
 async function ytmSongs(context, pub, channel) {
   const api = await ytmClient(context, !!pub);
   if (!api.loggedIn && !pub) return { login: false, songs: [] };
-  if (!pub) {
-    try {
-      const accs = await ytmAccounts(context);
-      const want = String(channel || '').trim();
-      const pick = (want && accs.find((a) => a.handle === want || a.name === want)) || accs.find((a) => a.selected) || null;
-      if (pick) {
-        api.setPage(pick.pageId);
-        log(`  채널: ${pick.name}${pick.handle ? ' (' + pick.handle + ')' : ''}${pick.pageId ? ' — 브랜드 계정' : ''}`);
+  if (pub) return ytmCollect(api, pub);
+  let accs = [];
+  try { accs = await ytmAccounts(context); } catch (e) { log('  채널 목록 실패: ' + e.message); }
+  const want = String(channel || '').trim();
+  const found = want ? accs.find((a) => a.handle === want || a.name === want) : null;
+  if (want && !found) log(`  고른 채널 "${want}" 을 못 찾아 기본 채널로 읽음`);
+  const first = found || accs.find((a) => a.selected) || accs[0] || null;
+  const label = (a) => `${a.name}${a.handle ? ' (' + a.handle + ')' : ''}${a.pageId ? ' — 브랜드 계정' : ''}`;
+  if (first) { api.setPage(first.pageId); log('  채널: ' + label(first)); }
+  let r = await ytmCollect(api);
+  let used = first;
+  const savedCount = (result) => new Set(result.songs.filter((s) => !s.history)
+    .map((s) => norm(s.title) + '\n' + norm(s.artists[0] || ''))).size;
+  // 최근 기록은 자동 선택의 저장 곡 수에 넣지 않는다.
+  if (!found && accs.length > 1) {
+    let count = savedCount(r);
+    const checkedPages = new Set([first.pageId]);
+    for (const a of accs) {
+      if (checkedPages.has(a.pageId)) continue;
+      checkedPages.add(a.pageId);
+      checkCancel();
+      api.setPage(a.pageId);
+      log('  다른 채널 확인: ' + label(a));
+      const t = await ytmCollect(api);
+      const saved = savedCount(t);
+      if (t.login && (!r.login || saved > count || (!r.songs.length && t.songs.length))) {
+        r = t;
+        used = a;
+        count = saved;
       }
-      if (want && (!pick || (pick.handle !== want && pick.name !== want))) log(`  고른 채널 "${want}" 을 못 찾아 기본으로 읽음`);
-    } catch (e) { log('  채널 목록 실패: ' + e.message); }
+    }
   }
-  const browse = (body) => api.call('browse', body);
+  r.channel = used && r.songs.length ? (used.handle || used.name) : '';
+  if (r.channel) log('  사용한 채널: ' + label(used));
+  return r;
+}
+
+async function ytmCollect(api, pub) {
+  const browse = (body, legacyToken) => api.call('browse', body, legacyToken);
+  const warnings = [];
+  const warn = (message) => { warnings.push(message); log('  ⚠ ' + message); };
   const walk = (o, fn) => {
     if (!o || typeof o !== 'object') return;
     if (fn(o) === false) return;
@@ -176,22 +215,45 @@ async function ytmSongs(context, pub, channel) {
   const tokensIn = (o) => {
     const out = [];
     walk(o, (x) => {
-      if (x.continuationCommand && x.continuationCommand.token) out.push(x.continuationCommand.token);
-      if (x.nextContinuationData && x.nextContinuationData.continuation) out.push(x.nextContinuationData.continuation);
+      if (x.musicResponsiveListItemRenderer || x.musicTwoRowItemRenderer) return false;
+      const command = x.continuationCommand;
+      const legacy = x.nextContinuationData;
+      if (command && command.token && (!command.request || command.request === 'CONTINUATION_REQUEST_TYPE_BROWSE')) out.push({ token: command.token });
+      if (legacy && legacy.continuation) out.push({ token: legacy.continuation, legacy: true });
     });
     return out;
   };
 
-  // 보관함의 재생목록들 + 좋아요 표시한 곡(LM)
-  // 최근 들은 곡(기록)도 넣는다 — 재생목록·좋아요 없이 그냥 듣기만 하는 계정이 많다(2026-12-06 사용자 계정이 그랬음)
-  const lists = new Map(pub || [['FEmusic_history', '최근 들은 곡'], ['VLLM', '좋아요 표시한 곡']]);
+  async function nextPage(id, next, label) {
+    for (let attempt = 0; ; attempt++) {
+      checkCancel();
+      try {
+        const page = await (next.legacy ? browse({ browseId: id }, next.token) : browse({ continuation: next.token }));
+        if (page.continuationContents || page.onResponseReceivedActions || page.onResponseReceivedEndpoints) return page;
+        warn(`${label} 다음 페이지의 형식을 확인할 수 없습니다.`);
+        return null;
+      } catch (e) {
+        checkCancel();
+        if (attempt === 2 || !(/HTTP (408|429|5\d\d)\b/.test(e.message) || e.name === 'TimeoutError' || e instanceof TypeError)) {
+          warn(`${label} 다음 페이지를 읽지 못했습니다 (${e.message}).`);
+          return null;
+        }
+        await sleep(600 * (attempt + 1));
+      }
+    }
+  }
+
+  const librarySongs = 'FEmusic_liked_videos';
+  const libraryPlaylists = 'FEmusic_liked_playlists';
+  const history = 'FEmusic_history';
+  const lists = new Map(pub || [[librarySongs, '보관함 노래'], ['VLLM', '좋아요 표시한 곡']]);
   let res = null;
-  if (!pub) try { res = await browse({ browseId: 'FEmusic_liked_playlists' }); } catch (e) {
+  if (!pub) try { res = await browse({ browseId: libraryPlaylists }); } catch (e) {
     if (/HTTP 40[13]/.test(e.message)) return { login: false, songs: [] };
-    throw e;
+    warn(`보관함 재생목록을 열지 못했습니다 (${e.message}).`);
   }
   const seenTok = new Set();
-  for (let guard = 0; !pub && guard < 30; guard++) {
+  for (let guard = 0; res && guard < 30; guard++) {
     walk(res, (x) => {
       const r = x.musicTwoRowItemRenderer;
       if (!r) return;
@@ -200,18 +262,25 @@ async function ytmSongs(context, pub, channel) {
       if (id && /^VL/.test(id) && !lists.has(id)) lists.set(id, name);
       return false;
     });
-    const tok = tokensIn(res).find((t) => !seenTok.has(t));
-    if (!tok) break;
-    seenTok.add(tok);
-    res = await browse({ continuation: tok });
+    const next = tokensIn(res)[0];
+    if (!next) break;
+    if (seenTok.has(next.token) || guard === 29) {
+      warn('보관함 재생목록의 다음 페이지를 더 읽을 수 없습니다.');
+      break;
+    }
+    seenTok.add(next.token);
+    res = await nextPage(libraryPlaylists, next, '보관함 재생목록');
   }
+  if (!pub) lists.set(history, '최근 들은 곡');
   log(`  유튜브 뮤직 목록 ${lists.size}개`);
 
   const songs = [];
-  const parseItem = (r, listName) => {
+  const parseItem = (r, id, listName) => {
     const col = (i) => ((((r.flexColumns || [])[i] || {}).musicResponsiveListItemFlexColumnRenderer || {}).text || {}).runs || [];
     const title = col(0).map((t) => t.text).join('').trim();
     if (!title) return;
+    if (id === librarySongs && [r.navigationEndpoint, ...col(0).map((t) => t.navigationEndpoint)]
+      .some((endpoint) => endpoint && endpoint.watchPlaylistEndpoint)) return;
     const runs = col(1);
     let artists = runs.filter((t) => {
       const be = t.navigationEndpoint && t.navigationEndpoint.browseEndpoint;
@@ -223,36 +292,47 @@ async function ytmSongs(context, pub, channel) {
     let sec = 0;
     const fixed = (((((r.fixedColumns || [])[0] || {}).musicResponsiveListItemFixedColumnRenderer || {}).text || {}).runs || [])[0];
     if (fixed && /^\d+(:\d+)+$/.test(fixed.text)) sec = fixed.text.split(':').reduce((a, b) => a * 60 + Number(b), 0);
-    songs.push({ src: 'ytm', list: listName, title, artists, sec });
+    songs.push({ src: 'ytm', list: listName, title, artists, sec, history: id === history });
   };
   for (const [id, name] of lists) {
     checkCancel();
     let page;
-    try { page = await browse({ browseId: id }); } catch (e) { log('  건너뜀', name, e.message); continue; }
+    try { page = await browse({ browseId: id }); } catch (e) {
+      checkCancel();
+      warn(`${name}을(를) 열지 못했습니다 (${e.message}).`);
+      continue;
+    }
     // 첫 화면: 재생목록 칸(musicPlaylistShelfRenderer)만 — 아래쪽 "추천 곡" 칸은 넣지 않는다
     let shelf = null;
-    if (id === 'FEmusic_history') shelf = { contents: page };   // 기록은 날짜별 칸(오늘·어제·이번 주…)이 여러 개 — 다 넣는다
+    if (id === history) shelf = { contents: page };   // 기록은 날짜별 칸을 모두 읽는다
     else {
       walk(page, (x) => { if (!shelf && x.musicPlaylistShelfRenderer) shelf = x.musicPlaylistShelfRenderer; return !shelf; });
       if (!shelf) walk(page, (x) => { if (!shelf && x.musicShelfRenderer) shelf = x.musicShelfRenderer; return !shelf; });
     }
     if (!shelf) continue;
     const before = songs.length;
-    walk(shelf.contents, (x) => { if (x.musicResponsiveListItemRenderer) { parseItem(x.musicResponsiveListItemRenderer, name); return false; } });
-    let tok = tokensIn(shelf)[0];
+    const readRows = (items) => walk(items, (x) => {
+      if (x.musicResponsiveListItemRenderer) { parseItem(x.musicResponsiveListItemRenderer, id, name); return false; }
+    });
+    readRows(shelf.contents);
+    let next = tokensIn(shelf)[0];
     const used = new Set();
-    while (tok && !used.has(tok) && songs.length - before < 5000) {
+    while (next) {
+      if (used.has(next.token) || songs.length - before >= MAX_SONGS) {
+        warn(`${name}의 다음 페이지를 더 읽을 수 없습니다.`);
+        break;
+      }
       checkCancel();
-      used.add(tok);
+      used.add(next.token);
       await sleep(300);
-      let more;
-      try { more = await browse({ continuation: tok }); } catch (e) { break; }
-      walk(more, (x) => { if (x.musicResponsiveListItemRenderer) { parseItem(x.musicResponsiveListItemRenderer, name); return false; } });
-      tok = tokensIn(more)[0];
+      const more = await nextPage(id, next, name);
+      if (!more) break;
+      readRows(more);
+      next = tokensIn(more)[0];
     }
     log(`    ${name}: ${songs.length - before}곡`);
   }
-  return { login: true, songs };
+  return { login: true, songs, warnings };
 }
 
 // ───────────── 멜론·지니 (로그인된 페이지를 읽는다) ─────────────
@@ -620,7 +700,7 @@ function parseSongLines(text, label) {
 function readSongFile(file) { return parseSongLines(fs.readFileSync(file, 'utf8'), path.basename(file)); }
 
 /**
- * 전체 작업. opts = { sites:[…], outRoot, extraSongs:[…], ytmChannel:'@핸들'(비우면 브라우저에서 고른 채널) }
+ * 전체 작업. opts = { sites:[…], outRoot, extraSongs:[…], ytmChannel:'@핸들'(비우면 자동 선택) }
  * 돌려줌: { total, ok, miss, files, needLogin:[…], perSite:{site:n}, missFile, lyricsDir }
  */
 async function build(opts) {
@@ -631,6 +711,8 @@ async function build(opts) {
   let all = [];
   const needLogin = [];
   const perSite = {};
+  const warnings = [];
+  let ytmChannelUsed = '';
   const context = sites.length ? await openContext() : null;
   if (context) try {
     for (const [site, fn, label] of SITES) {
@@ -643,16 +725,19 @@ async function build(opts) {
         const r = site === 'ytm' ? await fn(context, null, opts.ytmChannel) : await fn(context);
         if (!r.login) { needLogin.push(site); log('  로그인 안 됨 — 건너뜀'); continue; }
         perSite[site] = r.songs.length;
+        if (site === 'ytm' && r.channel) ytmChannelUsed = r.channel;
+        if (r.warnings) warnings.push(...r.warnings);
         if (!r.songs.length) log(`  곡을 못 찾음 (읽은 페이지: ${path.join(PROBE, site)})`);
         all = all.concat(r.songs);
       } catch (e) {
         if (hooks.cancelled()) throw e;
+        if (site === 'ytm') warnings.push(`${label} 수집에 실패했습니다 (${e.message}).`);
         log('  실패: ' + e.message);
       }
     }
   } finally { await context.close(); }
   if (opts.extraSongs && opts.extraSongs.length) { perSite.file = opts.extraSongs.length; all = all.concat(opts.extraSongs); }
-  if (!all.length) return { total: 0, ok: 0, miss: 0, files: 0, needLogin, perSite };
+  if (!all.length) return { total: 0, ok: 0, miss: 0, files: 0, needLogin, perSite, ytmChannelUsed, warnings };
 
   // 같은 곡 하나로(제목·첫 가수 정규화)
   const uniq = new Map();
@@ -663,6 +748,11 @@ async function build(opts) {
     else if (!prev.sec && x.sec) prev.sec = x.sec;
   }
   const songs = [...uniq.values()].slice(0, MAX_SONGS);
+  if (uniq.size > MAX_SONGS) {
+    const message = `한 번에 ${MAX_SONGS.toLocaleString()}곡까지 처리할 수 있어 ${(uniq.size - MAX_SONGS).toLocaleString()}곡을 남겼습니다.`;
+    warnings.push(message);
+    log(message);
+  }
   try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(path.join(HOME, 'last-songs.json'), JSON.stringify(songs)); } catch (_) { /* 무시 */ }
   hooks.stage && hooks.stage('lyrics', '');
   log(`곡 ${all.length}개 → 겹친 것 빼고 ${songs.length}곡. 가사 받는 중…`);
@@ -692,7 +782,7 @@ async function build(opts) {
   fs.writeFileSync(missFile, missed.map((x) => `${x.title} - ${x.artists.join(', ')}  [${x.src}]`).join('\r\n'), 'utf8');
   const lyricsDir = path.join(outRoot, 'K8Home', 'lyrics');
   log(`완료: ${songs.length}곡 중 ${ok}곡 가사 저장 (파일 ${files}개) → ${lyricsDir}`);
-  return { total: songs.length, ok, miss, files, needLogin, perSite, missFile, lyricsDir,
+  return { total: songs.length, ok, miss, files, needLogin, perSite, missFile, lyricsDir, ytmChannelUsed, warnings,
     missed: missed.slice(0, 500).map((x) => `${x.title} - ${x.artists.join(', ')}`) };
 }
 
@@ -717,4 +807,4 @@ async function main() {
 if (require.main === module) {
   main().catch((e) => { console.error('\n오류:', e.message); process.exitCode = 1; });
 }
-module.exports = { ytmAccounts, hooks, build, loginStatus, loginWindow, listDrives, parseSongLines, HOME, PROFILE, LOGIN_MARK, openContext, ytmSongs, melonSongs, genieSongs, javaHash, norm, variants, splitArtists, writeOut, lookup, searchTitle };
+module.exports = { VERSION, ytmAccounts, hooks, build, loginStatus, loginWindow, listDrives, parseSongLines, HOME, PROFILE, LOGIN_MARK, openContext, ytmSongs, melonSongs, genieSongs, javaHash, norm, variants, splitArtists, writeOut, lookup, searchTitle };

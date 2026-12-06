@@ -30,6 +30,7 @@ const state = {
   ytmChannels: [],   // 유튜브 뮤직 채널(기본 + 브랜드 계정)
   drives: [],
   settings,
+  version: E.VERSION,
   stage: '', stageSite: '',
   progress: { n: 0, total: 0, ok: 0, miss: 0 },
   result: null, error: '',
@@ -118,7 +119,7 @@ async function doRun(body) {
     if (!sites.length && !extra.length) throw new Error('로그인된 서비스가 없어요. 먼저 로그인해 주세요.');
     const r = await E.build({ sites, outRoot, extraSongs: extra, ytmChannel: settings.ytmChannel });
     for (const s of r.needLogin) state.login[s] = false;
-    if (!r.total) throw new Error(r.needLogin.length ? '로그인이 풀린 서비스가 있어요. 다시 로그인해 주세요.' : '모은 곡이 없어요.');
+    if (!r.total) throw new Error(r.warnings[0] || (r.needLogin.length ? '로그인이 풀린 서비스가 있어요. 다시 로그인해 주세요.' : '모은 곡이 없어요.'));
     state.result = r;
   } catch (e) {
     state.error = e.message;
