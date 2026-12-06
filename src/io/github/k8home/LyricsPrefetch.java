@@ -169,6 +169,16 @@ final class LyricsPrefetch {
         pushState();
     }
 
+    /** USB(tools/lyrics_usb.cjs)에서 가사 들여오기. 부르는 스레드에서 돈다. 들여온 곡 수, 못 읽으면 -1. */
+    int importUsb(File dir) {
+        int n = lyrics.importFrom(dir);
+        if (n >= 0) {
+            storedCountCache = -1;
+            pushState();
+        }
+        return n;
+    }
+
     void pushState() {
         historyWorker.execute(new Runnable() {
             @Override public void run() {

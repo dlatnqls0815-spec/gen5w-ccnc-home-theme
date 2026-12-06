@@ -223,7 +223,27 @@ public final class PopupGuardService extends Service {
         registerSplitOsdListener();
         customKeyGuard = new CustomKeyGuard(this);
         customKeyGuard.start();
+        // USB 가사(tools/lyrics_usb.cjs): 꽂힐 때 + 1분마다(차가 마운트 방송을 안 줄 때 대비)
+        IntentFilter mount = new IntentFilter(android.content.Intent.ACTION_MEDIA_MOUNTED);
+        mount.addDataScheme("file");
+        registerReceiver(usbMountReceiver, mount);
+        usbLyricsHandler.postDelayed(usbLyricsTick, 15000);
     }
+
+    private final android.os.Handler usbLyricsHandler = new android.os.Handler();
+    private final Runnable usbLyricsTick = new Runnable() {
+        @Override public void run() {
+            LyricsUsbImport.check(PopupGuardService.this);
+            usbLyricsHandler.postDelayed(this, 60000);
+        }
+    };
+    private final BroadcastReceiver usbMountReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            usbLyricsHandler.postDelayed(new Runnable() {
+                @Override public void run() { LyricsUsbImport.check(PopupGuardService.this); }
+            }, 3000);
+        }
+    };
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         return START_STICKY;
@@ -235,6 +255,8 @@ public final class PopupGuardService extends Service {
             customKeyGuard = null;
         }
         unregisterSplitOsdListener();
+        usbLyricsHandler.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(usbMountReceiver); } catch (RuntimeException ignored) { }
         unregisterReceiver(receiver);
         super.onDestroy();
     }

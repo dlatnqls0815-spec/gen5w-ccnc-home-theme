@@ -1,5 +1,18 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test161: 가사 USB — PC 에서 내 재생목록 가사를 받아 USB 로 차에 넣기 (2026-12-06, 미설치, Claude)
+- 요청: 유튜브 뮤직·멜론·지니에서 "내가 쓰는" 재생목록 가사를 미리 긁어 USB 로 옮기기. 로그인 필요(비공개 목록), 한 번 누르면 끝나게.
+- PC: `tools/lyrics_usb.cmd`(더블클릭) → `tools/lyrics_usb.cjs`.
+  - 처음엔 **자동화 없는 평범한 Edge 창**(전용 프로필 `%LOCALAPPDATA%\k8-tools\lyrics-usb\profile`)으로 로그인 — 구글이 자동화 브라우저 로그인을 막기 때문. 다시 로그인: `lyrics_usb.cmd login`. 그 뒤 실행은 같은 프로필을 headless Edge(playwright)로 연다.
+  - 유튜브 뮤직: 쿠키 + SAPISIDHASH 로 InnerTube `browse`(보관함 `FEmusic_liked_playlists` + 좋아요 `VLLM`), 재생목록 칸(`musicPlaylistShelfRenderer`)만 읽어 "추천 곡" 칸은 뺌. 곡 길이 있음.
+  - 멜론: `keyCookie`(memberKey) → `mymusicplaylist_list.htm` 의 `plylstSeq` → `mymusicplaylistview_inform.htm` + 좋아요 `mymusiclikesong_list.htm`, 행은 `.rank01 a`/`.rank02 > a`(차트에서 확인). 지니: `myMusic/main` 에서 `/myMusic/` 링크를 따라가며 `a.title`/`a.artist`. **둘 다 로그인 계정으로는 아직 못 돌려 봄** — 읽은 페이지가 `%LOCALAPPDATA%\k8-tools\lyrics-usb\probe\<사이트>` 에 남으니 곡을 못 찾으면 그걸 보고 주소·선택자를 고칠 것. 쪽 넘김은 'pag' 칸의 숫자 링크 클릭.
+  - 가사: 앱과 같은 LRCLIB → NetEase, 더해서 표기 별칭(괄호 안·밖: `비비 (BIBI)`, `Bam Yang Gang (밤양갱)`), 길이 없을 때 "제목 가수"로 찾은 NetEase 첫 같은 제목. PC 캐시 `…\lyrics-usb\cache`("없음"은 7일 뒤 다시). 못 찾은 곡 `…\lyrics-usb\가사없는곡.txt`.
+  - USB: `K8Home/lyrics/<hex(Java hash "제목\n가수")>.json`(첫 가수·", "·" & " 키 3가지) + 제목 색인 `t<hex(hash "\u0001"+norm 제목)>.json`(`[{a:[가수 별칭], d:초, l:가사}]`) + `K8Home/lyrics-usb.json`(id). 이 도구가 쓴 옛 파일은 지움.
+- 앱: 새 `LyricsUsbImport`(PopupGuardService: MEDIA_MOUNTED + 15초 뒤 + 1분마다, `/proc/mounts` 의 usb + `/storage/usbN`·`/mnt/media_rw/usbN`) → id 가 바뀌었을 때만 `StockLyrics.importFrom()`(가사 있는 곡은 그대로, 없음/새 곡만, 색인은 덮음) → 토스트 "USB 가사 N곡을 가져왔어요". `StockLyrics.aliasLookup()`: 정확한 키가 없거나 "없음"이면 제목 색인에서 가수 별칭 겹침 또는 길이 2초 안일 때만(같은 제목 다른 곡 방지). `norm()`/`variants()` 는 JS 와 같은 규칙(바꾸면 둘 다). 저장 상한 4000 → 20000, prune 정렬은 mtime 캐시.
+- 검증: Java·JS 해시·정규화 같은 값(`private/H.java`). 곡 목록 파일 6곡 → 5곡 가사(없는 제목 1곡만 실패). 에뮬레이터(SD 없음 → 2차 `/data/nemesis/logs/k8home.keys/lyrics` 로 들어감, 설계대로) tmpfs `/storage/usb0` 에서 가져오기 7곡, **네트워크 끈 채** `private/lyr_alias_test.cjs`: 정확한 키·영문 제목(밤양갱)·IU/아이유·APT. 변형·꼬리 뗀 제목 모두 나옴, `좋은 날/이승환`은 "없음"(오매칭 없음). 로그인 안 된 상태에서 세 수집기 모두 login=false 로 깔끔히 넘어감. `c30_check` 0, `bar_guard` 같음.
+- 묶음: `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-0.5.0-test161-USB.zip` sha256 `a0373297ab33bde6f8af7eb8e612ffc54f3f1dbaa770e7ee0d6735a03a61379b` (versionCode 222).
+- 남은 것: ① 사용자 PC 에서 실제 로그인 후 한 번 돌려 멜론·지니(필요하면 YTM) 수집 확인·수정. ② 차에서 **홈 앱이 `/storage/usb0` 를 읽을 수 있는지**(시동 껐다 켠 뒤, `logcat -s K8LyricsUsb`; "lyrics folder unreadable" 이면 도우미 KeyHelper 가 대신 읽게). ③ 차 Melon 앱이 보내는 제목·가수 표기가 웹과 같은지.
+
 ## 0.5.0-test160: 전체 버그·랙(버벅임) 정밀 감사 및 일괄 최적화 — test159·가사 미리 받기 병합 위 (2026-12-06, 미설치)
 - 선행 병합(커밋 `4f2afca` + `2426bbe`): `test159`(멜론·지니 썸네일/시드 표지/streamjump) 커밋 뒤 `claude/lyrics-prefetch`(`56fc385`) 병합 완료.
 - **Phase 1 (오늘 작업분 버그·블로킹 수정)**:

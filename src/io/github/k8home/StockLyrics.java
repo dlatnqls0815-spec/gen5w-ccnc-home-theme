@@ -52,7 +52,7 @@ final class StockLyrics {
     private final File keepDir;        // 1차 영속: /sdcard/K8Home/lyrics (NEMESIS 업데이트에도 남음)
     private final File backupKeepDir;  // 2차 영속 폴백: /data/nemesis/logs/k8home.keys/lyrics (postinstall 777, 업데이트에도 남음)
     private static final long NONE_RETRY_MS = 7L * 24 * 60 * 60 * 1000;   // "가사 없음"은 7일 뒤 다시 찾아본다
-    private static final int KEEP_MAX_FILES = 4000;                       // 곡당 수 KB, 넘으면 오래된 것부터 지움
+    private static final int KEEP_MAX_FILES = 20000;                      // 곡당 수 KB, 넘으면 오래된 것부터 지움(USB 가져오기 포함)
     private static final Object CACHE_IO_LOCK = new Object();
     private static final java.util.Set<String> IN_FLIGHT_KEYS = new java.util.HashSet<String>();
     private static int writesSincePrune;
@@ -78,6 +78,13 @@ final class StockLyrics {
                 String name = Integer.toHexString(key.hashCode()) + ".json";
                 CachedHit hit = readAny(name, key);
                 String json = hit == null ? null : hit.json;
+                if (json == null || NONE.equals(json)) {   // USB 로 넣은 가사: 제목·가수 표기가 달라도 제목 색인으로
+                    String alias = aliasLookup(title, artist, seconds);
+                    if (alias != null) {
+                        writePersistent(name, key, alias);
+                        json = alias;
+                    }
+                }
                 // 못 찾은 곡은 7일 지나면 Wi-Fi 가 있을 때 다시 찾는다(없으면 그대로 "없음")
                 if (NONE.equals(json) && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS && isWifiConnected(app)) json = null;
                 if (json == null) {
@@ -397,6 +404,13 @@ final class StockLyrics {
         String name = Integer.toHexString(key.hashCode()) + ".json";
         CachedHit hit = readAny(name, key);
         String json = hit == null ? null : hit.json;
+        if (json == null || NONE.equals(json)) {
+            String alias = aliasLookup(title, artist, seconds);
+            if (alias != null) {
+                writePersistent(name, key, alias);
+                return PRE_CACHED;
+            }
+        }
         boolean staleNone = NONE.equals(json) && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS;
         if (json != null && !staleNone) return PRE_CACHED;
         if (!isWifiConnected(app)) return PRE_NO_WIFI;
@@ -419,6 +433,118 @@ final class StockLyrics {
         return NONE.equals(got) ? PRE_NONE : PRE_SAVED;
     }
 
+    // ───────── USB 로 넣은 가사(tools/lyrics_usb.cjs) ─────────
+    // 같은 규칙이 tools/lyrics_usb.cjs 의 norm()·variants() 에 있다. 바꾸면 둘 다 바꿀 것.
+
+    static String norm(String s) {
+        String base = java.text.Normalizer.normalize(s == null ? "" : s, java.text.Normalizer.Form.NFKC)
+            .toLowerCase(java.util.Locale.ROOT);
+        String cut = base.replaceAll("\\([^)]*\\)|\\[[^\\]]*\\]|【[^】]*】|〈[^〉]*〉", " ")
+            .replaceFirst("\\s(feat\\.?|ft\\.?|featuring)\\s.*$", "")
+            .replaceFirst("\\s-\\s.*$", "");
+        String out = cut.replaceAll("[^\\p{L}\\p{N}]", "");
+        return out.isEmpty() ? base.replaceAll("[^\\p{L}\\p{N}]", "") : out;
+    }
+
+    private static final java.util.regex.Pattern BRACKET = java.util.regex.Pattern.compile("\\(([^)]*)\\)|\\[([^\\]]*)\\]");
+    private static final java.util.regex.Pattern BRACKET_SKIP = java.util.regex.Pattern.compile(
+        "(?i)^(feat|ft|prod|with|from|inst|live|remaster|ver|version|official|audio|mv)\\b.*");
+
+    /** 표기 별칭: "비비 (BIBI)" → 비비·bibi, "Bam Yang Gang (밤양갱)" → bamyanggang·밤양갱 (정규화한 값). */
+    static java.util.LinkedHashSet<String> variants(String s) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<String>();
+        String raw = s == null ? "" : s;
+        out.add(norm(raw));
+        String bare = raw.replaceAll("\\([^)]*\\)|\\[[^\\]]*\\]", " ").trim();
+        if (!bare.isEmpty()) out.add(norm(bare));
+        java.util.regex.Matcher m = BRACKET.matcher(raw);
+        while (m.find()) {
+            String inner = (m.group(1) != null ? m.group(1) : m.group(2)).trim();
+            if (!inner.isEmpty() && !BRACKET_SKIP.matcher(inner).matches()) out.add(norm(inner));
+        }
+        out.remove("");
+        return out;
+    }
+
+    private static java.util.Set<String> artistVariants(String artist) {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        for (String part : (artist == null ? "" : artist).split("(?i)\\s*(?:,|&|/|·|\\sx\\s|\\sand\\s|\\s?feat\\.?\\s|\\s?ft\\.?\\s)\\s*")) {
+            if (!part.trim().isEmpty()) out.addAll(variants(part.trim()));
+        }
+        return out;
+    }
+
+    /**
+     * 정확한 키가 없을 때 USB 제목 색인(t*.json)에서 찾는다: 제목 별칭이 같고, 가수 별칭이 겹치거나 곡 길이가 2초 안.
+     * 둘 다 안 맞으면(같은 제목 다른 곡일 수 있음) 쓰지 않는다.
+     */
+    private String aliasLookup(String title, String artist, int seconds) {
+        java.util.Set<String> artists = artistVariants(artist);
+        for (String nt : variants(title)) {
+            if (nt.length() < 2) continue;
+            String key = '\u0001' + nt;
+            String name = "t" + Integer.toHexString(key.hashCode()) + ".json";
+            String body;
+            synchronized (CACHE_IO_LOCK) {
+                body = read(new File(keepDir, name), key);
+                if (body == null) body = read(new File(backupKeepDir, name), key);
+            }
+            if (body == null) continue;
+            try {
+                JSONArray list = new JSONArray(body);
+                JSONObject byLength = null;
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject e = list.getJSONObject(i);
+                    JSONArray a = e.optJSONArray("a");
+                    for (int j = 0; a != null && j < a.length(); j++) {
+                        if (artists.contains(a.optString(j))) return e.getJSONObject("l").toString();
+                    }
+                    int d = e.optInt("d");
+                    if (byLength == null && seconds > 0 && d > 0 && Math.abs(d - seconds) <= 2) byLength = e;
+                }
+                if (byLength != null) return byLength.getJSONObject("l").toString();
+            } catch (JSONException failure) {
+                Log.w(TAG, "alias read failed " + name + ": " + failure);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * USB 의 K8Home/lyrics 를 영속 폴더로 들여온다. 이미 가사가 있는 곡은 그대로 두고 "없음"·없는 곡만 채운다.
+     * 제목 색인(t*.json)은 USB 쪽으로 바꾼다. 들여온 곡 수(색인 제외)를 돌려준다.
+     */
+    int importFrom(File usbDir) {
+        String[] names = usbDir.list();
+        if (names == null) return -1;
+        int added = 0;
+        for (String n : names) {
+            if (!n.matches("t?[0-9a-f]{1,8}\\.json")) continue;
+            String text;
+            try {
+                text = new String(readAll(new FileInputStream(new File(usbDir, n))), "UTF-8");
+            } catch (IOException failure) {
+                continue;
+            }
+            int cut = text.indexOf('\u0000');
+            if (cut <= 0) continue;
+            String key = text.substring(0, cut), json = text.substring(cut + 1);
+            if (!(Integer.toHexString(key.hashCode()) + ".json").equals(n.startsWith("t") ? n.substring(1) : n)) continue;
+            synchronized (CACHE_IO_LOCK) {
+                if (!n.startsWith("t")) {
+                    CachedHit have = readAny(n, key);
+                    if (have != null && !NONE.equals(have.json)) continue;
+                }
+                if (!writeAtomic(keepDir, n, key, json, false) && !writeAtomic(backupKeepDir, n, key, json, true)) continue;
+            }
+            if (!n.startsWith("t")) added++;
+        }
+        synchronized (CACHE_IO_LOCK) {
+            prune(keepDir);
+        }
+        return added;
+    }
+
     /** 오래 남는 폴더(1차·2차 영속 경로)에 저장된 가사 수("없음" 표시 포함). */
     int storedCount() {
         synchronized (CACHE_IO_LOCK) {
@@ -433,7 +559,7 @@ final class StockLyrics {
         String[] names = folder.list();
         if (names == null) return;
         for (String n : names) {
-            if (n.endsWith(".json")) out.add(n);
+            if (n.endsWith(".json") && !n.startsWith("t")) out.add(n);   // t*.json = USB 제목 색인(곡 수 아님)
         }
     }
 
@@ -443,8 +569,10 @@ final class StockLyrics {
     private void prune(File folder) {
         File[] files = folder.listFiles();
         if (files == null || files.length <= KEEP_MAX_FILES) return;
+        final java.util.HashMap<File, Long> mtime = new java.util.HashMap<File, Long>();   // 정렬 중 stat 반복을 막는다
+        for (File f : files) mtime.put(f, f.lastModified());
         Arrays.sort(files, new java.util.Comparator<File>() {
-            @Override public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); }
+            @Override public int compare(File a, File b) { return Long.compare(mtime.get(a), mtime.get(b)); }
         });
         int remove = files.length - KEEP_MAX_FILES + KEEP_MAX_FILES / 10;
         for (int i = 0; i < remove && i < files.length; i++) files[i].delete();
