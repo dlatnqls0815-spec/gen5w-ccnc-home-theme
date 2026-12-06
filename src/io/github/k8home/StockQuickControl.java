@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
+import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -139,6 +140,10 @@ final class StockQuickControl {
     private volatile boolean voiceRecording;
     private volatile boolean rearSleep;
     private volatile boolean displayOff;
+    private volatile boolean wifiAvailable = true;
+    private volatile boolean wifiEnabled;
+    private volatile boolean wifiBusy;
+    private final AtomicInteger wifiToggleSeq = new AtomicInteger();
     private volatile int lastLoggedVoiceStatus = Integer.MIN_VALUE;
 
     private static final class NamedDaemonFactory implements ThreadFactory {
@@ -180,6 +185,12 @@ final class StockQuickControl {
             } else if (ACTION_MODIFIED_BLF.equals(action)) {
                 if (SystemClock.elapsedRealtime() - lastBrightWriteAt < BRIGHT_ECHO_IGNORE_MS) return;
                 refresh();
+            } else if (WifiManager.WIFI_STATE_CHANGED_ACTION.equals(action)) {
+                int state = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN);
+                applyWifiState(state);
+                notifyState();
+            } else if (WifiManager.NETWORK_STATE_CHANGED_ACTION.equals(action)) {
+                refreshWifiOnly();
             }
         }
     };
@@ -197,6 +208,8 @@ final class StockQuickControl {
         filter.addAction(ACTION_QUIET_MODE);
         filter.addAction(ACTION_RSM_CHANGED);
         filter.addAction(ACTION_MODIFIED_BLF);
+        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
         try {
             app.registerReceiver(receiver, filter);
             registered = true;
@@ -243,6 +256,9 @@ final class StockQuickControl {
             out.put("voiceBusy", voiceBusy.get());
             out.put("rearSleep", rearSleep);
             out.put("displayOff", displayOff);
+            out.put("wifiAvailable", wifiAvailable);
+            out.put("wifiEnabled", wifiEnabled);
+            out.put("wifiBusy", wifiBusy);
         } catch (JSONException ignored) { }
         return out;
     }
@@ -759,6 +775,107 @@ final class StockQuickControl {
         readAudioLocked();
         readVoiceMemoLocked();
         readDisplayOffLocked();
+        readWifiLocked();
+    }
+
+    /** 8. Wi-Fi 켜기/끄기 토글: WifiManager.setWifiEnabled(!cur) → 실패 시 순정 Wi-Fi 설정 폴백 */
+    void toggleWifi() {
+        if (shutdown) return;
+        submitAsync(new Runnable() {
+            @Override public void run() {
+                WifiManager wm = getWifiManager();
+                if (wm == null) {
+                    wifiAvailable = false;
+                    wifiBusy = false;
+                    notifyState();
+                    notifyFallback("wifi", "Wi-Fi 기능을 찾을 수 없어 설정으로 이동합니다.");
+                    return;
+                }
+                final int seq = wifiToggleSeq.incrementAndGet();
+                try {
+                    int curState = wm.getWifiState();
+                    boolean curOn = (curState == WifiManager.WIFI_STATE_ENABLED
+                        || curState == WifiManager.WIFI_STATE_ENABLING);
+                    final boolean target = !curOn;
+                    wifiEnabled = target;
+                    wifiBusy = true;
+                    wifiAvailable = true;
+                    notifyState();
+                    boolean ok = wm.setWifiEnabled(target);
+                    Log.i(TAG, "setWifiEnabled(" + target + ") -> " + ok + " (prev=" + curState + ")");
+                    if (!ok) {
+                        applyWifiState(wm.getWifiState());
+                        wifiBusy = false;
+                        notifyState();
+                        notifyFallback("wifi", "Wi-Fi 전환에 실패해 설정으로 이동합니다.");
+                        return;
+                    }
+                    // 브로드캐스트가 지연되거나 이미 같은 상태여도 wifiBusy 가 영구 고정되지 않게 2.5초 뒤 실제 상태를 재조회한다.
+                    ui.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (shutdown || seq != wifiToggleSeq.get()) return;
+                            refreshWifiOnly();
+                        }
+                    }, 2500L);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "toggleWifi failed: " + e.getMessage());
+                    wifiBusy = false;
+                    notifyState();
+                    notifyFallback("wifi", "Wi-Fi 전환 권한이 없어 설정으로 이동합니다.");
+                }
+            }
+        });
+    }
+
+    private void refreshWifiOnly() {
+        if (shutdown) return;
+        submitFast(new Runnable() {
+            @Override public void run() {
+                readWifiLocked();
+                notifyState();
+            }
+        });
+    }
+
+    private void readWifiLocked() {
+        WifiManager wm = getWifiManager();
+        if (wm == null) {
+            wifiAvailable = false;
+            wifiBusy = false;
+            return;
+        }
+        try {
+            applyWifiState(wm.getWifiState());
+            wifiAvailable = true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "readWifiLocked failed: " + e.getMessage());
+            wifiAvailable = false;
+            wifiBusy = false;
+        }
+    }
+
+    private void applyWifiState(int state) {
+        if (state == WifiManager.WIFI_STATE_ENABLED) {
+            wifiEnabled = true;
+            wifiBusy = false;
+        } else if (state == WifiManager.WIFI_STATE_ENABLING) {
+            wifiEnabled = true;
+            wifiBusy = true;
+        } else if (state == WifiManager.WIFI_STATE_DISABLED) {
+            wifiEnabled = false;
+            wifiBusy = false;
+        } else if (state == WifiManager.WIFI_STATE_DISABLING) {
+            wifiEnabled = false;
+            wifiBusy = true;
+        }
+    }
+
+    private WifiManager getWifiManager() {
+        try {
+            return (WifiManager) app.getSystemService(Context.WIFI_SERVICE);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private void readBrightnessLocked() {

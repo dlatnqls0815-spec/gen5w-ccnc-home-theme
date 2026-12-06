@@ -924,6 +924,8 @@ public class HomeActivity extends Activity {
             if (!open(StockApps.REAR_CARE) && !openActivity(StockApps.REAR_CARE)) {
                 openActivity(StockApps.SOUND);
             }
+        } else if ("wifi".equals(feature)) {
+            openWifiSettings();
         }
     }
 
@@ -2393,6 +2395,10 @@ public class HomeActivity extends Activity {
             if (quickControl != null) quickControl.toggleVoiceMemo();
         } else if ("qc-rear-sleep".equals(action)) {
             if (quickControl != null) quickControl.toggleRearSleep();
+        } else if ("qc-wifi".equals(action)) {
+            if (quickControl != null) quickControl.toggleWifi();
+        } else if ("qc-wifi-settings".equals(action)) {
+            openWifiSettings();
         } else if ("save-log".equals(action)) {
             toast("진단 로그를 USB에 저장하는 중…");
             new Thread(new Runnable() {
@@ -2531,6 +2537,15 @@ public class HomeActivity extends Activity {
     private boolean openSettingsPanel(String action, String label) {
         if (!open(new Intent(action))) showSettingsFallback(label);
         return true;
+    }
+
+    /** 순정 5W Wi-Fi 설정(com.hkmc.wifisettings/.WifiClientSettings) 우선 진입, 미존재 시 안드로이드 Wi-Fi 설정 폴백. */
+    private void openWifiSettings() {
+        if (open(new Intent(StockApps.WIFI_PICK_ACTION).setComponent(StockApps.WIFI_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) return;
+        if (openActivity(StockApps.WIFI_SETTINGS)) return;
+        if (open(new Intent(StockApps.WIFI_PICK_ACTION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) return;
+        openSettingsPanel(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi");
     }
 
     private void showSettingsFallback(String label) {

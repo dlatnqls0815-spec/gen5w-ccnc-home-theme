@@ -37,6 +37,7 @@ final class StockCabin {
     private boolean txInited;
     // 차종·펌웨어 연식별로 달라질 수 있는 바인더 거래 번호는 차량 자체 automotive.jar Stub 에서 동적 조회(미발견 시 K8 기준값 폴백).
     private int txDatcReg = T_REGISTER_LISTENER, txDatcUnreg = T_UNREGISTER_LISTENER,
+        txOnTempInfo = 1, txOnDatcStatus = 3,
         txTempUnit = T_TEMPERATURE_UNIT, txClimateType = T_CLIMATE_TYPE, txIsFrontMtc = T_IS_FRONT_MTC,
         txGetInfo = T_GET_INFO, txSetVrStatus = T_SET_VR_STATUS, txAirColor = T_AIR_CLEANING_STEP_COLOR,
         txSupportFront = T_SUPPORT_FRONT, txSetFrontCtrl = T_SET_FRONT_CONTROL,
@@ -71,6 +72,9 @@ final class StockCabin {
         String dStub = "com.hkmc.datc.IDATCService$Stub";
         txDatcReg = resolveTx(dStub, "registerDATCListener", T_REGISTER_LISTENER);
         txDatcUnreg = resolveTx(dStub, "unregisterDATCListener", T_UNREGISTER_LISTENER);
+        String dlStub = "com.hkmc.datc.IDATCListener$Stub";
+        txOnTempInfo = resolveTx(dlStub, "onTemperatureInformation", 1);
+        txOnDatcStatus = resolveTx(dlStub, "onDatcStatus", 3);
         txTempUnit = resolveTx(dStub, "getTemperatureUnit", T_TEMPERATURE_UNIT);
         txClimateType = resolveTx(dStub, "getClimateType", T_CLIMATE_TYPE);
         txIsFrontMtc = resolveTx(dStub, "isFrontMTCType", T_IS_FRONT_MTC);
@@ -234,10 +238,13 @@ final class StockCabin {
             JSONObject c = new JSONObject();
             // getClimateInfo 는 저장된 값(바람·풍향·내외기·온도)만 준다. A/C·AUTO·앞유리·SYNC·공기청정·켜짐(7·8·9·10·12·22)은
             // "flag error" 라 읽지 않는다(2026-11-27 K8 DATCService 로그). 내외기: 1 내기, 2 외기.
-            c.put("intake", datcInfo(C_INTAKE) == 1 ? 1 : 0).put("mode", datcInfo(C_BLOWER_MODE));
+            int infoMode = datcInfo(C_BLOWER_MODE);
+            c.put("intake", datcInfo(C_INTAKE) == 1 ? 1 : 0).put("mode", infoMode);
             int level = datcInfo(C_BLOWER_LEVEL);   // 2..9 = 1..8단, 0 꺼짐
             c.put("blower", level >= 2 && level <= 9 ? level - 1 : level == 0 ? 0 : -1);
             c.put("drRaw", datcInfo(0x1c)).put("psRaw", datcInfo(0x1d)).put("unit", datcCall(txTempUnit) == 2 ? 1 : 0);
+            int effMode = infoMode;
+            int power = -1;
             if (liveKnown) {
                 synchronized (live) {
                     // 실시간 값(리스너)으로 채운다. 바람 단계 2..9 = 1..8, 켜짐 1, 내외기 1 내기.
@@ -246,14 +253,14 @@ final class StockCabin {
                     int lv = live.optInt("blowerLevel", -1);
                     if (lv >= 0) c.put("blower", lv >= 2 && lv <= 9 ? lv - 1 : 0);
                     int op = live.optInt("op", -1);
-                    if (op >= 0) c.put("power", op == 1 ? 1 : 0);
+                    if (op >= 0) { power = (op == 1 ? 1 : 0); c.put("power", power); }
                     double dr = live.optDouble("drTemp", Double.NaN), ps = live.optDouble("psTemp", Double.NaN);
                     if (dr > 0 && dr < 60) c.put("driver", dr);
                     if (ps > 0 && ps < 60) c.put("passenger", ps);
-                    // 풍향 modeDrive: 1 정면, 2 정면+발, 3 발, 4 발+앞유리, 5 앞유리, 6 자동 성에,
-                    // 7~10 은 앞유리 성에가 섞인 값(K8 앞유리 버튼을 누르면 10, 2026-11-27 차)
+                    // 풍향 modeDrive(DatcModeDisp): 1 정면, 2 정면+발, 3 발, 4 발+앞유리,
+                    // 5 DEF, 6 AUTODEFLOG, 7~10 7모드 앞유리(K8=10), 11~14 화살표형 앞유리(DEF_*_ARROW).
                     int md = live.optInt("modeDrive", -1);
-                    if (md >= 1) { c.put("mode", md); out.put("defog", isDefogMode(md) ? 1 : 0); }
+                    if (md >= 1) { effMode = md; c.put("mode", md); }
                     int ar = live.optInt("airCleanInd", -1);
                     if (ar >= 0) out.put("airClean", ar == 2 ? 1 : 0);   // ArClnIND: 2 켜짐, 1 꺼짐(2026-11-27 차)
                     int in = live.optInt("intakeRaw", -1);
@@ -269,6 +276,7 @@ final class StockCabin {
                     out.put("live", liveCopy);
                 }
             }
+            out.put("defog", resolveFrontDefog(effMode, power));
             out.put("climate", c);
         } catch (JSONException ignored) { }
         return out;
@@ -322,6 +330,9 @@ final class StockCabin {
     /** 앞좌석 공조 한 번 보내기(화면 지원 차=setFrontClimateControl, 미지원 DATC 차=순정 VR 공조 경로 setVRClimateStatus/FloatVal). */
     boolean climate(int control, int value) {
         ensureTx();
+        if (control == C_OFF_REQ || control == C_AUTO || (control == C_BLOWER_MODE && value >= 1 && value <= 4)) {
+            frontDefogIntent = -1;
+        }
         if (!climateViaVr) {
             boolean ok = datcTransact(txSetFrontCtrl, control, value) != Integer.MIN_VALUE;
             Log.i(TAG, (ok ? "SENT" : "FAILED") + " setFrontClimateControl(" + control + "," + value + ")");
@@ -379,8 +390,8 @@ final class StockCabin {
             if (code == INTERFACE_TRANSACTION) { reply.writeString(LISTENER_DESCRIPTOR); return true; }
             try {
                 data.enforceInterface(LISTENER_DESCRIPTOR);
-                if (code == 3 && data.readInt() != 0) readStatus(data);
-                else if (code == 1) readTemperatures(data);
+                if (code == txOnDatcStatus && data.readInt() != 0) readStatus(data);
+                else if (code == txOnTempInfo) readTemperatures(data);
             } catch (Throwable failure) {
                 Log.w(TAG, "datc listener " + code + ": " + failure);
             }
@@ -393,7 +404,8 @@ final class StockCabin {
         {"blowerAuto", "getFrontBlwAutoDisp"}, {"modeAuto", "getModeAutoDisp"}, {"blowerLevel", "getMainBlowerLevel"},
         {"modeDrive", "getModeDrive"}, {"intakeRaw", "getIntake"}, {"op", "getOperationStatus"}, {"aqi", "getAQIvalue"},
         {"sync", "getDual"}, {"driverOnly", "getDriverOnly"}, {"heat", "getHeatOnOff"}, {"ionClean", "getIonClean"},
-        {"drTemp", "getDrTempC"}, {"psTemp", "getPsTempC"}, {"outTemp", "getAmbientTempC"}, {"syncDisp", "getSyncDisp"}, {"airCleanInd", "getArClnIND"}, {"aqs", "getAQS"}};
+        {"drTemp", "getDrTempC"}, {"psTemp", "getPsTempC"}, {"outTemp", "getAmbientTempC"}, {"syncDisp", "getSyncDisp"}, {"airCleanInd", "getArClnIND"}, {"aqs", "getAQS"},
+        {"adsDisp", "getADSDisp"}, {"adsStatus", "getADSOnOffStatus"}, {"autoDefogBlink", "getAutoDefogBlink"}};
 
     private void readStatus(android.os.Parcel data) throws Exception {
         Class<?> type = Class.forName("com.hkmc.datc.DatcStatus");
@@ -587,9 +599,53 @@ final class StockCabin {
         return true;
     }
 
-    /** 풍향 값이 앞유리 성에 제거인지: 5 앞유리, 7~10 앞유리 성에 섞임(K8 버튼 = 10). 6(자동 성에 방지)은 사용자가 켠 것이 아니다. */
+    // 앞유리 성에 제거 폴백 상태:
+    // 일부 차종(물리 공조 패널 VR 경로 등)은 FRONT 가 실제로 켜져도 DatcStatus.modeDrive 가 5..14 로 바뀌지 않을 수 있다.
+    // 전송 의도를 기억하되, 실시간 modeDrive 가 defog 를 보고하면 실시간 값을 우선하고
+    // 공조 전원 OFF·다른 일반 풍향 전환·15분 경과 시 기억값을 지운다.
+    private static volatile int frontDefogIntent = -1;
+    private static volatile int frontDefogBaseMode = -1;
+    private static volatile boolean frontDefogConfirmedByLive;
+    private static volatile long frontDefogAt;
+    private static final long FRONT_DEFOG_GRACE_MS = 1500L;
+    private static final long FRONT_DEFOG_EXPIRE_MS = 15 * 60 * 1000L;
+
+    /**
+     * 풍향 값이 앞유리 성에 제거인지(DATCConstants$DatcModeDisp 기준):
+     * 5=DEF, 6=AUTODEFLOG, 7=DEFVENT, 8=DEFFL, 9=DEFVENTFLOOR, 10=DEF_7MODE,
+     * 11=DEF_VENT_ARROW, 12=DEF_FLOOR_ARROW, 13=DEF_VENT_FLOOR_ARROW, 14=DEF_ARROW.
+     */
     static boolean isDefogMode(int md) {
-        return md == 5 || (md >= 7 && md <= 10);
+        return md >= 5 && md <= 14;
+    }
+
+    private int resolveFrontDefog(int effMode, int power) {
+        boolean liveDefog = isDefogMode(effMode);
+        int intent = frontDefogIntent;
+        if (intent >= 0) {
+            long age = android.os.SystemClock.elapsedRealtime() - frontDefogAt;
+            if (age > FRONT_DEFOG_EXPIRE_MS) {
+                frontDefogIntent = -1;
+                intent = -1;
+            } else if (power == 0 && age > FRONT_DEFOG_GRACE_MS) {
+                frontDefogIntent = -1;
+                intent = -1;
+            } else if (liveDefog == (intent == 1)) {
+                frontDefogConfirmedByLive = true;
+            } else if (frontDefogConfirmedByLive && age > FRONT_DEFOG_GRACE_MS) {
+                // 차가 실시간으로 FRONT 상태를 보고하던 중 물리 버튼 등으로 해제/전환된 경우 실시간 값을 따른다.
+                frontDefogIntent = -1;
+                intent = -1;
+            } else if (!frontDefogConfirmedByLive && age > FRONT_DEFOG_GRACE_MS
+                    && effMode >= 1 && effMode <= 4 && frontDefogBaseMode >= 1 && effMode != frontDefogBaseMode) {
+                // 전송 전과 다른 일반 풍향으로 바뀌었으면 사용자가 물리 MODE 버튼 등을 누른 것으로 보고 기억값을 지운다.
+                frontDefogIntent = -1;
+                intent = -1;
+            }
+        }
+        if (intent == 1) return 1;
+        if (intent == 0 && (android.os.SystemClock.elapsedRealtime() - frontDefogAt) <= FRONT_DEFOG_GRACE_MS) return 0;
+        return liveDefog ? 1 : 0;
     }
 
     private int liveModeDrive() {
@@ -597,23 +653,31 @@ final class StockCabin {
     }
 
     /**
-     * 앞유리 성에 제거(test158). 화면 공조 차(K8)는 그대로 setFrontClimateControl(10, 1/0).
+     * 앞유리 성에 제거(test158/test163). 화면 공조 차(K8)는 그대로 setFrontClimateControl(10, 1/0).
      * 음성 경로 차(아반떼 N 등)는 순정 음성앱과 같은 setVRClimateStatus(10, 1/0, -1) 를 보내고, 1.5초 뒤에도 풍향이 안 바뀌면
-     * 순정 풍향 명령(setVRClimateStatus(6, 5=앞유리 / 이전 풍향, -1))으로 한 번 더 보낸다(아반떼 N 에서 앞유리 버튼이 안 먹던 문제).
+     * 순정 풍향 명령(setVRClimateStatus(6, 5=앞유리 / 이전 풍향, -1))으로 한 번 더 보낸다.
      */
     boolean frontDefog(final boolean on) {
         ensureTx();
         final int seq = frontDefogSeq.incrementAndGet();
-        final int before = liveModeDrive();
+        final int liveMd = liveModeDrive();
+        final int before = liveMd >= 1 ? liveMd : datcInfo(C_BLOWER_MODE);
         if (!isDefogMode(before) && before >= 1 && before <= 4) lastNormalMode = before;
         boolean sent = climate(C_FRONT_DEFOG, on ? 1 : 0);
-        Log.i(TAG, "front defog " + (on ? "on" : "off") + " (modeDrive " + before + ", vr=" + climateViaVr + ")");
+        if (sent) {
+            frontDefogBaseMode = before;
+            frontDefogConfirmedByLive = false;
+            frontDefogAt = android.os.SystemClock.elapsedRealtime();
+            frontDefogIntent = on ? 1 : 0;
+        }
+        Log.i(TAG, "front defog " + (on ? "on" : "off") + " (modeDrive=" + liveMd + ", infoMode=" + before + ", vr=" + climateViaVr + ", sent=" + sent + ")");
         if (!climateViaVr) return sent;
         // 시트를 탭 직후 닫아도 아반떼 N 1.5초 폴백이 유실되지 않게 프로세스 공용 핸들러에서 실행하고 연타 시 이전 예약을 무시한다.
         MediaWork.HANDLER.postDelayed(new Runnable() {
             @Override public void run() {
                 if (seq != frontDefogSeq.get()) return;
                 int now = liveModeDrive();
+                if (now <= 0) now = datcInfo(C_BLOWER_MODE);
                 if (on == isDefogMode(now)) return;
                 int mode = on ? 5 : (lastNormalMode >= 1 && lastNormalMode <= 4 ? lastNormalMode : 1);
                 boolean ok = datcTransact(txSetVrStatus, C_BLOWER_MODE, mode, -1) != Integer.MIN_VALUE;

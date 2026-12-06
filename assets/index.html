@@ -1214,6 +1214,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 }
 .qc-tile[aria-pressed="true"] .qc-tile-ico,
 .qc-tile[aria-pressed="true"] .ico { color: #5ce0c8; }
+.qc-tile.is-busy { opacity: .68; }
 .qc-tile small { display: block; font-size: 0.74em; color: #9199a3; margin-top: 3px; font-weight: 400; }
 .qc-tile-ico { width: 30px; height: 26px; color: #e2e6ea; flex-shrink: 0; display: block; }
 /* Tall interactive cards (화면 밝기, 내비 음성/효과음, 음성 메모) */
@@ -5346,6 +5347,10 @@ button.detail-settings-row.switch-row .stock-row-note {
           <strong>후석 취침 모드</strong>
           <svg class="qc-tile-ico" viewBox="2 2 24 20"><path fill="currentColor" d="M21 15.2a7.2 7.2 0 0 1-9.2-9.2 8 8 0 1 0 9.2 9.2z"/><path fill="currentColor" d="M16.4 3.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM21.4 7.8l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></svg>
         </button>
+        <button type="button" class="qc-tile slim" data-qc="wifi" aria-pressed="false" aria-label="Wi-Fi 켜기/끄기 (길게 눌러 설정)">
+          <strong>Wi-Fi</strong>
+          <svg class="qc-tile-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" d="M2.6 9.4a13.4 13.4 0 0 1 18.8 0M6.2 13a8.4 8.4 0 0 1 11.6 0M9.8 16.5a3.4 3.4 0 0 1 4.4 0"/><circle cx="12" cy="19.6" r="1.5" fill="currentColor"/></svg>
+        </button>
       </div>
     </div>
     <div id="qc-hidden-pool" hidden></div>
@@ -5491,7 +5496,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var qcDefaults = [
     'displayOff', 'splitScreen', 'brightness',
     'naviVoice', 'naviEffect',
-    'voiceMemo', 'rearSleep'
+    'voiceMemo', 'rearSleep', 'wifi'
   ];
   var qcDefaultHidden = [];
   var qcOrder = qcDefaults.slice();
@@ -5503,8 +5508,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     audioAvailable: true,
     naviVoice: 16, naviVoiceMin: 0, naviVoiceMax: 45, naviAppMuted: false, naviVoiceMuted: false,
     naviEffect: 14, naviEffectMin: 0, naviEffectMax: 45, naviEffectMuted: false,
-    voiceRecording: false, voiceBusy: false, rearSleep: false, displayOff: false
+    voiceRecording: false, voiceBusy: false, rearSleep: false, displayOff: false,
+    wifiAvailable: true, wifiEnabled: false, wifiBusy: false
   };
+  var wifiLongBlockUntil = 0;
   var qcLock = { bright: 0, brightAuto: 0, nvoice: 0, neffect: 0 };
   var qcLastVoice = 16, qcLastEffect = 14;
   var soundSection = 'premium';
@@ -15037,6 +15044,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (typeof data.voiceBusy === 'boolean') qcState.voiceBusy = data.voiceBusy;
       if (typeof data.rearSleep === 'boolean') qcState.rearSleep = data.rearSleep;
       if (typeof data.displayOff === 'boolean') qcState.displayOff = data.displayOff;
+      if (typeof data.wifiAvailable === 'boolean') qcState.wifiAvailable = data.wifiAvailable;
+      if (typeof data.wifiEnabled === 'boolean') qcState.wifiEnabled = data.wifiEnabled;
+      if (typeof data.wifiBusy === 'boolean') qcState.wifiBusy = data.wifiBusy;
       renderQuickControlState();
     },
     phoneChanged: function (callDevices, audioDevices, callState, caller, source) {
@@ -15486,6 +15496,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!qcGrid) return;
     if (qcTiles.splitScreen) qcTiles.splitScreen.setAttribute('aria-pressed', String(state.splitOpen === true));
     if (qcTiles.rearSleep) qcTiles.rearSleep.setAttribute('aria-pressed', String(qcState.rearSleep === true));
+    if (qcTiles.wifi) {
+      qcTiles.wifi.setAttribute('aria-pressed', String(qcState.wifiEnabled === true));
+      setClass(qcTiles.wifi, 'is-busy', qcState.wifiBusy === true);
+    }
     if (qcBrightAuto) qcBrightAuto.setAttribute('aria-pressed', String(qcState.brightAuto === true));
     if (qcBrightBar && qcBrightFill) {
       var bPct = Math.max(0, Math.min(100, qcState.brightLevel));
@@ -15946,6 +15960,14 @@ button.detail-settings-row.switch-row .stock-row-note {
           if (qcState.quickWrite === false) return;
         }
         qcState.rearSleep = !qcState.rearSleep;
+        renderQuickControlState();
+      } else if (act === 'wifi') {
+        if (Date.now() < wifiLongBlockUntil) return;
+        if (qcState.wifiBusy) return;
+        if (inVehicle) {
+          if (!host('qc-wifi')) return;
+        }
+        qcState.wifiEnabled = !qcState.wifiEnabled;
         renderQuickControlState();
       }
     });
@@ -16813,22 +16835,35 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (card && !fromControl && (!card.hasAttribute('data-widget-card') || widgetHandle) &&
         (!stacked || !card.hasAttribute('data-card'))) {
       g.card = card;
-      g.holdTimer = window.setTimeout(function () {
-        g.holdTimer = 0;
-        if (gesture !== g || !document.documentElement.contains(card)) return;
-        g.held = true;
-        g.startPage = state.page;
-        g.cardType = card.hasAttribute('data-card') ? 'home' :
-          card.hasAttribute('data-idx') ? 'app' :
-          card.hasAttribute('data-qc') ? 'qc' :
-          card.hasAttribute('data-widget-card') ? 'widget' : '';
-        g.heldCardId = card.getAttribute('data-card') || '';
-        g.heldIdx = card.hasAttribute('data-idx') ? Number(card.getAttribute('data-idx')) : -1;
-        card.classList.add('card-held');
-        if (mapAlive) setMapLiveVisible(false);
-        drawHeldCard(g, g.lastClientX - g.x, g.lastClientY - g.y);
-        showNotice('카드를 원하는 위치로 끌어 놓으세요.');
-      }, HOLD_MS);
+      if (card.getAttribute('data-qc') === 'wifi') {
+        g.holdTimer = window.setTimeout(function () {
+          g.holdTimer = 0;
+          if (gesture !== g || !document.documentElement.contains(card)) return;
+          g.wifiLongPressed = true;
+          wifiLongBlockUntil = Date.now() + 800;
+          suppressClick = true;
+          closeQuickDrawer(true);
+          if (inVehicle) host('qc-wifi-settings');
+          else showNotice('Wi-Fi 설정 화면은 차량에서 열립니다.');
+        }, HOLD_MS);
+      } else {
+        g.holdTimer = window.setTimeout(function () {
+          g.holdTimer = 0;
+          if (gesture !== g || !document.documentElement.contains(card)) return;
+          g.held = true;
+          g.startPage = state.page;
+          g.cardType = card.hasAttribute('data-card') ? 'home' :
+            card.hasAttribute('data-idx') ? 'app' :
+            card.hasAttribute('data-qc') ? 'qc' :
+            card.hasAttribute('data-widget-card') ? 'widget' : '';
+          g.heldCardId = card.getAttribute('data-card') || '';
+          g.heldIdx = card.hasAttribute('data-idx') ? Number(card.getAttribute('data-idx')) : -1;
+          card.classList.add('card-held');
+          if (mapAlive) setMapLiveVisible(false);
+          drawHeldCard(g, g.lastClientX - g.x, g.lastClientY - g.y);
+          showNotice('카드를 원하는 위치로 끌어 놓으세요.');
+        }, HOLD_MS);
+      }
     }
   }
 
@@ -16864,7 +16899,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function moveGesture(ev) {
     var g = gesture;
     if (!g) return false;
-    if (g.swipeFired) return true;
+    if (g.swipeFired || g.wifiLongPressed) return true;
     var dx = ev.clientX - g.x;
     var dy = ev.clientY - g.y;
     var now = Date.now();
@@ -16968,7 +17003,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     g.holdTimer = 0;
     g.edgeTimer = 0;
     gesture = null;
-    if (g.swipeFired) return true;
+    if (g.swipeFired || g.wifiLongPressed) return true;
     var dx = ev.clientX - g.x;
     var dy = ev.clientY - g.y;
     var absX = Math.abs(dx), absY = Math.abs(dy);

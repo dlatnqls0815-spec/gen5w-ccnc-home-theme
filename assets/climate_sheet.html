@@ -45,7 +45,7 @@ button { font-family: inherit; color: inherit; outline: none; }
 .c { position: absolute; top: 498px; width: 136px; height: 84px; border-radius: 14px; background: #1b1b1b; border: 2px solid rgba(255,255,255,.08); padding: 0; font-size: 28px; white-space: nowrap; }
 .c svg { vertical-align: middle; }
 .c small { font-size: 22px; color: #c3c9cf; margin-left: 4px; vertical-align: middle; }
-.c.on { border-color: #1e8a79; }
+.c.on { border-color: #1e8a79; background: #1b2a27; }
 .c.on:after { content: ""; position: absolute; left: 50%; margin-left: -18px; bottom: 10px; width: 36px; height: 4px; border-radius: 2px; background: #2fbfa8; }
 .nocontrol .c, .nocontrol .arr, .nocontrol .pm { opacity: .35; }
 .nocontrol .c[data-tog="rdefog"] { opacity: 1; }
@@ -207,7 +207,7 @@ button { font-family: inherit; color: inherit; outline: none; }
     var step = c.auto === 1 && c.autoText >= 2 && c.autoText <= 4 ? c.autoText - 1 : 0;
     all('.pa .st i').forEach(function (b, k) { b.className = k < step ? 'on' : ''; });
     // 지금 방향 그림만 보인다(1 정면, 2 정면+발, 3 발, 4 발+앞유리, 5+ 앞유리; 모르면 정면 그림)
-    var cur = c.mode >= 1 && c.mode <= 4 ? c.mode : (c.mode >= 5 ? 5 : 1);
+    var cur = st.defog === 1 ? 5 : (c.mode >= 1 && c.mode <= 4 ? c.mode : (c.mode >= 5 ? 5 : 1));
     all('#mode svg').forEach(function (g) { g.setAttribute('class', +g.getAttribute('data-icon') === cur ? 'cur' : ''); });
     // 내기(차 안에서 도는 화살표) / 외기(밖에서 들어오는 화살표) — 표준 공조 기호 모양을 직접 그림
     // 공기청정기가 있는 차에서만 공기청정 단추를 보이고, 아래 줄 단추는 보이는 것만 가운데(888) 기준으로 늘어놓는다

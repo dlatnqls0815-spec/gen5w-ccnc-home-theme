@@ -1,5 +1,21 @@
 # K8 Gen5W 홈
 
+## 배포: 0.5.0-test163 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-07)
+- test158~163 반영: 공조 시트 REAR 열선 추가·FRONT 전환 표시 수정(test158·163), 멜론·지니·가사 미리 받기·전체 랙 최적화(test159~161), 좌우·위아래 슬라이드 즉시 반응 및 USB 음악 구간 이동(시크) 수정(test162), 퀵 컨트롤 Wi-Fi 켜기/끄기 및 꾹 눌러 순정 Wi-Fi 설정 진입(test163).
+- `README.md`·`downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip`(sha256 `28748ae9…335fe9f`) 갱신, `main` 병합·푸시, Release `v0.5.0-test163` Latest.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test163.zip`(sha256 `7d6da2dd…d2deadd`, USB 묶음 안 `packages/` 의 그 파일).
+
+## 0.5.0-test163: 퀵 컨트롤 Wi-Fi 켜기/끄기·설정 진입 + 공조 시트 FRONT 전환 표시 수정 (2026-12-07, 미설치)
+- **퀵 컨트롤 Wi-Fi 타일 추가 (`#qc-grid` 3열 하단 여백)**:
+  - `assets/index.html`: 3열 `후석 취침 모드(rearSleep)` 아래 빈 칸(가중치 1)에 `Wi-Fi`(`data-qc="wifi"`, `.qc-tile.slim`) 추가 → 3열 모두 4/4/4 대칭(빈 spacer 0개). 기존 저장된 `qcOrder` 도 `qcDefaults` 병합 로직으로 자동 추가, 편집기(`#qc-settings-btn`)에서도 표시/숨김·순서 변경 가능.
+  - **짧게 탭**: `WifiManager.setWifiEnabled(!cur)` 로 Wi-Fi 켜기/끄기 토글(`StockQuickControl.toggleWifi()`, `WIFI_STATE_CHANGED_ACTION`·`NETWORK_STATE_CHANGED_ACTION` 수신, 전환 중 `is-busy` 표시, 2.5초 안전 재조회). `AndroidManifest.xml` 에 `ACCESS_WIFI_STATE`·`CHANGE_WIFI_STATE` 추가.
+  - **길게 누르기(500ms)**: 카드 재배치 대신 퀵 컨트롤 서랍을 닫고 `HomeActivity.openWifiSettings()` 호출 → 실차 로그 확인된 순정 5W Wi-Fi 설정(`android.net.wifi.PICK_WIFI_NETWORK` / `com.hkmc.wifisettings/.WifiClientSettings`) 우선 진입, 미존재 시 `Settings.ACTION_WIFI_SETTINGS` 폴백. `wifiLongPressed`/`wifiLongBlockUntil` 로 손 뗄 때 토글 오클릭 차단.
+- **공조 시트 FRONT 성에 제거 전환 표시 수정**:
+  - 원인: ① `StockCabin.isDefogMode()` 가 `5·7~10` 만 인정해 `DATCConstants$DatcModeDisp` 의 `6(AUTODEFLOG)`·`11~14(DEF_VENT_ARROW·DEF_FLOOR_ARROW·DEF_VENT_FLOOR_ARROW·DEF_ARROW)` 를 꺼짐으로 판정. ② `liveKnown == false` 이거나 `modeDrive <= 0` 일 때 `defog` 키 자체가 누락. ③ `IDATCListener` 수신 거래 번호(`onDatcStatus=3`, `onTemperatureInformation=1`)가 하드코딩되어 있었음. ④ 물리 공조 패널 VR 경로 등 `C_FRONT_DEFOG` 작동 시 `modeDrive` 가 바뀌지 않는 차종에서는 켜져도 `st.defog` 가 0으로 유지되어 테마 버튼 불이 안 켜지고 2회차 탭에도 "켜기"만 재전송됨.
+  - 수정: `StockCabin.isDefogMode(md)` → `md >= 5 && md <= 14` 로 확장, `IDATCListener$Stub` 거래 번호 동적 조회, `datcInfo(C_BLOWER_MODE)` 폴백 및 `resolveFrontDefog()` 의도 상태 추적(실시간 `modeDrive` 확인 시 실시간 우선, 공조 OFF·일반 풍향/AUTO 전환·물리 모드 변경·15분 경과 시 자동 해제, 1.5초 CAN 반영 유예), `ClimateSheetService.handle()` 전송 직후 즉시 `push()` + 350ms 재조회, `assets/climate_sheet.html` `.c.on` 시인성 배경(`#1b2a27`) 보강 및 `st.defog === 1` 시 `#mode` 풍향 아이콘도 앞유리(5)로 동기화.
+- **검증**: `c30_check` 0곳(7개 에셋), `legacy_clamp` 0곳(6개 HTML), `bar_guard` 36개 화면 기준값과 같음, Playwright 7개 시나리오(4/4/4 배치·구 `qcOrder` 마이그레이션·Chrome 30 `.legacy` 배치·편집기·단일 탭 토글·호스트 상태 동기화·500ms 꾹 눌러 Wi-Fi 설정 진입·공조 시트 FRONT 켜짐/꺼짐 표시 및 토글) 전체 통과(0에러).
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip` sha256 `28748ae9ac66956f5001be4c5e7e95d8b062c6087c9aa6abbf3394a38335fe9f` (`private/nemesis/k8-home-0.5.0-test163.apk`, versionCode 224).
+
 ## 0.5.0-test162: 좌우·위아래 슬라이드 즉시 반응 및 부드러움 개선 + USB 음악 구역 건너뛰기(시크) 수정 (2026-12-06, 미설치)
 - **USB 음악 구역 건너뛰기(시크) 수정**:
   - 원인(순정 `HKMC_USBMusic` smali `a/a/e.smali`·`service/v.smali`·`player/FilePlayerManager.smali`·`ui/a.1.smali` 확인): 기존 `UsbMusicClient.TX_SEEK_TO = 26`(`ae(I)V`)은 `MusicService.aa(I)V`(`resumePlay`)여서 재생 중엔 무동작이었고, 250ms 뒤 폴링(`tx=100`)이 원래 위치를 덮어써 시각적으로만 갔다가 되돌아왔다.
@@ -17,6 +33,9 @@
 - 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test162-USB.zip` sha256 `e769a7df95d12eb2e70a1f593b5ad8436c73f899c459e5de56a6bf460d336017` (`private/nemesis/k8-home-0.5.0-test162.apk`, versionCode 223).
 
 ## 0.5.0-test161: 가사 USB — PC 에서 내 재생목록 가사를 받아 USB 로 차에 넣기 (2026-12-06, 미설치, Claude)
+- **Windows 1.1.2 멜론 수집 수정 (2026-12-07)**: 실제 공개 마이뮤직에서 `goPlaylistDetail('0','Y','N','번호')`와 클래스 없는 좋아요 곡 재생 링크를 확인했다. `goMyPlaylistDetail(번호)`도 처리하고 재생목록 목록의 다음 쪽과 상세 AJAX 곡 표를 기다린다. 곡 가수는 아티스트 링크로 골라 앨범명을 빼고, 로그인은 전용 Edge에서 마이뮤직 페이지가 열리는지 확인한다. 로그인·목록·상세·쪽 넘김 실패 단계는 화면에 표시한다. 공개 플레이리스트·좋아요 화면과 모의 계정으로 확인했고, 사용자의 멜론 계정은 확인 전이다.
+- **Windows 배포 ZIP 1.1.1**: `../../deliverables/검수전/가사USB만들기-1.1.1.zip` (SHA-256 `74500521ad27aef4e8e392cc4813960a6dde47ca56db1ccafe2010979b239e8c`). 유튜브 뮤직 보관함의 노래(`FEmusic_liked_videos`)를 읽는다. 자동 선택은 채널별 보관함·좋아요·재생목록의 중복 제외 곡 수로 고르고, 사용자가 지정한 채널을 우선한다. 다음 페이지의 일시 실패는 두 번 재시도하고, 끝내 실패하면 결과에 경고를 표시한다.
+  - 배포본으로 페이지 넘김 두 형식, 브랜드 채널 자동·수동 선택, 일시·지속 오류와 Edge 화면의 가상 USB 저장을 확인했다. 상대방 실계정에서의 수집은 확인 전이다.
 - **Windows 배포 ZIP 1.1.0**: 저장소 기준 `../../deliverables/검수전/가사USB만들기-1.1.0.zip` (36,434,951바이트, SHA-256 `a4c03b0dc0121fcfd8c0931d632a5dae02b1bdf9f261d5e3ab4a55fb2d5457ce`). `python tools/build_lyrics_usb_dist.py`로 빌드한다. 설치·제거 CMD, 사용법, x64 Node와 Playwright를 포함한다.
   - 새 사용자 데이터 폴더에서 설치·재설치, 번들 런타임의 Edge 실행, 시험 가사로 USB 파일·색인·가져오기 표식 생성, 프로그램만 제거와 데이터 포함 제거를 확인했다.
 - 요청: 유튜브 뮤직·멜론·지니에서 "내가 쓰는" 재생목록 가사를 미리 긁어 USB 로 옮기기. 로그인 필요(비공개 목록), 한 번 누르면 끝나게.

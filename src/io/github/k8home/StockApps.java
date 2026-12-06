@@ -32,6 +32,9 @@ final class StockApps {
     static final ComponentName BUTTONS = component("com.android.buttonsettings/.ButtonSettings");
     static final ComponentName BLUETOOTH_SETTINGS =
         component("com.android.btsettings/com.android.settings2.bluetooth.BluetoothSettings");
+    static final ComponentName WIFI_SETTINGS =
+        component("com.hkmc.wifisettings/.WifiClientSettings");
+    static final String WIFI_PICK_ACTION = "android.net.wifi.PICK_WIFI_NETWORK";
     static final ComponentName BT_MESSAGE_SETTINGS =
         component("com.android.btsettings/com.android.settings2.bluetooth.MessageSettings");
     static final ComponentName BT_PREDEFINE_MSG =

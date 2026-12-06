@@ -185,8 +185,13 @@ public final class ClimateSheetService extends Service {
 
     private void handle(final String action, final int value) {
         if ("close".equals(action)) { close(); return; }
-        worker.post(new Runnable() { @Override public void run() { send(action, value); } });
-        handler.postDelayed(new Runnable() { @Override public void run() { push(); } }, 250);
+        worker.post(new Runnable() {
+            @Override public void run() {
+                send(action, value);
+                handler.post(new Runnable() { @Override public void run() { push(); } });
+            }
+        });
+        handler.postDelayed(new Runnable() { @Override public void run() { push(); } }, 350);
     }
 
     /** 작업 스레드에서만 부른다. */
