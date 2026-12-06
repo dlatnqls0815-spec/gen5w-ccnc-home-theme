@@ -145,8 +145,9 @@ final class StockPlaylist {
     private String loadStreamingPlaylist(String source, int userType, String currentTitle) {
         MediaKeys.PlaylistReply reply = MediaKeys.queryStreamingPlaylist(source, userType, currentTitle);
         if ("ok".equals(reply.status) && !reply.json.isEmpty()) {
-            Log.i(TAG, source + " helper-db count=" + countItems(reply.json));
-            return reply.json;
+            String enriched = enrichStreamingPlaylist(source, reply.json);
+            Log.i(TAG, source + " helper-db count=" + countItems(enriched));
+            return enriched;
         }
         String status = "empty".equals(reply.status) ? "empty"
             : ("rejected".equals(reply.status) || reply.status.isEmpty()) ? "helper_old"
@@ -154,6 +155,51 @@ final class StockPlaylist {
             : "empty";
         Log.i(TAG, source + " helper-db status=" + reply.status + " -> " + status);
         return buildStatusJson(source, status, "helper-db");
+    }
+
+    /**
+     * 도우미가 DB(img_duration)에서 읽어 온 공식 CDN 앨범아트 URL을:
+     * 1) UsbMusicClient(k8streamart/) 썸네일 경로("art")로 등록해 목록 행마다 앨범아트를 표시하고,
+     * 2) StreamingCoverArt 시드 캐시로 등록해 우측 대형 표지도 로그 지연 없이 즉시 표시한다.
+     */
+    private String enrichStreamingPlaylist(String source, String rawJson) {
+        try {
+            JSONObject root = new JSONObject(rawJson);
+            UsbMusicClient client = UsbMusicClient.get(appContext);
+            Map<String, String> seeds = new HashMap<String, String>();
+            int artCount = attachStreamThumbs(client, source, root.optJSONArray("items"), seeds);
+            artCount += attachStreamThumbs(client, source, root.optJSONArray("radioItems"), seeds);
+            if (!seeds.isEmpty()) StreamingCoverArt.seedPlaylistUrls(seeds);
+            if (artCount > 0) Log.i(TAG, source + " thumbs registered=" + artCount);
+            return root.toString();
+        } catch (Exception e) {
+            return rawJson;
+        }
+    }
+
+    private static int attachStreamThumbs(UsbMusicClient client, String source, JSONArray arr, Map<String, String> seeds) {
+        if (arr == null || arr.length() == 0) return 0;
+        int count = 0;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String img = o.optString("img", "");
+            if (img.isEmpty()) continue;
+            String thumb = client.registerStreamThumbUrl(img);
+            if (!thumb.isEmpty()) {
+                try {
+                    o.put("art", thumb);
+                    o.remove("img");
+                    count++;
+                } catch (JSONException ignored) { }
+            }
+            String title = o.optString("t", "").trim();
+            String artist = o.optString("a", "").trim();
+            if (!title.isEmpty()) {
+                seeds.put(source + "\n" + title + "\n" + artist, img);
+            }
+        }
+        return count;
     }
 
     private static final class UsbBinderSong {

@@ -63,6 +63,11 @@ final class StreamingCoverArt {
         new LinkedHashMap<String, String>(8, 0.75f, true);
     /** trackKey -> saved dataUri hash. Guarded by IO lock. */
     private static final Map<String, Integer> savedHash = new HashMap<String, Integer>();
+    /** StreamingMusic.db img_duration 시드 URL 캐시("source\ntitle\nartist" -> url). */
+    private static final Object SEED_LOCK = new Object();
+    private static final LinkedHashMap<String, String> seededUrls =
+        new LinkedHashMap<String, String>(320, 0.75f, true);
+    private static final int SEED_MAX = 320;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Handler worker;
@@ -168,10 +173,58 @@ final class StreamingCoverArt {
         startPoll(request, nextTrack, earliest, skipVersion);
     }
 
+    static void seedPlaylistUrls(Map<String, String> entries) {
+        if (entries == null || entries.isEmpty()) return;
+        synchronized (SEED_LOCK) {
+            for (Map.Entry<String, String> e : entries.entrySet()) {
+                String k = e.getKey();
+                String v = e.getValue();
+                if (k == null || k.isEmpty() || v == null || v.isEmpty()) continue;
+                seededUrls.put(k, v);
+            }
+            Iterator<Map.Entry<String, String>> it = seededUrls.entrySet().iterator();
+            while (seededUrls.size() > SEED_MAX && it.hasNext()) {
+                it.next();
+                it.remove();
+            }
+        }
+    }
+
+    /** 재생 목록 DB 에서 새로 채워진 img_duration URL 이 있으면 즉시 표지를 다시 가져온다(메인 스레드). */
+    void retrySeeded() {
+        if (track.isEmpty() || !shownImage.isEmpty()) return;
+        if (lookupSeededUrl(track).isEmpty()) return;
+        final int request = ++generation;
+        worker.removeCallbacksAndMessages(null);
+        main.removeCallbacks(stopSearching);
+        setSearching(true);
+        main.postDelayed(stopSearching, SEARCHING_MS);
+        long now = System.currentTimeMillis();
+        startPoll(request, track, Math.max(0L, now - INITIAL_WINDOW_MS), "");
+    }
+
+    static String lookupSeededUrl(String trackKey) {
+        if (trackKey == null || trackKey.isEmpty()) return "";
+        synchronized (SEED_LOCK) {
+            String direct = seededUrls.get(trackKey);
+            if (direct != null && !direct.isEmpty()) return direct;
+            // 아티스트가 비어 있거나 표기가 약간 다를 때 source + title 로 2차 조회
+            String src = source(trackKey);
+            String t = title(trackKey).trim();
+            if (src.isEmpty() || t.isEmpty()) return "";
+            String prefix = src + "\n" + t + "\n";
+            for (Map.Entry<String, String> e : seededUrls.entrySet()) {
+                if (e.getKey().startsWith(prefix)) return e.getValue();
+            }
+            return "";
+        }
+    }
+
     private void startPoll(final int request, final String nextTrack, final long earliest, final String initialSkip) {
         final long startedAt = SystemClock.elapsedRealtime();
         worker.post(new Runnable() {
             private boolean triedSaved;
+            private boolean triedSeeded;
             private boolean clearedSameSkip;
             private String skipVersion = initialSkip == null ? "" : initialSkip;
             private String failedUrlVersion = "";
@@ -196,6 +249,35 @@ final class StreamingCoverArt {
                             }
                         });
                         return;
+                    }
+                }
+                if (!triedSeeded) {
+                    triedSeeded = true;
+                    String seededUrl = lookupSeededUrl(nextTrack);
+                    if (!seededUrl.isEmpty()) {
+                        final String seedVer = "seed:" + Integer.toHexString(seededUrl.hashCode());
+                        String seedImg = peekEncoded(seedVer);
+                        if (seedImg.isEmpty()) {
+                            byte[] downloaded = fetchStreamImage(seededUrl);
+                            if (generation != request) return;
+                            if (downloaded != null && downloaded.length > 0) {
+                                seedImg = encodeShared(seedVer, downloaded);
+                            }
+                        }
+                        if (!seedImg.isEmpty()) {
+                            final String showImage = seedImg;
+                            final long took = SystemClock.elapsedRealtime() - startedAt;
+                            main.post(new Runnable() {
+                                @Override public void run() {
+                                    if (generation != request) return;
+                                    Log.i(TAG, "stream cover " + seedVer + " after " + took + "ms");
+                                    remember(nextTrack, seedVer, showImage);
+                                    show(seedVer, showImage);
+                                    save(nextTrack, showImage);
+                                }
+                            });
+                            return;
+                        }
                     }
                 }
                 final long elapsed = SystemClock.elapsedRealtime() - startedAt;
@@ -366,7 +448,7 @@ final class StreamingCoverArt {
     }
 
     /** Downloads the exact official album-art URL reported by stock HKMC_MusicStreaming (TLS 1.2 enabled for KitKat). */
-    private static byte[] fetchStreamImage(String rawUrl) {
+    static byte[] fetchStreamImage(String rawUrl) {
         String current = rawUrl;
         for (int hops = 0; hops <= FETCH_MAX_REDIRECTS; hops++) {
             HttpURLConnection conn = null;

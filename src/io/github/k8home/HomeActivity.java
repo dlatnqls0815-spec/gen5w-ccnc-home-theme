@@ -218,6 +218,9 @@ public class HomeActivity extends Activity {
     private StockPhoneBook phoneBook;
     private StockLyrics lyrics;
     private StockPlaylist playlist;
+    private final java.util.concurrent.atomic.AtomicInteger streamJumpSeq =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private volatile boolean streamJumpActive;
     private volatile String visibleLyricsKey = "";
     private final MediaWork mediaWork = new MediaWork();
     private StockClimate climate;
@@ -1600,6 +1603,10 @@ public class HomeActivity extends Activity {
                             runOnUiThread(new Runnable() {
                                 @Override public void run() {
                                     if (!pageReady || isFinishing() || isDestroyed()) return;
+                                    if (StockMedia.isStreaming(src) && src.equals(media.source)
+                                            && coverArt != null && coverImage.isEmpty()) {
+                                        coverArt.retryStreamCoverIfMissing(media);
+                                    }
                                     web.evaluateJavascript("window.K8Home && window.K8Home.playlistChanged && window.K8Home.playlistChanged("
                                         + javascriptString(src) + "," + javascriptString(json) + ")", null);
                                 }
@@ -1662,6 +1669,57 @@ public class HomeActivity extends Activity {
                     });
                 }
             });
+        }
+
+        /** 멜론·지니 재생 목록의 특정 곡(0-based)으로 TUNE 키 폐루프 고속 점프(15곡 이상 무제한). */
+        @JavascriptInterface public void selectStreamTrack(final String source, final int targetIdx,
+                final int curIdx, final int listSize) {
+            if ((!"melon".equals(source) && !"genie".equals(source)) || targetIdx < 0) return;
+            final int gen = streamJumpSeq.incrementAndGet();
+            streamJumpActive = true;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    final Runnable start = new Runnable() {
+                        @Override public void run() {
+                            if (gen != streamJumpSeq.get() || isFinishing() || isDestroyed()) return;
+                            new Thread(new Runnable() {
+                                @Override public void run() {
+                                    final String status = MediaKeys.jumpStreamingTrack(
+                                        HomeActivity.this, source, targetIdx, curIdx, listSize);
+                                    if (gen == streamJumpSeq.get()) streamJumpActive = false;
+                                    if (gen != streamJumpSeq.get()) return;
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            if (gen != streamJumpSeq.get() || !pageReady || isFinishing() || isDestroyed()) return;
+                                            if (status != null && status.startsWith("ok")) {
+                                                uiHandler.removeCallbacks(requestStreamWidget);
+                                                uiHandler.postDelayed(requestStreamWidget, 250);
+                                                uiHandler.postDelayed(requestStreamWidget, 900);
+                                            }
+                                            web.evaluateJavascript(
+                                                "window.K8Home && window.K8Home.streamJumpResult && window.K8Home.streamJumpResult("
+                                                    + javascriptString(source) + ","
+                                                    + javascriptString(status) + "," + targetIdx + ")", null);
+                                        }
+                                    });
+                                }
+                            }, "k8-streamjump").start();
+                        }
+                    };
+                    if (source.equals(media.source)) {
+                        start.run();
+                    } else {
+                        changeMediaSourceInternal(source, false, false);
+                        uiHandler.postDelayed(start, 400);
+                    }
+                }
+            });
+        }
+
+        /** 진행 중인 멜론·지니 TUNE 점프를 취소한다. */
+        @JavascriptInterface public void cancelStreamJump() {
+            cancelInFlightStreamJump();
         }
 
         /** USB 음악 재생 목록의 특정 곡을 순정 원격 서비스(USBMUSIC_REMOTE_SERVICE)로 즉시 재생한다. */
@@ -2725,7 +2783,22 @@ public class HomeActivity extends Activity {
         }
     }
 
+    private void cancelInFlightStreamJump() {
+        boolean wasActive = streamJumpActive;
+        streamJumpSeq.incrementAndGet();
+        streamJumpActive = false;
+        if (!wasActive) return;
+        new Thread(new Runnable() {
+            @Override public void run() { MediaKeys.cancelStreamingJump(); }
+        }, "k8-streamjump-cancel").start();
+    }
+
     private void changeMediaSource(final String source, final boolean fallback) {
+        changeMediaSourceInternal(source, fallback, true);
+    }
+
+    private void changeMediaSourceInternal(final String source, final boolean fallback, boolean cancelJump) {
+        if (cancelJump) cancelInFlightStreamJump();
         uiHandler.removeCallbacks(usbProbeTask);
         if ("usb".equals(source)) {
             uiHandler.postDelayed(usbProbeTask, 450);
@@ -2765,6 +2838,7 @@ public class HomeActivity extends Activity {
     };
 
     private void sendMediaKey(int key) {
+        cancelInFlightStreamJump();
         transport.play(media.source, key);
         if (StockMedia.isStreaming(media.source)) {
             // 멜론·지니: 누른 상태를 바로 Java 쪽에도 반영(다음 시간 방송이 옛 상태로 되돌리지 않게)하고,

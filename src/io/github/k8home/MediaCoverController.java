@@ -146,6 +146,14 @@ final class MediaCoverController {
         usbCover.probeNow();
     }
 
+    /** 멜론·지니 재생 목록 DB 에서 표지 URL 이 새로 채워졌을 때 현재 곡 표지가 비어 있으면 즉시 재시도한다. */
+    void retryStreamCoverIfMissing(StockMedia media) {
+        if (closed || media == null || !StockMedia.isStreaming(currentSource)) return;
+        if (!shownImage.isEmpty()) return;
+        if (!currentSource.equals(media.source)) return;
+        streamCover.retrySeeded();
+    }
+
     /**
      * USB 바인더/ID3 메타 보강으로 제목·가수·식별자만 갱신됐을 때 호출한다.
      * 기존 update() 를 다시 부르면 sameTitle=false 로 판단해 표지를 지우고(PRIO_NONE) 재조회하며 2~3회 깜빡인다(버그 3).

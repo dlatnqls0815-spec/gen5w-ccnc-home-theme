@@ -9331,9 +9331,20 @@ button.detail-settings-row.switch-row .stock-row-note {
      재생 상세(⌄ 접기, 곡·아티스트·앨범, 큰 조작, 진행선, 오른쪽 큰 앨범아트) 두 가지. 목록은 순정이 넘겨주는
      지금 곡 한 줄만 있다(휴대폰 재생 목록을 받을 길은 아직 없음). */
   var musicArtFor = '', musicArtUrl = '';
+  function currentStreamPlaylistArt() {
+    var src = state.mediaSource;
+    if (src !== 'melon' && src !== 'genie') return '';
+    var entry = getPlaylistEntry(src);
+    var idx = playlistCurrentIndex(src);
+    return (entry && idx >= 0 && entry.items[idx] && entry.items[idx].art) ? entry.items[idx].art : '';
+  }
   function musicArt(idSuffix) {
     if (coverLoadingActive()) return '<span class="k8-shimmer k8-inline"></span>';
-    if (!mediaCover) return ccRadioArt(idSuffix);
+    if (!mediaCover) {
+      var fallbackArt = currentStreamPlaylistArt();
+      if (fallbackArt) return '<img src="' + escapeText(fallbackArt) + '" alt="">';
+      return ccRadioArt(idSuffix);
+    }
     if (mediaCover.src !== musicArtFor) {   // 곡마다 바뀌므로 이전 앨범아트 주소는 지운다
       if (musicArtUrl.indexOf('blob:') === 0) { URL.revokeObjectURL(musicArtUrl); delete blobUrls[musicArtFor]; }
       musicArtFor = mediaCover.src;
@@ -9702,13 +9713,14 @@ button.detail-settings-row.switch-row .stock-row-note {
     document.getElementById('cc-sheet').className = 'cc-sheet';
   }
 
-  /* 0.5.0-test108: 멜론·지니·USB 순정형 왼쪽 재생 목록(USB는 바인더 즉시 점프, 폴백·스트리밍은 이전/다음 트랙 이동). */
+  /* 0.5.0-test158: 멜론·지니는 TUNE 키 폐루프 고속 점프(15곡 이상 무제한), USB는 바인더 즉시 점프, 구형 도우미는 폐루프 이전/다음 폴백. */
   var MAX_PL_STEPS = 12;
   var PL_STEP_INTERVAL_MS = 480;
+  var PL_CLOSED_LOOP_TIMEOUT_MS = 1200;
   var musicPlaylists = {
-    melon: { status: 'idle', items: [], curHint: -1, fetchedAt: 0, pt: '', lk: '' },
-    genie: { status: 'idle', items: [], curHint: -1, fetchedAt: 0, pt: '', lk: '' },
-    usb: { status: 'idle', items: [], curHint: -1, fetchedAt: 0, pt: '', lk: '' }
+    melon: { status: 'idle', items: [], total: 0, curHint: -1, fetchedAt: 0, pt: '', lk: '' },
+    genie: { status: 'idle', items: [], total: 0, curHint: -1, fetchedAt: 0, pt: '', lk: '' },
+    usb: { status: 'idle', items: [], total: 0, curHint: -1, fetchedAt: 0, pt: '', lk: '' }
   };
   var MOCK_PLAYLISTS = {
     melon: [
@@ -9817,6 +9829,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var entry = musicPlaylists[src];
     var items = Array.isArray(data.items) ? data.items : [];
     entry.items = items;
+    entry.total = (typeof data.total === 'number' && data.total > 0) ? data.total : items.length;
     entry.curHint = typeof data.cur === 'number' ? data.cur : -1;
     entry.pt = typeof data.pt === 'string' ? data.pt : '';
     entry.lk = typeof data.lk === 'string' ? data.lk : '';
@@ -9838,10 +9851,24 @@ button.detail-settings-row.switch-row .stock-row-note {
       tr.album = entry.items[idx].al;
     }
   }
-  function cancelPlaylistStep() {
+  function cancelPlaylistStep(skipNative) {
     if (!plStep) return;
+    var wasStreamJump = plStep.action === 'stream-jump';
     if (plStep.timer) window.clearTimeout(plStep.timer);
     plStep = null;
+    if (wasStreamJump && !skipNative && window.K8Host && window.K8Host.cancelStreamJump) {
+      window.K8Host.cancelStreamJump();
+    }
+  }
+  function parseTrackCurSec(tr) {
+    if (!tr) return 0;
+    if (tr.cur && tr.cur.indexOf(':') > 0) {
+      var parts = tr.cur.split(':');
+      var m = parseInt(parts[0], 10);
+      var s = parseInt(parts[1], 10);
+      if (!isNaN(m) && !isNaN(s)) return m * 60 + s;
+    }
+    return tr.pct > 2 ? 10 : 0;
   }
   function checkPlaylistStepArrival() {
     if (!plStep) return;
@@ -9854,8 +9881,17 @@ button.detail-settings-row.switch-row .stock-row-note {
     var matched = cur === plStep.targetIdx ||
       (plStep.targetTitle && normTrackStr(tr.title) === normTrackStr(plStep.targetTitle));
     if (matched) {
-      cancelPlaylistStep();
+      cancelPlaylistStep(true);
       if (state.page === 'music') renderCcncScreen();
+      return;
+    }
+    if (plStep.closedLoop && plStep.remaining > 0) {
+      var trackSig = normTrackStr(tr.title) + '|' + normTrackStr(tr.artist);
+      if (trackSig && trackSig !== plStep.lastSig) {
+        plStep.lastSig = trackSig;
+        if (plStep.timer) window.clearTimeout(plStep.timer);
+        plStep.timer = window.setTimeout(runNextPlaylistStep, 120);
+      }
     }
   }
   function formatMsShort(ms) {
@@ -9874,13 +9910,76 @@ button.detail-settings-row.switch-row .stock-row-note {
     host(plStep.action);
     beginTrackSwitchShimmer();
     if (plStep.remaining > 0) {
-      plStep.timer = window.setTimeout(runNextPlaylistStep, PL_STEP_INTERVAL_MS);
+      plStep.timer = window.setTimeout(runNextPlaylistStep,
+        plStep.closedLoop ? PL_CLOSED_LOOP_TIMEOUT_MS : PL_STEP_INTERVAL_MS);
     } else {
       plStep.timer = window.setTimeout(function () {
         cancelPlaylistStep();
         if (state.page === 'music') renderCcncScreen();
       }, 2400);
     }
+  }
+  function startFallbackPlaylistStep(src, targetIdx) {
+    var entry = getPlaylistEntry(src);
+    if (!entry || targetIdx < 0 || targetIdx >= entry.items.length) return;
+    var item = entry.items[targetIdx];
+    var cur = playlistCurrentIndex(src);
+    if (cur < 0) {
+      showNotice('현재 곡 위치를 확인 중입니다. 순정 앱에서 바로 선택할 수 있습니다.');
+      ensureMusicPlaylist(src, true);
+      return;
+    }
+    var diff = targetIdx - cur;
+    if (diff === 0) return;
+    if (Math.abs(diff) > MAX_PL_STEPS) {
+      showNotice(MAX_PL_STEPS + '곡 이상 떨어진 곡은 ' + musicDeviceLabel() + ' 앱에서 바로 선택해 주세요.');
+      return;
+    }
+    var steps = Math.abs(diff);
+    var tr = state.tracks[state.trackIndex] || {};
+    if (diff < 0 && (src === 'melon' || src === 'genie') && parseTrackCurSec(tr) >= 3) {
+      steps += 1;   // 멜론·지니는 3초 이상 재생 중 첫 이전 키가 0:00 재시작
+    }
+    plStep = {
+      source: src,
+      targetIdx: targetIdx,
+      targetTitle: item.t || '',
+      remaining: steps,
+      action: diff > 0 ? 'media-next' : 'media-prev',
+      closedLoop: true,
+      lastSig: normTrackStr(tr.title) + '|' + normTrackStr(tr.artist),
+      timer: 0
+    };
+    renderCcncScreen();
+    runNextPlaylistStep();
+  }
+  function handleStreamJumpResult(src, status, targetQ) {
+    if (!plStep || plStep.action !== 'stream-jump' || plStep.source !== src) return;
+    var st = String(status || '');
+    var targetIdx = plStep.targetIdx;
+    if (st === 'cancelled') return;
+    if (st === 'ok' || st.indexOf('ok ') === 0) {
+      if (plStep.timer) window.clearTimeout(plStep.timer);
+      plStep.timer = window.setTimeout(function () {
+        cancelPlaylistStep(true);
+        if (state.page === 'music') renderCcncScreen();
+      }, 2500);
+      return;
+    }
+    cancelPlaylistStep(true);
+    if (st === 'unsupported') {
+      startFallbackPlaylistStep(src, targetIdx);
+      return;
+    }
+    if (st === 'range') {
+      ensureMusicPlaylist(src, true);
+      showNotice('재생 목록이 바뀌었습니다. 목록을 새로 불러옵니다.');
+    } else if (st === 'stalled' || st === 'timeout') {
+      showNotice('곡 이동이 지연되었습니다. 다시 선택하거나 ' + musicDeviceLabel() + ' 앱을 이용해 주세요.');
+    } else {
+      showNotice('곡을 바로 선택하지 못했습니다. ' + musicDeviceLabel() + ' 앱에서 선택해 주세요.');
+    }
+    if (state.page === 'music') renderCcncScreen();
   }
   function selectPlaylistTrack(src, targetIdx) {
     var entry = getPlaylistEntry(src);
@@ -9929,26 +10028,32 @@ button.detail-settings-row.switch-row .stock-row-note {
       }, 2400);
       return;
     }
-    if (cur < 0) {
-      showNotice('현재 곡 위치를 확인 중입니다. 순정 앱에서 바로 선택할 수 있습니다.');
-      ensureMusicPlaylist(src, true);
+    if ((src === 'melon' || src === 'genie') && window.K8Host && window.K8Host.selectStreamTrack) {
+      var targetQ = (item && typeof item.q === 'number') ? item.q : targetIdx;
+      var curItem = (cur >= 0 && entry.items[cur]) ? entry.items[cur] : null;
+      var curQ = (curItem && typeof curItem.q === 'number') ? curItem.q : cur;
+      var totalCnt = entry.total > 0 ? entry.total : entry.items.length;
+      plStep = {
+        source: src,
+        targetIdx: targetIdx,
+        targetQ: targetQ,
+        targetTitle: item.t || '',
+        remaining: 0,
+        action: 'stream-jump',
+        timer: 0
+      };
+      window.K8Host.selectStreamTrack(src, targetQ, curQ, totalCnt);
+      beginTrackSwitchShimmer();
+      renderCcncScreen();
+      plStep.timer = window.setTimeout(function () {
+        if (plStep && plStep.action === 'stream-jump') {
+          cancelPlaylistStep();
+          if (state.page === 'music') renderCcncScreen();
+        }
+      }, 11500);
       return;
     }
-    var diff = targetIdx - cur;
-    if (Math.abs(diff) > MAX_PL_STEPS) {
-      showNotice(MAX_PL_STEPS + '곡 이상 떨어진 곡은 ' + musicDeviceLabel() + ' 앱에서 바로 선택해 주세요.');
-      return;
-    }
-    plStep = {
-      source: src,
-      targetIdx: targetIdx,
-      targetTitle: item.t || '',
-      remaining: Math.abs(diff),
-      action: diff > 0 ? 'media-next' : 'media-prev',
-      timer: 0
-    };
-    renderCcncScreen();
-    runNextPlaylistStep();
+    startFallbackPlaylistStep(src, targetIdx);
   }
   function renderLeftPlaylist(src, dev) {
     var entry = getPlaylistEntry(src);
@@ -10242,7 +10347,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       var groups = [], seen = {};
       all.forEach(function (it) {
         var g = it[field] || (cat === 'ALBUM' ? '알 수 없는 앨범' : '알 수 없는 아티스트');
-        if (!seen[g]) { seen[g] = { g: true, t: g, k: g, cnt: 0 }; groups.push(seen[g]); }
+        if (!seen[g]) { seen[g] = { g: true, t: g, k: g, cnt: 0, art: it.art || '' }; groups.push(seen[g]); }
+        else if (!seen[g].art && it.art) { seen[g].art = it.art; }
         seen[g].cnt++;
       });
       return { status: groups.length ? 'ok' : entry.status, items: groups, cur: -1, total: groups.length };
@@ -10363,7 +10469,15 @@ button.detail-settings-row.switch-row .stock-row-note {
     for (var i = first; i <= last; i++) {
       var img = rows[i].querySelector('img[data-art]');
       if (!img || img.getAttribute('src')) continue;
-      img.onerror = function () { this.style.display = 'none'; };
+      img.onload = function () { this.style.display = ''; };
+      img.onerror = function () {
+        this.style.display = 'none';
+        var tries = parseInt(this.getAttribute('data-err') || '0', 10);
+        if (tries < 2) {
+          this.setAttribute('data-err', String(tries + 1));
+          this.removeAttribute('src');
+        }
+      };
       img.src = img.getAttribute('data-art');
     }
   }
@@ -14246,6 +14360,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     },
     lyricsChanged: function (key, json) { setLyrics(key, json); },
     playlistChanged: function (source, json) { setMusicPlaylist(source, json); },
+    streamJumpResult: function (source, status, targetQ) { handleStreamJumpResult(source, status, targetQ); },
     savedPlacesChanged: function (homeSaved, homeName, workSaved, workName) {
       var map = {
         home: { saved: homeSaved === true, name: homeName || '', label: '우리 집' },

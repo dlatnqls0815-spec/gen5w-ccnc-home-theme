@@ -238,7 +238,16 @@ public final class NavBarService extends Service {
         @Override public void routeChanged(boolean guidanceStarted) {
             if (sessionEnded) return;
             if (guidanceStarted && navigationInFront()) {
+                // test159: 집/사무실 바로가기(ACTION_ROUTE_SEARCH) 등 직행 길안내 시작 시 searchSuspended=false 여도
+                // 탐색 도중 남은 하위 화면 판정을 지우고 즉시 지도 상태를 재확인해 하단바를 붙인다.
+                viewFalseStreak = 0;
+                cachedMapView = null;
+                mapViewRevision++;
+                if (isNaviSubScreen(naviScreen)) naviScreen = -1;
+                exslSubScreen = false;
+                exslSubStreak = 0;
                 resumeOverlay();
+                triggerNaviStateCheck(150);
                 pollIn(260);   // 길안내 시작: 다음 폴링(최대 0.4초)을 기다리지 않는다
             }
             StockRoute.Snapshot data = route.snapshot();

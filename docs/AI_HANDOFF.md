@@ -1,5 +1,12 @@
 # K8 Gen5W 홈
 
+## 가사 미리 받기 — 브랜치 `claude/lyrics-prefetch`(worktree `../k8-theme-lyrics`, 커밋 9f10e84), 아직 main 작업 줄에 안 합침 (2026-12-06 18:55, Claude)
+- 요청: 한 번 나온 가사는 데이터 없이도(무선 AA 중엔 차 Wi‑Fi 가 AP 라 인터넷 없음) 다시 나오게 + "추천형식"(내가 들을 곡만, 10만 곡 묶음 배포는 저작권·용량 문제로 안 함) + 테마마다 맞는 단추.
+- 같은 시각 Gemini("멜론 수정", test159)가 이 폴더에서 `HomeActivity`·`UsbMusicClient`·`StockPlaylist` 등을 고치는 중이라 **별도 worktree** 에서 9b5656c(test158) 기준으로 작업. 이 폴더의 `StockLyrics.java` 변경(18:25)은 브랜치에 같은 내용이 있음 — 합칠 때 하나만.
+- 내용: `StockLyrics` 저장 위치 `/sdcard/K8Home/lyrics`(업데이트에도 남음)·"없음" 7일 뒤 재시도·4000개 상한·`prefetchSync()`; 새 `LyricsPrefetch`(곡 바뀔 때 들은 곡 기록 `/sdcard/K8Home/lyrics-history.json` + Wi‑Fi 면 그 곡 저장, 단추 = 들은 곡→USB 전체→멜론·지니 목록, 1.2초 간격, 최대 3000곡); `K8Host.lyricsPrefetch(start|stop|status)` → `K8Home.lyricsPrefetchChanged`; 화면: 테마 설정 '가사 지원' 아래 줄 + 음악 화면 가사 탭 '가사 없음' 아래 큰 단추, 테마 5종 색(주간 톤 포함); 무선 AA·카플레이도 가사 찾음.
+- 검증: worktree 빌드·`c30_check` 0곳. 에뮬레이터는 Gemini 가 test159(220)를 깔아 둬서 덮지 않고 **두 번째 AVD `k8-ccnc-2`**(차 글꼴 넣음, 포트 5582)에서 테마 5종 캡처(`%TEMP%/k8lyc-shots/sheet-*.jpg`), 페이지 오류 없음. 실제 받기(네트워크)는 에뮬레이터에 Wi‑Fi 가 없어 차에서 확인 필요.
+- 합치기: Gemini 작업 커밋 뒤 `git merge claude/lyrics-prefetch`(겹칠 수 있는 곳: HomeActivity 의 미디어 수신부·브리지, index.html 가사 부분) → 빌드·설치.
+- 차에서 볼 것: Wi‑Fi(폰 핫스팟) 연결 → 단추 → 진행 숫자, `logcat -s K8LyricsPre K8Lyrics`, `/sdcard/K8Home/lyrics`; 그 뒤 무선 AA 로 같은 곡 → 가사 탭.
 ## 0.5.0-test158: 공조 시트 앞유리(FRONT)·뒷유리(REAR) 성에 제거 — 뒷유리 버튼 추가, 아반떼 N 앞유리 (2026-12-06, test157 위)
 - 요청(사진: 차 버튼 FRONT·REAR): 하단 공조 시트에 뒷유리 버튼이 없고, 앞유리는 아반떼 N 에서 안 됨.
 - 순정 음성앱(HKMC_VoiceHandler, `private/oem/voicehandler/vh.dump.txt` — odex 라 이름이 섞여 있음) 분석: "성에 제거 켜줘"(VRM DEFROSTER_ON, `manager.ad.a` 분기 54) =

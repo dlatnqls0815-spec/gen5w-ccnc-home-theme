@@ -17,13 +17,20 @@ import android.util.LruCache;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 공용 순정 HKMC_USBMusic(USBMUSIC_REMOTE_SERVICE) 클라이언트 & 썸네일 서빙 캐시.
@@ -129,6 +136,9 @@ final class UsbMusicClient {
     private final Map<String, ThumbSpec> thumbSpecs = new HashMap<String, ThumbSpec>();
     private final Set<String> missingThumbs = new HashSet<String>();
     private final Set<String> inFlightThumbs = new HashSet<String>();
+    private final Semaphore streamThumbGate = new Semaphore(3);
+    private final Object streamThumbDiskLock = new Object();
+    private static final int STREAM_THUMB_DISK_MAX = 250;
     private volatile int thumbGen = 1;
 
     private volatile int lastTrackIndex = -1;
@@ -342,6 +352,32 @@ final class UsbMusicClient {
         return STREAM_ART_URL + key + ".jpg?v=" + thumbGen;
     }
 
+    /** 멜론/지니 DB img_duration CDN URL을 WebView 자산 경로로 등록한다(KitKat TLS 1.2 + 디스크/메모리 캐시). */
+    String registerStreamThumbUrl(String remoteUrl) {
+        if (remoteUrl == null) return "";
+        String u = remoteUrl.trim();
+        if (!u.startsWith("https://") && !u.startsWith("http://")) return "";
+        String key = "su_" + shortUrlHash(u);
+        synchronized (thumbMetaLock) {
+            if (!thumbSpecs.containsKey(key)) {
+                thumbSpecs.put(key, new ThumbSpec(-1, -1, u));
+            }
+            missingThumbs.remove(key);
+        }
+        return STREAM_ART_URL + key + ".jpg?v=" + thumbGen;
+    }
+
+    private static String shortUrlHash(String url) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(url.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) sb.append(String.format(Locale.ROOT, "%02x", h[i] & 0xff));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(url.hashCode() & 0x7fffffff);
+        }
+    }
+
     /**
      * WebView shouldInterceptRequest 전용(IO 스레드 호출).
      * LruCache 히트 또는 MediaStore albumart 빠른 경로는 즉시 반환하고, 느린 ID3 MMR 추출은
@@ -384,6 +420,37 @@ final class UsbMusicClient {
         if (spec == null) return null;
 
         if (stream) {
+            if (spec.fullPath.startsWith("https://") || spec.fullPath.startsWith("http://")) {
+                byte[] disk = readStreamThumbDisk(raw);
+                if (disk != null) {
+                    thumbCache.put(raw, disk);
+                    return disk;
+                }
+                boolean acquired = false;
+                try {
+                    acquired = streamThumbGate.tryAcquire(2500L, TimeUnit.MILLISECONDS);
+                    if (!acquired) return null;
+                    byte[] again = thumbCache.get(raw);
+                    if (again != null) return again;
+                    disk = readStreamThumbDisk(raw);
+                    if (disk != null) {
+                        thumbCache.put(raw, disk);
+                        return disk;
+                    }
+                    byte[] downloaded = StreamingCoverArt.fetchStreamImage(spec.fullPath);
+                    byte[] scaled = downloaded != null ? scaleToJpeg(downloaded) : null;
+                    if (scaled != null) {
+                        thumbCache.put(raw, scaled);
+                        writeStreamThumbDisk(raw, scaled);
+                        return scaled;
+                    }
+                    return null;
+                } catch (InterruptedException ignored) {
+                    return null;
+                } finally {
+                    if (acquired) streamThumbGate.release();
+                }
+            }
             byte[] scaled = readAndScaleFile(spec.fullPath);
             if (scaled != null) {
                 thumbCache.put(raw, scaled);
@@ -434,6 +501,74 @@ final class UsbMusicClient {
                 }
             }
         });
+    }
+
+    private File streamThumbDir() {
+        return new File(appContext.getCacheDir(), "stream-thumb");
+    }
+
+    private byte[] readStreamThumbDisk(String key) {
+        synchronized (streamThumbDiskLock) {
+            File f = new File(streamThumbDir(), key + ".jpg");
+            if (!f.isFile() || f.length() < 32 || f.length() > 256 * 1024) return null;
+            FileInputStream in = null;
+            try {
+                byte[] buf = new byte[(int) f.length()];
+                in = new FileInputStream(f);
+                int off = 0;
+                while (off < buf.length) {
+                    int n = in.read(buf, off, buf.length - off);
+                    if (n <= 0) return null;
+                    off += n;
+                }
+                f.setLastModified(System.currentTimeMillis());
+                return buf;
+            } catch (Throwable ignored) {
+                return null;
+            } finally {
+                if (in != null) try { in.close(); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    private void writeStreamThumbDisk(String key, byte[] jpeg) {
+        if (jpeg == null || jpeg.length < 32 || jpeg.length > 256 * 1024) return;
+        synchronized (streamThumbDiskLock) {
+            File dir = streamThumbDir();
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            File target = new File(dir, key + ".jpg");
+            File tmp = new File(dir, key + ".tmp");
+            FileOutputStream out = null;
+            try {
+                out = new FileOutputStream(tmp);
+                out.write(jpeg);
+                out.flush();
+                out.close();
+                out = null;
+                boolean existed = target.exists();
+                if (existed) target.delete();
+                if (!tmp.renameTo(target)) {
+                    tmp.delete();
+                    return;
+                }
+                if (!existed) {
+                    File[] files = dir.listFiles();
+                    if (files != null && files.length > STREAM_THUMB_DISK_MAX) {
+                        Arrays.sort(files, new Comparator<File>() {
+                            @Override public int compare(File a, File b) {
+                                long x = a.lastModified(), y = b.lastModified();
+                                return x < y ? 1 : x > y ? -1 : 0;
+                            }
+                        });
+                        for (int i = STREAM_THUMB_DISK_MAX; i < files.length; i++) files[i].delete();
+                    }
+                }
+            } catch (Throwable ignored) {
+                tmp.delete();
+            } finally {
+                if (out != null) try { out.close(); } catch (Throwable ignored) { }
+            }
+        }
     }
 
     private static byte[] readAndScaleFile(String path) {
