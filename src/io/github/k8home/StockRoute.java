@@ -257,8 +257,24 @@ final class StockRoute {
             if (off != null && on == null) return 1;
             if (on != null && off == null) return 0;
         } catch (RuntimeException ignored) { }
+        int live = peekVideoIlluminate(app);
+        if (live >= 0) return live;
         if (instance != null && instance.night >= 0) return instance.night;
         return app.getSharedPreferences(NIGHT_PREFS, Context.MODE_PRIVATE).getInt("night", -1);
+    }
+
+    /** sticky 가 둘 다 남아 있거나 비어 있을 때 VideoSetupManager 신형 조도 센서에서 실시간 주/야간을 읽는다(0 주간, 1 야간). */
+    private static int peekVideoIlluminate(Context app) {
+        try {
+            Class<?> cls = Class.forName("com.hkmc.setup.VideoSetupManager");
+            Object vm = cls.getConstructor(Context.class).newInstance(app);
+            Object newSensor = cls.getMethod("isNewLightSensorOn").invoke(vm);
+            if (Boolean.TRUE.equals(newSensor)) {
+                Object day = cls.getMethod("getIlluminateStatus").invoke(vm);
+                if (day instanceof Boolean) return ((Boolean) day) ? 0 : 1;
+            }
+        } catch (Throwable ignored) { }
+        return -1;
     }
 
     /** 주야간이 바뀌었으면 기억하고 화면에 알린다. 순정 sticky·내비 방송 중 나중에 온 값이 이긴다(둘은 같은 신호에서 나온다). */

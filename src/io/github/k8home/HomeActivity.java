@@ -225,6 +225,7 @@ public class HomeActivity extends Activity {
     private StockWeather weather;
     private StockVehicle vehicle;
     private StockQuickControl quickControl;
+    private int lastRouteNight = -1;
     private JSONObject vehicleSettings = new JSONObject();
     private boolean readingVehicleSettings;
 
@@ -487,6 +488,14 @@ public class HomeActivity extends Activity {
                     }, 350);
                 }
             }
+            @Override public void mapLightChanged(boolean lighten, boolean mapBright) {
+                if (mapMotion != null) mapMotion.setDarkText(mapBright);
+                if (pageReady) {
+                    web.evaluateJavascript(
+                        "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
+                            + lighten + "," + mapBright + ")", null);
+                }
+            }
         });
         setMapContent(stockMapPreview);
         splitMapPreview = new StockMapPreview(this, new StockMapPreview.Listener() {
@@ -494,6 +503,7 @@ public class HomeActivity extends Activity {
                 splitFrameReady = ready;
                 if (pageReady) web.evaluateJavascript("window.K8Home.splitMapFrameChanged(" + ready + ")", null);
             }
+            @Override public void mapLightChanged(boolean lighten, boolean mapBright) { }
         }, true);
         splitSlot.addView(splitMapPreview, new FrameLayout.LayoutParams(-1, -1));
         splitSlot.setOnTouchListener(new SplitGestures());
@@ -760,6 +770,10 @@ public class HomeActivity extends Activity {
     private void syncRoute() {
         if (!pageReady || route == null) return;
         StockRoute.Snapshot data = route.snapshot();
+        if (data.night >= 0 && data.night != lastRouteNight) {
+            lastRouteNight = data.night;
+            if (stockMapPreview != null) stockMapPreview.scheduleProbe(600L);
+        }
         if (data.active && data.remaining.isEmpty() && data.arrival.isEmpty()) route.refresh();   // 남은 시간 다시 묻기
         web.evaluateJavascript("window.K8Home.routeChanged(" + data.known + "," + data.active + ","
             + javascriptString(data.destination) + "," + javascriptString(data.address) + ","
@@ -1120,6 +1134,11 @@ public class HomeActivity extends Activity {
         lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
         syncProjection();
         syncMapContent();
+        if (stockMapPreview != null) {
+            web.evaluateJavascript(
+                "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
+                    + stockMapPreview.isLighten() + "," + stockMapPreview.isMapBright() + ")", null);
+        }
         syncRoute();
         syncMedia();
         syncCover();
@@ -1736,13 +1755,21 @@ public class HomeActivity extends Activity {
         }
 
         /** 퀵 컨트롤 화면 밝기 슬라이더(1..100 -> 5W VideoSetupManager val * 10). commit=true 일 때만 폴백. */
-        /** test150: 테마 주간 + 내비 야간이면 홈 지도 칸만 밝게(색 보정). 내비·시스템 주야간은 그대로. */
+        /** test150 / test154: 테마 주간(자동·항상 주간 모두)일 때 홈 지도 실제 밝기를 감지해 어두우면 밝게 보정한다. */
         @JavascriptInterface public void setHomeMapLight(final boolean on) {
+            setHomeMapLightMode(on, on);
+        }
+
+        /** test154: Chrome 30 WebView 오버로드 충돌을 피하기 위해 2인자 메서드를 분리한다. */
+        @JavascriptInterface public void setHomeMapLightMode(final boolean wantLight, final boolean hintNaviNight) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     if (isFinishing()) return;
-                    if (stockMapPreview != null) stockMapPreview.setLighten(on);
-                    if (mapMotion != null) mapMotion.setDarkText(on);
+                    if (stockMapPreview != null) {
+                        stockMapPreview.setWantLight(wantLight, hintNaviNight);
+                    } else if (mapMotion != null) {
+                        mapMotion.setDarkText(wantLight && hintNaviNight);
+                    }
                 }
             });
         }

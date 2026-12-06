@@ -222,10 +222,11 @@ strong, b, h1, h2, h3 { font-weight: 500; }
    손잡이(투명)와 같은 가운데 자리, 터치는 그대로 손잡이·화면으로. */
 .top-date {
   position: absolute; left: 50%; top: 50%; z-index: 11; display: none;
-  margin-top: .21vw;
+  margin-top: .22vw;
   -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%);
-  /* test126: 사용자 요청으로 왼쪽 위 제목(.top-title-wrap 1.77vw)과 같은 크기 */
-  font-size: 1.77vw; font-weight: 400; color: #e6e6e6; white-space: nowrap; pointer-events: none;
+  /* test154: 상단 가운데 유지, 왼쪽 제목(.profile-btn/.top-title-wrap 1.77vw·500)과 굵기·톤·세로선을 맞추고 크기는 살짝 차분하게(1.62vw) */
+  font-size: 1.62vw; font-weight: 500; line-height: 1; letter-spacing: -0.01em;
+  color: #f4f8ff; text-shadow: 0 1px 4px rgba(0,0,0,.45); white-space: nowrap; pointer-events: none;
 }
 .shell.show-date .top-date { display: block; }
 /* PC 미리보기 전용: 홈 지도 카드 현재 속도(차에서는 순정 지도 위에 자바 MapMotionView 가 같은 모양으로 그린다).
@@ -1376,9 +1377,10 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .deck.is-sliding { overflow: hidden; }
 .deck > .pager-preview { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; -webkit-backface-visibility: hidden; }
 .map-snap-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; z-index: 1; }
-/* test150: 테마 주간 + 내비 야간 → 홈 지도 스냅숏도 실시간 지도(StockMapPreview.LIGHTEN)와 같은 밝게 보정 */
+/* test150 / test154: 테마 주간일 때 원본 지도가 어두우면 스냅숏도 밝게 보정(.map-lighten), 밝은 지도면 속도 숫자 어둡게(.map-bright) */
 .shell.map-lighten #home-map-snap { -webkit-filter: invert(1) hue-rotate(180deg); filter: invert(1) hue-rotate(180deg); }
-.shell.map-lighten .mmp-speed { color: #15181c; text-shadow: 0 1px 4px rgba(255,255,255,.6); }
+.shell.map-lighten .mmp-speed,
+.shell.map-bright .mmp-speed { color: #15181c; text-shadow: 0 1px 4px rgba(255,255,255,.6); }
 .card-held { outline: 3px solid #a4d5f8; outline-offset: -4px; }
 .card-target { outline: 3px solid #7fa6c2; outline-offset: -4px; }
 .card-drag-copy { position: fixed !important; pointer-events: none; z-index: 50; margin: 0; transition: none;
@@ -3921,6 +3923,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-theme-tone="day"] .clock,
 .shell[data-theme-tone="day"] .top-status,
 .shell[data-theme-tone="day"] .top-tab { color: #1b2432; }
+.shell[data-theme-tone="day"] .profile-btn,
+.shell[data-theme-tone="day"] .top-title-wrap,
+.shell[data-theme-tone="day"] .top-date,
+.shell[data-theme-tone="day"] .clock { text-shadow: none; }
 .shell[data-theme-tone="day"] .top-tab:not([aria-selected="true"]) { color: #546277; }
 .shell[data-theme-tone="day"] .clock small { color: #4c5a70; }
 .shell[data-theme-tone="day"] .top-status .st-cut { stroke: #f4f8fc; }
@@ -5596,19 +5602,30 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     return THEME_LIGHT_LABELS[state.themeLightMode] || '자동';
   }
-  /* test150(사용자 요청): 테마가 주간인데 내비(차 조명)는 야간이면 홈 지도만 밝게. 실시간 지도는 자바가 색 보정,
-     넘김·전환 때 보이는 스냅숏은 같은 CSS 필터(.map-lighten). 테마 "자동"이면 내비와 같은 신호라 보통 켜지지 않는다. */
-  var lastHomeMapLight;
+  /* test150 / test154: 테마가 주간(자동·항상 주간 모두)일 때 차에서는 StockMapPreview 가 순정 지도 실제 픽셀 밝기를
+     자동 감지해 어두운 지도일 때만 밝게 보정하고, 이미 밝은 지도면 그대로 둔다(이중 반전 방지). */
+  var lastHomeMapLightKey;
   function syncHomeMapLight(tone) {
     var dn = shell.getAttribute('data-daynight') || '';
     var naviNight = dn === 'night' || (!dn && inVehicle && qcState.brightDay === false);
-    var on = tone === 'day' && naviNight;
-    setClass(shell, 'map-lighten', on);
-    if (on === lastHomeMapLight) return;
-    lastHomeMapLight = on;
-    if (window.K8Host && window.K8Host.setHomeMapLight) {
-      try { window.K8Host.setHomeMapLight(on); } catch (ignoredMapLight) {}
+    var wantLight = tone === 'day';
+    if (inVehicle && window.K8Host && (window.K8Host.setHomeMapLightMode || window.K8Host.setHomeMapLight)) {
+      var key = (wantLight ? '1' : '0') + ':' + (naviNight ? '1' : '0');
+      if (!wantLight) {
+        setClass(shell, 'map-lighten', false);
+        setClass(shell, 'map-bright', false);
+      }
+      if (key === lastHomeMapLightKey) return;
+      lastHomeMapLightKey = key;
+      try {
+        if (window.K8Host.setHomeMapLightMode) window.K8Host.setHomeMapLightMode(wantLight, naviNight);
+        else window.K8Host.setHomeMapLight(wantLight);
+      } catch (ignoredMapLight) {}
+      return;
     }
+    var on = wantLight && naviNight;
+    setClass(shell, 'map-lighten', on);
+    setClass(shell, 'map-bright', on);
   }
   function syncThemeTone(redraw) {
     var want = hasSeasonTheme() ? resolvedThemeTone() : '';
@@ -6276,7 +6293,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
 
     // 상단 중앙 날짜 옆 샴페인 골드 4각 별빛 (시안 A 시그니처 포인트 — 가늘고 은은하게)
-    drawSparkle4(ctx, w * 0.592, h * 0.056, 18 * scale, 'rgba(248, 229, 184, 0.90)', 0.40);
+    drawSparkle4(ctx, w * 0.592, h * 0.060, 17 * scale, 'rgba(248, 229, 184, 0.90)', 0.40);
 
     // 눈송이 입자 (결정적 분포라 매번 같은 깨끗한 구도)
     var seed = 20261225;
@@ -6579,7 +6596,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.fillRect(0, 0, w, h);
 
     if (theme === 'christmas') {
-      drawSparkle4(ctx, w * 0.592, h * 0.058, 16 * scale, 'rgba(180, 140, 62, 0.85)', 0.25);
+      drawSparkle4(ctx, w * 0.592, h * 0.060, 15 * scale, 'rgba(180, 140, 62, 0.85)', 0.25);
       var flakes = [[0.08, 0.22, 5], [0.22, 0.42, 4], [0.34, 0.18, 6], [0.46, 0.64, 5], [0.76, 0.24, 5], [0.88, 0.48, 4]];
       for (var fi = 0; fi < flakes.length; fi++) {
         drawSnowflake(ctx, w * flakes[fi][0], h * flakes[fi][1], flakes[fi][2] * scale, 'rgba(255, 255, 255, 0.72)', 1.2);
@@ -14048,6 +14065,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       img.src = uri;
       img.hidden = false;
       if (mapLoading === 'loading') renderMapLoading();
+    },
+    homeMapLightChanged: function (lighten, bright) {
+      setClass(shell, 'map-lighten', lighten === true);
+      setClass(shell, 'map-bright', bright === true || lighten === true);
     },
     coverSearching: function (on) {
       on = on === true;

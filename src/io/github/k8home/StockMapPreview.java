@@ -6,15 +6,20 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.SurfaceTexture;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
 import android.view.TextureView;
+
+import java.util.Arrays;
 
 /**
  * Hosts a rendering surface that the stock navigation draws into. Home mode is the Gen5W home map
@@ -45,6 +50,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
 
     interface Listener {
         void frameChanged(boolean ready);
+        void mapLightChanged(boolean lighten, boolean mapBright);
     }
 
     StockMapPreview(Context context, Listener listener) {
@@ -61,9 +67,10 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     }
 
     /**
-     * test150: 테마는 주간인데 순정 내비가 야간 지도를 그릴 때(차 조명이 야간) 홈 지도만 밝게 보이게 한다.
-     * 내비 설정·시스템 주야간은 건드리지 않고 이 칸을 그릴 때 색만 바꾼다: 밝기 반전 + 색상 180° 회전
-     * (= CSS invert(1) hue-rotate(180deg)) → 어두운 바탕·밝은 도로가 밝은 바탕·어두운 도로로, 경로·물·숲 색은 대체로 그대로.
+     * test150 / test154: 테마가 주간(화이트)일 때 순정 내비 홈 지도가 실제로 어두운(다크/야간) 지도를 그리고 있으면
+     * 자동으로 밝게 보정한다(색 반전 + 색상 180° 회전 = CSS invert(1) hue-rotate(180deg)).
+     * 순정 내비가 이미 밝은(주간) 지도를 그리고 있으면 이중 반전 없이 그대로 둔다.
+     * 차량 조도(ILLUMINATE)만 믿지 않고 TextureView 원본 프레임의 소형 샘플(24x16) 중앙 휘도로 자동 판별한다.
      */
     private static final float[] LIGHTEN = {
          0.574f, -1.430f, -0.144f, 0f, 255f,
@@ -71,19 +78,153 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         -0.426f, -1.430f,  0.856f, 0f, 255f,
          0f,      0f,      0f,     1f,   0f,
     };
-    private boolean lighten;
+    private static final int PROBE_W = 24;
+    private static final int PROBE_H = 16;
+    private static final long PROBE_INTERVAL_MS = 2500L;
+    private static final int LUMA_DARK_BELOW = 110;
+    private static final int LUMA_BRIGHT_ABOVE = 145;
 
+    private boolean wantLight;
+    private boolean hintNaviNight;
+    /** -1 미측정, 1 순정 지도가 어두움(다크/야간), 0 순정 지도가 이미 밝음(주간/화이트). */
+    private int detectedDark = -1;
+    private boolean lighten;
+    private boolean mapBright;
+    private boolean lightNotified;
+    private long lastProbeAt;
+    private Bitmap probeBitmap;
+    private final int[] probePixels = new int[PROBE_W * PROBE_H];
+    private final int[] probeLuma = new int[16 * 12];
+    private final Runnable probeTask = new Runnable() {
+        @Override public void run() { probeBrightness(true); }
+    };
+
+    boolean isLighten() { return lighten; }
+    boolean isMapBright() { return mapBright; }
+
+    void setWantLight(boolean want, boolean naviNightHint) {
+        if (split) return;
+        boolean changed = (wantLight != want || hintNaviNight != naviNightHint);
+        wantLight = want;
+        hintNaviNight = naviNightHint;
+        if (!wantLight) {
+            removeCallbacks(probeTask);
+            updateEffectiveLight(false, false);
+            return;
+        }
+        if (detectedDark >= 0) {
+            updateEffectiveLight(detectedDark == 1, true);
+        } else {
+            updateEffectiveLight(hintNaviNight, hintNaviNight);
+        }
+        if (active && frameReady && isAvailable()) {
+            if (changed || detectedDark < 0) scheduleProbe(detectedDark < 0 ? 120L : 250L);
+        }
+    }
+
+    /** 기존 호출 호환용: want=true 이면 자동 감지 활성, false 이면 해제. */
     void setLighten(boolean on) {
-        if (lighten == on) return;
-        lighten = on;
+        setWantLight(on, on);
+    }
+
+    void scheduleProbe(long delayMs) {
+        if (split || !wantLight) return;
+        removeCallbacks(probeTask);
+        postDelayed(probeTask, Math.max(0L, delayMs));
+    }
+
+    private void applyLayerPaint() {
         Paint paint = null;
-        if (on) {
+        if (lighten) {
             paint = new Paint();
-            paint.setColorFilter(new android.graphics.ColorMatrixColorFilter(LIGHTEN));
+            paint.setColorFilter(new ColorMatrixColorFilter(LIGHTEN));
         }
         setLayerPaint(paint);
         invalidate();
-        Log.i(TAG, "home map lighten " + on);
+    }
+
+    private void updateEffectiveLight(boolean nextLighten, boolean nextBright) {
+        boolean filterChanged = (lighten != nextLighten);
+        boolean stateChanged = filterChanged || (mapBright != nextBright) || !lightNotified;
+        lighten = nextLighten;
+        mapBright = nextBright;
+        if (filterChanged) {
+            applyLayerPaint();
+            Log.i(TAG, "home map lighten " + lighten + " (bright=" + mapBright + ", detectedDark=" + detectedDark + ")");
+        }
+        if (stateChanged) {
+            lightNotified = true;
+            listener.mapLightChanged(lighten, mapBright);
+        }
+    }
+
+    private void probeBrightness(boolean forced) {
+        if (split || !wantLight || !active || !frameReady || !isAvailable()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (!forced && detectedDark >= 0 && now - lastProbeAt < PROBE_INTERVAL_MS) return;
+        if (getWidth() <= 0 || getHeight() <= 0) return;
+        try {
+            if (probeBitmap == null || probeBitmap.isRecycled()) {
+                probeBitmap = Bitmap.createBitmap(PROBE_W, PROBE_H, Bitmap.Config.RGB_565);
+            }
+            getBitmap(probeBitmap);
+            lastProbeAt = now;
+            inspectSampleBitmap(probeBitmap);
+        } catch (RuntimeException ignored) {
+            // 서피스 전환 중 getBitmap 실패는 다음 프레임에서 재시도
+        }
+    }
+
+    /**
+     * 순정 내비 원본 프레임 비트맵(24x16 또는 임의 크기)의 중앙 영역 휘도 중앙값으로 다크/화이트 지도를 판별한다.
+     * 순정 내비 첫 프레임이 아직 전부 검은색(maxLuma <= 3)이면 오판 방지를 위해 건너뛰고 잠시 뒤 재측정한다.
+     */
+    private void inspectSampleBitmap(Bitmap bmp) {
+        if (split || bmp == null || bmp.isRecycled()) return;
+        int bw = bmp.getWidth(), bh = bmp.getHeight();
+        if (bw <= 0 || bh <= 0) return;
+        int count = 0;
+        int maxLuma = 0;
+        if (bw == PROBE_W && bh == PROBE_H) {
+            bmp.getPixels(probePixels, 0, PROBE_W, 0, 0, PROBE_W, PROBE_H);
+            for (int y = 2; y < 14; y++) {
+                int row = y * PROBE_W;
+                for (int x = 4; x < 20; x++) {
+                    int c = probePixels[row + x];
+                    int luma = ((Color.red(c) * 77) + (Color.green(c) * 150) + (Color.blue(c) * 29)) >> 8;
+                    if (luma > maxLuma) maxLuma = luma;
+                    probeLuma[count++] = luma;
+                }
+            }
+        } else {
+            for (int yi = 0; yi < 12; yi++) {
+                int y = Math.min(bh - 1, Math.max(0, (bh * (yi + 2)) / 16));
+                for (int xi = 0; xi < 16; xi++) {
+                    int x = Math.min(bw - 1, Math.max(0, (bw * (xi + 4)) / 24));
+                    int c = bmp.getPixel(x, y);
+                    int luma = ((Color.red(c) * 77) + (Color.green(c) * 150) + (Color.blue(c) * 29)) >> 8;
+                    if (luma > maxLuma) maxLuma = luma;
+                    probeLuma[count++] = luma;
+                }
+            }
+        }
+        if (count == 0) return;
+        if (maxLuma <= 3) {
+            if (wantLight) scheduleProbe(350L);
+            return;
+        }
+        Arrays.sort(probeLuma, 0, count);
+        int med = probeLuma[count / 2];
+        int nextDark = detectedDark;
+        if (med < LUMA_DARK_BELOW) nextDark = 1;
+        else if (med > LUMA_BRIGHT_ABOVE) nextDark = 0;
+        if (nextDark != detectedDark) {
+            detectedDark = nextDark;
+            Log.i(TAG, "home map probe luma=" + med + " max=" + maxLuma + " dark=" + (detectedDark == 1));
+        }
+        if (wantLight && detectedDark >= 0) {
+            updateEffectiveLight(detectedDark == 1, true);
+        }
     }
 
     void setActive(boolean value) {
@@ -96,6 +237,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
                 Log.w(TAG, "Navigation preview service not authorized", failure);
             }
         } else {
+            removeCallbacks(probeTask);
             detachSurface();
             if (bound) getContext().unbindService(this);
             bound = false;
@@ -141,6 +283,10 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         try {
             Bitmap raw = Bitmap.createBitmap(tw, th, Bitmap.Config.RGB_565);
             getBitmap(raw);
+            if (!split && wantLight) {
+                lastProbeAt = SystemClock.elapsedRealtime();
+                inspectSampleBitmap(raw);
+            }
             if (split || w <= HOME_DRAW_MAX_WIDTH) return raw;
             float zoom = w / (float) HOME_DRAW_MAX_WIDTH;
             Bitmap out = Bitmap.createBitmap(tw, th, Bitmap.Config.RGB_565);
@@ -158,6 +304,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
 
     @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
         fitHomeDrawing(width, height);
+        if (lighten) applyLayerPaint();
         surface = new Surface(texture);
         connectSurface();
     }
@@ -181,7 +328,17 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     }
 
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
-        if (active && attached) setFrameReady(true);
+        if (active && attached) {
+            boolean wasReady = frameReady;
+            setFrameReady(true);
+            if (!split && wantLight) {
+                if (!wasReady || detectedDark < 0) {
+                    scheduleProbe(150L);
+                } else if (SystemClock.elapsedRealtime() - lastProbeAt >= PROBE_INTERVAL_MS) {
+                    probeBrightness(false);
+                }
+            }
+        }
     }
 
     private void connectSurface() {
