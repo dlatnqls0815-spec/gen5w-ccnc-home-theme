@@ -459,7 +459,10 @@ function best(results, sec, titles, artists) {
 const CREDIT = /^\[[^\]]*\][ \t]*(作词|作曲|编曲|制作人|制作|混音|母带|监制|和声|吉他|贝斯|鼓|录音|出品|发行|词|曲)[^:：\n]{0,8}[:：].*(\n|$)/gm;
 /** 검색용 제목: 유튜브 뮤직의 "(Official Audio)" 같은 꼬리는 뗀다. */
 function searchTitle(t) {
-  return t.replace(/\s*[([][^)\]]*(official|audio|video|lyric|visuali[sz]er|m\/?v|live clip|music)[^)\]]*[)\]]/gi, '').trim() || t;
+  return t.replace(/\s*[([][^)\]]*(official|audio|video|lyric|visuali[sz]er|m\/?v|live clip|music)[^)\]]*[)\]]/gi, '')
+    // 검색어가 길면 결과가 안 나온다: (feat. …)·(prod. …)·(From …) 같은 괄호는 검색에서 뺀다(제목 비교는 별칭으로 따로)
+    .replace(/\s*[([]\s*(feat|ft|prod|with|from)\b[^)\]]*[)\]]/gi, '')
+    .trim() || t;
 }
 
 async function lookup(song) {
@@ -498,8 +501,9 @@ async function lookup(song) {
     const artistOk = overlaps((o.artists || []).flatMap((x) => variants(x.name)), artists);
     if (sec > 0 ? Math.abs(o.duration / 1000 - sec) <= 3 : artistOk) { pick = o; break; }
   }
-  // 길이를 모르고 가수 표기만 다를 때(아이유/IU): "제목 가수"로 찾은 첫 번째 같은 제목을 믿는다
-  if (!pick && sec <= 0 && artist && firstTitle) pick = firstTitle;
+  // 가수 표기가 다를 때(아이유/IU, 노을/Noel, 박효신/朴孝信): "제목 가수"로 찾은 첫 번째 같은 제목을 믿는다.
+  // 유튜브 곡 길이는 뮤직비디오·다른 판이라 몇 초 다를 수 있어 15초까지 봐준다.
+  if (!pick && artist && firstTitle && (sec <= 0 || Math.abs(firstTitle.duration / 1000 - sec) <= 15)) pick = firstTitle;
   if (!pick) return { json: null };
   const lb = await get(`https://music.163.com/api/song/lyric?lv=1&id=${pick.id}`);
   const text = lb ? (((JSON.parse(lb).lrc || {}).lyric) || '').replace(CREDIT, '').trim() : '';
@@ -659,6 +663,7 @@ async function build(opts) {
     else if (!prev.sec && x.sec) prev.sec = x.sec;
   }
   const songs = [...uniq.values()].slice(0, MAX_SONGS);
+  try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(path.join(HOME, 'last-songs.json'), JSON.stringify(songs)); } catch (_) { /* 무시 */ }
   hooks.stage && hooks.stage('lyrics', '');
   log(`곡 ${all.length}개 → 겹친 것 빼고 ${songs.length}곡. 가사 받는 중…`);
 

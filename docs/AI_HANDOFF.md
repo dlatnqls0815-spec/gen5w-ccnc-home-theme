@@ -12,6 +12,11 @@
   - 설치: `powershell -ExecutionPolicy Bypass -File tools\lyrics_usb_install.ps1` → `%LOCALAPPDATA%\k8-tools\lyrics-usb\app` 로 복사 + 바로가기(설치함, 2026-12-06). **엔진·화면을 고치면 설치 스크립트를 다시 돌릴 것.**
   - 엔진 `lyrics_usb.cjs` 는 `build()`/`loginStatus()`/`listDrives()`/`hooks`(log·progress·stage·cancelled·waitLoginDone) 로 나눔, 명령줄(`lyrics_usb.cmd`)도 그대로.
   - 시험: `private/ui_test.cjs`(LYRICS_USB_NOWINDOW=1, LYRICS_USB_TEST_DRIVE=폴더) headless Edge 로 직접 입력 4곡 → "3곡 가사 저장", 페이지 오류 0. 화면 `private/ui-*.png`.
+- **실계정 확인(2026-12-06 밤, 사용자 로그인)**: 유튜브 뮤직은 **브랜드 계정 l5108**(`@l5108-y6h`) — 기본 계정은 보관함이 비어 0곡이었음. `account/accounts_list` → `pageIdToken.pageId` → `context.user.onBehalfOfUser`. API 의 `isSelected` 는 브라우저에서 고른 채널을 안 따라가서(기본 계정이 selected) 화면에서 채널을 고르게 함(설정 `ytmChannel`, 사용자 PC 에는 `@l5108-y6h` 로 넣어 둠). 최근 들은 곡(`FEmusic_history`)도 모음.
+  - 결과: 목록 12개 771곡 → 겹친 것 빼고 662곡 → **가사 514곡(78%)**, 첫 실행 12분·다시 실행 4분(캐시). 못 찾은 148곡은 대부분 모음 영상·연주곡·커버·해외 인디, 일부 가요(문득/노을, HERO/박효신 등)는 NetEase 에 곡은 있으나 **가사가 빈 값** — 무료 출처 한계. 멜론·지니 가사를 긁으면 늘지만 약관 문제로 안 함(사용자 결정 필요).
+  - 매칭 보강: 검색어에서 (feat./prod./with/from …) 괄호 뺌, NetEase "제목 가수" 첫 같은 제목은 길이 15초 차까지 허용(가수 표기 노을/Noel·박효신/朴孝信).
+  - 에뮬레이터 전체 흐름: 가짜 USB(tmpfs `/storage/usb0`)에 실제 결과 → 1차 7곡, 2차(새 id) 602개 추가로 가져옴, 인터넷 끈 채 실제 곡 16가지(정확한 키·한글/영문 가수·feat 유무·대소문자·같은 제목 다른 가수 거절·이전 USB 곡 유지) 모두 기대대로.
+  - 멜론·지니 수집은 아직 로그인 계정으로 미확인(사용자가 유튜브 뮤직만 씀).
 - 앱: 새 `LyricsUsbImport`(PopupGuardService: MEDIA_MOUNTED + 15초 뒤 + 1분마다, `/proc/mounts` 의 usb + `/storage/usbN`·`/mnt/media_rw/usbN`) → id 가 바뀌었을 때만 `StockLyrics.importFrom()`(가사 있는 곡은 그대로, 없음/새 곡만, 색인은 덮음) → 토스트 "USB 가사 N곡을 가져왔어요". `StockLyrics.aliasLookup()`: 정확한 키가 없거나 "없음"이면 제목 색인에서 가수 별칭 겹침 또는 길이 2초 안일 때만(같은 제목 다른 곡 방지). `norm()`/`variants()` 는 JS 와 같은 규칙(바꾸면 둘 다). 저장 상한 4000 → 20000, prune 정렬은 mtime 캐시.
 - 검증: Java·JS 해시·정규화 같은 값(`private/H.java`). 곡 목록 파일 6곡 → 5곡 가사(없는 제목 1곡만 실패). 에뮬레이터(SD 없음 → 2차 `/data/nemesis/logs/k8home.keys/lyrics` 로 들어감, 설계대로) tmpfs `/storage/usb0` 에서 가져오기 7곡, **네트워크 끈 채** `private/lyr_alias_test.cjs`: 정확한 키·영문 제목(밤양갱)·IU/아이유·APT. 변형·꼬리 뗀 제목 모두 나옴, `좋은 날/이승환`은 "없음"(오매칭 없음). 로그인 안 된 상태에서 세 수집기 모두 login=false 로 깔끔히 넘어감. `c30_check` 0, `bar_guard` 같음.
 - 묶음: `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-0.5.0-test161-USB.zip` sha256 `a0373297ab33bde6f8af7eb8e612ffc54f3f1dbaa770e7ee0d6735a03a61379b` (versionCode 222).
