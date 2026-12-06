@@ -103,28 +103,71 @@ async function openContext() {
 }
 
 // ───────────── 유튜브 뮤직 (InnerTube, 로그인 쿠키) ─────────────
-async function ytmSongs(context) {
-  const cookies = await context.cookies('https://music.youtube.com');
+/** 유튜브 뮤직 InnerTube 호출기. pageId 를 주면 그 브랜드 계정(채널)으로 부른다(context.user.onBehalfOfUser). */
+async function ytmClient(context, anonymous) {
+  const cookies = anonymous ? [] : await context.cookies('https://music.youtube.com');
   const jar = cookies.map((c) => c.name + '=' + c.value).join('; ');
   const sapisid = (cookies.find((c) => c.name === 'SAPISID') || cookies.find((c) => c.name === '__Secure-3PAPISID') || {}).value;
-  if (!sapisid) return { login: false, songs: [] };
   const origin = 'https://music.youtube.com';
   const d = new Date(Date.now() - 3 * 86400000);
   const clientVersion = '1.' + d.toISOString().slice(0, 10).replace(/-/g, '') + '.01.00';
-  async function browse(body) {
+  let pageId = '';
+  async function call(endpoint, body) {
     const ts = Math.floor(Date.now() / 1000);
-    const hash = crypto.createHash('sha1').update(ts + ' ' + sapisid + ' ' + origin).digest('hex');
-    const r = await fetch(origin + '/youtubei/v1/browse?prettyPrint=false', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json', Cookie: jar, 'User-Agent': UA, Origin: origin, 'X-Origin': origin,
-        'X-Goog-AuthUser': '0', Authorization: 'SAPISIDHASH ' + ts + '_' + hash,
-      },
-      body: JSON.stringify(Object.assign({ context: { client: { clientName: 'WEB_REMIX', clientVersion, hl: 'ko', gl: 'KR' } } }, body)),
+    const headers = { 'Content-Type': 'application/json', 'User-Agent': UA, Origin: origin, 'X-Origin': origin };
+    if (sapisid) {
+      const hash = crypto.createHash('sha1').update(ts + ' ' + sapisid + ' ' + origin).digest('hex');
+      Object.assign(headers, { Cookie: jar, 'X-Goog-AuthUser': '0', Authorization: 'SAPISIDHASH ' + ts + '_' + hash });
+    }
+    const ctx = { client: { clientName: 'WEB_REMIX', clientVersion, hl: 'ko', gl: 'KR' } };
+    if (pageId) ctx.user = { onBehalfOfUser: pageId };
+    const r = await fetch(origin + '/youtubei/v1/' + endpoint + '?prettyPrint=false', {
+      method: 'POST', headers, body: JSON.stringify(Object.assign({ context: ctx }, body)),
     });
     if (!r.ok) throw new Error('YTM HTTP ' + r.status);
     return r.json();
   }
+  return { loggedIn: !!sapisid, call, setPage: (p) => { pageId = p || ''; } };
+}
+
+/** 이 Google 로그인에 딸린 채널들(기본 계정 + 브랜드 계정): [{name, handle, selected, pageId}] */
+async function ytmAccounts(context) {
+  const api = await ytmClient(context);
+  if (!api.loggedIn) return [];
+  const j = await api.call('account/accounts_list', {});
+  const out = [];
+  const walk = (o, fn) => { if (!o || typeof o !== 'object') return; fn(o); for (const k in o) walk(o[k], fn); };
+  const text = (t) => (t && (t.simpleText || (t.runs || []).map((r) => r.text).join(''))) || '';
+  walk(j, (x) => {
+    if (!x.accountItem) return;
+    const a = x.accountItem;
+    let pageId = '';
+    walk(a, (y) => { if (y.pageIdToken && y.pageIdToken.pageId) pageId = y.pageIdToken.pageId; });
+    out.push({ name: text(a.accountName), handle: text(a.channelHandle), selected: !!a.isSelected, pageId });
+  });
+  return out;
+}
+
+/**
+ * pub(시험용): [[browseId, 이름]…] 를 주면 로그인 없이 그 공개 재생목록만 읽는다(구문 분석 시험).
+ * channel: 쓸 채널의 핸들(@l5108-y6h 등) 또는 이름. 비우면 브라우저에서 고른 채널(isSelected).
+ */
+async function ytmSongs(context, pub, channel) {
+  const api = await ytmClient(context, !!pub);
+  if (!api.loggedIn && !pub) return { login: false, songs: [] };
+  if (!pub) {
+    try {
+      const accs = await ytmAccounts(context);
+      const want = String(channel || '').trim();
+      const pick = (want && accs.find((a) => a.handle === want || a.name === want)) || accs.find((a) => a.selected) || null;
+      if (pick) {
+        api.setPage(pick.pageId);
+        log(`  채널: ${pick.name}${pick.handle ? ' (' + pick.handle + ')' : ''}${pick.pageId ? ' — 브랜드 계정' : ''}`);
+      }
+      if (want && (!pick || (pick.handle !== want && pick.name !== want))) log(`  고른 채널 "${want}" 을 못 찾아 기본으로 읽음`);
+    } catch (e) { log('  채널 목록 실패: ' + e.message); }
+  }
+  const browse = (body) => api.call('browse', body);
   const walk = (o, fn) => {
     if (!o || typeof o !== 'object') return;
     if (fn(o) === false) return;
@@ -140,14 +183,15 @@ async function ytmSongs(context) {
   };
 
   // 보관함의 재생목록들 + 좋아요 표시한 곡(LM)
-  const lists = new Map([['VLLM', '좋아요 표시한 곡']]);
-  let res;
-  try { res = await browse({ browseId: 'FEmusic_liked_playlists' }); } catch (e) {
+  // 최근 들은 곡(기록)도 넣는다 — 재생목록·좋아요 없이 그냥 듣기만 하는 계정이 많다(2026-12-06 사용자 계정이 그랬음)
+  const lists = new Map(pub || [['FEmusic_history', '최근 들은 곡'], ['VLLM', '좋아요 표시한 곡']]);
+  let res = null;
+  if (!pub) try { res = await browse({ browseId: 'FEmusic_liked_playlists' }); } catch (e) {
     if (/HTTP 40[13]/.test(e.message)) return { login: false, songs: [] };
     throw e;
   }
   const seenTok = new Set();
-  for (let guard = 0; guard < 30; guard++) {
+  for (let guard = 0; !pub && guard < 30; guard++) {
     walk(res, (x) => {
       const r = x.musicTwoRowItemRenderer;
       if (!r) return;
@@ -187,8 +231,11 @@ async function ytmSongs(context) {
     try { page = await browse({ browseId: id }); } catch (e) { log('  건너뜀', name, e.message); continue; }
     // 첫 화면: 재생목록 칸(musicPlaylistShelfRenderer)만 — 아래쪽 "추천 곡" 칸은 넣지 않는다
     let shelf = null;
-    walk(page, (x) => { if (!shelf && x.musicPlaylistShelfRenderer) shelf = x.musicPlaylistShelfRenderer; return !shelf; });
-    if (!shelf) walk(page, (x) => { if (!shelf && x.musicShelfRenderer) shelf = x.musicShelfRenderer; return !shelf; });
+    if (id === 'FEmusic_history') shelf = { contents: page };   // 기록은 날짜별 칸(오늘·어제·이번 주…)이 여러 개 — 다 넣는다
+    else {
+      walk(page, (x) => { if (!shelf && x.musicPlaylistShelfRenderer) shelf = x.musicPlaylistShelfRenderer; return !shelf; });
+      if (!shelf) walk(page, (x) => { if (!shelf && x.musicShelfRenderer) shelf = x.musicShelfRenderer; return !shelf; });
+    }
     if (!shelf) continue;
     const before = songs.length;
     walk(shelf.contents, (x) => { if (x.musicResponsiveListItemRenderer) { parseItem(x.musicResponsiveListItemRenderer, name); return false; } });
@@ -524,6 +571,9 @@ async function loginStatus() {
   try {
     const yc = await context.cookies('https://music.youtube.com');
     out.ytm = yc.some((c) => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID');
+    if (out.ytm) {
+      try { out.ytmChannels = (await ytmAccounts(context)).map((a) => ({ name: a.name, handle: a.handle, selected: a.selected, brand: !!a.pageId })); } catch (_) { out.ytmChannels = []; }
+    }
     const mc = await context.cookies('https://www.melon.com');
     out.melon = mc.some((c) => c.name === 'keyCookie' && /^\d+$/.test(c.value));
     const page = await context.newPage();
@@ -566,7 +616,7 @@ function parseSongLines(text, label) {
 function readSongFile(file) { return parseSongLines(fs.readFileSync(file, 'utf8'), path.basename(file)); }
 
 /**
- * 전체 작업. opts = { sites:[…], outRoot, extraSongs:[…] }
+ * 전체 작업. opts = { sites:[…], outRoot, extraSongs:[…], ytmChannel:'@핸들'(비우면 브라우저에서 고른 채널) }
  * 돌려줌: { total, ok, miss, files, needLogin:[…], perSite:{site:n}, missFile, lyricsDir }
  */
 async function build(opts) {
@@ -586,7 +636,7 @@ async function build(opts) {
       log(`[${label}] 목록 모으는 중…`);
       fs.rmSync(path.join(PROBE, site), { recursive: true, force: true });
       try {
-        const r = await fn(context);
+        const r = site === 'ytm' ? await fn(context, null, opts.ytmChannel) : await fn(context);
         if (!r.login) { needLogin.push(site); log('  로그인 안 됨 — 건너뜀'); continue; }
         perSite[site] = r.songs.length;
         if (!r.songs.length) log(`  곡을 못 찾음 (읽은 페이지: ${path.join(PROBE, site)})`);
@@ -662,4 +712,4 @@ async function main() {
 if (require.main === module) {
   main().catch((e) => { console.error('\n오류:', e.message); process.exitCode = 1; });
 }
-module.exports = { hooks, build, loginStatus, loginWindow, listDrives, parseSongLines, HOME, PROFILE, LOGIN_MARK, openContext, ytmSongs, melonSongs, genieSongs, javaHash, norm, variants, splitArtists, writeOut, lookup, searchTitle };
+module.exports = { ytmAccounts, hooks, build, loginStatus, loginWindow, listDrives, parseSongLines, HOME, PROFILE, LOGIN_MARK, openContext, ytmSongs, melonSongs, genieSongs, javaHash, norm, variants, splitArtists, writeOut, lookup, searchTitle };

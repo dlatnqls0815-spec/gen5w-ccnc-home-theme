@@ -88,6 +88,10 @@
     <h2><span><span class="step">①</span>음악 서비스</span>
       <span><button class="link" id="recheck">로그인 다시 확인</button></span></h2>
     <div class="svc" id="svc"></div>
+    <div id="chanRow" class="row hidden" style="margin-top:12px">
+      <span style="color:var(--sub);font-size:13.5px;white-space:nowrap">유튜브 뮤직 채널</span>
+      <select id="ytmChannel" style="flex:1"></select>
+    </div>
     <div class="row end">
       <span class="hint" id="loginHint" style="margin:0 auto 0 0"></span>
       <button id="loginBtn">로그인하기</button>
@@ -204,6 +208,13 @@
     $('loginBtn').textContent = needLogin.length ? '로그인하기 (' + needLogin.length + ')' : '로그인하기';
     $('recheck').disabled = busy;
 
+    // 유튜브 뮤직 채널(브랜드 계정): 둘 이상이면 고르게
+    var ch = S.ytmChannels || [];
+    $('chanRow').classList.toggle('hidden', !(chosen.ytm && S.login.ytm && ch.length > 1));
+    var chHtml = '<option value="">브라우저에서 고른 채널' + (ch.filter(function (c) { return c.selected; })[0] ? ' (' + ch.filter(function (c) { return c.selected; })[0].name + ')' : '') + '</option>' +
+      ch.map(function (c) { var v = (c.handle || c.name).replace(/"/g, ''); return '<option value="' + v + '">' + c.name + (c.handle ? '  ' + c.handle : '') + (c.brand ? '  · 브랜드 계정' : '') + '</option>'; }).join('');
+    if ($('ytmChannel').innerHTML !== chHtml) { $('ytmChannel').innerHTML = chHtml; $('ytmChannel').value = S.settings.ytmChannel || ''; }
+
     // USB
     var drives = S.drives || [];
     $('usbEmpty').classList.toggle('hidden', drives.length > 0);
@@ -265,6 +276,7 @@
 
   $('recheck').onclick = function () { api('/api/status'); };
   $('driveRefresh').onclick = function () { api('/api/drives'); };
+  $('ytmChannel').onchange = function () { api('/api/settings', { ytmChannel: $('ytmChannel').value }); };
   $('drive').onchange = function () { api('/api/settings', { drive: $('drive').value }); };
   $('songs').oninput = function () { draw(); };
   $('songs').onchange = function () { api('/api/settings', { songs: $('songs').value }); };
@@ -273,7 +285,7 @@
     api('/api/login', { sites: need.length ? need : sel });
   };
   $('loginDone').onclick = function () { api('/api/login-done'); };
-  $('run').onclick = function () { api('/api/run', { sites: selected(), drive: $('drive').value, songs: $('songs').value }); };
+  $('run').onclick = function () { api('/api/run', { sites: selected(), drive: $('drive').value, songs: $('songs').value, ytmChannel: $('ytmChannel').value }); };
   $('cancel').onclick = function () { api('/api/cancel'); };
   $('openMiss').onclick = function () { api('/api/open-miss'); };
   $('openUsb').onclick = function () { api('/api/open-usb'); };
