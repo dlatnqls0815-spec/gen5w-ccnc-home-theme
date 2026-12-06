@@ -16,7 +16,7 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; f
 #panel { position: absolute; left: 16px; top: 0; width: 1888px; height: 658px; background: #262626; border-radius: 18px 18px 0 0;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-transform: translate3d(0, 100%, 0); transform: translate3d(0, 100%, 0);
-  -webkit-transition: -webkit-transform .34s cubic-bezier(.2, .8, .25, 1); transition: transform .34s cubic-bezier(.2, .8, .25, 1); }
+  -webkit-transition: -webkit-transform .21s cubic-bezier(.18, .88, .25, 1); transition: transform .21s cubic-bezier(.18, .88, .25, 1); }
 #panel.open { -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
 .p { position: absolute; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f0f0f0; }
 button { position: absolute; padding: 0; margin: 0; border: 0; background: none; outline: none; }
@@ -341,7 +341,7 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     if (lyricsOpen) showLyrics(false);
     closing = true;
     panel.className = '';
-    setTimeout(function () { send('sheet-close'); }, 350);
+    setTimeout(function () { send('sheet-close'); }, 220);
   }
   document.getElementById('back').onclick = close;
   document.getElementById('list').onclick = function () {
@@ -368,8 +368,8 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   artEl.onclick = function () {
     if (usbLive && allowAction('usb-album')) send('usb-album');
   };
-  // ⑤ USB 시크바: 누르거나 끌면 손가락 자리로, 뗄 때 한 번만 순정에 보낸다(tx=26)
-  var seekDrag = false, seekTouchAt = 0;
+  // ⑤ USB 시크바: 누르거나 끌면 손가락 자리로, 뗄 때 한 번만 순정에 보낸다(tx=97)
+  var seekDrag = false, seekTouchAt = 0, seekLockUntil = 0, seekTarget = -1;
   function seekMsAt(e) {
     var t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]) || e;
     var s = (window.innerWidth || 1920) / 1920;
@@ -380,6 +380,12 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   function previewSeek(ms) {
     posBase = ms; posAt = Date.now();
     progress(true);
+  }
+  function commitSeek(ms) {
+    seekTarget = ms;
+    seekLockUntil = Date.now() + 750;
+    previewSeek(ms);
+    send('usb-seek:' + ms);
   }
   seekEl.addEventListener('touchstart', function (e) {
     if (!seekable || dur <= 0) return;
@@ -398,38 +404,71 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     e.stopPropagation();
     seekDrag = false;
     seekTouchAt = Date.now();
-    var ms = seekMsAt(e);
-    previewSeek(ms);
-    send('usb-seek:' + ms);
+    commitSeek(seekMsAt(e));
   }, false);
   seekEl.addEventListener('touchcancel', function () { seekDrag = false; }, false);
   seekEl.addEventListener('click', function (e) {   // 마우스(PC 미리보기)
     if (!seekable || dur <= 0 || seekDrag || Date.now() - seekTouchAt < 700) return;   // 터치 뒤 따라오는 click 은 무시
-    var ms = seekMsAt(e);
-    previewSeek(ms);
-    send('usb-seek:' + ms);
+    commitSeek(seekMsAt(e));
   }, false);
-  // 아래로 끌어 닫기: 손가락을 따라 내려가고, 120px 넘게 내리면 닫힘, 아니면 제자리로.
-  var dragY = null, dragDy = 0, SLIDE = '-webkit-transform .34s cubic-bezier(.2, .8, .25, 1)';
+  // 아래로 끌어 닫기: 손가락을 따라 내려가고, 90px 이상 또는 빠른 플릭(28px+ & 0.35px/ms+)이면 닫힘.
+  var dragY = null, dragDy = 0, dragSamples = [], dragBlockUntil = 0;
+  var SLIDE_W = '-webkit-transform .21s cubic-bezier(.18, .88, .25, 1)', SLIDE_S = 'transform .21s cubic-bezier(.18, .88, .25, 1)';
   function move(y) { panel.style.webkitTransform = panel.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
+  function pushDragSample(y, now) {
+    dragSamples.push({ y: y, t: now });
+    while (dragSamples.length > 2 && now - dragSamples[0].t > 90) dragSamples.shift();
+  }
+  function dragVelocity(now) {
+    if (dragSamples.length < 2) return 0;
+    var last = dragSamples[dragSamples.length - 1];
+    if (now - last.t > 100) return 0;
+    var first = dragSamples[0];
+    for (var i = dragSamples.length - 1; i >= 0; i--) {
+      if (last.t - dragSamples[i].t >= 30) { first = dragSamples[i]; break; }
+    }
+    var dt = last.t - first.t;
+    return dt > 0 ? (last.y - first.y) / dt : 0;
+  }
   panel.addEventListener('touchstart', function (e) {
-    if (closing || lyricsPanel.contains(e.target) || !confirmEl.hidden) return;
+    if (closing || !e.touches || e.touches.length !== 1 || lyricsPanel.contains(e.target) || !confirmEl.hidden || seekEl.contains(e.target)) return;
     dragY = e.touches[0].screenY; dragDy = 0;
+    dragSamples = [{ y: 0, t: Date.now() }];
   }, false);
   panel.addEventListener('touchmove', function (e) {
-    if (dragY === null) return;
+    if (dragY === null || !e.touches || !e.touches.length) return;
     e.preventDefault();   // Chrome 30: 막지 않으면 스크롤로 가져감
-    dragDy = Math.max(0, (e.touches[0].screenY - dragY) / ((window.innerWidth || 1920) / 1920));
-    if (dragDy > 8) { panel.style.webkitTransition = 'none'; move(dragDy); }
+    var sc = (window.innerWidth || 1920) / 1920;
+    dragDy = Math.max(0, (e.touches[0].screenY - dragY) / (sc > 0 ? sc : 1));
+    pushDragSample(dragDy, Date.now());
+    if (dragDy > 6) {
+      panel.style.webkitTransition = panel.style.transition = 'none';
+      move(dragDy - 6);
+    }
   }, false);
-  function endDrag() {
+  function endDrag(e) {
     if (dragY === null) return;
+    var now = Date.now();
+    var t = e && e.changedTouches && e.changedTouches[0];
+    if (t) {
+      var sc = (window.innerWidth || 1920) / 1920;
+      dragDy = Math.max(0, (t.screenY - dragY) / (sc > 0 ? sc : 1));
+      pushDragSample(dragDy, now);
+    }
+    var vy = dragVelocity(now);
     dragY = null;
-    panel.style.webkitTransition = SLIDE;
-    if (dragDy > 120) { move(null); close(); } else move(null);
+    if (dragDy > 8) dragBlockUntil = now + 450;
+    panel.style.webkitTransition = SLIDE_W;
+    panel.style.transition = SLIDE_S;
+    if (dragDy > 90 || (dragDy > 28 && vy > 0.35)) { move(null); close(); } else move(null);
   }
   panel.addEventListener('touchend', endDrag, false);
-  panel.addEventListener('touchcancel', endDrag, false);
+  panel.addEventListener('touchcancel', function () { endDrag(null); }, false);
+  panel.addEventListener('click', function (e) {
+    if (Date.now() >= dragBlockUntil) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }, true);
   Array.prototype.forEach.call(document.querySelectorAll('[data-act]'), function (b) {
     b.onclick = function () {
       var act = b.getAttribute('data-act');
@@ -582,6 +621,8 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       var trackChanged = trackKey !== key || (!!key && prevSource !== src);
       if (trackChanged) {
         trackKey = key;
+        seekLockUntil = 0;
+        seekTarget = -1;
         posBase = nextPos >= 0 ? nextPos : 0;
         posAt = Date.now();
         lyricsKey = '';
@@ -591,10 +632,15 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
         lyricsShown = -2;
         lyricsState = (key && isLyricsSource(src)) ? 'wait' : 'none';
         if (lyricsOpen) renderLyricsContent();
-      } else {
-        var cur = currentPos();
-        posBase = nextPos >= 0 ? nextPos : cur;
-        posAt = Date.now();
+      } else if (!seekDrag) {
+        var nowMs = Date.now();
+        var lockActive = nowMs < seekLockUntil;
+        if (!lockActive || (nextPos >= 0 && Math.abs(nextPos - seekTarget) <= 3500)) {
+          if (lockActive && nextPos >= 0) { seekLockUntil = 0; seekTarget = -1; }
+          var cur = currentPos();
+          posBase = nextPos >= 0 ? nextPos : cur;
+          posAt = nowMs;
+        }
       }
       sheetKnown = !!key;
       playing = isPlaying === true;
@@ -612,9 +658,15 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       if (!trackChanged && lyricsOpen) syncLyricsHighlight(true);
     },
     position: function (ms) {
-      if (typeof ms !== 'number' || isNaN(ms) || ms < 0) return;
+      if (typeof ms !== 'number' || isNaN(ms) || ms < 0 || seekDrag) return;
+      var nowMs = Date.now();
+      if (nowMs < seekLockUntil) {
+        if (Math.abs(ms - seekTarget) > 3500) return;
+        seekLockUntil = 0;
+        seekTarget = -1;
+      }
       posBase = ms;
-      posAt = Date.now();
+      posAt = nowMs;
       progress(true);
       syncLyricsHighlight(true);
     },
@@ -758,10 +810,10 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   likeBtn.innerHTML = LIKE_OFF;
   fit();
   window.addEventListener('resize', fit);
-  // 창이 막 붙은 첫 프레임들은 그리기로 바쁘다: 두 번 그린 뒤 조금 기다렸다 올린다(바로 올리면 처음이 끊겼다).
-  requestAnimationFrame(function () { requestAnimationFrame(function () {
-    setTimeout(function () { fit(); panel.className = 'open'; }, 60);
-  }); });
+  // 창이 막 붙은 첫 프레임(오프스크린 상태)을 그린 직후 바로 올린다.
+  requestAnimationFrame(function () {
+    setTimeout(function () { fit(); panel.className = 'open'; }, 16);
+  });
 })();
 </script>
 </body>

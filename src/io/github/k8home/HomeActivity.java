@@ -2136,19 +2136,33 @@ public class HomeActivity extends Activity {
      */
     private final class SplitGestures implements View.OnTouchListener {
         private float startX, startY;
+        private boolean fired;
 
         @Override public boolean onTouch(View view, android.view.MotionEvent event) {
             int action = event.getActionMasked();
+            float density = getResources().getDisplayMetrics().density;
             if (action == android.view.MotionEvent.ACTION_DOWN) {
                 startX = event.getRawX();
                 startY = event.getRawY();
-            } else if (action == android.view.MotionEvent.ACTION_UP) {
+                fired = false;
+            } else if (action == android.view.MotionEvent.ACTION_MOVE && !fired) {
                 float dx = event.getRawX() - startX, dy = event.getRawY() - startY;
-                float slop = 60 * getResources().getDisplayMetrics().density;
-                String gesture = Math.abs(dx) < slop && Math.abs(dy) < slop ? "tap"
+                float swipeSlop = 32 * density;
+                if (Math.abs(dx) >= swipeSlop || Math.abs(dy) >= swipeSlop) {
+                    String gesture = Math.abs(dx) > Math.abs(dy)
+                        ? (dx > 0 ? "right" : "left") : (dy < 0 ? "up" : "down");
+                    fired = true;
+                    if (pageReady) web.evaluateJavascript("window.K8Home.splitGesture('" + gesture + "')", null);
+                }
+            } else if (action == android.view.MotionEvent.ACTION_UP && !fired) {
+                float dx = event.getRawX() - startX, dy = event.getRawY() - startY;
+                float tapSlop = 32 * density;
+                String gesture = Math.abs(dx) < tapSlop && Math.abs(dy) < tapSlop ? "tap"
                     : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy < 0 ? "up" : "down");
                 if ("tap".equals(gesture)) handleAction("navi");
                 else if (pageReady) web.evaluateJavascript("window.K8Home.splitGesture('" + gesture + "')", null);
+            } else if (action == android.view.MotionEvent.ACTION_CANCEL) {
+                fired = false;
             }
             return true;
         }

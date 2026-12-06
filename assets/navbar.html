@@ -602,30 +602,37 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 
   var mediaZone = document.getElementById('bb-media-zone');
   var swipeStart = null, ignoreClickUntil = 0;
-  var SWIPE_MIN = 60; // 60px 이상 왼쪽=다음 곡, 오른쪽=이전 곡
+  var SWIPE_MIN = 44; // 44px 이상 왼쪽=다음 곡, 오른쪽=이전 곡(움직이는 중 즉시 반응)
   function startSwipe(point) {
     swipeStart = point && { x: point.clientX, y: point.clientY };
   }
-  function finishSwipe(point, event) {
+  function triggerSwipe(point, event) {
     var start = swipeStart;
-    swipeStart = null;
-    if (!start || !point) return;
+    if (!start || !point) return false;
     var dx = point.clientX - start.x, dy = point.clientY - start.y;
-    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    ignoreClickUntil = Date.now() + 400;
+    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.45) return false;
+    swipeStart = null;
+    ignoreClickUntil = Date.now() + 450;
     if (event && event.preventDefault) event.preventDefault();
     send(dx < 0 ? 'next' : 'previous');
     beginNavTrackSwitch();
+    return true;
+  }
+  function finishSwipe(point, event) {
+    if (!triggerSwipe(point, event)) swipeStart = null;
   }
   mediaZone.addEventListener('touchstart', function (event) {
     startSwipe(event.touches.length === 1 ? event.touches[0] : null);
   });
   // 차량 WebView(Chrome 30)는 touch-action 을 모른다. touchmove 를 막지 않으면 WebView 가 터치를
-  // 가져가서 touchend 가 오지 않는다(touchcancel). 그래서 처음부터 움직임을 막는다.
+  // 가져가서 touchend 가 오지 않는다(touchcancel). 그래서 처음부터 움직임을 막고 임계치 도달 시 바로 넘긴다.
   mediaZone.addEventListener('touchmove', function (event) {
-    if (event.touches && event.touches.length === 1 && event.preventDefault) event.preventDefault();
+    if (event.touches && event.touches.length === 1) {
+      if (event.preventDefault) event.preventDefault();
+      triggerSwipe(event.touches[0], event);
+    }
   }, false);
-  mediaZone.addEventListener('touchend', function (event) { finishSwipe(event.changedTouches[0], event); });
+  mediaZone.addEventListener('touchend', function (event) { finishSwipe(event.changedTouches && event.changedTouches[0], event); });
   mediaZone.addEventListener('touchcancel', function () { swipeStart = null; });
   // test66: 미디어 칸 밖(뒤로·홈·메뉴·길안내 알약)에서 위로 쓸면 시트·공조 팝업. 쓴 뒤의 단추 누름은 막는다.
   var upStart = null, upBlockUntil = 0, barEl = document.getElementById('detail-bottom-bar');
@@ -633,17 +640,26 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     upStart = event.touches.length === 1 && !mediaZone.contains(event.target)
       ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
   }, false);
-  barEl.addEventListener('touchmove', function (event) {
-    if (!upStart) return;
-    var t = event.touches[0], dx = t.clientX - upStart.x, dy = t.clientY - upStart.y;
-    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) event.preventDefault();   // Chrome 30: 막지 않으면 터치를 가져간다
-    if (dy < -40 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+  function checkBarUp(point, event) {
+    if (!upStart || !point) return false;
+    var dx = point.clientX - upStart.x, dy = point.clientY - upStart.y;
+    if (event && (Math.abs(dx) > 6 || Math.abs(dy) > 6) && event.preventDefault) event.preventDefault();   // Chrome 30: 막지 않으면 터치를 가져간다
+    if (dy < -28 && Math.abs(dy) > Math.abs(dx) * 1.35) {
       upStart = null;
       upBlockUntil = Date.now() + 500;
       send('climate-sheet');
+      return true;
     }
+    return false;
+  }
+  barEl.addEventListener('touchmove', function (event) {
+    if (!upStart || !event.touches || !event.touches.length) return;
+    checkBarUp(event.touches[0], event);
   }, false);
-  barEl.addEventListener('touchend', function () { upStart = null; }, false);
+  barEl.addEventListener('touchend', function (event) {
+    if (upStart && event.changedTouches && event.changedTouches[0]) checkBarUp(event.changedTouches[0], event);
+    upStart = null;
+  }, false);
   barEl.addEventListener('touchcancel', function () { upStart = null; }, false);
   barEl.addEventListener('click', function (event) {
     if (Date.now() >= upBlockUntil) return;

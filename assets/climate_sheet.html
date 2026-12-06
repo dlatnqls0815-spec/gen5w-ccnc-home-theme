@@ -9,12 +9,12 @@
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: sans-serif; color: #eef1f4; -webkit-user-select: none; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); opacity: 0; -webkit-transition: opacity .3s; transition: opacity .3s; }
+#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); opacity: 0; -webkit-transition: opacity .2s; transition: opacity .2s; }
 #dim.on { opacity: 1; }
 #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 720px; -webkit-transform-origin: 0 0; transform-origin: 0 0; pointer-events: none; }
 #sheet { position: absolute; left: 72px; width: 1776px; bottom: 0; height: 612px; background: #262626; border-radius: 24px 24px 0 0; pointer-events: auto;
-  -webkit-backface-visibility: hidden; -webkit-transform: translate3d(0,100%,0); transform: translate3d(0,100%,0);
-  -webkit-transition: -webkit-transform .34s cubic-bezier(.2,.8,.25,1); transition: transform .34s cubic-bezier(.2,.8,.25,1); }
+  -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transform: translate3d(0,100%,0); transform: translate3d(0,100%,0);
+  -webkit-transition: -webkit-transform .21s cubic-bezier(.18,.88,.25,1); transition: transform .21s cubic-bezier(.18,.88,.25,1); }
 #sheet.open { -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
 #grab { position: absolute; left: 840px; top: 12px; width: 96px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.28); }
 #close { position: absolute; left: 30px; top: 28px; width: 64px; height: 64px; border-radius: 32px; border: 0; background: rgba(255,255,255,.06); padding: 0; }
@@ -124,7 +124,7 @@ button { font-family: inherit; color: inherit; outline: none; }
     sheet.style.webkitTransform = sheet.style.transform = '';
     sheet.className = '';
     dim.className = '';
-    setTimeout(function () { send('close'); }, 330);
+    setTimeout(function () { send('close'); }, 220);
   }
   // 옵션: 0 없음, 1 열선 2단계(HEATER_ONLY_2STEP), 2 열선 3단계(HEATER_ONLY_3STEP), 3·4 통풍(2·3단계), 5·6 둘 다.
   function hasHeat(o) { return o === 1 || o === 2 || o === 5 || o === 6; }
@@ -263,29 +263,55 @@ button { font-family: inherit; color: inherit; outline: none; }
     };
   });
   dim.onclick = close;
-  // 아래로 끌어 닫기: 손가락을 따라 내려가고 120px 넘게 내리면 닫힘
-  var y0 = null, dy = 0, dragBlockUntil = 0;
-  var SLIDE_W = '-webkit-transform .34s cubic-bezier(.2,.8,.25,1)', SLIDE_S = 'transform .34s cubic-bezier(.2,.8,.25,1)';
+  // 아래로 끌어 닫기: 손가락을 따라 내려가고 90px 이상 또는 빠른 플릭(28px+ & 0.35px/ms+)이면 닫힘
+  var y0 = null, dy = 0, dragSamples = [], dragBlockUntil = 0;
+  var SLIDE_W = '-webkit-transform .21s cubic-bezier(.18,.88,.25,1)', SLIDE_S = 'transform .21s cubic-bezier(.18,.88,.25,1)';
   function move(y) { sheet.style.webkitTransform = sheet.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
+  function pushSample(y, now) {
+    dragSamples.push({ y: y, t: now });
+    while (dragSamples.length > 2 && now - dragSamples[0].t > 90) dragSamples.shift();
+  }
+  function dragVel(now) {
+    if (dragSamples.length < 2) return 0;
+    var last = dragSamples[dragSamples.length - 1];
+    if (now - last.t > 100) return 0;
+    var first = dragSamples[0];
+    for (var i = dragSamples.length - 1; i >= 0; i--) {
+      if (last.t - dragSamples[i].t >= 30) { first = dragSamples[i]; break; }
+    }
+    var dt = last.t - first.t;
+    return dt > 0 ? (last.y - first.y) / dt : 0;
+  }
   sheet.addEventListener('touchstart', function (e) {
     if (closing || !e.touches || e.touches.length !== 1) return;
     y0 = e.touches[0].screenY; dy = 0;
+    dragSamples = [{ y: 0, t: Date.now() }];
   }, false);
   sheet.addEventListener('touchmove', function (e) {
     if (y0 === null || !e.touches || !e.touches.length) return;
-    dy = Math.max(0, (e.touches[0].screenY - y0) / ((window.innerWidth || 1920) / 1920));
-    if (dy > 12) { e.preventDefault(); sheet.style.webkitTransition = sheet.style.transition = 'none'; move(dy); }
+    var sc = (window.innerWidth || 1920) / 1920;
+    dy = Math.max(0, (e.touches[0].screenY - y0) / (sc > 0 ? sc : 1));
+    pushSample(dy, Date.now());
+    if (dy > 6) { e.preventDefault(); sheet.style.webkitTransition = sheet.style.transition = 'none'; move(dy - 6); }
   }, false);
-  function end() {
+  function end(e) {
     if (y0 === null) return;
+    var now = Date.now();
+    var t = e && e.changedTouches && e.changedTouches[0];
+    if (t) {
+      var sc = (window.innerWidth || 1920) / 1920;
+      dy = Math.max(0, (t.screenY - y0) / (sc > 0 ? sc : 1));
+      pushSample(dy, now);
+    }
+    var vy = dragVel(now);
     y0 = null;
-    if (dy > 12) dragBlockUntil = Date.now() + 450;
+    if (dy > 8) dragBlockUntil = now + 450;
     sheet.style.webkitTransition = SLIDE_W;
     sheet.style.transition = SLIDE_S;
-    if (dy > 120) close(); else move(null);
+    if (dy > 90 || (dy > 28 && vy > 0.35)) close(); else move(null);
   }
   sheet.addEventListener('touchend', end, false);
-  sheet.addEventListener('touchcancel', end, false);
+  sheet.addEventListener('touchcancel', function () { end(null); }, false);
   sheet.addEventListener('click', function (e) {
     if (Date.now() >= dragBlockUntil) return;
     e.stopImmediatePropagation();
@@ -299,9 +325,9 @@ button { font-family: inherit; color: inherit; outline: none; }
   fit();
   window.addEventListener('resize', fit);
   render();
-  requestAnimationFrame(function () { requestAnimationFrame(function () {
-    setTimeout(function () { sheet.className = 'open'; dim.className = 'on'; }, 60);
-  }); });
+  requestAnimationFrame(function () {
+    setTimeout(function () { sheet.className = 'open'; dim.className = 'on'; }, 16);
+  });
 })();
 </script>
 </body>

@@ -1,6 +1,24 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test162: 좌우·위아래 슬라이드 즉시 반응 및 부드러움 개선 + USB 음악 구역 건너뛰기(시크) 수정 (2026-12-06, 미설치)
+- **USB 음악 구역 건너뛰기(시크) 수정**:
+  - 원인(순정 `HKMC_USBMusic` smali `a/a/e.smali`·`service/v.smali`·`player/FilePlayerManager.smali`·`ui/a.1.smali` 확인): 기존 `UsbMusicClient.TX_SEEK_TO = 26`(`ae(I)V`)은 `MusicService.aa(I)V`(`resumePlay`)여서 재생 중엔 무동작이었고, 250ms 뒤 폴링(`tx=100`)이 원래 위치를 덮어써 시각적으로만 갔다가 되돌아왔다.
+  - 수정: `UsbMusicClient.TX_SEEK_TO = 97`(`0x61`, `ac(I)I` — `FilePlayerManager.ac(I)I` = `seekToPosition(ms) -> actualMs`)으로 교정. 시크 전 대기 폴링 취소·반환값 확인 즉시 `onUsbTiming` 전파 후 500ms 뒤 폴링 재개. `index.html` `#cc-sheet`·`media_sheet.html` `#seek` 에 드래그/시크 직후 750ms 구위치 덮어쓰기 가드(확인 값·곡 변경 시 즉시 해제)·`H:MM:SS` 및 `mediaDur` 사용·`stopPropagation()` 적용.
+- **좌우 슬라이드 즉시 반응·부드러움 개선**:
+  - `index.html` 홈·대기·전체메뉴 슬라이드: `createSlide()` 첫 `touchmove` 프레임의 강제 동기 리플로우 4곳 제거(`deck/shell.clientWidth` 를 `preview.hidden = false` 앞으로 이동, `void preview.offsetWidth` 제거, `drawMediaCardCanvas` 빠른 캐시 키, `appsContainerSig`+`xmasTileImgGen` 으로 `appsCanvasesNeedPaint` 12개 캔버스 크기 읽기 스킵), 가로 시작 임계 10~24px→7px(300ms 이내, 500ms 꾹 누르기 재배치 유지), `samples` 전체 구간 수집 및 `touchend` 최종 좌표 반영 + 0~1회 `touchmove` 빠른 플릭 폴백(빠른 튕김 누락 차단), `settleSlide` 180~300ms→130~220ms(속도 비례 + 1.2px 미만 조기 마무리, Chrome 30 안전 `rAF` 유지), `updateAllStatuses()` 숨은 요소·불변 DOM·`driverEl.scrollWidth` 강제 레이아웃 생략.
+  - `index.html` 미디어 허브(`bindCcncMediaHub`): 7px 즉시 반응·90ms 롤링 속도·`touchend` 빠른 플릭 폴백·커밋 임계 240→160px·전환 0.18s.
+  - `navbar.html` / `index.html` 하단바 미디어 좌우 곡 넘김: 44px 도달 시 `touchmove` 에서 즉시 반응(+ `touchend` 폴백).
+- **위아래 슬라이드 즉시 반응·부드러움 개선**:
+  - `index.html` 퀵 컨트롤 서랍 열기/닫기·하단바 위로 쓸어 공조 시트·분할 위젯 위아래/오른쪽 닫기: 모두 `touchend` 대기 제거 → `moveGesture` 임계 도달 즉시 발동(`swipeFired` 로 중복·클릭 차단, 슬라이더 `inQcCtrl`·편집기 `qcDraft` 보호, 열린 서랍 빈 영역 `noScroll` 보강, 상단 캐치 10%/최소 48px, 서랍 닫기/열기 0.15s).
+  - `climate_sheet.html`·`media_sheet.html`: 초기 열림 대기 2×rAF+60ms→1×rAF+16ms, 전환 0.34s→0.21s(닫기 220ms), 아래로 끌어 닫기 6px 시작 + 속도 인식 플릭(`dy > 90 || (dy > 28 && vy > 0.35)`), 드래그 뒤 오클릭 차단.
+  - `index.html` `#cc-sheet`: Chrome 30 2D `translateY`(매 프레임 CPU 재그리기)→GPU `translate3d`+0.20s 및 아래로 끌어 닫기(속도 인식) 추가.
+  - `split_panel.html`·`HomeActivity.SplitGestures`: `SplitGestures` `ACTION_MOVE` 즉시 반응(60dp→32dp), `split_panel.html` 위아래·오른쪽 플릭 속도 인식 + 0.17s 전환.
+- **검증**: `c30_check` 0곳(7개 에셋), `legacy_clamp` 0곳(6개 HTML), `bar_guard` 36개 화면 기준값과 같음, Playwright 제스처·시크 14개 시나리오 전체 통과(0에러), Android 4.4 KitKat(`emulator-5580`) `test162`(223) 실기 설치·좌우/위아래 스와이프·공조 시트 열기/닫기(`Displayed +342ms`, 콘솔 오류·크래시 0건 — 에뮬레이터 테스트로 Chrome 30 strict 모드 블록 함수 선언도 사전 차단).
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test162-USB.zip` sha256 `e769a7df95d12eb2e70a1f593b5ad8436c73f899c459e5de56a6bf460d336017` (`private/nemesis/k8-home-0.5.0-test162.apk`, versionCode 223).
+
 ## 0.5.0-test161: 가사 USB — PC 에서 내 재생목록 가사를 받아 USB 로 차에 넣기 (2026-12-06, 미설치, Claude)
+- **Windows 배포 ZIP 1.1.0**: 저장소 기준 `../../deliverables/검수전/가사USB만들기-1.1.0.zip` (36,434,951바이트, SHA-256 `a4c03b0dc0121fcfd8c0931d632a5dae02b1bdf9f261d5e3ab4a55fb2d5457ce`). `python tools/build_lyrics_usb_dist.py`로 빌드한다. 설치·제거 CMD, 사용법, x64 Node와 Playwright를 포함한다.
+  - 새 사용자 데이터 폴더에서 설치·재설치, 번들 런타임의 Edge 실행, 시험 가사로 USB 파일·색인·가져오기 표식 생성, 프로그램만 제거와 데이터 포함 제거를 확인했다.
 - 요청: 유튜브 뮤직·멜론·지니에서 "내가 쓰는" 재생목록 가사를 미리 긁어 USB 로 옮기기. 로그인 필요(비공개 목록), 한 번 누르면 끝나게.
 - PC: `tools/lyrics_usb.cmd`(더블클릭) → `tools/lyrics_usb.cjs`.
   - 처음엔 **자동화 없는 평범한 Edge 창**(전용 프로필 `%LOCALAPPDATA%\k8-tools\lyrics-usb\profile`)으로 로그인 — 구글이 자동화 브라우저 로그인을 막기 때문. 다시 로그인: `lyrics_usb.cmd login`. 그 뒤 실행은 같은 프로필을 headless Edge(playwright)로 연다.

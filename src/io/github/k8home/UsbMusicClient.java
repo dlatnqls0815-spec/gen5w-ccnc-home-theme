@@ -100,7 +100,7 @@ final class UsbMusicClient {
     // HKMC_USBMusic.odex IMusicServiceListener 검증된 트랜잭션 코드
     static final int TX_TOGGLE_SHUFFLE = 22;   // ck()V
     static final int TX_TOGGLE_REPEAT = 23;    // cl()V
-    static final int TX_SEEK_TO = 26;          // ae(I)V (ms)
+    static final int TX_SEEK_TO = 97;          // ac(I)I (seekToPosition, ms -> actualMs)
     static final int TX_PLAY_BY_KEY = 46;      // a(String,String,String,Z)V
     static final int TX_IS_PLAYING = 78;       // isPlaying()Z
     static final int TX_HIDE_CURRENT = 83;     // cJ()Z (FileDeleteThread -> /Hidden_ 이동)
@@ -709,6 +709,8 @@ final class UsbMusicClient {
         if (ms < 0) return;
         binderHandler.post(new Runnable() {
             @Override public void run() {
+                binderHandler.removeCallbacks(pollTask);
+                final int[] sought = new int[]{-1};
                 boolean ok = transactWithBinder(new BinderOp() {
                     @Override public boolean run(IBinder b) throws Exception {
                         Parcel d = Parcel.obtain();
@@ -718,19 +720,33 @@ final class UsbMusicClient {
                             d.writeInt(ms);
                             if (!b.transact(TX_SEEK_TO, d, r, 0)) return false;
                             r.readException();
-                            return true;
+                            int res = r.dataAvail() >= 4 ? r.readInt() : -1;
+                            sought[0] = res;
+                            return res >= 0;
                         } finally {
                             d.recycle();
                             r.recycle();
                         }
                     }
                 });
-                Log.i(TAG, "seekTo(" + ms + ") -> " + ok);
+                Log.i(TAG, "seekTo(" + ms + ") tx=" + TX_SEEK_TO + " -> " + ok + " (res=" + sought[0] + ")");
                 if (ok) {
-                    lastPosMs = ms;
-                    schedulePoll(250);
+                    final long outPos = sought[0];
+                    final long outDur = lastDurMs;
+                    lastPosMs = outPos;
+                    if (shouldStayBound()) schedulePoll(500);
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            for (StateListener l : listeners) {
+                                l.onUsbTiming(outPos, outDur);
+                            }
+                            if (onDone != null) onDone.run();
+                        }
+                    });
+                } else {
+                    if (shouldStayBound()) schedulePoll(250);
+                    if (onDone != null) main.post(onDone);
                 }
-                if (onDone != null) main.post(onDone);
             }
         });
     }
