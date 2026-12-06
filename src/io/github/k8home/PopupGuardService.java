@@ -122,6 +122,10 @@ public final class PopupGuardService extends Service {
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
             }
             media = next;
+            if (!media.title.isEmpty() && !media.placeholderTitle) {
+                LyricsPrefetch.get(PopupGuardService.this).notePlayed(
+                    media.title, media.artist, media.duration, media.source);
+            }
         }
     };
 

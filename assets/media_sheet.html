@@ -203,7 +203,8 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     return p < 0 ? 0 : p;
   }
   function isLyricsSource(src) {
-    return !src || src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie';
+    return !src || src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie'
+      || src === 'aa' || src === 'carplay';
   }
   function setLyricsTrackY(y, animate) {
     if (animate) lyricsTrack.classList.add('anim');

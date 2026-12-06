@@ -1780,7 +1780,8 @@ public final class NavBarService extends Service {
 
     private void refreshLyrics() {
         boolean supported = "bt".equals(media.source) || "usb".equals(media.source)
-            || "melon".equals(media.source) || "genie".equals(media.source);
+            || "melon".equals(media.source) || "genie".equals(media.source)
+            || "aa".equals(media.source) || "carplay".equals(media.source);
         if (!ThemePrefs.lyrics(this) || (!splitLyricsOpen && !sheetLyricsOpen)
                 || !supported || media.title.isEmpty() || media.placeholderTitle) {
             albumKey = "";

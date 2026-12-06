@@ -2,6 +2,8 @@ package io.github.k8home;
 
 import android.content.Context;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -35,6 +37,8 @@ final class LyricsPrefetch {
     private static final int HISTORY_MAX = 500;
     private static final int RUN_MAX = 3000;
     private static final long NET_GAP_MS = 1200;
+    private static final long NOTE_DEBOUNCE_MS = 1000;
+    private static final File NEMESIS_HISTORY = new File("/data/nemesis/logs/k8home.keys/lyrics-history.json");
 
     private static LyricsPrefetch instance;
 
@@ -46,6 +50,7 @@ final class LyricsPrefetch {
     private final Context app;
     private final StockLyrics lyrics;
     private final File historyFile;
+    private final Handler debounceHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile Listener listener;
     private volatile boolean running, stopRequested;
@@ -53,7 +58,33 @@ final class LyricsPrefetch {
     private volatile String phase = "";
     private volatile long lastPushAt;
     private String lastNotedKey = "";
+    private String pendingTitle = "", pendingArtist = "";
+    private int pendingSeconds;
     private StockPlaylist lists;   // 화면용과 따로(화면 쪽 요청을 취소하지 않게)
+
+    private final Runnable commitNote = new Runnable() {
+        @Override public void run() {
+            final String title, artist, key;
+            final int seconds;
+            synchronized (LyricsPrefetch.this) {
+                title = pendingTitle;
+                artist = pendingArtist;
+                seconds = pendingSeconds;
+                if (title.isEmpty()) return;
+                key = title + "\n" + artist;
+                if (key.equals(lastNotedKey)) return;
+                lastNotedKey = key;
+            }
+            worker.execute(new Runnable() {
+                @Override public void run() {
+                    addHistory(title, artist, seconds);
+                    if (running || !ThemePrefs.lyrics(app)) return;
+                    int r = lyrics.prefetchSync(key, title, artist, seconds, always());
+                    if (r == StockLyrics.PRE_SAVED) Log.i(TAG, "saved while playing: " + title);
+                }
+            });
+        }
+    };
 
     private LyricsPrefetch(Context app) {
         this.app = app;
@@ -63,26 +94,33 @@ final class LyricsPrefetch {
 
     void setListener(Listener l) { listener = l; }
 
-    /** 곡이 바뀔 때(HomeActivity.syncMedia). 같은 곡이면 아무것도 안 한다. */
+    /** 곡이 바뀔 때(HomeActivity·PopupGuardService). 1초 디바운스로 중복·가수 누락 기록을 막는다. */
     void notePlayed(final String title, final String artist, long durationMs, String source) {
-        if (title == null || title.trim().isEmpty()) return;
+        if (title == null) return;
+        final String cleanTitle = title.trim();
+        if (cleanTitle.isEmpty()) return;
         if (!"bt".equals(source) && !"usb".equals(source) && !"melon".equals(source) && !"genie".equals(source)
                 && !"aa".equals(source) && !"carplay".equals(source)) return;
-        final String a = artist == null ? "" : artist;
-        final String key = title + "\n" + a;
-        synchronized (this) {
-            if (key.equals(lastNotedKey)) return;
-            lastNotedKey = key;
-        }
+        final String cleanArtist = artist == null ? "" : artist.trim();
         final int seconds = durationMs > 0 ? (int) (durationMs / 1000) : 0;
-        worker.execute(new Runnable() {
-            @Override public void run() {
-                addHistory(title, a, seconds);
-                if (running || !ThemePrefs.lyrics(app)) return;
-                int r = lyrics.prefetchSync(key, title.trim(), a.trim(), seconds, always());
-                if (r == StockLyrics.PRE_SAVED) Log.i(TAG, "saved while playing: " + title);
+        synchronized (this) {
+            String nextArtist = cleanArtist;
+            int nextSeconds = seconds;
+            if (cleanTitle.equals(pendingTitle)) {
+                if (nextArtist.isEmpty() && !pendingArtist.isEmpty()) nextArtist = pendingArtist;
+                if (nextSeconds <= 0 && pendingSeconds > 0) nextSeconds = pendingSeconds;
             }
-        });
+            String nextKey = cleanTitle + "\n" + nextArtist;
+            if (nextKey.equals(lastNotedKey) && cleanTitle.equals(pendingTitle)
+                    && nextArtist.equals(pendingArtist)) {
+                return;
+            }
+            pendingTitle = cleanTitle;
+            pendingArtist = nextArtist;
+            pendingSeconds = nextSeconds;
+        }
+        debounceHandler.removeCallbacks(commitNote);
+        debounceHandler.postDelayed(commitNote, NOTE_DEBOUNCE_MS);
     }
 
     void start(final int userType) {
@@ -193,30 +231,85 @@ final class LyricsPrefetch {
             next.put(me);
             for (int i = 0; i < old.length() && next.length() < HISTORY_MAX; i++) {
                 JSONObject o = old.optJSONObject(i);
-                if (o == null || (title.equals(o.optString("t")) && artist.equals(o.optString("a")))) continue;
+                if (o == null) continue;
+                String ot = o.optString("t");
+                String oa = o.optString("a");
+                if (title.equals(ot) && (artist.equals(oa) || (!artist.isEmpty() && oa.isEmpty()))) continue;
                 next.put(o);
             }
-            File parent = historyFile.getParentFile();
-            if (parent != null && !parent.isDirectory()) parent.mkdirs();
-            FileOutputStream out = new FileOutputStream(historyFile);
-            try { out.write(next.toString().getBytes("UTF-8")); } finally { out.close(); }
+            byte[] payload = next.toString().getBytes("UTF-8");
+            int ok = 0;
+            if (writeHistoryFile(historyFile, payload, false)) ok++;
+            if (writeHistoryFile(NEMESIS_HISTORY, payload, true)) ok++;
+            if (ok == 0) Log.w(TAG, "history write failed: no writable place");
         } catch (Throwable t) {
             Log.w(TAG, "history write failed: " + t);
         }
     }
 
-    private synchronized JSONArray readHistoryJson() {
+    private static boolean writeHistoryFile(File target, byte[] payload, boolean worldOpen) {
+        File parent = target.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) return false;
+        File tmp = new File(parent, target.getName() + ".tmp");
         try {
-            if (!historyFile.isFile()) return new JSONArray();
-            FileInputStream in = new FileInputStream(historyFile);
+            FileOutputStream out = new FileOutputStream(tmp);
             try {
-                byte[] buf = new byte[(int) Math.min(historyFile.length(), 512 * 1024)];
+                out.write(payload);
+                out.getFD().sync();
+            } finally {
+                out.close();
+            }
+            if (worldOpen) {
+                tmp.setReadable(true, false);
+                tmp.setWritable(true, false);
+            }
+            if (!tmp.renameTo(target)) {
+                if (target.exists()) target.delete();
+                if (!tmp.renameTo(target)) {
+                    tmp.delete();
+                    FileOutputStream direct = new FileOutputStream(target);
+                    try { direct.write(payload); } finally { direct.close(); }
+                    if (worldOpen) {
+                        target.setReadable(true, false);
+                        target.setWritable(true, false);
+                    }
+                }
+            }
+            return true;
+        } catch (Throwable t) {
+            tmp.delete();
+            return false;
+        }
+    }
+
+    private synchronized JSONArray readHistoryJson() {
+        File first = historyFile;
+        File second = NEMESIS_HISTORY;
+        if (second.isFile() && second.canRead() && second.length() > 0
+                && (!first.isFile() || !first.canRead() || first.length() == 0
+                    || second.lastModified() > first.lastModified())) {
+            File swap = first;
+            first = second;
+            second = swap;
+        }
+        JSONArray parsed = parseHistoryFile(first);
+        if (parsed != null) return parsed;
+        parsed = parseHistoryFile(second);
+        return parsed != null ? parsed : new JSONArray();
+    }
+
+    private static JSONArray parseHistoryFile(File file) {
+        if (file == null || !file.isFile() || !file.canRead() || file.length() <= 0) return null;
+        try {
+            FileInputStream in = new FileInputStream(file);
+            try {
+                byte[] buf = new byte[(int) Math.min(file.length(), 512 * 1024)];
                 int n = 0, r;
                 while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
                 return new JSONArray(new String(buf, 0, n, "UTF-8"));
             } finally { in.close(); }
         } catch (Throwable t) {
-            return new JSONArray();
+            return null;
         }
     }
 
