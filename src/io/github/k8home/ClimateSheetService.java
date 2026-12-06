@@ -103,6 +103,7 @@ public final class ClimateSheetService extends Service {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return true; }
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web) return;
+                lastState = "";
                 ready = true;
                 push();
             }
@@ -132,7 +133,8 @@ public final class ClimateSheetService extends Service {
     }
 
     private volatile JSONObject climateState = new JSONObject();
-    private String lastState = "";
+    private volatile String lastState = "";
+    private boolean closing;
 
     private void push() {
         if (web == null || !ready) return;
@@ -148,7 +150,9 @@ public final class ClimateSheetService extends Service {
                 if (!state.has("climate")) state.put("climate", climateState);
             } catch (JSONException ignored) { }
             String text = state.toString();
-            if (!text.equals(lastState)) { lastState = text; Log.i(TAG, "state " + text); }   // 차에서 읽은 값 확인용
+            if (text.equals(lastState)) return;   // 변한 값이 없으면 700ms 마다 WebView JS 재평가를 생략한다
+            lastState = text;
+            Log.i(TAG, "state " + text);   // 차에서 읽은 값 확인용
             final String script = "window.K8Sheet && window.K8Sheet.state(" + JSONObject.quote(text) + ")";
             handler.post(new Runnable() {
                 @Override public void run() {
@@ -159,10 +163,15 @@ public final class ClimateSheetService extends Service {
     };
 
     private void close() {
+        if (closing) return;
+        closing = true;
         if (shown == this) shown = null;
         handler.removeCallbacks(poll);
         if (climate != null) climate.stop();
-        if (web != null && worker != null) worker.post(new Runnable() { @Override public void run() { cabin.listen(false); cabin.listenVr(false); } });
+        if (worker != null) {
+            worker.removeCallbacks(read);
+            worker.post(new Runnable() { @Override public void run() { cabin.listen(false); cabin.listenVr(false); } });
+        }
         if (web != null) {
             WebView view = web;
             web = null;
@@ -225,7 +234,8 @@ public final class ClimateSheetService extends Service {
 
     @Override public void onDestroy() {
         close();
-        workerThread.quit();
+        // quit() 은 대기 중인 cabin.listen(false)/listenVr(false) 를 버려 Binder 리스너 3종이 누수된다 → quitSafely() 사용
+        workerThread.quitSafely();
         super.onDestroy();
     }
 

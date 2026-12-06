@@ -199,6 +199,7 @@ public final class KeyHelper {
             LocalSocket client;
             try {
                 client = server.accept();
+                client.setSoTimeout(2000);
                 acceptFails = 0;
             } catch (IOException e) {
                 // 핸들이 모자라면(EMFILE) 바로 죽지 않고 잠깐 쉬었다 다시. 계속되면 끝내 NEMESIS 가 새로 띄우게 한다.
@@ -223,7 +224,8 @@ public final class KeyHelper {
     /** true 면 그 연결은 다른 스레드가 맡아 닫는다(좌표 찍기 화면 구조 읽기: 수 초 걸려 미디어 키 등을 막지 않게). */
     static boolean handle(LocalSocket client) throws Exception {
         int uid = client.getPeerCredentials().getUid();
-        int allowed = clientUid();
+        int allowed = clientUid(false);
+        if (uid != allowed) allowed = clientUid(true);
         OutputStream out = client.getOutputStream();
         if (uid != allowed) {
             log("rejected uid " + uid);
@@ -233,7 +235,7 @@ public final class KeyHelper {
         String line = readLine(client.getInputStream());
         String trimmed = line == null ? "" : line.trim();
         if (trimmed.equals("streamcover") || trimmed.startsWith("streamcover ")) {
-            return handleStreamCover(out, trimmed);
+            return startStreamCover(client, out, trimmed);
         }
         if (trimmed.equals("streamlist") || trimmed.startsWith("streamlist ")) {
             return startStreamList(client, out, trimmed);
@@ -285,10 +287,24 @@ public final class KeyHelper {
             }
             sendBackKey();
         } else if (code == AA || code == CARPLAY) {
-            if (code == AA) startActivity(AA_COMPONENT);
-            // test141: 순정 런처(Launcher_WP3)는 DipoActivity 를 CarPlayMode=2·EXTRA_TAB_VALUE=-1 을 실어 연다.
-            // 값 없이 열면 CarPlay 화면이 안 뜬다는 제보(AA 는 값 없이도 됨) → 순정과 같은 값을 넘긴다.
-            else startActivity(CARPLAY_COMPONENT, "--ei", "CarPlayMode", "2", "--ei", "EXTRA_TAB_VALUE", "-1");
+            final int startCode = code;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (startCode == AA) startActivity(AA_COMPONENT);
+                        // test141: 순정 런처(Launcher_WP3)는 DipoActivity 를 CarPlayMode=2·EXTRA_TAB_VALUE=-1 을 실어 연다.
+                        else startActivity(CARPLAY_COMPONENT, "--ei", "CarPlayMode", "2", "--ei", "EXTRA_TAB_VALUE", "-1");
+                        out.write("ok\n".getBytes("US-ASCII"));
+                        out.flush();
+                    } catch (Exception e) {
+                        log("start activity err: " + e);
+                        try { out.write("fail\n".getBytes("US-ASCII")); out.flush(); } catch (IOException ignored) { }
+                    } finally {
+                        closeClient(client);
+                    }
+                }
+            }, "k8home-start").start();
+            return true;
         } else if (code > PICK_TAP && code <= PICK_TAP + PICK_LABELS.length) {
             int index = code - PICK_TAP - 1;
             if (!NAVI_PACKAGE.equals(foregroundPackage())) {
@@ -342,9 +358,26 @@ public final class KeyHelper {
             }
             log("route tap " + ROUTE_LABELS[index] + (lastStateSplit ? " split" : ""));
         } else if (code == SAVE_LOG) {
-            String where = saveLog();
-            out.write(((where != null ? "ok " + where : "fail") + "\n").getBytes("US-ASCII"));
-            return false;
+            if (!saveLogBusy.compareAndSet(false, true)) {
+                out.write("busy\n".getBytes("US-ASCII"));
+                return false;
+            }
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        String where = saveLog();
+                        out.write(((where != null ? "ok " + where : "fail") + "\n").getBytes("US-ASCII"));
+                        out.flush();
+                    } catch (Exception e) {
+                        log("saveLog err: " + e);
+                        try { out.write("fail\n".getBytes("US-ASCII")); out.flush(); } catch (IOException ignored) { }
+                    } finally {
+                        saveLogBusy.set(false);
+                        closeClient(client);
+                    }
+                }
+            }, "k8home-savelog").start();
+            return true;
         } else {
             sendKey(code);
         }
@@ -434,6 +467,26 @@ public final class KeyHelper {
             this.mtime = mtime;
             this.version = name + ":" + len + ":" + mtime;
         }
+    }
+
+    private static final java.util.concurrent.ExecutorService streamCoverPool =
+        java.util.concurrent.Executors.newFixedThreadPool(2);
+    private static final java.util.concurrent.atomic.AtomicBoolean saveLogBusy =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    private static boolean startStreamCover(final LocalSocket client, final OutputStream out, final String line) {
+        streamCoverPool.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    handleStreamCover(out, line);
+                } catch (Exception e) {
+                    log("streamcover err: " + e);
+                } finally {
+                    closeClient(client);
+                }
+            }
+        });
+        return true;
     }
 
     static boolean handleStreamCover(OutputStream out, String line) throws IOException {
@@ -1039,6 +1092,7 @@ public final class KeyHelper {
                 secondUser == 1 ? "FirstUserRadioSearchGenieSong" : "SecondUserRadioSearchGenieSong"
             };
 
+        int[] bestBudget = new int[] { PLAYLIST_MAX_BYTES - 4096 };
         JSONArray bestItems = null;
         String bestTable = "";
         int bestCur = -1;
@@ -1047,33 +1101,38 @@ public final class KeyHelper {
             if (!tables.contains(tbl)) continue;
             boolean radioTable = tbl.contains("RadioSearch");
             int tableUser = tbl.startsWith("SecondUser") ? 2 : 1;
-            JSONArray items = readSongTable(db, tbl, radioTable);
+            int[] tryBudget = new int[] { PLAYLIST_MAX_BYTES - 4096 };
+            JSONArray items = readSongTable(db, tbl, radioTable, tryBudget);
             if (items == null || items.length() == 0) continue;
             int matchedPos = findTitleInItems(items, currentTitle);
             if (matchedPos >= 0) {
                 bestItems = items;
                 bestTable = tbl;
                 bestCur = matchedPos;
+                bestBudget = tryBudget;
                 break;
             }
             if (bestItems == null) {
                 bestItems = items;
                 bestTable = tbl;
                 bestCur = !radioTable ? userCurIdx[tableUser] : -1;
+                bestBudget = tryBudget;
             }
         }
         if ((bestItems == null || bestItems.length() == 0) && tables.contains("DataCommonSong")) {
-            JSONArray common = readCommonSongTable(db, "DataCommonSong", serviceKey);
+            int[] tryBudget = new int[] { PLAYLIST_MAX_BYTES - 4096 };
+            JSONArray common = readCommonSongTable(db, "DataCommonSong", serviceKey, tryBudget);
             if (common != null && common.length() > 0) {
                 bestItems = common;
                 bestTable = "DataCommonSong";
                 bestCur = findTitleInItems(common, currentTitle);
+                bestBudget = tryBudget;
             }
         }
         if (bestItems == null || bestItems.length() == 0) return "";
-        // 라디오 검색곡 테이블이 따로 있으면 함께 첨부해 멜론/지니 좌측 "라디오 검색" 카테고리에 표시한다.
+        // 라디오 검색곡 테이블이 따로 있으면 남은 바이트 예산 안에서만 첨부(320KB 초과로 본 목록까지 유실되는 문제 차단).
         JSONArray radioItems = null;
-        if (!bestTable.contains("RadioSearch")) {
+        if (!bestTable.contains("RadioSearch") && bestBudget[0] > 4096) {
             String[] radioTables = "melon".equals(source)
                 ? new String[] {
                     firstUser == 1 ? "FirstUserRadioSearchMelonSong" : "SecondUserRadioSearchMelonSong",
@@ -1085,7 +1144,8 @@ public final class KeyHelper {
                 };
             for (int r = 0; r < radioTables.length; r++) {
                 if (tables.contains(radioTables[r])) {
-                    JSONArray tmp = readSongTable(db, radioTables[r], true);
+                    int[] radioBudget = new int[] { bestBudget[0] };
+                    JSONArray tmp = readSongTable(db, radioTables[r], true, radioBudget);
                     if (tmp != null && tmp.length() > 0) { radioItems = tmp; break; }
                 }
             }
@@ -1102,7 +1162,12 @@ public final class KeyHelper {
             root.put("total", totalRows);
             root.put("items", bestItems);
             if (radioItems != null && radioItems.length() > 0) root.put("radioItems", radioItems);
-            return root.toString();
+            String json = root.toString();
+            if (radioItems != null && json.getBytes("UTF-8").length > PLAYLIST_MAX_BYTES) {
+                root.remove("radioItems");
+                json = root.toString();
+            }
+            return json;
         } catch (Exception e) {
             log("streamlist json " + bestTable + ": " + e);
             return "";
@@ -1123,19 +1188,19 @@ public final class KeyHelper {
         return 0;
     }
 
-    private static JSONArray readSongTable(SQLiteDatabase db, String table, boolean radioTable) {
+    private static JSONArray readSongTable(SQLiteDatabase db, String table, boolean radioTable, int[] remainingBudget) {
         String sql = radioTable
             ? ("SELECT * FROM " + table + " ORDER BY search_time DESC, id DESC LIMIT " + STREAM_LIST_MAX_ITEMS)
             : ("SELECT * FROM " + table + " ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS);
         Cursor c = null;
         try {
             c = db.rawQuery(sql, null);
-            return cursorToSongArray(c, radioTable);
+            return cursorToSongArray(c, radioTable, remainingBudget);
         } catch (Throwable ignored) {
             if (c != null) { try { c.close(); } catch (Throwable ignored2) { } c = null; }
             try {
                 c = db.rawQuery("SELECT * FROM " + table + " ORDER BY id ASC LIMIT " + STREAM_LIST_MAX_ITEMS, null);
-                return cursorToSongArray(c, true);
+                return cursorToSongArray(c, true, remainingBudget);
             } catch (Throwable ignored3) {
                 return null;
             }
@@ -1144,14 +1209,14 @@ public final class KeyHelper {
         }
     }
 
-    private static JSONArray readCommonSongTable(SQLiteDatabase db, String table, String serviceKey) {
+    private static JSONArray readCommonSongTable(SQLiteDatabase db, String table, String serviceKey, int[] remainingBudget) {
         Cursor c = null;
         try {
             c = db.rawQuery(
                 "SELECT * FROM " + table
                     + " WHERE streaming_service=? ORDER BY song_index ASC, id ASC LIMIT " + STREAM_LIST_MAX_ITEMS,
                 new String[] { serviceKey });
-            return cursorToSongArray(c, false);
+            return cursorToSongArray(c, false, remainingBudget);
         } catch (Throwable ignored) {
             return null;
         } finally {
@@ -1159,7 +1224,7 @@ public final class KeyHelper {
         }
     }
 
-    private static JSONArray cursorToSongArray(Cursor c, boolean radioTable) throws Exception {
+    private static JSONArray cursorToSongArray(Cursor c, boolean radioTable, int[] remainingBudget) throws Exception {
         JSONArray arr = new JSONArray();
         if (c == null) return arr;
         int iName = c.getColumnIndex("song_name");
@@ -1171,7 +1236,6 @@ public final class KeyHelper {
         int iFav = c.getColumnIndex("favorite");
         int iDur = radioTable ? -1 : c.getColumnIndex("duration");
         int iSongIdx = radioTable ? -1 : c.getColumnIndex("song_index");
-        int approxBytes = 64;
         int seq = 0;
         int dbPos = 0;
         while (c.moveToNext()) {
@@ -1188,8 +1252,10 @@ public final class KeyHelper {
             long dur = (iDur >= 0 && !c.isNull(iDur)) ? c.getLong(iDur) : 0L;
             if (dur > 0 && dur < 3600) dur *= 1000L;   // 초 단위 저장 대응
             int sidx = (iSongIdx >= 0 && !c.isNull(iSongIdx)) ? c.getInt(iSongIdx) : seq;
-            approxBytes += 80 + (title.length() + artist.length() + album.length()) * 3 + imgUrl.length();
-            if (approxBytes > PLAYLIST_MAX_BYTES - 2048) break;
+            int rowEst = 140 + (title.length() + artist.length() + album.length()) * 3
+                + albumId.length() + songId.length() + imgUrl.length() + (imgUrl.length() / 4);
+            if (remainingBudget[0] - rowEst < 0) break;
+            remainingBudget[0] -= rowEst;
             JSONObject obj = new JSONObject();
             obj.put("t", title);
             obj.put("a", artist);
@@ -1458,6 +1524,7 @@ public final class KeyHelper {
             int cur = parseIntAfter(row, "currentIndex:");
             int sz = parseIntAfter(row, "listSize:");
             synchronized (streamLock) {
+                if (ts > 0 && streamJumpMinWallMs > 0 && ts < streamJumpMinWallMs) return;
                 if (cur >= 0) lastTuneCurIdx = cur;
                 if (sz > 0) lastTuneListSize = sz;
             }
@@ -1470,6 +1537,7 @@ public final class KeyHelper {
             int next = parseIntAfter(row, STREAM_MOVE_NEW_MARKER);
             if (next >= 0) {
                 synchronized (streamLock) {
+                    if (ts > 0 && streamJumpMinWallMs > 0 && ts < streamJumpMinWallMs) return;
                     lastTuneChangeIdx = next;
                     lastTuneSeq++;
                     lastTuneAt = SystemClock.elapsedRealtime();
@@ -1528,6 +1596,8 @@ public final class KeyHelper {
      * 요청: "streamjump cancel" | "streamjump <melon|genie> <targetIdx> [curIdx] [listSize]"
      * 응답: "ok <idx>\n" | "unsupported\n" | "cancelled\n" | "range\n" | "stalled\n" | "timeout\n" | "bad\n"
      */
+    private static long streamJumpMinWallMs;
+
     private static boolean startStreamJump(final LocalSocket client, final OutputStream out, String command)
             throws IOException {
         String[] parts = command.trim().split("\\s+");
@@ -1573,6 +1643,9 @@ public final class KeyHelper {
         synchronized (streamLock) {
             myGen = ++streamJumpGen;
             watcherWasRunning = streamWatcherRunning;
+            lastTuneListSize = -1;
+            lastTuneChangeIdx = -1;
+            streamJumpMinWallMs = System.currentTimeMillis() - 300L;
             streamLock.notifyAll();
         }
         ensureStreamWatcher();
@@ -1631,7 +1704,7 @@ public final class KeyHelper {
     private static String runStreamJump(int myGen, String source, int targetIdx, int curHint,
             int sizeHint, boolean watcherWasRunning) throws Exception {
         if (!watcherWasRunning) {
-            Thread.sleep(90);
+            Thread.sleep(250);
         }
         int initSize = sizeHint > 1 ? sizeHint : Math.max(targetIdx + 1, 2);
         int initCur = (curHint >= 0 && curHint < initSize) ? curHint : 0;
@@ -1640,6 +1713,7 @@ public final class KeyHelper {
         synchronized (streamLock) {
             if (streamJumpGen != myGen) return "cancelled";
             streamLastQueryAt = SystemClock.elapsedRealtime();
+            streamJumpMinWallMs = System.currentTimeMillis() - 300L;
             seq0 = lastTuneSeq;
         }
         sendKey(probeDir);
@@ -1673,7 +1747,16 @@ public final class KeyHelper {
             }
             if (targetIdx >= liveSize) return "range";
             int dist = shortestTuneDist(liveIdx, targetIdx, liveSize);
-            if (dist == 0) break;
+            if (dist == 0) {
+                // TUNE_ENTER 직전 40ms 안정화 뒤 지연 로그로 인덱스가 밀리지 않았는지 재확인한다.
+                Thread.sleep(40);
+                synchronized (streamLock) {
+                    if (streamJumpGen != myGen) return "cancelled";
+                    liveIdx = lastTuneChangeIdx;
+                }
+                if (liveIdx == targetIdx) break;
+                continue;
+            }
             int stepDir = shortestTuneDir(liveIdx, targetIdx, liveSize);
             int beforeSeq;
             synchronized (streamLock) { beforeSeq = lastTuneSeq; }
@@ -1716,10 +1799,6 @@ public final class KeyHelper {
         if (liveIdx != targetIdx) {
             log("streamjump " + source + " miss live=" + liveIdx + " target=" + targetIdx + " ticks=" + totalSent);
             return "timeout";
-        }
-        Thread.sleep(40);
-        synchronized (streamLock) {
-            if (streamJumpGen != myGen) return "cancelled";
         }
         sendKey(KEYCODE_TUNE_ENTER);
         log("streamjump " + source + " ok target=" + targetIdx + " ticks=" + totalSent);
@@ -2534,15 +2613,32 @@ public final class KeyHelper {
         return sb.toString();
     }
 
-    /** The app's uid from /data/system/packages.list ("name uid debug dataDir ..."), or -2. */
+    private static final Object PKG_UID_LOCK = new Object();
+    private static long cachedPkgMtime = -1L, cachedPkgSize = -1L;
+    private static int cachedClientUid = -2;
+
+    /** The app's uid from /data/system/packages.list ("name uid debug dataDir ..."), or -2. Cached by (mtime, size). */
     static int clientUid() {
+        return clientUid(false);
+    }
+
+    static int clientUid(boolean force) {
+        File pkgList = new File("/data/system/packages.list");
+        long mtime = pkgList.lastModified();
+        long size = pkgList.length();
+        synchronized (PKG_UID_LOCK) {
+            if (!force && cachedClientUid >= 10000 && mtime == cachedPkgMtime && size == cachedPkgSize) {
+                return cachedClientUid;
+            }
+        }
+        int found = -2;
         BufferedReader r = null;
         try {
-            r = new BufferedReader(new FileReader("/data/system/packages.list"));
+            r = new BufferedReader(new FileReader(pkgList));
             String line;
             while ((line = r.readLine()) != null) {
                 int uid = uidFromLine(line);
-                if (uid >= 0) return uid;
+                if (uid >= 0) { found = uid; break; }
             }
         } catch (IOException e) {
             log("packages.list: " + e);
@@ -2554,24 +2650,61 @@ public final class KeyHelper {
                 }
             }
         }
-        return -2;
+        synchronized (PKG_UID_LOCK) {
+            cachedPkgMtime = mtime;
+            cachedPkgSize = size;
+            cachedClientUid = found;
+        }
+        return found;
     }
 
     static int uidFromLine(String line) {
-        String[] f = line.trim().split("\\s+");
-        if (f.length < 2 || !CLIENT_PACKAGE.equals(f[0])) return -1;
+        if (line == null) return -1;
+        int len = line.length();
+        int i = 0;
+        while (i < len && line.charAt(i) <= ' ') i++;
+        if (!line.startsWith(CLIENT_PACKAGE, i)) return -1;
+        int pEnd = i + CLIENT_PACKAGE.length();
+        if (pEnd >= len || line.charAt(pEnd) > ' ') return -1;
+        int uStart = pEnd;
+        while (uStart < len && line.charAt(uStart) <= ' ') uStart++;
+        int uEnd = uStart;
+        while (uEnd < len && line.charAt(uEnd) > ' ') uEnd++;
+        if (uEnd <= uStart) return -1;
         try {
-            int uid = Integer.parseInt(f[1]);
+            int uid = Integer.parseInt(line.substring(uStart, uEnd));
             return uid >= 10000 ? uid : -1;
         } catch (NumberFormatException e) {
             return -1;
         }
     }
 
+    private static final Object SERVICE_CACHE_LOCK = new Object();
+    private static Method smGetServiceMethod;
+    private static IBinder cachedModeBinder;
+    private static Object cachedModeInterface;
+    private static Method cachedGetFgMethod;
+    private static Object cachedInputManager;
+    private static Method cachedInjectMethod;
+
+    private static IBinder modeBinder() throws Exception {
+        synchronized (SERVICE_CACHE_LOCK) {
+            if (cachedModeBinder != null && cachedModeBinder.isBinderAlive()) return cachedModeBinder;
+            if (smGetServiceMethod == null) {
+                smGetServiceMethod = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
+            }
+            IBinder b = (IBinder) smGetServiceMethod.invoke(null, SERVICE);
+            if (b != null) {
+                cachedModeBinder = b;
+                cachedModeInterface = null;
+                cachedGetFgMethod = null;
+            }
+            return b;
+        }
+    }
+
     static void sendKey(int code) throws Exception {
-        Class<?> sm = Class.forName("android.os.ServiceManager");
-        Method get = sm.getMethod("getService", String.class);
-        IBinder binder = (IBinder) get.invoke(null, SERVICE);
+        IBinder binder = modeBinder();
         if (binder == null) throw new IllegalStateException("mode service missing");
         Parcel data = Parcel.obtain(), reply = Parcel.obtain();
         try {
@@ -2581,6 +2714,9 @@ public final class KeyHelper {
             binder.transact(TRANSACTION_GENERATE_KEY_EVENT, data, reply, 0);
             reply.readException();
             log("key " + code);
+        } catch (Exception e) {
+            synchronized (SERVICE_CACHE_LOCK) { cachedModeBinder = null; cachedModeInterface = null; }
+            throw e;
         } finally {
             data.recycle();
             reply.recycle();
@@ -2590,13 +2726,23 @@ public final class KeyHelper {
     /** Foreground package from the mode manager (same service as the keys), or "". */
     static String foregroundPackage() {
         try {
-            Class<?> sm = Class.forName("android.os.ServiceManager");
-            IBinder binder = (IBinder) sm.getMethod("getService", String.class).invoke(null, SERVICE);
-            Class<?> stub = Class.forName("com.hkmc.mode.IModeManager$Stub");
-            Object mode = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
-            Object pkg = mode.getClass().getMethod("getForegroundPackageName").invoke(mode);
+            Object mode;
+            Method getFg;
+            synchronized (SERVICE_CACHE_LOCK) {
+                IBinder binder = modeBinder();
+                if (binder == null) return "";
+                if (cachedModeInterface == null || cachedGetFgMethod == null) {
+                    Class<?> stub = Class.forName("com.hkmc.mode.IModeManager$Stub");
+                    cachedModeInterface = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
+                    cachedGetFgMethod = cachedModeInterface.getClass().getMethod("getForegroundPackageName");
+                }
+                mode = cachedModeInterface;
+                getFg = cachedGetFgMethod;
+            }
+            Object pkg = getFg.invoke(mode);
             return pkg == null ? "" : pkg.toString();
         } catch (Exception e) {
+            synchronized (SERVICE_CACHE_LOCK) { cachedModeBinder = null; cachedModeInterface = null; cachedGetFgMethod = null; }
             log("foreground: " + e);
             return "";
         }
@@ -2604,9 +2750,17 @@ public final class KeyHelper {
 
     /** One finger tap through InputManager (the system uid holds INJECT_EVENTS). */
     static boolean tap(float x, float y) throws Exception {
-        Class<?> im = Class.forName("android.hardware.input.InputManager");
-        Object manager = im.getMethod("getInstance").invoke(null);
-        Method inject = im.getMethod("injectInputEvent", Class.forName("android.view.InputEvent"), int.class);
+        Object manager;
+        Method inject;
+        synchronized (SERVICE_CACHE_LOCK) {
+            if (cachedInputManager == null || cachedInjectMethod == null) {
+                Class<?> im = Class.forName("android.hardware.input.InputManager");
+                cachedInputManager = im.getMethod("getInstance").invoke(null);
+                cachedInjectMethod = im.getMethod("injectInputEvent", Class.forName("android.view.InputEvent"), int.class);
+            }
+            manager = cachedInputManager;
+            inject = cachedInjectMethod;
+        }
         long down = SystemClock.uptimeMillis();
         MotionEvent press = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0);
         MotionEvent release = MotionEvent.obtain(down, down + 60, MotionEvent.ACTION_UP, x, y, 0);
@@ -2838,7 +2992,7 @@ public final class KeyHelper {
                     try { Thread.sleep(2000); } catch (InterruptedException ignored) { }
                     tick++;
                     boolean changed = !dex.exists() || dex.lastModified() != stamp || dex.length() != size;
-                    if (!changed && hash >= 0 && tick % 5 == 0) {
+                    if (!changed && hash >= 0 && tick % 15 == 0) {
                         long cur = crc32(dex);
                         if (cur >= 0 && cur != hash) changed = true;
                     }
@@ -2871,21 +3025,26 @@ public final class KeyHelper {
         }
     }
 
+    private static final Object LOG_LOCK = new Object();
+    private static final SimpleDateFormat LOG_FMT = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US);
+
     static void log(String msg) {
-        String line = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date()) + " " + msg;
-        System.out.println(line);
-        // keys.log 는 adb 셸이 못 읽는다(실차 Permission denied). 같은 줄을 logcat 에도 남겨 `logcat -s K8KeyHelper` 로 본다.
-        try { android.util.Log.i("K8KeyHelper", msg); } catch (Throwable ignored) { }
-        try {
-            File f = new File(LOG);
-            if (f.length() > LOG_LIMIT) f.renameTo(new File(LOG + ".1"));
-            FileWriter w = new FileWriter(f, true);
+        synchronized (LOG_LOCK) {
+            String line = LOG_FMT.format(new Date()) + " " + msg;
+            System.out.println(line);
+            // keys.log 는 adb 셸이 못 읽는다(실차 Permission denied). 같은 줄을 logcat 에도 남겨 `logcat -s K8KeyHelper` 로 본다.
+            try { android.util.Log.i("K8KeyHelper", msg); } catch (Throwable ignored) { }
             try {
-                w.write(line + "\n");
-            } finally {
-                w.close();
+                File f = new File(LOG);
+                if (f.length() > LOG_LIMIT) f.renameTo(new File(LOG + ".1"));
+                FileWriter w = new FileWriter(f, true);
+                try {
+                    w.write(line + "\n");
+                } finally {
+                    w.close();
+                }
+            } catch (IOException ignored) {
             }
-        } catch (IOException ignored) {
         }
     }
 }

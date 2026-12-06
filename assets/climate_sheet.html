@@ -42,7 +42,7 @@ button { font-family: inherit; color: inherit; outline: none; }
 .pm { position: absolute; top: 14px; width: 60px; height: 60px; border-radius: 30px; background: #2e2e2e; border: 0; padding: 0; font-size: 36px; color: #eef1f4; }
 #fan svg { position: absolute; left: 110px; top: 15px; }
 #fanv { position: absolute; left: 178px; top: 12px; width: 50px; text-align: center; font-size: 50px; line-height: 64px; }
-.c { position: absolute; top: 498px; width: 136px; height: 84px; border-radius: 14px; background: #1b1b1b; border: 2px solid rgba(255,255,255,.08); padding: 0; font-size: 28px; }
+.c { position: absolute; top: 498px; width: 136px; height: 84px; border-radius: 14px; background: #1b1b1b; border: 2px solid rgba(255,255,255,.08); padding: 0; font-size: 28px; white-space: nowrap; }
 .c svg { vertical-align: middle; }
 .c small { font-size: 22px; color: #c3c9cf; margin-left: 4px; vertical-align: middle; }
 .c.on { border-color: #1e8a79; }
@@ -110,7 +110,7 @@ button { font-family: inherit; color: inherit; outline: none; }
 (function () {
   'use strict';
   var stage = document.getElementById('stage'), sheet = document.getElementById('sheet'), dim = document.getElementById('dim');
-  var st = {}, closing = false, lastJson = null;
+  var st = {}, closing = false, lastJson = null, lastIntake = -1;
   var RECIRC = '<svg width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="m9.25 15l1.05-1.05l-.675-.7h2q1.2 0 2.038-.837t.837-2.038t-.837-2.037t-2.038-.838H7.25V9h4.375q.575 0 .975.4t.4.975t-.4.975t-.975.4h-2l.675-.675L9.25 10l-2.5 2.5zM6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712L18 9.5l4.175.35q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m0-2q.625 0 1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-5.2-.45l-2.925-4.9H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18m5.5-5.75"/></svg>';  // Google Material Symbols car_fan_recirculate_2 (Apache 2.0)
   var FRESH = '<svg width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="M6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712l.85 1.4l-1.375 1.6L13.875 6.5H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18t1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-3.65-.325l1.6-1.85l2.225.175q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m3.5-5.5l1.05-1.05l-.675-.7h4.95L21.55 5.5l-1.125-1l-5.775 6.75h-4.275l.675-.7L10 9.5L7.5 12z"/></svg>';  // Google Material Symbols car_fan_recirculate (Apache 2.0)
   function send(action, value) { if (window.K8Climate) window.K8Climate.action(action, value || 0); }
@@ -217,7 +217,11 @@ button { font-family: inherit; color: inherit; outline: none; }
     var chips = all('[data-tog]').filter(function (b) { return !b.hidden && !b.getAttribute('data-cls'); });
     var cx = 888 - (chips.length * 136 + (chips.length - 1) * 12) / 2;
     chips.forEach(function (b, i) { b.style.left = (cx + i * 148) + 'px'; });
-    document.getElementById('intakeIcon').innerHTML = c.intake === 1 ? RECIRC : FRESH;
+    var nextIntake = c.intake === 1 ? 1 : 0;
+    if (nextIntake !== lastIntake) {
+      lastIntake = nextIntake;
+      document.getElementById('intakeIcon').innerHTML = nextIntake ? RECIRC : FRESH;
+    }
     var noControl = st.climateMode === 'none' || (!st.climateMode && st.frontControl === 0);
     all('[data-tog], [data-temp], [data-fan], #mode').forEach(function (b) { b.disabled = noControl; });
     document.querySelector('[data-tog="rdefog"]').disabled = false;   // 뒷유리 열선은 공조기(DATC)가 아니라 차체(BCM) 기능
@@ -260,22 +264,33 @@ button { font-family: inherit; color: inherit; outline: none; }
   });
   dim.onclick = close;
   // 아래로 끌어 닫기: 손가락을 따라 내려가고 120px 넘게 내리면 닫힘
-  var y0 = null, dy = 0, SLIDE = '-webkit-transform .34s cubic-bezier(.2,.8,.25,1)';
+  var y0 = null, dy = 0, dragBlockUntil = 0;
+  var SLIDE_W = '-webkit-transform .34s cubic-bezier(.2,.8,.25,1)', SLIDE_S = 'transform .34s cubic-bezier(.2,.8,.25,1)';
   function move(y) { sheet.style.webkitTransform = sheet.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
-  sheet.addEventListener('touchstart', function (e) { if (!closing) { y0 = e.touches[0].screenY; dy = 0; } }, false);
+  sheet.addEventListener('touchstart', function (e) {
+    if (closing || !e.touches || e.touches.length !== 1) return;
+    y0 = e.touches[0].screenY; dy = 0;
+  }, false);
   sheet.addEventListener('touchmove', function (e) {
-    if (y0 === null) return;
+    if (y0 === null || !e.touches || !e.touches.length) return;
     dy = Math.max(0, (e.touches[0].screenY - y0) / ((window.innerWidth || 1920) / 1920));
-    if (dy > 12) { e.preventDefault(); sheet.style.webkitTransition = 'none'; move(dy); }
+    if (dy > 12) { e.preventDefault(); sheet.style.webkitTransition = sheet.style.transition = 'none'; move(dy); }
   }, false);
   function end() {
     if (y0 === null) return;
     y0 = null;
-    sheet.style.webkitTransition = SLIDE;
+    if (dy > 12) dragBlockUntil = Date.now() + 450;
+    sheet.style.webkitTransition = SLIDE_W;
+    sheet.style.transition = SLIDE_S;
     if (dy > 120) close(); else move(null);
   }
   sheet.addEventListener('touchend', end, false);
   sheet.addEventListener('touchcancel', end, false);
+  sheet.addEventListener('click', function (e) {
+    if (Date.now() >= dragBlockUntil) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }, true);
   window.K8Sheet = {
     // 0.7초마다 같은 값이 오면 다시 그리지 않는다(구형 WebView 에서 매번 다시 배치·그리기를 막는다)
     state: function (json) { if (json === lastJson) return; lastJson = json; try { st = JSON.parse(json) || {}; } catch (e) { st = {}; } render(); },

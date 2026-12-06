@@ -60,7 +60,7 @@ final class ThemePrefs {
     }
 
     static void setCorners(Context context, boolean value) {
-        of(context).edit().putBoolean(CORNERS, value).commit();
+        of(context).edit().putBoolean(CORNERS, value).apply();
     }
 
     /** Cover the stock navigation's left buttons with ccNC-styled, touch-through skins (needs the bar). */
@@ -86,7 +86,7 @@ final class ThemePrefs {
     }
 
     static void setSoundWrite(Context context, boolean value) {
-        of(context).edit().putBoolean(SOUND_WRITE, value).commit();
+        of(context).edit().putBoolean(SOUND_WRITE, value).apply();
     }
 
     /** 퀵 컨트롤(밝기·내비 음량·화면 끄기·음성 메모·후석 취침)을 5W 순정 API로 직접 제어하는지. 기본 켜짐. */
@@ -95,11 +95,11 @@ final class ThemePrefs {
     }
 
     static void setQuickWrite(Context context, boolean value) {
-        of(context).edit().putBoolean(QUICK_WRITE, value).commit();
+        of(context).edit().putBoolean(QUICK_WRITE, value).apply();
     }
 
     static void setStockWrite(Context context, boolean value) {
-        of(context).edit().putBoolean(STOCK_WRITE, value).commit();
+        of(context).edit().putBoolean(STOCK_WRITE, value).apply();
     }
 
     /** 즐겨찾기(☆) 버튼으로 짧게 ccNC 테마 / 길게 순정 5W 홈 전환 사용 여부. 기본 켜짐. */
@@ -108,7 +108,7 @@ final class ThemePrefs {
     }
 
     static void setCustomKeyHome(Context context, boolean value) {
-        of(context).edit().putBoolean(CUSTOM_KEY_HOME, value).commit();
+        of(context).edit().putBoolean(CUSTOM_KEY_HOME, value).apply();
     }
 
     /** 차량 MEDIA 버튼으로 짧게 ccNC 미디어 허브 / 길게 순정 5W MediaGate 탈출구 사용 여부. 기본 켜짐. */
@@ -117,7 +117,7 @@ final class ThemePrefs {
     }
 
     static void setMediaKeyHub(Context context, boolean value) {
-        of(context).edit().putBoolean(MEDIA_KEY_HUB, value).commit();
+        of(context).edit().putBoolean(MEDIA_KEY_HUB, value).apply();
     }
 
     /**
@@ -129,6 +129,6 @@ final class ThemePrefs {
     }
 
     static void setNavBarAlways(Context context, boolean value) {
-        of(context).edit().putBoolean(NAV_BAR_ALWAYS, value).commit();
+        of(context).edit().putBoolean(NAV_BAR_ALWAYS, value).apply();
     }
 }

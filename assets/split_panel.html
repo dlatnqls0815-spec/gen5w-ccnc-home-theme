@@ -114,7 +114,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 .art {
   position: absolute; left: 50%; top: 64px; width: 270px; height: 270px; margin-left: -135px;
   border-radius: 14px; overflow: hidden; background: #26282c;
-  box-shadow: 0 14px 36px rgba(0,0,0,0.55);
+  box-shadow: 0 8px 16px rgba(0,0,0,0.45);
 }
 .art-default {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%;
@@ -490,7 +490,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     cardHeight = card.clientHeight || 608;
     applyPagesTransform(0, false);
     applyCardTransform(0, false);
-    if (lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
+    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
     if (layoutReady && revealRequested && !revealed) scheduleReveal();
   }
 
@@ -675,7 +675,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   }
 
   function syncLyricsHighlight(animate) {
-    if (lyricsState !== 'ok' || !lyricsLines.length) return;
+    if (currentPage !== 1 || lyricsState !== 'ok' || !lyricsLines.length) return;
     var idx = calcLyricsIndex();
     if (idx === lyricsShown) return;
     lyricsShown = idx;
@@ -729,6 +729,10 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     currentPage = clamped;
     applyPagesTransform(0, true);
     updateDots();
+    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) {
+      lyricsShown = -2;
+      syncLyricsHighlight(false);
+    }
     if (changed && emit !== false) send('split-page:' + currentPage);
   }
 
@@ -1089,7 +1093,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     },
 
     lyrics: function (key, json) {
-      if (!lyricsEnabled || currentPage !== 1 || !key || key !== trackKey) return;
+      if (!lyricsEnabled || !key || key !== trackKey) return;
       if (!json && lyricsState === 'wait') return;   // 새 곡 직후 빈 값(아직 찾는 중)은 '가사 찾는 중'을 지우지 않는다(검수 2026-12-01)
       var data = null;
       if (json) {
@@ -1149,9 +1153,9 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   };
 
   setInterval(function () {
-    if (!playing) return;
+    if (document.hidden || !playing) return;
     if (dur > 0) renderProgress(false);
-    if (lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
+    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
   }, 250);
 
   srcIco.innerHTML = ICO_BT;

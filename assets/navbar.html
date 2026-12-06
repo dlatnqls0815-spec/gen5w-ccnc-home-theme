@@ -88,7 +88,6 @@ img { -webkit-user-drag: none; user-select: none; }
 }
 .bb-media-progress i {
   display: block; height: 100%; width: 0; background: #d28a5c;
-  -webkit-transition: width .35s linear; transition: width .35s linear;
 }
 .bb-media-play {
   width: 86px; flex: 0 0 86px; height: 88px; padding: 0; background: #1c1c1c; overflow: hidden;
@@ -510,7 +509,7 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     if (currentRemain && currentArrival) {
       if (!timeToggleTimer) {
         timeToggleTimer = window.setInterval(function () {
-          if (!currentRemain || !currentArrival) return;
+          if (document.hidden || !currentRemain || !currentArrival) return;
           arrivalMode = !arrivalMode;
           renderTime();
         }, TIME_TOGGLE_MS);
@@ -552,8 +551,8 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   }
   // 상자 너비가 아니라 안의 글자(첫 조각 왼쪽~마지막 조각 오른쪽) 너비로 잰다. 차에서 거리 상자가 글자보다 넓게 잡혀
   // 거리~시간 간격만 63px 로 벌어졌다(2026-11-27). getBoundingClientRect 는 축소된 화면 값이라 배율로 되돌린다.
-  function textWidth(el) {
-    var scale = (document.documentElement.clientWidth || 1920) / 1920;
+  function textWidth(el, scaleOpt) {
+    var scale = scaleOpt || ((document.documentElement.clientWidth || 1920) / 1920);
     var kids = Array.prototype.filter.call(el.children, function (k) { return k.textContent; });
     if (!kids.length) return el.offsetWidth;
     return (kids[kids.length - 1].getBoundingClientRect().right - kids[0].getBoundingClientRect().left) / scale;
@@ -563,21 +562,34 @@ button.bb-idle { padding: 0; white-space: nowrap; }
     var pill = document.getElementById('bb-route-pill');
     if (!routeActive || !pill || pill.hidden) return;
     var GAP = 34, ICON_GAP = 14, x = 0;
-    var place = function (el, w) { if (!el || el.hidden || el.getAttribute('hidden') !== null) return; el.style.left = Math.round(x) + 'px'; x = Math.round(x + w + GAP); };
     var dist = document.getElementById('bb-distance-metric'), time = document.getElementById('bb-time-metric');
-    var width = textWidth;
-    // Mobis 순정 글꼴(devicedefault)은 숫자·영문·한글 여백이 고르므로 모든 항목을 같은 간격(GAP)으로 놓는다.
-    if (!dist.hidden) place(dist, width(dist));
-    if (!time.hidden) place(time, Math.max(timeSlot, width(time)));
     var divider = document.getElementById('bb-route-divider'), flag = document.getElementById('bb-route-flag');
     var dest = document.getElementById('bb-dest-info');
-    if (!divider.hidden) {
+    var info = document.querySelector('.bb-route-info');
+    var destText = document.getElementById('bb-dest-text');
+    // 읽기 패스: 스타일 쓰기 전에 모든 너비를 한 번에 잰다(강제 레이아웃 6회 → 1회, 좌표 100% 불변).
+    var scale = (document.documentElement.clientWidth || 1920) / 1920;
+    var showDist = !!(dist && !dist.hidden && dist.getAttribute('hidden') === null);
+    var showTime = !!(time && !time.hidden && time.getAttribute('hidden') === null);
+    var showDiv = !!(divider && !divider.hidden);
+    var distW = showDist ? textWidth(dist, scale) : 0;
+    var timeW = showTime ? Math.max(timeSlot, textWidth(time, scale)) : 0;
+    var infoW = showDiv && info ? info.offsetWidth : 0;
+    // 쓰기 패스: Mobis 순정 글꼴(devicedefault)은 숫자·영문·한글 여백이 고르므로 모든 항목을 같은 간격(GAP)으로 놓는다.
+    if (showDist) {
+      dist.style.left = Math.round(x) + 'px';
+      x = Math.round(x + distW + GAP);
+    }
+    if (showTime) {
+      time.style.left = Math.round(x) + 'px';
+      x = Math.round(x + timeW + GAP);
+    }
+    if (showDiv) {
       x = Math.round(x);
       divider.style.left = x + 'px'; x += 1 + GAP;
       flag.style.left = x + 'px'; x += 31 + ICON_GAP;
       dest.style.left = x + 'px';
-      var info = document.querySelector('.bb-route-info');
-      document.getElementById('bb-dest-text').style.maxWidth = Math.max(80, info.offsetWidth - x) + 'px';
+      destText.style.maxWidth = Math.max(80, infoW - x) + 'px';
     }
   }
   // 창이 처음 뜰 때 크기가 정해지기 전에 재면 바가 작게 그려지고 글자 자리가 어긋났다(차에서 한 번씩). 크기가 바뀔 때마다,
@@ -748,14 +760,26 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   function setProgress() {
     if (!progressFill) return;
     var ratio = mediaDur > 0 ? Math.max(0, Math.min(1, mediaPos / mediaDur)) : 0;
-    progressFill.style.width = (ratio * 100).toFixed(2) + '%';
+    var nextW = (ratio * 100).toFixed(2) + '%';
+    if (progressFill.style.width !== nextW) progressFill.style.width = nextW;
   }
   function tickProgress() {
-    if (!songPlaying || mediaDur <= 0) return;
+    if (document.hidden || !songPlaying || mediaDur <= 0) { syncProgressTimer(); return; }
     mediaPos = Math.min(mediaDur, mediaPos + 1000);
     setProgress();
   }
+  function syncProgressTimer() {
+    var want = songPlaying && mediaDur > 0 && !document.hidden;
+    if (want && !progressTimer) {
+      progressTimer = window.setInterval(tickProgress, 1000);
+    } else if (!want && progressTimer) {
+      window.clearInterval(progressTimer);
+      progressTimer = 0;
+    }
+  }
+  document.addEventListener('visibilitychange', syncProgressTimer);
   // 빠른 넘김 중 지연된 onload가 빈 src 이미지를 다시 보이게 만드는 경쟁 조건을 requestedCoverUri로 차단.
+  var lastCoverUri = '';
   cover.onload = function () {
     if (!requestedCoverUri || cover.getAttribute('src') !== requestedCoverUri) return;
     requestedCoverUri = '';
@@ -764,13 +788,14 @@ button.bb-idle { padding: 0; white-space: nowrap; }
   };
   // 못 읽은 그림은 src 도 지운다: 남겨 두면 다시 붙을 때 같은 표지가 와도 다시 읽지 않았다(2026-11-30).
   cover.onerror = function () {
+    lastCoverUri = '';
     requestedCoverUri = '';
     cover.hidden = true;
     cover.removeAttribute('src');
     refreshCover();
   };
 
-  var navNight = false;
+  var navNight = false, lastIdleLabel = '', lastDestText = '', lastDistNum = '', lastDistUnit = '';
   window.K8NavBarView = {
     // 순정 내비 주야간(자바가 길안내 정보와 함께 보냄). 같은 값이면 아무것도 안 한다.
     night: function (on) {
@@ -801,10 +826,16 @@ button.bb-idle { padding: 0; white-space: nowrap; }
         if (typeof duration === 'number') mediaDur = duration > 0 ? duration : 0;
       }
       setProgress();
-      if (!progressTimer) progressTimer = window.setInterval(tickProgress, 1000);
+      syncProgressTimer();
       document.getElementById('bb-media-btn').setAttribute('aria-label', '미디어 화면 열기');
       syncNavMetaWait();
       renderNavMediaDisplay();
+    },
+    position: function (ms) {
+      if (typeof ms !== 'number' || isNaN(ms) || ms < 0) return;
+      mediaPos = ms;
+      setProgress();
+      syncProgressTimer();
     },
     coverSearching: function (on) {
       on = on === true;
@@ -868,17 +899,21 @@ button.bb-idle { padding: 0; white-space: nowrap; }
       }
     },
     cover: function (uri) {
-      if (uri && /^data:image\/jpeg;base64,/.test(uri)) {
-        if (cover.getAttribute('src') === uri && cover.complete && cover.naturalWidth > 0) {
-          requestedCoverUri = '';
+      var u = uri ? String(uri) : '';
+      if (u && u === lastCoverUri) {
+        if (!requestedCoverUri && cover.complete && cover.naturalWidth > 0 && cover.hidden) {
           cover.hidden = false;
           refreshCover();
-        } else {
-          requestedCoverUri = uri;
-          if (cover.getAttribute('src') !== uri) cover.src = uri;
-          refreshCover();
         }
+        return;
+      }
+      if (u && /^data:image\/jpeg;base64,/.test(u)) {
+        lastCoverUri = u;
+        requestedCoverUri = u;
+        cover.src = u;
+        refreshCover();
       } else {
+        lastCoverUri = '';
         requestedCoverUri = '';
         cover.hidden = true;
         cover.removeAttribute('src');
@@ -889,7 +924,11 @@ button.bb-idle { padding: 0; white-space: nowrap; }
       var idle = document.getElementById('bb-idle-pill');
       var route = document.getElementById('bb-route-pill');
       // D-map_main.png: without a route the pill shows the current location, like "서울 서초구 부근".
-      document.getElementById('bb-idle-label').textContent = road || '목적지 검색';
+      var nextIdle = road || '목적지 검색';
+      if (nextIdle !== lastIdleLabel) {
+        lastIdleLabel = nextIdle;
+        document.getElementById('bb-idle-label').textContent = nextIdle;
+      }
       var nextActive = !!(dest || guidanceActive);
       var changed = nextActive !== routeActive;
       var centerHidden = pickingActive && !pickFade.timer;
@@ -922,9 +961,18 @@ button.bb-idle { padding: 0; white-space: nowrap; }
       routeActive = true;
       var fillRoute = function () {
         var parts = String(dist || '').match(/^([0-9][0-9.,]*)\s*(km|m|mi)$/i);
-        document.getElementById('bb-route-dist').textContent = parts ? parts[1] : '';
-        document.getElementById('bb-route-unit').textContent = parts ? parts[2] : '';
-        unitClass(document.getElementById('bb-route-unit'), parts ? parts[2] : '');
+        var nextNum = parts ? parts[1] : '';
+        var nextUnit = parts ? parts[2] : '';
+        if (nextNum !== lastDistNum) {
+          lastDistNum = nextNum;
+          document.getElementById('bb-route-dist').textContent = nextNum;
+        }
+        if (nextUnit !== lastDistUnit) {
+          lastDistUnit = nextUnit;
+          var unitEl = document.getElementById('bb-route-unit');
+          unitEl.textContent = nextUnit;
+          unitClass(unitEl, nextUnit);
+        }
         currentRemain = remain || '';
         currentArrival = arrival || '';
         document.getElementById('bb-distance-metric').hidden = !parts;
@@ -933,9 +981,13 @@ button.bb-idle { padding: 0; white-space: nowrap; }
         document.getElementById('bb-route-divider').hidden = !hasDest;
         setHidden(document.getElementById('bb-route-flag'), !hasDest);
         document.getElementById('bb-dest-info').hidden = !hasDest;
-        renderTime();
+        renderTime(true);
         syncTimeToggle(false);
-        document.getElementById('bb-dest-text').textContent = hasDest ? dest : '';
+        var nextDest = hasDest ? dest : '';
+        if (nextDest !== lastDestText) {
+          lastDestText = nextDest;
+          document.getElementById('bb-dest-text').textContent = nextDest;
+        }
         layoutRoute();
       };
       if (!changed) {

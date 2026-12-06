@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test160: 전체 버그·랙(버벅임) 정밀 감사 및 일괄 최적화 — test159·가사 미리 받기 병합 위 (2026-12-06, 미설치)
+- 선행 병합(커밋 `4f2afca` + `2426bbe`): `test159`(멜론·지니 썸네일/시드 표지/streamjump) 커밋 뒤 `claude/lyrics-prefetch`(`56fc385`) 병합 완료.
+- **Phase 1 (오늘 작업분 버그·블로킹 수정)**:
+  - `UsbMusicClient`·`HomeActivity`·`StreamingCoverArt`·`KeyHelper`: `serveThumb()` Chrome 30 IO 스레드 동기 HTTPS 다운로드 제거(비동기 풀 + 30초 실패 쿨다운 + `K8Home.thumbsReady()` 갱신), `streamJumpExec` 직렬화 및 `onPause`/`onDestroy` 자동 취소, `handleStreamJumpResult` `'cancelled'` 처리 및 중복 native cancel 제거, `StreamingCoverArt.retrySeeded()` 이전 곡 표지 영구 오염 차단, `KeyHelper` `runStreamJump` 상태 초기화/320KB 초과 방지.
+  - `LyricsPrefetch`·`StockLyrics`·`HomeActivity`·`index.html`: `pendingLock`/`historyIoLock` 분리·4,000파일 스캔 메모리 캐싱·이력 워커 분리·정적 `CACHE_IO_LOCK` 및 `inFlightKeys` 중복 HTTP 차단·`clearListener` 누수 제거·`isMediaPlaceholderTitle` 적용·주간 `.lyr-pre-btn:not(.is-running)`.
+  - `StockMapPreview`·`BluetoothCoverArt`·`UsbCoverArt`·`StockCabin`·`ClimateSheetService`·`StockRoute`·`MediaKeys`·`climate_sheet.html`: 40Hz `probeTask` 기아 및 2.5초 주기 GPU readback(`getBitmap()`) 제거(이벤트 기반 + 20초 안전망), BT 표지 폴백 영구 저장 차단, USB 무표지 곡 재시도 폭주 제거, `ClimateSheetService` `quitSafely()` Binder 리스너 3종 누수 차단 및 동일 상태 JS 스킵, `StockCabin` 정적 옵션·IBinder 캐시·`AtomicInteger` 연타 무효화·`vrSend` 인스턴스 메서드화, `StockRoute` `nightLive` 캐시 보정, `climate_sheet.html` `lastIntake`·드래그 클릭 억제.
+- **Phase 2 (Java·KeyHelper 전체 랙/안정성 최적화)**:
+  - `CornerService` 400ms 메인 스레드 IPC → 전용 `HandlerThread` 이동 + 1Hz 무의미 `pushMedia()` 제거.
+  - `KeyHelper` `setSoTimeout(2000)`, `/data/system/packages.list` `(lastModified,length)` 캐시, `IModeManager`/`InputManager` 리플렉션·IBinder 캐시, `handleStreamCover`/`SAVE_LOG`/`startActivity` 워커 오프로딩.
+  - `StockClimate`/`StockHybrid` Binder IPC 백그라운드화, `HeadUnitInfo.property()` 불필요 `getprop` 포크 차단, `StockVehicle` 단일 `HandlerThread`+`runGen`, `NavBarService` USB 1Hz `position(ms)` 경량 푸시·`pushRoute` 중복 스킵·리플렉션 캐시, `ThemePrefs`/`HomeActivity.saveDisplay` `.apply()` 전환, `SettingsBackup` 부팅 중복 5MB `fsync` 스킵.
+- **Phase 3 (WebView Chrome 30 프론트엔드 전체 버그·랙 제거)**:
+  - `assets/index.html`: `{ passive: false }` 5곳 → `false`(+`changedTouches` 가드), `.shell.is-hidden`/`.split-widget.is-closed` 애니메이션 일시정지, `closeSheet()` 260ms 후 `#cc-sheet-canvas` 정리, 300ms/700ms/25s/10s 타이머 `document.hidden` 가드, `updateClock()` 분 캐싱, `updateSystemLabels()` 설정/화면구성 한정+불변 스킵, `renderSplitWidget()` 활성 위젯 한정+260ms 디바운스, `mediaChanged` 데드 코드 수정 및 `media` 빠른 경로, `redrawMediaCover()` `isCcncPage` 포함 + `createSlide('home')` 갱신, `updateCcncProgressOnly()` 가사 탭 빠른 반환 + `updateLyricsPanelOnly()` 캐시 동기화, `patchCcncChildren` `#hub-track` 부분 패치 + `showPage('mediahub')` 중복 제거, `setTileHidden` 캐시 무효화, `syncUnderBar()` 재진입 배치(1회 레이아웃), `drawAlbumArt` 캐시, `drawWallpaper` 1×1 스킵·glow bounding-box `fillRect`, 전역 capture `click` `saveDisplay` 제거(누락 3곳 명시 호출 보강), `tilePaintSig` 주/야간 톤, `blobUrlKey` 짧은 해시, `.focus()` null 가드.
+  - `assets/marquee.js`: `visibilitychange` 정지/재개, `is-sliding`·`visibility:hidden` 스킵, 3패스 배치(읽기→쓰기→측정) + `touched` 50ms 디바운스.
+  - `assets/navbar.html` / `split_panel.html` / `media_sheet.html` / `route_panel.html`: 소프트웨어 진행바 트랜지션 제거·`position(ms)` 추가·타이머 활성 조건 제한·`layoutRoute()` 읽기/쓰기 분리(6→1 레이아웃)·`dest`/`idle`/`device`/`lastCoverUri` 불변 스킵, `split_panel` 페이지 0 가사 보관·그림자 경량화, `media_sheet` 요소 캐시·`lastFxWidth` 캐시, `route_panel` `marquee.js` `</body>` 내부 이동.
+- **검증**: `c30_check` 0곳(7개 에셋 전체), `legacy_clamp` 0곳(6개 HTML 전체), `bar_guard` 36개 화면 기준값과 같음, Edge Playwright 6개 HTML 스모크 테스트 0에러, Android 4.4 KitKat(`emulator-5580`) `test160`(221) 실기 설치·구동(`Displayed +780ms`, `nav bar prewarm ready`, `ClimateSheetService` `quitSafely` 리스너 해제 로그 확인, 크래시·JS 오류 0건), `helper_exsl_emu.py --package` ExSL 전체 통과(`map → sub Search_Places → route-sel → map`, uid 1000·gid 1007, root 스레드 0, 테마 앱 `not-navi`·shell `denied`, `SAVE_LOG` 30KB→`UsbCopier` 핸드오프 확인; 에뮬레이터 `/mnt/media_rw` 0700 한계는 test151부터 동일).
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test160-USB.zip` sha256 `addfc0ba0380a207eeede45332429c91f365757022c25872d2216c32e9d7572c` (`private/nemesis/k8-home-0.5.0-test160.apk`, versionCode 221).
+- 차에서 볼 것: 주간 홈 스와이프 부드러움, 내비 주행 중 하단바 마키·진행 막대, 멜론/지니 썸네일 비동기 로딩 및 곡 연타/이탈 취소, 가사 미리 받기 즉시 반응 및 오프라인 재표시, 공조 시트 FRONT/REAR 및 반복 열기/닫기 안정성, 시동 후 진단 로그 USB 저장.
+
 ## 가사 미리 받기 — 브랜치 `claude/lyrics-prefetch`(worktree `../k8-theme-lyrics`, 커밋 9f10e84), 아직 main 작업 줄에 안 합침 (2026-12-06 18:55, Claude)
 - 요청: 한 번 나온 가사는 데이터 없이도(무선 AA 중엔 차 Wi‑Fi 가 AP 라 인터넷 없음) 다시 나오게 + "추천형식"(내가 들을 곡만, 10만 곡 묶음 배포는 저작권·용량 문제로 안 함) + 테마마다 맞는 단추.
 - 같은 시각 Gemini("멜론 수정", test159)가 이 폴더에서 `HomeActivity`·`UsbMusicClient`·`StockPlaylist` 등을 고치는 중이라 **별도 worktree** 에서 9b5656c(test158) 기준으로 작업. 이 폴더의 `StockLyrics.java` 변경(18:25)은 브랜치에 같은 내용이 있음 — 합칠 때 하나만.

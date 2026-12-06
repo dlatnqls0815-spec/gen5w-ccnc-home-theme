@@ -65,7 +65,7 @@ final class StockRoute {
         }
     }
 
-    private static StockRoute instance;
+    private static volatile StockRoute instance;
 
     static StockRoute of(Context context) {
         if (instance == null) instance = new StockRoute(context.getApplicationContext());
@@ -242,15 +242,21 @@ final class StockRoute {
     }
 
     private static final String NIGHT_PREFS = "navi_state";
-    private int night;
+    private volatile int night;
+    private volatile boolean nightLive;
+    private static final Object VIDEO_LOCK = new Object();
+    private static Object cachedVideoMgr;
+    private static java.lang.reflect.Method videoNewSensorMethod, videoIllumMethod;
+    private static boolean videoInitTried;
 
     /**
      * 첫 화면을 칠하기 전에 쓰는 지금 주야간(1 야간, 0 주간, -1 모름). 화면 스크립트가 동기로 묻는다(test152:
-     * 밤에 켜도 로딩 중 주간 테마가 잠깐 보였다). 구독 중이면 그 값, 아니면 순정 sticky, 없으면 마지막 값.
+     * 밤에 켜도 로딩 중 주간 테마가 잠깐 보였다). 실시간 신호를 이미 받았으면 그 값, 아니면 순정 sticky → 조도 센서 → 마지막 값.
      */
     static int peekNight(Context context) {
         Context app = context.getApplicationContext();
-        if (instance != null && instance.registered && instance.night >= 0) return instance.night;
+        StockRoute inst = instance;
+        if (inst != null && inst.registered && inst.nightLive && inst.night >= 0) return inst.night;
         try {
             Intent off = app.registerReceiver(null, new IntentFilter(ILLUMINATE_OFF));
             Intent on = app.registerReceiver(null, new IntentFilter(ILLUMINATE_ON));
@@ -259,18 +265,31 @@ final class StockRoute {
         } catch (RuntimeException ignored) { }
         int live = peekVideoIlluminate(app);
         if (live >= 0) return live;
-        if (instance != null && instance.night >= 0) return instance.night;
+        if (inst != null && inst.night >= 0) return inst.night;
         return app.getSharedPreferences(NIGHT_PREFS, Context.MODE_PRIVATE).getInt("night", -1);
     }
 
     /** sticky 가 둘 다 남아 있거나 비어 있을 때 VideoSetupManager 신형 조도 센서에서 실시간 주/야간을 읽는다(0 주간, 1 야간). */
     private static int peekVideoIlluminate(Context app) {
         try {
-            Class<?> cls = Class.forName("com.hkmc.setup.VideoSetupManager");
-            Object vm = cls.getConstructor(Context.class).newInstance(app);
-            Object newSensor = cls.getMethod("isNewLightSensorOn").invoke(vm);
+            Object vm;
+            java.lang.reflect.Method newSensorM, illumM;
+            synchronized (VIDEO_LOCK) {
+                if (!videoInitTried) {
+                    videoInitTried = true;
+                    Class<?> cls = Class.forName("com.hkmc.setup.VideoSetupManager");
+                    cachedVideoMgr = cls.getConstructor(Context.class).newInstance(app);
+                    videoNewSensorMethod = cls.getMethod("isNewLightSensorOn");
+                    videoIllumMethod = cls.getMethod("getIlluminateStatus");
+                }
+                vm = cachedVideoMgr;
+                newSensorM = videoNewSensorMethod;
+                illumM = videoIllumMethod;
+            }
+            if (vm == null || newSensorM == null || illumM == null) return -1;
+            Object newSensor = newSensorM.invoke(vm);
             if (Boolean.TRUE.equals(newSensor)) {
-                Object day = cls.getMethod("getIlluminateStatus").invoke(vm);
+                Object day = illumM.invoke(vm);
                 if (day instanceof Boolean) return ((Boolean) day) ? 0 : 1;
             }
         } catch (Throwable ignored) { }
@@ -279,6 +298,7 @@ final class StockRoute {
 
     /** 주야간이 바뀌었으면 기억하고 화면에 알린다. 순정 sticky·내비 방송 중 나중에 온 값이 이긴다(둘은 같은 신호에서 나온다). */
     private void setNight(int next, String source) {
+        nightLive = true;
         if (next == night) return;
         night = next;
         Log.i(TAG, source + " day/night -> " + (next == 1 ? "night" : "day"));
@@ -299,7 +319,7 @@ final class StockRoute {
      * 수신은 유지하되, 위치·목적지를 20초마다 묻는 일은 화면이 있는 구독자가 있을 때만 한다.
      */
     private final Set<Listener> passive = new LinkedHashSet<>();
-    private boolean registered;
+    private volatile boolean registered;
 
     void startPassive(Listener listener) {
         if (!passive.add(listener)) return;

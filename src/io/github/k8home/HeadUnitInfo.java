@@ -387,11 +387,20 @@ final class HeadUnitInfo {
         if (flag == 0 || flag == 1) info.put(field, flag == 1 ? "켜짐" : "꺼짐");
     }
 
-    private static java.lang.reflect.Method sysPropGet;
-    private static boolean sysPropChecked;
+    private static volatile java.lang.reflect.Method sysPropGet;
+    private static volatile boolean sysPropChecked;
+    private static final java.util.regex.Pattern PROP_VALID = java.util.regex.Pattern.compile("[A-Za-z0-9._-]{1,64}");
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> RO_PROP_CACHE =
+        new java.util.concurrent.ConcurrentHashMap<String, String>();
 
     private static String property(String key) {
-        // android.os.SystemProperties.get 를 먼저 써서 onResume 마다 /system/bin/getprop 프로세스를 18번 fork 하는 CPU 랙을 없앤다.
+        if (key == null || key.isEmpty()) return "";
+        boolean readOnly = key.startsWith("ro.");
+        if (readOnly) {
+            String cached = RO_PROP_CACHE.get(key);
+            if (cached != null) return cached;
+        }
+        // android.os.SystemProperties.get 를 먼저 써서 onResume 마다 /system/bin/getprop 프로세스를 fork 하는 CPU·FD 랙을 없앤다.
         if (!sysPropChecked) {
             sysPropChecked = true;
             try {
@@ -401,21 +410,29 @@ final class HeadUnitInfo {
         if (sysPropGet != null) {
             try {
                 String text = StockMedia.text((String) sysPropGet.invoke(null, key, ""));
-                if (text.matches("[A-Za-z0-9._-]{1,64}")) return text;
-                if (text.isEmpty()) return "";
+                String clean = PROP_VALID.matcher(text).matches() ? text : "";
+                if (readOnly) RO_PROP_CACHE.put(key, clean);
+                return clean;   // SystemProperties 가 성공하면 절대 getprop 포크로 폴백하지 않는다(FD/좀비 누수 차단)
             } catch (Throwable ignored) { }
         }
         Process process = null;
         try {
             process = new ProcessBuilder("/system/bin/getprop", key).redirectErrorStream(true).start();
+            try { process.getOutputStream().close(); } catch (IOException ignored) { }
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"))) {
                 String text = StockMedia.text(reader.readLine());
-                if (text.matches("[A-Za-z0-9._-]{1,64}")) return text;
+                String clean = PROP_VALID.matcher(text).matches() ? text : "";
+                if (readOnly) RO_PROP_CACHE.put(key, clean);
+                return clean;
             }
         } catch (IOException | SecurityException ignored) {
             // A missing or restricted property is unknown.
         } finally {
-            if (process != null) process.destroy();
+            if (process != null) {
+                try { process.getErrorStream().close(); } catch (IOException ignored) { }
+                try { process.waitFor(); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                process.destroy();
+            }
         }
         return "";
     }

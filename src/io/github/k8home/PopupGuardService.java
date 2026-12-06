@@ -25,7 +25,7 @@ import java.lang.reflect.Proxy;
  */
 public final class PopupGuardService extends Service {
     private static final String TAG = "K8HomePopup";
-    private StockMedia media = StockMedia.EMPTY;
+    private volatile StockMedia media = StockMedia.EMPTY;
     static volatile boolean callActive;
     /** 블루투스 서비스의 재생 위치 방송(1초마다). 곡이 바뀌면 위치 -1 이거나 길이가 바뀌거나 위치가 처음으로 돌아간다. */
     static final String BT_POSITION = "com.broadcom.bt.avrcp.profile.action.CURRENT_PLAY_POSITION";

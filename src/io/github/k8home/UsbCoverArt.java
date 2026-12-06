@@ -81,13 +81,14 @@ final class UsbCoverArt {
     private static final Uri UDISK_ALBUMART = Uri.parse("content://media/external_udisk/audio/albumart");
 
     private static final Object CACHE_LOCK = new Object();
+    private static final java.util.regex.Pattern MULTI_WS = java.util.regex.Pattern.compile("\\s+");
+    private static HandlerThread sharedWorkerThread;
     private static final LinkedHashMap<String, String> coverCache =
         new LinkedHashMap<String, String>(24, 0.75f, true);
 
     private final Context appContext;
     private final BluetoothCoverArt.Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final HandlerThread workerThread;
     private final Handler worker;
 
     private volatile MetaListener metaListener;
@@ -95,7 +96,7 @@ final class UsbCoverArt {
     private String trackKey = "";
     private String trackTitle = "";
     private String trackArtist = "";
-    private int generation;
+    private volatile int generation;
     private boolean searching;
     private String lastImage = "";
     /** lastImage 가 확정된 곡 키(앞 곡 표지를 새 곡 키로 캐시에 넣지 않게, 검수 test124). */
@@ -104,9 +105,13 @@ final class UsbCoverArt {
     UsbCoverArt(Context context, BluetoothCoverArt.Listener listener) {
         this.appContext = context.getApplicationContext();
         this.listener = listener;
-        this.workerThread = new HandlerThread("k8home-usb-art");
-        this.workerThread.start();
-        this.worker = new Handler(workerThread.getLooper());
+        synchronized (CACHE_LOCK) {
+            if (sharedWorkerThread == null) {
+                sharedWorkerThread = new HandlerThread("k8home-usb-art");
+                sharedWorkerThread.start();
+            }
+        }
+        this.worker = new Handler(sharedWorkerThread.getLooper());
     }
 
     void setMetaListener(MetaListener listener) {
@@ -183,7 +188,6 @@ final class UsbCoverArt {
         closed = true;
         generation++;
         worker.removeCallbacksAndMessages(null);
-        workerThread.quit();
     }
 
     private void scheduleResolve(final int gen, final String key, final String title,
@@ -245,11 +249,13 @@ final class UsbCoverArt {
             if (artBytes != null) artSource = "udisk-albumart";
         }
 
+        boolean fileWasReadable = false;
         if (!filePath.isEmpty() && ((!metaOnly && artBytes == null) || needId3Tags)) {
             MediaMetadataRetriever mmr = null;
             try {
                 String readable = resolveReadablePath(filePath);
                 if (!readable.isEmpty()) {
+                    fileWasReadable = true;
                     mmr = new MediaMetadataRetriever();
                     mmr.setDataSource(readable);
                     if (!metaOnly && artBytes == null) {
@@ -344,8 +350,9 @@ final class UsbCoverArt {
             if (!filePath.isEmpty()) putCache("path:" + filePath, encoded);
             Log.i(TAG, "usb cover ok via=" + artSource + " path=" + shortName(filePath));
         } else {
-            // 부팅 직후 바인더·USB 마운트·도우미가 아직 준비 중이면 최대 3회 자동 재시도한다(이미 파일까지 읽었으면 1회만).
-            int maxRetries = (info == null || filePath.isEmpty()) ? RETRY_DELAYS_MS.length : 1;
+            // 바인더·USB 마운트가 아직 안 준비된 경우에만 재시도한다. 파일까지 정상 읽었는데 표지가 없는 MP3 는 즉시 쉬머 종료.
+            int maxRetries = (info == null || filePath.isEmpty()) ? RETRY_DELAYS_MS.length
+                : (fileWasReadable ? 0 : 1);
             if (retryIndex < maxRetries) {
                 long delay = RETRY_DELAYS_MS[retryIndex];
                 Log.i(TAG, "usb cover retry #" + (retryIndex + 1) + " in " + delay + "ms path=" + shortName(filePath));
@@ -658,7 +665,7 @@ final class UsbCoverArt {
             int dot = t.lastIndexOf('.');
             if (dot > 0) t = t.substring(0, dot).trim();
         }
-        return t.replaceAll("\\s+", " ");
+        return MULTI_WS.matcher(t).replaceAll(" ");
     }
 
     /** 썸네일 서빙(UsbMusicClient) 공용: MediaStore external_udisk 앨범아트 → 임베디드 ID3 순서로 경량 추출. */

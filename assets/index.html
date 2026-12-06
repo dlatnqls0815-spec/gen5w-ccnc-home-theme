@@ -408,7 +408,6 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   cursor: pointer;
 }
 .hcard, .app-tile { grid-template-rows: 73% 27%; }
-.app-tile:hover { -webkit-filter: brightness(1.08); filter: brightness(1.08); }
 .app-tile-launch {
   position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1;
   width: 100%; height: 100%; padding: 0; border: 0; background: transparent;
@@ -541,6 +540,9 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 }
 .split-widget.is-closed {
   width: 0 !important; min-width: 0 !important; padding: 0 !important; opacity: 0; overflow: hidden;
+}
+.shell.is-hidden *, .split-widget.is-closed * {
+  -webkit-animation-play-state: paused !important; animation-play-state: paused !important;
 }
 .split-toggle-handle {
   position: absolute; z-index: 15; right: 0; top: 50%; -webkit-transform: translateY(-50%); transform: translateY(-50%);
@@ -2640,12 +2642,12 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .shell[data-season="citypop"] .lyr-pre-btn { border-color: #5ce1e6; background: rgba(18, 15, 36, 0.88); color: #a6f4f7;
   box-shadow: 0 0 10px rgba(92, 225, 230, 0.32), 0 0 18px rgba(255, 110, 180, 0.16), inset 0 0 8px rgba(92, 225, 230, 0.12); }
 .shell[data-season="citypop"] .lyr-pre-btn.is-running { background: #5ce1e6; color: #120f24; }
-.shell[data-theme-tone="day"] .lyr-pre-btn { background: rgba(255, 255, 255, 0.78); color: #127565; box-shadow: none; }
+.shell[data-theme-tone="day"] .lyr-pre-btn:not(.is-running) { background: rgba(255, 255, 255, 0.78); color: #127565; box-shadow: none; }
 .shell[data-theme-tone="day"] .lyr-pre-desc, .shell[data-theme-tone="day"] .lyr-pre-note { color: #4e5c70; }
-.shell[data-season="christmas"][data-theme-tone="day"] .lyr-pre-btn { color: #7d5f22; }
-.shell[data-season="capybara"][data-theme-tone="day"] .lyr-pre-btn { color: #85561a; }
-.shell[data-season="cheesecat"][data-theme-tone="day"] .lyr-pre-btn { color: #7a5a10; }
-.shell[data-season="citypop"][data-theme-tone="day"] .lyr-pre-btn { color: #11727a; }
+.shell[data-season="christmas"][data-theme-tone="day"] .lyr-pre-btn:not(.is-running) { color: #7d5f22; }
+.shell[data-season="capybara"][data-theme-tone="day"] .lyr-pre-btn:not(.is-running) { color: #85561a; }
+.shell[data-season="cheesecat"][data-theme-tone="day"] .lyr-pre-btn:not(.is-running) { color: #7a5a10; }
+.shell[data-season="citypop"][data-theme-tone="day"] .lyr-pre-btn:not(.is-running) { color: #11727a; }
 .shell[data-season="none"][data-theme-tone="day"] .lyr-pre-btn.is-running { background: #1e8a79; color: #fff; }
 /* 가사(LRCLIB): 목록 보기 위쪽 "재생 목록 | 가사" 탭, 지금 줄은 크고 하얗게·지난 줄 흐리게·다음 줄 회색. */
 .cc-m-tab { top: 18px; height: 70px; padding: 0 6px; background: none; border: 0; border-bottom: 4px solid transparent; font-size: 30px; color: #9a9a9a; }
@@ -5651,6 +5653,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (!framePhoto()) showNotice('디지털 액자 대기 화면 이미지가 없습니다. 화면구성 › 디지털 액자에서 선택하세요.');
     }
     applyWallpaperPhoto();
+    drawWallpaper();
   }
   function nextBgMode() {
     return BG_MODES[(BG_MODES.indexOf(state.bgMode) + 1) % BG_MODES.length];
@@ -5778,6 +5781,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     rest.splice(hide ? rest.length : visible, 0, tile);   // 숨기면 맨 뒤, 되살리면 보이는 것 끝
     state.appTiles = rest;
     sortHiddenLast();
+    invalidateAppsCache();
   }
   /* 앱 페이지는 보이는 타일(재배치 중엔 숨긴 것까지)이 있는 데까지만 넘긴다. */
   function appsPageUsed(page) {
@@ -6325,6 +6329,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.restore();
   }
 
+  function fillGlowRect(ctx, cx, cy, r, w, h) {
+    var x0 = Math.max(0, Math.floor(cx - r)), y0 = Math.max(0, Math.floor(cy - r));
+    var x1 = Math.min(w, Math.ceil(cx + r)), y1 = Math.min(h, Math.ceil(cy + r));
+    if (x1 > x0 && y1 > y0) ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  }
+
   function drawChristmasWallpaper(ctx, w, h) {
     // 시안 A — 겨울 밤의 소원: 미드나잇 네이비 밤하늘 + 샴페인 골드 보케 + 눈발 + 하단 설송 실루엣
     var sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -6344,12 +6354,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     ];
     for (var gi = 0; gi < glows.length; gi++) {
       var gl = glows[gi];
-      var gr = Math.max(w, h) * gl[2];
-      var rg = ctx.createRadialGradient(w * gl[0], h * gl[1], 0, w * gl[0], h * gl[1], gr);
+      var gx = w * gl[0], gy = h * gl[1], gr = Math.max(w, h) * gl[2];
+      var rg = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
       rg.addColorStop(0, gl[3]);
       rg.addColorStop(1, gl[4]);
       ctx.fillStyle = rg;
-      ctx.fillRect(0, 0, w, h);
+      fillGlowRect(ctx, gx, gy, gr, w, h);
     }
 
     // 따뜻한 골드·아이보리 보케 빛망울 (상단·양옆·카드 사이 여백 중심으로 배치)
@@ -6457,12 +6467,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     ];
     for (var gi = 0; gi < glows.length; gi++) {
       var gl = glows[gi];
-      var gr = Math.max(w, h) * gl[2];
-      var rg = ctx.createRadialGradient(w * gl[0], h * gl[1], 0, w * gl[0], h * gl[1], gr);
+      var gx = w * gl[0], gy = h * gl[1], gr = Math.max(w, h) * gl[2];
+      var rg = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
       rg.addColorStop(0, gl[3]);
       rg.addColorStop(1, gl[4]);
       ctx.fillStyle = rg;
-      ctx.fillRect(0, 0, w, h);
+      fillGlowRect(ctx, gx, gy, gr, w, h);
     }
 
     var bokeh = [
@@ -6536,12 +6546,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     ];
     for (var gi = 0; gi < glows.length; gi++) {
       var gl = glows[gi];
-      var gr = Math.max(w, h) * gl[2];
-      var rg = ctx.createRadialGradient(w * gl[0], h * gl[1], 0, w * gl[0], h * gl[1], gr);
+      var gx = w * gl[0], gy = h * gl[1], gr = Math.max(w, h) * gl[2];
+      var rg = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
       rg.addColorStop(0, gl[3]);
       rg.addColorStop(1, gl[4]);
       ctx.fillStyle = rg;
-      ctx.fillRect(0, 0, w, h);
+      fillGlowRect(ctx, gx, gy, gr, w, h);
     }
 
     var bokeh = [
@@ -6608,12 +6618,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     ];
     for (var gi = 0; gi < glows.length; gi++) {
       var gl = glows[gi];
-      var gr = Math.max(w, h) * gl[2];
-      var rg = ctx.createRadialGradient(w * gl[0], h * gl[1], 0, w * gl[0], h * gl[1], gr);
+      var gx = w * gl[0], gy = h * gl[1], gr = Math.max(w, h) * gl[2];
+      var rg = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
       rg.addColorStop(0, gl[3]);
       rg.addColorStop(1, gl[4]);
       ctx.fillStyle = rg;
-      ctx.fillRect(0, 0, w, h);
+      fillGlowRect(ctx, gx, gy, gr, w, h);
     }
 
     var scale = w / 1280;
@@ -6678,11 +6688,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.fillRect(0, 0, w, h);
 
     // 부드러운 햇살 보케
-    var rg = ctx.createRadialGradient(w * 0.16, h * 0.18, 0, w * 0.16, h * 0.18, w * 0.34);
+    var gx = w * 0.16, gy = h * 0.18, gr = w * 0.34;
+    var rg = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
     rg.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
     rg.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = rg;
-    ctx.fillRect(0, 0, w, h);
+    fillGlowRect(ctx, gx, gy, gr, w, h);
 
     if (theme === 'christmas') {
       drawSparkle4(ctx, w * 0.592, h * 0.060, 15 * scale, 'rgba(180, 140, 62, 0.85)', 0.25);
@@ -6705,7 +6716,15 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   /* Draw 5W Mod Blue Wallpaper (1s / 2.5s / 14.2s) */
   function drawWallpaper() {
-    var info = setupCanvas(document.getElementById('wallpaper-canvas'));
+    var cv = document.getElementById('wallpaper-canvas');
+    if (!cv) return;
+    if (!hasSeasonTheme() && state.bgMode !== 'blue') {
+      if (!cv.k8Base) cv.k8Base = [parseInt(cv.getAttribute('width'), 10) || 300, parseInt(cv.getAttribute('height'), 10) || 180];
+      if (cv.clientWidth > 0) { cv.k8W = cv.clientWidth; cv.k8H = cv.clientHeight; }
+      if (cv.width !== 1 || cv.height !== 1) { cv.width = 1; cv.height = 1; }
+      return;
+    }
+    var info = setupCanvas(cv);
     if (!info) return;
     var ctx = info.ctx, w = info.w, h = info.h;
     if (isThemeDay()) {
@@ -7221,14 +7240,22 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function drawAlbumArt(canvas) {
+    if (!canvas) return;
+    var tr = state.tracks[state.trackIndex];
+    var cw = canvas.clientWidth || canvas.k8W || 0, ch = canvas.clientHeight || canvas.k8H || 0;
+    var artKey = (mediaCover && mediaCover.naturalWidth > 0
+      ? ('img:' + mediaCover.src + ':' + mediaCover.naturalWidth + 'x' + mediaCover.naturalHeight)
+      : ('pal:' + (tr && tr.palette ? tr.palette[1] + ',' + tr.palette[2] : ''))) + '|' + cw + 'x' + ch;
+    if (cw > 0 && ch > 0 && canvas.k8ArtImg === mediaCover && canvas.k8ArtKey === artKey && canvas.width > 0) return;
     var info = setupCanvas(canvas);
     if (!info) return;
+    canvas.k8ArtImg = mediaCover;
+    canvas.k8ArtKey = artKey;
     var ctx = info.ctx, w = info.w, h = info.h;
     if (mediaCover) {
       drawCover(ctx, 0, 0, w, h);
       return;
     }
-    var tr = state.tracks[state.trackIndex];
     var g = ctx.createLinearGradient(0, 0, w, h);
     g.addColorStop(0, tr.palette[1]);
     g.addColorStop(1, tr.palette[2]);
@@ -7393,7 +7420,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     lastMediaCardKey = '';
     if (state.page === 'home') drawMediaCardCanvas();
     if (state.page === 'media') drawAlbumArt(document.getElementById('detail-album-canvas'));
-    if (isDetailPage(state.page)) drawAlbumArt(document.getElementById('bb-thumb-canvas'));
+    if (isDetailPage(state.page) || isCcncPage(state.page)) drawAlbumArt(document.getElementById('bb-thumb-canvas'));
   }
 
   /* Draw Home 3rd Card Art (Phone by default, or any swapped All-Apps tile) */
@@ -7849,7 +7876,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var artIdx = xmasArtIndexForTile(tid, colIdx);
       ready = ':' + artIdx + (getXmasTileImg(artIdx) ? ':1' : ':0');
     }
-    return Math.round(w) + 'x' + Math.round(h) + state.graphicStyle + ':' + state.seasonTheme + ready;
+    return Math.round(w) + 'x' + Math.round(h) + state.graphicStyle + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + ready;
   }
 
   function paintTileCanvas(c) {
@@ -7861,7 +7888,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var xmas = hasSeasonTheme();
       var artIdx = xmas ? xmasArtIndexForTile(tileId, colIdx) : -1;
       var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
-      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme + (xmas ? ':' + artIdx + (xmasImg ? ':1' : ':0') : ''));
+      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + (xmas ? ':' + artIdx + (xmasImg ? ':1' : ':0') : ''));
       var ctx = info.ctx, w = info.w, h = info.h;
       var cut = chamferCutPx();
       ctx.clearRect(0, 0, w, h);
@@ -8551,16 +8578,27 @@ button.detail-settings-row.switch-row .stock-row-note {
   /* 긴 data: 그림을 화면 글자에 그대로 넣으면 다시 그릴 때마다 WebView 가 그림을 새로 풀어 메모리가 쌓였다
      (2026-11-24 실차: 몇십 분 시험 뒤 네이티브 메모리 638MB, 홈 넘김 버벅임). 한 번만 blob: 주소로 바꿔 같은 그림을 다시 쓴다. */
   var blobUrls = {};
+  function blobUrlKey(s) {
+    var h1 = 5381, h2 = 52711, len = s.length;
+    var step = len > 512 ? Math.floor(len / 256) : 1;
+    for (var i = 0; i < len; i += step) {
+      var c = s.charCodeAt(i);
+      h1 = ((h1 << 5) + h1 + c) | 0;
+      h2 = ((h2 << 5) - h2 + c) | 0;
+    }
+    return len + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36) + ':' + s.slice(0, 24) + ':' + s.slice(-24);
+  }
   function blobUrl(dataUrl) {
     if (!dataUrl || dataUrl.indexOf('data:') !== 0 || !window.Blob || !window.URL || !URL.createObjectURL) return dataUrl || '';
-    if (blobUrls[dataUrl]) return blobUrls[dataUrl];
+    var key = blobUrlKey(dataUrl);
+    if (blobUrls[key]) return blobUrls[key];
     try {
       var comma = dataUrl.indexOf(','), mime = dataUrl.slice(5, dataUrl.indexOf(';')), bin = atob(dataUrl.slice(comma + 1));
       var bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      blobUrls[dataUrl] = URL.createObjectURL(new Blob([bytes], { type: mime }));
-    } catch (e) { blobUrls[dataUrl] = dataUrl; }
-    return blobUrls[dataUrl];
+      blobUrls[key] = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    } catch (e) { blobUrls[key] = dataUrl; }
+    return blobUrls[key];
   }
   function radioLogo(name) {
     if (!name || !inVehicle || !window.K8Host.radioLogo) return '';
@@ -9212,7 +9250,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       var scale = function () { var sc = (shell.clientWidth || 1920) / 1920; return sc > 0 ? sc : 1; };
       var pageCount = function () { return canvas.querySelectorAll('.hub-pager-dot').length || 1; };
       canvas.addEventListener('touchstart', function (ev) {
-        if (state.page !== 'mediahub' || !ev.touches || ev.touches.length !== 1) { tracking = false; return; }
+        if (state.page !== 'mediahub' || !ev.touches || ev.touches.length !== 1) {
+          if (horiz) { horiz = false; hubDragPx = 0; syncHubOffset(0, true); }
+          tracking = false; sx = lx; return;
+        }
         sx = lx = ev.touches[0].clientX; sy = ev.touches[0].clientY; lt = Date.now(); vx = 0;
         tracking = true; horiz = false;
       });
@@ -9378,11 +9419,18 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (coverLoadingActive()) return '<span class="k8-shimmer k8-inline"></span>';
     if (!mediaCover) {
       var fallbackArt = currentStreamPlaylistArt();
-      if (fallbackArt) return '<img src="' + escapeText(fallbackArt) + '" alt="">';
+      if (fallbackArt) {
+        return ccRadioArt(idSuffix) +
+          '<img class="k8-stream-fallback-art" src="' + escapeText(fallbackArt) + '" data-art="' + escapeText(fallbackArt) +
+          '" alt="" style="position:absolute;top:0;left:0;width:100%;height:100%" onload="this.style.display=\'\'" onerror="this.style.display=\'none\'">';
+      }
       return ccRadioArt(idSuffix);
     }
     if (mediaCover.src !== musicArtFor) {   // 곡마다 바뀌므로 이전 앨범아트 주소는 지운다
-      if (musicArtUrl.indexOf('blob:') === 0) { URL.revokeObjectURL(musicArtUrl); delete blobUrls[musicArtFor]; }
+      if (musicArtUrl.indexOf('blob:') === 0) {
+        URL.revokeObjectURL(musicArtUrl);
+        if (musicArtFor) delete blobUrls[blobUrlKey(musicArtFor)];
+      }
       musicArtFor = mediaCover.src;
       musicArtUrl = blobUrl(mediaCover.src);
     }
@@ -9463,8 +9511,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   function requestLyrics(title, artist, duration) {
     var src = state.mediaSource;
     // 2026-12-06: 무선 AA·카플레이도 곡 정보가 오면 가사를 찾는다(인터넷이 없어도 미리 받아 둔 가사가 보이게)
-    if ((src !== 'bt' && src !== 'usb' && src !== 'melon' && src !== 'genie' && src !== 'aa' && src !== 'carplay') || !title || title === '미디어 정보 대기'
-        || (!artist && (title === '블루투스 오디오' || title === 'USB 음악' || title === '멜론' || title === '지니 뮤직'))) {
+    if ((src !== 'bt' && src !== 'usb' && src !== 'melon' && src !== 'genie' && src !== 'aa' && src !== 'carplay')
+        || isMediaPlaceholderTitle(title, artist)) {
       clearVisibleLyrics();
       return;
     }
@@ -9500,10 +9548,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     var nextClass = 'ccnc-pos cc-m-list cc-lyr' + (lyricsLines.length ? '' : ' plain');
     if (box.className !== nextClass) box.className = nextClass;
     box.innerHTML = lyricsPanel();
+    box.__k8html = box.outerHTML;
+    lastCcncHtml = '';
     return true;
   }
   setInterval(function () {
-    if (!flags.lyrics || state.page !== 'music' || state.musicTab !== 'lyrics' || !lyricsLines.length) return;
+    if (document.hidden || !flags.lyrics || state.page !== 'music' || state.musicTab !== 'lyrics' || !lyricsLines.length) return;
     var i = lyricsIndex();
     if (i !== lyricsShown) { lyricsShown = i; if (!updateLyricsPanelOnly()) renderCcncScreen(); }
   }, 300);
@@ -9797,7 +9847,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     var m = /^(\d+):(\d{2})$/.exec(String(text || ''));
     return m ? (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) * 1000 : 0;
   }
+  var sheetClearTimer = 0;
   function openSheet() {
+    if (sheetClearTimer) { window.clearTimeout(sheetClearTimer); sheetClearTimer = 0; }
     sheetOpen = true; lastSheetHtml = ''; usbHideConfirm = false;
     resetUsbLike();
     requestSheetFx(true);
@@ -9807,6 +9859,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   function closeSheet() {
     sheetOpen = false;
     document.getElementById('cc-sheet').className = 'cc-sheet';
+    if (sheetClearTimer) window.clearTimeout(sheetClearTimer);
+    sheetClearTimer = window.setTimeout(function () {
+      sheetClearTimer = 0;
+      if (sheetOpen) return;
+      var sc = document.getElementById('cc-sheet-canvas');
+      if (sc) sc.innerHTML = '';
+      lastSheetHtml = '';
+    }, 260);
   }
 
   /* 0.5.0-test158: 멜론·지니는 TUNE 키 폐루프 고속 점프(15곡 이상 무제한), USB는 바인더 즉시 점프, 구형 도우미는 폐루프 이전/다음 폴백. */
@@ -10051,9 +10111,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function handleStreamJumpResult(src, status, targetQ) {
     if (!plStep || plStep.action !== 'stream-jump' || plStep.source !== src) return;
+    if (typeof targetQ === 'number' && typeof plStep.targetQ === 'number' && targetQ !== plStep.targetQ) return;
     var st = String(status || '');
     var targetIdx = plStep.targetIdx;
-    if (st === 'cancelled') return;
+    if (st === 'cancelled') {
+      cancelPlaylistStep(true);
+      if (state.page === 'music') renderCcncScreen();
+      return;
+    }
     if (st === 'ok' || st.indexOf('ok ') === 0) {
       if (plStep.timer) window.clearTimeout(plStep.timer);
       plStep.timer = window.setTimeout(function () {
@@ -10104,7 +10169,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       else renderCcncScreen();
       return;
     }
-    cancelPlaylistStep();
+    var willStreamJump = (src === 'melon' || src === 'genie') && !!(window.K8Host && window.K8Host.selectStreamTrack);
+    cancelPlaylistStep(willStreamJump);
     if (src === 'usb' && window.K8Host && window.K8Host.selectUsbTrack
         && entry.pt && entry.lk && item && item.k) {
       plStep = {
@@ -10555,26 +10621,54 @@ button.detail-settings-row.switch-row .stock-row-note {
       ccButton(1618, 522, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
       ccButton(1728, 522, 'data-cc="next"', CC_ICONS.next, '다음');
   }
-  function loadUsbThumbs() {
+  var thumbReloadSeq = 0;
+  function loadUsbThumbs(retryFailed) {
     var list = document.getElementById('cc-u-list');
-    if (!list) return;
-    var rows = list.children;
-    if (!rows.length || !rows[0].classList || !rows[0].classList.contains('cc-u-row')) return;
-    var top = list.scrollTop, hgt = list.clientHeight || 510;
-    var first = Math.max(0, Math.floor(top / 98) - 2), last = Math.min(rows.length - 1, Math.ceil((top + hgt) / 98) + 2);
-    for (var i = first; i <= last; i++) {
-      var img = rows[i].querySelector('img[data-art]');
-      if (!img || img.getAttribute('src')) continue;
-      img.onload = function () { this.style.display = ''; };
-      img.onerror = function () {
-        this.style.display = 'none';
-        var tries = parseInt(this.getAttribute('data-err') || '0', 10);
-        if (tries < 2) {
-          this.setAttribute('data-err', String(tries + 1));
-          this.removeAttribute('src');
+    if (list) {
+      var rows = list.children;
+      if (rows.length && rows[0].classList && rows[0].classList.contains('cc-u-row')) {
+        var top = list.scrollTop, hgt = list.clientHeight || 510;
+        var first = Math.max(0, Math.floor(top / 98) - 2), last = Math.min(rows.length - 1, Math.ceil((top + hgt) / 98) + 2);
+        for (var i = first; i <= last; i++) {
+          var img = rows[i].querySelector('img[data-art]');
+          if (!img) continue;
+          var hasSrc = !!img.getAttribute('src');
+          if (hasSrc && (!retryFailed || (img.complete && img.naturalWidth > 0 && img.style.display !== 'none'))) continue;
+          if (!retryFailed && parseInt(img.getAttribute('data-err') || '0', 10) >= 2) continue;
+          if (retryFailed) {
+            var rerr = parseInt(img.getAttribute('data-rerr') || '0', 10);
+            if (rerr >= 6) continue;
+            img.setAttribute('data-rerr', String(rerr + 1));
+          }
+          var base = img.getAttribute('data-art');
+          if (!base) continue;
+          img.onload = function () { this.style.display = ''; };
+          img.onerror = function () {
+            this.style.display = 'none';
+            var tries = parseInt(this.getAttribute('data-err') || '0', 10);
+            if (tries < 2) {
+              this.setAttribute('data-err', String(tries + 1));
+              this.removeAttribute('src');
+            }
+          };
+          img.src = retryFailed ? (base + (base.indexOf('?') >= 0 ? '&r=' : '?r=') + (++thumbReloadSeq)) : base;
         }
-      };
-      img.src = img.getAttribute('data-art');
+      }
+    }
+    if (retryFailed) {
+      var fallbacks = document.querySelectorAll('img.k8-stream-fallback-art[data-art]');
+      for (var fi = 0; fi < fallbacks.length; fi++) {
+        var fimg = fallbacks[fi];
+        if (fimg.complete && fimg.naturalWidth > 0 && fimg.style.display !== 'none') continue;
+        var frerr = parseInt(fimg.getAttribute('data-rerr') || '0', 10);
+        if (frerr >= 6) continue;
+        fimg.setAttribute('data-rerr', String(frerr + 1));
+        var fbase = fimg.getAttribute('data-art');
+        if (!fbase) continue;
+        fimg.onload = function () { this.style.display = ''; };
+        fimg.onerror = function () { this.style.display = 'none'; };
+        fimg.src = fbase + (fbase.indexOf('?') >= 0 ? '&r=' : '?r=') + (++thumbReloadSeq);
+      }
     }
   }
   function syncUsbListScroll(prevEl, prevScroll) {
@@ -10760,6 +10854,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (times[1] && times[1].textContent !== durT) times[1].textContent = durT;
         return true;
       }
+      if (canvas.querySelector('.cc-lyr')) return true;
       return false;
     }
     if (state.page === 'mediahub') {
@@ -10904,27 +10999,41 @@ button.detail-settings-row.switch-row .stock-row-note {
     });
   }
   /* 새 html 의 맨 위 조각 수가 같으면 다른 조각만 바꾼다. 수가 다르면 false(통째로 다시 그림). */
-  function patchCcncChildren(canvas, html) {
-    var tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    var olds = Array.prototype.slice.call(canvas.children), news = Array.prototype.slice.call(tmp.children);
+  function patchChildList(parent, news) {
+    var olds = Array.prototype.slice.call(parent.children);
     if (olds.length !== news.length) return false;
     for (var i = 0; i < news.length; i++) {
+      // mediahub 는 모든 카드가 #hub-track 하나 안에 들어 있으므로 트랙 통째 교체 대신 내부 카드만 부분 패치한다.
+      if (olds[i].id === 'hub-track' && news[i].id === 'hub-track' &&
+          olds[i].children.length === news[i].children.length) {
+        if (patchChildList(olds[i], Array.prototype.slice.call(news[i].children))) continue;
+      }
       // 0.5.0-test124: 그 조각을 만든 원문(__k8html)과 비교한다. 흐르는 제목(marquee 감싸기)·늦게 붙는 썸네일은
       // outerHTML 을 바꿔 1초마다 조각을 갈아 끼웠고, 그때마다 흐르기가 처음(2초 정지)으로 돌아갔다(버그 2).
       var nh = news[i].outerHTML;
       var oh = typeof olds[i].__k8html === 'string' ? olds[i].__k8html : olds[i].outerHTML;
       if (oh !== nh) {
         news[i].__k8html = nh;
-        canvas.replaceChild(news[i], olds[i]);
+        parent.replaceChild(news[i], olds[i]);
       }
     }
     return true;
   }
+  function patchCcncChildren(canvas, html) {
+    var tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    return patchChildList(canvas, Array.prototype.slice.call(tmp.children));
+  }
   function setCcncHtml(canvas, html) {
     canvas.innerHTML = html;
     var kids = canvas.children;
-    for (var i = 0; i < kids.length; i++) kids[i].__k8html = kids[i].outerHTML;
+    for (var i = 0; i < kids.length; i++) {
+      kids[i].__k8html = kids[i].outerHTML;
+      if (kids[i].id === 'hub-track') {
+        var hkids = kids[i].children;
+        for (var j = 0; j < hkids.length; j++) hkids[j].__k8html = hkids[j].outerHTML;
+      }
+    }
   }
 
   /* ccNC 설정 화면 모양 맞추기(설명서 D-settings_*.png): 켜기/끄기는 줄 왼쪽 스위치와 아래 회색 설명,
@@ -11458,6 +11567,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function updateSystemLabels() {
+    if (state.page !== 'settings' && state.page !== 'screenlayout') return;
     var stockValue = function (value) {
       return typeof value === 'number' ? value + ' (값 번호)' : '';
     };
@@ -11552,10 +11662,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     Object.keys(car).forEach(function (key) { readouts[key] = car[key]; });
     readouts.carNote = Object.keys(car).some(function (key) { return car[key]; }) ? '1' : '';
     Array.prototype.forEach.call(document.querySelectorAll('[data-system-value]'), function (node) {
-      node.textContent = readouts[node.getAttribute('data-system-value')] || '';
+      var val = readouts[node.getAttribute('data-system-value')] || '';
+      if (node.textContent !== val) node.textContent = val;
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-system-row]'), function (node) {
-      node.hidden = !readouts[node.getAttribute('data-system-row')];
+      var hide = !readouts[node.getAttribute('data-system-row')];
+      if (node.hidden !== hide) node.hidden = hide;
     });
   }
 
@@ -12767,19 +12879,37 @@ button.detail-settings-row.switch-row .stock-row-note {
     return state.splitWidgets.filter(function (w) { return w.enabled; });
   }
 
+  function activeSplitId() {
+    var en = getEnabledSplitWidgets();
+    var act = en.length ? en[state.splitActiveIdx % en.length] : state.splitWidgets[0];
+    return act ? act.id : '';
+  }
+
+  function refreshSplitIfActive(ids) {
+    if (!isDetailPage(state.page) || !state.splitOpen) return;
+    if (ids) {
+      var cur = activeSplitId();
+      if (typeof ids === 'string' ? cur !== ids : ids.indexOf(cur) < 0) return;
+    }
+    renderSplitWidget();
+  }
+
+  var splitSyncTimer = 0;
   function renderSplitWidget() {
     var wrap = document.getElementById('split-widget');
     var handle = document.getElementById('split-toggle-btn');
     setClass(wrap, 'is-closed', !state.splitOpen);
     setClass(document.getElementById('view-detail'), 'split-on', state.splitOpen);
     syncNativeSplitMap();
-    window.setTimeout(syncNativeSplitMap, 260); // after the open/close width transition
+    if (splitSyncTimer) window.clearTimeout(splitSyncTimer);
+    splitSyncTimer = window.setTimeout(function () { splitSyncTimer = 0; syncNativeSplitMap(); }, 260); // after the open/close width transition
     handle.textContent = state.splitOpen ? '›' : '‹';
 
     var enabled = getEnabledSplitWidgets();
     if (!enabled.length) enabled = [state.splitWidgets[0]];
     var active = enabled[state.splitActiveIdx % enabled.length];
     document.getElementById('split-widget-title').textContent = active.label;
+    if (!state.splitOpen) return;
 
     var dots = document.querySelectorAll('[data-sdot]');
     for (var i = 0; i < dots.length; i++) {
@@ -13812,7 +13942,6 @@ button.detail-settings-row.switch-row .stock-row-note {
     updateAllStatuses();
     if (next === 'music' && isPlaylistSource(state.mediaSource)) ensureMusicPlaylist(state.mediaSource, false);
     if (next === 'music' && state.mediaSource === 'usb') { resetUsbLike(); ensureUsbView(false); }
-    if (next === 'mediahub') { refreshMediaHubStatus(); renderCcncScreen(); }
     if (next === 'search') renderSearch();
     if (next === 'memo' && inVehicle) host('memo-refresh');
   }
@@ -14054,7 +14183,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   window.setInterval(function () {
-    if (slide || viewAnim || state.page !== 'home') return;
+    if (document.hidden || slide || viewAnim || state.page !== 'home') return;
     var slot = document.getElementById('map-slot');
     if (!slot || !window.K8Host) return;
     var r = slot.getBoundingClientRect();
@@ -14067,7 +14196,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   // 홈 화면이 아무 조작 없이 정지해 있을 때만 가끔(25초 주기, 마지막 터치 후 5초 이상 경과)
   // 라이브 지도 스냅샷을 갱신해 getBitmap() UI 스레드 프리즈(230ms) 빈도를 크게 줄인다.
   window.setInterval(function () {
-    if (!slide && !viewAnim && !gesture && state.page === 'home' && document.getElementById('qc-drawer').hidden &&
+    if (!document.hidden && !slide && !viewAnim && !gesture && state.page === 'home' && document.getElementById('qc-drawer').hidden &&
         Date.now() - lastInputAt > 5000) {
       requestMapSnapshot();
     }
@@ -14455,7 +14584,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       };
       updateSystemLabels();
       if (state.page === 'home') updateHomeRoute();
-      if (isDetailPage(state.page)) renderSplitWidget();
+      refreshSplitIfActive('map');
     },
     lyricsChanged: function (key, json) { setLyrics(key, json); },
     lyricsPrefetchChanged: function (json) {
@@ -14470,6 +14599,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     },
     playlistChanged: function (source, json) { setMusicPlaylist(source, json); },
     streamJumpResult: function (source, status, targetQ) { handleStreamJumpResult(source, status, targetQ); },
+    thumbsReady: function () { if (state.page === 'music' || state.page === 'mediahub' || sheetOpen) loadUsbThumbs(true); },
     savedPlacesChanged: function (homeSaved, homeName, workSaved, workName) {
       var map = {
         home: { saved: homeSaved === true, name: homeName || '', label: '우리 집' },
@@ -14601,9 +14731,19 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (mediaKey === lastMediaKey) {
         var prog = document.getElementById('home-media-prog');
         if (prog) prog.style.width = track.pct + '%';
+        if (isDetailPage(state.page) || isCcncPage(state.page)) {
+          var bbLine = document.getElementById('bb-media-topline');
+          if (bbLine) bbLine.style.width = state.playing ? (track.pct + '%') : '0%';
+        }
         if (sheetOpen && !updateSheetProgressOnly(track)) renderSheet();
-        if (state.page === 'media') renderMediaStage();
-        else if (state.page === 'music' || state.page === 'mediahub') {
+        if (state.page === 'media') {
+          var mCur = document.getElementById('media-cur-time');
+          var mDur = document.getElementById('media-dur-time');
+          var mFill = document.getElementById('media-scrub-fill');
+          if (mCur && mCur.textContent !== track.cur) mCur.textContent = track.cur;
+          if (mDur && mDur.textContent !== track.dur) mDur.textContent = track.dur;
+          if (mFill) mFill.style.width = track.pct + '%';
+        } else if (state.page === 'music' || state.page === 'mediahub') {
           if (!updateCcncProgressOnly(track)) renderCcncScreen();
         }
         return;
@@ -14636,11 +14776,11 @@ button.detail-settings-row.switch-row .stock-row-note {
         natureStep(goNature);
       }
       if (isDetailPage(state.page) && state.page !== 'media') {
-        renderBottomBar(); renderSplitWidget();
-        if (state.page === 'music') renderCcncScreen();
-      } else if (state.page === 'mediahub') {
-        renderBottomBar(); renderCcncScreen();
+        renderBottomBar();
+        refreshSplitIfActive('media');
         if (state.page === 'settings' && settingsSection === 'devices') updateControlLabels();
+      } else if (state.page === 'music' || state.page === 'mediahub') {
+        renderBottomBar(); renderCcncScreen();
       } else if (!isAppsPage(state.page)) statusesWhenIdle();
     },
     controlsChanged: function (volume, maxVolume, brightness, bluetooth) {
@@ -14754,9 +14894,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         updateAllStatuses();
       }
       updateSystemLabels();
-      var en = getEnabledSplitWidgets();
-      var shown = en.length ? en[state.splitActiveIdx % en.length] : null;
-      if (shown && shown.id === 'car') renderSplitWidget();
+      refreshSplitIfActive(['car', 'energy']);
       if (state.page === 'hybrid') renderCcncScreen();
     },
     weatherChanged: function (info) {
@@ -14773,18 +14911,18 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (detail) detail.textContent = [weatherInfo.sunrise ? '일출 ' + weatherInfo.sunrise : '',
           weatherInfo.sunset ? '일몰 ' + weatherInfo.sunset : ''].filter(Boolean).join(' · ');
       }
-      renderSplitWidget();
+      refreshSplitIfActive('weather');
     },
     hybridChanged: function (info) {
       hybridInfo = parseHostJson(info, {});
       updateSystemLabels();
-      renderSplitWidget();
+      refreshSplitIfActive(['energy', 'car']);
       if (state.page === 'hybrid') renderCcncScreen();
     },
     climateChanged: function (info) {
       climateInfo = parseHostJson(info, {});
       updateSystemLabels();
-      renderSplitWidget();
+      refreshSplitIfActive('weather');
       if (state.page === 'weather') renderCcncScreen();
     },
     systemSettingsChanged: function (settings, vehicle) {
@@ -14862,7 +15000,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'standby') showPage('standby');
       if (state.page === 'screenlayout' && state.slTab === 'frame') renderScreenLayoutStage();
       if (state.page === 'settings' && settingsSection === 'profile') renderSettingsControls();
-      if (isDetailPage(state.page)) renderSplitWidget();
+      if (state.splitSubPage === 2) refreshSplitIfActive();
     }
   };
 
@@ -15315,20 +15453,20 @@ button.detail-settings-row.switch-row .stock-row-note {
       qcLock[opts.lockKey] = Date.now() + 60000;
       if (card) card.classList.add('is-dragging');
       applyAt(ev.touches[0].clientX);
-    }, { passive: false });
+    }, false);
     bar.addEventListener('touchmove', function (ev) {
       if (!active || !ev.touches || !ev.touches.length) return;
       ev.stopPropagation();
       ev.preventDefault();
       applyAt(ev.touches[0].clientX);
-    }, { passive: false });
+    }, false);
     bar.addEventListener('touchend', function (ev) {
       if (!active) return;
       ev.stopPropagation();
       ev.preventDefault();
       if (ev.changedTouches && ev.changedTouches.length) applyAt(ev.changedTouches[0].clientX);
       finishDrag(true);
-    }, { passive: false });
+    }, false);
     bar.addEventListener('touchcancel', function (ev) {
       if (!active) return;
       ev.stopPropagation();
@@ -15851,6 +15989,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   document.getElementById('settings-grid-toggle').addEventListener('click', function () {
     state.settingsGrid6x1 = !state.settingsGrid6x1;
+    saveDisplay();
     renderSettingsStage();
   });
 
@@ -15864,6 +16003,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   document.getElementById('split-toggle-btn').addEventListener('click', function () {
     state.splitOpen = !state.splitOpen;
+    saveDisplay();
     renderSplitWidget();
     window.setTimeout(function () { updateAllStatuses(); }, 230);
   });
@@ -15918,6 +16058,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   });
   document.getElementById('bg-toggle-btn').addEventListener('click', function () {
     setBgMode(nextBgMode());
+    saveDisplay();
     updateAllStatuses();
   });
 
@@ -15956,18 +16097,21 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.clock24 = selectedClock === 'system' ? null : selectedClock === '24';
       saveDisplay();
       renderSettingsControls();
-      document.querySelector('[data-clock="' + selectedClock + '"]').focus();
+      var fClock = document.querySelector('[data-clock="' + selectedClock + '"]');
+      if (fClock) fClock.focus();
     } else if (button.hasAttribute('data-device-section')) {
       deviceSection = button.getAttribute('data-device-section');
       renderSettingsControls();
-      document.querySelector('[data-device-section="' + deviceSection + '"]').focus();
+      var fDev = document.querySelector('[data-device-section="' + deviceSection + '"]');
+      if (fDev) fDev.focus();
     } else if (button.hasAttribute('data-display')) {
       displaySection = button.getAttribute('data-display');
       renderSettingsControls();
     } else if (button.hasAttribute('data-general-section')) {
       generalSection = button.getAttribute('data-general-section');
       renderSettingsControls();
-      document.querySelector('[data-general-section="' + generalSection + '"]').focus();
+      var fGen = document.querySelector('[data-general-section="' + generalSection + '"]');
+      if (fGen) fGen.focus();
     } else if (button.hasAttribute('data-sound-section')) {
       soundSection = button.getAttribute('data-sound-section');
       renderSettingsControls();
@@ -15985,7 +16129,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       } else if (local === 'profile-name') {
         editingProfileName = !editingProfileName;
         renderSettingsControls();
-        if (editingProfileName) document.getElementById('theme-profile-name').focus();
+        var fProf = editingProfileName ? document.getElementById('theme-profile-name') : null;
+        if (fProf) fProf.focus();
       } else if (local === 'profile-confirm') {
         state.driverIndex = profileSelected;
         saveDisplay();
@@ -16023,7 +16168,6 @@ button.detail-settings-row.switch-row .stock-row-note {
       else if (local === 'settings-back') window.K8Home.back();
     }
   });
-  document.addEventListener('click', function () { window.setTimeout(saveDisplay, 0); }, true);
 
   /* ====== Touch & Pointer Gestures ====== */
   var gesture = null;
@@ -16324,7 +16468,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     offsetPanel(preview, direction * width);
     // 반드시 hidden=false 로 먼저 보이게 한 뒤 캔버스를 그려야 clientWidth/Height 가 실제 크기로 측정되어 아이콘 비율이 안 깨진다.
     preview.hidden = false;
-    if (isAppsPage(next)) {
+    if (next === 'home') drawMediaCardCanvas();
+    else if (isAppsPage(next)) {
       if (!appsPageRendered[next]) renderAppTilesPage(next);
       else if (appsCanvasesNeedPaint(preview)) paintAppTiles(preview);
     }
@@ -16645,11 +16790,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     var noScroll = gesture && gesture.noScroll;
     if (ev.touches.length === 1 && moveGesture(ev.touches[0])) ev.preventDefault();
     else if (noScroll) ev.preventDefault();
-  }, { passive:false });
+  }, false);
   document.addEventListener('touchend', function (ev) {
     lastTouchAt = Date.now();
     var start = gesture;
-    var end = ev.changedTouches[0];
+    var end = ev.changedTouches && ev.changedTouches[0];
+    if (!end) { cancelGesture(); return; }
     if (endGesture(end)) { ev.preventDefault(); return; }
     if (!start || Math.abs(end.clientX - start.x) >= HOLD_SLOP || Math.abs(end.clientY - start.y) >= HOLD_SLOP) return;
     var target = start.target;
@@ -16664,7 +16810,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       target = target.parentNode;
     }
-  }, { passive:false });
+  }, false);
   document.addEventListener('contextmenu', function (ev) {
     if (cardAt(ev.target)) ev.preventDefault();
   });
@@ -16685,6 +16831,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   document.addEventListener('touchcancel', cancelGesture);
   window.addEventListener('blur', cancelGesture);
   document.addEventListener('visibilitychange', function () {
+    setClass(shell, 'is-hidden', !!document.hidden);
     if (document.hidden) {
       wasBackgrounded = true;
       window.clearTimeout(bgResetTimer);
@@ -16692,6 +16839,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     } else {
       window.clearTimeout(bgResetTimer);
       bgResetTimer = window.setTimeout(function () { wasBackgrounded = false; }, 120);
+      updateClock();
       requestResumeReady();
       requestMapReveal();
     }
@@ -16705,15 +16853,22 @@ button.detail-settings-row.switch-row .stock-row-note {
   }, true);
 
   /* ====== Clock ====== */
+  var lastClockKey = '';
   function updateClock() {
-    var dn = document.getElementById('driver-name');   // 이름 칸이 글자보다 좁게 남았으면 다시 맞춘다
-    if (dn && dn.scrollWidth > dn.clientWidth + 1) fitDriverName();
     var now = new Date();
     var h24 = now.getHours();
+    var minNum = now.getMinutes();
+    var is24Hour = clockUses24Hours();
+    var detail = document.getElementById('theme-date-time');
+    var warmthKey = state.warmth.enabled ? (state.warmth.start + '-' + state.warmth.end + '-' + state.warmth.level) : '0';
+    var clockKey = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate() + '|' + h24 + ':' + minNum + '|' + (is24Hour ? '24' : '12') + '|' + warmthKey + '|' + (detail ? '1' : '0');
+    if (clockKey === lastClockKey) return;
+    lastClockKey = clockKey;
+    var dn = document.getElementById('driver-name');   // 이름 칸이 글자보다 좁게 남았으면 다시 맞춘다
+    if (dn && (!dn.k8Fit || dn.scrollWidth > dn.clientWidth + 1)) fitDriverName();
     var ampm = h24 >= 12 ? 'PM' : 'AM';
     var h12 = h24 % 12 || 12;
-    var min = ('0' + now.getMinutes()).slice(-2);
-    var is24Hour = clockUses24Hours();
+    var min = ('0' + minNum).slice(-2);
     var time = (is24Hour ? ('0' + h24).slice(-2) : h12) + ':' + min;
     var html = time + (is24Hour ? '' : '<small>' + ampm + '</small>');
     document.getElementById('clock').innerHTML = html;
@@ -16722,8 +16877,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     var topDate = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + '일월화수목금토'.charAt(now.getDay()) + ')';
     var topDateEl = document.getElementById('top-date');
     if (topDateEl.textContent !== topDate) topDateEl.textContent = topDate;
-    document.getElementById('standby-hour').setAttribute('transform', 'rotate(' + (h12 * 30 + now.getMinutes() / 2) + ' 50 50)');
-    document.getElementById('standby-minute').setAttribute('transform', 'rotate(' + now.getMinutes() * 6 + ' 50 50)');
+    document.getElementById('standby-hour').setAttribute('transform', 'rotate(' + (h12 * 30 + minNum / 2) + ' 50 50)');
+    document.getElementById('standby-minute').setAttribute('transform', 'rotate(' + minNum * 6 + ' 50 50)');
     var current = ('0' + h24).slice(-2) + ':' + min;
     var start = state.warmth.start;
     var end = state.warmth.end;
@@ -16731,7 +16886,6 @@ button.detail-settings-row.switch-row .stock-row-note {
     var filter = document.getElementById('theme-warmth');
     filter.hidden = !state.warmth.enabled || !during;
     filter.style.background = 'rgba(221,111,36,' + (0.035 * state.warmth.level) + ')';
-    var detail = document.getElementById('theme-date-time');
     if (detail) detail.textContent = now.toLocaleDateString() + ' · ' + time + (is24Hour ? '' : ' ' + ampm);
   }
 
@@ -16768,7 +16922,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   shell.setAttribute('data-bg', state.bgMode);
   shell.setAttribute('data-style', state.graphicStyle);
   shell.setAttribute('data-season', state.seasonTheme);
-  window.setInterval(updateClock, 10000);
+  window.setInterval(function () { if (!document.hidden) updateClock(); }, 10000);
   drawWallpaper();
   /* 설정·화면구성 화면은 순정 ccNC 처럼 가운데 칸만 하단바의 빈 가운데까지 내려 쓴다(사용자 확인 2026-11-23).
      하단바 가운데 칸이 비어 있고(.no-center) 설정 칸 모양이 보일 때만 #shell 에 under-bar 를 붙인다.
@@ -16784,8 +16938,13 @@ button.detail-settings-row.switch-row .stock-row-note {
     setClass(shell, 'under-bar', on);
   }
   (function () {
+    var depth = 0;
     var wrap = function (fn) {
-      return function () { var out = fn.apply(this, arguments); syncUnderBar(); return out; };
+      return function () {
+        depth++;
+        try { return fn.apply(this, arguments); }
+        finally { if (--depth === 0) syncUnderBar(); }
+      };
     };
     renderSettingsStage = wrap(renderSettingsStage);
     renderSettingsControls = wrap(renderSettingsControls);

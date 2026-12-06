@@ -30,11 +30,13 @@
   // 뽑는다(assumed overlap). 1.5배 화면에서 그 레이어들이 픽셀 반올림이 달라져 카드 테두리 1px 선이 굵어졌다 얇아지고
   // 상단 시계가 왼쪽으로 살짝 밀렸다(에뮬레이터 실측: 움직일 때만 선 픽셀이 바뀜, 멈춘 translate3d 는 정상).
   // 멈춘 translate3d 는 실제 겹침만 따지므로 위치만 바꿔 주면 다른 요소는 그대로다.
-  var moving = [], frame = 0;
+  var moving = [], frame = 0, paused = false;
   var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame ||
     function (fn) { return window.setTimeout(function () { fn(Date.now()); }, 16); };
+  var caf = window.cancelAnimationFrame || window.webkitCancelAnimationFrame || window.clearTimeout;
   function tick() {
     frame = 0;
+    if (paused || document.hidden) return;
     var now = Date.now();
     for (var i = moving.length - 1; i >= 0; i--) {
       var st = moving[i], a = st.anim;
@@ -49,7 +51,7 @@
     state.anim = { x0: x0, x1: x1, t0: Date.now(), dur: Math.max(ms, 1) };
     if (moving.indexOf(state) < 0) moving.push(state);
     setX(state.inner, x0);
-    if (!frame) frame = raf(tick);
+    if (!frame && !paused && !document.hidden) frame = raf(tick);
   }
   function halt(state) {
     state.anim = null;
@@ -77,7 +79,9 @@
     var state = el.__mq;
     if (!state || !document.documentElement.contains(el)) return;
     window.clearTimeout(state.timer);
+    state.timer = 0;
     halt(state);
+    if (paused || document.hidden) return;
     var inner = state.inner;
     var distance = inner.offsetWidth - el.clientWidth;
     if (distance <= 1) { stop(el); return; }
@@ -97,12 +101,23 @@
     }
   }
 
+  function isHiddenByVisibility(el) {
+    if (!window.getComputedStyle) return false;
+    var cs = window.getComputedStyle(el);
+    return cs && cs.visibility === 'hidden';
+  }
+
   function update(el) {
+    if (paused || document.hidden) return;
     if (el.querySelector && el.querySelector('.k8-skel-line, .skel-line, .bb-skel-line')) {
       if (el.__mq) stop(el);
       return;
     }
     var width = el.clientWidth;
+    if (!width || isHiddenByVisibility(el)) {
+      if (el.__mq) stop(el);
+      return;
+    }
     var key = el.textContent + '|' + width;
     var state = el.__mq;
     var wrapped = el.firstChild && el.firstChild.nodeType === 1 && el.firstChild.className === 'mq' &&
@@ -111,7 +126,7 @@
     var since = state && state.key === key ? state.since : Date.now();
     if (state) stop(el);
     else if (wrapped) { el.__mq = { timer: 0 }; stop(el); }
-    if (!width || el.scrollWidth <= width + 1) return;
+    if (el.scrollWidth <= width + 1) return;
     var inner = document.createElement('span');
     inner.className = 'mq';
     while (el.firstChild) inner.appendChild(el.firstChild);
@@ -121,26 +136,104 @@
     place(el);
   }
 
-  var pending = 0, mutating = false;
-  function safeUpdate(el) {
-    mutating = true;
-    try { update(el); } finally { mutating = false; }
+  var pending = 0, touchPending = 0, touchQueue = [], mutating = false;
+  function pauseAll() {
+    paused = true;
+    if (frame) { caf(frame); frame = 0; }
+    moving.length = 0;
+    if (pending) { window.clearTimeout(pending); pending = 0; }
+    if (touchPending) { window.clearTimeout(touchPending); touchPending = 0; touchQueue.length = 0; }
+    var active = document.querySelectorAll('.mq-on');
+    for (var i = 0; i < active.length; i++) {
+      var st = active[i].__mq;
+      if (st) { window.clearTimeout(st.timer); st.timer = 0; st.anim = null; }
+    }
   }
-  function scan() {
-    pending = 0;
-    if (document.hidden) return;
+  function resumeAll() {
+    paused = false;
+    var active = document.querySelectorAll('.mq-on');
+    for (var i = 0; i < active.length; i++) {
+      if (active[i].__mq) place(active[i]);
+    }
+    later();
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) pauseAll();
+    else resumeAll();
+  });
+
+  function flushBatch(elements) {
+    if (paused || document.hidden || !elements.length) return;
     var dk = document.getElementById('deck');
     if (dk && dk.classList.contains('is-sliding')) { later(); return; }
     mutating = true;
     try {
-      var list = document.querySelectorAll(selector);
-      for (var i = 0; i < list.length; i++) update(list[i]);
+      // 1패스(읽기 전용): 레이아웃 읽기를 한 번에 모아 강제 동기 레이아웃 스래싱을 막는다.
+      var infos = [];
+      for (var i = 0; i < elements.length; i++) {
+        var el = elements[i];
+        if (!el || !document.documentElement.contains(el)) continue;
+        var hasSkel = !!(el.querySelector && el.querySelector('.k8-skel-line, .skel-line, .bb-skel-line'));
+        if (hasSkel) { infos.push({ el: el, action: 'stop' }); continue; }
+        var width = el.clientWidth;
+        if (!width || isHiddenByVisibility(el)) {
+          if (el.__mq) infos.push({ el: el, action: 'stop' });
+          continue;
+        }
+        var key = el.textContent + '|' + width;
+        var state = el.__mq;
+        var wrapped = el.firstChild && el.firstChild.nodeType === 1 && el.firstChild.className === 'mq' &&
+          el.childNodes.length === 1;
+        if (state && wrapped && state.key === key) continue;
+        var overflow = wrapped ? (el.firstChild.offsetWidth > width + 1) : (el.scrollWidth > width + 1);
+        infos.push({ el: el, action: overflow ? 'wrap' : 'stop', key: key,
+          since: state && state.key === key ? state.since : Date.now(), wrapped: wrapped });
+      }
+      // 2패스(쓰기 전용): 래핑·언래핑 DOM 변경을 한꺼번에 처리한다.
+      var toPlace = [];
+      for (var j = 0; j < infos.length; j++) {
+        var it = infos[j];
+        var target = it.el;
+        if (target.__mq) stop(target);
+        else if (it.wrapped) { target.__mq = { timer: 0 }; stop(target); }
+        if (it.action !== 'wrap') continue;
+        var inner = document.createElement('span');
+        inner.className = 'mq';
+        while (target.firstChild) inner.appendChild(target.firstChild);
+        target.appendChild(inner);
+        target.classList.add('mq-on');
+        target.__mq = { key: it.key, inner: inner, timer: 0, since: it.since };
+        toPlace.push(target);
+      }
+      // 3패스: 래핑 끝난 요소만 한 번에 측정·예약한다.
+      for (var k = 0; k < toPlace.length; k++) place(toPlace[k]);
     } finally {
       mutating = false;
     }
   }
+  function scan() {
+    pending = 0;
+    if (paused || document.hidden) return;
+    var dk = document.getElementById('deck');
+    if (dk && dk.classList.contains('is-sliding')) { later(); return; }
+    var list = document.querySelectorAll(selector);
+    if (list.length) flushBatch(list);
+  }
   function later() {
-    if (!pending) pending = window.setTimeout(scan, 250);
+    if (!pending && !paused && !document.hidden) pending = window.setTimeout(scan, 250);
+  }
+  function scheduleTouched(els) {
+    for (var i = 0; i < els.length; i++) {
+      if (touchQueue.indexOf(els[i]) < 0) touchQueue.push(els[i]);
+    }
+    if (!touchPending && touchQueue.length && !paused && !document.hidden) {
+      touchPending = window.setTimeout(function () {
+        touchPending = 0;
+        var batch = touchQueue.slice();
+        touchQueue.length = 0;
+        flushBatch(batch);
+      }, 50);
+    }
   }
   if (window.MutationObserver) {
     // 글자가 바뀐 곳의 흐르기 칸만 다시 잰다(중복 노드는 1번만 검사, 자체 감싸기 중 재진입 차단).
@@ -165,7 +258,9 @@
       return found;
     };
     new MutationObserver(function (records) {
-      if (mutating) return;
+      if (mutating || paused || document.hidden) return;
+      var dk = document.getElementById('deck');
+      if (dk && dk.classList.contains('is-sliding')) { later(); return; }
       for (var i = 0; i < records.length; i++) {
         var target = records[i].target;
         // class·숨김 변화(넘김 중 is-sliding 등)는 글자가 바뀐 게 아니다: 그때마다 전부 재면 넘김 첫 프레임이 끊긴다.
@@ -175,7 +270,7 @@
           if (records[i].type === 'childList' && records[i].addedNodes.length === 1 &&
               records[i].addedNodes[0].className === 'mq') continue;
         }
-        touched(records).forEach(safeUpdate);
+        scheduleTouched(touched(records));
         return;
       }
     }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,

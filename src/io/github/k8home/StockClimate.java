@@ -26,10 +26,11 @@ final class StockClimate {
     private final Context app;
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private Binding binding;
-    private float driver = Float.NaN, passenger = Float.NaN, outside = Float.NaN;
-    private int unit = -1, ac = -1, auto = -1, blower = -1, mode = -1, intake = -1, power = -1;
-    private String failure = "";
+    private volatile Binding binding;
+    private final java.util.concurrent.atomic.AtomicInteger sessionSeq = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile float driver = Float.NaN, passenger = Float.NaN, outside = Float.NaN;
+    private volatile int unit = -1, ac = -1, auto = -1, blower = -1, mode = -1, intake = -1, power = -1;
+    private volatile String failure = "";
 
     StockClimate(Context context, Runnable changed) {
         this.app = context.getApplicationContext();
@@ -37,31 +38,48 @@ final class StockClimate {
     }
 
     void start() {
-        if (binding != null) return;
-        try {
-            binding = new Binding(this);
-            failure = "";
-        } catch (Throwable error) {
-            binding = null;
-            failure = error.getClass().getSimpleName();
-            Log.w(TAG, "climate service unavailable", error);
-        }
-        changed.run();
+        final int seq = sessionSeq.incrementAndGet();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                if (seq != sessionSeq.get() || binding != null) return;
+                try {
+                    Binding b = new Binding(StockClimate.this);
+                    if (seq != sessionSeq.get()) {
+                        try { b.close(); } catch (Throwable ignored) { }
+                        return;
+                    }
+                    binding = b;
+                    failure = "";
+                } catch (Throwable error) {
+                    binding = null;
+                    failure = error.getClass().getSimpleName();
+                    Log.w(TAG, "climate service unavailable", error);
+                }
+                main.post(changed);
+            }
+        });
     }
 
     void stop() {
-        if (binding == null) return;
-        try {
-            binding.close();
-        } catch (Throwable error) {
-            Log.w(TAG, "climate listener removal failed", error);
-        }
-        binding = null;
+        sessionSeq.incrementAndGet();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                Binding b = binding;
+                binding = null;
+                if (b == null) return;
+                try {
+                    b.close();
+                } catch (Throwable error) {
+                    Log.w(TAG, "climate listener removal failed", error);
+                }
+            }
+        });
     }
 
     /** 서비스에 붙어 있는 순정 DATCManager(없으면 null). 새로 만든 DATCManager 는 서비스가 비어 보내기가 NPE 로 거절됐다(2026-11-27 K8). */
     Object manager() {
-        return binding == null ? null : binding.manager;
+        Binding b = binding;
+        return b == null ? null : b.manager;
     }
 
     JSONObject snapshot() {
@@ -86,11 +104,39 @@ final class StockClimate {
         return !Float.isNaN(value) && value > -60f && value < 120f && value != 0f;
     }
 
-    private void post(final Runnable update) {
+    private static boolean sameFloat(float a, float b) {
+        return Float.compare(a, b) == 0;
+    }
+
+    private void applyStatus(final float dr, final float ps, final float amb, final int tempUnit,
+            final int aircon, final int automatic, final int level, final int vent, final int air, final int state) {
         main.post(new Runnable() {
             @Override public void run() {
-                update.run();
-                changed.run();
+                boolean diff = !sameFloat(driver, dr) || !sameFloat(passenger, ps) || !sameFloat(outside, amb);
+                driver = dr;
+                passenger = ps;
+                outside = amb;
+                if (tempUnit >= 0 && unit != tempUnit) { unit = tempUnit; diff = true; }
+                if (aircon >= 0 && ac != aircon) { ac = aircon; diff = true; }
+                if (automatic >= 0 && auto != automatic) { auto = automatic; diff = true; }
+                if (level >= 0 && blower != level) { blower = level; diff = true; }
+                if (vent >= 0 && mode != vent) { mode = vent; diff = true; }
+                if (air >= 0 && intake != air) { intake = air; diff = true; }
+                if (state >= 0 && power != state) { power = state; diff = true; }
+                if (diff) changed.run();
+            }
+        });
+    }
+
+    private void applyTemps(final float dr, final float ps, final float amb, final int tempUnit) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                boolean diff = !sameFloat(driver, dr) || !sameFloat(passenger, ps) || !sameFloat(outside, amb);
+                driver = dr;
+                passenger = ps;
+                outside = amb;
+                if (tempUnit >= 0 && unit != tempUnit) { unit = tempUnit; diff = true; }
+                if (diff) changed.run();
             }
         });
     }
@@ -150,20 +196,7 @@ final class StockClimate {
                 state = status.getOperationStatus();
             Log.i(TAG, "status dr=" + dr + " ps=" + ps + " amb=" + amb + " unit=" + tempUnit + " ac=" + aircon
                 + " auto=" + automatic + " blower=" + level + " mode=" + vent + " intake=" + air + " op=" + state);
-            owner.post(new Runnable() {
-                @Override public void run() {
-                    owner.driver = dr;
-                    owner.passenger = ps;
-                    owner.outside = amb;
-                    if (tempUnit >= 0) owner.unit = tempUnit;
-                    if (aircon >= 0) owner.ac = aircon;
-                    if (automatic >= 0) owner.auto = automatic;
-                    if (level >= 0) owner.blower = level;
-                    if (vent >= 0) owner.mode = vent;
-                    if (air >= 0) owner.intake = air;
-                    if (state >= 0) owner.power = state;
-                }
-            });
+            owner.applyStatus(dr, ps, amb, tempUnit, aircon, automatic, level, vent, air, state);
         }
 
         @Override public void onTemperatureInformation(float dr, float ps, float amb, int tempUnit) {
@@ -177,14 +210,7 @@ final class StockClimate {
 
         private void temperatures(final float dr, final float ps, final float amb, final int tempUnit) {
             Log.i(TAG, "temperature dr=" + dr + " ps=" + ps + " amb=" + amb + " unit=" + tempUnit);
-            owner.post(new Runnable() {
-                @Override public void run() {
-                    owner.driver = dr;
-                    owner.passenger = ps;
-                    owner.outside = amb;
-                    if (tempUnit >= 0) owner.unit = tempUnit;
-                }
-            });
+            owner.applyTemps(dr, ps, amb, tempUnit);
         }
     }
 }

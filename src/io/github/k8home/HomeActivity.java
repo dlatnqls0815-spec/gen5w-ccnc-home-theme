@@ -220,7 +220,16 @@ public class HomeActivity extends Activity {
     private StockPlaylist playlist;
     private final java.util.concurrent.atomic.AtomicInteger streamJumpSeq =
         new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.ExecutorService streamJumpExec =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile boolean streamJumpActive;
+    private LyricsPrefetch.Listener lyricsPrefetchListener;
+    private final UsbMusicClient.ThumbReadyListener thumbReadyListener = new UsbMusicClient.ThumbReadyListener() {
+        @Override public void onThumbsReady() {
+            if (!pageReady || !activityResumed || isFinishing() || isDestroyed()) return;
+            web.evaluateJavascript("window.K8Home && window.K8Home.thumbsReady && window.K8Home.thumbsReady()", null);
+        }
+    };
     private volatile String visibleLyricsKey = "";
     private final MediaWork mediaWork = new MediaWork();
     private StockClimate climate;
@@ -242,7 +251,7 @@ public class HomeActivity extends Activity {
             String action = intent.getAction();
             if (PopupGuardService.BT_POSITION.equals(action)) {
                 Object pos = intent.getExtras() == null ? null : intent.getExtras().get("POSITION");
-                if (pageReady && pos instanceof Number && ((Number) pos).longValue() >= 0 && "bt".equals(media.source)) {
+                if (pageReady && activityResumed && pos instanceof Number && ((Number) pos).longValue() >= 0 && "bt".equals(media.source)) {
                     web.evaluateJavascript("window.K8Home.mediaPosition(" + ((Number) pos).longValue() + ")", null);
                 }
                 return;
@@ -316,7 +325,7 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (isFinishing() || isDestroyed() || bootMediaRetryStep < 0 || bootMediaRetryStep >= BOOT_MEDIA_RETRY_MS.length) return;
             boolean hasRealTrack = !media.title.isEmpty() && !media.placeholderTitle;
-            boolean needsCover = "bt".equals(media.source) || "usb".equals(media.source)
+            boolean needsCover = "bt".equals(media.source)
                 || StockMedia.isStreaming(media.source) || "carplay".equals(media.source) || "aa".equals(media.source);
             if (hasRealTrack && (!needsCover || !coverImage.isEmpty())) {
                 bootMediaRetryStep = -1;
@@ -328,7 +337,7 @@ public class HomeActivity extends Activity {
                     try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
                 }
             });
-            if ("usb".equals(media.source) && coverArt != null) {
+            if ("usb".equals(media.source) && !hasRealTrack && coverArt != null) {
                 UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, true);
                 coverArt.probeUsbNow();
             }
@@ -360,7 +369,7 @@ public class HomeActivity extends Activity {
         radio.preloadNatureList();
         phoneBook = new StockPhoneBook(this);
         lyrics = new StockLyrics(this);
-        LyricsPrefetch.get(this).setListener(new LyricsPrefetch.Listener() {
+        lyricsPrefetchListener = new LyricsPrefetch.Listener() {
             @Override public void onState(final String json) {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
@@ -370,7 +379,8 @@ public class HomeActivity extends Activity {
                     }
                 });
             }
-        });
+        };
+        LyricsPrefetch.get(this).setListener(lyricsPrefetchListener);
         playlist = new StockPlaylist(this);
         vehicle = new StockVehicle(this, new Runnable() {
             @Override public void run() { syncVehicle(); }
@@ -443,6 +453,7 @@ public class HomeActivity extends Activity {
             }
         });
         UsbMusicClient.get(this).addListener(usbClientListener);
+        UsbMusicClient.get(this).addThumbReadyListener(thumbReadyListener);
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -656,6 +667,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         activityResumed = false;
+        cancelInFlightStreamJump();
         UsbMusicClient.get(this).setClientActive("home", false, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
         uiHandler.removeCallbacks(requestStreamWidget);   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
@@ -857,7 +869,6 @@ public class HomeActivity extends Activity {
                     UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
                     if (coverArt != null) {
                         coverArt.update(media, 0);
-                        if ("usb".equals(media.source)) coverArt.probeUsbNow();
                     }
                     syncMedia();
                 }
@@ -1499,8 +1510,9 @@ public class HomeActivity extends Activity {
     public final class HomeBridge {
         /** Home layout (cards, tile order, hidden tiles…) written at once, so an update right after a change keeps it. */
         @JavascriptInterface public boolean saveDisplay(String json) {
-            return json != null && json.length() < 200000
-                && getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).commit();
+            if (json == null || json.length() >= 200000) return false;
+            getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).apply();
+            return true;
         }
 
         @JavascriptInterface public String loadDisplay() {
@@ -1711,28 +1723,31 @@ public class HomeActivity extends Activity {
                     final Runnable start = new Runnable() {
                         @Override public void run() {
                             if (gen != streamJumpSeq.get() || isFinishing() || isDestroyed()) return;
-                            new Thread(new Runnable() {
-                                @Override public void run() {
-                                    final String status = MediaKeys.jumpStreamingTrack(
-                                        HomeActivity.this, source, targetIdx, curIdx, listSize);
-                                    if (gen == streamJumpSeq.get()) streamJumpActive = false;
-                                    if (gen != streamJumpSeq.get()) return;
-                                    runOnUiThread(new Runnable() {
-                                        @Override public void run() {
-                                            if (gen != streamJumpSeq.get() || !pageReady || isFinishing() || isDestroyed()) return;
-                                            if (status != null && status.startsWith("ok")) {
-                                                uiHandler.removeCallbacks(requestStreamWidget);
-                                                uiHandler.postDelayed(requestStreamWidget, 250);
-                                                uiHandler.postDelayed(requestStreamWidget, 900);
+                            try {
+                                streamJumpExec.execute(new Runnable() {
+                                    @Override public void run() {
+                                        if (gen != streamJumpSeq.get()) return;
+                                        final String status = MediaKeys.jumpStreamingTrack(
+                                            HomeActivity.this, source, targetIdx, curIdx, listSize);
+                                        if (gen == streamJumpSeq.get()) streamJumpActive = false;
+                                        if (gen != streamJumpSeq.get()) return;
+                                        runOnUiThread(new Runnable() {
+                                            @Override public void run() {
+                                                if (gen != streamJumpSeq.get() || !pageReady || isFinishing() || isDestroyed()) return;
+                                                if (status != null && status.startsWith("ok")) {
+                                                    uiHandler.removeCallbacks(requestStreamWidget);
+                                                    uiHandler.postDelayed(requestStreamWidget, 250);
+                                                    uiHandler.postDelayed(requestStreamWidget, 900);
+                                                }
+                                                web.evaluateJavascript(
+                                                    "window.K8Home && window.K8Home.streamJumpResult && window.K8Home.streamJumpResult("
+                                                        + javascriptString(source) + ","
+                                                        + javascriptString(status) + "," + targetIdx + ")", null);
                                             }
-                                            web.evaluateJavascript(
-                                                "window.K8Home && window.K8Home.streamJumpResult && window.K8Home.streamJumpResult("
-                                                    + javascriptString(source) + ","
-                                                    + javascriptString(status) + "," + targetIdx + ")", null);
-                                        }
-                                    });
-                                }
-                            }, "k8-streamjump").start();
+                                        });
+                                    }
+                                });
+                            } catch (RuntimeException ignored) { }
                         }
                     };
                     if (source.equals(media.source)) {
@@ -1897,7 +1912,7 @@ public class HomeActivity extends Activity {
         @JavascriptInterface public void setHomeMapLightMode(final boolean wantLight, final boolean hintNaviNight) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    if (isFinishing()) return;
+                    if (isFinishing() || isDestroyed()) return;
                     if (stockMapPreview != null) {
                         stockMapPreview.setWantLight(wantLight, hintNaviNight);
                     } else if (mapMotion != null) {
@@ -2816,9 +2831,11 @@ public class HomeActivity extends Activity {
         streamJumpSeq.incrementAndGet();
         streamJumpActive = false;
         if (!wasActive) return;
-        new Thread(new Runnable() {
-            @Override public void run() { MediaKeys.cancelStreamingJump(); }
-        }, "k8-streamjump-cancel").start();
+        try {
+            streamJumpExec.execute(new Runnable() {
+                @Override public void run() { MediaKeys.cancelStreamingJump(); }
+            });
+        } catch (RuntimeException ignored) { }
     }
 
     private void changeMediaSource(final String source, final boolean fallback) {
@@ -2991,8 +3008,12 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy() {
         if (relaunching) { super.onDestroy(); return; }
         pageReady = false;
+        cancelInFlightStreamJump();
+        streamJumpExec.shutdown();
         uiHandler.removeCallbacksAndMessages(null);
+        LyricsPrefetch.get(this).clearListener(lyricsPrefetchListener);
         UsbMusicClient.get(this).removeListener(usbClientListener);
+        UsbMusicClient.get(this).removeThumbReadyListener(thumbReadyListener);
         UsbMusicClient.get(this).setClientActive("home", false, false);
         synchronized (this) {
             if (controlsWorker != null) controlsWorker.removeCallbacksAndMessages(null);

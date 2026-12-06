@@ -20,6 +20,7 @@ button:active { background: #474d49; }
 .metric strong { font-size: 23px; font-weight: 500; }
 .metric span { font-size: 15px; color: #c5cbc6; }
 </style>
+<body>
 <main>
   <header><h1>경로 요약</h1><button id="close" type="button" aria-label="닫기">×</button></header>
   <strong id="destination">길안내 중</strong>
@@ -31,17 +32,24 @@ button:active { background: #474d49; }
 </main>
 <script>
 (function () {
+  var destEl = document.getElementById('destination');
+  var lastDest = '길안내 중';
   function setMetric(id, value) {
     var field = document.getElementById(id);
-    field.textContent = value;
-    field.parentNode.hidden = !value;
+    if (field.textContent !== value) field.textContent = value;
+    var hide = !value;
+    if (field.parentNode.hidden !== hide) field.parentNode.hidden = hide;
   }
   document.getElementById('close').onclick = function () {
     if (window.K8NavBar) window.K8NavBar.action('route-close');
   };
   window.K8RoutePanel = {
     update: function (destination, distance, remaining, arrival) {
-      document.getElementById('destination').textContent = destination || '길안내 중';
+      var nextDest = destination || '길안내 중';
+      if (nextDest !== lastDest) {
+        lastDest = nextDest;
+        destEl.textContent = nextDest;
+      }
       setMetric('distance', distance || '');
       setMetric('remaining', remaining || '');
       setMetric('arrival', arrival || '');
@@ -49,6 +57,7 @@ button:active { background: #474d49; }
   };
 }());
 </script>
-</html>
 <script>window.K8_MARQUEE = '#destination';</script>
 <script src="marquee.js"></script>
+</body>
+</html>

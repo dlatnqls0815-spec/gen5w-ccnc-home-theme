@@ -53,7 +53,9 @@ final class StockLyrics {
     private final File backupKeepDir;  // 2차 영속 폴백: /data/nemesis/logs/k8home.keys/lyrics (postinstall 777, 업데이트에도 남음)
     private static final long NONE_RETRY_MS = 7L * 24 * 60 * 60 * 1000;   // "가사 없음"은 7일 뒤 다시 찾아본다
     private static final int KEEP_MAX_FILES = 4000;                       // 곡당 수 KB, 넘으면 오래된 것부터 지움
-    private int writesSincePrune;
+    private static final Object CACHE_IO_LOCK = new Object();
+    private static final java.util.Set<String> IN_FLIGHT_KEYS = new java.util.HashSet<String>();
+    private static int writesSincePrune;
     private final Context app;
     private Runnable pending;
     private boolean scheduled;
@@ -85,17 +87,37 @@ final class StockLyrics {
                         callback.done(key, NONE);
                         return;
                     }
-                    json = fetch(title, artist, seconds, new Visibility() {
-                        @Override public boolean active() {
-                            return ThemePrefs.lyrics(app) && visibility.active() && isWifiConnected(app);
+                    synchronized (IN_FLIGHT_KEYS) {
+                        while (IN_FLIGHT_KEYS.contains(key)) {
+                            try { IN_FLIGHT_KEYS.wait(500); } catch (InterruptedException ignored) { break; }
+                            if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
                         }
-                    });
+                        CachedHit afterWait = readAny(name, key);
+                        if (afterWait != null && !(NONE.equals(afterWait.json)
+                                && System.currentTimeMillis() - afterWait.lastModified > NONE_RETRY_MS)) {
+                            callback.done(key, afterWait.json);
+                            return;
+                        }
+                        IN_FLIGHT_KEYS.add(key);
+                    }
+                    try {
+                        json = fetch(title, artist, seconds, new Visibility() {
+                            @Override public boolean active() {
+                                return ThemePrefs.lyrics(app) && visibility.active() && isWifiConnected(app);
+                            }
+                        });
+                        if (json != null) writePersistent(name, key, json);
+                    } finally {
+                        synchronized (IN_FLIGHT_KEYS) {
+                            IN_FLIGHT_KEYS.remove(key);
+                            IN_FLIGHT_KEYS.notifyAll();
+                        }
+                    }
                     if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
                     if (json == null) {   // 네트워크 실패: 저장하지 않아 다음에 다시 시도
                         callback.done(key, NONE);
                         return;
                     }
-                    writePersistent(name, key, json);
                 }
                 callback.done(key, json);
             }
@@ -260,19 +282,21 @@ final class StockLyrics {
 
     /** 1차(/sdcard) → 2차(/data/nemesis) → 구 내부 캐시 순으로 찾고, 내부 캐시분은 영속 폴더로 옮긴다. */
     private CachedHit readAny(String name, String key) {
-        File primary = new File(keepDir, name);
-        String json = read(primary, key);
-        if (json != null) return new CachedHit(json, primary.lastModified());
-        File secondary = new File(backupKeepDir, name);
-        json = read(secondary, key);
-        if (json != null) return new CachedHit(json, secondary.lastModified());
-        File legacy = new File(dir, name);
-        json = read(legacy, key);
-        if (json != null) {
-            writePersistent(name, key, json);
-            return new CachedHit(json, legacy.lastModified());
+        synchronized (CACHE_IO_LOCK) {
+            File primary = new File(keepDir, name);
+            String json = read(primary, key);
+            if (json != null) return new CachedHit(json, primary.lastModified());
+            File secondary = new File(backupKeepDir, name);
+            json = read(secondary, key);
+            if (json != null) return new CachedHit(json, secondary.lastModified());
+            File legacy = new File(dir, name);
+            json = read(legacy, key);
+            if (json != null) {
+                writePersistentLocked(name, key, json);
+                return new CachedHit(json, legacy.lastModified());
+            }
+            return null;
         }
-        return null;
     }
 
     /** Cached JSON for this exact key, or null. The first line of the file is the key (guards hash collisions). */
@@ -337,19 +361,25 @@ final class StockLyrics {
     }
 
     private void writePersistent(String name, String key, String json) {
+        synchronized (CACHE_IO_LOCK) {
+            writePersistentLocked(name, key, json);
+        }
+    }
+
+    private void writePersistentLocked(String name, String key, String json) {
         if (writeAtomic(keepDir, name, key, json, false)) {
-            maybePrune(keepDir);
+            maybePruneLocked(keepDir);
             return;
         }
         if (writeAtomic(backupKeepDir, name, key, json, true)) {
-            maybePrune(backupKeepDir);
+            maybePruneLocked(backupKeepDir);
             return;
         }
         Log.w(TAG, "lyrics persistent storage unavailable; falling back to app cache");
         writeAtomic(dir, name, key, json, false);
     }
 
-    private void maybePrune(File folder) {
+    private void maybePruneLocked(File folder) {
         if (++writesSincePrune >= 50) {
             writesSincePrune = 0;
             prune(folder);
@@ -370,20 +400,33 @@ final class StockLyrics {
         boolean staleNone = NONE.equals(json) && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS;
         if (json != null && !staleNone) return PRE_CACHED;
         if (!isWifiConnected(app)) return PRE_NO_WIFI;
-        String got = fetch(title, artist, seconds, new Visibility() {
-            @Override public boolean active() { return visibility.active() && isWifiConnected(app); }
-        });
+        synchronized (IN_FLIGHT_KEYS) {
+            if (!IN_FLIGHT_KEYS.add(key)) return PRE_CACHED;
+        }
+        String got;
+        try {
+            got = fetch(title, artist, seconds, new Visibility() {
+                @Override public boolean active() { return visibility.active() && isWifiConnected(app); }
+            });
+            if (got != null) writePersistent(name, key, got);
+        } finally {
+            synchronized (IN_FLIGHT_KEYS) {
+                IN_FLIGHT_KEYS.remove(key);
+                IN_FLIGHT_KEYS.notifyAll();
+            }
+        }
         if (got == null) return PRE_FAILED;
-        writePersistent(name, key, got);
         return NONE.equals(got) ? PRE_NONE : PRE_SAVED;
     }
 
     /** 오래 남는 폴더(1차·2차 영속 경로)에 저장된 가사 수("없음" 표시 포함). */
     int storedCount() {
-        java.util.HashSet<String> unique = new java.util.HashSet<String>();
-        collectJsonNames(keepDir, unique);
-        collectJsonNames(backupKeepDir, unique);
-        return unique.size();
+        synchronized (CACHE_IO_LOCK) {
+            java.util.HashSet<String> unique = new java.util.HashSet<String>();
+            collectJsonNames(keepDir, unique);
+            collectJsonNames(backupKeepDir, unique);
+            return unique.size();
+        }
     }
 
     private static void collectJsonNames(File folder, java.util.Set<String> out) {

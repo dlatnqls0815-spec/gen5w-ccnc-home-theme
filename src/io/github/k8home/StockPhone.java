@@ -28,11 +28,11 @@ final class StockPhone implements BluetoothProfile.ServiceListener {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable connectionChanged;
     private final BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-    private BluetoothProfile headset, a2dp, oemHeadset, oemAudio;
+    private volatile BluetoothProfile headset, a2dp, oemHeadset, oemAudio;
     private boolean started;
     private int session;
 
-    private String callSource = "", state = "", caller = "";
+    private volatile String callSource = "", state = "", caller = "";
 
     StockPhone(Context context, Runnable connectionChanged) {
         app = context.getApplicationContext();

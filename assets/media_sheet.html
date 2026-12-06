@@ -177,6 +177,10 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   var usbLive = false, seekable = false;
   var seekEl = document.getElementById('seek'), seekKnob = document.getElementById('seek-knob');
   var confirmEl = document.getElementById('confirm'), artEl = document.getElementById('art');
+  var playedEl = document.getElementById('played'), curEl = document.getElementById('cur'), durEl = document.getElementById('dur');
+  var toggleBtn = document.getElementById('toggle'), sourceEl = document.getElementById('source'), deviceEl = document.getElementById('device');
+  var titleEl = document.getElementById('title'), artistEl = document.getElementById('artist'), albumEl = document.getElementById('album');
+  var lastSourceText = '', lastDeviceText = '', lastTrackText = '', lastFxText = '', lastFxWidth = 0, lastQualText = '';
   var playing = false, posBase = 0, posAt = Date.now(), dur = 0, closing = false;
   var lastDrawnSec = -1, lastDrawnDur = -1;
   var lastActionAt = Object.create(null), lastActionName = '';
@@ -325,10 +329,12 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     lastDrawnSec = sec;
     lastDrawnDur = dur;
     var playedPx = dur > 0 ? Math.round(1085 * Math.min(p, dur) / dur) : 0;
-    document.getElementById('played').style.width = playedPx + 'px';
+    playedEl.style.width = playedPx + 'px';
     if (seekable) seekKnob.style.left = (20 + playedPx) + 'px';
-    document.getElementById('cur').textContent = dur > 0 ? clock(p) : '';
-    document.getElementById('dur').textContent = dur > 0 ? clock(dur) : '';
+    var nextCur = dur > 0 ? clock(p) : '';
+    var nextDur = dur > 0 ? clock(dur) : '';
+    if (curEl.textContent !== nextCur) curEl.textContent = nextCur;
+    if (durEl.textContent !== nextDur) durEl.textContent = nextDur;
   }
   function close() {
     if (closing) return;
@@ -440,10 +446,10 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     var icon = playing ? PAUSE : PLAY;
     if (icon === lastToggleIco) return;
     lastToggleIco = icon;
-    document.getElementById('toggle').innerHTML = icon;
+    toggleBtn.innerHTML = icon;
   }
   setInterval(function () {
-    if (!playing) return;
+    if (document.hidden || closing || !playing) return;
     if (dur > 0) progress(false);
     if (lyricsOpen && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
   }, 250);
@@ -516,13 +522,13 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   }
   function renderSheetMeta() {
     var loading = sheetMetaLoading();
-    var titleEl = document.getElementById('title');
-    var artistEl = document.getElementById('artist');
-    var albumEl = document.getElementById('album');
     if (loading) {
-      titleEl.innerHTML = skelLineHtml('640px');
-      artistEl.innerHTML = skelLineHtml('380px');
-      albumEl.innerHTML = skelLineHtml('280px');
+      var tSkel = skelLineHtml('640px');
+      var aSkel = skelLineHtml('380px');
+      var alSkel = skelLineHtml('280px');
+      if (titleEl.innerHTML !== tSkel) titleEl.innerHTML = tSkel;
+      if (artistEl.innerHTML !== aSkel) artistEl.innerHTML = aSkel;
+      if (albumEl.innerHTML !== alSkel) albumEl.innerHTML = alSkel;
     } else {
       // 같은 글이면 다시 쓰지 않는다: 긴 제목 흐르기(marquee.js)가 매초 처음으로 돌아가지 않게(버그 2)
       setSheetText(titleEl, (lastTitle && !isPlaceholderTitle(lastTitle, lastArtist)) ? lastTitle : '타이틀 정보 없음');
@@ -595,8 +601,10 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       dur = nextDur;
       var srcNames = { usb: 'USB 음악', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
       var devNames = { usb: 'USB', melon: '멜론', genie: '지니 뮤직', carplay: 'CarPlay', aa: 'Android Auto' };
-      document.getElementById('source').textContent = srcNames[src] || '블루투스 오디오';
-      document.getElementById('device').textContent = devNames[src] || device || '블루투스 기기';
+      var nextSrcText = srcNames[src] || '블루투스 오디오';
+      var nextDevText = devNames[src] || device || '블루투스 기기';
+      if (nextSrcText !== lastSourceText) { lastSourceText = nextSrcText; sourceEl.textContent = nextSrcText; }
+      if (nextDevText !== lastDeviceText) { lastDeviceText = nextDevText; deviceEl.textContent = nextDevText; }
       syncMetaWaitWindow();
       renderSheetMeta();
       renderToggle();
@@ -686,7 +694,7 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     extras: function (o) {
       o = o || {};
       var tr = o.track ? String(o.track).replace(/^\s+|\s+$/g, '') : '';
-      trackTextEl.textContent = tr;
+      if (tr !== lastTrackText) { lastTrackText = tr; trackTextEl.textContent = tr; }
       trackEl.hidden = !tr;
       var sh = typeof o.shuffle === 'number' ? o.shuffle : -1;
       shufBtn.hidden = sh < 0;
@@ -728,12 +736,16 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       fxEl.hidden = !ef;
       var idx = typeof o.effectIndex === 'number' ? o.effectIndex : -1;
       fxIndex = idx;
-      fxButton.textContent = ef;
+      var fxChanged = ef !== lastFxText;
+      if (fxChanged) { lastFxText = ef; fxButton.textContent = ef; lastFxWidth = 0; }
       for (var i = 0; i < 3; i++) fxDots[i].className = idx === i ? 'on' : '';
       var ql = o.quality ? String(o.quality).replace(/^\s+|\s+$/g, '') : '';
-      qualEl.textContent = ql;
+      if (ql !== lastQualText) { lastQualText = ql; qualEl.textContent = ql; }
       qualEl.hidden = !ql;
-      if (ql) qualEl.style.right = (ef ? 644 + fxEl.offsetWidth + 12 : 644) + 'px';
+      if (ql) {
+        if (ef && !lastFxWidth) lastFxWidth = fxEl.offsetWidth;
+        qualEl.style.right = (ef ? 644 + lastFxWidth + 12 : 644) + 'px';
+      }
       var hasCol = !!tr || sh >= 0 || rp >= 0 || hd >= 0;
       if (hasCol) stage.classList.add('has-col'); else stage.classList.remove('has-col');   // #panel 은 열림 표시(className = 'open')를 따로 쓴다
       progress(true);

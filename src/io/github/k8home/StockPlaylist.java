@@ -44,6 +44,10 @@ import java.util.concurrent.atomic.AtomicReference;
 final class StockPlaylist {
     private static final String TAG = "K8Playlist";
     private static final long CACHE_TTL_MS = 25000L;
+    private static final long USB_META_CACHE_TTL_MS = 30000L;
+    private static final java.util.regex.Pattern MULTI_WS = java.util.regex.Pattern.compile("\\s+");
+    private static final java.util.regex.Pattern USB_ROOT_A = java.util.regex.Pattern.compile("/storage/usb[0-9]");
+    private static final java.util.regex.Pattern USB_ROOT_B = java.util.regex.Pattern.compile("/mnt/media_rw/usb[0-9]");
     private static final int USB_MAX_ITEMS = 300;
     private static final int USB_PARCEL_MAX_SCAN = 2000;
     private static final int USB_META_MAX_ROWS = 2500;
@@ -83,6 +87,8 @@ final class StockPlaylist {
     /** USB 카테고리는 키(카테고리+드릴다운)마다 최신 요청만 살린다. 다른 키 요청은 서로 취소하지 않는다(검수 test124). */
     private final Map<String, Integer> usbCategoryGen = new HashMap<>();
     private final Map<String, CacheEntry> cache = new HashMap<>();
+    private Map<String, TrackMeta> cachedUsbMeta;
+    private long cachedUsbMetaAt;
     private volatile boolean closed;
 
     StockPlaylist(Context context) {
@@ -101,8 +107,17 @@ final class StockPlaylist {
 
     void invalidate(String source) {
         synchronized (cache) {
-            if (source == null || source.isEmpty()) cache.clear();
-            else cache.remove(source);
+            if (source == null || source.isEmpty()) {
+                cache.clear();
+                cachedUsbMeta = null;
+                cachedUsbMetaAt = 0L;
+            } else {
+                cache.remove(source);
+                if ("usb".equals(source)) {
+                    cachedUsbMeta = null;
+                    cachedUsbMetaAt = 0L;
+                }
+            }
         }
     }
 
@@ -792,14 +807,26 @@ final class StockPlaylist {
         return null;
     }
 
-    /** USB 바인더 목록 항목에 ID3 아티스트·앨범·재생시간·파일명을 보강하기 위한 빠른 MediaStore 조회. */
+    /** USB 바인더 목록 항목에 ID3 아티스트·앨범·재생시간·파일명을 보강하기 위한 빠른 MediaStore 조회(30초 캐시). */
     private Map<String, TrackMeta> queryUsbMetaLookup() {
+        long now = SystemClock.elapsedRealtime();
+        synchronized (cache) {
+            if (cachedUsbMeta != null && !cachedUsbMeta.isEmpty() && now - cachedUsbMetaAt < USB_META_CACHE_TTL_MS) {
+                return cachedUsbMeta;
+            }
+        }
         Map<String, TrackMeta> map = new HashMap<>();
         populateMetaFromUri(map, MediaStore.Audio.Media.getContentUri("external_udisk"), null);
         if (map.isEmpty()) {
             populateMetaFromUri(map, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 "(" + MediaStore.Audio.Media.DATA + " LIKE '/storage/usb%' OR "
                     + MediaStore.Audio.Media.DATA + " LIKE '/mnt/media_rw/usb%')");
+        }
+        if (!map.isEmpty()) {
+            synchronized (cache) {
+                cachedUsbMeta = map;
+                cachedUsbMetaAt = SystemClock.elapsedRealtime();
+            }
         }
         return map;
     }
@@ -1007,7 +1034,7 @@ final class StockPlaylist {
         int slash = path.lastIndexOf('/');
         if (slash <= 0) return "";
         String parent = path.substring(0, slash);
-        if (parent.matches("/storage/usb[0-9]") || parent.matches("/mnt/media_rw/usb[0-9]")) return "";
+        if (USB_ROOT_A.matcher(parent).matches() || USB_ROOT_B.matcher(parent).matches()) return "";
         int prev = parent.lastIndexOf('/');
         String folder = prev >= 0 ? parent.substring(prev + 1) : parent;
         return safeStr(folder, 80);
@@ -1032,7 +1059,7 @@ final class StockPlaylist {
     private static String normMatchKey(String s) {
         if (s == null || s.isEmpty()) return "";
         String t = stripAudioExt(s).toLowerCase(Locale.US);
-        return t.replaceAll("\\s+", " ").trim();
+        return MULTI_WS.matcher(t).replaceAll(" ").trim();
     }
 
     private static String rawKeyStr(String value, int maxLen) {

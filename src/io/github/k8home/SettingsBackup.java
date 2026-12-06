@@ -72,7 +72,12 @@ final class SettingsBackup {
         };
         LISTENERS.add(listener);
         for (String file : FILES) app.getSharedPreferences(file, Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(listener);
-        scheduleSave();   // 이 기능이 처음 들어간 설치에서도 바로 백업이 생기게
+        // 이미 백업이 있으면 매 부팅마다 수 MB(사진 포함)를 중복 fsync 하지 않고 실제 설정 변경 시에만 저장한다.
+        worker.post(new Runnable() {
+            @Override public void run() {
+                if (newest() == null) save();
+            }
+        });
     }
 
     private static void scheduleSave() {

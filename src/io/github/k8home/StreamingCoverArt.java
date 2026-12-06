@@ -1,6 +1,8 @@
 package io.github.k8home;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
@@ -190,17 +192,51 @@ final class StreamingCoverArt {
         }
     }
 
-    /** 재생 목록 DB 에서 새로 채워진 img_duration URL 이 있으면 즉시 표지를 다시 가져온다(메인 스레드). */
+    static boolean hasNetwork(Context context) {
+        if (context == null) return true;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            NetworkInfo active = cm.getActiveNetworkInfo();
+            return active != null && active.isConnected();
+        } catch (RuntimeException ignored) {
+            return true;
+        }
+    }
+
+    /** 재생 목록 DB 에서 새로 채워진 img_duration URL 이 있으면 시드 URL 만 비동기로 시도한다(메인 스레드). */
     void retrySeeded() {
         if (track.isEmpty() || !shownImage.isEmpty()) return;
-        if (lookupSeededUrl(track).isEmpty()) return;
-        final int request = ++generation;
-        worker.removeCallbacksAndMessages(null);
-        main.removeCallbacks(stopSearching);
-        setSearching(true);
-        main.postDelayed(stopSearching, SEARCHING_MS);
-        long now = System.currentTimeMillis();
-        startPoll(request, track, Math.max(0L, now - INITIAL_WINDOW_MS), "");
+        final String targetTrack = track;
+        final String seededUrl = lookupSeededUrl(targetTrack);
+        if (seededUrl.isEmpty() || !hasNetwork(app)) return;
+        final int expectedGen = generation;
+        worker.post(new Runnable() {
+            @Override public void run() {
+                if (generation != expectedGen) return;
+                final String seedVer = "seed:" + Integer.toHexString(seededUrl.hashCode());
+                String seedImg = peekEncoded(seedVer);
+                if (seedImg.isEmpty()) {
+                    byte[] downloaded = fetchStreamImage(seededUrl);
+                    if (generation != expectedGen) return;
+                    if (downloaded != null && downloaded.length > 0) {
+                        seedImg = encodeShared(seedVer, downloaded);
+                    }
+                }
+                if (!seedImg.isEmpty()) {
+                    final String showImage = seedImg;
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (generation != expectedGen || !targetTrack.equals(track) || !shownImage.isEmpty()) return;
+                            Log.i(TAG, "stream cover (retrySeeded) " + seedVer);
+                            remember(targetTrack, seedVer, showImage);
+                            show(seedVer, showImage);
+                            save(targetTrack, showImage);
+                        }
+                    });
+                }
+            }
+        });
     }
 
     static String lookupSeededUrl(String trackKey) {
@@ -257,7 +293,7 @@ final class StreamingCoverArt {
                     if (!seededUrl.isEmpty()) {
                         final String seedVer = "seed:" + Integer.toHexString(seededUrl.hashCode());
                         String seedImg = peekEncoded(seedVer);
-                        if (seedImg.isEmpty()) {
+                        if (seedImg.isEmpty() && hasNetwork(app)) {
                             byte[] downloaded = fetchStreamImage(seededUrl);
                             if (generation != request) return;
                             if (downloaded != null && downloaded.length > 0) {

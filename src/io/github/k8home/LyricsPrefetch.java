@@ -51,10 +51,15 @@ final class LyricsPrefetch {
     private final StockLyrics lyrics;
     private final File historyFile;
     private final Handler debounceHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService historyWorker = Executors.newSingleThreadExecutor();
+    private final ExecutorService prefetchWorker = Executors.newSingleThreadExecutor();
+    private final Object pendingLock = new Object();
+    private final Object historyIoLock = new Object();
     private volatile Listener listener;
     private volatile boolean running, stopRequested;
+    private volatile Thread activePrefetchThread;
     private volatile int total, done, saved, none, failed;
+    private volatile int storedCountCache = -1, historyCountCache = -1;
     private volatile String phase = "";
     private volatile long lastPushAt;
     private String lastNotedKey = "";
@@ -66,7 +71,7 @@ final class LyricsPrefetch {
         @Override public void run() {
             final String title, artist, key;
             final int seconds;
-            synchronized (LyricsPrefetch.this) {
+            synchronized (pendingLock) {
                 title = pendingTitle;
                 artist = pendingArtist;
                 seconds = pendingSeconds;
@@ -75,11 +80,14 @@ final class LyricsPrefetch {
                 if (key.equals(lastNotedKey)) return;
                 lastNotedKey = key;
             }
-            worker.execute(new Runnable() {
+            historyWorker.execute(new Runnable() {
                 @Override public void run() {
                     addHistory(title, artist, seconds);
                     if (running || !ThemePrefs.lyrics(app)) return;
                     int r = lyrics.prefetchSync(key, title, artist, seconds, always());
+                    if (r == StockLyrics.PRE_SAVED || r == StockLyrics.PRE_NONE) {
+                        if (storedCountCache >= 0) storedCountCache++;
+                    }
                     if (r == StockLyrics.PRE_SAVED) Log.i(TAG, "saved while playing: " + title);
                 }
             });
@@ -94,6 +102,10 @@ final class LyricsPrefetch {
 
     void setListener(Listener l) { listener = l; }
 
+    void clearListener(Listener l) {
+        if (listener == l) listener = null;
+    }
+
     /** 곡이 바뀔 때(HomeActivity·PopupGuardService). 1초 디바운스로 중복·가수 누락 기록을 막는다. */
     void notePlayed(final String title, final String artist, long durationMs, String source) {
         if (title == null) return;
@@ -103,7 +115,7 @@ final class LyricsPrefetch {
                 && !"aa".equals(source) && !"carplay".equals(source)) return;
         final String cleanArtist = artist == null ? "" : artist.trim();
         final int seconds = durationMs > 0 ? (int) (durationMs / 1000) : 0;
-        synchronized (this) {
+        synchronized (pendingLock) {
             String nextArtist = cleanArtist;
             int nextSeconds = seconds;
             if (cleanTitle.equals(pendingTitle)) {
@@ -124,20 +136,25 @@ final class LyricsPrefetch {
     }
 
     void start(final int userType) {
-        if (running) { push(true); return; }
+        if (running) { pushState(); return; }
         running = true;
         stopRequested = false;
         total = done = saved = none = failed = 0;
         phase = "collect";
-        push(true);
-        worker.execute(new Runnable() {
+        pushState();
+        prefetchWorker.execute(new Runnable() {
             @Override public void run() {
+                activePrefetchThread = Thread.currentThread();
                 try {
+                    refreshCountsIfNeeded(true);
                     runAll(userType);
                 } catch (Throwable t) {
                     Log.w(TAG, "prefetch failed", t);
                     phase = "error";
                 } finally {
+                    activePrefetchThread = null;
+                    Thread.interrupted();   // stop() 인터럽트 플래그 정리
+                    refreshCountsIfNeeded(true);
                     running = false;
                     push(true);
                 }
@@ -145,9 +162,26 @@ final class LyricsPrefetch {
         });
     }
 
-    void stop() { stopRequested = true; }
+    void stop() {
+        stopRequested = true;
+        Thread t = activePrefetchThread;
+        if (t != null) t.interrupt();
+        pushState();
+    }
 
-    void pushState() { push(true); }
+    void pushState() {
+        historyWorker.execute(new Runnable() {
+            @Override public void run() {
+                refreshCountsIfNeeded(false);
+                push(true);
+            }
+        });
+    }
+
+    private void refreshCountsIfNeeded(boolean force) {
+        if (force || storedCountCache < 0) storedCountCache = lyrics.storedCount();
+        if (force || historyCountCache < 0) historyCountCache = readHistoryJson().length();
+    }
 
     private void runAll(int userType) {
         List<String[]> songs = new ArrayList<String[]>();   // {제목, 가수, 초}
@@ -169,9 +203,13 @@ final class LyricsPrefetch {
                 @Override public boolean active() { return !stopRequested; }
             });
             done = i + 1;
-            if (r == StockLyrics.PRE_SAVED) saved++;
-            else if (r == StockLyrics.PRE_NONE) none++;
-            else if (r == StockLyrics.PRE_FAILED) failed++;
+            if (r == StockLyrics.PRE_SAVED) {
+                saved++;
+                if (storedCountCache >= 0) storedCountCache++;
+            } else if (r == StockLyrics.PRE_NONE) {
+                none++;
+                if (storedCountCache >= 0) storedCountCache++;
+            } else if (r == StockLyrics.PRE_FAILED) failed++;
             else if (r == StockLyrics.PRE_NO_WIFI) { phase = "nowifi"; return; }
             push(false);
             if (r != StockLyrics.PRE_CACHED) sleep(NET_GAP_MS);   // 저장돼 있던 곡은 바로 다음으로
@@ -208,8 +246,8 @@ final class LyricsPrefetch {
             for (int i = 0; i < items.length(); i++) {
                 JSONObject o = items.optJSONObject(i);
                 if (o == null) continue;
-                String t = o.optString("t", ""), a = o.optString("a", "");
-                if (t.isEmpty() || o.optBoolean("folder", false)) continue;
+                String t = o.optString("t", "").trim(), a = o.optString("a", "").trim();
+                if (t.isEmpty() || o.optBoolean("g", false) || o.optBoolean("folder", false)) continue;
                 long d = o.optLong("d", 0);
                 out.add(new String[] { t, a, String.valueOf(d > 10000 ? d / 1000 : d) });
             }
@@ -220,30 +258,33 @@ final class LyricsPrefetch {
         return out;
     }
 
-    private synchronized void addHistory(String title, String artist, int seconds) {
-        try {
-            JSONArray old = readHistoryJson();
-            JSONArray next = new JSONArray();
-            JSONObject me = new JSONObject();
-            me.put("t", title);
-            me.put("a", artist);
-            me.put("s", seconds);
-            next.put(me);
-            for (int i = 0; i < old.length() && next.length() < HISTORY_MAX; i++) {
-                JSONObject o = old.optJSONObject(i);
-                if (o == null) continue;
-                String ot = o.optString("t");
-                String oa = o.optString("a");
-                if (title.equals(ot) && (artist.equals(oa) || (!artist.isEmpty() && oa.isEmpty()))) continue;
-                next.put(o);
+    private void addHistory(String title, String artist, int seconds) {
+        synchronized (historyIoLock) {
+            try {
+                JSONArray old = readHistoryJsonLocked();
+                JSONArray next = new JSONArray();
+                JSONObject me = new JSONObject();
+                me.put("t", title);
+                me.put("a", artist);
+                me.put("s", seconds);
+                next.put(me);
+                for (int i = 0; i < old.length() && next.length() < HISTORY_MAX; i++) {
+                    JSONObject o = old.optJSONObject(i);
+                    if (o == null) continue;
+                    String ot = o.optString("t");
+                    String oa = o.optString("a");
+                    if (title.equals(ot) && (artist.equals(oa) || (!artist.isEmpty() && oa.isEmpty()))) continue;
+                    next.put(o);
+                }
+                historyCountCache = next.length();
+                byte[] payload = next.toString().getBytes("UTF-8");
+                int ok = 0;
+                if (writeHistoryFile(historyFile, payload, false)) ok++;
+                if (writeHistoryFile(NEMESIS_HISTORY, payload, true)) ok++;
+                if (ok == 0) Log.w(TAG, "history write failed: no writable place");
+            } catch (Throwable t) {
+                Log.w(TAG, "history write failed: " + t);
             }
-            byte[] payload = next.toString().getBytes("UTF-8");
-            int ok = 0;
-            if (writeHistoryFile(historyFile, payload, false)) ok++;
-            if (writeHistoryFile(NEMESIS_HISTORY, payload, true)) ok++;
-            if (ok == 0) Log.w(TAG, "history write failed: no writable place");
-        } catch (Throwable t) {
-            Log.w(TAG, "history write failed: " + t);
         }
     }
 
@@ -282,7 +323,13 @@ final class LyricsPrefetch {
         }
     }
 
-    private synchronized JSONArray readHistoryJson() {
+    private JSONArray readHistoryJson() {
+        synchronized (historyIoLock) {
+            return readHistoryJsonLocked();
+        }
+    }
+
+    private JSONArray readHistoryJsonLocked() {
         File first = historyFile;
         File second = NEMESIS_HISTORY;
         if (second.isFile() && second.canRead() && second.length() > 0
@@ -340,8 +387,8 @@ final class LyricsPrefetch {
             o.put("saved", saved);
             o.put("none", none);
             o.put("failed", failed);
-            o.put("stored", lyrics.storedCount());
-            o.put("history", historyCount());
+            o.put("stored", storedCountCache);
+            o.put("history", historyCountCache < 0 ? 0 : historyCountCache);
             o.put("wifi", StockLyrics.wifiOn(app));
             l.onState(o.toString());
         } catch (Throwable ignored) { }

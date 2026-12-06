@@ -69,6 +69,8 @@ final class BluetoothCoverArt {
     private static final Object ACTIVE_LOCK = new Object();
     private static final Set<BluetoothCoverArt> activeInstances = new HashSet<BluetoothCoverArt>();
     private static final FileObserver[] observers = new FileObserver[DIRECTORIES.length];
+    private static volatile long lastObserverCheckAt;
+    private static volatile boolean everHadBtTrack;
     private static Context app;
     private static File savedDir;   // 일꾼·저장 스레드에서만 정한다(getCacheDir 는 디스크를 만짐)
     private static Handler saver;   // 저장은 한 줄로(먼저 맡긴 것이 먼저)
@@ -159,7 +161,9 @@ final class BluetoothCoverArt {
             show("", "");
             return;
         }
-        ensureObservers();
+        final boolean coldFirstTrack = previousTrack.isEmpty() && !everHadBtTrack;
+        everHadBtTrack = true;
+        ensureObserversAsync();
         final String previousKey = shownKey.isEmpty() || shownKey.startsWith("saved:") ? confirmedKey : shownKey;
         final boolean sameTitleFill = !retryWithNotBefore && title(previousTrack).equals(title(nextTrack)) && artist(previousTrack).isEmpty();
         final boolean filledIn = !shownImage.isEmpty() && shownImage.equals(confirmedImage) && sameTitleFill;   // 3. 가수만 나중에 옴: 같은 곡
@@ -227,8 +231,9 @@ final class BluetoothCoverArt {
                 }
                 String image = "", key = "";
                 boolean allowSameArtistReuse = elapsed >= SAME_ALBUM_ACCEPT_MS && !trackArtist.isEmpty();
-                // 콜드 부팅 직후 시계 동기화 전/이전 주행 파일 mtime 어긋남 보완: 첫 트랙에서 2초간 못 찾으면 mtime 제한 완화
-                long effectiveEarliest = (previousTrack.isEmpty() && elapsed >= 2000L) ? 0L : earliest;
+                // 콜드 부팅 직후 첫 BT 곡 또는 미동기화 RTC(<2020년)일 때만 mtime 제한 완화; 소스 전환 시 이전 주행 파일 오매칭 차단
+                final boolean relaxedFallback = (coldFirstTrack || now < 1577836800000L) && elapsed >= 2000L;
+                long effectiveEarliest = relaxedFallback ? 0L : earliest;
                 File cover = newestCover(effectiveEarliest, now, trackArtist, skipPath, skipKeys, bad, allowSameArtistReuse);
                 if (generation != request) return;
                 if (cover == null) {
@@ -279,6 +284,7 @@ final class BluetoothCoverArt {
                     done = true;
                     finishActiveScan(request);
                     final String showImage = image, showKey = key;
+                    final boolean persistToDisk = !showKey.startsWith("saved:") && !relaxedFallback;
                     main.post(new Runnable() {
                         @Override public void run() {
                             if (generation != request) return;
@@ -287,7 +293,7 @@ final class BluetoothCoverArt {
                             confirmedImage = showImage;
                             remember(nextTrack, showKey, showImage);
                             show(showKey, showImage);
-                            if (!showKey.startsWith("saved:")) save(nextTrack, showImage);
+                            if (persistToDisk) save(nextTrack, showImage);
                         }
                     });
                     return;
@@ -314,6 +320,15 @@ final class BluetoothCoverArt {
         setTrack("");
         clearActiveScan();
         worker.removeCallbacksAndMessages(null);
+    }
+
+    private void ensureObserversAsync() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastObserverCheckAt < 30000L) return;
+        lastObserverCheckAt = now;
+        worker.post(new Runnable() {
+            @Override public void run() { ensureObservers(); }
+        });
     }
 
     private static void ensureObservers() {
