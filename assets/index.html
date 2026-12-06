@@ -441,21 +441,34 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   font-size: 14px; font-size: 16.64px; /*c30*/ font-size: clamp(14px, 1.3vw, 22px); font-weight: 500; color: #f5f9ff;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.reorder-arrows {
-  display: none; gap: 4px;
-}
-.apps-view.reordering .reorder-arrows { display: inline-flex; }
 /* 숨긴 타일: 평소엔 안 보이고, 아이콘 재배치 때만 맨 뒤에 흐리게. 눈 버튼으로 숨기기/되살리기. */
 /* test60: 반투명(opacity)은 Chrome 30·Mali 에서 타일마다 따로 다시 그려 재배치 화면이 버벅였다 → 불투명 어둠 덮개. */
 /* (::before·::after 는 잘린 모서리가 쓴다 → 그림 칸 안에 덮개 span) */
-.app-tile.tile-hidden .app-tile-art { position: relative; }
-.tile-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.62); pointer-events: none; }
+.app-tile-art { position: relative; }
+.tile-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.62); pointer-events: none; z-index: 2; }
 .app-tile.tile-hidden .app-tile-caption strong { color: #6b6b6b; }
-.reorder-btn[data-hide] svg { display: block; width: 26px; height: 26px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; }
-.reorder-btn {
-  width: 26px; height: 26px; border-radius: 4px;
-  background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.3);
-  font-size: 13px; display: inline-flex; align-items: center; justify-content: center;
+/* test156: 좌/우 이동 버튼 제거(드래그 이동 지원), 하단 캡션에 한국어 '숨기기'/'보이기' 필 버튼 배치 */
+.apps-view.reordering .app-tile-caption {
+  display: block; padding: 1.5vw 1.2vw 0;
+}
+.apps-view.reordering .app-tile-caption strong {
+  display: block; line-height: 1.25;
+}
+.reorder-btn[data-hide] {
+  display: none; position: absolute; left: 1.2vw; bottom: 1.25vw; z-index: 4;
+  margin: 0; padding: .55vw 1.2vw .58vw;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11); border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #eef4fc; font-size: 1.05vw; font-weight: 600; line-height: 1;
+  letter-spacing: .01em; text-align: center; white-space: nowrap;
+}
+.apps-view.reordering .reorder-btn[data-hide] { display: inline-block; }
+.reorder-btn[data-hide]:active { background: rgba(43, 183, 155, 0.45); border-color: #53d7c0; }
+.shell[data-theme-tone="day"] .reorder-btn[data-hide] {
+  background: rgba(24, 34, 52, 0.08); border-color: rgba(24, 34, 52, 0.24); color: #1b2432;
+}
+.app-tile.tile-hidden .reorder-btn[data-hide] {
+  background: #1f9c88; border-color: rgba(116, 232, 210, 0.70); color: #ffffff;
 }
 
 /* Home bottom pager bar (Systemoverview_home_2.png 4 bars + 5W mod video labels) */
@@ -496,9 +509,15 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .pager-tool-btn[aria-pressed="true"] {
   background: rgba(43, 183, 155, 0.25); border-color: #53d7c0; color: #fff;
 }
-/* test60: 재배치(옮기기·숨기기) 중에만 손가락 크기 "완료" 단추를 보인다. */
-.pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) { display: block; position: fixed; right: 1.6vw; bottom: 6px; z-index: 30;
-  padding: 8px 34px; font-size: 24px; border-radius: 8px; background: #1e8a79; color: #fff; }   /* 하단 띠 아래로 잘려 화면 안쪽에 고정 */
+/* test60 / test156: 재배치(옮기기·숨기기) 중에만 하단 페이저 영역 안쪽에 필(Pill) 모양 "✓ 저장" 단추를 선명하게 보인다(카드 겹침 0px). */
+.shell.reordering-apps .pager-tools { opacity: 1; }
+.pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  display: block; position: fixed; right: 2.2%; bottom: 1.0%; z-index: 30;
+  height: 6.2%; line-height: 1; padding: 0 1.55vw; margin: 0;
+  font-size: 1.15vw; font-weight: 600; letter-spacing: .02em;
+  border-radius: 999px;
+  background: #1f9c88; border: 1px solid rgba(116, 232, 210, 0.55); color: #ffffff;
+}
 
 /* Detail Screen Layout (Main Area + Collapsible Right Split-Screen Widget) */
 .detail-view {
@@ -3501,7 +3520,14 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="christmas"] .detail-settings-layout.stock-settings-layout .stock-slider-fill,
 .shell[data-season="christmas"] .mbe-pick .mbe-badge,
 .shell[data-season="christmas"] .mbe-slot.locked .mbe-num,
-.shell[data-season="christmas"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) { background: #9c7d42; color: #fffaf0; }
+.shell[data-season="christmas"] .app-tile.tile-hidden .reorder-btn[data-hide],
+.shell[data-season="christmas"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  background: #a68544; border-color: rgba(242, 217, 162, 0.72); color: #fffaf0;
+}
+.shell[data-season="christmas"][data-theme-tone="day"] .app-tile.tile-hidden .reorder-btn[data-hide],
+.shell[data-season="christmas"][data-theme-tone="day"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  background: #967330; border-color: rgba(150, 115, 48, 0.55); color: #fffaf0;
+}
 .shell[data-season="christmas"] button.detail-settings-row.switch-row[data-on="true"]::before { background-color: #9c7d42; }
 .shell[data-season="christmas"] .sl-radio-row[aria-checked="true"] .radio-circle,
 .shell[data-season="christmas"] .sl-check-row[aria-checked="true"] .check-box,
@@ -3555,7 +3581,14 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="capybara"] .detail-settings-layout.stock-settings-layout .stock-slider-fill,
 .shell[data-season="capybara"] .mbe-pick .mbe-badge,
 .shell[data-season="capybara"] .mbe-slot.locked .mbe-num,
-.shell[data-season="capybara"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) { background: #b87d32; color: #fff7e8; }
+.shell[data-season="capybara"] .app-tile.tile-hidden .reorder-btn[data-hide],
+.shell[data-season="capybara"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  background: #b87d32; border-color: rgba(240, 196, 108, 0.72); color: #fff7e8;
+}
+.shell[data-season="capybara"][data-theme-tone="day"] .app-tile.tile-hidden .reorder-btn[data-hide],
+.shell[data-season="capybara"][data-theme-tone="day"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  background: #a86c22; border-color: rgba(168, 108, 34, 0.55); color: #fffaf0;
+}
 .shell[data-season="capybara"] button.detail-settings-row.switch-row[data-on="true"]::before { background-color: #b87d32; }
 .shell[data-season="capybara"] .sl-radio-row[aria-checked="true"] .radio-circle,
 .shell[data-season="capybara"] .sl-check-row[aria-checked="true"] .check-box,
@@ -3741,7 +3774,14 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="cheesecat"] .detail-settings-layout.stock-settings-layout .stock-slider-fill,
 .shell[data-season="cheesecat"] .mbe-pick .mbe-badge,
 .shell[data-season="cheesecat"] .mbe-slot.locked .mbe-num,
-.shell[data-season="cheesecat"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) { background: #a88136; color: #fff9ec; }
+.shell[data-season="cheesecat"] .app-tile.tile-hidden .reorder-btn[data-hide],
+.shell[data-season="cheesecat"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  background: #a88136; border-color: rgba(245, 210, 120, 0.72); color: #fff9ec;
+}
+.shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile.tile-hidden .reorder-btn[data-hide],
+.shell[data-season="cheesecat"][data-theme-tone="day"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  background: #9a7224; border-color: rgba(154, 114, 36, 0.55); color: #fffaf0;
+}
 .shell[data-season="cheesecat"] button.detail-settings-row.switch-row[data-on="true"]::before { background-color: #a88136; }
 .shell[data-season="cheesecat"] .sl-radio-row[aria-checked="true"] .radio-circle,
 .shell[data-season="cheesecat"] .sl-check-row[aria-checked="true"] .check-box,
@@ -3896,7 +3936,14 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="citypop"] .detail-settings-layout.stock-settings-layout .stock-slider-fill,
 .shell[data-season="citypop"] .mbe-pick .mbe-badge,
 .shell[data-season="citypop"] .mbe-slot.locked .mbe-num,
-.shell[data-season="citypop"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) { background: #9e3c6e; color: #fff5fa; }
+.shell[data-season="citypop"] .app-tile.tile-hidden .reorder-btn[data-hide],
+.shell[data-season="citypop"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  background: #b83c78; border-color: rgba(242, 136, 184, 0.72); color: #fff5fa;
+}
+.shell[data-season="citypop"][data-theme-tone="day"] .app-tile.tile-hidden .reorder-btn[data-hide],
+.shell[data-season="citypop"][data-theme-tone="day"] .pager-tools > #reorder-toggle-btn[aria-pressed="true"]:not([hidden]) {
+  background: #c24b84; border-color: rgba(194, 75, 132, 0.55); color: #ffffff;
+}
 .shell[data-season="citypop"] button.detail-settings-row.switch-row[data-on="true"]::before { background-color: #9e3c6e; }
 .shell[data-season="citypop"] .sl-radio-row[aria-checked="true"] .radio-circle,
 .shell[data-season="citypop"] .sl-check-row[aria-checked="true"] .check-box,
@@ -5711,8 +5758,9 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function setReordering(on) {
     state.reordering = on;
+    setClass(shell, 'reordering-apps', on);
     document.getElementById('reorder-toggle-btn').setAttribute('aria-pressed', String(on));
-    document.getElementById('reorder-toggle-btn').textContent = on ? '완료' : '아이콘 재배치';
+    document.getElementById('reorder-toggle-btn').textContent = on ? '✓ 저장' : '아이콘 재배치';
     invalidateAppsCache();   // 숨긴 타일을 보이거나 빼려면 다시 그린다
     if (isAppsPage(state.page)) {
       if (!appsPageUsed(state.page)) showPage(lastAppsPage());
@@ -7430,25 +7478,25 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.lineTo(12, 22); ctx.quadraticCurveTo(12, 12, 22, 12); ctx.closePath();
       ctx.moveTo(29, 24); ctx.lineTo(46, 35); ctx.lineTo(29, 46); ctx.closePath();
     } else if (id === 'aa') {
-      ctx.moveTo(35, 11); ctx.lineTo(54, 54); ctx.lineTo(46, 54);
-      ctx.lineTo(35, 28); ctx.lineTo(24, 54); ctx.lineTo(16, 54); ctx.closePath();
-      ctx.moveTo(35, 21); ctx.lineTo(45, 46); ctx.lineTo(25, 46); ctx.closePath();
+      ctx.moveTo(35, 13.5); ctx.lineTo(54, 56.5); ctx.lineTo(46, 56.5);
+      ctx.lineTo(35, 30.5); ctx.lineTo(24, 56.5); ctx.lineTo(16, 56.5); ctx.closePath();
+      ctx.moveTo(35, 23.5); ctx.lineTo(45, 48.5); ctx.lineTo(25, 48.5); ctx.closePath();
     } else if (id === 'navi') {
-      ctx.moveTo(35, 11); ctx.lineTo(53, 55); ctx.lineTo(35, 45); ctx.lineTo(17, 55); ctx.closePath();
+      ctx.moveTo(35, 13); ctx.lineTo(53, 57); ctx.lineTo(35, 47); ctx.lineTo(17, 57); ctx.closePath();
     } else if (id === 'search') {
       ctx.arc(35, 35, 20, 0, Math.PI * 2);
       ctx.moveTo(43, 27); ctx.lineTo(38, 38); ctx.lineTo(27, 43); ctx.lineTo(32, 32); ctx.closePath();
     } else if (id === 'phone') {
-      ctx.moveTo(19, 13); ctx.lineTo(28, 24); ctx.lineTo(23, 30);
-      ctx.quadraticCurveTo(29, 41, 39, 46);
-      ctx.lineTo(45, 41); ctx.lineTo(57, 50);
-      ctx.quadraticCurveTo(55, 58, 48, 58);
-      ctx.quadraticCurveTo(19, 53, 12, 22);
-      ctx.quadraticCurveTo(13, 15, 19, 13); ctx.closePath();
+      ctx.moveTo(19.5, 12.5); ctx.lineTo(28.5, 23.5); ctx.lineTo(23.5, 29.5);
+      ctx.quadraticCurveTo(29.5, 40.5, 39.5, 45.5);
+      ctx.lineTo(45.5, 40.5); ctx.lineTo(57.5, 49.5);
+      ctx.quadraticCurveTo(55.5, 57.5, 48.5, 57.5);
+      ctx.quadraticCurveTo(19.5, 52.5, 12.5, 21.5);
+      ctx.quadraticCurveTo(13.5, 14.5, 19.5, 12.5); ctx.closePath();
     } else if (id === 'projection') {
-      ctx.rect(12, 20, 28, 22);
-      ctx.rect(34, 16, 22, 36);
-      ctx.moveTo(42, 46); ctx.lineTo(48, 46);
+      ctx.rect(13, 21, 28, 22);
+      ctx.rect(35, 17, 22, 36);
+      ctx.moveTo(43, 47); ctx.lineTo(49, 47);
     } else if (id === 'voicememo') {
       ctx.rect(28, 13, 14, 24);
       ctx.moveTo(21, 31); ctx.quadraticCurveTo(21, 47, 35, 47);
@@ -7463,24 +7511,24 @@ button.detail-settings-row.switch-row .stock-row-note {
         ctx.lineTo(35 + Math.cos(rad) * 21, 35 + Math.sin(rad) * 21);
       }
     } else if (id === 'media') {
-      ctx.rect(14, 20, 42, 32);
-      ctx.moveTo(20, 14); ctx.lineTo(50, 14);
-      ctx.moveTo(39, 27); ctx.lineTo(39, 44);
-      ctx.arc(34, 44, 4, 0, Math.PI * 2);
+      ctx.rect(14, 22, 42, 32);
+      ctx.moveTo(20, 16); ctx.lineTo(50, 16);
+      ctx.moveTo(39, 29); ctx.lineTo(39, 46);
+      ctx.arc(34, 46, 4, 0, Math.PI * 2);
     } else if (id === 'connect') {
-      ctx.moveTo(16, 28); ctx.quadraticCurveTo(35, 14, 54, 28);
-      ctx.moveTo(22, 36); ctx.quadraticCurveTo(35, 25, 48, 36);
-      ctx.moveTo(29, 44); ctx.quadraticCurveTo(35, 38, 41, 44);
-      ctx.arc(35, 51, 2, 0, Math.PI * 2);
+      ctx.moveTo(16, 26); ctx.quadraticCurveTo(35, 12, 54, 26);
+      ctx.moveTo(22, 34); ctx.quadraticCurveTo(35, 23, 48, 34);
+      ctx.moveTo(29, 42); ctx.quadraticCurveTo(35, 36, 41, 42);
+      ctx.arc(35, 49, 2, 0, Math.PI * 2);
     } else if (id === 'alerts') {
-      ctx.moveTo(35, 14); ctx.quadraticCurveTo(49, 14, 49, 32);
-      ctx.lineTo(53, 45); ctx.lineTo(17, 45); ctx.lineTo(21, 32);
-      ctx.quadraticCurveTo(21, 14, 35, 14);
-      ctx.moveTo(31, 51); ctx.quadraticCurveTo(35, 56, 39, 51);
+      ctx.moveTo(35, 15.5); ctx.quadraticCurveTo(49, 15.5, 49, 33.5);
+      ctx.lineTo(53, 46.5); ctx.lineTo(17, 46.5); ctx.lineTo(21, 33.5);
+      ctx.quadraticCurveTo(21, 15.5, 35, 15.5);
+      ctx.moveTo(31, 52.5); ctx.quadraticCurveTo(35, 57.5, 39, 52.5);
     } else if (id === 'nemesis') {
-      ctx.moveTo(35, 12); ctx.lineTo(54, 23); ctx.lineTo(54, 46);
-      ctx.lineTo(35, 57); ctx.lineTo(16, 46); ctx.lineTo(16, 23); ctx.closePath();
-      ctx.moveTo(26, 44); ctx.lineTo(26, 26); ctx.lineTo(44, 44); ctx.lineTo(44, 26);
+      ctx.moveTo(35, 12.5); ctx.lineTo(54, 23.5); ctx.lineTo(54, 46.5);
+      ctx.lineTo(35, 57.5); ctx.lineTo(16, 46.5); ctx.lineTo(16, 23.5); ctx.closePath();
+      ctx.moveTo(26, 44.5); ctx.lineTo(26, 26.5); ctx.lineTo(44, 44.5); ctx.lineTo(44, 26.5);
     } else if (id === 'mydrive') {
       ctx.arc(35, 35, 21, 0, Math.PI * 2);
       ctx.moveTo(14, 34); ctx.quadraticCurveTo(35, 28, 56, 34);
@@ -7497,21 +7545,21 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.moveTo(46, 30); ctx.lineTo(58, 23); ctx.lineTo(58, 47); ctx.lineTo(46, 40);
       ctx.moveTo(22, 31); ctx.arc(19, 31, 3, 0, Math.PI * 2);
     } else if (id === 'hev') {
-      ctx.moveTo(38, 12); ctx.lineTo(24, 38); ctx.lineTo(35, 38); ctx.lineTo(31, 58); ctx.lineTo(47, 30); ctx.lineTo(36, 30); ctx.closePath();
+      ctx.moveTo(37.5, 12); ctx.lineTo(23.5, 38); ctx.lineTo(34.5, 38); ctx.lineTo(30.5, 58); ctx.lineTo(46.5, 30); ctx.lineTo(35.5, 30); ctx.closePath();
     } else if (id === 'dmb') {
-      ctx.rect(12, 22, 46, 30);
-      ctx.moveTo(26, 12); ctx.lineTo(35, 22); ctx.lineTo(44, 12);
+      ctx.rect(12, 25, 46, 30);
+      ctx.moveTo(26, 15); ctx.lineTo(35, 25); ctx.lineTo(44, 15);
     } else if (id === 'usbvideo') {
       ctx.rect(12, 18, 46, 34);
       ctx.moveTo(31, 27); ctx.lineTo(42, 35); ctx.lineTo(31, 43); ctx.closePath();
     } else if (id === 'streaming') {
-      ctx.moveTo(28, 46); ctx.lineTo(28, 18); ctx.lineTo(50, 14); ctx.lineTo(50, 42);
-      ctx.moveTo(28, 46); ctx.arc(23, 46, 5, 0, Math.PI * 2);
-      ctx.moveTo(50, 42); ctx.arc(45, 42, 5, 0, Math.PI * 2);
+      ctx.moveTo(29, 48.5); ctx.lineTo(29, 20.5); ctx.lineTo(51, 16.5); ctx.lineTo(51, 44.5);
+      ctx.moveTo(29, 48.5); ctx.arc(24, 48.5, 5, 0, Math.PI * 2);
+      ctx.moveTo(51, 44.5); ctx.arc(46, 44.5, 5, 0, Math.PI * 2);
     } else if (id === 'rearcare') {
-      ctx.moveTo(20, 56); ctx.lineTo(20, 26); ctx.quadraticCurveTo(20, 16, 30, 16); ctx.lineTo(34, 16);
-      ctx.lineTo(34, 40); ctx.lineTo(52, 40); ctx.lineTo(52, 56);
-      ctx.moveTo(48, 14); ctx.quadraticCurveTo(56, 18, 54, 27); ctx.quadraticCurveTo(46, 27, 48, 14);
+      ctx.moveTo(17.5, 56); ctx.lineTo(17.5, 26); ctx.quadraticCurveTo(17.5, 16, 27.5, 16); ctx.lineTo(31.5, 16);
+      ctx.lineTo(31.5, 40); ctx.lineTo(49.5, 40); ctx.lineTo(49.5, 56);
+      ctx.moveTo(45.5, 14); ctx.quadraticCurveTo(53.5, 18, 51.5, 27); ctx.quadraticCurveTo(43.5, 27, 45.5, 14);
     } else if (id === 'climate') {
       ctx.arc(35, 35, 5, 0, Math.PI * 2);
       ctx.moveTo(35, 30); ctx.quadraticCurveTo(26, 14, 38, 13); ctx.quadraticCurveTo(46, 17, 39, 31);
@@ -7528,16 +7576,17 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.moveTo(43, 29); ctx.lineTo(50, 35); ctx.lineTo(43, 41);
       ctx.moveTo(37, 27); ctx.lineTo(33, 43);
     } else if (id === 'weather') {
-      ctx.arc(24, 22, 9, 0, Math.PI * 2);
-      ctx.moveTo(24, 7); ctx.lineTo(24, 11);
-      ctx.moveTo(9, 22); ctx.lineTo(13, 22);
-      ctx.moveTo(13, 11); ctx.lineTo(16, 14);
-      ctx.moveTo(35, 11); ctx.lineTo(32, 14);
-      ctx.moveTo(26, 46); ctx.quadraticCurveTo(16, 46, 16, 38);
-      ctx.quadraticCurveTo(16, 31, 24, 31);
-      ctx.quadraticCurveTo(33, 31, 33, 38);
-      ctx.quadraticCurveTo(40, 37, 40, 43);
-      ctx.quadraticCurveTo(40, 48, 34, 48);
+      ctx.arc(27, 27.5, 8, 0, Math.PI * 2);
+      ctx.moveTo(27, 14.5); ctx.lineTo(27, 17.5);
+      ctx.moveTo(14, 27.5); ctx.lineTo(17, 27.5);
+      ctx.moveTo(18, 18.5); ctx.lineTo(20.5, 21);
+      ctx.moveTo(36, 18.5); ctx.lineTo(33.5, 21);
+      ctx.moveTo(28, 54.5); ctx.quadraticCurveTo(18, 54.5, 18, 45.5);
+      ctx.quadraticCurveTo(18, 37.5, 27, 37.5);
+      ctx.quadraticCurveTo(30, 29.5, 40, 29.5);
+      ctx.quadraticCurveTo(49, 29.5, 49, 38.5);
+      ctx.quadraticCurveTo(56, 38.5, 56, 46.5);
+      ctx.quadraticCurveTo(56, 54.5, 48, 54.5);
       ctx.closePath();
     } else {
       ctx.moveTo(35, 13); ctx.lineTo(53, 24); ctx.lineTo(53, 46);
@@ -7846,20 +7895,16 @@ button.detail-settings-row.switch-row .stock-row-note {
       el.setAttribute('data-idx', String(globalIdx));
 
       var badgeHtml = tile.badge ? '<span class="app-badge">' + tile.badge + '</span>' : '';
+      var isHid = tileHidden(tile);
+      var hideBtnHtml = tile.id === 'ccnctheme' ? '' :   // 설정으로 돌아갈 길이라 숨기지 않는다
+        '<button type="button" class="reorder-btn" data-hide="1" title="' + (isHid ? '보이기' : '숨기기') + '" aria-label="' + (isHid ? '보이기' : '숨기기') + '">' +
+        (isHid ? '보이기' : '숨기기') + '</button>';
       el.innerHTML =
         '<div class="app-tile-art">' + badgeHtml +
           '<canvas data-tile-id="' + tile.id + '" data-col="' + (localIdx % 6) + '" data-color="' + tile.color + '"></canvas>' +
         '</div>' +
         '<div class="app-tile-caption">' +
-          '<strong>' + tile.label + '</strong>' +
-          '<div class="reorder-arrows">' +
-            '<button type="button" class="reorder-btn" data-move="-1" title="앞으로 이동">‹</button>' +
-            '<button type="button" class="reorder-btn" data-move="1" title="뒤로 이동">›</button>' +
-            (tile.id === 'ccnctheme' ? '' :   // 설정으로 돌아갈 길이라 숨기지 않는다
-              '<button type="button" class="reorder-btn" data-hide="1" title="' + (tileHidden(tile) ? '되살리기' : '숨기기') + '">' +
-              '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' +
-              (tileHidden(tile) ? '<path d="M4 4l16 16"/>' : '') + '</svg></button>') +
-          '</div>' +
+          '<strong>' + tile.label + '</strong>' + hideBtnHtml +
         '</div>';
 
       var launch = document.createElement('button');
@@ -7875,16 +7920,9 @@ button.detail-settings-row.switch-row .stock-row-note {
           ev.stopPropagation();
           if (moveBtn.hasAttribute('data-hide')) {
             setTileHidden(tile, !tileHidden(tile));
-          } else {
-            var dir = parseInt(moveBtn.getAttribute('data-move'), 10);
-            var targetIdx = (globalIdx + dir + state.appTiles.length) % state.appTiles.length;
-            var tmp = state.appTiles[globalIdx];
-            state.appTiles[globalIdx] = state.appTiles[targetIdx];
-            state.appTiles[targetIdx] = tmp;
-            sortHiddenLast();   // 숨긴 타일은 옮겨도 맨 뒤 무리에 남는다
+            saveDisplay();
+            renderAppTilesPage(state.page);
           }
-          saveDisplay();
-          renderAppTilesPage(state.page);
           return;
         }
         if (state.reordering) return;
@@ -13434,7 +13472,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
     }
     // 재배치는 앱 페이지끼리 넘길 때 이어진다(숨긴 타일이 있는 뒤 페이지까지 가야 하므로).
-    if (next !== state.page && state.reordering && !isAppsPage(next)) { state.reordering = false; invalidateAppsCache(); }
+    if (next !== state.page && state.reordering && !isAppsPage(next)) { state.reordering = false; setClass(shell, 'reordering-apps', false); invalidateAppsCache(); }
     if (next !== 'settings' && next !== 'search') settingsSection = '';
     state.page = next;
     syncVisibleLyrics();
