@@ -225,6 +225,7 @@ public class HomeActivity extends Activity {
     private StockWeather weather;
     private StockVehicle vehicle;
     private StockQuickControl quickControl;
+    private int lastRouteNight = -1;
     private JSONObject vehicleSettings = new JSONObject();
     private boolean readingVehicleSettings;
 
@@ -302,6 +303,34 @@ public class HomeActivity extends Activity {
 
     private boolean relaunching, needWideBtCover, needWideStreamCover;
     private long startedAt, stoppedAtWall;
+    private static final long[] BOOT_MEDIA_RETRY_MS = { 1500L, 4000L, 8000L };
+    private int bootMediaRetryStep = -1;
+    private final Runnable bootMediaRetry = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed() || bootMediaRetryStep < 0 || bootMediaRetryStep >= BOOT_MEDIA_RETRY_MS.length) return;
+            boolean hasRealTrack = !media.title.isEmpty() && !media.placeholderTitle;
+            boolean needsCover = "bt".equals(media.source) || "usb".equals(media.source)
+                || StockMedia.isStreaming(media.source) || "carplay".equals(media.source) || "aa".equals(media.source);
+            if (hasRealTrack && (!needsCover || !coverImage.isEmpty())) {
+                bootMediaRetryStep = -1;
+                return;
+            }
+            final Context app = getApplicationContext();
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() {
+                    try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+                }
+            });
+            if ("usb".equals(media.source) && coverArt != null) {
+                UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, true);
+                coverArt.probeUsbNow();
+            }
+            bootMediaRetryStep++;
+            if (bootMediaRetryStep < BOOT_MEDIA_RETRY_MS.length) {
+                uiHandler.postDelayed(this, BOOT_MEDIA_RETRY_MS[bootMediaRetryStep]);
+            }
+        }
+    };
 
     /** 마지막으로 홈 인텐트(홈 키·바로가기)를 받은 때. 뒤로로 앞에 온 것과 구분한다. */
     private static long lastHomeIntentAt;
@@ -370,6 +399,10 @@ public class HomeActivity extends Activity {
         coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
+                if (image != null && !image.isEmpty()) {
+                    bootMediaRetryStep = -1;
+                    uiHandler.removeCallbacks(bootMediaRetry);
+                }
                 syncCover();
             }
             @Override public void searching(boolean on) {
@@ -487,6 +520,14 @@ public class HomeActivity extends Activity {
                     }, 350);
                 }
             }
+            @Override public void mapLightChanged(boolean lighten, boolean mapBright) {
+                if (mapMotion != null) mapMotion.setDarkText(mapBright);
+                if (pageReady) {
+                    web.evaluateJavascript(
+                        "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
+                            + lighten + "," + mapBright + ")", null);
+                }
+            }
         });
         setMapContent(stockMapPreview);
         splitMapPreview = new StockMapPreview(this, new StockMapPreview.Listener() {
@@ -494,6 +535,7 @@ public class HomeActivity extends Activity {
                 splitFrameReady = ready;
                 if (pageReady) web.evaluateJavascript("window.K8Home.splitMapFrameChanged(" + ready + ")", null);
             }
+            @Override public void mapLightChanged(boolean lighten, boolean mapBright) { }
         }, true);
         splitSlot.addView(splitMapPreview, new FrameLayout.LayoutParams(-1, -1));
         splitSlot.setOnTouchListener(new SplitGestures());
@@ -529,7 +571,15 @@ public class HomeActivity extends Activity {
             quickControl.start();
             if (pageReady) quickControl.refresh();
         }
-        sendBroadcast(new Intent(StockMedia.REQUEST));
+        final Context app = getApplicationContext();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+            }
+        });
+        uiHandler.removeCallbacks(bootMediaRetry);
+        bootMediaRetryStep = 0;
+        uiHandler.postDelayed(bootMediaRetry, BOOT_MEDIA_RETRY_MS[0]);
         syncControls();
         stopService(new Intent(this, NavBarService.class));
         CornerService.sync(this);
@@ -702,6 +752,8 @@ public class HomeActivity extends Activity {
         // 다음에 앞에 올 때 웹 화면이 다시 그려지기 전에는 라이브 지도를 숨겨 둔다(revealMap 이 보인다)
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
+        uiHandler.removeCallbacks(bootMediaRetry);
+        bootMediaRetryStep = -1;
         mapRevealWait = true;
         cancelMapFade();
         mapSlot.setAlpha(0f);
@@ -760,6 +812,10 @@ public class HomeActivity extends Activity {
     private void syncRoute() {
         if (!pageReady || route == null) return;
         StockRoute.Snapshot data = route.snapshot();
+        if (data.night >= 0 && data.night != lastRouteNight) {
+            lastRouteNight = data.night;
+            if (stockMapPreview != null) stockMapPreview.scheduleProbe(600L);
+        }
         if (data.active && data.remaining.isEmpty() && data.arrival.isEmpty()) route.refresh();   // 남은 시간 다시 묻기
         web.evaluateJavascript("window.K8Home.routeChanged(" + data.known + "," + data.active + ","
             + javascriptString(data.destination) + "," + javascriptString(data.address) + ","
@@ -780,6 +836,11 @@ public class HomeActivity extends Activity {
                 StockMedia next = media.update("com.hkmc.intent.action.MODE_CHANGED", extras);
                 if (next != media) {
                     media = next;
+                    UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
+                    if (coverArt != null) {
+                        coverArt.update(media, 0);
+                        if ("usb".equals(media.source)) coverArt.probeUsbNow();
+                    }
                     syncMedia();
                 }
             }
@@ -1120,6 +1181,11 @@ public class HomeActivity extends Activity {
         lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
         syncProjection();
         syncMapContent();
+        if (stockMapPreview != null) {
+            web.evaluateJavascript(
+                "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
+                    + stockMapPreview.isLighten() + "," + stockMapPreview.isMapBright() + ")", null);
+        }
         syncRoute();
         syncMedia();
         syncCover();
@@ -1736,13 +1802,21 @@ public class HomeActivity extends Activity {
         }
 
         /** 퀵 컨트롤 화면 밝기 슬라이더(1..100 -> 5W VideoSetupManager val * 10). commit=true 일 때만 폴백. */
-        /** test150: 테마 주간 + 내비 야간이면 홈 지도 칸만 밝게(색 보정). 내비·시스템 주야간은 그대로. */
+        /** test150 / test154: 테마 주간(자동·항상 주간 모두)일 때 홈 지도 실제 밝기를 감지해 어두우면 밝게 보정한다. */
         @JavascriptInterface public void setHomeMapLight(final boolean on) {
+            setHomeMapLightMode(on, on);
+        }
+
+        /** test154: Chrome 30 WebView 오버로드 충돌을 피하기 위해 2인자 메서드를 분리한다. */
+        @JavascriptInterface public void setHomeMapLightMode(final boolean wantLight, final boolean hintNaviNight) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     if (isFinishing()) return;
-                    if (stockMapPreview != null) stockMapPreview.setLighten(on);
-                    if (mapMotion != null) mapMotion.setDarkText(on);
+                    if (stockMapPreview != null) {
+                        stockMapPreview.setWantLight(wantLight, hintNaviNight);
+                    } else if (mapMotion != null) {
+                        mapMotion.setDarkText(wantLight && hintNaviNight);
+                    }
                 }
             });
         }

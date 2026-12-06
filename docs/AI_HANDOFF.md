@@ -1,5 +1,10 @@
 # K8 Gen5W 홈
 
+## 배포: 0.5.0-test157 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-06)
+- test154~157 반영: 홈 지도 화이트 테마 자동 인식·상단 날짜 보정(test154), 부팅 시 앨범아트 자동 재시도·미디어 성능 최적화(test155), 앱 타일 재배치 UI·아이콘 25종 중심 정렬(test156), 홈 지도 카드 집·회사 SVG 등록/미등록 레이어 분리 및 `fill-rule="evenodd"` 투명 창문 적용(test157).
+- `README.md`·`downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test157-USB.zip`(sha256 `5397efe4…225fbf6c`) 갱신, `main` 병합·푸시, Release `v0.5.0-test157` Latest.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test157.zip`(sha256 `5ccbc9b4…8f47336`, USB 묶음 안 `packages/` 의 그 파일).
+
 ## 배포: 0.5.0-test153 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-06)
 - 사용자 실차 확인 "잘된다"(test153: USB 파일 곡·재생목록·팝업, 야간 첫 화면). README·downloads 를 test153 으로 바꾸고 `main` 에 병합·푸시, Release `v0.5.0-test153` Latest.
 - 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test153.zip`(sha256 `61cee719…866e3d`, USB 묶음 안 `packages/` 의 그 파일).

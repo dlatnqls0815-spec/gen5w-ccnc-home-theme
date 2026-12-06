@@ -75,6 +75,7 @@ final class UsbCoverArt {
     private static final int USB_TX_GET_DURATION = 96;
     private static final int USB_TX_GET_POSITION = 100;
     private static final long BIND_TIMEOUT_MS = 1000L;
+    private static final long[] RETRY_DELAYS_MS = { 1500L, 3500L, 7000L };
     private static final int CACHE_MAX = 16;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final Uri UDISK_ALBUMART = Uri.parse("content://media/external_udisk/audio/albumart");
@@ -145,14 +146,14 @@ final class UsbCoverArt {
             // 캐시된 표지가 있어도 태그 보강이 필요하면 백그라운드로 1회만 확인한다.
             if (metaListener != null && (nextArtist.isEmpty() || "usb-pending".equals(nextKey)
                     || BroadcastCoverArt.isAudioFilePath(nextTitle))) {
-                scheduleResolve(gen, nextKey, nextTitle, nextArtist, true);
+                scheduleResolve(gen, nextKey, nextTitle, nextArtist, true, 0);
             }
             return;
         }
         emitSearching(true);
         // 다음 곡으로 넘어갈 때 기존 표지를 즉시 비우지 않아 깜빡임(들락날락)을 줄이고, 실패/다른 소스 전환 시에만 비운다.
         if ("usb-pending".equals(nextKey)) emitImage("");
-        scheduleResolve(gen, nextKey, nextTitle, nextArtist, false);
+        scheduleResolve(gen, nextKey, nextTitle, nextArtist, false, 0);
     }
 
     /** ID3 메타 보강으로 제목/키만 정제됐을 때 표지를 지우거나 재조회하지 않고 키만 동기화한다. */
@@ -175,7 +176,7 @@ final class UsbCoverArt {
         final String title = trackTitle;
         final String artist = trackArtist;
         worker.removeCallbacksAndMessages(null);
-        scheduleResolve(gen, key, title, artist, false);
+        scheduleResolve(gen, key, title, artist, false, 0);
     }
 
     void close() {
@@ -186,16 +187,23 @@ final class UsbCoverArt {
     }
 
     private void scheduleResolve(final int gen, final String key, final String title,
-            final String artist, final boolean metaOnly) {
-        worker.post(new Runnable() {
-            @Override public void run() {
-                if (closed || gen != generation) return;
-                resolveOnWorker(gen, key, title, artist, metaOnly);
-            }
-        });
+            final String artist, final boolean metaOnly, final int retryIndex) {
+        scheduleResolveDelayed(gen, key, title, artist, metaOnly, retryIndex, 0L);
     }
 
-    private void resolveOnWorker(final int gen, final String key, String title, String artist, boolean metaOnly) {
+    private void scheduleResolveDelayed(final int gen, final String key, final String title,
+            final String artist, final boolean metaOnly, final int retryIndex, long delayMs) {
+        Runnable task = new Runnable() {
+            @Override public void run() {
+                if (closed || gen != generation) return;
+                resolveOnWorker(gen, key, title, artist, metaOnly, retryIndex);
+            }
+        };
+        if (delayMs > 0L) worker.postDelayed(task, delayMs);
+        else worker.post(task);
+    }
+
+    private void resolveOnWorker(final int gen, final String key, String title, String artist, boolean metaOnly, int retryIndex) {
         PlayInfo info = queryCurrentPlayInfo(appContext);
         if (closed || gen != generation) return;
 
@@ -336,6 +344,15 @@ final class UsbCoverArt {
             if (!filePath.isEmpty()) putCache("path:" + filePath, encoded);
             Log.i(TAG, "usb cover ok via=" + artSource + " path=" + shortName(filePath));
         } else {
+            // 부팅 직후 바인더·USB 마운트·도우미가 아직 준비 중이면 최대 3회 자동 재시도한다(이미 파일까지 읽었으면 1회만).
+            int maxRetries = (info == null || filePath.isEmpty()) ? RETRY_DELAYS_MS.length : 1;
+            if (retryIndex < maxRetries) {
+                long delay = RETRY_DELAYS_MS[retryIndex];
+                Log.i(TAG, "usb cover retry #" + (retryIndex + 1) + " in " + delay + "ms path=" + shortName(filePath));
+                scheduleResolveDelayed(gen, key, !metaTitle.isEmpty() ? metaTitle : title,
+                    !metaArtist.isEmpty() ? metaArtist : artist, false, retryIndex + 1, delay);
+                return;
+            }
             Log.i(TAG, "usb cover none path=" + shortName(filePath) + " albumId=" + albumId + " audioId=" + audioId);
         }
 
