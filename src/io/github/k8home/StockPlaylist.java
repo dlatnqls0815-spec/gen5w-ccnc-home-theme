@@ -44,6 +44,10 @@ import java.util.concurrent.atomic.AtomicReference;
 final class StockPlaylist {
     private static final String TAG = "K8Playlist";
     private static final long CACHE_TTL_MS = 25000L;
+    private static final long USB_META_CACHE_TTL_MS = 30000L;
+    private static final java.util.regex.Pattern MULTI_WS = java.util.regex.Pattern.compile("\\s+");
+    private static final java.util.regex.Pattern USB_ROOT_A = java.util.regex.Pattern.compile("/storage/usb[0-9]");
+    private static final java.util.regex.Pattern USB_ROOT_B = java.util.regex.Pattern.compile("/mnt/media_rw/usb[0-9]");
     private static final int USB_MAX_ITEMS = 300;
     private static final int USB_PARCEL_MAX_SCAN = 2000;
     private static final int USB_META_MAX_ROWS = 2500;
@@ -83,6 +87,8 @@ final class StockPlaylist {
     /** USB 카테고리는 키(카테고리+드릴다운)마다 최신 요청만 살린다. 다른 키 요청은 서로 취소하지 않는다(검수 test124). */
     private final Map<String, Integer> usbCategoryGen = new HashMap<>();
     private final Map<String, CacheEntry> cache = new HashMap<>();
+    private Map<String, TrackMeta> cachedUsbMeta;
+    private long cachedUsbMetaAt;
     private volatile boolean closed;
 
     StockPlaylist(Context context) {
@@ -101,8 +107,17 @@ final class StockPlaylist {
 
     void invalidate(String source) {
         synchronized (cache) {
-            if (source == null || source.isEmpty()) cache.clear();
-            else cache.remove(source);
+            if (source == null || source.isEmpty()) {
+                cache.clear();
+                cachedUsbMeta = null;
+                cachedUsbMetaAt = 0L;
+            } else {
+                cache.remove(source);
+                if ("usb".equals(source)) {
+                    cachedUsbMeta = null;
+                    cachedUsbMetaAt = 0L;
+                }
+            }
         }
     }
 
@@ -145,8 +160,9 @@ final class StockPlaylist {
     private String loadStreamingPlaylist(String source, int userType, String currentTitle) {
         MediaKeys.PlaylistReply reply = MediaKeys.queryStreamingPlaylist(source, userType, currentTitle);
         if ("ok".equals(reply.status) && !reply.json.isEmpty()) {
-            Log.i(TAG, source + " helper-db count=" + countItems(reply.json));
-            return reply.json;
+            String enriched = enrichStreamingPlaylist(source, reply.json);
+            Log.i(TAG, source + " helper-db count=" + countItems(enriched));
+            return enriched;
         }
         String status = "empty".equals(reply.status) ? "empty"
             : ("rejected".equals(reply.status) || reply.status.isEmpty()) ? "helper_old"
@@ -154,6 +170,51 @@ final class StockPlaylist {
             : "empty";
         Log.i(TAG, source + " helper-db status=" + reply.status + " -> " + status);
         return buildStatusJson(source, status, "helper-db");
+    }
+
+    /**
+     * 도우미가 DB(img_duration)에서 읽어 온 공식 CDN 앨범아트 URL을:
+     * 1) UsbMusicClient(k8streamart/) 썸네일 경로("art")로 등록해 목록 행마다 앨범아트를 표시하고,
+     * 2) StreamingCoverArt 시드 캐시로 등록해 우측 대형 표지도 로그 지연 없이 즉시 표시한다.
+     */
+    private String enrichStreamingPlaylist(String source, String rawJson) {
+        try {
+            JSONObject root = new JSONObject(rawJson);
+            UsbMusicClient client = UsbMusicClient.get(appContext);
+            Map<String, String> seeds = new HashMap<String, String>();
+            int artCount = attachStreamThumbs(client, source, root.optJSONArray("items"), seeds);
+            artCount += attachStreamThumbs(client, source, root.optJSONArray("radioItems"), seeds);
+            if (!seeds.isEmpty()) StreamingCoverArt.seedPlaylistUrls(seeds);
+            if (artCount > 0) Log.i(TAG, source + " thumbs registered=" + artCount);
+            return root.toString();
+        } catch (Exception e) {
+            return rawJson;
+        }
+    }
+
+    private static int attachStreamThumbs(UsbMusicClient client, String source, JSONArray arr, Map<String, String> seeds) {
+        if (arr == null || arr.length() == 0) return 0;
+        int count = 0;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String img = o.optString("img", "");
+            if (img.isEmpty()) continue;
+            String thumb = client.registerStreamThumbUrl(img);
+            if (!thumb.isEmpty()) {
+                try {
+                    o.put("art", thumb);
+                    o.remove("img");
+                    count++;
+                } catch (JSONException ignored) { }
+            }
+            String title = o.optString("t", "").trim();
+            String artist = o.optString("a", "").trim();
+            if (!title.isEmpty()) {
+                seeds.put(source + "\n" + title + "\n" + artist, img);
+            }
+        }
+        return count;
     }
 
     private static final class UsbBinderSong {
@@ -746,14 +807,26 @@ final class StockPlaylist {
         return null;
     }
 
-    /** USB 바인더 목록 항목에 ID3 아티스트·앨범·재생시간·파일명을 보강하기 위한 빠른 MediaStore 조회. */
+    /** USB 바인더 목록 항목에 ID3 아티스트·앨범·재생시간·파일명을 보강하기 위한 빠른 MediaStore 조회(30초 캐시). */
     private Map<String, TrackMeta> queryUsbMetaLookup() {
+        long now = SystemClock.elapsedRealtime();
+        synchronized (cache) {
+            if (cachedUsbMeta != null && !cachedUsbMeta.isEmpty() && now - cachedUsbMetaAt < USB_META_CACHE_TTL_MS) {
+                return cachedUsbMeta;
+            }
+        }
         Map<String, TrackMeta> map = new HashMap<>();
         populateMetaFromUri(map, MediaStore.Audio.Media.getContentUri("external_udisk"), null);
         if (map.isEmpty()) {
             populateMetaFromUri(map, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 "(" + MediaStore.Audio.Media.DATA + " LIKE '/storage/usb%' OR "
                     + MediaStore.Audio.Media.DATA + " LIKE '/mnt/media_rw/usb%')");
+        }
+        if (!map.isEmpty()) {
+            synchronized (cache) {
+                cachedUsbMeta = map;
+                cachedUsbMetaAt = SystemClock.elapsedRealtime();
+            }
         }
         return map;
     }
@@ -961,7 +1034,7 @@ final class StockPlaylist {
         int slash = path.lastIndexOf('/');
         if (slash <= 0) return "";
         String parent = path.substring(0, slash);
-        if (parent.matches("/storage/usb[0-9]") || parent.matches("/mnt/media_rw/usb[0-9]")) return "";
+        if (USB_ROOT_A.matcher(parent).matches() || USB_ROOT_B.matcher(parent).matches()) return "";
         int prev = parent.lastIndexOf('/');
         String folder = prev >= 0 ? parent.substring(prev + 1) : parent;
         return safeStr(folder, 80);
@@ -986,7 +1059,7 @@ final class StockPlaylist {
     private static String normMatchKey(String s) {
         if (s == null || s.isEmpty()) return "";
         String t = stripAudioExt(s).toLowerCase(Locale.US);
-        return t.replaceAll("\\s+", " ").trim();
+        return MULTI_WS.matcher(t).replaceAll(" ").trim();
     }
 
     private static String rawKeyStr(String value, int maxLen) {

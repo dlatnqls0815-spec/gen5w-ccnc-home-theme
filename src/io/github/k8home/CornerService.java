@@ -11,6 +11,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
@@ -37,6 +38,7 @@ public final class CornerService extends Service {
     private static final String TAG = "K8HomeCorners";
     private static final String PAGE = "file:///android_asset/corners.html";
     private static final long POLL_MS = 400;
+    private static final long POLL_IDLE_MS = 1500;
     private static final float HEIGHT = 0.125f;
     // Measured on the manual's settings screen: 230 and 234 of 944 px.
     private static final float KEYS_WIDTH = 0.244f;
@@ -50,7 +52,10 @@ public final class CornerService extends Service {
     private final Set<String> launchers = new HashSet<String>();
     private WindowManager windows;
     private WebView keys, mediaBox;
-    private boolean keysReady, mediaReady, attached, running, rearView;
+    private boolean keysReady, mediaReady, attached, rearView;
+    private volatile boolean running;
+    private HandlerThread pollThread;
+    private Handler pollWorker;
     // Elapsed-time marks; 0 = not shown. A missed close broadcast expires after the limit below.
     private long keyboardAt, voiceAt, navBarRetryAt;
     // 하단바 재시작 간격: 3초 → 0.8초(2026-12-01). 음성 인식이 끝나거나 순정이 지도·길안내 시작을 알리면 기다리지 않고 바로 본다.
@@ -125,7 +130,7 @@ public final class CornerService extends Service {
             boolean isBt = "bt".equals(media.source);
             boolean isStream = StockMedia.isStreaming(media.source);
             boolean isUsb = "usb".equals(media.source);
-            if (mediaBox != null && (isBt || isStream || isUsb)) {
+            if (mediaBox != null && coverArt != null && (isBt || isStream || isUsb)) {
                 long notBefore = 0;
                 if (!media.title.isEmpty() && !media.placeholderTitle) {
                     if (isBt && needWideBtCover) {
@@ -137,7 +142,9 @@ public final class CornerService extends Service {
                     }
                 }
                 coverArt.update(media, notBefore);
-            } else coverArt.clear();
+            } else if (coverArt != null) {
+                coverArt.clear();
+            }
             pushMedia();
         }
     };
@@ -146,82 +153,75 @@ public final class CornerService extends Service {
     private void checkNavBarSoon() {
         if (!running) return;
         navBarRetryAt = 0;
-        handler.removeCallbacks(poll);
-        handler.post(poll);
-        handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; handler.removeCallbacks(poll); handler.post(poll); } } }, 240);
-        handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; handler.removeCallbacks(poll); handler.post(poll); } } }, 690);
+        scheduleSample(0L);
+        handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; scheduleSample(0L); } } }, 240);
+        handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; scheduleSample(0L); } } }, 690);
     }
 
-    private final Runnable poll = new Runnable() {
+    private void scheduleSample(long delayMs) {
+        Handler w = pollWorker;
+        if (w == null || !running) return;
+        w.removeCallbacks(sampleTask);
+        if (delayMs > 0L) w.postDelayed(sampleTask, delayMs);
+        else w.post(sampleTask);
+    }
+
+    /** AMS getRunningTasks(1) + PowerManager.isScreenOn() 은 메인 스레드를 막지 않도록 전용 백그라운드 스레드에서 읽는다. */
+    private final Runnable sampleTask = new Runnable() {
         @Override public void run() {
             if (!running) return;
-            boolean cornersOn = ThemePrefs.corners(CornerService.this);
-            if (!cornersOn && !ThemePrefs.navBar(CornerService.this)) {
-                Log.i(TAG, "corners and nav bar off: stop watcher");
-                stopSelf();
+            final boolean cornersOn = ThemePrefs.corners(CornerService.this);
+            final boolean navBarOn = ThemePrefs.navBar(CornerService.this);
+            if (!cornersOn && !navBarOn) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        Log.i(TAG, "corners and nav bar off: stop watcher");
+                        stopSelf();
+                    }
+                });
                 return;
             }
-            ComponentName top = StockNavigation.foreground(CornerService.this);
-            // test65: ccNC 하단바는 테마에서 지도를 열 때만 켜져, MAP·NAV 버튼이나 공조 화면에서 내비로 돌아오면 없었다(실차).
-            // 순정 지도가 앞인데 하단바가 꺼져 있으면 여기서 켠다(3초에 한 번까지).
-            long nowMs = android.os.SystemClock.elapsedRealtime();
-            if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive && screenOn()
-                    && ThemePrefs.navBar(CornerService.this) && nowMs >= navBarRetryAt
-                    && nowMs >= NavBarService.suppressRestartUntil) {   // 일부러 끈 직후·붙이기 실패 반복이면 쉰다
-                navBarRetryAt = nowMs + NAV_BAR_RETRY_MS;
-                Log.i(TAG, "map in front without nav bar: start it");
-                try {
-                    startService(new Intent(CornerService.this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
-                } catch (RuntimeException failure) {
-                    Log.w(TAG, "nav bar restart failed", failure);
+            final ComponentName top = StockNavigation.foreground(CornerService.this);
+            final boolean screen = screenOn();
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    applyPollResult(cornersOn, navBarOn, top, screen);
                 }
-            }
-            boolean want = cornersOn && !rearView && !recent(keyboardAt) && !recent(voiceAt) && keysReady && mediaReady && screenOn() && allowed(top);
-            if (want && !attached) attach();
-            else if (!want && attached) detach();
-            handler.postDelayed(this, POLL_MS);
+            });
+            long nextDelay = (NavBarService.sessionActive && !cornersOn) ? POLL_IDLE_MS : POLL_MS;
+            if (running) scheduleSample(nextDelay);
         }
     };
 
-    private final UsbMusicClient.StateListener usbClientListener = new UsbMusicClient.StateListener() {
-        @Override public void onUsbTiming(long positionMs, long durationMs) {
-            if (!"usb".equals(media.source)) return;
-            StockMedia next = media.withUsbTiming(positionMs, durationMs);
-            if (next != media) {
-                media = next;
-                pushMedia();
+    private void applyPollResult(boolean cornersOn, boolean navBarOn, ComponentName top, boolean screen) {
+        if (!running) return;
+        // test65: ccNC 하단바는 테마에서 지도를 열 때만 켜져, MAP·NAV 버튼이나 공조 화면에서 내비로 돌아오면 없었다(실차).
+        // 순정 지도가 앞인데 하단바가 꺼져 있으면 여기서 켠다.
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive && screen
+                && navBarOn && nowMs >= navBarRetryAt
+                && nowMs >= NavBarService.suppressRestartUntil) {   // 일부러 끈 직후·붙이기 실패 반복이면 쉰다
+            navBarRetryAt = nowMs + NAV_BAR_RETRY_MS;
+            Log.i(TAG, "map in front without nav bar: start it");
+            try {
+                startService(new Intent(CornerService.this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "nav bar restart failed", failure);
             }
         }
-        @Override public void onUsbTrackOrder(int idx, int total, String lt, String lk, String ln) { }
-    };
+        boolean want = cornersOn && !rearView && !recent(keyboardAt) && !recent(voiceAt)
+            && keysReady && mediaReady && screen && allowed(top);
+        if (want && !attached) attach();
+        else if (!want && attached) detach();
+    }
 
     @Override public void onCreate() {
         super.onCreate();
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
-        coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
-            @Override public void changed(String image) {
-                coverImage = image;
-                pushMedia();
-            }
-            @Override public void searching(boolean on) {
-                coverSearching = on;
-                pushMedia();
-            }
-        });
-        coverArt.setUsbMetaListener(new UsbCoverArt.MetaListener() {
-            @Override public void onUsbMeta(UsbCoverArt.PlayInfo info) {
-                if (info == null || !"usb".equals(media.source)) return;
-                StockMedia enriched = media.withUsbMetadata(info.title, info.artist, info.album,
-                    info.position, info.duration, info.audioId, info.albumId, info.fullPath);
-                if (enriched != media) {
-                    media = enriched;
-                    coverArt.notifyUsbMetaEnriched(media);
-                    pushMedia();
-                }
-            }
-        });
-        UsbMusicClient.get(this).addListener(usbClientListener);
+        pollThread = new HandlerThread("k8home-corner-poll");
+        pollThread.start();
+        pollWorker = new Handler(pollThread.getLooper());
         IntentFilter filter = new IntentFilter();
         StockMedia.addActions(filter);
         filter.addAction(StockNavigation.REARVIEW_ON);
@@ -245,6 +245,30 @@ public final class CornerService extends Service {
     }
 
     private void ensureViews() {
+        if (coverArt == null) {
+            coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
+                @Override public void changed(String image) {
+                    coverImage = image;
+                    pushMedia();
+                }
+                @Override public void searching(boolean on) {
+                    coverSearching = on;
+                    pushMedia();
+                }
+            });
+            coverArt.setUsbMetaListener(new UsbCoverArt.MetaListener() {
+                @Override public void onUsbMeta(UsbCoverArt.PlayInfo info) {
+                    if (info == null || !"usb".equals(media.source)) return;
+                    StockMedia enriched = media.withUsbMetadata(info.title, info.artist, info.album,
+                        info.position, info.duration, info.audioId, info.albumId, info.fullPath);
+                    if (enriched != media) {
+                        media = enriched;
+                        coverArt.notifyUsbMetaEnriched(media);
+                        pushMedia();
+                    }
+                }
+            });
+        }
         if (keys == null) keys = createWebView(true);
         if (mediaBox == null) mediaBox = createWebView(false);
     }
@@ -266,13 +290,13 @@ public final class CornerService extends Service {
                     if ("bt".equals(media.source)) needWideBtCover = false;
                     else needWideStreamCover = false;
                 }
-                coverArt.update(media, notBefore);
+                if (coverArt != null) coverArt.update(media, notBefore);
             }
         }
         if (!running) {
             running = true;
             sendBroadcast(new Intent(StockMedia.REQUEST));
-            handler.post(poll);
+            scheduleSample(0L);
         }
         return START_STICKY;
     }
@@ -438,11 +462,13 @@ public final class CornerService extends Service {
     @Override public void onDestroy() {
         running = false;
         handler.removeCallbacksAndMessages(null);
+        if (pollWorker != null) pollWorker.removeCallbacksAndMessages(null);
+        pollWorker = null;
+        if (pollThread != null) { pollThread.quit(); pollThread = null; }
         unregisterReceiver(receiver);
-        UsbMusicClient.get(this).removeListener(usbClientListener);
         UsbMusicClient.get(this).setClientActive("corner", false, false);
         if (route != null) route.stopPassive(routeListener);
-        coverArt.close();
+        if (coverArt != null) coverArt.close();
         detach();
         for (WebView view : new WebView[] { keys, mediaBox }) {
             if (view == null) continue;

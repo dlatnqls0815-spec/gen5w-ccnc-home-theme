@@ -46,22 +46,22 @@ final class MediaKeys {
     private static long cancelUntil;
     private static boolean cancelling;
     private static Handler osdHandler;
-    private static boolean splitInitTried;
-    private static Object splitManager;
-    private static Method isOsdShowingMethod;
-    private static boolean radioSplitInitTried;
-    private static Object splitRadioManager;
-    private static Method setRadioRightNotiMethod;
+    private static volatile boolean splitInitTried;
+    private static volatile Object splitManager;
+    private static volatile Method isOsdShowingMethod;
+    private static volatile boolean radioSplitInitTried;
+    private static volatile Object splitRadioManager;
+    private static volatile Method setRadioRightNotiMethod;
     // 2026-12-02(test104, 사용자 승인): 멜론·지니 순정 분할 OSD 즉시 차단용 SplitMusicStreamingManager
-    private static boolean streamSplitInitTried;
-    private static Object splitStreamManager;
-    private static Method setStreamOsdMethod;
+    private static volatile boolean streamSplitInitTried;
+    private static volatile Object splitStreamManager;
+    private static volatile Method setStreamOsdMethod;
     // 2026-12-05(test136, 사용자 승인): USB 음악 오른쪽 팝업(SplitScreenViewMedia) 즉시 차단용 SplitMediaManager.
     // 블루투스용 ACTION_SPLITSCREEN_CONTROL 방송은 USB 팝업이 받지 않는다(RightScreenHome 덤프). 순정 USB 앱이 쓰는
     // SplitMediaManager.setSplitOsd(false) 만 USB 팝업을 닫는다.
-    private static boolean usbSplitInitTried;
-    private static Object splitUsbManager;
-    private static Method setUsbOsdMethod;
+    private static volatile boolean usbSplitInitTried;
+    private static volatile Object splitUsbManager;
+    private static volatile Method setUsbOsdMethod;
     private static volatile boolean usbOsdWarned;
     private static volatile boolean quietWarned;
     private static volatile boolean streamCoverWarned;
@@ -69,7 +69,7 @@ final class MediaKeys {
     private static final int STREAM_COVER_TIMEOUT_MS = 1500;
     private static final int STREAM_COVER_MAX_BYTES = 2 * 1024 * 1024;
     private static final int PLAYLIST_TIMEOUT_MS = 2500;
-    private static final int PLAYLIST_MAX_BYTES = 196 * 1024;
+    private static final int PLAYLIST_MAX_BYTES = 320 * 1024;
     private static final String TAG = "K8HomeKeys";
 
     static final class StreamCoverReply {
@@ -330,6 +330,29 @@ final class MediaKeys {
     /** USB 오디오 파일 목록 도우미 폴백 조회(읽기 전용, 메인 스레드 밖에서 호출). */
     static PlaylistReply queryUsbPlaylistFromHelper() {
         return queryHelperPlaylist("usblist");
+    }
+
+    /** 멜론·지니 곡 고속 점프(TUNE 223/224 + moveIndex 폐루프 + TUNE_ENTER 243, 메인 스레드 밖에서 호출). */
+    static String jumpStreamingTrack(Context context, String source, int targetIdx, int curIdx, int listSize) {
+        if ((!"melon".equals(source) && !"genie".equals(source)) || targetIdx < 0) return "bad";
+        Context app = context.getApplicationContext();
+        cancelStockPopup(app, source);
+        String cmd = "streamjump " + source + " " + targetIdx + " " + curIdx + " " + Math.max(0, listSize);
+        String reply = askHelper(cmd, 11000, true);
+        if (reply != null && reply.startsWith("ok")) {
+            cancelStockPopup(app, source);
+            StockRadio.requestMediaRefresh(app);
+            return "ok";
+        }
+        if (reply == null || reply.isEmpty() || "bad".equals(reply) || "denied".equals(reply)) {
+            return "unsupported";
+        }
+        return reply;
+    }
+
+    /** 진행 중인 멜론·지니 TUNE 점프를 취소한다(메인 스레드 밖에서 호출). */
+    static void cancelStreamingJump() {
+        askHelper("streamjump cancel", 800, true);
     }
 
     /** USB 오디오 파일의 내장 ID3 앨범아트를 system-uid 도우미에서 읽기 전용으로 추출한다(메인 스레드 밖에서 호출). */
@@ -772,6 +795,7 @@ final class MediaKeys {
                     sendStreamOsdCancel(app);
                 } else if (usb) {
                     cancelUsbOsdNow(app);
+                    sendUsbOsdCancel(app);
                 } else if (mgr != null && isOsdShowingMethod != null) {
                     try {
                         if (Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_MEDIA))) {

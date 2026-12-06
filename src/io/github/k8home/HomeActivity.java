@@ -218,6 +218,18 @@ public class HomeActivity extends Activity {
     private StockPhoneBook phoneBook;
     private StockLyrics lyrics;
     private StockPlaylist playlist;
+    private final java.util.concurrent.atomic.AtomicInteger streamJumpSeq =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.ExecutorService streamJumpExec =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile boolean streamJumpActive;
+    private LyricsPrefetch.Listener lyricsPrefetchListener;
+    private final UsbMusicClient.ThumbReadyListener thumbReadyListener = new UsbMusicClient.ThumbReadyListener() {
+        @Override public void onThumbsReady() {
+            if (!pageReady || !activityResumed || isFinishing() || isDestroyed()) return;
+            web.evaluateJavascript("window.K8Home && window.K8Home.thumbsReady && window.K8Home.thumbsReady()", null);
+        }
+    };
     private volatile String visibleLyricsKey = "";
     private final MediaWork mediaWork = new MediaWork();
     private StockClimate climate;
@@ -239,7 +251,7 @@ public class HomeActivity extends Activity {
             String action = intent.getAction();
             if (PopupGuardService.BT_POSITION.equals(action)) {
                 Object pos = intent.getExtras() == null ? null : intent.getExtras().get("POSITION");
-                if (pageReady && pos instanceof Number && ((Number) pos).longValue() >= 0 && "bt".equals(media.source)) {
+                if (pageReady && activityResumed && pos instanceof Number && ((Number) pos).longValue() >= 0 && "bt".equals(media.source)) {
                     web.evaluateJavascript("window.K8Home.mediaPosition(" + ((Number) pos).longValue() + ")", null);
                 }
                 return;
@@ -271,6 +283,10 @@ public class HomeActivity extends Activity {
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
+            // 들은 곡 기록 + Wi-Fi 면 그 곡 가사를 미리 저장(무선 AA 처럼 인터넷이 없을 때도 다시 보이게)
+            if (!media.title.isEmpty() && !media.placeholderTitle) {
+                LyricsPrefetch.get(HomeActivity.this).notePlayed(media.title, media.artist, media.duration, media.source);
+            }
             UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
             // 돌아온 직후(또는 첫 실행) 첫 실제 곡 동기화 1회만 가려진 시각/10분 전 표지까지 찾는다(BT·스트리밍 독립, 5초 만료 없음).
             long notBefore = 0;
@@ -309,7 +325,7 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (isFinishing() || isDestroyed() || bootMediaRetryStep < 0 || bootMediaRetryStep >= BOOT_MEDIA_RETRY_MS.length) return;
             boolean hasRealTrack = !media.title.isEmpty() && !media.placeholderTitle;
-            boolean needsCover = "bt".equals(media.source) || "usb".equals(media.source)
+            boolean needsCover = "bt".equals(media.source)
                 || StockMedia.isStreaming(media.source) || "carplay".equals(media.source) || "aa".equals(media.source);
             if (hasRealTrack && (!needsCover || !coverImage.isEmpty())) {
                 bootMediaRetryStep = -1;
@@ -321,7 +337,7 @@ public class HomeActivity extends Activity {
                     try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
                 }
             });
-            if ("usb".equals(media.source) && coverArt != null) {
+            if ("usb".equals(media.source) && !hasRealTrack && coverArt != null) {
                 UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, true);
                 coverArt.probeUsbNow();
             }
@@ -353,6 +369,18 @@ public class HomeActivity extends Activity {
         radio.preloadNatureList();
         phoneBook = new StockPhoneBook(this);
         lyrics = new StockLyrics(this);
+        lyricsPrefetchListener = new LyricsPrefetch.Listener() {
+            @Override public void onState(final String json) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isDestroyed() || !pageReady) return;
+                        web.evaluateJavascript("window.K8Home.lyricsPrefetchChanged && window.K8Home.lyricsPrefetchChanged("
+                            + javascriptString(json) + ")", null);
+                    }
+                });
+            }
+        };
+        LyricsPrefetch.get(this).setListener(lyricsPrefetchListener);
         playlist = new StockPlaylist(this);
         vehicle = new StockVehicle(this, new Runnable() {
             @Override public void run() { syncVehicle(); }
@@ -425,6 +453,7 @@ public class HomeActivity extends Activity {
             }
         });
         UsbMusicClient.get(this).addListener(usbClientListener);
+        UsbMusicClient.get(this).addThumbReadyListener(thumbReadyListener);
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -638,6 +667,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         activityResumed = false;
+        cancelInFlightStreamJump();
         UsbMusicClient.get(this).setClientActive("home", false, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
         uiHandler.removeCallbacks(requestStreamWidget);   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
@@ -839,7 +869,6 @@ public class HomeActivity extends Activity {
                     UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
                     if (coverArt != null) {
                         coverArt.update(media, 0);
-                        if ("usb".equals(media.source)) coverArt.probeUsbNow();
                     }
                     syncMedia();
                 }
@@ -895,6 +924,8 @@ public class HomeActivity extends Activity {
             if (!open(StockApps.REAR_CARE) && !openActivity(StockApps.REAR_CARE)) {
                 openActivity(StockApps.SOUND);
             }
+        } else if ("wifi".equals(feature)) {
+            openWifiSettings();
         }
     }
 
@@ -1481,8 +1512,9 @@ public class HomeActivity extends Activity {
     public final class HomeBridge {
         /** Home layout (cards, tile order, hidden tiles…) written at once, so an update right after a change keeps it. */
         @JavascriptInterface public boolean saveDisplay(String json) {
-            return json != null && json.length() < 200000
-                && getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).commit();
+            if (json == null || json.length() >= 200000) return false;
+            getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).apply();
+            return true;
         }
 
         @JavascriptInterface public String loadDisplay() {
@@ -1530,6 +1562,19 @@ public class HomeActivity extends Activity {
         }
 
         /** Lyrics for the playing track (StockLyrics); the answer arrives as K8Home.lyricsChanged(key, json). */
+        /** 가사 미리 받기: "start" | "stop" | "status". 상태는 K8Home.lyricsPrefetchChanged(json). */
+        @JavascriptInterface public void lyricsPrefetch(final String action) {
+            LyricsPrefetch pre = LyricsPrefetch.get(HomeActivity.this);
+            if ("start".equals(action)) {
+                if (!ThemePrefs.lyrics(HomeActivity.this)) { pre.pushState(); return; }
+                pre.start(vehicle == null ? 0 : vehicle.snapshot().optInt("userType", 0));
+            } else if ("stop".equals(action)) {
+                pre.stop();
+            } else {
+                pre.pushState();
+            }
+        }
+
         @JavascriptInterface public void lyricsHidden() {
             visibleLyricsKey = "";
         }
@@ -1600,6 +1645,10 @@ public class HomeActivity extends Activity {
                             runOnUiThread(new Runnable() {
                                 @Override public void run() {
                                     if (!pageReady || isFinishing() || isDestroyed()) return;
+                                    if (StockMedia.isStreaming(src) && src.equals(media.source)
+                                            && coverArt != null && coverImage.isEmpty()) {
+                                        coverArt.retryStreamCoverIfMissing(media);
+                                    }
                                     web.evaluateJavascript("window.K8Home && window.K8Home.playlistChanged && window.K8Home.playlistChanged("
                                         + javascriptString(src) + "," + javascriptString(json) + ")", null);
                                 }
@@ -1662,6 +1711,60 @@ public class HomeActivity extends Activity {
                     });
                 }
             });
+        }
+
+        /** 멜론·지니 재생 목록의 특정 곡(0-based)으로 TUNE 키 폐루프 고속 점프(15곡 이상 무제한). */
+        @JavascriptInterface public void selectStreamTrack(final String source, final int targetIdx,
+                final int curIdx, final int listSize) {
+            if ((!"melon".equals(source) && !"genie".equals(source)) || targetIdx < 0) return;
+            final int gen = streamJumpSeq.incrementAndGet();
+            streamJumpActive = true;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    final Runnable start = new Runnable() {
+                        @Override public void run() {
+                            if (gen != streamJumpSeq.get() || isFinishing() || isDestroyed()) return;
+                            try {
+                                streamJumpExec.execute(new Runnable() {
+                                    @Override public void run() {
+                                        if (gen != streamJumpSeq.get()) return;
+                                        final String status = MediaKeys.jumpStreamingTrack(
+                                            HomeActivity.this, source, targetIdx, curIdx, listSize);
+                                        if (gen == streamJumpSeq.get()) streamJumpActive = false;
+                                        if (gen != streamJumpSeq.get()) return;
+                                        runOnUiThread(new Runnable() {
+                                            @Override public void run() {
+                                                if (gen != streamJumpSeq.get() || !pageReady || isFinishing() || isDestroyed()) return;
+                                                if (status != null && status.startsWith("ok")) {
+                                                    uiHandler.removeCallbacks(requestStreamWidget);
+                                                    uiHandler.postDelayed(requestStreamWidget, 250);
+                                                    uiHandler.postDelayed(requestStreamWidget, 900);
+                                                }
+                                                web.evaluateJavascript(
+                                                    "window.K8Home && window.K8Home.streamJumpResult && window.K8Home.streamJumpResult("
+                                                        + javascriptString(source) + ","
+                                                        + javascriptString(status) + "," + targetIdx + ")", null);
+                                            }
+                                        });
+                                    }
+                                });
+                            } catch (RuntimeException ignored) { }
+                        }
+                    };
+                    if (source.equals(media.source)) {
+                        start.run();
+                    } else {
+                        changeMediaSourceInternal(source, false, false);
+                        uiHandler.postDelayed(start, 400);
+                    }
+                }
+            });
+        }
+
+        /** 진행 중인 멜론·지니 TUNE 점프를 취소한다. */
+        @JavascriptInterface public void cancelStreamJump() {
+            cancelInFlightStreamJump();
         }
 
         /** USB 음악 재생 목록의 특정 곡을 순정 원격 서비스(USBMUSIC_REMOTE_SERVICE)로 즉시 재생한다. */
@@ -1811,7 +1914,7 @@ public class HomeActivity extends Activity {
         @JavascriptInterface public void setHomeMapLightMode(final boolean wantLight, final boolean hintNaviNight) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    if (isFinishing()) return;
+                    if (isFinishing() || isDestroyed()) return;
                     if (stockMapPreview != null) {
                         stockMapPreview.setWantLight(wantLight, hintNaviNight);
                     } else if (mapMotion != null) {
@@ -2035,19 +2138,33 @@ public class HomeActivity extends Activity {
      */
     private final class SplitGestures implements View.OnTouchListener {
         private float startX, startY;
+        private boolean fired;
 
         @Override public boolean onTouch(View view, android.view.MotionEvent event) {
             int action = event.getActionMasked();
+            float density = getResources().getDisplayMetrics().density;
             if (action == android.view.MotionEvent.ACTION_DOWN) {
                 startX = event.getRawX();
                 startY = event.getRawY();
-            } else if (action == android.view.MotionEvent.ACTION_UP) {
+                fired = false;
+            } else if (action == android.view.MotionEvent.ACTION_MOVE && !fired) {
                 float dx = event.getRawX() - startX, dy = event.getRawY() - startY;
-                float slop = 60 * getResources().getDisplayMetrics().density;
-                String gesture = Math.abs(dx) < slop && Math.abs(dy) < slop ? "tap"
+                float swipeSlop = 32 * density;
+                if (Math.abs(dx) >= swipeSlop || Math.abs(dy) >= swipeSlop) {
+                    String gesture = Math.abs(dx) > Math.abs(dy)
+                        ? (dx > 0 ? "right" : "left") : (dy < 0 ? "up" : "down");
+                    fired = true;
+                    if (pageReady) web.evaluateJavascript("window.K8Home.splitGesture('" + gesture + "')", null);
+                }
+            } else if (action == android.view.MotionEvent.ACTION_UP && !fired) {
+                float dx = event.getRawX() - startX, dy = event.getRawY() - startY;
+                float tapSlop = 32 * density;
+                String gesture = Math.abs(dx) < tapSlop && Math.abs(dy) < tapSlop ? "tap"
                     : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy < 0 ? "up" : "down");
                 if ("tap".equals(gesture)) handleAction("navi");
                 else if (pageReady) web.evaluateJavascript("window.K8Home.splitGesture('" + gesture + "')", null);
+            } else if (action == android.view.MotionEvent.ACTION_CANCEL) {
+                fired = false;
             }
             return true;
         }
@@ -2278,6 +2395,10 @@ public class HomeActivity extends Activity {
             if (quickControl != null) quickControl.toggleVoiceMemo();
         } else if ("qc-rear-sleep".equals(action)) {
             if (quickControl != null) quickControl.toggleRearSleep();
+        } else if ("qc-wifi".equals(action)) {
+            if (quickControl != null) quickControl.toggleWifi();
+        } else if ("qc-wifi-settings".equals(action)) {
+            openWifiSettings();
         } else if ("save-log".equals(action)) {
             toast("진단 로그를 USB에 저장하는 중…");
             new Thread(new Runnable() {
@@ -2416,6 +2537,15 @@ public class HomeActivity extends Activity {
     private boolean openSettingsPanel(String action, String label) {
         if (!open(new Intent(action))) showSettingsFallback(label);
         return true;
+    }
+
+    /** 순정 5W Wi-Fi 설정(com.hkmc.wifisettings/.WifiClientSettings) 우선 진입, 미존재 시 안드로이드 Wi-Fi 설정 폴백. */
+    private void openWifiSettings() {
+        if (open(new Intent(StockApps.WIFI_PICK_ACTION).setComponent(StockApps.WIFI_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) return;
+        if (openActivity(StockApps.WIFI_SETTINGS)) return;
+        if (open(new Intent(StockApps.WIFI_PICK_ACTION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) return;
+        openSettingsPanel(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi");
     }
 
     private void showSettingsFallback(String label) {
@@ -2725,7 +2855,24 @@ public class HomeActivity extends Activity {
         }
     }
 
+    private void cancelInFlightStreamJump() {
+        boolean wasActive = streamJumpActive;
+        streamJumpSeq.incrementAndGet();
+        streamJumpActive = false;
+        if (!wasActive) return;
+        try {
+            streamJumpExec.execute(new Runnable() {
+                @Override public void run() { MediaKeys.cancelStreamingJump(); }
+            });
+        } catch (RuntimeException ignored) { }
+    }
+
     private void changeMediaSource(final String source, final boolean fallback) {
+        changeMediaSourceInternal(source, fallback, true);
+    }
+
+    private void changeMediaSourceInternal(final String source, final boolean fallback, boolean cancelJump) {
+        if (cancelJump) cancelInFlightStreamJump();
         uiHandler.removeCallbacks(usbProbeTask);
         if ("usb".equals(source)) {
             uiHandler.postDelayed(usbProbeTask, 450);
@@ -2765,6 +2912,7 @@ public class HomeActivity extends Activity {
     };
 
     private void sendMediaKey(int key) {
+        cancelInFlightStreamJump();
         transport.play(media.source, key);
         if (StockMedia.isStreaming(media.source)) {
             // 멜론·지니: 누른 상태를 바로 Java 쪽에도 반영(다음 시간 방송이 옛 상태로 되돌리지 않게)하고,
@@ -2889,8 +3037,12 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy() {
         if (relaunching) { super.onDestroy(); return; }
         pageReady = false;
+        cancelInFlightStreamJump();
+        streamJumpExec.shutdown();
         uiHandler.removeCallbacksAndMessages(null);
+        LyricsPrefetch.get(this).clearListener(lyricsPrefetchListener);
         UsbMusicClient.get(this).removeListener(usbClientListener);
+        UsbMusicClient.get(this).removeThumbReadyListener(thumbReadyListener);
         UsbMusicClient.get(this).setClientActive("home", false, false);
         synchronized (this) {
             if (controlsWorker != null) controlsWorker.removeCallbacksAndMessages(null);

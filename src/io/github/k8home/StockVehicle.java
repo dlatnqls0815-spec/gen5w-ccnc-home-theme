@@ -106,12 +106,14 @@ final class StockVehicle {
     private final Context app;
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final Object readLock = new Object();
     private final java.util.Map<String, Object> managers = new java.util.HashMap<String, Object>();
     private final java.util.Map<String, Method> methods = new java.util.HashMap<String, Method>();
     private final java.util.Set<String> missing = new java.util.HashSet<String>();
     private final java.util.Set<String> warned = new java.util.HashSet<String>();
     private HandlerThread thread;
-    private Handler worker;
+    private volatile Handler worker;
+    private volatile boolean active;
     private volatile JSONObject latest = new JSONObject();
     private final java.util.Map<String, Object> events = new java.util.concurrent.ConcurrentHashMap<String, Object>();
     private boolean listening;
@@ -154,13 +156,17 @@ final class StockVehicle {
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
+            if (!active) return;
             JSONObject next = new JSONObject();
-            for (String[] read : READS) {
-                Object value = read(read[0], read[1]);
-                if (value == null) continue;
-                try {
-                    next.put(read[2], value);
-                } catch (JSONException ignored) { }
+            synchronized (readLock) {
+                for (String[] read : READS) {
+                    if (!active) return;
+                    Object value = read(read[0], read[1]);
+                    if (value == null) continue;
+                    try {
+                        next.put(read[2], value);
+                    } catch (JSONException ignored) { }
+                }
             }
             for (java.util.Map.Entry<String, Object> event : events.entrySet()) {
                 try {
@@ -172,15 +178,20 @@ final class StockVehicle {
                 Log.i(TAG, "status " + next);
                 main.post(changed);
             }
-            if (worker != null) worker.postDelayed(this, POLL_MS);
+            Handler w = worker;
+            if (active && w != null) w.postDelayed(this, POLL_MS);
         }
     };
 
     void start() {
-        if (thread != null) return;
-        thread = new HandlerThread("K8StockVehicle");
-        thread.start();
-        worker = new Handler(thread.getLooper());
+        if (active) return;
+        active = true;
+        if (thread == null) {
+            thread = new HandlerThread("K8StockVehicle");
+            thread.start();
+            worker = new Handler(thread.getLooper());
+        }
+        worker.removeCallbacks(poll);
         worker.post(poll);
         android.content.IntentFilter filter = new android.content.IntentFilter(WPC_CHANGED);
         filter.addAction(DRIVE_MODE);
@@ -198,17 +209,16 @@ final class StockVehicle {
     }
 
     void stop() {
-        if (thread == null) return;
+        if (!active) return;
+        active = false;
         if (listening) {
             try {
                 app.unregisterReceiver(receiver);
             } catch (IllegalArgumentException ignored) { }
             listening = false;
         }
-        worker.removeCallbacksAndMessages(null);
-        worker = null;
-        thread.quit();
-        thread = null;
+        Handler w = worker;
+        if (w != null) w.removeCallbacks(poll);
     }
 
     JSONObject snapshot() {

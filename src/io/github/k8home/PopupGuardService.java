@@ -25,7 +25,7 @@ import java.lang.reflect.Proxy;
  */
 public final class PopupGuardService extends Service {
     private static final String TAG = "K8HomePopup";
-    private StockMedia media = StockMedia.EMPTY;
+    private volatile StockMedia media = StockMedia.EMPTY;
     static volatile boolean callActive;
     /** 블루투스 서비스의 재생 위치 방송(1초마다). 곡이 바뀌면 위치 -1 이거나 길이가 바뀌거나 위치가 처음으로 돌아간다. */
     static final String BT_POSITION = "com.broadcom.bt.avrcp.profile.action.CURRENT_PLAY_POSITION";
@@ -122,6 +122,10 @@ public final class PopupGuardService extends Service {
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
             }
             media = next;
+            if (!media.title.isEmpty() && !media.placeholderTitle) {
+                LyricsPrefetch.get(PopupGuardService.this).notePlayed(
+                    media.title, media.artist, media.duration, media.source);
+            }
         }
     };
 
@@ -219,7 +223,27 @@ public final class PopupGuardService extends Service {
         registerSplitOsdListener();
         customKeyGuard = new CustomKeyGuard(this);
         customKeyGuard.start();
+        // USB 가사(tools/lyrics_usb.cjs): 꽂힐 때 + 1분마다(차가 마운트 방송을 안 줄 때 대비)
+        IntentFilter mount = new IntentFilter(android.content.Intent.ACTION_MEDIA_MOUNTED);
+        mount.addDataScheme("file");
+        registerReceiver(usbMountReceiver, mount);
+        usbLyricsHandler.postDelayed(usbLyricsTick, 15000);
     }
+
+    private final android.os.Handler usbLyricsHandler = new android.os.Handler();
+    private final Runnable usbLyricsTick = new Runnable() {
+        @Override public void run() {
+            LyricsUsbImport.check(PopupGuardService.this);
+            usbLyricsHandler.postDelayed(this, 60000);
+        }
+    };
+    private final BroadcastReceiver usbMountReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            usbLyricsHandler.postDelayed(new Runnable() {
+                @Override public void run() { LyricsUsbImport.check(PopupGuardService.this); }
+            }, 3000);
+        }
+    };
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         return START_STICKY;
@@ -231,6 +255,8 @@ public final class PopupGuardService extends Service {
             customKeyGuard = null;
         }
         unregisterSplitOsdListener();
+        usbLyricsHandler.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(usbMountReceiver); } catch (RuntimeException ignored) { }
         unregisterReceiver(receiver);
         super.onDestroy();
     }

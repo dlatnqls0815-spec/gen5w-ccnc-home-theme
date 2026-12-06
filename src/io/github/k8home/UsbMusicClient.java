@@ -17,13 +17,21 @@ import android.util.LruCache;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 공용 순정 HKMC_USBMusic(USBMUSIC_REMOTE_SERVICE) 클라이언트 & 썸네일 서빙 캐시.
@@ -40,6 +48,10 @@ final class UsbMusicClient {
     interface StateListener {
         void onUsbTiming(long positionMs, long durationMs);
         void onUsbTrackOrder(int indexOneBased, int totalCount, String listType, String listKey, String listName);
+    }
+
+    interface ThumbReadyListener {
+        void onThumbsReady();
     }
 
     static final class ListItem {
@@ -88,7 +100,7 @@ final class UsbMusicClient {
     // HKMC_USBMusic.odex IMusicServiceListener 검증된 트랜잭션 코드
     static final int TX_TOGGLE_SHUFFLE = 22;   // ck()V
     static final int TX_TOGGLE_REPEAT = 23;    // cl()V
-    static final int TX_SEEK_TO = 26;          // ae(I)V (ms)
+    static final int TX_SEEK_TO = 97;          // ac(I)I (seekToPosition, ms -> actualMs)
     static final int TX_PLAY_BY_KEY = 46;      // a(String,String,String,Z)V
     static final int TX_IS_PLAYING = 78;       // isPlaying()Z
     static final int TX_HIDE_CURRENT = 83;     // cJ()Z (FileDeleteThread -> /Hidden_ 이동)
@@ -129,6 +141,19 @@ final class UsbMusicClient {
     private final Map<String, ThumbSpec> thumbSpecs = new HashMap<String, ThumbSpec>();
     private final Set<String> missingThumbs = new HashSet<String>();
     private final Set<String> inFlightThumbs = new HashSet<String>();
+    private final Map<String, Long> streamThumbFailAt = new HashMap<String, Long>();
+    private final ExecutorService streamThumbPool = Executors.newFixedThreadPool(3);
+    private final Object streamThumbDiskLock = new Object();
+    private final AtomicInteger streamDiskWrites = new AtomicInteger();
+    private static final int STREAM_THUMB_DISK_MAX = 250;
+    private static final int THUMB_META_MAX = 2000;
+    private static final long STREAM_FAIL_COOLDOWN_MS = 30000L;
+    private final CopyOnWriteArraySet<ThumbReadyListener> thumbListeners = new CopyOnWriteArraySet<ThumbReadyListener>();
+    private final Runnable notifyThumbReadyTask = new Runnable() {
+        @Override public void run() {
+            for (ThumbReadyListener l : thumbListeners) l.onThumbsReady();
+        }
+    };
     private volatile int thumbGen = 1;
 
     private volatile int lastTrackIndex = -1;
@@ -306,12 +331,34 @@ final class UsbMusicClient {
         });
     }
 
+    void addThumbReadyListener(ThumbReadyListener l) {
+        if (l != null) thumbListeners.add(l);
+    }
+
+    void removeThumbReadyListener(ThumbReadyListener l) {
+        if (l != null) thumbListeners.remove(l);
+    }
+
+    private void scheduleThumbReadyNotify() {
+        if (thumbListeners.isEmpty()) return;
+        main.removeCallbacks(notifyThumbReadyTask);
+        main.postDelayed(notifyThumbReadyTask, 220L);
+    }
+
+    private void capThumbMetaLocked() {
+        if (thumbSpecs.size() > THUMB_META_MAX) thumbSpecs.clear();
+        if (missingThumbs.size() > THUMB_META_MAX) missingThumbs.clear();
+        if (streamThumbFailAt.size() > THUMB_META_MAX) streamThumbFailAt.clear();
+    }
+
     void resetThumbCache() {
         thumbGen++;
         thumbCache.evictAll();
         synchronized (thumbMetaLock) {
             missingThumbs.clear();
             thumbSpecs.clear();
+            inFlightThumbs.clear();
+            streamThumbFailAt.clear();
         }
     }
 
@@ -323,6 +370,7 @@ final class UsbMusicClient {
         else if (fullPath != null && !fullPath.isEmpty()) key = "p_" + (fullPath.hashCode() & 0x7fffffff);
         else return "";
         synchronized (thumbMetaLock) {
+            capThumbMetaLocked();
             if (!thumbSpecs.containsKey(key)) {
                 thumbSpecs.put(key, new ThumbSpec(albumId, audioId, fullPath));
             }
@@ -335,11 +383,40 @@ final class UsbMusicClient {
         if (id == null || id.isEmpty() || filePath == null || filePath.isEmpty()) return "";
         String key = "st_" + (id.hashCode() & 0x7fffffff);
         synchronized (thumbMetaLock) {
+            capThumbMetaLocked();
             if (!thumbSpecs.containsKey(key)) {
                 thumbSpecs.put(key, new ThumbSpec(-1, -1, filePath));
             }
         }
         return STREAM_ART_URL + key + ".jpg?v=" + thumbGen;
+    }
+
+    /** 멜론/지니 DB img_duration CDN URL을 WebView 자산 경로로 등록한다(KitKat TLS 1.2 + 디스크/메모리 캐시). */
+    String registerStreamThumbUrl(String remoteUrl) {
+        if (remoteUrl == null) return "";
+        String u = remoteUrl.trim();
+        if (!u.startsWith("https://") && !u.startsWith("http://")) return "";
+        String key = "su_" + shortUrlHash(u);
+        synchronized (thumbMetaLock) {
+            capThumbMetaLocked();
+            if (!thumbSpecs.containsKey(key)) {
+                thumbSpecs.put(key, new ThumbSpec(-1, -1, u));
+            }
+            missingThumbs.remove(key);
+            streamThumbFailAt.remove(key);
+        }
+        return STREAM_ART_URL + key + ".jpg?v=" + thumbGen;
+    }
+
+    private static String shortUrlHash(String url) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(url.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) sb.append(String.format(Locale.ROOT, "%02x", h[i] & 0xff));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(url.hashCode() & 0x7fffffff);
+        }
     }
 
     /**
@@ -384,6 +461,16 @@ final class UsbMusicClient {
         if (spec == null) return null;
 
         if (stream) {
+            if (spec.fullPath.startsWith("https://") || spec.fullPath.startsWith("http://")) {
+                byte[] disk = readStreamThumbDisk(raw);
+                if (disk != null) {
+                    thumbCache.put(raw, disk);
+                    return disk;
+                }
+                // Chrome 30 shouldInterceptRequest IO 스레드를 막지 않도록 비동기 다운로드 후 완료 통지한다.
+                enqueueStreamFetch(raw, spec.fullPath);
+                return null;
+            }
             byte[] scaled = readAndScaleFile(spec.fullPath);
             if (scaled != null) {
                 thumbCache.put(raw, scaled);
@@ -414,6 +501,44 @@ final class UsbMusicClient {
         return null;
     }
 
+    private void enqueueStreamFetch(final String key, final String url) {
+        if (!StreamingCoverArt.hasNetwork(appContext)) return;
+        final long now = android.os.SystemClock.elapsedRealtime();
+        synchronized (thumbMetaLock) {
+            if (inFlightThumbs.contains(key)) return;
+            Long failedAt = streamThumbFailAt.get(key);
+            if (failedAt != null && now - failedAt < STREAM_FAIL_COOLDOWN_MS) return;
+            inFlightThumbs.add(key);
+        }
+        streamThumbPool.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (thumbCache.get(key) != null) return;
+                    byte[] disk = readStreamThumbDisk(key);
+                    if (disk != null) {
+                        thumbCache.put(key, disk);
+                        scheduleThumbReadyNotify();
+                        return;
+                    }
+                    byte[] downloaded = StreamingCoverArt.fetchStreamImage(url);
+                    byte[] scaled = downloaded != null ? scaleToJpeg(downloaded) : null;
+                    if (scaled != null) {
+                        thumbCache.put(key, scaled);
+                        writeStreamThumbDisk(key, scaled);
+                        synchronized (thumbMetaLock) { streamThumbFailAt.remove(key); }
+                        scheduleThumbReadyNotify();
+                    } else {
+                        synchronized (thumbMetaLock) {
+                            streamThumbFailAt.put(key, android.os.SystemClock.elapsedRealtime());
+                        }
+                    }
+                } finally {
+                    synchronized (thumbMetaLock) { inFlightThumbs.remove(key); }
+                }
+            }
+        });
+    }
+
     private void enqueueSlowExtract(final String key, final ThumbSpec spec) {
         synchronized (thumbMetaLock) {
             if (inFlightThumbs.contains(key) || missingThumbs.contains(key)) return;
@@ -426,6 +551,7 @@ final class UsbMusicClient {
                     byte[] scaled = rawBytes != null ? scaleToJpeg(rawBytes) : null;
                     if (scaled != null) {
                         thumbCache.put(key, scaled);
+                        scheduleThumbReadyNotify();
                     } else {
                         synchronized (thumbMetaLock) { missingThumbs.add(key); }
                     }
@@ -434,6 +560,86 @@ final class UsbMusicClient {
                 }
             }
         });
+    }
+
+    private File streamThumbDir() {
+        return new File(appContext.getCacheDir(), "stream-thumb");
+    }
+
+    private byte[] readStreamThumbDisk(String key) {
+        synchronized (streamThumbDiskLock) {
+            File f = new File(streamThumbDir(), key + ".jpg");
+            if (!f.isFile() || f.length() < 32 || f.length() > 256 * 1024) return null;
+            FileInputStream in = null;
+            try {
+                byte[] buf = new byte[(int) f.length()];
+                in = new FileInputStream(f);
+                int off = 0;
+                while (off < buf.length) {
+                    int n = in.read(buf, off, buf.length - off);
+                    if (n <= 0) return null;
+                    off += n;
+                }
+                f.setLastModified(System.currentTimeMillis());
+                return buf;
+            } catch (Throwable ignored) {
+                return null;
+            } finally {
+                if (in != null) try { in.close(); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    private void writeStreamThumbDisk(String key, byte[] jpeg) {
+        if (jpeg == null || jpeg.length < 32 || jpeg.length > 256 * 1024) return;
+        boolean needPrune = false;
+        synchronized (streamThumbDiskLock) {
+            File dir = streamThumbDir();
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            File target = new File(dir, key + ".jpg");
+            File tmp = new File(dir, key + ".tmp");
+            FileOutputStream out = null;
+            try {
+                out = new FileOutputStream(tmp);
+                out.write(jpeg);
+                out.flush();
+                out.close();
+                out = null;
+                boolean existed = target.exists();
+                if (!tmp.renameTo(target)) {
+                    if (existed) target.delete();
+                    if (!tmp.renameTo(target)) {
+                        tmp.delete();
+                        return;
+                    }
+                }
+                if (!existed && streamDiskWrites.incrementAndGet() % 25 == 0) {
+                    needPrune = true;
+                }
+            } catch (Throwable ignored) {
+                tmp.delete();
+            } finally {
+                if (out != null) try { out.close(); } catch (Throwable ignored) { }
+            }
+        }
+        if (needPrune) {
+            thumbHandler.post(new Runnable() {
+                @Override public void run() { pruneStreamThumbDisk(); }
+            });
+        }
+    }
+
+    private void pruneStreamThumbDisk() {
+        File dir = streamThumbDir();
+        File[] files = dir.listFiles();
+        if (files == null || files.length <= STREAM_THUMB_DISK_MAX) return;
+        Arrays.sort(files, new Comparator<File>() {
+            @Override public int compare(File a, File b) {
+                long x = a.lastModified(), y = b.lastModified();
+                return x < y ? 1 : x > y ? -1 : 0;
+            }
+        });
+        for (int i = STREAM_THUMB_DISK_MAX; i < files.length; i++) files[i].delete();
     }
 
     private static byte[] readAndScaleFile(String path) {
@@ -503,6 +709,8 @@ final class UsbMusicClient {
         if (ms < 0) return;
         binderHandler.post(new Runnable() {
             @Override public void run() {
+                binderHandler.removeCallbacks(pollTask);
+                final int[] sought = new int[]{-1};
                 boolean ok = transactWithBinder(new BinderOp() {
                     @Override public boolean run(IBinder b) throws Exception {
                         Parcel d = Parcel.obtain();
@@ -512,19 +720,33 @@ final class UsbMusicClient {
                             d.writeInt(ms);
                             if (!b.transact(TX_SEEK_TO, d, r, 0)) return false;
                             r.readException();
-                            return true;
+                            int res = r.dataAvail() >= 4 ? r.readInt() : -1;
+                            sought[0] = res;
+                            return res >= 0;
                         } finally {
                             d.recycle();
                             r.recycle();
                         }
                     }
                 });
-                Log.i(TAG, "seekTo(" + ms + ") -> " + ok);
+                Log.i(TAG, "seekTo(" + ms + ") tx=" + TX_SEEK_TO + " -> " + ok + " (res=" + sought[0] + ")");
                 if (ok) {
-                    lastPosMs = ms;
-                    schedulePoll(250);
+                    final long outPos = sought[0];
+                    final long outDur = lastDurMs;
+                    lastPosMs = outPos;
+                    if (shouldStayBound()) schedulePoll(500);
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            for (StateListener l : listeners) {
+                                l.onUsbTiming(outPos, outDur);
+                            }
+                            if (onDone != null) onDone.run();
+                        }
+                    });
+                } else {
+                    if (shouldStayBound()) schedulePoll(250);
+                    if (onDone != null) main.post(onDone);
                 }
-                if (onDone != null) main.post(onDone);
             }
         });
     }

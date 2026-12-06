@@ -80,7 +80,8 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     };
     private static final int PROBE_W = 24;
     private static final int PROBE_H = 16;
-    private static final long PROBE_INTERVAL_MS = 2500L;
+    private static final long PROBE_INTERVAL_MS = 1000L;
+    private static final long PROBE_SAFETY_MS = 20000L;
     private static final int LUMA_DARK_BELOW = 110;
     private static final int LUMA_BRIGHT_ABOVE = 145;
 
@@ -91,12 +92,16 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     private boolean lighten;
     private boolean mapBright;
     private boolean lightNotified;
+    private boolean probePending;
     private long lastProbeAt;
     private Bitmap probeBitmap;
     private final int[] probePixels = new int[PROBE_W * PROBE_H];
     private final int[] probeLuma = new int[16 * 12];
     private final Runnable probeTask = new Runnable() {
-        @Override public void run() { probeBrightness(true); }
+        @Override public void run() {
+            probePending = false;
+            probeBrightness(true);
+        }
     };
 
     boolean isLighten() { return lighten; }
@@ -108,7 +113,9 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         wantLight = want;
         hintNaviNight = naviNightHint;
         if (!wantLight) {
+            probePending = false;
             removeCallbacks(probeTask);
+            detectedDark = -1;   // 야간 동안 지도 밝기가 바뀔 수 있어 다음 주간 전환 시 신선하게 재판별
             updateEffectiveLight(false, false);
             return;
         }
@@ -118,7 +125,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
             updateEffectiveLight(hintNaviNight, hintNaviNight);
         }
         if (active && frameReady && isAvailable()) {
-            if (changed || detectedDark < 0) scheduleProbe(detectedDark < 0 ? 120L : 250L);
+            if (changed || detectedDark < 0) scheduleProbe(detectedDark < 0 ? 150L : 250L);
         }
     }
 
@@ -130,6 +137,14 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     void scheduleProbe(long delayMs) {
         if (split || !wantLight) return;
         removeCallbacks(probeTask);
+        probePending = true;
+        postDelayed(probeTask, Math.max(0L, delayMs));
+    }
+
+    /** 40fps 프레임 콜백에서 이미 예약된 probeTask 를 취소·기아시키지 않고 비어 있을 때만 예약한다. */
+    private void scheduleProbeIfIdle(long delayMs) {
+        if (split || !wantLight || probePending) return;
+        probePending = true;
         postDelayed(probeTask, Math.max(0L, delayMs));
     }
 
@@ -158,10 +173,20 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         }
     }
 
+    private boolean isSlotVisiblyShown() {
+        if (getVisibility() != VISIBLE || getAlpha() <= 0f) return false;
+        android.view.ViewParent p = getParent();
+        if (p instanceof android.view.View) {
+            android.view.View pv = (android.view.View) p;
+            if (pv.getVisibility() != VISIBLE || pv.getAlpha() <= 0f) return false;
+        }
+        return true;
+    }
+
     private void probeBrightness(boolean forced) {
-        if (split || !wantLight || !active || !frameReady || !isAvailable()) return;
+        if (split || !wantLight || !active || !frameReady || !isAvailable() || !isSlotVisiblyShown()) return;
         long now = SystemClock.elapsedRealtime();
-        if (!forced && detectedDark >= 0 && now - lastProbeAt < PROBE_INTERVAL_MS) return;
+        if (!forced && detectedDark >= 0 && now - lastProbeAt < PROBE_SAFETY_MS) return;
         if (getWidth() <= 0 || getHeight() <= 0) return;
         try {
             if (probeBitmap == null || probeBitmap.isRecycled()) {
@@ -224,6 +249,8 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         }
         if (wantLight && detectedDark >= 0) {
             updateEffectiveLight(detectedDark == 1, true);
+        } else if (wantLight) {
+            scheduleProbeIfIdle(1500L);   // 중간 휘도 [110..145] 구간에서 매 프레임 재측정 방지
         }
     }
 
@@ -237,6 +264,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
                 Log.w(TAG, "Navigation preview service not authorized", failure);
             }
         } else {
+            probePending = false;
             removeCallbacks(probeTask);
             detachSurface();
             if (bound) getContext().unbindService(this);
@@ -321,6 +349,8 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     }
 
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+        probePending = false;
+        removeCallbacks(probeTask);
         detachSurface();
         if (surface != null) surface.release();
         surface = null;
@@ -331,11 +361,15 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         if (active && attached) {
             boolean wasReady = frameReady;
             setFrameReady(true);
-            if (!split && wantLight) {
-                if (!wasReady || detectedDark < 0) {
-                    scheduleProbe(150L);
-                } else if (SystemClock.elapsedRealtime() - lastProbeAt >= PROBE_INTERVAL_MS) {
-                    probeBrightness(false);
+            if (!split && wantLight && isSlotVisiblyShown()) {
+                long now = SystemClock.elapsedRealtime();
+                if (!wasReady) {
+                    scheduleProbeIfIdle(180L);
+                } else if (detectedDark < 0) {
+                    if (now - lastProbeAt >= PROBE_INTERVAL_MS) scheduleProbeIfIdle(200L);
+                } else if (now - lastProbeAt >= PROBE_SAFETY_MS) {
+                    // 판별 확정 뒤에는 20초 안전망만 지연 예약(프레임 콜백 내 동기 GPU readback 금지)
+                    scheduleProbeIfIdle(250L);
                 }
             }
         }

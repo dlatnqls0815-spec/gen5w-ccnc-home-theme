@@ -103,6 +103,7 @@ public final class ClimateSheetService extends Service {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return true; }
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web) return;
+                lastState = "";
                 ready = true;
                 push();
             }
@@ -132,7 +133,8 @@ public final class ClimateSheetService extends Service {
     }
 
     private volatile JSONObject climateState = new JSONObject();
-    private String lastState = "";
+    private volatile String lastState = "";
+    private boolean closing;
 
     private void push() {
         if (web == null || !ready) return;
@@ -148,7 +150,9 @@ public final class ClimateSheetService extends Service {
                 if (!state.has("climate")) state.put("climate", climateState);
             } catch (JSONException ignored) { }
             String text = state.toString();
-            if (!text.equals(lastState)) { lastState = text; Log.i(TAG, "state " + text); }   // 차에서 읽은 값 확인용
+            if (text.equals(lastState)) return;   // 변한 값이 없으면 700ms 마다 WebView JS 재평가를 생략한다
+            lastState = text;
+            Log.i(TAG, "state " + text);   // 차에서 읽은 값 확인용
             final String script = "window.K8Sheet && window.K8Sheet.state(" + JSONObject.quote(text) + ")";
             handler.post(new Runnable() {
                 @Override public void run() {
@@ -159,10 +163,15 @@ public final class ClimateSheetService extends Service {
     };
 
     private void close() {
+        if (closing) return;
+        closing = true;
         if (shown == this) shown = null;
         handler.removeCallbacks(poll);
         if (climate != null) climate.stop();
-        if (web != null && worker != null) worker.post(new Runnable() { @Override public void run() { cabin.listen(false); cabin.listenVr(false); } });
+        if (worker != null) {
+            worker.removeCallbacks(read);
+            worker.post(new Runnable() { @Override public void run() { cabin.listen(false); cabin.listenVr(false); } });
+        }
         if (web != null) {
             WebView view = web;
             web = null;
@@ -176,13 +185,17 @@ public final class ClimateSheetService extends Service {
 
     private void handle(final String action, final int value) {
         if ("close".equals(action)) { close(); return; }
-        worker.post(new Runnable() { @Override public void run() { send(action, value); } });
-        handler.postDelayed(new Runnable() { @Override public void run() { push(); } }, 250);
+        worker.post(new Runnable() {
+            @Override public void run() {
+                send(action, value);
+                handler.post(new Runnable() { @Override public void run() { push(); } });
+            }
+        });
+        handler.postDelayed(new Runnable() { @Override public void run() { push(); } }, 350);
     }
 
     /** 작업 스레드에서만 부른다. */
     private void send(String action, int value) {
-        // 뒷유리 열선은 K8 공조 번호를 아직 몰라 넣지 않았다(차에서 확인 뒤 추가).
         boolean heat = action.endsWith("-heat");
         if (action.startsWith("seat-")) {
             String which = action.substring(5, action.lastIndexOf('-'));
@@ -194,7 +207,9 @@ public final class ClimateSheetService extends Service {
         } else if ("ac".equals(action)) {
             cabin.climate(StockCabin.C_AC, value == 1 ? 0 : 1);
         } else if ("defog".equals(action)) {
-            cabin.climate(StockCabin.C_FRONT_DEFOG, value == 1 ? 0 : 1);
+            cabin.frontDefog(value != 1);   // value = 지금 상태(1 켜짐) → 반대로
+        } else if ("rdefog".equals(action)) {
+            cabin.rearDefog();
         } else if ("intake".equals(action)) {
             cabin.climate(StockCabin.C_INTAKE, value == 1 ? 0 : 1);
         } else if ("sync".equals(action)) {
@@ -224,7 +239,8 @@ public final class ClimateSheetService extends Service {
 
     @Override public void onDestroy() {
         close();
-        workerThread.quit();
+        // quit() 은 대기 중인 cabin.listen(false)/listenVr(false) 를 버려 Binder 리스너 3종이 누수된다 → quitSafely() 사용
+        workerThread.quitSafely();
         super.onDestroy();
     }
 

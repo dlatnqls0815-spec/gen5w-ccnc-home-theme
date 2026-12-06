@@ -1,5 +1,102 @@
 # K8 Gen5W 홈
 
+## 배포: 0.5.0-test163 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-07)
+- test158~163 반영: 공조 시트 REAR 열선 추가·FRONT 전환 표시 수정(test158·163), 멜론·지니·가사 미리 받기·전체 랙 최적화(test159~161), 좌우·위아래 슬라이드 즉시 반응 및 USB 음악 구간 이동(시크) 수정(test162), 퀵 컨트롤 Wi-Fi 켜기/끄기 및 꾹 눌러 순정 Wi-Fi 설정 진입(test163).
+- `README.md`·`downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip`(sha256 `28748ae9…335fe9f`) 갱신, `main` 병합·푸시, Release `v0.5.0-test163` Latest.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test163.zip`(sha256 `7d6da2dd…d2deadd`, USB 묶음 안 `packages/` 의 그 파일).
+
+## 0.5.0-test163: 퀵 컨트롤 Wi-Fi 켜기/끄기·설정 진입 + 공조 시트 FRONT 전환 표시 수정 (2026-12-07, 미설치)
+- **퀵 컨트롤 Wi-Fi 타일 추가 (`#qc-grid` 3열 하단 여백)**:
+  - `assets/index.html`: 3열 `후석 취침 모드(rearSleep)` 아래 빈 칸(가중치 1)에 `Wi-Fi`(`data-qc="wifi"`, `.qc-tile.slim`) 추가 → 3열 모두 4/4/4 대칭(빈 spacer 0개). 기존 저장된 `qcOrder` 도 `qcDefaults` 병합 로직으로 자동 추가, 편집기(`#qc-settings-btn`)에서도 표시/숨김·순서 변경 가능.
+  - **짧게 탭**: `WifiManager.setWifiEnabled(!cur)` 로 Wi-Fi 켜기/끄기 토글(`StockQuickControl.toggleWifi()`, `WIFI_STATE_CHANGED_ACTION`·`NETWORK_STATE_CHANGED_ACTION` 수신, 전환 중 `is-busy` 표시, 2.5초 안전 재조회). `AndroidManifest.xml` 에 `ACCESS_WIFI_STATE`·`CHANGE_WIFI_STATE` 추가.
+  - **길게 누르기(500ms)**: 카드 재배치 대신 퀵 컨트롤 서랍을 닫고 `HomeActivity.openWifiSettings()` 호출 → 실차 로그 확인된 순정 5W Wi-Fi 설정(`android.net.wifi.PICK_WIFI_NETWORK` / `com.hkmc.wifisettings/.WifiClientSettings`) 우선 진입, 미존재 시 `Settings.ACTION_WIFI_SETTINGS` 폴백. `wifiLongPressed`/`wifiLongBlockUntil` 로 손 뗄 때 토글 오클릭 차단.
+- **공조 시트 FRONT 성에 제거 전환 표시 수정**:
+  - 원인: ① `StockCabin.isDefogMode()` 가 `5·7~10` 만 인정해 `DATCConstants$DatcModeDisp` 의 `6(AUTODEFLOG)`·`11~14(DEF_VENT_ARROW·DEF_FLOOR_ARROW·DEF_VENT_FLOOR_ARROW·DEF_ARROW)` 를 꺼짐으로 판정. ② `liveKnown == false` 이거나 `modeDrive <= 0` 일 때 `defog` 키 자체가 누락. ③ `IDATCListener` 수신 거래 번호(`onDatcStatus=3`, `onTemperatureInformation=1`)가 하드코딩되어 있었음. ④ 물리 공조 패널 VR 경로 등 `C_FRONT_DEFOG` 작동 시 `modeDrive` 가 바뀌지 않는 차종에서는 켜져도 `st.defog` 가 0으로 유지되어 테마 버튼 불이 안 켜지고 2회차 탭에도 "켜기"만 재전송됨.
+  - 수정: `StockCabin.isDefogMode(md)` → `md >= 5 && md <= 14` 로 확장, `IDATCListener$Stub` 거래 번호 동적 조회, `datcInfo(C_BLOWER_MODE)` 폴백 및 `resolveFrontDefog()` 의도 상태 추적(실시간 `modeDrive` 확인 시 실시간 우선, 공조 OFF·일반 풍향/AUTO 전환·물리 모드 변경·15분 경과 시 자동 해제, 1.5초 CAN 반영 유예), `ClimateSheetService.handle()` 전송 직후 즉시 `push()` + 350ms 재조회, `assets/climate_sheet.html` `.c.on` 시인성 배경(`#1b2a27`) 보강 및 `st.defog === 1` 시 `#mode` 풍향 아이콘도 앞유리(5)로 동기화.
+- **검증**: `c30_check` 0곳(7개 에셋), `legacy_clamp` 0곳(6개 HTML), `bar_guard` 36개 화면 기준값과 같음, Playwright 7개 시나리오(4/4/4 배치·구 `qcOrder` 마이그레이션·Chrome 30 `.legacy` 배치·편집기·단일 탭 토글·호스트 상태 동기화·500ms 꾹 눌러 Wi-Fi 설정 진입·공조 시트 FRONT 켜짐/꺼짐 표시 및 토글) 전체 통과(0에러).
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip` sha256 `28748ae9ac66956f5001be4c5e7e95d8b062c6087c9aa6abbf3394a38335fe9f` (`private/nemesis/k8-home-0.5.0-test163.apk`, versionCode 224).
+
+## 0.5.0-test162: 좌우·위아래 슬라이드 즉시 반응 및 부드러움 개선 + USB 음악 구역 건너뛰기(시크) 수정 (2026-12-06, 미설치)
+- **USB 음악 구역 건너뛰기(시크) 수정**:
+  - 원인(순정 `HKMC_USBMusic` smali `a/a/e.smali`·`service/v.smali`·`player/FilePlayerManager.smali`·`ui/a.1.smali` 확인): 기존 `UsbMusicClient.TX_SEEK_TO = 26`(`ae(I)V`)은 `MusicService.aa(I)V`(`resumePlay`)여서 재생 중엔 무동작이었고, 250ms 뒤 폴링(`tx=100`)이 원래 위치를 덮어써 시각적으로만 갔다가 되돌아왔다.
+  - 수정: `UsbMusicClient.TX_SEEK_TO = 97`(`0x61`, `ac(I)I` — `FilePlayerManager.ac(I)I` = `seekToPosition(ms) -> actualMs`)으로 교정. 시크 전 대기 폴링 취소·반환값 확인 즉시 `onUsbTiming` 전파 후 500ms 뒤 폴링 재개. `index.html` `#cc-sheet`·`media_sheet.html` `#seek` 에 드래그/시크 직후 750ms 구위치 덮어쓰기 가드(확인 값·곡 변경 시 즉시 해제)·`H:MM:SS` 및 `mediaDur` 사용·`stopPropagation()` 적용.
+- **좌우 슬라이드 즉시 반응·부드러움 개선**:
+  - `index.html` 홈·대기·전체메뉴 슬라이드: `createSlide()` 첫 `touchmove` 프레임의 강제 동기 리플로우 4곳 제거(`deck/shell.clientWidth` 를 `preview.hidden = false` 앞으로 이동, `void preview.offsetWidth` 제거, `drawMediaCardCanvas` 빠른 캐시 키, `appsContainerSig`+`xmasTileImgGen` 으로 `appsCanvasesNeedPaint` 12개 캔버스 크기 읽기 스킵), 가로 시작 임계 10~24px→7px(300ms 이내, 500ms 꾹 누르기 재배치 유지), `samples` 전체 구간 수집 및 `touchend` 최종 좌표 반영 + 0~1회 `touchmove` 빠른 플릭 폴백(빠른 튕김 누락 차단), `settleSlide` 180~300ms→130~220ms(속도 비례 + 1.2px 미만 조기 마무리, Chrome 30 안전 `rAF` 유지), `updateAllStatuses()` 숨은 요소·불변 DOM·`driverEl.scrollWidth` 강제 레이아웃 생략.
+  - `index.html` 미디어 허브(`bindCcncMediaHub`): 7px 즉시 반응·90ms 롤링 속도·`touchend` 빠른 플릭 폴백·커밋 임계 240→160px·전환 0.18s.
+  - `navbar.html` / `index.html` 하단바 미디어 좌우 곡 넘김: 44px 도달 시 `touchmove` 에서 즉시 반응(+ `touchend` 폴백).
+- **위아래 슬라이드 즉시 반응·부드러움 개선**:
+  - `index.html` 퀵 컨트롤 서랍 열기/닫기·하단바 위로 쓸어 공조 시트·분할 위젯 위아래/오른쪽 닫기: 모두 `touchend` 대기 제거 → `moveGesture` 임계 도달 즉시 발동(`swipeFired` 로 중복·클릭 차단, 슬라이더 `inQcCtrl`·편집기 `qcDraft` 보호, 열린 서랍 빈 영역 `noScroll` 보강, 상단 캐치 10%/최소 48px, 서랍 닫기/열기 0.15s).
+  - `climate_sheet.html`·`media_sheet.html`: 초기 열림 대기 2×rAF+60ms→1×rAF+16ms, 전환 0.34s→0.21s(닫기 220ms), 아래로 끌어 닫기 6px 시작 + 속도 인식 플릭(`dy > 90 || (dy > 28 && vy > 0.35)`), 드래그 뒤 오클릭 차단.
+  - `index.html` `#cc-sheet`: Chrome 30 2D `translateY`(매 프레임 CPU 재그리기)→GPU `translate3d`+0.20s 및 아래로 끌어 닫기(속도 인식) 추가.
+  - `split_panel.html`·`HomeActivity.SplitGestures`: `SplitGestures` `ACTION_MOVE` 즉시 반응(60dp→32dp), `split_panel.html` 위아래·오른쪽 플릭 속도 인식 + 0.17s 전환.
+- **검증**: `c30_check` 0곳(7개 에셋), `legacy_clamp` 0곳(6개 HTML), `bar_guard` 36개 화면 기준값과 같음, Playwright 제스처·시크 14개 시나리오 전체 통과(0에러), Android 4.4 KitKat(`emulator-5580`) `test162`(223) 실기 설치·좌우/위아래 스와이프·공조 시트 열기/닫기(`Displayed +342ms`, 콘솔 오류·크래시 0건 — 에뮬레이터 테스트로 Chrome 30 strict 모드 블록 함수 선언도 사전 차단).
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test162-USB.zip` sha256 `e769a7df95d12eb2e70a1f593b5ad8436c73f899c459e5de56a6bf460d336017` (`private/nemesis/k8-home-0.5.0-test162.apk`, versionCode 223).
+
+## 0.5.0-test161: 가사 USB — PC 에서 내 재생목록 가사를 받아 USB 로 차에 넣기 (2026-12-06, 미설치, Claude)
+- **Windows 1.1.2 멜론 수집 수정 (2026-12-07)**: 실제 공개 마이뮤직에서 `goPlaylistDetail('0','Y','N','번호')`와 클래스 없는 좋아요 곡 재생 링크를 확인했다. `goMyPlaylistDetail(번호)`도 처리하고 재생목록 목록의 다음 쪽과 상세 AJAX 곡 표를 기다린다. 곡 가수는 아티스트 링크로 골라 앨범명을 빼고, 로그인은 전용 Edge에서 마이뮤직 페이지가 열리는지 확인한다. 로그인·목록·상세·쪽 넘김 실패 단계는 화면에 표시한다. 공개 플레이리스트·좋아요 화면과 모의 계정으로 확인했고, 사용자의 멜론 계정은 확인 전이다.
+- **Windows 배포 ZIP 1.1.1**: `../../deliverables/검수전/가사USB만들기-1.1.1.zip` (SHA-256 `74500521ad27aef4e8e392cc4813960a6dde47ca56db1ccafe2010979b239e8c`). 유튜브 뮤직 보관함의 노래(`FEmusic_liked_videos`)를 읽는다. 자동 선택은 채널별 보관함·좋아요·재생목록의 중복 제외 곡 수로 고르고, 사용자가 지정한 채널을 우선한다. 다음 페이지의 일시 실패는 두 번 재시도하고, 끝내 실패하면 결과에 경고를 표시한다.
+  - 배포본으로 페이지 넘김 두 형식, 브랜드 채널 자동·수동 선택, 일시·지속 오류와 Edge 화면의 가상 USB 저장을 확인했다. 상대방 실계정에서의 수집은 확인 전이다.
+- **Windows 배포 ZIP 1.1.0**: 저장소 기준 `../../deliverables/검수전/가사USB만들기-1.1.0.zip` (36,434,951바이트, SHA-256 `a4c03b0dc0121fcfd8c0931d632a5dae02b1bdf9f261d5e3ab4a55fb2d5457ce`). `python tools/build_lyrics_usb_dist.py`로 빌드한다. 설치·제거 CMD, 사용법, x64 Node와 Playwright를 포함한다.
+  - 새 사용자 데이터 폴더에서 설치·재설치, 번들 런타임의 Edge 실행, 시험 가사로 USB 파일·색인·가져오기 표식 생성, 프로그램만 제거와 데이터 포함 제거를 확인했다.
+- 요청: 유튜브 뮤직·멜론·지니에서 "내가 쓰는" 재생목록 가사를 미리 긁어 USB 로 옮기기. 로그인 필요(비공개 목록), 한 번 누르면 끝나게.
+- PC: `tools/lyrics_usb.cmd`(더블클릭) → `tools/lyrics_usb.cjs`.
+  - 처음엔 **자동화 없는 평범한 Edge 창**(전용 프로필 `%LOCALAPPDATA%\k8-tools\lyrics-usb\profile`)으로 로그인 — 구글이 자동화 브라우저 로그인을 막기 때문. 다시 로그인: `lyrics_usb.cmd login`. 그 뒤 실행은 같은 프로필을 headless Edge(playwright)로 연다.
+  - 유튜브 뮤직: 쿠키 + SAPISIDHASH 로 InnerTube `browse`(보관함 `FEmusic_liked_playlists` + 좋아요 `VLLM`), 재생목록 칸(`musicPlaylistShelfRenderer`)만 읽어 "추천 곡" 칸은 뺌. 곡 길이 있음.
+  - 멜론: `keyCookie`(memberKey) → `mymusicplaylist_list.htm` 의 `plylstSeq` → `mymusicplaylistview_inform.htm` + 좋아요 `mymusiclikesong_list.htm`, 행은 `.rank01 a`/`.rank02 > a`(차트에서 확인). 지니: `myMusic/main` 에서 `/myMusic/` 링크를 따라가며 `a.title`/`a.artist`. **둘 다 로그인 계정으로는 아직 못 돌려 봄** — 읽은 페이지가 `%LOCALAPPDATA%\k8-tools\lyrics-usb\probe\<사이트>` 에 남으니 곡을 못 찾으면 그걸 보고 주소·선택자를 고칠 것. 쪽 넘김은 'pag' 칸의 숫자 링크 클릭.
+  - 가사: 앱과 같은 LRCLIB → NetEase, 더해서 표기 별칭(괄호 안·밖: `비비 (BIBI)`, `Bam Yang Gang (밤양갱)`), 길이 없을 때 "제목 가수"로 찾은 NetEase 첫 같은 제목. PC 캐시 `…\lyrics-usb\cache`("없음"은 7일 뒤 다시). 못 찾은 곡 `…\lyrics-usb\가사없는곡.txt`.
+  - USB: `K8Home/lyrics/<hex(Java hash "제목\n가수")>.json`(첫 가수·", "·" & " 키 3가지) + 제목 색인 `t<hex(hash "\u0001"+norm 제목)>.json`(`[{a:[가수 별칭], d:초, l:가사}]`) + `K8Home/lyrics-usb.json`(id). 이 도구가 쓴 옛 파일은 지움.
+- **화면 프로그램(같은 날 추가)**: 바탕화면·시작 메뉴 "가사 USB 만들기" → `wscript lyrics_usb_app.vbs`(콘솔 없음) → `lyrics_usb_app.cjs`(127.0.0.1 임의 포트 + 토큰, SSE) + `lyrics_usb_ui.html` 을 Edge `--app` 창(프로필 `…\lyrics-usb\ui-profile`)으로. 서비스 3개 선택·로그인 상태(유튜브 뮤직·멜론은 쿠키, 지니는 내 음악 페이지)·로그인 버튼(안내 창)·USB 자동 감지(드라이브 글자 2초마다)·직접 추가 곡·진행 막대·취소·결과(못 찾은 곡 메모장, USB 폴더 열기). 창 닫으면 끝(작업 중이면 끝난 뒤), 두 번 실행하면 떠 있는 것에 창만. 설정 `…\lyrics-usb\settings.json`.
+  - 설치: `powershell -ExecutionPolicy Bypass -File tools\lyrics_usb_install.ps1` → `%LOCALAPPDATA%\k8-tools\lyrics-usb\app` 로 복사 + 바로가기(설치함, 2026-12-06). **엔진·화면을 고치면 설치 스크립트를 다시 돌릴 것.**
+  - 엔진 `lyrics_usb.cjs` 는 `build()`/`loginStatus()`/`listDrives()`/`hooks`(log·progress·stage·cancelled·waitLoginDone) 로 나눔, 명령줄(`lyrics_usb.cmd`)도 그대로.
+  - 시험: `private/ui_test.cjs`(LYRICS_USB_NOWINDOW=1, LYRICS_USB_TEST_DRIVE=폴더) headless Edge 로 직접 입력 4곡 → "3곡 가사 저장", 페이지 오류 0. 화면 `private/ui-*.png`.
+- **실계정 확인(2026-12-06 밤, 사용자 로그인)**: 유튜브 뮤직은 **브랜드 계정 l5108**(`@l5108-y6h`) — 기본 계정은 보관함이 비어 0곡이었음. `account/accounts_list` → `pageIdToken.pageId` → `context.user.onBehalfOfUser`. API 의 `isSelected` 는 브라우저에서 고른 채널을 안 따라가서(기본 계정이 selected) 화면에서 채널을 고르게 함(설정 `ytmChannel`, 사용자 PC 에는 `@l5108-y6h` 로 넣어 둠). 최근 들은 곡(`FEmusic_history`)도 모음.
+  - 결과: 목록 12개 771곡 → 겹친 것 빼고 662곡 → **가사 514곡(78%)**, 첫 실행 12분·다시 실행 4분(캐시). 못 찾은 148곡은 대부분 모음 영상·연주곡·커버·해외 인디, 일부 가요(문득/노을, HERO/박효신 등)는 NetEase 에 곡은 있으나 **가사가 빈 값** — 무료 출처 한계. 멜론·지니 가사를 긁으면 늘지만 약관 문제로 안 함(사용자 결정 필요).
+  - 매칭 보강: 검색어에서 (feat./prod./with/from …) 괄호 뺌, NetEase "제목 가수" 첫 같은 제목은 길이 15초 차까지 허용(가수 표기 노을/Noel·박효신/朴孝信).
+  - 에뮬레이터 전체 흐름: 가짜 USB(tmpfs `/storage/usb0`)에 실제 결과 → 1차 7곡, 2차(새 id) 602개 추가로 가져옴, 인터넷 끈 채 실제 곡 16가지(정확한 키·한글/영문 가수·feat 유무·대소문자·같은 제목 다른 가수 거절·이전 USB 곡 유지) 모두 기대대로.
+  - 멜론·지니 수집은 아직 로그인 계정으로 미확인(사용자가 유튜브 뮤직만 씀).
+- 앱: 새 `LyricsUsbImport`(PopupGuardService: MEDIA_MOUNTED + 15초 뒤 + 1분마다, `/proc/mounts` 의 usb + `/storage/usbN`·`/mnt/media_rw/usbN`) → id 가 바뀌었을 때만 `StockLyrics.importFrom()`(가사 있는 곡은 그대로, 없음/새 곡만, 색인은 덮음) → 토스트 "USB 가사 N곡을 가져왔어요". `StockLyrics.aliasLookup()`: 정확한 키가 없거나 "없음"이면 제목 색인에서 가수 별칭 겹침 또는 길이 2초 안일 때만(같은 제목 다른 곡 방지). `norm()`/`variants()` 는 JS 와 같은 규칙(바꾸면 둘 다). 저장 상한 4000 → 20000, prune 정렬은 mtime 캐시.
+- 검증: Java·JS 해시·정규화 같은 값(`private/H.java`). 곡 목록 파일 6곡 → 5곡 가사(없는 제목 1곡만 실패). 에뮬레이터(SD 없음 → 2차 `/data/nemesis/logs/k8home.keys/lyrics` 로 들어감, 설계대로) tmpfs `/storage/usb0` 에서 가져오기 7곡, **네트워크 끈 채** `private/lyr_alias_test.cjs`: 정확한 키·영문 제목(밤양갱)·IU/아이유·APT. 변형·꼬리 뗀 제목 모두 나옴, `좋은 날/이승환`은 "없음"(오매칭 없음). 로그인 안 된 상태에서 세 수집기 모두 login=false 로 깔끔히 넘어감. `c30_check` 0, `bar_guard` 같음.
+- 묶음: `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-0.5.0-test161-USB.zip` sha256 `a0373297ab33bde6f8af7eb8e612ffc54f3f1dbaa770e7ee0d6735a03a61379b` (versionCode 222).
+- 남은 것: ① 사용자 PC 에서 실제 로그인 후 한 번 돌려 멜론·지니(필요하면 YTM) 수집 확인·수정. ② 차에서 **홈 앱이 `/storage/usb0` 를 읽을 수 있는지**(시동 껐다 켠 뒤, `logcat -s K8LyricsUsb`; "lyrics folder unreadable" 이면 도우미 KeyHelper 가 대신 읽게). ③ 차 Melon 앱이 보내는 제목·가수 표기가 웹과 같은지.
+
+## 0.5.0-test160: 전체 버그·랙(버벅임) 정밀 감사 및 일괄 최적화 — test159·가사 미리 받기 병합 위 (2026-12-06, 미설치)
+- 선행 병합(커밋 `4f2afca` + `2426bbe`): `test159`(멜론·지니 썸네일/시드 표지/streamjump) 커밋 뒤 `claude/lyrics-prefetch`(`56fc385`) 병합 완료.
+- **Phase 1 (오늘 작업분 버그·블로킹 수정)**:
+  - `UsbMusicClient`·`HomeActivity`·`StreamingCoverArt`·`KeyHelper`: `serveThumb()` Chrome 30 IO 스레드 동기 HTTPS 다운로드 제거(비동기 풀 + 30초 실패 쿨다운 + `K8Home.thumbsReady()` 갱신), `streamJumpExec` 직렬화 및 `onPause`/`onDestroy` 자동 취소, `handleStreamJumpResult` `'cancelled'` 처리 및 중복 native cancel 제거, `StreamingCoverArt.retrySeeded()` 이전 곡 표지 영구 오염 차단, `KeyHelper` `runStreamJump` 상태 초기화/320KB 초과 방지.
+  - `LyricsPrefetch`·`StockLyrics`·`HomeActivity`·`index.html`: `pendingLock`/`historyIoLock` 분리·4,000파일 스캔 메모리 캐싱·이력 워커 분리·정적 `CACHE_IO_LOCK` 및 `inFlightKeys` 중복 HTTP 차단·`clearListener` 누수 제거·`isMediaPlaceholderTitle` 적용·주간 `.lyr-pre-btn:not(.is-running)`.
+  - `StockMapPreview`·`BluetoothCoverArt`·`UsbCoverArt`·`StockCabin`·`ClimateSheetService`·`StockRoute`·`MediaKeys`·`climate_sheet.html`: 40Hz `probeTask` 기아 및 2.5초 주기 GPU readback(`getBitmap()`) 제거(이벤트 기반 + 20초 안전망), BT 표지 폴백 영구 저장 차단, USB 무표지 곡 재시도 폭주 제거, `ClimateSheetService` `quitSafely()` Binder 리스너 3종 누수 차단 및 동일 상태 JS 스킵, `StockCabin` 정적 옵션·IBinder 캐시·`AtomicInteger` 연타 무효화·`vrSend` 인스턴스 메서드화, `StockRoute` `nightLive` 캐시 보정, `climate_sheet.html` `lastIntake`·드래그 클릭 억제.
+- **Phase 2 (Java·KeyHelper 전체 랙/안정성 최적화)**:
+  - `CornerService` 400ms 메인 스레드 IPC → 전용 `HandlerThread` 이동 + 1Hz 무의미 `pushMedia()` 제거.
+  - `KeyHelper` `setSoTimeout(2000)`, `/data/system/packages.list` `(lastModified,length)` 캐시, `IModeManager`/`InputManager` 리플렉션·IBinder 캐시, `handleStreamCover`/`SAVE_LOG`/`startActivity` 워커 오프로딩.
+  - `StockClimate`/`StockHybrid` Binder IPC 백그라운드화, `HeadUnitInfo.property()` 불필요 `getprop` 포크 차단, `StockVehicle` 단일 `HandlerThread`+`runGen`, `NavBarService` USB 1Hz `position(ms)` 경량 푸시·`pushRoute` 중복 스킵·리플렉션 캐시, `ThemePrefs`/`HomeActivity.saveDisplay` `.apply()` 전환, `SettingsBackup` 부팅 중복 5MB `fsync` 스킵.
+- **Phase 3 (WebView Chrome 30 프론트엔드 전체 버그·랙 제거)**:
+  - `assets/index.html`: `{ passive: false }` 5곳 → `false`(+`changedTouches` 가드), `.shell.is-hidden`/`.split-widget.is-closed` 애니메이션 일시정지, `closeSheet()` 260ms 후 `#cc-sheet-canvas` 정리, 300ms/700ms/25s/10s 타이머 `document.hidden` 가드, `updateClock()` 분 캐싱, `updateSystemLabels()` 설정/화면구성 한정+불변 스킵, `renderSplitWidget()` 활성 위젯 한정+260ms 디바운스, `mediaChanged` 데드 코드 수정 및 `media` 빠른 경로, `redrawMediaCover()` `isCcncPage` 포함 + `createSlide('home')` 갱신, `updateCcncProgressOnly()` 가사 탭 빠른 반환 + `updateLyricsPanelOnly()` 캐시 동기화, `patchCcncChildren` `#hub-track` 부분 패치 + `showPage('mediahub')` 중복 제거, `setTileHidden` 캐시 무효화, `syncUnderBar()` 재진입 배치(1회 레이아웃), `drawAlbumArt` 캐시, `drawWallpaper` 1×1 스킵·glow bounding-box `fillRect`, 전역 capture `click` `saveDisplay` 제거(누락 3곳 명시 호출 보강), `tilePaintSig` 주/야간 톤, `blobUrlKey` 짧은 해시, `.focus()` null 가드.
+  - `assets/marquee.js`: `visibilitychange` 정지/재개, `is-sliding`·`visibility:hidden` 스킵, 3패스 배치(읽기→쓰기→측정) + `touched` 50ms 디바운스.
+  - `assets/navbar.html` / `split_panel.html` / `media_sheet.html` / `route_panel.html`: 소프트웨어 진행바 트랜지션 제거·`position(ms)` 추가·타이머 활성 조건 제한·`layoutRoute()` 읽기/쓰기 분리(6→1 레이아웃)·`dest`/`idle`/`device`/`lastCoverUri` 불변 스킵, `split_panel` 페이지 0 가사 보관·그림자 경량화, `media_sheet` 요소 캐시·`lastFxWidth` 캐시, `route_panel` `marquee.js` `</body>` 내부 이동.
+- **검증**: `c30_check` 0곳(7개 에셋 전체), `legacy_clamp` 0곳(6개 HTML 전체), `bar_guard` 36개 화면 기준값과 같음, Edge Playwright 6개 HTML 스모크 테스트 0에러, Android 4.4 KitKat(`emulator-5580`) `test160`(221) 실기 설치·구동(`Displayed +780ms`, `nav bar prewarm ready`, `ClimateSheetService` `quitSafely` 리스너 해제 로그 확인, 크래시·JS 오류 0건), `helper_exsl_emu.py --package` ExSL 전체 통과(`map → sub Search_Places → route-sel → map`, uid 1000·gid 1007, root 스레드 0, 테마 앱 `not-navi`·shell `denied`, `SAVE_LOG` 30KB→`UsbCopier` 핸드오프 확인; 에뮬레이터 `/mnt/media_rw` 0700 한계는 test151부터 동일).
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test160-USB.zip` sha256 `addfc0ba0380a207eeede45332429c91f365757022c25872d2216c32e9d7572c` (`private/nemesis/k8-home-0.5.0-test160.apk`, versionCode 221).
+- 차에서 볼 것: 주간 홈 스와이프 부드러움, 내비 주행 중 하단바 마키·진행 막대, 멜론/지니 썸네일 비동기 로딩 및 곡 연타/이탈 취소, 가사 미리 받기 즉시 반응 및 오프라인 재표시, 공조 시트 FRONT/REAR 및 반복 열기/닫기 안정성, 시동 후 진단 로그 USB 저장.
+
+## 가사 미리 받기 — 브랜치 `claude/lyrics-prefetch`(worktree `../k8-theme-lyrics`, 커밋 9f10e84), 아직 main 작업 줄에 안 합침 (2026-12-06 18:55, Claude)
+- 요청: 한 번 나온 가사는 데이터 없이도(무선 AA 중엔 차 Wi‑Fi 가 AP 라 인터넷 없음) 다시 나오게 + "추천형식"(내가 들을 곡만, 10만 곡 묶음 배포는 저작권·용량 문제로 안 함) + 테마마다 맞는 단추.
+- 같은 시각 Gemini("멜론 수정", test159)가 이 폴더에서 `HomeActivity`·`UsbMusicClient`·`StockPlaylist` 등을 고치는 중이라 **별도 worktree** 에서 9b5656c(test158) 기준으로 작업. 이 폴더의 `StockLyrics.java` 변경(18:25)은 브랜치에 같은 내용이 있음 — 합칠 때 하나만.
+- 내용: `StockLyrics` 저장 위치 `/sdcard/K8Home/lyrics`(업데이트에도 남음)·"없음" 7일 뒤 재시도·4000개 상한·`prefetchSync()`; 새 `LyricsPrefetch`(곡 바뀔 때 들은 곡 기록 `/sdcard/K8Home/lyrics-history.json` + Wi‑Fi 면 그 곡 저장, 단추 = 들은 곡→USB 전체→멜론·지니 목록, 1.2초 간격, 최대 3000곡); `K8Host.lyricsPrefetch(start|stop|status)` → `K8Home.lyricsPrefetchChanged`; 화면: 테마 설정 '가사 지원' 아래 줄 + 음악 화면 가사 탭 '가사 없음' 아래 큰 단추, 테마 5종 색(주간 톤 포함); 무선 AA·카플레이도 가사 찾음.
+- 검증: worktree 빌드·`c30_check` 0곳. 에뮬레이터는 Gemini 가 test159(220)를 깔아 둬서 덮지 않고 **두 번째 AVD `k8-ccnc-2`**(차 글꼴 넣음, 포트 5582)에서 테마 5종 캡처(`%TEMP%/k8lyc-shots/sheet-*.jpg`), 페이지 오류 없음. 실제 받기(네트워크)는 에뮬레이터에 Wi‑Fi 가 없어 차에서 확인 필요.
+- 합치기: Gemini 작업 커밋 뒤 `git merge claude/lyrics-prefetch`(겹칠 수 있는 곳: HomeActivity 의 미디어 수신부·브리지, index.html 가사 부분) → 빌드·설치.
+- 차에서 볼 것: Wi‑Fi(폰 핫스팟) 연결 → 단추 → 진행 숫자, `logcat -s K8LyricsPre K8Lyrics`, `/sdcard/K8Home/lyrics`; 그 뒤 무선 AA 로 같은 곡 → 가사 탭.
+## 0.5.0-test158: 공조 시트 앞유리(FRONT)·뒷유리(REAR) 성에 제거 — 뒷유리 버튼 추가, 아반떼 N 앞유리 (2026-12-06, test157 위)
+- 요청(사진: 차 버튼 FRONT·REAR): 하단 공조 시트에 뒷유리 버튼이 없고, 앞유리는 아반떼 N 에서 안 됨.
+- 순정 음성앱(HKMC_VoiceHandler, `private/oem/voicehandler/vh.dump.txt` — odex 라 이름이 섞여 있음) 분석: "성에 제거 켜줘"(VRM DEFROSTER_ON, `manager.ad.a` 분기 54) =
+  FeatureVehicle 뒷유리 `IVRService.set_RrDefogger_Cmd_AVN(1)`(끄기 0, tx 15, `feature.aa.execute`) + FeatureClimate 앞유리 `setVRClimateStatus(10, 1, -1)`(`feature.bH.execute`).
+  뒷유리 상태: `IBCMListener.onRemoteTeleHeatingStatusChanged(핸들, C_DefoggerRly)`(tx 20) **두 번째 값**, 있음: `IVRListener.onExist_C_RrDefoggerCmdAVN`(36).
+- **REAR**: `StockCabin.rearDefog()` = VR tx `set_RrDefogger_Cmd_AVN`(동적 조회, 폴백 15) 1/0, 상태 `rearDefogState`(BCM 20 두 번째 값, 핸들 열선처럼 1초 안에 알림 없으면 보낸 값),
+  창 닫힌 동안 못 들으니 10분 넘은 "켜짐"은 모름으로. 시트 `data-tog="rdefog"`(차 버튼과 같은 사각 유리+물결 화살표 + REAR), 차가 없다고(36=0) 할 때만 숨김, DATC 없는 차에서도 누를 수 있음.
+- **FRONT**: 보내는 값은 순정과 같았음 → 상태 판정 문제로 봄. `isDefogMode`: 풍향 5·7~10 만 켜짐(6 자동 성에 방지는 켜짐 아님 — 그 값이면 늘 "끄기"를 보냈을 것).
+  음성 경로 차(아반떼 N)는 `frontDefog()` 가 1.5초 뒤 풍향이 안 바뀌었으면 순정 풍향 명령 `setVRClimateStatus(6, 5(앞유리) / 이전 풍향, -1)` 으로 한 번 더. K8(front 경로)은 그대로.
+- 시험: Edge 로 시트 그림(`private/emu/climate-defog/`, 꺼짐·켜짐·뒷유리 없음), c30 0곳, bar_guard 36개 같음. 실차(특히 아반떼 N) 확인 전.
+- 차에서 볼 것: FRONT·REAR 누름 → 차 버튼 불·유리 열선. `logcat -s K8Cabin` 의 `front defog on (modeDrive N, vr=…)`·`front defog fallback`·`vr 15(1)`·`rear defogger -> 1`.
+  아반떼 N 에서 FRONT 가 여전히 안 되면 그 로그의 modeDrive 값이 원인 단서.
+
 ## 배포: 0.5.0-test157 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-06)
 - test154~157 반영: 홈 지도 화이트 테마 자동 인식·상단 날짜 보정(test154), 부팅 시 앨범아트 자동 재시도·미디어 성능 최적화(test155), 앱 타일 재배치 UI·아이콘 25종 중심 정렬(test156), 홈 지도 카드 집·회사 SVG 등록/미등록 레이어 분리 및 `fill-rule="evenodd"` 투명 창문 적용(test157).
 - `README.md`·`downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test157-USB.zip`(sha256 `5397efe4…225fbf6c`) 갱신, `main` 병합·푸시, Release `v0.5.0-test157` Latest.

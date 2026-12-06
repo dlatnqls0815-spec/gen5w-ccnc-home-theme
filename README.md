@@ -2,15 +2,21 @@
 
 현대·기아·제네시스 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
 
-## ⬇️ 내려받기 (0.5.0-test157, 2026-12-06)
+## ⬇️ 내려받기 (0.5.0-test163, 2026-12-07)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**Gen5W-ccNC-Home-NEMESIS-0.5.0-test157-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test157-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test157.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v0.5.0-test157/k8home-0.5.0-test157.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
+| [**k8home-0.5.0-test163.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v0.5.0-test163/k8home-0.5.0-test163.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
 
 **설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → 88_ccNC_Theme** 설치 → **My Packages → 88_ccNC_Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+
+**test163 (2026-12-07, test158~163 포함)**
+- **퀵 컨트롤 Wi-Fi 버튼 추가 (test163)**: 3열 남은 여백에 `Wi-Fi` 타일 배치(3열 4/4/4 대칭) — 한 번 누르면 Wi-Fi 켜기/끄기 전환, 길게(500ms) 누르면 순정 5W Wi-Fi 설정(`WifiClientSettings`) 진입
+- **공조 시트 FRONT 전환 표시 수정 & REAR 열선 추가 (test158·163)**: 앞유리(FRONT) 성에 제거 모드 판정(`DatcModeDisp` 5~14) 확장·실시간 리스너 동적 거래 조회·상태 추적 및 풍향 아이콘 동기화, 뒷유리(REAR) 열선 버튼 추가
+- **좌우·위아래 슬라이드 즉시 반응 및 부드러움 개선 + USB 음악 구간 이동 수정 (test162)**: 홈·앱·미디어 허브·퀵 컨트롤·공조/재생 시트·분할 화면 제스처 반응 속도 및 애니메이션 최적화, USB 음악 시크(`TX_SEEK_TO = 97`) 정상 동작 수정
+- **가사 미리 받기 & 멜론·지니·전체 랙 최적화 (test159~161)**: 들은 곡 가사 자동 캐시(업데이트 유지)·AA/CarPlay 팝업 가사, 멜론·지니 썸네일/시드 표지·곡 점프 보강, 전 화면 버그·랙 일괄 최적화
 
 **test157 (2026-12-06, test154~157 포함)**
 - **홈 지도 카드 집·회사 아이콘 수정**: 목적지 등록 후 우측 하단 `+` 자리가 비어 찌그러지던 문제 해결 — 등록/미등록 SVG 레이어 분리 및 회사 건물 3단 투명 창문(`fill-rule="evenodd"`) 적용(기본 + 4종 테마 주·야간·누름 상태 전체 반영)

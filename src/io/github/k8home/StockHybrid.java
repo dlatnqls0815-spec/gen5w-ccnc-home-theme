@@ -39,13 +39,14 @@ final class StockHybrid {
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SparseIntArray values = new SparseIntArray();
-    private Binding binding;
+    private volatile Binding binding;
+    private final java.util.concurrent.atomic.AtomicInteger sessionSeq = new java.util.concurrent.atomic.AtomicInteger();
     /** Cached arrays the service already holds (no request sent): HEVManager$DrivingHistoryIndex
      *  (0 motor, 1 generator, 2 climate, 3 electrical load), $CO2RdcIndex (0 trip distance, 1 CO2
      *  reduction), $MyDrivingModeIndex (0 eco score, 1 economy state, 2..4 high/normal/low fuel). */
     private volatile int[] history, co2, myDrive;
     private volatile int power = -1;
-    private String failure = "";
+    private volatile String failure = "";
 
     StockHybrid(Context context, Runnable changed) {
         this.app = context.getApplicationContext();
@@ -53,37 +54,56 @@ final class StockHybrid {
     }
 
     void start() {
-        if (binding != null) return;
-        try {
-            binding = new Binding(this);
-            failure = "";
-            refreshArrays();
-        } catch (Throwable error) {
-            binding = null;
-            failure = error.getClass().getSimpleName();
-            Log.w(TAG, "hybrid service unavailable", error);
-        }
-        changed.run();
+        final int seq = sessionSeq.incrementAndGet();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                if (seq != sessionSeq.get() || binding != null) return;
+                try {
+                    Binding b = new Binding(StockHybrid.this);
+                    if (seq != sessionSeq.get()) {
+                        try { b.close(); } catch (Throwable ignored) { }
+                        return;
+                    }
+                    binding = b;
+                    failure = "";
+                    refreshArrays();
+                } catch (Throwable error) {
+                    binding = null;
+                    failure = error.getClass().getSimpleName();
+                    Log.w(TAG, "hybrid service unavailable", error);
+                }
+                main.post(changed);
+            }
+        });
     }
 
     void stop() {
-        if (binding == null) return;
-        try {
-            binding.close();
-        } catch (Throwable error) {
-            Log.w(TAG, "hybrid listener removal failed", error);
-        }
-        binding = null;
+        sessionSeq.incrementAndGet();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                Binding b = binding;
+                binding = null;
+                if (b == null) return;
+                try {
+                    b.close();
+                } catch (Throwable error) {
+                    Log.w(TAG, "hybrid listener removal failed", error);
+                }
+            }
+        });
     }
 
     JSONObject snapshot() {
         JSONObject info = new JSONObject();
         try {
-            for (int i = 0; i < FLAGS.length; i++) {
-                int value = values.get(FLAGS[i], -1);
-                if (value >= 0) info.put(KEYS[i], value);
+            synchronized (values) {
+                for (int i = 0; i < FLAGS.length; i++) {
+                    int value = values.get(FLAGS[i], -1);
+                    if (value >= 0) info.put(KEYS[i], value);
+                }
             }
-            if (!failure.isEmpty()) info.put("failure", failure);
+            String err = failure;
+            if (!err.isEmpty()) info.put("failure", err);
             putArray(info, "history", history);
             putArray(info, "co2", co2);
             putArray(info, "myDrive", myDrive);
@@ -113,14 +133,24 @@ final class StockHybrid {
     }
 
     private void set(final int flag, final int value) {
-        main.post(new Runnable() {
-            @Override public void run() {
-                if (value < 0 || values.get(flag, -1) == value) return;
-                values.put(flag, value);
-                if (flag == 0x6) refreshArrays();
-                changed.run();
-            }
-        });
+        if (value < 0) return;
+        boolean diff;
+        synchronized (values) {
+            diff = values.get(flag, -1) != value;
+            if (diff) values.put(flag, value);
+        }
+        if (!diff) return;
+        if (flag == 0x6) {
+            // 4개 동기 Binder IPC(getDrivingHistory 등)를 UI 스레드가 아닌 백그라운드에서 실행한다.
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() {
+                    refreshArrays();
+                    main.post(changed);
+                }
+            });
+        } else {
+            main.post(changed);
+        }
     }
 
     private static boolean known(int flag) {
@@ -134,11 +164,13 @@ final class StockHybrid {
 
         Binding(StockHybrid owner) {
             manager = new HEVManager(owner.app);
-            for (int flag : FLAGS) {
-                try {
-                    int value = manager.getHEVStatus(flag);
-                    if (value >= 0) owner.values.put(flag, value);
-                } catch (RuntimeException ignored) { }
+            synchronized (owner.values) {
+                for (int flag : FLAGS) {
+                    try {
+                        int value = manager.getHEVStatus(flag);
+                        if (value >= 0) owner.values.put(flag, value);
+                    } catch (RuntimeException ignored) { }
+                }
             }
             receiver = new Receiver(owner);
             manager.addListener(receiver);

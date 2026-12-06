@@ -52,8 +52,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
 }
 .card.anim {
-  -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-transition: -webkit-transform 0.17s cubic-bezier(0.2, 0.9, 0.25, 1);
+  transition: transform 0.17s cubic-bezier(0.2, 0.9, 0.25, 1);
 }
 .pages {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%;
@@ -61,8 +61,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
 }
 .pages.anim {
-  -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-transition: -webkit-transform 0.17s cubic-bezier(0.2, 0.9, 0.25, 1);
+  transition: transform 0.17s cubic-bezier(0.2, 0.9, 0.25, 1);
 }
 .page {
   position: absolute; left: 0; width: 100%; height: 100%; overflow: hidden;
@@ -114,7 +114,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 .art {
   position: absolute; left: 50%; top: 64px; width: 270px; height: 270px; margin-left: -135px;
   border-radius: 14px; overflow: hidden; background: #26282c;
-  box-shadow: 0 14px 36px rgba(0,0,0,0.55);
+  box-shadow: 0 8px 16px rgba(0,0,0,0.45);
 }
 .art-default {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%;
@@ -490,7 +490,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     cardHeight = card.clientHeight || 608;
     applyPagesTransform(0, false);
     applyCardTransform(0, false);
-    if (lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
+    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
     if (layoutReady && revealRequested && !revealed) scheduleReveal();
   }
 
@@ -675,7 +675,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   }
 
   function syncLyricsHighlight(animate) {
-    if (lyricsState !== 'ok' || !lyricsLines.length) return;
+    if (currentPage !== 1 || lyricsState !== 'ok' || !lyricsLines.length) return;
     var idx = calcLyricsIndex();
     if (idx === lyricsShown) return;
     lyricsShown = idx;
@@ -729,6 +729,10 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     currentPage = clamped;
     applyPagesTransform(0, true);
     updateDots();
+    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) {
+      lyricsShown = -2;
+      syncLyricsHighlight(false);
+    }
     if (changed && emit !== false) send('split-page:' + currentPage);
   }
 
@@ -776,7 +780,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   function moveEdgeDrag(x, y) {
     if (!edgeDrag) return;
     var m = measureDrag(edgeDrag, x, y);
-    if (!edgeDrag.fired && m.sx > 40) {
+    if (!edgeDrag.fired && m.sx > 28) {
       edgeDrag.fired = true;
       send('split-close');
     }
@@ -788,7 +792,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     var d = edgeDrag;
     edgeDrag = null;
     var sx = hasPoint ? measureDrag(d, x, y).sx : 0;
-    if (!d.fired && (d.maxMove <= 16 || sx > 40)) {
+    if (!d.fired && (d.maxMove <= 16 || sx > 28)) {
       send('split-close');
     }
   }
@@ -867,19 +871,38 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     drag = null;
   }
 
+  function pushSplitSample(d, sx, sy, now) {
+    d.samples.push({ sx: sx, sy: sy, t: now });
+    while (d.samples.length > 2 && now - d.samples[0].t > 90) d.samples.shift();
+  }
+
+  function splitVelocity(d, now) {
+    var list = d.samples;
+    if (!list || list.length < 2) return { vx: 0, vy: 0 };
+    var last = list[list.length - 1];
+    if (now - last.t > 100) return { vx: 0, vy: 0 };
+    var first = list[0];
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (last.t - list[i].t >= 30) { first = list[i]; break; }
+    }
+    var dt = last.t - first.t;
+    return dt > 0 ? { vx: (last.sx - first.sx) / dt, vy: (last.sy - first.sy) / dt } : { vx: 0, vy: 0 };
+  }
+
   function startDrag(x, y, onButton, isMouse) {
     clearCardReset();
     applyCardTransform(0, false);
-    drag = { x: x, y: y, maxMove: 0, axis: '', onButton: onButton, mouse: !!isMouse };
+    drag = { x: x, y: y, maxMove: 0, axis: '', onButton: onButton, mouse: !!isMouse, samples: [{ sx: 0, sy: 0, t: Date.now() }] };
   }
 
   function moveDrag(x, y) {
     if (!drag) return;
     var m = measureDrag(drag, x, y);
+    pushSplitSample(drag, m.sx, m.sy, Date.now());
     var absX = Math.abs(m.sx);
     var absY = Math.abs(m.sy);
     if (!drag.axis) {
-      var slop = drag.onButton ? 14 : 8;
+      var slop = drag.onButton ? 10 : 6;
       if (absY > slop && absY > absX) {
         drag.axis = 'y';
       } else if (absX > slop && absX >= absY) {
@@ -901,12 +924,16 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     if (!drag) return;
     var d = drag;
     drag = null;
+    var now = Date.now();
     var m = measureDrag(d, x, y);
+    pushSplitSample(d, m.sx, m.sy, now);
+    var vel = splitVelocity(d, now);
     var absX = Math.abs(m.sx);
     var absY = Math.abs(m.sy);
-    if (d.maxMove > 14) ignoreClickUntil = Date.now() + 400;
-    if (d.axis === 'y' || (!d.axis && absY >= 40 && absY > absX)) {
-      if (absY >= 40 && absY > absX) {
+    if (d.maxMove > 12) ignoreClickUntil = now + 400;
+    if (d.axis === 'y' || (!d.axis && absY >= 24 && absY > absX)) {
+      var yCommit = absY >= 32 || (absY >= 18 && Math.abs(vel.vy) > 0.28);
+      if (yCommit && absY > absX) {
         if (m.sy < 0 && currentPage < PAGE_COUNT - 1) {
           goToPage(currentPage + 1, true);
           return;
@@ -919,8 +946,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       applyPagesTransform(0, true);
       return;
     }
-    if (d.axis === 'x' || (!d.axis && m.sx > 120 && m.sx >= absY * 2)) {
-      if (m.sx > 120 && m.sx >= absY * 2) {
+    if (d.axis === 'x' || (!d.axis && m.sx > 48 && m.sx >= absY * 1.6)) {
+      if ((m.sx > 95 || (m.sx > 48 && vel.vx > 0.35)) && m.sx >= absY * 1.6) {
         send('split-close');
         clearCardReset();
         cardResetTimer = setTimeout(function () {
@@ -1089,7 +1116,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     },
 
     lyrics: function (key, json) {
-      if (!lyricsEnabled || currentPage !== 1 || !key || key !== trackKey) return;
+      if (!lyricsEnabled || !key || key !== trackKey) return;
       if (!json && lyricsState === 'wait') return;   // 새 곡 직후 빈 값(아직 찾는 중)은 '가사 찾는 중'을 지우지 않는다(검수 2026-12-01)
       var data = null;
       if (json) {
@@ -1149,9 +1176,9 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   };
 
   setInterval(function () {
-    if (!playing) return;
+    if (document.hidden || !playing) return;
     if (dur > 0) renderProgress(false);
-    if (lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
+    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
   }, 250);
 
   srcIco.innerHTML = ICO_BT;

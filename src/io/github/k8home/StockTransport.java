@@ -104,7 +104,7 @@ final class StockTransport {
     private boolean pendingUsbUpdateMain;
 
     StockTransport(Context context) {
-        this.context = context;
+        this.context = context.getApplicationContext();
     }
 
     /** 자연의 소리 특정 트랙(0~9)을 하나씩 넘기지 않고 순정 원격 서비스로 즉시 재생한다. */

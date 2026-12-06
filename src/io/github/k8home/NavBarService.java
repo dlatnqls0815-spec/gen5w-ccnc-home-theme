@@ -238,7 +238,16 @@ public final class NavBarService extends Service {
         @Override public void routeChanged(boolean guidanceStarted) {
             if (sessionEnded) return;
             if (guidanceStarted && navigationInFront()) {
+                // test159: 집/사무실 바로가기(ACTION_ROUTE_SEARCH) 등 직행 길안내 시작 시 searchSuspended=false 여도
+                // 탐색 도중 남은 하위 화면 판정을 지우고 즉시 지도 상태를 재확인해 하단바를 붙인다.
+                viewFalseStreak = 0;
+                cachedMapView = null;
+                mapViewRevision++;
+                if (isNaviSubScreen(naviScreen)) naviScreen = -1;
+                exslSubScreen = false;
+                exslSubStreak = 0;
                 resumeOverlay();
+                triggerNaviStateCheck(150);
                 pollIn(260);   // 길안내 시작: 다음 폴링(최대 0.4초)을 기다리지 않는다
             }
             StockRoute.Snapshot data = route.snapshot();
@@ -620,12 +629,24 @@ public final class NavBarService extends Service {
     private final UsbMusicClient.StateListener usbClientListener = new UsbMusicClient.StateListener() {
         @Override public void onUsbTiming(long positionMs, long durationMs) {
             if (sessionEnded || !"usb".equals(media.source)) return;
+            long prevDur = media.duration;
             StockMedia next = media.withUsbTiming(positionMs, durationMs);
             if (next != media) {
                 splitPosition = next.position >= 0 ? next.position : currentSplitPosition();
                 splitPositionAt = SystemClock.elapsedRealtime();
                 media = next;
-                pushMedia();
+                if (next.duration != prevDur) {
+                    pushMedia();
+                } else if (next.position >= 0) {
+                    long ms = next.position;
+                    if (splitReady) evalSplit("position(" + ms + ")");
+                    if (sheet != null && sheetReady) {
+                        sheet.evaluateJavascript("window.K8Sheet && window.K8Sheet.position && window.K8Sheet.position(" + ms + ")", null);
+                    }
+                    if (pageReady && attached) {
+                        web.evaluateJavascript("window.K8NavBarView && window.K8NavBarView.position && window.K8NavBarView.position(" + ms + ")", null);
+                    }
+                }
             }
         }
 
@@ -874,12 +895,21 @@ public final class NavBarService extends Service {
         }
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<String, java.lang.reflect.Method> splitMethodCache =
+        new java.util.concurrent.ConcurrentHashMap<String, java.lang.reflect.Method>();
+
     /** Calls a stock SplitScreenManager method by reflection; null when the service or method is not there. */
     private Object split(String name, Class<?>[] types, Object... args) {
         Object manager = MediaKeys.splitScreenManager(this);
         if (manager == null) return null;
         try {
-            return manager.getClass().getMethod(name, types).invoke(manager, args);
+            String key = name + "#" + (types == null ? 0 : types.length);
+            java.lang.reflect.Method m = splitMethodCache.get(key);
+            if (m == null) {
+                m = manager.getClass().getMethod(name, types);
+                splitMethodCache.put(key, m);
+            }
+            return m.invoke(manager, args);
         } catch (Exception failure) {
             Log.w(TAG, "Split screen call failed: " + name, failure);
             return null;
@@ -1381,6 +1411,7 @@ public final class NavBarService extends Service {
 
             @Override public void onPageFinished(WebView loaded, String url) {
                 if (panel != loaded || !page.equals(url)) return;
+                lastRoutePanelScript = "";
                 pushRoute();
             }
         });
@@ -1780,7 +1811,8 @@ public final class NavBarService extends Service {
 
     private void refreshLyrics() {
         boolean supported = "bt".equals(media.source) || "usb".equals(media.source)
-            || "melon".equals(media.source) || "genie".equals(media.source);
+            || "melon".equals(media.source) || "genie".equals(media.source)
+            || "aa".equals(media.source) || "carplay".equals(media.source);
         if (!ThemePrefs.lyrics(this) || (!splitLyricsOpen && !sheetLyricsOpen)
                 || !supported || media.title.isEmpty() || media.placeholderTitle) {
             albumKey = "";
@@ -2314,6 +2346,7 @@ public final class NavBarService extends Service {
             if (!cachedSplit) setStockHandleHidden(true);
             showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
             triggerNaviStateCheck(80);   // 하위 화면(주변 검색 등) 복귀 시 순정 십자선이 살아 있으면 즉시 pick 버튼 복원
+            lastRouteScript = "";
             pushRoute();
             pushMedia();
             pushCover();
@@ -2366,6 +2399,8 @@ public final class NavBarService extends Service {
         handler.postDelayed(poll, delayMs);
     }
 
+    private String lastRouteScript = "", lastRoutePanelScript = "";
+
     private void pushRoute() {
         if (!pageReady || !attached) return;
         StockRoute.Snapshot data = route.snapshot();
@@ -2374,18 +2409,26 @@ public final class NavBarService extends Service {
         if (data.active && data.remaining.isEmpty() && data.arrival.isEmpty()) route.refresh();
         syncGuide(data.active);
         barNight = data.night;
-        web.evaluateJavascript("window.K8NavBarView.route(" + quote(data.distance) + ","
+        String barScript = "window.K8NavBarView.route(" + quote(data.distance) + ","
             + quote(data.remaining) + "," + quote(data.destination) + "," + data.active + ","
             + quote(data.arrival) + "," + quote(data.road) + ");"
             // 순정 내비 주야간에 맞춰 하단바 색(같은 호출에 붙여 보냄, 페이지는 바뀔 때만 다시 칠한다)
-            + "window.K8NavBarView.night&&window.K8NavBarView.night(" + (data.night == 1) + ")", null);
+            + "window.K8NavBarView.night&&window.K8NavBarView.night(" + (data.night == 1) + ")";
+        if (!barScript.equals(lastRouteScript)) {
+            lastRouteScript = barScript;
+            web.evaluateJavascript(barScript, null);
+        }
         if (ROUTE_PAGE.equals(panelPage)) {
             if (!data.active) {
                 dismissPanel();
             } else {
-                panel.evaluateJavascript("window.K8RoutePanel && window.K8RoutePanel.update("
+                String panelScript = "window.K8RoutePanel && window.K8RoutePanel.update("
                     + quote(data.destination) + "," + quote(data.distance) + "," + quote(data.remaining) + ","
-                    + quote(data.arrival) + ")", null);
+                    + quote(data.arrival) + ")";
+                if (!panelScript.equals(lastRoutePanelScript)) {
+                    lastRoutePanelScript = panelScript;
+                    panel.evaluateJavascript(panelScript, null);
+                }
             }
         }
     }
