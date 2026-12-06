@@ -182,7 +182,6 @@ public final class ClimateSheetService extends Service {
 
     /** 작업 스레드에서만 부른다. */
     private void send(String action, int value) {
-        // 뒷유리 열선은 K8 공조 번호를 아직 몰라 넣지 않았다(차에서 확인 뒤 추가).
         boolean heat = action.endsWith("-heat");
         if (action.startsWith("seat-")) {
             String which = action.substring(5, action.lastIndexOf('-'));
@@ -194,7 +193,9 @@ public final class ClimateSheetService extends Service {
         } else if ("ac".equals(action)) {
             cabin.climate(StockCabin.C_AC, value == 1 ? 0 : 1);
         } else if ("defog".equals(action)) {
-            cabin.climate(StockCabin.C_FRONT_DEFOG, value == 1 ? 0 : 1);
+            cabin.frontDefog(value != 1);   // value = 지금 상태(1 켜짐) → 반대로
+        } else if ("rdefog".equals(action)) {
+            cabin.rearDefog();
         } else if ("intake".equals(action)) {
             cabin.climate(StockCabin.C_INTAKE, value == 1 ? 0 : 1);
         } else if ("sync".equals(action)) {

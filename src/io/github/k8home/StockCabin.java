@@ -42,7 +42,8 @@ final class StockCabin {
         txBcmRrOpt = B_RR_OPT, txBcmRrState = B_RR_STATE,
         txBcmWheelOpt = B_WHEEL_OPT;
     private int txVrReg = 1, txVrUnreg = 2,
-        txVrWheel = V_WHEEL, txVrWheelReq = 23, txVrFlSeat = V_FL_SEAT, txVrFrSeat = V_FR_SEAT;
+        txVrWheel = V_WHEEL, txVrWheelReq = 23, txVrFlSeat = V_FL_SEAT, txVrFrSeat = V_FR_SEAT,
+        txVrRearDefog = V_REAR_DEFOG;
 
     StockCabin(Context context) {
         app = context.getApplicationContext();
@@ -95,10 +96,11 @@ final class StockCabin {
         txVrWheelReq = resolveTx(vStub, "All_StrgWhlHeated_Req", 23);
         txVrFlSeat = resolveTx(vStub, "set_FLSeatHeatVRcmd_Cmd_AVN", V_FL_SEAT);
         txVrFrSeat = resolveTx(vStub, "set_FRSeatHeatVRcmd_Cmd_AVN", V_FR_SEAT);
+        txVrRearDefog = resolveTx(vStub, "set_RrDefogger_Cmd_AVN", V_REAR_DEFOG);
 
         Log.i(TAG, "tx datc(sup=" + txSupportFront + ",set=" + txSetFrontCtrl + ",vrS=" + txSetVrStatus
             + ",vrF=" + txSetVrFloat + ",mtc=" + txIsFrontMtc + ") bcm(drv=" + txBcmDrvOpt + ",rl=" + txBcmRlOpt
-            + ") vr(fl=" + txVrFlSeat + ",wh=" + txVrWheel + ")");
+            + ") vr(fl=" + txVrFlSeat + ",wh=" + txVrWheel + ",rdef=" + txVrRearDefog + ")");
     }
 
     private Object usm() {
@@ -198,6 +200,8 @@ final class StockCabin {
             if (swOpt <= 0 && bcmInt(txBcmWheelOpt) == 1) { swOpt = 1; wheelViaVr = true; }   // K8: BCM 이 1(있음)
             out.put("swOpt", swOpt).put("swInf", getInt(u, "getSWRC_SteeringwheelHeatingSWInf")).put("wheelState", wheelState);
             out.put("swStep1", getInt(u, "getSWRC_SteeringwheelHeatIndStep1")).put("swStep2", getInt(u, "getSWRC_SteeringwheelHeatIndStep2"));
+            // 뒷유리 열선(test158): 상태는 BCM 알림 20 의 두 번째 값(C_DefoggerRly), 있음/없음은 음성 서비스 알림 36. 모르면 -1.
+            out.put("rearDefog", rearDefogState).put("rearDefogOpt", rearDefogExist);
             // 공조: K8 등 화면 공조 지원 차는 setFrontClimateControl(front),
             // 아반떼 N 등 물리 공조 패널 풀오토(DATC) 차는 순정 음성인식 경로(setVRClimateStatus/FloatVal, vr)로 자동 연동.
             int frontCtrl = datcCall(txSupportFront);
@@ -231,7 +235,7 @@ final class StockCabin {
                     // 풍향 modeDrive: 1 정면, 2 정면+발, 3 발, 4 발+앞유리, 5 앞유리, 6 자동 성에,
                     // 7~10 은 앞유리 성에가 섞인 값(K8 앞유리 버튼을 누르면 10, 2026-11-27 차)
                     int md = live.optInt("modeDrive", -1);
-                    if (md >= 1) { c.put("mode", md); out.put("defog", md >= 5 ? 1 : 0); }
+                    if (md >= 1) { c.put("mode", md); out.put("defog", isDefogMode(md) ? 1 : 0); }
                     int ar = live.optInt("airCleanInd", -1);
                     if (ar >= 0) out.put("airClean", ar == 2 ? 1 : 0);   // ArClnIND: 2 켜짐, 1 꺼짐(2026-11-27 차)
                     int in = live.optInt("intakeRaw", -1);
@@ -460,7 +464,8 @@ final class StockCabin {
 
     // 앞좌석 열선·통풍 보내기: 순정 음성 명령 경로(IVRService set_FLSeatHeatVRcmd_Cmd_AVN 30 / FR 31, 값 = 좌석 상태 2~8).
     static final String VR = "com.hkmc.vr", VR_DESCRIPTOR = "com.hkmc.vr.IVRService";
-    static final int V_FL_SEAT = 30, V_FR_SEAT = 31, V_WHEEL = 16;
+    static final int V_FL_SEAT = 30, V_FR_SEAT = 31, V_WHEEL = 16, V_REAR_DEFOG = 15;
+    static final int VR_EXIST_REAR_DEFOG = 36;   // IVRListener.onExist_C_RrDefoggerCmdAVN
 
     // 핸들 열선 상태: 음성 서비스 리스너(IVRListener)로 온다. All_StrgWhlHeated_Req(23) 로 물으면 답이 온다.
     private static final String VR_LISTENER = "com.hkmc.vr.IVRListener";
@@ -473,6 +478,7 @@ final class StockCabin {
                 data.enforceInterface(VR_LISTENER);
                 int v = data.dataAvail() >= 4 ? data.readInt() : Integer.MIN_VALUE;
                 Log.i(TAG, "vr event " + code + " = " + v);
+                if (code == VR_EXIST_REAR_DEFOG && (v == 0 || v == 1)) rearDefogExist = v;
                 // 37(onExist_C_StrgWhlHeatedCmdAVN)은 "지원함" 표시라 상태가 아니다(2026-11-27 차: 1 이 와서 끄기만 보냈다).
             } catch (Throwable failure) {
                 Log.w(TAG, "vr listener " + code + ": " + failure);
@@ -503,10 +509,72 @@ final class StockCabin {
     };
 
     /** BCM 20 의 첫 값이 핸들 열선: 1 켜짐, 0 꺼짐(2026-11-27 차: 켜기 → "1 0", 끄기 → "0 0"). 바뀔 때만 온다. */
-    private void wheelEvent(int state, int unused) {
+    private void wheelEvent(int state, int defogger) {
         if (state == 0 || state == 1) wheelState = state;
         wheelHeard = true;
+        // 두 번째 값은 뒷유리 열선 릴레이(C_DefoggerRly, 순정 음성앱 FeatureVehicle 로그 "Side_Back Heating Status"): 1 켜짐, 0 꺼짐.
+        if (defogger == 0 || defogger == 1) {
+            if (defogger != rearDefogState) Log.i(TAG, "rear defogger -> " + defogger);
+            rearDefogState = defogger;
+            rearDefogAt = android.os.SystemClock.elapsedRealtime();
+            rearDefogHeard = true;
+        }
     }
+
+    // 뒷유리 열선: 차가 켜져 있는 동안 기억(시트 창을 닫았다 열어도 유지). 바뀔 때만 알림이 온다.
+    private static volatile int rearDefogState = -1, rearDefogExist = -1;
+    private static volatile boolean rearDefogHeard;
+    private static volatile long rearDefogAt;
+
+    /** 뒷유리 열선 켜기/끄기: 순정 음성 명령 경로 IVRService.set_RrDefogger_Cmd_AVN(1 켜기, 0 끄기) — "성에 제거 켜줘" 와 같은 호출. */
+    boolean rearDefog() {
+        ensureTx();
+        final int want = rearDefogState == 1 ? 0 : 1;
+        rearDefogHeard = false;
+        boolean sent = vrSend(txVrRearDefog, want);
+        // 처음 상태를 모를 때 켜기를 보냈는데 1초 안에 알림이 없으면 이미 그 상태였던 것(핸들 열선과 같은 방식).
+        new android.os.Handler(android.os.Looper.myLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!rearDefogHeard) { rearDefogState = want; rearDefogAt = android.os.SystemClock.elapsedRealtime(); }
+            }
+        }, 1000);
+        return sent;
+    }
+
+    /** 풍향 값이 앞유리 성에 제거인지: 5 앞유리, 7~10 앞유리 성에 섞임(K8 버튼 = 10). 6(자동 성에 방지)은 사용자가 켠 것이 아니다. */
+    static boolean isDefogMode(int md) {
+        return md == 5 || (md >= 7 && md <= 10);
+    }
+
+    private int liveModeDrive() {
+        synchronized (live) { return live.optInt("modeDrive", -1); }
+    }
+
+    /**
+     * 앞유리 성에 제거(test158). 화면 공조 차(K8)는 그대로 setFrontClimateControl(10, 1/0).
+     * 음성 경로 차(아반떼 N 등)는 순정 음성앱과 같은 setVRClimateStatus(10, 1/0, -1) 를 보내고, 1.5초 뒤에도 풍향이 안 바뀌면
+     * 순정 풍향 명령(setVRClimateStatus(6, 5=앞유리 / 이전 풍향, -1))으로 한 번 더 보낸다(아반떼 N 에서 앞유리 버튼이 안 먹던 문제).
+     */
+    boolean frontDefog(final boolean on) {
+        ensureTx();
+        final int before = liveModeDrive();
+        if (!isDefogMode(before) && before >= 1 && before <= 4) lastNormalMode = before;
+        boolean sent = climate(C_FRONT_DEFOG, on ? 1 : 0);
+        Log.i(TAG, "front defog " + (on ? "on" : "off") + " (modeDrive " + before + ", vr=" + climateViaVr + ")");
+        if (!climateViaVr) return sent;
+        new android.os.Handler(android.os.Looper.myLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                int now = liveModeDrive();
+                if (on == isDefogMode(now)) return;
+                int mode = on ? 5 : (lastNormalMode >= 1 && lastNormalMode <= 4 ? lastNormalMode : 1);
+                boolean ok = datcTransact(txSetVrStatus, C_BLOWER_MODE, mode, -1) != Integer.MIN_VALUE;
+                Log.i(TAG, "front defog fallback: modeDrive " + now + " -> setVRClimateStatus(BLOWER_MODE," + mode + ",-1) " + (ok ? "SENT" : "FAILED"));
+            }
+        }, 1500);
+        return sent;
+    }
+
+    private volatile int lastNormalMode = -1;
 
     private static void register(String service, String descriptor, int code, android.os.IBinder listener) throws Exception {
         android.os.IBinder b = (android.os.IBinder) Class.forName("android.os.ServiceManager")
@@ -526,6 +594,8 @@ final class StockCabin {
 
     void listenVr(boolean on) {
         ensureTx();
+        // 창이 닫혀 있는 동안은 알림을 못 듣는다. 뒷유리 열선은 15분쯤 뒤 차가 스스로 끄므로 오래된 값은 버린다(모름 → 켜기부터).
+        if (on && rearDefogState == 1 && android.os.SystemClock.elapsedRealtime() - rearDefogAt > 10 * 60 * 1000L) rearDefogState = -1;
         try { register(BCM, BCM_DESCRIPTOR, on ? txBcmReg : txBcmUnreg, bcmListener); Log.i(TAG, (on ? "add" : "remove") + " bcm listener"); }
         catch (Throwable failure) { Log.w(TAG, "bcm listener failed: " + failure); }
         try {

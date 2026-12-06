@@ -1,5 +1,18 @@
 # K8 Gen5W 홈
 
+## 0.5.0-test158: 공조 시트 앞유리(FRONT)·뒷유리(REAR) 성에 제거 — 뒷유리 버튼 추가, 아반떼 N 앞유리 (2026-12-06, test157 위)
+- 요청(사진: 차 버튼 FRONT·REAR): 하단 공조 시트에 뒷유리 버튼이 없고, 앞유리는 아반떼 N 에서 안 됨.
+- 순정 음성앱(HKMC_VoiceHandler, `private/oem/voicehandler/vh.dump.txt` — odex 라 이름이 섞여 있음) 분석: "성에 제거 켜줘"(VRM DEFROSTER_ON, `manager.ad.a` 분기 54) =
+  FeatureVehicle 뒷유리 `IVRService.set_RrDefogger_Cmd_AVN(1)`(끄기 0, tx 15, `feature.aa.execute`) + FeatureClimate 앞유리 `setVRClimateStatus(10, 1, -1)`(`feature.bH.execute`).
+  뒷유리 상태: `IBCMListener.onRemoteTeleHeatingStatusChanged(핸들, C_DefoggerRly)`(tx 20) **두 번째 값**, 있음: `IVRListener.onExist_C_RrDefoggerCmdAVN`(36).
+- **REAR**: `StockCabin.rearDefog()` = VR tx `set_RrDefogger_Cmd_AVN`(동적 조회, 폴백 15) 1/0, 상태 `rearDefogState`(BCM 20 두 번째 값, 핸들 열선처럼 1초 안에 알림 없으면 보낸 값),
+  창 닫힌 동안 못 들으니 10분 넘은 "켜짐"은 모름으로. 시트 `data-tog="rdefog"`(차 버튼과 같은 사각 유리+물결 화살표 + REAR), 차가 없다고(36=0) 할 때만 숨김, DATC 없는 차에서도 누를 수 있음.
+- **FRONT**: 보내는 값은 순정과 같았음 → 상태 판정 문제로 봄. `isDefogMode`: 풍향 5·7~10 만 켜짐(6 자동 성에 방지는 켜짐 아님 — 그 값이면 늘 "끄기"를 보냈을 것).
+  음성 경로 차(아반떼 N)는 `frontDefog()` 가 1.5초 뒤 풍향이 안 바뀌었으면 순정 풍향 명령 `setVRClimateStatus(6, 5(앞유리) / 이전 풍향, -1)` 으로 한 번 더. K8(front 경로)은 그대로.
+- 시험: Edge 로 시트 그림(`private/emu/climate-defog/`, 꺼짐·켜짐·뒷유리 없음), c30 0곳, bar_guard 36개 같음. 실차(특히 아반떼 N) 확인 전.
+- 차에서 볼 것: FRONT·REAR 누름 → 차 버튼 불·유리 열선. `logcat -s K8Cabin` 의 `front defog on (modeDrive N, vr=…)`·`front defog fallback`·`vr 15(1)`·`rear defogger -> 1`.
+  아반떼 N 에서 FRONT 가 여전히 안 되면 그 로그의 modeDrive 값이 원인 단서.
+
 ## 배포: 0.5.0-test157 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-06)
 - test154~157 반영: 홈 지도 화이트 테마 자동 인식·상단 날짜 보정(test154), 부팅 시 앨범아트 자동 재시도·미디어 성능 최적화(test155), 앱 타일 재배치 UI·아이콘 25종 중심 정렬(test156), 홈 지도 카드 집·회사 SVG 등록/미등록 레이어 분리 및 `fill-rule="evenodd"` 투명 창문 적용(test157).
 - `README.md`·`downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test157-USB.zip`(sha256 `5397efe4…225fbf6c`) 갱신, `main` 병합·푸시, Release `v0.5.0-test157` Latest.
