@@ -2,15 +2,21 @@
 
 현대·기아·제네시스 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
 
-## ⬇️ 내려받기 (0.5.0-test153, 2026-12-06)
+## ⬇️ 내려받기 (0.5.0-test157, 2026-12-06)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**Gen5W-ccNC-Home-NEMESIS-0.5.0-test153-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test153-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test153.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v0.5.0-test153/k8home-0.5.0-test153.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**Gen5W-ccNC-Home-NEMESIS-0.5.0-test157-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test157-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
+| [**k8home-0.5.0-test157.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v0.5.0-test157/k8home-0.5.0-test157.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
 
 **설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → 88_ccNC_Theme** 설치 → **My Packages → 88_ccNC_Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+
+**test157 (2026-12-06, test154~157 포함)**
+- **홈 지도 카드 집·회사 아이콘 수정**: 목적지 등록 후 우측 하단 `+` 자리가 비어 찌그러지던 문제 해결 — 등록/미등록 SVG 레이어 분리 및 회사 건물 3단 투명 창문(`fill-rule="evenodd"`) 적용(기본 + 4종 테마 주·야간·누름 상태 전체 반영)
+- **앱 타일 재배치 UI 개선 & 아이콘 정렬**: 드래그 이동 유지·중복 좌우 버튼 제거, 하단 `숨기기`/`보이기`·우하단 `✓ 저장` 알약 버튼(전 테마 주/야간 스타일), 앱 타일 아이콘 25종 중심 정렬
+- **미디어 앨범아트 & 성능 최적화**: 부팅 시 음악 앨범아트 자동 재시도, 미디어 화면·허브·목록 렌더링 성능 최적화
+- **홈 지도 화이트 테마 자동 인식 & 상단 날짜 보정**: 원본 지도 프레임 휘도 실측으로 화이트 지도 자동 인식, 상단 중앙 날짜 크기·굵기·세로 정렬 보정
 
 **test153 (2026-12-06, test141~153 포함 · Gen5W 실차 설치 확인)**
 - **테마 4종 + 주간/야간**: 크리스마스·카피바라 2D·치즈냥이 2D·시티팝 드라이브, 각 테마 주간 그림·글자색. 테마 설정 › 주/야간 자동(차 조명)·항상 주간·항상 야간
