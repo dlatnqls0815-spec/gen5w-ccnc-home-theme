@@ -2237,7 +2237,8 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .circle-btn .ico-grey { color: #dcdcdc; }
 .circle-btn.warm-ring .ico-grey { color: #dcdcdc; }   /* 우리 집·회사: 등록 전에도 옆 플레이어 아이콘과 같은 색(사용자 요청 2026-12-01) */
 .circle-btn.warm-ring.is-saved .ico-grey { color: #dcdcdc; }
-.circle-btn.warm-ring.is-saved .ico-plus { display: none; }
+.circle-btn.warm-ring:not(.is-saved) .ico-saved { display: none; }
+.circle-btn.warm-ring.is-saved .ico-unsaved { display: none; }
 .circle-btn.holding {
   background: rgba(83, 215, 192, 0.18);
   border-color: #53d7c0; color: #fff;
@@ -4876,10 +4877,10 @@ button.detail-settings-row.switch-row .stock-row-note {
           </button>
           <div class="hcard-circles" aria-label="지도 바로가기">
             <button type="button" class="circle-btn warm-ring" data-dest="home" title="우리 집 길안내" aria-label="우리 집">
-              <svg class="ico ico-fill ico-grey" viewBox="0 0 24 24"><path d="M12 3.6 2.6 11.4h2.6V20h4.5v-4.8h4.4v4.8h.4v-1.7a4.4 4.4 0 0 1 4.3-4.4V11.4h2.6z"/><path class="ico-plus" d="M18.5 15.2v6.2M15.4 18.3h6.2"/></svg>
+              <svg class="ico ico-fill ico-grey" viewBox="0 0 24 24"><g class="ico-saved"><path d="M12 3.6 2.6 11.4h2.6v8.8h4.7v-5.2h4.2v5.2h4.7v-8.8h2.6z"/></g><g class="ico-unsaved"><path d="M12 3.6 2.6 11.4h2.6v8.8h4.7v-5.2h4.2v5.2h.4v-1.9a4.3 4.3 0 0 1 4.3-4.3v-2.6h2.6z"/><path class="ico-plus" d="M18.5 15.2v6.2M15.4 18.3h6.2"/></g></svg>
             </button>
             <button type="button" class="circle-btn warm-ring" data-dest="work" title="회사 길안내" aria-label="회사">
-              <svg class="ico ico-fill ico-grey" viewBox="0 0 24 24"><path d="M5.2 3.2h11.2v10.3a4.7 4.7 0 0 0-3.6 4.6V20.8H5.2z"/><path class="ico-cut" d="M7.4 6.4h6.8M7.4 9.2h6.8M7.4 12h6.8M7.4 14.8h3.6"/><path class="ico-plus" d="M18.5 15.2v6.2M15.4 18.3h6.2"/></svg>
+              <svg class="ico ico-fill ico-grey" viewBox="0 0 24 24"><g class="ico-saved"><path fill-rule="evenodd" d="M6 3.4h12v17.2h-4.1v-4.4h-3.8v4.4H6zM8.2 5.9h7.6v1.5H8.2zM8.2 9.1h7.6v1.5H8.2zM8.2 12.3h7.6v1.5H8.2z"/></g><g class="ico-unsaved"><path fill-rule="evenodd" d="M5.2 3.4h11.6v10.9a4.3 4.3 0 0 0-2.7 4v2.3H5.2zM7.3 5.6h7.4v1.4H7.3zM7.3 8.6h7.4v1.4H7.3zM7.3 11.6h7.4v1.4H7.3z"/><path class="ico-plus" d="M18.4 15.2v6M15.4 18.2h6"/></g></svg>
             </button>
           </div>
         </div>
