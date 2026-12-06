@@ -2611,6 +2611,42 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .cc-r-name { position: absolute; left: 148px; top: 68px; width: 640px; font-size: 28px; color: #a8a8ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .cc-r-mark { position: absolute; right: 40px; top: 44px; width: 36px; height: 36px; }
 .cc-r-empty { padding: 200px 0 0; font-size: 28px; color: #9a9ca2; text-align: center; }
+/* 2026-12-06 가사 미리 받기 단추. Chrome 30 은 <button> 을 flex 로 못 쓰니 줄 높이로 가운데. 테마마다 색(아래 data-season). */
+.cc-r-empty.lyr-none { padding-top: 96px; }
+.lyr-pre-empty { width: 760px; margin: 26px auto 0; }
+.lyr-pre-desc { display: block; font-size: 22px; line-height: 34px; color: #8c96a2; white-space: normal; }
+.lyr-pre-note { display: block; margin-top: 16px; font-size: 20px; line-height: 28px; color: #7d8792; white-space: normal; }
+.lyr-pre-btn { display: inline-block; box-sizing: border-box; vertical-align: middle; white-space: nowrap; text-align: center; cursor: pointer;
+  border: 1px solid #2fae9c; background: rgba(47, 174, 156, 0.16); color: #8fe8da; font-weight: 500;
+  -webkit-transition: background .15s, color .15s; transition: background .15s, color .15s; }
+.cc-lyr .lyr-nw, .lyr-pre-note .lyr-nw { white-space: nowrap; }
+/* 음악 화면 공통 규칙(.ccnc-canvas button { display:block; padding:0 })보다 세게: 가운데 놓기 */
+.ccnc-canvas .cc-lyr .lyr-pre-btn.lyr-pre-long { display: block; margin: 24px auto 0; padding: 0 34px; }
+.lyr-pre-btn.lyr-pre-long { margin-top: 24px; min-width: 280px; height: 62px; padding: 0 34px; border-radius: 31px; font-size: 26px; line-height: 60px; }
+.lyr-pre-btn.lyr-pre-short { flex-shrink: 0; min-width: 7.2vw; height: 2.9vw; padding: 0 1.3vw; border-radius: 1.45vw; font-size: 1.2vw; line-height: 2.75vw; margin-left: 1vw; }
+.lyr-pre-btn.is-running { background: #2fae9c; color: #08201c; }
+.lyr-pre-btn:active { background: rgba(47, 174, 156, 0.34); }
+.lyr-pre-btn[disabled] { opacity: .4; }
+.lyr-pre-row > span { min-width: 0; }
+.shell[data-season="christmas"] .lyr-pre-btn { border-color: #dabe88; background: rgba(15, 22, 36, 0.86); color: #f1dcaa;
+  box-shadow: 0 0 10px rgba(218, 190, 136, 0.28), inset 0 0 8px rgba(218, 190, 136, 0.12); }
+.shell[data-season="christmas"] .lyr-pre-btn.is-running { background: #dabe88; color: #141c2c; }
+.shell[data-season="capybara"] .lyr-pre-btn { border-color: #dfa958; background: rgba(30, 21, 16, 0.86); color: #f4d89e;
+  box-shadow: 0 0 10px rgba(232, 182, 102, 0.26), inset 0 0 8px rgba(232, 182, 102, 0.12); }
+.shell[data-season="capybara"] .lyr-pre-btn.is-running { background: #e8b666; color: #1c140f; }
+.shell[data-season="cheesecat"] .lyr-pre-btn { border-color: #f5d278; background: rgba(23, 18, 42, 0.88); color: #fbe4a6;
+  box-shadow: 0 0 10px rgba(245, 210, 120, 0.28), inset 0 0 8px rgba(245, 210, 120, 0.12); }
+.shell[data-season="cheesecat"] .lyr-pre-btn.is-running { background: #f5d278; color: #1c1534; }
+.shell[data-season="citypop"] .lyr-pre-btn { border-color: #5ce1e6; background: rgba(18, 15, 36, 0.88); color: #a6f4f7;
+  box-shadow: 0 0 10px rgba(92, 225, 230, 0.32), 0 0 18px rgba(255, 110, 180, 0.16), inset 0 0 8px rgba(92, 225, 230, 0.12); }
+.shell[data-season="citypop"] .lyr-pre-btn.is-running { background: #5ce1e6; color: #120f24; }
+.shell[data-theme-tone="day"] .lyr-pre-btn { background: rgba(255, 255, 255, 0.78); color: #127565; box-shadow: none; }
+.shell[data-theme-tone="day"] .lyr-pre-desc, .shell[data-theme-tone="day"] .lyr-pre-note { color: #4e5c70; }
+.shell[data-season="christmas"][data-theme-tone="day"] .lyr-pre-btn { color: #7d5f22; }
+.shell[data-season="capybara"][data-theme-tone="day"] .lyr-pre-btn { color: #85561a; }
+.shell[data-season="cheesecat"][data-theme-tone="day"] .lyr-pre-btn { color: #7a5a10; }
+.shell[data-season="citypop"][data-theme-tone="day"] .lyr-pre-btn { color: #11727a; }
+.shell[data-season="none"][data-theme-tone="day"] .lyr-pre-btn.is-running { background: #1e8a79; color: #fff; }
 /* 가사(LRCLIB): 목록 보기 위쪽 "재생 목록 | 가사" 탭, 지금 줄은 크고 하얗게·지난 줄 흐리게·다음 줄 회색. */
 .cc-m-tab { top: 18px; height: 70px; padding: 0 6px; background: none; border: 0; border-bottom: 4px solid transparent; font-size: 30px; color: #9a9a9a; }
 .cc-m-tab.on { color: #2fae9c; border-bottom-color: #2fae9c; }
@@ -9345,6 +9381,59 @@ button.detail-settings-row.switch-row .stock-row-note {
      답은 K8Home.lyricsChanged 로 온다. 줄 고르기는 마지막 재생 위치 + 그 뒤 흐른 시간. */
   var lyricsKey = '', lyricsState = '', lyricsLines = [], lyricsPlain = [], mediaPos = 0, mediaPosAt = 0, lyricsShown = -2;
   var currentLyricsTrack = null;
+  /* 가사 미리 받기(LyricsPrefetch.java): 상태는 K8Home.lyricsPrefetchChanged 로 온다. 단추는 테마마다 색(.lyr-pre-btn). */
+  var lyrPre = { running: false, phase: '', total: 0, done: 0, saved: 0, none: 0, failed: 0, stored: -1, history: 0, wifi: null };
+  var lyrPreAskedAt = 0;
+  function askLyrPreStatus() {
+    var now = Date.now();
+    if (now - lyrPreAskedAt < 3000 || !inVehicle || !window.K8Host || !window.K8Host.lyricsPrefetch) return;
+    lyrPreAskedAt = now;
+    setTimeout(function () { try { window.K8Host.lyricsPrefetch('status'); } catch (ignored) {} }, 0);
+  }
+  function lyrPreNoteText() {
+    if (!flags.lyrics) return '가사 지원을 켜면 쓸 수 있습니다.';
+    var p = lyrPre;
+    if (p.running) return p.phase === 'collect' ? '들은 곡·USB·멜론/지니 목록을 모으는 중…'
+      : '받는 중 ' + p.done + ' / ' + p.total + ' · 새로 저장 ' + p.saved + '곡';
+    var head = p.phase === 'done' ? '다 받았습니다: 새로 ' + p.saved + '곡, 가사 없는 곡 ' + p.none + '곡'
+      : p.phase === 'nowifi' ? 'Wi-Fi 가 끊겨 멈췄습니다'
+      : p.phase === 'stopped' ? '멈췄습니다'
+      : p.phase === 'off' ? '가사 지원이 꺼져 멈췄습니다'
+      : p.wifi === false ? 'Wi-Fi(폰 핫스팟)에 연결되면 받을 수 있습니다'
+      : '들은 곡·USB·멜론/지니 목록 가사를 Wi-Fi 로 받아 둡니다';
+    return head + (p.stored >= 0 ? ' · 저장된 가사 ' + p.stored + '곡' : '');   //  : 이 말은 한 줄로
+  }
+  function lyrPreButton(size) {
+    var run = lyrPre.running;
+    return '<button type="button" class="lyr-pre-btn lyr-pre-' + size + (run ? ' is-running' : '') + '" data-lyr-pre="' + (run ? 'stop' : 'start') +
+      '" data-lyr-size="' + size + '"' + (flags.lyrics ? '' : ' disabled') + '>' + lyrPreLabel(size, run) + '</button>';
+  }
+  /* Chrome 30 은 word-break: keep-all 이 없어 낱말 가운데서 꺾인다 → 낱말마다 nowrap 조각 */
+  function lyrKw(text) { return escapeText(text).split(' ').map(function (w) { return '<span class="lyr-nw">' + w + '</span>'; }).join(' '); }
+  function lyrPreLabel(size, run) { return run ? '중지' : (size === 'long' ? '가사 미리 받기' : '받기'); }
+  function syncLyrPreUi() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lyr-pre]'), function (b) {
+      var size = b.getAttribute('data-lyr-size') || 'short';
+      b.setAttribute('data-lyr-pre', lyrPre.running ? 'stop' : 'start');
+      b.textContent = lyrPreLabel(size, lyrPre.running);
+      b.className = 'lyr-pre-btn lyr-pre-' + size + (lyrPre.running ? ' is-running' : '');
+      b.disabled = !flags.lyrics;
+    });
+    var note = lyrPreNoteText();
+    Array.prototype.forEach.call(document.querySelectorAll('.lyr-pre-note'), function (n) {
+      if (n.getAttribute('data-text') !== note) { n.setAttribute('data-text', note); n.innerHTML = lyrKw(note); }
+    });
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target;
+    while (b && b !== document && !(b.getAttribute && b.getAttribute('data-lyr-pre'))) b = b.parentNode;
+    if (!b || b === document || b.disabled) return;
+    if (!inVehicle || !window.K8Host || !window.K8Host.lyricsPrefetch) { showNotice('차량용 APK에서 사용할 수 있습니다.'); return; }
+    var act = b.getAttribute('data-lyr-pre');
+    try { window.K8Host.lyricsPrefetch(act); } catch (ignored) {}
+    if (act === 'start') { lyrPre.running = true; lyrPre.phase = 'collect'; lyrPre.done = lyrPre.total = lyrPre.saved = 0; }
+    syncLyrPreUi();
+  }, false);
   function syncVisibleLyrics() {
     var track = currentLyricsTrack;
     if (!flags.lyrics || state.page !== 'music' || state.musicTab !== 'lyrics' || !track
@@ -9362,7 +9451,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function requestLyrics(title, artist, duration) {
     var src = state.mediaSource;
-    if ((src !== 'bt' && src !== 'usb' && src !== 'melon' && src !== 'genie') || !title || title === '미디어 정보 대기'
+    // 2026-12-06: 무선 AA·카플레이도 곡 정보가 오면 가사를 찾는다(인터넷이 없어도 미리 받아 둔 가사가 보이게)
+    if ((src !== 'bt' && src !== 'usb' && src !== 'melon' && src !== 'genie' && src !== 'aa' && src !== 'carplay') || !title || title === '미디어 정보 대기'
         || (!artist && (title === '블루투스 오디오' || title === 'USB 음악' || title === '멜론' || title === '지니 뮤직'))) {
       clearVisibleLyrics();
       return;
@@ -9407,6 +9497,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (i !== lyricsShown) { lyricsShown = i; if (!updateLyricsPanelOnly()) renderCcncScreen(); }
   }, 300);
   function lyricsPanel() {
+    if (lyricsState === 'none') {
+      askLyrPreStatus();
+      return '<div class="cc-r-empty lyr-none">가사 없음' +
+        '<div class="lyr-pre-empty"><span class="lyr-pre-desc">' + lyrKw('Wi-Fi 가 있을 때 들은 곡·USB·멜론/지니 목록의 가사를 미리 받아 두면, 무선 안드로이드 오토처럼 인터넷이 없을 때도 보입니다.') + '</span>' +
+        lyrPreButton('long') + '<span class="lyr-pre-note">' + lyrKw(lyrPreNoteText()) + '</span></div></div>';
+    }
     if (lyricsState !== 'ok') return '<div class="cc-r-empty">' + (lyricsState === 'wait' ? '가사를 찾는 중' : '가사 없음') + '</div>';
     if (!lyricsLines.length) return lyricsPlain.map(function (t) { return '<p>' + (escapeText(t) || '&nbsp;') + '</p>'; }).join('');
     var cur = lyricsIndex(), h = '';
@@ -12270,6 +12366,8 @@ button.detail-settings-row.switch-row .stock-row-note {
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row') +
           '<button type="button" class="detail-settings-row" data-host="lyrics-toggle" role="switch" aria-checked="' + flags.lyrics + '"><span>가사 지원</span>' +
           '<output id="theme-lyrics">' + (flags.lyrics ? '켜짐' : '꺼짐') + '</output></button>' +
+          '<div class="detail-settings-row lyr-pre-row"><span>가사 미리 받기<small class="stock-row-note lyr-pre-note">' +
+          lyrKw(lyrPreNoteText()) + '</small></span>' + lyrPreButton('short') + '</div>' +
           '<button type="button" class="detail-settings-row" data-host="sound-write-toggle" data-switch-desc="' +
           '사운드 › 고음/중음/저음·전후/좌우를 순정 설정을 열지 않고 테마에서 바로 바꿉니다.">' +
           '<span>사운드 직접 변경</span><output id="theme-sound-write">' + (flags.soundWrite ? '켜짐' : '꺼짐') + '</output></button>' +
@@ -12279,6 +12377,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           // 테스터: 문제가 생긴 직후 누르면 도우미가 차 로그를 USB 에 K8-ccNC-log-날짜.txt 로 저장한다.
           slExternal('save-log', '<span>진단 로그 USB에 저장<small class="stock-row-note">문제가 생긴 직후 USB를 꽂고 누르세요. 블루투스 기기 이름 같은 정보가 들어갈 수 있습니다.</small></span>', 'detail-settings-row');
       updateControlLabels();
+      askLyrPreStatus();
       panel.onclick = function (event) {
         var b = event.target;
         while (b && b !== panel && b.tagName !== 'BUTTON') b = b.parentNode;
@@ -14245,6 +14344,16 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (isDetailPage(state.page)) renderSplitWidget();
     },
     lyricsChanged: function (key, json) { setLyrics(key, json); },
+    lyricsPrefetchChanged: function (json) {
+      var d = parseHostJson(json, null);
+      if (!d) return;
+      var wasRunning = lyrPre.running;
+      lyrPre = { running: d.running === true, phase: String(d.phase || ''), total: d.total | 0, done: d.done | 0, saved: d.saved | 0,
+        none: d.none | 0, failed: d.failed | 0, stored: typeof d.stored === 'number' ? d.stored : -1, history: d.history | 0, wifi: d.wifi === true };
+      syncLyrPreUi();
+      // 다 받은 뒤 지금 곡이 "가사 없음"이면 저장분에서 다시 찾는다
+      if (wasRunning && !lyrPre.running && lyricsState === 'none') { lyricsKey = ''; syncVisibleLyrics(); }
+    },
     playlistChanged: function (source, json) { setMusicPlaylist(source, json); },
     savedPlacesChanged: function (homeSaved, homeName, workSaved, workName) {
       var map = {

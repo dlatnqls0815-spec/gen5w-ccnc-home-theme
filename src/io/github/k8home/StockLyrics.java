@@ -48,7 +48,11 @@ final class StockLyrics {
         "(?m)^\\[[^\\]]*\\][ \\t]*(作词|作曲|编曲|制作人|制作|混音|母带|监制|和声|吉他|贝斯|鼓|录音|出品|发行|词|曲)[^:：\\n]{0,8}[:：].*(\\n|$)");
     private static final String NONE = "{\"none\":true}";
 
-    private final File dir;
+    private final File dir;        // 앱 안 예전 저장(업데이트 때 지워짐) — 읽기만, 찾으면 오래 남는 곳으로 옮긴다
+    private final File keepDir;    // 앱 밖 /sdcard/K8Home/lyrics: NEMESIS 업데이트(지웠다 다시 설치)에도 남는다
+    private static final long NONE_RETRY_MS = 7L * 24 * 60 * 60 * 1000;   // "가사 없음"은 7일 뒤 다시 찾아본다
+    private static final int KEEP_MAX_FILES = 4000;                       // 곡당 수 KB, 넘으면 오래된 것부터 지움
+    private int writesSincePrune;
     private final Context app;
     private Runnable pending;
     private boolean scheduled;
@@ -57,6 +61,7 @@ final class StockLyrics {
     StockLyrics(Context context) {
         app = context.getApplicationContext();
         dir = new File(context.getCacheDir(), "lyrics3");   // test60: NetEase·앨범 추가 전 저장분은 다시 찾는다
+        keepDir = new File(android.os.Environment.getExternalStorageDirectory(), "K8Home/lyrics");
     }
 
     /** Fetches on a background thread; {@code callback} runs there too (caller moves it to the UI thread). */
@@ -66,8 +71,16 @@ final class StockLyrics {
         pending = new Runnable() {
             @Override public void run() {
                 if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
-                File cache = new File(dir, Integer.toHexString(key.hashCode()) + ".json");
-                String json = read(cache, key);
+                String name = Integer.toHexString(key.hashCode()) + ".json";
+                File keep = new File(keepDir, name);
+                File cache = new File(dir, name);
+                String json = read(keep, key);
+                if (json == null) {   // 예전(앱 안) 저장분이면 오래 남는 곳으로 옮겨 둔다
+                    json = read(cache, key);
+                    if (json != null) write(keep, key, json);
+                }
+                // 못 찾은 곡은 7일 지나면 Wi-Fi 가 있을 때 다시 찾는다(없으면 그대로 "없음")
+                if (NONE.equals(json) && System.currentTimeMillis() - keep.lastModified() > NONE_RETRY_MS && isWifiConnected(app)) json = null;
                 if (json == null) {
                     if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
                     if (!isWifiConnected(app)) {   // 차량 내장 LTE/모뎀 등 비-Wi-Fi 경로에서는 가사 외부 요청을 보내지 않는다
@@ -85,7 +98,7 @@ final class StockLyrics {
                         callback.done(key, NONE);
                         return;
                     }
-                    write(cache, key, json);
+                    write(keep, key, json);
                 }
                 callback.done(key, json);
             }
@@ -251,13 +264,64 @@ final class StockLyrics {
     }
 
     private void write(File file, String key, String json) {
-        if (!dir.isDirectory() && !dir.mkdirs()) return;
+        File parent = file.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+            if (file.getParentFile() != null && !file.getParentFile().equals(dir)) write(new File(dir, file.getName()), key, json);   // 외부 저장소가 안 되면 앱 안에라도
+            return;
+        }
+        if (parent.equals(keepDir) && ++writesSincePrune >= 50) { writesSincePrune = 0; prune(); }
         try {
             FileOutputStream out = new FileOutputStream(file);
             try { out.write((key + '\u0000' + json).getBytes("UTF-8")); } finally { out.close(); }
         } catch (IOException failure) {
             Log.w(TAG, "lyrics cache write failed: " + failure);
         }
+    }
+
+    static final int PRE_CACHED = 0, PRE_SAVED = 1, PRE_NONE = 2, PRE_FAILED = 3, PRE_NO_WIFI = 4;
+
+    /**
+     * 가사 미리 받기(LyricsPrefetch)용: request() 와 같은 저장 규칙으로 한 곡을 부르는 스레드에서 바로 처리한다.
+     * key 는 화면과 같은 "제목
+가수". 이미 있으면 PRE_CACHED, Wi-Fi 가 아니면 PRE_NO_WIFI(받지 않음).
+     */
+    int prefetchSync(String key, String title, String artist, int seconds, final Visibility visibility) {
+        String name = Integer.toHexString(key.hashCode()) + ".json";
+        File keep = new File(keepDir, name);
+        String json = read(keep, key);
+        if (json == null) {
+            json = read(new File(dir, name), key);
+            if (json != null) write(keep, key, json);
+        }
+        boolean staleNone = NONE.equals(json) && System.currentTimeMillis() - keep.lastModified() > NONE_RETRY_MS;
+        if (json != null && !staleNone) return PRE_CACHED;
+        if (!isWifiConnected(app)) return PRE_NO_WIFI;
+        String got = fetch(title, artist, seconds, new Visibility() {
+            @Override public boolean active() { return visibility.active() && isWifiConnected(app); }
+        });
+        if (got == null) return PRE_FAILED;
+        write(keep, key, got);
+        return NONE.equals(got) ? PRE_NONE : PRE_SAVED;
+    }
+
+    /** 오래 남는 폴더에 저장된 가사 수("없음" 표시 포함). */
+    int storedCount() {
+        String[] names = keepDir.list();
+        return names == null ? 0 : names.length;
+    }
+
+    static boolean wifiOn(Context context) { return isWifiConnected(context); }
+
+    /** 오래 남는 가사 폴더가 너무 커지지 않게: KEEP_MAX_FILES 를 넘으면 오래된 것부터 지운다. */
+    private void prune() {
+        File[] files = keepDir.listFiles();
+        if (files == null || files.length <= KEEP_MAX_FILES) return;
+        Arrays.sort(files, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); }
+        });
+        int remove = files.length - KEEP_MAX_FILES + KEEP_MAX_FILES / 10;
+        for (int i = 0; i < remove && i < files.length; i++) files[i].delete();
+        Log.i(TAG, "lyrics keep pruned " + remove);
     }
 
     /** Android 4.4 TLS 1.2 소켓 팩토리. */

@@ -271,6 +271,10 @@ public class HomeActivity extends Activity {
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
+            // 들은 곡 기록 + Wi-Fi 면 그 곡 가사를 미리 저장(무선 AA 처럼 인터넷이 없을 때도 다시 보이게)
+            if (!media.title.isEmpty() && !media.placeholderTitle) {
+                LyricsPrefetch.get(HomeActivity.this).notePlayed(media.title, media.artist, media.duration, media.source);
+            }
             UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
             // 돌아온 직후(또는 첫 실행) 첫 실제 곡 동기화 1회만 가려진 시각/10분 전 표지까지 찾는다(BT·스트리밍 독립, 5초 만료 없음).
             long notBefore = 0;
@@ -353,6 +357,17 @@ public class HomeActivity extends Activity {
         radio.preloadNatureList();
         phoneBook = new StockPhoneBook(this);
         lyrics = new StockLyrics(this);
+        LyricsPrefetch.get(this).setListener(new LyricsPrefetch.Listener() {
+            @Override public void onState(final String json) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isDestroyed() || !pageReady) return;
+                        web.evaluateJavascript("window.K8Home.lyricsPrefetchChanged && window.K8Home.lyricsPrefetchChanged("
+                            + javascriptString(json) + ")", null);
+                    }
+                });
+            }
+        });
         playlist = new StockPlaylist(this);
         vehicle = new StockVehicle(this, new Runnable() {
             @Override public void run() { syncVehicle(); }
@@ -1530,6 +1545,19 @@ public class HomeActivity extends Activity {
         }
 
         /** Lyrics for the playing track (StockLyrics); the answer arrives as K8Home.lyricsChanged(key, json). */
+        /** 가사 미리 받기: "start" | "stop" | "status". 상태는 K8Home.lyricsPrefetchChanged(json). */
+        @JavascriptInterface public void lyricsPrefetch(final String action) {
+            LyricsPrefetch pre = LyricsPrefetch.get(HomeActivity.this);
+            if ("start".equals(action)) {
+                if (!ThemePrefs.lyrics(HomeActivity.this)) { pre.pushState(); return; }
+                pre.start(vehicle == null ? 0 : vehicle.snapshot().optInt("userType", 0));
+            } else if ("stop".equals(action)) {
+                pre.stop();
+            } else {
+                pre.pushState();
+            }
+        }
+
         @JavascriptInterface public void lyricsHidden() {
             visibleLyricsKey = "";
         }
