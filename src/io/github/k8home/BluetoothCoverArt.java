@@ -159,6 +159,7 @@ final class BluetoothCoverArt {
             show("", "");
             return;
         }
+        ensureObservers();
         final String previousKey = shownKey.isEmpty() || shownKey.startsWith("saved:") ? confirmedKey : shownKey;
         final boolean sameTitleFill = !retryWithNotBefore && title(previousTrack).equals(title(nextTrack)) && artist(previousTrack).isEmpty();
         final boolean filledIn = !shownImage.isEmpty() && shownImage.equals(confirmedImage) && sameTitleFill;   // 3. 가수만 나중에 옴: 같은 곡
@@ -226,7 +227,9 @@ final class BluetoothCoverArt {
                 }
                 String image = "", key = "";
                 boolean allowSameArtistReuse = elapsed >= SAME_ALBUM_ACCEPT_MS && !trackArtist.isEmpty();
-                File cover = newestCover(earliest, now, trackArtist, skipPath, skipKeys, bad, allowSameArtistReuse);
+                // 콜드 부팅 직후 시계 동기화 전/이전 주행 파일 mtime 어긋남 보완: 첫 트랙에서 2초간 못 찾으면 mtime 제한 완화
+                long effectiveEarliest = (previousTrack.isEmpty() && elapsed >= 2000L) ? 0L : earliest;
+                File cover = newestCover(effectiveEarliest, now, trackArtist, skipPath, skipKeys, bad, allowSameArtistReuse);
                 if (generation != request) return;
                 if (cover == null) {
                     pendingKey = "";
@@ -311,6 +314,17 @@ final class BluetoothCoverArt {
         setTrack("");
         clearActiveScan();
         worker.removeCallbacksAndMessages(null);
+    }
+
+    private static void ensureObservers() {
+        synchronized (INIT) {
+            for (int i = 0; i < DIRECTORIES.length; i++) {
+                if (observers[i] == null) {
+                    startObserversLocked();
+                    return;
+                }
+            }
+        }
     }
 
     private static void startObserversLocked() {

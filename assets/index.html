@@ -2830,6 +2830,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .cc-hub-card.dim { opacity: .48; }
 .cc-hub-art { position: absolute; left: 0; top: 0; width: 282px; height: 282px; border-radius: 10px; overflow: hidden; background: #14171c; border: 1px solid rgba(255,255,255,.08); }
 .cc-hub-art svg, .cc-hub-art img { display: block; width: 100%; height: 100%; }
+.hub-track { position: absolute; left: 0; top: 0; width: 1920px; height: 575px; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.cc-hub-art-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.cc-hub-art-vig { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.cc-hub-art-ico { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .cc-hub-name { position: absolute; left: 4px; top: 302px; width: 274px; font-size: 30px; line-height: 38px; font-weight: 500; color: #f2f4f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .cc-hub-sub1 { position: absolute; left: 4px; top: 350px; width: 274px; font-size: 22px; line-height: 30px; color: #8c929a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .cc-hub-sub2 { position: absolute; left: 4px; top: 384px; width: 274px; font-size: 20px; line-height: 28px; color: #697079; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
@@ -7300,11 +7304,11 @@ button.detail-settings-row.switch-row .stock-row-note {
   function redrawMediaCover() {
     syncCoverSkel();   // 미디어 화면 표지 칸용(홈 카드는 아래 drawMediaCardCanvas 가 키가 같으면 바로 끝난다)
     if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
-    renderSheet();
+    if (sheetOpen) renderSheet();
     lastMediaCardKey = '';
-    drawMediaCardCanvas();
-    drawAlbumArt(document.getElementById('detail-album-canvas'));
-    drawAlbumArt(document.getElementById('bb-thumb-canvas'));
+    if (state.page === 'home') drawMediaCardCanvas();
+    if (state.page === 'media') drawAlbumArt(document.getElementById('detail-album-canvas'));
+    if (isDetailPage(state.page)) drawAlbumArt(document.getElementById('bb-thumb-canvas'));
   }
 
   /* Draw Home 3rd Card Art (Phone by default, or any swapped All-Apps tile) */
@@ -8316,12 +8320,16 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function isCcncPage(page) { return CCNC_PAGES.indexOf(page) >= 0; }
 
-  function fitCcncCanvas() {
+  var lastCcncScale = 0;
+  function fitCcncCanvas(force) {
+    if (!force && lastCcncScale > 0) return;
     var view = document.getElementById('view-ccnc');
     var canvas = document.getElementById('ccnc-canvas');
     if (!view || !canvas) return;
     var w = view.clientWidth || (shell && shell.clientWidth) || window.innerWidth || 1920;
     var s = w / 1920;
+    if (s === lastCcncScale) return;
+    lastCcncScale = s;
     canvas.style.webkitTransform = 'scale(' + s + ')';
     canvas.style.transform = 'scale(' + s + ')';
   }
@@ -8888,33 +8896,29 @@ button.detail-settings-row.switch-row .stock-row-note {
         '<path d="M128 120l34 21-34 21z" style="fill:#eef2f6"/>';
     }
     var themed = !!(SEASON_DIR[state.seasonTheme] && XMAS_HUB_IDS.test(id));
-    var dayHub = themed && isThemeDay();
-    var iconSvg = dayHub ? icon.replace(/#eef2f6/g, '#1b2432') : icon;
-    var iconMarkup = themed
-      ? '<g transform="translate(-17,-16) scale(0.42)">' + iconSvg + '</g>'
-      : icon;
+    if (themed) {
+      // test155: Chrome 30 에서 <svg><image>+<radialGradient> 소프트웨어 래스터화 렉을 없애기 위해 네이티브 <img> + CSS 오버레이 + 소형 아이콘 SVG 로 분리
+      var dir = SEASON_DIR[state.seasonTheme];
+      var dayHub = isThemeDay();
+      var sub = dayHub ? 'day/' : '';
+      var iconSvg = dayHub ? icon.replace(/#eef2f6/g, '#1b2432') : icon;
+      var vigRgb = dayHub ? '255,255,255' : ({ capybara: '18,12,9', cheesecat: '13,10,26', citypop: '9,8,22' }[state.seasonTheme] || '4,9,20');
+      var op0 = dayHub ? '.48' : '.58';
+      var vigBg = 'background:-webkit-radial-gradient(18% 16%,circle,rgba(' + vigRgb + ',' + op0 + ') 0%,rgba(' + vigRgb + ',.18) 28%,rgba(' + vigRgb + ',0) 44%);' +
+        'background:radial-gradient(circle at 18% 16%,rgba(' + vigRgb + ',' + op0 + ') 0%,rgba(' + vigRgb + ',.18) 28%,rgba(' + vigRgb + ',0) 44%)';
+      return '<img class="cc-hub-art-img" src="' + dir + '/' + sub + 'hub-' + id + '.jpg" alt="">' +
+        '<span class="cc-hub-art-vig" style="' + vigBg + '"></span>' +
+        '<svg class="cc-hub-art-ico" viewBox="0 0 282 282"><g transform="translate(-17,-16) scale(0.42)">' + iconSvg + '</g></svg>';
+    }
     return '<svg viewBox="0 0 282 282"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
       '<stop offset="0" stop-color="' + p[0] + '"/><stop offset=".55" stop-color="' + p[1] + '"/><stop offset="1" stop-color="' + p[2] + '"/></linearGradient></defs>' +
       '<rect width="282" height="282" fill="url(#' + gid + ')"/>' +
       '<path d="M0 196L282 26v64L0 260z" fill="' + p[3] + '" opacity=".24"/>' +
       '<path d="M96 282L282 140v142z" fill="#000" opacity=".28"/>' +
-      hubXmasLayer(id) + iconMarkup + '</svg>';
+      icon + '</svg>';
   }
   // test144~146: 테마 활성 시 허브 타일 좌상단 아이콘 + 중앙 일러스트(주간: day/ 낮 전용 일러스트 + 진한 잉크 아이콘).
   var XMAS_HUB_IDS = /^(fm|am|dmb|bt|usb|usbvideo|melon|genie|nature|carplay|aa)$/;
-  function hubXmasLayer(id) {
-    var dir = SEASON_DIR[state.seasonTheme];
-    if (!dir || !XMAS_HUB_IDS.test(id)) return '';
-    var dayH = isThemeDay();
-    var sub = dayH ? 'day/' : '';
-    var vc = dayH ? '#ffffff' : ({ capybara: '#120c09', cheesecat: '#0d0a1a', citypop: '#090816' }[state.seasonTheme] || '#040914');
-    var op0 = dayH ? '.48' : '.58';
-    return '<defs><radialGradient id="hubV_' + id + '" cx=".18" cy=".16" r=".42">' +
-      '<stop offset="0" stop-color="' + vc + '" stop-opacity="' + op0 + '"/><stop offset=".65" stop-color="' + vc + '" stop-opacity=".18"/>' +
-      '<stop offset="1" stop-color="' + vc + '" stop-opacity="0"/></radialGradient></defs>' +
-      '<image x="0" y="0" width="282" height="282" preserveAspectRatio="xMidYMid slice" xlink:href="' + dir + '/' + sub + 'hub-' + id + '.jpg"/>' +
-      '<rect width="282" height="282" fill="url(#hubV_' + id + ')"/>';
-  }
 
   function activeHubSource() {
     var src = state.mediaSource || '';
@@ -8990,12 +8994,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!pages.length) pages.push({ np: '', items: [] });
     if (mediaHubPage >= pages.length) mediaHubPage = pages.length - 1;
     if (mediaHubPage < 0) mediaHubPage = 0;
-    // test127: 모든 쪽을 그려 두고(쪽마다 data-hub-pi) 자리는 syncHubOffset 이 transform 으로만 옮긴다
-    // → 밀 때 다음 쪽이 손가락과 같이 따라 들어온다. 오른쪽 끝 ‹ › 화살표는 뺐다(사용자 요청).
-    var h = '';
+    // test155: 모든 쪽을 단일 .hub-track 안에 고정 좌표로 배치해 syncHubOffset 이 1개 요소만 translate3d 로 이동한다(13개 레이어 동시 갱신 제거).
+    var h = '<div class="hub-track" id="hub-track">';
     for (var pgi = 0; pgi < pages.length; pgi++) {
     var curPage = pages[pgi];
-    var pgAttr = ' data-hub-pi="' + pgi + '"';
+    var pageBase = pgi * 1920;
     var col = 0;
     if (curPage.np) {
       var tr = state.tracks[state.trackIndex] || {};
@@ -9022,7 +9025,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var pct = tr.pct > 0 ? Math.round(tr.pct) : 0;
       var timeText = (tr.cur && tr.cur !== '—' && tr.dur && tr.dur !== '—') ? (tr.cur + ' / ' + tr.dur) : '';
       var isRadio = act === 'fm' || act === 'am';
-      h += '<div class="ccnc-pos cc-hub-np hub-pg"' + pgAttr + ' style="left:34px" data-hub-open="' + act + '">' +
+      h += '<div class="ccnc-pos cc-hub-np" style="left:' + (pageBase + 34) + 'px" data-hub-open="' + act + '">' +
         '<span class="cc-hub-np-tri"></span>' +
         '<span class="cc-hub-np-art">' + npArt + '</span>' +
         '<div class="cc-hub-np-badge">' +
@@ -9039,16 +9042,16 @@ button.detail-settings-row.switch-row .stock-row-note {
         '<button type="button" class="cc-hub-np-ctrl" style="left:294px" data-hub-ctrl="next" aria-label="다음">' + (isRadio ? CC_ICONS.nextCh : CC_ICONS.next) + '</button>' +
       '</div>' +
       // 진행 막대·시간은 카드 밖 따로 조각: 1초마다 바뀌어도 카드(표지 그림)는 다시 만들지 않는다.
-      '<span class="ccnc-pos cc-hub-np-bar hub-pg"' + pgAttr + ' style="left:56px;right:auto;width:552px;top:396px"><span style="width:' + (isRadio ? 100 : pct) + '%"></span></span>' +
-      '<span class="ccnc-pos cc-hub-np-time hub-pg"' + pgAttr + ' style="left:452px;right:auto;width:156px;top:461px">' + escapeText(timeText) + '</span>';
+      '<span class="ccnc-pos cc-hub-np-bar" style="left:' + (pageBase + 56) + 'px;right:auto;width:552px;top:396px"><span style="width:' + (isRadio ? 100 : pct) + '%"></span></span>' +
+      '<span class="ccnc-pos cc-hub-np-time" style="left:' + (pageBase + 452) + 'px;right:auto;width:156px;top:461px">' + escapeText(timeText) + '</span>';
       col = 2;
     }
     for (var ci = 0; ci < curPage.items.length; ci++) {
       var item = curPage.items[ci];
-      var left = 34 + col * 314;
+      var left = pageBase + 34 + col * 314;
       var dim = inVehicle && ((item.id === 'usb' && !mediaHubAvail.usb) || (item.id === 'usbvideo' && !mediaHubAvail.usbVideo));
       var sub1 = hubSourceSubtitle(item.id);
-      h += '<button type="button" class="ccnc-pos cc-hub-card hub-pg' + (dim ? ' dim' : '') + '"' + pgAttr + ' style="left:' + left + 'px" data-hub-src="' + item.id + '">' +
+      h += '<button type="button" class="ccnc-pos cc-hub-card' + (dim ? ' dim' : '') + '" style="left:' + left + 'px" data-hub-src="' + item.id + '">' +
         '<span class="cc-hub-art">' + hubCardArt(item.id) + '</span>' +
         '<span class="cc-hub-name">' + escapeText(item.name) + '</span>' +
         (sub1 ? '<span class="cc-hub-sub1">' + escapeText(sub1) + '</span>' : '') +
@@ -9056,6 +9059,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       col++;
     }
     }
+    h += '</div>';
     if (pages.length > 1) {
       h += '<div class="ccnc-pos hub-pager-bars">';
       for (var pi = 0; pi < pages.length; pi++) {
@@ -9121,7 +9125,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (isNaN(p) || p === mediaHubPage) return;
         mediaHubPage = p;
         syncHubOffset(0, true);
-        setTimeout(renderCcncScreen, 260);
+        syncHubPagerDots();
       });
     });
     syncHubOffset(hubDragPx, false);
@@ -9164,11 +9168,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         hubDragPx = 0;
         mediaHubPage = nextP;
         syncHubOffset(0, true);            // 손을 뗀 자리에서 바로 이어서 미끄러진다(빈 화면 없음)
-        setTimeout(function () {
-          if (state.page !== 'mediahub' || tracking) return;
-          lastCcncHtml = '';
-          renderCcncScreen();             // 쪽 점만 바뀐다(카드는 그대로)
-        }, 260);
+        syncHubPagerDots();
       };
       canvas.addEventListener('touchend', end);
       canvas.addEventListener('touchcancel', end);
@@ -9179,18 +9179,21 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   }
   var hubDragPx = 0;
-  /* 허브 쪽 자리: 쪽 번호(data-hub-pi) - 지금 쪽 = 몇 화면 옆인지. 그리기·조각 교체 뒤에도 늘 다시 맞춘다. */
+  /* 허브 쪽 자리: 단일 #hub-track 래퍼만 translate3d 로 이동해 GPU 레이어 갱신을 1개로 줄인다(test155). */
   function syncHubOffset(drag, anim) {
+    var track = document.getElementById('hub-track');
+    if (!track) return;
+    var x = Math.round(-mediaHubPage * 1920 + (drag || 0));
+    var tr = anim ? '-webkit-transform .24s cubic-bezier(.2,.8,.25,1)' : 'none';
+    track.style.webkitTransition = tr;
+    track.style.transition = anim ? 'transform .24s cubic-bezier(.2,.8,.25,1)' : 'none';
+    track.style.webkitTransform = track.style.transform = 'translate3d(' + x + 'px,0,0)';
+  }
+  function syncHubPagerDots() {
     var canvas = document.getElementById('ccnc-canvas');
     if (!canvas) return;
-    Array.prototype.forEach.call(canvas.querySelectorAll('.hub-pg'), function (el) {
-      var pi = parseInt(el.getAttribute('data-hub-pi'), 10) || 0;
-      var x = Math.round((pi - mediaHubPage) * 1920 + (drag || 0));
-      var tr = anim ? '-webkit-transform .24s cubic-bezier(.2,.8,.25,1)' : 'none';
-      el.style.webkitTransition = tr;
-      el.style.transition = anim ? 'transform .24s cubic-bezier(.2,.8,.25,1)' : 'none';
-      el.style.webkitTransform = el.style.transform = 'translate3d(' + x + 'px,0,0)';
-    });
+    var dots = canvas.querySelectorAll('.hub-pager-dot');
+    for (var i = 0; i < dots.length; i++) setClass(dots[i], 'on', i === mediaHubPage);
   }
 
   function ccncAction(what) {
@@ -9351,10 +9354,18 @@ button.detail-settings-row.switch-row .stock-row-note {
     while (i + 1 < lyricsLines.length && lyricsLines[i + 1].t <= pos) i++;
     return i;
   }
+  function updateLyricsPanelOnly() {
+    var box = document.querySelector('#ccnc-canvas .cc-lyr');
+    if (!box) return false;
+    var nextClass = 'ccnc-pos cc-m-list cc-lyr' + (lyricsLines.length ? '' : ' plain');
+    if (box.className !== nextClass) box.className = nextClass;
+    box.innerHTML = lyricsPanel();
+    return true;
+  }
   setInterval(function () {
     if (!flags.lyrics || state.page !== 'music' || state.musicTab !== 'lyrics' || !lyricsLines.length) return;
     var i = lyricsIndex();
-    if (i !== lyricsShown) { lyricsShown = i; renderCcncScreen(); }
+    if (i !== lyricsShown) { lyricsShown = i; if (!updateLyricsPanelOnly()) renderCcncScreen(); }
   }, 300);
   function lyricsPanel() {
     if (lyricsState !== 'ok') return '<div class="cc-r-empty">' + (lyricsState === 'wait' ? '가사를 찾는 중' : '가사 없음') + '</div>';
@@ -9606,7 +9617,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (!tr || !(durMs > 0) || ms < 0) return;
       tr.pct = 100 * ms / durMs;
       tr.cur = formatMsShort(ms) === '—' ? '0:00' : formatMsShort(ms);
-      renderSheet();
+      if (!updateSheetProgressOnly(tr)) renderSheet();
     }
     function commit(ms) {
       if (ms < 0 || state.mediaSource !== 'usb') return;
@@ -10306,8 +10317,9 @@ button.detail-settings-row.switch-row .stock-row-note {
   function loadUsbThumbs() {
     var list = document.getElementById('cc-u-list');
     if (!list) return;
+    var rows = list.children;
+    if (!rows.length || !rows[0].classList || !rows[0].classList.contains('cc-u-row')) return;
     var top = list.scrollTop, hgt = list.clientHeight || 510;
-    var rows = list.querySelectorAll('.cc-u-row');
     var first = Math.max(0, Math.floor(top / 98) - 2), last = Math.min(rows.length - 1, Math.ceil((top + hgt) / 98) + 2);
     for (var i = first; i <= last; i++) {
       var img = rows[i].querySelector('img[data-art]');
@@ -10321,7 +10333,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!list) { lastUsbListKey = ''; return; }
     var view = browseView();
     var cur = parseInt(list.getAttribute('data-ucur'), 10);
-    var key = state.mediaSource + '|' + view.cat + '|' + view.drill + '|' + cur + '|' + list.querySelectorAll('.cc-u-row').length;
+    var rowCount = (list.children.length && list.children[0].classList && list.children[0].classList.contains('cc-u-row')) ? list.children.length : 0;
+    var key = state.mediaSource + '|' + view.cat + '|' + view.drill + '|' + cur + '|' + rowCount;
     var viewKey = state.mediaSource + '|' + view.cat + '|' + view.drill;
     if (list !== prevEl && lastUsbListKey.indexOf(viewKey + '|') === 0) list.scrollTop = prevScroll;
     if (key !== lastUsbListKey) {
@@ -10398,15 +10411,18 @@ button.detail-settings-row.switch-row .stock-row-note {
         renderCcncScreen();
       });
     });
-    Array.prototype.forEach.call(canvas.querySelectorAll('[data-uidx]'), function (b) {
-      if (b.k8Bound) return;
-      b.k8Bound = true;
-      b.addEventListener('click', function () {
+    var list = document.getElementById('cc-u-list');
+    if (list && !list.k8ListClickBound) {
+      list.k8ListClickBound = true;
+      list.addEventListener('click', function (ev) {
+        var b = ev.target;
+        while (b && b !== list && !(b.getAttribute && b.getAttribute('data-uidx') !== null)) b = b.parentNode;
+        if (!b || b === list) return;
         var idx = parseInt(b.getAttribute('data-uidx'), 10);
         if (isNaN(idx) || !allowAction('u-row:' + browseView().cat + ':' + idx)) return;
         selectBrowseRow(idx);
       });
-    });
+    }
     Array.prototype.forEach.call(canvas.querySelectorAll('[data-uback]'), function (b) {
       if (b.k8Bound) return;
       b.k8Bound = true;
@@ -10470,6 +10486,64 @@ button.detail-settings-row.switch-row .stock-row-note {
       art: musicArt(), artAttr: ' data-cc="mdetail" aria-label="재생 화면"'
     });
     return h;
+  }
+
+  /* test155: 0.5~1초마다 오는 재생 위치 방송은 300줄 재생목록·허브 HTML 전체를 재파싱하지 않고 막대·시간 요소만 직접 갱신한다. */
+  function updateCcncProgressOnly(tr) {
+    var canvas = document.getElementById('ccnc-canvas');
+    if (!canvas || !tr) return false;
+    var pct = tr.pct > 0 ? tr.pct : 0;
+    if (state.page === 'music') {
+      var uBar = canvas.querySelector('.cc-u-prog > span');
+      if (uBar) {
+        var uw = Math.round(pct * 3.27) + 'px';
+        if (uBar.style.width !== uw) uBar.style.width = uw;
+        return true;
+      }
+      var kBar = canvas.querySelector('.cc-k-line > span');
+      if (kBar) {
+        var kw = Math.round(pct * 8.8) + 'px';
+        if (kBar.style.width !== kw) kBar.style.width = kw;
+        var times = canvas.querySelectorAll('.cc-k-time');
+        var curT = tr.cur && tr.cur !== '—' ? tr.cur : '';
+        var durT = tr.dur && tr.dur !== '—' ? tr.dur : '';
+        if (times[0] && times[0].textContent !== curT) times[0].textContent = curT;
+        if (times[1] && times[1].textContent !== durT) times[1].textContent = durT;
+        return true;
+      }
+      return false;
+    }
+    if (state.page === 'mediahub') {
+      var act = activeHubSource();
+      var isRadio = act === 'fm' || act === 'am';
+      var hBar = canvas.querySelector('.cc-hub-np-bar > span');
+      if (hBar) {
+        var hw = (isRadio ? 100 : Math.round(pct)) + '%';
+        if (hBar.style.width !== hw) hBar.style.width = hw;
+      }
+      var hTime = canvas.querySelector('.cc-hub-np-time');
+      if (hTime) {
+        var tt = (tr.cur && tr.cur !== '—' && tr.dur && tr.dur !== '—') ? (tr.cur + ' / ' + tr.dur) : '';
+        if (hTime.textContent !== tt) hTime.textContent = tt;
+      }
+      return !!(hBar || hTime);
+    }
+    return false;
+  }
+  function updateSheetProgressOnly(tr) {
+    var canvas = document.getElementById('cc-sheet-canvas');
+    if (!sheetOpen || !canvas || !tr) return false;
+    var bar = canvas.querySelector('.cc-line > span');
+    if (!bar) return false;
+    var w = (tr.pct > 0 ? Math.round(tr.pct * 10.85) : 0) + 'px';
+    if (bar.style.width !== w) bar.style.width = w;
+    var times = canvas.querySelectorAll('.cc-d-time');
+    var curT = tr.cur && tr.cur !== '—' ? tr.cur : '';
+    var durT = tr.dur && tr.dur !== '—' ? tr.dur : '';
+    if (times[0] && times[0].textContent !== curT) times[0].textContent = curT;
+    if (times[1] && times[1].textContent !== durT) times[1].textContent = durT;
+    syncSheetKnob(canvas);
+    return true;
   }
 
   var lastCcncHtml = '';
@@ -14264,9 +14338,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (mediaKey === lastMediaKey) {
         var prog = document.getElementById('home-media-prog');
         if (prog) prog.style.width = track.pct + '%';
-        renderSheet();
+        if (sheetOpen && !updateSheetProgressOnly(track)) renderSheet();
         if (state.page === 'media') renderMediaStage();
-        else if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
+        else if (state.page === 'music' || state.page === 'mediahub') {
+          if (!updateCcncProgressOnly(track)) renderCcncScreen();
+        }
         return;
       }
       lastMediaKey = mediaKey;
@@ -16400,7 +16476,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     cancelGesture();
     layoutHomeCards();
     drawWallpaper();
-    fitCcncCanvas();
+    fitCcncCanvas(true);
     if (sheetOpen) { lastSheetHtml = ''; renderSheet(); }
     if (mediaBarEditorOpen) renderMediaBarEditor();
     updateAllStatuses();

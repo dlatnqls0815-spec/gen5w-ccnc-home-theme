@@ -303,6 +303,34 @@ public class HomeActivity extends Activity {
 
     private boolean relaunching, needWideBtCover, needWideStreamCover;
     private long startedAt, stoppedAtWall;
+    private static final long[] BOOT_MEDIA_RETRY_MS = { 1500L, 4000L, 8000L };
+    private int bootMediaRetryStep = -1;
+    private final Runnable bootMediaRetry = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed() || bootMediaRetryStep < 0 || bootMediaRetryStep >= BOOT_MEDIA_RETRY_MS.length) return;
+            boolean hasRealTrack = !media.title.isEmpty() && !media.placeholderTitle;
+            boolean needsCover = "bt".equals(media.source) || "usb".equals(media.source)
+                || StockMedia.isStreaming(media.source) || "carplay".equals(media.source) || "aa".equals(media.source);
+            if (hasRealTrack && (!needsCover || !coverImage.isEmpty())) {
+                bootMediaRetryStep = -1;
+                return;
+            }
+            final Context app = getApplicationContext();
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() {
+                    try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+                }
+            });
+            if ("usb".equals(media.source) && coverArt != null) {
+                UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, true);
+                coverArt.probeUsbNow();
+            }
+            bootMediaRetryStep++;
+            if (bootMediaRetryStep < BOOT_MEDIA_RETRY_MS.length) {
+                uiHandler.postDelayed(this, BOOT_MEDIA_RETRY_MS[bootMediaRetryStep]);
+            }
+        }
+    };
 
     /** 마지막으로 홈 인텐트(홈 키·바로가기)를 받은 때. 뒤로로 앞에 온 것과 구분한다. */
     private static long lastHomeIntentAt;
@@ -371,6 +399,10 @@ public class HomeActivity extends Activity {
         coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
+                if (image != null && !image.isEmpty()) {
+                    bootMediaRetryStep = -1;
+                    uiHandler.removeCallbacks(bootMediaRetry);
+                }
                 syncCover();
             }
             @Override public void searching(boolean on) {
@@ -539,7 +571,15 @@ public class HomeActivity extends Activity {
             quickControl.start();
             if (pageReady) quickControl.refresh();
         }
-        sendBroadcast(new Intent(StockMedia.REQUEST));
+        final Context app = getApplicationContext();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+            }
+        });
+        uiHandler.removeCallbacks(bootMediaRetry);
+        bootMediaRetryStep = 0;
+        uiHandler.postDelayed(bootMediaRetry, BOOT_MEDIA_RETRY_MS[0]);
         syncControls();
         stopService(new Intent(this, NavBarService.class));
         CornerService.sync(this);
@@ -712,6 +752,8 @@ public class HomeActivity extends Activity {
         // 다음에 앞에 올 때 웹 화면이 다시 그려지기 전에는 라이브 지도를 숨겨 둔다(revealMap 이 보인다)
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
+        uiHandler.removeCallbacks(bootMediaRetry);
+        bootMediaRetryStep = -1;
         mapRevealWait = true;
         cancelMapFade();
         mapSlot.setAlpha(0f);
@@ -794,6 +836,11 @@ public class HomeActivity extends Activity {
                 StockMedia next = media.update("com.hkmc.intent.action.MODE_CHANGED", extras);
                 if (next != media) {
                     media = next;
+                    UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
+                    if (coverArt != null) {
+                        coverArt.update(media, 0);
+                        if ("usb".equals(media.source)) coverArt.probeUsbNow();
+                    }
                     syncMedia();
                 }
             }
