@@ -170,6 +170,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   text-align: center; font-size: 24px; line-height: 30px; color: #b9bdc2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.ttl.mq-on, .art-sub.mq-on { text-align: left; text-overflow: clip; }
 
 /* 진행선 (동그라미 없음, 터치 없음) */
 .bar {
@@ -328,7 +329,9 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     fm: 'FM 라디오',
     am: 'AM 라디오',
     radio: '라디오',
-    nature: '자연의 소리'
+    nature: '자연의 소리',
+    dmb: 'DMB',
+    usbvideo: 'USB 비디오'
   };
   var PLACEHOLDER_TITLES = {
     '블루투스 오디오': 1,
@@ -503,6 +506,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     void stage.offsetWidth;
     stage.classList.add('is-reveal');
     stage.classList.remove('is-loading');
+    scanMarquee();
     clearTimeout(revealCleanTimer);
     revealCleanTimer = setTimeout(function () {
       stage.classList.remove('is-reveal');
@@ -601,6 +605,10 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     refreshArt();
   };
 
+  function scanMarquee() {
+    if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
+  }
+
   function renderSubtitle() {
     if (splitMetaLoading()) {
       var sSkel = skelLineHtml('48%');
@@ -610,6 +618,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     var alb = mediaAlbum || lyricsAlbum;
     var txt = (mediaArtist && alb) ? (mediaArtist + ' · ' + alb) : (mediaArtist || alb || '');
     if (subEl.querySelector('.skel-line') || subEl.textContent !== txt) subEl.textContent = txt;
+    scanMarquee();
   }
 
   function renderMediaText() {
@@ -621,6 +630,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       if (titleEl.querySelector('.skel-line') || titleEl.textContent !== txt) titleEl.textContent = txt;
     }
     renderSubtitle();
+    scanMarquee();
   }
 
   var lastSrcIco = '', lastPlayIco = '';
@@ -732,6 +742,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) {
       lyricsShown = -2;
       syncLyricsHighlight(false);
+    } else if (currentPage === 0) {
+      scanMarquee();
     }
     if (changed && emit !== false) send('split-page:' + currentPage);
   }
@@ -1055,7 +1067,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
         playing = nextPlaying;
 
         var isPlaceholder = !t || (!a && !!PLACEHOLDER_TITLES[t]) ||
-          mediaSource === 'fm' || mediaSource === 'am' || mediaSource === 'radio' || mediaSource === 'nature';
+          mediaSource === 'fm' || mediaSource === 'am' || mediaSource === 'radio' || mediaSource === 'nature' ||
+          mediaSource === 'dmb' || mediaSource === 'usbvideo';
         lyricsState = isPlaceholder ? 'none' : 'wait';
         lyricsLines = [];
         lyricsPlain = [];
@@ -1172,6 +1185,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       revealRequested = true;
       fit();
       if (!revealed) scheduleReveal();
+      scanMarquee();
     }
   };
 
@@ -1209,5 +1223,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   }
 })();
 </script>
+<script>window.K8_MARQUEE = '#title, #sub';</script>
+<script src="marquee.js"></script>
 </body>
 </html>

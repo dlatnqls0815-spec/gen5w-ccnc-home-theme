@@ -29,6 +29,7 @@ public final class UsbCopier {
         }
         File box = new File(KeyHelper.USB_LOG_BOX);
         KeyHelper.log("usb copier ready: " + HelperLaunch.describeCreds() + " box " + box);
+        watchOwnDex();
         while (true) {
             String[] names = box.list();
             if (names != null) {
@@ -36,8 +37,29 @@ public final class UsbCopier {
                     if (name.startsWith("K8-ccNC-log-") && name.endsWith(".txt.ready")) handle(box, name);
                 }
             }
-            try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+            try { Thread.sleep(500); } catch (InterruptedException e) { return; }
         }
+    }
+
+    /** 패키지 업데이트로 k8home-keys.dex 가 바뀌면 구버전 UsbCopier 도 스스로 종료해 새 dex 로 교체되게 한다(test165). */
+    private static void watchOwnDex() {
+        String cp = System.getenv("CLASSPATH");
+        if (cp == null || cp.isEmpty()) return;
+        final File dex = new File(cp.split(":")[0]);
+        final long stamp = dex.lastModified(), size = dex.length();
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                while (true) {
+                    try { Thread.sleep(3000); } catch (InterruptedException ignored) { return; }
+                    if (!dex.exists() || dex.lastModified() != stamp || dex.length() != size) {
+                        KeyHelper.log("usb copier: dex replaced, exiting");
+                        System.exit(0);
+                    }
+                }
+            }
+        }, "k8home-copier-dexwatch");
+        t.setDaemon(true);
+        t.start();
     }
 
     static void handle(File box, String readyName) {
@@ -47,7 +69,12 @@ public final class UsbCopier {
         try {
             // 링크·폴더가 아닌 보통 파일만(정규 경로가 그대로여야 함)
             if (log.isFile() && log.getCanonicalPath().equals(log.getAbsolutePath())) {
-                for (String dir : KeyHelper.usbDirs()) {
+                // UsbCopier 는 gid=media_rw(1023) 이므로 /mnt/media_rw/usb* 를 먼저 시도하고 그다음 /storage/usb* 를 시도한다.
+                java.util.List<String> all = KeyHelper.usbDirs();
+                java.util.List<String> ordered = new java.util.ArrayList<String>(all.size());
+                for (String d : all) if (d.startsWith("/mnt/media_rw/")) ordered.add(d);
+                for (String d : all) if (!d.startsWith("/mnt/media_rw/")) ordered.add(d);
+                for (String dir : ordered) {
                     File out = new File(dir, log.getName());
                     try {
                         copy(log, out);
@@ -73,7 +100,8 @@ public final class UsbCopier {
         } catch (IOException e) {
             KeyHelper.log("usb copier: result " + e);
         }
-        log.delete();
+        // 성공한 경우에만 임시 로그 파일을 지운다: 실패 시 KeyHelper 가 HomeActivity(gid 1015 sdcard_rw)로 logpull 스트리밍한다.
+        if (!"fail".equals(answer)) log.delete();
         ready.delete();
     }
 

@@ -106,6 +106,8 @@ final class StockApps {
             case "fm":
             case "am": component = RADIO; break;
             case "nature": component = NATURE; break;
+            case "dmb": component = DMB; break;
+            case "usbvideo": component = USB_VIDEO; break;
             case "melon":
             case "genie":
                 return openStreaming(context, "melon".equals(source));

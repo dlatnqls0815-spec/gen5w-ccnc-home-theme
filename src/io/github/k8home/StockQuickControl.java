@@ -7,6 +7,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.IBinder;
@@ -143,6 +146,8 @@ final class StockQuickControl {
     private volatile boolean wifiAvailable = true;
     private volatile boolean wifiEnabled;
     private volatile boolean wifiBusy;
+    private volatile boolean wifiConnected;
+    private volatile int wifiLevel = -1;
     private final AtomicInteger wifiToggleSeq = new AtomicInteger();
     private volatile int lastLoggedVoiceStatus = Integer.MIN_VALUE;
 
@@ -188,8 +193,14 @@ final class StockQuickControl {
             } else if (WifiManager.WIFI_STATE_CHANGED_ACTION.equals(action)) {
                 int state = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN);
                 applyWifiState(state);
-                notifyState();
-            } else if (WifiManager.NETWORK_STATE_CHANGED_ACTION.equals(action)) {
+                if (state == WifiManager.WIFI_STATE_ENABLED) {
+                    refreshWifiOnly();
+                } else {
+                    notifyState();
+                }
+            } else if (WifiManager.NETWORK_STATE_CHANGED_ACTION.equals(action)
+                    || WifiManager.RSSI_CHANGED_ACTION.equals(action)
+                    || ConnectivityManager.CONNECTIVITY_ACTION.equals(action)) {
                 refreshWifiOnly();
             }
         }
@@ -210,6 +221,8 @@ final class StockQuickControl {
         filter.addAction(ACTION_MODIFIED_BLF);
         filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
         filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+        filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
+        filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
         try {
             app.registerReceiver(receiver, filter);
             registered = true;
@@ -259,6 +272,8 @@ final class StockQuickControl {
             out.put("wifiAvailable", wifiAvailable);
             out.put("wifiEnabled", wifiEnabled);
             out.put("wifiBusy", wifiBusy);
+            out.put("wifiConnected", wifiConnected);
+            out.put("wifiLevel", wifiLevel);
         } catch (JSONException ignored) { }
         return out;
     }
@@ -842,15 +857,51 @@ final class StockQuickControl {
         if (wm == null) {
             wifiAvailable = false;
             wifiBusy = false;
+            wifiConnected = false;
+            wifiLevel = -1;
             return;
         }
         try {
             applyWifiState(wm.getWifiState());
             wifiAvailable = true;
+            boolean connected = false;
+            int level = -1;
+            if (wifiEnabled) {
+                try {
+                    ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+                    if (cm != null) {
+                        NetworkInfo ni = cm.getNetworkInfo(ConnectivityManager.TYPE_WIFI);
+                        if (ni != null && ni.isConnected()) connected = true;
+                        if (!connected) {
+                            NetworkInfo active = cm.getActiveNetworkInfo();
+                            if (active != null && active.isConnected()
+                                    && active.getType() == ConnectivityManager.TYPE_WIFI) {
+                                connected = true;
+                            }
+                        }
+                    }
+                } catch (RuntimeException ignored) { }
+                if (connected) {
+                    try {
+                        WifiInfo info = wm.getConnectionInfo();
+                        if (info != null && info.getNetworkId() != -1) {
+                            level = WifiManager.calculateSignalLevel(info.getRssi(), 4);
+                        } else {
+                            level = 3;
+                        }
+                    } catch (RuntimeException ignored) {
+                        level = 3;
+                    }
+                }
+            }
+            wifiConnected = connected;
+            wifiLevel = level;
         } catch (RuntimeException e) {
             Log.w(TAG, "readWifiLocked failed: " + e.getMessage());
             wifiAvailable = false;
             wifiBusy = false;
+            wifiConnected = false;
+            wifiLevel = -1;
         }
     }
 
@@ -864,9 +915,13 @@ final class StockQuickControl {
         } else if (state == WifiManager.WIFI_STATE_DISABLED) {
             wifiEnabled = false;
             wifiBusy = false;
+            wifiConnected = false;
+            wifiLevel = -1;
         } else if (state == WifiManager.WIFI_STATE_DISABLING) {
             wifiEnabled = false;
             wifiBusy = true;
+            wifiConnected = false;
+            wifiLevel = -1;
         }
     }
 

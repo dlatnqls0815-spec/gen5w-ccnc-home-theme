@@ -2,15 +2,20 @@
 
 현대·기아·제네시스 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
 
-## ⬇️ 내려받기 (0.5.0-test163, 2026-12-07)
+## ⬇️ 내려받기 (0.5.0-test165, 2026-12-07)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test163.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v0.5.0-test163/k8home-0.5.0-test163.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**Gen5W-ccNC-Home-NEMESIS-0.5.0-test165-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test165-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
+| [**k8home-0.5.0-test165.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v0.5.0-test165/k8home-0.5.0-test165.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
 
 **설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → 88_ccNC_Theme** 설치 → **My Packages → 88_ccNC_Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+
+**test165 (2026-12-07, test164~165 포함)**
+- **상단바 Wi-Fi 아이콘 추가 & 무선충전 아이콘 1개 정리 (test165)**: Wi-Fi 연결 시 블루투스 바로 옆에 신호 세기(3단 호) 아이콘 표시(충전 아이콘과 분리), 무선충전 중 배터리·무선충전 아이콘이 2개 나란히 뜨던 문제 해결(무선충전 아이콘 1개만 표시)
+- **멜론 12곡 초과 곡 이동·USB 진단 로그·순정지도→홈 하단바 싱크 수정 (test164~165)**: 멜론 재생목록 12곡 초과 구간 이동 시 완전 직렬 ACK(`maxInFlight=1`)로 키 겹침/원복 차단 및 폴백 상한 100곡 확장, 진단 로그 USB 저장 3단 폴백(`UsbCopier` 캐시 분리 + 앱 `logpull` 직접 쓰기 + 내부 백업), 순정지도→홈 복귀 시 하단바 조기 소멸을 홈 페이드인과 크로스페이드 싱크
+- **실차 보고 버그 일괄 수정 & 앨범명 UI 개선 (test164)**: 분할위젯 경로 스와이프 검은 화면, DMB 실행 후 음악 복귀 시 오디오/다음곡 충돌, 경로상세안내 버튼 전 화면 노출, 분할창 미디어 긴 제목 마키 미동작, USB 재생화면 곡번호 고정, 대기화면 날짜 미갱신(`00:00~08:59`) 수정 + 홈 미디어 3줄(제목/가수/앨범)·분할창 `가수 · 앨범제목` 표시
 
 **test163 (2026-12-07, test158~163 포함)**
 - **퀵 컨트롤 Wi-Fi 버튼 추가 (test163)**: 3열 남은 여백에 `Wi-Fi` 타일 배치(3열 4/4/4 대칭) — 한 번 누르면 Wi-Fi 켜기/끄기 전환, 길게(500ms) 누르면 순정 5W Wi-Fi 설정(`WifiClientSettings`) 진입

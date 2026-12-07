@@ -174,11 +174,101 @@ final class StockRadio {
         }
     }
 
+    static final int MODE_ALREADY_ACTIVE = 0;
+    static final int MODE_SWITCHED = 1;
+    static final int MODE_SWITCH_FAILED = -1;
+
+    static int modeForSource(String source) {
+        if (source == null) return -1;
+        switch (source) {
+            case "fm": return 0x02;
+            case "am": return 0x04;
+            case "bt": return 0x36;
+            case "usb": return 0x31;
+            case "nature": return 0x81;
+            case "genie": return 0x83;
+            case "melon": return 0x84;
+            case "carplay": return 0x73;
+            case "aa": return 0x74;
+            case "dmb": return 0x16;
+            case "usbvideo": return 0x32;
+            default: return -1;
+        }
+    }
+
+    static boolean modeMatchesSource(int mode, String source) {
+        if (mode < 0 || source == null || source.isEmpty()) return false;
+        switch (source) {
+            case "fm": return mode == 0x02 || mode == 0x03;
+            case "am": return mode == 0x04;
+            case "radio": return mode == 0x02 || mode == 0x03 || mode == 0x04;
+            case "bt": return mode == 0x36;
+            case "usb": return mode == 0x31 || mode == 0x21;
+            case "nature": return mode == 0x81;
+            case "genie": return mode == 0x83;
+            case "melon": return mode == 0x84;
+            case "carplay": return mode == 0x73;
+            case "aa": return mode == 0x74;
+            case "dmb": return mode == 0x16 || mode == 0x17;
+            case "usbvideo": return mode == 0x32;
+            default: return false;
+        }
+    }
+
+    static boolean isVideoMode(int mode) {
+        return mode == 0x16 || mode == 0x17 || mode == 0x32;
+    }
+
+    static boolean isSourceModeActive(Context context, String source) {
+        int cur = currentMode(context);
+        return cur >= 0 && modeMatchesSource(cur, source);
+    }
+
+    /**
+     * 워커 스레드 전용: 현재 순정 ModeManager 모드가 목표 음원과 다르면(예: DMB 0x16/0x17 활성)
+     * 목표 음원으로 동기 전환한다.
+     */
+    static int ensureSourceActiveSync(Context context, String source) {
+        int targetMode = modeForSource(source);
+        if (targetMode < 0) return MODE_ALREADY_ACTIVE;
+        Context appCtx = context.getApplicationContext();
+        int cur = currentMode(appCtx);
+        if (cur < 0 || modeMatchesSource(cur, source)) return MODE_ALREADY_ACTIVE;
+        Log.i(TAG, "ensureSourceActiveSync: current=0x" + Integer.toHexString(cur)
+            + " -> switch to " + source + " (0x" + Integer.toHexString(targetMode) + ")");
+        if ("usb".equals(source) && usbUnavailable(appCtx)) return MODE_SWITCH_FAILED;
+        changeSource(appCtx, source);
+        boolean fallbackTried = false;
+        long start = android.os.SystemClock.elapsedRealtime();
+        while (android.os.SystemClock.elapsedRealtime() - start < 650L) {
+            try { Thread.sleep(100L); } catch (InterruptedException ignored) { break; }
+            int nowMode = currentMode(appCtx);
+            if (modeMatchesSource(nowMode, source)) {
+                StockMedia.syncModeOwnerFromMode(nowMode);
+                Log.i(TAG, "ensureSourceActiveSync: switched to " + source + " in "
+                    + (android.os.SystemClock.elapsedRealtime() - start) + "ms");
+                return MODE_SWITCHED;
+            }
+            if (!fallbackTried && android.os.SystemClock.elapsedRealtime() - start >= 300L) {
+                fallbackTried = true;
+                invokeChangeModeFallback(appCtx, source, targetMode);
+            }
+        }
+        int endMode = currentMode(appCtx);
+        if (modeMatchesSource(endMode, source)) {
+            StockMedia.syncModeOwnerFromMode(endMode);
+            return MODE_SWITCHED;
+        }
+        Log.w(TAG, "ensureSourceActiveSync: still mode=0x" + Integer.toHexString(endMode) + " for " + source);
+        return MODE_SWITCH_FAILED;
+    }
+
     /** Stock audio source change without opening the player (runs ModeManager IPC off the UI thread). */
     static boolean changeSource(Context context, final String source) {
         final Context appCtx = context.getApplicationContext();
         if ("fm".equals(source) || "am".equals(source)) {
-            sourceSwitchSeq.incrementAndGet();   // 대기 중인 이전 BT/스트리밍 폴백이 라디오 전환을 덮지 않게 무효화
+            final int radioSeq = sourceSwitchSeq.incrementAndGet();   // 대기 중인 이전 BT/스트리밍 폴백이 라디오 전환을 덮지 않게 무효화
+            final int radioMode = "fm".equals(source) ? 0x02 : 0x04;
             // ModeManager.changeMode 는 FM1_SHORTCUT(EXTRA_RUNNING_STATE=1)을 보내 순정 라디오 화면이 앞으로 뜬다.
             // 순정 라디오의 VIT_NOTI_AV_MODE_CHANGE(Value2=0, DealerMode=1)는 화면을 띄우지 않고 소리만 바꾼다.
             Intent intent = new Intent(MODE_CHANGE).setPackage(PACKAGE)
@@ -191,6 +281,15 @@ final class StockRadio {
                 MediaKeys.cancelStockPopup(appCtx, "radio");
                 requestMediaRefresh(appCtx, false);
                 Log.i(TAG, "changeSource radio bg " + source);
+                modeWorker().postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (radioSeq != sourceSwitchSeq.get()) return;
+                        int cur = currentMode(appCtx);
+                        if (cur < 0 || modeMatchesSource(cur, source)) return;
+                        Log.i(TAG, "changeSource " + source + " still mode=0x" + Integer.toHexString(cur) + " -> fallback");
+                        invokeModeSwitch(appCtx, source, radioMode);
+                    }
+                }, 350);
                 return true;
             } catch (RuntimeException failure) {
                 Log.w(TAG, "changeSource radio " + source + " failed: " + failure);
@@ -205,6 +304,8 @@ final class StockRadio {
             case "nature": mode = 0x81; break;
             case "genie": mode = 0x83; break;
             case "melon": mode = 0x84; break;
+            case "carplay": mode = 0x73; break;
+            case "aa": mode = 0x74; break;
             default: return false;
         }
         final int seq = sourceSwitchSeq.incrementAndGet();
@@ -237,40 +338,43 @@ final class StockRadio {
                     invokeModeSwitch(appCtx, source, mode);
                 }
             }, 120);
-            return true;
-        }
-
-        modeWorker().post(new Runnable() {
-            @Override public void run() {
-                if (seq != sourceSwitchSeq.get()) return;
-                invokeModeSwitch(appCtx, source, mode);
-            }
-        });
-        if ("usb".equals(source)) {
-            // launchModeByWidget(0x31, false) 뒤 350ms 내 USB 모드로 전환되지 않았으면 changeMode(0x31, false)로 폴백한다.
-            modeWorker().postDelayed(new Runnable() {
+        } else {
+            modeWorker().post(new Runnable() {
                 @Override public void run() {
                     if (seq != sourceSwitchSeq.get()) return;
-                    int cur = currentMode(appCtx);
-                    if (cur == 0x31 || cur == 0x21) {
-                        Log.i(TAG, "changeSource usb active mode=0x" + Integer.toHexString(cur));
-                        return;
-                    }
-                    Log.i(TAG, "changeSource usb check mode=0x" + Integer.toHexString(cur) + " -> fallback changeMode(0x31)");
-                    Object manager = modeManager(appCtx);
-                    if (manager != null && changeModeMethod != null) {
-                        try {
-                            Object result = changeModeMethod.invoke(manager, 0x31, false);
-                            MediaKeys.cancelStockPopup(appCtx, "usb");
-                            Log.i(TAG, "changeSource usb fallback changeMode(0x31) -> " + result);
-                        } catch (Exception | LinkageError failure) {
-                            Log.w(TAG, "changeSource usb fallback failed: " + failure);
-                        }
-                    }
+                    invokeModeSwitch(appCtx, source, mode);
                 }
-            }, 350);
+            });
         }
+        // DMB(0x16/0x17) 등에서 launchModeByWidget 이 무시되는 경우를 대비해 모든 음원에 changeMode 폴백 검증을 둔다.
+        modeWorker().postDelayed(new Runnable() {
+            @Override public void run() {
+                if (seq != sourceSwitchSeq.get()) return;
+                int cur = currentMode(appCtx);
+                if (cur < 0 || modeMatchesSource(cur, source)) {
+                    Log.i(TAG, "changeSource " + source + " active mode=0x" + Integer.toHexString(cur));
+                    return;
+                }
+                Log.i(TAG, "changeSource " + source + " check mode=0x" + Integer.toHexString(cur)
+                    + " -> fallback changeMode(0x" + Integer.toHexString(mode) + ")");
+                invokeChangeModeFallback(appCtx, source, mode);
+            }
+        }, "bt".equals(source) ? 450 : 350);
         return true;
+    }
+
+    private static void invokeChangeModeFallback(Context appCtx, String source, int mode) {
+        Object manager = modeManager(appCtx);
+        if (manager != null && changeModeMethod != null) {
+            try {
+                Object result = changeModeMethod.invoke(manager, mode, false);
+                MediaKeys.cancelStockPopup(appCtx, source);
+                Log.i(TAG, "changeSource " + source + " fallback changeMode(0x"
+                    + Integer.toHexString(mode) + ") -> " + result);
+            } catch (Exception | LinkageError failure) {
+                Log.w(TAG, "changeSource " + source + " fallback failed: " + failure);
+            }
+        }
     }
 
     private static void invokeModeSwitch(Context appCtx, String source, int mode) {
@@ -459,7 +563,7 @@ final class StockRadio {
             out.put("usb", mediaAvailable(context, 0x31));
             out.put("usbVideo", mediaAvailable(context, 0x32));
             out.put("bt", mediaAvailable(context, 0x36));
-            out.put("dmb", mediaAvailable(context, 0x06));
+            out.put("dmb", mediaAvailable(context, 0x16));
         } catch (JSONException ignored) { }
         return out.toString();
     }

@@ -173,9 +173,213 @@ final class MediaKeys {
         return askHelper(which);
     }
 
-    /** 테스터 진단 로그를 도우미가 USB 에 쓴다("ok usb0" / "fail" / "" 도우미 없음). 몇 초 걸리니 UI 스레드 밖에서. */
+    /** 테스터 진단 로그를 도우미가 USB 에 쓴다("ok usb0" / "local <file> ..." / "fail ..." / "" 도우미 없음). 몇 초 걸리니 UI 스레드 밖에서. */
     static String saveDiagnosticLog() {
-        return askHelper("log", 30000);
+        return saveDiagnosticLog(null);
+    }
+
+    /**
+     * 테스터 진단 로그를 저장한다(UI 스레드 밖에서 호출).
+     * 1차/2차로 도우미·UsbCopier 가 USB 에 직접 쓰고, 권한 문제(예: /storage/usb0 가 gid=1015 sdcard_rw 전용)로
+     * 실패하면 도우미가 임시 파일("pull <name>")을 넘겨 준다. 앱 프로세스(WRITE_EXTERNAL_STORAGE, gid=1015)가
+     * LocalSocket logpull 로 받아 USB 에 직접 기록하고, USB 가 없거나 못 쓰면 /sdcard/K8Home 에 백업한다(test165).
+     */
+    static String saveDiagnosticLog(Context context) {
+        String reply = askHelper("log", 45000);
+        if (reply == null || reply.isEmpty()) return "";
+        if (!reply.startsWith("pull ")) return reply;
+        String fileName = reply.substring(5).trim();
+        if (!isSafeDiagLogName(fileName)) return "fail bad-name";
+        java.io.File cacheDir = context != null ? context.getCacheDir() : null;
+        if (cacheDir == null || !cacheDir.isDirectory()) {
+            cacheDir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "K8Home");
+            cacheDir.mkdirs();
+        }
+        java.io.File tmp = new java.io.File(cacheDir, fileName + ".tmp");
+        try {
+            long pulled = pullLogFromHelper(fileName, tmp);
+            if (pulled <= 0) return "fail pull";
+            java.util.List<String> usbDirs = findWritableUsbDirs();
+            for (String dirPath : usbDirs) {
+                java.io.File dir = new java.io.File(dirPath);
+                if (!dir.isDirectory()) continue;
+                java.io.File outFile = new java.io.File(dir, fileName);
+                try {
+                    copyFileSynced(tmp, outFile);
+                    if (outFile.isFile() && outFile.length() == pulled) {
+                        Log.i(TAG, "saved diagnostic log via app logpull to " + outFile + " (" + pulled + " bytes)");
+                        return "ok " + dir.getName();
+                    }
+                    outFile.delete();
+                } catch (Exception e) {
+                    Log.w(TAG, "app usb log write failed at " + dirPath + ": " + e);
+                    outFile.delete();
+                }
+            }
+            java.io.File localDir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "K8Home");
+            if (localDir.isDirectory() || localDir.mkdirs()) {
+                java.io.File localFile = new java.io.File(localDir, fileName);
+                try {
+                    copyFileSynced(tmp, localFile);
+                    if (localFile.isFile() && localFile.length() == pulled) {
+                        pruneOldLocalLogs(localDir, 3);
+                        Log.i(TAG, "saved diagnostic log fallback to " + localFile + " (" + pulled + " bytes)");
+                        return "local " + fileName + (usbDirs.isEmpty() ? " no-usb" : " usb-err");
+                    }
+                    localFile.delete();
+                } catch (Exception e) {
+                    Log.w(TAG, "app local log fallback failed: " + e);
+                    localFile.delete();
+                }
+            }
+            return usbDirs.isEmpty() ? "fail no-usb" : "fail write";
+        } finally {
+            tmp.delete();
+        }
+    }
+
+    private static boolean isSafeDiagLogName(String name) {
+        return name != null && name.startsWith("K8-ccNC-log-") && name.endsWith(".txt")
+            && name.length() <= 64 && name.indexOf('/') < 0 && name.indexOf('\\') < 0 && !name.contains("..");
+    }
+
+    private static long pullLogFromHelper(String fileName, java.io.File dest) {
+        LocalSocket socket = new LocalSocket();
+        try {
+            socket.connect(new LocalSocketAddress(SOCKET));
+            socket.setSoTimeout(30000);
+            socket.getOutputStream().write(("logpull " + fileName + "\n").getBytes("US-ASCII"));
+            socket.getOutputStream().flush();
+            InputStream in = socket.getInputStream();
+            byte[] headerBuf = new byte[128];
+            int hLen = 0;
+            boolean sawNewline = false;
+            while (hLen < headerBuf.length) {
+                int b = in.read();
+                if (b < 0) break;
+                if (b == '\n') {
+                    sawNewline = true;
+                    break;
+                }
+                headerBuf[hLen++] = (byte) b;
+            }
+            if (!sawNewline) return -1L;
+            String header = new String(headerBuf, 0, hLen, "US-ASCII").trim();
+            if (!header.startsWith("ok ")) {
+                Log.w(TAG, "helper logpull rejected: " + header);
+                return -1L;
+            }
+            long expected;
+            try {
+                expected = Long.parseLong(header.substring(3).trim());
+            } catch (NumberFormatException e) {
+                return -1L;
+            }
+            if (expected <= 0L || expected > 16L * 1024L * 1024L) return -1L;
+            java.io.FileOutputStream out = new java.io.FileOutputStream(dest);
+            long total = 0L;
+            try {
+                byte[] buf = new byte[16384];
+                while (total < expected) {
+                    int want = (int) Math.min(buf.length, expected - total);
+                    int n = in.read(buf, 0, want);
+                    if (n <= 0) break;
+                    out.write(buf, 0, n);
+                    total += n;
+                }
+                out.flush();
+                out.getFD().sync();
+            } finally {
+                out.close();
+            }
+            return total == expected ? total : -1L;
+        } catch (Exception e) {
+            Log.w(TAG, "helper logpull failed: " + e);
+            return -1L;
+        } finally {
+            try { socket.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    private static java.util.List<String> findWritableUsbDirs() {
+        java.util.List<String> storage = new java.util.ArrayList<String>();
+        java.util.List<String> raw = new java.util.ArrayList<String>();
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/mounts"));
+            try {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    String[] f = line.split(" ");
+                    if (f.length < 4) continue;
+                    String mp = f[1], fs = f[2], opts = f[3];
+                    if (isPseudoFs(fs) || isReadOnlyMount(opts)) continue;
+                    if ((mp.matches("/storage/usb[0-9]+") || mp.matches("/storage/udisk[0-9]*")
+                            || mp.matches("/mnt/usb[0-9]*") || mp.startsWith("/mnt/usb_storage"))
+                            && !storage.contains(mp)) {
+                        storage.add(mp);
+                    } else if ((mp.matches("/mnt/media_rw/usb[0-9]+") || mp.matches("/mnt/media_rw/udisk[0-9]*"))
+                            && !raw.contains(mp)) {
+                        raw.add(mp);
+                    }
+                }
+            } finally {
+                r.close();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "read /proc/mounts failed: " + e);
+        }
+        storage.addAll(raw);
+        return storage;
+    }
+
+    private static boolean isPseudoFs(String fs) {
+        return "tmpfs".equals(fs) || "rootfs".equals(fs) || "sysfs".equals(fs)
+            || "proc".equals(fs) || "devtmpfs".equals(fs) || "cgroup".equals(fs)
+            || "debugfs".equals(fs) || "usbfs".equals(fs);
+    }
+
+    private static boolean isReadOnlyMount(String opts) {
+        if (opts == null) return false;
+        for (String o : opts.split(",")) {
+            if ("ro".equals(o)) return true;
+        }
+        return false;
+    }
+
+    private static void copyFileSynced(java.io.File src, java.io.File dst) throws java.io.IOException {
+        java.io.FileInputStream in = new java.io.FileInputStream(src);
+        try {
+            java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
+            try {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+                out.getFD().sync();
+            } finally {
+                out.close();
+            }
+        } finally {
+            in.close();
+        }
+    }
+
+    private static void pruneOldLocalLogs(java.io.File dir, int keep) {
+        java.io.File[] all = dir.listFiles();
+        if (all == null) return;
+        java.util.List<java.io.File> logs = new java.util.ArrayList<java.io.File>();
+        for (java.io.File f : all) {
+            if (f != null && f.isFile() && isSafeDiagLogName(f.getName())) logs.add(f);
+        }
+        if (logs.size() <= keep) return;
+        java.util.Collections.sort(logs, new java.util.Comparator<java.io.File>() {
+            @Override public int compare(java.io.File a, java.io.File b) {
+                return Long.compare(b.lastModified(), a.lastModified());
+            }
+        });
+        for (int i = keep; i < logs.size(); i++) {
+            logs.get(i).delete();
+        }
     }
 
     /**
@@ -332,13 +536,22 @@ final class MediaKeys {
         return queryHelperPlaylist("usblist");
     }
 
+    /** 멜론·지니 streamjump 진행 중에는 멜론 앱으로 PAGE_CHANGED 방송을 연사하지 않아 메인 스레드 경합을 막는다. */
+    private static volatile boolean streamJumpBusy;
+
     /** 멜론·지니 곡 고속 점프(TUNE 223/224 + moveIndex 폐루프 + TUNE_ENTER 243, 메인 스레드 밖에서 호출). */
     static String jumpStreamingTrack(Context context, String source, int targetIdx, int curIdx, int listSize) {
         if ((!"melon".equals(source) && !"genie".equals(source)) || targetIdx < 0) return "bad";
         Context app = context.getApplicationContext();
-        cancelStockPopup(app, source);
-        String cmd = "streamjump " + source + " " + targetIdx + " " + curIdx + " " + Math.max(0, listSize);
-        String reply = askHelper(cmd, 11000, true);
+        streamJumpBusy = true;
+        String reply;
+        try {
+            cancelStockPopup(app, source);
+            String cmd = "streamjump " + source + " " + targetIdx + " " + curIdx + " " + Math.max(0, listSize);
+            reply = askHelper(cmd, 27000, true);
+        } finally {
+            streamJumpBusy = false;
+        }
         if (reply != null && reply.startsWith("ok")) {
             cancelStockPopup(app, source);
             StockRadio.requestMediaRefresh(app);
@@ -729,7 +942,9 @@ final class MediaKeys {
         Context app = context.getApplicationContext();
         cancelStreamOsdNow(app);
         app.sendBroadcast(homePageZero().setPackage("com.mobis.splitscreen.right"));
-        app.sendBroadcast(homePageZero().setPackage("com.daudio.app.musicstreaming"));
+        if (!streamJumpBusy) {
+            app.sendBroadcast(homePageZero().setPackage("com.daudio.app.musicstreaming"));
+        }
     }
 
     /** 비동기 스레드에서 라디오·블루투스·스트리밍 팝업을 즉시 닫는다. */
@@ -834,6 +1049,7 @@ final class MediaKeys {
 
     static int cancelMaskFor(String source) {
         if (source == null || source.isEmpty()) return CANCEL_ALL;
+        if ("dmb".equals(source) || "usbvideo".equals(source)) return 0;
         if ("melon".equals(source) || "genie".equals(source)) return CANCEL_STREAM;
         if ("usb".equals(source)) return CANCEL_MEDIA | CANCEL_USB;
         if ("bt".equals(source) || "carplay".equals(source) || "aa".equals(source)) return CANCEL_MEDIA;
@@ -851,6 +1067,7 @@ final class MediaKeys {
     static void cancelStockPopup(Context context, String source) {
         final Context app = context.getApplicationContext();
         final int mask = cancelMaskFor(source);
+        if (mask == 0) return;
         if ((mask & CANCEL_RADIO) != 0 && !radioSplitInitTried) initRadioPopupGuard(app);
         if ((mask & CANCEL_STREAM) != 0 && !streamSplitInitTried) initStreamPopupGuard(app);
         if ((mask & CANCEL_USB) != 0 && !usbSplitInitTried) initUsbPopupGuard(app);
@@ -895,7 +1112,9 @@ final class MediaKeys {
                             if (forced || now - lastStreamZero >= sGap) {
                                 lastStreamZero = now;
                                 app.sendBroadcast(homePageZero().setPackage("com.mobis.splitscreen.right"));
-                                app.sendBroadcast(homePageZero().setPackage("com.daudio.app.musicstreaming"));
+                                if (!streamJumpBusy) {
+                                    app.sendBroadcast(homePageZero().setPackage("com.daudio.app.musicstreaming"));
+                                }
                             }
                         }
                         // 자연의 소리·라디오 팝업은 홈 0쪽 방송으로만 닫힌다. 팝업 알림이 안 올 때도 있어(2026-11-24 실차)

@@ -1106,7 +1106,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .top-status { display: inline-flex; align-items: center; gap: 10px; margin-right: 18px; color: #eef3f9; }
 /* ccNC status glyphs left of the clock (photos of the stock ccNC settings screens): icon only. */
 .top-status:empty { display: none; }
-.top-status svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.top-status svg { width: 22px; height: 22px; -webkit-flex-shrink: 0; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .top-status .is-call { color: #53d7c0; }
 .top-status .is-warn { color: #f0a33c; }
 /* ccNC-style low fuel notice: dark pill under the status bar with a nearby gas station shortcut. */
@@ -1459,6 +1459,18 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .theme-dial-actions { white-space: normal; }
 .split-live-state { width: 100%; padding: 12px; }
 .split-live-state .theme-control { white-space: normal; }
+.split-content-box > div { min-width: 0; max-width: 100%; }
+.split-live-state.is-media { min-width: 0; max-width: 100%; overflow: hidden; }
+.split-live-state.is-media h3, .split-live-state.is-media p,
+.split-media-title, .split-media-sub {
+  display: block; width: 100%; max-width: 100%;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.split-live-state.is-media h3.mq-on, .split-live-state.is-media p.mq-on,
+.split-media-title.mq-on, .split-media-sub.mq-on {
+  text-align: left; text-overflow: clip;
+}
+.split-live-state.is-media .split-media-meta { font-size: .85em; opacity: .78; margin-top: 4px; }
 .bb-icon-tabs .tab-name { display: inline-block; font-size: 12px; margin-left: 5px; }
 @media (max-width: 1100px) { .bb-icon-tabs .tab-name { display: none; } }
 .media-state-card { margin: auto 0; }
@@ -1739,6 +1751,12 @@ button.detail-settings-row[data-driver][aria-pressed=true]:after { content: '✓
 .hcard-caption { align-items: flex-end; padding: 0 1.55vw .95vw; }
 .hcard-caption-main { align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; padding: 1.4vw 0 1.8vw; }
 .hcard-caption-main span { margin-top: 0; }
+.hcard-media .hcard-caption-main span { display: block; }
+.hcard-media .hcard-caption-main span[hidden] { display: none; }
+.hcard-media .hcard-caption-main.has-album { padding: 1.0vw 0 1.15vw; }
+.hcard-media .hcard-caption-main.has-album strong { font-size: 1.5vw; line-height: 1.2; }
+.hcard-media .hcard-caption-main.has-album #home-media-sub { font-size: 1.22vw; line-height: 1.22; }
+.hcard-media .hcard-caption-main.has-album #home-media-album { font-size: 1.08vw; line-height: 1.22; opacity: .78; }
 .hcard-caption-main span .ico { width: 2vw !important; height: 2vw !important; }
 .circle-btn { width: 5.2vw; height: 5.2vw; }
 .hcard-circles { gap: 1.45vw; }
@@ -2099,6 +2117,10 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .legacy .hcard-caption-main { position: relative; display: block; text-align: left; height: 100%; padding: 0; }
 .legacy .hcard-caption-main strong { position: absolute; top: 1.4vw; left: 0; right: 0; }
 .legacy .hcard-caption-main span { position: absolute; bottom: 1.8vw; left: 0; right: 0; display: block; }
+.legacy .hcard-caption-main span[hidden] { display: none; }
+.legacy .hcard-media .hcard-caption-main.has-album strong { top: 1.1vw; font-size: 1.5vw; line-height: 1.2; }
+.legacy .hcard-media .hcard-caption-main.has-album #home-media-sub { top: 4.35vw; bottom: auto; font-size: 1.22vw; line-height: 1.22; }
+.legacy .hcard-media .hcard-caption-main.has-album #home-media-album { top: auto; bottom: 1.45vw; font-size: 1.08vw; line-height: 1.22; opacity: .78; }
 .legacy .hcard-caption-main span .ico { display: inline-block; vertical-align: middle; margin-right: .4vw; }
 .legacy .hcard-circles { flex-shrink: 0; }
 .legacy .hcard-circles > * { flex: none; }
@@ -4939,7 +4961,8 @@ button.detail-settings-row.switch-row .stock-row-note {
         <div class="hcard-caption">
           <button type="button" class="hcard-caption-main" data-open="nowplaying">
             <strong id="home-media-title">Synthetic Sympathy</strong>
-            <span id="home-media-sub">Who-ya Extended · 스마트폰 추천 · 무손실</span>
+            <span id="home-media-sub">Who-ya Extended</span>
+            <span id="home-media-album" class="hcard-album" hidden></span>
           </button>
           <div class="hcard-circles" aria-label="미디어 제어">
             <button type="button" class="circle-btn media-ring" id="home-play-btn" title="재생 / 일시정지" aria-label="재생 또는 일시정지">
@@ -5509,7 +5532,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     naviVoice: 16, naviVoiceMin: 0, naviVoiceMax: 45, naviAppMuted: false, naviVoiceMuted: false,
     naviEffect: 14, naviEffectMin: 0, naviEffectMax: 45, naviEffectMuted: false,
     voiceRecording: false, voiceBusy: false, rearSleep: false, displayOff: false,
-    wifiAvailable: true, wifiEnabled: false, wifiBusy: false
+    wifiAvailable: true, wifiEnabled: false, wifiBusy: false, wifiConnected: false, wifiLevel: -1
   };
   var wifiLongBlockUntil = 0;
   var qcLock = { bright: 0, brightAuto: 0, nvoice: 0, neffect: 0 };
@@ -5883,6 +5906,17 @@ button.detail-settings-row.switch-row .stock-row-note {
     return state.clock24 === null ? systemSettings.clock24 === true : state.clock24;
   }
 
+  // Gen5W 커스텀 타임존(Mobis/UTC+09:00)에서 Chrome 30 번들 ICU 가 toLocaleDateString/toLocaleString 을 UTC(-9h)로
+  // 폴백해 매일 00:00~08:59 전날 날짜가 표시됐다. Date 로컬 메서드(getFullYear/getMonth/getDate/getHours)로 직접 포맷한다.
+  function formatLocalDate(d) {
+    return d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.';
+  }
+  function formatLocalDateTime(d) {
+    var h = d.getHours(), m = ('0' + d.getMinutes()).slice(-2);
+    var ampm = h >= 12 ? '오후' : '오전';
+    return formatLocalDate(d) + ' ' + ampm + ' ' + (h % 12 || 12) + ':' + m;
+  }
+
   function routeMetricParts(data) {
     return [data.distance, data.remaining && '남은 ' + data.remaining, data.arrival && '도착 ' + data.arrival]
       .filter(Boolean);
@@ -5899,7 +5933,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function sourceLabel(source) {
     return {bt:'블루투스 오디오', usb:'USB 오디오', fm:'FM 라디오', am:'AM 라디오',
       radio:'라디오', nature:'자연의 소리', melon:'멜론', genie:'지니 뮤직',
-      carplay:'CarPlay 오디오', aa:'Android Auto 오디오'}[source] || '';
+      carplay:'CarPlay 오디오', aa:'Android Auto 오디오', dmb:'DMB', usbvideo:'USB 비디오'}[source] || '';
   }
 
   // 앱 페이지(apps1~apps4)마다 독립된 상설 <section>을 유지해 전환 끝 DOM 재조립·깜빡임과 뚝 점프를 없앤다.
@@ -7382,6 +7416,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     var loading = mediaMetaLoading();
     var titleEl = document.getElementById('home-media-title');
     var subEl = document.getElementById('home-media-sub');
+    var albumEl = document.getElementById('home-media-album');
+    var capMain = titleEl ? titleEl.parentNode : null;
     var stTrack = document.getElementById('standby-track');
     var stArtist = document.getElementById('standby-artist');
     if (loading) {
@@ -7389,14 +7425,31 @@ button.detail-settings-row.switch-row .stock-row-note {
       var sSkel = skelLineHtml('46%');
       if (titleEl && titleEl.innerHTML !== tSkel) titleEl.innerHTML = tSkel;
       if (subEl && subEl.innerHTML !== sSkel) subEl.innerHTML = sSkel;
+      if (albumEl) { albumEl.hidden = true; if (albumEl.textContent) albumEl.textContent = ''; }
+      if (capMain) capMain.classList.remove('has-album');
       if (stTrack && stTrack.innerHTML !== tSkel) stTrack.innerHTML = tSkel;
       if (stArtist && stArtist.innerHTML !== sSkel) stArtist.innerHTML = sSkel;
     } else {
       var titleTxt = tr.title || '';
-      var subTxt = [tr.artist, tr.album, mediaSettings].filter(Boolean).join(' · ');
-      var stSub = (tr.artist || '') + (tr.album ? ' · ' + tr.album : '');
+      var isTrack = isTrackMediaSource(state.mediaSource);
+      var albumTxt = isTrack ? (tr.album || (state.mediaSource === 'usb' ? usbState.album : '') || '') : '';
+      var subTxt = isTrack
+        ? (tr.artist || mediaSettings || '')
+        : [tr.artist, mediaSettings].filter(Boolean).join(' · ');
+      var showAlbum = !!(isTrack && albumTxt);
+      var stSub = (tr.artist || '') + (albumTxt ? ' · ' + albumTxt : '');
       if (titleEl && (titleEl.querySelector('.k8-skel-line') || titleEl.textContent !== titleTxt)) titleEl.textContent = titleTxt;
       if (subEl && (subEl.querySelector('.k8-skel-line') || subEl.textContent !== subTxt)) subEl.textContent = subTxt;
+      if (albumEl) {
+        if (showAlbum) {
+          albumEl.hidden = false;
+          if (albumEl.textContent !== albumTxt) albumEl.textContent = albumTxt;
+        } else {
+          albumEl.hidden = true;
+          if (albumEl.textContent) albumEl.textContent = '';
+        }
+      }
+      if (capMain) setClass(capMain, 'has-album', showAlbum);
       if (stTrack && (stTrack.querySelector('.k8-skel-line') || stTrack.textContent !== titleTxt)) stTrack.textContent = titleTxt;
       if (stArtist && (stArtist.querySelector('.k8-skel-line') || stArtist.textContent !== stSub)) stArtist.textContent = stSub;
     }
@@ -9594,7 +9647,13 @@ button.detail-settings-row.switch-row .stock-row-note {
   function setLyrics(key, json) {
     if (key !== lyricsKey) return;
     var data = parseHostJson(json, {}), lines = [];
-    if (data.album && !state.tracks[0].album) { state.tracks[0].album = data.album; renderSheet(); }
+    if (data.album && !state.tracks[0].album) {
+      state.tracks[0].album = data.album;
+      updateHomeMediaText();
+      refreshSplitIfActive('media');
+      renderSheet();
+      if (state.page === 'mediahub') renderCcncScreen();
+    }
     String(data.synced || '').split('\n').forEach(function (raw) {
       var text = raw.replace(/\[[^\]]*\]/g, '').trim(), m, re = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
       while ((m = re.exec(raw))) lines.push({ t: (+m[1] * 60 + +m[2]) * 1000, text: text });
@@ -9715,8 +9774,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     var tw = usbLive ? 'width:960px;' : '';   // 오른쪽 열(셔플·반복·숨김)이 보이면 긴 글자가 닿지 않게
     var usbHtml = '';
     if (usbLive) {
-      var order = usbState.total > 0 ? (Math.max(1, usbState.idx) + '/' + usbState.total)
-        : (musicPlaylists.usb.items.length && playlistCurrentIndex('usb') >= 0 ? (playlistCurrentIndex('usb') + 1) + '/' + musicPlaylists.usb.items.length : '');
+      var plCur = (musicPlaylists.usb && musicPlaylists.usb.items.length) ? playlistCurrentIndex('usb') : -1;
+      var order = plCur >= 0
+        ? ((plCur + 1) + '/' + Math.max(usbState.total || 0, musicPlaylists.usb.items.length))
+        : (usbState.total > 0 && usbState.idx > 0 ? (usbState.idx + '/' + usbState.total) : '');
       var rp = usbState.repeat;
       usbHtml =
         (order ? '<span class="ccnc-pos cc-s-order" style="top:210px">' + SHEET_ICO.note + escapeText(order) + '</span>' : '') +
@@ -10029,8 +10090,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     }, 220);
   }
 
-  /* 0.5.0-test158: 멜론·지니는 TUNE 키 폐루프 고속 점프(15곡 이상 무제한), USB는 바인더 즉시 점프, 구형 도우미는 폐루프 이전/다음 폴백. */
-  var MAX_PL_STEPS = 12;
+  /* 0.5.0-test165: 멜론·지니는 TUNE 키 직렬 ACK 폐루프 고속 점프, USB는 바인더 즉시 점프, 폴백도 100곡까지 허용. */
+  var MAX_PL_STEPS = 100;
   var PL_STEP_INTERVAL_MS = 480;
   var PL_CLOSED_LOOP_TIMEOUT_MS = 1200;
   var musicPlaylists = {
@@ -10152,9 +10213,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     entry.radio = Array.isArray(data.radioItems) ? data.radioItems : [];
     entry.fetchedAt = Date.now();
     entry.status = items.length ? 'ok' : (data.status || 'empty');
-    if (state.page === 'music' && state.mediaSource === src) {
+    if (state.mediaSource === src) {
       syncPlaylistAlbumFallback(src);
-      renderCcncScreen();
+      if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
     }
   }
   function syncPlaylistAlbumFallback(src) {
@@ -10165,6 +10226,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     var idx = playlistCurrentIndex(src);
     if (entry && idx >= 0 && entry.items[idx] && entry.items[idx].al) {
       tr.album = entry.items[idx].al;
+      updateHomeMediaText();
+      refreshSplitIfActive('media');
+      renderSheet();
     }
   }
   function cancelPlaylistStep(skipNative) {
@@ -10372,7 +10436,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           cancelPlaylistStep();
           if (state.page === 'music') renderCcncScreen();
         }
-      }, 11500);
+      }, 28500);
       return;
     }
     startFallbackPlaylistStep(src, targetIdx);
@@ -10589,9 +10653,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
       }
     }
-    if (state.page === 'music' && state.mediaSource === 'usb') {
+    if (state.mediaSource === 'usb') {
       syncPlaylistAlbumFallback('usb');
-      renderCcncScreen();
+      if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
+      renderSheet();
     }
   }
   var lastUsbStateKey = '';
@@ -10608,14 +10673,22 @@ button.detail-settings-row.switch-row .stock-row-note {
       listType: listType ? String(listType) : '', listName: listName ? String(listName) : ''
     };
     var tr = state.tracks[state.trackIndex];
-    if (tr && !tr.album && usbState.album && state.mediaSource === 'usb') tr.album = usbState.album;
+    var albumChanged = false;
+    if (tr && usbState.album && state.mediaSource === 'usb' && tr.album !== usbState.album) {
+      tr.album = usbState.album;
+      albumChanged = true;
+    }
     // 순정 재생 목록이 바뀌면(다음 폴더로 넘어감 등) 현재 목록을 바로 다시 읽는다(버그 1).
     if (prevList !== '|' && prevList !== usbState.listType + '|' + usbState.listName && state.mediaSource === 'usb') {
       var cur = usbCatCache[usbCatKey('CURRENT', '')];
       if (!cur || Date.now() - cur.at > 1200) requestUsbCat('CURRENT', '', true);
     }
+    if (albumChanged) {
+      updateHomeMediaText();
+      refreshSplitIfActive('media');
+    }
     renderSheet();
-    if (state.page === 'music' && state.mediaSource === 'usb') renderCcncScreen();
+    if ((state.page === 'music' || state.page === 'mediahub') && state.mediaSource === 'usb') renderCcncScreen();
   }
   function openUsbAlbumView(key, name) {
     state.mediaSource = 'usb';
@@ -13081,6 +13154,46 @@ button.detail-settings-row.switch-row .stock-row-note {
     var d = DESTINATIONS[state.dest || 'home'];
 
     if (livePreview) {
+      if (state.splitSubPage !== 2 && active.id === 'media') {
+        var liveAlb = isTrackMediaSource(state.mediaSource)
+          ? (tr.album || (state.mediaSource === 'usb' ? usbState.album : '') || '') : '';
+        var liveTitle = tr.title || '';
+        var liveSub = [tr.artist, liveAlb].filter(Boolean).join(' · ');
+        var liveMeta = [tr.dur === '—' ? '' : tr.cur + ' / ' + tr.dur, mediaSettings].filter(Boolean).join(' · ');
+        var curCard = box.firstChild;
+        if (curCard && curCard.classList && curCard.classList.contains('is-media')) {
+          var h3 = curCard.querySelector('h3');
+          var pSub = curCard.querySelector('.split-media-sub');
+          var pMeta = curCard.querySelector('.split-media-meta');
+          if (h3 && h3.textContent !== liveTitle) h3.textContent = liveTitle;
+          if (pSub) {
+            pSub.hidden = !liveSub;
+            if (pSub.textContent !== liveSub) pSub.textContent = liveSub;
+          }
+          if (pMeta) {
+            pMeta.hidden = !liveMeta;
+            if (pMeta.textContent !== liveMeta) pMeta.textContent = liveMeta;
+          }
+          if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
+          return;
+        }
+        box.textContent = '';
+        var mediaCard = statusCard(box, 'media', liveTitle, liveSub, '미디어 화면', function () { navigateTo('mediahub'); });
+        mediaCard.classList.add('split-live-state');
+        mediaCard.classList.add('is-media');
+        var subP = mediaCard.querySelector('p');
+        if (subP) {
+          subP.className = 'split-media-sub';
+          subP.hidden = !liveSub;
+        }
+        var metaP = document.createElement('p');
+        metaP.className = 'split-media-meta';
+        metaP.textContent = liveMeta;
+        metaP.hidden = !liveMeta;
+        mediaCard.insertBefore(metaP, mediaCard.querySelector('button'));
+        if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
+        return;
+      }
       box.textContent = '';
       if (state.splitSubPage === 2 && photo.split) {
         var image = document.createElement('img');
@@ -13111,9 +13224,6 @@ button.detail-settings-row.switch-row .stock-row-note {
             card.insertBefore(metrics, card.querySelector('button'));
           }
         }
-      } else if (active.id === 'media') {
-        statusCard(box, 'media', tr.title, [tr.artist, tr.dur === '—' ? '' : tr.cur + ' / ' + tr.dur, mediaSettings].filter(Boolean).join(' · '),
-          '미디어 화면', function () { navigateTo('mediahub'); }).classList.add('split-live-state');
       } else if (active.id === 'energy') {
         var hasMode = typeof hybridInfo.mode === 'number';
         var energyCard = statusCard(box, 'energy', hasMode ? (HYBRID_MODE_NAMES[hybridInfo.mode] || '상태 ' + hybridInfo.mode) : '에너지 흐름 대기',
@@ -13163,12 +13273,26 @@ button.detail-settings-row.switch-row .stock-row-note {
       ];
       box.innerHTML = mapPages[state.splitSubPage];
     } else if (active.id === 'media') {
+      var mockAlb = isTrackMediaSource(state.mediaSource) ? (tr.album || '') : '';
+      var mockSub = [tr.artist, mockAlb].filter(Boolean).join(' · ');
+      var mockTime = (state.playing ? '▶ 재생 중 · ' : '⏸ 일시정지 · ') + tr.cur + ' / ' + tr.dur;
+      if (state.splitSubPage === 0 && box.firstChild && box.firstChild.classList && box.firstChild.classList.contains('split-media-preview')) {
+        var mt = box.querySelector('.split-media-title');
+        var ms = box.querySelector('.split-media-sub');
+        var mp = box.querySelector('.split-media-time');
+        if (mt && mt.textContent !== tr.title) mt.textContent = tr.title;
+        if (ms && ms.textContent !== mockSub) ms.textContent = mockSub;
+        if (mp && mp.textContent !== mockTime) mp.textContent = mockTime;
+        if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
+        return;
+      }
       var mediaPages = [
-        '<div><strong style="font-size:18px">' + tr.title + '</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">' + tr.artist + '</p><p style="color:#d28a5c;font-size:12px;margin-top:8px">' + (state.playing ? '▶ 재생 중 · ' : '⏸ 일시정지 · ') + tr.cur + ' / ' + tr.dur + '</p></div>',
-        '<div><strong style="font-size:17px">재생 목록 (' + (state.trackIndex + 1) + '/' + state.tracks.length + ')</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">다음 곡: ' + state.tracks[(state.trackIndex + 1) % state.tracks.length].title + '</p></div>',
+        '<div class="split-media-preview"><strong class="split-media-title" style="font-size:18px">' + escapeText(tr.title) + '</strong><p class="split-media-sub" style="color:#cfd8e3;font-size:13px;margin-top:4px">' + escapeText(mockSub) + '</p><p class="split-media-time" style="color:#d28a5c;font-size:12px;margin-top:8px">' + escapeText(mockTime) + '</p></div>',
+        '<div><strong style="font-size:17px">재생 목록 (' + (state.trackIndex + 1) + '/' + state.tracks.length + ')</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">다음 곡: ' + escapeText(state.tracks[(state.trackIndex + 1) % state.tracks.length].title) + '</p></div>',
         '<div><strong style="font-size:17px">사운드 출력</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">Meridian Surround · 무손실 스트리밍</p></div>'
       ];
       box.innerHTML = mediaPages[state.splitSubPage];
+      if (state.splitSubPage === 0 && window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
     } else if (active.id === 'weather') {
       var weatherPages = [
         '<div><strong style="font-size:22px">4°C 흐림</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">인천시 미추홀구</p></div>',
@@ -14127,7 +14251,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (next === 'media') {
       // 홈 플레이어·미디어 단추: 지금 나오는 소스의 ccNC 화면으로(라디오 / 자연의 소리 / 블루투스·USB 음악).
       var src = state.mediaSource;
-      if (src === 'fm' || src === 'am') { state.radioBand = src; state.radioView = src; next = 'radio'; }
+      if (src === 'dmb' || src === 'usbvideo') next = 'mediahub';
+      else if (src === 'fm' || src === 'am') { state.radioBand = src; state.radioView = src; next = 'radio'; }
       else next = src === 'nature' ? 'nature' : 'music';
     }
     if (state.page === next) return;
@@ -14150,14 +14275,6 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       icons.push('<svg viewBox="0 0 24 24" aria-label="휴대폰 신호 ' + sig + '">' + bars + '</svg>');
     }
-    // 배터리 칸은 잔량만 그린다. 충전 표시는 아래 순정 무선충전 아이콘 하나로만 한다
-    // (전에는 번개까지 넣어 무선충전 때 충전 아이콘이 두 개 떴다). 휴대폰 핸즈프리 배터리 방송은
-    // 잔량(LEVEL 0~5)만 실어 보내 유선 충전 여부는 헤드유닛이 알 수 없다.
-    if (typeof bat === 'number') {
-      var w = Math.max(0, Math.min(5, bat)) / 5 * 13;
-      icons.push('<svg' + (bat <= 1 && !charging ? ' class="is-warn"' : '') + ' viewBox="0 0 24 24" aria-label="휴대폰 배터리 ' + bat + '"><rect x="3" y="7.5" width="17" height="9" rx="2"/><path d="M21.5 10.5v3"/>' +
-        '<rect x="5" y="9.5" width="' + w.toFixed(1) + '" height="5" rx=".8" style="fill:currentColor;stroke:none"/></svg>');
-    }
     // 순정 ccNC 무선충전 아이콘(I-top_wireless_charging): wpc 2=충전 중, 3=충전 완료, 5=충전 오류(SystemUI l.1.smali 확인)
     var wpcIcon = '';
     if (charging) {
@@ -14167,13 +14284,32 @@ button.detail-settings-row.switch-row .stock-row-note {
     } else if (chargeErr) {
       wpcIcon = '<svg class="is-warn" viewBox="0 0 24 24" aria-label="무선 충전 오류"><rect x="8.5" y="4.5" width="7" height="15" rx="1.2"/><path d="M10.5 3h3"/><path d="M12 8.5v4.5"/><circle cx="12" cy="15.8" r=".9" style="fill:currentColor;stroke:none"/><path d="M5.8 8.2a6.5 6.5 0 0 0 0 7.6M18.2 8.2a6.5 6.5 0 0 1 0 7.6"/></svg>';
     }
-    if (wpcIcon) icons.push(wpcIcon);
-    var phoneIconsCount = (typeof sig === 'number' ? 1 : 0) + (typeof bat === 'number' ? 1 : 0) + (wpcIcon ? 1 : 0);
+    // test165: 무선충전 상태(wpc 2/3/5)일 때는 가로 배터리와 세로 무선충전 아이콘이 2개 나란히 뜨지 않도록
+    // 무선충전 아이콘 1개만 표시하고, 무선충전 미사용 시에만 휴대폰 배터리 잔량 아이콘을 그린다.
+    if (wpcIcon) {
+      icons.push(wpcIcon);
+    } else if (typeof bat === 'number') {
+      var w = Math.max(0, Math.min(5, bat)) / 5 * 13;
+      icons.push('<svg' + (bat <= 1 ? ' class="is-warn"' : '') + ' viewBox="0 0 24 24" aria-label="휴대폰 배터리 ' + bat + '"><rect x="3" y="7.5" width="17" height="9" rx="2"/><path d="M21.5 10.5v3"/>' +
+        '<rect x="5" y="9.5" width="' + w.toFixed(1) + '" height="5" rx=".8" style="fill:currentColor;stroke:none"/></svg>');
+    }
+    var phoneIconsCount = (typeof sig === 'number' ? 1 : 0) + ((wpcIcon || typeof bat === 'number') ? 1 : 0);
     var calling = !!(phoneData && phoneData.state);
     // I-top_bt_calling: solid handset with sound waves; I-top_bt_phone: solid rounded block with a
     // Bluetooth cut-out and a small handset.
     if (calling) icons.push('<svg class="is-call st-fill" viewBox="0 0 24 24" aria-label="통화 중"><path d="M5.6 3.4 8.6 7.3 6.9 9.4a11.3 11.3 0 0 0 5.4 5.4l2.1-1.7 3.9 3-1.4 2.3c-.4.6-1.1.9-1.9.8C9.3 18.2 3.6 12.5 2.9 6.8c-.1-.7.2-1.4.8-1.9z"/><path d="M14 3.5a6.5 6.5 0 0 1 6.5 6.5M14 6.6a3.4 3.4 0 0 1 3.4 3.4" style="fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round"/></svg>');
     else if (phoneData && phoneData.calls && phoneData.calls.length) icons.push('<svg class="st-fill" viewBox="0 0 24 24" aria-label="블루투스 전화 연결"><path d="M10 2a6.5 6.5 0 0 1 6.5 6.5v6a6.5 6.5 0 0 1-13 0v-6A6.5 6.5 0 0 1 10 2z"/><path class="st-cut" d="m7.3 8.4 5.3 5-2.6 2.5V5.1l2.6 2.5-5.3 5"/><path d="M15.6 17.8a3 3 0 0 0 4.2 2.6l.8-.6-1.3-1.5-.8.4a2.4 2.4 0 0 1-1.1-1.1l.4-.8-1.5-1.3z"/></svg>');
+    // test165: Wi-Fi 연결 시 블루투스 바로 옆에 Wi-Fi 아이콘 표시(신호 세기 0~3 반영, 충전 아이콘과 분리)
+    if (qcState.wifiConnected === true) {
+      var wl = typeof qcState.wifiLevel === 'number' ? qcState.wifiLevel : 3;
+      var o3 = wl >= 3 ? 1 : .28, o2 = wl >= 2 ? 1 : .28, o1 = wl >= 1 ? 1 : .28;
+      icons.push('<svg viewBox="0 0 24 24" aria-label="Wi-Fi 연결됨">'
+        + '<path d="M2.8 9.2a13.5 13.5 0 0 1 18.4 0" style="opacity:' + o3 + '"/>'
+        + '<path d="M5.8 12.6a9.2 9.2 0 0 1 12.4 0" style="opacity:' + o2 + '"/>'
+        + '<path d="M8.9 16a4.8 4.8 0 0 1 6.2 0" style="opacity:' + o1 + '"/>'
+        + '<circle cx="12" cy="19.2" r="1.35" style="fill:currentColor;stroke:none"/>'
+        + '</svg>');
+    }
     if (vehicleInfo.valet === true) icons.push('<svg viewBox="0 0 24 24" aria-label="발레 모드"><circle cx="12" cy="7" r="3.2"/><path d="M5.5 20c.6-4 3.2-6.2 6.5-6.2s5.9 2.2 6.5 6.2"/><path d="m10.4 14 1.6 3 1.6-3"/></svg>');
     if (vehicleInfo.fuelLow === true) icons.push('<svg class="is-warn" viewBox="0 0 24 24" aria-label="연료 부족"><path d="M5 20V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v15M4 20h11M7 8h5"/><path d="M14 10h2a1.5 1.5 0 0 1 1.5 1.5V16a1.3 1.3 0 0 0 2.6 0V8.5L17.5 6"/></svg>');
     if (typeof vehicleInfo.rearSleep === 'number' && vehicleInfo.rearSleep > 0) icons.push('<svg class="st-fill" viewBox="0 0 24 24" aria-label="후석 취침 모드"><path d="M18.5 15.2A8 8 0 0 1 8.8 5.5a8 8 0 1 0 9.7 9.7z"/><path d="m17.2 3 .8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>');
@@ -14220,8 +14356,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.splitSubPage !== 2 && !slide && !viewAnim && document.getElementById('qc-drawer').hidden &&
       !widget.classList.contains('is-closed') && box && box.offsetWidth > 0;
     var width = document.documentElement.clientWidth;
-    renderSplitLoading(!!show);
-    if (!show) { window.K8Host.updateSplitBounds(width, 0, 0, 0, 0); return; }
+    if (!show) {
+      splitMapReady = false;
+      if (box) box.classList.remove('native-map');
+      renderSplitLoading(false);
+      window.K8Host.updateSplitBounds(width, 0, 0, 0, 0);
+      return;
+    }
+    renderSplitLoading(true);
     var rect = box.getBoundingClientRect();
     window.K8Host.updateSplitBounds(width, Math.round(rect.left), Math.round(rect.top),
       Math.round(rect.right - rect.left), Math.round(rect.bottom - rect.top));
@@ -14650,6 +14792,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       syncNativeMapSlot();
     },
     splitMapFrameChanged: function (ready) {
+      if (ready === true && !splitMapShown) return;
       document.getElementById('split-content-box').classList.toggle('native-map', ready === true);
       var splitWasReady = splitMapReady;
       splitMapReady = ready === true;
@@ -14668,6 +14811,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         return;
       }
       renderSplitWidget();
+      syncNativeSplitMap();
       window.setTimeout(function () { updateAllStatuses(); }, 230);
     },
     mapFrameChanged: function (ready) {
@@ -14815,6 +14959,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.homeThirdTile === 'aa') { lastPhoneCardKey = ''; renderHomeThirdCard(); }
     },
     resumed: function () {
+      lastClockKey = '';
+      updateClock();
       if (lyricsState === 'wait') { clearVisibleLyrics(); syncVisibleLyrics(); }   // 테마가 다시 앞에 옴: 다른 화면으로 가느라 못 지운 눌림 색을 지운다
       if (state.page === 'music' && isPlaylistSource(state.mediaSource)) ensureMusicPlaylist(state.mediaSource, true);
       window.clearTimeout(bgResetTimer);
@@ -14828,6 +14974,23 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (splitMapShown && !splitMapReady) renderSplitLoading(true, true);
       requestResumeReady();
       requestMapReveal();
+    },
+    timeChanged: function () {
+      lastClockKey = '';
+      updateClock();
+    },
+    mediaAlbumChanged: function (source, title, artist, album) {
+      if (!livePreview || !album) return;
+      if (source !== state.mediaSource) return;
+      var tr = state.tracks[0];
+      if (!tr || (title && tr.title !== title)) return;
+      var alb = String(album);
+      if (tr.album === alb) return;
+      tr.album = alb;
+      updateHomeMediaText();
+      refreshSplitIfActive('media');
+      renderSheet();
+      if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
     },
     // 네이티브가 소스 전환을 보내지 않음(예: USB 저장장치 없음): 누른 탭 잠금을 풀고 바로 뒤따르는 mediaChanged 로 지금 음원에 맞춘다.
     sourceRefused: function (id) {
@@ -14964,7 +15127,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (state.page === 'settings' && settingsSection === 'devices') updateControlLabels();
       } else if (state.page === 'music' || state.page === 'mediahub') {
         renderBottomBar(); renderCcncScreen();
-      } else if (!isAppsPage(state.page)) statusesWhenIdle();
+      } else if (!isAppsPage(state.page)) {
+        updateHomeMediaText();
+        statusesWhenIdle();
+      }
     },
     controlsChanged: function (volume, maxVolume, brightness, bluetooth) {
       var changed = controls.bluetooth !== bluetooth;
@@ -15047,7 +15213,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (typeof data.wifiAvailable === 'boolean') qcState.wifiAvailable = data.wifiAvailable;
       if (typeof data.wifiEnabled === 'boolean') qcState.wifiEnabled = data.wifiEnabled;
       if (typeof data.wifiBusy === 'boolean') qcState.wifiBusy = data.wifiBusy;
+      if (typeof data.wifiConnected === 'boolean') qcState.wifiConnected = data.wifiConnected;
+      if (typeof data.wifiLevel === 'number' && !isNaN(data.wifiLevel)) qcState.wifiLevel = Math.round(data.wifiLevel);
       renderQuickControlState();
+      renderTopStatus();
     },
     phoneChanged: function (callDevices, audioDevices, callState, caller, source) {
       phoneData = {calls:parseHostJson(callDevices, []), audio:parseHostJson(audioDevices, []),
@@ -15152,7 +15321,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         var date = new Date(Number(id));
         play.textContent = active === id ? '■ 재생 정지' : '▶ 음성 메모';
         var when = document.createElement('small');
-        when.textContent = date.toLocaleString();
+        when.textContent = formatLocalDateTime(date);
         play.appendChild(when);
         play.onclick = function () { host(active === id ? 'memo-stop' : 'memo-play:' + id); };
         var remove = document.createElement('button');
@@ -16275,6 +16444,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   document.getElementById('bb-media-btn').addEventListener('click', function () {
     if (state.mediaSource === 'bt' || state.mediaSource === 'usb') {
       openSheet();   // ccNC: 오른쪽 아래 미니 플레이어 → 어느 화면에서든 재생 상세가 밑에서 올라옴
+    } else if (state.mediaSource === 'dmb' || state.mediaSource === 'usbvideo') {
+      navigateTo('mediahub');
     } else if (state.page === 'media' || state.page === 'music') {
       togglePlay();
     } else {
@@ -16887,11 +17058,14 @@ button.detail-settings-row.switch-row .stock-row-note {
     state.splitActiveIdx = (state.splitActiveIdx + (dy < 0 ? 1 : en.length - 1)) % en.length;
     state.splitSubPage = 0;
     renderSplitWidget();
+    syncNativeSplitMap();
+    window.setTimeout(function () { updateAllStatuses(); }, 230);
   }
 
   function fireSplitClose() {
     state.splitOpen = false;
     renderSplitWidget();
+    syncNativeSplitMap();
     saveDisplay();
     window.setTimeout(function () { updateAllStatuses(); }, 230);
   }
@@ -17189,7 +17363,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var html = time + (is24Hour ? '' : '<small>' + ampm + '</small>');
     document.getElementById('clock').innerHTML = html;
     document.getElementById('standby-clock').innerHTML = html;
-    document.getElementById('standby-date').textContent = now.toLocaleDateString();
+    document.getElementById('standby-date').textContent = formatLocalDate(now);
     var topDate = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + '일월화수목금토'.charAt(now.getDay()) + ')';
     var topDateEl = document.getElementById('top-date');
     if (topDateEl.textContent !== topDate) topDateEl.textContent = topDate;
@@ -17202,7 +17376,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var filter = document.getElementById('theme-warmth');
     filter.hidden = !state.warmth.enabled || !during;
     filter.style.background = 'rgba(221,111,36,' + (0.035 * state.warmth.level) + ')';
-    if (detail) detail.textContent = now.toLocaleDateString() + ' · ' + time + (is24Hour ? '' : ' ' + ampm);
+    if (detail) detail.textContent = formatLocalDate(now) + ' · ' + time + (is24Hour ? '' : ' ' + ampm);
   }
 
   window.addEventListener('resize', function () {
@@ -17276,7 +17450,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 }());
 </script>
 <script>window.K8_MARQUEE = '.hcard-caption-main strong, .hcard-caption-main span, .app-tile-caption strong, .media-single-title, .media-single-artist, .media-single-album, .bb-destination, .bb-media-meta strong, .bb-media-meta span, ' +
-  '.cc-k-title, .cc-k-sub, .cc-pl-row.cur .cc-pl-t, .cc-u-row.cur .cc-u-title, .cc-u-cur-title, .cc-u-cur-sub, .cc-hub-np-title, .cc-hub-np-sub, .cc-big, .cc-d-artist, .cc-d-album';</script>
+  '.cc-k-title, .cc-k-sub, .cc-pl-row.cur .cc-pl-t, .cc-u-row.cur .cc-u-title, .cc-u-cur-title, .cc-u-cur-sub, .cc-hub-np-title, .cc-hub-np-sub, .cc-big, .cc-d-artist, .cc-d-album, ' +
+  '.split-live-state.is-media h3, .split-live-state.is-media p.split-media-sub, .split-media-title, .split-media-sub';</script>
 <script src="marquee.js"></script>
 </body>
 </html>

@@ -41,12 +41,37 @@ final class StockTransport {
     private final java.util.concurrent.atomic.AtomicInteger generation = new java.util.concurrent.atomic.AtomicInteger();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
+    private static boolean isSwitchableMusicSource(String source) {
+        return "bt".equals(source) || "usb".equals(source) || "melon".equals(source)
+            || "genie".equals(source) || "nature".equals(source) || "fm".equals(source)
+            || "am".equals(source) || "carplay".equals(source) || "aa".equals(source);
+    }
+
     void play(final String source, final int key) {
         final int gen = generation.get();
         StockMedia.notePlayPress(source, key);   // 멜론·지니: 누른 직후 예상 재생 상태(순정이 playstate 를 늦게·드물게 보냄)
         commands.submit("key:" + key, new Runnable() {
             @Override public void run() {
                 if (gen != generation.get()) return;
+                if (isSwitchableMusicSource(source)) {
+                    int sw = StockRadio.ensureSourceActiveSync(context, source);
+                    if (gen != generation.get()) return;
+                    if (sw == StockRadio.MODE_SWITCHED) {
+                        // DMB 등에서 방금 음악 모드로 전환되면 순정 서비스가 자동 재생을 시작한다.
+                        // PLAY_PAUSE 토글은 막 시작된 곡을 일시정지시킬 수 있으므로 건너뛰고, 다음/이전 키는 안정화 뒤 보낸다.
+                        if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == KeyEvent.KEYCODE_MEDIA_PLAY) {
+                            MediaKeys.cancelStockPopup(context, source);
+                            StockRadio.requestMediaRefresh(context);
+                            return;
+                        }
+                        try { Thread.sleep(120); } catch (InterruptedException ignored) { }
+                        if (gen != generation.get()) return;
+                    } else if (sw == StockRadio.MODE_SWITCH_FAILED
+                            && StockRadio.isVideoMode(StockRadio.currentMode(context))) {
+                        Log.w(TAG, "skip media key " + key + ": still in video/DMB mode for " + source);
+                        return;
+                    }
+                }
                 if (send(source, key)) {
                     MediaKeys.cancelStockPopup(context, source);
                     if ("nature".equals(source)) StockRadio.requestMediaRefresh(context);
@@ -62,6 +87,12 @@ final class StockTransport {
         commands.submit("nature-track", new Runnable() {
             @Override public void run() {
                 if (gen != generation.get()) return;
+                int sw = StockRadio.ensureSourceActiveSync(context, "nature");
+                if (gen != generation.get()) return;
+                if (sw == StockRadio.MODE_SWITCHED) {
+                    try { Thread.sleep(120); } catch (InterruptedException ignored) { }
+                    if (gen != generation.get()) return;
+                }
                 if (selectNature(index)) {
                     MediaKeys.cancelStockPopup(context, "nature");
                     StockRadio.requestMediaRefresh(context);
@@ -83,6 +114,12 @@ final class StockTransport {
         commands.submit("usb-track", new Runnable() {
             @Override public void run() {
                 if (gen != generation.get()) return;
+                int sw = StockRadio.ensureSourceActiveSync(context, "usb");
+                if (gen != generation.get()) return;
+                if (sw == StockRadio.MODE_SWITCHED) {
+                    try { Thread.sleep(120); } catch (InterruptedException ignored) { }
+                    if (gen != generation.get()) return;
+                }
                 // 팝업은 재생 요청 중에 뜬다 → 요청 전에 취소 창을 먼저 연다(test152: 곡 고른 뒤 팝업이 잠깐 남음).
                 MediaKeys.cancelStockPopup(context, "usb");
                 if (selectUsb(playListType, listKey, itemKey, updateMainListInfo)) {

@@ -1,5 +1,59 @@
 # K8 Gen5W 홈
 
+## 배포: 0.5.0-test165 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-07)
+- test164~165 반영: 실차 보고 버그 7건 수정 + 홈/분할창 앨범명 UI 개선(test164), 멜론 12곡 초과 직렬 ACK 개선 + USB 진단 로그 3단 폴백 + 순정지도→홈 하단바 싱크 + 상단바 Wi-Fi 아이콘 추가 및 무선충전 아이콘 1개 정리(test165).
+- `README.md`·`downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test165-USB.zip`(sha256 `8020e2ea…43febf67`) 갱신, `main` 병합·푸시, Release `v0.5.0-test165` Latest.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-0.5.0-test165.zip`(sha256 `982e2180…7628147d`, USB 묶음 안 `packages/` 의 그 파일).
+
+## 0.5.0-test165: 멜론 12곡 초과 직렬 ACK · USB 진단 로그 3단 폴백 · 순정지도→홈 하단바 싱크 · 상단바 Wi-Fi/무선충전 정리 (2026-12-07)
+- **상단바 Wi-Fi 아이콘 추가 & 무선충전 아이콘 2개 → 1개 수정**:
+  - `src/io/github/k8home/StockQuickControl.java`: `wifiConnected`·`wifiLevel`(0~3, `WifiManager.calculateSignalLevel(rssi, 4)`) 추가, `RSSI_CHANGED_ACTION`·`CONNECTIVITY_ACTION` 구독 및 `snapshot()` JSON 전달.
+  - `assets/index.html`: `renderTopStatus()` 에서 무선충전 상태(`wpc=2/3/5`)일 때 기존 가로 배터리 아이콘을 숨기고 순정 무선충전 아이콘 1개만 표시(`phoneIconsCount` 동기화), `qcState.wifiConnected === true` 시 블루투스 바로 옆에 Wi-Fi 3단 호 아이콘 표시(`.top-status svg` `flex-shrink: 0` 보강, 충전 아이콘과 분리).
+- **멜론 12곡 초과 이동 미작동 수정**:
+  - `helper/src/io/github/k8home/helper/KeyHelper.java`: 신규 `MusicStreaming:D` logcat 워처가 과거 링버퍼 폭주를 마치고 실시간 끝단에 도달할 때까지 대기하는 `waitForStreamWatcherDrain(250~1200ms)` 추가, `feedStreamLogLine()` 과거 창 4s→10s 완화·최근 3줄 진단 링버퍼 기록. `runStreamJump()` 를 **완전 직렬 ACK 폐루프(`maxInFlight=1`)** 로 교체(2키 겹침으로 인한 `MusicStreaming.onKeyForService` `upKey is invalid` 키 드롭 차단), 2회 프로브(각 1200ms)·스텝 ACK 800ms·최소 호흡 20ms(스톨 시 70ms)·전체 25초/500틱, `sendKey(code, false)` 로 틱당 `keys.log` 동기 디스크 쓰기 제거.
+  - `src/io/github/k8home/MediaKeys.java`: `jumpStreamingTrack()` 소켓 타임아웃 17.5s→27s.
+  - `assets/index.html`: 폴백 `MAX_PL_STEPS` 12→100 상향(12곡 장벽 제거), `stream-jump` 안전 타이머 18.5s→28.5s.
+- **USB 진단 로그 저장 안 됨 수정 (3단 폴백)**:
+  - `nemesis/svc/keys.sh`·`helper/src/io/github/k8home/helper/HelperLaunch.java`: `UsbCopier` 전용 `boot-copier`/`priv-copier` 캐시 분리(기존 `KeyHelper` 와 동시 `dexopt` 경합·`.k8-write-test` 충돌 차단), `HelperLaunch` 프로브 파일명에 PID 부여(`.k8-write-test-<pid>`), `/proc/$p/cmdline` NUL 치환(`tr '\0' ' '`), `copier.err` 기록.
+  - `helper/src/io/github/k8home/helper/UsbCopier.java`: `watchOwnDex()` 추가, 폴링 2000ms→500ms, `/mnt/media_rw/*` 우선 탐색, 실패 시 임시 파일 유지(`logpull` 연계).
+  - `helper/src/io/github/k8home/helper/KeyHelper.java`: `saveLog()` 1차 직접 복사 → 2차 `UsbCopier`(8초) → 3차 `pull <filename>` 반환 + `logpull <filename>` 스트리밍 명령 추가(`K8-ccNC-log-*.txt` 검증 후 전송·삭제), `usbDirs()` `ro` 마운트 제외·`udisk*` 포함.
+  - `src/io/github/k8home/MediaKeys.java`·`src/io/github/k8home/HomeActivity.java`: `saveDiagnosticLog(Context)` 45초 타임아웃, `"pull <name>"` 수신 시 앱 프로세스(`WRITE_EXTERNAL_STORAGE`, `gid=1015 sdcard_rw`)가 `LocalSocket logpull` 로 받아 `/proc/mounts` 의 rw USB(`/storage/usb*` 우선, 가상 FS·`ro` 제외)에 `fd.sync()` 기록, USB 미연결/쓰기 실패 시 `/sdcard/K8Home/<name>`(최신 3개 유지) 백업 및 원인별 안내 토스트 표시.
+- **순정지도→홈 전환 시 하단바 조기 소멸 싱크 맞춤**:
+  - `src/io/github/k8home/NavBarService.java`: 2단계 홈 복귀 핸드오프(`beginExitToHome(550L)` / `prepareHomeHandoff()` / `completeHomeHandoff(120L)`) 도입. 홈/메뉴/미디어/USB앨범 버튼 및 물리 HOME 키(`poll` 에서 자사 패키지 전면 감지)로 이탈 시 0ms 에 `GuideButton`·분할창·시트·패널·pick·손잡이를 즉시 제거하고 하단바 터치를 즉시 통과(`FLAG_NOT_TOUCHABLE`)시킨 채 하단바 스트립만 유지, `HomeActivity.playResumeAnim()` 시점에 `WindowManager.LayoutParams.alpha`(1→0, 120ms, `PixelFormat.OPAQUE` 검은 깜빡임 방지)로 크로스페이드 후 `endSession()`. `REARVIEW_ON`/`ACTION_SCREEN_OFF`/`onPause` 는 0ms 즉시 종료, `onStartCommand`/`detach`/`onDestroy` 에서 `alpha=1f` 복원 보장.
+  - `src/io/github/k8home/HomeActivity.java`: `onStart()`/`onResume()` 에서 `resumeAnimArmed && NavBarService.prepareHomeHandoff()` 시 조기 `stopService` 유예 → `playResumeAnim()` 에서 `NavBarService.completeHomeHandoff(120L)` 동시 실행, `onPause()` 에서 `completeHomeHandoff(0L)`.
+- **검증**: `c30_check` 0곳(7개 에셋), `legacy_clamp` 0곳(3개), `bar_guard` 36개 화면 기준값과 같음, Playwright 상단바 8종 시나리오(모던·Chrome 30 `.legacy`, `normal+wifi`·`wpc2+wifi`·`wpc3+nowifi`·`wpc5+wifi`, 겹침 0건), `StreamJumpUnitTest` 6종(12·15·25래핑·40느린ACK·20키유실·50곡, `overlaps=0`·정확 도달), `helper_exsl_emu.py --package` ExSL 전체 통과(`map → sub Search_Places → route-sel → map`, uid 1000·gid 1007, root 스레드 0, `UsbCopier` `boot-copier` 독립 기동, `log`→`pull K8-ccNC-log-….txt` 41.4KB 생성 확인), Android 4.4 KitKat(`emulator-5580`) `test165`(226) 설치·실행(`TotalTime 525ms`, `nav bar prewarm ready`, `NavBarService` `OPENED_MAP` 기동·홈 복귀 크래시·JS 오류 0건).
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test165-USB.zip` sha256 `8020e2ea99a15149a9a56610a72d56803912e67dd10ee92b05f5557243febf67` (`private/nemesis/k8-home-0.5.0-test165.apk`, versionCode 226).
+
+## 0.5.0-test164: 실차 보고 버그 7건 수정 + 홈/분할창 앨범명 UI 개선 (2026-12-07, 미설치)
+- **분할위젯 경로 스와이프 검은 화면 수정**:
+  - `StockMapPreview.java`: `attachTimestamp` 기록·해제, `split == true`일 때 `ts == 0L || ts == attachTimestamp` 가짜 `onSurfaceTextureUpdated` 무시(KitKat `TextureView.onVisibilityChanged` 빈 레이어 렌더 오인식 차단).
+  - `HomeActivity.java`: `splitSlot.setAlpha(0f)` 시작, `attachFreshSplitMap()`/`detachSplitMap()` 도입해 숨길 때 `TextureView` 완전 해제·보일 때 새 부착(순정 `RightScreenHome` 동일), `onPause()`/`onResume()`/`onDestroy()` 널 가드.
+  - `assets/index.html`: `syncNativeSplitMap()` 숨김 시 즉시 `splitMapReady = false` + `.native-map` 제거, `splitMapFrameChanged(true)` 에 `!splitMapShown` 가드, `fireSplitVertical()`/`splitGesture()`/`fireSplitClose()` 즉시 `syncNativeSplitMap()` 동기화.
+- **DMB 실행 후 음악 복귀 오디오·다음곡 충돌 수정**:
+  - `StockMedia.java`: `com.hkmc.video.dmb.widgetupdate` 구독·`dmb()` 파싱, `modeSource()` 에 `0x16/0x17→dmb`, `0x32→usbvideo` 추가, `radio()` 에 `modeOwner` 가드.
+  - `StockRadio.java`: `mediaHubStatusJson` DMB 모드 `0x06→0x16` 교정, `modeForSource()`/`modeMatchesSource()`/`isVideoMode()`/`ensureSourceActiveSync()` 추가, `changeSource()` 에 `carplay(0x73)`/`aa(0x74)` 및 전 음원 `changeMode` 폴백 검증 추가.
+  - `StockTransport.java`: `play()`/`playNature()`/`playUsbTrack()` 실행 전 `ensureSourceActiveSync()` 선행(방금 모드 전환 시 `PLAY_PAUSE` 토글로 자동 재생이 꺼지지 않게 방지, DMB 잔존 시 키 송신 차단).
+  - `HomeActivity.java`·`NavBarService.java`·`StockApps.java`·`MediaKeys.java`·`assets/index.html`: 복귀(`onResume`/`onStartCommand`) 시 비동기 `currentMode` 불일치 즉시 동기화, `selectStreamTrack()` 워커 모드 전환 보장, `StockApps.openPlayer` 에 `dmb`/`usbvideo` 추가, `MediaKeys.cancelMaskFor` `dmb`/`usbvideo` 0 반환, 홈/하단바/허브 DMB 표시 및 `mediahub` 진입.
+- **멜론 12곡 초과 이동 지연·원복 수정**:
+  - `helper/src/io/github/k8home/helper/KeyHelper.java`: `runStreamJump()` 의 `dist>6` 30ms 오픈루프 10키 연사를 **ACK 기반 슬라이딩 윈도우 폐루프**(`maxInFlight = dist > 4 ? 2 : 1`, `inFlight < dist` 수학적 오버슈트 차단, 프로브 750ms·전체 15초·400틱·방향 전환 정착·`waitForTuneQuiet` 120ms 확인)로 전면 교체.
+  - `MediaKeys.java`·`assets/index.html`: `streamJumpBusy` 동안 멜론 `PAGE_CHANGED` 25Hz 방송 중지(`splitscreen.right`·`cancelStreamOsdNow` 유지), 소켓 타임아웃 11→17.5초, JS 안전 타이머 11.5→18.5초.
+- **경로상세안내 탭 버튼(`GuideButton`) 전 화면 노출 수정**:
+  - `NavBarService.java`: `detach()` 초입에서 `attached = false` 최우선 설정·`removeGuide()` 마지막 호출(하위 `dismissPanel`/`closeSheet` 의 `syncGuide` 재부착 차단), `syncGuide()` 에 `sessionEnded`/`searchSuspended`/`!mapInFront()`/`isNaviSubScreen`/`exslSubScreen` 가드 추가, `onStartCommand()` 에서 `sessionSeq++`·`stateSamplePending=false`·`cachedForeground=null`·`listenStockSplit(true)` 복구, 홈/미디어/앨범 이탈 시 `suppressRestartUntil` 및 선행 `sessionEnded=true`.
+  - `HomeActivity.java`: `onResume()`(검색 복귀 제외) 시 `NavBarService.suppressRestartUntil` + `stopService(NavBarService)`.
+- **분할창 미디어 긴 제목 마키 미동작 수정**:
+  - `assets/split_panel.html`: `marquee.js` 로드(`window.K8_MARQUEE = '#title, #sub'`), `.mq-on` 스타일, `renderMediaText`/`renderSubtitle`/`reveal`/`goToPage(0)` 에서 `K8Marquee.scan()`.
+  - `assets/index.html`: `#split-widget` 라이브(`.split-live-state.is-media`)·프리뷰(`.split-media-title`/`.split-media-sub`) `nowrap`·`K8_MARQUEE` 등록 및 불변 DOM 유지(시간 갱신 시 마키 끊김 방지).
+- **USB 재생화면 곡순서 번호(`♪ 1/19`) 고정 수정**:
+  - `UsbMusicClient.java`·`StockPlaylist.java`·`HomeActivity.java`·`NavBarService.java`·`assets/index.html`: `formatUsbCategoryPage()` 에서 제목 일치를 `fF=0` 헤더보다 우선, `CURRENT` 곡 목록을 `UsbMusicClient.cacheCurrentList()` 에 캐시하고 곡/메타 변경 시 `updateCurrentTrack()` 으로 즉시 번호 갱신(미캐시·다음 폴더 시 1.5초 디바운스 비동기 재조회), `musicSheetHtml()`/`pushSheet()` 에서 `playlistCurrentIndex('usb')` 우선 및 미확인 `0`의 `1` 강제 클램프 제거.
+- **대기화면 날짜 안 바뀜(`00:00~08:59` 전날 표시) 수정**:
+  - `assets/index.html`: Chrome 30 ICU `Mobis/UTC+09:00` → UTC 폴백 유발하는 `toLocaleDateString()`/`toLocaleString()` 전면 제거 → `formatLocalDate()`/`formatLocalDateTime()` 교체, `resumed()`/`timeChanged()` 즉시 갱신.
+  - `HomeActivity.java`: `ACTION_DATE_CHANGED`/`ACTION_TIME_CHANGED`/`ACTION_TIMEZONE_CHANGED` 수신 시 `K8Home.timeChanged()` 호출.
+- **건의 1·2 (홈 미디어 3줄 제목/가수/앨범 분리 + 분할창 가수 · 앨범 표시)**:
+  - `StockLyrics.java`·`StockPlaylist.java`·`HomeActivity.java`·`NavBarService.java`: 네트워크 없는 고속 `peekCachedAlbum()` 및 멜론·지니 `StreamingMusic.db` 앨범 캐시(`lookupStreamingAlbumSync()`) 추가, `NavBarService.pushSplitMedia()` 에 `media.usbAlbum` 전달 및 `sheetAlbumTrackKey` 로 페이지 전환 시 `sheetAlbum` 보존.
+  - `assets/index.html`: 홈 미디어 카드 `#home-media-album` + `.has-album`(모던 + Chrome 30 `.legacy` 3줄 좌표, 앨범 없으면 2줄 폴백), `setUsbState`/`setLyrics`/`syncPlaylistAlbumFallback`/`mediaAlbumChanged` 즉시 갱신, `#split-widget` 부제 `가수 · 앨범제목` 표시.
+- **검증**: `c30_check` 0곳(7개 에셋), `legacy_clamp` 0곳(3개), `bar_guard` 36개 화면 기준값과 같음, Playwright 7개 시나리오(5종 테마 주/야간 모던·레거시 20조합 0겹침/0잘림·`toLocale*` 차단·USB 1/19→5/19→12/19·DMB·분할 지도 `.native-map` 즉시 해제·`split_panel`/`#split-widget` 마키 `translate3d` 이동) 전체 통과(0에러), `StreamJumpUnitTest` 7종(12/30/50곡·지연 ACK·10% 키 유실·오버슈트 0), `helper_exsl_emu.py --package` ExSL 전체 통과(`map → sub Search_Places → route-sel → map`, uid 1000·gid 1007, root 스레드 0, 앱 `not-navi`·shell `denied`, `UsbCopier` 핸드오프 34KB; 에뮬레이터 `/mnt/media_rw` 0700 한계 동일), Android 4.4 KitKat(`emulator-5580`) `test164`(225) 실행(`Displayed +252ms`, `nav bar prewarm ready`, DMB/BT/DATE_CHANGED 방송 실기 확인, 크래시·JS 오류 0건).
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test164-USB.zip` sha256 `faddedd84fd2ce618a3ce604eef4416604d10b202eb2297d98b474446f859b20` (`private/nemesis/k8-home-0.5.0-test164.apk`, versionCode 225).
+
 ## 배포: 0.5.0-test163 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-07)
 - test158~163 반영: 공조 시트 REAR 열선 추가·FRONT 전환 표시 수정(test158·163), 멜론·지니·가사 미리 받기·전체 랙 최적화(test159~161), 좌우·위아래 슬라이드 즉시 반응 및 USB 음악 구간 이동(시크) 수정(test162), 퀵 컨트롤 Wi-Fi 켜기/끄기 및 꾹 눌러 순정 Wi-Fi 설정 진입(test163).
 - `README.md`·`downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test163-USB.zip`(sha256 `28748ae9…335fe9f`) 갱신, `main` 병합·푸시, Release `v0.5.0-test163` Latest.
@@ -33,6 +87,8 @@
 - 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test162-USB.zip` sha256 `e769a7df95d12eb2e70a1f593b5ad8436c73f899c459e5de56a6bf460d336017` (`private/nemesis/k8-home-0.5.0-test162.apk`, versionCode 223).
 
 ## 0.5.0-test161: 가사 USB — PC 에서 내 재생목록 가사를 받아 USB 로 차에 넣기 (2026-12-06, 미설치, Claude)
+- **Windows 1.1.4 가사 받기 속도 (2026-12-07)**: 이미 검색한 곡은 캐시를 비동기로 읽고 곡당 250ms 대기를 생략한다. 새 곡은 작업자 3→4개, HTTP 429의 대기 시간을 서버별로 공유한다. LRCLIB 오류 시 NetEase를 조회하고 일시 오류는 '없음' 캐시로 쓰지 않는다. 동일한 1,363곡 캐시·느린 USB 모의 시험은 145초→30초(904곡 저장, 1,808파일), 모의 API 48곡 첫 검색은 6.4→4.5초. ZIP은 `../../deliverables/검수전/가사USB만들기-1.1.4.zip` (SHA-256 `d86a6f9d142d3672ed567fc0a952ef07052b3a8aeef819ffd3f43626310dfc12`).
+- **Windows 1.1.3 USB 저장 진행률 (2026-12-07)**: 제보 화면의 1.1.1은 1,363곡 검색을 끝내 904곡 가사를 찾았으나, 동기 USB 쓰기가 화면 갱신을 막아 마지막 검색 상태에 머물 수 있었다. 파일 쓰기를 비동기로 바꾸고 저장한 파일 수를 표시한다. 쓰기·취소로 중단된 묶음은 완료 표식을 남기지 않으며, 성공할 때만 `K8Home/lyrics-usb.json`을 마지막에 확정한다. 별도 시험에서 1.1.2가 만든 1,200곡을 차량용 test163 에뮬레이터가 가져왔다.
 - **Windows 1.1.2 멜론 수집 수정 (2026-12-07)**: 실제 공개 마이뮤직에서 `goPlaylistDetail('0','Y','N','번호')`와 클래스 없는 좋아요 곡 재생 링크를 확인했다. `goMyPlaylistDetail(번호)`도 처리하고 재생목록 목록의 다음 쪽과 상세 AJAX 곡 표를 기다린다. 곡 가수는 아티스트 링크로 골라 앨범명을 빼고, 로그인은 전용 Edge에서 마이뮤직 페이지가 열리는지 확인한다. 로그인·목록·상세·쪽 넘김 실패 단계는 화면에 표시한다. 공개 플레이리스트·좋아요 화면과 모의 계정으로 확인했고, 사용자의 멜론 계정은 확인 전이다.
 - **Windows 배포 ZIP 1.1.1**: `../../deliverables/검수전/가사USB만들기-1.1.1.zip` (SHA-256 `74500521ad27aef4e8e392cc4813960a6dde47ca56db1ccafe2010979b239e8c`). 유튜브 뮤직 보관함의 노래(`FEmusic_liked_videos`)를 읽는다. 자동 선택은 채널별 보관함·좋아요·재생목록의 중복 제외 곡 수로 고르고, 사용자가 지정한 채널을 우선한다. 다음 페이지의 일시 실패는 두 번 재시도하고, 끝내 실패하면 결과에 경고를 표시한다.
   - 배포본으로 페이지 넘김 두 형식, 브랜드 채널 자동·수동 선택, 일시·지속 오류와 Edge 화면의 가상 USB 저장을 확인했다. 상대방 실계정에서의 수집은 확인 전이다.
