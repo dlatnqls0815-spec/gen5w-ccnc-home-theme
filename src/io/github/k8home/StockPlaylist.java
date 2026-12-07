@@ -91,6 +91,11 @@ final class StockPlaylist {
     private long cachedUsbMetaAt;
     private volatile boolean closed;
 
+    private static final Object STREAM_ALBUM_LOCK = new Object();
+    private static final Map<String, String> streamAlbumByPair = new HashMap<>();
+    private static final Map<String, String> streamAlbumByTitle = new HashMap<>();
+    private static long lastStreamAlbumFetchAt;
+
     StockPlaylist(Context context) {
         this.appContext = context.getApplicationContext();
         this.workerThread = new HandlerThread("k8home-playlist");
@@ -210,11 +215,78 @@ final class StockPlaylist {
             }
             String title = o.optString("t", "").trim();
             String artist = o.optString("a", "").trim();
+            String album = o.optString("al", "").trim();
             if (!title.isEmpty()) {
                 seeds.put(source + "\n" + title + "\n" + artist, img);
+                if (!album.isEmpty()) cacheStreamingAlbum(source, title, artist, album);
             }
         }
         return count;
+    }
+
+    private static void cacheStreamingAlbum(String source, String title, String artist, String album) {
+        String nt = normMatchKey(title);
+        if (nt.isEmpty() || album == null || album.isEmpty()) return;
+        String na = normMatchKey(artist);
+        synchronized (STREAM_ALBUM_LOCK) {
+            if (streamAlbumByPair.size() > 2000) streamAlbumByPair.clear();
+            if (streamAlbumByTitle.size() > 2000) streamAlbumByTitle.clear();
+            if (!na.isEmpty()) streamAlbumByPair.put(source + "\n" + nt + "\n" + na, album);
+            streamAlbumByTitle.put(source + "\n" + nt, album);
+        }
+    }
+
+    private static void indexStreamingAlbumsFromJson(String source, String rawJson) {
+        if (rawJson == null || rawJson.isEmpty()) return;
+        try {
+            JSONObject root = new JSONObject(rawJson);
+            String[] keys = { "items", "radioItems" };
+            for (String k : keys) {
+                JSONArray arr = root.optJSONArray(k);
+                if (arr == null) continue;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String t = o.optString("t", "").trim();
+                    String a = o.optString("a", "").trim();
+                    String al = o.optString("al", "").trim();
+                    if (!t.isEmpty() && !al.isEmpty()) cacheStreamingAlbum(source, t, a, al);
+                }
+            }
+        } catch (JSONException ignored) { }
+    }
+
+    private static String peekStreamingAlbumCache(String source, String title, String artist) {
+        String nt = normMatchKey(title);
+        if (nt.isEmpty()) return "";
+        String na = normMatchKey(artist);
+        synchronized (STREAM_ALBUM_LOCK) {
+            if (!na.isEmpty()) {
+                String hit = streamAlbumByPair.get(source + "\n" + nt + "\n" + na);
+                if (hit != null && !hit.isEmpty()) return hit;
+            }
+            String byTitle = streamAlbumByTitle.get(source + "\n" + nt);
+            return byTitle == null ? "" : byTitle;
+        }
+    }
+
+    /** 워커 스레드 전용: 멜론·지니 순정 StreamingMusic.db 캐시(없으면 도우미 1회 조회)에서 앨범명을 읽는다. */
+    static String lookupStreamingAlbumSync(String source, int userType, String title, String artist) {
+        if (!"melon".equals(source) && !"genie".equals(source)) return "";
+        if (title == null || title.trim().isEmpty()) return "";
+        String cached = peekStreamingAlbumCache(source, title, artist);
+        if (!cached.isEmpty()) return cached;
+        long now = SystemClock.elapsedRealtime();
+        synchronized (STREAM_ALBUM_LOCK) {
+            if (now - lastStreamAlbumFetchAt < 10000L) return "";
+            lastStreamAlbumFetchAt = now;
+        }
+        MediaKeys.PlaylistReply reply = MediaKeys.queryStreamingPlaylist(source, userType, title.trim());
+        if ("ok".equals(reply.status) && !reply.json.isEmpty()) {
+            indexStreamingAlbumsFromJson(source, reply.json);
+            return peekStreamingAlbumCache(source, title, artist);
+        }
+        return "";
     }
 
     private static final class UsbBinderSong {
@@ -349,7 +421,10 @@ final class StockPlaylist {
         // 순정 파일 목록(addFileListInfo)은 항목의 audioId·albumId 칸에 MediaStore 번호가 아니라 파일 순번을 넣는다.
         // 그 숫자로 곡 정보를 찾으면 다른 곡의 제목·표지가 붙어, 누르면 "이상한 곡"(실제 그 파일)이 나왔다 → 경로로만 찾는다.
         boolean fileList = "FILE".equalsIgnoreCase(page.playListType) || "FILE".equals(reqCat);
-        int matchIdx = -1;
+        // fF=0(항상 0번) 헤더 인덱스가 현재 재생 곡 제목 매칭을 선점해 1/N 에 고정되지 않도록 제목 일치를 항상 우선한다.
+        int headerIdx = -1;
+        int titleIdx = -1;
+        List<UsbMusicClient.CachedTrack> cachedTracks = songsOnly ? new ArrayList<UsbMusicClient.CachedTrack>() : null;
         JSONArray arr = new JSONArray();
         int total = page.items.size();
         int cap = Math.min(total, USB_MAX_ITEMS);
@@ -361,7 +436,7 @@ final class StockPlaylist {
                 continue;
             }
             int row = i - dropped;
-            if (i == page.currentIndex) matchIdx = row;
+            if (i == page.currentIndex && headerIdx < 0) headerIdx = row;
             try {
                 JSONObject o = new JSONObject();
                 o.put("k", it.itemKey);
@@ -407,15 +482,24 @@ final class StockPlaylist {
                 if (meta != null && meta.dur > 0) o.put("d", meta.dur);
                 if (!thumb.isEmpty()) o.put("art", thumb);
                 arr.put(o);
-                if (matchIdx < 0 && !normCur.isEmpty()
-                        && (normCur.equals(normMatchKey(title)) || normCur.equals(normMatchKey(fileBase)))) {
-                    matchIdx = row;
+                String normTitle = normMatchKey(title);
+                String normBase = normMatchKey(fileBase);
+                if (cachedTracks != null) {
+                    cachedTracks.add(new UsbMusicClient.CachedTrack(audId, fullPath, normTitle, normBase));
+                }
+                if (titleIdx < 0 && !normCur.isEmpty()
+                        && (normCur.equals(normTitle) || normCur.equals(normBase))) {
+                    titleIdx = row;
                 }
             } catch (JSONException ignored) { }
         }
+        int matchIdx = titleIdx >= 0 ? titleIdx : headerIdx;
         int effectiveTotal = Math.max(page.totalCount, total) - dropped;
         if (songsOnly && dropped > 0) Log.i(TAG, "usb-cat CURRENT: dropped " + dropped + " folder rows (type=" + page.playListType + ")");
         if ("CURRENT".equals(reqCat) && effectiveTotal > 0) {
+            if (cachedTracks != null) {
+                client.cacheCurrentList(cachedTracks, effectiveTotal, page.playListType, page.listKey, page.listName);
+            }
             client.noteTrackOrder(matchIdx >= 0 ? matchIdx + 1 : 0, effectiveTotal,
                 page.playListType, page.listKey, page.listName);
         }

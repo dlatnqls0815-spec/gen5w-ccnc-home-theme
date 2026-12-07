@@ -27,16 +27,26 @@ copier=io.github.k8home.helper.UsbCopier
 copier_pid="$data/boot/usb-copier.pid"   # root-only folder, checked before start_usb_copier runs
 start_usb_copier() {
     p=$(cat "$copier_pid" 2>/dev/null)
-    # kill -0 needs CAP_KILL for another uid, so look at the command line instead
-    if [ -n "$p" ] && grep -q UsbCopier "/proc/$p/cmdline" 2>/dev/null; then
+    # kill -0 needs CAP_KILL for another uid, so look at the command line instead (tr converts NULs for Android 4.4 grep)
+    if [ -n "$p" ] && [ -r "/proc/$p/cmdline" ] && tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q UsbCopier; then
         return 0
     fi
     # test149/150 left a root shell copier ("keys.sh usb-copier") and its root-owned folder: stop and remove them
-    if [ -n "$p" ] && grep -q usb-copier "/proc/$p/cmdline" 2>/dev/null; then
+    if [ -n "$p" ] && [ -r "/proc/$p/cmdline" ] && tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q usb-copier; then
         kill "$p" 2>/dev/null
     fi
     rmdir "$data/usb-out" 2>/dev/null
-    K8_HELPER_DATA="$priv" ANDROID_DATA="$boot" CLASSPATH="$dex" app_process /system/bin $copier </dev/null >/dev/null 2>&1 &
+    # test165: KeyHelper 와 같은 ANDROID_DATA/K8_HELPER_DATA 를 동시에 쓰면 Dalvik dexopt 경합으로 UsbCopier 가 죽는다.
+    # 전용 boot-copier / priv-copier 로 완전히 분리한다.
+    boot_copier="$data/boot-copier"
+    priv_copier="$data/priv-copier"
+    if [ -d "$boot_copier" ]; then
+        set -- $(ls -ld "$boot_copier")
+        [ "$2" = root ] || mv "$boot_copier" "$boot_copier.bad.$$"
+    fi
+    mkdir -p "$boot_copier/dalvik-cache" 2>/dev/null
+    chmod 700 "$boot_copier" 2>/dev/null
+    K8_HELPER_DATA="$priv_copier" ANDROID_DATA="$boot_copier" CLASSPATH="$dex" app_process /system/bin $copier </dev/null >"$data/copier.err" 2>&1 &
     echo $! > "$copier_pid"
 }
 

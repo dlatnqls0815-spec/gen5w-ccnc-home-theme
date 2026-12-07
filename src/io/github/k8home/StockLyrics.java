@@ -68,6 +68,27 @@ final class StockLyrics {
         backupKeepDir = new File("/data/nemesis/logs/k8home.keys/lyrics");
     }
 
+    /**
+     * 네트워크 호출 없이 로컬 영속 캐시(/sdcard/K8Home/lyrics 등)와 USB 가사 색인에서만 앨범명을 조회한다.
+     * 홈 화면·분할창 미디어 카드의 앨범명 분리 표시에 사용(워커 스레드 호출).
+     */
+    String peekCachedAlbum(String key, String title, String artist, int seconds) {
+        if (key == null || title == null || title.trim().isEmpty()) return "";
+        String name = Integer.toHexString(key.hashCode()) + ".json";
+        CachedHit hit = readAny(name, key);
+        String json = hit == null ? null : hit.json;
+        if (json == null || NONE.equals(json)) {
+            String alias = aliasLookup(title.trim(), artist == null ? "" : artist.trim(), seconds);
+            if (alias != null) json = alias;
+        }
+        if (json == null || NONE.equals(json)) return "";
+        try {
+            return new JSONObject(json).optString("album", "").trim();
+        } catch (JSONException ignored) {
+            return "";
+        }
+    }
+
     /** Fetches on a background thread; {@code callback} runs there too (caller moves it to the UI thread). */
     synchronized void request(final String key, final String title, final String artist, final int seconds,
             final Visibility visibility, final Callback callback) {

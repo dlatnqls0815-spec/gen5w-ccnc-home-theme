@@ -231,6 +231,9 @@ public class HomeActivity extends Activity {
         }
     };
     private volatile String visibleLyricsKey = "";
+    private String lastAlbumLookupKey = "";
+    private String lastAlbumResultKey = "";
+    private String lastAlbumResultValue = "";
     private final MediaWork mediaWork = new MediaWork();
     private StockClimate climate;
     private StockHybrid hybrid;
@@ -249,6 +252,14 @@ public class HomeActivity extends Activity {
     private final BroadcastReceiver mediaReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
+            if (Intent.ACTION_DATE_CHANGED.equals(action)
+                    || Intent.ACTION_TIME_CHANGED.equals(action)
+                    || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+                if (pageReady && web != null) {
+                    web.evaluateJavascript("window.K8Home && window.K8Home.timeChanged && window.K8Home.timeChanged()", null);
+                }
+                return;
+            }
             if (PopupGuardService.BT_POSITION.equals(action)) {
                 Object pos = intent.getExtras() == null ? null : intent.getExtras().get("POSITION");
                 if (pageReady && activityResumed && pos instanceof Number && ((Number) pos).longValue() >= 0 && "bt".equals(media.source)) {
@@ -286,6 +297,12 @@ public class HomeActivity extends Activity {
             // 들은 곡 기록 + Wi-Fi 면 그 곡 가사를 미리 저장(무선 AA 처럼 인터넷이 없을 때도 다시 보이게)
             if (!media.title.isEmpty() && !media.placeholderTitle) {
                 LyricsPrefetch.get(HomeActivity.this).notePlayed(media.title, media.artist, media.duration, media.source);
+                if ("usb".equals(media.source)) {
+                    UsbMusicClient.get(HomeActivity.this).updateCurrentTrack(
+                        media.title, media.rawFilename, media.usbAudioId, media.usbFullPath);
+                } else {
+                    scheduleTrackAlbumLookup(media.source, media.title, media.artist, media.duration);
+                }
             }
             UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
             // 돌아온 직후(또는 첫 실행) 첫 실제 곡 동기화 1회만 가려진 시각/10분 전 표지까지 찾는다(BT·스트리밍 독립, 5초 만료 없음).
@@ -445,6 +462,10 @@ public class HomeActivity extends Activity {
                     info.position, info.duration, info.audioId, info.albumId, info.fullPath);
                 if (enriched != media) {
                     media = enriched;
+                    if (!media.title.isEmpty() && !media.placeholderTitle) {
+                        UsbMusicClient.get(HomeActivity.this).updateCurrentTrack(
+                            media.title, media.rawFilename, media.usbAudioId, media.usbFullPath);
+                    }
                     // coverArt.update(media, 0) 를 재호출하면 표지가 지워져 2~3회 깜빡인다: 키·식별자만 갱신한다(버그 3).
                     coverArt.notifyUsbMetaEnriched(media);
                     uiHandler.removeCallbacks(syncMediaSoon);
@@ -534,6 +555,7 @@ public class HomeActivity extends Activity {
         mapSlot.setVisibility(View.GONE);
         mapClip.addView(mapSlot, new FrameLayout.LayoutParams(0, 0));
         splitSlot = new FrameLayout(this);
+        splitSlot.setAlpha(0f);
         splitSlot.setVisibility(View.GONE);
         root.addView(splitSlot, new FrameLayout.LayoutParams(0, 0));
         setContentView(root);
@@ -559,16 +581,43 @@ public class HomeActivity extends Activity {
             }
         });
         setMapContent(stockMapPreview);
-        splitMapPreview = new StockMapPreview(this, new StockMapPreview.Listener() {
+        splitSlot.setOnTouchListener(new SplitGestures());
+        web.loadUrl(PAGE);
+    }
+
+    /** 순정 RightScreenHome 과 동일하게 분할 지도는 보일 때마다 새 TextureView 를 부착하고 숨길 때 완전 해제한다. */
+    private void attachFreshSplitMap() {
+        detachSplitMap();
+        final StockMapPreview[] holder = new StockMapPreview[1];
+        StockMapPreview preview = new StockMapPreview(this, new StockMapPreview.Listener() {
             @Override public void frameChanged(boolean ready) {
+                if (splitMapPreview != holder[0]) return;
                 splitFrameReady = ready;
+                if (splitSlot != null) {
+                    splitSlot.setAlpha(ready && splitSlot.getVisibility() == View.VISIBLE ? 1f : 0f);
+                }
                 if (pageReady) web.evaluateJavascript("window.K8Home.splitMapFrameChanged(" + ready + ")", null);
             }
             @Override public void mapLightChanged(boolean lighten, boolean mapBright) { }
         }, true);
-        splitSlot.addView(splitMapPreview, new FrameLayout.LayoutParams(-1, -1));
-        splitSlot.setOnTouchListener(new SplitGestures());
-        web.loadUrl(PAGE);
+        holder[0] = preview;
+        splitMapPreview = preview;
+        splitSlot.addView(preview, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void detachSplitMap() {
+        boolean wasReady = splitFrameReady;
+        splitFrameReady = false;
+        if (splitSlot != null) splitSlot.setAlpha(0f);
+        if (splitMapPreview != null) {
+            StockMapPreview old = splitMapPreview;
+            splitMapPreview = null;
+            old.setActive(false);
+            if (splitSlot != null) splitSlot.removeView(old);
+        }
+        if (wasReady && pageReady && web != null) {
+            web.evaluateJavascript("window.K8Home.splitMapFrameChanged(false)", null);
+        }
     }
 
     @Override protected void onStart() {
@@ -588,6 +637,9 @@ public class HomeActivity extends Activity {
         filter.addAction(StockPhoneBook.ACTION_PRIVACY_CHANGED);
         filter.addAction(StockPhoneBook.ACTION_MAP_CONNECTED);
         filter.addAction(StockPhoneBook.ACTION_MAP_STATUS);
+        filter.addAction(Intent.ACTION_DATE_CHANGED);
+        filter.addAction(Intent.ACTION_TIME_CHANGED);
+        filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(mediaReceiver, filter);
         route = StockRoute.of(this);
         route.start(routeListener);
@@ -610,7 +662,9 @@ public class HomeActivity extends Activity {
         bootMediaRetryStep = 0;
         uiHandler.postDelayed(bootMediaRetry, BOOT_MEDIA_RETRY_MS[0]);
         syncControls();
-        stopService(new Intent(this, NavBarService.class));
+        if (!resumeAnimArmed || !NavBarService.prepareHomeHandoff()) {
+            stopService(new Intent(this, NavBarService.class));
+        }
         CornerService.sync(this);
     }
 
@@ -667,6 +721,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         activityResumed = false;
+        NavBarService.completeHomeHandoff(0L);
         cancelInFlightStreamJump();
         UsbMusicClient.get(this).setClientActive("home", false, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
@@ -679,7 +734,9 @@ public class HomeActivity extends Activity {
         // (getBitmap 은 UI 스레드 GPU 읽기) 지도가 실제로 보일 때만, 2초 안에 찍은 게 없을 때만 찍는다(검수 2026-12-01).
         if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) pushMapSnapshot();
         stockMapPreview.setActive(false);
-        splitMapPreview.setActive(false);
+        splitFrameReady = false;
+        if (splitSlot != null) splitSlot.setAlpha(0f);
+        if (splitMapPreview != null) splitMapPreview.setActive(false);
         memos.stop();
         super.onPause();
     }
@@ -687,13 +744,14 @@ public class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         activityResumed = true;
-        StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
+        syncLiveAudioModeAsync();
         UsbMusicClient.get(this).setClientActive("home", true, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
         uiHandler.post(speedTick);
         // 하단바 "목적지 검색" → 순정 통합 검색에서 순정 "<" 를 누르면 순정은 바로가기를 연 앱(테마 홈)으로 돌아온다.
         // 홈 키(홈 인텐트, onNewIntent)로 온 게 아니면 지도로 되돌린다(사용자 요청 2026-12-01). 순정 ⌂ 는 홈 인텐트라 그대로 홈.
         // onNewIntent 는 onResume 전에 오므로 여기서 본다.
+        boolean reopenedMapFromSearch = false;
         long searchAt = NavBarService.searchOpenedAt;
         if (searchAt != 0) {
             NavBarService.searchOpenedAt = 0;
@@ -701,6 +759,13 @@ public class HomeActivity extends Activity {
             if (nowResume - searchAt < 10 * 60 * 1000L && nowResume - lastHomeIntentAt > 1500) {
                 Log.i("K8Home", "back from stock search: reopen map");
                 openNavigation(true);
+                reopenedMapFromSearch = true;
+            }
+        }
+        if (!reopenedMapFromSearch) {
+            NavBarService.suppressRestartUntil = SystemClock.elapsedRealtime() + 1000;
+            if (!resumeAnimArmed || !NavBarService.prepareHomeHandoff()) {
+                stopService(new Intent(this, NavBarService.class));
             }
         }
         // 순정 라디오·자연의 소리는 "앞 화면이 순정 홈(com.android.launcher3.view.Launcher)이고 홈이 미디어 위젯 페이지(0)"면
@@ -714,7 +779,9 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.postDelayed(resumeDeferredSync, 420);
         stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
-        splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
+        if (splitMapPreview != null) {
+            splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
+        }
         if (resumeAnimArmed) {
             uiHandler.removeCallbacks(resumeRevealFallback);
             uiHandler.postDelayed(resumeRevealFallback, RESUME_REVEAL_FALLBACK_MS);
@@ -835,8 +902,54 @@ public class HomeActivity extends Activity {
                 .append(media.sheetShuffle()).append(",").append(media.sheetRepeat()).append(",")
                 .append(uc.lastTrackIndex()).append(",").append(uc.lastTrackTotal()).append(",")
                 .append(javascriptString(uc.lastListType())).append(",").append(javascriptString(uc.lastListName())).append(")");
+        } else if (!media.title.isEmpty() && !media.placeholderTitle) {
+            String tKey = media.source + "\n" + media.title + "\n" + media.artist;
+            if (tKey.equals(lastAlbumResultKey) && !lastAlbumResultValue.isEmpty()) {
+                js.append(";window.K8Home.mediaAlbumChanged && window.K8Home.mediaAlbumChanged(")
+                    .append(javascriptString(media.source)).append(",")
+                    .append(javascriptString(media.title)).append(",")
+                    .append(javascriptString(media.artist)).append(",")
+                    .append(javascriptString(lastAlbumResultValue)).append(")");
+            }
         }
         web.evaluateJavascript(js.toString(), null);
+    }
+
+    /** 비-USB 곡의 앨범명을 오프라인 로컬 가사 캐시 및 멜론·지니 순정 DB에서 비동기 조회해 홈·분할창에 전달한다. */
+    private void scheduleTrackAlbumLookup(final String src, final String title, final String artist, final long durationMs) {
+        if (!"bt".equals(src) && !"melon".equals(src) && !"genie".equals(src)
+                && !"aa".equals(src) && !"carplay".equals(src)) return;
+        final String trackKey = src + "\n" + title + "\n" + artist;
+        if (trackKey.equals(lastAlbumLookupKey)) return;
+        lastAlbumLookupKey = trackKey;
+        final int userType = vehicle == null ? 0 : vehicle.snapshot().optInt("userType", 0);
+        final int seconds = durationMs > 0 ? (int) (durationMs / 1000) : 0;
+        mediaWork.submit("album-peek", new Runnable() {
+            @Override public void run() {
+                String album = "";
+                if (StockMedia.isStreaming(src)) {
+                    album = StockPlaylist.lookupStreamingAlbumSync(src, userType, title, artist);
+                }
+                if (album.isEmpty() && lyrics != null) {
+                    album = lyrics.peekCachedAlbum(title + "\n" + artist, title, artist, seconds);
+                }
+                if (album.isEmpty()) return;
+                final String found = album;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (!src.equals(media.source) || !title.equals(media.title) || !artist.equals(media.artist)) return;
+                        lastAlbumResultKey = trackKey;
+                        lastAlbumResultValue = found;
+                        if (pageReady && web != null) {
+                            web.evaluateJavascript("window.K8Home && window.K8Home.mediaAlbumChanged && window.K8Home.mediaAlbumChanged("
+                                + javascriptString(src) + "," + javascriptString(title) + ","
+                                + javascriptString(artist) + "," + javascriptString(found) + ")", null);
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private void syncRoute() {
@@ -852,6 +965,45 @@ public class HomeActivity extends Activity {
             + javascriptString(data.distance) + "," + javascriptString(data.remaining) + ","
             + javascriptString(data.arrival) + "," + javascriptString(data.road) + ","
             + javascriptString(naviStatus(data)) + ")", null);
+    }
+
+    /**
+     * DMB 등으로 나갔다 돌아오면 onStop 동안 MODE_CHANGED 방송을 놓친다.
+     * UI 스레드를 막지 않고 워커에서 실시간 ModeManager 모드를 확인해 media.source 불일치를 즉시 맞춘다.
+     */
+    private void syncLiveAudioModeAsync() {
+        final Context app = getApplicationContext();
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                final int curMode = StockRadio.currentMode(app);
+                if (curMode < 0) return;
+                StockMedia.syncModeOwnerFromMode(curMode);
+                final String[] mapped = StockMedia.modeSource(curMode);
+                if (mapped == null) return;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (!mapped[0].equals(media.source)) {
+                            Bundle extras = new Bundle();
+                            extras.putInt(StockMedia.MODE_TYPE, curMode);
+                            StockMedia next = media.update(StockMedia.MODE_CHANGED, extras);
+                            if (next != media) {
+                                transport.close();
+                                media = next;
+                                UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
+                                if (coverArt != null) coverArt.update(media, 0);
+                                syncMedia();
+                                MediaWork.HANDLER.post(new Runnable() {
+                                    @Override public void run() {
+                                        try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+                                    }
+                                });
+                            }
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private void syncVehicle() {
@@ -1426,6 +1578,7 @@ public class HomeActivity extends Activity {
             @Override public void onAnimationCancel(android.animation.Animator animation) { finishSet(); }
         });
         resumeAnim = set;
+        NavBarService.completeHomeHandoff(120L);
         set.start();
     }
 
@@ -1729,6 +1882,12 @@ public class HomeActivity extends Activity {
                                 streamJumpExec.execute(new Runnable() {
                                     @Override public void run() {
                                         if (gen != streamJumpSeq.get()) return;
+                                        int sw = StockRadio.ensureSourceActiveSync(HomeActivity.this, source);
+                                        if (gen != streamJumpSeq.get()) return;
+                                        if (sw == StockRadio.MODE_SWITCHED) {
+                                            try { Thread.sleep(180); } catch (InterruptedException ignored) { }
+                                            if (gen != streamJumpSeq.get()) return;
+                                        }
                                         final String status = MediaKeys.jumpStreamingTrack(
                                             HomeActivity.this, source, targetIdx, curIdx, listSize);
                                         if (gen == streamJumpSeq.get()) streamJumpActive = false;
@@ -1949,14 +2108,16 @@ public class HomeActivity extends Activity {
                     int w = Math.min(Math.round(width * scale), web.getWidth() - x);
                     int h = Math.min(Math.round(height * scale), web.getHeight() - y);
                     if (scale <= 0 || left < 0 || top < 0 || w <= 0 || h <= 0) {
-                        splitMapPreview.setActive(false);
+                        detachSplitMap();
                         splitSlot.setVisibility(View.GONE);
                         return;
                     }
+                    if (splitMapPreview == null) attachFreshSplitMap();
                     FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(w, h);
                     bounds.leftMargin = x;
                     bounds.topMargin = y;
                     splitSlot.setLayoutParams(bounds);
+                    splitSlot.setAlpha(splitFrameReady ? 1f : 0f);
                     splitSlot.setVisibility(View.VISIBLE);
                     splitMapPreview.setActive(activityResumed && hasWindowFocus());
                 }
@@ -2403,13 +2564,28 @@ public class HomeActivity extends Activity {
             toast("진단 로그를 USB에 저장하는 중…");
             new Thread(new Runnable() {
                 @Override public void run() {
-                    final String reply = MediaKeys.saveDiagnosticLog();
+                    final String reply = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (reply.startsWith("ok")) toast("USB(" + reply.substring(2).trim() + ")에 K8-ccNC-log 파일을 저장했습니다.");
-                            else if ("busy".equals(reply)) toast("잠시 뒤 다시 눌러 주세요.");
-                            else if (reply.isEmpty()) toast("도우미가 없어 로그를 저장하지 못했습니다. NEMESIS 묶음으로 설치해 주세요.");
-                            else toast("USB를 찾지 못했거나 쓸 수 없습니다. USB를 꽂고 다시 눌러 주세요.");
+                            if (reply.startsWith("ok")) {
+                                String where = reply.length() > 2 ? reply.substring(2).trim() : "USB";
+                                toast("USB(" + where + ")에 K8-ccNC-log 파일을 저장했습니다.");
+                            } else if (reply.startsWith("local ")) {
+                                String rest = reply.substring(6).trim();
+                                if (rest.endsWith(" no-usb")) {
+                                    toast("USB가 없어 기기(/sdcard/K8Home)에 진단 로그를 저장했습니다.");
+                                } else {
+                                    toast("USB 쓰기에 실패해 기기(/sdcard/K8Home)에 진단 로그를 저장했습니다.");
+                                }
+                            } else if ("busy".equals(reply)) {
+                                toast("잠시 뒤 다시 눌러 주세요.");
+                            } else if (reply.isEmpty()) {
+                                toast("도우미가 없어 로그를 저장하지 못했습니다. NEMESIS 묶음으로 설치해 주세요.");
+                            } else if ("fail no-usb".equals(reply)) {
+                                toast("USB를 찾지 못했습니다. USB를 꽂고 다시 눌러 주세요.");
+                            } else {
+                                toast("진단 로그 저장에 실패했습니다(" + reply + "). USB를 확인하고 다시 눌러 주세요.");
+                            }
                         }
                     });
                 }
@@ -3053,7 +3229,7 @@ public class HomeActivity extends Activity {
         if (quickControl != null) quickControl.shutdown();
         if (playlist != null) playlist.close();
         stockMapPreview.setActive(false);
-        splitMapPreview.setActive(false);
+        detachSplitMap();
         mapSlot.removeAllViews();
         splitSlot.removeAllViews();
         root.removeView(web);

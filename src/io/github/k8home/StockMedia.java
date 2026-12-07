@@ -23,6 +23,7 @@ final class StockMedia {
     // 순정 멜론·지니 스트리밍(Launcher_WP3.odex MelonMusicView/GenieMusicView 확인, ModeType 0x84/0x83)
     private static final String MELON = "com.hkmc.melon_music.widgetupdate";
     private static final String GENIE = "com.hkmc.genie_music.widgetupdate";
+    private static final String DMB = "com.hkmc.video.dmb.widgetupdate";
     private static final int MAX_ARTWORK_BYTES = 2 * 1024 * 1024;
 
     /** ModeManager.ACTION_MODE_CHANGED with ModeConstants$ModeType in EXTRA_MODE_TYPE (automotive.odex). */
@@ -226,6 +227,7 @@ final class StockMedia {
         filter.addAction(ANDROID_AUTO);
         filter.addAction(MELON);
         filter.addAction(GENIE);
+        filter.addAction(DMB);
         filter.addAction(MODE_CHANGED);
     }
 
@@ -241,6 +243,8 @@ final class StockMedia {
             case 0x84: return new String[] {"melon", "멜론"};
             case 0x73: return new String[] {"carplay", "CarPlay"};
             case 0x74: return new String[] {"aa", "Android Auto"};   // ModeType.GPM
+            case 0x16: case 0x17: return new String[] {"dmb", "DMB"};
+            case 0x32: return new String[] {"usbvideo", "USB 비디오"};
             default: return null;
         }
     }
@@ -258,6 +262,7 @@ final class StockMedia {
             return new StockMedia(next[0], next[1], "", "", null, -1, -1, -1, -1, null, 0, "", true, "", "", -1, -1, "");
         }
         if (RADIO.equals(action)) return radio(data);
+        if (DMB.equals(action)) return dmb(data);
         if (BT.equals(action)) nextSource = "bt";
         else if (USB.equals(action)) nextSource = "usb";
         else if (NATURE.equals(action)) nextSource = "nature";
@@ -418,6 +423,10 @@ final class StockMedia {
     }
 
     private StockMedia radio(Bundle data) {
+        String owner = modeOwner;
+        if (!owner.isEmpty() && !"fm".equals(owner) && !"am".equals(owner) && !"radio".equals(owner)) {
+            return this;
+        }
         String band = text(data.get("radio_mode")).toUpperCase(Locale.ROOT);
         String nextSource = band.equals("AM") ? "am" : band.startsWith("FM") ? "fm"
             : (source.equals("am") || source.equals("fm") || source.equals("radio")) ? source : "radio";
@@ -433,6 +442,28 @@ final class StockMedia {
         String label = nextFrequency.isEmpty() ? (Boolean.TRUE.equals(off) ? "라디오 꺼짐" : station) : nextFrequency;
         Boolean playing = off == null ? sameSource ? this.playing : null : !off;
         return new StockMedia(nextSource, label, label.equals(station) ? "" : station, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
+    }
+
+    private StockMedia dmb(Bundle data) {
+        String owner = modeOwner;
+        if (!owner.isEmpty() && !"dmb".equals(owner)) return this;
+        boolean sameSource = "dmb".equals(source);
+        String chName = data.containsKey("mb_channel_name") ? text(data.get("mb_channel_name")) : "";
+        Object preset = data.get("mb_channel_preset_number");
+        String presetLabel = "";
+        if (preset instanceof Number && ((Number) preset).intValue() > 0) {
+            presetLabel = "CH " + ((Number) preset).intValue();
+        } else if (preset instanceof CharSequence) {
+            String s = preset.toString().trim();
+            if (!s.isEmpty() && !"0".equals(s) && !"-1".equals(s)) {
+                presetLabel = s.startsWith("CH") ? s : ("CH " + s);
+            }
+        }
+        String nextTitle = !chName.isEmpty() ? chName : (sameSource && !title.isEmpty() ? title : "DMB");
+        String nextArtist = !presetLabel.isEmpty() ? presetLabel : (sameSource ? artist : "");
+        boolean nextPlaceholder = chName.isEmpty() && (!sameSource || placeholderTitle);
+        return new StockMedia("dmb", nextTitle, nextArtist, "", Boolean.TRUE, -1, -1, -1, -1,
+            null, 0, "", nextPlaceholder, "", "", -1, -1, "");
     }
 
     private static boolean isImageHeader(byte[] b) {

@@ -47,6 +47,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     private IBinder service;
     private Surface surface;
     private boolean active, bound, attached, frameReady;
+    private long attachTimestamp;
 
     interface Listener {
         void frameChanged(boolean ready);
@@ -359,6 +360,12 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
 
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
         if (active && attached) {
+            if (split) {
+                // KitKat TextureView.onVisibilityChanged 가 빈/이전 SurfaceTexture 에 강제 update() 를 돌려
+                // 검은 프레임(ts==0 또는 attach 직전 ts)으로 frameReady=true 오인식하는 것을 차단한다.
+                long ts = texture != null ? texture.getTimestamp() : 0L;
+                if (ts == 0L || ts == attachTimestamp) return;
+            }
             boolean wasReady = frameReady;
             setFrameReady(true);
             if (!split && wantLight && isSlotVisiblyShown()) {
@@ -377,6 +384,8 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
 
     private void connectSurface() {
         if (!active || service == null || surface == null || !surface.isValid() || attached) return;
+        SurfaceTexture st = getSurfaceTexture();
+        attachTimestamp = st != null ? st.getTimestamp() : 0L;
         if (split) {
             final int width = getWidth(), height = getHeight();
             if (width <= 0 || height <= 0) return;
@@ -388,6 +397,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
                     parcel.writeInt(height);
                 }
             });
+            if (!attached) attachTimestamp = 0L;
             return;
         }
         attached = transact(SURFACE_CREATED, new Arguments() {
@@ -397,6 +407,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
             }
         });
         if (attached) sendSize(getWidth(), getHeight());
+        else attachTimestamp = 0L;
     }
 
     private void sendSize(final int width, final int height) {
@@ -413,6 +424,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     }
 
     private void detachSurface() {
+        attachTimestamp = 0L;
         if (attached) {
             attached = false;
             transact(split ? SPLIT_DESTROYED : SURFACE_DESTROYED, new Arguments() {

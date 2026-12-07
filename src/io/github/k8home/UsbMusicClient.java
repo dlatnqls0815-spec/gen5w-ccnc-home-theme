@@ -54,6 +54,20 @@ final class UsbMusicClient {
         void onThumbsReady();
     }
 
+    static final class CachedTrack {
+        final int audioId;
+        final String fullPath;
+        final String normTitle;
+        final String normFileBase;
+
+        CachedTrack(int audioId, String fullPath, String normTitle, String normFileBase) {
+            this.audioId = audioId;
+            this.fullPath = fullPath == null ? "" : fullPath;
+            this.normTitle = normTitle == null ? "" : normTitle;
+            this.normFileBase = normFileBase == null ? "" : normFileBase;
+        }
+    }
+
     static final class ListItem {
         final boolean isSong;
         final String itemKey;
@@ -163,6 +177,19 @@ final class UsbMusicClient {
     private volatile String lastListName = "";
     private volatile long lastPosMs = -1L;
     private volatile long lastDurMs = -1L;
+
+    private final Object currentListLock = new Object();
+    private List<CachedTrack> cachedCurrentTracks = new ArrayList<CachedTrack>();
+    private int cachedCurrentTotal;
+    private String cachedListType = "";
+    private String cachedListKey = "";
+    private String cachedListName = "";
+    private long lastAsyncListFetchAt;
+    private boolean asyncListFetchPending;
+    private static final long ASYNC_LIST_DEBOUNCE_MS = 1500L;
+    private static final java.util.regex.Pattern MULTI_WS = java.util.regex.Pattern.compile("\\s+");
+    private static final java.util.regex.Pattern USB_ROOT_PREFIX =
+        java.util.regex.Pattern.compile("^/(?:storage|mnt/media_rw|mnt/usb_storage|mnt)/(?:usb|udisk|sd[a-z])[^/]*/");
 
     private static final class ThumbSpec {
         final int albumId;
@@ -329,6 +356,157 @@ final class UsbMusicClient {
                 }
             }
         });
+    }
+
+    /** StockPlaylist 또는 내부 비동기 조회에서 얻은 현재 USB 재생 목록(곡만)을 캐시해 곡 변경 시 즉시 번호를 산출한다. */
+    void cacheCurrentList(List<CachedTrack> tracks, int totalCount, String listType, String listKey, String listName) {
+        if (tracks == null) return;
+        List<CachedTrack> copy = new ArrayList<CachedTrack>(tracks);
+        int tot = Math.max(totalCount, copy.size());
+        synchronized (currentListLock) {
+            cachedCurrentTracks = copy;
+            cachedCurrentTotal = tot;
+            cachedListType = listType == null ? "" : listType;
+            cachedListKey = listKey == null ? "" : listKey;
+            cachedListName = listName == null ? "" : listName;
+        }
+    }
+
+    /**
+     * USB 재생 곡이 바뀌거나 바인더/ID3 메타가 보강될 때 호출한다.
+     * 1) 캐시된 CURRENT 목록에서 audioId → fullPath → 정규화 제목/파일명 순으로 즉시 번호를 찾는다(IPC 0회).
+     * 2) 캐시가 비었거나 미매칭(다음 폴더 이동 등)이면 1.5초 디바운스로 CURRENT 목록을 비동기 재조회한다.
+     */
+    void updateCurrentTrack(final String title, final String rawFilename, final int audioId, final String fullPath) {
+        final String normT = normTrackKey(title);
+        final String normRaw = normTrackKey(rawFilename);
+        final String cleanPath = fullPath == null ? "" : fullPath.trim();
+        if (normT.isEmpty() && normRaw.isEmpty() && audioId <= 0 && cleanPath.isEmpty()) return;
+
+        int hit = -1;
+        int tot = 0;
+        String lt = "", lk = "", ln = "";
+        boolean needAsyncFetch = false;
+        synchronized (currentListLock) {
+            if (!cachedCurrentTracks.isEmpty()) {
+                hit = matchTrackInList(cachedCurrentTracks, normT, normRaw, audioId, cleanPath);
+                if (hit >= 0) {
+                    tot = Math.max(cachedCurrentTotal, cachedCurrentTracks.size());
+                    lt = cachedListType;
+                    lk = cachedListKey;
+                    ln = cachedListName;
+                }
+            }
+            if (hit < 0) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (!asyncListFetchPending && now - lastAsyncListFetchAt >= ASYNC_LIST_DEBOUNCE_MS) {
+                    asyncListFetchPending = true;
+                    lastAsyncListFetchAt = now;
+                    needAsyncFetch = true;
+                }
+            }
+        }
+        if (hit >= 0) {
+            int oneBased = hit + 1;
+            if (oneBased != lastTrackIndex || tot != lastTrackTotal) {
+                noteTrackOrder(oneBased, tot, lt, lk, ln);
+            }
+            return;
+        }
+        if (!needAsyncFetch) return;
+
+        binderHandler.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    ListPage page = queryListSync("CURRENT", "");
+                    if (page == null || page.items.isEmpty()) return;
+                    boolean fileList = "FILE".equalsIgnoreCase(page.playListType);
+                    List<CachedTrack> tracks = new ArrayList<CachedTrack>(page.items.size());
+                    int dropped = 0;
+                    for (int i = 0; i < page.items.size(); i++) {
+                        ListItem it = page.items.get(i);
+                        if (!it.isSong) {
+                            dropped++;
+                            continue;
+                        }
+                        boolean pathKey = it.itemKey.startsWith("/");
+                        int audId = (!fileList && !pathKey) ? it.audioId : -1;
+                        String path = pathKey ? it.itemKey : "";
+                        String nTitle = normTrackKey(it.displayName);
+                        String nBase = path.isEmpty() ? nTitle : normTrackKey(fileBaseFromPath(path));
+                        tracks.add(new CachedTrack(audId, path, nTitle, nBase));
+                    }
+                    int effectiveTotal = Math.max(page.totalCount, page.items.size()) - dropped;
+                    if (effectiveTotal < tracks.size()) effectiveTotal = tracks.size();
+                    cacheCurrentList(tracks, effectiveTotal, page.playListType, page.listKey, page.listName);
+                    int matched = matchTrackInList(tracks, normT, normRaw, audioId, cleanPath);
+                    if (matched >= 0) {
+                        noteTrackOrder(matched + 1, effectiveTotal, page.playListType, page.listKey, page.listName);
+                    } else if (effectiveTotal > 0 && lastTrackTotal <= 0) {
+                        noteTrackOrder(0, effectiveTotal, page.playListType, page.listKey, page.listName);
+                    }
+                } finally {
+                    synchronized (currentListLock) {
+                        asyncListFetchPending = false;
+                    }
+                }
+            }
+        });
+    }
+
+    private static int matchTrackInList(List<CachedTrack> list, String normT, String normRaw,
+            int audioId, String cleanPath) {
+        if (audioId > 0) {
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).audioId == audioId) return i;
+            }
+        }
+        if (!cleanPath.isEmpty()) {
+            String rel = usbRelPath(cleanPath);
+            for (int i = 0; i < list.size(); i++) {
+                String tp = list.get(i).fullPath;
+                if (tp.isEmpty()) continue;
+                if (cleanPath.equals(tp) || (!rel.isEmpty() && rel.equals(usbRelPath(tp)))) return i;
+            }
+        }
+        if (!normT.isEmpty() || !normRaw.isEmpty()) {
+            for (int i = 0; i < list.size(); i++) {
+                CachedTrack ct = list.get(i);
+                if (!normT.isEmpty() && (normT.equals(ct.normTitle) || normT.equals(ct.normFileBase))) return i;
+                if (!normRaw.isEmpty() && (normRaw.equals(ct.normFileBase) || normRaw.equals(ct.normTitle))) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static String usbRelPath(String path) {
+        if (path == null || path.isEmpty()) return "";
+        return USB_ROOT_PREFIX.matcher(path).replaceFirst("");
+    }
+
+    private static String fileBaseFromPath(String path) {
+        if (path == null || path.isEmpty()) return "";
+        int slash = path.lastIndexOf('/');
+        String name = slash >= 0 ? path.substring(slash + 1) : path;
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    private static String normTrackKey(String s) {
+        if (s == null || s.isEmpty()) return "";
+        String t = s.trim();
+        int slash = t.lastIndexOf('/');
+        if (slash >= 0 && slash + 1 < t.length()) t = t.substring(slash + 1).trim();
+        int dot = t.lastIndexOf('.');
+        if (dot > 0 && dot < t.length() - 1) {
+            String ext = t.substring(dot + 1).toLowerCase(Locale.US);
+            if ("mp3".equals(ext) || "flac".equals(ext) || "wav".equals(ext) || "m4a".equals(ext)
+                    || "aac".equals(ext) || "ogg".equals(ext) || "wma".equals(ext) || "opus".equals(ext)
+                    || "mp2".equals(ext) || "aif".equals(ext) || "aiff".equals(ext)) {
+                t = t.substring(0, dot).trim();
+            }
+        }
+        return MULTI_WS.matcher(t.toLowerCase(Locale.US)).replaceAll(" ").trim();
     }
 
     void addThumbReadyListener(ThumbReadyListener l) {

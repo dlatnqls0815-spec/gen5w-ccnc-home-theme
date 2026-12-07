@@ -106,6 +106,17 @@ public final class NavBarService extends Service {
     private long splitOpenRequestedAt;   // 우리 손잡이로 열기를 요청한 때: 순정이 켜졌다고 답하기 전 우리 칸을 닫지 않는다
     private long splitCloseRequestedAt;  // 우리 손잡이로 닫기를 요청한 때: 순정이 아직 true 를 주는 틈에 재부착(검은 깜빡임)을 막는다
     private boolean splitClosePending;   // 순정 분할 닫힘 애니메이션이 끝날 때까지 우리 칸으로 가려 두는 중
+    private boolean exitingToHome;       // 내비→테마 홈 복귀 전환 중: 하단바 스트립만 유지하다 홈 페이드인과 함께 크로스페이드(test165)
+    private android.animation.ValueAnimator homeFadeOut;
+    private static final long HOME_HANDOFF_MAX_MS = 550L;
+    private final Runnable homeHandoffTimeout = new Runnable() {
+        @Override public void run() {
+            if (exitingToHome && !sessionEnded) {
+                Log.i(TAG, "home handoff timeout: end session");
+                endSession();
+            }
+        }
+    };
     private final Runnable deferredSplitClose = new Runnable() {
         @Override public void run() {
             splitClosePending = false;
@@ -117,6 +128,8 @@ public final class NavBarService extends Service {
     private StockLyrics lyrics;
     private volatile String albumKey = "";
     private String sheetAlbum = "";
+    private String sheetAlbumTrackKey = "";
+    private String albumPeekKey = "";
     private boolean splitLyricsOpen, sheetLyricsOpen;
     private String lyricsJson = "";
     private boolean sheetReady;
@@ -132,6 +145,7 @@ public final class NavBarService extends Service {
     private HandlerThread stockStateThread;
     private Handler stockStateHandler;
     private boolean stateSamplePending;
+    private int sessionSeq;
     private volatile boolean splitRequestBusy;
     private int splitStateRevision;
     private final MediaWork actionWork = new MediaWork();
@@ -326,6 +340,10 @@ public final class NavBarService extends Service {
             media = next;
             UsbMusicClient.get(NavBarService.this).setClientActive("navbar",
                 attached || sheet != null || splitPanel != null, "usb".equals(media.source));
+            if ("usb".equals(media.source) && !media.title.isEmpty() && !media.placeholderTitle) {
+                UsbMusicClient.get(NavBarService.this).updateCurrentTrack(
+                    media.title, media.rawFilename, media.usbAudioId, media.usbFullPath);
+            }
             // 하단바가 뜬 직후 첫 실제 곡 동기화 1회만 10분 안 표지 파일까지 찾는다(BT·스트리밍 각각 독립 유지, 5초 만료 없음).
             long notBefore = 0;
             if (!media.title.isEmpty() && !media.placeholderTitle) {
@@ -344,7 +362,7 @@ public final class NavBarService extends Service {
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
-            if (sessionEnded) return;
+            if (sessionEnded || exitingToHome) return;
             sampleStockState();
             if (!naviBound && mapInFront()) ensureMapViewConnection();
             long now = SystemClock.elapsedRealtime();
@@ -426,6 +444,11 @@ public final class NavBarService extends Service {
                 detach("other navi activity");
                 leftForOtherNaviActivity = true;
             } else {
+                // 물리 홈 버튼 등으로 테마 홈으로 바로 나가는 경우: 하단바가 홈 등장보다 먼저 사라지지 않도록 핸드오프(test165).
+                if (attached && cachedForeground != null && getPackageName().equals(cachedForeground.getPackageName())) {
+                    beginExitToHome(HOME_HANDOFF_MAX_MS);
+                    return;
+                }
                 // 내비를 벗어남: 하단바는 바로 떼고, 음성 인식 창처럼 잠깐 덮는 경우를 위해 1.2초 넘게 계속 벗어나 있을 때만 끝낸다.
                 // (화면 꺼짐·후방 카메라는 방송에서 바로 끝낸다.) 내비에 아직 못 들어갔으면 예전처럼 entryDeadline 까지 기다린다.
                 detach("left navi");
@@ -526,7 +549,7 @@ public final class NavBarService extends Service {
     }
 
     private void applyNaviState(String reply) {
-        if (sessionEnded) return;
+        if (sessionEnded || exitingToHome) return;
         if (reply == null) reply = "";
         if (!reply.equals(lastNaviState)) {
             Log.i(TAG, "navi state -> " + reply);
@@ -688,7 +711,14 @@ public final class NavBarService extends Service {
                         splitPositionAt = SystemClock.elapsedRealtime();
                     }
                     media = enriched;
-                    if (!media.usbAlbum.isEmpty()) sheetAlbum = media.usbAlbum;
+                    if (!media.usbAlbum.isEmpty()) {
+                        sheetAlbum = media.usbAlbum;
+                        sheetAlbumTrackKey = media.source + "\n" + media.title + "\n" + media.artist;
+                    }
+                    if (!media.title.isEmpty() && !media.placeholderTitle) {
+                        UsbMusicClient.get(NavBarService.this).updateCurrentTrack(
+                            media.title, media.rawFilename, media.usbAudioId, media.usbFullPath);
+                    }
                     coverArt.notifyUsbMetaEnriched(media);
                     pushMedia();
                 }
@@ -717,7 +747,26 @@ public final class NavBarService extends Service {
             return START_NOT_STICKY;
         }
         if (web == null) buildBar();
+        sessionSeq++;
         sessionEnded = false;
+        cancelHomeHandoff();
+        if (attached) {
+            if (rowParams != null && rowParams.alpha != 1f && web != null && windows != null) {
+                rowParams.alpha = 1f;
+                try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
+            }
+            setRowTouchable(true);
+        }
+        // 이전 endSession() 이 handler 콜백을 지워 stateSamplePending·cachedForeground 가 고착되는 데드락을 방지한다.
+        stateSamplePending = false;
+        cachedForeground = null;
+        cachedMapView = null;
+        exslSubScreen = false;
+        exslSubStreak = 0;
+        viewFalseStreak = 0;
+        otherNaviStreak = 0;
+        listenStockSplit(true);
+        syncLiveAudioModeAsync();
         if (!sessionActive) {
             sessionStartedAt = SystemClock.elapsedRealtime();
             needWideBtCover = true;
@@ -921,16 +970,52 @@ public final class NavBarService extends Service {
         return cachedSplit;
     }
 
+    private void syncLiveAudioModeAsync() {
+        final int mySession = sessionSeq;
+        final Context app = getApplicationContext();
+        stockStateHandler.post(new Runnable() {
+            @Override public void run() {
+                final int curMode = StockRadio.currentMode(app);
+                if (curMode < 0) return;
+                StockMedia.syncModeOwnerFromMode(curMode);
+                final String[] mapped = StockMedia.modeSource(curMode);
+                if (mapped == null) return;
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (sessionEnded || mySession != sessionSeq) return;
+                        if (!mapped[0].equals(media.source)) {
+                            android.os.Bundle extras = new android.os.Bundle();
+                            extras.putInt(StockMedia.MODE_TYPE, curMode);
+                            StockMedia next = media.update(StockMedia.MODE_CHANGED, extras);
+                            if (next != media) {
+                                transport.close();
+                                media = next;
+                                splitPosition = -1;
+                                splitPositionAt = SystemClock.elapsedRealtime();
+                                UsbMusicClient.get(NavBarService.this).setClientActive("navbar",
+                                    attached || sheet != null || splitPanel != null, "usb".equals(media.source));
+                                coverArt.update(media, 0);
+                                pushMedia();
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     private void sampleStockState() {
-        if (sessionEnded || stateSamplePending) return;
+        if (sessionEnded || exitingToHome || stateSamplePending) return;
         stateSamplePending = true;
         final int revision = splitStateRevision;
+        final int mySession = sessionSeq;
         stockStateHandler.post(new Runnable() {
             @Override public void run() {
                 if (StockRadio.rearViewOn(NavBarService.this)) {
                     // 어라운드뷰·후방 카메라: 하단바(TYPE_SYSTEM_ERROR)가 카메라 화면 위에 남지 않게 후진 방송과 같이 끝낸다.
                     handler.post(new Runnable() {
                         @Override public void run() {
+                            if (mySession != sessionSeq) return;
                             stateSamplePending = false;
                             if (sessionEnded) return;
                             Log.i(TAG, "rear view on (around view / camera): end session");
@@ -948,7 +1033,7 @@ public final class NavBarService extends Service {
                 final int viewRev = mapViewRevision;
                 handler.post(new Runnable() {
                     @Override public void run() {
-                        if (sessionEnded) return;
+                        if (sessionEnded || mySession != sessionSeq) return;
                         boolean closing = SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS;
                         boolean effectiveSplit = (closing && splitOn) ? false : splitOn;
                         boolean changed = !java.util.Objects.equals(cachedForeground, foreground)
@@ -962,6 +1047,7 @@ public final class NavBarService extends Service {
                 final Boolean mapView = map ? mapViewQuery() : null;
                 handler.post(new Runnable() {
                     @Override public void run() {
+                        if (mySession != sessionSeq) return;
                         stateSamplePending = false;
                         if (sessionEnded) return;
                         // 조회하는 사이 앞 화면이 바뀌었거나 지도 복귀 방송이 왔으면 이 결과는 버린다
@@ -1240,6 +1326,7 @@ public final class NavBarService extends Service {
     };
 
     private void handle(String action) {
+        if (exitingToHome) return;
         if (action.length() == 5 && action.startsWith("pick") && action.charAt(4) >= '1' && action.charAt(4) <= '7') {
             pressPick(action.charAt(4) - '0');
             return;
@@ -1250,17 +1337,19 @@ public final class NavBarService extends Service {
             return;
         }
         if ("home".equals(action) || "menu".equals(action)) {
-            // 홈 전환 애니메이션이 시작된 뒤 하단바를 떼야 순정 5W 하단바가 1~2프레임 비치지 않는다(2026-11-30).
-            sessionEnded = true;
-            sessionActive = false;
+            // 홈 화면이 첫 프레임을 그릴 때까지 하단바 스트립만 유지한 뒤 크로스페이드해 순정 하단바 노출·조기 소멸을 막는다(test165).
+            suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
+            boolean opened = false;
             try {
                 Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     .putExtra(HomeActivity.EXTRA_OPEN_APPS, "menu".equals(action));
                 startActivity(go, HomeActivity.homeTransitionOptions(this));
+                opened = true;
             } catch (RuntimeException failure) {
                 Log.w(TAG, "Theme home unavailable", failure);
             }
-            endSession();
+            if (opened) beginExitToHome(HOME_HANDOFF_MAX_MS);
+            else endSession();
         } else if ("back".equals(action)) {
             boolean wasPick = pickUntil != 0 || !currentPickMask.isEmpty();
             if (wasPick) showPick("");
@@ -1301,9 +1390,11 @@ public final class NavBarService extends Service {
         } else if ("sheet-close".equals(action)) {
             closeSheet();
         } else if ("media-page".equals(action)) {   // 시트의 ≡: 테마 미디어 화면으로
+            suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
             closeSheet();
             openThemeMedia();
         } else if ("usb-album".equals(action)) {    // USB 시트 ⑪ 앨범아트 탭 -> 해당 곡의 앨범 목록으로 이동
+            suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
             closeSheet();
             openThemeUsbAlbum();
         } else if ("usb-shuffle".equals(action)) {
@@ -1337,8 +1428,10 @@ public final class NavBarService extends Service {
         } else if ("route-close".equals(action)) {
             dismissPanel();
         } else if ("media-player".equals(action)) {
-            if (StockApps.openPlayer(this, media.source)) endSession();
-            else toast("순정 미디어 화면을 열 수 없습니다.");
+            if (StockApps.openPlayer(this, media.source)) {
+                suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
+                endSession();
+            } else toast("순정 미디어 화면을 열 수 없습니다.");
         } else if ("play".equals(action) || "previous".equals(action) || "next".equals(action)) {
             int key = "previous".equals(action) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 : "next".equals(action) ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
@@ -1358,8 +1451,7 @@ public final class NavBarService extends Service {
 
     /** Opens the theme media screen for the source that is playing. Falls back to the stock player. */
     private void openThemeMedia() {
-        sessionEnded = true;
-        sessionActive = false;
+        suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
         boolean opened = false;
         try {
             Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1370,14 +1462,18 @@ public final class NavBarService extends Service {
         } catch (RuntimeException failure) {
             Log.w(TAG, "Theme media screen unavailable", failure);
         }
-        endSession();
-        if (!opened && !StockApps.openPlayer(this, media.source)) toast("미디어 화면을 열 수 없습니다.");
+        if (opened) {
+            beginExitToHome(HOME_HANDOFF_MAX_MS);
+        } else {
+            endSession();
+            if (!StockApps.openPlayer(this, media.source)) toast("미디어 화면을 열 수 없습니다.");
+        }
     }
 
     /** USB 시트 ⑪ 앨범아트 탭: HomeActivity 의 USB 음악 -> 해당 앨범 드릴다운 목록으로 바로 연다. */
     private void openThemeUsbAlbum() {
-        sessionEnded = true;
-        sessionActive = false;
+        suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
+        boolean opened = false;
         try {
             Intent go = new Intent(this, com.android.launcher3.view.Launcher.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1386,10 +1482,12 @@ public final class NavBarService extends Service {
                 .putExtra(HomeActivity.EXTRA_OPEN_USB_ALBUM_KEY, media.usbAlbumId > 0 ? String.valueOf(media.usbAlbumId) : "")
                 .putExtra(HomeActivity.EXTRA_OPEN_USB_ALBUM_NAME, !media.usbAlbum.isEmpty() ? media.usbAlbum : sheetAlbum);
             startActivity(go, HomeActivity.homeTransitionOptions(this));
+            opened = true;
         } catch (RuntimeException failure) {
             Log.w(TAG, "Theme USB album screen unavailable", failure);
         }
-        endSession();
+        if (opened) beginExitToHome(HOME_HANDOFF_MAX_MS);
+        else endSession();
     }
 
     private void togglePanel(final String page, int width, int height) {
@@ -1688,6 +1786,7 @@ public final class NavBarService extends Service {
     /** 붙인 칸에 지금 곡·표지·가사를 넣는다(split-ready 와 같은 일). */
     private void sendSplitInitial() {
         splitReady = true;
+        peekAlbumForOverlayIfNeeded();
         pushSplitMedia();
         evalSplit("reportPage()");
         evalSplit("coverSearching(" + coverSearching + ")");
@@ -1795,9 +1894,10 @@ public final class NavBarService extends Service {
 
     private void pushSplitMedia() {
         if (!splitReady) return;
+        String albumText = "usb".equals(media.source) && !media.usbAlbum.isEmpty() ? media.usbAlbum : sheetAlbum;
         evalSplit("lyricsEnabled(" + ThemePrefs.lyrics(this) + ");window.K8Split.media(" + quote(media.title) + "," + quote(media.artist) + ","
             + Boolean.TRUE.equals(media.playing) + "," + currentSplitPosition() + "," + media.duration + ","
-            + quote(media.source) + "," + quote(sheetAlbum) + ")");
+            + quote(media.source) + "," + quote(albumText) + ")");
     }
 
     private void pushSplitLyrics() {
@@ -1813,18 +1913,31 @@ public final class NavBarService extends Service {
         boolean supported = "bt".equals(media.source) || "usb".equals(media.source)
             || "melon".equals(media.source) || "genie".equals(media.source)
             || "aa".equals(media.source) || "carplay".equals(media.source);
-        if (!ThemePrefs.lyrics(this) || (!splitLyricsOpen && !sheetLyricsOpen)
-                || !supported || media.title.isEmpty() || media.placeholderTitle) {
+        final String trackKey = media.source + "\n" + media.title + "\n" + media.artist;
+        if (!supported || media.title.isEmpty() || media.placeholderTitle) {
             albumKey = "";
             sheetAlbum = "";
+            sheetAlbumTrackKey = "";
+            albumPeekKey = "";
+            lyricsJson = "";
+            return;
+        }
+        if (!trackKey.equals(sheetAlbumTrackKey)) {
+            sheetAlbum = "usb".equals(media.source) ? media.usbAlbum : "";
+            sheetAlbumTrackKey = trackKey;
+            albumPeekKey = "";
+        }
+        peekAlbumForOverlayIfNeeded();
+        // 가사 탭이 닫혔거나(페이지 0 복귀) 가사가 꺼져 있어도 같은 곡의 sheetAlbum 은 보존한다.
+        if (!ThemePrefs.lyrics(this) || (!splitLyricsOpen && !sheetLyricsOpen)) {
+            albumKey = "";
             lyricsJson = "";
             return;
         }
         final String key = media.title + "\n" + media.artist;
-        if (!(media.source + "\n" + key).equals(albumKey)) {
-            final String requestKey = media.source + "\n" + key;
+        if (!trackKey.equals(albumKey)) {
+            final String requestKey = trackKey;
             albumKey = requestKey;
-            sheetAlbum = "";
             lyricsJson = "";
             if (lyrics == null) lyrics = new StockLyrics(this);
             lyrics.request(key, media.title.trim(), media.artist.trim(), (int) (media.duration / 1000),
@@ -1837,8 +1950,13 @@ public final class NavBarService extends Service {
                                 if (sessionEnded || !ThemePrefs.lyrics(NavBarService.this)
                                         || !requestKey.equals(albumKey)) return;
                                 lyricsJson = json;
-                                try { sheetAlbum = new JSONObject(json).optString("album", ""); }
-                                catch (org.json.JSONException ignored) { }
+                                try {
+                                    String foundAlbum = new JSONObject(json).optString("album", "").trim();
+                                    if (!foundAlbum.isEmpty()) {
+                                        sheetAlbum = foundAlbum;
+                                        sheetAlbumTrackKey = requestKey;
+                                    }
+                                } catch (org.json.JSONException ignored) { }
                                 pushSheet();
                                 pushSplitMedia();
                                 pushSplitLyrics();
@@ -1849,6 +1967,49 @@ public final class NavBarService extends Service {
         } else {
             pushSplitLyrics();
         }
+    }
+
+    /** 분할창·재생 시트 표시 중 비-USB 곡의 앨범명이 비어 있으면 로컬 가사 캐시·멜론/지니 순정 DB에서 오프라인 조회한다. */
+    private void peekAlbumForOverlayIfNeeded() {
+        if (sessionEnded || (splitPanel == null && sheet == null)) return;
+        final String src = media.source;
+        if (!"bt".equals(src) && !"melon".equals(src) && !"genie".equals(src)
+                && !"aa".equals(src) && !"carplay".equals(src)) return;
+        if (media.title.isEmpty() || media.placeholderTitle) return;
+        final String trackKey = src + "\n" + media.title + "\n" + media.artist;
+        if (trackKey.equals(sheetAlbumTrackKey) && !sheetAlbum.isEmpty()) return;
+        if (trackKey.equals(albumPeekKey)) return;
+        albumPeekKey = trackKey;
+        final String title = media.title;
+        final String artist = media.artist;
+        final int seconds = media.duration > 0 ? (int) (media.duration / 1000) : 0;
+        if (lyrics == null) lyrics = new StockLyrics(this);
+        final StockLyrics lyricsRef = lyrics;
+        actionWork.submit("album-peek", new Runnable() {
+            @Override public void run() {
+                String album = "";
+                if (StockMedia.isStreaming(src)) {
+                    int user = sheetUser >= 0 ? sheetUser : HeadUnitInfo.profile(NavBarService.this, new JSONObject());
+                    album = StockPlaylist.lookupStreamingAlbumSync(src, user, title, artist);
+                }
+                if (album.isEmpty()) {
+                    album = lyricsRef.peekCachedAlbum(title + "\n" + artist, title, artist, seconds);
+                }
+                if (album.isEmpty()) return;
+                final String found = album;
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (sessionEnded) return;
+                        String curKey = media.source + "\n" + media.title + "\n" + media.artist;
+                        if (!trackKey.equals(curKey)) return;
+                        sheetAlbum = found;
+                        sheetAlbumTrackKey = trackKey;
+                        pushSplitMedia();
+                        pushSheet();
+                    }
+                });
+            }
+        });
     }
 
     private String sheetMediaScript;
@@ -1999,10 +2160,13 @@ public final class NavBarService extends Service {
     private void pushSheet() {
         if (sheet == null || !sheetReady) return;
         refreshSheetInfo();
+        peekAlbumForOverlayIfNeeded();
+        boolean isUsb = "usb".equals(media.source);
+        String albumText = isUsb && !media.usbAlbum.isEmpty() ? media.usbAlbum : sheetAlbum;
         String device = phone == null ? "" : sheetDevice;
         String mediaKey = media.title + "\0" + media.artist + "\0" + Boolean.TRUE.equals(media.playing) + "\0"
             + media.position + "\0" + media.duration + "\0" + media.source + "\0" + device + "\0"
-            + sheetAlbum + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching + "\0" + barNight;
+            + albumText + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching + "\0" + barNight;
         boolean mediaChanged = !mediaKey.equals(sheetMediaScript);
         boolean coverChanged = !coverImage.equals(sheetCover);
         if (mediaChanged || coverChanged) {
@@ -2010,7 +2174,7 @@ public final class NavBarService extends Service {
             if (mediaChanged) {
                 js.append("window.K8Sheet.media(").append(quote(media.title)).append(',').append(quote(media.artist)).append(',')
                     .append(Boolean.TRUE.equals(media.playing)).append(',').append(currentSplitPosition()).append(',').append(media.duration).append(',')
-                    .append(quote(media.source)).append(',').append(quote(device)).append(',').append(quote(sheetAlbum)).append(")")
+                    .append(quote(media.source)).append(',').append(quote(device)).append(',').append(quote(albumText)).append(")")
                     .append(";window.K8Sheet.lyricsEnabled(").append(ThemePrefs.lyrics(this)).append(")")
                     .append(";window.K8Sheet.coverSearching(").append(coverSearching).append(")")
                     .append(";window.K8Sheet.night&&window.K8Sheet.night(").append(barNight == 1).append(")");
@@ -2027,13 +2191,11 @@ public final class NavBarService extends Service {
         // 멜론·지니는 위젯 방송(filename·artist_name·시간·playstate·표지)밖에 안 내보내 랜덤·반복·좋아요·곡 번호·음질은 모른다
         // (HKMC_MusicStreaming WidgetSender 확인, 2026-12-01) → -1(숨김). USB 는 순정이 랜덤·반복 상태를 보낸다.
         int effect = media.source.equals(sheetEffectSource) ? sheetEffectIndex : -1;
-        boolean isUsb = "usb".equals(media.source);
         UsbMusicClient usbClient = UsbMusicClient.get(this);
         String trackOrder = "";
-        if (isUsb && usbClient.lastTrackTotal() > 0) {
-            trackOrder = (usbClient.lastTrackIndex() > 0 ? usbClient.lastTrackIndex() : 1) + "/" + usbClient.lastTrackTotal();
+        if (isUsb && usbClient.lastTrackTotal() > 0 && usbClient.lastTrackIndex() > 0) {
+            trackOrder = usbClient.lastTrackIndex() + "/" + usbClient.lastTrackTotal();
         }
-        String albumText = isUsb && !media.usbAlbum.isEmpty() ? media.usbAlbum : sheetAlbum;
         String extras = "{\"track\":" + quote(trackOrder) + ",\"shuffle\":" + media.sheetShuffle()
             + ",\"repeat\":" + media.sheetRepeat()
             + ",\"hide\":" + (isUsb ? 1 : -1)
@@ -2434,15 +2596,21 @@ public final class NavBarService extends Service {
     }
 
     private void invalidateLyricsForNewTrack() {
-        if (!ThemePrefs.lyrics(this) || !(media.source + "\n" + media.title + "\n" + media.artist).equals(albumKey)) {
+        String trackKey = media.source + "\n" + media.title + "\n" + media.artist;
+        if (!trackKey.equals(sheetAlbumTrackKey)) {
+            sheetAlbum = "usb".equals(media.source) ? media.usbAlbum : "";
+            sheetAlbumTrackKey = trackKey;
+            albumPeekKey = "";
+        }
+        if (!ThemePrefs.lyrics(this) || !trackKey.equals(albumKey)) {
             albumKey = "";
-            sheetAlbum = "";
             lyricsJson = "";
         }
     }
 
     private void pushMedia() {
         invalidateLyricsForNewTrack();
+        peekAlbumForOverlayIfNeeded();
         pushSheet();
         pushSplitMedia();
         if (albumKey.isEmpty()) refreshLyrics();
@@ -2461,13 +2629,103 @@ public final class NavBarService extends Service {
     /** CornerService 가 본다: 내비가 앞인데 하단바가 없으면(MAP·NAV 버튼, 공조에서 돌아옴 등) 다시 켠다. */
     static volatile boolean sessionActive;
 
+    /**
+     * 내비→테마 홈 복귀 시 하단바 스트립만 잠시 유지해 홈 복귀 애니메이션과 싱크를 맞춘다(test165).
+     * GuideButton·분할창·시트·패널·pick·손잡이는 0ms에 즉시 제거하고 하단바 터치도 즉시 통과시킨다.
+     */
+    private void beginExitToHome(long maxHoldMs) {
+        if (sessionEnded) return;
+        if (!attached || web == null) {
+            endSession();
+            return;
+        }
+        exitingToHome = true;
+        sessionActive = false;
+        suppressRestartUntil = Math.max(suppressRestartUntil, SystemClock.elapsedRealtime() + 1500);
+        handler.removeCallbacks(poll);
+        handler.removeCallbacks(deferredSplitClose);
+        splitClosePending = false;
+        stopNaviStateMonitor();
+        removeGuide();
+        closeSplitPanel("exiting to home");
+        if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
+        pickRescanPending = false;
+        handler.removeCallbacks(pickRescan);
+        pickToken++;
+        detachSkin();
+        dismissPanel();
+        closeSheet();
+        setRowTouchable(false);
+        handler.removeCallbacks(homeHandoffTimeout);
+        handler.postDelayed(homeHandoffTimeout, Math.max(150L, maxHoldMs));
+    }
+
+    private void cancelHomeHandoff() {
+        exitingToHome = false;
+        handler.removeCallbacks(homeHandoffTimeout);
+        if (homeFadeOut != null) {
+            android.animation.ValueAnimator anim = homeFadeOut;
+            homeFadeOut = null;
+            anim.cancel();
+        }
+        if (web != null && web.getAlpha() != 1f) web.setAlpha(1f);
+        if (rowParams != null) rowParams.alpha = 1f;
+    }
+
+    /** HomeActivity onStart/onResume 에서 호출: 붙어 있는 하단바가 있으면 홈 페이드인까지 핸드오프를 예약한다. */
+    static boolean prepareHomeHandoff() {
+        NavBarService svc = activeService;
+        if (svc == null || svc.sessionEnded || !svc.attached || svc.web == null) return false;
+        svc.beginExitToHome(HOME_HANDOFF_MAX_MS);
+        return true;
+    }
+
+    /** HomeActivity playResumeAnim(또는 onPause)에서 호출: 홈 페이드인과 함께 하단바를 크로스페이드 후 종료한다. */
+    static void completeHomeHandoff(final long fadeMs) {
+        final NavBarService svc = activeService;
+        if (svc == null || svc.sessionEnded || !svc.exitingToHome) return;
+        Runnable finish = new Runnable() {
+            @Override public void run() {
+                if (svc.sessionEnded || !svc.exitingToHome) return;
+                svc.handler.removeCallbacks(svc.homeHandoffTimeout);
+                if (fadeMs <= 0L || !svc.attached || svc.web == null || svc.rowParams == null || svc.windows == null) {
+                    svc.endSession();
+                    return;
+                }
+                if (svc.homeFadeOut != null) return;
+                final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(svc.rowParams.alpha, 0f);
+                anim.setDuration(fadeMs);
+                anim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+                anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                        if (!svc.exitingToHome || !svc.attached || svc.web == null || svc.rowParams == null || svc.windows == null) return;
+                        svc.rowParams.alpha = (Float) a.getAnimatedValue();
+                        try { svc.windows.updateViewLayout(svc.web, svc.rowParams); } catch (RuntimeException ignored) { }
+                    }
+                });
+                anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator a) {
+                        if (svc.homeFadeOut == anim) svc.homeFadeOut = null;
+                        if (svc.exitingToHome && !svc.sessionEnded) svc.endSession();
+                    }
+                });
+                svc.homeFadeOut = anim;
+                anim.start();
+            }
+        };
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) finish.run();
+        else svc.handler.post(finish);
+    }
+
     private void endSession() {
         // 왜 끝났는지 차에서 바로 알 수 있게 부른 줄 번호와 상태를 남긴다(검수).
         StackTraceElement[] where = new Throwable().getStackTrace();
         Log.i(TAG, "end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached
             + " ready=" + pageReady + " search=" + searchSuspended);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
+        cancelHomeHandoff();
         sessionEnded = true;
         sessionActive = false;
+        stateSamplePending = false;
         UsbMusicClient.get(this).setClientActive("navbar", false, false);
         stopNaviStateMonitor();
         transport.close();
@@ -2480,7 +2738,8 @@ public final class NavBarService extends Service {
 
     /** Shows the ccNC guidance-list button while a route is being guided (fixed per full/split map mode, hidden in pick/sheet). */
     private void syncGuide(boolean active) {
-        boolean hidden = !active || !attached || windows == null
+        boolean hidden = !active || !attached || sessionEnded || exitingToHome || searchSuspended || windows == null
+            || !mapInFront() || isNaviSubScreen(naviScreen) || exslSubScreen
             || pickUntil != 0 || !currentPickMask.isEmpty() || sheet != null || panel != null;
         if (hidden) {
             removeGuide();
@@ -2589,6 +2848,8 @@ public final class NavBarService extends Service {
     }
 
     private void detach(String reason) {
+        boolean wasAttached = attached;
+        attached = false;   // 최우선 설정: 하위 closeSplitPanel/showPick/dismissPanel/closeSheet 의 syncGuide()가 GuideButton 을 재부착하지 못한다
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
         closeSplitPanel(reason);
@@ -2596,12 +2857,11 @@ public final class NavBarService extends Service {
         pickRescanPending = false;
         handler.removeCallbacks(pickRescan);
         pickToken++;
-        removeGuide();
         detachSkin();
         dismissPanel();
         closeSheet();
-        if (!attached) return;
-        attached = false;
+        removeGuide();
+        if (!wasAttached) return;
         // 하단바가 사라진 이유를 늘 남긴다(차에서 "K8HomeNavBar bar hidden" 으로 확인, 사용자 요청 2026-12-01)
         Log.i(TAG, "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
             + " otherNavi=" + otherNaviStreak + " resumeIn=" + Math.max(0, resumeAfter - SystemClock.elapsedRealtime()));
@@ -2614,6 +2874,7 @@ public final class NavBarService extends Service {
 
     @Override public void onDestroy() {
         if (activeService == this) activeService = null;
+        cancelHomeHandoff();
         sessionEnded = true;
         sessionActive = false;
         boolean wasReady = pageReady;

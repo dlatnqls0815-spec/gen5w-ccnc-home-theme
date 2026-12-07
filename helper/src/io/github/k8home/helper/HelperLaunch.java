@@ -132,7 +132,7 @@ final class HelperLaunch {
             if (!cache.isDirectory() || ownerOf(dir) != AID_SYSTEM || ownerOf(cache) != AID_SYSTEM) return false;
             Object os = libcoreOs();
             os.getClass().getMethod("chmod", String.class, int.class).invoke(os, dir.getPath(), 0700);
-            File probe = new File(cache, ".k8-write-test");
+            File probe = new File(cache, ".k8-write-test-" + android.os.Process.myPid());
             probe.delete();
             if (!probe.createNewFile()) return false;
             probe.delete();

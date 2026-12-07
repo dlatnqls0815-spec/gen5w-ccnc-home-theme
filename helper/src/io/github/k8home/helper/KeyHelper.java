@@ -169,6 +169,10 @@ public final class KeyHelper {
     private static int lastTuneSeq;
     private static long lastTuneAt;
     private static int streamJumpGen;
+    private static long lastStreamLineAt;
+    private static long lastStreamLineWall;
+    private static final String[] recentStreamLines = new String[3];
+    private static int recentStreamPos;
 
     private static long lastKeyMs;
 
@@ -251,6 +255,9 @@ public final class KeyHelper {
         }
         if (trimmed.startsWith("stockframe ")) {
             return startStockFrame(client, out, trimmed);
+        }
+        if (trimmed.startsWith("logpull ")) {
+            return startLogPull(client, out, trimmed);
         }
         int code = parseKey(trimmed);
         if (code < 0) {
@@ -365,8 +372,8 @@ public final class KeyHelper {
             new Thread(new Runnable() {
                 @Override public void run() {
                     try {
-                        String where = saveLog();
-                        out.write(((where != null ? "ok " + where : "fail") + "\n").getBytes("US-ASCII"));
+                        String reply = saveLog();
+                        out.write(((reply != null && !reply.isEmpty() ? reply : "fail") + "\n").getBytes("US-ASCII"));
                         out.flush();
                     } catch (Exception e) {
                         log("saveLog err: " + e);
@@ -1503,14 +1510,22 @@ public final class KeyHelper {
 
     static void feedStreamLogLine(String row) {
         if (row == null) return;
+        long parsedTs = parseLogcatTime(row);
+        long nowEl = SystemClock.elapsedRealtime();
+        synchronized (streamLock) {
+            lastStreamLineAt = nowEl;
+            if (parsedTs > 0) lastStreamLineWall = parsedTs;
+            String trimRow = row.length() > 140 ? row.substring(0, 140) : row;
+            recentStreamLines[recentStreamPos++ % recentStreamLines.length] = trimRow;
+            streamLock.notifyAll();
+        }
         int idx = row.indexOf(STREAM_THUMB_MARKER);
         if (idx >= 0) {
             String cand = row.substring(idx + STREAM_THUMB_MARKER.length()).trim();
             int sp = cand.indexOf(' ');
             if (sp > 0) cand = cand.substring(0, sp);
             if (!isSafeStreamUrl(cand)) return;
-            long ts = parseLogcatTime(row);
-            long wall = ts > 0 ? ts : System.currentTimeMillis();
+            long wall = parsedTs > 0 ? parsedTs : System.currentTimeMillis();
             synchronized (streamLock) {
                 lastObservedStreamUrl = cand;
                 lastObservedStreamUrlWall = wall;
@@ -1519,12 +1534,11 @@ public final class KeyHelper {
         }
         int mInfo = row.indexOf(STREAM_MOVE_INFO_MARKER);
         if (mInfo >= 0) {
-            long ts = parseLogcatTime(row);
-            if (ts > 0 && System.currentTimeMillis() - ts > 4000L) return;
+            if (parsedTs > 0 && System.currentTimeMillis() - parsedTs > 10000L) return;
             int cur = parseIntAfter(row, "currentIndex:");
             int sz = parseIntAfter(row, "listSize:");
             synchronized (streamLock) {
-                if (ts > 0 && streamJumpMinWallMs > 0 && ts < streamJumpMinWallMs) return;
+                if (parsedTs > 0 && streamJumpMinWallMs > 0 && parsedTs < streamJumpMinWallMs) return;
                 if (cur >= 0) lastTuneCurIdx = cur;
                 if (sz > 0) lastTuneListSize = sz;
             }
@@ -1532,12 +1546,11 @@ public final class KeyHelper {
         }
         int mNew = row.indexOf(STREAM_MOVE_NEW_MARKER);
         if (mNew >= 0) {
-            long ts = parseLogcatTime(row);
-            if (ts > 0 && System.currentTimeMillis() - ts > 4000L) return;
+            if (parsedTs > 0 && System.currentTimeMillis() - parsedTs > 10000L) return;
             int next = parseIntAfter(row, STREAM_MOVE_NEW_MARKER);
             if (next >= 0) {
                 synchronized (streamLock) {
-                    if (ts > 0 && streamJumpMinWallMs > 0 && ts < streamJumpMinWallMs) return;
+                    if (parsedTs > 0 && streamJumpMinWallMs > 0 && parsedTs < streamJumpMinWallMs) return;
                     lastTuneChangeIdx = next;
                     lastTuneSeq++;
                     lastTuneAt = SystemClock.elapsedRealtime();
@@ -1701,10 +1714,65 @@ public final class KeyHelper {
         }
     }
 
+    /** 추가 로그가 없을 때도 최소 quietMs 동안 안정화하고, 도중 로그가 오면 마지막 로그 뒤 quietMs 를 더 기다린다. */
+    private static boolean waitForTuneQuiet(int myGen, long quietMs, long maxWaitMs) {
+        long start = SystemClock.elapsedRealtime();
+        long minUntil = start + quietMs;
+        long deadline = start + maxWaitMs;
+        synchronized (streamLock) {
+            while (streamJumpGen == myGen) {
+                long now = SystemClock.elapsedRealtime();
+                long quietTarget = Math.max(minUntil, lastTuneAt + quietMs);
+                long rem = Math.min(quietTarget, deadline) - now;
+                if (rem <= 0) break;
+                try { streamLock.wait(rem); } catch (InterruptedException ignored) { break; }
+            }
+            return streamJumpGen == myGen;
+        }
+    }
+
+    /** 신규 MusicStreaming logcat 워처가 과거 링버퍼 폭주를 마치고 실시간 끝단에 도달할 때까지 짧게 대기한다. */
+    private static boolean waitForStreamWatcherDrain(int myGen, long minWaitMs, long maxWaitMs) {
+        long start = SystemClock.elapsedRealtime();
+        long minUntil = start + minWaitMs;
+        long deadline = start + maxWaitMs;
+        synchronized (streamLock) {
+            while (streamJumpGen == myGen) {
+                long now = SystemClock.elapsedRealtime();
+                if (now >= deadline) break;
+                if (now >= minUntil) {
+                    long idle = lastStreamLineAt > 0 ? (now - lastStreamLineAt) : (now - start);
+                    boolean nearLive = lastStreamLineWall > 0
+                        && Math.abs(System.currentTimeMillis() - lastStreamLineWall) <= 2500L;
+                    if (idle >= 140L || (nearLive && idle >= 60L)) break;
+                }
+                long wait = Math.min(80L, deadline - now);
+                if (wait <= 0) break;
+                try { streamLock.wait(wait); } catch (InterruptedException ignored) { break; }
+            }
+            return streamJumpGen == myGen;
+        }
+    }
+
+    private static String recentStreamSummary() {
+        synchronized (streamLock) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < recentStreamLines.length; i++) {
+                String s = recentStreamLines[(recentStreamPos + i) % recentStreamLines.length];
+                if (s != null && !s.isEmpty()) {
+                    if (sb.length() > 0) sb.append(" | ");
+                    sb.append(s);
+                }
+            }
+            return sb.toString();
+        }
+    }
+
     private static String runStreamJump(int myGen, String source, int targetIdx, int curHint,
             int sizeHint, boolean watcherWasRunning) throws Exception {
+        long jumpStart = SystemClock.elapsedRealtime();
         if (!watcherWasRunning) {
-            Thread.sleep(250);
+            if (!waitForStreamWatcherDrain(myGen, 250L, 1200L)) return "cancelled";
         }
         int initSize = sizeHint > 1 ? sizeHint : Math.max(targetIdx + 1, 2);
         int initCur = (curHint >= 0 && curHint < initSize) ? curHint : 0;
@@ -1713,95 +1781,119 @@ public final class KeyHelper {
         synchronized (streamLock) {
             if (streamJumpGen != myGen) return "cancelled";
             streamLastQueryAt = SystemClock.elapsedRealtime();
-            streamJumpMinWallMs = System.currentTimeMillis() - 300L;
+            streamJumpMinWallMs = System.currentTimeMillis() - 1000L;
             seq0 = lastTuneSeq;
         }
-        sendKey(probeDir);
-        if (!waitForTuneAdvance(myGen, seq0, 450L)) {
+        sendKey(probeDir, false);
+        boolean probed = waitForTuneAdvance(myGen, seq0, 1200L);
+        if (!probed) {
+            synchronized (streamLock) {
+                if (streamJumpGen != myGen) return "cancelled";
+                seq0 = lastTuneSeq;
+            }
+            Thread.sleep(150);
             synchronized (streamLock) {
                 if (streamJumpGen != myGen) return "cancelled";
             }
-            log("streamjump " + source + " unsupported (no moveIndex log after probe)");
+            sendKey(probeDir, false);
+            probed = waitForTuneAdvance(myGen, seq0, 1200L);
+        }
+        if (!probed) {
+            synchronized (streamLock) {
+                if (streamJumpGen != myGen) return "cancelled";
+            }
+            log("streamjump " + source + " unsupported (no moveIndex after 2 probes; recent=" + recentStreamSummary() + ")");
             return "unsupported";
         }
         int liveIdx;
         int liveSize;
+        int startSeq;
         synchronized (streamLock) {
             liveIdx = lastTuneChangeIdx;
             liveSize = lastTuneListSize > 0 ? lastTuneListSize : initSize;
+            startSeq = lastTuneSeq;
         }
         log("streamjump " + source + " probe idx=" + liveIdx + "/" + liveSize + " target=" + targetIdx);
         if (liveIdx < 0 || liveSize <= 0 || targetIdx >= liveSize) {
             return "range";
         }
 
-        long deadline = SystemClock.elapsedRealtime() + 9000L;
+        // test165: 완전 직렬 ACK 폐루프(maxInFlight = 1).
+        // 2키 겹침(inFlight=2)은 ModeKeyDispatcher DOWN/UP 교차로 순정 MusicStreaming.onKeyForService의
+        // "upKey is invalid" 키 드롭을 유발할 수 있고, 키별 keys.log 디스크 쓰기도 지연을 키웠다.
+        // 1키 송신 → moveIndex ACK 수신 즉시 다음 키(20ms 최소 호흡, 스톨 재시도 후 70ms 완화)로
+        // 겹침·오버슈트·진동을 원천 차단하고 12~100곡 이상도 안정적으로 도달한다.
+        long deadline = SystemClock.elapsedRealtime() + 25000L;
         int totalSent = 1;
         int stalled = 0;
-        while (SystemClock.elapsedRealtime() < deadline && totalSent < 220) {
+        long paceMs = 20L;
+        while (SystemClock.elapsedRealtime() < deadline && totalSent < 500) {
+            int curSeq;
             synchronized (streamLock) {
                 if (streamJumpGen != myGen) return "cancelled";
                 streamLastQueryAt = SystemClock.elapsedRealtime();
                 liveIdx = lastTuneChangeIdx;
                 if (lastTuneListSize > 0) liveSize = lastTuneListSize;
+                curSeq = lastTuneSeq;
             }
             if (targetIdx >= liveSize) return "range";
             int dist = shortestTuneDist(liveIdx, targetIdx, liveSize);
             if (dist == 0) {
-                // TUNE_ENTER 직전 40ms 안정화 뒤 지연 로그로 인덱스가 밀리지 않았는지 재확인한다.
-                Thread.sleep(40);
+                if (!waitForTuneQuiet(myGen, 120L, 400L)) return "cancelled";
                 synchronized (streamLock) {
                     if (streamJumpGen != myGen) return "cancelled";
                     liveIdx = lastTuneChangeIdx;
+                    if (lastTuneListSize > 0) liveSize = lastTuneListSize;
                 }
                 if (liveIdx == targetIdx) break;
                 continue;
             }
             int stepDir = shortestTuneDir(liveIdx, targetIdx, liveSize);
-            int beforeSeq;
-            synchronized (streamLock) { beforeSeq = lastTuneSeq; }
-            if (dist > 6) {
-                int batch = Math.min(dist - 2, 10);
-                for (int b = 0; b < batch; b++) {
-                    synchronized (streamLock) {
-                        if (streamJumpGen != myGen) return "cancelled";
-                    }
-                    sendKey(stepDir);
-                    totalSent++;
-                    if (b + 1 < batch) Thread.sleep(30);
+            if (paceMs > 0) {
+                Thread.sleep(paceMs);
+                synchronized (streamLock) {
+                    if (streamJumpGen != myGen) return "cancelled";
+                    liveIdx = lastTuneChangeIdx;
+                    if (lastTuneListSize > 0) liveSize = lastTuneListSize;
+                    curSeq = lastTuneSeq;
                 }
-                if (!waitForTuneSettle(myGen, beforeSeq, 75L, 350L)) {
-                    synchronized (streamLock) {
-                        if (streamJumpGen != myGen) return "cancelled";
-                    }
-                    if (++stalled >= 2) return "stalled";
-                } else {
-                    stalled = 0;
+                if (shortestTuneDist(liveIdx, targetIdx, liveSize) == 0) continue;
+                stepDir = shortestTuneDir(liveIdx, targetIdx, liveSize);
+            }
+            sendKey(stepDir, false);
+            totalSent++;
+            if (!waitForTuneAdvance(myGen, curSeq, 800L)) {
+                synchronized (streamLock) {
+                    if (streamJumpGen != myGen) return "cancelled";
+                }
+                paceMs = 70L;
+                if (++stalled >= 4) {
+                    int acked;
+                    synchronized (streamLock) { acked = lastTuneSeq - startSeq; liveIdx = lastTuneChangeIdx; }
+                    log("streamjump " + source + " stalled live=" + liveIdx + "/" + liveSize
+                        + " target=" + targetIdx + " ticks=" + totalSent + " acked=" + acked
+                        + " ms=" + (SystemClock.elapsedRealtime() - jumpStart));
+                    return "stalled";
                 }
             } else {
-                sendKey(stepDir);
-                totalSent++;
-                if (!waitForTuneAdvance(myGen, beforeSeq, 240L)) {
-                    synchronized (streamLock) {
-                        if (streamJumpGen != myGen) return "cancelled";
-                    }
-                    if (++stalled >= 2) return "stalled";
-                } else {
-                    stalled = 0;
-                }
+                stalled = 0;
             }
         }
 
+        int acked;
         synchronized (streamLock) {
             if (streamJumpGen != myGen) return "cancelled";
             liveIdx = lastTuneChangeIdx;
+            acked = lastTuneSeq - startSeq;
         }
         if (liveIdx != targetIdx) {
-            log("streamjump " + source + " miss live=" + liveIdx + " target=" + targetIdx + " ticks=" + totalSent);
+            log("streamjump " + source + " miss live=" + liveIdx + "/" + liveSize + " target=" + targetIdx
+                + " ticks=" + totalSent + " acked=" + acked + " ms=" + (SystemClock.elapsedRealtime() - jumpStart));
             return "timeout";
         }
-        sendKey(KEYCODE_TUNE_ENTER);
-        log("streamjump " + source + " ok target=" + targetIdx + " ticks=" + totalSent);
+        sendKey(KEYCODE_TUNE_ENTER, false);
+        log("streamjump " + source + " ok target=" + targetIdx + "/" + liveSize
+            + " ticks=" + totalSent + " acked=" + acked + " ms=" + (SystemClock.elapsedRealtime() - jumpStart));
         return "ok " + targetIdx;
     }
 
@@ -2704,6 +2796,10 @@ public final class KeyHelper {
     }
 
     static void sendKey(int code) throws Exception {
+        sendKey(code, true);
+    }
+
+    static void sendKey(int code, boolean logIt) throws Exception {
         IBinder binder = modeBinder();
         if (binder == null) throw new IllegalStateException("mode service missing");
         Parcel data = Parcel.obtain(), reply = Parcel.obtain();
@@ -2713,7 +2809,7 @@ public final class KeyHelper {
             data.writeInt(0);
             binder.transact(TRANSACTION_GENERATE_KEY_EVENT, data, reply, 0);
             reply.readException();
-            log("key " + code);
+            if (logIt) log("key " + code);
         } catch (Exception e) {
             synchronized (SERVICE_CACHE_LOCK) { cachedModeBinder = null; cachedModeInterface = null; }
             throw e;
@@ -2799,34 +2895,71 @@ public final class KeyHelper {
     static final long LOG_LIMIT = 256 * 1024;
 
     /**
-     * 테스터 진단 로그: 차 전체 logcat(main·system) + 테마 버전 + 이 도우미 기록을 꽂힌 USB 맨 위에
-     * K8-ccNC-log-날짜.txt 로 쓴다. gid 가 log 라서 다른 앱 로그도 읽힌다(uid system 만으로는 system uid 로그만 보인다,
-     * HelperLaunch). 돌려주는 값: "usb0" 같은 자리, 실패면 null.
+     * 테스터 진단 로그: 차 전체 logcat(main·system) + 테마 버전 + 이 도우미 기록을 1회 수집한 뒤
+     * 1) KeyHelper 직접 쓰기 → 2) UsbCopier(uid=1000, gid=1023 media_rw) 복사 → 3) 실패 시 "pull <파일명>"으로
+     * HomeActivity(WRITE_EXTERNAL_STORAGE, gid=1015 sdcard_rw)가 LocalSocket logpull 로 받아 /storage/usb* 에 직접 저장한다.
+     * 반환: "ok usb0" / "pull K8-ccNC-log-....txt" / "fail".
      */
     static String saveLog() {
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         java.util.List<String> dirs = usbDirs();
         log("log save: usb mounts " + dirs);
+        File box = ensureUsbLogBox();
+        if (box == null) {
+            // usb-logs 폴더 불가 시 예전 직접 쓰기만 시도
+            for (String dir : dirs) {
+                File file = new File(dir, "K8-ccNC-log-" + stamp + ".txt");
+                try {
+                    writeLog(file, stamp);
+                    log("log saved " + file + " (" + file.length() + " bytes)");
+                    return "ok " + dir.substring(dir.lastIndexOf('/') + 1);
+                } catch (Exception e) {
+                    log("log save " + dir + ": " + e);
+                    file.delete();
+                }
+            }
+            return "fail";
+        }
+        cleanupStaleLogFiles(box);
+        File staged = new File(box, "K8-ccNC-log-" + stamp + ".txt");
+        try {
+            writeLog(staged, stamp);
+        } catch (Exception e) {
+            log("log save stage err: " + e);
+            staged.delete();
+            return "fail";
+        }
+        // 1차: KeyHelper 직접 복사(adb 설치 직후 sdcard_rw 보조 그룹이 있을 때)
         for (String dir : dirs) {
-            File file = new File(dir, "K8-ccNC-log-" + stamp + ".txt");
+            File out = new File(dir, staged.getName());
             try {
-                writeLog(file, stamp);
-                log("log saved " + file + " (" + file.length() + " bytes)");
-                return dir.substring(dir.lastIndexOf('/') + 1);
+                UsbCopier.copy(staged, out);
+                log("log saved " + out + " (" + out.length() + " bytes)");
+                staged.delete();
+                return "ok " + dir.substring(dir.lastIndexOf('/') + 1);
             } catch (Exception e) {
                 log("log save " + dir + ": " + e);
-                file.delete();
+                out.delete();
             }
         }
-        // test149·151: 도우미(uid system·gid log)는 media_rw 만 쓰는 USB 에 못 쓴다(4.4 는 보조 그룹 못 붙임).
-        // keys.sh 가 따로 띄운 UsbCopier(uid system·gid media_rw)에 넘긴다: 우리 폴더에 쓰고 .ready → 답 .result.
-        return saveLogViaRoot(stamp);
+        // 2차: keys.sh 가 띄운 UsbCopier(uid=1000, gid=1023 media_rw)에 핸드오프
+        String viaCopier = handoffToUsbCopier(box, staged, dirs.isEmpty() ? 2000L : 8000L);
+        if (viaCopier != null) {
+            return "ok " + viaCopier;
+        }
+        // 3차: UsbCopier 실패/미응답 시 HomeActivity(gid=1015 sdcard_rw)가 logpull 로 받아 /storage/usb* 또는 내부 백업에 쓰게 함
+        if (staged.isFile() && staged.length() > 0) {
+            log("log save fallback -> pull " + staged.getName() + " (" + staged.length() + " bytes)");
+            return "pull " + staged.getName();
+        }
+        return "fail";
     }
 
     /** UsbCopier 와 주고받는 폴더. 도우미(system)가 직접 만든다(test149 의 usb-out 은 root 가 만들어 못 씀). */
     static final String USB_LOG_BOX = "/data/nemesis/logs/k8home.keys/usb-logs";
+    private static final long MAX_LOGPULL_BYTES = 16L * 1024L * 1024L;
 
-    static String saveLogViaRoot(String stamp) {
+    private static File ensureUsbLogBox() {
         File box = new File(USB_LOG_BOX);
         if (!box.isDirectory()) box.mkdirs();
         try {   // 로그에 logcat 이 들어가니 다른 앱이 못 읽게(같은 uid 인 UsbCopier 만)
@@ -2837,14 +2970,26 @@ public final class KeyHelper {
             log("log save: usb log box not usable " + USB_LOG_BOX);
             return null;
         }
-        File file = new File(box, "K8-ccNC-log-" + stamp + ".txt");
+        return box;
+    }
+
+    private static void cleanupStaleLogFiles(File box) {
+        File[] files = box.listFiles();
+        if (files == null) return;
+        long cutoff = System.currentTimeMillis() - 60000L;
+        for (File f : files) {
+            if (f != null && f.isFile() && f.lastModified() < cutoff) f.delete();
+        }
+    }
+
+    private static String handoffToUsbCopier(File box, File file, long waitMs) {
         File ready = new File(box, file.getName() + ".ready");
         File result = new File(box, file.getName() + ".result");
         try {
-            writeLog(file, stamp);
+            result.delete();
             if (!ready.createNewFile()) throw new IOException("ready marker");
             log("log handed to usb copier: " + file + " (" + file.length() + " bytes)");
-            long until = SystemClock.uptimeMillis() + 20000;   // 로그 쓰기 시간 + 이것이 테마 쪽 대기 30초 안
+            long until = SystemClock.uptimeMillis() + waitMs;
             while (SystemClock.uptimeMillis() < until) {
                 if (result.isFile()) {
                     BufferedReader r = new BufferedReader(new FileReader(result));
@@ -2852,21 +2997,65 @@ public final class KeyHelper {
                     try { said = r.readLine(); } finally { r.close(); }
                     result.delete();
                     log("usb copier answered: " + said);
-                    if (said != null && said.startsWith("usb")) return said.trim();
+                    if (said != null && !said.isEmpty() && !"fail".equals(said.trim())) return said.trim();
                     return null;
                 }
-                SystemClock.sleep(250);
+                SystemClock.sleep(200);
             }
-            log("usb copier: no answer in 20s (copier not running? keys.sh must start as root)");
+            log("usb copier: no answer in " + waitMs + "ms");
         } catch (Exception e) {
             log("log save via usb copier: " + e);
+        } finally {
+            ready.delete();
         }
-        file.delete();
-        ready.delete();
         return null;
     }
 
-    /** /proc/mounts 의 USB 자리(/storage/usbN 먼저, 그다음 /mnt/media_rw/usbN). */
+    /** 인증된 테마 앱(io.github.k8home)이 임시 수집된 진단 로그 파일을 LocalSocket 으로 받아간다(test165). */
+    private static boolean startLogPull(final LocalSocket client, final OutputStream out, String command) throws IOException {
+        final String name = command.substring("logpull ".length()).trim();
+        if (!name.startsWith("K8-ccNC-log-") || !name.endsWith(".txt")
+                || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf("..") >= 0 || name.length() > 64) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                File f = new File(USB_LOG_BOX, name);
+                try {
+                    if (!f.isFile() || !f.getCanonicalPath().equals(f.getAbsolutePath())) {
+                        out.write("none\n".getBytes("US-ASCII"));
+                        out.flush();
+                        return;
+                    }
+                    long len = f.length();
+                    if (len <= 0 || len > MAX_LOGPULL_BYTES) {
+                        out.write("none\n".getBytes("US-ASCII"));
+                        out.flush();
+                        return;
+                    }
+                    out.write(("ok " + len + "\n").getBytes("US-ASCII"));
+                    InputStream in = new java.io.FileInputStream(f);
+                    try {
+                        copy(in, out);
+                    } finally {
+                        in.close();
+                    }
+                    out.flush();
+                    f.delete();
+                    log("logpull streamed " + name + " (" + len + " bytes)");
+                } catch (Exception e) {
+                    log("logpull err: " + e);
+                } finally {
+                    closeClient(client);
+                }
+            }
+        }, "k8home-logpull").start();
+        return true;
+    }
+
+    /** /proc/mounts 의 쓰기 가능 USB 자리(/storage/usbN 먼저, 그다음 /mnt/media_rw/usbN). */
     static java.util.List<String> usbDirs() {
         java.util.List<String> storage = new java.util.ArrayList<>(), raw = new java.util.ArrayList<>();
         try {
@@ -2876,8 +3065,12 @@ public final class KeyHelper {
                 while ((line = r.readLine()) != null) {
                     String[] f = line.split(" ");
                     if (f.length < 2) continue;
-                    if (f[1].matches("/storage/usb[0-9]") && !storage.contains(f[1])) storage.add(f[1]);
-                    else if (f[1].matches("/mnt/media_rw/usb[0-9]") && !raw.contains(f[1])) raw.add(f[1]);
+                    if (f.length >= 4 && isReadOnlyMount(f[3])) continue;
+                    if ((f[1].matches("/storage/usb[0-9]+") || f[1].matches("/storage/udisk[0-9]*")) && !storage.contains(f[1])) {
+                        storage.add(f[1]);
+                    } else if ((f[1].matches("/mnt/media_rw/usb[0-9]+") || f[1].matches("/mnt/media_rw/udisk[0-9]*")) && !raw.contains(f[1])) {
+                        raw.add(f[1]);
+                    }
                 }
             } finally {
                 r.close();
@@ -2887,6 +3080,14 @@ public final class KeyHelper {
         }
         storage.addAll(raw);
         return storage;
+    }
+
+    private static boolean isReadOnlyMount(String opts) {
+        if (opts == null) return false;
+        for (String o : opts.split(",")) {
+            if ("ro".equals(o)) return true;
+        }
+        return false;
     }
 
     static void writeLog(File file, String stamp) throws Exception {
@@ -2909,6 +3110,12 @@ public final class KeyHelper {
             File own = new File(LOG);
             if (own.exists()) {
                 InputStream in = new java.io.FileInputStream(own);
+                try { copy(in, out); } finally { in.close(); }
+            }
+            File copierErr = new File("/data/nemesis/logs/k8home.keys/copier.err");
+            if (copierErr.exists() && copierErr.length() > 0) {
+                out.write("\n===== usb copier.err =====\n".getBytes("UTF-8"));
+                InputStream in = new java.io.FileInputStream(copierErr);
                 try { copy(in, out); } finally { in.close(); }
             }
             out.flush();
