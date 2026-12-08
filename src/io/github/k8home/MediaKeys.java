@@ -386,7 +386,38 @@ final class MediaKeys {
      * Queries the system-uid helper for the newest cached album art from Melon/Genie's Glide disk cache.
      * Blocking: call off the main thread. Returns status "" when the helper is unreachable/unsupported.
      */
+    /** 도우미가 제목 붙은 streamcover(4칸)를 모르면(예전 도우미) 이번 실행 동안 예전 형식만 쓴다. */
+    private static volatile boolean streamCoverTitleOff;
+
     static StreamCoverReply queryStreamingCover(long earliestMs, String skipVersion) {
+        return queryStreamingCover(earliestMs, skipVersion, "");
+    }
+
+    /**
+     * 2026-12-08: 곡 제목을 같이 보내 도우미가 그 제목에 묶인 표지 주소만 돌려주게 한다
+     * (다이얼로 빨리 넘길 때 이전 곡 표지가 새 곡에 뜨던 문제).
+     */
+    static StreamCoverReply queryStreamingCover(long earliestMs, String skipVersion, String title) {
+        String t = title == null ? "" : title.trim();
+        if (!t.isEmpty() && !streamCoverTitleOff) {
+            String b64;
+            try {
+                b64 = android.util.Base64.encodeToString(t.getBytes("UTF-8"),
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+            } catch (java.io.UnsupportedEncodingException e) {
+                b64 = "";
+            }
+            if (!b64.isEmpty() && b64.length() <= 600) {
+                StreamCoverReply r = queryStreamingCoverRaw(earliestMs, skipVersion, b64);
+                if (r == null || !"rejected".equals(r.status)) return r;
+                streamCoverTitleOff = true;
+                Log.i(TAG, "helper streamcover: no title support, legacy mode");
+            }
+        }
+        return queryStreamingCoverRaw(earliestMs, skipVersion, "");
+    }
+
+    private static StreamCoverReply queryStreamingCoverRaw(long earliestMs, String skipVersion, String titleB64) {
         String skip = skipVersion == null ? "" : skipVersion.trim();
         for (int i = 0; i < skip.length(); i++) {
             char c = skip.charAt(i);
@@ -395,8 +426,9 @@ final class MediaKeys {
                 break;
             }
         }
-        String command = "streamcover " + Math.max(0L, earliestMs)
-            + (skip.isEmpty() ? "" : " " + skip) + "\n";
+        String command = titleB64 != null && !titleB64.isEmpty()
+            ? "streamcover " + Math.max(0L, earliestMs) + " " + (skip.isEmpty() ? "-" : skip) + " " + titleB64 + "\n"
+            : "streamcover " + Math.max(0L, earliestMs) + (skip.isEmpty() ? "" : " " + skip) + "\n";
         LocalSocket socket = new LocalSocket();
         try {
             socket.connect(new LocalSocketAddress(SOCKET));

@@ -162,6 +162,9 @@ public final class KeyHelper {
     private static long streamLastQueryAt;
     private static Process streamProcess;
     private static String lastObservedStreamUrl = "";
+    /** 표지 주소 ↔ 곡 이름 짝(streamLock 으로 보호). 2026-12-08 이전 곡 표지가 새 곡에 뜨던 문제. */
+    private static final StreamTitleThumbs titleThumbs = new StreamTitleThumbs();
+    private static final String STREAM_SONG_MARKER = "songName == ";
     private static long lastObservedStreamUrlWall;
     private static int lastTuneChangeIdx = -1;
     private static int lastTuneCurIdx = -1;
@@ -517,7 +520,7 @@ public final class KeyHelper {
             return false;
         }
         String[] parts = line.trim().split("\\s+");
-        if ((parts.length != 2 && parts.length != 3) || !"streamcover".equals(parts[0])) {
+        if (parts.length < 2 || parts.length > 4 || !"streamcover".equals(parts[0])) {
             out.write("bad\n".getBytes("US-ASCII"));
             out.flush();
             return false;
@@ -535,9 +538,9 @@ public final class KeyHelper {
             out.flush();
             return false;
         }
-        final String skipVersion;
-        if (parts.length == 3) {
-            skipVersion = parts[2].trim();
+        String skipVersion;
+        if (parts.length >= 3) {
+            skipVersion = "-".equals(parts[2].trim()) ? "" : parts[2].trim();
             if (skipVersion.length() > STREAM_COVER_SKIP_MAX_LEN) {
                 out.write("bad\n".getBytes("US-ASCII"));
                 out.flush();
@@ -546,12 +549,36 @@ public final class KeyHelper {
         } else {
             skipVersion = "";
         }
+        // 4번째 칸: 곡 제목(Base64 URL-safe, UTF-8). 있으면 그 제목에 묶인 표지 주소만 돌려준다.
+        String reqTitle = "";
+        if (parts.length == 4) {
+            try {
+                reqTitle = new String(Base64.decode(parts[3].trim(), Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING), "UTF-8");
+            } catch (IllegalArgumentException e) {
+                reqTitle = "";
+            }
+        }
         ensureStreamWatcher();
-        final String thumbUrl;
-        final long thumbWall;
+        String thumbUrl;
+        long thumbWall;
+        boolean titleMode = false;
         synchronized (streamLock) {
             thumbUrl = lastObservedStreamUrl;
             thumbWall = lastObservedStreamUrlWall;
+            if (!reqTitle.isEmpty() && titleThumbs.seen()) {
+                titleMode = true;
+                thumbUrl = titleThumbs.lookup(reqTitle);
+                thumbWall = 0L;   // 제목으로 확인한 주소는 시간 제한 없이 쓴다
+            }
+        }
+        if (titleMode) {
+            if (thumbUrl.isEmpty()) {
+                // 아직 이 곡 주소를 못 봤다: 다른 곡 표지(캐시 최신 파일)로 채우지 않고 기다리게 한다.
+                out.write("none\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            skipVersion = "";   // 같은 앨범 연속 곡도 제목으로 확인했으니 "same" 으로 미루지 않는다
         }
         if (!thumbUrl.isEmpty()) {
             String sha = sha256Hex(thumbUrl);
@@ -626,12 +653,13 @@ public final class KeyHelper {
             out.flush();
             return false;
         }
+        final String skipFinal = skipVersion;
         java.util.Collections.sort(candidates, new java.util.Comparator<StreamCoverCandidate>() {
             @Override public int compare(StreamCoverCandidate a, StreamCoverCandidate b) {
                 if (a.mtime != b.mtime) return a.mtime < b.mtime ? 1 : -1;
-                if (!skipVersion.isEmpty()) {
-                    boolean aSkip = a.version.equals(skipVersion);
-                    boolean bSkip = b.version.equals(skipVersion);
+                if (!skipFinal.isEmpty()) {
+                    boolean aSkip = a.version.equals(skipFinal);
+                    boolean bSkip = b.version.equals(skipFinal);
                     if (aSkip != bSkip) return aSkip ? 1 : -1;
                 }
                 return b.name.compareTo(a.name);
@@ -1529,6 +1557,18 @@ public final class KeyHelper {
             synchronized (streamLock) {
                 lastObservedStreamUrl = cand;
                 lastObservedStreamUrlWall = wall;
+                titleThumbs.onThumb(cand, wall);
+            }
+            return;
+        }
+        int songIdx = row.indexOf(STREAM_SONG_MARKER);
+        if (songIdx >= 0 && row.indexOf("sendSongInfoCluster") >= 0) {
+            String name = row.substring(songIdx + STREAM_SONG_MARKER.length());
+            int end = name.indexOf(" / isUserInput");
+            if (end >= 0) name = name.substring(0, end);
+            long wall = parsedTs > 0 ? parsedTs : System.currentTimeMillis();
+            synchronized (streamLock) {
+                titleThumbs.onSong(name.trim(), wall);
             }
             return;
         }
