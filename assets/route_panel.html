@@ -37,7 +37,7 @@ button:active { background: #474d49; }
   var lastDest = '길안내 중';
   function setMetric(id, value) {
     var field = document.getElementById(id);
-    if (field.textContent !== value) field.textContent = value;
+    if (field.textContent !== (window.K8I18N ? K8I18N.t(value) : value)) field.textContent = (window.K8I18N ? K8I18N.t(value) : value);
     var hide = !value;
     if (field.parentNode.hidden !== hide) field.parentNode.hidden = hide;
   }

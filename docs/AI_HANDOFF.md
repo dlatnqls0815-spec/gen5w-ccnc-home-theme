@@ -1,5 +1,26 @@
 # K8 Gen5W 홈
 
+## 1.0.3: 설정 타일 → 순정 설정 바로가기(켜기/끄기) · 사용자 바로가기 만들기/삭제 (2026-12-08, 미배포·실차 확인 전)
+- **설정 타일 순정 연결**: `index.html` `STOCK_SETTINGS_ACTION`(차량 `settings-car`, 내비 `settings-nav`, 사운드, 기기 연결, 사용자 프로필, 음성인식, 디스플레이, 버튼, 일반). `state.stockSettingsTiles` 기본 켜짐, 화면구성 › 테마 설정 "설정 타일 순정 설정으로 열기" 스위치(저장 `stockSettingsTiles`). 화면구성 타일은 늘 테마 화면, Kia Connect·5W 설정은 원래 순정. 차(K8Host)에서만 적용 — PC 체험하기는 예전대로 테마 화면.
+- **먹통 원인 추정·수정**: 예전 `바로가기 설정`(hmgapi, `configure`) 타일과 순정 화면이 없을 때 폴백이 Java `AlertDialog`(목록·앱 고르기 창)를 띄움 → 차에서 먹통처럼 보임. `showSettingsFallback()` 은 창 없이 순정 설정 첫 화면 + 안내 토스트, SHORTCUTS 실패 시 `chooseApp` 창 대신 토스트.
+- **사용자 바로가기**: hmgapi 타일 → `바로가기 추가`(`shortcut-add`, 기본 보이기). 테마 안 관리 화면(`#sc-mgr`, 왼쪽 내 바로가기+삭제, 오른쪽 런처 앱 목록 `K8Host.launcherApps()`)에서 앱을 누르면 `usr-N` 타일 생성(이름=앱 이름, 최대 20, 중복 막음), 실행은 Java `cmp:패키지/활동`. 재배치 화면에서도 `삭제` 단추. 저장 `userShortcuts`. 뒤로 키·페이지 이동 시 닫힘. 목록은 Chrome 30 에서 손가락 스크롤이 안 돼 JS 로 직접 스크롤(끌면 누름 무시).
+- 영어/스페인어 모드에서 `'켜짐'` 글자로 스위치를 판단하던 2곳(`ccncTidyRow`, `syncSwitchRows`)을 번역문도 인정하게 수정. 새 문구 사전 추가(중복 0).
+- 검증: PC Playwright(`private/i18n/sc_test.cjs`) 생성·중복·새로고침 유지·삭제·재배치 삭제·스위치 저장·EN 표시, 에뮬레이터(`private/i18n/emu_sc.cjs`, `emu_scroll.cjs`) 실제 앱 23개 목록 → 바로가기 생성 → 타일로 앱 실행, 설정 › 차량 창 없이 열림, 손가락 스크롤·실제 탭·뒤로 키 확인, JS 오류 0. `c30_check` 0곳, `bar_guard` 36개 같음.
+- 산출: `deliverables/검수전/k8home-1.0.3.apk`(sha256 `98b9383f…549c18`), `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip`(sha256 `c9821827…c76cca3`).
+- 실차에서 볼 것: 각 설정 타일이 맞는 순정 화면을 여는지(음성인식은 순정 화면을 몰라 순정 설정 첫 화면), 바로가기 앱 목록에 원하는 앱이 있는지.
+
+## 1.0.2: 영어·스페인어에서 한국어 깜빡임·남은 한국어 수정 (2026-12-08, 미배포)
+- 깜빡임 원인: `i18n.js` 가 MutationObserver 에서 `setTimeout(0)` 으로 번역을 미뤄 한국어가 한 프레임 그려진 뒤 바뀜. 또 `index.html` 이 `el.textContent !== 한국어원문` 으로 비교해(화면엔 번역문) 갱신 때마다 한국어로 다시 씀(운전자 이름 등 → 스와이프 때 깜빡임).
+- 수정: `i18n.js` 관찰자를 같은 마이크로태스크(그리기 전)에 바뀐 노드만 번역 + `takeRecords()`, 글자 칸 `__k8Out`/속성 `__k8A` 로 "우리가 쓴 값"을 기억해 JS 가 새로 쓴 영문·숫자를 옛 번역으로 되돌리지 않게, SVG 글자(하이브리드 엔진·모터·배터리)도 번역. `index.html` `i18nT()` 추가, 비교·기록 22곳 + 운전자 이름을 번역문으로, 낱말 조각(`lyrKw`, 음성 메모 `qcw`)은 쪼개기 전에 번역. 오버레이 4종(navbar·media_sheet·split_panel·route_panel) 같은 처리. 사전 19개·패턴(가사 받기 진행, 현재/바깥 기온) 추가.
+- 주의: `i18n.js` 는 `'use strict'` + ES5(Chrome 30) 라 사전에 같은 키가 두 번 있으면 스크립트 전체가 죽음 → 사전 고친 뒤 `python private/i18n/dupcheck.py assets/i18n.js` 로 중복 0 확인.
+- 검증: 매 프레임 보이는 한글 수집 검사(`private/i18n/flicker.cjs` PC, `private/i18n/emu_flicker.cjs` 에뮬레이터 터치 스와이프) — 1.0.0 은 45종 깜빡임, 1.0.2 는 en/es 모두 0(PC 체험용 가짜 앨범명 제외). Chrome 30 에뮬레이터 JS 오류 0, `c30_check` 0곳, `bar_guard` 36개 기준값과 같음.
+- 산출: `deliverables/검수전/k8home-1.0.2.apk`(sha256 `450744f6…dba4b0f`), `Gen5W-ccNC-Home-NEMESIS-1.0.2-USB.zip`(sha256 `130f2ff6…baf05d1`). 1.0.1 은 이 판으로 대체.
+
+## 1.0.1: 기기에서 언어(English·Español) 안 바뀌던 문제 수정 (2026-12-08, 미배포)
+- 원인: `build.py` 가 에셋을 하나씩 나열해 APK 에 넣는데 `assets/i18n.js` 가 빠져 1.0.0 APK 에 다국어 엔진이 없었음(웹 체험하기는 파일이 옆에 있어 정상). `build.py` 에 한 줄 추가, versionCode 229 / `HOME_PACKAGE_VERSION` 1.0.1.
+- 검증: KitKat 에뮬레이터(`emulator-5580`)에서 테마 설정 언어 선택 ko→es→ko→en 홈·설정 화면 번역 확인, JS 오류 0, `c30_check` 0곳, `bar_guard` 36개 기준값과 같음. 사진 `private/emu/lang-101/`.
+- 산출: `deliverables/검수전/k8home-1.0.1.apk`(sha256 `eab9dc6c…0b47e6`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.1-USB.zip`(sha256 `f99a3f23…3eb02`). 웹 체험하기(GitHub Pages)는 사용자 요청으로 손대지 않음.
+
 ## 배포: 1.0.0 정식 메인 릴리스 — 다국어(한국어·English·Español) · 멜론 화면 정보 수정 · USB 1·2화면 시크바 · README 리뉴얼 (2026-12-08)
 - **다국어 지원 (`한국어 · English · Español`)**:
   - `src/io/github/k8home/ThemePrefs.java`: `theme-language` (`ko`/`en`/`es`, 기본 `ko`) 추가 — `SettingsBackup` 자동 백업/복원으로 업데이트 후 유지.

@@ -64,6 +64,7 @@ def build(sdk, jdk, output):
             apk.write(ROOT / "assets" / "corners.html", "assets/corners.html")
             apk.write(ROOT / "assets" / "naviskin.html", "assets/naviskin.html")
             apk.write(ROOT / "assets" / "marquee.js", "assets/marquee.js")
+            apk.write(ROOT / "assets" / "i18n.js", "assets/i18n.js")   # 1.0.0 다국어 엔진(빠져서 기기에서 언어가 안 바뀌었음)
             apk.write(ROOT / "assets" / "route_panel.html", "assets/route_panel.html")
             apk.write(ROOT / "assets" / "media_sheet.html", "assets/media_sheet.html")   # test57 내비 재생 상세 시트(빠져 있었음)
             apk.write(ROOT / "assets" / "climate_sheet.html", "assets/climate_sheet.html")   # test66 시트·공조 팝업

@@ -4836,6 +4836,24 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="citypop"][data-theme-tone="day"] .k8-progress:after { background: #1e8196 !important; }
 .shell[data-season="citypop"][data-theme-tone="day"] .cc-u-playall { border-color: rgba(30, 129, 150, 0.45); background: rgba(30, 129, 150, 0.12); }
 /* 1.0.0: 다국어(en/es) 긴 영문·스페인어 라벨 말줄임·여백 보강 (기본 ko 0px 무영향) */
+/* 2026-12-08 사용자 바로가기 만들기·삭제 화면(Chrome 30: flex 없이 절대 배치) */
+.sc-mgr { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 39; background: #0b0e15; color: #e9edf2; font-size: 1.6vw; }
+.sc-mgr[hidden] { display: none; }
+.sc-head { position: absolute; left: 2.2vw; right: 2.2vw; top: 1.4vw; height: 4.2vw; line-height: 4.2vw; }
+.sc-head strong { font-size: 2.1vw; font-weight: 500; }
+.sc-close { position: absolute; right: 0; top: .3vw; height: 3.6vw; line-height: 3.4vw; padding: 0 2.2vw; font-size: 1.6vw; color: #fff; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25); border-radius: .4vw; }
+.sc-col { position: absolute; top: 6.6vw; bottom: 1.6vw; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.sc-mine { left: 2.2vw; width: 30vw; }
+.sc-apps { left: 34.4vw; right: 2.2vw; }
+.sc-col h4 { margin: 0 0 .8vw; font-size: 1.4vw; font-weight: 400; color: #9aa6b2; }
+.sc-row { position: relative; height: 4.4vw; line-height: 4.4vw; border-bottom: 1px solid rgba(255,255,255,.1); padding-right: 9vw; }
+.sc-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-del { position: absolute; right: 0; top: .6vw; height: 3.2vw; line-height: 3vw; padding: 0 1.6vw; font-size: 1.4vw; color: #ffb4b4; background: rgba(255,80,80,.12); border: 1px solid rgba(255,120,120,.4); border-radius: .4vw; }
+.sc-app { position: relative; display: inline-block; vertical-align: top; width: 32%; margin: 0 1% .8vw 0; height: 4.4vw; line-height: 4.2vw; padding: 0 1.2vw; text-align: left; font-size: 1.5vw; color: #e9edf2; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: .4vw; }
+.sc-app.is-added { opacity: .55; }
+.sc-app.is-added .sc-name { padding-right: 6vw; }
+.sc-app small { position: absolute; right: 1vw; top: 0; line-height: 4.4vw; font-size: 1.2vw; color: #8fd3c8; }
+.sc-empty { color: #9aa6b2; font-size: 1.4vw; line-height: 1.5; }
 .shell[data-lang="en"] .app-tile span, .shell[data-lang="es"] .app-tile span,
 .shell[data-lang="en"] .tile-label, .shell[data-lang="es"] .tile-label { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .shell[data-lang="es"] .sl-tab, .shell[data-lang="en"] .sl-tab { font-size: 20px; }
@@ -5476,7 +5494,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       { id: 'usbvideo', label: 'USB 동영상', color: '#555', action: 'pkg:com.daudio.av.app.usbvideo' },
       { id: 'hev', label: '하이브리드', color: '#555', action: 'hybrid' },
       { id: 'connect', label: 'Kia Connect', color: '#766652', action: 'connect' },
-      { id: 'hmgapi', label: 'HMG API', color: '#5c5b6e', action: 'configure' },
+      { id: 'hmgapi', label: '바로가기 추가', color: '#5c5b6e', action: 'shortcut-add' },   // 2026-12-08: 사용자 바로가기 만들기·삭제(예전 순정 창은 차에서 먹통)
       { id: 'media', label: '미디어', color: '#5b5a70', action: 'mediahub' },
       { id: 'alerts', label: '알림', color: '#53686d', action: 'alerts' },
       { id: 'mods', label: '모드', color: '#6e5e4d', action: 'screenlayout' }
@@ -5484,6 +5502,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     // Settings & Split-screen Widget state (Settings_screenlayout_7.png)
     settingsGrid6x1: false,
+    stockSettingsTiles: true,   // 설정 화면 타일 → 순정 5W 설정 바로 열기(차에서만)
+    userShortcuts: [],          // 사용자 바로가기 [{id:'usr-N', label, cmp:'패키지/활동'}]
     clock24: null,
     standbyClock: 'digital',
     warmth: {enabled:false, level:2, start:'19:00', end:'06:00'},
@@ -5533,6 +5553,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     { id: 'en', label: 'English', desc: 'English interface' },
     { id: 'es', label: 'Español', desc: 'Interfaz en español' }
   ];
+  // 화면에 쓸 글을 지금 언어로(한국어면 그대로). 비교·기록을 번역된 값으로 해야 매 갱신마다 한국어로 다시 쓰이지 않는다(2026-12-08 깜빡임).
+  function i18nT(s) { return window.K8I18N && s ? window.K8I18N.t(s) : s; }
   function normalizeThemeLang(code) {
     return code === 'en' ? 'en' : (code === 'es' ? 'es' : 'ko');
   }
@@ -5842,7 +5864,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     document.documentElement.className = 'legacy';
   }
   /* 숨긴 앱 타일(id). state.appTiles 는 늘 "보이는 것 → 숨긴 것" 순서라 보이는 타일의 번호(data-idx)가 그대로 맞다. */
-  var hiddenTiles = ['dmb', 'climate', 'weather', 'theme', 'rearcare', 'usbvideo', 'hev', 'connect', 'hmgapi', 'media', 'alerts', 'mods'];
+  var hiddenTiles = ['dmb', 'climate', 'weather', 'theme', 'rearcare', 'usbvideo', 'hev', 'connect', 'media', 'alerts', 'mods'];
   function tileHidden(tile) { return hiddenTiles.indexOf(tile.id) >= 0; }
   function sortHiddenLast() {
     state.appTiles = state.appTiles.filter(function (t) { return !tileHidden(t); })
@@ -5884,6 +5906,118 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     syncNativeMapSlot();
   }
+  /* 사용자 바로가기(2026-12-08): 앱 목록 › 바로가기 추가 타일 → 테마 안 선택 화면에서 앱을 골라 만들고, 같은 화면이나
+     재배치(편집) 화면의 삭제 단추로 지운다. 타일 이름은 고른 앱 이름. 실행은 K8Host 'cmp:패키지/활동'. */
+  var USER_SC_MAX = 20;
+  function userTileFor(sc) { return { id: sc.id, label: sc.label, color: '#555', action: 'cmp:' + sc.cmp, user: true }; }
+  function afterShortcutChange() {
+    sortHiddenLast();
+    saveDisplay();
+    invalidateAppsCache();
+    if (isAppsPage(state.page)) renderAppTilesPage(state.page);
+    if (scMgr && !scMgr.hidden) renderShortcutManager();
+  }
+  function addUserShortcut(cmp, label) {
+    for (var i = 0; i < state.userShortcuts.length; i++) {
+      if (state.userShortcuts[i].cmp === cmp) { showNotice(i18nT('이미 있는 바로가기입니다') + ' · ' + state.userShortcuts[i].label); return; }
+    }
+    if (state.userShortcuts.length >= USER_SC_MAX) { showNotice(i18nT('바로가기는 최대 20개까지 만들 수 있습니다')); return; }
+    var n = 1;
+    while (state.appTiles.some(function (t) { return t.id === 'usr-' + n; })) n++;
+    var sc = { id: 'usr-' + n, label: String(label || '바로가기').slice(0, 40), cmp: cmp };
+    state.userShortcuts.push(sc);
+    state.appTiles.push(userTileFor(sc));
+    afterShortcutChange();
+    showNotice(sc.label + ' · ' + i18nT('바로가기를 만들었습니다'));
+  }
+  function removeUserShortcut(id) {
+    var label = '';
+    state.userShortcuts = state.userShortcuts.filter(function (sc) { if (sc.id === id) label = sc.label; return sc.id !== id; });
+    state.appTiles = state.appTiles.filter(function (t) { return t.id !== id; });
+    hiddenTiles = hiddenTiles.filter(function (h) { return h !== id; });
+    if (state.homeThirdTile === id) state.homeThirdTile = 'phone';
+    afterShortcutChange();
+    if (label) showNotice(label + ' · ' + i18nT('바로가기를 삭제했습니다'));
+  }
+  var scMgr = null, scApps = null;
+  function loadLauncherApps() {
+    var list = [];
+    try { if (window.K8Host && window.K8Host.launcherApps) list = JSON.parse(window.K8Host.launcherApps()) || []; } catch (e) { list = []; }
+    if (!list.length && !inVehicle) {   // PC 미리보기용 예시
+      list = [{ c: 'com.example.music/.Main', l: '예시 음악 앱' }, { c: 'com.example.map/.Main', l: '예시 지도 앱' }];
+    }
+    return list.filter(function (a) { return a && typeof a.c === 'string' && a.c.indexOf('/') > 0; });
+  }
+  function renderShortcutManager() {
+    if (!scMgr) return;
+    var mine = '';
+    state.userShortcuts.forEach(function (sc) {
+      mine += '<div class="sc-row"><span class="sc-name">' + escapeText(sc.label) + '</span>' +
+        '<button type="button" class="sc-del" data-sc-del="' + sc.id + '">삭제</button></div>';
+    });
+    if (!mine) mine = '<p class="sc-empty">오른쪽 앱 목록에서 앱을 누르면 바로가기가 만들어집니다.</p>';
+    var used = {};
+    state.userShortcuts.forEach(function (sc) { used[sc.cmp] = true; });
+    var apps = '';
+    (scApps || []).forEach(function (a, i) {
+      apps += '<button type="button" class="sc-app' + (used[a.c] ? ' is-added' : '') + '" data-sc-add="' + i + '">' +
+        '<span class="sc-name">' + escapeText(a.l || a.c) + '</span>' + (used[a.c] ? '<small>추가됨</small>' : '') + '</button>';
+    });
+    if (!apps) apps = '<p class="sc-empty">이 기기에서 고를 수 있는 앱이 없습니다.</p>';
+    scMgr.innerHTML =
+      '<div class="sc-head"><strong>바로가기 만들기·삭제</strong><button type="button" class="sc-close" data-sc-close="1">닫기</button></div>' +
+      '<div class="sc-col sc-mine"><h4>내 바로가기 ' + state.userShortcuts.length + '/' + USER_SC_MAX + '</h4>' + mine + '</div>' +
+      '<div class="sc-col sc-apps"><h4>앱 목록 · 눌러서 추가</h4>' + apps + '</div>';
+  }
+  function openShortcutManager() {
+    if (!scMgr) {
+      scMgr = document.createElement('div');
+      scMgr.id = 'sc-mgr';
+      scMgr.className = 'sc-mgr';
+      scMgr.hidden = true;
+      // 안쪽 스크롤·터치가 페이지 넘기기(스와이프)로 새지 않게 막는다.
+      ['touchstart', 'touchmove', 'touchend', 'mousedown', 'mousemove', 'mouseup', 'wheel'].forEach(function (ev) {
+        scMgr.addEventListener(ev, function (e) { e.stopPropagation(); }, false);
+      });
+      // 차(Chrome 30) WebView 에서 이 목록이 손가락으로 안 밀려(2026-12-08 에뮬레이터) 직접 스크롤한다. 끌었으면 누름은 무시.
+      var drag = null;
+      scMgr.addEventListener('touchstart', function (e) {
+        var col = e.target;
+        while (col && col !== scMgr && !/(^|\s)sc-col(\s|$)/.test(col.className || '')) col = col.parentNode;
+        drag = col && col !== scMgr && e.touches.length === 1 ? { col: col, y: e.touches[0].clientY, top: col.scrollTop, moved: false } : null;
+      }, false);
+      scMgr.addEventListener('touchmove', function (e) {
+        if (!drag || e.touches.length !== 1) return;
+        var dy = e.touches[0].clientY - drag.y;
+        if (Math.abs(dy) > 8) drag.moved = true;
+        if (drag.moved) { drag.col.scrollTop = drag.top - dy; e.preventDefault(); }
+      }, false);
+      scMgr.addEventListener('touchend', function () {
+        if (drag && drag.moved) scMgr.__k8DragEnd = Date.now();
+        drag = null;
+      }, false);
+      scMgr.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (scMgr.__k8DragEnd && Date.now() - scMgr.__k8DragEnd < 400) return;
+        var b = e.target;
+        while (b && b !== scMgr && b.tagName !== 'BUTTON') b = b.parentNode;
+        if (!b || b === scMgr) return;
+        if (b.getAttribute('data-sc-close')) closeShortcutManager();
+        else if (b.getAttribute('data-sc-del')) removeUserShortcut(b.getAttribute('data-sc-del'));
+        else if (b.getAttribute('data-sc-add') !== null) {
+          var a = scApps && scApps[parseInt(b.getAttribute('data-sc-add'), 10)];
+          if (a) addUserShortcut(a.c, a.l);
+        }
+      }, false);
+      document.getElementById('shell').appendChild(scMgr);
+    }
+    scApps = loadLauncherApps();   // 앱을 새로 깔았을 수 있어 열 때마다 다시 읽는다
+    renderShortcutManager();
+    scMgr.hidden = false;
+  }
+  function closeShortcutManager() { if (scMgr) scMgr.hidden = true; }
+  function shortcutManagerOpen() { return !!(scMgr && !scMgr.hidden); }
+
   function closestMove(node) {
     while (node && node.nodeType === 1) {
       if (node.hasAttribute('data-move') || /(^|\s)(circle-btn|reorder-btn)(\s|$)/.test(node.className || '')) return node;
@@ -6076,6 +6210,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       homeThirdTile: state.homeThirdTile,
       mediaShortcuts: state.mediaShortcuts, hubRecent: hubRecent,
       tiles: state.appTiles.map(function (item) { return item.id; }), hiddenTiles: hiddenTiles,
+      userShortcuts: state.userShortcuts, stockSettingsTiles: state.stockSettingsTiles,
       widgets: state.splitWidgets.map(function (item) { return { id:item.id, enabled:item.enabled }; })
     });
   }
@@ -6156,6 +6291,16 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       if (Array.isArray(data.homeCards) && data.homeCards.slice().sort().join(',') === 'map,media,phone') {
         state.homeCards = data.homeCards.slice();
+      }
+      if (typeof data.stockSettingsTiles === 'boolean') state.stockSettingsTiles = data.stockSettingsTiles;
+      if (Array.isArray(data.userShortcuts)) {
+        state.userShortcuts = [];
+        data.userShortcuts.forEach(function (sc) {
+          if (!sc || typeof sc.cmp !== 'string' || !/^usr-\d+$/.test(sc.id) || state.userShortcuts.length >= USER_SC_MAX) return;
+          var clean = { id: sc.id, label: String(sc.label || '바로가기').slice(0, 40), cmp: sc.cmp };
+          state.userShortcuts.push(clean);
+          state.appTiles.push(userTileFor(clean));
+        });
       }
       if (typeof data.homeThirdTile === 'string') {
         for (var ht = 0; ht < state.appTiles.length; ht++) {
@@ -6269,7 +6414,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     state.calls = [];
     delete state.appTiles.filter(function (item) { return item.id === 'aa'; })[0].badge;
     state.appTiles.forEach(function (item) {
-      if (item.id === 'hmgapi') item.label = '바로가기 설정';
+      if (item.id === 'hmgapi') item.label = '바로가기 추가';
       if (item.id === 'mods') item.label = '화면구성';
     });
     state.splitWidgets.forEach(function (item) { if (item.id === 'media') item.label = '미디어'; });
@@ -7484,20 +7629,20 @@ button.detail-settings-row.switch-row .stock-row-note {
         : [tr.artist, mediaSettings].filter(Boolean).join(' · ');
       var showAlbum = !!(isTrack && albumTxt);
       var stSub = (tr.artist || '') + (albumTxt ? ' · ' + albumTxt : '');
-      if (titleEl && (titleEl.querySelector('.k8-skel-line') || titleEl.textContent !== titleTxt)) titleEl.textContent = titleTxt;
-      if (subEl && (subEl.querySelector('.k8-skel-line') || subEl.textContent !== subTxt)) subEl.textContent = subTxt;
+      if (titleEl && (titleEl.querySelector('.k8-skel-line') || titleEl.textContent !== i18nT(titleTxt))) titleEl.textContent = i18nT(titleTxt);
+      if (subEl && (subEl.querySelector('.k8-skel-line') || subEl.textContent !== i18nT(subTxt))) subEl.textContent = i18nT(subTxt);
       if (albumEl) {
         if (showAlbum) {
           albumEl.hidden = false;
-          if (albumEl.textContent !== albumTxt) albumEl.textContent = albumTxt;
+          if (albumEl.textContent !== i18nT(albumTxt)) albumEl.textContent = i18nT(albumTxt);
         } else {
           albumEl.hidden = true;
           if (albumEl.textContent) albumEl.textContent = '';
         }
       }
       if (capMain) setClass(capMain, 'has-album', showAlbum);
-      if (stTrack && (stTrack.querySelector('.k8-skel-line') || stTrack.textContent !== titleTxt)) stTrack.textContent = titleTxt;
-      if (stArtist && (stArtist.querySelector('.k8-skel-line') || stArtist.textContent !== stSub)) stArtist.textContent = stSub;
+      if (stTrack && (stTrack.querySelector('.k8-skel-line') || stTrack.textContent !== i18nT(titleTxt))) stTrack.textContent = i18nT(titleTxt);
+      if (stArtist && (stArtist.querySelector('.k8-skel-line') || stArtist.textContent !== i18nT(stSub))) stArtist.textContent = i18nT(stSub);
     }
   }
   function coverLoadingActive() {
@@ -7754,11 +7899,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.arc(35, 35, 21, 0, Math.PI * 2);
       ctx.moveTo(35, 14); ctx.lineTo(35, 56);
       ctx.moveTo(14, 35); ctx.arc(35, 35, 21, Math.PI, Math.PI / 2, true);
-    } else if (id === 'hmgapi') {
-      ctx.rect(13, 18, 44, 34);
-      ctx.moveTo(27, 29); ctx.lineTo(20, 35); ctx.lineTo(27, 41);
-      ctx.moveTo(43, 29); ctx.lineTo(50, 35); ctx.lineTo(43, 41);
-      ctx.moveTo(37, 27); ctx.lineTo(33, 43);
+    } else if (id === 'hmgapi') {   // 바로가기 추가: 상자 + 더하기
+      ctx.rect(14, 14, 42, 42);
+      ctx.moveTo(35, 24); ctx.lineTo(35, 46);
+      ctx.moveTo(24, 35); ctx.lineTo(46, 35);
+    } else if (id && id.indexOf('usr-') === 0) {   // 사용자 바로가기: 밖으로 나가는 화살표
+      ctx.moveTo(31, 17); ctx.lineTo(17, 17); ctx.lineTo(17, 53); ctx.lineTo(53, 53); ctx.lineTo(53, 39);
+      ctx.moveTo(39, 17); ctx.lineTo(53, 17); ctx.lineTo(53, 31);
+      ctx.moveTo(53, 17); ctx.lineTo(33, 37);
     } else if (id === 'weather') {
       ctx.arc(27, 27.5, 8, 0, Math.PI * 2);
       ctx.moveTo(27, 14.5); ctx.lineTo(27, 17.5);
@@ -8088,7 +8236,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 
       var badgeHtml = tile.badge ? '<span class="app-badge">' + tile.badge + '</span>' : '';
       var isHid = tileHidden(tile);
-      var hideBtnHtml = tile.id === 'ccnctheme' ? '' :   // 설정으로 돌아갈 길이라 숨기지 않는다
+      var hideBtnHtml = tile.user ? '<button type="button" class="reorder-btn" data-hide="1" data-del="1" title="삭제" aria-label="삭제">삭제</button>' :
+        tile.id === 'ccnctheme' ? '' :   // 설정으로 돌아갈 길이라 숨기지 않는다
         '<button type="button" class="reorder-btn" data-hide="1" title="' + (isHid ? '보이기' : '숨기기') + '" aria-label="' + (isHid ? '보이기' : '숨기기') + '">' +
         (isHid ? '보이기' : '숨기기') + '</button>';
       el.innerHTML =
@@ -8110,6 +8259,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (moveBtn) {
           if (!state.reordering) return;
           ev.stopPropagation();
+          if (moveBtn.hasAttribute('data-del')) { removeUserShortcut(tile.id); return; }
           if (moveBtn.hasAttribute('data-hide')) {
             setTileHidden(tile, !tileHidden(tile));
             saveDisplay();
@@ -8148,6 +8298,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function handleTileAction(tile) {
+    if (tile.action === 'shortcut-add') { openShortcutManager(); return; }
     if (tile.action === 'themesettings') { state.slTab = 'theme'; navigateTo('screenlayout'); return; }   // 모드 화면의 테마 설정 탭
     if (inVehicle && tile.action === 'search') { host('nav-search'); return; }
     if (tile.action === 'navi' || tile.action === 'media' || tile.action === 'phone' ||
@@ -8157,8 +8308,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       return;
     }
     if (['projection','androidauto','configure','connect','alerts','climate-sheet','nemesis','nemesis-mydrive','nemesis-youtube'].indexOf(tile.action) >= 0 ||
-        tile.action.indexOf('pkg:') === 0) {
-      if (!inVehicle && (tile.action.indexOf('pkg:') === 0 || tile.action === 'climate-sheet')) {
+        tile.action.indexOf('pkg:') === 0 || tile.action.indexOf('cmp:') === 0) {
+      if (!inVehicle && (tile.action.indexOf('pkg:') === 0 || tile.action.indexOf('cmp:') === 0 || tile.action === 'climate-sheet')) {
         showNotice(tile.label + ' · 차에서 순정 연동을 엽니다');
         return;
       }
@@ -9636,7 +9787,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       '" data-lyr-size="' + size + '"' + (flags.lyrics ? '' : ' disabled') + '>' + lyrPreLabel(size, run) + '</button>';
   }
   /* Chrome 30 은 word-break: keep-all 이 없어 낱말 가운데서 꺾인다 → 낱말마다 nowrap 조각 */
-  function lyrKw(text) { return escapeText(text).split(' ').map(function (w) { return '<span class="lyr-nw">' + w + '</span>'; }).join(' '); }
+  function lyrKw(text) { return escapeText(i18nT(text)).split(' ').map(function (w) { return '<span class="lyr-nw">' + w + '</span>'; }).join(' '); }
   function lyrPreLabel(size, run) { return run ? '중지' : (size === 'long' ? '가사 미리 받기' : '받기'); }
   function syncLyrPreUi() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-lyr-pre]'), function (b) {
@@ -9648,7 +9799,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     });
     var note = lyrPreNoteText();
     Array.prototype.forEach.call(document.querySelectorAll('.lyr-pre-note'), function (n) {
-      if (n.getAttribute('data-text') !== note) { n.setAttribute('data-text', note); n.innerHTML = lyrKw(note); }
+      var noteKey = (state.lang || 'ko') + '|' + note; if (n.getAttribute('data-text') !== noteKey) { n.setAttribute('data-text', noteKey); n.innerHTML = lyrKw(note); }
     });
   }
   document.addEventListener('click', function (ev) {
@@ -11248,7 +11399,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var hTime = canvas.querySelector('.cc-hub-np-time');
       if (hTime) {
         var tt = (tr.cur && tr.cur !== '—' && tr.dur && tr.dur !== '—') ? (tr.cur + ' / ' + tr.dur) : '';
-        if (hTime.textContent !== tt) hTime.textContent = tt;
+        if (hTime.textContent !== i18nT(tt)) hTime.textContent = i18nT(tt);
       }
       return !!(hBar || hTime);
     }
@@ -11443,7 +11594,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       else out.classList.remove('ccnc-hide-value');
       return;
     }
-    var on = text === '켜짐', off = text === '꺼짐';
+    var on = text === '켜짐' || text === i18nT('켜짐'), off = text === '꺼짐' || text === i18nT('꺼짐');
     if (row.tagName === 'BUTTON' && (on || off || row.classList.contains('switch-row'))) {
       // 누르는 줄: 원래 있는 switch-row 그림(::before)을 쓴다. 차의 버튼 줄은 flex 가 아니라 block 이라
       // 안에 스위치를 끼워 넣으면 글자가 아래로 떨어진다.
@@ -11537,6 +11688,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     page = page || state.page;
     setClass(shell, 'show-date', TOP_DATE_OFF.indexOf(page) === -1);
   }
+  var STOCK_SETTINGS_ACTION = { vehicle: 'settings-car', navi: 'settings-nav', sound: 'settings-sound', devices: 'settings-devices',
+    profile: 'settings-profile', voice: 'settings-voice', display: 'settings-display', buttons: 'settings-buttons', general: 'settings-general' };
   function renderSettingsStage() {
     syncTopDate();
     var grid = document.getElementById('settings-cards-grid');
@@ -11570,6 +11723,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     ];
     var openCard = function (id) {
       if (id === 'screenlayout') { navigateTo('screenlayout'); return; }
+      // 2026-12-08: 기본은 순정 5W 설정의 같은 화면으로 바로(화면구성 › 테마 설정에서 끌 수 있음). PC 미리보기는 테마 화면 그대로.
+      if (inVehicle && state.stockSettingsTiles && STOCK_SETTINGS_ACTION[id]) { host(STOCK_SETTINGS_ACTION[id]); return; }
       if (id === 'buttons') { settingsSection = 'buttons'; stockScreenGroup = ''; navigateTo('settings'); renderSettingsStage(); return; }
       if (id === 'connect') { host('connect'); return; }
       if (id === 'stock5w') { if (inVehicle) host('settings'); else showNotice('차에서 순정 5W 설정을 엽니다'); return; }
@@ -12046,7 +12201,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     readouts.carNote = Object.keys(car).some(function (key) { return car[key]; }) ? '1' : '';
     Array.prototype.forEach.call(document.querySelectorAll('[data-system-value]'), function (node) {
       var val = readouts[node.getAttribute('data-system-value')] || '';
-      if (node.textContent !== val) node.textContent = val;
+      if (node.textContent !== i18nT(val)) node.textContent = i18nT(val);
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-system-row]'), function (node) {
       var hide = !readouts[node.getAttribute('data-system-row')];
@@ -12971,6 +13126,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         langPickerOpen + '">' +
         '<span>언어 / Language / Idioma</span><output id="theme-lang-out">' + curLangLabel + '</output></button>' +
         langListHtml +
+        '<button type="button" class="detail-settings-row" data-local="toggle-stock-settings" data-switch-desc="' +
+        '설정 화면의 차량·내비게이션·사운드 등 타일을 누르면 순정 5W 설정의 같은 화면을 바로 엽니다. 끄면 테마 안의 설정 화면을 엽니다. 화면구성은 늘 테마 화면입니다.">' +
+        '<span>설정 타일 순정 설정으로 열기</span><output id="theme-stock-settings">' + (state.stockSettingsTiles ? '켜짐' : '꺼짐') + '</output></button>' +
         '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-christmas" data-no-switch="1" aria-expanded="' +
         themePickerOpen + '">' +
         '<span>디스플레이 테마</span><output>' + (SEASON_LABELS[state.seasonTheme] || '꺼짐') + '</output></button>' +
@@ -13018,6 +13176,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
         else if (b.getAttribute('data-lang-pick')) {
           setThemeLanguage(b.getAttribute('data-lang-pick'), true);
+        } else if (b.getAttribute('data-local') === 'toggle-stock-settings') {
+          state.stockSettingsTiles = !state.stockSettingsTiles;
+          saveDisplay(); renderScreenLayoutStage();
         } else if (b.getAttribute('data-local') === 'toggle-lang') {
           langPickerOpen = !langPickerOpen;
           renderScreenLayoutStage();
@@ -13344,14 +13505,14 @@ button.detail-settings-row.switch-row .stock-row-note {
           var h3 = curCard.querySelector('h3');
           var pSub = curCard.querySelector('.split-media-sub');
           var pMeta = curCard.querySelector('.split-media-meta');
-          if (h3 && h3.textContent !== liveTitle) h3.textContent = liveTitle;
+          if (h3 && h3.textContent !== i18nT(liveTitle)) h3.textContent = i18nT(liveTitle);
           if (pSub) {
             pSub.hidden = !liveSub;
-            if (pSub.textContent !== liveSub) pSub.textContent = liveSub;
+            if (pSub.textContent !== i18nT(liveSub)) pSub.textContent = i18nT(liveSub);
           }
           if (pMeta) {
             pMeta.hidden = !liveMeta;
-            if (pMeta.textContent !== liveMeta) pMeta.textContent = liveMeta;
+            if (pMeta.textContent !== i18nT(liveMeta)) pMeta.textContent = i18nT(liveMeta);
           }
           if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
           return;
@@ -13459,9 +13620,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         var mt = box.querySelector('.split-media-title');
         var ms = box.querySelector('.split-media-sub');
         var mp = box.querySelector('.split-media-time');
-        if (mt && mt.textContent !== tr.title) mt.textContent = tr.title;
-        if (ms && ms.textContent !== mockSub) ms.textContent = mockSub;
-        if (mp && mp.textContent !== mockTime) mp.textContent = mockTime;
+        if (mt && mt.textContent !== i18nT(tr.title)) mt.textContent = i18nT(tr.title);
+        if (ms && ms.textContent !== i18nT(mockSub)) ms.textContent = i18nT(mockSub);
+        if (mp && mp.textContent !== i18nT(mockTime)) mp.textContent = i18nT(mockTime);
         if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
         return;
       }
@@ -13547,8 +13708,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     } else {
       var nextBt = mediaOn ? tr.title : 'Off';
       var nextBs = mediaOn ? tr.artist || mediaSettings : '';
-      if (bbTitle.querySelector('.k8-skel-line') || bbTitle.textContent !== nextBt) bbTitle.textContent = nextBt;
-      if (bbSub.querySelector('.k8-skel-line') || bbSub.textContent !== nextBs) bbSub.textContent = nextBs;
+      if (bbTitle.querySelector('.k8-skel-line') || bbTitle.textContent !== i18nT(nextBt)) bbTitle.textContent = i18nT(nextBt);
+      if (bbSub.querySelector('.k8-skel-line') || bbSub.textContent !== i18nT(nextBs)) bbSub.textContent = i18nT(nextBs);
     }
     document.getElementById('bb-media-topline').style.width = state.playing ? (tr.pct + '%') : '0%';
     drawAlbumArt(document.getElementById('bb-thumb-canvas'));
@@ -13976,7 +14137,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (target === 'music') {
           var hEl = document.getElementById('detail-heading-text');
           var nextHead = sourceLabel(state.mediaSource) || '블루투스 오디오';
-          if (hEl && hEl.textContent !== nextHead) hEl.textContent = nextHead;
+          if (hEl && hEl.textContent !== i18nT(nextHead)) hEl.textContent = i18nT(nextHead);
         }
         updateAllStatuses(); renderBottomBar(); if (target === 'music') renderCcncScreen();
       }
@@ -14019,13 +14180,14 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     var driverEl = document.getElementById('driver-name');
     // 한 번 잰 칸이 글자보다 좁게 남으면(차: 글자 65px 인데 칸 48px 고정, 2026-11-27) 다시 잰다.
-    if (driverEl.textContent !== state.drivers[state.driverIndex] || !driverEl.k8Fit) {
-      driverEl.textContent = state.drivers[state.driverIndex];
+    var driverTxt = i18nT(state.drivers[state.driverIndex]);
+    if (driverEl.textContent !== driverTxt || !driverEl.k8Fit) {
+      driverEl.textContent = driverTxt;
       fitDriverName();
     }
     var bgBtn = document.getElementById('bg-toggle-btn');
     var wantBgTxt = state.bgMode === 'blue' ? '5W 파란배경' : state.bgMode === 'frame' ? '디지털 액자 배경' : 'ccNC 다크배경';
-    if (bgBtn.textContent !== wantBgTxt) bgBtn.textContent = wantBgTxt;
+    if (bgBtn.textContent !== i18nT(wantBgTxt)) bgBtn.textContent = i18nT(wantBgTxt);
     var wantBgPressed = String(state.bgMode !== 'dark');
     if (bgBtn.getAttribute('aria-pressed') !== wantBgPressed) bgBtn.setAttribute('aria-pressed', wantBgPressed);
 
@@ -14241,6 +14403,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function showPage(next) {
+    closeShortcutManager();
     clearMediaBarHold();
     if (mediaBarEditorOpen) closeMediaBarEditor();
     var fromCommittedSlide = !!(slide && slide.committing);
@@ -14506,9 +14669,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     Array.prototype.forEach.call((root || document).querySelectorAll('button.detail-settings-row'), function (row) {
       var out = row.querySelector('output');
       var text = out ? out.textContent.trim() : '';
-      var isSwitch = text === '켜짐' || text === '꺼짐';
+      var isOn = text === '켜짐' || text === i18nT('켜짐');
+      var isSwitch = isOn || text === '꺼짐' || text === i18nT('꺼짐');
       row.classList.toggle('switch-row', isSwitch);
-      if (isSwitch) row.setAttribute('data-on', text === '켜짐' ? 'true' : 'false');
+      if (isSwitch) row.setAttribute('data-on', isOn ? 'true' : 'false');
     });
   }
   (function () {
@@ -14815,7 +14979,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'music') {
         var hEl = document.getElementById('detail-heading-text');
         var nextHead = sourceLabel(state.mediaSource) || '블루투스 오디오';
-        if (hEl && hEl.textContent !== nextHead) hEl.textContent = nextHead;
+        if (hEl && hEl.textContent !== i18nT(nextHead)) hEl.textContent = i18nT(nextHead);
         if (isPlaylistSource(source)) ensureMusicPlaylist(source, false);
         renderCcncScreen();
         renderBottomBar();
@@ -14868,6 +15032,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.history.push('home');
     },
     back: function () {
+      if (shortcutManagerOpen()) { closeShortcutManager(); return; }
       if (mediaBarEditorOpen) { closeMediaBarEditor(); return; }
       if (sheetOpen) { closeSheet(); return; }
       if (state.reordering) { setReordering(false); return; }   // 재배치 단추를 없애 뒤로 키로 끝낸다
@@ -15224,7 +15389,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'media' || state.page === 'music') {
         var hEl = document.getElementById('detail-heading-text');
         var nextHead = sourceLabel(state.mediaSource) || (state.page === 'music' ? '블루투스 오디오' : '미디어');
-        if (hEl && hEl.textContent !== nextHead) hEl.textContent = nextHead;
+        if (hEl && hEl.textContent !== i18nT(nextHead)) hEl.textContent = i18nT(nextHead);
       }
       var track = state.tracks[0];
       var prevMetaKey = (track.title || '') + '\n' + (track.artist || '');
@@ -15269,8 +15434,8 @@ button.detail-settings-row.switch-row .stock-row-note {
           var mCur = document.getElementById('media-cur-time');
           var mDur = document.getElementById('media-dur-time');
           var mFill = document.getElementById('media-scrub-fill');
-          if (mCur && mCur.textContent !== track.cur) mCur.textContent = track.cur;
-          if (mDur && mDur.textContent !== track.dur) mDur.textContent = track.dur;
+          if (mCur && mCur.textContent !== i18nT(track.cur)) mCur.textContent = i18nT(track.cur);
+          if (mDur && mDur.textContent !== i18nT(track.dur)) mDur.textContent = i18nT(track.dur);
           if (mFill) mFill.style.width = track.pct + '%';
         } else if (state.page === 'music' || state.page === 'mediahub') {
           if (!updateCcncProgressOnly(track)) renderCcncScreen();
@@ -15894,8 +16059,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       setClass(qcTiles.voiceMemo, 'is-recording', rec);
       setClass(qcTiles.voiceMemo, 'is-busy', busy);
       if (qcMemoStatus) {
-        var memoText = busy ? '음성 메모 연결 중...'
-          : (rec ? '음성 메모 녹음 중입니다.' : '음성 메모 녹음 대기 중입니다.');
+        var memoText = i18nT(busy ? '음성 메모 연결 중...'
+          : (rec ? '음성 메모 녹음 중입니다.' : '음성 메모 녹음 대기 중입니다.'));
         // Chrome 30 은 keep-all 이 없어 낱말 가운데서 꺾인다 → 낱말마다 nowrap 조각, 같은 글이면 다시 쓰지 않는다
         if (qcMemoStatus.getAttribute('data-text') !== memoText) {
           qcMemoStatus.setAttribute('data-text', memoText);
@@ -17553,7 +17718,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       ? window.K8I18N.fmtDate(now)
       : ((now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + '일월화수목금토'.charAt(now.getDay()) + ')');
     var topDateEl = document.getElementById('top-date');
-    if (topDateEl.textContent !== topDate) topDateEl.textContent = topDate;
+    if (topDateEl.textContent !== i18nT(topDate)) topDateEl.textContent = i18nT(topDate);
     document.getElementById('standby-hour').setAttribute('transform', 'rotate(' + (h12 * 30 + minNum / 2) + ' 50 50)');
     document.getElementById('standby-minute').setAttribute('transform', 'rotate(' + minNum * 6 + ' 50 50)');
     var current = ('0' + h24).slice(-2) + ':' + min;

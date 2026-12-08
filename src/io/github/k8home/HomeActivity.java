@@ -1693,6 +1693,32 @@ public class HomeActivity extends Activity {
             return true;
         }
 
+        /** 바로가기 추가 화면용: 런처에 뜨는 앱 목록 [{c:"패키지/활동", l:"이름"}] (이 앱 제외, 이름순). */
+        @JavascriptInterface public String launcherApps() {
+            try {
+                PackageManager pm = getPackageManager();
+                List<ResolveInfo> entries = new ArrayList<>(pm.queryIntentActivities(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0));
+                Collections.sort(entries, new ResolveInfo.DisplayNameComparator(pm));
+                JSONArray out = new JSONArray();
+                List<String> seen = new ArrayList<>();
+                for (ResolveInfo entry : entries) {
+                    if (entry.activityInfo == null || !entry.activityInfo.exported
+                        || getPackageName().equals(entry.activityInfo.packageName)) continue;
+                    String flat = new ComponentName(entry.activityInfo.packageName, entry.activityInfo.name).flattenToString();
+                    if (seen.contains(flat)) continue;
+                    seen.add(flat);
+                    JSONObject item = new JSONObject();
+                    item.put("c", flat);
+                    item.put("l", String.valueOf(entry.loadLabel(pm)));
+                    out.put(item);
+                }
+                return out.toString();
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
         @JavascriptInterface public String loadDisplay() {
             return getSharedPreferences("display", MODE_PRIVATE).getString("layout", "");
         }
@@ -2380,6 +2406,12 @@ public class HomeActivity extends Activity {
             openNavigation(true);
         } else if ("nav-search".equals(action)) {
             openNavigationCommand(StockNavigation.SEARCH);
+        } else if (action.startsWith("cmp:") && action.length() > 4) {
+            // 사용자가 만든 바로가기 타일(앱 목록 › 바로가기 추가). 활동 → 같은 패키지 런처 순으로 연다.
+            ComponentName target = ComponentName.unflattenFromString(action.substring(4));
+            if (target == null || !(open(target) || openActivity(target) || openPackage(target.getPackageName()))) {
+                toast("바로가기 앱을 열 수 없습니다. 삭제 후 다시 등록해 주세요.");
+            }
         } else if (action.startsWith("pkg:") && action.length() > 4) {
             // Stock app tiles in the all-apps screen; only installed packages with a launcher entry open.
             if (!openPackage(action.substring(4))) toast("이 차에서 해당 순정 앱을 열 수 없습니다.");
@@ -2634,7 +2666,7 @@ public class HomeActivity extends Activity {
         } else {
             for (int i = 0; i < SHORTCUTS.length; i++) {
                 if (!SHORTCUTS[i].equals(action)) continue;
-                if (!openSaved(action) && !openDefaultShortcut(action, LABELS[i])) chooseApp(i, true);
+                if (!openSaved(action) && !openDefaultShortcut(action, LABELS[i])) toast(LABELS[i] + " 화면을 열 수 없습니다.");   // 앱 고르는 창은 차에서 먹통처럼 보여 띄우지 않는다
                 return;
             }
         }
@@ -2765,15 +2797,10 @@ public class HomeActivity extends Activity {
         openSettingsPanel(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi");
     }
 
+    /** 해당 순정 화면이 없을 때: 묻는 창(차에서 먹통처럼 보임) 없이 순정 설정 첫 화면을 바로 연다. */
     private void showSettingsFallback(String label) {
-        new AlertDialog.Builder(this).setTitle(label)
-            .setMessage("순정 설정을 열고 해당 항목을 선택하세요.")
-            .setPositiveButton("순정 설정 열기", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface dialog, int index) {
-                    if (!openSettingsRoot()) toast("바로가기 설정에서 순정 설정 앱을 연결하세요.");
-                }
-            })
-            .setNegativeButton("취소", null).show();
+        if (openSettingsRoot()) toast("순정 설정에서 '" + label + "' 항목을 선택하세요.");
+        else toast("순정 설정 앱을 열 수 없습니다.");
     }
 
     /**
