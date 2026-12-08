@@ -1,5 +1,10 @@
 # K8 Gen5W 홈
 
+## 배포: v1.0.3 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-08)
+- `README.md`(배지·내려받기·변경 이력) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip`(1.0.0 묶음 대체) → `main` 병합 `6d08ecb`·푸시, Release `v1.0.3` Latest(USB 묶음 sha256 `c9821827…c76cca3`, APK `98b9383f…549c18`). 실차 확인 전 배포.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-1.0.3.zip`(sha256 `c997fc68…c926b5f`, USB 묶음 안 `packages/` 의 그 파일).
+- 이 PC 엔 git 사용자 정보가 없어 커밋은 `git -c user.name=… -c user.email=…`(기존 커밋 작성자)로 함.
+
 ## 1.0.3: 설정 타일 → 순정 설정 바로가기(켜기/끄기) · 사용자 바로가기 만들기/삭제 (2026-12-08, 미배포·실차 확인 전)
 - **설정 타일 순정 연결**: `index.html` `STOCK_SETTINGS_ACTION`(차량 `settings-car`, 내비 `settings-nav`, 사운드, 기기 연결, 사용자 프로필, 음성인식, 디스플레이, 버튼, 일반). `state.stockSettingsTiles` 기본 켜짐, 화면구성 › 테마 설정 "설정 타일 순정 설정으로 열기" 스위치(저장 `stockSettingsTiles`). 화면구성 타일은 늘 테마 화면, Kia Connect·5W 설정은 원래 순정. 차(K8Host)에서만 적용 — PC 체험하기는 예전대로 테마 화면.
 - **먹통 원인 추정·수정**: 예전 `바로가기 설정`(hmgapi, `configure`) 타일과 순정 화면이 없을 때 폴백이 Java `AlertDialog`(목록·앱 고르기 창)를 띄움 → 차에서 먹통처럼 보임. `showSettingsFallback()` 은 창 없이 순정 설정 첫 화면 + 안내 토스트, SHORTCUTS 실패 시 `chooseApp` 창 대신 토스트.

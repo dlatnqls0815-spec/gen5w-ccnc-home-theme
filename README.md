@@ -1,9 +1,13 @@
 <div align="center">
 
+[![한국어](https://img.shields.io/badge/KR-%ED%95%9C%EA%B5%AD%EC%96%B4-2fae9c?style=for-the-badge)](README.md)
+[![English](https://img.shields.io/badge/EN-English-2d333b?style=for-the-badge)](README.en.md)
+[![Español](https://img.shields.io/badge/ES-Espa%C3%B1ol-2d333b?style=for-the-badge)](README.es.md)
+
 # 🚘 Gen5W ccNC Home Theme (`88_ccNC_Theme`)
 
-**현대 · 기아 · 제네시스 Gen5W(1920×720) 전차종을 위한 차세대 ccNC 홈 테마**  
-*Next-gen ccNC Home Theme for Hyundai · Kia · Genesis Gen5W (1920×720) — All Models Supported*
+**현대 · 기아 Gen5W(1920×720) 전차종을 위한 차세대 ccNC 홈 테마**  
+*Next-gen ccNC Home Theme for Hyundai · Kia Gen5W (1920×720) — All Models Supported*
 
 [![Latest Release](https://img.shields.io/badge/Release-v1.0.3-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-%EC%A0%84%EC%B0%A8%EC%A2%85%20%ED%98%B8%ED%99%98%20%2F%20All%20Models-1f6feb?style=for-the-badge)](#-지원-차종--전차종-호환-compatible-vehicles)
@@ -20,9 +24,9 @@
 
 ## 🚘 지원 차종 — 전차종 호환 (Compatible Vehicles)
 
-> **현대 · 기아 · 제네시스 표준형 5W세대(Gen5W, 1920×720 와이드 내비게이션, Android 4.4 / API 19) 전차종에서 사용할 수 있습니다.**
+> **현대 · 기아 표준형 5W세대(Gen5W, 1920×720 와이드 내비게이션, Android 4.4 / API 19) 전차종에서 사용할 수 있습니다.**
 
-- **전차종 지원**: K8 · 그랜저 · 쏘렌토 · 카니발 · 스포티지 · 투싼 · 아반떼(N 포함) · 쏘나타 · 싼타페 · 아이오닉 5 · EV6 · G80 · GV70 · GV80 등 **NEMESIS 매니저를 설치할 수 있는 Gen5W 1920×720 차량이라면 차종 무관**하게 동작합니다.
+- **전차종 지원**: K8 · 그랜저 · 쏘렌토 · 카니발 · 스포티지 · 투싼 · 아반떼(N 포함) · 쏘나타 · 싼타페 · 아이오닉 5 · EV6 등 **NEMESIS 매니저를 설치할 수 있는 현대 · 기아 Gen5W 1920×720 차량이라면 차종 무관**하게 동작합니다.
 - **파워트레인 무관**: 가솔린 · 디젤 · 하이브리드(HEV) · 전기차(EV) 모두 지원합니다.
 - **차량 옵션 자동 적응**: 통풍/열선 시트, 핸들 열선, 공조, 하이브리드 에너지 흐름 등 **차량에 없는 옵션 버튼은 자동으로 숨겨지고**, 차량 순정 API로 확인되는 기능만 깔끔하게 연동됩니다.
 
@@ -87,6 +91,8 @@
 | :---: | :---: |
 | ![English Home](demo/home_en.png) | ![Español Home](demo/home_es.png) |
 
+> 📖 전체 다국어 안내 문서: **[한국어](README.md)** · **[English](README.en.md)** · **[Español](README.es.md)**
+
 ---
 
 ## ✨ 주요 기능 & 핵심 화면
@@ -99,7 +105,7 @@
 | :---: | :---: |
 | ![퀵 컨트롤](demo/quick_control.png) | ![설정 홈](demo/settings.png) |
 
-- **ccNC 디자인 통일 화면**: 홈(실시간 순정 지도 + CAN 차속 + 3줄 미디어 + 전화) · 전체 앱(드래그 재배치 · 타일 숨기기) · 미디어 허브 · 전화(최근 통화/연락처/키패드/메시지/프라이버시 모드) · 설정(6×2 + `5W 설정` 바로가기) · 대기 화면(시계/디지털 액자/트리 일러스트)
+- **ccNC 디자인 통일 화면**: 홈(실시간 순정 지도 + CAN 차속 + 3줄 미디어 + 전화) · 전체 앱(드래그 재배치 · 타일 숨기기 · 사용자 바로가기 추가/삭제) · 미디어 허브 · 전화(최근 통화/연락처/키패드/메시지/프라이버시 모드) · 설정(6×2 + `5W 설정` 바로가기) · 대기 화면(시계/디지털 액자/트리 일러스트)
 - **순정 내비 위 ccNC 하단바 & 분할화면**: 내비 진입 즉시 부착(사전 예열), 지도 터치 4버튼(`목적지 설정·경유지·위치 저장·주변 검색`), 경로 선택 3버튼(`안내 시작·경유지·옵션`), 어라운드뷰(SVM)/후진 시 자동 숨김, 우측 세로 손잡이로 분할화면 제어
 - **미디어 · 실시간 싱크 가사**: USB 음악(폴더/앨범/아티스트/좋아요, **1·2번째 화면 모두 시크바 구간 이동**), 멜론·지니(재생목록 고속 점프, 곡 전환 시 화면 정보 안정 동기화), 블루투스·FM/AM 라디오·자연의 소리·Android Auto·CarPlay 연동, Wi-Fi 가사 미리 받기(오프라인 지원)
 - **퀵 컨트롤 & 시트·공조 팝업**: 상단에서 내려 여는 퀵 컨트롤(Wi-Fi 토글/설정·화면 끄기·분할·밝기·내비 안내 음성/효과음·음성 메모·후석 취침) + 하단에서 올려 여는 공조/시트 팝업(온도·바람·AUTO·A/C·SYNC·FRONT/REAR 열선·통풍/열선 시트·핸들 열선)
@@ -110,7 +116,7 @@
 ## 📝 변경 이력 (Changelog)
 
 ### **`v1.0.3` (2026-12-08) — 다국어 실차 적용 · 설정 순정 바로가기 · 사용자 바로가기**
-- **🌐 영어·스페인어 실차 적용 수정**: 1.0.0 APK 에 다국어 엔진(`i18n.js`)이 빠져 차에서 언어가 바뀌지 않던 문제 수정, 스와이프·스크롤 때 한국어가 잠깐 보이던 깜빡임(운전자 이름 등) 제거, 남아 있던 한국어 문구(날씨·하이브리드·미디어 허브·가사 미리 받기 등) 번역
+- **🌐 영어·스페인어 실차 적용 수정**: 1.0.0 APK에 다국어 엔진(`i18n.js`)이 빠져 차에서 언어가 바뀌지 않던 문제 수정, 스와이프·스크롤 때 한국어가 잠깐 보이던 깜빡임(운전자 이름 등) 제거, 남아 있던 한국어 문구(날씨·하이브리드·미디어 허브·가사 미리 받기 등) 번역
 - **⚙️ 설정 타일 → 순정 5W 설정 바로 열기**: 차량·내비게이션·사운드·기기 연결·사용자 프로필·음성인식·디스플레이·버튼·일반 타일이 순정 설정의 같은 화면을 바로 엽니다(기본 켜짐, `화면구성 › 테마 설정 › 설정 타일 순정 설정으로 열기`에서 끄기 가능)
 - **➕ 사용자 바로가기 만들기·삭제**: 전체 메뉴 `바로가기 추가` 타일에서 그 차에 설치된 앱을 골라 타일 생성(이름 = 앱 이름, 최대 20개), 관리 화면·재배치 화면에서 삭제. 예전 `바로가기 설정` 창이 먹통처럼 보이던 문제 해결
 
@@ -142,28 +148,6 @@
 
 **test140 ~ test65 (2026-11-26 ~ 2026-12-05)**
 - 크리스마스 테마, 디지털 액자 홈 배경, CAN 차속, 미디어 허브, USB/멜론/지니 3단 목록, 업데이트 시 설정 자동 백업/복원, 순정 내비 위 ccNC 하단바(사전 예열·좌표 선택·경로 선택·어라운드뷰 자동 숨김), 시트·공조 팝업, Chrome 30 60fps 랙 최적화
-
-</details>
-
----
-
-## 🌍 Quick Guide (English / Español)
-
-<details>
-<summary><b>English — All Gen5W Models · Quick Install</b></summary>
-
-- **Compatibility**: Works on **all Hyundai · Kia · Genesis Gen5W (1920×720, Android 4.4 / API 19)** head units capable of running NEMESIS Manager (Gasoline, Diesel, Hybrid, EV — unsupported vehicle options hide automatically).
-- **Languages**: Built-in **Korean · English · Español** selector under `Screen Layout › Theme Settings › Language` (applies across Home, Apps, Settings, Quick Control, Climate Sheet, and Stock Navi Bottom Bar).
-- **USB Install**: Extract `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip` so `NEMESIS.data` and `packages` sit at the USB root → **NEMESIS Manager → Package Store → USB → `88_ccNC_Theme` → Install** → **My Packages → Launch**.
-
-</details>
-
-<details>
-<summary><b>Español — Todos los modelos Gen5W · Instalación rápida</b></summary>
-
-- **Compatibilidad**: Compatible con **todos los vehículos Hyundai · Kia · Genesis Gen5W (1920×720, Android 4.4 / API 19)** con NEMESIS Manager (Gasolina, Diésel, Híbrido y EV; las opciones no compatibles se ocultan automáticamente).
-- **Idiomas**: Selector integrado **한국어 · English · Español** en `Diseño de pantalla › Ajustes de tema › Idioma` (se aplica en todo el tema, la barra inferior de navegación y los paneles).
-- **Instalación por USB**: Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip` dejando `NEMESIS.data` y `packages` en la raíz del USB → **NEMESIS Manager → Package Store → USB → `88_ccNC_Theme` → Install** → **My Packages → Launch**.
 
 </details>
 
