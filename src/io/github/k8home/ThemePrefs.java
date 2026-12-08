@@ -19,8 +19,23 @@ final class ThemePrefs {
     private static final String CUSTOM_KEY_HOME = "custom-key-home";
     private static final String MEDIA_KEY_HUB = "media-key-hub";
     private static final String NAV_BAR_ALWAYS = "nav-bar-always";
+    private static final String LANGUAGE = "theme-language";
 
     private static final String LYRICS = "lyrics-enabled";
+
+    static String normalizeLanguage(String lang) {
+        if ("en".equalsIgnoreCase(lang)) return "en";
+        if ("es".equalsIgnoreCase(lang)) return "es";
+        return "ko";
+    }
+
+    static String language(Context context) {
+        return normalizeLanguage(of(context).getString(LANGUAGE, "ko"));
+    }
+
+    static void setLanguage(Context context, String lang) {
+        of(context).edit().putString(LANGUAGE, normalizeLanguage(lang)).apply();
+    }
 
     static boolean lyrics(Context context) {
         return of(context).getBoolean(LYRICS, true);

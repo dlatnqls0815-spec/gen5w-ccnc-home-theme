@@ -3004,6 +3004,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .cc-u-like:active { background: rgba(47,174,156,.35); }
 .cc-u-prog { left: 1503px; top: 179px; width: 327px; height: 3px; background: #3d3d3d; pointer-events: none; }
 .cc-u-prog span { position: absolute; left: 0; top: 0; height: 3px; background: #d0662e; }
+.cc-u-seek-hit { position: absolute; left: 1495px; top: 158px; width: 343px; height: 44px; z-index: 4; cursor: pointer; }
+.cc-u-knob { position: absolute; top: 15px; width: 14px; height: 14px; margin-left: -7px; border-radius: 7px; background: #f2f4f7; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.cc-k-seek-hit { position: absolute; left: 535px; top: 523px; width: 896px; height: 48px; z-index: 4; cursor: pointer; }
+.cc-k-knob { position: absolute; top: 15px; width: 18px; height: 18px; margin-left: -9px; border-radius: 9px; background: #f2f4f7; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
 .cc-u-empty { padding: 150px 40px 0; text-align: center; font-size: 26px; line-height: 1.55; color: #8e96a0; white-space: pre-line; }
 .ccnc-canvas .cc-u-empty-btn { display: inline-block; margin: 26px auto 0; padding: 0 30px; height: 54px; line-height: 52px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 10px; background: rgba(255, 255, 255, .08); color: #e8ecf0; font-size: 23px; cursor: pointer; }
 .cc-u-tag { position: absolute; right: 26px; top: 36px; font-size: 19px; color: #2fae9c; font-weight: 500; }
@@ -4831,7 +4835,14 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="citypop"][data-theme-tone="day"] .cc-pl-row .eq-bars i,
 .shell[data-season="citypop"][data-theme-tone="day"] .k8-progress:after { background: #1e8196 !important; }
 .shell[data-season="citypop"][data-theme-tone="day"] .cc-u-playall { border-color: rgba(30, 129, 150, 0.45); background: rgba(30, 129, 150, 0.12); }
+/* 1.0.0: 다국어(en/es) 긴 영문·스페인어 라벨 말줄임·여백 보강 (기본 ko 0px 무영향) */
+.shell[data-lang="en"] .app-tile span, .shell[data-lang="es"] .app-tile span,
+.shell[data-lang="en"] .tile-label, .shell[data-lang="es"] .tile-label { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.shell[data-lang="es"] .sl-tab, .shell[data-lang="en"] .sl-tab { font-size: 20px; }
+.shell[data-lang="es"] .cc-m-tab, .shell[data-lang="en"] .cc-m-tab { font-size: 26px; }
+.shell[data-lang="es"] .qc-tile-label, .shell[data-lang="en"] .qc-tile-label { font-size: 16px; }
 </style>
+<script src="i18n.js"></script>
 </head>
 <body>
 <div class="shell" id="shell" data-bg="blue" data-style="A" data-season="none">
@@ -5516,6 +5527,37 @@ button.detail-settings-row.switch-row .stock-row-note {
   var editingProfileName = false;
   var standbyClockOptions = false;
   var themePickerOpen = false;
+  var langPickerOpen = false;
+  var LANG_LIST = [
+    { id: 'ko', label: '한국어', desc: '한국어 기본 표시' },
+    { id: 'en', label: 'English', desc: 'English interface' },
+    { id: 'es', label: 'Español', desc: 'Interfaz en español' }
+  ];
+  function normalizeThemeLang(code) {
+    return code === 'en' ? 'en' : (code === 'es' ? 'es' : 'ko');
+  }
+  function setThemeLanguage(code, persist) {
+    var norm = normalizeThemeLang(code);
+    state.lang = norm;
+    if (window.K8I18N) window.K8I18N.setLang(norm);
+    lastClockKey = '';
+    lastCcncHtml = '';
+    lastSheetHtml = '';
+    lastMediaKey = '';
+    updateClock();
+    invalidateAppsCache();
+    renderBottomBar();
+    updateAllStatuses();
+    if (state.page === 'screenlayout') renderScreenLayoutStage();
+    if (isCcncPage(state.page)) renderCcncScreen();
+    if (sheetOpen) renderSheet();
+    if (window.K8I18N) window.K8I18N.applyDom(document.body);
+    fitDriverName();
+    if (persist) {
+      saveDisplay();
+      if (window.K8Host && window.K8Host.setLanguage) window.K8Host.setLanguage(norm);
+    }
+  }
   var qcDefaults = [
     'displayOff', 'splitScreen', 'brightness',
     'naviVoice', 'naviEffect',
@@ -6017,6 +6059,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function appsCacheSignature() {
     return [
       state.bgMode, state.graphicStyle, state.seasonTheme, resolvedThemeTone(), state.homeThirdTile,
+      state.lang || 'ko',
       hiddenTiles.join(','),
       state.appTiles.map(function (item) { return item.id; }).join(',')
     ].join('|');
@@ -6024,6 +6067,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function serializeDisplay() {
     return JSON.stringify({
       design: 2, bgMode: state.bgMode, graphicStyle: state.graphicStyle, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode,
+      lang: state.lang || 'ko',
       standbyMode: state.standbyMode, settingsGrid6x1: state.settingsGrid6x1, clock24: state.clock24,
       standbyClock:state.standbyClock, warmth:state.warmth,
       splitOpen: state.splitOpen, driverIndex: state.driverIndex,
@@ -6073,6 +6117,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (['A','B','C'].indexOf(data.graphicStyle) >= 0) state.graphicStyle = data.graphicStyle;
       if (SEASON_THEMES.indexOf(data.seasonTheme) >= 0) state.seasonTheme = data.seasonTheme;
       if (THEME_LIGHT_MODES.indexOf(data.themeLightMode) >= 0) state.themeLightMode = data.themeLightMode;
+      state.lang = normalizeThemeLang(data.lang);
+      if (window.K8I18N) window.K8I18N.setLang(state.lang);
       if (['frame','clock','none'].indexOf(data.standbyMode) >= 0) state.standbyMode = data.standbyMode;
       state.settingsGrid6x1 = data.settingsGrid6x1 === true;
       state.clock24 = typeof data.clock24 === 'boolean' ? data.clock24 : null;
@@ -9722,6 +9768,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       h += o.buttons || '';
       if (o.pct !== undefined) {
         h += '<span class="ccnc-pos cc-k-line"><span style="width:' + Math.round(o.pct * 8.8) + 'px"></span></span>';
+        if (o.usbSeek) h += '<span class="ccnc-pos cc-k-seek-hit" data-usb-main-seek="k"><span class="cc-k-knob"></span></span>';
         h += '<span class="ccnc-pos ccnc-txt cc-k-time" style="left:543px">' + escapeText(o.cur || '') + '</span>';
         h += '<span class="ccnc-pos ccnc-txt cc-k-time" style="left:1303px;text-align:right;color:#8a8a8a">' + escapeText(o.dur || '') + '</span>';
       }
@@ -9922,7 +9969,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       window.K8Host.toggleUsbRepeat();
     }
   }
-  var mediaDur = 0, sheetSeekDragging = false, sheetSeekLockUntil = 0, sheetSeekTarget = -1;
+  var mediaDur = 0, sheetSeekDragging = false, mainSeekDragging = false, sheetSeekLockUntil = 0, sheetSeekTarget = -1;
   // ⑤ USB 시크바: 누르거나 끌어 위치를 보고, 손을 뗄 때 한 번만 순정에 보낸다(tx=97) + 시트 아래로 끌어 닫기.
   (function bindSheetSeek() {
     var sheetEl = document.getElementById('cc-sheet');
@@ -10052,6 +10099,101 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       if (!sheetOpen || !hit(ev.target) || Date.now() - lastTouchAt < 700) return;
       var ms = msAt(ev.clientX); preview(ms); commit(ms);
+    }, true);
+  })();
+  // 0.5.0-test166: USB 1번째 화면(메인 3단 .cc-u-prog + 2단 .cc-k-line) 시크바 터치·드래그 구간 이동.
+  function syncMainSeekKnob(canvas) {
+    if (!canvas) return;
+    var tr = state.tracks[state.trackIndex] || {};
+    var pct = tr.pct > 0 ? Math.min(100, tr.pct) : 0;
+    var uKnob = canvas.querySelector('.cc-u-knob');
+    if (uKnob) {
+      var ul = (8 + Math.round(pct * 3.27)) + 'px';
+      if (uKnob.style.left !== ul) uKnob.style.left = ul;
+    }
+    var kKnob = canvas.querySelector('.cc-k-knob');
+    if (kKnob) {
+      var kl = (8 + Math.round(pct * 8.8)) + 'px';
+      if (kKnob.style.left !== kl) kKnob.style.left = kl;
+    }
+  }
+  (function bindMainUsbSeek() {
+    var canvas = document.getElementById('ccnc-canvas');
+    if (!canvas) return;
+    var dragging = false, activeMode = '', lastTouchAt = 0;
+    function hitMain(t) {
+      if (t && t.getAttribute && t.getAttribute('data-usb-main-seek')) return t;
+      if (t && t.parentNode && t.parentNode.getAttribute && t.parentNode.getAttribute('data-usb-main-seek')) return t.parentNode;
+      return null;
+    }
+    function mainDurMs() {
+      if (mediaDur > 0) return mediaDur;
+      var tr = state.tracks[state.trackIndex] || {};
+      return parseClockMs(tr.dur);
+    }
+    function msAtMain(clientX, mode) {
+      var durMs = mainDurMs();
+      if (!(durMs > 0)) return -1;
+      var sc = (shell.clientWidth || 1920) / 1920;
+      var shellLeft = shell.getBoundingClientRect().left;
+      var x0 = mode === 'u' ? 1503 : 543;
+      var w = mode === 'u' ? 327 : 880;
+      var x = (clientX - shellLeft) / sc - x0;
+      return Math.round(Math.max(0, Math.min(1, x / w)) * durMs);
+    }
+    function previewMain(ms) {
+      var tr = state.tracks[state.trackIndex];
+      var durMs = mainDurMs();
+      if (!tr || !(durMs > 0) || ms < 0) return;
+      tr.pct = 100 * ms / durMs;
+      tr.cur = formatMsShort(ms) === '—' ? '0:00' : formatMsShort(ms);
+      mediaPos = ms; mediaPosAt = Date.now();
+      if (!updateCcncProgressOnly(tr)) renderCcncScreen();
+      if (sheetOpen) updateSheetProgressOnly(tr);
+    }
+    function commitMain(ms) {
+      if (ms < 0 || state.mediaSource !== 'usb') return;
+      sheetSeekTarget = ms;
+      sheetSeekLockUntil = Date.now() + 750;
+      mediaPos = ms; mediaPosAt = Date.now();
+      if (inVehicle && window.K8Host && window.K8Host.seekUsb) window.K8Host.seekUsb(ms);
+    }
+    canvas.addEventListener('touchstart', function (ev) {
+      dragging = false; mainSeekDragging = false; activeMode = '';
+      if (state.page !== 'music' || state.mediaSource !== 'usb' || !ev.touches || ev.touches.length !== 1) return;
+      var el = hitMain(ev.target);
+      if (!el) return;
+      activeMode = el.getAttribute('data-usb-main-seek') || '';
+      if (!activeMode) return;
+      ev.stopPropagation();
+      dragging = true; mainSeekDragging = true; lastTouchAt = Date.now();
+      previewMain(msAtMain(ev.touches[0].clientX, activeMode));
+    }, false);
+    canvas.addEventListener('touchmove', function (ev) {
+      if (!dragging) return;
+      if (!ev.touches || !ev.touches.length) return;
+      ev.preventDefault(); ev.stopPropagation();
+      previewMain(msAtMain(ev.touches[0].clientX, activeMode));
+    }, false);
+    canvas.addEventListener('touchend', function (ev) {
+      if (!dragging) return;
+      ev.stopPropagation();
+      var mode = activeMode;
+      dragging = false; mainSeekDragging = false; activeMode = ''; lastTouchAt = Date.now();
+      var t = ev.changedTouches && ev.changedTouches[0];
+      if (t) { var ms = msAtMain(t.clientX, mode); previewMain(ms); commitMain(ms); }
+    }, false);
+    canvas.addEventListener('touchcancel', function () {
+      dragging = false; mainSeekDragging = false; activeMode = '';
+    }, false);
+    canvas.addEventListener('click', function (ev) {
+      if (state.page !== 'music' || state.mediaSource !== 'usb' || Date.now() - lastTouchAt < 700) return;
+      var el = hitMain(ev.target);
+      if (!el) return;
+      var mode = el.getAttribute('data-usb-main-seek') || '';
+      if (!mode) return;
+      ev.stopPropagation();
+      var ms = msAtMain(ev.clientX, mode); previewMain(ms); commitMain(ms);
     }, true);
   })();
   function parseClockMs(text) {
@@ -10846,6 +10988,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     return '<span class="ccnc-pos cc-u-cur-title">' + (loading ? skelLineHtml('260px') : escapeText(known ? tr.title : '타이틀 정보 없음')) + '</span>' +
       '<span class="ccnc-pos cc-u-cur-sub">' + (loading ? skelLineHtml('180px') : escapeText(tr.artist || '아티스트 정보 없음')) + '</span>' +
       '<span class="ccnc-pos cc-u-prog"><span style="width:' + Math.round(pct * 3.27) + 'px"></span></span>' +
+      // 시크 칸 html 은 늘 같게 둔다(손잡이 자리는 syncMainSeekKnob 이 style 로만): Chrome 30 드래그 끊김 방지.
+      (state.mediaSource === 'usb' ? '<span class="ccnc-pos cc-u-seek-hit" data-usb-main-seek="u"><span class="cc-u-knob"></span></span>' : '') +
       '<button type="button" class="ccnc-pos cc-k-art" data-cc="mdetail" aria-label="재생 화면">' + musicArt() + '</button>' +
       (usbLikeState() >= 0 ? '<button type="button" class="ccnc-pos cc-u-like' + (usbLikeState() === 1 ? ' on' : '') +
         '" data-cc="usb-like" aria-pressed="' + (usbLikeState() === 1) + '" aria-label="좋아요">' +
@@ -11058,6 +11202,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       buttons: ccMainButtons([['prev', CC_ICONS.prev, '이전'],
         ['toggle', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생'], ['next', CC_ICONS.next, '다음']]),
       pct: tr.pct > 0 ? tr.pct : 0, cur: tr.cur && tr.cur !== '—' ? tr.cur : '', dur: tr.dur && tr.dur !== '—' ? tr.dur : '',
+      usbSeek: state.mediaSource === 'usb',
       center: showLyrics ? '<div class="ccnc-pos cc-m-list cc-lyr' + (lyricsLines.length ? '' : ' plain') + '">' + lyricsPanel() + '</div>' : '',
       art: musicArt(), artAttr: ' data-cc="mdetail" aria-label="재생 화면"'
     });
@@ -11074,6 +11219,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (uBar) {
         var uw = Math.round(pct * 3.27) + 'px';
         if (uBar.style.width !== uw) uBar.style.width = uw;
+        syncMainSeekKnob(canvas);
         return true;
       }
       var kBar = canvas.querySelector('.cc-k-line > span');
@@ -11085,6 +11231,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         var durT = tr.dur && tr.dur !== '—' ? tr.dur : '';
         if (times[0] && times[0].textContent !== curT) times[0].textContent = curT;
         if (times[1] && times[1].textContent !== durT) times[1].textContent = durT;
+        syncMainSeekKnob(canvas);
         return true;
       }
       if (canvas.querySelector('.cc-lyr')) return true;
@@ -11136,6 +11283,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     else if (state.page === 'mediahub') html = renderCcncMediaHub();
     // 보이는 것이 같으면 다시 그리지 않는다(1초마다 오는 재생 위치 방송이 막대 움직임·목록 스크롤을 끊지 않게).
     if (canvas.getAttribute('data-page') === state.page && canvas.getAttribute('data-html') === String(html.length) && lastCcncHtml === html) {
+      if (state.page === 'music') syncMainSeekKnob(canvas);
       fitCcncCanvas();
       return;
     }
@@ -11148,6 +11296,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       bindCcncButtons(canvas);
       bindCcncPlaylist(canvas);
       bindCcncUsb(canvas);
+      syncMainSeekKnob(canvas);
       syncPlaylistScroll(plOld, plScroll);
       syncUsbListScroll(uOld, uScroll);
       return;
@@ -11171,6 +11320,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (state.page === 'music') {
       bindCcncPlaylist(canvas);
       bindCcncUsb(canvas);
+      syncMainSeekKnob(canvas);
       syncPlaylistScroll(null, plScroll);
       syncUsbListScroll(null, uScroll);
     }
@@ -12796,7 +12946,31 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
         themeListHtml += '</div>';
       }
+      var langListHtml = '';
+      if (langPickerOpen) {
+        langListHtml = '<div class="sl-theme-list" role="radiogroup" aria-label="언어">';
+        for (var li = 0; li < LANG_LIST.length; li++) {
+          var lItem = LANG_LIST[li];
+          langListHtml +=
+            '<button type="button" class="sl-radio-row sl-theme-row" role="radio" data-lang-pick="' + lItem.id +
+            '" aria-checked="' + ((state.lang || 'ko') === lItem.id) + '">' +
+              '<span class="sl-radio-left">' +
+                '<span class="radio-circle"></span>' +
+                '<span class="sl-theme-row-text">' +
+                  '<span class="sl-theme-row-name">' + lItem.label + '</span>' +
+                  '<small class="sl-theme-row-desc">' + lItem.desc + '</small>' +
+                '</span>' +
+              '</span>' +
+            '</button>';
+        }
+        langListHtml += '</div>';
+      }
+      var curLangLabel = window.K8I18N ? window.K8I18N.langLabel(state.lang || 'ko') : '한국어';
       panel.innerHTML = '<p class="sl-desc">ccNC 테마의 화면과 동작을 설정합니다.</p>' +
+        '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-lang" data-no-switch="1" aria-expanded="' +
+        langPickerOpen + '">' +
+        '<span>언어 / Language / Idioma</span><output id="theme-lang-out">' + curLangLabel + '</output></button>' +
+        langListHtml +
         '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-christmas" data-no-switch="1" aria-expanded="' +
         themePickerOpen + '">' +
         '<span>디스플레이 테마</span><output>' + (SEASON_LABELS[state.seasonTheme] || '꺼짐') + '</output></button>' +
@@ -12842,7 +13016,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         while (b && b !== panel && b.tagName !== 'BUTTON') b = b.parentNode;
         if (!b || b === panel) return;
         if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
-        else if (b.getAttribute('data-season-pick')) {
+        else if (b.getAttribute('data-lang-pick')) {
+          setThemeLanguage(b.getAttribute('data-lang-pick'), true);
+        } else if (b.getAttribute('data-local') === 'toggle-lang') {
+          langPickerOpen = !langPickerOpen;
+          renderScreenLayoutStage();
+        } else if (b.getAttribute('data-season-pick')) {
           setSeasonTheme(b.getAttribute('data-season-pick'));
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
         } else if (b.getAttribute('data-local') === 'toggle-christmas') {
@@ -13873,7 +14052,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'mediahub') refreshMediaHubStatus();
       renderCcncScreen();
     }
-    if (state.page !== 'screenlayout') themePickerOpen = false;
+    if (state.page !== 'screenlayout') { themePickerOpen = false; langPickerOpen = false; }
 
     if (isDetailPage(state.page)) {
       renderSplitWidget();
@@ -14747,6 +14926,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     stockWriteChanged: function (on) {
       updateStockWriteUi(on === true);
     },
+    languageChanged: function (lang) {
+      setThemeLanguage(lang, false);
+    },
     systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite) {
       flags = { autoStart:autoStart === true, navBar:navBar === true, corners:corners === true, naviSkin:naviSkin === true,
         stockWrite:stockWrite === true, soundWrite:soundWrite === true, quickWrite:quickWrite !== false,
@@ -15057,8 +15239,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         return Math.floor(seconds / 60) + ':' + ('0' + seconds % 60).slice(-2);
       };
       var nowPosMs = Date.now();
-      var seekLocked = incomingSource === 'usb' && (sheetSeekDragging || (nowPosMs < sheetSeekLockUntil && position >= 0 && Math.abs(position - sheetSeekTarget) > 3500));
-      if (incomingSource === 'usb' && !sheetSeekDragging && nowPosMs < sheetSeekLockUntil && position >= 0 && Math.abs(position - sheetSeekTarget) <= 3500) {
+      var seekDragging = sheetSeekDragging || mainSeekDragging;
+      var seekLocked = incomingSource === 'usb' && (seekDragging || (nowPosMs < sheetSeekLockUntil && position >= 0 && Math.abs(position - sheetSeekTarget) > 3500));
+      if (incomingSource === 'usb' && !seekDragging && nowPosMs < sheetSeekLockUntil && position >= 0 && Math.abs(position - sheetSeekTarget) <= 3500) {
         sheetSeekLockUntil = 0; sheetSeekTarget = -1;
       }
       var effPos = seekLocked ? mediaPos : position;
@@ -16363,7 +16546,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   Array.prototype.forEach.call(document.querySelectorAll('[data-sl-tab]'), function (t) {
     t.addEventListener('click', function () {
       state.slTab = t.getAttribute('data-sl-tab');
-      if (state.slTab !== 'theme') themePickerOpen = false;
+      if (state.slTab !== 'theme') { themePickerOpen = false; langPickerOpen = false; }
       renderScreenLayoutStage();
     });
   });
@@ -17351,7 +17534,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     var is24Hour = clockUses24Hours();
     var detail = document.getElementById('theme-date-time');
     var warmthKey = state.warmth.enabled ? (state.warmth.start + '-' + state.warmth.end + '-' + state.warmth.level) : '0';
-    var clockKey = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate() + '|' + h24 + ':' + minNum + '|' + (is24Hour ? '24' : '12') + '|' + warmthKey + '|' + (detail ? '1' : '0');
+    var langKey = state.lang || 'ko';
+    var clockKey = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate() + '|' + h24 + ':' + minNum + '|' + (is24Hour ? '24' : '12') + '|' + warmthKey + '|' + (detail ? '1' : '0') + '|' + langKey;
     if (clockKey === lastClockKey) return;
     lastClockKey = clockKey;
     var dn = document.getElementById('driver-name');   // 이름 칸이 글자보다 좁게 남았으면 다시 맞춘다
@@ -17363,8 +17547,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     var html = time + (is24Hour ? '' : '<small>' + ampm + '</small>');
     document.getElementById('clock').innerHTML = html;
     document.getElementById('standby-clock').innerHTML = html;
-    document.getElementById('standby-date').textContent = formatLocalDate(now);
-    var topDate = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + '일월화수목금토'.charAt(now.getDay()) + ')';
+    var fmtLocal = window.K8I18N && langKey !== 'ko' ? window.K8I18N.fmtDate(now) : formatLocalDate(now);
+    document.getElementById('standby-date').textContent = fmtLocal;
+    var topDate = window.K8I18N && langKey !== 'ko'
+      ? window.K8I18N.fmtDate(now)
+      : ((now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + '일월화수목금토'.charAt(now.getDay()) + ')');
     var topDateEl = document.getElementById('top-date');
     if (topDateEl.textContent !== topDate) topDateEl.textContent = topDate;
     document.getElementById('standby-hour').setAttribute('transform', 'rotate(' + (h12 * 30 + minNum / 2) + ' 50 50)');
@@ -17376,7 +17563,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var filter = document.getElementById('theme-warmth');
     filter.hidden = !state.warmth.enabled || !during;
     filter.style.background = 'rgba(221,111,36,' + (0.035 * state.warmth.level) + ')';
-    if (detail) detail.textContent = formatLocalDate(now) + ' · ' + time + (is24Hour ? '' : ' ' + ampm);
+    if (detail) detail.textContent = fmtLocal + ' · ' + time + (is24Hour ? '' : ' ' + ampm);
   }
 
   window.addEventListener('resize', function () {

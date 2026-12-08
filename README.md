@@ -1,159 +1,176 @@
-# Gen5W ccNC 홈 테마 (gen5w-ccnc-home-theme)
+<div align="center">
 
-현대·기아·제네시스 Gen5W(1920×720, Android 4.4 / API 19)에서 사용할 수 있도록 ccNC 공식 매뉴얼의 화면을 구현하는 프로젝트입니다.
+# 🚘 Gen5W ccNC Home Theme (`88_ccNC_Theme`)
 
-## ⬇️ 내려받기 (0.5.0-test165, 2026-12-07)
+**현대 · 기아 · 제네시스 Gen5W(1920×720) 전차종을 위한 차세대 ccNC 홈 테마**  
+*Next-gen ccNC Home Theme for Hyundai · Kia · Genesis Gen5W (1920×720) — All Models Supported*
+
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.0-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-%EC%A0%84%EC%B0%A8%EC%A2%85%20%ED%98%B8%ED%99%98%20%2F%20All%20Models-1f6feb?style=for-the-badge)](#-지원-차종--전차종-호환-compatible-vehicles)
+[![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-다국어-지원-한국어--english--español)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-%EB%B0%94%EB%A1%9C%20%EC%B2%B4%ED%97%98%ED%95%98%EA%B8%B0-d0662e?style=for-the-badge)](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
+
+<br/>
+
+![ccNC 기본 다크 홈](demo/home_dark.png)
+
+</div>
+
+---
+
+## 🚘 지원 차종 — 전차종 호환 (Compatible Vehicles)
+
+> **현대 · 기아 · 제네시스 표준형 5W세대(Gen5W, 1920×720 와이드 내비게이션, Android 4.4 / API 19) 전차종에서 사용할 수 있습니다.**
+
+- **전차종 지원**: K8 · 그랜저 · 쏘렌토 · 카니발 · 스포티지 · 투싼 · 아반떼(N 포함) · 쏘나타 · 싼타페 · 아이오닉 5 · EV6 · G80 · GV70 · GV80 등 **NEMESIS 매니저를 설치할 수 있는 Gen5W 1920×720 차량이라면 차종 무관**하게 동작합니다.
+- **파워트레인 무관**: 가솔린 · 디젤 · 하이브리드(HEV) · 전기차(EV) 모두 지원합니다.
+- **차량 옵션 자동 적응**: 통풍/열선 시트, 핸들 열선, 공조, 하이브리드 에너지 흐름 등 **차량에 없는 옵션 버튼은 자동으로 숨겨지고**, 차량 순정 API로 확인되는 기능만 깔끔하게 연동됩니다.
+
+---
+
+## ⬇️ 내려받기 & 빠른 설치 (`v1.0.0`, 2026-12-08)
 
 | 파일 | 용도 |
 |---|---|
-| [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 배포용으로 연결되는 주소. **이 주소를 공유하세요.** 🧪 테스터용(Pre-release)은 받지 마세요 |
-| [**Gen5W-ccNC-Home-NEMESIS-0.5.0-test165-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test165-USB.zip?raw=1) | NEMESIS 설치 묶음(테마 앱 + 곡 넘기기·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미). USB 로 설치. 테마 앱만 필요하면 안의 `packages/…zip` 속 `app/k8-home.apk` |
-| [**k8home-0.5.0-test165.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v0.5.0-test165/k8home-0.5.0-test165.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치) |
+| [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 정식 배포본으로 연결되는 주소 (**공유 시 이 주소를 사용하세요**) |
+| [**Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip?raw=1) | NEMESIS USB 설치 묶음 (테마 앱 + 곡 넘김·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미 포함) |
+| [**k8home-1.0.0.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.0/k8home-1.0.0.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치할 때) |
+| [**🌐 라이브 웹 데모 (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | PC·스마트폰 브라우저에서 설치 없이 바로 화면·테마·다국어 체험 |
 
-**설치(USB)**: zip 을 풀어 안의 `NEMESIS.data` 와 `packages` 폴더를 USB 최상위에 둔다(기존 `NEMESIS.data` 가 있으면 백업) → 정차 상태에서 NEMESIS 매니저 **Package Store → USB → 88_ccNC_Theme** 설치 → **My Packages → 88_ccNC_Theme → Launch**. 자세한 것은 [네메시스 설치 안내](docs/NEMESIS_INSTALL.md).
+### USB 설치 방법 (3단계)
+1. `Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip`을 풀어 안의 `NEMESIS.data`와 `packages` 폴더를 USB 최상위에 복사합니다 *(기존 `NEMESIS.data`가 있으면 먼저 백업)*.
+2. 정차 상태에서 차량 **NEMESIS 매니저 → Package Store → USB → `88_ccNC_Theme` 설치**.
+3. **My Packages → `88_ccNC_Theme` → Launch** *(자세한 안내: [네메시스 설치 가이드](docs/NEMESIS_INSTALL.md))*.
+
+> **업데이트해도 설정 유지**: 홈 배치·선택한 테마·주/야간·언어·옵션 스위치 등은 앱 외부에 자동 백업되어 NEMESIS 업데이트 후에도 그대로 복원됩니다.
+
+---
+
+## 🎨 작업한 테마 갤러리 (Theme Gallery)
+
+`화면구성 › 테마 설정`에서 **기본 ccNC 다크/주간 · 5W 파란 배경 · 디지털 액자**는 물론, 자체 제작 일러스트가 적용된 **4종의 전용 테마(각 주간·야간 지원)**를 자유롭게 바꿀 수 있습니다.
+
+### 1. 기본 ccNC 다크 & 5W 순정 파란 배경
+| ccNC 기본 다크 | 5W 순정 파란 배경 |
+| :---: | :---: |
+| ![ccNC 다크](demo/home_dark.png) | ![5W 파란 배경](demo/home_blue.png) |
+
+### 2. 크리스마스 테마 (겨울 밤 네이비 · 샴페인 골드 / 화이트 크리스마스 주간)
+| 야간 (Night) | 주간 (Day) |
+| :---: | :---: |
+| ![크리스마스 야간](demo/theme_christmas_night.png) | ![크리스마스 주간](demo/theme_christmas_day.png) |
+
+### 3. 카피바라 2D 테마 (코코아 나이트 · 버터 크림 골드)
+| 야간 (Night) | 주간 (Day) |
+| :---: | :---: |
+| ![카피바라 야간](demo/theme_capybara_night.png) | ![카피바라 주간](demo/theme_capybara_day.png) |
+
+### 4. 치즈냥이 2D 테마 (달빛 미드나잇 퍼플 · 문라이트 골드)
+| 야간 (Night) | 주간 (Day) |
+| :---: | :---: |
+| ![치즈냥이 야간](demo/theme_cheesecat_night.png) | ![치즈냥이 주간](demo/theme_cheesecat_day.png) |
+
+### 5. 시티팝 드라이브 테마 (미드나잇 바이올렛 · 로즈 마젠타 & 시안)
+| 야간 (Night) | 주간 (Day) |
+| :---: | :---: |
+| ![시티팝 야간](demo/theme_citypop_night.png) | ![시티팝 주간](demo/theme_citypop_day.png) |
+
+---
+
+## 🌐 다국어 지원 (한국어 · English · Español)
+
+`화면구성 › 테마 설정 › 언어 / Language / Idioma`에서 **한국어 · English · Español**을 즉시 전환할 수 있으며, 메인 화면뿐 아니라 순정 내비 위 하단바·재생 시트·분할창·공조 시트까지 한 번에 바뀝니다.
+
+![테마 설정 언어 선택](demo/theme_settings_i18n.png)
+
+| English | Español |
+| :---: | :---: |
+| ![English Home](demo/home_en.png) | ![Español Home](demo/home_es.png) |
+
+---
+
+## ✨ 주요 기능 & 핵심 화면
+
+| USB 3단 목록 & 1·2화면 곡 구간 이동(시크바) | 미디어 허브 (최근 사용 음원 · 스와이프 전환) |
+| :---: | :---: |
+| ![USB 3단 목록](demo/media_usb.png) | ![미디어 허브](demo/media_hub.png) |
+
+| 퀵 컨트롤 (Wi-Fi · 밝기 · 내비 음량 · 음성 메모) | 설정 홈 (6×2 카드 · `5W 설정` 포함) |
+| :---: | :---: |
+| ![퀵 컨트롤](demo/quick_control.png) | ![설정 홈](demo/settings.png) |
+
+- **ccNC 디자인 통일 화면**: 홈(실시간 순정 지도 + CAN 차속 + 3줄 미디어 + 전화) · 전체 앱(드래그 재배치 · 타일 숨기기) · 미디어 허브 · 전화(최근 통화/연락처/키패드/메시지/프라이버시 모드) · 설정(6×2 + `5W 설정` 바로가기) · 대기 화면(시계/디지털 액자/트리 일러스트)
+- **순정 내비 위 ccNC 하단바 & 분할화면**: 내비 진입 즉시 부착(사전 예열), 지도 터치 4버튼(`목적지 설정·경유지·위치 저장·주변 검색`), 경로 선택 3버튼(`안내 시작·경유지·옵션`), 어라운드뷰(SVM)/후진 시 자동 숨김, 우측 세로 손잡이로 분할화면 제어
+- **미디어 · 실시간 싱크 가사**: USB 음악(폴더/앨범/아티스트/좋아요, **1·2번째 화면 모두 시크바 구간 이동**), 멜론·지니(재생목록 고속 점프, 곡 전환 시 화면 정보 안정 동기화), 블루투스·FM/AM 라디오·자연의 소리·Android Auto·CarPlay 연동, Wi-Fi 가사 미리 받기(오프라인 지원)
+- **퀵 컨트롤 & 시트·공조 팝업**: 상단에서 내려 여는 퀵 컨트롤(Wi-Fi 토글/설정·화면 끄기·분할·밝기·내비 안내 음성/효과음·음성 메모·후석 취침) + 하단에서 올려 여는 공조/시트 팝업(온도·바람·AUTO·A/C·SYNC·FRONT/REAR 열선·통풍/열선 시트·핸들 열선)
+- **상단 상태바 & 기본값 바로 사용**: Wi-Fi 신호 세기(3단 호) + 블루투스 + 단일 무선충전 아이콘, 설치 즉시 시동 후 자동 실행 · 내비 하단바 · 즐겨찾기(☆) 홈 전환 · MEDIA 버튼 허브 연동 활성화
+
+---
+
+## 📝 변경 이력 (Changelog)
+
+### **`v1.0.0` (2026-12-08) — 정식 메인 릴리스**
+- **🌐 다국어 지원 (`한국어 · English · Español`)**: `화면구성 › 테마 설정 › 언어 / Language / Idioma` 선택기 추가, 메인 테마 + 오버레이 6종(내비 하단바·재생 시트·분할창·공조 시트·경로 패널·코너 버튼) 일괄 번역 및 업데이트 자동 백업/복원 지원
+- **🎵 멜론·지니 곡 전환 후 화면 정보 미갱신 수정**: 순정 `HKMC_MusicStreaming`의 곡 전환 중 `invisible=true`("Time Dim") 방송으로 상태가 초기화되던 버그 수정 + LTE 버퍼링(1.5~5초) 대응 다단계 위젯 재요청 및 곡 롤오버 자동 감지 추가(홈·하단바 시트 모두 반영)
+- **⏩ USB 곡 구간 이동(시크바) 1·2번째 화면 모두 지원**: 기존 2번째 화면(하단바 시트)에 더해 1번째 화면(메인 3단 우측 진행바 및 2단 진행바)에서도 터치·드래그로 정확한 초 단위 구간 이동 지원
+- **🎨 GitHub 메인 전면 개편**: 전차종 호환 안내 및 `1.0.0` 기준 전체 테마(기본·5W 블루·크리스마스·카피바라·치즈냥이·시티팝 야/주)·기능·다국어 갤러리 최신화
+
+<details>
+<summary><b>이전 테스트 버전 변경 이력 펼치기 (test65 ~ test165)</b></summary>
+
+<br/>
 
 **test165 (2026-12-07, test164~165 포함)**
-- **상단바 Wi-Fi 아이콘 추가 & 무선충전 아이콘 1개 정리 (test165)**: Wi-Fi 연결 시 블루투스 바로 옆에 신호 세기(3단 호) 아이콘 표시(충전 아이콘과 분리), 무선충전 중 배터리·무선충전 아이콘이 2개 나란히 뜨던 문제 해결(무선충전 아이콘 1개만 표시)
-- **멜론 12곡 초과 곡 이동·USB 진단 로그·순정지도→홈 하단바 싱크 수정 (test164~165)**: 멜론 재생목록 12곡 초과 구간 이동 시 완전 직렬 ACK(`maxInFlight=1`)로 키 겹침/원복 차단 및 폴백 상한 100곡 확장, 진단 로그 USB 저장 3단 폴백(`UsbCopier` 캐시 분리 + 앱 `logpull` 직접 쓰기 + 내부 백업), 순정지도→홈 복귀 시 하단바 조기 소멸을 홈 페이드인과 크로스페이드 싱크
-- **실차 보고 버그 일괄 수정 & 앨범명 UI 개선 (test164)**: 분할위젯 경로 스와이프 검은 화면, DMB 실행 후 음악 복귀 시 오디오/다음곡 충돌, 경로상세안내 버튼 전 화면 노출, 분할창 미디어 긴 제목 마키 미동작, USB 재생화면 곡번호 고정, 대기화면 날짜 미갱신(`00:00~08:59`) 수정 + 홈 미디어 3줄(제목/가수/앨범)·분할창 `가수 · 앨범제목` 표시
+- **상단바 Wi-Fi 아이콘 추가 & 무선충전 아이콘 1개 정리**: Wi-Fi 연결 시 블루투스 바로 옆에 신호 세기(3단 호) 아이콘 표시, 무선충전 중 배터리·무선충전 아이콘 중복 표시 해결
+- **멜론 12곡 초과 곡 이동 · USB 진단 로그 3단 폴백 · 순정지도→홈 하단바 싱크**: 멜론 완전 직렬 ACK(`maxInFlight=1`) 및 폴백 100곡 확장, 진단 로그 USB 저장 3단 폴백(`UsbCopier` 캐시 분리 + `logpull`), 순정지도→홈 크로스페이드 싱크
+- **실차 보고 버그 7건 수정 & 앨범명 UI 개선 (test164)**: 분할위젯 경로 스와이프 검은 화면, DMB 복귀 오디오 충돌, 경로상세안내 버튼, 분할창 마키, USB 곡번호, 대기화면 날짜 수정 + 홈 3줄/분할창 `가수 · 앨범` 표시
 
 **test163 (2026-12-07, test158~163 포함)**
-- **퀵 컨트롤 Wi-Fi 버튼 추가 (test163)**: 3열 남은 여백에 `Wi-Fi` 타일 배치(3열 4/4/4 대칭) — 한 번 누르면 Wi-Fi 켜기/끄기 전환, 길게(500ms) 누르면 순정 5W Wi-Fi 설정(`WifiClientSettings`) 진입
-- **공조 시트 FRONT 전환 표시 수정 & REAR 열선 추가 (test158·163)**: 앞유리(FRONT) 성에 제거 모드 판정(`DatcModeDisp` 5~14) 확장·실시간 리스너 동적 거래 조회·상태 추적 및 풍향 아이콘 동기화, 뒷유리(REAR) 열선 버튼 추가
-- **좌우·위아래 슬라이드 즉시 반응 및 부드러움 개선 + USB 음악 구간 이동 수정 (test162)**: 홈·앱·미디어 허브·퀵 컨트롤·공조/재생 시트·분할 화면 제스처 반응 속도 및 애니메이션 최적화, USB 음악 시크(`TX_SEEK_TO = 97`) 정상 동작 수정
-- **가사 미리 받기 & 멜론·지니·전체 랙 최적화 (test159~161)**: 들은 곡 가사 자동 캐시(업데이트 유지)·AA/CarPlay 팝업 가사, 멜론·지니 썸네일/시드 표지·곡 점프 보강, 전 화면 버그·랙 일괄 최적화
+- 퀵 컨트롤 `Wi-Fi` 타일 추가(탭 토글 / 길게 눌러 순정 Wi-Fi 설정), 공조 시트 FRONT 표시 수정 & REAR 열선 추가
+- 전 화면 슬라이드 제스처·애니메이션 최적화, USB 음악 시크(`TX_SEEK_TO = 97`) 수정, 가사 미리 받기(오프라인 캐시) 추가
 
 **test157 (2026-12-06, test154~157 포함)**
-- **홈 지도 카드 집·회사 아이콘 수정**: 목적지 등록 후 우측 하단 `+` 자리가 비어 찌그러지던 문제 해결 — 등록/미등록 SVG 레이어 분리 및 회사 건물 3단 투명 창문(`fill-rule="evenodd"`) 적용(기본 + 4종 테마 주·야간·누름 상태 전체 반영)
-- **앱 타일 재배치 UI 개선 & 아이콘 정렬**: 드래그 이동 유지·중복 좌우 버튼 제거, 하단 `숨기기`/`보이기`·우하단 `✓ 저장` 알약 버튼(전 테마 주/야간 스타일), 앱 타일 아이콘 25종 중심 정렬
-- **미디어 앨범아트 & 성능 최적화**: 부팅 시 음악 앨범아트 자동 재시도, 미디어 화면·허브·목록 렌더링 성능 최적화
-- **홈 지도 화이트 테마 자동 인식 & 상단 날짜 보정**: 원본 지도 프레임 휘도 실측으로 화이트 지도 자동 인식, 상단 중앙 날짜 크기·굵기·세로 정렬 보정
+- 홈 지도 카드 집·회사 아이콘 개선, 앱 타일 재배치 UI 개선 및 아이콘 25종 정렬, 화이트 지도 자동 인식, 상단 중앙 날짜 보정
 
-**test153 (2026-12-06, test141~153 포함 · Gen5W 실차 설치 확인)**
-- **테마 4종 + 주간/야간**: 크리스마스·카피바라 2D·치즈냥이 2D·시티팝 드라이브, 각 테마 주간 그림·글자색. 테마 설정 › 주/야간 자동(차 조명)·항상 주간·항상 야간
-  - 밤에 켤 때 로딩 중 주간 테마가 잠깐 보이던 문제 수정, 테마 주간 + 차 야간이면 홈 지도도 밝게
-- **USB 음악**: 파일(폴더)에서 곡을 고르면 엉뚱한 곡이 나오던 문제 수정, 그 뒤 재생목록 탭에 폴더가 섞여 나오던 것 → 곡만, 곡 고른 뒤 순정 팝업이 잠깐 남던 것 수정
-- **퀵 컨트롤**: 밝기 막대(1~100), 내비 안내 음성·효과음 순정 5W 음량과 연결, 음성 메모 바로 녹음, 닫기 애니메이션
-- **미디어 허브**: 가운데 큰 타일, 홈 미디어 카드 미디어 버튼 → 테마 미디어 허브
-- **진단 로그 USB 저장** 동작(테마 설정 › 진단 로그 USB 저장)
-- CarPlay 카드 열기 값 수정, 공조 다른 5W 차종(아반떼 N 등) 연동 시도, 상단 블루투스 아이콘 주간 색
+**test153 (2026-12-06, test141~153 포함)**
+- 전용 테마 4종(크리스마스·카피바라 2D·치즈냥이 2D·시티팝 드라이브) + 주/야간 모드, USB 폴더 재생 개선, 퀵 컨트롤 5W 연동, 진단 로그 USB 저장
 
-**test140 (2026-12-05, test118~140 포함 · Gen5W 실차는 test137 까지 설치 확인, test138~140 은 화면 그림·색만 바뀜)**
-- **크리스마스 테마**: 홈·전체 메뉴 사진형 타일, 대기 화면 크리스마스 트리 그림, 미디어 허브 타일·재생 중 카드 그림, 테마 배경일 때 하단바 세 칸 같은 색
-- **홈**: 배경을 디지털 액자 대기 화면 사진으로(순정 디지털 액자 사진 자동), 위 가운데 날짜, 지도 카드에 현재 속도(CAN 차속, 계기판과 같은 값)
-- **미디어**: 미디어 허브(최근 쓴 순서, 손가락 따라 넘기기), USB·멜론·지니 3단 화면(폴더·앨범·아티스트·좋아요), USB 팝업(랜덤·반복·숨김·시크·좋아요), 홈 미디어 카드 → 지금 재생 화면, 재생 팝업 Meridian 사운드 모드 칸, 순정 USB 오른쪽 팝업 차단
-- **퀵 컨트롤**: 순정 5W 7칸(화면 끄기·분할·밝기·내비 안내 음성/효과음·음성 메모·후석 취침) 실제 동작, 차 화면(Chrome 30)에서 찌그러지던 배치 수정
-- **하단바**: 순정 내비 주야간에 맞춰 색 자동 전환, 재부팅 뒤 경로 선택 3버튼이 안 나오던 문제 수정
-- 차 MEDIA 버튼: 짧게 → 미디어 허브, 길게 → 순정 미디어
+**test140 ~ test65 (2026-11-26 ~ 2026-12-05)**
+- 크리스마스 테마, 디지털 액자 홈 배경, CAN 차속, 미디어 허브, USB/멜론/지니 3단 목록, 업데이트 시 설정 자동 백업/복원, 순정 내비 위 ccNC 하단바(사전 예열·좌표 선택·경로 선택·어라운드뷰 자동 숨김), 시트·공조 팝업, Chrome 30 60fps 랙 최적화
 
-**test117 (2026-12-03 Gen5W 실차 설치)**
-- 업데이트해도 테마 설정 유지: NEMESIS 업데이트는 앱을 지우고 다시 설치해 설정이 매번 초기화됐음 → 설정을 앱 밖(`/data/nemesis/logs/k8home.keys/`, `/sdcard/K8Home/`)에 백업하고 새로 설치된 뒤 자동 복원. **test117 로 올리는 이번 한 번은 아직 백업이 없어 초기화되고, 다음 업데이트부터 유지**
-- 경로 선택 화면(추천·빠른 경로)에서 하단바 가운데가 `안내 시작 · 경유지 추가 · 경로 탐색 옵션` 3버튼으로 안 바뀌던 문제 수정(도우미의 내비 로그 감시가 멈추면 6초 안에 다시 시작)
-- 길안내 상세 펼치기/접기 버튼: 접힌 안내 카드에서 위 칸 경계선에 걸치던 것을 아랫줄 칸 안 정중앙·오른쪽 구석으로(크기 40px, 여백 6px)
+</details>
 
-**test116 (2026-12-03 Gen5W 실차 확인)**
-- 길안내 상세 펼치기/접기 버튼: 접힌 안내 카드에서 윗줄 거리 숫자(예: `700m`)를 가리던 것을 카드 아랫줄 오른쪽 구석(카드 끝선 안쪽)으로 옮김. 목록을 펼친 상태에서는 맨 위 오른쪽 구석
+---
 
-**test114 (2026-12-03 Gen5W 실차 확인, test108~113 포함)**
-- **순정 내비 하단바**:
-  - 경로 선택 화면(추천·빠른 경로)에서도 하단바 유지 — 가운데가 순정 `안내 시작 · 경유지 추가 · 경로 탐색 옵션` 3버튼으로 바뀜(좌표 선택과 같은 방식)
-  - 어라운드뷰(SVM) 카메라를 켜면 하단바가 바로 꺼지고, 끄면 돌아옴(후진 기어뿐 아니라 어라운드뷰 버튼도)
-  - 업데이트·재시작 직후 지도를 누르면 하단바가 18초 사라지던 문제 수정(도우미가 내비 로그 감지 상태를 기억)
-  - 길안내 상세 펼치기/접기 버튼은 항상 오른쪽 구석
-- **미디어**:
-  - 음악 화면 왼쪽에 멜론·지니·USB 재생목록(곡을 누르면 그 곡으로 바로 이동)
-  - 멜론·지니로 바꾼 뒤 로딩 중에 화면이 블루투스로 되돌아가던 문제 수정, USB 모드 전환 수정, USB 저장장치가 없으면 "USB 기기가 연결되어 있지 않습니다" 안내
-  - USB MP3 제목·가수·앨범아트를 순정 USB 앱에 들어가지 않아도 표시
-  - 하단바 미디어 팝업 가사가 재생에 맞춰 자동으로 넘어감
-- **상단바**: 무선충전 중 충전 아이콘이 두 개 뜨던 것을 순정 무선충전 아이콘 하나로(유선 충전은 차가 폰 충전 상태를 받을 수 없어 표시하지 않음)
-- 앱·NEMESIS 패키지 표시 이름 `88_ccNC_Theme`
+## 🌍 Quick Guide (English / Español)
 
-**test107 (2026-12-02 Gen5W 실차 확인)**
-- **순정 내비 하단바·분할화면·좌표 선택 완성**:
-  - 하단바 WebView 사전 예열(`reused prewarmed bar`)로 내비 진입 즉시 부착, 분할화면 열기/닫기 시 하단바 무중단 유지 및 순정 분할 비침·검은 깜빡임 완전 차단
-  - 상주 `ExSL` 워처 + 비동기 스트리밍 워처 분리(`KeyHelper`)로 지도 터치 시 하단바 4버튼(`목적지 설정 · 경유지 추가 · 위치 저장 · 주변 검색`) 즉시 전환 및 하단바 오숨김 제거(분할 화면 포함)
-  - 길안내 상세 펼치기/접기 버튼(`GuideButton`) ccNC 디자인 적용 — 축약 TBT 카드(`80m | 250m`)일 때는 카드 좌측 상단 끝, 펼친 목록(`요약 | 휴게소 | 전체`)일 때는 우측 상단 구석에 자동 정렬(분할화면 대응)
-- **멜론 · 지니 뮤직 순정 연동 & 앨범아트**:
-  - 멜론/지니 앱 바로 열기(`MELONSTREAMING_SHORTCUT`/`GENIESTREAMING_SHORTCUT` + Activity 폴백), 곡 전환 순정 우측 OSD 팝업 억제(`SplitMusicStreamingManager`), 공식 CDN/Glide 캐시 기반 앨범아트 표시
-  - 블루투스 앨범아트 광역 탐색·완료 판별 폴백·동일 앨범 핸들 재사용 보강, 가사 외부 조회는 Wi-Fi 연결 시에만 수행(가사 탭 열림 시 온디맨드 조회)
-- **UI · 전환 품질 개선**:
-  - 홈·전체 앱 타일 모서리를 Chrome 30 네이티브 캔버스/그라데이션으로 0ms 즉시 렌더링(`clip-path` 지연 제거), 홈 복귀 이중 깜빡임 제거(미세 슬라이드 + 긴 감속), 전 화면 미디어 전환 쉬머/스켈레톤 통일
-  - 하단 미디어 5칸 편집 팝업·메리디안 사운드 모드 단일 순환 버튼·연속 터치 멈춤 방지(작업 스레드 분리)
+<details>
+<summary><b>English — All Gen5W Models · Quick Install</b></summary>
 
-**test69 (2026-11-27 Gen5W 실차 확인)**
-- **테마 멈춤 자동 복구**: 다른 앱(네메시스·와이파이 설정 등)에 갔다 돌아온 뒤 테마 화면이 멈춰 헤드유닛을 리셋해야 하던 현상 → 화면이 12초 넘게 응답이 없으면 테마가 스스로 다시 켜짐(실차: 멈춤 12초 만에 재시작·정상 복귀)
-- **테마 강제종료 수정**: 예전 이름(별칭)으로 테마가 열릴 때 시작 중 강제종료되던 문제
-- **앨범 표지·곡 정보 늦게 뜸 수정**: 버튼을 누르자마자 내비·플레이어로 가면 돌아와서 표지·곡 정보 그리기가 계속 미뤄지던 문제(실차: 내비 갔다 와서 곡 정보 1초 안에 바뀜)
+- **Compatibility**: Works on **all Hyundai · Kia · Genesis Gen5W (1920×720, Android 4.4 / API 19)** head units capable of running NEMESIS Manager (Gasoline, Diesel, Hybrid, EV — unsupported vehicle options hide automatically).
+- **Languages**: Built-in **Korean · English · Español** selector under `Screen Layout › Theme Settings › Language` (applies across Home, Apps, Settings, Quick Control, Climate Sheet, and Stock Navi Bottom Bar).
+- **USB Install**: Extract `Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip` so `NEMESIS.data` and `packages` sit at the USB root → **NEMESIS Manager → Package Store → USB → `88_ccNC_Theme` → Install** → **My Packages → Launch**.
 
-**test65 이후 바뀐 것 (test68 포함, 2026-11-26~27 Gen5W 실차 확인)**
-- **시트·공조 팝업 추가**: 테마 화면 하단 가운데 또는 순정 내비 하단바(미디어 칸 밖)에서 위로 쓸어 열기 — Gen5W 실차 공조(운전석·조수석 온도, 바람 세기, AUTO 3단계, A/C, SYNC, 풍향 순환, 내외기, 앞유리 성에, 공기청정, OFF) + 앞·뒷좌석 열선/통풍·핸들 열선 제어(차량 옵션 없는 버튼 자동 숨김)
-- **순정 내비 위 ccNC 하단바 완성**:
-  - 차량 순정 시스템 글꼴(`Mobis-Regular`)로 거리 숫자·소요시간/도착시각·목적지 글꼴·굵기·크기·세로 중심 완전 통일, 위쪽 6px 빈 줄 제거
-  - 남은 시간·도착 시각 5초 교대 시 구분선·깃발·목적지 흔들림 방지, 0~9분 구간 시간 사라짐 버그 수정, 정차 중 남은 시간 재조회
-  - 순정 내비 지도 터치(좌표 찍기) 시 하단바 자동 숨김(18초 후 복귀), 하단바·홈 복귀 시 앨범 표지 누락 수정
-- **실차 랙 원인 규명 및 대폭 개선 (ADB·CDP 실측)**:
-  - 숨은 캔버스 1.5배 반복 증식(곡 넘김 2.4초 멈춤) 해결, 커버 JPEG 384px 축소, 재생 위치만 바뀔 때 홈 전체 재렌더 생략, 홈 이탈 5초 뒤 숨은 지도 `TextureView` 중지, 긴 글자 흐르기(`marquee`) 무한 반복·슬라이드 중 재계산 차단
-  - 화면 클릭마다 앱서랍 4페이지 캐시 파괴 + 디스크 동기 저장(`commit`) 제거, 자연의 소리 PNG 10장·라디오 로고 56장 지연/원본 PNG 워커 서빙 전환(`JavaBridge` CPU 2.02초 → 0.04초), 홈 복귀 시 `getprop` 18회 `fork` 제거·블루투스 조회 백그라운드 분리(실차 홈 `rAF` 평균 17.6ms ≈ 60fps)
-- **홈·Android Auto**: 홈 왼쪽 위 운전자 이름 끝 잘림 재발 방지(20자 실차 확인), 재설치 직후 원형 버튼 축소 수정, Android Auto 오디오(`HKMC_GPM`) 미디어 정보 수신 추가
+</details>
 
-**이 판에서 되는 것**
-- **ccNC 검정·청록 통일 화면**: 홈·전체 앱(재배치·타일 숨기기)·미디어(`main2` 통일)·전화·설정(6×2 + `5W 설정` 카드)·ccNC 테마 설정 타일
-- **순정 내비 위 ccNC 하단바 & 분할화면 손잡이**: 지도 오른쪽 끝 ccNC 세로 손잡이로 순정 분할화면 열기(열리면 하단바 자동 숨김), 하단 미니 플레이어 터치 시 내비 위로 재생 상세 시트(아래로 끌어 닫기·`≡`로 미디어 화면 이동)
-- **미디어·라디오·자연의 소리·실시간 가사**: 블루투스·USB 실시간 싱크 가사(LRCLIB + NetEase, 앨범명 표시), 라디오 FM·AM 방송 목록·로고, 자연의 소리 바로 재생, 하단 소스 탭 순정 화면 없이 바로 전환 + 순정 오른쪽 팝업 닫기
-- **전화 순정 연동**: 최근 통화·연락처(초성 머리글자 + 번호별 종류 아이콘)·키패드(자주 통화한 번호)·메시지(MAP 동기화·새로고침)·프라이버시 모드(직접 ON/OFF 토글 연동), 오른쪽 폰 칸에 신호·배터리·무선충전(WPC) 표시
-- **편의 기능 & 기본값 바로 사용**: 설치 즉시 **시동 후 자동 실행 · 내비 위 ccNC 하단바 · 즐겨찾기(☆) 버튼(짧게 ccNC 테마 / 길게 순정 5W 홈) · 사운드 직접 변경 · 추천 앱 타일 구성(주요 13개 표시, 12개 기본 숨김 — 길게 눌러 재배치에서 언제든 변경 가능)**이 켜진 상태로 바로 사용할 수 있습니다.
-- **기타**: 우리 집·회사 버튼 1초 꾹 눌러 등록·변경, Android Auto 타일 바로 실행, 블루투스 곡 넘기기(하단바 밀기·핸들 버튼)
+<details>
+<summary><b>Español — Todos los modelos Gen5W · Instalación rápida</b></summary>
 
-**알려진 것**: 앱을 덮어 설치한 뒤 처음 홈 버튼을 누르면 "홈 앱 선택"이 뜰 수 있으며 `88_ccNC_Theme → 항상`을 선택하면 고정됩니다. 메시지는 블루투스 연결 후 새로 수신된 문자부터 표시됩니다.
+- **Compatibilidad**: Compatible con **todos los vehículos Hyundai · Kia · Genesis Gen5W (1920×720, Android 4.4 / API 19)** con NEMESIS Manager (Gasolina, Diésel, Híbrido y EV; las opciones no compatibles se ocultan automáticamente).
+- **Idiomas**: Selector integrado **한국어 · English · Español** en `Diseño de pantalla › Ajustes de tema › Idioma` (se aplica en todo el tema, la barra inferior de navegación y los paneles).
+- **Instalación por USB**: Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip` dejando `NEMESIS.data` y `packages` en la raíz del USB → **NEMESIS Manager → Package Store → USB → `88_ccNC_Theme` → Install** → **My Packages → Launch**.
 
-**주의**: 개인이 만든 시험판입니다. 차량 순정 시스템 위에서 도는 NEMESIS 모듈이므로 본인 책임으로 설치하세요. 문제가 생기면 NEMESIS 매니저에서 지우면 순정으로 돌아갑니다.
+</details>
 
-만들기:
+---
+
+## 🛠 빌드 방법 & 안내
 
 ```bash
 python build.py --sdk "<Android_SDK_경로>" --jdk "<JDK_경로>" --output "<출력_APK_경로>"
 python tools/build_nemesis.py --home-apk "<출력_APK_경로>" --jdk "<JDK_경로>" --out "<USB_묶음_출력_경로>"
 ```
 
-작업 기록: [차량용 인수인계](docs/AI_HANDOFF.md) · [실차 확인 목록](docs/설정-차시험.md)
-
-
-## 🌐 바로 체험하기 (라이브 웹 데모 링크)
-
-- [**최신 화면 체험 (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
-  - 스와이프, 카드 재배치, 한글 검색, 전화 키패드, 퀵 컨트롤을 체험할 수 있습니다. 지도·미디어·통화 기록에는 예시 데이터가 표시됩니다. 순정 기능 연결과 음성 메모 녹음은 차량용 APK에서 사용합니다.
-
-## 📸 실제 구현 화면 (`0.5.0-test60`, 1920×720)
-
-### 1. 홈 화면 (내비 경로 카드 · 블루투스 미디어 · 전화 · 상단 상태바)
-![홈 화면](demo/home.png)
-
-### 2. 전체 앱 1페이지 (기본 6타일)
-![전체 앱 1페이지](demo/apps1.png)
-
-### 3. 전체 앱 2페이지 (ccNC 테마 설정 · 네메시스 · 확장 앱)
-![전체 앱 2페이지](demo/apps2.png)
-
-### 4. 블루투스 오디오 & 실시간 싱크 가사
-![블루투스 오디오 및 실시간 싱크 가사](demo/music_lyrics.png)
-
-### 5. FM 라디오 (주파수 · 방송국 이름 · 목록 전환)
-![FM 라디오](demo/radio.png)
-
-### 6. 전화 키패드 & 휴대폰 상태 (신호 · 충전 배터리 · 무선충전 WPC)
-![전화 키패드](demo/phone.png)
-
-### 7. 전화 연락처 (순정 블루투스 연락처 연동 · 초성 구분)
-![전화 연락처](demo/contacts.png)
-
-### 8. 설정 홈 (6×2 12카드 · `5W 설정` 포함)
-![설정 홈](demo/settings.png)
-
-### 9. ccNC 테마 설정 (화면구성 > 테마 설정)
-![ccNC 테마 설정](demo/theme_settings.png)
-
-## 🛠 Android APK 빌드 방법
-
-```bash
-python build.py --sdk "<Android_SDK_경로>" --jdk "<JDK_경로>" --output "<출력_APK_경로>"
-```
+- **알려진 사항**: 앱을 덮어 설치한 뒤 처음 홈 버튼을 누르면 "홈 앱 선택"이 뜰 수 있으며 `88_ccNC_Theme → 항상`을 선택하면 고정됩니다. 문자는 블루투스 연결 후 새로 수신된 메시지부터 표시됩니다.
+- **주의**: 개인이 제작한 프로젝트로 차량 순정 시스템 위에서 동작하는 NEMESIS 모듈입니다. 설치 및 사용은 본인 책임이며, 문제가 생기면 NEMESIS 매니저에서 제거하면 순정 상태로 복귀합니다.
+- **문서**: [네메시스 설치 안내](docs/NEMESIS_INSTALL.md) · [차량용 인수인계](docs/AI_HANDOFF.md) · [실차 확인 목록](docs/설정-차시험.md)

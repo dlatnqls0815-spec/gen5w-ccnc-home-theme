@@ -105,6 +105,8 @@ public final class ClimateSheetService extends Service {
                 if (view != web) return;
                 lastState = "";
                 ready = true;
+                view.evaluateJavascript(
+                    "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(ClimateSheetService.this) + "')", null);
                 push();
             }
         });
@@ -161,6 +163,17 @@ public final class ClimateSheetService extends Service {
             });
         }
     };
+
+    static void notifyLanguageChanged(Context context) {
+        final ClimateSheetService svc = shown;
+        if (svc == null || context == null) return;
+        final String js = "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(context) + "')";
+        svc.handler.post(new Runnable() {
+            @Override public void run() {
+                if (svc.web != null && svc.ready) svc.web.evaluateJavascript(js, null);
+            }
+        });
+    }
 
     private void close() {
         if (closing) return;
