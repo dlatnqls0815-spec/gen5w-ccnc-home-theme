@@ -8,7 +8,7 @@
 
 **Tema de inicio ccNC de nueva generación para vehículos Hyundai · Kia Gen5W (1920×720) — Todos los modelos compatibles**
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.3-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.4-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-Todos%20Hyundai%20%C2%B7%20Kia-1f6feb?style=for-the-badge)](#-vehículos-compatibles--todos-los-modelos-gen5w)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-soporte-multilingüe-한국어--english--español)
 [![Live Demo](https://img.shields.io/badge/Demo%20en%20vivo-Probar%20en%20navegador-d0662e?style=for-the-badge)](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
@@ -31,17 +31,17 @@
 
 ---
 
-## ⬇️ Descarga e instalación rápida (`v1.0.3`, 2026-12-08)
+## ⬇️ Descarga e instalación rápida (`v1.0.4`, 2026-12-09)
 
 | Archivo | Uso |
 |---|---|
 | [**Última versión oficial (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | Enlace siempre actualizado a la última versión ✅ estable (**usa este enlace para compartir**) |
-| [**Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip?raw=1) | Paquete completo de instalación USB para NEMESIS (app del tema + servicio auxiliar para cambio de pista, AA/CarPlay, selección de coordenadas en mapa y registros de diagnóstico) |
-| [**k8home-1.0.3.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.3/k8home-1.0.3.apk) | APK independiente del tema (instalación sin el módulo auxiliar) |
+| [**Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip?raw=1) | Paquete completo de instalación USB para NEMESIS (app del tema + servicio auxiliar para cambio de pista, AA/CarPlay, selección de coordenadas en mapa y registros de diagnóstico) |
+| [**k8home-1.0.4.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.4/k8home-1.0.4.apk) | APK independiente del tema (instalación sin el módulo auxiliar) |
 | [**🌐 Demo web en vivo (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | Prueba las pantallas, temas e idiomas directamente desde el navegador del PC o móvil |
 
 ### Instalación por USB (3 pasos)
-1. Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip` y copia las carpetas `NEMESIS.data` y `packages` en la raíz de una memoria USB *(haz copia de seguridad de tu `NEMESIS.data` anterior si ya existe)*.
+1. Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip` y copia las carpetas `NEMESIS.data` y `packages` en la raíz de una memoria USB *(haz copia de seguridad de tu `NEMESIS.data` anterior si ya existe)*.
 2. Con el vehículo estacionado, abre **NEMESIS Manager → Package Store → USB → Instalar `88_ccNC_Theme`**.
 3. Ve a **My Packages → `88_ccNC_Theme` → Launch** *(Guía detallada en coreano: [NEMESIS_INSTALL.md](docs/NEMESIS_INSTALL.md))*.
 
@@ -111,6 +111,11 @@ Cambia al instante entre **한국어 · English · Español** en `Diseño de pan
 ---
 
 ## 📝 Historial de cambios (Changelog)
+
+### **`v1.0.4` (2026-12-09) — Botón de reproducción · Color de pista en búsqueda · Carátulas de Melon**
+- **▶️ Botón Reproducir/Pausa de inicio corregido**: El icono ya no se queda fijo en su forma inicial (pausa) en el navegador del coche (Chrome 30)
+- **🎨 Pista "en búsqueda" resaltada en listas**: La pista a la que se salta ahora se muestra en ámbar (fondo, barra izquierda y texto) en lugar del mismo turquesa que la pista actual (incluye temas diurnos y de temporada)
+- **🖼 Carátulas de Melon / Genie corregidas**: El auxiliar empareja cada URL de carátula con el título de la canción y solo entrega carátulas cuyo título coincide; se corrige la carátula de la pista anterior al saltar rápido con el dial y la espera de 2,5 s en pistas seguidas del mismo álbum. El auxiliar también cambió: **instala con el paquete USB**
 
 ### **`v1.0.3` (2026-12-08) — Idiomas en vehículo real · Acceso directo a Ajustes 5W · Accesos directos propios**
 - **🌐 Corrección de inglés y español en vehículo real**: Se incluyó el motor `i18n.js` faltante en el APK 1.0.0 para que el cambio de idioma funcione en el coche, se eliminó el parpadeo momentáneo en coreano al deslizar/desplazar (nombre de conductor, etc.) y se tradujeron textos pendientes (Clima, Híbrido, Centro multimedia, Descarga previa de letras)

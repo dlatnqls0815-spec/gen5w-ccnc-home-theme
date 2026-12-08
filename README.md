@@ -9,7 +9,7 @@
 **현대 · 기아 Gen5W(1920×720) 전차종을 위한 차세대 ccNC 홈 테마**  
 *Next-gen ccNC Home Theme for Hyundai · Kia Gen5W (1920×720) — All Models Supported*
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.3-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.4-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-%EC%A0%84%EC%B0%A8%EC%A2%85%20%ED%98%B8%ED%99%98%20%2F%20All%20Models-1f6feb?style=for-the-badge)](#-지원-차종--전차종-호환-compatible-vehicles)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-다국어-지원-한국어--english--español)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-%EB%B0%94%EB%A1%9C%20%EC%B2%B4%ED%97%98%ED%95%98%EA%B8%B0-d0662e?style=for-the-badge)](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
@@ -32,17 +32,17 @@
 
 ---
 
-## ⬇️ 내려받기 & 빠른 설치 (`v1.0.3`, 2026-12-08)
+## ⬇️ 내려받기 & 빠른 설치 (`v1.0.4`, 2026-12-09)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 정식 배포본으로 연결되는 주소 (**공유 시 이 주소를 사용하세요**) |
-| [**Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip?raw=1) | NEMESIS USB 설치 묶음 (테마 앱 + 곡 넘김·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미 포함) |
-| [**k8home-1.0.3.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.3/k8home-1.0.3.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치할 때) |
+| [**Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip?raw=1) | NEMESIS USB 설치 묶음 (테마 앱 + 곡 넘김·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미 포함) |
+| [**k8home-1.0.4.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.4/k8home-1.0.4.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치할 때) |
 | [**🌐 라이브 웹 데모 (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | PC·스마트폰 브라우저에서 설치 없이 바로 화면·테마·다국어 체험 |
 
 ### USB 설치 방법 (3단계)
-1. `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip`을 풀어 안의 `NEMESIS.data`와 `packages` 폴더를 USB 최상위에 복사합니다 *(기존 `NEMESIS.data`가 있으면 먼저 백업)*.
+1. `Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip`을 풀어 안의 `NEMESIS.data`와 `packages` 폴더를 USB 최상위에 복사합니다 *(기존 `NEMESIS.data`가 있으면 먼저 백업)*.
 2. 정차 상태에서 차량 **NEMESIS 매니저 → Package Store → USB → `88_ccNC_Theme` 설치**.
 3. **My Packages → `88_ccNC_Theme` → Launch** *(자세한 안내: [네메시스 설치 가이드](docs/NEMESIS_INSTALL.md))*.
 
@@ -114,6 +114,11 @@
 ---
 
 ## 📝 변경 이력 (Changelog)
+
+### **`v1.0.4` (2026-12-09) — 홈 재생 단추 · 이동 중 곡 색 · 멜론 앨범아트**
+- **▶️ 홈 화면 재생/정지 단추 모양 고정 수정**: 차 브라우저(Chrome 30)에서 아이콘이 처음 모양(일시정지)으로 고정되던 문제 수정
+- **🎨 재생 목록 "이동 중" 곡 구분**: 지금 곡(청록)과 같은 색이던 이동 중 곡을 호박색 배경·왼쪽 줄·호박색 글자로 구분(주간·계절 테마 포함)
+- **🖼 멜론·지니 앨범아트가 이전 곡으로 나오거나 늦게 뜨던 문제 수정**: 도우미가 순정 앱의 표지 주소를 곡 이름과 짝지어 기억하고 제목이 맞는 표지만 전달(다이얼로 빨리 넘길 때 이전 곡 표지·같은 앨범 연속 곡 2.5초 대기 해소). 도우미도 바뀌었으므로 **USB 묶음으로 설치**하세요
 
 ### **`v1.0.3` (2026-12-08) — 다국어 실차 적용 · 설정 순정 바로가기 · 사용자 바로가기**
 - **🌐 영어·스페인어 실차 적용 수정**: 1.0.0 APK에 다국어 엔진(`i18n.js`)이 빠져 차에서 언어가 바뀌지 않던 문제 수정, 스와이프·스크롤 때 한국어가 잠깐 보이던 깜빡임(운전자 이름 등) 제거, 남아 있던 한국어 문구(날씨·하이브리드·미디어 허브·가사 미리 받기 등) 번역
