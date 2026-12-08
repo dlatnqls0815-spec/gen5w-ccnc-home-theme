@@ -1693,6 +1693,10 @@ public class HomeActivity extends Activity {
             return true;
         }
 
+        /** 설정 › 테마 설정 › 터치 효과음: 켜져 있으면 JS 가 시작·켤 때 미리 불러 두고, 단추를 누를 때마다 부른다. */
+        @JavascriptInterface public void touchBeepPrepare() { UiBeep.prepare(HomeActivity.this); }
+        @JavascriptInterface public void touchBeep() { UiBeep.play(HomeActivity.this); }
+
         /** 바로가기 추가 화면용: 런처에 뜨는 앱 목록 [{c:"패키지/활동", l:"이름"}] (이 앱 제외, 이름순). */
         @JavascriptInterface public String launcherApps() {
             try {
@@ -3312,6 +3316,7 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy() {
         if (relaunching) { super.onDestroy(); return; }
         pageReady = false;
+        UiBeep.release();
         cancelInFlightStreamJump();
         streamJumpExec.shutdown();
         uiHandler.removeCallbacksAndMessages(null);

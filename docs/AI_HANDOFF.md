@@ -1,5 +1,19 @@
 # K8 Gen5W 홈
 
+## 1.0.5: 테마 터치 효과음(비프음) + 켜기/끄기 (2026-12-08, 미배포·실차 확인 전, 1.0.4 위)
+- 요청: 사용자가 준 `censor-beep-1280hz-130ms.mp3` 를 테마 안에서만 단추 누를 때 내고, 설정에 켜기/끄기.
+- 조사: 순정 5W 비프음은 안드로이드 파일이 아니라 마이컴이 냄(`MicomAudioManager` `REQ_BEEPSOUND`, `BeepSoundType`). 차 프레임워크(`private/split-fw/framework-dump.txt`)
+  `AudioManager.STREAM_NAVI = 12`, `NUM_STREAM_TYPES = 16`(퀵 컨트롤의 69 는 마이컴 번호라 안드로이드 스트림 아님).
+- 자바 `UiBeep`(새): `assets/sfx/touch-beep.mp3` 를 files 로 풀어 `SoundPool`(스트림 수 > 12 면 STREAM_NAVI, 아니면 STREAM_SYSTEM), 60ms 안 연타 무시, `onDestroy` 해제. 로그 `K8Beep`.
+  `K8Host.touchBeepPrepare()`·`touchBeep()`. `build.py` 가 mp3 를 APK 에 넣음.
+- JS(`index.html`): `state.touchBeep`(기본 켜짐, 저장 `touchBeep`), 화면구성 › 테마 설정 "터치 효과음" 스위치(`data-local=toggle-touch-beep`), i18n 영/서.
+  문서 캡처 단계 touchstart/move/end 로 "짧게(0.7초 안) 눌렀다 뗀 곳이 누를 수 있는 것"(BUTTON/A/SELECT/LABEL/체크·라디오, data-open/idx/card/qc/widget-card, role=button, onclick, cursor:pointer)일 때만. 끌기·밀기·빈 곳은 소리 없음. 하단바·분할 칸 등 다른 웹뷰는 아직 없음.
+- 검증: Edge 시험 `private/emu/beep/beep_test.cjs`(단추 1회, 밀기 0, 빈 칸 0, 카드 1, 끄면 0, 저장 `touchBeep:false`, 페이지 오류 0), `c30_check` 0곳, `bar_guard` 36개 같음.
+  에뮬레이터는 같은 시간 다른 작업(test161)이 설치 중이라 소리 재생은 못 봄.
+- 산출: `deliverables/검수전/k8home-1.0.5.apk`(sha256 `22288706…74dd4`), `Gen5W-ccNC-Home-NEMESIS-1.0.5-USB.zip`(sha256 `b4477f8f…3a7cd`).
+- 차에서 볼 것: 단추 누를 때 소리가 나는지·크기(내비 안내 음량을 따를 것으로 예상), 음악 재생 중 누를 때 음악이 잠깐 줄어드는지(내비 스트림이라 줄 수 있음), 순정 비프와 겹치는지. `logcat -s K8Beep`(`prepare stream=12`, `loaded status=0`).
+  안 들리거나 음악이 줄면 `UiBeep.pickStream` 을 STREAM_SYSTEM(1)/MUSIC(3)으로 바꿔 시험.
+
 ## 1.0.4: 홈 재생 단추 모양 고정 · 재생 목록 이동 중 곡 색 · 멜론 이전 곡 표지 수정 (2026-12-08, 미배포·실차 확인 전)
 - 실차 로그 `K8-ccNC-log-20261208-150312.txt`(1.0.3, logcat 1분) 분석. 원본은 `private/logs/`.
 - **홈 재생/정지 단추 모양 고정**: `renderHomePlayButton()` 이 `<svg id="home-play-ico">.innerHTML` 에 대입 → Chrome 30 은 SVG 요소에 innerHTML 이 없어 값만 붙고 그림은 처음(일시정지) 그대로. `setSvgShapes()`(div 안 `<svg>` 로 파싱 후 자식 이동)로 교체, 에뮬레이터에서 재생 rect,rect ↔ 정지 path 확인. 다른 SVG innerHTML 대입은 없음(검색).

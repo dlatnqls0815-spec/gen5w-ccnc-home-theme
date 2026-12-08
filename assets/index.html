@@ -5513,6 +5513,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     // Settings & Split-screen Widget state (Settings_screenlayout_7.png)
     settingsGrid6x1: false,
     stockSettingsTiles: true,   // 설정 화면 타일 → 순정 5W 설정 바로 열기(차에서만)
+    touchBeep: true,            // 테마 단추 누를 때 비프음(K8Host.touchBeep, 테마 화면 안에서만)
     userShortcuts: [],          // 사용자 바로가기 [{id:'usr-N', label, cmp:'패키지/활동'}]
     clock24: null,
     standbyClock: 'digital',
@@ -6220,7 +6221,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       homeThirdTile: state.homeThirdTile,
       mediaShortcuts: state.mediaShortcuts, hubRecent: hubRecent,
       tiles: state.appTiles.map(function (item) { return item.id; }), hiddenTiles: hiddenTiles,
-      userShortcuts: state.userShortcuts, stockSettingsTiles: state.stockSettingsTiles,
+      userShortcuts: state.userShortcuts, stockSettingsTiles: state.stockSettingsTiles, touchBeep: state.touchBeep,
       widgets: state.splitWidgets.map(function (item) { return { id:item.id, enabled:item.enabled }; })
     });
   }
@@ -6303,6 +6304,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         state.homeCards = data.homeCards.slice();
       }
       if (typeof data.stockSettingsTiles === 'boolean') state.stockSettingsTiles = data.stockSettingsTiles;
+      if (typeof data.touchBeep === 'boolean') state.touchBeep = data.touchBeep;
       if (Array.isArray(data.userShortcuts)) {
         state.userShortcuts = [];
         data.userShortcuts.forEach(function (sc) {
@@ -6402,6 +6404,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   restoreDisplay();
+  prepareTouchBeep();
   // test152: 밤에 켜면 로딩 중 주간 테마가 잠깐 보였다(주야간 신호 오기 전 기본이 주간). 첫 칠 전에 자바에 지금 값을 묻는다.
   (function seedDayNight() {
     if (!inVehicle || !window.K8Host || typeof window.K8Host.dayNight !== 'function') return;
@@ -13150,6 +13153,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         '<button type="button" class="detail-settings-row" data-local="toggle-stock-settings" data-switch-desc="' +
         '설정 화면의 차량·내비게이션·사운드 등 타일을 누르면 순정 5W 설정의 같은 화면을 바로 엽니다. 끄면 테마 안의 설정 화면을 엽니다. 화면구성은 늘 테마 화면입니다.">' +
         '<span>설정 타일 순정 설정으로 열기</span><output id="theme-stock-settings">' + (state.stockSettingsTiles ? '켜짐' : '꺼짐') + '</output></button>' +
+        '<button type="button" class="detail-settings-row" data-local="toggle-touch-beep" data-switch-desc="' +
+        '테마 화면의 단추를 누를 때 짧은 비프음을 냅니다. 순정 화면의 비프음은 순정 설정을 따릅니다.">' +
+        '<span>터치 효과음</span><output id="theme-touch-beep">' + (state.touchBeep ? '켜짐' : '꺼짐') + '</output></button>' +
         '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-christmas" data-no-switch="1" aria-expanded="' +
         themePickerOpen + '">' +
         '<span>디스플레이 테마</span><output>' + (SEASON_LABELS[state.seasonTheme] || '꺼짐') + '</output></button>' +
@@ -13199,6 +13205,10 @@ button.detail-settings-row.switch-row .stock-row-note {
           setThemeLanguage(b.getAttribute('data-lang-pick'), true);
         } else if (b.getAttribute('data-local') === 'toggle-stock-settings') {
           state.stockSettingsTiles = !state.stockSettingsTiles;
+          saveDisplay(); renderScreenLayoutStage();
+        } else if (b.getAttribute('data-local') === 'toggle-touch-beep') {
+          state.touchBeep = !state.touchBeep;
+          prepareTouchBeep();
           saveDisplay(); renderScreenLayoutStage();
         } else if (b.getAttribute('data-local') === 'toggle-lang') {
           langPickerOpen = !langPickerOpen;
@@ -17631,6 +17641,53 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (Date.now() - lastTouchAt < 800) return;
     suppressClick = endGesture(ev);
   });
+  /* 터치 효과음: 테마 화면(이 웹뷰)에서 누를 수 있는 것을 짧게 눌렀다 뗐을 때만 비프음.
+     끌기·밀기·길게 누르기·빈 곳은 소리 없음. 소리는 자바(UiBeep)가 낸다. */
+  var beepTap = null;
+  var BEEP_TAP_MS = 700;
+  function beepTarget(node) {
+    for (var depth = 0; node && node.nodeType === 1 && depth < 12; depth++, node = node.parentNode) {
+      var tag = node.tagName;
+      if (tag === 'BODY' || tag === 'HTML') return null;
+      if (tag === 'INPUT') {
+        var type = (node.getAttribute('type') || 'text').toLowerCase();
+        return (type === 'checkbox' || type === 'radio' || type === 'button' || type === 'submit') ? node : null;
+      }
+      if (tag === 'TEXTAREA' || tag === 'CANVAS') return null;
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'SELECT' || tag === 'LABEL') return node.disabled ? null : node;
+      if (node.hasAttribute('data-open') || node.hasAttribute('data-idx') || node.hasAttribute('data-card') ||
+          node.hasAttribute('data-qc') || node.hasAttribute('data-widget-card') || node.hasAttribute('onclick') ||
+          node.getAttribute('role') === 'button') return node;
+      var cs = window.getComputedStyle ? window.getComputedStyle(node) : null;
+      if (cs && cs.cursor === 'pointer') return node;
+    }
+    return null;
+  }
+  function prepareTouchBeep() {
+    if (state.touchBeep && window.K8Host && window.K8Host.touchBeepPrepare) {
+      try { window.K8Host.touchBeepPrepare(); } catch (ignored) {}
+    }
+  }
+  function playTouchBeep() {
+    if (!state.touchBeep || !window.K8Host || !window.K8Host.touchBeep) return;
+    try { window.K8Host.touchBeep(); } catch (ignored) {}
+  }
+  document.addEventListener('touchstart', function (ev) {
+    var t = ev.touches && ev.touches.length === 1 ? ev.touches[0] : null;
+    beepTap = t ? { x: t.clientX, y: t.clientY, at: Date.now(), target: ev.target } : null;
+  }, true);
+  document.addEventListener('touchmove', function (ev) {
+    var t = ev.touches && ev.touches[0];
+    if (beepTap && t && (Math.abs(t.clientX - beepTap.x) >= HOLD_SLOP || Math.abs(t.clientY - beepTap.y) >= HOLD_SLOP)) beepTap = null;
+  }, true);
+  document.addEventListener('touchcancel', function () { beepTap = null; }, true);
+  document.addEventListener('touchend', function (ev) {
+    var tap = beepTap, end = ev.changedTouches && ev.changedTouches[0];
+    beepTap = null;
+    if (!tap || !end || Date.now() - tap.at > BEEP_TAP_MS) return;
+    if (Math.abs(end.clientX - tap.x) >= HOLD_SLOP || Math.abs(end.clientY - tap.y) >= HOLD_SLOP) return;
+    if (beepTarget(tap.target)) playTouchBeep();
+  }, true);
   function clearHolding() {
     Array.prototype.forEach.call(document.querySelectorAll('.circle-btn.holding'), function (b) { b.classList.remove('holding'); });
   }
