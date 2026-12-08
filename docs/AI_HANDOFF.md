@@ -1,5 +1,14 @@
 # K8 Gen5W 홈
 
+## 1.0.4: 홈 재생 단추 모양 고정 · 재생 목록 이동 중 곡 색 · 멜론 이전 곡 표지 수정 (2026-12-08, 미배포·실차 확인 전)
+- 실차 로그 `K8-ccNC-log-20261208-150312.txt`(1.0.3, logcat 1분) 분석. 원본은 `private/logs/`.
+- **홈 재생/정지 단추 모양 고정**: `renderHomePlayButton()` 이 `<svg id="home-play-ico">.innerHTML` 에 대입 → Chrome 30 은 SVG 요소에 innerHTML 이 없어 값만 붙고 그림은 처음(일시정지) 그대로. `setSvgShapes()`(div 안 `<svg>` 로 파싱 후 자식 이동)로 교체, 에뮬레이터에서 재생 rect,rect ↔ 정지 path 확인. 다른 SVG innerHTML 대입은 없음(검색).
+- **재생 목록 "이동 중" 곡 색**: `.cc-pl-row.seeking`·`.cc-u-row.seeking` 이 지금 곡(`.cur`)과 같은 청록(진하기만 .13/.22) → 호박색 배경 + 왼쪽 5px 줄 + 호박색 제목/태그(주간은 진한 호박색, 계절 테마보다 뒤에 한 번 더 선언).
+  - 주의: 로그 1분 안에 다이얼 탐색 장면이 없어, 사용자가 말한 "다이얼 탐색 곡"이 이 `seeking` 표시라고 판단해 고침. 다르면 사진 필요.
+- **멜론 이전 곡 표지**: 순정 앱은 곡마다 `AsyncTaskGetAlbumImg ::getThumbImage url:` → 약 0.4초 뒤 `[sendSongInfoCluster] … songName == 제목` 을 남김. 도우미는 "가장 최근 주소"만 기억해, 새 제목이 새 주소보다 먼저 오면(다이얼로 빨리 넘길 때) 이전 곡 주소를 새 곡 표지로 돌려줌. → 새 `helper/…/StreamTitleThumbs.java`(주소↔곡 이름 짝, 안드로이드 의존 없음) + `streamcover <earliest> <skip|-> <제목 Base64url>` 4칸 요청. 제목 모드에선 짝이 없으면 `none`(다른 곡 캐시로 채우지 않음), 같은 앨범도 `same` 대기 없이 바로. 테마 `MediaKeys.queryStreamingCover(…, title)` — 예전 도우미가 `bad` 면 그 실행 동안 예전 형식으로 자동 전환. 진단용 `K8HomeCover` "stream cover url <ver> for '<제목>'" 로그 추가.
+- 검증: PC 단위 시험 `private/i18n/StreamTitleThumbsTest.java` 11개 통과(실차 순서, 표기 차이, 반복 곡 이름, 늦은 표지, 오래된 표지, 재요청 주소). 에뮬레이터 끝-끝(`private/i18n/emu_cover.sh`, 순정 로그·위젯 방송 흉내): 새 제목이 표지 로그보다 1.2초 먼저 와도 A 를 주지 않고 B(`05ed53bf`)를 받음. 에뮬레이터는 인증서가 오래돼 멜론 이미지 내려받기는 실패(차에선 됨). `helper_exsl_emu.py --package` 경로 선택 흐름 통과(진단 로그 항목 "실패"는 에뮬레이터 linker 경고 문구가 응답에 섞인 것). `c30_check` 0곳, `bar_guard` 36개 같음.
+- 산출: `deliverables/검수전/k8home-1.0.4.apk`(sha256 `729f353f…06ba3fad`), `Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip`(sha256 `321d8e43…736f7e13c`, 도우미 포함 — 표지 수정은 도우미도 같이 바뀌어야 함).
+
 ## 배포: v1.0.3 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-08)
 - `README.md`(배지·내려받기·변경 이력) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip`(1.0.0 묶음 대체) → `main` 병합 `6d08ecb`·푸시, Release `v1.0.3` Latest(USB 묶음 sha256 `c9821827…c76cca3`, APK `98b9383f…549c18`). 실차 확인 전 배포.
 - 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-1.0.3.zip`(sha256 `c997fc68…c926b5f`, USB 묶음 안 `packages/` 의 그 파일).

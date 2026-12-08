@@ -2768,7 +2768,9 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .cc-pl-row { position: relative; display: block; width: 100%; height: 84px; padding: 0; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .07); background: none; text-align: left; cursor: pointer; }
 .cc-pl-row:active { background: rgba(255, 255, 255, .08); }
 .cc-pl-row.cur { background: rgba(47, 174, 156, .13); }
-.cc-pl-row.seeking { background: rgba(47, 174, 156, .22); }
+.cc-pl-row.seeking { background: rgba(255, 190, 70, .16); box-shadow: inset 5px 0 0 #ffbe46; }   /* 이동 중인 곡: 지금 곡(청록)과 다른 호박색(2026-12-08) */
+.cc-pl-row.seeking .cc-pl-t { color: #ffd27a; font-weight: 600; }
+.cc-pl-row.seeking .cc-pl-tag { color: #ffbe46; }
 .cc-pl-bar { position: absolute; left: 0; top: 18px; width: 5px; height: 48px; background: #2fae9c; }
 .cc-pl-t { position: absolute; left: 22px; right: 56px; top: 14px; font-size: 25px; line-height: 31px; color: #f0f2f4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .cc-pl-row.cur .cc-pl-t { color: #2fae9c; font-weight: 600; }
@@ -2978,7 +2980,9 @@ button.detail-settings-row.switch-row .stock-row-note {
 .cc-u-row { position: relative; display: block; width: 100%; height: 98px; padding: 0; border: 0; border-bottom: 1px solid rgba(255,255,255,.08); background: none; text-align: left; cursor: pointer; }
 .cc-u-row:active { background: rgba(255,255,255,.07); }
 .cc-u-row.cur { background: rgba(47, 174, 156, .12); }
-.cc-u-row.seeking { background: rgba(47, 174, 156, .22); }
+.cc-u-row.seeking { background: rgba(255, 190, 70, .16); box-shadow: inset 5px 0 0 #ffbe46; }
+.cc-u-row.seeking .cc-u-title { color: #ffd27a; font-weight: 600; }
+.cc-u-row.seeking .cc-u-tag { color: #ffbe46; }
 .cc-u-thumb { position: absolute; left: 18px; top: 13px; width: 72px; height: 72px; border-radius: 6px; overflow: hidden; background: #1d2025; border: 1px solid rgba(255,255,255,.08); text-align: center; }
 .cc-u-thumb svg { display: block; width: 38px; height: 38px; margin: 16px auto 0; color: #7e858f; }
 .cc-u-thumb img { position: absolute; left: 0; top: 0; width: 72px; height: 72px; display: block; }
@@ -4836,6 +4840,12 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="citypop"][data-theme-tone="day"] .k8-progress:after { background: #1e8196 !important; }
 .shell[data-season="citypop"][data-theme-tone="day"] .cc-u-playall { border-color: rgba(30, 129, 150, 0.45); background: rgba(30, 129, 150, 0.12); }
 /* 1.0.0: 다국어(en/es) 긴 영문·스페인어 라벨 말줄임·여백 보강 (기본 ko 0px 무영향) */
+/* 2026-12-08 재생 목록 "이동 중" 곡: 계절 테마가 글자색을 덮지 않게 여기서 한 번 더(야간 밝은 호박색, 주간 진한 호박색) */
+.shell .cc-pl-row.seeking .cc-pl-t, .shell .cc-u-row.seeking .cc-u-title,
+.shell .cc-pl-row.seeking .cc-pl-tag, .shell .cc-u-row.seeking .cc-u-tag { color: #ffc95e; }
+.shell[data-theme-tone="day"] .cc-pl-row.seeking .cc-pl-t, .shell[data-theme-tone="day"] .cc-u-row.seeking .cc-u-title,
+.shell[data-theme-tone="day"] .cc-pl-row.seeking .cc-pl-tag, .shell[data-theme-tone="day"] .cc-u-row.seeking .cc-u-tag { color: #a8650a; }
+.shell[data-theme-tone="day"] .cc-pl-row.seeking, .shell[data-theme-tone="day"] .cc-u-row.seeking { background: rgba(214, 140, 20, .14); box-shadow: inset 5px 0 0 #d68c14; }
 /* 2026-12-08 사용자 바로가기 만들기·삭제 화면(Chrome 30: flex 없이 절대 배치) */
 .sc-mgr { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 39; background: #0b0e15; color: #e9edf2; font-size: 1.6vw; }
 .sc-mgr[hidden] { display: none; }
@@ -10015,10 +10025,21 @@ button.detail-settings-row.switch-row .stock-row-note {
       '<span class="ccnc-pos cc-d-art' + (usbLive ? ' clickable' : '') + '"' + (usbLive ? ' data-cc="usb-album"' : '') + '>' + musicArt('Sheet') + '</span>' +
       usbHtml;
   }
+  /* 차(Chrome 30)의 <svg> 에는 innerHTML 이 없어 대입해도 값만 붙고 그림은 그대로였다(2026-12-08 홈 재생 단추가 늘 일시정지 모양).
+     HTML 파서로 SVG 도형을 만든 뒤 옮겨 넣는다. */
+  function setSvgShapes(svg, inner) {
+    if (!svg || svg.__k8Shapes === inner) return;
+    svg.__k8Shapes = inner;
+    var tmp = document.createElement('div');
+    tmp.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg">' + inner + '</svg>';
+    var src = tmp.firstChild;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    while (src && src.firstChild) svg.appendChild(src.firstChild);
+  }
   function renderHomePlayButton() {
-    document.getElementById('home-play-ico').innerHTML = state.playing
+    setSvgShapes(document.getElementById('home-play-ico'), state.playing
       ? '<rect x="5.15" y="3.7" width="3.4" height="16.6" rx=".6"/><rect x="15.45" y="3.7" width="3.4" height="16.6" rx=".6"/>'
-      : '<path d="M8 5.2 19 12 8 18.8z"/>';
+      : '<path d="M8 5.2 19 12 8 18.8z"/>');
   }
 
   function renderMediaPlayButtons() {

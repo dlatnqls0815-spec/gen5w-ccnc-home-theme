@@ -322,7 +322,7 @@ final class StreamingCoverArt {
                     postStopSearching(request);
                     return;
                 }
-                MediaKeys.StreamCoverReply reply = MediaKeys.queryStreamingCover(earliest, skipVersion);
+                MediaKeys.StreamCoverReply reply = MediaKeys.queryStreamingCover(earliest, skipVersion, title(nextTrack));
                 if (generation != request) return;
                 if (reply == null || "rejected".equals(reply.status)) {
                     postStopSearching(request);
@@ -345,6 +345,10 @@ final class StreamingCoverArt {
                     resolvedImage = encodeShared(resolvedVersion, reply.bytes);
                 } else if ("url".equals(reply.status) && reply.url != null && !reply.url.isEmpty()) {
                     resolvedImage = peekEncoded(resolvedVersion);
+                    if (!resolvedVersion.equals(failedUrlVersion)) {
+                        // 진단: 어느 곡에 어느 표지 주소가 갔는지(이전 곡 표지 문제 확인용, 같은 주소는 한 번만)
+                        Log.i(TAG, "stream cover url " + resolvedVersion + " for '" + title(nextTrack) + "'");
+                    }
                     if (resolvedImage.isEmpty()) {
                         byte[] downloaded = fetchStreamImage(reply.url);
                         if (generation != request) return;
