@@ -38,6 +38,9 @@ final class LyricsPrefetch {
     private static final int RUN_MAX = 3000;
     private static final long NET_GAP_MS = 1200;
     private static final long NOTE_DEBOUNCE_MS = 1000;
+    /** 다 받고 이 시간 안에 다시 누르면(들은 곡 기록도 그대로면) 목록을 다시 모으지 않고 "이미 다 받았습니다"로 끝낸다. */
+    private static final long ALREADY_DONE_MS = 10L * 60 * 1000;
+    private static final String RUN_PREFS = "lyrics_prefetch_run";
     private static final File NEMESIS_HISTORY = new File("/data/nemesis/logs/k8home.keys/lyrics-history.json");
 
     private static LyricsPrefetch instance;
@@ -58,7 +61,8 @@ final class LyricsPrefetch {
     private volatile Listener listener;
     private volatile boolean running, stopRequested;
     private volatile Thread activePrefetchThread;
-    private volatile int total, done, saved, none, failed;
+    private volatile int total, done, saved, none, failed, skipped;
+    private volatile boolean recheck;   // 전에 끝까지 받은 적이 있음 → 화면은 "확인 중"
     private volatile int storedCountCache = -1, historyCountCache = -1;
     private volatile String phase = "";
     private volatile long lastPushAt;
@@ -139,7 +143,8 @@ final class LyricsPrefetch {
         if (running) { pushState(); return; }
         running = true;
         stopRequested = false;
-        total = done = saved = none = failed = 0;
+        total = done = saved = none = failed = skipped = 0;
+        recheck = app.getSharedPreferences(RUN_PREFS, Context.MODE_PRIVATE).getLong("doneAt", 0L) > 0;
         phase = "collect";
         pushState();
         prefetchWorker.execute(new Runnable() {
@@ -147,7 +152,12 @@ final class LyricsPrefetch {
                 activePrefetchThread = Thread.currentThread();
                 try {
                     refreshCountsIfNeeded(true);
-                    runAll(userType);
+                    if (recentlyDone()) {
+                        phase = "already";
+                        Log.i(TAG, "prefetch: already done " + total + " songs, history unchanged");
+                    } else {
+                        runAll(userType);
+                    }
                 } catch (Throwable t) {
                     Log.w(TAG, "prefetch failed", t);
                     phase = "error";
@@ -220,12 +230,30 @@ final class LyricsPrefetch {
                 none++;
                 if (storedCountCache >= 0) storedCountCache++;
             } else if (r == StockLyrics.PRE_FAILED) failed++;
+            else if (r == StockLyrics.PRE_SKIPPED) skipped++;
             else if (r == StockLyrics.PRE_NO_WIFI) { phase = "nowifi"; return; }
             push(false);
-            if (r != StockLyrics.PRE_CACHED) sleep(NET_GAP_MS);   // 저장돼 있던 곡은 바로 다음으로
+            // 저장돼 있던 곡·하루 안에 실패한 곡은 인터넷을 안 쓰므로 바로 다음으로
+            if (r != StockLyrics.PRE_CACHED && r != StockLyrics.PRE_SKIPPED) sleep(NET_GAP_MS);
         }
         phase = "done";
-        Log.i(TAG, "prefetch done: saved " + saved + ", none " + none + ", failed " + failed + " / " + total);
+        app.getSharedPreferences(RUN_PREFS, Context.MODE_PRIVATE).edit()
+            .putLong("doneAt", System.currentTimeMillis())
+            .putInt("history", readHistoryJson().length())
+            .putInt("total", total).apply();
+        Log.i(TAG, "prefetch done: saved " + saved + ", none " + none + ", failed " + failed
+            + ", skipped " + skipped + " / " + total);
+    }
+
+    /** 방금(10분 안) 끝까지 받았고 그 뒤 새로 들은 곡이 없으면 true(total 은 그때 곡 수로 채움). */
+    private boolean recentlyDone() {
+        android.content.SharedPreferences prefs = app.getSharedPreferences(RUN_PREFS, Context.MODE_PRIVATE);
+        long doneAt = prefs.getLong("doneAt", 0L);
+        long age = System.currentTimeMillis() - doneAt;
+        if (doneAt <= 0 || age < 0 || age >= ALREADY_DONE_MS) return false;
+        if (prefs.getInt("history", -1) != readHistoryJson().length()) return false;
+        total = done = prefs.getInt("total", 0);
+        return true;
     }
 
     private static void addAll(List<String[]> out, Set<String> seen, List<String[]> in) {
@@ -397,6 +425,8 @@ final class LyricsPrefetch {
             o.put("saved", saved);
             o.put("none", none);
             o.put("failed", failed);
+            o.put("skipped", skipped);
+            o.put("recheck", recheck);
             o.put("stored", storedCountCache);
             o.put("history", historyCountCache < 0 ? 0 : historyCountCache);
             o.put("wifi", StockLyrics.wifiOn(app));

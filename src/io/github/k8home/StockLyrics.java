@@ -1,6 +1,7 @@
 package io.github.k8home;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.util.Log;
@@ -52,6 +53,9 @@ final class StockLyrics {
     private final File keepDir;        // 1차 영속: /sdcard/K8Home/lyrics (NEMESIS 업데이트에도 남음)
     private final File backupKeepDir;  // 2차 영속 폴백: /data/nemesis/logs/k8home.keys/lyrics (postinstall 777, 업데이트에도 남음)
     private static final long NONE_RETRY_MS = 7L * 24 * 60 * 60 * 1000;   // "가사 없음"은 7일 뒤 다시 찾아본다
+    private static final long FAIL_RETRY_MS = 24L * 60 * 60 * 1000;     // 미리 받기에서 실패한 곡은 하루 동안 다시 받지 않는다
+    private static final String FAIL_PREFS = "lyrics_prefetch_fail";      // 파일 이름(해시) → 실패 시각
+    private static final int FAIL_PRUNE_AT = 4000;
     private static final int KEEP_MAX_FILES = 20000;                      // 곡당 수 KB, 넘으면 오래된 것부터 지움(USB 가져오기 포함)
     private static final Object CACHE_IO_LOCK = new Object();
     private static final java.util.Set<String> IN_FLIGHT_KEYS = new java.util.HashSet<String>();
@@ -414,7 +418,8 @@ final class StockLyrics {
         }
     }
 
-    static final int PRE_CACHED = 0, PRE_SAVED = 1, PRE_NONE = 2, PRE_FAILED = 3, PRE_NO_WIFI = 4;
+    /** PRE_SKIPPED: 하루 안에 받다가 실패한 곡이라 이번엔 건너뜀(실패 기록은 LyricsPrefetch 화면 '나중에 다시 받을 곡'). */
+    static final int PRE_CACHED = 0, PRE_SAVED = 1, PRE_NONE = 2, PRE_FAILED = 3, PRE_NO_WIFI = 4, PRE_SKIPPED = 5;
 
     /**
      * 가사 미리 받기(LyricsPrefetch)용: request() 와 같은 저장 규칙으로 한 곡을 부르는 스레드에서 바로 처리한다.
@@ -434,6 +439,10 @@ final class StockLyrics {
         }
         boolean staleNone = NONE.equals(json) && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS;
         if (json != null && !staleNone) return PRE_CACHED;
+        SharedPreferences fails = app.getSharedPreferences(FAIL_PREFS, Context.MODE_PRIVATE);
+        long failedAt = fails.getLong(name, 0L);
+        long now = System.currentTimeMillis();
+        if (failedAt > 0 && now - failedAt >= 0 && now - failedAt < FAIL_RETRY_MS) return PRE_SKIPPED;
         if (!isWifiConnected(app)) return PRE_NO_WIFI;
         synchronized (IN_FLIGHT_KEYS) {
             if (!IN_FLIGHT_KEYS.add(key)) return PRE_CACHED;
@@ -450,8 +459,25 @@ final class StockLyrics {
                 IN_FLIGHT_KEYS.notifyAll();
             }
         }
-        if (got == null) return PRE_FAILED;
+        if (got == null) {
+            // 멈춤·Wi-Fi 끊김으로 못 받은 것은 실패로 적지 않는다(다음에 바로 다시 받게).
+            if (visibility.active() && isWifiConnected(app)) noteFailure(fails, name, now);
+            return PRE_FAILED;
+        }
+        if (failedAt > 0) fails.edit().remove(name).apply();
         return NONE.equals(got) ? PRE_NONE : PRE_SAVED;
+    }
+
+    private static void noteFailure(SharedPreferences fails, String name, long now) {
+        SharedPreferences.Editor edit = fails.edit().putLong(name, now);
+        java.util.Map<String, ?> all = fails.getAll();
+        if (all.size() >= FAIL_PRUNE_AT) {
+            for (java.util.Map.Entry<String, ?> e : all.entrySet()) {
+                Object v = e.getValue();
+                if (!(v instanceof Long) || now - (Long) v >= FAIL_RETRY_MS || (Long) v > now) edit.remove(e.getKey());
+            }
+        }
+        edit.apply();
     }
 
     // ───────── USB 로 넣은 가사(tools/lyrics_usb.cjs) ─────────

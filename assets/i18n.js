@@ -1418,6 +1418,12 @@
     // 15. Lyrics download progress: "받는 중 3 / 10", "새로 저장 2곡", "저장된 가사 5곡", "다 받았습니다: 새로 2곡, 가사 없는 곡 1곡"
     m = /^받는 중\s*(\d+)\s*\/\s*(\d+)$/.exec(trimmed);
     if (m) return (lang === 'es' ? 'Descargando ' : 'Downloading ') + m[1] + ' / ' + m[2];
+    m = /^확인 중\s*(\d+)\s*\/\s*(\d+)$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Comprobando ' : 'Checking ') + m[1] + ' / ' + m[2];
+    m = /^나중에 다시 받을 곡\s*(\d+)곡$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Reintentar más tarde: ' : 'Retry later: ') + m[1];
+    m = /^이미 다 받았습니다:\s*새로 받은 곡 없음$/.exec(trimmed);
+    if (m) return lang === 'es' ? 'Ya está todo descargado: nada nuevo' : 'Already up to date: nothing new';
     m = /^새로 저장\s*(\d+)곡$/.exec(trimmed);
     if (m) return (lang === 'es' ? 'Nuevas: ' : 'New: ') + m[1];
     m = /^저장된 가사\s*(\d+)곡$/.exec(trimmed);

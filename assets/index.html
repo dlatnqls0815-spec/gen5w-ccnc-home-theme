@@ -9773,7 +9773,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var lyricsKey = '', lyricsState = '', lyricsLines = [], lyricsPlain = [], mediaPos = 0, mediaPosAt = 0, lyricsShown = -2;
   var currentLyricsTrack = null;
   /* 가사 미리 받기(LyricsPrefetch.java): 상태는 K8Home.lyricsPrefetchChanged 로 온다. 단추는 테마마다 색(.lyr-pre-btn). */
-  var lyrPre = { running: false, phase: '', total: 0, done: 0, saved: 0, none: 0, failed: 0, stored: -1, history: 0, wifi: null };
+  var lyrPre = { running: false, phase: '', total: 0, done: 0, saved: 0, none: 0, failed: 0, skipped: 0, recheck: false, stored: -1, history: 0, wifi: null };
   var lyrPreAskedAt = 0;
   function askLyrPreStatus() {
     var now = Date.now();
@@ -9785,8 +9785,13 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!flags.lyrics) return '가사 지원을 켜면 쓸 수 있습니다.';
     var p = lyrPre;
     if (p.running) return p.phase === 'collect' ? '들은 곡·USB·멜론/지니 목록을 모으는 중…'
-      : '받는 중 ' + p.done + ' / ' + p.total + ' · 새로 저장 ' + p.saved + '곡';
-    var head = p.phase === 'done' ? '다 받았습니다: 새로 ' + p.saved + '곡, 가사 없는 곡 ' + p.none + '곡'
+      : (p.recheck ? '확인 중 ' : '받는 중 ') + p.done + ' / ' + p.total + ' · 새로 저장 ' + p.saved + '곡';
+    // 다시 눌렀을 때: 저장된 곡은 인터넷 없이 확인만 한다. 새로 받은 곡이 없으면 그렇다고 분명히 말한다.
+    var later = p.failed + p.skipped;
+    var head = p.phase === 'already' || (p.phase === 'done' && p.saved === 0 && p.none === 0)
+        ? '이미 다 받았습니다: 새로 받은 곡 없음' + (p.phase === 'done' && later > 0 ? ' · 나중에 다시 받을 곡 ' + later + '곡' : '')
+      : p.phase === 'done' ? '다 받았습니다: 새로 ' + p.saved + '곡, 가사 없는 곡 ' + p.none + '곡'
+        + (later > 0 ? ' · 나중에 다시 받을 곡 ' + later + '곡' : '')
       : p.phase === 'nowifi' ? 'Wi-Fi 가 끊겨 멈췄습니다'
       : p.phase === 'stopped' ? '멈췄습니다'
       : p.phase === 'off' ? '가사 지원이 꺼져 멈췄습니다'
@@ -15282,7 +15287,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (!d) return;
       var wasRunning = lyrPre.running;
       lyrPre = { running: d.running === true, phase: String(d.phase || ''), total: d.total | 0, done: d.done | 0, saved: d.saved | 0,
-        none: d.none | 0, failed: d.failed | 0, stored: typeof d.stored === 'number' ? d.stored : -1, history: d.history | 0, wifi: d.wifi === true };
+        none: d.none | 0, failed: d.failed | 0, skipped: d.skipped | 0, recheck: d.recheck === true, stored: typeof d.stored === 'number' ? d.stored : -1, history: d.history | 0, wifi: d.wifi === true };
       syncLyrPreUi();
       // 다 받은 뒤 지금 곡이 "가사 없음"이면 저장분에서 다시 찾는다
       if (wasRunning && !lyrPre.running && lyricsState === 'none') { lyricsKey = ''; syncVisibleLyrics(); }

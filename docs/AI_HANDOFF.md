@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 1.0.6: 가사 미리 받기 — 다 받은 뒤 다시 눌러도 "또 받는" 것처럼 보이던 문제 (2026-12-08, 미배포·실차 확인 전, 1.0.5 위)
+- 제보: 가사를 다 받았는데 또 누르면 또 받는다. 코드상 저장된 곡은 파일만 보고 넘어갔지만(PRE_CACHED), ① 목록을 다시 모으고 "받는 중 N/전체"가 처음부터 올라가
+  다시 받는 것처럼 보였고 ② 받다 실패한 곡(시간 초과·HTTP 오류·JSON 오류)은 기록이 없어 누를 때마다 1.2초 간격으로 다시 받았다(가사 없음 7일 재시도는 의도).
+- `StockLyrics.prefetchSync`: 실패 곡을 prefs `lyrics_prefetch_fail`(파일 이름 → 시각)에 적고 하루 동안 `PRE_SKIPPED`(인터넷 안 씀, 대기 없음). 멈춤·Wi-Fi 끊김은 실패로 안 적음, 받으면 지움, 4000개 넘으면 오래된 것 정리.
+- `LyricsPrefetch`: 끝까지 받으면 prefs `lyrics_prefetch_run`(doneAt·들은 곡 수·곡 수). 10분 안에 다시 누르고 들은 곡 기록이 그대로면 목록 모으기 없이 `phase=already`.
+  상태 JSON 에 `skipped`·`recheck`(전에 끝까지 받은 적 있음).
+- 화면(`lyrPreNoteText`): 다시 받을 땐 "확인 중 N / 전체", 새로 받은 게 없으면 "이미 다 받았습니다: 새로 받은 곡 없음", 실패+건너뜀은 "나중에 다시 받을 곡 N곡". i18n 영/서 패턴 추가.
+- 검증: Edge 에서 상태 4가지 문구 확인(`private/emu/beep/lyrpre_test.cjs`), i18n 영문 변환 확인, `c30_check` 0곳, `bar_guard` 36개 같음. 실제 받기는 에뮬레이터에 Wi-Fi 가 없고(다른 작업 test161 사용 중) 차 확인 필요.
+- 산출: `deliverables/검수전/k8home-1.0.6.apk`(sha256 `aa3c4c26…13e9db7`), `Gen5W-ccNC-Home-NEMESIS-1.0.6-USB.zip`(sha256 `4dad8c95…961b7612`).
+- 차에서 볼 것: 다 받은 뒤 바로 다시 누름 → 곧바로 "이미 다 받았습니다". 10분 뒤 누름 → "확인 중"이 빠르게 끝나고 "새로 저장 0곡". `logcat -s K8LyricsPre`(`skipped N`, `already done`).
+
 ## 1.0.5: 테마 터치 효과음(비프음) + 켜기/끄기 (2026-12-08, 미배포·실차 확인 전, 1.0.4 위)
 - 요청: 사용자가 준 `censor-beep-1280hz-130ms.mp3` 를 테마 안에서만 단추 누를 때 내고, 설정에 켜기/끄기.
 - 조사: 순정 5W 비프음은 안드로이드 파일이 아니라 마이컴이 냄(`MicomAudioManager` `REQ_BEEPSOUND`, `BeepSoundType`). 차 프레임워크(`private/split-fw/framework-dump.txt`)
