@@ -273,7 +273,11 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 .bb-route-info .bb-dest-text { font-size: 29px; color: #f4f2ef; }
 .bb-route-info #bb-distance-metric, .bb-route-info .bb-time { position: absolute; top: -5px; }
 .bb-route-info .bb-time.is-hm-long { top: -1px; }
+/* 1.0.0: 다국어(en/es) 좁은 하단바 버튼 말줄임 보호 (기본 ko 무영향) */
+body[data-lang="en"] .bb-pick-btn, body[data-lang="es"] .bb-pick-btn { font-size: 20px; }
+body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
 </style>
+<script src="i18n.js"></script>
 </head>
 <body>
 <footer class="bottom-bar" id="detail-bottom-bar">

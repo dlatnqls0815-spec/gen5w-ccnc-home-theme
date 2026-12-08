@@ -1,5 +1,31 @@
 # K8 Gen5W 홈
 
+## 배포: 1.0.0 정식 메인 릴리스 — 다국어(한국어·English·Español) · 멜론 화면 정보 수정 · USB 1·2화면 시크바 · README 리뉴얼 (2026-12-08)
+- **다국어 지원 (`한국어 · English · Español`)**:
+  - `src/io/github/k8home/ThemePrefs.java`: `theme-language` (`ko`/`en`/`es`, 기본 `ko`) 추가 — `SettingsBackup` 자동 백업/복원으로 업데이트 후 유지.
+  - `src/io/github/k8home/HomeActivity.java` · `NavBarService.java` · `ClimateSheetService.java` · `CornerService.java`: `@JavascriptInterface setLanguage(lang)` 및 전 오버레이 WebView 실시간 전파(`notifyLanguageChanged`).
+  - `assets/i18n.js`: Chrome 30(ES5) 공용 다국어 엔진(`ko` 기본 0-오버헤드, `en`/`es` 사전·동적 패턴·날짜 포맷·무손실 `applyDom` + `MutationObserver`). `assets/index.html`(화면구성 › 테마 설정 최상단 `언어 / Language / Idioma` 라디오 선택기) + 오버레이 6종(`navbar.html`, `media_sheet.html`, `split_panel.html`, `climate_sheet.html`, `route_panel.html`, `corners.html`) 연동.
+- **GitHub 메인(`README.md`) 전면 개편 + 최신 `demo/*.png` 17종 갱신**:
+  - 현대·기아·제네시스 Gen5W(1920×720) **전차종 호환** 안내, 전체 테마(기본 야/주·5W 블루·크리스마스·카피바라·치즈냥이·시티팝 야/주) 2열 갤러리, 다국어(EN/ES)·USB 시크바·미디어 허브·퀵 컨트롤 최신 1920×720 스크린샷, 영문/스페인어 빠른 설치 안내.
+- **이전 `0.5.0-test166` 수정분 통합 포함**: 멜론·지니 곡 전환 후 화면 정보 미갱신 수정(`StockMedia` `invisible=true` Time Dim 면제 + `HomeActivity` 다단계 LTE 위젯 재요청·롤오버 감지 + `NavBarService` 롤오버 재요청) 및 USB 1·2번째 화면 시크바 확장.
+- **검증**: `c30_check` 0곳(`i18n.js` + 7개 HTML), `legacy_clamp` 0곳, `bar_guard` 36개 화면 기준값 일치, `StockMediaMelonTest` 7/7 통과, Playwright USB 1·2화면 시크바(모던 + `.legacy`) 통과, Playwright `ko`/`en`/`es` 전 화면 + 오버레이 6종 검증 통과, KitKat(`emulator-5580`) `1.0.0`(228) 설치·부팅 크래시·JS 오류 0건.
+- **배포 파일**:
+  - USB 묶음: `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip` (sha256 `c484c2f73ce0b3289ca10c20a9f9178fa1d857990a92a4f866f36e84714064f3`)
+  - 단독 APK: `k8home-1.0.0.apk` (sha256 `5155fefb3fb9aa60918c497e667d6bf9c28d7371fe8873eec3ccf6af78d9eea0`)
+  - NEMESIS 스토어: `deliverables/nemesis-store/k8home.install-1.0.0.zip` (sha256 `9d553f5e6424452856baae3fdb4e09efdedbcfd5541d85b290ef66f67f2087ed`)
+
+## 0.5.0-test166: 멜론·지니 곡 전환 후 화면 정보 미갱신 수정 · USB 1·2화면 시크바 확장 (2026-12-08)
+- **멜론·지니 곡 전환 후 화면 정보 미갱신 수정**:
+  - `src/io/github/k8home/StockMedia.java`: 순정 `HKMC_MusicStreaming` `WidgetSender.send()` 가 곡 전환·버퍼링 중 보내는 `"invisible"=true`("Time Dim") 방송을 USB 와 동일하게 `melon`/`genie` 에서도 면제(`EMPTY` 초기화 방지). `valid_media=false` 는 `modeOwner` 가 다른 음원으로 바뀐 경우에만 초기화, 빈 `filename` 방송도 `streaming` 을 비우지 않도록 보호.
+  - `src/io/github/k8home/HomeActivity.java`: LTE 버퍼링(1.5~5초) 대응 다단계 `com.hkmc.request.widgetupdate` 재요청(`STREAM_WIDGET_RETRY_MS = {350, 1100, 2300, 3800, 5500}ms`, 실제 새 제목/가수 도착 또는 `onPause` 시 즉시 취소) 도입. `sendMediaKey()`, `selectStreamTrack()` 완료(`ok`/`stalled`/`timeout`), `mediaReceiver` 내 곡 롤오버 감지(`prev.position >= 5000 && next.position + 4000 < prev.position` 또는 `duration` 3초 이상 변동, 2초 스로틀)에서 호출.
+  - `src/io/github/k8home/NavBarService.java`: 내비 실행 중 하단바·시트에서도 멜론·지니 곡 롤오버 감지 시 2초 스로틀로 `StockMedia.REQUEST` 재요청 발사.
+- **USB 음악 곡 구간 이동(시크바) 1·2번째 화면 모두 지원**:
+  - `assets/index.html`: 기존 2번째 화면(`#cc-sheet` / `media_sheet.html`)에 더해 1번째 화면(메인 3단 `.cc-u-prog` 우측 바 + 2단 `.cc-k-line`)에도 USB 전용 투명 히트 영역(`.cc-u-seek-hit`, `.cc-k-seek-hit`)·손잡이(`.cc-u-knob`, `.cc-k-knob`) 및 위임 바인더(`bindMainUsbSeek()`, `syncMainSeekKnob()`) 추가. 드래그 중 1Hz 방송 덮어쓰기 방지(`mainSeekDragging` + 750ms `sheetSeekLockUntil`), 손잡이 위치만 `style` 로 갱신해 Chrome 30 드래그 끊김 방지. 멜론·지니 진행 막대는 표시 전용 유지.
+- **실차 로그(`K8-ccNC-log-20261207-232836-2.txt`, `test165`) 분석 기록**:
+  - 현대 Gen5W(`wp_daudioplus_hyundai_kr`)에서 ccNC 테마에 멜론 정보가 안 뜬 주원인은 순정 `MelonActivity`/`GenieActivity` 화면만 열고 실제 재생을 시작하지 않아 `ModeManager.getCurrentMode()` 가 계속 `54 (0x36 = BT_AUDIO)` 에 머물러 있었기 때문(또한 `test165` USB 진단 로그 저장 2.58 MB 정상 작동 확인).
+- **검증**: `c30_check` 0곳, `legacy_clamp` 0곳, `bar_guard` 36개 화면 기준값과 같음, `StockMediaMelonTest` 7/7 통과(`invisible=true` Time Dim·빈 `filename`·`valid_media=false`·지니·BT 회귀 없음), Playwright USB 1·2화면 시크바 검증(모던 + Chrome 30 `.legacy` 모두 1화면 `.cc-u-seek-hit`·750ms 잠금·2화면 `#cc-sheet` 통과 및 멜론 무노출 확인), Android 4.4 KitKat(`emulator-5580`) `test166`(227) 설치·부팅(`TotalTime 450ms`) 및 멜론 `MODE_CHANGED(132)` + `invisible=true` + 곡 전환 브로드캐스트 무오류 통과.
+- 묶음: `private/nemesis/Gen5W-ccNC-Home-NEMESIS-0.5.0-test166-USB.zip` sha256 `df2811172dac9aa7d8d86d47aecf81f9ef29a2ecc3b3abfb8f20faf52049aba0` (`versionCode 227`).
+
 ## 배포: 0.5.0-test165 GitHub main·Release·NEMESIS 스토어 파일 (2026-12-07)
 - test164~165 반영: 실차 보고 버그 7건 수정 + 홈/분할창 앨범명 UI 개선(test164), 멜론 12곡 초과 직렬 ACK 개선 + USB 진단 로그 3단 폴백 + 순정지도→홈 하단바 싱크 + 상단바 Wi-Fi 아이콘 추가 및 무선충전 아이콘 1개 정리(test165).
 - `README.md`·`downloads/Gen5W-ccNC-Home-NEMESIS-0.5.0-test165-USB.zip`(sha256 `8020e2ea…43febf67`) 갱신, `main` 병합·푸시, Release `v0.5.0-test165` Latest.

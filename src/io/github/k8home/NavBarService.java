@@ -76,6 +76,7 @@ public final class NavBarService extends Service {
             if (!PAGE.equals(url)) return;
             if (view == parkedBarWeb) {
                 parkedBarReady = true;
+                view.evaluateJavascript(langScript(ThemePrefs.language(view.getContext())), null);
                 view.onPause();
                 Log.i(TAG, "nav bar prewarm ready");
                 return;
@@ -83,10 +84,41 @@ public final class NavBarService extends Service {
             NavBarService svc = activeService;
             if (svc != null && svc.web == view && !svc.sessionEnded) {
                 svc.pageReady = true;
+                view.evaluateJavascript(langScript(ThemePrefs.language(svc)), null);
                 svc.pollNow();
             }
         }
     };
+
+    private static String langScript(String lang) {
+        return "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.normalizeLanguage(lang) + "')";
+    }
+
+    static void notifyLanguageChanged(Context context) {
+        if (context == null) return;
+        final String js = langScript(ThemePrefs.language(context));
+        final NavBarService svc = activeService;
+        if (svc != null) {
+            svc.handler.post(new Runnable() {
+                @Override public void run() {
+                    if (svc.sessionEnded) return;
+                    if (svc.web != null && svc.pageReady) svc.web.evaluateJavascript(js, null);
+                    if (svc.panel != null) svc.panel.evaluateJavascript(js, null);
+                    if (svc.sheet != null && svc.sheetReady) svc.sheet.evaluateJavascript(js, null);
+                    if (svc.splitPanel != null && svc.splitReady) svc.splitPanel.evaluateJavascript(js, null);
+                    if (svc.splitParked != null && svc.splitParkedReady) svc.splitParked.evaluateJavascript(js, null);
+                }
+            });
+        }
+        final WebView parked = parkedBarWeb;
+        if (parked != null && parkedBarReady) {
+            parked.post(new Runnable() {
+                @Override public void run() {
+                    try { parked.evaluateJavascript(js, null); } catch (RuntimeException ignored) { }
+                }
+            });
+        }
+    }
     private long fastPollUntil;
     private int splitBtnPollSkip;
 
@@ -173,6 +205,7 @@ public final class NavBarService extends Service {
     private boolean attached;
     private volatile boolean pageReady;
     private volatile boolean sessionEnded;   // 좌표 찍기 단추·ExSL 상태 스레드도 읽음
+    private long lastStreamRolloverReqAt;
     /**
      * Stock guidance-list button stand-in (the stock one is under this row). 1920×720 positions of the
      * turn-box corner: list closed → top-right corner of the simple guidance box, list open → left of the
@@ -328,6 +361,7 @@ public final class NavBarService extends Service {
                 }
                 return;
             }
+            StockMedia prev = media;
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
             if (!media.source.equals(next.source)) transport.close();
@@ -338,6 +372,24 @@ public final class NavBarService extends Service {
             splitPositionAt = SystemClock.elapsedRealtime();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
+            if (StockMedia.isStreaming(media.source) && prev.source.equals(media.source) && prev.title.equals(media.title)) {
+                boolean posReset = prev.position >= 5000L && media.position >= 0L
+                    && media.position + 4000L < prev.position;
+                boolean durChanged = prev.duration > 0L && media.duration > 0L
+                    && Math.abs(media.duration - prev.duration) >= 3000L;
+                long nowMono = SystemClock.elapsedRealtime();
+                if ((posReset || durChanged) && nowMono - lastStreamRolloverReqAt >= 2000L) {
+                    lastStreamRolloverReqAt = nowMono;
+                    final Context app = getApplicationContext();
+                    MediaWork.HANDLER.post(new Runnable() {
+                        @Override public void run() {
+                            if (!sessionEnded) {
+                                try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+                            }
+                        }
+                    });
+                }
+            }
             UsbMusicClient.get(NavBarService.this).setClientActive("navbar",
                 attached || sheet != null || splitPanel != null, "usb".equals(media.source));
             if ("usb".equals(media.source) && !media.title.isEmpty() && !media.placeholderTitle) {
@@ -867,6 +919,7 @@ public final class NavBarService extends Service {
             parkedBarReady = false;
             web.onResume();
             pageReady = ready;
+            if (ready) web.evaluateJavascript(langScript(ThemePrefs.language(this)), null);
             Log.i(TAG, "reused prewarmed bar ready=" + ready);
             return;
         }
@@ -1509,6 +1562,7 @@ public final class NavBarService extends Service {
 
             @Override public void onPageFinished(WebView loaded, String url) {
                 if (panel != loaded || !page.equals(url)) return;
+                loaded.evaluateJavascript(langScript(ThemePrefs.language(NavBarService.this)), null);
                 lastRoutePanelScript = "";
                 pushRoute();
             }
@@ -1550,6 +1604,7 @@ public final class NavBarService extends Service {
             @Override public void onPageFinished(WebView loaded, String url) {
                 if (sheet != loaded) return;
                 sheetReady = true;
+                loaded.evaluateJavascript(langScript(ThemePrefs.language(NavBarService.this)), null);
                 sheetMediaScript = null;
                 sheetCover = null;   // 새 시트: 표지도 다시 보낸다
                 sheetExtras = null;
@@ -1786,6 +1841,7 @@ public final class NavBarService extends Service {
     /** 붙인 칸에 지금 곡·표지·가사를 넣는다(split-ready 와 같은 일). */
     private void sendSplitInitial() {
         splitReady = true;
+        if (splitPanel != null) splitPanel.evaluateJavascript(langScript(ThemePrefs.language(this)), null);
         peekAlbumForOverlayIfNeeded();
         pushSplitMedia();
         evalSplit("reportPage()");

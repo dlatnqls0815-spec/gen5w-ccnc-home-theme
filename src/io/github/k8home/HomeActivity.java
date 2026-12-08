@@ -289,11 +289,32 @@ public class HomeActivity extends Activity {
                 syncPhone();
                 return;
             }
+            StockMedia prev = media;
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
+            if (StockMedia.isStreaming(media.source)) {
+                boolean metaArrived = !media.title.isEmpty() && !media.placeholderTitle
+                    && (!media.title.equals(prev.title)
+                        || (!media.artist.isEmpty() && !media.artist.equals(prev.artist)));
+                if (metaArrived) {
+                    cancelStreamWidgetRefresh();
+                } else if (prev.source.equals(media.source) && prev.title.equals(media.title)) {
+                    boolean posReset = prev.position >= 5000L && media.position >= 0L
+                        && media.position + 4000L < prev.position;
+                    boolean durChanged = prev.duration > 0L && media.duration > 0L
+                        && Math.abs(media.duration - prev.duration) >= 3000L;
+                    long nowMono = SystemClock.elapsedRealtime();
+                    if ((posReset || durChanged) && nowMono - lastStreamRolloverReqAt >= 2000L) {
+                        lastStreamRolloverReqAt = nowMono;
+                        scheduleStreamWidgetRefresh();
+                    }
+                }
+            } else if (!StockMedia.isStreaming(StockMedia.modeOwner())) {
+                cancelStreamWidgetRefresh();
+            }
             // 들은 곡 기록 + Wi-Fi 면 그 곡 가사를 미리 저장(무선 AA 처럼 인터넷이 없을 때도 다시 보이게)
             if (!media.title.isEmpty() && !media.placeholderTitle) {
                 LyricsPrefetch.get(HomeActivity.this).notePlayed(media.title, media.artist, media.duration, media.source);
@@ -725,7 +746,7 @@ public class HomeActivity extends Activity {
         cancelInFlightStreamJump();
         UsbMusicClient.get(this).setClientActive("home", false, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
-        uiHandler.removeCallbacks(requestStreamWidget);   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
+        cancelStreamWidgetRefresh();   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
         visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.removeCallbacks(mapRevealFallback);
@@ -1353,7 +1374,9 @@ public class HomeActivity extends Activity {
             + ThemePrefs.autoStart(this) + "," + ThemePrefs.navBar(this) + "," + ThemePrefs.corners(this) + ","
             + ThemePrefs.naviSkin(this) + ",false," + ThemePrefs.soundWrite(this) + ","
             + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + "," + ThemePrefs.lyrics(this) + ","
-            + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ")", null);
+            + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ");"
+            + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
+            + javascriptString(ThemePrefs.language(this)) + ")", null);
     }
 
     /** 페이지가 뜰 때 보내는 현재 상태 묶음. "k8-resync" 동작(녹화 도구 tools/k8_replay.cjs)도 이것으로 다시 보낸다(읽기만). */
@@ -1895,10 +1918,9 @@ public class HomeActivity extends Activity {
                                         runOnUiThread(new Runnable() {
                                             @Override public void run() {
                                                 if (gen != streamJumpSeq.get() || !pageReady || isFinishing() || isDestroyed()) return;
-                                                if (status != null && status.startsWith("ok")) {
-                                                    uiHandler.removeCallbacks(requestStreamWidget);
-                                                    uiHandler.postDelayed(requestStreamWidget, 250);
-                                                    uiHandler.postDelayed(requestStreamWidget, 900);
+                                                if (status != null && (status.startsWith("ok")
+                                                        || "stalled".equals(status) || "timeout".equals(status))) {
+                                                    scheduleStreamWidgetRefresh();
                                                 }
                                                 web.evaluateJavascript(
                                                     "window.K8Home && window.K8Home.streamJumpResult && window.K8Home.streamJumpResult("
@@ -1917,6 +1939,25 @@ public class HomeActivity extends Activity {
                         changeMediaSourceInternal(source, false, false);
                         uiHandler.postDelayed(start, 400);
                     }
+                }
+            });
+        }
+
+        /** 테마 표시 언어 변경(ko/en/es). ThemePrefs(+SettingsBackup)에 저장하고 오버레이에도 전파한다. */
+        @JavascriptInterface public void setLanguage(final String lang) {
+            final String norm = ThemePrefs.normalizeLanguage(lang);
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    ThemePrefs.setLanguage(HomeActivity.this, norm);
+                    if (pageReady && web != null) {
+                        web.evaluateJavascript(
+                            "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
+                                + javascriptString(norm) + ")", null);
+                    }
+                    NavBarService.notifyLanguageChanged(HomeActivity.this);
+                    ClimateSheetService.notifyLanguageChanged(HomeActivity.this);
+                    CornerService.notifyLanguageChanged(HomeActivity.this);
                 }
             });
         }
@@ -3099,19 +3140,50 @@ public class HomeActivity extends Activity {
                 uiHandler.removeCallbacks(syncMediaSoon);
                 uiHandler.postDelayed(syncMediaSoon, 40);
             }
-            uiHandler.removeCallbacks(requestStreamWidget);
-            uiHandler.postDelayed(requestStreamWidget, 700);
+            scheduleStreamWidgetRefresh();
         }
+    }
+
+    // 멜론·지니 LTE 버퍼링(1.5~5초) 뒤에도 새 곡 제목·가수를 놓치지 않게 다단계 재요청(실제 새 제목 수신 시 즉시 취소).
+    private static final long[] STREAM_WIDGET_RETRY_MS = { 350L, 1100L, 2300L, 3800L, 5500L };
+    private int streamWidgetRetryStep = -1;
+    private long lastStreamRolloverReqAt = 0L;
+
+    private void scheduleStreamWidgetRefresh() {
+        uiHandler.removeCallbacks(requestStreamWidget);
+        streamWidgetRetryStep = 0;
+        uiHandler.postDelayed(requestStreamWidget, STREAM_WIDGET_RETRY_MS[0]);
+    }
+
+    private void cancelStreamWidgetRefresh() {
+        streamWidgetRetryStep = -1;
+        uiHandler.removeCallbacks(requestStreamWidget);
     }
 
     private final Runnable requestStreamWidget = new Runnable() {
         @Override public void run() {
-            if (!StockMedia.isStreaming(media.source)) return;
+            if (isFinishing() || isDestroyed() || streamWidgetRetryStep < 0
+                    || streamWidgetRetryStep >= STREAM_WIDGET_RETRY_MS.length) {
+                streamWidgetRetryStep = -1;
+                return;
+            }
+            if (!StockMedia.isStreaming(media.source) && !StockMedia.isStreaming(StockMedia.modeOwner())) {
+                streamWidgetRetryStep = -1;
+                return;
+            }
             // sendBroadcast 는 ActivityManager 바인더 호출: UI 스레드 밖에서(검수 test98)
             final Context app = getApplicationContext();
             MediaWork.HANDLER.post(new Runnable() {
-                @Override public void run() { app.sendBroadcast(new Intent(StockMedia.REQUEST)); }
+                @Override public void run() {
+                    try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+                }
             });
+            int prevStep = streamWidgetRetryStep;
+            streamWidgetRetryStep = prevStep + 1;
+            if (streamWidgetRetryStep < STREAM_WIDGET_RETRY_MS.length) {
+                long delta = STREAM_WIDGET_RETRY_MS[streamWidgetRetryStep] - STREAM_WIDGET_RETRY_MS[prevStep];
+                uiHandler.postDelayed(this, Math.max(200L, delta));
+            }
         }
     };
 

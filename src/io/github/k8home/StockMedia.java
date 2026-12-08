@@ -285,12 +285,15 @@ final class StockMedia {
         }
 
         boolean usb = "usb".equals(nextSource);
+        boolean streaming = isStreaming(nextSource);
         boolean invisibleFlag = Boolean.TRUE.equals(flag(data.get("invisible")));
         boolean invalidMedia = Boolean.FALSE.equals(flag(data.get("valid_media")));
-        // HKMC_USBMusic(j/a.send): USB 위젯의 "invisible"=true 는 "send Time Dim is true"(곡 전환 중 시간 표시 흐림)이지
-        // 재생 종료가 아니다. 이를 EMPTY 로 바꾸면 다음 곡마다 USB 를 잃고 블루투스로 이탈한다(버그 3 실차 수정).
-        if (usb) {
-            if (invalidMedia && !"usb".equals(owner)) {
+        // HKMC_USBMusic(j/a.send) 및 HKMC_MusicStreaming(c/b.send): 위젯의 "invisible"=true 는
+        // "send Time Dim is true"(곡 전환·버퍼링 중 시간 표시 흐림)이지 재생 종료가 아니다.
+        // 이를 EMPTY 로 바꾸면 멜론·지니 곡 전환 뒤 뒤이어 오는 시간 방송(filename 없음)이 모두 버려지고
+        // 화면 정보가 멈추거나 비게 된다(0.5.0-test166 수정).
+        if (usb || streaming) {
+            if (invalidMedia && !nextSource.equals(owner)) {
                 return nextSource.equals(source) ? EMPTY : this;
             }
             if (invisibleFlag && !data.containsKey("filename") && !data.containsKey("artist_name")
@@ -301,7 +304,6 @@ final class StockMedia {
         } else if (invisibleFlag || invalidMedia) {
             return nextSource.equals(source) ? EMPTY : this;
         }
-        boolean streaming = isStreaming(nextSource);
         if (streaming) logStreamBroadcast(nextSource, data);
         boolean sameSource = nextSource.equals(source);
         String titleKey = "nature".equals(nextSource) ? "title" : "filename";
@@ -314,7 +316,7 @@ final class StockMedia {
             && incomingRawTitle.equals(rawFilename);
         String nextTitle = usbMatchesRaw ? title
             : hasTitleKey ? incomingRawTitle : sameSource ? title : "";
-        if (nextTitle.isEmpty()) return sameSource && hasTitleKey && !usb ? EMPTY : this;
+        if (nextTitle.isEmpty()) return sameSource && hasTitleKey && !usb && !streaming ? EMPTY : this;
         String nextRawFilename = usb
             ? (usbMatchesRaw ? rawFilename
                 : (hasTitleKey && BroadcastCoverArt.isAudioFilePath(incomingRawTitle) ? incomingRawTitle

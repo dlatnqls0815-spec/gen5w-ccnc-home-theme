@@ -48,6 +48,7 @@ public final class CornerService extends Service {
         "com.android.launcher3/" // stock 5W menu (AppsMenu) has its own row; HOME may be moved to the theme
     };
 
+    private static volatile CornerService activeService;
     private final Handler handler = new Handler();
     private final Set<String> launchers = new HashSet<String>();
     private WindowManager windows;
@@ -215,8 +216,21 @@ public final class CornerService extends Service {
         else if (!want && attached) detach();
     }
 
+    static void notifyLanguageChanged(Context context) {
+        final CornerService svc = activeService;
+        if (svc == null || context == null) return;
+        final String js = "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(context) + "')";
+        svc.handler.post(new Runnable() {
+            @Override public void run() {
+                if (svc.keys != null && svc.keysReady) svc.keys.evaluateJavascript(js, null);
+                if (svc.mediaBox != null && svc.mediaReady) svc.mediaBox.evaluateJavascript(js, null);
+            }
+        });
+    }
+
     @Override public void onCreate() {
         super.onCreate();
+        activeService = this;
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
         pollThread = new HandlerThread("k8home-corner-poll");
@@ -322,7 +336,9 @@ public final class CornerService extends Service {
 
             @Override public void onPageFinished(WebView loaded, String url) {
                 if (!PAGE.equals(url)) return;
-                loaded.evaluateJavascript("window.K8CornerView.part('" + (isKeys ? "keys" : "media") + "')", null);
+                loaded.evaluateJavascript(
+                    "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(CornerService.this) + "');"
+                    + "window.K8CornerView.part('" + (isKeys ? "keys" : "media") + "')", null);
                 if (isKeys) keysReady = true;
                 else {
                     mediaReady = true;
@@ -460,6 +476,7 @@ public final class CornerService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (activeService == this) activeService = null;
         running = false;
         handler.removeCallbacksAndMessages(null);
         if (pollWorker != null) pollWorker.removeCallbacksAndMessages(null);
