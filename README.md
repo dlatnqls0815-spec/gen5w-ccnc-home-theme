@@ -5,7 +5,7 @@
 **현대 · 기아 · 제네시스 Gen5W(1920×720) 전차종을 위한 차세대 ccNC 홈 테마**  
 *Next-gen ccNC Home Theme for Hyundai · Kia · Genesis Gen5W (1920×720) — All Models Supported*
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.0-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.3-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-%EC%A0%84%EC%B0%A8%EC%A2%85%20%ED%98%B8%ED%99%98%20%2F%20All%20Models-1f6feb?style=for-the-badge)](#-지원-차종--전차종-호환-compatible-vehicles)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-다국어-지원-한국어--english--español)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-%EB%B0%94%EB%A1%9C%20%EC%B2%B4%ED%97%98%ED%95%98%EA%B8%B0-d0662e?style=for-the-badge)](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
@@ -28,17 +28,17 @@
 
 ---
 
-## ⬇️ 내려받기 & 빠른 설치 (`v1.0.0`, 2026-12-08)
+## ⬇️ 내려받기 & 빠른 설치 (`v1.0.3`, 2026-12-08)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 정식 배포본으로 연결되는 주소 (**공유 시 이 주소를 사용하세요**) |
-| [**Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip?raw=1) | NEMESIS USB 설치 묶음 (테마 앱 + 곡 넘김·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미 포함) |
-| [**k8home-1.0.0.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.0/k8home-1.0.0.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치할 때) |
+| [**Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip?raw=1) | NEMESIS USB 설치 묶음 (테마 앱 + 곡 넘김·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미 포함) |
+| [**k8home-1.0.3.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.3/k8home-1.0.3.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치할 때) |
 | [**🌐 라이브 웹 데모 (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | PC·스마트폰 브라우저에서 설치 없이 바로 화면·테마·다국어 체험 |
 
 ### USB 설치 방법 (3단계)
-1. `Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip`을 풀어 안의 `NEMESIS.data`와 `packages` 폴더를 USB 최상위에 복사합니다 *(기존 `NEMESIS.data`가 있으면 먼저 백업)*.
+1. `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip`을 풀어 안의 `NEMESIS.data`와 `packages` 폴더를 USB 최상위에 복사합니다 *(기존 `NEMESIS.data`가 있으면 먼저 백업)*.
 2. 정차 상태에서 차량 **NEMESIS 매니저 → Package Store → USB → `88_ccNC_Theme` 설치**.
 3. **My Packages → `88_ccNC_Theme` → Launch** *(자세한 안내: [네메시스 설치 가이드](docs/NEMESIS_INSTALL.md))*.
 
@@ -109,6 +109,11 @@
 
 ## 📝 변경 이력 (Changelog)
 
+### **`v1.0.3` (2026-12-08) — 다국어 실차 적용 · 설정 순정 바로가기 · 사용자 바로가기**
+- **🌐 영어·스페인어 실차 적용 수정**: 1.0.0 APK 에 다국어 엔진(`i18n.js`)이 빠져 차에서 언어가 바뀌지 않던 문제 수정, 스와이프·스크롤 때 한국어가 잠깐 보이던 깜빡임(운전자 이름 등) 제거, 남아 있던 한국어 문구(날씨·하이브리드·미디어 허브·가사 미리 받기 등) 번역
+- **⚙️ 설정 타일 → 순정 5W 설정 바로 열기**: 차량·내비게이션·사운드·기기 연결·사용자 프로필·음성인식·디스플레이·버튼·일반 타일이 순정 설정의 같은 화면을 바로 엽니다(기본 켜짐, `화면구성 › 테마 설정 › 설정 타일 순정 설정으로 열기`에서 끄기 가능)
+- **➕ 사용자 바로가기 만들기·삭제**: 전체 메뉴 `바로가기 추가` 타일에서 그 차에 설치된 앱을 골라 타일 생성(이름 = 앱 이름, 최대 20개), 관리 화면·재배치 화면에서 삭제. 예전 `바로가기 설정` 창이 먹통처럼 보이던 문제 해결
+
 ### **`v1.0.0` (2026-12-08) — 정식 메인 릴리스**
 - **🌐 다국어 지원 (`한국어 · English · Español`)**: `화면구성 › 테마 설정 › 언어 / Language / Idioma` 선택기 추가, 메인 테마 + 오버레이 6종(내비 하단바·재생 시트·분할창·공조 시트·경로 패널·코너 버튼) 일괄 번역 및 업데이트 자동 백업/복원 지원
 - **🎵 멜론·지니 곡 전환 후 화면 정보 미갱신 수정**: 순정 `HKMC_MusicStreaming`의 곡 전환 중 `invisible=true`("Time Dim") 방송으로 상태가 초기화되던 버그 수정 + LTE 버퍼링(1.5~5초) 대응 다단계 위젯 재요청 및 곡 롤오버 자동 감지 추가(홈·하단바 시트 모두 반영)
@@ -149,7 +154,7 @@
 
 - **Compatibility**: Works on **all Hyundai · Kia · Genesis Gen5W (1920×720, Android 4.4 / API 19)** head units capable of running NEMESIS Manager (Gasoline, Diesel, Hybrid, EV — unsupported vehicle options hide automatically).
 - **Languages**: Built-in **Korean · English · Español** selector under `Screen Layout › Theme Settings › Language` (applies across Home, Apps, Settings, Quick Control, Climate Sheet, and Stock Navi Bottom Bar).
-- **USB Install**: Extract `Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip` so `NEMESIS.data` and `packages` sit at the USB root → **NEMESIS Manager → Package Store → USB → `88_ccNC_Theme` → Install** → **My Packages → Launch**.
+- **USB Install**: Extract `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip` so `NEMESIS.data` and `packages` sit at the USB root → **NEMESIS Manager → Package Store → USB → `88_ccNC_Theme` → Install** → **My Packages → Launch**.
 
 </details>
 
@@ -158,7 +163,7 @@
 
 - **Compatibilidad**: Compatible con **todos los vehículos Hyundai · Kia · Genesis Gen5W (1920×720, Android 4.4 / API 19)** con NEMESIS Manager (Gasolina, Diésel, Híbrido y EV; las opciones no compatibles se ocultan automáticamente).
 - **Idiomas**: Selector integrado **한국어 · English · Español** en `Diseño de pantalla › Ajustes de tema › Idioma` (se aplica en todo el tema, la barra inferior de navegación y los paneles).
-- **Instalación por USB**: Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.0-USB.zip` dejando `NEMESIS.data` y `packages` en la raíz del USB → **NEMESIS Manager → Package Store → USB → `88_ccNC_Theme` → Install** → **My Packages → Launch**.
+- **Instalación por USB**: Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip` dejando `NEMESIS.data` y `packages` en la raíz del USB → **NEMESIS Manager → Package Store → USB → `88_ccNC_Theme` → Install** → **My Packages → Launch**.
 
 </details>
 

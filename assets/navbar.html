@@ -769,8 +769,8 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     } else if (lastNavTitle) {
       off.hidden = true;
       meta.hidden = false;
-      if (titleEl.querySelector('.bb-skel-line') || titleEl.textContent !== lastNavTitle) titleEl.textContent = lastNavTitle;
-      if (subEl.querySelector('.bb-skel-line') || subEl.textContent !== lastNavArtist) subEl.textContent = lastNavArtist;
+      if (titleEl.querySelector('.bb-skel-line') || titleEl.textContent !== (window.K8I18N ? K8I18N.t(lastNavTitle) : lastNavTitle)) titleEl.textContent = (window.K8I18N ? K8I18N.t(lastNavTitle) : lastNavTitle);
+      if (subEl.querySelector('.bb-skel-line') || subEl.textContent !== (window.K8I18N ? K8I18N.t(lastNavArtist) : lastNavArtist)) subEl.textContent = (window.K8I18N ? K8I18N.t(lastNavArtist) : lastNavArtist);
     } else {
       off.hidden = false;
       meta.hidden = true;

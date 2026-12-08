@@ -558,7 +558,7 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     artSkel.hidden = !(sheetMetaLoading() || ((sheetSearching || !!requestedSheetCover) && !hasCover && sheetKnown));
   }
   function setSheetText(el, text) {
-    if (el.querySelector('.skel-line') || el.textContent !== text) el.textContent = text;
+    if (el.querySelector('.skel-line') || el.textContent !== (window.K8I18N ? K8I18N.t(text) : text)) el.textContent = (window.K8I18N ? K8I18N.t(text) : text);
   }
   function renderSheetMeta() {
     var loading = sheetMetaLoading();

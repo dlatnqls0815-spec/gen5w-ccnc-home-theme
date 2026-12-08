@@ -3,6 +3,38 @@
   'use strict';
 
   var EN = {
+    "앱 목록": "App List",
+    "바로가기 추가": "Add Shortcut",
+    "바로가기 만들기·삭제": "Create / Delete Shortcuts",
+    "오른쪽 앱 목록에서 앱을 누르면 바로가기가 만들어집니다.": "Tap an app in the list on the right to create a shortcut.",
+    "이 기기에서 고를 수 있는 앱이 없습니다.": "No apps available on this device.",
+    "눌러서 추가": "tap to add",
+    "추가됨": "Added",
+    "이미 있는 바로가기입니다": "Shortcut already exists",
+    "바로가기는 최대 20개까지 만들 수 있습니다": "You can create up to 20 shortcuts",
+    "바로가기를 만들었습니다": "Shortcut created",
+    "바로가기를 삭제했습니다": "Shortcut deleted",
+    "설정 타일 순정 설정으로 열기": "Open Stock Settings from Tiles",
+    "설정 화면의 차량·내비게이션·사운드 등 타일을 누르면 순정 5W 설정의 같은 화면을 바로 엽니다. 끄면 테마 안의 설정 화면을 엽니다. 화면구성은 늘 테마 화면입니다.": "Tapping Vehicle, Navigation, Sound and other tiles in Settings opens the same stock 5W settings screen. When off, the theme settings screens open. Screen Layout always opens the theme screen.",
+    "Kia Connect 날씨를 기다리는 중입니다.": "Waiting for Kia Connect weather.",
+    "Kia Connect 오늘 날씨": "Kia Connect Today's Weather",
+    "기온 대기": "Waiting for temp",
+    "바깥 기온 대기": "Waiting for outside temp",
+    "전기 모터 사용량": "Electric Motor Usage",
+    "차 값": "Car value",
+    "단위 확인 전": "unit unverified",
+    "사운드 스케이프": "Soundscape",
+    "기아 사운드 스케이프": "Kia Soundscape",
+    "차량 스트리밍": "Car Streaming",
+    "음악 스트리밍": "Music Streaming",
+    "검색/경로": "Search/Route",
+    "K8 마이드라이브": "K8 MyDrive",
+    "선택한 사진 없음": "No photo selected",
+    "순정 디지털 액자 사진": "Stock Digital Frame photo",
+    "순정 저장 테마 번호": "Stock Saved Theme No.",
+    "테마 그래픽 스타일을 선택합니다. 차량 계기판(클러스터) 테마는 순정 차량 설정에서 변경합니다.": "Choose the theme graphic style. The cluster theme is changed in the stock vehicle settings.",
+    "테마 배경과 전체 메뉴 타일의 색감 스타일을 선택합니다.": "Choose the color style of the theme background and menu tiles.",
+    "Wi-Fi 가 있을 때 들은 곡·USB·멜론/지니 목록의 가사를 미리 받아 두면, 무선 안드로이드 오토처럼 인터넷이 없을 때도 보입니다.": "Download lyrics for played, USB and Melon/Genie tracks over Wi-Fi so they show even without internet (e.g. wireless Android Auto).",
     // Language selector
     '언어': 'Language',
     '언어/Language': 'Language',
@@ -624,6 +656,38 @@
   };
 
   var ES = {
+    "앱 목록": "Lista de apps",
+    "바로가기 추가": "Añadir acceso",
+    "바로가기 만들기·삭제": "Crear / eliminar accesos",
+    "오른쪽 앱 목록에서 앱을 누르면 바로가기가 만들어집니다.": "Toca una app de la lista de la derecha para crear un acceso.",
+    "이 기기에서 고를 수 있는 앱이 없습니다.": "No hay apps disponibles en este equipo.",
+    "눌러서 추가": "toca para añadir",
+    "추가됨": "Añadido",
+    "이미 있는 바로가기입니다": "El acceso ya existe",
+    "바로가기는 최대 20개까지 만들 수 있습니다": "Puedes crear hasta 20 accesos",
+    "바로가기를 만들었습니다": "Acceso creado",
+    "바로가기를 삭제했습니다": "Acceso eliminado",
+    "설정 타일 순정 설정으로 열기": "Abrir ajustes OEM desde mosaicos",
+    "설정 화면의 차량·내비게이션·사운드 등 타일을 누르면 순정 5W 설정의 같은 화면을 바로 엽니다. 끄면 테마 안의 설정 화면을 엽니다. 화면구성은 늘 테마 화면입니다.": "Al tocar Vehículo, Navegación, Sonido y otros mosaicos de Ajustes se abre la misma pantalla de ajustes OEM 5W. Si está desactivado, se abren las pantallas del tema. Diseño de pantalla siempre abre la del tema.",
+    "Kia Connect 날씨를 기다리는 중입니다.": "Esperando el clima de Kia Connect.",
+    "Kia Connect 오늘 날씨": "Clima de hoy (Kia Connect)",
+    "기온 대기": "Esperando temp.",
+    "바깥 기온 대기": "Esperando temp. exterior",
+    "전기 모터 사용량": "Uso del motor eléctrico",
+    "차 값": "Valor del auto",
+    "단위 확인 전": "unidad sin confirmar",
+    "사운드 스케이프": "Paisaje sonoro",
+    "기아 사운드 스케이프": "Paisaje sonoro Kia",
+    "차량 스트리밍": "Streaming del auto",
+    "음악 스트리밍": "Streaming de música",
+    "검색/경로": "Buscar/Ruta",
+    "K8 마이드라이브": "K8 MyDrive",
+    "선택한 사진 없음": "Sin foto seleccionada",
+    "순정 디지털 액자 사진": "Foto del marco digital OEM",
+    "순정 저장 테마 번호": "N.º de tema guardado OEM",
+    "테마 그래픽 스타일을 선택합니다. 차량 계기판(클러스터) 테마는 순정 차량 설정에서 변경합니다.": "Elige el estilo gráfico del tema. El tema del cuadro de instrumentos se cambia en los ajustes OEM del vehículo.",
+    "테마 배경과 전체 메뉴 타일의 색감 스타일을 선택합니다.": "Elige el estilo de color del fondo y de los mosaicos del menú.",
+    "Wi-Fi 가 있을 때 들은 곡·USB·멜론/지니 목록의 가사를 미리 받아 두면, 무선 안드로이드 오토처럼 인터넷이 없을 때도 보입니다.": "Descarga por Wi-Fi las letras de las canciones escuchadas, USB y Melon/Genie para verlas sin internet (p. ej. Android Auto inalámbrico).",
     // Language selector
     '언어': 'Idioma',
     '언어/Language': 'Idioma',
@@ -1253,7 +1317,7 @@
   var curLang = 'ko';
   var listeners = [];
   var observer = null;
-  var applyScheduled = false;
+  var translatedOnce = false;
 
   function normLang(code) {
     if (code === 'en' || code === 'EN') return 'en';
@@ -1347,6 +1411,23 @@
     m = /^(오전|오후)\s+(\d{1,2}:\d{2})$/.exec(trimmed);
     if (m) return m[2] + ' ' + (m[1] === '오전' ? 'AM' : 'PM');
 
+    // 15. Lyrics download progress: "받는 중 3 / 10", "새로 저장 2곡", "저장된 가사 5곡", "다 받았습니다: 새로 2곡, 가사 없는 곡 1곡"
+    m = /^받는 중\s*(\d+)\s*\/\s*(\d+)$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Descargando ' : 'Downloading ') + m[1] + ' / ' + m[2];
+    m = /^새로 저장\s*(\d+)곡$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Nuevas: ' : 'New: ') + m[1];
+    m = /^저장된 가사\s*(\d+)곡$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Letras guardadas: ' : 'Saved lyrics: ') + m[1];
+    m = /^다 받았습니다:\s*새로\s*(\d+)곡,\s*가사 없는 곡\s*(\d+)곡$/.exec(trimmed);
+    if (m) return lang === 'es' ? ('Listo: ' + m[1] + ' nuevas, ' + m[2] + ' sin letra') : ('Done: ' + m[1] + ' new, ' + m[2] + ' without lyrics');
+    // 16. "현재 22°C" / "바깥 22°C"
+    m = /^(현재|바깥)\s+(-?[0-9.]+°[CF]?)$/.exec(trimmed);
+    if (m) return (dict[m[1]] || m[1]) + ' ' + m[2];
+
+    // 17. "내 바로가기 3/20"
+    m = /^내 바로가기\s*(\d+)\/(\d+)$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Mis accesos ' : 'My Shortcuts ') + m[1] + '/' + m[2];
+
     return str;
   }
 
@@ -1356,29 +1437,55 @@
 
   var ATTRS = ['placeholder', 'aria-label', 'title', 'data-switch-desc'];
 
+  // 속성: JS 가 새 값을 쓰면 그 값을 원문으로 삼고, 우리가 쓴 번역(__k8A)이면 원문에서 다시 번역한다.
   function applyElementAttrs(el, lang) {
     if (!el || el.nodeType !== 1) return;
     for (var i = 0; i < ATTRS.length; i++) {
       var attr = ATTRS[i];
-      var key = 'data-i18n-' + attr;
-      var orig = el.getAttribute(key);
       var cur = el.getAttribute(attr);
-      if (orig === null) {
-        if (!cur || !/[가-힣]/.test(cur)) continue;
-        if (lang === 'ko') continue;
-        el.setAttribute(key, cur);
-        orig = cur;
+      if (cur === null) continue;
+      var outs = el.__k8A;
+      var src;
+      if (outs && outs[attr] === cur && el.__k8S) {
+        src = el.__k8S[attr];
+      } else {
+        if (lang === 'ko' || !/[가-힣]/.test(cur)) {
+          if (outs && outs[attr] !== undefined) { outs[attr] = cur; el.__k8S[attr] = cur; }
+          continue;
+        }
+        src = cur;
+        if (!el.__k8S) { el.__k8S = {}; el.__k8A = {}; }
+        el.__k8S[attr] = cur;
       }
-      var nextVal = lang === 'ko' ? orig : translateCore(orig, lang);
+      var nextVal = lang === 'ko' ? src : translateCore(src, lang);
       if (cur !== nextVal) el.setAttribute(attr, nextVal);
+      el.__k8A[attr] = nextVal;
     }
+  }
+
+  // 글자 칸: __k8Ko = 원문(한국어), __k8Out = 우리가 마지막에 쓴 값.
+  // 지금 값이 __k8Out 이 아니면 JS 가 새로 쓴 것 → 그것을 원문으로 삼는다(숫자·영문으로 바뀐 것도 되돌리지 않는다).
+  function applyText(n) {
+    var v = n.nodeValue;
+    if (!v) return;
+    if (n.__k8Ko === undefined || v !== n.__k8Out) {
+      if (!/[가-힣]/.test(v)) {
+        if (n.__k8Ko !== undefined) { n.__k8Ko = v; n.__k8Out = v; }
+        return;
+      }
+      if (curLang === 'ko' && n.__k8Ko === undefined) return;
+      n.__k8Ko = v;
+    }
+    var nextText = curLang === 'ko' ? n.__k8Ko : translateCore(n.__k8Ko, curLang);
+    if (v !== nextText) n.nodeValue = nextText;
+    n.__k8Out = nextText;
   }
 
   function applyDom(node) {
     var target = node || document.body;
     if (!target) return;
-    if (curLang === 'ko' && !target.__k8TranslatedOnce) return;
-    target.__k8TranslatedOnce = true;
+    if (curLang === 'ko' && !translatedOnce) return;
+    if (curLang !== 'ko') translatedOnce = true;
 
     var stack = [target];
     while (stack.length) {
@@ -1388,23 +1495,35 @@
         var tag = cur.tagName;
         if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;
         applyElementAttrs(cur, curLang);
-        if (tag === 'SVG' || tag === 'svg') continue;
         var ch = cur.childNodes;
         for (var i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
       } else if (cur.nodeType === 3) {
-        var v = cur.nodeValue;
-        if (!v) continue;
-        if (cur.__k8Ko === undefined) {
-          if (curLang === 'ko' || !/[가-힣]/.test(v)) continue;
-          cur.__k8Ko = v;
-        } else if (/[가-힣]/.test(v) && v !== cur.__k8Ko) {
-          // Dynamic JS rewrote this text node with new Korean text
-          cur.__k8Ko = v;
-        }
-        var nextText = curLang === 'ko' ? cur.__k8Ko : translateCore(cur.__k8Ko, curLang);
-        if (v !== nextText) cur.nodeValue = nextText;
+        applyText(cur);
       }
     }
+  }
+
+  // 바뀐 곳만 곧바로(같은 마이크로태스크, 그리기 전에) 번역한다. 전엔 setTimeout 으로 미뤄
+  // 한국어가 한 번 그려진 뒤 바뀌어 스와이프·스크롤 때 깜빡였다(2026-12-08).
+  function onMutations(records) {
+    if (curLang === 'ko') return;
+    for (var r = 0; r < records.length; r++) {
+      var rec = records[r];
+      if (rec.type === 'characterData') {
+        if (rec.target.nodeType === 3) applyText(rec.target);
+      } else if (rec.type === 'attributes') {
+        applyElementAttrs(rec.target, curLang);
+      } else {
+        var added = rec.addedNodes;
+        for (var a = 0; a < added.length; a++) {
+          var n = added[a];
+          if (n.nodeType === 3) applyText(n);
+          else if (n.nodeType === 1) applyDom(n);
+        }
+      }
+    }
+    // 방금 우리가 바꾼 것으로 생긴 기록은 버린다(되풀이 방지).
+    if (observer) observer.takeRecords();
   }
 
   function syncObserver() {
@@ -1414,15 +1533,9 @@
       return;
     }
     if (!observer) {
-      observer = new MutationObserver(function () {
-        if (applyScheduled || curLang === 'ko') return;
-        applyScheduled = true;
-        setTimeout(function () {
-          applyScheduled = false;
-          if (curLang !== 'ko') applyDom(document.body);
-        }, 0);
-      });
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      observer = new MutationObserver(onMutations);
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true,
+        attributes: true, attributeFilter: ATTRS });
     }
   }
 

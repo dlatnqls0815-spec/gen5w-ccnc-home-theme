@@ -618,7 +618,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     }
     var alb = mediaAlbum || lyricsAlbum;
     var txt = (mediaArtist && alb) ? (mediaArtist + ' · ' + alb) : (mediaArtist || alb || '');
-    if (subEl.querySelector('.skel-line') || subEl.textContent !== txt) subEl.textContent = txt;
+    if (subEl.querySelector('.skel-line') || subEl.textContent !== (window.K8I18N ? K8I18N.t(txt) : txt)) subEl.textContent = (window.K8I18N ? K8I18N.t(txt) : txt);
     scanMarquee();
   }
 
@@ -628,7 +628,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       if (titleEl.innerHTML !== tSkel) titleEl.innerHTML = tSkel;
     } else {
       var txt = (mediaTitle && !isPlaceholderTitle(mediaTitle, mediaArtist)) ? mediaTitle : (mediaTitle || '재생 중인 미디어 없음');
-      if (titleEl.querySelector('.skel-line') || titleEl.textContent !== txt) titleEl.textContent = txt;
+      if (titleEl.querySelector('.skel-line') || titleEl.textContent !== (window.K8I18N ? K8I18N.t(txt) : txt)) titleEl.textContent = (window.K8I18N ? K8I18N.t(txt) : txt);
     }
     renderSubtitle();
     scanMarquee();
