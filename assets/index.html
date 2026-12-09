@@ -3010,6 +3010,13 @@ button.detail-settings-row.switch-row .stock-row-note {
 .cc-u-prog span { position: absolute; left: 0; top: 0; height: 3px; background: #d0662e; }
 .cc-u-seek-hit { position: absolute; left: 1495px; top: 158px; width: 343px; height: 44px; z-index: 4; cursor: pointer; }
 .cc-u-knob { position: absolute; top: 15px; width: 14px; height: 14px; margin-left: -7px; border-radius: 7px; background: #f2f4f7; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+/* 1.0.7: USB·멜론·지니 3단 오른쪽 칸을 ccNC 순서로(위 앨범 → 곡 이름·가수 → 재생바 → 이전/재생/다음). 가로 자리·폭은 그대로(시크 손잡이 계산 8+pct*3.27 유지). */
+.cc-k-art.cc-u-art { left: 1517px; top: 108px; width: 300px; height: 300px; }
+.cc-u-cur-title { top: 420px; }
+.cc-u-cur-sub { top: 452px; }
+.cc-u-prog { top: 494px; }
+.cc-u-seek-hit { top: 473px; }
+.cc-u-like { left: 1751px; top: 342px; }
 .cc-k-seek-hit { position: absolute; left: 535px; top: 523px; width: 896px; height: 48px; z-index: 4; cursor: pointer; }
 .cc-k-knob { position: absolute; top: 15px; width: 18px; height: 18px; margin-left: -9px; border-radius: 9px; background: #f2f4f7; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
 .cc-u-empty { padding: 150px 40px 0; text-align: center; font-size: 26px; line-height: 1.55; color: #8e96a0; white-space: pre-line; }
@@ -3693,6 +3700,19 @@ button.detail-settings-row.switch-row .stock-row-note {
   font-weight: 500;
 }
 .screenlayout-stage .sl-theme-list .sl-theme-row .radio-circle { -webkit-flex: none; flex: none; }
+/* 1.0.7: 설정 › 일반 › 언어의 테마 언어 목록도 화면구성 목록과 같은 모양(왼쪽 정렬, 꽉 찬 폭) */
+.gen-lang-list .sl-radio-row.sl-theme-row {
+  display: block; width: 100%; box-sizing: border-box; text-align: left;
+  min-height: 0; padding: 1.15vw 1.6vw 1.15vw 3.1vw;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06); background: transparent;
+}
+.gen-lang-list .sl-radio-row.sl-theme-row:last-child { border-bottom: 0; }
+.gen-lang-list .sl-theme-row .sl-radio-left {
+  display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; font-weight: 500;
+}
+.gen-lang-list .sl-theme-row .radio-circle { -webkit-flex: none; flex: none; }
+.gen-lang-list .sl-theme-row[aria-checked="true"] { background: rgba(39, 148, 128, 0.12); }
+.gen-lang-list .sl-theme-row[aria-checked="true"] .sl-theme-row-name { color: #53d7c0; font-weight: 600; }
 .sl-theme-row-text { display: block; -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; }
 .sl-theme-row-name { display: block; font-size: 1.46vw; color: #eef3f9; line-height: 1.25; }
 .sl-theme-row-desc {
@@ -5560,6 +5580,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var themePickerOpen = false;
   var langPickerOpen = false;
   var LANG_LIST = [
+    { id: 'auto', label: '시스템 언어 따르기', desc: '순정 설정의 언어를 따릅니다(한국어·English·Español)' },
     { id: 'ko', label: '한국어', desc: '한국어 기본 표시' },
     { id: 'en', label: 'English', desc: 'English interface' },
     { id: 'es', label: 'Español', desc: 'Interfaz en español' }
@@ -5568,6 +5589,19 @@ button.detail-settings-row.switch-row .stock-row-note {
   function i18nT(s) { return window.K8I18N && s ? window.K8I18N.t(s) : s; }
   function normalizeThemeLang(code) {
     return code === 'en' ? 'en' : (code === 'es' ? 'es' : 'ko');
+  }
+  // 1.0.7: 'auto' = 시스템(순정) 언어 따르기(차에서 기본). 실제로 그릴 언어는 자바가 정해 languageChanged(lang, setting) 로 알려 준다.
+  function langPickId() { return state.langSetting || state.lang || 'ko'; }
+  function pickThemeLanguage(id) {
+    if (id === 'auto') {
+      state.langSetting = 'auto';
+      saveDisplay();
+      if (window.K8Host && window.K8Host.setLanguage) window.K8Host.setLanguage('auto');
+      else setThemeLanguage(state.lang, false);
+      return;
+    }
+    state.langSetting = normalizeThemeLang(id);
+    setThemeLanguage(id, true);
   }
   function setThemeLanguage(code, persist) {
     var norm = normalizeThemeLang(code);
@@ -5582,6 +5616,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     renderBottomBar();
     updateAllStatuses();
     if (state.page === 'screenlayout') renderScreenLayoutStage();
+    if (state.page === 'settings' && settingsSection === 'general' && generalSection === 'language') renderSettingsControlsNow();
     if (isCcncPage(state.page)) renderCcncScreen();
     if (sheetOpen) renderSheet();
     if (window.K8I18N) window.K8I18N.applyDom(document.body);
@@ -6264,6 +6299,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (SEASON_THEMES.indexOf(data.seasonTheme) >= 0) state.seasonTheme = data.seasonTheme;
       if (THEME_LIGHT_MODES.indexOf(data.themeLightMode) >= 0) state.themeLightMode = data.themeLightMode;
       state.lang = normalizeThemeLang(data.lang);
+      // 1.0.7: 차에서는 자바(ThemePrefs, 기본 "시스템 언어 따르기")가 기준 — 첫 화면부터 그 언어로(한국어 깜빡임 없이)
+      if (window.K8Host && window.K8Host.themeLanguage) {
+        try {
+          var tl = String(window.K8Host.themeLanguage() || '').split(',');
+          if (tl[0]) state.lang = normalizeThemeLang(tl[0]);
+          state.langSetting = tl[1] === 'auto' ? 'auto' : state.lang;
+        } catch (ignoredLang) {}
+      }
       if (window.K8I18N) window.K8I18N.setLang(state.lang);
       if (['frame','clock','none'].indexOf(data.standbyMode) >= 0) state.standbyMode = data.standbyMode;
       state.settingsGrid6x1 = data.settingsGrid6x1 === true;
@@ -11170,7 +11213,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       '<span class="ccnc-pos cc-u-prog"><span style="width:' + Math.round(pct * 3.27) + 'px"></span></span>' +
       // 시크 칸 html 은 늘 같게 둔다(손잡이 자리는 syncMainSeekKnob 이 style 로만): Chrome 30 드래그 끊김 방지.
       (state.mediaSource === 'usb' ? '<span class="ccnc-pos cc-u-seek-hit" data-usb-main-seek="u"><span class="cc-u-knob"></span></span>' : '') +
-      '<button type="button" class="ccnc-pos cc-k-art" data-cc="mdetail" aria-label="재생 화면">' + musicArt() + '</button>' +
+      '<button type="button" class="ccnc-pos cc-k-art cc-u-art" data-cc="mdetail" aria-label="재생 화면">' + musicArt() + '</button>' +
       (usbLikeState() >= 0 ? '<button type="button" class="ccnc-pos cc-u-like' + (usbLikeState() === 1 ? ' on' : '') +
         '" data-cc="usb-like" aria-pressed="' + (usbLikeState() === 1) + '" aria-label="좋아요">' +
         (usbLikeState() === 1 ? LIKE_SVG_ON : LIKE_SVG_OFF) + '</button>' : '') +
@@ -11906,8 +11949,19 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<button type="button" class="sl-seg-btn" data-clock="12" aria-pressed="' + (!is24) + '">12시간</button></div></div>' +
           '<div class="detail-settings-actions">' + external('settings-general', '순정 날짜/시간 설정 열기') + '</div>';
       } else if (generalSection === 'language') {
-        gBody = '<p class="sl-desc">시스템 언어를 설정합니다.</p>' +
-          '<div class="detail-settings-row"><span>언어/Language</span><output data-system-value="language"></output></div>' +
+        // 1.0.7: 테마 언어도 여기서 고른다(전엔 화면구성 › 테마 설정에만 있어 순정 언어만 바꾸고 테마는 한국어로 남았다)
+        var gLang = '<div class="sl-theme-list gen-lang-list" role="radiogroup" aria-label="테마 언어">';
+        for (var gli = 0; gli < LANG_LIST.length; gli++) {
+          var gl = LANG_LIST[gli];
+          gLang += '<button type="button" class="sl-radio-row sl-theme-row" role="radio" data-lang-pick="' + gl.id +
+            '" aria-checked="' + (langPickId() === gl.id) + '"><span class="sl-radio-left"><span class="radio-circle"></span>' +
+            '<span class="sl-theme-row-text"><span class="sl-theme-row-name">' + gl.label + '</span>' +
+            '<small class="sl-theme-row-desc">' + gl.desc + '</small></span></span></button>';
+        }
+        gLang += '</div>';
+        gBody = '<p class="sl-desc">테마 언어와 시스템 언어를 설정합니다.</p>' +
+          '<div class="detail-settings-row"><span>테마 언어</span></div>' + gLang +
+          '<div class="detail-settings-row"><span>시스템 언어/Language</span><output data-system-value="language"></output></div>' +
           '<div class="detail-settings-actions">' + external('settings-language', '순정 언어 설정 열기') + '</div>';
       } else if (generalSection === 'keyboard') {
         gBody = '<p class="sl-desc">시스템 키보드를 설정합니다.</p>' +
@@ -13137,7 +13191,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           var lItem = LANG_LIST[li];
           langListHtml +=
             '<button type="button" class="sl-radio-row sl-theme-row" role="radio" data-lang-pick="' + lItem.id +
-            '" aria-checked="' + ((state.lang || 'ko') === lItem.id) + '">' +
+            '" aria-checked="' + (langPickId() === lItem.id) + '">' +
               '<span class="sl-radio-left">' +
                 '<span class="radio-circle"></span>' +
                 '<span class="sl-theme-row-text">' +
@@ -13150,6 +13204,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         langListHtml += '</div>';
       }
       var curLangLabel = window.K8I18N ? window.K8I18N.langLabel(state.lang || 'ko') : '한국어';
+      if (langPickId() === 'auto') curLangLabel = i18nT('자동') + ' (' + curLangLabel + ')';
       panel.innerHTML = '<p class="sl-desc">ccNC 테마의 화면과 동작을 설정합니다.</p>' +
         '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-lang" data-no-switch="1" aria-expanded="' +
         langPickerOpen + '">' +
@@ -13159,7 +13214,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         '설정 화면의 차량·내비게이션·사운드 등 타일을 누르면 순정 5W 설정의 같은 화면을 바로 엽니다. 끄면 테마 안의 설정 화면을 엽니다. 화면구성은 늘 테마 화면입니다.">' +
         '<span>설정 타일 순정 설정으로 열기</span><output id="theme-stock-settings">' + (state.stockSettingsTiles ? '켜짐' : '꺼짐') + '</output></button>' +
         '<button type="button" class="detail-settings-row" data-local="toggle-touch-beep" data-switch-desc="' +
-        '테마 화면의 단추를 누를 때 짧은 비프음을 냅니다. 순정 화면의 비프음은 순정 설정을 따릅니다.">' +
+        '테마 화면의 단추를 누를 때 순정과 같은 비프음을 냅니다. 순정 비프음 설정을 끄면 테마에서도 나지 않을 수 있습니다.">' +
         '<span>터치 효과음</span><output id="theme-touch-beep">' + (state.touchBeep ? '켜짐' : '꺼짐') + '</output></button>' +
         '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-christmas" data-no-switch="1" aria-expanded="' +
         themePickerOpen + '">' +
@@ -13207,7 +13262,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (!b || b === panel) return;
         if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
         else if (b.getAttribute('data-lang-pick')) {
-          setThemeLanguage(b.getAttribute('data-lang-pick'), true);
+          pickThemeLanguage(b.getAttribute('data-lang-pick'));
         } else if (b.getAttribute('data-local') === 'toggle-stock-settings') {
           state.stockSettingsTiles = !state.stockSettingsTiles;
           saveDisplay(); renderScreenLayoutStage();
@@ -15127,7 +15182,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     stockWriteChanged: function (on) {
       updateStockWriteUi(on === true);
     },
-    languageChanged: function (lang) {
+    languageChanged: function (lang, setting) {
+      if (setting) state.langSetting = setting === 'auto' ? 'auto' : normalizeThemeLang(setting);
       setThemeLanguage(lang, false);
     },
     systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite) {
@@ -16845,6 +16901,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     else if (button.hasAttribute('data-stock-group')) {
       stockScreenGroup = button.getAttribute('data-stock-group');
       renderSettingsControls();
+    } else if (button.hasAttribute('data-lang-pick')) {
+      pickThemeLanguage(button.getAttribute('data-lang-pick'));
     } else if (button.hasAttribute('data-clock')) {
       var selectedClock = button.getAttribute('data-clock');
       state.clock24 = selectedClock === 'system' ? null : selectedClock === '24';

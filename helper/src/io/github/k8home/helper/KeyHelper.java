@@ -262,6 +262,10 @@ public final class KeyHelper {
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
         }
+        if (trimmed.equals("navinfo")) {   // 1.0.7: 순정 지도 주야간 + EV 도착 배터리(NaviInfoWatch, 읽기만)
+            out.write((NaviInfoWatch.query() + "\n").getBytes("US-ASCII"));
+            return false;
+        }
         int code = parseKey(trimmed);
         if (code < 0) {
             out.write("bad\n".getBytes("US-ASCII"));

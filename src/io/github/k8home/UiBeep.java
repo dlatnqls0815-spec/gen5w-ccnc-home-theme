@@ -1,105 +1,93 @@
 package io.github.k8home;
 
 import android.content.Context;
-import android.media.AudioManager;
-import android.media.SoundPool;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.SystemClock;
 import android.util.Log;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
+import java.lang.reflect.Method;
 
 /**
- * 테마 화면 단추를 누를 때 나는 짧은 비프음(설정 › 테마 설정 › 터치 효과음).
+ * 테마 화면 단추를 누를 때 나는 비프음(설정 › 테마 설정 › 터치 효과음).
  *
- * 순정 5W 비프음은 안드로이드 소리 파일이 아니라 마이컴이 직접 낸다(MicomAudioManager REQ_BEEPSOUND)
- * → 테마 화면에서만 우리 소리(assets/sfx/touch-beep.mp3)를 SoundPool 로 낸다.
- * 스트림: 차 프레임워크의 안드로이드 내비 스트림(AudioManager.STREAM_NAVI = 12, NUM_STREAM_TYPES 16, 미디어 위에 섞여 나옴).
- * (마이컴 쪽 NAVI_SOUNDEFFECT 69 는 MicomAudioManager 번호라 안드로이드 스트림이 아님.)
- * 그 스트림이 없는 기기(에뮬레이터 등, NUM_STREAM_TYPES 10)는 STREAM_SYSTEM.
- * 에셋은 압축돼 APK 에 들어가므로 파일로 한 번 풀어 경로로 불러온다.
+ * 1.0.7: 순정 비프음 그대로. 순정 런처·화면이 터치마다 부르는 MicomAudioManager.beep() 를 같은 식으로 부른다
+ * (마이컴이 직접 내는 소리라 순정과 똑같고, 순정 "비프음" 설정을 따른다).
+ * 1.0.5~1.0.6 은 mp3 를 SoundPool 로 안드로이드 내비 스트림(12)에 냈는데, 차 로그(2026-12-09)에서 재생은 됐지만
+ * (AudioTrack streamType 12 → output 102 startOutput/stopOutput) 스피커로 안 나왔다: 순정 내비는 안내음 전에
+ * 마이컴에 통로를 열어 달라고(startGuideVoice) 하는데 우리는 그게 없었다.
+ * 바인더 호출이라 화면 스레드가 아닌 따로 된 스레드에서 부른다. 마이컴 라이브러리가 없으면(에뮬레이터) 조용히 넘어간다.
  */
 final class UiBeep {
     private static final String TAG = "K8Beep";
-    private static final String ASSET = "sfx/touch-beep.mp3";
-    private static final int STREAM_NAVI = 12;
     private static final long MIN_GAP_MS = 60L;
 
-    private static SoundPool pool;
-    private static int soundId;
-    private static volatile boolean ready;
+    private static Handler worker;
+    private static Object manager;
+    private static Method beep;
+    private static boolean unavailable;
     private static long lastPlayAt;
 
     private UiBeep() {}
 
-    /** 미리 불러 둔다(첫 누름에도 바로 나게). 여러 번 불러도 된다. */
-    static synchronized void prepare(Context context) {
-        if (pool != null) return;
-        Context app = context.getApplicationContext();
-        try {
-            File file = new File(app.getFilesDir(), "touch-beep.mp3");
-            copyAsset(app, file);
-            int stream = pickStream();
-            pool = new SoundPool(2, stream, 0);
-            pool.setOnLoadCompleteListener(new SoundPool.OnLoadCompleteListener() {
-                @Override public void onLoadComplete(SoundPool sp, int id, int status) {
-                    ready = status == 0;
-                    Log.i(TAG, "touch beep loaded status=" + status);
-                }
-            });
-            soundId = pool.load(file.getAbsolutePath(), 1);
-            Log.i(TAG, "touch beep prepare stream=" + stream);
-        } catch (Exception e) {
-            Log.w(TAG, "touch beep prepare failed: " + e);
-            release();
-        }
+    /** 마이컴 관리자를 미리 만들어 둔다(첫 누름에도 바로 나게). 여러 번 불러도 된다. */
+    static void prepare(Context context) {
+        final Context app = context.getApplicationContext();
+        Handler h = worker();
+        if (h != null) h.post(new Runnable() { @Override public void run() { load(app); } });
     }
 
     static void play(Context context) {
-        prepare(context);
-        SoundPool p;
+        final Context app = context.getApplicationContext();
         synchronized (UiBeep.class) {
-            long now = android.os.SystemClock.uptimeMillis();
-            if (!ready || pool == null || now - lastPlayAt < MIN_GAP_MS) return;
+            long now = SystemClock.uptimeMillis();
+            if (unavailable || now - lastPlayAt < MIN_GAP_MS) return;
             lastPlayAt = now;
-            p = pool;
         }
-        p.play(soundId, 1f, 1f, 1, 0, 1f);
+        Handler h = worker();
+        if (h == null) return;
+        h.post(new Runnable() {
+            @Override public void run() {
+                if (!load(app)) return;
+                try {
+                    beep.invoke(manager);
+                } catch (Throwable t) {
+                    Log.w(TAG, "stock beep failed: " + t);
+                }
+            }
+        });
     }
 
     static synchronized void release() {
-        if (pool != null) {
-            try { pool.release(); } catch (Exception ignored) {}
+        if (worker != null) worker.getLooper().quit();
+        worker = null;
+        manager = null;
+        beep = null;
+    }
+
+    private static synchronized Handler worker() {
+        if (worker == null) {
+            HandlerThread t = new HandlerThread("K8Beep");
+            t.start();
+            worker = new Handler(t.getLooper());
         }
-        pool = null;
-        ready = false;
+        return worker;
     }
 
-    private static int pickStream() {
+    /** 작업 스레드에서만 부른다. */
+    private static boolean load(Context app) {
+        if (beep != null) return true;
+        if (unavailable) return false;
         try {
-            Class<?> sys = Class.forName("android.media.AudioSystem");
-            int count = (Integer) sys.getMethod("getNumStreamTypes").invoke(null);
-            if (count > STREAM_NAVI) return STREAM_NAVI;
-        } catch (Throwable ignored) {}
-        return AudioManager.STREAM_SYSTEM;
-    }
-
-    private static void copyAsset(Context app, File file) throws Exception {
-        InputStream in = app.getAssets().open(ASSET);
-        try {
-            int size = in.available();
-            if (file.isFile() && size > 0 && file.length() == size) return;
-            OutputStream out = new FileOutputStream(file);
-            try {
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            } finally {
-                out.close();
-            }
-        } finally {
-            in.close();
+            Class<?> api = Class.forName("com.hkmc.media.MicomAudioManager");
+            manager = api.getConstructor(Context.class).newInstance(app);
+            beep = api.getMethod("beep");
+            Log.i(TAG, "stock beep ready");
+            return true;
+        } catch (Throwable t) {
+            unavailable = true;
+            Log.i(TAG, "stock beep unavailable: " + t);
+            return false;
         }
     }
 }

@@ -19,6 +19,9 @@ final class StockNavigation {
     static final String SEARCH = "com.hkmc.intent.action.ACTION_NAVI_TOTALSEARCH";
     static final String CURRENT_POSITION = "com.hkmc.intent.action.ACTION_NAVI_CURRENTPOS";
     static final String SETTINGS = "com.hkmc.intent.action.ACTION_NAVI_SETUP";
+    // 순정 내비 "메뉴"(재탐색·경로·주변 정보 등). 내비 매니페스트 NaviBroadcastRecevier 가 받고, 음성인식 cmdNaviMenu 도
+    // 같은 방송을 보낸다(private/oem/voicehandler). 하단바 ≡ = ccNC 의 "메뉴 목록"(1.0.7).
+    static final String MENU = "com.hkmc.intent.action.ACTION_NAVI_MENU";
     static final String CANCEL_ROUTE = "com.mobis.intent.action.CANCEL_ROUTE_SHORTCUT";
     static final String REQUEST_DESTINATION = "com.hkmc.intent.action.Request_Info_Destination";
     static final String DESTINATION_RESPONSE = "com.hkmc.intent.action.Response_Info_Destination";

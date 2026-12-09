@@ -48,6 +48,8 @@ final class StockRoute {
         String road = "", dayNight = "", mute = "", appVersion = "", mapVersion = "";
         /** 순정 내비 주야간: 1 야간, 0 주간, -1 모름(하단바는 주간 색). */
         int night = -1;
+        /** 1.0.7: 전기차 도착 때 남을 배터리(%, 길안내 중 순정 내비 로그에서, 도우미 navinfo). 모르거나 EV 아니면 -1. */
+        int evSoc = -1;
         /** Destination coordinates from DestinationInfo as sent (navi units), and its registpoint code. */
         String destLat = "", destLon = "", registPoint = "";
         /** Last navi GPS fix in decimal degrees, "" when none. */
@@ -80,6 +82,7 @@ final class StockRoute {
     private String name = "", address = "", distance = "", duration = "", eta = "";
     private String road = "", dayNight = "", mute = "", appVersion = "", mapVersion = "";
     private String destLat = "", destLon = "", registPoint = "";
+    private int evSoc = -1;
     private double gpsLat = Double.NaN, gpsLon = Double.NaN;
     private String area = "";
     private long areaRequest, areaAt;
@@ -89,7 +92,8 @@ final class StockRoute {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
             if (ILLUMINATE_ON.equals(action) || ILLUMINATE_OFF.equals(action)) {
-                setNight(ILLUMINATE_OFF.equals(action) ? 1 : 0, isInitialStickyBroadcast() ? "system (sticky)" : "system");
+                boolean sticky = isInitialStickyBroadcast();
+                systemNight(ILLUMINATE_OFF.equals(action) ? 1 : 0, sticky, sticky ? "system (sticky)" : "system");
                 return;   // 엑스트라 없는 방송(flg 만 있음)
             }
             Bundle data = intent.getExtras();
@@ -134,7 +138,7 @@ final class StockRoute {
                 if (data.containsKey("daynight_status")) {
                     dayNight = text(data.get("daynight_status"));
                     int next = nightFrom(dayNight);
-                    if (next >= 0) setNight(next, "navi");
+                    if (next >= 0) naviMapNight(next, "navi");
                 }
                 if (data.containsKey("Value")) mute = text(data.get("Value"));
                 if (data.containsKey("appVersion")) appVersion = text(data.get("appVersion"));
@@ -297,6 +301,40 @@ final class StockRoute {
     }
 
     /** 주야간이 바뀌었으면 기억하고 화면에 알린다. 순정 sticky·내비 방송 중 나중에 온 값이 이긴다(둘은 같은 신호에서 나온다). */
+    /*
+     * 1.0.7 주야간 우선순위(EV6 제보: 07:40 지도는 주간인데 하단바는 야간).
+     * 예전엔 계기 조도(ILLUMINATE)와 내비 DAYNIGHT_CHANGED 중 "마지막에 온 값"을 썼고, 하단바가 다시 붙을 때마다(register)
+     * 조도 sticky 를 다시 적용해 내비가 주간으로 바꾼 뒤에도 야간으로 덮었다. 해 뜬 직후·흐린 날처럼 조도와 지도가 다르거나,
+     * 내비 지도 주야간을 고정한 차에서는 지도와 테마가 어긋난다.
+     * 이제: 순정 지도가 실제로 쓰는 값(DAYNIGHT_CHANGED·도우미 navinfo 의 ExFW 로그)을 먼저, 모를 때만 조도.
+     * 듣지 않는 동안 조도가 바뀌었으면(sticky 가 지도 값을 받을 때의 조도와 다름) 내비도 그사이 바뀌었을 수 있어 지도 값을 버린다.
+     */
+    private int sysNight = -1, naviNight = -1, sysAtNavi = -1;
+
+    private void systemNight(int value, boolean sticky, String source) {
+        sysNight = value;
+        if (naviNight >= 0) {
+            if (sticky && value != sysAtNavi) {
+                Log.i(TAG, "map day/night " + naviNight + " stale (system changed while not listening)");
+                naviNight = -1;
+            } else if (!sticky) {
+                sysAtNavi = value;   // 들으면서 본 변화: 지도도 바뀌면 DAYNIGHT_CHANGED 가 따로 온다
+            }
+        }
+        applyNight(source);
+    }
+
+    private void naviMapNight(int value, String source) {
+        naviNight = value;
+        sysAtNavi = sysNight;
+        applyNight(source);
+    }
+
+    private void applyNight(String source) {
+        int effective = naviNight >= 0 ? naviNight : sysNight;
+        if (effective >= 0) setNight(effective, source + (naviNight >= 0 ? " [map]" : " [system]"));
+    }
+
     private void setNight(int next, String source) {
         nightLive = true;
         if (next == night) return;
@@ -349,7 +387,7 @@ final class StockRoute {
         // 지금 주야간을 바로 채운다(같은 sticky 가 onReceive 로도 오지만 그건 다음 루프라 첫 화면이 옛 색으로 한 번 칠해진다).
         String stickyAction = sticky == null ? null : sticky.getAction();
         if (ILLUMINATE_ON.equals(stickyAction) || ILLUMINATE_OFF.equals(stickyAction)) {
-            setNight(ILLUMINATE_OFF.equals(stickyAction) ? 1 : 0, "system (register)");
+            systemNight(ILLUMINATE_OFF.equals(stickyAction) ? 1 : 0, true, "system (register)");
         } else {
             Log.i(TAG, "no system day/night sticky, keep " + night);
         }
@@ -374,6 +412,7 @@ final class StockRoute {
         if (listeners.size() == 1) {
             register();
             handler.post(poll);
+            startInfoPoll();
         }
         // 음성 명령 등으로 하단바보다 먼저 길안내가 시작돼 목적지·시간이 비어 있으면 바로 다시 묻기 시작(검수 2026-12-01)
         if (active && burstStep < 0 && ((name.isEmpty() && address.isEmpty()) || (duration.isEmpty() && eta.isEmpty()))) startBurst();
@@ -382,7 +421,10 @@ final class StockRoute {
 
     void stop(Listener listener) {
         if (!listeners.remove(listener)) return;
-        if (listeners.isEmpty()) handler.removeCallbacks(poll);
+        if (listeners.isEmpty()) {
+            handler.removeCallbacks(poll);
+            stopInfoPoll();
+        }
         unregisterIfIdle();
     }
 
@@ -459,6 +501,7 @@ final class StockRoute {
         snapshot.road = area.isEmpty() ? road : area;
         snapshot.dayNight = dayNight;
         snapshot.night = night;
+        snapshot.evSoc = active ? evSoc : -1;
         snapshot.mute = mute;
         snapshot.appVersion = appVersion;
         snapshot.mapVersion = mapVersion;
@@ -470,6 +513,67 @@ final class StockRoute {
             snapshot.curLon = String.valueOf(gpsLon);
         }
         return snapshot;
+    }
+
+    /*
+     * 1.0.7: NEMESIS 도우미 "navinfo" — 순정 지도 실제 주야간과 EV 도착 배터리(순정 내비 로그, 읽기만).
+     * 화면이 구독하는 동안만 3초마다(길안내 아닐 땐 10초). 도우미가 없거나 예전 판(bad)이면 1분 쉬었다 다시.
+     */
+    private android.os.HandlerThread infoThread;
+    private Handler infoWorker;
+    private int infoGen;
+
+    private void startInfoPoll() {
+        if (infoThread != null) return;
+        infoThread = new android.os.HandlerThread("k8-navinfo");
+        infoThread.start();
+        infoWorker = new Handler(infoThread.getLooper());
+        final int gen = ++infoGen;
+        infoWorker.post(new Runnable() {
+            @Override public void run() {
+                final String reply = MediaKeys.queryNaviInfo();
+                final int[] v = parseNaviInfo(reply);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (gen == infoGen) applyNaviInfo(v);
+                    }
+                });
+                Handler w = infoWorker;
+                if (w != null && gen == infoGen) w.postDelayed(this, v == null ? 60000 : active ? 3000 : 10000);
+            }
+        });
+    }
+
+    private void stopInfoPoll() {
+        infoGen++;
+        if (infoThread != null) infoThread.quit();
+        infoThread = null;
+        infoWorker = null;
+    }
+
+    /** "ok <주야간> <soc> <분> <m>" → {주야간, soc, 분, m}. 다른 답이면 null. */
+    static int[] parseNaviInfo(String reply) {
+        if (reply == null || !reply.startsWith("ok ")) return null;
+        String[] f = reply.trim().split("\\s+");
+        if (f.length < 5) return null;
+        int[] out = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) out[i] = Integer.parseInt(f[i + 1]);
+        } catch (NumberFormatException bad) {
+            return null;
+        }
+        return out;
+    }
+
+    private void applyNaviInfo(int[] v) {
+        if (v == null) return;
+        if (v[0] == 0 || v[0] == 1) naviMapNight(v[0], "helper");
+        int soc = v[1] >= 0 && v[1] <= 100 ? v[1] : -1;
+        if (soc != evSoc) {
+            if ((soc < 0) != (evSoc < 0)) Log.i(TAG, "ev destination soc " + soc);
+            evSoc = soc;
+            if (active) notifyListeners(false);
+        }
     }
 
     // 길안내 시작 직후 0.7·1.8·4초에 목적지를 다시 묻는다(이름·남은 시간이 다 차면 멈춤).
@@ -544,6 +648,7 @@ final class StockRoute {
     }
 
     private void clearDetails() {
+        evSoc = -1;
         name = address = distance = duration = eta = "";
         destLat = destLon = registPoint = "";
         detailsAt = 0;

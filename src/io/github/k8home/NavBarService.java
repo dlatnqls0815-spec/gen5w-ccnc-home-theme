@@ -1378,6 +1378,21 @@ public final class NavBarService extends Service {
         }
     };
 
+    // 1.0.7: 순정 내비가 메뉴 방송을 무시하면(이 차 내비 판에서 안 받으면) 예전처럼 테마 앱 목록을 열고, 이번 실행 동안은 바로 그쪽으로.
+    private static final long NAVI_MENU_CHECK_MS = 1500;
+    private static boolean naviMenuUnsupported;
+    private long naviMenuAt;
+    private final Runnable naviMenuCheck = new Runnable() {
+        @Override public void run() {
+            if (naviMenuAt == 0) return;
+            naviMenuAt = 0;
+            if (!attached || isNaviSubScreen(naviScreen) || !mapInFront() || sessionEnded || exitingToHome) return;
+            Log.w(TAG, "stock navi menu did not open in " + NAVI_MENU_CHECK_MS + "ms: fall back to theme apps");
+            naviMenuUnsupported = true;
+            handle("menu");
+        }
+    };
+
     private void handle(String action) {
         if (exitingToHome) return;
         if (action.length() == 5 && action.startsWith("pick") && action.charAt(4) >= '1' && action.charAt(4) <= '7') {
@@ -1388,6 +1403,19 @@ public final class NavBarService extends Service {
         if ("climate-sheet".equals(action)) {   // test66: 미디어 칸 밖에서 위로 쓸면 시트·공조 팝업
             ClimateSheetService.open(this);
             return;
+        }
+        if ("menu".equals(action) && !naviMenuUnsupported && attached && mapInFront()) {
+            // 1.0.7: ccNC 의 ≡ 는 "그 앱의 메뉴 목록"(지도: 재탐색·경로·주변 정보 …), ⌂ 만 홈. 순정 내비 메뉴를 연다.
+            // 메뉴는 순정 하위 화면이라 하단바는 늘 하던 대로 떨어졌다가 지도로 돌아오면 다시 붙는다.
+            if (StockNavigation.request(this, StockNavigation.MENU)) {
+                Log.i(TAG, "menu key -> stock navi menu");
+                naviMenuAt = SystemClock.elapsedRealtime();
+                handler.removeCallbacks(naviMenuCheck);
+                handler.postDelayed(naviMenuCheck, NAVI_MENU_CHECK_MS);
+                triggerNaviStateCheck(300);
+                triggerNaviStateCheck(800);
+                return;
+            }
         }
         if ("home".equals(action) || "menu".equals(action)) {
             // 홈 화면이 첫 프레임을 그릴 때까지 하단바 스트립만 유지한 뒤 크로스페이드해 순정 하단바 노출·조기 소멸을 막는다(test165).
@@ -2631,7 +2659,9 @@ public final class NavBarService extends Service {
             + quote(data.remaining) + "," + quote(data.destination) + "," + data.active + ","
             + quote(data.arrival) + "," + quote(data.road) + ");"
             // 순정 내비 주야간에 맞춰 하단바 색(같은 호출에 붙여 보냄, 페이지는 바뀔 때만 다시 칠한다)
-            + "window.K8NavBarView.night&&window.K8NavBarView.night(" + (data.night == 1) + ")";
+            + "window.K8NavBarView.night&&window.K8NavBarView.night(" + (data.night == 1) + ");"
+            // 1.0.7: 전기차면 남은 시간 차례에 거리 대신 도착 배터리(-1 이면 예전처럼 거리)
+            + "window.K8NavBarView.ev&&window.K8NavBarView.ev(" + data.evSoc + ")";
         if (!barScript.equals(lastRouteScript)) {
             lastRouteScript = barScript;
             web.evaluateJavascript(barScript, null);

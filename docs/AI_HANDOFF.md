@@ -1,5 +1,37 @@
 # K8 Gen5W 홈
 
+## 1.0.7 추가(다른 세션의 1.0.7 작업 위에, 2026-12-09, 미커밋·실차 확인 전)
+- **USB·멜론·지니 3단 오른쪽 칸**: ccNC 순서로 앨범(300px, 위 108) → 곡 이름·가수 → 재생바 → 이전/재생/다음(522). `.cc-k-art.cc-u-art` 와 `.cc-u-cur-*`/`.cc-u-prog`/`.cc-u-seek-hit`/`.cc-u-like` 세로 자리만 바꿈(가로·폭 그대로라 시크 손잡이 계산 8+pct*3.27 유지). Edge 확인 `private/emu/np-layout/`.
+- **터치 효과음이 안 들리던 원인**: 로그 `K8-ccNC-log-20261209-205349`에서 우리 AudioTrack streamType 12 → output 102 startOutput/stopOutput(0.27초)까지 정상인데 스피커로 안 나옴. 순정 내비는 마이컴 `startGuideVoice/endGuideVoice` 로 통로를 연다.
+  사용자 결정(2026-12-09): **순정 비프음 그대로** → `UiBeep` 가 `MicomAudioManager.beep()`(순정 런처가 터치마다 부르는 것)를 따로 된 스레드에서 호출. mp3·SoundPool 제거(`build.py` 에서 `assets/sfx/touch-beep.mp3` 뺌, 파일은 남김). 설명 문구 한·영·서 갱신. 차에서 `logcat -s K8Beep MicomAudioManager` 로 `stock beep ready`·`beep()!` 확인.
+- **라디오 프로그램·곡(사용자 요청, 조사만)**: 비공식·인증 없는 편성표 JSON 이 PC 에서 응답함 — KBS `static.api.kbs.co.kr/mediafactory/v1/schedule/weekly?rtype=json&local_station_code=00&channel_code=<21 1R·22 2R·23 3R·24 1FM·25 2FM·26 한민족>&program_planned_date_from/to=yyyyMMdd`(`program_title`, `service_start_time`/`end`, `image_w`),
+  MBC `miniapi.imbc.com/Schedule/schedulelist`(`Channel` STFM/FM4U/CHAM, `LiveDays`, `StartTime`/`EndTime` HHmm, `ProgramTitle`, `HDPicture`/`Picture`), SBS `static.cloud.sbs.co.kr/schedule/Y/M/D/{Power|Love}.json`(`title`, `start_time`, `program_image`), CBS `POST www.cbs.co.kr/schedule/radio/ajax`.
+  지금 곡은 MBC `miniapi.imbc.com/music/somitem?rtype=json` 만(2026-12-09 21시엔 `[]`). 라디오 소리는 마이컴 직결이라 소리 인식은 불가. 와이파이일 때만 받게(가사와 같은 규칙). 근거 PR: Kang-Jacob-GitLB/episodive#136(라이선스 미확인 → 코드 복사 금지, 주소만 참고).
+
+## 1.0.7: 제보 4건 — 언어 시스템 따르기 · ≡ 순정 내비 메뉴 · EV 도착 배터리 · 지도 주야간 우선 (2026-12-09, 미배포·실차 확인 전, 1.0.6 위)
+- **언어(제보: 순정 언어를 es/en 으로 바꾸고 재시작해도 한국어)**: 테마 언어는 `화면구성 › 테마 설정`에만 있었고, 설정 타일은 기본으로 순정 설정을 열어 사용자는 순정 언어만 바꿨음.
+  - `ThemePrefs.language()`: 저장값이 없거나 `auto` 면 시스템 언어(`Configuration.locale`, es/en/그 밖 ko). `languageSetting()`(auto/ko/en/es). 이미 직접 고른 값은 그대로.
+  - `HomeActivity`: `K8Host.themeLanguage()`(동기, "<그릴 언어>,<선택>") — 첫 화면부터 그 언어. `setLanguage('auto')` 허용, `languageChanged(lang, setting)`. 시스템 언어가 바뀌어 홈이 다시 뜨면 `syncFlags` 가 하단바·공조·코너에도 알림.
+  - `index.html`: `LANG_LIST` 맨 위 "시스템 언어 따르기", `설정 › 일반 › 언어`에 테마 언어 목록(`gen-lang-list`) + 기존 시스템 언어/순정 열기. i18n 영/서 4개(중복 0).
+  - GitHub Release `v1.0.0` 설명 맨 위에 "이 판은 언어 전환 안 됨 → v1.0.3 이상" 3개 언어 경고(자산은 그대로).
+- **≡ (내비 위 하단바)**: ccNC 매뉴얼 — ⌂ 홈, ≡ 그 앱의 메뉴 목록(지도: 주변 교통정보·재탐색·주행 가능 거리(EV)·경로·내 차 위치 공유·주변 정보·사고 속보·위치 저장·내비게이션 설정). 예전 ≡ 는 테마 앱 목록이라 ⌂ 와 거의 같았음.
+  - `NavBarService.handle("menu")`: 하단바가 붙어 있고 순정 지도가 앞이면 `StockNavigation.MENU`(`com.hkmc.intent.action.ACTION_NAVI_MENU`, 순정 내비 `NaviBroadcastRecevier` 수신, 음성인식 `cmdNaviMenu` 도 같은 방송). 1.5초 안에 하위 화면이 안 뜨면 "fall back to theme apps" 로그 + 예전 동작, 그 실행 동안은 바로 예전 동작.
+- **EV 도착 배터리**(참고 `neev-c5g/ccnc-theme-for-5w`, All rights reserved → 코드 복사 없이 로그 형식만): 순정 `I/Navi` `[NEngRG][P][TBT][Items] typ:0 … ico:103 … soc:<%> rt:<분> rd:<m>`(ico:103 = 목적지, EV 아니면 soc:255 — K8 로그 전부 255).
+  - 도우미 새 `NaviInfoWatch` + 명령 `navinfo` → `ok <지도주야간 0|1|-1> <soc|-1> <분|-1> <m|-1>`. 물을 때만 `logcat -s ExFW:I Navi:I`, 90초 안 물으면 정지, 목적지 줄은 10초 지나면 -1, 다시 시작하면 주야간 -1 부터(버퍼에서 다시 읽음).
+  - `StockRoute`: 화면 구독 중 `MediaKeys.queryNaviInfo()` 를 길안내 중 3초·아니면 10초(도우미 없음/예전 판이면 60초)마다. `Snapshot.evSoc`(길안내 중만).
+  - `navbar.html` `K8NavBarView.ev(soc)`: 남은 시간 차례에만 거리 대신 배터리 그림 + `69%`(15% 이하 주황), 도착 시각 차례엔 거리. 두 모양 중 넓은 폭으로 칸 고정(전환해도 구분선·목적지 안 움직임).
+- **주야간(EV6 제보: 07:40 지도 주간·하단바 야간)**: 예전엔 조도 `ILLUMINATE`·내비 `DAYNIGHT_CHANGED` 중 마지막 값 + `register()` 마다 조도 sticky 재적용 → 해 뜬 직후처럼 조도(야간)와 지도(주간)가 다르면 지도와 어긋남.
+  - `StockRoute`: `naviNight`(DAYNIGHT_CHANGED·도우미 ExFW `screen daynight Change… daynight(1 주간|2 야간)`) 우선, 모를 때만 `sysNight`(조도). 듣지 않는 동안 조도가 바뀌었으면(sticky ≠ 지도 값 받을 때 조도) 지도 값 버림. 로그 `… day/night -> night [map]|[system]`.
+- 검증: 도우미 파서 PC 시험 `private/i18n/NaviInfoWatchTest.java` 10개 + K8 실차 로그 재생(15:15:20 야간 → 15:15:53 주간, 조도와 일치). Edge 하단바 `private/emu/ev107/ev_test.cjs`(거리↔배터리, 자리 고정, 야간, ev(-1) 예전대로, 오류 0), 언어 화면 `lang_test.cjs`(auto→es→auto 저장·번역). 에뮬레이터: 저장값 없음 + 시스템 es → 홈 스페인어(`lang-es.png`), 묶음 도우미 띄워 내비 uid 로 가짜 ExFW·Navi 줄 → 테마 `helper [map] day/night -> night/day`, `ev destination soc 69`. `helper_exsl_emu.py --package` 경로 선택 흐름 통과(실패 2건은 1.0.4 때와 같은 linker 경고 섞임). `c30_check` 0곳, `bar_guard` 36개 같음. 에뮬레이터 시스템 언어는 ko/KR 로 되돌림(테마 언어 저장값은 지워져 auto).
+- 산출(위 "1.0.7 추가" 비프음·USB 3단 배치까지 합친 판, 21:30 다시 빌드): `deliverables/검수전/k8home-1.0.7.apk`(sha256 `10ebab27…347e522b`), `Gen5W-ccNC-Home-NEMESIS-1.0.7-USB.zip`(sha256 `1ba4a985…7af4c5e`, 도우미 포함 — EV·지도 주야간은 도우미도 같이 바뀌어야 함). 합친 뒤 `c30_check` 0곳, `bar_guard` 36개 같음, Edge EV·언어 시험 오류 0.
+- 차에서 볼 것: ① 내비 지도에서 ≡ → 순정 메뉴(재탐색 등)가 열리는지, 닫으면 하단바 복귀. 안 열리면 `logcat -s K8HomeNavBar` "fall back". ② 주야간: `logcat -s K8StockRoute K8KeyHelper` 의 `navinfo map day/night`, `[map]`. ③ EV(제보자 EV6): 길안내 중 5초마다 `🔋69% | 35분`, `ev destination soc`. K8 은 표시 안 됨이 정상. ④ 순정 언어 영어로 바꿔 테마가 따라오는지(테마 언어를 직접 고른 적 있으면 그 값 유지).
+
+## 배포: v1.0.4 GitHub main·Release(Latest)·NEMESIS 스토어 파일 (2026-12-09)
+- `main` 에 1.0.4 커밋(`d6339f7`)만 병합(`d32fc7b`, 1.0.5·1.0.6 은 안 넣음) + README 한·영·서(배지·내려받기·변경 이력) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip`(1.0.3 묶음 대체) → `15f5b92` 푸시.
+  작업은 임시 worktree(`%LOCALAPPDATA%\Temp\k8main-104`, 지움)에서 해 현재 브랜치 작업 파일은 안 건드림.
+- Release `v1.0.4`: 테스트 → 정식·Latest 로 바꾸고 설명 정리(USB 묶음 sha256 `321d8e43…736f7e13c`, APK `729f353f…06ba3fad`). 테스트 `v1.0.6` 은 Pre-release 그대로. 실차 확인 전 배포.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-1.0.4.zip`(sha256 `244ab521…15eff4f3`, USB 묶음 안 `packages/` 의 그 파일).
+
 ## 1.0.6: 가사 미리 받기 — 다 받은 뒤 다시 눌러도 "또 받는" 것처럼 보이던 문제 (2026-12-08, 미배포·실차 확인 전, 1.0.5 위)
 - 제보: 가사를 다 받았는데 또 누르면 또 받는다. 코드상 저장된 곡은 파일만 보고 넘어갔지만(PRE_CACHED), ① 목록을 다시 모으고 "받는 중 N/전체"가 처음부터 올라가
   다시 받는 것처럼 보였고 ② 받다 실패한 곡(시간 초과·HTTP 오류·JSON 오류)은 기록이 없어 누를 때마다 1.2초 간격으로 다시 받았다(가사 없음 7일 재시도는 의도).

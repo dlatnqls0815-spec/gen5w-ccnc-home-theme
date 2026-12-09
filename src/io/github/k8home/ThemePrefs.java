@@ -29,12 +29,31 @@ final class ThemePrefs {
         return "ko";
     }
 
+    /**
+     * 실제로 그릴 언어(ko/en/es). 1.0.7: 고른 적이 없거나 "auto" 면 시스템(순정) 언어를 따른다 — 제보: 순정 설정에서
+     * 언어를 스페인어·영어로 바꾸고 재시작해도 테마가 한국어로 남음(테마 언어는 화면구성 › 테마 설정에만 있었다).
+     */
     static String language(Context context) {
-        return normalizeLanguage(of(context).getString(LANGUAGE, "ko"));
+        String set = languageSetting(context);
+        return "auto".equals(set) ? systemLanguage(context) : set;
+    }
+
+    /** 저장된 선택: auto / ko / en / es(없으면 auto). */
+    static String languageSetting(Context context) {
+        String v = of(context).getString(LANGUAGE, "auto");
+        return "auto".equalsIgnoreCase(v) ? "auto" : normalizeLanguage(v);
+    }
+
+    static String systemLanguage(Context context) {
+        java.util.Locale locale = null;
+        try { locale = context.getResources().getConfiguration().locale; } catch (RuntimeException ignored) { }
+        if (locale == null) locale = java.util.Locale.getDefault();
+        return normalizeLanguage(locale.getLanguage());
     }
 
     static void setLanguage(Context context, String lang) {
-        of(context).edit().putString(LANGUAGE, normalizeLanguage(lang)).apply();
+        String v = "auto".equalsIgnoreCase(lang) ? "auto" : normalizeLanguage(lang);
+        of(context).edit().putString(LANGUAGE, v).apply();
     }
 
     static boolean lyrics(Context context) {

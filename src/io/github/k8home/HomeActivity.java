@@ -1376,8 +1376,20 @@ public class HomeActivity extends Activity {
             + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + "," + ThemePrefs.lyrics(this) + ","
             + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
-            + javascriptString(ThemePrefs.language(this)) + ")", null);
+            + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ")", null);
+        // 1.0.7: "시스템 언어 따르기"에서 순정 언어가 바뀌면 홈은 새로 뜨며 여기로 온다 → 떠 있는 하단바·팝업도 맞춘다
+        String lang = ThemePrefs.language(this);
+        if (!lang.equals(lastOverlayLanguage)) {
+            boolean first = lastOverlayLanguage == null;
+            lastOverlayLanguage = lang;
+            if (!first) {
+                NavBarService.notifyLanguageChanged(this);
+                ClimateSheetService.notifyLanguageChanged(this);
+                CornerService.notifyLanguageChanged(this);
+            }
+        }
     }
+    private static String lastOverlayLanguage;
 
     /** 페이지가 뜰 때 보내는 현재 상태 묶음. "k8-resync" 동작(녹화 도구 tools/k8_replay.cjs)도 이것으로 다시 보낸다(읽기만). */
     private void pushAllToPage() {
@@ -1973,17 +1985,25 @@ public class HomeActivity extends Activity {
             });
         }
 
+        /** 1.0.7: 첫 화면용 "<그릴 언어>,<선택 auto|ko|en|es>"(동기). */
+        @JavascriptInterface public String themeLanguage() {
+            return ThemePrefs.language(HomeActivity.this) + "," + ThemePrefs.languageSetting(HomeActivity.this);
+        }
+
         /** 테마 표시 언어 변경(ko/en/es). ThemePrefs(+SettingsBackup)에 저장하고 오버레이에도 전파한다. */
         @JavascriptInterface public void setLanguage(final String lang) {
-            final String norm = ThemePrefs.normalizeLanguage(lang);
+            // 1.0.7: "auto" = 시스템(순정) 언어 따르기
+            final String setting = "auto".equalsIgnoreCase(lang) ? "auto" : ThemePrefs.normalizeLanguage(lang);
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     if (isFinishing() || isDestroyed()) return;
-                    ThemePrefs.setLanguage(HomeActivity.this, norm);
+                    ThemePrefs.setLanguage(HomeActivity.this, setting);
+                    String norm = ThemePrefs.language(HomeActivity.this);
+                    lastOverlayLanguage = norm;
                     if (pageReady && web != null) {
                         web.evaluateJavascript(
                             "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
-                                + javascriptString(norm) + ")", null);
+                                + javascriptString(norm) + "," + javascriptString(setting) + ")", null);
                     }
                     NavBarService.notifyLanguageChanged(HomeActivity.this);
                     ClimateSheetService.notifyLanguageChanged(HomeActivity.this);
