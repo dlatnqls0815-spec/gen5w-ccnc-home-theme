@@ -1,5 +1,10 @@
 # K8 Gen5W 홈
 
+## 배포: v1.0.7 테스트 릴리스(Pre-release) (2026-12-09)
+- 브랜치 `minimax/ccnc-settings` 푸시(`d5bd73c`) → Release `v1.0.7` Pre-release(태그 `d5bd73c`), Latest 는 v1.0.4 그대로. 첨부 USB 묶음 sha256 `1ba4a985…7af4c5e`, APK `10ebab27…347e522b`(내려받아 같음 확인).
+- 릴리스 설명의 "차에서 봐 주세요": ① 순정 언어 English/Español → 테마 따라옴(직접 고른 적 있으면 "시스템 언어 따르기") ② 내비 지도 ≡ → 순정 메뉴·재탐색·닫으면 하단바 복귀(앱 목록이 뜨면 실패) ③ 전기차만 5초마다 "🔋% | 남은 시간", 순정 예상 배터리와 같은지·흔들림 ④ 해 뜰/질 무렵·터널에서 지도 색 = 하단바 색 ⑤ 순정과 같은 비프음, 순정 비프 끄면 안 남 ⑥ USB·멜론·지니 오른쪽 칸 겹침·시크 ⑦ 문제 시 진단 로그 USB 저장.
+- 설치는 USB 묶음(도우미 변경). APK 만이면 EV 배터리·지도 주야간 우선은 동작 안 함.
+
 ## 1.0.7 추가(다른 세션의 1.0.7 작업 위에, 2026-12-09, 미커밋·실차 확인 전)
 - **USB·멜론·지니 3단 오른쪽 칸**: ccNC 순서로 앨범(300px, 위 108) → 곡 이름·가수 → 재생바 → 이전/재생/다음(522). `.cc-k-art.cc-u-art` 와 `.cc-u-cur-*`/`.cc-u-prog`/`.cc-u-seek-hit`/`.cc-u-like` 세로 자리만 바꿈(가로·폭 그대로라 시크 손잡이 계산 8+pct*3.27 유지). Edge 확인 `private/emu/np-layout/`.
 - **터치 효과음이 안 들리던 원인**: 로그 `K8-ccNC-log-20261209-205349`에서 우리 AudioTrack streamType 12 → output 102 startOutput/stopOutput(0.27초)까지 정상인데 스피커로 안 나옴. 순정 내비는 마이컴 `startGuideVoice/endGuideVoice` 로 통로를 연다.
