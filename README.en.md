@@ -11,6 +11,7 @@
 [![Latest Release](https://img.shields.io/badge/Release-v1.0.4-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-All%20Hyundai%20%C2%B7%20Kia%20Models-1f6feb?style=for-the-badge)](#-compatible-vehicles--all-gen5w-models)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-multilingual-support-한국어--english--español)
+[![User Guide](https://img.shields.io/badge/User%20Guide-Gestures%20%C2%B7%20Tiles%20%C2%B7%20Climate-0969da?style=for-the-badge)](#-user-guide)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Try%20in%20Browser-d0662e?style=for-the-badge)](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
 
 <br/>
@@ -46,6 +47,67 @@
 3. Open **My Packages → `88_ccNC_Theme` → Launch** *(Detailed Korean guide: [NEMESIS_INSTALL.md](docs/NEMESIS_INSTALL.md))*.
 
 > **Settings Preserved Across Updates**: Home layout, selected theme, Day/Night mode, language, and feature switches are automatically backed up outside the app and restored after every NEMESIS update.
+
+---
+
+## 📖 User Guide
+
+> [!TIP]
+> **Top 3 Essential Tips Most New Users Miss**
+> 1. **Long-press any app tile** → Drag to reorder · **Hide** unused tiles · **Unhide** default hidden tiles
+> 2. **`Add Shortcut` tile** → Add any **NEMESIS / Android app** installed on your head unit directly to All Apps *(up to 20 tiles)*
+> 3. **Swipe up from the bottom** → Open the **Climate & Seat Popup** instantly from Home or Stock Navigation
+
+### 1. 👆 Gestures & Long-Press Cheat Sheet
+
+| Action | Where to Touch | Result |
+|---|---|---|
+| **⬆️ Swipe Up** | **Bottom center** of screen (pager dots / bottom bar center) or **stock nav bottom bar** (outside media box) | **❄️ Open Climate & Seat Popup** *(temp · fan · AUTO · A/C · SYNC · FRONT/REAR defroster · ventilated/heated seats · heated steering wheel)* |
+| **⬇️ Swipe Down** | **Top status bar** | **⚡ Open Quick Control Drawer** *(Wi-Fi · brightness · navi volume · display off · split screen · voice memo · rear quiet mode / swipe up to close)* |
+| **👇 Long-Press (~1 s)** | **Any tile** on the All Apps pages | **🧩 Tile Edit / Reorder Mode** *(drag to move across positions or pages · `Hide`/`Show` · `Delete` custom shortcuts)* |
+| **👈👉 Swipe Left / Right** | **Bottom media box** *(Home · detail screens · stock nav bottom bar)* | **Swipe left = Next track / Swipe right = Previous track** |
+| **⬆️ Swipe Up** | **Media box** on detail screens or stock nav bottom bar | **🎵 Open Media Detail & Live Synced Lyrics Sheet** |
+| **👇 Long-Press (~0.5 s)** | **Slots 2–5** on the Media screen bottom bar | **🎛 Edit Media Bar Shortcuts** *(Slot 1 is fixed to Media Hub; customize Slots 2–5 with your favorite sources)* |
+| **👈 Pull Left** | **Right-edge handle** while in Stock Navigation | **📱 Open / Close Split Screen** *(swipe up/down on the split widget to cycle widgets)* |
+
+### 2. 🧩 Customize All Apps — Reorder, Hide & Add NEMESIS Apps
+
+#### ① Move & Hide / Show Tiles (`Long-Press`)
+1. Swipe left from Home to open **All Apps**.
+2. **Press and hold any app tile for ~1 second** to enter Tile Edit (Reorder) mode.
+3. **Move tiles**: **Drag** any tile freely to reorder it or move it to another page.
+4. **Hide / Show tiles**: Tap **`Hide`** below a tile to remove clutter. Scroll to the back pages to see dimmed default-hidden tiles (`Climate · Weather · DMB · Hybrid · Kia Connect · USB Video · Rear Care · Alerts · Modes`, etc.) and tap **`Show`** to bring any of them back.
+5. Tap **`✓ Save`** at the bottom or press **Back (←)** to save and exit.
+
+#### ② Add Any NEMESIS / Installed App (`Add Shortcut`)
+1. Tap the **`Add Shortcut`** tile in All Apps.
+2. The right-hand list displays **all NEMESIS and Android apps installed on your vehicle** *(scroll up/down by dragging)*.
+3. Tap any app to instantly create a **custom shortcut tile** in All Apps *(named automatically · up to 20 custom tiles)*.
+4. Custom tiles can be **long-pressed and dragged** just like built-in tiles, and removed anytime via the **`Delete`** button in `Add Shortcut` or Tile Edit mode.
+
+### 3. ❄️ Climate & Seat Popup & ⚡ Quick Control
+
+- **❄️ Climate & Seat Popup (Swipe Up from Bottom)**
+  - Swipe up from the **bottom center** on Home/Theme screens or from the **stock nav bottom bar** (outside the media box) to pull up the Climate & Seat sheet anytime.
+  - Control driver/passenger temperature, fan speed/direction, `AUTO · A/C · SYNC`, `FRONT`/`REAR` defrosters, air intake/purifier, ventilated/heated seats, and heated steering wheel in one place *(options not equipped on your trim are automatically hidden)*.
+  - You can also unhide the **`Climate`** tile in All Apps or open it via `Settings › Vehicle › Climate`.
+- **⚡ Quick Control (Swipe Down from Top)**
+  - Pull down from the top bar to open Quick Control.
+  - **`Wi-Fi` tile**: Tap to toggle Wi-Fi on/off, or **long-press to jump directly to stock Wi-Fi settings**.
+  - Tap the top-right **gear (Edit)** button to show/hide and reorder Quick Control tiles.
+
+### 4. 🎛 Hardware Buttons, Stock Navigation & Media Tips
+
+| Feature | How to Use |
+|---|---|
+| **Star (`☆`) Button** | **Short press** → `ccNC Home Theme` / **Long press** → `Stock 5W Home` *(enabled by default)* |
+| **`MEDIA` Button** | **Short press** → `ccNC Media Hub` / **Long press** → `Stock 5W Media` *(enabled by default)* |
+| **Direct Stock Settings** | Tiles on Settings Home (Vehicle, Nav, Sound, Connections, etc.) open the exact matching stock 5W settings screen *(`5W Settings` always opens stock Settings Home; toggleable under `Screen Layout › Theme Settings`)* |
+| **Stock Navigation Bar** | Attaches automatically over stock nav (auto-hides in SVM / Reverse). Tap map for **4 buttons (`Destination · Waypoint · Save · Nearby`)**, or **3 buttons (`Start · Waypoint · Options`)** on route selection |
+| **Dual-Screen USB Seek** | On USB Music, touch or drag the progress bar on **both Screen 1 and Screen 2** for second-accurate seeking |
+| **Offline Synced Lyrics** | While on Wi-Fi / hotspot, tap `Screen Layout › Theme Settings › Prefetch Lyrics` to cache synced lyrics for offline playback while driving |
+| **Themes & Language** | Change **5 Display Themes · Day/Night · Stock 5W Blue / Digital Photo Frame · Language (`한국어 · English · Español`)** under `Screen Layout › Theme Settings` |
+| **USB Diagnostic Log** | If an issue occurs, plug in a USB drive and tap `Screen Layout › Theme Settings › Save Diagnostic Log to USB` |
 
 ---
 

@@ -11,6 +11,7 @@
 [![Latest Release](https://img.shields.io/badge/Release-v1.0.4-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-Todos%20Hyundai%20%C2%B7%20Kia-1f6feb?style=for-the-badge)](#-vehículos-compatibles--todos-los-modelos-gen5w)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-soporte-multilingüe-한국어--english--español)
+[![User Guide](https://img.shields.io/badge/Gu%C3%ADa%20de%20uso-Gestos%20%C2%B7%20Mosaicos%20%C2%B7%20Clima-0969da?style=for-the-badge)](#-guía-de-uso)
 [![Live Demo](https://img.shields.io/badge/Demo%20en%20vivo-Probar%20en%20navegador-d0662e?style=for-the-badge)](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
 
 <br/>
@@ -46,6 +47,67 @@
 3. Ve a **My Packages → `88_ccNC_Theme` → Launch** *(Guía detallada en coreano: [NEMESIS_INSTALL.md](docs/NEMESIS_INSTALL.md))*.
 
 > **Ajustes conservados al actualizar**: La distribución del inicio, tema elegido, modo Día/Noche, idioma e interruptores se respaldan automáticamente fuera de la app y se restauran tras cada actualización en NEMESIS.
+
+---
+
+## 📖 Guía de uso
+
+> [!TIP]
+> **Las 3 funciones clave que más usuarios pasan por alto**
+> 1. **Mantener pulsado cualquier mosaico** → Arrastrar para mover · **Ocultar** los que no usas · **Mostrar** mosaicos ocultos de fábrica
+> 2. **Mosaico `Añadir acceso directo`** → Añade cualquier **app de NEMESIS o Android** instalada en tu coche al menú principal *(hasta 20)*
+> 3. **Deslizar hacia arriba desde abajo** → Abre al instante el **panel de Climatización y Asientos** desde Inicio o Navegación nativa
+
+### 1. 👆 Resumen rápido de gestos y pulsaciones largas
+
+| Gesto | Zona táctil | Acción |
+|---|---|---|
+| **⬆️ Deslizar hacia arriba** | **Parte inferior central** (puntos de página / centro de la barra inferior) o **barra inferior en navegación** (fuera del bloque multimedia) | **❄️ Abrir panel de Clima y Asientos** *(temperatura · ventilador · AUTO · A/C · SYNC · desempañador FRONT/REAR · asientos ventilados/calefactables · volante calefactable)* |
+| **⬇️ Deslizar hacia abajo** | **Barra superior de estado** | **⚡ Abrir Control rápido** *(Wi-Fi · brillo · vol. navegador · apagar pantalla · pantalla dividida · nota de voz · modo silencio trasero / desliza arriba para cerrar)* |
+| **👇 Mantener pulsado (~1 s)** | **Cualquier mosaico** en Todas las apps | **🧩 Modo edición de mosaicos** *(arrastrar entre posiciones o páginas · `Ocultar`/`Mostrar` · `Eliminar` accesos directos propios)* |
+| **👈👉 Deslizar izquierda / derecha** | **Bloque multimedia inferior** *(Inicio · pantallas de detalle · barra en navegación)* | **Izquierda = Pista siguiente / Derecha = Pista anterior** |
+| **⬆️ Deslizar hacia arriba** | **Bloque multimedia** en pantallas de detalle o barra en navegación | **🎵 Abrir vista detallada y letras sincronizadas** |
+| **👇 Mantener pulsado (~0,5 s)** | **Ranuras 2–5** de la barra inferior en Multimedia | **🎛 Editar accesos multimedia** *(La ranura 1 queda fija en Centro multimedia; personaliza las ranuras 2–5)* |
+| **👈 Tirar hacia la izquierda** | **Tirador lateral derecho** en Navegación de fábrica | **📱 Abrir / cerrar pantalla dividida** *(desliza arriba/abajo en el widget para cambiarlo)* |
+
+### 2. 🧩 Personalizar el menú — Mover, ocultar y añadir apps de NEMESIS
+
+#### ① Mover y ocultar / mostrar mosaicos (`Mantener pulsado`)
+1. Desliza a la izquierda desde Inicio para entrar en **Todas las apps**.
+2. **Mantén pulsado cualquier mosaico durante ~1 segundo** para activar el modo de edición (reordenar).
+3. **Mover**: **Arrastra** cualquier mosaico a la posición o página que prefieras.
+4. **Ocultar / Mostrar**: Pulsa **`Ocultar`** debajo de un mosaico para quitarlo de la vista. En las últimas páginas aparecen atenuados los mosaicos ocultos por defecto (`Clima · Tiempo · DMB · Híbrido · Kia Connect · Vídeo USB · Cuidado trasero · Alertas · Modos`, etc.): pulsa **`Mostrar`** para activarlos.
+5. Pulsa **`✓ Guardar`** abajo o el botón **Atrás (←)** para finalizar.
+
+#### ② Añadir cualquier app de NEMESIS / instalada (`Añadir acceso directo`)
+1. Pulsa el mosaico **`Añadir acceso directo`** en Todas las apps.
+2. En la lista derecha verás **todas las apps de NEMESIS y Android instaladas en el vehículo** *(desplázate arriba/abajo con el dedo)*.
+3. Toca la app que quieras para crear al instante su **mosaico propio** en el menú *(con su nombre automático · hasta 20 accesos directos)*.
+4. Puedes **mantener pulsado y arrastrar** tus accesos directos igual que el resto de mosaicos, y borrarlos con **`Eliminar`** desde `Añadir acceso directo` o desde el modo de edición.
+
+### 3. ❄️ Panel de Clima / Asientos y ⚡ Control rápido
+
+- **❄️ Clima y Asientos (deslizar hacia arriba desde abajo)**
+  - Desliza hacia arriba desde el **borde inferior central** en Inicio/Tema o desde la **barra inferior en Navegación nativa** (fuera del área multimedia) para abrir el panel al instante.
+  - Controla temperatura conductor/pasajero, ventilador y dirección, `AUTO · A/C · SYNC`, desempañador `FRONT`/`REAR`, recirculación/purificador, asientos ventilados/calefactables y volante calefactable *(las opciones que tu coche no equipe se ocultan automáticamente)*.
+  - También puedes mostrar el mosaico **`Clima`** desde el modo edición o abrirlo en `Ajustes › Vehículo › Clima`.
+- **⚡ Control rápido (deslizar hacia abajo desde arriba)**
+  - Desliza desde la barra superior para abrir el panel.
+  - **Mosaico `Wi-Fi`**: toque corto para activar/desactivar; **pulsación larga para abrir los ajustes Wi-Fi de fábrica**.
+  - Usa el botón de **engranaje (Editar)** arriba a la derecha para mostrar/ocultar y reordenar los controles.
+
+### 4. 🎛 Botones físicos, navegación nativa y trucos multimedia
+
+| Función | Cómo usarla |
+|---|---|
+| **Botón Favorito (`☆`)** | **Pulsación corta** → `Tema de inicio ccNC` / **Pulsación larga** → `Inicio 5W de fábrica` *(activo por defecto)* |
+| **Botón `MEDIA`** | **Pulsación corta** → `Centro multimedia ccNC` / **Pulsación larga** → `Multimedia 5W de fábrica` *(activo por defecto)* |
+| **Acceso a Ajustes 5W** | Los mosaicos de Ajustes (Vehículo, Navegación, Sonido, Conexiones, etc.) abren directamente su menú nativo 5W *(`Ajustes 5W` abre siempre el menú de fábrica; configurable en `Diseño de pantalla › Ajustes de tema`)* |
+| **Barra en Navegación** | Se acopla al abrir el navegador de fábrica (se oculta con cámara 360° / reversa). Al tocar el mapa muestra **4 botones (`Destino · Parada · Guardar · Cercanos`)** y al elegir ruta **3 botones (`Iniciar · Parada · Opciones`)** |
+| **Barra de búsqueda USB** | En Música USB, toca o arrastra la barra de progreso en **1.ª y 2.ª pantalla** para avanzar/retroceder con precisión de segundos |
+| **Letras sin conexión** | Con Wi-Fi / punto de acceso activo, entra en `Diseño de pantalla › Ajustes de tema › Descarga previa de letras` para ver letras sincronizadas sin conexión en ruta |
+| **Temas e idioma** | Cambia entre **5 temas visuales · Día/Noche · Fondo Azul 5W / Marco digital · Idioma (`한국어 · English · Español`)** en `Diseño de pantalla › Ajustes de tema` |
+| **Registro de diagnóstico** | Si ocurre un fallo, conecta un USB y pulsa `Diseño de pantalla › Ajustes de tema › Guardar registro en USB` |
 
 ---
 
