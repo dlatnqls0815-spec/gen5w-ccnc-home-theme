@@ -1,5 +1,37 @@
 # K8 Gen5W 홈
 
+## 1.0.9: 가사 싱크 · Wi-Fi 미탑재 차(JMK 동글 핫스팟) 가사 받기 (2026-12-10, 미배포·미커밋·실차 확인 전, 1.0.8 위)
+- 포함: 1.0.8(진단 로그 날씨) + 다른 세션의 미커밋 변경(차량 브랜드 현대/기아 구분 `HeadUnitInfo.vehicleBrand`, 마이현대 문구 i18n, `StockPhone`) — 그쪽 기록은 따로 없음.
+- **가사 싱크**
+  - 홈 `index.html mediaChanged`: 곡(제목)·음원이 바뀐 방송에 위치가 없으면 가사 시계 `mediaPos=0`(전엔 이전 곡 위치에서 계속 흘렀다. 재생 시트·분할 칸은 이미 0 으로 했음). AA·CarPlay 처럼 곡 바뀔 때만 오는 위젯에서 크게 어긋나던 것.
+  - 다른 버전 가사: `StockLyrics.fetch` 가 맞춘 가사의 곡 길이 `dur`(초, LRCLIB `duration`·NetEase ms/1000)를 저장. 저장 가사의 `dur` 가 지금 곡과 3초 넘게 다르면 Wi-Fi 일 때 다시 찾고, 못 찾으면 있던 것 유지(`lengthMismatch`, `dur` 없는 예전·USB 가사는 그대로). JS 는 길이 모른 채(0초) 찾았으면 길이를 알게 된 뒤 한 번 더 요청(`lyricsReqSec`).
+  - 손 맞춤: 홈 가사 칸 오른쪽 위 `− ±0.0s +`(0.5초 단위, ±10초, 가운데 누르면 0). `K8Host.setLyricsOffset` → prefs `lyrics_offset`(곡 키 해시). `StockLyrics.request` 가 모든 화면 콜백 JSON 에 `offset` 을 넣고, `NavBarService.pushSplitLyrics` 도 보낼 때마다 지금 값으로(`withOffset`). 재생 시트·분할 칸 `calcLyricsIndex` 에 `lyricsOffsetMs`.
+- **JMK 동글 "Wi-Fi 끊김"**: `StockLyrics.isWifiConnected` = 안드로이드 TYPE_WIFI 또는 `wirelessDefaultRoute()`(`/proc/net/route` 기본 경로가 `wlan·rtwlan·rtw·wl·ra` 이름 인터페이스로 나가고 켜져 IPv4 있음, 2초 캐시, 바뀌면 `K8Lyrics wireless default route:` 로그). 실시간 가사·미리 받기 모두 적용. 내장 LTE(rmnet 등)는 여전히 안 씀.
+  - 진단 로그 저장 직전 `K8Diag network android=<종류/상태> up=[인터페이스] wirelessDefaultRoute=<이름|null> lyricsWifi=<true|false>`(IP·MAC 없음).
+- 검증: Edge `private/emu/lyr109/lyr_test.cjs`(aa·bt: 곡 A 200초 → 곡 B 위치 없음 → `line0`, 요청 `Song B|0` → 길이 알게 된 뒤 `Song B|201` 한 번, +6초 → `line1`·`+6.0s`, 0 으로 되돌림, JSON offset 11초 → `line2`, 오류 0), `views_test.cjs`(시트·분할 오류 0). 에뮬레이터: `eth0`→`rtwlan0` 이름 바꿔 동글 흉내 → 안드로이드 `mobile` 인데 `wirelessDefaultRoute=rtwlan0 lyricsWifi=true`(바꾸기 전 false), 실제 LRCLIB 받기 성공(`Butter`, `dur:165`), 끝나고 `eth0` 복구. `c30_check` 0, `bar_guard` 36 같음, i18n 중복 0.
+- 산출: `deliverables/검수전/k8home-1.0.9.apk`(sha256 `033b6425…ab1089172`), `Gen5W-ccNC-Home-NEMESIS-1.0.9-USB.zip`(sha256 `fd19699b…a60bbd27`, 도우미는 1.0.7 과 같음 → APK 만 덮어도 됨).
+- 차에서 볼 것: ① JMK 동글 차에서 가사 미리 받기·실시간 가사가 받아지는지, 진단 로그 `K8Diag network` 줄(인터페이스 이름이 `rtwlan…` 이 아니면 `isWirelessName` 에 추가) ② CarPlay·AA·BT 곡 넘김 직후 가사가 처음부터 맞는지 ③ 맞춤 단추가 시트·분할 칸 가사에도 반영되는지(다음 곡부터 아니라 바로).
+
+## 조사: 제보 3건 — 가사 싱크 · JMK 동글 핫스팟에서 "Wi-Fi 끊김" · HUD 앨범 (2026-12-10, 코드 변경 없음)
+- **가사 싱크**: JS `lyricsIndex()` = `mediaPos + (재생 중 경과) + 300ms`. `mediaChanged` 는 `position >= 0` 일 때만 `mediaPos` 를 갱신 → 곡이 바뀐 방송에 위치가 없으면 **이전 곡 위치에서 계속 흘러감**(BT 는 1초 위치 방송으로 곧 맞지만, AA·CarPlay 위젯은 곡 바뀔 때만 오고 위치 항목은 실차 미확인). 또 곡 길이를 모르면(seconds=0) LRCLIB search·NetEase 가 길이 확인 없이 첫 결과(다른 버전·라이브)를 고름. 수정안: 곡 바뀌면 위치 0·그 시각부터, 길이 모르면 싱크 가사 대신 글 가사 또는 길이 알게 되면 다시 찾기, 가사 칸에 ±0.5초 맞춤(곡별 저장).
+- **JMK 동글 "Wi-Fi 끊김"**(23년식 Wi-Fi 미탑재 K8): `StockLyrics.isWifiConnected` = `getActiveNetworkInfo().getType()==TYPE_WIFI` 만 인정. 우리 차는 내장 `wlan0`(안드로이드가 WIFI 로 앎). JMK 핫스팟은 JMK 스크립트가 올리는 `rtwlan*` 인터페이스(easy-access 기록: 5555 를 `lo`·`rtwlan+` 만 허용)라 안드로이드 연결 관리자에 Wi-Fi 로 안 잡힐 가능성 큼 → 미리 받기뿐 아니라 **실시간 가사도 전혀 안 받음**. 수정안: 커널 인터페이스(`wlan*`·`rtwlan*`, IPv4, 기본 경로 `/proc/net/route`)도 Wi-Fi 로 인정, 진단 로그에 인터페이스·경로 추가. 확인: 제보자 차 `ip addr`·`dumpsys connectivity`.
+- **HUD 앨범 미표시**: 테마는 HUD/클러스터에 아무것도 보내거나 막지 않음, 순정 앨범 파일도 안 지움(자기 캐시만). 순정 BTAudio 는 클러스터로 제목·가수(`onUpdateClusterInfo`, `isApplySendArtistNameForHUD`, `ro.product.opt.hud.artist`)만 보내는 코드가 보이고 그림 보내는 코드는 못 찾음. 어떤 음원인지·테마 없이(순정 화면)도 안 뜨는지 확인 필요.
+  - 추가(2026-12-10): 순정 클러스터 API(`automotive` `IClusterService`/`ClusterManager`, `private/oem/automotive.dump.txt`)의 미디어 쪽은 글자만 — `updateClusterInfo(IIIString,Z)`, `updateClusterWithArtistInfo`/`WithFolderInfo(IIIString,String,Z)`, `updateClusterInfoWithArtistForMusicStreaming(IIIString,String,String,Z)`, 라디오·재생 시간. 그림(byte[]·Bitmap·Uri) 받는 미디어 메서드 없음(byte[] 는 내비 CAN 프레임용뿐). → HUD/계기판 앨범 그림은 순정 경로로 불가. 글자(제목·가수) 전송은 Binder 송신이라 사용자 승인 전 금지.
+
+## 조사: 해외 제보 "시동 후 미디어 음량이 끄기 전 값이 아니라 15로" (2026-12-10, 코드 변경 없음)
+- 테마 코드: 부팅 때는 홈만 염(BootReceiver). 미디어 음량 쓰기는 사운드 화면 슬라이더(`setMediaVolume`)·음량 키(`adjustVolume`)를 사용자가 누를 때만, 마이컴 `setVolume` 은 퀵 컨트롤 내비 안내·효과음만. 프로필은 읽기만(`StockVehicle`). → 테마가 시동 때 음량을 바꾸는 경로 없음.
+- 순정 5W `SoundSettings`: "기능별 음량 › 오디오 음량 자동 줄이기"(en "Start-up Volume Limit", es-US "Limitar volumen al dar arranque", 키 `STARTUP_VOL_LIMIT`, `defaultStartUpVolume`) — 시동 때 음량이 공장 기준보다 크면 낮추고, 곧바로 다시 켜면 이전 값 유지. 즉 끄기 전 값으로 안 돌아오는 것은 순정 동작일 수 있음.
+- 5W 음량은 음원·프로필별 저장(차 덤프 settings `VOLUMEGROUP_<음원>_<USER_1|USER_2|GUEST>`): 우리 차 FM·USB·멜론 8/10/6, 블루투스 따로 11/15/30. 시동 때 다른 음원(BT 재연결 등)이나 다른 프로필(키 인식)이 잡히면 그 값이 나옴 — "15"는 이쪽일 가능성.
+- 확정하려면 제보자 진단 로그(시동 직후 1분 안 저장): `MicomAudioService setVolumeInternal`(streamType·VolumeGroupIndex·level), BT 연결, `startUpVolLimit` 줄. 우리 로그엔 시동 직후 구간이 없음.
+
+## 1.0.8: 진단 로그에 날씨 값 넣기 (2026-12-09, 미배포·미커밋, 1.0.7 위)
+- 문제: 진단 로그(USB)는 차 logcat 버퍼(1~3분)만 담는데 테마는 날씨를 20분마다만 물어, 저장 순간 날씨 줄이 거의 없었음(12-08 실차 로그에 `K8StockWeather` 0줄). 도우미(uid system)는 테마 파일을 못 읽음(`theme.xml: Permission denied`) → 파일 칸 대신 logcat 으로.
+- `HomeActivity.logWeatherForDiagnostics()`(저장 스레드, `save-log` 직전): `StockWeather.requestNow()` 로 순정에 한 번 더 묻고 최대 2초 기다린 뒤 `K8Diag` 한 줄 — `weather reply response in Nms: {temp,type,sunrise,sunset,rain,ok,at}` 또는 `no reply in 2s, last <종류> Ns ago: {…}`/`none since start`. 위치 정보 없음. 바로 뒤 도우미가 `logcat -d` 를 덤프하므로 파일에 들어감.
+- `StockWeather`: `latest` volatile, 마지막 방송 시각·종류(`response`/`unavailable`/`update-error`).
+- 검증: 에뮬레이터(묶음 도우미 + 가상 USB): 저장 누르고 0.5초 뒤 응답 방송 → `K8Diag weather reply response in 1003ms: {"temp":7,…}` 다음 `helper log -> pull …`. 응답 없음 → `no reply in 2s, last response 26s ago`. (에뮬레이터는 앱이 USB·sdcard 에 못 써 파일 저장은 실패 — 예전부터 같음.) `c30_check` 0, `bar_guard` 36 같음.
+- 산출: `deliverables/검수전/k8home-1.0.8.apk`(sha256 `e7b4eeff…9582c3928`), `Gen5W-ccNC-Home-NEMESIS-1.0.8-USB.zip`(sha256 `ec2fee81…80c35632`, 도우미는 1.0.7 과 같음).
+- 차에서 볼 것: 진단 로그 파일에서 `K8Diag` 검색 → `reply response` 면 순정이 날씨를 줌, `no reply` 면 순정 날씨(Kia Connect)가 응답 안 함.
+
 ## 배포: v1.0.7 테스트 릴리스(Pre-release) (2026-12-09)
 - 브랜치 `minimax/ccnc-settings` 푸시(`d5bd73c`) → Release `v1.0.7` Pre-release(태그 `d5bd73c`), Latest 는 v1.0.4 그대로. 첨부 USB 묶음 sha256 `1ba4a985…7af4c5e`, APK `10ebab27…347e522b`(내려받아 같음 확인).
 - 릴리스 설명의 "차에서 봐 주세요": ① 순정 언어 English/Español → 테마 따라옴(직접 고른 적 있으면 "시스템 언어 따르기") ② 내비 지도 ≡ → 순정 메뉴·재탐색·닫으면 하단바 복귀(앱 목록이 뜨면 실패) ③ 전기차만 5초마다 "🔋% | 남은 시간", 순정 예상 배터리와 같은지·흔들림 ④ 해 뜰/질 무렵·터널에서 지도 색 = 하단바 색 ⑤ 순정과 같은 비프음, 순정 비프 끄면 안 남 ⑥ USB·멜론·지니 오른쪽 칸 겹침·시크 ⑦ 문제 시 진단 로그 USB 저장.

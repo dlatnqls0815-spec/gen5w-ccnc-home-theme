@@ -34,6 +34,8 @@ final class HeadUnitInfo {
             info.put("language", context.getResources().getConfiguration().locale.getDisplayName());
             info.put("build", Build.DISPLAY);
             info.put("release", Build.VERSION.RELEASE);
+            String brand = vehicleBrand(context);
+            if (!brand.isEmpty()) info.put("vehicleBrand", brand);
             try {
                 String version = context.getPackageManager().getPackageInfo(StockNavigation.PACKAGE, 0).versionName;
                 if (version != null) info.put("navigationAppVersion", version);
@@ -87,6 +89,8 @@ final class HeadUnitInfo {
     static JSONObject savedVehicleSettings(Context context) {
         JSONObject info = new JSONObject();
         try {
+            String brand = vehicleBrand(context);
+            if (!brand.isEmpty()) info.put("vehicleBrand", brand);
             info.put("vehicleCode", property("ro.product.vehicleinfo"));
             String swVer = property("ro.build.product2");
             if (swVer.isEmpty()) swVer = property("ro.build.product");
@@ -385,6 +389,85 @@ final class HeadUnitInfo {
         if (user < 0) return;
         int flag = Settings.System.getInt(context.getContentResolver(), user == 0 ? key : key + "_dr" + user, -1);
         if (flag == 0 || flag == 1) info.put(field, flag == 1 ? "켜짐" : "꺼짐");
+    }
+
+    private static volatile String cachedVehicleBrand;
+
+    /**
+     * 차량 제조사 구분("hyundai" / "kia" / "genesis" / "").
+     * 1) 순정 프레임워크 MobisBuildFeature 상수
+     * 2) Build·시스템 속성(wp_daudioplus_hyundai_kr / wp_daudioplus_kia_kr 등)
+     * 3) 순정 텔레매틱스 앱(com.hkmc.telematics.apps.Vrm.main) 라벨(Bluelink / Kia Connect)
+     */
+    static String vehicleBrand(Context context) {
+        String cached = cachedVehicleBrand;
+        if (cached != null) return cached;
+        String brand = detectVehicleBrand(context);
+        cachedVehicleBrand = brand;
+        return brand;
+    }
+
+    private static boolean mobisFlag(Class<?> cls, String name) {
+        try {
+            return cls.getField(name).getBoolean(null);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static String detectVehicleBrand(Context context) {
+        // 1) 순정 프레임워크 MobisBuildFeature (현대/기아/제네시스 ROM 분기 상수)
+        try {
+            Class<?> feat = Class.forName("com.mobis.config.MobisBuildFeature");
+            if (mobisFlag(feat, "FEATURE_GENESIS")) return "genesis";
+            boolean hyundai = mobisFlag(feat, "USE_ADVANCEDUI_HYUNDAI")
+                || mobisFlag(feat, "USE_NEW_GUI_4TH_HYUNDAI");
+            boolean kia = mobisFlag(feat, "USE_ADVANCEDUI_KIA")
+                || mobisFlag(feat, "USE_NEW_GUI_4TH_KIA");
+            if (hyundai && !kia) return "hyundai";
+            if (kia && !hyundai) return "kia";
+        } catch (Throwable ignored) { }
+
+        // 2) Build / 시스템 속성 ("hyundai mobis" 제조사 표기는 오탐 방지를 위해 제외)
+        if ("true".equalsIgnoreCase(property("ro.product.opt.genesis"))) return "genesis";
+        StringBuilder props = new StringBuilder();
+        String[] vals = {
+            Build.PRODUCT, Build.BRAND, Build.DEVICE, Build.DISPLAY,
+            property("ro.build.product"), property("ro.build.product2"),
+            property("ro.product.name"), property("ro.product.brand")
+        };
+        for (String v : vals) {
+            if (v == null || v.isEmpty()) continue;
+            String low = v.toLowerCase(java.util.Locale.US).replace("hyundai mobis", "")
+                .replace("hyundai_mobis", "").replace("hyundaimobis", "");
+            props.append(' ').append(low);
+        }
+        String joined = props.toString();
+        if (joined.contains("genesis")) return "genesis";
+        if (joined.contains("hyundai")) return "hyundai";
+        if (joined.contains("kia")) return "kia";
+
+        // 3) 순정 텔레매틱스 앱 라벨 (Bluelink/myHyundai vs Kia Connect/UVO)
+        if (context != null) {
+            try {
+                PackageManager pm = context.getPackageManager();
+                CharSequence lbl = null;
+                try {
+                    lbl = pm.getActivityInfo(StockApps.KIA_CONNECT, 0).loadLabel(pm);
+                } catch (Throwable ignored) { }
+                if (lbl == null || lbl.length() == 0) {
+                    lbl = pm.getApplicationLabel(pm.getApplicationInfo(StockApps.KIA_CONNECT.getPackageName(), 0));
+                }
+                if (lbl != null) {
+                    String s = lbl.toString().toLowerCase(java.util.Locale.US);
+                    if (s.contains("genesis") || s.contains("제네시스")) return "genesis";
+                    if (s.contains("bluelink") || s.contains("블루링크")
+                        || s.contains("hyundai") || s.contains("현대")) return "hyundai";
+                    if (s.contains("kia") || s.contains("uvo") || s.contains("기아")) return "kia";
+                }
+            } catch (Throwable ignored) { }
+        }
+        return "";
     }
 
     private static volatile java.lang.reflect.Method sysPropGet;

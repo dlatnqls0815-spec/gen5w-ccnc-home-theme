@@ -2676,6 +2676,15 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .cc-m-tab { top: 18px; height: 70px; padding: 0 6px; background: none; border: 0; border-bottom: 4px solid transparent; font-size: 30px; color: #9a9a9a; }
 .cc-m-tab.on { color: #2fae9c; border-bottom-color: #2fae9c; }
 .cc-lyr { padding: 34px 48px 0; }
+/* 1.0.9: 가사 손 맞춤(오른쪽 위, 작게) */
+.cc-lyr:not(.plain) > p:first-child { margin-right: 250px; }   /* 첫 줄이 길어도 맞춤 단추 밑으로 안 들어가게 */
+.cc-lyr .lyr-sync { position: absolute; right: 14px; top: 10px; display: block; white-space: nowrap; font-size: 0; }
+.cc-lyr .lyr-sync button { display: inline-block; vertical-align: middle; height: 44px; margin-left: 6px; border: 0; border-radius: 22px;
+  background: rgba(255, 255, 255, 0.10); color: #c9d0d8; font-size: 24px; line-height: 44px; padding: 0; font-family: inherit; }
+.cc-lyr .lyr-sync .lyr-sync-btn { width: 56px; font-size: 30px; }
+.cc-lyr .lyr-sync .lyr-sync-val { min-width: 92px; padding: 0 10px; }
+.cc-lyr .lyr-sync button:active { background: rgba(255, 255, 255, 0.24); }
+.shell[data-theme-tone="day"] .cc-lyr .lyr-sync button { background: rgba(0, 0, 0, 0.08); color: #3a4550; }
 .cc-lyr p { margin: 0; font-size: 30px; line-height: 70px; color: #8a94a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-lyr p.past { color: #5d6672; }
 /* test60: 부르는 줄은 두 줄까지 내려 쓴다(한 줄이면 긴 가사가 "…"로 잘렸다). 한 줄일 땐 높이 70 그대로. */
@@ -5451,6 +5460,39 @@ button.detail-settings-row.switch-row .stock-row-note {
   'use strict';
 
   /* ====== Application State ====== */
+  /* 2026-12-09: 현대 차량 구분(HeadUnitInfo.vehicleBrand === 'hyundai', PC 미리보기는 ?brand=hyundai). */
+  function isHyundaiVehicle() {
+    var b = (systemSettings && systemSettings.vehicleBrand) || (vehicleSettings && vehicleSettings.vehicleBrand) || '';
+    if (!b && !inVehicle && window.location && window.location.search) {
+      if (/[?&]brand=hyundai(?:&|$)/i.test(window.location.search)) b = 'hyundai';
+    }
+    return b === 'hyundai';
+  }
+  function connectBrandName() {
+    return isHyundaiVehicle() ? '마이현대' : 'Kia Connect';
+  }
+  var CONNECT_SVG_KIA = '<path d="M3 13.5 6 8h1.6l-1.8 3.4L9.5 8h1.7l-3 5.5H6.6l1.6-3-3.6 3zM12 13.5 15 8h1.6l-3 5.5zM16.6 13.5 19.6 8h1.6l-3 5.5z"/><text x="12" y="19.5" text-anchor="middle" font-size="4.2" stroke="none" fill="currentColor">Connect</text>';
+  var CONNECT_SVG_HYUNDAI = '<ellipse cx="12" cy="8.8" rx="8.8" ry="4.6"/><path d="M7.7 12.4 C8.6 9.9 9.5 7.5 10.7 5.0 M16.3 5.2 C15.4 7.7 14.5 10.1 13.3 12.6 M9.1 9.3 C11.0 8.3 13.0 9.4 14.9 8.4"/><text x="12" y="19.6" text-anchor="middle" font-size="3.85" font-weight="600" stroke="none" fill="currentColor">myHyundai</text>';
+  var lastConnectBrand = '';
+  function syncConnectBrandUi() {
+    var brand = isHyundaiVehicle() ? 'hyundai' : 'kia';
+    var name = connectBrandName();
+    var changed = brand !== lastConnectBrand;
+    lastConnectBrand = brand;
+    for (var i = 0; i < state.appTiles.length; i++) {
+      if (state.appTiles[i].id === 'connect' && state.appTiles[i].label !== name) {
+        state.appTiles[i].label = name;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    invalidateAppsCache();
+    if (isAppsPage(state.page)) renderAppTilesPage(state.page);
+    if (state.page === 'settings') renderSettingsStage();
+    if (state.page === 'weather') renderCcncScreen();
+    refreshSplitIfActive('weather');
+  }
+
   var state = {
     page: 'home',
     history: [],
@@ -7900,6 +7942,18 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.moveTo(20, 16); ctx.lineTo(50, 16);
       ctx.moveTo(39, 29); ctx.lineTo(39, 46);
       ctx.arc(34, 46, 4, 0, Math.PI * 2);
+    } else if (id === 'connect' && isHyundaiVehicle()) {
+      // 현대 타원 엠블럼 + 기울어진 H (Chrome 30 은 ctx.ellipse 미지원 → 4분할 베지어)
+      var rx = 23, ry = 13, kx = rx * 0.5523, ky = ry * 0.5523;
+      ctx.moveTo(35 - rx, 35);
+      ctx.bezierCurveTo(35 - rx, 35 - ky, 35 - kx, 35 - ry, 35, 35 - ry);
+      ctx.bezierCurveTo(35 + kx, 35 - ry, 35 + rx, 35 - ky, 35 + rx, 35);
+      ctx.bezierCurveTo(35 + rx, 35 + ky, 35 + kx, 35 + ry, 35, 35 + ry);
+      ctx.bezierCurveTo(35 - kx, 35 + ry, 35 - rx, 35 + ky, 35 - rx, 35);
+      ctx.closePath();
+      ctx.moveTo(23.5, 45); ctx.bezierCurveTo(26, 38.5, 28.5, 31.5, 31.5, 24.5);
+      ctx.moveTo(46.5, 25); ctx.bezierCurveTo(44, 31.5, 41.5, 38.5, 38.5, 45.5);
+      ctx.moveTo(27.5, 36.2); ctx.bezierCurveTo(32.5, 33.4, 37.5, 36.6, 42.5, 33.8);
     } else if (id === 'connect') {
       ctx.moveTo(16, 26); ctx.quadraticCurveTo(35, 12, 54, 26);
       ctx.moveTo(22, 34); ctx.quadraticCurveTo(35, 23, 48, 34);
@@ -9159,7 +9213,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var climate = climateLabels(climateInfo);
     var hasTemp = weatherInfo.ok && typeof weatherInfo.temp === 'number';
     var h = '<span class="ccnc-pos cc-w-place">' + CC_ICONS.pin + '<span>' + escapeText(routeData.road || '현재 위치') + '</span></span>';
-    h += '<span class="ccnc-pos ccnc-txt cc-w-brand">Kia Connect 오늘 날씨</span>';
+    h += '<span class="ccnc-pos ccnc-txt cc-w-brand">' + escapeText(connectBrandName() + ' 오늘 날씨') + '</span>';
     h += '<span class="ccnc-pos cc-w-icon">' + CC_ICONS.thermo + '</span>';
     if (hasTemp) {
       h += '<span class="ccnc-pos ccnc-txt cc-w-temp">' + Math.round(weatherInfo.temp) + '<small>°C</small></span>';
@@ -9183,9 +9237,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         return '<div class="cc-w-row"><b>' + escapeText(r[0]) + '</b><span>' + escapeText(r[1]) + '</span></div>';
       }).join('') + '</div>';
     }
-    var note = weatherInfo.error === 'unavailable' ? '날씨 서비스를 사용할 수 없습니다(Kia Connect 연결 확인).'
+    var cBrand = connectBrandName();
+    var note = weatherInfo.error === 'unavailable' ? '날씨 서비스를 사용할 수 없습니다(' + cBrand + ' 연결 확인).'
       : weatherInfo.error ? '날씨를 갱신하지 못했습니다.'
-      : !hasTemp ? 'Kia Connect 날씨를 기다리는 중입니다.'
+      : !hasTemp ? cBrand + ' 날씨를 기다리는 중입니다.'
       : typeof weatherInfo.at === 'number' ? new Date(weatherInfo.at).toTimeString().slice(0, 5) + ' 갱신 · 일기 예보는 받을 수 없어 오늘 날씨만 표시합니다.' : '';
     if (note) h += '<span class="ccnc-pos ccnc-txt cc-w-note">' + escapeText(note) + '</span>';
     return h;
@@ -9814,6 +9869,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   /* 가사 탭을 보는 동안만 K8Host.lyrics 로 해당 곡을 조회한다(StockLyrics 캐시 공유).
      답은 K8Home.lyricsChanged 로 온다. 줄 고르기는 마지막 재생 위치 + 그 뒤 흐른 시간. */
   var lyricsKey = '', lyricsState = '', lyricsLines = [], lyricsPlain = [], mediaPos = 0, mediaPosAt = 0, lyricsShown = -2;
+  // 1.0.9: 가사 싱크 — 곡별 손 맞춤(ms, 자바 prefs 에 저장돼 가사 JSON 의 offset 으로 옴), 가사를 찾을 때 알던 곡 길이(초)
+  var lyricsOffset = 0, lyricsReqSec = 0;
   var currentLyricsTrack = null;
   /* 가사 미리 받기(LyricsPrefetch.java): 상태는 K8Home.lyricsPrefetchChanged 로 온다. 단추는 테마마다 색(.lyr-pre-btn). */
   var lyrPre = { running: false, phase: '', total: 0, done: 0, saved: 0, none: 0, failed: 0, skipped: 0, recheck: false, stored: -1, history: 0, wifi: null };
@@ -9885,7 +9942,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function clearVisibleLyrics() {
     if (lyricsKey && inVehicle && window.K8Host.lyricsHidden) window.K8Host.lyricsHidden();
-    lyricsKey = ''; lyricsState = ''; lyricsLines = []; lyricsPlain = [];
+    lyricsKey = ''; lyricsState = ''; lyricsLines = []; lyricsPlain = []; lyricsOffset = 0; lyricsReqSec = 0;
   }
 
   function requestLyrics(title, artist, duration) {
@@ -9897,14 +9954,24 @@ button.detail-settings-row.switch-row .stock-row-note {
       return;
     }
     var key = title + '\n' + artist;
-    if (key === lyricsKey) return;
+    var sec = duration > 0 ? Math.round(duration / 1000) : 0;
+    if (key === lyricsKey) {
+      // 1.0.9: 곡 길이를 모른 채 찾았으면(다른 버전 가사가 걸릴 수 있음) 길이를 알게 된 뒤 한 번 더 찾는다(지금 가사는 그대로 두고 바꿔 끼움)
+      if (!lyricsReqSec && sec > 0 && inVehicle && window.K8Host && window.K8Host.lyrics) {
+        lyricsReqSec = sec;
+        window.K8Host.lyrics(key, title, artist, sec);
+      }
+      return;
+    }
     lyricsKey = key; lyricsState = 'wait'; lyricsLines = []; lyricsPlain = [];   // test60: 고른 탭(가사)은 곡이 바뀌어도 그대로
-    if (inVehicle && window.K8Host && window.K8Host.lyrics) window.K8Host.lyrics(key, title, artist, duration > 0 ? Math.round(duration / 1000) : 0);
+    lyricsOffset = 0; lyricsReqSec = sec;
+    if (inVehicle && window.K8Host && window.K8Host.lyrics) window.K8Host.lyrics(key, title, artist, sec);
     else lyricsState = 'none';
   }
   function setLyrics(key, json) {
     if (key !== lyricsKey) return;
     var data = parseHostJson(json, {}), lines = [];
+    lyricsOffset = Math.max(-10000, Math.min(10000, Number(data.offset) || 0));
     if (data.album && !state.tracks[0].album) {
       state.tracks[0].album = data.album;
       updateHomeMediaText();
@@ -9924,10 +9991,28 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (state.page === 'music') renderCcncScreen();
   }
   function lyricsIndex() {
-    var pos = mediaPos + (state.playing ? Date.now() - mediaPosAt : 0) + 300, i = -1;
+    var pos = mediaPos + (state.playing ? Date.now() - mediaPosAt : 0) + 300 + lyricsOffset, i = -1;
     while (i + 1 < lyricsLines.length && lyricsLines[i + 1].t <= pos) i++;
     return i;
   }
+  // 1.0.9: 가사 칸 오른쪽 위 손 맞춤(가사가 늦으면 +, 빠르면 −). 곡마다 기억(자바 prefs), 재생 시트·분할 칸에도 같은 값.
+  function lyricsSyncHtml() {
+    var v = lyricsOffset / 1000;
+    var label = (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v).toFixed(1) + 's';
+    return '<span class="lyr-sync"><button type="button" class="lyr-sync-btn" data-lyr-off="-500" aria-label="가사 0.5초 늦추기">−</button>' +
+      '<button type="button" class="lyr-sync-val" data-lyr-off="0" aria-label="가사 맞춤 처음대로">' + label + '</button>' +
+      '<button type="button" class="lyr-sync-btn" data-lyr-off="500" aria-label="가사 0.5초 당기기">+</button></span>';
+  }
+  document.addEventListener('click', function (event) {
+    var b = event.target;
+    while (b && b.nodeType === 1 && !b.hasAttribute('data-lyr-off')) b = b.parentNode;
+    if (!b || b.nodeType !== 1 || !lyricsKey || !lyricsLines.length) return;
+    var d = Number(b.getAttribute('data-lyr-off')) || 0;
+    lyricsOffset = d === 0 ? 0 : Math.max(-10000, Math.min(10000, lyricsOffset + d));
+    if (inVehicle && window.K8Host && window.K8Host.setLyricsOffset) window.K8Host.setLyricsOffset(lyricsKey, lyricsOffset);
+    lyricsShown = lyricsIndex();
+    if (!updateLyricsPanelOnly() && state.page === 'music') renderCcncScreen();
+  }, false);
   function updateLyricsPanelOnly() {
     var box = document.querySelector('#ccnc-canvas .cc-lyr');
     if (!box) return false;
@@ -9956,7 +10041,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     for (var i = Math.max(0, cur - 2), n = 0; i < lyricsLines.length && n < 6; i++, n++) {
       h += '<p class="' + (i < cur ? 'past' : i === cur ? 'now' : '') + '">' + escapeText(lyricsLines[i].text) + '</p>';
     }
-    return h;
+    return h + lyricsSyncHtml();
   }
 
   var ccTab = { radio: 'now', nature: 'now' };
@@ -11788,7 +11873,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       { id: 'screenlayout', title: '화면구성', svg: '<rect x="2.8" y="4.5" width="18.4" height="15" rx="1"/><path d="m2.8 16 5.6-5.6 4.2 4.2 3.2-3.2 5.4 5.4"/>' },
       { id: 'display', title: '디스플레이', svg: '<rect x="2.8" y="4" width="18.4" height="14.5" rx="1"/><circle cx="12" cy="11.2" r="2.1"/><path d="M12 6.8v1.1M12 14.5v1.1M7.6 11.2h1.1M15.3 11.2h1.1M8.9 8.1l.8.8M14.3 13.5l.8.8M8.9 14.3l.8-.8M14.3 8.9l.8-.8"/>' },
       { id: 'buttons', title: '버튼', svg: '<path d="M10.5 12V5.5a1.5 1.5 0 0 1 3 0v6l3.4.6a2 2 0 0 1 1.6 2.3l-.9 5.6h-7.2L7 15.3a1.4 1.4 0 0 1 2.1-1.8l1.4 1.3"/><path d="M8.3 8.5a3.8 3.8 0 0 1 7.4 0"/>' },
-      { id: 'connect', title: 'Kia Connect', svg: '<path d="M3 13.5 6 8h1.6l-1.8 3.4L9.5 8h1.7l-3 5.5H6.6l1.6-3-3.6 3zM12 13.5 15 8h1.6l-3 5.5zM16.6 13.5 19.6 8h1.6l-3 5.5z"/><text x="12" y="19.5" text-anchor="middle" font-size="4.2" stroke="none" fill="currentColor">Connect</text>' },
+      { id: 'connect', title: connectBrandName(), svg: isHyundaiVehicle() ? CONNECT_SVG_HYUNDAI : CONNECT_SVG_KIA },
       { id: 'general', title: '일반', svg: '<path d="M10.3 3h3.4l.5 2.4 1.7.9 2.3-.9 1.7 2.9-1.8 1.6v2.2l1.8 1.6-1.7 2.9-2.3-.9-1.7.9-.5 2.4h-3.4l-.5-2.4-1.7-.9-2.3.9-1.7-2.9 1.8-1.6V9.9L3.6 8.3l1.7-2.9 2.3.9 1.7-.9z"/><path d="m9.6 12 1.7 1.7 3.2-3.4"/>' },
       // 6x2 의 남은 한 칸: 순정 5W 설정 앱으로 바로 넘어가기
       { id: 'stock5w', title: '5W 설정', svg: '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>' }
@@ -12661,7 +12746,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       main += '<button type="button" class="detail-settings-row" data-host="photo-profile' + index + '">테마 프로필 이미지</button>';
     }
     if (!selecting) {
-      main += '<button type="button" class="detail-settings-row" data-host="connect">Kia Connect 앱 열기</button>' +
+      main += '<button type="button" class="detail-settings-row" data-host="connect">' + escapeText(connectBrandName() + ' 앱 열기') + '</button>' +
         '<button type="button" class="detail-settings-row" data-host="settings-profile">순정 프로필 설정 열기</button>';
     }
     var avatar = photo['profile' + index];
@@ -13727,7 +13812,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     } else if (active.id === 'weather') {
       var weatherPages = [
         '<div><strong style="font-size:22px">4°C 흐림</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">인천시 미추홀구</p></div>',
-        '<div><strong style="font-size:17px">일출 · 일몰</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">차량 Kia Connect 연결 시 표시</p></div>',
+        '<div><strong style="font-size:17px">일출 · 일몰</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">차량 ' + escapeText(connectBrandName()) + ' 연결 시 표시</p></div>',
         '<div><strong style="font-size:17px">실내 공조</strong><p style="color:#cfd8e3;font-size:13px;margin-top:4px">운전석 22.0°C · 조수석 22.0°C</p></div>'
       ];
       box.innerHTML = weatherPages[state.splitSubPage];
@@ -15468,6 +15553,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
       }
       trackKnown = playing !== null;
+      // 1.0.9: 곡(제목)·음원이 바뀐 방송에 재생 위치가 없으면 가사 시계를 새 곡 0초부터(전엔 이전 곡 위치에서 계속 흘러 가사가 어긋남.
+      // AA·CarPlay 위젯은 곡 바뀔 때만 오고, BT 는 1초 위치 방송이 곧 바로잡는다). 재생 시트·분할 칸은 이미 이렇게 한다.
+      var prevTitleForPos = state.tracks[0] ? state.tracks[0].title || '' : '';
+      if (!(position >= 0) && ((title || '') !== prevTitleForPos || incomingSource !== state.mediaSource)) {
+        mediaPos = 0; mediaPosAt = Date.now();
+      }
       var wasPlaying = state.playing;
       state.playing = playing === true;
       if (wasPlaying !== state.playing) {
@@ -15723,6 +15814,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     systemSettingsChanged: function (settings, vehicle) {
       systemSettings = parseHostJson(settings, {});
       vehicleSettings = parseHostJson(vehicle, {});
+      syncConnectBrandUi();
       // 순정 사용자 프로필 이름(설정 › 사용자 프로필)을 홈 왼쪽 위 운전자 이름으로 쓴다.
       var pu = vehicleSettings.profileUser, pn = String(vehicleSettings.profileName || '').trim().slice(0, 20);
       if ((pu === 1 || pu === 2) && pn && state.drivers[pu - 1] !== pn) {
@@ -15808,11 +15900,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     ['미디어', '음악 블루투스 USB FM AM 라디오', 'feature', function () { navigateTo('mediahub'); }],
     ['전화', '통화 연락처 메시지 키패드 프라이버시', 'feature', function () { navigateTo('phone'); }],
     ['공조', '에어컨 히터 열선 통풍 시트 온도', 'feature', function () { host('climate-sheet'); }],
-    ['날씨', '기온 강수 일출 일몰 Kia Connect', 'feature', function () { navigateTo('weather'); }],
+    ['날씨', '기온 강수 일출 일몰 Kia Connect 마이현대 블루링크', 'feature', function () { navigateTo('weather'); }],
     ['하이브리드', '연비 에너지 흐름 배터리 EV', 'feature', function () { navigateTo('hybrid'); }],
     ['음성 메모', '녹음 재생', 'feature', function () { navigateTo('memo'); }],
     ['폰 프로젝션', 'Android Auto Apple CarPlay 안드로이드 오토 카플레이', 'feature', function () { host('projection'); }],
-    ['Kia Connect', '기아 커넥트 계정', 'feature', function () { host('connect'); }],
+    ['connect', '기아 커넥트 Kia Connect 마이현대 myHyundai 블루링크 계정', 'feature', function () { host('connect'); }],
     ['차량', '순정 운전자 보조 드라이브 모드 클러스터 공조 시트 라이트 도어', 'setting', function () { openSettingsSection('vehicle'); }],
     ['일반', '날짜 시간 표기 언어 키보드 단위 저장 공간 SW 정보', 'setting', function () { openSettingsSection('general'); }],
     ['내비게이션 설정', '지도 표시 안내 경로 옵션', 'setting', function () { openSettingsSection('navi'); }],
@@ -15850,9 +15942,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     var terms = query.toLowerCase().split(/\s+/);
     searchItems.forEach(function (item) {
       if (searchCategory !== 'all' && searchCategory !== item[2]) return;
-      var text = (item[0] + ' ' + item[1]).toLowerCase();
+      var label = item[0] === 'connect' ? connectBrandName() : item[0];
+      var text = (label + ' ' + item[1]).toLowerCase();
       if (!terms.every(function (term) { return text.indexOf(term) >= 0; })) return;
-      row(item[0], function () {
+      row(label, function () {
         if (query) {
           searchRecent = [query].concat(searchRecent.filter(function (old) { return old !== query; })).slice(0, 6);
           saveDisplay();
@@ -17939,6 +18032,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   })();
   watchCcncSettings('theme-settings-detail');
   watchCcncSettings('sl-panel-content');
+  syncConnectBrandUi();
   showPage('home');
 }());
 </script>

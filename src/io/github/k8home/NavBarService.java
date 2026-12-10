@@ -1987,9 +1987,11 @@ public final class NavBarService extends Service {
     private void pushSplitLyrics() {
         String key = media.title + "\n" + media.artist;
         if (!ThemePrefs.lyrics(this) || !(media.source + "\n" + key).equals(albumKey) || lyricsJson.isEmpty()) return;
-        if (splitLyricsOpen) evalSplit("lyrics(" + quote(key) + "," + quote(lyricsJson) + ")");
+        // 1.0.9: 홈 가사 칸에서 바꾼 손 맞춤을 늘 지금 값으로(받아 둔 JSON 에 다시 넣음)
+        String json = StockLyrics.withOffset(this, key, lyricsJson);
+        if (splitLyricsOpen) evalSplit("lyrics(" + quote(key) + "," + quote(json) + ")");
         if (sheetLyricsOpen && sheet != null && sheetReady) {
-            sheet.evaluateJavascript("window.K8Sheet.lyrics(" + quote(key) + "," + quote(lyricsJson) + ")", null);
+            sheet.evaluateJavascript("window.K8Sheet.lyrics(" + quote(key) + "," + quote(json) + ")", null);
         }
     }
 

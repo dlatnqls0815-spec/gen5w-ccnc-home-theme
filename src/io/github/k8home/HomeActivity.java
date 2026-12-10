@@ -1367,6 +1367,46 @@ public class HomeActivity extends Activity {
         }
     }
 
+    /**
+     * 1.0.8: 진단 로그에 날씨가 거의 안 담기던 문제. 날씨는 20분마다만 묻는데 차 logcat 버퍼는 1~3분 분량이라
+     * 저장 순간 버퍼에 날씨 줄이 없었다(도우미는 테마 파일을 못 읽음: theme.xml Permission denied).
+     * 저장 직전에 순정에 한 번 더 묻고 최대 2초 기다린 뒤, 마지막 날씨 값(기온·종류·일출·일몰·강수, 위치 없음)을
+     * logcat 에 한 줄 남긴다 → 도우미가 바로 뒤에 덤프하는 logcat 에 들어간다. 저장 스레드에서 부른다.
+     */
+    private void logWeatherForDiagnostics() {
+        StockWeather w = weather;
+        if (w == null) {
+            Log.i("K8Diag", "weather: not started");
+            return;
+        }
+        long asked = System.currentTimeMillis();
+        w.requestNow();
+        for (int i = 0; i < 20 && w.lastEventAt() < asked; i++) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { break; }
+        }
+        long at = w.lastEventAt();
+        String state = at >= asked ? "reply " + w.lastEvent() + " in " + (at - asked) + "ms"
+            : "no reply in 2s" + (at > 0 ? ", last " + w.lastEvent() + " " + (asked - at) / 1000 + "s ago" : ", none since start");
+        Log.i("K8Diag", "weather " + state + ": " + w.snapshot());
+        // 1.0.9: 네트워크 판정(가사 Wi-Fi 조건). IP·MAC 없이 종류·인터페이스 이름만.
+        String net = "none";
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo ni = cm == null ? null : cm.getActiveNetworkInfo();
+            if (ni != null) net = ni.getTypeName() + "/" + ni.getState();
+        } catch (RuntimeException ignored) { }
+        String ifaces = "";
+        try {
+            for (java.util.Enumeration<java.net.NetworkInterface> e = java.net.NetworkInterface.getNetworkInterfaces();
+                    e != null && e.hasMoreElements(); ) {
+                java.net.NetworkInterface ni = e.nextElement();
+                if (ni.isUp() && !ni.isLoopback()) ifaces += (ifaces.isEmpty() ? "" : ",") + ni.getName();
+            }
+        } catch (Exception ignored) { }
+        Log.i("K8Diag", "network android=" + net + " up=[" + ifaces + "] wirelessDefaultRoute="
+            + StockLyrics.wirelessDefaultRoute() + " lyricsWifi=" + StockLyrics.wifiOn(this));
+    }
+
     /** Sends the two switches of the general settings screen to the page. */
     private void syncFlags() {
         if (!pageReady) return;
@@ -1795,6 +1835,11 @@ public class HomeActivity extends Activity {
 
         @JavascriptInterface public void lyricsHidden() {
             visibleLyricsKey = "";
+        }
+
+        /** 1.0.9: 곡별 가사 손 맞춤(ms, ±10초). 재생 시트·분할 칸은 다음에 가사를 보낼 때 이 값을 받는다. */
+        @JavascriptInterface public void setLyricsOffset(String key, int ms) {
+            StockLyrics.setOffset(HomeActivity.this, key, ms);
         }
 
         @JavascriptInterface public void lyrics(final String key, String title, String artist, int seconds) {
@@ -2661,6 +2706,7 @@ public class HomeActivity extends Activity {
             toast("진단 로그를 USB에 저장하는 중…");
             new Thread(new Runnable() {
                 @Override public void run() {
+                    logWeatherForDiagnostics();
                     final String reply = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
@@ -2690,7 +2736,9 @@ public class HomeActivity extends Activity {
         } else {
             for (int i = 0; i < SHORTCUTS.length; i++) {
                 if (!SHORTCUTS[i].equals(action)) continue;
-                if (!openSaved(action) && !openDefaultShortcut(action, LABELS[i])) toast(LABELS[i] + " 화면을 열 수 없습니다.");   // 앱 고르는 창은 차에서 먹통처럼 보여 띄우지 않는다
+                String lbl = "connect".equals(action) && "hyundai".equals(HeadUnitInfo.vehicleBrand(this))
+                    ? "마이현대" : LABELS[i];
+                if (!openSaved(action) && !openDefaultShortcut(action, lbl)) toast(lbl + " 화면을 열 수 없습니다.");   // 앱 고르는 창은 차에서 먹통처럼 보여 띄우지 않는다
                 return;
             }
         }

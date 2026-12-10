@@ -678,8 +678,9 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     setLyricsTrackY(anchor - center, animate);
   }
 
+  var lyricsOffsetMs = 0;
   function calcLyricsIndex() {
-    var p = currentPos() + 300;
+    var p = currentPos() + 300 + lyricsOffsetMs;   // 1.0.9: 곡별 손 맞춤(가사 JSON offset)
     var i = -1;
     while (i + 1 < lyricsLines.length && lyricsLines[i + 1].t <= p) i++;
     return i;
@@ -1136,6 +1137,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       if (json) {
         try { data = JSON.parse(json); } catch (e) { data = null; }
       }
+      lyricsOffsetMs = data && data.offset ? Math.max(-10000, Math.min(10000, Number(data.offset) || 0)) : 0;
       if (!data || data.none) {
         lyricsAlbum = '';
         lyricsLines = [];

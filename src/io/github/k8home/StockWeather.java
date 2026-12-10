@@ -31,7 +31,10 @@ final class StockWeather {
     private final Context app;
     private final Runnable changed;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private JSONObject latest = new JSONObject();
+    private volatile JSONObject latest = new JSONObject();
+    /** 1.0.8: 마지막으로 순정 날씨 방송(응답·실패)을 받은 시각과 종류(진단 로그용). */
+    private volatile long lastEventAt;
+    private volatile String lastEvent = "";
     private boolean started;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -47,6 +50,8 @@ final class StockWeather {
                 }
                 Log.i(TAG, "weather " + intent.getAction());
                 latest = next;
+                lastEvent = UNAVAILABLE.equals(intent.getAction()) ? "unavailable" : "update-error";
+                lastEventAt = System.currentTimeMillis();
                 changed.run();
                 return;
             }
@@ -65,6 +70,8 @@ final class StockWeather {
             } catch (JSONException ignored) { }
             Log.i(TAG, "weather " + next + " keys=" + data.keySet());
             latest = next;
+            lastEvent = "response";
+            lastEventAt = System.currentTimeMillis();
             changed.run();
         }
     };
@@ -107,6 +114,23 @@ final class StockWeather {
 
     JSONObject snapshot() {
         return latest;
+    }
+
+    /** 1.0.8: 진단 로그 저장 직전에 지금 날씨를 한 번 더 묻는다(평소엔 20분마다라 로그 버퍼 1~3분에 거의 안 남음). */
+    void requestNow() {
+        try {
+            app.sendBroadcast(new Intent(REQUEST));
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "weather request refused", failure);
+        }
+    }
+
+    long lastEventAt() {
+        return lastEventAt;
+    }
+
+    String lastEvent() {
+        return lastEvent;
     }
 
     private static void put(JSONObject target, String key, Object value) throws JSONException {
