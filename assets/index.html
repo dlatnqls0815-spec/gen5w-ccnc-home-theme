@@ -2760,6 +2760,8 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .cc-k-time { top: 562px; width: 120px; font-size: 24px; color: #e0e0e0; }
 .cc-k-art { left: 1503px; top: 186px; width: 327px; height: 327px; overflow: hidden; border: 0; padding: 0; background-color: #1a1a1a; background-position: center; background-size: cover; background-repeat: no-repeat; }
 .cc-k-art img, .cc-k-art svg { display: block; width: 100%; height: 100%; }
+/* 1.0.10: 라디오 프로그램 그림(가로로 긴 사진) — Chrome 30 은 object-fit 이 없어 배경으로 채운다 */
+.cc-r-prog-art { display: block; width: 100%; height: 100%; background-color: #111; background-position: center center; background-repeat: no-repeat; background-size: cover; }
 /* 0.5.0-test108: 멜론·지니·USB 순정형 왼쪽 재생 목록 카드(1920x720 ccNC 캔버스, Chrome 30 안전: flex/gap 미사용) */
 .cc-k-card.cc-pl-card { width: 452px; }
 .cc-pl-head { left: 19px; top: 112px; width: 452px; height: 74px; border-bottom: 1px solid rgba(255, 255, 255, .10); }
@@ -6538,6 +6540,37 @@ button.detail-settings-row.switch-row .stock-row-note {
   var mediaCover = null;
   var requestedCover = null;
   var coverCache = null, coverRedrawTimer = 0, lastMediaKey = '';
+  /* 1.0.10: 라디오 지금 프로그램(자바 RadioSchedule: 방송사 편성표, Wi-Fi 일 때만 받음). {} 면 없음. */
+  var radioProg = {}, radioCoverImg = null, radioCoverShown = null;
+  function radioActive() {
+    var s = state.mediaSource;
+    return s === 'fm' || s === 'am' || s === 'radio';
+  }
+  function radioProgNow() { return radioActive() && radioProg && radioProg.title ? radioProg : null; }
+  function hhmm(ms) {
+    var d = new Date(ms);
+    return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+  }
+  function radioProgTime(p) { return p && p.start && p.end ? hhmm(p.start) + ' ~ ' + hhmm(p.end) : ''; }
+  function syncRadioCover() {
+    var want = radioActive() && radioCoverImg && radioCoverImg.naturalWidth > 0 ? radioCoverImg : null;
+    if (want && mediaCover !== want) { mediaCover = want; scheduleCoverRedraw(); }
+    else if (!want && radioCoverShown && mediaCover === radioCoverShown) { mediaCover = null; scheduleCoverRedraw(); }
+    radioCoverShown = want;
+  }
+  function setRadioProgram(o) {
+    radioProg = o && typeof o === 'object' ? o : {};
+    var img = radioProg.img && String(radioProg.img).indexOf('data:image/') === 0 ? String(radioProg.img) : '';
+    if (!img) { radioCoverImg = null; syncRadioCover(); }
+    else if (!radioCoverImg || radioCoverImg.src !== img) {
+      var im = new Image();
+      im.onload = function () { if (radioCoverImg === im) { syncRadioCover(); if (state.page === 'radio') renderCcncScreen(); } };
+      radioCoverImg = im;
+      im.src = img;
+    }
+    updateHomeMediaText();
+    if (state.page === 'radio') renderCcncScreen();
+  }
   function scheduleCoverRedraw() {   // 표지 비움·새 표지가 잇따라 와도 다시 그리기는 한 번, 넘기는 중이면 끝난 뒤
     clearTimeout(coverRedrawTimer);
     coverRedrawTimer = setTimeout(function () {
@@ -7614,8 +7647,15 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function drawCover(ctx, x, y, width, height) {
     if (!mediaCover || !(mediaCover.naturalWidth > 0) || !(mediaCover.naturalHeight > 0)) return;
-    var scale = Math.min(width / mediaCover.naturalWidth, height / mediaCover.naturalHeight);
-    var w = mediaCover.naturalWidth * scale, h = mediaCover.naturalHeight * scale;
+    var iw = mediaCover.naturalWidth, ih = mediaCover.naturalHeight;
+    if (mediaCover === radioCoverShown) {
+      // 1.0.10: 라디오 프로그램 그림은 가로로 긴 사진 → 칸을 꽉 채우게 가운데를 잘라 그린다
+      var cs = Math.max(width / iw, height / ih), sw = width / cs, sh = height / cs;
+      ctx.drawImage(mediaCover, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, width, height);
+      return;
+    }
+    var scale = Math.min(width / iw, height / ih);
+    var w = iw * scale, h = ih * scale;
     ctx.drawImage(mediaCover, x + (width - w) / 2, y + (height - h) / 2, w, h);
   }
 
@@ -7722,8 +7762,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       var titleTxt = tr.title || '';
       var isTrack = isTrackMediaSource(state.mediaSource);
       var albumTxt = isTrack ? (tr.album || (state.mediaSource === 'usb' ? usbState.album : '') || '') : '';
+      var rProg = radioProgNow();
       var subTxt = isTrack
         ? (tr.artist || mediaSettings || '')
+        : rProg ? [tr.artist, rProg.title].filter(Boolean).join(' · ')   // 1.0.10: 라디오는 방송국 · 지금 프로그램
         : [tr.artist, mediaSettings].filter(Boolean).join(' · ');
       var showAlbum = !!(isTrack && albumTxt);
       var stSub = (tr.artist || '') + (albumTxt ? ' · ' + albumTxt : '');
@@ -9030,11 +9072,16 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!listOn) {
       var rn = radioNow(), rName = rn.name || (rn.kHz ? radioNameByKHz[rn.kHz] || '' : ''), rLogo = radioLogo(rName);
       var band = state.radioBand === 'am' ? 'AM' : 'FM';
+      var rp = radioProgNow();   // 1.0.10: 편성표의 지금 프로그램(KBS·MBC·SBS, Wi-Fi 일 때 받음)
+      var rpArt = rp && radioCoverImg && radioCoverImg.naturalWidth > 0 ? radioCoverImg.src : '';
       return tabs + ccMain2({
         name: band, label: rn.kHz ? radioLabel(rn.kHz) : band,
         title: rName || (rn.kHz ? radioLabel(rn.kHz) : '방송 정보 없음'),
+        sub1: rp ? rp.title : '',
+        sub2: rp ? radioProgTime(rp) + (rp.next ? '  ·  ' + i18nT('다음') + ' ' + (rp.nextStart ? hhmm(rp.nextStart) + ' ' : '') + rp.next : '') : '',
         buttons: ccMainButtons([['prev', CC_ICONS.prevCh, '이전 방송'], ['next', CC_ICONS.nextCh, '다음 방송']]),
-        art: rLogo ? '<img src="' + rLogo + '" alt="">' : ccRadioArt(), artAttr: ' data-cc="tab-more" aria-label="방송 목록"'
+        art: rpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + rpArt + ')"></span>' : rLogo ? '<img src="' + rLogo + '" alt="">' : ccRadioArt(),
+        artAttr: ' data-cc="tab-more" aria-label="방송 목록"'
       });
     }
     var view = state.radioView;
@@ -9065,7 +9112,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     h += '</div>';
     var artName = now.name || (now.kHz ? radioNameByKHz[now.kHz] || '' : '');
     var art = radioLogo(artName);
-    h += '<span class="ccnc-pos cc-r-art">' + (art ? '<img src="' + art + '" alt="">' : ccRadioArt()) + '</span>';
+    var lp = radioProgNow(), lpArt = lp && radioCoverImg && radioCoverImg.naturalWidth > 0 ? radioCoverImg.src : '';
+    h += '<span class="ccnc-pos cc-r-art">' + (lpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + lpArt + ')"></span>' : art ? '<img src="' + art + '" alt="">' : ccRadioArt()) + '</span>';
     h += ccButton(1520, 486, 'data-cc="prev"', CC_ICONS.prevCh, '이전 방송');
     h += ccButton(1708, 486, 'data-cc="next"', CC_ICONS.nextCh, '다음 방송');
     return h;
@@ -10976,6 +11024,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var STREAM_CATS = [['CURRENT', '재생 목록'], ['FAV', '좋아요'], ['ALBUM', '앨범'], ['ARTIST', '아티스트'], ['RADIO', '라디오 검색']];
   var usbState = { album: '', albumId: -1, shuffle: -1, repeat: -1, idx: 0, total: 0, listType: '', listName: '' };
   var usbView = { cat: 'CURRENT', drill: '', drillName: '' };
+  var usbTune = { name: '', timer: 0 };   // 다이얼 탐색 곡 이름(K8Home.usbTuneBrowse)
   var streamView = { melon: { cat: 'CURRENT', drill: '', drillName: '' }, genie: { cat: 'CURRENT', drill: '', drillName: '' } };
   var usbCatCache = {};          // 'CAT|drill' -> { status, items, cur, total, pt, lk, ln, at }
   var usbPendingAlbum = null;    // 내비 시트 ⑪: { key, name } 앨범 목록이 오면 그 앨범으로 들어간다
@@ -11226,7 +11275,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var mNorm = curTrackNorms();
     var memoKey = [src, dev, view.cat, view.drill, view.drillName, mpg.status, (mpg.items || []).length, mpg.at || '', mpg.cur,
       mEntry ? mEntry.fetchedAt + ':' + (mEntry.radio ? mEntry.radio.length : 0) : '', mNorm ? mNorm.t + '/' + mNorm.a : '',
-      state.playing, plStep ? plStep.source + ':' + plStep.targetIdx : '', src === 'usb' ? playlistCurrentIndex('usb') : ''].join('|');
+      state.playing, plStep ? plStep.source + ':' + plStep.targetIdx : '', src === 'usb' ? playlistCurrentIndex('usb') : '', usbTune.name].join('|');
     if (memoKey === browserMemoKey) return browserMemoHtml;
     browserMemoKey = memoKey;
     browserMemoHtml = buildMusicBrowser(src, dev, view);
@@ -11259,6 +11308,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       '</div>';
     }
     var body = '';
+    var seekingIdx = -1;
     if (!items.length) {
       var st = pg.status;
       var msg = st === 'loading' ? '목록을 불러오는 중…'
@@ -11270,7 +11320,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       body = '<div class="cc-u-empty">' + escapeText(msg) +
         (st !== 'loading' ? '<div><button type="button" class="cc-u-empty-btn" data-cc="pl-refresh">다시 불러오기</button></div>' : '') + '</div>';
     } else {
-      var seekingIdx = (plStep && plStep.source === src && view.cat === 'CURRENT' && !view.drill) ? plStep.targetIdx : -1;
+      seekingIdx = (plStep && plStep.source === src && view.cat === 'CURRENT' && !view.drill) ? plStep.targetIdx : -1;
+      if (seekingIdx < 0 && src === 'usb' && usbTune.name) {
+        var tuneKey = normTrackStr(usbTune.name.replace(/^.*\//, ''));
+        for (var ti = 0; ti < items.length; ti++) {
+          if (items[ti].g || ti === curIdx) continue;
+          if (normTrackStr(items[ti].t) === tuneKey || (items[ti].f && normTrackStr(String(items[ti].f).replace(/^.*\//, '')) === tuneKey)) { seekingIdx = ti; break; }
+        }
+      }
       for (var i = 0; i < items.length; i++) {
         var it = items[i];
         var isCur = i === curIdx;
@@ -11284,11 +11341,11 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<span class="cc-u-sub">' + escapeText(sub) + '</span>' +
           (it.g ? '<span class="cc-u-chev">›</span>'
             : isCur ? '<span class="eq-bars' + (state.playing ? '' : ' paused') + '" aria-label="' + (state.playing ? '재생 중' : '일시정지') + '"><i></i><i></i><i></i><i></i></span>'
-            : isSeek ? '<span class="cc-u-tag">이동 중</span>' : '') +
+            : isSeek ? '<span class="cc-u-tag">' + (plStep ? '이동 중' : '탐색') + '</span>' : '') +
         '</button>';
       }
     }
-    h += '<div class="ccnc-pos cc-u-list' + (view.drill ? ' has-head' : '') + '" id="cc-u-list" data-ucur="' + curIdx + '">' + body + '</div>';
+    h += '<div class="ccnc-pos cc-u-list' + (view.drill ? ' has-head' : '') + '" id="cc-u-list" data-ucur="' + curIdx + '" data-useek="' + seekingIdx + '">' + body + '</div>';
     return h;
   }
   function renderMusicBrowserRight(tr, known, loading) {
@@ -11361,25 +11418,46 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!list) { lastUsbListKey = ''; return; }
     var view = browseView();
     var cur = parseInt(list.getAttribute('data-ucur'), 10);
+    var seek = parseInt(list.getAttribute('data-useek'), 10);
     var rowCount = (list.children.length && list.children[0].classList && list.children[0].classList.contains('cc-u-row')) ? list.children.length : 0;
-    var key = state.mediaSource + '|' + view.cat + '|' + view.drill + '|' + cur + '|' + rowCount;
+    var key = state.mediaSource + '|' + view.cat + '|' + view.drill + '|' + cur + '|' + seek + '|' + rowCount;
     var viewKey = state.mediaSource + '|' + view.cat + '|' + view.drill;
     if (list !== prevEl && lastUsbListKey.indexOf(viewKey + '|') === 0) list.scrollTop = prevScroll;
     if (key !== lastUsbListKey) {
       var sameView = lastUsbListKey.indexOf(viewKey + '|') === 0;
       lastUsbListKey = key;
-      if (cur >= 0) list.scrollTop = Math.max(0, cur * 98 - 196);
+      var focusIdx = seek >= 0 ? seek : cur;
+      if (focusIdx >= 0) list.scrollTop = Math.max(0, focusIdx * 98 - 196);
       else if (!sameView) list.scrollTop = 0;
     }
     loadUsbThumbs();
+  }
+  /* 음악 목록(USB·멜론·지니)에서 한 단계 위로. 하위 폴더 안이면 바로 위 폴더, 맨 위 폴더 안이면 카테고리 목록.
+     들어가 있지 않으면 false(화면 뒤로가기로 넘김). */
+  function musicBrowserUp() {
+    var src = state.mediaSource, view = browseView();
+    if (!view || !view.drill) return false;
+    var upStack = (view.stack || []).slice();
+    var up = upStack.pop() || { drill: '', drillName: '' };
+    var next = { cat: view.cat, drill: up.drill, drillName: up.drillName, stack: upStack };
+    if (src === 'usb') usbView = next;
+    else if (streamView[src]) streamView[src] = next;
+    else return false;
+    if (src === 'usb') requestUsbCat(view.cat, up.drill, false);
+    lastUsbListKey = '';
+    renderCcncScreen();
+    return true;
   }
   function selectBrowseRow(idx) {
     var src = state.mediaSource, view = browseView(), pg = browsePage();
     var it = pg.items && pg.items[idx];
     if (!it) return;
     if (it.g) {   // 폴더·앨범·아티스트 → 그 안 곡 목록
-      if (src === 'usb') { usbView = { cat: view.cat, drill: String(it.k), drillName: it.t || '' }; requestUsbCat(view.cat, usbView.drill, false); }
-      else streamView[src] = { cat: view.cat, drill: String(it.k), drillName: it.t || '' };
+      // 1.0.10: 들어온 길(상위 폴더)을 쌓아 두고 뒤로는 한 단계씩(실차 1.0.7: 하위 폴더에서 뒤로 → 한 번에 맨 위)
+      var upStack = (view.stack || []).slice();
+      if (view.drill) upStack.push({ drill: view.drill, drillName: view.drillName || '' });
+      if (src === 'usb') { usbView = { cat: view.cat, drill: String(it.k), drillName: it.t || '', stack: upStack }; requestUsbCat(view.cat, usbView.drill, false); }
+      else streamView[src] = { cat: view.cat, drill: String(it.k), drillName: it.t || '', stack: upStack };
       lastUsbListKey = '';
       renderCcncScreen();
       return;
@@ -11454,14 +11532,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     Array.prototype.forEach.call(canvas.querySelectorAll('[data-uback]'), function (b) {
       if (b.k8Bound) return;
       b.k8Bound = true;
-      b.addEventListener('click', function () {
-        var src = state.mediaSource, view = browseView();
-        if (src === 'usb') usbView = { cat: view.cat, drill: '', drillName: '' };
-        else if (streamView[src]) streamView[src] = { cat: view.cat, drill: '', drillName: '' };
-        if (src === 'usb') requestUsbCat(view.cat, '', false);
-        lastUsbListKey = '';
-        renderCcncScreen();
-      });
+      b.addEventListener('click', function () { musicBrowserUp(); });
     });
     Array.prototype.forEach.call(canvas.querySelectorAll('[data-uplayall]'), function (b) {
       if (b.k8Bound) return;
@@ -15194,6 +15265,15 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.history.push('home');
     },
     usbCategoryChanged: function (cat, drill, json) { setUsbCategory(cat, drill, json); },
+    // 1.0.10: USB 다이얼(TUNE) 탐색 중인 곡. 재생은 그대로라 지금 곡·EQ 는 두고 그 곡만 "탐색" 표시(6초 뒤 지움).
+    usbTuneBrowse: function (name) {
+      if (usbTune.timer) window.clearTimeout(usbTune.timer);
+      usbTune = { name: String(name || ''), timer: window.setTimeout(function () {
+        usbTune = { name: '', timer: 0 };
+        if (state.page === 'music') renderCcncScreen();
+      }, 6000) };
+      if (state.page === 'music') renderCcncScreen();
+    },
     usbStateChanged: function (album, albumId, shuffle, repeat, idx, total, listType, listName) {
       setUsbState(album, albumId, shuffle, repeat, idx, total, listType, listName);
     },
@@ -15220,6 +15300,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'settings' && settingsSection) {
         settingsSection = '';
         renderSettingsStage();
+      } else if (state.page === 'music' && document.getElementById('cc-u-list') && musicBrowserUp()) {
+        // 1.0.10: 음악 목록 하위 폴더에서 하단바 ← 는 화면을 나가지 않고 한 단계 위 폴더로(ccNC 와 같이)
       } else if (state.history.length) {
         var backTarget = state.history.pop();
         if (homeOrder.indexOf(state.page) >= 0 && homeOrder.indexOf(backTarget) >= 0) slideToDeckPage(backTarget);
@@ -15376,6 +15458,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var wasLoading = !!requestedCover;
       requestedCover = null;
       if (!uri || uri.indexOf('data:image/jpeg;base64,') !== 0) {
+        if (radioCoverShown && mediaCover === radioCoverShown && radioActive()) return;   // 1.0.10: 라디오 프로그램 그림 유지
         if (mediaCover || wasLoading) { mediaCover = null; scheduleCoverRedraw(); }
         return;
       }
@@ -15522,7 +15605,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       lastMediaKey = '';
       if (isPlaylistSource(id)) lastPlScrollKey = '';
     },
+    radioProgram: function (o) { setRadioProgram(o); },
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
+      window.setTimeout(syncRadioCover, 0);   // 1.0.10: 라디오를 벗어나면 프로그램 그림을 내린다
       if (!livePreview) return;
       var incomingSource = source || '';
       // 0.5.0-test124(버그 3): USB 곡 넘김 중 순간 빈 소스가 와도 '블루투스 기기'로 넘어가지 않게 3.5초 기다린다.
@@ -15579,7 +15664,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       track.title = title || '미디어 정보 대기';
       track.artist = artist || '';
       var trackMetaChanged = prevMetaKey !== (track.title + '\n' + track.artist);
-      if (trackMetaChanged) { sheetSeekLockUntil = 0; sheetSeekTarget = -1; }
+      if (trackMetaChanged) {
+        sheetSeekLockUntil = 0; sheetSeekTarget = -1;
+        if (usbTune.timer) { window.clearTimeout(usbTune.timer); usbTune.timer = 0; }
+        usbTune.name = '';
+      }
       mediaDur = duration > 0 ? duration : 0;
       var format = function (ms) {
         if (!(ms >= 0)) return '—';
@@ -17809,7 +17898,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         var type = (node.getAttribute('type') || 'text').toLowerCase();
         return (type === 'checkbox' || type === 'radio' || type === 'button' || type === 'submit') ? node : null;
       }
-      if (tag === 'TEXTAREA' || tag === 'CANVAS') return null;
+      if (tag === 'TEXTAREA') return null;
+      // 1.0.10: 홈 지도·미디어·전화 타일의 그림 칸은 <canvas> 가 덮고 있어 여기서 끊기면 비프음이 안 났다(실차 1.0.7).
+      // 캔버스는 건너뛰고 부모(data-open 등)로 판단한다.
+      if (tag === 'CANVAS') continue;
       if (tag === 'BUTTON' || tag === 'A' || tag === 'SELECT' || tag === 'LABEL') return node.disabled ? null : node;
       if (node.hasAttribute('data-open') || node.hasAttribute('data-idx') || node.hasAttribute('data-card') ||
           node.hasAttribute('data-qc') || node.hasAttribute('data-widget-card') || node.hasAttribute('onclick') ||
@@ -17820,6 +17912,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     return null;
   }
   function prepareTouchBeep() {
+    // 1.0.10: 하단바(지도 위, 따로 된 웹뷰)도 같은 설정을 따르게 자바에 저장
+    if (window.K8Host && window.K8Host.setTouchBeep) { try { window.K8Host.setTouchBeep(!!state.touchBeep); } catch (ignored) {} }
     if (state.touchBeep && window.K8Host && window.K8Host.touchBeepPrepare) {
       try { window.K8Host.touchBeepPrepare(); } catch (ignored) {}
     }

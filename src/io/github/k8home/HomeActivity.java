@@ -249,6 +249,99 @@ public class HomeActivity extends Activity {
             syncRoute();
         }
     };
+    /** 1.0.10: 라디오 지금 프로그램(편성표, Wi-Fi 일 때만 받음). 라디오일 때 방송국이 바뀌면 바로, 그 뒤 30초마다. */
+    private static boolean isRadioSource(String source) {
+        return "fm".equals(source) || "am".equals(source) || "radio".equals(source);
+    }
+
+    /** 지금 화면에 프로그램을 보여도 되는 방송국(UI 스레드). 바뀌면 이전 방송 프로그램·그림을 바로 지운다. */
+    private String radioProgStation = "";
+
+    private void requestRadioProgram() {
+        uiHandler.removeCallbacks(radioProgramTick);
+        if (!isRadioSource(media.source)) return;
+        final String station = (media.artist.isEmpty() ? media.title : media.artist).trim();
+        RadioSchedule schedule = RadioSchedule.get(this);
+        if (!station.equals(radioProgStation)) {
+            radioProgStation = station;
+            schedule.forgetLast();   // 다시 같은 방송으로 와도 결과를 또 보내게
+            pushRadioProgram("{}");
+        }
+        schedule.request(station, new RadioSchedule.Listener() {
+            @Override public void changed(final String json) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (station.equals(radioProgStation)) pushRadioProgram(json);   // 그사이 방송을 바꿨으면 버림
+                    }
+                });
+            }
+        });
+        uiHandler.postDelayed(radioProgramTick, 30000);
+    }
+
+    private final Runnable radioProgramTick = new Runnable() {
+        @Override public void run() { if (activityResumed) requestRadioProgram(); }
+    };
+
+    private void pushRadioProgram(String json) {
+        if (!pageReady || isDestroyed()) return;
+        web.evaluateJavascript("window.K8Home && window.K8Home.radioProgram && window.K8Home.radioProgram(" + json + ")", null);
+    }
+
+    /** 1.0.10: 바인더로 "실제 곡 변경"이라고 확인된 USB 방송(다시 받을 때 후보 검사를 건너뛴다). UI 스레드에서만. */
+    private Intent usbTuneConfirmed;
+    private long usbTuneSeq;
+
+    /**
+     * USB 위젯 방송이 시간 흐림 + 다른 곡 이름이면, 순정에 지금 재생 곡을 물어 다이얼 탐색인지 실제 곡 변경인지 정한다.
+     * 탐색이면 재생 목록에 "탐색 중" 표시만 하고(지금 곡·EQ 는 그대로), 실제 곡 변경이거나 물어볼 수 없으면 예전처럼 받는다.
+     */
+    private void checkUsbTuneBrowse(final Context context, final Intent intent, final String name) {
+        final long seq = ++usbTuneSeq;
+        Handler worker = controlsWorker();
+        if (worker == null) { usbTuneConfirmed = intent; mediaReceiver.onReceive(context, intent); return; }
+        worker.post(new Runnable() {
+            @Override public void run() {
+                UsbCoverArt.PlayInfo info = UsbCoverArt.queryCurrentPlayInfo(HomeActivity.this);
+                final boolean browse = info != null && !info.fullPath.isEmpty()
+                    && !sameUsbName(info.fullPath, info.title, name);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (seq != usbTuneSeq) return;   // 더 새 USB 방송이 이미 들어옴 → 이 결과는 낡음
+                        if (browse) {
+                            Log.i("K8Media", "usb tune browse: " + name);
+                            if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.usbTuneBrowse && window.K8Home.usbTuneBrowse("
+                                + javascriptString(name) + ")", null);
+                            return;
+                        }
+                        usbTuneConfirmed = intent;
+                        mediaReceiver.onReceive(context, intent);
+                    }
+                });
+            }
+        });
+    }
+
+    /** 바인더의 지금 재생 곡(경로·제목)이 방송 곡 이름과 같은 곡인지. 확장자·대소문자·공백 차이는 같게 본다. */
+    static boolean sameUsbName(String playingPath, String playingTitle, String name) {
+        String n = usbNameKey(name);
+        if (n.isEmpty()) return true;
+        String base = playingPath;
+        int slash = base.lastIndexOf('/');
+        if (slash >= 0) base = base.substring(slash + 1);
+        return n.equals(usbNameKey(base)) || n.equals(usbNameKey(playingTitle));
+    }
+
+    private static String usbNameKey(String s) {
+        if (s == null) return "";
+        String t = s.trim().toLowerCase(java.util.Locale.ROOT);
+        int slash = t.lastIndexOf('/');
+        if (slash >= 0) t = t.substring(slash + 1);
+        t = t.replaceAll("\\.(mp3|flac|wav|m4a|aac|ogg|wma|opus|mp2|aiff?)$", "");
+        return t.replaceAll("\\s+", " ");
+    }
+
     private final BroadcastReceiver mediaReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
@@ -289,6 +382,14 @@ public class HomeActivity extends Activity {
                 syncPhone();
                 return;
             }
+            if (intent != usbTuneConfirmed) {
+                String tuneName = StockMedia.usbTuneCandidate(action, intent.getExtras(), media);
+                if (tuneName != null) { checkUsbTuneBrowse(context, intent, tuneName); return; }
+            }
+            // 바인더 확인을 기다리는 예전 USB 방송이 이 새 곡 방송 뒤에 덮어쓰지 않게 한다(확인 결과는 버림).
+            // 시간만 오는 방송(filename 없음)은 곡을 바꾸지 않으니 탐색 확인을 끊지 않는다.
+            if (intent != usbTuneConfirmed && StockMedia.USB.equals(action) && intent.hasExtra("filename")) usbTuneSeq++;
+            usbTuneConfirmed = null;
             StockMedia prev = media;
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
@@ -326,6 +427,7 @@ public class HomeActivity extends Activity {
                 }
             }
             UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, "usb".equals(media.source));
+            requestRadioProgram();
             // 돌아온 직후(또는 첫 실행) 첫 실제 곡 동기화 1회만 가려진 시각/10분 전 표지까지 찾는다(BT·스트리밍 독립, 5초 만료 없음).
             long notBefore = 0;
             if (!media.title.isEmpty() && !media.placeholderTitle) {
@@ -783,6 +885,17 @@ public class HomeActivity extends Activity {
                 reopenedMapFromSearch = true;
             }
         }
+        // 1.0.10: 하단바 ≡ → 순정 내비 메뉴에서 "<"(뒤로)로 나오면 순정은 테마 홈으로 돌아온다 → 검색과 같이 지도로 되돌린다.
+        long menuAt = NavBarService.naviMenuOpenedAt;
+        if (menuAt != 0) {
+            NavBarService.naviMenuOpenedAt = 0;
+            long nowResume = SystemClock.elapsedRealtime();
+            if (!reopenedMapFromSearch && nowResume - menuAt < 10 * 60 * 1000L && nowResume - lastHomeIntentAt > 1500) {
+                Log.i("K8Home", "back from stock navi menu: reopen map");
+                openNavigation(true);
+                reopenedMapFromSearch = true;
+            }
+        }
         if (!reopenedMapFromSearch) {
             NavBarService.suppressRestartUntil = SystemClock.elapsedRealtime() + 1000;
             if (!resumeAnimArmed || !NavBarService.prepareHomeHandoff()) {
@@ -792,6 +905,7 @@ public class HomeActivity extends Activity {
         // 순정 라디오·자연의 소리는 "앞 화면이 순정 홈(com.android.launcher3.view.Launcher)이고 홈이 미디어 위젯 페이지(0)"면
         // 오른쪽 팝업을 띄우지 않는다(위젯이 이미 보여 준다, RadioUtils.isDisabledAVWidget). 테마가 앞에 올 때 홈 0쪽이라고 알린다.
         sendBroadcast(MediaKeys.homePageZero());
+        requestRadioProgram();
         // 단추를 누르자마자 다른 화면(내비·플레이어)으로 가면 손 뗌이 안 와 눌림 색이 남았다: 돌아오면 지운다.
         if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
         syncProjection();
@@ -1447,6 +1561,7 @@ public class HomeActivity extends Activity {
         syncRoute();
         syncMedia();
         syncCover();
+        pushRadioProgram(isRadioSource(media.source) ? RadioSchedule.get(this).last(radioProgStation) : "{}");
         syncControls();
         syncSystemSettings();
         syncClimate();
@@ -1748,6 +1863,7 @@ public class HomeActivity extends Activity {
         /** 설정 › 테마 설정 › 터치 효과음: 켜져 있으면 JS 가 시작·켤 때 미리 불러 두고, 단추를 누를 때마다 부른다. */
         @JavascriptInterface public void touchBeepPrepare() { UiBeep.prepare(HomeActivity.this); }
         @JavascriptInterface public void touchBeep() { UiBeep.play(HomeActivity.this); }
+        @JavascriptInterface public void setTouchBeep(boolean on) { ThemePrefs.setTouchBeep(HomeActivity.this, on); }
 
         /** 바로가기 추가 화면용: 런처에 뜨는 앱 목록 [{c:"패키지/활동", l:"이름"}] (이 앱 제외, 이름순). */
         @JavascriptInterface public String launcherApps() {
@@ -2707,6 +2823,7 @@ public class HomeActivity extends Activity {
             new Thread(new Runnable() {
                 @Override public void run() {
                     logWeatherForDiagnostics();
+                    NavBarService.logBarEventsForDiagnostics();
                     final String reply = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {

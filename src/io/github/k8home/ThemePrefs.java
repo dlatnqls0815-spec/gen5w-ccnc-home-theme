@@ -22,6 +22,7 @@ final class ThemePrefs {
     private static final String LANGUAGE = "theme-language";
 
     private static final String LYRICS = "lyrics-enabled";
+    private static final String TOUCH_BEEP = "touch-beep";
 
     static String normalizeLanguage(String lang) {
         if ("en".equalsIgnoreCase(lang)) return "en";
@@ -62,6 +63,15 @@ final class ThemePrefs {
 
     static void setLyrics(Context context, boolean value) {
         of(context).edit().putBoolean(LYRICS, value).apply();
+    }
+
+    /** 테마 '터치 효과음'(홈 웹 설정의 복사본, 하단바 웹뷰가 읽음). 기본 켜짐 = 웹 기본값과 같음. */
+    static boolean touchBeep(Context context) {
+        return of(context).getBoolean(TOUCH_BEEP, true);
+    }
+
+    static void setTouchBeep(Context context, boolean value) {
+        if (touchBeep(context) != value) of(context).edit().putBoolean(TOUCH_BEEP, value).apply();
     }
 
     private ThemePrefs() { }

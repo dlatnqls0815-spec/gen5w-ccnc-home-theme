@@ -372,20 +372,29 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   function send(action) {
     if (window.K8NavBar && allowAction(action)) window.K8NavBar.action(action);
   }
+  // 1.0.10: 하단바 단추 터치 효과음(홈 설정 '터치 효과음'을 따름, 소리는 자바 UiBeep = 순정 비프음). 누른 단추에서만.
+  function tapBeep() {
+    if (window.K8NavBar && window.K8NavBar.beep) { try { window.K8NavBar.beep(); } catch (ignored) {} }
+  }
+  function tap(action) {   // 겹쳐 눌러 버려지는 동작엔 비프음도 내지 않는다
+    if (!window.K8NavBar || !allowAction(action)) return;
+    tapBeep();
+    window.K8NavBar.action(action);
+  }
   Array.prototype.forEach.call(document.querySelectorAll('.bb-pick-btn'), function (btn) {
-    btn.addEventListener('click', function () { send('pick' + btn.getAttribute('data-pick')); });
+    btn.addEventListener('click', function () { tap('pick' + btn.getAttribute('data-pick')); });
   });
-  document.getElementById('bb-back-btn').addEventListener('click', function () { send('back'); });
-  document.getElementById('bb-home-btn').addEventListener('click', function () { send('home'); });
-  document.getElementById('bb-menu-btn').addEventListener('click', function () { send('menu'); });
-  document.getElementById('bb-idle-pill').addEventListener('click', function () { send('search'); });
+  document.getElementById('bb-back-btn').addEventListener('click', function () { tap('back'); });
+  document.getElementById('bb-home-btn').addEventListener('click', function () { tap('home'); });
+  document.getElementById('bb-menu-btn').addEventListener('click', function () { tap('menu'); });
+  document.getElementById('bb-idle-pill').addEventListener('click', function () { tap('search'); });
   // 미디어 칸(앨범 그림·제목 칸)은 모두 테마의 미디어 화면을 연다(재생/정지 토글이 아니다).
-  document.getElementById('bb-media-btn').addEventListener('click', function () { send('media'); });
-  document.getElementById('bb-media-body').addEventListener('click', function () { send('media'); });
-  document.getElementById('bb-dest-info').addEventListener('click', function () { send('route-details'); });
+  document.getElementById('bb-media-btn').addEventListener('click', function () { tap('media'); });
+  document.getElementById('bb-media-body').addEventListener('click', function () { tap('media'); });
+  document.getElementById('bb-dest-info').addEventListener('click', function () { tap('route-details'); });
   document.getElementById('bb-cancel-route').addEventListener('click', function (event) {
     event.stopPropagation();
-    send('cancel');
+    tap('cancel');
   });
   var arrivalMode = true;
   var currentRemain = '', currentArrival = '';
@@ -570,6 +579,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   }
   document.getElementById('bb-time-metric').addEventListener('click', function () {
     if (!currentRemain || !currentArrival) return;
+    tapBeep();
     arrivalMode = !arrivalMode;
     renderTime();
     syncTimeToggle(true);

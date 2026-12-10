@@ -605,6 +605,7 @@ public final class NavBarService extends Service {
         if (reply == null) reply = "";
         if (!reply.equals(lastNaviState)) {
             Log.i(TAG, "navi state -> " + reply);
+            noteBarEvent("navi state -> " + reply);
             lastNaviState = reply;
         }
         if (naviStateLive()) {
@@ -1092,6 +1093,13 @@ public final class NavBarService extends Service {
                         boolean changed = !java.util.Objects.equals(cachedForeground, foreground)
                             || (revision == splitStateRevision && cachedSplit != effectiveSplit);
                         cachedForeground = foreground;
+                        // 순정 메뉴를 연 뒤 내비·테마가 아닌 앱(순정 라디오·전화 등)으로 넘어갔으면 메뉴 "<" 복귀가 아니다
+                        if (naviMenuOpenedAt != 0 && foreground != null
+                                && !StockNavigation.PACKAGE.equals(foreground.getPackageName())
+                                && !getPackageName().equals(foreground.getPackageName())) {
+                            Log.i(TAG, "navi menu left to " + foreground.getPackageName() + ": no map reopen");
+                            naviMenuOpenedAt = 0;
+                        }
                         if (revision == splitStateRevision) cachedSplit = effectiveSplit;
                         if (!map) cachedMapView = null;
                         if (changed) pollNow();
@@ -1285,6 +1293,11 @@ public final class NavBarService extends Service {
     }
 
     private static final class StaticBarBridge {
+        @JavascriptInterface public void beep() {
+            NavBarService svc = activeService;
+            if (svc != null) svc.tapBeep();
+        }
+
         @JavascriptInterface public void action(final String action) {
             final NavBarService svc = activeService;
             if (svc == null || action == null) return;
@@ -1292,6 +1305,11 @@ public final class NavBarService extends Service {
                 @Override public void run() { svc.dispatchBarAction(action); }
             });
         }
+    }
+
+    /** 1.0.10: 하단바 단추 터치 효과음(순정 비프음, 테마 '터치 효과음' 설정을 따름). JS 스레드에서 불려도 됨. */
+    void tapBeep() {
+        if (ThemePrefs.touchBeep(this)) UiBeep.play(this);
     }
 
     private void dispatchBarAction(String action) {
@@ -1306,6 +1324,8 @@ public final class NavBarService extends Service {
         private final WebView source;
 
         Bridge(WebView source) { this.source = source; }
+
+        @JavascriptInterface public void beep() { tapBeep(); }
 
         @JavascriptInterface public void action(final String action) {
             handler.post(new Runnable() {
@@ -1388,6 +1408,7 @@ public final class NavBarService extends Service {
             naviMenuAt = 0;
             if (!attached || isNaviSubScreen(naviScreen) || !mapInFront() || sessionEnded || exitingToHome) return;
             Log.w(TAG, "stock navi menu did not open in " + NAVI_MENU_CHECK_MS + "ms: fall back to theme apps");
+            naviMenuOpenedAt = 0;
             naviMenuUnsupported = true;
             handle("menu");
         }
@@ -1410,6 +1431,7 @@ public final class NavBarService extends Service {
             if (StockNavigation.request(this, StockNavigation.MENU)) {
                 Log.i(TAG, "menu key -> stock navi menu");
                 naviMenuAt = SystemClock.elapsedRealtime();
+                naviMenuOpenedAt = naviMenuAt;   // 1.0.10: 순정 메뉴에서 "<" 로 테마 홈에 떨어지면 지도로 되돌린다(HomeActivity)
                 handler.removeCallbacks(naviMenuCheck);
                 handler.postDelayed(naviMenuCheck, NAVI_MENU_CHECK_MS);
                 triggerNaviStateCheck(300);
@@ -1418,6 +1440,7 @@ public final class NavBarService extends Service {
             }
         }
         if ("home".equals(action) || "menu".equals(action)) {
+            naviMenuOpenedAt = 0;
             // 홈 화면이 첫 프레임을 그릴 때까지 하단바 스트립만 유지한 뒤 크로스페이드해 순정 하단바 노출·조기 소멸을 막는다(test165).
             suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
             boolean opened = false;
@@ -2319,6 +2342,8 @@ public final class NavBarService extends Service {
             // 분할 화면에선 순정 분할 닫기 단추·왼쪽 지도 누름도 (0,0) 바깥 누름으로 온다: 하단바를 내리지 않는다(검수 2026-12-01)
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getX() == 0 && event.getY() == 0
                     && attached && mapInFront() && !guideBusy && !pickBusy) {
+                noteBarEvent("map touch split=" + (splitPanel != null || cachedSplit) + " trusted=" + naviMonitorTrusted()
+                    + " always=" + ThemePrefs.navBarAlways(NavBarService.this));
                 if (splitPanel != null || cachedSplit) {
                     // 분할 중(바인더 조회 없이 캐시 사용): 분할 닫기 단추·지도 누름도 (0,0) 으로 온다.
                     // 하단바는 내리지 않고, 도우미 감시가 살아 있을 때만 상태를 물어 좌표 찍기 타일을 띄운다.
@@ -2342,6 +2367,7 @@ public final class NavBarService extends Service {
 
     private void hideForStockPick() {
         Log.i(TAG, "hide bar for stock pick " + PICK_HIDE_MS + "ms");
+        noteBarEvent("hide bar for stock pick (trusted=" + naviMonitorTrusted() + " always=" + ThemePrefs.navBarAlways(this) + ")");
         pickRescanPending = false;
         handler.removeCallbacks(pickRescan);
         resumeAfter = SystemClock.elapsedRealtime() + PICK_HIDE_MS;
@@ -2590,6 +2616,7 @@ public final class NavBarService extends Service {
             rowParams = params;
             rowHigh = true;
             attached = true;
+            naviMenuOpenedAt = 0;   // 지도로 돌아와 하단바가 붙었으면 메뉴는 끝남
             UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
             if (!cachedSplit) setStockHandleHidden(true);
             showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
@@ -2623,6 +2650,29 @@ public final class NavBarService extends Service {
 
     /** 하단바 "목적지 검색"으로 순정 통합 검색을 연 때(0 = 아님). 지도로 돌아오면 지운다. elapsedRealtime. */
     static volatile long searchOpenedAt;
+
+    // 1.0.10: 하단바가 사라진 이유를 진단 로그에 남긴다. 차 logcat 버퍼는 순정 로그가 많아 저장 때 15초 분량밖에 없어
+    // (테스터 로그 2026-12-10) "좌표 찍으면 하단바 사라짐" 순간이 안 담겼다 → 최근 60건을 기억해 저장 직전에 K8Diag 로 찍는다.
+    private static final java.util.ArrayDeque<String> BAR_EVENTS = new java.util.ArrayDeque<String>();
+    private static final java.text.SimpleDateFormat BAR_EVENT_TIME = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US);
+
+    static void noteBarEvent(String line) {
+        synchronized (BAR_EVENTS) {
+            BAR_EVENTS.addLast(BAR_EVENT_TIME.format(new java.util.Date()) + " " + line);
+            while (BAR_EVENTS.size() > 60) BAR_EVENTS.removeFirst();
+        }
+    }
+
+    /** 진단 로그 저장 직전에 부른다(HomeActivity). */
+    static void logBarEventsForDiagnostics() {
+        synchronized (BAR_EVENTS) {
+            Log.i("K8Diag", "navbar events (" + BAR_EVENTS.size() + "):");
+            for (String line : BAR_EVENTS) Log.i("K8Diag", "navbar " + line);
+        }
+    }
+    /** 하단바 ≡ 로 순정 내비 메뉴(Menu_Main)를 연 때(0 = 아님). 지도로 돌아와 하단바가 붙으면 지운다. elapsedRealtime.
+     *  1.0.7 실차(2026-12-10 테스터): 메뉴에서 뒤로 가면 순정은 메뉴를 연 앱(테마 홈)으로 돌아와 ⌂ 와 같아 보였다. */
+    static volatile long naviMenuOpenedAt;
 
     private void resumeOverlay() {
         searchOpenedAt = 0;
@@ -2809,7 +2859,8 @@ public final class NavBarService extends Service {
         // 왜 끝났는지 차에서 바로 알 수 있게 부른 줄 번호와 상태를 남긴다(검수).
         StackTraceElement[] where = new Throwable().getStackTrace();
         Log.i(TAG, "end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached
-            + " ready=" + pageReady + " search=" + searchSuspended);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
+            + " ready=" + pageReady + " search=" + searchSuspended);
+        noteBarEvent("end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
         cancelHomeHandoff();
         sessionEnded = true;
         sessionActive = false;
@@ -2951,8 +3002,11 @@ public final class NavBarService extends Service {
         removeGuide();
         if (!wasAttached) return;
         // 하단바가 사라진 이유를 늘 남긴다(차에서 "K8HomeNavBar bar hidden" 으로 확인, 사용자 요청 2026-12-01)
-        Log.i(TAG, "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
-            + " otherNavi=" + otherNaviStreak + " resumeIn=" + Math.max(0, resumeAfter - SystemClock.elapsedRealtime()));
+        String hiddenLine = "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
+            + " otherNavi=" + otherNaviStreak + " resumeIn=" + Math.max(0, resumeAfter - SystemClock.elapsedRealtime())
+            + " state=" + lastNaviState + " trusted=" + naviMonitorTrusted();
+        Log.i(TAG, hiddenLine);
+        noteBarEvent(hiddenLine);
         try {
             windows.removeViewImmediate(web);
         } catch (RuntimeException failure) {

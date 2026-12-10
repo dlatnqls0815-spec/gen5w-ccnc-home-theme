@@ -14,7 +14,7 @@ import java.util.Locale;
 final class StockMedia {
     static final String REQUEST = "com.hkmc.request.widgetupdate";
     private static final String BT = "com.hkmc.audio.btaudio.widgetupdate";
-    private static final String USB = "com.hkmc.audio.usb.widgetupdate";
+    static final String USB = "com.hkmc.audio.usb.widgetupdate";
     static final String RADIO = "com.hkmc.radio.widgetupdate";
     private static final String NATURE = "com.hkmc.nature_sound.widgetupdate";
     private static final String CARPLAY = "com.hkmc.dipoaudio.widgetupdate";
@@ -249,6 +249,23 @@ final class StockMedia {
         }
     }
 
+    /**
+     * 1.0.10: USB 다이얼(TUNE) 곡 탐색 후보. 순정 USB 는 다이얼을 돌리면 재생은 그대로 둔 채 위젯 방송에
+     * 시간 흐림(invisible=true, "send Time Dim is true")과 탐색 중인 곡 이름(filename)을 보낸다(HKMC_USBMusic
+     * onPlayerSearched/clearTuneMode). 이걸 곡 변경으로 받으면 재생 목록의 지금 곡 색·EQ 가 탐색 곡으로 옮겨 갔다
+     * (실차 1.0.7 테스터 2026-12-10). 곡이 실제로 바뀔 때도 흐림이 올 수 있어 여기선 후보만 고르고, 바인더로 지금
+     * 재생 곡을 물어 정한다(HomeActivity). 후보가 아니면 null.
+     */
+    static String usbTuneCandidate(String action, Bundle data, StockMedia current) {
+        if (!USB.equals(action) || data == null || current == null || !"usb".equals(current.source)) return null;
+        if (!Boolean.TRUE.equals(flag(data.get("invisible")))) return null;
+        if (!data.containsKey("filename")) return null;
+        String name = text(data.get("filename"));
+        if (name.isEmpty() || name.equals(current.title) || name.equals(current.rawFilename)) return null;
+        if (current.title.isEmpty() || current.placeholderTitle) return null;
+        return name;
+    }
+
     StockMedia update(String action, Bundle data) {
         if (data == null) return this;
         String nextSource;
@@ -442,7 +459,8 @@ final class StockMedia {
         Boolean off = flag(data.get("radio_sound_off"));
         if (nextFrequency.isEmpty() && station.isEmpty() && off == null) return this;
         String label = nextFrequency.isEmpty() ? (Boolean.TRUE.equals(off) ? "라디오 꺼짐" : station) : nextFrequency;
-        Boolean playing = off == null ? sameSource ? this.playing : null : !off;
+        // 1.0.10: 예전 식(off == null ? (Boolean) : !off)은 자동 언박싱으로 radio_sound_off 가 없는 방송에서 NPE(에뮬레이터 확인)
+        Boolean playing = off != null ? Boolean.valueOf(!off) : sameSource ? this.playing : null;
         return new StockMedia(nextSource, label, label.equals(station) ? "" : station, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
     }
 

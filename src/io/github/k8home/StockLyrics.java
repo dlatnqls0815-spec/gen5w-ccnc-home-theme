@@ -231,7 +231,7 @@ final class StockLyrics {
      *    인터페이스(rtwlan* 등)라 연결 관리자는 Wi-Fi 로 모른다(제보: 23년식 K8 + JMK 동글에서 "Wi-Fi 끊김").
      *    기본 경로(/proc/net/route 0.0.0.0)가 무선 이름(wlan·rtwlan·wl·ra·rtw) 인터페이스로 나가고, 그 인터페이스가 켜져 IPv4 가 있으면 Wi-Fi 로 본다.
      */
-    private static boolean isWifiConnected(Context context) {
+    static boolean isWifiConnected(Context context) {
         try {
             ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkInfo active = cm == null ? null : cm.getActiveNetworkInfo();

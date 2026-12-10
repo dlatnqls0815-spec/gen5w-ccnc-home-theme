@@ -41,7 +41,10 @@ function adb(serial, ...a) {
 }
 function forward(serial, port) {
   if (/:\d+$/.test(serial)) cp.spawnSync(ADB, ['connect', serial]);
-  const m = /webview_devtools_remote_(\d+)/.exec(adb(serial, 'shell', 'cat /proc/net/unix'));
+  // 다른 앱(예: N 퍼포먼스 대시) WebView 도 디버그 소켓을 열 수 있어, 테마 앱 pid 의 소켓을 먼저 고른다(2026-12-08).
+  const unix = adb(serial, 'shell', 'cat /proc/net/unix');
+  const pidM = /^\S+\s+(\d+)\s+.*io\.github\.k8home\s*$/m.exec(adb(serial, 'shell', 'ps'));
+  const m = (pidM && new RegExp('webview_devtools_remote_(' + pidM[1] + ')\\b').exec(unix)) || /webview_devtools_remote_(\d+)/.exec(unix);
   if (!m) throw new Error('테마 WebView 디버그 소켓 없음(' + serial + ')');
   cp.spawnSync(ADB, ['-s', serial, 'forward', '--remove', 'tcp:' + port]);
   cp.spawnSync(ADB, ['-s', serial, 'forward', 'tcp:' + port, 'localabstract:webview_devtools_remote_' + m[1]]);
