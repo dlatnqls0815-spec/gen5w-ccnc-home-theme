@@ -1,5 +1,10 @@
 # K8 Gen5W 홈
 
+## 배포: v1.0.10 테스트 릴리스(Pre-release) (2026-12-10)
+- 브랜치 `minimax/ccnc-settings` 푸시(`4075f3e`, 1.0.9 `8d4b76a` 도 같이 올라감) → Release `v1.0.10` Pre-release, Latest 는 v1.0.4 그대로. 첨부 USB 묶음 sha256 `3ead9c2c…f60bd1c7`, APK `67b4ca3a…fe75063b`(내려받아 같음 확인). v1.0.8·1.0.9 는 따로 릴리스하지 않고 v1.0.10 에 포함.
+- 설치: v1.0.7 이상이면 APK 만, v1.0.4 이하는 USB 묶음. "차에서 봐 주세요" 6항목은 아래 1.0.10 절의 "차에서 볼 것"과 같음.
+- 커밋에서 뺀 것: `AGENTS.md`(가사 USB 배포 규칙 한 줄)·`tools/lyrics_usb*`·`tools/build_lyrics_usb_dist.py` 등 다른 세션의 가사 USB 작업과 미추적 파일들.
+
 ## 1.0.10: V1.0.7 실차 테스트 보고(테스터, 2026-12-10) 반영 (미배포·미커밋·실차 확인 전, 1.0.9 위)
 - 근거 로그 `K8-ccNC-log-20261210-100021.txt`(1.0.7): logcat 은 순정 로그가 많아 10:00:12~26 약 15초뿐이고 K8 태그 3줄. 도우미 keys.log 는 며칠치가 남아 이걸로 판단.
 - **① 비프음 — 홈 지도·미디어 타일, 지도 하단바**: 홈 타일 그림 칸은 `<canvas>`(home-map/media/phone-canvas)가 덮는데 `beepTarget` 이 CANVAS 를 만나면 바로 "소리 없음"으로 끝났음 → 캔버스는 건너뛰고 부모(data-open)로 판단. 하단바(navbar.html)는 따로 된 웹뷰라 비프 코드가 없었음 → `tap()`(단추 click 만, 밀기는 아님) → `K8NavBar.beep()` → `NavBarService.tapBeep()` → `ThemePrefs.touchBeep`(새 키 `touch-beep`, 홈 JS `prepareTouchBeep` 가 `K8Host.setTouchBeep` 로 복사) 켜져 있으면 `UiBeep.play`(순정 비프).
