@@ -88,6 +88,27 @@ final class StockApps {
         }
     }
 
+    /**
+     * 1.0.19: 순정 날씨(Kia Connect). WeatherActivity 는 내보내지 않은 system 활동이라 테마(일반 uid)는 SecurityException
+     * (2026-12-12 실차: 타일이 안 열림) → 직접 열기가 안 되면 system uid 도우미에게 맡긴다. 도우미도 안 되면 안내만.
+     */
+    static void openWeather(final Context context) {
+        if (open(context, WEATHER) || openActivity(context, WEATHER)) return;
+        final Context app = context.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String reply = MediaKeys.openStockWeather();
+                android.util.Log.i(TAG, "weather via helper: " + (reply == null || reply.isEmpty() ? "no helper" : reply));
+                if ("ok".equals(reply)) return;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                    @Override public void run() {
+                        android.widget.Toast.makeText(app, "순정 날씨 화면을 열 수 없습니다.", android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        }, "k8-weather-open").start();
+    }
+
     /** 설정 화면처럼 런처(Category.LAUNCHER) 등록이 안 된 활동을 직접 연다. */
     static boolean openActivity(Context context, ComponentName component) {
         try {

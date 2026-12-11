@@ -53,6 +53,7 @@ public final class KeyHelper {
      * the stock launcher opens them the same way. Fixed components only.
      */
     static final int AA = 1002, CARPLAY = 1003;
+    static final int WEATHER = 1004;   // 1.0.19: 순정 날씨(Kia Connect) 화면 — 내보내지 않은 활동이라 테마가 직접 못 연다
     /** "log": 테스터 진단 로그를 USB 에 저장(saveLog). */
     static final int SAVE_LOG = 1004;
     /**
@@ -129,6 +130,7 @@ public final class KeyHelper {
     private static int exslWarmupThreads;
     static final String AA_COMPONENT = "com.google.android.projection.sink/.ui.MainActivity";
     static final String CARPLAY_COMPONENT = "com.daudio.app.dipo/.ui.DipoActivity";
+    static final String WEATHER_COMPONENT = "com.hkmc.telematics.Weather/.ui.WeatherActivity";
     static final float GUIDE_X = 1850f, GUIDE_Y = 675f;
     static final float GUIDE_SPLIT_X = 1210f, GUIDE_SPLIT_Y = 675f;
     /**
@@ -328,12 +330,13 @@ public final class KeyHelper {
                 return false;
             }
             sendBackKey();
-        } else if (code == AA || code == CARPLAY) {
+        } else if (code == AA || code == CARPLAY || code == WEATHER) {
             final int startCode = code;
             new Thread(new Runnable() {
                 @Override public void run() {
                     try {
                         if (startCode == AA) startActivity(AA_COMPONENT);
+                        else if (startCode == WEATHER) startActivity(WEATHER_COMPONENT);
                         // test141: 순정 런처(Launcher_WP3)는 DipoActivity 를 CarPlayMode=2·EXTRA_TAB_VALUE=-1 을 실어 연다.
                         else startActivity(CARPLAY_COMPONENT, "--ei", "CarPlayMode", "2", "--ei", "EXTRA_TAB_VALUE", "-1");
                         out.write("ok\n".getBytes("US-ASCII"));
@@ -2066,6 +2069,7 @@ public final class KeyHelper {
         if ("back".equals(s)) return BACK;
         if ("aa".equals(s)) return AA;
         if ("carplay".equals(s)) return CARPLAY;
+        if ("weather".equals(s)) return WEATHER;
         if ("log".equals(s)) return SAVE_LOG;
         if ("navmenu".equals(s)) return NAVI_MENU;
         if ("navmenu split".equals(s)) return NAVI_MENU_SPLIT;

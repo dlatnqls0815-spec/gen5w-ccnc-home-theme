@@ -165,6 +165,9 @@ public final class NavBarService extends Service {
     private boolean splitLyricsOpen, sheetLyricsOpen;
     /** 1.0.18: 분할 화면 3번째 페이지(하이브리드 에너지 흐름)용. 칸이 붙어 있는 동안만 순정 HEV 값을 듣는다. */
     private StockHybrid splitHybrid;
+    // 1.0.19: 지도 분할 화면 날씨 페이지(순정 날씨 + 공조 바깥 기온)
+    private StockWeather splitWeather;
+    private StockClimate splitClimate;
     private String lyricsJson = "";
     private boolean sheetReady;
     private StockPhone phone;
@@ -1557,6 +1560,10 @@ public final class NavBarService extends Service {
                         }
                         return;
                     }
+                    if ("open-weather".equals(action)) {   // 1.0.19: 지도 분할 화면 날씨 페이지를 누름
+                        if (source != null && source == splitPanel && splitReady && !sessionEnded) StockApps.openWeather(NavBarService.this);
+                        return;
+                    }
                     if ("sheet-lyrics:1".equals(action) || "sheet-lyrics:0".equals(action)) {
                         if (source == sheet && sheetReady && attached && !sessionEnded) {
                             sheetLyricsOpen = "sheet-lyrics:1".equals(action) && ThemePrefs.lyrics(NavBarService.this);
@@ -1993,6 +2000,7 @@ public final class NavBarService extends Service {
         splitReady = false;
         splitLyricsOpen = false;
         if (splitHybrid != null) splitHybrid.stop();
+        stopSplitWeather();
         if (!sheetLyricsOpen) albumKey = "";
         try {
             windows.removeViewImmediate(view);
@@ -2111,6 +2119,7 @@ public final class NavBarService extends Service {
         evalSplit("cover(" + quote(coverImage) + ")");
         pushSplitLyrics();
         startSplitHybrid();
+        startSplitWeather();
         evalSplit("reveal()");
     }
 
@@ -2122,6 +2131,27 @@ public final class NavBarService extends Service {
         }
         splitHybrid.start();
         pushSplitHybrid();
+    }
+
+    private void startSplitWeather() {
+        Runnable push = new Runnable() {
+            @Override public void run() { pushSplitWeather(); }
+        };
+        if (splitWeather == null) splitWeather = new StockWeather(this, push);
+        if (splitClimate == null) splitClimate = new StockClimate(this, push);
+        splitWeather.start();
+        splitClimate.start();
+        pushSplitWeather();
+    }
+
+    private void stopSplitWeather() {
+        if (splitWeather != null) splitWeather.stop();
+        if (splitClimate != null) splitClimate.stop();
+    }
+
+    private void pushSplitWeather() {
+        if (!splitReady || splitWeather == null || splitClimate == null) return;
+        evalSplit("weather(" + quote(splitWeather.snapshot().toString()) + "," + quote(splitClimate.snapshot().toString()) + ")");
     }
 
     private void pushSplitHybrid() {
@@ -3325,6 +3355,7 @@ public final class NavBarService extends Service {
         sessionEnded = true;
         sessionActive = false;
         if (splitHybrid != null) splitHybrid.stop();
+        stopSplitWeather();
         boolean wasReady = pageReady;
         pageReady = false;
         stopNaviStateMonitor();

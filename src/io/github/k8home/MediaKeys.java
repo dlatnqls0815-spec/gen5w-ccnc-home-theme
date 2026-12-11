@@ -183,6 +183,11 @@ final class MediaKeys {
         return askHelper(which);
     }
 
+    /** 1.0.19: 순정 날씨 화면(내보내지 않은 활동)을 system uid 도우미가 연다. "ok" / "fail" / "" 도우미 없음. */
+    static String openStockWeather() {
+        return askHelper("weather");
+    }
+
     /** 테스터 진단 로그를 도우미가 USB 에 쓴다("ok usb0" / "local <file> ..." / "fail ..." / "" 도우미 없음). 몇 초 걸리니 UI 스레드 밖에서. */
     static String saveDiagnosticLog() {
         return saveDiagnosticLog(null);

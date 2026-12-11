@@ -326,6 +326,32 @@ body.is-night .lyr-fade-bot {
   -webkit-animation-iteration-count: infinite; animation-iteration-count: infinite; }
 .hy-p i { position: absolute; left: 115px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
 #page-hybrid:not(.hy-live) .hy-p { display: none; }
+/* 1.0.19: 날씨 페이지(GPT 시안 A, 홈 분할 칸과 같은 선 아이콘 weather_icons.js). 하이브리드가 있으면 4번째, 없으면 3번째. */
+#page-weather { top: 200%; }
+/* 1.0.21: 순정 RightScreenHome 날씨(weather_current_location_21y1st + todayweatherinfo_20y3rd) 배치를 그대로 따른다.
+   순정 dp x 1.45 = 이 페이지 px. 위 가운데 제목 · 왼쪽 아이콘(200x140dp) · 오른쪽 기온(68sp) · 아이콘 아래 상태(22sp)
+   · 오른쪽 아래 업데이트 시각(20sp). 날씨 종류를 모르면 순정 Outside 화면처럼 이름 + 큰 기온(86sp)만. */
+.wx-cap { position: absolute; left: 0; right: 0; top: 4px; height: 96px; line-height: 96px; text-align: center; font-size: 40px; color: #fff; }
+.wx-ico { position: absolute; left: 80px; top: 174px; width: 200px; height: 200px; }
+.wx-ico *, .wx-upd-ico * { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.wx-ico .wx-mask { fill: #000; stroke: #000; }
+.wx-ico mask rect { fill: #fff; stroke: none; }
+.wx-ico .wx-sun, .wx-ico .wx-sun *, .wx-ico .wx-bolt { stroke: #f2c14e; }
+.wx-ico .wx-rain, .wx-ico .wx-rain * { stroke: #7fb6e6; }
+.wx-ico .wx-dim { opacity: .5; }
+.wx-temp { position: absolute; left: 328px; width: 250px; top: 209px; height: 136px; line-height: 136px; text-align: center;
+  font-size: 99px; font-weight: 300; color: #fff; white-space: nowrap; letter-spacing: -2px; }
+.wx-sub { position: absolute; left: 328px; width: 250px; top: 377px; height: 96px; line-height: 40px; text-align: center;
+  font-size: 30px; color: #d6d4d0; white-space: nowrap; }
+.wx-status { position: absolute; left: 35px; width: 290px; top: 377px; height: 96px; line-height: 96px; text-align: center;
+  font-size: 32px; color: #fff; white-space: nowrap; }
+.wx-o-name { position: absolute; left: 0; right: 0; top: 154px; height: 61px; line-height: 61px; text-align: center; font-size: 40px; color: #fff; }
+.wx-o-temp { position: absolute; left: 0; right: 0; top: 273px; height: 189px; line-height: 189px; text-align: center;
+  font-size: 125px; font-weight: 300; color: #fff; letter-spacing: -2px; white-space: nowrap; }
+.wx-note { position: absolute; left: 30px; right: 30px; top: 470px; text-align: center; font-size: 28px; line-height: 36px; color: #f0a35e; }
+.wx-upd { position: absolute; right: 24px; bottom: 22px; height: 38px; line-height: 38px; font-size: 26px; color: #a9a7a4; white-space: nowrap; }
+.wx-upd-ico { display: inline-block; vertical-align: middle; width: 32px; height: 32px; margin: -3px 6px 0 0; }
+.wx-upd-ico * { stroke: #a9a7a4; stroke-width: 2; }
 @-webkit-keyframes hy-p-180-270 { 0% { -webkit-transform: rotate(200deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(250deg); opacity: 0; } }
 @-webkit-keyframes hy-p-270-180 { 0% { -webkit-transform: rotate(250deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(200deg); opacity: 0; } }
 @-webkit-keyframes hy-p-270-360 { 0% { -webkit-transform: rotate(290deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(340deg); opacity: 0; } }
@@ -348,6 +374,7 @@ body.is-night .hy-line, body.is-night .hy-stat { border-color: rgba(255,255,255,
 body.is-night .hy-line { background: rgba(255,255,255,.1); }
 </style>
 <script src="i18n.js"></script>
+<script src="weather_icons.js"></script>
 </head>
 <body>
 <div id="stage" class="is-loading">
@@ -411,6 +438,10 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
           <div class="hy-stat"><p>모터 사용량</p><div><b id="hy-motor">-</b><span>kW</span></div></div>
           <div class="hy-stat"><p>주행 가능 거리</p><div><b id="hy-range">-</b><span>km</span></div></div>
         </div>
+      </section>
+      <section class="page" id="page-weather" aria-label="날씨">
+        <div class="wx-cap">날씨</div>
+        <div id="wx-in"></div>
       </section>
     </div>
 
@@ -967,6 +998,64 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     if (currentPage === 2 && hyAvailable && !document.hidden) hyPage.classList.add('hy-live');
     else hyPage.classList.remove('hy-live');
   }
+  // 1.0.19: 날씨 페이지. 순정 날씨(StockWeather) + 공조 바깥 기온(StockClimate) 을 NavBarService 가 weather(w, c) 로 보낸다.
+  var wxPage = document.getElementById('page-weather');
+  var wxKeyLast = '';
+  function wxPageIndex() { return hyAvailable ? 3 : 2; }
+  function syncPageLayout() {
+    wxPage.style.top = (wxPageIndex() * 100) + '%';
+    setPageCount(wxPageIndex() + 1);
+  }
+  function wxNight(info) {
+    var toMin = function (v) { var m = /^(\d{1,2}):?(\d{2})/.exec(String(v || '')); return m ? +m[1] * 60 + +m[2] : -1; };
+    var rise = toMin(info.sunrise), set = toMin(info.sunset);
+    if (rise >= 0 && set > rise) {
+      var now = new Date(), cur = now.getHours() * 60 + now.getMinutes();
+      return cur < rise || cur >= set;
+    }
+    return document.body.classList.contains('is-night');
+  }
+  function wxEsc(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function wxT(v) { return window.K8I18N && window.K8I18N.t ? window.K8I18N.t(v) : v; }
+  function renderWeather(info, climate) {
+    var W = window.K8Weather;
+    if (!W) return;
+    var unit = climate.unit === 2 ? '°F' : '°';
+    var hasStock = info.ok === true && typeof info.temp === 'number';
+    var outside = typeof climate.outside === 'number' ? Math.round(climate.outside) + unit : '';
+    var key = hasStock ? W.keyFor(typeof info.type === 'number' ? info.type : -1) : 'none';
+    var temp = hasStock ? Math.round(info.temp) + '°' : outside || '--°';
+    var sub = [];
+    if (typeof info.rain === 'number' && info.rain >= 0) sub.push(wxT('강수') + ' ' + info.rain + '%');
+    if (hasStock && outside) sub.push(wxT('외부 온도') + ' ' + outside);
+    var note = info.error ? (info.error === 'unavailable' ? '날씨 서비스 사용 불가' : '날씨 갱신 실패') : '';
+    var upd = '';
+    if (hasStock && typeof info.at === 'number' && info.at > 0) {
+      var d = new Date(info.at), hh = d.getHours(), mm = d.getMinutes();
+      upd = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+    }
+    var night = wxNight(info);
+    var sig = [key, night, temp, sub.join(','), note, upd].join('|');
+    if (sig === wxKeyLast) return;   // 같은 값이면 다시 그리지 않는다(SVG mask 다시 만들기 방지)
+    wxKeyLast = sig;
+    var html;
+    if (key !== 'none') {
+      // 순정 오늘 날씨: 왼쪽 아이콘 + 아래 상태, 오른쪽 기온
+      html = W.svg(key, night) + '<div class="wx-temp">' + wxEsc(temp) + '</div>' +
+        '<div class="wx-status">' + wxEsc(wxT(W.NAMES[key] || '')) + '</div>' +
+        (sub.length ? '<div class="wx-sub">' + wxEsc(sub.join('\n')).replace(/\n/g, '<br>') + '</div>' : '');
+    } else {
+      // 순정 날씨 정보가 없을 때(Outside 화면): 이름 + 큰 기온만
+      var name = hasStock ? '현재 기온' : outside ? '외부 온도' : '날씨 정보 대기';
+      html = '<div class="wx-o-name">' + wxEsc(wxT(name)) + '</div><div class="wx-o-temp">' + wxEsc(temp) + '</div>';
+    }
+    if (note) html += '<p class="wx-note">' + wxEsc(wxT(note)) + '</p>';
+    if (upd) html += '<div class="wx-upd"><svg class="wx-upd-ico" viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v3.5h-3.5"/></svg>' + wxEsc(wxT('업데이트')) + ' ' + upd + '</div>';
+    document.getElementById('wx-in').innerHTML = html;
+  }
+  var wxInfo = {}, wxClimate = {};
+
   function setPageCount(n) {
     if (n === PAGE_COUNT) return;
     PAGE_COUNT = n;
@@ -1216,7 +1305,10 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       } else {
         applyCardTransform(0, true);
       }
+      return;
     }
+    // 1.0.19: 날씨 페이지를 그냥 누르면 순정 날씨 화면(도우미가 연다)
+    if (d.maxMove <= 12 && currentPage === wxPageIndex() && !d.onButton && allowAction('open-weather')) send('open-weather');
   }
 
   card.addEventListener('touchstart', function (e) {
@@ -1429,9 +1521,15 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       if (ok !== hyAvailable) {
         hyAvailable = ok;
         hyPage.hidden = !ok;
-        setPageCount(ok ? 3 : 2);
+        syncPageLayout();
         syncHybridLive();
       }
+    },
+
+    weather: function (json, climateJson) {
+      try { wxInfo = json ? JSON.parse(json) || {} : {}; } catch (e) { wxInfo = {}; }
+      try { wxClimate = climateJson ? JSON.parse(climateJson) || {} : {}; } catch (e2) { wxClimate = {}; }
+      renderWeather(wxInfo, wxClimate);
     },
 
     night: function (on) {
@@ -1442,6 +1540,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
         document.documentElement.classList.remove('is-night');
         document.body.classList.remove('is-night');
       }
+      renderWeather(wxInfo, wxClimate);   // 1.0.19: 밤엔 달
     },
 
     page: function (n) {
@@ -1462,6 +1561,8 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
   }, 250);
 
+  syncPageLayout();
+  renderWeather(wxInfo, wxClimate);
   srcIco.innerHTML = ICO_BT;
   renderPlayButton();
   fit();
@@ -1488,6 +1589,12 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     }));
     window.K8Split.hybrid(JSON.stringify({ mode: /[?&]hy=(\d+)/.test(location.search) ? +RegExp.$1 : 3,
       soc: 126, motorUse: 12, instFuel: 178, totalRange: 612, ready: 1 }));
+    var wxType = /[?&]wx=(\d+)/.test(location.search) ? +RegExp.$1 : 5;
+    if (/[?&]car=1/.test(location.search))   // 실차처럼 기온·종류만
+      window.K8Split.weather(JSON.stringify({ ok: true, temp: 4, type: wxType, at: Date.now() }), '{}');
+    else
+      window.K8Split.weather(JSON.stringify({ ok: true, temp: 4.2, type: wxType, at: Date.now(),
+        rain: 30, sunrise: '07:38', sunset: '17:16' }), JSON.stringify({ outside: 3, unit: 1 }));
     if (/[?&]page=(\d)/.test(location.search)) window.K8Split.page(+RegExp.$1);
     if (/[?&]night=1/.test(location.search)) window.K8Split.night(true);
     window.K8Split.reveal();

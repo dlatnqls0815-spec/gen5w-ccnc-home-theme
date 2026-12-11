@@ -112,6 +112,9 @@ const SCREENS = [
   // 1.0.19: 분할 화면 날씨(시안 A). 분할 칸을 열고 날씨 위젯까지 넘긴 뒤 순정 날씨 값(코드 5 흐린 후 갬, 18 흐린 후 눈)을 흉내 낸다.
   ['split-weather', SPLIT_WEATHER + 'K8Home.weatherChanged(JSON.stringify({ok:true,temp:4.2,type:5,rain:30,sunrise:"07:38",sunset:"17:16"}))', 900],
   ['split-weather-snow', SPLIT_WEATHER + 'K8Home.weatherChanged(JSON.stringify({ok:true,temp:-2,type:18}))', 900],
+  // 1.0.22: 순정 분할 켜짐을 받은 미디어 화면(분할 칸 = 지도, 그림판 오른쪽 1/4 잘림). 순정 꺼짐 → 켜짐 순서로 흉내.
+  ['split-music', 'K8Home.setMediaSource("bt"), K8Home.showPage("music"), K8Home.stockSplitChanged(false), K8Home.stockSplitChanged(true)', 900],
+  ['split-radio', 'K8Home.setMediaSource("fm"), K8Home.showPage("radio"), K8Home.stockSplitChanged(false), K8Home.stockSplitChanged(true)', 900],
 ];
 
 (async () => {

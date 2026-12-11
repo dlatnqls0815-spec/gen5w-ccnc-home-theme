@@ -1,5 +1,13 @@
 # K8 Gen5W 홈
 
+## 1.0.22: 테마 분할 칸 = 순정 분할 켬/끔 연동 + 미디어 화면에도 분할 칸(지도) (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
+- 요청: "테마 미디어 화면·설정 분할 화면 연동해서 ccNC 처럼 지도(내비)가 나오게". 1.0.20·1.0.21(날씨, 다른 대화) 미커밋 작업 위에 얹음.
+- 연동(`HomeActivity` `syncStockSplit`/`setStockSplit`, JS `K8Home.stockSplitChanged`/`tellStockSplit`): 순정 `SplitScreenManager.isSSUserOn()`(사용자 분할 켬 상태, 내비 분할과 같은 값)을 홈 재개·페이지 준비 때 읽어 테마 `state.splitOpen` 에 반영. 테마에서 켜고 끄면(퀵 컨트롤·분할 손잡이·오른쪽 밀기·하단 미디어 칸 위로 밀기) `requestSplitScreenOn(on, true)`. 순정 값은 **바뀐 때만** 받아들임(요청이 안 먹혀도 테마 선택이 되돌아가지 않게). 순정이 꺼짐→켜짐으로 바뀌어 열리면 위젯을 `지도` 로.
+  - 근거: 실차 로그(12-08) `recheck userOn = true … isShowedRightUI = false, ResumedPackName = io.github.k8home` — 사용자 분할이 켜져 있어도 테마 위에는 순정 분할 칸을 안 그림.
+- 미디어 화면 분할: 분할 칸은 `#view-detail` 안에만 있어 ccNC 미디어 화면(`#view-ccnc`)에선 안 보였음. `placeSplitWidget()` 가 라디오·자연의 소리·음악(`SPLIT_CCNC_PAGES`) 에서 칸을 `#view-ccnc` 로 옮겨 붙이고(상하단바 사이 11.53%~13.06%, 폭 24.8% = 설정 화면과 같은 1444,83,476×543), 그림판을 `width:1444px; overflow:hidden` 으로 잘라 오른쪽 그림 자리를 비움. 미디어 모음(`mediahub`)은 카드가 꽉 차 제외. 분할 관련 판정 7곳 `isDetailPage` → `isSplitPage`.
+- 확인: c30_check 0, bar_guard 32 같음, PC Edge(음악·라디오·설정 열림, 모음 없음, 오른쪽 밀기 닫힘, 오류 0, `private/emu/v122/`), 에뮬레이터 새 장면 `split-music`·`split-radio`(오류 없음, `private/emu/20261211-224640/`). 산출 `deliverables/검수전/k8home-1.0.22.apk`(versionCode 250), USB `Gen5W-ccNC-Home-NEMESIS-1.0.22-USB.zip`(sha256 `6005816d…d8b05c`).
+- 실차에서 볼 것: ① 내비에서 분할 켜고 홈 → 음악·라디오·설정에서 오른쪽 칸에 작은 순정 내비가 그려지는지 ② 테마에서 분할 끄고 내비로 가면 전체 화면인지(켜면 분할) — `logcat -s K8Home` 의 `theme split -> stock … ok=` ③ 테마 위에 순정 분할 칸이 덮이지 않는지 ④ USB 탐색 화면은 오른쪽 열(현재 곡·좋아요)이 분할 동안 가려짐 — 괜찮은지.
+
 ## 1.0.19: 홈 분할 화면 날씨 — 순정 날씨 코드 + GPT 시안 A (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
 - 날씨 코드 0~40 뜻: 순정 분할 화면 `RightScreenHome.apk` 의 코드표를 풀어 `docs/날씨코드.md` 에 정리(아이콘 21묶음, 낮·밤 표 따로).
 - 디자인: 코덱스 이미지 생성으로 위젯 3안 + 아이콘 24칸 2안(`private/weather-art/`) → 사용자가 **A(순정 결, 흰 선 아이콘, 해만 노랑)** 선택.

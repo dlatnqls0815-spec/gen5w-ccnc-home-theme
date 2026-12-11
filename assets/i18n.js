@@ -647,6 +647,7 @@
     // Weather & Hybrid & Vehicle Status
     '현재 기온': 'Current Temp',
     '강수': 'Rain',
+    '업데이트': 'Update',
     '일출': 'Sunrise',
     '일몰': 'Sunset',
     '일출 · 일몰': 'Sunrise · Sunset',
@@ -1384,6 +1385,7 @@
     // Weather & Hybrid & Vehicle Status
     '현재 기온': 'Temp. actual',
     '강수': 'Lluvia',
+    '업데이트': 'Actualizado',
     '일출': 'Amanecer',
     '일몰': 'Atardecer',
     '일출 · 일몰': 'Amanecer · Atard.',

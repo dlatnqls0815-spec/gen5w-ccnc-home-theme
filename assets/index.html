@@ -2595,6 +2595,9 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
   position: absolute; left: 0; top: 0; width: 1920px; height: 720px;
   -webkit-transform-origin: 0 0; transform-origin: 0 0;
 }
+/* 1.0.22: 미디어 화면 분할 — 그림판 오른쪽 1/4(24.8%, 1444px 뒤)을 잘라 내고 그 자리에 분할 칸(상하단바 사이) */
+.ccnc-view.split-on .ccnc-canvas { width: 1444px; overflow: hidden; }
+.ccnc-view > .split-widget { position: absolute; right: 0; top: 11.53%; bottom: 13.06%; height: auto; z-index: 5; }
 .ccnc-canvas button { display: block; padding: 0; }
 .ccnc-canvas[data-page="mediahub"] { overflow: hidden; }   /* 옆 쪽 카드는 화면 밖(±1920)에 있다 */
 .ccnc-canvas button:focus { outline: none; }
@@ -4965,6 +4968,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-theme-tone="day"] .cc-pl-row.seeking .cc-pl-tag { color: #2d74d0; }
 </style>
 <script src="i18n.js"></script>
+<script src="weather_icons.js"></script>
 </head>
 <body>
 <div class="shell" id="shell" data-bg="blue" data-style="A" data-season="none">
@@ -6194,110 +6198,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     parent.appendChild(card);
     return card;
   }
-  // 1.0.19: 순정 날씨 코드 → 그림·문구. 출처: 순정 분할 화면 RightScreenHome 의 코드표(docs/날씨코드.md).
-  var WX_KEYS = ['none', 'clear', 'few', 'broken', 'overcast', 'cloudyClear', 'clearCloudy',
-    'showers', 'showers', 'showers', 'cloudyRain', 'cloudyRain', 'cloudyRain', 'gettingRain', 'gettingRain',
-    'rainClear', 'rainClear', 'rainClear', 'cloudySnow', 'cloudySnow', 'cloudySnow', 'gettingSnow', 'gettingSnow',
-    'snowClear', 'snowClear', 'snowClear', 'rainSnow', 'rainSnow', 'rainSnow', 'gettingRainSnow', 'gettingRainSnow',
-    'snowRain', 'snowRain', 'snowRain', 'gettingSnowRain', 'gettingSnowRain', 'sleetClear', 'sleetClear', 'sleetClear',
-    'thunder', 'fog'];
-  var WX_NAMES = {
-    clear: '맑음', few: '구름 조금', broken: '구름 많음', overcast: '흐림', cloudyClear: '흐린 후 갬',
-    clearCloudy: '맑은 후 흐림', showers: '소나기', cloudyRain: '흐린 후 비', gettingRain: '차차 흐려져 비',
-    rainClear: '비 온 후 갬', cloudySnow: '흐린 후 눈', gettingSnow: '차차 흐려져 눈', snowClear: '눈 온 후 갬',
-    rainSnow: '비 또는 눈', gettingRainSnow: '차차 흐려져 비·눈', snowRain: '눈 또는 비',
-    gettingSnowRain: '차차 흐려져 눈·비', sleetClear: '비·눈 온 후 갬', thunder: '천둥 번개', fog: '안개'
-  };
-  var WX_CLOUD = 'M9 24H31a8 8 0 0 0 0-16a11 11 0 0 0-20.5-1.5A9 9 0 0 0 9 24z';   // 40x24 칸
-  var wxMaskSeq = 0;
-  // CSS 의 stroke-width 가 속성보다 우선이라, 확대·축소한 구름은 style 로 굵기를 되돌린다.
-  function wxCloud(x, y, w, cls, strokeWidth, dash) {
-    var s = w / 40;
-    return '<path d="' + WX_CLOUD + '" transform="translate(' + x + ' ' + y + ') scale(' + s + ')"' +
-      (cls ? ' class="' + cls + '"' : '') + ' style="stroke-width:' + ((strokeWidth || 2.6) / s).toFixed(2) +
-      (dash ? ';stroke-dasharray:' + dash : '') + '"/>';
-  }
-  function wxSun(cx, cy, r) {
-    var out = '<g class="wx-sun"><circle cx="' + cx + '" cy="' + cy + '" r="' + r + '"/>';
-    for (var i = 0; i < 8; i++) {
-      var a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a);
-      out += '<line x1="' + (cx + c * r * 1.45).toFixed(1) + '" y1="' + (cy + s * r * 1.45).toFixed(1) +
-        '" x2="' + (cx + c * r * 1.95).toFixed(1) + '" y2="' + (cy + s * r * 1.95).toFixed(1) + '"/>';
-    }
-    return out + '</g>';
-  }
-  function wxMoon(cx, cy, r) {
-    return '<path d="M' + (cx + r * 0.25) + ' ' + (cy - r) + 'A' + r + ' ' + r + ' 0 1 0 ' + (cx + r) + ' ' + (cy + r * 0.3) +
-      'A' + (r * 0.8) + ' ' + (r * 0.8) + ' 0 0 1 ' + (cx + r * 0.25) + ' ' + (cy - r) + 'z"/>';
-  }
-  function wxRain(x, y, n) {
-    var out = '<g class="wx-rain">';
-    for (var i = 0; i < n; i++) out += '<line x1="' + (x + i * 9 + 3) + '" y1="' + y + '" x2="' + (x + i * 9) + '" y2="' + (y + 10) + '"/>';
-    return out + '</g>';
-  }
-  function wxFlake(cx, cy) {
-    return '<g class="wx-snow"><line x1="' + cx + '" y1="' + (cy - 4.5) + '" x2="' + cx + '" y2="' + (cy + 4.5) + '"/>' +
-      '<line x1="' + (cx - 3.9) + '" y1="' + (cy - 2.25) + '" x2="' + (cx + 3.9) + '" y2="' + (cy + 2.25) + '"/>' +
-      '<line x1="' + (cx - 3.9) + '" y1="' + (cy + 2.25) + '" x2="' + (cx + 3.9) + '" y2="' + (cy - 2.25) + '"/></g>';
-  }
-  // 비·눈 섞임: 'r' 비, 's' 눈 순서대로 구름 아래 한 줄.
-  function wxPrecip(kinds, y) {
-    var out = '', x0 = 32 - (kinds.length - 1) * 5.5;
-    for (var i = 0; i < kinds.length; i++) {
-      var x = x0 + i * 11;
-      out += kinds.charAt(i) === 's' ? wxFlake(x, y + 5) : wxRain(x - 2, y, 1);
-    }
-    return out;
-  }
-  function wxCloudWith(kinds) {   // 위쪽 구름 + 아래 비/눈
-    return wxCloud(8, 6, 48) + wxPrecip(kinds, 42);
-  }
-  function wxSmall(svg) { return '<g class="wx-dim" transform="scale(.5)">' + svg + '</g>'; }
-  function wxBig(svg) { return '<g transform="translate(18 18) scale(.72)">' + svg + '</g>'; }
-  function wxGlyph(key, night) {
-    var id = 'wxm' + (++wxMaskSeq);
-    var sun = night ? wxMoon(32, 32, 15) : wxSun(32, 32, 11);
-    var peek = night ? wxMoon(24, 22, 11) : wxSun(23, 22, 8);
-    switch (key) {
-      case 'clear': return sun;
-      case 'few': case 'broken':
-        var front = key === 'few' ? [17, 26, 42] : [16, 24, 44];
-        return '<defs><mask id="' + id + '"><rect width="64" height="64" fill="#fff"/>' +
-          wxCloud(front[0], front[1], front[2], 'wx-mask', 8) + '</mask></defs>' +
-          '<g mask="url(#' + id + ')"' + (key === 'broken' ? ' class="wx-dim"' : '') + '>' +
-          (key === 'few' ? peek : wxCloud(4, 12, 34)) + '</g>' + wxCloud(front[0], front[1], front[2]);
-      case 'overcast': return wxCloud(8, 16, 48);
-      case 'cloudyClear': return wxSmall(wxCloud(8, 16, 48)) + wxBig(sun);
-      case 'clearCloudy': return wxSmall(sun) + wxBig(wxCloud(8, 16, 48));
-      case 'showers': return wxCloudWith('rrrr');
-      case 'cloudyRain': return wxSmall(wxCloud(8, 16, 48)) + wxBig(wxCloudWith('rrr'));
-      case 'gettingRain': return wxSmall(sun) + wxBig(wxCloudWith('rrr'));
-      case 'rainClear': return wxSmall(wxCloudWith('rrr')) + wxBig(sun);
-      case 'cloudySnow': return wxSmall(wxCloud(8, 16, 48)) + wxBig(wxCloudWith('sss'));
-      case 'gettingSnow': return wxSmall(sun) + wxBig(wxCloudWith('sss'));
-      case 'snowClear': return wxSmall(wxCloudWith('sss')) + wxBig(sun);
-      case 'rainSnow': return wxCloudWith('rsr');
-      case 'gettingRainSnow': return wxSmall(sun) + wxBig(wxCloudWith('rsr'));
-      case 'snowRain': return wxCloudWith('srs');
-      case 'gettingSnowRain': return wxSmall(sun) + wxBig(wxCloudWith('srs'));
-      case 'sleetClear': return wxSmall(wxCloudWith('rsr')) + wxBig(sun);
-      case 'thunder': return wxCloud(8, 6, 48) + wxRain(15, 42, 1) + wxRain(42, 42, 1) +
-        '<polyline class="wx-bolt" points="33,36 27,47 33,47 29,58"/>';
-      case 'fog': return wxCloud(8, 6, 48) + '<line x1="10" y1="44" x2="54" y2="44"/><line x1="14" y1="51" x2="50" y2="51"/><line x1="18" y1="58" x2="46" y2="58"/>';
-      case 'temp': return '<path d="M28 12a4 4 0 0 1 8 0v24.5a9 9 0 1 1-8 0z"/><circle class="wx-sun" cx="32" cy="44" r="3.5"/>' +
-        '<line class="wx-sun" x1="32" y1="40" x2="32" y2="22"/>';
-      default: return wxCloud(8, 16, 48, '', 2.6, '0.1 ' + (5.2 / (48 / 40)).toFixed(2));   // 정보 없음
-    }
-  }
-  function wxSvg(key, night, cls) {
-    return '<svg class="' + (cls || 'wx-ico') + '" viewBox="0 0 64 64" aria-hidden="true">' + wxGlyph(key, night) + '</svg>';
-  }
-  var WX_ROW_ICONS = {
-    rain: '<path d="M12 3.5c3 4 5.5 7 5.5 10.5a5.5 5.5 0 0 1-11 0c0-3.5 2.5-6.5 5.5-10.5z"/>',
-    sunrise: '<path d="M3 19h18M7.5 19a4.5 4.5 0 0 1 9 0M12 8v3M5.5 11.5l1.8 1.8M18.5 11.5l-1.8 1.8M2.5 16h2M19.5 16h2"/>',
-    sunset: '<path d="M3 19h18M7.5 19a4.5 4.5 0 0 1 9 0M5.5 11.5l1.8 1.8M18.5 11.5l-1.8 1.8M2.5 16h2M19.5 16h2M12 7v4m-2-2 2 2 2-2"/>',
-    outside: '<path d="M10 4.5a2 2 0 0 1 4 0v9.3a4 4 0 1 1-4 0z"/>'
-  };
+  var WX_KEYS = window.K8Weather.KEYS, WX_NAMES = window.K8Weather.NAMES, WX_ROW_ICONS = window.K8Weather.ROW_ICONS, wxSvg = window.K8Weather.svg;   // 1.0.19: weather_icons.js
   // 해 진 뒤면 달: 순정이 일출·일몰("HH:MM")을 주면 그걸로, 아니면 화면 주야간.
   function wxIsNight(info) {
     var toMin = function (v) { var m = /^(\d{1,2}):?(\d{2})/.exec(String(v || '')); return m ? +m[1] * 60 + +m[2] : -1; };
@@ -12937,7 +12838,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function refreshSplitIfActive(ids) {
-    if (!isDetailPage(state.page) || !state.splitOpen) return;
+    if (!isSplitPage(state.page) || !state.splitOpen) return;
     if (ids) {
       var cur = activeSplitId();
       if (typeof ids === 'string' ? cur !== ids : ids.indexOf(cur) < 0) return;
@@ -12951,6 +12852,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var handle = document.getElementById('split-toggle-btn');
     setClass(wrap, 'is-closed', !state.splitOpen);
     setClass(document.getElementById('view-detail'), 'split-on', state.splitOpen);
+    setClass(document.getElementById('view-ccnc'), 'split-on', state.splitOpen && SPLIT_CCNC_PAGES.indexOf(state.page) >= 0);
     syncNativeSplitMap();
     if (splitSyncTimer) window.clearTimeout(splitSyncTimer);
     splitSyncTimer = window.setTimeout(function () { splitSyncTimer = 0; syncNativeSplitMap(); }, 260); // after the open/close width transition
@@ -13685,10 +13587,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     if (state.page !== 'screenlayout') { themePickerOpen = false; langPickerOpen = false; }
 
+    placeSplitWidget();
     if (isDetailPage(state.page)) {
       renderSplitWidget();
       renderBottomBar();
     } else if (isCcncPage(state.page)) {
+      if (isSplitPage(state.page)) renderSplitWidget();
       renderBottomBar();   // 다른 화면과 같은 테마 하단바(가운데 비어 있음)
     }
     syncNativeMapSlot();
@@ -13700,6 +13604,22 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function isDetailPage(p) {
     return p === 'navi' || p === 'media' || p === 'phone' || p === 'settings' || p === 'screenlayout';
+  }
+
+  // 1.0.22: ccNC 미디어 화면(라디오·자연의 소리·음악)에도 분할 칸(지도 = 작은 순정 내비). 미디어 모음은 카드가
+  // 가로로 꽉 차 있어 뺀다. 분할 칸은 하나라 화면에 따라 상세 화면 ↔ ccNC 화면으로 옮겨 붙인다.
+  var SPLIT_CCNC_PAGES = ['radio', 'nature', 'music'];
+  function isSplitPage(p) {
+    return isDetailPage(p) || SPLIT_CCNC_PAGES.indexOf(p) >= 0;
+  }
+  function placeSplitWidget() {
+    var widget = document.getElementById('split-widget');
+    var ccView = document.getElementById('view-ccnc');
+    if (!widget || !ccView) return;
+    var onCcnc = SPLIT_CCNC_PAGES.indexOf(state.page) >= 0;
+    var parent = onCcnc ? ccView : document.getElementById('view-detail');
+    if (parent && widget.parentNode !== parent) parent.appendChild(widget);
+    setClass(ccView, 'split-on', onCcnc && state.splitOpen);
   }
 
   var viewAnim = null;
@@ -14159,7 +14079,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var en = getEnabledSplitWidgets();
     var active = en.length ? en[state.splitActiveIdx % en.length] : null;
     var box = document.getElementById('split-content-box');
-    var show = isDetailPage(state.page) && state.splitOpen && active && active.id === 'map' &&
+    var show = isSplitPage(state.page) && state.splitOpen && active && active.id === 'map' &&
       state.splitSubPage !== 2 && !slide && !viewAnim && document.getElementById('qc-drawer').hidden &&
       !widget.classList.contains('is-closed') && box && box.offsetWidth > 0;
     var width = document.documentElement.clientWidth;
@@ -14621,11 +14541,25 @@ button.detail-settings-row.switch-row .stock-row-note {
       splitMapReady = ready === true;
       renderSplitLoading(splitMapShown, splitWasReady && !splitMapReady);
     },
+    stockSplitChanged: function (on) {
+      on = on === true;
+      var changed = stockSplitSeen === null || on !== stockSplitSeen;
+      stockSplitSeen = on;
+      if (!changed || on === state.splitOpen) return;
+      state.splitOpen = on;
+      if (on) showSplitMapFirst();   // 내비에서 분할을 켜고 왔으면 ccNC 처럼 지도부터
+      renderSplitWidget();
+      syncNativeSplitMap();
+      renderQuickControlState();
+      saveDisplay();
+      window.setTimeout(function () { updateAllStatuses(); }, 230);
+    },
     splitGesture: function (gesture) {
-      if (!isDetailPage(state.page) || !state.splitOpen) return;
+      if (!isSplitPage(state.page) || !state.splitOpen) return;
       if (gesture === 'right') {
         state.splitOpen = false;
         saveDisplay();
+        tellStockSplit();
       } else if (gesture === 'up' || gesture === 'down') {
         var en = getEnabledSplitWidgets();
         if (en.length) state.splitActiveIdx = (state.splitActiveIdx + (gesture === 'up' ? 1 : en.length - 1)) % en.length;
@@ -15755,6 +15689,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       } else if (act === 'splitScreen') {
         state.splitOpen = !state.splitOpen;
         saveDisplay();
+        tellStockSplit();
         renderSplitWidget();
         renderQuickControlState();
         showNotice(state.splitOpen ? '분할 화면을 켰습니다.' : '분할 화면을 껐습니다.');
@@ -16006,6 +15941,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   document.getElementById('split-toggle-btn').addEventListener('click', function () {
     state.splitOpen = !state.splitOpen;
     saveDisplay();
+    tellStockSplit();
     renderSplitWidget();
     window.setTimeout(function () { updateAllStatuses(); }, 230);
   });
@@ -16600,6 +16536,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     state.splitOpen = true;
     renderSplitWidget();
     saveDisplay();
+    tellStockSplit();
     window.setTimeout(function () { updateAllStatuses(); }, 230);
   }
 
@@ -16618,7 +16555,24 @@ button.detail-settings-row.switch-row .stock-row-note {
     renderSplitWidget();
     syncNativeSplitMap();
     saveDisplay();
+    tellStockSplit();
     window.setTimeout(function () { updateAllStatuses(); }, 230);
+  }
+
+  // 1.0.22: 테마 분할 칸 켬/끔 = 순정 분할 켬/끔(내비 분할과 한 상태, ccNC 처럼). 내비에서 켜고 테마 미디어·설정으로 오면
+  // 오른쪽에 작은 내비 지도가, 테마에서 끄면 내비도 전체 화면으로. 순정 값은 바뀐 때만 받아들인다 — 순정이 요청을
+  // 안 받아 줘도 테마에서 고른 값이 되돌아가지 않게.
+  var stockSplitSeen = null;
+  function tellStockSplit() {
+    if (inVehicle && window.K8Host && window.K8Host.performAction) {
+      window.K8Host.performAction(state.splitOpen ? 'split-stock:1' : 'split-stock:0');
+    }
+  }
+  function showSplitMapFirst() {
+    var en = getEnabledSplitWidgets();
+    for (var i = 0; i < en.length; i++) {
+      if (en[i].id === 'map') { state.splitActiveIdx = i; state.splitSubPage = 0; return; }
+    }
   }
 
   function moveGesture(ev) {
@@ -16664,14 +16618,14 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (host(dx < 0 ? 'media-next' : 'media-prev')) beginTrackSwitchShimmer();
         return true;
       }
-      if (isDetailPage(state.page) && dy < -28 && absY > absX * 1.25) {
+      if (isSplitPage(state.page) && dy < -28 && absY > absX * 1.25) {
         clearGestureHold(g);
         g.swipeFired = true;
         fireMediaBoxUp();
         return true;
       }
     }
-    if (g.inSplit && isDetailPage(state.page)) {
+    if (g.inSplit && isSplitPage(state.page)) {
       if (absY > 28 && absY > absX * 1.25) {
         clearGestureHold(g);
         g.swipeFired = true;
@@ -16785,11 +16739,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (host(dx < 0 ? 'media-next' : 'media-prev')) beginTrackSwitchShimmer();
       return true;
     }
-    if (g.inMediaBox && isDetailPage(state.page) && dy < -30 && absY > absX * 1.15) {
+    if (g.inMediaBox && isSplitPage(state.page) && dy < -30 && absY > absX * 1.15) {
       fireMediaBoxUp();
       return true;
     }
-    if (g.inSplit && isDetailPage(state.page)) {
+    if (g.inSplit && isSplitPage(state.page)) {
       if (absY > 30 && absY > absX * 1.15) {
         fireSplitVertical(dy);
         return true;

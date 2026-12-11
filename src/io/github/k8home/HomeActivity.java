@@ -692,6 +692,7 @@ public class HomeActivity extends Activity {
                 if (PAGE.equals(url)) {
                     pageReady = true;
                     pushAllToPage();
+                    syncStockSplit();
                     openPendingHome();
                 }
             }
@@ -942,6 +943,7 @@ public class HomeActivity extends Activity {
         requestRadioProgram();
         // 단추를 누르자마자 다른 화면(내비·플레이어)으로 가면 손 뗌이 안 와 눌림 색이 남았다: 돌아오면 지운다.
         if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
+        syncStockSplit();   // 내비에서 분할을 켜고/끄고 왔으면 테마 분할 칸도 같게
         syncProjection();
         if (media.source.isEmpty()) syncVehicle();   // 테마가 다시 켜진 뒤 소스를 모르면(자연의 소리는 바뀔 때만 알림) 순정 모드를 읽는다
         // 홈 복귀 미세 슬라이드·긴 감속 애니메이션(340ms + 2프레임 대기) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
@@ -1266,6 +1268,62 @@ public class HomeActivity extends Activity {
     private void syncCover() {
         if (pageReady) web.evaluateJavascript("window.K8Home.coverArtChanged("
             + javascriptString(coverImage) + ");window.K8Home.coverSearching(" + coverSearching + ")", null);
+    }
+
+    /**
+     * 1.0.22: 테마 분할 칸 켬/끔을 순정 분할의 사용자 상태(isSSUserOn, 내비 분할과 같은 값)와 맞춘다(ccNC 처럼).
+     * 실차 로그(12-08): 사용자 분할이 켜져 있어도 테마(Launcher) 위에는 순정 분할 칸을 그리지 않는다(isShowedRightUI=false).
+     */
+    private void syncStockSplit() {
+        Handler worker = controlsWorker();
+        if (worker == null) return;
+        worker.post(new Runnable() {
+            @Override public void run() { pushStockSplit(readStockSplit()); }
+        });
+    }
+
+    private void setStockSplit(final boolean on) {
+        Handler worker = controlsWorker();
+        if (worker == null) return;
+        worker.post(new Runnable() {
+            @Override public void run() {
+                Object mgr = MediaKeys.splitScreenManager(HomeActivity.this);
+                if (mgr == null) return;
+                Boolean before = readStockSplit();
+                if (before != null && before == on) return;
+                try {
+                    Object ok = mgr.getClass().getMethod("requestSplitScreenOn", boolean.class, boolean.class)
+                        .invoke(mgr, on, true);
+                    Log.i("K8Home", "theme split -> stock " + on + " ok=" + ok);
+                } catch (Exception | LinkageError failure) {
+                    Log.w("K8Home", "stock split request failed: " + failure);
+                }
+                pushStockSplit(readStockSplit());
+            }
+        });
+    }
+
+    private Boolean readStockSplit() {
+        Object mgr = MediaKeys.splitScreenManager(this);
+        if (mgr == null) return null;
+        try {
+            Object value = mgr.getClass().getMethod("isSSUserOn").invoke(mgr);
+            return value instanceof Boolean ? (Boolean) value : null;
+        } catch (Exception | LinkageError failure) {
+            Log.w("K8Home", "stock split read failed: " + failure);
+            return null;
+        }
+    }
+
+    private void pushStockSplit(final Boolean on) {
+        if (on == null) return;
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (!pageReady || isDestroyed() || web == null) return;
+                web.evaluateJavascript("window.K8Home && window.K8Home.stockSplitChanged && window.K8Home.stockSplitChanged("
+                    + on + ")", null);
+            }
+        });
     }
 
     private synchronized Handler controlsWorker() {
@@ -2850,9 +2908,7 @@ public class HomeActivity extends Activity {
             }
         } else if ("stock-weather".equals(action)) {
             // 1.0.9: 순정 날씨(Kia Connect, com.hkmc.telematics.Weather) 화면. 분할 화면 날씨 위젯이 여는 것과 같은 활동.
-            if (!open(StockApps.WEATHER) && !openActivity(StockApps.WEATHER) && !openPackage("com.hkmc.telematics.Weather")) {
-                toast("순정 날씨 화면을 열 수 없습니다.");
-            }
+            StockApps.openWeather(this);   // 1.0.19: 내보내지 않은 활동 → 안 되면 도우미가 연다
         } else if ("stock-hev".equals(action)) {
             if (!open(StockApps.HEV) && !openActivity(StockApps.HEV) && !openPackage("com.hkmc.daudio.app.hev2")) {
                 toast("순정 하이브리드 앱을 열 수 없습니다.");
@@ -2893,6 +2949,8 @@ public class HomeActivity extends Activity {
             // 1.0.15: 지도에서 연 퀵 컨트롤을 닫음(위로 밀기·닫기 단추·뒤로) → 순정 지도로 돌아간다.
             Log.i("K8Home", "quick control from map closed: reopen map");
             openNavigation(true);
+        } else if (action.startsWith("split-stock:")) {
+            setStockSplit("split-stock:1".equals(action));
         } else if ("qc-display-off".equals(action)) {
             if (quickControl != null) quickControl.turnDisplayOff();
         } else if ("qc-navi-voice-mute".equals(action)) {
