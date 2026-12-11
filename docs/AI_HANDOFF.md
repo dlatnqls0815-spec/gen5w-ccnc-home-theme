@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 1.0.19: 홈 분할 화면 날씨 — 순정 날씨 코드 + GPT 시안 A (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
+- 날씨 코드 0~40 뜻: 순정 분할 화면 `RightScreenHome.apk` 의 코드표를 풀어 `docs/날씨코드.md` 에 정리(아이콘 21묶음, 낮·밤 표 따로).
+- 디자인: 코덱스 이미지 생성으로 위젯 3안 + 아이콘 24칸 2안(`private/weather-art/`) → 사용자가 **A(순정 결, 흰 선 아이콘, 해만 노랑)** 선택.
+- `assets/index.html` `weatherSplitCard()`: 큰 선 아이콘(SVG, 코드→`WX_KEYS`, "~ 후 ~" 는 앞 상태 작게·흐리게 왼쪽 위 + 뒤 상태 오른쪽 아래) + 큰 기온 + 상태 이름 + 값이 있을 때만 줄(강수·일출·일몰·외부 온도). 카드 누르면 순정 날씨 앱.
+  밤(일출·일몰 값이 있으면 그걸로, 없으면 `data-daynight="night"`)엔 맑음·구름 조금의 해 → 달. 코드 0 이고 기온만 오면 온도계 + "현재 기온". 순정 값이 없으면 공조 바깥 센서를 큰 기온으로("외부 온도"), 둘 다 없으면 "날씨 정보 대기".
+  사용자 요청으로 "바깥 3°" → "외부 온도 3°". 주간 톤(`data-theme-tone="day"`)은 진한 잉크. i18n EN/ES 21쌍.
+- 실차 로그 기준 실제로 오는 값은 `temp`·`type`(0·1)뿐(일출·일몰·강수 없음) → 보통은 아이콘·기온·상태 + 외부 온도 한 줄.
+- 확인: c30_check 0, bar_guard 32 같음, PC Edge 24가지 경우(`private/weather-art/wx_preview.cjs`, 오류 0), 에뮬레이터 `tools/emu_screens.cjs --only split-weather,split-weather-snow`(새 장면, 페이지 오류 없음, `private/emu/v119/`).
+- 산출: `deliverables/검수전/k8home-1.0.19.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.19-USB.zip`(sha256 `350d4b53…df6dbd4cc`). 도우미 변경 없음 → APK 만 설치 가능.
+- 실차에서 볼 것: 홈 분할 화면을 날씨 위젯으로 → 아이콘이 실제 날씨와 맞는지(내비가 받는 `navi_weathertype` 이 분할 화면 코드표와 같은 체계인지 — 지금까지 0·1 만 봄), 밤에 달로 바뀌는지.
+
 ## 1.0.18: 분할 화면 3번째 페이지 하이브리드 에너지 흐름 (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
 - 디자인: GPT 시안 A/B/C 중 사용자가 C(원형 링 배터리 게이지) 선택 → 나노바나나(agy `image-generator`)로 다듬은 그림(`private/design-hybrid/hybrid-c*.jpg`)대로 `assets/split_panel.html` `#page-hybrid` 로 구현.
   링 위=바퀴·왼=엔진·오른=모터·아래=배터리, 엔진 주황 `#ffa24a`·전기 파랑 `#5cb8ff`·충전(회생·발전) 청록 `#3fe0c5`. 흐름 표는 index.html `HYBRID_FLOW` 와 같음.

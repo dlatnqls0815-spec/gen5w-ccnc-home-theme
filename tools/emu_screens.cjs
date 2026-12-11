@@ -93,6 +93,10 @@ async function launch() {
 }
 
 // 화면 이름 → 띄우는 JS(K8Home 공개 함수 위주). 값은 차처럼 비어 있을 수 있다(차 기능 없음).
+const SPLIT_WEATHER = 'K8Home.showPage("settings");var sw=document.getElementById("split-widget");' +
+  'if(sw.className.indexOf("is-closed")>=0)document.getElementById("split-toggle-btn").click();' +
+  'for(var si=0;si<12&&document.getElementById("split-widget-title").textContent!=="날씨";si++)document.getElementById("split-next-widget").click();' +
+  'K8Home.climateChanged(JSON.stringify({outside:3,unit:1}));';
 const SCREENS = [
   ['home', 'K8Home.openHome()'],
   ['apps', 'K8Home.openHome(), K8Home.showPage("apps1")'],
@@ -105,6 +109,9 @@ const SCREENS = [
   ['settings', 'K8Home.showPage("settings")'],
   ['screenlayout', 'K8Home.showPage("screenlayout")'],
   ['standby', 'K8Home.showPage("standby")'],
+  // 1.0.19: 분할 화면 날씨(시안 A). 분할 칸을 열고 날씨 위젯까지 넘긴 뒤 순정 날씨 값(코드 5 흐린 후 갬, 18 흐린 후 눈)을 흉내 낸다.
+  ['split-weather', SPLIT_WEATHER + 'K8Home.weatherChanged(JSON.stringify({ok:true,temp:4.2,type:5,rain:30,sunrise:"07:38",sunset:"17:16"}))', 900],
+  ['split-weather-snow', SPLIT_WEATHER + 'K8Home.weatherChanged(JSON.stringify({ok:true,temp:-2,type:18}))', 900],
 ];
 
 (async () => {
