@@ -110,6 +110,7 @@ public final class PopupGuardService extends Service {
             }
             // 1.0.11: USB 다이얼 탐색(시간 흐림 + 다른 곡 이름)은 재생 곡이 그대로라 '들은 곡'(가사 미리 받기 기록)으로 치지 않는다
             final boolean tuneBrowse = StockMedia.usbTuneCandidate(action, intent.getExtras(), media) != null;
+            StockMedia.noteUsbWidgetForDiag(action, intent.getExtras(), tuneBrowse);   // 1.0.12: 다이얼 탐색 판정 근거(진단 로그)
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
             boolean radioSrc = "fm".equals(next.source) || "am".equals(next.source) || "radio".equals(next.source);

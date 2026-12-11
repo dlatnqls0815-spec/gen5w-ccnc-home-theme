@@ -233,6 +233,14 @@ public final class NavBarService extends Service {
     private boolean guideExpanded;
     private volatile boolean guideBusy;
     private long guideQuietUntil;
+    /**
+     * 1.0.12: 하단바 경로 단추(안내 시작·경유지 추가·경로 탐색 옵션)를 누른 뒤 순정이 다음 화면으로 넘어가기 전까지
+     * 도우미가 잠깐(실차 0.3~0.8초) 아직 경로 선택이라고 답한다. 그 답으로 경로 단추를 다시 띄웠다가 지도 판정에 또 내려
+     * "안내 시작 누르면 하단바 깜박임"(1.0.10 실차 보고 2026-12-11)이 났다 → 이 시각까지는 경로 선택 답을 무시한다.
+     * 경로 선택이 아닌 실제 상태가 오면 바로 푼다(옵션 창을 닫고 경로 선택으로 돌아오면 다시 단추).
+     */
+    private long routeTapQuietUntil;
+    static final long ROUTE_TAP_QUIET_MS = 2500;
     private boolean searchSuspended, sawOtherScreen, enteredNavi;
     /** 내비를 벗어난 때(0 = 내비 안). 잠깐 덮는 창에 세션을 끝내지 않게. */
     private long awaySince;
@@ -315,24 +323,36 @@ public final class NavBarService extends Service {
     private long usbTuneSeq;
 
     private void checkUsbTuneBrowse(final Context context, final Intent intent, final String name) {
-        final long seq = ++usbTuneSeq;
+        queryUsbTune(context, intent, name, ++usbTuneSeq, 0);
+    }
+
+    /** 홈(HomeActivity.queryUsbTune)과 같다: 탐색이면 1.2초 뒤 한 번 더 묻고, 그 곡이 실제로 재생 중이면 곡 변경으로 받는다. */
+    private void queryUsbTune(final Context context, final Intent intent, final String name, final long seq, final int attempt) {
         Handler worker = stockStateHandler;
-        if (worker == null) { usbTuneConfirmed = intent; receiver.onReceive(context, intent); return; }
-        worker.post(new Runnable() {
+        if (worker == null) {
+            if (attempt == 0) { usbTuneConfirmed = intent; receiver.onReceive(context, intent); }
+            return;
+        }
+        worker.postDelayed(new Runnable() {
             @Override public void run() {
                 UsbCoverArt.PlayInfo info = UsbCoverArt.queryCurrentPlayInfo(NavBarService.this);
-                final boolean browse = info != null && !info.fullPath.isEmpty()
-                    && !HomeActivity.sameUsbName(info.fullPath, info.title, name);
+                final boolean known = info != null && !info.fullPath.isEmpty();
+                final boolean same = known && HomeActivity.sameUsbName(info.fullPath, info.title, name);
                 handler.post(new Runnable() {
                     @Override public void run() {
                         if (sessionEnded || seq != usbTuneSeq || !"usb".equals(media.source)) return;
-                        if (browse) return;   // 탐색: 지금 곡 표시 그대로
+                        if (attempt > 0) {
+                            if (!same) return;
+                        } else if (known && !same) {   // 탐색: 지금 곡 표시 그대로
+                            queryUsbTune(context, intent, name, seq, 1);
+                            return;
+                        }
                         usbTuneConfirmed = intent;
                         receiver.onReceive(context, intent);
                     }
                 });
             }
-        });
+        }, attempt == 0 ? 0 : 1200);
     }
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -643,6 +663,7 @@ public final class NavBarService extends Service {
         }
         if (naviStateLive()) {
             lastLiveNaviStateAt = SystemClock.elapsedRealtime();
+            if (!"route-sel".equals(reply)) routeTapQuietUntil = 0;
         }
         if ("bad".equals(reply)) {
             naviStateUnsupported = true;
@@ -658,6 +679,7 @@ public final class NavBarService extends Service {
                     && SystemClock.elapsedRealtime() >= resumeAfter && mapInFront() && pageReady) {
                 attach();
             }
+            if (SystemClock.elapsedRealtime() < routeTapQuietUntil) return;   // 방금 누른 경로 단추: 낡은 답(깜박임 방지)
             if (attached && !pickBusy) {
                 pickUntil = SystemClock.elapsedRealtime() + ROUTE_SHOW_MS;
                 if (!ROUTE_MASK.equals(currentPickMask)) showPick(ROUTE_MASK);
@@ -2617,6 +2639,7 @@ public final class NavBarService extends Service {
                         setRowTouchable(true);
                         pickBusy = false;
                         guideQuietUntil = SystemClock.uptimeMillis() + 400;
+                        if (index >= 5 && "ok".equals(reply)) routeTapQuietUntil = SystemClock.elapsedRealtime() + ROUTE_TAP_QUIET_MS;
                         showPick("");
                         Log.i(TAG, "pick " + index + " -> " + reply);
                         if (index >= 5 && "stale".equals(reply)) toast("경로 선택이 이미 끝났습니다.");

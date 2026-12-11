@@ -131,6 +131,16 @@ final class RadioSchedule {
     }
 
     private String lastStation = "";
+    // 1.0.12: 1.0.10 실차에서 홈·재생 화면 모두 프로그램이 안 나왔다(2026-12-11 보고, 에뮬레이터에선 나옴) → 진단 로그에 마지막 판정을 남긴다.
+    private volatile String diagStation = "(none)", diagSchedule = "", diagResult = "", diagImage = "";
+    private volatile long diagAt;
+
+    /** 진단 로그 한 줄(방송국 이름·채널·Wi-Fi·편성표 받기 결과·지금 프로그램·그림). */
+    String diagnostics() {
+        long ago = diagAt == 0 ? -1 : (System.currentTimeMillis() - diagAt) / 1000;
+        return "station=" + diagStation + " wifiNow=" + StockLyrics.isWifiConnected(app) + " schedule=[" + diagSchedule + "]"
+            + " result=" + diagResult + " image=" + diagImage + " asked=" + (ago < 0 ? "never" : ago + "s ago");
+    }
 
     private String compute(String station) {
         String channel = channelFor(station);
@@ -139,7 +149,10 @@ final class RadioSchedule {
             Log.i(TAG, "station '" + station + "' -> " + (channel.isEmpty() ? "no schedule" : channel)
                 + " wifi=" + StockLyrics.isWifiConnected(app));
         }
-        if (channel.isEmpty()) return "{}";
+        diagAt = System.currentTimeMillis();
+        diagStation = "'" + station + "' -> " + (channel.isEmpty() ? "no schedule" : channel);
+        // 1.0.12: 못 띄운 이유를 재생 화면에 짧게 알린다(why). 제목이 없으니 홈 타일 등은 예전처럼 아무것도 안 그린다.
+        if (channel.isEmpty()) { diagResult = "unsupported station"; return isStationName(station) ? "{\"why\":\"station\"}" : "{}"; }
         long now = System.currentTimeMillis();
         List<Program> all = new ArrayList<Program>();
         // 새벽(편성 하루가 05시쯤 시작)에는 어제 표의 24시 넘는 프로그램이 지금일 수 있다
@@ -152,7 +165,11 @@ final class RadioSchedule {
         for (Program p : all) {
             if (p.start > now && (next == null || p.start < next.start)) next = p;
         }
-        if (cur == null) return "{}";
+        if (cur == null) {
+            diagResult = "no current program (programs=" + all.size() + ")";
+            return all.isEmpty() && !StockLyrics.isWifiConnected(app) ? "{\"why\":\"wifi\"}" : "{}";
+        }
+        diagResult = "now '" + cur.title + "'" + (cur.image.isEmpty() ? " (no image url)" : "");
         try {
             JSONObject o = new JSONObject();
             o.put("station", station);
@@ -168,37 +185,55 @@ final class RadioSchedule {
         }
     }
 
+    /** 방송국 이름(RDS)인지: 이름 없이 주파수 표시("FM", "93.1 MHz")만 오면 '지원 안 함' 안내를 띄우지 않는다. */
+    static boolean isStationName(String station) {
+        return station != null && !station.replaceAll("(?i)fm|am|mhz|khz|[0-9.\\s]", "").isEmpty();
+    }
+
     // ---- 하루치 편성표 ----
 
     private List<Program> day(String channel, long at) {
         String ymd = ymd(at);
         String key = channel + "|" + ymd;
         List<Program> cached = days.get(key);
-        if (cached != null) return cached;
+        if (cached != null) { noteSchedule(key, "cached " + cached.size()); return cached; }
         List<Program> list = readFile(key);
         if (list != null && list.isEmpty()) list = null;   // 예전 판이 저장한 빈 표는 다시 받는다
         if (list == null) {
             Long failed = failedAt.get(key);
-            if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) return new ArrayList<Program>();
-            if (!StockLyrics.isWifiConnected(app)) return new ArrayList<Program>();   // 다음 요청 때 다시
+            if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) { noteSchedule(key, "retry wait"); return new ArrayList<Program>(); }
+            if (!StockLyrics.isWifiConnected(app)) { noteSchedule(key, "no wifi"); return new ArrayList<Program>(); }   // 다음 요청 때 다시
             try {
                 list = fetch(channel, at);
                 if (list.isEmpty()) {   // 아직 안 올라온 표 등: 저장하지 않고 RETRY_MS 뒤 다시
                     failedAt.put(key, System.currentTimeMillis());
                     Log.w(TAG, "schedule " + key + " empty");
+                    noteSchedule(key, "empty");
                     return list;
                 }
                 writeFile(key, list);
                 Log.i(TAG, "schedule " + key + " programs=" + list.size());
+                noteSchedule(key, "fetched " + list.size());
             } catch (Exception failure) {
                 failedAt.put(key, System.currentTimeMillis());
                 Log.w(TAG, "schedule " + key + " failed: " + failure);
+                noteSchedule(key, "failed " + failure);
                 return new ArrayList<Program>();
             }
         }
         days.put(key, list);
         if (days.size() > 12) days.clear();
         return list;
+    }
+
+    private void noteSchedule(String key, String what) {
+        String part = key.substring(key.indexOf('|') + 1) + " " + what;
+        String prev = diagSchedule;
+        // 어제·오늘 두 날만 남긴다(같은 날은 새 값으로)
+        String day = key.substring(key.indexOf('|') + 1);
+        String keep = "";
+        for (String p : prev.split("; ")) if (!p.isEmpty() && !p.startsWith(day) && keep.isEmpty()) keep = p;
+        diagSchedule = keep.isEmpty() ? part : keep + "; " + part;
     }
 
     private static String ymd(long at) {
@@ -297,15 +332,15 @@ final class RadioSchedule {
 
     /** 프로그램 그림을 data URL(JPEG, 긴 쪽 384px)로. Wi-Fi 아니거나 실패하면 "". */
     private String image(String url) {
-        if (url == null || url.isEmpty() || !(url.startsWith("http://") || url.startsWith("https://"))) return "";
+        if (url == null || url.isEmpty() || !(url.startsWith("http://") || url.startsWith("https://"))) { diagImage = "no url"; return ""; }
         String hit = images.get(url);
-        if (hit != null) return hit;
+        if (hit != null) { diagImage = hit.isEmpty() ? "cached empty" : "cached"; return hit; }
         File file = new File(dir(), "img-" + Integer.toHexString(url.hashCode()) + ".jpg");
         byte[] raw = null;
         if (file.isFile()) raw = readBytes(file);
         if (raw == null) {
             Long failed = imageFailedAt.get(url);
-            if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) return "";
+            if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) { diagImage = "retry wait"; return ""; }
         }
         if (raw == null && StockLyrics.isWifiConnected(app)) {
             try {
@@ -313,6 +348,7 @@ final class RadioSchedule {
                 if (raw != null) writeBytes(file, raw);
             } catch (Exception failure) {
                 Log.w(TAG, "image failed: " + failure);
+                diagImage = "failed " + failure;
             }
             if (raw == null) {
                 imageFailedAt.put(url, System.currentTimeMillis());
@@ -320,6 +356,8 @@ final class RadioSchedule {
             }
         }
         String encoded = raw == null ? "" : BroadcastCoverArt.decodeAndEncode(raw);
+        if (raw != null) diagImage = encoded.isEmpty() ? "decode failed" : "ok";
+        else if (!StockLyrics.isWifiConnected(app)) diagImage = "no wifi";   // 받다 실패한 경우는 catch 에서 적었다
         if (!encoded.isEmpty() || raw != null) images.put(url, encoded);
         trimImageFiles();
         return encoded;
@@ -419,22 +457,107 @@ final class RadioSchedule {
      * 공개 편성표·프로그램 그림(읽기만, 개인 정보 없음)이라 HTTPS 인증서를 못 믿으면 같은 주소를 HTTP 로 한 번 더.
      * 안드로이드 4.4 는 DigiCert Global Root G2 등 새 루트가 없어 MBC(miniapi·img.imbc.com)가 실패한다(에뮬레이터 확인).
      */
-    private static byte[] getBytes(String url, int max) throws IOException {
+    /**
+     * 1.0.12: 한 번 받기 전체 상한. 주소가 여러 개(SBS 는 CloudFront: IPv6 8개 + IPv4 4개)인 서버는 IPv6 가 실제로 안 통하는
+     * 네트워크에서 주소마다 연결 8초씩 시도해 약 3분 걸렸고(에뮬레이터 실측), 그동안 편성표 작업 스레드가 막혀
+     * 다른 방송국·다음 요청도 전혀 안 나왔다. 따로 된 스레드에서 받고 12초 넘거나 연결이 안 되면 그 서버의 IPv4 주소로
+     * 한 번 더(HTTP + Host 머리글, 공개 편성표라 아래 HTTPS 실패 때의 HTTP 재시도와 같은 규칙), 그래도 안 되면 실패로 보고 10분 뒤 다시.
+     */
+    private static final long FETCH_DEADLINE_MS = 12000;
+    private static final java.util.concurrent.ExecutorService NET = java.util.concurrent.Executors.newCachedThreadPool(
+        new java.util.concurrent.ThreadFactory() {
+            @Override public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "k8home-radioprog-net");
+                t.setDaemon(true);
+                return t;
+            }
+        });
+
+    /** IPv4 로 다시 받아 성공한 서버(이 네트워크에선 IPv6 가 안 통함): 앱이 떠 있는 동안 처음부터 IPv4 로. */
+    private static final java.util.Set<String> IPV4_FIRST = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    private static byte[] getBytes(final String url, final int max) throws IOException {
+        final String host = new URL(url).getHost();
+        if (IPV4_FIRST.contains(host)) {
+            try {
+                return viaIpv4(url, max);
+            } catch (IOException failure) {
+                IPV4_FIRST.remove(host);   // 네트워크가 바뀌었을 수 있다: 보통 길로
+            }
+        }
         try {
-            return getBytesOnce(url, max);
-        } catch (javax.net.ssl.SSLException failure) {
-            if (!url.startsWith("https://")) throw failure;
-            Log.i(TAG, "https not trusted, retry over http: " + new URL(url).getHost());
-            return getBytesOnce("http://" + url.substring("https://".length()), max);
+            return withDeadline(new java.util.concurrent.Callable<byte[]>() {
+                @Override public byte[] call() throws Exception { return getBytesRetryHttp(url, max); }
+            }, url);
+        } catch (IOException failure) {
+            if (failure instanceof javax.net.ssl.SSLException || String.valueOf(failure.getMessage()).startsWith("HTTP ")) throw failure;
+            Log.i(TAG, "retry over ipv4 " + host + " after: " + failure);
+            byte[] raw = viaIpv4(url, max);
+            IPV4_FIRST.add(host);
+            return raw;
         }
     }
 
-    private static byte[] getBytesOnce(String url, int max) throws IOException {
+    private static byte[] viaIpv4(String url, final int max) throws IOException {
+        final URL u = new URL(url);
+        return withDeadline(new java.util.concurrent.Callable<byte[]>() {
+            @Override public byte[] call() throws Exception {
+                java.net.InetAddress v4 = ipv4Of(u.getHost());
+                if (v4 == null) throw new IOException("no ipv4 address for " + u.getHost());
+                String file = u.getFile().isEmpty() ? "/" : u.getFile();
+                return getBytesOnce("http://" + v4.getHostAddress() + file, max, u.getHost());
+            }
+        }, url);
+    }
+
+    private static java.net.InetAddress ipv4Of(String host) {
+        int v6 = 0;
+        try {
+            for (java.net.InetAddress a : java.net.InetAddress.getAllByName(host)) {
+                if (a instanceof java.net.Inet4Address) return a;
+                v6++;
+            }
+        } catch (IOException failure) {
+            Log.w(TAG, "resolve " + host + " failed: " + failure);
+        }
+        Log.i(TAG, "no ipv4 address for " + host + " (ipv6=" + v6 + ")");
+        return null;
+    }
+
+    private static byte[] withDeadline(java.util.concurrent.Callable<byte[]> job, String url) throws IOException {
+        java.util.concurrent.Future<byte[]> f = NET.submit(job);
+        try {
+            return f.get(FETCH_DEADLINE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException failure) {
+            f.cancel(true);
+            throw new IOException("no answer in " + FETCH_DEADLINE_MS / 1000 + "s from " + new URL(url).getHost());
+        } catch (java.util.concurrent.ExecutionException failure) {
+            Throwable cause = failure.getCause();
+            if (cause instanceof IOException) throw (IOException) cause;
+            throw new IOException(String.valueOf(cause));
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted");
+        }
+    }
+
+    private static byte[] getBytesRetryHttp(String url, int max) throws IOException {
+        try {
+            return getBytesOnce(url, max, null);
+        } catch (javax.net.ssl.SSLException failure) {
+            if (!url.startsWith("https://")) throw failure;
+            Log.i(TAG, "https not trusted, retry over http: " + new URL(url).getHost());
+            return getBytesOnce("http://" + url.substring("https://".length()), max, null);
+        }
+    }
+
+    private static byte[] getBytesOnce(String url, int max, String hostHeader) throws IOException {
         HttpURLConnection http = (HttpURLConnection) new URL(url).openConnection();
         if (http instanceof HttpsURLConnection) ((HttpsURLConnection) http).setSSLSocketFactory(StockLyrics.tls12Factory());
-        http.setConnectTimeout(8000);
-        http.setReadTimeout(12000);
+        http.setConnectTimeout(5000);
+        http.setReadTimeout(10000);
         http.setRequestProperty("User-Agent", "K8ccNCHome/1.0");
+        if (hostHeader != null) http.setRequestProperty("Host", hostHeader);
         try {
             int code = http.getResponseCode();
             if (code != 200) throw new IOException("HTTP " + code);

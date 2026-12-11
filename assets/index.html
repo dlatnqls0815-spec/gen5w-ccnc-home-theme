@@ -4871,12 +4871,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="citypop"][data-theme-tone="day"] .k8-progress:after { background: #1e8196 !important; }
 .shell[data-season="citypop"][data-theme-tone="day"] .cc-u-playall { border-color: rgba(30, 129, 150, 0.45); background: rgba(30, 129, 150, 0.12); }
 /* 1.0.0: 다국어(en/es) 긴 영문·스페인어 라벨 말줄임·여백 보강 (기본 ko 0px 무영향) */
-/* 2026-12-08 재생 목록 "이동 중" 곡: 계절 테마가 글자색을 덮지 않게 여기서 한 번 더(야간 밝은 호박색, 주간 진한 호박색) */
-.shell .cc-pl-row.seeking .cc-pl-t, .shell .cc-u-row.seeking .cc-u-title,
-.shell .cc-pl-row.seeking .cc-pl-tag, .shell .cc-u-row.seeking .cc-u-tag { color: #ffc95e; }
-.shell[data-theme-tone="day"] .cc-pl-row.seeking .cc-pl-t, .shell[data-theme-tone="day"] .cc-u-row.seeking .cc-u-title,
-.shell[data-theme-tone="day"] .cc-pl-row.seeking .cc-pl-tag, .shell[data-theme-tone="day"] .cc-u-row.seeking .cc-u-tag { color: #a8650a; }
-.shell[data-theme-tone="day"] .cc-pl-row.seeking, .shell[data-theme-tone="day"] .cc-u-row.seeking { background: rgba(214, 140, 20, .14); box-shadow: inset 5px 0 0 #d68c14; }
+/* 2026-12-08 재생 목록 "이동 중" 곡 색 덮어쓰기는 1.0.12 에서 맨 끝 하늘색 규칙으로 옮김 */
 /* 2026-12-08 사용자 바로가기 만들기·삭제 화면(Chrome 30: flex 없이 절대 배치) */
 .sc-mgr { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 39; background: #0b0e15; color: #e9edf2; font-size: 1.6vw; }
 .sc-mgr[hidden] { display: none; }
@@ -4900,6 +4895,18 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-lang="es"] .sl-tab, .shell[data-lang="en"] .sl-tab { font-size: 20px; }
 .shell[data-lang="es"] .cc-m-tab, .shell[data-lang="en"] .cc-m-tab { font-size: 26px; }
 .shell[data-lang="es"] .qc-tile-label, .shell[data-lang="en"] .qc-tile-label { font-size: 16px; }
+/* 1.0.12: 다이얼 탐색·이동 중 줄 — 크리스마스(금색)·카피바라(호박색) 등 계절 테마의 지금 곡 색과 호박색 표시가 거의 같아
+   구분이 안 됐다(1.0.10 실차 보고 2026-12-11). 계절·주야간과 상관없이 하늘색 점선 테두리 + 꽉 찬 표. 맨 끝에 둬서 계절 규칙을 이긴다. */
+.shell .cc-u-row.seeking, .shell .cc-pl-row.seeking { background: rgba(110, 170, 255, .14); box-shadow: none; outline: 2px dashed #8cc4ff; outline-offset: -4px; }
+.shell .cc-u-row.seeking .cc-u-title, .shell .cc-pl-row.seeking .cc-pl-t { color: #b4d6ff; font-weight: 600; }
+.shell .cc-u-row.seeking .cc-u-sub, .shell .cc-pl-row.seeking .cc-pl-a { color: #8fb4dc; }
+.shell .cc-u-row.seeking .cc-u-tag { top: 30px; right: 22px; padding: 0 12px; height: 34px; line-height: 34px; border-radius: 17px; background: #8cc4ff; color: #0e1624; font-weight: 600; }
+.shell .cc-pl-row.seeking .cc-pl-tag { color: #8cc4ff; font-weight: 600; }
+.shell[data-theme-tone="day"] .cc-u-row.seeking, .shell[data-theme-tone="day"] .cc-pl-row.seeking { background: rgba(40, 110, 210, .10); box-shadow: none; outline-color: #2d74d0; }
+.shell[data-theme-tone="day"] .cc-u-row.seeking .cc-u-title, .shell[data-theme-tone="day"] .cc-pl-row.seeking .cc-pl-t { color: #1f5fb4; }
+.shell[data-theme-tone="day"] .cc-u-row.seeking .cc-u-sub, .shell[data-theme-tone="day"] .cc-pl-row.seeking .cc-pl-a { color: #4a72a6; }
+.shell[data-theme-tone="day"] .cc-u-row.seeking .cc-u-tag { background: #2d74d0; color: #fff; }
+.shell[data-theme-tone="day"] .cc-pl-row.seeking .cc-pl-tag { color: #2d74d0; }
 </style>
 <script src="i18n.js"></script>
 </head>
@@ -9098,7 +9105,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         name: band, label: rn.kHz ? radioLabel(rn.kHz) : band,
         title: rName || (rn.kHz ? radioLabel(rn.kHz) : '방송 정보 없음'),
         sub1: rp ? rp.title : '',
-        sub2: rp ? radioProgTime(rp) + (rp.next ? '  ·  ' + i18nT('다음') + ' ' + (rp.nextStart ? hhmm(rp.nextStart) + ' ' : '') + rp.next : '') : '',
+        sub2: rp ? radioProgTime(rp) + (rp.next ? '  ·  ' + i18nT('다음') + ' ' + (rp.nextStart ? hhmm(rp.nextStart) + ' ' : '') + rp.next : '')
+          // 1.0.12: 편성표를 못 띄운 이유(1.0.10 실차에서 아무것도 안 나와 고장인지 알 수 없었다)
+          : radioActive() && radioProg.why === 'wifi' ? i18nT('Wi-Fi 연결 시 프로그램 정보 표시')
+          : radioActive() && radioProg.why === 'station' ? i18nT('프로그램 정보는 KBS·MBC·SBS만 지원') : '',
         buttons: ccMainButtons([['prev', CC_ICONS.prevCh, '이전 방송'], ['next', CC_ICONS.nextCh, '다음 방송']]),
         art: rpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + rpArt + ')"></span>' : rLogo ? '<img src="' + rLogo + '" alt="">' : ccRadioArt(),
         artAttr: ' data-cc="tab-more" aria-label="방송 목록"'
@@ -10991,6 +11001,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       '</div>';
     } else {
       var seekingIdx = (plStep && plStep.source === src) ? plStep.targetIdx : -1;
+      if (seekingIdx < 0 && src === 'usb' && usbTune.name) {   // 1.0.12: 가사 탭 왼쪽 목록에도 다이얼 탐색 곡 표시
+        var plTuneKey = normTrackStr(usbTune.name.replace(/^.*\//, ''));
+        for (var pti = 0; pti < items.length; pti++) {
+          if (pti !== cur && (normTrackStr(items[pti].t) === plTuneKey || (items[pti].f && normTrackStr(String(items[pti].f).replace(/^.*\//, '')) === plTuneKey))) { seekingIdx = pti; break; }
+        }
+      }
       for (var i = 0; i < items.length; i++) {
         var it = items[i];
         var isCur = i === cur;
@@ -11000,7 +11016,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<span class="cc-pl-t">' + escapeText(it.t || '') + '</span>' +
           '<span class="cc-pl-a">' + escapeText(it.a || (src === 'usb' ? 'USB 음악' : dev)) + '</span>' +
           (isCur ? '<span class="eq-bars' + (state.playing ? '' : ' paused') + '" aria-label="' + (state.playing ? '재생 중' : '일시정지') + '"><i></i><i></i><i></i><i></i></span>'
-            : isSeek ? '<span class="cc-pl-tag">이동 중</span>' : '') +
+            : isSeek ? '<span class="cc-pl-tag">' + (plStep ? '이동 중' : '탐색') + '</span>' : '') +
         '</button>';
       }
     }

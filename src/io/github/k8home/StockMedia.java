@@ -249,6 +249,58 @@ final class StockMedia {
         }
     }
 
+    /*
+     * 1.0.12: 순정 USB(HKMC_USBMusic j/a.ba)는 위젯 방송을 바뀐 항목만 골라 만든다(update_key 비트: 1 표지, 4 파일 이름,
+     * 32 색, 64 시간 흐림, 512 가수, 8/16 시간, 8192 재생 상태). 그래서 흐림(invisible)과 탐색 곡 이름(filename)이
+     * 따로따로 올 수 있는데, 1.0.10 은 한 방송에 같이 와야만 탐색 후보로 봐서 실차에서 지금 곡 색·EQ 가 탐색 곡으로
+     * 옮겨 갔다(1.0.10 실차 보고 2026-12-11). 마지막 흐림 값을 기억해 두고, 이름만 온 방송도 흐림 중이면 후보로 본다.
+     * 홈·하단바·팝업 감시가 같은 방송을 각각 넘겨도 같은 값을 쓰므로 괜찮다.
+     */
+    private static volatile boolean usbDim;
+    private static volatile long usbDimAt;
+    /** 흐림을 켠 채 끄는 방송을 놓쳤을 때를 대비한 상한(순정 탐색 모드는 몇 초 뒤 clearTuneMode 로 끝난다). */
+    private static final long USB_DIM_MAX_MS = 15000;
+
+    // 1.0.12: 다이얼 탐색이 실차에서 왜 안 잡히는지 다음 진단 로그 한 번으로 알 수 있게, 최근 USB 위젯 방송(어떤 항목이 같이 왔나)과
+    // 판정을 40건 기억해 저장 직전에 K8Diag 로 찍는다(차 logcat 버퍼는 15초 분량뿐).
+    private static final java.util.ArrayDeque<String> USB_EVENTS = new java.util.ArrayDeque<String>();
+    private static final java.text.SimpleDateFormat USB_EVENT_TIME = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
+
+    static void noteUsbEvent(String line) {
+        synchronized (USB_EVENTS) {
+            USB_EVENTS.addLast(USB_EVENT_TIME.format(new java.util.Date()) + " " + line);
+            while (USB_EVENTS.size() > 40) USB_EVENTS.removeFirst();
+        }
+    }
+
+    /** USB 위젯 방송 중 곡 이름·흐림이 든 것만(시간만 오는 1초 방송은 뺀다). PopupGuardService 한 곳에서만 부른다. */
+    static void noteUsbWidgetForDiag(String action, Bundle data, boolean candidate) {
+        if (!USB.equals(action) || data == null) return;
+        if (!data.containsKey("filename") && !data.containsKey("invisible")) return;
+        java.util.List<String> keys = new java.util.ArrayList<String>(data.keySet());
+        java.util.Collections.sort(keys);
+        noteUsbEvent("usb widget keys=" + keys + " inv=" + (data.containsKey("invisible") ? String.valueOf(data.get("invisible")) : "-")
+            + " dim=" + usbDim + " cand=" + candidate + (data.containsKey("filename") ? " name=" + text(data.get("filename")) : ""));
+    }
+
+    static void logUsbEventsForDiagnostics() {
+        synchronized (USB_EVENTS) {
+            Log.i("K8Diag", "usb events (" + USB_EVENTS.size() + "):");
+            for (String line : USB_EVENTS) Log.i("K8Diag", "usb " + line);
+        }
+    }
+
+    private static void noteUsbDim(Bundle data) {
+        if (!data.containsKey("invisible")) return;
+        usbDim = Boolean.TRUE.equals(flag(data.get("invisible")));
+        usbDimAt = android.os.SystemClock.elapsedRealtime();
+    }
+
+    private static boolean usbDimNow(Bundle data) {
+        if (data.containsKey("invisible")) return Boolean.TRUE.equals(flag(data.get("invisible")));
+        return usbDim && android.os.SystemClock.elapsedRealtime() - usbDimAt < USB_DIM_MAX_MS;
+    }
+
     /**
      * 1.0.10: USB 다이얼(TUNE) 곡 탐색 후보. 순정 USB 는 다이얼을 돌리면 재생은 그대로 둔 채 위젯 방송에
      * 시간 흐림(invisible=true, "send Time Dim is true")과 탐색 중인 곡 이름(filename)을 보낸다(HKMC_USBMusic
@@ -258,8 +310,9 @@ final class StockMedia {
      */
     static String usbTuneCandidate(String action, Bundle data, StockMedia current) {
         if (!USB.equals(action) || data == null || current == null || !"usb".equals(current.source)) return null;
-        if (!Boolean.TRUE.equals(flag(data.get("invisible")))) return null;
+        noteUsbDim(data);
         if (!data.containsKey("filename")) return null;
+        if (!usbDimNow(data)) return null;
         String name = text(data.get("filename"));
         if (name.isEmpty() || name.equals(current.title) || name.equals(current.rawFilename)) return null;
         if (current.title.isEmpty() || current.placeholderTitle) return null;

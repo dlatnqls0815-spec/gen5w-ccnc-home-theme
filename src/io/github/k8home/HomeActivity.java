@@ -297,23 +297,41 @@ public class HomeActivity extends Activity {
      * 탐색이면 재생 목록에 "탐색 중" 표시만 하고(지금 곡·EQ 는 그대로), 실제 곡 변경이거나 물어볼 수 없으면 예전처럼 받는다.
      */
     private void checkUsbTuneBrowse(final Context context, final Intent intent, final String name) {
-        final long seq = ++usbTuneSeq;
+        queryUsbTune(context, intent, name, ++usbTuneSeq, 0);
+    }
+
+    /**
+     * attempt 0: 바로 묻는다. 1(1.0.12): 탐색으로 본 뒤 1.2초 후 한 번 더 — 그새 그 곡이 실제로 재생 중이면(실제 곡 변경인데
+     * 순정 바인더가 늦게 바뀐 것) 곡 변경으로 받는다. 흐림을 따로 온 방송에서도 기억하게 되면서 후보가 늘어 넣은 안전장치.
+     */
+    private void queryUsbTune(final Context context, final Intent intent, final String name, final long seq, final int attempt) {
         Handler worker = controlsWorker();
-        if (worker == null) { usbTuneConfirmed = intent; mediaReceiver.onReceive(context, intent); return; }
-        worker.post(new Runnable() {
+        if (worker == null) {
+            if (attempt == 0) { usbTuneConfirmed = intent; mediaReceiver.onReceive(context, intent); }
+            return;
+        }
+        worker.postDelayed(new Runnable() {
             @Override public void run() {
                 UsbCoverArt.PlayInfo info = UsbCoverArt.queryCurrentPlayInfo(HomeActivity.this);
-                final boolean browse = info != null && !info.fullPath.isEmpty()
-                    && !sameUsbName(info.fullPath, info.title, name);
+                final boolean known = info != null && !info.fullPath.isEmpty();
+                final boolean same = known && sameUsbName(info.fullPath, info.title, name);
+                final String playingTitle = known ? info.title : "";
+                if (attempt == 0) StockMedia.noteUsbEvent("home ask: " + (known ? (same ? "same" : "differs") : "no answer"));
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (isFinishing() || isDestroyed()) return;
                         if (seq != usbTuneSeq) return;   // 더 새 USB 방송이 이미 들어옴 → 이 결과는 낡음
                         if (!"usb".equals(media.source)) return;   // 확인하는 사이 다른 음원으로 바뀜: 낡은 USB 방송을 다시 넣지 않는다
-                        if (browse) {
+                        if (attempt > 0) {
+                            if (!same) return;   // 아직 탐색 중(또는 못 물음): 그대로
+                            Log.i("K8Media", "usb tune was a track change: " + name);
+                            StockMedia.noteUsbEvent("home recheck: track change");
+                        } else if (known && !same) {
                             Log.i("K8Media", "usb tune browse: " + name);
+                            StockMedia.noteUsbEvent("home browse (playing " + playingTitle + ")");
                             if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.usbTuneBrowse && window.K8Home.usbTuneBrowse("
                                 + javascriptString(name) + ")", null);
+                            queryUsbTune(context, intent, name, seq, 1);
                             return;
                         }
                         usbTuneConfirmed = intent;
@@ -321,7 +339,7 @@ public class HomeActivity extends Activity {
                     }
                 });
             }
-        });
+        }, attempt == 0 ? 0 : 1200);
     }
 
     /** 바인더의 지금 재생 곡(경로·제목)이 방송 곡 이름과 같은 곡인지. 확장자·대소문자·공백 차이는 같게 본다. */
@@ -2825,6 +2843,8 @@ public class HomeActivity extends Activity {
                 @Override public void run() {
                     logWeatherForDiagnostics();
                     NavBarService.logBarEventsForDiagnostics();
+                    StockMedia.logUsbEventsForDiagnostics();
+                    Log.i("K8Diag", "radio " + RadioSchedule.get(HomeActivity.this).diagnostics());
                     final String reply = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
