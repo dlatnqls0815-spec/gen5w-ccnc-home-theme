@@ -1,5 +1,11 @@
 # K8 Gen5W 홈
 
+## 배포: v1.0.16 GitHub main·Release(Latest)·NEMESIS 스토어 파일 (2026-12-11 19:38)
+- 작업 브랜치 커밋 `75a71b5`(1.0.13~1.0.16) → `main` 병합 `dec2200` + README 한·영·서(배지·내려받기·변경 이력, 1.0.5~1.0.16 요약) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip`(1.0.4 묶음 대체) → `fea2978` 푸시. 임시 worktree(`%LOCALAPPDATA%\Temp\k8main-116`, 지움).
+- Release `v1.0.16` 정식·Latest(USB 묶음 sha256 `ee3c6772…483759fbb`, APK `7925a17e…5a44bf9`). **실차 확인 전 배포**(차 꺼짐): 지도 퀵 컨트롤·순정 프로필 사진·분할 주야간은 차에서 아직 안 봄.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-1.0.16.zip`(sha256 `24e2dcb6…5f739475`, USB 묶음 안 `packages/` 의 그 파일).
+- 커밋에서 뺀 다른 세션 파일(미추적 그대로): `.claude/`, `Microsoft/`, `ccnc-art.json`, `tools/ccnc-art.json`, `preview.html`, `tools/preview.html`, `docs/loading-preview.html`, `docs/CCNC_2025_화면규격.md`, `docs/CCNC_MANUAL_PHOTOS.*`.
+
 ## 1.0.16: 순정 프로필 사진 연동 · 네비 위 퀵 컨트롤 다이렉트 오버레이 · 분할화면 주야간 색 통일 (2026-12-11, 미커밋·차 설치 전)
 - **순정 프로필 사진 연동**(`HeadUnitInfo.profileImage`, `HomeActivity.refreshStockProfilePhotos`):
   - 순정 `UserProfileManager.getUserImg(user)`(실패 시 `Settings.System` `user_profile_diriver1_img`/`user_profile_diriver2_img`)로 현재 운전자 1·2의 프로필 이미지 번호 확인.
