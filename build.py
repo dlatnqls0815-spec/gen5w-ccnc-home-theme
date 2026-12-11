@@ -69,6 +69,7 @@ def build(sdk, jdk, output):
             apk.write(ROOT / "assets" / "media_sheet.html", "assets/media_sheet.html")   # test57 내비 재생 상세 시트(빠져 있었음)
             apk.write(ROOT / "assets" / "climate_sheet.html", "assets/climate_sheet.html")   # test66 시트·공조 팝업
             apk.write(ROOT / "assets" / "split_panel.html", "assets/split_panel.html")   # test81 분할화면 우리 칸(앨범·가사)
+            apk.write(ROOT / "assets" / "quick_sheet.html", "assets/quick_sheet.html")   # 1.0.16 지도 위 퀵 컨트롤(1.0.16 APK 에 빠져 있었음)
             apk.write(ROOT / "assets" / "licenses" / "MDI-LICENSE.txt", "assets/licenses/MDI-LICENSE.txt")   # 팝업 아이콘 라이선스
             apk.write(ROOT / "assets" / "licenses" / "MATERIAL-SYMBOLS-LICENSE.txt", "assets/licenses/MATERIAL-SYMBOLS-LICENSE.txt")   # 내기·외기 아이콘(구글) 라이선스
             apk.write(ROOT / "assets" / "radio_logos.tsv", "assets/radio_logos.tsv")
