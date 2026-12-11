@@ -1,5 +1,12 @@
 # K8 Gen5W 홈
 
+## 1.0.23: 홈 지도 분할 방식 시험 스위치 (2026-12-12, 에뮬레이터 확인, 실차 전)
+- 질문 "홈 지도를 분할 방식으로 바꾸면 해상도를 늘려야 하나": 홈 위젯 방식은 내비가 최대 836px 로만 그려 911px 칸에 1.09배 확대 중. 분할 방식(`IInterfaceService` 0x16)은 폭·높이를 직접 넘기므로 확대가 필요 없을 수 있으나, 큰 크기에서 내비가 그대로 그리는지는 모름 → 차에서 비교용 스위치.
+- 테마 설정 › 내비·하단바 › "홈 지도 분할 방식으로 그리기 (시험)"(기본 꺼짐). JS `state.homeMapSplit` → `K8Host.setHomeMapSplit` → `ThemePrefs.homeMapSplit` 저장, `HomeBridge.switchHomeMapMode` 가 홈 `StockMapPreview` 를 split 플래그로 새로 만들어 같은 칸에 붙임(로그 `K8Home home map mode -> split|widget`). 분할 방식은 주간 밝기 보정(`setWantLight`)·836 확대가 없음.
+- 분할 방식 화면은 내비에 하나라 가정: 홈 지도가 분할 방식이면 분할 칸 지도 붙이기 전에 홈 것을 떼고, 홈 지도 붙이기 전에 분할 칸 것을 뗌.
+- 확인: 빌드·c30 0·bar_guard 32 같음, 에뮬레이터 장면 `home-map-split`(스위치 켜기)·`home-after-split`, 켜기/끄기 로그 둘 다, 멈춤 없음. 산출 `k8home-1.0.23.apk`(251), USB sha256 `f721756a…2c0a`.
+- 실차에서 볼 것: 스위치 켜고 홈 지도가 ① 칸을 꽉 채워 선명한지 ② 검게 비거나 일부만 그려지지 않는지 ③ 분할 칸 지도(미디어·설정)와 오가도 둘 다 다시 그려지는지 ④ 주간에 지도가 어둡게 나오는지(보정 없음).
+
 ## 1.0.22: 테마 분할 칸 = 순정 분할 켬/끔 연동 + 미디어 화면에도 분할 칸(지도) (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
 - 요청: "테마 미디어 화면·설정 분할 화면 연동해서 ccNC 처럼 지도(내비)가 나오게". 1.0.20·1.0.21(날씨, 다른 대화) 미커밋 작업 위에 얹음.
 - 연동(`HomeActivity` `syncStockSplit`/`setStockSplit`, JS `K8Home.stockSplitChanged`/`tellStockSplit`): 순정 `SplitScreenManager.isSSUserOn()`(사용자 분할 켬 상태, 내비 분할과 같은 값)을 홈 재개·페이지 준비 때 읽어 테마 `state.splitOpen` 에 반영. 테마에서 켜고 끄면(퀵 컨트롤·분할 손잡이·오른쪽 밀기·하단 미디어 칸 위로 밀기) `requestSplitScreenOn(on, true)`. 순정 값은 **바뀐 때만** 받아들임(요청이 안 먹혀도 테마 선택이 되돌아가지 않게). 순정이 꺼짐→켜짐으로 바뀌어 열리면 위젯을 `지도` 로.

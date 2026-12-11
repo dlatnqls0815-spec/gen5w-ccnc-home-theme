@@ -713,7 +713,22 @@ public class HomeActivity extends Activity {
         setContentView(root);
         mapMotion = new MapMotionView(this);
         vehicleSpeed = new VehicleSpeed(this);
-        stockMapPreview = new StockMapPreview(this, new StockMapPreview.Listener() {
+        homeMapSplit = ThemePrefs.homeMapSplit(this);
+        stockMapPreview = createHomeMapPreview(homeMapSplit);
+        setMapContent(stockMapPreview);
+        splitSlot.setOnTouchListener(new SplitGestures());
+        web.loadUrl(PAGE);
+    }
+
+    /**
+     * 홈 지도 미리보기. split=false 는 순정 홈 위젯 방식(내비가 최대 836px 로 그려 늘려 채움), true 는 1.0.23 시험용
+     * 분할 방식(칸 크기를 그대로 넘김, 밝기 보정 없음). 분할 방식 화면은 내비에 하나뿐이라 분할 칸 지도와 같이 붙지 않게 한다.
+     */
+    private boolean homeMapSplit;
+    private boolean lastWantLight, lastHintNaviNight;
+
+    private StockMapPreview createHomeMapPreview(boolean split) {
+        return new StockMapPreview(this, new StockMapPreview.Listener() {
             @Override public void frameChanged(boolean ready) {
                 mapFrameReady = ready;
                 syncMapFrame();
@@ -731,10 +746,7 @@ public class HomeActivity extends Activity {
                             + lighten + "," + mapBright + ")", null);
                 }
             }
-        });
-        setMapContent(stockMapPreview);
-        splitSlot.setOnTouchListener(new SplitGestures());
-        web.loadUrl(PAGE);
+        }, split);
     }
 
     /** 순정 RightScreenHome 과 동일하게 분할 지도는 보일 때마다 새 TextureView 를 부착하고 숨길 때 완전 해제한다. */
@@ -2464,6 +2476,8 @@ public class HomeActivity extends Activity {
                     // 1.0.13: wantLight = 테마 주간 톤(index.html syncHomeMapLight) → 공조 팝업도 같은 톤으로
                     ClimateSheetService.setThemeDay(wantLight);
                     if (isFinishing() || isDestroyed()) return;
+                    lastWantLight = wantLight;
+                    lastHintNaviNight = hintNaviNight;
                     if (stockMapPreview != null) {
                         stockMapPreview.setWantLight(wantLight, hintNaviNight);
                     } else if (mapMotion != null) {
@@ -2502,6 +2516,8 @@ public class HomeActivity extends Activity {
                         splitSlot.setVisibility(View.GONE);
                         return;
                     }
+                    // 1.0.23: 홈 지도가 분할 방식이면 같은 내비 분할 화면을 쓰므로 먼저 뗀다(보통 홈과 분할 칸은 같이 안 보임)
+                    if (homeMapSplit && stockMapPreview != null) stockMapPreview.setActive(false);
                     if (splitMapPreview == null) attachFreshSplitMap();
                     FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(w, h);
                     bounds.leftMargin = x;
@@ -2512,6 +2528,39 @@ public class HomeActivity extends Activity {
                     splitMapPreview.setActive(activityResumed && hasWindowFocus());
                 }
             });
+        }
+
+        @JavascriptInterface public void setHomeMapSplit(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    ThemePrefs.setHomeMapSplit(HomeActivity.this, on);
+                    switchHomeMapMode(on);
+                }
+            });
+        }
+
+        private void switchHomeMapMode(boolean split) {
+            if (split == homeMapSplit || stockMapPreview == null) return;
+            homeMapSplit = split;
+            Log.i("K8Home", "home map mode -> " + (split ? "split" : "widget"));
+            boolean wasVisible = mapSlot.getVisibility() == View.VISIBLE;
+            stockMapPreview.setActive(false);
+            mapFrameReady = false;
+            stockMapPreview = createHomeMapPreview(split);
+            stockMapPreview.setWantLight(lastWantLight, lastHintNaviNight);
+            if (!split && pageReady) {   // 분할 방식은 밝기 보정이 없으니 홈 위젯으로 돌아오면 웹 쪽 표시를 원래대로
+                web.evaluateJavascript("window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged(false,false)", null);
+            }
+            setMapContent(stockMapPreview);
+            if (wasVisible && mapW > 0 && mapH > 0) {
+                appliedRelX = appliedRelY = Integer.MIN_VALUE; appliedW = appliedH = -1;
+                applyMapSlotLayout();
+                mapSlot.setVisibility(View.VISIBLE);
+                applyMapLiveVisibility();
+                if (split) detachSplitMap();
+                stockMapPreview.setActive(activityResumed && hasWindowFocus());
+            }
         }
 
         private void applyMapSlotLayout() {
@@ -2639,6 +2688,7 @@ public class HomeActivity extends Activity {
                         mapSlot.setVisibility(View.VISIBLE);
                     }
                     applyMapLiveVisibility();
+                    if (homeMapSplit && splitMapPreview != null) detachSplitMap();
                     stockMapPreview.setActive(activityResumed && hasWindowFocus());
                 }
             });

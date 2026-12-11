@@ -5613,6 +5613,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     // Settings & Split-screen Widget state (Settings_screenlayout_7.png)
     settingsGrid6x1: false,
+    homeMapSplit: false,        // 1.0.23 시험: 홈 지도를 분할 방식으로 그림(K8Host.setHomeMapSplit)
     touchBeep: true,            // 테마 단추 누를 때 비프음(K8Host.touchBeep, 테마 화면 안에서만)
     userShortcuts: [],          // 사용자 바로가기 [{id:'usr-N', label, cmp:'패키지/활동'}]
     clock24: null,
@@ -6215,8 +6216,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     var hasStock = info.ok === true && typeof info.temp === 'number';
     var outside = typeof climate.outside === 'number' ? Math.round(climate.outside) + unit : '';
     var code = typeof info.type === 'number' ? info.type : -1;
-    var key = hasStock ? (WX_KEYS[code] || 'none') : outside ? 'temp' : 'none';
-    if (hasStock && key === 'none') key = 'temp';   // 기온만 오고 날씨 코드 0(정보 없음)일 때
+    var key = hasStock ? window.K8Weather.keyFor(code) : outside ? 'temp' : 'none';
+    if (hasStock && key === 'none') key = 'temp';   // 기온만 오고 모르는 날씨 코드일 때
     var temp = hasStock ? Math.round(info.temp) + '°' : outside || '--°';
     var status = hasStock ? (WX_NAMES[key] || '현재 기온') : outside ? '외부 온도' : '날씨 정보 대기';
     var card = document.createElement('div');
@@ -6397,7 +6398,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       homeThirdTile: state.homeThirdTile,
       mediaShortcuts: state.mediaShortcuts, hubRecent: hubRecent,
       tiles: state.appTiles.map(function (item) { return item.id; }), hiddenTiles: hiddenTiles,
-      userShortcuts: state.userShortcuts, touchBeep: state.touchBeep,
+      userShortcuts: state.userShortcuts, touchBeep: state.touchBeep, homeMapSplit: state.homeMapSplit,
       widgets: state.splitWidgets.map(function (item) { return { id:item.id, enabled:item.enabled }; })
     });
   }
@@ -6488,6 +6489,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         state.homeCards = data.homeCards.slice();
       }
       if (typeof data.touchBeep === 'boolean') state.touchBeep = data.touchBeep;
+      if (typeof data.homeMapSplit === 'boolean') state.homeMapSplit = data.homeMapSplit;
       if (Array.isArray(data.userShortcuts)) {
         state.userShortcuts = [];
         data.userShortcuts.forEach(function (sc) {
@@ -6591,6 +6593,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   restoreDisplay();
   prepareTouchBeep();
+  syncHomeMapMode();
   // test152: 밤에 켜면 로딩 중 주간 테마가 잠깐 보였다(주야간 신호 오기 전 기본이 주간). 첫 칠 전에 자바에 지금 값을 묻는다.
   (function seedDayNight() {
     if (!inVehicle || !window.K8Host || typeof window.K8Host.dayNight !== 'function') return;
@@ -12491,6 +12494,8 @@ button.detail-settings-row.switch-row .stock-row-note {
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row');
       } else if (state.slTab === 'navbar') {
         body +=
+          switchRow('data-local="toggle-home-map-split"', 'theme-home-map-split', '홈 지도 분할 방식으로 그리기 (시험)', state.homeMapSplit,
+            '홈 지도를 분할 화면과 같은 방식으로 받아 늘리지 않고 칸 크기 그대로 그립니다. 꺼져 있으면 기존 홈 위젯 방식입니다. 주간 밝기 보정은 꺼집니다.') +
           switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '순정 내비에서 ccNC 하단바 시험', flags.navBar) +
           switchRow('data-host="nav-bar-always-toggle"', 'theme-nav-bar-always', '내비에서 하단바 항상 표시', flags.navBarAlways,
             '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.') +
@@ -12554,6 +12559,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         } else if (local === 'toggle-warmth') {
           state.warmth.enabled = !state.warmth.enabled;
           saveDisplay(); updateClock(); renderScreenLayoutStage();
+        } else if (local === 'toggle-home-map-split') {
+          state.homeMapSplit = !state.homeMapSplit;
+          syncHomeMapMode();
+          saveDisplay(); renderScreenLayoutStage();
         } else if (local === 'toggle-touch-beep') {
           state.touchBeep = !state.touchBeep;
           prepareTouchBeep();
@@ -16791,6 +16800,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (cs && cs.cursor === 'pointer') return node;
     }
     return null;
+  }
+  function syncHomeMapMode() {
+    if (window.K8Host && window.K8Host.setHomeMapSplit) { try { window.K8Host.setHomeMapSplit(!!state.homeMapSplit); } catch (ignored) {} }
   }
   function prepareTouchBeep() {
     // 1.0.10: 하단바(지도 위, 따로 된 웹뷰)도 같은 설정을 따르게 자바에 저장

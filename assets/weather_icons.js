@@ -14,8 +14,14 @@
     clearCloudy: '맑은 후 흐림', showers: '소나기', cloudyRain: '흐린 후 비', gettingRain: '차차 흐려져 비',
     rainClear: '비 온 후 갬', cloudySnow: '흐린 후 눈', gettingSnow: '차차 흐려져 눈', snowClear: '눈 온 후 갬',
     rainSnow: '비 또는 눈', gettingRainSnow: '차차 흐려져 비·눈', snowRain: '눈 또는 비',
-    gettingSnowRain: '차차 흐려져 눈·비', sleetClear: '비·눈 온 후 갬', thunder: '천둥 번개', fog: '안개'
+    gettingSnowRain: '차차 흐려져 눈·비', sleetClear: '비·눈 온 후 갬', thunder: '천둥 번개', fog: '안개',
+    rain: '비', snow: '눈'
   };
+  // 1.0.22: 내비 응답(response_weather_to_navi)의 navi_weathertype 은 위 0~40 표가 아니라 계기판용 간단 코드다.
+  // 내비는 이 값을 계기판 신호 HU_CLU_P_03 weatherType 으로 그대로 넘긴다. 실차 로그에서 같은 시각 순정 날씨 문구와 맞대 본 값:
+  //   0 = 맑음, 1 = 구름 많음·흐림, 2 = 비·비 온 후 갬 (2026-12-01·12-03).
+  // 3 눈, 4 비 또는 눈은 아직 실차에서 못 봄(계기판 날씨 순서로 추정). 그 밖의 번호는 기온만 보인다.
+  var NAVI_KEYS = ['clear', 'overcast', 'rain', 'snow', 'rainSnow'];
   var WX_CLOUD = 'M9 24H31a8 8 0 0 0 0-16a11 11 0 0 0-20.5-1.5A9 9 0 0 0 9 24z';   // 40x24 칸
   var wxMaskSeq = 0;
   // CSS 의 stroke-width 가 속성보다 우선이라, 확대·축소한 구름은 style 로 굵기를 되돌린다.
@@ -78,6 +84,8 @@
       case 'cloudyClear': return wxSmall(wxCloud(8, 16, 48)) + wxBig(sun);
       case 'clearCloudy': return wxSmall(sun) + wxBig(wxCloud(8, 16, 48));
       case 'showers': return wxCloudWith('rrrr');
+      case 'rain': return wxCloudWith('rrr');
+      case 'snow': return wxCloudWith('sss');
       case 'cloudyRain': return wxSmall(wxCloud(8, 16, 48)) + wxBig(wxCloudWith('rrr'));
       case 'gettingRain': return wxSmall(sun) + wxBig(wxCloudWith('rrr'));
       case 'rainClear': return wxSmall(wxCloudWith('rrr')) + wxBig(sun);
@@ -109,7 +117,8 @@
 
   root.K8Weather = {
     KEYS: WX_KEYS, NAMES: WX_NAMES, ROW_ICONS: WX_ROW_ICONS,
-    keyFor: function (code) { return WX_KEYS[code] || 'none'; },
+    keyFor: function (code) { return NAVI_KEYS[code] || 'none'; },   // 내비 응답 코드(실차)
+    keyForSplit: function (code) { return WX_KEYS[code] || 'none'; }, // 순정 분할 화면 0~40 코드(미리보기용)
     svg: wxSvg
   };
 })(window);
