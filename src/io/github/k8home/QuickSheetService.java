@@ -135,6 +135,11 @@ public final class QuickSheetService extends Service {
         web.addJavascriptInterface(new Bridge(), "K8Quick");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return true; }
+            // 1.0.17: 페이지를 못 열면(1.0.16 은 APK 에 quick_sheet.html 이 빠져 오류 화면이 지도를 덮고 안 닫혔다) 바로 닫는다.
+            @Override public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                Log.w(TAG, "quick sheet page failed: " + errorCode + " " + description);
+                if (view == web) handler.post(new Runnable() { @Override public void run() { close(); } });
+            }
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web) return;
                 ready = true;

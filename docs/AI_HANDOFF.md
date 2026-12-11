@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 1.0.17: 1.0.16 긴급 수정 — 지도 퀵 컨트롤 파일 누락 · 홈 운전자 이름 안 보임 (2026-12-11 21:4x 실차 확인, 배포)
+- **지도 퀵 컨트롤 오류 화면**: 1.0.16 APK 에 `assets/quick_sheet.html` 이 빠져(build.py 가 자산을 하나씩 넣음) 지도에서 쓸어내리면 "웹페이지를 표시할 수 없습니다" 전체 화면 창이 지도를 덮고 안 닫혔다(실차 21:38, `am force-stop` 으로 치움). `build.py` 에 추가 + `QuickSheetService` 가 페이지 오류면 스스로 닫음.
+- **홈 운전자 이름 안 보임**: 사진 칸이 생긴 뒤 Chrome 30 이 단추 안 `#driver-name` 너비를 0 으로 눌렀고 `fitDriverName` 은 너비 0 이면 그냥 돌아감 → CSS `flex-shrink:0` + 너비 0 이어도 scrollWidth 로 단추 너비 맞춤. 실차 "환" 표시 확인.
+- 실차 확인(1.0.17, 21:39~21:43): 순정 프로필 사진(imgId=2 → `pro_ic_detailinfo_03_02`)이 순정 프로필 화면 사진과 같음, 지도 위쪽 쓸어내리기 → 퀵 컨트롤 지도 위에 바로(야간 색), 화면 분할 단추로 분할 켜고 끔, 분할 야간 색 = 하단바(`#1b1a1b`/카드 `#2f2e2d` 픽셀 확인), 퀵 컨트롤 밝기 쓰기 ×10(로그 `brightness 75 -> 750`). 주간 색은 밤이라 못 봄.
+- 산출: `k8home-1.0.17.apk`(sha256 `ba99a94a…058ea686`), `Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip`(`213c8dd1…eab915fe4`), 스토어 `deliverables/nemesis-store/k8home.install-1.0.17.zip`(`d318d845…058ea686`).
+
+## 배포: v1.0.16 GitHub main·Release(Latest)·NEMESIS 스토어 파일 (2026-12-11 19:38)
+- 작업 브랜치 커밋 `75a71b5`(1.0.13~1.0.16) → `main` 병합 `dec2200` + README 한·영·서(배지·내려받기·변경 이력, 1.0.5~1.0.16 요약) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip`(1.0.4 묶음 대체) → `fea2978` 푸시. 임시 worktree(`%LOCALAPPDATA%\Temp\k8main-116`, 지움).
+- Release `v1.0.16` 정식·Latest(USB 묶음 sha256 `ee3c6772…483759fbb`, APK `7925a17e…5a44bf9`). **실차 확인 전 배포**(차 꺼짐): 지도 퀵 컨트롤·순정 프로필 사진·분할 주야간은 차에서 아직 안 봄.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-1.0.16.zip`(sha256 `24e2dcb6…5f739475`, USB 묶음 안 `packages/` 의 그 파일).
+- 커밋에서 뺀 다른 세션 파일(미추적 그대로): `.claude/`, `Microsoft/`, `ccnc-art.json`, `tools/ccnc-art.json`, `preview.html`, `tools/preview.html`, `docs/loading-preview.html`, `docs/CCNC_2025_화면규격.md`, `docs/CCNC_MANUAL_PHOTOS.*`.
+
 ## 1.0.16: 순정 프로필 사진 연동 · 네비 위 퀵 컨트롤 다이렉트 오버레이 · 분할화면 주야간 색 통일 (2026-12-11, 미커밋·차 설치 전)
 - **순정 프로필 사진 연동**(`HeadUnitInfo.profileImage`, `HomeActivity.refreshStockProfilePhotos`):
   - 순정 `UserProfileManager.getUserImg(user)`(실패 시 `Settings.System` `user_profile_diriver1_img`/`user_profile_diriver2_img`)로 현재 운전자 1·2의 프로필 이미지 번호 확인.

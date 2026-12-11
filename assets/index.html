@@ -2235,6 +2235,9 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .profile-btn .ico { position: relative; top: .1vw; }
 /* 1.0.9: 운전자 이름 옆 ≡ 대신 프로필 사진(ccNC 테마 설정 › 프로필). 없으면 사람 모양. */
 .profile-avatar { display: inline-block; border-radius: 50%; overflow: hidden; background: rgba(255,255,255,.12); box-sizing: border-box; }
+/* 1.0.17(실차 2026-12-11): Chrome 30 은 사진 칸이 생긴 뒤 단추 안 이름 칸을 너비 0 으로 눌러 이름이 안 보였다 → 줄어들지 않게. */
+.profile-btn { -webkit-flex-shrink: 0; flex-shrink: 0; }
+#profile-btn #driver-name, #profile-btn .profile-avatar { -webkit-flex-shrink: 0; flex-shrink: 0; display: inline-block; }
 .profile-avatar svg { display: block; width: 76%; height: 76%; margin: 12% auto 0; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .profile-avatar.has-pic, .sl-profile-pic.has-pic { background-position: center; background-size: cover; background-repeat: no-repeat; }
 /* Chrome 30 의 <button> 은 flex 가 안 먹어 사진은 왼쪽에 절대 위치로 둔다. */
@@ -11685,11 +11688,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!btn || !name) return;
     btn.style.minWidth = name.style.minWidth = '';
     var b = btn.getBoundingClientRect(), n = name.getBoundingClientRect();
-    if (!b.width || !n.width) { name.k8Fit = false; return; }
-    name.k8Fit = true;
     // 실차(test64): 글자 칸은 56px 로 잡히고 글자는 65px(scrollWidth) — 칸 너비도 틀리므로 글자 실제 너비로 잰다.
+    // 1.0.17: 칸 너비가 0 으로 눌려도(사진 칸 생긴 뒤 Chrome 30) 글자 너비(scrollWidth)로 맞춘다.
     var text = Math.max(n.width, name.scrollWidth);
-    if (text <= n.width + 1) return;   // PC·제대로 잰 차: 그대로
+    if (!b.width || !text) { name.k8Fit = false; return; }
+    name.k8Fit = true;
+    if (text <= n.width + 1 && n.right <= b.right + 1) return;   // PC·제대로 잰 차: 그대로
     name.style.minWidth = Math.ceil(text) + 'px';
     var pad = parseFloat(getComputedStyle(btn).paddingRight) || 0;
     btn.style.minWidth = Math.ceil(n.left - b.left + text + pad) + 'px';
