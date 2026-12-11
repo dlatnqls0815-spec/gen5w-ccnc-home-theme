@@ -8,7 +8,7 @@
 
 **Next-gen ccNC Home Theme for Hyundai · Kia Gen5W (1920×720) — All Models Supported**
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.4-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.16-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-All%20Hyundai%20%C2%B7%20Kia%20Models-1f6feb?style=for-the-badge)](#-compatible-vehicles--all-gen5w-models)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-multilingual-support-한국어--english--español)
 [![User Guide](https://img.shields.io/badge/User%20Guide-Gestures%20%C2%B7%20Tiles%20%C2%B7%20Climate-0969da?style=for-the-badge)](#-user-guide)
@@ -32,17 +32,17 @@
 
 ---
 
-## ⬇️ Download & Quick Install (`v1.0.4`, 2026-12-09)
+## ⬇️ Download & Quick Install (`v1.0.16`, 2026-12-11)
 
 | File | Purpose |
 |---|---|
 | [**Latest Official Release (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | Always points to the latest ✅ official release (**use this link when sharing**) |
-| [**Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip?raw=1) | Complete NEMESIS USB install bundle (Theme APK + helper daemon for track skip, AA/CarPlay launch, stock map coordinate pick, diagnostic logs) |
-| [**k8home-1.0.4.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.4/k8home-1.0.4.apk) | Standalone Theme APK (install without the helper module) |
+| [**Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip?raw=1) | Complete NEMESIS USB install bundle (Theme APK + helper daemon for track skip, AA/CarPlay launch, stock map coordinate pick, diagnostic logs) |
+| [**k8home-1.0.16.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.16/k8home-1.0.16.apk) | Standalone Theme APK (install without the helper module) |
 | [**🌐 Live Web Demo (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | Preview screens, themes, and languages directly in any PC or mobile browser |
 
 ### 3-Step USB Installation
-1. Extract `Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip` and copy both `NEMESIS.data` and `packages` folders to the root of a USB drive *(back up any existing `NEMESIS.data` first)*.
+1. Extract `Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip` and copy both `NEMESIS.data` and `packages` folders to the root of a USB drive *(back up any existing `NEMESIS.data` first)*.
 2. While parked, open **NEMESIS Manager → Package Store → USB → Install `88_ccNC_Theme`**.
 3. Open **My Packages → `88_ccNC_Theme` → Launch** *(Detailed Korean guide: [NEMESIS_INSTALL.md](docs/NEMESIS_INSTALL.md))*.
 
@@ -173,6 +173,17 @@ Switch instantaneously between **한국어 · English · Español** under `Scree
 ---
 
 ## 📝 Changelog
+
+### **`v1.0.16` (2026-12-11) — Quick Control on the Map · ≡ Stock Map Menu · Day Popups · Radio Programs · Synced Lyrics**
+- **🎛 Quick Control on the stock map**: Swipe down from the top-center edge of the map to open Quick Control directly over the map; closing it keeps the map
+- **☰ Bottom-bar ≡ = stock map "Menu"**: Opens the stock map popup (route search, nearby info, save location, share my car location, nearby traffic, screen off) with the bar still attached
+- **☀️ Unified day theme**: Climate popup, now-playing details, Quick Control and the map media popup turn light in day mode; split screen now matches the bottom bar day/night colors
+- **👤 Profile**: The ≡ next to the driver name is replaced by the stock user profile photo (tap to open the stock profile)
+- **🧹 Mock screens removed · ccNC theme settings in 9 tabs**: Imitation screens now open the stock screens directly; the weather tile opens stock weather
+- **📻 Radio**: KBS/MBC/SBS program name and artwork (schedule, on Wi-Fi), less stutter from the stock radio's repeated broadcasts
+- **🎵 Music**: Synced lyrics, lyrics download for cars without Wi-Fi (dongle), instant USB like, USB folder back one level, distinct color for the dial-seek track
+- **🔊 Other**: Touch beep (toggle in settings), language follows the system, Quick Control brightness steps fixed, bottom bar touch freeze/lag fixes, Hyundai vehicle detection
+- The helper changed too, so **install with the USB bundle**
 
 ### **`v1.0.4` (2026-12-09) — Home Play Button · Seeking Track Color · Melon Album Art**
 - **▶️ Home Play/Pause Button Fix**: The icon no longer stays stuck on its initial (pause) shape in the car browser (Chrome 30)
