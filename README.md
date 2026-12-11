@@ -9,7 +9,7 @@
 **현대 · 기아 Gen5W(1920×720) 전차종을 위한 차세대 ccNC 홈 테마**  
 *Next-gen ccNC Home Theme for Hyundai · Kia Gen5W (1920×720) — All Models Supported*
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.16-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.17-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-%EC%A0%84%EC%B0%A8%EC%A2%85%20%ED%98%B8%ED%99%98%20%2F%20All%20Models-1f6feb?style=for-the-badge)](#-지원-차종--전차종-호환-compatible-vehicles)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-다국어-지원-한국어--english--español)
 [![User Guide](https://img.shields.io/badge/%EC%82%AC%EC%9A%A9%EC%84%A4%EB%AA%85%EC%84%9C-%EC%A0%9C%EC%8A%A4%EC%B2%98%20%C2%B7%20%ED%83%80%EC%9D%BC%20%C2%B7%20%EA%B3%B5%EC%A1%B0-0969da?style=for-the-badge)](#-사용설명서-user-guide)
@@ -33,17 +33,17 @@
 
 ---
 
-## ⬇️ 내려받기 & 빠른 설치 (`v1.0.16`, 2026-12-11)
+## ⬇️ 내려받기 & 빠른 설치 (`v1.0.17`, 2026-12-11)
 
 | 파일 | 용도 |
 |---|---|
 | [**최신 배포용 내려받기 (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | 항상 최신 ✅ 정식 배포본으로 연결되는 주소 (**공유 시 이 주소를 사용하세요**) |
-| [**Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip?raw=1) | NEMESIS USB 설치 묶음 (테마 앱 + 곡 넘김·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미 포함) |
-| [**k8home-1.0.16.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.16/k8home-1.0.16.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치할 때) |
+| [**Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip?raw=1) | NEMESIS USB 설치 묶음 (테마 앱 + 곡 넘김·AA/CarPlay 실행·내비 좌표 선택·진단 로그 도우미 포함) |
+| [**k8home-1.0.17.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.17/k8home-1.0.17.apk) | 테마 앱 단독 APK (도우미 없이 앱만 설치할 때) |
 | [**🌐 라이브 웹 데모 (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | PC·스마트폰 브라우저에서 설치 없이 바로 화면·테마·다국어 체험 |
 
 ### USB 설치 방법 (3단계)
-1. `Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip`을 풀어 안의 `NEMESIS.data`와 `packages` 폴더를 USB 최상위에 복사합니다 *(기존 `NEMESIS.data`가 있으면 먼저 백업)*.
+1. `Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip`을 풀어 안의 `NEMESIS.data`와 `packages` 폴더를 USB 최상위에 복사합니다 *(기존 `NEMESIS.data`가 있으면 먼저 백업)*.
 2. 정차 상태에서 차량 **NEMESIS 매니저 → Package Store → USB → `88_ccNC_Theme` 설치**.
 3. **My Packages → `88_ccNC_Theme` → Launch** *(자세한 안내: [네메시스 설치 가이드](docs/NEMESIS_INSTALL.md))*.
 
@@ -177,7 +177,8 @@
 
 ## 📝 변경 이력 (Changelog)
 
-### **`v1.0.16` (2026-12-11) — 지도 위 퀵 컨트롤 · ≡ 순정 지도 메뉴 · 주간 팝업 · 라디오 편성표 · 가사 싱크**
+### **`v1.0.17` (2026-12-11) — 지도 위 퀵 컨트롤 · ≡ 순정 지도 메뉴 · 주간 팝업 · 라디오 편성표 · 가사 싱크**
+- **🩹 1.0.17**: 1.0.16 에서 지도 퀵 컨트롤을 열면 오류 화면이 지도를 덮던 문제(파일 누락)와 홈 운전자 이름이 안 보이던 문제 수정
 - **🎛 순정 지도에서 퀵 컨트롤**: 지도 위쪽 가운데 가장자리에서 아래로 쓸면 퀵 컨트롤이 지도 위에 바로 뜨고, 닫으면 지도 그대로입니다
 - **☰ 하단바 ≡ = 순정 지도 '메뉴'**: 경로 탐색·주변 정보·위치 저장·내 차 위치 공유·주변 교통정보·화면 끄기 팝업을 하단바를 둔 채로 엽니다
 - **☀️ 주간 테마 통일**: 공조 팝업·재생 상세·퀵 컨트롤·지도 미디어 팝업이 주간에 밝게, 분할 화면은 하단바와 같은 주간·야간 색

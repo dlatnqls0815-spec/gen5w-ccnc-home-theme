@@ -8,7 +8,7 @@
 
 **Tema de inicio ccNC de nueva generación para vehículos Hyundai · Kia Gen5W (1920×720) — Todos los modelos compatibles**
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.16-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.17-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-Todos%20Hyundai%20%C2%B7%20Kia-1f6feb?style=for-the-badge)](#-vehículos-compatibles--todos-los-modelos-gen5w)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-soporte-multilingüe-한국어--english--español)
 [![User Guide](https://img.shields.io/badge/Gu%C3%ADa%20de%20uso-Gestos%20%C2%B7%20Mosaicos%20%C2%B7%20Clima-0969da?style=for-the-badge)](#-guía-de-uso)
@@ -32,17 +32,17 @@
 
 ---
 
-## ⬇️ Descarga e instalación rápida (`v1.0.16`, 2026-12-11)
+## ⬇️ Descarga e instalación rápida (`v1.0.17`, 2026-12-11)
 
 | Archivo | Uso |
 |---|---|
 | [**Última versión oficial (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | Enlace siempre actualizado a la última versión ✅ estable (**usa este enlace para compartir**) |
-| [**Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip?raw=1) | Paquete completo de instalación USB para NEMESIS (app del tema + servicio auxiliar para cambio de pista, AA/CarPlay, selección de coordenadas en mapa y registros de diagnóstico) |
-| [**k8home-1.0.16.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.16/k8home-1.0.16.apk) | APK independiente del tema (instalación sin el módulo auxiliar) |
+| [**Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip?raw=1) | Paquete completo de instalación USB para NEMESIS (app del tema + servicio auxiliar para cambio de pista, AA/CarPlay, selección de coordenadas en mapa y registros de diagnóstico) |
+| [**k8home-1.0.17.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.17/k8home-1.0.17.apk) | APK independiente del tema (instalación sin el módulo auxiliar) |
 | [**🌐 Demo web en vivo (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | Prueba las pantallas, temas e idiomas directamente desde el navegador del PC o móvil |
 
 ### Instalación por USB (3 pasos)
-1. Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.16-USB.zip` y copia las carpetas `NEMESIS.data` y `packages` en la raíz de una memoria USB *(haz copia de seguridad de tu `NEMESIS.data` anterior si ya existe)*.
+1. Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip` y copia las carpetas `NEMESIS.data` y `packages` en la raíz de una memoria USB *(haz copia de seguridad de tu `NEMESIS.data` anterior si ya existe)*.
 2. Con el vehículo estacionado, abre **NEMESIS Manager → Package Store → USB → Instalar `88_ccNC_Theme`**.
 3. Ve a **My Packages → `88_ccNC_Theme` → Launch** *(Guía detallada en coreano: [NEMESIS_INSTALL.md](docs/NEMESIS_INSTALL.md))*.
 
@@ -174,7 +174,8 @@ Cambia al instante entre **한국어 · English · Español** en `Diseño de pan
 
 ## 📝 Historial de cambios (Changelog)
 
-### **`v1.0.16` (2026-12-11) — Control rápido sobre el mapa · ≡ Menú del mapa original · Ventanas diurnas · Programas de radio · Letras sincronizadas**
+### **`v1.0.17` (2026-12-11) — Control rápido sobre el mapa · ≡ Menú del mapa original · Ventanas diurnas · Programas de radio · Letras sincronizadas**
+- **🩹 1.0.17**: Corrige que en 1.0.16 aparecía una pantalla de error sobre el mapa al abrir el Control rápido (archivo faltante) y que no se veía el nombre del conductor en Inicio
 - **🎛 Control rápido en el mapa original**: Desliza hacia abajo desde el borde superior central del mapa para abrir el Control rápido directamente sobre el mapa; al cerrarlo el mapa sigue igual
 - **☰ ≡ de la barra inferior = "Menú" del mapa original**: Abre la ventana del mapa original (búsqueda de ruta, información cercana, guardar ubicación, compartir ubicación del coche, tráfico cercano, apagar pantalla) sin quitar la barra
 - **☀️ Tema diurno unificado**: Climatización, detalles de reproducción, Control rápido y la ventana multimedia del mapa se aclaran de día; la pantalla dividida usa los mismos colores día/noche que la barra inferior
