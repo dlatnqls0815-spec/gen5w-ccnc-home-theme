@@ -27,11 +27,14 @@ const state = {
   busy: '',                 // '' | 'status' | 'login' | 'run'
   firstTime: !fs.existsSync(E.LOGIN_MARK),
   login: { ytm: null, melon: null, genie: null },   // null = 모름
+  melonIssue: '',
   ytmChannels: [],   // 유튜브 뮤직 채널(기본 + 브랜드 계정)
   drives: [],
   settings,
+  version: E.VERSION,
   stage: '', stageSite: '',
   progress: { n: 0, total: 0, ok: 0, miss: 0 },
+  usbProgress: { n: 0, total: 0 },
   result: null, error: '',
   log: [],
 };
@@ -62,6 +65,7 @@ function addLog(line) {
 
 E.hooks.log = (...m) => addLog(m.join(' '));
 E.hooks.progress = (n, total, ok, miss) => { state.progress = { n, total, ok, miss }; push(); };
+E.hooks.writeProgress = (n, total) => { state.usbProgress = { n, total }; push(); };
 E.hooks.cancelled = () => cancel;
 E.hooks.stage = (stage, site) => { state.stage = stage; state.stageSite = site || ''; push(); };
 E.hooks.waitLoginDone = () => new Promise((r) => { loginDone = r; state.waitLoginButton = true; push(); });
@@ -71,11 +75,14 @@ async function refreshStatus() {
   if (state.busy) return;
   state.busy = 'status';
   state.login = { ytm: null, melon: null, genie: null };
+  state.melonIssue = '';
   push();
   try {
     const st = fs.existsSync(E.LOGIN_MARK) ? await E.loginStatus() : { ytm: false, melon: false, genie: false };
     state.ytmChannels = st.ytmChannels || [];
+    state.melonIssue = st.melonIssue || '';
     delete st.ytmChannels;
+    delete st.melonIssue;
     state.login = st;
   } catch (e) {
     addLog('로그인 확인 실패: ' + e.message);
@@ -108,6 +115,7 @@ async function doRun(body) {
   state.busy = 'run';
   state.result = null; state.error = ''; state.log = [];
   state.stage = 'start'; state.progress = { n: 0, total: 0, ok: 0, miss: 0 };
+  state.usbProgress = { n: 0, total: 0 };
   push();
   try {
     const drives = E.listDrives();
@@ -118,7 +126,7 @@ async function doRun(body) {
     if (!sites.length && !extra.length) throw new Error('로그인된 서비스가 없어요. 먼저 로그인해 주세요.');
     const r = await E.build({ sites, outRoot, extraSongs: extra, ytmChannel: settings.ytmChannel });
     for (const s of r.needLogin) state.login[s] = false;
-    if (!r.total) throw new Error(r.needLogin.length ? '로그인이 풀린 서비스가 있어요. 다시 로그인해 주세요.' : '모은 곡이 없어요.');
+    if (!r.total) throw new Error(r.warnings[0] || (r.needLogin.length ? '로그인이 풀린 서비스가 있어요. 다시 로그인해 주세요.' : '모은 곡이 없어요.'));
     state.result = r;
   } catch (e) {
     state.error = e.message;

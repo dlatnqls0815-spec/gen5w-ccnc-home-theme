@@ -9,7 +9,7 @@
 // 하단바(1280x63)와 본문 아래 끝이 맞는지도 적는다.
 //
 // 사용: node tools/c30_preview.cjs [화면이름 ...]
-//   화면: home standby apps1 media-bt media-usb phone settings screenlayout navi weather hybrid
+//   화면: home standby apps1 media-bt media-usb phone settings screenlayout navi
 // 필요: playwright-core(아래 PW 경로 또는 환경변수 K8_PLAYWRIGHT), Microsoft Edge.
 'use strict';
 const fs = require('fs');
@@ -34,8 +34,6 @@ const SCREENS = {
   settings: K => { K.openHome(); K.showPage('settings'); },
   screenlayout: K => { K.openHome(); K.showPage('screenlayout'); },
   navi: K => { K.openHome(); K.showPage('navi'); },
-  weather: K => { K.openHome(); K.showPage('weather'); },
-  hybrid: K => { K.openHome(); K.showPage('hybrid'); },
 };
 
 // CSS 선언 하나를 Chrome 30 이 버리는지.

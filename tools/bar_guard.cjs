@@ -35,18 +35,17 @@ const NAVBAR = ['body', '.bb-nav-keys', '.bb-nav-keys > *', '.bb-center', '#bb-r
 
 // 기준값 외에 더 재는 화면(설정 안쪽). 페이지 안에서 toString 으로 돌리므로 바깥 변수를 쓰지 않는다.
 const EXTRA = {
-  'settings-vehicle': K => { K.openHome(); K.showPage('settings');
-    [].filter.call(document.querySelectorAll('#settings-cards-grid .set-card'), x => x.textContent.indexOf('차량') >= 0)[0].click(); },
-  'settings-sound-tone': K => { K.openHome(); K.showPage('settings');
-    [].filter.call(document.querySelectorAll('#settings-cards-grid .set-card'), x => x.textContent.indexOf('사운드') >= 0)[0].click();
-    [].filter.call(document.querySelectorAll('#theme-settings-detail .sl-tab'), x => x.textContent.trim() === '고음/중음/저음')[0].click(); },
-  'settings-sound-balance': K => { K.openHome(); K.showPage('settings');
-    [].filter.call(document.querySelectorAll('#settings-cards-grid .set-card'), x => x.textContent.indexOf('사운드') >= 0)[0].click();
-    [].filter.call(document.querySelectorAll('#theme-settings-detail .sl-tab'), x => x.textContent.trim() === '전후/좌우')[0].click(); },
-  'settings-general': K => { K.openHome(); K.showPage('settings');
-    [].filter.call(document.querySelectorAll('#settings-cards-grid .set-card'), x => x.textContent.indexOf('일반') >= 0)[0].click(); },
   'screenlayout-theme': K => { K.openHome(); K.showPage('screenlayout');
     document.querySelector('[data-sl-tab="theme"]').click(); },
+  // 1.0.9: 설정 하위 화면(차량·사운드·일반) 삭제 → ccNC 테마 설정 탭들
+  'screenlayout-buttons': K => { K.openHome(); K.showPage('screenlayout');
+    document.querySelector('[data-sl-tab="buttons"]').click(); },
+  'screenlayout-media': K => { K.openHome(); K.showPage('screenlayout');
+    document.querySelector('[data-sl-tab="media"]').click(); },
+  'screenlayout-profile': K => { K.openHome(); K.showPage('screenlayout');
+    document.querySelector('[data-sl-tab="profile"]').click(); },
+  'screenlayout-advanced': K => { K.openHome(); K.showPage('screenlayout');
+    document.querySelector('[data-sl-tab="advanced"]').click(); },
 };
 
 function rules(page) {

@@ -1,5 +1,56 @@
 # K8 Gen5W 홈
 
+## 1.0.16: 순정 프로필 사진 연동 · 네비 위 퀵 컨트롤 다이렉트 오버레이 · 분할화면 주야간 색 통일 (2026-12-11, 미커밋·차 설치 전)
+- **순정 프로필 사진 연동**(`HeadUnitInfo.profileImage`, `HomeActivity.refreshStockProfilePhotos`):
+  - 순정 `UserProfileManager.getUserImg(user)`(실패 시 `Settings.System` `user_profile_diriver1_img`/`user_profile_diriver2_img`)로 현재 운전자 1·2의 프로필 이미지 번호 확인.
+  - `imgId == 12` 이면 `UserProfileManager.getTmsProfileImage(user)`(기아 커넥트/블루링크 커스텀 사진 PNG 바이트), `1..11` 이면 `com.hkmc.system.app.userprofile` 의 `pro_ic_detailinfo_03_XX` 리소스를 읽어 `k8photo/stockprofile0-<해시>.jpg`·`stockprofile1-<해시>.jpg` 로 제공.
+  - 테마 설정에서 직접 고른 사진(`photo-profile0/1`)이 있으면 우선하고, 비어 있으면 순정 프로필 사진을 자동 표시(`onResume`·초기 로드 시 갱신).
+- **네비 화면 퀵 컨트롤 다이렉트 오버레이**(`QuickSheetService.java`, `assets/quick_sheet.html`, `NavBarService.java`, `ClimateSheetService.java`, `AndroidManifest.xml`):
+  - 1.0.15 의 지도 위 손잡이(`QcPullView`)가 테마 홈으로 나가던 것을 공조 시트(`ClimateSheetService`)와 같은 전체 화면 오버레이(`TYPE_SYSTEM_ERROR`, `QuickSheetService`)로 변경해 네비 화면 위에서 바로 열리고 닫히게 함.
+  - `StockQuickControl` 직접 연동(화면 끄기·밝기 Auto/슬라이더 ×10·안내 음성/효과음 음소거/슬라이더·음성 메모·후석 취침·Wi-Fi 탭/길게 누르기 설정) + `NavBarService.toggleSplitFromQuick()` 으로 네비 분할 화면 즉시 토글.
+  - 주간 톤(`ClimateSheetService.themeDay()`)·언어(`i18n.js`)·터치 비프(`UiBeep`) 연동, 위로 밀기·닫기 단추·제목·하단 손잡이로 닫힘.
+- **분할화면 주야간 색 통일**(`assets/split_panel.html`, `NavBarService.java`):
+  - 기존 `split_panel.html` 은 `is-night` CSS 가 없고 `NavBarService` 도 `K8Split.night` 를 부르지 않아 늘 어두운 색(`#0d0d0e`/`#1d1e20`)이었음.
+  - 하단바(`navbar.html`)와 맞춰 주간 `#686765`(카드 `#525150`), 야간 `is-night` `#1b1a1b`(카드 `#2f2e2d`)로 통일하고, `NavBarService` 가 분할 초기 로드(`sendSplitInitial`) 및 `pushRoute` 주야간 전환 시 `K8Split.night(barNight == 1)` 와 WebView 바탕색을 함께 갱신.
+- **Claude 이어서(19:17 재빌드, 같은 1.0.16 덮어씀 — 차에 깐 적 없음)**: 사용자 "퀵가이드 버튼은 없애" → 지도 위 손잡이를 그리지 않는 투명 띠(480×30, 1920 기준, 위쪽 가운데)로 바꾸고 **아래로 쓸 때만** 열림(누르기 무시). 프로필 사진 진단 로그 `stock profile user=N imgId=N api=true/false` 추가(순정 `HKMC_UserProfile.apk` 에 `pro_ic_detailinfo_03_01..11` 있음 확인, imgId 번호 체계는 실차 로그로 확정). PC Edge 로 `quick_sheet.html` 주간·야간 캡처 정상(JS 오류 0). 19:14 차 꺼짐(핑 없음) → 설치·실차 확인 못 함.
+- 검증: `c30_check.py`(index·navbar·split_panel·quick_sheet) 0곳, JS 문법 OK, `bar_guard.cjs` 통과, `build.py` → `deliverables/검수전/k8home-1.0.16.apk`(`versionCode=244`, 서명 검증 통과). 도우미 변경 없음 → APK 만 `pm install -r` 가능(사용자 승인 후 설치).
+
+## 1.0.15 추가: 순정 지도에서 퀵 컨트롤 · 라디오 렉(1.0.14) · 지도 미디어 팝업 주간 (2026-12-11 15:11 차에 설치, 미커밋)
+- 같은 1.0.15 빌드(15:05, `deliverables/검수전/k8home-1.0.15.apk`, md5 `4c62513a…c4e72`)에 바로 위·아래 제미나이 작업(cleanup-109 이식, 퀵 컨트롤 밝기 ×10)도 들어 있음(APK 풀어 확인). 도우미 변경 없음 → APK 만 `pm install -r`.
+- **순정 지도 퀵 컨트롤**(사용자 요청): `NavBarService` 가 지도 위쪽 가운데(분할이면 지도 칸 x=640, 아니면 960)에 240×46(1920 기준) 손잡이 창 `K8HomeQuickPull`(흰 알약 막대)을 둔다. 아래로 18px 당기거나 누르면 `handle("quick")` → 테마 홈을 `EXTRA_OPEN_QUICK` 으로 띄우고 웹 `K8Home.openQuickFromMap()`(퀵 컨트롤 열림, `qcFromMap`).
+  사용자가 닫으면(위로 밀기·닫기 단추·제목·뒤로) `qc-back-to-map` → `openNavigation(true)`. 다른 화면으로 가며 바로 닫힘(instant)·홈이 가려짐(onPause → `clearQuickFromMap`)이면 지도로 안 돌아감.
+  하위 화면·검색·좌표 찍기·시트·패널 동안 숨김(분할 손잡이와 같이 `syncSkin` 에서). 퀵 컨트롤은 홈 웹 안에 있어 별도 창으로 옮기지 않았다.
+  실차: 15:12 지도(분할)에서 손잡이 창이 붙고 순정 시계 칸 위에 보이는 것 확인. 주행 중(25km/h)이라 열기·닫기 시험은 안 함.
+- **라디오 렉(1.0.14)**: 순정 라디오가 같은 위젯 방송을 초당 10~12번 보냄 → `StockMedia.radio()` 가 값이 같으면 그대로 반환(실차 10초: mediaChanged 88 → 0). 남은 부하였던 앰비언트 `CarRelay` 기록기는 k8-ambient-sync 0.4.6 에서 기본 끔(그 저장소 PROGRESS).
+- **지도 미디어 팝업 주간(1.0.14)**: `media_sheet.html` `html.day` + `K8Sheet.day()`, NavBarService 가 `ClimateSheetService.themeDay()` 로 넘김. 실차 확인 전.
+- 검증: c30_check 0, bar_guard 32개 같음, JS 문법 OK.
+
+## 1.0.15: `claude/ccnc-cleanup-109` 미병합 작업 이식 (가짜 화면 삭제 · 홈 프로필 사진 · ccNC 테마 설정 9탭 · 순정 날씨 · DMB 고정 · 속도 진단) (2026-12-11, 미커밋·실차 확인 전)
+- 원인: 2026-12-10 별도 워크트리(`../k8-ccnc-home-theme-cleanup`, 브랜치 `claude/ccnc-cleanup-109`, v1.0.7 기준)에서 완료된 가짜 화면 삭제 및 홈 상단 햄버거(`≡`) → 프로필 사진 변경 작업이 미커밋·미병합 상태로 남아 본 작업 폴더(`minimax/ccnc-settings`, 1.0.9~1.0.14)에 빠져 있었음.
+- 반영(사용자 승인 2026-12-11, 1.0.13/1.0.14 미커밋 작업 전부 유지):
+  - **웹(`assets/index.html`, `assets/i18n.js`)**: 홈 `#profile-btn` 햄버거(`≡`) → `#profile-avatar` 프로필 사진(없으면 사람 윤곽 SVG, 탭 시 순정 사용자 프로필), 가짜 화면 삭제(테마 설정 하위 화면 전부·날씨·하이브리드·프로필 선택·검색·음성 메모), ccNC 테마 설정 9개 탭(`THEME_SET_TABS`), 앱 타일 정리(`tiles109`: K8 마이드라이브 기본 숨김·날씨 `stock-weather`·하이브리드 `stock-hev`), i18n EN/ES 34쌍 추가(중복 0). 현대 차량 `connectBrandName()` 및 1.0.9~1.0.14 변경 유지.
+  - **자바**: `StockApps.WEATHER`, `HomeActivity`(`stock-weather`, `voiceMemo` 순정 앱만, `sound-write-toggle` 문구), `StockMedia.dmb()`(`"dmb".equals(owner)`만 수신), `VehicleSpeed`(CAN 10초 재시도 · 등속 3표 나눗수 보정 · 5초 진단 로그).
+  - **도구**: `tools/bar_guard.cjs`(`EXTRA` 삭제 4건 → 테마 설정 탭 4건, 기존 150ms 안정화 루프 유지), `tools/c30_preview.cjs`(`weather`/`hybrid` 제거), 사용자 승인 후 `node tools/bar_guard.cjs --update`로 `tools/bar_baseline.json` 갱신(32개 화면).
+- 검증: `c30_check.py` 0곳, JS 문법 OK, `i18n.js` 중복 0, `bar_guard.cjs` 32개 화면 기준값 일치, PC Edge 스모크 테스트(프로필 사진 반영·`settings-profile`/`settings-car` 호출·9개 탭 전환·`pageErrors: 0`), `build.py` APK 빌드(`deliverables/검수전/k8home-1.0.15.apk`, `versionCode=243`, 서명 검증 통과).
+
+## 퀵 컨트롤 화면 밝기 단위 수정 (2026-12-11 14:56, 1.0.15 에 포함·15:11 차에 설치됨, 미커밋)
+- 제보: 퀵 컨트롤 화면 밝기를 어디로 해도 똑같이 어두움.
+- 원인: 순정 DisplaySettings(`private/oem/displaysettings/ds.dump.txt`, `bu.A`)는 밝기 1~100 을 검사한 뒤 **×10** 해서 `VideoSetupManager.setUserBrightness/setManualBrightness` 로 넘기고, 서비스(`private/oem/autoservice`, VideoSetupService)는 그대로 마이컴 0x81A(16비트)로 보냄. 최소값 `getMinManualBrightLevel` 도 ÷10 해서 씀. test149 가 ×10 을 빼서 1~100 → 실제 0.1~10% 로 늘 어두웠음(test149 의 진짜 해결은 Auto→수동 전환).
+- 수정(`StockQuickControl`): 쓸 때 ×10, `getLastManualBrightLevel` 읽을 때 ÷10. 1.0.15 APK(md5 `4c62513a…c4e72`) dexdump 로 `writeBrightnessLocked` 의 `mul-int/lit8 …, 10` 확인, 차 설치본 versionName 1.0.15(15:11:50). 밝기 막대 실차 확인 전.
+- 차에서 볼 것: 막대 10%·50%·100% 로 밝기가 눈에 띄게 달라지는지, 진단 로그 `brightness N -> N*10`.
+
+## 1.0.13: ≡ = 순정 지도 빠른 메뉴 · 주간 팝업(공조·재생 상세·퀵 컨트롤) · USB 좋아요 즉시 (2026-12-11, 미커밋·차에 설치됨, 1.0.12 위)
+- 사용자 요청(차에서): 하단바 ≡ 누르면 순정 지도 '메뉴' 팝업(경로 탐색·주변 정보·위치 저장·내 차 위치 공유·주변 교통정보·화면 끄기)이 떠야 함. 1.0.7 의 ACTION_NAVI_MENU 는 전체 화면 '검색/경로'(Menu_Main)였음.
+  - 실차 adb: 순정 하단바 '메뉴'(x 4~143, y 628~716) 탭 → 장면은 Map_Normal 그대로, ExSL `quick menu state updated: screen(1), state(1)`. 하단바 붙은 채 가능.
+  - 도우미 `navmenu`/`navmenu split`(KeyHelper): ExSL 상태가 평범한 지도(하위 화면·경로 선택·좌표 찍기 아님)일 때만 (73,672) 탭, 아니면 `not-map`. 분할 좌표는 같다고 추정(미확인).
+  - NavBarService `tapStockQuickMenu`: 길안내 목록 단추와 같은 방식(하단바 잠깐 터치 안 받음). 도우미 없음·예전 판(`bad`/빈 답)이면 이번 실행 동안 예전 Menu_Main.
+  - 실차 확인: 14:07 ≡ 3번 → `menu key -> stock quick menu: ok` ×3, 하단바 붙은 채 팝업 표시.
+- 주간 팝업: 재생 상세 시트 `.cc-sheet-panel`(#262626 고정 + 주간 남색 글자 → 안 보임, 실차 사진), 퀵 컨트롤 서랍, 곡 숨김 확인 창에 주간 색. 공조 팝업(climate_sheet.html)은 `html.day` 스타일 + `K8Sheet.day()`, 톤은 index.html `setHomeMapLightMode(wantLight)` → `ClimateSheetService.setThemeDay`. 계절 테마 주간일 때만(기본 ccNC 는 늘 어두움). 실차 캡처로 공조·재생 상세 확인, 퀵 컨트롤은 못 봄.
+- USB 좋아요: 켜기/끄기 직후 순정 isThumbUpSong 을 다시 물어 그 값을 써서, 저장이 늦으면 옛 값 → 안 바뀐 것처럼 보임(추정). `StockFavorite` 은 보낸 값을 돌려주고 5초 동안 같은 곡 조회에 보낸 값 우선(로그 `usb thumb now X (sent Y)` 로 순정 지연 확인 가능). 웹은 하트 먼저 바꾸고, 실패 시 되돌림, '좋아요' 목록은 다음 열 때 강제 새로 받기(`usbFavDirty`). 차에서 USB 재생 중 확인 필요.
+- 이 판에는 같은 폴더의 다른 세션 미커밋 변경(라디오 편성표 메모·blob 그림 = "라디오 렉", 가사 USB 도구)도 들어 있음.
+- 설치: 무선 adb 가 7MB 한 번에 보내면 끊겨(offline, adbd 응답 없음 → 헤드유닛 재시작으로 복구) 1MB 조각으로 보내 차에서 합치고 md5 확인 후 `nemesis install --update`.
+- 검증: c30_check 0, bar_guard 36 같음, JS 문법 OK. 산출 `deliverables/검수전/k8home-1.0.13.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.13-USB.zip`(sha256 `6f41fa65…160835fc`).
+
 ## 1.0.12: v1.0.10 실차 테스트 보고(2026-12-11) 반영 (미배포·실차 확인 전, 1.0.11 위)
 - 보고: ① 비프음 잘 됨 ② USB 뒤로 한 단계씩 잘 됨 ③ 재생 목록에서 다이얼로 곡 탐색 시 지금 곡과 탐색 곡이 같은 색, EQ 도 탐색 곡으로 이동(1.0.10 수정 안 먹음) ④ 라디오 프로그램·그림 안 나옴(홈 미표시, 재생 화면은 방송 이름만) ⑤ 지도 검색 → 안내 시작 누르면 하단바 깜박임. 이번 테스트 진단 로그는 없음.
 - **③ 다이얼 탐색**

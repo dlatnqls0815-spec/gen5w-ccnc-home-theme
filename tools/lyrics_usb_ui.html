@@ -126,6 +126,7 @@
     <div class="result">
       <div class="big" id="rBig"></div>
       <div class="sub" id="rSub"></div>
+      <div class="sub hidden" id="rWarnings" role="status"></div>
       <div class="row" style="justify-content:center;margin-top:12px">
         <button id="openMiss">못 찾은 곡 보기</button>
         <button id="openUsb">USB 폴더 열기</button>
@@ -138,6 +139,11 @@
     <summary>진행 기록</summary>
     <pre class="log" id="log"></pre>
   </details>
+
+  <p class="hint" style="text-align:center;margin-top:18px">
+    <span id="ver"></span> · 필요: Windows 10/11 + Microsoft Edge · 차: Gen5W ccNC 홈 테마 <b>0.5.0-test161 이상</b><br>
+    가사는 LRCLIB·NetEase(무료 공개 가사)에서 받아요. 로그인 정보는 이 PC 에만 남아요.
+  </p>
 
   <div class="modal" id="loginModal">
     <div class="box">
@@ -201,8 +207,11 @@
     var busy = !!S.busy;
     var sel = selected();
     var needLogin = sel.filter(function (id) { return S.login[id] === false; });
-    var loggedSel = sel.filter(function (id) { return S.login[id] === true; });
+    var loggedSel = sel.filter(function (id) {
+      return S.login[id] === true || (id === 'melon' && S.login[id] === null && !S.firstTime);
+    });
     $('loginHint').textContent = S.firstTime ? '처음이면 먼저 로그인해 주세요.'
+      : chosen.melon && S.melonIssue ? S.melonIssue
       : needLogin.length ? '고른 서비스 중 ' + needLogin.length + '곳이 로그인 안 돼 있어요.' : '';
     $('loginBtn').disabled = busy || !sel.length;
     $('loginBtn').textContent = needLogin.length ? '로그인하기 (' + needLogin.length + ')' : '로그인하기';
@@ -211,9 +220,16 @@
     // 유튜브 뮤직 채널(브랜드 계정): 둘 이상이면 고르게
     var ch = S.ytmChannels || [];
     $('chanRow').classList.toggle('hidden', !(chosen.ytm && S.login.ytm && ch.length > 1));
-    var chHtml = '<option value="">브라우저에서 고른 채널' + (ch.filter(function (c) { return c.selected; })[0] ? ' (' + ch.filter(function (c) { return c.selected; })[0].name + ')' : '') + '</option>' +
-      ch.map(function (c) { var v = (c.handle || c.name).replace(/"/g, ''); return '<option value="' + v + '">' + c.name + (c.handle ? '  ' + c.handle : '') + (c.brand ? '  · 브랜드 계정' : '') + '</option>'; }).join('');
-    if ($('ytmChannel').innerHTML !== chHtml) { $('ytmChannel').innerHTML = chHtml; $('ytmChannel').value = S.settings.ytmChannel || ''; }
+    var channelSelect = $('ytmChannel');
+    var options = [new Option('자동 선택', '')].concat(ch.map(function (c) {
+      return new Option(c.name + (c.handle ? '  ' + c.handle : '') + (c.brand ? '  · 브랜드 계정' : ''), c.handle || c.name);
+    }));
+    if (channelSelect.options.length !== options.length || options.some(function (option, i) {
+      return option.text !== channelSelect.options[i].text || option.value !== channelSelect.options[i].value;
+    })) {
+      channelSelect.replaceChildren.apply(channelSelect, options);
+      channelSelect.value = options.some(function (option) { return option.value === S.settings.ytmChannel; }) ? S.settings.ytmChannel : '';
+    }
 
     // USB
     var drives = S.drives || [];
@@ -237,14 +253,17 @@
       : !(loggedSel.length || extra) ? '로그인된 서비스를 하나 이상 골라 주세요.' : '';
     $('running').classList.toggle('hidden', S.busy !== 'run');
     if (S.busy === 'run') {
-      var p = S.progress, names = { ytm: '유튜브 뮤직', melon: '멜론', genie: '지니' };
-      var t = S.stage === 'collect' ? (names[S.stageSite] || '') + ' 재생목록 모으는 중…'
+      var writing = S.stage === 'write';
+      var p = writing ? S.usbProgress : S.progress;
+      var names = { ytm: '유튜브 뮤직', melon: '멜론', genie: '지니' };
+      var t = S.stage === 'collect' ? (names[S.stageSite] || '') + ' 곡 모으는 중…'
         : S.stage === 'lyrics' ? '가사 받는 중…' : S.stage === 'write' ? 'USB에 쓰는 중…' : '준비 중…';
       $('stageText').textContent = t;
-      var indet = S.stage !== 'lyrics' || !p.total;
+      var indet = (S.stage !== 'lyrics' && !writing) || !p.total;
       $('bar').classList.toggle('indet', indet);
       $('bar').firstElementChild.style.width = indet ? '' : Math.round(p.n / p.total * 100) + '%';
-      $('nums').textContent = S.stage === 'lyrics' && p.total ? p.n + ' / ' + p.total + '곡 · 가사 ' + p.ok + ' · 없음 ' + p.miss : '';
+      $('nums').textContent = writing && p.total ? p.n.toLocaleString() + ' / ' + p.total.toLocaleString() + '개 파일'
+        : S.stage === 'lyrics' && p.total ? p.n + ' / ' + p.total + '곡 · 가사 ' + p.ok + ' · 없음 ' + p.miss : '';
     }
 
     // 결과·오류
@@ -261,7 +280,11 @@
       var names2 = { ytm: '유튜브 뮤직', melon: '멜론', genie: '지니', file: '직접 입력' };
       for (var k in r.perSite) parts.push(names2[k] + ' ' + r.perSite[k]);
       $('rSub').textContent = '전체 ' + r.total.toLocaleString() + '곡 중 · 못 찾은 곡 ' + r.miss + '곡' + (parts.length ? '  (' + parts.join(', ') + ')' : '');
-      $('openMiss').classList.toggle('hidden', !r.miss);
+      if (r.ytmChannelUsed) $('rSub').textContent += ' · 채널 ' + r.ytmChannelUsed;
+      var warnings = r.warnings || [];
+      $('rWarnings').textContent = warnings.length ? '⚠️ ' + warnings.join(' ') : '';
+      $('rWarnings').classList.toggle('hidden', !warnings.length);
+      $('openMiss').classList.toggle('hidden', !r.miss || !r.missFile);
     }
 
     // 로그인 안내 창
@@ -269,6 +292,7 @@
     $('loginDone').classList.toggle('hidden', !S.waitLoginButton);
     $('loginWait').classList.toggle('hidden', !!S.waitLoginButton);
 
+    $('ver').textContent = '가사 USB 만들기 v' + (S.version || '');
     var log = $('log'), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
     log.textContent = (S.log || []).join('\n');
     if (atEnd) log.scrollTop = log.scrollHeight;

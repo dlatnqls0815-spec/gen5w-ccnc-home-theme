@@ -11,7 +11,7 @@
 html { -webkit-tap-highlight-color: rgba(0,0,0,0); }
 html, body {
   margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
-  background: #0d0d0e; color: #f4f2ef;
+  background: #686765; color: #f4f2ef;
   font: 400 26px/1.2 devicedefault, Roboto, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
   -webkit-user-select: none; user-select: none;
 }
@@ -24,7 +24,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 
 #stage {
   position: absolute; left: 0; top: 0; width: 640px; height: 632px;
-  background: #0d0d0e; padding: 14px 14px 10px 10px; overflow: hidden;
+  background: #686765; padding: 14px 14px 10px 10px; overflow: hidden;
   -webkit-transform-origin: 0 0; transform-origin: 0 0;
 }
 /* 2026-12-02(test102): 첫 등장 시 실제 창 크기(fit)와 초기 데이터 확정 전까지 콘텐츠를 숨겨
@@ -47,7 +47,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 .card {
   position: relative; width: 100%; height: 100%;
-  background: #1d1e20; border-radius: 18px; overflow: hidden;
+  background: #525150; border-radius: 18px; overflow: hidden;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
 }
@@ -77,7 +77,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 .dots i {
   display: block; width: 9px; height: 9px; border-radius: 50%;
-  background: #55585d; margin-top: 10px;
+  background: rgba(255,255,255,0.35); margin-top: 10px;
 }
 .dots i:first-child { margin-top: 0; }
 .dots i.on { background: #fff; }
@@ -100,7 +100,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 /* 페이지 1: 음원 표시 */
 .src {
   position: absolute; left: 30px; top: 22px; right: 34px; height: 28px;
-  font-size: 22px; line-height: 28px; color: #9aa0a6;
+  font-size: 22px; line-height: 28px; color: #d6d4d0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .src-ico {
@@ -113,12 +113,12 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 /* 앨범 표지 */
 .art {
   position: absolute; left: 50%; top: 64px; width: 270px; height: 270px; margin-left: -135px;
-  border-radius: 14px; overflow: hidden; background: #26282c;
-  box-shadow: 0 8px 16px rgba(0,0,0,0.45);
+  border-radius: 14px; overflow: hidden; background: #464544;
+  box-shadow: 0 8px 16px rgba(0,0,0,0.32);
 }
 .art-default {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%;
-  background: #25272b; border: 1px solid rgba(255,255,255,0.06); border-radius: 14px;
+  background: #484745; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px;
 }
 .art-note {
   position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px;
@@ -167,7 +167,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 .art-sub {
   position: absolute; left: 34px; right: 34px; top: 400px; height: 30px;
-  text-align: center; font-size: 24px; line-height: 30px; color: #b9bdc2;
+  text-align: center; font-size: 24px; line-height: 30px; color: #dcdad6;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ttl.mq-on, .art-sub.mq-on { text-align: left; text-overflow: clip; }
@@ -175,14 +175,14 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 /* 진행선 (동그라미 없음, 터치 없음) */
 .bar {
   position: absolute; left: 48px; right: 48px; top: 450px; height: 4px;
-  background: #3d3d3d; border-radius: 2px; overflow: hidden; pointer-events: none;
+  background: rgba(255,255,255,0.24); border-radius: 2px; overflow: hidden; pointer-events: none;
 }
 .bar span {
   display: block; height: 4px; width: 0; background: #2fae9c; border-radius: 2px;
 }
 .times {
   position: absolute; left: 48px; right: 48px; top: 462px; height: 22px;
-  font-size: 18px; line-height: 22px; color: #8d9297; pointer-events: none;
+  font-size: 18px; line-height: 22px; color: #c9c7c3; pointer-events: none;
 }
 .times .t-cur { float: left; }
 .times .t-dur { float: right; }
@@ -206,7 +206,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 .ctl-play:active { background: #d8d5d0; }
 .ctl-play svg {
-  position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; fill: #1d1e20;
+  position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; fill: #525150;
 }
 
 /* 페이지 2: 가사 */
@@ -224,10 +224,10 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .lyr-track p {
-  margin: 0; font-size: 27px; line-height: 58px; color: #7d8792;
+  margin: 0; font-size: 27px; line-height: 58px; color: rgba(244,242,239,0.68);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
 }
-.lyr-track p.past { color: #4e5660; }
+.lyr-track p.past { color: rgba(244,242,239,0.42); }
 .lyr-track p.now {
   color: #fff; font-size: 36px; font-weight: 700; line-height: 48px;
   padding: 10px 0; max-height: 116px; overflow: hidden;
@@ -235,24 +235,50 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 .lyr-track.is-plain p {
   white-space: normal; word-break: keep-all; text-overflow: clip;
-  font-size: 25px; line-height: 38px; color: #c5c9cf; padding: 4px 0;
+  font-size: 25px; line-height: 38px; color: #e6e4e0; padding: 4px 0;
 }
 .lyr-empty {
   position: absolute; left: 36px; right: 38px; top: 50%; margin-top: -18px;
-  text-align: center; font-size: 26px; line-height: 36px; color: #8d9297;
+  text-align: center; font-size: 26px; line-height: 36px; color: #d6d4d0;
 }
 .lyr-fade-top, .lyr-fade-bot {
   position: absolute; left: 0; right: 0; height: 104px; pointer-events: none; z-index: 2;
 }
 .lyr-fade-top {
   top: 0;
-  background: -webkit-linear-gradient(top, #1d1e20, rgba(29,30,32,0));
-  background: linear-gradient(to bottom, #1d1e20, rgba(29,30,32,0));
+  background: -webkit-linear-gradient(top, #525150, rgba(82,81,80,0));
+  background: linear-gradient(to bottom, #525150, rgba(82,81,80,0));
 }
 .lyr-fade-bot {
   bottom: 0;
-  background: -webkit-linear-gradient(top, rgba(29,30,32,0), #1d1e20);
-  background: linear-gradient(to bottom, rgba(29,30,32,0), #1d1e20);
+  background: -webkit-linear-gradient(top, rgba(82,81,80,0), #525150);
+  background: linear-gradient(to bottom, rgba(82,81,80,0), #525150);
+}
+
+/* 야간(순정 내비가 야간 지도일 때): 하단바(navbar.html html.night #1b1a1b / #2f2e2d)와 색 통일 */
+html.is-night, body.is-night, body.is-night #stage { background: #1b1a1b; }
+body.is-night .card { background: #2f2e2d; }
+body.is-night .dots i { background: #55585d; }
+body.is-night .dots i.on { background: #fff; }
+body.is-night .src { color: #a9a7a4; }
+body.is-night .art { background: #262524; box-shadow: 0 8px 16px rgba(0,0,0,0.45); }
+body.is-night .art-default { background: #262524; border-color: rgba(255,255,255,0.06); }
+body.is-night .art-skel, body.is-night .skel-line { background: #3a3938; }
+body.is-night .art-sub { color: #b9bdc2; }
+body.is-night .bar { background: #464544; }
+body.is-night .times { color: #a9a7a4; }
+body.is-night .ctl-play svg { fill: #1b1a1b; }
+body.is-night .lyr-track p { color: #8d9297; }
+body.is-night .lyr-track p.past { color: #5c6066; }
+body.is-night .lyr-track.is-plain p { color: #c5c9cf; }
+body.is-night .lyr-empty { color: #a9a7a4; }
+body.is-night .lyr-fade-top {
+  background: -webkit-linear-gradient(top, #2f2e2d, rgba(47,46,45,0));
+  background: linear-gradient(to bottom, #2f2e2d, rgba(47,46,45,0));
+}
+body.is-night .lyr-fade-bot {
+  background: -webkit-linear-gradient(top, rgba(47,46,45,0), #2f2e2d);
+  background: linear-gradient(to bottom, rgba(47,46,45,0), #2f2e2d);
 }
 
 .lbar { top: auto; bottom: 62px; left: 40px; right: 40px; }
@@ -1177,8 +1203,13 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
     },
 
     night: function (on) {
-      if (on === true) document.body.classList.add('is-night');
-      else document.body.classList.remove('is-night');
+      if (on === true) {
+        document.documentElement.classList.add('is-night');
+        document.body.classList.add('is-night');
+      } else {
+        document.documentElement.classList.remove('is-night');
+        document.body.classList.remove('is-night');
+      }
     },
 
     page: function (n) {

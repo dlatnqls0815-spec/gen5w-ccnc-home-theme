@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>퀵 컨트롤</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  background: transparent; overflow: hidden;
+  font-family: devicedefault, Roboto, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  color: #e6eaee; -webkit-user-select: none; user-select: none;
+}
+button {
+  margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  outline: none; cursor: pointer;
+}
+button:focus { outline: none; }
+
+#dim {
+  position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.45); opacity: 0;
+  -webkit-transition: opacity .18s ease; transition: opacity .18s ease;
+}
+#dim.on { opacity: 1; }
+
+#stage {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 720px;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0;
+  pointer-events: none;
+}
+
+#sheet {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 720px;
+  background: #222325; pointer-events: auto;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-transform: translate3d(0, -100%, 0); transform: translate3d(0, -100%, 0);
+  -webkit-transition: -webkit-transform .20s cubic-bezier(.18,.88,.25,1);
+  transition: transform .20s cubic-bezier(.18,.88,.25,1);
+}
+#sheet.open {
+  -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+}
+#sheet.dragging {
+  -webkit-transition: none; transition: none;
+}
+
+/* 상단바 */
+.qc-top-bar {
+  position: absolute; left: 44px; right: 44px; top: 0; height: 86px;
+}
+.qc-close-top {
+  position: absolute; left: 0; top: 15px; width: 56px; height: 56px; border-radius: 8px;
+  color: #e2e6ea;
+}
+.qc-close-top:active { background: rgba(255,255,255,0.12); }
+.qc-close-top svg {
+  position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px;
+  fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+}
+#qc-heading {
+  position: absolute; left: 68px; top: 0; height: 86px; line-height: 86px;
+  font-size: 34px; font-weight: 400; letter-spacing: -0.02em; color: #e2e6ea;
+  cursor: pointer;
+}
+
+/* 3열 그리드 (1920 기준 고정 좌표 — Chrome 30 안전) */
+.qc-grid {
+  position: absolute; left: 44px; right: 44px; top: 88px; height: 564px;
+}
+.qc-col {
+  position: absolute; top: 0; bottom: 0; width: 584px;
+}
+#col-0 { left: 0; }
+#col-1 { left: 624px; }
+#col-2 { left: 1248px; }
+
+.qc-tile {
+  position: absolute; left: 0; width: 584px;
+  border-radius: 4px; background: #33373a; border: 1px solid rgba(255,255,255,0.13);
+  color: #e6eaee; font-size: 29px; font-weight: 400; letter-spacing: -0.02em;
+  text-align: left;
+}
+.qc-tile strong { font-weight: 400; color: #e6eaee; }
+.qc-tile.slim { height: 123px; line-height: 121px; padding: 0 32px; }
+.qc-tile.tall { height: 270px; padding: 30px 32px 28px; }
+.qc-tile[aria-pressed="true"] {
+  background: #1e3d3b; border-color: #2fb89e; color: #fff;
+}
+.qc-tile[aria-pressed="true"] strong { color: #fff; }
+.qc-tile[aria-pressed="true"] .qc-tile-ico { color: #5ce0c8; }
+.qc-tile.is-busy { opacity: 0.68; }
+.qc-tile:active { background: #3d4246; }
+.qc-tile[aria-pressed="true"]:active { background: #244a47; }
+
+.qc-tile-ico {
+  position: absolute; right: 32px; top: 50%; width: 42px; height: 36px; margin-top: -18px;
+  color: #e2e6ea; display: block;
+}
+
+/* 각 타일 세로 위치 */
+#tile-display-off { top: 0; }
+#tile-split       { top: 147px; }
+#tile-brightness  { top: 294px; }
+#tile-nvoice      { top: 0; }
+#tile-neffect     { top: 294px; }
+#tile-memo        { top: 0; }
+#tile-rear        { top: 294px; }
+#tile-wifi        { top: 441px; }
+
+/* 카드 상단 제목 + 드래그 숫자 */
+.qc-card-head {
+  position: relative; height: 42px; line-height: 42px;
+}
+.qc-val {
+  position: absolute; right: 0; top: 0; height: 42px; line-height: 42px;
+  font-size: 26px; color: #a8b0b8; opacity: 0;
+  -webkit-transition: opacity .14s ease; transition: opacity .14s ease;
+}
+.qc-tile.is-dragging .qc-val { opacity: 1; color: #eef2f6; }
+
+/* 슬라이더·버튼 줄 */
+.qc-bar-row {
+  position: absolute; left: 32px; right: 32px; bottom: 28px; height: 90px;
+}
+.qc-sub-btn {
+  position: absolute; left: 0; top: 0; width: 138px; height: 90px; line-height: 88px;
+  text-align: center; border-radius: 4px; background: #474b4e;
+  border: 1px solid rgba(255,255,255,0.08); color: #e4e8ec; font-size: 29px;
+}
+.qc-sub-btn:active { background: #555a5e; }
+.qc-sub-btn[aria-pressed="true"] {
+  background: #23544e; border-color: #2fb89e; color: #fff;
+}
+.qc-sub-btn.qc-mute-btn[aria-pressed="true"] {
+  background: #3d4144; border-color: rgba(255,255,255,0.22); color: #9aa2aa;
+}
+.qc-sub-ico {
+  position: absolute; left: 50%; top: 50%; width: 48px; height: 44px; margin: -22px 0 0 -24px;
+  display: block; color: currentColor;
+}
+.qc-mute-slash { display: none; }
+.qc-mute-btn[aria-pressed="true"] .qc-mute-slash,
+.qc-bar-wrap.is-muted .qc-mute-slash { display: inline; }
+.qc-mute-btn[aria-pressed="true"] .qc-wave,
+.qc-bar-wrap.is-muted .qc-wave { display: none; }
+
+.qc-bar-wrap {
+  position: absolute; left: 158px; right: 0; top: 0; height: 90px;
+  overflow: hidden; border-radius: 4px; background: #505559; cursor: pointer;
+}
+.qc-bar-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 50%;
+  background: #929699; pointer-events: none;
+}
+.qc-bar-wrap.is-muted .qc-bar-fill { width: 0% !important; background: #596069; }
+.qc-bar-ico {
+  position: absolute; left: 28px; top: 50%; width: 38px; height: 38px; margin-top: -19px;
+  color: #f2f5f8; pointer-events: none; z-index: 2;
+}
+.qc-bar-wrap.is-muted .qc-bar-ico { color: #959da5; }
+
+/* 음성 메모 */
+.qc-memo-rec {
+  position: absolute; left: 0; top: 0; width: 138px; height: 90px;
+  border-radius: 4px; background: #474b4e; border: 1px solid rgba(255,255,255,0.08);
+}
+.qc-memo-rec:active { background: #555a5e; }
+.qc-rec-dot {
+  position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px;
+  border-radius: 50%; background: #c6352e; display: block;
+}
+.qc-memo-rec[aria-pressed="true"] { background: #482829; border-color: #d94a44; }
+.qc-memo-rec[aria-pressed="true"] .qc-rec-dot {
+  width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 4px; background: #eb4d46;
+}
+.qc-memo-open {
+  position: absolute; left: 158px; right: 0; top: 0; height: 90px; padding: 0 14px;
+  color: #8f9499; font-size: 25px; line-height: 1.35; text-align: center; border-radius: 4px;
+}
+.qc-memo-open span {
+  position: absolute; left: 14px; right: 14px; top: 50%;
+  -webkit-transform: translate3d(0, -50%, 0); transform: translate3d(0, -50%, 0);
+}
+.qc-memo-open:active { background: rgba(255,255,255,0.06); }
+.qc-tile.is-recording .qc-memo-open { color: #eef3f9; font-weight: 500; }
+.qc-tile.is-busy .qc-memo-rec { opacity: 0.55; }
+.qc-tile.is-busy .qc-memo-open { color: #cfd8e3; }
+
+/* 하단 닫기 손잡이 */
+#close-bottom {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 68px;
+  background: transparent;
+}
+.qc-handle-bar {
+  position: absolute; left: 50%; top: 50%; width: 96px; height: 7px; margin: -3px 0 0 -48px;
+  border-radius: 4px; background: rgba(255,255,255,0.38); display: block;
+}
+
+/* 테마 주간 톤 (계절 테마 주간, index.html / climate_sheet.html 과 통일) */
+html.day #sheet { background: #eef3f8; color: #1b2432; }
+html.day .qc-close-top, html.day #qc-heading { color: #1b2432; }
+html.day .qc-close-top:active { background: rgba(24,34,52,0.10); }
+html.day .qc-tile { background: #ffffff; border-color: rgba(24,34,52,0.14); color: #1b2432; }
+html.day .qc-tile strong, html.day .qc-tile-ico { color: #1b2432; }
+html.day .qc-tile:active { background: #edf2f7; }
+html.day .qc-val { color: #4a586e; }
+html.day .qc-tile.is-dragging .qc-val { color: #1b2432; }
+html.day .qc-tile[aria-pressed="true"] { background: #e3f4f1; border-color: #1f9e8a; color: #0f3d37; }
+html.day .qc-tile[aria-pressed="true"] strong { color: #0f3d37; }
+html.day .qc-tile[aria-pressed="true"] .qc-tile-ico { color: #1a8a78; }
+html.day .qc-sub-btn, html.day .qc-memo-rec {
+  background: #e4eaf1; border-color: rgba(24,34,52,0.12); color: #1b2432;
+}
+html.day .qc-sub-btn:active, html.day .qc-memo-rec:active { background: #d3dce6; }
+html.day .qc-sub-btn[aria-pressed="true"] { background: #d7f0eb; border-color: #1f9e8a; color: #0f3d37; }
+html.day .qc-sub-btn.qc-mute-btn[aria-pressed="true"] {
+  background: #dfe4ea; border-color: rgba(24,34,52,0.22); color: #64748b;
+}
+html.day .qc-memo-rec[aria-pressed="true"] { background: #fbe5e4; border-color: #d94a44; }
+html.day .qc-bar-wrap { background: #d5dde7; }
+html.day .qc-bar-fill { background: #8b9bb0; }
+html.day .qc-bar-wrap.is-muted .qc-bar-fill { background: #b8c2ce; }
+html.day .qc-bar-ico { color: #1b2432; }
+html.day .qc-bar-wrap.is-muted .qc-bar-ico { color: #7a8697; }
+html.day .qc-memo-open { color: #4a586e; }
+html.day .qc-memo-open:active { background: rgba(24,34,52,0.06); }
+html.day .qc-tile.is-recording .qc-memo-open,
+html.day .qc-tile.is-busy .qc-memo-open { color: #1b2432; }
+html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
+</style>
+<script src="i18n.js"></script>
+</head>
+<body>
+<div id="dim"></div>
+<div id="stage">
+  <section id="sheet" aria-label="퀵 컨트롤">
+    <div class="qc-top-bar">
+      <button type="button" class="qc-close-top" id="close-top" aria-label="퀵 컨트롤 닫기">
+        <svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg>
+      </button>
+      <strong id="qc-heading">퀵 컨트롤</strong>
+    </div>
+
+    <div class="qc-grid">
+      <div class="qc-col" id="col-0">
+        <button type="button" class="qc-tile slim" id="tile-display-off">
+          <strong>화면 끄기</strong>
+          <svg class="qc-tile-ico" viewBox="0 0 26 26"><path fill="currentColor" d="M2 3h19L2 22V3z"/><path fill="currentColor" opacity=".42" d="M24 5v18H6L24 5z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2 24L24 2"/></svg>
+        </button>
+
+        <button type="button" class="qc-tile slim" id="tile-split" aria-pressed="false">
+          <strong>화면 분할</strong>
+          <svg class="qc-tile-ico" viewBox="0 0 28 24"><rect x="3" y="4" width="22" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="17" y="4" width="8" height="16" fill="currentColor"/></svg>
+        </button>
+
+        <div class="qc-tile tall" id="tile-brightness">
+          <div class="qc-card-head">
+            <strong>화면 밝기</strong>
+            <span class="qc-val" id="qc-bright-val">50</span>
+          </div>
+          <div class="qc-bar-row">
+            <button type="button" class="qc-sub-btn" id="qc-bright-auto" aria-pressed="true">Auto</button>
+            <div class="qc-bar-wrap" id="qc-bright-bar" role="slider">
+              <div class="qc-bar-fill" id="qc-bright-fill" style="width:50%"></div>
+              <svg class="qc-bar-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="qc-col" id="col-1">
+        <div class="qc-tile tall" id="tile-nvoice">
+          <div class="qc-card-head">
+            <strong>내비게이션 안내 음성</strong>
+            <span class="qc-val" id="qc-nvoice-val">16</span>
+          </div>
+          <div class="qc-bar-row">
+            <button type="button" class="qc-sub-btn qc-mute-btn" id="qc-nvoice-mute" aria-pressed="false">
+              <svg class="qc-sub-ico" viewBox="0 0 28 24"><path fill="currentColor" d="M10.5 4.2c-3.8 0-6.5 2.7-6.5 6.4 0 2 .8 3.8 2.2 5l-.4 3.4h6.8l.4-2.2c1.2-.2 2.1-.6 2.5-1.3.3-.6.1-1.3.4-1.8.4-.3.9-.6.9-1.1 0-.5-.7-1.1-1-1.7.1-3.8-1.9-6.7-5.3-6.7z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M18.5 9.2a3.8 3.8 0 0 1 0 5.4M21 7.2a6.6 6.6 0 0 1 0 9.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 20L24 4"/></svg>
+            </button>
+            <div class="qc-bar-wrap" id="qc-nvoice-bar" role="slider">
+              <div class="qc-bar-fill" id="qc-nvoice-fill" style="width:36%"></div>
+              <svg class="qc-bar-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M4 9.2h4.2L13 5.2v13.6l-4.8-4H4z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 9a4.2 4.2 0 0 1 0 6M18.6 6.8a7.2 7.2 0 0 1 0 10.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.8 9.2l5 5.6M20.8 9.2l-5 5.6"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="qc-tile tall" id="tile-neffect">
+          <div class="qc-card-head">
+            <strong>내비게이션 안내 효과음</strong>
+            <span class="qc-val" id="qc-neffect-val">14</span>
+          </div>
+          <div class="qc-bar-row">
+            <button type="button" class="qc-sub-btn qc-mute-btn" id="qc-neffect-mute" aria-pressed="false">
+              <svg class="qc-sub-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3a1.5 1.5 0 0 0-1.5 1.5v.4A5.5 5.5 0 0 0 6.5 10v4.3L5 16.5v1h14v-1l-1.5-2.2V10a5.5 5.5 0 0 0-4-5.1v-.4A1.5 1.5 0 0 0 12 3zm-2 15.5a2 2 0 0 0 4 0z"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 20L20 4"/></svg>
+            </button>
+            <div class="qc-bar-wrap" id="qc-neffect-bar" role="slider">
+              <div class="qc-bar-fill" id="qc-neffect-fill" style="width:31%"></div>
+              <svg class="qc-bar-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M4 9.2h4.2L13 5.2v13.6l-4.8-4H4z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 9a4.2 4.2 0 0 1 0 6M18.6 6.8a7.2 7.2 0 0 1 0 10.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.8 9.2l5 5.6M20.8 9.2l-5 5.6"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="qc-col" id="col-2">
+        <div class="qc-tile tall" id="tile-memo">
+          <div class="qc-card-head">
+            <strong>음성 메모</strong>
+          </div>
+          <div class="qc-bar-row">
+            <button type="button" class="qc-memo-rec" id="qc-memo-rec-btn" aria-pressed="false">
+              <span class="qc-rec-dot"></span>
+            </button>
+            <button type="button" class="qc-memo-open" id="qc-memo-open">
+              <span id="qc-memo-status">음성 메모 녹음 대기 중입니다.</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="qc-tile slim" id="tile-rear" aria-pressed="false">
+          <strong>후석 취침 모드</strong>
+          <svg class="qc-tile-ico" viewBox="2 2 24 20"><path fill="currentColor" d="M21 15.2a7.2 7.2 0 0 1-9.2-9.2 8 8 0 1 0 9.2 9.2z"/><path fill="currentColor" d="M16.4 3.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM21.4 7.8l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></svg>
+        </button>
+
+        <button type="button" class="qc-tile slim" id="tile-wifi" aria-pressed="false">
+          <strong>Wi-Fi</strong>
+          <svg class="qc-tile-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" d="M2.6 9.4a13.4 13.4 0 0 1 18.8 0M6.2 13a8.4 8.4 0 0 1 11.6 0M9.8 16.5a3.4 3.4 0 0 1 4.4 0"/><circle cx="12" cy="19.6" r="1.5" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <button type="button" id="close-bottom" aria-label="위로 밀어 닫기">
+      <span class="qc-handle-bar"></span>
+    </button>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var stage = document.getElementById('stage');
+  var sheet = document.getElementById('sheet');
+  var dim = document.getElementById('dim');
+  var closing = false;
+  var scale = 1;
+
+  function fit() {
+    var w = window.innerWidth || 1920;
+    var h = window.innerHeight || 720;
+    var sx = w / 1920, sy = h / 720;
+    scale = sx;
+    stage.style.webkitTransform = 'scale(' + sx + ',' + sy + ')';
+    stage.style.transform = 'scale(' + sx + ',' + sy + ')';
+  }
+  fit();
+  window.addEventListener('resize', fit);
+
+  function t(s) { return (window.K8I18N && window.K8I18N.t) ? window.K8I18N.t(s) : s; }
+  function beep() {
+    if (window.K8Quick && window.K8Quick.beep) {
+      try { window.K8Quick.beep(); } catch (e) {}
+    }
+  }
+
+  var state = {
+    splitOpen: false,
+    quickWrite: true,
+    soundWrite: true,
+    brightAvailable: true,
+    brightAuto: true,
+    brightLevel: 50,
+    brightMin: 10,
+    audioAvailable: true,
+    naviVoice: 16,
+    naviVoiceMin: 0,
+    naviVoiceMax: 45,
+    naviVoiceMuted: false,
+    naviAppMuted: false,
+    naviEffect: 14,
+    naviEffectMin: 0,
+    naviEffectMax: 45,
+    naviEffectMuted: false,
+    voiceRecording: false,
+    voiceBusy: false,
+    rearSleep: false,
+    rearBusy: false,
+    wifiEnabled: false,
+    wifiBusy: false
+  };
+  var lock = { bright: 0, brightAuto: 0, nvoice: 0, neffect: 0 };
+  var lastVoice = 16, lastEffect = 14;
+
+  var elSplit = document.getElementById('tile-split');
+  var elBrightCard = document.getElementById('tile-brightness');
+  var elBrightAuto = document.getElementById('qc-bright-auto');
+  var elBrightBar = document.getElementById('qc-bright-bar');
+  var elBrightFill = document.getElementById('qc-bright-fill');
+  var elBrightVal = document.getElementById('qc-bright-val');
+
+  var elNVoiceCard = document.getElementById('tile-nvoice');
+  var elNVoiceMute = document.getElementById('qc-nvoice-mute');
+  var elNVoiceBar = document.getElementById('qc-nvoice-bar');
+  var elNVoiceFill = document.getElementById('qc-nvoice-fill');
+  var elNVoiceVal = document.getElementById('qc-nvoice-val');
+
+  var elNEffectCard = document.getElementById('tile-neffect');
+  var elNEffectMute = document.getElementById('qc-neffect-mute');
+  var elNEffectBar = document.getElementById('qc-neffect-bar');
+  var elNEffectFill = document.getElementById('qc-neffect-fill');
+  var elNEffectVal = document.getElementById('qc-neffect-val');
+
+  var elMemoCard = document.getElementById('tile-memo');
+  var elMemoRec = document.getElementById('qc-memo-rec-btn');
+  var elMemoOpen = document.getElementById('qc-memo-open');
+  var elMemoStatus = document.getElementById('qc-memo-status');
+  var elRear = document.getElementById('tile-rear');
+  var elWifi = document.getElementById('tile-wifi');
+
+  function setPressed(el, on) { if (el) el.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  function setClass(el, name, on) {
+    if (!el) return;
+    if (on) el.classList.add(name);
+    else el.classList.remove(name);
+  }
+
+  function render() {
+    setPressed(elSplit, !!state.splitOpen);
+    setPressed(elRear, !!state.rearSleep);
+    setClass(elRear, 'is-busy', !!state.rearBusy);
+    setPressed(elWifi, !!state.wifiEnabled);
+    setClass(elWifi, 'is-busy', !!state.wifiBusy);
+
+    setPressed(elBrightAuto, !!state.brightAuto);
+    var bPct = Math.max(0, Math.min(100, state.brightLevel));
+    elBrightFill.style.width = bPct + '%';
+    elBrightVal.textContent = String(bPct);
+
+    var vMuted = !!(state.naviVoiceMuted || state.naviAppMuted || state.naviVoice === 0);
+    setPressed(elNVoiceMute, vMuted);
+    setClass(elNVoiceBar, 'is-muted', vMuted);
+    var vMax = Math.max(1, state.naviVoiceMax || 45);
+    var vPct = vMuted ? 0 : Math.max(0, Math.min(100, Math.round((state.naviVoice / vMax) * 100)));
+    elNVoiceFill.style.width = vPct + '%';
+    elNVoiceVal.textContent = String(vMuted ? 0 : state.naviVoice);
+
+    var eMuted = !!(state.naviEffectMuted || state.naviEffect === 0);
+    setPressed(elNEffectMute, eMuted);
+    setClass(elNEffectBar, 'is-muted', eMuted);
+    var eMax = Math.max(1, state.naviEffectMax || 45);
+    var ePct = eMuted ? 0 : Math.max(0, Math.min(100, Math.round((state.naviEffect / eMax) * 100)));
+    elNEffectFill.style.width = ePct + '%';
+    elNEffectVal.textContent = String(eMuted ? 0 : state.naviEffect);
+
+    setPressed(elMemoRec, !!state.voiceRecording);
+    setClass(elMemoCard, 'is-recording', !!state.voiceRecording);
+    setClass(elMemoCard, 'is-busy', !!state.voiceBusy);
+    elMemoStatus.textContent = state.voiceBusy
+      ? t('음성 메모 준비 중입니다.')
+      : (state.voiceRecording ? t('음성 메모 녹음 중입니다.') : t('음성 메모 녹음 대기 중입니다.'));
+  }
+
+  function closeSheet() {
+    if (closing) return;
+    closing = true;
+    sheet.classList.remove('dragging');
+    sheet.style.webkitTransform = '';
+    sheet.style.transform = '';
+    sheet.classList.remove('open');
+    dim.classList.remove('on');
+    window.setTimeout(function () {
+      if (window.K8Quick && window.K8Quick.close) window.K8Quick.close();
+    }, 200);
+  }
+
+  function bindBar(cfg) {
+    var dragging = false, timer = 0, lastSent = null, curVal = null;
+    function calc(clientX) {
+      var r = cfg.bar.getBoundingClientRect();
+      if (!r.width) return 0;
+      var ratio = (clientX - r.left) / r.width;
+      if (ratio < 0) ratio = 0;
+      if (ratio > 1) ratio = 1;
+      return cfg.fromRatio(ratio);
+    }
+    function flush(commit) {
+      if (timer) { window.clearTimeout(timer); timer = 0; }
+      if (curVal === null) return;
+      if (!commit && curVal === lastSent) return;
+      lastSent = curVal;
+      cfg.sendNative(curVal, commit);
+    }
+    function move(clientX) {
+      var val = calc(clientX);
+      curVal = val;
+      lock[cfg.lockKey] = Date.now() + 900;
+      cfg.applyLocal(val);
+      render();
+      if (!timer) {
+        timer = window.setTimeout(function () { timer = 0; flush(false); }, cfg.delayMs);
+      }
+    }
+    function start(clientX) {
+      dragging = true;
+      lastSent = null;
+      curVal = null;
+      cfg.card.classList.add('is-dragging');
+      move(clientX);
+    }
+    function end() {
+      if (!dragging) return;
+      dragging = false;
+      cfg.card.classList.remove('is-dragging');
+      flush(true);
+    }
+    cfg.bar.addEventListener('touchstart', function (ev) {
+      if (!ev.touches || !ev.touches.length) return;
+      ev.stopPropagation();
+      start(ev.touches[0].clientX);
+    }, false);
+    cfg.bar.addEventListener('touchmove', function (ev) {
+      if (!dragging || !ev.touches || !ev.touches.length) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      move(ev.touches[0].clientX);
+    }, false);
+    cfg.bar.addEventListener('touchend', function () { end(); }, false);
+    cfg.bar.addEventListener('touchcancel', function () { end(); }, false);
+    cfg.bar.addEventListener('mousedown', function (ev) {
+      ev.stopPropagation();
+      start(ev.clientX);
+      var onMove = function (e) { move(e.clientX); };
+      var onUp = function () {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        end();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  bindBar({
+    bar: elBrightBar, card: elBrightCard, lockKey: 'bright', delayMs: 140,
+    fromRatio: function (r) {
+      var v = Math.round(r * 100);
+      return Math.max(state.brightMin || 10, Math.min(100, v));
+    },
+    applyLocal: function (v) { state.brightLevel = v; state.brightAuto = false; },
+    sendNative: function (v, commit) {
+      if (window.K8Quick && window.K8Quick.setBrightness) window.K8Quick.setBrightness(v, commit === true);
+    }
+  });
+  bindBar({
+    bar: elNVoiceBar, card: elNVoiceCard, lockKey: 'nvoice', delayMs: 120,
+    fromRatio: function (r) {
+      var mx = Math.max(1, state.naviVoiceMax || 45);
+      return Math.max(state.naviVoiceMin || 0, Math.min(mx, Math.round(r * mx)));
+    },
+    applyLocal: function (v) {
+      state.naviVoice = v;
+      state.naviVoiceMuted = (v === 0 || state.naviAppMuted);
+      if (v > 0) lastVoice = v;
+    },
+    sendNative: function (v, commit) {
+      if (window.K8Quick && window.K8Quick.setNaviVoice) window.K8Quick.setNaviVoice(v, commit === true);
+    }
+  });
+  bindBar({
+    bar: elNEffectBar, card: elNEffectCard, lockKey: 'neffect', delayMs: 120,
+    fromRatio: function (r) {
+      var mx = Math.max(1, state.naviEffectMax || 45);
+      return Math.max(state.naviEffectMin || 0, Math.min(mx, Math.round(r * mx)));
+    },
+    applyLocal: function (v) {
+      state.naviEffect = v;
+      state.naviEffectMuted = (v === 0);
+      if (v > 0) lastEffect = v;
+    },
+    sendNative: function (v, commit) {
+      if (window.K8Quick && window.K8Quick.setNaviEffect) window.K8Quick.setNaviEffect(v, commit === true);
+    }
+  });
+
+  document.getElementById('close-top').addEventListener('click', function () { beep(); closeSheet(); });
+  document.getElementById('qc-heading').addEventListener('click', function () { beep(); closeSheet(); });
+  document.getElementById('close-bottom').addEventListener('click', function () { beep(); closeSheet(); });
+
+  document.getElementById('tile-display-off').addEventListener('click', function () {
+    beep();
+    if (window.K8Quick && window.K8Quick.displayOff) window.K8Quick.displayOff();
+    closeSheet();
+  });
+  elSplit.addEventListener('click', function () {
+    beep();
+    state.splitOpen = !state.splitOpen;
+    render();
+    if (window.K8Quick && window.K8Quick.toggleSplit) window.K8Quick.toggleSplit();
+  });
+  elBrightAuto.addEventListener('click', function () {
+    beep();
+    var next = !state.brightAuto;
+    lock.brightAuto = Date.now() + 900;
+    state.brightAuto = next;
+    render();
+    if (window.K8Quick && window.K8Quick.setBrightnessAuto) window.K8Quick.setBrightnessAuto(next);
+  });
+  elNVoiceMute.addEventListener('click', function () {
+    beep();
+    lock.nvoice = 0;
+    var next = !(state.naviVoiceMuted || state.naviVoice === 0);
+    if (next) { if (state.naviVoice > 0) lastVoice = state.naviVoice; state.naviVoiceMuted = true; }
+    else { state.naviVoiceMuted = false; if (state.naviVoice === 0) state.naviVoice = lastVoice || 16; }
+    render();
+    if (window.K8Quick && window.K8Quick.toggleNaviVoiceMute) window.K8Quick.toggleNaviVoiceMute();
+  });
+  elNEffectMute.addEventListener('click', function () {
+    beep();
+    lock.neffect = 0;
+    var next = !(state.naviEffectMuted || state.naviEffect === 0);
+    if (next) { if (state.naviEffect > 0) lastEffect = state.naviEffect; state.naviEffectMuted = true; }
+    else { state.naviEffectMuted = false; if (state.naviEffect === 0) state.naviEffect = lastEffect || 14; }
+    render();
+    if (window.K8Quick && window.K8Quick.toggleNaviEffectMute) window.K8Quick.toggleNaviEffectMute();
+  });
+  elMemoRec.addEventListener('click', function () {
+    if (state.voiceBusy) return;
+    beep();
+    if (window.K8Quick && window.K8Quick.toggleVoiceMemo) window.K8Quick.toggleVoiceMemo();
+  });
+  elMemoOpen.addEventListener('click', function () { elMemoRec.click(); });
+  elRear.addEventListener('click', function () {
+    beep();
+    state.rearSleep = !state.rearSleep;
+    render();
+    if (window.K8Quick && window.K8Quick.toggleRearSleep) window.K8Quick.toggleRearSleep();
+  });
+
+  // Wi-Fi: 탭 = 켜기/끄기, 길게 누르기(650ms) = 순정 Wi-Fi 설정
+  var wifiTimer = 0, wifiLong = false;
+  function clearWifiHold() { if (wifiTimer) { window.clearTimeout(wifiTimer); wifiTimer = 0; } }
+  elWifi.addEventListener('touchstart', function () {
+    clearWifiHold(); wifiLong = false;
+    wifiTimer = window.setTimeout(function () {
+      wifiTimer = 0; wifiLong = true;
+      beep();
+      if (window.K8Quick && window.K8Quick.openWifiSettings) window.K8Quick.openWifiSettings();
+      closeSheet();
+    }, 650);
+  }, false);
+  elWifi.addEventListener('touchend', clearWifiHold, false);
+  elWifi.addEventListener('touchcancel', clearWifiHold, false);
+  elWifi.addEventListener('click', function () {
+    if (wifiLong) { wifiLong = false; return; }
+    if (state.wifiBusy) return;
+    beep();
+    state.wifiEnabled = !state.wifiEnabled;
+    render();
+    if (window.K8Quick && window.K8Quick.toggleWifi) window.K8Quick.toggleWifi();
+  });
+
+  // 위로 밀어 닫기 (슬라이더 위가 아닌 곳에서 위로 드래그)
+  var dragY0 = 0, dragX0 = 0, draggingSheet = false;
+  sheet.addEventListener('touchstart', function (ev) {
+    if (closing || !ev.touches || !ev.touches.length) return;
+    var el = ev.target;
+    while (el && el !== sheet) {
+      if (el.classList && el.classList.contains('qc-bar-wrap')) return;
+      el = el.parentNode;
+    }
+    dragX0 = ev.touches[0].clientX;
+    dragY0 = ev.touches[0].clientY;
+    draggingSheet = false;
+  }, false);
+  sheet.addEventListener('touchmove', function (ev) {
+    if (closing || !ev.touches || !ev.touches.length || !dragY0) return;
+    var dx = ev.touches[0].clientX - dragX0;
+    var dy = ev.touches[0].clientY - dragY0;
+    if (!draggingSheet) {
+      if (dy < -18 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+        draggingSheet = true;
+        sheet.classList.add('dragging');
+      } else return;
+    }
+    ev.preventDefault();
+    var ty = Math.min(0, dy / (scale || 1));
+    sheet.style.webkitTransform = 'translate3d(0,' + ty + 'px,0)';
+    sheet.style.transform = 'translate3d(0,' + ty + 'px,0)';
+  }, false);
+  sheet.addEventListener('touchend', function (ev) {
+    if (!draggingSheet) { dragY0 = 0; return; }
+    var dy = (ev.changedTouches && ev.changedTouches.length) ? (ev.changedTouches[0].clientY - dragY0) : 0;
+    draggingSheet = false;
+    dragY0 = 0;
+    sheet.classList.remove('dragging');
+    if (dy < -60) {
+      closeSheet();
+    } else {
+      sheet.style.webkitTransform = '';
+      sheet.style.transform = '';
+    }
+  }, false);
+  sheet.addEventListener('touchcancel', function () {
+    draggingSheet = false;
+    dragY0 = 0;
+    sheet.classList.remove('dragging');
+    sheet.style.webkitTransform = '';
+    sheet.style.transform = '';
+  }, false);
+
+  window.K8QuickSheet = {
+    state: function (jsonText) {
+      var s;
+      try { s = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText; } catch (e) { return; }
+      if (!s || typeof s !== 'object') return;
+      var now = Date.now();
+      if (typeof s.quickWrite === 'boolean') state.quickWrite = s.quickWrite;
+      if (typeof s.soundWrite === 'boolean') state.soundWrite = s.soundWrite;
+      if (typeof s.brightAvailable === 'boolean') state.brightAvailable = s.brightAvailable;
+      if (typeof s.brightMin === 'number') state.brightMin = s.brightMin;
+      if (now >= lock.brightAuto && typeof s.brightAuto === 'boolean') state.brightAuto = s.brightAuto;
+      if (now >= lock.bright && typeof s.brightLevel === 'number') state.brightLevel = s.brightLevel;
+      if (typeof s.audioAvailable === 'boolean') state.audioAvailable = s.audioAvailable;
+      if (typeof s.naviVoiceMin === 'number') state.naviVoiceMin = s.naviVoiceMin;
+      if (typeof s.naviVoiceMax === 'number') state.naviVoiceMax = s.naviVoiceMax;
+      if (typeof s.naviAppMuted === 'boolean') state.naviAppMuted = s.naviAppMuted;
+      if (now >= lock.nvoice) {
+        if (typeof s.naviVoice === 'number') {
+          state.naviVoice = s.naviVoice;
+          if (s.naviVoice > 0) lastVoice = s.naviVoice;
+        }
+        if (typeof s.naviVoiceMuted === 'boolean') state.naviVoiceMuted = s.naviVoiceMuted;
+      }
+      if (typeof s.naviEffectMin === 'number') state.naviEffectMin = s.naviEffectMin;
+      if (typeof s.naviEffectMax === 'number') state.naviEffectMax = s.naviEffectMax;
+      if (now >= lock.neffect) {
+        if (typeof s.naviEffect === 'number') {
+          state.naviEffect = s.naviEffect;
+          if (s.naviEffect > 0) lastEffect = s.naviEffect;
+        }
+        if (typeof s.naviEffectMuted === 'boolean') state.naviEffectMuted = s.naviEffectMuted;
+      }
+      if (typeof s.voiceRecording === 'boolean') state.voiceRecording = s.voiceRecording;
+      if (typeof s.voiceBusy === 'boolean') state.voiceBusy = s.voiceBusy;
+      if (typeof s.rearSleep === 'boolean') state.rearSleep = s.rearSleep;
+      if (typeof s.rearBusy === 'boolean') state.rearBusy = s.rearBusy;
+      if (typeof s.wifiEnabled === 'boolean') state.wifiEnabled = s.wifiEnabled;
+      if (typeof s.wifiBusy === 'boolean') state.wifiBusy = s.wifiBusy;
+      render();
+    },
+    split: function (on) {
+      state.splitOpen = on === true;
+      render();
+    },
+    day: function (on) {
+      if (on === true) document.documentElement.classList.add('day');
+      else document.documentElement.classList.remove('day');
+    }
+  };
+
+  render();
+  window.setTimeout(function () {
+    dim.classList.add('on');
+    sheet.classList.add('open');
+  }, 16);
+})();
+</script>
+</body>
+</html>

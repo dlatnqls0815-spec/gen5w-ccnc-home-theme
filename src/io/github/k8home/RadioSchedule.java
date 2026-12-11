@@ -131,6 +131,7 @@ final class RadioSchedule {
     }
 
     private String lastStation = "";
+    private String lastMemo = "", lastMemoJson = "";   // 작업 스레드에서만
     // 1.0.12: 1.0.10 실차에서 홈·재생 화면 모두 프로그램이 안 나왔다(2026-12-11 보고, 에뮬레이터에선 나옴) → 진단 로그에 마지막 판정을 남긴다.
     private volatile String diagStation = "(none)", diagSchedule = "", diagResult = "", diagImage = "";
     private volatile long diagAt;
@@ -170,6 +171,9 @@ final class RadioSchedule {
             return all.isEmpty() && !StockLyrics.isWifiConnected(app) ? "{\"why\":\"wifi\"}" : "{}";
         }
         diagResult = "now '" + cur.title + "'" + (cur.image.isEmpty() ? " (no image url)" : "");
+        // 1.0.12: 라디오 방송 정보가 올 때마다 불린다 — 같은 프로그램이면 그림(수십 KB)을 넣은 JSON 을 다시 만들지 않는다
+        String memo = station + "|" + cur.start + "|" + cur.title + "|" + cur.image + "|" + (next == null ? "" : next.start + next.title);
+        if (memo.equals(lastMemo) && !lastMemoJson.isEmpty()) return lastMemoJson;
         try {
             JSONObject o = new JSONObject();
             o.put("station", station);
@@ -179,7 +183,9 @@ final class RadioSchedule {
             if (next != null) { o.put("next", next.title); o.put("nextStart", next.start); }
             String img = image(cur.image);
             o.put("img", img);
-            return o.toString();
+            String json = o.toString();
+            if (!img.isEmpty() || cur.image.isEmpty()) { lastMemo = memo; lastMemoJson = json; }   // 그림 못 받았으면 다음에 다시
+            return json;
         } catch (Exception failure) {
             return "{}";
         }

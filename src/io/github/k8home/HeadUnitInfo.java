@@ -348,6 +348,63 @@ final class HeadUnitInfo {
         }
     }
 
+    /**
+     * 순정 사용자 프로필 사진(운전자 1·2)을 읽는다.
+     * - imgId == 12: 기아 커넥트/블루링크 앱 커스텀 사진(UserProfileManager.getTmsProfileImage)
+     * - imgId 1..11: 순정 사용자 프로필 앱(com.hkmc.system.app.userprofile) 기본 아바타 drawable(pro_ic_detailinfo_03_XX)
+     */
+    static byte[] profileImage(Context context, int user) {
+        if (context == null || (user != 1 && user != 2)) return null;
+        int imgId = -1;
+        Object manager = null;
+        Class<?> api = null;
+        try {
+            api = Class.forName("com.hkmc.userprofile.UserProfileManager");
+            manager = api.getConstructor(Context.class).newInstance(context.getApplicationContext());
+            Object id = api.getMethod("getUserImg", int.class).invoke(manager, user);
+            if (id instanceof Integer) imgId = (Integer) id;
+        } catch (Exception | LinkageError ignored) { }
+        if (imgId < 1 || imgId > 12) {
+            try {
+                String key = user == 1 ? "user_profile_diriver1_img" : "user_profile_diriver2_img";
+                imgId = Settings.System.getInt(context.getContentResolver(), key, -1);
+            } catch (Exception ignored) { }
+        }
+        if (imgId == 12 && api != null && manager != null) {
+            try {
+                Object raw = api.getMethod("getTmsProfileImage", int.class).invoke(manager, user);
+                if (raw instanceof byte[] && ((byte[]) raw).length > 0) {
+                    android.util.Log.i("K8Home", "stock profile photo user=" + user + " tms=" + ((byte[]) raw).length + "B");
+                    return (byte[]) raw;
+                }
+            } catch (Exception | LinkageError ignored) { }
+        }
+        android.util.Log.i("K8Home", "stock profile user=" + user + " imgId=" + imgId + " api=" + (manager != null));
+        int resNum = (imgId >= 1 && imgId <= 11) ? imgId : (user == 2 ? 2 : 1);
+        try {
+            String pkg = "com.hkmc.system.app.userprofile";
+            android.content.res.Resources res = context.getPackageManager().getResourcesForApplication(pkg);
+            String name = String.format(java.util.Locale.US, "pro_ic_detailinfo_03_%02d", resNum);
+            int resId = res.getIdentifier(name, "drawable", pkg);
+            if (resId == 0) return null;
+            java.io.InputStream in = res.openRawResource(resId);
+            try {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                byte[] bytes = out.toByteArray();
+                if (bytes.length > 0) {
+                    android.util.Log.i("K8Home", "stock profile photo user=" + user + " imgId=" + imgId + " res=" + name + " " + bytes.length + "B");
+                    return bytes;
+                }
+            } finally {
+                try { in.close(); } catch (Exception ignored) { }
+            }
+        } catch (Exception | LinkageError ignored) { }
+        return null;
+    }
+
     /** Raw amplifier values from the automotive library's MicomAudioStatus; the scale is not decoded yet. */
     private static void sound(Context context, JSONObject info) {
         try {

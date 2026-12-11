@@ -54,6 +54,8 @@ public class HomeActivity extends Activity {
     static final String EXTRA_OPEN_APPS = "io.github.k8home.extra.OPEN_APPS";
     static final String EXTRA_OPEN_MEDIA = "io.github.k8home.extra.OPEN_MEDIA";
     static final String EXTRA_OPEN_MEDIA_HUB = "io.github.k8home.extra.OPEN_MEDIA_HUB";
+    /** 1.0.15: 순정 지도 위 퀵 컨트롤 손잡이(NavBarService). 홈을 퀵 컨트롤이 열린 채 띄우고, 닫으면 지도로 돌아간다. */
+    static final String EXTRA_OPEN_QUICK = "io.github.k8home.extra.OPEN_QUICK";
     static final String EXTRA_OPEN_USB_ALBUM_KEY = "io.github.k8home.extra.OPEN_USB_ALBUM_KEY";
     static final String EXTRA_OPEN_USB_ALBUM_NAME = "io.github.k8home.extra.OPEN_USB_ALBUM_NAME";
     /** Saved photos are loaded from this asset-looking address, answered by shouldInterceptRequest. */
@@ -160,7 +162,7 @@ public class HomeActivity extends Activity {
     private VoiceMemos memos;
     private int unmutedVolume = -1;
     private boolean pendingHome;
-    private boolean pendingApps, pendingMedia, pendingMediaHub;
+    private boolean pendingApps, pendingMedia, pendingMediaHub, pendingQuick;
     private String pendingMediaSource = "";
     private String pendingUsbAlbumKey = "", pendingUsbAlbumName = "";
     private final UsbMusicClient.StateListener usbClientListener = new UsbMusicClient.StateListener() {
@@ -562,6 +564,7 @@ public class HomeActivity extends Activity {
         });
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         pendingApps = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_APPS, false);
+        pendingQuick = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaHub = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA_HUB, false);
         pendingMediaSource = getIntent() != null ? getIntent().getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
@@ -570,7 +573,7 @@ public class HomeActivity extends Activity {
         if (pendingUsbAlbumKey == null) pendingUsbAlbumKey = "";
         pendingUsbAlbumName = getIntent() != null ? getIntent().getStringExtra(EXTRA_OPEN_USB_ALBUM_NAME) : null;
         if (pendingUsbAlbumName == null) pendingUsbAlbumName = "";
-        pendingHome = pendingApps || pendingMedia || pendingMediaHub
+        pendingHome = pendingApps || pendingQuick || pendingMedia || pendingMediaHub
             || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty();
         shortcuts = getSharedPreferences("shortcuts", MODE_PRIVATE);
         brightness = shortcuts.getInt("theme-brightness", -1);
@@ -667,6 +670,12 @@ public class HomeActivity extends Activity {
                 if (STOCK_FRAME.equals(target)) {
                     byte[] frame = stockFrameBytes;
                     return frame == null ? null : new android.webkit.WebResourceResponse("image/jpeg", null, new java.io.ByteArrayInputStream(frame));
+                }
+                if ("stockprofile0".equals(target) || "stockprofile1".equals(target)) {
+                    byte[] prof = stockProfileBytes["stockprofile1".equals(target) ? 1 : 0];
+                    if (prof == null || prof.length == 0) return null;
+                    String mime = (prof.length > 2 && (prof[0] & 0xff) == 0x89 && prof[1] == 0x50) ? "image/png" : "image/jpeg";
+                    return new android.webkit.WebResourceResponse(mime, null, new java.io.ByteArrayInputStream(prof));
                 }
                 String data = shortcuts.getString("photo-" + target, "");
                 int comma = data.indexOf(',');
@@ -814,7 +823,9 @@ public class HomeActivity extends Activity {
         if (!pageReady || !pendingHome) return;
         pendingHome = false;
         String script;
-        if (pendingApps) {
+        if (pendingQuick) {
+            script = "window.K8Home.openQuickFromMap ? window.K8Home.openQuickFromMap() : window.K8Home.openHome()";
+        } else if (pendingApps) {
             script = "window.K8Home.openHome(); window.K8Home.showPage('apps1')";
         } else if (!pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty()) {
             script = "window.K8Home.setMediaSource('usb'); window.K8Home.openUsbAlbum && window.K8Home.openUsbAlbum("
@@ -828,6 +839,7 @@ public class HomeActivity extends Activity {
             script = "window.K8Home.openHome()";
         }
         pendingApps = false;
+        pendingQuick = false;
         pendingMedia = false;
         pendingMediaHub = false;
         pendingMediaSource = "";
@@ -842,6 +854,7 @@ public class HomeActivity extends Activity {
         setIntent(intent);
         pendingHome = true;
         pendingApps = intent != null && intent.getBooleanExtra(EXTRA_OPEN_APPS, false);
+        pendingQuick = intent != null && intent.getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaHub = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA_HUB, false);
         pendingMediaSource = intent != null ? intent.getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
@@ -851,8 +864,8 @@ public class HomeActivity extends Activity {
         pendingUsbAlbumName = intent != null ? intent.getStringExtra(EXTRA_OPEN_USB_ALBUM_NAME) : null;
         if (pendingUsbAlbumName == null) pendingUsbAlbumName = "";
         // 미디어·앱스로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
-        if ((pendingMedia || pendingMediaHub || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps)
-                && mapSlot.getVisibility() == View.VISIBLE) {
+        if ((pendingMedia || pendingMediaHub || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps
+                || pendingQuick) && mapSlot.getVisibility() == View.VISIBLE) {
             mapLiveVisible = false;
             cancelMapFade();
             mapSlot.setAlpha(0f);
@@ -863,6 +876,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         activityResumed = false;
+        if (pageReady && web != null) web.evaluateJavascript("window.K8Home && window.K8Home.clearQuickFromMap && window.K8Home.clearQuickFromMap()", null);
         NavBarService.completeHomeHandoff(0L);
         cancelInFlightStreamJump();
         UsbMusicClient.get(this).setClientActive("home", false, "usb".equals(media.source));
@@ -916,6 +930,7 @@ public class HomeActivity extends Activity {
             }
         }
         if (!reopenedMapFromSearch) {
+            refreshStockProfilePhotos();
             NavBarService.suppressRestartUntil = SystemClock.elapsedRealtime() + 1000;
             if (!resumeAnimArmed || !NavBarService.prepareHomeHandoff()) {
                 stopService(new Intent(this, NavBarService.class));
@@ -1223,8 +1238,9 @@ public class HomeActivity extends Activity {
                 openSettingsPanel(Settings.ACTION_SOUND_SETTINGS, "내비게이션 안내 음성");
             }
         } else if ("voiceMemo".equals(feature)) {
-            if (!open(StockApps.VOICE_MEMO) && !openActivity(StockApps.VOICE_MEMO)) {
-                if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.showPage && window.K8Home.showPage('memo')", null);
+            // 1.0.9: 테마 음성 메모 화면 삭제 → 순정 앱만(못 열면 안내).
+            if (!open(StockApps.VOICE_MEMO) && !openActivity(StockApps.VOICE_MEMO) && !openPackage("com.daudio.app.voicememo")) {
+                toast("순정 음성 메모를 열 수 없습니다.");
             }
         } else if ("rearSleep".equals(feature)) {
             if (!open(StockApps.REAR_CARE) && !openActivity(StockApps.REAR_CARE)) {
@@ -1430,11 +1446,53 @@ public class HomeActivity extends Activity {
      * evaluateJavascript at start kept Chrome 30 busy so swipes stalled (car log 2026-11-25). The link changes
      * with the photo so the page reloads it.
      */
+    private final byte[][] stockProfileBytes = new byte[2][];
+    private final String[] stockProfileLinks = new String[] { "", "" };
+    private boolean stockProfilePending;
+
     private void syncPhoto(String target) {
         if (!pageReady) return;
         String data = shortcuts.getString("photo-" + target, "");
-        String link = data.isEmpty() ? "" : PHOTO_URL + target + "-" + Integer.toHexString(data.hashCode()) + ".jpg";
+        String link;
+        if (!data.isEmpty()) {
+            link = PHOTO_URL + target + "-" + Integer.toHexString(data.hashCode()) + ".jpg";
+        } else if ("profile0".equals(target)) {
+            link = stockProfileLinks[0];
+        } else if ("profile1".equals(target)) {
+            link = stockProfileLinks[1];
+        } else {
+            link = "";
+        }
         web.evaluateJavascript("window.K8Home.photoChanged(" + javascriptString(target) + "," + javascriptString(link) + ")", null);
+    }
+
+    /** 순정 사용자 프로필 사진(TMS 커스텀 또는 기본 아바타 1..11)을 백그라운드에서 읽어 홈·설정 아바타에 연동한다. */
+    private void refreshStockProfilePhotos() {
+        if (stockProfilePending) return;
+        stockProfilePending = true;
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final byte[] p0 = HeadUnitInfo.profileImage(app, 1);
+                final byte[] p1 = HeadUnitInfo.profileImage(app, 2);
+                final String l0 = (p0 == null || p0.length == 0) ? "" : PHOTO_URL + "stockprofile0-" + Integer.toHexString(java.util.Arrays.hashCode(p0)) + ".jpg";
+                final String l1 = (p1 == null || p1.length == 0) ? "" : PHOTO_URL + "stockprofile1-" + Integer.toHexString(java.util.Arrays.hashCode(p1)) + ".jpg";
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        stockProfilePending = false;
+                        if (isDestroyed()) return;
+                        boolean c0 = !l0.equals(stockProfileLinks[0]);
+                        boolean c1 = !l1.equals(stockProfileLinks[1]);
+                        stockProfileBytes[0] = p0;
+                        stockProfileBytes[1] = p1;
+                        stockProfileLinks[0] = l0;
+                        stockProfileLinks[1] = l1;
+                        if (c0) syncPhoto("profile0");
+                        if (c1) syncPhoto("profile1");
+                    }
+                });
+            }
+        }, "theme-stock-profile").start();
     }
 
     /**
@@ -1594,6 +1652,7 @@ public class HomeActivity extends Activity {
         syncPhoto("split");
         syncPhoto("profile0");
         syncPhoto("profile1");
+        refreshStockProfilePhotos();
         if (!stockFrameLink.isEmpty()) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
     }
 
@@ -1808,7 +1867,7 @@ public class HomeActivity extends Activity {
         // 미디어·앱 목록으로 바로 가는 중이면 페이드는 하지 않는다. 다만 기다림은 풀어야 한다: 남겨 두면 대기 타이머까지 지운 뒤라
         // 꺼져 있던 테마가 미디어 바로가기로 켜진 경우 홈으로 돌아와도 지도가 계속 투명했다(검수 2026-12-01).
         if (pendingMedia || pendingMediaHub || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps
-                || isFinishing() || isDestroyed() || mapSlot.getVisibility() != View.VISIBLE || !mapLiveVisible) {
+                || pendingQuick || isFinishing() || isDestroyed() || mapSlot.getVisibility() != View.VISIBLE || !mapLiveVisible) {
             syncMapFrame();   // 페이드 없이 풀림: 나중에 보일 때 applyMapLiveVisibility 가 바로 alpha 1
             return;
         }
@@ -2344,6 +2403,8 @@ public class HomeActivity extends Activity {
         @JavascriptInterface public void setHomeMapLightMode(final boolean wantLight, final boolean hintNaviNight) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
+                    // 1.0.13: wantLight = 테마 주간 톤(index.html syncHomeMapLight) → 공조 팝업도 같은 톤으로
+                    ClimateSheetService.setThemeDay(wantLight);
                     if (isFinishing() || isDestroyed()) return;
                     if (stockMapPreview != null) {
                         stockMapPreview.setWantLight(wantLight, hintNaviNight);
@@ -2738,8 +2799,8 @@ public class HomeActivity extends Activity {
             ThemePrefs.setSoundWrite(this, on);
             syncFlags();
             if (quickControl != null) syncQuickControl(quickControl.snapshot());
-            toast(on ? "고음/중음/저음·전후/좌우를 테마에서 직접 바꿉니다(시험). 되돌리려면 순정 사운드 설정을 쓰세요."
-                    : "사운드 값은 보기만 합니다. 바꾸려면 순정 사운드 설정을 여세요.");
+            toast(on ? "퀵 컨트롤에서 내비 안내 음량·효과음 음량을 바로 바꿉니다."
+                    : "퀵 컨트롤의 안내 음량은 순정 사운드 설정에서 바꿉니다.");
         } else if ("quick-write-toggle".equals(action)) {
             boolean on = !ThemePrefs.quickWrite(this);
             ThemePrefs.setQuickWrite(this, on);
@@ -2787,6 +2848,11 @@ public class HomeActivity extends Activity {
             if (!openActivity(StockApps.CLIMATE) && !openPackage("com.hkmc.telematics.service.apps.climate")) {
                 toast("순정 공조 화면을 열 수 없습니다.");
             }
+        } else if ("stock-weather".equals(action)) {
+            // 1.0.9: 순정 날씨(Kia Connect, com.hkmc.telematics.Weather) 화면. 분할 화면 날씨 위젯이 여는 것과 같은 활동.
+            if (!open(StockApps.WEATHER) && !openActivity(StockApps.WEATHER) && !openPackage("com.hkmc.telematics.Weather")) {
+                toast("순정 날씨 화면을 열 수 없습니다.");
+            }
         } else if ("stock-hev".equals(action)) {
             if (!open(StockApps.HEV) && !openActivity(StockApps.HEV) && !openPackage("com.hkmc.daudio.app.hev2")) {
                 toast("순정 하이브리드 앱을 열 수 없습니다.");
@@ -2823,6 +2889,10 @@ public class HomeActivity extends Activity {
             if (!openActivity(StockApps.DISPLAY_BLUELIGHT_TIME) && !openActivity(StockApps.DISPLAY)) {
                 openSettingsPanel(Settings.ACTION_DISPLAY_SETTINGS, "블루라이트");
             }
+        } else if ("qc-back-to-map".equals(action)) {
+            // 1.0.15: 지도에서 연 퀵 컨트롤을 닫음(위로 밀기·닫기 단추·뒤로) → 순정 지도로 돌아간다.
+            Log.i("K8Home", "quick control from map closed: reopen map");
+            openNavigation(true);
         } else if ("qc-display-off".equals(action)) {
             if (quickControl != null) quickControl.turnDisplayOff();
         } else if ("qc-navi-voice-mute".equals(action)) {

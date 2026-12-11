@@ -514,12 +514,22 @@ final class StockMedia {
         String label = nextFrequency.isEmpty() ? (Boolean.TRUE.equals(off) ? "라디오 꺼짐" : station) : nextFrequency;
         // 1.0.10: 예전 식(off == null ? (Boolean) : !off)은 자동 언박싱으로 radio_sound_off 가 없는 방송에서 NPE(에뮬레이터 확인)
         Boolean playing = off != null ? Boolean.valueOf(!off) : sameSource ? this.playing : null;
-        return new StockMedia(nextSource, label, label.equals(station) ? "" : station, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
+        String nextArtist = label.equals(station) ? "" : station;
+        // 1.0.13: "라디오 아직 버벅거려"(2026-12-11 실차 adb) — 순정 라디오는 같은 위젯 방송(420바이트)을 초당 약 10번 보낸다.
+        // 예전엔 값이 같아도 새 객체라 홈·하단바·분할 칸이 매번 표지·편성표 요청·화면 갱신을 다시 했다(테마 mediaChanged 10초 88번).
+        if (sameSource && label.equals(title) && nextArtist.equals(artist) && presetLabel.equals(settings)
+                && (playing == null ? this.playing == null : playing.equals(this.playing))
+                && position == -1 && duration == -1 && !placeholderTitle) {
+            return this;
+        }
+        return new StockMedia(nextSource, label, nextArtist, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
     }
 
     private StockMedia dmb(Bundle data) {
         String owner = modeOwner;
-        if (!owner.isEmpty() && !"dmb".equals(owner)) return this;
+        // 1.0.9: 순정 모드가 DMB 일 때만 받는다. 테마가 위젯 정보를 다시 달라고(request.widgetupdate) 하면 꺼져 있는
+        // DMB 도 답을 보내, 지금 음원을 모를 때(음악 정보 없음·모드 미확인) 화면이 "DMB" 로 고정됐다(실차 2026-12-09).
+        if (!"dmb".equals(owner)) return this;
         boolean sameSource = "dmb".equals(source);
         String chName = data.containsKey("mb_channel_name") ? text(data.get("mb_channel_name")) : "";
         Object preset = data.get("mb_channel_preset_number");

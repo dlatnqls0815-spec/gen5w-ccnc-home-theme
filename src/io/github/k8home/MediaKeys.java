@@ -144,6 +144,11 @@ final class MediaKeys {
         return askHelper(split ? "guide split" : "guide");
     }
 
+    /** 1.0.13: 순정 지도 '메뉴' 단추(빠른 메뉴)를 도우미가 누른다: "ok" / "not-map" / "not-navi" / "bad"(예전 도우미) / "". 메인 스레드 밖에서. */
+    static String tapNaviMenu(boolean split) {
+        return askHelper(split ? "navmenu split" : "navmenu");
+    }
+
     /** 순정 내비 하위 화면에서 뒤로가기 키를 NEMESIS 도우미로 전달한다(메인 스레드 외에서 호출). */
     static String sendBack() {
         return askHelper("back");
