@@ -1,5 +1,10 @@
 # K8 Gen5W 홈
 
+## 배포: v1.0.17 GitHub main·Release(Latest)·NEMESIS 스토어 파일 (2026-12-11 21:45)
+- `9a2ec17` → main 병합 `2562c74` + README 한·영·서(1.0.17 표시·긴급 수정 줄) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip`(1.0.16 대체) → `1e94981` 푸시(임시 worktree `k8main-117`, 지움).
+- Release `v1.0.17` Latest. `v1.0.16` 은 Pre-release 로 내리고 "사용 중지" 경고를 맨 위에 붙임.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-1.0.17.zip`(sha256 `d318d845…058ea686`). 1.0.16 스토어 파일은 쓰지 말 것.
+
 ## 1.0.17: 1.0.16 긴급 수정 — 지도 퀵 컨트롤 파일 누락 · 홈 운전자 이름 안 보임 (2026-12-11 21:4x 실차 확인, 배포)
 - **지도 퀵 컨트롤 오류 화면**: 1.0.16 APK 에 `assets/quick_sheet.html` 이 빠져(build.py 가 자산을 하나씩 넣음) 지도에서 쓸어내리면 "웹페이지를 표시할 수 없습니다" 전체 화면 창이 지도를 덮고 안 닫혔다(실차 21:38, `am force-stop` 으로 치움). `build.py` 에 추가 + `QuickSheetService` 가 페이지 오류면 스스로 닫음.
 - **홈 운전자 이름 안 보임**: 사진 칸이 생긴 뒤 Chrome 30 이 단추 안 `#driver-name` 너비를 0 으로 눌렀고 `fitDriverName` 은 너비 0 이면 그냥 돌아감 → CSS `flex-shrink:0` + 너비 0 이어도 scrollWidth 로 단추 너비 맞춤. 실차 "환" 표시 확인.
