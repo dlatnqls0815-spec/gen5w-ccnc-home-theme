@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 1.0.18: 분할 화면 3번째 페이지 하이브리드 에너지 흐름 (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
+- 디자인: GPT 시안 A/B/C 중 사용자가 C(원형 링 배터리 게이지) 선택 → 나노바나나(agy `image-generator`)로 다듬은 그림(`private/design-hybrid/hybrid-c*.jpg`)대로 `assets/split_panel.html` `#page-hybrid` 로 구현.
+  링 위=바퀴·왼=엔진·오른=모터·아래=배터리, 엔진 주황 `#ffa24a`·전기 파랑 `#5cb8ff`·충전(회생·발전) 청록 `#3fe0c5`. 흐름 표는 index.html `HYBRID_FLOW` 와 같음.
+- 겹침 정리(사용자 지적): 꺾쇠 화살표 없앰(점이 방향 표시), 점은 노드 동그라미 안으로 안 들어가게 각 구간 양끝 20° 빼고 돎, 노드 바깥 빛 테두리(이중 동그라미) 없애고 한 겹+옅은 색 채움.
+- 흐르는 빛 점: SVG dashoffset 애니메이션(매 프레임 다시 그림) 대신 HTML 점을 링 중심 기준 `-webkit-transform: rotate` 로 돌림(GPU 합성). 3번째 페이지가 보일 때만(`.hy-live`) 돈다. SVG 는 모드·배터리 칸이 바뀔 때만 다시 만든다.
+- **Chrome 30 함정**: `<svg>` 요소의 innerHTML 은 그려지지 않음 → 감싼 div 에 `<svg>` 통째로 넣음(에뮬레이터 Browser 로 확인). `@keyframes` 무접두는 c30_check 가 막아서 `@-webkit-keyframes` 만 씀.
+- 값(실차 로그 2026-11-30~12-01 기준): `soc`(DISPLAY_SOC) 72~133, 255=없음 → 0.5% 단위로 보고 8칸 환산(**미확인**). `avgFuel` 늘 0 → `instFuel`(1023=없음, 103~159 → ÷10 km/L) 를 '순간 연비'로. `motorUse` 0~30 → 'kW' 로 표시(**단위 미확인**). `totalRange` km. `gasRange` 65535=없음.
+- Java: `NavBarService` 가 분할 칸 준비(`sendSplitInitial`) 때 `StockHybrid` 를 켜고 `K8Split.hybrid(json)` 로 보냄, 칸 닫힘·서비스 끝에 stop. `mode` 가 없거나 failure 면 페이지 3 을 숨기고 점 2개(비하이브리드 차).
+- 버전 1.0.18(246), 도우미 변경 없음 → APK 만 설치. `deliverables/검수전/k8home-1.0.18.apk`. c30_check 0, bar_guard 32 같음.
+- 실차에서 볼 것: 분할 화면 위로 두 번 밀어 3페이지, 배터리 칸이 계기판과 맞는지(0.5% 가정), 모터 사용량 숫자 의미, 주행 중 렉.
+
 ## 배포: v1.0.17 GitHub main·Release(Latest)·NEMESIS 스토어 파일 (2026-12-11 21:45)
 - `9a2ec17` → main 병합 `2562c74` + README 한·영·서(1.0.17 표시·긴급 수정 줄) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip`(1.0.16 대체) → `1e94981` 푸시(임시 worktree `k8main-117`, 지움).
 - Release `v1.0.17` Latest. `v1.0.16` 은 Pre-release 로 내리고 "사용 중지" 경고를 맨 위에 붙임.

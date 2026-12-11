@@ -163,6 +163,8 @@ public final class NavBarService extends Service {
     private String sheetAlbumTrackKey = "";
     private String albumPeekKey = "";
     private boolean splitLyricsOpen, sheetLyricsOpen;
+    /** 1.0.18: 분할 화면 3번째 페이지(하이브리드 에너지 흐름)용. 칸이 붙어 있는 동안만 순정 HEV 값을 듣는다. */
+    private StockHybrid splitHybrid;
     private String lyricsJson = "";
     private boolean sheetReady;
     private StockPhone phone;
@@ -1990,6 +1992,7 @@ public final class NavBarService extends Service {
         splitPanel = null;
         splitReady = false;
         splitLyricsOpen = false;
+        if (splitHybrid != null) splitHybrid.stop();
         if (!sheetLyricsOpen) albumKey = "";
         try {
             windows.removeViewImmediate(view);
@@ -2107,7 +2110,23 @@ public final class NavBarService extends Service {
         evalSplit("coverSearching(" + coverSearching + ")");
         evalSplit("cover(" + quote(coverImage) + ")");
         pushSplitLyrics();
+        startSplitHybrid();
         evalSplit("reveal()");
+    }
+
+    private void startSplitHybrid() {
+        if (splitHybrid == null) {
+            splitHybrid = new StockHybrid(this, new Runnable() {
+                @Override public void run() { pushSplitHybrid(); }
+            });
+        }
+        splitHybrid.start();
+        pushSplitHybrid();
+    }
+
+    private void pushSplitHybrid() {
+        if (!splitReady || splitHybrid == null) return;
+        evalSplit("hybrid(" + quote(splitHybrid.snapshot().toString()) + ")");
     }
 
     static final long SPLIT_OPEN_GRACE_MS = 1500;
@@ -3305,6 +3324,7 @@ public final class NavBarService extends Service {
         cancelHomeHandoff();
         sessionEnded = true;
         sessionActive = false;
+        if (splitHybrid != null) splitHybrid.stop();
         boolean wasReady = pageReady;
         pageReady = false;
         stopNaviStateMonitor();

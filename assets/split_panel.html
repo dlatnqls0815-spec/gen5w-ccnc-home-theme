@@ -283,6 +283,69 @@ body.is-night .lyr-fade-bot {
 
 .lbar { top: auto; bottom: 62px; left: 40px; right: 40px; }
 .ltimes { top: auto; bottom: 30px; left: 40px; right: 40px; }
+
+/* 1.0.18: 페이지 3 하이브리드 에너지 흐름 (나노바나나 C안, 2026-12-12). 하이브리드 값이 있을 때만 페이지가 생긴다. */
+#page-hybrid { top: 200%; }
+.hy-cap { position: absolute; left: 30px; top: 22px; font-size: 22px; line-height: 28px; color: #d6d4d0; }
+.hy-ready { position: absolute; right: 40px; top: 22px; font-size: 20px; line-height: 28px; color: #d6d4d0; }
+.hy-ready i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #2fd07a;
+  margin-right: 8px; vertical-align: middle; margin-top: -3px; }
+.hy-ready.off i { background: #8a8782; }
+.hy-mode { position: absolute; left: 30px; right: 40px; top: 54px; font-size: 40px; line-height: 50px; font-weight: 700;
+  color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hy-svg, .hy-svg svg { position: absolute; left: 0; top: 0; width: 616px; height: 608px; }
+.hy-lbl { position: absolute; font-size: 24px; line-height: 30px; font-weight: 700; color: #b5b2ad; white-space: nowrap; }
+.hy-lbl.c { width: 160px; margin-left: -80px; text-align: center; }
+.hy-lbl.r { text-align: right; }
+.hy-soc { position: absolute; left: 208px; width: 200px; top: 238px; text-align: center; white-space: nowrap; }
+.hy-soc b { font-size: 66px; line-height: 70px; font-weight: 700; color: #fff; }
+.hy-soc span { font-size: 28px; font-weight: 700; color: #d6d4d0; margin-left: 4px; }
+.hy-soc-l { position: absolute; left: 208px; width: 200px; top: 310px; text-align: center; font-size: 20px; line-height: 26px; color: #cfccc7; }
+.hy-line { position: absolute; left: 30px; right: 40px; top: 484px; height: 1px; background: rgba(255,255,255,.14); }
+.hy-stats { position: absolute; left: 30px; right: 40px; top: 494px; height: 100px;
+  display: -webkit-box; display: -webkit-flex; display: flex; }
+.hy-stat { -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0; width: 0; text-align: center;
+  border-left: 1px solid rgba(255,255,255,.14); }
+.hy-stat:first-child { border-left: 0; }
+.hy-stat p { margin: 4px 0 0; font-size: 21px; line-height: 28px; color: #cfccc7; white-space: nowrap; }
+.hy-stat div { margin-top: 6px; white-space: nowrap; }
+.hy-stat b { font-size: 42px; line-height: 50px; font-weight: 700; color: #fff; }
+.hy-stat span { font-size: 20px; color: #cfccc7; margin-left: 4px; }
+.hy-track { fill: none; stroke: #6b6966; stroke-width: 7; }
+.hy-node { fill: #525150; stroke: #8a8782; stroke-width: 3; }
+.hy-ico { fill: none; stroke: #8a8782; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.hy-cell { fill: rgba(255,255,255,.16); }
+.hy-shell { fill: none; stroke: rgba(255,255,255,.45); stroke-width: 2; }
+/* 흐르는 빛 점: SVG 를 매 프레임 다시 그리지 않도록 HTML 점을 링 중심 기준으로 회전만 시킨다(GPU 합성, 다시 그리기 없음).
+   보이는 페이지일 때만 돈다(.hy-live). 중심 308,294 / 반지름 120 은 JS HY_CX·HY_CY·HY_R 와 같아야 한다. */
+.hy-parts { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.hy-p { position: absolute; left: 308px; top: 294px; width: 0; height: 0; opacity: 0;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  -webkit-animation-duration: 1.5s; animation-duration: 1.5s;
+  -webkit-animation-timing-function: linear; animation-timing-function: linear;
+  -webkit-animation-iteration-count: infinite; animation-iteration-count: infinite; }
+.hy-p i { position: absolute; left: 115px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+#page-hybrid:not(.hy-live) .hy-p { display: none; }
+@-webkit-keyframes hy-p-180-270 { 0% { -webkit-transform: rotate(200deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(250deg); opacity: 0; } }
+@-webkit-keyframes hy-p-270-180 { 0% { -webkit-transform: rotate(250deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(200deg); opacity: 0; } }
+@-webkit-keyframes hy-p-270-360 { 0% { -webkit-transform: rotate(290deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(340deg); opacity: 0; } }
+@-webkit-keyframes hy-p-360-270 { 0% { -webkit-transform: rotate(340deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(290deg); opacity: 0; } }
+@-webkit-keyframes hy-p-0-90 { 0% { -webkit-transform: rotate(20deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(70deg); opacity: 0; } }
+@-webkit-keyframes hy-p-90-0 { 0% { -webkit-transform: rotate(70deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(20deg); opacity: 0; } }
+@-webkit-keyframes hy-p-90-180 { 0% { -webkit-transform: rotate(110deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(160deg); opacity: 0; } }
+@-webkit-keyframes hy-p-180-90 { 0% { -webkit-transform: rotate(160deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(110deg); opacity: 0; } }
+body.is-night .hy-track { stroke: #403e3c; }
+body.is-night .hy-node { fill: #2f2e2d; stroke: #5f5c58; }
+body.is-night .hy-ico { stroke: #6f6c67; }
+body.is-night .hy-lbl { color: #8f8b86; }
+body.is-night .hy-cap, body.is-night .hy-ready { color: #a9a7a4; }
+body.is-night .hy-ready.off i { background: #5f5c58; }
+body.is-night .hy-cell { fill: rgba(255,255,255,.09); }
+body.is-night .hy-shell { stroke: rgba(255,255,255,.3); }
+body.is-night .hy-stat p, body.is-night .hy-soc-l { color: #a9a7a4; }
+body.is-night .hy-stat span, body.is-night .hy-soc span { color: #a9a7a4; }
+body.is-night .hy-line, body.is-night .hy-stat { border-color: rgba(255,255,255,.1); }
+body.is-night .hy-line { background: rgba(255,255,255,.1); }
 </style>
 <script src="i18n.js"></script>
 </head>
@@ -328,6 +391,26 @@ body.is-night .lyr-fade-bot {
         </div>
         <div class="bar lbar"><span id="prog-lyrics"></span></div>
         <div class="times ltimes"><span class="t-cur" id="cur-lyrics"></span><span class="t-dur" id="dur-lyrics"></span></div>
+      </section>
+
+      <section class="page" id="page-hybrid" aria-label="하이브리드" hidden>
+        <div class="hy-svg" id="hy-svg" aria-hidden="true"></div>
+        <div class="hy-parts" id="hy-parts" aria-hidden="true"></div>
+        <div class="hy-cap">하이브리드</div>
+        <div class="hy-ready" id="hy-ready" hidden><i></i><span id="hy-ready-t">주행 가능</span></div>
+        <div class="hy-mode" id="hy-mode">하이브리드 정보 대기</div>
+        <div class="hy-lbl c" id="hy-l-wheel" style="left:308px;top:112px">바퀴</div>
+        <div class="hy-lbl r" id="hy-l-engine" style="left:40px;width:104px;top:279px">엔진</div>
+        <div class="hy-lbl" id="hy-l-motor" style="left:466px;top:279px">모터</div>
+        <div class="hy-lbl c" id="hy-l-batt" style="left:308px;top:444px">배터리</div>
+        <div class="hy-soc" id="hy-soc"><b id="hy-soc-n">-</b><span>/ 8</span></div>
+        <div class="hy-soc-l">배터리 잔량</div>
+        <div class="hy-line"></div>
+        <div class="hy-stats">
+          <div class="hy-stat"><p id="hy-fuel-l">순간 연비</p><div><b id="hy-fuel">-</b><span>km/L</span></div></div>
+          <div class="hy-stat"><p>모터 사용량</p><div><b id="hy-motor">-</b><span>kW</span></div></div>
+          <div class="hy-stat"><p>주행 가능 거리</p><div><b id="hy-range">-</b><span>km</span></div></div>
+        </div>
       </section>
     </div>
 
@@ -761,6 +844,141 @@ body.is-night .lyr-fade-bot {
     }
   }
 
+
+  // ── 1.0.18: 하이브리드 에너지 흐름 페이지 (페이지 3) ──
+  // 흐름 표·모드 이름은 index.html 의 HYBRID_FLOW / HYBRID_MODE_NAMES 와 같다(HEVManager HEV_SYSTEM_MODE 0..11).
+  var HY_FLOW = [[1,1,1,1,0,0,0],[0,0,0,0,0,0,0],[0,3,0,3,0,2,0],[2,3,0,3,2,2,0],[2,0,0,0,2,0,0],[0,0,2,2,2,1,1],
+    [0,2,0,2,0,1,1],[3,0,0,0,1,0,0],[2,0,2,2,2,1,1],[0,3,2,2,2,2,1],[0,2,2,2,2,1,1],[3,2,0,2,1,1,1]];
+  var HY_NAMES = ['준비','정지','전기 모터 주행','엔진·모터 주행','엔진 주행','엔진으로 충전','회생 제동 충전','엔진 감속',
+    '엔진 주행·충전','모터 주행·엔진 충전','회생 제동·엔진 충전','감속 회생 충전'];
+  var HY_ORANGE = '#ffa24a', HY_BLUE = '#5cb8ff', HY_TEAL = '#3fe0c5';
+  var HY_CX = 308, HY_CY = 294, HY_R = 120;
+  var hyPage = document.getElementById('page-hybrid');
+  var hySvg = document.getElementById('hy-svg');
+  var hyParts = document.getElementById('hy-parts');
+  var hyAvailable = false, hyKey = '', hySvgKey = '';
+  // 흐르는 점 3개(0.5초 간격). a→b(dir 1) 또는 b→a(dir -1) 로 링을 따라 돈다.
+  function hyParticles(a, b, dir, color) {
+    if (!dir) return '';
+    var name = dir > 0 ? a + '-' + b : b + '-' + a, html = '';
+    for (var k = 0; k < 3; k++) {
+      var delay = (-k * 0.5) + 's';
+      html += '<div class="hy-p" style="-webkit-animation-name:hy-p-' + name + ';animation-name:hy-p-' + name +
+        ';-webkit-animation-delay:' + delay + ';animation-delay:' + delay + '">' +
+        '<i style="box-shadow:0 0 0 3px ' + color + ',0 0 10px 4px ' + color + '"></i></div>';
+    }
+    return html;
+  }
+
+  function hyPt(deg) {
+    var a = deg * Math.PI / 180;
+    return (HY_CX + HY_R * Math.cos(a)).toFixed(1) + ',' + (HY_CY + HY_R * Math.sin(a)).toFixed(1);
+  }
+  // a→b 를 시계 방향(각도 증가) 사분원으로 그린다. dir 1 = a→b, -1 = b→a(점이 그 방향으로 흐름).
+  function hyArc(a, b, dir, color) {
+    if (!dir) return '';
+    var d = dir > 0 ? 'M' + hyPt(a) + 'A' + HY_R + ',' + HY_R + ' 0 0 1 ' + hyPt(b)
+                    : 'M' + hyPt(b) + 'A' + HY_R + ',' + HY_R + ' 0 0 0 ' + hyPt(a);
+    return '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-opacity=".22" stroke-width="18" stroke-linecap="round"/>' +
+      '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round"/>';
+  }
+  var HY_ICONS = {
+    wheel: '<path d="M-10,-9h4v18h-4zM6,-9h4v18h-4zM-6,0h12"/><circle cx="0" cy="0" r="2.6"/>',
+    engine: '<path d="M-11,-2h3v-4h9v3h4l3,-3v12l-3,-3h-2v5h-10l-4,-4z"/><path d="M-4,-6v-3h6"/>',
+    motor: '<circle cx="0" cy="0" r="8.5"/><path d="M-4,4v-8l4,5l4,-5v8M-14,0h5M9,0h5"/>',
+    batt: '<rect x="-11" y="-7" width="19" height="14" rx="2"/><path d="M8,-3h3v6h-3M-1,-4l-4,5h4l-1,4l4,-5h-4z"/>'
+  };
+  function hyNode(x, y, icon, color) {
+    var on = !!color;
+    // 바깥 빛 테두리를 따로 그리면 동그라미가 두 겹으로 보여서(사용자 2026-12-12) 한 겹 + 안쪽 옅은 색만 쓴다.
+    return '<circle class="hy-node" cx="' + x + '" cy="' + y + '" r="29"' + (on ? ' style="stroke:' + color + '"' : '') + '/>' +
+      (on ? '<circle cx="' + x + '" cy="' + y + '" r="27" fill="' + color + '" fill-opacity=".14"/>' : '') +
+      '<g class="hy-ico" transform="translate(' + x + ',' + y + ')"' + (on ? ' style="stroke:' + color + '"' : '') + '>' + HY_ICONS[icon] + '</g>';
+  }
+  function hySegments(soc) {
+    if (typeof soc !== 'number' || soc < 0 || soc >= 255) return -1;
+    if (soc <= 8) return soc;
+    // 실차 DISPLAY_SOC 는 72~133 (0.5% 단위로 보임, 2026-11-30~12-01 로그). 8칸으로 나눈다.
+    return Math.max(0, Math.min(8, Math.round(Math.min(100, soc / 2) / 12.5)));
+  }
+  function hyLabel(id, color) {
+    var el = document.getElementById(id);
+    el.style.color = color || '';
+  }
+  function renderHybrid(info) {
+    var mode = typeof info.mode === 'number' ? info.mode : -1;
+    var row = HY_FLOW[mode] || HY_FLOW[1];
+    var seg = hySegments(info.soc);
+    var fuelRaw = typeof info.avgFuel === 'number' && info.avgFuel > 0 && info.avgFuel < 1023 ? info.avgFuel : -1;
+    var fuelLabel = fuelRaw > 0 ? '평균 연비' : '순간 연비';
+    if (fuelRaw < 0 && typeof info.instFuel === 'number' && info.instFuel > 0 && info.instFuel < 1023) fuelRaw = info.instFuel;
+    var motor = typeof info.motorUse === 'number' && info.motorUse >= 0 && info.motorUse < 255 ? info.motorUse : -1;
+    var range = typeof info.totalRange === 'number' && info.totalRange > 0 && info.totalRange < 65535 ? info.totalRange : -1;
+    var key = [mode, seg, fuelRaw, fuelLabel, motor, range, info.ready].join('|');
+    if (key === hyKey) return;
+    hyKey = key;
+
+    // 흐름: 엔진(180°)→바퀴(270°), 바퀴→모터(360°), 모터(0°)→배터리(90°), 배터리→엔진(180°)
+    var ew = row[0] === 2 ? 1 : row[0] === 3 ? -1 : 0;
+    var wm = row[1] === 2 ? 1 : row[1] === 3 ? -1 : 0;           // 2 바퀴→모터(회생), 3 모터→바퀴
+    var mb = row[3] === 2 ? 1 : row[3] === 3 ? -1 : 0;           // 2 모터→배터리(충전), 3 배터리→모터
+    var eb = row[2] === 2 ? -1 : 0;                              // 엔진→모터 발전(배터리 쪽으로)
+    var charging = mb > 0;
+    var cWm = wm > 0 ? HY_TEAL : HY_BLUE, cMb = mb > 0 ? HY_TEAL : HY_BLUE;
+    var engineC = row[4] > 0 || ew || eb ? HY_ORANGE : '';
+    var wheelC = wm ? cWm : ew ? HY_ORANGE : '';
+    var motorC = (wm || mb || row[5] > 0) ? (wm > 0 || mb > 0 ? HY_TEAL : HY_BLUE) : '';
+    var battC = mb || row[6] > 0 || eb ? (charging || eb ? HY_TEAL : HY_BLUE) : '';
+    var segC = charging || eb ? HY_TEAL : HY_BLUE;
+
+    var svgKey = [mode, seg].join('|');
+    if (svgKey !== hySvgKey) {
+    hySvgKey = svgKey;
+    var cells = '';
+    for (var i = 0; i < 8; i++) {
+      cells += '<rect x="' + (240 + i * 17) + '" y="343" width="14" height="16" rx="2"' +
+        (seg > i ? ' fill="' + segC + '"' : ' class="hy-cell"') + '/>';
+    }
+    // Chrome 30 은 <svg> 요소의 innerHTML 을 SVG 로 그리지 못한다 → 감싼 div 에 <svg> 통째로 넣는다(에뮬레이터 확인).
+    hySvg.innerHTML = '<svg viewBox="0 0 616 608" width="616" height="608">' +
+      '<circle class="hy-track" cx="' + HY_CX + '" cy="' + HY_CY + '" r="' + HY_R + '"/>' +
+      hyArc(180, 270, ew, HY_ORANGE) + hyArc(270, 360, wm, cWm) + hyArc(0, 90, mb, cMb) + hyArc(90, 180, eb, HY_ORANGE) +
+      hyNode(HY_CX, HY_CY - HY_R, 'wheel', wheelC) + hyNode(HY_CX - HY_R, HY_CY, 'engine', engineC) +
+      hyNode(HY_CX + HY_R, HY_CY, 'motor', motorC) + hyNode(HY_CX, HY_CY + HY_R, 'batt', battC) +
+      '<path d="M311,211l-9,13h7l-3,10l10,-14h-7z" fill="' + segC + '"/>' +
+      '<rect class="hy-shell" x="236" y="339" width="141" height="24" rx="5"/>' +
+      '<rect x="378" y="345" width="5" height="12" rx="1.5" fill="rgba(255,255,255,.4)"/>' + cells + '</svg>';
+    hyParts.innerHTML = hyParticles(180, 270, ew, HY_ORANGE) + hyParticles(270, 360, wm, cWm) +
+      hyParticles(0, 90, mb, cMb) + hyParticles(90, 180, eb, HY_ORANGE);
+    hyLabel('hy-l-wheel', wheelC); hyLabel('hy-l-engine', engineC); hyLabel('hy-l-motor', motorC); hyLabel('hy-l-batt', battC);
+    }
+    document.getElementById('hy-mode').textContent = mode >= 0 ? (HY_NAMES[mode] || '하이브리드') : '하이브리드 정보 대기';
+    document.getElementById('hy-soc-n').textContent = seg >= 0 ? String(seg) : '-';
+    document.getElementById('hy-fuel-l').textContent = fuelLabel;
+    document.getElementById('hy-fuel').textContent = fuelRaw > 0 ? (fuelRaw / 10).toFixed(1) : '-';
+    document.getElementById('hy-motor').textContent = motor >= 0 ? String(motor) : '-';
+    document.getElementById('hy-range').textContent = range > 0 ? String(range) : '-';
+    var ready = document.getElementById('hy-ready');
+    ready.hidden = info.ready !== 1 && info.ready !== 0;
+    ready.className = 'hy-ready' + (info.ready === 1 ? '' : ' off');
+    document.getElementById('hy-ready-t').textContent = info.ready === 1 ? '주행 가능' : '시동 대기';
+  }
+  function syncHybridLive() {
+    if (currentPage === 2 && hyAvailable && !document.hidden) hyPage.classList.add('hy-live');
+    else hyPage.classList.remove('hy-live');
+  }
+  function setPageCount(n) {
+    if (n === PAGE_COUNT) return;
+    PAGE_COUNT = n;
+    var html = '';
+    for (var i = 0; i < n; i++) html += '<i></i>';
+    dotsEl.innerHTML = html;
+    dotsEl.style.marginTop = -Math.round((n * 9 + (n - 1) * 10) / 2) + 'px';
+    if (currentPage > n - 1) goToPage(n - 1, true);
+    else updateDots();
+  }
+  document.addEventListener('visibilitychange', syncHybridLive, false);
+
   function goToPage(next, emit) {
     var clamped = Math.max(0, Math.min(PAGE_COUNT - 1, next));
     var changed = clamped !== currentPage;
@@ -773,6 +991,7 @@ body.is-night .lyr-fade-bot {
     } else if (currentPage === 0) {
       scanMarquee();
     }
+    syncHybridLive();
     if (changed && emit !== false) send('split-page:' + currentPage);
   }
 
@@ -1202,6 +1421,19 @@ body.is-night .lyr-fade-bot {
       syncLyricsHighlight(true);
     },
 
+    hybrid: function (json) {
+      var info = null;
+      try { info = json ? JSON.parse(json) : null; } catch (e) { info = null; }
+      var ok = !!info && !info.failure && typeof info.mode === 'number';
+      if (ok) renderHybrid(info);
+      if (ok !== hyAvailable) {
+        hyAvailable = ok;
+        hyPage.hidden = !ok;
+        setPageCount(ok ? 3 : 2);
+        syncHybridLive();
+      }
+    },
+
     night: function (on) {
       if (on === true) {
         document.documentElement.classList.add('is-night');
@@ -1254,6 +1486,10 @@ body.is-night .lyr-fade-bot {
       plain: '',
       album: '앨범 이름'
     }));
+    window.K8Split.hybrid(JSON.stringify({ mode: /[?&]hy=(\d+)/.test(location.search) ? +RegExp.$1 : 3,
+      soc: 126, motorUse: 12, instFuel: 178, totalRange: 612, ready: 1 }));
+    if (/[?&]page=(\d)/.test(location.search)) window.K8Split.page(+RegExp.$1);
+    if (/[?&]night=1/.test(location.search)) window.K8Split.night(true);
     window.K8Split.reveal();
   }
 })();
