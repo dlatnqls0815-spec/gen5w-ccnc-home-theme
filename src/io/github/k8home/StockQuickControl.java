@@ -417,23 +417,26 @@ final class StockQuickControl {
             int minFloor = readBrightFloorLocked(vm, newSensor);
             int clamped = Math.max(minFloor, Math.min(100, level));
             lastBrightWriteAt = SystemClock.elapsedRealtime();
-            // test149: 실차에서 Auto 만 되고 막대(%)는 안 됨. 순정 화면 설정(DisplaySettings bu.A setDataToMicom)은 밝기를
-            // 1~100(0x64) 범위로 검사해 보낸다 → 예전처럼 ×10(10~1000) 하지 않고 1~100 그대로.
-            // 막대를 움직이면 순정처럼 수동으로 바꾼다(Auto 인 채로 수동 밝기를 써도 자동 값이 덮어씀).
+            // 밝기 단위 수정(2026-12-11)(제보: 퀵 컨트롤 밝기를 어디로 해도 똑같이 어두움). 순정 화면 설정(DisplaySettings
+            // bu.A setDataToMicom, private/oem/displaysettings 로 풀어 확인)은 밝기 1~100 을 범위 검사한 뒤 **×10** 해서
+            // VideoSetupManager 로 넘기고(mul-int/lit8 …, 10), 최소값 getMinManualBrightLevel 은 ÷10 해서 쓴다. 서비스는 그 값을
+            // 그대로 마이컴(0x81A, 16비트)에 보낸다. test149 는 ×10 을 빼 1~100 을 보내 실제로는 1000 중 1~100(0.1~10%)이 됐다.
+            // (test149 의 진짜 해결은 아래 Auto→수동 전환이었다.) 막대를 움직이면 순정처럼 수동으로 바꾼다.
             if (brightAuto) {
                 if (newSensor) vm.getClass().getMethod("setNewBrightnessSettingOption", int.class).invoke(vm, BRIGHT_OPT_MANUAL);
                 else vm.getClass().getMethod("setDim", int.class).invoke(vm, DIM_MANUAL);
                 brightAuto = false;
                 Log.i(TAG, "brightness bar moved: auto -> manual");
             }
+            int micomValue = clamped * 10;   // 순정과 같은 단위(10~1000)
             if (newSensor) {
                 Method setUser = vm.getClass().getMethod("setUserBrightness", int.class);
-                setUser.invoke(vm, clamped);
+                setUser.invoke(vm, micomValue);
             } else {
                 Method setManual = vm.getClass().getMethod("setManualBrightness", int.class);
-                setManual.invoke(vm, clamped);
+                setManual.invoke(vm, micomValue);
             }
-            if (commit) Log.i(TAG, "brightness " + clamped + " (newSensor=" + newSensor + ", floor=" + minFloor + ")");
+            if (commit) Log.i(TAG, "brightness " + clamped + " -> " + micomValue + " (newSensor=" + newSensor + ", floor=" + minFloor + ")");
             brightMin = minFloor;
             brightLevel = clamped;
             brightLocalWritten = true;
@@ -847,9 +850,17 @@ final class StockQuickControl {
         submitFast(new Runnable() {
             @Override public void run() {
                 readWifiLocked();
+                // 1.0.11: 주행 중 RSSI_CHANGED 가 잦은데 표시 단계(0~3)·연결이 그대로면 홈에 상태 전체(JSON)를 다시 보내지 않는다
+                if (wifiSig().equals(lastNotifiedWifiSig)) return;
                 notifyState();
             }
         });
+    }
+
+    private volatile String lastNotifiedWifiSig = "";
+
+    private String wifiSig() {
+        return wifiAvailable + "|" + wifiEnabled + "|" + wifiBusy + "|" + wifiConnected + "|" + wifiLevel;
     }
 
     private void readWifiLocked() {
@@ -955,9 +966,9 @@ final class StockQuickControl {
                 lastLoggedBrightRaw = rawLast;
                 Log.i(TAG, "VideoSetupManager.getLastManualBrightLevel raw=" + rawLast);
             }
-            // test149: 1~100 그대로 쓴다. 101~1000 은 test148 이하가 ×10 으로 써 둔 값이라 /10.
+            // 2026-12-11: 순정 단위는 ×10(10~1000) → ÷10. (test149~1.0.12 가 잘못 쓴 1~100 도 실제 밝기는 0.1~10% 라 ÷10 이 맞는 표시)
             if (rawLast >= 1 && rawLast <= 1000) {
-                int normalized = rawLast <= 100 ? rawLast : Math.round(rawLast / 10f);
+                int normalized = Math.max(1, Math.round(rawLast / 10f));
                 brightLevel = Math.max(floor, Math.min(100, normalized));
                 brightSeeded = true;
             } else if (!brightLocalWritten && !brightSeeded) {
@@ -1178,6 +1189,7 @@ final class StockQuickControl {
 
     private void notifyState() {
         if (shutdown) return;
+        lastNotifiedWifiSig = wifiSig();
         final JSONObject snap = snapshot();
         ui.post(new Runnable() {
             @Override public void run() {

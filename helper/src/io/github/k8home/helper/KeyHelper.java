@@ -131,6 +131,14 @@ public final class KeyHelper {
     static final String CARPLAY_COMPONENT = "com.daudio.app.dipo/.ui.DipoActivity";
     static final float GUIDE_X = 1850f, GUIDE_Y = 675f;
     static final float GUIDE_SPLIT_X = 1210f, GUIDE_SPLIT_Y = 675f;
+    /**
+     * 1.0.13 "navmenu" / "navmenu split": 순정 지도 하단 왼쪽 '메뉴' 단추(테마 하단바 아래)를 한 번 누른다 → 지도 위 빠른 메뉴
+     * (경로 탐색·주변 정보·위치 저장·내 차 위치 공유·주변 교통정보·화면 끄기). 실차 2026-12-11 캡처: 단추 x 4~143, y 628~716,
+     * 눌러도 장면은 Map_Normal 그대로(ExSL "quick menu state updated: screen(1), state(1)"). 분할은 왼쪽 끝이라 같은 자리로 추정(미확인).
+     * 좌표 찍기·경로 선택·하위 화면에선 그 자리에 다른 단추가 있으므로 "map" 일 때만 누르고 아니면 "not-map".
+     */
+    static final int NAVI_MENU = 1020, NAVI_MENU_SPLIT = 1021;
+    static final float NAVI_MENU_X = 73f, NAVI_MENU_Y = 672f;
     static final String NAVI_PACKAGE = "com.mnsoft.navi";
     static final String STREAM_COVER_DIR = "/data/data/com.daudio.app.musicstreaming/cache/image_manager_disk_cache";
     static final String[] STREAM_DB_PATHS = {
@@ -262,6 +270,10 @@ public final class KeyHelper {
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
         }
+        if (trimmed.equals("navinfo")) {   // 1.0.7: 순정 지도 주야간 + EV 도착 배터리(NaviInfoWatch, 읽기만)
+            out.write((NaviInfoWatch.query() + "\n").getBytes("US-ASCII"));
+            return false;
+        }
         int code = parseKey(trimmed);
         if (code < 0) {
             out.write("bad\n".getBytes("US-ASCII"));
@@ -290,6 +302,26 @@ public final class KeyHelper {
                 out.write("fail\n".getBytes("US-ASCII"));
                 return false;
             }
+        } else if (code == NAVI_MENU || code == NAVI_MENU_SPLIT) {
+            if (!NAVI_PACKAGE.equals(foregroundPackage())) {
+                out.write("not-navi\n".getBytes("US-ASCII"));
+                return false;
+            }
+            ensureExslWatcher();
+            boolean plainMap;
+            synchronized (exslLock) {   // readNaviState 와 달리 좌표 찍기 자리를 채우지 않고 상태만 본다
+                plainMap = everSawExsl && !exslBlind && !exslSubScreen && !exslWaitingRoute
+                    && !(exslScrollMode == 1 && SystemClock.elapsedRealtime() - exslScrollAt <= EXSL_SCROLL_MAX_MS);
+            }
+            if (!plainMap) {
+                out.write("not-map\n".getBytes("US-ASCII"));
+                return false;
+            }
+            if (!tap(NAVI_MENU_X, NAVI_MENU_Y)) {
+                out.write("fail\n".getBytes("US-ASCII"));
+                return false;
+            }
+            log("navi quick menu tap" + (code == NAVI_MENU_SPLIT ? " split" : ""));
         } else if (code == BACK) {
             if (!NAVI_PACKAGE.equals(foregroundPackage())) {
                 out.write("not-navi\n".getBytes("US-ASCII"));
@@ -2035,6 +2067,8 @@ public final class KeyHelper {
         if ("aa".equals(s)) return AA;
         if ("carplay".equals(s)) return CARPLAY;
         if ("log".equals(s)) return SAVE_LOG;
+        if ("navmenu".equals(s)) return NAVI_MENU;
+        if ("navmenu split".equals(s)) return NAVI_MENU_SPLIT;
         if ("navistate".equals(s)) return NAVI_STATE;
         if ("navistate split".equals(s)) return NAVI_STATE_SPLIT;
         if ("pickscan".equals(s)) return PICK_SCAN;

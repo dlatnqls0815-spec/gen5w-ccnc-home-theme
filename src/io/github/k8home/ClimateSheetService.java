@@ -107,6 +107,7 @@ public final class ClimateSheetService extends Service {
                 ready = true;
                 view.evaluateJavascript(
                     "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(ClimateSheetService.this) + "')", null);
+                view.evaluateJavascript(dayScript(), null);
                 push();
             }
         });
@@ -164,7 +165,29 @@ public final class ClimateSheetService extends Service {
         }
     };
 
+    /**
+     * 1.0.13(사용자 요청 2026-12-11): 공조 팝업도 테마 주간 톤을 따른다. 테마 화면(index.html syncHomeMapLight)이 테마 톤이
+     * 바뀔 때마다 알려 준다(계절 테마 + 주간일 때만 true, 기본 ccNC 는 늘 어두움). 메인 스레드에서만.
+     */
+    private static volatile boolean themeDay;
+
+    /** 테마 주간 톤인가(지도 미디어 팝업 NavBarService 도 같이 쓴다). */
+    static boolean themeDay() { return themeDay; }
+
+    static void setThemeDay(boolean day) {
+        if (themeDay == day) return;
+        themeDay = day;
+        ClimateSheetService s = shown;
+        if (s != null && s.web != null && s.ready) s.web.evaluateJavascript(dayScript(), null);
+        QuickSheetService.notifyThemeDay(day);
+    }
+
+    private static String dayScript() {
+        return "window.K8Sheet && window.K8Sheet.day && window.K8Sheet.day(" + themeDay + ")";
+    }
+
     static void notifyLanguageChanged(Context context) {
+        QuickSheetService.notifyLanguageChanged(context);
         final ClimateSheetService svc = shown;
         if (svc == null || context == null) return;
         final String js = "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(context) + "')";

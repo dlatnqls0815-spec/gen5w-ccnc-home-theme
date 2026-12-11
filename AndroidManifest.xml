@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.k8home"
-    android:versionCode="232"
-    android:versionName="1.0.4">
+    android:versionCode="244"
+    android:versionName="1.0.16">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -47,6 +47,7 @@
         <service android:name=".CornerService" android:exported="false" />
         <service android:name=".PopupGuardService" android:exported="false" />
         <service android:name=".ClimateSheetService" android:exported="false" />
+        <service android:name=".QuickSheetService" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

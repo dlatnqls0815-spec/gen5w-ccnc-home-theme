@@ -14,7 +14,7 @@ import java.util.Locale;
 final class StockMedia {
     static final String REQUEST = "com.hkmc.request.widgetupdate";
     private static final String BT = "com.hkmc.audio.btaudio.widgetupdate";
-    private static final String USB = "com.hkmc.audio.usb.widgetupdate";
+    static final String USB = "com.hkmc.audio.usb.widgetupdate";
     static final String RADIO = "com.hkmc.radio.widgetupdate";
     private static final String NATURE = "com.hkmc.nature_sound.widgetupdate";
     private static final String CARPLAY = "com.hkmc.dipoaudio.widgetupdate";
@@ -249,6 +249,76 @@ final class StockMedia {
         }
     }
 
+    /*
+     * 1.0.12: 순정 USB(HKMC_USBMusic j/a.ba)는 위젯 방송을 바뀐 항목만 골라 만든다(update_key 비트: 1 표지, 4 파일 이름,
+     * 32 색, 64 시간 흐림, 512 가수, 8/16 시간, 8192 재생 상태). 그래서 흐림(invisible)과 탐색 곡 이름(filename)이
+     * 따로따로 올 수 있는데, 1.0.10 은 한 방송에 같이 와야만 탐색 후보로 봐서 실차에서 지금 곡 색·EQ 가 탐색 곡으로
+     * 옮겨 갔다(1.0.10 실차 보고 2026-12-11). 마지막 흐림 값을 기억해 두고, 이름만 온 방송도 흐림 중이면 후보로 본다.
+     * 홈·하단바·팝업 감시가 같은 방송을 각각 넘겨도 같은 값을 쓰므로 괜찮다.
+     */
+    private static volatile boolean usbDim;
+    private static volatile long usbDimAt;
+    /** 흐림을 켠 채 끄는 방송을 놓쳤을 때를 대비한 상한(순정 탐색 모드는 몇 초 뒤 clearTuneMode 로 끝난다). */
+    private static final long USB_DIM_MAX_MS = 15000;
+
+    // 1.0.12: 다이얼 탐색이 실차에서 왜 안 잡히는지 다음 진단 로그 한 번으로 알 수 있게, 최근 USB 위젯 방송(어떤 항목이 같이 왔나)과
+    // 판정을 40건 기억해 저장 직전에 K8Diag 로 찍는다(차 logcat 버퍼는 15초 분량뿐).
+    private static final java.util.ArrayDeque<String> USB_EVENTS = new java.util.ArrayDeque<String>();
+    private static final java.text.SimpleDateFormat USB_EVENT_TIME = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
+
+    static void noteUsbEvent(String line) {
+        synchronized (USB_EVENTS) {
+            USB_EVENTS.addLast(USB_EVENT_TIME.format(new java.util.Date()) + " " + line);
+            while (USB_EVENTS.size() > 40) USB_EVENTS.removeFirst();
+        }
+    }
+
+    /** USB 위젯 방송 중 곡 이름·흐림이 든 것만(시간만 오는 1초 방송은 뺀다). PopupGuardService 한 곳에서만 부른다. */
+    static void noteUsbWidgetForDiag(String action, Bundle data, boolean candidate) {
+        if (!USB.equals(action) || data == null) return;
+        if (!data.containsKey("filename") && !data.containsKey("invisible")) return;
+        java.util.List<String> keys = new java.util.ArrayList<String>(data.keySet());
+        java.util.Collections.sort(keys);
+        noteUsbEvent("usb widget keys=" + keys + " inv=" + (data.containsKey("invisible") ? String.valueOf(data.get("invisible")) : "-")
+            + " dim=" + usbDim + " cand=" + candidate + (data.containsKey("filename") ? " name=" + text(data.get("filename")) : ""));
+    }
+
+    static void logUsbEventsForDiagnostics() {
+        synchronized (USB_EVENTS) {
+            Log.i("K8Diag", "usb events (" + USB_EVENTS.size() + "):");
+            for (String line : USB_EVENTS) Log.i("K8Diag", "usb " + line);
+        }
+    }
+
+    private static void noteUsbDim(Bundle data) {
+        if (!data.containsKey("invisible")) return;
+        usbDim = Boolean.TRUE.equals(flag(data.get("invisible")));
+        usbDimAt = android.os.SystemClock.elapsedRealtime();
+    }
+
+    private static boolean usbDimNow(Bundle data) {
+        if (data.containsKey("invisible")) return Boolean.TRUE.equals(flag(data.get("invisible")));
+        return usbDim && android.os.SystemClock.elapsedRealtime() - usbDimAt < USB_DIM_MAX_MS;
+    }
+
+    /**
+     * 1.0.10: USB 다이얼(TUNE) 곡 탐색 후보. 순정 USB 는 다이얼을 돌리면 재생은 그대로 둔 채 위젯 방송에
+     * 시간 흐림(invisible=true, "send Time Dim is true")과 탐색 중인 곡 이름(filename)을 보낸다(HKMC_USBMusic
+     * onPlayerSearched/clearTuneMode). 이걸 곡 변경으로 받으면 재생 목록의 지금 곡 색·EQ 가 탐색 곡으로 옮겨 갔다
+     * (실차 1.0.7 테스터 2026-12-10). 곡이 실제로 바뀔 때도 흐림이 올 수 있어 여기선 후보만 고르고, 바인더로 지금
+     * 재생 곡을 물어 정한다(HomeActivity). 후보가 아니면 null.
+     */
+    static String usbTuneCandidate(String action, Bundle data, StockMedia current) {
+        if (!USB.equals(action) || data == null || current == null || !"usb".equals(current.source)) return null;
+        noteUsbDim(data);
+        if (!data.containsKey("filename")) return null;
+        if (!usbDimNow(data)) return null;
+        String name = text(data.get("filename"));
+        if (name.isEmpty() || name.equals(current.title) || name.equals(current.rawFilename)) return null;
+        if (current.title.isEmpty() || current.placeholderTitle) return null;
+        return name;
+    }
+
     StockMedia update(String action, Bundle data) {
         if (data == null) return this;
         String nextSource;
@@ -442,13 +512,24 @@ final class StockMedia {
         Boolean off = flag(data.get("radio_sound_off"));
         if (nextFrequency.isEmpty() && station.isEmpty() && off == null) return this;
         String label = nextFrequency.isEmpty() ? (Boolean.TRUE.equals(off) ? "라디오 꺼짐" : station) : nextFrequency;
-        Boolean playing = off == null ? sameSource ? this.playing : null : !off;
-        return new StockMedia(nextSource, label, label.equals(station) ? "" : station, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
+        // 1.0.10: 예전 식(off == null ? (Boolean) : !off)은 자동 언박싱으로 radio_sound_off 가 없는 방송에서 NPE(에뮬레이터 확인)
+        Boolean playing = off != null ? Boolean.valueOf(!off) : sameSource ? this.playing : null;
+        String nextArtist = label.equals(station) ? "" : station;
+        // 1.0.13: "라디오 아직 버벅거려"(2026-12-11 실차 adb) — 순정 라디오는 같은 위젯 방송(420바이트)을 초당 약 10번 보낸다.
+        // 예전엔 값이 같아도 새 객체라 홈·하단바·분할 칸이 매번 표지·편성표 요청·화면 갱신을 다시 했다(테마 mediaChanged 10초 88번).
+        if (sameSource && label.equals(title) && nextArtist.equals(artist) && presetLabel.equals(settings)
+                && (playing == null ? this.playing == null : playing.equals(this.playing))
+                && position == -1 && duration == -1 && !placeholderTitle) {
+            return this;
+        }
+        return new StockMedia(nextSource, label, nextArtist, presetLabel, playing, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
     }
 
     private StockMedia dmb(Bundle data) {
         String owner = modeOwner;
-        if (!owner.isEmpty() && !"dmb".equals(owner)) return this;
+        // 1.0.9: 순정 모드가 DMB 일 때만 받는다. 테마가 위젯 정보를 다시 달라고(request.widgetupdate) 하면 꺼져 있는
+        // DMB 도 답을 보내, 지금 음원을 모를 때(음악 정보 없음·모드 미확인) 화면이 "DMB" 로 고정됐다(실차 2026-12-09).
+        if (!"dmb".equals(owner)) return this;
         boolean sameSource = "dmb".equals(source);
         String chName = data.containsKey("mb_channel_name") ? text(data.get("mb_channel_name")) : "";
         Object preset = data.get("mb_channel_preset_number");

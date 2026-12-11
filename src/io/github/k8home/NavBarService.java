@@ -233,6 +233,14 @@ public final class NavBarService extends Service {
     private boolean guideExpanded;
     private volatile boolean guideBusy;
     private long guideQuietUntil;
+    /**
+     * 1.0.12: 하단바 경로 단추(안내 시작·경유지 추가·경로 탐색 옵션)를 누른 뒤 순정이 다음 화면으로 넘어가기 전까지
+     * 도우미가 잠깐(실차 0.3~0.8초) 아직 경로 선택이라고 답한다. 그 답으로 경로 단추를 다시 띄웠다가 지도 판정에 또 내려
+     * "안내 시작 누르면 하단바 깜박임"(1.0.10 실차 보고 2026-12-11)이 났다 → 이 시각까지는 경로 선택 답을 무시한다.
+     * 경로 선택이 아닌 실제 상태가 오면 바로 푼다(옵션 창을 닫고 경로 선택으로 돌아오면 다시 단추).
+     */
+    private long routeTapQuietUntil;
+    static final long ROUTE_TAP_QUIET_MS = 2500;
     private boolean searchSuspended, sawOtherScreen, enteredNavi;
     /** 내비를 벗어난 때(0 = 내비 안). 잠깐 덮는 창에 세션을 끝내지 않게. */
     private long awaySince;
@@ -310,6 +318,43 @@ public final class NavBarService extends Service {
         }
     };
 
+    /** 바인더로 "실제 곡 변경"이라 확인된 USB 방송(다시 받을 때 후보 검사를 건너뛴다). 메인 스레드에서만. */
+    private Intent usbTuneConfirmed;
+    private long usbTuneSeq;
+
+    private void checkUsbTuneBrowse(final Context context, final Intent intent, final String name) {
+        queryUsbTune(context, intent, name, ++usbTuneSeq, 0);
+    }
+
+    /** 홈(HomeActivity.queryUsbTune)과 같다: 탐색이면 1.2초 뒤 한 번 더 묻고, 그 곡이 실제로 재생 중이면 곡 변경으로 받는다. */
+    private void queryUsbTune(final Context context, final Intent intent, final String name, final long seq, final int attempt) {
+        Handler worker = stockStateHandler;
+        if (worker == null) {
+            if (attempt == 0) { usbTuneConfirmed = intent; receiver.onReceive(context, intent); }
+            return;
+        }
+        worker.postDelayed(new Runnable() {
+            @Override public void run() {
+                UsbCoverArt.PlayInfo info = UsbCoverArt.queryCurrentPlayInfo(NavBarService.this);
+                final boolean known = info != null && !info.fullPath.isEmpty();
+                final boolean same = known && HomeActivity.sameUsbName(info.fullPath, info.title, name);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (sessionEnded || seq != usbTuneSeq || !"usb".equals(media.source)) return;
+                        if (attempt > 0) {
+                            if (!same) return;
+                        } else if (known && !same) {   // 탐색: 지금 곡 표시 그대로
+                            queryUsbTune(context, intent, name, seq, 1);
+                            return;
+                        }
+                        usbTuneConfirmed = intent;
+                        receiver.onReceive(context, intent);
+                    }
+                });
+            }
+        }, attempt == 0 ? 0 : 1200);
+    }
+
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (sessionEnded) return;
@@ -361,6 +406,14 @@ public final class NavBarService extends Service {
                 }
                 return;
             }
+            // 1.0.11: USB 다이얼 탐색(시간 흐림 + 다른 곡 이름)은 재생 곡이 그대로다 — 홈(HomeActivity)과 같이 순정에 물어
+            // 탐색이면 하단바·분할 칸 곡 표시를 바꾸지 않는다(전엔 다이얼을 돌리면 탐색 중인 곡 이름으로 바뀌었다).
+            if (intent != usbTuneConfirmed) {
+                String tuneName = StockMedia.usbTuneCandidate(action, intent.getExtras(), media);
+                if (tuneName != null) { checkUsbTuneBrowse(context, intent, tuneName); return; }
+            }
+            if (intent != usbTuneConfirmed && StockMedia.USB.equals(action) && intent.hasExtra("filename")) usbTuneSeq++;
+            usbTuneConfirmed = null;
             StockMedia prev = media;
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
@@ -605,10 +658,12 @@ public final class NavBarService extends Service {
         if (reply == null) reply = "";
         if (!reply.equals(lastNaviState)) {
             Log.i(TAG, "navi state -> " + reply);
+            noteBarEvent("navi state -> " + reply);
             lastNaviState = reply;
         }
         if (naviStateLive()) {
             lastLiveNaviStateAt = SystemClock.elapsedRealtime();
+            if (!"route-sel".equals(reply)) routeTapQuietUntil = 0;
         }
         if ("bad".equals(reply)) {
             naviStateUnsupported = true;
@@ -624,6 +679,7 @@ public final class NavBarService extends Service {
                     && SystemClock.elapsedRealtime() >= resumeAfter && mapInFront() && pageReady) {
                 attach();
             }
+            if (SystemClock.elapsedRealtime() < routeTapQuietUntil) return;   // 방금 누른 경로 단추: 낡은 답(깜박임 방지)
             if (attached && !pickBusy) {
                 pickUntil = SystemClock.elapsedRealtime() + ROUTE_SHOW_MS;
                 if (!ROUTE_MASK.equals(currentPickMask)) showPick(ROUTE_MASK);
@@ -930,6 +986,7 @@ public final class NavBarService extends Service {
     /** 0.5.0-test58: ccNC split handle (a short vertical line) at the right edge of the map. A left swipe or a tap
      *  opens the stock split screen. */
     private void syncSkin(boolean want, boolean hideStock) {
+        syncQcPull(want, !hideStock);
         if (want && skin == null) {
             skin = createWebView();
             skin.setBackgroundColor(0);
@@ -1062,6 +1119,8 @@ public final class NavBarService extends Service {
         stateSamplePending = true;
         final int revision = splitStateRevision;
         final int mySession = sessionSeq;
+        // 1.0.11: 지도 복귀 방송 번호도 메인 스레드에서 미리 잡는다(조회 스레드에서 읽으면 늦거나 낡은 값을 볼 수 있음).
+        final int viewRev = mapViewRevision;
         stockStateHandler.post(new Runnable() {
             @Override public void run() {
                 if (StockRadio.rearViewOn(NavBarService.this)) {
@@ -1083,7 +1142,6 @@ public final class NavBarService extends Service {
                 final boolean splitOn = map && Boolean.TRUE.equals(
                     split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
                 // 앞 화면·분할은 먼저 알린다: 내비 지도 상태 조회(바인더)가 늦어도 다른 앱으로 넘어간 걸 바로 반영(검수 test97)
-                final int viewRev = mapViewRevision;
                 handler.post(new Runnable() {
                     @Override public void run() {
                         if (sessionEnded || mySession != sessionSeq) return;
@@ -1092,6 +1150,15 @@ public final class NavBarService extends Service {
                         boolean changed = !java.util.Objects.equals(cachedForeground, foreground)
                             || (revision == splitStateRevision && cachedSplit != effectiveSplit);
                         cachedForeground = foreground;
+                        // 순정 메뉴를 연 뒤 내비·테마가 아닌 앱(순정 라디오·전화 등)으로 넘어갔으면 메뉴 "<" 복귀가 아니다
+                        // (1.0.11: 하단바 🔍 순정 검색도 같다 — 검색 뒤 순정 라디오 등으로 갔다가 나중에 테마로 오면 지도가 열렸다)
+                        if ((naviMenuOpenedAt != 0 || searchOpenedAt != 0) && foreground != null
+                                && !StockNavigation.PACKAGE.equals(foreground.getPackageName())
+                                && !getPackageName().equals(foreground.getPackageName())) {
+                            Log.i(TAG, "navi menu/search left to " + foreground.getPackageName() + ": no map reopen");
+                            naviMenuOpenedAt = 0;
+                            searchOpenedAt = 0;
+                        }
                         if (revision == splitStateRevision) cachedSplit = effectiveSplit;
                         if (!map) cachedMapView = null;
                         if (changed) pollNow();
@@ -1225,7 +1292,140 @@ public final class NavBarService extends Service {
         queueStockButtons();
     }
 
+    /**
+     * 1.0.15(사용자 요청 2026-12-11): 순정 지도에서도 퀵 컨트롤. ccNC 처럼 지도 위쪽 가운데(순정 시계 칸 위)에 짧은 손잡이를 두고,
+     * 아래로 당기거나 누르면 테마 홈을 퀵 컨트롤이 열린 채 띄운다(HomeActivity EXTRA_OPEN_QUICK). 닫으면 지도로 돌아간다.
+     * 퀵 컨트롤 화면은 홈 웹 안에 있어(조작·편집·상태 연동이 많음) 따로 창을 만들지 않았다.
+     * 하위 화면·검색 중엔 분할 손잡이와 같이 숨기고, 좌표 찍기·시트·패널이 떠 있는 동안도 숨긴다(순정 위쪽 주소 칸을 가리지 않게).
+     */
+    // 1.0.16(사용자 요청 2026-12-11 "퀵가이드 버튼은 없애"): 손잡이는 그리지 않는 투명 띠. 위쪽 가장자리에서 아래로 쓸 때만 연다(누르기는 무시).
+    private static final int QC_PULL_WIDTH = 480, QC_PULL_HEIGHT = 30;
+    private View qcPull;
+    private boolean qcPullAttached, qcPullSplit;
+
+    private void syncQcPull(boolean want, boolean split) {
+        boolean show = want && attached && !exitingToHome && pickUntil == 0 && currentPickMask.isEmpty()
+            && sheet == null && panel == null;
+        if (!show) {
+            removeQcPull();
+            return;
+        }
+        if (qcPullAttached && qcPullSplit == split) return;
+        removeQcPull();
+        if (qcPull == null) qcPull = new QcPullView(this);
+        Point size = new Point();
+        windows.getDefaultDisplay().getRealSize(size);
+        float scale = size.x / (float) REFERENCE_WIDTH;
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            Math.round(QC_PULL_WIDTH * scale), Math.round(QC_PULL_HEIGHT * scale), WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        // 분할 중엔 지도 칸(왼쪽 1280)의 가운데, 아니면 화면 가운데
+        int centerX = Math.round((split ? 640 : 960) * scale);
+        params.x = centerX - params.width / 2;
+        params.y = 0;
+        params.setTitle("K8HomeQuickPull");
+        try {
+            windows.addView(qcPull, params);
+            qcPullAttached = true;
+            qcPullSplit = split;
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Quick control pull unavailable", failure);
+        }
+    }
+
+    private void removeQcPull() {
+        if (!qcPullAttached) return;
+        qcPullAttached = false;
+        try {
+            windows.removeViewImmediate(qcPull);
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void openQuickFromMap() {
+        if (sessionEnded || exitingToHome) return;
+        if (ThemePrefs.touchBeep(this)) UiBeep.play(this);
+        Log.i(TAG, "quick pull -> direct quick sheet over map");
+        QuickSheetService.open(this);
+    }
+
+    static boolean currentSplitState() {
+        NavBarService svc = activeService;
+        return svc != null && svc.cachedSplit;
+    }
+
+    static void toggleSplitFromQuick() {
+        final NavBarService svc = activeService;
+        if (svc == null) return;
+        svc.handler.post(new Runnable() {
+            @Override public void run() {
+                if (svc.sessionEnded || svc.splitRequestBusy) return;
+                boolean open = svc.splitScreenOn();
+                if (!open) {
+                    svc.openOurSplitFirst();
+                    svc.handler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            if (!svc.sessionEnded && svc.splitPanel != null && !svc.splitClosePending) svc.changeSplitScreen(true);
+                        }
+                    }, 45);
+                } else {
+                    svc.splitOpenRequestedAt = 0;
+                    svc.changeSplitScreen(false);
+                }
+                QuickSheetService.notifySplitChanged(!open);
+            }
+        });
+    }
+
+    /** 지도 위쪽 가장자리의 투명 띠: 아래로 18px 넘게 쓸면 퀵 컨트롤을 지도 위에 바로 연다. */
+    private final class QcPullView extends View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private float downX, downY;
+        private boolean pressed, fired;
+
+        QcPullView(Context context) { super(context); }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            // 투명: 보이는 단추 없음(사용자 요청). 쓸어내리기만 받는다.
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            float s = getWidth() / (float) QC_PULL_WIDTH;
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = event.getRawX();
+                    downY = event.getRawY();
+                    fired = false;
+                    pressed = true;
+                    invalidate();
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
+                    if (!fired && dy > 18 * s && dy > Math.abs(dx)) {
+                        fired = true;
+                        openQuickFromMap();
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    pressed = false;
+                    invalidate();
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    pressed = false;
+                    invalidate();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+
     private void detachSkin() {
+        removeQcPull();
         setStockHandleHidden(false);
         if (!skinAttached) return;
         skinAttached = false;
@@ -1285,6 +1485,11 @@ public final class NavBarService extends Service {
     }
 
     private static final class StaticBarBridge {
+        @JavascriptInterface public void beep() {
+            NavBarService svc = activeService;
+            if (svc != null) svc.tapBeep();
+        }
+
         @JavascriptInterface public void action(final String action) {
             final NavBarService svc = activeService;
             if (svc == null || action == null) return;
@@ -1292,6 +1497,11 @@ public final class NavBarService extends Service {
                 @Override public void run() { svc.dispatchBarAction(action); }
             });
         }
+    }
+
+    /** 1.0.10: 하단바 단추 터치 효과음(순정 비프음, 테마 '터치 효과음' 설정을 따름). JS 스레드에서 불려도 됨. */
+    void tapBeep() {
+        if (ThemePrefs.touchBeep(this)) UiBeep.play(this);
     }
 
     private void dispatchBarAction(String action) {
@@ -1306,6 +1516,8 @@ public final class NavBarService extends Service {
         private final WebView source;
 
         Bridge(WebView source) { this.source = source; }
+
+        @JavascriptInterface public void beep() { tapBeep(); }
 
         @JavascriptInterface public void action(final String action) {
             handler.post(new Runnable() {
@@ -1378,6 +1590,22 @@ public final class NavBarService extends Service {
         }
     };
 
+    // 1.0.7: 순정 내비가 메뉴 방송을 무시하면(이 차 내비 판에서 안 받으면) 예전처럼 테마 앱 목록을 열고, 이번 실행 동안은 바로 그쪽으로.
+    private static final long NAVI_MENU_CHECK_MS = 1500;
+    private static boolean naviMenuUnsupported;
+    private long naviMenuAt;
+    private final Runnable naviMenuCheck = new Runnable() {
+        @Override public void run() {
+            if (naviMenuAt == 0) return;
+            naviMenuAt = 0;
+            if (!attached || isNaviSubScreen(naviScreen) || !mapInFront() || sessionEnded || exitingToHome) return;
+            Log.w(TAG, "stock navi menu did not open in " + NAVI_MENU_CHECK_MS + "ms: fall back to theme apps");
+            naviMenuOpenedAt = 0;
+            naviMenuUnsupported = true;
+            handle("menu");
+        }
+    };
+
     private void handle(String action) {
         if (exitingToHome) return;
         if (action.length() == 5 && action.startsWith("pick") && action.charAt(4) >= '1' && action.charAt(4) <= '7') {
@@ -1389,13 +1617,36 @@ public final class NavBarService extends Service {
             ClimateSheetService.open(this);
             return;
         }
-        if ("home".equals(action) || "menu".equals(action)) {
+        if ("menu".equals(action) && attached && mapInFront() && !quickMenuUnsupported) {
+            // 1.0.13(사용자 요청 2026-12-11): ≡ = 순정 지도 하단 '메뉴' 단추와 같게(지도 위 빠른 메뉴: 경로 탐색·주변 정보·위치 저장·
+            // 내 차 위치 공유·주변 교통정보·화면 끄기). 전체 화면 '검색/경로'(Menu_Main) 가 아니다. 그 단추는 하단바 밑에 있으니
+            // 도우미가 대신 누른다(길안내 목록 단추와 같은 방식). 장면이 지도 그대로라 하단바는 붙은 채다.
+            tapStockQuickMenu();
+            return;
+        }
+        if ("menu".equals(action) && !naviMenuUnsupported && attached && mapInFront()) {
+            // 1.0.7: ccNC 의 ≡ 는 "그 앱의 메뉴 목록"(지도: 재탐색·경로·주변 정보 …), ⌂ 만 홈. 순정 내비 메뉴를 연다.
+            // 메뉴는 순정 하위 화면이라 하단바는 늘 하던 대로 떨어졌다가 지도로 돌아오면 다시 붙는다.
+            if (StockNavigation.request(this, StockNavigation.MENU)) {
+                Log.i(TAG, "menu key -> stock navi menu");
+                naviMenuAt = SystemClock.elapsedRealtime();
+                naviMenuOpenedAt = naviMenuAt;   // 1.0.10: 순정 메뉴에서 "<" 로 테마 홈에 떨어지면 지도로 되돌린다(HomeActivity)
+                handler.removeCallbacks(naviMenuCheck);
+                handler.postDelayed(naviMenuCheck, NAVI_MENU_CHECK_MS);
+                triggerNaviStateCheck(300);
+                triggerNaviStateCheck(800);
+                return;
+            }
+        }
+        if ("home".equals(action) || "menu".equals(action) || "quick".equals(action)) {
+            naviMenuOpenedAt = 0;
             // 홈 화면이 첫 프레임을 그릴 때까지 하단바 스트립만 유지한 뒤 크로스페이드해 순정 하단바 노출·조기 소멸을 막는다(test165).
             suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
             boolean opened = false;
             try {
                 Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(HomeActivity.EXTRA_OPEN_APPS, "menu".equals(action));
+                    .putExtra(HomeActivity.EXTRA_OPEN_APPS, "menu".equals(action))
+                    .putExtra(HomeActivity.EXTRA_OPEN_QUICK, "quick".equals(action));
                 startActivity(go, HomeActivity.homeTransitionOptions(this));
                 opened = true;
             } catch (RuntimeException failure) {
@@ -1578,6 +1829,7 @@ public final class NavBarService extends Service {
         try {
             windows.addView(view, params);
             ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
+            QuickSheetService.bringToFront();
             panel = view;
             panelPage = page;
             view.loadUrl(page);
@@ -1628,6 +1880,7 @@ public final class NavBarService extends Service {
         try {
             windows.addView(view, params);
             ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
+            QuickSheetService.bringToFront();
             sheet = view;
             sheetReady = false;
             syncGuide(route != null && route.snapshot().active);
@@ -1688,6 +1941,7 @@ public final class NavBarService extends Service {
                 parked.onResume();
                 windows.addView(parked, params);
                 ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
+            QuickSheetService.bringToFront();
                 splitPanel = parked;
                 Log.i(TAG, "Split panel attached (kept page, ready=" + ready + ")");
                 guideExpanded = false;
@@ -1703,6 +1957,7 @@ public final class NavBarService extends Service {
         try {
             windows.addView(view, params);
             ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
+            QuickSheetService.bringToFront();
             splitPanel = view;
             guideExpanded = false;
             syncGuide(route != null && route.snapshot().active);
@@ -1759,7 +2014,7 @@ public final class NavBarService extends Service {
     /** 분할 칸 웹뷰(페이지는 안 불러옴). prewarm 시 0x0 으로 로드돼 scale=1.0 비율이 깨지지 않도록 실제 분할 크기로 미리 배치한다. */
     private WebView newSplitView() {
         final WebView view = createWebView(true);
-        view.setBackgroundColor(0xff0d0d0e);
+        view.setBackgroundColor(barNight == 1 ? 0xff1b1a1b : 0xff686765);
         if (windows != null) {
             Point size = new Point();
             windows.getDefaultDisplay().getRealSize(size);
@@ -1841,7 +2096,11 @@ public final class NavBarService extends Service {
     /** 붙인 칸에 지금 곡·표지·가사를 넣는다(split-ready 와 같은 일). */
     private void sendSplitInitial() {
         splitReady = true;
-        if (splitPanel != null) splitPanel.evaluateJavascript(langScript(ThemePrefs.language(this)), null);
+        if (splitPanel != null) {
+            splitPanel.setBackgroundColor(barNight == 1 ? 0xff1b1a1b : 0xff686765);
+            splitPanel.evaluateJavascript(langScript(ThemePrefs.language(this)), null);
+        }
+        evalSplit("night(" + (barNight == 1) + ")");
         peekAlbumForOverlayIfNeeded();
         pushSplitMedia();
         evalSplit("reportPage()");
@@ -1891,6 +2150,7 @@ public final class NavBarService extends Service {
                                         if (splitOn && SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS) return;
                                         splitStateRevision++;
                                         cachedSplit = splitOn;
+                                        QuickSheetService.notifySplitChanged(splitOn);
                                         Log.i(TAG, "stock split on=" + splitOn);
                                         if (splitOn && attached && mapInFront() && !splitPickHidden) {
                                             openOurSplitFirst();
@@ -1959,9 +2219,11 @@ public final class NavBarService extends Service {
     private void pushSplitLyrics() {
         String key = media.title + "\n" + media.artist;
         if (!ThemePrefs.lyrics(this) || !(media.source + "\n" + key).equals(albumKey) || lyricsJson.isEmpty()) return;
-        if (splitLyricsOpen) evalSplit("lyrics(" + quote(key) + "," + quote(lyricsJson) + ")");
+        // 1.0.9: 홈 가사 칸에서 바꾼 손 맞춤을 늘 지금 값으로(받아 둔 JSON 에 다시 넣음)
+        String json = StockLyrics.withOffset(this, key, lyricsJson);
+        if (splitLyricsOpen) evalSplit("lyrics(" + quote(key) + "," + quote(json) + ")");
         if (sheetLyricsOpen && sheet != null && sheetReady) {
-            sheet.evaluateJavascript("window.K8Sheet.lyrics(" + quote(key) + "," + quote(lyricsJson) + ")", null);
+            sheet.evaluateJavascript("window.K8Sheet.lyrics(" + quote(key) + "," + quote(json) + ")", null);
         }
     }
 
@@ -2222,7 +2484,8 @@ public final class NavBarService extends Service {
         String device = phone == null ? "" : sheetDevice;
         String mediaKey = media.title + "\0" + media.artist + "\0" + Boolean.TRUE.equals(media.playing) + "\0"
             + media.position + "\0" + media.duration + "\0" + media.source + "\0" + device + "\0"
-            + albumText + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching + "\0" + barNight;
+            + albumText + "\0" + ThemePrefs.lyrics(this) + "\0" + coverSearching + "\0" + barNight
+            + "\0" + ClimateSheetService.themeDay();
         boolean mediaChanged = !mediaKey.equals(sheetMediaScript);
         boolean coverChanged = !coverImage.equals(sheetCover);
         if (mediaChanged || coverChanged) {
@@ -2233,7 +2496,9 @@ public final class NavBarService extends Service {
                     .append(quote(media.source)).append(',').append(quote(device)).append(',').append(quote(albumText)).append(")")
                     .append(";window.K8Sheet.lyricsEnabled(").append(ThemePrefs.lyrics(this)).append(")")
                     .append(";window.K8Sheet.coverSearching(").append(coverSearching).append(")")
-                    .append(";window.K8Sheet.night&&window.K8Sheet.night(").append(barNight == 1).append(")");
+                    .append(";window.K8Sheet.night&&window.K8Sheet.night(").append(barNight == 1).append(")")
+                    // 1.0.13: 테마 주간 톤이면 밝은 팝업(테마 재생 상세와 같은 색, 사용자 요청 2026-12-11)
+                    .append(";window.K8Sheet.day&&window.K8Sheet.day(").append(ClimateSheetService.themeDay()).append(")");
                 sheetMediaScript = mediaKey;
             }
             if (coverChanged) {
@@ -2289,6 +2554,8 @@ public final class NavBarService extends Service {
             // 분할 화면에선 순정 분할 닫기 단추·왼쪽 지도 누름도 (0,0) 바깥 누름으로 온다: 하단바를 내리지 않는다(검수 2026-12-01)
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getX() == 0 && event.getY() == 0
                     && attached && mapInFront() && !guideBusy && !pickBusy) {
+                noteBarEvent("map touch split=" + (splitPanel != null || cachedSplit) + " trusted=" + naviMonitorTrusted()
+                    + " always=" + ThemePrefs.navBarAlways(NavBarService.this));
                 if (splitPanel != null || cachedSplit) {
                     // 분할 중(바인더 조회 없이 캐시 사용): 분할 닫기 단추·지도 누름도 (0,0) 으로 온다.
                     // 하단바는 내리지 않고, 도우미 감시가 살아 있을 때만 상태를 물어 좌표 찍기 타일을 띄운다.
@@ -2312,6 +2579,7 @@ public final class NavBarService extends Service {
 
     private void hideForStockPick() {
         Log.i(TAG, "hide bar for stock pick " + PICK_HIDE_MS + "ms");
+        noteBarEvent("hide bar for stock pick (trusted=" + naviMonitorTrusted() + " always=" + ThemePrefs.navBarAlways(this) + ")");
         pickRescanPending = false;
         handler.removeCallbacks(pickRescan);
         resumeAfter = SystemClock.elapsedRealtime() + PICK_HIDE_MS;
@@ -2510,9 +2778,13 @@ public final class NavBarService extends Service {
     private void pressPick(final int index) {
         if (pickBusy || guideBusy || !attached || rowParams == null || sessionEnded || !mapInFront() || pickUntil == 0) return;
         pickBusy = true;
-        setRowTouchable(false);
         helperActions.execute(new Runnable() {
             @Override public void run() {
+                // 1.0.11: 차례가 왔을 때 잠근다(앞의 좌표 검사가 최대 8초 걸리는 동안 하단바가 먹통이었다). 그새 상황이 바뀌었으면 안 누른다.
+                if (!lockRowForTap(true)) {
+                    handler.post(new Runnable() { @Override public void run() { pickBusy = false; } });
+                    return;
+                }
                 try { Thread.sleep(250); } catch (InterruptedException ignored) { }   // 터치 안 받음이 창에 적용될 때까지
                 // 그사이 후방 카메라·화면 꺼짐 등으로 세션이 끝났으면 누르지 않는다(검수)
                 final String reply = sessionEnded ? "ended" : MediaKeys.tapPickButton(index);
@@ -2521,6 +2793,7 @@ public final class NavBarService extends Service {
                         setRowTouchable(true);
                         pickBusy = false;
                         guideQuietUntil = SystemClock.uptimeMillis() + 400;
+                        if (index >= 5 && "ok".equals(reply)) routeTapQuietUntil = SystemClock.elapsedRealtime() + ROUTE_TAP_QUIET_MS;
                         showPick("");
                         Log.i(TAG, "pick " + index + " -> " + reply);
                         if (index >= 5 && "stale".equals(reply)) toast("경로 선택이 이미 끝났습니다.");
@@ -2557,9 +2830,11 @@ public final class NavBarService extends Service {
             web.setOnTouchListener(outsideTouch);
             windows.addView(web, params);
             ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
+            QuickSheetService.bringToFront();
             rowParams = params;
             rowHigh = true;
             attached = true;
+            naviMenuOpenedAt = 0;   // 지도로 돌아와 하단바가 붙었으면 메뉴는 끝남
             UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
             if (!cachedSplit) setStockHandleHidden(true);
             showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
@@ -2594,6 +2869,29 @@ public final class NavBarService extends Service {
     /** 하단바 "목적지 검색"으로 순정 통합 검색을 연 때(0 = 아님). 지도로 돌아오면 지운다. elapsedRealtime. */
     static volatile long searchOpenedAt;
 
+    // 1.0.10: 하단바가 사라진 이유를 진단 로그에 남긴다. 차 logcat 버퍼는 순정 로그가 많아 저장 때 15초 분량밖에 없어
+    // (테스터 로그 2026-12-10) "좌표 찍으면 하단바 사라짐" 순간이 안 담겼다 → 최근 60건을 기억해 저장 직전에 K8Diag 로 찍는다.
+    private static final java.util.ArrayDeque<String> BAR_EVENTS = new java.util.ArrayDeque<String>();
+    private static final java.text.SimpleDateFormat BAR_EVENT_TIME = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US);
+
+    static void noteBarEvent(String line) {
+        synchronized (BAR_EVENTS) {
+            BAR_EVENTS.addLast(BAR_EVENT_TIME.format(new java.util.Date()) + " " + line);
+            while (BAR_EVENTS.size() > 60) BAR_EVENTS.removeFirst();
+        }
+    }
+
+    /** 진단 로그 저장 직전에 부른다(HomeActivity). */
+    static void logBarEventsForDiagnostics() {
+        synchronized (BAR_EVENTS) {
+            Log.i("K8Diag", "navbar events (" + BAR_EVENTS.size() + "):");
+            for (String line : BAR_EVENTS) Log.i("K8Diag", "navbar " + line);
+        }
+    }
+    /** 하단바 ≡ 로 순정 내비 메뉴(Menu_Main)를 연 때(0 = 아님). 지도로 돌아와 하단바가 붙으면 지운다. elapsedRealtime.
+     *  1.0.7 실차(2026-12-10 테스터): 메뉴에서 뒤로 가면 순정은 메뉴를 연 앱(테마 홈)으로 돌아와 ⌂ 와 같아 보였다. */
+    static volatile long naviMenuOpenedAt;
+
     private void resumeOverlay() {
         searchOpenedAt = 0;
         if (searchSuspended) Log.i(TAG, "search over: bar back");
@@ -2626,12 +2924,19 @@ public final class NavBarService extends Service {
         // 묻는다. 답(DestRemainTime)에 남은 시간이 온다(1.5초 간격 제한은 refresh 안에 있다).
         if (data.active && data.remaining.isEmpty() && data.arrival.isEmpty()) route.refresh();
         syncGuide(data.active);
+        boolean nightChanged = data.night != barNight;
         barNight = data.night;
+        if (nightChanged && splitReady) {
+            if (splitPanel != null) splitPanel.setBackgroundColor(barNight == 1 ? 0xff1b1a1b : 0xff686765);
+            evalSplit("night(" + (barNight == 1) + ")");
+        }
         String barScript = "window.K8NavBarView.route(" + quote(data.distance) + ","
             + quote(data.remaining) + "," + quote(data.destination) + "," + data.active + ","
             + quote(data.arrival) + "," + quote(data.road) + ");"
             // 순정 내비 주야간에 맞춰 하단바 색(같은 호출에 붙여 보냄, 페이지는 바뀔 때만 다시 칠한다)
-            + "window.K8NavBarView.night&&window.K8NavBarView.night(" + (data.night == 1) + ")";
+            + "window.K8NavBarView.night&&window.K8NavBarView.night(" + (data.night == 1) + ");"
+            // 1.0.7: 전기차면 남은 시간 차례에 거리 대신 도착 배터리(-1 이면 예전처럼 거리)
+            + "window.K8NavBarView.ev&&window.K8NavBarView.ev(" + data.evSoc + ")";
         if (!barScript.equals(lastRouteScript)) {
             lastRouteScript = barScript;
             web.evaluateJavascript(barScript, null);
@@ -2777,7 +3082,8 @@ public final class NavBarService extends Service {
         // 왜 끝났는지 차에서 바로 알 수 있게 부른 줄 번호와 상태를 남긴다(검수).
         StackTraceElement[] where = new Throwable().getStackTrace();
         Log.i(TAG, "end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached
-            + " ready=" + pageReady + " search=" + searchSuspended);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
+            + " ready=" + pageReady + " search=" + searchSuspended);
+        noteBarEvent("end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
         cancelHomeHandoff();
         sessionEnded = true;
         sessionActive = false;
@@ -2860,9 +3166,12 @@ public final class NavBarService extends Service {
         if (guideBusy || pickBusy || !attached || rowParams == null) return;
         final boolean splitNow = (splitPanel != null && !splitClosePending) || cachedSplit;
         guideBusy = true;
-        setRowTouchable(false);
         helperActions.execute(new Runnable() {
             @Override public void run() {
+                if (!lockRowForTap(false)) {   // 1.0.11: 차례가 왔을 때 잠근다(pressPick 과 같음)
+                    handler.post(new Runnable() { @Override public void run() { guideBusy = false; } });
+                    return;
+                }
                 // 하단바를 "터치 안 받음"으로 바꾼 것이 창에 적용되기 전에 도우미가 탭하면 탭이 하단바 미디어 칸으로 갔다
                 // (목록 접을 때 미디어 화면이 열림, 실차 2026-11-23). 적용될 때까지 잠깐 기다린다.
                 try { Thread.sleep(250); } catch (InterruptedException ignored) { }
@@ -2888,6 +3197,66 @@ public final class NavBarService extends Service {
                 }, 150);
             }
         });
+    }
+
+    /** 1.0.13: 예전 도우미(navmenu 모름)·도우미 없음이면 이번 실행 동안 예전처럼 순정 '검색/경로' 메뉴를 연다. */
+    private static boolean quickMenuUnsupported;
+
+    private void tapStockQuickMenu() {
+        if (guideBusy || pickBusy || !attached || rowParams == null) return;
+        final boolean splitNow = (splitPanel != null && !splitClosePending) || cachedSplit;
+        guideBusy = true;
+        helperActions.execute(new Runnable() {
+            @Override public void run() {
+                if (!lockRowForTap(false)) {
+                    handler.post(new Runnable() { @Override public void run() { guideBusy = false; } });
+                    return;
+                }
+                try { Thread.sleep(250); } catch (InterruptedException ignored) { }   // 터치 안 받음이 창에 적용될 때까지
+                final String reply = sessionEnded ? "ended" : MediaKeys.tapNaviMenu(splitNow);
+                if (sessionEnded) return;
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (sessionEnded) return;
+                        setRowTouchable(true);
+                        guideBusy = false;
+                        guideQuietUntil = SystemClock.uptimeMillis() + 400;
+                        Log.i(TAG, "menu key -> stock quick menu: " + reply);
+                        noteBarEvent("quick menu " + reply);
+                        if ("not-map".equals(reply)) {
+                            toast("지도 화면에서 다시 눌러 주세요.");
+                        } else if ("bad".equals(reply) || reply.isEmpty()) {
+                            quickMenuUnsupported = true;   // 도우미가 없거나 예전 판: 예전 ≡(순정 검색/경로 메뉴)로
+                            handle("menu");
+                        } else if (!"ok".equals(reply) && !"ended".equals(reply)) {
+                            toast("순정 메뉴를 열지 못했습니다. 다시 눌러 주세요.");
+                        }
+                    }
+                }, 150);
+            }
+        });
+    }
+
+    /**
+     * 도우미 작업 스레드에서: 아직 누를 때인지 메인 스레드에서 다시 보고(앞 작업을 기다리는 사이 하단바가 떨어졌거나
+     * 지도가 아니거나 좌표 모드가 끝났으면 false) 맞으면 하단바를 터치 안 받음으로 바꾼다. false 면 누르지 말 것.
+     */
+    private boolean lockRowForTap(final boolean forPick) {
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final boolean[] ok = {false};
+        handler.post(new Runnable() {
+            @Override public void run() {
+                ok[0] = !sessionEnded && attached && rowParams != null && mapInFront() && (!forPick || pickUntil != 0);
+                if (ok[0]) setRowTouchable(false);
+                done.countDown();
+            }
+        });
+        try {
+            if (!done.await(600, java.util.concurrent.TimeUnit.MILLISECONDS)) return false;   // 서비스가 끝나며 지워졌으면
+        } catch (InterruptedException ignored) {
+            return false;
+        }
+        return ok[0];
     }
 
     private void setRowTouchable(boolean touchable) {
@@ -2919,8 +3288,11 @@ public final class NavBarService extends Service {
         removeGuide();
         if (!wasAttached) return;
         // 하단바가 사라진 이유를 늘 남긴다(차에서 "K8HomeNavBar bar hidden" 으로 확인, 사용자 요청 2026-12-01)
-        Log.i(TAG, "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
-            + " otherNavi=" + otherNaviStreak + " resumeIn=" + Math.max(0, resumeAfter - SystemClock.elapsedRealtime()));
+        String hiddenLine = "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
+            + " otherNavi=" + otherNaviStreak + " resumeIn=" + Math.max(0, resumeAfter - SystemClock.elapsedRealtime())
+            + " state=" + lastNaviState + " trusted=" + naviMonitorTrusted();
+        Log.i(TAG, hiddenLine);
+        noteBarEvent(hiddenLine);
         try {
             windows.removeViewImmediate(web);
         } catch (RuntimeException failure) {

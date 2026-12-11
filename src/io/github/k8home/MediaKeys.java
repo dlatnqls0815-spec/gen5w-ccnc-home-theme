@@ -144,6 +144,11 @@ final class MediaKeys {
         return askHelper(split ? "guide split" : "guide");
     }
 
+    /** 1.0.13: 순정 지도 '메뉴' 단추(빠른 메뉴)를 도우미가 누른다: "ok" / "not-map" / "not-navi" / "bad"(예전 도우미) / "". 메인 스레드 밖에서. */
+    static String tapNaviMenu(boolean split) {
+        return askHelper(split ? "navmenu split" : "navmenu");
+    }
+
     /** 순정 내비 하위 화면에서 뒤로가기 키를 NEMESIS 도우미로 전달한다(메인 스레드 외에서 호출). */
     static String sendBack() {
         return askHelper("back");
@@ -152,6 +157,11 @@ final class MediaKeys {
     /** 순정 내비 ExSL 현재 상태 조회: "map" / "pick 1111" / "sub ..." / "route-sel" / "unknown" / "not-navi" / "bad" / "timeout" / "". */
     static String queryNaviState(boolean split) {
         return askHelper(split ? "navistate split" : "navistate", 800, true);
+    }
+
+    /** 1.0.7: 순정 지도 주야간·EV 도착 배터리 "ok <주야간> <soc> <분> <m>" / "bad"(예전 도우미) / ""(도우미 없음). 메인 스레드 밖에서. */
+    static String queryNaviInfo() {
+        return askHelper("navinfo", 800, true);
     }
 
     /** 순정 내비 좌표 찍기 단추 찾기: "ok 1011" / "none" / "fail" / "not-navi" / ""(도우미 없음). 몇 초 걸린다. */

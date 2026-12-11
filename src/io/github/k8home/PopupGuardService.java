@@ -108,6 +108,9 @@ public final class PopupGuardService extends Service {
                 // 라디오 위젯 방송은 대역/주파수/방송국/프리셋 변경 직후 오므로 즉시 라디오 OSD 취소 창을 연다.
                 MediaKeys.cancelStockPopup(PopupGuardService.this, "radio");
             }
+            // 1.0.11: USB 다이얼 탐색(시간 흐림 + 다른 곡 이름)은 재생 곡이 그대로라 '들은 곡'(가사 미리 받기 기록)으로 치지 않는다
+            final boolean tuneBrowse = StockMedia.usbTuneCandidate(action, intent.getExtras(), media) != null;
+            StockMedia.noteUsbWidgetForDiag(action, intent.getExtras(), tuneBrowse);   // 1.0.12: 다이얼 탐색 판정 근거(진단 로그)
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
             boolean radioSrc = "fm".equals(next.source) || "am".equals(next.source) || "radio".equals(next.source);
@@ -122,7 +125,7 @@ public final class PopupGuardService extends Service {
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
             }
             media = next;
-            if (!media.title.isEmpty() && !media.placeholderTitle) {
+            if (!tuneBrowse && !media.title.isEmpty() && !media.placeholderTitle) {
                 LyricsPrefetch.get(PopupGuardService.this).notePlayed(
                     media.title, media.artist, media.duration, media.source);
             }

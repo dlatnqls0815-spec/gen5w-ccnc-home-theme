@@ -808,16 +808,25 @@ final class UsbMusicClient {
     }
 
     private void pruneStreamThumbDisk() {
-        File dir = streamThumbDir();
-        File[] files = dir.listFiles();
-        if (files == null || files.length <= STREAM_THUMB_DISK_MAX) return;
-        Arrays.sort(files, new Comparator<File>() {
-            @Override public int compare(File a, File b) {
-                long x = a.lastModified(), y = b.lastModified();
-                return x < y ? 1 : x > y ? -1 : 0;
+        // 1.0.11: 정렬 중에 다른 스레드(readStreamThumbDisk)가 setLastModified 하면 비교값이 바뀌어 TimSort 가
+        // "Comparison method violates its general contract" 를 던지고, 이 스레드(잡지 않음)에서 나면 앱이 죽는다.
+        // 같은 잠금 안에서 시각을 한 번만 읽어 정렬하고, 쓰는 중인 .tmp 는 건드리지 않는다.
+        synchronized (streamThumbDiskLock) {
+            File[] all = streamThumbDir().listFiles();
+            if (all == null || all.length <= STREAM_THUMB_DISK_MAX) return;
+            java.util.List<File> files = new java.util.ArrayList<File>();
+            final java.util.HashMap<File, Long> mtime = new java.util.HashMap<File, Long>();
+            for (File f : all) {
+                if (!f.getName().endsWith(".jpg")) continue;
+                files.add(f);
+                mtime.put(f, f.lastModified());
             }
-        });
-        for (int i = STREAM_THUMB_DISK_MAX; i < files.length; i++) files[i].delete();
+            if (files.size() <= STREAM_THUMB_DISK_MAX) return;
+            java.util.Collections.sort(files, new Comparator<File>() {
+                @Override public int compare(File a, File b) { return Long.compare(mtime.get(b), mtime.get(a)); }   // 최근 것 먼저
+            });
+            for (int i = STREAM_THUMB_DISK_MAX; i < files.size(); i++) files.get(i).delete();
+        }
     }
 
     private static byte[] readAndScaleFile(String path) {

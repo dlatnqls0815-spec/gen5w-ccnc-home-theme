@@ -1,5 +1,221 @@
 # K8 Gen5W 홈
 
+## 1.0.16: 순정 프로필 사진 연동 · 네비 위 퀵 컨트롤 다이렉트 오버레이 · 분할화면 주야간 색 통일 (2026-12-11, 미커밋·차 설치 전)
+- **순정 프로필 사진 연동**(`HeadUnitInfo.profileImage`, `HomeActivity.refreshStockProfilePhotos`):
+  - 순정 `UserProfileManager.getUserImg(user)`(실패 시 `Settings.System` `user_profile_diriver1_img`/`user_profile_diriver2_img`)로 현재 운전자 1·2의 프로필 이미지 번호 확인.
+  - `imgId == 12` 이면 `UserProfileManager.getTmsProfileImage(user)`(기아 커넥트/블루링크 커스텀 사진 PNG 바이트), `1..11` 이면 `com.hkmc.system.app.userprofile` 의 `pro_ic_detailinfo_03_XX` 리소스를 읽어 `k8photo/stockprofile0-<해시>.jpg`·`stockprofile1-<해시>.jpg` 로 제공.
+  - 테마 설정에서 직접 고른 사진(`photo-profile0/1`)이 있으면 우선하고, 비어 있으면 순정 프로필 사진을 자동 표시(`onResume`·초기 로드 시 갱신).
+- **네비 화면 퀵 컨트롤 다이렉트 오버레이**(`QuickSheetService.java`, `assets/quick_sheet.html`, `NavBarService.java`, `ClimateSheetService.java`, `AndroidManifest.xml`):
+  - 1.0.15 의 지도 위 손잡이(`QcPullView`)가 테마 홈으로 나가던 것을 공조 시트(`ClimateSheetService`)와 같은 전체 화면 오버레이(`TYPE_SYSTEM_ERROR`, `QuickSheetService`)로 변경해 네비 화면 위에서 바로 열리고 닫히게 함.
+  - `StockQuickControl` 직접 연동(화면 끄기·밝기 Auto/슬라이더 ×10·안내 음성/효과음 음소거/슬라이더·음성 메모·후석 취침·Wi-Fi 탭/길게 누르기 설정) + `NavBarService.toggleSplitFromQuick()` 으로 네비 분할 화면 즉시 토글.
+  - 주간 톤(`ClimateSheetService.themeDay()`)·언어(`i18n.js`)·터치 비프(`UiBeep`) 연동, 위로 밀기·닫기 단추·제목·하단 손잡이로 닫힘.
+- **분할화면 주야간 색 통일**(`assets/split_panel.html`, `NavBarService.java`):
+  - 기존 `split_panel.html` 은 `is-night` CSS 가 없고 `NavBarService` 도 `K8Split.night` 를 부르지 않아 늘 어두운 색(`#0d0d0e`/`#1d1e20`)이었음.
+  - 하단바(`navbar.html`)와 맞춰 주간 `#686765`(카드 `#525150`), 야간 `is-night` `#1b1a1b`(카드 `#2f2e2d`)로 통일하고, `NavBarService` 가 분할 초기 로드(`sendSplitInitial`) 및 `pushRoute` 주야간 전환 시 `K8Split.night(barNight == 1)` 와 WebView 바탕색을 함께 갱신.
+- **Claude 이어서(19:17 재빌드, 같은 1.0.16 덮어씀 — 차에 깐 적 없음)**: 사용자 "퀵가이드 버튼은 없애" → 지도 위 손잡이를 그리지 않는 투명 띠(480×30, 1920 기준, 위쪽 가운데)로 바꾸고 **아래로 쓸 때만** 열림(누르기 무시). 프로필 사진 진단 로그 `stock profile user=N imgId=N api=true/false` 추가(순정 `HKMC_UserProfile.apk` 에 `pro_ic_detailinfo_03_01..11` 있음 확인, imgId 번호 체계는 실차 로그로 확정). PC Edge 로 `quick_sheet.html` 주간·야간 캡처 정상(JS 오류 0). 19:14 차 꺼짐(핑 없음) → 설치·실차 확인 못 함.
+- 검증: `c30_check.py`(index·navbar·split_panel·quick_sheet) 0곳, JS 문법 OK, `bar_guard.cjs` 통과, `build.py` → `deliverables/검수전/k8home-1.0.16.apk`(`versionCode=244`, 서명 검증 통과). 도우미 변경 없음 → APK 만 `pm install -r` 가능(사용자 승인 후 설치).
+
+## 1.0.15 추가: 순정 지도에서 퀵 컨트롤 · 라디오 렉(1.0.14) · 지도 미디어 팝업 주간 (2026-12-11 15:11 차에 설치, 미커밋)
+- 같은 1.0.15 빌드(15:05, `deliverables/검수전/k8home-1.0.15.apk`, md5 `4c62513a…c4e72`)에 바로 위·아래 제미나이 작업(cleanup-109 이식, 퀵 컨트롤 밝기 ×10)도 들어 있음(APK 풀어 확인). 도우미 변경 없음 → APK 만 `pm install -r`.
+- **순정 지도 퀵 컨트롤**(사용자 요청): `NavBarService` 가 지도 위쪽 가운데(분할이면 지도 칸 x=640, 아니면 960)에 240×46(1920 기준) 손잡이 창 `K8HomeQuickPull`(흰 알약 막대)을 둔다. 아래로 18px 당기거나 누르면 `handle("quick")` → 테마 홈을 `EXTRA_OPEN_QUICK` 으로 띄우고 웹 `K8Home.openQuickFromMap()`(퀵 컨트롤 열림, `qcFromMap`).
+  사용자가 닫으면(위로 밀기·닫기 단추·제목·뒤로) `qc-back-to-map` → `openNavigation(true)`. 다른 화면으로 가며 바로 닫힘(instant)·홈이 가려짐(onPause → `clearQuickFromMap`)이면 지도로 안 돌아감.
+  하위 화면·검색·좌표 찍기·시트·패널 동안 숨김(분할 손잡이와 같이 `syncSkin` 에서). 퀵 컨트롤은 홈 웹 안에 있어 별도 창으로 옮기지 않았다.
+  실차: 15:12 지도(분할)에서 손잡이 창이 붙고 순정 시계 칸 위에 보이는 것 확인. 주행 중(25km/h)이라 열기·닫기 시험은 안 함.
+- **라디오 렉(1.0.14)**: 순정 라디오가 같은 위젯 방송을 초당 10~12번 보냄 → `StockMedia.radio()` 가 값이 같으면 그대로 반환(실차 10초: mediaChanged 88 → 0). 남은 부하였던 앰비언트 `CarRelay` 기록기는 k8-ambient-sync 0.4.6 에서 기본 끔(그 저장소 PROGRESS).
+- **지도 미디어 팝업 주간(1.0.14)**: `media_sheet.html` `html.day` + `K8Sheet.day()`, NavBarService 가 `ClimateSheetService.themeDay()` 로 넘김. 실차 확인 전.
+- 검증: c30_check 0, bar_guard 32개 같음, JS 문법 OK.
+
+## 1.0.15: `claude/ccnc-cleanup-109` 미병합 작업 이식 (가짜 화면 삭제 · 홈 프로필 사진 · ccNC 테마 설정 9탭 · 순정 날씨 · DMB 고정 · 속도 진단) (2026-12-11, 미커밋·실차 확인 전)
+- 원인: 2026-12-10 별도 워크트리(`../k8-ccnc-home-theme-cleanup`, 브랜치 `claude/ccnc-cleanup-109`, v1.0.7 기준)에서 완료된 가짜 화면 삭제 및 홈 상단 햄버거(`≡`) → 프로필 사진 변경 작업이 미커밋·미병합 상태로 남아 본 작업 폴더(`minimax/ccnc-settings`, 1.0.9~1.0.14)에 빠져 있었음.
+- 반영(사용자 승인 2026-12-11, 1.0.13/1.0.14 미커밋 작업 전부 유지):
+  - **웹(`assets/index.html`, `assets/i18n.js`)**: 홈 `#profile-btn` 햄버거(`≡`) → `#profile-avatar` 프로필 사진(없으면 사람 윤곽 SVG, 탭 시 순정 사용자 프로필), 가짜 화면 삭제(테마 설정 하위 화면 전부·날씨·하이브리드·프로필 선택·검색·음성 메모), ccNC 테마 설정 9개 탭(`THEME_SET_TABS`), 앱 타일 정리(`tiles109`: K8 마이드라이브 기본 숨김·날씨 `stock-weather`·하이브리드 `stock-hev`), i18n EN/ES 34쌍 추가(중복 0). 현대 차량 `connectBrandName()` 및 1.0.9~1.0.14 변경 유지.
+  - **자바**: `StockApps.WEATHER`, `HomeActivity`(`stock-weather`, `voiceMemo` 순정 앱만, `sound-write-toggle` 문구), `StockMedia.dmb()`(`"dmb".equals(owner)`만 수신), `VehicleSpeed`(CAN 10초 재시도 · 등속 3표 나눗수 보정 · 5초 진단 로그).
+  - **도구**: `tools/bar_guard.cjs`(`EXTRA` 삭제 4건 → 테마 설정 탭 4건, 기존 150ms 안정화 루프 유지), `tools/c30_preview.cjs`(`weather`/`hybrid` 제거), 사용자 승인 후 `node tools/bar_guard.cjs --update`로 `tools/bar_baseline.json` 갱신(32개 화면).
+- 검증: `c30_check.py` 0곳, JS 문법 OK, `i18n.js` 중복 0, `bar_guard.cjs` 32개 화면 기준값 일치, PC Edge 스모크 테스트(프로필 사진 반영·`settings-profile`/`settings-car` 호출·9개 탭 전환·`pageErrors: 0`), `build.py` APK 빌드(`deliverables/검수전/k8home-1.0.15.apk`, `versionCode=243`, 서명 검증 통과).
+
+## 퀵 컨트롤 화면 밝기 단위 수정 (2026-12-11 14:56, 1.0.15 에 포함·15:11 차에 설치됨, 미커밋)
+- 제보: 퀵 컨트롤 화면 밝기를 어디로 해도 똑같이 어두움.
+- 원인: 순정 DisplaySettings(`private/oem/displaysettings/ds.dump.txt`, `bu.A`)는 밝기 1~100 을 검사한 뒤 **×10** 해서 `VideoSetupManager.setUserBrightness/setManualBrightness` 로 넘기고, 서비스(`private/oem/autoservice`, VideoSetupService)는 그대로 마이컴 0x81A(16비트)로 보냄. 최소값 `getMinManualBrightLevel` 도 ÷10 해서 씀. test149 가 ×10 을 빼서 1~100 → 실제 0.1~10% 로 늘 어두웠음(test149 의 진짜 해결은 Auto→수동 전환).
+- 수정(`StockQuickControl`): 쓸 때 ×10, `getLastManualBrightLevel` 읽을 때 ÷10. 1.0.15 APK(md5 `4c62513a…c4e72`) dexdump 로 `writeBrightnessLocked` 의 `mul-int/lit8 …, 10` 확인, 차 설치본 versionName 1.0.15(15:11:50). 밝기 막대 실차 확인 전.
+- 차에서 볼 것: 막대 10%·50%·100% 로 밝기가 눈에 띄게 달라지는지, 진단 로그 `brightness N -> N*10`.
+
+## 1.0.13: ≡ = 순정 지도 빠른 메뉴 · 주간 팝업(공조·재생 상세·퀵 컨트롤) · USB 좋아요 즉시 (2026-12-11, 미커밋·차에 설치됨, 1.0.12 위)
+- 사용자 요청(차에서): 하단바 ≡ 누르면 순정 지도 '메뉴' 팝업(경로 탐색·주변 정보·위치 저장·내 차 위치 공유·주변 교통정보·화면 끄기)이 떠야 함. 1.0.7 의 ACTION_NAVI_MENU 는 전체 화면 '검색/경로'(Menu_Main)였음.
+  - 실차 adb: 순정 하단바 '메뉴'(x 4~143, y 628~716) 탭 → 장면은 Map_Normal 그대로, ExSL `quick menu state updated: screen(1), state(1)`. 하단바 붙은 채 가능.
+  - 도우미 `navmenu`/`navmenu split`(KeyHelper): ExSL 상태가 평범한 지도(하위 화면·경로 선택·좌표 찍기 아님)일 때만 (73,672) 탭, 아니면 `not-map`. 분할 좌표는 같다고 추정(미확인).
+  - NavBarService `tapStockQuickMenu`: 길안내 목록 단추와 같은 방식(하단바 잠깐 터치 안 받음). 도우미 없음·예전 판(`bad`/빈 답)이면 이번 실행 동안 예전 Menu_Main.
+  - 실차 확인: 14:07 ≡ 3번 → `menu key -> stock quick menu: ok` ×3, 하단바 붙은 채 팝업 표시.
+- 주간 팝업: 재생 상세 시트 `.cc-sheet-panel`(#262626 고정 + 주간 남색 글자 → 안 보임, 실차 사진), 퀵 컨트롤 서랍, 곡 숨김 확인 창에 주간 색. 공조 팝업(climate_sheet.html)은 `html.day` 스타일 + `K8Sheet.day()`, 톤은 index.html `setHomeMapLightMode(wantLight)` → `ClimateSheetService.setThemeDay`. 계절 테마 주간일 때만(기본 ccNC 는 늘 어두움). 실차 캡처로 공조·재생 상세 확인, 퀵 컨트롤은 못 봄.
+- USB 좋아요: 켜기/끄기 직후 순정 isThumbUpSong 을 다시 물어 그 값을 써서, 저장이 늦으면 옛 값 → 안 바뀐 것처럼 보임(추정). `StockFavorite` 은 보낸 값을 돌려주고 5초 동안 같은 곡 조회에 보낸 값 우선(로그 `usb thumb now X (sent Y)` 로 순정 지연 확인 가능). 웹은 하트 먼저 바꾸고, 실패 시 되돌림, '좋아요' 목록은 다음 열 때 강제 새로 받기(`usbFavDirty`). 차에서 USB 재생 중 확인 필요.
+- 이 판에는 같은 폴더의 다른 세션 미커밋 변경(라디오 편성표 메모·blob 그림 = "라디오 렉", 가사 USB 도구)도 들어 있음.
+- 설치: 무선 adb 가 7MB 한 번에 보내면 끊겨(offline, adbd 응답 없음 → 헤드유닛 재시작으로 복구) 1MB 조각으로 보내 차에서 합치고 md5 확인 후 `nemesis install --update`.
+- 검증: c30_check 0, bar_guard 36 같음, JS 문법 OK. 산출 `deliverables/검수전/k8home-1.0.13.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.13-USB.zip`(sha256 `6f41fa65…160835fc`).
+
+## 1.0.12: v1.0.10 실차 테스트 보고(2026-12-11) 반영 (미배포·실차 확인 전, 1.0.11 위)
+- 보고: ① 비프음 잘 됨 ② USB 뒤로 한 단계씩 잘 됨 ③ 재생 목록에서 다이얼로 곡 탐색 시 지금 곡과 탐색 곡이 같은 색, EQ 도 탐색 곡으로 이동(1.0.10 수정 안 먹음) ④ 라디오 프로그램·그림 안 나옴(홈 미표시, 재생 화면은 방송 이름만) ⑤ 지도 검색 → 안내 시작 누르면 하단바 깜박임. 이번 테스트 진단 로그는 없음.
+- **③ 다이얼 탐색**
+  - 순정 `HKMC_USBMusic` odex 를 `tools/odex_unquick.py` + `dexdump -j -d` 로 풀어(`private/oem/usbmusic/`) 확인: 위젯 방송(`j/a.ba`)은 바뀐 항목만 비트로 골라 만든다(1 표지, 2 반복, 4 filename, 8/16 시간, 32 색, 64 invisible, 512 가수, 8192 재생 상태, `update_key` 로 같이 보냄). 흐림과 탐색 곡 이름이 **따로 올 수 있는데** 1.0.10 은 한 방송에 둘 다 있어야 후보로 봐서 놓친 것이 가장 유력.
+  - `StockMedia`: 마지막 흐림 값을 기억(`usbDim`, 15초 상한) → 이름만 온 방송도 흐림 중이면 후보. 후보가 늘어 실제 곡 변경을 탐색으로 오판할 위험 → 홈·하단바 모두 탐색 판정 1.2초 뒤 바인더에 한 번 더 묻고 그 곡이 실제 재생 중이면 곡 변경으로 받음(`queryUsbTune` attempt 1, 로그 `usb tune was a track change`).
+  - 색: 크리스마스(금색)·카피바라(호박색) 계절 테마에서 지금 곡 강조색이 탐색 줄 호박색과 거의 같았음 → 탐색·이동 중 줄을 계절·주야간 무관 **하늘색 점선 테두리 + 꽉 찬 '탐색' 표**(`index.html` 스타일 맨 끝, 12-08 호박색 덮어쓰기 규칙 대체, `.cc-pl-row` 도). 가사 탭 왼쪽 재생 목록에도 다이얼 탐색 곡 표시. 에뮬레이터 크리스마스 주간·야간 캡처 확인.
+  - 진단 로그: `K8Diag usb …` 최근 40건(USB 위젯 방송 중 filename/invisible 든 것의 키 목록·흐림·후보 여부, 홈 바인더 판정). 다음 로그 한 번으로 방송 순서(이름이 흐림보다 먼저 오는지)·바인더가 탐색 곡을 답하는지 확정 가능. 이름이 흐림보다 먼저 오면 이번 수정으로도 안 잡힘 → 그때 순서 반영.
+- **④ 라디오 편성표**: 에뮬레이터에서 자바부터 끝까지(1.0.10 은 화면 흉내로만 확인) 시험 — KBS 는 정상(홈 타일 그림·프로그램). **SBS 서버(CloudFront)는 IPv6 8개 + IPv4 4개 주소인데 IPv6 가 안 통하는 망에서 주소마다 8초씩 연결 시도 → 한 번에 약 3분, 그동안 편성표 작업 스레드가 막혀 다른 방송국·다음 요청도 안 나옴**(에뮬레이터 실측, 스레드 덤프 `IoBridge.connect`).
+  - `RadioSchedule.getBytes`: 따로 된 스레드에서 받고 12초 상한, 시간 초과·연결 실패면 그 서버 IPv4 주소로 HTTP + Host 머리글 한 번 더(공개 편성표, 기존 HTTPS 실패 → HTTP 재시도와 같은 규칙), 성공한 서버는 앱이 떠 있는 동안 처음부터 IPv4. 연결 5초·읽기 10초. 에뮬레이터: SBS 첫 요청 12초 뒤 IPv4 로 성공 → 재생 화면 "12시엔 주현영 / 12:00 ~ 14:00 · 다음 14:00 두시탈출 컬투쇼"+그림.
+  - 못 띄운 이유를 재생 화면 둘째 줄에: Wi-Fi 아님 → "Wi-Fi 연결 시 프로그램 정보 표시", KBS·MBC·SBS 아닌 방송국 이름(RDS) → "프로그램 정보는 KBS·MBC·SBS만 지원"(이름 없이 주파수만이면 안 띄움). 홈 타일은 예전처럼 안 그림. 번역 영/서 추가.
+  - 진단 로그: `K8Diag radio station=… wifiNow=… schedule=[어제/오늘 결과] result=… image=…`.
+  - 차에서 안 나온 원인 후보(로그 없어 미확정): Wi-Fi 아님(내장 LTE 는 일부러 안 씀) · 지원 안 하는 방송국 · 위 IPv6 지연. 다음 진단 로그의 `K8Diag radio` 로 확정.
+- **⑤ 안내 시작 깜박임**: 12-03 실차 로그(`private/logs/car-routesel2-live.txt`)에서 하단바 '안내 시작'(pick 5) 성공 뒤 0.77초 지나서야 `navi state -> map`. 그사이 도우미가 아직 `route-sel` 이라 답해 원래 하단바 → 경로 단추 → 원래 하단바로 왕복(교차 페이드)한 것. `NavBarService.routeTapQuietUntil`: 경로 단추(5~7) 성공 뒤 2.5초 동안 route-sel 답 무시, route-sel 아닌 실제 상태가 오면 바로 풂. 에뮬레이터로는 못 봄(순정 내비·도우미 필요).
+- 검증: c30_check 0, bar_guard 36 같음, i18n 중복 0, 에뮬레이터 11개 화면 페이지 오류·FATAL 없음, 라디오 KBS/SBS/CBS(안내 문구) 확인.
+- 산출: `deliverables/검수전/k8home-1.0.12.apk`(sha256 `c2890ba3…a8fd1985`), `Gen5W-ccNC-Home-NEMESIS-1.0.12-USB.zip`(sha256 `3bdac669…3b559aec`, 도우미 변경 없음 → APK 만 덮어도 됨).
+- 차에서 볼 것: ① USB 재생 중 재생 목록에서 다이얼 돌림 → 탐색 곡만 하늘색 점선·'탐색', 지금 곡 색·EQ 그대로 → 끝나면 **진단 로그 저장**(`K8Diag usb`) ② 다이얼 누르거나 다음 곡으로 실제로 바뀔 때 제목·EQ 가 1~2초 안에 따라오는지 ③ Wi-Fi 연결 상태에서 KBS·MBC·SBS → 홈·재생 화면 프로그램·그림(SBS 는 첫 표시까지 최대 십수 초), 안 나오면 재생 화면 둘째 줄 문구 확인 + 진단 로그(`K8Diag radio`) ④ 지도 검색 → 하단바 '안내 시작' → 깜박임 없이 원래 하단바.
+
+## 1.0.11: 전체 랙·버그 검토(Claude + 제미나이) 수정 (2026-12-11, 커밋 `b8df411`·실차 확인 전, 1.0.10 위)
+- 방법: Claude 가 직접 검토·에뮬레이터(Chrome 30) 실측 + 파세오 제미나이 4 Neon 에이전트 2개(웹/자바, 읽기 전용)에게 검토를 맡겨 받은 30건을 코드로 하나씩 검증 → 맞는 것만 고치고, 고친 코드를 다시 제미나이에게 검토받아 지적 반영. 시험 스크립트는 `private/emu/review/`(usbrows·contacts-edge·fixes-edge·radio-timing2·vis·bg·idle·timeline).
+- 실측: Chrome 30 은 `document.hidden` 이 undefined, `visibilitychange` 안 옴, 다른 앱으로 가도 `webkitHidden` false → 코드의 숨김 조건은 차에서 무력. 다만 테마가 뒤에 있으면 rAF 멈추고 CPU 0.4%(25초 지도 스냅샷도 onPause 에서 StockMapPreview 비활성이라 안 찍힘) → 고치지 않음. 가만히 있는 홈 CPU 약 5%.
+- **웹(index.html·split_panel.html)**
+  - 연락처 500줄 한 번에 그리기(에뮬레이터 0.5초 멈춤) → 처음 40줄, 스크롤 끝 근처에서 80줄씩(`renderPhoneBook`, `phoneBookRowsHtml` 은 줄 배열 반환).
+  - USB·멜론·지니 목록(최대 300줄·썸네일)을 다이얼 탐색·곡 바뀜·일시정지 때 통째로 갈아 끼움 → `patchChildList` 가 `#cc-u-list` 면 `patchUsbRows` 로 바뀐 줄만(줄마다 `__k8html`, 12줄 넘으면 통째). 일시정지 EQ 도 바로(`updateMusicPlayButtons` 에 `#cc-u-list .eq-bars`).
+  - 라디오 목록: 처음 들어갈 때 동기 읽기(차 0.7초)를 두 번 함 → 이번 진입 뒤 읽은 목록이면 0.4초 뒤 다시 안 읽음(`radioListsReadAt`). 다시 들어갈 땐 예전처럼 지난 목록 먼저, 0.4초 뒤 새로.
+  - USB 곡 넘김 중 빈 소스 3.5초 대기가 그사이 바꾼 BT·FM 표시를 지움(옛 판 Edge 재현) → 다른 소스가 오거나 화면에서 바꿨으면 버림.
+  - 앱 페이지 미리 그리기가 홈 밖에서 페이지마다 0.7초 재예약·타이머 번호 무한 누적 → 페이지당 타이머 하나·3초, 빈 뒷페이지는 끝냄.
+  - 차 키로 빠른 설정 서랍 숨길 때 끌던 막대·닫힘 애니메이션 정리(`hideQuickDrawerNow`), `openMedia` 가 재생 시트를 안 닫던 것.
+  - 바로가기 이름 `escapeText`, 분할 위젯 0개에서 넘기면 NaN 으로 멈춤, 홈 지도 카드 글자 매초 다시 쓰기(번역값 비교), 효과음 꺼짐이면 탭마다 단추 판별 안 함, LRC `[mm:ss:xx]`(홈·분할 = 재생 시트와 같게), 분할 칸 라디오에서 가사 켜면 '가사 찾는 중' 고착, 라디오 그림 확인은 소스 바뀔 때·그림 떠 있을 때만.
+- **자바**
+  - `UsbMusicClient.pruneStreamThumbDisk`: 정렬 중 다른 스레드가 시각을 바꾸면 TimSort 예외로 앱 종료 가능 → 잠금 안에서 시각 한 번만 읽어 정렬, .jpg 만.
+  - `NavBarService.pressPick/toggleGuide`: 하단바 터치를 바로 막고 앞의 좌표 검사(최대 8초) 뒤에 줄 서서 먹통 → 작업 차례에 `lockRowForTap` 으로 다시 확인(붙어 있음·지도·좌표 모드)하고 잠금, 아니면 취소. `sampleStockState` 의 `viewRev` 는 메인 스레드에서.
+  - `StockQuickControl`: Wi-Fi 신호 방송마다 상태 전체 전송 → Wi-Fi 값이 바뀔 때만. `StockMapPreview`: 검은 프레임 재검사 6번 뒤 2초 간격. `LyricsPrefetch.recentlyDone`: 500곡 찬 뒤 새 곡 무시 → 맨 앞 곡까지 비교. `StockPlaylist`: 음원별 요청 세대. `SettingsBackup`: 음원 바꿀 때마다(허브 최근 순서) 사진 포함 백업 → 10초 묶음·낮은 우선순위.
+- **2차 검토(사용자 "다른 버그는 없나?", 제미나이 계정 2 자바 12건 검증)**
+  - `BootReceiver.launcherInFront`: 테마도 HOME 이라 기본 홈 미지정 차에선 resolveActivity 가 선택 창을 돌려줘 시동 후 자동 실행이 안 됨 → 앞 화면이 (테마 말고) HOME 앱 중 하나인지로.
+  - `CustomKeyGuard.handleCustomShortcutBroadcast`: ☆ 길게 누르는 중·직후 백업 방송이 테마 홈으로 덮음 → MEDIA 와 같은 keyDown/longTriggered 검사.
+  - USB 다이얼 탐색: `NavBarService` 에도 홈과 같은 바인더 확인(`checkUsbTuneBrowse`) → 내비 하단바·분할 칸 곡 표시가 탐색 곡으로 안 바뀜. `PopupGuardService` 는 탐색 방송을 가사 미리 받기 기록(notePlayed)에 안 넣음. 홈 확인 결과는 그사이 음원이 바뀌었으면 버림.
+  - 하단바 🔍 검색 뒤 다른 앱으로 가면 `searchOpenedAt` 도 지움(≡ 메뉴와 같게; 지도로 정상 복귀 때는 원래 attach/resumeOverlay 가 지움).
+  - `StockTransport.NatureDirect.connected`: 연결 전에 고른 첫 트랙을 실제 재생한 뒤 팝업 닫기·화면 갱신(USB 와 같게).
+  - `LyricsUsbImport.scan`: 이미 가져온 USB 를 만나면 return → continue(다른 포트의 새 가사 USB).
+  - `RadioSchedule.trimImageFiles`: img-*.jpg 만 정리(편성표 .json 은 안 지움). `HomeActivity.openProjectionScreen` 폴백: 그새 다른 화면이면 연결 설정을 안 띄움.
+  - 번역: '이동 중'(Switching/Cambiando), '전체 목록'(All/Todos, 연락처·문자 머리).
+  - 웹 2차(제미나이 세 계정 모두 한도 → Claude 직접): navbar 좌표 찍기 교차 페이드·재생 시트·공조 시트·경로 칸·모서리 버튼 이상 없음. Chrome 30 비호환 문법·API(ES6, NodeList.forEach, closest, dataset 등) 검색 0건. `private/i18n/scan.cjs en` 영어 화면에 남은 한국어 16곳은 전부 PC 미리보기 예시 데이터.
+  - 보류: 다음/이전 연타 합치기(의도), 도우미 3건(am start 실패도 ok, 로그 저장 section 시간 제한 없음, 1월 1일 logcat 연도) — USB 묶음 변경이라 다음에.
+  - **앞유리 서리 제거 1.5초 보정(사용자 승인 2026-12-11, 반영)**: `StockCabin.climate()` 가 OFF/AUTO/바람 방향 때 `frontDefogSeq` 를 안 올려, VR 공조 경로 차(아반떼 N 등)에서 앞유리 서리 제거 직후 1.5초 안에 바꾸면 1.5초 뒤 폴백이 BLOWER_MODE 5 를 다시 보냈다 → 그때 `frontDefogSeq` 를 올려 기다리던 보정을 취소, 첫 송신이 실패하면 보정도 예약 안 함. 송신이 줄기만 하는 쪽. K8(화면 공조 경로)은 해당 없음.
+- 검증: c30_check 0, i18n 중복 0, bar_guard 36 같음, Edge 시험(위 스크립트) 통과, 에뮬레이터 1.0.11 11개 화면 페이지 오류 없음·FATAL 없음.
+- `tools/bar_guard.cjs`: 화면이 들어오는 움직임 중에 재서 가끔 실패하던 것(커밋된 1.0.10 도 화면구성 › 테마 설정 차흉내 15번 중 2번) → 위치가 두 번 같게 나올 때까지(최대 1.5초) 기다린 뒤 잰다. 고친 뒤 15번 중 0번, 전체 3번 통과. 같은 이유로 `hideQuickDrawerNow` 는 서랍이 닫혀 있으면 클래스를 건드리지 않음.
+- 산출: `deliverables/검수전/k8home-1.0.11.apk`(sha256 `84098e5b…5dfb40442`), `Gen5W-ccNC-Home-NEMESIS-1.0.11-USB.zip`(sha256 `f098c98a…03d6963`, 도우미 변경 없음 → APK 만 덮어도 됨). 2차 수정·핸들 열선 뗌·앞유리 보정 포함(다시 빌드 후 c30_check 0, bar_guard 36 같음, 에뮬레이터 11개 화면 페이지 오류·FATAL 없음). 빌드 때 Git Bash 에 `K8_PLAYWRIGHT` 가 없으면 bar_guard 가 모듈을 못 찾아 '비율이 기준값과 다르다'로 멈춤 → 환경변수 먼저.
+- 보류(이유): 도우미 logcat 합치기·명령 스레드 분리(USB 묶음 변경, 도우미 `tap` 중 navistate 실패 → 하단바 18초 숨김은 '좌표 찍으면 하단바 사라짐' 후보 — 1.0.10 진단 로그 `K8Diag navbar` 의 trusted 값으로 확인), `MediaKeys.cancelStockPopup` 연사(순정 팝업 다시 보일 위험), `shouldInterceptRequest` 디코드·UI 스레드 IPC 이동(구조 변경), marquee class 감시·하단바 진행선 전환·지도 스냅샷 CSS 필터(실차 측정 필요; 주간 홈↔앱 스와이프 랙 제보 시 스냅샷 필터를 자바 `LIGHTEN` 행렬로 옮기는 것이 1순위), 사진을 prefs 밖 파일로 분리.
+- **핸들 열선 뗌 신호(사용자 승인 2026-12-11)**: `StockCabin.wheel()` 이 누름(1) 뒤 150ms 뗌(0)을 공조 시트 작업 스레드에 예약해, 시트를 150ms 안에 닫으면 `quitSafely()` 가 뗌을 버렸다 → 전용 스레드 `k8home-cabin-release` 에 예약(보내는 값·횟수 그대로). 음성 경로의 1초 상태 보정은 뒷유리 열선처럼 `MediaWork.HANDLER`. 실차에서 핸들 열선 눌렀다 바로 시트 닫기 확인 필요.
+
+## 배포: v1.0.10 테스트 릴리스(Pre-release) (2026-12-10)
+- 브랜치 `minimax/ccnc-settings` 푸시(`4075f3e`, 1.0.9 `8d4b76a` 도 같이 올라감) → Release `v1.0.10` Pre-release, Latest 는 v1.0.4 그대로. 첨부 USB 묶음 sha256 `3ead9c2c…f60bd1c7`, APK `67b4ca3a…fe75063b`(내려받아 같음 확인). v1.0.8·1.0.9 는 따로 릴리스하지 않고 v1.0.10 에 포함.
+- 설치: v1.0.7 이상이면 APK 만, v1.0.4 이하는 USB 묶음. "차에서 봐 주세요" 6항목은 아래 1.0.10 절의 "차에서 볼 것"과 같음.
+- 커밋에서 뺀 것: `AGENTS.md`(가사 USB 배포 규칙 한 줄)·`tools/lyrics_usb*`·`tools/build_lyrics_usb_dist.py` 등 다른 세션의 가사 USB 작업과 미추적 파일들.
+
+## 1.0.10: V1.0.7 실차 테스트 보고(테스터, 2026-12-10) 반영 (미배포·미커밋·실차 확인 전, 1.0.9 위)
+- 근거 로그 `K8-ccNC-log-20261210-100021.txt`(1.0.7): logcat 은 순정 로그가 많아 10:00:12~26 약 15초뿐이고 K8 태그 3줄. 도우미 keys.log 는 며칠치가 남아 이걸로 판단.
+- **① 비프음 — 홈 지도·미디어 타일, 지도 하단바**: 홈 타일 그림 칸은 `<canvas>`(home-map/media/phone-canvas)가 덮는데 `beepTarget` 이 CANVAS 를 만나면 바로 "소리 없음"으로 끝났음 → 캔버스는 건너뛰고 부모(data-open)로 판단. 하단바(navbar.html)는 따로 된 웹뷰라 비프 코드가 없었음 → `tap()`(단추 click 만, 밀기는 아님) → `K8NavBar.beep()` → `NavBarService.tapBeep()` → `ThemePrefs.touchBeep`(새 키 `touch-beep`, 홈 JS `prepareTouchBeep` 가 `K8Host.setTouchBeep` 로 복사) 켜져 있으면 `UiBeep.play`(순정 비프).
+- **② 지도 ≡ → 메뉴에서 뒤로 = 홈**: keys.log 에 `exsl scene -> Menu_Main` 이 찍혀 ≡ 로 순정 메뉴는 열림. 순정 메뉴에서 "<" 로 나오면 순정은 메뉴를 연 앱(테마 홈)으로 돌아옴 → 하단바 "목적지 검색"과 같은 방식: `NavBarService.naviMenuOpenedAt`(메뉴 요청 때 설정, 하단바가 지도에 다시 붙거나 미지원 폴백·⌂ 시 지움) → `HomeActivity.onResume` 에서 홈 인텐트가 아니면 `openNavigation(true)`(로그 `back from stock navi menu: reopen map`). 순정 ⌂ 는 홈 인텐트라 그대로 홈.
+- **③ USB 목록 뒤로 → 한 번에 맨 위**: `‹ 뒤로`가 drill 을 '' 로 비웠음. 들어갈 때 상위 폴더를 `view.stack` 에 쌓고 `musicBrowserUp()` 이 한 단계씩. 하단바 ← (`K8Home.back`)도 음악 목록 하위 폴더에선 화면을 나가지 않고 한 단계 위로.
+- **④ 다이얼 곡 탐색 = 지금 곡 색·EQ 가 같이 이동**: 순정 USB(`HKMC_USBMusic` odex 문자열 `onPlayerSearched`, `clearTuneMode`, `send Time Dim is`)는 다이얼을 돌리면 재생은 그대로 두고 위젯 방송에 `invisible=true`(시간 흐림) + 탐색 곡 `filename` 을 보냄 → 테마가 곡 변경으로 받음. 1.0.4 의 `seeking` 색 수정은 다른 경로(우리 목록 누름)라 효과 없었음.
+  - `StockMedia.usbTuneCandidate`(USB·흐림·다른 곡 이름일 때만 후보) → `HomeActivity.checkUsbTuneBrowse` 가 controls 스레드에서 순정 바인더 tx 114(읽기, `UsbCoverArt.queryCurrentPlayInfo`)로 지금 재생 곡을 물어 이름이 다르면 탐색(로그 `K8Media usb tune browse: …`, JS `K8Home.usbTuneBrowse` → 그 줄만 호박색 "탐색" 6초·목록 자동 스크롤 `data-useek`, 지금 곡·EQ 그대로, 실제 곡 변경 확정 시 즉시 해제), 같거나 못 물으면 예전처럼 곡 변경으로 다시 처리. 탐색 표시 i18n `탐색` 영/서 추가.
+  - 실제 곡 바뀜에도 흐림이 오면 바인더 한 번 묻는 만큼(수십 ms) 제목이 늦게 바뀜. 차에서 `logcat -s K8Media` 확인.
+- **⑤ 라디오 편성표·앨범아트**: `RadioSchedule.java` 신규(KBS·MBC·SBS 공개 편성표, Wi-Fi 일 때만 하루 1회 캐시, 내장 LTE 미사용, HTTPS 신뢰 실패 시 HTTP 재시도, `stripBom` `'\uFEFF'`, `StockMedia` `radio_sound_off` NPE 수정). `HomeActivity.requestRadioProgram()` → JS `K8Home.radioProgram` → 홈 미디어 타일(프로그램 이미지·`방송국 · 지금 프로그램`)과 라디오 재생 화면(현재 프로그램·시간·`i18nT('다음')` 다음 프로그램·이미지)에 반영.
+- **하단바 좌표 찍기 때 사라짐(사용자: 왜 자꾸)**: 1.0.4 이후 NavBarService·도우미에서 좌표 찍기 경로 변경은 없음(1.0.7 은 ≡ 메뉴·EV·주야간만, 도우미는 `NaviInfoWatch` 추가뿐 — 따로 된 스레드·소켓 명령이라 navistate 를 막지 않음). 테스터 keys.log 는 12-08 07:30 뒤로 `exsl scroll` 이 없어 그 장면이 기록에 없음. 숨는 경로는 ⓐ `nav-bar-always` 꺼짐 → 지도 누를 때마다 18초 내림 ⓑ 도우미 감시 5초 넘게 응답 없음(`naviMonitorTrusted` false) → `mapTouched` 예전 방식 ⓒ ExSL `sub …` 2번 → 떼기. 어느 쪽인지 다음 로그로 정하려고 **최근 60건 하단바 사건**(map touch split/trusted/always, navi state 바뀜, hide for stock pick, bar hidden 이유+state+trusted, end session)을 메모리에 모아 진단 로그 저장 직전 `K8Diag navbar …` 로 찍게 함. 코드 동작은 안 바꿈.
+- 검증: build.py·build_nemesis.py 통과(`c30_check` 0, `bar_guard` 36 같음, i18n 중복 0). Edge `private/emu/v110/check.cjs`: 지도 캔버스 탭 → 비프 1회·`setTouchBeep(true)`, 하단바 ← → `BEEP,back`. 라디오 편성표 홈·재생 화면 캡처(`private/emu/v110/home-radio2.png`, `radio-screen.png`, `radio-sbs.png`) 확인. 폴더 한 단계 뒤로·다이얼 탐색·메뉴 복귀는 PC/에뮬레이터로 못 봄(차 필요).
+- 검토 후 수정(Claude, 같은 날 다시 빌드): ① USB 다이얼 탐색 확인(바인더) 결과가 그사이 온 새 곡 방송(filename 있음)을 덮어쓰지 않게 `usbTuneSeq` 를 새 USB 곡 방송마다 올림(탐색 표시도 낡으면 버림) ② 라디오 방송국이 바뀌면 이전 방송 프로그램·그림을 바로 지우고 다른 방송국 결과는 버림(`radioProgStation`, `RadioSchedule.forgetLast/last(station)`) ③ 프로그램 그림 받기 실패는 10분 동안 다시 안 받음 ④ 빈 편성표는 저장하지 않고 10분 뒤 다시(예전에 저장된 빈 표도 무시) ⑤ 순정 메뉴를 연 뒤 내비·테마가 아닌 앱(순정 라디오·전화 등)이 앞에 오면 `naviMenuOpenedAt` 지움 → 나중에 테마로 돌아와도 지도 안 엶 ⑥ 하단바: 250ms 겹쳐 눌러 버려지는 동작엔 비프 안 냄 ⑦ 가사 USB: 설치된 폴더에서 설치 스크립트 다시 실행 시 자기 복사 오류 막음, 사용법에 제거 방법 보충. (좌표 찍기 안내 중 하단바 비프는 자바 쪽이 무시해도 남 — 그대로 둠)
+- 산출: `deliverables/검수전/k8home-1.0.10.apk`(sha256 `67b4ca3a…fe75063b`), `Gen5W-ccNC-Home-NEMESIS-1.0.10-USB.zip`(sha256 `3ead9c2c…f60bd1c7`, 도우미 1.0.7 과 같음 → APK 만 덮어도 됨).
+- 차에서 볼 것: ① 홈 지도·미디어 타일 그림 칸·지도 하단바 단추 비프(설정 끄면 둘 다 안 남) ② 지도 ≡ → 순정 메뉴 → "<" → 지도로(하단바 다시) ③ USB 파일 › 폴더 › 하위 폴더 → ‹ 뒤로/하단바 ← 한 단계씩 ④ USB 재생 중 다이얼 돌림 → 탐색 곡만 호박색 "탐색"·자동 스크롤, EQ 는 지금 곡에, 다이얼 눌러 재생하면 즉시 그 곡으로 ⑤ Wi-Fi 연결 중 KBS/MBC/SBS 라디오 → 홈·재생 화면에 지금/다음 프로그램과 그림 ⑥ 좌표 찍기로 하단바가 사라지면 **바로** 진단 로그 저장 → `K8Diag navbar` 줄.
+- 작업 트리의 `tools/lyrics_usb*` 등 수정은 다른 세션 것(이번 작업 아님).
+
+## 1.0.9: 가사 싱크 · Wi-Fi 미탑재 차(JMK 동글 핫스팟) 가사 받기 (2026-12-10, 미배포·미커밋·실차 확인 전, 1.0.8 위)
+- 포함: 1.0.8(진단 로그 날씨) + 다른 세션의 미커밋 변경(차량 브랜드 현대/기아 구분 `HeadUnitInfo.vehicleBrand`, 마이현대 문구 i18n, `StockPhone`) — 그쪽 기록은 따로 없음.
+- **가사 싱크**
+  - 홈 `index.html mediaChanged`: 곡(제목)·음원이 바뀐 방송에 위치가 없으면 가사 시계 `mediaPos=0`(전엔 이전 곡 위치에서 계속 흘렀다. 재생 시트·분할 칸은 이미 0 으로 했음). AA·CarPlay 처럼 곡 바뀔 때만 오는 위젯에서 크게 어긋나던 것.
+  - 다른 버전 가사: `StockLyrics.fetch` 가 맞춘 가사의 곡 길이 `dur`(초, LRCLIB `duration`·NetEase ms/1000)를 저장. 저장 가사의 `dur` 가 지금 곡과 3초 넘게 다르면 Wi-Fi 일 때 다시 찾고, 못 찾으면 있던 것 유지(`lengthMismatch`, `dur` 없는 예전·USB 가사는 그대로). JS 는 길이 모른 채(0초) 찾았으면 길이를 알게 된 뒤 한 번 더 요청(`lyricsReqSec`).
+  - 손 맞춤: 홈 가사 칸 오른쪽 위 `− ±0.0s +`(0.5초 단위, ±10초, 가운데 누르면 0). `K8Host.setLyricsOffset` → prefs `lyrics_offset`(곡 키 해시). `StockLyrics.request` 가 모든 화면 콜백 JSON 에 `offset` 을 넣고, `NavBarService.pushSplitLyrics` 도 보낼 때마다 지금 값으로(`withOffset`). 재생 시트·분할 칸 `calcLyricsIndex` 에 `lyricsOffsetMs`.
+- **JMK 동글 "Wi-Fi 끊김"**: `StockLyrics.isWifiConnected` = 안드로이드 TYPE_WIFI 또는 `wirelessDefaultRoute()`(`/proc/net/route` 기본 경로가 `wlan·rtwlan·rtw·wl·ra` 이름 인터페이스로 나가고 켜져 IPv4 있음, 2초 캐시, 바뀌면 `K8Lyrics wireless default route:` 로그). 실시간 가사·미리 받기 모두 적용. 내장 LTE(rmnet 등)는 여전히 안 씀.
+  - 진단 로그 저장 직전 `K8Diag network android=<종류/상태> up=[인터페이스] wirelessDefaultRoute=<이름|null> lyricsWifi=<true|false>`(IP·MAC 없음).
+- 검증: Edge `private/emu/lyr109/lyr_test.cjs`(aa·bt: 곡 A 200초 → 곡 B 위치 없음 → `line0`, 요청 `Song B|0` → 길이 알게 된 뒤 `Song B|201` 한 번, +6초 → `line1`·`+6.0s`, 0 으로 되돌림, JSON offset 11초 → `line2`, 오류 0), `views_test.cjs`(시트·분할 오류 0). 에뮬레이터: `eth0`→`rtwlan0` 이름 바꿔 동글 흉내 → 안드로이드 `mobile` 인데 `wirelessDefaultRoute=rtwlan0 lyricsWifi=true`(바꾸기 전 false), 실제 LRCLIB 받기 성공(`Butter`, `dur:165`), 끝나고 `eth0` 복구. `c30_check` 0, `bar_guard` 36 같음, i18n 중복 0.
+- 산출: `deliverables/검수전/k8home-1.0.9.apk`(sha256 `033b6425…ab1089172`), `Gen5W-ccNC-Home-NEMESIS-1.0.9-USB.zip`(sha256 `fd19699b…a60bbd27`, 도우미는 1.0.7 과 같음 → APK 만 덮어도 됨).
+- 차에서 볼 것: ① JMK 동글 차에서 가사 미리 받기·실시간 가사가 받아지는지, 진단 로그 `K8Diag network` 줄(인터페이스 이름이 `rtwlan…` 이 아니면 `isWirelessName` 에 추가) ② CarPlay·AA·BT 곡 넘김 직후 가사가 처음부터 맞는지 ③ 맞춤 단추가 시트·분할 칸 가사에도 반영되는지(다음 곡부터 아니라 바로).
+
+## 조사: 제보 3건 — 가사 싱크 · JMK 동글 핫스팟에서 "Wi-Fi 끊김" · HUD 앨범 (2026-12-10, 코드 변경 없음)
+- **가사 싱크**: JS `lyricsIndex()` = `mediaPos + (재생 중 경과) + 300ms`. `mediaChanged` 는 `position >= 0` 일 때만 `mediaPos` 를 갱신 → 곡이 바뀐 방송에 위치가 없으면 **이전 곡 위치에서 계속 흘러감**(BT 는 1초 위치 방송으로 곧 맞지만, AA·CarPlay 위젯은 곡 바뀔 때만 오고 위치 항목은 실차 미확인). 또 곡 길이를 모르면(seconds=0) LRCLIB search·NetEase 가 길이 확인 없이 첫 결과(다른 버전·라이브)를 고름. 수정안: 곡 바뀌면 위치 0·그 시각부터, 길이 모르면 싱크 가사 대신 글 가사 또는 길이 알게 되면 다시 찾기, 가사 칸에 ±0.5초 맞춤(곡별 저장).
+- **JMK 동글 "Wi-Fi 끊김"**(23년식 Wi-Fi 미탑재 K8): `StockLyrics.isWifiConnected` = `getActiveNetworkInfo().getType()==TYPE_WIFI` 만 인정. 우리 차는 내장 `wlan0`(안드로이드가 WIFI 로 앎). JMK 핫스팟은 JMK 스크립트가 올리는 `rtwlan*` 인터페이스(easy-access 기록: 5555 를 `lo`·`rtwlan+` 만 허용)라 안드로이드 연결 관리자에 Wi-Fi 로 안 잡힐 가능성 큼 → 미리 받기뿐 아니라 **실시간 가사도 전혀 안 받음**. 수정안: 커널 인터페이스(`wlan*`·`rtwlan*`, IPv4, 기본 경로 `/proc/net/route`)도 Wi-Fi 로 인정, 진단 로그에 인터페이스·경로 추가. 확인: 제보자 차 `ip addr`·`dumpsys connectivity`.
+- **HUD 앨범 미표시**: 테마는 HUD/클러스터에 아무것도 보내거나 막지 않음, 순정 앨범 파일도 안 지움(자기 캐시만). 순정 BTAudio 는 클러스터로 제목·가수(`onUpdateClusterInfo`, `isApplySendArtistNameForHUD`, `ro.product.opt.hud.artist`)만 보내는 코드가 보이고 그림 보내는 코드는 못 찾음. 어떤 음원인지·테마 없이(순정 화면)도 안 뜨는지 확인 필요.
+  - 추가(2026-12-10): 순정 클러스터 API(`automotive` `IClusterService`/`ClusterManager`, `private/oem/automotive.dump.txt`)의 미디어 쪽은 글자만 — `updateClusterInfo(IIIString,Z)`, `updateClusterWithArtistInfo`/`WithFolderInfo(IIIString,String,Z)`, `updateClusterInfoWithArtistForMusicStreaming(IIIString,String,String,Z)`, 라디오·재생 시간. 그림(byte[]·Bitmap·Uri) 받는 미디어 메서드 없음(byte[] 는 내비 CAN 프레임용뿐). → HUD/계기판 앨범 그림은 순정 경로로 불가. 글자(제목·가수) 전송은 Binder 송신이라 사용자 승인 전 금지.
+
+## 조사: 해외 제보 "시동 후 미디어 음량이 끄기 전 값이 아니라 15로" (2026-12-10, 코드 변경 없음)
+- 테마 코드: 부팅 때는 홈만 염(BootReceiver). 미디어 음량 쓰기는 사운드 화면 슬라이더(`setMediaVolume`)·음량 키(`adjustVolume`)를 사용자가 누를 때만, 마이컴 `setVolume` 은 퀵 컨트롤 내비 안내·효과음만. 프로필은 읽기만(`StockVehicle`). → 테마가 시동 때 음량을 바꾸는 경로 없음.
+- 순정 5W `SoundSettings`: "기능별 음량 › 오디오 음량 자동 줄이기"(en "Start-up Volume Limit", es-US "Limitar volumen al dar arranque", 키 `STARTUP_VOL_LIMIT`, `defaultStartUpVolume`) — 시동 때 음량이 공장 기준보다 크면 낮추고, 곧바로 다시 켜면 이전 값 유지. 즉 끄기 전 값으로 안 돌아오는 것은 순정 동작일 수 있음.
+- 5W 음량은 음원·프로필별 저장(차 덤프 settings `VOLUMEGROUP_<음원>_<USER_1|USER_2|GUEST>`): 우리 차 FM·USB·멜론 8/10/6, 블루투스 따로 11/15/30. 시동 때 다른 음원(BT 재연결 등)이나 다른 프로필(키 인식)이 잡히면 그 값이 나옴 — "15"는 이쪽일 가능성.
+- 확정하려면 제보자 진단 로그(시동 직후 1분 안 저장): `MicomAudioService setVolumeInternal`(streamType·VolumeGroupIndex·level), BT 연결, `startUpVolLimit` 줄. 우리 로그엔 시동 직후 구간이 없음.
+
+## 1.0.8: 진단 로그에 날씨 값 넣기 (2026-12-09, 미배포·미커밋, 1.0.7 위)
+- 문제: 진단 로그(USB)는 차 logcat 버퍼(1~3분)만 담는데 테마는 날씨를 20분마다만 물어, 저장 순간 날씨 줄이 거의 없었음(12-08 실차 로그에 `K8StockWeather` 0줄). 도우미(uid system)는 테마 파일을 못 읽음(`theme.xml: Permission denied`) → 파일 칸 대신 logcat 으로.
+- `HomeActivity.logWeatherForDiagnostics()`(저장 스레드, `save-log` 직전): `StockWeather.requestNow()` 로 순정에 한 번 더 묻고 최대 2초 기다린 뒤 `K8Diag` 한 줄 — `weather reply response in Nms: {temp,type,sunrise,sunset,rain,ok,at}` 또는 `no reply in 2s, last <종류> Ns ago: {…}`/`none since start`. 위치 정보 없음. 바로 뒤 도우미가 `logcat -d` 를 덤프하므로 파일에 들어감.
+- `StockWeather`: `latest` volatile, 마지막 방송 시각·종류(`response`/`unavailable`/`update-error`).
+- 검증: 에뮬레이터(묶음 도우미 + 가상 USB): 저장 누르고 0.5초 뒤 응답 방송 → `K8Diag weather reply response in 1003ms: {"temp":7,…}` 다음 `helper log -> pull …`. 응답 없음 → `no reply in 2s, last response 26s ago`. (에뮬레이터는 앱이 USB·sdcard 에 못 써 파일 저장은 실패 — 예전부터 같음.) `c30_check` 0, `bar_guard` 36 같음.
+- 산출: `deliverables/검수전/k8home-1.0.8.apk`(sha256 `e7b4eeff…9582c3928`), `Gen5W-ccNC-Home-NEMESIS-1.0.8-USB.zip`(sha256 `ec2fee81…80c35632`, 도우미는 1.0.7 과 같음).
+- 차에서 볼 것: 진단 로그 파일에서 `K8Diag` 검색 → `reply response` 면 순정이 날씨를 줌, `no reply` 면 순정 날씨(Kia Connect)가 응답 안 함.
+
+## 배포: v1.0.7 테스트 릴리스(Pre-release) (2026-12-09)
+- 브랜치 `minimax/ccnc-settings` 푸시(`d5bd73c`) → Release `v1.0.7` Pre-release(태그 `d5bd73c`), Latest 는 v1.0.4 그대로. 첨부 USB 묶음 sha256 `1ba4a985…7af4c5e`, APK `10ebab27…347e522b`(내려받아 같음 확인).
+- 릴리스 설명의 "차에서 봐 주세요": ① 순정 언어 English/Español → 테마 따라옴(직접 고른 적 있으면 "시스템 언어 따르기") ② 내비 지도 ≡ → 순정 메뉴·재탐색·닫으면 하단바 복귀(앱 목록이 뜨면 실패) ③ 전기차만 5초마다 "🔋% | 남은 시간", 순정 예상 배터리와 같은지·흔들림 ④ 해 뜰/질 무렵·터널에서 지도 색 = 하단바 색 ⑤ 순정과 같은 비프음, 순정 비프 끄면 안 남 ⑥ USB·멜론·지니 오른쪽 칸 겹침·시크 ⑦ 문제 시 진단 로그 USB 저장.
+- 설치는 USB 묶음(도우미 변경). APK 만이면 EV 배터리·지도 주야간 우선은 동작 안 함.
+
+## 1.0.7 추가(다른 세션의 1.0.7 작업 위에, 2026-12-09, 미커밋·실차 확인 전)
+- **USB·멜론·지니 3단 오른쪽 칸**: ccNC 순서로 앨범(300px, 위 108) → 곡 이름·가수 → 재생바 → 이전/재생/다음(522). `.cc-k-art.cc-u-art` 와 `.cc-u-cur-*`/`.cc-u-prog`/`.cc-u-seek-hit`/`.cc-u-like` 세로 자리만 바꿈(가로·폭 그대로라 시크 손잡이 계산 8+pct*3.27 유지). Edge 확인 `private/emu/np-layout/`.
+- **터치 효과음이 안 들리던 원인**: 로그 `K8-ccNC-log-20261209-205349`에서 우리 AudioTrack streamType 12 → output 102 startOutput/stopOutput(0.27초)까지 정상인데 스피커로 안 나옴. 순정 내비는 마이컴 `startGuideVoice/endGuideVoice` 로 통로를 연다.
+  사용자 결정(2026-12-09): **순정 비프음 그대로** → `UiBeep` 가 `MicomAudioManager.beep()`(순정 런처가 터치마다 부르는 것)를 따로 된 스레드에서 호출. mp3·SoundPool 제거(`build.py` 에서 `assets/sfx/touch-beep.mp3` 뺌, 파일은 남김). 설명 문구 한·영·서 갱신. 차에서 `logcat -s K8Beep MicomAudioManager` 로 `stock beep ready`·`beep()!` 확인.
+- **라디오 프로그램·곡(사용자 요청, 조사만)**: 비공식·인증 없는 편성표 JSON 이 PC 에서 응답함 — KBS `static.api.kbs.co.kr/mediafactory/v1/schedule/weekly?rtype=json&local_station_code=00&channel_code=<21 1R·22 2R·23 3R·24 1FM·25 2FM·26 한민족>&program_planned_date_from/to=yyyyMMdd`(`program_title`, `service_start_time`/`end`, `image_w`),
+  MBC `miniapi.imbc.com/Schedule/schedulelist`(`Channel` STFM/FM4U/CHAM, `LiveDays`, `StartTime`/`EndTime` HHmm, `ProgramTitle`, `HDPicture`/`Picture`), SBS `static.cloud.sbs.co.kr/schedule/Y/M/D/{Power|Love}.json`(`title`, `start_time`, `program_image`), CBS `POST www.cbs.co.kr/schedule/radio/ajax`.
+  지금 곡은 MBC `miniapi.imbc.com/music/somitem?rtype=json` 만(2026-12-09 21시엔 `[]`). 라디오 소리는 마이컴 직결이라 소리 인식은 불가. 와이파이일 때만 받게(가사와 같은 규칙). 근거 PR: Kang-Jacob-GitLB/episodive#136(라이선스 미확인 → 코드 복사 금지, 주소만 참고).
+
+## 1.0.7: 제보 4건 — 언어 시스템 따르기 · ≡ 순정 내비 메뉴 · EV 도착 배터리 · 지도 주야간 우선 (2026-12-09, 미배포·실차 확인 전, 1.0.6 위)
+- **언어(제보: 순정 언어를 es/en 으로 바꾸고 재시작해도 한국어)**: 테마 언어는 `화면구성 › 테마 설정`에만 있었고, 설정 타일은 기본으로 순정 설정을 열어 사용자는 순정 언어만 바꿨음.
+  - `ThemePrefs.language()`: 저장값이 없거나 `auto` 면 시스템 언어(`Configuration.locale`, es/en/그 밖 ko). `languageSetting()`(auto/ko/en/es). 이미 직접 고른 값은 그대로.
+  - `HomeActivity`: `K8Host.themeLanguage()`(동기, "<그릴 언어>,<선택>") — 첫 화면부터 그 언어. `setLanguage('auto')` 허용, `languageChanged(lang, setting)`. 시스템 언어가 바뀌어 홈이 다시 뜨면 `syncFlags` 가 하단바·공조·코너에도 알림.
+  - `index.html`: `LANG_LIST` 맨 위 "시스템 언어 따르기", `설정 › 일반 › 언어`에 테마 언어 목록(`gen-lang-list`) + 기존 시스템 언어/순정 열기. i18n 영/서 4개(중복 0).
+  - GitHub Release `v1.0.0` 설명 맨 위에 "이 판은 언어 전환 안 됨 → v1.0.3 이상" 3개 언어 경고(자산은 그대로).
+- **≡ (내비 위 하단바)**: ccNC 매뉴얼 — ⌂ 홈, ≡ 그 앱의 메뉴 목록(지도: 주변 교통정보·재탐색·주행 가능 거리(EV)·경로·내 차 위치 공유·주변 정보·사고 속보·위치 저장·내비게이션 설정). 예전 ≡ 는 테마 앱 목록이라 ⌂ 와 거의 같았음.
+  - `NavBarService.handle("menu")`: 하단바가 붙어 있고 순정 지도가 앞이면 `StockNavigation.MENU`(`com.hkmc.intent.action.ACTION_NAVI_MENU`, 순정 내비 `NaviBroadcastRecevier` 수신, 음성인식 `cmdNaviMenu` 도 같은 방송). 1.5초 안에 하위 화면이 안 뜨면 "fall back to theme apps" 로그 + 예전 동작, 그 실행 동안은 바로 예전 동작.
+- **EV 도착 배터리**(참고 `neev-c5g/ccnc-theme-for-5w`, All rights reserved → 코드 복사 없이 로그 형식만): 순정 `I/Navi` `[NEngRG][P][TBT][Items] typ:0 … ico:103 … soc:<%> rt:<분> rd:<m>`(ico:103 = 목적지, EV 아니면 soc:255 — K8 로그 전부 255).
+  - 도우미 새 `NaviInfoWatch` + 명령 `navinfo` → `ok <지도주야간 0|1|-1> <soc|-1> <분|-1> <m|-1>`. 물을 때만 `logcat -s ExFW:I Navi:I`, 90초 안 물으면 정지, 목적지 줄은 10초 지나면 -1, 다시 시작하면 주야간 -1 부터(버퍼에서 다시 읽음).
+  - `StockRoute`: 화면 구독 중 `MediaKeys.queryNaviInfo()` 를 길안내 중 3초·아니면 10초(도우미 없음/예전 판이면 60초)마다. `Snapshot.evSoc`(길안내 중만).
+  - `navbar.html` `K8NavBarView.ev(soc)`: 남은 시간 차례에만 거리 대신 배터리 그림 + `69%`(15% 이하 주황), 도착 시각 차례엔 거리. 두 모양 중 넓은 폭으로 칸 고정(전환해도 구분선·목적지 안 움직임).
+- **주야간(EV6 제보: 07:40 지도 주간·하단바 야간)**: 예전엔 조도 `ILLUMINATE`·내비 `DAYNIGHT_CHANGED` 중 마지막 값 + `register()` 마다 조도 sticky 재적용 → 해 뜬 직후처럼 조도(야간)와 지도(주간)가 다르면 지도와 어긋남.
+  - `StockRoute`: `naviNight`(DAYNIGHT_CHANGED·도우미 ExFW `screen daynight Change… daynight(1 주간|2 야간)`) 우선, 모를 때만 `sysNight`(조도). 듣지 않는 동안 조도가 바뀌었으면(sticky ≠ 지도 값 받을 때 조도) 지도 값 버림. 로그 `… day/night -> night [map]|[system]`.
+- 검증: 도우미 파서 PC 시험 `private/i18n/NaviInfoWatchTest.java` 10개 + K8 실차 로그 재생(15:15:20 야간 → 15:15:53 주간, 조도와 일치). Edge 하단바 `private/emu/ev107/ev_test.cjs`(거리↔배터리, 자리 고정, 야간, ev(-1) 예전대로, 오류 0), 언어 화면 `lang_test.cjs`(auto→es→auto 저장·번역). 에뮬레이터: 저장값 없음 + 시스템 es → 홈 스페인어(`lang-es.png`), 묶음 도우미 띄워 내비 uid 로 가짜 ExFW·Navi 줄 → 테마 `helper [map] day/night -> night/day`, `ev destination soc 69`. `helper_exsl_emu.py --package` 경로 선택 흐름 통과(실패 2건은 1.0.4 때와 같은 linker 경고 섞임). `c30_check` 0곳, `bar_guard` 36개 같음. 에뮬레이터 시스템 언어는 ko/KR 로 되돌림(테마 언어 저장값은 지워져 auto).
+- 산출(위 "1.0.7 추가" 비프음·USB 3단 배치까지 합친 판, 21:30 다시 빌드): `deliverables/검수전/k8home-1.0.7.apk`(sha256 `10ebab27…347e522b`), `Gen5W-ccNC-Home-NEMESIS-1.0.7-USB.zip`(sha256 `1ba4a985…7af4c5e`, 도우미 포함 — EV·지도 주야간은 도우미도 같이 바뀌어야 함). 합친 뒤 `c30_check` 0곳, `bar_guard` 36개 같음, Edge EV·언어 시험 오류 0.
+- 차에서 볼 것: ① 내비 지도에서 ≡ → 순정 메뉴(재탐색 등)가 열리는지, 닫으면 하단바 복귀. 안 열리면 `logcat -s K8HomeNavBar` "fall back". ② 주야간: `logcat -s K8StockRoute K8KeyHelper` 의 `navinfo map day/night`, `[map]`. ③ EV(제보자 EV6): 길안내 중 5초마다 `🔋69% | 35분`, `ev destination soc`. K8 은 표시 안 됨이 정상. ④ 순정 언어 영어로 바꿔 테마가 따라오는지(테마 언어를 직접 고른 적 있으면 그 값 유지).
+
+## 배포: v1.0.4 GitHub main·Release(Latest)·NEMESIS 스토어 파일 (2026-12-09)
+- `main` 에 1.0.4 커밋(`d6339f7`)만 병합(`d32fc7b`, 1.0.5·1.0.6 은 안 넣음) + README 한·영·서(배지·내려받기·변경 이력) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.4-USB.zip`(1.0.3 묶음 대체) → `15f5b92` 푸시.
+  작업은 임시 worktree(`%LOCALAPPDATA%\Temp\k8main-104`, 지움)에서 해 현재 브랜치 작업 파일은 안 건드림.
+- Release `v1.0.4`: 테스트 → 정식·Latest 로 바꾸고 설명 정리(USB 묶음 sha256 `321d8e43…736f7e13c`, APK `729f353f…06ba3fad`). 테스트 `v1.0.6` 은 Pre-release 그대로. 실차 확인 전 배포.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-1.0.4.zip`(sha256 `244ab521…15eff4f3`, USB 묶음 안 `packages/` 의 그 파일).
+
+## 1.0.6: 가사 미리 받기 — 다 받은 뒤 다시 눌러도 "또 받는" 것처럼 보이던 문제 (2026-12-08, 미배포·실차 확인 전, 1.0.5 위)
+- 제보: 가사를 다 받았는데 또 누르면 또 받는다. 코드상 저장된 곡은 파일만 보고 넘어갔지만(PRE_CACHED), ① 목록을 다시 모으고 "받는 중 N/전체"가 처음부터 올라가
+  다시 받는 것처럼 보였고 ② 받다 실패한 곡(시간 초과·HTTP 오류·JSON 오류)은 기록이 없어 누를 때마다 1.2초 간격으로 다시 받았다(가사 없음 7일 재시도는 의도).
+- `StockLyrics.prefetchSync`: 실패 곡을 prefs `lyrics_prefetch_fail`(파일 이름 → 시각)에 적고 하루 동안 `PRE_SKIPPED`(인터넷 안 씀, 대기 없음). 멈춤·Wi-Fi 끊김은 실패로 안 적음, 받으면 지움, 4000개 넘으면 오래된 것 정리.
+- `LyricsPrefetch`: 끝까지 받으면 prefs `lyrics_prefetch_run`(doneAt·들은 곡 수·곡 수). 10분 안에 다시 누르고 들은 곡 기록이 그대로면 목록 모으기 없이 `phase=already`.
+  상태 JSON 에 `skipped`·`recheck`(전에 끝까지 받은 적 있음).
+- 화면(`lyrPreNoteText`): 다시 받을 땐 "확인 중 N / 전체", 새로 받은 게 없으면 "이미 다 받았습니다: 새로 받은 곡 없음", 실패+건너뜀은 "나중에 다시 받을 곡 N곡". i18n 영/서 패턴 추가.
+- 검증: Edge 에서 상태 4가지 문구 확인(`private/emu/beep/lyrpre_test.cjs`), i18n 영문 변환 확인, `c30_check` 0곳, `bar_guard` 36개 같음. 실제 받기는 에뮬레이터에 Wi-Fi 가 없고(다른 작업 test161 사용 중) 차 확인 필요.
+- 산출: `deliverables/검수전/k8home-1.0.6.apk`(sha256 `aa3c4c26…13e9db7`), `Gen5W-ccNC-Home-NEMESIS-1.0.6-USB.zip`(sha256 `4dad8c95…961b7612`).
+- 차에서 볼 것: 다 받은 뒤 바로 다시 누름 → 곧바로 "이미 다 받았습니다". 10분 뒤 누름 → "확인 중"이 빠르게 끝나고 "새로 저장 0곡". `logcat -s K8LyricsPre`(`skipped N`, `already done`).
+
+## 1.0.5: 테마 터치 효과음(비프음) + 켜기/끄기 (2026-12-08, 미배포·실차 확인 전, 1.0.4 위)
+- 요청: 사용자가 준 `censor-beep-1280hz-130ms.mp3` 를 테마 안에서만 단추 누를 때 내고, 설정에 켜기/끄기.
+- 조사: 순정 5W 비프음은 안드로이드 파일이 아니라 마이컴이 냄(`MicomAudioManager` `REQ_BEEPSOUND`, `BeepSoundType`). 차 프레임워크(`private/split-fw/framework-dump.txt`)
+  `AudioManager.STREAM_NAVI = 12`, `NUM_STREAM_TYPES = 16`(퀵 컨트롤의 69 는 마이컴 번호라 안드로이드 스트림 아님).
+- 자바 `UiBeep`(새): `assets/sfx/touch-beep.mp3` 를 files 로 풀어 `SoundPool`(스트림 수 > 12 면 STREAM_NAVI, 아니면 STREAM_SYSTEM), 60ms 안 연타 무시, `onDestroy` 해제. 로그 `K8Beep`.
+  `K8Host.touchBeepPrepare()`·`touchBeep()`. `build.py` 가 mp3 를 APK 에 넣음.
+- JS(`index.html`): `state.touchBeep`(기본 켜짐, 저장 `touchBeep`), 화면구성 › 테마 설정 "터치 효과음" 스위치(`data-local=toggle-touch-beep`), i18n 영/서.
+  문서 캡처 단계 touchstart/move/end 로 "짧게(0.7초 안) 눌렀다 뗀 곳이 누를 수 있는 것"(BUTTON/A/SELECT/LABEL/체크·라디오, data-open/idx/card/qc/widget-card, role=button, onclick, cursor:pointer)일 때만. 끌기·밀기·빈 곳은 소리 없음. 하단바·분할 칸 등 다른 웹뷰는 아직 없음.
+- 검증: Edge 시험 `private/emu/beep/beep_test.cjs`(단추 1회, 밀기 0, 빈 칸 0, 카드 1, 끄면 0, 저장 `touchBeep:false`, 페이지 오류 0), `c30_check` 0곳, `bar_guard` 36개 같음.
+  에뮬레이터는 같은 시간 다른 작업(test161)이 설치 중이라 소리 재생은 못 봄.
+- 산출: `deliverables/검수전/k8home-1.0.5.apk`(sha256 `22288706…74dd4`), `Gen5W-ccNC-Home-NEMESIS-1.0.5-USB.zip`(sha256 `b4477f8f…3a7cd`).
+- 차에서 볼 것: 단추 누를 때 소리가 나는지·크기(내비 안내 음량을 따를 것으로 예상), 음악 재생 중 누를 때 음악이 잠깐 줄어드는지(내비 스트림이라 줄 수 있음), 순정 비프와 겹치는지. `logcat -s K8Beep`(`prepare stream=12`, `loaded status=0`).
+  안 들리거나 음악이 줄면 `UiBeep.pickStream` 을 STREAM_SYSTEM(1)/MUSIC(3)으로 바꿔 시험.
+
 ## 1.0.4: 홈 재생 단추 모양 고정 · 재생 목록 이동 중 곡 색 · 멜론 이전 곡 표지 수정 (2026-12-08, 미배포·실차 확인 전)
 - 실차 로그 `K8-ccNC-log-20261208-150312.txt`(1.0.3, logcat 1분) 분석. 원본은 `private/logs/`.
 - **홈 재생/정지 단추 모양 고정**: `renderHomePlayButton()` 이 `<svg id="home-play-ico">.innerHTML` 에 대입 → Chrome 30 은 SVG 요소에 innerHTML 이 없어 값만 붙고 그림은 처음(일시정지) 그대로. `setSvgShapes()`(div 안 `<svg>` 로 파싱 후 자식 이동)로 교체, 에뮬레이터에서 재생 rect,rect ↔ 정지 path 확인. 다른 SVG innerHTML 대입은 없음(검색).

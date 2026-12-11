@@ -1,6 +1,7 @@
 package io.github.k8home;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.util.Log;
@@ -52,6 +53,9 @@ final class StockLyrics {
     private final File keepDir;        // 1차 영속: /sdcard/K8Home/lyrics (NEMESIS 업데이트에도 남음)
     private final File backupKeepDir;  // 2차 영속 폴백: /data/nemesis/logs/k8home.keys/lyrics (postinstall 777, 업데이트에도 남음)
     private static final long NONE_RETRY_MS = 7L * 24 * 60 * 60 * 1000;   // "가사 없음"은 7일 뒤 다시 찾아본다
+    private static final long FAIL_RETRY_MS = 24L * 60 * 60 * 1000;     // 미리 받기에서 실패한 곡은 하루 동안 다시 받지 않는다
+    private static final String FAIL_PREFS = "lyrics_prefetch_fail";      // 파일 이름(해시) → 실패 시각
+    private static final int FAIL_PRUNE_AT = 4000;
     private static final int KEEP_MAX_FILES = 20000;                      // 곡당 수 KB, 넘으면 오래된 것부터 지움(USB 가져오기 포함)
     private static final Object CACHE_IO_LOCK = new Object();
     private static final java.util.Set<String> IN_FLIGHT_KEYS = new java.util.HashSet<String>();
@@ -60,6 +64,40 @@ final class StockLyrics {
     private Runnable pending;
     private boolean scheduled;
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+
+    // 1.0.9: 곡별 가사 손 맞춤(ms). 키 = 가사 키(제목·가수) 해시. 0 이면 지움.
+    private static final String OFFSET_PREFS = "lyrics_offset";
+
+    static int offset(Context context, String key) {
+        if (key == null) return 0;
+        return context.getSharedPreferences(OFFSET_PREFS, Context.MODE_PRIVATE).getInt(Integer.toHexString(key.hashCode()), 0);
+    }
+
+    static void setOffset(Context context, String key, int ms) {
+        if (key == null || key.isEmpty()) return;
+        android.content.SharedPreferences prefs = context.getSharedPreferences(OFFSET_PREFS, Context.MODE_PRIVATE);
+        int v = Math.max(-10000, Math.min(10000, ms));
+        android.content.SharedPreferences.Editor e = prefs.edit();
+        if (prefs.getAll().size() > 2000) e.clear();   // 곡 수천 개면 한 번 비운다(값은 작은 보정이라 잃어도 괜찮음)
+        String name = Integer.toHexString(key.hashCode());
+        if (v == 0) e.remove(name); else e.putInt(name, v);
+        e.apply();
+        Log.i(TAG, "lyrics offset " + v + "ms");
+    }
+
+    /** 가사 JSON 에 지금 손 맞춤 값을 넣는다(없거나 "없음"이면 그대로). */
+    static String withOffset(Context context, String key, String json) {
+        if (json == null || json.isEmpty() || NONE.equals(json)) return json;
+        int v = offset(context, key);
+        try {
+            JSONObject o = new JSONObject(json);
+            if (v == 0 && !o.has("offset")) return json;
+            if (v == 0) o.remove("offset"); else o.put("offset", v);
+            return o.toString();
+        } catch (JSONException bad) {
+            return json;
+        }
+    }
 
     StockLyrics(Context context) {
         app = context.getApplicationContext();
@@ -91,8 +129,11 @@ final class StockLyrics {
 
     /** Fetches on a background thread; {@code callback} runs there too (caller moves it to the UI thread). */
     synchronized void request(final String key, final String title, final String artist, final int seconds,
-            final Visibility visibility, final Callback callback) {
+            final Visibility visibility, final Callback rawCallback) {
         if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
+        final Callback callback = new Callback() {   // 1.0.9: 어느 화면이든 곡별 손 맞춤 값을 같이 받는다
+            @Override public void done(String doneKey, String json) { rawCallback.done(doneKey, withOffset(app, doneKey, json)); }
+        };
         pending = new Runnable() {
             @Override public void run() {
                 if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
@@ -108,6 +149,13 @@ final class StockLyrics {
                 }
                 // 못 찾은 곡은 7일 지나면 Wi-Fi 가 있을 때 다시 찾는다(없으면 그대로 "없음")
                 if (NONE.equals(json) && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS && isWifiConnected(app)) json = null;
+                // 1.0.9: 저장된 가사가 다른 길이(다른 버전·라이브)로 맞춘 것이면 곡 길이로 다시 찾는다(못 찾으면 있던 것을 그대로 씀)
+                String otherVersion = null;
+                if (json != null && !NONE.equals(json) && seconds > 0 && lengthMismatch(json, seconds) && isWifiConnected(app)) {
+                    Log.i(TAG, "cached lyrics are for another length: refetch with " + seconds + "s");
+                    otherVersion = json;
+                    json = null;
+                }
                 if (json == null) {
                     if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
                     if (!isWifiConnected(app)) {   // 차량 내장 LTE/모뎀 등 비-Wi-Fi 경로에서는 가사 외부 요청을 보내지 않는다
@@ -121,7 +169,7 @@ final class StockLyrics {
                             if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
                         }
                         CachedHit afterWait = readAny(name, key);
-                        if (afterWait != null && !(NONE.equals(afterWait.json)
+                        if (afterWait != null && otherVersion == null && !(NONE.equals(afterWait.json)
                                 && System.currentTimeMillis() - afterWait.lastModified > NONE_RETRY_MS)) {
                             callback.done(key, afterWait.json);
                             return;
@@ -134,7 +182,8 @@ final class StockLyrics {
                                 return ThemePrefs.lyrics(app) && visibility.active() && isWifiConnected(app);
                             }
                         });
-                        if (json != null) writePersistent(name, key, json);
+                        if (otherVersion != null && (json == null || NONE.equals(json))) json = otherVersion;
+                        else if (json != null) writePersistent(name, key, json);
                     } finally {
                         synchronized (IN_FLIGHT_KEYS) {
                             IN_FLIGHT_KEYS.remove(key);
@@ -175,17 +224,66 @@ final class StockLyrics {
         });
     }
 
-    /** 활성 네트워크가 Wi-Fi(TYPE_WIFI)로 연결된 경우에만 true. */
-    private static boolean isWifiConnected(Context context) {
+    /**
+     * Wi-Fi 로 인터넷이 될 때 true(차량 내장 LTE/모뎀으로는 가사 요청을 보내지 않는다).
+     * 1) 안드로이드가 아는 Wi-Fi(TYPE_WIFI, 내장 Wi-Fi 차).
+     * 2) 1.0.9: 안드로이드가 모르는 무선 동글 — Wi-Fi 미탑재 차에 JMK 동글 등으로 붙인 핫스팟은 스크립트가 올린 커널
+     *    인터페이스(rtwlan* 등)라 연결 관리자는 Wi-Fi 로 모른다(제보: 23년식 K8 + JMK 동글에서 "Wi-Fi 끊김").
+     *    기본 경로(/proc/net/route 0.0.0.0)가 무선 이름(wlan·rtwlan·wl·ra·rtw) 인터페이스로 나가고, 그 인터페이스가 켜져 IPv4 가 있으면 Wi-Fi 로 본다.
+     */
+    static boolean isWifiConnected(Context context) {
         try {
             ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return false;
-            NetworkInfo active = cm.getActiveNetworkInfo();
-            return active != null && active.isConnected() && active.getType() == ConnectivityManager.TYPE_WIFI;
+            NetworkInfo active = cm == null ? null : cm.getActiveNetworkInfo();
+            if (active != null && active.isConnected() && active.getType() == ConnectivityManager.TYPE_WIFI) return true;
         } catch (RuntimeException failure) {
             Log.w(TAG, "wifi state check failed: " + failure);
-            return false;
         }
+        return wirelessDefaultRoute() != null;
+    }
+
+    private static volatile long routeCheckedAt;
+    private static volatile String routeIface;
+
+    /** 기본 경로가 나가는 무선 인터페이스 이름(켜져 있고 IPv4 있음), 없으면 null. 2초 동안 결과를 다시 쓴다. */
+    static String wirelessDefaultRoute() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (routeCheckedAt != 0 && now - routeCheckedAt < 2000) return routeIface;
+        String found = null;
+        java.io.BufferedReader r = null;
+        try {
+            r = new java.io.BufferedReader(new java.io.FileReader("/proc/net/route"));
+            String line = r.readLine();   // 머리줄
+            while ((line = r.readLine()) != null) {
+                String[] f = line.trim().split("\\s+");
+                if (f.length < 4 || !"00000000".equals(f[1])) continue;
+                int flags;
+                try { flags = Integer.parseInt(f[3], 16); } catch (NumberFormatException bad) { continue; }
+                if ((flags & 1) == 0 || !isWirelessName(f[0])) continue;   // RTF_UP
+                java.net.NetworkInterface ni = java.net.NetworkInterface.getByName(f[0]);
+                if (ni == null || !ni.isUp()) continue;
+                for (java.util.Enumeration<java.net.InetAddress> a = ni.getInetAddresses(); a.hasMoreElements(); ) {
+                    java.net.InetAddress addr = a.nextElement();
+                    if (addr instanceof java.net.Inet4Address && !addr.isLoopbackAddress()) { found = f[0]; break; }
+                }
+                if (found != null) break;
+            }
+        } catch (Exception failure) {
+            found = null;
+        } finally {
+            if (r != null) try { r.close(); } catch (java.io.IOException ignored) { }
+        }
+        String before = routeIface;
+        routeIface = found;
+        routeCheckedAt = now;
+        if (found != null ? !found.equals(before) : before != null) Log.i(TAG, "wireless default route: " + found);
+        return found;
+    }
+
+    static boolean isWirelessName(String iface) {
+        if (iface == null) return false;
+        String n = iface.toLowerCase(java.util.Locale.ROOT);
+        return n.startsWith("wlan") || n.startsWith("rtwlan") || n.startsWith("rtw") || n.startsWith("wl") || n.startsWith("ra");
     }
 
     /** Lyrics JSON, NONE when LRCLIB has none, null when the network failed. */
@@ -204,8 +302,11 @@ final class StockLyrics {
             }
             Log.i(TAG, "lyrics " + (hit == null ? "none" : hit.optString("syncedLyrics").isEmpty() ? "plain" : "synced"));
             if (hit == null) return visibility.active() ? netease(title, artist, seconds, visibility) : null;
-            return new JSONObject().put("synced", hit.optString("syncedLyrics", ""))
-                .put("plain", hit.optString("plainLyrics", "")).put("album", hit.optString("albumName", "")).toString();
+            JSONObject out = new JSONObject().put("synced", hit.optString("syncedLyrics", ""))
+                .put("plain", hit.optString("plainLyrics", "")).put("album", hit.optString("albumName", ""));
+            double dur = hit.optDouble("duration", 0);
+            if (dur > 0) out.put("dur", Math.round(dur));   // 1.0.9: 맞춘 가사의 곡 길이(초) — 다른 버전 판별용
+            return out.toString();
         } catch (IOException | JSONException | RuntimeException failure) {
             Log.w(TAG, "lyrics fetch failed: " + failure);
             return null;
@@ -217,7 +318,7 @@ final class StockLyrics {
         String body = get(NETEASE + "search/get?type=1&limit=10&s=" + enc(artist.isEmpty() ? title : title + " " + artist));
         JSONArray songs = body == null ? null : new JSONObject(body).optJSONObject("result") == null ? null
             : new JSONObject(body).getJSONObject("result").optJSONArray("songs");
-        long id = -1;
+        long id = -1, durMs = 0;
         String album = "";
         for (int i = 0; songs != null && i < songs.length() && id < 0; i++) {
             JSONObject o = songs.getJSONObject(i);
@@ -226,6 +327,7 @@ final class StockLyrics {
             boolean artistOk = artists != null && artists.length() > 0 && same(artists.getJSONObject(0).optString("name"), artist);
             if (seconds > 0 ? Math.abs(o.optLong("duration") / 1000.0 - seconds) <= 3 : artistOk) {
                 id = o.optLong("id");
+                durMs = o.optLong("duration");
                 JSONObject al = o.optJSONObject("album");
                 album = al == null ? "" : al.optString("name", "");
             }
@@ -241,7 +343,19 @@ final class StockLyrics {
         if (text.isEmpty()) return NONE;
         boolean synced = text.matches("(?s)\\s*\\[\\d+:\\d+.*");
         Log.i(TAG, "netease " + (synced ? "synced" : "plain"));
-        return new JSONObject().put("synced", synced ? text : "").put("plain", synced ? "" : text).put("album", album).toString();
+        JSONObject out = new JSONObject().put("synced", synced ? text : "").put("plain", synced ? "" : text).put("album", album);
+        if (durMs > 0) out.put("dur", Math.round(durMs / 1000.0));
+        return out.toString();
+    }
+
+    /** 저장 가사의 곡 길이("dur", 초)가 지금 곡과 3초 넘게 다르면 true. 길이 없는 가사(예전 저장·USB 가져오기)는 false. */
+    static boolean lengthMismatch(String json, int seconds) {
+        try {
+            long dur = new JSONObject(json).optLong("dur", 0);
+            return dur > 0 && seconds > 0 && Math.abs(dur - seconds) > 3;
+        } catch (JSONException bad) {
+            return false;
+        }
     }
 
     private static boolean same(String a, String b) {
@@ -414,7 +528,8 @@ final class StockLyrics {
         }
     }
 
-    static final int PRE_CACHED = 0, PRE_SAVED = 1, PRE_NONE = 2, PRE_FAILED = 3, PRE_NO_WIFI = 4;
+    /** PRE_SKIPPED: 하루 안에 받다가 실패한 곡이라 이번엔 건너뜀(실패 기록은 LyricsPrefetch 화면 '나중에 다시 받을 곡'). */
+    static final int PRE_CACHED = 0, PRE_SAVED = 1, PRE_NONE = 2, PRE_FAILED = 3, PRE_NO_WIFI = 4, PRE_SKIPPED = 5;
 
     /**
      * 가사 미리 받기(LyricsPrefetch)용: request() 와 같은 저장 규칙으로 한 곡을 부르는 스레드에서 바로 처리한다.
@@ -434,6 +549,10 @@ final class StockLyrics {
         }
         boolean staleNone = NONE.equals(json) && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS;
         if (json != null && !staleNone) return PRE_CACHED;
+        SharedPreferences fails = app.getSharedPreferences(FAIL_PREFS, Context.MODE_PRIVATE);
+        long failedAt = fails.getLong(name, 0L);
+        long now = System.currentTimeMillis();
+        if (failedAt > 0 && now - failedAt >= 0 && now - failedAt < FAIL_RETRY_MS) return PRE_SKIPPED;
         if (!isWifiConnected(app)) return PRE_NO_WIFI;
         synchronized (IN_FLIGHT_KEYS) {
             if (!IN_FLIGHT_KEYS.add(key)) return PRE_CACHED;
@@ -450,8 +569,25 @@ final class StockLyrics {
                 IN_FLIGHT_KEYS.notifyAll();
             }
         }
-        if (got == null) return PRE_FAILED;
+        if (got == null) {
+            // 멈춤·Wi-Fi 끊김으로 못 받은 것은 실패로 적지 않는다(다음에 바로 다시 받게).
+            if (visibility.active() && isWifiConnected(app)) noteFailure(fails, name, now);
+            return PRE_FAILED;
+        }
+        if (failedAt > 0) fails.edit().remove(name).apply();
         return NONE.equals(got) ? PRE_NONE : PRE_SAVED;
+    }
+
+    private static void noteFailure(SharedPreferences fails, String name, long now) {
+        SharedPreferences.Editor edit = fails.edit().putLong(name, now);
+        java.util.Map<String, ?> all = fails.getAll();
+        if (all.size() >= FAIL_PRUNE_AT) {
+            for (java.util.Map.Entry<String, ?> e : all.entrySet()) {
+                Object v = e.getValue();
+                if (!(v instanceof Long) || now - (Long) v >= FAIL_RETRY_MS || (Long) v > now) edit.remove(e.getKey());
+            }
+        }
+        edit.apply();
     }
 
     // ───────── USB 로 넣은 가사(tools/lyrics_usb.cjs) ─────────

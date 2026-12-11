@@ -273,6 +273,15 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 .bb-route-info .bb-dest-text { font-size: 29px; color: #f4f2ef; }
 .bb-route-info #bb-distance-metric, .bb-route-info .bb-time { position: absolute; top: -5px; }
 .bb-route-info .bb-time.is-hm-long { top: -1px; }
+/* 1.0.7: 전기차 도착 배터리(남은 시간 차례에 거리 대신). 순정 글자색과 같은 선 그림, 15% 이하면 주황. */
+.bb-soc-ico { position: relative; display: inline-block; vertical-align: middle; width: 30px; height: 18px; margin: -6px 12px 0 0;
+  border: 3px solid #f4f2ef; border-radius: 3px; box-sizing: border-box; }
+.bb-soc-ico:after { content: ''; position: absolute; right: -7px; top: 3px; width: 3px; height: 6px; background: #f4f2ef; border-radius: 0 1px 1px 0; }
+.bb-soc-ico i { position: absolute; left: 2px; top: 2px; bottom: 2px; width: 0; background: #f4f2ef; }
+.bb-soc-ico.is-low { border-color: #ff8a5c; }
+.bb-soc-ico.is-low:after, .bb-soc-ico.is-low i { background: #ff8a5c; }
+.bb-route-info .bb-metric > .bb-soc-ico { display: inline-block; vertical-align: middle; line-height: 0; }
+.bb-route-info .bb-metric > .bb-soc-ico[hidden] { display: none; }
 /* 1.0.0: 다국어(en/es) 좁은 하단바 버튼 말줄임 보호 (기본 ko 무영향) */
 body[data-lang="en"] .bb-pick-btn, body[data-lang="es"] .bb-pick-btn { font-size: 20px; }
 body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
@@ -304,7 +313,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
         <svg class="bb-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M3.5 3.5l25 25M28.5 3.5l-25 25"/></svg>
       </button>
       <div class="bb-route-info">
-        <div class="bb-metric" id="bb-distance-metric"><span class="bb-route-value" id="bb-route-dist"></span><span class="bb-route-unit" id="bb-route-unit"></span></div>
+        <div class="bb-metric" id="bb-distance-metric"><span class="bb-soc-ico" id="bb-soc-ico" hidden><i id="bb-soc-fill"></i></span><span class="bb-route-value" id="bb-route-dist"></span><span class="bb-route-unit" id="bb-route-unit"></span></div>
         <button type="button" class="bb-metric bb-time" id="bb-time-metric" aria-label="남은 시간과 도착 예정 표시 전환">
           <span class="bb-route-value" id="bb-route-time"></span><span class="bb-route-unit" id="bb-route-period"></span><span class="bb-route-value" id="bb-route-time2"></span><span class="bb-route-unit" id="bb-route-unit2"></span>
         </button>
@@ -363,20 +372,29 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   function send(action) {
     if (window.K8NavBar && allowAction(action)) window.K8NavBar.action(action);
   }
+  // 1.0.10: 하단바 단추 터치 효과음(홈 설정 '터치 효과음'을 따름, 소리는 자바 UiBeep = 순정 비프음). 누른 단추에서만.
+  function tapBeep() {
+    if (window.K8NavBar && window.K8NavBar.beep) { try { window.K8NavBar.beep(); } catch (ignored) {} }
+  }
+  function tap(action) {   // 겹쳐 눌러 버려지는 동작엔 비프음도 내지 않는다
+    if (!window.K8NavBar || !allowAction(action)) return;
+    tapBeep();
+    window.K8NavBar.action(action);
+  }
   Array.prototype.forEach.call(document.querySelectorAll('.bb-pick-btn'), function (btn) {
-    btn.addEventListener('click', function () { send('pick' + btn.getAttribute('data-pick')); });
+    btn.addEventListener('click', function () { tap('pick' + btn.getAttribute('data-pick')); });
   });
-  document.getElementById('bb-back-btn').addEventListener('click', function () { send('back'); });
-  document.getElementById('bb-home-btn').addEventListener('click', function () { send('home'); });
-  document.getElementById('bb-menu-btn').addEventListener('click', function () { send('menu'); });
-  document.getElementById('bb-idle-pill').addEventListener('click', function () { send('search'); });
+  document.getElementById('bb-back-btn').addEventListener('click', function () { tap('back'); });
+  document.getElementById('bb-home-btn').addEventListener('click', function () { tap('home'); });
+  document.getElementById('bb-menu-btn').addEventListener('click', function () { tap('menu'); });
+  document.getElementById('bb-idle-pill').addEventListener('click', function () { tap('search'); });
   // 미디어 칸(앨범 그림·제목 칸)은 모두 테마의 미디어 화면을 연다(재생/정지 토글이 아니다).
-  document.getElementById('bb-media-btn').addEventListener('click', function () { send('media'); });
-  document.getElementById('bb-media-body').addEventListener('click', function () { send('media'); });
-  document.getElementById('bb-dest-info').addEventListener('click', function () { send('route-details'); });
+  document.getElementById('bb-media-btn').addEventListener('click', function () { tap('media'); });
+  document.getElementById('bb-media-body').addEventListener('click', function () { tap('media'); });
+  document.getElementById('bb-dest-info').addEventListener('click', function () { tap('route-details'); });
   document.getElementById('bb-cancel-route').addEventListener('click', function (event) {
     event.stopPropagation();
-    send('cancel');
+    tap('cancel');
   });
   var arrivalMode = true;
   var currentRemain = '', currentArrival = '';
@@ -494,8 +512,44 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     timeSlot = nextSlot;
     return changed;
   }
+  // 1.0.7: 전기차(도착 배터리를 아는 길안내)면 남은 시간을 보일 때 거리 대신 배터리 %(다른 ccNC 테마·순정 EV 처럼).
+  var routeDistNum = '', routeDistUnit = '', currentSoc = -1, distModeEv = false, socSlotW = 0, kmSlotW = 0;
+  function renderDistance(showArrival) {
+    var ev = currentSoc >= 0 && !!currentRemain && !showArrival;
+    var num = ev ? String(currentSoc) : routeDistNum;
+    var unit = ev ? '%' : routeDistUnit;
+    var changed = ev !== distModeEv;
+    if (num !== lastDistNum) {
+      lastDistNum = num;
+      document.getElementById('bb-route-dist').textContent = num;
+      changed = true;
+    }
+    if (unit !== lastDistUnit) {
+      lastDistUnit = unit;
+      var unitEl = document.getElementById('bb-route-unit');
+      unitEl.textContent = unit;
+      unitClass(unitEl, unit);
+      changed = true;
+    }
+    var ico = document.getElementById('bb-soc-ico');
+    if (ev !== distModeEv) {
+      distModeEv = ev;
+      setHidden(ico, !ev);
+    }
+    if (ev) {
+      document.getElementById('bb-soc-fill').style.width = Math.round(20 * currentSoc / 100) + 'px';
+      var low = currentSoc <= 15;
+      if (low !== (ico.className.indexOf('is-low') >= 0)) ico.className = 'bb-soc-ico' + (low ? ' is-low' : '');
+    }
+    var metric = document.getElementById('bb-distance-metric');
+    var hide = !(ev || routeDistNum);
+    if (metric.hidden !== hide) { metric.hidden = hide; changed = true; }
+    metric.setAttribute('aria-label', ev ? '도착 시 배터리 ' + currentSoc + '%' : '');
+    return changed;
+  }
   function renderTime(skipLayout) {
     var showArrival = arrivalMode && currentArrival || !currentRemain && currentArrival;
+    var distChanged = renderDistance(showArrival);
     var time = showArrival ? currentArrival : currentRemain;
     var metric = document.getElementById('bb-time-metric');
     var wasHidden = metric.hidden;
@@ -503,7 +557,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     fillTime(metric, timeParts(time, showArrival));
     metric.setAttribute('aria-label', (showArrival ? '도착 예정 ' : '남은 시간 ') + time);
     var slotChanged = measureTimeSlot(false);
-    if (!skipLayout && (slotChanged || wasHidden !== metric.hidden)) layoutRoute();
+    if (!skipLayout && (slotChanged || distChanged || wasHidden !== metric.hidden)) layoutRoute();
   }
   function syncTimeToggle(restart) {
     if (restart && timeToggleTimer) {
@@ -525,6 +579,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   }
   document.getElementById('bb-time-metric').addEventListener('click', function () {
     if (!currentRemain || !currentArrival) return;
+    tapBeep();
     arrivalMode = !arrivalMode;
     renderTime();
     syncTimeToggle(true);
@@ -557,7 +612,9 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   // 거리~시간 간격만 63px 로 벌어졌다(2026-11-27). getBoundingClientRect 는 축소된 화면 값이라 배율로 되돌린다.
   function textWidth(el, scaleOpt) {
     var scale = scaleOpt || ((document.documentElement.clientWidth || 1920) / 1920);
-    var kids = Array.prototype.filter.call(el.children, function (k) { return k.textContent; });
+    var kids = Array.prototype.filter.call(el.children, function (k) {
+      return k.textContent || (k.id === 'bb-soc-ico' && k.getAttribute('hidden') === null);
+    });
     if (!kids.length) return el.offsetWidth;
     return (kids[kids.length - 1].getBoundingClientRect().right - kids[0].getBoundingClientRect().left) / scale;
   }
@@ -577,6 +634,11 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     var showTime = !!(time && !time.hidden && time.getAttribute('hidden') === null);
     var showDiv = !!(divider && !divider.hidden);
     var distW = showDist ? textWidth(dist, scale) : 0;
+    // 1.0.7: 거리 ↔ 배터리가 번갈아도 뒤 항목이 안 움직이게 두 모양 중 넓은 쪽 너비로 칸을 잡는다
+    if (showDist && currentSoc >= 0) {
+      if (distModeEv) socSlotW = Math.max(socSlotW, distW); else kmSlotW = Math.max(kmSlotW, distW);
+      distW = Math.max(distW, socSlotW, kmSlotW);
+    }
     var timeW = showTime ? Math.max(timeSlot, textWidth(time, scale)) : 0;
     var infoW = showDiv && info ? info.offsetWidth : 0;
     // 쓰기 패스: Mobis 순정 글꼴(devicedefault)은 숫자·영문·한글 여백이 고르므로 모든 항목을 같은 간격(GAP)으로 놓는다.
@@ -818,6 +880,18 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   var navNight = false, lastIdleLabel = '', lastDestText = '', lastDistNum = '', lastDistUnit = '';
   window.K8NavBarView = {
     // 순정 내비 주야간(자바가 길안내 정보와 함께 보냄). 같은 값이면 아무것도 안 한다.
+    ev: function (soc) {
+      soc = typeof soc === 'number' && soc >= 0 && soc <= 100 ? Math.round(soc) : -1;
+      if (soc === currentSoc) return;
+      currentSoc = soc;
+      if (soc < 0) socSlotW = kmSlotW = 0;   // 값만 바뀔 땐(69→68%) 잰 칸을 그대로 써서 흔들리지 않게
+      if (routeActive) {
+        // 두 모양(배터리·거리) 너비를 그리기 전에 한 번에 재 둔다(첫 전환 때 뒤 항목이 안 움직이게, 같은 프레임이라 깜빡임 없음)
+        if (soc >= 0 && currentRemain) { renderDistance(false); layoutRoute(); }
+        renderTime(true);
+        layoutRoute();
+      }
+    },
     night: function (on) {
       on = on === true;
       if (on === navNight) return;
@@ -956,6 +1030,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
         routeActive = false;
         arrivalMode = true;
         currentRemain = currentArrival = '';
+        socSlotW = kmSlotW = 0;
         syncTimeToggle(true);
         if (!changed) {
           if (!pillFade.timer) {
@@ -981,21 +1056,10 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
       routeActive = true;
       var fillRoute = function () {
         var parts = String(dist || '').match(/^([0-9][0-9.,]*)\s*(km|m|mi)$/i);
-        var nextNum = parts ? parts[1] : '';
-        var nextUnit = parts ? parts[2] : '';
-        if (nextNum !== lastDistNum) {
-          lastDistNum = nextNum;
-          document.getElementById('bb-route-dist').textContent = nextNum;
-        }
-        if (nextUnit !== lastDistUnit) {
-          lastDistUnit = nextUnit;
-          var unitEl = document.getElementById('bb-route-unit');
-          unitEl.textContent = nextUnit;
-          unitClass(unitEl, nextUnit);
-        }
+        routeDistNum = parts ? parts[1] : '';
+        routeDistUnit = parts ? parts[2] : '';
         currentRemain = remain || '';
         currentArrival = arrival || '';
-        document.getElementById('bb-distance-metric').hidden = !parts;
         // 목적지가 없으면 깃발·목적지·구분선을 모두 숨겨 빈 칸이 남지 않게 한다.
         var hasDest = !!(dest && String(dest).trim());
         document.getElementById('bb-route-divider').hidden = !hasDest;

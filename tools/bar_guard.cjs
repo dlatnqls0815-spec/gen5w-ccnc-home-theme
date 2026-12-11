@@ -35,18 +35,17 @@ const NAVBAR = ['body', '.bb-nav-keys', '.bb-nav-keys > *', '.bb-center', '#bb-r
 
 // 기준값 외에 더 재는 화면(설정 안쪽). 페이지 안에서 toString 으로 돌리므로 바깥 변수를 쓰지 않는다.
 const EXTRA = {
-  'settings-vehicle': K => { K.openHome(); K.showPage('settings');
-    [].filter.call(document.querySelectorAll('#settings-cards-grid .set-card'), x => x.textContent.indexOf('차량') >= 0)[0].click(); },
-  'settings-sound-tone': K => { K.openHome(); K.showPage('settings');
-    [].filter.call(document.querySelectorAll('#settings-cards-grid .set-card'), x => x.textContent.indexOf('사운드') >= 0)[0].click();
-    [].filter.call(document.querySelectorAll('#theme-settings-detail .sl-tab'), x => x.textContent.trim() === '고음/중음/저음')[0].click(); },
-  'settings-sound-balance': K => { K.openHome(); K.showPage('settings');
-    [].filter.call(document.querySelectorAll('#settings-cards-grid .set-card'), x => x.textContent.indexOf('사운드') >= 0)[0].click();
-    [].filter.call(document.querySelectorAll('#theme-settings-detail .sl-tab'), x => x.textContent.trim() === '전후/좌우')[0].click(); },
-  'settings-general': K => { K.openHome(); K.showPage('settings');
-    [].filter.call(document.querySelectorAll('#settings-cards-grid .set-card'), x => x.textContent.indexOf('일반') >= 0)[0].click(); },
   'screenlayout-theme': K => { K.openHome(); K.showPage('screenlayout');
     document.querySelector('[data-sl-tab="theme"]').click(); },
+  // 1.0.9: 설정 하위 화면(차량·사운드·일반) 삭제 → ccNC 테마 설정 탭들
+  'screenlayout-buttons': K => { K.openHome(); K.showPage('screenlayout');
+    document.querySelector('[data-sl-tab="buttons"]').click(); },
+  'screenlayout-media': K => { K.openHome(); K.showPage('screenlayout');
+    document.querySelector('[data-sl-tab="media"]').click(); },
+  'screenlayout-profile': K => { K.openHome(); K.showPage('screenlayout');
+    document.querySelector('[data-sl-tab="profile"]').click(); },
+  'screenlayout-advanced': K => { K.openHome(); K.showPage('screenlayout');
+    document.querySelector('[data-sl-tab="advanced"]').click(); },
 };
 
 function rules(page) {
@@ -161,6 +160,20 @@ if (require.main === module) (async () => {
         const s = await open(file, VIEW, legacy, '?vehicle=1&mock=1');
         await s.page.evaluate(src => { const K = window.K8Home; eval('(' + src + ')')(K); }, ALL[name].toString());
         await s.page.waitForTimeout(400);
+        // 2026-12-11: 화면이 들어오는 움직임이 400ms 안에 안 끝나면(PC 가 바쁠 때) 움직이는 중에 재서 가끔 실패했다
+        // (커밋된 판도 화면구성 › 테마 설정 차흉내에서 15번 중 2번). 같은 값이 두 번 나올 때까지(최대 1.5초) 기다린다.
+        // 계속 어긋나는 진짜 문제는 그대로 잡힌다.
+        for (let settle = 0, prev = ''; settle < 10; settle++) {
+          const snap = JSON.stringify(await s.page.evaluate(() => {
+            const out = [];
+            document.querySelectorAll('.stock-settings-layout .detail-settings-main, .screenlayout-stage > .sl-main, .stock-settings-layout .sl-nav, .screenlayout-stage > .sl-nav, #detail-bottom-bar, #top-bar')
+              .forEach(el => { const r = el.getBoundingClientRect(); out.push([r.left, r.top, r.width, r.height].map(Math.round)); });
+            return out;
+          }));
+          if (snap === prev) break;
+          prev = snap;
+          await s.page.waitForTimeout(150);
+        }
         now[name + ' · ' + mode] = await measure(s.page, TOP.concat(BOTTOM));
         (await rules(s.page)).forEach(r => broken.push(name + ' · ' + mode + '  ' + r));
         await s.ctx.close();

@@ -114,6 +114,35 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
 #sheet-lyrics-fade-bot { bottom:0;
   background:-webkit-linear-gradient(top, rgba(22,23,25,0), #161719);
   background:linear-gradient(to bottom, rgba(22,23,25,0), #161719); }
+/* 1.0.13: 테마 주간 톤(계절 테마 + 주간)이면 밝게 — 테마 안 재생 상세(.cc-sheet-panel 주간)와 같은 색. 인라인 색은 !important 로 덮는다. */
+html.day #panel, html.day.night #panel { background: #f3f6fa; box-shadow: 0 -2px 18px rgba(24, 34, 52, .16); }
+html.day #title { color: #182230 !important; }
+html.day #artist, html.day #device, html.day #back span, html.day #cur, html.day #dur, html.day #track { color: #4a586e !important; }
+html.day #album { color: #64748b !important; }
+html.day [style*="fill:#e8e8e8"], html.day [style*="fill:#f0f0f0"] { fill: #1e2a3b !important; }
+html.day [style*="stroke:#e8e8e8"], html.day [style*="stroke:#f0f0f0"] { stroke: #1e2a3b !important; }
+html.day [style*="fill:#b9b9bd"] { fill: #4a586e !important; }
+html.day [style*="stroke:#8a8d92"] { stroke: #64748b !important; }
+html.day button:active { background: rgba(24, 34, 52, .10); }
+html.day .rbtn .ic-fill { fill: #94a3b8; } html.day .rbtn .ic-stroke { stroke: #94a3b8; }
+html.day .rbtn.on .ic-fill { fill: #1e2a3b; } html.day .rbtn.on .ic-stroke { stroke: #1e2a3b; }
+html.day #line, html.day.night #line { background: rgba(24, 34, 52, .18); }
+html.day #seek-knob { background: #1e2a3b; }
+html.day #art, html.day.night #art { background: #e4edf6; }
+html.day #fx { border-color: rgba(24, 34, 52, .34); color: #1b2432; }
+html.day #fx-options button { color: #4a586e; } html.day #fx-options button.on { color: #1e7a48; }
+html.day #sheet-lyrics-tab { background: #e4eaf1; color: #1b2432; }
+html.day #sheet-lyrics-tab[aria-pressed="true"] { background: #2fae9c; color: #ffffff; }
+html.day #sheet-lyrics-panel { background: #ffffff; color: #1b2432; }
+html.day #sheet-lyrics-track p { color: #7a8697; } html.day #sheet-lyrics-track p.past { color: #a3adba; }
+html.day #sheet-lyrics-track p.now { color: #182230; } html.day #sheet-lyrics-track.is-plain p { color: #334155; }
+html.day #sheet-lyrics-empty { color: #64748b; }
+html.day #sheet-lyrics-fade-top { background: -webkit-linear-gradient(top, #ffffff, rgba(255,255,255,0)); background: linear-gradient(to bottom, #ffffff, rgba(255,255,255,0)); }
+html.day #sheet-lyrics-fade-bot { background: -webkit-linear-gradient(top, rgba(255,255,255,0), #ffffff); background: linear-gradient(to bottom, rgba(255,255,255,0), #ffffff); }
+html.day #confirm { background: rgba(20, 28, 40, .42); }
+html.day #confirm-box { background: #ffffff; } html.day #confirm-text { color: #1b2432; }
+html.day #confirm-no { background: #e9eef4 !important; color: #1b2432 !important; }
+html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
 </style>
 <script src="i18n.js"></script>
 </head>
@@ -227,8 +256,9 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
     var center = targetEl.offsetTop + Math.round(targetEl.offsetHeight / 2);
     setLyricsTrackY(anchor - center, animate);
   }
+  var lyricsOffsetMs = 0;
   function calcLyricsIndex() {
-    var p = currentPos() + 300;
+    var p = currentPos() + 300 + lyricsOffsetMs;   // 1.0.9: 곡별 손 맞춤(가사 JSON offset)
     var i = -1;
     while (i + 1 < lyricsLines.length && lyricsLines[i + 1].t <= p) i++;
     return i;
@@ -591,8 +621,15 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
   };
   syncMetaWaitWindow();
   renderSheetMeta();
-  var sheetNight = false;
+  var sheetNight = false, sheetDay = false;
   window.K8Sheet = {
+    day: function (on) {
+      on = on === true;
+      if (on === sheetDay) return;
+      sheetDay = on;
+      if (on) document.documentElement.classList.add('day');
+      else document.documentElement.classList.remove('day');
+    },
     night: function (on) {
       on = on === true;
       if (on === sheetNight) return;
@@ -698,6 +735,7 @@ body.lyrics-open #device, body.lyrics-open #title, body.lyrics-open #artist, bod
       if (json) {
         try { data = JSON.parse(json); } catch (e) { data = null; }
       }
+      lyricsOffsetMs = data && data.offset ? Math.max(-10000, Math.min(10000, Number(data.offset) || 0)) : 0;
       lyricsKey = key;
       lyricsRawJson = json || '';
       if (!data || data.none) {

@@ -209,6 +209,9 @@ final class CustomKeyGuard {
         final Context app = context.getApplicationContext();
         long now = SystemClock.uptimeMillis();
         synchronized (CUSTOM_SLOT.lock) {
+            // 1.0.11: MEDIA 와 같이, 키를 누르고 있거나(길게 판단 중) 길게 누르기가 막 동작했으면 백업 방송으로 덮지 않는다
+            // (☆ 길게 눌러 순정 5W 홈으로 가려는데 테마 홈이 덮었다)
+            if (CUSTOM_SLOT.keyDown || CUSTOM_SLOT.longTriggered) return;
             if (now - CUSTOM_SLOT.lastLaunchAt < BROADCAST_BACKUP_COOLDOWN_MS) return;
             CUSTOM_SLOT.lastLaunchAt = now;
         }

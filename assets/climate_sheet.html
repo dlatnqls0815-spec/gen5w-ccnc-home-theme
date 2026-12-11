@@ -62,6 +62,31 @@ button { font-family: inherit; color: inherit; outline: none; }
 .pa .st i.on { background: #2fbfa8; }
 .pa:not(.on) .st { display: none; }
 #note { position: absolute; left: 0; right: 0; top: 590px; text-align: center; font-size: 20px; color: #8d949b; }
+/* 1.0.13: 테마 주간 톤(계절 테마 + 주간)일 때 밝은 팝업 — 테마 화면 주간 색(#1b2432 글자, 흰 판, 옅은 남색 테두리)과 맞춘다.
+   그림의 fill/stroke 속성은 CSS 로 덮는다(속성보다 CSS 가 우선). 켜짐·온도 강조색은 그대로. */
+html.day body { color: #1b2432; }
+html.day #dim { background: rgba(20, 28, 40, .38); }
+html.day #sheet { background: #eef3f8; box-shadow: 0 -2px 18px rgba(24, 34, 52, .18); }
+html.day #grab { background: rgba(24, 34, 52, .25); }
+html.day #close { background: rgba(24, 34, 52, .07); }
+html.day .gl, html.day .tl, html.day .c small { color: #4a586e; }
+html.day #note { color: #64748b; }
+html.day .b, html.day .c, html.day .m { background: #ffffff; border-color: rgba(24, 34, 52, .14); }
+html.day .b.heat { border-color: #e8743b; background: #fff1e9; }
+html.day .b.vent { border-color: #4a9be0; background: #eaf3fc; }
+html.day .lv i, html.day .pa .st i { background: #c9d1dc; }
+html.day .heat .lv i.on { background: #ff7a3d; } html.day .vent .lv i.on { background: #3a8fdc; }
+html.day .pa .st i.on { background: #1f9e8a; }
+html.day .b:active, html.day .c:active, html.day .arr:active, html.day .pm:active, html.day .m:active { background: #dde5ee; }
+html.day .sep, html.day .hr { background: rgba(24, 34, 52, .14); }
+html.day .arr, html.day #fan { background: #ffffff; }
+html.day .pm, html.day .pa { background: #e4eaf1; color: #1b2432; }
+html.day .pa { color: #4a586e; }
+html.day .pa.on { color: #1b2432; }
+html.day .c.on { background: #e3f4f1; border-color: #1e8a79; }
+html.day .c.on:after, html.day .m.on:after { background: #1f9e8a; }
+html.day svg [fill="#eef1f4"] { fill: #1e2a3b; }
+html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
 </style>
 <script src="i18n.js"></script>
 </head>
@@ -321,7 +346,13 @@ button { font-family: inherit; color: inherit; outline: none; }
   window.K8Sheet = {
     // 0.7초마다 같은 값이 오면 다시 그리지 않는다(구형 WebView 에서 매번 다시 배치·그리기를 막는다)
     state: function (json) { if (json === lastJson) return; lastJson = json; try { st = JSON.parse(json) || {}; } catch (e) { st = {}; } render(); },
-    close: close
+    close: close,
+    // 1.0.13: 테마 주간 톤(자바 ClimateSheetService.setThemeDay)
+    day: function (on) {
+      var el = document.documentElement;
+      var cls = (' ' + el.className + ' ').replace(' day ', ' ');
+      el.className = (cls + (on === true ? 'day' : '')).replace(/^\s+|\s+$/g, '');
+    }
   };
   fit();
   window.addEventListener('resize', fit);

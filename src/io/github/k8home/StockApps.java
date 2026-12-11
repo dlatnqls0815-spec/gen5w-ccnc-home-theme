@@ -54,6 +54,8 @@ final class StockApps {
     static final ComponentName NOTIFICATIONS = component("com.hkmc.telematics.apps.Notification/.Management.NotiManage");
     static final ComponentName CLIMATE = component("com.hkmc.telematics.service.apps.climate/.activities.UIClimate");
     static final ComponentName HEV = component("com.hkmc.daudio.app.hev2/.ui.EV_MainActivity");
+    /** 1.0.9: 순정 날씨(Kia Connect). 분할 화면 날씨 위젯(RightScreenHome)이 여는 활동과 같다. */
+    static final ComponentName WEATHER = component("com.hkmc.telematics.Weather/.ui.WeatherActivity");
     static final ComponentName DVRS = component("com.daudio.app.dvrs/.ui.DvrsActivity");
     static final ComponentName REAR_CARE = component("com.android.rear_care/.RearCareModeMainActivity");
     static final ComponentName DMB = component("com.daudio.av.app.dmb/.ui.DMBActivity");

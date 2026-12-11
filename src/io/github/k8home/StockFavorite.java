@@ -52,6 +52,18 @@ final class StockFavorite {
         return v.length() > MAX_LEN ? v.substring(0, MAX_LEN) : v;
     }
 
+    /**
+     * 1.0.13: "좋아요가 바로 적용이 안 돼"(사용자 2026-12-11). 예전엔 켜기/끄기 직후 순정 서비스에 다시 물은 값을 그대로 썼는데,
+     * 순정이 저장을 마치기 전이면 옛 값이 와서 하트가 안 바뀐 것처럼 보였다(알림은 반대로 뜸). 이제 보낸 값을 믿고,
+     * 순정이 따라올 때까지(최대 OVERRIDE_MS) 같은 곡을 물으면 보낸 값을 돌려준다.
+     */
+    private static final long OVERRIDE_MS = 5000L;
+    private static String overrideKey = "";
+    private static int overrideState = -1;
+    private static long overrideAt;
+
+    private static String key(String t, String a, String al) { return t + "\u0001" + a + "\u0001" + al; }
+
     /** 1 좋아요, 0 아님, -1 모름(서비스 없음·제목 없음). */
     static int usbState(Context context, String title, String artist, String album) {
         String t = clean(title);
@@ -59,7 +71,14 @@ final class StockFavorite {
         Object mgr = manager(context);
         if (mgr == null) return -1;
         try {
-            return Boolean.TRUE.equals(isThumbUp.invoke(mgr, t, clean(artist), clean(album))) ? 1 : 0;
+            int now = Boolean.TRUE.equals(isThumbUp.invoke(mgr, t, clean(artist), clean(album))) ? 1 : 0;
+            synchronized (StockFavorite.class) {
+                if (overrideState >= 0 && key(t, clean(artist), clean(album)).equals(overrideKey)) {
+                    if (now == overrideState || android.os.SystemClock.uptimeMillis() - overrideAt > OVERRIDE_MS) overrideState = -1;
+                    else return overrideState;   // 순정이 아직 저장 중
+                }
+            }
+            return now;
         } catch (Exception failure) {
             if (!warned) {
                 warned = true;
@@ -82,6 +101,13 @@ final class StockFavorite {
             Log.w(TAG, (on ? "addThumbUpSongFromApp" : "releaseThumbUpSongFromApp") + " failed: " + failure);
             return -1;
         }
-        return usbState(context, t, a, al);
+        synchronized (StockFavorite.class) {
+            overrideKey = key(t, a, al);
+            overrideState = on ? 1 : 0;
+            overrideAt = android.os.SystemClock.uptimeMillis();
+        }
+        int check = usbState(context, t, a, al);   // 진단: 순정이 바로 따라왔는지
+        Log.i(TAG, "usb thumb now " + check + " (sent " + (on ? 1 : 0) + ")");
+        return on ? 1 : 0;
     }
 }

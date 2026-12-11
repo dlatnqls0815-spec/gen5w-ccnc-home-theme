@@ -24,10 +24,18 @@ const PROFILE = path.join(HOME, 'profile');
 const CACHE = path.join(HOME, 'cache');
 const PROBE = path.join(HOME, 'probe');
 const LOGIN_MARK = path.join(HOME, 'login-done');
-const PW = process.env.K8_PLAYWRIGHT || path.join(process.env.LOCALAPPDATA || '.', 'k8-tools', 'pw', 'node_modules', 'playwright-core');
+// playwright-core: 환경변수 → 배포 묶음(이 파일 옆 node_modules) → 개발 PC(k8-tools\pw) 순
+const PW = process.env.K8_PLAYWRIGHT || [
+  path.join(__dirname, 'node_modules', 'playwright-core'),
+  path.join(process.env.LOCALAPPDATA || '.', 'k8-tools', 'pw', 'node_modules', 'playwright-core'),
+].find((p) => fs.existsSync(p)) || 'playwright-core';
+const VERSION = '1.1.4';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
 const NONE_RETRY_MS = 7 * 24 * 3600 * 1000;
 const MAX_SONGS = 6000;
+const LYRICS_WORKERS = 4;
+const MELON_ORIGIN = 'https://www.melon.com';
+const MELON_MAIN = MELON_ORIGIN + '/mymusic/main/mymusicmain_list.htm';
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
@@ -78,7 +86,7 @@ async function loginWindow(which) {
   fs.mkdirSync(PROFILE, { recursive: true });
   const urls = [];
   if (which.includes('ytm')) urls.push('https://music.youtube.com/');
-  if (which.includes('melon')) urls.push('https://member.melon.com/muid/web/login/login_inform.htm');
+  if (which.includes('melon')) urls.push(MELON_MAIN);
   if (which.includes('genie')) urls.push('https://www.genie.co.kr/member/popLogin');
   log('\n[로그인] Edge 창이 열립니다. 쓰는 서비스에 로그인한 뒤 Edge 창을 모두 닫아 주세요.');
   log('        (안 쓰는 서비스 탭은 그냥 닫아도 됩니다)\n');
@@ -112,7 +120,7 @@ async function ytmClient(context, anonymous) {
   const d = new Date(Date.now() - 3 * 86400000);
   const clientVersion = '1.' + d.toISOString().slice(0, 10).replace(/-/g, '') + '.01.00';
   let pageId = '';
-  async function call(endpoint, body) {
+  async function call(endpoint, body, legacyToken) {
     const ts = Math.floor(Date.now() / 1000);
     const headers = { 'Content-Type': 'application/json', 'User-Agent': UA, Origin: origin, 'X-Origin': origin };
     if (sapisid) {
@@ -121,8 +129,14 @@ async function ytmClient(context, anonymous) {
     }
     const ctx = { client: { clientName: 'WEB_REMIX', clientVersion, hl: 'ko', gl: 'KR' } };
     if (pageId) ctx.user = { onBehalfOfUser: pageId };
-    const r = await fetch(origin + '/youtubei/v1/' + endpoint + '?prettyPrint=false', {
+    const url = new URL(origin + '/youtubei/v1/' + endpoint + '?prettyPrint=false');
+    if (legacyToken) {
+      url.searchParams.set('ctoken', legacyToken);
+      url.searchParams.set('continuation', legacyToken);
+    }
+    const r = await fetch(url.href, {
       method: 'POST', headers, body: JSON.stringify(Object.assign({ context: ctx }, body)),
+      signal: AbortSignal.timeout(20000),
     });
     if (!r.ok) throw new Error('YTM HTTP ' + r.status);
     return r.json();
@@ -150,24 +164,52 @@ async function ytmAccounts(context) {
 
 /**
  * pub(시험용): [[browseId, 이름]…] 를 주면 로그인 없이 그 공개 재생목록만 읽는다(구문 분석 시험).
- * channel: 쓸 채널의 핸들(@l5108-y6h 등) 또는 이름. 비우면 브라우저에서 고른 채널(isSelected).
+ * channel: 쓸 채널의 핸들 또는 이름. 비우면 저장한 곡이 가장 많은 채널을 고른다.
  */
 async function ytmSongs(context, pub, channel) {
   const api = await ytmClient(context, !!pub);
   if (!api.loggedIn && !pub) return { login: false, songs: [] };
-  if (!pub) {
-    try {
-      const accs = await ytmAccounts(context);
-      const want = String(channel || '').trim();
-      const pick = (want && accs.find((a) => a.handle === want || a.name === want)) || accs.find((a) => a.selected) || null;
-      if (pick) {
-        api.setPage(pick.pageId);
-        log(`  채널: ${pick.name}${pick.handle ? ' (' + pick.handle + ')' : ''}${pick.pageId ? ' — 브랜드 계정' : ''}`);
+  if (pub) return ytmCollect(api, pub);
+  let accs = [];
+  try { accs = await ytmAccounts(context); } catch (e) { log('  채널 목록 실패: ' + e.message); }
+  const want = String(channel || '').trim();
+  const found = want ? accs.find((a) => a.handle === want || a.name === want) : null;
+  if (want && !found) log(`  고른 채널 "${want}" 을 못 찾아 기본 채널로 읽음`);
+  const first = found || accs.find((a) => a.selected) || accs[0] || null;
+  const label = (a) => `${a.name}${a.handle ? ' (' + a.handle + ')' : ''}${a.pageId ? ' — 브랜드 계정' : ''}`;
+  if (first) { api.setPage(first.pageId); log('  채널: ' + label(first)); }
+  let r = await ytmCollect(api);
+  let used = first;
+  const savedCount = (result) => new Set(result.songs.filter((s) => !s.history)
+    .map((s) => norm(s.title) + '\n' + norm(s.artists[0] || ''))).size;
+  // 최근 기록은 자동 선택의 저장 곡 수에 넣지 않는다.
+  if (!found && accs.length > 1) {
+    let count = savedCount(r);
+    const checkedPages = new Set([first.pageId]);
+    for (const a of accs) {
+      if (checkedPages.has(a.pageId)) continue;
+      checkedPages.add(a.pageId);
+      checkCancel();
+      api.setPage(a.pageId);
+      log('  다른 채널 확인: ' + label(a));
+      const t = await ytmCollect(api);
+      const saved = savedCount(t);
+      if (t.login && (!r.login || saved > count || (!r.songs.length && t.songs.length))) {
+        r = t;
+        used = a;
+        count = saved;
       }
-      if (want && (!pick || (pick.handle !== want && pick.name !== want))) log(`  고른 채널 "${want}" 을 못 찾아 기본으로 읽음`);
-    } catch (e) { log('  채널 목록 실패: ' + e.message); }
+    }
   }
-  const browse = (body) => api.call('browse', body);
+  r.channel = used && r.songs.length ? (used.handle || used.name) : '';
+  if (r.channel) log('  사용한 채널: ' + label(used));
+  return r;
+}
+
+async function ytmCollect(api, pub) {
+  const browse = (body, legacyToken) => api.call('browse', body, legacyToken);
+  const warnings = [];
+  const warn = (message) => { warnings.push(message); log('  ⚠ ' + message); };
   const walk = (o, fn) => {
     if (!o || typeof o !== 'object') return;
     if (fn(o) === false) return;
@@ -176,22 +218,45 @@ async function ytmSongs(context, pub, channel) {
   const tokensIn = (o) => {
     const out = [];
     walk(o, (x) => {
-      if (x.continuationCommand && x.continuationCommand.token) out.push(x.continuationCommand.token);
-      if (x.nextContinuationData && x.nextContinuationData.continuation) out.push(x.nextContinuationData.continuation);
+      if (x.musicResponsiveListItemRenderer || x.musicTwoRowItemRenderer) return false;
+      const command = x.continuationCommand;
+      const legacy = x.nextContinuationData;
+      if (command && command.token && (!command.request || command.request === 'CONTINUATION_REQUEST_TYPE_BROWSE')) out.push({ token: command.token });
+      if (legacy && legacy.continuation) out.push({ token: legacy.continuation, legacy: true });
     });
     return out;
   };
 
-  // 보관함의 재생목록들 + 좋아요 표시한 곡(LM)
-  // 최근 들은 곡(기록)도 넣는다 — 재생목록·좋아요 없이 그냥 듣기만 하는 계정이 많다(2026-12-06 사용자 계정이 그랬음)
-  const lists = new Map(pub || [['FEmusic_history', '최근 들은 곡'], ['VLLM', '좋아요 표시한 곡']]);
+  async function nextPage(id, next, label) {
+    for (let attempt = 0; ; attempt++) {
+      checkCancel();
+      try {
+        const page = await (next.legacy ? browse({ browseId: id }, next.token) : browse({ continuation: next.token }));
+        if (page.continuationContents || page.onResponseReceivedActions || page.onResponseReceivedEndpoints) return page;
+        warn(`${label} 다음 페이지의 형식을 확인할 수 없습니다.`);
+        return null;
+      } catch (e) {
+        checkCancel();
+        if (attempt === 2 || !(/HTTP (408|429|5\d\d)\b/.test(e.message) || e.name === 'TimeoutError' || e instanceof TypeError)) {
+          warn(`${label} 다음 페이지를 읽지 못했습니다 (${e.message}).`);
+          return null;
+        }
+        await sleep(600 * (attempt + 1));
+      }
+    }
+  }
+
+  const librarySongs = 'FEmusic_liked_videos';
+  const libraryPlaylists = 'FEmusic_liked_playlists';
+  const history = 'FEmusic_history';
+  const lists = new Map(pub || [[librarySongs, '보관함 노래'], ['VLLM', '좋아요 표시한 곡']]);
   let res = null;
-  if (!pub) try { res = await browse({ browseId: 'FEmusic_liked_playlists' }); } catch (e) {
+  if (!pub) try { res = await browse({ browseId: libraryPlaylists }); } catch (e) {
     if (/HTTP 40[13]/.test(e.message)) return { login: false, songs: [] };
-    throw e;
+    warn(`보관함 재생목록을 열지 못했습니다 (${e.message}).`);
   }
   const seenTok = new Set();
-  for (let guard = 0; !pub && guard < 30; guard++) {
+  for (let guard = 0; res && guard < 30; guard++) {
     walk(res, (x) => {
       const r = x.musicTwoRowItemRenderer;
       if (!r) return;
@@ -200,18 +265,25 @@ async function ytmSongs(context, pub, channel) {
       if (id && /^VL/.test(id) && !lists.has(id)) lists.set(id, name);
       return false;
     });
-    const tok = tokensIn(res).find((t) => !seenTok.has(t));
-    if (!tok) break;
-    seenTok.add(tok);
-    res = await browse({ continuation: tok });
+    const next = tokensIn(res)[0];
+    if (!next) break;
+    if (seenTok.has(next.token) || guard === 29) {
+      warn('보관함 재생목록의 다음 페이지를 더 읽을 수 없습니다.');
+      break;
+    }
+    seenTok.add(next.token);
+    res = await nextPage(libraryPlaylists, next, '보관함 재생목록');
   }
+  if (!pub) lists.set(history, '최근 들은 곡');
   log(`  유튜브 뮤직 목록 ${lists.size}개`);
 
   const songs = [];
-  const parseItem = (r, listName) => {
+  const parseItem = (r, id, listName) => {
     const col = (i) => ((((r.flexColumns || [])[i] || {}).musicResponsiveListItemFlexColumnRenderer || {}).text || {}).runs || [];
     const title = col(0).map((t) => t.text).join('').trim();
     if (!title) return;
+    if (id === librarySongs && [r.navigationEndpoint, ...col(0).map((t) => t.navigationEndpoint)]
+      .some((endpoint) => endpoint && endpoint.watchPlaylistEndpoint)) return;
     const runs = col(1);
     let artists = runs.filter((t) => {
       const be = t.navigationEndpoint && t.navigationEndpoint.browseEndpoint;
@@ -223,52 +295,51 @@ async function ytmSongs(context, pub, channel) {
     let sec = 0;
     const fixed = (((((r.fixedColumns || [])[0] || {}).musicResponsiveListItemFixedColumnRenderer || {}).text || {}).runs || [])[0];
     if (fixed && /^\d+(:\d+)+$/.test(fixed.text)) sec = fixed.text.split(':').reduce((a, b) => a * 60 + Number(b), 0);
-    songs.push({ src: 'ytm', list: listName, title, artists, sec });
+    songs.push({ src: 'ytm', list: listName, title, artists, sec, history: id === history });
   };
   for (const [id, name] of lists) {
     checkCancel();
     let page;
-    try { page = await browse({ browseId: id }); } catch (e) { log('  건너뜀', name, e.message); continue; }
+    try { page = await browse({ browseId: id }); } catch (e) {
+      checkCancel();
+      warn(`${name}을(를) 열지 못했습니다 (${e.message}).`);
+      continue;
+    }
     // 첫 화면: 재생목록 칸(musicPlaylistShelfRenderer)만 — 아래쪽 "추천 곡" 칸은 넣지 않는다
     let shelf = null;
-    if (id === 'FEmusic_history') shelf = { contents: page };   // 기록은 날짜별 칸(오늘·어제·이번 주…)이 여러 개 — 다 넣는다
+    if (id === history) shelf = { contents: page };   // 기록은 날짜별 칸을 모두 읽는다
     else {
       walk(page, (x) => { if (!shelf && x.musicPlaylistShelfRenderer) shelf = x.musicPlaylistShelfRenderer; return !shelf; });
       if (!shelf) walk(page, (x) => { if (!shelf && x.musicShelfRenderer) shelf = x.musicShelfRenderer; return !shelf; });
     }
     if (!shelf) continue;
     const before = songs.length;
-    walk(shelf.contents, (x) => { if (x.musicResponsiveListItemRenderer) { parseItem(x.musicResponsiveListItemRenderer, name); return false; } });
-    let tok = tokensIn(shelf)[0];
+    const readRows = (items) => walk(items, (x) => {
+      if (x.musicResponsiveListItemRenderer) { parseItem(x.musicResponsiveListItemRenderer, id, name); return false; }
+    });
+    readRows(shelf.contents);
+    let next = tokensIn(shelf)[0];
     const used = new Set();
-    while (tok && !used.has(tok) && songs.length - before < 5000) {
+    while (next) {
+      if (used.has(next.token) || songs.length - before >= MAX_SONGS) {
+        warn(`${name}의 다음 페이지를 더 읽을 수 없습니다.`);
+        break;
+      }
       checkCancel();
-      used.add(tok);
+      used.add(next.token);
       await sleep(300);
-      let more;
-      try { more = await browse({ continuation: tok }); } catch (e) { break; }
-      walk(more, (x) => { if (x.musicResponsiveListItemRenderer) { parseItem(x.musicResponsiveListItemRenderer, name); return false; } });
-      tok = tokensIn(more)[0];
+      const more = await nextPage(id, next, name);
+      if (!more) break;
+      readRows(more);
+      next = tokensIn(more)[0];
     }
     log(`    ${name}: ${songs.length - before}곡`);
   }
-  return { login: true, songs };
+  return { login: true, songs, warnings };
 }
 
 // ───────────── 멜론·지니 (로그인된 페이지를 읽는다) ─────────────
 const ROW_EXTRACT = {
-  melon: () => {
-    const out = [];
-    for (const tr of document.querySelectorAll('tr')) {
-      const t = tr.querySelector('.rank01 a, .rank01 span[title], a.fc_gray');
-      if (!t) continue;
-      const title = (t.textContent || '').trim();
-      let artists = [...tr.querySelectorAll('.rank02 > a, .rank02 > span > a, #artistName > a, a.fc_mgray')].map((a) => a.textContent.trim()).filter(Boolean);
-      artists = [...new Set(artists)];
-      if (title) out.push({ title, artists });
-    }
-    return out;
-  },
   genie: () => {
     const out = [];
     for (const tr of document.querySelectorAll('tr')) {
@@ -283,7 +354,7 @@ const ROW_EXTRACT = {
   },
 };
 
-/** 다음 쪽 번호 단추를 눌러 넘긴다(멜론·지니 공통: 'pag' 가 들어간 칸 안의 숫자 링크). */
+/** 지니의 다음 쪽 번호 단추를 눌러 넘긴다. */
 async function nextPage(page, n) {
   return page.evaluate((n) => {
     const boxes = [...document.querySelectorAll('[class*="pag"], [id*="pag"], [id*="Pag"]')];
@@ -332,40 +403,162 @@ async function readListPage(page, site, url, label, songs, visitIdx) {
   return count;
 }
 
+async function openMelonPage(page, url) {
+  let response;
+  try {
+    response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  } catch (e) {
+    throw new Error(e.name === 'TimeoutError' ? '페이지 응답 시간 초과' : '페이지 연결 실패');
+  }
+  const actual = new URL(page.url());
+  if (actual.hostname === 'accounts.melon.com' || actual.hostname === 'member.melon.com' ||
+      response?.status() === 401 || response?.status() === 403) {
+    const error = new Error('멜론 로그인 세션을 확인할 수 없습니다. 전용 Edge 창에서 마이뮤직이 열리는지 확인해 주세요.');
+    error.code = 'MELON_LOGIN';
+    throw error;
+  }
+  if (response && !response.ok()) throw new Error(`HTTP ${response.status()}`);
+  if (actual.origin !== MELON_ORIGIN || actual.pathname !== new URL(url).pathname) {
+    throw new Error(actual.pathname.endsWith('mymusiccommon_exception.htm') ? '멜론이 목록을 열 수 없다고 응답했습니다.' : '예상한 마이뮤직 화면이 열리지 않았습니다.');
+  }
+  return actual;
+}
+
+async function melonMemberKey(page, context) {
+  const cookies = await context.cookies(MELON_MAIN);
+  const cookie = cookies.find((c) => c.name === 'keyCookie' && c.value.trim());
+  const url = new URL(MELON_MAIN);
+  if (cookie) url.searchParams.set('memberKey', cookie.value);
+  const actual = await openMelonPage(page, url.href);
+  const key = actual.searchParams.get('memberKey') || cookie?.value || await page.evaluate(() => {
+    const menu = document.querySelector('a[href*="mymusicLink.goPlaylistList("]');
+    return menu?.getAttribute('href').match(/goPlaylistList\(\s*['"]([^'"]+)['"]/i)?.[1];
+  });
+  if (!key) throw new Error('마이뮤직에서 회원 정보를 확인하지 못했습니다.');
+  return key;
+}
+
+function melonPlaylistLinks() {
+  const links = [];
+  for (const a of document.querySelectorAll('#pageList tbody a, #playlistList tbody a')) {
+    const action = (a.getAttribute('href') || '') + ' ' + (a.getAttribute('onclick') || '');
+    // 일반 공개 목록의 goPlaylistDetail은 네 번째 인자가 ID이고 내 목록의 goMyPlaylistDetail은 첫 번째다.
+    const match = action.match(/mymusicplaylistview_inform\.htm\?[^\s'"]*?plylstSeq=(\d+)|goPlaylistDetail\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*['"]?(\d+)|(?:goMyPlaylistDetail|goPlaylistWithoutStatus)\(\s*['"]?(\d+)/i);
+    if (!match) continue;
+    const seq = match[1] || match[2] || match[3];
+    const name = a.textContent.trim() || (a.getAttribute('title') || '').replace(/\s*-\s*페이지 이동$/, '');
+    links.push([seq, name]);
+  }
+  return links;
+}
+
+function melonTrackRows(selector) {
+  const out = [];
+  for (const row of document.querySelectorAll(selector + ' tbody tr')) {
+    // 좋아요의 재생 링크에는 fc_gray가 없고 앨범 링크에도 fc_mgray가 붙는다.
+    const play = row.querySelector('a[href*="playSong("], a[onclick*="playSong("]');
+    const detail = row.querySelector('a[href*="goSongDetail("]');
+    const checkbox = row.querySelector('input[title$="곡 선택"]');
+    const title = (play?.textContent || checkbox?.getAttribute('title').replace(/\s+곡 선택$/, '') ||
+      detail?.getAttribute('title')?.replace(/\s+곡정보\s*-\s*페이지 이동$/, '') || '').trim();
+    if (!title) continue;
+    const artists = [...new Set([...row.querySelectorAll('a[href*="goArtistDetail("], a[href*="/artist/detail.htm"]')]
+      .map((a) => a.textContent.trim()).filter(Boolean))];
+    const artistText = row.querySelector('#artistName, .rank02')?.textContent.trim();
+    if (!artists.length && artistText) artists.push(artistText);
+    if (!artists.length) continue;
+    out.push({ title, artists });
+  }
+  return out;
+}
+
+async function melonPages(page, url, selector, read, saveProbe) {
+  await openMelonPage(page, url);
+  try {
+    await page.waitForSelector(`${selector} tbody tr, ${selector} .no_data, ${selector} .nodata`, { state: 'attached', timeout: 10000 });
+  } catch (_) {
+    throw new Error('목록 표가 로드되지 않았습니다.');
+  }
+  if (saveProbe) await saveProbe();
+  for (let n = 1; ; n++) {
+    checkCancel();
+    const previous = await page.evaluate((selector) => document.querySelector(selector)?.innerHTML || '', selector);
+    await read();
+    const advanced = await page.evaluate((n) => {
+      const links = [...document.querySelectorAll('.paging a:not(.disabled), .paginate a:not(.disabled)')];
+      const link = links.find((a) => a.textContent.trim() === String(n)) || links.find((a) => a.classList.contains('btn_next'));
+      if (!link) return false;
+      link.click();
+      return true;
+    }, n + 1);
+    if (!advanced) break;
+    if (n === 199) throw new Error('목록의 199페이지까지만 읽었습니다.');
+    try {
+      await page.waitForFunction(({ selector, previous }) => {
+        const list = document.querySelector(selector);
+        return list && list.querySelector('tbody tr') && list.innerHTML !== previous;
+      }, { selector, previous }, { timeout: 10000 });
+    } catch (_) {
+      throw new Error(`${n + 1}페이지의 목록이 로드되지 않았습니다.`);
+    }
+  }
+}
+
+async function melonEmptyList(page, selector) {
+  return page.evaluate((selector) => !!document.querySelector(
+    `${selector} tbody td[colspan], ${selector} .no_data, ${selector} .nodata`
+  ), selector);
+}
+
 async function melonSongs(context) {
   const page = await context.newPage();
   const songs = [];
+  const warnings = [];
+  const warn = (message) => { warnings.push('멜론 ' + message); log('  ⚠ ' + warnings[warnings.length - 1]); };
   try {
-    const cookies = await context.cookies('https://www.melon.com');
-    let key = (cookies.find((c) => c.name === 'keyCookie') || {}).value || '';
-    if (!/^\d+$/.test(key)) {
-      await page.goto('https://www.melon.com/mymusic/main/mymusicmain_list.htm', { waitUntil: 'domcontentloaded' }).catch(() => {});
-      const m = (page.url() + (await page.content())).match(/memberKey=(\d+)/);
-      key = m ? m[1] : '';
+    let key;
+    try { key = await melonMemberKey(page, context); } catch (e) {
+      warn('마이뮤직: ' + e.message);
+      return { login: e.code !== 'MELON_LOGIN', songs, warnings };
     }
-    if (!key) return { login: false, songs };
     let idx = 0;
-    const listUrl = 'https://www.melon.com/mymusic/playlist/mymusicplaylist_list.htm?memberKey=' + key;
-    await page.goto(listUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
-    await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-    const html = await page.content();
-    await probeSave('melon', idx++, listUrl, html);
+    const saveProbe = async () => probeSave('melon', idx++, new URL(page.url()).pathname, await page.content());
     const seqs = new Map();
-    const names = await page.evaluate(() => [...document.querySelectorAll('a')].map((a) => [a.getAttribute('href') || '', a.getAttribute('onclick') || '', a.textContent.trim()]));
-    for (const [href, onclick, text] of names) {
-      const m = (href + ' ' + onclick).match(/plylstSeq=(\d+)|PlaylistView\w*\(\s*'?(\d+)|goMyMusicPlaylist\w*\(\s*'?(\d+)/i);
-      const id = m && (m[1] || m[2] || m[3]);
-      if (id && !seqs.has(id) || (id && text && !seqs.get(id))) seqs.set(id, text);
-    }
-    for (const m of html.matchAll(/plylstSeq[=:'"\s]+(\d{4,})/g)) if (!seqs.has(m[1])) seqs.set(m[1], '');
+    const index = new URL('/mymusic/playlist/mymusicplaylist_list.htm', MELON_ORIGIN);
+    index.searchParams.set('memberKey', key);
+    try {
+      await melonPages(page, index.href, '#pageList', async () => {
+        for (const [seq, name] of await page.evaluate(melonPlaylistLinks)) {
+          if (!seqs.get(seq)) seqs.set(seq, name);
+        }
+      }, saveProbe);
+      if (!seqs.size && !(await melonEmptyList(page, '#pageList'))) warn('재생목록 목록: 재생목록 링크를 확인하지 못했습니다.');
+    } catch (e) { if (hooks.cancelled()) throw e; warn('재생목록 목록: ' + e.message); }
     log(`  멜론 재생목록 ${seqs.size}개`);
-    for (const [seq, name] of seqs) {
-      const n = await readListPage(page, 'melon', 'https://www.melon.com/mymusic/playlist/mymusicplaylistview_inform.htm?plylstSeq=' + seq, name || seq, songs, idx++);
-      log(`    ${name || seq}: ${n}곡`);
+
+    async function readTracks(url, label, selector) {
+      const seen = new Set();
+      try {
+        await melonPages(page, url, selector, async () => {
+          for (const { title, artists } of await page.evaluate(melonTrackRows, selector)) {
+            const id = title + '\n' + artists.join(',');
+            if (seen.has(id)) continue;
+            seen.add(id);
+            songs.push({ src: 'melon', list: label, title, artists, sec: 0 });
+          }
+        }, saveProbe);
+        if (!seen.size && !(await melonEmptyList(page, selector))) warn(label + ': 곡 제목과 가수 정보를 확인하지 못했습니다.');
+      } catch (e) { if (hooks.cancelled()) throw e; warn(label + ': ' + e.message); }
+      log(`    ${label}: ${seen.size}곡`);
     }
-    const n = await readListPage(page, 'melon', 'https://www.melon.com/mymusic/like/mymusiclikesong_list.htm?memberKey=' + key, '좋아요', songs, idx++);
-    log(`    좋아요: ${n}곡`);
-    return { login: true, songs };
+
+    for (const [seq, name] of seqs) {
+      await readTracks(MELON_ORIGIN + '/mymusic/playlist/mymusicplaylistview_inform.htm?plylstSeq=' + seq, name || '재생목록', '#songList');
+    }
+    const likes = new URL('/mymusic/like/mymusiclikesong_list.htm', MELON_ORIGIN);
+    likes.searchParams.set('memberKey', key);
+    await readTracks(likes.href, '좋아요', '#pageList');
+    return { login: true, songs, warnings };
   } finally { await page.close(); }
 }
 
@@ -414,20 +607,41 @@ async function genieSongs(context) {
 }
 
 // ───────────── 가사 받기 (StockLyrics.fetch 와 같은 순서: LRCLIB → NetEase) ─────────────
+const lyricsCooldowns = new Map();
+
 async function get(url) {
+  const host = new URL(url).hostname;
   for (let attempt = 0; attempt < 3; attempt++) {
+    let remaining;
+    while ((remaining = (lyricsCooldowns.get(host) || 0) - Date.now()) > 0) {
+      checkCancel();
+      if (remaining > 15000) throw new Error(host + ' 요청 한도 초과');
+      await sleep(Math.min(remaining, 500));
+    }
+    checkCancel();
+    let limited = false;
     try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'K8ccNCHome-USB/1.0', Referer: url.includes('163.com') ? 'https://music.163.com/' : undefined }, signal: AbortSignal.timeout(12000) });
+      const headers = { 'User-Agent': 'K8ccNCHome-USB/' + VERSION };
+      if (host === 'music.163.com') headers.Referer = 'https://music.163.com/';
+      const r = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
       if (r.status === 404) return null;
-      if (r.status === 429) { await sleep(3000 * (attempt + 1)); continue; }
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.text();
+      if (r.status === 429) {
+        const retryAfter = r.headers.get('retry-after');
+        const delay = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+        const until = Date.now() + Math.max(3000 * (attempt + 1), delay || 0);
+        lyricsCooldowns.set(host, Math.max(lyricsCooldowns.get(host) || 0, until));
+        limited = true;
+      } else {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return await r.text();
+      }
     } catch (e) {
+      checkCancel();
       if (attempt === 2) throw e;
       await sleep(1000 * (attempt + 1));
     }
+    if (limited && attempt === 2) throw new Error(host + ' 요청 한도 초과');
   }
-  return null;
 }
 const hasLyrics = (o) => o && ((o.syncedLyrics || '') !== '' || (o.plainLyrics || '') !== '');
 /** 표기 별칭: "비비 (BIBI)" → 비비·BIBI, "Bam Yang Gang (밤양갱)" → Bam Yang Gang·밤양갱. 정규화한 값들. */
@@ -477,19 +691,23 @@ async function lookup(song) {
   const e = encodeURIComponent;
   const done = (hit) => ({ json: { synced: hit.syncedLyrics || '', plain: hit.plainLyrics || '', album: hit.albumName || '' },
     altArtist: hit.artistName || '', sec: Math.round(hit.duration || 0) });
-  if (artist && sec > 0) {
-    const b = await get(`${API}get?track_name=${e(title)}&artist_name=${e(artist)}&duration=${sec}`);
-    if (b) { const o = JSON.parse(b); if (hasLyrics(o)) return done(o); }
-  }
-  for (const a of artistNames.slice(0, 3)) {   // 가수 표기를 바꿔 가며(비비 (BIBI) → 비비 → BIBI)
-    const b = await get(`${API}search?track_name=${e(title)}&artist_name=${e(a)}`);
-    const hit = b ? best(JSON.parse(b), sec) : null;
-    if (hit) return done(hit);
-  }
-  {   // 제목만 찾고: 길이(있으면) 또는 가수 별칭으로 고른다 — "Bam Yang Gang (밤양갱)" 같은 영문 표기도 잡힘
+  let lrclibError;
+  try {
+    if (artist && sec > 0) {
+      const b = await get(`${API}get?track_name=${e(title)}&artist_name=${e(artist)}&duration=${sec}`);
+      if (b) { const o = JSON.parse(b); if (hasLyrics(o)) return done(o); }
+    }
+    for (const a of artistNames.slice(0, 3)) {
+      const b = await get(`${API}search?track_name=${e(title)}&artist_name=${e(a)}`);
+      const hit = b ? best(JSON.parse(b), sec) : null;
+      if (hit) return done(hit);
+    }
     const b = await get(`${API}search?q=${e(title)}`);
     const hit = b ? best(JSON.parse(b), sec, titles, artists.length ? artists : null) : null;
     if (hit) return done(hit);
+  } catch (error) {
+    checkCancel();
+    lrclibError = error;
   }
   // NetEase
   const nb = await get(`https://music.163.com/api/search/get?type=1&limit=10&s=${e(artist ? title + ' ' + artist : title)}`);
@@ -504,33 +722,34 @@ async function lookup(song) {
   // 가수 표기가 다를 때(아이유/IU, 노을/Noel, 박효신/朴孝信): "제목 가수"로 찾은 첫 번째 같은 제목을 믿는다.
   // 유튜브 곡 길이는 뮤직비디오·다른 판이라 몇 초 다를 수 있어 15초까지 봐준다.
   if (!pick && artist && firstTitle && (sec <= 0 || Math.abs(firstTitle.duration / 1000 - sec) <= 15)) pick = firstTitle;
-  if (!pick) return { json: null };
-  const lb = await get(`https://music.163.com/api/song/lyric?lv=1&id=${pick.id}`);
+  const lb = pick ? await get(`https://music.163.com/api/song/lyric?lv=1&id=${pick.id}`) : null;
   const text = lb ? (((JSON.parse(lb).lrc || {}).lyric) || '').replace(CREDIT, '').trim() : '';
-  if (!text) return { json: null };
+  if (!text) {
+    if (lrclibError) throw lrclibError;
+    return { json: null };
+  }
   const synced = /^\s*\[\d+:\d+/.test(text);
   return { json: { synced: synced ? text : '', plain: synced ? '' : text, album: (pick.album || {}).name || '' },
     altArtist: ((pick.artists || [])[0] || {}).name || '', sec: Math.round((pick.duration || 0) / 1000) };
 }
 
 async function lyricsFor(song) {
-  fs.mkdirSync(CACHE, { recursive: true });
   const file = path.join(CACHE, javaHash(song.title + '\n' + song.artists.join(', ') + '\n' + song.sec) + '.json');
   try {
-    const c = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (c.json || Date.now() - c.t < NONE_RETRY_MS) return c;
+    const c = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    if (c.json || Date.now() - c.t < NONE_RETRY_MS) return { ...c, cached: true };
   } catch (_) { /* 없음 */ }
   const got = await lookup(song);
   const c = { t: Date.now(), json: got.json, altArtist: got.altArtist || '', sec: got.sec || 0 };
-  fs.writeFileSync(file, JSON.stringify(c));
+  await fs.promises.writeFile(file, JSON.stringify(c));
   return c;
 }
 
 // ───────────── USB 쓰기 ─────────────
 
-function writeOut(root, results) {
-  const dir = path.join(root, 'K8Home', 'lyrics');
-  fs.mkdirSync(dir, { recursive: true });
+async function writeOut(root, results) {
+  const home = path.join(root, 'K8Home');
+  const dir = path.join(home, 'lyrics');
   const files = new Map();   // 이름 → 내용
   const alias = new Map();   // 정규화 제목 → [{a,d,l}]
   const put = (key, lyr) => files.set(javaHash(key) + '.json', key + '\u0000' + JSON.stringify(lyr));
@@ -555,11 +774,42 @@ function writeOut(root, results) {
     const key = '\u0001' + nt;
     files.set('t' + javaHash(key) + '.json', key + '\u0000' + JSON.stringify(list));
   }
-  // 지난번에 이 프로그램이 쓴 것 중 이번에 없는 파일은 지운다(같은 폴더의 .json 만)
-  for (const old of fs.readdirSync(dir)) if (/^t?[0-9a-f]+\.json$/.test(old) && !files.has(old)) fs.unlinkSync(path.join(dir, old));
-  for (const [name, body] of files) fs.writeFileSync(path.join(dir, name), body, 'utf8');
-  const manifest = { id: Date.now(), made: new Date().toISOString(), count: results.length, files: files.size, tool: 'lyrics_usb.cjs/1' };
-  fs.writeFileSync(path.join(root, 'K8Home', 'lyrics-usb.json'), JSON.stringify(manifest, null, 1));
+  const io = fs.promises;
+  const marker = path.join(home, 'lyrics-usb.json');
+  const tempMarker = path.join(home, '.lyrics-usb-' + crypto.randomUUID() + '.tmp');
+  try {
+    checkCancel();
+    hooks.writeProgress?.(0, files.size);
+    await io.mkdir(dir, { recursive: true });
+    const oldNames = await io.readdir(dir);
+    checkCancel();
+    // 파일을 바꾸는 동안 이전 표식으로 차량이 일부만 가져오지 않게 한다.
+    await io.unlink(marker).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+    let written = 0;
+    for (const [name, body] of files) {
+      checkCancel();
+      await io.writeFile(path.join(dir, name), body, 'utf8');
+      hooks.writeProgress?.(++written, files.size);
+    }
+    for (const old of oldNames) {
+      checkCancel();
+      if (/^t?[0-9a-f]+\.json$/.test(old) && !files.has(old)) await io.unlink(path.join(dir, old));
+    }
+    const manifest = { id: Date.now(), made: new Date().toISOString(), count: results.length, files: files.size, tool: 'lyrics_usb.cjs/1' };
+    const pending = await io.open(tempMarker, 'wx');
+    try {
+      await pending.writeFile(JSON.stringify(manifest, null, 1), 'utf8');
+      await pending.sync();
+    } finally {
+      await pending.close();
+    }
+    checkCancel();
+    await io.rename(tempMarker, marker);
+  } catch (error) {
+    await io.unlink(tempMarker).catch(() => {});
+    if (hooks.cancelled()) throw error;
+    throw new Error(`USB 저장을 끝내지 못했습니다 (${root}, ${error.code || error.message}). USB 연결과 쓰기 가능 여부를 확인해 주세요.`);
+  }
   return files.size;
 }
 
@@ -567,7 +817,7 @@ function writeOut(root, results) {
 // ───────────── 본체 ─────────────
 const SITES = [['ytm', ytmSongs, '유튜브 뮤직'], ['melon', melonSongs, '멜론'], ['genie', genieSongs, '지니']];
 
-/** 로그인 상태: 쿠키만 본다(유튜브 뮤직·멜론), 지니는 내 음악 페이지를 한 번 연다. */
+/** 로그인 상태: 유튜브 뮤직은 쿠키, 멜론·지니는 내 음악 페이지를 확인한다. */
 async function loginStatus() {
   const out = { ytm: false, melon: false, genie: false };
   if (!fs.existsSync(PROFILE)) return out;
@@ -578,9 +828,14 @@ async function loginStatus() {
     if (out.ytm) {
       try { out.ytmChannels = (await ytmAccounts(context)).map((a) => ({ name: a.name, handle: a.handle, selected: a.selected, brand: !!a.pageId })); } catch (_) { out.ytmChannels = []; }
     }
-    const mc = await context.cookies('https://www.melon.com');
-    out.melon = mc.some((c) => c.name === 'keyCookie' && /^\d+$/.test(c.value));
     const page = await context.newPage();
+    try {
+      await melonMemberKey(page, context);
+      out.melon = true;
+    } catch (e) {
+      out.melon = e.code === 'MELON_LOGIN' ? false : null;
+      out.melonIssue = '멜론 마이뮤직: ' + e.message;
+    }
     try {
       await page.goto('https://www.genie.co.kr/myMusic/main', { waitUntil: 'domcontentloaded', timeout: 20000 });
       const html = await page.content();
@@ -620,7 +875,7 @@ function parseSongLines(text, label) {
 function readSongFile(file) { return parseSongLines(fs.readFileSync(file, 'utf8'), path.basename(file)); }
 
 /**
- * 전체 작업. opts = { sites:[…], outRoot, extraSongs:[…], ytmChannel:'@핸들'(비우면 브라우저에서 고른 채널) }
+ * 전체 작업. opts = { sites:[…], outRoot, extraSongs:[…], ytmChannel:'@핸들'(비우면 자동 선택) }
  * 돌려줌: { total, ok, miss, files, needLogin:[…], perSite:{site:n}, missFile, lyricsDir }
  */
 async function build(opts) {
@@ -631,6 +886,8 @@ async function build(opts) {
   let all = [];
   const needLogin = [];
   const perSite = {};
+  const warnings = [];
+  let ytmChannelUsed = '';
   const context = sites.length ? await openContext() : null;
   if (context) try {
     for (const [site, fn, label] of SITES) {
@@ -641,18 +898,21 @@ async function build(opts) {
       fs.rmSync(path.join(PROBE, site), { recursive: true, force: true });
       try {
         const r = site === 'ytm' ? await fn(context, null, opts.ytmChannel) : await fn(context);
+        if (r.warnings) warnings.push(...r.warnings);
         if (!r.login) { needLogin.push(site); log('  로그인 안 됨 — 건너뜀'); continue; }
         perSite[site] = r.songs.length;
+        if (site === 'ytm' && r.channel) ytmChannelUsed = r.channel;
         if (!r.songs.length) log(`  곡을 못 찾음 (읽은 페이지: ${path.join(PROBE, site)})`);
         all = all.concat(r.songs);
       } catch (e) {
         if (hooks.cancelled()) throw e;
+        if (site === 'ytm' || site === 'melon') warnings.push(`${label} 수집에 실패했습니다 (${e.message}).`);
         log('  실패: ' + e.message);
       }
     }
   } finally { await context.close(); }
   if (opts.extraSongs && opts.extraSongs.length) { perSite.file = opts.extraSongs.length; all = all.concat(opts.extraSongs); }
-  if (!all.length) return { total: 0, ok: 0, miss: 0, files: 0, needLogin, perSite };
+  if (!all.length) return { total: 0, ok: 0, miss: 0, files: 0, needLogin, perSite, ytmChannelUsed, warnings };
 
   // 같은 곡 하나로(제목·첫 가수 정규화)
   const uniq = new Map();
@@ -663,36 +923,59 @@ async function build(opts) {
     else if (!prev.sec && x.sec) prev.sec = x.sec;
   }
   const songs = [...uniq.values()].slice(0, MAX_SONGS);
+  if (uniq.size > MAX_SONGS) {
+    const message = `한 번에 ${MAX_SONGS.toLocaleString()}곡까지 처리할 수 있어 ${(uniq.size - MAX_SONGS).toLocaleString()}곡을 남겼습니다.`;
+    warnings.push(message);
+    log(message);
+  }
   try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(path.join(HOME, 'last-songs.json'), JSON.stringify(songs)); } catch (_) { /* 무시 */ }
   hooks.stage && hooks.stage('lyrics', '');
   log(`곡 ${all.length}개 → 겹친 것 빼고 ${songs.length}곡. 가사 받는 중…`);
 
+  await fs.promises.mkdir(CACHE, { recursive: true });
   const results = [];
-  let i = 0, ok = 0, miss = 0;
+  let i = 0, ok = 0, miss = 0, failed = 0;
   const missed = [];
   async function worker() {
     while (i < songs.length && !hooks.cancelled()) {
       const x = songs[i++];
+      let cached = false;
       try {
         const c = await lyricsFor(x);
+        cached = !!c.cached;
         if (c.json) { ok++; results.push({ song: x, json: c.json, altArtist: c.altArtist, foundSec: c.sec || 0 }); }
         else { miss++; missed.push(x); }
-      } catch (e) { miss++; missed.push(x); }
+      } catch (e) {
+        if (hooks.cancelled()) break;
+        miss++; failed++; missed.push(x);
+        if (failed === 1) log('가사 서버 검색 오류: ' + e.message);
+      }
       hooks.progress(ok + miss, songs.length, ok, miss);
-      await sleep(250);
+      if (!cached) await sleep(250);
     }
   }
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all(Array.from({ length: LYRICS_WORKERS }, () => worker()));
   log('');
   checkCancel();
+  if (failed) {
+    const message = `가사 검색 오류 ${failed.toLocaleString()}곡. 다음 실행에서 다시 시도합니다.`;
+    warnings.push(message);
+    log(message);
+  }
   hooks.stage && hooks.stage('write', '');
-  const files = writeOut(outRoot, results);
-  fs.mkdirSync(HOME, { recursive: true });
-  const missFile = path.join(HOME, '가사없는곡.txt');
-  fs.writeFileSync(missFile, missed.map((x) => `${x.title} - ${x.artists.join(', ')}  [${x.src}]`).join('\r\n'), 'utf8');
+  const files = await writeOut(outRoot, results);
+  let missFile = path.join(HOME, '가사없는곡.txt');
+  try {
+    await fs.promises.writeFile(missFile, missed.map((x) => `${x.title} - ${x.artists.join(', ')}  [${x.src}]`).join('\r\n'), 'utf8');
+  } catch (_) {
+    const message = '못 찾은 곡 목록을 PC에 쓰지 못했습니다.';
+    warnings.push(message);
+    log(message);
+    missFile = '';
+  }
   const lyricsDir = path.join(outRoot, 'K8Home', 'lyrics');
   log(`완료: ${songs.length}곡 중 ${ok}곡 가사 저장 (파일 ${files}개) → ${lyricsDir}`);
-  return { total: songs.length, ok, miss, files, needLogin, perSite, missFile, lyricsDir,
+  return { total: songs.length, ok, miss, files, needLogin, perSite, missFile, lyricsDir, ytmChannelUsed, warnings,
     missed: missed.slice(0, 500).map((x) => `${x.title} - ${x.artists.join(', ')}`) };
 }
 
@@ -709,7 +992,7 @@ async function main() {
     log('다시 실행해 주세요.');
     return;
   }
-  if (r.miss) log(`가사를 못 찾은 ${r.miss}곡 목록: ${r.missFile}`);
+  if (r.missFile && r.miss) log(`가사를 못 찾은 ${r.miss}곡 목록: ${r.missFile}`);
   if (r.needLogin.length) log(`로그인이 필요한 서비스: ${r.needLogin.join(', ')}  →  "로그인" 으로 다시 실행`);
   log('USB 를 차에 꽂으면 홈 앱이 가사를 가져갑니다.');
 }
@@ -717,4 +1000,4 @@ async function main() {
 if (require.main === module) {
   main().catch((e) => { console.error('\n오류:', e.message); process.exitCode = 1; });
 }
-module.exports = { ytmAccounts, hooks, build, loginStatus, loginWindow, listDrives, parseSongLines, HOME, PROFILE, LOGIN_MARK, openContext, ytmSongs, melonSongs, genieSongs, javaHash, norm, variants, splitArtists, writeOut, lookup, searchTitle };
+module.exports = { VERSION, ytmAccounts, hooks, build, loginStatus, loginWindow, listDrives, parseSongLines, HOME, PROFILE, LOGIN_MARK, openContext, ytmSongs, melonSongs, genieSongs, javaHash, norm, variants, splitArtists, writeOut, lookup, searchTitle };

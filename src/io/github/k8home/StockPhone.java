@@ -196,7 +196,7 @@ final class StockPhone implements BluetoothProfile.ServiceListener {
         String source;
         if (CALL.equals(action)) source = "블루투스";
         else if (PROJECTION_CALL.equals(action)) source = "Apple CarPlay";
-        else if (CONNECT_CALL.equals(action)) source = "Kia Connect";
+        else if (CONNECT_CALL.equals(action)) source = "hyundai".equals(HeadUnitInfo.vehicleBrand(app)) ? "마이현대" : "Kia Connect";
         else return false;
         Object code = data.get("phone_call_state");
         if (!(code instanceof Number)) return false;
