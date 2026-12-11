@@ -326,12 +326,18 @@ final class RadioSchedule {
     }
 
     private void trimImageFiles() {
-        File[] files = dir().listFiles();
-        if (files == null || files.length <= 120) return;
-        java.util.Arrays.sort(files, new java.util.Comparator<File>() {
-            @Override public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); }
+        // 1.0.11: 그림(img-*.jpg)만 센다 — 전엔 같은 폴더의 편성표(.json)까지 오래된 순으로 지울 수 있었다
+        File[] all = dir().listFiles();
+        if (all == null) return;
+        List<File> files = new ArrayList<File>();
+        for (File f : all) if (f.getName().startsWith("img-") && f.getName().endsWith(".jpg")) files.add(f);
+        if (files.size() <= 120) return;
+        final Map<File, Long> mtime = new HashMap<File, Long>();
+        for (File f : files) mtime.put(f, f.lastModified());
+        java.util.Collections.sort(files, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) { return Long.compare(mtime.get(a), mtime.get(b)); }
         });
-        for (int i = 0; i < files.length - 100; i++) files[i].delete();
+        for (int i = 0; i < files.size() - 100; i++) files.get(i).delete();
     }
 
     // ---- 파일 ----

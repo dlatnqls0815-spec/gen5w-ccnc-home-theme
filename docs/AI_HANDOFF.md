@@ -1,5 +1,38 @@
 # K8 Gen5W 홈
 
+## 1.0.11: 전체 랙·버그 검토(Claude + 제미나이) 수정 (2026-12-11, 미커밋·실차 확인 전, 1.0.10 위)
+- 방법: Claude 가 직접 검토·에뮬레이터(Chrome 30) 실측 + 파세오 제미나이 4 Neon 에이전트 2개(웹/자바, 읽기 전용)에게 검토를 맡겨 받은 30건을 코드로 하나씩 검증 → 맞는 것만 고치고, 고친 코드를 다시 제미나이에게 검토받아 지적 반영. 시험 스크립트는 `private/emu/review/`(usbrows·contacts-edge·fixes-edge·radio-timing2·vis·bg·idle·timeline).
+- 실측: Chrome 30 은 `document.hidden` 이 undefined, `visibilitychange` 안 옴, 다른 앱으로 가도 `webkitHidden` false → 코드의 숨김 조건은 차에서 무력. 다만 테마가 뒤에 있으면 rAF 멈추고 CPU 0.4%(25초 지도 스냅샷도 onPause 에서 StockMapPreview 비활성이라 안 찍힘) → 고치지 않음. 가만히 있는 홈 CPU 약 5%.
+- **웹(index.html·split_panel.html)**
+  - 연락처 500줄 한 번에 그리기(에뮬레이터 0.5초 멈춤) → 처음 40줄, 스크롤 끝 근처에서 80줄씩(`renderPhoneBook`, `phoneBookRowsHtml` 은 줄 배열 반환).
+  - USB·멜론·지니 목록(최대 300줄·썸네일)을 다이얼 탐색·곡 바뀜·일시정지 때 통째로 갈아 끼움 → `patchChildList` 가 `#cc-u-list` 면 `patchUsbRows` 로 바뀐 줄만(줄마다 `__k8html`, 12줄 넘으면 통째). 일시정지 EQ 도 바로(`updateMusicPlayButtons` 에 `#cc-u-list .eq-bars`).
+  - 라디오 목록: 처음 들어갈 때 동기 읽기(차 0.7초)를 두 번 함 → 이번 진입 뒤 읽은 목록이면 0.4초 뒤 다시 안 읽음(`radioListsReadAt`). 다시 들어갈 땐 예전처럼 지난 목록 먼저, 0.4초 뒤 새로.
+  - USB 곡 넘김 중 빈 소스 3.5초 대기가 그사이 바꾼 BT·FM 표시를 지움(옛 판 Edge 재현) → 다른 소스가 오거나 화면에서 바꿨으면 버림.
+  - 앱 페이지 미리 그리기가 홈 밖에서 페이지마다 0.7초 재예약·타이머 번호 무한 누적 → 페이지당 타이머 하나·3초, 빈 뒷페이지는 끝냄.
+  - 차 키로 빠른 설정 서랍 숨길 때 끌던 막대·닫힘 애니메이션 정리(`hideQuickDrawerNow`), `openMedia` 가 재생 시트를 안 닫던 것.
+  - 바로가기 이름 `escapeText`, 분할 위젯 0개에서 넘기면 NaN 으로 멈춤, 홈 지도 카드 글자 매초 다시 쓰기(번역값 비교), 효과음 꺼짐이면 탭마다 단추 판별 안 함, LRC `[mm:ss:xx]`(홈·분할 = 재생 시트와 같게), 분할 칸 라디오에서 가사 켜면 '가사 찾는 중' 고착, 라디오 그림 확인은 소스 바뀔 때·그림 떠 있을 때만.
+- **자바**
+  - `UsbMusicClient.pruneStreamThumbDisk`: 정렬 중 다른 스레드가 시각을 바꾸면 TimSort 예외로 앱 종료 가능 → 잠금 안에서 시각 한 번만 읽어 정렬, .jpg 만.
+  - `NavBarService.pressPick/toggleGuide`: 하단바 터치를 바로 막고 앞의 좌표 검사(최대 8초) 뒤에 줄 서서 먹통 → 작업 차례에 `lockRowForTap` 으로 다시 확인(붙어 있음·지도·좌표 모드)하고 잠금, 아니면 취소. `sampleStockState` 의 `viewRev` 는 메인 스레드에서.
+  - `StockQuickControl`: Wi-Fi 신호 방송마다 상태 전체 전송 → Wi-Fi 값이 바뀔 때만. `StockMapPreview`: 검은 프레임 재검사 6번 뒤 2초 간격. `LyricsPrefetch.recentlyDone`: 500곡 찬 뒤 새 곡 무시 → 맨 앞 곡까지 비교. `StockPlaylist`: 음원별 요청 세대. `SettingsBackup`: 음원 바꿀 때마다(허브 최근 순서) 사진 포함 백업 → 10초 묶음·낮은 우선순위.
+- **2차 검토(사용자 "다른 버그는 없나?", 제미나이 계정 2 자바 12건 검증)**
+  - `BootReceiver.launcherInFront`: 테마도 HOME 이라 기본 홈 미지정 차에선 resolveActivity 가 선택 창을 돌려줘 시동 후 자동 실행이 안 됨 → 앞 화면이 (테마 말고) HOME 앱 중 하나인지로.
+  - `CustomKeyGuard.handleCustomShortcutBroadcast`: ☆ 길게 누르는 중·직후 백업 방송이 테마 홈으로 덮음 → MEDIA 와 같은 keyDown/longTriggered 검사.
+  - USB 다이얼 탐색: `NavBarService` 에도 홈과 같은 바인더 확인(`checkUsbTuneBrowse`) → 내비 하단바·분할 칸 곡 표시가 탐색 곡으로 안 바뀜. `PopupGuardService` 는 탐색 방송을 가사 미리 받기 기록(notePlayed)에 안 넣음. 홈 확인 결과는 그사이 음원이 바뀌었으면 버림.
+  - 하단바 🔍 검색 뒤 다른 앱으로 가면 `searchOpenedAt` 도 지움(≡ 메뉴와 같게; 지도로 정상 복귀 때는 원래 attach/resumeOverlay 가 지움).
+  - `StockTransport.NatureDirect.connected`: 연결 전에 고른 첫 트랙을 실제 재생한 뒤 팝업 닫기·화면 갱신(USB 와 같게).
+  - `LyricsUsbImport.scan`: 이미 가져온 USB 를 만나면 return → continue(다른 포트의 새 가사 USB).
+  - `RadioSchedule.trimImageFiles`: img-*.jpg 만 정리(편성표 .json 은 안 지움). `HomeActivity.openProjectionScreen` 폴백: 그새 다른 화면이면 연결 설정을 안 띄움.
+  - 번역: '이동 중'(Switching/Cambiando), '전체 목록'(All/Todos, 연락처·문자 머리).
+  - 웹 2차(제미나이 세 계정 모두 한도 → Claude 직접): navbar 좌표 찍기 교차 페이드·재생 시트·공조 시트·경로 칸·모서리 버튼 이상 없음. Chrome 30 비호환 문법·API(ES6, NodeList.forEach, closest, dataset 등) 검색 0건. `private/i18n/scan.cjs en` 영어 화면에 남은 한국어 16곳은 전부 PC 미리보기 예시 데이터.
+  - 보류: 다음/이전 연타 합치기(의도), 도우미 3건(am start 실패도 ok, 로그 저장 section 시간 제한 없음, 1월 1일 logcat 연도) — USB 묶음 변경이라 다음에.
+  - **앞유리 서리 제거 1.5초 보정(사용자 승인 2026-12-11, 반영)**: `StockCabin.climate()` 가 OFF/AUTO/바람 방향 때 `frontDefogSeq` 를 안 올려, VR 공조 경로 차(아반떼 N 등)에서 앞유리 서리 제거 직후 1.5초 안에 바꾸면 1.5초 뒤 폴백이 BLOWER_MODE 5 를 다시 보냈다 → 그때 `frontDefogSeq` 를 올려 기다리던 보정을 취소, 첫 송신이 실패하면 보정도 예약 안 함. 송신이 줄기만 하는 쪽. K8(화면 공조 경로)은 해당 없음.
+- 검증: c30_check 0, i18n 중복 0, bar_guard 36 같음, Edge 시험(위 스크립트) 통과, 에뮬레이터 1.0.11 11개 화면 페이지 오류 없음·FATAL 없음.
+- `tools/bar_guard.cjs`: 화면이 들어오는 움직임 중에 재서 가끔 실패하던 것(커밋된 1.0.10 도 화면구성 › 테마 설정 차흉내 15번 중 2번) → 위치가 두 번 같게 나올 때까지(최대 1.5초) 기다린 뒤 잰다. 고친 뒤 15번 중 0번, 전체 3번 통과. 같은 이유로 `hideQuickDrawerNow` 는 서랍이 닫혀 있으면 클래스를 건드리지 않음.
+- 산출: `deliverables/검수전/k8home-1.0.11.apk`(sha256 `84098e5b…5dfb40442`), `Gen5W-ccNC-Home-NEMESIS-1.0.11-USB.zip`(sha256 `f098c98a…03d6963`, 도우미 변경 없음 → APK 만 덮어도 됨). 2차 수정·핸들 열선 뗌·앞유리 보정 포함(다시 빌드 후 c30_check 0, bar_guard 36 같음, 에뮬레이터 11개 화면 페이지 오류·FATAL 없음). 빌드 때 Git Bash 에 `K8_PLAYWRIGHT` 가 없으면 bar_guard 가 모듈을 못 찾아 '비율이 기준값과 다르다'로 멈춤 → 환경변수 먼저.
+- 보류(이유): 도우미 logcat 합치기·명령 스레드 분리(USB 묶음 변경, 도우미 `tap` 중 navistate 실패 → 하단바 18초 숨김은 '좌표 찍으면 하단바 사라짐' 후보 — 1.0.10 진단 로그 `K8Diag navbar` 의 trusted 값으로 확인), `MediaKeys.cancelStockPopup` 연사(순정 팝업 다시 보일 위험), `shouldInterceptRequest` 디코드·UI 스레드 IPC 이동(구조 변경), marquee class 감시·하단바 진행선 전환·지도 스냅샷 CSS 필터(실차 측정 필요; 주간 홈↔앱 스와이프 랙 제보 시 스냅샷 필터를 자바 `LIGHTEN` 행렬로 옮기는 것이 1순위), 사진을 prefs 밖 파일로 분리.
+- **핸들 열선 뗌 신호(사용자 승인 2026-12-11)**: `StockCabin.wheel()` 이 누름(1) 뒤 150ms 뗌(0)을 공조 시트 작업 스레드에 예약해, 시트를 150ms 안에 닫으면 `quitSafely()` 가 뗌을 버렸다 → 전용 스레드 `k8home-cabin-release` 에 예약(보내는 값·횟수 그대로). 음성 경로의 1초 상태 보정은 뒷유리 열선처럼 `MediaWork.HANDLER`. 실차에서 핸들 열선 눌렀다 바로 시트 닫기 확인 필요.
+
 ## 배포: v1.0.10 테스트 릴리스(Pre-release) (2026-12-10)
 - 브랜치 `minimax/ccnc-settings` 푸시(`4075f3e`, 1.0.9 `8d4b76a` 도 같이 올라감) → Release `v1.0.10` Pre-release, Latest 는 v1.0.4 그대로. 첨부 USB 묶음 sha256 `3ead9c2c…f60bd1c7`, APK `67b4ca3a…fe75063b`(내려받아 같음 확인). v1.0.8·1.0.9 는 따로 릴리스하지 않고 v1.0.10 에 포함.
 - 설치: v1.0.7 이상이면 APK 만, v1.0.4 이하는 USB 묶음. "차에서 봐 주세요" 6항목은 아래 1.0.10 절의 "차에서 볼 것"과 같음.

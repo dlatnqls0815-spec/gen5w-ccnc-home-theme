@@ -116,6 +116,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         if (!wantLight) {
             probePending = false;
             removeCallbacks(probeTask);
+            blackProbes = 0;
             detectedDark = -1;   // 야간 동안 지도 밝기가 바뀔 수 있어 다음 주간 전환 시 신선하게 재판별
             updateEffectiveLight(false, false);
             return;
@@ -184,6 +185,8 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         return true;
     }
 
+    private int blackProbes;
+
     private void probeBrightness(boolean forced) {
         if (split || !wantLight || !active || !frameReady || !isAvailable() || !isSlotVisiblyShown()) return;
         long now = SystemClock.elapsedRealtime();
@@ -236,9 +239,11 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
         }
         if (count == 0) return;
         if (maxLuma <= 3) {
-            if (wantLight) scheduleProbe(350L);
+            // 1.0.11: 검은 프레임이 계속되면 0.35초마다 끝없이 UI 스레드에서 GPU 읽기를 했다 → 6번 뒤부터는 2초 간격
+            if (wantLight) scheduleProbe(++blackProbes <= 6 ? 350L : 2000L);
             return;
         }
+        blackProbes = 0;
         Arrays.sort(probeLuma, 0, count);
         int med = probeLuma[count / 2];
         int nextDark = detectedDark;
@@ -352,6 +357,7 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
         probePending = false;
         removeCallbacks(probeTask);
+        blackProbes = 0;
         detachSurface();
         if (surface != null) surface.release();
         surface = null;

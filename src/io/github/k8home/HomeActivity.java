@@ -309,6 +309,7 @@ public class HomeActivity extends Activity {
                     @Override public void run() {
                         if (isFinishing() || isDestroyed()) return;
                         if (seq != usbTuneSeq) return;   // 더 새 USB 방송이 이미 들어옴 → 이 결과는 낡음
+                        if (!"usb".equals(media.source)) return;   // 확인하는 사이 다른 음원으로 바뀜: 낡은 USB 방송을 다시 넣지 않는다
                         if (browse) {
                             Log.i("K8Media", "usb tune browse: " + name);
                             if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.usbTuneBrowse && window.K8Home.usbTuneBrowse("
@@ -3050,6 +3051,8 @@ public class HomeActivity extends Activity {
                 Log.i("K8Home", "projection open " + which + ": back on theme -> stock connection settings");
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // 1.0.11: 도우미 답을 기다리는 사이 다른 화면(내비 등)으로 갔으면 연결 설정을 덮어 띄우지 않는다
+                        if (!activityResumed || isFinishing() || isDestroyed()) return;
                         if (!open(StockApps.PROJECTION)) openPackage("com.daudio.app.dipo");
                     }
                 });

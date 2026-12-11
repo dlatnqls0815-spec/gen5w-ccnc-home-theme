@@ -303,7 +303,20 @@ final class StockCabin {
         return method != null && call(usm(), method, new Class<?>[] {int.class}, next);
     }
 
-    /** 핸들 열선은 누름(1)·뗌(0) 버튼이다. 0.15초 뒤 뗀다(부른 스레드=시트 창 작업 스레드에서). */
+    // 1.0.11: 핸들 열선 뗌(0) 예약 전용 스레드. 전엔 시트 창 작업 스레드에 예약해 0.15초 안에 시트를 닫으면
+    // quitSafely() 가 미래 메시지를 버려 누름(1)만 가고 뗌(0)이 빠졌다. 다른 작업에 밀리지 않게 따로 둔다(보내는 값·횟수는 그대로).
+    private static android.os.Handler releaseHandler;
+
+    private static synchronized android.os.Handler releaseHandler() {
+        if (releaseHandler == null) {
+            android.os.HandlerThread t = new android.os.HandlerThread("k8home-cabin-release");
+            t.start();
+            releaseHandler = new android.os.Handler(t.getLooper());
+        }
+        return releaseHandler;
+    }
+
+    /** 핸들 열선은 누름(1)·뗌(0) 버튼이다. 0.15초 뒤 뗀다(시트를 닫아도 빠지지 않게 전용 스레드에서). */
     boolean wheel() {
         ensureTx();
         if (wheelViaVr) {   // 순정 음성 경로: 켜기 1, 끄기 0(실차 확인)
@@ -311,7 +324,8 @@ final class StockCabin {
             wheelHeard = false;
             boolean sent = vrSend(txVrWheel, want);
             // 상태는 바뀔 때만 알려 준다: 처음 상태를 모를 때 "켜기"를 보냈는데 1초 안에 알림이 없으면 이미 켜져 있던 것이다.
-            new android.os.Handler(android.os.Looper.myLooper()).postDelayed(new Runnable() {
+            // (화면 상태만 고친다. 시트를 바로 닫아도 남게 뒷유리 열선처럼 공용 스레드에서)
+            MediaWork.HANDLER.postDelayed(new Runnable() {
                 @Override public void run() { if (!wheelHeard) wheelState = want; }
             }, 1000);
             return sent;
@@ -321,7 +335,7 @@ final class StockCabin {
         if (u == null || now - lastWheel < 800) return false;
         lastWheel = now;
         boolean sent = call(u, "setSWRC_SteeringwheelWarmerSet", new Class<?>[] {int.class}, 1);
-        new android.os.Handler(android.os.Looper.myLooper()).postDelayed(new Runnable() {
+        releaseHandler().postDelayed(new Runnable() {
             @Override public void run() { call(u, "setSWRC_SteeringwheelWarmerSet", new Class<?>[] {int.class}, 0); }
         }, 150);
         return sent;
@@ -332,6 +346,9 @@ final class StockCabin {
         ensureTx();
         if (control == C_OFF_REQ || control == C_AUTO || (control == C_BLOWER_MODE && value >= 1 && value <= 4)) {
             frontDefogIntent = -1;
+            // 1.0.11(사용자 승인 2026-12-11): 앞유리 서리 제거 1.5초 보정이 기다리는 중이면 취소한다
+            // (전엔 그 사이 끈 공조·바꾼 바람 방향 위에 1.5초 뒤 앞유리 바람을 다시 보냈다)
+            frontDefogSeq.incrementAndGet();
         }
         if (!climateViaVr) {
             boolean ok = datcTransact(txSetFrontCtrl, control, value) != Integer.MIN_VALUE;
@@ -672,6 +689,7 @@ final class StockCabin {
         }
         Log.i(TAG, "front defog " + (on ? "on" : "off") + " (modeDrive=" + liveMd + ", infoMode=" + before + ", vr=" + climateViaVr + ", sent=" + sent + ")");
         if (!climateViaVr) return sent;
+        if (!sent) return false;   // 1.0.11: 첫 송신이 실패했으면 1.5초 보정도 보내지 않는다
         // 시트를 탭 직후 닫아도 아반떼 N 1.5초 폴백이 유실되지 않게 프로세스 공용 핸들러에서 실행하고 연타 시 이전 예약을 무시한다.
         MediaWork.HANDLER.postDelayed(new Runnable() {
             @Override public void run() {

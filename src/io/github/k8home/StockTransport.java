@@ -318,7 +318,12 @@ final class StockTransport {
             if (natureDirect != this) return;
             handler.removeCallbacks(timeout);
             binder = service;
-            flush();
+            // 1.0.11: 연결 전에 고른 첫 곡은 여기서 실제로 재생된다 — USB 와 같이 그 뒤 팝업 닫기·화면 갱신
+            // (전엔 연결 전 요청 시점에만 해서 제목이 이전 트랙에 머물거나 순정 팝업이 남았다)
+            if (flush()) {
+                MediaKeys.cancelStockPopup(context, "nature");
+                StockRadio.requestMediaRefresh(context);
+            }
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {

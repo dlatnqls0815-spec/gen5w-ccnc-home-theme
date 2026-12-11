@@ -84,6 +84,21 @@ final class StockPlaylist {
     private final AtomicInteger generation = new AtomicInteger();
     /** request()(소스별 재생 목록) 작업 표식: USB 카테고리 작업까지 지우지 않게 이것만 지운다. */
     private final Object playlistToken = new Object();
+    // 1.0.11: 음원마다 따로 센다(전엔 USB 요청이 멜론·지니 요청을, 또는 그 반대를 지워 앞 요청의 결과가 오지 않았다)
+    private final java.util.Map<String, AtomicInteger> sourceGen = new java.util.HashMap<String, AtomicInteger>();
+    private final java.util.Map<String, Object> sourceToken = new java.util.HashMap<String, Object>();
+
+    private synchronized AtomicInteger genFor(String source) {
+        AtomicInteger g = sourceGen.get(source);
+        if (g == null) { g = new AtomicInteger(); sourceGen.put(source, g); }
+        return g;
+    }
+
+    private synchronized Object tokenFor(String source) {
+        Object t = sourceToken.get(source);
+        if (t == null) { t = new Object(); sourceToken.put(source, t); }
+        return t;
+    }
     /** USB 카테고리는 키(카테고리+드릴다운)마다 최신 요청만 살린다. 다른 키 요청은 서로 취소하지 않는다(검수 test124). */
     private final Map<String, Integer> usbCategoryGen = new HashMap<>();
     private final Map<String, CacheEntry> cache = new HashMap<>();
@@ -141,16 +156,19 @@ final class StockPlaylist {
                 return;
             }
         }
-        final int gen = generation.incrementAndGet();
+        final AtomicInteger srcGen = genFor(source);
+        final int gen = srcGen.incrementAndGet();
+        final int allGen = generation.get();
         final String safeTitle = currentTitle == null ? "" : currentTitle.trim();
-        worker.removeCallbacksAndMessages(playlistToken);
+        final Object token = tokenFor(source);
+        worker.removeCallbacksAndMessages(token);
         worker.postAtTime(new Runnable() {
             @Override public void run() {
-                if (closed || gen != generation.get()) return;
+                if (closed || gen != srcGen.get() || allGen != generation.get()) return;
                 String json = "usb".equals(source)
                     ? loadUsbPlaylist(safeTitle)
                     : loadStreamingPlaylist(source, userType, safeTitle);
-                if (closed || gen != generation.get()) return;
+                if (closed || gen != srcGen.get() || allGen != generation.get()) return;
                 int count = countItems(json);
                 if (count > 0) {
                     synchronized (cache) {
@@ -159,7 +177,7 @@ final class StockPlaylist {
                 }
                 callback.onPlaylist(source, json);
             }
-        }, playlistToken, SystemClock.uptimeMillis());
+        }, token, SystemClock.uptimeMillis());
     }
 
     private String loadStreamingPlaylist(String source, int userType, String currentTitle) {

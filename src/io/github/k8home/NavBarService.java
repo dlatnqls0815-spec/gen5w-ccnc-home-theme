@@ -310,6 +310,31 @@ public final class NavBarService extends Service {
         }
     };
 
+    /** 바인더로 "실제 곡 변경"이라 확인된 USB 방송(다시 받을 때 후보 검사를 건너뛴다). 메인 스레드에서만. */
+    private Intent usbTuneConfirmed;
+    private long usbTuneSeq;
+
+    private void checkUsbTuneBrowse(final Context context, final Intent intent, final String name) {
+        final long seq = ++usbTuneSeq;
+        Handler worker = stockStateHandler;
+        if (worker == null) { usbTuneConfirmed = intent; receiver.onReceive(context, intent); return; }
+        worker.post(new Runnable() {
+            @Override public void run() {
+                UsbCoverArt.PlayInfo info = UsbCoverArt.queryCurrentPlayInfo(NavBarService.this);
+                final boolean browse = info != null && !info.fullPath.isEmpty()
+                    && !HomeActivity.sameUsbName(info.fullPath, info.title, name);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (sessionEnded || seq != usbTuneSeq || !"usb".equals(media.source)) return;
+                        if (browse) return;   // 탐색: 지금 곡 표시 그대로
+                        usbTuneConfirmed = intent;
+                        receiver.onReceive(context, intent);
+                    }
+                });
+            }
+        });
+    }
+
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (sessionEnded) return;
@@ -361,6 +386,14 @@ public final class NavBarService extends Service {
                 }
                 return;
             }
+            // 1.0.11: USB 다이얼 탐색(시간 흐림 + 다른 곡 이름)은 재생 곡이 그대로다 — 홈(HomeActivity)과 같이 순정에 물어
+            // 탐색이면 하단바·분할 칸 곡 표시를 바꾸지 않는다(전엔 다이얼을 돌리면 탐색 중인 곡 이름으로 바뀌었다).
+            if (intent != usbTuneConfirmed) {
+                String tuneName = StockMedia.usbTuneCandidate(action, intent.getExtras(), media);
+                if (tuneName != null) { checkUsbTuneBrowse(context, intent, tuneName); return; }
+            }
+            if (intent != usbTuneConfirmed && StockMedia.USB.equals(action) && intent.hasExtra("filename")) usbTuneSeq++;
+            usbTuneConfirmed = null;
             StockMedia prev = media;
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
@@ -1063,6 +1096,8 @@ public final class NavBarService extends Service {
         stateSamplePending = true;
         final int revision = splitStateRevision;
         final int mySession = sessionSeq;
+        // 1.0.11: 지도 복귀 방송 번호도 메인 스레드에서 미리 잡는다(조회 스레드에서 읽으면 늦거나 낡은 값을 볼 수 있음).
+        final int viewRev = mapViewRevision;
         stockStateHandler.post(new Runnable() {
             @Override public void run() {
                 if (StockRadio.rearViewOn(NavBarService.this)) {
@@ -1084,7 +1119,6 @@ public final class NavBarService extends Service {
                 final boolean splitOn = map && Boolean.TRUE.equals(
                     split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
                 // 앞 화면·분할은 먼저 알린다: 내비 지도 상태 조회(바인더)가 늦어도 다른 앱으로 넘어간 걸 바로 반영(검수 test97)
-                final int viewRev = mapViewRevision;
                 handler.post(new Runnable() {
                     @Override public void run() {
                         if (sessionEnded || mySession != sessionSeq) return;
@@ -1094,11 +1128,13 @@ public final class NavBarService extends Service {
                             || (revision == splitStateRevision && cachedSplit != effectiveSplit);
                         cachedForeground = foreground;
                         // 순정 메뉴를 연 뒤 내비·테마가 아닌 앱(순정 라디오·전화 등)으로 넘어갔으면 메뉴 "<" 복귀가 아니다
-                        if (naviMenuOpenedAt != 0 && foreground != null
+                        // (1.0.11: 하단바 🔍 순정 검색도 같다 — 검색 뒤 순정 라디오 등으로 갔다가 나중에 테마로 오면 지도가 열렸다)
+                        if ((naviMenuOpenedAt != 0 || searchOpenedAt != 0) && foreground != null
                                 && !StockNavigation.PACKAGE.equals(foreground.getPackageName())
                                 && !getPackageName().equals(foreground.getPackageName())) {
-                            Log.i(TAG, "navi menu left to " + foreground.getPackageName() + ": no map reopen");
+                            Log.i(TAG, "navi menu/search left to " + foreground.getPackageName() + ": no map reopen");
                             naviMenuOpenedAt = 0;
+                            searchOpenedAt = 0;
                         }
                         if (revision == splitStateRevision) cachedSplit = effectiveSplit;
                         if (!map) cachedMapView = null;
@@ -2566,9 +2602,13 @@ public final class NavBarService extends Service {
     private void pressPick(final int index) {
         if (pickBusy || guideBusy || !attached || rowParams == null || sessionEnded || !mapInFront() || pickUntil == 0) return;
         pickBusy = true;
-        setRowTouchable(false);
         helperActions.execute(new Runnable() {
             @Override public void run() {
+                // 1.0.11: 차례가 왔을 때 잠근다(앞의 좌표 검사가 최대 8초 걸리는 동안 하단바가 먹통이었다). 그새 상황이 바뀌었으면 안 누른다.
+                if (!lockRowForTap(true)) {
+                    handler.post(new Runnable() { @Override public void run() { pickBusy = false; } });
+                    return;
+                }
                 try { Thread.sleep(250); } catch (InterruptedException ignored) { }   // 터치 안 받음이 창에 적용될 때까지
                 // 그사이 후방 카메라·화면 꺼짐 등으로 세션이 끝났으면 누르지 않는다(검수)
                 final String reply = sessionEnded ? "ended" : MediaKeys.tapPickButton(index);
@@ -2943,9 +2983,12 @@ public final class NavBarService extends Service {
         if (guideBusy || pickBusy || !attached || rowParams == null) return;
         final boolean splitNow = (splitPanel != null && !splitClosePending) || cachedSplit;
         guideBusy = true;
-        setRowTouchable(false);
         helperActions.execute(new Runnable() {
             @Override public void run() {
+                if (!lockRowForTap(false)) {   // 1.0.11: 차례가 왔을 때 잠근다(pressPick 과 같음)
+                    handler.post(new Runnable() { @Override public void run() { guideBusy = false; } });
+                    return;
+                }
                 // 하단바를 "터치 안 받음"으로 바꾼 것이 창에 적용되기 전에 도우미가 탭하면 탭이 하단바 미디어 칸으로 갔다
                 // (목록 접을 때 미디어 화면이 열림, 실차 2026-11-23). 적용될 때까지 잠깐 기다린다.
                 try { Thread.sleep(250); } catch (InterruptedException ignored) { }
@@ -2971,6 +3014,28 @@ public final class NavBarService extends Service {
                 }, 150);
             }
         });
+    }
+
+    /**
+     * 도우미 작업 스레드에서: 아직 누를 때인지 메인 스레드에서 다시 보고(앞 작업을 기다리는 사이 하단바가 떨어졌거나
+     * 지도가 아니거나 좌표 모드가 끝났으면 false) 맞으면 하단바를 터치 안 받음으로 바꾼다. false 면 누르지 말 것.
+     */
+    private boolean lockRowForTap(final boolean forPick) {
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final boolean[] ok = {false};
+        handler.post(new Runnable() {
+            @Override public void run() {
+                ok[0] = !sessionEnded && attached && rowParams != null && mapInFront() && (!forPick || pickUntil != 0);
+                if (ok[0]) setRowTouchable(false);
+                done.countDown();
+            }
+        });
+        try {
+            if (!done.await(600, java.util.concurrent.TimeUnit.MILLISECONDS)) return false;   // 서비스가 끝나며 지워졌으면
+        } catch (InterruptedException ignored) {
+            return false;
+        }
+        return ok[0];
     }
 
     private void setRowTouchable(boolean touchable) {

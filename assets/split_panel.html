@@ -1125,7 +1125,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       lyricsAlbum = '';
       lyricsLines = [];
       lyricsPlain = [];
-      lyricsState = enabled && trackKey ? 'wait' : 'none';
+      // 1.0.11: 라디오·자연의 소리처럼 가사가 없는 소스에서 켜면 '가사 찾는 중'에 머물렀다
+      lyricsState = enabled && trackKey && songKnown && isTrackSource(mediaSource) ? 'wait' : 'none';
       renderSubtitle();
       renderLyricsContent();
     },
@@ -1153,9 +1154,9 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
       var lines = [];
       String(data.synced || '').replace(/\r/g, '').split('\n').forEach(function (raw) {
         var text = raw.replace(/\[[^\]]*\]/g, '').trim();
-        var m, re = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
+        var m, re = /\[(\d+):(\d+)(?:[.:](\d+))?\]/g;   // 1.0.11: [mm:ss:xx] 도(재생 시트와 같게)
         while ((m = re.exec(raw))) {
-          lines.push({ t: (+m[1] * 60 + +m[2]) * 1000, text: text });
+          lines.push({ t: (+m[1] * 60 + +m[2] + (m[3] ? +('0.' + m[3]) : 0)) * 1000, text: text });
         }
       });
       lines.sort(function (a, b) { return a.t - b.t; });

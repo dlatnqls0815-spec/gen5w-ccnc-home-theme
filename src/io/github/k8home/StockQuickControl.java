@@ -847,9 +847,17 @@ final class StockQuickControl {
         submitFast(new Runnable() {
             @Override public void run() {
                 readWifiLocked();
+                // 1.0.11: 주행 중 RSSI_CHANGED 가 잦은데 표시 단계(0~3)·연결이 그대로면 홈에 상태 전체(JSON)를 다시 보내지 않는다
+                if (wifiSig().equals(lastNotifiedWifiSig)) return;
                 notifyState();
             }
         });
+    }
+
+    private volatile String lastNotifiedWifiSig = "";
+
+    private String wifiSig() {
+        return wifiAvailable + "|" + wifiEnabled + "|" + wifiBusy + "|" + wifiConnected + "|" + wifiLevel;
     }
 
     private void readWifiLocked() {
@@ -1178,6 +1186,7 @@ final class StockQuickControl {
 
     private void notifyState() {
         if (shutdown) return;
+        lastNotifiedWifiSig = wifiSig();
         final JSONObject snap = snapshot();
         ui.post(new Runnable() {
             @Override public void run() {

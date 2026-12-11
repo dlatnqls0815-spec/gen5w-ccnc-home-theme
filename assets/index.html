@@ -6191,9 +6191,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   function updateHomeRoute() {
     var title = document.getElementById('home-map-title');
     var subtitle = document.getElementById('home-map-addr');
-    title.textContent = routeData.active ? routeData.destination || '길안내 중' : '지도';
-    subtitle.textContent = routeData.active ? routeMetricParts(routeData).join(' · ') || routeData.address || '길안내 중'
+    // 1.0.11: 길안내 중 매초 같은 글자를 다시 써서 흐르는 글자(marquee)가 매번 풀렸다 다시 감싸졌다 → 바뀔 때만 쓴다.
+    // (번역된 값으로 비교·대입: 원문을 넣었다 다시 번역되며 깜빡이지 않게)
+    var t = routeData.active ? routeData.destination || '길안내 중' : '지도';
+    var sub = routeData.active ? routeMetricParts(routeData).join(' · ') || routeData.address || '길안내 중'
       : routeData.road || (liveMapReady ? '순정 내비게이션' : '순정 지도 열기');
+    var tt = i18nT(t), st = i18nT(sub);
+    if (title.textContent !== tt) title.textContent = tt;
+    if (subtitle.textContent !== st) subtitle.textContent = st;
   }
 
   function sourceLabel(source) {
@@ -8397,7 +8402,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<canvas data-tile-id="' + tile.id + '" data-col="' + (localIdx % 6) + '" data-color="' + tile.color + '"></canvas>' +
         '</div>' +
         '<div class="app-tile-caption">' +
-          '<strong>' + tile.label + '</strong>' + hideBtnHtml +
+          '<strong>' + escapeText(tile.label) + '</strong>' + hideBtnHtml +   // 1.0.11: 사용자 바로가기 앱 이름에 <·& 가 있어도 깨지지 않게
         '</div>';
 
       var launch = document.createElement('button');
@@ -8553,6 +8558,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function renderPhoneStage() {
     var list = document.getElementById('phone-call-list');
     list.onclick = null;
+    list.onscroll = null;
     setClass(shell, 'phone-keypad-mode', state.phoneTab === 'keypad');
     document.getElementById('phone-device-label').textContent = phoneData.calls.join(', ') || state.devices[state.deviceIndex];
     list.innerHTML = '';
@@ -8699,10 +8705,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     var ch = s.charAt(0).toUpperCase();
     return (ch >= 'A' && ch <= 'Z') ? ch : '#';
   }
-  function phoneBookRowsHtml(kind, data) {
+  function phoneBookRowsHtml(kind, data) {   // 줄마다 html 한 조각(배열): 화면엔 나눠 넣는다(renderPhoneBook)
     // 통화 방향: 1 받음, 2 건 전화, 3 부재중(Android CallLog.Calls.TYPE). 번호 종류: 1 집, 2 휴대폰, 3 회사.
     var typeOf = {'1':'home', '2':'mobile', '3':'office'};
-    var html = '', prevInitial = '';
+    var out = [], prevInitial = '';
     (data.rows || []).forEach(function (r) {
       var number = phonePick(r, ['number', 'phone_number', 'phone1_number', 'phone2_number', 'phone3_number', 'phone4_number', 'phone5_number', 'data1', 'tel', 'phonenumber']);
       if (!number) return;
@@ -8722,16 +8728,16 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<path d="M6.6 3.2 9.9 7.6 8 10a12.6 12.6 0 0 0 6 6l2.4-1.9 4.4 3.3-1.6 2.6c-.5.7-1.3 1-2.1.9C10.6 20.1 3.9 13.4 3.1 6.9c-.1-.8.2-1.6.9-2.1z" style="fill:none;stroke:#a7c9b8;stroke-width:1.6"/>' +
           arrow + '</svg>';
       }
-      html += '<div role="button" tabindex="0" class="phone-row' + (kind === 'contacts' ? ' is-contact' : '') + (missed ? ' missed' : '') + '" data-call="' + escapeText(number) + '">' +
+      out.push('<div role="button" tabindex="0" class="phone-row' + (kind === 'contacts' ? ' is-contact' : '') + (missed ? ' missed' : '') + '" data-call="' + escapeText(number) + '">' +
         '<div class="phone-row-left">' + leftMark +
           '<span class="call-name">' + escapeText(name || number) + '</span></div>' +
         '<div class="phone-row-right">' + (kind === 'contacts' && r.phone1_number !== undefined
           ? [1, 2, 3, 4, 5].filter(function (k) { return r['phone' + k + '_number']; })   // 순정 연락처: 번호마다 종류 아이콘
               .map(function (k) { return PHONE_TYPE_SVGS[typeOf[String(r['phone' + k + '_type'])] || 'mobile']; }).join('')
           : PHONE_TYPE_SVGS[typeOf[String(phonePick(r, ['numbertype', 'number_type', 'phone1_type', 'data2']))] || 'mobile']) +
-          (kind === 'recent' ? '<span>' + phoneTime(phonePick(r, ['date', 'time', 'calltime'])) + '</span>' : '') + '</div></div>';
+          (kind === 'recent' ? '<span>' + phoneTime(phonePick(r, ['date', 'time', 'calltime'])) + '</span>' : '') + '</div></div>');
     });
-    return html;
+    return out;
   }
   /* 순정 키패드의 "자주 통화한 번호" 칸: 순정 즐겨찾기(calls_fav, count 많은 순) 두 개. 누르면 바로 건다. */
   function frequentCallsHtml() {
@@ -8756,16 +8762,26 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function renderPhoneBook(list, kind) {
     var data = phoneBookData(kind);
-    var html = data.privacy ? '' : phoneBookRowsHtml(kind, data);
-    // 순정 연락처: 목록 위에 "전체 목록 (개수)"
-    if (html && kind === 'contacts') html = '<div class="phone-list-head">전체 목록 (' + (data.rows || []).length + ')</div>' + html;
-    if (!html) {
+    var rows = data.privacy ? [] : phoneBookRowsHtml(kind, data);
+    if (!rows.length) {
       statusCard(list, 'phone', kind === 'recent' ? '최근 통화' : '연락처',
         data.privacy ? '프라이버시 모드라 표시하지 않습니다.' : data.error ? '연결된 휴대폰의 목록을 읽지 못했습니다.' : '연결된 휴대폰에서 받은 목록이 없습니다.',
         '순정 전화 열기', function () { host(kind === 'recent' ? 'phone-history' : 'phone-contacts'); });
       return;
     }
-    list.innerHTML = html;
+    // 순정 연락처: 목록 위에 "전체 목록 (개수)"
+    var head = kind === 'contacts' ? '<div class="phone-list-head">' + escapeText(i18nT('전체 목록')) + ' (' + (data.rows || []).length + ')</div>' : '';
+    // 1.0.11: 연락처 500줄을 한 번에 넣으면 Chrome 30 에서 0.5초 넘게 멈췄다(에뮬레이터 실측 그리기 275ms + 배치 249ms).
+    // 처음 40줄만 넣고, 끝에서 두 화면 안쪽까지 내려오면 80줄씩 덧붙인다.
+    var shown = Math.min(rows.length, 40);
+    list.innerHTML = head + rows.slice(0, shown).join('');
+    list.onscroll = shown >= rows.length ? null : function () {
+      if (list.scrollTop + list.clientHeight * 3 < list.scrollHeight) return;
+      var next = Math.min(rows.length, shown + 80);
+      list.insertAdjacentHTML('beforeend', rows.slice(shown, next).join(''));
+      shown = next;
+      if (shown >= rows.length) list.onscroll = null;
+    };
     list.onclick = function (ev) {
       var row = ev.target.closest ? ev.target.closest('[data-call]') : null;   // c30-ok: Chrome 30 도 closest 없으면 아래
       if (!row) { for (var n = ev.target; n && n !== list; n = n.parentNode) if (n.getAttribute && n.getAttribute('data-call')) { row = n; break; } }
@@ -8823,7 +8839,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         (clockUses24Hours() ? h + ':' + m : ((h % 12) || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'));
     }
     var cur = rows[phoneMsgIdx];
-    var html = '<div class="msg-split"><div class="msg-list"><div class="phone-list-head">전체 목록 (' + rows.length + ')</div>';
+    var html = '<div class="msg-split"><div class="msg-list"><div class="phone-list-head">' + escapeText(i18nT('전체 목록')) + ' (' + rows.length + ')</div>';
     rows.forEach(function (r, i) {
       html += '<button type="button" class="msg-row' + (i === phoneMsgIdx ? ' on' : '') + (String(r.read) === '0' ? ' unread' : '') + '" data-msg="' + i + '">' +
         '<strong>' + escapeText(who(r.address)) + '</strong><small>' + escapeText(when(r.date)) + '</small></button>';
@@ -8919,7 +8935,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   /* 0.5.0-test40: ccNC 라디오(사용자 사진 "FM 라디오 실행하기" D-media_fmradio_channel): 왼쪽 즐겨찾기/FM/AM,
      가운데 방송국 목록(순정 RadioProvider 값, 누르면 그 주파수로 바로), 오른쪽 지금 방송국 로고와 ‹ ›.
      로고는 차에 깔린 순정 라디오 앱의 그림을 방송국 이름으로 찾아 읽는다(StockRadio.logo). */
-  var radioLists = {};      // 'fav' | 'fm' | 'am' -> [{kHz, fm, name}]
+  var radioLists = {}, radioListsReadAt = 0;      // 'fav' | 'fm' | 'am' -> [{kHz, fm, name}]
   var radioLogos = {};      // 방송국 이름 -> data: URL ('' = 없음)
   var radioNameByKHz = {};  // kHz -> 방송국 이름 (즐겨찾기·오른쪽 로고 보조용)
   var radioLastNow = { kHz: 0, name: '' };
@@ -8993,6 +9009,7 @@ button.detail-settings-row.switch-row .stock-row-note {
            { kHz: 107700, fm: true, name: 'SBS 파워FM [수도권]' }];
     }
     radioLists[view] = rows;
+    if (inVehicle) radioListsReadAt = Date.now();
     return rows;
   }
   // 목록은 순정 앱에서 동기로 읽어(0.7초) 화면을 붙잡는다: 부팅 4초 뒤 강제 프리로드를 빼고 라디오 진입 시에만 읽는다(실차 2026-11-27).
@@ -9000,9 +9017,12 @@ button.detail-settings-row.switch-row .stock-row-note {
   function scheduleRadioRefresh() {
     clearTimeout(radioRefreshTimer);
     radioShowAll = false;   // 먼저 화면에 보이는 8줄만 그린다(FM 56곳을 한꺼번에 그리면 1초 걸림, 실차)
+    // 다시 들어오면 지난 목록을 먼저 바로 보여 주고 0.4초 뒤 새로 읽는다(동기 0.7초는 화면이 뜬 뒤에).
+    // 1.0.11: 처음 들어올 때는 첫 그리기에서 막 읽은 목록을 0.4초 뒤 또 비워 같은 목록을 두 번 읽었다 → 이번 진입 뒤 읽은 것이면 그대로 쓴다.
+    var enteredAt = Date.now();
     radioRefreshTimer = setTimeout(function () {
       radioShowAll = true;
-      radioLists = {};
+      if (!(radioListsReadAt >= enteredAt)) radioLists = {};
       if (state.page === 'radio') renderCcncScreen();
     }, 400);
   }
@@ -10028,8 +10048,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'mediahub') renderCcncScreen();
     }
     String(data.synced || '').split('\n').forEach(function (raw) {
-      var text = raw.replace(/\[[^\]]*\]/g, '').trim(), m, re = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
-      while ((m = re.exec(raw))) lines.push({ t: (+m[1] * 60 + +m[2]) * 1000, text: text });
+      // 1.0.11: [mm:ss:xx](콜론 센티초)도 읽는다(재생 시트 media_sheet.html 과 같게)
+      var text = raw.replace(/\[[^\]]*\]/g, '').trim(), m, re = /\[(\d+):(\d+)(?:[.:](\d+))?\]/g;
+      while ((m = re.exec(raw))) lines.push({ t: (+m[1] * 60 + +m[2] + (m[3] ? +('0.' + m[3]) : 0)) * 1000, text: text });
     });
     lines.sort(function (a, b) { return a.t - b.t; });
     lyricsLines = lines.filter(function (l) { return l.text; });
@@ -10243,7 +10264,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       btn.innerHTML = icon;
       btn.__k8html = '';
     });
-    Array.prototype.forEach.call(document.querySelectorAll('#cc-pl-list .eq-bars'), function (eq) {
+    Array.prototype.forEach.call(document.querySelectorAll('#cc-pl-list .eq-bars, #cc-u-list .eq-bars'), function (eq) {   // 1.0.11: USB·멜론·지니 3단 목록도
       eq.className = state.playing ? 'eq-bars' : 'eq-bars paused';
       eq.setAttribute('aria-label', state.playing ? '재생 중' : '일시정지');
     });
@@ -11775,10 +11796,36 @@ button.detail-settings-row.switch-row .stock-row-note {
       var nh = news[i].outerHTML;
       var oh = typeof olds[i].__k8html === 'string' ? olds[i].__k8html : olds[i].outerHTML;
       if (oh !== nh) {
+        if (olds[i].id === 'cc-u-list' && news[i].id === 'cc-u-list' && patchUsbRows(olds[i], news[i], nh)) continue;
         news[i].__k8html = nh;
+        markUsbRows(news[i]);
         parent.replaceChild(news[i], olds[i]);
       }
     }
+    return true;
+  }
+  /* 1.0.11: USB·멜론·지니 목록(최대 300줄, 썸네일)은 다이얼 탐색·곡 바뀜·재생/일시정지 때 한두 줄만 바뀌는데
+     목록을 통째로 갈아 끼워 썸네일까지 다시 읽었다(다이얼을 돌릴 때마다 끊김). 줄마다 만든 원문을 기억해 바뀐 줄만 바꾼다. */
+  function markUsbRows(list) {
+    if (list.id !== 'cc-u-list') return;
+    for (var r = list.firstElementChild; r; r = r.nextElementSibling) r.__k8html = r.outerHTML;
+  }
+  function patchUsbRows(oldList, newList, newHtml) {
+    if (oldList.className !== newList.className || oldList.children.length !== newList.children.length) return false;
+    var olds = oldList.children, news = Array.prototype.slice.call(newList.children), changed = [];
+    for (var j = 0; j < news.length; j++) {
+      if (typeof olds[j].__k8html !== 'string') return false;
+      var nr = news[j].outerHTML;
+      if (olds[j].__k8html !== nr) {
+        if (changed.length >= 12) return false;   // 많이 바뀌었으면 통째로
+        news[j].__k8html = nr;
+        changed.push(j);
+      }
+    }
+    for (var c = 0; c < changed.length; c++) oldList.replaceChild(news[changed[c]], olds[changed[c]]);
+    oldList.setAttribute('data-ucur', newList.getAttribute('data-ucur'));
+    oldList.setAttribute('data-useek', newList.getAttribute('data-useek'));
+    oldList.__k8html = newHtml;
     return true;
   }
   function patchCcncChildren(canvas, html) {
@@ -11791,6 +11838,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var kids = canvas.children;
     for (var i = 0; i < kids.length; i++) {
       kids[i].__k8html = kids[i].outerHTML;
+      markUsbRows(kids[i]);
       if (kids[i].id === 'hub-track') {
         var hkids = kids[i].children;
         for (var j = 0; j < hkids.length; j++) hkids[j].__k8html = hkids[j].outerHTML;
@@ -13727,6 +13775,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     var enabled = getEnabledSplitWidgets();
     if (!enabled.length) enabled = [state.splitWidgets[0]];
+    if (!(state.splitActiveIdx >= 0)) state.splitActiveIdx = 0;   // 1.0.11: 켜진 위젯 0개에서 넘기면 NaN 이 되어 아래에서 멈췄다
     var active = enabled[state.splitActiveIdx % enabled.length];
     document.getElementById('split-widget-title').textContent = active.label;
     if (!state.splitOpen) return;
@@ -15104,10 +15153,16 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   // 초기 로드 유휴 시점과 카드 배치 변경 후 apps1~apps4를 1페이지씩 시간차로 화면 밖 실제 크기에 미리 그려
   // 전체 메뉴 어느 페이지로 넘겨도 첫 프레임 캔버스 생성 끊김과 아이콘 비율 왜곡을 없앤다.
+  // 1.0.11: 홈이 아닌 화면에 머무는 동안 페이지마다 0.7초마다 다시 예약하며 타이머 번호를 끝없이 쌓았다.
+  // 페이지마다 대기 타이머 하나만 두고, 홈 밖에서는 3초 간격으로만 다시 본다.
+  var appsWarmupWait = {};
   function warmupSingleAppsPage(page) {
     if (appsPageRendered[page]) return;
-    if (touchBusy() || homeOrder.indexOf(state.page) < 0) {
-      appsWarmupTimers.push(window.setTimeout(function () { warmupSingleAppsPage(page); }, 700));
+    if (!appsPageUsed(page)) { appsPageRendered[page] = true; return; }   // 타일 없는 빈 뒷페이지는 그릴 것이 없다
+    var offDeck = homeOrder.indexOf(state.page) < 0;
+    if (touchBusy() || offDeck) {
+      window.clearTimeout(appsWarmupWait[page]);
+      appsWarmupWait[page] = window.setTimeout(function () { warmupSingleAppsPage(page); }, offDeck ? 3000 : 700);
       return;
     }
     var el = appsPanelFor(page);
@@ -15126,6 +15181,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   function scheduleAppsWarmup(baseDelay) {
     for (var i = 0; i < appsWarmupTimers.length; i++) window.clearTimeout(appsWarmupTimers[i]);
     appsWarmupTimers = [];
+    for (var wp in appsWarmupWait) window.clearTimeout(appsWarmupWait[wp]);
+    appsWarmupWait = {};
     ensureAppsPanels();
     var start = typeof baseDelay === 'number' ? baseDelay : 550;
     appPages.forEach(function (page, idx) {
@@ -15237,7 +15294,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();
       if (qcDraft) closeQuickEditor();
-      document.getElementById('qc-drawer').hidden = true;
+      hideQuickDrawerNow();
       state.history.length = 0;
       showPage('home');
     },
@@ -15246,7 +15303,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();
       if (qcDraft) closeQuickEditor();
-      document.getElementById('qc-drawer').hidden = true;
+      hideQuickDrawerNow();
       mediaHubPage = 0;
       if (state.page === 'mediahub') { refreshMediaHubStatus(); renderCcncScreen(); }
       else navigateTo('mediahub');
@@ -15257,7 +15314,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     openUsbAlbum: function (key, name) {
       if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();
-      document.getElementById('qc-drawer').hidden = true;
+      hideQuickDrawerNow();
       openUsbAlbumView(key ? String(key) : '', name ? String(name) : '');
       if (state.page !== 'music') navigateTo('music');
       else renderCcncScreen();
@@ -15281,8 +15338,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     openMedia: function () {
       // 홈을 먼저 열면(showPage('home')) 지도·카드까지 켜졌다가 넘어가 두 번 보였다: 서랍만 닫고 바로 간다.
       if (mediaBarEditorOpen) closeMediaBarEditor();
+      if (sheetOpen) closeSheet();   // 1.0.11: 다른 open* 처럼 재생 시트도 닫는다(열린 채 새 화면을 가렸다)
       if (qcDraft) closeQuickEditor();
-      document.getElementById('qc-drawer').hidden = true;
+      hideQuickDrawerNow();
       navigateTo('media');
       state.history.length = 0;
       state.history.push('home');
@@ -15294,7 +15352,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.reordering) { setReordering(false); return; }   // 재배치 단추를 없애 뒤로 키로 끝낸다
       if (!document.getElementById('qc-drawer').hidden) {
         if (qcDraft) { closeQuickEditor(); return; }
-        document.getElementById('qc-drawer').hidden = true;
+        hideQuickDrawerNow();
         return;
       }
       if (state.page === 'settings' && settingsSection) {
@@ -15411,7 +15469,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         saveDisplay();
       } else if (gesture === 'up' || gesture === 'down') {
         var en = getEnabledSplitWidgets();
-        state.splitActiveIdx = (state.splitActiveIdx + (gesture === 'up' ? 1 : en.length - 1)) % en.length;
+        if (en.length) state.splitActiveIdx = (state.splitActiveIdx + (gesture === 'up' ? 1 : en.length - 1)) % en.length;
         state.splitSubPage = 0;
       } else {
         return;
@@ -15607,9 +15665,14 @@ button.detail-settings-row.switch-row .stock-row-note {
     },
     radioProgram: function (o) { setRadioProgram(o); },
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
-      window.setTimeout(syncRadioCover, 0);   // 1.0.10: 라디오를 벗어나면 프로그램 그림을 내린다
+      // 1.0.10: 라디오를 벗어나면 프로그램 그림을 내린다(1.0.11: 매초 위치 방송마다가 아니라 소스가 바뀔 때만)
+      // (화면에서 먼저 소스를 바꾼 경우엔 state 가 이미 같으니, 그림이 떠 있으면 그때도 본다)
+      if ((source || '') !== state.mediaSource || radioCoverShown) window.setTimeout(syncRadioCover, 0);
       if (!livePreview) return;
       var incomingSource = source || '';
+      // 1.0.11: USB 뒤 빈 소스를 기다리는 동안 다른 소스(BT·FM 등)가 오면 그 대기는 버린다
+      // (안 버리면 3.5초 뒤 낡은 빈 소스가 지금 소스 표시를 지웠다).
+      if (incomingSource && incomingSource !== 'usb' && usbEmptyTimer) { clearTimeout(usbEmptyTimer); usbEmptyTimer = 0; }
       // 0.5.0-test124(버그 3): USB 곡 넘김 중 순간 빈 소스가 와도 '블루투스 기기'로 넘어가지 않게 3.5초 기다린다.
       // 그동안 USB 방송이 다시 오면 버리고, 안 오면(진짜 USB 해제·다른 소스) 그때 반영한다.
       if (!incomingSource && state.mediaSource === 'usb' && Date.now() - lastUsbMediaAt < 3500) {
@@ -15617,7 +15680,8 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (usbEmptyTimer) clearTimeout(usbEmptyTimer);
         usbEmptyTimer = setTimeout(function () {
           usbEmptyTimer = 0;
-          if (Date.now() - lastUsbMediaAt >= 3400) window.K8Home.mediaChanged.apply(window.K8Home, heldArgs);
+          // 1.0.11: 그사이 화면에서 다른 소스로 바꿨으면 낡은 빈 소스로 지우지 않는다
+          if (state.mediaSource === 'usb' && Date.now() - lastUsbMediaAt >= 3400) window.K8Home.mediaChanged.apply(window.K8Home, heldArgs);
         }, 3500);
         return;
       }
@@ -16461,6 +16525,14 @@ button.detail-settings-row.switch-row .stock-row-note {
     });
   }
   var qcCloseTimer = 0;
+  // 1.0.11: 차 키(홈·MEDIA·뒤로)로 서랍을 바로 숨길 때도 끌던 밝기·음량 막대를 끝내고(안 끝내면 그 값 동기화가 60초 잠김)
+  // 닫히는 중 애니메이션을 지운다. 전엔 hidden 만 바꿨다.
+  function hideQuickDrawerNow() {
+    for (var di = 0; di < qcCancelDrags.length; di++) qcCancelDrags[di]();
+    // 닫혀 있으면 클래스를 건드리지 않는다(없는 클래스를 지워도 속성 변경으로 잡혀 흐르는 글자 감시 등이 깨어난다)
+    if (qcCloseTimer || qcDrawer.classList.contains('qc-closing')) stopQuickDrawerClosing();
+    qcDrawer.hidden = true;
+  }
   function stopQuickDrawerClosing() {
     if (qcCloseTimer) { window.clearTimeout(qcCloseTimer); qcCloseTimer = 0; }
     qcDrawer.classList.remove('qc-closing');
@@ -16998,12 +17070,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   });
   document.getElementById('split-prev-widget').addEventListener('click', function () {
     var en = getEnabledSplitWidgets();
+    if (!en.length) return;
     state.splitActiveIdx = (state.splitActiveIdx - 1 + en.length) % en.length;
     state.splitSubPage = 0;
     renderSplitWidget();
   });
   document.getElementById('split-next-widget').addEventListener('click', function () {
     var en = getEnabledSplitWidgets();
+    if (!en.length) return;
     state.splitActiveIdx = (state.splitActiveIdx + 1) % en.length;
     state.splitSubPage = 0;
     renderSplitWidget();
@@ -17936,7 +18010,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     beepTap = null;
     if (!tap || !end || Date.now() - tap.at > BEEP_TAP_MS) return;
     if (Math.abs(end.clientX - tap.x) >= HOLD_SLOP || Math.abs(end.clientY - tap.y) >= HOLD_SLOP) return;
-    if (beepTarget(tap.target)) playTouchBeep();
+    if (state.touchBeep && beepTarget(tap.target)) playTouchBeep();   // 1.0.11: 효과음이 꺼져 있으면 단추 판별(getComputedStyle)도 안 한다
   }, true);
   function clearHolding() {
     Array.prototype.forEach.call(document.querySelectorAll('.circle-btn.holding'), function (b) { b.classList.remove('holding'); });

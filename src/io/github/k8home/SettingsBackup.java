@@ -40,7 +40,8 @@ final class SettingsBackup {
     private static final String STATE = "backup_state";
     private static final String NAME = "theme-settings.json";
     private static final File NEMESIS_DIR = new File("/data/nemesis/logs/k8home.keys");
-    private static final long SAVE_DELAY_MS = 1500;
+    // 1.0.11: 1.5초 → 10초. 음원을 바꿀 때마다(미디어 허브 최근 순서) 사진까지 든 백업(수 MB)을 두 곳에 fsync 했다 → 몰아서 한 번.
+    private static final long SAVE_DELAY_MS = 10000;
 
     private static boolean started;
     private static Handler worker;
@@ -58,7 +59,7 @@ final class SettingsBackup {
         if (started) return;
         started = true;
         app = context.getApplicationContext();
-        HandlerThread thread = new HandlerThread("k8home-settings-backup");
+        HandlerThread thread = new HandlerThread("k8home-settings-backup", android.os.Process.THREAD_PRIORITY_BACKGROUND);
         thread.start();
         worker = new Handler(thread.getLooper());
 

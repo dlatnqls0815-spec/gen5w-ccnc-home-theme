@@ -83,7 +83,7 @@ final class LyricsUsbImport {
                 Log.w(TAG, "manifest unreadable at " + root + ": " + failure);
                 continue;
             }
-            if (id.equals(prefs.getString("id", ""))) return;   // 이미 가져온 USB
+            if (id.equals(prefs.getString("id", ""))) continue;   // 이미 가져온 USB(1.0.11: 다른 포트의 새 USB 는 계속 본다)
             File dir = new File(root, "K8Home/lyrics");
             Log.i(TAG, "importing lyrics from " + dir + " id=" + id);
             final int added = LyricsPrefetch.get(app).importUsb(dir);

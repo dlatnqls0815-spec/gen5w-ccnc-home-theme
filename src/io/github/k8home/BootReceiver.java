@@ -48,9 +48,15 @@ public final class BootReceiver extends BroadcastReceiver {
         if (power == null || !power.isScreenOn() || keyguard == null || keyguard.inKeyguardRestrictedInputMode()) return false;
         ComponentName top = StockNavigation.foreground(context);
         if (top == null || context.getPackageName().equals(top.getPackageName())) return false;
+        // 1.0.11: 테마도 HOME 이라 기본 홈이 안 정해진 차에선 resolveActivity 가 선택 창(ResolverActivity)을 돌려줘
+        // 순정 홈이 앞에 있어도 "아님"이 되어 자동 실행이 안 됐다 → 앞 화면이 (테마 말고) 홈 앱 중 하나인지 본다.
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-        ResolveInfo resolved = context.getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
-        return resolved != null && resolved.activityInfo != null
-            && top.equals(new ComponentName(resolved.activityInfo.packageName, resolved.activityInfo.name));
+        try {
+            for (ResolveInfo info : context.getPackageManager().queryIntentActivities(home, 0)) {
+                if (info.activityInfo == null || context.getPackageName().equals(info.activityInfo.packageName)) continue;
+                if (top.equals(new ComponentName(info.activityInfo.packageName, info.activityInfo.name))) return true;
+            }
+        } catch (RuntimeException ignored) { }
+        return false;
     }
 }

@@ -237,9 +237,11 @@ final class LyricsPrefetch {
             if (r != StockLyrics.PRE_CACHED && r != StockLyrics.PRE_SKIPPED) sleep(NET_GAP_MS);
         }
         phase = "done";
+        JSONArray historyNow = readHistoryJson();
         app.getSharedPreferences(RUN_PREFS, Context.MODE_PRIVATE).edit()
             .putLong("doneAt", System.currentTimeMillis())
-            .putInt("history", readHistoryJson().length())
+            .putInt("history", historyNow.length())
+            .putString("historySig", historySig(historyNow))
             .putInt("total", total).apply();
         Log.i(TAG, "prefetch done: saved " + saved + ", none " + none + ", failed " + failed
             + ", skipped " + skipped + " / " + total);
@@ -251,9 +253,15 @@ final class LyricsPrefetch {
         long doneAt = prefs.getLong("doneAt", 0L);
         long age = System.currentTimeMillis() - doneAt;
         if (doneAt <= 0 || age < 0 || age >= ALREADY_DONE_MS) return false;
-        if (prefs.getInt("history", -1) != readHistoryJson().length()) return false;
+        // 1.0.11: 개수만 보면 500곡이 찬 뒤엔 새 곡을 들어도 그대로라 "방금 다 받음"으로 잘못 건너뛰었다 → 맨 앞(최근) 곡까지 본다
+        if (!historySig(readHistoryJson()).equals(prefs.getString("historySig", ""))) return false;
         total = done = prefs.getInt("total", 0);
         return true;
+    }
+
+    private static String historySig(JSONArray history) {
+        JSONObject first = history == null ? null : history.optJSONObject(0);
+        return (history == null ? 0 : history.length()) + "|" + (first == null ? "" : first.optString("t") + "\n" + first.optString("a"));
     }
 
     private static void addAll(List<String[]> out, Set<String> seen, List<String[]> in) {
