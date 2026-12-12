@@ -646,7 +646,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     cardHeight = card.clientHeight || 608;
     applyPagesTransform(0, false);
     applyCardTransform(0, false);
-    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
+    if (currentPageName() === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
     if (layoutReady && revealRequested && !revealed) scheduleReveal();
   }
 
@@ -839,7 +839,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
   }
 
   function syncLyricsHighlight(animate) {
-    if (currentPage !== 1 || lyricsState !== 'ok' || !lyricsLines.length) return;
+    if (currentPageName() !== 'lyrics' || lyricsState !== 'ok' || !lyricsLines.length) return;
     var idx = calcLyricsIndex();
     if (idx === lyricsShown) return;
     lyricsShown = idx;
@@ -1007,32 +1007,42 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     document.getElementById('hy-ready-t').textContent = info.ready === 1 ? '주행 가능' : '시동 대기';
   }
   function syncHybridLive() {
-    if (currentPage === 2 && hyAvailable && !document.hidden) hyPage.classList.add('hy-live');
+    if (currentPageName() === 'hybrid' && !document.hidden) hyPage.classList.add('hy-live');
     else hyPage.classList.remove('hy-live');
   }
   // 1.0.19: 날씨 페이지. 순정 날씨(StockWeather) + 공조 바깥 기온(StockClimate) 을 NavBarService 가 weather(w, c) 로 보낸다.
   var wxPage = document.getElementById('page-weather');
   var wxKeyLast = '';
-  function wxPageIndex() { return hyAvailable ? 3 : 2; }
+  // 1.0.25: 페이지 순서·켬/끔은 테마 설정 › 분할 화면(navSplit)을 따른다. 하이브리드는 하이브리드 차에서만.
+  var PAGE_NAMES = ['album', 'lyrics', 'hybrid', 'weather'];
+  var pageOrder = PAGE_NAMES.slice(), pageOff = {}, visiblePages = ['album', 'lyrics', 'weather'];
+  function pageEl(name) { return document.getElementById('page-' + name); }
   function syncPageLayout() {
-    wxPage.style.top = (wxPageIndex() * 100) + '%';
-    setPageCount(wxPageIndex() + 1);
+    var was = currentPageName();
+    var list = [];
+    for (var i = 0; i < pageOrder.length; i++) {
+      var n = pageOrder[i];
+      if (!pageOff[n] && (n !== 'hybrid' || hyAvailable)) list.push(n);
+    }
+    if (!list.length) list = ['album'];
+    visiblePages = list;
+    for (var j = 0; j < PAGE_NAMES.length; j++) {
+      var el = pageEl(PAGE_NAMES[j]), idx = list.indexOf(PAGE_NAMES[j]);
+      if (!el) continue;
+      el.style.top = (Math.max(0, idx) * 100) + '%';
+      el.style.display = idx < 0 ? 'none' : '';
+    }
+    setPageCount(list.length);
+    var keep = list.indexOf(was);   // 보던 페이지는 자리가 바뀌어도 그대로
+    goToPage(keep >= 0 ? keep : Math.min(currentPage, list.length - 1), true, true);
     applyWantedPage();
   }
   // 1.0.24: 마지막으로 본 페이지를 이름으로 기억(하이브리드 유무에 따라 날씨 번호가 2/3 으로 바뀌므로).
   // 자바가 칸을 처음 채울 때 wantPage(이름) 으로 알려 주고, 하이브리드가 늦게 확인되면 그때 맞춘다.
   var wantedPageName = '';
-  function pageIndexOf(name) {
-    if (name === 'album') return 0;
-    if (name === 'lyrics') return 1;
-    if (name === 'hybrid') return hyAvailable ? 2 : -1;
-    if (name === 'weather') return wxPageIndex();
-    return -1;
-  }
+  function pageIndexOf(name) { return visiblePages.indexOf(name); }
   function currentPageName() {
-    if (currentPage === 0) return 'album';
-    if (currentPage === 1) return 'lyrics';
-    return currentPage === wxPageIndex() ? 'weather' : 'hybrid';
+    return visiblePages[currentPage] || 'album';
   }
   function applyWantedPage() {
     if (!wantedPageName) return;
@@ -1166,15 +1176,15 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     currentPage = clamped;
     applyPagesTransform(0, true);
     updateDots();
-    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) {
+    if (currentPageName() === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) {
       lyricsShown = -2;
       syncLyricsHighlight(false);
-    } else if (currentPage === 0) {
+    } else if (currentPageName() === 'album') {
       scanMarquee();
     }
     syncHybridLive();
     if (changed && emit !== false) {
-      send('split-page:' + currentPage);
+      send('split-page:' + currentPageName());
       if (!restoring) send('split-pagename:' + currentPageName());
     }
   }
@@ -1403,7 +1413,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       return;
     }
     // 1.0.19: 날씨 페이지를 그냥 누르면 순정 날씨 화면(도우미가 연다)
-    if (d.maxMove <= 12 && currentPage === wxPageIndex() && !d.onButton && allowAction('open-weather')) send('open-weather');
+    if (d.maxMove <= 12 && currentPageName() === 'weather' && !d.onButton && allowAction('open-weather')) send('open-weather');
   }
 
   card.addEventListener('touchstart', function (e) {
@@ -1549,7 +1559,27 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       refreshArt();
     },
 
-    reportPage: function () { send('split-page:' + currentPage); },
+    reportPage: function () { send('split-page:' + currentPageName()); },
+
+    // 1.0.25: [{id, enabled}] — 테마 설정 › 분할 화면 순서·켬/끔. 빈 값이면 기본(전부 켬).
+    pages: function (json) {
+      var list = null;
+      try { list = json ? JSON.parse(json) : null; } catch (e) { list = null; }
+      var order = [], off = {};
+      if (list && list.length) {
+        for (var i = 0; i < list.length; i++) {
+          var it = list[i], id = it && it.id;
+          if (PAGE_NAMES.indexOf(id) < 0 || order.indexOf(id) >= 0) continue;
+          order.push(id);
+          if (it.enabled === false) off[id] = true;
+        }
+      }
+      for (var k = 0; k < PAGE_NAMES.length; k++) if (order.indexOf(PAGE_NAMES[k]) < 0) order.push(PAGE_NAMES[k]);
+      pageOrder = order;
+      pageOff = off;
+      syncPageLayout();
+      syncHybridLive();
+    },
 
     lyricsEnabled: function (enabled) {
       if (lyricsEnabled === enabled) return;
@@ -1614,11 +1644,9 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       var ok = !!info && !info.failure && typeof info.mode === 'number';
       if (ok) renderHybrid(info);
       if (ok !== hyAvailable) {
-        var wasWeather = currentPage >= 2 && currentPage === wxPageIndex();
         hyAvailable = ok;
         hyPage.hidden = !ok;
-        syncPageLayout();
-        if (wasWeather && currentPage !== wxPageIndex()) goToPage(wxPageIndex(), true, true);   // 날씨를 보던 중이면 날씨 그대로
+        syncPageLayout();   // 보던 페이지(이름)는 그대로
         syncHybridLive();
       }
     },
@@ -1660,7 +1688,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
   setInterval(function () {
     if (document.hidden || !playing) return;
     if (dur > 0) renderProgress(false);
-    if (currentPage === 1 && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
+    if (currentPageName() === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
   }, 250);
 
   syncPageLayout();

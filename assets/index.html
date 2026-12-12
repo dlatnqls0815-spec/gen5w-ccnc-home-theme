@@ -5288,7 +5288,6 @@ button.detail-settings-row.switch-row .stock-row-note {
         <div id="stage-screenlayout" class="screenlayout-stage" hidden>
           <nav class="sl-nav" role="tablist" aria-label="ccNC 테마 설정 항목">
             <button type="button" class="sl-tab" role="tab" data-sl-tab="theme" aria-selected="true">화면·테마</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="standby" aria-selected="false">대기 화면</button>
             <button type="button" class="sl-tab" role="tab" data-sl-tab="frame" aria-selected="false">디지털 액자</button>
             <button type="button" class="sl-tab" role="tab" data-sl-tab="split" aria-selected="false">분할 화면</button>
             <button type="button" class="sl-tab" role="tab" data-sl-tab="buttons" aria-selected="false">버튼·동작</button>
@@ -5628,6 +5627,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       { id: 'car', label: '차량 정보', enabled: true, fixed: false },
       { id: 'media', label: '미디어', enabled: true, fixed: false },
       { id: 'weather', label: '날씨', enabled: true, fixed: false }
+    ],
+    // 1.0.25: 지도 분할 화면(split_panel.html) 페이지 — 설정 › 분할 화면에서 켜고 끄고 순서를 바꾼다.
+    // NavBarService 가 분할 칸을 열 때 display 저장값의 navSplit 을 읽어 K8Split.pages() 로 넘긴다.
+    navSplit: [
+      { id: 'album', label: '미디어', enabled: true },
+      { id: 'lyrics', label: '가사', enabled: true },
+      { id: 'hybrid', label: '하이브리드', enabled: true },
+      { id: 'weather', label: '날씨', enabled: true }
     ]
   };
 
@@ -6398,7 +6405,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       mediaShortcuts: state.mediaShortcuts, hubRecent: hubRecent,
       tiles: state.appTiles.map(function (item) { return item.id; }), hiddenTiles: hiddenTiles,
       userShortcuts: state.userShortcuts, touchBeep: state.touchBeep,
-      widgets: state.splitWidgets.map(function (item) { return { id:item.id, enabled:item.enabled }; })
+      widgets: state.splitWidgets.map(function (item) { return { id:item.id, enabled:item.enabled }; }),
+      navSplit: state.navSplit.map(function (item) { return { id:item.id, enabled:item.enabled }; })
     });
   }
   function saveDisplay() {
@@ -6545,6 +6553,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       sortHiddenLast();
       state.splitWidgets = order(state.splitWidgets, data.widgets, function (item) { return item && item.id; });
+      state.navSplit = order(state.navSplit, data.navSplit, function (item) { return item && item.id; });
     } catch (ignored) {}
     try {
       lastSavedDisplay = serializeDisplay();
@@ -6586,7 +6595,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var m = /(?:^|[?&])section=([^&]+)/.exec(location.search);
     if (!m) return;
     var name = decodeURIComponent(m[1]);
-    if (/^sl-[a-z]+$/.test(name)) { state.slTab = name.slice(3); navigateTo('screenlayout'); }   // 1.0.9: 테마 설정 탭(예: section=sl-buttons)
+    if (/^sl-[a-z]+$/.test(name)) { state.slTab = name === 'sl-standby' ? 'theme' : name.slice(3); navigateTo('screenlayout'); }   // 1.0.25: 대기 화면 탭 없앰   // 1.0.9: 테마 설정 탭(예: section=sl-buttons)
   }
 
   restoreDisplay();
@@ -12577,10 +12586,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
       };
     } else {
-      var shtml = '<p class="sl-desc">분할 화면의 종류를 선택하고 순서를 변경합니다. \'지도\'는 항상 표시됩니다.</p>';
-      state.splitWidgets.forEach(function (w, idx) {
+      // 1.0.25: 지도 위 분할 화면(우리가 만든 split_panel) 페이지 목록. 하이브리드는 하이브리드 차에서만 보인다.
+      var list = state.navSplit;
+      var shtml = '<p class="sl-desc">지도 분할 화면에 표시할 페이지를 선택하고 순서를 변경합니다. 하나 이상은 항상 표시됩니다.</p>';
+      list.forEach(function (w, idx) {
         shtml +=
-          '<div class="sl-check-row' + (w.fixed ? ' is-fixed' : '') + '" data-widget-card="' + w.id + '" aria-checked="' + w.enabled + '">' +
+          '<div class="sl-check-row" data-widget-card="' + w.id + '" aria-checked="' + w.enabled + '">' +
             '<button type="button" class="sl-check-left" data-split-toggle="' + idx + '" style="flex:1;text-align:left">' +
               '<span class="check-box"><svg viewBox="0 0 16 16" style="width:76%;height:76%;fill:none;stroke:currentColor;stroke-width:2.2"><path d="m3 8 3.5 3.5L13 5"/></svg></span><span>' + w.label + '</span>' +
             '</button>' +
@@ -12592,41 +12603,36 @@ button.detail-settings-row.switch-row .stock-row-note {
           '</div>';
       });
       panel.innerHTML = shtml;
+      var navSplitChanged = function () {
+        saveDisplay();
+        renderScreenLayoutStage();
+      };
       Array.prototype.forEach.call(panel.querySelectorAll('[data-split-toggle]'), function (b) {
         b.addEventListener('click', function () {
           var i = parseInt(b.getAttribute('data-split-toggle'), 10);
-          if (state.splitWidgets[i].fixed) {
-            showNotice('\'지도\'는 항상 표시됩니다.');
+          var on = list.filter(function (x) { return x.enabled; }).length;
+          if (list[i].enabled && on <= 1) {
+            showNotice('분할 화면 페이지는 하나 이상 표시해야 합니다.');
             return;
           }
-          state.splitWidgets[i].enabled = !state.splitWidgets[i].enabled;
-          saveDisplay();
-          renderScreenLayoutStage();
-          renderSplitWidget();
+          list[i].enabled = !list[i].enabled;
+          navSplitChanged();
         });
       });
       Array.prototype.forEach.call(panel.querySelectorAll('[data-split-up]'), function (b) {
         b.addEventListener('click', function () {
           var i = parseInt(b.getAttribute('data-split-up'), 10);
           if (i <= 0) return;
-          var tmp = state.splitWidgets[i - 1];
-          state.splitWidgets[i - 1] = state.splitWidgets[i];
-          state.splitWidgets[i] = tmp;
-          saveDisplay();
-          renderScreenLayoutStage();
-          renderSplitWidget();
+          var tmp = list[i - 1]; list[i - 1] = list[i]; list[i] = tmp;
+          navSplitChanged();
         });
       });
       Array.prototype.forEach.call(panel.querySelectorAll('[data-split-dn]'), function (b) {
         b.addEventListener('click', function () {
           var i = parseInt(b.getAttribute('data-split-dn'), 10);
-          if (i >= state.splitWidgets.length - 1) return;
-          var tmp = state.splitWidgets[i + 1];
-          state.splitWidgets[i + 1] = state.splitWidgets[i];
-          state.splitWidgets[i] = tmp;
-          saveDisplay();
-          renderScreenLayoutStage();
-          renderSplitWidget();
+          if (i >= list.length - 1) return;
+          var tmp = list[i + 1]; list[i + 1] = list[i]; list[i] = tmp;
+          navSplitChanged();
         });
       });
     }
@@ -16163,11 +16169,13 @@ button.detail-settings-row.switch-row .stock-row-note {
           qcOrder.splice(qcOrder.indexOf(targetId), 0, qcOrder.splice(qcOrder.indexOf(quickId), 1)[0]);
           layoutQuickControls();
         } else {
-          var widgetIds = state.splitWidgets.map(function (item) { return item.id; });
+          // 1.0.25: 설정 › 분할 화면 목록은 지도 분할 화면 페이지(navSplit)
+          var wl = state.navSplit;
+          var widgetIds = wl.map(function (item) { return item.id; });
           var oldIndex = widgetIds.indexOf(widgetId);
           var newIndex = widgetIds.indexOf(targetId);
-          state.splitWidgets.splice(newIndex, 0, state.splitWidgets.splice(oldIndex, 1)[0]);
-          renderScreenLayoutStage(); renderSplitWidget();
+          if (oldIndex >= 0 && newIndex >= 0) wl.splice(newIndex, 0, wl.splice(oldIndex, 1)[0]);
+          renderScreenLayoutStage();
         }
         saveDisplay();
       }

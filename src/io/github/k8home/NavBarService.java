@@ -29,6 +29,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 
@@ -795,6 +796,7 @@ public final class NavBarService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         activeService = this;
+        getSharedPreferences("display", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(displayListener);
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         stockStateThread = new HandlerThread("k8home-stock-state");
         stockStateThread.start();
@@ -1564,7 +1566,7 @@ public final class NavBarService extends Service {
                             if (splitReady) return;
                             sendSplitInitial();
                         } else if (splitReady) {
-                            splitLyricsOpen = "split-page:1".equals(action);
+                            splitLyricsOpen = "split-page:lyrics".equals(action);   // 1.0.25: 페이지 순서를 바꿀 수 있어 이름으로
                             refreshLyrics();
                         }
                         return;
@@ -2129,6 +2131,7 @@ public final class NavBarService extends Service {
         pushSplitLyrics();
         startSplitHybrid();
         startSplitWeather();
+        pushSplitPages();
         // 1.0.24: 순정 분할을 열 때마다 앨범으로 돌아가지 않고 마지막에 본 페이지로(사용자 요청)
         String lastPage = ThemePrefs.of(this).getString("split-page-name", "album");
         if (!"album".equals(lastPage)) evalSplit("wantPage(" + quote(lastPage) + ")");
@@ -2257,6 +2260,26 @@ public final class NavBarService extends Service {
     private void destroySplitView(WebView view) {
         view.removeJavascriptInterface("K8NavBar");
         view.destroy();
+    }
+
+    // 1.0.25: 테마 설정 › 분할 화면에서 고른 지도 분할 페이지 순서·켬/끔(display 저장값 navSplit).
+    // 설정을 바꾸면 저장값이 바뀌므로, 열려 있는 분할 칸에도 바로 넘긴다(리스너는 약한 참조라 필드로 잡아 둔다).
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener displayListener =
+        new android.content.SharedPreferences.OnSharedPreferenceChangeListener() {
+            @Override public void onSharedPreferenceChanged(android.content.SharedPreferences prefs, String key) {
+                if ("layout".equals(key)) pushSplitPages();
+            }
+        };
+
+    private void pushSplitPages() {
+        if (!splitReady || sessionEnded) return;
+        String pages = "";
+        try {
+            JSONArray list = new JSONObject(getSharedPreferences("display", MODE_PRIVATE).getString("layout", "{}"))
+                .optJSONArray("navSplit");
+            if (list != null) pages = list.toString();
+        } catch (Exception ignored) { }
+        evalSplit("pages(" + quote(pages) + ")");
     }
 
     private void evalSplit(String call) {
@@ -3363,6 +3386,7 @@ public final class NavBarService extends Service {
 
     @Override public void onDestroy() {
         if (activeService == this) activeService = null;
+        getSharedPreferences("display", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(displayListener);
         cancelHomeHandoff();
         sessionEnded = true;
         sessionActive = false;
