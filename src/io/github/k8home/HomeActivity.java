@@ -3232,7 +3232,9 @@ public class HomeActivity extends Activity {
                 toast("하단바를 시작할 수 없습니다. 순정 하단줄을 사용합니다.");
             }
         }
-        if (!open(StockNavigation.MAP)) {
+        // 1.0.27: 에뮬레이터(순정 내비 없음)는 가짜 지도 화면을 열어 하단바·지도 분할 칸을 시험한다
+        boolean opened = EmuStock.useFakeNavi(this) ? EmuStock.openNavi(this) : open(StockNavigation.MAP);
+        if (!opened) {
             if (barStarted) stopService(new Intent(this, NavBarService.class));
             toast("이 기기에서 순정 내비게이션을 열 수 없습니다.");
             return false;

@@ -843,6 +843,13 @@ final class MediaKeys {
         } catch (Exception | LinkageError failure) {
             Log.w(TAG, "SplitScreenManager unavailable: " + failure);
         }
+        if (splitManager == null && EmuStock.on()) {   // 1.0.27: 에뮬레이터는 가짜 순정 분할 관리자
+            try {
+                isOsdShowingMethod = EmuStock.SplitManager.class.getMethod("isSSOsdShowing", int.class);
+                splitManager = EmuStock.SPLIT;
+                Log.i(TAG, "SplitScreenManager: emulator fake");
+            } catch (NoSuchMethodException ignored) { }
+        }
         return splitManager;
     }
 

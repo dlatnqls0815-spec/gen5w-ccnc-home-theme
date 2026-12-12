@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 1.0.27: 에뮬레이터에서 지도 누르면 가짜 내비 + 실제 하단바·지도 분할 칸 (2026-12-12, 에뮬레이터 확인)
+
+- 요청: 에뮬레이터에서 지도를 누르면 하단바와 분할 화면을 직접 눌러 볼 수 있게.
+- `EmuStock`(에뮬레이터 판정 `NavBarService.isEmulator()` 일 때만): 순정 내비가 없으면 `HomeActivity.openNavigation` 이 가짜 지도 `EmuNaviActivity`
+  (매니페스트 비공개, 다른 태스크)를 열고, `StockNavigation.foreground()` 가 그 화면을 순정 지도(`MAP`)로 바꿔 돌려줘 실제 NavBarService 세션이 그대로 돈다.
+  `MediaKeys.splitScreenManager()` 는 가짜 `EmuStock.SplitManager`(반사 이름 그대로: isSplitScreenOn·isSSUserOn·requestSplitScreenOn·requestSplitButton 등).
+  켬/끔이 바뀌면 `NavBarService.emuStockSplitChanged` → 순정 `onChangeOnOff` 처리와 같은 `onStockSplitOnOff`(리스너 본문을 메서드로 뺌).
+- 에뮬레이터 확인: 홈 지도 카드 누름 → 가짜 지도 + 하단바, 오른쪽 손잡이 → 분할 칸(미디어), ⌂ → 테마(분할 칸 보관) → 다시 지도 → 분할 칸 그대로 열림. 멈춤 없음.
+  c30 0곳, bar_guard 32 같음. 차에서는 `isEmulator()` 가 거짓이라 바뀌는 것 없음(가짜 화면은 열려도 바로 닫힘).
+- 쓰는 법: `tools/emu_open.ps1 -Apk <APK>` 로 창을 연 뒤 홈의 지도 카드를 누른다.
+
 ## 1.0.26: 지도 분할 칸 에뮬레이터 시험 (2026-12-12, 에뮬레이터 확인)
 
 - 요청: 차에 안 가도 지도 분할 칸을 확인할 방법. 에뮬레이터엔 순정 내비가 없어 분할 칸이 안 떴음.

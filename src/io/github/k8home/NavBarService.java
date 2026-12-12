@@ -2219,6 +2219,44 @@ public final class NavBarService extends Service {
         });
     }
 
+    /** 순정 SplitListener.onChangeOnOff 알림(아무 스레드). 1.0.27: 에뮬레이터 가짜 관리자도 여기로 보낸다. */
+    private void onStockSplitOnOff(final boolean splitOn) {
+        handler.post(new Runnable() {
+            @Override public void run() {
+                if (sessionEnded) return;
+                if (splitOn && SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS) return;
+                splitStateRevision++;
+                cachedSplit = splitOn;
+                QuickSheetService.notifySplitChanged(splitOn);
+                Log.i(TAG, "stock split on=" + splitOn);
+                if (splitOn && attached && mapInFront() && !splitPickHidden) {
+                    openOurSplitFirst();
+                    // 순정 분할이 열리며 SS_Button_Window(▶) 를 다시 켤 수 있어 +80ms, +220ms 에 재차 억제
+                    stockStateHandler.postDelayed(forceHideStockSplitButton, 80);
+                    stockStateHandler.postDelayed(forceHideStockSplitButton, 220);
+                } else if (!splitOn) {
+                    splitOpenRequestedAt = 0;
+                    if (splitClosePending && splitPanel != null) {
+                        // 순정 분할 닫기 시작 알림 수신: 부하 상황에서도 슬라이드아웃이 완전히 끝난 뒤(+220ms) 우리 칸을 떼어 순정 비침을 없앤다.
+                        handler.removeCallbacks(deferredSplitClose);
+                        handler.postDelayed(deferredSplitClose, 220);
+                    } else {
+                        splitClosePending = false;
+                        splitCloseRequestedAt = 0;
+                        closeSplitPanel("stock split closed");
+                    }
+                }
+                syncGuide(route != null && route.snapshot().active);
+                pollNow();
+            }
+        });
+    }
+
+    static void emuStockSplitChanged(boolean on) {
+        NavBarService service = activeService;
+        if (service != null && isEmulator()) service.onStockSplitOnOff(on);
+    }
+
     private void updateStockSplitListener(boolean on) {
         Object manager = MediaKeys.splitScreenManager(this);
         if (manager == null) return;
@@ -2231,36 +2269,7 @@ public final class NavBarService extends Service {
                         @Override public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
                             String name = method.getName();
                             if ("onChangeOnOff".equals(name)) {
-                                final boolean splitOn = args != null && args.length > 0 && Boolean.TRUE.equals(args[0]);
-                                handler.post(new Runnable() {
-                                    @Override public void run() {
-                                        if (sessionEnded) return;
-                                        if (splitOn && SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS) return;
-                                        splitStateRevision++;
-                                        cachedSplit = splitOn;
-                                        QuickSheetService.notifySplitChanged(splitOn);
-                                        Log.i(TAG, "stock split on=" + splitOn);
-                                        if (splitOn && attached && mapInFront() && !splitPickHidden) {
-                                            openOurSplitFirst();
-                                            // 순정 분할이 열리며 SS_Button_Window(▶) 를 다시 켤 수 있어 +80ms, +220ms 에 재차 억제
-                                            stockStateHandler.postDelayed(forceHideStockSplitButton, 80);
-                                            stockStateHandler.postDelayed(forceHideStockSplitButton, 220);
-                                        } else if (!splitOn) {
-                                            splitOpenRequestedAt = 0;
-                                            if (splitClosePending && splitPanel != null) {
-                                                // 순정 분할 닫기 시작 알림 수신: 부하 상황에서도 슬라이드아웃이 완전히 끝난 뒤(+220ms) 우리 칸을 떼어 순정 비침을 없앤다.
-                                                handler.removeCallbacks(deferredSplitClose);
-                                                handler.postDelayed(deferredSplitClose, 220);
-                                            } else {
-                                                splitClosePending = false;
-                                                splitCloseRequestedAt = 0;
-                                                closeSplitPanel("stock split closed");
-                                            }
-                                        }
-                                        syncGuide(route != null && route.snapshot().active);
-                                        pollNow();
-                                    }
-                                });
+                                onStockSplitOnOff(args != null && args.length > 0 && Boolean.TRUE.equals(args[0]));
                                 return null;
                             }
                             if ("hashCode".equals(name)) return System.identityHashCode(proxy);
