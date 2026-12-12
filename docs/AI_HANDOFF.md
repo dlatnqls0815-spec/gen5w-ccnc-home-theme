@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 1.0.26: 지도 분할 칸 에뮬레이터 시험 (2026-12-12, 에뮬레이터 확인)
+
+- 요청: 차에 안 가도 지도 분할 칸을 확인할 방법. 에뮬레이터엔 순정 내비가 없어 분할 칸이 안 떴음.
+- `NavBarService` 에 에뮬레이터 전용 시험 명령 `io.github.k8home.action.EMU_SPLIT`(extra `op` = open|close). `Build.HARDWARE` goldfish/ranchu 또는
+  FINGERPRINT generic 일 때만 동작, 차에서는 무시. 세션 없이 `openSplitPanel()` 만 해서 실제 Java 경로(split-ready → sendSplitInitial → pushSplitPages·날씨)를 탐.
+  서비스가 내보내지 않은 것이라 `adb root` 뒤 `am startservice -n io.github.k8home/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op open`.
+- 도구 `tools/emu_split.cjs [--apk <APK>] [--out <폴더>]`: 설치 → 분할 칸 열기 → ① 기본 페이지 ② 설정 › 분할 화면 목록 바꾸기(날씨 맨 위·가사 끔)가
+  분할 칸에 바로 따라오는지 ③ 순정 날씨 방송 흉내(내비 코드 0·1·2 → 맑음·흐림·비) ④ 목록 되돌림. 사진·`00-report.txt` 는 `private/emu/split-<시각>/`.
+- 첫 결과(1.0.26): 기본 미디어·가사·날씨(하이브리드는 에뮬레이터에 없음) 3장, 설정 변경 → 날씨·미디어 2장 연동 OK, 날씨 0/1/2 문구 OK, 되돌림 OK.
+- 에뮬레이터로 못 보는 것: 순정 내비 지도와 겹침, 하이브리드 실시간 값(StockHybrid 서비스 없음), 시동 켜고 끄기, 가사 흐름(곡 정보 없음).
+
 ## 1.0.25: 테마 설정 대기 화면 탭 제거 · 분할 화면 탭 = 지도 분할 페이지 목록 연동 (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전)
 
 - 요청: "ccNC 테마 설정의 대기 화면은 작동 안 하니 없애고, 분할 화면은 우리가 만든 분할 화면 목록이 떠서 연동돼야 한다".

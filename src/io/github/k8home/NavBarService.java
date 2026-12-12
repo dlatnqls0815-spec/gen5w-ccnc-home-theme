@@ -853,7 +853,31 @@ public final class NavBarService extends Service {
         ensureNaviStateThread();
     }
 
+    // 1.0.26: 에뮬레이터 시험 모드. 순정 내비가 없는 에뮬레이터에서 지도 분할 칸(split_panel)만 띄워
+    // 설정 저장값 → 분할 칸 연동·날씨·페이지 넘김을 실제 Java 코드로 확인한다. 차(에뮬레이터 아님)에서는 무시.
+    //   adb root; adb shell am startservice -n io.github.k8home/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op open|close
+    static final String EMU_SPLIT = "io.github.k8home.action.EMU_SPLIT";
+
+    static boolean isEmulator() {
+        String hw = android.os.Build.HARDWARE, fp = android.os.Build.FINGERPRINT;
+        return "goldfish".equals(hw) || "ranchu".equals(hw) || (fp != null && fp.startsWith("generic"));
+    }
+
+    private int emuSplit(Intent intent) {
+        if (!isEmulator()) return START_NOT_STICKY;
+        String op = intent.getStringExtra("op");
+        Log.i(TAG, "emu split " + op);
+        if ("close".equals(op)) {
+            closeSplitPanel("emu close");
+        } else if (splitPanel == null) {
+            sessionEnded = false;
+            openSplitPanel();
+        }
+        return START_NOT_STICKY;
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && EMU_SPLIT.equals(intent.getAction())) return emuSplit(intent);
         boolean searching = intent != null && SEARCHING_MAP.equals(intent.getAction());
         Log.i(TAG, "start " + (intent == null ? "null" : intent.getAction()) + " active=" + sessionActive + " attached=" + attached
             + " always=" + ThemePrefs.navBarAlways(this));
