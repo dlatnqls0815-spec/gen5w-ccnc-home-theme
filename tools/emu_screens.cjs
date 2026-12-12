@@ -115,9 +115,6 @@ const SCREENS = [
   // 1.0.22: 순정 분할 켜짐을 받은 미디어 화면(분할 칸 = 지도, 그림판 오른쪽 1/4 잘림). 순정 꺼짐 → 켜짐 순서로 흉내.
   ['split-music', 'K8Home.setMediaSource("bt"), K8Home.showPage("music"), K8Home.stockSplitChanged(false), K8Home.stockSplitChanged(true)', 900],
   ['split-radio', 'K8Home.setMediaSource("fm"), K8Home.showPage("radio"), K8Home.stockSplitChanged(false), K8Home.stockSplitChanged(true)', 900],
-  // 1.0.23: 테마 설정 탭의 "홈 지도 분할 방식" 시험 스위치를 켠 뒤 홈(지도 칸이 분할 방식으로 다시 붙는지·멈춤 없는지)
-  ['home-map-split', 'K8Home.showPage("screenlayout"); var tt=document.querySelector("[data-sl-tab=navbar]"); if(tt)tt.click(); var hb=document.querySelector("[data-local=toggle-home-map-split]"); if(hb)hb.click();', 900],
-  ['home-after-split', 'K8Home.openHome()', 1500],
 ];
 
 (async () => {

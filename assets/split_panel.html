@@ -352,6 +352,18 @@ body.is-night .lyr-fade-bot {
 .wx-upd { position: absolute; right: 24px; bottom: 22px; height: 38px; line-height: 38px; font-size: 26px; color: #a9a7a4; white-space: nowrap; }
 .wx-upd-ico { display: inline-block; vertical-align: middle; width: 32px; height: 32px; margin: -3px 6px 0 0; }
 .wx-upd-ico * { stroke: #a9a7a4; stroke-width: 2; }
+/* 1.0.24: 기아 커넥트 상세 날씨(지역·최고/최저·강수 확률·습도·미세먼지)가 오면 위쪽을 줄이고 아래에 정보 줄을 둔다. */
+.wx-cap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 24px; }
+.wx-more .wx-ico { top: 112px; }
+.wx-more .wx-temp { top: 140px; }
+.wx-more .wx-status, .wx-more .wx-sub { top: 300px; }
+.wx-more .wx-note { left: 24px; right: auto; top: auto; bottom: 22px; height: 38px; line-height: 38px; font-size: 24px; text-align: left; }
+.wx-row { position: absolute; left: 16px; right: 16px; top: 418px; height: 112px; border-top: 1px solid rgba(255,255,255,.18); }
+.wx-cell { float: left; height: 112px; text-align: center; white-space: nowrap; overflow: hidden; }
+.wx-cell b { display: block; margin-top: 18px; height: 34px; line-height: 34px; font-size: 24px; font-weight: normal; color: #a9a7a4; }
+.wx-cell span { display: block; height: 46px; line-height: 46px; font-size: 32px; color: #fff; }
+.wx-g1 { color: #6fb7ff !important; } .wx-g2 { color: #7ed3a0 !important; }
+.wx-g3 { color: #f0a35e !important; } .wx-g4 { color: #e5534b !important; }
 @-webkit-keyframes hy-p-180-270 { 0% { -webkit-transform: rotate(200deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(250deg); opacity: 0; } }
 @-webkit-keyframes hy-p-270-180 { 0% { -webkit-transform: rotate(250deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(200deg); opacity: 0; } }
 @-webkit-keyframes hy-p-270-360 { 0% { -webkit-transform: rotate(290deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(340deg); opacity: 0; } }
@@ -1005,6 +1017,29 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
   function syncPageLayout() {
     wxPage.style.top = (wxPageIndex() * 100) + '%';
     setPageCount(wxPageIndex() + 1);
+    applyWantedPage();
+  }
+  // 1.0.24: 마지막으로 본 페이지를 이름으로 기억(하이브리드 유무에 따라 날씨 번호가 2/3 으로 바뀌므로).
+  // 자바가 칸을 처음 채울 때 wantPage(이름) 으로 알려 주고, 하이브리드가 늦게 확인되면 그때 맞춘다.
+  var wantedPageName = '';
+  function pageIndexOf(name) {
+    if (name === 'album') return 0;
+    if (name === 'lyrics') return 1;
+    if (name === 'hybrid') return hyAvailable ? 2 : -1;
+    if (name === 'weather') return wxPageIndex();
+    return -1;
+  }
+  function currentPageName() {
+    if (currentPage === 0) return 'album';
+    if (currentPage === 1) return 'lyrics';
+    return currentPage === wxPageIndex() ? 'weather' : 'hybrid';
+  }
+  function applyWantedPage() {
+    if (!wantedPageName) return;
+    var idx = pageIndexOf(wantedPageName);
+    if (idx < 0 || idx >= PAGE_COUNT) return;
+    wantedPageName = '';
+    goToPage(idx, true, true);
   }
   function wxNight(info) {
     var toMin = function (v) { var m = /^(\d{1,2}):?(\d{2})/.exec(String(v || '')); return m ? +m[1] * 60 + +m[2] : -1; };
@@ -1017,25 +1052,76 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
   }
   function wxEsc(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   function wxT(v) { return window.K8I18N && window.K8I18N.t ? window.K8I18N.t(v) : v; }
+  // 1.0.24: 상세 날씨 값. 9999 같은 '없음' 표시는 버린다.
+  function wxNum(v) {
+    var n = typeof v === 'number' ? v : parseFloat(v);
+    return isFinite(n) && n > -100 && n < 900 ? n : null;
+  }
+  var WX_GRADES = ['', '좋음', '보통', '나쁨', '매우나쁨'];
+  function wxGrade(v) {
+    var n = wxNum(v);
+    return n !== null && n >= 1 && n <= 4 && n === Math.round(n) ? n : 0;
+  }
+  function wxToday(dt) {   // 예보 목록에서 오늘(yyyyMMdd 로 시작) 항목, 없으면 첫 항목
+    var fc = dt && dt.fc && dt.fc.length ? dt.fc : null;
+    if (!fc) return null;
+    var d = new Date(), ymd = '' + d.getFullYear() + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + (d.getDate() < 10 ? '0' : '') + d.getDate();
+    for (var i = 0; i < fc.length; i++) if (String(fc[i].time || '').indexOf(ymd) === 0) return fc[i];
+    return fc[0];
+  }
   function renderWeather(info, climate) {
     var W = window.K8Weather;
     if (!W) return;
     var unit = climate.unit === 2 ? '°F' : '°';
+    var dt = info.detail && typeof info.detail === 'object' ? info.detail : null;
+    if (dt && !(typeof dt.at === 'number' && Date.now() - dt.at < 6 * 3600 * 1000)) dt = null;   // 6시간 지나면 안 씀
+    var dTemp = dt ? wxNum(dt.temp) : null;
     var hasStock = info.ok === true && typeof info.temp === 'number';
     var outside = typeof climate.outside === 'number' ? Math.round(climate.outside) + unit : '';
     var key = hasStock ? W.keyFor(typeof info.type === 'number' ? info.type : -1) : 'none';
-    var temp = hasStock ? Math.round(info.temp) + '°' : outside || '--°';
-    var sub = [];
-    if (typeof info.rain === 'number' && info.rain >= 0) sub.push(wxT('강수') + ' ' + info.rain + '%');
-    if (hasStock && outside) sub.push(wxT('외부 온도') + ' ' + outside);
+    var dIcon = dt ? wxNum(dt.icon) : null;
+    if (dIcon !== null && W.keyForSplit && W.keyForSplit(dIcon) !== 'none') key = W.keyForSplit(dIcon);   // 0~40 자세한 종류
+    var temp = hasStock ? Math.round(info.temp) + '°' : dTemp !== null ? Math.round(dTemp) + '°' : outside || '--°';
+    var sub = [], cells = [];
+    var today = wxToday(dt), hi = today ? wxNum(today.hi) : null, lo = today ? wxNum(today.lo) : null;
+    if (hi !== null && lo !== null) {
+      sub.push(wxT('최고') + ' ' + Math.round(hi) + '°');
+      sub.push(wxT('최저') + ' ' + Math.round(lo) + '°');
+    }
+    var pop = dt ? wxNum(dt.pop) : null;
+    if (pop === null && typeof info.rain === 'number' && info.rain >= 0 && info.rain <= 100) pop = info.rain;
+    if (dt) {
+      if (pop !== null) cells.push([wxT('강수 확률'), Math.round(pop) + '%', '']);
+      var hum = wxNum(dt.hum);
+      if (hum !== null && hum >= 0 && hum <= 100) cells.push([wxT('습도'), Math.round(hum) + '%', '']);
+      var g1 = wxGrade(dt.dust), g2 = wxGrade(dt.ufp);
+      if (g1) cells.push([wxT('미세먼지'), wxT(WX_GRADES[g1]), 'wx-g' + g1]);
+      if (g2) cells.push([wxT('초미세먼지'), wxT(WX_GRADES[g2]), 'wx-g' + g2]);
+    }
+    if (!sub.length) {
+      if (!cells.length && pop !== null) sub.push(wxT('강수') + ' ' + pop + '%');
+      if ((hasStock || dTemp !== null) && outside) sub.push(wxT('외부 온도') + ' ' + outside);
+    }
+    if (dt && dTemp !== null && !hasStock) hasStock = true;   // 상세 날씨만 있어도 아이콘 화면
     var note = info.error ? (info.error === 'unavailable' ? '날씨 서비스 사용 불가' : '날씨 갱신 실패') : '';
     var upd = '';
-    if (hasStock && typeof info.at === 'number' && info.at > 0) {
-      var d = new Date(info.at), hh = d.getHours(), mm = d.getMinutes();
+    var atMs = dt && typeof info.at !== 'number' ? dt.at : info.at;
+    if (dt && typeof dt.at === 'number' && (typeof atMs !== 'number' || dt.at > atMs)) atMs = dt.at;
+    if (hasStock && typeof atMs === 'number' && atMs > 0) {
+      var d = new Date(atMs), hh = d.getHours(), mm = d.getMinutes();
       upd = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
     }
     var night = wxNight(info);
-    var sig = [key, night, temp, sub.join(','), note, upd].join('|');
+    var cap = dt && dt.loc ? String(dt.loc) : '날씨';
+    var row = '';
+    if (cells.length && key !== 'none') {
+      var w = Math.floor(584 / cells.length);
+      for (var ci = 0; ci < cells.length; ci++)
+        row += '<div class="wx-cell" style="width:' + w + 'px"><b>' + wxEsc(cells[ci][0]) + '</b><span class="' + cells[ci][2] + '">' +
+          wxEsc(cells[ci][1]) + '</span></div>';
+      row = '<div class="wx-row">' + row + '</div>';
+    }
+    var sig = [key, night, temp, sub.join(','), note, upd, cap, row].join('|');
     if (sig === wxKeyLast) return;   // 같은 값이면 다시 그리지 않는다(SVG mask 다시 만들기 방지)
     wxKeyLast = sig;
     var html;
@@ -1052,7 +1138,12 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     if (note) html += '<p class="wx-note">' + wxEsc(wxT(note)) + '</p>';
     if (upd) html += '<div class="wx-upd"><svg class="wx-upd-ico" viewBox="0 0 24 24" aria-hidden="true">' +
       '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v3.5h-3.5"/></svg>' + wxEsc(wxT('업데이트')) + ' ' + upd + '</div>';
-    document.getElementById('wx-in').innerHTML = html;
+    html += row;
+    var box = document.getElementById('wx-in');
+    box.className = row ? 'wx-more' : '';
+    box.innerHTML = html;
+    var capEl = document.querySelector('#page-weather .wx-cap');
+    if (capEl) capEl.textContent = cap === '날씨' ? wxT('날씨') : cap;
   }
   var wxInfo = {}, wxClimate = {};
 
@@ -1063,12 +1154,13 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     for (var i = 0; i < n; i++) html += '<i></i>';
     dotsEl.innerHTML = html;
     dotsEl.style.marginTop = -Math.round((n * 9 + (n - 1) * 10) / 2) + 'px';
-    if (currentPage > n - 1) goToPage(n - 1, true);
+    if (currentPage > n - 1) goToPage(n - 1, true, true);
     else updateDots();
   }
   document.addEventListener('visibilitychange', syncHybridLive, false);
 
-  function goToPage(next, emit) {
+  function goToPage(next, emit, restoring) {
+    if (!restoring) wantedPageName = '';   // 손으로 넘기면 기억해 둔 페이지 맞추기를 그만둔다
     var clamped = Math.max(0, Math.min(PAGE_COUNT - 1, next));
     var changed = clamped !== currentPage;
     currentPage = clamped;
@@ -1081,7 +1173,10 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       scanMarquee();
     }
     syncHybridLive();
-    if (changed && emit !== false) send('split-page:' + currentPage);
+    if (changed && emit !== false) {
+      send('split-page:' + currentPage);
+      if (!restoring) send('split-pagename:' + currentPageName());
+    }
   }
 
   // 제어 버튼 (누르자마자 재생 표시 토글)
@@ -1519,9 +1614,11 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       var ok = !!info && !info.failure && typeof info.mode === 'number';
       if (ok) renderHybrid(info);
       if (ok !== hyAvailable) {
+        var wasWeather = currentPage >= 2 && currentPage === wxPageIndex();
         hyAvailable = ok;
         hyPage.hidden = !ok;
         syncPageLayout();
+        if (wasWeather && currentPage !== wxPageIndex()) goToPage(wxPageIndex(), true, true);   // 날씨를 보던 중이면 날씨 그대로
         syncHybridLive();
       }
     },
@@ -1545,6 +1642,11 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
 
     page: function (n) {
       if (typeof n === 'number' && !isNaN(n)) goToPage(n, false);
+    },
+
+    wantPage: function (name) {
+      wantedPageName = String(name || '');
+      applyWantedPage();
     },
 
     reveal: function () {
@@ -1594,7 +1696,9 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       window.K8Split.weather(JSON.stringify({ ok: true, temp: 4, type: wxType, at: Date.now() }), '{}');
     else
       window.K8Split.weather(JSON.stringify({ ok: true, temp: 4.2, type: wxType, at: Date.now(),
-        rain: 30, sunrise: '07:38', sunset: '17:16' }), JSON.stringify({ outside: 3, unit: 1 }));
+        rain: 30, sunrise: '07:38', sunset: '17:16',
+        detail: /[?&]detail=0/.test(location.search) ? undefined : { loc: '역삼1동', icon: 4, temp: 4, hum: 55, dust: 1, ufp: 2, pop: 30,
+          at: Date.now(), fc: [{ hi: 7, lo: -1, time: '' }] } }), JSON.stringify({ outside: 3, unit: 1 }));
     if (/[?&]page=(\d)/.test(location.search)) window.K8Split.page(+RegExp.$1);
     if (/[?&]night=1/.test(location.search)) window.K8Split.night(true);
     window.K8Split.reveal();

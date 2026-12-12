@@ -74,15 +74,6 @@ final class ThemePrefs {
         if (touchBeep(context) != value) of(context).edit().putBoolean(TOUCH_BEEP, value).apply();
     }
 
-    /** 1.0.23 시험: 홈 지도를 홈 위젯 방식(최대 836px, 늘려 채움) 대신 분할 방식(칸 크기 그대로 요청)으로 그리게 함. 기본 꺼짐. */
-    static boolean homeMapSplit(Context context) {
-        return of(context).getBoolean("home-map-split", false);
-    }
-
-    static void setHomeMapSplit(Context context, boolean value) {
-        of(context).edit().putBoolean("home-map-split", value).apply();
-    }
-
     private ThemePrefs() { }
 
     static SharedPreferences of(Context context) {

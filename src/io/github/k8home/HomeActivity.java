@@ -713,21 +713,19 @@ public class HomeActivity extends Activity {
         setContentView(root);
         mapMotion = new MapMotionView(this);
         vehicleSpeed = new VehicleSpeed(this);
-        homeMapSplit = ThemePrefs.homeMapSplit(this);
-        stockMapPreview = createHomeMapPreview(homeMapSplit);
+        stockMapPreview = createHomeMapPreview();
         setMapContent(stockMapPreview);
         splitSlot.setOnTouchListener(new SplitGestures());
         web.loadUrl(PAGE);
     }
 
     /**
-     * 홈 지도 미리보기. split=false 는 순정 홈 위젯 방식(내비가 최대 836px 로 그려 늘려 채움), true 는 1.0.23 시험용
-     * 분할 방식(칸 크기를 그대로 넘김, 밝기 보정 없음). 분할 방식 화면은 내비에 하나뿐이라 분할 칸 지도와 같이 붙지 않게 한다.
+     * 홈 지도 미리보기(순정 홈 위젯 방식, 내비가 최대 836px 로 그려 늘려 채움).
+     * 1.0.24: 분할 칸 지도도 같은 홈 위젯 방식이라(내비 위젯 화면은 하나) 둘이 동시에 붙지 않게 한다.
+     * 1.0.23 의 '홈 지도 분할 방식' 시험은 뺐다 — 내비는 순정 분할 화면이 실제로 떠 있을 때만(SplitListener
+     * onChangeOnOff=true → b.i.hL) 분할 화면을 만들어 테마 앞에서는 영영 안 그린다(HKMC_Navi_ExSL u.bj()).
      */
-    private boolean homeMapSplit;
-    private boolean lastWantLight, lastHintNaviNight;
-
-    private StockMapPreview createHomeMapPreview(boolean split) {
+    private StockMapPreview createHomeMapPreview() {
         return new StockMapPreview(this, new StockMapPreview.Listener() {
             @Override public void frameChanged(boolean ready) {
                 mapFrameReady = ready;
@@ -746,7 +744,7 @@ public class HomeActivity extends Activity {
                             + lighten + "," + mapBright + ")", null);
                 }
             }
-        }, split);
+        }, false);
     }
 
     /** 순정 RightScreenHome 과 동일하게 분할 지도는 보일 때마다 새 TextureView 를 부착하고 숨길 때 완전 해제한다. */
@@ -763,7 +761,7 @@ public class HomeActivity extends Activity {
                 if (pageReady) web.evaluateJavascript("window.K8Home.splitMapFrameChanged(" + ready + ")", null);
             }
             @Override public void mapLightChanged(boolean lighten, boolean mapBright) { }
-        }, true);
+        }, false);   // 1.0.24: 분할(22번) 대신 홈 위젯 방식 — 내비가 테마 앞에서도 그려 준다
         holder[0] = preview;
         splitMapPreview = preview;
         splitSlot.addView(preview, new FrameLayout.LayoutParams(-1, -1));
@@ -961,7 +959,7 @@ public class HomeActivity extends Activity {
         // 홈 복귀 미세 슬라이드·긴 감속 애니메이션(340ms + 2프레임 대기) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.postDelayed(resumeDeferredSync, 420);
-        stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
+        stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
         if (splitMapPreview != null) {
             splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
         }
@@ -1469,7 +1467,7 @@ public class HomeActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (stockMapPreview != null) stockMapPreview.setActive(hasFocus && activityResumed
-            && mapSlot.getVisibility() == View.VISIBLE);
+            && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
         if (splitMapPreview != null) splitMapPreview.setActive(hasFocus && activityResumed
             && splitSlot.getVisibility() == View.VISIBLE);
         if (hasFocus) syncControls();
@@ -2476,8 +2474,6 @@ public class HomeActivity extends Activity {
                     // 1.0.13: wantLight = 테마 주간 톤(index.html syncHomeMapLight) → 공조 팝업도 같은 톤으로
                     ClimateSheetService.setThemeDay(wantLight);
                     if (isFinishing() || isDestroyed()) return;
-                    lastWantLight = wantLight;
-                    lastHintNaviNight = hintNaviNight;
                     if (stockMapPreview != null) {
                         stockMapPreview.setWantLight(wantLight, hintNaviNight);
                     } else if (mapMotion != null) {
@@ -2516,8 +2512,9 @@ public class HomeActivity extends Activity {
                         splitSlot.setVisibility(View.GONE);
                         return;
                     }
-                    // 1.0.23: 홈 지도가 분할 방식이면 같은 내비 분할 화면을 쓰므로 먼저 뗀다(보통 홈과 분할 칸은 같이 안 보임)
-                    if (homeMapSplit && stockMapPreview != null) stockMapPreview.setActive(false);
+                    // 1.0.24: 분할 칸도 내비 홈 위젯 화면을 쓰므로 홈 지도를 먼저 뗀다(떼는 신호가 패키지 단위라
+                    // 나중에 떼면 새로 붙은 쪽까지 지워짐).
+                    if (stockMapPreview != null) stockMapPreview.setActive(false);
                     if (splitMapPreview == null) attachFreshSplitMap();
                     FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(w, h);
                     bounds.leftMargin = x;
@@ -2528,39 +2525,6 @@ public class HomeActivity extends Activity {
                     splitMapPreview.setActive(activityResumed && hasWindowFocus());
                 }
             });
-        }
-
-        @JavascriptInterface public void setHomeMapSplit(final boolean on) {
-            runOnUiThread(new Runnable() {
-                @Override public void run() {
-                    if (isFinishing() || isDestroyed()) return;
-                    ThemePrefs.setHomeMapSplit(HomeActivity.this, on);
-                    switchHomeMapMode(on);
-                }
-            });
-        }
-
-        private void switchHomeMapMode(boolean split) {
-            if (split == homeMapSplit || stockMapPreview == null) return;
-            homeMapSplit = split;
-            Log.i("K8Home", "home map mode -> " + (split ? "split" : "widget"));
-            boolean wasVisible = mapSlot.getVisibility() == View.VISIBLE;
-            stockMapPreview.setActive(false);
-            mapFrameReady = false;
-            stockMapPreview = createHomeMapPreview(split);
-            stockMapPreview.setWantLight(lastWantLight, lastHintNaviNight);
-            if (!split && pageReady) {   // 분할 방식은 밝기 보정이 없으니 홈 위젯으로 돌아오면 웹 쪽 표시를 원래대로
-                web.evaluateJavascript("window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged(false,false)", null);
-            }
-            setMapContent(stockMapPreview);
-            if (wasVisible && mapW > 0 && mapH > 0) {
-                appliedRelX = appliedRelY = Integer.MIN_VALUE; appliedW = appliedH = -1;
-                applyMapSlotLayout();
-                mapSlot.setVisibility(View.VISIBLE);
-                applyMapLiveVisibility();
-                if (split) detachSplitMap();
-                stockMapPreview.setActive(activityResumed && hasWindowFocus());
-            }
         }
 
         private void applyMapSlotLayout() {
@@ -2688,7 +2652,7 @@ public class HomeActivity extends Activity {
                         mapSlot.setVisibility(View.VISIBLE);
                     }
                     applyMapLiveVisibility();
-                    if (homeMapSplit && splitMapPreview != null) detachSplitMap();
+                    if (splitMapPreview != null) detachSplitMap();   // 1.0.24: 같은 위젯 화면을 쓰는 분할 칸 지도 먼저
                     stockMapPreview.setActive(activityResumed && hasWindowFocus());
                 }
             });

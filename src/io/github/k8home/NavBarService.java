@@ -1547,6 +1547,15 @@ public final class NavBarService extends Service {
                         splitParkedReady = true;   // 미리 불러 둔 칸: 붙일 때 바로 곡 정보를 넣는다
                         return;
                     }
+                    if (action.startsWith("split-pagename:")) {   // 1.0.24: 손으로 넘긴 마지막 페이지(이름)를 기억
+                        if (source != null && source == splitPanel && !sessionEnded) {
+                            String name = action.substring("split-pagename:".length());
+                            if (name.matches("album|lyrics|hybrid|weather")) {
+                                ThemePrefs.of(NavBarService.this).edit().putString("split-page-name", name).apply();
+                            }
+                        }
+                        return;
+                    }
                     if ("split-ready".equals(action) || action.startsWith("split-page:")) {
                         // split-ready 는 한 번만 오므로 앞 화면 조건으로 버리면 칸이 영영 빈 채로 남는다(검수 2026-12-01)
                         if (source == null || source != splitPanel || sessionEnded) return;
@@ -2120,6 +2129,9 @@ public final class NavBarService extends Service {
         pushSplitLyrics();
         startSplitHybrid();
         startSplitWeather();
+        // 1.0.24: 순정 분할을 열 때마다 앨범으로 돌아가지 않고 마지막에 본 페이지로(사용자 요청)
+        String lastPage = ThemePrefs.of(this).getString("split-page-name", "album");
+        if (!"album".equals(lastPage)) evalSplit("wantPage(" + quote(lastPage) + ")");
         evalSplit("reveal()");
     }
 

@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 1.0.24: 분할 칸 지도 = 홈 위젯 방식, 내비 분할 칸 마지막 페이지 기억, 분할 날씨 상세 (2026-12-12, PC·에뮬레이터 확인, 실차 전)
+
+- 실차 1.0.23 보고: ① 테마 분할 칸 지도 안 나옴 ② 순정 내비 위 분할 칸이 열 때마다 앨범으로 ③ 분할 날씨 정보 부족.
+- ① 원인(내비 `HKMC_Navi_ExSL.odex` 를 같은 날 프레임워크로 baksmali, `private/navi-dump/full`): 렌더 루프 `u.bj()` 가 분할 화면(22번으로 받은 Surface)을
+  만들려면 `b.i.dx()`(=`hL`)가 참이어야 하는데, `hL` 은 `SplitListener.onChangeOnOff(true)`(순정 분할 창이 **실제로 떠 있을 때**)에서만 켜진다.
+  테마가 앞이면 순정 분할이 숨어(onChangeOnOff false) 내비가 `SplitSurface not making ... render_SS 33` 만 찍고 안 그림(12-08 테마 377x293 로그와 일치).
+  → 테마 분할 칸 지도를 **홈 위젯 방식(1/2/3번)** 으로 바꿈. 위젯 화면은 내비에 하나이고 떼기(3번)가 패키지 단위라, 분할 칸을 붙이기 전에 홈 지도를 먼저 떼고
+  홈 지도를 붙이기 전에 분할 칸을 먼저 뗌(onResume·창 포커스에서도 분할 칸이 있으면 홈 지도 안 켬).
+  같은 이유로 1.0.23 '홈 지도 분할 방식' 시험 스위치(설정·지도 카드 단추)는 영영 안 되므로 뺌.
+- ② `split_panel.html` 이 손으로 넘긴 페이지 이름을 `split-pagename:` 으로 보내 `ThemePrefs` "split-page-name" 에 저장, `sendSplitInitial` 에서 `wantPage(이름)`.
+  하이브리드 유무로 날씨 번호가 바뀌어 이름으로 기억, 하이브리드가 늦게 확인되면 그때 맞춤.
+- ③ `StockWeather` 가 텔레매틱스 상세 날씨 방송 `res_weather_info_from_cds_to_tmu`(권한 없음, ClimateService 등도 동적 수신)를 같이 받음.
+  extra `ReadAndSaveWeatherParcelable` 을 반사로 읽어 지역·0~40 아이콘·기온·습도·미세/초미세(1 좋음~4 매우나쁨, 9999 없음)·강수 확률·예보 최고/최저를
+  `detail` 로 넣고 설정에 저장(분할 칸을 다시 열면 바로). 분할 날씨 페이지: 제목에 지역, 기온 아래 최고/최저, 아래 줄에 강수 확률·습도·미세먼지·초미세먼지. 6시간 지난 상세값은 안 씀.
+- 검사: 빌드, c30 0곳, bar_guard 32화면 같음, PC Edge 분할 날씨 미리보기(상세 있음/없음/밤) 오류 0, 에뮬레이터 split-music/split-radio 오류·멈춤 없음.
+- 실차에서 볼 것: 음악·라디오·설정 분할 칸에 지도가 뜨는지(`logcat | grep -E "WidgetSurface|K8HomeMap"`), 홈↔분할 화면을 오가도 홈 지도·분할 지도 둘 다 다시 뜨는지,
+  내비 분할 칸이 마지막 페이지로 열리는지, 분할 날씨에 지역·최고/최저·미세먼지가 나오는지(`logcat -s K8StockWeather` 의 `weather detail {...}`, 예보 첫 항목이 오늘인지).
+
 ## 1.0.23: 홈 지도 분할 방식 시험 스위치 (2026-12-12, 에뮬레이터 확인, 실차 전)
 - 질문 "홈 지도를 분할 방식으로 바꾸면 해상도를 늘려야 하나": 홈 위젯 방식은 내비가 최대 836px 로만 그려 911px 칸에 1.09배 확대 중. 분할 방식(`IInterfaceService` 0x16)은 폭·높이를 직접 넘기므로 확대가 필요 없을 수 있으나, 큰 크기에서 내비가 그대로 그리는지는 모름 → 차에서 비교용 스위치.
 - 테마 설정 › 내비·하단바 › "홈 지도 분할 방식으로 그리기 (시험)"(기본 꺼짐). JS `state.homeMapSplit` → `K8Host.setHomeMapSplit` → `ThemePrefs.homeMapSplit` 저장, `HomeBridge.switchHomeMapMode` 가 홈 `StockMapPreview` 를 split 플래그로 새로 만들어 같은 칸에 붙임(로그 `K8Home home map mode -> split|widget`). 분할 방식은 주간 밝기 보정(`setWantLight`)·836 확대가 없음.
