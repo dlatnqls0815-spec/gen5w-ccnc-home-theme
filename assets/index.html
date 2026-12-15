@@ -1383,6 +1383,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .call-card .cc-sub span + span { margin-left: 8px; color: #d6d4d0; }
+.shell[data-daynight="day"] .call-card .cc-sub { color: #b8f5d6; }
+.shell[data-daynight="day"] .call-card .cc-sub span + span { color: #f4f2ef; }
 .call-card .cc-who {
   margin-top: 2px; font-size: 19px; line-height: 26px; font-weight: 500; color: #ffffff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -17198,9 +17200,14 @@ button.detail-settings-row.switch-row .stock-row-note {
           box.hidden = true;
           return;
         }
+        var connected = callState !== '전화 거는 중' && callState !== '전화 수신 중' && callState !== '수신 통화 대기';
         if (!active) {
           active = true;
           dismissed = false;
+          startedAt = connected ? Date.now() : 0;
+        } else if (!connected) {
+          startedAt = 0;
+        } else if (!startedAt) {
           startedAt = Date.now();
         }
         var t = window.K8I18N && window.K8I18N.t ? window.K8I18N.t : function (x) { return x; };
@@ -17215,7 +17222,11 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
         box.hidden = false;
         tick();
-        if (!timer) timer = setInterval(tick, 1000);
+        if (startedAt) {
+          if (!timer) timer = setInterval(tick, 1000);
+        } else {
+          stopTimer();
+        }
       }
     };
   })();

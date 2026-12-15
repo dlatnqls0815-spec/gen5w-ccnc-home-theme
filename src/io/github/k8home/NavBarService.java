@@ -2281,6 +2281,7 @@ public final class NavBarService extends Service {
                     }
                 }
                 syncGuide(route != null && route.snapshot().active);
+                syncCallBanner();
                 pollNow();
             }
         });
@@ -3550,7 +3551,11 @@ public final class NavBarService extends Service {
     }
 
     private void syncCallBanner() {
-        boolean show = attached && !sessionEnded && !SplitExtension.hasPanel()
+        // 1.0.39: HMG-API 분할 위젯 사용 시에도 분할 창이 닫혀 있거나 발신 중(PhoneCard 미표시)이면 상단 배너를 표시한다.
+        int code = PopupGuardService.callStateCode;
+        boolean panelHandlesCall = SplitExtension.hasPanel()
+            && (code == 6 || code == 9 || (splitScreenOn() && code != 1));
+        boolean show = attached && !sessionEnded && !panelHandlesCall
             && PopupGuardService.callActive
             && PopupGuardService.callSessionSeq != dismissedCallSeq
             && !StockRadio.rearViewOn(this);
@@ -3689,10 +3694,13 @@ public final class NavBarService extends Service {
             callBannerNight = night;
             if (callBannerBg != null) callBannerBg.setColor(night == 1 ? 0xff1b1a1b : 0xff686765);
             if (callBannerCloseBg != null) callBannerCloseBg.setColor(night == 1 ? 0xff2f2e2d : 0xff525150);
+            if (callBannerSub != null) callBannerSub.setTextColor(night == 1 ? 0xff7ee2b0 : 0xffb8f5d6);
         }
         updateCallBannerText();
         handler.removeCallbacks(callBannerTick);
-        handler.postDelayed(callBannerTick, 1000L);
+        if (PopupGuardService.callStartedAt > 0L) {
+            handler.postDelayed(callBannerTick, 1000L);
+        }
     }
 
     private void removeCallBanner() {

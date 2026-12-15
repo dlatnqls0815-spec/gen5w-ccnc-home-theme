@@ -1,5 +1,14 @@
 # K8 Gen5W 홈
 
+## 1.0.39 · 통화 정보 카드 출처 보호·타이머 정확화·분할 닫힘 시 지도 배너 지원 (2026-12-15, PC 빌드·검증, 차 설치 대기)
+
+- 1.0.38 코드 감사에서 확인한 3건 + 주간 가독성 보강:
+  1. **다른 통화 출처 방송에 의한 조기 꺼짐 방지** (`PopupGuardService.java`): `com.hkmc.phone/carplay/bluelink.call.widgetupdate`에서 `active=false` 수신 시 현재 통화 출처(`callSource`)와 다르면 무시해 진행 중 통화 배너가 중간에 사라지지 않게 수정.
+  2. **발신·수신 → 통화 연결 시 타이머 `00:00` 정확 시작** (`PopupGuardService.java`, `assets/index.html`, `NavBarService.java`): `callStateCode`를 추가해 발신(`1`)·수신(`6`)·대기(`9`) 단계에서는 타이머를 표시하지 않고, 실제 통화 연결(`2` 등)로 전환되는 순간 `00:00`부터 카운트 시작.
+  3. **HMG-API 분할 위젯 사용 시에도 분할 닫힘·발신 중 지도 상단 배너 표시** (`NavBarService.java`): `panelHandlesCall`을 `SplitExtension.hasPanel() && (code == 6 || code == 9 || (splitScreenOn() && code != 1))`로 좁혀, 수신(`PhoneCard` 자동 오픈) 및 분할 열림 중 통화(`PhoneCard` 표시)만 양보하고 분할 닫힘·발신 중에는 상단 중앙 배너를 표시. `onStockSplitOnOff`에서도 즉시 `syncCallBanner()` 호출.
+  4. **주간 `#686765` 배경 보조 글자색 보강** (`assets/index.html`, `NavBarService.java`): 주간 상태 텍스트를 `#b8f5d6`으로 밝게 조정(야간 `#7ee2b0` 유지).
+- 검증: `build.py`(1.0.39/267) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `5cd9e665…e5d4ba6`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.39-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. Edge 검증(`verify_v39.cjs`): `DIAL_TIME=""` → `CONN_T0="00:00"` → `CONN_T1="00:01"`, 닫기/재표시 통과, JS 오류 0.
+
 ## 1.0.38 · ccNC 플로팅 전화 정보 카드(홈·지도) · 통화 중 미디어 전용 팝업 차단 유지 (2026-12-15, PC 빌드·검증, 차 설치 대기)
 
 - 사용자 요청: 통화 중에도 미디어 팝업 차단을 유지하고 우리 ccNC 테마 스타일의 전화 정보 카드를 표시.

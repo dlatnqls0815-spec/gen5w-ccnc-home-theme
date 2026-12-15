@@ -27,6 +27,7 @@ public final class PopupGuardService extends Service {
     private static final String TAG = "K8HomePopup";
     private volatile StockMedia media = StockMedia.EMPTY;
     static volatile boolean callActive;
+    static volatile int callStateCode;
     static volatile String callStateLabel = "", callCaller = "", callSource = "";
     static volatile long callStartedAt;
     static volatile int callSessionSeq;
@@ -109,8 +110,12 @@ public final class PopupGuardService extends Service {
                     || "com.hkmc.carplay.call.widgetupdate".equals(action)
                     || "com.hkmc.bluelink.call.widgetupdate".equals(action)) {
                 Bundle e = intent.getExtras();
+                String src = "com.hkmc.phone.widgetupdate".equals(action) ? "블루투스"
+                    : "com.hkmc.carplay.call.widgetupdate".equals(action) ? "Apple CarPlay"
+                    : ("hyundai".equals(HeadUnitInfo.vehicleBrand(PopupGuardService.this)) ? "마이현대" : "Kia Connect");
                 boolean inv = e != null && Boolean.TRUE.equals(e.get("invisible"));
                 boolean active = false;
+                int codeVal = 0;
                 String label = "";
                 if (!inv && e != null) {
                     Object code = e.get("phone_call_state");
@@ -118,36 +123,49 @@ public final class PopupGuardService extends Service {
                         int c = ((Number) code).intValue();
                         // StockPhone 기준: 0/3 = 종료·대기, 1/2/4/5/6/9 = 발신·통화·전환·보류·수신
                         active = c != 0 && c != 3;
-                        label = callLabelFor(c);
+                        if (active) {
+                            codeVal = c;
+                            label = callLabelFor(c);
+                        }
                     } else {
                         String st = String.valueOf(e.get("call_state"));
                         active = !st.isEmpty() && !"null".equals(st) && !"0".equals(st)
                             && !"3".equals(st) && !"IDLE".equalsIgnoreCase(st);
-                        if (active) label = "통화 진행 중";
+                        if (active) {
+                            codeVal = 2;
+                            label = "통화 진행 중";
+                        }
                     }
                 }
                 boolean was = callActive;
                 if (active) {
-                    String src = "com.hkmc.phone.widgetupdate".equals(action) ? "블루투스"
-                        : "com.hkmc.carplay.call.widgetupdate".equals(action) ? "Apple CarPlay"
-                        : ("hyundai".equals(HeadUnitInfo.vehicleBrand(PopupGuardService.this)) ? "마이현대" : "Kia Connect");
+                    boolean connected = codeVal != 1 && codeVal != 6 && codeVal != 9;
                     String who = StockMedia.text(e == null ? null : e.get("phone_call_name"));
                     if (who.isEmpty()) who = StockMedia.text(e == null ? null : e.get("phone_call_number"));
+                    callStateCode = codeVal;
                     callStateLabel = label.isEmpty() ? "통화 진행 중" : label;
                     callCaller = who;
                     callSource = src;
                     if (!was) {
-                        callStartedAt = android.os.SystemClock.elapsedRealtime();
                         callSessionSeq++;
+                        callStartedAt = connected ? android.os.SystemClock.elapsedRealtime() : 0L;
+                    } else if (!connected) {
+                        callStartedAt = 0L;
+                    } else if (callStartedAt == 0L) {
+                        callStartedAt = android.os.SystemClock.elapsedRealtime();
                     }
+                    callActive = true;
+                    if (!was) MediaKeys.stopPopupCancel();
                 } else {
+                    // 다른 출처(CarPlay/Kia Connect 등)의 대기·숨김 방송은 현재 진행 중인 통화를 끄지 않는다.
+                    if (was && !callSource.isEmpty() && !callSource.equals(src)) return;
+                    callStateCode = 0;
                     callStateLabel = "";
                     callCaller = "";
                     callSource = "";
                     callStartedAt = 0L;
+                    callActive = false;
                 }
-                callActive = active;
-                if (active && !was) MediaKeys.stopPopupCancel();
                 return;
             }
             if (BT_POSITION.equals(action)) {
