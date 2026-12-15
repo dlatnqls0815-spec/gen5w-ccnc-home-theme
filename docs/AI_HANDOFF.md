@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 1.0.41 · 마이 드라이브 분할 위젯 새 디자인(클로드 A안) · 주간 또렷하게 (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 마이드라이브 위젯도 세 AI(클로드·코덱스·제미나이)가 시안 2개씩 → 사용자가 **클로드 A**(큰 원형 속도계 + 횡G·엑셀 카드 + 아이콘 버튼 3개) 선택. 시안·요청서는 `private/widget-test/mydrive2/`(`brief.md`, `design-*/`, 6상태 그리드).
+  - 사용자 지적: "주간에 배경뿐 아니라 정보까지 다 옅어지면 안 됨" → 주간은 카드·버튼 바탕 `rgba(0,0,0,.26)`, 막대·호 바탕 어둡게(`rgba(0,0,0,.38)`/`.3`), 작은 글자 `#f4f2ef`, 스위치 꺼짐 바탕 어둡게. **자동 전환 꺼짐이어도 계기는 흐리지 않고** 항목 버튼만 `opacity .7`.
+- `split_panel.html` `#page-mydrive`: CSS·HTML·`renderMyDrive` 교체. 속도계는 SVG(-128°~128°, 최대 160 또는 기준×1.4, 10 km/h 눈금, 스포츠 구간 옅은 주황, 기준은 흰 눈금 + **눈금 바깥 숫자**(안쪽이면 120 등에서 큰 숫자와 겹침)). 속도계 아래 '스포츠까지 N km/h' / '스포츠 기준 넘음'. 횡G는 **모듈 값이 방향 없는 크기**(`AccelLateral.lateralMilliG` unsigned)라 시안의 좌우 막대 대신 0부터 막대 + 최고값 노란 삼각형. 항목 칸 아래 글자: 저장 대기(청록)·자동 멈춤(주황)·코너 중(주황)·자동 켬/꺼짐.
+  - 색 덮어쓰기 주의: `#page-mydrive .md-s`(ID 선택자)가 강조색을 이기므로 강조는 `body #page-mydrive .md-bt.warn` 식으로.
+- 터치 칸(`res/layout/k8_split_mydrive.xml`): 자동 전환 495,22,256,92 · 버튼 36/279/522,500,225,182 (783×765). HTML 위치와 같음(PC 측정).
+- 시험 도구: `private/widget-test/v41/shot.cjs`(PC 7상태 + 터치 칸 비교), `thr.cjs`(기준 60·100·120·150), `tap.cjs`(에뮬레이터 누르기). `tools/widget_test/check.py --mydrive --day` 추가(주간으로 띄움).
+- 확인: PC Edge 7상태 JS 오류 0·터치 칸 = 그림. 에뮬레이터(Chrome 30) 주간·야간 표시, 누르기: 엔진 → `saved engOn=0 -> ok`, 핸들 → `steerOn=1 suspOn=0`, 자동 전환 끔/켬 → `enabled=0/1`, 엔진 되돌림 → `engOn=1`.
+- 빌드: `build.py`(1.0.41/269) + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 화면 일치, sha256 `07404d15…4817e3`) + `k8_split/build.py`·`pack.py`(PACK_VERSION 1.0.41) → `private/k8-1.0.41-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. (도중에 `pack.py --help`가 옵션 없이 1.0.40 묶음을 다시 만들었으나 홈 sha256 `c275e21b…` 그대로 = 내용 같음.)
+- 차 확인 항목은 `docs/CAR_VISIT_1.0.40.md` 6절(1.0.41로 갱신).
+
 ## 1.0.40 · 분할 날씨 '3시간 후 · 6시간 후' (2026-12-15, PC 미리보기 확인, 빌드·차 설치 대기)
 
 - 사용자 요청: 순정 5W 분할 날씨처럼 몇 시간 뒤 강수도 보이게. (같은 1.0.40에 다른 세션의 마이드라이브 분할 위젯이 함께 들어감 — 버전·빌드는 그쪽이 한 번에.)

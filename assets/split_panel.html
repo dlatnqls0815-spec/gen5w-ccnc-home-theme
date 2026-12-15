@@ -484,67 +484,107 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
 .widget .lbar { bottom: 82px; }
 .widget .ltimes { bottom: 34px; font-size: 26px; height: 34px; line-height: 34px; }
 .widget .lyr-track.anim { -webkit-transition: none; transition: none; }
-/* 1.0.40: K8 마이 드라이브 자동(MyDriveWidget, HMG 분할 위젯 전용). 위젯 작업 영역 783×765 기준 좌표.
-   .md-master · .md-tile 자리는 res/layout/k8_split_mydrive.xml 의 터치 칸과 같아야 한다(둘을 같이 고칠 것). */
-#page-mydrive { top: 300%; }
-.md-cap { position: absolute; left: 36px; top: 32px; font-size: 27px; line-height: 36px; color: #d6d4d0; white-space: nowrap; }
-.md-line { position: absolute; left: 36px; right: 290px; top: 76px; height: 40px; white-space: nowrap; overflow: hidden; }
-.md-mode { display: inline-block; vertical-align: middle; height: 38px; line-height: 34px; padding: 0 16px;
-  border: 2px solid #d6d4d0; border-radius: 19px; font-size: 23px; color: #d6d4d0; }
-.md-mode.my { border-color: #8cc8ff; color: #8cc8ff; }
-.md-mode.eco { border-color: #8fd19e; color: #8fd19e; }
-.md-mode.sport { border-color: #ff9a70; color: #ff9a70; }
-.md-master { position: absolute; right: 36px; top: 26px; width: 230px; height: 64px; }
-.md-master span { position: absolute; left: 0; right: 96px; top: 0; line-height: 64px; font-size: 27px; color: #fff;
-  text-align: right; white-space: nowrap; }
-.md-sw { position: absolute; right: 0; top: 10px; width: 80px; height: 44px; border-radius: 22px; background: rgba(255,255,255,.28); }
-.md-sw i { position: absolute; left: 4px; top: 4px; width: 36px; height: 36px; border-radius: 50%; background: #fff; }
+/* 1.0.41: K8 마이 드라이브 자동(MyDriveWidget, HMG 분할 위젯 전용) — 클로드 A 디자인(큰 원형 속도계 + 횡G·엑셀 카드 + 항목 버튼 3개).
+   위젯 작업 영역 783×765 기준 좌표. #md-hit-enabled · .md-tile 자리는 res/layout/k8_split_mydrive.xml 의 터치 칸과 같아야 한다(둘을 같이 고칠 것). */
+#page-mydrive { top: 300%; color: #fff; }
+#page-mydrive .md-a { position: absolute; }
+#page-mydrive .md-s { color: #f4f2ef; }
+body.is-night #page-mydrive .md-s { color: #a9a7a4; }
+.md-cap { left: 36px; top: 26px; font-size: 26px; line-height: 34px; letter-spacing: 1px; color: #fff; white-space: nowrap; }
+body.is-night .md-cap { color: #bdbab6; }
+.md-chip { left: 36px; top: 68px; height: 40px; line-height: 36px; padding: 0 16px; border-radius: 20px; border: 2px solid #e3e1dc;
+  color: #e3e1dc; background: rgba(0,0,0,.24); font-size: 22px; white-space: nowrap; }
+body.is-night .md-chip { background: none; }
+.md-chip.my { border-color: #8cc8ff; color: #8cc8ff; }
+.md-chip.eco { border-color: #8fd19e; color: #8fd19e; }
+.md-chip.sport { border-color: #ff9a70; color: #ff9a70; }
+#md-hit-enabled { left: 495px; top: 22px; width: 256px; height: 92px; border-radius: 46px; background: rgba(0,0,0,.26);
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.12); }
+body.is-night #md-hit-enabled { background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 2px rgba(255,255,255,.08); }
+body #md-hit-enabled.on { box-shadow: inset 0 0 0 2px rgba(47,174,156,.75); }
+body #md-hit-enabled.pend { box-shadow: inset 0 0 0 3px #7fe0cf, 0 0 0 4px rgba(127,224,207,.3); }
+#md-hit-enabled .md-t { position: absolute; left: 30px; top: 0; line-height: 92px; font-size: 26px; font-weight: 700; white-space: nowrap; }
+.md-sw { position: absolute; width: 84px; height: 46px; border-radius: 23px; background: rgba(0,0,0,.38); }
+.md-sw i { position: absolute; left: 5px; top: 5px; width: 36px; height: 36px; border-radius: 50%; background: #fff;
+  box-shadow: 0 2px 4px rgba(0,0,0,.35); }
 .md-sw.on { background: #2fae9c; }
-.md-sw.on i { left: 40px; }
-.md-sw.pend { box-shadow: 0 0 0 3px rgba(255,255,255,.8); }
+.md-sw.on i { left: 43px; }
 .md-sw.na { opacity: .35; }
-.md-g { position: absolute; left: 36px; right: 36px; height: 100px; }
-.md-g1 { top: 136px; } .md-g2 { top: 248px; } .md-g3 { top: 360px; }
-.md-gl { position: absolute; left: 0; top: 4px; font-size: 27px; line-height: 40px; color: #fff; white-space: nowrap; }
-.md-gl small { font-size: 22px; color: #d6d4d0; margin-left: 14px; }
-.md-gl em { font-style: normal; color: #f2c14e; }
-.md-gv { position: absolute; right: 0; top: -6px; line-height: 52px; white-space: nowrap; text-align: right; }
-.md-gv b { font-size: 46px; font-weight: 700; color: #fff; }
-.md-gv span { font-size: 24px; color: #d6d4d0; margin-left: 6px; }
-.md-bar { position: absolute; left: 0; right: 0; top: 60px; height: 18px; border-radius: 9px; background: rgba(255,255,255,.22); }
-.md-bar .f { position: absolute; left: 0; top: 0; height: 18px; width: 0; border-radius: 9px; background: #2fae9c; }
-.md-bar .f.hot { background: #ff8a5c; }
-.md-bar .t, .md-bar .p { position: absolute; top: -7px; width: 4px; height: 32px; margin-left: -2px; border-radius: 2px; display: none; }
-.md-bar .t { background: #fff; }
-.md-bar .p { background: #f2c14e; }
-.md-tile { position: absolute; top: 500px; width: 225px; height: 188px; border-radius: 16px; background: rgba(0,0,0,.16); }
-.md-t1 { left: 36px; } .md-t2 { left: 279px; } .md-t3 { left: 522px; }
-.md-tile.pend { box-shadow: inset 0 0 0 3px #2fae9c; }
-.md-tn { position: absolute; left: 20px; top: 20px; font-size: 24px; line-height: 32px; color: #d6d4d0; white-space: nowrap; }
-.md-tile .md-sw { right: 16px; top: 16px; width: 72px; height: 40px; border-radius: 20px; }
-.md-tile .md-sw i { width: 32px; height: 32px; }
-.md-tile .md-sw.on i { left: 36px; }
-.md-ts { position: absolute; left: 20px; right: 16px; top: 82px; font-size: 40px; line-height: 50px; font-weight: 700; color: #fff;
-  white-space: nowrap; overflow: hidden; }
-.md-ts.hot { color: #ff8a5c; }
-.md-tile.off .md-ts { color: #b5b2ad; }
-.md-tb { position: absolute; left: 20px; right: 16px; top: 138px; font-size: 21px; line-height: 30px; color: #d6d4d0;
-  white-space: nowrap; overflow: hidden; }
-.md-tb.warn { color: #f0a35e; }
-#page-mydrive.md-dim .md-g, #page-mydrive.md-dim .md-tile { opacity: .55; }
-.md-foot { position: absolute; left: 36px; right: 36px; top: 706px; height: 40px; line-height: 40px; font-size: 24px; color: #d6d4d0;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.is-night .md-cap, body.is-night .md-gl small, body.is-night .md-gv span, body.is-night .md-tn,
-body.is-night .md-tb, body.is-night .md-foot { color: #a9a7a4; }
-body.is-night .md-bar { background: #3a3938; }
-body.is-night .md-tile { background: rgba(255,255,255,.06); }
-body.is-night .md-tile.off .md-ts { color: #8f8b86; }
 body.is-night .md-sw { background: #4a4948; }
 body.is-night .md-sw.on { background: #2fae9c; }
-body .md-tb.warn, body .md-foot.warn { color: #f0a35e; }
-body .md-foot.ok { color: #8fd19e; }
-body .md-foot.bad { color: #ff8a5c; }
-body .md-foot.busy { color: #7fe0cf; }
+#md-hit-enabled .md-sw { right: 22px; top: 23px; }
+/* 자동 전환 꺼짐: 계기(실시간 값)는 그대로 또렷하게, 항목 버튼만 살짝 낮춘다. */
+#md-body.md-dim .md-tile { opacity: .7; }
+/* 속도계: 그림(SVG)은 renderMyDrive 가 그린다. 색은 클래스로(야간 전환 때 다시 그리지 않아도 되게). */
+.md-spd { left: 20px; top: 126px; width: 380px; height: 360px; }
+.md-arc-track { stroke: rgba(0,0,0,.3); }
+.md-tk { stroke: rgba(255,255,255,.6); }
+.md-tk.big { stroke: #fff; }
+.md-arc-zone { stroke-opacity: .42; }
+body.is-night .md-arc-zone { stroke-opacity: .3; }
+body.is-night .md-arc-track { stroke: #363536; }
+body.is-night .md-tk { stroke: #555351; }
+body.is-night .md-tk.big { stroke: #8d8a86; }
+.md-num { left: 40px; top: 250px; width: 320px; text-align: center; font-size: 104px; line-height: 110px; font-weight: 700;
+  letter-spacing: -2px; white-space: nowrap; }
+.md-num.hot { color: #ff8a5c; }
+.md-unit { left: 40px; top: 360px; width: 320px; text-align: center; font-size: 26px; line-height: 32px; white-space: nowrap; }
+.md-hint { left: 40px; top: 436px; width: 320px; text-align: center; font-size: 22px; line-height: 30px; white-space: nowrap; }
+.md-hint b { color: #fff; font-weight: 700; }
+.md-hint b.hot { color: #ff8a5c; }
+/* 오른쪽 계기 카드(횡G · 엑셀) */
+.md-card { left: 404px; width: 347px; height: 160px; border-radius: 18px; background: rgba(0,0,0,.26); }
+body.is-night .md-card { background: rgba(255,255,255,.05); }
+.md-cg { top: 136px; } .md-cp { top: 314px; }
+.md-lb { position: absolute; left: 22px; top: 16px; font-size: 25px; line-height: 34px; font-weight: 700; white-space: nowrap; }
+.md-pk { position: absolute; left: 84px; top: 19px; font-size: 22px; line-height: 30px; white-space: nowrap; color: #f2c14e; }
+.md-val { position: absolute; right: 22px; top: 6px; white-space: nowrap; text-align: right; }
+.md-val b { font-size: 54px; line-height: 60px; font-weight: 700; letter-spacing: -1px; }
+.md-val span { font-size: 24px; margin-left: 4px; }
+.md-val.hot b { color: #ff8a5c; }
+.md-track { position: absolute; left: 22px; right: 22px; top: 88px; height: 18px; border-radius: 9px; background: rgba(0,0,0,.38); }
+body.is-night .md-track { background: #363536; }
+.md-track .z { position: absolute; top: 0; right: 0; height: 18px; border-radius: 0 9px 9px 0; background: rgba(255,138,92,.34); display: none; }
+body.is-night .md-track .z { background: rgba(255,138,92,.22); }
+.md-track .f { position: absolute; left: 0; top: 0; height: 18px; width: 0; border-radius: 9px; background: #2fae9c; }
+.md-track .f.hot { background: #ff8a5c; box-shadow: 0 0 10px rgba(255,138,92,.7); }
+.md-track .t { position: absolute; top: -8px; width: 4px; height: 34px; margin-left: -2px; border-radius: 2px; background: #fff; display: none; }
+.md-track .p { position: absolute; top: -20px; width: 0; height: 0; margin-left: -8px; display: none;
+  border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 12px solid #f2c14e; }
+.md-ends { position: absolute; left: 22px; right: 22px; top: 118px; font-size: 21px; line-height: 28px; white-space: nowrap; }
+/* 항목 버튼(서스펜션 · 핸들 · 엔진) */
+.md-tile { position: absolute; top: 500px; width: 225px; height: 182px; border-radius: 18px; background: rgba(0,0,0,.26);
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.1); overflow: hidden; }
+body.is-night .md-tile { background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 2px rgba(255,255,255,.05); }
+.md-t1 { left: 36px; } .md-t2 { left: 279px; } .md-t3 { left: 522px; }
+.md-glow { position: absolute; left: 0; right: 0; top: 0; height: 182px; display: none;
+  background: -webkit-linear-gradient(top, rgba(255,138,92,.34), rgba(255,138,92,0) 70%);
+  background: linear-gradient(to bottom, rgba(255,138,92,.34), rgba(255,138,92,0) 70%); }
+body .md-tile.sport { box-shadow: inset 0 0 0 3px #ff8a5c; }
+.md-tile.sport .md-glow { display: block; }
+body .md-tile.pend { box-shadow: inset 0 0 0 3px #7fe0cf, 0 0 0 4px rgba(127,224,207,.3); }
+.md-ic { position: absolute; left: 18px; top: 18px; width: 44px; height: 44px; }
+.md-tile.off .md-ic { opacity: .5; }
+.md-nm { position: absolute; left: 70px; top: 22px; font-size: 23px; line-height: 36px; white-space: nowrap; }
+.md-tile .md-sw { right: 16px; top: 128px; width: 72px; height: 40px; border-radius: 20px; }
+.md-tile .md-sw i { width: 30px; height: 30px; }
+.md-tile .md-sw.on i { left: 37px; }
+.md-st { position: absolute; left: 20px; right: 16px; top: 70px; font-size: 46px; line-height: 54px; font-weight: 700; white-space: nowrap; }
+.md-tile.sport .md-st { color: #ff8a5c; }
+.md-tile.off .md-st { color: #dcdad6; }
+body.is-night .md-tile.off .md-st { color: #77746f; }
+.md-bt { position: absolute; left: 20px; right: 96px; top: 133px; font-size: 21px; line-height: 30px; white-space: nowrap; overflow: hidden; }
+/* .md-s(#page-mydrive) 보다 앞서야 하므로 body #page-mydrive 로 시작한다. */
+body #page-mydrive .md-bt.pend { color: #7fe0cf; }
+body #page-mydrive .md-bt.warn { color: #ffb07a; }
+body #page-mydrive .md-bt.hot { color: #ff8a5c; font-weight: 700; }
+/* 아래 한 줄 안내 */
+.md-foot { left: 36px; right: 36px; top: 704px; height: 40px; line-height: 40px; font-size: 23px; white-space: nowrap; overflow: hidden; }
+.md-foot i { display: inline-block; width: 10px; height: 10px; border-radius: 5px; background: #2fae9c; margin-right: 12px;
+  vertical-align: middle; position: relative; top: -2px; }
+body #page-mydrive .md-foot.busy { color: #7fe0cf; } body #page-mydrive .md-foot.ok { color: #8fd19e; }
+body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot.bad { color: #ff8a5c; }
+.md-foot.warn i, .md-foot.bad i { background: #ff8a5c; } .md-foot.busy i { background: #7fe0cf; }
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
@@ -619,25 +659,30 @@ body .md-foot.busy { color: #7fe0cf; }
         <div id="wx-in"></div>
       </section>
       <section class="page" id="page-mydrive" aria-label="마이 드라이브" hidden>
-        <div class="md-cap">K8 마이 드라이브</div>
-        <div class="md-line"><span class="md-mode" id="md-mode">연결 중</span></div>
-        <div class="md-master"><span>자동 전환</span><div class="md-sw na" id="md-sw-enabled"><i></i></div></div>
-        <div class="md-g md-g1"><div class="md-gl">속도<small id="md-s-speed"></small></div>
-          <div class="md-gv"><b id="md-v-speed">–</b><span>km/h</span></div>
-          <div class="md-bar" id="md-b-speed"><div class="f"></div><div class="t"></div><div class="p"></div></div></div>
-        <div class="md-g md-g2"><div class="md-gl">횡G<small id="md-s-lat"></small></div>
-          <div class="md-gv"><b id="md-v-lat">–</b><span>g</span></div>
-          <div class="md-bar" id="md-b-lat"><div class="f"></div><div class="t"></div><div class="p"></div></div></div>
-        <div class="md-g md-g3"><div class="md-gl">엑셀<small id="md-s-pedal"></small></div>
-          <div class="md-gv"><b id="md-v-pedal">–</b><span>%</span></div>
-          <div class="md-bar" id="md-b-pedal"><div class="f"></div><div class="t"></div><div class="p"></div></div></div>
-        <div class="md-tile md-t1" id="md-t1"><div class="md-tn">서스펜션</div><div class="md-sw na" id="md-sw-suspOn"><i></i></div>
-          <div class="md-ts">–</div><div class="md-tb"></div></div>
-        <div class="md-tile md-t2" id="md-t2"><div class="md-tn">핸들</div><div class="md-sw na" id="md-sw-steerOn"><i></i></div>
-          <div class="md-ts">–</div><div class="md-tb"></div></div>
-        <div class="md-tile md-t3" id="md-t3"><div class="md-tn">엔진</div><div class="md-sw na" id="md-sw-engOn"><i></i></div>
-          <div class="md-ts">–</div><div class="md-tb"></div></div>
-        <div class="md-foot" id="md-foot"></div>
+        <div class="md-a md-cap">K8 마이 드라이브</div>
+        <div class="md-a md-chip" id="md-mode">연결 중</div>
+        <div class="md-a" id="md-hit-enabled"><span class="md-t">자동 전환</span><div class="md-sw na" id="md-sw-enabled"><i></i></div></div>
+        <div id="md-body">
+          <div class="md-a md-spd" id="md-spd"></div>
+          <div class="md-a md-num" id="md-v-speed">–</div>
+          <div class="md-a md-unit md-s">km/h</div>
+          <div class="md-a md-hint md-s" id="md-hint"></div>
+          <div class="md-a md-card md-cg"><div class="md-lb">횡G</div><div class="md-pk" id="md-peak"></div>
+            <div class="md-val" id="md-g-lat"><b id="md-v-lat">–</b><span class="md-s">g</span></div>
+            <div class="md-track" id="md-b-lat"><div class="z"></div><div class="f"></div><div class="t"></div><div class="p"></div></div>
+            <div class="md-ends md-s" id="md-s-lat"></div></div>
+          <div class="md-a md-card md-cp"><div class="md-lb">엑셀</div>
+            <div class="md-val" id="md-g-pedal"><b id="md-v-pedal">–</b><span class="md-s">%</span></div>
+            <div class="md-track" id="md-b-pedal"><div class="z"></div><div class="f"></div><div class="t"></div><div class="p"></div></div>
+            <div class="md-ends md-s" id="md-s-pedal"></div></div>
+          <div class="md-tile md-t1" id="md-t1"><div class="md-glow"></div><div class="md-ic"><svg width="44" height="44" viewBox="0 0 44 44"><path d="M22 4v6M22 34v6M10 10h24M10 34h24M12 14l20 4-20 4 20 4-20 4" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <div class="md-nm">서스펜션</div><div class="md-st">–</div><div class="md-bt md-s"></div><div class="md-sw na" id="md-sw-suspOn"><i></i></div></div>
+          <div class="md-tile md-t2" id="md-t2"><div class="md-glow"></div><div class="md-ic"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="17" fill="none" stroke="#fff" stroke-width="3.5"/><circle cx="22" cy="24" r="5" fill="#fff"/><path d="M5 20h12M27 20h12M22 29v10" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg></div>
+            <div class="md-nm">핸들</div><div class="md-st">–</div><div class="md-bt md-s"></div><div class="md-sw na" id="md-sw-steerOn"><i></i></div></div>
+          <div class="md-tile md-t3" id="md-t3"><div class="md-glow"></div><div class="md-ic"><svg width="44" height="44" viewBox="0 0 44 44"><path d="M8 14h6v-4h12v4h6l4 5h4v12h-4l-4 5H14l-6-6z" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M24 17l-5 8h6l-4 7" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <div class="md-nm">엔진</div><div class="md-st">–</div><div class="md-bt md-s"></div><div class="md-sw na" id="md-sw-engOn"><i></i></div></div>
+        </div>
+        <div class="md-a md-foot md-s" id="md-foot"></div>
       </section>
     </div>
 
@@ -1233,18 +1278,60 @@ body .md-foot.busy { color: #7fe0cf; }
   var MD_MODES = { '2': ['에코', ' eco'], '3': ['스포츠', ' sport'] };
   function mdEl(id) { return document.getElementById(id); }
   function mdG(milli) { return ((+milli || 0) / 1000).toFixed(2); }
-  function mdBar(id, now, max, thr, peak) {
-    var bar = mdEl(id), f = bar.children[0], t = bar.children[1], p = bar.children[2];
-    var pct = function (v) { return (Math.max(0, Math.min(1, v / max)) * 100).toFixed(1) + '%'; };
-    f.style.width = now > 0 ? pct(now) : '0';
-    f.className = 'f' + (thr > 0 && now >= thr ? ' hot' : '');
-    t.style.display = thr > 0 ? 'block' : 'none';
-    if (thr > 0) t.style.left = pct(thr);
-    p.style.display = peak > 0 ? 'block' : 'none';
-    if (peak > 0) p.style.left = pct(peak);
+  // 1.0.41: 클로드 A 디자인. 막대 = 0 부터(모듈의 횡G 는 방향 없는 크기라 좌우 막대는 쓰지 않는다).
+  function mdPct(v, max) { var r = v / max; if (r < 0) r = 0; if (r > 1) r = 1; return (r * 100).toFixed(1) + '%'; }
+  function mdBar(id, now, max, thr, peak, conn) {
+    var bar = mdEl(id), z = bar.children[0], f = bar.children[1], t = bar.children[2], p = bar.children[3];
+    var hot = conn && thr > 0 && now >= thr;
+    z.style.display = conn && thr > 0 ? 'block' : 'none';
+    if (conn && thr > 0) z.style.left = mdPct(thr, max);
+    f.style.width = conn && now > 0 ? mdPct(now, max) : '0';
+    f.className = 'f' + (hot ? ' hot' : '');
+    t.style.display = conn && thr > 0 ? 'block' : 'none';
+    if (conn && thr > 0) t.style.left = mdPct(thr, max);
+    p.style.display = conn && peak > 0 ? 'block' : 'none';
+    if (conn && peak > 0) p.style.left = mdPct(peak, max);
+    return hot;
   }
   function mdSw(id, on, pend, loaded) {
     mdEl(id).className = 'md-sw' + (on ? ' on' : '') + (pend ? ' pend' : '') + (loaded ? '' : ' na');
+  }
+  // 속도계 호: 0° = 위, 시계 방향. -128° ~ +128°.
+  var MD_CX = 180, MD_CY = 196, MD_R = 132, MD_A0 = -128, MD_A1 = 128;
+  function mdPt(r, a) { var t = (a - 90) * Math.PI / 180; return [MD_CX + r * Math.cos(t), MD_CY + r * Math.sin(t)]; }
+  function mdF(v) { return v.toFixed(1); }
+  function mdArc(r, a0, a1) {
+    var p0 = mdPt(r, a0), p1 = mdPt(r, a1);
+    return 'M' + mdF(p0[0]) + ' ' + mdF(p0[1]) + ' A' + r + ' ' + r + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + mdF(p1[0]) + ' ' + mdF(p1[1]);
+  }
+  function mdSpeedo(kmh, thr, conn) {
+    var max = 160, s, v;
+    if (thr * 1.4 > max) max = Math.round(thr * 1.4 / 20) * 20;
+    function ang(x) { var r = x / max; if (r < 0) r = 0; if (r > 1) r = 1; return MD_A0 + (MD_A1 - MD_A0) * r; }
+    s = '<svg width="380" height="360" viewBox="0 0 380 360">';
+    s += '<path class="md-arc-track" d="' + mdArc(MD_R, MD_A0, MD_A1) + '" fill="none" stroke-width="22" stroke-linecap="round"/>';
+    if (conn && thr > 0) s += '<path class="md-arc-zone" d="' + mdArc(MD_R, ang(thr), MD_A1) + '" fill="none" stroke="#ff8a5c" stroke-width="22"/>';
+    for (v = 0; v <= max; v += 10) {
+      var big = v % 40 === 0, a = ang(v), o = mdPt(MD_R + 22, a), e = mdPt(MD_R + (big ? 34 : 29), a);
+      s += '<line class="md-tk' + (big ? ' big' : '') + '" x1="' + mdF(o[0]) + '" y1="' + mdF(o[1]) + '" x2="' + mdF(e[0]) + '" y2="' + mdF(e[1]) +
+        '" stroke-width="' + (big ? 3 : 2) + '"/>';
+    }
+    var hot = conn && thr > 0 && kmh >= thr;
+    if (conn && kmh > 0) {
+      var col = hot ? '#ff8a5c' : '#2fae9c', d = mdArc(MD_R, MD_A0, ang(kmh)), end = mdPt(MD_R, ang(kmh));
+      s += '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-opacity=".28" stroke-width="36" stroke-linecap="round"/>';
+      s += '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="22" stroke-linecap="round"/>';
+      s += '<circle cx="' + mdF(end[0]) + '" cy="' + mdF(end[1]) + '" r="8" fill="#fff"/>';
+    }
+    if (conn && thr > 0) {
+      // 기준 숫자는 눈금 바깥(큰 속도 숫자와 겹치지 않게). 오른쪽은 왼쪽 맞춤, 왼쪽은 오른쪽 맞춤.
+      var ta = ang(thr), t0 = mdPt(MD_R - 20, ta), t1 = mdPt(MD_R + 20, ta), tl = mdPt(MD_R + 44, ta);
+      var anchor = ta > 20 ? 'start' : ta < -20 ? 'end' : 'middle';
+      s += '<line x1="' + mdF(t0[0]) + '" y1="' + mdF(t0[1]) + '" x2="' + mdF(t1[0]) + '" y2="' + mdF(t1[1]) + '" stroke="#fff" stroke-width="5" stroke-linecap="round"/>';
+      s += '<text x="' + mdF(tl[0]) + '" y="' + mdF(tl[1] + 8) + '" text-anchor="' + anchor + '" font-size="22" font-weight="700" fill="#fff">' + thr + '</text>';
+    }
+    mdEl('md-spd').innerHTML = s + '</svg>';
+    return hot;
   }
   function renderMyDrive(d) {
     var sig = JSON.stringify(d);
@@ -1261,23 +1348,32 @@ body .md-foot.busy { color: #7fe0cf; }
     }
     var chip = mdEl('md-mode');
     chip.textContent = name;
-    chip.className = 'md-mode' + cls;
-    mdSw('md-sw-enabled', on.enabled === true, pend.enabled === true, loaded);
-    if (loaded && on.enabled !== true) mdPage.classList.add('md-dim');
-    else mdPage.classList.remove('md-dim');
+    chip.className = 'md-a md-chip' + cls;
+    mdSw('md-sw-enabled', on.enabled === true, false, loaded);
+    mdEl('md-hit-enabled').className = 'md-a' + (pend.enabled ? ' pend' : loaded && on.enabled === true ? ' on' : '');
+    mdEl('md-body').className = loaded && on.enabled !== true ? 'md-dim' : '';
 
     var sp = +thr.speed || 0, la = +thr.lat || 0, pe = +thr.pedal || 0;
     var kmh = conn && d.kmh >= 0 ? +d.kmh : -1, lat = conn ? Math.abs(+d.lat || 0) : 0, peak = conn ? Math.abs(+d.peak || 0) : 0;
     var pedal = conn && d.pedal >= 0 ? +d.pedal : -1;
+    // 속도
+    var sHot = mdSpeedo(kmh, sp, conn && kmh >= 0);
     mdEl('md-v-speed').textContent = kmh >= 0 ? String(kmh) : '–';
-    mdEl('md-s-speed').textContent = sp > 0 ? '스포츠 ' + sp + ' km/h' : '기준 없음';
-    mdBar('md-b-speed', kmh, Math.max(160, sp * 7 / 5), sp, 0);
+    mdEl('md-v-speed').className = 'md-a md-num' + (sHot ? ' hot' : '');
+    mdEl('md-hint').innerHTML = !conn ? '' : !(sp > 0) ? '기준 없음' : kmh < 0 ? '스포츠 ' + sp + ' km/h' :
+      sHot ? '<b class="hot">스포츠 기준 넘음</b>' : '스포츠까지 <b>' + (sp - kmh) + '</b> km/h';
+    // 횡G (밀리 g)
+    var gMax = la * 8 / 5 > 600 ? la * 8 / 5 : 600;
+    var gHot = mdBar('md-b-lat', lat, gMax, la, peak, conn);
     mdEl('md-v-lat').textContent = conn ? mdG(lat) : '–';
-    mdEl('md-s-lat').innerHTML = (la > 0 ? '스포츠 ' + mdG(la) + 'g' : '기준 없음') + (conn ? ' · <em>최고 ' + mdG(peak) + 'g</em>' : '');
-    mdBar('md-b-lat', lat, Math.max(600, la * 8 / 5), la, peak);
+    mdEl('md-g-lat').className = 'md-val' + (gHot ? ' hot' : '');
+    mdEl('md-peak').textContent = conn ? '최고 ' + mdG(peak) : '';
+    mdEl('md-s-lat').textContent = !conn ? '' : la > 0 ? '스포츠 ' + mdG(la) + 'g 이상' : '기준 없음';
+    // 엑셀
+    var pHot = mdBar('md-b-pedal', pedal, 100, pe, 0, conn && pedal >= 0);
     mdEl('md-v-pedal').textContent = pedal >= 0 ? String(pedal) : '–';
-    mdEl('md-s-pedal').textContent = pe > 0 ? '스포츠 ' + pe + '%' : '기준 없음';
-    mdBar('md-b-pedal', pedal, 100, pe, 0);
+    mdEl('md-g-pedal').className = 'md-val' + (pHot ? ' hot' : '');
+    mdEl('md-s-pedal').textContent = !conn ? '' : pe > 0 ? '스포츠 ' + pe + '% 이상' : '기준 없음';
 
     var tiles = [
       ['suspOn', d.step === 'firm' ? '스포츠' : d.step === 'soft' ? '노멀' : '–', d.step === 'firm', d.corner ? '코너' : '', 'S'],
@@ -1286,13 +1382,13 @@ body .md-foot.busy { color: #7fe0cf; }
     ];
     for (var i = 0; i < tiles.length; i++) {
       var k = tiles[i][0], isOn = on[k] === true, tile = mdEl('md-t' + (i + 1)), stop = halted.indexOf(tiles[i][4]) >= 0;
-      mdSw('md-sw-' + k, isOn, pend[k] === true, loaded);
-      tile.className = 'md-tile md-t' + (i + 1) + (pend[k] ? ' pend' : '') + (loaded && !isOn ? ' off' : '');
-      var ts = tile.querySelector('.md-ts'), tb = tile.querySelector('.md-tb');
+      var sport = conn && tiles[i][2], isPend = pend[k] === true, corner = conn && tiles[i][3] && !isPend && !stop;
+      mdSw('md-sw-' + k, isOn, false, loaded);
+      tile.className = 'md-tile md-t' + (i + 1) + (sport ? ' sport' : '') + (isPend ? ' pend' : '') + (loaded && !isOn ? ' off' : '');
+      var ts = tile.querySelector('.md-st'), tb = tile.querySelector('.md-bt');
       ts.textContent = conn ? tiles[i][1] : '–';
-      ts.className = 'md-ts' + (conn && tiles[i][2] ? ' hot' : '');
-      tb.textContent = !loaded ? '' : stop ? '자동 전환 멈춤' : (isOn ? '자동 켬' : '자동 꺼짐') + (tiles[i][3] ? ' · ' + tiles[i][3] : '');
-      tb.className = 'md-tb' + (stop ? ' warn' : '');
+      tb.textContent = !loaded ? '' : isPend ? '저장 대기' : stop ? '자동 멈춤' : corner ? tiles[i][3] + ' 중' : isOn ? '자동 켬' : '자동 꺼짐';
+      tb.className = 'md-bt md-s' + (isPend ? ' pend' : stop ? ' warn' : corner ? ' hot' : '');
     }
 
     var msg, kind = '';
@@ -1306,8 +1402,9 @@ body .md-foot.busy { color: #7fe0cf; }
     else if (!(mode === '6' && d.custom)) msg = '드라이브 모드가 마이 드라이브일 때만 자동 전환합니다';
     else msg = '켜고 끄면 1초 뒤 자동 저장';
     var foot = mdEl('md-foot');
-    foot.textContent = msg;
-    foot.className = 'md-foot' + (kind ? ' ' + kind : '');
+    foot.innerHTML = '<i></i>';
+    foot.appendChild(document.createTextNode(msg));
+    foot.className = 'md-a md-foot md-s' + (kind ? ' ' + kind : '');
   }
   function pageEl(name) { return document.getElementById('page-' + name); }
   function syncPageLayout() {

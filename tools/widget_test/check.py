@@ -55,7 +55,9 @@ with tempfile.TemporaryDirectory() as tmp:
         'import android.graphics.*;\nimport android.view.View;\n'+body,encoding='utf8')
     session=(addon/'AddonSession.java').read_text(encoding='utf8')
     assert 'msg.setData(data);' in session
-    (t/'AddonSession.java').write_text(session.replace('msg.setData(data);','data.putBoolean("k8_demo",true);msg.setData(data);') if '--live' not in sys.argv else session,encoding='utf8')
+    # 1.0.41: --day 면 주간(theme=light)으로 띄운다(데모일 때 위젯은 호스트가 준 테마를 따른다).
+    day='data.putString("theme","light");' if '--day' in sys.argv else ''
+    (t/'AddonSession.java').write_text(session.replace('msg.setData(data);','data.putBoolean("k8_demo",true);'+day+'msg.setData(data);') if '--live' not in sys.argv else session,encoding='utf8')
     run('javac','-encoding','UTF-8','-source','8','-target','8','-bootclasspath',jar,'-d',t,
         t/'AddonSession.java',addon/'AddonDiscovery.java',source/'sdk/src/kr/blackr/split/sdk/WidgetProtocol.java',
         *extra,cover(t),lease(t),Path(__file__).with_name('LeaseTest.java'),
@@ -68,7 +70,7 @@ with tempfile.TemporaryDirectory() as tmp:
             z.writestr('assets/bar.jar',mod.read('hooks.jar'))
     with zipfile.ZipFile(apk,'a') as z: z.write(t/'classes.dex','classes.dex')
     run('java','-jar',bt/'lib/apksigner.jar','sign','--ks',root/'.build/k8-home.p12','--ks-pass','pass:android',apk)
-    home=root/'build/k8home-1.0.40.apk'
+    home=root/'build/k8home-1.0.41.apk'
     installed=subprocess.check_output(adb+['shell','pm','path','io.github.k8home']).strip()
     skip_home=False
     if installed.startswith(b'package:/data/app/') and (preview or bench):
