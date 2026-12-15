@@ -45,6 +45,8 @@ public final class NavBarService extends Service {
     private static final String NAVI_SCREEN = "com.mnsoft.navi.NaviApp";
     private static final String SHEET_PAGE = "file:///android_asset/media_sheet.html";
     private static final boolean SPLIT_PANEL = true;
+    /** 1.0.35: 분할 위젯 확장(custom-split)이 켜져 있으면 순정 분할 칸과 손잡이(PanelEdgeHandle)를 그쪽이 전담한다. */
+    private static boolean ownSplitPanel() { return SPLIT_PANEL && !SplitExtension.hasPanel(); }
     private static final String SPLIT_PAGE = "file:///android_asset/split_panel.html";
     // 재생 상세 시트: 화면 위 62px(1920x720 기준)은 지도가 보이게 비운다(순정 ccNC 사진).
     private static final int SHEET_TOP = 62;
@@ -534,7 +536,10 @@ public final class NavBarService extends Service {
                     if (!splitSoon) prewarmSplitPanel();   // 분할 칸을 미리 불러 둔다(열 때 바로 보이게)
                 }
                 syncSkin(!searchSuspended && !onSubScreen, !splitSoon);   // 하위 화면에선 손잡이도 숨긴다(분할 중엔 남김)
-                if (!split && now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS) {
+                boolean callYield = ownSplitPanel() && PopupGuardService.isCallActive(NavBarService.this);
+                if (callYield) {
+                    if (splitPanel != null) closeSplitPanel("call active");
+                } else if (!split && now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS) {
                     // 우리 손잡이로 열기 요청 직후: 순정이 아직 켜졌다고 답하지 않았다. 먼저 붙인 우리 칸을 그대로 둔다.
                 } else if (splitClosePending) {
                     // 우리 손잡이로 닫기 요청 중: 순정 분할이 완전히 내려간 뒤(deferredSplitClose) 우리 칸을 떼어 순정 비침을 막는다.
@@ -542,7 +547,7 @@ public final class NavBarService extends Service {
                     closeSplitPanel("stock split closed");
                     splitPanelFailed = false;
                     if (splitParked == null && attached && pageReady) prewarmSplitPanel();
-                } else if (SPLIT_PANEL && attached && !onSubScreen && !searchSuspended
+                } else if (ownSplitPanel() && attached && !onSubScreen && !searchSuspended
                         && splitPanel == null && !splitPanelFailed && panel == null && sheet == null) {
                     openSplitPanel();
                 }
@@ -926,7 +931,7 @@ public final class NavBarService extends Service {
         pickUnsupported = false;
         showPick("");   // 붙어 있는 채 다시 시작돼도 남은 좌표 찍기 단추를 지운다(pickUntil·pickToken 도 정리)
         if (searching) detach();
-        else setStockHandleHidden(true);   // 내비 진입 첫 프레임부터 순정 오른쪽 분할 버튼(SS_Button_Window) 노출 차단
+        else if (ownSplitPanel()) setStockHandleHidden(true);   // 내비 진입 첫 프레임부터 순정 오른쪽 분할 버튼(SS_Button_Window) 노출 차단
         resumeAfter = 0;
         long nowStart = SystemClock.elapsedRealtime();
         entryDeadline = nowStart + ENTRY_TIMEOUT_MS;
@@ -1018,6 +1023,11 @@ public final class NavBarService extends Service {
      *  opens the stock split screen. */
     private void syncSkin(boolean want, boolean hideStock) {
         syncQcPull(want, !hideStock);
+        if (!ownSplitPanel()) {
+            // 1.0.35: 분할 위젯 확장의 PanelEdgeHandle 이 순정 손잡이(SS_Button_Window)를 숨기고 스와이프를 처리한다.
+            detachSplitHandleOnly();
+            return;
+        }
         if (want && skin == null) {
             skin = createWebView();
             skin.setBackgroundColor(0);
@@ -1046,7 +1056,7 @@ public final class NavBarService extends Service {
                             // 45ms 유예: 우리 불투명 분할 창(#0d0d0e) 첫 프레임이 SurfaceFlinger 에 올라간 뒤 순정 분할을 시작해 비침 차단
                             handler.postDelayed(new Runnable() {
                                 @Override public void run() {
-                                    if (!sessionEnded && splitPanel != null && !splitClosePending) changeSplitScreen(true);
+                                    if (!sessionEnded && (splitPanel != null || !ownSplitPanel()) && !splitClosePending) changeSplitScreen(true);
                                 }
                             }, 45);
                         } else {
@@ -1397,7 +1407,7 @@ public final class NavBarService extends Service {
                     svc.openOurSplitFirst();
                     svc.handler.postDelayed(new Runnable() {
                         @Override public void run() {
-                            if (!svc.sessionEnded && svc.splitPanel != null && !svc.splitClosePending) svc.changeSplitScreen(true);
+                            if (!svc.sessionEnded && (svc.splitPanel != null || !ownSplitPanel()) && !svc.splitClosePending) svc.changeSplitScreen(true);
                         }
                     }, 45);
                 } else {
@@ -1455,14 +1465,18 @@ public final class NavBarService extends Service {
         }
     }
 
-    private void detachSkin() {
-        removeQcPull();
+    private void detachSplitHandleOnly() {
         setStockHandleHidden(false);
         if (!skinAttached) return;
         skinAttached = false;
         try {
             windows.removeViewImmediate(skin);
         } catch (RuntimeException ignored) { }
+    }
+
+    private void detachSkin() {
+        removeQcPull();
+        detachSplitHandleOnly();
     }
 
     /** 순정 지도 화면이면 TRUE, 다른 화면이면 FALSE, 아직 모르면(연결 전) null. */
@@ -2107,7 +2121,7 @@ public final class NavBarService extends Service {
 
     private void prewarmSplitPanel() {
         // 폴링마다 불려도 예약은 하나만(다시 걸면 영영 안 돈다). 페이지 오류가 3번이면 이번 세션은 미리 불러 두지 않는다.
-        if (!SPLIT_PANEL || sessionEnded || prewarmPending || prewarmFails >= 3
+        if (!ownSplitPanel() || sessionEnded || prewarmPending || prewarmFails >= 3
                 || splitParked != null || splitPanel != null || splitPanelFailed) return;
         prewarmPending = true;
         handler.postDelayed(prewarmSplit, 500);   // 내비 진입 직후 분할을 열어도 즉시 예열된 창을 쓰도록 500ms로 단축
@@ -2116,7 +2130,7 @@ public final class NavBarService extends Service {
     private final Runnable prewarmSplit = new Runnable() {
         @Override public void run() {
             prewarmPending = false;
-            if (!SPLIT_PANEL || sessionEnded || splitParked != null || splitPanel != null || !attached) return;
+            if (!ownSplitPanel() || sessionEnded || splitParked != null || splitPanel != null || !attached) return;
             WebView view = newSplitView();
             splitParked = view;
             splitParkedReady = false;
@@ -2204,6 +2218,14 @@ public final class NavBarService extends Service {
     /** 우리 손잡이로 열 때: 순정 분할을 켜기 전에 우리 칸을 먼저 붙인다(순정 화면이 먼저 안 보이게, 하단바는 창 교체 없이 유지). */
     private void openOurSplitFirst() {
         if (!SPLIT_PANEL || !attached || splitPanel != null || panel != null || sheet != null || searchSuspended) return;
+        if (!ownSplitPanel()) {
+            // 분할 위젯 확장: 우리 칸 없이 순정 분할만 연다(확장이 덮음).
+            handler.removeCallbacks(deferredSplitClose);
+            splitClosePending = false;
+            splitCloseRequestedAt = 0;
+            splitOpenRequestedAt = SystemClock.elapsedRealtime();
+            return;
+        }
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
         splitCloseRequestedAt = 0;
@@ -2229,7 +2251,8 @@ public final class NavBarService extends Service {
                 cachedSplit = splitOn;
                 QuickSheetService.notifySplitChanged(splitOn);
                 Log.i(TAG, "stock split on=" + splitOn);
-                if (splitOn && attached && mapInFront() && !splitPickHidden) {
+                if (splitOn && attached && mapInFront() && !splitPickHidden && ownSplitPanel()
+                        && !PopupGuardService.isCallActive(NavBarService.this)) {
                     openOurSplitFirst();
                     // 순정 분할이 열리며 SS_Button_Window(▶) 를 다시 켤 수 있어 +80ms, +220ms 에 재차 억제
                     stockStateHandler.postDelayed(forceHideStockSplitButton, 80);
@@ -2953,7 +2976,7 @@ public final class NavBarService extends Service {
             attached = true;
             naviMenuOpenedAt = 0;   // 지도로 돌아와 하단바가 붙었으면 메뉴는 끝남
             UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
-            if (!cachedSplit) setStockHandleHidden(true);
+            if (!cachedSplit && ownSplitPanel()) setStockHandleHidden(true);
             showPick("");   // 떨어져 있던 동안 끝난 좌표 찍기 단추가 남지 않게
             triggerNaviStateCheck(80);   // 하위 화면(주변 검색 등) 복귀 시 순정 십자선이 살아 있으면 즉시 pick 버튼 복원
             lastRouteScript = "";

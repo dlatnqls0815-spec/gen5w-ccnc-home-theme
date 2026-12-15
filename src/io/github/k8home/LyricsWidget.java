@@ -1,0 +1,94 @@
+package io.github.k8home;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+
+public final class LyricsWidget extends SplitWidget {
+    private StockMedia media;
+    private StockLyrics lyrics;
+    private boolean listening, enabled;
+    private volatile String request;
+    private String raw;
+    private int offset;
+    private final BroadcastReceiver receiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!listening) return;
+            String action = intent.getAction();
+            if (PopupGuardService.BT_POSITION.equals(action)) {
+                Object p = intent.getExtras() == null ? null : intent.getExtras().get("POSITION");
+                if ("bt".equals(media.source) && p instanceof Number && ((Number)p).longValue() >= 0)
+                    js("position(" + ((Number)p).longValue() + ")");
+                return;
+            }
+            if (StockMedia.usbTuneCandidate(action, intent.getExtras(), media) != null) return;
+            StockMedia next = media.update(action, intent.getExtras());
+            if (next != media) {
+                media = next;
+                refresh();
+            }
+        }
+    };
+
+    @Override String page() { return "lyrics"; }
+    @Override void startData() {
+        media = HomeActivity.widgetMedia();
+        lyrics = new StockLyrics(this);
+        StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
+        IntentFilter filter = new IntentFilter(PopupGuardService.BT_POSITION);
+        StockMedia.addActions(filter);
+        registerReceiver(receiver, filter);
+        listening = true;
+        refresh();
+        sendBroadcast(new Intent(StockMedia.REQUEST));
+    }
+    @Override void stopData() {
+        request = null;
+        raw = null;
+        if (listening) unregisterReceiver(receiver);
+        listening = false;
+        media = null;
+        lyrics = null;
+    }
+    private String key() { return media.title + "\n" + media.artist; }
+    private void refresh() {
+        enabled = ThemePrefs.lyrics(this);
+        js("lyricsEnabled(" + enabled + ")");
+        js("media(" + quote(media.title) + "," + quote(media.artist) + "," + Boolean.TRUE.equals(media.playing)
+                + "," + media.position + "," + media.duration + "," + quote(media.source) + "," + quote(media.usbAlbum) + ")");
+        if (!enabled || media.placeholderTitle || media.title.isEmpty()
+                || !media.source.matches("bt|usb|melon|genie|aa|carplay")) {
+            request = raw = null;
+            return;
+        }
+        final String key = key();
+        final String track = media.source + "\n" + key;
+        if (track.equals(request)) return;
+        request = track;
+        raw = null;
+        // Identity also rejects a late callback after leaving and reopening the same song.
+        lyrics.request(key, media.title.trim(), media.artist.trim(), (int)(media.duration / 1000),
+                new StockLyrics.Visibility() {
+                    @Override public boolean active() { return request == track; }
+                }, new StockLyrics.Callback() {
+                    @Override public void done(final String done, final String json) {
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                if (request != track || !key.equals(done)) return;
+                                raw = json;
+                                publish();
+                            }
+                        });
+                    }
+                });
+    }
+    private void publish() {
+        offset = StockLyrics.offset(this, key());
+        js("lyrics(" + quote(key()) + "," + quote(StockLyrics.withOffset(this, key(), raw)) + ")");
+    }
+    @Override void beforeFrame() {
+        if (enabled != ThemePrefs.lyrics(this)) refresh();
+        else if (raw != null && offset != StockLyrics.offset(this, key())) publish();
+    }
+}

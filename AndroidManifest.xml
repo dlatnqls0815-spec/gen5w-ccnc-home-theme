@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.k8home"
-    android:versionCode="255"
-    android:versionName="1.0.27">
+    android:versionCode="265"
+    android:versionName="1.0.37">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -47,6 +47,36 @@
         <activity android:name=".EmuNaviActivity" android:exported="false" android:launchMode="singleTask"
             android:taskAffinity="io.github.k8home.emunavi" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- 1.0.34: 분할 위젯 그림(616x531)을 파일로 넘김. 순정 분할 앱·customsplit 만 읽기(SplitFrames.trusted) -->
+        <provider android:name=".SplitFrames" android:authorities="io.github.k8home.splitframes" android:exported="true" />
+        <service android:name=".LyricsWidget" android:exported="true">
+            <intent-filter>
+                <action android:name="kr.blackr.customsplit.action.WIDGET_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="kr.blackr.customsplit.widget.ID" android:value="k8.lyrics" />
+            <meta-data android:name="kr.blackr.customsplit.widget.TITLE" android:value="가사" />
+            <meta-data android:name="kr.blackr.customsplit.widget.VERSION" android:value="1" />
+            <meta-data android:name="kr.blackr.customsplit.widget.SHOW_TITLE" android:value="false" />
+        </service>
+        <service android:name=".HybridWidget" android:exported="true">
+            <intent-filter>
+                <action android:name="kr.blackr.customsplit.action.WIDGET_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="kr.blackr.customsplit.widget.ID" android:value="k8.hybrid" />
+            <meta-data android:name="kr.blackr.customsplit.widget.TITLE" android:value="하이브리드" />
+            <meta-data android:name="kr.blackr.customsplit.widget.VERSION" android:value="1" />
+            <meta-data android:name="kr.blackr.customsplit.widget.SHOW_TITLE" android:value="false" />
+        </service>
+        <receiver android:name=".WeatherWidget$Open" android:exported="false" />
+        <service android:name=".WeatherWidget" android:exported="true">
+            <intent-filter>
+                <action android:name="kr.blackr.customsplit.action.WIDGET_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="kr.blackr.customsplit.widget.ID" android:value="k8.weather" />
+            <meta-data android:name="kr.blackr.customsplit.widget.TITLE" android:value="날씨" />
+            <meta-data android:name="kr.blackr.customsplit.widget.VERSION" android:value="1" />
+            <meta-data android:name="kr.blackr.customsplit.widget.SHOW_TITLE" android:value="false" />
+        </service>
         <service android:name=".NavBarService" android:exported="false" />
         <service android:name=".CornerService" android:exported="false" />
         <service android:name=".PopupGuardService" android:exported="false" />

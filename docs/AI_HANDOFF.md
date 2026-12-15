@@ -1,5 +1,146 @@
 # K8 Gen5W 홈
 
+## 1.0.37 · 순정 프로필 아바타 번호 매핑 수정 · 폰 발신/통화 팝업 보호 및 복구 (2026-12-15, PC 빌드·검증, 차 설치 대기)
+
+- 1.0.17 실차 제보(순정 v40 + 네메시스 1.17.3) 2건 수정:
+  1. **프로필 이미지 4번부터 1칸씩 밀림 (4→5, 11→기아커넥트)**:
+     - 근거(`automotive.odex` `UserProfileConstants$ProfileImageType`): `1..3 = IMAGE_1..3`, **`4 = IMAGE_TMS`(기아 커넥트/블루링크)**, `5..12 = IMAGE_4..11`.
+     - `HeadUnitInfo.profileImage`: `imgId == 4`에서 `getTmsProfileImage`(없으면 `pro_ic_detailinfo_03_kiaconnect`/`bluelink`/`genesis`)를 읽고, `1..3`은 그대로 `_01..03`, `5..12`는 `imgId - 1`(`_04..11`)로 매핑.
+  2. **폰에서 전화 걸 때 화면 팝업 안 뜸**:
+     - 근거 1(`Bluetooth.dex` `MobisExternalCommunicator.IsUnAvailableScreen`/`DontShowBTCallMode`): 앞 화면 클래스가 `com.android.launcher3.view.Launcher`이고 `sys.launcher3.current_page < 1`이면 순정이 `InCallScreen`을 띄우지 않음.
+       → `HomeActivity`: 홈이 앞 화면(`activityResumed`)이고 후방 카메라가 아닐 때, 블루투스 통화가 대기→발신/통화(`phone_call_state` 1·2)로 바뀌면 350ms 뒤에도 홈이 그대로 앞일 때만 `StockApps.PHONE` 실행(순정이 이미 띄웠거나 `onPause`되면 자동 취소, 수신 6은 순정 수신 팝업과 겹치지 않게 미개입, 통화 중 홈으로 돌아가도 재실행 안 함).
+     - 근거 2(`PopupGuardService.java`): `callActive`가 `phone_call_state` 대신 `call_state`만 읽어 항상 `false`였고, 발신 직후 BT 위치 리셋/`onOsdShow` 시 미디어 팝업 차단(`cancelStockPopup`/`PAGE_CHANGED`)이 통화 팝업과 겹칠 수 있었음.
+       → `PopupGuardService.isCallActive`(방송 `phone_call_state` + `AudioManager.getMode()`)로 통화·발신·수신 중 감지, 통화 시작 시 `MediaKeys.stopPopupCancel()`로 진행 중 취소 버스트 즉시 중단 및 통화 중 미디어 OSD 차단 스킵.
+     - 근거 3(`NavBarService.java`): HMG-API 미설치(자체 분할화면 `ownSplitPanel()`) 모드에서 `splitPanel`(`TYPE_SYSTEM_ERROR`)이 오른쪽 순정 통화 팝업(`2045`)을 덮을 수 있음 → 통화 중(`isCallActive`)에는 `splitPanel`을 임시 닫아 양보하고 통화 종료 후 자동 복원.
+- 검증: `build.py`(1.0.37/265) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `2a346ee6…df6fd71`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.37-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`.
+
+## 1.0.36 · 분할 하이브리드 20fps 네이티브 에너지 흐름 · 분할화면 배경 하단바 주간/야간 색 통일 (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 분할화면 하이브리드 에너지 흐름 애니메이션 방향 오류·버벅임 수정 + 분할화면 배경색을 하단바 주간·야간 색과 일치.
+- **원인(방향 오류 + 버벅임)**: `SplitWidget.java`가 350ms마다 616×602 PNG를 캡처·인코딩·전달하는 동안 `split_panel.html`의 빛 점 간격이 0.5초(500ms)여서, 매 프레임 점이 `-30%`씩 뒤로 밀리는 마차 바퀴 역회전 착시와 2.8fps 버벅임이 발생(`RightScreenHome.dex` `UD` 표·분기 바이트코드 대조 결과 4개 호 방향 정의 자체는 정상).
+- **하이브리드 20fps 네이티브 애니메이션**:
+  - `tools/gen_hybrid_anim.py`: 7개 방향(`ew_fwd/rev`, `wm_fwd/rev`, `mb_fwd/rev`, `eb_rev`) × 12프레임 `124×124` nodpi 혜성 빛 입자 PNG 84장(192.8 KiB) + `ViewFlipper(flipInterval=50ms, 20fps)` 레이아웃 7종 + 비례 가중치 2×2 링 오버레이 `res/layout/k8_split_hybrid.xml` 생성.
+  - `HybridWidget.java`: `StockHybrid` 모드 변경 시 해당 사분원 `ViewFlipper`만 `RemoteViews.addView`로 교체(수치만 바뀔 때는 배경 `ImageView`만 `reapply`해 애니메이션 끊김 없음). `split_panel.html` 위젯 모드에서 `.hy-parts`를 숨겨 배경을 정지 이미지로 분리 → 데이터 미변경 시 PNG 인코딩·IPC 0회.
+- **분할화면 배경 주간(`#686765`)·야간(`#1b1a1b`) 하단바 색 통일**:
+  - `assets/split_panel.html`·`SplitWidget.java`: 기존 남색(`#334b65`/`#2b4059`) 제거, 하단바(`navbar.html`)와 동일한 주간 `#686765`·야간 `#1b1a1b` 적용, `RGB_565` → `ARGB_8888` 전환(24비트 색 오차 0), `StockRoute.startPassive` 구독으로 하단바와 실시간 주야간 동기화. 위젯 모드 하이브리드 트랙/노드·가사 보조 글자색도 회색/검정 배경 대비로 조정.
+  - `tools/k8_split/overlay.py`: 분할 호스트 `StockPanelEntry`·`MediaCard`·`ClimateCard`(타일 `#525150`/`#2f2e2d`)·`PhoneCard`(야간) 배경을 `#686765`/`#1b1a1b`로 통일, `AddonSession`에서 내장 시계 위젯 루트 배경도 투명 처리, `StockPanelEntry`가 `com.mnsoft.navi.action.DAYNIGHT_CHANGED`도 수신해 하단바와 같은 시점에 전환.
+- **검증**: `build.py`(1.0.36/264) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `210a431e…b18eb6f`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.36-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. PC Edge 주간/야간 비교(`private/widget-test/v36/compare-day.png`, `compare-night.png`, JS 오류 0, `navbar.html`과 RGB 100% 일치). Android 4.4 에뮬레이터(`emulator-5580`) `check.py --preview` `K8_LEASE_OK`·연속 2프레임 측정으로 3개 호(`ew +7.5°`, `wm -7.5°`, `mb -7.5°`) 20fps 정방향 이동 및 `EMU_CARD_BG=(27,26,27) #1b1a1b` 확인.
+- **차량 설치**: 미설치(사용자 승인 후 홈 1.0.36 + `custom-split-main` 1.0.36 설치 예정).
+
+## 1.0.35 · 깃허브 원본 분할 비율 통일, 오른쪽 시계 제거, 순정 손잡이 숨김 (2026-12-14, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 분할 비율을 깃허브 원본(`blackr-split` 1.0.3 + `blackr-theme` 1.0.4 배포본)과 똑같이 쓰고, 오른쪽 중복 시계 제거, 분할화면 순정 손잡이(`▶`)도 제거.
+- 분할 모듈(`tools/k8_split/`):
+  - `overlay.py`: `cover()`에서 `PanelClock` 주입 및 상단 83px 패딩/클립 변경을 모두 제거해 원본 `StockPanelCover`의 상·하·좌·우 균일 `INSET=12`·`r=28`을 그대로 유지(창 `640×626` → 카드 **`616×602`**, 가로세로비 `1.023:1`, 원본 `620×611` `1.015:1`과 일치).
+  - `PanelEdgeHandle.java`: 깃허브 배포본 1.0.4(`blackr-base.zip`)의 `EdgeHandle` 동작을 `custom-split-main` 모듈에 직접 이식. `SS_Button_Window`(`80×192`, `ImageButton` 2개)의 순정 `◀`/`▶`를 `alpha=0f`로 숨기고 `scrollBtnLayer`도 `alpha=0f` 처리. 얇은 막대(`#b5b8ba`, 폭 6px)는 닫힘 `originalX=1840`, 열림 `panelX-80=1200`에서 스와이프(24px)로 원본 터치 리스너를 호출하며, 상태 전환·터치 후 2초 뒤 `alpha=0f`(220ms)로 자동 페이드아웃.
+  - `build.py`·`check_packages.py`: `PACK_VERSION = 1.0.35`, DEX 검증을 `PanelClock` 미포함 + `PanelEdgeHandle`·`PanelRestore` 포함으로 갱신.
+- 홈 앱 1.0.35(263):
+  - `SplitWidget.java`: `WIDTH=616, HEIGHT=602`로 확장(PNG 파일 전달 `SplitFrames` 유지). `assets/split_panel.html` 위젯 모드 `616×602`(`stageScale=602/765`, `sw=783`, `wideShift=72`) 정상 표시.
+  - `NavBarService.java`: `!ownSplitPanel()`(분할 위젯 확장 활성)일 때 홈 앱의 별도 `K8HomeSplitHandle` 창과 `setStockHandleHidden(true)`를 끄고(`detachSplitHandleOnly()`, 상단 퀵컨트롤 `syncQcPull`은 유지) 손잡이를 `PanelEdgeHandle`에 위임.
+- 검증: `build.py` + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 화면 기준 일치), `k8_split/build.py` + `pack.py` → `private/k8-1.0.35-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`, 에뮬레이터(`emulator-5580`) `check.py --preview` `K8_LEASE_OK`·`panel=1280,640x626 card=12,12,616x602`·3종 위젯(`private/widget-test/wide35/`) 시각 확인.
+- 차량 설치: 사용자 승인 완료 상태이나 현재 무선 ADB(5555) 미응답으로 보류. 연결되는 대로 홈 1.0.35 + `custom-split-main` 1.0.35 `--update` → `nemesis reboot` → 실차 캡처 검증 예정.
+
+## 1.0.34 선택 USB 재포장 (2026-12-13)
+
+홈 하단바를 사용하므로 선택 USB에는 custom-split-main만 포함한다. 기존 Blackr 하단바가 켜져 있으면 별도 확인이 필요하다. 차량 설치·삭제·재부팅은 하지 않았다.
+PC에서 python tools/k8_split/pack.py 후 python tools/k8_split/check_packages.py 통과. 결과는 private/k8-1.0.34-pc/. Chrome 30 검사 0곳, 상·하단바 32개 화면 기준 일치.
+
+## K8 Net Keep 0.1.0 · 재부팅 직후 와이파이·무선 adb 자동 (2026-12-13, Claude, 06:01 차 설치)
+
+- 사용자: 재부팅마다 와이파이·무선 adb가 꺼짐. 무선 adb 설정 자체는 살아 있음(`persist.service.adb.tcp.enable=1`, `service.adb.tcp.port=5555`; `persist.adb.tcp.port`는 12-05엔 5555였는데 지금 비어 있음, 누가 지웠는지 모름). 와이파이가 꺼지니까 adb도 못 붙던 것.
+- 근거(`/data/nemesis/logs/k8ambient.relay/relay.log`, 중계 0.4.6 와이파이 지킴이): 시동 직후 와이파이가 꺼진 채로 뜸 → 중계가 시작하고 약 20초 뒤에 켬 → 약 2.5분 뒤 `system_server`가 다시 끔 → 중계가 다시 켬. 12-12 저녁에 헤드유닛이 몇 분마다 재부팅됨(zygote 재시작 시험 등).
+- 조치: 별도 NEMESIS 패키지 `k8net.keep`(`nemesis-netkeep/`, `python nemesis-netkeep/build.py` → `private/nemesis/`). root 서비스가 wifi 서비스가 뜨자마자 시작해서, 부팅 뒤 6분 동안 3초마다 `wlan.driver.status`가 ok가 아니면 `svc wifi enable` 실행(hostapd(무선 AA)가 돌면 양보, 최대 15번). 6분이 지나면 와이파이는 중계에 맡김(시동 끌 때 끄는 것과 싸우지 않으려고). 그 뒤로도 30초마다 5555 포트가 안 열려 있으면 `service.adb.tcp.port=5555` 설정 + adbd 재시작(부팅마다 최대 5번). `persist.service.adb.tcp.enable`은 안 건드림.
+  끄기: `/data/nemesis/logs/k8net.keep/off` 파일 만들기. 로그: `/data/nemesis/logs/k8net.keep/keep.log`. 지우기: `nemesis uninstall k8net.keep`.
+- **0.1.0 실패(06:03 재부팅)**: 부팅 2초 뒤부터 켜기를 시작했는데, 그때 순정 부팅이 아직 와이파이를 끄는 중이었음. 게다가 `wlan.driver.status`가 `unloading`에 멈춰 있어서, 와이파이가 이미 켜져 있는데도 `svc wifi enable`을 15번 반복함. 그 결과 와이파이는 켜져 있는데 목록이 비어 있었고, 사용자가 와이파이 설정에서 껐다 켜서 살림(06:13).
+- **0.1.1(06:15 설치)**: `sys.boot_completed` + 20초가 지나기 전엔 아무것도 안 함. 상태는 `dumpsys wifi`로 판단(`Wi-Fi is`, `Supplicant state`, 스캔 결과 개수). 꺼져 있으면 켜고 20초 기다림(최대 4번). 켜져 있는데 연결 안 됨 + 목록 0개가 45초 이어지면 껐다 켬(최대 2번). 부팅 뒤 8분 동안만 동작.
+  06:16 재부팅(다른 작업의 `reboot,k8-bar-fix`, 우리 것 아님) 뒤: 32초에 `wifi enabled COMPLETED scan=3`, 35초에 무선 adb 연결됨. 4분 동안 끊김 없음.
+- **다음에 확인**: 시동을 껐다 켠 경우(와이파이가 꺼진 채로 뜰 때) keep.log에 `svc wifi enable` / `off/on`이 찍히는지.
+
+## 1.0.34 · 하단바 = 홈 테마 하단바, 분할 위젯 = 순정 640칸 (2026-12-13, PC·에뮬레이터 확인, 차 설치 전)
+
+- 사용자 결정: "분할화면 비율을 위는 그대로 옆에만 늘려서 기존 만든 거랑 같게, 하단바는 내 ccNC 테마 것". → Blackr 하단바 모듈(blackr-ccnc-theme-for-5w)은 차에서 지우고, 분할 위젯 모듈(custom-split-main)만 홈 하단바와 같이 쓴다. 지도 1920 유지·476칸 방식은 접음(순정 내비가 분할 때 1280 배치로 그려 주소·회전 안내·조준점이 1280 기준이라).
+- 분할 모듈(`overlay.py`): 순정 창 자리 그대로 x=1280 폭 640, 높이만 626(=720−홈 하단바 94)으로 예약 → 카드 1292~1908 × 83~614(616×531, 위 시계 83 그대로). Blackr 하단바 확인(테마 켜짐·하단바 유지 설정·하단바 보임 신호·지도 배치 확인 방송) 조건 모두 제거. 높이 예약은 내비가 앞일 때만(다른 앱 위에선 원본처럼 전체 높이). fitPanel 삭제(순정 main_view가 원래 640). 위젯 카드 축소 수정(452용) 제거, 동작 수정(미디어 소스·진행 시간)만 유지. mod.json `requires`(테마) 삭제.
+- 홈 앱 1.0.34(262): `SplitExtension` 하단바 모듈·분할 모듈을 따로 감지(비트 1·2). 분할 모듈만 켜져 있으면 홈 하단바는 그대로 돌고, `NavBarService.ownSplitPanel()`이 거짓 → 우리 분할 칸(split_panel 창)·순정 ▶ 숨김 안 함, 손잡이는 순정 분할만 연다. 테마 설정 분할 탭은 분할 모듈만 있어도 "분할 위젯 설정" 단추.
+- 위젯 그림 616×531: RGB_565 한 장이 KitKat Messenger 한 번(약 480KiB)보다 커서 `SplitFrames`(ContentProvider, 순정 분할 앱·customsplit·에뮬레이터 시험 앱만 읽기) + `setImageViewUri`로 PNG 파일 전달(인코딩은 별도 스레드). `split_panel.html` 위젯 모드: 세로 배율은 예전(작업 높이 765) 그대로, 폭만 넓힘(616 → 작업 폭 887), 하이브리드 원·날씨 아이콘/기온 묶음은 가운데로 이동, 날씨 아래 칸은 % 폭.
+- 확인: 홈 빌드·USB(c30_check 0, bar_guard 32 같음), 분할 모듈 빌드, check_upstream 16 통과, 에뮬레이터 `check.py --preview` K8_LEASE_OK·카드 12,83,616x531·실제 위젯 그림 파일 전달 표시(`private/widget-test/wide34/preview.png`), Edge 위젯 3종 616×531(`private/widget-test/wide34`). 실차·홈 하단바와 실제 겹침은 미확인.
+- 실차 설치(18:34~18:39): 홈 1.0.34 `--update`(7MB는 1MB 조각 push → 합쳐 md5 일치), 분할 위젯 1.0.34 `--update`, `nemesis uninstall hmgapi.blackr-ccnc-theme-for-5w`, `nemesis reboot`(55초 뒤 같은 주소 adb 복귀). 재부팅 뒤 분할 위젯 설정의 **"커스텀 분할화면 사용"이 꺼져 있어** 순정 칸이 나왔음 → 설정 앱에서 켬. 그 뒤 `gate geometry safe=true parent=640x626 root=2045 1280,0 640x626` → `attached safe=true`, 가사 위젯이 640칸(카드 1292~1908)에 표시, 홈 하단바 유지, 좌표 찍기 때 홈 하단바에 목적지 설정·위치 저장·주변 검색 단추 정상(`s34b.png`, `s34d.png`). 홈 하단바 미디어 칸은 원래대로 1423부터라 카드 왼쪽(1292)과 안 맞음.
+- 차에서 할 순서(시동 켜진 뒤): 홈 1.0.34 USB 설치 → 분할 위젯 1.0.34 `--update`(`stage/widgets-1.0.34.zip`) → `nemesis uninstall hmgapi.blackr-ccnc-theme-for-5w` → 재부팅 → 분할 열기·홈 하단바·좌표 찍기·위젯 전환 확인. 묶음 `private/k8-1.0.34-pc`.
+
+## 1.0.33 · 실차 분할 위젯이 안 덮이는 원인 (2026-12-13)
+
+- 증상: 분할을 열면 순정 화면(640폭)이 그대로 뜸. HMG 로그상 custom-split-main은 오른쪽 창 앱에 로드됨, 설정 snapshot active=true, theme_bar_state active/preparing=false.
+- 진단판(`overlay.py` entry()에 `K8Split` 태그 gate 로그 추가)으로 확인: `gate lease 2045 1280,0 640x-1 g3 view 640x720` + 창 제목이 **빈 문자열**. K8 순정 패널 창은 앱 안 LayoutParams 제목이 비어 있어 `PanelHeightLease` 제목 검사에서 거절됨 → rejected → 순정 유지.
+- 수정 1: `overlay.py` lease()에서 제목이 비어 있으면 통과(비어 있지 않으면 기존처럼 패키지명 일치 요구).
+- 수정 2: K8 순정 `flipper_layout`의 main_view는 640px 고정폭·오른쪽 정렬 → 창을 476으로 줄여도 안쪽이 640으로 남아 위치 검사 실패. `overlay.py` entry()에 fitPanel/unfitPanel(덮는 동안만 476, 해제 때 원래 폭 복원).
+- 수정 3(테마): 하단바 보임 검사 `BottomBarSurface.isCustomSplitBarVisible`이 getGlobalVisibleRect(창 기준)로 top==635를 요구 → K8은 하단바가 y=635의 별도 1920×85 창이라 항상 [0,0][1920,85] → 실패. `ThemePatch`가 이 메서드를 `K8Media.barVisible`(창 원점을 더한 화면 좌표로 같은 조건 검사)로 교체.
+- 진단: `Diagnostic.java`가 원본 빈 Diagnostic.set을 대체해 `K8Bar` 태그로 값 변화 기록, `K8Media.barCheck/ack`, 분할 쪽 `K8Split gate ...`. ThemePatch는 우리 dex에 같은 이름 클래스가 있으면 원본 대신 사용(Diagnostic만 허용).
+- 실차 결과(06:18): 분할 열면 지도 1920 유지(내비 Front_Navi는 분할 때도 1920×720로 그림, 오른쪽 작은 지도 Front_Split은 순정 칸 내용), 위젯 476칸, 테마 하단바 전체 폭 유지, `gate attached safe=true bar=true`. 사진 `private/vehicle/k8-extension33/barfix3.png`.
+- 동작 참고: 지도 좌표 찍기(목적지 설정 버튼 화면)에서는 원본 설계대로 테마 하단바가 숨음. ADB `input swipe`를 지도 위에서 시작하면 지도 이동 모드가 돼 시험이 틀어짐 → 손잡이(닫힘 때 [1840,264][1920,456]) 위에서 시작. 닫기는 probe `request_close`(system uid).
+- 사용자 요청 반영(06:23 실차 확인): ① 지도 이동·좌표 찍기 중에도 테마 하단바 유지 — `ThemePatch`가 `NavigationHooks$11.run`의 "스크롤 중 아님" 검사(if-eqz)를 NOP로(일반 지도 판정은 유지). ② 하단바 미디어 칸 시작 1444→1456(`build.py` align_bar 464/1920) = 분할 카드 왼쪽선(1444+12). 측정: 카드 1456~1908·83~623, 하단바 미디어 1456. 사진 `align.png`.
+- 남은 확인: 좌표 찍기 후 지도 복귀 시 하단바 재표시, 위젯 전환·터치, 후진 카메라, 시동 재시작 자동 복원.
+- 사용자 보고(차에서 내린 뒤): 좌표 찍으면 하단바가 잠깐 바뀌었다가 정보(목적지 설정 등 4버튼)가 안 나옴. `align.png`에서도 좌표 찍기 중 하단바가 버튼 줄 대신 경로 줄(17분·주소)을 보여 줌 → 테마의 순정 버튼 인식(`MapPointActions`, 내비 GL 화면 y653~696 읽어 글자 모양 점수 ≥39)이 K8에서 실패하는 것. 전에는 실패하면 하단바가 숨었는데 NOP 패치로 유지되니 빈 경로 줄이 보이는 것.
+  - 확인한 것: K8 내비 `com.mnsoft.navi.u.bc()`는 그리기 반복(`bb()`의 "Render Cycle Cnt") 안에서 매 프레임 불리는 함수라 훅 위치는 맞음. ExSL 문구(setScrollMode, top scene updated, checkOverviewWhileStop)도 K8과 일치. `barfix.png`(분할, 순정 버튼 보임)를 PC에서 같은 방식으로 재면 1280폭 4칸 점수 41·47·42·41로 통과 → 실차에서 실패하는 이유는 GL 상태(뷰포트/현재 surface)일 가능성.
+  - 진단판(설치 전, `stage/map-diag.zip`): `ThemePatch`가 `MapPointActions.sample` 시작에 `K8Media.mapProbe()`(owner·routeScreen·EGL·뷰포트, 1초 간격 변화만), `row=found` 직후에 `K8Media.mapFound(row)`(결과 + 실패 시 2초마다 칸별 점수) → 태그 `K8Map`. K8Map 로그가 아예 없으면 owner가 안 잡힌 것(ExSL 판정 쪽 문제).
+- 사용자 질문: 분할 때 순정 회전 안내(TBT)·좌표 찍기 상단 주소 위치를 보이는 지도(0~1444)에 맞출 수 있나 → 순정 내비는 분할 때 화면을 1280 기준(주소 칸 258~1276, 차 위치·조준점 x=640)으로 그림. 1280~1444 사이 164px는 지도만 보임. 순정 HMI는 1920/1280 두 배치만 있는 네이티브 화면이라 1444로 바꾸는 건 어려움(조사 전).
+- 주의: HMG 모듈 훅 코드는 zygote 시작 때 한 번 읽힘 → 분할 앱만 kill 해서는 새 코드 적용 안 됨. `setprop ctl.restart zygote` 시도가 실제로는 헤드유닛 전체 재부팅으로 이어졌음. 재부팅 뒤 ADB가 offline 이면 `adb reconnect offline`으로 바로 복구됨.
+- 진단 도구: `private/vehicle/k8-split-stock/tool`(순정 odex 필드·참조 덤프), `tool/probe`(system uid로 customsplit 설정 provider 읽기 전용 조회, `nemesis root 1000 -c "CLASSPATH=... app_process ..."`).
+
+## 1.0.33 · 사용자 차량 설치 시험 (2026-12-13)
+
+- 사용자 승인과 P단 확인 뒤 진행했다. 기존 홈 1.0.23, 설정, 부팅 파일은 `private/vehicle/k8-extension33/before-1.0.23`에 백업했다. 원래 네메시스 버전은 1.17.3이다. HMG-API 1.1.0 공식 네메시스 패키지의 SHA-256을 확인한 뒤 설치했다. 네메시스 시작 스크립트 유지 및 순정 시작 파일 보관본과 백업의 해시 일치를 확인했다. 공식 병행 시험 범위는 네메시스 1.17.1까지다. 초기화·강제 설치·제거를 시도하지 않는다.
+- 내장된 K8 연결 정보가 없어 HMG-API 자체 기능으로 이 차의 앱을 읽어 연결 정보를 만들고 검증했다. 393개 중 393개 통과. 기본 홈 1.0.33(261), K8 하단바와 분할 모듈 1.0.33 설치 성공, 두 모듈 활성 상태 및 도우미 실행 확인. 둘 다 로컬 서명이라 HMG-API의 신뢰 목록 밖이라는 안내가 나온다.
+- 차량에서 커스텀 분할, 하단바 가리지 않기, 시계·하이브리드·가사·날씨와 미디어 표시를 선택했다. 순정 분할이 열려 있으면 설정 앱 오른쪽이 가려져 손잡이로 닫고 진행했다. 설정 사진과 설치 기록은 `private/vehicle/k8-extension33`에만 보관한다. 내비 재시작을 요청했고 재연결 뒤 실동작 검증이 필요하다.
+
+## 1.0.33 · 기본 테마와 선택 확장팩 분리 (2026-12-13, 차량 미적용)
+
+- 홈 261. `private/k8-1.0.33-pc`에 기본 USB와 확장팩 USB를 별도 보관한다. 홈은 네메시스만 필요하다. 기존 지도 하단바·분할 페이지 설정과 홈 위젯을 유지한다. 확장팩은 기본 테마와 HMG-API 1.0.2 이상이 필요하다. 한 ZIP 안의 두 항목은 하단바 → 분할 위젯 순서다. 제거는 역순이다. 원본과 모듈 ID가 같고 서명이 달라 덮어쓰지 않는다.
+- `SplitExtension`이 HMG 공개 상태, K8 모듈 이름·버전, 설정 앱 활성 상태를 확인한다. 확장 하단바가 켜지면 기본 지도 하단바를 잠시 중단하고, 모두 끄거나 지우면 기존 저장값을 그대로 적용한다. 미설치·비활성·상태 오류 때 기본 모드로 돌아간다. 기존 기본 분할 탭은 삭제하지 않는다. 모듈 등록을 확인해도 실차에서 하단바가 실제로 그려지는지는 알 수 없다.
+- 에뮬레이터에서 모의 설치·해제와 설정 보존, 24화면 오류 0, 모의 지도 복원과 하단바 검사 통과. PC에서 확장 설정 전환·버튼 연결, 원본 검사 16개, 재시동·카메라 상태, 배터리, USB 2종 구성·APK 4개 서명 검사 통과. bar_guard 32화면 일치, c30_check 0곳, c30_preview 화면 오류 0개. PC 화면은 `private/widget-test/extension33`에 있다. 실제 설치·삭제, 설정 앱 실행과 실차 동작은 미확인이다. 차량 설치와 배포는 하지 않았다.
+
+## 1.0.32 · 오른쪽 위젯 비율 조정 (2026-12-13, 차량 미적용)
+
+- 홈 260. 지도 1920×720, 분할 폭 476, 시계 83, 카드 452×540 및 상·하단바 기준 유지. 하이브리드 원과 잔량은 가운데로 옮기고 14% 확대했다. 날씨 정보와 가사 글자, 줄 간격, 공조 버튼 아래 여백 조정. 공조는 버튼 크기를 유지하고 제목과 좌석 이름의 세로 여백만 줄였다.
+- 에뮬레이터 밝음·어두움 24화면 오류 0, 모의 지도 닫기·다시 열기, 하단바, 배터리 입력과 중심 오차 1px 이내, 모듈·APK 검사 통과. bar_guard 32화면 일치, c30_check 0곳. PC 검사용 3개 묶음과 비교 사진은 `private/k8-1.0.32-pc`, 화면 원본은 `private/widget-test/final32`. 실차 미확인, 설치·배포하지 않았다.
+
+## 1.0.31 · 미디어 전환과 재시동 복원 (2026-12-13, 차량 미적용)
+
+- 홈 1.0.31(259)에 앞선 설정 목록 스크롤 수정도 포함했다. PC 확인용 결과는 `private/k8-1.0.31-pc`에 홈 USB, 테마와 위젯 모듈, SHA256SUMS.txt로 보관했다. 모듈은 별도다. 1.0.9 업로드는 기능 비교용이며 원본 1.0.4·위젯 1.0.3에 K8 변경을 적용했다. 원본과 시험본 서명이 다르다. 설치·배포하지 않았다.
+- 지도 1920×720, 오른쪽 창 x=1444 폭 476, 카드 452×540을 유지한다. 길안내에서 잔량을 빼고 하이브리드 위젯만 기존 8칸 변환을 사용한다. 값이 없거나 오류가 오면 수치와 게이지를 지운다. 길안내 버튼은 원본 설정 앱의 4개 표시 방식을 사용하고 기존 AV 꺼짐 팝업 처리를 유지한다.
+- 하단바 곡 넘김, 늦게 온 곡 정보와 짧은 시간 누락 처리, 미디어 변경 시 초기화, 분할 이동 효과와 터치 처리, 카메라 표시 신호에 따른 숨김·복원, 위젯 연결과 크기 확인 실패 시 순정 창 복원 추가. 마지막 페이지와 열림 상태를 저장한다. 자동 복원은 지도 화면 전면·포커스·크기 확인 후 한 번만 시도한다. 자세한 조건과 재현 방법은 `tools/k8_split/README.md` 참고.
+- PC에서 원본 단위 시험 16개, 복원 상태 전환, 배터리 입력 8개, 모의 창과 하단바, 모듈 서명과 APK 4개 확인. bar_guard 32화면 일치, c30_check 0곳, c30_preview 화면 오류 0개. 일반 브라우저와 차 흉내 화면 간 위치 차이는 남아 있다. 실제 지도의 내부 잘림, 터치 전달, 길안내 버튼 실행, AV 안내, 카메라 신호 수신, 시동 뒤 자동 복원과 잔량 값은 정차 상태의 별도 승인 시험이 필요하다.
+
+- 최종 에뮬레이터 84회전 1,008화면 오류 0개, 수집 후 힙 4,858~4,883 KiB. 곡 넘김·지연 정보·미디어 변경·길안내 표시 방식·카메라 모의 입력 통과. 분할 닫기와 다시 열기 전후 모의 지도 픽셀 비교 통과. 기록은 `private/widget-test`의 stress31-final.log, overlay31-final.log, final31 폴더에 있다.
+
+## 테마 설정 목록 손가락 스크롤 수정 (2026-12-12, 1.0.31에 포함)
+
+- 신고: 테마 설정(디스플레이 테마·버튼 등) 옵션 목록이 안 움직임. 에뮬레이터(Chrome 30)에서 재현: 가운데 목록(`#sl-panel-content`, 내용 994px/보이는 413px)·왼쪽 탭 목록(`.sl-nav`) 모두 밀어도 scrollTop 0. 막는 코드(preventDefault)는 없었고 구형 WebView 가 div 스크롤을 안 함(예전 `#sc-mgr` 와 같은 문제).
+- `assets/index.html`: 문서 전체 터치에 `dragScrollMove`/`dragScrollEnd` 추가 — 다른 동작(페이지 넘김·카드·상단/하단 쓸기)이 안 잡은 터치가 넘치는 `overflow:auto|scroll` 상자 안이면 10px 넘게 위아래로 끌 때 직접 scrollTop 이동, 놓으면 관성. 끌었으면 누름·효과음 없음. INPUT(밝기·색온도 막대)은 제외.
+- 에뮬레이터 확인(시험 APK `private/emu/scroll-check/`, 시험 스크립트 같은 폴더): 가운데·왼쪽 목록 이동, 디스플레이 테마 행 위에서 끌면 선택 안 바뀜, 누르면 선택됨, JS 오류 0. c30_check 0.
+
+## 1.0.30 · 지도 유지와 오른쪽 위젯 476px (2026-12-12, 차량 미적용)
+
+- 사용자 확정 기준은 지도 1920×720 유지, 오른쪽 위젯 영역 x=1444, 폭 476이다. 1.0.28과 1.0.29의 지도 축소 시험본은 사용하지 않는다. 기존 `private/k8-split-bench`의 geometry 모듈을 함께 쓰면 안 된다.
+- 새 결과는 `private/k8-overlay-bench`의 홈 USB 1.0.30(258), Blackr 테마·위젯 시험본 두 개다. 시스템 화면 정책 변경 모듈은 제외했다. 차량용 원본 모듈과 서명이 다르다. 배포 및 차량 설치·설정 변경 금지, 별도 승인 필요.
+- 하단바의 미디어 시작점만 조정했다. Blackr가 1920px 유지 상태를 보고하는지 확인하고 오른쪽 창을 복원하는 조건은 `tools/k8_split/README.md` 참고. 원본이 K8에서도 실제로 전체 지도를 그리는지는 아직 모른다.
+- 분할 호스트가 83px 시계와 둥근 모서리 바깥을 처리한다. 가사·하이브리드·날씨는 불투명한 카드로 그린다. `tools/K8-분할-미리보기.cmd`는 예시 지도와 하단바, 실제 호스트의 카드 그리기 및 세 위젯을 사용한다. 위아래로 밀어 전환한다.
+- 에뮬레이터에서 원본 기반 하단바 계산과 모의 창 변경·복원, 위젯 세 개, 닫기·다시 열기를 확인했다. 상·하단바 기준 32개 같음, 크롬 30 검사 및 비교 오류 0개. 실차 지도, 터치, 카메라, 재시동은 미확인이다.
+- PC 검증 추가(2026-12-12): Blackr 기본 카드(미디어·라디오·시계·전화·공조)를 실제 카드 폭 452px에서 밝음/어둠 측정(`tools/widget_test/check.py --bench`). 잘림 3곳 수정 — 뒷좌석 통풍 버튼, 통화 중 버튼 문구('휴대폰 전환'), 라디오 이전·다음 터치 영역(`tools/k8_split/overlay.py`). 24회전 288화면 연속 표시 오류 0, 끝난 뒤 힙 사용 약 5MB. 원본 단위 시험 16개(`check_upstream.py`), 시험본 패키지 이름·서명(`check_packages.py`), 모의 창 복원(`check_overlay.py`), `verify.py --self-test`, `check_bar.py` 통과. bar_guard 는 `K8_PLAYWRIGHT` 환경변수가 있어야 돈다.
+
+## 1.0.29 · 분할 카드 위 시계와 투명 배경 미리보기 (2026-12-12, 실차 미확인)
+
+- 홈 APK 257. Blackr용 세 위젯 상단 83px을 시계에 배정했다. 남은 476×552 안에 반투명 카드가 들어가고 둥근 모서리 바깥은 투명하다. 실제 시각은 분 단위로 갱신한다. 원래 상·하단바 기준값은 그대로다.
+- `tools/K8-분할-미리보기.cmd`는 열린 K8 시뮬레이터에서 모의 지도 1920px 위 x=1444부터 위젯을 띄운다. 실제 위젯과 예시 데이터를 쓴다. 위아래 밀기, 분할 닫기·다시 열기를 확인했다. 세 위젯 모두 열기 전후 왼쪽 지도와 시계 글자 밖 상단의 픽셀이 동일하다.
+- 실차용 HMG-API 시험본은 여전히 내비 창 1444px가 목표다. 지도 자체가 1444px로 끝나면 오른쪽에는 비칠 지도가 없다. Blackr 1.0.3 StockPanelEntry.attach도 바탕색을 채운다. 이 미리보기로 실차 투명 배경을 검증할 수 없으며 차량 변경·설치는 하지 않았다.
+
+## 1.0.28 · Blackr 외부 위젯 3종과 K8 분할 시험본 (2026-12-12, 차량 적용 보류)
+
+- 사용자 조건은 **순정 지도 자체 1444px + 오른쪽 476px가 정확할 때만 적용**. 1280 유지·지도 가리기 금지. 실차 설치·시스템 변경 별도 승인. 현재 차에는 변경 없음.
+- 홈 APK 256. 내비 하단바와 별개로 Blackr SDK v1의 가사·하이브리드·날씨 서비스를 등록했다. 선택과 순서는 Blackr 설정에서 관리한다. 기존 테마 설정은 그대로다.
+- 분할 칸 HTML을 화면 밖에서 그려 RemoteViews로 전달한다. 날씨 터치는 순정 앱을 연다. Chrome 30에서 번역 스크립트를 멈추게 한 중복 '보통' 항목 2개도 정리했다.
+- 11월 분석 보충. 정책의 640/644 초기화는 init이 아닌 setInitialDisplaySize이며, K8의 0x330 필드는 mSplitRightWindowWidth이다. 실제 분할 창은 2045(1280,0 폭 640), 2046은 알림 창이다.
+- 제작·검사 절차는 tools/k8_split/README.md. 원본과 서명이 다른 개인용 시험본과 홈 USB는 private/k8-split-bench 아래에만 둔다. 기존 모듈 위에 덮어쓸 수 없다. 자동 설치·배포 금지.
+- Android 4.4 에뮬레이터에서 Blackr 검색·구독 코드로 세 위젯 표시, 예시와 대기 상태, 시험용 캐시 가사·USB 방송 현재 줄 강조, 날씨 23도 맑음 모의 방송 수신을 확인했다. 실제 내비·에너지 흐름·주행 중 동작은 검증되지 않았다. bar_guard 32개 같음, c30 0곳, 미리보기 화면 오류 0개.
+
 ## 1.0.27: 에뮬레이터에서 지도 누르면 가짜 내비 + 실제 하단바·지도 분할 칸 (2026-12-12, 에뮬레이터 확인)
 
 - 요청: 에뮬레이터에서 지도를 누르면 하단바와 분할 화면을 직접 눌러 볼 수 있게.

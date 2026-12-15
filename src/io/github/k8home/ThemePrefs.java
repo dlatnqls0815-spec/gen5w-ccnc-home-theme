@@ -91,7 +91,7 @@ final class ThemePrefs {
 
     /** Draw the theme bottom bar over the stock navigation app. */
     static boolean navBar(Context context) {
-        return of(context).getBoolean(NAV_BAR, true);
+        return !SplitExtension.hasBar() && of(context).getBoolean(NAV_BAR, true);
     }
 
     static void setNavBar(Context context, boolean value) {

@@ -7,5 +7,6 @@ public final class K8App extends Application {
     @Override public void onCreate() {
         super.onCreate();
         SettingsBackup.start(this);
+        SplitExtension.start(this);
     }
 }

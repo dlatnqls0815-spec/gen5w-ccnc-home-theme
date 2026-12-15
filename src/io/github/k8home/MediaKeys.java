@@ -1007,12 +1007,14 @@ final class MediaKeys {
     }
 
     static void cancelMediaOsdAsync(Context context, final String source) {
+        if (PopupGuardService.isCallActive(context)) return;
         final Context app = context.getApplicationContext();
         final boolean stream = StockMedia.isStreaming(source);
         final boolean usb = "usb".equals(source);
         if (usb && !usbSplitInitTried) initUsbPopupGuard(app);
         Runnable check = new Runnable() {
             @Override public void run() {
+                if (PopupGuardService.isCallActive(app)) return;
                 boolean radioShowing = false;
                 boolean mediaShowing = false;
                 Object mgr = splitScreenManager(app);
@@ -1056,6 +1058,7 @@ final class MediaKeys {
         // onOsdShow 가 '보이는 중' 표시보다 먼저 올 수 있어 잠시 뒤 한 번 더 본다.
         osdWorker().postDelayed(new Runnable() {
             @Override public void run() {
+                if (PopupGuardService.isCallActive(app)) return;
                 Object mgr = splitScreenManager(app);
                 if (natureOsdShowing(mgr)) {
                     app.sendBroadcast(homePageZero());
@@ -1117,8 +1120,22 @@ final class MediaKeys {
         cancelStockPopup(context, "");
     }
 
+    /** 통화·발신 시작 시 진행 중인 미디어 팝업 취소 버스트를 즉시 멈춘다(순정 통화 팝업 보호). */
+    static void stopPopupCancel() {
+        final Handler worker = osdWorker();
+        worker.post(new Runnable() {
+            @Override public void run() {
+                cancelUntil = 0;
+                cancelMask = 0;
+                cancelling = false;
+                cancelForceNow = false;
+            }
+        });
+    }
+
     /** 음원을 알면 그 음원 팝업에 필요한 취소만 보낸다. 겹친 요청은 하나의 창으로 합치고 음원은 합집합. */
     static void cancelStockPopup(Context context, String source) {
+        if (PopupGuardService.isCallActive(context)) return;
         final Context app = context.getApplicationContext();
         final int mask = cancelMaskFor(source);
         if (mask == 0) return;
@@ -1144,6 +1161,12 @@ final class MediaKeys {
                 worker.post(new Runnable() {
                     private long lastPageZero, lastStreamZero, lastUsbZero;
                     @Override public void run() {
+                        if (PopupGuardService.isCallActive(app)) {
+                            cancelUntil = 0;
+                            cancelMask = 0;
+                            cancelling = false;
+                            return;
+                        }
                         int m = cancelMask;
                         long now = SystemClock.uptimeMillis();
                         boolean forced = cancelForceNow;

@@ -12450,7 +12450,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       var tabDesc = {
         theme: '테마 화면의 색, 배경, 밝기, 언어와 시계를 설정합니다.',
         buttons: '차량 버튼과 테마 단추의 동작을 설정합니다.',
-        navbar: '순정 내비와 순정 화면 위에 띄우는 ccNC 하단바를 설정합니다.',
+        navbar: flags.extensionBar ? '지도에서는 확장팩 하단바를 사용합니다. 기본 설정은 그대로 보관됩니다.' :
+          '순정 내비와 순정 화면 위에 띄우는 ccNC 하단바를 설정합니다.',
         media: '음악 화면의 가사를 설정합니다.',
         profile: '홈 왼쪽 위 운전자 이름 옆에 보일 프로필 사진을 고릅니다. 운전자 전환과 이름은 순정 사용자 프로필에서 바꿉니다.',
         advanced: '순정 기능을 테마에서 바로 제어하는 고급 설정입니다.'
@@ -12499,11 +12500,15 @@ button.detail-settings-row.switch-row .stock-row-note {
             '테마 화면의 단추를 누를 때 순정과 같은 비프음을 냅니다. 순정 비프음 설정을 끄면 테마에서도 나지 않을 수 있습니다.') +
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row');
       } else if (state.slTab === 'navbar') {
-        body +=
-          switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '순정 내비에서 ccNC 하단바 시험', flags.navBar) +
-          switchRow('data-host="nav-bar-always-toggle"', 'theme-nav-bar-always', '내비에서 하단바 항상 표시', flags.navBarAlways,
-            '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.') +
-          switchRow('data-host="corners-toggle"', 'theme-corners', '순정 화면에도 하단 버튼 띄우기', flags.corners);
+        if (flags.extensionBar) {
+          body += slExternal('extension-bar', '<span>확장팩 하단바 설정</span>', 'detail-settings-row');
+          if (flags.extensionPanel) body += slExternal('extension-widgets', '<span>분할 위젯 설정</span>', 'detail-settings-row');
+        } else {
+          body += switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '순정 내비에서 ccNC 하단바 시험', flags.navBar) +
+            switchRow('data-host="nav-bar-always-toggle"', 'theme-nav-bar-always', '내비에서 하단바 항상 표시', flags.navBarAlways,
+              '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.');
+        }
+        body += switchRow('data-host="corners-toggle"', 'theme-corners', '순정 화면에도 하단 버튼 띄우기', flags.corners);
       } else if (state.slTab === 'media') {
         body +=
           '<button type="button" class="detail-settings-row" data-host="lyrics-toggle" role="switch" aria-checked="' + flags.lyrics + '"><span>가사 지원</span>' +
@@ -12585,6 +12590,13 @@ button.detail-settings-row.switch-row .stock-row-note {
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
         }
       };
+    } else if (state.slTab === 'split' && (flags.extensionBar || flags.extensionPanel)) {
+      panel.innerHTML = flags.extensionPanel ?
+        '<p class="sl-desc">지도 오른쪽에 표시할 위젯과 순서를 선택합니다.</p>' +
+        '<button type="button" class="detail-settings-row" data-host="extension-widgets"><span>분할 위젯 설정</span></button>' :
+        '<p class="sl-desc">하단바만 사용 중입니다. 위젯을 사용하려면 분할 위젯 모듈을 켜세요.</p>';
+      var widgetButton = panel.querySelector('[data-host="extension-widgets"]');
+      if (widgetButton) widgetButton.onclick = function () { host('extension-widgets'); };
     } else {
       // 1.0.25: 지도 위 분할 화면(우리가 만든 split_panel) 페이지 목록. 하이브리드는 하이브리드 차에서만 보인다.
       var list = state.navSplit;
@@ -14497,11 +14509,13 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (setting) state.langSetting = setting === 'auto' ? 'auto' : normalizeThemeLang(setting);
       setThemeLanguage(lang, false);
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel) {
+      var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel;
       flags = { autoStart:autoStart === true, navBar:navBar === true, corners:corners === true, naviSkin:naviSkin === true,
         stockWrite:stockWrite === true, soundWrite:soundWrite === true, quickWrite:quickWrite !== false,
         customKeyHome:customKeyHome === true, navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false,
-        mediaKeyHub:mediaKeyHub !== false };
+        mediaKeyHub:mediaKeyHub !== false, extensionBar:extensionBar === true,
+        extensionPanel:extensionPanel === true };
       qcState.quickWrite = flags.quickWrite;
       qcState.soundWrite = flags.soundWrite;
       if (!flags.quickWrite) { qcLock.bright = 0; qcLock.brightAuto = 0; qcLock.nvoice = 0; qcLock.neffect = 0; }
@@ -14534,7 +14548,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       var bar = document.getElementById('theme-nav-bar');
       if (bar) bar.textContent = flags.navBar ? '켜짐' : '꺼짐';
       if (state.page === 'settings' && settingsSection === 'general') renderSettingsControls();
-      if (state.page === 'screenlayout' && THEME_SET_TABS.indexOf(state.slTab) >= 0) renderScreenLayoutStage();
+      if (state.page === 'screenlayout' && (THEME_SET_TABS.indexOf(state.slTab) >= 0 ||
+          (state.slTab === 'split' && (oldBar !== flags.extensionBar || oldPanel !== flags.extensionPanel)))) renderScreenLayoutStage();
     },
     mapAttached: function (attached) {
       if (!attached) window.K8Home.mapFrameChanged(false);
@@ -16830,8 +16845,63 @@ button.detail-settings-row.switch-row .stock-row-note {
   function clearHolding() {
     Array.prototype.forEach.call(document.querySelectorAll('.circle-btn.holding'), function (b) { b.classList.remove('holding'); });
   }
+  // 차(Chrome 30) WebView 는 넘치는 목록(overflow:auto)을 손가락으로 끌어도 스스로 스크롤하지 않는다(2026-12-12 에뮬레이터:
+  // 테마 설정 가운데 목록·왼쪽 탭 목록 모두 scrollTop 0 그대로). 목록 안에서 위아래로 끌면 직접 옮기고, 놓으면 조금 더 미끄러진다.
+  // 바로가기 관리(#sc-mgr)는 자기 처리(터치 전파 막음)가 따로 있다.
+  var scrollFling = 0;
+  function stopScrollFling() {
+    if (scrollFling) { window.cancelAnimationFrame(scrollFling); scrollFling = 0; }
+  }
+  function scrollBoxAt(node) {
+    for (; node && node.nodeType === 1 && node !== document.body; node = node.parentNode) {
+      var tag = node.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return null;   // 밝기·색온도 막대 등은 그대로
+      if (node.scrollHeight > node.clientHeight + 1) {
+        var oy = window.getComputedStyle(node).overflowY;
+        if (oy === 'auto' || oy === 'scroll') return node;
+      }
+    }
+    return null;
+  }
+  function dragScrollMove(g, t) {
+    if (!g || g.held || g.horizontal) return false;
+    if (g.scrollBox === undefined) { g.scrollBox = scrollBoxAt(g.target); g.scrollOn = false; }
+    var box = g.scrollBox;
+    if (!box) return false;
+    var dy = t.clientY - g.y;
+    if (!g.scrollOn) {
+      // 아직 누름일 수 있다. 기본 동작만 막아(첫 움직임부터 막아야 구형 WebView 가 touchmove 를 띄엄띄엄 주지 않는다) 기다린다.
+      if (Math.abs(dy) < 10 || Math.abs(dy) < Math.abs(t.clientX - g.x)) return true;
+      g.scrollOn = true;
+      g.scrollTop0 = box.scrollTop;
+      g.scrollY0 = t.clientY;
+      g.scrollLastY = t.clientY;
+      g.scrollAt = Date.now();
+      g.scrollV = 0;
+      clearGestureHold(g);
+      beepTap = null;   // 끌기는 효과음 없음
+    }
+    var now = Date.now();
+    box.scrollTop = g.scrollTop0 - (t.clientY - g.scrollY0);
+    g.scrollV = 0.6 * g.scrollV + 0.4 * ((t.clientY - g.scrollLastY) / Math.max(8, now - g.scrollAt));
+    g.scrollLastY = t.clientY;
+    g.scrollAt = now;
+    return true;
+  }
+  function dragScrollEnd(g) {
+    var box = g.scrollBox, v = Date.now() - g.scrollAt > 80 ? 0 : -g.scrollV * 16;   // 손을 멈췄다 떼면 미끄러지지 않는다
+    stopScrollFling();
+    if (Math.abs(v) < 1) return;
+    var step = function () {
+      box.scrollTop += v;
+      v *= 0.94;
+      scrollFling = Math.abs(v) < 0.5 ? 0 : window.requestAnimationFrame(step);
+    };
+    scrollFling = window.requestAnimationFrame(step);
+  }
   document.addEventListener('touchstart', function (ev) {
     lastTouchAt = Date.now();
+    stopScrollFling();
     for (var n = ev.target; n && n.nodeType === 1; n = n.parentNode) {
       if (n.classList.contains('circle-btn')) { n.classList.add('holding'); break; }
     }
@@ -16845,12 +16915,14 @@ button.detail-settings-row.switch-row .stock-row-note {
     var noScroll = gesture && gesture.noScroll;
     if (ev.touches.length === 1 && moveGesture(ev.touches[0])) ev.preventDefault();
     else if (noScroll) ev.preventDefault();
+    else if (ev.touches.length === 1 && !ev.defaultPrevented && dragScrollMove(gesture, ev.touches[0])) ev.preventDefault();
   }, false);
   document.addEventListener('touchend', function (ev) {
     lastTouchAt = Date.now();
     var start = gesture;
     var end = ev.changedTouches && ev.changedTouches[0];
     if (!end) { cancelGesture(); return; }
+    if (start && start.scrollOn) { dragScrollEnd(start); cancelGesture(); ev.preventDefault(); return; }   // 끌어서 옮겼으면 누름 아님
     if (endGesture(end)) { ev.preventDefault(); return; }
     if (!start || Math.abs(end.clientX - start.x) >= HOLD_SLOP || Math.abs(end.clientY - start.y) >= HOLD_SLOP) return;
     var target = start.target;

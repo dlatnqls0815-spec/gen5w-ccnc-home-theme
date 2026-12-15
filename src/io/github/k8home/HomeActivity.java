@@ -154,6 +154,12 @@ public class HomeActivity extends Activity {
     private WebView web;
     private SharedPreferences shortcuts;
     private boolean pageReady;
+    private static java.lang.ref.WeakReference<HomeActivity> widgetSource;
+    static StockMedia widgetMedia() {
+        HomeActivity home = widgetSource == null ? null : widgetSource.get();
+        return home == null || home.isDestroyed() ? StockMedia.EMPTY : home.media;
+    }
+
     private volatile StockMedia media = StockMedia.EMPTY;   // volatile: JS 브리지 스레드(usbThumbUp)도 읽는다
     private MediaCoverController coverArt;
     private String coverImage = "";
@@ -200,6 +206,7 @@ public class HomeActivity extends Activity {
             if (isFinishing() || isDestroyed() || !activityResumed) return;
             checkPendingSavedPlace();
             syncSavedPlaces();
+            syncFlags();
             syncSystemSettings();
             refreshVehicleSettings();
             NavBarService.prewarm(getApplicationContext());
@@ -280,6 +287,17 @@ public class HomeActivity extends Activity {
         });
         uiHandler.postDelayed(radioProgramTick, 30000);
     }
+
+    // 1.0.37: 홈 화면이 com.android.launcher3.view.Launcher 이름이라 순정 블루투스 서비스가
+    // 폰 발신 시 InCallScreen 을 막을 수 있다. 홈이 여전히 앞 화면이면 350ms 뒤 순정 전화 화면을 열어 보완한다.
+    private final Runnable openPhoneOnCall = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || isFinishing() || isDestroyed()) return;
+            if (StockRadio.rearViewOn(HomeActivity.this)) return;
+            if (!"블루투스".equals(phone.callSource()) || phone.callState().isEmpty()) return;
+            open(StockApps.PHONE);
+        }
+    };
 
     private final Runnable radioProgramTick = new Runnable() {
         @Override public void run() { if (activityResumed) requestRadioProgram(); }
@@ -399,8 +417,21 @@ public class HomeActivity extends Activity {
                 syncControls();
                 return;
             }
+            boolean wasBtCall = "블루투스".equals(phone.callSource()) && !phone.callState().isEmpty();
             if (phone.updateCall(action, intent.getExtras())) {
                 syncPhone();
+                boolean nowBtCall = "블루투스".equals(phone.callSource()) && !phone.callState().isEmpty();
+                if (!nowBtCall) {
+                    uiHandler.removeCallbacks(openPhoneOnCall);
+                } else if (!wasBtCall && activityResumed && !StockRadio.rearViewOn(HomeActivity.this)) {
+                    Object rawCode = intent.getExtras() == null ? null : intent.getExtras().get("phone_call_state");
+                    int code = rawCode instanceof Number ? ((Number) rawCode).intValue() : -1;
+                    // 발신·통화 시작(1/2)만 보완 실행(수신 6은 순정 수신 팝업과 겹치지 않게 건드리지 않는다).
+                    if (code == 1 || code == 2) {
+                        uiHandler.removeCallbacks(openPhoneOnCall);
+                        uiHandler.postDelayed(openPhoneOnCall, 350L);
+                    }
+                }
                 return;
             }
             if (intent != usbTuneConfirmed) {
@@ -515,6 +546,7 @@ public class HomeActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         lastHomeIntentAt = SystemClock.elapsedRealtime();
         super.onCreate(state);
+        widgetSource = new java.lang.ref.WeakReference<HomeActivity>(this);
         android.content.ComponentName opened = getIntent().getComponent();
         if (opened != null && opened.getClassName().endsWith(".HomeActivity")) {
             // 예전 이름(별칭)으로 처음 열리면 순정 앱이 보는 앞 화면 이름도 별칭이 되어 팝업 막기가 안 된다: 진짜 이름으로 다시 연다.
@@ -886,6 +918,7 @@ public class HomeActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        SplitExtension.forget(extensionChanged);
         activityResumed = false;
         if (pageReady && web != null) web.evaluateJavascript("window.K8Home && window.K8Home.clearQuickFromMap && window.K8Home.clearQuickFromMap()", null);
         NavBarService.completeHomeHandoff(0L);
@@ -895,6 +928,7 @@ public class HomeActivity extends Activity {
         cancelStreamWidgetRefresh();   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
         visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
+        uiHandler.removeCallbacks(openPhoneOnCall);
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로
@@ -910,6 +944,8 @@ public class HomeActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        SplitExtension.listen(extensionChanged);
+        SplitExtension.refresh(this);
         activityResumed = true;
         syncLiveAudioModeAsync();
         UsbMusicClient.get(this).setClientActive("home", true, "usb".equals(media.source));
@@ -1666,14 +1702,18 @@ public class HomeActivity extends Activity {
             + StockLyrics.wirelessDefaultRoute() + " lyricsWifi=" + StockLyrics.wifiOn(this));
     }
 
-    /** Sends the two switches of the general settings screen to the page. */
+    private final Runnable extensionChanged = new Runnable() {
+        @Override public void run() { syncFlags(); }
+    };
+
     private void syncFlags() {
         if (!pageReady) return;
         web.evaluateJavascript("window.K8Home.systemFlagsChanged("
             + ThemePrefs.autoStart(this) + "," + ThemePrefs.navBar(this) + "," + ThemePrefs.corners(this) + ","
             + ThemePrefs.naviSkin(this) + ",false," + ThemePrefs.soundWrite(this) + ","
             + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + "," + ThemePrefs.lyrics(this) + ","
-            + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ");"
+            + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ","
+            + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ")", null);
         // 1.0.7: "시스템 언어 따르기"에서 순정 언어가 바뀌면 홈은 새로 뜨며 여기로 온다 → 떠 있는 하단바·팝업도 맞춘다
@@ -2837,7 +2877,11 @@ public class HomeActivity extends Activity {
             ThemePrefs.setAutoStart(this, on);
             syncFlags();
             toast(on ? "시동 후 자동 실행을 켰습니다." : "시동 후 자동 실행을 껐습니다.");
+        } else if ("extension-bar".equals(action) || "extension-widgets".equals(action)) {
+            Intent settings = SplitExtension.settings(this, "extension-widgets".equals(action));
+            if (settings == null || !open(settings)) toast("확장팩 설정을 열 수 없습니다.");
         } else if ("nav-bar-toggle".equals(action)) {
+            if (SplitExtension.hasBar()) return;
             boolean on = !ThemePrefs.navBar(this);
             ThemePrefs.setNavBar(this, on);
             if (!on) {
@@ -2881,6 +2925,7 @@ public class HomeActivity extends Activity {
             toast(on ? "퀵 컨트롤(화면 끄기·밝기·안내 음량·음성 메모·후석 취침)을 5W 순정 기능으로 직접 제어합니다."
                     : "퀵 컨트롤 직접 제어를 껐습니다. 누르면 해당 순정 화면으로 이동합니다.");
         } else if ("nav-bar-always-toggle".equals(action)) {
+            if (SplitExtension.hasBar()) return;
             boolean on = !ThemePrefs.navBarAlways(this);
             ThemePrefs.setNavBarAlways(this, on);
             syncFlags();

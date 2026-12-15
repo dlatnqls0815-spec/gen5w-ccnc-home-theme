@@ -384,6 +384,69 @@ body.is-night .hy-stat p, body.is-night .hy-soc-l { color: #a9a7a4; }
 body.is-night .hy-stat span, body.is-night .hy-soc span { color: #a9a7a4; }
 body.is-night .hy-line, body.is-night .hy-stat { border-color: rgba(255,255,255,.1); }
 body.is-night .hy-line { background: rgba(255,255,255,.1); }
+/* The external host owns paging and the handle. Center the original 608px artwork. */
+.widget #edge-handle, .widget #dots { display: none; }
+/* 1.0.36: 하단바(navbar.html) 주간 #686765 · 야간 #1b1a1b 와 배경색 통일. */
+html.widget-surface, body.widget, body.widget #stage, body.widget .card { background: #686765; }
+body.widget.is-night, body.widget.is-night #stage, body.widget.is-night .card { background: #1b1a1b; }
+body.widget #stage { padding: 0; }
+body.widget .card { border-radius: 0; }
+/* 1.0.36: 위젯 모드 흐르는 빛 점은 HybridWidget 의 네이티브 20fps ViewFlipper 가 그린다(역방향 착시·버벅임 제거). */
+body.widget .hy-parts { display: none !important; }
+body.widget .hy-track { stroke: #4e4d4b; }
+body.widget .hy-node { fill: #525150; stroke: #9d9a95; }
+body.widget .hy-ico { stroke: #c5c2bd; }
+body.widget .hy-lbl { color: #d6d4d0; }
+body.widget.is-night .hy-track { stroke: #3a3938; }
+body.widget.is-night .hy-node { fill: #2f2e2d; stroke: #5f5c58; }
+body.widget.is-night .hy-ico { stroke: #7f7c77; }
+body.widget.is-night .hy-lbl { color: #9a9690; }
+/* 452×540 카드의 작업 영역은 640×765. 순정 분할 화면의 616×608 배치는 유지한다. */
+.widget .hy-cap, .widget .hy-ready { top: 32px; font-size: 27px; line-height: 36px; }
+.widget .hy-cap, .widget .hy-mode { left: 36px; }
+.widget .hy-ready { right: 36px; }
+.widget .hy-mode { top: 77px; font-size: 43px; line-height: 55px; }
+/* 원, 회전하는 점, 글자를 한 중심으로 확대한다. */
+.widget .hy-flow {
+  position: absolute; left: 12px; top: 66px; width: 616px; height: 608px;
+  -webkit-transform-origin: 308px 294px; transform-origin: 308px 294px;
+  -webkit-transform: scale(1.14); transform: scale(1.14);
+}
+.widget .hy-line { left: 30px; right: 30px; top: 594px; }
+.widget .hy-stats { left: 20px; right: 20px; top: 621px; height: 104px; }
+.widget .hy-stat p { font-size: 26px; line-height: 34px; }
+.widget .hy-stat b { font-size: 44px; }
+.widget .hy-stat span { font-size: 22px; }
+.widget .wx-cap { top: 27px; font-size: 43px; }
+.widget .wx-ico { left: 62px; width: 220px; height: 220px; top: 204px; }
+.widget .wx-temp, .widget .wx-sub { left: 332px; width: 272px; }
+.widget .wx-temp { top: 248px; font-size: 110px; }
+.widget .wx-status { left: 26px; width: 292px; font-size: 36px; overflow: hidden; text-overflow: ellipsis; }
+.widget .wx-status, .widget .wx-sub { top: 444px; }
+.widget .wx-sub { font-size: 32px; line-height: 46px; }
+.widget .wx-more .wx-ico { top: 134px; }
+.widget .wx-more .wx-temp { top: 178px; }
+.widget .wx-more .wx-sub, .widget .wx-more .wx-status { top: 357px; }
+.widget .wx-row { left: 28px; right: 28px; top: 492px; height: 132px; }
+.widget .wx-cell b { margin-top: 28px; font-size: 27px; }
+.widget .wx-cell span { margin-top: 6px; font-size: 36px; }
+.widget .wx-upd { bottom: 37px; right: 34px; font-size: 27px; }
+.widget .wx-note { top: 564px; margin: 0; }
+.widget .wx-more .wx-note { top: auto; bottom: 37px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.widget .wx-o-name { top: 216px; }
+.widget .wx-o-temp { top: 304px; }
+.widget .lyr { top: 36px; bottom: 120px; }
+.widget .lyr-fade-top, .widget .lyr-fade-bot { display: none; }
+.widget .lyr-track { padding-right: 36px; }
+body.widget .lyr-track p { font-size: 32px; line-height: 80px; color: rgba(244,242,239,0.74); }
+body.widget .lyr-track p.past { color: rgba(244,242,239,0.44); }
+body.widget.is-night .lyr-track p { color: #9ea2a8; }
+body.widget.is-night .lyr-track p.past { color: #64686f; }
+body.widget .lyr-track p.now { color: #fff; font-size: 38px; line-height: 54px; max-height: 128px; }
+body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
+.widget .lbar { bottom: 82px; }
+.widget .ltimes { bottom: 34px; font-size: 26px; height: 34px; line-height: 34px; }
+.widget .lyr-track.anim { -webkit-transition: none; transition: none; }
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
@@ -433,17 +496,19 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       </section>
 
       <section class="page" id="page-hybrid" aria-label="하이브리드" hidden>
-        <div class="hy-svg" id="hy-svg" aria-hidden="true"></div>
-        <div class="hy-parts" id="hy-parts" aria-hidden="true"></div>
         <div class="hy-cap">하이브리드</div>
         <div class="hy-ready" id="hy-ready" hidden><i></i><span id="hy-ready-t">주행 가능</span></div>
         <div class="hy-mode" id="hy-mode">하이브리드 정보 대기</div>
+        <div class="hy-flow">
+        <div class="hy-svg" id="hy-svg" aria-hidden="true"></div>
+        <div class="hy-parts" id="hy-parts" aria-hidden="true"></div>
         <div class="hy-lbl c" id="hy-l-wheel" style="left:308px;top:112px">바퀴</div>
         <div class="hy-lbl r" id="hy-l-engine" style="left:40px;width:104px;top:279px">엔진</div>
         <div class="hy-lbl" id="hy-l-motor" style="left:466px;top:279px">모터</div>
         <div class="hy-lbl c" id="hy-l-batt" style="left:308px;top:444px">배터리</div>
-        <div class="hy-soc" id="hy-soc"><b id="hy-soc-n">-</b><span>/ 8</span></div>
-        <div class="hy-soc-l">배터리 잔량</div>
+        <div class="hy-soc" id="hy-soc" style="display:none"><b id="hy-soc-n">-</b><span>/ 8</span></div>
+        <div class="hy-soc-l" id="hy-soc-label" style="display:none">배터리 잔량</div>
+        </div>
         <div class="hy-line"></div>
         <div class="hy-stats">
           <div class="hy-stat"><p id="hy-fuel-l">순간 연비</p><div><b id="hy-fuel">-</b><span>km/L</span></div></div>
@@ -619,6 +684,20 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     }
   }
 
+  // 넓어진 위젯 칸: 왼쪽 기준으로 놓인 그림 묶음(하이브리드 원, 날씨 아이콘·기온)을 가운데로 민다.
+  var wideShiftNow = -1;
+  function wideShift(d) {
+    if (d === wideShiftNow) return;
+    wideShiftNow = d;
+    var el = document.getElementById('wide-shift');
+    if (!el) { el = document.createElement('style'); el.id = 'wide-shift'; document.body.appendChild(el); }
+    el.textContent = d <= 0 ? '' :
+      '.widget .hy-flow{left:' + (12 + d) + 'px}' +
+      '.widget .wx-ico{left:' + (62 + d) + 'px}' +
+      '.widget .wx-temp,.widget .wx-sub{left:' + (332 + d) + 'px}' +
+      '.widget .wx-status{left:' + (26 + d) + 'px}';
+  }
+
   function fit() {
     var rw = window.innerWidth || document.documentElement.clientWidth || 0;
     var rh = window.innerHeight || document.documentElement.clientHeight || 0;
@@ -627,7 +706,16 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     var h = rh || 632;
     var sx = w / 640;
     var scaledH = sx > 0 ? Math.round(h / sx) : 632;
-    if (scaledH >= 595) {
+    if (document.body.classList.contains('widget') && rw > 0 && rh > 0) {
+      // 1.0.35: 위젯 칸(616×602, 깃허브 원본 INSET=12 비율)은 작업 영역 높이 765 기준으로 맞춰 비율을 유지한다.
+      stageScale = h / 765;
+      var sw = Math.max(640, Math.round(w / stageScale));
+      stage.style.width = sw + 'px';
+      stage.style.height = '765px';
+      stage.style.left = '0px';
+      stage.style.top = '0px';
+      wideShift(Math.round((sw - 640) / 2));
+    } else if (scaledH >= 595) {
       stageScale = sx;
       stage.style.width = '640px';
       stage.style.height = scaledH + 'px';
@@ -823,7 +911,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
   function scrollLyricsTo(idx, animate) {
     if (!lyricsLineEls.length) return;
     var viewH = lyrView.clientHeight || 488;
-    var anchor = Math.round(viewH * 0.42);
+    var anchor = Math.round(viewH * (document.body.classList.contains('widget') ? 0.5 : 0.42));
     var targetEl = lyricsLineEls[idx >= 0 ? idx : 0];
     if (!targetEl) return;
     var center = targetEl.offsetTop + Math.round(targetEl.offsetHeight / 2);
@@ -939,7 +1027,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       '<g class="hy-ico" transform="translate(' + x + ',' + y + ')"' + (on ? ' style="stroke:' + color + '"' : '') + '>' + HY_ICONS[icon] + '</g>';
   }
   function hySegments(soc) {
-    if (typeof soc !== 'number' || soc < 0 || soc >= 255) return -1;
+    if (typeof soc !== 'number' || !isFinite(soc) || soc < 0 || soc > 200 || soc !== Math.floor(soc)) return -1;
     if (soc <= 8) return soc;
     // 실차 DISPLAY_SOC 는 72~133 (0.5% 단위로 보임, 2026-11-30~12-01 로그). 8칸으로 나눈다.
     return Math.max(0, Math.min(8, Math.round(Math.min(100, soc / 2) / 12.5)));
@@ -988,14 +1076,16 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       hyArc(180, 270, ew, HY_ORANGE) + hyArc(270, 360, wm, cWm) + hyArc(0, 90, mb, cMb) + hyArc(90, 180, eb, HY_ORANGE) +
       hyNode(HY_CX, HY_CY - HY_R, 'wheel', wheelC) + hyNode(HY_CX - HY_R, HY_CY, 'engine', engineC) +
       hyNode(HY_CX + HY_R, HY_CY, 'motor', motorC) + hyNode(HY_CX, HY_CY + HY_R, 'batt', battC) +
-      '<path d="M311,211l-9,13h7l-3,10l10,-14h-7z" fill="' + segC + '"/>' +
+      (seg < 0 ? '' : '<path d="M311,211l-9,13h7l-3,10l10,-14h-7z" fill="' + segC + '"/>' +
       '<rect class="hy-shell" x="236" y="339" width="141" height="24" rx="5"/>' +
-      '<rect x="378" y="345" width="5" height="12" rx="1.5" fill="rgba(255,255,255,.4)"/>' + cells + '</svg>';
+      '<rect x="378" y="345" width="5" height="12" rx="1.5" fill="rgba(255,255,255,.4)"/>' + cells) + '</svg>';
     hyParts.innerHTML = hyParticles(180, 270, ew, HY_ORANGE) + hyParticles(270, 360, wm, cWm) +
       hyParticles(0, 90, mb, cMb) + hyParticles(90, 180, eb, HY_ORANGE);
     hyLabel('hy-l-wheel', wheelC); hyLabel('hy-l-engine', engineC); hyLabel('hy-l-motor', motorC); hyLabel('hy-l-batt', battC);
     }
     document.getElementById('hy-mode').textContent = mode >= 0 ? (HY_NAMES[mode] || '하이브리드') : '하이브리드 정보 대기';
+    document.getElementById('hy-soc').style.display = seg >= 0 ? '' : 'none';
+    document.getElementById('hy-soc-label').style.display = seg >= 0 ? '' : 'none';
     document.getElementById('hy-soc-n').textContent = seg >= 0 ? String(seg) : '-';
     document.getElementById('hy-fuel-l').textContent = fuelLabel;
     document.getElementById('hy-fuel').textContent = fuelRaw > 0 ? (fuelRaw / 10).toFixed(1) : '-';
@@ -1007,7 +1097,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     document.getElementById('hy-ready-t').textContent = info.ready === 1 ? '주행 가능' : '시동 대기';
   }
   function syncHybridLive() {
-    if (currentPageName() === 'hybrid' && !document.hidden) hyPage.classList.add('hy-live');
+    if (currentPageName() === 'hybrid' && (!document.hidden || document.body.classList.contains('widget'))) hyPage.classList.add('hy-live');
     else hyPage.classList.remove('hy-live');
   }
   // 1.0.19: 날씨 페이지. 순정 날씨(StockWeather) + 공조 바깥 기온(StockClimate) 을 NavBarService 가 weather(w, c) 로 보낸다.
@@ -1022,7 +1112,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     var list = [];
     for (var i = 0; i < pageOrder.length; i++) {
       var n = pageOrder[i];
-      if (!pageOff[n] && (n !== 'hybrid' || hyAvailable)) list.push(n);
+      if (!pageOff[n] && (n !== 'hybrid' || hyAvailable || document.body.classList.contains('widget'))) list.push(n);
     }
     if (!list.length) list = ['album'];
     visiblePages = list;
@@ -1125,9 +1215,10 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     var cap = dt && dt.loc ? String(dt.loc) : '날씨';
     var row = '';
     if (cells.length && key !== 'none') {
-      var w = Math.floor(584 / cells.length);
+      // 1.0.34: 줄 폭(넓어진 위젯 칸 포함)을 칸 수로 나눈다.
+      var w = Math.floor(10000 / cells.length) / 100;
       for (var ci = 0; ci < cells.length; ci++)
-        row += '<div class="wx-cell" style="width:' + w + 'px"><b>' + wxEsc(cells[ci][0]) + '</b><span class="' + cells[ci][2] + '">' +
+        row += '<div class="wx-cell" style="width:' + w + '%"><b>' + wxEsc(cells[ci][0]) + '</b><span class="' + cells[ci][2] + '">' +
           wxEsc(cells[ci][1]) + '</span></div>';
       row = '<div class="wx-row">' + row + '</div>';
     }
@@ -1642,10 +1733,10 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
       var info = null;
       try { info = json ? JSON.parse(json) : null; } catch (e) { info = null; }
       var ok = !!info && !info.failure && typeof info.mode === 'number';
-      if (ok) renderHybrid(info);
+      renderHybrid(ok ? info : {});
       if (ok !== hyAvailable) {
         hyAvailable = ok;
-        hyPage.hidden = !ok;
+        hyPage.hidden = !ok && !document.body.classList.contains('widget');
         syncPageLayout();   // 보던 페이지(이름)는 그대로
         syncHybridLive();
       }
@@ -1685,8 +1776,19 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
     }
   };
 
+  window.K8Split.widget = function (name, dark) {
+    document.documentElement.classList.add('widget-surface');
+    document.body.classList.add('widget');
+    if (name === 'hybrid') hyPage.hidden = false;
+    window.K8Split.night(dark);
+    window.K8Split.pages(JSON.stringify(PAGE_NAMES.map(function (id) {
+      return { id: id, enabled: id === name };
+    })));
+    stage.classList.remove('is-loading');
+    fit();
+  };
   setInterval(function () {
-    if (document.hidden || !playing) return;
+    if ((document.hidden && !document.body.classList.contains('widget')) || !playing) return;
     if (dur > 0) renderProgress(false);
     if (currentPageName() === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
   }, 250);
@@ -1700,7 +1802,7 @@ body.is-night .hy-line { background: rgba(255,255,255,.1); }
   send('split-ready');
 
   // PC 미리보기 데모 (K8NavBar 인터페이스가 없을 때만)
-  if (!window.K8NavBar) {
+  if (!window.K8NavBar && !/[?&]widget=1/.test(location.search)) {
     window.K8Split.media('노래 제목 예시', '가수 이름', true, 102000, 253000, 'bt', '앨범 이름');
     window.K8Split.cover('');
     window.K8Split.lyrics('노래 제목 예시\n가수 이름', JSON.stringify({

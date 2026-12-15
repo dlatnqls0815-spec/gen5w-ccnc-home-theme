@@ -27,6 +27,24 @@ public final class PopupGuardService extends Service {
     private static final String TAG = "K8HomePopup";
     private volatile StockMedia media = StockMedia.EMPTY;
     static volatile boolean callActive;
+
+    /** 통화·발신·수신 중이면 true (순정 전화 팝업/화면을 미디어 팝업 차단이 건드리지 않게 보호). */
+    static boolean isCallActive(Context context) {
+        if (callActive) return true;
+        if (context == null) return false;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int m = am.getMode();
+                if (m == android.media.AudioManager.MODE_IN_CALL
+                        || m == android.media.AudioManager.MODE_IN_COMMUNICATION
+                        || m == android.media.AudioManager.MODE_RINGTONE) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
     /** 블루투스 서비스의 재생 위치 방송(1초마다). 곡이 바뀌면 위치 -1 이거나 길이가 바뀌거나 위치가 처음으로 돌아간다. */
     static final String BT_POSITION = "com.broadcom.bt.avrcp.profile.action.CURRENT_PLAY_POSITION";
     private long lastPos = Long.MIN_VALUE, lastLen = Long.MIN_VALUE;
@@ -77,16 +95,29 @@ public final class PopupGuardService extends Service {
                     || "com.hkmc.bluelink.call.widgetupdate".equals(action)) {
                 Bundle e = intent.getExtras();
                 boolean inv = e != null && Boolean.TRUE.equals(e.get("invisible"));
-                String st = e == null ? "" : String.valueOf(e.get("call_state"));
-                callActive = !inv && e != null && !st.isEmpty() && !"null".equals(st) && !"0".equals(st)
-                    && !"IDLE".equalsIgnoreCase(st);
+                boolean active = false;
+                if (!inv && e != null) {
+                    Object code = e.get("phone_call_state");
+                    if (code instanceof Number) {
+                        int c = ((Number) code).intValue();
+                        // StockPhone 기준: 0/3 = 종료·대기, 1/2/4/5/6/9 = 발신·통화·전환·보류·수신
+                        active = c != 0 && c != 3;
+                    } else {
+                        String st = String.valueOf(e.get("call_state"));
+                        active = !st.isEmpty() && !"null".equals(st) && !"0".equals(st)
+                            && !"3".equals(st) && !"IDLE".equalsIgnoreCase(st);
+                    }
+                }
+                boolean was = callActive;
+                callActive = active;
+                if (active && !was) MediaKeys.stopPopupCancel();
                 return;
             }
             if (BT_POSITION.equals(action)) {
                 long pos = number(intent, "POSITION"), len = number(intent, "LENGTH");
                 boolean changed = pos < 0 || (lastLen > 0 && len > 0 && len != lastLen)
                     || (lastPos > 5000 && pos >= 0 && pos + 3000 < lastPos);
-                if (changed && lastPos != Long.MIN_VALUE) {
+                if (changed && lastPos != Long.MIN_VALUE && !isCallActive(PopupGuardService.this)) {
                     MediaKeys.cancelStockPopup(PopupGuardService.this, "bt");
                     Log.i(TAG, "track position reset: stock popup cancel window");
                 }
@@ -97,14 +128,14 @@ public final class PopupGuardService extends Service {
             if (StockMedia.MODE_CHANGED.equals(action)) {
                 Bundle extras = intent.getExtras();
                 Object raw = extras == null ? null : extras.get(StockMedia.MODE_TYPE);
-                if (raw instanceof Number) {
+                if (raw instanceof Number && !isCallActive(PopupGuardService.this)) {
                     String[] src = StockMedia.modeSource(((Number) raw).intValue());
                     if (src != null) {
                         MediaKeys.cancelStockPopup(PopupGuardService.this, src[0]);
                         Log.i(TAG, "mode changed to " + src[0] + ": stock popup cancel window");
                     }
                 }
-            } else if (StockMedia.RADIO.equals(action)) {
+            } else if (StockMedia.RADIO.equals(action) && !isCallActive(PopupGuardService.this)) {
                 // 라디오 위젯 방송은 대역/주파수/방송국/프리셋 변경 직후 오므로 즉시 라디오 OSD 취소 창을 연다.
                 MediaKeys.cancelStockPopup(PopupGuardService.this, "radio");
             }
@@ -117,7 +148,7 @@ public final class PopupGuardService extends Service {
             // 순정 멜론·지니도 곡이 바뀌면 오른쪽 곡 팝업을 띄운다(사용자 요청 2026-12-01: 멜론·지니 팝업 차단)
             boolean mediaSrc = "bt".equals(next.source) || radioSrc || "usb".equals(next.source) || "nature".equals(next.source)
                 || "melon".equals(next.source) || "genie".equals(next.source);
-            if (mediaSrc && !next.title.isEmpty()
+            if (mediaSrc && !next.title.isEmpty() && !isCallActive(PopupGuardService.this)
                     && (media.title.isEmpty() || !next.source.equals(media.source)
                         || !next.title.equals(media.title)
                         || (radioSrc && !next.artist.equals(media.artist)))) {
@@ -142,6 +173,7 @@ public final class PopupGuardService extends Service {
                     @Override public Object invoke(Object p, Method method, Object[] args) {
                         String name = method.getName();
                         if ("onOsdShow".equals(name)) {
+                            if (isCallActive(PopupGuardService.this)) return null;
                             // 어떤 OSD든 뜰 때 비동기 스레드에서 라디오(6)·미디어(1)·자연의 소리(10) 여부만 확인해 즉시 닫는다.
                             String src = media.source;
                             MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, src);
@@ -153,6 +185,7 @@ public final class PopupGuardService extends Service {
                             int a = ((Number) args[0]).intValue();
                             int b = ((Number) args[1]).intValue();
                             Log.i(TAG, "onOsdChanged(" + a + ", " + b + ")");
+                            if (isCallActive(PopupGuardService.this)) return null;
                             if (isMediaOsdType(a) || isMediaOsdType(b)) {
                                 // 뜬 OSD 종류로 필요한 취소만(라디오 6·자연의 소리 10·그 밖은 지금 음원)
                                 String osdSource = a == MediaKeys.OSD_TYPE_RADIO || b == MediaKeys.OSD_TYPE_RADIO ? "radio"
