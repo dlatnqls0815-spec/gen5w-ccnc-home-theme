@@ -208,7 +208,7 @@ final class StockPhone implements BluetoothProfile.ServiceListener {
                 if (!callSource.equals(source)) return false;
                 clearCall();
                 return true;
-            case 1:
+            case 1: label = "전화 거는 중"; break;
             case 2: label = "통화 진행 중"; break;
             case 4: label = "통화 전환 중"; break;
             case 5: label = "통화 보류"; break;

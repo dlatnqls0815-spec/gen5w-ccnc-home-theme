@@ -288,17 +288,6 @@ public class HomeActivity extends Activity {
         uiHandler.postDelayed(radioProgramTick, 30000);
     }
 
-    // 1.0.37: 홈 화면이 com.android.launcher3.view.Launcher 이름이라 순정 블루투스 서비스가
-    // 폰 발신 시 InCallScreen 을 막을 수 있다. 홈이 여전히 앞 화면이면 350ms 뒤 순정 전화 화면을 열어 보완한다.
-    private final Runnable openPhoneOnCall = new Runnable() {
-        @Override public void run() {
-            if (!activityResumed || isFinishing() || isDestroyed()) return;
-            if (StockRadio.rearViewOn(HomeActivity.this)) return;
-            if (!"블루투스".equals(phone.callSource()) || phone.callState().isEmpty()) return;
-            open(StockApps.PHONE);
-        }
-    };
-
     private final Runnable radioProgramTick = new Runnable() {
         @Override public void run() { if (activityResumed) requestRadioProgram(); }
     };
@@ -417,21 +406,8 @@ public class HomeActivity extends Activity {
                 syncControls();
                 return;
             }
-            boolean wasBtCall = "블루투스".equals(phone.callSource()) && !phone.callState().isEmpty();
             if (phone.updateCall(action, intent.getExtras())) {
                 syncPhone();
-                boolean nowBtCall = "블루투스".equals(phone.callSource()) && !phone.callState().isEmpty();
-                if (!nowBtCall) {
-                    uiHandler.removeCallbacks(openPhoneOnCall);
-                } else if (!wasBtCall && activityResumed && !StockRadio.rearViewOn(HomeActivity.this)) {
-                    Object rawCode = intent.getExtras() == null ? null : intent.getExtras().get("phone_call_state");
-                    int code = rawCode instanceof Number ? ((Number) rawCode).intValue() : -1;
-                    // 발신·통화 시작(1/2)만 보완 실행(수신 6은 순정 수신 팝업과 겹치지 않게 건드리지 않는다).
-                    if (code == 1 || code == 2) {
-                        uiHandler.removeCallbacks(openPhoneOnCall);
-                        uiHandler.postDelayed(openPhoneOnCall, 350L);
-                    }
-                }
                 return;
             }
             if (intent != usbTuneConfirmed) {
@@ -928,7 +904,6 @@ public class HomeActivity extends Activity {
         cancelStreamWidgetRefresh();   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
         visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
-        uiHandler.removeCallbacks(openPhoneOnCall);
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로

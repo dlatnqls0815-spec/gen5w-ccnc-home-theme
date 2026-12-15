@@ -1007,14 +1007,20 @@ final class MediaKeys {
     }
 
     static void cancelMediaOsdAsync(Context context, final String source) {
-        if (PopupGuardService.isCallActive(context)) return;
         final Context app = context.getApplicationContext();
         final boolean stream = StockMedia.isStreaming(source);
         final boolean usb = "usb".equals(source);
         if (usb && !usbSplitInitTried) initUsbPopupGuard(app);
         Runnable check = new Runnable() {
             @Override public void run() {
-                if (PopupGuardService.isCallActive(app)) return;
+                boolean inCall = PopupGuardService.isCallActive(app);
+                // 통화 중에는 전화 팝업을 건드리지 않는 앱 전용 바인더 취소(라디오·USB·스트리밍)만 수행하고 광역 방송(PAGE_CHANGED/SPLIT_CONTROL)은 생략.
+                if (inCall) {
+                    if (stream) cancelStreamOsdNow(app);
+                    if (usb) cancelUsbOsdNow(app);
+                    cancelRadioOsdNow(app);
+                    return;
+                }
                 boolean radioShowing = false;
                 boolean mediaShowing = false;
                 Object mgr = splitScreenManager(app);

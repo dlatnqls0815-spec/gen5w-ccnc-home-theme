@@ -27,8 +27,23 @@ public final class PopupGuardService extends Service {
     private static final String TAG = "K8HomePopup";
     private volatile StockMedia media = StockMedia.EMPTY;
     static volatile boolean callActive;
+    static volatile String callStateLabel = "", callCaller = "", callSource = "";
+    static volatile long callStartedAt;
+    static volatile int callSessionSeq;
 
-    /** 통화·발신·수신 중이면 true (순정 전화 팝업/화면을 미디어 팝업 차단이 건드리지 않게 보호). */
+    static String callLabelFor(int code) {
+        switch (code) {
+            case 1: return "전화 거는 중";
+            case 2: return "통화 진행 중";
+            case 4: return "통화 전환 중";
+            case 5: return "통화 보류";
+            case 6: return "전화 수신 중";
+            case 9: return "수신 통화 대기";
+            default: return "";
+        }
+    }
+
+    /** 통화·발신·수신 중이면 true (순정 전화 팝업/화면을 광역 팝업 차단이 건드리지 않게 보호). */
     static boolean isCallActive(Context context) {
         if (callActive) return true;
         if (context == null) return false;
@@ -96,19 +111,41 @@ public final class PopupGuardService extends Service {
                 Bundle e = intent.getExtras();
                 boolean inv = e != null && Boolean.TRUE.equals(e.get("invisible"));
                 boolean active = false;
+                String label = "";
                 if (!inv && e != null) {
                     Object code = e.get("phone_call_state");
                     if (code instanceof Number) {
                         int c = ((Number) code).intValue();
                         // StockPhone 기준: 0/3 = 종료·대기, 1/2/4/5/6/9 = 발신·통화·전환·보류·수신
                         active = c != 0 && c != 3;
+                        label = callLabelFor(c);
                     } else {
                         String st = String.valueOf(e.get("call_state"));
                         active = !st.isEmpty() && !"null".equals(st) && !"0".equals(st)
                             && !"3".equals(st) && !"IDLE".equalsIgnoreCase(st);
+                        if (active) label = "통화 진행 중";
                     }
                 }
                 boolean was = callActive;
+                if (active) {
+                    String src = "com.hkmc.phone.widgetupdate".equals(action) ? "블루투스"
+                        : "com.hkmc.carplay.call.widgetupdate".equals(action) ? "Apple CarPlay"
+                        : ("hyundai".equals(HeadUnitInfo.vehicleBrand(PopupGuardService.this)) ? "마이현대" : "Kia Connect");
+                    String who = StockMedia.text(e == null ? null : e.get("phone_call_name"));
+                    if (who.isEmpty()) who = StockMedia.text(e == null ? null : e.get("phone_call_number"));
+                    callStateLabel = label.isEmpty() ? "통화 진행 중" : label;
+                    callCaller = who;
+                    callSource = src;
+                    if (!was) {
+                        callStartedAt = android.os.SystemClock.elapsedRealtime();
+                        callSessionSeq++;
+                    }
+                } else {
+                    callStateLabel = "";
+                    callCaller = "";
+                    callSource = "";
+                    callStartedAt = 0L;
+                }
                 callActive = active;
                 if (active && !was) MediaKeys.stopPopupCancel();
                 return;
@@ -173,11 +210,10 @@ public final class PopupGuardService extends Service {
                     @Override public Object invoke(Object p, Method method, Object[] args) {
                         String name = method.getName();
                         if ("onOsdShow".equals(name)) {
-                            if (isCallActive(PopupGuardService.this)) return null;
-                            // 어떤 OSD든 뜰 때 비동기 스레드에서 라디오(6)·미디어(1)·자연의 소리(10) 여부만 확인해 즉시 닫는다.
+                            // 어떤 OSD든 뜰 때 비동기 스레드에서 미디어 전용 OSD만 확인해 닫는다(통화 중엔 광역 방송 금지).
                             String src = media.source;
                             MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, src);
-                            if (StockMedia.isStreaming(src)) {
+                            if (StockMedia.isStreaming(src) && !isCallActive(PopupGuardService.this)) {
                                 MediaKeys.cancelStockPopup(PopupGuardService.this, src);
                             }
                         } else if ("onOsdChanged".equals(name) && args != null && args.length >= 2
@@ -185,14 +221,15 @@ public final class PopupGuardService extends Service {
                             int a = ((Number) args[0]).intValue();
                             int b = ((Number) args[1]).intValue();
                             Log.i(TAG, "onOsdChanged(" + a + ", " + b + ")");
-                            if (isCallActive(PopupGuardService.this)) return null;
                             if (isMediaOsdType(a) || isMediaOsdType(b)) {
                                 // 뜬 OSD 종류로 필요한 취소만(라디오 6·자연의 소리 10·그 밖은 지금 음원)
                                 String osdSource = a == MediaKeys.OSD_TYPE_RADIO || b == MediaKeys.OSD_TYPE_RADIO ? "radio"
                                     : a == MediaKeys.OSD_TYPE_NATURESOUND || b == MediaKeys.OSD_TYPE_NATURESOUND ? "nature"
                                     : media.source;
                                 MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, osdSource);
-                                MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);
+                                if (!isCallActive(PopupGuardService.this)) {
+                                    MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);
+                                }
                             }
                         } else if ("toString".equals(name)) {
                             return "K8HomeSplitOsdListener";

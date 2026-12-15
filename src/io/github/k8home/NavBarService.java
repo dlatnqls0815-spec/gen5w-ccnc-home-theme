@@ -372,6 +372,13 @@ public final class NavBarService extends Service {
                 endSession(); // never draw over the rear camera; the stock row comes back
                 return;
             }
+            if ("com.hkmc.phone.widgetupdate".equals(action)
+                    || "com.hkmc.carplay.call.widgetupdate".equals(action)
+                    || "com.hkmc.bluelink.call.widgetupdate".equals(action)) {
+                handler.removeCallbacks(callBannerSyncPost);
+                handler.postDelayed(callBannerSyncPost, 40L);
+                return;
+            }
             if (PopupGuardService.BT_POSITION.equals(action)) {
                 Object pos = intent.getExtras() == null ? null : intent.getExtras().get("POSITION");
                 if ("bt".equals(media.source) && pos instanceof Number) {
@@ -537,6 +544,7 @@ public final class NavBarService extends Service {
                 }
                 syncSkin(!searchSuspended && !onSubScreen, !splitSoon);   // 하위 화면에선 손잡이도 숨긴다(분할 중엔 남김)
                 boolean callYield = ownSplitPanel() && PopupGuardService.isCallActive(NavBarService.this);
+                syncCallBanner();
                 if (callYield) {
                     if (splitPanel != null) closeSplitPanel("call active");
                 } else if (!split && now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS) {
@@ -850,6 +858,9 @@ public final class NavBarService extends Service {
         filter.addAction(StockNavigation.REARVIEW_ON);
         filter.addAction(NAVI_SCREEN_CHANGED);
         filter.addAction(PopupGuardService.BT_POSITION);
+        filter.addAction("com.hkmc.phone.widgetupdate");
+        filter.addAction("com.hkmc.carplay.call.widgetupdate");
+        filter.addAction("com.hkmc.bluelink.call.widgetupdate");
         StockMedia.addActions(filter);
         registerReceiver(receiver, filter);
         listenStockSplit(true);
@@ -3070,6 +3081,7 @@ public final class NavBarService extends Service {
             if (splitPanel != null) splitPanel.setBackgroundColor(barNight == 1 ? 0xff1b1a1b : 0xff686765);
             evalSplit("night(" + (barNight == 1) + ")");
         }
+        if (nightChanged && callBanner != null) syncCallBanner();
         String barScript = "window.K8NavBarView.route(" + quote(data.distance) + ","
             + quote(data.remaining) + "," + quote(data.destination) + "," + data.active + ","
             + quote(data.arrival) + "," + quote(data.road) + ");"
@@ -3426,6 +3438,7 @@ public final class NavBarService extends Service {
         dismissPanel();
         closeSheet();
         removeGuide();
+        removeCallBanner();
         if (!wasAttached) return;
         // 하단바가 사라진 이유를 늘 남긴다(차에서 "K8HomeNavBar bar hidden" 으로 확인, 사용자 요청 2026-12-01)
         String hiddenLine = "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
@@ -3496,5 +3509,205 @@ public final class NavBarService extends Service {
 
     private static String quote(String value) {
         return JSONObject.quote(value).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+    }
+
+    // 1.0.38: HMG-API 미설치 지도 화면 상단 중앙에 띄우는 ccNC 플로팅 통화 정보 배너(순정 수신 팝업과 안 겹침).
+    private android.view.View callBanner;
+    private android.widget.TextView callBannerSub, callBannerWho;
+    private android.graphics.drawable.GradientDrawable callBannerBg, callBannerCloseBg;
+    private int dismissedCallSeq = -1;
+    private int callBannerNight = -1;
+    private final Runnable callBannerSyncPost = new Runnable() {
+        @Override public void run() { syncCallBanner(); }
+    };
+    private final Runnable callBannerTick = new Runnable() {
+        @Override public void run() {
+            if (callBanner == null) return;
+            updateCallBannerText();
+            handler.postDelayed(this, 1000L);
+        }
+    };
+
+    private static String formatCallElapsed(long startedAt) {
+        if (startedAt <= 0L) return "";
+        long sec = Math.max(0L, (SystemClock.elapsedRealtime() - startedAt) / 1000L);
+        long m = sec / 60L, s = sec % 60L;
+        return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+    }
+
+    private void updateCallBannerText() {
+        if (callBannerSub == null || callBannerWho == null) return;
+        String st = PopupGuardService.callStateLabel;
+        if (st == null || st.isEmpty()) st = "통화 진행 중";
+        String src = PopupGuardService.callSource;
+        String elapsed = formatCallElapsed(PopupGuardService.callStartedAt);
+        StringBuilder sb = new StringBuilder(st);
+        if (src != null && !src.isEmpty()) sb.append(" · ").append(src);
+        if (!elapsed.isEmpty()) sb.append("  ").append(elapsed);
+        callBannerSub.setText(sb.toString());
+        String who = PopupGuardService.callCaller;
+        callBannerWho.setText((who == null || who.isEmpty()) ? "전화 통화" : who);
+    }
+
+    private void syncCallBanner() {
+        boolean show = attached && !sessionEnded && !SplitExtension.hasPanel()
+            && PopupGuardService.callActive
+            && PopupGuardService.callSessionSeq != dismissedCallSeq
+            && !StockRadio.rearViewOn(this);
+        if (!show) {
+            removeCallBanner();
+            return;
+        }
+        int night = barNight == 1 ? 1 : 0;
+        if (callBanner == null) {
+            try {
+                Point size = new Point();
+                windows.getDefaultDisplay().getRealSize(size);
+                float s = size.x / (float) REFERENCE_WIDTH;
+                int w = Math.round(660f * s), h = Math.round(110f * s);
+                android.widget.LinearLayout root = new android.widget.LinearLayout(this);
+                root.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                root.setGravity(Gravity.CENTER_VERTICAL);
+                int padH = Math.round(20f * s);
+                root.setPadding(padH, 0, Math.round(16f * s), 0);
+                callBannerBg = new android.graphics.drawable.GradientDrawable();
+                callBannerBg.setCornerRadius(24f * s);
+                callBannerBg.setStroke(Math.max(1, Math.round(1.5f * s)), 0x38ffffff);
+                root.setBackground(callBannerBg);
+
+                int icoSz = Math.round(64f * s);
+                android.view.View ico = new android.view.View(this) {
+                    private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                    private final android.graphics.Path phonePath = new android.graphics.Path();
+                    @Override protected void onDraw(android.graphics.Canvas c) {
+                        float r = Math.min(getWidth(), getHeight()) * 0.5f;
+                        p.setStyle(android.graphics.Paint.Style.FILL);
+                        p.setColor(0xff22a866);
+                        c.drawCircle(getWidth() * 0.5f, getHeight() * 0.5f, r, p);
+                        float sc = getWidth() / 44f;
+                        c.save();
+                        c.translate(10f * sc, 10f * sc);
+                        c.scale(sc, sc);
+                        p.setColor(0xffffffff);
+                        phonePath.reset();
+                        phonePath.moveTo(6.6f, 10.8f);
+                        phonePath.cubicTo(8.1f, 13.7f, 10.3f, 15.9f, 13.2f, 17.4f);
+                        phonePath.lineTo(15.4f, 15.2f);
+                        phonePath.lineTo(16.4f, 15.0f);
+                        phonePath.lineTo(20.0f, 15.6f);
+                        phonePath.lineTo(21.0f, 16.6f);
+                        phonePath.lineTo(21.0f, 20.0f);
+                        phonePath.lineTo(20.0f, 21.0f);
+                        phonePath.cubicTo(10.6f, 21.0f, 3.0f, 13.4f, 3.0f, 4.0f);
+                        phonePath.lineTo(4.0f, 3.0f);
+                        phonePath.lineTo(7.5f, 3.0f);
+                        phonePath.lineTo(8.5f, 4.0f);
+                        phonePath.lineTo(9.1f, 7.6f);
+                        phonePath.lineTo(8.9f, 8.6f);
+                        phonePath.close();
+                        c.drawPath(phonePath, p);
+                        c.restore();
+                    }
+                };
+                android.widget.LinearLayout.LayoutParams icoLp = new android.widget.LinearLayout.LayoutParams(icoSz, icoSz);
+                icoLp.rightMargin = Math.round(18f * s);
+                root.addView(ico, icoLp);
+
+                android.widget.LinearLayout meta = new android.widget.LinearLayout(this);
+                meta.setOrientation(android.widget.LinearLayout.VERTICAL);
+                callBannerSub = new android.widget.TextView(this);
+                callBannerSub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s);
+                callBannerSub.setTextColor(0xff7ee2b0);
+                callBannerSub.setSingleLine(true);
+                callBannerSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                callBannerWho = new android.widget.TextView(this);
+                callBannerWho.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 29f * s);
+                callBannerWho.setTextColor(0xffffffff);
+                callBannerWho.setSingleLine(true);
+                callBannerWho.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                meta.addView(callBannerSub);
+                meta.addView(callBannerWho);
+                android.widget.LinearLayout.LayoutParams metaLp = new android.widget.LinearLayout.LayoutParams(0, -2, 1f);
+                metaLp.rightMargin = Math.round(14f * s);
+                root.addView(meta, metaLp);
+
+                android.widget.TextView openBtn = new android.widget.TextView(this);
+                openBtn.setText("통화 화면");
+                openBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 21f * s);
+                openBtn.setTextColor(0xffffffff);
+                openBtn.setGravity(Gravity.CENTER);
+                android.graphics.drawable.GradientDrawable openBg = new android.graphics.drawable.GradientDrawable();
+                openBg.setCornerRadius(30f * s);
+                openBg.setColor(0xff1e8a79);
+                openBtn.setBackground(openBg);
+                openBtn.setOnClickListener(new android.view.View.OnClickListener() {
+                    @Override public void onClick(android.view.View v) { StockApps.open(NavBarService.this, StockApps.PHONE); }
+                });
+                android.widget.LinearLayout.LayoutParams openLp = new android.widget.LinearLayout.LayoutParams(
+                    Math.round(128f * s), Math.round(58f * s));
+                openLp.rightMargin = Math.round(12f * s);
+                root.addView(openBtn, openLp);
+
+                android.widget.TextView closeBtn = new android.widget.TextView(this);
+                closeBtn.setText("✕");
+                closeBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * s);
+                closeBtn.setTextColor(0xffe4e2df);
+                closeBtn.setGravity(Gravity.CENTER);
+                callBannerCloseBg = new android.graphics.drawable.GradientDrawable();
+                callBannerCloseBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                closeBtn.setBackground(callBannerCloseBg);
+                closeBtn.setOnClickListener(new android.view.View.OnClickListener() {
+                    @Override public void onClick(android.view.View v) {
+                        dismissedCallSeq = PopupGuardService.callSessionSeq;
+                        removeCallBanner();
+                    }
+                });
+                int clsSz = Math.round(54f * s);
+                root.addView(closeBtn, new android.widget.LinearLayout.LayoutParams(clsSz, clsSz));
+
+                root.setOnClickListener(new android.view.View.OnClickListener() {
+                    @Override public void onClick(android.view.View v) { StockApps.open(NavBarService.this, StockApps.PHONE); }
+                });
+
+                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    w, h, WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT);
+                lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                lp.y = Math.round(14f * s);
+                callBannerNight = -1;
+                windows.addView(root, lp);
+                callBanner = root;
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "call banner attach failed", failure);
+                callBanner = null;
+                return;
+            }
+        }
+        if (night != callBannerNight) {
+            callBannerNight = night;
+            if (callBannerBg != null) callBannerBg.setColor(night == 1 ? 0xff1b1a1b : 0xff686765);
+            if (callBannerCloseBg != null) callBannerCloseBg.setColor(night == 1 ? 0xff2f2e2d : 0xff525150);
+        }
+        updateCallBannerText();
+        handler.removeCallbacks(callBannerTick);
+        handler.postDelayed(callBannerTick, 1000L);
+    }
+
+    private void removeCallBanner() {
+        handler.removeCallbacks(callBannerSyncPost);
+        handler.removeCallbacks(callBannerTick);
+        android.view.View v = callBanner;
+        callBanner = null;
+        callBannerSub = null;
+        callBannerWho = null;
+        callBannerBg = null;
+        callBannerCloseBg = null;
+        callBannerNight = -1;
+        if (v == null || windows == null) return;
+        try {
+            windows.removeViewImmediate(v);
+        } catch (RuntimeException ignored) { }
     }
 }

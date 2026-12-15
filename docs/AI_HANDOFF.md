@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 1.0.38 · ccNC 플로팅 전화 정보 카드(홈·지도) · 통화 중 미디어 전용 팝업 차단 유지 (2026-12-15, PC 빌드·검증, 차 설치 대기)
+
+- 사용자 요청: 통화 중에도 미디어 팝업 차단을 유지하고 우리 ccNC 테마 스타일의 전화 정보 카드를 표시.
+- **통화 중 미디어 전용 팝업 차단 유지** (`PopupGuardService.java`, `MediaKeys.java`, `StockPhone.java`):
+  - `PopupGuardService`가 실시간 통화 상태(`callStateLabel`·`callCaller`·`callSource`·`callStartedAt`·`callSessionSeq`)를 공유하고, `phone_call_state` `1`(전화 거는 중)과 `2`(통화 진행 중)를 구분.
+  - 통화 중에는 전화 팝업을 건드리지 않는 앱 전용 바인더 취소(라디오 `setRadioRightNotification(false)`·USB `setSplitOsd(false)`·스트리밍 `setSplitMusicStreamingOsd(false)`)만 유지하고, 광역 방송(`PAGE_CHANGED`/`SPLIT_CONTROL_ACTION`)만 생략해 순정 전화 팝업과 충돌 방지.
+- **홈 화면 ccNC 플로팅 통화 정보 카드** (`assets/index.html` `#call-card`, `HomeActivity.java`):
+  - 홈 화면 상단 중앙(`#top-bar` 아래 `top:56px`, `#1b1a1b` 야간 / `#686765` 주간)에 발신자 이름·번호, 상태·출처, 실시간 통화 시간(`mm:ss`), `통화 화면` 버튼(`host('phone')`), `✕` 닫기 버튼을 표시(1.0.37의 강제 `openPhoneOnCall` 화면 이탈 제거).
+- **지도 화면 ccNC 플로팅 통화 정보 배너** (`NavBarService.java`):
+  - HMG-API 분할 위젯 미사용(`!SplitExtension.hasPanel()`) 지도 화면 상단 중앙(`y=14px`, 순정 수신 팝업·하단바와 비겹침)에 동일 디자인의 경량 네이티브 통화 배너 표시(누르면 `StockApps.PHONE` 열기, `✕`로 현재 통화만 숨김, 후방 카메라/지도 이탈/통화 종료 시 즉시 제거). HMG-API 분할 위젯 사용 시에는 기존 `PhoneCard`와 중복되지 않게 미표시.
+- 검증: `build.py`(1.0.38/266) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `b6ff15d0…feaac17a`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.38-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. PC Edge 주간/야간 `#call-card` 캡처(`private/widget-test/v38/call-card-1038.png`)·닫기/새 통화 재표시 통과, JS 오류 0.
+
 ## 1.0.37 · 순정 프로필 아바타 번호 매핑 수정 · 폰 발신/통화 팝업 보호 및 복구 (2026-12-15, PC 빌드·검증, 차 설치 대기)
 
 - 1.0.17 실차 제보(순정 v40 + 네메시스 1.17.3) 2건 수정:
