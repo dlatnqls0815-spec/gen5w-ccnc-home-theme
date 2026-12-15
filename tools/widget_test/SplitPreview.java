@@ -13,7 +13,7 @@ import kr.blackr.split.hook.StockPanelCover;
 /** Visual overlay preview only. It cannot prove how much map a vehicle draws. */
 public final class SplitPreview extends Activity {
     private static final int MAP = 1280, PANEL = 640, TOP = 626;
-    private static final String[] IDS = {"k8.hybrid", "k8.weather", "k8.lyrics"};
+    private static final String[] IDS = {"k8.hybrid", "k8.weather", "k8.lyrics", "k8.mydrive"};
     private FakeMap map;
     private FrameLayout slot, panel;
     private final StockPanelCover cover = new StockPanelCover();

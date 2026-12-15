@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as tmp:
             z.writestr('assets/bar.jar',mod.read('hooks.jar'))
     with zipfile.ZipFile(apk,'a') as z: z.write(t/'classes.dex','classes.dex')
     run('java','-jar',bt/'lib/apksigner.jar','sign','--ks',root/'.build/k8-home.p12','--ks-pass','pass:android',apk)
-    home=root/'build/k8home-1.0.39.apk'
+    home=root/'build/k8home-1.0.40.apk'
     installed=subprocess.check_output(adb+['shell','pm','path','io.github.k8home']).strip()
     skip_home=False
     if installed.startswith(b'package:/data/app/') and (preview or bench):
@@ -87,7 +87,7 @@ if bench:
 if preview:
     run(*adb,'shell','am','start','-W','-n','io.github.k8widgettest/.SplitPreview')
     raise SystemExit(0)
-for page in ['lyrics','hybrid','weather','all']:
+for page in (['mydrive'] if '--mydrive' in sys.argv else ['lyrics','hybrid','weather','mydrive','all']):
     run(*adb,'shell','am','start','-S','-W','-n','io.github.k8widgettest/.WidgetTest',*(['--es','only','k8.'+page] if page!='all' else []))
     time.sleep(3.6)
     run(*adb,'shell','screencap','-p','/data/local/tmp/k8widget.png')

@@ -364,6 +364,30 @@ body.is-night .lyr-fade-bot {
 .wx-cell span { display: block; height: 46px; line-height: 46px; font-size: 32px; color: #fff; }
 .wx-g1 { color: #6fb7ff !important; } .wx-g2 { color: #7ed3a0 !important; }
 .wx-g3 { color: #f0a35e !important; } .wx-g4 { color: #e5534b !important; }
+/* 1.0.40: 순정 분할 날씨(forecastweatherinfo)처럼 '3시간 후 · 6시간 후' 아이콘·기온·강수 확률. 있을 때만 위쪽을 조금 줄인다. */
+.wx-hr-on .wx-ico { top: 96px; width: 170px; height: 170px; left: 95px; }
+.wx-hr-on .wx-temp { top: 112px; }
+.wx-hr-on .wx-status, .wx-hr-on .wx-sub { top: 262px; }
+.wx-hr-on .wx-row { top: 362px; height: 100px; }
+.wx-hr-on .wx-cell { height: 100px; }
+.wx-hr-on .wx-cell b { margin-top: 10px; }
+.wx-hr-on .wx-upd { bottom: 8px; height: 32px; line-height: 32px; font-size: 22px; }
+.wx-hr-on .wx-upd-ico { width: 26px; height: 26px; }
+.wx-hr-on .wx-note { bottom: 8px; height: 32px; line-height: 32px; font-size: 22px; }
+.wx-hr { position: absolute; left: 16px; right: 16px; top: 466px; height: 80px; border-top: 1px solid rgba(255,255,255,.18); }
+.wx-h { float: left; height: 80px; text-align: center; white-space: nowrap; overflow: hidden; }
+.wx-h b { display: block; margin-top: 6px; height: 28px; line-height: 28px; font-size: 22px; font-weight: normal; color: #a9a7a4; }
+.wx-h span { display: block; height: 44px; line-height: 44px; font-size: 28px; color: #fff; }
+.wx-hico { display: inline-block; vertical-align: middle; width: 40px; height: 40px; margin: -4px 6px 0 0; }
+.wx-hico *, .wx-hdrop * { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.wx-hico .wx-mask { fill: #000; stroke: #000; }
+.wx-hico mask rect { fill: #fff; stroke: none; }
+.wx-hico .wx-sun, .wx-hico .wx-sun *, .wx-hico .wx-bolt { stroke: #f2c14e; }
+.wx-hico .wx-rain, .wx-hico .wx-rain * { stroke: #7fb6e6; }
+.wx-hico .wx-dim { opacity: .5; }
+.wx-h i { font-style: normal; margin-left: 14px; color: #a9d0f0; }
+.wx-hdrop { display: inline-block; vertical-align: middle; width: 22px; height: 22px; margin: -4px 3px 0 0; }
+.wx-hdrop * { stroke: #7fb6e6; stroke-width: 2; }
 @-webkit-keyframes hy-p-180-270 { 0% { -webkit-transform: rotate(200deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(250deg); opacity: 0; } }
 @-webkit-keyframes hy-p-270-180 { 0% { -webkit-transform: rotate(250deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(200deg); opacity: 0; } }
 @-webkit-keyframes hy-p-270-360 { 0% { -webkit-transform: rotate(290deg); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { -webkit-transform: rotate(340deg); opacity: 0; } }
@@ -435,6 +459,19 @@ body.widget.is-night .hy-lbl { color: #9a9690; }
 .widget .wx-more .wx-note { top: auto; bottom: 37px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .widget .wx-o-name { top: 216px; }
 .widget .wx-o-temp { top: 304px; }
+.widget .wx-hr-on .wx-ico { top: 122px; left: 72px; width: 200px; height: 200px; }
+.widget .wx-hr-on .wx-temp { top: 154px; }
+.widget .wx-hr-on .wx-sub, .widget .wx-hr-on .wx-status { top: 326px; }
+.widget .wx-hr-on .wx-row { top: 432px; height: 112px; }
+.widget .wx-hr-on .wx-cell { height: 112px; }
+.widget .wx-hr-on .wx-cell b { margin-top: 16px; }
+.widget .wx-hr-on .wx-cell span { margin-top: 4px; }
+.widget .wx-hr { left: 28px; right: 28px; top: 552px; height: 100px; }
+.widget .wx-h { height: 100px; }
+.widget .wx-h b { margin-top: 10px; height: 32px; line-height: 32px; font-size: 26px; }
+.widget .wx-h span { height: 54px; line-height: 54px; font-size: 36px; }
+.widget .wx-hico { width: 50px; height: 50px; }
+.widget .wx-hdrop { width: 26px; height: 26px; }
 .widget .lyr { top: 36px; bottom: 120px; }
 .widget .lyr-fade-top, .widget .lyr-fade-bot { display: none; }
 .widget .lyr-track { padding-right: 36px; }
@@ -447,6 +484,67 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
 .widget .lbar { bottom: 82px; }
 .widget .ltimes { bottom: 34px; font-size: 26px; height: 34px; line-height: 34px; }
 .widget .lyr-track.anim { -webkit-transition: none; transition: none; }
+/* 1.0.40: K8 마이 드라이브 자동(MyDriveWidget, HMG 분할 위젯 전용). 위젯 작업 영역 783×765 기준 좌표.
+   .md-master · .md-tile 자리는 res/layout/k8_split_mydrive.xml 의 터치 칸과 같아야 한다(둘을 같이 고칠 것). */
+#page-mydrive { top: 300%; }
+.md-cap { position: absolute; left: 36px; top: 32px; font-size: 27px; line-height: 36px; color: #d6d4d0; white-space: nowrap; }
+.md-line { position: absolute; left: 36px; right: 290px; top: 76px; height: 40px; white-space: nowrap; overflow: hidden; }
+.md-mode { display: inline-block; vertical-align: middle; height: 38px; line-height: 34px; padding: 0 16px;
+  border: 2px solid #d6d4d0; border-radius: 19px; font-size: 23px; color: #d6d4d0; }
+.md-mode.my { border-color: #8cc8ff; color: #8cc8ff; }
+.md-mode.eco { border-color: #8fd19e; color: #8fd19e; }
+.md-mode.sport { border-color: #ff9a70; color: #ff9a70; }
+.md-master { position: absolute; right: 36px; top: 26px; width: 230px; height: 64px; }
+.md-master span { position: absolute; left: 0; right: 96px; top: 0; line-height: 64px; font-size: 27px; color: #fff;
+  text-align: right; white-space: nowrap; }
+.md-sw { position: absolute; right: 0; top: 10px; width: 80px; height: 44px; border-radius: 22px; background: rgba(255,255,255,.28); }
+.md-sw i { position: absolute; left: 4px; top: 4px; width: 36px; height: 36px; border-radius: 50%; background: #fff; }
+.md-sw.on { background: #2fae9c; }
+.md-sw.on i { left: 40px; }
+.md-sw.pend { box-shadow: 0 0 0 3px rgba(255,255,255,.8); }
+.md-sw.na { opacity: .35; }
+.md-g { position: absolute; left: 36px; right: 36px; height: 100px; }
+.md-g1 { top: 136px; } .md-g2 { top: 248px; } .md-g3 { top: 360px; }
+.md-gl { position: absolute; left: 0; top: 4px; font-size: 27px; line-height: 40px; color: #fff; white-space: nowrap; }
+.md-gl small { font-size: 22px; color: #d6d4d0; margin-left: 14px; }
+.md-gl em { font-style: normal; color: #f2c14e; }
+.md-gv { position: absolute; right: 0; top: -6px; line-height: 52px; white-space: nowrap; text-align: right; }
+.md-gv b { font-size: 46px; font-weight: 700; color: #fff; }
+.md-gv span { font-size: 24px; color: #d6d4d0; margin-left: 6px; }
+.md-bar { position: absolute; left: 0; right: 0; top: 60px; height: 18px; border-radius: 9px; background: rgba(255,255,255,.22); }
+.md-bar .f { position: absolute; left: 0; top: 0; height: 18px; width: 0; border-radius: 9px; background: #2fae9c; }
+.md-bar .f.hot { background: #ff8a5c; }
+.md-bar .t, .md-bar .p { position: absolute; top: -7px; width: 4px; height: 32px; margin-left: -2px; border-radius: 2px; display: none; }
+.md-bar .t { background: #fff; }
+.md-bar .p { background: #f2c14e; }
+.md-tile { position: absolute; top: 500px; width: 225px; height: 188px; border-radius: 16px; background: rgba(0,0,0,.16); }
+.md-t1 { left: 36px; } .md-t2 { left: 279px; } .md-t3 { left: 522px; }
+.md-tile.pend { box-shadow: inset 0 0 0 3px #2fae9c; }
+.md-tn { position: absolute; left: 20px; top: 20px; font-size: 24px; line-height: 32px; color: #d6d4d0; white-space: nowrap; }
+.md-tile .md-sw { right: 16px; top: 16px; width: 72px; height: 40px; border-radius: 20px; }
+.md-tile .md-sw i { width: 32px; height: 32px; }
+.md-tile .md-sw.on i { left: 36px; }
+.md-ts { position: absolute; left: 20px; right: 16px; top: 82px; font-size: 40px; line-height: 50px; font-weight: 700; color: #fff;
+  white-space: nowrap; overflow: hidden; }
+.md-ts.hot { color: #ff8a5c; }
+.md-tile.off .md-ts { color: #b5b2ad; }
+.md-tb { position: absolute; left: 20px; right: 16px; top: 138px; font-size: 21px; line-height: 30px; color: #d6d4d0;
+  white-space: nowrap; overflow: hidden; }
+.md-tb.warn { color: #f0a35e; }
+#page-mydrive.md-dim .md-g, #page-mydrive.md-dim .md-tile { opacity: .55; }
+.md-foot { position: absolute; left: 36px; right: 36px; top: 706px; height: 40px; line-height: 40px; font-size: 24px; color: #d6d4d0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.is-night .md-cap, body.is-night .md-gl small, body.is-night .md-gv span, body.is-night .md-tn,
+body.is-night .md-tb, body.is-night .md-foot { color: #a9a7a4; }
+body.is-night .md-bar { background: #3a3938; }
+body.is-night .md-tile { background: rgba(255,255,255,.06); }
+body.is-night .md-tile.off .md-ts { color: #8f8b86; }
+body.is-night .md-sw { background: #4a4948; }
+body.is-night .md-sw.on { background: #2fae9c; }
+body .md-tb.warn, body .md-foot.warn { color: #f0a35e; }
+body .md-foot.ok { color: #8fd19e; }
+body .md-foot.bad { color: #ff8a5c; }
+body .md-foot.busy { color: #7fe0cf; }
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
@@ -519,6 +617,27 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
       <section class="page" id="page-weather" aria-label="날씨">
         <div class="wx-cap">날씨</div>
         <div id="wx-in"></div>
+      </section>
+      <section class="page" id="page-mydrive" aria-label="마이 드라이브" hidden>
+        <div class="md-cap">K8 마이 드라이브</div>
+        <div class="md-line"><span class="md-mode" id="md-mode">연결 중</span></div>
+        <div class="md-master"><span>자동 전환</span><div class="md-sw na" id="md-sw-enabled"><i></i></div></div>
+        <div class="md-g md-g1"><div class="md-gl">속도<small id="md-s-speed"></small></div>
+          <div class="md-gv"><b id="md-v-speed">–</b><span>km/h</span></div>
+          <div class="md-bar" id="md-b-speed"><div class="f"></div><div class="t"></div><div class="p"></div></div></div>
+        <div class="md-g md-g2"><div class="md-gl">횡G<small id="md-s-lat"></small></div>
+          <div class="md-gv"><b id="md-v-lat">–</b><span>g</span></div>
+          <div class="md-bar" id="md-b-lat"><div class="f"></div><div class="t"></div><div class="p"></div></div></div>
+        <div class="md-g md-g3"><div class="md-gl">엑셀<small id="md-s-pedal"></small></div>
+          <div class="md-gv"><b id="md-v-pedal">–</b><span>%</span></div>
+          <div class="md-bar" id="md-b-pedal"><div class="f"></div><div class="t"></div><div class="p"></div></div></div>
+        <div class="md-tile md-t1" id="md-t1"><div class="md-tn">서스펜션</div><div class="md-sw na" id="md-sw-suspOn"><i></i></div>
+          <div class="md-ts">–</div><div class="md-tb"></div></div>
+        <div class="md-tile md-t2" id="md-t2"><div class="md-tn">핸들</div><div class="md-sw na" id="md-sw-steerOn"><i></i></div>
+          <div class="md-ts">–</div><div class="md-tb"></div></div>
+        <div class="md-tile md-t3" id="md-t3"><div class="md-tn">엔진</div><div class="md-sw na" id="md-sw-engOn"><i></i></div>
+          <div class="md-ts">–</div><div class="md-tb"></div></div>
+        <div class="md-foot" id="md-foot"></div>
       </section>
     </div>
 
@@ -1104,15 +1223,100 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
   var wxPage = document.getElementById('page-weather');
   var wxKeyLast = '';
   // 1.0.25: 페이지 순서·켬/끔은 테마 설정 › 분할 화면(navSplit)을 따른다. 하이브리드는 하이브리드 차에서만.
-  var PAGE_NAMES = ['album', 'lyrics', 'hybrid', 'weather'];
+  // 1.0.40: mydrive 는 HMG 분할 위젯(MyDriveWidget)에서만 보인다. 우리 분할 칸(테마 설정 순서)에는 나오지 않는다.
+  var PAGE_NAMES = ['album', 'lyrics', 'hybrid', 'weather', 'mydrive'];
   var pageOrder = PAGE_NAMES.slice(), pageOff = {}, visiblePages = ['album', 'lyrics', 'weather'];
+  // 1.0.40: K8 마이 드라이브 자동 위젯. MyDriveWidget 이 0.25초마다 상태 JSON 을 mydrive(json) 으로 보낸다.
+  // 토글을 누르면 자바가 먼저 화면 값을 바꾸고(pend) 마지막 터치 1초 뒤 모듈에 저장한다(save).
+  var mdPage = document.getElementById('page-mydrive');
+  var mdKeyLast = '';
+  var MD_MODES = { '2': ['에코', ' eco'], '3': ['스포츠', ' sport'] };
+  function mdEl(id) { return document.getElementById(id); }
+  function mdG(milli) { return ((+milli || 0) / 1000).toFixed(2); }
+  function mdBar(id, now, max, thr, peak) {
+    var bar = mdEl(id), f = bar.children[0], t = bar.children[1], p = bar.children[2];
+    var pct = function (v) { return (Math.max(0, Math.min(1, v / max)) * 100).toFixed(1) + '%'; };
+    f.style.width = now > 0 ? pct(now) : '0';
+    f.className = 'f' + (thr > 0 && now >= thr ? ' hot' : '');
+    t.style.display = thr > 0 ? 'block' : 'none';
+    if (thr > 0) t.style.left = pct(thr);
+    p.style.display = peak > 0 ? 'block' : 'none';
+    if (peak > 0) p.style.left = pct(peak);
+  }
+  function mdSw(id, on, pend, loaded) {
+    mdEl(id).className = 'md-sw' + (on ? ' on' : '') + (pend ? ' pend' : '') + (loaded ? '' : ' na');
+  }
+  function renderMyDrive(d) {
+    var sig = JSON.stringify(d);
+    if (sig === mdKeyLast) return;
+    mdKeyLast = sig;
+    var on = d.on || {}, pend = d.pend || {}, thr = d.thr || {}, conn = d.conn === true, loaded = d.loaded === true;
+    var halted = String(d.halted || '');
+    var mode = String(d.mode || ''), name = '연결 안 됨', cls = '';
+    if (conn) {
+      if (mode === '6') { name = d.custom ? '마이 드라이브' : '스마트'; cls = d.custom ? ' my' : ''; }
+      else if (MD_MODES[mode]) { name = MD_MODES[mode][0]; cls = MD_MODES[mode][1]; }
+      else if (!mode || mode === '?') name = '모드 모름';
+      else name = '커스텀 ' + mode;
+    }
+    var chip = mdEl('md-mode');
+    chip.textContent = name;
+    chip.className = 'md-mode' + cls;
+    mdSw('md-sw-enabled', on.enabled === true, pend.enabled === true, loaded);
+    if (loaded && on.enabled !== true) mdPage.classList.add('md-dim');
+    else mdPage.classList.remove('md-dim');
+
+    var sp = +thr.speed || 0, la = +thr.lat || 0, pe = +thr.pedal || 0;
+    var kmh = conn && d.kmh >= 0 ? +d.kmh : -1, lat = conn ? Math.abs(+d.lat || 0) : 0, peak = conn ? Math.abs(+d.peak || 0) : 0;
+    var pedal = conn && d.pedal >= 0 ? +d.pedal : -1;
+    mdEl('md-v-speed').textContent = kmh >= 0 ? String(kmh) : '–';
+    mdEl('md-s-speed').textContent = sp > 0 ? '스포츠 ' + sp + ' km/h' : '기준 없음';
+    mdBar('md-b-speed', kmh, Math.max(160, sp * 7 / 5), sp, 0);
+    mdEl('md-v-lat').textContent = conn ? mdG(lat) : '–';
+    mdEl('md-s-lat').innerHTML = (la > 0 ? '스포츠 ' + mdG(la) + 'g' : '기준 없음') + (conn ? ' · <em>최고 ' + mdG(peak) + 'g</em>' : '');
+    mdBar('md-b-lat', lat, Math.max(600, la * 8 / 5), la, peak);
+    mdEl('md-v-pedal').textContent = pedal >= 0 ? String(pedal) : '–';
+    mdEl('md-s-pedal').textContent = pe > 0 ? '스포츠 ' + pe + '%' : '기준 없음';
+    mdBar('md-b-pedal', pedal, 100, pe, 0);
+
+    var tiles = [
+      ['suspOn', d.step === 'firm' ? '스포츠' : d.step === 'soft' ? '노멀' : '–', d.step === 'firm', d.corner ? '코너' : '', 'S'],
+      ['steerOn', d.steer === 'sport' ? '스포츠' : d.steer === 'normal' ? '노멀' : '–', d.steer === 'sport', '', 'H'],
+      ['engOn', d.eng === 'sport' ? '스포츠' : d.eng === 'eco' ? '에코' : d.eng === 'normal' ? '노멀' : '–', d.eng === 'sport', '', 'E']
+    ];
+    for (var i = 0; i < tiles.length; i++) {
+      var k = tiles[i][0], isOn = on[k] === true, tile = mdEl('md-t' + (i + 1)), stop = halted.indexOf(tiles[i][4]) >= 0;
+      mdSw('md-sw-' + k, isOn, pend[k] === true, loaded);
+      tile.className = 'md-tile md-t' + (i + 1) + (pend[k] ? ' pend' : '') + (loaded && !isOn ? ' off' : '');
+      var ts = tile.querySelector('.md-ts'), tb = tile.querySelector('.md-tb');
+      ts.textContent = conn ? tiles[i][1] : '–';
+      ts.className = 'md-ts' + (conn && tiles[i][2] ? ' hot' : '');
+      tb.textContent = !loaded ? '' : stop ? '자동 전환 멈춤' : (isOn ? '자동 켬' : '자동 꺼짐') + (tiles[i][3] ? ' · ' + tiles[i][3] : '');
+      tb.className = 'md-tb' + (stop ? ' warn' : '');
+    }
+
+    var msg, kind = '';
+    if (!conn) { msg = '마이 드라이브 모듈에 연결되지 않음'; kind = 'warn'; }
+    else if (d.save === 'failed') { msg = '저장하지 못해 차에 저장된 값으로 되돌렸습니다'; kind = 'bad'; }
+    else if (d.save === 'saving') { msg = '저장 중…'; kind = 'busy'; }
+    else if (d.save === 'pending') { msg = (d.note === 'excl' ? '서스펜션·핸들 자동은 하나만 켜집니다 · ' : '') + '1초 뒤 저장'; kind = 'busy'; }
+    else if (d.save === 'saved') { msg = '저장했습니다'; kind = 'ok'; }
+    else if (halted) { msg = '자동 전환 멈춤 · 마이 드라이브 앱 › 도구 › 정지 해제'; kind = 'warn'; }
+    else if (loaded && on.enabled !== true) msg = '자동 전환이 꺼져 있습니다';
+    else if (!(mode === '6' && d.custom)) msg = '드라이브 모드가 마이 드라이브일 때만 자동 전환합니다';
+    else msg = '켜고 끄면 1초 뒤 자동 저장';
+    var foot = mdEl('md-foot');
+    foot.textContent = msg;
+    foot.className = 'md-foot' + (kind ? ' ' + kind : '');
+  }
   function pageEl(name) { return document.getElementById('page-' + name); }
   function syncPageLayout() {
     var was = currentPageName();
     var list = [];
     for (var i = 0; i < pageOrder.length; i++) {
       var n = pageOrder[i];
-      if (!pageOff[n] && (n !== 'hybrid' || hyAvailable || document.body.classList.contains('widget'))) list.push(n);
+      if (!pageOff[n] && (n !== 'hybrid' || hyAvailable || document.body.classList.contains('widget'))
+          && (n !== 'mydrive' || document.body.classList.contains('widget'))) list.push(n);
     }
     if (!list.length) list = ['album'];
     visiblePages = list;
@@ -1169,6 +1373,41 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
     for (var i = 0; i < fc.length; i++) if (String(fc[i].time || '').indexOf(ymd) === 0) return fc[i];
     return fc[0];
   }
+  // 1.0.40: 시각 글자 → 하루 중 분. "07:38", "0738", "20261212073800"(yyyyMMddHHmmss) 모두.
+  function wxClock(v) {
+    var s = String(v == null ? '' : v), m = /^(\d{1,2}):(\d{2})/.exec(s);
+    if (m) return +m[1] * 60 + +m[2];
+    var dg = s.replace(/\D/g, '');
+    if (dg.length >= 12) dg = dg.substr(8, 4);
+    if (dg.length === 3) dg = '0' + dg;
+    if (dg.length !== 4) return -1;
+    var hh = +dg.substr(0, 2), mi = +dg.substr(2, 2);
+    return hh < 24 && mi < 60 ? hh * 60 + mi : -1;
+  }
+  function wxNightAt(info, dt, date) {   // 몇 시간 뒤 아이콘의 해/달
+    var rise = wxClock((dt && dt.rise) || info.sunrise), set = wxClock((dt && dt.set) || info.sunset);
+    var cur = date.getHours() * 60 + date.getMinutes();
+    if (rise >= 0 && set > rise) return cur < rise || cur >= set;
+    return date.getHours() < 7 || date.getHours() >= 18;
+  }
+  // 1.0.40: 순정 '3시간 후 · 6시간 후'. 받은 지 오래되면 그만큼 당겨서(3시간 후 → 2시간 후) 지난 칸은 뺀다.
+  function wxHours(info, dt) {
+    var W = window.K8Weather, out = [];
+    var hrs = dt && dt.hr && dt.hr.length ? dt.hr : null;
+    if (!hrs || !W) return out;
+    var ageH = typeof dt.at === 'number' ? Math.max(0, Math.floor((Date.now() - dt.at) / 3600000)) : 0;
+    for (var i = 0; i < hrs.length && out.length < 2; i++) {
+      var e = hrs[i] || {}, eh = wxNum(e.h), rel = eh === null ? -1 : Math.round(eh) - ageH;
+      if (rel <= 0) continue;
+      var code = wxNum(e.icon), key = code !== null && W.keyForSplit ? W.keyForSplit(code) : 'none';
+      var temp = wxNum(e.temp), pop = wxNum(e.pop);
+      if (pop !== null && (pop < 0 || pop > 100)) pop = null;
+      if (key === 'none' && temp === null && pop === null) continue;
+      out.push({ rel: rel, key: key, night: wxNightAt(info, dt, new Date(Date.now() + rel * 3600000)),
+        temp: temp === null ? null : Math.round(temp), pop: pop === null ? null : Math.round(pop) });
+    }
+    return out;
+  }
   function renderWeather(info, climate) {
     var W = window.K8Weather;
     if (!W) return;
@@ -1222,7 +1461,11 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
           wxEsc(cells[ci][1]) + '</span></div>';
       row = '<div class="wx-row">' + row + '</div>';
     }
-    var sig = [key, night, temp, sub.join(','), note, upd, cap, row].join('|');
+    var hours = key !== 'none' ? wxHours(info, dt) : [];
+    var hrSig = '';
+    for (var hj = 0; hj < hours.length; hj++)
+      hrSig += [hours[hj].rel, hours[hj].key, hours[hj].night, hours[hj].temp, hours[hj].pop].join(',') + ';';
+    var sig = [key, night, temp, sub.join(','), note, upd, cap, row, hrSig].join('|');
     if (sig === wxKeyLast) return;   // 같은 값이면 다시 그리지 않는다(SVG mask 다시 만들기 방지)
     wxKeyLast = sig;
     var html;
@@ -1240,8 +1483,20 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
     if (upd) html += '<div class="wx-upd"><svg class="wx-upd-ico" viewBox="0 0 24 24" aria-hidden="true">' +
       '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v3.5h-3.5"/></svg>' + wxEsc(wxT('업데이트')) + ' ' + upd + '</div>';
     html += row;
+    if (hours.length) {
+      var hw = Math.floor(10000 / hours.length) / 100, hr = '';
+      for (var hk = 0; hk < hours.length; hk++) {
+        var h = hours[hk];
+        hr += '<div class="wx-h" style="width:' + hw + '%"><b>' + h.rel + wxEsc(wxT('시간 후')) + '</b><span>' +
+          (h.key !== 'none' ? W.svg(h.key, h.night, 'wx-hico') : '') +
+          (h.temp !== null ? h.temp + '°' : '') +
+          (h.pop !== null ? '<i><svg class="wx-hdrop" viewBox="0 0 24 24" aria-hidden="true">' + W.ROW_ICONS.rain + '</svg>' +
+            h.pop + '%</i>' : '') + '</span></div>';
+      }
+      html += '<div class="wx-hr">' + hr + '</div>';
+    }
     var box = document.getElementById('wx-in');
-    box.className = row ? 'wx-more' : '';
+    box.className = hours.length ? 'wx-more wx-hr-on' : row ? 'wx-more' : '';
     box.innerHTML = html;
     var capEl = document.querySelector('#page-weather .wx-cap');
     if (capEl) capEl.textContent = cap === '날씨' ? wxT('날씨') : cap;
@@ -1742,6 +1997,12 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
       }
     },
 
+    mydrive: function (json) {
+      var d = null;
+      try { d = json ? JSON.parse(json) : null; } catch (e) { d = null; }
+      if (d && typeof d === 'object') renderMyDrive(d);
+    },
+
     weather: function (json, climateJson) {
       try { wxInfo = json ? JSON.parse(json) || {} : {}; } catch (e) { wxInfo = {}; }
       try { wxClimate = climateJson ? JSON.parse(climateJson) || {} : {}; } catch (e2) { wxClimate = {}; }
@@ -1780,6 +2041,7 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
     document.documentElement.classList.add('widget-surface');
     document.body.classList.add('widget');
     if (name === 'hybrid') hyPage.hidden = false;
+    if (name === 'mydrive') mdPage.hidden = false;
     window.K8Split.night(dark);
     window.K8Split.pages(JSON.stringify(PAGE_NAMES.map(function (id) {
       return { id: id, enabled: id === name };
@@ -1821,6 +2083,13 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
     }));
     window.K8Split.hybrid(JSON.stringify({ mode: /[?&]hy=(\d+)/.test(location.search) ? +RegExp.$1 : 3,
       soc: 126, motorUse: 12, instFuel: 178, totalRange: 612, ready: 1 }));
+    // 1.0.40: 마이 드라이브 위젯 예시(?mdsave=pending|saving|saved|failed, ?mdconn=0 으로 상태 미리보기)
+    var mdSave = /[?&]mdsave=(\w+)/.test(location.search) ? RegExp.$1 : '';
+    window.K8Split.mydrive(JSON.stringify({ conn: !/[?&]mdconn=0/.test(location.search), loaded: true, ver: 'demo',
+      kmh: 87, lat: 214, peak: 482, pedal: 42, mode: '6', custom: true, step: 'soft', steer: 'normal', eng: 'sport',
+      corner: false, halted: '', on: { enabled: true, suspOn: true, steerOn: false, engOn: mdSave !== 'pending' },
+      pend: { engOn: mdSave === 'pending' }, thr: { speed: 100, lat: 350, pedal: mdSave === 'pending' ? 0 : 30 },
+      save: mdSave, note: '' }));
     var wxType = /[?&]wx=(\d+)/.test(location.search) ? +RegExp.$1 : 5;
     if (/[?&]car=1/.test(location.search))   // 실차처럼 기온·종류만
       window.K8Split.weather(JSON.stringify({ ok: true, temp: 4, type: wxType, at: Date.now() }), '{}');
@@ -1828,7 +2097,9 @@ body.widget .lyr-track.is-plain p { font-size: 31px; line-height: 48px; }
       window.K8Split.weather(JSON.stringify({ ok: true, temp: 4.2, type: wxType, at: Date.now(),
         rain: 30, sunrise: '07:38', sunset: '17:16',
         detail: /[?&]detail=0/.test(location.search) ? undefined : { loc: '역삼1동', icon: 4, temp: 4, hum: 55, dust: 1, ufp: 2, pop: 30,
-          at: Date.now(), fc: [{ hi: 7, lo: -1, time: '' }] } }), JSON.stringify({ outside: 3, unit: 1 }));
+          at: Date.now(), fc: [{ hi: 7, lo: -1, time: '' }],
+          hr: /[?&]hr=0/.test(location.search) ? undefined : [{ h: 3, icon: 13, temp: 2, pop: 60 }, { h: 6, icon: 2, temp: -1, pop: 20 }] } }),
+        JSON.stringify({ outside: 3, unit: 1 }));
     if (/[?&]page=(\d)/.test(location.search)) window.K8Split.page(+RegExp.$1);
     if (/[?&]night=1/.test(location.search)) window.K8Split.night(true);
     window.K8Split.reveal();

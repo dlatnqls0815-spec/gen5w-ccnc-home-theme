@@ -20,7 +20,7 @@ public class WidgetTest extends Activity {
         row.setBackgroundColor(0xff101315);
         setContentView(row);
         String only = getIntent().getStringExtra("only");
-        for (String id : new String[]{"k8.lyrics","k8.hybrid","k8.weather"}) {
+        for (String id : new String[]{"k8.lyrics","k8.hybrid","k8.weather","k8.mydrive"}) {
             if (only != null && !only.equals(id)) continue;
             for (AddonDiscovery.Addon addon : AddonDiscovery.find(this)) {
                 if (!addon.key().endsWith("#" + id)) continue;

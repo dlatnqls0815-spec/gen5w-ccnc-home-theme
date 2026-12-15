@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.k8home"
-    android:versionCode="267"
-    android:versionName="1.0.39">
+    android:versionCode="268"
+    android:versionName="1.0.40">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -74,6 +74,17 @@
             </intent-filter>
             <meta-data android:name="kr.blackr.customsplit.widget.ID" android:value="k8.weather" />
             <meta-data android:name="kr.blackr.customsplit.widget.TITLE" android:value="날씨" />
+            <meta-data android:name="kr.blackr.customsplit.widget.VERSION" android:value="1" />
+            <meta-data android:name="kr.blackr.customsplit.widget.SHOW_TITLE" android:value="false" />
+        </service>
+        <!-- 1.0.40: K8 마이 드라이브 자동(k8ecs.damping) 게이지·켬끔 분할 위젯. 터치 칸은 우리 앱 안 방송(Tap)으로만 받는다. -->
+        <receiver android:name=".MyDriveWidget$Tap" android:exported="false" />
+        <service android:name=".MyDriveWidget" android:exported="true">
+            <intent-filter>
+                <action android:name="kr.blackr.customsplit.action.WIDGET_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="kr.blackr.customsplit.widget.ID" android:value="k8.mydrive" />
+            <meta-data android:name="kr.blackr.customsplit.widget.TITLE" android:value="마이 드라이브" />
             <meta-data android:name="kr.blackr.customsplit.widget.VERSION" android:value="1" />
             <meta-data android:name="kr.blackr.customsplit.widget.SHOW_TITLE" android:value="false" />
         </service>

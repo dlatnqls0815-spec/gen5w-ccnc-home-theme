@@ -167,7 +167,31 @@ final class StockWeather {
             JSONObject d = new JSONObject();
             put(d, "loc", call(info, "getCurrentLocTitle"));
             put(d, "err", call(info, "getErrorCode"));
-            Object now = first(call(info, "getmReadAndSavePresentWeatherInfoList"));
+            Object presentList = call(info, "getmReadAndSavePresentWeatherInfoList");
+            Object now = first(presentList);
+            // 1.0.40: 순정 분할 날씨의 '3시간 후 · 6시간 후'. 현재 날씨 목록에 indexTime 0·3·6 항목이 같이 온다
+            // (실차 RequestWeatherInfoMgr 응답 todayWeather 2026-12-01). 시각을 모르는 항목은 목록 순서(1번=3h, 2번=6h).
+            if (presentList instanceof List) {
+                List<?> items = (List<?>) presentList;
+                JSONArray hr = new JSONArray();
+                for (int i = 0; i < items.size() && i < 4; i++) {
+                    Object p = items.get(i);
+                    if (p == null) continue;
+                    Object idx = call(p, "getIndexTime");
+                    int h = idx instanceof Number ? ((Number) idx).intValue() : i * 3;
+                    if (h <= 0 || h > 24) continue;
+                    JSONObject o = new JSONObject();
+                    o.put("h", h);
+                    put(o, "icon", call(p, "getIcon"));
+                    put(o, "temp", call(p, "getValue"));
+                    put(o, "pop", call(p, "getRainfallProbability"));
+                    put(o, "rain", call(p, "getRainfallAmount"));
+                    put(o, "snow", call(p, "getSnowfallAmount"));
+                    put(o, "dn", call(p, "getDayNight"));
+                    hr.put(o);
+                }
+                if (hr.length() > 0) d.put("hr", hr);
+            }
             if (now != null) {
                 put(d, "icon", call(now, "getIcon"));
                 put(d, "temp", call(now, "getValue"));

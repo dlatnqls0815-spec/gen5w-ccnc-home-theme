@@ -1,5 +1,27 @@
 # K8 Gen5W 홈
 
+## 1.0.40 · 분할 날씨 '3시간 후 · 6시간 후' (2026-12-15, PC 미리보기 확인, 빌드·차 설치 대기)
+
+- 사용자 요청: 순정 5W 분할 날씨처럼 몇 시간 뒤 강수도 보이게. (같은 1.0.40에 다른 세션의 마이드라이브 분할 위젯이 함께 들어감 — 버전·빌드는 그쪽이 한 번에.)
+- 근거: 순정 `RightScreenHome` `forecastweatherinfo.xml`(`weatherInfoItemLyt_now`/`_6hrs_later`, `rainfallProbLayout`·`probPercent`, 문구 `hours_later_3/6`) = 지금·3시간 후·6시간 후 아이콘·상태·**강수 확률**. 값은 실차 `RequestWeatherInfoMgr` 응답 `todayWeather`(indexTime 0·3·6, 2026-12-01 로그)와 같고, 상세 방송 `res_weather_info_from_cds_to_tmu`의 현재 날씨 목록(`ReadAndSavePresentWeatherInfo.getIndexTime`)에 들어 있음. 1.0.24~는 그 목록의 첫 항목만 읽었음.
+- `StockWeather.readDetail`: 현재 날씨 목록 최대 4개를 읽어 `detail.hr = [{h, icon, temp, pop, rain, snow, dn}]`(indexTime 없으면 목록 순서×3h). 로그 `weather detail {...}`에 같이 찍힘.
+- `split_panel.html`: 정보 줄 아래 '3시간 후 · 6시간 후' 줄(작은 0~40 아이콘·기온·물방울 강수 확률). 있을 때만 위쪽을 줄임(`wx-hr-on`, 위젯 616×602·자체 분할 640×632 둘 다). 받은 지 오래되면 그만큼 당김(2시간 전 값 → '1시간 후 · 4시간 후'), 지난 칸은 뺌. 해/달은 일출·일몰(없으면 7~18시). i18n '시간 후' EN/ES.
+- 확인: PC Edge 6경우(`private/widget-test/render_v40_wx.cjs` → `v40wx/`, 겹침 없음, JS 오류 0), c30_check 0, StockWeather 단독 javac 통과. 에뮬레이터(Chrome 30) `node tools/emu_weather.cjs --apk build/k8home-1.0.40.apk`(저장된 상세 날씨 값에 시간별을 넣어 Java→분할 칸 확인): 자체 분할 칸·위젯 모드 모두 '3시간 후 2° 60% · 6시간 후 -1° 20%', 겹침 없음(`private/emu/weather-20261215-072331/`). 처음엔 자체 분할 칸에서 업데이트 글자와 붙어 `.wx-hr-on .wx-upd` 작게·아래로 보정 후 홈 재빌드 → USB sha256 `c275e21b…7c2d13`. **차에서 상세 날씨 방송을 실제로 받는지는 1.0.24 이후 한 번도 확인 못 함** → `logcat -s K8StockWeather`에 `weather detail {... "hr":[...]}`가 찍히는지 확인(`docs/CAR_VISIT_1.0.40.md`).
+
+## 1.0.40 · HMG 분할 위젯 'K8 마이 드라이브' (게이지 + 켬·끔 1초 뒤 자동 저장) (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: HMG 분할화면에 K8 마이드라이브 모니터링. 앱 메인 화면의 횡G·(최고)·속도·엑셀 게이지, 거기서 토글을 바꾸면 1초 뒤 저장.
+- 새 위젯 `MyDriveWidget`(ID `k8.mydrive`, 제목 '마이 드라이브'). 분할 위젯 모듈은 그대로이고 **홈 앱만 바꾸면 됨** — 분할 위젯 설정에서 '마이 드라이브'를 켜야 보임.
+  - 모듈 통신: 마이드라이브 헤드유닛 앱(`HuActivity.TcpTransport`)과 같은 줄 명령. 로컬 소켓 `k8ecs.damping`, 안 되면 `127.0.0.1:47231`. `STATUS` 0.25초마다, `cfg` 지문이 바뀌면 `GET`. 다른 앱(헤드유닛·휴대폰)에서 바꿔도 따라감.
+  - 화면(`split_panel.html` `#page-mydrive`, 위젯 전용·우리 분할 칸엔 안 나옴): 모드(마이 드라이브/에코/스포츠), 자동 전환 토글, 속도·횡G·엑셀 막대(흰 눈금 = 스포츠 기준, 노란 눈금·글자 = 횡G 최고, 기준 넘으면 주황), 서스펜션·핸들·엔진 칸(현재 단계 + 자동 켬·끔 토글), 아래 한 줄 상태.
+    게이지 기준은 서스펜션 자동이면 `speedUp`·`cornerOn`, 핸들 자동이면 `steerSpeedUp`·`steerCornerOn`, 엔진 자동이면 `engPedal`(앱 메인 화면은 서스펜션 값만 씀).
+  - 터치: RemoteViews 투명 칸 4개(`res/layout/k8_split_mydrive.xml`, 783×765 작업 영역 비율 = HTML `.md-master`/`.md-tile` 좌표, **둘을 같이 고칠 것**) → `MyDriveWidget$Tap` 방송(내보내지 않음).
+  - 저장: 누르면 바로 화면에 반영(칸 테두리·'1초 뒤 저장'), **마지막 터치 1초 뒤** 바뀐 키만 `SET enabled=/suspOn=/steerOn=/engOn=` 한 줄. 두 번 눌러 원래대로면 보내지 않음. 서스펜션·핸들 자동은 하나만(켜면 다른 쪽 끔, 모듈 규칙과 같음). 실패하면 차 값으로 되돌리고 '저장하지 못해…'. 기준값(속도·G·엑셀)은 위젯에서 안 바꿈.
+  - 로그: `logcat -s K8MyDrive` (`mydrive tap …`, `mydrive saved … -> ok`, `module connected/not reachable`).
+- 확인: PC Edge 4경우(주간·야간·저장 대기·연결 안 됨, 터치 칸 위치 = 그림 위치, JS 오류 0, `private/widget-test/mydrive/`). 에뮬레이터 `python tools/widget_test/check.py --mydrive`(가짜 모듈 `EmuModule`, 데모일 때만): 한 번 누름 → 1.01초 뒤 `SET engOn=0`, 두 번 누름 → 저장 없음, 핸들 켬 → `SET steerOn=1 suspOn=0`, 0.85초 사이 두 토글 → 마지막 터치 1.0초 뒤 한 번에 저장. `--live`(모듈 없음) → '연결 안 됨', 눌러도 멈춤 없음.
+- 빌드: `build.py`(1.0.40/268) + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 화면 일치, sha256 `c275e21b…7c2d13`(날씨 CSS 보정 뒤 재빌드)) + `k8_split/build.py`·`pack.py`(PACK_VERSION 1.0.40, `PYTHONUTF8=1` 필요) → `private/k8-1.0.40-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. 위 날씨 '3시간 후' 변경도 같은 APK에 들어 있음.
+- **실차 미확인**: 홈 앱(uid)이 모듈 로컬 소켓에 붙는지(헤드유닛 앱은 됨), 차 위젯 칸에서 터치가 들어오는지, 저장 뒤 마이드라이브 앱에도 같은 값이 보이는지. `docs/CAR_VISIT_1.0.40.md` 6절.
+
 ## 1.0.39 · 통화 정보 카드 출처 보호·타이머 정확화·분할 닫힘 시 지도 배너 지원 (2026-12-15, PC 빌드·검증, 차 설치 대기)
 
 - 1.0.38 코드 감사에서 확인한 3건 + 주간 가독성 보강:
@@ -7,6 +29,8 @@
   2. **발신·수신 → 통화 연결 시 타이머 `00:00` 정확 시작** (`PopupGuardService.java`, `assets/index.html`, `NavBarService.java`): `callStateCode`를 추가해 발신(`1`)·수신(`6`)·대기(`9`) 단계에서는 타이머를 표시하지 않고, 실제 통화 연결(`2` 등)로 전환되는 순간 `00:00`부터 카운트 시작.
   3. **HMG-API 분할 위젯 사용 시에도 분할 닫힘·발신 중 지도 상단 배너 표시** (`NavBarService.java`): `panelHandlesCall`을 `SplitExtension.hasPanel() && (code == 6 || code == 9 || (splitScreenOn() && code != 1))`로 좁혀, 수신(`PhoneCard` 자동 오픈) 및 분할 열림 중 통화(`PhoneCard` 표시)만 양보하고 분할 닫힘·발신 중에는 상단 중앙 배너를 표시. `onStockSplitOnOff`에서도 즉시 `syncCallBanner()` 호출.
   4. **주간 `#686765` 배경 보조 글자색 보강** (`assets/index.html`, `NavBarService.java`): 주간 상태 텍스트를 `#b8f5d6`으로 밝게 조정(야간 `#7ee2b0` 유지).
+- 에뮬레이터 시험(새 도구 `node tools/emu_call.cjs [--apk]`, 순정 전화 방송 흉내): 홈 카드 발신 중 시간 없음 → 연결 `00:01` → 2초 뒤 `00:03`, CarPlay 빈 방송에도 유지, 종료 시 숨김(5/5 OK). 가짜 내비 지도 위 배너도 발신(시간 없음)·연결(`00:02`)·CarPlay 빈 방송 뒤 유지·✕ 숨김·새 통화 다시 표시 사진 확인(`private/emu/call-20261215-065413/`).
+- 차 방문 확인 목록: `docs/CAR_VISIT_1.0.40.md` (1.0.35~1.0.40 한 번에, 차에는 아직 1.0.34).
 - 검증: `build.py`(1.0.39/267) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `5cd9e665…e5d4ba6`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.39-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. Edge 검증(`verify_v39.cjs`): `DIAL_TIME=""` → `CONN_T0="00:00"` → `CONN_T1="00:01"`, 닫기/재표시 통과, JS 오류 0.
 
 ## 1.0.38 · ccNC 플로팅 전화 정보 카드(홈·지도) · 통화 중 미디어 전용 팝업 차단 유지 (2026-12-15, PC 빌드·검증, 차 설치 대기)

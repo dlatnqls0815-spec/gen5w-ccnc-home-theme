@@ -86,5 +86,5 @@ with tempfile.TemporaryDirectory() as temp:
         minimum = re.search(r'android:minSdkVersion.*?\(type 0x10\)0x([0-9a-f]+)',info)
         assert not minimum or int(minimum[1],16)<=19
         if name=='k8-home.apk':
-            assert f'versionName(0x0101021c)="{HOME_PACKAGE_VERSION}"' in info and 'versionCode(0x0101021b)=(type 0x10)0x10b' in info
+            assert f'versionName(0x0101021c)="{HOME_PACKAGE_VERSION}"' in info and 'versionCode(0x0101021b)=(type 0x10)0x10c' in info
     print('K8_PACKAGES_OK')
