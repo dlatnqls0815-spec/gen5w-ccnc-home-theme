@@ -552,6 +552,11 @@ body.is-night .md-track .z { background: rgba(255,138,92,.22); }
 .md-track .p { position: absolute; top: -20px; width: 0; height: 0; margin-left: -8px; display: none;
   border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 12px solid #f2c14e; }
 .md-ends { position: absolute; left: 22px; right: 22px; top: 118px; font-size: 21px; line-height: 28px; white-space: nowrap; }
+.md-ends span { position: absolute; top: 0; }
+.md-ends .l { left: 0; } .md-ends .r { right: 0; } .md-ends .c { left: 30px; right: 30px; text-align: center; }
+.md-ends em { font-style: normal; color: #f2c14e; }
+body #page-mydrive .md-pk.md-dir { color: #ffc3a8; }
+.md-track .mid { position: absolute; left: 50%; top: -6px; width: 2px; height: 30px; margin-left: -1px; background: rgba(255,255,255,.6); }
 /* 항목 버튼(서스펜션 · 핸들 · 엔진) */
 .md-tile { position: absolute; top: 500px; width: 225px; height: 182px; border-radius: 18px; background: rgba(0,0,0,.26);
   box-shadow: inset 0 0 0 2px rgba(255,255,255,.1); overflow: hidden; }
@@ -585,6 +590,268 @@ body #page-mydrive .md-bt.hot { color: #ff8a5c; font-weight: 700; }
 body #page-mydrive .md-foot.busy { color: #7fe0cf; } body #page-mydrive .md-foot.ok { color: #8fd19e; }
 body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot.bad { color: #ff8a5c; }
 .md-foot.warn i, .md-foot.bad i { background: #ff8a5c; } .md-foot.busy i { background: #7fe0cf; }
+/* 1.0.42: 차량 상태(VehicleWidget, HMG 분할 위젯 전용) — 제미나이 B 최종안(b2). 783×765 기준 좌표, 클래스는 vs- 로 시작. */
+#page-vehicle { top: 400%; color: #f4f2ef; font-size: 24px; line-height: 1.25; }
+/* 상단 헤더 (여백 36px 준수) */
+.vs-hdr-eyebrow {
+  position: absolute; left: 36px; top: 36px;
+  font-size: 22px; line-height: 28px; color: #d6d4d0; white-space: nowrap;
+}
+body.is-night .vs-hdr-eyebrow { color: #9c9a95; }
+
+.vs-hdr-sum {
+  position: absolute; left: 36px; top: 66px;
+  font-size: 32px; line-height: 38px; font-weight: 700; color: #9cf0df;
+  white-space: nowrap;
+}
+body.is-night .vs-hdr-sum { color: #6de5d1; }
+.vs-hdr-sum.warn { color: #ffab88; }
+body.is-night .vs-hdr-sum.warn { color: #ff9c73; }
+
+.vs-pk-chip {
+  position: absolute; right: 36px; top: 40px; height: 46px; padding: 0 18px 0 12px;
+  border-radius: 23px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  white-space: nowrap;
+}
+.vs-pk-chip.on {
+  border-color: rgba(255, 255, 255, 0.26);
+  background: rgba(0, 0, 0, 0.28);
+}
+body.is-night .vs-pk-chip {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+body.is-night .vs-pk-chip.on {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+}
+.vs-pk-ico {
+  display: inline-block; vertical-align: middle;
+  width: 28px; height: 28px; margin-right: 9px; margin-top: -2px;
+}
+.vs-pk-txt {
+  display: inline-block; vertical-align: middle;
+  font-size: 22px; line-height: 44px; font-weight: 500; color: #f4f2ef;
+}
+
+/* 중앙 히어로 K8 & 스캐너 바닥 */
+.vs-hero-glow {
+  position: absolute; left: 247px; top: 88px; width: 288px; height: 416px;
+  border-radius: 50%;
+  background: -webkit-radial-gradient(center, ellipse cover, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 68%);
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 68%);
+}
+body.is-night .vs-hero-glow {
+  background: -webkit-radial-gradient(center, ellipse cover, rgba(47, 174, 156, 0.12) 0%, rgba(0, 0, 0, 0) 68%);
+  background: radial-gradient(ellipse at center, rgba(47, 174, 156, 0.12) 0%, rgba(0, 0, 0, 0) 68%);
+}
+.vs-hero-glow.warn {
+  background: -webkit-radial-gradient(center, ellipse cover, rgba(255, 138, 92, 0.18) 0%, rgba(255, 138, 92, 0) 70%);
+  background: radial-gradient(ellipse at center, rgba(255, 138, 92, 0.18) 0%, rgba(255, 138, 92, 0) 70%);
+}
+.vs-hero-ring {
+  position: absolute; left: 263px; top: 170px; width: 256px; height: 256px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.10);
+}
+body.is-night .vs-hero-ring { border-color: rgba(255, 255, 255, 0.08); }
+.vs-hero-ring.warn { border-color: rgba(255, 138, 92, 0.28); }
+
+.vs-car-wrap {
+  position: absolute; left: 254px; top: 82px; width: 274px; height: 436px;
+}
+.vs-car-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* 콜아웃 연결선 오버레이 */
+.vs-callout-wrap {
+  position: absolute; left: 254px; top: 124px; width: 136px; height: 372px;
+  pointer-events: none;
+}
+.vs-callout-svg { display: block; width: 100%; height: 100%; }
+
+/* 좌측 윙: 개폐 상태 HUD (x=36..254, w=218) */
+.vs-lwing {
+  position: absolute; left: 36px; top: 124px; width: 218px; height: 356px;
+}
+.vs-wsec {
+  position: relative;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+body.is-night .vs-wsec { border-bottom-color: rgba(255, 255, 255, 0.10); }
+.vs-wsec.last { border-bottom: 0; }
+
+.vs-ws-doors { height: 136px; }
+.vs-ws-wins  { height: 92px; }
+.vs-ws-roof  { height: 64px; }
+.vs-ws-trunk { height: 64px; }
+
+.vs-w-head {
+  position: relative; height: 32px;
+}
+.vs-ws-doors .vs-w-head { top: 4px; }
+.vs-ws-wins .vs-w-head { top: 8px; }
+.vs-ws-roof .vs-w-head, .vs-ws-trunk .vs-w-head { top: 16px; }
+
+.vs-w-ttl {
+  position: absolute; left: 0; top: 0;
+  font-size: 24px; line-height: 30px; font-weight: 700; color: #ffffff;
+  white-space: nowrap;
+}
+.vs-w-tag {
+  font-size: 21px; font-weight: 400; color: #cbc9c4; margin-left: 6px;
+}
+body.is-night .vs-w-tag { color: #9c9a95; }
+
+.vs-w-stat {
+  position: absolute; right: 0; top: 0;
+  font-size: 22px; line-height: 30px; font-weight: 500; color: #9cf0df;
+  white-space: nowrap;
+}
+body.is-night .vs-w-stat { color: #6de5d1; }
+.vs-w-stat.warn { color: #ffab88; font-weight: 700; }
+body.is-night .vs-w-stat.warn { color: #ff9c73; }
+
+.vs-d-line {
+  position: relative; height: 28px; top: 10px;
+}
+.vs-d-name {
+  position: absolute; left: 2px; top: 0;
+  font-size: 21px; line-height: 26px; color: #d6d4d0; white-space: nowrap;
+}
+.vs-d-val {
+  position: absolute; right: 0; top: 0;
+  font-size: 21px; line-height: 26px; color: #cbc9c4; white-space: nowrap;
+}
+body.is-night .vs-d-name { color: #a9a7a4; }
+body.is-night .vs-d-val { color: #8c8a86; }
+.vs-d-line.open .vs-d-name { color: #ffffff; font-weight: 700; }
+.vs-d-line.open .vs-d-val { color: #ff9c73; font-weight: 700; }
+
+/* 창문 4개 그래픽 바 */
+.vs-win-bars {
+  position: absolute; left: 0; right: 0; top: 50px; height: 14px;
+}
+.vs-wbar {
+  float: left; width: 47px; height: 12px; margin-right: 10px;
+  border-radius: 6px;
+  background: rgba(47, 174, 156, 0.34);
+  border: 1px solid rgba(127, 224, 207, 0.45);
+}
+.vs-wbar.last { margin-right: 0; }
+.vs-wbar.open {
+  background: #ff8a5c;
+  border-color: #ffd8c7;
+  box-shadow: 0 0 8px rgba(255, 138, 92, 0.55);
+}
+
+/* 우측 윙: 원형 연료 게이지 + 주행 가능 거리 (x=528..747, w=219) */
+.vs-rwing {
+  position: absolute; left: 528px; top: 124px; width: 219px; height: 376px;
+}
+.vs-rw-cap {
+  position: absolute; left: 0; right: 0; top: 0; text-align: center;
+  font-size: 22px; line-height: 28px; color: #d6d4d0; white-space: nowrap;
+}
+body.is-night .vs-rw-cap { color: #9c9a95; }
+
+.vs-dial-box {
+  position: absolute; left: 11px; top: 34px; width: 196px; height: 184px;
+}
+.vs-dial-svg { display: block; width: 100%; height: 100%; }
+.vs-dial-val {
+  position: absolute; left: 0; right: 0; top: 64px; text-align: center;
+  white-space: nowrap;
+}
+.vs-dial-val b { font-size: 46px; line-height: 52px; font-weight: 700; color: #ffffff; }
+.vs-dial-val span { font-size: 23px; font-weight: 500; color: #d6d4d0; margin-left: 2px; }
+body.is-night .vs-dial-val span { color: #a9a7a4; }
+.vs-dial-sub {
+  position: absolute; left: 0; right: 0; top: 132px; text-align: center;
+  font-size: 21px; line-height: 26px; color: #cbc9c4; white-space: nowrap;
+}
+body.is-night .vs-dial-sub { color: #9c9a95; }
+
+.vs-rw-rule {
+  position: absolute; left: 26px; right: 26px; top: 238px; height: 1px;
+  background: rgba(255, 255, 255, 0.16);
+}
+body.is-night .vs-rw-rule { background: rgba(255, 255, 255, 0.11); }
+
+.vs-rng-lbl {
+  position: absolute; left: 0; right: 0; top: 256px; text-align: center;
+  font-size: 21px; line-height: 28px; color: #d6d4d0; white-space: nowrap;
+}
+body.is-night .vs-rng-lbl { color: #9c9a95; }
+.vs-rng-val {
+  position: absolute; left: 0; right: 0; top: 292px; text-align: center;
+  white-space: nowrap;
+}
+.vs-rng-val b { font-size: 46px; line-height: 52px; font-weight: 700; color: #9cf0df; }
+.vs-rng-val span { font-size: 23px; font-weight: 500; color: #d6d4d0; margin-left: 4px; }
+body.is-night .vs-rng-val b { color: #6de5d1; }
+body.is-night .vs-rng-val span { color: #a9a7a4; }
+
+/* 하단 계기판 도크: 이번 주행 (x=36..747, y=530..729) */
+.vs-dock {
+  position: absolute; left: 36px; top: 530px; width: 711px; height: 199px;
+  border-radius: 20px; overflow: hidden;
+  background: -webkit-linear-gradient(top, rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.30));
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.30));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+body.is-night .vs-dock {
+  background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.03));
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.03));
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.vs-dock-hdr {
+  position: relative; height: 54px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+body.is-night .vs-dock-hdr { border-bottom-color: rgba(255, 255, 255, 0.08); }
+.vs-dock-dot {
+  position: absolute; left: 24px; top: 22px; width: 10px; height: 10px;
+  border-radius: 50%; background: #2fae9c;
+}
+.vs-dock-title {
+  position: absolute; left: 44px; top: 12px;
+  font-size: 23px; line-height: 30px; font-weight: 700; color: #ffffff;
+  white-space: nowrap;
+}
+.vs-dock-sub {
+  position: absolute; right: 24px; top: 13px;
+  font-size: 21px; line-height: 28px; color: #cbc9c4; white-space: nowrap;
+}
+body.is-night .vs-dock-sub { color: #9c9a95; }
+
+.vs-dock-cols {
+  position: relative; height: 144px;
+}
+.vs-dcol {
+  position: absolute; top: 14px; height: 116px; text-align: center;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+body.is-night .vs-dcol { border-left-color: rgba(255, 255, 255, 0.08); }
+.vs-dcol0 { left: 0; width: 156px; border-left: 0; }
+.vs-dcol1 { left: 156px; width: 175px; }
+.vs-dcol2 { left: 331px; width: 182px; }
+.vs-dcol3 { left: 513px; width: 198px; }
+
+.vs-dcol-l {
+  position: absolute; left: 6px; right: 6px; top: 10px;
+  font-size: 22px; line-height: 28px; color: #cbc9c4; white-space: nowrap;
+}
+body.is-night .vs-dcol-l { color: #9c9a95; }
+.vs-dcol-v {
+  position: absolute; left: 4px; right: 4px; top: 52px; white-space: nowrap;
+}
+.vs-dcol-v b { font-size: 36px; line-height: 46px; font-weight: 700; color: #ffffff; }
+.vs-dcol-v span { font-size: 21px; font-weight: 500; color: #8be6d5; margin-left: 4px; }
+body.is-night .vs-dcol-v span { color: #5fd2be; }
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
@@ -683,6 +950,9 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
             <div class="md-nm">엔진</div><div class="md-st">–</div><div class="md-bt md-s"></div><div class="md-sw na" id="md-sw-engOn"><i></i></div></div>
         </div>
         <div class="md-a md-foot md-s" id="md-foot"></div>
+      </section>
+      <section class="page" id="page-vehicle" aria-label="차량 상태" hidden>
+        <div id="vs-in"></div>
       </section>
     </div>
 
@@ -1269,8 +1539,404 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
   var wxKeyLast = '';
   // 1.0.25: 페이지 순서·켬/끔은 테마 설정 › 분할 화면(navSplit)을 따른다. 하이브리드는 하이브리드 차에서만.
   // 1.0.40: mydrive 는 HMG 분할 위젯(MyDriveWidget)에서만 보인다. 우리 분할 칸(테마 설정 순서)에는 나오지 않는다.
-  var PAGE_NAMES = ['album', 'lyrics', 'hybrid', 'weather', 'mydrive'];
+  // 1.0.42: vehicle(차량 상태, VehicleWidget)도 같다.
+  var PAGE_NAMES = ['album', 'lyrics', 'hybrid', 'weather', 'mydrive', 'vehicle'];
+  var WIDGET_ONLY = { mydrive: 1, vehicle: 1 };
   var pageOrder = PAGE_NAMES.slice(), pageOff = {}, visiblePages = ['album', 'lyrics', 'weather'];
+  // 1.0.42: 차량 상태(VehicleWidget, HMG 분할 위젯 전용) — 3AI 시안 중 제미나이 B 최종안(private/widget-test/vehicle/design-final/b2.html).
+  // 위젯 작업 영역 783×765 기준 좌표. 값은 VehicleWidget 이 vehicle(json) 으로 보낸다(StockBody: BCM 문·등화·주차 브레이크·창문,
+  // StockHybrid: 주행 가능 거리·연비). -1 = 모름 → '–'. 터치 칸 없음.
+  var vsPage = document.getElementById('page-vehicle');
+  var vsIn = document.getElementById('vs-in');
+  var vsLast = null;
+  function vsNum(v, lo, hi) { return typeof v === 'number' && !isNaN(v) && v > lo && v < hi; }
+  function vsAt(a, i) { return a && typeof a[i] === 'number' ? a[i] : -1; }
+  function vsComma(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function renderVehicle(d) {
+    vsLast = d;
+    var isNight = document.body.classList.contains('is-night');
+    var dr = d.door || [], wn = d.win || [], lamp = d.lamp || [], hy = d.hy || {};
+    function known4(a) { for (var i = 0; i < 4; i++) if (vsAt(a, i) === 0 || vsAt(a, i) === 1) return true; return false; }
+    var headOn = vsAt(lamp, 2) > 0;
+    var lightsOn = headOn;                                   // 전조등 빛(앞)
+    var tailOn = headOn || vsAt(lamp, 0) > 0 || d.tail === 1;  // 후미등(뒤)
+    var brakeOn = d.brake === 1;                             // 브레이크등: 신호 확인 전엔 오지 않는다
+    var econ = -1, econLbl = '평균 연비';
+    if (vsNum(d.econ, 0, 100)) econ = d.econ;
+    else if (vsNum(hy.avgFuel, 0, 1023)) econ = hy.avgFuel / 10;
+    else if (vsNum(hy.instFuel, 0, 1023)) { econ = hy.instFuel / 10; econLbl = '순간 연비'; }
+    var s = {
+      door: { fl: vsAt(dr, 0) === 1, fr: vsAt(dr, 1) === 1, rl: vsAt(dr, 2) === 1, rr: vsAt(dr, 3) === 1 },
+      win:  { fl: vsAt(wn, 0) === 1, fr: vsAt(wn, 1) === 1, rl: vsAt(wn, 2) === 1, rr: vsAt(wn, 3) === 1 },
+      doorKnown: known4(dr), winKnown: known4(wn),
+      trunk: d.trunk === 1, trunkKnown: d.trunk === 0 || d.trunk === 1,
+      roof: d.sunroof === 1, roofKnown: d.sunroof === 0 || d.sunroof === 1,
+      hood: d.hood === 1,
+      park: d.park === 1,
+      fuel: vsNum(d.fuel, 0, 101) ? Math.round(d.fuel) : -1,
+      range: vsNum(hy.totalRange, 0, 65535) ? Math.round(hy.totalRange) : -1,
+      trip: {
+        time: vsNum(d.tmin, 0, 6000) ? Math.floor(d.tmin / 60) + ':' + ('0' + Math.floor(d.tmin % 60)).slice(-2) : '',
+        dist: vsNum(d.trip, 0, 100000) ? d.trip.toFixed(1) : '',
+        eff: econ > 0 ? econ.toFixed(1) : '', effLbl: econLbl,
+        total: vsNum(d.odo, 0, 10000000) ? vsComma(d.odo) : ''
+      }
+    };
+    var anyKnown = s.doorKnown || s.winKnown || s.trunkKnown || s.roofKnown;
+
+    function openNames(map) {
+      var arr = [];
+      if (map.fl) arr.push('운전석');
+      if (map.fr) arr.push('조수석');
+      if (map.rl && map.rr) arr.push('뒷좌석');
+      else if (map.rl) arr.push('뒤(좌)');
+      else if (map.rr) arr.push('뒤(우)');
+      return arr;
+    }
+
+    var doorOpens = openNames(s.door);
+    var winOpens = openNames(s.win);
+    var openCount = (s.door.fl ? 1 : 0) + (s.door.fr ? 1 : 0) + (s.door.rl ? 1 : 0) + (s.door.rr ? 1 : 0) +
+                    (s.win.fl ? 1 : 0) + (s.win.fr ? 1 : 0) + (s.win.rl ? 1 : 0) + (s.win.rr ? 1 : 0) +
+                    (s.trunk ? 1 : 0) + (s.roof ? 1 : 0) + (s.hood ? 1 : 0);
+
+    function buildParkIcon(on) {
+      var stroke = on ? '#ff8a5c' : '#9cf0df';
+      var fill = on ? '#ffab88' : '#d6d4d0';
+      return '<svg class="vs-pk-ico" viewBox="0 0 28 28" aria-hidden="true">' +
+        '<circle cx="14" cy="14" r="10.5" fill="none" stroke="' + stroke + '" stroke-width="2.2"/>' +
+        '<path d="M5 7 A12 12 0 0 0 5 21 M23 7 A12 12 0 0 1 23 21" fill="none" stroke="' + stroke + '" stroke-width="2" stroke-linecap="round"/>' +
+        '<path d="M11 19.5 V8.5 H15.2 C17.4 8.5 18.6 9.7 18.6 11.7 C18.6 13.7 17.4 14.9 15.2 14.9 H11" fill="none" stroke="' + fill + '" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+    }
+
+    function buildCarSvg() {
+      var bodyTop = isNight ? '#4f4e4b' : '#949390';
+      var bodyMid = isNight ? '#3d3c3a' : '#7b7a77';
+      var bodyBot = isNight ? '#2e2d2b' : '#63625f';
+      var bodyStroke = isNight ? '#bdbab4' : '#f2f0ec';
+      var glassTop = isNight ? '#151517' : '#2a2a29';
+      var glassBot = isNight ? '#252528' : '#3d3c3a';
+      var seamColor = '#ffffff';
+      var seamOp = isNight ? '0.24' : '0.36';
+      var creaseColor = '#ffffff';
+      var creaseOp = isNight ? '0.18' : '0.34';
+      var tireFill = isNight ? '#111112' : '#242322';
+      var tailGlow = s.trunk ? '#ff8a5c' : (isNight ? '#cf5c52' : '#d96c61');
+
+      var svg = '<svg class="vs-car-svg" viewBox="0 0 296 472" aria-hidden="true">' +
+        '<defs>' +
+          '<linearGradient id="vsBody" x1="0" y1="0" x2="1" y2="0">' +
+            '<stop offset="0%" stop-color="' + bodyBot + '"/>' +
+            '<stop offset="28%" stop-color="' + bodyMid + '"/>' +
+            '<stop offset="50%" stop-color="' + bodyTop + '"/>' +
+            '<stop offset="72%" stop-color="' + bodyMid + '"/>' +
+            '<stop offset="100%" stop-color="' + bodyBot + '"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="vsGlass" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="' + glassTop + '"/>' +
+            '<stop offset="100%" stop-color="' + glassBot + '"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="vsSheen" x1="0" y1="0" x2="1" y2="1">' +
+            '<stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>' +
+            '<stop offset="55%" stop-color="#ffffff" stop-opacity="0.03"/>' +
+            '<stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="vsDoorFan" x1="1" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="#ff8a5c" stop-opacity="0.55"/>' +
+            '<stop offset="100%" stop-color="#ff8a5c" stop-opacity="0.10"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="vsBeam" x1="0" y1="1" x2="0" y2="0">' +
+            '<stop offset="0%" stop-color="#fff6d8" stop-opacity="0.75"/>' +
+            '<stop offset="100%" stop-color="#fff6d8" stop-opacity="0"/>' +
+          '</linearGradient>' +
+          '<radialGradient id="vsRed" cx="50%" cy="0%" r="70%">' +
+            '<stop offset="0%" stop-color="#ff2d2d" stop-opacity="' + (brakeOn ? '0.75' : '0.45') + '"/>' +
+            '<stop offset="100%" stop-color="#ff2d2d" stop-opacity="0"/>' +
+          '</radialGradient>' +
+          '<filter id="vsBlur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>' +
+        '</defs>';
+      if (lightsOn) {
+        // 전조등 빛: 앞(위)으로 퍼지는 원뿔
+        svg += '<path d="M 84 38 L 100 34 L 132 -84 L 22 -84 Z" fill="url(#vsBeam)"/>' +
+          '<path d="M 196 34 L 212 38 L 274 -84 L 164 -84 Z" fill="url(#vsBeam)"/>';
+      }
+      if (tailOn || brakeOn) {
+        // 후미등·브레이크등 붉은 빛(뒤로 퍼짐)
+        svg += '<ellipse cx="148" cy="' + (brakeOn ? 448 : 440) + '" rx="' + (brakeOn ? 120 : 96) + '" ry="' + (brakeOn ? 54 : 36) + '" fill="url(#vsRed)"/>';
+      }
+
+      svg += '<rect x="64" y="24" width="168" height="404" rx="58" fill="#000000" fill-opacity="0.34"/>' +
+        '<rect x="62" y="66" width="12" height="58" rx="5" fill="' + tireFill + '"/>' +
+        '<rect x="222" y="66" width="12" height="58" rx="5" fill="' + tireFill + '"/>' +
+        '<rect x="62" y="308" width="12" height="58" rx="5" fill="' + tireFill + '"/>' +
+        '<rect x="222" y="308" width="12" height="58" rx="5" fill="' + tireFill + '"/>';
+
+      svg += '<path d="M 148 22 C 178 22, 204 28, 216 42 C 228 56, 231 86, 230 120 C 229 165, 228 240, 230 294 C 232 330, 230 364, 218 394 C 208 412, 182 422, 148 422 C 114 422, 88 412, 78 394 C 66 364, 64 330, 66 294 C 68 240, 67 165, 66 120 C 65 86, 68 56, 80 42 C 92 28, 118 22, 148 22 Z" fill="url(#vsBody)" stroke="' + bodyStroke + '" stroke-width="2.4"/>';
+
+      svg += '<path d="M 114 28 Q 148 24 182 28" fill="none" stroke="' + seamColor + '" stroke-opacity="' + seamOp + '" stroke-width="1.6"/>' +
+        '<path d="M 96 48 Q 102 90 92 132 M 200 48 Q 194 90 204 132" fill="none" stroke="' + creaseColor + '" stroke-opacity="' + creaseOp + '" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<path d="M 122 36 Q 118 84 110 124 M 174 36 Q 178 84 186 124" fill="none" stroke="' + creaseColor + '" stroke-opacity="' + creaseOp + '" stroke-width="1.5" stroke-linecap="round"/>';
+
+      var hlW = lightsOn ? 5 : 2.6, hlC = lightsOn ? '#ffffff' : '#eff7ff';
+      if (lightsOn) svg += '<path d="M 78 46 Q 86 34 106 30 M 218 46 Q 210 34 190 30" fill="none" stroke="#fff6d8" stroke-width="10" stroke-linecap="round" opacity="0.8" filter="url(#vsBlur)"/>';
+      svg += '<path d="M 78 46 Q 86 34 106 30" fill="none" stroke="' + hlC + '" stroke-width="' + hlW + '" stroke-linecap="round" opacity="0.9"/>' +
+        '<path d="M 218 46 Q 210 34 190 30" fill="none" stroke="' + hlC + '" stroke-width="' + hlW + '" stroke-linecap="round" opacity="0.9"/>';
+
+      svg += '<path d="M 67 136 L 51 146 C 48 148, 48 156, 53 158 L 67 154 Z" fill="url(#vsBody)" stroke="' + bodyStroke + '" stroke-width="2"/>' +
+        '<path d="M 229 136 L 245 146 C 248 148, 248 156, 243 158 L 229 154 Z" fill="url(#vsBody)" stroke="' + bodyStroke + '" stroke-width="2"/>' +
+        '<line x1="51" y1="149" x2="58" y2="145" stroke="#ffffff" stroke-width="1.4" stroke-opacity="0.65"/>' +
+        '<line x1="245" y1="149" x2="238" y2="145" stroke="#ffffff" stroke-width="1.4" stroke-opacity="0.65"/>';
+
+      svg += '<path d="M 86 132 Q 148 112 210 132 L 198 180 Q 148 170 98 180 Z" fill="url(#vsGlass)"/>' +
+        '<path d="M 92 136 Q 148 120 202 136 L 172 172 Q 148 168 112 172 Z" fill="url(#vsSheen)"/>' +
+        '<path d="M 98 180 Q 148 170 198 180 L 196 294 Q 148 302 100 294 Z" fill="' + bodyMid + '" stroke="' + seamColor + '" stroke-opacity="' + seamOp + '" stroke-width="1.4"/>' +
+        '<rect x="105" y="190" width="86" height="92" rx="12" fill="url(#vsGlass)" stroke="' + seamColor + '" stroke-opacity="' + seamOp + '" stroke-width="1.6"/>' +
+        '<line x1="106" y1="236" x2="190" y2="236" stroke="#ffffff" stroke-opacity="0.16" stroke-width="4"/>' +
+        '<path d="M 100 294 Q 148 302 196 294 L 208 346 Q 148 364 88 346 Z" fill="url(#vsGlass)"/>';
+
+      svg += '<path d="M 75 152 L 93 182 L 93 233 L 74 233 Z" fill="url(#vsGlass)"/>' +
+        '<path d="M 74 240 L 93 240 L 94 294 L 82 326 Q 75 292 74 240 Z" fill="url(#vsGlass)"/>' +
+        '<path d="M 221 152 L 203 182 L 203 233 L 222 233 Z" fill="url(#vsGlass)"/>' +
+        '<path d="M 222 240 L 203 240 L 202 294 L 214 326 Q 221 292 222 240 Z" fill="url(#vsGlass)"/>';
+
+      svg += '<path d="M 67 148 L 84 152 M 67 236 L 96 236 M 67 326 L 84 320" fill="none" stroke="' + seamColor + '" stroke-opacity="' + seamOp + '" stroke-width="1.6"/>' +
+        '<path d="M 229 148 L 212 152 M 229 236 L 200 236 M 229 326 L 212 320" fill="none" stroke="' + seamColor + '" stroke-opacity="' + seamOp + '" stroke-width="1.6"/>' +
+        '<rect x="70" y="210" width="3.5" height="14" rx="1.7" fill="' + bodyStroke + '" fill-opacity="0.65"/>' +
+        '<rect x="70" y="294" width="3.5" height="14" rx="1.7" fill="' + bodyStroke + '" fill-opacity="0.65"/>' +
+        '<rect x="222.5" y="210" width="3.5" height="14" rx="1.7" fill="' + bodyStroke + '" fill-opacity="0.65"/>' +
+        '<rect x="222.5" y="294" width="3.5" height="14" rx="1.7" fill="' + bodyStroke + '" fill-opacity="0.65"/>' +
+        '<rect x="72" y="344" width="7" height="11" rx="2.5" fill="none" stroke="' + seamColor + '" stroke-opacity="' + seamOp + '" stroke-width="1.3"/>' +
+        '<path d="M 84 352 Q 148 368 212 352 M 84 352 L 78 394 M 212 352 L 218 394" fill="none" stroke="' + seamColor + '" stroke-opacity="' + seamOp + '" stroke-width="1.6"/>' +
+        (tailOn || brakeOn ? '<path d="M 82 402 Q 148 416 214 402" fill="none" stroke="#ff3b30" stroke-width="' + (brakeOn ? 14 : 9) + '" stroke-linecap="round" opacity="0.85" filter="url(#vsBlur)"/>' : '') +
+        '<path d="M 82 402 Q 148 416 214 402" fill="none" stroke="' + (brakeOn ? '#ff5a4e' : tailOn ? '#ff3b30' : tailGlow) + '" stroke-width="' + (brakeOn ? 6 : tailOn ? 4.6 : 3.6) + '" stroke-linecap="round"/>' +
+        (brakeOn ? '<path d="M 132 298 L 164 298" stroke="#ff3b30" stroke-width="9" stroke-linecap="round" opacity="0.8" filter="url(#vsBlur)"/><path d="M 132 298 L 164 298" stroke="#ff6a5e" stroke-width="3.5" stroke-linecap="round"/>' : '');
+
+      if (s.door.fl) {
+        svg += '<path d="M 67 148 L 17 213 Q 38 232 67 234 Z" fill="url(#vsDoorFan)"/>' +
+          '<line x1="67" y1="150" x2="67" y2="234" stroke="#ff8a5c" stroke-width="4.5" stroke-linecap="round"/>' +
+          '<path d="M 67 148 L 16 212 L 22 218 L 70 162 Z" fill="#ff8a5c" stroke="#ffd8c7" stroke-width="1.5" stroke-linejoin="round"/>';
+      }
+      if (s.door.fr) {
+        svg += '<path d="M 229 148 L 279 213 Q 258 232 229 234 Z" fill="url(#vsDoorFan)"/>' +
+          '<line x1="229" y1="150" x2="229" y2="234" stroke="#ff8a5c" stroke-width="4.5" stroke-linecap="round"/>' +
+          '<path d="M 229 148 L 280 212 L 274 218 L 226 162 Z" fill="#ff8a5c" stroke="#ffd8c7" stroke-width="1.5" stroke-linejoin="round"/>';
+      }
+      if (s.door.rl) {
+        svg += '<path d="M 67 236 L 17 301 Q 38 320 67 322 Z" fill="url(#vsDoorFan)"/>' +
+          '<line x1="67" y1="238" x2="67" y2="322" stroke="#ff8a5c" stroke-width="4.5" stroke-linecap="round"/>' +
+          '<path d="M 67 236 L 16 300 L 22 306 L 70 250 Z" fill="#ff8a5c" stroke="#ffd8c7" stroke-width="1.5" stroke-linejoin="round"/>';
+      }
+      if (s.door.rr) {
+        svg += '<path d="M 229 236 L 279 301 Q 258 320 229 322 Z" fill="url(#vsDoorFan)"/>' +
+          '<line x1="229" y1="238" x2="229" y2="322" stroke="#ff8a5c" stroke-width="4.5" stroke-linecap="round"/>' +
+          '<path d="M 229 236 L 280 300 L 274 306 L 226 250 Z" fill="#ff8a5c" stroke="#ffd8c7" stroke-width="1.5" stroke-linejoin="round"/>';
+      }
+      if (s.win.fl) {
+        svg += '<path d="M 75 152 L 93 182 L 93 233 L 74 233 Z" fill="#ff8a5c" fill-opacity="0.50" stroke="#ff8a5c" stroke-width="3" stroke-linejoin="round"/>' +
+          '<line x1="74" y1="194" x2="93" y2="194" stroke="#ffd8c7" stroke-width="2.2" stroke-linecap="round"/>';
+      }
+      if (s.win.fr) {
+        svg += '<path d="M 221 152 L 203 182 L 203 233 L 222 233 Z" fill="#ff8a5c" fill-opacity="0.50" stroke="#ff8a5c" stroke-width="3" stroke-linejoin="round"/>' +
+          '<line x1="203" y1="194" x2="222" y2="194" stroke="#ffd8c7" stroke-width="2.2" stroke-linecap="round"/>';
+      }
+      if (s.win.rl) {
+        svg += '<path d="M 74 240 L 93 240 L 94 294 L 82 326 Q 75 292 74 240 Z" fill="#ff8a5c" fill-opacity="0.50" stroke="#ff8a5c" stroke-width="3" stroke-linejoin="round"/>' +
+          '<line x1="76" y1="278" x2="93" y2="278" stroke="#ffd8c7" stroke-width="2.2" stroke-linecap="round"/>';
+      }
+      if (s.win.rr) {
+        svg += '<path d="M 222 240 L 203 240 L 202 294 L 214 326 Q 221 292 222 240 Z" fill="#ff8a5c" fill-opacity="0.50" stroke="#ff8a5c" stroke-width="3" stroke-linejoin="round"/>' +
+          '<line x1="203" y1="278" x2="220" y2="278" stroke="#ffd8c7" stroke-width="2.2" stroke-linecap="round"/>';
+      }
+      if (s.roof) {
+        svg += '<rect x="105" y="190" width="86" height="92" rx="12" fill="#ff8a5c" fill-opacity="0.38" stroke="#ff8a5c" stroke-width="3"/>' +
+          '<rect x="110" y="196" width="76" height="44" rx="7" fill="#ff8a5c" fill-opacity="0.45" stroke="#ffd8c7" stroke-width="1.6"/>';
+      }
+      if (s.hood) {
+        svg += '<path d="M 80 42 C 92 28, 118 22, 148 22 C 178 22, 204 28, 216 42 C 226 58, 229 92, 228 126 Q 148 110 68 126 C 67 92, 70 58, 80 42 Z" fill="#ff8a5c" fill-opacity="0.40" stroke="#ff8a5c" stroke-width="3" stroke-linejoin="round"/>' +
+          '<path d="M 92 14 Q 148 2 204 14" fill="none" stroke="#ffab88" stroke-width="2.4" stroke-dasharray="6 5" stroke-linecap="round"/>';
+      }
+      if (s.trunk) {
+        svg += '<path d="M 84 352 Q 148 368 212 352 L 204 414 Q 148 424 92 414 Z" fill="#ff8a5c" fill-opacity="0.34" stroke="#ff8a5c" stroke-width="2.2"/>' +
+          '<path d="M 82 378 Q 148 394 214 378 L 220 442 Q 148 462 76 442 Z" fill="#ff8a5c" fill-opacity="0.52" stroke="#ff8a5c" stroke-width="3.2" stroke-linejoin="round"/>' +
+          '<path d="M 88 456 Q 148 470 208 456" fill="none" stroke="#ffab88" stroke-width="2.4" stroke-dasharray="6 5" stroke-linecap="round"/>';
+      }
+
+      svg += '</svg>';
+      return svg;
+    }
+
+    function buildCalloutsSvg() {
+      var doorOpen = doorOpens.length > 0;
+      var winOpen = winOpens.length > 0;
+      var roofOpen = s.roof;
+      var trunkOpen = s.trunk;
+
+      function line(pts, tx, ty, hot) {
+        var col = hot ? '#ff8a5c' : '#ffffff';
+        var op = hot ? '0.95' : (isNight ? '0.22' : '0.32');
+        var sw = hot ? '2.2' : '1.4';
+        var out = '<polyline points="' + pts + '" fill="none" stroke="' + col + '" stroke-opacity="' + op + '" stroke-width="' + sw + '" stroke-linecap="round" stroke-linejoin="round"/>';
+        if (hot) {
+          out += '<circle cx="' + tx + '" cy="' + ty + '" r="7" fill="#ff8a5c" fill-opacity="0.28" stroke="#ff8a5c" stroke-width="1.6"/>' +
+                 '<circle cx="' + tx + '" cy="' + ty + '" r="3" fill="#ffd8c7"/>';
+        } else {
+          out += '<circle cx="' + tx + '" cy="' + ty + '" r="3" fill="' + col + '" fill-opacity="' + op + '"/>';
+        }
+        return out;
+      }
+
+      var doorTarget = s.door.fl ? { x: 40, y: 122 } : { x: 62, y: 132 };
+      var winTarget = { x: 78, y: 154 };
+      var roofTarget = { x: 97, y: 212 };
+      var trunkTarget = trunkOpen ? { x: 80, y: 332 } : { x: 80, y: 324 };
+
+      return '<svg class="vs-callout-svg" viewBox="0 0 136 372" aria-hidden="true">' +
+        line('8,18 24,18 ' + doorTarget.x + ',' + doorTarget.y, doorTarget.x, doorTarget.y, doorOpen) +
+        line('8,192 26,192 ' + winTarget.x + ',' + winTarget.y, winTarget.x, winTarget.y, winOpen) +
+        line('8,260 26,260 ' + roofTarget.x + ',' + roofTarget.y, roofTarget.x, roofTarget.y, roofOpen) +
+        line('8,324 26,324 ' + trunkTarget.x + ',' + trunkTarget.y, trunkTarget.x, trunkTarget.y, trunkOpen) +
+        '</svg>';
+    }
+
+    function polar(cx, cy, r, deg) {
+      var rad = deg * Math.PI / 180;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+
+    function arcPath(cx, cy, r, a0, a1) {
+      var p0 = polar(cx, cy, r, a0);
+      var p1 = polar(cx, cy, r, a1);
+      var large = (a1 - a0) > 180 ? 1 : 0;
+      return 'M ' + p0.x.toFixed(2) + ' ' + p0.y.toFixed(2) +
+             ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' +
+             p1.x.toFixed(2) + ' ' + p1.y.toFixed(2);
+    }
+
+    function buildDialSvg(pct) {
+      var cx = 98, cy = 96, r = 74;
+      var aStart = 150, aEnd = 390;
+      var aVal = aStart + (pct / 100) * 240;
+      var trackCol = isNight ? '#ffffff' : '#000000';
+      var trackOp = isNight ? '0.11' : '0.28';
+      var tickCol = '#ffffff';
+      var tickOp = isNight ? '0.28' : '0.36';
+      var tip = polar(cx, cy, r, aVal);
+
+      var ticks = '';
+      var i, deg, pIn, pOut;
+      for (i = 0; i <= 4; i++) {
+        deg = aStart + i * 60;
+        pIn = polar(cx, cy, 85, deg);
+        pOut = polar(cx, cy, 92, deg);
+        ticks += '<line x1="' + pIn.x.toFixed(1) + '" y1="' + pIn.y.toFixed(1) +
+                 '" x2="' + pOut.x.toFixed(1) + '" y2="' + pOut.y.toFixed(1) +
+                 '" stroke="' + tickCol + '" stroke-opacity="' + tickOp + '" stroke-width="2" stroke-linecap="round"/>';
+      }
+
+      return '<svg class="vs-dial-svg" viewBox="0 0 196 184" aria-hidden="true">' +
+        '<defs>' +
+          '<linearGradient id="vsFuelArc" x1="0" y1="1" x2="1" y2="0">' +
+            '<stop offset="0%" stop-color="#2fae9c"/>' +
+            '<stop offset="100%" stop-color="#6ae9d2"/>' +
+          '</linearGradient>' +
+        '</defs>' +
+        ticks +
+        '<path d="' + arcPath(cx, cy, r, aStart, aEnd) + '" fill="none" stroke="' + trackCol + '" stroke-opacity="' + trackOp + '" stroke-width="14" stroke-linecap="round"/>' +
+        (pct > 0 ? '<path d="' + arcPath(cx, cy, r, aStart, aVal) + '" fill="none" stroke="url(#vsFuelArc)" stroke-width="14" stroke-linecap="round"/>' : '') +
+        (pct > 0 ? '<circle cx="' + tip.x.toFixed(2) + '" cy="' + tip.y.toFixed(2) + '" r="4.5" fill="#ffffff"/>' : '') +
+        '</svg>';
+    }
+
+    function doorLine(label, openFlag, sub) {
+      var val = openFlag ? '열림' : !s.doorKnown ? '–' : (sub || '닫힘');
+      return '<div class="vs-d-line' + (openFlag ? ' open' : '') + '">' +
+        '<span class="vs-d-name">' + label + '</span>' +
+        '<span class="vs-d-val">' + val + '</span>' +
+        '</div>';
+    }
+
+    function vsVal(v, unit) { return v ? '<b>' + v + '</b>' + (unit ? '<span>' + unit + '</span>' : '') : '<b>–</b>'; }
+
+    var html = '' +
+      '<div class="vs-hdr-eyebrow">차량 상태</div>' +
+      '<div class="vs-hdr-sum' + (openCount ? ' warn' : '') + '">' + (openCount ? '문열림 (' + openCount + ')' : anyKnown ? '모두 닫힘' : '확인 중') + '</div>' +
+      // 주차 브레이크는 걸렸을 때만(주행 중 '풀림' 칩은 늘 떠 있어 거슬림)
+      (s.park ? '<div class="vs-pk-chip on">' + buildParkIcon(true) + '<span class="vs-pk-txt">주차 브레이크 걸림</span></div>' : '') +
+
+      '<div class="vs-hero-glow' + (openCount ? ' warn' : '') + '"></div>' +
+      '<div class="vs-hero-ring' + (openCount ? ' warn' : '') + '"></div>' +
+      '<div class="vs-car-wrap">' + buildCarSvg() + '</div>' +
+      '<div class="vs-callout-wrap">' + buildCalloutsSvg() + '</div>' +
+
+      '<div class="vs-lwing">' +
+        '<div class="vs-wsec vs-ws-doors">' +
+          '<div class="vs-w-head">' +
+            '<div class="vs-w-ttl">문</div>' +
+            '<div class="vs-w-stat' + (doorOpens.length ? ' warn' : '') + '">' + (doorOpens.length ? doorOpens.length + '곳 열림' : s.doorKnown ? '닫힘' : '–') + '</div>' +
+          '</div>' +
+          doorLine('운전석', s.door.fl) +
+          doorLine('조수석', s.door.fr) +
+          doorLine('뒷좌석', s.door.rl || s.door.rr, (s.door.rl && s.door.rr) ? '열림' : (s.door.rl ? '좌 열림' : (s.door.rr ? '우 열림' : '닫힘'))) +
+        '</div>' +
+
+        '<div class="vs-wsec vs-ws-wins">' +
+          '<div class="vs-w-head">' +
+            '<div class="vs-w-ttl">창문<span class="vs-w-tag">4개</span></div>' +
+            '<div class="vs-w-stat' + (winOpens.length ? ' warn' : '') + '">' + (winOpens.length > 1 ? winOpens.length + '곳 열림' : winOpens.length ? winOpens[0] + ' 열림' : s.winKnown ? '닫힘' : '–') + '</div>' +
+          '</div>' +
+          '<div class="vs-win-bars">' +
+            '<div class="vs-wbar' + (s.win.fl ? ' open' : '') + '"></div>' +
+            '<div class="vs-wbar' + (s.win.fr ? ' open' : '') + '"></div>' +
+            '<div class="vs-wbar' + (s.win.rl ? ' open' : '') + '"></div>' +
+            '<div class="vs-wbar last' + (s.win.rr ? ' open' : '') + '"></div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="vs-wsec vs-ws-roof">' +
+          '<div class="vs-w-head">' +
+            '<div class="vs-w-ttl">선루프</div>' +
+            '<div class="vs-w-stat' + (s.roof ? ' warn' : '') + '">' + (s.roof ? '열림' : s.roofKnown ? '닫힘' : '–') + '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="vs-wsec vs-ws-trunk last">' +
+          '<div class="vs-w-head">' +
+            '<div class="vs-w-ttl">트렁크</div>' +
+            '<div class="vs-w-stat' + (s.trunk ? ' warn' : '') + '">' + (s.trunk ? '열림' : s.trunkKnown ? '닫힘' : '–') + '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="vs-rwing">' +
+        '<div class="vs-rw-cap">연료 잔량</div>' +
+        '<div class="vs-dial-box">' +
+          buildDialSvg(s.fuel < 0 ? 0 : s.fuel) +
+          '<div class="vs-dial-val">' + (s.fuel < 0 ? '<b>–</b>' : '<b>' + s.fuel + '</b><span>%</span>') + '</div>' +
+          '<div class="vs-dial-sub">연료</div>' +
+        '</div>' +
+        '<div class="vs-rw-rule"></div>' +
+        '<div class="vs-rng-lbl">주행 가능 거리</div>' +
+        '<div class="vs-rng-val">' + (s.range < 0 ? '<b>–</b>' : '<b>' + s.range + '</b><span>km</span>') + '</div>' +
+      '</div>' +
+
+      '<div class="vs-dock">' +
+        '<div class="vs-dock-hdr">' +
+          '<div class="vs-dock-dot"></div>' +
+          '<div class="vs-dock-title">이번 주행</div>' +
+          '<div class="vs-dock-sub">주행 계기</div>' +
+        '</div>' +
+        '<div class="vs-dock-cols">' +
+          '<div class="vs-dcol vs-dcol0"><div class="vs-dcol-l">주행 시간</div><div class="vs-dcol-v">' + vsVal(s.trip.time, '') + '</div></div>' +
+          '<div class="vs-dcol vs-dcol1"><div class="vs-dcol-l">주행 거리</div><div class="vs-dcol-v">' + vsVal(s.trip.dist, 'km') + '</div></div>' +
+          '<div class="vs-dcol vs-dcol2"><div class="vs-dcol-l">' + s.trip.effLbl + '</div><div class="vs-dcol-v">' + vsVal(s.trip.eff, 'km/L') + '</div></div>' +
+          '<div class="vs-dcol vs-dcol3"><div class="vs-dcol-l">총 주행</div><div class="vs-dcol-v">' + vsVal(s.trip.total, 'km') + '</div></div>' +
+        '</div>' +
+      '</div>';
+
+    vsIn.innerHTML = html;
+  }
+
   // 1.0.40: K8 마이 드라이브 자동 위젯. MyDriveWidget 이 0.25초마다 상태 JSON 을 mydrive(json) 으로 보낸다.
   // 토글을 누르면 자바가 먼저 화면 값을 바꾸고(pend) 마지막 터치 1초 뒤 모듈에 저장한다(save).
   var mdPage = document.getElementById('page-mydrive');
@@ -1291,6 +1957,28 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
     if (conn && thr > 0) t.style.left = mdPct(thr, max);
     p.style.display = conn && peak > 0 ? 'block' : 'none';
     if (conn && peak > 0) p.style.left = mdPct(peak, max);
+    return hot;
+  }
+  // 1.0.42: 횡G 막대. dir(L/R/C)이 있으면 가운데 0 기준 좌우 막대(모듈 0.4.14 yaw), 없으면 0부터 막대.
+  function mdLatBar(lat, max, thr, peak, dir, conn) {
+    var h = '', hot = conn && thr > 0 && lat >= thr;
+    function side(v) { var r = v / max; if (r > 1) r = 1; return (50 * r).toFixed(1); }
+    if (!dir) {
+      if (conn && thr > 0) h += '<div class="z" style="display:block;left:' + mdPct(thr, max) + '"></div>';
+      if (conn && lat > 0) h += '<div class="f' + (hot ? ' hot' : '') + '" style="width:' + mdPct(lat, max) + '"></div>';
+      if (conn && thr > 0) h += '<div class="t" style="display:block;left:' + mdPct(thr, max) + '"></div>';
+      if (conn && peak > 0) h += '<div class="p" style="display:block;left:' + mdPct(peak, max) + '"></div>';
+    } else if (conn) {
+      var zw = (50 - +side(thr)).toFixed(1);
+      if (thr > 0) h += '<div class="z" style="display:block;left:0;right:auto;width:' + zw + '%;border-radius:9px 0 0 9px"></div>' +
+        '<div class="z" style="display:block;width:' + zw + '%"></div>';
+      if (lat > 0 && dir === 'R') h += '<div class="f' + (hot ? ' hot' : '') + '" style="left:50%;width:' + side(lat) + '%;border-radius:0 9px 9px 0"></div>';
+      if (lat > 0 && dir === 'L') h += '<div class="f' + (hot ? ' hot' : '') + '" style="left:auto;right:50%;width:' + side(lat) + '%;border-radius:9px 0 0 9px"></div>';
+      if (thr > 0) h += '<div class="t" style="display:block;left:' + (50 - +side(thr)) + '%"></div><div class="t" style="display:block;left:' + (50 + +side(thr)) + '%"></div>';
+      if (peak > 0) h += '<div class="p" style="display:block;left:' + (50 - +side(peak)) + '%"></div><div class="p" style="display:block;left:' + (50 + +side(peak)) + '%"></div>';
+    }
+    if (dir) h += '<div class="mid"></div>';
+    mdEl('md-b-lat').innerHTML = h;
     return hot;
   }
   function mdSw(id, on, pend, loaded) {
@@ -1364,11 +2052,21 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
       sHot ? '<b class="hot">스포츠 기준 넘음</b>' : '스포츠까지 <b>' + (sp - kmh) + '</b> km/h';
     // 횡G (밀리 g)
     var gMax = la * 8 / 5 > 600 ? la * 8 / 5 : 600;
-    var gHot = mdBar('md-b-lat', lat, gMax, la, peak, conn);
+    var dir = d.dir === 'L' || d.dir === 'R' || d.dir === 'C' ? d.dir : '';
+    var gHot = mdLatBar(lat, gMax, la, peak, dir, conn);
     mdEl('md-v-lat').textContent = conn ? mdG(lat) : '–';
     mdEl('md-g-lat').className = 'md-val' + (gHot ? ' hot' : '');
-    mdEl('md-peak').textContent = conn ? '최고 ' + mdG(peak) : '';
-    mdEl('md-s-lat').textContent = !conn ? '' : la > 0 ? '스포츠 ' + mdG(la) + 'g 이상' : '기준 없음';
+    var pk = mdEl('md-peak'), ends = mdEl('md-s-lat');
+    if (dir) {   // 좌우: 위 줄 = 도는 방향, 아래 = 좌 · 기준 · 최고 · 우
+      pk.textContent = conn && dir === 'L' && lat >= 30 ? '◀ 왼쪽' : conn && dir === 'R' && lat >= 30 ? '오른쪽 ▶' : '';
+      pk.className = 'md-pk md-dir';
+      ends.innerHTML = '<span class="l">좌</span><span class="c">' + (!conn ? '' : (la > 0 ? '스포츠 ' + mdG(la) : '기준 없음') +
+        ' · <em>최고 ' + mdG(peak) + '</em>') + '</span><span class="r">우</span>';
+    } else {
+      pk.textContent = conn ? '최고 ' + mdG(peak) : '';
+      pk.className = 'md-pk';
+      ends.textContent = !conn ? '' : la > 0 ? '스포츠 ' + mdG(la) + 'g 이상' : '기준 없음';
+    }
     // 엑셀
     var pHot = mdBar('md-b-pedal', pedal, 100, pe, 0, conn && pedal >= 0);
     mdEl('md-v-pedal').textContent = pedal >= 0 ? String(pedal) : '–';
@@ -1413,7 +2111,7 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
     for (var i = 0; i < pageOrder.length; i++) {
       var n = pageOrder[i];
       if (!pageOff[n] && (n !== 'hybrid' || hyAvailable || document.body.classList.contains('widget'))
-          && (n !== 'mydrive' || document.body.classList.contains('widget'))) list.push(n);
+          && (!WIDGET_ONLY[n] || document.body.classList.contains('widget'))) list.push(n);
     }
     if (!list.length) list = ['album'];
     visiblePages = list;
@@ -2100,6 +2798,12 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
       if (d && typeof d === 'object') renderMyDrive(d);
     },
 
+    vehicle: function (json) {
+      var d = null;
+      try { d = json ? JSON.parse(json) : null; } catch (e) { d = null; }
+      if (d && typeof d === 'object') renderVehicle(d);
+    },
+
     weather: function (json, climateJson) {
       try { wxInfo = json ? JSON.parse(json) || {} : {}; } catch (e) { wxInfo = {}; }
       try { wxClimate = climateJson ? JSON.parse(climateJson) || {} : {}; } catch (e2) { wxClimate = {}; }
@@ -2115,6 +2819,7 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
         document.body.classList.remove('is-night');
       }
       renderWeather(wxInfo, wxClimate);   // 1.0.19: 밤엔 달
+      if (vsLast) renderVehicle(vsLast);   // 1.0.42: 차 그림 색은 낮·밤 따로 그린다
     },
 
     page: function (n) {
@@ -2139,6 +2844,7 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
     document.body.classList.add('widget');
     if (name === 'hybrid') hyPage.hidden = false;
     if (name === 'mydrive') mdPage.hidden = false;
+    if (name === 'vehicle') vsPage.hidden = false;
     window.K8Split.night(dark);
     window.K8Split.pages(JSON.stringify(PAGE_NAMES.map(function (id) {
       return { id: id, enabled: id === name };
@@ -2187,6 +2893,14 @@ body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot
       corner: false, halted: '', on: { enabled: true, suspOn: true, steerOn: false, engOn: mdSave !== 'pending' },
       pend: { engOn: mdSave === 'pending' }, thr: { speed: 100, lat: 350, pedal: mdSave === 'pending' ? 0 : 30 },
       save: mdSave, note: '' }));
+    // 1.0.42: 차량 상태 예시(?vs=open|lights|brake|unknown 으로 상태 미리보기)
+    var vsCase = /[?&]vs=(\w+)/.test(location.search) ? RegExp.$1 : '';
+    window.K8Split.vehicle(JSON.stringify(vsCase === 'unknown' ? { conn: false } : {
+      conn: true, door: [vsCase === 'open' ? 1 : 0, 0, 0, 0], trunk: vsCase === 'open' ? 1 : 0, hood: 0,
+      win: [vsCase === 'open' ? 1 : 0, 0, 0, 0], sunroof: 0, park: 1,
+      lamp: [vsCase === 'lights' || vsCase === 'brake' ? 1 : 0, 0, vsCase === 'lights' || vsCase === 'brake' ? 1 : 0, 0, 0, 0],
+      tail: vsCase === 'lights' || vsCase === 'brake' ? 1 : 0, brake: vsCase === 'brake' ? 1 : -1,
+      fuel: 62, trip: 28.4, odo: 12345, tmin: 42, hy: { totalRange: 540, instFuel: 158 } }));
     var wxType = /[?&]wx=(\d+)/.test(location.search) ? +RegExp.$1 : 5;
     if (/[?&]car=1/.test(location.search))   // 실차처럼 기온·종류만
       window.K8Split.weather(JSON.stringify({ ok: true, temp: 4, type: wxType, at: Date.now() }), '{}');

@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 1.0.42 · 마이 드라이브 횡G 좌우 · '차량 상태' 분할 위젯 (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: "좌우 확인되면 좌우로 바꿔 줘", "차량 상태 분할 화면도 (최종 시안) 그 상태로 넣어 줘".
+- **횡G 좌우**: 모듈 `AccelLateral.lateralMilliG`는 크기뿐이라, 모듈 0.4.14(`research/k8-ecs-damping`, 차 설치 대기)가 상태 줄에 `yaw=`(자이로 °/s, 내비 방위로 부호 학습된 `GyroCalibrator`, 양수 = 방위 증가 = 오른쪽)를 추가. 홈 `MyDriveWidget.latDir`: |yaw| < 1.5 → 'C', 양수 'R', 음수 'L', 값 없음(옛 모듈) → ''. `split_panel.html` `mdLatBar`: 방향이 있으면 가운데 0의 좌우 막대(양끝 스포츠 구간·±기준 눈금·±최고 삼각형), 위에 '◀ 왼쪽'/'오른쪽 ▶'(30mg 이상), 아래 '좌 | 스포츠 0.35 · 최고 0.48 | 우'. 옛 모듈이면 1.0.41처럼 0부터 막대.
+- **차량 상태 위젯**(`k8.vehicle`, `VehicleWidget`, 터치 칸 없음): 디자인 = 3AI 시안 중 제미나이 B 최종안 `private/widget-test/vehicle/design-final/b2.html` → `private/widget-test/vehicle/port/port.py`·`edit_js.py`로 클래스 `vs-` 접두어·SVG id `vs*`·야간 `body.is-night`로 옮겨 `#page-vehicle`(`renderVehicle`, `K8Split.vehicle(json)`, 밤낮 바뀌면 다시 그림). `PAGE_NAMES`에 'vehicle', 위젯 전용(`WIDGET_ONLY`).
+  - 값: 새 `StockBody`(TAG `K8StockBody`) — `com.hkmc.bcm.BCMManager` 알림 `addDoorListener`/`addLampListener`/`addParkBrakeListener`/`addWindowListener`(인자 순서는 automotive.dump 디버그 이름으로 확인: 문 `(which 1~6, state)`, 등화 `(lampType 0 차폭등·2 전조등…, lampState)`, 주차 `(state 0/1)`, 창문 `(운전석, 조수석, 뒤 왼쪽, 뒤 오른쪽)`) + 값만 돌려주는 getter(창문 4·선루프·트렁크·EPB·`getBrakeNotchStatus`) 1초, TMU 연료·누적·이번 주행·평균 연비와 마이컴 차폭등(`getAvTailStatus`)은 반사로 5초. void 요청 getter(`getLampState(I)V` 등)는 부르지 않음. 실패 시 10초 뒤 다시. 바뀔 때마다 `body {...}` 로그. 스텁 `stubs/com/hkmc/bcm/*`(컴파일 전용).
+  - 주행 가능 거리·연비는 `StockHybrid`(`totalRange`, `avgFuel`→없으면 `instFuel`을 '순간 연비'로). 연료량·이번 주행·총 주행은 실차 기록(TMU)에서 늘 0 → 0보다 클 때만, 아니면 '–'. 브레이크등은 신호 미확인이라 `brake` 안 보냄(그림 코드는 있음).
+  - 모름(-1)은 '–', 전부 모르면 머리글 '확인 중'. 주차 브레이크 칩은 걸렸을 때만. 창문 2곳 이상은 'N곳 열림'(글자 겹침 방지). 후드 열림은 시안에 없어 차 앞 덮개 주황 + 열림 개수에 포함.
+- 시험: `private/widget-test/vehicle/port/shot.cjs`(PC 8상태 → `vehicle/v42/`, JS 오류 0), `tools/widget_test/check.py --vehicle [--day] [--live]`(WidgetTest·SplitPreview 목록에 k8.vehicle 추가). 에뮬레이터 Chrome 30 주간·야간 정상, `--live`(데모 아님)는 BCM 없음 → `NoClassDefFoundError` 잡고 '확인 중'·'–' 표시, 죽지 않음.
+- 빌드: `build.py`(1.0.42/270) + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 일치, USB sha256 `7acb045b…200f258c`) + `k8_split/build.py`·`pack.py`(**`PYTHONUTF8=1` 필요** — 없으면 nemesis-meta.py가 cp949로 읽다 실패; 홈 USB를 `private/k8-overlay-bench/home/`에 먼저 복사) → `private/k8-1.0.42-pc/`(분할 묶음 `2e8a24ea…a9245`), `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`.
+- 차 확인 항목: `docs/CAR_VISIT_1.0.40.md` 6절 끝(좌우)·7절(차량 상태: 문 좌우 맞는지, 브레이크 밟을 때 `notch`/`epb` 기록).
+
 ## 1.0.41 · 마이 드라이브 분할 위젯 새 디자인(클로드 A안) · 주간 또렷하게 (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
 
 - 사용자 요청: 마이드라이브 위젯도 세 AI(클로드·코덱스·제미나이)가 시안 2개씩 → 사용자가 **클로드 A**(큰 원형 속도계 + 횡G·엑셀 카드 + 아이콘 버튼 3개) 선택. 시안·요청서는 `private/widget-test/mydrive2/`(`brief.md`, `design-*/`, 6상태 그리드).

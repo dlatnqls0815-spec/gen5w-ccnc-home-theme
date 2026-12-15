@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.k8home"
-    android:versionCode="269"
-    android:versionName="1.0.41">
+    android:versionCode="270"
+    android:versionName="1.0.42">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -85,6 +85,16 @@
             </intent-filter>
             <meta-data android:name="kr.blackr.customsplit.widget.ID" android:value="k8.mydrive" />
             <meta-data android:name="kr.blackr.customsplit.widget.TITLE" android:value="마이 드라이브" />
+            <meta-data android:name="kr.blackr.customsplit.widget.VERSION" android:value="1" />
+            <meta-data android:name="kr.blackr.customsplit.widget.SHOW_TITLE" android:value="false" />
+        </service>
+        <!-- 1.0.42: 차량 상태(문·창문·트렁크·주차 브레이크·등화·주행 가능 거리) 분할 위젯. 읽기 전용, 터치 칸 없음. -->
+        <service android:name=".VehicleWidget" android:exported="true">
+            <intent-filter>
+                <action android:name="kr.blackr.customsplit.action.WIDGET_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="kr.blackr.customsplit.widget.ID" android:value="k8.vehicle" />
+            <meta-data android:name="kr.blackr.customsplit.widget.TITLE" android:value="차량 상태" />
             <meta-data android:name="kr.blackr.customsplit.widget.VERSION" android:value="1" />
             <meta-data android:name="kr.blackr.customsplit.widget.SHOW_TITLE" android:value="false" />
         </service>

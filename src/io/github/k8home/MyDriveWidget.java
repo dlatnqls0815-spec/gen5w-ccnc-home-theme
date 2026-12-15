@@ -219,6 +219,14 @@ public final class MyDriveWidget extends SplitWidget {
 
     // ---------- 화면에 보낼 값 ----------
 
+    static String latDir(String yaw) {
+        if (yaw == null) return "";
+        double v;
+        try { v = Double.parseDouble(yaw); } catch (NumberFormatException e) { return "C"; }
+        if (Double.isNaN(v) || Math.abs(v) < 1.5) return "C";
+        return v > 0 ? "R" : "L";
+    }
+
     private void push() {
         try {
             JSONObject o = new JSONObject();
@@ -230,6 +238,9 @@ public final class MyDriveWidget extends SplitWidget {
             o.put("kmh", num(s.get("kmh"), -1));
             o.put("lat", Math.abs(num(s.get("lat"), 0)));
             o.put("peak", Math.abs(num(s.get("peak"), 0)));
+            // 1.0.42: 모듈 0.4.14 의 yaw(deg/s, +면 오른쪽으로 도는 중 — 내비 GPS 방위로 부호를 배운 자이로).
+            // 키가 없으면(옛 모듈) "" → 위젯은 0부터 막대. '?'(정차·학습 전)이거나 거의 직진이면 "C"(가운데).
+            o.put("dir", latDir(s.get("yaw")));
             String pedal = s.get("pedal");
             o.put("pedal", pedal == null || "?".equals(pedal) ? -1 : num(pedal, -1));
             o.put("mode", str(s.get("mode")));
@@ -473,10 +484,10 @@ public final class MyDriveWidget extends SplitWidget {
                 boolean firm = on && "1".equals(cfg.get("suspOn")) && kmh >= num(cfg.get("speedUp"), 0);
                 boolean sport = on && "1".equals(cfg.get("engOn")) && pedal >= num(cfg.get("engPedal"), 0);
                 boolean steerSport = on && "1".equals(cfg.get("steerOn")) && kmh >= num(cfg.get("steerSpeedUp"), 0);
-                return String.format(Locale.US, "ST enabled=%s kmh=%d lat=%d peak=%d pedal=%d mode=6 custom=1 slot=0"
+                return String.format(Locale.US, "ST enabled=%s kmh=%d lat=%d peak=%d yaw=%.1f pedal=%d mode=6 custom=1 slot=0"
                                 + " step=%s corner=0 steer=%s eng=%s suspOn=%s steerOn=%s engOn=%s sent=0 last=- halted=0"
                                 + " haltedItems=- cfg=%s ver=emu",
-                        cfg.get("enabled"), kmh, lat, peak, pedal, firm ? "firm" : "soft",
+                        cfg.get("enabled"), kmh, lat, peak, lat / 25.0, pedal, firm ? "firm" : "soft",
                         steerSport ? "sport" : "normal", sport ? "sport" : "eco",
                         cfg.get("suspOn"), cfg.get("steerOn"), cfg.get("engOn"), cfgId(encode()));
             }
