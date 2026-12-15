@@ -12668,6 +12668,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var list = state.navSplit;
       var shtml = '<p class="sl-desc">지도 분할 화면에 표시할 페이지를 선택하고 순서를 변경합니다. 하나 이상은 항상 표시됩니다.</p>';
       list.forEach(function (w, idx) {
+        if (!navSplitShown(w)) return;   // 1.0.44: 하이브리드가 아니면 '하이브리드' 항목을 숨김
         shtml +=
           '<div class="sl-check-row" data-widget-card="' + w.id + '" aria-checked="' + w.enabled + '">' +
             '<button type="button" class="sl-check-left" data-split-toggle="' + idx + '" style="flex:1;text-align:left">' +
@@ -12688,7 +12689,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       Array.prototype.forEach.call(panel.querySelectorAll('[data-split-toggle]'), function (b) {
         b.addEventListener('click', function () {
           var i = parseInt(b.getAttribute('data-split-toggle'), 10);
-          var on = list.filter(function (x) { return x.enabled; }).length;
+          var on = list.filter(function (x) { return x.enabled && navSplitShown(x); }).length;
           if (list[i].enabled && on <= 1) {
             showNotice('분할 화면 페이지는 하나 이상 표시해야 합니다.');
             return;
@@ -12911,8 +12912,25 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   /* Render Right Split-Screen Widget (Systemoverview_widget_1/2/3.gif) */
+  // 1.0.44: 하이브리드 값(순정 HEVManager 주행 모드)을 한 번이라도 받은 차만 하이브리드로 본다. 다음 시동부터는 값이
+  // 늦게 와도 바로 보이게 기억해 둔다. 하이브리드가 아니면 분할 칸 '에너지 흐름'·설정 '하이브리드' 항목을 숨긴다.
+  var HYBRID_SEEN_KEY = 'k8-hybrid-seen';
+  var hybridSeen = (function () { try { return localStorage.getItem(HYBRID_SEEN_KEY) === '1'; } catch (e) { return false; } })();
+  function isHybridCar() {
+    if (!hybridSeen && hybridInfo && !hybridInfo.failure && typeof hybridInfo.mode === 'number') {
+      hybridSeen = true;
+      try { localStorage.setItem(HYBRID_SEEN_KEY, '1'); } catch (e2) {}
+    }
+    return hybridSeen;
+  }
+  function splitWidgetShown(w) {
+    return w.id !== 'energy' || isHybridCar();
+  }
+  function navSplitShown(w) {
+    return w.id !== 'hybrid' || isHybridCar();
+  }
   function getEnabledSplitWidgets() {
-    return state.splitWidgets.filter(function (w) { return w.enabled; });
+    return state.splitWidgets.filter(function (w) { return w.enabled && splitWidgetShown(w); });
   }
 
   function activeSplitId() {
@@ -15132,8 +15150,17 @@ button.detail-settings-row.switch-row .stock-row-note {
       refreshSplitIfActive('weather');
     },
     hybridChanged: function (info) {
+      var wasHybrid = isHybridCar(), prevId = activeSplitId();
       hybridInfo = parseHostJson(info, {});
       updateSystemLabels();
+      if (isHybridCar() !== wasHybrid) {
+        // 1.0.44: 처음 하이브리드로 확인되면 '에너지 흐름'이 목록에 끼어든다 → 보던 위젯을 그대로 유지
+        var en = getEnabledSplitWidgets();
+        for (var hi = 0; hi < en.length; hi++) if (en[hi].id === prevId) state.splitActiveIdx = hi;
+        renderSplitWidget();
+        if (state.page === 'screenlayout') renderScreenLayoutStage();
+        return;
+      }
       refreshSplitIfActive(['energy', 'car']);
     },
     climateChanged: function (info) {
