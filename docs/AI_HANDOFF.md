@@ -1,5 +1,139 @@
 # K8 Gen5W 홈
 
+## 1.0.50 · 차량 상태·분할 마이 드라이브 네이티브 Canvas + 4분할 직송 RemoteViews 전환 + 엑셀 30ms 직접 읽기 (2026-12-16)
+
+- **원인 규명 (실차 `imu2.csv` + 파이프라인 분석)**:
+  - 오늘 `imu2.csv`에서 `tm_hscan_service.getAccelPdlVal()` 자체는 `31% → 0%`가 1틱(`98ms`) 만에 즉시 떨어지나, 기존 `SplitWidget`의 `dirty=0` 조기 초기화가 WebView 비동기 커밋 도중 마지막 `0%` 프레임을 삼키고, WebView+JPEG 파일+ContentProvider+호스트 디코딩에 ~200~290ms 고정 지연이 발생.
+- **네이티브 직송 구조 (`NativeSplitWidget.java`, `k8_split_tiled.xml`, `k8_split_mydrive_tiled.xml`)**:
+  - WebView·JPEG·디스크·ContentProvider 완전 제거. 전용 백그라운드 스레드에서 `783×765` 논리 좌표계로 `616×602` `RGB_565` Canvas에 직접 그린 뒤, 4개 가로 띠(`151+151+150+150`, 각 ~185KB) 중 픽셀이 바뀐 띠만 최대 2개씩(`≤372KB`) `RemoteViews.setImageViewBitmap()`으로 직송. 진행 중 변경 시 완료 즉시 최신 상태로 1회 재렌더해 마지막 프레임 누락 원천 차단.
+- **차량 상태 (`VehicleRenderer.java`, `VehicleWidget.java`, `StockBody.java`)**:
+  - 기존 제미나이 B2 디자인 1:1 네이티브 Canvas 구현. `StockBody`의 `pollBrake`를 `readSlow()`와 분리된 전용 30ms 스레드(`K8BrakePoll`)로 이동하고 문·등화·창문·주차 알림을 즉시 통지.
+- **분할 마이 드라이브 (`MyDriveRenderer.java`, `MyDriveWidget.java`)**:
+  - 기존 클로드 A 디자인 1:1 네이티브 Canvas 구현 + 기존 4개 터치 히트박스 그대로 유지. `POLL_MS=35ms` + 전용 경량 스레드(`K8DirectPedal`)가 `tm_hscan_service.getAccelPdlVal()`(읽기 전용)을 `30ms`로 직접 읽어 페달 급이탈 시 즉시 `0%` 반영(데모·미지원 시 모듈 값 자동 폴백).
+  - `SplitWidget.java`의 `if (changed && drawOnlyWhenChanged()) dirty = 0;` 회귀 방지도 함께 제거.
+
+## 보류 · 순정 전화 팝업 숨기고 우리 통화 카드만 쓰기 (2026-12-16, 사용자 "나중에 진행")
+
+- 요청: 전화 걸 때 순정 팝업(발신 중 + X, X로 발신 종료 안 됨)·전화 받을 때 순정 수신 팝업을 안 뜨게 하고 우리 통화 카드만 표시.
+- 순정 수신 팝업 = `HKMC_BtPhoneContacts.odex`의 `InCallAlert`(난독 `com/android/phone/utils/ab`, `NotificationMgr`(`utils/j`)의 `a(aO)`에서 `ab.a(MobisBTCallInfo)`, `aN()`에서 `ab.k(Context)`로 띄움, 창 종류 0x7d8). 앱 밖에서 끄는 깨끗한 방법 없음(숨김 조건은 동의 화면·프로필 FRS 등 시스템 상태뿐).
+- 예전 시도: `research/k8-nowplaying-overlay/docs/FIELD_TEST_NEXT.md`(2026-11-18) — odex 패치 1차(창 생략→벨소리·이름 안내 빠짐), 2차(화면 밖·터치 통과, 차 적용), 4차(크기 0 창, 미시험). 분할화면 패치와 함께 "전화 올 때 화면 까맣게" 간헐 발생 → 둘 다 원본 복구. 패치 파일 `k8-nowplaying-overlay/private/btpatch/`. 받기·거절·끊기 버튼 코드 `k8-nowplaying-overlay/src/.../CallProbe.java`(`BluetoothHfDevice` `answer()`/`hangup()`, 실차 동작 기록 없음).
+- 다시 할 때 순서: ① PC 수집본(`private/vehicle/visit-20261130-175925/.../HKMC_BtPhoneContacts.odex`) md5를 예전 원본 `3cbade0283adc670514d77ce9ab59ee7`과 비교(같으면 patch4 재사용, v40이면 위치 다시 찾기) ② 우리 `CallBannerView`에 받기·거절·끊기 이식 ③ 차에서 patch4 + 전화 1통(까만 화면·벨소리 확인). odex 교체·통화 명령은 차 시스템 변경이라 사용자 별도 승인 필요.
+
+## 1.0.49 · 홈 지도 뒤 카드(그다음 회전) `typ:0`·`-b system` 완전 수정 + 위젯 반응 속도 초고속화 (2026-12-16)
+
+- **홈 지도 뒤 카드(그다음 회전) 방향·거리 상시 표시 (`helper/src/io/github/k8home/helper/NaviInfoWatch.java`)**:
+  - 실차 `1.0.48` 로그 확인: 시내 주행 중 `I/Navi`가 0.6초마다 `[TBT][Items] typ:0 1 ...`과 `typ:0 2 ... sd:<m> ico:<번호>`를 찍지만 기존 `NaviInfoWatch`가 `typ:1`만 받아 5초 뒤 계기판 폴백으로 넘어가며 뒤 카드가 사라지거나 거리가 빠졌음.
+  - 수정: `parseNextTurn`·`parseSecondTurn`·`watch()` 필터가 `typ:0`과 `typ:1` 모두 파싱(`ico:103` 목적지 파싱도 유지)하고, `-b system`을 함께 읽어 계기판 폴백(`ClusterService.updateTBTSubInfo2C()`·`updateNaviWarnDist()`)에서도 그다음 회전 거리와 단속 거리를 확보.
+- **차량 상태·마이 드라이브 위젯 반응 속도 초고속화 (`SplitWidget.java`, `VehicleWidget.java`, `MyDriveWidget.java`, `StockBody.java`, `assets/split_panel.html`)**:
+  - `SplitWidget`: JPEG 위젯에 `RGB_565` 풀링 더블버퍼(740KB, 할당·GC 0) + JPEG q=85 + `sendLock` 최신 프레임 유지(드롭 버퍼 즉시 반환) + `ValueCallback` 즉시 `requestDraw(0)` + 미반영 시 `25ms` 고속 재시도 + 변경 기반 위젯 `drawMult=2.0f`.
+  - `VehicleWidget`(60ms, 중복 `requestDraw(60)` 제거), `MyDriveWidget`(50ms, 선행 `requestDraw(0)` 제거), `StockBody`(`POLL_MS` 150ms, `pollBrake` 40ms).
+  - `assets/split_panel.html`: `mdSpeedo()` 정적 눈금·트랙 캐시 후 동적 호·점 속성만 인플레이스 갱신.
+
+## 1.0.48 · 차량 상태 주행 시간·주행 거리 연동 + 위젯 반응 속도 대폭 개선 (2026-12-16)
+
+- **주행 시간·주행 거리 연동 (`StockBody.java`, `assets/split_panel.html`)**:
+  - 실차 `tm_hscan_service`의 `getCarInfoEnginRunTime()`(초 단위 실시간 증가, 폴백 `getEngineRunningTime()`) → `tmin`(분 단위)과 `getOdometer(0) - getStartOdometer(0)` → `trip`(0.1km 단위)을 읽어 JSON에 출력. `split_panel.html`은 `0` 값(`0:00`, `0.0 km`)도 정상 표시.
+- **위젯 반응 속도 대폭 개선 (`SplitWidget.java`, `SplitFrames.java`, `VehicleWidget.java`, `MyDriveWidget.java`, `StockBody.java`, `assets/split_panel.html`)**:
+  - 실차 `1.0.47` 계측(`vehicle draw=51ms encode=332ms next=1000ms`) 원인 4가지 동시 개선:
+    1. `SplitWidget.useJpeg()`(`VehicleWidget`·`MyDriveWidget` 활성): 불투명 배경을 JPEG(q=92)으로 압축해 인코딩 지연 `332ms → ~20ms` 단축.
+    2. `SplitWidget.js()` `ValueCallback`: `evaluateJavascript` 완료 즉시 `requestDraw(16)` 호출(60ms 헛찍기·1초 대기 제거).
+    3. `VehicleWidget`: `pollIntervalMs=120`, `drawOnlyWhenChanged=true` 적용(정지 시 CPU 0%, 변경 시 즉시 갱신).
+    4. `StockBody`: `POLL_MS` `1000→300ms`, `pollBrake` `200→100ms`; `split_panel.html` `<filter id="vsBlur">` 제거(2중 반투명 stroke 글로우로 대체).
+
+## 1.0.47 · 차량 상태 전조등(하향·상향)·미등 실시간 연동 (`@hscan_mux` 읽기 전용) + 1.0.46 통합 최종본 (2026-12-16)
+
+- **실차 규명 (`@hscan_mux` — 순정 `/system/bin/hscand` SPI 고속 CAN)**:
+  - UART(`MicomD`) / `BCMService`(`mLampHead=0`) / `SystemService`(`AvTail=1`) / `tm_hscan_service`(전구 단선·시스템 경고 전용)에는 전조등 점등 값이 오지 않음.
+  - 반면 순정 `hscand` 추상 소켓 `@hscan_mux`로 264바이트 프레임(`ff 0b 8e 01 8b c7 ...`, 레코드 22×11바이트 `[fn_code:2][dlc:1][data:8]`)이 10Hz로 수신되며, 실차 레버 조작(`OFF → AUTO → 미등 → 하향 → 상향 → 하향 → AUTO → OFF`)으로 아래 비트를 1:1 확인(`CanGEN3HevMessage` 기준):
+    - `0x0022` (`BCM_07_200ms`, CAN `0x41a`): `b4 & 0x40` 미등, `b5 & 0x01` 하향등, `b5 & 0x04` 상향등(AUTO 모드 실제 점등 포함).
+    - `0x00d0` (`ICU_07_200ms`, CAN `0x417`): `b5 & 0x01` 하향등, `b4 & 0x40` 상향등(Gen3 판별 가드 및 초기 보완).
+    - `0x00ce` (`ICU_04_200ms`, CAN `0x413`): `b3 & 0x01` 미등(초기 보완).
+    - `0x00ec` (`MFSW_01_200ms`, CAN `0x3c1`): `b2 & 0x30` 레버(`00` OFF / `10` 미등 / `20` 전조등 / `30` AUTO), `b3 & 0x04` 상향등 스위치.
+- **수정**:
+  - `src/io/github/k8home/StockBody.java`: 위젯 활성 중에만 동작하는 읽기 전용 `@hscan_mux` 스레드(`K8HscanLamp`, 출력 스트림 미사용)와 `HscanLampParser` 추가. `ICU_07`/`ICU_04`로 Gen3 확인 후 `BCM_07` 실제 점등 값을 `lamp[2]`(`0/1/2`)·`lamp[0]`·`tail`에 우선 반영(`hscanHead`, `hscanTail` 로그 기록). 에뮬레이터·비Gen3 차종은 자동 폴백.
+  - `assets/split_panel.html`: `head === 2`일 때 `전조등 상향` 표시(하향 `켜짐`, 꺼짐 `꺼짐`, 미수신 `–`).
+  - `tools/widget_test/vehicle.cjs`: 전조등 `꺼짐`/`켜짐`/`상향` 검증 추가.
+  - 버전 `1.0.47` (`versionCode=275`/`0x113`, 1.0.46 홈 지도 카드 개편 + Codex 차량 상태·마이 드라이브 고속 갱신 전부 포함).
+
+## 1.0.46 · 홈 지도 카드 실차 ccNC 비율 개편 · 좌측 속도 아래 과속단속 배치 · 5개 테마(주/야간) 실시간 색상 연동 (2026-12-16, 빌드·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 실제 현대 ccNC 홈 지도 카드 사진 기준으로 비율·배치를 맞추고 테마·주야간 색상 연동을 모두 반영.
+- **배치·비율 개편 (`MapMotionView.java`)**:
+  - **좌측 열**: 현재 속도 숫자(`top=0.108h`, `0.100h`, 중심 `cx=0.142h`) 바로 아래에 과속단속·안전운행 세로 필(표지판 `0.210h` + 중앙 정렬 거리 `500 m`)을 수직 중앙 정렬로 배치(속도 미수신 시 `0.068h`). 속도 카메라는 표지판+거리만 깔끔하게, 비속도 주의(방지턱·어린이 보호구역·비과속 단속)는 짧은 1줄 라벨(`방지턱`/`보호구역`/`신호단속`) 추가. 과속 경보(`overSpeed=1`) 시 좌측 필 배경을 빨간색(`#ECC62828`)으로 강조.
+  - **우측 열**: 그다음 회전 뒤 카드(`peek=0.140h`)는 앞 카드와 **오른쪽 끝을 맞추고 왼쪽만 들여쓴 계단형** + 앞보다 어두운 배경, 현재 회전 앞 카드는 불투명(`0xFF`) 채움으로 뒤 카드 비침 제거(`fromRight=0.034h`, 높이 `0.265~0.295h`).
+- **5개 테마 × 주/야간 실시간 색상 연동 (`assets/index.html`, `HomeActivity.java`, `MapMotionView.java`)**:
+  - `assets/index.html` `syncThemeTone()`에서 `K8Host.setHomeThemeStyle(season, isDay)` 호출 → `MapMotionView.setThemeStyle()`이 `none`(기본 ccNC 네이비+하늘 화살표) · `christmas`(야간 네이비+샴페인 골드 / 주간 화이트+브론즈 골드) · `capybara`(야간 코코아+버터 골드 / 주간 크림+카라멜) · `cheesecat`(야간 미드나잇 퍼플+문라이트 골드 / 주간 라벤더+골드) · `citypop`(야간 바이올렛+네온 시안 / 주간 스카이+딥 시안) 팔레트를 즉시 반영.
+- **검증**:
+  - `build.py`(1.0.46/274) + `build_nemesis.py`(`c30_check` 0곳, `bar_guard` 32개 화면 기준 일치) + `k8_split/pack.py`·`check_packages.py`(`K8_PACKAGES_OK`) + `check_upstream.py`(`K8_RESTORE_OK`).
+  - 에뮬레이터(`emulator-5580`): `tools/emu_tbt.py` 가짜 속도 `50` + 5개 테마 캡처(`16`~`20`) 및 전 상태(과속경보·어린이보호·방지턱·뒤 카드 비침 없음) 시각 검수 완료(`private/emu/tbt-20261216-160138/`).
+
+## 1.0.46 · HMG 분할 차량 상태 (2026-12-16, 순정값 읽기 확인, 새 앱 실차 설치 전)
+
+- 실차에서 창문 네 개 그림은 맞고 숫자만 3이었던 원인은 뒷좌석 양쪽을 한 항목으로 세던 코드. 문과 창문을 좌석별로 세고, 일부 미수신 시 모두 닫힘으로 단정하지 않는다. 창문 알림이 없는 자리는 각 자리의 순정 조회값을 사용한다.
+- 차량에서 조회한 순정 `tm_hscan_service`의 `getFuelLevel()`은 계기판 연료 비율, `getOdometer((byte)0)`는 km. 두 값과 주행 가능 거리를 계기판과 대조했다. `StockBody`는 선택 라이브러리 `com.hkmc.ext.hcan`과 일반 권한 `AUTOMOTIVE_STATE`로 순정 읽기 메서드를 쓴다. 연료 미수신 시 도우미 `bodyfuel`의 최근 15분 이내 [NODE] FuelLevel, 그다음 TMU의 양수만 사용한다.
+- 정차 중 5초 페달 시험에서 `getCylPrsrVal()`이 0 → 최대 32.5 → 0으로 바뀜. 0.2초 간격으로 압력이 양수면 ‘브레이크 작동’과 차 뒤 빨간 빛을 표시한다. 실제 제동등 점등 여부는 알 수 없다. 주차 브레이크·전구 단선 경고와 구분한다.
+- 전조등 수동 켜짐과 OFF 모두 BCM mLampHead=0, AvTail=1. 주야간·차폭등으로 전조등을 추정하지 않는다. BCM 알림 및 로컬 mLampStatus 캐시에서 점등을 확인하기 전에는 초기 0을 ‘–’로 표시한다. `K8StockBody`의 headEvent, headCache, clusterFuel, brake 확인.
+- EV는 연료 잔량 바로 위에 고정. HEV READY=1 중 에너지 흐름 1(정차), 2(전기 주행), 6(회생 충전)일 때 표시한다. 계기판 표시등 자체를 직접 읽는 방식은 아니며 동시 비교가 남아 있다.
+- 진단 로그 저장과 날씨 명령 번호가 같아 저장 대신 날씨가 열리던 문제를 수정했다. `tools/helper_exsl_emu.py`는 에뮬레이터에서만 모의 USB 상위 경로까지 임시로 마운트해 접근 권한을 재현하고 연료 기록 수신도 시험한다. 화면 시험은 `node tools/widget_test/vehicle.cjs`.
+
+## (다음 빌드에 같이 들어감) 마이 드라이브 분할 위젯 갱신 빠르게 · 위젯 그림 자동 간격 (2026-12-16, 에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 분할 마이드라이브 값 받는 간격을 랙 안 먹는 선에서 최대한 줄여 달라. (다른 창이 같은 작업 폴더에서 1.0.44·1.0.45 진행 중이라 버전은 올리지 않음.)
+- `MyDriveWidget`: 모듈 STATUS 0.25초 → **0.1초**(모듈이 차 값을 읽는 주기와 같음), 그림 목표 0.3초 → **0.1초**. 보낼 JSON이 직전과 같으면 `js()`를 건너뜀(`lastPushed`, 페이지가 뜨기 전 값은 기억 안 함 → `SplitWidget.jsReady()`).
+- `SplitWidget`(모든 분할 위젯 공통): `panel.draw`는 홈·하단바와 같은 UI 스레드라 **그림 시간×4 / PNG 압축 시간×1.25보다 자주 그리지 않음**(UI 스레드 25% 이하, 이동평균). `drawOnlyWhenChanged()`가 true인 위젯(마이드라이브만)은 `js()` 뒤 3번만 그리고 그 외엔 그리지 않음(CSS 애니메이션 없는 화면 전용). 15초마다 `K8SplitWidget` 로그 `frames= skips= draw= encode= next=`.
+- 에뮬레이터(데모 가짜 주행): 15초 135장(약 9장/초, 전엔 약 3장/초), draw 10ms·encode 20ms. 정지(값 안 바뀜)면 그림 0장·건너뜀 148번. 누르기 4가지(핸들·자동 전환 끔/켬·엔진) 저장 정상. **차에서 `logcat -s K8SplitWidget`로 draw·next 값 확인**(차가 느리면 자동으로 간격이 늘어남).
+- 주의: 이 작업 중 실수로 차(무선 ADB, 다른 창이 연결해 둔 상태)에 `adb logcat -c`가 한 번 들어가 **12-16 15:33쯤 차 로그 기록이 비워짐**. 설치 시도는 실패해서 차 앱은 그대로(차 APK에 이 변경 없음 확인). 에뮬레이터 명령은 꼭 `-s emulator-5580`.
+
+## 1.0.45 · 홈 지도 카드 회전 안내 상시 유지(계기판 보완 + 다음 회전 거리) · 회전 지시 바로 밑 과속단속·안전운행 카드 (2026-12-16, PC 재현·에뮬레이터 끝까지 확인, 차 설치 대기)
+
+- 사용자 제보·요청:
+  1. 1.0.43 실차 확인에서 홈 지도 카드 회전 안내가 잠깐 떴다가 사라짐 → **항상 뜨게 수정**.
+  2. **과속단속·안전운행 경고 정보도 회전 지시 바로 아래에 표시**.
+- **원인 및 근거 (실차 주행 로그 6개 · TTS 1:1 대조)**:
+  1. 순정 내비 `[TBT][Items]` 줄은 경로 변경·회전 시점에만 가끔 찍혀 5초 뒤 사라졌음. 반면 계기판용 `CoNA` `[PE02]`·`sendTBTListTPData`·`updateTurnData`와 `ClusterService` `updateTBTSubInfo2C()`(2번째 회전 구간 거리 `distToPoint2_unit/I/F`)는 길안내 내내 계속 찍히며, `[NEngRG] Guide end`는 길안내 전체 끝이 아니라 회전 하나 통과마다 찍힘.
+  2. 홈 화면이 앞에 있을 때(`HOME_WIDGET`)와 자유 주행(길안내 없음) 중에도 `ExSL` `CGuidanceData::updateAlertMainCameraInfo`/`updateAlertMainSafeInfo`가 0.5~1.3초마다 1m 단위로 찍히고 통과 즉시 `type[10]`/`_type[2]`로 해제됨. 동시에 `CoNA [TrapInfo]`(`Nav_OverSpdAlam=1` 과속 경보, `Nav_CameraSafetyAlert`/`Nav_WarningZone`)와 `ClusterService` `updateNaviWarnDist()`가 계기판용 단속·거리를 기록함.
+     - 실차 TTS 검증 코드: `cameraType=100`(`CamSafety=1`) 과속 단속(고정·이동식), `cameraType=6`(`CamSafety=3`) 신호·과속 단속(후면 포함), `cameraType=7`(`CamSafety=6`) 어린이보호구역 단속, `cameraType=200`/무속도 비과속 단속, `safeType=13`(`CamSafety=53`, `WarningZone=2`) 어린이 보호구역, `safeType=1`(`CamSafety=59`, `WarningZone=8`) 과속방지턱.
+- **수정**:
+  - `helper/src/io/github/k8home/helper/NaviInfoWatch.java`:
+    - `logcat` 감시에 `ExSL:I`, `ClusterService:D` 추가(실차 5개 태그 합계 ~127줄/초, `indexOf` 1차 필터).
+    - 계기판 보완(`[PE02]`/`sendTBTListTPData`/`updateTurnData` + `updateTBTSubInfo2C()` 2번째 회전 거리)으로 `[TBT][Items]`가 끊겨도 회전 안내와 뒤 카드 거리를 상시 유지(`CLUSTER_GAP_MS=60000L`, `Guide end`는 목록 줄만 지움).
+    - 과속단속·안전운행 파싱(`parseMainCamera`, `parseMainSafe`, `parseTrapInfo`, `parseWarnDist`) 및 우선순위(ExSL 카메라 → ExSL 안전주의 → `[TrapInfo]`+`updateNaviWarnDist` 보완, 통과 직후 ExSL 해제가 `[TrapInfo]` 잔상에 덮이지 않게 타임스탬프 보호). `navtbt` 응답 6번째 탭에 `<alertKind> <speedLimit> <alertDist> <overSpeed>` 추가(자유 주행 중 회전 없이 단속만 있으면 `ok -1 -1 0\t...\t<alert>`).
+  - `src/io/github/k8home/MediaKeys.java`: `queryNaviTbt()` UTF-8 응답 버퍼 256→384바이트.
+  - `src/io/github/k8home/HomeActivity.java`: `tbtTick` 대기 주기 3초→1.5초(표시 중 1초). `StockRoute` 종료 감지 시 회전 안내만 즉시 숨기고 단속 경고는 자유 주행용으로 유지.
+  - `src/io/github/k8home/MapMotionView.java`: `setAlert()`/`drawAlert()`/`drawAlertBadge()` 추가. 회전 안내 카드 바로 아래(`box.bottom + 0.022h`, 같은 폭·오른쪽 정렬; 길안내 없으면 오른쪽 위)에 제한속도 원형 표지판·3색 신호등 배지·노란 삼각 주의 표지판(어린이보호·과속방지턱·일반 주의)과 남은 거리·종류를 그림. 과속 경보(`overSpeed=1`) 시 카드 배경을 빨간색(`#F2C62828`)으로 강조.
+  - `tools/emu_tbt.py`: 계기판 상시 유지 + 2번째 회전 거리 + 신호·과속 60 + 과속 경보 빨간 강조 + 어린이보호 단속 30 + 자유 주행 과속방지턱 80m + 통과 해제(10~15번 장면) 추가.
+- **검증**:
+  - PC Java 실차 로그 6개 재현(`now.txt`, `car-1023-live`, `car-test111-repro`, `car-test112-barhide-live`, `car-test114-live`, `visit-20261123`): 회전 안내 상시 유지 + 2번째 회전 거리 복원(`car-1023` 607/620초, `car-test114` 983/1043초) + 단속/과속/어린이보호/방지턱 진입·거리 감소·즉시 해제 전부 확인.
+  - 빌드: `build.py`(1.0.45/273) + `build_nemesis.py`(`c30_check` 0곳, `bar_guard` 32개 화면 일치, 홈 USB sha256 `1a5d563c…65ea7480`, 1.0.44 통화 팝업 수정 포함) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.45-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`.
+  - 에뮬레이터(`emulator-5580`): `helper_exsl_emu.py` 권한 강등(`uid=1000, gid=1007`, root 스레드 0)·ExSL 흐름(`map → sub Search_Places → route-sel → map`) 통과 + `emu_tbt.py` 15/15장면 문제 0건 및 전 캡처 시각 검수 완료(`private/emu/tbt-20261216-152932/`).
+
+## 1.0.44 · 폰 발신 전화 팝업 실차 수신 결함 수정(전역 BT 방송·HfDevice 프록시·홈 라이브 지도 위 네이티브 배너) (2026-12-15, 에뮬레이터 끝까지 확인, 차 설치 대기)
+
+- 사용자 제보: 순정 v40 + 네메시스 v1.17.3에서 폰으로 발신 전화 걸 때 화면 팝업이 안 뜸(수신 시에는 순정 `InCallAlert` 오버레이 팝업 정상 표시).
+- **원인 (`Bluetooth.odex` · `bt.odex` 역어셈블 확인)**:
+  1. **순정 `InCallScreen` 차단**: 홈 액티비티 클래스명이 `com.android.launcher3.view.Launcher`이고 `sys.launcher3.current_page < 1`이라 순정 `MobisExternalCommunicator.IsUnAvailableScreen()`/`checkAVWidgetForeground()`가 홈 0쪽 전화 위젯이 떠 있는 것으로 판단해 `DontShowBTCallMode=true` 반환 → `NotificationMgr.aN()`이 발신 시 `InCallScreen` 실행을 생략(수신은 `InCallAlert` 시스템 팝업이라 정상 표시).
+  2. **1.0.37~1.0.39 통화 감지의 실차 미수신 결함**: 기존 `PopupGuardService`·`StockPhone`·`NavBarService`는 `com.hkmc.phone.widgetupdate`에만 의존했으나, 실차 `bt.odex`(`PhoneApp.c()`)와 `Bluetooth.odex`(`HfDeviceService.broadcastHoldCallForWidget()`)는 해당 방송을 **`setPackage("com.mnsoft.navi")` / `setPackage("com.android.launcher3")`로 패키지 지정해 발송**하므로 우리 앱(`io.github.k8home`)에는 실차에서 배달되지 않음(에뮬레이터 `emu_call.cjs`가 전역 방송을 쏴 결함이 가려짐). 이로 인해 홈 통화 카드·지도 통화 배너가 실차에서 전혀 뜨지 않았고, 발신 초기 `isCallActive()`도 `false`였음.
+  3. **홈 HTML `#call-card` 라이브 지도 가림**: 홈 화면에서 라이브 지도 `mapClip`/`mapSlot`(`TextureView`)이 `WebView` 위 형제 레이어라 HTML `#call-card`의 왼쪽 절반(아이콘·상태·상대방 이름)이 실차에서 지도에 잘리는 문제.
+- **수정**:
+  - `PopupGuardService.java`: 순정 `HfDeviceService`가 패키지 지정 없이 전역 발송하는 `com.broadcom.bt.hfdevice.profile.action.CALL_STATE_CHANGED`(`STATE` 2/3 발신·4 수신·5 대기·0 통화·6 종료, `number`, `ACTIVEHOLD`) 및 `com.broadcom.bt.hfdevice.profile.action.MOBIS_BT_CALL_STATUS`(`STATUS` 0 종료·1 수신·2 발신/통화, `HOLD`, `second_incomming`) 수신 추가 + `BluetoothHfDevice` OEM 프록시 바인딩 및 읽기 전용 `IBluetoothHfDeviceEventHandler`(`onMobisBTCallInfo` / `onCallStateChange`, `RemoteCallbackList` 다중 안전) + `getMobisBTStatus(0x13)`(`0=종료, 1=보류, 2=통화, 3=발신, 4=수신, 5=대기, 6=전환`)·`getCallStateInfo` 연동. 상태 변경 시 앱 내부 방송 `ACTION_CALL_STATE_UPDATED`로 홈·지도에 즉시 전달(기존 40ms 지연·경합 제거).
+  - `StockPhoneBook.java`: `lookupNameByNumber()`·`formatPhoneNumber()` 추가(백그라운드 스레드에서 `content://com.android.contacts_bt/contacts` 조회, `privacyMode()` 켜짐 시 즉시 빈 문자열 반환, 이름·번호 로그 금지).
+  - `CallBannerView.java` (신규 공용 네이티브 배너), `HomeActivity.java`, `NavBarService.java`, `assets/index.html`: 홈(`root` 최상단, `mapClip`/`splitSlot` 위 `top=84px`)과 지도(`NavBarService`, `y=14px`)가 동일한 네이티브 `CallBannerView`를 공용해 라이브 지도 위에서도 가려지지 않고 표시되며, 홈 복귀 시에도 `PopupGuardService` 기준 진행 중 통화를 즉시 복원(`index.html` `#call-card`는 PC 미리보기 전용 유지).
+- **검증**: `build.py`(1.0.44/272) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, 홈 USB sha256 `0366dd2a…fe18707ee`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.44-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. 에뮬레이터 `node tools/emu_call.cjs --apk build/k8home-1.0.44.apk` (`--ez emu_fake_map true` + 실차 전역 BT 방송 `CALL_STATE_CHANGED`/`MOBIS_BT_CALL_STATUS`): 홈 라이브 지도 위 발신(시간 없음)·연결(`00:02`)·CarPlay 빈 방송 유지·종료 + 지도 발신·연결·✕ 닫기·새 통화 재표시 모두 0건 실패 및 사진 확인(`private/emu/call-20261215-141547/`).
+
+## 1.0.43 · 홈 지도 카드 회전 안내 (2026-12-15, 에뮬레이터 끝까지 확인, 차 설치 대기)
+
+- 사용자 요청: "ccnc테마 홈에 지도 네비 회전 방향표시 넣는건 절대 못하는거야?" → "응 만들어".
+- 근거: 순정 내비는 길안내 중 약 1초마다 `I/Navi … [NEngRG][P][TBT][Items] typ:1 1 rd:<남은 m> … ico:<코드> … dn:<방면> pn:<회전/교차로> [tn:<시설>] …`를 찍고, **테마 홈이 앞에 있어도 계속 찍음**(car-1023-live·car-test114 로그). `typ:1 1`(1번 항목) = 다음 회전, 지나면 다음 항목으로 바뀜. 길안내 끝은 `[NEngRG][S][Turn][Callback] Guide end.`/`[NEngRG][S][TBT][%llu] guide end.`.
+  - 실차 ico: 0 직진·IC, 1 좌회전, 2 우회전, 3 왼쪽 방향, 4 오른쪽 방향, 5 U턴, 35 고가차도, 40 지하차도, 50 요금소, 115 목적지(103 = EV 목적지), 7·12·97 등은 뜻 미확인(동그라미로 표시).
+- 도우미(NEMESIS keys, 읽기만): `NaviInfoWatch`가 기존 logcat 감시(`ExFW:I Navi:I`, 90초 안 물으면 멈춤)에서 다음 회전 줄도 골라 `queryTbt()` → 명령 `navtbt` 응답 `ok <ico> <rd> <나이ms>\t<pn>\t<dn>\t<tn>\t<그다음 ico> <그다음 sd>`(5초 지나면 `none`, 글자 30자까지, UTF-8, 그다음이 없으면 `-1 -1`). 그다음 회전 = `typ:1 2` 줄의 `sd`(첫 회전 → 둘째 회전 구간 거리, 순정 기본 '구간별 거리'), 첫 줄보다 1.5초 넘게 오래되면 버림. PC 시험: 실차 로그 첫 줄 2560줄·둘째 줄 2711줄 모두 읽음(`sd`는 rd 차이와 ±20m 안쪽).
+- 테마: `MediaKeys.queryNaviTbt()`(응답 256바이트·UTF-8로 받는 `askHelper` 겹치기), `HomeActivity.tbtTick`(홈이 앞이고 지도 칸이 보일 때만, 표시 중 1초·아니면 3초, 별도 스레드 `k8-navtbt`; 옛 도우미 `bad` → 60초, 도우미 없음 → 30초 쉼), `MapMotionView.drawTurn`(지도 칸 오른쪽 위 안내판: 화살표 + 거리(10km 이상 정수 km·1km 이상 소수 한 자리·그 아래 10m 단위) + 이름(dn → pn(회전 낱말 아니면) → tn)).
+  - 사용자 "순정 ccNC 어떤지 확인해봐" → 순정 설명서 `D-map_guidance`·`D-map_guideinfo` 사진에서 색을 뽑아 맞춤: 남색 상자 `#213244`, 하늘색 화살표 `#2CB9EA`, 흰 거리, 옅은 회색 이름. 사용자가 보낸 현대 Seon 영상 섬네일에서도 홈 지도 카드 오른쪽 위에 작은 줄 + 큰 안내판.
+  - 사용자 "다음 정보도 작게 보여야 해", "뒤에 카드는 살짝 겹쳐 있는 형태" → 그다음 회전 = **안내판 뒤에 살짝 겹친 카드**(`drawNext`: 안내판보다 양옆 0.022h 좁은 `#354252` 카드를 먼저 그리고 위로 0.115h만 보이게, 아랫부분은 불투명 안내판 밑. 흰 작은 화살표는 안내판 화살표와 같은 세로줄 + 그다음 회전까지 거리). 지도는 네이티브 TextureView라 HTML로는 못 덮음 → 속도 표시와 같은 네이티브 뷰에 그림.
+- 에뮬레이터 전용: `am start -n io.github.k8home/.HomeActivity --ez emu_fake_map true` → 순정 지도 없이 지도 칸을 보이게(`EmuStock.on()`일 때만, 차에서는 무시).
+- 시험 도구 `tools/emu_tbt.py --package <홈 USB zip>`: 실제 USB 묶음의 도우미를 NEMESIS 자리에 놓고 root로 띄움 → 순정 내비 uid 10019로 실차 줄을 `log -t Navi`로 1초마다 찍음(한글은 파일로 넘김) → 8장면(우회전 1.5km·350m, 긴 방면 좌회전, 오른쪽 방향, U턴, 지하차도, 모르는 코드, 목적지) + 길안내 끝 숨김. 장면마다 그다음 회전 줄도 같이 찍고 `next=<ico>/<m>` 확인. 결과 문제 0, 사진 `private/emu/tbt-20261215-213023/`.
+- 빌드: `build.py`(1.0.43/271) + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 일치, 홈 USB sha256 `a1d29d9b…2380169d0c`, c5ca744(하이브리드 아닌 차 숨김) 포함) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.43-pc/`(분할 `10ea0e2e…ba6d09d`), `check_packages.py`(versionCode 0x10f로 고침) `K8_PACKAGES_OK`.
+- 차 확인: `docs/CAR_VISIT_1.0.40.md` 8절. 화살표 방향이 순정 화면과 같은지, 모르는 ico 값 기록.
+
 ## 1.0.42 · 마이 드라이브 횡G 좌우 · '차량 상태' 분할 위젯 (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
 
 - 사용자 요청: "좌우 확인되면 좌우로 바꿔 줘", "차량 상태 분할 화면도 (최종 시안) 그 상태로 넣어 줘".

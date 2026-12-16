@@ -82,6 +82,18 @@ public class HomeActivity extends Activity {
     private FrameLayout root;
     private FrameLayout mapClip;
     private FrameLayout mapSlot;
+    private CallBannerView homeCallBanner;
+    private int dismissedHomeCallSeq = -1;
+    private boolean homeThemeDay;
+    private final Runnable homeCallBannerTick = new Runnable() {
+        @Override public void run() {
+            if (homeCallBanner == null || homeCallBanner.getVisibility() != View.VISIBLE) return;
+            homeCallBanner.updateText();
+            if (PopupGuardService.callStartedAt > 0L) {
+                uiHandler.postDelayed(this, 1000L);
+            }
+        }
+    };
     private StockMapPreview stockMapPreview;
     /** 홈 지도 카드 위 현재 속도(순정 지도 위에 얹는 그림, 터치 안 받음). 값은 차량 차속(VehicleSpeed). */
     private MapMotionView mapMotion;
@@ -96,7 +108,7 @@ public class HomeActivity extends Activity {
             speedPending = true;
             VehicleSpeed.worker().post(new Runnable() {
                 @Override public void run() {
-                    final int kmh = vehicleSpeed.read();
+                    final int kmh = emuFakeSpeed >= 0 ? emuFakeSpeed : vehicleSpeed.read();
                     uiHandler.post(new Runnable() {
                         @Override public void run() {
                             speedPending = false;
@@ -107,6 +119,160 @@ public class HomeActivity extends Activity {
             });
         }
     };
+    /*
+     * 1.0.43: 홈 지도 카드 오른쪽 위 회전 안내. NEMESIS 도우미 "navtbt"(순정 내비 로그의 다음 회전, 읽기만)를
+     * 홈이 앞이고 지도 카드가 보일 때만 1초마다(안내가 없으면 3초). 도우미가 없거나 예전 판이면 30·60초 쉰다.
+     */
+    private android.os.HandlerThread tbtThread;
+    private Handler tbtWorker;
+    private boolean tbtPending;
+    private long tbtRestUntil;
+    private String tbtLogged = "";
+    private String alertLogged = "";
+    private boolean emuFakeMap;
+    private int emuFakeSpeed = -1;
+    private String emuTheme = "";
+    private boolean emuDay;
+    private boolean emuThemeSet;
+    private final Runnable tbtTick = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || isDestroyed()) return;
+            boolean showing = mapMotion != null && (mapMotion.hasTurn() || mapMotion.hasAlert());
+            uiHandler.postDelayed(this, showing ? 1000 : 1500);
+            if (tbtPending || mapMotion == null || SystemClock.elapsedRealtime() < tbtRestUntil) return;
+            if (mapSlot.getVisibility() != View.VISIBLE || mapSlot.getAlpha() <= 0f) return;
+            if (tbtThread == null) {
+                tbtThread = new android.os.HandlerThread("k8-navtbt");
+                tbtThread.start();
+                tbtWorker = new Handler(tbtThread.getLooper());
+            }
+            tbtPending = true;
+            tbtWorker.post(new Runnable() {
+                @Override public void run() {
+                    final String reply = MediaKeys.queryNaviTbt();
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            tbtPending = false;
+                            if (!isDestroyed()) applyNaviTbt(reply);
+                        }
+                    });
+                }
+            });
+        }
+    };
+
+    /**
+     * "ok <ico> <m> <지난 ms>\t<pn>\t<dn>\t<tn>[\t<그다음 ico> <그다음 m>][\t<단속종류> <제한속도> <단속거리> <과속>]"
+     * → 지도 위 회전 안내 + 과속단속·안전운행 카드. "none" 숨김, "bad"(예전 도우미)·""(도우미 없음) 쉬기.
+     */
+    private void applyNaviTbt(String reply) {
+        if (reply == null || "timeout".equals(reply)) return;
+        StockRoute.Snapshot rs = route == null ? null : route.snapshot();
+        boolean routeEnded = rs != null && rs.known && !rs.active;
+        if (reply.startsWith("ok ")) {
+            String[] parts = reply.split("\t", -1);
+            String[] head = parts[0].trim().split("\\s+");
+            try {
+                int ico = Integer.parseInt(head[1]), meters = Integer.parseInt(head[2]);
+                String pn = parts.length > 1 ? parts[1] : "", dn = parts.length > 2 ? parts[2] : "", tn = parts.length > 3 ? parts[3] : "";
+                int ico2 = -1, meters2 = -1;
+                if (parts.length > 4) {   // 그다음 회전(순정 ccNC 안내판 위 작은 줄)
+                    String[] next = parts[4].trim().split("\\s+");
+                    if (next.length >= 2) { ico2 = Integer.parseInt(next[0]); meters2 = Integer.parseInt(next[1]); }
+                }
+                int alertKind = 0, alertLimit = 0, alertDist = -1, alertOver = 0;
+                if (parts.length > 5) {   // 1.0.45: 과속단속·안전운행 경고(자유 주행에서도 유지)
+                    String[] al = parts[5].trim().split("\\s+");
+                    if (al.length >= 4) {
+                        alertKind = Integer.parseInt(al[0]);
+                        alertLimit = Integer.parseInt(al[1]);
+                        alertDist = Integer.parseInt(al[2]);
+                        alertOver = Integer.parseInt(al[3]);
+                    }
+                }
+                if (routeEnded) {   // 순정 길안내 끝: 회전 안내만 바로 숨기고 단속 경고는 유지
+                    ico = meters = ico2 = meters2 = -1;
+                    pn = dn = tn = "";
+                }
+                boolean hadTurn = mapMotion.hasTurn(), hadAlert = mapMotion.hasAlert();
+                mapMotion.setTurn(ico, meters, pn, dn, tn);
+                mapMotion.setNextTurn(ico2, meters2);
+                mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
+                if (ico >= 0 && meters >= 0) {
+                    String key = ico + "|" + dn + "|" + pn + "|" + ico2 + "|" + meters2;
+                    if (!key.equals(tbtLogged)) {
+                        tbtLogged = key;
+                        Log.i("K8Home", "home map tbt ico=" + ico + " m=" + meters + " pn=" + pn + " dn=" + dn + " tn=" + tn
+                            + " next=" + ico2 + "/" + meters2);
+                    }
+                } else {
+                    if (hadTurn) Log.i("K8Home", "home map tbt hidden (" + (routeEnded ? "route ended" : "no turn") + ")");
+                    tbtLogged = "";
+                }
+                if (alertKind > 0) {
+                    String aKey = alertKind + "|" + alertLimit + "|" + alertOver;
+                    if (!aKey.equals(alertLogged)) {
+                        alertLogged = aKey;
+                        Log.i("K8Home", "home map alert kind=" + alertKind + " lim=" + alertLimit + " m=" + alertDist + " over=" + alertOver);
+                    }
+                } else {
+                    if (hadAlert) Log.i("K8Home", "home map alert hidden");
+                    alertLogged = "";
+                }
+                return;
+            } catch (RuntimeException bad) {
+                // 모양이 다르면 숨김
+            }
+        } else if ("bad".equals(reply)) {
+            tbtRestUntil = SystemClock.elapsedRealtime() + 60000;   // 1.0.43 전 도우미: navtbt 를 모름
+        } else if (reply.isEmpty()) {
+            tbtRestUntil = SystemClock.elapsedRealtime() + 30000;   // 도우미 없음
+        }
+        if (mapMotion.hasTurn()) Log.i("K8Home", "home map tbt hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
+        if (mapMotion.hasAlert()) Log.i("K8Home", "home map alert hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
+        tbtLogged = "";
+        alertLogged = "";
+        mapMotion.setTurn(-1, -1, "", "", "");
+        mapMotion.setNextTurn(-1, -1);
+        mapMotion.setAlert(0, 0, -1, 0);
+    }
+
+    /**
+     * 1.0.43/1.0.46 에뮬레이터 시험 전용(차에서는 무시): am start … --ez emu_fake_map true 면 순정 지도가 없어도 홈 지도 칸을
+     * 보이게 해서 그 위 속도·단속·회전 안내(MapMotionView)와 테마별 색상을 확인한다. tools/emu_tbt.py.
+     */
+    private void applyEmuFakeMap(Intent intent) {
+        if (!EmuStock.on() || intent == null) return;
+        if (intent.hasExtra("emu_fake_speed")) {
+            emuFakeSpeed = intent.getIntExtra("emu_fake_speed", -1);
+            if (mapMotion != null && emuFakeSpeed >= 0) mapMotion.setSpeed(emuFakeSpeed);
+        }
+        if (intent.hasExtra("emu_theme")) {
+            emuTheme = intent.getStringExtra("emu_theme");
+            if (emuTheme == null) emuTheme = "none";
+            emuDay = intent.getBooleanExtra("emu_day", false);
+            emuThemeSet = true;
+            if (mapMotion != null) {
+                mapMotion.setThemeStyle(emuTheme, emuDay);
+                mapMotion.setDarkText(emuDay && !"none".equals(emuTheme));
+            }
+            if (emuFakeMap) {
+                mapSlot.setBackgroundColor(emuDay && !"none".equals(emuTheme) ? 0xFFDDE5EE : 0xFF1A222C);
+            }
+            if (pageReady && web != null) {
+                final String mode = emuDay ? "day" : "night";
+                web.loadUrl("javascript:try{if(window.K8Home){window.K8Home.setSeasonTheme('" + emuTheme
+                    + "');window.K8Home.setThemeLightMode('" + mode + "');}}catch(e){}");
+            }
+        }
+        if (emuFakeMap || !intent.getBooleanExtra("emu_fake_map", false)) return;
+        emuFakeMap = true;
+        Log.i("K8Home", "emu fake home map on");
+        mapSlot.setBackgroundColor(emuDay && !"none".equals(emuTheme) ? 0xFFDDE5EE : 0xFF1A222C);
+        mapFrameReady = true;
+        syncMapFrame();
+    }
+
     private int mapAbsX = -1, mapAbsY = -1, mapW = -1, mapH = -1;
     private int clipX = 0, clipY = 0, clipW = -1, clipH = -1;
     private int appliedRelX = Integer.MIN_VALUE, appliedRelY = Integer.MIN_VALUE, appliedW = -1, appliedH = -1;
@@ -406,7 +572,13 @@ public class HomeActivity extends Activity {
                 syncControls();
                 return;
             }
+            if (PopupGuardService.ACTION_CALL_STATE_UPDATED.equals(action)) {
+                syncHomeCallBanner();
+                syncPhone();
+                return;
+            }
             if (phone.updateCall(action, intent.getExtras())) {
+                syncHomeCallBanner();
                 syncPhone();
                 return;
             }
@@ -718,11 +890,34 @@ public class HomeActivity extends Activity {
         splitSlot.setAlpha(0f);
         splitSlot.setVisibility(View.GONE);
         root.addView(splitSlot, new FrameLayout.LayoutParams(0, 0));
+        // 1.0.44: 홈 라이브 지도(mapClip)보다 위 레이어에 네이티브 통화 정보 배너를 올려 지도에 가리지 않게 한다.
+        android.graphics.Point realSz = new android.graphics.Point();
+        getWindowManager().getDefaultDisplay().getRealSize(realSz);
+        int dw = realSz.x > 0 ? realSz.x : 1920;
+        homeThemeDay = StockRoute.peekNight(this) == 0;
+        homeCallBanner = new CallBannerView(this, dw,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) { open(StockApps.PHONE); }
+            },
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissedHomeCallSeq = PopupGuardService.callSessionSeq;
+                    syncHomeCallBanner();
+                }
+            });
+        homeCallBanner.setNight(!homeThemeDay);
+        homeCallBanner.setVisibility(View.GONE);
+        FrameLayout.LayoutParams callLp = new FrameLayout.LayoutParams(
+            CallBannerView.widthPx(dw), CallBannerView.heightPx(dw),
+            android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+        callLp.topMargin = Math.round(84f * (dw / 1920f));
+        root.addView(homeCallBanner, callLp);
         setContentView(root);
         mapMotion = new MapMotionView(this);
         vehicleSpeed = new VehicleSpeed(this);
         stockMapPreview = createHomeMapPreview();
         setMapContent(stockMapPreview);
+        applyEmuFakeMap(getIntent());
         splitSlot.setOnTouchListener(new SplitGestures());
         web.loadUrl(PAGE);
     }
@@ -736,7 +931,7 @@ public class HomeActivity extends Activity {
     private StockMapPreview createHomeMapPreview() {
         return new StockMapPreview(this, new StockMapPreview.Listener() {
             @Override public void frameChanged(boolean ready) {
-                mapFrameReady = ready;
+                mapFrameReady = ready || emuFakeMap;
                 syncMapFrame();
                 if (ready) {
                     web.postDelayed(new Runnable() {
@@ -804,6 +999,7 @@ public class HomeActivity extends Activity {
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         filter.addAction(PopupGuardService.BT_POSITION);   // 1초마다 오는 정확한 재생 위치: 가사 줄 맞추기
+        filter.addAction(PopupGuardService.ACTION_CALL_STATE_UPDATED);
         filter.addAction(StockPhoneBook.ACTION_PRIVACY_CHANGED);
         filter.addAction(StockPhoneBook.ACTION_MAP_CONNECTED);
         filter.addAction(StockPhoneBook.ACTION_MAP_STATUS);
@@ -871,6 +1067,7 @@ public class HomeActivity extends Activity {
         super.onNewIntent(intent);
         lastHomeIntentAt = SystemClock.elapsedRealtime();
         setIntent(intent);
+        applyEmuFakeMap(intent);
         pendingHome = true;
         pendingApps = intent != null && intent.getBooleanExtra(EXTRA_OPEN_APPS, false);
         pendingQuick = intent != null && intent.getBooleanExtra(EXTRA_OPEN_QUICK, false);
@@ -901,6 +1098,8 @@ public class HomeActivity extends Activity {
         cancelInFlightStreamJump();
         UsbMusicClient.get(this).setClientActive("home", false, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
+        uiHandler.removeCallbacks(tbtTick);
+        uiHandler.removeCallbacks(homeCallBannerTick);
         cancelStreamWidgetRefresh();   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
         visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
@@ -926,6 +1125,10 @@ public class HomeActivity extends Activity {
         UsbMusicClient.get(this).setClientActive("home", true, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
         uiHandler.post(speedTick);
+        uiHandler.removeCallbacks(tbtTick);
+        uiHandler.postDelayed(tbtTick, 600);
+        syncHomeCallBanner();
+        syncPhone();
         // 하단바 "목적지 검색" → 순정 통합 검색에서 순정 "<" 를 누르면 순정은 바로가기를 연 앱(테마 홈)으로 돌아온다.
         // 홈 키(홈 인텐트, onNewIntent)로 온 게 아니면 지도로 되돌린다(사용자 요청 2026-12-01). 순정 ⌂ 는 홈 인텐트라 그대로 홈.
         // onNewIntent 는 onResume 전에 오므로 여기서 본다.
@@ -1420,10 +1623,33 @@ public class HomeActivity extends Activity {
         });
     }
 
+    private void syncHomeCallBanner() {
+        if (homeCallBanner == null) return;
+        boolean show = CallBannerView.ENABLED && activityResumed && !isFinishing() && !isDestroyed()
+            && PopupGuardService.callActive
+            && PopupGuardService.callSessionSeq != dismissedHomeCallSeq
+            && !StockRadio.rearViewOn(this);
+        uiHandler.removeCallbacks(homeCallBannerTick);
+        if (!show) {
+            homeCallBanner.setVisibility(View.GONE);
+            return;
+        }
+        homeCallBanner.setNight(!homeThemeDay);
+        homeCallBanner.updateText();
+        homeCallBanner.setVisibility(View.VISIBLE);
+        if (PopupGuardService.callStartedAt > 0L) {
+            uiHandler.postDelayed(homeCallBannerTick, 1000L);
+        }
+    }
+
     private String buildPhoneScript() {
+        boolean guardActive = PopupGuardService.callActive;
+        String callState = guardActive ? PopupGuardService.callStateLabel : phone.callState();
+        String caller = guardActive ? PopupGuardService.callCaller : phone.caller();
+        String callSource = guardActive ? PopupGuardService.callSource : phone.callSource();
         return "window.K8Home.phoneChanged(" + javascriptString(phone.callDevices().toString())
-            + "," + javascriptString(phone.audioDevices().toString()) + "," + javascriptString(phone.callState())
-            + "," + javascriptString(phone.caller()) + "," + javascriptString(phone.callSource()) + ")";
+            + "," + javascriptString(phone.audioDevices().toString()) + "," + javascriptString(callState)
+            + "," + javascriptString(caller) + "," + javascriptString(callSource) + ")";
     }
 
     private void syncPhone() {
@@ -2482,12 +2708,24 @@ public class HomeActivity extends Activity {
             setHomeMapLightMode(on, on);
         }
 
+        /** 1.0.46: 현재 시즌 테마(none/christmas/capybara/cheesecat/citypop)와 주간 톤을 홈 지도 오버레이에 연동한다. */
+        @JavascriptInterface public void setHomeThemeStyle(final String season, final boolean dayTone) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (mapMotion != null) mapMotion.setThemeStyle(season, dayTone);
+                }
+            });
+        }
+
         /** test154: Chrome 30 WebView 오버로드 충돌을 피하기 위해 2인자 메서드를 분리한다. */
         @JavascriptInterface public void setHomeMapLightMode(final boolean wantLight, final boolean hintNaviNight) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    // 1.0.13: wantLight = 테마 주간 톤(index.html syncHomeMapLight) → 공조 팝업도 같은 톤으로
+                    // 1.0.13: wantLight = 테마 주간 톤(index.html syncHomeMapLight) → 공조 팝업·홈 통화 배너도 같은 톤으로
                     ClimateSheetService.setThemeDay(wantLight);
+                    homeThemeDay = wantLight;
+                    if (homeCallBanner != null) homeCallBanner.setNight(!wantLight);
                     if (isFinishing() || isDestroyed()) return;
                     if (stockMapPreview != null) {
                         stockMapPreview.setWantLight(wantLight, hintNaviNight);
@@ -3704,6 +3942,8 @@ public class HomeActivity extends Activity {
         coverArt.close();
         if (quickControl != null) quickControl.shutdown();
         if (playlist != null) playlist.close();
+        uiHandler.removeCallbacks(tbtTick);
+        if (tbtThread != null) { tbtThread.quit(); tbtThread = null; tbtWorker = null; }
         stockMapPreview.setActive(false);
         detachSplitMap();
         mapSlot.removeAllViews();

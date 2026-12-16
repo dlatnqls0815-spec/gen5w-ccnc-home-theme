@@ -1,0 +1,326 @@
+package io.github.k8home;
+
+import android.app.Service;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.RemoteException;
+import android.os.SystemClock;
+import android.widget.RemoteViews;
+
+/**
+ * 1.0.50: WebView·JPEG·디스크 I/O·ContentProvider 없이 네이티브 Android Canvas로 직접 그려
+ * 바뀐 가로 띠(RGB_565, 185KB)만 RemoteViews로 직송하는 초저지연 Blackr WidgetProtocol v1 위젯 베이스.
+ *
+ * - 616x602 슬롯을 4개 가로 띠(151+151+150+150)로 나누어 바뀐 띠만 최대 2개씩(<=372KB) 전송한다.
+ * - 논리 좌표계는 split_panel.html 위젯 작업 영역과 동일한 783x765로 자동 스케일한다.
+ * - 렌더·비교·전송은 전용 백그라운드 스레드에서 수행해 홈/하단바 UI 스레드를 0ms만 사용한다.
+ */
+public abstract class NativeSplitWidget extends Service {
+    private static final int SUBSCRIBE = 1, UNSUBSCRIBE = 2, FRAME = 3;
+    static final int WIDTH = 616, HEIGHT = 602;
+    static final float STAGE_W = 783f, STAGE_H = 765f;
+    static final int BG_DAY = 0xff686765, BG_NIGHT = 0xff1b1a1b;
+
+    private static final int TILES = 4;
+    private static final int[] TILE_Y = { 0, 151, 302, 452 };
+    private static final int[] TILE_H = { 151, 151, 150, 150 };
+    private static final String[] TILE_NAMES = { "k8_tile_0", "k8_tile_1", "k8_tile_2", "k8_tile_3" };
+    private static final int MAX_TILES_PER_MSG = 2;
+
+    private static HandlerThread renderThread;
+
+    final Handler ui = new Handler(Looper.getMainLooper());
+    private Handler renderer;
+    private volatile Messenger client;
+    private volatile String token;
+    private volatile boolean currentDark;
+    private boolean hostDark, demo;
+    private StockRoute route;
+    private int layoutId;
+    private final int[] tileIds = new int[TILES];
+
+    // 렌더 스레드 전용 상태
+    private final Object dirtyLock = new Object();
+    private boolean renderPending;
+    private boolean forceFull;
+    private boolean firstSent;
+    private Bitmap fullBuf;
+    private Canvas fullCanvas;
+    private final Bitmap[] curTiles = new Bitmap[TILES];
+    private final Canvas[] curTileCanvas = new Canvas[TILES];
+    private final Bitmap[] prevTiles = new Bitmap[TILES];
+    private final Rect srcRect = new Rect();
+    private final Rect dstRect = new Rect();
+
+    private float drawMs = -1, sendMs = -1;
+    private long statAt, statFrames, statTiles;
+
+    abstract String page();
+    abstract void startData();
+    abstract void stopData();
+    /** 783x765 논리 좌표계에 화면을 그린다(백그라운드 렌더 스레드에서 호출됨). */
+    abstract void render(Canvas canvas, boolean dark);
+
+    String layoutName() { return "k8_split_tiled"; }
+    void onOpen() {}
+    void onClose() {}
+    void configure(RemoteViews views) {}
+    final boolean isDemo() { return demo; }
+    final boolean isDark() { return currentDark; }
+
+    private final StockRoute.Listener routeListener = new StockRoute.Listener() {
+        @Override public void routeChanged(boolean important) {
+            ui.post(new Runnable() {
+                @Override public void run() { syncDayNight(); }
+            });
+        }
+    };
+
+    private final Messenger incoming = new Messenger(new Handler(Looper.getMainLooper()) {
+        @Override public boolean sendMessageAtTime(Message msg, long when) {
+            int uid = Binder.getCallingUid();
+            String[] callers = getPackageManager().getPackagesForUid(uid);
+            if (callers != null) for (String name : callers) {
+                if ("com.mobis.splitscreen.right".equals(name) || "kr.blackr.customsplit".equals(name)
+                        || (EmuStock.on() && "io.github.k8widgettest".equals(name))) {
+                    return super.sendMessageAtTime(msg, when);
+                }
+            }
+            return false;
+        }
+
+        @Override public void handleMessage(Message msg) {
+            Bundle b = msg.getData();
+            String id = b.getString("instance");
+            if (id == null || id.isEmpty()) return;
+            if (msg.what == UNSUBSCRIBE && id.equals(token)) close();
+            if (msg.what != SUBSCRIBE || msg.replyTo == null || b.getInt("version") != 1) return;
+            close();
+            client = msg.replyTo;
+            token = id;
+            demo = EmuStock.on() && b.getBoolean("k8_demo");
+            open(!"light".equals(b.getString("theme")));
+        }
+    });
+
+    private void open(boolean darkFromHost) {
+        layoutId = getResources().getIdentifier(layoutName(), "layout", getPackageName());
+        for (int i = 0; i < TILES; i++) {
+            tileIds[i] = getResources().getIdentifier(TILE_NAMES[i], "id", getPackageName());
+        }
+        hostDark = darkFromHost;
+        int sn = demo ? -1 : StockRoute.peekNight(this);
+        currentDark = sn >= 0 ? (sn == 1) : hostDark;
+        synchronized (NativeSplitWidget.class) {
+            if (renderThread == null) {
+                renderThread = new HandlerThread("k8-native-split");
+                renderThread.start();
+            }
+        }
+        renderer = new Handler(renderThread.getLooper());
+        synchronized (dirtyLock) {
+            renderPending = false;
+            forceFull = true;
+            firstSent = false;
+        }
+        if (!demo) {
+            route = StockRoute.of(this);
+            route.startPassive(routeListener);
+        }
+        onOpen();
+        if (!demo) startData();
+        invalidateFrame(true);
+    }
+
+    private void syncDayNight() {
+        if (demo || route == null || client == null) return;
+        int n = route.snapshot().night;
+        if (n < 0) return;
+        boolean next = (n == 1);
+        if (next == currentDark) return;
+        currentDark = next;
+        invalidateFrame(true);
+    }
+
+    /** 데이터 변경 시 호출. 진행 중인 렌더가 있으면 완료 즉시 최신 상태로 1회 더 그려 마지막 값이 절대 누락되지 않는다. */
+    final void invalidateFrame() {
+        invalidateFrame(false);
+    }
+
+    final void invalidateFrame(boolean full) {
+        Handler r = renderer;
+        if (client == null || r == null) return;
+        boolean schedule;
+        synchronized (dirtyLock) {
+            if (full) forceFull = true;
+            schedule = !renderPending;
+            renderPending = true;
+        }
+        if (schedule) r.post(renderTask);
+    }
+
+    private final Runnable renderTask = new Runnable() {
+        @Override public void run() {
+            while (true) {
+                final Messenger target = client;
+                final String sentToken = token;
+                if (target == null || sentToken == null) return;
+                if (!SplitExtension.hasPanel() && !EmuStock.on()) {
+                    ui.post(new Runnable() { @Override public void run() { close(); } });
+                    return;
+                }
+                final boolean full;
+                synchronized (dirtyLock) {
+                    if (!renderPending) return;
+                    renderPending = false;
+                    full = forceFull;
+                    forceFull = false;
+                }
+
+                long t0 = SystemClock.uptimeMillis();
+                ensureBuffers();
+                boolean dark = currentDark;
+                fullBuf.eraseColor(dark ? BG_NIGHT : BG_DAY);
+                int save = fullCanvas.save();
+                fullCanvas.scale(WIDTH / STAGE_W, HEIGHT / STAGE_H);
+                render(fullCanvas, dark);
+                fullCanvas.restoreToCount(save);
+
+                int changedCount = 0;
+                int[] changedIdx = new int[TILES];
+                for (int i = 0; i < TILES; i++) {
+                    srcRect.set(0, TILE_Y[i], WIDTH, TILE_Y[i] + TILE_H[i]);
+                    dstRect.set(0, 0, WIDTH, TILE_H[i]);
+                    curTileCanvas[i].drawBitmap(fullBuf, srcRect, dstRect, null);
+                    if (full || !firstSent || prevTiles[i] == null || !curTiles[i].sameAs(prevTiles[i])) {
+                        changedIdx[changedCount++] = i;
+                    }
+                }
+                long tDraw = SystemClock.uptimeMillis() - t0;
+
+                if (changedCount > 0) {
+                    long s0 = SystemClock.uptimeMillis();
+                    boolean ok = true;
+                    for (int pos = 0; pos < changedCount; pos += MAX_TILES_PER_MSG) {
+                        if (client == null || !sentToken.equals(token)) { ok = false; break; }
+                        RemoteViews views = new RemoteViews(getPackageName(), layoutId);
+                        int end = Math.min(changedCount, pos + MAX_TILES_PER_MSG);
+                        for (int k = pos; k < end; k++) {
+                            int ti = changedIdx[k];
+                            views.setImageViewBitmap(tileIds[ti], curTiles[ti]);
+                        }
+                        if (!firstSent || pos == 0) configure(views);
+                        Message msg = Message.obtain(null, FRAME);
+                        Bundle data = new Bundle();
+                        data.putString("instance", sentToken);
+                        data.putInt("version", 1);
+                        data.putParcelable("remote_views", views);
+                        msg.setData(data);
+                        try {
+                            target.send(msg);
+                        } catch (RemoteException e) {
+                            ok = false;
+                            ui.post(new Runnable() { @Override public void run() { close(); } });
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        firstSent = true;
+                        for (int k = 0; k < changedCount; k++) {
+                            int ti = changedIdx[k];
+                            Bitmap tmp = prevTiles[ti];
+                            prevTiles[ti] = curTiles[ti];
+                            if (tmp == null) {
+                                tmp = Bitmap.createBitmap(WIDTH, TILE_H[ti], Bitmap.Config.RGB_565);
+                            }
+                            curTiles[ti] = tmp;
+                            curTileCanvas[ti] = new Canvas(curTiles[ti]);
+                        }
+                    }
+                    long tSend = SystemClock.uptimeMillis() - s0;
+                    drawMs = drawMs < 0 ? tDraw : drawMs * 0.8f + tDraw * 0.2f;
+                    sendMs = sendMs < 0 ? tSend : sendMs * 0.8f + tSend * 0.2f;
+                    statFrames++;
+                    statTiles += changedCount;
+                    long now = SystemClock.uptimeMillis();
+                    if (statAt == 0) statAt = now;
+                    else if (now - statAt >= 15000) {
+                        android.util.Log.i("K8NativeWidget", page() + " frames=" + statFrames
+                                + " tiles=" + statTiles
+                                + " draw=" + Math.round(drawMs) + "ms send=" + Math.round(sendMs) + "ms");
+                        statAt = now;
+                        statFrames = statTiles = 0;
+                    }
+                }
+            }
+        }
+    };
+
+    private void ensureBuffers() {
+        if (fullBuf == null || fullBuf.isRecycled()) {
+            fullBuf = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.RGB_565);
+            fullCanvas = new Canvas(fullBuf);
+        }
+        for (int i = 0; i < TILES; i++) {
+            if (curTiles[i] == null || curTiles[i].isRecycled()) {
+                curTiles[i] = Bitmap.createBitmap(WIDTH, TILE_H[i], Bitmap.Config.RGB_565);
+                curTileCanvas[i] = new Canvas(curTiles[i]);
+            }
+        }
+    }
+
+    private void recycleBuffers() {
+        if (fullBuf != null && !fullBuf.isRecycled()) fullBuf.recycle();
+        fullBuf = null;
+        fullCanvas = null;
+        for (int i = 0; i < TILES; i++) {
+            if (curTiles[i] != null && !curTiles[i].isRecycled()) curTiles[i].recycle();
+            curTiles[i] = null;
+            curTileCanvas[i] = null;
+            if (prevTiles[i] != null && !prevTiles[i].isRecycled()) prevTiles[i].recycle();
+            prevTiles[i] = null;
+        }
+        firstSent = false;
+    }
+
+    private void close() {
+        if (client == null) return;
+        client = null;
+        token = null;
+        synchronized (dirtyLock) {
+            renderPending = false;
+            forceFull = false;
+        }
+        if (route != null) {
+            route.stopPassive(routeListener);
+            route = null;
+        }
+        if (!demo) stopData();
+        onClose();
+        ui.removeCallbacksAndMessages(null);
+        final Handler r = renderer;
+        renderer = null;
+        if (r != null) {
+            r.removeCallbacks(renderTask);
+            r.post(new Runnable() {
+                @Override public void run() { recycleBuffers(); }
+            });
+        }
+    }
+
+    @Override public IBinder onBind(Intent intent) {
+        return SplitExtension.hasPanel() || EmuStock.on() ? incoming.getBinder() : null;
+    }
+    @Override public boolean onUnbind(Intent intent) { close(); return false; }
+    @Override public void onDestroy() { close(); super.onDestroy(); }
+}

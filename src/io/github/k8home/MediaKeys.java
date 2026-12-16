@@ -164,6 +164,20 @@ final class MediaKeys {
         return askHelper("navinfo", 800, true);
     }
 
+    /** 1.0.43/1.0.45: 다음 회전 + 과속단속·안전운행 경고(UTF-8 한 줄) / "none" / "bad" / "". 메인 스레드 밖에서. */
+    static String queryNaviTbt() {
+        return askHelper("navtbt", 800, true, 384, "UTF-8");
+    }
+
+    static int queryBodyFuel() {
+        try {
+            int value = Integer.parseInt(askHelper("bodyfuel", 350, true));
+            return value >= 0 && value <= 100 ? value : -1;
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
     /** 순정 내비 좌표 찍기 단추 찾기: "ok 1011" / "none" / "fail" / "not-navi" / ""(도우미 없음). 몇 초 걸린다. */
     static String scanPickButtons() {
         return scanPickButtons(false);
@@ -755,13 +769,17 @@ final class MediaKeys {
     }
 
     private static String askHelper(String command, int timeoutMs, boolean quiet) {
+        return askHelper(command, timeoutMs, quiet, 64, "US-ASCII");
+    }
+
+    private static String askHelper(String command, int timeoutMs, boolean quiet, int maxBytes, String charset) {
         LocalSocket socket = new LocalSocket();
         try {
             socket.connect(new LocalSocketAddress(SOCKET));
             socket.setSoTimeout(timeoutMs);
             socket.getOutputStream().write((command + "\n").getBytes("US-ASCII"));
             InputStream in = socket.getInputStream();
-            byte[] buf = new byte[64];
+            byte[] buf = new byte[maxBytes];
             int total = 0;
             while (total < buf.length) {
                 int n = in.read(buf, total, buf.length - total);
@@ -780,7 +798,7 @@ final class MediaKeys {
                 }
                 total = end;
             }
-            String reply = total > 0 ? new String(buf, 0, total, "US-ASCII").trim() : "";
+            String reply = total > 0 ? new String(buf, 0, total, charset).trim() : "";
             if (quiet) {
                 quietWarned = false;
             } else {

@@ -55,7 +55,7 @@ public final class KeyHelper {
     static final int AA = 1002, CARPLAY = 1003;
     static final int WEATHER = 1004;   // 1.0.19: 순정 날씨(Kia Connect) 화면 — 내보내지 않은 활동이라 테마가 직접 못 연다
     /** "log": 테스터 진단 로그를 USB 에 저장(saveLog). */
-    static final int SAVE_LOG = 1004;
+    static final int SAVE_LOG = 1050; // WEATHER(1004)와 겹치면 로그 대신 날씨가 열린다.
     /**
      * "navistate" / "navistate split": 상주 ExSL 로그 워처로 순정 내비의 현재 상태(map / pick 1111 /
      * route-sel / sub <씬> / unknown / not-navi)를 1ms 안에 돌려준다.
@@ -271,6 +271,14 @@ public final class KeyHelper {
         }
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
+        }
+        if (trimmed.equals("bodyfuel")) {
+            out.write((NaviInfoWatch.queryFuel() + "\n").getBytes("US-ASCII"));
+            return false;
+        }
+        if (trimmed.equals("navtbt")) {   // 1.0.43: 홈 지도 카드 회전 안내(NaviInfoWatch 다음 회전, 읽기만, UTF-8 한 줄)
+            out.write((NaviInfoWatch.queryTbt() + "\n").getBytes("UTF-8"));
+            return false;
         }
         if (trimmed.equals("navinfo")) {   // 1.0.7: 순정 지도 주야간 + EV 도착 배터리(NaviInfoWatch, 읽기만)
             out.write((NaviInfoWatch.query() + "\n").getBytes("US-ASCII"));

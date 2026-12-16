@@ -1,32 +1,41 @@
 package io.github.k8home;
 
+import android.graphics.Canvas;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 1.0.42: HMG 분할 위젯 '차량 상태'(문·창문·선루프·트렁크·주차 브레이크·등화·주행 가능 거리·이번 주행).
- * 차체 값은 StockBody(BCM 알림·getter, 읽기 전용), 주행 가능 거리·연비는 StockHybrid. 터치 칸은 없다.
- * 값 해석(열림 개수·문구·모름 '–')은 split_panel.html 의 renderVehicle 이 한다. 바뀐 값이 있을 때만 화면에 보낸다.
+ * 1.0.50: HMG 분할 위젯 '차량 상태'(네이티브 Canvas + 4분할 직송 RemoteViews).
+ * WebView·JPEG·디스크 I/O 없이 변경 즉시 ~10ms 내 화면에 반영된다.
  */
-public final class VehicleWidget extends SplitWidget {
+public final class VehicleWidget extends NativeSplitWidget {
     private StockBody body;
     private StockHybrid hybrid;
-    private String sent;
+    private final VehicleRenderer renderer = new VehicleRenderer();
+    private volatile JSONObject latest;
+    private String lastSig;
 
     @Override String page() { return "vehicle"; }
-    // 값이 바뀔 때 requestDraw 로 바로 그린다. 평소 확인 간격은 1초면 충분.
-    @Override long pollIntervalMs() { return 1000; }
 
     private final Runnable changed = new Runnable() {
-        @Override public void run() {
-            ui.post(new Runnable() {
-                @Override public void run() { update(); }
-            });
-        }
+        @Override public void run() { update(); }
     };
 
+    @Override void onOpen() {
+        lastSig = null;
+        if (isDemo()) {
+            try {
+                latest = new JSONObject("{\"conn\":true,\"door\":[0,0,0,0],\"trunk\":0,\"hood\":0,"
+                        + "\"win\":[0,0,0,0],\"sunroof\":0,\"park\":1,"
+                        + "\"lamp\":[1,0,1,0,0,0],\"tail\":1,\"brake\":1,"
+                        + "\"fuel\":62,\"trip\":28.4,\"odo\":12345,\"tmin\":42,"
+                        + "\"hy\":{\"ready\":1,\"mode\":2,\"totalRange\":540,\"avgFuel\":158}}");
+            } catch (JSONException ignored) { }
+        }
+    }
+
     @Override void startData() {
-        sent = null;
+        lastSig = null;
         body = new StockBody(this, changed);
         hybrid = new StockHybrid(this, changed);
         body.start();
@@ -34,24 +43,32 @@ public final class VehicleWidget extends SplitWidget {
         update();
     }
 
-    private void update() {
-        if (body == null) return;
-        JSONObject o = body.snapshot();
+    private synchronized void update() {
+        StockBody b = body;
+        if (b == null) return;
+        JSONObject o = b.snapshot();
         try {
-            JSONObject hy = hybrid == null ? null : hybrid.snapshot();
+            StockHybrid h = hybrid;
+            JSONObject hy = h == null ? null : h.snapshot();
             if (hy != null) {
                 JSONObject pick = new JSONObject();
+                copy(hy, pick, "mode");
+                copy(hy, pick, "ready");
                 copy(hy, pick, "totalRange");
                 copy(hy, pick, "avgFuel");
                 copy(hy, pick, "instFuel");
                 o.put("hy", pick);
             }
         } catch (JSONException ignored) { }
-        String json = o.toString();
-        if (json.equals(sent)) return;
-        sent = json;
-        js("vehicle(" + quote(json) + ")");
-        requestDraw(60);
+        String sig = o.toString();
+        if (sig.equals(lastSig)) return;
+        lastSig = sig;
+        latest = o;
+        invalidateFrame();
+    }
+
+    @Override void render(Canvas canvas, boolean dark) {
+        renderer.draw(canvas, latest, dark);
     }
 
     private static void copy(JSONObject from, JSONObject to, String key) throws JSONException {
@@ -63,6 +80,6 @@ public final class VehicleWidget extends SplitWidget {
         if (hybrid != null) hybrid.stop();
         body = null;
         hybrid = null;
-        sent = null;
+        lastSig = null;
     }
 }

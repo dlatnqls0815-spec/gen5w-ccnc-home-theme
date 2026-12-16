@@ -6016,9 +6016,20 @@ button.detail-settings-row.switch-row .stock-row-note {
     setClass(shell, 'map-lighten', on);
     setClass(shell, 'map-bright', on);
   }
+  var lastHomeThemeStyleKey;
+  function syncHomeThemeStyle(season, isDay) {
+    if (!inVehicle || !window.K8Host || !window.K8Host.setHomeThemeStyle) return;
+    var s = season || 'none';
+    var d = !!isDay;
+    var key = s + ':' + (d ? '1' : '0');
+    if (key === lastHomeThemeStyleKey) return;
+    lastHomeThemeStyleKey = key;
+    try { window.K8Host.setHomeThemeStyle(s, d); } catch (ignoredThemeStyle) {}
+  }
   function syncThemeTone(redraw) {
     var want = hasSeasonTheme() ? resolvedThemeTone() : '';
     syncHomeMapLight(want);
+    syncHomeThemeStyle(state.seasonTheme, want === 'day');
     var cur = shell.getAttribute('data-theme-tone') || '';
     if (cur !== want) {
       if (want) shell.setAttribute('data-theme-tone', want);
@@ -17242,7 +17253,8 @@ button.detail-settings-row.switch-row .stock-row-note {
         stEl.textContent = head;
         whoEl.textContent = caller || t('전화 통화');
         openBtn.textContent = t('통화 화면');
-        if (dismissed) {
+        if (dismissed || window.K8Host) {
+          // 1.0.44: 차량/에뮬레이터에서는 라이브 지도(TextureView) 위 네이티브 CallBannerView가 표시하므로 HTML 카드는 숨긴다(PC 미리보기만 표시).
           box.hidden = true;
           stopTimer();
           return;

@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.*;
 import android.view.View;
+import android.webkit.ValueCallback;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.RemoteViews;
@@ -28,21 +29,38 @@ public abstract class SplitWidget extends Service {
     private String token;
     private WebView panel;
     private Bitmap previous;
+    private final java.util.ArrayDeque<Bitmap> pool = new java.util.ArrayDeque<Bitmap>(3);
+    private final Object sendLock = new Object();
+    private Bitmap pendingFrame;
+    private String pendingToken;
+    private boolean closed = true;
     private boolean demo;
     private boolean hostDark, currentDark, pageReady;
     private StockRoute route;
     private int layout, image;
+    // 1.0.43: 그림 비용에 맞춘 자동 간격. 그림(panel.draw)은 홈·하단바와 같은 UI 스레드에서 돌므로
+    // 그 시간의 4배보다 자주 그리지 않는다(UI 스레드를 25% 넘게 쓰지 않게). PNG 압축도 밀리지 않게 맞춘다.
+    // js() 는 비동기라 바로 다음 그림엔 아직 안 들어갈 수 있다 → 바뀐 뒤 3번은 그린다.
+    private int dirty = 3;
+    private float drawMs = -1, encodeMs = -1;
+    private long statAt, statFrames, statSkips;
     abstract String page();
     abstract void startData();
     abstract void stopData();
     String layoutName() { return "k8_split_widget"; }
     long pollIntervalMs() { return "weather".equals(page()) ? 1000 : 350; }
     boolean forceSend() { return false; }
+    /** 1.0.43: true 면 js()·밤낮 변경이 없을 때 그림을 다시 그리지 않는다(CSS 애니메이션이 없는 화면만). */
+    boolean drawOnlyWhenChanged() { return false; }
+    /** 1.0.48/1.0.49: true 면 불투명 배경 위젯을 RGB_565 + JPEG(q=85)으로 압축해 그림·인코딩 지연을 대폭 줄인다. */
+    boolean useJpeg() { return false; }
     void onOpen() {}
     void onClose() {}
     void configure(RemoteViews views, int imageId) {}
     void beforeFrame() {}
     final boolean isDemo() { return demo; }
+    /** 페이지가 다 떠서 js() 가 실제로 들어가는지. */
+    final boolean jsReady() { return panel != null && pageReady; }
 
     private final StockRoute.Listener routeListener = new StockRoute.Listener() {
         @Override public void routeChanged(boolean important) {
@@ -85,6 +103,8 @@ public abstract class SplitWidget extends Service {
         image = getResources().getIdentifier("k8_split_image", "id", getPackageName());
         hostDark = darkFromHost;
         pageReady = false;
+        synchronized (pool) { closed = false; }
+        dirty = 3;
         int sn = demo ? -1 : StockRoute.peekNight(this);
         currentDark = sn >= 0 ? (sn == 1) : hostDark;
         if (!demo) {
@@ -139,26 +159,93 @@ public abstract class SplitWidget extends Service {
     static String quote(String s) {
         return JSONObject.quote(s).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
     }
+    private Bitmap obtainBuffer(Bitmap.Config cfg) {
+        synchronized (pool) {
+            while (!pool.isEmpty()) {
+                Bitmap b = pool.removeFirst();
+                if (!b.isRecycled() && b.getConfig() == cfg && b.getWidth() == WIDTH && b.getHeight() == HEIGHT) {
+                    return b;
+                }
+                if (!b.isRecycled()) b.recycle();
+            }
+        }
+        return Bitmap.createBitmap(WIDTH, HEIGHT, cfg);
+    }
+
+    private void releaseBuffer(Bitmap b) {
+        if (b == null || b.isRecycled()) return;
+        synchronized (pool) {
+            if (!closed && pool.size() < 3) {
+                pool.addLast(b);
+                return;
+            }
+        }
+        b.recycle();
+    }
+
     final void js(String call) {
-        if (panel != null) panel.evaluateJavascript("window.K8Split." + call, null);
+        if (panel == null) return;
+        dirty = 3;
+        panel.evaluateJavascript("window.K8Split." + call, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String value) {
+                if (client != null && pageReady && drawOnlyWhenChanged()) {
+                    dirty = Math.max(dirty, 3);
+                    requestDraw(0);
+                }
+            }
+        });
     }
     private final Runnable draw = new Runnable() {
         @Override public void run() {
             if (client == null || panel == null) return;
             if (!SplitExtension.hasPanel() && !EmuStock.on()) { close(); return; }
             if (!demo) beforeFrame();
-            // 1.0.36: PNG file transport (SplitFrames) supports full 24-bit ARGB_8888 so #686765/#1b1a1b match navbar.html exactly.
-            Bitmap bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+            boolean force = forceSend();
+            if (drawOnlyWhenChanged() && dirty <= 0 && !force && previous != null) {
+                statSkips++;
+                ui.postDelayed(this, nextDelay());
+                return;
+            }
+            if (dirty > 0) dirty--;
+            long t0 = SystemClock.uptimeMillis();
+            // 1.0.49: JPEG 위젯은 RGB_565 풀링 버퍼(740KB, 할당·GC 0)로 그림·비교 비용을 절반으로 줄인다.
+            Bitmap.Config cfg = useJpeg() ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+            Bitmap bitmap = obtainBuffer(cfg);
             Canvas canvas = new Canvas(bitmap);
             panel.draw(canvas);
-            if (!bitmap.sameAs(previous) || forceSend()) {
-                if (previous != null) previous.recycle();
+            boolean changed = !bitmap.sameAs(previous);
+            if (changed || force) {
+                Bitmap sendBuf = obtainBuffer(cfg);
+                new Canvas(sendBuf).drawBitmap(bitmap, 0, 0, null);
+                releaseBuffer(previous);
                 previous = bitmap;
-                send(bitmap.copy(Bitmap.Config.ARGB_8888, false));
-            } else bitmap.recycle();
-            ui.postDelayed(this, pollIntervalMs());
+                send(sendBuf);
+            } else {
+                releaseBuffer(bitmap);
+            }
+            long cost = SystemClock.uptimeMillis() - t0;
+            drawMs = drawMs < 0 ? cost : drawMs * 0.8f + cost * 0.2f;
+            statFrames++;
+            long delay = (!changed && dirty > 0 && drawOnlyWhenChanged()) ? 25L : nextDelay();
+            ui.postDelayed(this, delay);
         }
     };
+    private long nextDelay() {
+        long d = pollIntervalMs();
+        float drawMult = drawOnlyWhenChanged() ? 2.0f : 4.0f;
+        if (drawMs > 0) d = Math.max(d, (long) (drawMs * drawMult));
+        if (encodeMs > 0) d = Math.max(d, (long) (encodeMs * 1.25f));
+        long now = SystemClock.uptimeMillis();
+        if (statAt == 0) statAt = now;
+        else if (now - statAt >= 15000) {
+            android.util.Log.i("K8SplitWidget", page() + " frames=" + statFrames + " skips=" + statSkips
+                    + " draw=" + Math.round(drawMs) + "ms encode=" + Math.round(encodeMs) + "ms next=" + d + "ms");
+            statAt = now;
+            statFrames = statSkips = 0;
+        }
+        return d;
+    }
+
     /** Encode off the UI thread, then hand the URI to the host on the UI thread. */
     private void send(final Bitmap frame) {
         if (writer == null) {
@@ -168,24 +255,43 @@ public abstract class SplitWidget extends Service {
             writer = new Handler(encoder.getLooper());
         }
         final String page = page();
-        final String sent = token;
+        final boolean jpeg = useJpeg();
+        Bitmap dropped;
+        synchronized (sendLock) {
+            dropped = pendingFrame;
+            pendingFrame = frame;
+            pendingToken = token;
+        }
+        releaseBuffer(dropped);
         writer.removeCallbacksAndMessages(null);
         writer.post(new Runnable() {
             @Override public void run() {
+                final Bitmap work;
+                final String sent;
+                synchronized (sendLock) {
+                    work = pendingFrame;
+                    sent = pendingToken;
+                    pendingFrame = null;
+                    pendingToken = null;
+                }
+                if (work == null) return;
                 boolean ok = false;
+                long e0 = SystemClock.uptimeMillis();
                 java.io.File out = SplitFrames.file(getCacheDir(), page), tmp = new java.io.File(out.getPath() + ".tmp");
                 try (java.io.FileOutputStream s = new java.io.FileOutputStream(tmp)) {
-                    ok = frame.compress(Bitmap.CompressFormat.PNG, 100, s);
+                    ok = work.compress(jpeg ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG, jpeg ? 85 : 100, s);
                 } catch (java.io.IOException e) {
                     ok = false;
-                } finally { frame.recycle(); }
+                } finally { releaseBuffer(work); }
                 if (ok) ok = tmp.renameTo(out);
+                long ec = SystemClock.uptimeMillis() - e0;
+                encodeMs = encodeMs < 0 ? ec : encodeMs * 0.8f + ec * 0.2f;
                 if (!ok) return;
                 ui.post(new Runnable() {
                     @Override public void run() {
                         if (client == null || sent == null || !sent.equals(token)) return;
                         RemoteViews views = new RemoteViews(getPackageName(), layout);
-                        views.setImageViewUri(image, SplitFrames.uri(page, ++frameSeq));
+                        views.setImageViewUri(image, SplitFrames.uri(page, ++frameSeq, jpeg));
                         configure(views, image);
                         Message msg = Message.obtain(null, FRAME);
                         Bundle data = new Bundle();
@@ -213,9 +319,23 @@ public abstract class SplitWidget extends Service {
         onClose();
         ui.removeCallbacksAndMessages(null);
         if (writer != null) writer.removeCallbacksAndMessages(null);
+        Bitmap dropped;
+        synchronized (sendLock) {
+            dropped = pendingFrame;
+            pendingFrame = null;
+            pendingToken = null;
+        }
+        if (dropped != null && !dropped.isRecycled()) dropped.recycle();
+        synchronized (pool) {
+            closed = true;
+            while (!pool.isEmpty()) {
+                Bitmap b = pool.removeFirst();
+                if (!b.isRecycled()) b.recycle();
+            }
+        }
         WebView old = panel;
         panel = null;
-        if (previous != null) previous.recycle();
+        if (previous != null && !previous.isRecycled()) previous.recycle();
         previous = null;
         if (old != null) old.destroy();
     }

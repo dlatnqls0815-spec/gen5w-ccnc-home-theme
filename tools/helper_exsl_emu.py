@@ -193,6 +193,20 @@ def check_package(adb, usb_zip, test_dex, tmp):
             problems.append(f"테마 앱 uid 요청에 답이 이상함: {as_app.strip()}")
         if reply_shell != ["denied"]:
             problems.append(f"다른 uid 를 막지 않음: {as_shell.strip()}")
+        # 1.0.46 차량 상태. 순정 로그 형식만 재현하고 다른 차량 값은 보내지 않는다.
+        if b"bodyfuel" in (pkg / "bin/k8home-keys.dex").read_bytes():
+            fuel_ping = ping.format(d="a").replace("navistate", "bodyfuel")
+            for raw, expected in [(58, 58), (0, 0), (255, -1)]:
+                adb.sh(f"su {NAVI_UID} log -p d -t '[NODE]' "
+                       f"'Vehicle.Drivetrain.FuelSystem.FuelLevel, isForce: false, int value:{raw}'")
+                for attempt in range(8):
+                    reply = adb.sh(f"su {app_uid} sh -c '{fuel_ping}'", check=False)
+                    if f"reply {expected}" in reply.splitlines():
+                        break
+                    time.sleep(0.25)
+                else:
+                    problems.append(f"연료 {raw} 응답 오류: {reply.strip()}")
+                print(f"    연료 입력 {raw} → {reply.strip()}")
         logs = adb.sh("logcat -d -v brief -s K8KeyHelper")
         for l in logs.splitlines():
             if "started as root" in l or "re-exec" in l or "creds " in l:
@@ -201,7 +215,10 @@ def check_package(adb, usb_zip, test_dex, tmp):
             problems.append("도우미 logcat 에 otherAppLogs=yes 없음")
         # test149: 진단 로그 USB 저장. 차처럼 media_rw 만 쓸 수 있는 USB 자리를 붙이고 테마 앱 uid 로 "log" 를 보낸다.
         # 도우미(uid 1000·gid log)는 직접 못 쓰고 keys.sh 의 root 복사 루프가 옮겨야 한다.
-        adb.sh("mount -o remount,rw /; mkdir -p /mnt/media_rw/usb0; mount -o remount,ro /; "
+        # 일부 API 19 에뮬레이터는 상위 폴더가 0700이라 media_rw 그룹이 usb0에 접근조차 못 한다.
+        # 실제 폴더 권한은 건드리지 않고 시험 중에만 빈 임시 마운트로 감싼다.
+        adb.sh("mount -t tmpfs -o uid=1023,gid=1023,mode=0710 tmpfs /mnt/media_rw && "
+               "mkdir /mnt/media_rw/usb0 && "
                "mount -t tmpfs -o uid=1023,gid=1023,mode=0770 tmpfs /mnt/media_rw/usb0", check=False)
         as_log = adb.sh(f"su {app_uid} sh -c '{ping.format(d='a').replace('navistate', 'log')}'", check=False, timeout=90)
         reply_log = re.findall(r"reply (.*)", as_log)
@@ -217,7 +234,7 @@ def check_package(adb, usb_zip, test_dex, tmp):
                 print("    " + l.strip())
         adb.sh(f"kill {pid}", check=False)
         adb.sh(f"kill $(cat {DATA}/boot/usb-copier.pid) 2>/dev/null; umount /mnt/media_rw/usb0; "
-               "mount -o remount,rw /; rmdir /mnt/media_rw/usb0; mount -o remount,ro /", check=False)
+               "umount /mnt/media_rw", check=False)
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
@@ -233,6 +250,8 @@ def main():
     ap.add_argument("--jdk", type=Path, default=DEFAULT_JDK)
     ap.add_argument("--package", type=Path, help="빌드한 K8-ccNC-Home-NEMESIS-*-USB.zip 도 그대로 띄워 본다")
     args = ap.parse_args()
+    if not re.fullmatch(r"emulator-\d+", args.serial):
+        raise SystemExit("Android emulator required")
     adb = Adb(args.sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"), args.serial)
     if not adb.sh("id").startswith("uid=0("):
         raise SystemExit("emulator adb shell is not root (AVD k8-ccnc eng build expected)")
