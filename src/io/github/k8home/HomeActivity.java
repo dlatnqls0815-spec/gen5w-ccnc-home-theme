@@ -2240,6 +2240,37 @@ public class HomeActivity extends Activity {
     }
 
     public final class HomeBridge {
+        private final java.util.concurrent.atomic.AtomicInteger tripTicket = new java.util.concurrent.atomic.AtomicInteger();
+        private final java.util.concurrent.atomic.AtomicBoolean readingTrip = new java.util.concurrent.atomic.AtomicBoolean();
+
+        @JavascriptInterface public void reloadTheme() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (web != null && !isDestroyed()) web.reload();
+                }
+            });
+        }
+
+        @JavascriptInterface public void requestTrip(int ticket) {
+            tripTicket.set(ticket);
+            if (!readingTrip.compareAndSet(false, true)) return;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    JSONObject data;
+                    try { data = StockBody.readTrip(HomeActivity.this); }
+                    catch (RuntimeException | LinkageError e) { data = new JSONObject(); }
+                    final String json = data.toString();
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            readingTrip.set(false);
+                            if (pageReady && !isDestroyed() && web != null)
+                                web.evaluateJavascript("window.K8Home && K8Home.tripChanged(" + tripTicket.get() + "," + json + ")", null);
+                        }
+                    });
+                }
+            }, "K8Trip").start();
+        }
+
         /** Home layout (cards, tile order, hidden tiles…) written at once, so an update right after a change keeps it. */
         @JavascriptInterface public boolean saveDisplay(String json) {
             if (json == null || json.length() >= 200000) return false;

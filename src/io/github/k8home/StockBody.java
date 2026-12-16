@@ -481,12 +481,21 @@ final class StockBody {
     }
 
     /** TMU(연료·누적·이번 주행·평균 연비)·마이컴(차폭등)·BCM 주행 시간. 반사로 읽어 없으면 그 값만 빠진다. */
-    private void readSlow() {
+    /** 설정 화면용 한 번 읽기. 문·브레이크·등화 감시를 시작하지 않는다. */
+    static JSONObject readTrip(Context context) {
+        StockBody body = new StockBody(context, null);
+        body.readSlow(true);
+        return body.snapshot();
+    }
+
+    private void readSlow() { readSlow(false); }
+
+    private void readSlow(boolean tripOnly) {
         connectCluster();
         int percent = -1;
         double km = -1, startKm = -1;
         long runSec = -1;
-        if (hscan != null && fuelLevel != null) {
+        if (!tripOnly && hscan != null && fuelLevel != null) {
             try { percent = ((Number) fuelLevel.invoke(hscan)).intValue(); }
             catch (Exception ignored) { }
         }
@@ -506,7 +515,7 @@ final class StockBody {
                 ? Math.round((km - startKm) * 10.0) / 10.0 : -1;
         int runMin = (runSec >= 0 && runSec < 360000) ? (int) (runSec / 60L) : -1;
         if (percent < 0 || percent > 100) percent = -1;
-        int level = percent < 0 ? MediaKeys.queryBodyFuel() : -1;
+        int level = !tripOnly && percent < 0 ? MediaKeys.queryBodyFuel() : -1;
         if (tmu == null) {
             try {
                 Class<?> type = Class.forName("com.hkmc.tmu.TMUManager");
@@ -531,6 +540,7 @@ final class StockBody {
             tmin = runMin;
             econ = economy;
         }
+        if (tripOnly) return;
         if (!micomMissing) {
             try {
                 if (micom == null) {

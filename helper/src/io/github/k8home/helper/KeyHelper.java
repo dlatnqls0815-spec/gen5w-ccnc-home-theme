@@ -86,6 +86,8 @@ public final class KeyHelper {
     static final long PICK_VALID_MS = 14000;
     // 상주 ExSL 워처: 스크롤 모드 안전 상한(순정 15~18초 + 여유), 유휴 자동 정지(120초), 초기 버퍼 워밍업(250ms).
     static final long EXSL_SCROLL_MAX_MS = 25000;
+    /** 검색 결과 장소를 지도에 띄운 순정 화면(하단 4단추, 4번째는 주차장). */
+    static final String POI_RESULT_SCENE = "Search_Places_Result";
     static final long EXSL_IDLE_STOP_MS = 120000;
     static final long EXSL_WARMUP_MS = 250;
     // 워처 멈춤 감시: 실차(2026-12-03 16:47~, 재부팅 뒤) 도우미의 "logcat -s ExSL:I" 가 살아 있는데 줄을 하나도 안 내보내
@@ -2107,6 +2109,15 @@ public final class KeyHelper {
         }
         synchronized (exslLock) {
             if (!everSawExsl || exslBlind) return "unknown";
+            // 1.0.51: 검색에서 고른 장소를 지도에 띄운 화면(위 장소 띠 + 아래 목적지 설정·경유지 추가·위치 저장·주차장,
+            // 실차 사진 2026-12-16)은 하위 화면이지만 하단바를 떼지 않고 그 4단추를 하단바에 띄운다. 단추 자리는 좌표 찍기와 같다.
+            if (exslSubScreen && POI_RESULT_SCENE.equals(exslScene) && !exslWaitingRoute) {
+                long tapAt = lastPickTapAt;
+                long now = SystemClock.elapsedRealtime();
+                if (tapAt > 0 && now - tapAt < 400) return "map";   // 방금 누름: 화면이 바뀌는 중(떼지 않음)
+                if (!fillStockPickPoints(split, now, currentPickGen)) return "map";
+                return "poi 1111";
+            }
             if (exslSubScreen) return "sub " + sanitizeToken(exslScene);
             // 하단바를 3버튼으로 바꾸는 "route-sel" 은 경로 개요 화면에서 경로 선택을 기다릴 때만. 다른 화면에서 켜진 대기
             // (setMapScrollMode Overview 줄만 온 경우 등)는 예전처럼 하위 화면으로 알려 하단바를 떼게 한다.

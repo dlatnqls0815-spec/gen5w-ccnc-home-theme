@@ -25,7 +25,7 @@ public class WidgetTest extends Activity {
             for (AddonDiscovery.Addon addon : AddonDiscovery.find(this)) {
                 if (!addon.key().endsWith("#" + id)) continue;
                 FrameLayout slot = new FrameLayout(this);
-                row.addView(slot, 616, 531);
+                row.addView(slot, 616, 602);
                 final TextView text = new TextView(this);
                 text.setText(id);
                 text.setTextColor(Color.WHITE);

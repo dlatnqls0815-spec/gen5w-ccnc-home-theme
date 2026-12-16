@@ -70,7 +70,9 @@ with tempfile.TemporaryDirectory() as tmp:
             z.writestr('assets/bar.jar',mod.read('hooks.jar'))
     with zipfile.ZipFile(apk,'a') as z: z.write(t/'classes.dex','classes.dex')
     run('java','-jar',bt/'lib/apksigner.jar','sign','--ks',root/'.build/k8-home.p12','--ks-pass','pass:android',apk)
-    home=root/'build/k8home-1.0.46.apk'
+    import xml.etree.ElementTree as ET
+    version=ET.parse(root/'AndroidManifest.xml').getroot().get('{http://schemas.android.com/apk/res/android}versionName')
+    home=root/'build'/f'k8home-{version}.apk'
     installed=subprocess.check_output(adb+['shell','pm','path','io.github.k8home']).strip()
     skip_home=False
     if installed.startswith(b'package:/data/app/') and (preview or bench):
@@ -91,7 +93,39 @@ if preview:
     raise SystemExit(0)
 for page in (['mydrive'] if '--mydrive' in sys.argv else ['vehicle'] if '--vehicle' in sys.argv else ['lyrics','hybrid','weather','mydrive','vehicle','all']):
     run(*adb,'shell','am','start','-S','-W','-n','io.github.k8widgettest/.WidgetTest',*(['--es','only','k8.'+page] if page!='all' else []))
-    time.sleep(3.6)
+    if page == 'mydrive' and '--pulse' in sys.argv:
+        if '--live' in sys.argv:
+            raise SystemExit('pulse requires demo data')
+        # 실제 호스트가 합성한 616×602 칸에서 페달 막대의 10% 위치를 읽는다.
+        from PIL import Image
+        time.sleep(0.6)
+        end = time.monotonic() + 8
+        transitions = []
+        while time.monotonic() < end:
+            remote_shot = '/data/local/tmp/k8-pedal.png'
+            for args in (['shell','screencap','-p',remote_shot], ['pull',remote_shot,out/'pulse.png']):
+                subprocess.run(adb+args, check=True, capture_output=True, timeout=5)
+            with Image.open(out/'pulse.png') as source:
+                shot = source.convert('RGB')
+            x = (shot.width - 616)//2 + round(456*616/783)
+            y = (shot.height - 602)//2 + round(411*602/765)
+            red, green, blue = shot.getpixel((x,y))
+            if red > 210 and 90 < green < 180 and blue < 140:
+                value = 48
+            elif 25 <= red <= 85 and abs(red-green) < 12 and abs(red-blue) < 12:
+                value = 0
+            else:
+                continue
+            if not transitions or transitions[-1] != value:
+                transitions.append(value)
+                shot.crop(((shot.width-616)//2,(shot.height-602)//2,
+                           (shot.width+616)//2,(shot.height+602)//2)).save(out/f'pedal-{value}.png')
+            time.sleep(0.10)
+        print('pedal', transitions)
+        if transitions.count(48) < 2 or sum(a == 48 and b == 0 for a,b in zip(transitions,transitions[1:])) < 2:
+            raise SystemExit('pedal did not return to zero twice')
+    else:
+        time.sleep(3.6)
     run(*adb,'shell','screencap','-p','/data/local/tmp/k8widget.png')
     run(*adb,'pull','/data/local/tmp/k8widget.png',out/(page+'.png'))
     from PIL import Image

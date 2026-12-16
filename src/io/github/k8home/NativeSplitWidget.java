@@ -44,6 +44,27 @@ public abstract class NativeSplitWidget extends Service {
     private volatile Messenger client;
     private volatile String token;
     private volatile boolean currentDark;
+    private volatile String language;
+    final String language() { return language; }
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefsChanged =
+        new android.content.SharedPreferences.OnSharedPreferenceChangeListener() {
+            @Override public void onSharedPreferenceChanged(android.content.SharedPreferences prefs, String key) {
+                syncLanguage();
+            }
+        };
+
+    private void syncLanguage() {
+        String next = ThemePrefs.language(this);
+        if (!next.equals(language)) {
+            language = next;
+            invalidateFrame();
+        }
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        syncLanguage();
+    }
     private boolean hostDark, demo;
     private StockRoute route;
     private int layoutId;
@@ -118,6 +139,8 @@ public abstract class NativeSplitWidget extends Service {
         for (int i = 0; i < TILES; i++) {
             tileIds[i] = getResources().getIdentifier(TILE_NAMES[i], "id", getPackageName());
         }
+        ThemePrefs.of(this).registerOnSharedPreferenceChangeListener(prefsChanged);
+        language = ThemePrefs.language(this);
         hostDark = darkFromHost;
         int sn = demo ? -1 : StockRoute.peekNight(this);
         currentDark = sn >= 0 ? (sn == 1) : hostDark;
@@ -295,6 +318,7 @@ public abstract class NativeSplitWidget extends Service {
 
     private void close() {
         if (client == null) return;
+        ThemePrefs.of(this).unregisterOnSharedPreferenceChangeListener(prefsChanged);
         client = null;
         token = null;
         synchronized (dirtyLock) {

@@ -38,6 +38,9 @@ NAVI_UID = 10019
 FILLER = "[1765][virtual void CSystemControl::o: 4507] [CSystemControl] isValidGeoCoord true. send mapmatching data."
 SEARCH = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Search_Places), "
           "prevScene(Map_Normal), curScene(Search_Places), getForegroundStatus(0)")
+# 1.0.51: 검색에서 장소를 고르면 장소 지도(아래 목적지 설정·경유지 추가·위치 저장·주차장) → 하단바에 4단추("poi 1111")
+RESULT = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Search_Places_Result), "
+          "prevScene(Search_Places), curScene(Search_Places_Result), getForegroundStatus(0)")
 OVERVIEW = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Map_Overview), "
             "prevScene(Search_Places), curScene(Map_Overview), getForegroundStatus(1)")
 WAITING = ("[1765][mBool CMapControl::updateRoute: 37202] [MC] updateRouteSymbol session(Front), activity(Overview), "
@@ -45,7 +48,7 @@ WAITING = ("[1765][mBool CMapControl::updateRoute: 37202] [MC] updateRouteSymbol
 NORMAL = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Map_Normal), "
           "prevScene(Map_Overview), curScene(Map_Normal), getForegroundStatus(0)")
 # (보낼 때 초, 줄들) — 내비가 앞이면 ExSL 은 1초마다 찍힌다.
-SCHEDULE = [(0.0, [FILLER]), (1.0, [FILLER, SEARCH]), (2.0, [FILLER]), (3.0, [OVERVIEW, WAITING])] \
+SCHEDULE = [(0.0, [FILLER]), (1.0, [FILLER, SEARCH]), (2.0, [FILLER, RESULT]), (3.0, [OVERVIEW, WAITING])] \
     + [(float(t), [FILLER]) for t in range(4, 9)] + [(9.0, [NORMAL])] + [(float(t), [FILLER]) for t in range(10, 15)]
 
 
@@ -304,6 +307,8 @@ def main():
             problems.append("route-sel 뒤 지도(Map_Normal)로 안 돌아옴")
     except ValueError:
         problems.append("지금 방식에서 route-sel 이 안 나옴")
+    if "poi 1111" not in new_states:
+        problems.append("장소 지도(Search_Places_Result)에서 하단바 4단추(poi 1111)가 안 나옴")
     if not any(s.startswith("sub Search_Places") for s in new_states):
         problems.append("검색 화면(sub Search_Places)을 못 알아봄")
     legacy_states = states(legacy)

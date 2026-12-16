@@ -53,7 +53,13 @@ final class MyDriveRenderer {
         return String.format(Locale.US, "%.2f", milli / 1000.0);
     }
 
-    void draw(Canvas c, JSONObject d, boolean night) {
+    private String language;
+    private String t(String ko, String en, String es) {
+        return "es".equals(language) ? es : "en".equals(language) ? en : ko;
+    }
+
+    void draw(Canvas c, JSONObject d, boolean night, String lang) {
+        language = lang;
         if (d == null) d = new JSONObject();
         JSONObject on = d.optJSONObject("on");
         if (on == null) on = new JSONObject();
@@ -81,22 +87,22 @@ final class MyDriveRenderer {
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(26f);
         text.setColor(night ? 0xffbdbab6 : 0xffffffff);
-        c.drawText("K8 마이 드라이브", 36f, baseline(text, 26f, 34f), text);
+        c.drawText(t("K8 마이 드라이브", "K8 My Drive", "K8 My Drive"), 36f, baseline(text, 26f, 34f), text);
 
-        String modeName = "연결 안 됨";
+        String modeName = t("연결 안 됨", "Offline", "Sin conexión");
         int chipCol = 0xffe3e1dc;
         if (conn) {
             if ("6".equals(mode)) {
-                modeName = custom ? "마이 드라이브" : "스마트";
+                modeName = custom ? t("마이 드라이브", "My Drive", "My Drive") : t("스마트", "Smart", "Smart");
                 if (custom) chipCol = 0xff8cc8ff;
             } else if ("2".equals(mode)) {
-                modeName = "에코"; chipCol = 0xff8fd19e;
+                modeName = t("에코", "Eco", "Eco"); chipCol = 0xff8fd19e;
             } else if ("3".equals(mode)) {
-                modeName = "스포츠"; chipCol = 0xffff9a70;
+                modeName = t("스포츠", "Sport", "Sport"); chipCol = 0xffff9a70;
             } else if (mode.isEmpty() || "?".equals(mode)) {
-                modeName = "모드 모름";
+                modeName = t("모드 모름", "Unknown", "Sin modo");
             } else {
-                modeName = "커스텀 " + mode;
+                modeName = t("커스텀 ", "Custom ", "Personal ") + mode;
             }
         }
         text.setTypeface(SANS);
@@ -142,18 +148,18 @@ final class MyDriveRenderer {
         int tileAlpha = dimTiles ? 178 : 255;
         int saveLayer = dimTiles ? c.saveLayerAlpha(0f, 490f, 783f, 700f, tileAlpha, Canvas.ALL_SAVE_FLAG) : -1;
 
-        drawTile(c, night, 0, 36f, "서스펜션",
-                "firm".equals(step) ? "스포츠" : "soft".equals(step) ? "노멀" : "–",
+        drawTile(c, night, 0, 36f, t("서스펜션", "Suspension", "Suspensión"),
+                "firm".equals(step) ? t("스포츠", "Sport", "Sport") : "soft".equals(step) ? t("노멀", "Normal", "Normal") : "–",
                 conn && "firm".equals(step),
                 on.optBoolean("suspOn", false), pend.optBoolean("suspOn", false),
-                halted.indexOf('S') >= 0, corner, "코너", conn, loaded, subCol);
-        drawTile(c, night, 1, 279f, "핸들",
-                "sport".equals(steer) ? "스포츠" : "normal".equals(steer) ? "노멀" : "–",
+                halted.indexOf('S') >= 0, corner, t("코너", "Cornering", "En curva"), conn, loaded, subCol);
+        drawTile(c, night, 1, 279f, t("핸들", "Steering", "Dirección"),
+                "sport".equals(steer) ? t("스포츠", "Sport", "Sport") : "normal".equals(steer) ? t("노멀", "Normal", "Normal") : "–",
                 conn && "sport".equals(steer),
                 on.optBoolean("steerOn", false), pend.optBoolean("steerOn", false),
                 halted.indexOf('H') >= 0, false, "", conn, loaded, subCol);
-        drawTile(c, night, 2, 522f, "엔진",
-                "sport".equals(eng) ? "스포츠" : "eco".equals(eng) ? "에코" : "normal".equals(eng) ? "노멀" : "–",
+        drawTile(c, night, 2, 522f, t("엔진", "Engine", "Motor"),
+                "sport".equals(eng) ? t("스포츠", "Sport", "Sport") : "eco".equals(eng) ? t("에코", "Eco", "Eco") : "normal".equals(eng) ? t("노멀", "Normal", "Normal") : "–",
                 conn && "sport".equals(eng),
                 on.optBoolean("engOn", false), pend.optBoolean("engOn", false),
                 halted.indexOf('E') >= 0, false, "", conn, loaded, subCol);
@@ -185,7 +191,7 @@ final class MyDriveRenderer {
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(26f);
         text.setColor(0xffffffff);
-        c.drawText("자동 전환", 495f + 30f, baseline(text, 22f, 92f), text);
+        c.drawText(t("자동 전환", "Auto", "Auto"), 495f + 30f, baseline(text, 22f, 92f), text);
 
         drawSwitchPill(c, night, 495f + 256f - 22f - 84f, 22f + 23f, 84f, 46f, 36f, isOn, loaded);
     }
@@ -290,13 +296,13 @@ final class MyDriveRenderer {
 
         if (conn) {
             if (thr <= 0) {
-                drawCenteredHint(c, cx, 436f, 22f, "기준 없음", null, null, subCol, 0xffffffff);
+                drawCenteredHint(c, cx, 436f, 22f, t("기준 없음", "No limit", "Sin límite"), null, null, subCol, 0xffffffff);
             } else if (!hasKmh) {
-                drawCenteredHint(c, cx, 436f, 22f, "스포츠 " + thr + " km/h", null, null, subCol, 0xffffffff);
+                drawCenteredHint(c, cx, 436f, 22f, t("스포츠 ", "Sport ", "Sport ") + thr + " km/h", null, null, subCol, 0xffffffff);
             } else if (hot) {
-                drawCenteredHint(c, cx, 436f, 22f, null, "스포츠 기준 넘음", null, subCol, 0xffff8a5c);
+                drawCenteredHint(c, cx, 436f, 22f, null, t("스포츠 기준 넘음", "Sport active", "Sport activo"), null, subCol, 0xffff8a5c);
             } else {
-                drawCenteredHint(c, cx, 436f, 22f, "스포츠까지 ", String.valueOf(thr - kmh), " km/h", subCol, 0xffffffff);
+                drawCenteredHint(c, cx, 436f, 22f, t("스포츠까지 ", "Sport in ", "Sport en "), String.valueOf(thr - kmh), " km/h", subCol, 0xffffffff);
             }
         }
     }
@@ -326,12 +332,12 @@ final class MyDriveRenderer {
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(25f);
         text.setColor(0xffffffff);
-        c.drawText("횡G", x + 22f, baseline(text, y + 16f, 34f), text);
+        c.drawText(t("횡G", "Lat G", "G lat."), x + 22f, baseline(text, y + 16f, 34f), text);
 
         // 상단 보조(방향 또는 최고)
         String pkTxt = !conn ? "" : !dir.isEmpty()
-                ? ("L".equals(dir) && lat >= 30 ? "◀ 왼쪽" : "R".equals(dir) && lat >= 30 ? "오른쪽 ▶" : "")
-                : ("최고 " + fmtG(peak));
+                ? ("L".equals(dir) && lat >= 30 ? t("◀ 왼쪽", "◀ L", "◀ Izq") : "R".equals(dir) && lat >= 30 ? t("오른쪽 ▶", "R ▶", "Der ▶") : "")
+                : (t("최고 ", "Max ", "Máx ") + fmtG(peak));
         if (!pkTxt.isEmpty()) {
             text.setTypeface(SANS);
             text.setTextSize(22f);
@@ -399,17 +405,17 @@ final class MyDriveRenderer {
         text.setColor(subCol);
         if (!dir.isEmpty()) {
             text.setTextAlign(Paint.Align.LEFT);
-            c.drawText("좌", tx, baseline(text, ey, 28f), text);
+            c.drawText(t("좌", "L", "I"), tx, baseline(text, ey, 28f), text);
             text.setTextAlign(Paint.Align.RIGHT);
-            c.drawText("우", tx + tw, baseline(text, ey, 28f), text);
+            c.drawText(t("우", "R", "D"), tx + tw, baseline(text, ey, 28f), text);
             if (conn) {
-                String p1 = (thr > 0 ? "스포츠 " + fmtG(thr) : "기준 없음") + " · ";
-                String p2 = "최고 " + fmtG(peak);
+                String p1 = (thr > 0 ? t("스포츠 ", "Sport ", "Sport ") + fmtG(thr) : t("기준 없음", "No limit", "Sin límite")) + " · ";
+                String p2 = t("최고 ", "Max ", "Máx ") + fmtG(peak);
                 drawCenteredHint(c, tx + tw * 0.5f, ey, 21f, p1, p2, null, subCol, 0xfff2c14e);
             }
         } else if (conn) {
             text.setTextAlign(Paint.Align.LEFT);
-            c.drawText(thr > 0 ? ("스포츠 " + fmtG(thr) + "g 이상") : "기준 없음", tx, baseline(text, ey, 28f), text);
+            c.drawText(thr > 0 ? (t("스포츠 ", "Sport ", "Sport ") + fmtG(thr) + t("g 이상", "g +", "g +")) : t("기준 없음", "No limit", "Sin límite"), tx, baseline(text, ey, 28f), text);
         }
     }
 
@@ -422,7 +428,7 @@ final class MyDriveRenderer {
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(25f);
         text.setColor(0xffffffff);
-        c.drawText("엑셀", x + 22f, baseline(text, y + 16f, 34f), text);
+        c.drawText(t("엑셀", "Pedal", "Pedal"), x + 22f, baseline(text, y + 16f, 34f), text);
 
         drawCardRightVal(c, x + w - 22f, y + 6f, hasPedal ? String.valueOf(pedal) : "–", "%", hot, subCol);
 
@@ -451,7 +457,7 @@ final class MyDriveRenderer {
             text.setTextAlign(Paint.Align.LEFT);
             text.setTextSize(21f);
             text.setColor(subCol);
-            c.drawText(thr > 0 ? ("스포츠 " + thr + "% 이상") : "기준 없음", tx, baseline(text, y + 118f, 28f), text);
+            c.drawText(thr > 0 ? (t("스포츠 ", "Sport ", "Sport ") + thr + t("% 이상", "% +", "% +")) : t("기준 없음", "No limit", "Sin límite"), tx, baseline(text, y + 118f, 28f), text);
         }
     }
 
@@ -530,6 +536,8 @@ final class MyDriveRenderer {
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(23f);
         text.setColor(0xffffffff);
+        float nameWidth = text.measureText(name);
+        if (nameWidth > w - 80f) text.setTextSize(23f * (w - 80f) / nameWidth);
         c.drawText(name, x + 70f, baseline(text, y + 22f, 36f), text);
 
         // 상태 큰 글자
@@ -540,11 +548,13 @@ final class MyDriveRenderer {
 
         // 하단 상태 문구
         boolean showCorner = conn && corner && !isPend && !stop;
-        String bt = !loaded ? "" : isPend ? "저장 대기" : stop ? "자동 멈춤"
-                : showCorner ? (cornerTxt + " 중") : isOn ? "자동 켬" : "자동 꺼짐";
+        String bt = !loaded ? "" : isPend ? t("저장 대기", "Pending", "Pendiente") : stop ? t("자동 멈춤", "Paused", "En pausa")
+                : showCorner ? (cornerTxt + t(" 중", "", "")) : isOn ? t("자동 켬", "Auto on", "Auto sí") : t("자동 꺼짐", "Auto off", "Auto no");
         text.setTypeface(showCorner ? SANS_BOLD : SANS);
         text.setTextSize(21f);
         text.setColor(isPend ? 0xff7fe0cf : stop ? 0xffffb07a : showCorner ? 0xffff8a5c : subCol);
+        float labelWidth = text.measureText(bt);
+        if (labelWidth > w - 114f) text.setTextSize(21f * (w - 114f) / labelWidth);
         c.drawText(bt, x + 20f, baseline(text, y + 133f, 30f), text);
 
         // 타일 스위치 (right=16, top=128, 72x40, knob=30)
@@ -601,24 +611,24 @@ final class MyDriveRenderer {
         int txtCol = subCol;
         int dotCol = 0xff2fae9c;
         if (!conn) {
-            msg = "마이 드라이브 모듈에 연결되지 않음"; txtCol = 0xffffb07a; dotCol = 0xffff8a5c;
+            msg = t("마이 드라이브 모듈에 연결되지 않음", "My Drive disconnected", "My Drive sin conexión"); txtCol = 0xffffb07a; dotCol = 0xffff8a5c;
         } else if ("failed".equals(save)) {
-            msg = "저장하지 못해 차에 저장된 값으로 되돌렸습니다"; txtCol = 0xffff8a5c; dotCol = 0xffff8a5c;
+            msg = t("저장하지 못해 차에 저장된 값으로 되돌렸습니다", "Save failed. Previous values restored", "Error al guardar. Valores restaurados"); txtCol = 0xffff8a5c; dotCol = 0xffff8a5c;
         } else if ("saving".equals(save)) {
-            msg = "저장 중…"; txtCol = 0xff7fe0cf; dotCol = 0xff7fe0cf;
+            msg = t("저장 중…", "Saving…", "Guardando…"); txtCol = 0xff7fe0cf; dotCol = 0xff7fe0cf;
         } else if ("pending".equals(save)) {
-            msg = ("excl".equals(note) ? "서스펜션·핸들 자동은 하나만 켜집니다 · " : "") + "1초 뒤 저장";
+            msg = ("excl".equals(note) ? t("서스펜션·핸들 자동은 하나만 켜집니다 · ", "Suspension or steering only · ", "Suspensión o dirección · ") : "") + t("1초 뒤 저장", "Saving in 1s", "Se guarda en 1 s");
             txtCol = 0xff7fe0cf; dotCol = 0xff7fe0cf;
         } else if ("saved".equals(save)) {
-            msg = "저장했습니다"; txtCol = 0xff8fd19e;
+            msg = t("저장했습니다", "Saved", "Guardado"); txtCol = 0xff8fd19e;
         } else if (!halted.isEmpty()) {
-            msg = "자동 전환 멈춤 · 마이 드라이브 앱 › 도구 › 정지 해제"; txtCol = 0xffffb07a; dotCol = 0xffff8a5c;
+            msg = t("자동 전환 멈춤 · 마이 드라이브 앱 › 도구 › 정지 해제", "Paused · My Drive › Tools › Resume", "Pausa · My Drive › Herramientas › Reanudar"); txtCol = 0xffffb07a; dotCol = 0xffff8a5c;
         } else if (loaded && !enabledOn) {
-            msg = "자동 전환이 꺼져 있습니다";
+            msg = t("자동 전환이 꺼져 있습니다", "Auto switching off", "Cambio automático desactivado");
         } else if (!("6".equals(mode) && custom)) {
-            msg = "드라이브 모드가 마이 드라이브일 때만 자동 전환합니다";
+            msg = t("드라이브 모드가 마이 드라이브일 때만 자동 전환합니다", "Auto switching only in My Drive", "Cambio automático solo en My Drive");
         } else {
-            msg = "켜고 끄면 1초 뒤 자동 저장";
+            msg = t("켜고 끄면 1초 뒤 자동 저장", "Changes saved after 1s", "Se guarda tras 1 s");
         }
 
         fill.setShader(null);

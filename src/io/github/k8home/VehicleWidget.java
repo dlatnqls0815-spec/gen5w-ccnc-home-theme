@@ -68,7 +68,7 @@ public final class VehicleWidget extends NativeSplitWidget {
     }
 
     @Override void render(Canvas canvas, boolean dark) {
-        renderer.draw(canvas, latest, dark);
+        renderer.draw(canvas, latest, dark, language());
     }
 
     private static void copy(JSONObject from, JSONObject to, String key) throws JSONException {

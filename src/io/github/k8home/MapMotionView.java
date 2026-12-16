@@ -22,6 +22,7 @@ import android.view.View;
  *   현재 회전 앞 카드(오른쪽 여백 0.034h, 높이 0.265~0.295h, 5개 테마 × 주/야간 색상 실시간 연동).
  */
 final class MapMotionView extends View {
+    private final Paint speedBacking = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint speedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect digits = new Rect();
     private int kmh = -1;
@@ -270,6 +271,12 @@ final class MapMotionView extends View {
         float cx = h * 0.142f;
         float left = Math.max(h * 0.045f, cx - digits.width() / 2f);
         float top = h * 0.108f;
+        if (dark || themeDay) {
+            speedBacking.setColor(dark ? 0xDAFFFFFF : 0xBF101923);
+            float pad = h * .019f;
+            canvas.drawRect(left - pad, top - pad, left + digits.width() + pad,
+                    top + digits.height() + pad, speedBacking);
+        }
         canvas.drawText(text, left - digits.left, top - digits.top, speedPaint);
     }
 

@@ -332,6 +332,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     <button type="button" class="bb-pick-btn is-main" data-pick="5">안내 시작</button>
     <button type="button" class="bb-pick-btn" data-pick="6">경유지 추가</button>
     <button type="button" class="bb-pick-btn" data-pick="7">경로 탐색 옵션</button>
+    <button type="button" class="bb-pick-btn" data-pick="4">주차장</button>
   </div>
   <div class="bb-media-zone" id="bb-media-zone">
     <span class="bb-media-progress" id="bb-media-progress"><i id="bb-media-progress-fill"></i></span>
@@ -939,6 +940,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     },
     // 좌표 찍기 단추: mask 는 '1011'(목적지 설정·경유지 추가·위치 저장·주변 검색 중 나온 것), '' 이면 원래 하단바.
     // 경로 선택 화면은 '0000111'(5~7번: 안내 시작·경유지 추가·경로 탐색 옵션).
+    // 검색에서 고른 장소 지도는 '1010' + '000' + '1'(8번째 = 주차장, 순정 4번째 단추를 누른다).
     pickMode: function (mask) {
       var row = document.getElementById('bb-pick');
       var center = document.querySelector('.bb-center');

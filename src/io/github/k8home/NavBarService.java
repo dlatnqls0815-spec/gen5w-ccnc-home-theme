@@ -283,6 +283,9 @@ public final class NavBarService extends Service {
     private boolean exslSubScreen;
     private int exslSubStreak;
     private String lastNaviState = "";
+    // 1.0.51: 검색에서 고른 장소 지도(순정 Search_Places_Result) — 하위 화면이지만 하단바를 떼지 않고 4단추를 띄운다.
+    private boolean poiScreen;
+    static final String POI_PARKING_SLOT = "0000";   // 마스크 4~7번(경로 3단추 + 자리 맞춤) 뒤 8번째가 "주차장"
     private volatile boolean naviStateUnsupported;
     private String currentPickMask = "";
     private boolean lastRouteActive;
@@ -411,7 +414,7 @@ public final class NavBarService extends Service {
                 Log.i(TAG, "navi screen " + v);
                 if (isNaviSubScreen(screen)) {
                     if (searchSuspended) sawOtherScreen = true;
-                    if (attached) {
+                    if (attached && !poiShown()) {
                         Log.i(TAG, "subscreen (screen=" + screen + "): detach bar");
                         detach("navi subscreen broadcast");
                     }
@@ -521,7 +524,7 @@ public final class NavBarService extends Service {
                 // 순정 지도 상태 조회 하나만 "지도 아님"이면 두 번 연속일 때만 하위 화면으로 본다(한 번 흔들림에 하단바가 사라지지 않게,
                 // 사용자 요청 2026-12-01). 방송(screen)·도우미 ExSL 판정은 믿을 수 있어 바로 쓴다.
                 if (freshSample) viewFalseStreak = Boolean.FALSE.equals(view) ? viewFalseStreak + 1 : 0;
-                boolean onSubScreen = isNaviSubScreen(naviScreen) || viewFalseStreak >= 2 || exslSubScreen;
+                boolean onSubScreen = !poiShown() && (isNaviSubScreen(naviScreen) || viewFalseStreak >= 2 || exslSubScreen);
                 boolean onMapNow = !onSubScreen && (naviScreen == 1 || (naviScreen != 0 && Boolean.TRUE.equals(view)));
                 if (searchSuspended) {
                     if (onSubScreen) sawOtherScreen = true;
@@ -675,9 +678,14 @@ public final class NavBarService extends Service {
         return SystemClock.elapsedRealtime() - lastLiveNaviStateAt < 5000;
     }
 
+    /** 장소 지도 화면이라 하단바를 붙여 둔다(도우미 감시가 살아 있을 때만). */
+    private boolean poiShown() {
+        return poiScreen && naviMonitorTrusted();
+    }
+
     private boolean naviStateLive() {
         String s = lastNaviState;
-        return "map".equals(s) || s.startsWith("pick ") || "sub".equals(s) || s.startsWith("sub ") || "route-sel".equals(s);
+        return "map".equals(s) || s.startsWith("pick ") || s.startsWith("poi ") || "sub".equals(s) || s.startsWith("sub ") || "route-sel".equals(s);
     }
 
     private void applyNaviState(String reply) {
@@ -691,6 +699,29 @@ public final class NavBarService extends Service {
         if (naviStateLive()) {
             lastLiveNaviStateAt = SystemClock.elapsedRealtime();
             if (!"route-sel".equals(reply)) routeTapQuietUntil = 0;
+        }
+        boolean poi = reply.startsWith("poi ") && reply.length() >= 8;
+        poiScreen = poi && ThemePrefs.navBarAlways(this);
+        if (poiScreen) {
+            // 검색 → 장소 지도(위 장소 띠, 아래 목적지 설정·경유지 추가·위치 저장·주차장): 하단바를 살리고 그 4단추를 하단바에 띄운다
+            // (사용자 요청 2026-12-16). 위 장소 띠는 하단바가 가리지 않는다.
+            exslSubScreen = false;
+            exslSubStreak = 0;
+            long now = SystemClock.elapsedRealtime();
+            if (searchSuspended) resumeOverlay();
+            if (!attached && !searchSuspended && now >= resumeAfter && mapInFront() && pageReady) attach();
+            if (attached && !pickBusy) {
+                String mask = reply.substring(4, 8);
+                if (!route.snapshot().active && mask.charAt(1) == '1') {   // 길안내 중이 아니면 순정 '경유지 추가'는 비활성
+                    mask = mask.charAt(0) + "0" + mask.substring(2);
+                }
+                String full = mask.substring(0, 3) + POI_PARKING_SLOT + mask.charAt(3);
+                pickUntil = now + PICK_SHOW_MS;
+                if (!full.equals(currentPickMask)) showPick(full);
+                schedulePickEnd();
+            }
+            if (!attached) pollIn(260);   // 막 검색에서 돌아왔으면 resumeAfter(250ms) 뒤 곧바로 붙인다
+            return;
         }
         if ("bad".equals(reply)) {
             naviStateUnsupported = true;
@@ -714,7 +745,7 @@ public final class NavBarService extends Service {
             }
             return;
         }
-        if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply)) {
+        if ("sub".equals(reply) || reply.startsWith("sub ") || "route-sel".equals(reply) || poi) {
             exslSubStreak++;
             boolean corroborated = isNaviSubScreen(naviScreen) || Boolean.FALSE.equals(cachedMapView) || exslSubStreak >= 2;
             if (!corroborated) {
@@ -2194,7 +2225,13 @@ public final class NavBarService extends Service {
         pushSplitPages();
         // 1.0.24: 순정 분할을 열 때마다 앨범으로 돌아가지 않고 마지막에 본 페이지로(사용자 요청)
         String lastPage = ThemePrefs.of(this).getString("split-page-name", "album");
-        if (!"album".equals(lastPage)) evalSplit("wantPage(" + quote(lastPage) + ")");
+        // 별표가 있는 경우에만 마지막 페이지보다 우선한다.
+        try {
+            String favorite = new JSONObject(getSharedPreferences("display", MODE_PRIVATE)
+                    .getString("layout", "{}")).optString("favoriteSplit", "");
+            if (!favorite.isEmpty()) lastPage = favorite;
+        } catch (org.json.JSONException ignored) { }
+        evalSplit("wantPage(" + quote(lastPage) + ")");
         evalSplit("reveal()");
     }
 

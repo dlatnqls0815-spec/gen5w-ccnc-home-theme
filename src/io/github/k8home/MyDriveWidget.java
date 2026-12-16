@@ -377,7 +377,7 @@ public final class MyDriveWidget extends NativeSplitWidget {
     }
 
     @Override void render(Canvas canvas, boolean dark) {
-        renderer.draw(canvas, latest, dark);
+        renderer.draw(canvas, latest, dark, language());
     }
 
     private static String str(String v) { return v == null ? "" : v; }

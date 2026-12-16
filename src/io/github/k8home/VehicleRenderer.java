@@ -62,7 +62,13 @@ final class VehicleRenderer {
         return top + (lineH - (fm.descent - fm.ascent)) * 0.5f - fm.ascent;
     }
 
-    void draw(Canvas c, JSONObject d, boolean night) {
+    private String language;
+    private String t(String ko, String en, String es) {
+        return "es".equals(language) ? es : "en".equals(language) ? en : ko;
+    }
+
+    void draw(Canvas c, JSONObject d, boolean night, String lang) {
+        language = lang;
         if (d == null) d = new JSONObject();
         JSONArray dr = d.optJSONArray("door");
         JSONArray wn = d.optJSONArray("win");
@@ -96,13 +102,13 @@ final class VehicleRenderer {
         int range = (rangeD > 0 && rangeD < 65535) ? (int) Math.round(rangeD) : -1;
 
         double econ = -1;
-        String econLbl = "평균 연비";
+        String econLbl = t("평균 연비", "Average", "Media");
         double dEcon = optNum(d, "econ", -1);
         double avgFuel = optNum(hy, "avgFuel", -1);
         double instFuel = optNum(hy, "instFuel", -1);
         if (dEcon > 0 && dEcon < 100) econ = dEcon;
         else if (avgFuel > 0 && avgFuel < 1023) econ = avgFuel / 10.0;
-        else if (instFuel > 0 && instFuel < 1023) { econ = instFuel / 10.0; econLbl = "순간 연비"; }
+        else if (instFuel > 0 && instFuel < 1023) { econ = instFuel / 10.0; econLbl = t("순간 연비", "Current", "Actual"); }
 
         double tminD = optNum(d, "tmin", -1);
         String tripTime = (tminD >= 0 && tminD < 6000)
@@ -116,7 +122,7 @@ final class VehicleRenderer {
         boolean allKnown = doorKnown && winKnown && trunkKnown && roofKnown && known(hoodV);
         int doorOpens = (flDoor ? 1 : 0) + (frDoor ? 1 : 0) + (rlDoor ? 1 : 0) + (rrDoor ? 1 : 0);
         int winOpens = (flWin ? 1 : 0) + (frWin ? 1 : 0) + (rlWin ? 1 : 0) + (rrWin ? 1 : 0);
-        String firstWin = flWin ? "운전석" : frWin ? "조수석" : rlWin ? "뒤(좌)" : rrWin ? "뒤(우)" : "";
+        String firstWin = flWin ? t("운전석", "Driver", "Conductor") : frWin ? t("조수석", "Front R", "Copiloto") : rlWin ? t("뒤(좌)", "Rear L", "Tras. I") : rrWin ? t("뒤(우)", "Rear R", "Tras. D") : "";
         int openCount = doorOpens + winOpens + (trunk ? 1 : 0) + (roof ? 1 : 0) + (hood ? 1 : 0);
 
         // 1. 상단 헤더
@@ -124,12 +130,12 @@ final class VehicleRenderer {
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(22f);
         text.setColor(night ? 0xff9c9a95 : 0xffd6d4d0);
-        c.drawText("차량 상태", 36f, baseline(text, 36f, 28f), text);
+        c.drawText(t("차량 상태", "Vehicle", "Vehículo"), 36f, baseline(text, 36f, 28f), text);
 
         text.setTypeface(SANS_BOLD);
         text.setTextSize(32f);
         text.setColor(openCount > 0 ? (night ? 0xffff9c73 : 0xffffab88) : (night ? 0xff6de5d1 : 0xff9cf0df));
-        String sumTxt = openCount > 0 ? ("열림 (" + openCount + ")") : allKnown ? "모두 닫힘" : "확인 중";
+        String sumTxt = openCount > 0 ? (t("열림 (", "Open (", "Abierto (") + openCount + ")") : allKnown ? t("모두 닫힘", "All closed", "Cerrado") : t("확인 중", "Checking", "Verificando");
         c.drawText(sumTxt, 36f, baseline(text, 66f, 38f), text);
 
         if (park) drawParkChip(c, night);
@@ -157,7 +163,7 @@ final class VehicleRenderer {
     private void drawParkChip(Canvas c, boolean night) {
         text.setTypeface(SANS);
         text.setTextSize(22f);
-        String label = "주차 브레이크 걸림";
+        String label = t("주차 브레이크 걸림", "Parking brake on", "Freno de mano");
         float tw = text.measureText(label);
         float w = 12f + 28f + 9f + tw + 18f;
         float right = 783f - 36f;
@@ -540,18 +546,18 @@ final class VehicleRenderer {
         int warnCol = night ? 0xffff9c73 : 0xffffab88;
 
         // 1) 문 섹션 (y=124..260)
-        drawWingHead(c, lx, rx, 128f, "문", null, night,
-                doorOpens > 0 ? (doorOpens + "곳 열림") : doorKnown ? "닫힘" : "–", doorOpens > 0, okCol, warnCol);
-        drawDoorRow(c, lx, rx, 166f, "운전석", d0, null, night);
-        drawDoorRow(c, lx, rx, 194f, "조수석", d1, null, night);
+        drawWingHead(c, lx, rx, 128f, t("문", "Doors", "Puertas"), null, night,
+                doorOpens > 0 ? (doorOpens + t("곳 열림", " open", " ab.")) : doorKnown ? t("닫힘", "Closed", "Cerrado") : "–", doorOpens > 0, okCol, warnCol);
+        drawDoorRow(c, lx, rx, 166f, t("운전석", "Driver", "Conductor"), d0, null, night);
+        drawDoorRow(c, lx, rx, 194f, t("조수석", "Front R", "Copiloto"), d1, null, night);
         int rearSt = (rlDoor || rrDoor) ? 1 : (d2 == 0 && d3 == 0) ? 0 : -1;
-        String rearSub = (rlDoor && rrDoor) ? "열림" : rlDoor ? "좌 열림" : "우 열림";
-        drawDoorRow(c, lx, rx, 222f, "뒷좌석", rearSt, rearSub, night);
+        String rearSub = (rlDoor && rrDoor) ? t("열림", "Open", "Abierto") : rlDoor ? t("좌 열림", "Left", "Izq.") : t("우 열림", "Right", "Der.");
+        drawDoorRow(c, lx, rx, 222f, t("뒷좌석", "Rear", "Atrás"), rearSt, rearSub, night);
         drawHLine(c, lx, rx, 260f, divCol);
 
         // 2) 창문 섹션 (y=260..352)
-        String winStat = winOpens > 1 ? (winOpens + "곳 열림") : winOpens == 1 ? (firstWin + " 열림") : winKnown ? "닫힘" : "–";
-        drawWingHead(c, lx, rx, 268f, "창문", "4개", night, winStat, winOpens > 0, okCol, warnCol);
+        String winStat = winOpens > 1 ? (winOpens + t("곳 열림", " open", " ab.")) : winOpens == 1 ? (firstWin + t(" 열림", "", "")) : winKnown ? t("닫힘", "Closed", "Cerrado") : "–";
+        drawWingHead(c, lx, rx, 268f, t("창문", "Windows", "Ventanas"), t("4개", "", ""), night, winStat, winOpens > 0, okCol, warnCol);
         int[] ws = { w0, w1, w2, w3 };
         for (int i = 0; i < 4; i++) {
             float bx = lx + i * 57f;
@@ -573,13 +579,13 @@ final class VehicleRenderer {
         drawHLine(c, lx, rx, 352f, divCol);
 
         // 3) 선루프 섹션 (y=352..416)
-        drawWingHead(c, lx, rx, 368f, "선루프", null, night,
-                roof ? "열림" : roofKnown ? "닫힘" : "–", roof, okCol, warnCol);
+        drawWingHead(c, lx, rx, 368f, t("선루프", "Sunroof", "Techo"), null, night,
+                roof ? t("열림", "Open", "Abierto") : roofKnown ? t("닫힘", "Closed", "Cerrado") : "–", roof, okCol, warnCol);
         drawHLine(c, lx, rx, 416f, divCol);
 
         // 4) 트렁크 섹션 (y=416..480)
-        drawWingHead(c, lx, rx, 432f, "트렁크", null, night,
-                trunk ? "열림" : trunkKnown ? "닫힘" : "–", trunk, okCol, warnCol);
+        drawWingHead(c, lx, rx, 432f, t("트렁크", "Trunk", "Maletero"), null, night,
+                trunk ? t("열림", "Open", "Abierto") : trunkKnown ? t("닫힘", "Closed", "Cerrado") : "–", trunk, okCol, warnCol);
     }
 
     private void drawWingHead(Canvas c, float lx, float rx, float y, String title, String tag,
@@ -587,6 +593,8 @@ final class VehicleRenderer {
         text.setTypeface(SANS_BOLD);
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(24f);
+        float space = rx - lx - text.measureText(title) - 10f;
+        if (tag != null && !tag.isEmpty()) space -= text.measureText(tag) + 6f;
         text.setColor(0xffffffff);
         c.drawText(title, lx, baseline(text, y, 30f), text);
         if (tag != null) {
@@ -600,12 +608,14 @@ final class VehicleRenderer {
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTextSize(22f);
         text.setColor(warn ? warnCol : okCol);
+        float actual = text.measureText(stat);
+        if (actual > space) text.setTextSize(22f * space / actual);
         c.drawText(stat, rx, baseline(text, y, 30f), text);
     }
 
     private void drawDoorRow(Canvas c, float lx, float rx, float y, String label, int state, String sub, boolean night) {
         boolean open = state == 1;
-        String val = open ? (sub != null ? sub : "열림") : state == 0 ? "닫힘" : "–";
+        String val = open ? (sub != null ? sub : t("열림", "Open", "Abierto")) : state == 0 ? t("닫힘", "Closed", "Cerrado") : "–";
         text.setTypeface(open ? SANS_BOLD : SANS);
         text.setTextSize(21f);
         text.setTextAlign(Paint.Align.LEFT);
@@ -635,7 +645,7 @@ final class VehicleRenderer {
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(22f);
         text.setColor(night ? 0xff9c9a95 : 0xffd6d4d0);
-        c.drawText("연료 잔량", cx, baseline(text, 124f, 28f), text);
+        c.drawText(t("연료 잔량", "Fuel level", "Nivel"), cx, baseline(text, 124f, 28f), text);
 
         // 연료 원형 다이얼 (left=539, top=158, 196x184, center 98,96, r=74)
         float dcx = 539f + 98f, dcy = 158f + 96f, r = 74f;
@@ -683,7 +693,7 @@ final class VehicleRenderer {
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(21f);
         text.setColor(night ? 0xff9c9a95 : 0xffcbc9c4);
-        c.drawText("연료", cx, baseline(text, 290f, 26f), text);
+        c.drawText(t("연료", "Fuel", "Combust."), cx, baseline(text, 290f, 26f), text);
 
         // 구분선
         drawHLine(c, 554f, 721f, 362f, night ? 0x1cffffff : 0x29ffffff);
@@ -693,7 +703,7 @@ final class VehicleRenderer {
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(21f);
         text.setColor(night ? 0xff9c9a95 : 0xffd6d4d0);
-        c.drawText("주행 가능 거리", cx, baseline(text, 380f, 28f), text);
+        c.drawText(t("주행 가능 거리", "Range", "Autonomía"), cx, baseline(text, 380f, 28f), text);
 
         int rngCol = night ? 0xff6de5d1 : 0xff9cf0df;
         if (range < 0) {
@@ -709,8 +719,8 @@ final class VehicleRenderer {
     }
 
     private void drawLampsRow(Canvas c, int head, boolean headOn, int brakeV, boolean brakeOn) {
-        String headTxt = "전조등 " + (head == 2 ? "상향" : headOn ? "켜짐" : head == 0 ? "꺼짐" : "–");
-        String brkTxt = "브레이크 " + (brakeOn ? "작동" : brakeV == 0 ? "해제" : "–");
+        String headTxt = t("전조등 ", "Lights ", "Luces ") + (head == 2 ? t("상향", "High", "Altas") : headOn ? t("켜짐", "On", "Sí") : head == 0 ? t("꺼짐", "Off", "No") : "–");
+        String brkTxt = t("브레이크 ", "Brake ", "Freno ") + (brakeOn ? t("작동", "On", "Sí") : brakeV == 0 ? t("해제", "Off", "No") : "–");
 
         text.setTypeface(headOn ? SANS_BOLD : SANS);
         text.setTextAlign(Paint.Align.LEFT);
@@ -742,20 +752,20 @@ final class VehicleRenderer {
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(23f);
         text.setColor(0xffffffff);
-        c.drawText("이번 주행", 36f + 44f, baseline(text, 542f, 30f), text);
+        c.drawText(t("이번 주행", "This trip", "Viaje"), 36f + 44f, baseline(text, 542f, 30f), text);
 
         text.setTypeface(SANS);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTextSize(21f);
         text.setColor(night ? 0xff9c9a95 : 0xffcbc9c4);
-        c.drawText("주행 계기", 747f - 24f, baseline(text, 543f, 28f), text);
+        c.drawText(t("주행 계기", "Trip data", "Datos"), 747f - 24f, baseline(text, 543f, 28f), text);
 
         int divCol = night ? 0x14ffffff : 0x1fffffff;
         drawHLine(c, 36f, 747f, 584f, divCol);
 
         float[] colX = { 36f, 192f, 367f, 549f };
         float[] colW = { 156f, 175f, 182f, 198f };
-        String[] lbls = { "주행 시간", "주행 거리", effLbl, "총 주행" };
+        String[] lbls = { t("주행 시간", "Duration", "Duración"), t("주행 거리", "Distance", "Distancia"), effLbl, t("총 주행", "Odometer", "Total") };
         String[] vals = { time, dist, eff, total };
         String[] units = { "", "km", "km/L", "km" };
         int unitCol = night ? 0xff5fd2be : 0xff8be6d5;

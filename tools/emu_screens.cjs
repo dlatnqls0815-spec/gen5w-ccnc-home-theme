@@ -108,6 +108,9 @@ const SCREENS = [
   ['radio', 'K8Home.setMediaSource("fm"), K8Home.showPage("radio")'],
   ['settings', 'K8Home.showPage("settings")'],
   ['screenlayout', 'K8Home.showPage("screenlayout")'],
+  ['screenlayout-home', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=home]").click();'],
+  ['screenlayout-trip', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=trip]").click();'],
+  ['screenlayout-clock', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=standby]").click();document.querySelector("[data-standby-options=clock]").click();'],
   ['screenlayout-split', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=split]").click();', 900],
   ['standby', 'K8Home.showPage("standby")'],
   // 1.0.19: 분할 화면 날씨(시안 A). 분할 칸을 열고 날씨 위젯까지 넘긴 뒤 순정 날씨 값(코드 5 흐린 후 갬, 18 흐린 후 눈)을 흉내 낸다.
@@ -129,8 +132,16 @@ const SCREENS = [
     sh('screencap -p /data/local/tmp/emu.png');
     adb('pull', '/data/local/tmp/emu.png', path.join(out, name + '.png'));
     report.push(name + ': ' + r);
+    if (r !== 'ok') process.exitCode = 1;
+    if (name === 'screenlayout-home' || name === 'screenlayout-clock') {
+      const aligned = await evaluate(name === 'screenlayout-home'
+        ? 'Array.prototype.every.call(document.querySelectorAll(".card-order"),function(row){var b=row.querySelectorAll("button");return b.length===2 && Math.abs(b[0].getBoundingClientRect().top-b[1].getBoundingClientRect().top)<2;})'
+        : 'Array.prototype.every.call(document.querySelectorAll(".standby-option .radio-circle"),function(c){var r=c.getBoundingClientRect();return r.width>0 && Math.abs(r.width-r.height)<2;})');
+      if (!aligned) { report.push(name + ' 정렬 오류'); process.exitCode = 1; }
+    }
   }
   const errs = await evaluate('window.__emuErr||[]');
+  if (errs.length) process.exitCode = 1;
   report.push('페이지 오류: ' + (errs.length ? errs.join(' / ') : '없음'));
   // 마지막 화면(대기 화면 등)에 그대로 두면 창으로 열었을 때 첫 화면이 그 화면이라 홈이 깨진 것처럼 보인다(2026-12-05): 홈으로 돌려 둔다.
   await evaluate('(function(){try{var d=document.getElementById("qc-drawer");if(d)d.hidden=true;if(window.__k8playCall)__k8playCall("openHome",[]);else K8Home.openHome()}catch(e){}return 1})()');   // k8_replay 재생 중엔 밖에서 부른 K8Home 이 막힌다

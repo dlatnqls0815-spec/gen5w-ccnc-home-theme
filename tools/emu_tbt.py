@@ -4,7 +4,7 @@
 1) 빌드한 홈 USB 묶음 그대로 NEMESIS 자리에 놓고 root 로 keys.sh → KeyHelper(uid 1000·gid log)를 띄운다
    (tools/helper_exsl_emu.py 의 실제 묶음 시험과 같은 배치).
 2) 테마를 에뮬레이터 전용 가짜 지도 칸(--ez emu_fake_map true)으로 연다(순정 지도가 없어 지도 칸이 원래 안 보임).
-3) 순정 내비 uid(10019)로 실차와 같은 "[NEngRG][P][TBT][Items] typ:1 1 …" 줄을 Navi 태그로 1초마다 찍는다
+3) 순정 내비 uid(10019)로 실차와 같은 "[NEngRG][P][TBT][Items] typ:0/1 1 …" 줄을 Navi 태그로 1초마다 찍는다
    → 도우미 NaviInfoWatch 가 읽고 → 테마가 "navtbt" 로 물어 → MapMotionView 오른쪽 위에 그린다.
 4) 장면마다 화면 사진 + 테마 로그(home map tbt …)를 확인. 마지막 "guide end" 줄에 숨는지도 본다.
 
@@ -28,7 +28,7 @@ import helper_exsl_emu as hx  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 REAL = "/data/nemesis/apps/k8home.install"
 NAVI_UID = 10019
-LINE = ("  [2566][ccos::HResult HGuidanceProxy::: 1276] [NEngRG][P][TBT][Items] typ:1 {n} rd:{rd} sd:{sd} rt:2 "
+LINE = ("  [2566][ccos::HResult HGuidanceProxy::: 1276] [NEngRG][P][TBT][Items] typ:{typ} {n} rd:{rd} sd:{sd} rt:2 "
         "ico:{ico} way:0 item:1 dn:{dn} pn:{pn}{tn} rotExit:0 traffic:3 ev:0 conge:255 utc:0 angle:313 soc:255 "
         "charging:4294967295 poi:71 LHD")
 # 실차 로그(2026-12-03·12-12)에 있던 값 그대로. (이름, rd, ico, dn, pn, tn, 그다음 (ico, sd) 또는 None)
@@ -40,6 +40,7 @@ SCENES = [
     ("5-uturn", 230, 5, "동해안로", "U 턴", "", (3, 2400)),
     ("6-underpass", 12565, 40, "", "황성지하도", "지하차도 진입", (7, 640)),
     ("7-unknown", 640, 7, "언양.경주IC", "금성삼거리", "", (115, 90)),
+    ("7b-city-typ0", 310, 2, "중앙로", "우회전", "", (1, 470)),
     ("8-destination", 120, 115, "사무실", "목적지", "", None),
 ]
 GUIDE_END = "  [2566][ccos::HResult HGuidanceProxy:::  999] [NEngRG][S][TBT][%llu] guide end.378450"
@@ -64,6 +65,7 @@ def start_helper(adb, usb_zip, tmp):
         (pkg / name).parent.mkdir(parents=True, exist_ok=True)
         (pkg / name).write_bytes(inner.read(name))
     r = subprocess.run(adb.base + ["install", "-r", str(pkg / "app" / "k8-home.apk")], capture_output=True, text=True)
+    if r.returncode or "Success" not in r.stdout: raise RuntimeError(r.stdout + r.stderr)
     print("설치:", (r.stdout.strip().splitlines() or ["?"])[-1])
     adb.sh("pkill -f io.github.k8home.helper.KeyHelper", check=False)
     for pid in re.findall(r"/proc/(\d+)/cmdline", adb.sh(
@@ -110,6 +112,8 @@ def main():
     args = ap.parse_args()
     suffix = ".exe" if os.name == "nt" else ""
     adb = hx.Adb(args.sdk / "platform-tools" / f"adb{suffix}", args.serial)
+    if adb.sh("getprop ro.hardware").strip() not in ("ranchu", "goldfish"):
+        raise SystemExit("에뮬레이터 전용")
     subprocess.run(adb.base + ["root"], capture_output=True)
     time.sleep(1.5)
     out = args.out or ROOT / "private" / "emu" / ("tbt-" + time.strftime("%Y%m%d-%H%M%S"))
@@ -128,11 +132,13 @@ def main():
                 problems.append("가짜 지도 칸이 안 켜짐(에뮬레이터 시험 모드)")
             shot(adb, out, "0-no-guidance")
             for name, rd, ico, dn, pn, tn, nxt in SCENES:
-                lines = [LINE.format(n=1, rd=rd, sd=1587, ico=ico, dn=dn, pn=pn, tn=(" tn:" + tn) if tn else "")]
+                typ = 0 if name.endswith("-typ0") else 1
+                lines = [LINE.format(typ=typ, n=1, rd=rd, sd=1587, ico=ico, dn=dn, pn=pn, tn=(" tn:" + tn) if tn else "")]
                 if nxt:
-                    lines.append(LINE.format(n=2, rd=rd + nxt[1], sd=nxt[1], ico=nxt[0], dn="다음", pn="다음", tn=""))
+                    lines.append(LINE.format(typ=typ, n=2, rd=rd + nxt[1], sd=nxt[1], ico=nxt[0], dn="다음", pn="다음", tn=""))
                 want = f"ico={ico} "
                 want_next = f"next={nxt[0]}/{nxt[1]}" if nxt else "next=-1/-1"
+                if typ == 0: want += f"m={rd} "
                 emit(adb, tmp, lines, 5)
                 shot(adb, out, name)
                 log = adb.sh("logcat -d -v brief -s K8Home", check=False)
