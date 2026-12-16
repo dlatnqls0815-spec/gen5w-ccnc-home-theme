@@ -28,6 +28,16 @@ function inspect(view) {
     problems.push('상단 글자 세로 정렬 불일치');
   const clock = document.getElementById('clock');
   if (clock.scrollWidth > clock.clientWidth + 1) problems.push('시계 잘림');
+  if (view === 'home') {
+    // 기본 모의 목적지로 안내 중인 홈 카드에서 테마별로 경로색이 바뀌지 않아야 한다.
+    const map = document.getElementById('home-map-canvas');
+    const row = map.getContext('2d').getImageData(Math.round(map.width * .7), Math.round(map.height * .24),
+      Math.round(map.width * .15), 1).data;
+    let teal = 0;
+    for (let i = 0; i < row.length; i += 4)
+      if (row[i] === 56 && row[i + 1] === 163 && row[i + 2] === 173) teal++;
+    if (teal < row.length / 8) problems.push('홈 예시 경로선 청록색 확인 필요');
+  }
   const cards = view === 'home' ? '#view-home .hcard' : view === 'apps1' ? '.apps-view:not([hidden]) .app-tile' :
       '#sl-panel-content > .detail-settings-row, #sl-panel-content > .sl-check-row, #sl-panel-content > .standby-option';
   const detail = {media:'.cc-k-title,.cc-k-sub',phone:'#phone-call-list .phone-row',settings:'#stage-settings .set-card'};

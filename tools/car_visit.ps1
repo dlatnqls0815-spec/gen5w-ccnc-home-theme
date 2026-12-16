@@ -22,7 +22,9 @@ param(
   # -States: -Collect 때 화면 상태별(테마 홈·내비·분할·5W 홈) 기록을 Enter 로 하나씩 남긴다
   [switch]$States,
   # -Record 초: 차 데이터 녹화(tools/k8_replay.cjs, 테마가 받는 값만 읽음) → private/replay/visit-<시각>.json, 에뮬레이터에서 재생
-  [int]$Record = 0
+  [int]$Record = 0,
+  # -NaviEngine: 순정 내비 지도 엔진·스타일 파일 읽기 전용 수집(tools/car_navi_engine.ps1, 홈 지도 2D 연구용)
+  [switch]$NaviEngine
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -145,6 +147,10 @@ if ($Record -gt 0) {
   if (-not (Test-Path $node)) { $node = 'node' }
   Say "   차 데이터 녹화 $Record 초(그동안 음악·내비·USB 화면을 평소처럼 쓰면 같이 담김)…"
   & $node (Join-Path $PSScriptRoot 'k8_replay.cjs') record --serial $Serial --seconds $Record --name ("visit-" + $stamp) 2>&1 | ForEach-Object { Say ("   " + $_) }
+}
+if ($NaviEngine) {
+  Say '   순정 내비 지도 엔진·스타일 수집(읽기 전용) → navi-engine 폴더'
+  & (Join-Path $PSScriptRoot 'car_navi_engine.ps1') -Serial $Serial -Out (Join-Path $out 'navi-engine') 2>&1 | ForEach-Object { Say ("   " + $_) }
 }
 
 $sec = [int]((Get-Date) - $started).TotalSeconds

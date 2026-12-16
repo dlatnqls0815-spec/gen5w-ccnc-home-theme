@@ -84,6 +84,15 @@ final class StockRoute {
     private String destLat = "", destLon = "", registPoint = "";
     private int evSoc = -1;
     private double gpsLat = Double.NaN, gpsLon = Double.NaN;
+    /** 1.0.56: 순정 GPS 방송의 HEADING(0~359, 북쪽 0 시계방향). 모르면 0. */
+    private int gpsHeading;
+
+    /** 1.0.56 홈 2D 지도: 순정 GPS 방송이 올 때마다(메인 스레드). */
+    interface GpsListener {
+        void gps(double lat, double lon, int heading);
+    }
+
+    static volatile GpsListener gpsListener;
     private String area = "";
     private long areaRequest, areaAt;
     private long roadAt, lastLocationRequest;
@@ -104,6 +113,10 @@ final class StockRoute {
                 if (!Double.isNaN(lat) && !Double.isNaN(lon)) {
                     gpsLat = lat;
                     gpsLon = lon;
+                    Object hd = data.get(GIS + "HEADING");
+                    if (hd instanceof Number) gpsHeading = ((((Number) hd).intValue() % 360) + 360) % 360;
+                    GpsListener gl = gpsListener;
+                    if (gl != null) gl.gps(lat, lon, gpsHeading);   // 1.0.56 홈 2D 지도(읽기만)
                     requestArea();
                 }
             } else if (ADDRESS_RESPONSE.equals(action)) {
@@ -490,6 +503,12 @@ final class StockRoute {
         if (noDestAt != 0 && now - noDestAt < 10000) return;
         lastProbeAt = now;
         refresh(true);
+    }
+
+    /** 1.0.56: 마지막 순정 GPS {위도, 경도, 방향}. 아직 없으면 null. */
+    double[] lastFix() {
+        if (Double.isNaN(gpsLat) || Double.isNaN(gpsLon)) return null;
+        return new double[] {gpsLat, gpsLon, gpsHeading};
     }
 
     Snapshot snapshot() {

@@ -95,6 +95,10 @@ public class HomeActivity extends Activity {
         }
     };
     private StockMapPreview stockMapPreview;
+    /** 1.0.56(시험): 직접 그린 2D 홈 지도. 설정 › 홈 카드에서 켜고 지도 자료(k8map2d.pack)가 있을 때만 mapSlot 에 붙는다. */
+    private Map2dView map2dView;
+    private String map2dStatus = "";
+    private boolean map2dLoading;
     /** 홈 지도 카드 위 현재 속도(순정 지도 위에 얹는 그림, 터치 안 받음). 값은 차량 차속(VehicleSpeed). */
     private MapMotionView mapMotion;
     private VehicleSpeed vehicleSpeed;
@@ -113,6 +117,7 @@ public class HomeActivity extends Activity {
                         @Override public void run() {
                             speedPending = false;
                             if (mapMotion != null && !isDestroyed()) mapMotion.setSpeed(kmh);
+                            if (map2dView != null && !isDestroyed()) map2dView.setSpeed(kmh);
                         }
                     });
                 }
@@ -130,6 +135,7 @@ public class HomeActivity extends Activity {
     private String tbtLogged = "";
     private String alertLogged = "";
     private boolean emuFakeMap;
+    private int[] emuTurns;
     private int emuFakeSpeed = -1;
     private String emuTheme = "";
     private boolean emuDay;
@@ -198,6 +204,10 @@ public class HomeActivity extends Activity {
                 mapMotion.setTurn(ico, meters, pn, dn, tn);
                 mapMotion.setNextTurn(ico2, meters2);
                 mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
+                if (map2dView != null) {
+                    map2dView.setTurns(ico < 0 || meters < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico, pn), meters,
+                        ico2 < 0 || meters2 < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico2, ""), meters2);
+                }
                 if (ico >= 0 && meters >= 0) {
                     String key = ico + "|" + dn + "|" + pn + "|" + ico2 + "|" + meters2;
                     if (!key.equals(tbtLogged)) {
@@ -228,6 +238,7 @@ public class HomeActivity extends Activity {
         } else if (reply.isEmpty()) {
             tbtRestUntil = SystemClock.elapsedRealtime() + 30000;   // 도우미 없음
         }
+        if (emuTurns != null) return;   // 에뮬레이터 시험 값 유지(도우미 없음)
         if (mapMotion.hasTurn()) Log.i("K8Home", "home map tbt hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         if (mapMotion.hasAlert()) Log.i("K8Home", "home map alert hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         tbtLogged = "";
@@ -235,6 +246,7 @@ public class HomeActivity extends Activity {
         mapMotion.setTurn(-1, -1, "", "", "");
         mapMotion.setNextTurn(-1, -1);
         mapMotion.setAlert(0, 0, -1, 0);
+        if (map2dView != null) map2dView.setTurns(MapMotionView.TURN_NONE, -1, MapMotionView.TURN_NONE, -1);
     }
 
     /**
@@ -243,6 +255,20 @@ public class HomeActivity extends Activity {
      */
     private void applyEmuFakeMap(Intent intent) {
         if (!EmuStock.on() || intent == null) return;
+        // 1.0.56: 2D 지도 경로선 시험(tools/emu_map2d.cjs). 순정 회전 안내(ico·m, 그다음 ico·m)를 흉내. ico -1 이면 끔.
+        if (intent.hasExtra("emu_turn_ico")) {
+            int ico = intent.getIntExtra("emu_turn_ico", -1), m = intent.getIntExtra("emu_turn_m", -1);
+            int ico2 = intent.getIntExtra("emu_turn2_ico", -1), m2 = intent.getIntExtra("emu_turn2_m", -1);
+            emuTurns = ico < 0 ? null : new int[] {ico, m, ico2, m2};
+            if (mapMotion != null) {
+                mapMotion.setTurn(ico, m, ico == 1 ? "좌회전" : ico == 2 ? "우회전" : "", "", "");
+                mapMotion.setNextTurn(ico2, m2);
+            }
+            if (map2dView != null) {
+                map2dView.setTurns(ico < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico, ""), m,
+                    ico2 < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico2, ""), m2);
+            }
+        }
         if (intent.hasExtra("emu_fake_speed")) {
             emuFakeSpeed = intent.getIntExtra("emu_fake_speed", -1);
             if (mapMotion != null && emuFakeSpeed >= 0) mapMotion.setSpeed(emuFakeSpeed);
@@ -917,6 +943,7 @@ public class HomeActivity extends Activity {
         vehicleSpeed = new VehicleSpeed(this);
         stockMapPreview = createHomeMapPreview();
         setMapContent(stockMapPreview);
+        applyMap2dSetting();
         applyEmuFakeMap(getIntent());
         splitSlot.setOnTouchListener(new SplitGestures());
         web.loadUrl(PAGE);
@@ -931,6 +958,7 @@ public class HomeActivity extends Activity {
     private StockMapPreview createHomeMapPreview() {
         return new StockMapPreview(this, new StockMapPreview.Listener() {
             @Override public void frameChanged(boolean ready) {
+                if (map2dShown()) return;
                 mapFrameReady = ready || emuFakeMap;
                 syncMapFrame();
                 if (ready) {
@@ -940,6 +968,7 @@ public class HomeActivity extends Activity {
                 }
             }
             @Override public void mapLightChanged(boolean lighten, boolean mapBright) {
+                if (map2dShown()) return;
                 if (mapMotion != null) mapMotion.setDarkText(mapBright);
                 if (pageReady) {
                     web.evaluateJavascript(
@@ -1108,7 +1137,7 @@ public class HomeActivity extends Activity {
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로
         // (getBitmap 은 UI 스레드 GPU 읽기) 지도가 실제로 보일 때만, 2초 안에 찍은 게 없을 때만 찍는다(검수 2026-12-01).
         if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) pushMapSnapshot();
-        stockMapPreview.setActive(false);
+        setHomeMapActive(false);
         splitFrameReady = false;
         if (splitSlot != null) splitSlot.setAlpha(0f);
         if (splitMapPreview != null) splitMapPreview.setActive(false);
@@ -1173,7 +1202,8 @@ public class HomeActivity extends Activity {
         // 홈 복귀 미세 슬라이드·긴 감속 애니메이션(340ms + 2프레임 대기) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.postDelayed(resumeDeferredSync, 420);
-        stockMapPreview.setActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
+        if (ThemePrefs.map2d(this) && !map2dShown()) applyMap2dSetting();   // USB 로 자료를 넣고 돌아온 경우
+        setHomeMapActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
         if (splitMapPreview != null) {
             splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
         }
@@ -1703,7 +1733,7 @@ public class HomeActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (stockMapPreview != null) stockMapPreview.setActive(hasFocus && activityResumed
+        if (stockMapPreview != null) setHomeMapActive(hasFocus && activityResumed
             && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
         if (splitMapPreview != null) splitMapPreview.setActive(hasFocus && activityResumed
             && splitSlot.getVisibility() == View.VISIBLE);
@@ -1916,7 +1946,9 @@ public class HomeActivity extends Activity {
             + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ","
             + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
-            + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ")", null);
+            + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
+            + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
+            + ThemePrefs.map2d(this) + "," + map2dShown() + "," + javascriptString(map2dStatus) + ")", null);
         // 1.0.7: "시스템 언어 따르기"에서 순정 언어가 바뀌면 홈은 새로 뜨며 여기로 온다 → 떠 있는 하단바·팝업도 맞춘다
         String lang = ThemePrefs.language(this);
         if (!lang.equals(lastOverlayLanguage)) {
@@ -2191,6 +2223,118 @@ public class HomeActivity extends Activity {
         mapFade.start();
     }
 
+    private boolean map2dShown() {
+        return map2dView != null && map2dView.getParent() == mapSlot;
+    }
+
+    /** 홈 지도(순정 또는 2D)를 켜고 끈다. 2D 가 붙어 있으면 순정 위젯 화면은 열지 않는다(내비 부담·분할 칸과 겹침 없음). */
+    private void setHomeMapActive(boolean on) {
+        if (stockMapPreview != null) stockMapPreview.setActive(on && !map2dShown());
+        if (map2dView != null) map2dView.setActive(on);
+    }
+
+    private long map2dSavedAt;
+    private final StockRoute.GpsListener map2dGps = new StockRoute.GpsListener() {
+        @Override public void gps(double lat, double lon, int heading) {
+            if (map2dView != null) map2dView.setFix(lat, lon, heading);
+            long now = SystemClock.elapsedRealtime();
+            if (now - map2dSavedAt > 30000) {   // 테마가 다시 켜질 때 첫 GPS(약 1초) 전에도 지도를 바로 보이게
+                map2dSavedAt = now;
+                getSharedPreferences("map2d", MODE_PRIVATE).edit()
+                    .putString("fix", lat + "," + lon + "," + heading).apply();
+            }
+        }
+    };
+
+    /** 설정(ThemePrefs.map2d)에 맞춰 2D 지도/순정 지도를 고른다. 자료 찾기·USB 복사는 작업 스레드에서. */
+    private void applyMap2dSetting() {
+        if (!ThemePrefs.map2d(this)) {
+            map2dStatus = "";
+            useStockMap();
+            return;
+        }
+        if (map2dLoading) return;
+        map2dLoading = true;
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                Map2dStore.importFromUsb(app, null);
+                java.io.File f = Map2dStore.locate(app);
+                final Map2dData d = f == null ? null : Map2dData.open(f);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        map2dLoading = false;
+                        if (isFinishing() || isDestroyed() || !ThemePrefs.map2d(HomeActivity.this)) {
+                            if (d != null) d.close();
+                            return;
+                        }
+                        if (d == null) {
+                            map2dStatus = "지도 자료 없음 · USB의 K8Home/map2d/k8map2d.pack";
+                            useStockMap();
+                        } else {
+                            map2dStatus = "지도 자료 " + (d.file.length() >> 20) + "MB · " + d.tileCount() + "칸"
+                                + (d.file.getPath().startsWith("/storage/usb") || d.file.getPath().startsWith("/mnt/media_rw") ? " · USB에서 읽음" : "");
+                            useMap2d(d);
+                        }
+                        syncFlags();
+                    }
+                });
+            }
+        }, "k8-map2d-open").start();
+    }
+
+    private void useMap2d(Map2dData d) {
+        if (map2dView == null) {
+            map2dView = new Map2dView(this, new Map2dView.Listener() {
+                @Override public void readyChanged(boolean ready) {
+                    if (!map2dShown()) return;
+                    mapFrameReady = ready;
+                    syncMapFrame();
+                    if (ready) {
+                        web.postDelayed(new Runnable() {
+                            @Override public void run() { pushMapSnapshot(); }
+                        }, 350);
+                    }
+                }
+            });
+        }
+        map2dView.setData(d);
+        map2dView.setDay(homeThemeDay);
+        if (!map2dShown()) {
+            if (stockMapPreview != null) stockMapPreview.setActive(false);
+            mapFrameReady = false;
+            setMapContent(map2dView);
+            if (mapMotion != null) mapMotion.setDarkText(homeThemeDay);
+        }
+        StockRoute.gpsListener = map2dGps;
+        double[] fix = route == null ? null : route.lastFix();
+        if (fix == null) {
+            String[] saved = getSharedPreferences("map2d", MODE_PRIVATE).getString("fix", "").split(",");
+            try {
+                if (saved.length == 3) fix = new double[] {Double.parseDouble(saved[0]), Double.parseDouble(saved[1]), Double.parseDouble(saved[2])};
+            } catch (NumberFormatException ignored) { }
+        }
+        if (fix != null) map2dView.setFix(fix[0], fix[1], (int) fix[2]);
+        Log.i("K8Map2d", "home 2D map on: " + d.file + " tiles=" + d.tileCount() + " " + d.meta);
+        setHomeMapActive(activityResumed && hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
+    }
+
+    private void useStockMap() {
+        if (StockRoute.gpsListener == map2dGps) StockRoute.gpsListener = null;
+        if (map2dView == null) return;
+        boolean wasShown = map2dShown();
+        map2dView.release();
+        Map2dView old = map2dView;
+        map2dView = null;
+        if (wasShown && stockMapPreview != null) {
+            mapFrameReady = false;
+            mapSlot.removeView(old);
+            setMapContent(stockMapPreview);
+            setHomeMapActive(activityResumed && hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
+        }
+        Log.i("K8Map2d", "home 2D map off");
+    }
+
     private void syncMapContent() {
         if (pageReady) {
             web.evaluateJavascript("window.K8Home.mapAttached(" + (mapSlot.getChildCount() != 0) + ")", null);
@@ -2202,7 +2346,7 @@ public class HomeActivity extends Activity {
         if (isFinishing() || isDestroyed() || !pageReady || capturingMapSnap || stockMapPreview == null) return;
         long now = SystemClock.elapsedRealtime();
         if (lastMapSnapAt != 0 && now - lastMapSnapAt < 2000) return;   // 홈 왕복 한 번에 두 번 찍지 않게
-        final Bitmap snap = stockMapPreview.captureSnapshot(320);
+        final Bitmap snap = map2dShown() ? map2dView.captureSnapshot(320) : stockMapPreview.captureSnapshot(320);
         if (snap == null) return;
         lastMapSnapAt = now;
         capturingMapSnap = true;
@@ -2763,6 +2907,8 @@ public class HomeActivity extends Activity {
                     } else if (mapMotion != null) {
                         mapMotion.setDarkText(wantLight && hintNaviNight);
                     }
+                    if (map2dView != null) map2dView.setDay(wantLight);
+                    if (map2dShown() && mapMotion != null) mapMotion.setDarkText(wantLight);
                 }
             });
         }
@@ -2798,7 +2944,7 @@ public class HomeActivity extends Activity {
                     }
                     // 1.0.24: 분할 칸도 내비 홈 위젯 화면을 쓰므로 홈 지도를 먼저 뗀다(떼는 신호가 패키지 단위라
                     // 나중에 떼면 새로 붙은 쪽까지 지워짐).
-                    if (stockMapPreview != null) stockMapPreview.setActive(false);
+                    if (stockMapPreview != null) setHomeMapActive(false);
                     if (splitMapPreview == null) attachFreshSplitMap();
                     FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(w, h);
                     bounds.leftMargin = x;
@@ -2905,7 +3051,7 @@ public class HomeActivity extends Activity {
                     if (isFinishing() || isDestroyed() || mapSlot.getChildCount() == 0) return;
                     if (viewport <= 0 || width <= 0f || height <= 0f || left < 0f || top < 0f) {
                         mapSlot.animate().cancel();
-                        stockMapPreview.setActive(false);
+                        setHomeMapActive(false);
                         mapTranslationX = 0f;
                         mapSlot.setTranslationX(0f);
                         mapSlot.setVisibility(View.GONE);
@@ -2922,7 +3068,7 @@ public class HomeActivity extends Activity {
                     int h = bottom - y;
                     if (w <= 0 || h <= 0) {
                         mapSlot.animate().cancel();
-                        stockMapPreview.setActive(false);
+                        setHomeMapActive(false);
                         mapTranslationX = 0f;
                         mapSlot.setTranslationX(0f);
                         mapSlot.setVisibility(View.GONE);
@@ -2937,7 +3083,7 @@ public class HomeActivity extends Activity {
                     }
                     applyMapLiveVisibility();
                     if (splitMapPreview != null) detachSplitMap();   // 1.0.24: 같은 위젯 화면을 쓰는 분할 칸 지도 먼저
-                    stockMapPreview.setActive(activityResumed && hasWindowFocus());
+                    setHomeMapActive(activityResumed && hasWindowFocus());
                 }
             });
         }
@@ -3137,6 +3283,12 @@ public class HomeActivity extends Activity {
             CornerService.sync(this);   // 내비 하단바 자동 켜기 감시도 이 서비스가 한다
             syncFlags();
             toast(on ? "테마에서 지도를 열면 하단바 시험이 시작됩니다." : "순정 하단줄을 사용합니다.");
+        } else if ("map2d-toggle".equals(action)) {
+            boolean on = !ThemePrefs.map2d(this);
+            ThemePrefs.setMap2d(this, on);
+            applyMap2dSetting();
+            syncFlags();
+            toast(on ? "직접 그린 2D 지도를 시험합니다." : "순정 홈 지도를 사용합니다.");
         } else if ("corners-toggle".equals(action)) {
             boolean on = !ThemePrefs.corners(this);
             ThemePrefs.setCorners(this, on);
@@ -3975,7 +4127,9 @@ public class HomeActivity extends Activity {
         if (playlist != null) playlist.close();
         uiHandler.removeCallbacks(tbtTick);
         if (tbtThread != null) { tbtThread.quit(); tbtThread = null; tbtWorker = null; }
-        stockMapPreview.setActive(false);
+        setHomeMapActive(false);
+        if (StockRoute.gpsListener == map2dGps) StockRoute.gpsListener = null;
+        if (map2dView != null) map2dView.release();
         detachSplitMap();
         mapSlot.removeAllViews();
         splitSlot.removeAllViews();

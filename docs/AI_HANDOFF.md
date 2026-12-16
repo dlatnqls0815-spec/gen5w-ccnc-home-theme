@@ -1,5 +1,19 @@
 # K8 Gen5W 홈
 
+## 1.0.56 · 홈 지도 직접 그리기(시험) — 주행 방향 2D·건물명·ccNC 경로선 (2026-12-16, 실차 미확인)
+
+- 설정 › 홈 카드 › 홈 지도 직접 그리기 (시험), 기본 꺼짐. 켜고 지도 자료가 있으면 홈 지도 칸에 순정 3D 대신 직접 그린 2D 지도(OSM 도로·건물·이름, 청록 경로선·흰 회전 화살표). 위치·방향은 순정 GPS 방송, 경로선은 순정 다음 회전으로 어림. 자세히 [홈지도-2D-연구.md](홈지도-2D-연구.md).
+- 새 파일 `Map2dData`·`Map2dStore`·`Map2dView`·`Map2dRoute.java`, `tools/map2d_build.py`(OSM → k8map2d.pack, 한국 전체 148.6MB), `tools/emu_map2d.cjs`(에뮬레이터 주행 시험), `tools/car_navi_engine.ps1`(순정 엔진 읽기 전용 수집, `car_visit.ps1 -NaviEngine`). StockRoute 에 HEADING·GPS 알림.
+- 산출: `deliverables/검수전/k8home-1.0.56.apk`(버전 284), `Gen5W-ccNC-Home-NEMESIS-1.0.56-USB.zip`(SHA256 35089d68…f4df), 지도 자료 `deliverables/검수전/지도자료-USB/K8Home/map2d/k8map2d.pack`. 지도 처리 도구는 `%LOCALAPPDATA%\k8-tools\mapenv`(osmium), 원본 OSM `%LOCALAPPDATA%\k8-tools\osm`.
+- 확인: 에뮬레이터 주야간 주행(260·90m 앞 우회전 경로선 맞음, 한 장 그리기 0.2초, 95km/h 축소, 켜기·끄기 오류 없음), PC 300화면 오류 0, 상하단 32화면 일치, Chrome 30 검사 0곳. 차량 설치 없음.
+
+## 1.0.55 · PC 예시 경로선과 직접 그린 2D 시안 (2026-12-16, 실차 홈 지도 유지)
+
+- PC 홈·지도와 설정 축소 그림의 예시 경로를 기아 ccNC 길안내 참고 화면에서 확인한 청록색(#38a3ad)과 흰 진행 화살표로 통일. 실차 홈은 StockMapPreview에 순정 내비가 그리는 화면으로 그대로 유지. PC 시안의 가상 건물과 도로는 앱에 연결하지 않음.
+- 차량 기록에서 전체 지도는 HEADINGUP·NORTHUP, 홈은 BIRDVIEW 200m, 경로 스타일은 각각 traffic·home_kia. 전체 지도를 홈 칸에 직접 붙이는 기능이나 도로를 따라가는 연속 좌표는 확인되지 않음. 근거는 로컬 captures/qa/홈지도-분석-1.0.54.md.
+- 별도 PC 시안은 deliverables/검수전/ccNC-2D-홈지도-PC시안.html(저장소 사본 `docs/map2d-concept.html`). 주야간, 건물명, 안내, 회전 거리 변경 확인. PC 300화면 오류 0, 상하단 32화면 기준 일치, Chrome 30 정적 검사 0곳. 버전 283 APK와 USB 검수본 생성. 차량 설치 없음.
+- **이어서 하기: [홈지도-2D-연구.md](홈지도-2D-연구.md)**. 순정 자바 쪽엔 경로 좌표 함수가 없고 엔진과 메시지로만 대화하므로 엔진 파일이 필요. 엔진은 `/storage/navi/navi/BIN/G40/libExSLNavi.so`(읽기 전용 파티션, PC 수집본에 없음). 다음 차 방문 때 `tools/car_visit.ps1 -NaviEngine`(새 `tools/car_navi_engine.ps1`, ls·pull 만, 에뮬레이터 가짜 폴더 시험 통과)으로 엔진·스킨·`STYLE_KEY_ID.db` 를 받아 PC 에서 `home_kia`·홈 3D·200m 설정 위치를 찾는다.
+
 ## 1.0.54 · 상단 운전자 이름·날짜·시각 정렬 (2026-12-16, 실차 미확인)
 
 - 운전자 이름 기준 1.77vw, 줄 높이 1.38로 통일. Chrome 30에서 실제 글자 중심이 2px 차이 나던 부분을 이름·날짜에만 보정. 1920×720 에뮬레이터 홈·전체 메뉴에서 글자 중심은 각각 45, 45, 44.5px.

@@ -107,6 +107,15 @@ final class ThemePrefs {
         of(context).edit().putBoolean(CORNERS, value).apply();
     }
 
+    /** 1.0.56(시험): 홈 지도 칸을 순정 3D 대신 직접 그린 2D 지도로(지도 자료가 있을 때만). 기본 꺼짐. */
+    static boolean map2d(Context context) {
+        return of(context).getBoolean("home_map_2d", false);
+    }
+
+    static void setMap2d(Context context, boolean value) {
+        of(context).edit().putBoolean("home_map_2d", value).apply();
+    }
+
     /** Cover the stock navigation's left buttons with ccNC-styled, touch-through skins (needs the bar). */
     static boolean naviSkin(Context context) {
         return of(context).getBoolean(NAVI_SKIN, false);
