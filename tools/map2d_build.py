@@ -3,6 +3,7 @@
 
 홈 지도 칸을 순정 3D 대신 직접 그리는 시험(docs/홈지도-2D-연구.md)용 지도 자료를 만든다.
 앱(Map2dData.java)이 이 파일 하나만 읽는다. 도로·건물·건물명·공원·물·철도와 주요 장소 이름을 담는다.
+이름 없는 건물은 안에 든 가게·사무실 점 하나를 건물 이름으로 올린다(1.0.59).
 
 준비(한 번):
   python -m venv %LOCALAPPDATA%\\k8-tools\\mapenv && %LOCALAPPDATA%\\k8-tools\\mapenv\\Scripts\\pip install osmium
@@ -31,6 +32,7 @@ import re
 import struct
 import sys
 import time
+import zipfile
 import zlib
 
 import osmium
@@ -39,6 +41,7 @@ ZOOM = 15
 BITS = 31
 WORLD = 1 << BITS
 TILE = WORLD >> ZOOM          # 65536 단위 ≈ 위도 37도에서 977 m
+MERC_MAX = 20037508.342789244 # EPSG:3857 반세계 폭(m)
 CHUNK_UNITS = TILE // 4       # 도로를 이 길이·점 수로 잘라 타일 여러 개에 나눠 담는다
 CHUNK_POINTS = 24
 
@@ -58,6 +61,17 @@ L_HOSPITAL, L_SCHOOL, L_PARK, L_PUBLIC, L_STATION, L_APART, L_MALL, L_BUILDING, 
 PRIO = {L_STATION: 9, L_HOSPITAL: 8, L_SCHOOL: 7, L_PARK: 7, L_PUBLIC: 6, L_MALL: 6, L_APART: 5,
         L_BUILDING: 4, L_OTHER: 3, L_PLACE: 2}
 DONG = re.compile(r'^[0-9A-Za-z\-]{1,6}\s*동?$|^제?\d+\s*(동|호|층)$')
+# 건물 윤곽 단순화 허용 오차(단위 좌표, 1 m ≈ 67). 25 ≈ 0.37 m — 가장 큰 축척(2 px/m)에서도 1픽셀 미만.
+BLDG_TOL = 25
+# 이름 없는 건물 안의 가게·사무실(L_OTHER) 점을 건물 이름으로 올릴 때 찾는 격자(단위 좌표 2^12 ≈ 61 m)
+POI_CELL = 12
+# 건물 이름으로 쓰기엔 뜻이 없는 시설(그대로 작은 이름표로만 둠)
+POI_SKIP = {'parking', 'parking_entrance', 'parking_space', 'bicycle_parking', 'motorcycle_parking', 'atm',
+            'vending_machine', 'bench', 'toilets', 'telephone', 'post_box', 'waste_basket', 'waste_disposal',
+            'recycling', 'charging_station', 'shelter', 'drinking_water', 'fountain', 'taxi', 'bus_station',
+            'fuel', 'car_wash', 'smoking_area', 'loading_dock', 'entrance'}
+# 건물 이름으로 올리면 오히려 헷갈리는 흔한 시설 이름
+POI_GENERIC = re.compile(r'^(관리사무소|관리실|경비실|관리동|주차장|화장실|매표소|안내소|출입구|정문|후문|입구)$|(ATM|atm)$')
 
 
 def project(lon, lat):
@@ -65,6 +79,35 @@ def project(lon, lat):
     x = (lon + 180.0) / 360.0
     y = 0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)
     return int(round(x * WORLD)), int(round(y * WORLD))
+
+
+def merc3857_to_unit(mx, my):
+    x = (mx + MERC_MAX) / (2.0 * MERC_MAX) * WORLD
+    y = (MERC_MAX - my) / (2.0 * MERC_MAX) * WORLD
+    return (0 if x < 0 else WORLD if x > WORLD else int(round(x)),
+            0 if y < 0 else WORLD if y > WORLD else int(round(y)))
+
+
+def ring_area2(pts):
+    """닫힌 다각형의 부호 있는 면적×2 (신발끈 공식)."""
+    n = len(pts)
+    if n < 3:
+        return 0
+    s = 0
+    px, py = pts[-1]
+    for x, y in pts:
+        s += px * y - x * py
+        px, py = x, y
+    return s
+
+
+def simplify_closed(pts, tol):
+    if len(pts) < 6 or tol <= 0:
+        return pts
+    res = simplify(pts + [pts[0]], tol)
+    if len(res) >= 2 and res[0] == res[-1]:
+        res = res[:-1]
+    return res if len(res) >= 3 else pts
 
 
 def zz(v):
@@ -77,6 +120,30 @@ def varint(out, v):
         out.append((v & 0x7F) | 0x80)
         v >>= 7
     out.append(v)
+
+
+def poi_score(tags):
+    """건물 대표로 올릴 만한 정도(높을수록). 0 이면 후보 아님."""
+    g = tags.get
+    a, t = g('amenity'), g('tourism')
+    if a in POI_SKIP or t in ('information', 'viewpoint', 'picnic_site') or g('entrance'):
+        return 0
+    if t in ('hotel', 'museum', 'gallery', 'attraction', 'motel') or \
+            a in ('cinema', 'theatre', 'arts_centre', 'place_of_worship', 'conference_centre', 'events_venue'):
+        return 3
+    if g('office') or a in ('bank', 'dentist', 'doctors', 'pharmacy', 'veterinary', 'social_facility', 'studio'):
+        return 2
+    return 1
+
+
+def point_in_ring(x, y, ring):
+    inside = False
+    px, py = ring[-1]
+    for qx, qy in ring:
+        if (qy > y) != (py > y) and x < (px - qx) * (y - qy) / (py - qy) + qx:
+            inside = not inside
+        px, py = qx, qy
+    return inside
 
 
 def label_kind(tags):
@@ -202,7 +269,12 @@ class Builder(osmium.SimpleHandler):
         self.tiles = {}
         self.bbox = bbox
         self.chunk_id = 0
-        self.count = {'road': 0, 'building': 0, 'area': 0, 'label': 0}
+        self.count = {'road': 0, 'building': 0, 'area': 0, 'label': 0, 'promoted': 0, 'bldg_pts_in': 0, 'bldg_pts_out': 0}
+        # 작은 가게·사무실 점: 이름 없는 건물 이름으로 올릴 수 있어 끝(flush_pois)까지 미룬다
+        self.poi = []          # [이름, x, y, 점수, 쓰임]
+        self.poi_grid = {}     # (x>>POI_CELL, y>>POI_CELL) → poi 번호 목록
+        # 이름표가 따로 나가는 중요 장소(병원·관공서·큰 가게 등) 점: 그 건물엔 가게 이름을 올리지 않는다
+        self.major_grid = {}
 
     def tile(self, tx, ty):
         t = self.tiles.get((tx, ty))
@@ -250,9 +322,16 @@ class Builder(osmium.SimpleHandler):
                 pts.append(p)
         if len(pts) < 2:
             return
+        # 일방: oneway=yes/1/true, 고속도로, 회전교차로(junction=roundabout·circular 는 따로 안 써도 일방).
+        # oneway=-1 은 그린 방향의 반대로 다니는 일방이라 점 순서를 뒤집어 담는다(1.0.57, 네온 검토: 경로선이 역주행 길로 빠지지 않게).
+        ow = tags.get('oneway')
+        if ow == '-1' and cls < RAIL_CLASS:
+            pts.reverse()
+        oneway = ow in ('yes', '1', 'true', '-1') or (ow != 'no' and (hw in ('motorway', 'motorway_link')
+                                                                     or tags.get('junction') in ('roundabout', 'circular')))
         flags = (1 if tags.get('tunnel') not in (None, 'no') or tags.get('layer', '0').startswith('-') and tags.get('covered') == 'yes' else 0) \
             | (2 if tags.get('bridge') not in (None, 'no') else 0) \
-            | (4 if tags.get('oneway') in ('yes', '1') or hw in ('motorway', 'motorway_link') else 0)
+            | (4 if oneway and cls < RAIL_CLASS else 0)
         name = tags.get('name') or tags.get('ref') or ''
         if cls == WATERLINE_CLASS and tags.get('waterway') == 'stream':
             name = ''
@@ -300,7 +379,53 @@ class Builder(osmium.SimpleHandler):
             return
         if not self.inside(lon, lat):
             return
-        self.add_label(kind, name, project(lon, lat))
+        p = project(lon, lat)
+        cell = (p[0] >> POI_CELL, p[1] >> POI_CELL)
+        if kind == L_OTHER and not DONG.match(name) and not POI_GENERIC.search(name):
+            sc = poi_score(tags)
+            if sc:
+                self.poi_grid.setdefault(cell, []).append(len(self.poi))
+                self.poi.append([name, p[0], p[1], sc, False])
+                return
+        elif kind != L_PLACE:
+            self.major_grid.setdefault(cell, []).append(p)
+        self.add_label(kind, name, p)
+
+    def promote_poi(self, ring):
+        """이름 없는 건물(투영 바깥 고리) 안의 가게·사무실 점 하나를 건물 이름으로. 고른 점은 따로 이름표를 안 낸다.
+        하나뿐이거나 점수가 가장 높은 것이 하나일 때만(같은 급 가게가 여럿인 상가는 건물 이름을 짐작하지 않음).
+        중요 장소 점이 이미 들어 있으면 그 이름표가 건물 이름 노릇을 하므로 올리지 않는다."""
+        if not self.poi_grid:
+            return None
+        xs = [q[0] for q in ring]
+        ys = [q[1] for q in ring]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        found = []
+        for cx in range(x0 >> POI_CELL, (x1 >> POI_CELL) + 1):
+            for cy in range(y0 >> POI_CELL, (y1 >> POI_CELL) + 1):
+                for mp in self.major_grid.get((cx, cy), ()):
+                    if x0 <= mp[0] <= x1 and y0 <= mp[1] <= y1 and point_in_ring(mp[0], mp[1], ring):
+                        return None
+                for i in self.poi_grid.get((cx, cy), ()):
+                    q = self.poi[i]
+                    if not q[4] and x0 <= q[1] <= x1 and y0 <= q[2] <= y1 and point_in_ring(q[1], q[2], ring):
+                        found.append(i)
+        if not found:
+            return None
+        found.sort(key=lambda i: (-self.poi[i][3], len(self.poi[i][0])))
+        if len(found) > 1 and self.poi[found[0]][3] == self.poi[found[1]][3]:
+            return None
+        q = self.poi[found[0]]
+        q[4] = True
+        self.count['promoted'] += 1
+        return q[0]
+
+    def flush_pois(self):
+        """건물 이름으로 쓰이지 않은 가게·사무실 점은 예전처럼 작은 이름표(L_OTHER)로."""
+        for name, x, y, sc, used in self.poi:
+            if not used:
+                self.add_label(L_OTHER, name, (x, y))
+        self.poi, self.poi_grid, self.major_grid = [], {}, {}
 
     def add_label(self, kind, name, p, boost=0):
         if DONG.match(name):
@@ -360,6 +485,13 @@ class Builder(osmium.SimpleHandler):
                 t = self.tile(cx // TILE, cy // TILE)
                 lk = label_kind(tags) if name else 0
                 nm = t.name(name[:24]) if name and not DONG.match(name) and lk in (L_BUILDING, L_APART) else 0xFFFF
+                if not name:
+                    pname = self.promote_poi(pts)
+                    if pname:
+                        nm = t.name(pname[:24])
+                self.count['bldg_pts_in'] += len(pts)
+                pts = simplify_closed(pts, BLDG_TOL)
+                self.count['bldg_pts_out'] += len(pts)
                 t.buildings += struct.pack('>HH', nm, len(pts))
                 self.put_points(t.buildings, pts, (cx // TILE) * TILE, (cy // TILE) * TILE)
                 t.nb += 1
@@ -404,6 +536,209 @@ class Builder(osmium.SimpleHandler):
                 self.add_label(lk, name, (cx, cy), 1 if lk == L_APART else 0)
 
 
+def _open_shp_stream(path):
+    """ESRI .shp 스트림 열기(.shp 파일, .zip 아카이브, 또는 .shp 가 들어 있는 폴더 모두 지원)."""
+    if os.path.isdir(path):
+        for root, _, files in os.walk(path):
+            for fn in sorted(files):
+                if fn.lower().endswith('.shp'):
+                    p = os.path.join(root, fn)
+                    return open(p, 'rb'), None, True
+        raise FileNotFoundError('폴더 안에 .shp 파일이 없음: ' + path)
+    if path.lower().endswith('.zip'):
+        zf = zipfile.ZipFile(path, 'r')
+        names = [n for n in zf.namelist() if n.lower().endswith('.shp')]
+        if not names:
+            zf.close()
+            raise FileNotFoundError('ZIP 안에 .shp 파일이 없음: ' + path)
+        return zf.open(names[0], 'r'), zf, False
+    return open(path, 'rb'), None, True
+
+
+def iter_water_polygons(path, wx0, wy0, wx1, wy1):
+    """water-polygons-split-3857 (.shp/.zip)에서 3857 bbox 와 겹치는 Polygon 레코드의 링 목록(단위 좌표)을 yield."""
+    stream, owner, seekable = _open_shp_stream(path)
+    try:
+        hdr = stream.read(100)
+        if len(hdr) < 100 or struct.unpack('>i', hdr[0:4])[0] != 9994:
+            raise ValueError('ESRI Shapefile 형식이 아님: ' + path)
+        while True:
+            rh = stream.read(8)
+            if len(rh) < 8:
+                break
+            _, content_words = struct.unpack('>ii', rh)
+            nbytes = content_words * 2
+            if nbytes < 4:
+                if nbytes > 0:
+                    stream.read(nbytes)
+                continue
+            head44 = stream.read(min(44, nbytes))
+            rem = nbytes - len(head44)
+            shape_type = struct.unpack('<i', head44[0:4])[0]
+            if shape_type != 5 or len(head44) < 44:
+                if rem > 0:
+                    if seekable:
+                        stream.seek(rem, 1)
+                    else:
+                        stream.read(rem)
+                continue
+            rx0, ry0, rx1, ry1 = struct.unpack('<4d', head44[4:36])
+            if rx1 < wx0 or rx0 > wx1 or ry1 < wy0 or ry0 > wy1:
+                if rem > 0:
+                    if seekable:
+                        stream.seek(rem, 1)
+                    else:
+                        stream.read(rem)
+                continue
+            num_parts, num_points = struct.unpack('<2i', head44[36:44])
+            body = stream.read(rem)
+            parts_end = 4 * num_parts
+            parts = struct.unpack('<%di' % num_parts, body[:parts_end])
+            coords = struct.unpack('<%dd' % (num_points * 2), body[parts_end:parts_end + 16 * num_points])
+            rings = []
+            for pi in range(num_parts):
+                s = parts[pi]
+                e = parts[pi + 1] if pi + 1 < num_parts else num_points
+                ring = []
+                for idx in range(s, e):
+                    p = merc3857_to_unit(coords[idx * 2], coords[idx * 2 + 1])
+                    if not ring or ring[-1] != p:
+                        ring.append(p)
+                if len(ring) >= 2 and ring[0] == ring[-1]:
+                    ring.pop()
+                if len(ring) >= 3:
+                    rings.append(ring)
+            if rings:
+                yield rings
+    finally:
+        stream.close()
+        if owner is not None:
+            owner.close()
+
+
+def expand_tile_pad(tiles, pad):
+    """타일 집합의 경계에서 바깥으로 pad 타일(체비쇼프 거리)까지 확장한 허용 타일 집합을 반환."""
+    allowed = set(tiles)
+    if pad <= 0 or not allowed:
+        return allowed
+    border = [
+        (tx, ty) for (tx, ty) in allowed
+        if (tx - 1, ty) not in allowed or (tx + 1, ty) not in allowed
+        or (tx, ty - 1) not in allowed or (tx, ty + 1) not in allowed
+        or (tx - 1, ty - 1) not in allowed or (tx + 1, ty + 1) not in allowed
+        or (tx - 1, ty + 1) not in allowed or (tx + 1, ty - 1) not in allowed
+    ]
+    max_t = (1 << ZOOM) - 1
+    for tx, ty in border:
+        x0, x1 = max(0, tx - pad), min(max_t, tx + pad)
+        y0, y1 = max(0, ty - pad), min(max_t, ty + pad)
+        for nx in range(x0, x1 + 1):
+            for ny in range(y0, y1 + 1):
+                allowed.add((nx, ny))
+    return allowed
+
+
+def add_water_shp(builder, shp_path, bbox, pad=4):
+    """water-polygons-split-3857 바다 폴리곤을 타일별 클립해 AREA_WATER 로 삽입한다."""
+    t0 = time.time()
+    land_tiles = set(builder.tiles.keys())
+    max_t = (1 << ZOOM) - 1
+    if bbox is not None:
+        bx0, by1 = project(bbox[0], bbox[1])
+        bx1, by0 = project(bbox[2], bbox[3])
+        tx0, tx1 = max(0, bx0 // TILE - pad), min(max_t, bx1 // TILE + pad)
+        ty0, ty1 = max(0, by0 // TILE - pad), min(max_t, by1 // TILE + pad)
+        allowed = {(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1)}
+    else:
+        allowed = expand_tile_pad(land_tiles, pad)
+    if not allowed:
+        return 0, 0, 0
+    min_tx = min(k[0] for k in allowed)
+    max_tx = max(k[0] for k in allowed)
+    min_ty = min(k[1] for k in allowed)
+    max_ty = max(k[1] for k in allowed)
+    # 허용 타일 범위 → EPSG:3857 bbox (Y축 반전 주의)
+    wx0 = (min_tx * TILE / WORLD) * 2.0 * MERC_MAX - MERC_MAX
+    wx1 = ((max_tx + 1) * TILE / WORLD) * 2.0 * MERC_MAX - MERC_MAX
+    wy1 = MERC_MAX - (min_ty * TILE / WORLD) * 2.0 * MERC_MAX
+    wy0 = MERC_MAX - ((max_ty + 1) * TILE / WORLD) * 2.0 * MERC_MAX
+
+    m = 64
+    full_side = TILE + 2 * m
+    full_area2 = 2 * full_side * full_side
+    full_water = set()
+    coast_tiles = set()
+    rec_used = 0
+    for rings in iter_water_polygons(shp_path, wx0, wy0, wx1, wy1):
+        rec_used += 1
+        ring_boxes = []
+        gmin_x = gmin_y = WORLD
+        gmax_x = gmax_y = 0
+        for r in rings:
+            rx = [p[0] for p in r]
+            ry = [p[1] for p in r]
+            r0, r1, r2, r3 = min(rx), min(ry), max(rx), max(ry)
+            ring_boxes.append((r, r0, r1, r2, r3))
+            if r0 < gmin_x: gmin_x = r0
+            if r1 < gmin_y: gmin_y = r1
+            if r2 > gmax_x: gmax_x = r2
+            if r3 > gmax_y: gmax_y = r3
+        rtx0 = max(min_tx, gmin_x // TILE)
+        rtx1 = min(max_tx, gmax_x // TILE)
+        rty0 = max(min_ty, gmin_y // TILE)
+        rty1 = min(max_ty, gmax_y // TILE)
+        for tx in range(rtx0, rtx1 + 1):
+            for ty in range(rty0, rty1 + 1):
+                key = (tx, ty)
+                if key not in allowed or key in full_water:
+                    continue
+                x0, y0 = tx * TILE - m, ty * TILE - m
+                x1, y1 = (tx + 1) * TILE + m, (ty + 1) * TILE + m
+                cut = []
+                full_cnt = 0
+                for r, rmin_x, rmin_y, rmax_x, rmax_y in ring_boxes:
+                    if rmax_x < x0 or rmin_x > x1 or rmax_y < y0 or rmin_y > y1:
+                        continue
+                    c = r if (rmin_x >= x0 and rmax_x <= x1 and rmin_y >= y0 and rmax_y <= y1) \
+                        else clip_ring(r, x0, y0, x1, y1)
+                    if len(c) < 3:
+                        continue
+                    a2 = abs(ring_area2(c))
+                    if a2 < 64:
+                        continue
+                    if a2 >= full_area2 - 1024:
+                        full_cnt += 1
+                        continue
+                    c = simplify_closed(c, 30)
+                    if 3 <= len(c) < 65535:
+                        cut.append((c, a2))
+                # 짝수 개의 전체 사각형(예: 바다 외곽 + 거대 내륙 구멍)은 EVEN_ODD 로 서로 상쇄되므로 제거
+                has_full = (full_cnt % 2) == 1
+                if not has_full and not cut:
+                    continue
+                rect = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+                if has_full and not cut:
+                    # 100% 전체 바다 타일: 사각형 1개만 삽입(압축 ~25바이트)
+                    t = builder.tile(tx, ty)
+                    t.areas += struct.pack('>BBH', WATER, 1, 4)
+                    builder.put_points(t.areas, rect, tx * TILE, ty * TILE)
+                    t.na += 1
+                    full_water.add(key)
+                    continue
+                cut.sort(key=lambda item: -item[1])
+                rings_out = ([rect] if has_full else []) + [c for c, _ in cut[:254 if has_full else 255]]
+                t = builder.tile(tx, ty)
+                t.areas += struct.pack('>BB', WATER, len(rings_out))
+                for c in rings_out:
+                    t.areas += struct.pack('>H', len(c))
+                    builder.put_points(t.areas, c, tx * TILE, ty * TILE)
+                t.na += 1
+                coast_tiles.add(key)
+    print('바다 %.1f초 · 레코드 %d · 해안타일 %d · 전체바다타일 %d (pad=%d)' % (
+        time.time() - t0, rec_used, len(coast_tiles), len(full_water), pad))
+    return rec_used, len(coast_tiles), len(full_water)
+
+
 def tile_bytes(t):
     b = bytearray([1])
     b += struct.pack('>H', len(t.names))
@@ -421,17 +756,26 @@ def main():
     ap.add_argument('--pbf', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--bbox', help='경도,위도,경도,위도')
+    ap.add_argument('--water-shp', help='OSM water-polygons-split-3857 (.shp/.zip/폴더) — 바다·해안선 추가')
+    ap.add_argument('--water-pad', type=int, default=4, help='해안 타일 바깥으로 전체 바다 타일을 채울 칸 수(기본 4)')
     a = ap.parse_args()
     bbox = [float(v) for v in a.bbox.split(',')] if a.bbox else None
     t0 = time.time()
     h = Builder(bbox)
     h.apply_file(a.pbf, locations=True, idx='flex_mem')
+    h.flush_pois()
+    c = h.count
     print('읽기 %.0f초 · 도로 %d · 건물 %d · 면 %d · 이름 %d · 타일 %d' % (
-        time.time() - t0, h.count['road'], h.count['building'], h.count['area'], h.count['label'], len(h.tiles)))
+        time.time() - t0, c['road'], c['building'], c['area'], c['label'], len(h.tiles)))
+    print('가게 이름 → 건물 이름 %d · 건물 점 %d → %d (%.0f%%)' % (
+        c['promoted'], c['bldg_pts_in'], c['bldg_pts_out'], 100.0 * c['bldg_pts_out'] / max(1, c['bldg_pts_in'])))
+    if a.water_shp:
+        add_water_shp(h, a.water_shp, bbox, pad=max(0, a.water_pad))
     keys = sorted(h.tiles)
     meta = json.dumps({
         'source': os.path.basename(a.pbf), 'built': time.strftime('%Y-%m-%d'),
-        'bbox': bbox, 'attribution': '© OpenStreetMap contributors', 'zoom': ZOOM,
+        'bbox': bbox, 'water': bool(a.water_shp),
+        'attribution': '© OpenStreetMap contributors', 'zoom': ZOOM,
     }, ensure_ascii=False).encode('utf-8')
     head = b'K8M2' + struct.pack('>HBBIH', 1, ZOOM, BITS, len(keys), len(meta)) + meta
     index_size = len(keys) * 20

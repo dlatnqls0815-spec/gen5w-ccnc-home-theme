@@ -82,6 +82,8 @@ public class HomeActivity extends Activity {
     private FrameLayout root;
     private FrameLayout mapClip;
     private FrameLayout mapSlot;
+    /** 1.0.67: 현대 카드 모양일 때 홈 지도 칸 위 두 모서리 반지름(화면 화소). 0 이면 직각. */
+    private float mapCornerPx;
     private CallBannerView homeCallBanner;
     private int dismissedHomeCallSeq = -1;
     private boolean homeThemeDay;
@@ -97,6 +99,10 @@ public class HomeActivity extends Activity {
     private StockMapPreview stockMapPreview;
     /** 1.0.56(시험): 직접 그린 2D 홈 지도. 설정 › 홈 카드에서 켜고 지도 자료(k8map2d.pack)가 있을 때만 mapSlot 에 붙는다. */
     private Map2dView map2dView;
+    /** 1.0.57: 마지막 차속(km/h, 2D 지도 경로선의 회전 거리 지연 보정). */
+    private int lastKmh;
+    /** 1.0.57: 도우미가 준 남은 회전 목록 개수(0 = 목록 없음, 예전 도우미). 로그용. */
+    private int listCount;
     private String map2dStatus = "";
     private boolean map2dLoading;
     /** 홈 지도 카드 위 현재 속도(순정 지도 위에 얹는 그림, 터치 안 받음). 값은 차량 차속(VehicleSpeed). */
@@ -118,6 +124,7 @@ public class HomeActivity extends Activity {
                             speedPending = false;
                             if (mapMotion != null && !isDestroyed()) mapMotion.setSpeed(kmh);
                             if (map2dView != null && !isDestroyed()) map2dView.setSpeed(kmh);
+                            if (kmh >= 0) lastKmh = kmh;
                         }
                     });
                 }
@@ -133,6 +140,8 @@ public class HomeActivity extends Activity {
     private boolean tbtPending;
     private long tbtRestUntil;
     private String tbtLogged = "";
+    /** 1.0.66: 지금 시즌 테마(홈 2D 지도 색·차 표시). */
+    private String homeSeason = "none";
     private String alertLogged = "";
     private boolean emuFakeMap;
     private int[] emuTurns;
@@ -168,7 +177,43 @@ public class HomeActivity extends Activity {
     };
 
     /**
-     * "ok <ico> <m> <지난 ms>\t<pn>\t<dn>\t<tn>[\t<그다음 ico> <그다음 m>][\t<단속종류> <제한속도> <단속거리> <과속>]"
+     * 1.0.57: 도우미 회전 목록 "L <개수>;<ico>,<sd>,<angle>,<dn>;…"(첫 항목 = 지금 회전) → 2D 지도 경로선용.
+     * 첫 항목 m 는 지금 남은 m(firstMeters), 나머지는 앞 회전에서의 m(sd). 모양이 다르거나 비었으면 null.
+     * 순정 angle(0..359)은 실차 로그 대조 결과 회전 지점 진입 방위의 정반대(+180도)이므로 진입 방위로 돌려 담는다.
+     */
+    static Map2dRoute.Turn[] parseTurnList(String field, String pn, String dn, int firstMeters) {
+        if (field == null || !field.startsWith("L ")) return null;
+        String[] items = field.split(";", -1);
+        int n = items.length - 1;
+        if (n <= 0) return null;
+        Map2dRoute.Turn[] out = new Map2dRoute.Turn[n];
+        try {
+            for (int k = 0; k < n; k++) {
+                String[] f = items[k + 1].split(",", 4);
+                if (f.length < 4) return null;
+                int ic = Integer.parseInt(f[0].trim()), sd = Integer.parseInt(f[1].trim()), rawAn = Integer.parseInt(f[2].trim());
+                int inAngle = rawAn >= 0 && rawAn < 360 ? (rawAn + 180) % 360 : -1;
+                int layer = layerHintFor(ic);
+                String name = f[3].trim();
+                if (k == 0) out[0] = new Map2dRoute.Turn(MapMotionView.turnKindFor(ic, pn), firstMeters, name.isEmpty() ? dn : name, inAngle, layer);
+                else if (sd < 0) return null;
+                else out[k] = new Map2dRoute.Turn(MapMotionView.turnKindFor(ic, ""), sd, name, inAngle, layer);
+            }
+        } catch (NumberFormatException bad) {
+            return null;
+        }
+        return out;
+    }
+
+    /** 1.0.57: 순정 아이콘이 고가(35)·지하차도(40) 진입이면 층 힌트를 돌려준다. */
+    private static int layerHintFor(int ico) {
+        if (ico == 35) return Map2dRoute.LAYER_BRIDGE;
+        if (ico == 40) return Map2dRoute.LAYER_TUNNEL;
+        return Map2dRoute.LAYER_NONE;
+    }
+
+    /**
+     * "ok <ico> <m> <지난 ms>\t<pn>\t<dn>\t<tn>[\t<그다음 ico> <그다음 m>][\t<단속종류> <제한속도> <단속거리> <과속>][\t<회전 목록>]"
      * → 지도 위 회전 안내 + 과속단속·안전운행 카드. "none" 숨김, "bad"(예전 도우미)·""(도우미 없음) 쉬기.
      */
     private void applyNaviTbt(String reply) {
@@ -203,17 +248,45 @@ public class HomeActivity extends Activity {
                 boolean hadTurn = mapMotion.hasTurn(), hadAlert = mapMotion.hasAlert();
                 mapMotion.setTurn(ico, meters, pn, dn, tn);
                 mapMotion.setNextTurn(ico2, meters2);
-                mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
+                String lanes = !routeEnded && parts.length == 8 && parts[7].startsWith("C ") ? parts[7].substring(2) : "";
+                mapMotion.setLanes(lanes);
                 if (map2dView != null) {
-                    map2dView.setTurns(ico < 0 || meters < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico, pn), meters,
-                        ico2 < 0 || meters2 < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico2, ""), meters2);
+                    int lsp0 = lanes.lastIndexOf(' ');
+                    int count = 0;
+                    if (lsp0 > 0) { count = 1; for (int ci = 0; ci < lsp0; ci++) if (lanes.charAt(ci) == ',') count++; }
+                    map2dView.setLaneCount(count);
                 }
+                mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
+                // 1.0.57: 도우미가 남은 회전 목록(최대 5개)을 주면 그것으로, 아니면 첫 회전·그다음 회전만(2D 지도 경로선).
+                // 회전 거리는 순정이 찍은 때부터 늦었으니(답의 지난 ms + 조회 간격, 72 km/h 에 30 m 쯤) 차속으로 당긴다(네온 검토).
+                Map2dRoute.Turn[] list = null;
+                {
+                    int adj = meters;
+                    if (meters >= 0 && head.length > 3 && lastKmh > 0) {
+                        long age = 0;
+                        try { age = Math.min(3000L, Math.max(0L, Long.parseLong(head[3]))); } catch (NumberFormatException ignored) { }
+                        adj = Math.max(0, (int) Math.round(meters - lastKmh / 3.6 * age / 1000.0));
+                    }
+                    list = routeEnded || ico < 0 || meters < 0 ? null
+                        : parseTurnList(parts.length > 6 ? parts[6] : "", pn, dn, adj);
+                    listCount = list == null ? 0 : list.length;
+                    if (list == null && !routeEnded && ico >= 0 && meters >= 0) {
+                        int k1 = MapMotionView.turnKindFor(ico, pn);
+                        list = ico2 < 0 || meters2 < 0
+                            ? new Map2dRoute.Turn[] {new Map2dRoute.Turn(k1, adj, dn, -1, layerHintFor(ico))}
+                            : new Map2dRoute.Turn[] {
+                                new Map2dRoute.Turn(k1, adj, dn, -1, layerHintFor(ico)),
+                                new Map2dRoute.Turn(MapMotionView.turnKindFor(ico2, ""), meters2, "", -1, layerHintFor(ico2))};
+                    }
+                }
+                if (map2dView != null) map2dView.setTurnList(list);
                 if (ico >= 0 && meters >= 0) {
-                    String key = ico + "|" + dn + "|" + pn + "|" + ico2 + "|" + meters2;
+                    int lsp = lanes.lastIndexOf(' ');   // 1.0.65: 차선 끝의 남은 m 는 매초 바뀌니 기록 기준에서 뺀다
+                    String key = ico + "|" + dn + "|" + pn + "|" + ico2 + "|" + meters2 + "|" + listCount + "|" + (lsp > 0 ? lanes.substring(0, lsp) : lanes);
                     if (!key.equals(tbtLogged)) {
                         tbtLogged = key;
                         Log.i("K8Home", "home map tbt ico=" + ico + " m=" + meters + " pn=" + pn + " dn=" + dn + " tn=" + tn
-                            + " next=" + ico2 + "/" + meters2);
+                            + " next=" + ico2 + "/" + meters2 + " list=" + listCount + " lanes=" + lanes);
                     }
                 } else {
                     if (hadTurn) Log.i("K8Home", "home map tbt hidden (" + (routeEnded ? "route ended" : "no turn") + ")");
@@ -243,6 +316,7 @@ public class HomeActivity extends Activity {
         if (mapMotion.hasAlert()) Log.i("K8Home", "home map alert hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         tbtLogged = "";
         alertLogged = "";
+        listCount = 0;
         mapMotion.setTurn(-1, -1, "", "", "");
         mapMotion.setNextTurn(-1, -1);
         mapMotion.setAlert(0, 0, -1, 0);
@@ -265,19 +339,53 @@ public class HomeActivity extends Activity {
                 mapMotion.setNextTurn(ico2, m2);
             }
             if (map2dView != null) {
-                map2dView.setTurns(ico < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico, ""), m,
+                // 1.0.57: emu_turn_list "L n;ico,sd,angle,dn;…"(도우미 답과 같은 꼴)이 있으면 회전 목록으로 시험
+                Map2dRoute.Turn[] emuList = ico < 0 ? null : parseTurnList(intent.getStringExtra("emu_turn_list"), "", "", m);
+                if (emuList != null) map2dView.setTurnList(emuList);
+                else map2dView.setTurns(ico < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico, ""), m,
                     ico2 < 0 ? MapMotionView.TURN_NONE : MapMotionView.turnKindFor(ico2, ""), m2);
             }
         }
         if (intent.hasExtra("emu_fake_speed")) {
             emuFakeSpeed = intent.getIntExtra("emu_fake_speed", -1);
-            if (mapMotion != null && emuFakeSpeed >= 0) mapMotion.setSpeed(emuFakeSpeed);
+            if (emuFakeSpeed >= 0) {
+                lastKmh = emuFakeSpeed;
+                if (mapMotion != null) mapMotion.setSpeed(emuFakeSpeed);
+                if (map2dView != null) map2dView.setSpeed(emuFakeSpeed);
+            }
+        }
+        // 1.0.58: 홈 2D 지도 성능 기록(tools/emu_map2d.cjs --stats). 그리기 시간·UI 스레드 객체 생성 수를 K8Map2d 로그로.
+        if (intent.hasExtra("emu_map2d_stats")) Map2dView.setStats(intent.getBooleanExtra("emu_map2d_stats", false));
+        // 1.0.60: 도로 자석 켜고 끄기 비교(tools/emu_map2d.cjs --nosnap). 차에서는 늘 켜짐.
+        if (intent.hasExtra("emu_map2d_snap")) Map2dView.setSnap(intent.getBooleanExtra("emu_map2d_snap", true));
+        // 1.0.68: 홈 2D 지도 축척 모드 시험(auto / 50 / 100)
+        if (intent.hasExtra("emu_map2d_scale")) {
+            String sc = intent.getStringExtra("emu_map2d_scale");
+            ThemePrefs.setMap2dScale(this, sc);
+            if (map2dView != null) map2dView.setScaleMode(Map2dView.scaleModeOf(sc), false);
+        }
+        // 1.0.70: 차선 막대 화살표·테마 색상 시험(에뮬레이터 전용)
+        if (intent.hasExtra("emu_lanes")) {
+            String ls = intent.getStringExtra("emu_lanes");
+            if (ls == null) ls = "";
+            if (mapMotion != null) mapMotion.setLanes(ls);
+            if (map2dView != null) {
+                int sp = ls.lastIndexOf(' ');
+                int cnt = 0;
+                if (sp > 0) {
+                    cnt = 1;
+                    for (int i = 0; i < sp; i++) if (ls.charAt(i) == ',') cnt++;
+                }
+                map2dView.setLaneCount(cnt);
+            }
         }
         if (intent.hasExtra("emu_theme")) {
             emuTheme = intent.getStringExtra("emu_theme");
             if (emuTheme == null) emuTheme = "none";
             emuDay = intent.getBooleanExtra("emu_day", false);
             emuThemeSet = true;
+            homeSeason = emuTheme;
+            if (map2dView != null) map2dView.setTheme(emuTheme);
             if (mapMotion != null) {
                 mapMotion.setThemeStyle(emuTheme, emuDay);
                 mapMotion.setDarkText(emuDay && !"none".equals(emuTheme));
@@ -909,7 +1017,24 @@ public class HomeActivity extends Activity {
         mapClip.setClipChildren(true);
         mapClip.setClipToPadding(true);
         root.addView(mapClip, new FrameLayout.LayoutParams(-1, -1));
-        mapSlot = new FrameLayout(this);
+        mapSlot = new FrameLayout(this) {
+            private final android.graphics.Path cornerPath = new android.graphics.Path();
+            private final android.graphics.RectF cornerRect = new android.graphics.RectF();
+            private final float[] radii = new float[8];
+            @Override protected void dispatchDraw(android.graphics.Canvas c) {
+                float r = mapCornerPx;
+                if (r <= 0f) { super.dispatchDraw(c); return; }
+                cornerPath.reset();
+                cornerRect.set(0f, 0f, getWidth(), getHeight());
+                radii[0] = radii[1] = radii[2] = radii[3] = r;
+                radii[4] = radii[5] = radii[6] = radii[7] = 0f;
+                cornerPath.addRoundRect(cornerRect, radii, android.graphics.Path.Direction.CW);
+                int save = c.save();
+                c.clipPath(cornerPath);
+                super.dispatchDraw(c);
+                c.restoreToCount(save);
+            }
+        };
         mapSlot.setVisibility(View.GONE);
         mapClip.addView(mapSlot, new FrameLayout.LayoutParams(0, 0));
         splitSlot = new FrameLayout(this);
@@ -940,6 +1065,14 @@ public class HomeActivity extends Activity {
         root.addView(homeCallBanner, callLp);
         setContentView(root);
         mapMotion = new MapMotionView(this);
+        mapMotion.setScaleTapListener(new Runnable() {
+            @Override public void run() {
+                if (!map2dShown() || map2dView == null) return;
+                UiBeep.play(HomeActivity.this);
+                int mode = map2dView.cycleScaleMode();
+                ThemePrefs.setMap2dScale(HomeActivity.this, Map2dView.scaleModePref(mode));
+            }
+        });
         vehicleSpeed = new VehicleSpeed(this);
         stockMapPreview = createHomeMapPreview();
         setMapContent(stockMapPreview);
@@ -968,13 +1101,7 @@ public class HomeActivity extends Activity {
                 }
             }
             @Override public void mapLightChanged(boolean lighten, boolean mapBright) {
-                if (map2dShown()) return;
-                if (mapMotion != null) mapMotion.setDarkText(mapBright);
-                if (pageReady) {
-                    web.evaluateJavascript(
-                        "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
-                            + lighten + "," + mapBright + ")", null);
-                }
+                if (!map2dShown()) syncHomeMapLight();
             }
         }, false);
     }
@@ -1971,11 +2098,6 @@ public class HomeActivity extends Activity {
         lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
         syncProjection();
         syncMapContent();
-        if (stockMapPreview != null) {
-            web.evaluateJavascript(
-                "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
-                    + stockMapPreview.isLighten() + "," + stockMapPreview.isMapBright() + ")", null);
-        }
         syncRoute();
         syncMedia();
         syncCover();
@@ -2140,6 +2262,7 @@ public class HomeActivity extends Activity {
     /** Runs on the UI thread. Pass a detached map view, or null to restore the empty state. */
     void setMapContent(View content) {
         if (content != null && content.getParent() == mapSlot) return;
+        lastMapSnapAt = 0;
         if (content != null && content.getParent() != null) {
             throw new IllegalArgumentException("Map view already has a parent");
         }
@@ -2291,20 +2414,31 @@ public class HomeActivity extends Activity {
                     mapFrameReady = ready;
                     syncMapFrame();
                     if (ready) {
-                        web.postDelayed(new Runnable() {
-                            @Override public void run() { pushMapSnapshot(); }
-                        }, 350);
+                        // 새 주야간 색으로 그린 첫 지도는 주기 갱신을 기다리지 않는다.
+                        lastMapSnapAt = 0;
+                        web.post(refresh2dSnapshot);
+                    }
+                }
+                @Override public void scaleChanged(int mode, int meters) {
+                    if (mapMotion != null && map2dShown()) {
+                        mapMotion.setScaleControl(true, mode == Map2dView.SCALE_AUTO, meters);
                     }
                 }
             });
         }
         map2dView.setData(d);
         map2dView.setDay(homeThemeDay);
+        map2dView.setTheme(homeSeason);
+        map2dView.setScaleMode(Map2dView.scaleModeOf(ThemePrefs.map2dScale(this)), false);
+        if (lastKmh >= 0) map2dView.setSpeed(lastKmh);
         if (!map2dShown()) {
             if (stockMapPreview != null) stockMapPreview.setActive(false);
             mapFrameReady = false;
             setMapContent(map2dView);
             if (mapMotion != null) mapMotion.setDarkText(homeThemeDay);
+        }
+        if (mapMotion != null) {
+            mapMotion.setScaleControl(true, map2dView.scaleMode() == Map2dView.SCALE_AUTO, map2dView.scaleMeters());
         }
         StockRoute.gpsListener = map2dGps;
         double[] fix = route == null ? null : route.lastFix();
@@ -2321,6 +2455,7 @@ public class HomeActivity extends Activity {
 
     private void useStockMap() {
         if (StockRoute.gpsListener == map2dGps) StockRoute.gpsListener = null;
+        if (mapMotion != null) mapMotion.setScaleControl(false, true, 50);
         if (map2dView == null) return;
         boolean wasShown = map2dShown();
         map2dView.release();
@@ -2335,7 +2470,26 @@ public class HomeActivity extends Activity {
         Log.i("K8Map2d", "home 2D map off");
     }
 
+    private final Runnable refresh2dSnapshot = new Runnable() {
+        @Override public void run() {
+            if (!map2dShown() || !pageReady || isFinishing() || isDestroyed()) return;
+            if (capturingMapSnap) web.postDelayed(this, 100);
+            else pushMapSnapshot();
+        }
+    };
+
+    private void syncHomeMapLight() {
+        boolean twoD = map2dShown();
+        boolean lighten = !twoD && stockMapPreview != null && stockMapPreview.isLighten();
+        boolean bright = twoD ? homeThemeDay : stockMapPreview != null && stockMapPreview.isMapBright();
+        if (mapMotion != null) mapMotion.setDarkText(bright);
+        if (pageReady) web.evaluateJavascript(
+            "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
+                + lighten + "," + bright + ")", null);
+    }
+
     private void syncMapContent() {
+        syncHomeMapLight();
         if (pageReady) {
             web.evaluateJavascript("window.K8Home.mapAttached(" + (mapSlot.getChildCount() != 0) + ")", null);
             syncMapFrame();
@@ -2346,7 +2500,9 @@ public class HomeActivity extends Activity {
         if (isFinishing() || isDestroyed() || !pageReady || capturingMapSnap || stockMapPreview == null) return;
         long now = SystemClock.elapsedRealtime();
         if (lastMapSnapAt != 0 && now - lastMapSnapAt < 2000) return;   // 홈 왕복 한 번에 두 번 찍지 않게
-        final Bitmap snap = map2dShown() ? map2dView.captureSnapshot(320) : stockMapPreview.captureSnapshot(320);
+        boolean twoD = map2dShown();
+        final String source = twoD ? homeSeason + (homeThemeDay ? ":1" : ":0") : "stock";
+        final Bitmap snap = twoD ? map2dView.captureSnapshot(320) : stockMapPreview.captureSnapshot(320);
         if (snap == null) return;
         lastMapSnapAt = now;
         capturingMapSnap = true;
@@ -2363,7 +2519,7 @@ public class HomeActivity extends Activity {
                             if (!isFinishing() && !isDestroyed() && pageReady) {
                                 web.evaluateJavascript(
                                     "window.K8Home.mapSnapshotReady && window.K8Home.mapSnapshotReady("
-                                        + javascriptString(dataUrl) + ")", null);
+                                        + javascriptString(dataUrl) + "," + javascriptString(source) + ")", null);
                             }
                         }
                     });
@@ -2889,6 +3045,8 @@ public class HomeActivity extends Activity {
                 @Override public void run() {
                     if (isFinishing() || isDestroyed()) return;
                     if (mapMotion != null) mapMotion.setThemeStyle(season, dayTone);
+                    homeSeason = season == null ? "none" : season;
+                    if (map2dView != null) map2dView.setTheme(homeSeason);
                 }
             });
         }
@@ -2908,7 +3066,7 @@ public class HomeActivity extends Activity {
                         mapMotion.setDarkText(wantLight && hintNaviNight);
                     }
                     if (map2dView != null) map2dView.setDay(wantLight);
-                    if (map2dShown() && mapMotion != null) mapMotion.setDarkText(wantLight);
+                    if (map2dShown()) syncHomeMapLight();
                 }
             });
         }
@@ -3044,6 +3202,18 @@ public class HomeActivity extends Activity {
             });
         }
 
+        /** 1.0.67: 현대 카드 모양 — 홈 지도 칸 위 두 모서리를 CSS 반지름(viewport 기준 px)만큼 둥글게 자른다. 0 이면 직각. */
+        @JavascriptInterface public void setMapCorner(final int viewport, final float radius) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    float scale = viewport > 0 && web.getWidth() > 0 ? web.getWidth() / (float) viewport : 1.5f;
+                    mapCornerPx = radius > 0f ? radius * scale : 0f;
+                    mapSlot.invalidate();
+                }
+            });
+        }
+
         @JavascriptInterface public void updateBounds(final int viewport, final float left, final float top,
                                                        final float width, final float height) {
             runOnUiThread(new Runnable() {
@@ -3060,9 +3230,12 @@ public class HomeActivity extends Activity {
                         return;
                     }
                     float scale = web.getWidth() / (float) viewport;
-                    int x = (int) Math.ceil(left * scale);
-                    int y = (int) Math.ceil(top * scale);
-                    int right = Math.min((int) Math.floor((left + width) * scale), web.getWidth());
+                    // 현대 카드에는 선이 없다. 웹뷰처럼 양쪽 끝을 반올림해 1화소 틈을 없앤다.
+                    boolean rounded = mapCornerPx > 0f;
+                    int x = rounded ? Math.round(left * scale) : (int) Math.ceil(left * scale);
+                    int y = rounded ? Math.round(top * scale) : (int) Math.ceil(top * scale);
+                    int right = Math.min(rounded ? Math.round((left + width) * scale)
+                        : (int) Math.floor((left + width) * scale), web.getWidth());
                     int bottom = Math.min(Math.round((top + height) * scale), web.getHeight());
                     int w = right - x;
                     int h = bottom - y;

@@ -116,6 +116,18 @@ final class ThemePrefs {
         of(context).edit().putBoolean("home_map_2d", value).apply();
     }
 
+    /** 1.0.68: 홈 2D 지도 축척 모드("auto" / "50" / "100", 기본 "auto"). */
+    static String map2dScale(Context context) {
+        String v = of(context).getString("home_map_2d_scale", "auto");
+        if ("50".equals(v) || "100".equals(v)) return v;
+        return "auto";
+    }
+
+    static void setMap2dScale(Context context, String mode) {
+        String v = "50".equals(mode) ? "50" : "100".equals(mode) ? "100" : "auto";
+        of(context).edit().putString("home_map_2d_scale", v).apply();
+    }
+
     /** Cover the stock navigation's left buttons with ccNC-styled, touch-through skins (needs the bar). */
     static boolean naviSkin(Context context) {
         return of(context).getBoolean(NAVI_SKIN, false);

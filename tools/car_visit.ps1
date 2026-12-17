@@ -48,8 +48,14 @@ if (-not $Version) {
   $m = Select-String -Path (Join-Path $PSScriptRoot 'build_nemesis.py') -Pattern 'HOME_PACKAGE_VERSION = "([^"]+)"' | Select-Object -First 1
   if ($m) { $Version = $m.Matches[0].Groups[1].Value }
 }
-$deliver = Join-Path (Split-Path -Parent (Split-Path -Parent $root)) 'deliverables\검수전'
-$usbZip = Join-Path $deliver "K8-ccNC-Home-NEMESIS-$Version-USB.zip"
+# 묶음 위치: 저장소 deliverables\검수전(1.0.5x~) 또는 네메시스\deliverables\검수전, 이름 Gen5W-/K8- 둘 다
+$usbZip = $null
+foreach ($d in @((Join-Path $root 'deliverables\검수전'), (Join-Path (Split-Path -Parent (Split-Path -Parent $root)) 'deliverables\검수전'))) {
+  foreach ($n in @("Gen5W-ccNC-Home-NEMESIS-$Version-USB.zip", "K8-ccNC-Home-NEMESIS-$Version-USB.zip")) {
+    if (-not $usbZip -and (Test-Path -LiteralPath (Join-Path $d $n))) { $usbZip = Join-Path $d $n }
+  }
+}
+if (-not $usbZip) { $usbZip = Join-Path $root "deliverables\검수전\Gen5W-ccNC-Home-NEMESIS-$Version-USB.zip" }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $root "private\vehicle\visit-$stamp"
@@ -204,7 +210,7 @@ if ($Watch) {
   Say ''
   Say "로그 보는 중(Ctrl+C 로 끝): $log"
   try {
-    & $adb -s $Serial logcat -v time -s K8KeyHelper:* K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* K8HomeCover:* K8HomeCorners:* K8HomeMap:* K8Home:* K8StockRoute:* K8Lyrics:* K8Radio:* ActivityManager:W AndroidRuntime:E 2>&1 |
+    & $adb -s $Serial logcat -v time -s K8KeyHelper:* K8HomeKeys:* K8HomePopup:* K8Sound:* K8Settings:* K8HomeNavBar:* K8HomeBoot:* K8HomeCover:* K8HomeCorners:* K8HomeMap:* K8Map2d:* K8Home:* K8StockRoute:* K8Lyrics:* K8Radio:* ActivityManager:W AndroidRuntime:E 2>&1 |
       ForEach-Object { $_; Add-Content -Path $log -Value $_ -Encoding UTF8 }
   } finally {
     # Ctrl+C 로 끝낼 때 이번 시험의 도우미 기록(좌표 찍기 스캔·CarPlay 실행)을 받는다.

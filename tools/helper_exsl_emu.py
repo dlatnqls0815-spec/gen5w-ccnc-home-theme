@@ -88,16 +88,29 @@ def compile_dex(jdk, sdk, out_dir):
     return dex_dir / "classes.dex"
 
 
-def emit_schedule(adb, start_event, done):
-    start_event.wait(60)
-    t0 = time.monotonic()
+def prepare_schedule(adb, tmp):
+    # 느린 PC에서 adb를 매초 새로 띄우면 15초 시험이 끝난 뒤에야 지도 복귀 줄이 도착한다.
+    # 같은 시각·같은 uid로 에뮬레이터 안에서 한 번에 재생한다.
+    import shlex
+    script = []
+    prev = 0
     for at, lines in SCHEDULE:
-        delay = at - (time.monotonic() - t0)
-        if delay > 0:
-            time.sleep(delay)
-        for line in lines:
-            adb.sh(f"su {NAVI_UID} log -p i -t ExSL '{line}'", check=False)
-    done.set()
+        if at > prev:
+            script.append(f"sleep {int(at - prev)}")
+        script.extend("log -p i -t ExSL " + shlex.quote(line) for line in lines)
+        prev = at
+    path = tmp / "schedule.sh"
+    path.write_bytes(("\n".join(script) + "\n").encode("utf-8"))
+    adb.push(path, f"{PKG}/schedule.sh")
+    adb.sh(f"chmod 644 {PKG}/schedule.sh")
+
+
+def emit_schedule(adb, start_event, done):
+    try:
+        if start_event.wait(60):
+            adb.sh(f"su {NAVI_UID} sh {PKG}/schedule.sh")
+    finally:
+        done.set()
 
 
 def run_scenario(adb, name, cmd):
@@ -276,6 +289,7 @@ def main():
                f"echo 1 > {DATA}/exsl.seen; chmod 644 {DATA}/exsl.seen")
         adb.push(dex, f"{PKG}/bin/k8home-keys.dex")
         adb.push(keys_local, f"{PKG}/svc/keys.sh")
+        prepare_schedule(adb, tmp)
         adb.sh(f"chmod 755 {PKG}/svc/keys.sh; chmod 644 {PKG}/bin/k8home-keys.dex")
 
         old = run_scenario(adb, "예전: NEMESIS uid=system 부팅 상태(uid/gid 1000, 보조 그룹 없음)",

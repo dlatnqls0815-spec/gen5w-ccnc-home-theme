@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 -200 200 320" width="200" height="320">
+<defs>
+<linearGradient id="deer" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6b4021"/><stop offset="0.5" stop-color="#b27744"/><stop offset="1" stop-color="#6b4021"/></linearGradient>
+<radialGradient id="head" cx="45%" cy="40%" r="65%"><stop offset="0" stop-color="#c58a54"/><stop offset="1" stop-color="#7d4d28"/></radialGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#ff4040" stop-opacity="0.85"/><stop offset="1" stop-color="#ff4040" stop-opacity="0"/></radialGradient>
+<radialGradient id="nose" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#ff8a8a"/><stop offset="0.5" stop-color="#f21d24"/><stop offset="1" stop-color="#a80c12"/></radialGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset="0.45" stop-color="#f0c457"/><stop offset="1" stop-color="#a8761f"/></linearGradient>
+<linearGradient id="body" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8f1622"/><stop offset="0.5" stop-color="#e0303f"/><stop offset="1" stop-color="#8f1622"/></linearGradient>
+<radialGradient id="coat" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#ff6a73"/><stop offset="1" stop-color="#b0192a"/></radialGradient>
+<radialGradient id="fur" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d8dde3"/></radialGradient>
+<radialGradient id="sack" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#d9b47a"/><stop offset="1" stop-color="#8c6634"/></radialGradient>
+<filter id="sh" x="-50%" y="-30%" width="200%" height="160%"><feGaussianBlur stdDeviation="8"/></filter>
+<filter id="ds" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity="0.45"/></filter>
+</defs>
+<ellipse cx="0" cy="-35" rx="78" ry="140" fill="#000" opacity="0.38" filter="url(#sh)"/>
+<!-- 고삐 -->
+<path d="M-9,-100 C-20,-60 -36,-50 -36,-28" fill="none" stroke="#3b2412" stroke-width="3.5"/>
+<path d="M9,-100 C20,-60 36,-50 36,-28" fill="none" stroke="#3b2412" stroke-width="3.5"/>
+<!-- 루돌프 -->
+<g filter="url(#ds)">
+<ellipse cx="-19" cy="-140" rx="7" ry="10" fill="#4a2b14"/><ellipse cx="19" cy="-140" rx="7" ry="10" fill="#4a2b14"/>
+<ellipse cx="-18" cy="-90" rx="7" ry="10" fill="#4a2b14"/><ellipse cx="18" cy="-90" rx="7" ry="10" fill="#4a2b14"/>
+<ellipse cx="0" cy="-114" rx="23" ry="40" fill="url(#deer)"/>
+<ellipse cx="0" cy="-76" rx="7" ry="6" fill="#f6efe4"/>
+<rect x="-23" y="-110" width="46" height="9" rx="3" fill="#b3202c"/>
+<circle cx="-24" cy="-105" r="5" fill="url(#gold)"/><circle cx="24" cy="-105" r="5" fill="url(#gold)"/>
+<path d="M-8,-166 C-18,-178 -30,-176 -42,-190" fill="none" stroke="#5a3a1e" stroke-width="6" stroke-linecap="round"/>
+<path d="M-27,-179 L-28,-197" fill="none" stroke="#5a3a1e" stroke-width="5" stroke-linecap="round"/>
+<path d="M-37,-186 L-52,-182" fill="none" stroke="#5a3a1e" stroke-width="5" stroke-linecap="round"/>
+<path d="M8,-166 C18,-178 30,-176 42,-190" fill="none" stroke="#5a3a1e" stroke-width="6" stroke-linecap="round"/>
+<path d="M27,-179 L28,-197" fill="none" stroke="#5a3a1e" stroke-width="5" stroke-linecap="round"/>
+<path d="M37,-186 L52,-182" fill="none" stroke="#5a3a1e" stroke-width="5" stroke-linecap="round"/>
+<ellipse cx="-17" cy="-156" rx="9" ry="5" fill="#8a5a33" transform="rotate(-25 -17 -156)"/>
+<ellipse cx="17" cy="-156" rx="9" ry="5" fill="#8a5a33" transform="rotate(25 17 -156)"/>
+<ellipse cx="0" cy="-160" rx="15" ry="21" fill="url(#head)"/>
+<circle cx="-6" cy="-164" r="2.6" fill="#1d120a"/><circle cx="6" cy="-164" r="2.6" fill="#1d120a"/>
+</g>
+<circle cx="0" cy="-181" r="20" fill="url(#glow)"/>
+<circle cx="0" cy="-181" r="8.5" fill="url(#nose)"/>
+<circle cx="-2.5" cy="-184" r="2.4" fill="#fff" opacity="0.85"/>
+<!-- 썰매 -->
+<g filter="url(#ds)">
+<path d="M-66,104 L-66,-36 C-66,-76 -38,-80 -34,-58" fill="none" stroke="url(#gold)" stroke-width="9" stroke-linecap="round"/>
+<path d="M66,104 L66,-36 C66,-76 38,-80 34,-58" fill="none" stroke="url(#gold)" stroke-width="9" stroke-linecap="round"/>
+<path d="M-58,-38 Q0,-62 58,-38 L58,88 Q58,108 38,108 L-38,108 Q-58,108 -58,88 Z" fill="url(#body)" stroke="url(#gold)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M-44,-24 Q0,-42 44,-24 L44,82 Q44,94 32,94 L-32,94 Q-44,94 -44,82 Z" fill="#6e0d18" opacity="0.6"/>
+</g>
+<!-- 선물 자루 -->
+<circle cx="0" cy="70" r="28" fill="url(#sack)"/>
+<g transform="rotate(-12 -18 62)"><rect x="-32" y="48" width="26" height="26" rx="3" fill="#1f8a52"/><rect x="-21" y="48" width="5" height="26" fill="url(#gold)"/><rect x="-32" y="58" width="26" height="5" fill="url(#gold)"/></g>
+<g transform="rotate(10 20 72)"><rect x="8" y="60" width="24" height="24" rx="3" fill="#2d6fd1"/><rect x="18" y="60" width="4.5" height="24" fill="#fff"/><rect x="8" y="70" width="24" height="4.5" fill="#fff"/></g>
+<!-- 산타(뒤에서 내려다본 모습: 앞쪽 흰 털 띠, 뒤로 넘어간 고깔모자와 방울) -->
+<g filter="url(#ds)">
+<ellipse cx="-33" cy="-12" rx="12" ry="22" fill="url(#coat)" transform="rotate(14 -33 -12)"/>
+<ellipse cx="33" cy="-12" rx="12" ry="22" fill="url(#coat)" transform="rotate(-14 33 -12)"/>
+<ellipse cx="-35" cy="-27" rx="9" ry="5" fill="url(#fur)" transform="rotate(14 -35 -27)"/>
+<ellipse cx="35" cy="-27" rx="9" ry="5" fill="url(#fur)" transform="rotate(-14 35 -27)"/>
+<circle cx="-37" cy="-35" r="8" fill="#1e1e1e"/><circle cx="37" cy="-35" r="8" fill="#1e1e1e"/>
+<ellipse cx="0" cy="16" rx="42" ry="36" fill="url(#coat)"/>
+<path d="M-6,-6 L-6,50 M6,-6 L6,50" stroke="#ffffff" stroke-width="0"/>
+<rect x="-5" y="0" width="10" height="50" rx="5" fill="url(#fur)" opacity="0.9"/>
+<ellipse cx="-20" cy="-30" rx="11" ry="14" fill="url(#fur)"/>
+<ellipse cx="20" cy="-30" rx="11" ry="14" fill="url(#fur)"/>
+<ellipse cx="0" cy="-12" rx="23" ry="20" fill="url(#coat)"/>
+<path d="M-18,-8 C-14,14 6,28 22,38 C26,30 22,12 18,-8 Z" fill="#c81f2f"/>
+<path d="M-12,-4 C-6,10 8,22 18,30" fill="none" stroke="#ff6a73" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+<rect x="-26" y="-34" width="52" height="16" rx="8" fill="url(#fur)"/>
+<circle cx="23" cy="40" r="10" fill="url(#fur)"/>
+</g>
+</svg>

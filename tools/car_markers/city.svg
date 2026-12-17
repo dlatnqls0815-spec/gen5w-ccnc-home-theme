@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-120 -120 240 240" width="240" height="240">
+<defs>
+<radialGradient id="halo"><stop offset="0.55" stop-color="#ff6fbf" stop-opacity="0.55"/><stop offset="1" stop-color="#ff6fbf" stop-opacity="0"/></radialGradient>
+<radialGradient id="disc" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#3a2a6e"/><stop offset="1" stop-color="#140c2c"/></radialGradient>
+<linearGradient id="arrow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9fbff"/><stop offset="0.5" stop-color="#5fe3ee"/><stop offset="1" stop-color="#2a9fd6"/></linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<circle r="118" fill="url(#halo)"/>
+<circle r="86" fill="url(#disc)"/>
+<circle r="82" fill="none" stroke="#ff6fbf" stroke-width="12" filter="url(#glow)"/>
+<circle r="82" fill="none" stroke="#ffd1ec" stroke-width="3"/>
+<path d="M0,-60 L48,44 Q51,53 42,50 L0,28 L-42,50 Q-51,53 -48,44 Z" fill="url(#arrow)" filter="url(#glow)"/>
+<path d="M0,-46 L-32,30 L0,16 Z" fill="#ffffff" opacity="0.35"/>
+<path d="M54,-58 l4,10 l10,4 l-10,4 l-4,10 l-4,-10 l-10,-4 l10,-4 Z" fill="#fff6a8"/>
+</svg>

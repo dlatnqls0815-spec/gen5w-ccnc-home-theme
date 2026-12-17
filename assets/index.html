@@ -251,19 +251,20 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 
 /* Clock & top status */
 .shell.in-detail .bt-badge { display: none; }
-/* 상단 세 곳 모두 운전자 이름의 글자 크기와 줄 높이를 쓴다. */
-#profile-btn #driver-name, .top-date, .clock {
+/* 운전자 이름과 날짜는 같은 크기로 유지한다. */
+#profile-btn #driver-name, .top-date {
   font-size: 1.77vw; font-weight: 500; line-height: 1.38;
 }
 .clock {
-  /* 상태 아이콘 위치를 유지하도록 기존 시계 칸 안에서 오른쪽 정렬한다. */
+  /* 기본 시계 칸과 오른쪽 끝은 그대로 유지한다. */
   box-sizing: content-box; width: 9.22vw; height: 3.67vw;
   display: flex; align-items: center; justify-content: flex-end; white-space: nowrap;
+  font-size: 2.64vw; font-weight: 400; line-height: 1.38; letter-spacing: -.02em;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 4px rgba(0,0,0,.45);
 }
 .clock small {
-  font-size: inherit; margin-left: .4vw; opacity: 0.9;
+  font-size: .6em; font-weight: 500; margin-left: .68vw; opacity: 0.9;
 }
 .layout-mode-badge {
   padding: 4px 10px; border-radius: 5px;
@@ -1106,11 +1107,27 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .hybrid-flow .hf-flow { stroke-dasharray: 8 6; -webkit-animation: hf-move .8s linear infinite; animation: hf-move .8s linear infinite; }
 @-webkit-keyframes hf-move { to { stroke-dashoffset: -14; } }
 @keyframes hf-move { to { stroke-dashoffset: -14; } }
-/* ccNC status glyphs left of the clock (photos of the stock ccNC settings screens): icon only. */
-.top-status { display: inline-flex; align-items: center; gap: 10px; margin-right: 18px; color: #eef3f9; }
-/* ccNC status glyphs left of the clock (photos of the stock ccNC settings screens): icon only. */
+/* Chrome 30에서도 같은 간격이 되도록 flex gap 대신 여백을 쓴다. */
+.top-right { gap: 0; }
+.top-right > * { margin-right: 12px; }
+.top-right > :last-child { margin-right: 0; }
+/* 차량 Chrome 30은 중첩 flex의 자동 너비에서 자식 margin을 누락한다.
+   시계 앞 40px과 아이콘 사이 8px(1920 기준)을 모두 padding으로 확보한다. */
+.top-right > .top-status { margin-right: 0; padding-right: 2.083vw; }
+/* 내비 시계의 왼쪽 테두리 1px과 안쪽 여백 12px도 간격에 포함한다. */
+.shell.in-navi .top-right > .top-status { padding-right: 13.67px; }
+.top-status { display: inline-flex; align-items: baseline; color: #eef3f9; }
 .top-status:empty { display: none; }
-.top-status svg { width: 22px; height: 22px; -webkit-flex-shrink: 0; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* 시계 숫자의 글자 기준선에 아이콘 아래끝을 맞춘다. */
+.top-status:not(:empty), .top-status:not(:empty) + .clock { align-self: baseline; }
+/* 시각의 자릿수가 바뀌면 아이콘 묶음만 움직인다. */
+.top-status:not(:empty) + .clock { width: auto; }
+.top-status svg { width: 1.77vw; height: 1.77vw; -webkit-flex-shrink: 0; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.top-status svg + svg { box-sizing: content-box; padding-left: .417vw; }
+/* 24칸 그림 안의 아래 여백을 보정한다. 가로 배터리는 여백이 더 크다. */
+.top-status svg { position: relative; top: .26vw; }
+.top-status .st-battery { top: .49vw; }
+.top-status .is-call { top: .35vw; }
 .top-status .is-call { color: #53d7c0; }
 .top-status .is-warn { color: #f0a33c; }
 /* ccNC-style low fuel notice: dark pill under the status bar with a nearby gas station shortcut. */
@@ -1459,7 +1476,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .deck > .pager-preview { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; -webkit-backface-visibility: hidden; }
 .map-snap-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; z-index: 1; }
 /* test150 / test154: 테마 주간일 때 원본 지도가 어두우면 스냅숏도 밝게 보정(.map-lighten), 밝은 지도면 속도 숫자 어둡게(.map-bright) */
-.shell.map-lighten #home-map-snap { -webkit-filter: invert(1) hue-rotate(180deg); filter: invert(1) hue-rotate(180deg); }
+/* 2D 지도는 이미 주야간 색을 입힌 사진이다. 순정 원본에만 밝기 보정을 적용한다. */
+.shell.map-lighten #home-map-snap[data-map-source="stock"] { -webkit-filter: invert(1) hue-rotate(180deg); filter: invert(1) hue-rotate(180deg); }
 .shell.map-lighten .mmp-speed,
 .shell.map-bright .mmp-speed { color: #15181c; text-shadow: 0 1px 4px rgba(255,255,255,.6); }
 .card-held { outline: 3px solid #a4d5f8; outline-offset: -4px; }
@@ -1756,10 +1774,6 @@ button.detail-settings-row[data-driver][aria-pressed=true]:after { content: '✓
 .profile-btn .ico, #detail-search-btn .ico { width: 2.3vw; height: 2.3vw; }
 .device-switch-btn { width: 2.6vw; height: 2.6vw; }
 .device-switch-btn .ico { width: 1.25vw !important; height: 1.25vw !important; }
-/* test60: 순정 ccNC 는 상태 아이콘이 시계 숫자 높이만 하다(설명서 D-map_main). 1.6vw 는 숫자 38px 에 아이콘 24px 로 작았다. */
-.top-status svg { width: 2.4vw; height: 2.4vw; }
-/* 차 측정: 시계 숫자 아래끝 63px, 아이콘 아래끝 57px → 아이콘을 0.3vw(약 6px) 내려 아래를 맞춘다. */
-.top-status { position: relative; top: .3vw; }
 .top-tab { font-size: 1.5vw; }
 .sl-tab { font-size: 1.88vw; min-height: 4.95vw; padding: .6vw 1vw .6vw 2.3vw; display: flex; align-items: center; }
 .sl-tab[aria-selected="true"]::before { left: .3vw; width: .5vw; height: 2.1vw; }
@@ -2184,11 +2198,6 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 #detail-heading-text, #driver-name { white-space: nowrap; }
 .legacy .top-title-wrap, .legacy .profile-btn { flex-shrink: 0; }
 .legacy .profile-btn > * + *, .legacy .top-title-wrap > * + * { margin-left: 1.25vw; }
-/* 숨긴(display:none 포함) 자식 뒤가 밀리지 않게 오른쪽 여백으로: 보이는 자식 사이만 12px(상태 아이콘은 원래 18px + 12px). */
-.legacy .top-right > * { margin-right: 12px; }
-.legacy .top-right > .top-status { margin-right: 30px; }
-.legacy .top-right > :last-child { margin-right: 0; }
-.legacy .top-status > * + * { margin-left: 10px; }
 .legacy .top-tabs > * + * { margin-left: 32px; }
 /* Home cards & All Menus tiles: art 65% / caption 35% (matches modern CSS line 1654). */
 .legacy .hcard-art, .legacy .app-tile-art { height: 65%; }
@@ -2278,29 +2287,31 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 }
 .app-tile-caption { border-top: 0; }
 .hcard-caption {
-  background: -webkit-linear-gradient(135deg, transparent 1.485vw, #464748 1.485vw, #464748 1.56vw, #1d1e20 1.56vw);
-  background: linear-gradient(315deg, transparent 1.485vw, #464748 1.485vw, #464748 1.56vw, #1d1e20 1.56vw);
+  background: -webkit-linear-gradient(135deg, transparent 1.485vw, #464748 1.485vw, #464748 1.537vw, #1d1e20 1.537vw);
+  background: linear-gradient(315deg, transparent 1.485vw, #464748 1.485vw, #464748 1.537vw, #1d1e20 1.537vw);
 }
 .app-tile-caption {
-  background: -webkit-linear-gradient(135deg, transparent 1.485vw, #464748 1.485vw, #464748 1.56vw, #181615 1.56vw);
-  background: linear-gradient(315deg, transparent 1.485vw, #464748 1.485vw, #464748 1.56vw, #181615 1.56vw);
+  background: -webkit-linear-gradient(135deg, transparent 1.485vw, #464748 1.485vw, #464748 1.537vw, #181615 1.537vw);
+  background: linear-gradient(315deg, transparent 1.485vw, #464748 1.485vw, #464748 1.537vw, #181615 1.537vw);
 }
 .hcard-caption::before, .app-tile-caption::before {
   content: ""; position: absolute; left: 0; right: 2.1vw; bottom: 0; height: 1px;
   background: #464748; pointer-events: none; z-index: 3;
+  -webkit-transform-origin: 0 100%; transform-origin: 0 100%; -webkit-transform: scaleY(.6667); transform: scaleY(.6667);
 }
 .hcard-caption::after, .app-tile-caption::after {
   content: ""; position: absolute; right: 0; top: 0; bottom: 2.1vw; width: 1px;
   background: #464748; pointer-events: none; z-index: 3;
+  -webkit-transform-origin: 100% 0; transform-origin: 100% 0; -webkit-transform: scaleX(.6667); transform: scaleX(.6667);
 }
 /* Chrome 30(.legacy, 1280px 기준): 그라데이션 정지점의 vw 계산 오차를 피하기 위해 px 고정값(2.1vw=27px, 27/sqrt(2)=19px). */
 .legacy .hcard-caption {
-  background: -webkit-linear-gradient(135deg, transparent 19px, #464748 19px, #464748 20.5px, #1d1e20 20.5px);
-  background: linear-gradient(315deg, transparent 19px, #464748 19px, #464748 20.5px, #1d1e20 20.5px);
+  background: -webkit-linear-gradient(135deg, transparent 19px, #464748 19px, #464748 19.67px, #1d1e20 19.67px);
+  background: linear-gradient(315deg, transparent 19px, #464748 19px, #464748 19.67px, #1d1e20 19.67px);
 }
 .legacy .app-tile-caption {
-  background: -webkit-linear-gradient(135deg, transparent 19px, #464748 19px, #464748 20.5px, #181615 20.5px);
-  background: linear-gradient(315deg, transparent 19px, #464748 19px, #464748 20.5px, #181615 20.5px);
+  background: -webkit-linear-gradient(135deg, transparent 19px, #464748 19px, #464748 19.67px, #181615 19.67px);
+  background: linear-gradient(315deg, transparent 19px, #464748 19px, #464748 19.67px, #181615 19.67px);
 }
 .legacy .hcard-caption::before, .legacy .app-tile-caption::before { right: 27px; }
 .legacy .hcard-caption::after, .legacy .app-tile-caption::after { bottom: 27px; }
@@ -2309,7 +2320,7 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .profile-btn .ico { width: 2.37vw; height: 2.37vw; margin: 0 .94vw 0 -.26vw; vertical-align: middle; }
 .profile-btn #driver-name { vertical-align: middle; }
 .legacy .profile-btn > * + * { margin-left: 0; }
-.profile-btn, .clock { position: relative; top: .21vw; }
+.profile-btn, .clock, .top-status { position: relative; top: .21vw; }
 /* Chrome 30에서는 버튼 안의 이름이 날짜보다 2px 낮게 그려진다(1920×720).
    이름과 날짜 글자만 보정하고 버튼·아이콘·시계 칸은 그대로 둔다. */
 .legacy #driver-name { position: relative; top: -.05vw; }
@@ -3478,13 +3489,13 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .legacy .shell[data-season="christmas"] .app-tile-caption {
   padding-top: 18px;
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #a88f60 19.1px, #a88f60 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #2c251c 19.6px, #131a29 40%, #111826 76%);
-  background-image: linear-gradient(315deg, transparent 18.8px, #a88f60 19.1px, #a88f60 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #2c251c 19.6px, #131a29 40%, #111826 76%);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #a88f60 19.25px, #a88f60 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #2c251c 19.6px, #131a29 40%, #111826 76%);
+  background-image: linear-gradient(315deg, transparent 19.05px, #a88f60 19.25px, #a88f60 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #2c251c 19.6px, #131a29 40%, #111826 76%);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .legacy .shell[data-season="christmas"] .hcard-caption {
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #a88f60 19.1px, #a88f60 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #111826 19.6px);
-  background-image: linear-gradient(315deg, transparent 18.8px, #a88f60 19.1px, #a88f60 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #111826 19.6px);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #a88f60 19.25px, #a88f60 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #111826 19.6px);
+  background-image: linear-gradient(315deg, transparent 19.05px, #a88f60 19.25px, #a88f60 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #111826 19.6px);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .shell[data-season="christmas"] .hcard-caption::before,
@@ -3579,13 +3590,13 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .legacy .shell[data-season="capybara"] .app-tile-caption {
   padding-top: 18px;
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #cfa058 19.1px, #cfa058 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #332419 19.6px, #201712 40%, #1c1410 76%);
-  background-image: linear-gradient(315deg, transparent 18.8px, #cfa058 19.1px, #cfa058 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #332419 19.6px, #201712 40%, #1c1410 76%);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #cfa058 19.25px, #cfa058 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #332419 19.6px, #201712 40%, #1c1410 76%);
+  background-image: linear-gradient(315deg, transparent 19.05px, #cfa058 19.25px, #cfa058 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #332419 19.6px, #201712 40%, #1c1410 76%);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .legacy .shell[data-season="capybara"] .hcard-caption {
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #cfa058 19.1px, #cfa058 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #1c1410 19.6px);
-  background-image: linear-gradient(315deg, transparent 18.8px, #cfa058 19.1px, #cfa058 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #1c1410 19.6px);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #cfa058 19.25px, #cfa058 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #1c1410 19.6px);
+  background-image: linear-gradient(315deg, transparent 19.05px, #cfa058 19.25px, #cfa058 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #1c1410 19.6px);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .shell[data-season="capybara"] .hcard-caption::before,
@@ -3847,13 +3858,13 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .legacy .shell[data-season="cheesecat"] .app-tile-caption {
   padding-top: 18px;
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #d6b064 19.1px, #d6b064 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #292046 19.6px, #1c1633 40%, #17122a 76%);
-  background-image: linear-gradient(315deg, transparent 18.8px, #d6b064 19.1px, #d6b064 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #292046 19.6px, #1c1633 40%, #17122a 76%);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #d6b064 19.25px, #d6b064 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #292046 19.6px, #1c1633 40%, #17122a 76%);
+  background-image: linear-gradient(315deg, transparent 19.05px, #d6b064 19.25px, #d6b064 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #292046 19.6px, #1c1633 40%, #17122a 76%);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .legacy .shell[data-season="cheesecat"] .hcard-caption {
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #d6b064 19.1px, #d6b064 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #17122a 19.6px);
-  background-image: linear-gradient(315deg, transparent 18.8px, #d6b064 19.1px, #d6b064 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #17122a 19.6px);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #d6b064 19.25px, #d6b064 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #17122a 19.6px);
+  background-image: linear-gradient(315deg, transparent 19.05px, #d6b064 19.25px, #d6b064 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #17122a 19.6px);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .shell[data-season="cheesecat"] .hcard-caption::before,
@@ -4009,13 +4020,13 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .legacy .shell[data-season="citypop"] .app-tile-caption {
   padding-top: 18px;
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #4bb6c4 19.1px, #4bb6c4 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #24193d 19.6px, #17122e 40%, #131026 76%);
-  background-image: linear-gradient(315deg, transparent 18.8px, #4bb6c4 19.1px, #4bb6c4 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #24193d 19.6px, #17122e 40%, #131026 76%);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #4bb6c4 19.25px, #4bb6c4 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #24193d 19.6px, #17122e 40%, #131026 76%);
+  background-image: linear-gradient(315deg, transparent 19.05px, #4bb6c4 19.25px, #4bb6c4 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #24193d 19.6px, #17122e 40%, #131026 76%);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .legacy .shell[data-season="citypop"] .hcard-caption {
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #4bb6c4 19.1px, #4bb6c4 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #131026 19.6px);
-  background-image: linear-gradient(315deg, transparent 18.8px, #4bb6c4 19.1px, #4bb6c4 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #131026 19.6px);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #4bb6c4 19.25px, #4bb6c4 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #131026 19.6px);
+  background-image: linear-gradient(315deg, transparent 19.05px, #4bb6c4 19.25px, #4bb6c4 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #131026 19.6px);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .shell[data-season="citypop"] .hcard-caption::before,
@@ -4504,8 +4515,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .legacy .shell[data-season="christmas"][data-theme-tone="day"] .hcard-caption,
 .legacy .shell[data-season="christmas"][data-theme-tone="day"] .app-tile-caption {
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #967840 19.1px, #967840 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #eef5fc 19.6px);
-  background-image: linear-gradient(315deg, transparent 18.8px, #967840 19.1px, #967840 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #eef5fc 19.6px);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #967840 19.25px, #967840 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #eef5fc 19.6px);
+  background-image: linear-gradient(315deg, transparent 19.05px, #967840 19.25px, #967840 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #eef5fc 19.6px);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .shell[data-season="christmas"][data-theme-tone="day"] .hcard-caption::before,
@@ -4571,8 +4582,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .legacy .shell[data-season="capybara"][data-theme-tone="day"] .hcard-caption,
 .legacy .shell[data-season="capybara"][data-theme-tone="day"] .app-tile-caption {
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #b88234 19.1px, #b88234 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #faf3e8 19.6px);
-  background-image: linear-gradient(315deg, transparent 18.8px, #b88234 19.1px, #b88234 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #faf3e8 19.6px);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #b88234 19.25px, #b88234 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #faf3e8 19.6px);
+  background-image: linear-gradient(315deg, transparent 19.05px, #b88234 19.25px, #b88234 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #faf3e8 19.6px);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .shell[data-season="capybara"][data-theme-tone="day"] .hcard-caption::before,
@@ -4638,8 +4649,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .legacy .shell[data-season="cheesecat"][data-theme-tone="day"] .hcard-caption,
 .legacy .shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile-caption {
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #b48436 19.1px, #b48436 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #f7f2fc 19.6px);
-  background-image: linear-gradient(315deg, transparent 18.8px, #b48436 19.1px, #b48436 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #f7f2fc 19.6px);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #b48436 19.25px, #b48436 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #f7f2fc 19.6px);
+  background-image: linear-gradient(315deg, transparent 19.05px, #b48436 19.25px, #b48436 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #f7f2fc 19.6px);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .shell[data-season="cheesecat"][data-theme-tone="day"] .hcard-caption::before,
@@ -4705,8 +4716,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 }
 .legacy .shell[data-season="citypop"][data-theme-tone="day"] .hcard-caption,
 .legacy .shell[data-season="citypop"][data-theme-tone="day"] .app-tile-caption {
-  background-image: -webkit-linear-gradient(135deg, transparent 18.8px, #248a9e 19.1px, #248a9e 20.1px, transparent 20.4px), -webkit-linear-gradient(135deg, transparent 19.6px, #eef7fc 19.6px);
-  background-image: linear-gradient(315deg, transparent 18.8px, #248a9e 19.1px, #248a9e 20.1px, transparent 20.4px), linear-gradient(315deg, transparent 19.6px, #eef7fc 19.6px);
+  background-image: -webkit-linear-gradient(135deg, transparent 19.05px, #248a9e 19.25px, #248a9e 19.7px, transparent 19.9px), -webkit-linear-gradient(135deg, transparent 19.6px, #eef7fc 19.6px);
+  background-image: linear-gradient(315deg, transparent 19.05px, #248a9e 19.25px, #248a9e 19.7px, transparent 19.9px), linear-gradient(315deg, transparent 19.6px, #eef7fc 19.6px);
   background-size: 30px 30px, 100% 100%; background-position: right bottom, 0 0; background-repeat: no-repeat;
 }
 .shell[data-season="citypop"][data-theme-tone="day"] .hcard-caption::before,
@@ -4719,6 +4730,95 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-season="citypop"][data-theme-tone="day"] #home-source-btn {
   background: rgba(246, 252, 255, 0.90); border-color: #c24b84; color: #166a7e; box-shadow: 0 2px 6px rgba(20, 48, 72, 0.12);
 }
+/* 1.0.67: 순정처럼 화면 1화소 테두리. Chrome 30 은 1px 미만 테두리를 아예 안 그려서(실차 확인),
+   1px 선을 2/3 로 줄여(배율 1.5 → 화면 1화소) 그린다. 대각선은 그라데이션 두께, 잘린 그림 칸은 캔버스 1/dpr 선. */
+.hcard.chamfer-br > .hcard-art { border-width: 0 !important; }
+.hcard.chamfer-br > .hcard-art::after {
+  content: ""; position: absolute; left: 0; top: 0; width: 150%; height: 150%; box-sizing: border-box;
+  border: 1px solid; border-color: inherit; border-bottom: 0; pointer-events: none; z-index: 3;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scale(.6667); transform: scale(.6667);
+}
+.hcard-caption, .app-tile-caption { border-left-width: 0 !important; }
+.hcard::before, .app-tile::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: #464748; pointer-events: none; z-index: 4;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scaleX(.6667); transform: scaleX(.6667);
+}
+.hcard.chamfer-both::before, .app-tile::before { top: 2.1vw; }
+.legacy .hcard.chamfer-both::before, .legacy .app-tile::before { top: 27px; }
+.shell[data-season="christmas"] .hcard::before, .shell[data-season="christmas"] .app-tile::before { background: #a88f60; }
+.shell[data-season="capybara"] .hcard::before, .shell[data-season="capybara"] .app-tile::before { background: #cfa058; }
+.shell[data-season="cheesecat"] .hcard::before, .shell[data-season="cheesecat"] .app-tile::before { background: #d6b064; }
+.shell[data-season="citypop"] .hcard::before, .shell[data-season="citypop"] .app-tile::before { background: #4bb6c4; }
+.shell[data-season="christmas"][data-theme-tone="day"] .hcard::before, .shell[data-season="christmas"][data-theme-tone="day"] .app-tile::before { background: #967840; }
+.shell[data-season="capybara"][data-theme-tone="day"] .hcard::before, .shell[data-season="capybara"][data-theme-tone="day"] .app-tile::before { background: #b88234; }
+.shell[data-season="cheesecat"][data-theme-tone="day"] .hcard::before, .shell[data-season="cheesecat"][data-theme-tone="day"] .app-tile::before { background: #b48436; }
+.shell[data-season="citypop"][data-theme-tone="day"] .hcard::before, .shell[data-season="citypop"][data-theme-tone="day"] .app-tile::before { background: #248a9e; }
+.hcard .circle-btn { position: relative; border-width: 0 !important; }
+.hcard .circle-btn::after {
+  content: ""; position: absolute; left: 0; top: 0; width: 150%; height: 150%; box-sizing: border-box;
+  border: 1px solid; border-color: inherit; border-radius: 50%; pointer-events: none;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scale(.6667); transform: scale(.6667);
+}
+.shell.no-card-border .hcard::before, .shell.no-card-border .app-tile::before,
+.shell.no-card-border .hcard-art::after, .shell.no-card-border .hcard .circle-btn::after { display: none !important; }
+/* 1.0.67: 카드 테두리 끄기(설정 > 테마 > 카드 테두리). 선만 없애고 잘린 모서리(투명 삼각형)와 카드 바탕은 그대로 둔다. */
+.shell.no-card-border .hcard.chamfer-br > .hcard-art { border-color: transparent !important; }
+.shell.no-card-border .hcard-caption,
+.shell.no-card-border .app-tile-caption { border-left-color: transparent !important; border-top-color: transparent !important; }
+.shell.no-card-border .hcard-caption::before,
+.shell.no-card-border .hcard-caption::after,
+.shell.no-card-border .app-tile-caption::before,
+.shell.no-card-border .app-tile-caption::after { display: none !important; }
+/* 계절 테마: 첫 배경층(대각선 선)만 크기 0, 둘째 층(모서리 잘린 바탕)은 그대로 */
+.shell.no-card-border[data-season="christmas"] .hcard-caption,
+.shell.no-card-border[data-season="christmas"] .app-tile-caption,
+.shell.no-card-border[data-season="capybara"] .hcard-caption,
+.shell.no-card-border[data-season="capybara"] .app-tile-caption,
+.shell.no-card-border[data-season="cheesecat"] .hcard-caption,
+.shell.no-card-border[data-season="cheesecat"] .app-tile-caption,
+.shell.no-card-border[data-season="citypop"] .hcard-caption,
+.shell.no-card-border[data-season="citypop"] .app-tile-caption { background-size: 0 0, 100% 100% !important; }
+/* 기본 테마: 선이 섞인 한 장 그라데이션을 선 없는 바탕으로 */
+.shell.no-card-border[data-season="none"] .hcard-caption {
+  background: -webkit-linear-gradient(135deg, transparent 1.52vw, #1d1e20 1.52vw) !important;
+  background: linear-gradient(315deg, transparent 1.52vw, #1d1e20 1.52vw) !important;
+}
+.shell.no-card-border[data-season="none"] .app-tile-caption {
+  background: -webkit-linear-gradient(135deg, transparent 1.52vw, #181615 1.52vw) !important;
+  background: linear-gradient(315deg, transparent 1.52vw, #181615 1.52vw) !important;
+}
+.legacy .shell.no-card-border[data-season="none"] .hcard-caption {
+  background: -webkit-linear-gradient(135deg, transparent 19.5px, #1d1e20 19.5px) !important;
+  background: linear-gradient(315deg, transparent 19.5px, #1d1e20 19.5px) !important;
+}
+.legacy .shell.no-card-border[data-season="none"] .app-tile-caption {
+  background: -webkit-linear-gradient(135deg, transparent 19.5px, #181615 19.5px) !important;
+  background: linear-gradient(315deg, transparent 19.5px, #181615 19.5px) !important;
+}
+/* 홈 카드 동그란 단추: 테두리 대신 옅은 바탕 */
+.shell.no-card-border .hcard .circle-btn:not(.holding):not(:active) {
+  border-color: transparent !important; box-shadow: none !important; background: rgba(255, 255, 255, 0.13) !important;
+}
+.shell.no-card-border[data-theme-tone="day"] .hcard .circle-btn:not(.holding):not(:active) { background: rgba(0, 0, 0, 0.08) !important; }
+/* 1.0.67: 현대 ccNC 카드(설정 > 카드 모양 > 현대). 둥근 모서리·테두리 없음·잘린 모서리 없음. 선 제거는 .no-card-border 가 같이 붙어 처리.
+   반지름은 JS HYUNDAI_CARD_RADIUS 와 같게(홈 지도 네이티브 칸 모서리). */
+.shell.card-hyundai .hcard, .shell.card-hyundai .app-tile { border-radius: 12px; overflow: hidden; }
+/* 위쪽 둥근 모서리에서 지도 뒤의 어두운 바탕이 테두리처럼 드러나지 않게 한다. */
+.shell.card-hyundai #map-slot { background: transparent !important; }
+.shell.card-hyundai #home-map-snap { border-radius: 12px 12px 0 0; }
+/* 아래칸 바탕의 우하단 투명 삼각형(잘린 모서리)을 2배 크기 그라데이션으로 칸 밖에 밀어낸다 */
+.shell.no-card-border.card-hyundai[data-season="christmas"] .hcard-caption,
+.shell.no-card-border.card-hyundai[data-season="christmas"] .app-tile-caption,
+.shell.no-card-border.card-hyundai[data-season="capybara"] .hcard-caption,
+.shell.no-card-border.card-hyundai[data-season="capybara"] .app-tile-caption,
+.shell.no-card-border.card-hyundai[data-season="cheesecat"] .hcard-caption,
+.shell.no-card-border.card-hyundai[data-season="cheesecat"] .app-tile-caption,
+.shell.no-card-border.card-hyundai[data-season="citypop"] .hcard-caption,
+.shell.no-card-border.card-hyundai[data-season="citypop"] .app-tile-caption {
+  background-size: 0 0, 200% 200% !important; background-position: 0 0, 0 0 !important;
+}
+.shell.no-card-border.card-hyundai[data-season="none"] .hcard-caption { background: #1d1e20 !important; }
+.shell.no-card-border.card-hyundai[data-season="none"] .app-tile-caption { background: #181615 !important; }
 .shell[data-season="citypop"][data-theme-tone="day"] .circle-btn .ico-grey,
 .shell[data-season="citypop"][data-theme-tone="day"] #home-source-btn .ico-grey { color: #166a7e; }
 .shell[data-season="citypop"][data-theme-tone="day"] .circle-btn .ico-cut { stroke: #eef7fc; }
@@ -5627,6 +5727,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     homeSize: 'normal', favoriteSplit: '',
     seasonTheme: 'none',   // 'none' | 'christmas' | 'capybara' | 'cheesecat' | 'citypop'
     themeLightMode: 'auto', // 'auto' (차량 조도 자동) | 'day' | 'night'
+    cardStyle: 'kia',      // 1.0.67: 홈·전체 메뉴 카드 모양 'kia'(잘린 모서리+1화소 테두리) | 'kia-flat'(선 없음) | 'hyundai'(둥근 모서리, 선 없음)
     standbyMode: 'frame',  // 'frame' (디지털 액자) | 'clock' (시계) | 'none' (표시 없음)
     reordering: false,
     homeCards: ['map', 'media', 'phone'],
@@ -6048,6 +6149,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var key = s + ':' + (d ? '1' : '0');
     if (key === lastHomeThemeStyleKey) return;
     lastHomeThemeStyleKey = key;
+    if (map2dState && map2dState.shown) discardOldMapSnapshot();
     try { window.K8Host.setHomeThemeStyle(s, d); } catch (ignoredThemeStyle) {}
   }
   function syncThemeTone(redraw) {
@@ -6085,6 +6187,34 @@ button.detail-settings-row.switch-row .stock-row-note {
       } else if (state.page === 'mediahub') {
         renderCcncScreen();
       }
+    }
+  }
+  var CARD_STYLES = ['kia', 'kia-flat', 'hyundai'];
+  var HYUNDAI_CARD_RADIUS = 12;   // CSS px(화면 18화소). 아래 .card-hyundai 의 border-radius 와 같게
+  function cardLines() { return state.cardStyle === 'kia'; }
+  function applyCardStyleClass() {
+    setClass(shell, 'no-card-border', state.cardStyle !== 'kia');
+    setClass(shell, 'card-hyundai', state.cardStyle === 'hyundai');
+    sendMapCorner();
+  }
+  var lastMapCorner = -1;
+  function sendMapCorner() {
+    // 홈 지도는 웹뷰 위에 얹은 네이티브 칸이라 둥근 모서리를 자바에서 따로 자른다(위 두 모서리)
+    var r = state.cardStyle === 'hyundai' ? HYUNDAI_CARD_RADIUS : 0;
+    if (r === lastMapCorner || !inVehicle || !window.K8Host || !window.K8Host.setMapCorner) return;
+    lastMapCorner = r;
+    try { window.K8Host.setMapCorner(document.documentElement.clientWidth, r); } catch (ignoredCorner) {}
+  }
+  function setCardStyle(style) {
+    state.cardStyle = CARD_STYLES.indexOf(style) >= 0 ? style : 'kia';
+    applyCardStyleClass();
+    if (typeof syncNativeMapSlot === 'function') { try { syncNativeMapSlot(); } catch (ignoredSlot) {} }
+    lastPhoneCardKey = '';
+    invalidateAppsCache();
+    if (state.page === 'home') renderHomeThirdCard();
+    else if (isAppsPage(state.page)) {
+      var curApps = appsPanelFor(state.page);
+      if (curApps) paintAppTiles(curApps);
     }
   }
   function setSeasonTheme(theme) {
@@ -6504,7 +6634,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function serializeDisplay() {
     return JSON.stringify({
-      design: 2, tiles109: true, bgMode: state.bgMode, graphicStyle: state.graphicStyle, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode,
+      design: 2, tiles109: true, bgMode: state.bgMode, graphicStyle: state.graphicStyle, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode, cardStyle: state.cardStyle,
       lang: state.lang || 'ko',
       standbyMode: state.standbyMode, settingsGrid6x1: state.settingsGrid6x1, clock24: state.clock24,
       standbyClock:state.standbyClock, warmth:state.warmth,
@@ -6560,6 +6690,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (SEASON_THEMES.indexOf(data.seasonTheme) >= 0) state.seasonTheme = data.seasonTheme;
       if (THEME_LIGHT_MODES.indexOf(data.themeLightMode) >= 0) state.themeLightMode = data.themeLightMode;
       state.separateThemes = data.separateThemes === true;
+      state.cardStyle = CARD_STYLES.indexOf(data.cardStyle) >= 0 ? data.cardStyle : (data.cardBorder === false ? 'kia-flat' : 'kia');
+      applyCardStyleClass();
       state.dayTheme = SEASON_THEMES.indexOf(data.dayTheme) >= 0 ? data.dayTheme : state.seasonTheme;
       state.nightTheme = SEASON_THEMES.indexOf(data.nightTheme) >= 0 ? data.nightTheme : state.seasonTheme;
       if (['normal','map','media'].indexOf(data.homeSize) >= 0) state.homeSize = data.homeSize;
@@ -8079,12 +8211,26 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function chamferCutPx() {
+    if (state.cardStyle === 'hyundai') return 0;
     if (document.documentElement.classList.contains('legacy')) return 27;
     return Math.round((window.innerWidth || 1280) * 0.021);
   }
   function traceChamferTopLeft(ctx, w, h, cut) {
     var c = Math.max(0, Math.min(cut, w - 1, h - 1));
     ctx.beginPath();
+    if (state.cardStyle === 'hyundai') {
+      // 현대 카드: 위 두 모서리 둥글게(Chrome 30 은 둥근 overflow 가 캔버스를 못 자를 때가 있어 직접 자른다)
+      var r = Math.min(HYUNDAI_CARD_RADIUS, w / 2, h / 2);
+      ctx.moveTo(r, 0);
+      ctx.lineTo(w - r, 0);
+      ctx.arcTo(w, 0, w, r, r);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.lineTo(0, r);
+      ctx.arcTo(0, 0, r, 0, r);
+      ctx.closePath();
+      return;
+    }
     ctx.moveTo(c, 0);
     ctx.lineTo(w, 0);
     ctx.lineTo(w, h);
@@ -8093,19 +8239,22 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.closePath();
   }
   function strokeChamferTopLeft(ctx, w, h, cut) {
+    if (!cardLines()) return;
     var c = Math.max(0, Math.min(cut, w - 1, h - 1));
     ctx.save();
     var tStroke = isThemeDay()
       ? { capybara: '#b88234', christmas: '#967840', cheesecat: '#b48436', citypop: '#248a9e' }
       : { capybara: '#cfa058', christmas: '#a88f60', cheesecat: '#d6b064', citypop: '#4bb6c4' };
     ctx.strokeStyle = tStroke[state.seasonTheme] || '#464748';
-    ctx.lineWidth = 1;
+    // 1.0.67: 순정처럼 화면 1화소 선(캔버스는 dpr 배율이라 1/dpr)
+    var px = 1 / Math.min(window.devicePixelRatio || 1, 2), hp = px / 2;
+    ctx.lineWidth = px;
     ctx.beginPath();
-    ctx.moveTo(0.5, h);
-    ctx.lineTo(0.5, c);
-    ctx.lineTo(c, 0.5);
-    ctx.lineTo(w - 0.5, 0.5);
-    ctx.lineTo(w - 0.5, h);
+    ctx.moveTo(hp, h);
+    ctx.lineTo(hp, c);
+    ctx.lineTo(c, hp);
+    ctx.lineTo(w - hp, hp);
+    ctx.lineTo(w - hp, h);
     ctx.stroke();
     ctx.restore();
   }
@@ -8118,7 +8267,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var xmas = hasSeasonTheme();
     var artIdx = xmas ? xmasArtIndexForTile(tileId, 3) : -1;
     var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
-    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut + ':' + state.seasonTheme + ':' + resolvedThemeTone() + (xmas ? ':' + artIdx + ':' + (xmasImg ? '1' : '0') : '');
+    var key = tileId + ':' + canvas.clientWidth + 'x' + canvas.clientHeight + ':' + cut + ':' + state.seasonTheme + ':' + resolvedThemeTone() + ':' + state.cardStyle + (xmas ? ':' + artIdx + ':' + (xmasImg ? '1' : '0') : '');
     if (canvas.clientWidth > 0 && key === lastPhoneCardKey) return;
     var info = setupCanvas(canvas);
     if (!info) return;
@@ -8543,7 +8692,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var artIdx = xmasArtIndexForTile(tid, colIdx);
       ready = ':' + artIdx + (getXmasTileImg(artIdx) ? ':1' : ':0');
     }
-    return Math.round(w) + 'x' + Math.round(h) + state.graphicStyle + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + ready;
+    return Math.round(w) + 'x' + Math.round(h) + state.graphicStyle + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + ':' + state.cardStyle + ready;
   }
 
   function paintTileCanvas(c) {
@@ -8555,7 +8704,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var xmas = hasSeasonTheme();
       var artIdx = xmas ? xmasArtIndexForTile(tileId, colIdx) : -1;
       var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
-      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + (xmas ? ':' + artIdx + (xmasImg ? ':1' : ':0') : ''));
+      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + ':' + state.cardStyle + (xmas ? ':' + artIdx + (xmasImg ? ':1' : ':0') : ''));
       var ctx = info.ctx, w = info.w, h = info.h;
       var cut = chamferCutPx();
       ctx.clearRect(0, 0, w, h);
@@ -12549,7 +12698,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   // 한 기기에 한 개. 개인 정보, 최근 기록, 차량 설정과 설치된 앱은 복사하지 않는다.
   var backupKey = 'k8-appearance-v1';
-  var appearanceKeys = ['bgMode','graphicStyle','seasonTheme','themeLightMode','separateThemes','dayTheme','nightTheme',
+  var appearanceKeys = ['bgMode','graphicStyle','seasonTheme','themeLightMode','cardStyle','separateThemes','dayTheme','nightTheme',
     'standbyMode','standbyClock','clock24','warmth','homeCards','homeSize','homeThirdTile','favoriteSplit','navSplit',
     'widgets','splitOpen','touchBeep','mediaShortcuts','tiles','hiddenTiles','qcOrder','qcHidden'];
   function appearanceBackup(restore, button) {
@@ -12723,6 +12872,10 @@ button.detail-settings-row.switch-row .stock-row-note {
             return '<button type="button" class="detail-settings-row sl-nav-row" data-local="season-' + tone + '"><span>' +
               (tone === 'day' ? '주간 테마' : '야간 테마') + '</span><output>' + SEASON_LABELS[state[tone + 'Theme']] + '</output></button>';
           }).join('') : '') +
+          '<div class="detail-settings-row"><span>카드 모양<small class="stock-row-note">홈·전체 메뉴 카드. 기아 = 잘린 모서리, 현대 = 둥근 모서리</small></span><div class="sl-seg-group">' +
+          [['kia', '기아'], ['kia-flat', '기아 · 선 없음'], ['hyundai', '현대']].map(function (cs) {
+            return '<button type="button" class="sl-seg-btn" data-local="card-style-' + cs[0] + '" aria-pressed="' + (state.cardStyle === cs[0]) + '">' + cs[1] + '</button>';
+          }).join('') + '</div></div>' +
           '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>테마 배경</span><output>' +
           (BG_LABELS[state.bgMode] || BG_LABELS.dark) + (hasSeasonTheme() ? ' (' + (SEASON_LABELS[state.seasonTheme] || '테마') + ' 우선)' : '') + '</output></button>' +
           '<div class="detail-settings-row"><span>테마 그래픽 스타일<small class="stock-row-note">테마 배경과 전체 메뉴 타일의 색감</small></span><div class="sl-seg-group">' +
@@ -12855,6 +13008,9 @@ button.detail-settings-row.switch-row .stock-row-note {
           }
           syncThemeTone(true);
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
+        } else if (local && local.indexOf('card-style-') === 0) {
+          setCardStyle(local.slice(11));
+          saveDisplay(); renderScreenLayoutStage();
         } else if (local === 'toggle-bg') {
           setBgMode(nextBgMode());
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
@@ -12974,7 +13130,16 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.textAlign = 'center';
     ctx.fillText(document.getElementById('top-date').textContent, 640, 38, 520);
     ctx.textAlign = 'right';
-    ctx.fillText(document.getElementById('clock').textContent.replace(/(AM|PM)$/, ' $1'), 1266, 38, 118);
+    var clockText = document.getElementById('clock-text');
+    var period = clockText.querySelector('small');
+    var clockRight = 1266;
+    if (period) {
+      ctx.font = '500 20.2752px sans-serif';
+      ctx.fillText(period.textContent, clockRight, 42);
+      clockRight -= ctx.measureText(period.textContent).width + 8.7;
+    }
+    ctx.font = '400 33.792px sans-serif';
+    ctx.fillText(clockText.firstChild.nodeValue, clockRight, 42);
     ctx.textAlign = 'left';
     state.homeCards.forEach(function (key) {
       var width = 12.24 * sizes[key];
@@ -13186,6 +13351,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   function renderSplitWidget() {
     var wrap = document.getElementById('split-widget');
     var handle = document.getElementById('split-toggle-btn');
+    if (THEME_SPLIT_HIDDEN) {
+      if (wrap) wrap.style.display = 'none';
+      if (handle) handle.style.display = 'none';
+      setClass(document.getElementById('view-detail'), 'split-on', false);
+      setClass(document.getElementById('view-ccnc'), 'split-on', false);
+      syncNativeSplitMap();
+      return;
+    }
     setClass(wrap, 'is-closed', !state.splitOpen);
     setClass(document.getElementById('view-detail'), 'split-on', state.splitOpen);
     setClass(document.getElementById('view-ccnc'), 'split-on', state.splitOpen && SPLIT_CCNC_PAGES.indexOf(state.page) >= 0);
@@ -13945,7 +14118,17 @@ button.detail-settings-row.switch-row .stock-row-note {
   // 1.0.22: ccNC 미디어 화면(라디오·자연의 소리·음악)에도 분할 칸(지도 = 작은 순정 내비). 미디어 모음은 카드가
   // 가로로 꽉 차 있어 뺀다. 분할 칸은 하나라 화면에 따라 상세 화면 ↔ ccNC 화면으로 옮겨 붙인다.
   var SPLIT_CCNC_PAGES = ['radio', 'nature', 'music'];
+  // 1.0.72: 테마 화면 안 오른쪽 분할 칸(상세·ccNC 미디어 화면)을 일단 숨김(사용자 요청). 순정 내비 분할·지도 분할 칸(split_panel)은 그대로.
+  // 다시 쓰려면 false 로.
+  var THEME_SPLIT_HIDDEN = true;
+  (function () {   // 처음부터 숨김(분할 화면이 아니면 renderSplitWidget 이 불리지 않는다)
+    if (!THEME_SPLIT_HIDDEN) return;
+    var sw = document.getElementById('split-widget'), sh = document.getElementById('split-toggle-btn');
+    if (sw) sw.style.display = 'none';
+    if (sh) sh.style.display = 'none';
+  })();
   function isSplitPage(p) {
+    if (THEME_SPLIT_HIDDEN) return false;
     return isDetailPage(p) || SPLIT_CCNC_PAGES.indexOf(p) >= 0;
   }
   function placeSplitWidget() {
@@ -13955,7 +14138,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var onCcnc = SPLIT_CCNC_PAGES.indexOf(state.page) >= 0;
     var parent = onCcnc ? ccView : document.getElementById('view-detail');
     if (parent && widget.parentNode !== parent) parent.appendChild(widget);
-    setClass(ccView, 'split-on', onCcnc && state.splitOpen);
+    setClass(ccView, 'split-on', !THEME_SPLIT_HIDDEN && onCcnc && state.splitOpen);
   }
 
   var viewAnim = null;
@@ -14323,11 +14506,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     showPage(next);
   }
 
-  // Status glyphs: Bluetooth phone connected, call in progress, sound muted (volume 0).
   function renderTopStatus() {
     var box = document.getElementById('top-status');
     if (!box || !livePreview) return;
-    var icons = [];
+    var phoneIcons = [], connections = [], alerts = [];
     var sig = vehicleInfo.phoneSignal, bat = vehicleInfo.phoneBattery, wpc = vehicleInfo.wpc;
     var charging = wpc === 2, chargeDone = wpc === 3, chargeErr = wpc === 5;
     if (typeof sig === 'number') {
@@ -14336,7 +14518,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         var h = 5 + si * 4, on = sig >= Math.ceil((si + 1) * 5 / 4);
         bars += '<rect x="' + (3 + si * 5) + '" y="' + (20 - h) + '" width="3" height="' + h + '" rx=".6" style="fill:currentColor;stroke:none;opacity:' + (on ? 1 : .3) + '"/>';
       }
-      icons.push('<svg viewBox="0 0 24 24" aria-label="휴대폰 신호 ' + sig + '">' + bars + '</svg>');
+      phoneIcons.push('<svg viewBox="0 0 24 24" aria-label="휴대폰 신호 ' + sig + '">' + bars + '</svg>');
     }
     // 순정 ccNC 무선충전 아이콘(I-top_wireless_charging): wpc 2=충전 중, 3=충전 완료, 5=충전 오류(SystemUI l.1.smali 확인)
     var wpcIcon = '';
@@ -14350,39 +14532,38 @@ button.detail-settings-row.switch-row .stock-row-note {
     // test165: 무선충전 상태(wpc 2/3/5)일 때는 가로 배터리와 세로 무선충전 아이콘이 2개 나란히 뜨지 않도록
     // 무선충전 아이콘 1개만 표시하고, 무선충전 미사용 시에만 휴대폰 배터리 잔량 아이콘을 그린다.
     if (wpcIcon) {
-      icons.push(wpcIcon);
+      phoneIcons.push(wpcIcon);
     } else if (typeof bat === 'number') {
       var w = Math.max(0, Math.min(5, bat)) / 5 * 13;
-      icons.push('<svg' + (bat <= 1 ? ' class="is-warn"' : '') + ' viewBox="0 0 24 24" aria-label="휴대폰 배터리 ' + bat + '"><rect x="3" y="7.5" width="17" height="9" rx="2"/><path d="M21.5 10.5v3"/>' +
+      phoneIcons.push('<svg class="st-battery' + (bat <= 1 ? ' is-warn' : '') + '" viewBox="0 0 24 24" aria-label="휴대폰 배터리 ' + bat + '"><rect x="3" y="7.5" width="17" height="9" rx="2"/><path d="M21.5 10.5v3"/>' +
         '<rect x="5" y="9.5" width="' + w.toFixed(1) + '" height="5" rx=".8" style="fill:currentColor;stroke:none"/></svg>');
     }
-    var phoneIconsCount = (typeof sig === 'number' ? 1 : 0) + ((wpcIcon || typeof bat === 'number') ? 1 : 0);
     var calling = !!(phoneData && phoneData.state);
     // I-top_bt_calling: solid handset with sound waves; I-top_bt_phone: solid rounded block with a
     // Bluetooth cut-out and a small handset.
-    if (calling) icons.push('<svg class="is-call st-fill" viewBox="0 0 24 24" aria-label="통화 중"><path d="M5.6 3.4 8.6 7.3 6.9 9.4a11.3 11.3 0 0 0 5.4 5.4l2.1-1.7 3.9 3-1.4 2.3c-.4.6-1.1.9-1.9.8C9.3 18.2 3.6 12.5 2.9 6.8c-.1-.7.2-1.4.8-1.9z"/><path d="M14 3.5a6.5 6.5 0 0 1 6.5 6.5M14 6.6a3.4 3.4 0 0 1 3.4 3.4" style="fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round"/></svg>');
-    else if (phoneData && phoneData.calls && phoneData.calls.length) icons.push('<svg class="st-fill" viewBox="0 0 24 24" aria-label="블루투스 전화 연결"><path d="M10 2a6.5 6.5 0 0 1 6.5 6.5v6a6.5 6.5 0 0 1-13 0v-6A6.5 6.5 0 0 1 10 2z"/><path class="st-cut" d="m7.3 8.4 5.3 5-2.6 2.5V5.1l2.6 2.5-5.3 5"/><path d="M15.6 17.8a3 3 0 0 0 4.2 2.6l.8-.6-1.3-1.5-.8.4a2.4 2.4 0 0 1-1.1-1.1l.4-.8-1.5-1.3z"/></svg>');
+    if (calling) connections.push('<svg class="is-call st-fill" viewBox="0 0 24 24" aria-label="통화 중"><path d="M5.6 3.4 8.6 7.3 6.9 9.4a11.3 11.3 0 0 0 5.4 5.4l2.1-1.7 3.9 3-1.4 2.3c-.4.6-1.1.9-1.9.8C9.3 18.2 3.6 12.5 2.9 6.8c-.1-.7.2-1.4.8-1.9z"/><path d="M14 3.5a6.5 6.5 0 0 1 6.5 6.5M14 6.6a3.4 3.4 0 0 1 3.4 3.4" style="fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round"/></svg>');
+    else if (phoneData && phoneData.calls && phoneData.calls.length) connections.push('<svg class="st-fill" viewBox="0 0 24 24" aria-label="블루투스 전화 연결"><path d="M10 2a6.5 6.5 0 0 1 6.5 6.5v6a6.5 6.5 0 0 1-13 0v-6A6.5 6.5 0 0 1 10 2z"/><path class="st-cut" d="m7.3 8.4 5.3 5-2.6 2.5V5.1l2.6 2.5-5.3 5"/><path d="M15.6 17.8a3 3 0 0 0 4.2 2.6l.8-.6-1.3-1.5-.8.4a2.4 2.4 0 0 1-1.1-1.1l.4-.8-1.5-1.3z"/></svg>');
     // test165: Wi-Fi 연결 시 블루투스 바로 옆에 Wi-Fi 아이콘 표시(신호 세기 0~3 반영, 충전 아이콘과 분리)
     if (qcState.wifiConnected === true) {
       var wl = typeof qcState.wifiLevel === 'number' ? qcState.wifiLevel : 3;
       var o3 = wl >= 3 ? 1 : .28, o2 = wl >= 2 ? 1 : .28, o1 = wl >= 1 ? 1 : .28;
-      icons.push('<svg viewBox="0 0 24 24" aria-label="Wi-Fi 연결됨">'
+      connections.push('<svg viewBox="0 0 24 24" aria-label="Wi-Fi 연결됨">'
         + '<path d="M2.8 9.2a13.5 13.5 0 0 1 18.4 0" style="opacity:' + o3 + '"/>'
         + '<path d="M5.8 12.6a9.2 9.2 0 0 1 12.4 0" style="opacity:' + o2 + '"/>'
         + '<path d="M8.9 16a4.8 4.8 0 0 1 6.2 0" style="opacity:' + o1 + '"/>'
         + '<circle cx="12" cy="19.2" r="1.35" style="fill:currentColor;stroke:none"/>'
         + '</svg>');
     }
-    if (vehicleInfo.valet === true) icons.push('<svg viewBox="0 0 24 24" aria-label="발레 모드"><circle cx="12" cy="7" r="3.2"/><path d="M5.5 20c.6-4 3.2-6.2 6.5-6.2s5.9 2.2 6.5 6.2"/><path d="m10.4 14 1.6 3 1.6-3"/></svg>');
-    if (vehicleInfo.fuelLow === true) icons.push('<svg class="is-warn" viewBox="0 0 24 24" aria-label="연료 부족"><path d="M5 20V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v15M4 20h11M7 8h5"/><path d="M14 10h2a1.5 1.5 0 0 1 1.5 1.5V16a1.3 1.3 0 0 0 2.6 0V8.5L17.5 6"/></svg>');
-    if (typeof vehicleInfo.rearSleep === 'number' && vehicleInfo.rearSleep > 0) icons.push('<svg class="st-fill" viewBox="0 0 24 24" aria-label="후석 취침 모드"><path d="M18.5 15.2A8 8 0 0 1 8.8 5.5a8 8 0 1 0 9.7 9.7z"/><path d="m17.2 3 .8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>');
-    if (controls.volume === 0 || vehicleInfo.userMute === true) icons.push('<svg class="st-fill" viewBox="0 0 24 24" aria-label="음소거"><path d="M5 9.5h3.4L13 5.5v13l-4.6-4H5z"/><path d="M4 20 20 4" style="fill:none;stroke:#e8683f;stroke-width:1.8;stroke-linecap:round"/></svg>');
+    if (vehicleInfo.valet === true) alerts.push('<svg viewBox="0 0 24 24" aria-label="발레 모드"><circle cx="12" cy="7" r="3.2"/><path d="M5.5 20c.6-4 3.2-6.2 6.5-6.2s5.9 2.2 6.5 6.2"/><path d="m10.4 14 1.6 3 1.6-3"/></svg>');
+    if (vehicleInfo.fuelLow === true) alerts.push('<svg class="is-warn" viewBox="0 0 24 24" aria-label="연료 부족"><path d="M5 20V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v15M4 20h11M7 8h5"/><path d="M14 10h2a1.5 1.5 0 0 1 1.5 1.5V16a1.3 1.3 0 0 0 2.6 0V8.5L17.5 6"/></svg>');
+    if (typeof vehicleInfo.rearSleep === 'number' && vehicleInfo.rearSleep > 0) alerts.push('<svg class="st-fill" viewBox="0 0 24 24" aria-label="후석 취침 모드"><path d="M18.5 15.2A8 8 0 0 1 8.8 5.5a8 8 0 1 0 9.7 9.7z"/><path d="m17.2 3 .8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>');
+    if (controls.volume === 0 || vehicleInfo.userMute === true) alerts.push('<svg class="st-fill" viewBox="0 0 24 24" aria-label="음소거"><path d="M5 9.5h3.4L13 5.5v13l-4.6-4H5z"/><path d="M4 20 20 4" style="fill:none;stroke:#e8683f;stroke-width:1.8;stroke-linecap:round"/></svg>');
     // 1초마다 오는 미디어·차량 방송에도 아이콘이 그대로면 다시 그리지 않는다(매번 스타일·배치 계산이 돈다).
-    var html = icons.join('');
+    var paneHtml = phoneIcons.join('');
+    var html = alerts.join('') + connections.join('') + paneHtml;
     if (box.__html !== html) { box.__html = html; box.innerHTML = html; }
     // 전화 화면 오른쪽 폰 칸: 순정 ccNC 처럼 연결된 폰의 신호·배터리·무선충전 표시
     var pane = document.getElementById('phone-device-status');
-    var paneHtml = icons.slice(0, phoneIconsCount).join('');
     if (pane && pane.__html !== paneHtml) { pane.__html = paneHtml; pane.innerHTML = paneHtml; }
   }
 
@@ -14470,6 +14651,17 @@ button.detail-settings-row.switch-row .stock-row-note {
     window.requestAnimationFrame(function () { window.requestAnimationFrame(reveal); });
   }
 
+  function mapSnapshotSource() {
+    return map2dState.shown ? lastHomeThemeStyleKey : 'stock';
+  }
+  function discardOldMapSnapshot() {
+    var img = document.getElementById('home-map-snap');
+    if (!img || img.hidden || img.getAttribute('data-map-source') === mapSnapshotSource()) return;
+    img.hidden = true;
+    img.removeAttribute('src');
+    img.removeAttribute('data-map-source');
+    if (mapLoading === 'loading') renderMapLoading();
+  }
   function requestMapSnapshot() {
     if (window.K8Host && window.K8Host.captureMapSnapshot && mapAlive && liveMapReady) {
       window.K8Host.captureMapSnapshot();
@@ -14649,13 +14841,16 @@ button.detail-settings-row.switch-row .stock-row-note {
         var inW = rect.width - bl - br;
         var inH = rect.height - bt - bb;
         if (inW > 0 && inH > 0) {
+          // 1.0.67: 기아 테두리는 그림 칸 안쪽 1화소 선(가상 요소)이라 네이티브 지도가 덮지 않게 그만큼 들인다
+          var lineIn = cardLines() ? 1 / Math.min(window.devicePixelRatio || 1, 2) : 0;
           homeMapRect = {
             vw: document.documentElement.clientWidth,
-            l: rect.left + bl,
-            t: rect.top + bt,
-            w: inW,
-            h: inH
+            l: rect.left + bl + lineIn,
+            t: rect.top + bt + lineIn,
+            w: inW - lineIn * 2,
+            h: inH - lineIn
           };
+          sendMapCorner();
           sendMapOffsetNow(0);
           mapLiveShown = true;
           if (window.K8Host.setMapLiveVisible) window.K8Host.setMapLiveVisible(true);
@@ -14831,7 +15026,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     },
     map2dInfo: function () { return JSON.stringify(map2dState); },
     map2dChanged: function (on, shown, status) {
+      var wasShown = map2dState.shown;
       map2dState = { on: on === true, shown: shown === true, status: String(status || '') };
+      if (wasShown !== map2dState.shown) discardOldMapSnapshot();
       syncMap2dRow();
     },
     systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel) {
@@ -14928,10 +15125,13 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       if (state.page === 'home') updateHomeRoute();
     },
-    mapSnapshotReady: function (uri) {
+    mapSnapshotReady: function (uri, source) {
       var img = document.getElementById('home-map-snap');
       if (!img) return;
       if (!uri || uri.indexOf('data:image/') !== 0) return;
+      // JPEG 압축 도중 지도 종류·테마·주야간이 바뀌면 이전 사진은 버린다.
+      if (!source || source !== mapSnapshotSource()) return;
+      img.setAttribute('data-map-source', source);
       img.src = uri;
       img.hidden = false;
       if (mapLoading === 'loading') renderMapLoading();
@@ -17395,6 +17595,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   shell.setAttribute('data-bg', state.bgMode);
   shell.setAttribute('data-style', state.graphicStyle);
   shell.setAttribute('data-season', state.seasonTheme);
+  applyCardStyleClass();
   window.setInterval(function () { if (!document.hidden) updateClock(); }, 10000);
   drawWallpaper();
   /* 설정·화면구성 화면은 순정 ccNC 처럼 가운데 칸만 하단바의 빈 가운데까지 내려 쓴다(사용자 확인 2026-11-23).

@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.text.TextUtils;
+import android.view.MotionEvent;
 import android.view.View;
 
 /**
@@ -32,6 +33,62 @@ final class MapMotionView extends View {
         TURN_KEEP_RIGHT = 5, TURN_UTURN = 6, TURN_DEST = 7, TURN_OTHER = 8;
     private int turnKind = TURN_NONE, turnMeters = -1;
     private String turnName = "";
+    /** 1.0.65: 다음 차선 안내 교차로의 차선별 방향(TURN_*)과 valid(2 추천 · 1 경로 · 3 경로 아님). 없으면 null. */
+    private int[][] laneKinds, laneValid;
+    private String laneKey = "";
+    private final Runnable expireLanes = new Runnable() {
+        @Override public void run() { setLanes(""); }
+    };
+
+    // 조회가 멎어도 이전 교차로의 차선이 화면에 남지 않게 한다.
+    // 1.0.65: "1353,01,01,0302 120" = 차선별 "ico+valid" 쌍(쉼표로 차선 구분) + 교차로까지 남은 m(-1 모름).
+    // 회전이 아닌 교차로(직진)도 오고, 순정 내비처럼 지도 아래 가운데에 그린다.
+    void setLanes(String spec) {
+        removeCallbacks(expireLanes);
+        int sp = spec.lastIndexOf(' ');
+        String pairs = sp > 0 ? spec.substring(0, sp) : "";
+        int[][] kinds = null, valid = null;
+        if (!pairs.isEmpty()) {
+            String[] cells = pairs.split(",", -1);
+            if (cells.length >= 2 && cells.length <= 8) {
+                kinds = new int[cells.length][];
+                valid = new int[cells.length][];
+                for (int i = 0; i < cells.length && kinds != null; i++) {
+                    String c = cells[i];
+                    if ((c.length() & 1) != 0) { kinds = null; break; }
+                    int[] k = new int[c.length() / 2], v = new int[c.length() / 2];
+                    int m = 0;
+                    for (int j = 0; j + 1 < c.length(); j += 2) {
+                        char a = c.charAt(j), b = c.charAt(j + 1);
+                        if (a < '0' || a > '9' || b < '1' || b > '3') { kinds = null; break; }
+                        int kind = turnKindFor(a - '0', "");
+                        if (kind == TURN_NONE || kind == TURN_OTHER || kind == TURN_DEST) continue;
+                        int val = b - '0';
+                        // 같은 방향이 중복되면 더 강한 강조(2 추천 > 1 경로 > 3 일반)만 남긴다.
+                        int dup = -1;
+                        for (int q = 0; q < m; q++) if (k[q] == kind) { dup = q; break; }
+                        if (dup >= 0) {
+                            if ((val == 2 && v[dup] != 2) || (val == 1 && v[dup] == 3)) v[dup] = val;
+                            continue;
+                        }
+                        k[m] = kind;
+                        v[m++] = val;
+                    }
+                    if (kinds == null) break;
+                    kinds[i] = java.util.Arrays.copyOf(k, m);
+                    valid[i] = java.util.Arrays.copyOf(v, m);
+                }
+            }
+        }
+        if (kinds == null) pairs = "";
+        if (!pairs.isEmpty()) postDelayed(expireLanes, 2400);
+        if (pairs.equals(laneKey)) return;
+        laneKey = pairs;
+        laneKinds = pairs.isEmpty() ? null : kinds;
+        laneValid = pairs.isEmpty() ? null : valid;
+        invalidate();
+    }
+
     private int nextKind = TURN_NONE, nextMeters = -1;
     private final RectF row = new RectF();
     private final Paint boxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -41,6 +98,7 @@ final class MapMotionView extends View {
     private final Paint unitPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint namePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path arrow = new Path();
+    private final Path headPath = new Path();
     private final RectF box = new RectF();
 
     // 1.0.45/1.0.46 과속단속·안전운행 경고 (왼쪽 현재 속도 바로 아래)
@@ -56,11 +114,27 @@ final class MapMotionView extends View {
     private final Path signPath = new Path();
     private final Rect signBounds = new Rect();
 
+    // 1.0.68: 홈 2D 지도 왼쪽 아래 순정 ccNC 축척 버튼(단일 버튼 순환: AUTO -> 50m -> 100m -> AUTO, 0-alloc)
+    private static final String TXT_AUTO = "AUTO", TXT_50M = "50m", TXT_100M = "100m", TXT_200M = "200m";
+    private boolean scaleVisible;
+    private boolean scaleAuto = true;
+    private int scaleMeters = 50;
+    private boolean scaleTracking, scalePressed;
+    private Runnable scaleTapListener;
+    private final RectF scaleBox = new RectF();
+    private final RectF scaleHit = new RectF();
+    private final Paint scaleAutoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint scaleValPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint scaleBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint.FontMetrics scaleFm = new Paint.FontMetrics();
+
     // 1.0.46: 5개 테마(none/christmas/capybara/cheesecat/citypop) × 주간/야간 실시간 색상 팔레트
     private String themeSeason = "none";
     private boolean themeDay;
     private int palFrontBg, palBackBg, palStroke, palArrow, palNextArrow, palText, palUnit, palSub;
     private int palAlertBg, palAlertStroke, palAlertText, palAlertSub;
+    // 1.0.70: 차선 강조 막대 테마 × 주/야간 팔레트 (바탕·테두리·비활성 칸·경로 칸·추천 강조 칸·강조/경로/비활성 화살표)
+    private int palLaneBar, palLaneBorder, palLaneOff, palLaneMid, palLaneHi, palLaneHiInk, palLaneMidInk, palLaneOffInk;
     private static final int ALERT_OVER_BG = 0xECC62828, ALERT_OVER_STROKE = 0x88FFCDD2;
     private static final int SIGN_RED = 0xFFE53935, SIGN_YELLOW = 0xFFF5C33B, SIGN_INK = 0xFF1A1D21;
 
@@ -84,6 +158,12 @@ final class MapMotionView extends View {
         alertDistPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         alertDistPaint.setTextAlign(Paint.Align.CENTER);
         alertSubPaint.setTextAlign(Paint.Align.CENTER);
+        scaleAutoPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        scaleAutoPaint.setTextAlign(Paint.Align.CENTER);
+        scaleValPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        scaleValPaint.setTextAlign(Paint.Align.CENTER);
+        scaleBarPaint.setStyle(Paint.Style.STROKE);
+        scaleBarPaint.setStrokeCap(Paint.Cap.SQUARE);
         applyPalette();
     }
 
@@ -103,39 +183,59 @@ final class MapMotionView extends View {
             if (themeDay) {
                 setPal(0xFFEEF5FC, 0xF5DCE8F5, 0x66967840, 0xFF8F6D2C, 0xFF5B4828, 0xFF1A2636, 0xFF36455A, 0xFF4D5E74,
                     0xEBEEF5FC, 0x5C967840, 0xFF1A2636, 0xFF5B4828);
+                setLanePal(0xF0EEF5FC, 0x66967840, 0xFFD8E4F0, 0xFFE8B4B8, 0xFFD9434F, 0xFFFFFFFF, 0xFF5C151D, 0xFF64768C);
             } else {
                 setPal(0xFF1A2438, 0xF2111826, 0x5AC6A76C, 0xFFE8CE96, 0xFFE4D6B8, 0xFFF7F3E9, 0xFFE4DCCA, 0xFFAEBCD0,
                     0xD4141D2E, 0x52C6A76C, 0xFFF7F3E9, 0xFFD4C5A2);
+                setLanePal(0xF0141D2E, 0x5AC6A76C, 0xFF28344B, 0xFF5D4C2C, 0xFFE8C46A, 0xFF2A1C08, 0xFFFAF0D4, 0xFF8FA0B8);
             }
         } else if ("capybara".equals(themeSeason)) {
             if (themeDay) {
                 setPal(0xFFFAF3E8, 0xF5ECE0CE, 0x66B88234, 0xFFA6691E, 0xFF6E4A1E, 0xFF2D1E14, 0xFF4F3826, 0xFF6B533E,
                     0xEBFAF3E8, 0x5CB88234, 0xFF2D1E14, 0xFF6E4A1E);
+                setLanePal(0xF0FAF3E8, 0x66B88234, 0xFFE7D9C5, 0xFFF0C990, 0xFFE08E2A, 0xFFFFFFFF, 0xFF4A2B0A, 0xFF7D654E);
             } else {
                 setPal(0xFF281D16, 0xF21C1410, 0x5ECFA058, 0xFFF0C46C, 0xFFEAD4A8, 0xFFFAF2E4, 0xFFE8D8C0, 0xFFC8B49B,
                     0xD4211711, 0x55CFA058, 0xFFFAF2E4, 0xFFE0C69A);
+                setLanePal(0xF0211711, 0x5ECFA058, 0xFF3A2B21, 0xFF6E4B26, 0xFFF0B45C, 0xFF2C1906, 0xFFFFF0D6, 0xFFA28C78);
             }
         } else if ("cheesecat".equals(themeSeason)) {
             if (themeDay) {
                 setPal(0xFFF7F2FC, 0xF5E8DFF4, 0x66B48436, 0xFF9A7024, 0xFF654B22, 0xFF241A38, 0xFF42365C, 0xFF584C72,
                     0xEBF7F2FC, 0x5CB48436, 0xFF241A38, 0xFF654B22);
+                setLanePal(0xF0F7F2FC, 0x66B48436, 0xFFE4DCF0, 0xFFF4DF9E, 0xFFE2A824, 0xFF2B1E04, 0xFF4A3608, 0xFF6B5E86);
             } else {
                 setPal(0xFF231B3E, 0xF217122A, 0x5ED6B064, 0xFFF5D278, 0xFFEAD8A8, 0xFFFAF4E8, 0xFFE4DCF2, 0xFFC4BAE0,
                     0xD41B1532, 0x55D6B064, 0xFFFAF4E8, 0xFFE5CFA0);
+                setLanePal(0xF01B1532, 0x5ED6B064, 0xFF312852, 0xFF6A5834, 0xFFF5D278, 0xFF2C2008, 0xFFFFF4D4, 0xFF968AB8);
             }
         } else if ("citypop".equals(themeSeason)) {
             if (themeDay) {
                 setPal(0xFFEEF7FC, 0xF5DAECF8, 0x66248A9E, 0xFF187286, 0xFF2E5C6E, 0xFF162238, 0xFF324860, 0xFF425A74,
                     0xEBEEF7FC, 0x5C248A9E, 0xFF162238, 0xFF187286);
+                setLanePal(0xF0EEF7FC, 0x66248A9E, 0xFFD9E6F2, 0xFFF5B8DC, 0xFFE0489E, 0xFFFFFFFF, 0xFF4E1438, 0xFF5D6D86);
             } else {
                 setPal(0xFF1D1838, 0xF2131026, 0x5E4BB6C4, 0xFF6AE2EA, 0xFFB8EDF2, 0xFFEEF7FC, 0xFFD0E4F0, 0xFFB5BED8,
                     0xD416122C, 0x554BB6C4, 0xFFEEF7FC, 0xFF96DCE2);
+                setLanePal(0xF016122C, 0x5E4BB6C4, 0xFF2B244B, 0xFF682D5C, 0xFFFF6FBF, 0xFF2C0922, 0xFFFFD8EE, 0xFF8E88B0);
             }
         } else {
             // 기본 ccNC (순정 D-map_guidance 톤: 불투명 깊은 네이비 앞 카드 + 더 어두운 뒤 카드 + 하늘색 화살표)
             setPal(0xFF213042, 0xF2172330, 0x2EFFFFFF, 0xFF35BAEE, 0xFFDCE7F2, 0xFFFFFFFF, 0xFFE2ECF5, 0xFFB8C7D6,
                 0xCC16202C, 0x28FFFFFF, 0xFFFFFFFF, 0xFFC5D2DE);
+            setLanePal(0xF11A2531, 0x2EFFFFFF, 0xFF354453, 0xFF2C5F66, 0xFF42EAD8, 0xFF07333C, 0xFFD3F5F0, 0xFF8394A3);
         }
+    }
+
+    private void setLanePal(int bar, int border, int off, int mid, int hi, int hiInk, int midInk, int offInk) {
+        palLaneBar = bar;
+        palLaneBorder = border;
+        palLaneOff = off;
+        palLaneMid = mid;
+        palLaneHi = hi;
+        palLaneHiInk = hiInk;
+        palLaneMidInk = midInk;
+        palLaneOffInk = offInk;
     }
 
     private void setPal(int frontBg, int backBg, int stroke, int arrowC, int nextArrowC, int textC, int unitC, int subC,
@@ -280,10 +380,163 @@ final class MapMotionView extends View {
         canvas.drawText(text, left - digits.left, top - digits.top, speedPaint);
     }
 
+    /** 1.0.68: 왼쪽 아래 2D 지도 축척 버튼 탭 콜백. */
+    void setScaleTapListener(Runnable listener) {
+        scaleTapListener = listener;
+    }
+
+    /** 1.0.68: 홈 2D 지도 축척 버튼 표시 여부·모드(AUTO)·현재 축척(50/100/200 m). */
+    void setScaleControl(boolean visible, boolean auto, int meters) {
+        int m = meters <= 50 ? 50 : meters <= 100 ? 100 : 200;
+        if (visible == scaleVisible && auto == scaleAuto && m == scaleMeters) return;
+        scaleVisible = visible;
+        scaleAuto = auto;
+        scaleMeters = m;
+        if (!visible) {
+            scaleTracking = false;
+            scalePressed = false;
+            scaleBox.setEmpty();
+            scaleHit.setEmpty();
+        }
+        invalidate();
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (!scaleVisible || scaleHit.isEmpty() || getVisibility() != VISIBLE || getAlpha() < 0.5f) {
+            return false;
+        }
+        android.view.ViewParent parent = getParent();
+        if (parent instanceof View && (((View) parent).getVisibility() != VISIBLE || ((View) parent).getAlpha() < 0.5f)) {
+            return false;
+        }
+        int action = event.getActionMasked();
+        float x = event.getX(), y = event.getY();
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (!scaleHit.contains(x, y)) return false;
+            scaleTracking = true;
+            scalePressed = true;
+            invalidate();
+            return true;
+        }
+        if (!scaleTracking) return false;
+        if (action == MotionEvent.ACTION_MOVE) {
+            boolean inside = scaleHit.contains(x, y);
+            if (inside != scalePressed) {
+                scalePressed = inside;
+                invalidate();
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            boolean fire = scalePressed && scaleHit.contains(x, y);
+            scaleTracking = false;
+            if (scalePressed) {
+                scalePressed = false;
+                invalidate();
+            }
+            if (fire && scaleTapListener != null) scaleTapListener.run();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            scaleTracking = false;
+            if (scalePressed) {
+                scalePressed = false;
+                invalidate();
+            }
+            return true;
+        }
+        return false;
+    }
+
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
         drawAlert(canvas);
         drawTurn(canvas);
+        if (laneKinds != null) drawLanes(canvas, getWidth(), getHeight());
+        if (scaleVisible) drawScale(canvas, getWidth(), getHeight());
+    }
+
+    /**
+     * 1.0.68: 홈 2D 지도 왼쪽 아래 순정 ccNC 축척 버튼(단일 버튼 순환: AUTO -> 50m -> 100m -> AUTO).
+     * 아래 가운데 차선 막대(drawLanes)와 하단 기준선·높이(0.130h)를 맞추고, 5개 테마 × 주/야간 색상을 따른다.
+     */
+    private void drawScale(Canvas canvas, int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        float marginL = h * 0.034f, marginB = h * 0.035f;
+        float btnH = h * 0.130f, btnW = h * 0.255f, radius = h * 0.028f;
+        float left = marginL, top = h - marginB - btnH;
+        scaleBox.set(left, top, left + btnW, top + btnH);
+        float hitPad = h * 0.022f;
+        scaleHit.set(Math.max(0f, scaleBox.left - hitPad), Math.max(0f, scaleBox.top - hitPad),
+            Math.min(w, scaleBox.right + hitPad), Math.min(h, scaleBox.bottom + hitPad));
+
+        boolean isDefault = "none".equals(themeSeason);
+        boolean lightTone = isDefault ? dark : themeDay;
+        int bg, border, accent, ink, barC;
+        if (isDefault) {
+            if (lightTone) {
+                bg = 0xEBF4F8FC;
+                accent = 0xFF167DB5;
+                ink = 0xFF16202C;
+                barC = 0xFF566B80;
+                border = scaleAuto ? 0x99167DB5 : 0x3D1A2838;
+            } else {
+                bg = 0xE216202C;
+                accent = 0xFF35BAEE;
+                ink = 0xFFFFFFFF;
+                barC = 0xFFB8C7D6;
+                border = scaleAuto ? 0x9935BAEE : 0x38FFFFFF;
+            }
+        } else {
+            bg = (palFrontBg & 0x00FFFFFF) | 0xEB000000;
+            accent = palArrow;
+            ink = palText;
+            barC = palSub;
+            border = scaleAuto ? ((palArrow & 0x00FFFFFF) | 0x99000000) : palStroke;
+        }
+
+        boxPaint.setStyle(Paint.Style.FILL);
+        boxPaint.setColor(bg);
+        canvas.drawRoundRect(scaleBox, radius, radius, boxPaint);
+        if (scalePressed) {
+            boxPaint.setColor(lightTone ? 0x1A000000 : 0x28FFFFFF);
+            canvas.drawRoundRect(scaleBox, radius, radius, boxPaint);
+        }
+        boxPaint.setStyle(Paint.Style.STROKE);
+        boxPaint.setStrokeWidth(Math.max(1.2f, h * (scaleAuto ? 0.0040f : 0.0030f)));
+        boxPaint.setColor(border);
+        canvas.drawRoundRect(scaleBox, radius, radius, boxPaint);
+        boxPaint.setStyle(Paint.Style.FILL);
+
+        float cx = scaleBox.centerX();
+        float barW = btnW * 0.62f, barY = scaleBox.bottom - btnH * 0.14f, tickH = btnH * 0.11f;
+        float bx1 = cx - barW * 0.5f, bx2 = cx + barW * 0.5f;
+        scaleBarPaint.setColor(scaleAuto ? ((accent & 0x00FFFFFF) | 0xCC000000) : barC);
+        scaleBarPaint.setStrokeWidth(Math.max(1.5f, h * 0.0040f));
+        canvas.drawLine(bx1, barY, bx2, barY, scaleBarPaint);
+        canvas.drawLine(bx1, barY - tickH, bx1, barY, scaleBarPaint);
+        canvas.drawLine(bx2, barY - tickH, bx2, barY, scaleBarPaint);
+
+        String label = scaleMeters <= 50 ? TXT_50M : scaleMeters <= 100 ? TXT_100M : TXT_200M;
+        if (scaleAuto) {
+            scaleAutoPaint.setTextSize(btnH * 0.21f);
+            scaleAutoPaint.setColor(accent);
+            scaleAutoPaint.getFontMetrics(scaleFm);
+            float autoBase = scaleBox.top + btnH * 0.28f - (scaleFm.ascent + scaleFm.descent) * 0.5f;
+            canvas.drawText(TXT_AUTO, cx, autoBase, scaleAutoPaint);
+
+            scaleValPaint.setTextSize(btnH * 0.34f);
+            scaleValPaint.setColor(ink);
+            scaleValPaint.getFontMetrics(scaleFm);
+            float valBase = scaleBox.top + btnH * 0.61f - (scaleFm.ascent + scaleFm.descent) * 0.5f;
+            canvas.drawText(label, cx, valBase, scaleValPaint);
+        } else {
+            scaleValPaint.setTextSize(btnH * 0.42f);
+            scaleValPaint.setColor(ink);
+            scaleValPaint.getFontMetrics(scaleFm);
+            float valBase = scaleBox.top + btnH * 0.45f - (scaleFm.ascent + scaleFm.descent) * 0.5f;
+            canvas.drawText(label, cx, valBase, scaleValPaint);
+        }
     }
 
     /**
@@ -305,13 +558,17 @@ final class MapMotionView extends View {
 
         float padX = h * 0.044f, padY = h * 0.034f, icon = h * 0.150f, iconGap = h * 0.036f;
         float unitGap = h * 0.012f;
+        // 1.0.67: 카드 크기 고정(사용자: 이름 길이·유무에 따라 판 크기가 들쑥날쑥). 긴 이름은 "…"으로 자르고,
+        // 아주 긴 거리 글자(드묾)는 글자 크기를 줄여 맞춘다.
+        float boxW = Math.min(h * 0.80f, w * 0.48f);
+        float boxH = h * 0.295f;
+        float maxText = boxW - padX * 2.15f - icon - iconGap;
         float distW = distPaint.measureText(dist[0]) + unitGap + unitPaint.measureText(dist[1]);
-        float maxText = w * 0.45f - padX * 2f - icon - iconGap;
+        float dk = distW > maxText && distW > 0 ? maxText / distW : 1f;
+        distPaint.setTextSize(h * 0.125f * dk);
+        unitPaint.setTextSize(h * 0.068f * dk);
         String name = turnName.isEmpty() ? "" : TextUtils.ellipsize(turnName, new android.text.TextPaint(namePaint),
             maxText, TextUtils.TruncateAt.END).toString();
-        float textW = Math.min(maxText, Math.max(distW, namePaint.measureText(name)));
-        float boxH = name.isEmpty() ? h * 0.265f : h * 0.295f;
-        float boxW = Math.max(h * 0.62f, padX + icon + iconGap + textW + padX * 1.15f);
         boolean next = nextKind != TURN_NONE;
         float top = topMargin + (next ? peek : 0f);
         box.set(w - marginR - boxW, top, w - marginR, top + boxH);
@@ -321,8 +578,8 @@ final class MapMotionView extends View {
             drawNext(canvas, box, topMargin, peek, r, h);
             distPaint.setColor(palText);
             unitPaint.setColor(palUnit);
-            distPaint.setTextSize(h * 0.125f);
-            unitPaint.setTextSize(h * 0.068f);
+            distPaint.setTextSize(h * 0.125f * dk);
+            unitPaint.setTextSize(h * 0.068f * dk);
         }
 
         // 앞 카드(현재 회전)
@@ -351,6 +608,151 @@ final class MapMotionView extends View {
             canvas.drawText(dist[1], tx + distPaint.measureText(dist[0]) + unitGap, distBase, unitPaint);
             Paint.FontMetrics nm = namePaint.getFontMetrics();
             canvas.drawText(name, tx, box.bottom - padY - nm.descent, namePaint);
+        }
+    }
+
+    // 1.0.65/1.0.70: 순정 내비처럼 지도 아래 가운데 차선 막대.
+    // 1.0.70: 5개 테마 × 주/야간 강조 색상 연동 + 복합 차선(직진+우회전, 직진+좌회전, 유턴+좌회전 등) 공유 기둥 분기 화살표로 겹침 제거.
+    private void drawLanes(Canvas canvas, int w, int h) {
+        int n = laneKinds.length;
+        if (w <= 0 || h <= 0 || n == 0) return;
+        float height = h * 0.13f, gap = h * 0.009f, radius = h * 0.024f;
+        float cell = Math.min(h * 0.11f, (w * 0.8f - gap) / n);
+        float total = gap + cell * n;
+        float left = (w - total) / 2f, top = h - h * 0.035f - height;
+
+        boolean defaultDay = "none".equals(themeSeason) && dark;
+        int barBg = defaultDay ? 0xECF0F5FA : palLaneBar;
+        int barStroke = defaultDay ? 0x3D1A2838 : palLaneBorder;
+        int offBg = defaultDay ? 0xFFDCE5EE : palLaneOff;
+        int midBg = defaultDay ? 0xFF9AD9DE : palLaneMid;
+        int hiBg = defaultDay ? 0xFF1898AA : palLaneHi;
+        int hiInk = defaultDay ? 0xFFFFFFFF : palLaneHiInk;
+        int midInk = defaultDay ? 0xFF0B3A42 : palLaneMidInk;
+        int offInk = defaultDay ? 0xFF607488 : palLaneOffInk;
+        int hiDim = (hiInk & 0x00FFFFFF) | 0x70000000;
+        int midDim = (midInk & 0x00FFFFFF) | 0x70000000;
+
+        row.set(left, top, left + total, top + height);
+        boxPaint.setStyle(Paint.Style.FILL);
+        boxPaint.setColor(barBg);
+        canvas.drawRoundRect(row, radius, radius, boxPaint);
+        boxPaint.setStyle(Paint.Style.STROKE);
+        boxPaint.setStrokeWidth(Math.max(1f, h * 0.0030f));
+        boxPaint.setColor(barStroke);
+        canvas.drawRoundRect(row, radius, radius, boxPaint);
+        boxPaint.setStyle(Paint.Style.FILL);
+
+        boolean anyRec = false;
+        for (int[] v : laneValid) for (int x : v) if (x == 2) anyRec = true;
+        int want = anyRec ? 2 : 1;
+        float size = Math.min(height * 0.76f, cell * 0.90f);
+        for (int i = 0; i < n; i++) {
+            int[] kinds = laneKinds[i], valid = laneValid[i];
+            boolean hi = false, mid = false;
+            for (int x : valid) {
+                if (x == want) hi = true;
+                else if (anyRec && x == 1) mid = true;
+            }
+            float x = left + gap + cell * i;
+            row.set(x, top + gap, x + cell - gap, top + height - gap);
+            boxPaint.setColor(hi ? hiBg : mid ? midBg : offBg);
+            canvas.drawRoundRect(row, radius * 0.7f, radius * 0.7f, boxPaint);
+            float ax = row.centerX() - size / 2f, ay = row.centerY() - size / 2f;
+            if (kinds.length == 0) {
+                linePaint.setColor(offInk);
+                linePaint.setStrokeWidth(h * 0.009f);
+                canvas.drawLine(row.centerX(), row.centerY() - size * 0.26f, row.centerX(), row.centerY() + size * 0.26f, linePaint);
+                continue;
+            }
+            if (kinds.length == 1) {
+                boolean strong = hi ? valid[0] == want : mid && valid[0] == 1;
+                int c = hi ? (strong ? hiInk : hiDim) : mid ? (strong ? midInk : midDim) : offInk;
+                linePaint.setColor(c);
+                headPaint.setColor(c);
+                drawArrow(canvas, kinds[0], ax, ay, size);
+                continue;
+            }
+            // 복합 차선(2개 이상 방향): 공유 세로 기둥에서 갈라지게 그려 좌·우 어느 쪽도 겹치지 않는다.
+            boolean hasL = false, hasR = false, hasU = false, hasS = false;
+            for (int k = 0; k < kinds.length; k++) {
+                int kd = kinds[k];
+                if (kd == TURN_LEFT || kd == TURN_KEEP_LEFT) hasL = true;
+                else if (kd == TURN_RIGHT || kd == TURN_KEEP_RIGHT) hasR = true;
+                else if (kd == TURN_UTURN) hasU = true;
+                else if (kd == TURN_STRAIGHT) hasS = true;
+            }
+            float tx = ((hasL || hasU) && hasR) ? 0.50f : hasR ? 0.32f : (hasL || hasU) ? 0.68f : 0.50f;
+            // 흐린 방향 먼저, 강조 방향은 마지막에(같은 공유 기둥 위로 선명하게 덮어 그림)
+            for (int pass = 0; pass < 2; pass++) {
+                for (int k = 0; k < kinds.length; k++) {
+                    boolean strong = hi ? valid[k] == want : mid && valid[k] == 1;
+                    if ((pass == 1) != strong) continue;
+                    int c = hi ? (strong ? hiInk : hiDim) : mid ? (strong ? midInk : midDim) : offInk;
+                    linePaint.setColor(c);
+                    headPaint.setColor(c);
+                    drawLaneBranch(canvas, kinds[k], ax, ay, size, tx, hasU, hasS);
+                }
+            }
+        }
+    }
+
+    /** 1.0.70: 복합 차선 전용 분기 화살표. 공유 세로 기둥(tx)에서 각 방향이 교차 없이 갈라진다. */
+    private void drawLaneBranch(Canvas c, int kind, float x, float y, float s, float tx, boolean hasU, boolean hasS) {
+        linePaint.setStrokeWidth(s * 0.105f);
+        arrow.reset();
+        switch (kind) {
+            case TURN_STRAIGHT:
+                line(c, x, y, s, tx, 0.90f, tx, 0.30f);
+                headSized(c, x, y, s, tx, 0.08f, -90f, 0.25f, 0.165f);
+                break;
+            case TURN_RIGHT:
+                arrow.moveTo(x + s * tx, y + s * 0.90f);
+                arrow.lineTo(x + s * tx, y + s * 0.62f);
+                arrow.quadTo(x + s * tx, y + s * 0.52f, x + s * (tx + 0.10f), y + s * 0.52f);
+                arrow.lineTo(x + s * 0.76f, y + s * 0.52f);
+                c.drawPath(arrow, linePaint);
+                headSized(c, x, y, s, 0.94f, 0.52f, 0f, 0.25f, 0.165f);
+                break;
+            case TURN_LEFT: {
+                float armY = hasU ? (hasS ? 0.34f : 0.26f) : 0.52f;
+                arrow.moveTo(x + s * tx, y + s * 0.90f);
+                arrow.lineTo(x + s * tx, y + s * (armY + 0.10f));
+                arrow.quadTo(x + s * tx, y + s * armY, x + s * (tx - 0.10f), y + s * armY);
+                arrow.lineTo(x + s * 0.24f, y + s * armY);
+                c.drawPath(arrow, linePaint);
+                headSized(c, x, y, s, 0.06f, armY, 180f, 0.25f, 0.165f);
+                break;
+            }
+            case TURN_KEEP_RIGHT:
+                arrow.moveTo(x + s * tx, y + s * 0.90f);
+                arrow.lineTo(x + s * tx, y + s * 0.66f);
+                arrow.lineTo(x + s * 0.74f, y + s * 0.38f);
+                c.drawPath(arrow, linePaint);
+                headSized(c, x, y, s, 0.90f, 0.22f, -45f, 0.25f, 0.165f);
+                break;
+            case TURN_KEEP_LEFT:
+                arrow.moveTo(x + s * tx, y + s * 0.90f);
+                arrow.lineTo(x + s * tx, y + s * 0.66f);
+                arrow.lineTo(x + s * 0.26f, y + s * 0.38f);
+                c.drawPath(arrow, linePaint);
+                headSized(c, x, y, s, 0.10f, 0.22f, -135f, 0.25f, 0.165f);
+                break;
+            case TURN_UTURN: {
+                float uLeft = Math.max(0.18f, tx - 0.38f);
+                float archY = hasS ? 0.68f : 0.62f;
+                float ctrlY = hasS ? 0.52f : 0.44f;
+                arrow.moveTo(x + s * tx, y + s * 0.90f);
+                arrow.lineTo(x + s * tx, y + s * archY);
+                arrow.cubicTo(x + s * tx, y + s * ctrlY, x + s * uLeft, y + s * ctrlY, x + s * uLeft, y + s * archY);
+                arrow.lineTo(x + s * uLeft, y + s * 0.72f);
+                c.drawPath(arrow, linePaint);
+                headSized(c, x, y, s, uLeft, 0.92f, 90f, 0.23f, 0.155f);
+                break;
+            }
+            default:
+                drawArrow(c, kind, x, y, s);
+                break;
         }
     }
 
@@ -610,16 +1012,20 @@ final class MapMotionView extends View {
 
     /** (tx, ty) 끝을 향한 채운 삼각형 머리. deg: 0 = 오른쪽, -90 = 위. */
     private void head(Canvas c, float x, float y, float s, float tx, float ty, float deg) {
+        headSized(c, x, y, s, tx, ty, deg, 0.34f, 0.22f);
+    }
+
+    private void headSized(Canvas c, float x, float y, float s, float tx, float ty, float deg, float lenRatio, float halfRatio) {
         double a = Math.toRadians(deg);
-        float len = s * 0.34f, half = s * 0.22f;
+        float len = s * lenRatio, half = s * halfRatio;
         float px = x + s * tx, py = y + s * ty;
         float bx = px - (float) Math.cos(a) * len, by = py - (float) Math.sin(a) * len;
         float nx = (float) -Math.sin(a) * half, ny = (float) Math.cos(a) * half;
-        Path p = new Path();
-        p.moveTo(px, py);
-        p.lineTo(bx + nx, by + ny);
-        p.lineTo(bx - nx, by - ny);
-        p.close();
-        c.drawPath(p, headPaint);
+        headPath.reset();
+        headPath.moveTo(px, py);
+        headPath.lineTo(bx + nx, by + ny);
+        headPath.lineTo(bx - nx, by - ny);
+        headPath.close();
+        c.drawPath(headPath, headPaint);
     }
 }

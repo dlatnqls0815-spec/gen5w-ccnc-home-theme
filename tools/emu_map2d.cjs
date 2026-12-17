@@ -4,7 +4,12 @@
 //  3) 순정 GPS 방송(NAVI_GPS_CHANGED: LAT·LON·HEADING)을 1초마다 보내 세종대로 북쪽 → 세종로 사거리 우회전 → 종로를 달린다.
 //     회전 안내는 에뮬레이터 전용 인텐트(emu_turn_ico 2 = 우회전, emu_turn_m 남은 m)로 흉내(차에서는 순정 내비 로그).
 //  4) 장면마다 화면 사진(private/emu/map2d-<시각>/) + 로그(K8Map2d render …)
-// 사용: node tools/emu_map2d.cjs --apk build/k8home-1.0.56.apk --pack private/map2d/seoul-cityhall.pack [--day]
+// 사용: node tools/emu_map2d.cjs --apk build/k8home-1.0.56.apk --pack private/map2d/seoul-cityhall.pack [--day] [--list]
+//       [--stats] [--kmh 43] [--noshot]
+// 1.0.58 --stats: 주행 동안 프레임 그리기 시간(µs)·UI 스레드 객체 생성 수·경로 계산 시간을 앱이 모아(K8Map2d stats) 끝에 보여 준다.
+// 1.0.60 --noise <m>: GPS 에 흔들림(시간에 따라 이어지는 오차, 표준편차 m · 방향 ±m/2°, 같은 씨앗이라 매번 같음)을 섞는다.
+//   --nosnap: 도로 자석 끄고 비교. --stats 와 같이 쓰면 끝에 '도로 자석' 줄(실제 길에서 떨어진 거리·방향 오차, GPS 원래 vs 화면)을 보여 준다.
+//   --kmh: 가짜 차속(축척: 43 → 2.0 px/m 시내, 60 → 1.4, 95 → 0.95 고속). --noshot: 사진 없이(측정만).
 // 에뮬레이터는 emu_screens.cjs 와 같은 AVD(k8-ccnc, emulator-5580)를 쓴다(먼저 켜 둘 것: tools/emu_open.ps1).
 'use strict';
 const fs = require('fs');
@@ -26,6 +31,31 @@ const args = process.argv.slice(2);
 const opt = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : ''; };
 const apk = opt('--apk'), pack = opt('--pack');
 const day = args.indexOf('--day') >= 0;
+// 1.0.57 --list: 순정 남은 회전 목록 흉내(세종로 사거리 우회전 → 종로 507 m 뒤 우정국로 좌회전 → 150 m 뒤 목적지).
+// 경로선이 회전 여러 개를 따라 이어지는지 본다(도우미 답과 같은 꼴 "L n;ico,sd,angle,dn;…").
+const useList = args.indexOf('--list') >= 0;
+const useStats = args.indexOf('--stats') >= 0, noShot = args.indexOf('--noshot') >= 0;
+// 1.0.63 --still <초>: 주행 대신 같은 자리 GPS 만 1초마다 보내고(정차) 그동안 화면을 몇 번 다시 그렸는지 센다. --kmh 0 과 같이.
+const stillSec = Number(opt('--still') || 0);
+// 1.0.66 --theme <none|christmas|capybara|cheesecat|citypop>: 테마별 지도 색·차 표시. --still 과 같이 쓰면 회전 목록을 넣고 사진 1장(still-<테마>-<낮밤>).
+const themeOpt = opt('--theme');
+const kmh = Number(opt('--kmh') || 43);
+const noiseM = Number(opt('--noise') || 0), noSnap = args.indexOf('--nosnap') >= 0;
+// 씨앗 고정 난수(mulberry32) → 정규분포
+let seed = 20261217;
+function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+function gauss() { return Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()); }
+let nE = 0, nN = 0;
+function noisy(p) {
+  if (!noiseM) return p;
+  // AR(1): 이웃한 초의 오차가 이어짐(실제 GPS 처럼). 정상 상태 표준편차 = noiseM
+  nE = 0.8 * nE + 0.6 * noiseM * gauss();
+  nN = 0.8 * nN + 0.6 * noiseM * gauss();
+  const k = 180 / Math.PI / 6371000;
+  return { lat: p.lat + nN * k, lon: p.lon + nE * k / Math.cos(p.lat * Math.PI / 180),
+    hd: Math.round(((p.hd + gauss() * noiseM / 2) % 360 + 360) % 360) };
+}
+const LEFT_AFTER = 507;
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 const out = opt('--out') || path.join(ROOT, 'private', 'emu', 'map2d-' + stamp);
 fs.mkdirSync(out, { recursive: true });
@@ -104,8 +134,18 @@ function shot(name) {
   if (!pid) throw new Error('테마 WebView 디버그 소켓 없음');
   cp.spawnSync(ADB, ['-s', SERIAL, 'forward', '--remove', 'tcp:' + CDP_PORT]);
   cp.spawnSync(ADB, ['-s', SERIAL, 'forward', 'tcp:' + CDP_PORT, 'localabstract:webview_devtools_remote_' + pid]);
-  await sleep(4000);
-  await evaluate('K8Home.openHome(), 1');
+  // WebView 소켓은 홈 스크립트보다 먼저 열린다. 느린 PC의 첫 로딩을 기다린다.
+  const readyUntil = Date.now() + 180000;
+  for (;;) {
+    await sleep(2000);
+    try {
+      if (await evaluate('typeof K8Home !== "undefined" && typeof K8Home.openHome === "function"', 60000)) break;
+    } catch (err) {
+      if (Date.now() >= readyUntil) throw err;
+    }
+    if (Date.now() >= readyUntil) throw new Error('홈 화면 준비 시간 초과');
+  }
+  await evaluate('K8Home.openHome(), 1', 60000);
   let info = JSON.parse(await evaluate('K8Home.map2dInfo()'));
   if (!info.on) {
     await evaluate('K8Host.performAction("map2d-toggle"), 1');
@@ -113,9 +153,26 @@ function shot(name) {
     info = JSON.parse(await evaluate('K8Home.map2dInfo()'));
   }
   console.log('설정: ' + JSON.stringify(info));
-  home(`--es emu_theme ${day ? "citypop" : "none"} --ez emu_day ${day} --ei emu_fake_speed 43`);
+  home(`--es emu_theme ${themeOpt || (day ? "citypop" : "none")} --ez emu_day ${day} --ei emu_fake_speed ${kmh}`);
   await sleep(1500);
+  home('--ez emu_map2d_snap ' + (noSnap ? 'false' : 'true'));
+  if (useStats) home('--ez emu_map2d_stats true');
 
+  if (stillSec > 0) {
+    const p = at(Math.round(cum[TURN_AT] - 150));
+    for (let i = 0; i < 3; i++) { gps(p); await sleep(1000); }
+    if (themeOpt) {
+      home(`--ei emu_turn_ico 2 --ei emu_turn_m 150 --es emu_turn_list 'L 3;2,150,180,종로;1,${LEFT_AFTER},270,우정국로;115,150,-1,'`);
+      for (let i = 0; i < 3; i++) { gps(p); await sleep(1000); }
+      shot(`still-${themeOpt}-${day ? 'day' : 'night'}`);
+    }
+    const frames = () => Number((/(\d+) frames rendered/.exec(sh('dumpsys gfxinfo io.github.k8home')) || [])[1] || 0);
+    const f0 = frames();
+    for (let i = 0; i < stillSec; i++) { gps(p); await sleep(1000); }
+    const n = frames() - f0;
+    console.log(`정차 ${stillSec}초: 화면 다시 그리기 ${n}번 (초당 ${(n / stillSec).toFixed(1)})`);
+    process.exit(0);
+  }
   // 주행: 12 m/s, 1초마다 GPS. 회전 안내는 남은 m 로.
   const total = cum[cum.length - 1], turnD = cum[TURN_AT];
   const shots = { 120: '1-start', [Math.round(turnD - 260)]: '2-turn-260m', [Math.round(turnD - 90)]: '3-turn-90m',
@@ -123,24 +180,65 @@ function shot(name) {
   const keys = Object.keys(shots).map(Number).sort((a, b) => a - b);
   let next = 0, step = 0;
   for (let d = 0; d <= total - 20; d += 12, step++) {
-    gps(at(d));
+    gps(noisy(at(d)));
     const left = Math.round(turnD - d);
     const shotNow = next < keys.length && d >= keys[next];
     // am start 는 홈 다시 열기도 하므로 4번에 한 번·사진 직전에만 회전 안내를 고친다
-    if (left > 0 && (step % 4 === 0 || shotNow)) home(`--ei emu_turn_ico 2 --ei emu_turn_m ${left}`);
+    if (useList) {
+      // 회전 목록: 첫 항목 m 는 남은 m, 나머지는 앞 회전에서의 m, angle 은 실차와 같은 역방위(북향 진입=180, 동향 진입=270)
+      const list = left > 0 ? `L 3;2,0,180,종로;1,${LEFT_AFTER},270,우정국로;115,150,-1,` : 'L 2;1,0,270,우정국로;115,150,-1,';
+      const m = left > 0 ? left : LEFT_AFTER + left;
+      if (step % 4 === 0 || shotNow || (left <= 0 && left > -13)) home(`--ei emu_turn_ico ${left > 0 ? 2 : 1} --ei emu_turn_m ${m} --es emu_turn_list '${list}'`);
+    } else if (left > 0 && (step % 4 === 0 || shotNow)) home(`--ei emu_turn_ico 2 --ei emu_turn_m ${left}`);
     else if (left <= 0 && left > -13) home('--ei emu_turn_ico -1');
     if (shotNow) {
       await sleep(1300);
-      shot(shots[keys[next]] + (day ? '-day' : '-night'));
+      if (!noShot) shot(shots[keys[next]] + (day ? '-day' : '-night'));
       next++;
     } else {
       await sleep(250);
     }
   }
+  if (useStats) { home('--ez emu_map2d_stats false'); await sleep(800); }
   const log = sh('logcat -d -v time -s K8Map2d:* K8Home:I AndroidRuntime:E');
   fs.writeFileSync(path.join(out, 'logcat.txt'), log);
   const renders = log.split('\n').filter(l => / render /.test(l));
   console.log('그리기 ' + renders.length + '번' + (renders.length ? ' · 마지막: ' + renders[renders.length - 1].replace(/.*render /, '') : ''));
   if (/FATAL EXCEPTION|AndroidRuntime/.test(log)) { console.log('앱 오류 있음: logcat.txt'); process.exitCode = 1; }
+  const routes = log.split('\n').filter(l => / route /.test(l)).map(l => l.replace(/.*route /, ''));
+  console.log('경로선 끝난 이유: ' + (routes.join(' → ') || '(없음)'));
+  const ms = renders.map(l => Number((/ in (\d+)ms/.exec(l) || [])[1])).filter(x => x >= 0);
+  if (ms.length) console.log('큰 그림 그리기(작업 스레드) ' + ms.length + '번 평균 ' + Math.round(ms.reduce((a, b) => a + b, 0) / ms.length) + 'ms 최대 ' + Math.max(...ms) + 'ms');
+  if (useStats) {
+    const st = log.split('\n').filter(l => / stats draw /.test(l)).pop();
+    console.log('프레임 성능: ' + (st ? st.replace(/.*stats draw /, 'draw ') : '(기록 없음)'));
+    // 도로 자석: 실제 길(PATH)에서 떨어진 거리·방향 오차. GPS 원래(raw) vs 화면 목표(disp)
+    const fixes = log.split('\n').map(l => /snapfix raw=([\d.]+),([\d.]+) disp=([\d.]+),([\d.]+) h=(\d+) dh=(\d+)/.exec(l)).filter(Boolean);
+    if (fixes.length) {
+      const near = (lat, lon) => {
+        let best = 1e9, bh = 0;
+        for (let i = 1; i < PATH.length; i++) {
+          const a = PATH[i - 1], b = PATH[i], k = Math.PI / 180, c = Math.cos(a[0] * k) * 6371000 * k, m = 6371000 * k;
+          const bx = (b[1] - a[1]) * c, by = (b[0] - a[0]) * m, px = (lon - a[1]) * c, py = (lat - a[0]) * m;
+          const dd = bx * bx + by * by; let t = dd ? (px * bx + py * by) / dd : 0; t = Math.max(0, Math.min(1, t));
+          const d = Math.hypot(px - bx * t, py - by * t);
+          if (d < best) { best = d; bh = bearing(a, b); }
+        }
+        return [best, bh];
+      };
+      const adiff = (a, b) => { let d = ((a - b) % 360 + 540) % 360 - 180; return Math.abs(d); };
+      const sum = { raw: [], disp: [], rh: [], dh: [] };
+      for (const f of fixes) {
+        const r = near(+f[1], +f[2]), q = near(+f[3], +f[4]);
+        sum.raw.push(r[0]); sum.disp.push(q[0]); sum.rh.push(adiff(+f[5], r[1])); sum.dh.push(adiff(+f[6], q[1]));
+      }
+      const avg = a => (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1);
+      const p95 = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length * 0.95)].toFixed(1);
+      // 방향 흔들림: 이웃한 GPS 사이 화면 방향 바뀜(회전 구간 빼고, 실제 길 방향이 같은 곳만)
+      const jit = key => { const v = []; for (let i = 1; i < fixes.length; i++) { const a = +fixes[i - 1][key], b = +fixes[i][key]; const d = adiff(a, b); if (d < 45) v.push(d); } return v; };
+      console.log(`도로 자석${noSnap ? '(끔)' : ''}: GPS ${fixes.length}번 · 길에서 떨어진 거리 원래 평균 ${avg(sum.raw)}m·95% ${p95(sum.raw)}m → 화면 평균 ${avg(sum.disp)}m·95% ${p95(sum.disp)}m`
+        + ` · 방향 오차 원래 ${avg(sum.rh)}° → 화면 ${avg(sum.dh)}° · 방향 흔들림(1초) 원래 ${avg(jit(5))}° → 화면 ${avg(jit(6))}°`);
+    }
+  }
   console.log('결과: ' + out);
 })().catch(e => { console.error(e.message || e); process.exit(1); });

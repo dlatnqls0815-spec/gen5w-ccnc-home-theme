@@ -43,6 +43,12 @@ SCENES = [
     ("7b-city-typ0", 310, 2, "중앙로", "우회전", "", (1, 470)),
     ("8-destination", 120, 115, "사무실", "목적지", "", None),
 ]
+# 실차와 같은 차선 형식. 마지막 차선만 우회전 추천.
+# 1.0.65: 1차선 좌회전·U턴, 2·3차선 직진, 4차선 직진·우회전(추천 우회전) → "1353,03,03,0322 <남은 m>"
+LANE_RIGHT = ("[NEngRG][P][Lane][123] rd:310 "
+              + "[lane:0 level:0 vari:0 over:2 skip:0 dir:9 idx:14 valid:3 dir:6 idx:10 valid:3]"
+              + "[lane:0 level:0 vari:0 over:1 skip:0 dir:0 idx:1 valid:3]" * 2
+              + "[lane:0 level:0 vari:0 over:2 skip:0 dir:0 idx:16 valid:3 dir:3 idx:3 valid:2] RHD:0")
 GUIDE_END = "  [2566][ccos::HResult HGuidanceProxy:::  999] [NEngRG][S][TBT][%llu] guide end.378450"
 
 # 1.0.45 계기판 보완(상시 유지) + 2번째 회전 거리 + 과속단속·안전운행 카드 검증 줄(실차 2026-12-03·12-12 형식)
@@ -90,12 +96,29 @@ def emit(adb, tmp, lines, times, tag="Navi", prio="i", uid=NAVI_UID):
     f = tmp / "tbt_line.txt"
     f.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     adb.push(f, "/data/local/tmp/tbt_line.txt")
-    adb.sh("chmod 644 /data/local/tmp/tbt_line.txt")
-    for i in range(times):
-        adb.sh(f"su {uid} sh -c 'while IFS= read -r l; do log -p {prio} -t {tag} \"$l\"; done < /data/local/tmp/tbt_line.txt'",
-               check=False)
-        if i < times - 1:
-            time.sleep(1.0)
+    # PC가 바쁠 때도 두 줄 간격이 벌어져 회전 정보가 만료되지 않도록 기기 안에서 반복한다.
+    adb.sh("chmod 644 /data/local/tmp/tbt_line.txt && "
+           f"su {uid} sh -c 'i=0; while [ $i -lt {times} ]; do "
+           f"while IFS= read -r l; do log -p {prio} -t {tag} \"$l\"; done < /data/local/tmp/tbt_line.txt; "
+           f"i=$((i+1)); if [ $i -lt {times} ]; then sleep 1; fi; done'")
+
+
+def emit_alert(adb, tmp, cluster, guide):
+    """거리·경보가 같은 시점의 값이 되도록 한 번에 전달한다. PC에서 adb 호출 사이에 수 초가 걸릴 수 있다."""
+    import shlex
+    # 앱은 종류·제한 속도·과속 여부가 바뀔 때만 로그를 남긴다. 거리 없는 계기판 줄이
+    # 먼저 오면 지도에 거리가 나타나도 처음의 m=-1만 남으므로 거리 포함 줄부터 보낸다.
+    script = []
+    for i in range(3):
+        if i:
+            script.append("sleep 1")
+        script.extend("log -p i -t ExSL " + shlex.quote(line) for line in guide)
+        if not i:
+            script.extend("log -p i -t CoNA " + shlex.quote(line) for line in cluster)
+    path = tmp / "tbt_alert.sh"
+    path.write_bytes(("\n".join(script) + "\n").encode("utf-8"))
+    adb.push(path, "/data/local/tmp/tbt_alert.sh")
+    adb.sh(f"chmod 644 /data/local/tmp/tbt_alert.sh && su {NAVI_UID} sh /data/local/tmp/tbt_alert.sh")
 
 
 def shot(adb, out, name):
@@ -126,11 +149,22 @@ def main():
             adb.sh("am force-stop io.github.k8home", check=False)
             adb.sh("logcat -c", check=False)
             adb.sh("am start -n io.github.k8home/.HomeActivity --ez emu_fake_map true --ei emu_fake_speed 50", check=False)
+            # 느린 PC에서는 앱 시작 뒤 첫 화면이 늦게 뜬다. 첫 안내를 실제로 받는지 보고 시험을 시작한다.
             time.sleep(10)
+            warmup = LINE.format(typ=0, n=1, rd=450, sd=450, ico=1, dn="시험", pn="좌회전", tn="")
+            for _ in range(15):
+                emit(adb, tmp, [warmup], 4)
+                if "home map tbt ico=1 m=450 " in adb.sh("logcat -d -v brief -s K8Home", check=False):
+                    break
+            else:
+                raise RuntimeError("홈 화면에서 첫 회전 안내를 받지 못함")
+            emit(adb, tmp, [GUIDE_END], 1)
+            time.sleep(3)
             log = adb.sh("logcat -d -v brief -s K8Home", check=False)
             if "emu fake home map on" not in log:
                 problems.append("가짜 지도 칸이 안 켜짐(에뮬레이터 시험 모드)")
             shot(adb, out, "0-no-guidance")
+            adb.sh("logcat -c")
             for name, rd, ico, dn, pn, tn, nxt in SCENES:
                 typ = 0 if name.endswith("-typ0") else 1
                 lines = [LINE.format(typ=typ, n=1, rd=rd, sd=1587, ico=ico, dn=dn, pn=pn, tn=(" tn:" + tn) if tn else "")]
@@ -138,13 +172,19 @@ def main():
                     lines.append(LINE.format(typ=typ, n=2, rd=rd + nxt[1], sd=nxt[1], ico=nxt[0], dn="다음", pn="다음", tn=""))
                 want = f"ico={ico} "
                 want_next = f"next={nxt[0]}/{nxt[1]}" if nxt else "next=-1/-1"
-                if typ == 0: want += f"m={rd} "
+                if typ == 0:
+                    want += f"m={rd} "
+                    lines.append(LANE_RIGHT)
                 emit(adb, tmp, lines, 5)
                 shot(adb, out, name)
                 log = adb.sh("logcat -d -v brief -s K8Home", check=False)
                 got = [l for l in log.splitlines() if "home map tbt ico=" in l]
                 last = got[-1].split("home map tbt ", 1)[1].strip() if got else "(없음)"
                 ok = bool(got) and want in got[-1] and want_next in got[-1]
+                if typ == 0:
+                    ok = ok and "lanes=1353,03,03,0322 " in last
+                elif name == "8-destination":
+                    ok = ok and last.endswith("lanes=")
                 print(f"{name}: {last}  → {'OK' if ok else '확인 필요'}")
                 if not ok:
                     problems.append(f"{name}: 테마 로그에 {want}{want_next} 없음 (마지막: {last})")
@@ -170,9 +210,34 @@ def main():
             if not ok_cl:
                 problems.append(f"10-cluster-persist: 계기판 상시 유지·다음 거리 실패 ({last})")
 
+            # 10b) 1.0.57 남은 회전 목록 5개(2D 지도 경로선용): 실차 2026-12-16 묶음 꼴 → 테마 list=5,
+            #      회전 하나 지남(guide end) + 계기판이 다음 회전(좌회전 90 m)을 알림 → 맨 앞을 빼고 list=4
+            burst = [LINE.format(typ=0, n=n, rd=rd, sd=sd, ico=ico, dn=dn, pn=pn, tn="")
+                     for n, rd, sd, ico, dn, pn in [(1, 350, 1102, 2, "상공로", "우회전"), (2, 440, 90, 1, "대해로91번길", "좌회전"),
+                                                    (3, 504, 64, 1, "", "좌회전"), (4, 524, 20, 2, "", "우회전"),
+                                                    (5, 532, 8, 115, "사무실", "목적지")]]
+            emit(adb, tmp, burst, 3)
+            log = adb.sh("logcat -d -v brief -s K8Home", check=False)
+            got = [l for l in log.splitlines() if "home map tbt ico=" in l]
+            last = got[-1].split("home map tbt ", 1)[1].strip() if got else "(없음)"
+            ok_l5 = bool(got) and "ico=2 " in got[-1] and "list=5" in got[-1]
+            print(f"10b-list-5: {last}  → {'OK' if ok_l5 else '확인 필요'}")
+            if not ok_l5:
+                problems.append(f"10b-list-5: 회전 목록 5개가 안 옴 ({last})")
+            cl_left = CL_PE02.replace("TBT_DisplayType 67", "TBT_DisplayType 70").replace("TBT_DistanceTurnPoint 350", "TBT_DistanceTurnPoint 90")
+            emit(adb, tmp, [GUIDE_END], 1)
+            emit(adb, tmp, [cl_left], 3, tag="CoNA")
+            log = adb.sh("logcat -d -v brief -s K8Home", check=False)
+            got = [l for l in log.splitlines() if "home map tbt ico=" in l]
+            last = got[-1].split("home map tbt ", 1)[1].strip() if got else "(없음)"
+            ok_l4 = bool(got) and "ico=1 m=90" in got[-1] and "list=4" in got[-1]
+            print(f"10b-list-shift: {last}  → {'OK' if ok_l4 else '확인 필요'}")
+            if not ok_l4:
+                problems.append(f"10b-list-shift: 회전 하나 지난 뒤 목록 4개로 안 줄어듦 ({last})")
+
             # 11) 회전 지시 바로 밑 신호·과속 단속(60 km/h, 350m, 정상 속도)
-            emit(adb, tmp, [TRAP_LINE.format(over=0, sl=60, wz=0, sit=5, csa=3)], 1, tag="CoNA")
-            emit(adb, tmp, [SAFE_LINE.format(t=2, st=0, rd=0), CAM_LINE.format(t=0, ct=6, sl=60, rd=350)], 3, tag="ExSL")
+            emit_alert(adb, tmp, [TRAP_LINE.format(over=0, sl=60, wz=0, sit=5, csa=3)],
+                       [SAFE_LINE.format(t=2, st=0, rd=0), CAM_LINE.format(t=0, ct=6, sl=60, rd=350)])
             shot(adb, out, "11-alert-signal-60")
             log = adb.sh("logcat -d -v brief -s K8Home", check=False)
             al = [l for l in log.splitlines() if "home map alert kind=" in l]
@@ -182,8 +247,8 @@ def main():
                 problems.append("11-alert-signal-60: 신호·과속 단속 표시 실패")
 
             # 12) 과속 경보(빨간 강조, 60 km/h, 180m, over=1)
-            emit(adb, tmp, [TRAP_LINE.format(over=1, sl=60, wz=0, sit=5, csa=3)], 1, tag="CoNA")
-            emit(adb, tmp, [CAM_LINE.format(t=0, ct=6, sl=60, rd=180)], 3, tag="ExSL")
+            emit_alert(adb, tmp, [TRAP_LINE.format(over=1, sl=60, wz=0, sit=5, csa=3)],
+                       [CAM_LINE.format(t=0, ct=6, sl=60, rd=180)])
             shot(adb, out, "12-alert-overspeed")
             log = adb.sh("logcat -d -v brief -s K8Home", check=False)
             al = [l for l in log.splitlines() if "home map alert kind=" in l]
@@ -193,8 +258,8 @@ def main():
                 problems.append("12-alert-overspeed: 과속 경보 표시 실패")
 
             # 13) 어린이보호구역 단속(30 km/h, 150m)
-            emit(adb, tmp, [TRAP_LINE.format(over=0, sl=30, wz=0, sit=5, csa=6)], 1, tag="CoNA")
-            emit(adb, tmp, [SAFE_LINE.format(t=0, st=13, rd=0), CAM_LINE.format(t=0, ct=7, sl=30, rd=150)], 3, tag="ExSL")
+            emit_alert(adb, tmp, [TRAP_LINE.format(over=0, sl=30, wz=0, sit=5, csa=6)],
+                       [SAFE_LINE.format(t=0, st=13, rd=0), CAM_LINE.format(t=0, ct=7, sl=30, rd=150)])
             shot(adb, out, "13-alert-school-cam")
             log = adb.sh("logcat -d -v brief -s K8Home", check=False)
             al = [l for l in log.splitlines() if "home map alert kind=" in l]
@@ -204,8 +269,8 @@ def main():
                 problems.append("13-alert-school-cam: 어린이보호구역 단속 표시 실패")
 
             # 14) 길안내 종료(도착) + 자유 주행 과속방지턱(80m)
-            emit(adb, tmp, [CL_ARRIVED, TRAP_LINE.format(over=3, sl=0, wz=8, sit=9, csa=59)], 1, tag="CoNA")
-            emit(adb, tmp, [CAM_LINE.format(t=10, ct=0, sl=0, rd=0), SAFE_LINE.format(t=0, st=1, rd=80)], 3, tag="ExSL")
+            emit_alert(adb, tmp, [CL_ARRIVED, TRAP_LINE.format(over=3, sl=0, wz=8, sit=9, csa=59)],
+                       [CAM_LINE.format(t=10, ct=0, sl=0, rd=0), SAFE_LINE.format(t=0, st=1, rd=80)])
             shot(adb, out, "14-free-drive-bump")
             log = adb.sh("logcat -d -v brief -s K8Home", check=False)
             al = [l for l in log.splitlines() if "home map alert kind=" in l]

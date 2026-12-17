@@ -2,11 +2,13 @@ package io.github.k8home;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.os.Debug;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
@@ -29,18 +31,34 @@ import java.util.Map;
  * 그리기: 작업 스레드가 차 둘레를 북쪽 위로 큰 그림(base, RGB_565) 한 장에 미리 그려 두고, 화면은 매 프레임 그 그림을
  * 차 위치·방향만큼 옮기고 돌려 붙인다(가벼움). 차가 그림 가장자리에 가까워지거나 축척·주야간이 바뀌면 새로 그린다.
  * 글자(건물·장소·도로 이름)는 매 프레임 바로 세워 그린다.
+ *
+ * 1.0.58: UI 스레드(onDraw·경로 계산)는 매 프레임 객체를 만들지 않는다(위치 배열·글자 자리 상자·경로선 Path 를 필드로 다시 씀).
+ * 꺾쇠는 Path 하나로 미리 만들어 한 번에 그리고, 도로 이름은 놓을 구간(가장 긴 구간)을 작업 스레드에서 미리 골라 둔다.
+ *
+ * 1.0.60 도로 자석(표시 전용 맵 매칭): GPS 가 올 때마다(1초) 진행 방향과 맞는 가까운 도로(Map2dRoute.snap)로의 차이를
+ * 보정값으로 정하고, 위치 보간과 같은 시간에 이전 보정값에서 새 보정값으로 옮긴다(튀지 않음). 12 m 안은 완전히,
+ * 28 m 까지 점점 약하게, 그 밖은 GPS 그대로(주차장·지도에 없는 길). 방향도 도로와 15° 안이면 도로 방위로(30° 까지 약하게).
+ * 거의 멈춰 있으면 보정값을 그대로 둔다. 경로선 계산(trace)은 예전처럼 GPS 원래 위치·방향으로 한다(정확도 시험 그대로).
  */
 final class Map2dView extends View {
     interface Listener {
         void readyChanged(boolean ready);
+        void scaleChanged(int mode, int meters);
     }
+
+    static final int SCALE_AUTO = 0, SCALE_50 = 1, SCALE_100 = 2;
+    private static final float PPM_50 = 2.0f;
+    private static final float PPM_100 = 1.0f;
+    private static final float PPM_200 = 0.72f;
 
     private static final String TAG = "K8Map2d";
     private static final float CAR_Y = 0.66f;
     /** 글자·차 표시 크기 기준: 화면 높이(차 720px). 지도 칸 높이로 잡으면 카드 크기에 따라 너무 작아진다. */
     private float unit() {
-        return Math.max(480, getResources().getDisplayMetrics().heightPixels) / 720f;
+        if (unitCache <= 0) unitCache = Math.max(480, getResources().getDisplayMetrics().heightPixels) / 720f;
+        return unitCache;
     }
+    private float unitCache;
     private static final int MAX_TILES = 24;
 
     private final Listener listener;
@@ -58,18 +76,39 @@ final class Map2dView extends View {
     private double fromX, fromY, toX, toY;
     private float fromH, toH;
     private long fromT, toT, lastFixAt;
+    // 1.0.60 도로 자석: 보간 위치·방향에 더하는 보정값(단위 좌표·도). from→to 를 위치 보간과 같은 시간(fromT..toT)에 옮긴다.
+    private double offFromX, offFromY, offToX, offToY;
+    private float hOffFrom, hOffTo;
+    private int snapC = -1;
+    private Map2dRoute.Graph snapGraph;
+    private boolean snapped;
+    private final double[] snapBuf = new double[4];
+    private static final double SNAP_FULL_M = 12;
+    private static boolean snapOn = true;
 
-    // 축척(px/m)
-    private float targetPpm = 2.0f, zoomFrom = 2.0f;
+    // 축척(px/m): 50m = 2.0, 100m = 1.0, 고속 200m = 0.72
+    private int scaleMode = SCALE_AUTO;
+    private float targetPpm = PPM_50, zoomFrom = PPM_50;
     private long zoomAt;
     private static final long ZOOM_MS = 700;
 
     // 회전 안내 → 경로선
-    private int[] turns;
+    /** 1.0.57: 순정 남은 회전 목록(최대 5개). 없으면 null. */
+    private Map2dRoute.Turn[] turns;
+    private String turnsLogged = "", routeStopLogged = "";
+    /** 회전 목록을 받은 때의 차 자리: 다음 목록이 올 때까지 그 뒤 간 거리만큼 첫 회전 m 를 줄인다(GPS 는 1초, 회전 거리는 늦게 바뀜). */
+    private double turnsAtX, turnsAtY;
     private Map2dRoute.Result route;
     private double routeCx, routeCy;
-    private Path routePath, turnArrow;
-    private float[] chevrons;   // x, y, 각도 번갈아(base 좌표)
+    /** 1.0.64: 새 경로선을 못 그릴 때 직전 선을 이만큼(시간·거리) 둔다. */
+    private static final long ROUTE_HOLD_MS = 12000;
+    private static final double ROUTE_HOLD_M = 250;
+    private long routeOkAt;
+    private int lastRouteStartId = -1, lastRouteTurnId = -1;
+    // 1.0.58: 경로선·꺾쇠·회전 화살표 Path 는 다시 쓴다(routeReady = 지금 route·routeBase 로 만들어 둠)
+    private final Path routePath = new Path(), turnArrow = new Path(), chevronPath = new Path();
+    private boolean routeReady, hasTurnArrow, hasChevrons;
+    private float[] routeBp = new float[256], arrowPts = new float[64];
     private Base routeBase;
 
     private volatile Base base;
@@ -83,18 +122,113 @@ final class Map2dView extends View {
     private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path carPath = new Path();
-    private final List<RectF> placed = new ArrayList<RectF>();
+    // 1.0.58: 글자 자리 상자는 미리 만든 것을 다시 쓴다(매 프레임 new RectF 없음)
+    private RectF[] placed = new RectF[48];
+    private int placedN;
+    private final RectF probe = new RectF();
+    private final String[] usedRoads = new String[8];
+    private final double[] posBuf = new double[2];
+    private final StringBuilder turnsKey = new StringBuilder();
 
     // ---- 색(docs/map2d-concept.html 과 같은 계열) ----
     static final class Pal {
         int land, forest, park, water, bldg, bldgEdge, rail, ink, haloC, roadInk, hospital, parkInk, station, note;
         final int[] casing = new int[8], fill = new int[8];
+        /** 1.0.66: 경로선(테두리·안)·진행 꺾쇠·회전 화살표(테두리·안)·차 표시 모양(테마 번호). */
+        int routeCase = 0xFF267880, routeFill = 0xFF38A3AD, chevron = 0xFFFFFFFF, arrowCase = 0xFF354550, arrowFill = 0xFFFFFFFF;
+        int car;
     }
 
-    private static final Pal DAY = palette(true), NIGHT = palette(false);
+    // 1.0.66: 테마별 지도 색·차 표시(테마 선택은 index.html → K8Host.setHomeThemeStyle). 0 기본 ccNC · 1 크리스마스 · 2 카피바라 · 3 치즈냥 · 4 시티팝
+    static final int TH_NONE = 0, TH_XMAS = 1, TH_CAPY = 2, TH_CAT = 3, TH_CITY = 4;
+    private static final Pal[] PALS = new Pal[10];
+    static {
+        for (int t = 0; t < 5; t++) {
+            PALS[t * 2] = palette(true, t);
+            PALS[t * 2 + 1] = palette(false, t);
+        }
+    }
 
-    static Pal pal(boolean day) { return day ? DAY : NIGHT; }
+    static Pal pal(boolean day) { return pal(day, TH_NONE); }
+
+    static Pal pal(boolean day, int theme) { return PALS[Math.max(0, Math.min(4, theme)) * 2 + (day ? 0 : 1)]; }
+
+    static int themeOf(String season) {
+        if ("christmas".equals(season)) return TH_XMAS;
+        if ("capybara".equals(season)) return TH_CAPY;
+        if ("cheesecat".equals(season)) return TH_CAT;
+        if ("citypop".equals(season)) return TH_CITY;
+        return TH_NONE;
+    }
+
+    private static int mix(int a, int b, float t) {
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        return 0xFF000000 | (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
+    }
+
+    private static Pal palette(boolean day, int theme) {
+        Pal p = palette(day);
+        p.car = theme;
+        int tint;
+        switch (theme) {
+            case TH_XMAS:
+                if (day) {
+                    p.land = 0xFFF1EEE8; p.forest = 0xFFDCE6D2; p.park = 0xFFBFDCC2; p.water = 0xFF9CCBE6;
+                    p.bldg = 0xFFDCD5CC; p.bldgEdge = 0xFFC8BFB3; p.ink = 0xFF3A3028; p.roadInk = 0xFF6E5E4E;
+                    p.routeCase = 0xFF8A2430; p.routeFill = 0xFFD9434F;
+                } else {
+                    p.land = 0xFF141B2B; p.forest = 0xFF17282A; p.park = 0xFF1C4436; p.water = 0xFF1F3F63;
+                    p.bldg = 0xFF323E58; p.bldgEdge = 0xFF3E4B67; p.ink = 0xFFF3EBDD; p.haloC = 0xFF141B2B; p.roadInk = 0xFFE8DCC4;
+                    p.routeCase = 0xFF6B4E1E; p.routeFill = 0xFFE8C46A; p.chevron = 0xFF8E1F2A; p.arrowCase = 0xFF6B1A22;
+                }
+                tint = day ? 0xFFC9A46A : 0xFFC6A76C;
+                break;
+            case TH_CAPY:
+                if (day) {
+                    p.land = 0xFFF5EEE2; p.forest = 0xFFE2E6CE; p.park = 0xFFC9DDB0; p.water = 0xFF9FD0DC;
+                    p.bldg = 0xFFE3D3BC; p.bldgEdge = 0xFFD2BFA3; p.ink = 0xFF4A3424; p.haloC = 0xFFFAF4EA; p.roadInk = 0xFF7A5E44;
+                    p.routeCase = 0xFF8A5418; p.routeFill = 0xFFE59A3A;
+                } else {
+                    p.land = 0xFF221A14; p.forest = 0xFF242A1A; p.park = 0xFF34472A; p.water = 0xFF2A4A55;
+                    p.bldg = 0xFF4A3A2C; p.bldgEdge = 0xFF574535; p.ink = 0xFFF6E9D6; p.haloC = 0xFF241B14; p.roadInk = 0xFFE8D6BC;
+                    p.routeCase = 0xFF7A4A16; p.routeFill = 0xFFF0B45C; p.arrowCase = 0xFF4A2E12;
+                }
+                tint = 0xFFB88234;
+                break;
+            case TH_CAT:
+                if (day) {
+                    p.land = 0xFFF5F1FA; p.forest = 0xFFE2E8D8; p.park = 0xFFCFE3CF; p.water = 0xFFA9C7EE;
+                    p.bldg = 0xFFE1D9EE; p.bldgEdge = 0xFFCFC4E3; p.ink = 0xFF3A2E58; p.haloC = 0xFFF9F6FC; p.roadInk = 0xFF6A5A8A;
+                    p.routeCase = 0xFF9A7024; p.routeFill = 0xFFF2C14E; p.chevron = 0xFF6B4E12;
+                } else {
+                    p.land = 0xFF1C1733; p.forest = 0xFF1D2430; p.park = 0xFF2A4A46; p.water = 0xFF27386A;
+                    p.bldg = 0xFF3B3260; p.bldgEdge = 0xFF473D70; p.ink = 0xFFF3EEFF; p.haloC = 0xFF1C1733; p.roadInk = 0xFFDCD3F2;
+                    p.routeCase = 0xFF8A6A1E; p.routeFill = 0xFFF5D278; p.chevron = 0xFF6B4E12; p.arrowCase = 0xFF3A2E58;
+                }
+                tint = day ? 0xFF9A86C8 : 0xFF8E7CC8;
+                break;
+            case TH_CITY:
+                if (day) {
+                    p.land = 0xFFF1F4FB; p.forest = 0xFFDCEBE4; p.park = 0xFFC4E6DA; p.water = 0xFF95CDEF;
+                    p.bldg = 0xFFDCD6EE; p.bldgEdge = 0xFFC9C0E2; p.ink = 0xFF2E2650; p.haloC = 0xFFF6F7FC; p.roadInk = 0xFF5A5284;
+                    p.routeCase = 0xFFB0347E; p.routeFill = 0xFFFF7EC8;
+                } else {
+                    p.land = 0xFF181332; p.forest = 0xFF1A2236; p.park = 0xFF1F4150; p.water = 0xFF1B3F6E;
+                    p.bldg = 0xFF372C5C; p.bldgEdge = 0xFF46396E; p.ink = 0xFFF0EAFF; p.haloC = 0xFF181332; p.roadInk = 0xFFCFE9F5;
+                    p.routeCase = 0xFF8E2D6A; p.routeFill = 0xFFFF6FBF; p.arrowCase = 0xFF3A1D4E;
+                }
+                tint = day ? 0xFFA88AD8 : 0xFF7A6AC8;
+                break;
+            default:
+                return p;
+        }
+        for (int i = 0; i < 8; i++) {   // 도로도 테마 쪽으로 살짝 물들인다(밤은 진하게, 낮은 흰 도로 유지)
+            p.fill[i] = mix(p.fill[i], tint, day ? 0.06f : 0.30f);
+            p.casing[i] = mix(p.casing[i], day ? tint : p.land, day ? 0.22f : 0.45f);
+        }
+        p.rail = mix(p.rail, tint, 0.3f);
+        return p;
+    }
 
     private static Pal palette(boolean day) {
         Pal p = new Pal();
@@ -128,6 +262,22 @@ final class Map2dView extends View {
         int x, y, kind, prio;
         String text;
         float width;
+        /** 1.0.65: 이번 프레임에 이미 그렸으면 labelFrame. */
+        int stamp;
+    }
+
+    // 1.0.65: 건물 이름이 나왔다 사라졌다 함(실차) — 프레임마다 처음부터 겹침을 다시 따져 비슷한 두 이름이 번갈아 이겼다.
+    // 지난 프레임에 보인 이름(지도 좌표로 기억, 큰 그림을 다시 만들어도 같음)을 같은 단계에서 먼저 놓는다.
+    private int labelFrame;
+    private int[] prevLX = new int[64], prevLY = new int[64], curLX = new int[64], curLY = new int[64];
+    private int prevLN, curLN;
+    private int laneCount;
+
+    /** 1.0.65: 지도 아래 차선 막대 칸 수(0 = 없음). 그 자리에 이름표를 놓지 않는다. */
+    void setLaneCount(int n) {
+        if (n == laneCount) return;
+        laneCount = n;
+        invalidate();
     }
 
     private static final class RoadLabel {
@@ -135,6 +285,9 @@ final class Map2dView extends View {
         String text;
         float width;
         int cls;
+        /** 1.0.58: 글자를 얹을 가장 긴 구간(단위 좌표)과 길이. 화면 변환은 회전+같은 배율이라 가장 긴 구간이 늘 같다. */
+        int ax, ay, bx, by;
+        double ulen;
     }
 
     private static final class Base {
@@ -142,13 +295,25 @@ final class Map2dView extends View {
         double ax, ay, scale, mpu;
         float ppm;
         boolean day;
+        int theme;
         int size, tiles;
+        int firstKind;
+        float heading;
         Label[] labels;
+        /** 1.0.59: labelFrom[p] = 중요도 p 이하가 시작하는 labels 자리(내림차순 정렬). 단계마다 위 중요도를 다시 훑지 않게. */
+        int[] labelFrom;
         RoadLabel[] roads;
         Map2dRoute.Graph graph;
     }
 
     // 작업 스레드 전용
+    private final Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG), measureBold = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint roadMeasure = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint renderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path areaPath = new Path();
+    /** 1.0.58: 직전 큰 그림과 칸 묶음이 같으면 경로 그래프를 다시 만들지 않는다. */
+    private List<Map2dData.Tile> graphTiles;
+    private Map2dRoute.Graph graphCache;
     private final LinkedHashMap<Long, Map2dData.Tile> cache = new LinkedHashMap<Long, Map2dData.Tile>(32, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Long, Map2dData.Tile> e) { return size() > MAX_TILES; }
     };
@@ -165,6 +330,13 @@ final class Map2dView extends View {
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
+        measureBold.setTypeface(Typeface.DEFAULT_BOLD);
+        for (int i = 0; i < placed.length; i++) placed[i] = new RectF();   // 글자 자리 상자는 미리(그리는 중엔 안 만듦)
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        unitCache = 0;
     }
 
     // ---------------------------------------------------------------- 바깥에서 부르는 것(UI 스레드)
@@ -174,7 +346,11 @@ final class Map2dView extends View {
         if (old == d) return;
         data = d;
         worker.post(new Runnable() {
-            @Override public void run() { cache.clear(); }
+            @Override public void run() {
+                cache.clear();
+                graphTiles = null;
+                graphCache = null;
+            }
         });
         base = null;
         readySent = false;
@@ -200,20 +376,78 @@ final class Map2dView extends View {
         invalidate();
     }
 
-    /** 차속으로 축척 3단계(가까이 2.0 · 중간 1.4 · 멀리 0.95 px/m). 올라갈 때 50·90, 내려올 때 40·80 km/h. */
+    private int theme = TH_NONE;
+
+    /** 1.0.66: 시즌 테마(none/christmas/capybara/cheesecat/citypop) — 지도 색·경로선·차 표시. */
+    void setTheme(String season) {
+        int t = themeOf(season);
+        if (t == theme) return;
+        theme = t;
+        invalidate();
+    }
+
+    static int scaleModeOf(String pref) {
+        if ("50".equals(pref)) return SCALE_50;
+        if ("100".equals(pref)) return SCALE_100;
+        return SCALE_AUTO;
+    }
+
+    static String scaleModePref(int mode) {
+        if (mode == SCALE_50) return "50";
+        if (mode == SCALE_100) return "100";
+        return "auto";
+    }
+
+    int scaleMode() {
+        return scaleMode;
+    }
+
+    int scaleMeters() {
+        return targetPpm >= 1.5f ? 50 : targetPpm >= 0.85f ? 100 : 200;
+    }
+
+    /** 1.0.68: 축척 모드 전환(AUTO / 50m / 100m). */
+    void setScaleMode(int mode, boolean animate) {
+        int m = mode == SCALE_50 ? SCALE_50 : mode == SCALE_100 ? SCALE_100 : SCALE_AUTO;
+        boolean changed = m != scaleMode;
+        scaleMode = m;
+        float want;
+        if (m == SCALE_50) want = PPM_50;
+        else if (m == SCALE_100) want = PPM_100;
+        else want = speed >= 90 ? PPM_200 : speed >= 50 ? PPM_100 : PPM_50;
+        if (want != targetPpm) {
+            applyTargetPpm(want, animate);
+        } else if (changed && listener != null) {
+            listener.scaleChanged(scaleMode, scaleMeters());
+        }
+    }
+
+    /** 1.0.68: 단일 버튼 순환(AUTO -> 50m -> 100m -> AUTO). */
+    int cycleScaleMode() {
+        int next = scaleMode == SCALE_AUTO ? SCALE_50 : scaleMode == SCALE_50 ? SCALE_100 : SCALE_AUTO;
+        setScaleMode(next, true);
+        Log.i(TAG, "scale cycle mode=" + scaleModePref(scaleMode) + " " + scaleMeters() + "m ppm=" + targetPpm);
+        return scaleMode;
+    }
+
+    private void applyTargetPpm(float want, boolean animate) {
+        long now = SystemClock.uptimeMillis();
+        zoomFrom = animate ? shownPpm(now) : want;
+        zoomAt = animate ? now : 0L;
+        targetPpm = want;
+        invalidate();
+        if (listener != null) listener.scaleChanged(scaleMode, scaleMeters());
+    }
+
+    /** 차속으로 AUTO 축척 3단계(50m=2.0 · 100m=1.0 · 200m=0.72 px/m). 올라갈 때 50·90, 내려올 때 40·80 km/h. */
     void setSpeed(int kmh) {
         speed = kmh;
-        if (kmh < 0) return;
+        if (kmh < 0 || scaleMode != SCALE_AUTO) return;
         float want;
-        if (targetPpm >= 2.0f) want = kmh >= 90 ? 0.95f : kmh >= 50 ? 1.4f : 2.0f;
-        else if (targetPpm >= 1.4f) want = kmh >= 90 ? 0.95f : kmh < 40 ? 2.0f : 1.4f;
-        else want = kmh < 40 ? 2.0f : kmh < 80 ? 1.4f : 0.95f;
-        if (want != targetPpm) {
-            zoomFrom = shownPpm(SystemClock.uptimeMillis());
-            zoomAt = SystemClock.uptimeMillis();
-            targetPpm = want;
-            invalidate();
-        }
+        if (targetPpm >= 1.5f) want = kmh >= 90 ? PPM_200 : kmh >= 50 ? PPM_100 : PPM_50;
+        else if (targetPpm >= 0.85f) want = kmh >= 90 ? PPM_200 : kmh < 40 ? PPM_50 : PPM_100;
+        else want = kmh < 40 ? PPM_50 : kmh < 80 ? PPM_100 : PPM_200;
+        if (want != targetPpm) applyTargetPpm(want, true);
     }
 
     /** 순정 GPS(위도·경도·방향 0~359, 북쪽 0 시계방향). */
@@ -227,9 +461,19 @@ final class Map2dView extends View {
             fromH = toH = heading;
             fromT = toT = now;
             hasFix = true;
+            snapC = -1;
+            snapTarget(x, y, heading, true);
+            offFromX = offToX;
+            offFromY = offToY;
+            hOffFrom = hOffTo;
         } else {
-            double[] cur = position(now);
+            double[] cur = position(now, posBuf);
             float curH = headingAt(now);
+            // 지금 보이는 보정값에서 새 보정값으로(위치 보간을 바꾸기 전에 지금 값을 잡는다)
+            float f = fixFrac(now);
+            offFromX = offFromX + (offToX - offFromX) * f;
+            offFromY = offFromY + (offToY - offFromY) * f;
+            hOffFrom = hOffFrom + (hOffTo - hOffFrom) * f;
             boolean moved = Math.hypot(x - toX, y - toY) * mpu > 1.5;
             fromX = cur[0];
             fromY = cur[1];
@@ -241,21 +485,119 @@ final class Map2dView extends View {
             long gap = lastFixAt == 0 ? 1000 : Math.max(250, Math.min(1500, now - lastFixAt));
             fromT = now;
             toT = now + gap;
+            if (!moved && speed >= 0 && speed <= 3) {
+                // 1.0.63: 멈춤 — 보간 없이 지금 보이는 자리에 둔다. 예전엔 GPS 가 올 때마다 1초씩
+                // '움직이는 중'이 돼 정차 중에도 초당 60번 다시 그렸다(실차 2026-12-17, CPU 1코어 77%).
+                toX = fromX;
+                toY = fromY;
+                toH = fromH;
+                toT = now;
+            }
+            if (moved || speed > 3) {
+                if (stats) {
+                    int a0 = Debug.getThreadAllocCount();
+                    long t0 = System.nanoTime();
+                    snapTarget(x, y, toH, speed < 0 || speed > 3);
+                    statSnap.add(System.nanoTime() - t0, Debug.getThreadAllocCount() - a0);
+                } else {
+                    snapTarget(x, y, toH, speed < 0 || speed > 3);
+                }
+            } else {   // 거의 멈춤: GPS 가 제자리에서 흔들려도 차가 도로 위에서 떨지 않게 보정값 유지
+                offToX = offFromX;
+                offToY = offFromY;
+                hOffTo = hOffFrom;
+            }
         }
         lastFixAt = now;
         retrace();
+        if (stats) logSnapFix(x, y, heading);
         invalidate();
+    }
+
+    /** 에뮬레이터 비교 시험용(am start … --ez emu_map2d_snap false). 차에서는 늘 켜짐. */
+    static void setSnap(boolean on) {
+        snapOn = on;
+        Log.i(TAG, "snap " + (on ? "on" : "off"));
+    }
+
+    /** 1.0.60: GPS 원래 자리 (x,y)·방향 h 에서 붙을 도로를 찾아 새 보정값(offTo·hOffTo)을 정한다. 객체를 만들지 않는다. */
+    private void snapTarget(double x, double y, float h, boolean useHeading) {
+        Base b = base;
+        Map2dRoute.Graph g = b == null ? null : b.graph;
+        int c = -1;
+        if (snapOn && g != null) {
+            if (g != snapGraph) {   // 큰 그림이 바뀌면 조각 번호도 바뀜
+                snapGraph = g;
+                snapC = -1;
+            }
+            c = Map2dRoute.snap(g, x, y, h, useHeading, b.mpu, snapC, lastRouteStartId, snapBuf);
+        }
+        float w = 0;
+        if (c >= 0) {
+            double d = snapBuf[3];
+            w = d <= SNAP_FULL_M ? 1f : (float) Math.max(0, (Map2dRoute.SNAP_M - d) / (Map2dRoute.SNAP_M - SNAP_FULL_M));
+        }
+        snapC = c;
+        if (w <= 0) {
+            offToX = offToY = 0;
+            hOffTo = 0;
+        } else {
+            offToX = (snapBuf[0] - x) * w;
+            offToY = (snapBuf[1] - y) * w;
+            float hd = Map2dRoute.angleDiff((float) snapBuf[2], h);
+            float ah = Math.abs(hd);
+            float wh = !useHeading ? 0f : ah <= 15 ? w : ah >= 30 ? 0f : w * (30 - ah) / 15f;
+            hOffTo = hd * wh;
+        }
+        boolean on = w > 0;
+        if (on != snapped) {   // 붙음·떨어짐이 바뀔 때만(차에서 GPS 튐 진단)
+            snapped = on;
+            Log.i(TAG, "snap " + (on ? "road" : "free") + (c >= 0 ? " d=" + Math.round(snapBuf[3]) + "m" : ""));
+        }
+    }
+
+    /** 성능 기록 켰을 때만: GPS 원래 자리와 보정된 목표 자리(에뮬레이터 시험이 실제 길과의 거리를 잰다). */
+    private void logSnapFix(double x, double y, int heading) {
+        double dx = x + offToX, dy = y + offToY;
+        Log.i(TAG, "snapfix raw=" + String.format(java.util.Locale.ROOT, "%.6f,%.6f", Map2dData.latOf(y), x / Map2dData.WORLD * 360.0 - 180.0)
+            + " disp=" + String.format(java.util.Locale.ROOT, "%.6f,%.6f", Map2dData.latOf(dy), dx / Map2dData.WORLD * 360.0 - 180.0)
+            + " h=" + heading + " dh=" + Math.round((((toH + hOffTo) % 360) + 360) % 360) + " c=" + snapC);
     }
 
     /** 순정 다음 회전 종류(MapMotionView.TURN_*)·m 와 그다음 회전(첫 회전 뒤로부터 m). 없으면 -1. */
     void setTurns(int kind, int meters, int kind2, int meters2) {
-        int[] next = kind <= MapMotionView.TURN_NONE || meters < 0 ? null
-            : kind2 <= MapMotionView.TURN_NONE || meters2 < 0 ? new int[] {kind, meters}
-            : new int[] {kind, meters, kind2, meters2};
-        if (Arrays.equals(next, turns)) return;
+        setTurnList(kind <= MapMotionView.TURN_NONE || meters < 0 ? null
+            : kind2 <= MapMotionView.TURN_NONE || meters2 < 0 ? new Map2dRoute.Turn[] {new Map2dRoute.Turn(kind, meters, "", -1)}
+            : new Map2dRoute.Turn[] {new Map2dRoute.Turn(kind, meters, "", -1), new Map2dRoute.Turn(kind2, meters2, "", -1)});
+    }
+
+    /** 1.0.57: 순정 남은 회전 목록(첫 항목 m 는 차에서, 나머지는 앞 회전에서). null 이면 경로선 끔. */
+    void setTurnList(Map2dRoute.Turn[] next) {
+        if (next != null && next.length == 0) next = null;
+        if (sameTurns(next, turns)) return;
         turns = next;
+        turnsAtX = toX;
+        turnsAtY = toY;
+        // 목록 모양(종류·이름·angle)이 바뀔 때만 기록: angle 뜻(회전 지점 진입 방위 추정)을 차 방향과 대조하려고 지금 방향도 남긴다
+        StringBuilder key = turnsKey;
+        key.setLength(0);
+        if (next != null) for (Map2dRoute.Turn t : next) key.append(t.kind).append('/').append(t.name).append("/a").append(t.inAngle).append(' ');
+        if (!turnsLogged.contentEquals(key)) {
+            turnsLogged = key.toString();
+            Log.i(TAG, "turns " + (next == null ? "none" : next.length + " [" + turnsLogged.trim() + "] first m=" + next[0].meters)
+                + " heading=" + Math.round(((toH % 360) + 360) % 360));
+        }
         retrace();
         invalidate();
+    }
+
+    private static boolean sameTurns(Map2dRoute.Turn[] a, Map2dRoute.Turn[] b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.length != b.length) return false;
+        for (int i = 0; i < a.length; i++) {
+            if (a[i].kind != b[i].kind || a[i].meters != b[i].meters || a[i].inAngle != b[i].inAngle || !a[i].name.equals(b[i].name)) return false;
+        }
+        return true;
     }
 
     void release() {
@@ -274,7 +616,7 @@ final class Map2dView extends View {
     /** 홈 복귀 때 보여 줄 작은 사진(순정 지도의 captureSnapshot 과 같은 쓰임). */
     Bitmap captureSnapshot(int width) {
         int w = getWidth(), h = getHeight();
-        if (w <= 0 || h <= 0 || base == null) return null;
+        if (w <= 0 || h <= 0 || base == null || base.day != day || base.theme != theme) return null;
         int sh = Math.max(1, Math.round(h * (width / (float) w)));
         Bitmap out = Bitmap.createBitmap(width, sh, Bitmap.Config.RGB_565);
         Canvas c = new Canvas(out);
@@ -285,10 +627,37 @@ final class Map2dView extends View {
 
     // ---------------------------------------------------------------- 보간
 
-    private double[] position(long now) {
-        if (now >= toT || toT <= fromT) return new double[] {toX, toY};
-        double t = (now - fromT) / (double) (toT - fromT);
-        return new double[] {fromX + (toX - fromX) * t, fromY + (toY - fromY) * t};
+    /** 지금 보간 위치를 out 에 넣고 돌려준다(1.0.58: 새 배열 안 만듦). */
+    private double[] position(long now, double[] out) {
+        if (now >= toT || toT <= fromT) {
+            out[0] = toX;
+            out[1] = toY;
+        } else {
+            double t = (now - fromT) / (double) (toT - fromT);
+            out[0] = fromX + (toX - fromX) * t;
+            out[1] = fromY + (toY - fromY) * t;
+        }
+        return out;
+    }
+
+    /** 위치 보간 진행 정도 0..1(보정값도 같은 비율로 옮긴다). */
+    private float fixFrac(long now) {
+        if (now >= toT || toT <= fromT) return 1f;
+        return (now - fromT) / (float) (toT - fromT);
+    }
+
+    /** 1.0.60: 화면에 보일 위치 = 보간 위치 + 도로 자석 보정값. */
+    private double[] shownPos(long now, double[] out) {
+        position(now, out);
+        float f = fixFrac(now);
+        out[0] += offFromX + (offToX - offFromX) * f;
+        out[1] += offFromY + (offToY - offFromY) * f;
+        return out;
+    }
+
+    private float shownHeading(long now) {
+        float f = fixFrac(now);
+        return headingAt(now) + hOffFrom + (hOffTo - hOffFrom) * f;
     }
 
     private float headingAt(long now) {
@@ -308,14 +677,101 @@ final class Map2dView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         long now = SystemClock.uptimeMillis();
-        boolean moving = drawMap(canvas, now, true);
-        if (active && moving) postInvalidateOnAnimation();
+        boolean moving;
+        if (stats) {
+            int a0 = Debug.getThreadAllocCount();
+            long t0 = System.nanoTime();
+            statMark[0] = statMark[1] = statMark[2] = statMark[3] = a0;
+            moving = drawMap(canvas, now, true);
+            int a1 = Debug.getThreadAllocCount();
+            statDraw.add(System.nanoTime() - t0, a1 - a0);
+            if (a1 > a0) {   // 어느 단계에서 생겼나(바탕 그림·경로선 / 글자 / 차·나머지)
+                int m1 = statMark[1] > 0 ? statMark[1] : a0, m2 = statMark[2] > 0 ? statMark[2] : m1;
+                statAllocAt[0] += m1 - a0;
+                statAllocAt[1] += m2 - m1;
+                statAllocAt[2] += a1 - m2;
+            }
+            if (statDraw.n % 120 == 0) logStats();
+        } else {
+            moving = drawMap(canvas, now, true);
+        }
+        // 1.0.63: 주행 중 다시 그리기를 초당 30번(시속 20km 이하 20번)으로 줄인다. 예전엔 화면 주기(60번)마다.
+        // 지도는 1초에 몇 m 만 움직여 눈으로는 차이가 거의 없고, KitKat 은 한 칸만 바뀌어도 창 전체를 다시 그려 비싸다.
+        removeCallbacks(frameTick);
+        if (active && moving) {
+            long gap = speed >= 0 && speed <= 20 ? 50 : 33;
+            long wait = gap - (SystemClock.uptimeMillis() - now);
+            postOnAnimationDelayed(frameTick, wait > 0 ? wait : 0);
+        }
+    }
+
+    private final Runnable frameTick = new Runnable() {
+        @Override public void run() { invalidate(); }
+    };
+
+    // ---------------------------------------------------------------- 1.0.58 성능 기록(에뮬레이터 시험 전용, 차에서는 꺼짐)
+
+    /** am start … --ez emu_map2d_stats true(tools/emu_map2d.cjs --stats): 프레임마다 그리기 시간·UI 스레드 객체 생성 수를 모은다. */
+    private static boolean stats;
+    private static final class Stat {
+        final int[] hist = new int[400];   // 50 µs 칸(0~20 ms)
+        int n, allocFrames, allocMax;
+        long sumNs, maxNs, allocSum;
+        void add(long ns, int alloc) {
+            n++;
+            sumNs += ns;
+            if (ns > maxNs) maxNs = ns;
+            int b = (int) Math.min(hist.length - 1, ns / 50000);
+            hist[b]++;
+            if (alloc > 0) allocFrames++;
+            if (alloc > allocMax) allocMax = alloc;
+            allocSum += alloc;
+        }
+        long pct(double q) {
+            int want = (int) Math.ceil(n * q), acc = 0;
+            for (int i = 0; i < hist.length; i++) { acc += hist[i]; if (acc >= want) return (i + 1) * 50L; }
+            return hist.length * 50L;
+        }
+        String line() {
+            if (n == 0) return "n=0";
+            return "n=" + n + " avgUs=" + (sumNs / n / 1000) + " p50Us=" + pct(0.5) + " p95Us=" + pct(0.95) + " maxUs=" + (maxNs / 1000)
+                + " allocFrames=" + allocFrames + " allocAvg=" + String.format(java.util.Locale.ROOT, "%.2f", allocSum / (double) n)
+                + " allocMax=" + allocMax;
+        }
+    }
+    private static final Stat statDraw = new Stat(), statTrace = new Stat(), statSnap = new Stat();
+    private static final int[] statMark = new int[4], statAllocAt = new int[3];
+
+    static void setStats(boolean on) {
+        if (on) {
+            Debug.startAllocCounting();
+            Debug.resetThreadAllocCount();
+            synchronized (statDraw) {
+                java.util.Arrays.fill(statDraw.hist, 0);
+                java.util.Arrays.fill(statTrace.hist, 0);
+                java.util.Arrays.fill(statSnap.hist, 0);
+                statDraw.n = statTrace.n = statSnap.n = 0;
+                statSnap.sumNs = statSnap.maxNs = statSnap.allocSum = 0;
+                statSnap.allocFrames = statSnap.allocMax = 0;
+                statDraw.sumNs = statDraw.maxNs = statDraw.allocSum = statTrace.sumNs = statTrace.maxNs = statTrace.allocSum = 0;
+                statDraw.allocFrames = statDraw.allocMax = statTrace.allocFrames = statTrace.allocMax = 0;
+                statAllocAt[0] = statAllocAt[1] = statAllocAt[2] = 0;
+            }
+        }
+        if (!on && stats) logStats();
+        stats = on;
+        Log.i(TAG, "stats " + (on ? "on" : "off"));
+    }
+
+    private static void logStats() {
+        Log.i(TAG, "stats draw " + statDraw.line() + " allocAt map/labels/car=" + statAllocAt[0] + "/" + statAllocAt[1] + "/" + statAllocAt[2]
+            + " | trace " + statTrace.line() + " | snap " + statSnap.line());
     }
 
     /** 돌려줌: 아직 움직이는 중(다음 프레임 필요). */
     private boolean drawMap(Canvas canvas, long now, boolean live) {
         int w = getWidth(), h = getHeight();
-        Pal pal = pal(day);
+        Pal pal = pal(day, theme);
         canvas.drawColor(pal.land);
         Base b = base;
         if (live && b != null) spareFree = true;
@@ -326,8 +782,8 @@ final class Map2dView extends View {
             }
             return false;
         }
-        double[] pos = position(now);
-        float hd = headingAt(now);
+        double[] pos = shownPos(now, posBuf);
+        float hd = shownHeading(now);
         float ppm = shownPpm(now);
         double scaleNow = ppm * b.mpu;
         float ratio = (float) (scaleNow / b.scale);
@@ -344,21 +800,21 @@ final class Map2dView extends View {
         drawRoute(canvas, b, ratio);
         canvas.restore();
 
+        if (stats) statMark[1] = Debug.getThreadAllocCount();
         drawLabels(canvas, b, pal, pos, hd, scaleNow, carX, carY, w, h);
+        if (stats) statMark[2] = Debug.getThreadAllocCount();
         drawCar(canvas, carX, carY, h);
-        text.setTypeface(Typeface.DEFAULT);
-        text.setTextSize(11f * unit());
-        text.setColor(pal.note);
-        text.setAlpha(170);
-        text.setTextAlign(Paint.Align.RIGHT);
-        canvas.drawText("© OpenStreetMap", w - h * 0.02f, h - h * 0.02f, text);
-        text.setAlpha(255);
+        // 1.0.66 지도 오른쪽 아래 "© OpenStreetMap" 글자는 사용자 요청으로 뺌(개인 차량용).
         if (b.tiles == 0) note(canvas, pal, w, h, "이 지역 지도 자료 없음");
 
         if (live) {
-            float reach = (float) Math.hypot(Math.max(carX, w - carX), Math.max(carY, h - carY));
-            float fromAnchor = (float) (Math.hypot(pos[0] - b.ax, pos[1] - b.ay) * scaleNow);
-            boolean stale = b.day != day || Math.abs(b.ppm - targetPpm) > 0.01f
+            float rx = Math.max(carX, w - carX), ry = Math.max(carY, h - carY);
+            float reach = (float) Math.sqrt(rx * rx + ry * ry);
+            double ux = pos[0] - b.ax, uy = pos[1] - b.ay;
+            float fromAnchor = (float) (Math.sqrt(ux * ux + uy * uy) * scaleNow);
+            boolean guidanceChanged = turns != null && (b.firstKind != turns[0].kind
+                || Math.abs(Map2dRoute.angleDiff(toH, b.heading)) > 45);
+            boolean stale = guidanceChanged || b.day != day || b.theme != theme || Math.abs(b.ppm - targetPpm) > 0.01f
                 || fromAnchor + reach > b.size / 2f * ratio - 24;
             if (stale) requestRender(now);
         }
@@ -373,126 +829,151 @@ final class Map2dView extends View {
         canvas.drawText(msg, w / 2f, h * 0.18f, text);
     }
 
+    // 1.0.66 차 표시: tools/car_markers/*.svg 를 그린 고화질 그림(res/drawable-nodpi/k8_car_*.png).
+    // 지도는 늘 진행 방향이 위라 돌리지 않고 그대로 붙인다. 둥근 표시는 SVG 98 = r, 썰매는 SVG 100 = r.
+    private static final String[] CAR_RES = { "k8_car_none", "k8_car_xmas", "k8_car_capy", "k8_car_cat", "k8_car_city" };
+    private final Bitmap[] carBmp = new Bitmap[CAR_RES.length];
+
     private void drawCar(Canvas canvas, float x, float y, int h) {
-        float r = 17f * unit();
-        fill.setStyle(Paint.Style.FILL);
-        fill.setColor(0x55091930);
-        canvas.drawCircle(x, y + r * 0.12f, r * 1.12f, fill);
-        fill.setColor(0xFF197675);
-        canvas.drawCircle(x, y, r, fill);
-        fill.setColor(0xFFF6F9FA);
-        canvas.drawCircle(x, y, r * 0.88f, fill);
-        carPath.reset();
-        carPath.moveTo(x, y - r * 0.67f);
-        carPath.lineTo(x + r * 0.56f, y + r * 0.5f);
-        carPath.lineTo(x, y + r * 0.28f);
-        carPath.lineTo(x - r * 0.56f, y + r * 0.5f);
-        carPath.close();
-        fill.setColor(0xFF197675);
-        canvas.drawPath(carPath, fill);
+        float r = CAR_R * unit();
+        int kind = Math.max(0, Math.min(CAR_RES.length - 1, pal(day, theme).car));
+        Bitmap bm = carBmp[kind];
+        if (bm == null) {
+            try {
+                int id = getResources().getIdentifier(CAR_RES[kind], "drawable", getContext().getPackageName());
+                if (id != 0) bm = carBmp[kind] = BitmapFactory.decodeResource(getResources(), id);
+            } catch (Throwable ignored) { }
+        }
+        if (bm == null) {
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(0xFF197675);
+            canvas.drawCircle(x, y, r, fill);
+            return;
+        }
+        if (kind == TH_XMAS) {
+            float k = r / 100f;
+            carRect.set(x - 100f * k, y - 200f * k, x + 100f * k, y + 120f * k);
+        } else {
+            float k = r / 98f;
+            carRect.set(x - 120f * k, y - 120f * k, x + 120f * k, y + 120f * k);
+        }
+        canvas.drawBitmap(bm, null, carRect, bmpPaint);
     }
+
+    // 1.0.66 차 표시 반지름(dp 비슷한 단위). 17 → 30 으로 키움(사용자 요청)
+    private static final float CAR_R = 30f;
+    private final RectF carRect = new RectF();
 
     private void drawRoute(Canvas canvas, Base b, float ratio) {
         if (route == null) return;
-        if (routeBase != b || routePath == null) buildRoutePaths(b);
-        if (routePath == null) return;
-        float wpx = Math.max(7f, Math.min(16f, 9f * b.ppm));
+        if (routeBase != b || !routeReady) buildRoutePaths(b);
+        if (!routeReady) return;
+        float wpx = routeWidth(b);
         stroke.setStyle(Paint.Style.STROKE);
-        stroke.setColor(0xFF267880);
+        Pal pal = pal(day, theme);
+        stroke.setColor(pal.routeCase);
         stroke.setStrokeWidth(wpx + 4f);
         canvas.drawPath(routePath, stroke);
-        stroke.setColor(0xFF38A3AD);
+        stroke.setColor(pal.routeFill);
         stroke.setStrokeWidth(wpx);
         canvas.drawPath(routePath, stroke);
-        // 진행 방향 작은 흰 화살표(꺾쇠)
-        if (chevrons != null) {
-            stroke.setColor(0xFFFFFFFF);
+        // 진행 방향 작은 흰 화살표(꺾쇠): 1.0.58 Path 하나로 한 번에(예전엔 꺾쇠마다 save·rotate·선 2개)
+        if (hasChevrons) {
+            stroke.setColor(pal.chevron);
             stroke.setStrokeWidth(Math.max(1.6f, wpx * 0.2f));
-            float s = wpx * 0.3f;
-            for (int i = 0; i + 2 < chevrons.length; i += 3) {
-                canvas.save();
-                canvas.translate(chevrons[i], chevrons[i + 1]);
-                canvas.rotate(chevrons[i + 2]);
-                canvas.drawLine(-s, -s, 0, 0, stroke);
-                canvas.drawLine(0, 0, -s, s, stroke);
-                canvas.restore();
-            }
+            canvas.drawPath(chevronPath, stroke);
         }
-        if (turnArrow != null) {
-            stroke.setColor(0xFF354550);
+        if (hasTurnArrow) {
+            stroke.setColor(pal.arrowCase);
             stroke.setStrokeWidth(wpx * 0.62f + 3f);
             canvas.drawPath(turnArrow, stroke);
-            stroke.setColor(0xFFFFFFFF);
+            stroke.setColor(pal.arrowFill);
             stroke.setStrokeWidth(wpx * 0.62f);
             canvas.drawPath(turnArrow, stroke);
         }
     }
 
+    private static float routeWidth(Base b) {
+        return Math.max(7f, Math.min(16f, 9f * b.ppm));
+    }
+
+    /** 경로선·꺾쇠·첫 회전 화살표를 base 좌표 Path 로(경로나 base 가 바뀔 때만, 1초에 한 번쯤). 필드 Path·배열을 다시 쓴다. */
     private void buildRoutePaths(Base b) {
         routeBase = b;
-        routePath = null;
-        turnArrow = null;
-        chevrons = null;
+        routeReady = hasTurnArrow = hasChevrons = false;
         Map2dRoute.Result r = route;
         if (r == null) return;
         float[] p = r.pts;
         int n = p.length / 2;
-        float[] bp = new float[p.length];
+        if (n < 2) return;
+        if (routeBp.length < p.length) routeBp = new float[Math.max(p.length, routeBp.length * 2)];
+        float[] bp = routeBp;
         double off = b.size / 2.0;
         for (int i = 0; i < n; i++) {
             bp[i * 2] = (float) ((routeCx + p[i * 2] - b.ax) * b.scale + off);
             bp[i * 2 + 1] = (float) ((routeCy + p[i * 2 + 1] - b.ay) * b.scale + off);
         }
-        Path path = new Path();
+        Path path = routePath;
+        path.rewind();
         path.moveTo(bp[0], bp[1]);
         for (int i = 1; i < n; i++) path.lineTo(bp[i * 2], bp[i * 2 + 1]);
-        routePath = path;
-        // 꺾쇠: 70px 마다
-        List<Float> ch = new ArrayList<Float>();
+        routeReady = true;
+        // 꺾쇠: 70px 마다. 진행 방향(ux,uy) 기준 (-s,-s) → 끝 → (-s,s)
+        float s = routeWidth(b) * 0.3f;
+        Path ch = chevronPath;
+        ch.rewind();
         float step = 70f, acc = 40f;
         for (int i = 1; i < n; i++) {
             float x0 = bp[i * 2 - 2], y0 = bp[i * 2 - 1], x1 = bp[i * 2], y1 = bp[i * 2 + 1];
-            float seg = (float) Math.hypot(x1 - x0, y1 - y0);
+            float seg = (float) Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
             if (seg <= 0) continue;
-            float ang = (float) Math.toDegrees(Math.atan2(y1 - y0, x1 - x0));
+            float ux = (x1 - x0) / seg, uy = (y1 - y0) / seg;
             while (acc <= seg) {
                 float t = acc / seg;
-                ch.add(x0 + (x1 - x0) * t);
-                ch.add(y0 + (y1 - y0) * t);
-                ch.add(ang);
+                float x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+                ch.moveTo(x - s * ux + s * uy, y - s * uy - s * ux);
+                ch.lineTo(x, y);
+                ch.lineTo(x - s * ux - s * uy, y - s * uy + s * ux);
+                hasChevrons = true;
                 acc += step;
             }
             acc -= seg;
         }
-        chevrons = new float[ch.size()];
-        for (int i = 0; i < chevrons.length; i++) chevrons[i] = ch.get(i);
         // 첫 회전 자리 흰 화살표: 회전 전 25 m ~ 회전 뒤 20 m
         if (r.turnPt > 0 && r.turnPt < n - 1) {
             float before = (float) (25 / b.mpu * b.scale), after = (float) (20 / b.mpu * b.scale);
-            Path a = new Path();
-            List<float[]> pts = new ArrayList<float[]>();
+            // 뒤로 가며 모은 점(거꾸로) → 뒤집기 → 앞으로 가며 붙이기
+            int an = 0;
             float back = 0;
             int i = r.turnPt;
-            pts.add(new float[] {bp[i * 2], bp[i * 2 + 1]});
+            an = putPt(an, bp[i * 2], bp[i * 2 + 1]);
             while (i > 0 && back < before) {
                 float dx = bp[i * 2] - bp[i * 2 - 2], dy = bp[i * 2 + 1] - bp[i * 2 - 1];
-                float seg = (float) Math.hypot(dx, dy);
+                float seg = (float) Math.sqrt(dx * dx + dy * dy);
                 if (back + seg >= before) {
                     float t = (before - back) / seg;
-                    pts.add(0, new float[] {bp[i * 2] - dx * t, bp[i * 2 + 1] - dy * t});
+                    an = putPt(an, bp[i * 2] - dx * t, bp[i * 2 + 1] - dy * t);
                     back = before;
                 } else {
-                    pts.add(0, new float[] {bp[i * 2 - 2], bp[i * 2 - 1]});
+                    an = putPt(an, bp[i * 2 - 2], bp[i * 2 - 1]);
                     back += seg;
                 }
                 i--;
+            }
+            float[] ap = arrowPts;
+            for (int a = 0, z = an / 2 - 1; a < z; a++, z--) {
+                float tx = ap[a * 2], ty = ap[a * 2 + 1];
+                ap[a * 2] = ap[z * 2];
+                ap[a * 2 + 1] = ap[z * 2 + 1];
+                ap[z * 2] = tx;
+                ap[z * 2 + 1] = ty;
             }
             float fwd = 0;
             i = r.turnPt;
             float hx = 0, hy = 0, ex = bp[i * 2], ey = bp[i * 2 + 1];
             while (i < n - 1 && fwd < after) {
                 float dx = bp[i * 2 + 2] - bp[i * 2], dy = bp[i * 2 + 3] - bp[i * 2 + 1];
-                float seg = (float) Math.hypot(dx, dy);
+                float seg = (float) Math.sqrt(dx * dx + dy * dy);
                 if (seg <= 0) { i++; continue; }
                 hx = dx / seg;
                 hy = dy / seg;
@@ -506,30 +987,51 @@ final class Map2dView extends View {
                     ey = bp[i * 2 + 3];
                     fwd += seg;
                 }
-                pts.add(new float[] {ex, ey});
+                an = putPt(an, ex, ey);
                 i++;
             }
-            if (pts.size() >= 2 && (hx != 0 || hy != 0)) {
-                a.moveTo(pts.get(0)[0], pts.get(0)[1]);
-                for (int k = 1; k < pts.size(); k++) a.lineTo(pts.get(k)[0], pts.get(k)[1]);
+            ap = arrowPts;
+            if (an >= 4 && (hx != 0 || hy != 0)) {
+                Path a = turnArrow;
+                a.rewind();
+                a.moveTo(ap[0], ap[1]);
+                for (int k = 2; k < an; k += 2) a.lineTo(ap[k], ap[k + 1]);
                 float hs = Math.max(9f, 11f * b.ppm);
                 a.moveTo(ex - hx * hs - hy * hs * 0.8f, ey - hy * hs + hx * hs * 0.8f);
                 a.lineTo(ex, ey);
                 a.lineTo(ex - hx * hs + hy * hs * 0.8f, ey - hy * hs - hx * hs * 0.8f);
-                turnArrow = a;
+                hasTurnArrow = true;
             }
         }
     }
 
+    /** 회전 화살표 점 배열에 (x,y) 붙이기(모자라면 늘림). 돌려줌: 새 길이. */
+    private int putPt(int an, float x, float y) {
+        if (an + 2 > arrowPts.length) arrowPts = Arrays.copyOf(arrowPts, arrowPts.length * 2);
+        arrowPts[an] = x;
+        arrowPts[an + 1] = y;
+        return an + 2;
+    }
+
     private void drawLabels(Canvas canvas, Base b, Pal pal, double[] pos, float hd, double scale,
             float carX, float carY, int w, int h) {
-        placed.clear();
+        placedN = 0;
+        labelFrame++;
+        curLN = 0;
         float u = unit();
-        float cr = 17f * u * 1.4f;
-        placed.add(new RectF(carX - cr, carY - cr, carX + cr, carY + cr));
+        float cr = CAR_R * u * 1.3f;
+        // 크리스마스 썰매는 앞(위)으로 루돌프가 길게 나와서 위쪽을 더 비운다
+        place(carX - cr, carY - CAR_R * u * (theme == TH_XMAS ? 1.9f : 1.3f), carX + cr, carY + cr);
         // 위에 얹히는 속도(왼쪽 위)·회전 안내 카드(오른쪽 위) 자리는 비운다(MapMotionView)
-        placed.add(new RectF(0, 0, 150f * u, 110f * u));
-        if (turns != null) placed.add(new RectF(w - 360f * u, 0, w, 150f * u));
+        place(0, 0, 150f * u, 110f * u);
+        if (turns != null) place(w - 360f * u, 0, w, 150f * u);
+        if (laneCount > 0) {   // 1.0.65: 아래 가운데 차선 막대 자리(MapMotionView.drawLanes 와 같은 크기)
+            float lh = h * 0.13f, lg = h * 0.009f;
+            float lw = lg + Math.min(h * 0.11f, (w * 0.8f - lg) / laneCount) * laneCount;
+            place((w - lw) / 2f - 8f * u, h - h * 0.035f - lh - 6f * u, (w + lw) / 2f + 8f * u, h);
+        }
+        // 1.0.68: 왼쪽 아래 축척 버튼 자리(MapMotionView.drawScale 과 같은 크기 + 여유)
+        place(0, h - h * 0.175f, h * 0.305f, h);
         double a = Math.toRadians(-hd);
         float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
         float size = 15.5f * u, roadSize = 13.5f * u;
@@ -543,24 +1045,52 @@ final class Map2dView extends View {
         shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6, 15, 12);
         // 2) 도로 이름
         shown += placeRoads(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, roadSize, 6);
-        // 3) 아파트·이름 있는 건물·큰 가게, 4) 작은 가게·동네 이름은 조금만
+        // 3) 아파트·이름 있는 건물(1.0.59~ 이름 없는 건물은 안의 가게·사무실 이름을 지도 자료에서 올려 둠)
         shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 4, 5, 18 - shown);
-        placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 0, 3, Math.min(4, 22 - shown));
+        // 4) 작은 가게·시설(1.0.58 까지 동네 이름과 합쳐 4개 → 7개), 5) 동네 이름은 따로 2개까지(가게에 밀리지 않게)
+        shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 3, 3, Math.min(7, 24 - shown));
+        placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 0, 2, Math.min(2, 26 - shown));
+        int[] t = prevLX; prevLX = curLX; curLX = t;
+        t = prevLY; prevLY = curLY; curLY = t;
+        prevLN = curLN;
+    }
+
+    private boolean wasShown(Label l) {
+        for (int i = 0; i < prevLN; i++) if (prevLX[i] == l.x && prevLY[i] == l.y) return true;
+        return false;
     }
 
     private int placeLabels(Canvas canvas, Base b, Pal pal, double[] pos, double scale, float carX, float carY,
             float cos, float sin, int w, int h, float size, float margin, int minPrio, int maxPrio, int limit) {
         if (b.labels == null || limit <= 0) return 0;
         int n = 0;
-        for (Label l : b.labels) {
-            if (l.prio < minPrio || l.prio > maxPrio) continue;
-            float dx = (float) ((l.x - pos[0]) * scale), dy = (float) ((l.y - pos[1]) * scale);
+        // 화면 안에 들 수 있는 거리(단위 좌표): 이보다 먼 이름은 돌려 보지도 않는다
+        float rx = Math.max(carX, w - carX), ry = Math.max(carY, h - carY);
+        double reachU = Math.sqrt(rx * rx + ry * ry) / scale;
+        double px = pos[0], py = pos[1];
+        Label[] labels = b.labels;
+        for (int pass = 0; pass < 2 && n < limit; pass++)
+        for (int li = b.labelFrom[Math.min(maxPrio, 16)]; li < labels.length; li++) {
+            Label l = labels[li];
+            if (l.prio > maxPrio) continue;
+            if (l.prio < minPrio) break;   // 우선순위 높은 순으로 정렬돼 있음
+            if (l.stamp == labelFrame) continue;
+            if (pass == 0 ? !wasShown(l) : false) continue;
+            double ux = l.x - px, uy = l.y - py;
+            if (ux > reachU || ux < -reachU || uy > reachU || uy < -reachU) continue;
+            float dx = (float) (ux * scale), dy = (float) (uy * scale);
             float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
             float half = l.width * 0.5f + 4;
             if (sx - half < margin || sx + half > w - margin || sy - size < margin || sy + size > h - margin) continue;
-            RectF r = new RectF(sx - half - 6, sy - size * 0.75f, sx + half + 6, sy + size * 0.75f);
-            if (overlaps(r)) continue;
-            placed.add(r);
+            probe.set(sx - half - 6, sy - size * 0.75f, sx + half + 6, sy + size * 0.75f);
+            if (overlaps(probe)) continue;
+            place(probe.left, probe.top, probe.right, probe.bottom);
+            l.stamp = labelFrame;
+            if (curLN < curLX.length) {
+                curLX[curLN] = l.x;
+                curLY[curLN] = l.y;
+                curLN++;
+            }
             boolean bold = l.prio >= 6;
             text.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             halo.setTypeface(text.getTypeface());
@@ -578,29 +1108,25 @@ final class Map2dView extends View {
     private int placeRoads(Canvas canvas, Base b, Pal pal, double[] pos, double scale, float carX, float carY,
             float cos, float sin, int w, int h, float size, int limit) {
         if (b.roads == null) return 0;
-        HashSet<String> used = new HashSet<String>();
+        int usedN = 0;
+        limit = Math.min(limit, usedRoads.length);
         text.setTypeface(Typeface.DEFAULT);
         halo.setTypeface(Typeface.DEFAULT);
         text.setTextSize(size);
         halo.setTextSize(size);
         text.setColor(pal.roadInk);
         int n = 0;
-        for (RoadLabel rl : b.roads) {
-            if (used.contains(rl.text)) continue;
-            int[] p = rl.pts;
-            int m = p.length / 2;
-            // 가장 긴 구간
-            int best = -1;
-            float bestLen = 0, bsx0 = 0, bsy0 = 0, bsx1 = 0, bsy1 = 0;
-            for (int i = 0; i + 1 < m; i++) {
-                float dx0 = (float) ((p[i * 2] - pos[0]) * scale), dy0 = (float) ((p[i * 2 + 1] - pos[1]) * scale);
-                float dx1 = (float) ((p[i * 2 + 2] - pos[0]) * scale), dy1 = (float) ((p[i * 2 + 3] - pos[1]) * scale);
-                float sx0 = carX + dx0 * cos - dy0 * sin, sy0 = carY + dx0 * sin + dy0 * cos;
-                float sx1 = carX + dx1 * cos - dy1 * sin, sy1 = carY + dx1 * sin + dy1 * cos;
-                float len = (float) Math.hypot(sx1 - sx0, sy1 - sy0);
-                if (len > bestLen) { bestLen = len; best = i; bsx0 = sx0; bsy0 = sy0; bsx1 = sx1; bsy1 = sy1; }
-            }
-            if (best < 0 || bestLen < rl.width + size * 2) continue;
+        RoadLabel[] roads = b.roads;
+        double px = pos[0], py = pos[1];
+        for (int ri = 0; ri < roads.length; ri++) {
+            RoadLabel rl = roads[ri];
+            // 가장 긴 구간은 작업 스레드에서 골라 둠(화면 길이 = 단위 길이 × scale)
+            if (rl.ulen <= 0 || rl.ulen * scale < rl.width + size * 2) continue;
+            if (isUsed(rl.text, usedN)) continue;
+            float dx0 = (float) ((rl.ax - px) * scale), dy0 = (float) ((rl.ay - py) * scale);
+            float dx1 = (float) ((rl.bx - px) * scale), dy1 = (float) ((rl.by - py) * scale);
+            float bsx0 = carX + dx0 * cos - dy0 * sin, bsy0 = carY + dx0 * sin + dy0 * cos;
+            float bsx1 = carX + dx1 * cos - dy1 * sin, bsy1 = carY + dx1 * sin + dy1 * cos;
             float mx = (bsx0 + bsx1) / 2, my = (bsy0 + bsy1) / 2;
             float edge = size * 1.5f;
             if (mx < edge || mx > w - edge || my < edge || my > h - edge) continue;
@@ -610,10 +1136,10 @@ final class Map2dView extends View {
             double ra = Math.toRadians(ang);
             float ex = (float) (Math.abs(Math.cos(ra)) * rl.width / 2 + Math.abs(Math.sin(ra)) * size / 2);
             float ey = (float) (Math.abs(Math.sin(ra)) * rl.width / 2 + Math.abs(Math.cos(ra)) * size / 2);
-            RectF r = new RectF(mx - ex, my - ey, mx + ex, my + ey);
-            if (overlaps(r)) continue;
-            placed.add(r);
-            used.add(rl.text);
+            probe.set(mx - ex, my - ey, mx + ex, my + ey);
+            if (overlaps(probe)) continue;
+            place(probe.left, probe.top, probe.right, probe.bottom);
+            usedRoads[usedN++] = rl.text;
             canvas.save();
             canvas.translate(mx, my);
             canvas.rotate(ang);
@@ -626,26 +1152,126 @@ final class Map2dView extends View {
     }
 
     private boolean overlaps(RectF r) {
-        for (int i = 0; i < placed.size(); i++) if (RectF.intersects(placed.get(i), r)) return true;
+        for (int i = 0; i < placedN; i++) if (RectF.intersects(placed[i], r)) return true;
+        return false;
+    }
+
+    /** 글자 자리 상자 하나 더 차지(미리 만든 RectF 를 다시 씀, 모자라면 한 번만 늘림). */
+    private void place(float l, float t, float r, float b) {
+        if (placedN == placed.length) placed = Arrays.copyOf(placed, placedN * 2);
+        RectF x = placed[placedN];
+        if (x == null) placed[placedN] = x = new RectF();
+        x.set(l, t, r, b);
+        placedN++;
+    }
+
+    private boolean isUsed(String text, int usedN) {
+        for (int i = 0; i < usedN; i++) if (usedRoads[i].equals(text)) return true;
         return false;
     }
 
     // ---------------------------------------------------------------- 경로선
 
     private void retrace() {
+        if (!stats) { retraceNow(); return; }
+        int a0 = Debug.getThreadAllocCount();
+        long t0 = System.nanoTime();
+        retraceNow();
+        if (base != null && turns != null) statTrace.add(System.nanoTime() - t0, Debug.getThreadAllocCount() - a0);
+    }
+
+    private void retraceNow() {
         Base b = base;
         if (turns == null || b == null || b.graph == null || !hasFix) {
             if (route != null) {
                 route = null;
-                routePath = null;
+                routeReady = false;
+            }
+            lastRouteStartId = lastRouteTurnId = -1;
+            return;
+        }
+        Map2dRoute.Turn[] list = turns;
+        double mx = toX - turnsAtX, my = toY - turnsAtY;
+        double moved = Math.sqrt(mx * mx + my * my) * b.mpu;
+        // 400 m 넘게 안 바뀌었으면(낡은 값) 그대로. 1.0.58: 목록을 복사하지 않고 첫 회전 m 만 바꿔 넘긴다.
+        int firstM = moved >= 1 && moved < 400 ? (int) Math.max(0, Math.round(list[0].meters - moved)) : -1;
+        double maxM = Map2dRoute.rangeMeters(b.ppm);
+        Map2dRoute.Result next = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, list, maxM, lastRouteStartId, lastRouteTurnId, firstM);
+        long nowMs = SystemClock.uptimeMillis();
+        if (next == null && route != null && nowMs - routeOkAt < ROUTE_HOLD_MS
+                && Math.hypot(toX - routeCx, toY - routeCy) * b.mpu < ROUTE_HOLD_M) {
+            // 1.0.64: 회전 지점에 닿거나 막 지났는데 순정 목록이 아직 옛것(첫 m 0)이면 새로 못 그린다(PC 시험 0 m 25%·지난 뒤 70%,
+            // 실차 2026-12-17 포항 회전마다 "route none"). 직전 선은 지도 좌표라 그대로 맞으니 잠깐 둔다.
+            if (!"hold".equals(routeStopLogged)) {
+                routeStopLogged = "hold";
+                Log.i(TAG, "route hold " + route.stop);
             }
             return;
         }
-        route = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, turns);
+        route = next;
+        if (route != null) {
+            routeOkAt = nowMs;
+            lastRouteStartId = route.startRoadId;
+            lastRouteTurnId = route.firstTurnRoadId;
+        } else {
+            lastRouteStartId = lastRouteTurnId = -1;
+        }
+        String stop = route == null ? "none" : route.stop;
+        if (!stop.equals(routeStopLogged)) {   // 경로선이 몇 번째 회전까지 이어졌고 왜 끝났나(차에서 틀릴 때 진단)
+            routeStopLogged = stop;
+            Log.i(TAG, "route " + stop);
+            if (route == null || "no-match".equals(route.stopWhy) || "ambig".equals(route.stopWhy)) {
+                recordMiss(stop, list, firstM);
+            }
+        }
         routeCx = toX;
         routeCy = toY;
-        routePath = null;
+        routeReady = false;
         routeBase = null;
+    }
+
+    // 1.0.67: 경로선이 회전 지점을 못 찾은 장면(위치·방향·순정 회전 목록)을 파일로 남긴다.
+    // 차에서 adb pull /sdcard/K8Home/map2d/route-miss.log → PC 에서 같은 장면으로 Map2dRoute 를 다듬는다.
+    private static final String MISS_LOG = "/sdcard/K8Home/map2d/route-miss.log";
+    private long missAt;
+
+    private void recordMiss(String stop, Map2dRoute.Turn[] list, int firstM) {
+        long now = SystemClock.uptimeMillis();
+        if (now - missAt < 3000) return;   // 같은 장면이 연달아 바뀌면 3초에 한 번만
+        missAt = now;
+        final StringBuilder sb = new StringBuilder(256);
+        sb.append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date()))
+            .append('\t').append(stop)
+            .append('\t').append(String.format(java.util.Locale.US, "%.6f,%.6f", Map2dData.latOf(toY), toX / Map2dData.WORLD * 360.0 - 180.0))
+            .append('\t').append(Math.round(toH))
+            .append('\t').append(speed)
+            .append('\t').append(firstM)
+            .append('\t');
+        for (int i = 0; i < list.length; i++) {
+            Map2dRoute.Turn t = list[i];
+            if (i > 0) sb.append('|');
+            sb.append(t.kind).append(':').append(t.meters).append(':').append(t.inAngle).append(':').append(t.layerHint)
+                .append(':').append(t.name.replace('|', '/').replace('\t', ' '));
+        }
+        sb.append('\n');
+        worker.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    java.io.File f = new java.io.File(MISS_LOG);
+                    java.io.File dir = f.getParentFile();
+                    if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return;
+                    if (f.length() > 512 * 1024) {
+                        java.io.File old = new java.io.File(MISS_LOG + ".old");
+                        old.delete();
+                        f.renameTo(old);
+                    }
+                    java.io.FileOutputStream o = new java.io.FileOutputStream(f, true);
+                    try { o.write(sb.toString().getBytes("UTF-8")); } finally { o.close(); }
+                } catch (Throwable e) {
+                    Log.w(TAG, "route miss log: " + e);
+                }
+            }
+        });
     }
 
     // ---------------------------------------------------------------- 큰 그림(작업 스레드)
@@ -664,7 +1290,8 @@ final class Map2dView extends View {
         final int size = Math.min(2048, ((int) Math.ceil(2 * (reach + Math.max(260f, reach * 0.4f))) + 1) & ~1);
         final float ppm = targetPpm;
         final boolean dayNow = day;
-        double[] pos = position(now);
+        final int themeNow = theme;
+        double[] pos = shownPos(now, posBuf);
         final double mpu = Map2dData.metersPerUnit(Map2dData.latOf(pos[1]));
         final double scale = ppm * mpu;
         // 진행 방향으로 여유를 더 둔다
@@ -676,33 +1303,82 @@ final class Map2dView extends View {
         if (reuse != null) spare = null;
         rendering = true;
         renderStartedAt = now;
-        worker.post(new Runnable() {
-            @Override public void run() {
-                Base nb = null;
-                try {
-                    nb = render(d, ax, ay, scale, mpu, ppm, dayNow, size, reuse, textSize, roadSize);
-                } catch (Throwable t) {
-                    Log.w(TAG, "render failed", t);
-                }
-                final Base done = nb;
-                ui.post(new Runnable() {
-                    @Override public void run() {
-                        rendering = false;
-                        if (done == null || data != d) return;
-                        Base old = base;
-                        base = done;
-                        spareFree = false;
-                        if (old != null && old.bmp != done.bmp) spare = old.bmp;
-                        retrace();
-                        if (!readySent) {
-                            readySent = true;
-                            listener.readyChanged(true);
-                        }
-                        invalidate();
-                    }
-                });
+        // 1.0.58: 일감 객체를 다시 쓴다(멈춘 일감을 다시 시도할 때만 새로 만듦)
+        RenderJob job = renderJob.busy ? new RenderJob() : renderJob;
+        job.busy = true;
+        job.d = d;
+        job.ax = ax;
+        job.ay = ay;
+        job.scale = scale;
+        job.mpu = mpu;
+        job.ppm = ppm;
+        job.heading = toH;
+        job.turnList = turns;
+        job.cx = toX;
+        job.cy = toY;
+        job.day = dayNow;
+        job.theme = themeNow;
+        job.size = size;
+        job.reuse = reuse;
+        job.textSize = textSize;
+        job.roadSize = roadSize;
+        job.done = null;
+        worker.post(job);
+    }
+
+    private final RenderJob renderJob = new RenderJob();
+
+    /** 큰 그림 일감: 작업 스레드에서 render → UI 스레드에서 base 바꾸기(같은 객체가 두 쪽을 오감). */
+    private final class RenderJob implements Runnable {
+        boolean busy;
+        Map2dData d;
+        double ax, ay, scale, mpu;
+        float ppm, textSize, roadSize, heading;
+        double cx, cy;
+        Map2dRoute.Turn[] turnList;
+        boolean day;
+        int theme;
+        int size;
+        Bitmap reuse;
+        Base done;
+        private final Runnable deliver = new Runnable() {
+            @Override public void run() { finish(); }
+        };
+
+        @Override public void run() {
+            Base nb = null;
+            try {
+                nb = render(d, ax, ay, scale, mpu, ppm, day, theme, size, reuse, textSize, roadSize, this);
+            } catch (Throwable t) {
+                Log.w(TAG, "render failed", t);
             }
-        });
+            done = nb;
+            ui.post(deliver);
+        }
+
+        private void finish() {
+            Base nb = done;
+            Map2dData src = d;
+            done = null;
+            reuse = null;
+            d = null;
+            turnList = null;
+            busy = false;
+            rendering = false;
+            if (nb == null || data != src) return;
+            Base old = base;
+            base = nb;
+            spareFree = false;
+            if (old != null && old.bmp != nb.bmp) spare = old.bmp;
+            retrace();
+            // 주야간이나 테마 변경 뒤에도 새 바탕이 완성된 시점에 넘김용 사진을 다시 만든다.
+            if (nb.day == day && nb.theme == theme
+                    && (!readySent || old == null || old.day != nb.day || old.theme != nb.theme)) {
+                readySent = true;
+                listener.readyChanged(true);
+            }
+            invalidate();
+        }
     }
 
     private Map2dData.Tile tile(Map2dData d, int x, int y) {
@@ -715,12 +1391,12 @@ final class Map2dView extends View {
         return t;
     }
 
-    private Base render(Map2dData d, double ax, double ay, double scale, double mpu, float ppm, boolean dayMode,
-            int size, Bitmap reuse, float textSize, float roadSize) {
+    private Base render(Map2dData d, double ax, double ay, double scale, double mpu, float ppm, boolean dayMode, int themeMode,
+            int size, Bitmap reuse, float textSize, float roadSize, RenderJob job) {
         long t0 = SystemClock.uptimeMillis();
         Bitmap bmp = reuse != null ? reuse : Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565);
         Canvas cv = new Canvas(bmp);
-        Pal pal = pal(dayMode);
+        Pal pal = pal(dayMode, themeMode);
         cv.drawColor(pal.land);
         double half = size / 2.0 / scale;
         int tu = d.tileUnits;
@@ -735,16 +1411,20 @@ final class Map2dView extends View {
                 if (t.roadId.length + t.buildingPts.length + t.areaKind.length > 0) nonEmpty++;
             }
         }
+        long tTiles = SystemClock.uptimeMillis();
         double off = size / 2.0;
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        // 1) 면: 숲 → 공원 → 물
+        Paint p = renderPaint;
+        p.reset();
+        p.setAntiAlias(true);
+        // 1) 면: 숲 → 공원 → 물(Path 하나를 비워 가며 다시 씀)
         p.setStyle(Paint.Style.FILL);
         for (int kind = Map2dData.AREA_FOREST; kind >= Map2dData.AREA_WATER; kind--) {
             p.setColor(kind == Map2dData.AREA_FOREST ? pal.forest : kind == Map2dData.AREA_PARK ? pal.park : pal.water);
             for (Map2dData.Tile t : tiles) {
                 for (int i = 0; i < t.areaKind.length; i++) {
                     if (t.areaKind[i] != kind) continue;
-                    Path path = new Path();
+                    Path path = areaPath;
+                    path.rewind();
                     path.setFillType(Path.FillType.EVEN_ODD);
                     for (int[] ring : t.areaRings[i]) addPoly(path, ring, ax, ay, scale, off, true);
                     cv.drawPath(path, p);
@@ -768,44 +1448,15 @@ final class Map2dView extends View {
         p.setColor(pal.water);
         p.setStrokeWidth(Math.max(2f, Math.min(18f, 8f * ppm)));
         cv.drawPath(water, p);
-        // 3) 건물
+        // 3) 건물(이름표는 칸마다 한 번 만들어 칸에 붙여 두고 다시 씀: 1.0.58)
         Path bld = new Path();
         List<Label> labels = new ArrayList<Label>();
-        Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
-        measure.setTextSize(textSize);
-        Paint measureBold = new Paint(measure);
-        measureBold.setTypeface(Typeface.DEFAULT_BOLD);
         for (Map2dData.Tile t : tiles) {
-            for (int i = 0; i < t.buildingPts.length; i++) {
-                int[] pts = t.buildingPts[i];
-                addPoly(bld, pts, ax, ay, scale, off, true);
-                String name = t.name(t.buildingName[i]);
-                if (!name.isEmpty()) {
-                    Label l = new Label();
-                    long sx = 0, sy = 0;
-                    int m = pts.length / 2;
-                    for (int k = 0; k < m; k++) { sx += pts[k * 2]; sy += pts[k * 2 + 1]; }
-                    l.x = (int) (sx / m);
-                    l.y = (int) (sy / m);
-                    l.text = name;
-                    l.kind = name.contains("아파트") ? 6 : 8;
-                    l.prio = name.contains("아파트") ? 5 : 4;
-                    l.width = measure.measureText(name);
-                    labels.add(l);
-                }
-            }
-            for (int i = 0; i < t.labelKind.length; i++) {
-                Label l = new Label();
-                l.x = t.labelX[i];
-                l.y = t.labelY[i];
-                l.kind = t.labelKind[i];
-                l.prio = t.labelPrio[i];
-                l.text = t.name(t.labelName[i]);
-                if (l.text.isEmpty()) continue;
-                l.width = (l.prio >= 6 ? measureBold : measure).measureText(l.text);
-                labels.add(l);
-            }
+            for (int i = 0; i < t.buildingPts.length; i++) addPoly(bld, t.buildingPts[i], ax, ay, scale, off, true);
+            Label[] tl = tileLabels(t, textSize);
+            for (int i = 0; i < tl.length; i++) labels.add(tl[i]);
         }
+        long tLabels = SystemClock.uptimeMillis();
         p.setStyle(Paint.Style.FILL);
         p.setColor(pal.bldg);
         cv.drawPath(bld, p);
@@ -820,7 +1471,6 @@ final class Map2dView extends View {
         // 5) 도로: 등급별 한 줄로 모아 테두리 → 채움. 터널은 흐리게 먼저.
         Path[] roads = new Path[8], tunnels = new Path[8];
         List<RoadLabel> roadLabels = new ArrayList<RoadLabel>();
-        Paint roadMeasure = new Paint(Paint.ANTI_ALIAS_FLAG);
         roadMeasure.setTextSize(roadSize);
         seen.clear();
         HashSet<String> roadNames = new HashSet<String>();
@@ -839,6 +1489,7 @@ final class Map2dView extends View {
                     rl.text = name;
                     rl.cls = c;
                     rl.width = roadMeasure.measureText(name);
+                    longestSeg(rl);
                     roadLabels.add(rl);
                     roadNames.add(name);
                 }
@@ -865,6 +1516,7 @@ final class Map2dView extends View {
                 cv.drawPath(set[c], p);
             }
         }
+        long tDraw = SystemClock.uptimeMillis();
         Base nb = new Base();
         nb.bmp = bmp;
         nb.ax = ax;
@@ -873,6 +1525,7 @@ final class Map2dView extends View {
         nb.mpu = mpu;
         nb.ppm = ppm;
         nb.day = dayMode;
+        nb.theme = themeMode;
         nb.size = size;
         nb.tiles = nonEmpty;
         Label[] la = labels.toArray(new Label[0]);
@@ -882,16 +1535,135 @@ final class Map2dView extends View {
                 return a.text.length() - b.text.length();
             }
         });
+        la = thinLabels(la, ax, ay, scale, size, textSize);
         nb.labels = la;
+        nb.labelFrom = new int[17];
+        for (int pr = 16, li = 0; pr >= 0; pr--) {
+            while (li < la.length && la[li].prio > pr) li++;
+            nb.labelFrom[pr] = li;
+        }
         RoadLabel[] ra = roadLabels.toArray(new RoadLabel[0]);
         Arrays.sort(ra, new Comparator<RoadLabel>() {
             @Override public int compare(RoadLabel a, RoadLabel b) { return a.cls - b.cls; }
         });
         nb.roads = ra;
-        nb.graph = Map2dRoute.build(tiles);
-        Log.i(TAG, "render " + size + "px ppm=" + ppm + " tiles=" + tiles.size() + "/" + nonEmpty + " labels=" + la.length
-            + " roads=" + roadNames.size() + " in " + (SystemClock.uptimeMillis() - t0) + "ms");
+        long tSort = SystemClock.uptimeMillis();
+        // 그림과 이름표가 끝난 뒤, 길안내 중에만 진행할 쪽의 도로를 더 읽는다.
+        int visible = tiles.size();
+        nb.firstKind = job.turnList == null ? MapMotionView.TURN_NONE : job.turnList[0].kind;
+        nb.heading = job.heading;
+        Map2dRoute.extendTiles(d, tiles, graphTiles, job.cx, job.cy, mpu, job.heading, ppm, job.turnList);
+        if (graphCache != null && tiles.equals(graphTiles)) {
+            nb.graph = graphCache;   // 칸 묶음이 같음(같은 칸 객체 같은 순서) → 그래프도 같다
+        } else {
+            nb.graph = graphCache = Map2dRoute.build(tiles);
+            graphCache.nodes.clear();  // freeze() 뒤에는 refsAt의 배열만 쓴다
+            graphTiles = tiles;
+        }
+        long tEnd = SystemClock.uptimeMillis();
+        Log.i(TAG, "render " + size + "px ppm=" + ppm + " tiles=" + visible + "/" + nonEmpty + " extra=" + (tiles.size() - visible) + " labels=" + la.length
+            + " roads=" + roadNames.size() + " in " + (tEnd - t0) + "ms (tiles " + (tTiles - t0) + " areas+bld " + (tLabels - tTiles)
+            + " roads " + (tDraw - tLabels) + " sort " + (tSort - tDraw) + " graph " + (tEnd - tSort) + ")");
         return nb;
+    }
+
+    /**
+     * 1.0.59: 이름표 후보 줄이기(작업 스레드). 건물 이름이 늘어 UI 스레드가 매 프레임 훑는 후보가 많아진 것을 줄인다.
+     * - 큰 그림 밖(이 그림을 쓰는 동안 화면에 못 들어옴) 이름표는 뺀다.
+     * - 더 중요한(같은 중요도면 먼저 정렬된) 이름표와 중심이 아주 가까워 어느 방향으로 돌려도 늘 겹치는 이름표는 뺀다.
+     *   글자 상자(폭/2+10, 높이/2 = 0.75×글자 크기) 두 개의 중심 거리 d 가 높이 합(1.5×크기)과 폭 합보다 작으면
+     *   화면 회전과 관계없이 |dx|,|dy| ≤ d 라 겹친다.
+     * 객체는 결과 배열과 int 배열 두 개만 만든다(GC 가 UI 스레드를 멈추지 않게).
+     */
+    private static Label[] thinLabels(Label[] la, double ax, double ay, double scale, int size, float textSize) {
+        if (la.length == 0 || scale <= 0) return la;
+        float cellPx = 1.5f * textSize;
+        int g = (int) Math.ceil(size / cellPx) + 1;
+        int[] head = new int[g * g];
+        Arrays.fill(head, -1);
+        int[] next = new int[la.length];
+        Label[] kept = new Label[la.length];
+        float[] kx = new float[la.length], ky = new float[la.length];
+        double off = size / 2.0;
+        int n = 0;
+        for (Label l : la) {
+            float x = (float) ((l.x - ax) * scale + off), y = (float) ((l.y - ay) * scale + off);
+            if (x < 0 || y < 0 || x >= size || y >= size) continue;
+            int gx = (int) (x / cellPx), gy = (int) (y / cellPx);
+            boolean drop = false;
+            for (int ix = Math.max(0, gx - 1); ix <= Math.min(g - 1, gx + 1) && !drop; ix++) {
+                for (int iy = Math.max(0, gy - 1); iy <= Math.min(g - 1, gy + 1) && !drop; iy++) {
+                    for (int k = head[iy * g + ix]; k >= 0; k = next[k]) {
+                        float dx = kx[k] - x, dy = ky[k] - y;
+                        float d = (float) Math.sqrt(dx * dx + dy * dy);
+                        if (d < cellPx && d < (kept[k].width + l.width) * 0.5f + 20) { drop = true; break; }
+                    }
+                }
+            }
+            if (drop) continue;
+            kept[n] = l;
+            kx[n] = x;
+            ky[n] = y;
+            next[n] = head[gy * g + gx];
+            head[gy * g + gx] = n;
+            n++;
+        }
+        return n == la.length ? la : Arrays.copyOf(kept, n);
+    }
+
+    /** 칸 하나의 이름표(건물 이름·장소). 칸 자료와 글자 크기만으로 정해지므로 칸에 붙여 두고 다시 쓴다(작업 스레드 전용). */
+    private Label[] tileLabels(Map2dData.Tile t, float textSize) {
+        if (t.drawCache instanceof Label[] && t.drawKey == textSize) return (Label[]) t.drawCache;
+        measure.setTextSize(textSize);
+        measureBold.setTextSize(textSize);
+        List<Label> out = new ArrayList<Label>();
+        for (int i = 0; i < t.buildingPts.length; i++) {
+            String name = t.name(t.buildingName[i]);
+            if (name.isEmpty()) continue;
+            int[] pts = t.buildingPts[i];
+            int m = pts.length / 2;
+            if (m == 0) continue;
+            Label l = new Label();
+            long sx = 0, sy = 0;
+            for (int k = 0; k < m; k++) { sx += pts[k * 2]; sy += pts[k * 2 + 1]; }
+            l.x = (int) (sx / m);
+            l.y = (int) (sy / m);
+            l.text = name;
+            l.kind = name.contains("아파트") ? 6 : 8;
+            l.prio = name.contains("아파트") ? 5 : 4;
+            l.width = measure.measureText(name);
+            out.add(l);
+        }
+        for (int i = 0; i < t.labelKind.length; i++) {
+            Label l = new Label();
+            l.x = t.labelX[i];
+            l.y = t.labelY[i];
+            l.kind = t.labelKind[i];
+            l.prio = t.labelPrio[i];
+            l.text = t.name(t.labelName[i]);
+            if (l.text.isEmpty()) continue;
+            l.width = (l.prio >= 6 ? measureBold : measure).measureText(l.text);
+            out.add(l);
+        }
+        Label[] arr = out.toArray(new Label[0]);
+        t.drawCache = arr;
+        t.drawKey = textSize;
+        return arr;
+    }
+
+    /** 도로 이름을 얹을 가장 긴 구간(단위 좌표). 화면에선 회전·같은 배율만 하므로 프레임마다 다시 찾지 않는다. */
+    private static void longestSeg(RoadLabel rl) {
+        int[] p = rl.pts;
+        double best = 0;
+        for (int i = 0; i + 3 < p.length; i += 2) {
+            double dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1];
+            double len = Math.sqrt(dx * dx + dy * dy);
+            if (len > best) {
+                best = len;
+                rl.ax = p[i]; rl.ay = p[i + 1]; rl.bx = p[i + 2]; rl.by = p[i + 3];
+            }
+        }
+        rl.ulen = best;
     }
 
     private static void addPoly(Path path, int[] pts, double ax, double ay, double scale, double off, boolean close) {

@@ -166,7 +166,7 @@ final class MediaKeys {
 
     /** 1.0.43/1.0.45: 다음 회전 + 과속단속·안전운행 경고(UTF-8 한 줄) / "none" / "bad" / "". 메인 스레드 밖에서. */
     static String queryNaviTbt() {
-        return askHelper("navtbt", 800, true, 384, "UTF-8");
+        return askHelper("navtbt", 800, true, 1024, "UTF-8");   // 1.0.57: 회전 목록(한글 도로 이름 5개)까지
     }
 
     static int queryBodyFuel() {

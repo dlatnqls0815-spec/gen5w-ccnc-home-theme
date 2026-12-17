@@ -33,6 +33,100 @@ final class NaviInfoWatch {
     private static long destAt;   // 목적지 줄이 찍힌 벽시계(ms)
 
     /** 1.0.43: 다음 회전 줄은 이 안에 찍힌 것만 쓴다(길안내 중 약 1초마다 찍힘). */
+    // 1.0.65: 순정 차선 안내는 회전이 아닌 교차로(직진)에도 찍힌다(교차로마다 한 번, 약 150~700 m 앞).
+    // 회전과 묶지 않고 다음 차선 안내 교차로를 지날 때까지 보낸다(순정 내비처럼 지도 아래).
+    private static final java.util.regex.Pattern LANE = java.util.regex.Pattern.compile(
+        "\\[lane:0 level:0 vari:[0-9]+ over:[0-9]+ skip:0((?: dir:[0-9]+ idx:[0-9]+ valid:[123]){1,6})\\]");   // vari:1 도 있음(실차 포항)
+    /** 차선의 방향 하나: valid 2 = 추천, 1 = 경로에 맞음(직진 교차로의 직진 차로 등), 3 = 경로 아님. */
+    private static final java.util.regex.Pattern ANY_DIR = java.util.regex.Pattern.compile(
+        " dir:([0-9]+) idx:[0-9]+ valid:([123])");
+    private static long laneAt;
+    private static int laneRd, laneTurnRd = -2, laneTurnIco = -1, laneLastMeters = -1;
+    /** 차선별 "ico+valid" 쌍(쉼표로 차선 구분). 예 "1353,01,01,0302" = 1차선 좌·U턴(경로 아님), 2·3차선 직진(경로), 4차선 직진·우회전(추천). */
+    private static String lanes = "";
+
+    private static void readLanes(String line, long at) {
+        if (at < laneAt) return;
+        laneAt = at;
+        lanes = "";
+        laneTurnRd = -2;
+        laneLastMeters = -1;
+        int start = line.indexOf("[NEngRG][P][Lane][");
+        int pos = line.indexOf("[lane:", Math.max(0, start));
+        if (start < 0 || pos < 0 || line.length() > 3000 || !line.endsWith("] RHD:0")) return;
+        int rd = field(line, start, "rd:");
+        if (rd <= 0) return;
+        StringBuilder out = new StringBuilder();
+        int n = 0;
+        boolean route = false;
+        java.util.regex.Matcher m = LANE.matcher(line);
+        while (pos < line.length() - 6) {
+            if (n >= 8 || !m.region(pos, line.length()).lookingAt()) return;
+            if (n > 0) out.append(',');
+            java.util.regex.Matcher any = ANY_DIR.matcher(m.group(1));
+            while (any.find()) {
+                int d = laneTurn(intAt(any.group(1), 0, ' '));
+                char v = any.group(2).charAt(0);
+                if (v != '3') route = true;
+                if (d >= 0) out.append((char) ('0' + d)).append(v);
+            }
+            n++;
+            pos = m.end();
+        }
+        if (pos != line.length() - 6 || n < 2 || !route) return;
+        laneRd = rd;
+        lanes = out.toString();
+        // 읽는 순간의 회전에 묶는다(다음 조회 때 묶으면 그 사이 회전이 바뀌어 엉뚱한 회전에 붙음, 에뮬레이터 8-destination)
+        if (tbtAt > 0 && tbtRd > 0 && Math.abs(at - tbtAt) <= TBT_FRESH_MS) {
+            laneTurnRd = tbtRd;
+            laneTurnIco = tbtIco;
+        } else if (clAt > 0 && clDist > 0 && Math.abs(at - clAt) <= TBT_FRESH_MS) {
+            laneTurnRd = clDist;
+            laneTurnIco = clIco;
+        }
+    }
+
+    /** 순정 차선 dir → 순정 회전 ico(0 직진, 1 좌, 2 우, 3 왼쪽 방향, 4 오른쪽 방향, 5 U턴), 모르면 -1. */
+    private static int laneTurn(int dir) {
+        return dir == 0 ? 0 : dir == 9 ? 1 : dir == 3 ? 2 : dir == 11 ? 3 : dir == 1 ? 4 : dir == 6 ? 5 : -1;
+    }
+
+    /**
+     * 남은 거리는 차선 줄이 찍힌 뒤 지금 회전까지 남은 m 가 준 만큼 줄여 어림한다(첫 응답 때 회전 m 를 기준으로 잡음).
+     * 교차로를 15 m 지나면 끝. 회전 m 를 못 따라가면 15초만.
+     */
+    private static String lanePart(int ico, int meters, long turnAt, long now) {
+        if (lanes.isEmpty() || now < laneAt || now - laneAt > 90000) return "";
+        boolean fresh = meters > 0 && now - turnAt <= TBT_FRESH_MS;
+        if (fresh && laneTurnRd == -2) {
+            laneTurnRd = meters;
+            laneTurnIco = ico;
+        }
+        int remain = -1;
+        if (fresh && laneTurnRd >= 0 && (ico != laneTurnIco || meters > laneTurnRd + 30)) {
+            int lastRemain = laneLastMeters >= 0 ? laneRd - (laneTurnRd - laneLastMeters) : -1;
+            if (laneLastMeters >= 0 && laneLastMeters <= 80 && lastRemain > 15) {
+                // 1.0.67: 회전을 막 지나 다음 회전으로 넘어감(재탐색 아님). 차선 교차로는 아직 앞이니 새 회전에 다시 묶는다
+                // (실차 2026-12-17 19:19:41 좌회전 12 m 앞에서 243 m 앞 교차로 차선을 받았는데 회전이 바뀌어 버려짐).
+                laneRd = lastRemain;
+                laneTurnRd = meters;
+                laneTurnIco = ico;
+            } else {
+                lanes = "";   // 회전이 바뀜(경로 재탐색 등): 옛 교차로 차선은 버린다
+                return "";
+            }
+        }
+        if (fresh && laneTurnRd >= 0) laneLastMeters = meters;
+        if (fresh && laneTurnRd >= 0) {
+            remain = laneRd - (laneTurnRd - meters);
+            if (remain < -15) return "";
+            if (remain < 0) remain = 0;
+        } else if (now - laneAt > 15000) {
+            return "";
+        }
+        return "\tC " + lanes + " " + remain;
+    }
+
     static final long TBT_FRESH_MS = 5000L;
     private static int tbtIco = -1, tbtRd = -1;
     private static String tbtPn = "", tbtDn = "", tbtTn = "";
@@ -40,6 +134,19 @@ final class NaviInfoWatch {
     /** 그다음 회전(typ:1 2): 아이콘 + 구간 거리 sd(첫 회전 → 둘째 회전, 순정 ccNC 안내판 위 작은 줄). */
     private static int tbt2Ico = -1, tbt2Sd = -1;
     private static long tbt2At;
+    /*
+     * 1.0.57: 남은 회전 목록 전체(최대 5개, 홈 2D 지도 경로선용). 실차 한 묶음(2026-12-16):
+     *   typ:0 1 rd:376 sd:1102 ico:2 dn:상공로 pn:우회전 angle:78 / typ:0 2 rd:466 sd:90 ico:1 dn:대해로91번길 … angle:211 / … / typ:0 5 … ico:103
+     * 목록 줄은 경로가 바뀔 때 묶음으로만 찍혀, 회전을 지날 때("Guide end")마다 맨 앞을 뺀다. 답할 때 지금 회전(ico)과 맞춰 본다.
+     * 실차 주행 로그 18건 대조 결과 angle 은 회전 지점 진입 방위의 정반대((진입 방위 + 180) % 360, 0 도 유효). 도우미는 원본 정수 그대로 넘긴다.
+     */
+    static final int LIST_MAX = 5;
+    static final long LIST_FRESH_MS = 30L * 60L * 1000L;
+    private static int[] listIco = new int[0], listSd = new int[0], listAngle = new int[0];
+    private static String[] listDn = new String[0];
+    private static long listAt;
+    private static int buildNext;   // 묶음 안에서 다음에 올 번호(2..5), 0 이면 묶음 밖
+    private static long buildAt;
     /*
      * 계기판으로 보내는 회전 정보(CoNA FrameCluster, 실차 2026-12-16): [TBT][Items] 줄은 경로가 바뀔 때만 찍혀
      * 몇 초 뒤 사라졌다. 계기판 줄은 길안내 내내 거리 단계가 바뀔 때마다 찍힌다.
@@ -262,7 +369,8 @@ final class NaviInfoWatch {
         synchronized (LOCK) {
             String tbtPart = null;
             long age = now - tbtAt;
-            if (tbtAt > 0 && tbtRd >= 0 && age >= -2000 && age <= TBT_FRESH_MS) {
+            boolean items = tbtAt > 0 && tbtRd >= 0 && age >= -2000 && age <= TBT_FRESH_MS;
+            if (items) {
                 // 그다음 줄은 첫 줄 바로 뒤에 찍힌다: 같은 묶음(또는 바로 전 묶음, 읽는 사이 끼어든 경우)만 쓴다
                 boolean second = tbt2At > 0 && tbt2At >= tbtAt - 1500 && tbt2Ico >= 0 && tbt2Sd >= 0;
                 tbtPart = "ok " + tbtIco + " " + tbtRd + " " + Math.max(0L, age) + "\t" + tbtPn + "\t" + tbtDn + "\t" + tbtTn
@@ -307,10 +415,110 @@ final class NaviInfoWatch {
             }
 
             String alertPart = aKind + " " + aLimit + " " + aDist + " " + aOver;
-            if (tbtPart != null) return tbtPart + "\t" + alertPart;
+            if (tbtPart != null) {
+                int curIco = items ? tbtIco : clIco;
+                int nextIco = items ? (tbt2At > 0 && tbt2At >= tbtAt - 1500 ? tbt2Ico : -1) : clIco2;
+                return tbtPart + "\t" + alertPart + "\t" + listPart(curIco, nextIco, now)
+                    + lanePart(curIco, items ? tbtRd : clDist, items ? tbtAt : clAt, now);
+            }
             if (aKind != ALERT_NONE) return "ok -1 -1 0\t\t\t\t-1 -1\t" + alertPart;
             return "none";
         }
+    }
+
+    /** 목록 줄 하나(typ:0|1 N, N=1..5)면 {N, ico, sd, angle} + dn, 아니면 null. */
+    static Object[] parseListItem(String line) {
+        if (line == null) return null;
+        int items = line.indexOf("[TBT][Items] typ:");
+        if (items < 0) return null;
+        int t = items + "[TBT][Items] typ:".length();
+        if (t + 3 >= line.length() || (line.charAt(t) != '0' && line.charAt(t) != '1') || line.charAt(t + 1) != ' ') return null;
+        int n = intAt(line, t + 2, ' ');
+        if (n < 1 || n > LIST_MAX) return null;
+        int ico = field(line, items, "ico:"), sd = field(line, items, "sd:"), angle = field(line, items, "angle:");
+        if (ico < 0) return null;
+        return new Object[] { n, ico, sd, angle, text(line, items, " dn:") };
+    }
+
+    private static void feedListItem(String line, long now) {
+        Object[] it = parseListItem(line);
+        if (it == null) return;
+        int n = (Integer) it[0];
+        long at = lineWall(line, now);
+        if (at <= 0) at = now;
+        synchronized (LOCK) {
+            int ic = (Integer) it[1], sd = (Integer) it[2], an = (Integer) it[3];
+            String dnStr = (String) it[4];
+            if (n == 1) {
+                if (at < buildAt - 1000) return;   // 늦게 읽은 옛 묶음
+                buildAt = at;
+                buildNext = 2;
+                // 같은 첫 회전이 1초마다 반복 갱신될 때 1번과 2번 사이 틈에서 목록이 1개로 줄어 깜빡이지 않게 유지
+                if (listIco.length >= 2 && listIco[0] == ic && listDn[0].equals(dnStr)) {
+                    listSd[0] = sd;
+                    listAngle[0] = an;
+                    listAt = at;
+                    return;
+                }
+                setList(new int[] {ic}, new int[] {sd}, new int[] {an}, new String[] {dnStr}, 0, at);
+                return;
+            }
+            if (n != buildNext || Math.abs(at - buildAt) > 1500) return;
+            if (n <= listIco.length) {
+                listIco[n - 1] = ic;
+                listSd[n - 1] = sd;
+                listAngle[n - 1] = an;
+                listDn[n - 1] = dnStr;
+                listAt = at;
+            } else {
+                if (listIco.length != n - 1) return;
+                int[] ico = java.util.Arrays.copyOf(listIco, n), sdArr = java.util.Arrays.copyOf(listSd, n), anArr = java.util.Arrays.copyOf(listAngle, n);
+                String[] dn = java.util.Arrays.copyOf(listDn, n);
+                ico[n - 1] = ic;
+                sdArr[n - 1] = sd;
+                anArr[n - 1] = an;
+                dn[n - 1] = dnStr;
+                setList(ico, sdArr, anArr, dn, 0, at);
+            }
+            buildNext = n < LIST_MAX ? n + 1 : 0;
+        }
+    }
+
+    private static boolean isDest(int ico) { return ico == 103 || ico == 115; }
+
+    private static boolean sameIco(int a, int b) { return a == b || (isDest(a) && isDest(b)); }
+
+    /** LOCK 안에서: from 번째부터 남긴 목록으로 바꾼다. */
+    private static void setList(int[] ico, int[] sd, int[] angle, String[] dn, int from, long at) {
+        int len = Math.max(0, ico.length - from);
+        listIco = java.util.Arrays.copyOfRange(ico, from, from + len);
+        listSd = java.util.Arrays.copyOfRange(sd, from, from + len);
+        listAngle = java.util.Arrays.copyOfRange(angle, from, from + len);
+        listDn = java.util.Arrays.copyOfRange(dn, from, from + len);
+        listAt = at;
+    }
+
+    /**
+     * LOCK 안에서: "L <개수>[;<ico>,<sd>,<angle>,<dn>]…" — 지금 회전(curIco)과 맞는 항목부터(앞 2개까지 건너뛸 수 있음).
+     * 맞는 항목이 없거나 목록이 오래됐으면 "L 0"(앱은 예전처럼 첫 회전·그다음 회전만 쓴다).
+     */
+    static String listPart(int curIco, int nextIco, long now) {
+        if (listIco.length == 0 || curIco < 0 || now - listAt > LIST_FRESH_MS || now - listAt < -2000) return "L 0";
+        int start = -1;
+        for (int j = 0; j < Math.min(3, listIco.length); j++) {
+            if (!sameIco(listIco[j], curIco)) continue;
+            // 그다음 회전도 알면 같아야 한다("Guide end" 가 두 번 찍혀 한 칸 밀린 목록을 쓰지 않게)
+            if (nextIco >= 0 && j + 1 < listIco.length && !sameIco(listIco[j + 1], nextIco)) continue;
+            start = j;
+            break;
+        }
+        if (start < 0) return "L 0";
+        StringBuilder b = new StringBuilder("L ").append(listIco.length - start);
+        for (int j = start; j < listIco.length; j++) {
+            String dn = listDn[j] == null ? "" : listDn[j].replace(';', ' ').replace(',', ' ').replace('\t', ' ');
+            b.append(';').append(listIco[j]).append(',').append(listSd[j]).append(',').append(listAngle[j]).append(',').append(dn);
+        }
+        return b.toString();
     }
 
     /** 남은 회전 목록 첫 항목(typ:0 1 또는 typ:1 1)이면 {ico, rd} + 글자 {pn, dn, tn}, 아니면 null. */
@@ -442,16 +650,39 @@ final class NaviInfoWatch {
             }
             return;
         }
-        if (line != null && line.indexOf("uide end") >= 0 && line.indexOf("NEngRG") >= 0) {
-            // "Guide end" 는 길안내 전체 끝이 아니라 회전 하나를 지날 때마다 찍힌다(실차 2026-12-16): 목록 줄만 지운다
+        if (line != null && line.indexOf("[NEngRG]") >= 0 && line.indexOf("[Lane]") >= 0) {
+            long at = lineWall(line, now);
+            synchronized (LOCK) { readLanes(line.trim(), at > 0 ? at : now); }
+            return;  // 차선 안내 종료는 회전 안내 종료와 별개
+        }
+        if (line != null && line.indexOf("uide end") >= 0 && line.indexOf("NEngRG") >= 0
+                && line.indexOf("[Camera]") < 0 && line.indexOf("[Safety]") < 0) {
+            // "Guide end" 는 길안내 전체 끝이 아니라 회전 하나를 지날 때마다 찍힌다(실차 2026-12-16): 목록 줄만 지운다.
+            // 1.0.67: 과속카메라·안전운행 안내 끝([Camera]·[Safety] Guide end)은 회전과 무관 — 예전엔 이것까지 회전·차선을 지워
+            // 차선·회전 카드·경로선이 깜빡였다(실차 2026-12-17 19:24:00 우회전 129 m 앞 차선이 바로 사라짐).
+            long endAt = lineWall(line, now);
+            if (endAt <= 0) endAt = now;
             synchronized (LOCK) {
+                if (!lanes.isEmpty() && endAt - laneAt < 2000) {
+                    // 방금(2초 안) 받은 차선은 지나는 회전 것이 아니라 다음 교차로 것(실차 19:19:41: 새 목록 → 차선 줄 → JunctionView Guide end 순)
+                } else if (laneTurnRd >= 0 && laneRd > laneTurnRd + 15) {
+                    // 차선 교차로가 지금 지나는 회전보다 뒤: 버리지 않고 회전 지점 기준 남은 m 로 바꿔 다음 회전에 다시 묶는다
+                    laneRd -= laneTurnRd;
+                    laneTurnRd = -2;
+                    laneLastMeters = -1;
+                } else {
+                    lanes = "";
+                }
                 tbtAt = tbt2At = 0;
                 tbtRd = tbtIco = tbt2Ico = tbt2Sd = -1;
+                if (listIco.length > 0) setList(listIco, listSd, listAngle, listDn, 1, listAt);
+                buildNext = 0;
             }
             return;
         }
         if (feedCluster(line, now)) return;
         if (feedAlert(line, now)) return;
+        feedListItem(line, now);
         int[] second = parseSecondTurn(line);
         if (second != null) {
             long at = lineWall(line, now);
@@ -617,9 +848,17 @@ final class NaviInfoWatch {
             mapNight = soc = minutes = meters = -1;
             destAt = 0;
             tbtIco = tbtRd = -1;
+            lanes = "";
+            laneAt = 0;
+            laneTurnRd = -2;
+            laneTurnIco = laneLastMeters = -1;
             tbtPn = tbtDn = tbtTn = "";
             tbtAt = tbt2At = 0;
             tbt2Ico = tbt2Sd = -1;
+            listIco = listSd = listAngle = new int[0];
+            listDn = new String[0];
+            listAt = buildAt = 0;
+            buildNext = 0;
             clIco = clDist = clIco2 = clDist2 = -1;
             clName = "";
             clAt = clGapAt = 0;
@@ -726,8 +965,7 @@ final class NaviInfoWatch {
                         if (line.indexOf("Vehicle.Drivetrain.FuelSystem.FuelLevel,") >= 0)
                             feedFuel(line, System.currentTimeMillis());
                     } else if (line.indexOf("daynight") >= 0 || line.indexOf("ico:103") >= 0
-                            || line.indexOf("[TBT][Items] typ:1 ") >= 0 || line.indexOf("[TBT][Items] typ:0 1 ") >= 0
-                            || line.indexOf("[TBT][Items] typ:0 2 ") >= 0 || line.indexOf("uide end") >= 0
+                            || line.indexOf("[Lane]") >= 0 || line.indexOf("[TBT][Items] typ:") >= 0 || line.indexOf("uide end") >= 0
                             || line.indexOf("[PE02] TBT_") >= 0 || line.indexOf("sendTBTListTPData") >= 0
                             || line.indexOf("updateTurnData") >= 0 || line.indexOf("updateTBTSubInfo2C()") >= 0
                             || line.indexOf("updateAlertMainCameraInfo") >= 0 || line.indexOf("updateAlertMainSafeInfo") >= 0

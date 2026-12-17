@@ -50,6 +50,10 @@ final class Map2dData {
         short[] labelName = new short[0];
         int[] labelX = new int[0], labelY = new int[0];
 
+        /** 1.0.58: 그리는 쪽(Map2dView 작업 스레드)이 이 칸에서 만든 이름표를 다시 쓰려고 붙여 두는 자리(글자 크기 drawKey). */
+        Object drawCache;
+        float drawKey;
+
         Tile(int x, int y) { this.x = x; this.y = y; }
 
         String name(short ix) {
@@ -122,7 +126,10 @@ final class Map2dData {
     }
 
     /** 없는 타일(바다·자료 밖)은 빈 타일. 읽기 실패도 빈 타일(로그만). 여러 스레드에서 불러도 된다. */
-    Tile load(int x, int y) {
+    Tile load(int x, int y) { return load(x, y, false); }
+
+    /** 화면 밖의 경로 계산용 칸은 도로만 푼다. */
+    Tile load(int x, int y, boolean roadsOnly) {
         Tile t = new Tile(x, y);
         int i = find(x, y);
         if (i < 0) return t;
@@ -132,9 +139,10 @@ final class Map2dData {
                 raf.seek(off[i]);
                 raf.readFully(packed);
             }
-            decode(t, inflate(packed), x * (long) tileUnits, y * (long) tileUnits);
+            decode(t, inflate(packed), x * (long) tileUnits, y * (long) tileUnits, roadsOnly);
         } catch (IOException | DataFormatException | RuntimeException bad) {
             Log.w(TAG, "tile " + x + "," + y + " unreadable: " + bad);
+            return new Tile(x, y);
         }
         return t;
     }
@@ -195,22 +203,34 @@ final class Map2dData {
         }
     }
 
-    private static void decode(Tile t, byte[] data, long ox, long oy) {
+    private static void decode(Tile t, byte[] data, long ox, long oy, boolean roadsOnly) {
         Reader r = new Reader(data);
         if (r.u8() != 1) return;
         int ns = r.u16();
         t.names = new String[ns];
+        // 문자열은 도로 이름도 들어 있다. 도로 전용일 때 필요한 이름만 뒤에서 읽는다.
+        int[] offsets = roadsOnly ? new int[ns] : null;
         for (int i = 0; i < ns; i++) {
             int l = r.u16();
-            t.names[i] = new String(data, r.p, l, UTF8);
+            if (roadsOnly) offsets[i] = r.p - 2;
+            else t.names[i] = new String(data, r.p, l, UTF8);
             r.p += l;
         }
         int na = r.i32();
-        t.areaKind = new byte[na];
-        t.areaRings = new int[na][][];
+        if (!roadsOnly) {
+            t.areaKind = new byte[na];
+            t.areaRings = new int[na][][];
+        }
         for (int i = 0; i < na; i++) {
-            t.areaKind[i] = (byte) r.u8();
-            int rings = r.u8();
+            int kind = r.u8(), rings = r.u8();
+            if (roadsOnly) {
+                for (int k = 0; k < rings; k++) {
+                    int coords = r.u16() * 2;
+                    for (int j = 0; j < coords; j++) r.var();
+                }
+                continue;
+            }
+            t.areaKind[i] = (byte) kind;
             t.areaRings[i] = new int[rings][];
             for (int k = 0; k < rings; k++) t.areaRings[i][k] = r.points(r.u16(), ox, oy);
         }
@@ -226,6 +246,16 @@ final class Map2dData {
             t.roadFlags[i] = (byte) r.u8();
             t.roadName[i] = (short) r.u16();
             t.roadPts[i] = r.points(r.u16(), ox, oy);
+        }
+        if (roadsOnly) {
+            for (short ix : t.roadName) {
+                int n = ix & 0xFFFF;
+                if (n >= ns || t.names[n] != null) continue;
+                r.p = offsets[n];
+                int len = r.u16();
+                t.names[n] = new String(data, r.p, len, UTF8);
+            }
+            return;
         }
         int nb = r.i32();
         t.buildingName = new short[nb];
