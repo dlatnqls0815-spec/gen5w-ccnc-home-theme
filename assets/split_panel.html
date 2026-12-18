@@ -1960,7 +1960,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     renderHybrid(hyPendingInfo);
   }
   function syncHybridLive() {
-    if (currentPageName() === 'hybrid' && (!document.hidden || document.body.classList.contains('widget'))) hyPage.classList.add('hy-live');
+    // 1.0.91: 위젯 모드(body.widget)에서는 네이티브 ViewFlipper 가 점 애니메이션을 그리므로 CSS hy-live 를 켜지 않는다.
+    if (!document.body.classList.contains('widget') && currentPageName() === 'hybrid' && !document.hidden) hyPage.classList.add('hy-live');
     else hyPage.classList.remove('hy-live');
   }
   // 1.0.19: 날씨 페이지. 순정 날씨(StockWeather) + 공조 바깥 기온(StockClimate) 을 NavBarService 가 weather(w, c) 로 보낸다.
@@ -2872,29 +2873,43 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   }
   document.addEventListener('visibilitychange', syncHybridLive, false);
 
+  var pageSettleTimer = 0;
   function goToPage(next, emit, restoring) {
     if (!restoring) wantedPageName = '';   // 손으로 넘기면 기억해 둔 페이지 맞추기를 그만둔다
     var clamped = Math.max(0, Math.min(PAGE_COUNT - 1, next));
     var changed = clamped !== currentPage;
     currentPage = clamped;
-    applyPagesTransform(0, true);
+    var isWidget = document.body.classList.contains('widget');
+    applyPagesTransform(0, !isWidget && !restoring);
     updateDots();
-    if (currentPageName() === 'lyrics') {
-      renderProgress(true);
-      if (lyricsState === 'ok' && lyricsLines.length) {
-        lyricsShown = -2;
-        syncLyricsHighlight(false);
+    if (pageSettleTimer) { clearTimeout(pageSettleTimer); pageSettleTimer = 0; }
+    var name = currentPageName();
+    var finishSettle = function () {
+      pageSettleTimer = 0;
+      if (currentPageName() !== name) return;
+      if (name === 'lyrics') {
+        renderProgress(true);
+        if (lyricsState === 'ok' && lyricsLines.length) {
+          lyricsShown = -2;
+          syncLyricsHighlight(false);
+        }
+      } else if (name === 'album') {
+        renderProgress(true);
+        scanMarquee();
+      } else if (name === 'hybrid') {
+        flushPendingHybrid();
       }
-    } else if (currentPageName() === 'album') {
-      renderProgress(true);
-      scanMarquee();
-    } else if (currentPageName() === 'hybrid') {
-      flushPendingHybrid();
-    }
-    syncHybridLive();
-    if (changed && emit !== false) {
-      send('split-page:' + currentPageName());
-      if (!restoring) send('split-pagename:' + currentPageName());
+      syncHybridLive();
+      if (changed && emit !== false) {
+        send('split-page:' + name);
+        if (!restoring) send('split-pagename:' + name);
+      }
+    };
+    // 1.0.91: 손으로 스와이프해 넘길 때는 170ms 슬라이드 애니메이션 도중 동기 리플로우(가사·마퀴·하이브리드 DOM·Java IPC)를 미뤄 60fps 유지.
+    if (changed && !restoring && !document.body.classList.contains('widget')) {
+      pageSettleTimer = setTimeout(finishSettle, 185);
+    } else {
+      finishSettle();
     }
   }
 
@@ -3026,7 +3041,25 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     }
   }
 
+  var dragRaf = 0, dragPendAxis = '', dragPendVal = 0;
+  function cancelDragRaf() {
+    if (dragRaf) { window.cancelAnimationFrame(dragRaf); dragRaf = 0; }
+    dragPendAxis = '';
+  }
+  function scheduleDragTransform(axis, val) {
+    dragPendAxis = axis;
+    dragPendVal = val;
+    if (dragRaf) return;
+    dragRaf = window.requestAnimationFrame(function () {
+      dragRaf = 0;
+      if (dragPendAxis === 'y') applyPagesTransform(dragPendVal, false);
+      else if (dragPendAxis === 'x') applyCardTransform(dragPendVal, false);
+      dragPendAxis = '';
+    });
+  }
+
   function cancelDrag() {
+    cancelDragRaf();
     if (!drag) return;
     if (drag.axis === 'y') applyPagesTransform(0, true);
     else if (drag.axis === 'x') applyCardTransform(0, true);
@@ -3076,13 +3109,14 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       if ((currentPage === 0 && offset > 0) || (currentPage === PAGE_COUNT - 1 && offset < 0)) {
         offset = offset * 0.25;
       }
-      applyPagesTransform(offset, false);
+      scheduleDragTransform('y', offset);
     } else if (drag.axis === 'x') {
-      applyCardTransform(Math.max(0, Math.min(120, m.sx)), false);
+      scheduleDragTransform('x', Math.max(0, Math.min(120, m.sx)));
     }
   }
 
   function endDrag(x, y) {
+    cancelDragRaf();
     if (!drag) return;
     var d = drag;
     drag = null;
@@ -3437,7 +3471,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     }
   };
 
+  var widgetIdlePaused = false;
   window.K8Split.widget = function (name, dark) {
+    widgetIdlePaused = false;
     document.documentElement.classList.add('widget-surface');
     document.body.classList.add('widget');
     if (name === 'hybrid') hyPage.hidden = false;
@@ -3449,8 +3485,14 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     })));
     stage.classList.remove('is-loading');
     fit();
+    void stage.offsetHeight;
+  };
+  window.K8Split.widgetIdle = function () {
+    widgetIdlePaused = true;
+    hyPage.classList.remove('hy-live');
   };
   setInterval(function () {
+    if (widgetIdlePaused) return;
     if ((document.hidden && !document.body.classList.contains('widget')) || !playing) return;
     if (dur > 0) renderProgress(false);
     if (currentPageName() === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);

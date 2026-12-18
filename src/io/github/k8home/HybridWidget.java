@@ -11,6 +11,7 @@ public final class HybridWidget extends SplitWidget {
         {2, 0, 2, 2}, {0, 3, 2, 2}, {0, 2, 2, 2}, {3, 2, 0, 2}
     };
 
+    private static volatile int lastKnownMode = -1;
     private StockHybrid hybrid;
     private int currentMode = -1;
     private String sentAnimSig;
@@ -18,6 +19,9 @@ public final class HybridWidget extends SplitWidget {
     private int lEwFwd, lEwRev, lWmFwd, lWmRev, lMbFwd, lMbRev, lEbRev;
 
     @Override String page() { return "hybrid"; }
+    @Override boolean useJpeg() { return true; }
+    @Override boolean drawOnlyWhenChanged() { return true; }
+    @Override boolean allowInstantCache() { return true; }
     @Override String layoutName() { return "k8_split_hybrid"; }
     @Override String narrowLayoutName() { return "k8_split_hybrid_narrow"; }
     // Background is static between data updates; native ViewFlipper drives 20fps energy flow dots.
@@ -36,7 +40,7 @@ public final class HybridWidget extends SplitWidget {
         lMbFwd = getResources().getIdentifier("hy_anim_mb_fwd", "layout", pkg);
         lMbRev = getResources().getIdentifier("hy_anim_mb_rev", "layout", pkg);
         lEbRev = getResources().getIdentifier("hy_anim_eb_rev", "layout", pkg);
-        currentMode = isDemo() ? 3 : -1;
+        currentMode = isDemo() ? 3 : lastKnownMode;
         sentAnimSig = null;
     }
 
@@ -61,8 +65,9 @@ public final class HybridWidget extends SplitWidget {
         if (hybrid == null) return;
         JSONObject snap = hybrid.snapshot();
         currentMode = snap.has("failure") ? -1 : snap.optInt("mode", -1);
+        if (currentMode >= 0) lastKnownMode = currentMode;
         js("hybrid(" + quote(snap.toString()) + ")");
-        requestDraw(60);
+        requestDraw(35);
     }
 
     @Override void stopData() {

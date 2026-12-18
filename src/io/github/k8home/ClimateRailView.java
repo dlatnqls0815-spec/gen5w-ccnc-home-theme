@@ -80,6 +80,16 @@ final class ClimateRailView extends View {
     private String drvTempText = "--°";
     private String psTempText = "--°";
     private int curAuto = -1, curAc = -1, curBlower = -1, curMode = -1, curPower = -1;
+    private int curAutoText = -1, sentMode = -1;
+    private long sentModeAt;
+    private int shownMode() {
+        if (sentMode >= 1 && android.os.SystemClock.uptimeMillis() - sentModeAt < 4000L) return sentMode;
+        return curMode;
+    }
+    /** 1.0.91: 바람 AUTO 단계. 순정 MltAutoBlrTxt 가 AUTO 누를 때마다 2→4→3 → 단계 = 값−1(1~3), 모르면 0. */
+    private int autoStepShown() {
+        return curAutoText >= 2 && curAutoText <= 4 ? curAutoText - 1 : 0;
+    }
     private int curDrvSeat = -1, curPsSeat = -1, curWheel = -1;
     private int optDrvSeat = -1, optPsSeat = -1;   // 좌석 옵션(0 없음, 1·2 열선, 3·4 통풍, 5·6 둘 다)
     /** 1.0.89: WAM = 좌석 버튼 열선/통풍 선택(켜짐 열선, 꺼짐 통풍). 시동을 다시 켜도 기억(ThemePrefs). */
@@ -138,6 +148,8 @@ final class ClimateRailView extends View {
             curAuto = c.optInt("auto", -1);
             curAc = c.optInt("ac", -1);
             curMode = c.optInt("mode", -1);
+            curAutoText = c.optInt("autoText", -1);
+            if (curMode == sentMode) sentMode = -1;   // 차가 바뀐 방향을 알려 왔으면 임시 값은 버린다
         }
         if (cabin != null) {
             curDrvSeat = cabin.optInt("drv", -1);
@@ -187,7 +199,13 @@ final class ClimateRailView extends View {
             if (curBlower <= 1) fire("off", 1);
             else fire("fan", Math.max(1, curBlower - 1));
         } else if (z == ZONE_MODE) {
-            int next = (curMode >= 1 && curMode < 5) ? curMode + 1 : 1;
+            // 1.0.91: 정면 → 정면+발 → 발 → 발+앞유리 → 정면(공조 시트·순정과 같은 4단, 앞유리만은 따로).
+            // 차가 바뀐 방향을 늦게(또는 저장값으로) 알려 주면 같은 값만 다시 보내 "발+앞유리"로 못 넘어갔다 → 보낸 값을 4초간 기준으로 쓴다.
+            int base = shownMode();
+            int next = (base >= 1 && base < 4) ? base + 1 : 1;
+            sentMode = next;
+            sentModeAt = android.os.SystemClock.uptimeMillis();
+            invalidate();
             fire("mode", next);
         } else if (z == ZONE_AUTO) {
             fire("auto", curAuto == 1 ? 1 : 0);
@@ -318,7 +336,7 @@ final class ClimateRailView extends View {
 
         // 4. 바람 방향 (착석 운전자 + 화살표)
         zoom(c, cx, 314f);
-        drawAirflowIcon(c, cx, 314f, curMode, fgMain);
+        drawAirflowIcon(c, cx, 314f, shownMode(), fgMain);
         c.restore();
 
         // 5. AUTO / A/C / WAM + 밑줄 바
@@ -329,8 +347,7 @@ final class ClimateRailView extends View {
 
         int offTxtCol = night ? 0xffd2d6dc : 0xffe4e2df;
         zoom(c, cx, (376f + 391f) / 2f);
-        drawToggleRow(c, cx, 376f, 391f, "AUTO", 14.5f, autoOn ? fgMain : offTxtCol,
-            autoOn ? accentAuto : barOffCol);
+        drawAutoRow(c, cx, 376f, 391f, autoOn ? fgMain : offTxtCol, autoOn, autoStepShown(), accentAuto, barOffCol);
         c.restore();
         zoom(c, cx, (431f + 446f) / 2f);
         drawToggleRow(c, cx, 431f, 446f, "A/C", 15.5f, acOn ? fgMain : offTxtCol,
@@ -507,7 +524,7 @@ final class ClimateRailView extends View {
         c.drawPath(path, stroke);
 
         // Mode flags: 1=face, 2=face+floor, 3=floor, 4=defrost+floor, 5=defrost; unknown->face+floor
-        int m = (mode >= 1 && mode <= 5) ? mode : 2;
+        int m = (mode >= 1 && mode <= 4) ? mode : mode >= 5 && mode <= 14 ? 5 : 2;   // 5..14 = 앞유리(K8 10)
         boolean face = (m == 1 || m == 2);
         boolean floor = (m == 2 || m == 3 || m == 4);
         boolean defrost = (m == 4 || m == 5);
@@ -554,6 +571,20 @@ final class ClimateRailView extends View {
         float bw = 34f;
         rf.set(cx - bw * 0.5f, barY - 1.3f, cx + bw * 0.5f, barY + 1.3f);
         c.drawRoundRect(rf, 1.2f, 1.2f, fill);
+    }
+
+    /** 1.0.91: 순정처럼 AUTO 밑 막대를 3칸으로 나눠 단계만큼 켠다(켜짐인데 단계를 모르면 3칸 다). */
+    private void drawAutoRow(Canvas c, float cx, float textY, float barY, int textCol, boolean on, int step,
+                             int onCol, int offCol) {
+        drawCenteredText(c, "AUTO", cx, textY, 14.5f, textCol, SANS_MED);
+        int lit = !on ? 0 : step > 0 ? step : 3;
+        float seg = 10f, gap = 2f, start = cx - (3 * seg + 2 * gap) * 0.5f;
+        for (int i = 0; i < 3; i++) {
+            fill.setColor(i < lit ? onCol : offCol);
+            float l = start + i * (seg + gap);
+            rf.set(l, barY - 1.3f, l + seg, barY + 1.3f);
+            c.drawRoundRect(rf, 1.2f, 1.2f, fill);
+        }
     }
 
     private static String formatTemp(double val, int unit) {

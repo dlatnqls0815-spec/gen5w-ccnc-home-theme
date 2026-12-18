@@ -32,9 +32,21 @@ public final class LyricsWidget extends SplitWidget {
         }
     };
 
+    private static volatile String cachedTrackKey;
+
     @Override String page() { return "lyrics"; }
+    @Override boolean useJpeg() { return true; }
+    @Override long pollIntervalMs() {
+        return (media != null && Boolean.TRUE.equals(media.playing) && raw != null) ? 350 : 1500;
+    }
+    @Override boolean allowInstantCache() {
+        StockMedia m = HomeActivity.widgetMedia();
+        if (m == null || cachedTrackKey == null) return false;
+        return cachedTrackKey.equals(m.title + "\n" + m.artist);
+    }
     @Override void startData() {
         media = HomeActivity.widgetMedia();
+        if (media != null) cachedTrackKey = key();
         lyrics = new StockLyrics(this);
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         IntentFilter filter = new IntentFilter(PopupGuardService.BT_POSITION);
@@ -55,6 +67,7 @@ public final class LyricsWidget extends SplitWidget {
     }
     private String key() { return media.title + "\n" + media.artist; }
     private void refresh() {
+        cachedTrackKey = key();
         enabled = ThemePrefs.lyrics(this);
         js("lyricsEnabled(" + enabled + ")");
         js("media(" + quote(media.title) + "," + quote(media.artist) + "," + Boolean.TRUE.equals(media.playing)

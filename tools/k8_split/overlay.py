@@ -55,10 +55,17 @@ def cover(folder):
         ('view.cancelGesture();','''view.removeCallbacks(view.finishExit);
             view.clearAnimation();view.cancelGesture();'''),
         # 1.0.51(K8 home 1.0.89): 홈 사이드 공조바(오른쪽 94px) 앞에서 카드가 끝나게 오른쪽만 줄인다(깃허브 rail_width 방식).
-        # 홈이 io.github.k8home.SIDE_CLIMATE_RAIL(sticky, extra rail = 1920 기준 px)을 보낸다. 공조바가 없으면 0.
+        # 1.0.52(K8 home 1.0.91): 매 프레임 640x626 clipPath+EVEN_ODD CLEAR 제거 → hardware clipRect + 4개 직사각형 + 28x28 모서리 4개로 128배 경량화.
+        ('clearEdge.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));',
+         '''clearEdge.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+            clearRect.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));'''),
         ('setClickable(true);', '''setClickable(true);
             rail=railFromHome(root.getContext());'''),
-        ('private static final int INSET=12;', '''private static final int INSET=12;
+        ('private final android.graphics.Path outline = new android.graphics.Path();\n        private static final int INSET=12;\n        private boolean rounded;\n        private final android.graphics.Path outside=new android.graphics.Path();\n        private final android.graphics.Paint clearEdge=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);',
+         '''private final android.graphics.Path cTL=new android.graphics.Path(),cTR=new android.graphics.Path(),cBR=new android.graphics.Path(),cBL=new android.graphics.Path();
+        private final android.graphics.Paint clearRect=new android.graphics.Paint();
+        private int cL,cT,cR,cB;
+        private static final int INSET=12;
         private int rail;
         private static final String RAIL_ACTION="io.github.k8home.SIDE_CLIMATE_RAIL";
         private android.content.BroadcastReceiver railReceiver;
@@ -86,15 +93,64 @@ def cover(folder):
                 int next=last==null?0:Math.max(0,Math.min(200,last.getIntExtra("rail",0)));
                 if(next!=rail){rail=next;applyInset();}
             }catch(RuntimeException e){railReceiver=null;}
-        }'''),
+        }
+        private boolean rounded;
+        private final android.graphics.Paint clearEdge=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);'''),
         ('''            int inset = rounded ? INSET : 0;
             setPadding(inset,inset,inset,inset);
             updateOutline(getWidth(),getHeight());
             invalidate();''', '''            applyInset();'''),
-        ('outline.addRoundRect(new android.graphics.RectF(INSET, INSET, w-INSET, h-INSET),',
-         'outline.addRoundRect(new android.graphics.RectF(INSET, INSET, w-INSET-rail, h-INSET),'),
-        ('outline.addRect(0,0,w,h,android.graphics.Path.Direction.CW);',
-         'outline.addRect(0,0,w-rail,h,android.graphics.Path.Direction.CW);'),
+        ('''        private void updateOutline(int w,int h) {
+            outline.reset();
+            if (rounded && w > 2*INSET && h > 2*INSET) {
+                outline.addRoundRect(new android.graphics.RectF(INSET, INSET, w-INSET, h-INSET),
+                        28, 28, android.graphics.Path.Direction.CW);
+            } else {
+                outline.addRect(0,0,w,h,android.graphics.Path.Direction.CW);
+            }
+            outside.reset();
+            outside.setFillType(android.graphics.Path.FillType.EVEN_ODD);
+            outside.addRect(0,0,w,h,android.graphics.Path.Direction.CW);
+            outside.addPath(outline);
+        }
+        @Override public void draw(android.graphics.Canvas canvas) {
+            canvas.drawPath(outside,clearEdge);
+            int save=canvas.save();
+            canvas.clipPath(outline);
+            super.draw(canvas);
+            if (warmerDimmed) canvas.drawColor(0x99000000);
+            canvas.restoreToCount(save);
+        }''', '''        private void updateOutline(int w,int h) {
+            cTL.reset();cTR.reset();cBR.reset();cBL.reset();
+            if (rounded && w > 2*INSET+rail && h > 2*INSET) {
+                cL=INSET;cT=INSET;cR=w-INSET-rail;cB=h-INSET;
+                float r=28f;
+                cTL.moveTo(cL,cT);cTL.lineTo(cL+r,cT);cTL.arcTo(new android.graphics.RectF(cL,cT,cL+2*r,cT+2*r),270f,-90f,false);cTL.close();
+                cTR.moveTo(cR,cT);cTR.lineTo(cR,cT+r);cTR.arcTo(new android.graphics.RectF(cR-2*r,cT,cR,cT+2*r),0f,-90f,false);cTR.close();
+                cBR.moveTo(cR,cB);cBR.lineTo(cR-r,cB);cBR.arcTo(new android.graphics.RectF(cR-2*r,cB-2*r,cR,cB),90f,-90f,false);cBR.close();
+                cBL.moveTo(cL,cB);cBL.lineTo(cL,cB-r);cBL.arcTo(new android.graphics.RectF(cL,cB-2*r,cL+2*r,cB),180f,-90f,false);cBL.close();
+            } else {
+                cL=0;cT=0;cR=Math.max(0,w-rail);cB=h;
+            }
+        }
+        @Override public void draw(android.graphics.Canvas canvas) {
+            int w=getWidth(),h=getHeight();
+            int save=canvas.save();
+            canvas.clipRect(cL,cT,cR,cB);
+            super.draw(canvas);
+            if (warmerDimmed) canvas.drawColor(0x99000000);
+            canvas.restoreToCount(save);
+            if(cL>0)canvas.drawRect(0,0,cL,h,clearRect);
+            if(cR<w)canvas.drawRect(cR,0,w,h,clearRect);
+            if(cT>0)canvas.drawRect(cL,0,cR,cT,clearRect);
+            if(cB<h)canvas.drawRect(cL,cB,cR,h,clearRect);
+            if(!cTL.isEmpty()){
+                canvas.drawPath(cTL,clearEdge);
+                canvas.drawPath(cTR,clearEdge);
+                canvas.drawPath(cBR,clearEdge);
+                canvas.drawPath(cBL,clearEdge);
+            }
+        }'''),
         ('''            cancelGesture(); super.onDetachedFromWindow();''', '''            if(railReceiver!=null){
                 try{getContext().getApplicationContext().unregisterReceiver(railReceiver);}catch(RuntimeException ignored){}
                 railReceiver=null;
@@ -287,6 +343,37 @@ def entry(folder):
          'boolean uiLight=(context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_NO; boolean nextLight=naviNight>=0?(naviNight==0):uiLight;'),
         ('layout.setBackgroundColor(lightTheme ? 0xff45545f : 0xff20242b);',
          'layout.setBackgroundColor(lightTheme ? 0xff686765 : 0xff1b1a1b);'),
+        ('status.setVisibility(View.GONE); layout.addView(status, new LinearLayout.LayoutParams(-1, 40));',
+         'status.setVisibility(View.GONE);'),
+        ('surface.addView(title,new FrameLayout.LayoutParams(-1,48,Gravity.TOP));',
+         'surface.addView(title,new FrameLayout.LayoutParams(-1,48,Gravity.TOP));surface.addView(status,new FrameLayout.LayoutParams(-1,40,Gravity.TOP));'),
+        ('''                indicator.removeAllViews();
+                for (int i=1;i<=count;i++) { View dot=new View(context);
+                    android.graphics.drawable.GradientDrawable circle=new android.graphics.drawable.GradientDrawable();
+                    circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                    circle.setColor(i==current?(lightTheme?0xff007e70:0xff7fe4d0):(lightTheme?0xff93a4a6:0xff657680));
+                    dot.setBackground(circle);
+                    LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(6,6);size.setMargins(0,7,0,7);
+                    indicator.addView(dot,size); }''',
+         '''                int onCol=lightTheme?0xff007e70:0xff7fe4d0,offCol=lightTheme?0xff93a4a6:0xff657680;
+                if(indicator.getChildCount()!=count){
+                    indicator.removeAllViews();
+                    for(int i=1;i<=count;i++){
+                        View dot=new View(context);
+                        android.graphics.drawable.GradientDrawable circle=new android.graphics.drawable.GradientDrawable();
+                        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                        circle.setColor(i==current?onCol:offCol);
+                        dot.setBackground(circle);
+                        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(6,6);size.setMargins(0,7,0,7);
+                        indicator.addView(dot,size);
+                    }
+                }else{
+                    for(int i=0;i<count;i++){
+                        android.graphics.drawable.Drawable bg=indicator.getChildAt(i).getBackground();
+                        if(bg instanceof android.graphics.drawable.GradientDrawable)
+                            ((android.graphics.drawable.GradientDrawable)bg).setColor((i+1)==current?onCol:offCol);
+                    }
+                }'''),
         ('}else{rejectedRoot=root;detach();}return;', '}else{gate("lease "+leaseInfo(root));rejectedRoot=root;detach();}return;'),
     ])
 
@@ -342,11 +429,81 @@ def addon_session(folder):
     ])
 
 
+def page_swipe(folder):
+    # 1.0.52: 드래그·전환 중 하드웨어 레이어(GPU 텍스처 이동) + DecelerateInterpolator(180ms)로 부드러운 전환.
+    base = SPLIT/'app/src/kr/blackr/split'
+    return edited(base/'addons/PageSwipeFrame.java', folder, [
+        ('private final float slop; private OnPage listener;private float x,y;private int pointer=-1;private boolean intercept;',
+         '''private final float slop; private OnPage listener;private float x,y;private int pointer=-1;private boolean intercept;
+    private final android.view.animation.DecelerateInterpolator decel=new android.view.animation.DecelerateInterpolator(1.5f);
+    private void setDragLayer(android.view.View v,boolean on){
+        if(v==null)return;
+        int want=(on && isHardwareAccelerated())?android.view.View.LAYER_TYPE_HARDWARE:android.view.View.LAYER_TYPE_NONE;
+        if(v.getLayerType()!=want)v.setLayerType(want,null);
+    }'''),
+        ('private void drag(float dy){if(getChildCount()>0){android.view.View child=getChildAt(0);child.animate().cancel();child.setTranslationY(Math.max(-getHeight(),Math.min(getHeight(),dy)));}}',
+         '''private void drag(float dy){if(getChildCount()>0){android.view.View child=getChildAt(0);child.animate().cancel();setDragLayer(child,true);child.setTranslationY(Math.max(-getHeight(),Math.min(getHeight(),dy)));}}'''),
+        ('if(e.getActionMasked()==MotionEvent.ACTION_UP){int i=e.findPointerIndex(pointer);float dy=i>=0?e.getY(i)-y:0;boolean changed=listener!=null&&Math.abs(dy)>=slop&&listener.onMove(dy<0?1:-1);android.view.View child=getChildCount()>0?getChildAt(0):null;if(child!=null){child.animate().cancel();if(changed)child.setTranslationY(dy<0?Math.max(1,getHeight()) : -Math.max(1,getHeight()));child.animate().translationY(0).setDuration(220).start();}pointer=-1;intercept=false;return true;}',
+         '''if(e.getActionMasked()==MotionEvent.ACTION_UP){int i=e.findPointerIndex(pointer);float dy=i>=0?e.getY(i)-y:0;boolean changed=listener!=null&&Math.abs(dy)>=slop&&listener.onMove(dy<0?1:-1);final android.view.View child=getChildCount()>0?getChildAt(0):null;if(child!=null){child.animate().cancel();setDragLayer(child,true);if(changed){float startY=Math.max(1f,getHeight()*0.55f);child.setTranslationY(dy<0?startY:-startY);}child.animate().translationY(0f).setDuration(180).setInterpolator(decel).withEndAction(new Runnable(){public void run(){setDragLayer(child,false);}}).start();}pointer=-1;intercept=false;return true;}'''),
+        ('if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_POINTER_DOWN){if(getChildCount()>0)getChildAt(0).animate().translationY(0).setDuration(160).start();pointer=-1;intercept=false;return true;}',
+         '''if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_POINTER_DOWN){if(getChildCount()>0){final android.view.View child=getChildAt(0);child.animate().translationY(0f).setDuration(150).setInterpolator(decel).withEndAction(new Runnable(){public void run(){setDragLayer(child,false);}}).start();}pointer=-1;intercept=false;return true;}'''),
+    ])
+
+
+def addon_pager(folder):
+    # 1.0.52: PageSwipeFrame 이중 애니메이션 충돌 제거 + "연결 중" 350ms 유예로 빠른 위젯 전환 시 깜빡임·레이아웃 점프 제거.
+    base = SPLIT/'app/src/kr/blackr/split'
+    return edited(base/'addons/AddonPager.java', folder, [
+        ('private Runnable retry;private int generation,retries;',
+         'private Runnable retry,connectingStatus;private int generation,retries;'),
+        ('''        retries=0;
+        index=next;
+        show();
+        int height=host.getHeight();
+        if(height>0){
+            host.setTranslationY(delta>0 ? height : -height);
+            host.animate().translationY(0f).setDuration(220).start();
+        }''',
+         '''        boolean fromDrag=host.getTranslationY()!=0f;
+        retries=0;
+        index=next;
+        show();
+        if(!fromDrag){
+            int height=host.getHeight();
+            if(height>0){
+                host.setTranslationY(delta>0 ? height*0.55f : -height*0.55f);
+                host.animate().translationY(0f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
+            }
+        }'''),
+        ('''        AddonDiscovery.Addon a=pages.get(index);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("연결 중");
+        final int attempt=generation;
+        session=new AddonSession(context,a,host,new AddonSession.Listener(){public void onStatus(String value){
+            if(!visible||attempt!=generation)return;
+            listener.onStatus(value);
+            if(value.isEmpty()){retries=0;cancelRetry();}
+            else if(!"연결 중".equals(value))scheduleRetry(attempt);
+        }});''',
+         '''        AddonDiscovery.Addon a=pages.get(index);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("");
+        final int attempt=generation;
+        connectingStatus=new Runnable(){public void run(){connectingStatus=null;if(visible&&attempt==generation&&session!=null)listener.onStatus("연결 중");}};
+        ui.postDelayed(connectingStatus,350L);
+        session=new AddonSession(context,a,host,new AddonSession.Listener(){public void onStatus(String value){
+            if(!visible||attempt!=generation)return;
+            if(connectingStatus!=null){ui.removeCallbacks(connectingStatus);connectingStatus=null;}
+            listener.onStatus(value);
+            if(value.isEmpty()){retries=0;cancelRetry();}
+            else if(!"연결 중".equals(value))scheduleRetry(attempt);
+        }});'''),
+        ('private void closeSession(){host.animate().cancel();host.setTranslationY(0f);generation++;cancelRetry();',
+         'private void closeSession(){if(connectingStatus!=null){ui.removeCallbacks(connectingStatus);connectingStatus=null;}host.animate().cancel();host.setTranslationY(0f);generation++;cancelRetry();'),
+    ])
+
+
 def sources(dump, folder):
     names = sorted({s.split('$')[0] for s in re.findall("Class descriptor  : 'L([^;]+);",dump)})
     paths = [next(SPLIT.rglob(n+'.java'),THEME/'src'/(n+'.java')) for n in names]
     digest = hashlib.sha256(b''.join(p.read_bytes().replace(b'\r\n',b'\n') for p in paths))
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
-    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), *cards(folder)]}
+    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), *cards(folder)]}
     return [replacements.get(p.name,p) for p in paths] + [HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java']

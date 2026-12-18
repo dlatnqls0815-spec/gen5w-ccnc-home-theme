@@ -38,6 +38,38 @@ public abstract class NativeSplitWidget extends Service {
     private static final int MAX_TILES_PER_MSG = 2;
 
     private static HandlerThread renderThread;
+    // 1.0.91: 서비스 재생성(unbind→rebind) 시에도 9장(~1.9MB) 비트맵을 재할당·GC 하지 않도록 정적 1슬롯 풀로 재사용.
+    private static final class BufferSet {
+        int width;
+        Bitmap fullBuf;
+        Canvas fullCanvas;
+        final Bitmap[] curTiles = new Bitmap[TILES];
+        final Canvas[] curTileCanvas = new Canvas[TILES];
+        final Bitmap[] prevTiles = new Bitmap[TILES];
+        void recycle() {
+            if (fullBuf != null && !fullBuf.isRecycled()) fullBuf.recycle();
+            fullBuf = null;
+            fullCanvas = null;
+            for (int i = 0; i < TILES; i++) {
+                if (curTiles[i] != null && !curTiles[i].isRecycled()) curTiles[i].recycle();
+                curTiles[i] = null;
+                curTileCanvas[i] = null;
+                if (prevTiles[i] != null && !prevTiles[i].isRecycled()) prevTiles[i].recycle();
+                prevTiles[i] = null;
+            }
+            width = 0;
+        }
+    }
+    private static BufferSet pooledBuffers;
+    private static final long BUFFER_KEEP_MS = 45_000L;
+    private static final Runnable poolCleanup = new Runnable() {
+        @Override public void run() {
+            if (pooledBuffers != null) {
+                pooledBuffers.recycle();
+                pooledBuffers = null;
+            }
+        }
+    };
 
     final Handler ui = new Handler(Looper.getMainLooper());
     private Handler renderer;
@@ -94,6 +126,7 @@ public abstract class NativeSplitWidget extends Service {
     private final Bitmap[] curTiles = new Bitmap[TILES];
     private final Canvas[] curTileCanvas = new Canvas[TILES];
     private final Bitmap[] prevTiles = new Bitmap[TILES];
+    private final int[] changedIdx = new int[TILES];
     private final Rect srcRect = new Rect();
     private final Rect dstRect = new Rect();
 
@@ -172,6 +205,7 @@ public abstract class NativeSplitWidget extends Service {
             }
         }
         renderer = new Handler(renderThread.getLooper());
+        renderer.removeCallbacks(poolCleanup);
         synchronized (dirtyLock) {
             renderPending = false;
             forceFull = true;
@@ -250,7 +284,6 @@ public abstract class NativeSplitWidget extends Service {
                 fullCanvas.restoreToCount(save);
 
                 int changedCount = 0;
-                int[] changedIdx = new int[TILES];
                 for (int i = 0; i < TILES; i++) {
                     srcRect.set(0, TILE_Y[i], w, TILE_Y[i] + TILE_H[i]);
                     dstRect.set(0, 0, w, TILE_H[i]);
@@ -299,7 +332,8 @@ public abstract class NativeSplitWidget extends Service {
                                 tmp = Bitmap.createBitmap(w, TILE_H[ti], Bitmap.Config.RGB_565);
                             }
                             curTiles[ti] = tmp;
-                            curTileCanvas[ti] = new Canvas(curTiles[ti]);
+                            if (curTileCanvas[ti] == null) curTileCanvas[ti] = new Canvas(curTiles[ti]);
+                            else curTileCanvas[ti].setBitmap(curTiles[ti]);
                         }
                     }
                     long tSend = SystemClock.uptimeMillis() - s0;
@@ -322,6 +356,21 @@ public abstract class NativeSplitWidget extends Service {
     };
 
     private void ensureBuffers(int w) {
+        if (fullBuf == null && pooledBuffers != null) {
+            BufferSet bs = pooledBuffers;
+            pooledBuffers = null;
+            if (bs.width == w && bs.fullBuf != null && !bs.fullBuf.isRecycled()) {
+                fullBuf = bs.fullBuf;
+                fullCanvas = bs.fullCanvas;
+                for (int i = 0; i < TILES; i++) {
+                    curTiles[i] = bs.curTiles[i];
+                    curTileCanvas[i] = bs.curTileCanvas[i];
+                    prevTiles[i] = bs.prevTiles[i];
+                }
+            } else {
+                bs.recycle();
+            }
+        }
         if (fullBuf != null && !fullBuf.isRecycled() && fullBuf.getWidth() != w) {
             recycleBuffers();
         }
@@ -336,6 +385,32 @@ public abstract class NativeSplitWidget extends Service {
                 curTileCanvas[i] = new Canvas(curTiles[i]);
             }
         }
+    }
+
+    private void parkOrRecycleBuffers(Handler r) {
+        if (fullBuf != null && !fullBuf.isRecycled()) {
+            if (pooledBuffers != null) pooledBuffers.recycle();
+            BufferSet bs = new BufferSet();
+            bs.width = fullBuf.getWidth();
+            bs.fullBuf = fullBuf;
+            bs.fullCanvas = fullCanvas;
+            for (int i = 0; i < TILES; i++) {
+                bs.curTiles[i] = curTiles[i];
+                bs.curTileCanvas[i] = curTileCanvas[i];
+                bs.prevTiles[i] = prevTiles[i];
+                curTiles[i] = null;
+                curTileCanvas[i] = null;
+                prevTiles[i] = null;
+            }
+            fullBuf = null;
+            fullCanvas = null;
+            firstSent = false;
+            pooledBuffers = bs;
+            r.removeCallbacks(poolCleanup);
+            r.postDelayed(poolCleanup, BUFFER_KEEP_MS);
+            return;
+        }
+        recycleBuffers();
     }
 
     private void recycleBuffers() {
@@ -373,7 +448,7 @@ public abstract class NativeSplitWidget extends Service {
         if (r != null) {
             r.removeCallbacks(renderTask);
             r.post(new Runnable() {
-                @Override public void run() { recycleBuffers(); }
+                @Override public void run() { parkOrRecycleBuffers(r); }
             });
         }
     }

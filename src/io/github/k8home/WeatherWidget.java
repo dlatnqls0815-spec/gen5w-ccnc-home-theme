@@ -10,6 +10,9 @@ public final class WeatherWidget extends SplitWidget {
     private StockWeather weather;
     private StockClimate climate;
     @Override String page() { return "weather"; }
+    @Override boolean useJpeg() { return true; }
+    @Override boolean drawOnlyWhenChanged() { return true; }
+    @Override boolean allowInstantCache() { return true; }
     @Override void startData() {
         Runnable refresh = new Runnable() {
             @Override public void run() { ui.post(new Runnable() {

@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 1.0.91 + 분할 모듈 1.0.52 · 분할화면 넘김 버벅임 최적화 (2026-12-18, 에뮬레이터 검증 완료, 실차 미설치)
+
+- **웹 분할 위젯(`SplitWidget`, 날씨·하이브리드·가사)**: 매 전환마다 WebView 파괴/재생성을 없애고 정적 1슬롯 따뜻한 WebView 풀(`WarmPanel`, 120초 유휴 정리, ApplicationContext) + 직전 캐시 프레임 즉시 송출(`allowInstantCache`, 가사는 동일 곡만) + `RGB_565` JPEG(q=90) 전환 + `drawOnlyWhenChanged`(날씨·하이브리드) + Canvas 재사용 적용. 위젯 전환 시 `split_panel.html` 내부 170ms 슬라이드 제거 및 `panelReadyForDraw`로 이전 페이지 겹침 방지.
+- **네이티브 분할 위젯(`NativeSplitWidget`, 마이드라이브·차량상태)**: unbind/rebind 시 9장(~1.9MB) 비트맵 재할당·GC를 막는 정적 1슬롯 버퍼 풀(45초 유휴 정리) + `changedIdx`/`Canvas` 재사용.
+- **분할 모듈(`tools/k8_split/overlay.py`, `custom-split-main 1.0.52`)**: `StockPanelCover` 매 프레임 640×626 `clipPath`+`EVEN_ODD CLEAR` 제거 → 하드웨어 `clipRect` + 4개 직사각형 + 28×28 모서리 4개(128배 경량화). `PageSwipeFrame` 드래그·전환 시 하드웨어 레이어 + `DecelerateInterpolator`(180ms). `AddonPager`/`StockPanelEntry` 이중 애니메이션 충돌 제거, `"연결 중"` 350ms 유예 + 상단 오버레이화로 40px 레이아웃 점프 제거, 페이지 점 View 재사용.
+- **자체 분할 패널(`split_panel.html`)**: `touchmove` rAF 병합, 스와이프 185ms 후 리플로우(가사·마퀴·하이브리드 DOM·Java IPC) 지연, 위젯 모드 `hy-live` 차단·`widgetIdle()` 추가.
+- **검증(1.0.91 공조바 변경 포함)**: `c30_check` 0곳, `legacy_clamp` 0건, `bar_guard` 32개 화면 기준값 일치, `test_nav_lanes`·`test_lyrics_cache` 통과, 에뮬레이터 `SplitPreview` 5종 2바퀴 연속 전환(따뜻한 전환 20~50ms, 겹침·크래시 0) 및 `emu_split.cjs` 통과.
+- **산출물**: `deliverables/검수전/k8home-1.0.91.apk`(319), `Gen5W-ccNC-Home-NEMESIS-1.0.91-USB.zip`(sha256 `9abf9ec4…f37`), `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.52-USB.zip`(sha256 `8587d5b7…1652`). 실차 적용 시 홈 `1.0.91`과 분할 모듈 `1.0.52`를 함께 업데이트할 것.
+
+## 공조바 바람 방향·AUTO 3단 (2026-12-18 11:3x, Claude, 1.0.91 빌드에 합류)
+
+- 바람 방향: 공조바 풍향 칸이 1→…→5(앞유리만)로 돌았고, 차가 바뀐 방향을 늦게/저장값으로 알려 주면 같은 값만 다시 보내 "발+앞유리"로 못 넘어감(사용자).
+  → 정면→정면+발→발→발+앞유리→정면(공조 시트·실차 확인 표와 같은 1~4), 보낸 값을 4초간 기준·그림으로 씀(`shownMode`). 그림: 5..14 = 앞유리.
+- AUTO: 밑줄을 3칸으로 나눠 단계만큼 켬(`MltAutoBlrTxt`(autoText) 2/3/4 → 1/2/3단, 2026-11-27 실차 기록). 켜졌는데 단계 모르면 3칸.
+- 이미 설치: 홈 1.0.90 + 분할 모듈 custom-split-main 1.0.51 (11:2x, `nemesis reboot` 뒤 무선 ADB 아직 안 붙음).
+- 버전: 매니페스트를 1.0.91(319)로 올려 둠. 다른 창도 "1.0.91" 주석으로 SplitWidget 최적화 중 → 빌드 번호 겹치지 않게 확인할 것.
+
 ## 1.0.88~1.0.89 · 공조바 터치 겹침·밀어서 분할 열기·분할 카드 = 공조바 앞에서 끝남(분할 모듈 1.0.51) (2026-12-18, Claude)
 
 - 공조바 터치 겹침: 분할을 닫으면 순정 `SS_Button_Window`(투명하게 숨긴 손잡이, x 1840..1920·y 264..456)가 공조바보다 위층이라 풍량~AUTO 터치를 가로챘다(실차 dumpsys).

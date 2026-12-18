@@ -21,6 +21,32 @@ public abstract class SplitWidget extends Service {
     private static final int WIDTH = 616, WIDTH_NARROW = 522, HEIGHT = 602;
     // 1.0.36: match navbar.html day (#686765) / night (#1b1a1b) backgrounds.
     private static final int BG_DAY = 0xff686765, BG_NIGHT = 0xff1b1a1b;
+    // 1.0.91: 위젯 전환 버벅임 최적화 — WebView 재사용 풀 + 마지막 프레임 즉시 송출 + Canvas 재사용.
+    private static final class WarmPanel {
+        final WebView web;
+        final boolean demo;
+        int width;
+        String lastPage;
+        WarmPanel(WebView web, boolean demo, int width, String lastPage) {
+            this.web = web;
+            this.demo = demo;
+            this.width = width;
+            this.lastPage = lastPage;
+        }
+    }
+    private static final java.util.ArrayDeque<WarmPanel> warmPool = new java.util.ArrayDeque<WarmPanel>(1);
+    private static final Handler warmUi = new Handler(Looper.getMainLooper());
+    private static final long WARM_IDLE_MS = 120_000L;
+    private static final Runnable warmCleanup = new Runnable() {
+        @Override public void run() {
+            while (!warmPool.isEmpty()) {
+                WarmPanel wp = warmPool.removeFirst();
+                try { wp.web.destroy(); } catch (RuntimeException ignored) { }
+            }
+        }
+    };
+    private static final java.util.HashMap<String, String> lastFrameMeta = new java.util.HashMap<String, String>();
+
     private static HandlerThread encoder;
     private Handler writer;
     private long frameSeq;
@@ -29,6 +55,8 @@ public abstract class SplitWidget extends Service {
     private String token;
     private WebView panel;
     private Bitmap previous;
+    private final Canvas drawCanvas = new Canvas();
+    private final Canvas copyCanvas = new Canvas();
     private final java.util.ArrayDeque<Bitmap> pool = new java.util.ArrayDeque<Bitmap>(3);
     private final Object sendLock = new Object();
     private Bitmap pendingFrame;
@@ -37,7 +65,7 @@ public abstract class SplitWidget extends Service {
     private boolean demo;
     private boolean narrowCard;
     private int cardWidth = WIDTH;
-    private boolean hostDark, currentDark, pageReady;
+    private boolean hostDark, currentDark, pageReady, panelReadyForDraw;
     private StockRoute route;
     private int layout, image;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefsChanged =
@@ -62,8 +90,35 @@ public abstract class SplitWidget extends Service {
     boolean forceSend() { return false; }
     /** 1.0.43: true 면 js()·밤낮 변경이 없을 때 그림을 다시 그리지 않는다(CSS 애니메이션이 없는 화면만). */
     boolean drawOnlyWhenChanged() { return false; }
-    /** 1.0.48/1.0.49: true 면 불투명 배경 위젯을 RGB_565 + JPEG(q=85)으로 압축해 그림·인코딩 지연을 대폭 줄인다. */
+    /** 1.0.48/1.0.49: true 면 불투명 배경 위젯을 RGB_565 + JPEG(q=90)으로 압축해 그림·인코딩·호스트 디코딩 지연을 대폭 줄인다. */
     boolean useJpeg() { return false; }
+    /** 1.0.91: true 면 같은 크기·주야간·형식의 직전 캐시 프레임을 open() 직후 0ms 로 먼저 송출한다. */
+    boolean allowInstantCache() { return false; }
+    private String frameMeta() {
+        return cardWidth + ":" + currentDark + ":" + useJpeg() + ":" + demo;
+    }
+    private void sendCachedFrameIfReady() {
+        if (!allowInstantCache() || client == null || token == null) return;
+        String meta = frameMeta();
+        if (!meta.equals(lastFrameMeta.get(page()))) return;
+        java.io.File f = SplitFrames.file(getCacheDir(), page());
+        if (!f.isFile() || f.length() <= 0) return;
+        deliverFrame(token, useJpeg());
+    }
+    private void deliverFrame(String sent, boolean jpeg) {
+        if (client == null || sent == null || !sent.equals(token)) return;
+        RemoteViews views = new RemoteViews(getPackageName(), layout);
+        views.setImageViewUri(image, SplitFrames.uri(page(), ++frameSeq, jpeg));
+        configure(views, image);
+        Message msg = Message.obtain(null, FRAME);
+        Bundle data = new Bundle();
+        data.putString("instance", token);
+        data.putInt("version", 1);
+        data.putParcelable("remote_views", views);
+        msg.setData(data);
+        try { client.send(msg); }
+        catch (RemoteException e) { close(); }
+    }
     void onOpen() {}
     void onClose() {}
     void configure(RemoteViews views, int imageId) {}
@@ -119,6 +174,7 @@ public abstract class SplitWidget extends Service {
         ThemePrefs.of(this).registerOnSharedPreferenceChangeListener(prefsChanged);
         hostDark = darkFromHost;
         pageReady = false;
+        panelReadyForDraw = false;
         synchronized (pool) { closed = false; }
         dirty = 3;
         int sn = demo ? -1 : StockRoute.peekNight(this);
@@ -128,7 +184,33 @@ public abstract class SplitWidget extends Service {
             route.startPassive(routeListener);
         }
         onOpen();
-        panel = new WebView(this);
+        sendCachedFrameIfReady();
+        warmUi.removeCallbacks(warmCleanup);
+        WarmPanel warm = takeWarmPanel(demo);
+        if (warm != null) {
+            panel = warm.web;
+            panel.setBackgroundColor(currentDark ? BG_NIGHT : BG_DAY);
+            if (warm.width != cardWidth) {
+                panel.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
+                panel.layout(0, 0, cardWidth, HEIGHT);
+            }
+            final boolean samePage = page().equals(warm.lastPage);
+            pageReady = true;
+            panelReadyForDraw = samePage;
+            panel.evaluateJavascript("window.K8Split.widget(" + quote(page()) + "," + currentDark + ")",
+                    new ValueCallback<String>() {
+                        @Override public void onReceiveValue(String value) {
+                            if (client == null || panel == null) return;
+                            panelReadyForDraw = true;
+                            dirty = Math.max(dirty, 3);
+                            requestDraw(samePage ? 30 : 80);
+                        }
+                    });
+            if (!demo) startData();
+            return;
+        }
+        panel = new WebView(getApplicationContext());
         panel.setBackgroundColor(currentDark ? BG_NIGHT : BG_DAY);
         panel.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         panel.getSettings().setJavaScriptEnabled(true);
@@ -144,12 +226,42 @@ public abstract class SplitWidget extends Service {
             @Override public void onPageFinished(WebView v, String url) {
                 if (v != panel || !url.startsWith("file:///android_asset/split_panel.html?")) return;
                 pageReady = true;
+                panelReadyForDraw = true;
                 js("widget(" + quote(page()) + "," + currentDark + ")");
                 if (!demo) startData();
-                ui.postDelayed(draw, 180);
+                ui.postDelayed(draw, 90);
             }
         });
         panel.loadUrl("file:///android_asset/split_panel.html?widget=" + (demo ? "0" : "1"));
+    }
+
+    private static WarmPanel takeWarmPanel(boolean wantDemo) {
+        java.util.Iterator<WarmPanel> it = warmPool.iterator();
+        while (it.hasNext()) {
+            WarmPanel wp = it.next();
+            if (wp.demo == wantDemo) {
+                it.remove();
+                return wp;
+            }
+        }
+        return null;
+    }
+
+    private static void parkWarmPanel(WebView w, boolean isDemo, int width, String lastPage) {
+        if (w == null) return;
+        try {
+            w.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView v, String u) { return true; }
+            });
+            w.evaluateJavascript("window.K8Split&&window.K8Split.widgetIdle&&window.K8Split.widgetIdle()", null);
+        } catch (RuntimeException ignored) { }
+        while (warmPool.size() >= 1) {
+            WarmPanel old = warmPool.removeFirst();
+            try { old.web.destroy(); } catch (RuntimeException ignored) { }
+        }
+        warmPool.addLast(new WarmPanel(w, isDemo, width, lastPage));
+        warmUi.removeCallbacks(warmCleanup);
+        warmUi.postDelayed(warmCleanup, WARM_IDLE_MS);
     }
 
     private void syncDayNight() {
@@ -231,16 +343,16 @@ public abstract class SplitWidget extends Service {
         dirty = 3;
         panel.evaluateJavascript("window.K8Split." + call, new ValueCallback<String>() {
             @Override public void onReceiveValue(String value) {
-                if (client != null && pageReady && drawOnlyWhenChanged()) {
+                if (client != null && pageReady && panelReadyForDraw && drawOnlyWhenChanged()) {
                     dirty = Math.max(dirty, 3);
-                    requestDraw(0);
+                    requestDraw(35);
                 }
             }
         });
     }
     private final Runnable draw = new Runnable() {
         @Override public void run() {
-            if (client == null || panel == null) return;
+            if (client == null || panel == null || !panelReadyForDraw) return;
             if (!SplitExtension.hasPanel() && !EmuStock.on()) { close(); return; }
             if (!demo) beforeFrame();
             boolean force = forceSend();
@@ -254,12 +366,15 @@ public abstract class SplitWidget extends Service {
             // 1.0.49: JPEG 위젯은 RGB_565 풀링 버퍼(740KB, 할당·GC 0)로 그림·비교 비용을 절반으로 줄인다.
             Bitmap.Config cfg = useJpeg() ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
             Bitmap bitmap = obtainBuffer(cfg);
-            Canvas canvas = new Canvas(bitmap);
-            panel.draw(canvas);
+            drawCanvas.setBitmap(bitmap);
+            panel.draw(drawCanvas);
+            drawCanvas.setBitmap(null);
             boolean changed = !bitmap.sameAs(previous);
             if (changed || force) {
                 Bitmap sendBuf = obtainBuffer(cfg);
-                new Canvas(sendBuf).drawBitmap(bitmap, 0, 0, null);
+                copyCanvas.setBitmap(sendBuf);
+                copyCanvas.drawBitmap(bitmap, 0, 0, null);
+                copyCanvas.setBitmap(null);
                 releaseBuffer(previous);
                 previous = bitmap;
                 send(sendBuf);
@@ -269,7 +384,7 @@ public abstract class SplitWidget extends Service {
             long cost = SystemClock.uptimeMillis() - t0;
             drawMs = drawMs < 0 ? cost : drawMs * 0.8f + cost * 0.2f;
             statFrames++;
-            long delay = (!changed && dirty > 0 && drawOnlyWhenChanged()) ? 25L : nextDelay();
+            long delay = (!changed && dirty > 0 && drawOnlyWhenChanged()) ? 45L : nextDelay();
             ui.postDelayed(this, delay);
         }
     };
@@ -299,6 +414,7 @@ public abstract class SplitWidget extends Service {
         }
         final String page = page();
         final boolean jpeg = useJpeg();
+        final String sentMeta = frameMeta();
         Bitmap dropped;
         synchronized (sendLock) {
             dropped = pendingFrame;
@@ -322,7 +438,7 @@ public abstract class SplitWidget extends Service {
                 long e0 = SystemClock.uptimeMillis();
                 java.io.File out = SplitFrames.file(getCacheDir(), page), tmp = new java.io.File(out.getPath() + ".tmp");
                 try (java.io.FileOutputStream s = new java.io.FileOutputStream(tmp)) {
-                    ok = work.compress(jpeg ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG, jpeg ? 85 : 100, s);
+                    ok = work.compress(jpeg ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG, jpeg ? 90 : 100, s);
                 } catch (java.io.IOException e) {
                     ok = false;
                 } finally { releaseBuffer(work); }
@@ -332,18 +448,8 @@ public abstract class SplitWidget extends Service {
                 if (!ok) return;
                 ui.post(new Runnable() {
                     @Override public void run() {
-                        if (client == null || sent == null || !sent.equals(token)) return;
-                        RemoteViews views = new RemoteViews(getPackageName(), layout);
-                        views.setImageViewUri(image, SplitFrames.uri(page, ++frameSeq, jpeg));
-                        configure(views, image);
-                        Message msg = Message.obtain(null, FRAME);
-                        Bundle data = new Bundle();
-                        data.putString("instance", token);
-                        data.putInt("version", 1);
-                        data.putParcelable("remote_views", views);
-                        msg.setData(data);
-                        try { client.send(msg); }
-                        catch (RemoteException e) { close(); }
+                        lastFrameMeta.put(page, sentMeta);
+                        deliverFrame(sent, jpeg);
                     }
                 });
             }
@@ -354,7 +460,11 @@ public abstract class SplitWidget extends Service {
         ThemePrefs.of(this).unregisterOnSharedPreferenceChangeListener(prefsChanged);
         client = null;
         token = null;
+        boolean wasReady = pageReady;
+        boolean wasDemo = demo;
+        int wasWidth = cardWidth;
         pageReady = false;
+        panelReadyForDraw = false;
         if (route != null) {
             route.stopPassive(routeListener);
             route = null;
@@ -381,7 +491,10 @@ public abstract class SplitWidget extends Service {
         panel = null;
         if (previous != null && !previous.isRecycled()) previous.recycle();
         previous = null;
-        if (old != null) old.destroy();
+        if (old != null) {
+            if (wasReady) parkWarmPanel(old, wasDemo, wasWidth, page());
+            else old.destroy();
+        }
     }
     @Override public IBinder onBind(Intent intent) {
         return SplitExtension.hasPanel() || EmuStock.on() ? incoming.getBinder() : null;
