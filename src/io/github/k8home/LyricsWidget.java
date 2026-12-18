@@ -10,6 +10,7 @@ public final class LyricsWidget extends SplitWidget {
     private StockLyrics lyrics;
     private boolean listening, enabled;
     private volatile String request;
+    private int requestSec;
     private String raw;
     private int offset;
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -45,6 +46,7 @@ public final class LyricsWidget extends SplitWidget {
     }
     @Override void stopData() {
         request = null;
+        requestSec = 0;
         raw = null;
         if (listening) unregisterReceiver(receiver);
         listening = false;
@@ -60,15 +62,19 @@ public final class LyricsWidget extends SplitWidget {
         if (!enabled || media.placeholderTitle || media.title.isEmpty()
                 || !media.source.matches("bt|usb|melon|genie|aa|carplay")) {
             request = raw = null;
+            requestSec = 0;
             return;
         }
         final String key = key();
         final String track = media.source + "\n" + key;
-        if (track.equals(request)) return;
+        final int sec = media.duration > 0 ? (int) (media.duration / 1000) : 0;
+        boolean sameTrack = track.equals(request);
+        if (sameTrack && (requestSec > 0 || sec <= 0)) return;
         request = track;
-        raw = null;
+        requestSec = sec;
+        if (!sameTrack) raw = null;
         // Identity also rejects a late callback after leaving and reopening the same song.
-        lyrics.request(key, media.title.trim(), media.artist.trim(), (int)(media.duration / 1000),
+        lyrics.request(key, media.title.trim(), media.artist.trim(), sec,
                 new StockLyrics.Visibility() {
                     @Override public boolean active() { return request == track; }
                 }, new StockLyrics.Callback() {

@@ -39,6 +39,20 @@ const useStats = args.indexOf('--stats') >= 0, noShot = args.indexOf('--noshot')
 const stillSec = Number(opt('--still') || 0);
 // 1.0.66 --theme <none|christmas|capybara|cheesecat|citypop>: 테마별 지도 색·차 표시. --still 과 같이 쓰면 회전 목록을 넣고 사진 1장(still-<테마>-<낮밤>).
 const themeOpt = opt('--theme');
+// 1.0.76 --noturn: 경로 설정 직후처럼 '길안내 중인데 회전 안내 없음' + 정차. ① 회전 안내 없이 경로선(지금 길 따라 첫 교차로까지)
+//   ② 회전 목록을 넣었다가 정차 중에 빼도 회전까지 그린 선이 남는지(정차 유지) 사진 2장(noturn-1-follow, noturn-2-hold).
+const noTurn = args.indexOf('--noturn') >= 0;
+// 1.0.77 --at <위도,경도,방향>[:이름]: 그 자리에 정차한 화면 사진 1장(at-<이름>). 지도 자료 비교용(예: 상가정보 전후).
+const atOpt = opt('--at');
+// 1.0.77 --soak <바퀴>: 오래 돌리기 검수. 바퀴마다 도시 7곳(서울 강남·명동·홍대·부산 서면·포항·대전 둔산·인천 구월)에서
+//   잠깐 주행(속도 20/60/100 → 자동 축척) → 축척 단추 3번 누르기(AUTO→50→100→AUTO) → 주야간 바꾸기 → 분할 칸 열고 닫기 →
+//   홈 지도 카드 눌러 가짜 내비(분할 화면) 갔다 오기. 바퀴마다 GC 뒤 메모리(PSS·Java·네이티브)와 그리기 성능을 적고,
+//   첫 바퀴에 곳마다·축척마다 사진(soak-<곳>-<축척>). 끝에 메모리 늘어남·오류·성능 요약.
+const soakRounds = Number(opt('--soak') || 0);
+const SOAK_SPOTS = [
+  ['gangnam', 37.4979, 127.0276, 0], ['myeongdong', 37.5636, 126.9834, 90], ['hongdae', 37.5563, 126.9220, 200],
+  ['seomyeon', 35.1577, 129.0596, 30], ['pohang', 36.0399, 129.3640, 20], ['dunsan', 36.3504, 127.3845, 300],
+  ['guwol', 37.4486, 126.7031, 120]];
 const kmh = Number(opt('--kmh') || 43);
 const noiseM = Number(opt('--noise') || 0), noSnap = args.indexOf('--nosnap') >= 0;
 // 씨앗 고정 난수(mulberry32) → 정규분포
@@ -112,7 +126,7 @@ function shot(name) {
   await sleep(1200);
   if (apk) {
     adb('push', apk, '/data/local/tmp/k8home.apk');
-    console.log('설치: ' + sh('pm install -r /data/local/tmp/k8home.apk').split('\n').pop());
+    console.log('설치: ' + sh('pm install -r -d /data/local/tmp/k8home.apk').split('\n').pop());
   }
   if (pack) {
     // 에뮬레이터엔 SD 카드가 없어 앱 폴더(차에서 USB 자료를 복사해 두는 곳)에 바로 넣는다(root)
@@ -158,6 +172,112 @@ function shot(name) {
   home('--ez emu_map2d_snap ' + (noSnap ? 'false' : 'true'));
   if (useStats) home('--ez emu_map2d_stats true');
 
+  if (soakRounds > 0) {
+    const pidOf = () => (sh('ps') .split('\n').find(l => / io\.github\.k8home$/.test(l.trim())) || '').trim().split(/\s+/)[1] || '';
+    const mem = () => {
+      const p = pidOf();
+      if (p) sh('kill -10 ' + p);   // Dalvik: SIGUSR1 = GC
+      const t = sh('dumpsys meminfo io.github.k8home');
+      const row = name => { const l = t.split('\n').find(x => x.trim().indexOf(name) === 0); if (!l) return [];
+        return l.trim().slice(name.length).trim().split(/\s+/).map(Number); };
+      const nat = row('Native Heap'), dal = row('Dalvik Heap'), tot = row('TOTAL');
+      return { pss: tot[0] || 0, native: nat[nat.length - 2] || 0, java: dal[dal.length - 2] || 0, pid: p };
+    };
+    const tap = (x, y) => sh(`input tap ${x} ${y}`);
+    const SCALE_BTN = [100, 426], MAP_CARD = [420, 250];
+    const rows = [];
+    const t0 = Date.now();
+    home('--ez emu_map2d_stats true');
+    for (let r = 0; r < soakRounds; r++) {
+      for (const [name, lat0, lon0, hd0] of SOAK_SPOTS) {
+        const k = Math.PI / 180;
+        let lat = lat0, lon = lon0;
+        const speeds = [20, 60, 100];
+        for (let st = 0; st < 9; st++) {
+          const kmh2 = speeds[Math.floor(st / 3)];
+          if (st % 3 === 0) home('--ei emu_fake_speed ' + kmh2);
+          const hd = (hd0 + st * 7) % 360, d = kmh2 / 3.6;
+          lat += d * Math.cos(hd * k) / 111320;
+          lon += d * Math.sin(hd * k) / (111320 * Math.cos(lat * k));
+          gps({ lat, lon, hd });
+          await sleep(700);
+        }
+        home('--ei emu_fake_speed 0');
+        for (let sc = 0; sc < 3; sc++) {
+          tap(...SCALE_BTN);
+          await sleep(1300);
+          if (r === 0 && !noShot) shot(`soak-${name}-${['50m', '100m', 'auto'][sc]}`);
+        }
+      }
+      home(`--es emu_theme ${r % 2 ? 'none' : 'citypop'} --ez emu_day ${r % 2 === 0}`);
+      await sleep(1500);
+      if (r === 0 && !noShot) shot('soak-day-citypop');
+      sh('am startservice -n io.github.k8home/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op open');
+      await sleep(2500);
+      if (r === 0 && !noShot) shot('soak-split-open');
+      sh('am startservice -n io.github.k8home/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op close');
+      await sleep(1500);
+      tap(...MAP_CARD);   // 가짜 내비(분할 화면) → 홈
+      await sleep(3000);
+      if (r === 0 && !noShot) shot('soak-fake-navi');
+      home('');
+      await sleep(2500);
+      const m = mem();
+      rows.push(m);
+      console.log(`바퀴 ${r + 1}/${soakRounds} (${Math.round((Date.now() - t0) / 1000)}초): PSS ${(m.pss / 1024).toFixed(1)}MB · Java ${(m.java / 1024).toFixed(1)}MB · 네이티브 ${(m.native / 1024).toFixed(1)}MB · pid ${m.pid}`);
+    }
+    home('--ez emu_map2d_stats false');
+    await sleep(1000);
+    const log = sh('logcat -d -v time -s K8Map2d:* K8Home:I AndroidRuntime:E art:E dalvikvm:E');
+    fs.writeFileSync(path.join(out, 'logcat.txt'), log);
+    const pids = new Set(rows.map(x => x.pid));
+    if (pids.size > 1) console.log('주의: 앱 프로세스가 바뀜(재시작) ' + [...pids].join(','));
+    if (/FATAL EXCEPTION|OutOfMemory|ANR in/.test(log)) { console.log('앱 오류 있음: logcat.txt'); process.exitCode = 1; }
+    const st = log.split('\n').filter(l => / stats draw /.test(l)).pop();
+    console.log('프레임 성능: ' + (st ? st.replace(/.*stats draw /, 'draw ') : '(기록 없음)'));
+    const rs = log.split('\n').map(l => / in (\d+)ms/.exec(l)).filter(Boolean).map(x => Number(x[1]));
+    if (rs.length) console.log('큰 그림 ' + rs.length + '번 평균 ' + Math.round(rs.reduce((a, b) => a + b, 0) / rs.length) + 'ms 최대 ' + Math.max(...rs) + 'ms');
+    if (rows.length >= 3) {
+      const a = rows[1], z = rows[rows.length - 1], n = rows.length - 2;
+      console.log(`메모리 변화(2번째 → 마지막 바퀴, ${n}바퀴): PSS ${((z.pss - a.pss) / 1024).toFixed(1)}MB · Java ${((z.java - a.java) / 1024).toFixed(1)}MB · 네이티브 ${((z.native - a.native) / 1024).toFixed(1)}MB`);
+    }
+    fs.writeFileSync(path.join(out, 'mem.json'), JSON.stringify(rows, null, 1));
+    console.log('결과: ' + out);
+    process.exit(process.exitCode || 0);
+  }
+  if (atOpt) {
+    const [pos, label] = atOpt.split(':');
+    const [lat, lon, hd] = pos.split(',').map(Number);
+    home('--ei emu_fake_speed 0');
+    home('--ei emu_turn_ico -1');
+    for (let i = 0; i < 5; i++) { gps({ lat, lon, hd: Math.round(hd || 0) }); await sleep(1000); }
+    await sleep(1500);
+    shot('at-' + (label || 'spot') + (day ? '-day' : '-night'));
+    console.log('결과: ' + out);
+    process.exit(0);
+  }
+  if (noTurn) {
+    home('--ei emu_fake_speed 0');
+    const p = at(Math.round(cum[TURN_AT] - 150));
+    home('--ei emu_turn_ico -1');
+    home('--ez emu_guiding true');
+    for (let i = 0; i < 4; i++) { gps(p); await sleep(1000); }
+    shot('noturn-1-follow' + (day ? '-day' : '-night'));
+    home(`--ei emu_turn_ico 2 --ei emu_turn_m 150 --es emu_turn_list 'L 3;2,150,180,종로;1,${LEFT_AFTER},270,우정국로;115,150,-1,'`);
+    for (let i = 0; i < 3; i++) { gps(p); await sleep(1000); }
+    home('--ei emu_turn_ico -1');
+    for (let i = 0; i < 15; i++) { gps(p); await sleep(1000); }   // 정차 15초(예전 유지 12초보다 길게)
+    shot('noturn-2-hold' + (day ? '-day' : '-night'));
+    home('--ez emu_guiding false');
+    for (let i = 0; i < 2; i++) { gps(p); await sleep(1000); }
+    shot('noturn-3-off' + (day ? '-day' : '-night'));
+    const log = sh('logcat -d -v time -s K8Map2d:* AndroidRuntime:E');
+    fs.writeFileSync(path.join(out, 'logcat.txt'), log);
+    console.log('경로선: ' + log.split('\n').filter(l => / route | guiding /.test(l)).map(l => l.replace(/.*K8Map2d[^:]*: /, '')).join(' → '));
+    if (/FATAL EXCEPTION/.test(log)) { console.log('앱 오류 있음'); process.exitCode = 1; }
+    console.log('결과: ' + out);
+    process.exit(process.exitCode || 0);
+  }
   if (stillSec > 0) {
     const p = at(Math.round(cum[TURN_AT] - 150));
     for (let i = 0; i < 3; i++) { gps(p); await sleep(1000); }

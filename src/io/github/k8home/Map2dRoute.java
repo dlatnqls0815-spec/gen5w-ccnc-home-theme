@@ -260,6 +260,13 @@ final class Map2dRoute {
         return trace(g, cx, cy, headingDeg, mpu, list);
     }
 
+    /**
+     * 1.0.75: 길안내 중인데 순정 회전 안내가 아직 없을 때(경로 설정 직후·정차 중 등) 쓰는 가짜 목록.
+     * 이걸 넘기면 회전을 찾지 않고 지금 길만 따라가다가, 갈래를 확신할 수 없는 첫 교차로에서 멈춘다(FOLLOW_M 까지).
+     */
+    static final Turn[] FOLLOW_ONLY = { new Turn(MapMotionView.TURN_NONE, 1000000, "", -1) };
+    static final double FOLLOW_M = 300;
+
     /** 마지막 회전 뒤(목적지가 아닌데 목록이 끝남)에 더 그리는 길이, 전체 상한(m). */
     static final double TAIL_M = 60, MAX_M = 3000;   // 순정 목록은 5개까지라 그 뒤 회전을 모른다: 짧게(PC 시험에서 180 m 는 6번째 회전을 지나침)
     /** 꺾는 방향을 잴 때 갈림길에서 이만큼(m) 앞 점까지의 방위를 쓴다(곡선·짧은 조각에서 점 하나로 재면 틀림, 네온 검토). */
@@ -367,19 +374,25 @@ final class Map2dRoute {
     private static Result traceLocked(Graph g, Work w, double cx, double cy, float headingDeg, double mpu, Turn[] list,
             double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters) {
         double limit = Math.max(200.0, Math.min(MAX_M, maxMeters));
-        // 1) 차 근처(35 m)에서 진행 방향과 맞는 도로 구간 찾기 (바운딩박스 프리체크로 원거리 구간 즉시 건너뜀)
-        // 1.0.71: 못 찾으면 회전 직전(≤25 m) 각도 완화(95°) → 터널·분리도로(65 m, 45°) 순으로 폴백.
+        // 1) 차 근처에서 진행 방향과 맞는 도로 구간 찾기 (바운딩박스 프리체크로 원거리 구간 즉시 건너뜀)
+        // 1.0.71: 못 찾으면 회전 직전(≤25 m) 각도 완화(95°) → 터널·분리도로(65 m, 45°, 간선도로 cls≤3) 순으로 폴백.
+        // 1.0.86: FOLLOW_ONLY(순정 회전 목록 없음·정차/경로이탈)는 실제로 도로 위에 있을 때(≤15 m, cls≤5)만 따라가고,
+        //         건물/주차장 안 오프로드에서 35~65 m 떨어진 엉뚱한 옆 골목에 가짜 빨간 선을 그리지 않는다.
+        final boolean followOnly = (list == FOLLOW_ONLY);
         int bestC = -1, bestI = -1, bestDir = 0;
         double bestScore = Double.MAX_VALUE, bestT = 0;
         Turn firstTurn = list[0];
         int firstM = firstMeters >= 0 ? firstMeters : firstTurn.meters;
         boolean useFirstIn = firstTurn.inAngle >= 0 && firstM <= 200;
         final int nRoads = g.P.length;
-        for (int pass = 0; pass < 3 && bestC < 0; pass++) {
+        int maxPass = followOnly ? 1 : 3;
+        for (int pass = 0; pass < maxPass && bestC < 0; pass++) {
             if (pass == 1 && firstM > 25) continue;
-            double maxD = (pass == 2 ? 65.0 : 35.0) / mpu;
+            double maxD = (followOnly ? 15.0 : (pass == 2 ? 65.0 : 35.0)) / mpu;
             float maxDiff = pass == 1 ? 95f : pass == 2 ? 45f : 60f;
             for (int c = 0; c < nRoads; c++) {
+                if (followOnly && g.CLS[c] >= 6) continue;
+                if (pass == 2 && g.CLS[c] > 3) continue;
                 if (cx < g.minX[c] - maxD || cx > g.maxX[c] + maxD || cy < g.minY[c] - maxD || cy > g.maxY[c] + maxD) continue;
                 int[] p = g.P[c];
                 int roadId = g.ID[c];
@@ -436,6 +449,19 @@ final class Map2dRoute {
         int back = bestDir > 0 ? bestI : bestI + 1;   // 차 뒤쪽 점(들어온 방위)
         u.remember(p0[back * 2], p0[back * 2 + 1]);
         u.remember(sx, sy);
+        if (list == FOLLOW_ONLY) {
+            // 1.0.75: 회전 정보 없음 — 확실한 데까지만(지금 길 → 갈래가 갈리는 첫 교차로)
+            followUntilJunction(g, u, mpu, Math.min(limit, FOLLOW_M), out);
+            if (out.n < 4) return null;
+            float[] fres = new float[out.n];
+            System.arraycopy(out.pts, 0, fres, 0, out.n);
+            Result fr = new Result(fres, -1, startRoadId, -1);
+            fr.stopK = 0;
+            fr.stopN = 0;
+            fr.stopWhy = "follow";
+            fr.stop = stopText(0, 0, "follow");
+            return fr;
+        }
         // 2) 회전 목록 따라 걷기
         int firstTurnPt = -1, firstTurnRoadId = -1, relaxed = 0;
         double base = 0;
@@ -546,7 +572,7 @@ final class Map2dRoute {
     }
 
     /** "k/n 이유" 문자열: 자주 나오는 꼴(n ≤ 7)은 한 번 만들어 두고 다시 쓴다. */
-    private static final String[] WHY = {"end", "far", "dest", "other", "stuck", "no-match", "ambig", "name"};
+    private static final String[] WHY = {"end", "far", "dest", "other", "stuck", "no-match", "ambig", "name", "follow"};
     private static final String[][][] STOP_TEXT = new String[8][8][WHY.length];
 
     static String stopText(int k, int n, String why) {
@@ -642,6 +668,55 @@ final class Map2dRoute {
         u.i = bi;
         u.dir = bd;
         return true;
+    }
+
+    /**
+     * 1.0.75: 회전 정보 없이 지금 길을 따라 limit(m) 까지 걷는다. 교차로에서는 이어지는 길이 확실할 때만 지나간다:
+     * 같은 이름·거의 직진(25도 안)이고 다른 갈래가 모두 지금 길보다 작은 길(골목·주차장 통로)일 때. 아니면 그 교차로에서 멈춘다
+     * (순정이 회전을 아직 안 알려 줬으니 거기서 꺾을 수도 있다 — 틀린 길을 그리지 않게).
+     */
+    private static void followUntilJunction(Graph g, Cur u, double mpu, double limit, Out out) {
+        for (int guard = 0; guard < 3000; guard++) {
+            if (u.walked >= limit) return;
+            if (u.walked + distToNext(g, u, mpu) >= limit) {
+                advanceTo(g, u, mpu, limit, out, LAYER_NONE);
+                return;
+            }
+            arrive(g, u, mpu, out);
+            if (!clearContinuation(g, u, mpu)) return;
+            if (!follow(g, u, mpu, LAYER_NONE)) return;
+        }
+    }
+
+    /** 지금 점에서 이어 갈 길이 하나로 확실한가(갈림길이 아니거나, 같은 이름 직진 + 나머지는 더 작은 길). */
+    private static boolean clearContinuation(Graph g, Cur u, double mpu) {
+        int[] p = g.P[u.c];
+        long key = ((long) p[u.i * 2] << 32) ^ (p[u.i * 2 + 1] & 0xFFFFFFFFL);
+        int[] refs = g.refsAt(key);
+        if (refs == null) return false;
+        float inH = inBearing(u, mpu);
+        String curName = g.NM[u.c];
+        int curCls = g.CLS[u.c];
+        int options = 0, straight = 0;
+        boolean sideBig = false;
+        for (int r = 0; r < refs.length; r += 2) {
+            int oc = refs[r], oi = refs[r + 1];
+            int[] q = g.P[oc];
+            for (int od = 1; od >= -1; od -= 2) {
+                int ni = oi + od;
+                if (ni < 0 || ni >= q.length / 2) continue;
+                if (od < 0 && g.OW[oc]) continue;
+                if (oc == u.c && ni == u.i - u.dir) continue;
+                float a = angleDiff(outBearing(g, u.px, u.py, oc, ni, od, mpu), inH);
+                if (Math.abs(a) > 150) continue;
+                options++;
+                boolean same = curName.length() > 0 && curName.equals(g.NM[oc]) || oc == u.c;
+                if (same && Math.abs(a) <= 25) straight++;
+                else if (g.CLS[oc] <= curCls) sideBig = true;   // 같거나 큰 길로 갈라짐 → 순정이 거기서 꺾을 수 있다
+            }
+        }
+        if (options <= 1) return true;
+        return straight == 1 && !sideBig;
     }
 
     /** target(m) 까지 이어진 길로 걷고 끝점을 찍는다. 도중에 길이 끊기면 false. */

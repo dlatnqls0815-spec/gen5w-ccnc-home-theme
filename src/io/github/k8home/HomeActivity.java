@@ -145,6 +145,8 @@ public class HomeActivity extends Activity {
     private String alertLogged = "";
     private boolean emuFakeMap;
     private int[] emuTurns;
+    /** 1.0.75 에뮬레이터 시험: 순정 길안내 중인 것처럼(emu_guiding). */
+    private boolean emuGuiding;
     private int emuFakeSpeed = -1;
     private String emuTheme = "";
     private boolean emuDay;
@@ -220,6 +222,8 @@ public class HomeActivity extends Activity {
         if (reply == null || "timeout".equals(reply)) return;
         StockRoute.Snapshot rs = route == null ? null : route.snapshot();
         boolean routeEnded = rs != null && rs.known && !rs.active;
+        // 1.0.75: 길안내 중이면 회전 안내가 아직 없어도(경로 설정 직후·정차) 2D 지도가 지금 길을 따라 경로선을 그린다
+        if (map2dView != null) map2dView.setGuiding(emuGuiding || rs != null && rs.active);
         if (reply.startsWith("ok ")) {
             String[] parts = reply.split("\t", -1);
             String[] head = parts[0].trim().split("\\s+");
@@ -353,6 +357,11 @@ public class HomeActivity extends Activity {
                 if (mapMotion != null) mapMotion.setSpeed(emuFakeSpeed);
                 if (map2dView != null) map2dView.setSpeed(emuFakeSpeed);
             }
+        }
+        // 1.0.75: 길안내 중 흉내(회전 안내 없이 경로선이 나오는지, tools/emu_map2d.cjs --noturn)
+        if (intent.hasExtra("emu_guiding")) {
+            emuGuiding = intent.getBooleanExtra("emu_guiding", false);
+            if (map2dView != null) map2dView.setGuiding(emuGuiding);
         }
         // 1.0.58: 홈 2D 지도 성능 기록(tools/emu_map2d.cjs --stats). 그리기 시간·UI 스레드 객체 생성 수를 K8Map2d 로그로.
         if (intent.hasExtra("emu_map2d_stats")) Map2dView.setStats(intent.getBooleanExtra("emu_map2d_stats", false));
@@ -922,6 +931,8 @@ public class HomeActivity extends Activity {
                 if (enriched != media) {
                     media = enriched;
                     if (!media.title.isEmpty() && !media.placeholderTitle) {
+                        LyricsPrefetch.get(HomeActivity.this).notePlayed(
+                            media.title, media.artist, media.duration, media.source);
                         UsbMusicClient.get(HomeActivity.this).updateCurrentTrack(
                             media.title, media.rawFilename, media.usbAudioId, media.usbFullPath);
                     }
@@ -2058,6 +2069,10 @@ public class HomeActivity extends Activity {
         } catch (Exception ignored) { }
         Log.i("K8Diag", "network android=" + net + " up=[" + ifaces + "] wirelessDefaultRoute="
             + StockLyrics.wirelessDefaultRoute() + " lyricsWifi=" + StockLyrics.wifiOn(this));
+        if (lyrics != null) {
+            Log.i("K8Diag", "lyrics " + lyrics.diagnostics()
+                + " history=" + LyricsPrefetch.get(this).historyCount());
+        }
     }
 
     private final Runnable extensionChanged = new Runnable() {
@@ -2071,7 +2086,9 @@ public class HomeActivity extends Activity {
             + ThemePrefs.naviSkin(this) + ",false," + ThemePrefs.soundWrite(this) + ","
             + ThemePrefs.customKeyHome(this) + "," + ThemePrefs.navBarAlways(this) + "," + ThemePrefs.lyrics(this) + ","
             + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ","
-            + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ");"
+            + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ","
+            + javascriptString(ThemePrefs.sideClimateMode(this)) + "," + javascriptString(ThemePrefs.callPopupMode(this)) + ","
+            + ThemePrefs.voiceOverlay(this) + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
@@ -2449,6 +2466,8 @@ public class HomeActivity extends Activity {
             } catch (NumberFormatException ignored) { }
         }
         if (fix != null) map2dView.setFix(fix[0], fix[1], (int) fix[2]);
+        StockRoute.Snapshot rs0 = route == null ? null : route.snapshot();
+        map2dView.setGuiding(emuGuiding || rs0 != null && rs0.active);
         Log.i("K8Map2d", "home 2D map on: " + d.file + " tiles=" + d.tileCount() + " " + d.meta);
         setHomeMapActive(activityResumed && hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
     }
@@ -3500,6 +3519,32 @@ public class HomeActivity extends Activity {
             syncFlags();
             toast(on ? "순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 단추는 하단바에 나옵니다."
                     : "지도를 누르면 하단바를 잠깐 내리고 순정 하단줄을 보입니다.");
+        } else if ("side-climate-toggle".equals(action)) {
+            if (SplitExtension.hasBar()) return;
+            String cur = ThemePrefs.sideClimateMode(this);
+            String next = "off".equals(cur) ? "rail" : "rail".equals(cur) ? "align" : "off";
+            ThemePrefs.setSideClimateMode(this, next);
+            syncFlags();
+            NavBarService.notifyOverlayPrefsChanged();
+            toast("rail".equals(next) ? "사이드 공조바(76px)를 켜고 나우플레이바·분할 경계(1280px)를 맞춥니다."
+                    : "align".equals(next) ? "HMG 공조바 연동: 하단바 나우플레이바와 분할 경계(1280px)만 맞춥니다."
+                    : "사이드 공조바를 끄고 기본 전체 하단바(1920px)로 돌아갑니다.");
+        } else if ("call-popup-mode-toggle".equals(action)) {
+            String cur = ThemePrefs.callPopupMode(this);
+            String next = "banner".equals(cur) ? "split" : "split".equals(cur) ? "off" : "banner";
+            ThemePrefs.setCallPopupMode(this, next);
+            syncFlags();
+            NavBarService.notifyOverlayPrefsChanged();
+            toast("split".equals(next) ? "전화 수신·발신을 분할 화면 전체 카드로 표시합니다."
+                    : "off".equals(next) ? "테마 전화 팝업을 끄고 HMG 분할위젯·순정 화면을 사용합니다."
+                    : "전화 수신·발신을 위쪽 배너(받기·끊기)로 표시합니다.");
+        } else if ("voice-overlay-toggle".equals(action)) {
+            boolean on = !ThemePrefs.voiceOverlay(this);
+            ThemePrefs.setVoiceOverlay(this, on);
+            syncFlags();
+            NavBarService.notifyOverlayPrefsChanged();
+            toast(on ? "음성명령 시작·인식 중 상단 가운데 팝업을 표시합니다."
+                    : "음성명령 상단 팝업을 껐습니다.");
         } else if ("custom-key-home-toggle".equals(action)) {
             boolean on = !ThemePrefs.customKeyHome(this);
             ThemePrefs.setCustomKeyHome(this, on);
@@ -4058,7 +4103,12 @@ public class HomeActivity extends Activity {
 
     private void openNavigationCommand(String action) {
         if (openNavigation(false)) {
-            if (StockNavigation.SEARCH.equals(action) && ThemePrefs.navBar(this)) {
+            boolean subCmd = StockNavigation.SEARCH.equals(action)
+                || StockNavigation.SETTINGS.equals(action)
+                || StockNavigation.MENU.equals(action)
+                || StockNavigation.NEARBY_PETROL.equals(action)
+                || StockNavigation.NEARBY_PARKING.equals(action);
+            if (subCmd && ThemePrefs.navBar(this)) {
                 try {
                     startService(new Intent(this, NavBarService.class).setAction(NavBarService.SEARCHING_MAP));
                 } catch (RuntimeException ignored) {

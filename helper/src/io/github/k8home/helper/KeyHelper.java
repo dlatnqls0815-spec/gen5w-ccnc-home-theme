@@ -123,6 +123,9 @@ public final class KeyHelper {
     private static long exslLastQueryAt;
     private static int exslScrollMode;
     private static long exslScrollAt;
+    /** 1.0.81: 지도에서 POI(장소·시설물)를 찍었는지 여부(pickPOISymbol / pickingType(1) / Preview 스크롤).
+     *  true 면 순정 하단 4번째 단추가 '주차장'("poi 1111"), false 면 '주변 검색'("pick 1111"). */
+    private static boolean exslPickPoi;
     private static String exslScene = "";
     private static boolean exslSubScreen;
     private static boolean exslWaitingRoute;
@@ -387,11 +390,12 @@ public final class KeyHelper {
             }
             lastPickTapAt = SystemClock.elapsedRealtime();
             // 목적지 설정(0)·경유지 추가(1)는 경로 탐색/경유지로 빠져나가므로 스크롤 모드를 닫는다.
-            // 위치 저장(2)·주변 검색(3)은 돌아왔을 때 순정 십자선이 살아 있으므로 강제로 지우지 않는다.
+            // 위치 저장(2)·주변 검색/주차장(3)은 돌아왔을 때 순정 십자선이 살아 있으므로 강제로 지우지 않는다.
             if (index == 0 || index == 1) {
                 synchronized (exslLock) {
                     exslScrollMode = 0;
                     exslScrollAt = 0;
+                    exslPickPoi = false;
                 }
             }
         } else if (code > ROUTE_TAP && code <= ROUTE_TAP + ROUTE_LABELS.length) {
@@ -2109,14 +2113,15 @@ public final class KeyHelper {
         }
         synchronized (exslLock) {
             if (!everSawExsl || exslBlind) return "unknown";
-            // 1.0.51: 검색에서 고른 장소를 지도에 띄운 화면(위 장소 띠 + 아래 목적지 설정·경유지 추가·위치 저장·주차장,
-            // 실차 사진 2026-12-16)은 하위 화면이지만 하단바를 떼지 않고 그 4단추를 하단바에 띄운다. 단추 자리는 좌표 찍기와 같다.
+            // 1.0.81: Search_Places_Result 는 검색 결과 목록(screen=2, 목적지 설정 중)과 장소 지도(screen=1)에 모두 쓰일 수 있다.
+            // 직접 지도 위에서 POI/좌표를 찍은 경우("poi 1111")와 구분해 "poi-scene 1111" 로 돌려주어,
+            // NavBarService 가 screen=2(목적지 설정 목록)에서는 하단바를 띄우지 않고 지도 화면(screen=1)에서만 띄우게 한다.
             if (exslSubScreen && POI_RESULT_SCENE.equals(exslScene) && !exslWaitingRoute) {
                 long tapAt = lastPickTapAt;
                 long now = SystemClock.elapsedRealtime();
                 if (tapAt > 0 && now - tapAt < 400) return "map";   // 방금 누름: 화면이 바뀌는 중(떼지 않음)
                 if (!fillStockPickPoints(split, now, currentPickGen)) return "map";
-                return "poi 1111";
+                return "poi-scene 1111";
             }
             if (exslSubScreen) return "sub " + sanitizeToken(exslScene);
             // 하단바를 3버튼으로 바꾸는 "route-sel" 은 경로 개요 화면에서 경로 선택을 기다릴 때만. 다른 화면에서 켜진 대기
@@ -2128,10 +2133,11 @@ public final class KeyHelper {
                     long tapAt = lastPickTapAt;
                     if (tapAt > 0 && now - tapAt < 400) return "map";
                     if (!fillStockPickPoints(split, now, currentPickGen)) return "map";
-                    return "pick 1111";
+                    return exslPickPoi ? "poi 1111" : "pick 1111";
                 }
                 exslScrollMode = 0;
                 exslScrollAt = 0;
+                exslPickPoi = false;
             }
             return "map";
         }
@@ -2180,15 +2186,20 @@ public final class KeyHelper {
         }
         synchronized (exslLock) {
             if (everSawExsl) {
+                if (exslSubScreen && POI_RESULT_SCENE.equals(exslScene) && !exslWaitingRoute) {
+                    if (!fillStockPickPoints(split, startedAt, gen)) return "none";
+                    return "poi-scene 1111";
+                }
                 if (exslSubScreen || exslWaitingRoute) return "sub";
                 if (exslScrollMode == 1) {
                     long now = SystemClock.elapsedRealtime();
                     if (now - exslScrollAt <= EXSL_SCROLL_MAX_MS) {
                         if (!fillStockPickPoints(split, startedAt, gen)) return "none";
-                        return "ok 1111";
+                        return exslPickPoi ? "poi 1111" : "ok 1111";
                     }
                     exslScrollMode = 0;
                     exslScrollAt = 0;
+                    exslPickPoi = false;
                 }
                 return "none";
             }
@@ -2481,6 +2492,7 @@ public final class KeyHelper {
         exslProcess = null;
         exslScrollMode = 0;
         exslScrollAt = 0;
+        exslPickPoi = false;
         exslScene = "";
         exslSubScreen = false;
         exslWaitingRoute = false;
@@ -2527,19 +2539,31 @@ public final class KeyHelper {
                     && line.indexOf("_eScreenID(1)") >= 0) {
                 String scene = extractParenValue(line, "_eSceneID(");
                 if (scene.length() > 0 && !isDigitsOnly(scene)) {
+                    boolean changed = !scene.equals(exslScene);
                     if ("Map_Normal".equals(scene)) {
                         exslSubScreen = false;
                         exslWaitingRoute = false;
+                        if (changed) { exslScrollMode = 0; exslScrollAt = 0; exslPickPoi = false; }
                     } else if ("Map_Overview".equals(scene) && exslWaitingRoute) {
                         // _isWaitingSelectRoute(1) 가 Map_Overview 보다 먼저 온 경우에도 경로 선택(route-sel) 유지
                         exslSubScreen = false;
+                        exslScrollMode = 0;
+                        exslScrollAt = 0;
+                        exslPickPoi = false;
                     } else {
                         // 씬 줄은 바뀔 때만 찍히므로 오래됐어도 마지막 줄이 지금 화면이다. 나이를 따지면 설정·검색에 1분 넘게
                         // 머문 뒤 워처가 다시 읽을 때 "지도"로 잘못 알아 하단바가 그 화면을 덮었다(검수 2026-12-01).
                         // 오래된 줄 무시는 잠깐 상태인 스크롤 모드·경로 선택 줄에만 쓴다.
                         exslSubScreen = true;
+                        exslScrollMode = 0;
+                        exslScrollAt = 0;
+                        exslPickPoi = false;
+                        if (!"Map_Overview".equals(scene) && !"Route_SettingOption".equals(scene)
+                                && !"Route_Edit".equals(scene)) {
+                            exslWaitingRoute = false;
+                        }
                     }
-                    if (!scene.equals(exslScene)) {
+                    if (changed) {
                         exslScene = scene;
                         sceneLog = "exsl scene -> " + scene;
                     }
@@ -2553,38 +2577,65 @@ public final class KeyHelper {
             else if (line.indexOf("top scene updated: screen(1)") >= 0) {
                 String scene = extractParenValue(line, "updateScene(");
                 if (scene.length() > 0 && !isDigitsOnly(scene)) {
+                    boolean changed = !scene.equals(exslScene);
                     if ("Map_Normal".equals(scene)) {
                         exslSubScreen = false;
                         exslWaitingRoute = false;
+                        if (changed) { exslScrollMode = 0; exslScrollAt = 0; exslPickPoi = false; }
                     } else if ("Map_Overview".equals(scene) && exslWaitingRoute) {
                         exslSubScreen = false;
+                        exslScrollMode = 0;
+                        exslScrollAt = 0;
+                        exslPickPoi = false;
                     } else {
                         exslSubScreen = true;
+                        exslScrollMode = 0;
+                        exslScrollAt = 0;
+                        exslPickPoi = false;
+                        if (!"Map_Overview".equals(scene) && !"Route_SettingOption".equals(scene)
+                                && !"Route_Edit".equals(scene)) {
+                            exslWaitingRoute = false;
+                        }
                     }
-                    if (!scene.equals(exslScene)) {
+                    if (changed) {
                         exslScene = scene;
                         sceneLog = "exsl scene -> " + scene;
                     }
                 }
             }
 
-            // ② 지도 위치선택(스크롤 모드) — Front 세션 + Mainview만 (SplitWidget / Enter(4) / m_eSessionType(4) 제외)
+            // ② 지도 위치선택(스크롤 모드·POI 피킹) — Front 세션의 Mainview / Preview / PreviewSearchResult
+            // (SplitWidget / Overview / Enter(4) / m_eSessionType(4) 제외)
             int scrollMatch = -1;
             boolean mainviewMap = false;
+            boolean previewActivity = line.indexOf("activity(Preview)") >= 0
+                    || line.indexOf("activity(PreviewSearchResult)") >= 0;
+            boolean pickActivity = line.indexOf("activity(Mainview)") >= 0 || previewActivity;
             if (line.indexOf("setScrollMode") >= 0
                     && line.indexOf("session(Front)") >= 0
-                    && line.indexOf("activity(Mainview)") >= 0) {
-                mainviewMap = true;
-                if (line.indexOf("_bScrollMode(1)") >= 0) scrollMatch = 1;
-                else if (line.indexOf("_bScrollMode(0)") >= 0) scrollMatch = 0;
+                    && pickActivity) {
+                if (line.indexOf("_bScrollMode(1)") >= 0) {
+                    mainviewMap = true;
+                    scrollMatch = 1;
+                    if (previewActivity) {
+                        if (!tsParsed) {
+                            ts = parseLogcatTime(line);
+                            tsParsed = true;
+                            stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                        }
+                        if (!stale) exslPickPoi = true;
+                    }
+                } else if (line.indexOf("_bScrollMode(0)") >= 0) {
+                    scrollMatch = 0;
+                }
             } else if (line.indexOf("releaseScrollMode") >= 0
                     && line.indexOf("session(Front)") >= 0
-                    && line.indexOf("activity(Mainview)") >= 0) {
-                mainviewMap = true;
+                    && pickActivity) {
                 scrollMatch = 0;
             } else if (line.indexOf("ScrollCursor") >= 0) {
                 if (line.indexOf("Enter(0) : setElementVisible ScrollCursor 1") >= 0
                         || (line.indexOf("m_eSessionType(0)") >= 0 && line.indexOf("_bShow(1)") >= 0)) {
+                    mainviewMap = true;
                     scrollMatch = 1;
                 } else if (line.indexOf("Enter(0) : setElementVisible ScrollCursor 0") >= 0
                         || (line.indexOf("m_eSessionType(0)") >= 0 && line.indexOf("_bShow(0)") >= 0)) {
@@ -2593,9 +2644,44 @@ public final class KeyHelper {
             } else if (line.indexOf("onCurrentTopAppChanged") >= 0
                     && line.indexOf("session(Front)") >= 0
                     && line.indexOf("activity(Mainview)") >= 0) {
-                mainviewMap = true;
-                if (line.indexOf("isScrollMode(1)") >= 0) scrollMatch = 1;
-                else if (line.indexOf("isScrollMode(0)") >= 0) scrollMatch = 0;
+                if (line.indexOf("isScrollMode(1)") >= 0) {
+                    mainviewMap = true;
+                    scrollMatch = 1;
+                } else if (line.indexOf("isScrollMode(0)") >= 0) {
+                    scrollMatch = 0;
+                }
+            } else if (line.indexOf("pickPOISymbol") >= 0
+                    && line.indexOf("session(Front)") >= 0
+                    && pickActivity) {
+                // 1.0.81(실차 로그 car-live-test95.txt:196176): 지도에서 POI/시설물을 찍으면 pickPOISymbol + pickingType(1) 이 찍히고
+                // 순정 하단에 [목적지 설정 | 경유지 추가 | 위치 저장 | 주차장] 4버튼이 뜬다.
+                if (!tsParsed) {
+                    ts = parseLogcatTime(line);
+                    tsParsed = true;
+                    stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                }
+                if (!stale) {
+                    exslPickPoi = true;
+                    mainviewMap = true;
+                    scrollMatch = 1;
+                }
+            } else if (line.indexOf("syncMultiPOIList") >= 0
+                    && line.indexOf("session(Front)") >= 0
+                    && pickActivity) {
+                if (line.indexOf("pickingType(1)") >= 0) {
+                    if (!tsParsed) {
+                        ts = parseLogcatTime(line);
+                        tsParsed = true;
+                        stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                    }
+                    if (!stale) {
+                        exslPickPoi = true;
+                        mainviewMap = true;
+                        scrollMatch = 1;
+                    }
+                } else if (line.indexOf("pickingType(0)") >= 0) {
+                    exslPickPoi = false;
+                }
             }
             // 스크롤 모드가 끝나는 줄(releaseScrollMode·_bScrollMode(0)·isScrollMode(0))은 지도에서 하위 화면으로 넘어갈 때도
             // 찍히므로 지도 복귀 증거로 쓰지 않는다(검수 2026-12-01). 지도에서 스크롤 모드가 켜질 때만 확실하다.
@@ -2625,6 +2711,7 @@ public final class KeyHelper {
                 }
                 scrollLog = setScrollStateLocked(1, eventNow);
             } else if (scrollMatch == 0) {
+                exslPickPoi = false;
                 scrollLog = setScrollStateLocked(0, 0);
             }
 

@@ -16,7 +16,9 @@ param(
   [string]$Serial = '',
   [string]$Out = '',
   [string]$NaviRoot = '/storage/navi/navi',
-  [int]$MaxMB = 300
+  [int]$MaxMB = 300,
+  # -DecodedOnly: 0) 내비 앱이 풀어 둔 엔진(/data/data/com.mnsoft.navi/BIN)만 보고 끝낸다(1~2분)
+  [switch]$DecodedOnly
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -42,6 +44,33 @@ function Sh([string]$cmd) { return (& $adb -s $Serial shell $cmd 2>&1 | Out-Stri
 function Say([string]$t) { Write-Output $t; Add-Content -Path (Join-Path $Out '00-요약.txt') -Value $t -Encoding UTF8 }
 
 Say "순정 내비 엔진·스타일 수집 시작 $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ($NaviRoot) → $Out"
+
+# 0) 풀린 엔진. /storage/navi 의 enc_*.so 는 암호화(2026-12-17 확인)이고, 내비 앱이 켜질 때
+#    decodeNaviBinary()(b/i.smali fK, libUSBEncdecjni checktccAES128)가 /data/data/com.mnsoft.navi/BIN/ 에 풀어 두고 그걸 불러온다.
+#    adb 셸이 그 폴더를 읽을 수 있으면 받는다(읽기만). 못 읽으면 권한 정보만 남긴다.
+$decDir = '/data/data/com.mnsoft.navi/BIN'
+$decInfo = Sh "id; echo ---; cat /oem_data/map_index.cfg 2>&1; echo ---; ls -ld /data/data/com.mnsoft.navi $decDir 2>&1; ls -lR $decDir 2>&1"
+[IO.File]::WriteAllText((Join-Path $Out 'decoded-ls.txt'), $decInfo, $utf8)
+$decSo = @((Sh "ls $decDir/G40/*.so $decDir/G45/*.so $decDir/*.so 2>/dev/null") -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -like '*.so' })
+if ($decSo.Count -eq 0) {
+  Say "   풀린 엔진: 못 봄(권한 없음 또는 없음) → decoded-ls.txt 확인"
+} else {
+  $decOut = Join-Path $Out 'decoded'
+  New-Item -ItemType Directory -Force -Path $decOut | Out-Null
+  foreach ($r in $decSo) {
+    $leaf = ($r -replace '^.*/BIN/', '') -replace '/', '_'
+    Push-Location $decOut
+    try { & $adb -s $Serial pull $r $leaf 2>&1 | Out-Null } finally { Pop-Location }
+    $p = Join-Path $decOut $leaf
+    if ((Test-Path $p) -and (Get-Item $p).Length -gt 0) {
+      $head = [IO.File]::ReadAllBytes($p)[0..3]
+      $elf = ($head[0] -eq 0x7f -and $head[1] -eq 0x45 -and $head[2] -eq 0x4c -and $head[3] -eq 0x46)
+      Say ("   풀린 엔진 받음: $leaf " + [math]::Round((Get-Item $p).Length / 1MB, 1) + " MB · " + ($(if ($elf) { 'ELF(풀림)' } else { '여전히 암호?' })))
+    } else { Say "   풀린 엔진 못 받음(권한?): $r" }
+  }
+}
+if ($DecodedOnly) { Say ("끝(" + [int]((Get-Date) - $started).TotalSeconds + "초)."); exit 0 }
+
 if (-not (Sh "ls -d $NaviRoot 2>/dev/null").Trim()) {
   Say "   $NaviRoot 이 없거나 읽을 수 없음 → 건너뜀(에뮬레이터·다른 기기면 정상)"
   exit 0

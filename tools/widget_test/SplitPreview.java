@@ -12,8 +12,10 @@ import kr.blackr.split.hook.StockPanelCover;
 
 /** Visual overlay preview only. It cannot prove how much map a vehicle draws. */
 public final class SplitPreview extends Activity {
-    private static final int MAP = 1280, PANEL = 640, TOP = 626;
+    private static final int MAP = 1280, PANEL = 640, PANEL_SIDE = 564, TOP = 626;
     private static final String[] IDS = {"k8.hybrid", "k8.weather", "k8.lyrics", "k8.mydrive", "k8.vehicle"};
+    private int panelW = PANEL;
+    private boolean sideClimate;
     private FakeMap map;
     private FrameLayout slot, panel;
     private final StockPanelCover cover = new StockPanelCover();
@@ -27,6 +29,14 @@ public final class SplitPreview extends Activity {
         super.onCreate(state);
         if (!android.os.Build.HARDWARE.matches("goldfish|ranchu")) { finish(); return; }
         LeaseTest.check(this);
+        sideClimate = getIntent().getBooleanExtra("side_climate", false);
+        panelW = sideClimate ? PANEL_SIDE : PANEL;
+        String onlyPage = getIntent().getStringExtra("page");
+        if (onlyPage != null) {
+            for (int i = 0; i < IDS.length; i++) {
+                if (IDS[i].equals(onlyPage) || IDS[i].endsWith("." + onlyPage)) { index = i; break; }
+            }
+        }
         FrameLayout root = new FrameLayout(this);
         setContentView(root);
         map = new FakeMap(this);
@@ -34,7 +44,7 @@ public final class SplitPreview extends Activity {
         slot.setBackgroundColor(Color.TRANSPARENT);
         bar = new Bar();
         root.addView(map, MAP + PANEL, 720);
-        FrameLayout.LayoutParams side = new FrameLayout.LayoutParams(PANEL, TOP);
+        FrameLayout.LayoutParams side = new FrameLayout.LayoutParams(panelW, TOP);
         side.leftMargin = MAP;
         panel = new FrameLayout(this);
         // Isolate the panel's CLEAR operation just as a separate window does.
@@ -47,9 +57,11 @@ public final class SplitPreview extends Activity {
                 })) throw new IllegalStateException("panel attach");
             }
         });
-        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(1920, 720 - TOP);
-        bottom.topMargin = TOP;
-        root.addView(bar, bottom);
+        if (!getIntent().getBooleanExtra("hide_bar", false)) {
+            FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(sideClimate ? (MAP + PANEL_SIDE) : 1920, 720 - TOP);
+            bottom.topMargin = TOP;
+            root.addView(bar, bottom);
+        }
     }
 
     private void disconnect() {

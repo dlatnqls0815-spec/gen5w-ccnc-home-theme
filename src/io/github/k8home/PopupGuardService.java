@@ -53,6 +53,7 @@ public final class PopupGuardService extends Service {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private StockPhoneBook phoneBook;
     private volatile BluetoothProfile oemHeadset;
+    private static volatile BluetoothProfile oemHeadsetRef;
     private boolean destroyed;
     private int btLastSetupState = 6;
     private String btLastNumber = "", btLookupRequested = "", btResolvedNumber = "", btResolvedName = "";
@@ -84,7 +85,10 @@ public final class PopupGuardService extends Service {
     }
 
     private int queryMobisCallCode() {
-        BluetoothProfile proxy = oemHeadset;
+        return queryMobisCallCode(oemHeadset);
+    }
+
+    private static int queryMobisCallCode(BluetoothProfile proxy) {
         if (proxy == null) return -1;
         try {
             Object raw = proxy.getClass().getMethod("getMobisBTStatus", int.class).invoke(proxy, MOBIS_STATUS_CALL_STATE);
@@ -283,6 +287,7 @@ public final class PopupGuardService extends Service {
                                 }
                                 if (oemHeadset != profile) closeOemHeadset(oemHeadset);
                                 oemHeadset = profile;
+                                oemHeadsetRef = profile;
                                 registerOemHeadsetCallback(profile);
                                 int code = queryMobisCallCode();
                                 if (code > 0) applyCallState("블루투스", code, "", "");
@@ -294,6 +299,7 @@ public final class PopupGuardService extends Service {
                         mainHandler.post(new Runnable() {
                             @Override public void run() {
                                 oemHeadset = null;
+                                oemHeadsetRef = null;
                             }
                         });
                     }
@@ -403,6 +409,66 @@ public final class PopupGuardService extends Service {
                 }
             }
         } catch (RuntimeException ignored) { }
+        return false;
+    }
+
+    /**
+     * 백그라운드 OSD 워커용 실시간 통화 감지(1.0.82).
+     * 수신/발신 방송과 AudioManager 모드 전환 직전의 짧은 틈에도 HFP 프록시 상태(getMobisBTStatus(0x13))를
+     * 즉시 확인해, 미디어 팝업 차단이 순정 전화 사이드 팝업을 건드리지 않도록 막는다.
+     */
+    static boolean isCallActiveLive(Context context) {
+        if (isCallActive(context)) return true;
+        return queryMobisCallCode(oemHeadsetRef) > 0;
+    }
+
+    /**
+     * 1.0.83: 사용자가 통화 배너/분할 통화 화면에서 '받기' 또는 '거절/끊기'를 직접 눌렀을 때만 호출.
+     * 순정 BluetoothHfDevice OEM 메서드를 반사로 탐색 호출하고, 미지원 시 false(호출 측에서 순정 전화 화면 열기로 폴백).
+     */
+    static boolean answerCall() {
+        return invokeHfCallAction(new String[] { "acceptIncomingCall", "answerCall", "answer" });
+    }
+
+    static boolean rejectOrHangupCall() {
+        boolean incoming = callStateCode == 6 || callStateCode == 9;
+        String[] candidates = incoming
+            ? new String[] { "rejectIncomingCall", "rejectCall", "hangup", "terminateCall", "endCall" }
+            : new String[] { "hangup", "terminateCall", "endCall", "rejectIncomingCall" };
+        return invokeHfCallAction(candidates);
+    }
+
+    private static boolean invokeHfCallAction(String[] methodNames) {
+        BluetoothProfile proxy = oemHeadsetRef;
+        if (proxy == null) return false;
+        BluetoothDevice dev = null;
+        try {
+            List<BluetoothDevice> devs = proxy.getConnectedDevices();
+            if (devs != null && !devs.isEmpty()) dev = devs.get(0);
+        } catch (RuntimeException ignored) { }
+        Class<?> cls = proxy.getClass();
+        for (String name : methodNames) {
+            try {
+                if (dev != null) {
+                    try {
+                        Object res = cls.getMethod(name, BluetoothDevice.class).invoke(proxy, dev);
+                        if (!(res instanceof Boolean) || Boolean.TRUE.equals(res)) {
+                            Log.i(TAG, "HFP call action ok: " + name + "(dev)");
+                            return true;
+                        }
+                    } catch (NoSuchMethodException ignored) { }
+                }
+                try {
+                    Object res = cls.getMethod(name).invoke(proxy);
+                    if (!(res instanceof Boolean) || Boolean.TRUE.equals(res)) {
+                        Log.i(TAG, "HFP call action ok: " + name + "()");
+                        return true;
+                    }
+                } catch (NoSuchMethodException ignored) { }
+            } catch (Exception | LinkageError failure) {
+                Log.w(TAG, "HFP call action failed: " + name, failure);
+            }
+        }
         return false;
     }
     /** 블루투스 서비스의 재생 위치 방송(1초마다). 곡이 바뀌면 위치 -1 이거나 길이가 바뀌거나 위치가 처음으로 돌아간다. */
@@ -581,12 +647,12 @@ public final class PopupGuardService extends Service {
                     @Override public Object invoke(Object p, Method method, Object[] args) {
                         String name = method.getName();
                         if ("onOsdShow".equals(name)) {
-                            // 어떤 OSD든 뜰 때 비동기 스레드에서 미디어 전용 OSD만 확인해 닫는다(통화 중엔 광역 방송 금지).
+                            // 1.0.82: onOsdShow 는 전화·공조·미디어 구분 없이 모든 OSD 에서 온다.
+                            // 여기서 멜론·지니용 cancelStockPopup 을 무조건 쏘면 전화 사이드 팝업이 뜰 때도
+                            // SplitScreen 에 PAGE_CHANGED(page=0)가 2.5초간 날아가므로,
+                            // 비동기 워커에서 실시간 통화 여부와 실제 미디어 OSD 표시(isSSOsdShowing)를 확인한 뒤에만 닫는다.
                             String src = media.source;
                             MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, src);
-                            if (StockMedia.isStreaming(src) && !isCallActive(PopupGuardService.this)) {
-                                MediaKeys.cancelStockPopup(PopupGuardService.this, src);
-                            }
                         } else if ("onOsdChanged".equals(name) && args != null && args.length >= 2
                                 && args[0] instanceof Number && args[1] instanceof Number) {
                             int a = ((Number) args[0]).intValue();
@@ -598,7 +664,7 @@ public final class PopupGuardService extends Service {
                                     : a == MediaKeys.OSD_TYPE_NATURESOUND || b == MediaKeys.OSD_TYPE_NATURESOUND ? "nature"
                                     : media.source;
                                 MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, osdSource);
-                                if (!isCallActive(PopupGuardService.this)) {
+                                if (!isCallActiveLive(PopupGuardService.this)) {
                                     MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);
                                 }
                             }
@@ -705,6 +771,7 @@ public final class PopupGuardService extends Service {
         destroyed = true;
         closeOemHeadset(oemHeadset);
         oemHeadset = null;
+        oemHeadsetRef = null;
         if (customKeyGuard != null) {
             customKeyGuard.stop();
             customKeyGuard = null;

@@ -103,12 +103,17 @@ final class Map2dView extends View {
     /** 1.0.64: 새 경로선을 못 그릴 때 직전 선을 이만큼(시간·거리) 둔다. */
     private static final long ROUTE_HOLD_MS = 12000;
     private static final double ROUTE_HOLD_M = 250;
+    /** 1.0.75: 차가 이보다 덜 움직였으면(정차·신호 대기) 시간과 관계없이 직전 경로선을 둔다. */
+    private static final double ROUTE_STILL_M = 30;
+    /** 1.0.75: 순정 길안내 중인가(StockRoute). 회전 안내가 아직 없어도 지금 길을 따라 선을 그린다. */
+    private boolean guiding;
     private long routeOkAt;
     private int lastRouteStartId = -1, lastRouteTurnId = -1;
     // 1.0.58: 경로선·꺾쇠·회전 화살표 Path 는 다시 쓴다(routeReady = 지금 route·routeBase 로 만들어 둠)
     private final Path routePath = new Path(), turnArrow = new Path(), chevronPath = new Path();
     private boolean routeReady, hasTurnArrow, hasChevrons;
     private float[] routeBp = new float[256], arrowPts = new float[64];
+    private int routeBpN;   // routeBp 안 점 개수(1.0.79 이름표가 경로선을 덮지 않게)
     private Base routeBase;
 
     private volatile Base base;
@@ -127,6 +132,9 @@ final class Map2dView extends View {
     private int placedN;
     private final RectF probe = new RectF();
     private final String[] usedRoads = new String[8];
+    // 1.0.79: 한 화면에 같은 이름(예: OSM 윤곽 이름 + 상가정보 점 이름) 두 번 안 쓰기
+    private final String[] shownNames = new String[64];
+    private int shownNameN;
     private final double[] posBuf = new double[2];
     private final StringBuilder turnsKey = new StringBuilder();
 
@@ -571,6 +579,15 @@ final class Map2dView extends View {
             : new Map2dRoute.Turn[] {new Map2dRoute.Turn(kind, meters, "", -1), new Map2dRoute.Turn(kind2, meters2, "", -1)});
     }
 
+    /** 1.0.75: 순정 길안내 중인지. 켜져 있으면 회전 안내가 없을 때(경로 설정 직후·정차)도 지금 길을 따라 선을 그린다. */
+    void setGuiding(boolean on) {
+        if (guiding == on) return;
+        guiding = on;
+        Log.i(TAG, "guiding " + (on ? "on" : "off"));
+        retrace();
+        invalidate();
+    }
+
     /** 1.0.57: 순정 남은 회전 목록(첫 항목 m 는 차에서, 나머지는 앞 회전에서). null 이면 경로선 끔. */
     void setTurnList(Map2dRoute.Turn[] next) {
         if (next != null && next.length == 0) next = null;
@@ -908,6 +925,7 @@ final class Map2dView extends View {
         if (n < 2) return;
         if (routeBp.length < p.length) routeBp = new float[Math.max(p.length, routeBp.length * 2)];
         float[] bp = routeBp;
+        routeBpN = n;
         double off = b.size / 2.0;
         for (int i = 0; i < n; i++) {
             bp[i * 2] = (float) ((routeCx + p[i * 2] - b.ax) * b.scale + off);
@@ -1034,6 +1052,8 @@ final class Map2dView extends View {
         place(0, h - h * 0.175f, h * 0.305f, h);
         double a = Math.toRadians(-hd);
         float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
+        shownNameN = 0;
+        keepRouteClear(b, pos, scale, carX, carY, cos, sin, w, h);
         float size = 15.5f * u, roadSize = 13.5f * u;
         float hw = Math.max(2.5f, size * 0.2f);
         halo.setStrokeWidth(hw);
@@ -1046,10 +1066,11 @@ final class Map2dView extends View {
         // 2) 도로 이름
         shown += placeRoads(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, roadSize, 6);
         // 3) 아파트·이름 있는 건물(1.0.59~ 이름 없는 건물은 안의 가게·사무실 이름을 지도 자료에서 올려 둠)
-        shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 4, 5, 18 - shown);
-        // 4) 작은 가게·시설(1.0.58 까지 동네 이름과 합쳐 4개 → 7개), 5) 동네 이름은 따로 2개까지(가게에 밀리지 않게)
-        shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 3, 3, Math.min(7, 24 - shown));
-        placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 0, 2, Math.min(2, 26 - shown));
+        // 1.0.77: 상가정보로 건물 이름이 늘어 18 → 22개, 가게 7 → 10개(겹치면 원래대로 안 그림)
+        shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 4, 5, 22 - shown);
+        // 4) 작은 가게·시설(1.0.58 까지 동네 이름과 합쳐 4개 → 7개 → 1.0.77 10개), 5) 동네 이름은 따로 2개까지(가게에 밀리지 않게)
+        shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 3, 3, Math.min(10, 30 - shown));
+        placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 0, 2, Math.min(2, 32 - shown));
         int[] t = prevLX; prevLX = curLX; curLX = t;
         t = prevLY; prevLY = curLY; curLY = t;
         prevLN = curLN;
@@ -1084,8 +1105,10 @@ final class Map2dView extends View {
             if (sx - half < margin || sx + half > w - margin || sy - size < margin || sy + size > h - margin) continue;
             probe.set(sx - half - 6, sy - size * 0.75f, sx + half + 6, sy + size * 0.75f);
             if (overlaps(probe)) continue;
+            if (nameShown(l.text)) continue;
             place(probe.left, probe.top, probe.right, probe.bottom);
             l.stamp = labelFrame;
+            if (shownNameN < shownNames.length) shownNames[shownNameN++] = l.text;
             if (curLN < curLX.length) {
                 curLX[curLN] = l.x;
                 curLY[curLN] = l.y;
@@ -1136,6 +1159,9 @@ final class Map2dView extends View {
             double ra = Math.toRadians(ang);
             float ex = (float) (Math.abs(Math.cos(ra)) * rl.width / 2 + Math.abs(Math.sin(ra)) * size / 2);
             float ey = (float) (Math.abs(Math.sin(ra)) * rl.width / 2 + Math.abs(Math.cos(ra)) * size / 2);
+            // 1.0.79: 가운데만 보던 것을 글자 상자 전체가 화면 안에 들 때만(가장자리에서 잘린 도로 이름 막기)
+            float pad = size * 0.4f;
+            if (mx - ex < pad || mx + ex > w - pad || my - ey < pad || my + ey > h - pad) continue;
             probe.set(mx - ex, my - ey, mx + ex, my + ey);
             if (overlaps(probe)) continue;
             place(probe.left, probe.top, probe.right, probe.bottom);
@@ -1149,6 +1175,51 @@ final class Map2dView extends View {
             if (++n >= limit) break;
         }
         return n;
+    }
+
+    private boolean nameShown(String t) {
+        for (int i = 0; i < shownNameN; i++) if (shownNames[i].equals(t)) return true;
+        return false;
+    }
+
+    /**
+     * 1.0.79: 경로선 위에 이름표가 올라가 선을 가리지 않게, 화면에 보이는 경로선을 따라 작은 빈 자리를 미리 차지한다.
+     * 경로선 점(routeBp, base 그림 좌표) → 화면: 차 자리 + 회전 × (점 − 지금 위치) × ratio. 새 객체를 만들지 않는다.
+     */
+    private void keepRouteClear(Base b, double[] pos, double scale, float carX, float carY,
+            float cos, float sin, int w, int h) {
+        if (route == null || !routeReady || routeBase != b || routeBpN < 2) return;
+        float ratio = (float) (scale / b.scale);
+        float bx = (float) ((pos[0] - b.ax) * b.scale + b.size / 2.0);
+        float by = (float) ((pos[1] - b.ay) * b.scale + b.size / 2.0);
+        float r = routeWidth(b) * ratio * 0.5f + 3f;
+        float step = Math.max(14f, r * 1.6f);
+        float[] bp = routeBp;
+        float px = 0, py = 0, acc = 0;
+        int boxes = 0;
+        for (int i = 0; i < routeBpN && boxes < 160; i++) {
+            float dx = (bp[i * 2] - bx) * ratio, dy = (bp[i * 2 + 1] - by) * ratio;
+            float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
+            if (i == 0) {
+                px = sx;
+                py = sy;
+                continue;
+            }
+            float ex = sx - px, ey = sy - py;
+            float seg = (float) Math.sqrt(ex * ex + ey * ey);
+            while (acc <= seg && boxes < 160) {
+                float t = seg > 0 ? acc / seg : 0;
+                float x = px + ex * t, y = py + ey * t;
+                if (x > -r && x < w + r && y > -r && y < h + r) {
+                    place(x - r, y - r, x + r, y + r);
+                    boxes++;
+                }
+                acc += step;
+            }
+            acc -= seg;
+            px = sx;
+            py = sy;
+        }
     }
 
     private boolean overlaps(RectF r) {
@@ -1182,6 +1253,21 @@ final class Map2dView extends View {
 
     private void retraceNow() {
         Base b = base;
+        if (turns == null && guiding && b != null && b.graph != null && hasFix) {
+            // 1.0.75: 길안내 중인데 회전 안내가 아직 없거나 잠깐 사라짐. 회전까지 그린 선이 있고 차가 거의 안 움직였으면(정차) 그대로,
+            // 아니면 지금 길을 따라 확실한 데까지만(Map2dRoute.FOLLOW_ONLY).
+            if (route != null && !"follow".equals(route.stopWhy)
+                    && Math.hypot(toX - routeCx, toY - routeCy) * b.mpu < ROUTE_STILL_M) {
+                if (!"hold-still".equals(routeStopLogged)) {
+                    routeStopLogged = "hold-still";
+                    Log.i(TAG, "route hold still " + route.stop);
+                }
+                return;
+            }
+            setRoute(Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, Map2dRoute.FOLLOW_ONLY, Map2dRoute.FOLLOW_M,
+                lastRouteStartId, -1, -1), null, -1);
+            return;
+        }
         if (turns == null || b == null || b.graph == null || !hasFix) {
             if (route != null) {
                 route = null;
@@ -1198,8 +1284,10 @@ final class Map2dView extends View {
         double maxM = Map2dRoute.rangeMeters(b.ppm);
         Map2dRoute.Result next = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, list, maxM, lastRouteStartId, lastRouteTurnId, firstM);
         long nowMs = SystemClock.uptimeMillis();
-        if (next == null && route != null && nowMs - routeOkAt < ROUTE_HOLD_MS
-                && Math.hypot(toX - routeCx, toY - routeCy) * b.mpu < ROUTE_HOLD_M) {
+        double sinceRoute = Math.hypot(toX - routeCx, toY - routeCy) * b.mpu;
+        if (next == null && route != null && (nowMs - routeOkAt < ROUTE_HOLD_MS && sinceRoute < ROUTE_HOLD_M
+                || sinceRoute < ROUTE_STILL_M && !"follow".equals(route.stopWhy))) {
+            // 1.0.75: 정차(30 m 안)면 12초가 지나도 둔다(신호 대기 중 선이 사라지던 것).
             // 1.0.64: 회전 지점에 닿거나 막 지났는데 순정 목록이 아직 옛것(첫 m 0)이면 새로 못 그린다(PC 시험 0 m 25%·지난 뒤 70%,
             // 실차 2026-12-17 포항 회전마다 "route none"). 직전 선은 지도 좌표라 그대로 맞으니 잠깐 둔다.
             if (!"hold".equals(routeStopLogged)) {
@@ -1208,9 +1296,14 @@ final class Map2dView extends View {
             }
             return;
         }
+        setRoute(next, list, firstM);
+    }
+
+    /** 새 경로선(없으면 null)을 쓰고 진단 로그를 남긴다. list 가 null 이면(따라가기) 실패 기록은 안 남긴다. */
+    private void setRoute(Map2dRoute.Result next, Map2dRoute.Turn[] list, int firstM) {
         route = next;
         if (route != null) {
-            routeOkAt = nowMs;
+            routeOkAt = SystemClock.uptimeMillis();
             lastRouteStartId = route.startRoadId;
             lastRouteTurnId = route.firstTurnRoadId;
         } else {
@@ -1220,7 +1313,7 @@ final class Map2dView extends View {
         if (!stop.equals(routeStopLogged)) {   // 경로선이 몇 번째 회전까지 이어졌고 왜 끝났나(차에서 틀릴 때 진단)
             routeStopLogged = stop;
             Log.i(TAG, "route " + stop);
-            if (route == null || "no-match".equals(route.stopWhy) || "ambig".equals(route.stopWhy)) {
+            if (list != null && (route == null || "no-match".equals(route.stopWhy) || "ambig".equals(route.stopWhy))) {
                 recordMiss(stop, list, firstM);
             }
         }

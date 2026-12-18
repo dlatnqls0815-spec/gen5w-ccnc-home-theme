@@ -195,10 +195,12 @@ public final class QuickSheetService extends Service {
         if (closing) return;
         Log.i(TAG, "fallback feature=" + feature + " reason=" + reason);
         boolean opened = false;
-        if ("displayOff".equals(feature) || "brightness".equals(feature)) {
+        if ("displayOff".equals(feature) || "display".equals(feature) || "brightness".equals(feature)) {
             opened = launchStock(StockApps.DISPLAY);
-        } else if ("naviVoice".equals(feature) || "naviEffect".equals(feature)) {
+        } else if ("sound".equals(feature) || "naviVoice".equals(feature) || "naviEffect".equals(feature)) {
             opened = launchStock(StockApps.SOUND);
+        } else if ("naviMute".equals(feature)) {
+            opened = launchStock(StockNavigation.MAP) || launchStock(StockApps.SOUND);
         } else if ("voiceMemo".equals(feature)) {
             opened = launchStock(StockApps.VOICE_MEMO);
         } else if ("rearSleep".equals(feature)) {

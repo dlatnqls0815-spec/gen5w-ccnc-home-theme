@@ -243,6 +243,86 @@ def simplify(pts, tol):
     return [p for p, k in zip(pts, keep) if k]
 
 
+# ---- 1.0.77 소상공인시장진흥공단 상가(상권)정보(공공데이터포털, 이용허락 제한 없음) ----
+# 칸: 1 상호명 · 3 대분류코드 · 8 소분류명 · 29 건물관리번호 · 30 건물명 · 35 층정보 · 37 경도 · 38 위도
+SG_NAME, SG_CAT, SG_SUB, SG_BID, SG_BNAME, SG_FLOOR, SG_LON, SG_LAT = 1, 3, 8, 29, 30, 35, 37, 38
+# 건물명 칸에 건물 이름이 아닌 자리 설명이 많이 들어 있다(일부·우측·1~2층·명칭없음 …)
+SG_JUNK = re.compile(r'일부|좌측|우측|왼쪽|오른쪽|가운데|코너|전체|전부|명칭|없음|미상|주건축물|외관|부속|'
+                     r'동쪽|서쪽|남쪽|북쪽|동편|서편|남측|북측|동측|서측|안쪽|옥탑|필지|'
+                     r'^지상|^지하|^지층|층$|^\d+\s*~|^[0-9A-Za-z가-힣]?\s*(동|호|호실)$|^(주|부|제)?\s*\d*\s*동$|'
+                     r'^내?제\s*\d*$|^[A-Za-z]{1,2}$|(중앙|중간|상가|좌|우)호$|'
+                     # 1.0.79 검수: "출구외·홈플러스내·계단옆·입구쪽·죄측" 같은 자리 설명, "아빌딩·산상가" 같은 잘린 이름
+                     r'(옆|앞|뒤|측|쪽|입구|구내|사이|편|편호|쪽호)$|외$|부분|^일원$|^일대$|^앞쪽|^뒤쪽|'
+                     r'(마트|플러스|슈퍼|시장|역|역사|센터|단지|클럽|건물|시설|터미널|장|코트|휴게소|쇼핑|상가|골목|조선|해양|칼텍스|탕)내$|'
+                     r'^[가-힣](빌딩|상가|시장)$|^(제이|에스|에프|엠|케이|비|씨|디)$')
+SG_GENERIC = re.compile(r'^(상가|점포|사무실|사무소|창고|건물|주택|단독주택|다가구주택|다세대주택|연립주택|공동주택|'
+                        r'근린생활시설|근린시설|제[12]종근린생활시설|공장|빌라|아파트|오피스텔|주상복합|상가동|관리동|'
+                        r'본관|별관|신관|구관|본동|본건물|가건물|컨테이너|비닐하우스|하우스|축사|기숙사|숙소|'
+                        r'업무시설|판매시설|숙박시설|의료시설|종교시설|운동시설|위락시설|교육연구시설|시장|중앙|타워|현대|'
+                        r'빌딩|맨션|타운|프라자|플라자|상가건물|근생|사무동|단독|중간|일층|별관|칸|실|내|산|블럭|소매점|음식점|'
+                        r'주유소|주식|제상가|일부분|중일부|내제|제비|에이|종합상가|공구상가|아울렛|타워빌딩|상가내|단지내)$')
+# 가게 이름표로 낼 업종(1층·층 모름만): 보건의료·숙박 > 소매·음식 > 예술·스포츠. 부동산·수리·교육·사무는 뺀다
+SG_CAT_SCORE = {'Q1': 3, 'I1': 3, 'G2': 2, 'I2': 2, 'R1': 1}
+# 가게 이름표 솎기 격자(단위 좌표 2^11 ≈ 30 m 에 하나)
+SG_CELL = 11
+
+
+def sangga_ok_building(name):
+    name = name.strip()
+    return len(name) >= 2 and not SG_JUNK.search(name) and not SG_GENERIC.match(name) and not DONG.match(name)
+
+
+def load_sangga(path, bbox):
+    """상가정보 zip(시도별 CSV) → (건물: {관리번호: [이름, x합, y합, 가게 수]}, 가게: {격자: [점수, 이름, x, y]})."""
+    import zipfile
+    import io as _io
+    import csv
+    bld, shops = {}, {}
+    rows = 0
+    z = zipfile.ZipFile(path)
+    for info in z.infolist():
+        if not info.filename.lower().endswith('.csv'):
+            continue
+        with z.open(info) as f:
+            r = csv.reader(_io.TextIOWrapper(f, encoding='utf-8-sig', newline=''))
+            next(r, None)
+            for row in r:
+                if len(row) <= SG_LAT:
+                    continue
+                try:
+                    lon, lat = float(row[SG_LON]), float(row[SG_LAT])
+                except ValueError:
+                    continue
+                if bbox and not (bbox[0] <= lon <= bbox[2] and bbox[1] <= lat <= bbox[3]):
+                    continue
+                rows += 1
+                x, y = project(lon, lat)
+                bn = row[SG_BNAME].strip()
+                if bn and row[SG_BID] and sangga_ok_building(bn):
+                    b = bld.get(row[SG_BID])
+                    if b is None:
+                        bld[row[SG_BID]] = [bn[:24], x, y, 1]
+                    else:
+                        b[1] += x
+                        b[2] += y
+                        b[3] += 1
+                fl = row[SG_FLOOR].strip()
+                sc = SG_CAT_SCORE.get(row[SG_CAT], 0)
+                nm = row[SG_NAME].strip()
+                if not sc or fl not in ('', '1') or len(nm) < 2 or DONG.match(nm) or POI_GENERIC.search(nm):
+                    continue
+                if row[SG_SUB] in ('편의점', '약국', '카페', '의원', '치과 의원', '한의원'):
+                    sc += 1
+                if fl == '1':
+                    sc += 1
+                cell = (x >> SG_CELL, y >> SG_CELL)
+                old = shops.get(cell)
+                if old is None or sc > old[0] or sc == old[0] and len(nm) < len(old[1]):
+                    shops[cell] = [sc, nm[:24], x, y]
+    print('상가정보 %d곳 · 이름 있는 건물 %d · 가게 이름표 후보 %d' % (rows, len(bld), len(shops)))
+    return bld, shops
+
+
 class Tile:
     __slots__ = ('names', 'name_ix', 'areas', 'roads', 'buildings', 'labels', 'na', 'nr', 'nb', 'nl')
 
@@ -275,6 +355,64 @@ class Builder(osmium.SimpleHandler):
         self.poi_grid = {}     # (x>>POI_CELL, y>>POI_CELL) → poi 번호 목록
         # 이름표가 따로 나가는 중요 장소(병원·관공서·큰 가게 등) 점: 그 건물엔 가게 이름을 올리지 않는다
         self.major_grid = {}
+        # 1.0.77 상가정보 건물 이름(관리번호별 가게 위치 평균): [이름, x, y, 가게 수, 쓰임]
+        self.sg_bld = []
+        self.sg_grid = {}
+        self.sg_shops = {}
+        self.label_near = set()   # (이름, x>>13, y>>13): 1.0.79 상가정보 건물 점 이름이 이웃 칸의 같은 이름과 겹치지 않게
+        self.label_keys = set()   # (이름, x>>12, y>>12): 같은 자리 같은 이름 이름표 겹침 막기
+
+    def set_sangga(self, bld, shops):
+        for name, sx, sy, n in bld.values():
+            x, y = sx // n, sy // n
+            self.sg_grid.setdefault((x >> POI_CELL, y >> POI_CELL), []).append(len(self.sg_bld))
+            self.sg_bld.append([name, x, y, n, False])
+        self.sg_shops = shops
+
+    def sangga_in(self, ring, mark_only=False):
+        """건물 윤곽 안의 상가정보 건물 이름(가게가 가장 많은 것). mark_only 면 쓰인 것으로 표시만(이미 이름 있는 건물)."""
+        if not self.sg_grid:
+            return None
+        xs = [q[0] for q in ring]
+        ys = [q[1] for q in ring]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        best = None
+        for cx in range(x0 >> POI_CELL, (x1 >> POI_CELL) + 1):
+            for cy in range(y0 >> POI_CELL, (y1 >> POI_CELL) + 1):
+                for i in self.sg_grid.get((cx, cy), ()):
+                    q = self.sg_bld[i]
+                    if q[4] or not (x0 <= q[1] <= x1 and y0 <= q[2] <= y1) or not point_in_ring(q[1], q[2], ring):
+                        continue
+                    q[4] = True
+                    if best is None or q[3] > best[3]:
+                        best = q
+        if best is None or mark_only:
+            return None
+        self.count['sg_bld_footprint'] = self.count.get('sg_bld_footprint', 0) + 1
+        return best[0]
+
+    def flush_sangga(self):
+        """윤곽에 못 붙은 상가정보 건물 이름은 점 이름표로(같은 이름은 약 120 m 안에 하나), 가게는 작은 이름표로."""
+        seen = set()
+        for name, x, y, n, used in sorted(self.sg_bld, key=lambda q: -q[3]):
+            if used:
+                continue
+            key = (name, x >> 13, y >> 13)
+            if key in seen:
+                continue
+            # 1.0.79: OSM·윤곽 이름표에 이미 같은 이름이 둘레(약 120 m 칸 3×3)에 있으면 또 안 넣음(같은 아파트 이름 두 번)
+            if any((name, key[1] + i, key[2] + j) in self.label_near for i in (-1, 0, 1) for j in (-1, 0, 1)):
+                self.count['sg_bld_dup'] = self.count.get('sg_bld_dup', 0) + 1
+                continue
+            seen.add(key)
+            self.add_label(L_APART if '아파트' in name else L_BUILDING, name, (x, y), 1 if '아파트' in name else 0)
+            self.count['sg_bld_label'] = self.count.get('sg_bld_label', 0) + 1
+        for sc, name, x, y in self.sg_shops.values():
+            if (name, x >> 12, y >> 12) in self.label_keys:
+                continue
+            self.add_label(L_OTHER, name, (x, y))
+            self.count['sg_shop'] = self.count.get('sg_shop', 0) + 1
+        self.sg_bld, self.sg_grid, self.sg_shops = [], {}, {}
 
     def tile(self, tx, ty):
         t = self.tiles.get((tx, ty))
@@ -435,6 +573,8 @@ class Builder(osmium.SimpleHandler):
         self.put_points(t.labels, [p], (p[0] // TILE) * TILE, (p[1] // TILE) * TILE)
         t.nl += 1
         self.count['label'] += 1
+        self.label_keys.add((name, p[0] >> 12, p[1] >> 12))
+        self.label_near.add((name, p[0] >> 13, p[1] >> 13))
 
     # ---- 건물·물·공원(면) ----
     def area(self, a):
@@ -485,7 +625,13 @@ class Builder(osmium.SimpleHandler):
                 t = self.tile(cx // TILE, cy // TILE)
                 lk = label_kind(tags) if name else 0
                 nm = t.name(name[:24]) if name and not DONG.match(name) and lk in (L_BUILDING, L_APART) else 0xFFFF
-                if not name:
+                if nm == 0xFFFF and not name:
+                    sname = self.sangga_in(pts)
+                    if sname:
+                        nm = t.name(sname)
+                else:   # 지도에 이미 이름이 있는 건물: 안의 상가정보 이름은 따로 안 냄
+                    self.sangga_in(pts, mark_only=True)
+                if nm == 0xFFFF and not name:
                     pname = self.promote_poi(pts)
                     if pname:
                         nm = t.name(pname[:24])
@@ -757,13 +903,21 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--bbox', help='경도,위도,경도,위도')
     ap.add_argument('--water-shp', help='OSM water-polygons-split-3857 (.shp/.zip/폴더) — 바다·해안선 추가')
+    ap.add_argument('--sangga', help='소상공인시장진흥공단 상가(상권)정보 zip — 건물 이름·가게 이름 보강')
     ap.add_argument('--water-pad', type=int, default=4, help='해안 타일 바깥으로 전체 바다 타일을 채울 칸 수(기본 4)')
     a = ap.parse_args()
     bbox = [float(v) for v in a.bbox.split(',')] if a.bbox else None
     t0 = time.time()
     h = Builder(bbox)
+    if a.sangga:
+        h.set_sangga(*load_sangga(a.sangga, bbox))
     h.apply_file(a.pbf, locations=True, idx='flex_mem')
     h.flush_pois()
+    if a.sangga:
+        h.flush_sangga()
+        c = h.count
+        print('상가정보: 건물 윤곽에 이름 %d · 점 이름표 건물 %d · 가게 %d' % (
+            c.get('sg_bld_footprint', 0), c.get('sg_bld_label', 0), c.get('sg_shop', 0)))
     c = h.count
     print('읽기 %.0f초 · 도로 %d · 건물 %d · 면 %d · 이름 %d · 타일 %d' % (
         time.time() - t0, c['road'], c['building'], c['area'], c['label'], len(h.tiles)))
@@ -775,7 +929,8 @@ def main():
     meta = json.dumps({
         'source': os.path.basename(a.pbf), 'built': time.strftime('%Y-%m-%d'),
         'bbox': bbox, 'water': bool(a.water_shp),
-        'attribution': '© OpenStreetMap contributors', 'zoom': ZOOM,
+        'attribution': '© OpenStreetMap contributors' + (' · 소상공인시장진흥공단 상가정보' if a.sangga else ''), 'zoom': ZOOM,
+        'sangga': os.path.basename(a.sangga) if a.sangga else '',
     }, ensure_ascii=False).encode('utf-8')
     head = b'K8M2' + struct.pack('>HBBIH', 1, ZOOM, BITS, len(keys), len(meta)) + meta
     index_size = len(keys) * 20

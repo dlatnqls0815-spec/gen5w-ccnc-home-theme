@@ -62,6 +62,7 @@ public final class MyDriveWidget extends NativeSplitWidget {
 
     @Override String page() { return "mydrive"; }
     @Override String layoutName() { return "k8_split_mydrive_tiled"; }
+    @Override String narrowLayoutName() { return "k8_split_mydrive_tiled_narrow"; }
 
     @Override void onOpen() {
         for (int i = 0; i < HITS.length; i++)

@@ -20,12 +20,13 @@ public class WidgetTest extends Activity {
         row.setBackgroundColor(0xff101315);
         setContentView(row);
         String only = getIntent().getStringExtra("only");
+        int cardW = getIntent().getBooleanExtra("side_climate", false) ? 540 : 616;
         for (String id : new String[]{"k8.lyrics","k8.hybrid","k8.weather","k8.mydrive","k8.vehicle"}) {
             if (only != null && !only.equals(id)) continue;
             for (AddonDiscovery.Addon addon : AddonDiscovery.find(this)) {
                 if (!addon.key().endsWith("#" + id)) continue;
                 FrameLayout slot = new FrameLayout(this);
-                row.addView(slot, 616, 602);
+                row.addView(slot, cardW, 602);
                 final TextView text = new TextView(this);
                 text.setText(id);
                 text.setTextColor(Color.WHITE);

@@ -23,6 +23,9 @@ final class ThemePrefs {
 
     private static final String LYRICS = "lyrics-enabled";
     private static final String TOUCH_BEEP = "touch-beep";
+    private static final String SIDE_CLIMATE_BAR = "side-climate-bar";
+    private static final String CALL_POPUP_MODE = "call-popup-mode";
+    private static final String VOICE_OVERLAY = "voice-overlay";
 
     static String normalizeLanguage(String lang) {
         if ("en".equalsIgnoreCase(lang)) return "en";
@@ -72,6 +75,15 @@ final class ThemePrefs {
 
     static void setTouchBeep(Context context, boolean value) {
         if (touchBeep(context) != value) of(context).edit().putBoolean(TOUCH_BEEP, value).apply();
+    }
+
+    /** 1.0.89: 사이드 공조바 WAM(좌석 버튼 열선=켜짐 / 통풍=꺼짐). 기본 켜짐(열선) = 예전 동작. */
+    static boolean seatWarm(Context context) {
+        return of(context).getBoolean("seat_warm", true);
+    }
+
+    static void setSeatWarm(Context context, boolean value) {
+        of(context).edit().putBoolean("seat_warm", value).apply();
     }
 
     private ThemePrefs() { }
@@ -195,5 +207,67 @@ final class ThemePrefs {
 
     static void setNavBarAlways(Context context, boolean value) {
         of(context).edit().putBoolean(NAV_BAR_ALWAYS, value).apply();
+    }
+
+    /**
+     * 1.0.83: 지도 사이드 공조바 모드.
+     * - "off": 기본 전체 하단바(1920px, bar_guard 기준값)
+     * - "rail": 우리 세로 공조바(76px, x=1844..1920) 표시 + 하단바(0..1844)·나우플레이바(1280..1844) 경계 정렬
+     * - "align": HMG-API 분할위젯의 공조바와 연동(우리 공조바 미표시, 하단바만 0..1844·나우플레이바 1280..1844로 정렬)
+     */
+    static String sideClimateMode(Context context) {
+        SharedPreferences p = of(context);
+        if (p.contains(SIDE_CLIMATE_BAR)) {
+            try {
+                String s = p.getString(SIDE_CLIMATE_BAR, "off");
+                if ("rail".equals(s) || "align".equals(s)) return s;
+                return "off";
+            } catch (ClassCastException legacyBool) {
+                return p.getBoolean(SIDE_CLIMATE_BAR, false) ? "rail" : "off";
+            }
+        }
+        return "off";
+    }
+
+    static boolean sideClimateBar(Context context) {
+        return "rail".equals(sideClimateMode(context));
+    }
+
+    static boolean sideClimateAligned(Context context) {
+        String m = sideClimateMode(context);
+        return "rail".equals(m) || "align".equals(m);
+    }
+
+    /** 1.0.87: 오른쪽 공조바 폭(1920 기준). 우리 공조바 = 하단바 높이와 같은 94, HMG 공조바 = 76(깃허브 ClimateRail.WIDTH), 꺼짐 = 0. */
+    static final int RAIL_OURS = 94, RAIL_HMG = 76;
+    static int sideClimateRailRef(Context context) {
+        String m = sideClimateMode(context);
+        return "rail".equals(m) ? RAIL_OURS : "align".equals(m) ? RAIL_HMG : 0;
+    }
+
+    static void setSideClimateMode(Context context, String mode) {
+        String v = "rail".equals(mode) ? "rail" : "align".equals(mode) ? "align" : "off";
+        of(context).edit().putString(SIDE_CLIMATE_BAR, v).apply();
+    }
+
+    /** 1.0.83: 전화 수신·발신 표시 방식 ("banner" = 위쪽 배너(받기·끊기), "split" = 분할 화면 전체, "off" = HMG 위젯 사용). 기본 "banner". */
+    static String callPopupMode(Context context) {
+        String v = of(context).getString(CALL_POPUP_MODE, "banner");
+        if ("split".equals(v) || "off".equals(v)) return v;
+        return "banner";
+    }
+
+    static void setCallPopupMode(Context context, String mode) {
+        String v = "split".equals(mode) ? "split" : "off".equals(mode) ? "off" : "banner";
+        of(context).edit().putString(CALL_POPUP_MODE, v).apply();
+    }
+
+    /** 1.0.83: 지도 위 상단 가운데 음성명령 pill 오버레이 표시(결과 목록은 순정 양보). 기본 켜짐. */
+    static boolean voiceOverlay(Context context) {
+        return of(context).getBoolean(VOICE_OVERLAY, true);
+    }
+
+    static void setVoiceOverlay(Context context, boolean value) {
+        of(context).edit().putBoolean(VOICE_OVERLAY, value).apply();
     }
 }

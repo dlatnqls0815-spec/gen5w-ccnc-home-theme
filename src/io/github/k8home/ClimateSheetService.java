@@ -28,6 +28,9 @@ public final class ClimateSheetService extends Service {
     private static final String TAG = "K8ClimateSheet";
     private static final String PAGE = "file:///android_asset/climate_sheet.html";
     static final String OPEN = "io.github.k8home.action.OPEN_CLIMATE_SHEET";
+    /** 1.0.88: 사이드 공조바 WAM → 오른쪽(분할 자리 1280..공조바 앞) 열선·통풍 카드. 다시 누르면 닫는다. */
+    static final String OPEN_SIDE = "io.github.k8home.action.OPEN_CLIMATE_SIDE";
+    private boolean side;
 
     private final Handler handler = new Handler();
     private WindowManager windows;
@@ -52,6 +55,14 @@ public final class ClimateSheetService extends Service {
             s.windows.addView(s.web, s.sheetParams);
         } catch (RuntimeException failure) {
             Log.w(TAG, "sheet re-raise failed", failure);
+        }
+    }
+
+    static void toggleSide(Context context) {
+        try {
+            context.startService(new Intent(context, ClimateSheetService.class).setAction(OPEN_SIDE));
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "side open failed", failure);
         }
     }
 
@@ -83,7 +94,15 @@ public final class ClimateSheetService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && OPEN.equals(intent.getAction()) && web == null) show();
+        String act = intent == null ? null : intent.getAction();
+        if (OPEN_SIDE.equals(act)) {
+            if (web != null) { if (side) close(); return START_NOT_STICKY; }
+            side = true;
+            show();
+        } else if (OPEN.equals(act) && web == null) {
+            side = false;
+            show();
+        }
         return START_NOT_STICKY;
     }
 
@@ -119,6 +138,16 @@ public final class ClimateSheetService extends Service {
                 // 서비스 창은 이 깃발이 없으면 CPU 로 그려 올라오는 움직임이 끊긴다(test62 재생 시트와 같다).
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
+        if (side) {
+            android.graphics.Point size = new android.graphics.Point();
+            windows.getDefaultDisplay().getRealSize(size);
+            float k = size.x / 1920f;
+            int railRef = Math.max(ThemePrefs.sideClimateRailRef(this), ThemePrefs.RAIL_OURS);
+            params.x = Math.round(1280 * k);
+            params.width = Math.round((1920 - railRef) * k) - params.x;   // 546 = 카드 12 + 522 + 12
+            params.height = Math.round(626 * size.y / 720f);              // 하단바(94) 위까지
+            params.y = 0;
+        }
         params.setTitle("K8HomeClimateSheet");
         try {
             windows.addView(web, params);
@@ -127,7 +156,7 @@ public final class ClimateSheetService extends Service {
             climate.start();
             worker.post(new Runnable() { @Override public void run() { cabin.listen(true); cabin.listenVr(true); } });
             cabin.useDatc(climate.manager());
-            web.loadUrl(PAGE);
+            web.loadUrl(side ? PAGE + "?side=1" : PAGE);
             handler.post(poll);
         } catch (RuntimeException failure) {
             Log.w(TAG, "sheet window unavailable", failure);

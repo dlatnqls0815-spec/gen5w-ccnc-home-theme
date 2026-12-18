@@ -87,7 +87,9 @@ img { -webkit-user-drag: none; user-select: none; }
   background: rgba(255,255,255,.28); z-index: 2; pointer-events: none;
 }
 .bb-media-progress i {
-  display: block; height: 100%; width: 0; background: #d28a5c;
+  display: block; height: 100%; width: 100%; background: #d28a5c;
+  -webkit-transform-origin: 0 50%; transform-origin: 0 50%;
+  -webkit-transform: scale3d(0, 1, 1); transform: scale3d(0, 1, 1);
 }
 .bb-media-play {
   width: 86px; flex: 0 0 86px; height: 88px; padding: 0; background: #1c1c1c; overflow: hidden;
@@ -285,8 +287,26 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 /* 1.0.0: 다국어(en/es) 좁은 하단바 버튼 말줄임 보호 (기본 ko 무영향) */
 body[data-lang="en"] .bb-pick-btn, body[data-lang="es"] .bb-pick-btn { font-size: 20px; }
 body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
+/* 1.0.84: 사이드 공조바(오른쪽 76px: x=1844..1920) 사용 시 하단바(0..1844) 비율 정렬.
+   분할 카드 왼쪽 경계(1280+12 inset=1292px) === 나우플레이바 시작(1292px), 오른쪽 끝(1844px) === 공조바 왼쪽 끝(1844px).
+   가운데 알약 좌우 여백(34px/28px)을 순정 ccNC 균형에 맞게 확보.
+   기본 모드(body.side-climate 없음)에는 0px 영향 → bar_guard 기준값 100% 보존. */
+body.side-climate .bottom-bar { width: 1844px; }
+body.side-climate .bb-nav-keys { left: 0; width: 416px; }
+body.side-climate .bb-key { width: 132px; }
+body.side-climate #bb-back-btn { left: 10px; }
+body.side-climate #bb-home-btn { left: 142px; }
+body.side-climate #bb-menu-btn { left: 274px; }
+body.side-climate .bb-center { left: 416px; width: 876px; }
+body.side-climate .bb-pill { left: 24px; width: 824px; }
+body.side-climate .bb-pick { left: 440px; width: 824px; }
+body.side-climate .bb-media-zone { left: 1292px; width: 552px; }
+body.side-climate .bb-dest-text { max-width: 280px; }
+body.side-climate #bb-idle-label { max-width: 660px; }
+/* 1.0.87: 우리 공조바는 94px(하단바 높이와 같은 두께) → 하단바 0..1826, 나우플레이바 1292..1826. HMG 공조바(76)는 위 값 그대로. */
+body.side-climate.rail94 .bottom-bar { width: 1826px; }
+body.side-climate.rail94 .bb-media-zone { width: 534px; }
 </style>
-<script src="i18n.js"></script>
 </head>
 <body>
 <footer class="bottom-bar" id="detail-bottom-bar">
@@ -356,6 +376,110 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
 </footer>
 
 <script>
+  // 하단바 전용 초경량 번역 테이블(100KB i18n.js 동기 파싱·MutationObserver 제거)
+  var NAV_I18N = {
+    en: {
+      '뒤로': 'Back', '홈': 'Home', 'ccNC 전체 기능': 'ccNC Apps',
+      '목적지 검색': 'Search Destination', '경로 종료': 'End Route', '목적지': 'Destination',
+      '남은 시간과 도착 예정 표시 전환': 'Toggle Remaining / ETA',
+      '목적지 설정': 'Set Dest.', '경유지 추가': 'Add Waypoint', '위치 저장': 'Save Spot',
+      '주변 검색': 'Nearby', '안내 시작': 'Start', '경로 탐색 옵션': 'Route Options',
+      '주차장': 'Parking', '미디어 화면 열기': 'Open Media', '재생 중': 'Playing',
+      '블루투스 오디오': 'Bluetooth Audio', 'USB 음악': 'USB Music', '멜론': 'Melon',
+      '지니 뮤직': 'Genie Music', '자연의 소리': 'Sounds of Nature',
+      '미디어 정보 대기': 'Waiting for Media', '타이틀 정보 없음': 'No Title',
+      '재생 중인 미디어 없음': 'No Media Playing', '시간': 'h', '분': 'm',
+      '남은 시간': 'Remaining', '도착 예정': 'ETA'
+    },
+    es: {
+      '뒤로': 'Atrás', '홈': 'Inicio', 'ccNC 전체 기능': 'Apps ccNC',
+      '목적지 검색': 'Buscar destino', '경로 종료': 'Fin ruta', '목적지': 'Destino',
+      '남은 시간과 도착 예정 표시 전환': 'Cambiar restante / llegada',
+      '목적지 설정': 'Destino', '경유지 추가': 'Añadir parada', '위치 저장': 'Guardar',
+      '주변 검색': 'Cercanos', '안내 시작': 'Iniciar', '경로 탐색 옵션': 'Opciones ruta',
+      '주차장': 'Parking', '미디어 화면 열기': 'Abrir medios', '재생 중': 'Reproduciendo',
+      '블루투스 오디오': 'Audio Bluetooth', 'USB 음악': 'Música USB', '멜론': 'Melon',
+      '지니 뮤직': 'Genie Music', '자연의 소리': 'Sonidos nat.',
+      '미디어 정보 대기': 'Esperando medios', '타이틀 정보 없음': 'Sin título',
+      '재생 중인 미디어 없음': 'Sin reproducción', '시간': 'h', '분': 'm',
+      '남은 시간': 'Restante', '도착 예정': 'Llegada'
+    }
+  };
+  var navCurLang = 'ko', navTranslatedOnce = false;
+  function navNormLang(c) { c = String(c || '').toLowerCase(); return (c === 'en' || c === 'es') ? c : 'ko'; }
+  function navT(s) {
+    if (navCurLang === 'ko' || !s) return s;
+    var trimmed = String(s).replace(/^\s+|\s+$/g, '');
+    var dict = NAV_I18N[navCurLang];
+    if (dict && dict[trimmed]) return dict[trimmed];
+    var m = /^(\d+)\s*시간\s*(\d+)\s*분$/.exec(trimmed);
+    if (m) return m[1] + 'h ' + m[2] + 'm';
+    m = /^(\d+)\s*분$/.exec(trimmed);
+    if (m) return m[1] + ' min';
+    m = /^(오전|오후)\s+(\d{1,2}:\d{2})$/.exec(trimmed);
+    if (m) return m[2] + ' ' + (m[1] === '오전' ? 'AM' : 'PM');
+    return s;
+  }
+  function applyNavI18n() {
+    if (navCurLang === 'ko' && !navTranslatedOnce) return;
+    if (navCurLang !== 'ko') navTranslatedOnce = true;
+    var skipIds = { 'bb-route-dist': 1, 'bb-route-unit': 1, 'bb-route-time': 1, 'bb-route-period': 1, 'bb-route-time2': 1, 'bb-route-unit2': 1, 'bb-dest-text': 1, 'bb-media-title': 1, 'bb-media-sub': 1, 'bb-media-off': 1, 'bb-idle-label': 1 };
+    var stack = [document.body];
+    while (stack.length) {
+      var cur = stack.pop();
+      if (!cur) continue;
+      if (cur.nodeType === 1) {
+        var tag = cur.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE') continue;
+        var al = cur.getAttribute('aria-label');
+        if (al) {
+          if (cur.__k8Al === undefined) cur.__k8Al = al;
+          var nextAl = navT(cur.__k8Al);
+          if (al !== nextAl) cur.setAttribute('aria-label', nextAl);
+        }
+        if (cur.id && skipIds[cur.id]) continue;
+        var ch = cur.childNodes;
+        for (var i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
+      } else if (cur.nodeType === 3) {
+        var v = cur.nodeValue;
+        if (!v) continue;
+        var tr = v.replace(/^\s+|\s+$/g, '');
+        if (!tr) continue;
+        if (cur.__k8Ko === undefined) {
+          if (!/[가-힣]/.test(tr)) continue;
+          cur.__k8Ko = tr;
+        }
+        var nextTxt = navT(cur.__k8Ko);
+        if (v !== nextTxt) cur.nodeValue = nextTxt;
+      }
+    }
+    if (typeof elIdleLabel !== 'undefined' && elIdleLabel) {
+      var idleSrc = lastIdleLabel || '목적지 검색';
+      elIdleLabel.textContent = idleSrc === '목적지 검색' ? navT('목적지 검색') : idleSrc;
+    }
+    if (typeof renderNavMediaDisplay === 'function') renderNavMediaDisplay();
+    if (typeof routeActive !== 'undefined' && routeActive && typeof renderTime === 'function') {
+      lastTimeSlotKey = '';
+      renderTime(false);
+    }
+  }
+  window.K8I18N = {
+    getLang: function () { return navCurLang; },
+    t: navT,
+    applyDom: applyNavI18n,
+    setLang: function (code) {
+      var next = navNormLang(code);
+      var changed = next !== navCurLang;
+      navCurLang = next;
+      try {
+        document.documentElement.setAttribute('lang', navCurLang);
+        if (document.body) document.body.setAttribute('data-lang', navCurLang);
+      } catch (e) {}
+      if (changed || navTranslatedOnce) applyNavI18n();
+      return navCurLang;
+    }
+  };
+
   // 그림(SVG) 요소에는 .hidden 속성이 없어 값을 넣어도 숨지 않는다. 속성을 직접 넣고 뺀다.
   function setHidden(el, on) {
     if (!el) return;
@@ -413,19 +537,45 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   // 단위 글자 모양: 같은 px 이면 한글(분·시간)이 영문(km·AM)보다 커 보였다(차 실측 21px 대 17px). 한글은 한 단계 작게,
   // 숫자~단위 사이는 글자 옆 여백 차이를 메워 눈에 보이는 간격이 8px 로 같게(km 10→, 분 8, AM 6 실측).
   function unitClass(el, text) {
-    el.className = 'bb-route-unit' + (/[가-힣]/.test(text) ? ' is-ko' : /^[A-Z]+$/.test(text) ? ' is-upper' : text ? ' is-lower' : '');
+    var next = 'bb-route-unit' + (/[가-힣]/.test(text) ? ' is-ko' : /^[A-Z]+$/.test(text) ? ' is-upper' : text ? ' is-lower' : '');
+    if (el.className !== next) { el.className = next; return true; }
+    return false;
+  }
+  function setTextInPlace(el, str) {
+    if (!el) return false;
+    str = str == null ? '' : String(str);
+    if (el.__k8T === str) return false;
+    el.__k8T = str;
+    if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = str;
+    else el.textContent = str;
+    return true;
   }
   function fillTime(metric, info) {
-    var kids = metric.children;
+    var kids = metric.children, changed = false;
     for (var i = 0; i < 4 && i < kids.length; i++) {
-      kids[i].textContent = info.parts[i];
-      if (i % 2) unitClass(kids[i], info.parts[i]);
+      if (setTextInPlace(kids[i], info.parts[i])) changed = true;
+      if (i % 2 && unitClass(kids[i], info.parts[i])) changed = true;
     }
-    metric.className = info.hm ? 'bb-metric bb-time is-hm' + (info.hm[1].length > 1 ? ' is-hm-long' : '') : 'bb-metric bb-time';
+    var nextCls = info.hm ? 'bb-metric bb-time is-hm' + (info.hm[1].length > 1 ? ' is-hm-long' : '') : 'bb-metric bb-time';
+    if (metric.className !== nextCls) { metric.className = nextCls; changed = true; }
+    return changed;
   }
   // 남은 시간과 도착 시각이 5초마다 번갈아 바뀌어도 구분선·깃발·목적지가 움직이지 않게, 둘 중 넓은 쪽 너비로 시간 칸을 잡는다.
   // 단, 5초 교대만 일어날 때는 이미 잰 timeSlot 을 그대로 써서 불필요한 리플로우·마키 재스캔을 없앤다.
   var timeSlot = 0, timeMeasure = null, lastTimeSlotKey = '';
+  var lastRemainStr = '', lastRemainW = 0, lastArrivalStr = '', lastArrivalW = 0;
+  var timeWidthCache = {}, timeWidthCacheCount = 0;
+  var layoutTimer = 0;
+  function scheduleLayoutRoute() {
+    if (layoutTimer) return;
+    layoutTimer = window.setTimeout(function () {
+      layoutTimer = 0;
+      layoutRoute();
+    }, 0);
+  }
+  function cancelLayoutRoute() {
+    if (layoutTimer) { window.clearTimeout(layoutTimer); layoutTimer = 0; }
+  }
   var routeActive = false, pickingActive = false;
   var XFADE_MS = 180; // CSS 0.15s 전환 + 여유 30ms(느린 차 CPU·bar_guard 300ms 측정 전 종료)
   var pillFade = { timer: 0 };
@@ -486,79 +636,122 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     if (!routeActive || !pill || pill.hidden) {
       timeSlot = 0;
       lastTimeSlotKey = '';
+      lastRemainStr = lastArrivalStr = '';
+      lastRemainW = lastArrivalW = 0;
       return false;
     }
     var key = currentRemain + '|' + currentArrival;
     if (!force && timeSlot > 0 && key === lastTimeSlotKey) return false;
     lastTimeSlotKey = key;
-    var metric = document.getElementById('bb-time-metric');
-    if (!timeMeasure) {
-      timeMeasure = metric.cloneNode(true);
-      timeMeasure.removeAttribute('id');
-      Array.prototype.forEach.call(timeMeasure.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
-      timeMeasure.style.visibility = 'hidden';
-      timeMeasure.setAttribute('aria-hidden', 'true');
-      metric.parentNode.appendChild(timeMeasure);
+    if (force) {
+      lastRemainStr = lastArrivalStr = '';
+      lastRemainW = lastArrivalW = 0;
+      timeWidthCache = {};
+      timeWidthCacheCount = 0;
     }
-    timeMeasure.hidden = false;
-    var w = 0;
-    [[currentRemain, false], [currentArrival, true]].forEach(function (c) {
-      if (!c[0]) return;
-      fillTime(timeMeasure, timeParts(c[0], c[1]));
-      w = Math.max(w, textWidth(timeMeasure));
-    });
-    timeMeasure.hidden = true;
-    var nextSlot = Math.ceil(w);
+    var measureOne = function (str, isArr, scale) {
+      if (!str) return 0;
+      var ck = (isArr ? 'A|' : 'R|') + str;
+      if (timeWidthCache[ck] !== undefined) return timeWidthCache[ck];
+      if (!timeMeasure) {
+        var metric = document.getElementById('bb-time-metric');
+        timeMeasure = metric.cloneNode(true);
+        timeMeasure.removeAttribute('id');
+        Array.prototype.forEach.call(timeMeasure.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
+        timeMeasure.style.visibility = 'hidden';
+        timeMeasure.style.pointerEvents = 'none';
+        timeMeasure.style.top = '-200px';
+        timeMeasure.setAttribute('aria-hidden', 'true');
+        timeMeasure.hidden = false;
+        metric.parentNode.appendChild(timeMeasure);
+      }
+      fillTime(timeMeasure, timeParts(str, isArr));
+      var measured = textWidth(timeMeasure, scale);
+      if (timeWidthCacheCount >= 64) { timeWidthCache = {}; timeWidthCacheCount = 0; }
+      timeWidthCache[ck] = measured;
+      timeWidthCacheCount++;
+      return measured;
+    };
+    var baseW = barRefWidth();
+    var scale = (document.documentElement.clientWidth || baseW) / baseW;
+    if (currentRemain !== lastRemainStr) {
+      lastRemainStr = currentRemain;
+      lastRemainW = measureOne(currentRemain, false, scale);
+    }
+    if (currentArrival !== lastArrivalStr) {
+      lastArrivalStr = currentArrival;
+      lastArrivalW = measureOne(currentArrival, true, scale);
+    }
+    var nextSlot = Math.ceil(Math.max(lastRemainW, lastArrivalW));
     var changed = nextSlot !== timeSlot;
     timeSlot = nextSlot;
     return changed;
   }
   // 1.0.7: 전기차(도착 배터리를 아는 길안내)면 남은 시간을 보일 때 거리 대신 배터리 %(다른 ccNC 테마·순정 EV 처럼).
   var routeDistNum = '', routeDistUnit = '', currentSoc = -1, distModeEv = false, socSlotW = 0, kmSlotW = 0;
+  var lastDistShape = '';
+  var elRouteDist = document.getElementById('bb-route-dist');
+  var elRouteUnit = document.getElementById('bb-route-unit');
+  var elSocIco = document.getElementById('bb-soc-ico');
+  var elSocFill = document.getElementById('bb-soc-fill');
+  var elDistMetric = document.getElementById('bb-distance-metric');
+  var elTimeMetric = document.getElementById('bb-time-metric');
+  var elIdleLabel = document.getElementById('bb-idle-label');
+  var elDestText = document.getElementById('bb-dest-text');
+  function distShapeOf(num, unit, ev) {
+    return (ev ? '1|' : '0|') + String(num || '').replace(/[0-9]/g, '0') + '|' + String(unit || '');
+  }
   function renderDistance(showArrival) {
     var ev = currentSoc >= 0 && !!currentRemain && !showArrival;
     var num = ev ? String(currentSoc) : routeDistNum;
     var unit = ev ? '%' : routeDistUnit;
-    var changed = ev !== distModeEv;
+    var layoutNeeded = ev !== distModeEv;
     if (num !== lastDistNum) {
       lastDistNum = num;
-      document.getElementById('bb-route-dist').textContent = num;
-      changed = true;
+      setTextInPlace(elRouteDist, num);
     }
     if (unit !== lastDistUnit) {
       lastDistUnit = unit;
-      var unitEl = document.getElementById('bb-route-unit');
-      unitEl.textContent = unit;
-      unitClass(unitEl, unit);
-      changed = true;
+      setTextInPlace(elRouteUnit, unit);
+      unitClass(elRouteUnit, unit);
+      layoutNeeded = true;
     }
-    var ico = document.getElementById('bb-soc-ico');
     if (ev !== distModeEv) {
       distModeEv = ev;
-      setHidden(ico, !ev);
+      setHidden(elSocIco, !ev);
     }
     if (ev) {
-      document.getElementById('bb-soc-fill').style.width = Math.round(20 * currentSoc / 100) + 'px';
+      var fillW = Math.round(20 * currentSoc / 100) + 'px';
+      if (elSocFill.style.width !== fillW) elSocFill.style.width = fillW;
       var low = currentSoc <= 15;
-      if (low !== (ico.className.indexOf('is-low') >= 0)) ico.className = 'bb-soc-ico' + (low ? ' is-low' : '');
+      if (low !== (elSocIco.className.indexOf('is-low') >= 0)) elSocIco.className = 'bb-soc-ico' + (low ? ' is-low' : '');
     }
-    var metric = document.getElementById('bb-distance-metric');
     var hide = !(ev || routeDistNum);
-    if (metric.hidden !== hide) { metric.hidden = hide; changed = true; }
-    metric.setAttribute('aria-label', ev ? '도착 시 배터리 ' + currentSoc + '%' : '');
-    return changed;
+    if (elDistMetric.hidden !== hide) { elDistMetric.hidden = hide; layoutNeeded = true; }
+    var distAria = ev ? '도착 시 배터리 ' + currentSoc + '%' : '';
+    if (elDistMetric.getAttribute('aria-label') !== distAria) elDistMetric.setAttribute('aria-label', distAria);
+    var shape = hide ? '' : distShapeOf(num, unit, ev);
+    if (shape !== lastDistShape) {
+      lastDistShape = shape;
+      layoutNeeded = true;
+    }
+    return layoutNeeded;
   }
   function renderTime(skipLayout) {
     var showArrival = arrivalMode && currentArrival || !currentRemain && currentArrival;
-    var distChanged = renderDistance(showArrival);
+    var distLayoutNeeded = renderDistance(showArrival);
     var time = showArrival ? currentArrival : currentRemain;
-    var metric = document.getElementById('bb-time-metric');
+    var metric = elTimeMetric;
     var wasHidden = metric.hidden;
-    metric.hidden = !time;
-    fillTime(metric, timeParts(time, showArrival));
-    metric.setAttribute('aria-label', (showArrival ? '도착 예정 ' : '남은 시간 ') + time);
-    var slotChanged = measureTimeSlot(false);
-    if (!skipLayout && (slotChanged || distChanged || wasHidden !== metric.hidden)) layoutRoute();
+    var hide = !time;
+    if (wasHidden !== hide) metric.hidden = hide;
+    var timeChanged = fillTime(metric, timeParts(time, showArrival));
+    var timeAria = (showArrival ? '도착 예정 ' : '남은 시간 ') + time;
+    if (metric.getAttribute('aria-label') !== timeAria) metric.setAttribute('aria-label', timeAria);
+    var slotKeyChanged = (currentRemain + '|' + currentArrival) !== lastTimeSlotKey;
+    var anyLayoutNeeded = !!(slotKeyChanged || distLayoutNeeded || timeChanged || wasHidden !== hide);
+    if (!skipLayout && anyLayoutNeeded) scheduleLayoutRoute();
+    return anyLayoutNeeded;
   }
   function syncTimeToggle(restart) {
     if (restart && timeToggleTimer) {
@@ -586,14 +779,22 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     syncTimeToggle(true);
   });
 
+  var lastFitW = 0, lastFitH = 0, sideClimate = false;
+  var sideClimateRef = 76;
+  function barRefWidth() { return sideClimate ? 1920 - sideClimateRef : 1920; }
   function fitBar() {
     var root = document.documentElement;
-    var widthScale = root.clientWidth / 1920;
+    var cw = root.clientWidth, ch = root.clientHeight;
+    var baseW = barRefWidth();
+    if (cw === lastFitW && ch === lastFitH) return;
+    lastFitW = cw; lastFitH = ch;
+    var widthScale = cw / baseW;
     // 바 높이 = 창 높이(같은 배율, 글자가 세로로 늘지 않게). 남는 높이는 왼쪽 키·알약을 가운데로 내리고
     // 플레이어(앨범·진행 막대)는 위 끝부터 창 끝까지 채운다.
     // 위치는 정수 px 로(소수 px 에 놓인 글자는 흐려 얇아 보였다: 9.2 와 19 굵기 차이, 2026-11-27 차)
-    var h = Math.max(88, Math.round(root.clientHeight / widthScale)), off = Math.round((h - 88) / 2);
+    var h = Math.max(88, Math.round(ch / widthScale)), off = Math.round((h - 88) / 2);
     var bar = document.getElementById('detail-bottom-bar');
+    bar.style.width = baseW + 'px';
     bar.style.height = h + 'px';
     var scale = 'scale(' + widthScale + ')';
     bar.style.webkitTransform = scale;
@@ -612,7 +813,8 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   // 상자 너비가 아니라 안의 글자(첫 조각 왼쪽~마지막 조각 오른쪽) 너비로 잰다. 차에서 거리 상자가 글자보다 넓게 잡혀
   // 거리~시간 간격만 63px 로 벌어졌다(2026-11-27). getBoundingClientRect 는 축소된 화면 값이라 배율로 되돌린다.
   function textWidth(el, scaleOpt) {
-    var scale = scaleOpt || ((document.documentElement.clientWidth || 1920) / 1920);
+    var baseW = barRefWidth();
+    var scale = scaleOpt || ((document.documentElement.clientWidth || baseW) / baseW);
     var kids = Array.prototype.filter.call(el.children, function (k) {
       return k.textContent || (k.id === 'bb-soc-ico' && k.getAttribute('hidden') === null);
     });
@@ -621,8 +823,10 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   }
   // 알약 안 항목을 실제 너비로 같은 간격에 놓는다. 시간 칸은 남은 시간·도착 시각 중 넓은 쪽 너비로 고정.
   function layoutRoute() {
+    cancelLayoutRoute();
     var pill = document.getElementById('bb-route-pill');
     if (!routeActive || !pill || pill.hidden) return;
+    measureTimeSlot(false);
     var GAP = 34, ICON_GAP = 14, x = 0;
     var dist = document.getElementById('bb-distance-metric'), time = document.getElementById('bb-time-metric');
     var divider = document.getElementById('bb-route-divider'), flag = document.getElementById('bb-route-flag');
@@ -630,7 +834,8 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     var info = document.querySelector('.bb-route-info');
     var destText = document.getElementById('bb-dest-text');
     // 읽기 패스: 스타일 쓰기 전에 모든 너비를 한 번에 잰다(강제 레이아웃 6회 → 1회, 좌표 100% 불변).
-    var scale = (document.documentElement.clientWidth || 1920) / 1920;
+    var baseW = barRefWidth();
+    var scale = (document.documentElement.clientWidth || baseW) / baseW;
     var showDist = !!(dist && !dist.hidden && dist.getAttribute('hidden') === null);
     var showTime = !!(time && !time.hidden && time.getAttribute('hidden') === null);
     var showDiv = !!(divider && !divider.hidden);
@@ -643,25 +848,34 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     var timeW = showTime ? Math.max(timeSlot, textWidth(time, scale)) : 0;
     var infoW = showDiv && info ? info.offsetWidth : 0;
     // 쓰기 패스: Mobis 순정 글꼴(devicedefault)은 숫자·영문·한글 여백이 고르므로 모든 항목을 같은 간격(GAP)으로 놓는다.
+    // 값이 바뀐 스타일만 갱신해 불필요한 리플로우·레이아웃 무효화를 막는다.
     if (showDist) {
-      dist.style.left = Math.round(x) + 'px';
+      var dl = Math.round(x) + 'px';
+      if (dist.style.left !== dl) dist.style.left = dl;
       x = Math.round(x + distW + GAP);
     }
     if (showTime) {
-      time.style.left = Math.round(x) + 'px';
+      var tl = Math.round(x) + 'px';
+      if (time.style.left !== tl) time.style.left = tl;
       x = Math.round(x + timeW + GAP);
     }
     if (showDiv) {
       x = Math.round(x);
-      divider.style.left = x + 'px'; x += 1 + GAP;
-      flag.style.left = x + 'px'; x += 31 + ICON_GAP;
-      dest.style.left = x + 'px';
-      destText.style.maxWidth = Math.max(80, infoW - x) + 'px';
+      var divL = x + 'px';
+      if (divider.style.left !== divL) divider.style.left = divL;
+      x += 1 + GAP;
+      var flagL = x + 'px';
+      if (flag.style.left !== flagL) flag.style.left = flagL;
+      x += 31 + ICON_GAP;
+      var destL = x + 'px';
+      if (dest.style.left !== destL) dest.style.left = destL;
+      var destMaxW = Math.max(80, infoW - x) + 'px';
+      if (destText.style.maxWidth !== destMaxW) destText.style.maxWidth = destMaxW;
     }
   }
   // 창이 처음 뜰 때 크기가 정해지기 전에 재면 바가 작게 그려지고 글자 자리가 어긋났다(차에서 한 번씩). 크기가 바뀔 때마다,
   // 그리고 뜬 직후 몇 번 다시 잰다.
-  function refit() { fitBar(); measureTimeSlot(true); layoutRoute(); }
+  function refit() { lastDistShape = ''; fitBar(); measureTimeSlot(true); layoutRoute(); }
   window.addEventListener('resize', refit);
   fitBar();
   [100, 400, 1200].forEach(function (ms) { setTimeout(refit, ms); });
@@ -823,28 +1037,35 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     var loading = navMetaLoading();
     refreshCover();
     if (loading) {
-      off.hidden = true;
-      meta.hidden = false;
+      if (!off.hidden) off.hidden = true;
+      if (meta.hidden) meta.hidden = false;
       var tSkel = '<i class="bb-skel-line" style="width:68%"></i>';
       var sSkel = '<i class="bb-skel-line" style="width:46%"></i>';
       if (titleEl.innerHTML !== tSkel) titleEl.innerHTML = tSkel;
       if (subEl.innerHTML !== sSkel) subEl.innerHTML = sSkel;
     } else if (lastNavTitle) {
-      off.hidden = true;
-      meta.hidden = false;
-      if (titleEl.querySelector('.bb-skel-line') || titleEl.textContent !== (window.K8I18N ? K8I18N.t(lastNavTitle) : lastNavTitle)) titleEl.textContent = (window.K8I18N ? K8I18N.t(lastNavTitle) : lastNavTitle);
-      if (subEl.querySelector('.bb-skel-line') || subEl.textContent !== (window.K8I18N ? K8I18N.t(lastNavArtist) : lastNavArtist)) subEl.textContent = (window.K8I18N ? K8I18N.t(lastNavArtist) : lastNavArtist);
+      if (!off.hidden) off.hidden = true;
+      if (meta.hidden) meta.hidden = false;
+      var wantTitle = window.K8I18N ? K8I18N.t(lastNavTitle) : lastNavTitle;
+      var wantSub = window.K8I18N ? K8I18N.t(lastNavArtist) : lastNavArtist;
+      if (titleEl.querySelector('.bb-skel-line') || titleEl.textContent !== wantTitle) titleEl.textContent = wantTitle;
+      if (subEl.querySelector('.bb-skel-line') || subEl.textContent !== wantSub) subEl.textContent = wantSub;
     } else {
-      off.hidden = false;
-      meta.hidden = true;
-      off.textContent = songPlaying ? '재생 중' : 'Media Off';
+      if (off.hidden) off.hidden = false;
+      if (!meta.hidden) meta.hidden = true;
+      var offTxt = songPlaying ? navT('재생 중') : 'Media Off';
+      if (off.textContent !== offTxt) off.textContent = offTxt;
     }
   }
+  var lastProgRatio = -1;
   function setProgress() {
     if (!progressFill) return;
-    var ratio = mediaDur > 0 ? Math.max(0, Math.min(1, mediaPos / mediaDur)) : 0;
-    var nextW = (ratio * 100).toFixed(2) + '%';
-    if (progressFill.style.width !== nextW) progressFill.style.width = nextW;
+    var ratio = mediaDur > 0 ? Math.round(Math.max(0, Math.min(1, mediaPos / mediaDur)) * 10000) / 10000 : 0;
+    if (ratio === lastProgRatio) return;
+    lastProgRatio = ratio;
+    var tf = 'scale3d(' + ratio + ',1,1)';
+    progressFill.style.webkitTransform = tf;
+    progressFill.style.transform = tf;
   }
   function tickProgress() {
     if (document.hidden || !songPlaying || mediaDur <= 0) { syncProgressTimer(); return; }
@@ -879,6 +1100,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
   };
 
   var navNight = false, lastIdleLabel = '', lastDestText = '', lastDistNum = '', lastDistUnit = '';
+  var lastNavMediaKey = '', lastRouteKey = '';
   window.K8NavBarView = {
     // 순정 내비 주야간(자바가 길안내 정보와 함께 보냄). 같은 값이면 아무것도 안 한다.
     ev: function (soc) {
@@ -903,6 +1125,21 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
     media: function (title, artist, playing, position, duration) {
       var name = title ? String(title) : '';
       var art = artist ? String(artist) : '';
+      var isPlaying = playing === true;
+      var nextDur = !name ? 0 : (typeof duration === 'number' ? (duration > 0 ? duration : 0) : mediaDur);
+      var mediaKey = name + '\n' + art + '\n' + (isPlaying ? '1' : '0') + '\n' + nextDur;
+      // 1초마다 재생 위치만 바뀌는 방송은 진행 막대만 갱신하고 메타·커버 DOM 검사를 건너뛴다.
+      if (mediaKey === lastNavMediaKey && !navSwitchUntil && !navMetaWaitUntil) {
+        if (!name) {
+          mediaPos = 0;
+        } else if (typeof position === 'number') {
+          mediaPos = position >= 0 ? position : 0;
+        }
+        setProgress();
+        syncProgressTimer();
+        return;
+      }
+      lastNavMediaKey = mediaKey;
       var curKey = name + '\n' + art;
       if (navSwitchUntil && curKey !== navSwitchFromKey && !isNavPlaceholderTitle(name, art)) {
         navSwitchUntil = 0;
@@ -912,17 +1149,18 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
       lastNavTitle = name;
       lastNavArtist = art;
       songKnown = !!(name && !isNavPlaceholderTitle(name, art));
-      songPlaying = playing === true;
+      songPlaying = isPlaying;
       if (!name) {
         mediaPos = 0;
         mediaDur = 0;
       } else {
         if (typeof position === 'number') mediaPos = position >= 0 ? position : 0;
-        if (typeof duration === 'number') mediaDur = duration > 0 ? duration : 0;
+        mediaDur = nextDur;
       }
       setProgress();
       syncProgressTimer();
-      document.getElementById('bb-media-btn').setAttribute('aria-label', '미디어 화면 열기');
+      var mBtn = document.getElementById('bb-media-btn');
+      if (mBtn && mBtn.getAttribute('aria-label') !== '미디어 화면 열기') mBtn.setAttribute('aria-label', '미디어 화면 열기');
       syncNavMetaWait();
       renderNavMediaDisplay();
     },
@@ -956,7 +1194,8 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
           setHidden(buttons[k], !(mask && mask.charAt(k) === '1'));
         }
         if (picking) {
-          var gap = 12, width = Math.floor((862 - gap * (shown.length - 1)) / shown.length);
+          var pickW = sideClimate ? 824 : 862;
+          var gap = 12, width = Math.floor((pickW - gap * (shown.length - 1)) / shown.length);
           for (var j = 0; j < shown.length; j++) {
             shown[j].style.left = (j * (width + gap)) + 'px';
             shown[j].style.width = width + 'px';
@@ -1017,13 +1256,17 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
       }
     },
     route: function (dist, remain, dest, guidanceActive, arrival, road) {
+      var routeKey = [dist || '', remain || '', dest || '', guidanceActive ? '1' : '0', arrival || '', road || ''].join('\n');
+      if (routeKey === lastRouteKey && !pillFade.timer) return;
+      lastRouteKey = routeKey;
       var idle = document.getElementById('bb-idle-pill');
       var route = document.getElementById('bb-route-pill');
       // D-map_main.png: without a route the pill shows the current location, like "서울 서초구 부근".
       var nextIdle = road || '목적지 검색';
-      if (nextIdle !== lastIdleLabel) {
+      var nextIdleOut = nextIdle === '목적지 검색' ? navT('목적지 검색') : nextIdle;
+      if (nextIdle !== lastIdleLabel || elIdleLabel.textContent !== nextIdleOut) {
         lastIdleLabel = nextIdle;
-        document.getElementById('bb-idle-label').textContent = nextIdle;
+        elIdleLabel.textContent = nextIdleOut;
       }
       var nextActive = !!(dest || guidanceActive);
       var changed = nextActive !== routeActive;
@@ -1033,6 +1276,7 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
         arrivalMode = true;
         currentRemain = currentArrival = '';
         socSlotW = kmSlotW = 0;
+        lastDistShape = '';
         syncTimeToggle(true);
         if (!changed) {
           if (!pillFade.timer) {
@@ -1064,17 +1308,21 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
         currentArrival = arrival || '';
         // 목적지가 없으면 깃발·목적지·구분선을 모두 숨겨 빈 칸이 남지 않게 한다.
         var hasDest = !!(dest && String(dest).trim());
-        document.getElementById('bb-route-divider').hidden = !hasDest;
+        var divEl = document.getElementById('bb-route-divider');
+        var destInfoEl = document.getElementById('bb-dest-info');
+        var destVisChanged = divEl.hidden !== !hasDest;
+        if (destVisChanged) divEl.hidden = !hasDest;
         setHidden(document.getElementById('bb-route-flag'), !hasDest);
-        document.getElementById('bb-dest-info').hidden = !hasDest;
-        renderTime(true);
+        if (destInfoEl.hidden !== !hasDest) destInfoEl.hidden = !hasDest;
+        var timeOrDistChanged = renderTime(true);
         syncTimeToggle(false);
         var nextDest = hasDest ? dest : '';
         if (nextDest !== lastDestText) {
           lastDestText = nextDest;
-          document.getElementById('bb-dest-text').textContent = nextDest;
+          elDestText.textContent = nextDest;
         }
-        layoutRoute();
+        if (changed || destVisChanged) layoutRoute();
+        else if (timeOrDistChanged) scheduleLayoutRoute();
       };
       if (!changed) {
         if (!pillFade.timer) {
@@ -1098,6 +1346,18 @@ body[data-lang="es"] .bb-pick-btn { font-size: 18px; }
       }, null, function () {
         setHidden(idle, true);
       });
+    },
+    setSideClimate: function (on, ref) {
+      var next = on === true, nextRef = ref === 94 ? 94 : 76;
+      if (sideClimate === next && sideClimateRef === nextRef) return;
+      sideClimate = next;
+      sideClimateRef = nextRef;
+      if (next) document.body.classList.add('side-climate');
+      else document.body.classList.remove('side-climate');
+      if (next && nextRef === 94) document.body.classList.add('rail94');
+      else document.body.classList.remove('rail94');
+      lastFitW = 0; lastFitH = 0;
+      refit();
     }
   };
 </script>

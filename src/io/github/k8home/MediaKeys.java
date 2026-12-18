@@ -1031,44 +1031,56 @@ final class MediaKeys {
         if (usb && !usbSplitInitTried) initUsbPopupGuard(app);
         Runnable check = new Runnable() {
             @Override public void run() {
-                boolean inCall = PopupGuardService.isCallActive(app);
-                // 통화 중에는 전화 팝업을 건드리지 않는 앱 전용 바인더 취소(라디오·USB·스트리밍)만 수행하고 광역 방송(PAGE_CHANGED/SPLIT_CONTROL)은 생략.
-                if (inCall) {
-                    if (stream) cancelStreamOsdNow(app);
-                    if (usb) cancelUsbOsdNow(app);
-                    cancelRadioOsdNow(app);
-                    return;
-                }
+                boolean inCall = PopupGuardService.isCallActiveLive(app);
                 boolean radioShowing = false;
                 boolean mediaShowing = false;
                 Object mgr = splitScreenManager(app);
+                boolean canInspectOsd = mgr != null && isOsdShowingMethod != null;
+                if (canInspectOsd) {
+                    try {
+                        radioShowing = Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_RADIO));
+                        mediaShowing = Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_MEDIA));
+                    } catch (Exception ignored) { }
+                }
+                // 통화 중에는 전화 팝업을 건드리지 않는 앱 전용 바인더 취소(라디오·USB·스트리밍)만 수행하고 광역 방송(PAGE_CHANGED/SPLIT_CONTROL)은 생략.
+                // 또한 SplitScreenManager 로 확인 가능한 경우 실제 미디어/라디오 OSD 가 떠 있을 때만 호출해 순정 전화 OSD 와의 간섭을 완전히 없앤다(1.0.82).
+                if (inCall) {
+                    if (mediaShowing || !canInspectOsd) {
+                        if (stream) cancelStreamOsdNow(app);
+                        if (usb) cancelUsbOsdNow(app);
+                    }
+                    if (radioShowing || !canInspectOsd) {
+                        cancelRadioOsdNow(app);
+                    }
+                    return;
+                }
                 // 자연의 소리는 먼저 보고 바로 닫는다(다른 확인 2~3번 뒤에 닫으면 팝업이 잠깐 보였다, 실차 2026-11-25).
                 if (natureOsdShowing(mgr)) {
                     app.sendBroadcast(homePageZero());
                     Log.i(TAG, "nature OSD showing -> home page 0");
                     return;
                 }
-                if (stream) {
+                // 1.0.82: SplitScreenManager 로 OSD 종류 확인이 가능할 때는 실제 미디어/라디오 OSD 가 뜬 경우에만 취소 방송을 보낸다.
+                // (전화·공조 등 비미디어 OSD 로 onOsdShow 가 불렸을 때 PAGE_CHANGED(page=0)가 나가지 않도록 보호)
+                if (stream && (mediaShowing || !canInspectOsd)) {
                     sendStreamOsdCancel(app);
                 }
-                if (usb) {
+                if (usb && (mediaShowing || !canInspectOsd)) {
                     cancelUsbOsdNow(app);
                     sendUsbOsdCancel(app);
                 }
-                if (mgr != null && isOsdShowingMethod != null) {
-                    try {
-                        radioShowing = Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_RADIO));
-                        mediaShowing = Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_MEDIA));
-                    } catch (Exception ignored) { }
-                }
-                // setRadioRightNotification(false)는 라디오 뷰 전용이라 다른 OSD(공조·전화 등)에는 영향이 없다.
-                cancelRadioOsdNow(app);
-                if (radioShowing) {
-                    Log.i(TAG, "radio OSD showing -> setRadioRightNotification(false)");
+                if (radioShowing || !canInspectOsd) {
+                    // setRadioRightNotification(false)는 라디오 뷰 전용이라 다른 OSD(공조·전화 등)에는 영향이 없다.
+                    cancelRadioOsdNow(app);
+                    if (radioShowing) {
+                        Log.i(TAG, "radio OSD showing -> setRadioRightNotification(false)");
+                    }
                 }
                 if (mediaShowing) {
-                    app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
-                    if (!stream) sendStreamOsdCancel(app);
+                    if (!stream) {
+                        app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
+                        sendStreamOsdCancel(app);
+                    }
                 }
                 if (radioShowing || (mediaShowing && !stream)) {
                     // 순정 SplitScreen 은 홈 0쪽 방송을 받으면 떠 있는 미디어 팝업을 닫는다("current page == 0 -> SS OSD canceled",
@@ -1082,23 +1094,40 @@ final class MediaKeys {
         // onOsdShow 가 '보이는 중' 표시보다 먼저 올 수 있어 잠시 뒤 한 번 더 본다.
         osdWorker().postDelayed(new Runnable() {
             @Override public void run() {
-                if (PopupGuardService.isCallActive(app)) return;
                 Object mgr = splitScreenManager(app);
+                boolean canInspectOsd = mgr != null && isOsdShowingMethod != null;
+                boolean mediaShowing = false;
+                boolean radioShowing = false;
+                if (canInspectOsd) {
+                    try {
+                        mediaShowing = Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_MEDIA));
+                        radioShowing = Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_RADIO));
+                    } catch (Exception ignored) { }
+                }
+                if (PopupGuardService.isCallActiveLive(app)) {
+                    if (mediaShowing) {
+                        if (stream) cancelStreamOsdNow(app);
+                        if (usb) cancelUsbOsdNow(app);
+                    }
+                    if (radioShowing) cancelRadioOsdNow(app);
+                    return;
+                }
                 if (natureOsdShowing(mgr)) {
                     app.sendBroadcast(homePageZero());
                     Log.i(TAG, "nature OSD showing (recheck) -> home page 0");
-                } else if (stream) {
-                    sendStreamOsdCancel(app);
-                } else if (usb) {
-                    cancelUsbOsdNow(app);
-                    sendUsbOsdCancel(app);
-                } else if (mgr != null && isOsdShowingMethod != null) {
-                    try {
-                        if (Boolean.TRUE.equals(isOsdShowingMethod.invoke(mgr, OSD_TYPE_MEDIA))) {
-                            app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
-                            sendStreamOsdCancel(app);
-                        }
-                    } catch (Exception ignored) { }
+                } else if (radioShowing) {
+                    cancelRadioOsdNow(app);
+                    app.sendBroadcast(homePageZero());
+                } else if (mediaShowing) {
+                    if (stream) {
+                        sendStreamOsdCancel(app);
+                    } else if (usb) {
+                        cancelUsbOsdNow(app);
+                        sendUsbOsdCancel(app);
+                    } else {
+                        app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
+                        sendStreamOsdCancel(app);
+                    }
                 }
             }
         }, 120);
@@ -1169,6 +1198,13 @@ final class MediaKeys {
         final Handler worker = osdWorker();
         worker.post(new Runnable() {
             @Override public void run() {
+                if (PopupGuardService.isCallActiveLive(app)) {
+                    cancelUntil = 0;
+                    cancelMask = 0;
+                    cancelling = false;
+                    cancelForceNow = false;
+                    return;
+                }
                 long nowReq = SystemClock.uptimeMillis();
                 cancelUntil = Math.max(cancelUntil, nowReq + CANCEL_WINDOW_MS);
                 cancelMask |= mask;
@@ -1185,7 +1221,7 @@ final class MediaKeys {
                 worker.post(new Runnable() {
                     private long lastPageZero, lastStreamZero, lastUsbZero;
                     @Override public void run() {
-                        if (PopupGuardService.isCallActive(app)) {
+                        if (PopupGuardService.isCallActiveLive(app)) {
                             cancelUntil = 0;
                             cancelMask = 0;
                             cancelling = false;

@@ -16,9 +16,9 @@ import org.json.JSONObject;
  * Render the existing local panel offscreen, without adding any overlay window. */
 public abstract class SplitWidget extends Service {
     private static final int SUBSCRIBE = 1, UNSUBSCRIBE = 2, FRAME = 3;
-    // 1.0.35: stock 640x626 slot minus the host's 12px edges on all sides (upstream ratio, no PanelClock).
-    // Frames travel as PNG files (SplitFrames).
-    private static final int WIDTH = 616, HEIGHT = 602;
+    // 1.0.35: stock 640x626 slot minus the host's 12px edges on all sides (616x602).
+    // 1.0.84: side climate rail(76px) ON 시 564x626 슬롯 - 12px 여백 = 540x602 동적 대응.
+    private static final int WIDTH = 616, WIDTH_NARROW = 522, HEIGHT = 602;
     // 1.0.36: match navbar.html day (#686765) / night (#1b1a1b) backgrounds.
     private static final int BG_DAY = 0xff686765, BG_NIGHT = 0xff1b1a1b;
     private static HandlerThread encoder;
@@ -35,9 +35,17 @@ public abstract class SplitWidget extends Service {
     private String pendingToken;
     private boolean closed = true;
     private boolean demo;
+    private boolean narrowCard;
+    private int cardWidth = WIDTH;
     private boolean hostDark, currentDark, pageReady;
     private StockRoute route;
     private int layout, image;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefsChanged =
+        new android.content.SharedPreferences.OnSharedPreferenceChangeListener() {
+            @Override public void onSharedPreferenceChanged(android.content.SharedPreferences prefs, String key) {
+                ui.post(new Runnable() { @Override public void run() { syncCardGeometry(); } });
+            }
+        };
     // 1.0.43: 그림 비용에 맞춘 자동 간격. 그림(panel.draw)은 홈·하단바와 같은 UI 스레드에서 돌므로
     // 그 시간의 4배보다 자주 그리지 않는다(UI 스레드를 25% 넘게 쓰지 않게). PNG 압축도 밀리지 않게 맞춘다.
     // js() 는 비동기라 바로 다음 그림엔 아직 안 들어갈 수 있다 → 바뀐 뒤 3번은 그린다.
@@ -48,6 +56,8 @@ public abstract class SplitWidget extends Service {
     abstract void startData();
     abstract void stopData();
     String layoutName() { return "k8_split_widget"; }
+    // 1.0.87: 좁은 카드는 "내용 522 | 빈칸 94(공조바 자리)" 로 나눈 틀. 예전엔 같은 틀이라 좁은 그림이 616 으로 늘어 공조바 밑에 깔렸다.
+    String narrowLayoutName() { return "k8_split_widget_narrow"; }
     long pollIntervalMs() { return "weather".equals(page()) ? 1000 : 350; }
     boolean forceSend() { return false; }
     /** 1.0.43: true 면 js()·밤낮 변경이 없을 때 그림을 다시 그리지 않는다(CSS 애니메이션이 없는 화면만). */
@@ -94,13 +104,19 @@ public abstract class SplitWidget extends Service {
             client = msg.replyTo;
             token = id;
             demo = EmuStock.on() && b.getBoolean("k8_demo");
-            open(!"light".equals(b.getString("theme")));
+            boolean hostNarrow = EmuStock.on() && b.containsKey("k8_narrow")
+                ? b.getBoolean("k8_narrow")
+                : ThemePrefs.sideClimateAligned(SplitWidget.this);
+            open(!"light".equals(b.getString("theme")), hostNarrow);
         }
     });
 
-    private void open(final boolean darkFromHost) {
-        layout = getResources().getIdentifier(layoutName(), "layout", getPackageName());
+    private void open(final boolean darkFromHost, final boolean narrow) {
+        narrowCard = narrow;
+        cardWidth = narrow ? WIDTH_NARROW : WIDTH;
+        layout = getResources().getIdentifier(narrow ? narrowLayoutName() : layoutName(), "layout", getPackageName());
         image = getResources().getIdentifier("k8_split_image", "id", getPackageName());
+        ThemePrefs.of(this).registerOnSharedPreferenceChangeListener(prefsChanged);
         hostDark = darkFromHost;
         pageReady = false;
         synchronized (pool) { closed = false; }
@@ -120,9 +136,9 @@ public abstract class SplitWidget extends Service {
         panel.setInitialScale(100);
         panel.setVerticalScrollBarEnabled(false);
         panel.setHorizontalScrollBarEnabled(false);
-        panel.measure(View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
+        panel.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
-        panel.layout(0, 0, WIDTH, HEIGHT);
+        panel.layout(0, 0, cardWidth, HEIGHT);
         panel.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; }
             @Override public void onPageFinished(WebView v, String url) {
@@ -159,17 +175,44 @@ public abstract class SplitWidget extends Service {
     static String quote(String s) {
         return JSONObject.quote(s).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
     }
-    private Bitmap obtainBuffer(Bitmap.Config cfg) {
+    private void syncCardGeometry() {
+        if (panel == null || client == null) return;
+        boolean nextNarrow = ThemePrefs.sideClimateAligned(this);
+        int nextW = nextNarrow ? WIDTH_NARROW : WIDTH;
+        if (nextW == cardWidth && nextNarrow == narrowCard) return;
+        narrowCard = nextNarrow;
+        cardWidth = nextW;
+        layout = getResources().getIdentifier(narrowCard ? narrowLayoutName() : layoutName(), "layout", getPackageName());
+        panel.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
+        panel.layout(0, 0, cardWidth, HEIGHT);
         synchronized (pool) {
             while (!pool.isEmpty()) {
                 Bitmap b = pool.removeFirst();
-                if (!b.isRecycled() && b.getConfig() == cfg && b.getWidth() == WIDTH && b.getHeight() == HEIGHT) {
+                if (!b.isRecycled()) b.recycle();
+            }
+        }
+        if (previous != null && !previous.isRecycled()) previous.recycle();
+        previous = null;
+        dirty = 3;
+        if (pageReady) {
+            panel.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null);
+            requestDraw(80);
+        }
+    }
+
+    private Bitmap obtainBuffer(Bitmap.Config cfg) {
+        int w = cardWidth;
+        synchronized (pool) {
+            while (!pool.isEmpty()) {
+                Bitmap b = pool.removeFirst();
+                if (!b.isRecycled() && b.getConfig() == cfg && b.getWidth() == w && b.getHeight() == HEIGHT) {
                     return b;
                 }
                 if (!b.isRecycled()) b.recycle();
             }
         }
-        return Bitmap.createBitmap(WIDTH, HEIGHT, cfg);
+        return Bitmap.createBitmap(w, HEIGHT, cfg);
     }
 
     private void releaseBuffer(Bitmap b) {
@@ -308,6 +351,7 @@ public abstract class SplitWidget extends Service {
     }
     private void close() {
         if (client == null) return;
+        ThemePrefs.of(this).unregisterOnSharedPreferenceChangeListener(prefsChanged);
         client = null;
         token = null;
         pageReady = false;

@@ -180,6 +180,16 @@
     '현재 설정': 'Current',
     '현재 사용 중': 'In Use',
     '받기': 'Download',
+    '저장됨': 'Saved',
+    '저장 안 됨': 'Not saved',
+    '지도 사이드 공조바 · 하단바 정렬': 'Map Side Climate Rail & Bar Align',
+    '공조바 + 정렬': 'Rail + Align',
+    'HMG 연동 정렬': 'HMG Align Only',
+    '전화 수신·발신 표시': 'Call Popup Display',
+    '위쪽 배너(받기·끊기)': 'Top Banner (Answer/End)',
+    '분할 화면 전체': 'Full Split Panel',
+    'HMG 위젯 사용': 'Use HMG Widget',
+    '음성명령 상단 팝업': 'Voice Command Top Pill',
     '받는 중': 'Downloading',
     '다시 불러오기': 'Reload',
     '탐색': 'Browsing',
@@ -418,6 +428,7 @@
     '저장된 음성 메모가 없습니다.': 'No voice memos saved.',
 
     // Media / Music / Radio / Nature / Sheet / Split
+    '블루투스': 'Bluetooth',
     '블루투스 오디오': 'Bluetooth Audio',
     '블루투스 기기': 'Bluetooth Device',
     'USB 음악': 'USB Music',
@@ -961,6 +972,16 @@
     '현재 설정': 'Actual',
     '현재 사용 중': 'En uso',
     '받기': 'Descargar',
+    '저장됨': 'Guardado',
+    '저장 안 됨': 'No guardado',
+    '지도 사이드 공조바 · 하단바 정렬': 'Barra lateral clima y alineación',
+    '공조바 + 정렬': 'Barra + Alinear',
+    'HMG 연동 정렬': 'Solo alinear HMG',
+    '전화 수신·발신 표시': 'Aviso de llamada',
+    '위쪽 배너(받기·끊기)': 'Banner superior',
+    '분할 화면 전체': 'Panel dividido completo',
+    'HMG 위젯 사용': 'Usar widget HMG',
+    '음성명령 상단 팝업': 'Banner superior de voz',
     '받는 중': 'Descargando',
     '다시 불러오기': 'Recargar',
     '탐색': 'Explorando',
@@ -1199,6 +1220,7 @@
     '저장된 음성 메모가 없습니다.': 'No hay notas guardadas.',
 
     // Media / Music / Radio / Nature / Sheet / Split
+    '블루투스': 'Bluetooth',
     '블루투스 오디오': 'Audio Bluetooth',
     '블루투스 기기': 'Dispositivo BT',
     'USB 음악': 'Música USB',
@@ -1635,6 +1657,9 @@
     // 6. ETA: "도착 14:30" / "도착 예정 14:30"
     m = /^도착(?:\s*예정)?\s+(.+)$/.exec(trimmed);
     if (m) return (lang === 'es' ? 'Llegada ' : 'ETA ') + m[1];
+    // 6b. Remaining time: "남은 12분" / "남은 1시간 20분" / "남은 12 min"
+    m = /^남은\s+(.+)$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Restante ' : 'Left ') + translateCore(m[1], lang);
     // 7. Levels: "3단계" / "2단"
     m = /^(\d+)\s*단계?$/.exec(trimmed);
     if (m) return (lang === 'es' ? 'Nv ' : 'Lv ') + m[1];
@@ -1743,11 +1768,71 @@
     n.__k8Out = nextText;
   }
 
-  function applyDom(node) {
+  var langGen = 0;
+  var deferredRoots = [];
+  var deferredStack = [];
+  var deferredTimer = 0;
+  var DEFERRED_CHUNK = 120;
+
+  function clearDeferred() {
+    if (deferredTimer) {
+      window.clearTimeout(deferredTimer);
+      deferredTimer = 0;
+    }
+    deferredRoots.length = 0;
+    deferredStack.length = 0;
+  }
+
+  function flushDeferred() {
+    deferredTimer = 0;
+    if (curLang === 'ko' && !translatedOnce) { clearDeferred(); return; }
+    var budget = DEFERRED_CHUNK;
+    var gen = langGen;
+    while (budget > 0) {
+      if (!deferredStack.length) {
+        if (!deferredRoots.length) break;
+        var rootEl = deferredRoots.shift();
+        if (!rootEl || rootEl.__k8DeferredGen !== gen) continue;
+        rootEl.__k8DeferredGen = 0;
+        if (!document.documentElement || !document.documentElement.contains(rootEl)) continue;
+        deferredStack.push(rootEl);
+      }
+      var cur = deferredStack.pop();
+      if (!cur) continue;
+      budget--;
+      if (cur.nodeType === 1) {
+        var tag = cur.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;
+        if (cur.__k8DeferredGen === gen) cur.__k8DeferredGen = 0;
+        applyElementAttrs(cur, curLang);
+        var ch = cur.childNodes;
+        for (var i = ch.length - 1; i >= 0; i--) deferredStack.push(ch[i]);
+      } else if (cur.nodeType === 3) {
+        applyText(cur);
+      }
+    }
+    if (observer) observer.takeRecords();
+    if (deferredStack.length || deferredRoots.length) {
+      deferredTimer = window.setTimeout(flushDeferred, 16);
+    }
+  }
+
+  function queueDeferred(el) {
+    if (!el || el.__k8DeferredGen === langGen) return;
+    el.__k8DeferredGen = langGen;
+    deferredRoots.push(el);
+    if (!deferredTimer) deferredTimer = window.setTimeout(flushDeferred, 16);
+  }
+
+  function applyDom(node, opts) {
     var target = node || document.body;
     if (!target) return;
     if (curLang === 'ko' && !translatedOnce) return;
     if (curLang !== 'ko') translatedOnce = true;
+
+    var visibleFirst = !!(opts && opts.visibleFirst);
+    var gen = langGen;
+    if (target.__k8DeferredGen === gen) target.__k8DeferredGen = 0;
 
     var stack = [target];
     while (stack.length) {
@@ -1756,11 +1841,40 @@
       if (cur.nodeType === 1) {
         var tag = cur.tagName;
         if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;
+        if (visibleFirst && cur !== target && cur.hidden === true) {
+          queueDeferred(cur);
+          continue;
+        }
+        if (cur.__k8DeferredGen === gen) cur.__k8DeferredGen = 0;
         applyElementAttrs(cur, curLang);
         var ch = cur.childNodes;
         for (var i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
       } else if (cur.nodeType === 3) {
         applyText(cur);
+      }
+    }
+    if (observer) observer.takeRecords();
+  }
+
+  function ensureTranslated(node) {
+    if (!node || (curLang === 'ko' && !translatedOnce)) return;
+    var gen = langGen;
+    if (node.__k8DeferredGen === gen) {
+      applyDom(node);
+      return;
+    }
+    for (var up = node.parentNode; up && up.nodeType === 1; up = up.parentNode) {
+      if (up.__k8DeferredGen === gen) {
+        applyDom(up);
+        return;
+      }
+    }
+    if (deferredRoots.length) {
+      for (var i = 0; i < deferredRoots.length; i++) {
+        var dr = deferredRoots[i];
+        if (dr && dr.__k8DeferredGen === gen && node.contains && node.contains(dr)) {
+          applyDom(dr);
+        }
       }
     }
   }
@@ -1769,12 +1883,19 @@
   // 한국어가 한 번 그려진 뒤 바뀌어 스와이프·스크롤 때 깜빡였다(2026-12-08).
   function onMutations(records) {
     if (curLang === 'ko') return;
+    var gen = langGen;
     for (var r = 0; r < records.length; r++) {
       var rec = records[r];
       if (rec.type === 'characterData') {
         if (rec.target.nodeType === 3) applyText(rec.target);
       } else if (rec.type === 'attributes') {
-        applyElementAttrs(rec.target, curLang);
+        if (rec.attributeName === 'hidden') {
+          if (rec.target && rec.target.nodeType === 1 && !rec.target.hidden && rec.target.__k8DeferredGen === gen) {
+            applyDom(rec.target);
+          }
+        } else {
+          applyElementAttrs(rec.target, curLang);
+        }
       } else {
         var added = rec.addedNodes;
         for (var a = 0; a < added.length; a++) {
@@ -1797,14 +1918,16 @@
     if (!observer) {
       observer = new MutationObserver(onMutations);
       observer.observe(document.body, { childList: true, subtree: true, characterData: true,
-        attributes: true, attributeFilter: ATTRS });
+        attributes: true, attributeFilter: ATTRS.concat(['hidden']) });
     }
   }
 
-  function setLang(code) {
+  function setLang(code, opts) {
     var next = normLang(code);
     var changed = next !== curLang;
     curLang = next;
+    langGen++;
+    clearDeferred();
     try {
       if (document.documentElement) document.documentElement.setAttribute('lang', curLang);
       var sh = document.getElementById('shell');
@@ -1812,7 +1935,7 @@
       if (document.body) document.body.setAttribute('data-lang', curLang);
     } catch (e) { }
     syncObserver();
-    if (document.body) applyDom(document.body);
+    if (document.body && !(opts && opts.skipDom)) applyDom(document.body, { visibleFirst: true });
     if (changed) {
       for (var i = 0; i < listeners.length; i++) {
         try { listeners[i](curLang); } catch (e2) { }
@@ -1843,6 +1966,7 @@
     setLang: setLang,
     t: t,
     applyDom: applyDom,
+    ensureTranslated: ensureTranslated,
     fmtDate: fmtDate,
     langLabel: langLabel,
     onChange: function (fn) { if (typeof fn === 'function') listeners.push(fn); }

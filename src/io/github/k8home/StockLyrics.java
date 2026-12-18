@@ -37,7 +37,7 @@ import javax.net.ssl.SSLSocketFactory;
  * (music.163.com, unofficial, has many Korean songs LRCLIB lacks). Only title, artist and length leave the car. Results (also "not found") are cached in the app's cache dir so a song is fetched once.
  * Result JSON for the page: {"synced": LRC text, "plain": text, "album": name} or {"none": true}.
  */
-final class StockLyrics {
+class StockLyrics {
     interface Visibility { boolean active(); }
     interface Callback { void done(String key, String json); }
 
@@ -57,13 +57,18 @@ final class StockLyrics {
     private static final String FAIL_PREFS = "lyrics_prefetch_fail";      // 파일 이름(해시) → 실패 시각
     private static final int FAIL_PRUNE_AT = 4000;
     private static final int KEEP_MAX_FILES = 20000;                      // 곡당 수 KB, 넘으면 오래된 것부터 지움(USB 가져오기 포함)
+    private static final int ALIAS_BUCKET_MAX = 30;                       // 같은 정규화 제목 아래 별칭 색인 최대 항목 수
+    private static final String ALIAS_BACKFILL_MARKER = ".alias_v1";
     private static final Object CACHE_IO_LOCK = new Object();
     private static final java.util.Set<String> IN_FLIGHT_KEYS = new java.util.HashSet<String>();
     private static int writesSincePrune;
+    private static volatile boolean aliasBackfillStarted;
+    private static volatile String lastDiagEvent = "init";
     private final Context app;
-    private Runnable pending;
-    private boolean scheduled;
-    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private volatile int requestSeq;
+    // 로컬 디스크 조회(cacheWorker)와 외부 네트워크(netWorker)를 분리해 죽은 Wi-Fi/무선 AA 타임아웃이 캐시 읽기를 막지 않게 한다.
+    private static final ExecutorService cacheWorker = Executors.newSingleThreadExecutor();
+    private static final ExecutorService netWorker = Executors.newSingleThreadExecutor();
 
     // 1.0.9: 곡별 가사 손 맞춤(ms). 키 = 가사 키(제목·가수) 해시. 0 이면 지움.
     private static final String OFFSET_PREFS = "lyrics_offset";
@@ -100,10 +105,17 @@ final class StockLyrics {
     }
 
     StockLyrics(Context context) {
-        app = context.getApplicationContext();
-        dir = new File(context.getCacheDir(), "lyrics3");   // test60: NetEase·앨범 추가 전 저장분은 다시 찾는다
-        keepDir = new File(android.os.Environment.getExternalStorageDirectory(), "K8Home/lyrics");
-        backupKeepDir = new File("/data/nemesis/logs/k8home.keys/lyrics");
+        this(context,
+            new File(context.getCacheDir(), "lyrics3"),   // test60: NetEase·앨범 추가 전 저장분은 다시 찾는다
+            new File(android.os.Environment.getExternalStorageDirectory(), "K8Home/lyrics"),
+            new File("/data/nemesis/logs/k8home.keys/lyrics"));
+    }
+
+    StockLyrics(Context context, File legacyDir, File keepDir, File backupKeepDir) {
+        this.app = context == null ? null : context.getApplicationContext();
+        this.dir = legacyDir;
+        this.keepDir = keepDir;
+        this.backupKeepDir = backupKeepDir;
     }
 
     /**
@@ -127,99 +139,108 @@ final class StockLyrics {
         }
     }
 
-    /** Fetches on a background thread; {@code callback} runs there too (caller moves it to the UI thread). */
+    boolean lyricsEnabled() { return app == null || ThemePrefs.lyrics(app); }
+    boolean wifiAvailable() { return app != null && isWifiConnected(app); }
+    String fetchOnline(String title, String artist, int seconds, Visibility visibility) {
+        return fetch(title, artist, seconds, visibility);
+    }
+
+    /** Fetches on background threads; local cache replies immediately without waiting on network timeouts. */
     synchronized void request(final String key, final String title, final String artist, final int seconds,
             final Visibility visibility, final Callback rawCallback) {
-        if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
+        if (!lyricsEnabled() || !visibility.active()) return;
+        final int seq = ++requestSeq;
         final Callback callback = new Callback() {   // 1.0.9: 어느 화면이든 곡별 손 맞춤 값을 같이 받는다
-            @Override public void done(String doneKey, String json) { rawCallback.done(doneKey, withOffset(app, doneKey, json)); }
+            @Override public void done(String doneKey, String json) {
+                rawCallback.done(doneKey, app == null ? json : withOffset(app, doneKey, json));
+            }
         };
-        pending = new Runnable() {
+        cacheWorker.execute(new Runnable() {
             @Override public void run() {
-                if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
+                if (seq != requestSeq || !lyricsEnabled() || !visibility.active()) return;
                 String name = Integer.toHexString(key.hashCode()) + ".json";
                 CachedHit hit = readAny(name, key);
                 String json = hit == null ? null : hit.json;
-                if (json == null || NONE.equals(json)) {   // USB 로 넣은 가사: 제목·가수 표기가 달라도 제목 색인으로
+                if (json == null || NONE.equals(json)) {   // USB·온라인 자동 색인: 제목·가수 표기가 달라도 제목 색인으로
                     String alias = aliasLookup(title, artist, seconds);
                     if (alias != null) {
-                        writePersistent(name, key, alias);
+                        writePersistent(name, key, alias, title, artist, seconds);
                         json = alias;
+                        hit = null;
                     }
                 }
                 // 못 찾은 곡은 7일 지나면 Wi-Fi 가 있을 때 다시 찾는다(없으면 그대로 "없음")
-                if (NONE.equals(json) && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS && isWifiConnected(app)) json = null;
-                // 1.0.9: 저장된 가사가 다른 길이(다른 버전·라이브)로 맞춘 것이면 곡 길이로 다시 찾는다(못 찾으면 있던 것을 그대로 씀)
-                String otherVersion = null;
-                if (json != null && !NONE.equals(json) && seconds > 0 && lengthMismatch(json, seconds) && isWifiConnected(app)) {
-                    Log.i(TAG, "cached lyrics are for another length: refetch with " + seconds + "s");
-                    otherVersion = json;
-                    json = null;
+                boolean staleNone = NONE.equals(json) && hit != null
+                    && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS && wifiAvailable();
+                // 1.0.9: 저장된 가사가 다른 길이(다른 버전·라이브)로 맞춘 것이면 먼저 캐시를 즉시 보여 주고, 뒤에서 길이로 다시 찾는다
+                boolean mismatch = json != null && !NONE.equals(json) && seconds > 0
+                    && lengthMismatch(json, seconds) && wifiAvailable();
+                if (json != null && !staleNone) {
+                    lastDiagEvent = "hit:" + (NONE.equals(json) ? "none" : (mismatch ? "mismatch" : "ok"));
+                    callback.done(key, json);
+                    if (!mismatch) return;
+                    Log.i(TAG, "cached lyrics are for another length: background refetch with " + seconds + "s");
+                    dispatchNetFetch(seq, name, key, title, artist, seconds, json, visibility, callback);
+                    return;
                 }
-                if (json == null) {
-                    if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
-                    if (!isWifiConnected(app)) {   // 차량 내장 LTE/모뎀 등 비-Wi-Fi 경로에서는 가사 외부 요청을 보내지 않는다
-                        Log.i(TAG, "lyrics skipped: wifi not connected");
-                        callback.done(key, NONE);
-                        return;
-                    }
-                    synchronized (IN_FLIGHT_KEYS) {
-                        while (IN_FLIGHT_KEYS.contains(key)) {
-                            try { IN_FLIGHT_KEYS.wait(500); } catch (InterruptedException ignored) { break; }
-                            if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
-                        }
-                        CachedHit afterWait = readAny(name, key);
-                        if (afterWait != null && otherVersion == null && !(NONE.equals(afterWait.json)
-                                && System.currentTimeMillis() - afterWait.lastModified > NONE_RETRY_MS)) {
-                            callback.done(key, afterWait.json);
-                            return;
-                        }
-                        IN_FLIGHT_KEYS.add(key);
-                    }
-                    try {
-                        json = fetch(title, artist, seconds, new Visibility() {
-                            @Override public boolean active() {
-                                return ThemePrefs.lyrics(app) && visibility.active() && isWifiConnected(app);
-                            }
-                        });
-                        if (otherVersion != null && (json == null || NONE.equals(json))) json = otherVersion;
-                        else if (json != null) writePersistent(name, key, json);
-                    } finally {
-                        synchronized (IN_FLIGHT_KEYS) {
-                            IN_FLIGHT_KEYS.remove(key);
-                            IN_FLIGHT_KEYS.notifyAll();
-                        }
-                    }
-                    if (!ThemePrefs.lyrics(app) || !visibility.active()) return;
-                    if (json == null) {   // 네트워크 실패: 저장하지 않아 다음에 다시 시도
-                        callback.done(key, NONE);
-                        return;
-                    }
+                if (!wifiAvailable()) {   // 차량 내장 LTE/모뎀 등 비-Wi-Fi 경로에서는 가사 외부 요청을 보내지 않는다
+                    lastDiagEvent = "miss:nowifi";
+                    Log.i(TAG, "lyrics skipped: wifi not connected");
+                    callback.done(key, NONE);
+                    return;
                 }
-                callback.done(key, json);
+                dispatchNetFetch(seq, name, key, title, artist, seconds, null, visibility, callback);
             }
-        };
-        schedule();
+        });
     }
 
-    private synchronized void schedule() {
-        if (scheduled || pending == null) return;
-        scheduled = true;
-        worker.execute(new Runnable() {
+    private void dispatchNetFetch(final int seq, final String name, final String key, final String title,
+            final String artist, final int seconds, final String otherVersion,
+            final Visibility visibility, final Callback callback) {
+        netWorker.execute(new Runnable() {
             @Override public void run() {
-                final Runnable request;
-                synchronized (StockLyrics.this) {
-                    request = pending;
-                    pending = null;
+                if (seq != requestSeq || !lyricsEnabled() || !visibility.active()) return;
+                synchronized (IN_FLIGHT_KEYS) {
+                    while (IN_FLIGHT_KEYS.contains(key)) {
+                        try { IN_FLIGHT_KEYS.wait(500); } catch (InterruptedException ignored) { break; }
+                        if (seq != requestSeq || !lyricsEnabled() || !visibility.active()) return;
+                    }
+                    CachedHit afterWait = readAny(name, key);
+                    if (afterWait != null && otherVersion == null && !(NONE.equals(afterWait.json)
+                            && System.currentTimeMillis() - afterWait.lastModified > NONE_RETRY_MS)) {
+                        lastDiagEvent = "hit:wait";
+                        callback.done(key, afterWait.json);
+                        return;
+                    }
+                    IN_FLIGHT_KEYS.add(key);
                 }
+                String fetched;
                 try {
-                    request.run();
+                    fetched = fetchOnline(title, artist, seconds, new Visibility() {
+                        @Override public boolean active() {
+                            return seq == requestSeq && lyricsEnabled() && visibility.active() && wifiAvailable();
+                        }
+                    });
+                    if (fetched != null) {
+                        if (otherVersion == null || !NONE.equals(fetched)) {
+                            writePersistent(name, key, fetched, title, artist, seconds);
+                        }
+                        lastDiagEvent = "net:" + (NONE.equals(fetched) ? "none" : "saved");
+                    } else {
+                        lastDiagEvent = "net:fail";
+                    }
                 } finally {
-                    synchronized (StockLyrics.this) {
-                        scheduled = false;
-                        schedule();
+                    synchronized (IN_FLIGHT_KEYS) {
+                        IN_FLIGHT_KEYS.remove(key);
+                        IN_FLIGHT_KEYS.notifyAll();
                     }
                 }
+                if (seq != requestSeq || !lyricsEnabled() || !visibility.active()) return;
+                if (otherVersion != null) {
+                    if (fetched != null && !NONE.equals(fetched)) callback.done(key, fetched);
+                    return;
+                }
+                callback.done(key, fetched != null ? fetched : NONE);
             }
         });
     }
@@ -294,8 +315,8 @@ final class StockLyrics {
                 String body = get(API + "get?track_name=" + enc(title) + "&artist_name=" + enc(artist) + "&duration=" + seconds);
                 if (body != null) hit = new JSONObject(body);
             }
-            if (!visibility.active()) return null;
             if (hit == null || !hasLyrics(hit)) {
+                if (!visibility.active()) return null;
                 String query = artist.isEmpty() ? "q=" + enc(title) : "track_name=" + enc(title) + "&artist_name=" + enc(artist);
                 String body = get(API + "search?" + query);
                 hit = body == null ? null : best(new JSONArray(body), seconds);
@@ -316,34 +337,53 @@ final class StockLyrics {
     /** NetEase search: a song with the same title and a length within 3 s (or the same artist when the length is unknown). */
     private static String netease(String title, String artist, int seconds, Visibility visibility) throws IOException, JSONException {
         String body = get(NETEASE + "search/get?type=1&limit=10&s=" + enc(artist.isEmpty() ? title : title + " " + artist));
-        JSONArray songs = body == null ? null : new JSONObject(body).optJSONObject("result") == null ? null
-            : new JSONObject(body).getJSONObject("result").optJSONArray("songs");
-        long id = -1, durMs = 0;
-        String album = "";
-        for (int i = 0; songs != null && i < songs.length() && id < 0; i++) {
+        String[] albumOut = new String[] { "" };
+        long[] match = parseNeteaseSearch(body, title, artist, seconds, albumOut);
+        if (match == null) {
+            Log.i(TAG, "netease none");
+            return NONE;
+        }
+        if (!visibility.active()) return null;
+        String lyric = get(NETEASE + "song/lyric?lv=1&id=" + match[0]);
+        return parseNeteaseLyric(lyric, albumOut[0], match[1]);
+    }
+
+    /** NetEase 검색 JSON 파싱. HTTP 200 이라도 code != 200(예: -460 차단)이면 IOException 으로 일시 실패 처리한다. */
+    static long[] parseNeteaseSearch(String body, String title, String artist, int seconds, String[] albumOut)
+            throws IOException, JSONException {
+        if (body == null) return null;
+        JSONObject root = new JSONObject(body);
+        int code = root.optInt("code", 200);
+        if (code != 200) throw new IOException("NetEase search code " + code);
+        JSONObject res = root.optJSONObject("result");
+        JSONArray songs = res == null ? null : res.optJSONArray("songs");
+        for (int i = 0; songs != null && i < songs.length(); i++) {
             JSONObject o = songs.getJSONObject(i);
             if (!same(o.optString("name"), title)) continue;
             JSONArray artists = o.optJSONArray("artists");
             boolean artistOk = artists != null && artists.length() > 0 && same(artists.getJSONObject(0).optString("name"), artist);
             if (seconds > 0 ? Math.abs(o.optLong("duration") / 1000.0 - seconds) <= 3 : artistOk) {
-                id = o.optLong("id");
-                durMs = o.optLong("duration");
                 JSONObject al = o.optJSONObject("album");
-                album = al == null ? "" : al.optString("name", "");
+                if (albumOut != null && albumOut.length > 0) albumOut[0] = al == null ? "" : al.optString("name", "");
+                return new long[] { o.optLong("id"), o.optLong("duration") };
             }
         }
-        if (id < 0) {
-            Log.i(TAG, "netease none");
-            return NONE;
-        }
-        if (!visibility.active()) return null;
-        String lyric = get(NETEASE + "song/lyric?lv=1&id=" + id);
-        JSONObject lrc = lyric == null ? null : new JSONObject(lyric).optJSONObject("lrc");
+        return null;
+    }
+
+    /** NetEase 가사 JSON 파싱. code != 200 이면 IOException 으로 일시 실패 처리해 7일 NONE 고착을 막는다. */
+    static String parseNeteaseLyric(String lyric, String album, long durMs) throws IOException, JSONException {
+        if (lyric == null) return NONE;
+        JSONObject root = new JSONObject(lyric);
+        int code = root.optInt("code", 200);
+        if (code != 200) throw new IOException("NetEase lyric code " + code);
+        JSONObject lrc = root.optJSONObject("lrc");
         String text = lrc == null ? "" : CREDIT.matcher(lrc.optString("lyric", "")).replaceAll("").trim();
         if (text.isEmpty()) return NONE;
         boolean synced = text.matches("(?s)\\s*\\[\\d+:\\d+.*");
         Log.i(TAG, "netease " + (synced ? "synced" : "plain"));
-        JSONObject out = new JSONObject().put("synced", synced ? text : "").put("plain", synced ? "" : text).put("album", album);
+        JSONObject out = new JSONObject().put("synced", synced ? text : "").put("plain", synced ? "" : text)
+            .put("album", album == null ? "" : album);
         if (durMs > 0) out.put("dur", Math.round(durMs / 1000.0));
         return out.toString();
     }
@@ -412,7 +452,7 @@ final class StockLyrics {
         }
     }
 
-    private static final class CachedHit {
+    static final class CachedHit {
         final String json;
         final long lastModified;
 
@@ -422,22 +462,44 @@ final class StockLyrics {
         }
     }
 
-    /** 1차(/sdcard) → 2차(/data/nemesis) → 구 내부 캐시 순으로 찾고, 내부 캐시분은 영속 폴더로 옮긴다. */
-    private CachedHit readAny(String name, String key) {
+    /** 1차(/sdcard) → 2차(/data/nemesis) → 구 내부 캐시 순으로 찾는다. 상위 경로에 NONE 이 있어도 하위에 유효 가사가 있으면 우선한다. */
+    CachedHit readAny(String name, String key) {
         synchronized (CACHE_IO_LOCK) {
-            File primary = new File(keepDir, name);
-            String json = read(primary, key);
-            if (json != null) return new CachedHit(json, primary.lastModified());
-            File secondary = new File(backupKeepDir, name);
-            json = read(secondary, key);
-            if (json != null) return new CachedHit(json, secondary.lastModified());
-            File legacy = new File(dir, name);
-            json = read(legacy, key);
-            if (json != null) {
-                writePersistentLocked(name, key, json);
-                return new CachedHit(json, legacy.lastModified());
+            CachedHit noneHit = null;
+            if (keepDir != null) {
+                File primary = new File(keepDir, name);
+                String json = read(primary, key);
+                if (json != null) {
+                    if (!NONE.equals(json)) return new CachedHit(json, primary.lastModified());
+                    noneHit = new CachedHit(json, primary.lastModified());
+                }
             }
-            return null;
+            if (backupKeepDir != null) {
+                File secondary = new File(backupKeepDir, name);
+                String json = read(secondary, key);
+                if (json != null) {
+                    if (!NONE.equals(json)) {
+                        if (keepDir != null) writeAtomic(keepDir, name, key, json, false);
+                        return new CachedHit(json, secondary.lastModified());
+                    }
+                    if (noneHit == null) noneHit = new CachedHit(json, secondary.lastModified());
+                }
+            }
+            if (dir != null) {
+                File legacy = new File(dir, name);
+                String json = read(legacy, key);
+                if (json != null) {
+                    if (!NONE.equals(json)) {
+                        writePersistentLocked(name, key, json, null, null, 0);
+                        return new CachedHit(json, legacy.lastModified());
+                    }
+                    if (noneHit == null) {
+                        writePersistentLocked(name, key, json, null, null, 0);
+                        noneHit = new CachedHit(json, legacy.lastModified());
+                    }
+                }
+            }
+            return noneHit;
         }
     }
 
@@ -502,29 +564,31 @@ final class StockLyrics {
         }
     }
 
-    private void writePersistent(String name, String key, String json) {
+    void writePersistent(String name, String key, String json, String title, String artist, int seconds) {
         synchronized (CACHE_IO_LOCK) {
-            writePersistentLocked(name, key, json);
+            writePersistentLocked(name, key, json, title, artist, seconds);
         }
     }
 
-    private void writePersistentLocked(String name, String key, String json) {
-        if (writeAtomic(keepDir, name, key, json, false)) {
+    private void writePersistentLocked(String name, String key, String json, String title, String artist, int seconds) {
+        boolean wroteKeep = keepDir != null && writeAtomic(keepDir, name, key, json, false);
+        if (wroteKeep) {
             maybePruneLocked(keepDir);
-            return;
-        }
-        if (writeAtomic(backupKeepDir, name, key, json, true)) {
+        } else if (backupKeepDir != null && writeAtomic(backupKeepDir, name, key, json, true)) {
             maybePruneLocked(backupKeepDir);
-            return;
+        } else if (dir != null) {
+            Log.w(TAG, "lyrics persistent storage unavailable; falling back to app cache");
+            writeAtomic(dir, name, key, json, false);
         }
-        Log.w(TAG, "lyrics persistent storage unavailable; falling back to app cache");
-        writeAtomic(dir, name, key, json, false);
+        if (json != null && !NONE.equals(json) && title != null && !title.trim().isEmpty()) {
+            updateAliasIndexLocked(title.trim(), artist == null ? "" : artist.trim(), seconds, json);
+        }
     }
 
     private void maybePruneLocked(File folder) {
         if (++writesSincePrune >= 50) {
             writesSincePrune = 0;
-            prune(folder);
+            prune(folder, KEEP_MAX_FILES);
         }
     }
 
@@ -533,8 +597,7 @@ final class StockLyrics {
 
     /**
      * 가사 미리 받기(LyricsPrefetch)용: request() 와 같은 저장 규칙으로 한 곡을 부르는 스레드에서 바로 처리한다.
-     * key 는 화면과 같은 "제목
-가수". 이미 있으면 PRE_CACHED, Wi-Fi 가 아니면 PRE_NO_WIFI(받지 않음).
+     * key 는 화면과 같은 "제목\n가수". 이미 있으면 PRE_CACHED, Wi-Fi 가 아니면 PRE_NO_WIFI(받지 않음).
      */
     int prefetchSync(String key, String title, String artist, int seconds, final Visibility visibility) {
         String name = Integer.toHexString(key.hashCode()) + ".json";
@@ -543,26 +606,46 @@ final class StockLyrics {
         if (json == null || NONE.equals(json)) {
             String alias = aliasLookup(title, artist, seconds);
             if (alias != null) {
-                writePersistent(name, key, alias);
+                writePersistent(name, key, alias, title, artist, seconds);
                 return PRE_CACHED;
             }
         }
-        boolean staleNone = NONE.equals(json) && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS;
-        if (json != null && !staleNone) return PRE_CACHED;
-        SharedPreferences fails = app.getSharedPreferences(FAIL_PREFS, Context.MODE_PRIVATE);
-        long failedAt = fails.getLong(name, 0L);
+        boolean staleNone = NONE.equals(json) && hit != null && System.currentTimeMillis() - hit.lastModified > NONE_RETRY_MS;
+        boolean mismatch = json != null && !NONE.equals(json) && seconds > 0 && lengthMismatch(json, seconds);
+        if (json != null && !staleNone && !mismatch) return PRE_CACHED;
+        String otherVersion = mismatch ? json : null;
+        SharedPreferences fails = app == null ? null : app.getSharedPreferences(FAIL_PREFS, Context.MODE_PRIVATE);
+        long failedAt = fails == null ? 0L : fails.getLong(name, 0L);
         long now = System.currentTimeMillis();
-        if (failedAt > 0 && now - failedAt >= 0 && now - failedAt < FAIL_RETRY_MS) return PRE_SKIPPED;
-        if (!isWifiConnected(app)) return PRE_NO_WIFI;
+        if (failedAt > 0 && now - failedAt >= 0 && now - failedAt < FAIL_RETRY_MS) {
+            return otherVersion != null ? PRE_CACHED : PRE_SKIPPED;
+        }
+        if (!wifiAvailable()) return otherVersion != null ? PRE_CACHED : PRE_NO_WIFI;
         synchronized (IN_FLIGHT_KEYS) {
-            if (!IN_FLIGHT_KEYS.add(key)) return PRE_CACHED;
+            while (IN_FLIGHT_KEYS.contains(key)) {
+                try { IN_FLIGHT_KEYS.wait(500); } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                    return otherVersion != null ? PRE_CACHED : PRE_FAILED;
+                }
+                if (!visibility.active()) return otherVersion != null ? PRE_CACHED : PRE_FAILED;
+            }
+            CachedHit afterWait = readAny(name, key);
+            String afterJson = afterWait == null ? null : afterWait.json;
+            boolean afterStaleNone = NONE.equals(afterJson) && afterWait != null
+                && System.currentTimeMillis() - afterWait.lastModified > NONE_RETRY_MS;
+            boolean afterMismatch = afterJson != null && !NONE.equals(afterJson)
+                && seconds > 0 && lengthMismatch(afterJson, seconds);
+            if (afterJson != null && !afterStaleNone && !afterMismatch) return PRE_CACHED;
+            IN_FLIGHT_KEYS.add(key);
         }
         String got;
         try {
-            got = fetch(title, artist, seconds, new Visibility() {
-                @Override public boolean active() { return visibility.active() && isWifiConnected(app); }
+            got = fetchOnline(title, artist, seconds, new Visibility() {
+                @Override public boolean active() { return visibility.active() && wifiAvailable(); }
             });
-            if (got != null) writePersistent(name, key, got);
+            if (got != null && (otherVersion == null || !NONE.equals(got))) {
+                writePersistent(name, key, got, title, artist, seconds);
+            }
         } finally {
             synchronized (IN_FLIGHT_KEYS) {
                 IN_FLIGHT_KEYS.remove(key);
@@ -570,11 +653,13 @@ final class StockLyrics {
             }
         }
         if (got == null) {
+            if (otherVersion != null) return PRE_CACHED;
             // 멈춤·Wi-Fi 끊김으로 못 받은 것은 실패로 적지 않는다(다음에 바로 다시 받게).
-            if (visibility.active() && isWifiConnected(app)) noteFailure(fails, name, now);
+            if (fails != null && visibility.active() && wifiAvailable()) noteFailure(fails, name, now);
             return PRE_FAILED;
         }
-        if (failedAt > 0) fails.edit().remove(name).apply();
+        if (otherVersion != null && NONE.equals(got)) return PRE_CACHED;
+        if (fails != null && failedAt > 0) fails.edit().remove(name).apply();
         return NONE.equals(got) ? PRE_NONE : PRE_SAVED;
     }
 
@@ -623,19 +708,21 @@ final class StockLyrics {
         return out;
     }
 
-    private static java.util.Set<String> artistVariants(String artist) {
+    static java.util.Set<String> artistVariants(String artist) {
         java.util.Set<String> out = new java.util.HashSet<String>();
-        for (String part : (artist == null ? "" : artist).split("(?i)\\s*(?:,|&|/|·|\\sx\\s|\\sand\\s|\\s?feat\\.?\\s|\\s?ft\\.?\\s)\\s*")) {
+        String clean = artist == null ? "" : artist.trim();
+        if (!clean.isEmpty()) out.addAll(variants(clean));
+        for (String part : clean.split("(?i)\\s*(?:,|&|/|·|\\sx\\s|\\sand\\s|\\s?feat\\.?\\s|\\s?ft\\.?\\s)\\s*")) {
             if (!part.trim().isEmpty()) out.addAll(variants(part.trim()));
         }
         return out;
     }
 
     /**
-     * 정확한 키가 없을 때 USB 제목 색인(t*.json)에서 찾는다: 제목 별칭이 같고, 가수 별칭이 겹치거나 곡 길이가 2초 안.
+     * 정확한 키가 없을 때 제목 색인(t*.json)에서 찾는다: 제목 별칭이 같고, 가수 별칭이 겹치거나 곡 길이가 2초 안.
      * 둘 다 안 맞으면(같은 제목 다른 곡일 수 있음) 쓰지 않는다.
      */
-    private String aliasLookup(String title, String artist, int seconds) {
+    String aliasLookup(String title, String artist, int seconds) {
         java.util.Set<String> artists = artistVariants(artist);
         for (String nt : variants(title)) {
             if (nt.length() < 2) continue;
@@ -643,8 +730,8 @@ final class StockLyrics {
             String name = "t" + Integer.toHexString(key.hashCode()) + ".json";
             String body;
             synchronized (CACHE_IO_LOCK) {
-                body = read(new File(keepDir, name), key);
-                if (body == null) body = read(new File(backupKeepDir, name), key);
+                body = keepDir == null ? null : read(new File(keepDir, name), key);
+                if (body == null && backupKeepDir != null) body = read(new File(backupKeepDir, name), key);
             }
             if (body == null) continue;
             try {
@@ -667,9 +754,184 @@ final class StockLyrics {
         return null;
     }
 
+    /** 온라인 저장·기존 캐시 백필 시 제목 별칭 색인(t*.json)을 병합 갱신한다(CACHE_IO_LOCK 보유 상태). */
+    private void updateAliasIndexLocked(String title, String artist, int seconds, String json) {
+        try {
+            JSONObject raw = new JSONObject(json);
+            String synced = raw.optString("synced", "");
+            String plain = raw.optString("plain", "");
+            if (synced.isEmpty() && plain.isEmpty()) return;
+            int dur = raw.optInt("dur", 0);
+            if (dur <= 0 && seconds > 0) dur = seconds;
+            java.util.Set<String> av = artistVariants(artist);
+            if (av.isEmpty() && dur <= 0) return;
+            JSONObject cleanL = new JSONObject().put("synced", synced).put("plain", plain)
+                .put("album", raw.optString("album", ""));
+            if (dur > 0) cleanL.put("dur", dur);
+            JSONObject entry = new JSONObject();
+            JSONArray aArr = new JSONArray();
+            for (String s : av) aArr.put(s);
+            entry.put("a", aArr).put("d", dur).put("l", cleanL);
+            JSONArray single = new JSONArray().put(entry);
+            for (String nt : variants(title)) {
+                if (nt.length() < 2) continue;
+                String aKey = '\u0001' + nt;
+                String aName = "t" + Integer.toHexString(aKey.hashCode()) + ".json";
+                mergeAndWriteAliasLocked(aName, aKey, single);
+            }
+        } catch (JSONException ignored) { }
+    }
+
+    private void mergeAndWriteAliasLocked(String aName, String aKey, JSONArray incoming) {
+        String existingBody = keepDir == null ? null : read(new File(keepDir, aName), aKey);
+        if (existingBody == null && backupKeepDir != null) existingBody = read(new File(backupKeepDir, aName), aKey);
+        JSONArray list;
+        if (existingBody != null) {
+            try { list = new JSONArray(existingBody); } catch (JSONException bad) { list = new JSONArray(); }
+        } else {
+            list = new JSONArray();
+        }
+        boolean changed = false;
+        for (int k = 0; k < incoming.length(); k++) {
+            JSONObject inc = incoming.optJSONObject(k);
+            if (inc == null) continue;
+            JSONObject incL = inc.optJSONObject("l");
+            if (incL == null) continue;
+            java.util.Set<String> incA = jsonStringSet(inc.optJSONArray("a"));
+            int incD = inc.optInt("d", 0);
+            JSONObject matched = null;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject e = list.optJSONObject(i);
+                if (e == null) continue;
+                java.util.Set<String> curA = jsonStringSet(e.optJSONArray("a"));
+                boolean artistOverlap = false;
+                for (String s : incA) { if (curA.contains(s)) { artistOverlap = true; break; } }
+                int curD = e.optInt("d", 0);
+                boolean durClose = incD > 0 && curD > 0 && Math.abs(curD - incD) <= 2;
+                if (artistOverlap || durClose) { matched = e; break; }
+            }
+            try {
+                if (matched != null) {
+                    java.util.Set<String> curA = jsonStringSet(matched.optJSONArray("a"));
+                    int beforeSize = curA.size();
+                    curA.addAll(incA);
+                    if (curA.size() != beforeSize) {
+                        JSONArray mergedA = new JSONArray();
+                        for (String s : curA) mergedA.put(s);
+                        matched.put("a", mergedA);
+                        changed = true;
+                    }
+                    if (matched.optInt("d", 0) <= 0 && incD > 0) {
+                        matched.put("d", incD);
+                        changed = true;
+                    }
+                    JSONObject curL = matched.optJSONObject("l");
+                    if (curL == null || !curL.toString().equals(incL.toString())) {
+                        matched.put("l", incL);
+                        changed = true;
+                    }
+                } else if (list.length() < ALIAS_BUCKET_MAX) {
+                    list.put(inc);
+                    changed = true;
+                }
+            } catch (JSONException ignored) { }
+        }
+        if (!changed && existingBody != null) return;
+        String serialized = list.toString();
+        if (keepDir == null || !writeAtomic(keepDir, aName, aKey, serialized, false)) {
+            if (backupKeepDir != null) writeAtomic(backupKeepDir, aName, aKey, serialized, true);
+        }
+    }
+
+    private static java.util.Set<String> jsonStringSet(JSONArray arr) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            String v = arr.optString(i, "");
+            if (!v.isEmpty()) out.add(v);
+        }
+        return out;
+    }
+
+    /** 기존에 저장돼 있던 가사 파일(.json)의 제목 별칭 색인(t*.json)을 업데이트 후 1회 저우선순위 스레드에서 보강한다. */
+    void backfillAliasIndexAsync() {
+        if (aliasBackfillStarted || hasAliasBackfillMarker()) return;
+        aliasBackfillStarted = true;
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                backfillAliasIndexSync();
+            }
+        }, "k8-lyrics-alias-backfill");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    int backfillAliasIndexSync() {
+        if (hasAliasBackfillMarker()) return 0;
+        int indexed = 0;
+        File[] folders = new File[] { keepDir, backupKeepDir };
+        for (File folder : folders) {
+            if (folder == null || !folder.isDirectory()) continue;
+            String[] names = folder.list();
+            if (names == null) continue;
+            for (String n : names) {
+                if (!n.endsWith(".json") || n.startsWith("t")) continue;
+                String text;
+                try {
+                    text = new String(readAll(new FileInputStream(new File(folder, n))), "UTF-8");
+                } catch (IOException failure) {
+                    continue;
+                }
+                int cut = text.indexOf('\u0000');
+                if (cut <= 0) continue;
+                String key = text.substring(0, cut);
+                String json = text.substring(cut + 1);
+                if (NONE.equals(json)) continue;
+                int nl = key.indexOf('\n');
+                String title = (nl >= 0 ? key.substring(0, nl) : key).trim();
+                String artist = (nl >= 0 ? key.substring(nl + 1) : "").trim();
+                if (title.isEmpty()) continue;
+                synchronized (CACHE_IO_LOCK) {
+                    updateAliasIndexLocked(title, artist, 0, json);
+                }
+                indexed++;
+            }
+        }
+        writeAliasBackfillMarker();
+        Log.i(TAG, "alias index backfill: " + indexed + " songs");
+        return indexed;
+    }
+
+    private boolean hasAliasBackfillMarker() {
+        return (keepDir != null && new File(keepDir, ALIAS_BACKFILL_MARKER).isFile())
+            || (backupKeepDir != null && new File(backupKeepDir, ALIAS_BACKFILL_MARKER).isFile());
+    }
+
+    private void writeAliasBackfillMarker() {
+        byte[] data = "v1\n".getBytes();
+        if (writeMarkerFile(keepDir, data, false)) return;
+        writeMarkerFile(backupKeepDir, data, true);
+    }
+
+    private static boolean writeMarkerFile(File folder, byte[] data, boolean worldOpen) {
+        if (!ensureDir(folder, worldOpen)) return false;
+        File target = new File(folder, ALIAS_BACKFILL_MARKER);
+        try {
+            FileOutputStream out = new FileOutputStream(target);
+            try { out.write(data); } finally { out.close(); }
+            if (worldOpen) {
+                target.setReadable(true, false);
+                target.setWritable(true, false);
+            }
+            return true;
+        } catch (IOException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
     /**
      * USB 의 K8Home/lyrics 를 영속 폴더로 들여온다. 이미 가사가 있는 곡은 그대로 두고 "없음"·없는 곡만 채운다.
-     * 제목 색인(t*.json)은 USB 쪽으로 바꾼다. 들여온 곡 수(색인 제외)를 돌려준다.
+     * 제목 색인(t*.json)은 기존 차 내 색인과 병합한다. 들여온 곡 수(색인 제외)를 돌려준다.
      */
     int importFrom(File usbDir) {
         String[] names = usbDir.list();
@@ -688,16 +950,23 @@ final class StockLyrics {
             String key = text.substring(0, cut), json = text.substring(cut + 1);
             if (!(Integer.toHexString(key.hashCode()) + ".json").equals(n.startsWith("t") ? n.substring(1) : n)) continue;
             synchronized (CACHE_IO_LOCK) {
-                if (!n.startsWith("t")) {
-                    CachedHit have = readAny(n, key);
-                    if (have != null && !NONE.equals(have.json)) continue;
+                if (n.startsWith("t")) {
+                    try {
+                        mergeAndWriteAliasLocked(n, key, new JSONArray(json));
+                    } catch (JSONException ignored) { }
+                    continue;
                 }
-                if (!writeAtomic(keepDir, n, key, json, false) && !writeAtomic(backupKeepDir, n, key, json, true)) continue;
+                CachedHit have = readAny(n, key);
+                if (have != null && !NONE.equals(have.json)) continue;
+                boolean ok = (keepDir != null && writeAtomic(keepDir, n, key, json, false))
+                    || (backupKeepDir != null && writeAtomic(backupKeepDir, n, key, json, true));
+                if (!ok) continue;
             }
-            if (!n.startsWith("t")) added++;
+            added++;
         }
         synchronized (CACHE_IO_LOCK) {
-            prune(keepDir);
+            if (keepDir != null) prune(keepDir, KEEP_MAX_FILES);
+            if (backupKeepDir != null) prune(backupKeepDir, KEEP_MAX_FILES);
         }
         return added;
     }
@@ -706,32 +975,64 @@ final class StockLyrics {
     int storedCount() {
         synchronized (CACHE_IO_LOCK) {
             java.util.HashSet<String> unique = new java.util.HashSet<String>();
-            collectJsonNames(keepDir, unique);
-            collectJsonNames(backupKeepDir, unique);
+            if (keepDir != null) collectJsonNames(keepDir, unique);
+            if (backupKeepDir != null) collectJsonNames(backupKeepDir, unique);
             return unique.size();
         }
     }
 
+    /** 진단 로그(K8Diag)용 가사 저장소·색인 요약. */
+    String diagnostics() {
+        synchronized (CACHE_IO_LOCK) {
+            int[] keepStats = folderStats(keepDir);
+            int[] bakStats = folderStats(backupKeepDir);
+            return "keep(ok=" + (keepDir != null && keepDir.isDirectory() && keepDir.canWrite())
+                + ",songs=" + keepStats[0] + ",alias=" + keepStats[1] + ")"
+                + " bak(ok=" + (backupKeepDir != null && backupKeepDir.isDirectory() && backupKeepDir.canWrite())
+                + ",songs=" + bakStats[0] + ",alias=" + bakStats[1] + ")"
+                + " last=" + lastDiagEvent;
+        }
+    }
+
+    private static int[] folderStats(File folder) {
+        int songs = 0, alias = 0;
+        String[] names = folder == null ? null : folder.list();
+        if (names != null) {
+            for (String n : names) {
+                if (!n.endsWith(".json")) continue;
+                if (n.startsWith("t")) alias++; else songs++;
+            }
+        }
+        return new int[] { songs, alias };
+    }
+
     private static void collectJsonNames(File folder, java.util.Set<String> out) {
-        String[] names = folder.list();
+        String[] names = folder == null ? null : folder.list();
         if (names == null) return;
         for (String n : names) {
-            if (n.endsWith(".json") && !n.startsWith("t")) out.add(n);   // t*.json = USB 제목 색인(곡 수 아님)
+            if (n.endsWith(".json") && !n.startsWith("t")) out.add(n);   // t*.json = 제목 색인(곡 수 아님)
         }
     }
 
     static boolean wifiOn(Context context) { return isWifiConnected(context); }
 
-    /** 오래 남는 가사 폴더가 너무 커지지 않게: KEEP_MAX_FILES 를 넘으면 오래된 것부터 지운다. */
-    private void prune(File folder) {
-        File[] files = folder.listFiles();
-        if (files == null || files.length <= KEEP_MAX_FILES) return;
+    /** 오래 남는 가사 폴더가 너무 커지지 않게: maxFiles 를 넘으면 일반 곡 캐시만 오래된 것부터 지운다(t*.json 색인은 보호). */
+    void prune(File folder, int maxFiles) {
+        File[] all = folder == null ? null : folder.listFiles();
+        if (all == null) return;
+        List<File> songFiles = new ArrayList<File>();
+        for (File f : all) {
+            String n = f.getName();
+            if (n.endsWith(".json") && !n.startsWith("t")) songFiles.add(f);
+        }
+        if (songFiles.size() <= maxFiles) return;
+        File[] files = songFiles.toArray(new File[songFiles.size()]);
         final java.util.HashMap<File, Long> mtime = new java.util.HashMap<File, Long>();   // 정렬 중 stat 반복을 막는다
         for (File f : files) mtime.put(f, f.lastModified());
         Arrays.sort(files, new java.util.Comparator<File>() {
             @Override public int compare(File a, File b) { return Long.compare(mtime.get(a), mtime.get(b)); }
         });
-        int remove = files.length - KEEP_MAX_FILES + KEEP_MAX_FILES / 10;
+        int remove = files.length - maxFiles + Math.max(1, maxFiles / 10);
         for (int i = 0; i < remove && i < files.length; i++) files[i].delete();
         Log.i(TAG, "lyrics keep pruned " + remove + " in " + folder);
     }

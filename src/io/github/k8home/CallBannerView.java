@@ -25,23 +25,32 @@ final class CallBannerView extends LinearLayout {
 
     private final TextView subView;
     private final TextView whoView;
+    private final TextView answerBtn;
+    private final TextView rejectBtn;
+    private final TextView openBtn;
     private final GradientDrawable bgDrawable;
     private final GradientDrawable closeBgDrawable;
     private int appliedNight = -1;
 
     CallBannerView(Context context, int displayWidth, OnClickListener onOpen, OnClickListener onClose) {
+        this(context, displayWidth, null, null, onOpen, onClose);
+    }
+
+    CallBannerView(Context context, int displayWidth,
+                   OnClickListener onAnswer, OnClickListener onReject,
+                   OnClickListener onOpen, OnClickListener onClose) {
         super(context);
         float s = displayWidth / (float) REFERENCE_WIDTH;
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setPadding(Math.round(20f * s), 0, Math.round(16f * s), 0);
+        setPadding(Math.round(18f * s), 0, Math.round(14f * s), 0);
 
         bgDrawable = new GradientDrawable();
         bgDrawable.setCornerRadius(24f * s);
         bgDrawable.setStroke(Math.max(1, Math.round(1.5f * s)), 0x38ffffff);
         setBackground(bgDrawable);
 
-        int icoSz = Math.round(64f * s);
+        int icoSz = Math.round(58f * s);
         View ico = new View(context) {
             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path phonePath = new Path();
@@ -97,20 +106,54 @@ final class CallBannerView extends LinearLayout {
         metaLp.rightMargin = Math.round(14f * s);
         addView(meta, metaLp);
 
-        TextView openBtn = new TextView(context);
-        openBtn.setText("통화 화면");
-        openBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 21f * s);
-        openBtn.setTextColor(0xffffffff);
-        openBtn.setGravity(Gravity.CENTER);
-        GradientDrawable openBg = new GradientDrawable();
-        openBg.setCornerRadius(30f * s);
-        openBg.setColor(0xff1e8a79);
-        openBtn.setBackground(openBg);
-        openBtn.setOnClickListener(onOpen);
-        LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
-            Math.round(128f * s), Math.round(58f * s));
-        openLp.rightMargin = Math.round(12f * s);
-        addView(openBtn, openLp);
+        if (onAnswer != null && onReject != null) {
+            int actSz = Math.round(56f * s);
+            answerBtn = new TextView(context);
+            answerBtn.setText("받기");
+            answerBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * s);
+            answerBtn.setTextColor(0xffffffff);
+            answerBtn.setGravity(Gravity.CENTER);
+            GradientDrawable ansBg = new GradientDrawable();
+            ansBg.setShape(GradientDrawable.OVAL);
+            ansBg.setColor(0xff2b8ae2);
+            answerBtn.setBackground(ansBg);
+            answerBtn.setOnClickListener(onAnswer);
+            LinearLayout.LayoutParams ansLp = new LinearLayout.LayoutParams(actSz, actSz);
+            ansLp.rightMargin = Math.round(10f * s);
+            addView(answerBtn, ansLp);
+
+            rejectBtn = new TextView(context);
+            rejectBtn.setText("끊기");
+            rejectBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * s);
+            rejectBtn.setTextColor(0xffffffff);
+            rejectBtn.setGravity(Gravity.CENTER);
+            GradientDrawable rejBg = new GradientDrawable();
+            rejBg.setShape(GradientDrawable.OVAL);
+            rejBg.setColor(0xffd6454b);
+            rejectBtn.setBackground(rejBg);
+            rejectBtn.setOnClickListener(onReject);
+            LinearLayout.LayoutParams rejLp = new LinearLayout.LayoutParams(actSz, actSz);
+            rejLp.rightMargin = Math.round(10f * s);
+            addView(rejectBtn, rejLp);
+            openBtn = null;
+        } else {
+            answerBtn = null;
+            rejectBtn = null;
+            openBtn = new TextView(context);
+            openBtn.setText("통화 화면");
+            openBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 21f * s);
+            openBtn.setTextColor(0xffffffff);
+            openBtn.setGravity(Gravity.CENTER);
+            GradientDrawable openBg = new GradientDrawable();
+            openBg.setCornerRadius(30f * s);
+            openBg.setColor(0xff1e8a79);
+            openBtn.setBackground(openBg);
+            openBtn.setOnClickListener(onOpen);
+            LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
+                Math.round(128f * s), Math.round(58f * s));
+            openLp.rightMargin = Math.round(12f * s);
+            addView(openBtn, openLp);
+        }
 
         TextView closeBtn = new TextView(context);
         closeBtn.setText("✕");
@@ -155,6 +198,12 @@ final class CallBannerView extends LinearLayout {
         subView.setText(sb.toString());
         String who = PopupGuardService.callCaller;
         whoView.setText((who == null || who.isEmpty()) ? "전화 통화" : who);
+        if (answerBtn != null && rejectBtn != null) {
+            int code = PopupGuardService.callStateCode;
+            boolean incoming = code == 6 || code == 9;
+            answerBtn.setVisibility(incoming ? View.VISIBLE : View.GONE);
+            rejectBtn.setText(incoming ? "거절" : "끊기");
+        }
     }
 
     static String formatElapsed(long startedAt) {

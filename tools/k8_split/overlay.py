@@ -54,6 +54,52 @@ def cover(folder):
         ('return handled;', 'return true;'),
         ('view.cancelGesture();','''view.removeCallbacks(view.finishExit);
             view.clearAnimation();view.cancelGesture();'''),
+        # 1.0.51(K8 home 1.0.89): 홈 사이드 공조바(오른쪽 94px) 앞에서 카드가 끝나게 오른쪽만 줄인다(깃허브 rail_width 방식).
+        # 홈이 io.github.k8home.SIDE_CLIMATE_RAIL(sticky, extra rail = 1920 기준 px)을 보낸다. 공조바가 없으면 0.
+        ('setClickable(true);', '''setClickable(true);
+            rail=railFromHome(root.getContext());'''),
+        ('private static final int INSET=12;', '''private static final int INSET=12;
+        private int rail;
+        private static final String RAIL_ACTION="io.github.k8home.SIDE_CLIMATE_RAIL";
+        private android.content.BroadcastReceiver railReceiver;
+        private int railFromHome(android.content.Context c){
+            try{
+                android.content.Intent last=c.getApplicationContext().registerReceiver(null,new android.content.IntentFilter(RAIL_ACTION));
+                return last==null?0:Math.max(0,Math.min(200,last.getIntExtra("rail",0)));
+            }catch(RuntimeException e){return 0;}
+        }
+        private void applyInset(){
+            int inset = rounded ? INSET : 0;
+            setPadding(inset,inset,inset+rail,inset);
+            updateOutline(getWidth(),getHeight());
+            invalidate();
+        }
+        @Override protected void onAttachedToWindow(){
+            super.onAttachedToWindow();
+            if(railReceiver!=null)return;
+            railReceiver=new android.content.BroadcastReceiver(){public void onReceive(android.content.Context c,android.content.Intent i){
+                int next=Math.max(0,Math.min(200,i.getIntExtra("rail",0)));
+                if(next!=rail){rail=next;applyInset();}
+            }};
+            try{
+                android.content.Intent last=getContext().getApplicationContext().registerReceiver(railReceiver,new android.content.IntentFilter(RAIL_ACTION));
+                int next=last==null?0:Math.max(0,Math.min(200,last.getIntExtra("rail",0)));
+                if(next!=rail){rail=next;applyInset();}
+            }catch(RuntimeException e){railReceiver=null;}
+        }'''),
+        ('''            int inset = rounded ? INSET : 0;
+            setPadding(inset,inset,inset,inset);
+            updateOutline(getWidth(),getHeight());
+            invalidate();''', '''            applyInset();'''),
+        ('outline.addRoundRect(new android.graphics.RectF(INSET, INSET, w-INSET, h-INSET),',
+         'outline.addRoundRect(new android.graphics.RectF(INSET, INSET, w-INSET-rail, h-INSET),'),
+        ('outline.addRect(0,0,w,h,android.graphics.Path.Direction.CW);',
+         'outline.addRect(0,0,w-rail,h,android.graphics.Path.Direction.CW);'),
+        ('''            cancelGesture(); super.onDetachedFromWindow();''', '''            if(railReceiver!=null){
+                try{getContext().getApplicationContext().unregisterReceiver(railReceiver);}catch(RuntimeException ignored){}
+                railReceiver=null;
+            }
+            cancelGesture(); super.onDetachedFromWindow();'''),
     ])
 
 

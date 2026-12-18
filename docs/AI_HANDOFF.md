@@ -1,5 +1,81 @@
 # K8 Gen5W 홈
 
+## 1.0.88~1.0.89 · 공조바 터치 겹침·밀어서 분할 열기·분할 카드 = 공조바 앞에서 끝남(분할 모듈 1.0.51) (2026-12-18, Claude)
+
+- 공조바 터치 겹침: 분할을 닫으면 순정 `SS_Button_Window`(투명하게 숨긴 손잡이, x 1840..1920·y 264..456)가 공조바보다 위층이라 풍량~AUTO 터치를 가로챘다(실차 dumpsys).
+  → 공조바가 붙어 있는 동안 `railOwnsEdge` 로 `requestSplitButton(false)` 유지, 떼면 되돌림.
+- 분할 열기: 공조바를 왼쪽으로 밀면 열기, 오른쪽으로 밀면 닫기(`ClimateRailView` 가로 34px 이상·세로의 1.4배, `split-open|close` → `changeSplitScreen`).
+- 오른쪽 열선·통풍 카드(`ClimateSheetService.toggleSide`, `climate_sheet.html?side=1`, 창 1280..1826×626, 카드 522×602): 1.0.90 에서 온도 글자로 열림(WAM 은 열선/통풍 선택).
+- 분할 카드 비율(깃허브 rail_width 방식): 홈이 sticky 방송 `io.github.k8home.SIDE_CLIMATE_RAIL`(extra rail=94, 공조바 없으면 0, 권한 BROADCAST_STICKY)을 보내고
+  분할 모듈 `custom-split-main` **1.0.51**(`tools/k8_split/overlay.py` cover 패치)의 `StockPanelCover.Cover` 가 오른쪽 여백을 12+rail 로 → 카드 616 → 522.
+  그래서 홈 좁은 틀(`k8_split_*_narrow`)은 1.0.87 의 "522|94 빈칸" 감싸기를 다시 뺌(카드가 이미 522). **홈 1.0.89+ 와 분할 모듈 1.0.51 을 같이 깔 것**(하나만이면 이중 축소 또는 가려짐).
+
+## 1.0.90 · 사이드 공조바 좌석: 열선 주황·통풍 하늘색·단수 바로잡음 · WAM = 열선/통풍 선택(기억) (2026-12-18, Claude)
+- 좌석 막대가 거꾸로 그려졌다: StockCabin 값은 2 끔, 3/4/5 통풍 1/2/3단, 6/7/8 열선 1/2/3단인데 `ClimateRailView.drawSeatBars` 가 3~5 를 열선(주황)·6~8 을 통풍으로, 단수도 뒤집어 그렸다 → 고침. 누를 때 순서(StockCabin.seat 열선 8→7→6→2 = 3단→2단→1단→끔)는 원래 맞았고 그림만 반대였다.
+- WAM 글자 = 좌석 버튼 모드 토글(켜짐 열선 주황 밑줄 / 꺼짐 통풍). `ThemePrefs.seatWarm`(기본 켜짐)로 시동 다시 켜도 기억. 열선만(옵션 1·2)·통풍만(3·4) 좌석은 모드와 상관없이 그 기능. 오른쪽 열선·통풍 카드(1.0.88 "wam" 동작)는 온도 글자를 누르면 열림.
+- 버전: 트리가 이미 1.0.89(317)로 올라가 있어(다른 세션) 1.0.90(318) 사용.
+
+## 1.0.87 · 사이드 공조바 94px(하단바 높이) · 분할 카드가 공조바 앞에서 끝남 · 아이콘 1.2배 (2026-12-18, Claude, 에뮬레이터·실차 설치 확인, 미커밋)
+
+- 사용자: 공조바를 옆으로 넓히고(하단바 비율과 같게), 분할 화면이 공조바에 가려지니 깃허브(neev-c5g new-gen-theme, 분할 카드 = 640 − 공조바 − 여백) 비율처럼, 아이콘도 자연스럽게.
+- 원인(실차 화면): 좁은 카드(540) 그림을 만들어도 RemoteViews 틀이 616 전체(`match_parent`)라 그림이 늘어 공조바 밑에 깔림("주행 가능 거리" 잘림).
+- 공조바 폭 76 → 94(= 하단바 높이 94). `ThemePrefs.sideClimateRailRef`(우리 공조바 94 · HMG 연동 76 · 꺼짐 0)로 하단바 폭(0..1826)·안내 단추 이동·`navbar.html` `setSideClimate(on, ref)`(`body.rail94`: 하단바 1826, 나우플레이 1292..1826).
+- 분할 카드: `WIDTH_NARROW` 540 → 522(616−94). 좁은 틀 `k8_split_widget_narrow`·`k8_split_tiled_narrow`(새), `k8_split_hybrid_narrow`(좌우 137)·`k8_split_mydrive_tiled_narrow`(위아래 46·510)를 "내용 522 | 빈칸 94" 가로 줄로 감쌈(호스트가 루트 여백을 지워 안쪽에서 나눔). HMG 연동 모드(76)에서도 522라 18px 여유가 남음.
+- 공조바 그림: `REF_W`=94, cx=47.5, 글자·아이콘 19개를 제자리 기준 1.2배(`ICON_K`).
+- 실차(10:59): 공조바 1826..1920, 하이브리드 카드 내용이 1814 안에서 끝나 "주행 가능 거리 306km" 다 보임, 하단바 정렬 OK. c30 0 · bar_guard 32 같음. 설정은 차에서 "공조바 + 정렬"로 켜 둠.
+- 남은 것: 순정·다른 분할 위젯(우리 것 아님)은 여전히 616 폭이라 오른쪽이 공조바 밑에 깔림. 공조바를 켜는 순간 한 번 테마 연결이 끊겼으나(10:3x) 로그가 밀려 원인 못 봄, 이후 재현 안 됨.
+
+## 1.0.86 · 사이드 공조 열선 칸 = 바로 열선 (2026-12-18, Claude, 에뮬레이터 확인, 실차 미설치, 미커밋)
+
+- 사용자: 사이드 공조(내비 오른쪽 `ClimateRailView`)의 열선시트를 누르면 아래 공조 팝업이 올라오는데, 바로 열선이 바뀌어야 한다.
+- 운전석·조수석 좌석 칸(ZONE_DRV_SEAT·ZONE_PS_SEAT)이 `wam`(팝업) 대신 `seat-drv|ast-heat`(통풍만 있는 좌석 옵션 3·4 는 `-vent`)을 보내고,
+  `NavBarService.handleClimateRailAction` 이 공조 시트와 같은 `StockCabin.seat()` 순환(강→중→약→끔)을 부름. 온도 숫자·WAM 칸은 그대로 팝업.
+- 에뮬레이터: 열선 칸 누름 → 팝업 안 뜨고 `K8Cabin FAILED vr 30(8)`(에뮬레이터엔 차 라이브러리 없음 = 강단 8 전송 시도), WAM → 팝업. c30 0·bar_guard 32 같음.
+- 산출 `private/k8-1.0.86-pc/`(USB sha256 `f9945884…7b137`). ClimateRailView·1.0.75~85 변경이 다른 세션 미커밋이라 이 수정도 커밋 안 함.
+- 차에서 볼 것: 열선 칸 누를 때마다 좌석 열선 단계·막대 불이 바뀌는지(0.35초 뒤 상태 다시 읽음), 통풍 좌석이면 통풍이 도는지.
+
+## 1.0.79 · 홈 2D 지도·전국 지도 자료 시뮬레이터 검수와 수정 (2026-12-18, Claude, PC·에뮬레이터 확인, 실차 미설치)
+
+- 사용자: 전국 지도 자료(k8map2d.pack)·1.0.77 을 시뮬레이터로 주행·확대축소·분할화면 전환하며 이름 겹침·깨짐·렉·메모리 누수 검수, 문제는 고치고 재검증·구형 브라우저·상하단바·정적 검사까지. 차량 설치 금지.
+- 새 검수 도구: `node tools/emu_map2d.cjs --soak <바퀴>`(7곳 주행 20/60/100km/h·축척 3번·테마·주야간·분할 칸 열고 닫기·가짜 내비 왕복, 바퀴마다 GC 뒤 meminfo, 끝에 프레임·큰 그림 시간·메모리 변화·FATAL/OOM/ANR), `--at 위도,경도,방위:이름`(정차 사진).
+- 결과(1.0.77 6바퀴 · 1.0.79 10바퀴 · 최종 지도 3바퀴): 죽음·멈춤·메모리 부족 0. Java 힙 16.7MB 고정, 네이티브는 주야간 따라 약 35↔52MB 오가고 4바퀴 뒤 멈춤(누수 아님). 프레임 평균 0.8ms·p95 1.8ms·최대 27ms, UI 스레드 객체 생성 0. 이름표끼리 겹침 0.
+- 고친 것: ① 쓰레기 건물 이름("빌딩·내제1·출구외·출구사이·홈플러스내·계단옆·왼편·부분·아빌딩" 등) `map2d_build.py` `SG_JUNK`·`SG_GENERIC` 보강(전국 14.4만 이름 훑어 좋은 이름은 남김 확인) ② 같은 이름 나란히 두 번 → 자료(`label_near`, 점 건물 이름 104,004 → 96,658)와 앱(`Map2dView.nameShown`) 둘 다 ③ 이름표·도로 이름이 경로선을 가림 → `Map2dView.keepRouteClear` ④ 카드 가장자리 도로 이름 잘림 → 돌린 글자 상자 전체 검사.
+- 고치지 않음: 에뮬레이터에만 뜨는 `NavBarService` "leaked ServiceConnection"(순정 내비 없는 에뮬레이터에서 bindService false, 차는 해당 없음, 다른 창이 그 파일 작업 중이라 손대지 않음).
+- 검사: `build_nemesis` c30_check 0 · legacy clamp 0 · bar_guard 32화면 같음, `test_nav_lanes`·`test_lyrics_cache`·`top_status_check`·`map_snapshot_check` 통과, `emu_map2d --list` 경로선 이유 순서 그대로.
+- 산출: `deliverables/검수전/k8home-1.0.79.apk`(307), `Gen5W-ccNC-Home-NEMESIS-1.0.79-USB.zip`(sha256 `f78a195e…f072`). 작업 트리 그대로 빌드라 **다른 창의 1.0.78 가사 작업(미커밋)도 들어 있음**. 지도 자료 `deliverables/검수전/지도자료-USB/K8Home/map2d/k8map2d.pack` = `private/map2d/korea-1079c.pack`(172,113,970 B, md5 `fedc5242…7bae`), 예전 것 `private/map2d/korea-1077.pack`.
+- 참고: `map2d_build.py` 가 끝낸 `.pack` 이 나중에 `.pack.tmp` 로 바뀌어 있던 일이 두 번 있음(원인 미상, 다른 프로그램 추정). 쓰기 전 이름·크기 확인할 것.
+
+## 1.0.77 · 홈 2D 지도 건물·가게 이름 보강(공공 상가정보) (2026-12-18, Claude, PC·에뮬레이터 확인, 실차 미설치)
+
+- 사용자: "지도 더 좋은 소스 없나?" → 소상공인시장진흥공단 상가(상권)정보(공공데이터포털, 이용허락 제한 없음, 275만 곳, 건물명 칸 포함)를 OSM 에 더함. 카카오·네이버 등은 약관상 저장 불가, 도로명주소 전자지도는 신청·심사 필요라 뺌. 자세히 `docs/홈지도-2D-연구.md` 1.0.77.
+- `tools/map2d_build.py --sangga <zip>`(원본 `%LOCALAPPDATA%\k8-tools\pubdata\sangga\sangga.zip`): 전국 건물 윤곽 이름 +53,791 · 점 건물 이름 +104,004 · 가게 이름 +636,383. 자료 151.7 → 164.2MB(`private/map2d/korea-1077.pack`, 바다 포함, 22분). USB 폴더 `deliverables/검수전/지도자료-USB/K8Home/map2d/k8map2d.pack` 교체(예전 것 `private/map2d/korea-usb-before1077.pack`).
+- 앱(`Map2dView.drawLabels`): 화면 이름표 상한 건물 18→22, 가게 7→10.
+- 확인: `node tools/emu_map2d.cjs --pack <pack> --at 36.0399,129.3640,20:pohang-new`(새 `--at` 옵션: 그 자리 정차 사진) — 포항 중앙상가 둘레 이름표 7 → 15개(`private/emu/cmp-pohang.png`). 서울 시청 `--list` 주행 회귀 같음. c30_check 0, bar_guard 32 같음.
+- 산출: `deliverables/검수전/k8home-1.0.77.apk`(305), `Gen5W-ccNC-Home-NEMESIS-1.0.77-USB.zip`(sha256 `8ebdf829…babb9`). 1.0.76 위.
+- 남은 것: 포항처럼 OSM 건물 윤곽 자체가 빈 곳은 모양이 안 그려짐 → 다음 후보 국토교통부 '전국 GIS 건물 통합 정보'(건물 윤곽·이름). 차 /data 여유가 200MB 근처면 새 자료(+14MB)는 복사 대신 USB 에서 바로 읽음(Map2dStore).
+
+## 1.0.76 · 회전 안내가 없어도 길안내 중이면 홈 2D 지도 경로선 (2026-12-18, Claude, PC·에뮬레이터 확인, 실차 미설치)
+
+- 사용자: "처음에 경로 설정 시 회전 방향이 안 떠 있을 때 경로가 안 나온다." 2D 지도 경로선은 순정 회전 안내(도우미 navtbt)가 있어야만 그렸다(`turns == null` → 선 없음).
+- **따라가기**: `HomeActivity.applyNaviTbt`·`useMap2d` 가 `StockRoute` 길안내 중(`active`)을 `Map2dView.setGuiding` 으로 알림. 회전 안내가 없으면 `Map2dRoute.FOLLOW_ONLY` 로 지금 길을 따라 최대 300 m(`FOLLOW_M`) — 교차로는 같은 이름·25도 안 직진이고 다른 갈래가 모두 지금 길보다 작은 길일 때만 지나가고, 아니면 그 교차로에서 멈춤(`clearContinuation`, 순정이 거기서 꺾을 수도 있어서). 로그 `route 0/0 follow`, 실패 기록(route-miss)은 안 남김.
+- **정차 유지**: 차가 30 m(`ROUTE_STILL_M`) 안이면 새 경로선을 못 그리거나 회전 안내가 잠깐 사라져도 회전까지 그린 선을 시간 제한 없이 둠(예전 12초 뒤 사라짐). 로그 `route hold still …`.
+- 시험: `node tools/emu_map2d.cjs --pack <pack> --noturn`(에뮬레이터 전용 `--ez emu_guiding`) → `guiding on → route 0/0 follow → route 2/3 dest → route hold still 2/3 dest → guiding off`, 사진 `private/emu/map2d-20261217-151920/`. `--list --noshot` 주행 회귀 같음. c30_check 0, bar_guard 32 같음.
+- 산출: `deliverables/검수전/k8home-1.0.76.apk`(304), `Gen5W-ccNC-Home-NEMESIS-1.0.76-USB.zip`(sha256 `2af61f6d…bcd5`). 1.0.75(다른 창, 실차 설치됨) 위.
+- 차에서 볼 것: 경로 설정 직후 정차 중 선이 나오는지·첫 교차로에서 멈추는지, 신호 대기 중 선 유지, 로그 `guiding on`(안 나오면 StockRoute 가 길안내를 모름).
+
+## 1.0.75 · 실차 route-miss 43건 분석 기반 홈 2D 지도 경로선 끊김 개선 (2026-12-18, 실차 설치·ADB 확인)
+
+- 실차 `/sdcard/K8Home/map2d/route-miss.log` 43건(`private/vehicle/route-miss-20261217.log`, 21:02~23:37) 전수 재현 분석 후 `Map2dRoute.java` 4곳 개선:
+  1. **`limit` 탐색 창 잘림 제거 및 `rangeMeters(ppm)` 정리**: `want <= limit`일 때 `scanWindow` 상한을 `limit`으로 자르지 않고 `Math.min(MAX_M, want + after)`까지 허용(`984m → 1007m`, `1000m → 1032m` 잘림 해소), `rangeMeters(ppm)`를 `1000 / 1500 / 2200m`로 정리(`1.0.69` `100m`/`200m` 축척과 정합).
+  2. **시작 도로 2단계 폴백**: 기존 `35m / 60°` 실패 시(`bestC < 0`) ① 회전 직전(`firstM ≤ 25m`) 각도 `95°` 허용 ② 터널·왕복 분리도로 `65m / 45°` 폴백(유강터널 `none` 2건 해소).
+  3. **엄격 방위 기반 뒤쪽 창 확장 1회 재탐색**: 1차 `no-match` + `inAngle ≥ 0`일 때 진입 방위 `≤ 25°`·각도 기준은 엄격히 유지한 채 뒤쪽 창을 `+35m`(최대 `85m`) 넓혀 도로 이름 일치(`named`) 또는 근거리(`≤70m`) 연속 회전의 다음 진입 방위(`≤15°`) 일치 시에만 채택.
+- 검증:
+  - 실차 43건 `MissReplay`: 이어지는 장면 **11건 → 20건**으로 확대(유강터널 2건, 984m/1000m 잘림, 귀가 막판 연속 골목 회전 `dest` 모두 회복).
+  - 866회 `RouteSim` 벤치마크: 맞음 **74.2%** · 틀림 **20.2m**(+0.2m) · 틀린 판 **10.0%**(+0.1%p)로 오탐 증가 없이 안정 유지.
+  - `emu_map2d.cjs --stats --list --noshot`: 601프레임 **UI 스레드 할당 0개 (`allocFrames=0`, 평균 688µs)**.
+  - `legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준값 일치.
+- 산출 및 실차 설치: `deliverables/검수전/k8home-1.0.75.apk`(303), `Gen5W-ccNC-Home-NEMESIS-1.0.75-USB.zip`(sha256 `1c795b70…c8aa`). 차량 무선 ADB 1MB 조각 전송·MD5(`7893b4a5…1a32`) 일치 확인 후 `nemesis install --update` 완료(`1.0.74` → `1.0.75`), `@k8home.keys` 활성·크래시 0건 확인.
+
 ## 1.0.74 · 홈 넘김 지도 색 반전과 현대 카드 위쪽 검은 선 수정 (2026-12-17, PC·에뮬레이터 확인, 실차 미설치)
 
 - 안드로이드 4.4에서 카피바라 주간 + 순정 야간 신호 + 화면 재동기화 시 `pushAllToPage`가 2D 지도에도 순정 보정값을 보내 밝은 사진을 다시 반전하는 현상을 재현. 주야간 전환 직후에는 이전 사진도 남았다.

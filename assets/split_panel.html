@@ -178,7 +178,9 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   background: rgba(255,255,255,0.24); border-radius: 2px; overflow: hidden; pointer-events: none;
 }
 .bar span {
-  display: block; height: 4px; width: 0; background: #2fae9c; border-radius: 2px;
+  display: block; height: 4px; width: 100%; background: #2fae9c; border-radius: 2px;
+  -webkit-transform-origin: 0 50%; transform-origin: 0 50%;
+  -webkit-transform: scale3d(0, 1, 1); transform: scale3d(0, 1, 1);
 }
 .times {
   position: absolute; left: 48px; right: 48px; top: 462px; height: 22px;
@@ -545,14 +547,27 @@ body.is-night .md-card { background: rgba(255,255,255,.05); }
 .md-track { position: absolute; left: 22px; right: 22px; top: 88px; height: 18px; border-radius: 9px; background: rgba(0,0,0,.38); }
 body.is-night .md-track { background: #363536; }
 .md-track .z { position: absolute; top: 0; right: 0; height: 18px; border-radius: 0 9px 9px 0; background: rgba(255,138,92,.34); display: none; }
+.md-track .z-l { left: 0; right: auto; border-radius: 9px 0 0 9px; }
 body.is-night .md-track .z { background: rgba(255,138,92,.22); }
-.md-track .f { position: absolute; left: 0; top: 0; height: 18px; width: 0; border-radius: 9px; background: #2fae9c; }
+.md-track .f {
+  position: absolute; left: 0; top: 0; height: 18px; width: 100%; border-radius: 9px; background: #2fae9c;
+  -webkit-transform-origin: 0 50%; transform-origin: 0 50%;
+  -webkit-transform: scale3d(0, 1, 1); transform: scale3d(0, 1, 1);
+}
+.md-track .f.f-r {
+  left: 50%; width: 50%; border-radius: 0 9px 9px 0;
+  -webkit-transform-origin: 0 50%; transform-origin: 0 50%;
+}
+.md-track .f.f-l {
+  left: 0; width: 50%; border-radius: 9px 0 0 9px;
+  -webkit-transform-origin: 100% 50%; transform-origin: 100% 50%;
+}
 .md-track .f.hot { background: #ff8a5c; box-shadow: 0 0 10px rgba(255,138,92,.7); }
 .md-track .t { position: absolute; top: -8px; width: 4px; height: 34px; margin-left: -2px; border-radius: 2px; background: #fff; display: none; }
 .md-track .p { position: absolute; top: -20px; width: 0; height: 0; margin-left: -8px; display: none;
   border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 12px solid #f2c14e; }
 .md-ends { position: absolute; left: 22px; right: 22px; top: 118px; font-size: 21px; line-height: 28px; white-space: nowrap; }
-.md-ends span { position: absolute; top: 0; }
+.md-ends > span { position: absolute; top: 0; }
 .md-ends .l { left: 0; } .md-ends .r { right: 0; } .md-ends .c { left: 30px; right: 30px; text-align: center; }
 .md-ends em { font-style: normal; color: #f2c14e; }
 body #page-mydrive .md-pk.md-dir { color: #ffc3a8; }
@@ -727,6 +742,8 @@ body.is-night .vs-w-tag { color: #9c9a95; }
 body.is-night .vs-w-stat { color: #6de5d1; }
 .vs-w-stat.warn { color: #ffab88; font-weight: 700; }
 body.is-night .vs-w-stat.warn { color: #ff9c73; }
+body[data-lang="en"] .vs-w-ttl, body[data-lang="es"] .vs-w-ttl { font-size: 21px; }
+body[data-lang="en"] .vs-w-stat, body[data-lang="es"] .vs-w-stat { font-size: 19px; }
 
 .vs-d-line {
   position: relative; height: 28px; top: 10px;
@@ -868,7 +885,6 @@ body.is-night .vs-dcol-l { color: #9c9a95; }
 .vs-dcol-v span { font-size: 21px; font-weight: 500; color: #8be6d5; margin-left: 4px; }
 body.is-night .vs-dcol-v span { color: #5fd2be; }
 </style>
-<script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
 </head>
 <body>
@@ -948,11 +964,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
           <div class="md-a md-spd" id="md-spd"></div>
           <div class="md-a md-num" id="md-v-speed">–</div>
           <div class="md-a md-unit md-s">km/h</div>
-          <div class="md-a md-hint md-s" id="md-hint"></div>
+          <div class="md-a md-hint md-s" id="md-hint"><span id="md-hint-pre"></span><b id="md-hint-val"></b><span id="md-hint-post"></span></div>
           <div class="md-a md-card md-cg"><div class="md-lb">횡G</div><div class="md-pk" id="md-peak"></div>
             <div class="md-val" id="md-g-lat"><b id="md-v-lat">–</b><span class="md-s">g</span></div>
-            <div class="md-track" id="md-b-lat"><div class="z"></div><div class="f"></div><div class="t"></div><div class="p"></div></div>
-            <div class="md-ends md-s" id="md-s-lat"></div></div>
+            <div class="md-track" id="md-b-lat"><div class="z"></div><div class="z z-l"></div><div class="f"></div><div class="t"></div><div class="t"></div><div class="p"></div><div class="p"></div><div class="mid" style="display:none"></div></div>
+            <div class="md-ends md-s" id="md-s-lat"><span class="l" id="md-sl-l" style="display:none">좌</span><span class="c" id="md-sl-c" style="display:none"><span id="md-sl-ct"></span><em id="md-sl-em"></em></span><span class="r" id="md-sl-r" style="display:none">우</span><span id="md-sl-uni"></span></div></div>
           <div class="md-a md-card md-cp"><div class="md-lb">엑셀</div>
             <div class="md-val" id="md-g-pedal"><b id="md-v-pedal">–</b><span class="md-s">%</span></div>
             <div class="md-track" id="md-b-pedal"><div class="z"></div><div class="f"></div><div class="t"></div><div class="p"></div></div>
@@ -964,7 +980,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
           <div class="md-tile md-t3" id="md-t3"><div class="md-glow"></div><div class="md-ic"><svg width="44" height="44" viewBox="0 0 44 44"><path d="M8 14h6v-4h12v4h6l4 5h4v12h-4l-4 5H14l-6-6z" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M24 17l-5 8h6l-4 7" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="md-nm">엔진</div><div class="md-st">–</div><div class="md-bt md-s"></div><div class="md-sw na" id="md-sw-engOn"><i></i></div></div>
         </div>
-        <div class="md-a md-foot md-s" id="md-foot"></div>
+        <div class="md-a md-foot md-s" id="md-foot"><i></i><span id="md-foot-t"></span></div>
       </section>
       <section class="page" id="page-vehicle" aria-label="차량 상태" hidden>
         <div id="vs-in"></div>
@@ -982,6 +998,193 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   'use strict';
 
   var ICO_BT = '<svg viewBox="0 0 24 24" fill="none" stroke="#9aa0a6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7 L17 17 L12 22 V2 L17 7 L7 17"/></svg>';
+  // 분할 화면·위젯 전용 경량 번역 테이블(100KB i18n.js 동기 파싱·MutationObserver 제거)
+  var SPLIT_I18N = {
+    en: {
+      '가사': 'Lyrics', '가사 꺼짐': 'Lyrics Off', '가사 정보 없음': 'No Lyrics Available', '가사 찾는 중': 'Searching Lyrics...',
+      '앨범': 'Albums', '이전 곡': 'Previous', '다음 곡': 'Next', '재생': 'Play', '일시정지': 'Pause', '재생 또는 일시정지': 'Play or Pause',
+      '분할 화면 닫기': 'Close Split Screen', '블루투스 오디오': 'Bluetooth Audio', 'USB 음악': 'USB Music', '멜론': 'Melon',
+      '지니 뮤직': 'Genie Music', 'FM 라디오': 'FM Radio', 'AM 라디오': 'AM Radio', '라디오': 'Radio', '자연의 소리': 'Sounds of Nature',
+      'USB 비디오': 'USB Video', '미디어 정보 대기': 'Waiting for Media', '타이틀 정보 없음': 'No Title', '재생 중인 미디어 없음': 'No Media Playing',
+      '하이브리드': 'Hybrid', '하이브리드 정보 대기': 'Waiting for Hybrid Info', '주행 가능': 'Ready', '시동 대기': 'Not Ready',
+      '준비': 'Ready', '정지': 'Stop', '전기 모터 주행': 'EV Drive', '엔진·모터 주행': 'Engine + Motor', '엔진 주행': 'Engine Drive',
+      '엔진으로 충전': 'Engine Charging', '회생 제동 충전': 'Regen Charging', '엔진 감속': 'Engine Braking',
+      '엔진 주행·충전': 'Engine Drive + Charging', '모터 주행·엔진 충전': 'Motor Drive + Engine Charging',
+      '회생 제동·엔진 충전': 'Regen + Engine Charging', '감속 회생 충전': 'Coasting Regen',
+      '바퀴': 'Wheels', '엔진': 'Engine', '모터': 'Motor', '배터리': 'Battery', '배터리 잔량': 'Battery Level',
+      '순간 연비': 'Inst. Economy', '평균 연비': 'Avg. Economy', '모터 사용량': 'Motor Usage', '주행 가능 거리': 'Range',
+      '날씨': 'Weather', '현재 기온': 'Current Temp', '외부 온도': 'Outside Temp', '날씨 정보 대기': 'Waiting for weather',
+      '날씨 서비스 사용 불가': 'Weather unavailable', '날씨 갱신 실패': 'Weather update failed', '업데이트': 'Update',
+      '최고': 'High', '최저': 'Low', '강수': 'Rain', '강수 확률': 'Rain chance', '습도': 'Humidity', '시간 후': 'h later',
+      '미세먼지': 'Fine dust', '초미세먼지': 'Ultrafine', '좋음': 'Good', '보통': 'Moderate', '나쁨': 'Bad', '매우나쁨': 'Very bad',
+      '맑음': 'Clear', '구름 조금': 'Few Clouds', '구름 많음': 'Mostly Cloudy', '흐림': 'Overcast', '흐린 후 갬': 'Cloudy, Clearing Later',
+      '맑은 후 흐림': 'Clear, Cloudy Later', '소나기': 'Showers', '흐린 후 비': 'Cloudy, Rain Later', '차차 흐려져 비': 'Clouding Up, Rain Later',
+      '비 온 후 갬': 'Rain, Clearing Later', '흐린 후 눈': 'Cloudy, Snow Later', '차차 흐려져 눈': 'Clouding Up, Snow Later',
+      '눈 온 후 갬': 'Snow, Clearing Later', '비 또는 눈': 'Rain or Snow', '차차 흐려져 비·눈': 'Clouding Up, Rain/Snow',
+      '눈 또는 비': 'Snow or Rain', '차차 흐려져 눈·비': 'Clouding Up, Snow/Rain', '비·눈 온 후 갬': 'Sleet, Clearing Later',
+      '천둥 번개': 'Thunderstorms', '안개': 'Fog', '비': 'Rain', '눈': 'Snow',
+      '차량 상태': 'Vehicle Status', '확인 중': 'Checking', '주차 브레이크 걸림': 'Parking Brake On',
+      '모두 닫힘': 'All Closed', '열림': 'Open', '닫힘': 'Closed', '문': 'Doors',
+      '운전석': 'Driver', '조수석': 'Passenger', '뒷좌석': 'Rear', '뒤(좌)': 'Rear L', '뒤(우)': 'Rear R',
+      '좌 열림': 'L Open', '우 열림': 'R Open', '창문': 'Windows', '4개': '4',
+      '선루프': 'Sunroof', '트렁크': 'Trunk', '연료 잔량': 'Fuel Level', '연료': 'Fuel',
+      '전조등': 'Headlights', '상향': 'High', '브레이크': 'Brake', '작동': 'On', '해제': 'Off',
+      '이번 주행': 'This trip', '주행 계기': 'Trip Meter', '주행 시간': 'Drive Time', '주행 거리': 'Distance', '총 주행': 'Odometer',
+      '켜짐': 'On', '꺼짐': 'Off', 'K8 마이 드라이브': 'K8 MY DRIVE', '마이 드라이브': 'MY DRIVE',
+      '스마트': 'SMART', '에코': 'ECO', '스포츠': 'SPORT', '노멀': 'NORMAL',
+      '핸들': 'Steering', '커스텀': 'Custom', '서스펜션': 'Suspension',
+      '연결 중': 'Connecting', '연결 안 됨': 'Disconnected', '모드 모름': 'Unknown Mode',
+      '자동 전환': 'Auto', '기준 없음': 'No Threshold', '스포츠 기준 넘음': 'Above SPORT Threshold',
+      '스포츠까지': 'To SPORT', '횡G': 'Lat G', '좌': 'L', '우': 'R', '왼쪽': 'Left', '오른쪽': 'Right',
+      '엑셀': 'Accel', '코너': 'Corner', '코너 중': 'Cornering',
+      '저장 대기': 'Pending', '자동 멈춤': 'Auto Paused', '자동 켬': 'Auto On', '자동 꺼짐': 'Auto Off',
+      '마이 드라이브 모듈에 연결되지 않음': 'My Drive module not connected',
+      '저장하지 못해 차에 저장된 값으로 되돌렸습니다': 'Save failed; reverted to car values',
+      '저장 중…': 'Saving…', '서스펜션·핸들 자동은 하나만 켜집니다': 'Only one of Suspension/Steering auto can be on',
+      '1초 뒤 저장': 'Saving in 1s', '저장했습니다': 'Saved',
+      '자동 전환 멈춤': 'Auto Switch Paused', '마이 드라이브 앱 › 도구 › 정지 해제': 'My Drive App › Tools › Resume',
+      '자동 전환이 꺼져 있습니다': 'Auto switch is off',
+      '드라이브 모드가 마이 드라이브일 때만 자동 전환합니다': 'Auto-switches only in MY DRIVE mode',
+      '켜고 끄면 1초 뒤 자동 저장': 'Auto-saves 1s after toggling'
+    },
+    es: {
+      '가사': 'Letras', '가사 꺼짐': 'Letras desact.', '가사 정보 없음': 'Letras no disponibles', '가사 찾는 중': 'Buscando letras...',
+      '앨범': 'Álbumes', '이전 곡': 'Anterior', '다음 곡': 'Siguiente', '재생': 'Reprod.', '일시정지': 'Pausa', '재생 또는 일시정지': 'Reproducir o pausar',
+      '분할 화면 닫기': 'Cerrar dividida', '블루투스 오디오': 'Audio Bluetooth', 'USB 음악': 'Música USB', '멜론': 'Melon',
+      '지니 뮤직': 'Genie Music', 'FM 라디오': 'Radio FM', 'AM 라디오': 'Radio AM', '라디오': 'Radio', '자연의 소리': 'Sonidos nat.',
+      'USB 비디오': 'Video USB', '미디어 정보 대기': 'Esperando medios', '타이틀 정보 없음': 'Sin título', '재생 중인 미디어 없음': 'Sin reproducción',
+      '하이브리드': 'Híbrido', '하이브리드 정보 대기': 'Esperando híbrido', '주행 가능': 'Listo', '시동 대기': 'No listo',
+      '준비': 'Listo', '정지': 'Detener', '전기 모터 주행': 'Modo EV', '엔진·모터 주행': 'Motor + EV', '엔진 주행': 'Motor térmico',
+      '엔진으로 충전': 'Carga por motor', '회생 제동 충전': 'Carga regenerativa', '엔진 감속': 'Freno motor',
+      '엔진 주행·충전': 'Motor + carga', '모터 주행·엔진 충전': 'EV + carga por motor',
+      '회생 제동·엔진 충전': 'Regenerativa + motor', '감속 회생 충전': 'Regeneración en inercia',
+      '바퀴': 'Ruedas', '엔진': 'Motor', '모터': 'Motor EV', '배터리': 'Batería', '배터리 잔량': 'Nivel de batería',
+      '순간 연비': 'Consumo inst.', '평균 연비': 'Consumo medio', '모터 사용량': 'Uso del motor EV', '주행 가능 거리': 'Autonomía',
+      '날씨': 'Clima', '현재 기온': 'Temp. actual', '외부 온도': 'Temp. exterior', '날씨 정보 대기': 'Esperando el clima',
+      '날씨 서비스 사용 불가': 'Clima no disponible', '날씨 갱신 실패': 'Error al actualizar clima', '업데이트': 'Actualizado',
+      '최고': 'Máx', '최저': 'Mín', '강수': 'Lluvia', '강수 확률': 'Prob. lluvia', '습도': 'Humedad', '시간 후': 'h después',
+      '미세먼지': 'Polvo fino', '초미세먼지': 'Ultrafino', '좋음': 'Bueno', '보통': 'Moderado', '나쁨': 'Malo', '매우나쁨': 'Muy malo',
+      '맑음': 'Despejado', '구름 조금': 'Poco nuboso', '구름 많음': 'Muy nuboso', '흐림': 'Cubierto', '흐린 후 갬': 'Nublado, luego despejado',
+      '맑은 후 흐림': 'Despejado, luego nublado', '소나기': 'Chubascos', '흐린 후 비': 'Nublado, luego lluvia', '차차 흐려져 비': 'Nublándose, luego lluvia',
+      '비 온 후 갬': 'Lluvia, luego despejado', '흐린 후 눈': 'Nublado, luego nieve', '차차 흐려져 눈': 'Nublándose, luego nieve',
+      '눈 온 후 갬': 'Nieve, luego despejado', '비 또는 눈': 'Lluvia o nieve', '차차 흐려져 비·눈': 'Nublándose, lluvia/nieve',
+      '눈 또는 비': 'Nieve o lluvia', '차차 흐려져 눈·비': 'Nublándose, nieve/lluvia', '비·눈 온 후 갬': 'Aguanieve, luego despejado',
+      '천둥 번개': 'Tormenta eléctrica', '안개': 'Niebla', '비': 'Lluvia', '눈': 'Nieve',
+      '차량 상태': 'Estado vehículo', '확인 중': 'Comprobando', '주차 브레이크 걸림': 'Freno estac. activo',
+      '모두 닫힘': 'Todo cerrado', '열림': 'Abierto', '닫힘': 'Cerrado', '문': 'Puertas',
+      '운전석': 'Conductor', '조수석': 'Pasajero', '뒷좌석': 'Traseras', '뒤(좌)': 'Tras. I', '뒤(우)': 'Tras. D',
+      '좌 열림': 'I abierto', '우 열림': 'D abierto', '창문': 'Ventanas', '4개': '4',
+      '선루프': 'Techo solar', '트렁크': 'Maletero', '연료 잔량': 'Nivel comb.', '연료': 'Combustible',
+      '전조등': 'Faros', '상향': 'Largas', '브레이크': 'Freno', '작동': 'Activo', '해제': 'Libre',
+      '이번 주행': 'Este viaje', '주행 계기': 'Odómetro', '주행 시간': 'Tiempo', '주행 거리': 'Distancia', '총 주행': 'Total',
+      '켜짐': 'Sí', '꺼짐': 'No', 'K8 마이 드라이브': 'K8 MI MODO', '마이 드라이브': 'MI MODO',
+      '스마트': 'SMART', '에코': 'ECO', '스포츠': 'SPORT', '노멀': 'NORMAL',
+      '핸들': 'Volante', '커스텀': 'Personal.', '서스펜션': 'Suspensión',
+      '연결 중': 'Conectando', '연결 안 됨': 'Desconectado', '모드 모름': 'Modo desc.',
+      '자동 전환': 'Auto', '기준 없음': 'Sin umbral', '스포츠 기준 넘음': 'Sobre umbral SPORT',
+      '스포츠까지': 'A SPORT', '횡G': 'G lat.', '좌': 'I', '우': 'D', '왼쪽': 'Izq.', '오른쪽': 'Der.',
+      '엑셀': 'Aceler.', '코너': 'Curva', '코너 중': 'En curva',
+      '저장 대기': 'Pendiente', '자동 멈춤': 'En pausa', '자동 켬': 'Auto sí', '자동 꺼짐': 'Auto no',
+      '마이 드라이브 모듈에 연결되지 않음': 'Módulo Mi Modo desconectado',
+      '저장하지 못해 차에 저장된 값으로 되돌렸습니다': 'Error al guardar; valores restaurados',
+      '저장 중…': 'Guardando…', '서스펜션·핸들 자동은 하나만 켜집니다': 'Solo uno entre Suspensión/Volante auto',
+      '1초 뒤 저장': 'Guardando en 1s', '저장했습니다': 'Guardado',
+      '자동 전환 멈춤': 'Cambio auto en pausa', '마이 드라이브 앱 › 도구 › 정지 해제': 'App Mi Modo › Herram. › Reanudar',
+      '자동 전환이 꺼져 있습니다': 'El cambio automático está desactivado',
+      '드라이브 모드가 마이 드라이브일 때만 자동 전환합니다': 'Cambia automáticamente solo en MI MODO',
+      '켜고 끄면 1초 뒤 자동 저장': 'Guarda automáticamente 1s después'
+    }
+  };
+  var splitLang = 'ko', splitTranslatedOnce = false;
+  function splitNormLang(c) { c = String(c || '').toLowerCase(); return (c === 'en' || c === 'es') ? c : 'ko'; }
+  function splitT(s) {
+    if (splitLang === 'ko' || !s) return s;
+    var trimmed = String(s).replace(/^\s+|\s+$/g, '');
+    var dict = SPLIT_I18N[splitLang];
+    if (dict && dict[trimmed]) return dict[trimmed];
+    var m = /^(\d+)곳\s*열림$/.exec(trimmed);
+    if (m) return splitLang === 'es' ? (m[1] + ' abiertos') : (m[1] + ' open');
+    if (trimmed.indexOf(' · ') > 0) {
+      var parts = trimmed.split(' · '), ch = false;
+      for (var i = 0; i < parts.length; i++) {
+        var tr = splitT(parts[i]);
+        if (tr !== parts[i]) { parts[i] = tr; ch = true; }
+      }
+      if (ch) return parts.join(' · ');
+    }
+    return s;
+  }
+  function applySplitI18n() {
+    if (splitLang === 'ko' && !splitTranslatedOnce) return;
+    if (splitLang !== 'ko') splitTranslatedOnce = true;
+    var skipIds = {
+      'title': 1, 'sub': 1, 'src-name': 1, 'lyr-track': 1, 'lyr-empty': 1, 'wx-in': 1, 'vs-in': 1,
+      'hy-mode': 1, 'hy-fuel-l': 1, 'hy-ready-t': 1,
+      'md-mode': 1, 'md-hint-pre': 1, 'md-hint-val': 1, 'md-peak': 1, 'md-sl-ct': 1, 'md-sl-em': 1,
+      'md-sl-uni': 1, 'md-s-pedal': 1, 'md-foot-t': 1
+    };
+    var stack = [document.body];
+    while (stack.length) {
+      var cur = stack.pop();
+      if (!cur) continue;
+      if (cur.nodeType === 1) {
+        var tag = cur.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE') continue;
+        var al = cur.getAttribute('aria-label');
+        if (al) {
+          if (cur.__k8Al === undefined) cur.__k8Al = al;
+          var nextAl = splitT(cur.__k8Al);
+          if (al !== nextAl) cur.setAttribute('aria-label', nextAl);
+        }
+        if (cur.id && skipIds[cur.id]) continue;
+        var ch = cur.childNodes;
+        for (var i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
+      } else if (cur.nodeType === 3) {
+        var v = cur.nodeValue;
+        if (!v) continue;
+        var tr = v.replace(/^\s+|\s+$/g, '');
+        if (!tr) continue;
+        if (cur.__k8Ko === undefined) {
+          if (!/[가-힣]/.test(tr)) continue;
+          cur.__k8Ko = tr;
+        }
+        var nextTxt = splitT(cur.__k8Ko);
+        if (v !== nextTxt) cur.nodeValue = nextTxt;
+      }
+    }
+    lastSrcName = null;
+    setTextInPlace(srcNameEl, splitT(SRC_NAMES[mediaSource] || '블루투스 오디오'));
+    lastTitleSig = null; lastSubSig = null;
+    renderMediaText();
+    if (lyricsState !== 'ok') {
+      setTextInPlace(lyrEmpty, splitT(!lyricsEnabled ? '가사 꺼짐' : lyricsState === 'wait' ? '가사 찾는 중' : '가사 정보 없음'));
+    }
+    hyKey = '';
+    if (hyPendingInfo) {
+      if (!hyPage.hidden && currentPageName() === 'hybrid') renderHybrid(hyPendingInfo);
+      else hyDirty = true;
+    }
+    wxKeyLast = ''; wxRawLast = '';
+    renderWeather(wxInfo, wxClimate);
+    if (vsLast) { vsHtmlLast = ''; renderVehicle(vsLast); }
+    if (mdLast) { mdKeyLast = ''; renderMyDrive(mdLast); }
+  }
+  window.K8I18N = {
+    getLang: function () { return splitLang; },
+    t: splitT,
+    applyDom: applySplitI18n,
+    setLang: function (code) {
+      var next = splitNormLang(code);
+      var changed = next !== splitLang;
+      splitLang = next;
+      try {
+        document.documentElement.setAttribute('lang', splitLang);
+        if (document.body) document.body.setAttribute('data-lang', splitLang);
+      } catch (e) {}
+      if (changed || splitTranslatedOnce) applySplitI18n();
+      return splitLang;
+    }
+  };
   var ICO_NOTE = '<svg viewBox="0 0 24 24" fill="none" stroke="#9aa0a6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17V6l10-2v11"/><circle cx="7" cy="17" r="2.5" fill="#9aa0a6" stroke="none"/><circle cx="17" cy="15" r="2.5" fill="#9aa0a6" stroke="none"/></svg>';
   var ICO_PLAY = '<svg viewBox="0 0 34 34" aria-hidden="true"><polygon points="9,5 29,17 9,29"/></svg>';
   var ICO_PAUSE = '<svg viewBox="0 0 34 34" aria-hidden="true"><rect x="7" y="5" width="7" height="24" rx="1"/><rect x="20" y="5" width="7" height="24" rx="1"/></svg>';
@@ -1063,6 +1266,32 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   var mediaSource = 'bt';
   var lastDrawnSec = -1;
   var lastDrawnDur = -1;
+  var lastDrawnRatioA = -1, lastDrawnRatioL = -1;
+  var lastCurTxtA = null, lastDurTxtA = null;
+  var lastCurTxtL = null, lastDurTxtL = null;
+  var lastSrcName = null;
+  var lastTitleSig = null;
+  var lastSubSig = null;
+  var lastArtHasCover = null;
+  var lastArtLoading = null;
+
+  function setTextInPlace(el, str) {
+    if (!el) return false;
+    str = str == null ? '' : String(str);
+    if (el.__k8T === str) return false;
+    el.__k8T = str;
+    if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) {
+      el.firstChild.nodeValue = str;
+    } else {
+      el.textContent = str;
+    }
+    return true;
+  }
+  function setBarScale(el, ratio) {
+    var tf = 'scale3d(' + ratio + ',1,1)';
+    el.style.webkitTransform = tf;
+    el.style.transform = tf;
+  }
 
   var coverSearchingFlag = false;
   var requestedCoverUri = '';
@@ -1276,9 +1505,15 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
 
   function refreshArt() {
     var hasCover = !coverImg.hidden;
-    artDefault.hidden = hasCover;
+    if (lastArtHasCover !== hasCover) {
+      lastArtHasCover = hasCover;
+      artDefault.hidden = hasCover;
+    }
     var loading = splitMetaLoading() || ((coverSearchingFlag || !!requestedCoverUri) && !hasCover && songKnown);
-    artSkel.hidden = !loading;
+    if (lastArtLoading !== loading) {
+      lastArtLoading = loading;
+      artSkel.hidden = !loading;
+    }
   }
 
   coverImg.onload = function () {
@@ -1299,28 +1534,49 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
   }
 
-  function renderSubtitle() {
+  function renderSubtitle(skipMarquee) {
+    var changed = false;
     if (splitMetaLoading()) {
-      var sSkel = skelLineHtml('48%');
-      if (subEl.innerHTML !== sSkel) subEl.innerHTML = sSkel;
-      return;
+      if (lastSubSig !== 'S:') {
+        lastSubSig = 'S:';
+        subEl.innerHTML = skelLineHtml('48%');
+        changed = true;
+      }
+      return changed;
     }
     var alb = mediaAlbum || lyricsAlbum;
     var txt = (mediaArtist && alb) ? (mediaArtist + ' · ' + alb) : (mediaArtist || alb || '');
-    if (subEl.querySelector('.skel-line') || subEl.textContent !== (window.K8I18N ? K8I18N.t(txt) : txt)) subEl.textContent = (window.K8I18N ? K8I18N.t(txt) : txt);
-    scanMarquee();
+    var out = window.K8I18N ? K8I18N.t(txt) : txt;
+    var sig = 'T:' + out;
+    if (lastSubSig !== sig) {
+      lastSubSig = sig;
+      subEl.textContent = out;
+      changed = true;
+    }
+    if (changed && !skipMarquee) scanMarquee();
+    return changed;
   }
 
   function renderMediaText() {
+    var changed = false;
     if (splitMetaLoading()) {
-      var tSkel = skelLineHtml('72%');
-      if (titleEl.innerHTML !== tSkel) titleEl.innerHTML = tSkel;
+      if (lastTitleSig !== 'S:') {
+        lastTitleSig = 'S:';
+        titleEl.innerHTML = skelLineHtml('72%');
+        changed = true;
+      }
     } else {
       var txt = (mediaTitle && !isPlaceholderTitle(mediaTitle, mediaArtist)) ? mediaTitle : (mediaTitle || '재생 중인 미디어 없음');
-      if (titleEl.querySelector('.skel-line') || titleEl.textContent !== (window.K8I18N ? K8I18N.t(txt) : txt)) titleEl.textContent = (window.K8I18N ? K8I18N.t(txt) : txt);
+      var out = window.K8I18N ? K8I18N.t(txt) : txt;
+      var sig = 'T:' + out;
+      if (lastTitleSig !== sig) {
+        lastTitleSig = sig;
+        titleEl.textContent = out;
+        changed = true;
+      }
     }
-    renderSubtitle();
-    scanMarquee();
+    if (renderSubtitle(true)) changed = true;
+    if (changed) scanMarquee();
   }
 
   var lastSrcIco = '', lastPlayIco = '';
@@ -1333,20 +1589,26 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   }
 
   function renderProgress(force) {
+    var pg = currentPageName();
+    var isAlb = pg === 'album', isLyr = pg === 'lyrics';
+    if (!isAlb && !isLyr) return;
     var p = currentPos();
     var sec = dur > 0 ? Math.floor(p / 1000) : -1;
+    var ratio = dur > 0 ? Math.round(Math.max(0, Math.min(1, p / dur)) * 10000) / 10000 : 0;
     if (!force && sec === lastDrawnSec && dur === lastDrawnDur) return;
     lastDrawnSec = sec;
     lastDrawnDur = dur;
-    var pct = dur > 0 ? Math.max(0, Math.min(100, (p / dur) * 100)).toFixed(2) + '%' : '0%';
-    progAlbum.style.width = pct;
-    progLyrics.style.width = pct;
     var curTxt = dur > 0 ? clock(p) : '';
     var durTxt = dur > 0 ? clock(dur) : '';
-    curAlbum.textContent = curTxt;
-    durAlbum.textContent = durTxt;
-    curLyrics.textContent = curTxt;
-    durLyrics.textContent = durTxt;
+    if (isAlb) {
+      if (ratio !== lastDrawnRatioA) { lastDrawnRatioA = ratio; setBarScale(progAlbum, ratio); }
+      if (curTxt !== lastCurTxtA) { lastCurTxtA = curTxt; setTextInPlace(curAlbum, curTxt); }
+      if (durTxt !== lastDurTxtA) { lastDurTxtA = durTxt; setTextInPlace(durAlbum, durTxt); }
+    } else if (isLyr) {
+      if (ratio !== lastDrawnRatioL) { lastDrawnRatioL = ratio; setBarScale(progLyrics, ratio); }
+      if (curTxt !== lastCurTxtL) { lastCurTxtL = curTxt; setTextInPlace(curLyrics, curTxt); }
+      if (durTxt !== lastDurTxtL) { lastDurTxtL = durTxt; setTextInPlace(durLyrics, durTxt); }
+    }
   }
 
   function setLyricsTrackY(y, animate) {
@@ -1436,31 +1698,30 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   var hyPage = document.getElementById('page-hybrid');
   var hySvg = document.getElementById('hy-svg');
   var hyParts = document.getElementById('hy-parts');
-  var hyAvailable = false, hyKey = '', hySvgKey = '';
-  // 흐르는 점 3개(0.5초 간격). a→b(dir 1) 또는 b→a(dir -1) 로 링을 따라 돈다.
-  function hyParticles(a, b, dir, color) {
-    if (!dir) return '';
-    var name = dir > 0 ? a + '-' + b : b + '-' + a, html = '';
-    for (var k = 0; k < 3; k++) {
-      var delay = (-k * 0.5) + 's';
-      html += '<div class="hy-p" style="-webkit-animation-name:hy-p-' + name + ';animation-name:hy-p-' + name +
-        ';-webkit-animation-delay:' + delay + ';animation-delay:' + delay + '">' +
-        '<i style="box-shadow:0 0 0 3px ' + color + ',0 0 10px 4px ' + color + '"></i></div>';
-    }
-    return html;
-  }
+  var hyAvailable = false, hyKey = '', hySvgKey = '', hyLastJson = '', hyPendingInfo = null, hyDirty = false;
+  var hyDom = null;
+  var hyStatEls = {
+    mode: document.getElementById('hy-mode'),
+    soc: document.getElementById('hy-soc'),
+    socLbl: document.getElementById('hy-soc-label'),
+    socN: document.getElementById('hy-soc-n'),
+    fuelL: document.getElementById('hy-fuel-l'),
+    fuel: document.getElementById('hy-fuel'),
+    motor: document.getElementById('hy-motor'),
+    range: document.getElementById('hy-range'),
+    ready: document.getElementById('hy-ready'),
+    readyT: document.getElementById('hy-ready-t'),
+    lWheel: document.getElementById('hy-l-wheel'),
+    lEngine: document.getElementById('hy-l-engine'),
+    lMotor: document.getElementById('hy-l-motor'),
+    lBatt: document.getElementById('hy-l-batt')
+  };
+  var hySocVis = null, hyReadyHid = null, hyReadyCls = null;
+  var HY_ARCS_DEF = [[180, 270], [270, 360], [0, 90], [90, 180]];
 
   function hyPt(deg) {
     var a = deg * Math.PI / 180;
     return (HY_CX + HY_R * Math.cos(a)).toFixed(1) + ',' + (HY_CY + HY_R * Math.sin(a)).toFixed(1);
-  }
-  // a→b 를 시계 방향(각도 증가) 사분원으로 그린다. dir 1 = a→b, -1 = b→a(점이 그 방향으로 흐름).
-  function hyArc(a, b, dir, color) {
-    if (!dir) return '';
-    var d = dir > 0 ? 'M' + hyPt(a) + 'A' + HY_R + ',' + HY_R + ' 0 0 1 ' + hyPt(b)
-                    : 'M' + hyPt(b) + 'A' + HY_R + ',' + HY_R + ' 0 0 0 ' + hyPt(a);
-    return '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-opacity=".22" stroke-width="18" stroke-linecap="round"/>' +
-      '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round"/>';
   }
   var HY_ICONS = {
     wheel: '<path d="M-10,-9h4v18h-4zM6,-9h4v18h-4zM-6,0h12"/><circle cx="0" cy="0" r="2.6"/>',
@@ -1468,12 +1729,131 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     motor: '<circle cx="0" cy="0" r="8.5"/><path d="M-4,4v-8l4,5l4,-5v8M-14,0h5M9,0h5"/>',
     batt: '<rect x="-11" y="-7" width="19" height="14" rx="2"/><path d="M8,-3h3v6h-3M-1,-4l-4,5h4l-1,4l4,-5h-4z"/>'
   };
-  function hyNode(x, y, icon, color) {
-    var on = !!color;
-    // 바깥 빛 테두리를 따로 그리면 동그라미가 두 겹으로 보여서(사용자 2026-12-12) 한 겹 + 안쪽 옅은 색만 쓴다.
-    return '<circle class="hy-node" cx="' + x + '" cy="' + y + '" r="29"' + (on ? ' style="stroke:' + color + '"' : '') + '/>' +
-      (on ? '<circle cx="' + x + '" cy="' + y + '" r="27" fill="' + color + '" fill-opacity=".14"/>' : '') +
-      '<g class="hy-ico" transform="translate(' + x + ',' + y + ')"' + (on ? ' style="stroke:' + color + '"' : '') + '>' + HY_ICONS[icon] + '</g>';
+  // SVG·파티클 DOM 을 최초 1회만 만들고 이후 모드·잔량 변경 시 속성만 제자리 갱신(반복 innerHTML·노드 재생성 차단)
+  function ensureHybridDom() {
+    if (hyDom) return hyDom;
+    var arcsHtml = '';
+    for (var q = 0; q < 4; q++) {
+      var a = HY_ARCS_DEF[q][0], b = HY_ARCS_DEF[q][1];
+      var d = 'M' + hyPt(a) + 'A' + HY_R + ',' + HY_R + ' 0 0 1 ' + hyPt(b);
+      arcsHtml += '<path id="hy-ag-' + q + '" d="' + d + '" fill="none" stroke-opacity=".22" stroke-width="18" stroke-linecap="round" style="display:none"/>' +
+        '<path id="hy-am-' + q + '" d="' + d + '" fill="none" stroke-width="7" stroke-linecap="round" style="display:none"/>';
+    }
+    var nodeDefs = [
+      ['wheel', HY_CX, HY_CY - HY_R],
+      ['engine', HY_CX - HY_R, HY_CY],
+      ['motor', HY_CX + HY_R, HY_CY],
+      ['batt', HY_CX, HY_CY + HY_R]
+    ];
+    var nodesHtml = '';
+    for (var ni = 0; ni < nodeDefs.length; ni++) {
+      var nm = nodeDefs[ni][0], nx = nodeDefs[ni][1], ny = nodeDefs[ni][2];
+      nodesHtml += '<circle id="hy-nc-' + nm + '" class="hy-node" cx="' + nx + '" cy="' + ny + '" r="29"/>' +
+        '<circle id="hy-nf-' + nm + '" cx="' + nx + '" cy="' + ny + '" r="27" fill-opacity=".14" style="display:none"/>' +
+        '<g id="hy-ni-' + nm + '" class="hy-ico" transform="translate(' + nx + ',' + ny + ')">' + HY_ICONS[nm] + '</g>';
+    }
+    var cellsHtml = '';
+    for (var ci = 0; ci < 8; ci++) {
+      cellsHtml += '<rect id="hy-c-' + ci + '" x="' + (240 + ci * 17) + '" y="343" width="14" height="16" rx="2" class="hy-cell"/>';
+    }
+    // Chrome 30 은 <svg> 요소의 innerHTML 을 SVG 로 그리지 못한다 → 감싼 div 에 최초 1회 통째로 넣는다.
+    hySvg.innerHTML = '<svg viewBox="0 0 616 608" width="616" height="608">' +
+      '<circle class="hy-track" cx="' + HY_CX + '" cy="' + HY_CY + '" r="' + HY_R + '"/>' +
+      arcsHtml + nodesHtml +
+      '<g id="hy-batt-g" style="display:none">' +
+        '<path id="hy-bolt" d="M311,211l-9,13h7l-3,10l10,-14h-7z"/>' +
+        '<rect class="hy-shell" x="236" y="339" width="141" height="24" rx="5"/>' +
+        '<rect x="378" y="345" width="5" height="12" rx="1.5" fill="rgba(255,255,255,.4)"/>' +
+        cellsHtml +
+      '</g></svg>';
+
+    var partsHtml = '';
+    for (var pq = 0; pq < 4; pq++) {
+      partsHtml += '<div id="hy-pg-' + pq + '" style="display:none">';
+      for (var pk = 0; pk < 3; pk++) {
+        var delay = (-pk * 0.5) + 's';
+        partsHtml += '<div class="hy-p" style="-webkit-animation-delay:' + delay + ';animation-delay:' + delay + '"><i></i></div>';
+      }
+      partsHtml += '</div>';
+    }
+    hyParts.innerHTML = partsHtml;
+
+    var arcs = [], parts = [], cells = [];
+    for (var aq = 0; aq < 4; aq++) {
+      arcs.push({ g: document.getElementById('hy-ag-' + aq), m: document.getElementById('hy-am-' + aq), sig: '' });
+      var pg = document.getElementById('hy-pg-' + aq);
+      var ps = pg.getElementsByClassName('hy-p');
+      var dots = [];
+      for (var di = 0; di < ps.length; di++) dots.push({ p: ps[di], dot: ps[di].firstChild });
+      parts.push({ group: pg, dots: dots, sig: '' });
+    }
+    var nodes = {};
+    for (var n2 = 0; n2 < nodeDefs.length; n2++) {
+      var k2 = nodeDefs[n2][0];
+      nodes[k2] = {
+        c: document.getElementById('hy-nc-' + k2),
+        f: document.getElementById('hy-nf-' + k2),
+        i: document.getElementById('hy-ni-' + k2),
+        color: null
+      };
+    }
+    for (var c2 = 0; c2 < 8; c2++) cells.push({ el: document.getElementById('hy-c-' + c2), fill: null });
+    hyDom = {
+      arcs: arcs,
+      parts: parts,
+      nodes: nodes,
+      battG: document.getElementById('hy-batt-g'),
+      bolt: document.getElementById('hy-bolt'),
+      cells: cells,
+      battVis: false,
+      boltCol: ''
+    };
+    return hyDom;
+  }
+  function hyUpdateArc(dom, idx, a, b, dir, color) {
+    var sig = dir ? (dir + '|' + color) : '0';
+    var arc = dom.arcs[idx];
+    if (arc.sig !== sig) {
+      arc.sig = sig;
+      if (!dir) {
+        arc.g.style.display = 'none';
+        arc.m.style.display = 'none';
+      } else {
+        arc.g.setAttribute('stroke', color);
+        arc.m.setAttribute('stroke', color);
+        arc.g.style.display = '';
+        arc.m.style.display = '';
+      }
+    }
+    var pt = dom.parts[idx];
+    if (pt.sig !== sig) {
+      pt.sig = sig;
+      if (!dir) {
+        pt.group.style.display = 'none';
+      } else {
+        var anim = 'hy-p-' + (dir > 0 ? a + '-' + b : b + '-' + a);
+        var shadow = '0 0 0 3px ' + color + ',0 0 10px 4px ' + color;
+        for (var k = 0; k < pt.dots.length; k++) {
+          pt.dots[k].p.style.webkitAnimationName = anim;
+          pt.dots[k].p.style.animationName = anim;
+          pt.dots[k].dot.style.boxShadow = shadow;
+        }
+        pt.group.style.display = '';
+      }
+    }
+  }
+  function hyUpdateNode(dom, name, color) {
+    var nd = dom.nodes[name];
+    if (nd.color === color) return;
+    nd.color = color;
+    nd.c.style.stroke = color || '';
+    nd.i.style.stroke = color || '';
+    if (color) {
+      nd.f.setAttribute('fill', color);
+      nd.f.style.display = '';
+    } else {
+      nd.f.style.display = 'none';
+    }
   }
   function hySegments(soc) {
     if (typeof soc !== 'number' || !isFinite(soc) || soc < 0 || soc > 200 || soc !== Math.floor(soc)) return -1;
@@ -1481,9 +1861,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     // 실차 DISPLAY_SOC 는 72~133 (0.5% 단위로 보임, 2026-11-30~12-01 로그). 8칸으로 나눈다.
     return Math.max(0, Math.min(8, Math.round(Math.min(100, soc / 2) / 12.5)));
   }
-  function hyLabel(id, color) {
-    var el = document.getElementById(id);
-    el.style.color = color || '';
+  function hyLabel(el, color) {
+    color = color || '';
+    if (el.__k8Col === color) return;
+    el.__k8Col = color;
+    el.style.color = color;
   }
   function renderHybrid(info) {
     var mode = typeof info.mode === 'number' ? info.mode : -1;
@@ -1513,37 +1895,69 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
 
     var svgKey = [mode, seg].join('|');
     if (svgKey !== hySvgKey) {
-    hySvgKey = svgKey;
-    var cells = '';
-    for (var i = 0; i < 8; i++) {
-      cells += '<rect x="' + (240 + i * 17) + '" y="343" width="14" height="16" rx="2"' +
-        (seg > i ? ' fill="' + segC + '"' : ' class="hy-cell"') + '/>';
+      hySvgKey = svgKey;
+      var dom = ensureHybridDom();
+      hyUpdateArc(dom, 0, 180, 270, ew, HY_ORANGE);
+      hyUpdateArc(dom, 1, 270, 360, wm, cWm);
+      hyUpdateArc(dom, 2, 0, 90, mb, cMb);
+      hyUpdateArc(dom, 3, 90, 180, eb, HY_ORANGE);
+      hyUpdateNode(dom, 'wheel', wheelC);
+      hyUpdateNode(dom, 'engine', engineC);
+      hyUpdateNode(dom, 'motor', motorC);
+      hyUpdateNode(dom, 'batt', battC);
+      var showBatt = seg >= 0;
+      if (dom.battVis !== showBatt) {
+        dom.battVis = showBatt;
+        dom.battG.style.display = showBatt ? '' : 'none';
+      }
+      if (showBatt) {
+        if (dom.boltCol !== segC) {
+          dom.boltCol = segC;
+          dom.bolt.setAttribute('fill', segC);
+        }
+        for (var i = 0; i < 8; i++) {
+          var cell = dom.cells[i];
+          var nextFill = seg > i ? segC : '';
+          if (cell.fill !== nextFill) {
+            cell.fill = nextFill;
+            if (nextFill) {
+              cell.el.setAttribute('class', '');
+              cell.el.setAttribute('fill', nextFill);
+            } else {
+              cell.el.removeAttribute('fill');
+              cell.el.setAttribute('class', 'hy-cell');
+            }
+          }
+        }
+      }
+      hyLabel(hyStatEls.lWheel, wheelC);
+      hyLabel(hyStatEls.lEngine, engineC);
+      hyLabel(hyStatEls.lMotor, motorC);
+      hyLabel(hyStatEls.lBatt, battC);
     }
-    // Chrome 30 은 <svg> 요소의 innerHTML 을 SVG 로 그리지 못한다 → 감싼 div 에 <svg> 통째로 넣는다(에뮬레이터 확인).
-    hySvg.innerHTML = '<svg viewBox="0 0 616 608" width="616" height="608">' +
-      '<circle class="hy-track" cx="' + HY_CX + '" cy="' + HY_CY + '" r="' + HY_R + '"/>' +
-      hyArc(180, 270, ew, HY_ORANGE) + hyArc(270, 360, wm, cWm) + hyArc(0, 90, mb, cMb) + hyArc(90, 180, eb, HY_ORANGE) +
-      hyNode(HY_CX, HY_CY - HY_R, 'wheel', wheelC) + hyNode(HY_CX - HY_R, HY_CY, 'engine', engineC) +
-      hyNode(HY_CX + HY_R, HY_CY, 'motor', motorC) + hyNode(HY_CX, HY_CY + HY_R, 'batt', battC) +
-      (seg < 0 ? '' : '<path d="M311,211l-9,13h7l-3,10l10,-14h-7z" fill="' + segC + '"/>' +
-      '<rect class="hy-shell" x="236" y="339" width="141" height="24" rx="5"/>' +
-      '<rect x="378" y="345" width="5" height="12" rx="1.5" fill="rgba(255,255,255,.4)"/>' + cells) + '</svg>';
-    hyParts.innerHTML = hyParticles(180, 270, ew, HY_ORANGE) + hyParticles(270, 360, wm, cWm) +
-      hyParticles(0, 90, mb, cMb) + hyParticles(90, 180, eb, HY_ORANGE);
-    hyLabel('hy-l-wheel', wheelC); hyLabel('hy-l-engine', engineC); hyLabel('hy-l-motor', motorC); hyLabel('hy-l-batt', battC);
+    setTextInPlace(hyStatEls.mode, splitT(mode >= 0 ? (HY_NAMES[mode] || '하이브리드') : '하이브리드 정보 대기'));
+    var socVis = seg >= 0;
+    if (hySocVis !== socVis) {
+      hySocVis = socVis;
+      hyStatEls.soc.style.display = socVis ? '' : 'none';
+      hyStatEls.socLbl.style.display = socVis ? '' : 'none';
     }
-    document.getElementById('hy-mode').textContent = mode >= 0 ? (HY_NAMES[mode] || '하이브리드') : '하이브리드 정보 대기';
-    document.getElementById('hy-soc').style.display = seg >= 0 ? '' : 'none';
-    document.getElementById('hy-soc-label').style.display = seg >= 0 ? '' : 'none';
-    document.getElementById('hy-soc-n').textContent = seg >= 0 ? String(seg) : '-';
-    document.getElementById('hy-fuel-l').textContent = fuelLabel;
-    document.getElementById('hy-fuel').textContent = fuelRaw > 0 ? (fuelRaw / 10).toFixed(1) : '-';
-    document.getElementById('hy-motor').textContent = motor >= 0 ? String(motor) : '-';
-    document.getElementById('hy-range').textContent = range > 0 ? String(range) : '-';
-    var ready = document.getElementById('hy-ready');
-    ready.hidden = info.ready !== 1 && info.ready !== 0;
-    ready.className = 'hy-ready' + (info.ready === 1 ? '' : ' off');
-    document.getElementById('hy-ready-t').textContent = info.ready === 1 ? '주행 가능' : '시동 대기';
+    setTextInPlace(hyStatEls.socN, socVis ? String(seg) : '-');
+    setTextInPlace(hyStatEls.fuelL, splitT(fuelLabel));
+    setTextInPlace(hyStatEls.fuel, fuelRaw > 0 ? (fuelRaw / 10).toFixed(1) : '-');
+    setTextInPlace(hyStatEls.motor, motor >= 0 ? String(motor) : '-');
+    setTextInPlace(hyStatEls.range, range >= 0 ? String(range) : '-');
+    var rHid = info.ready !== 1 && info.ready !== 0;
+    if (hyReadyHid !== rHid) { hyReadyHid = rHid; hyStatEls.ready.hidden = rHid; }
+    var rCls = 'hy-ready' + (info.ready === 1 ? '' : ' off');
+    if (hyReadyCls !== rCls) { hyReadyCls = rCls; hyStatEls.ready.className = rCls; }
+    setTextInPlace(hyStatEls.readyT, splitT(info.ready === 1 ? '주행 가능' : '시동 대기'));
+  }
+  function flushPendingHybrid() {
+    if (!hyDirty || !hyPendingInfo) return;
+    if (hyPage.hidden || currentPageName() !== 'hybrid') return;
+    hyDirty = false;
+    renderHybrid(hyPendingInfo);
   }
   function syncHybridLive() {
     if (currentPageName() === 'hybrid' && (!document.hidden || document.body.classList.contains('widget'))) hyPage.classList.add('hy-live');
@@ -1563,7 +1977,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   // StockHybrid: 주행 가능 거리·연비). -1 = 모름 → '–'. 터치 칸 없음.
   var vsPage = document.getElementById('page-vehicle');
   var vsIn = document.getElementById('vs-in');
-  var vsLast = null;
+  var vsLast = null, vsRawLast = '', vsNightLast = null, vsHtmlLast = '';
   function vsNum(v, lo, hi) { return typeof v === 'number' && !isNaN(v) && v > lo && v < hi; }
   function vsAt(a, i) { return a && typeof a[i] === 'number' ? a[i] : -1; }
   function vsComma(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -1866,9 +2280,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
 
     function doorLine(label, state, sub) {
       var openFlag = state === 1;
-      var val = openFlag ? (sub || '열림') : state === 0 ? '닫힘' : '–';
+      var val = openFlag ? splitT(sub || '열림') : state === 0 ? splitT('닫힘') : '–';
       return '<div class="vs-d-line' + (openFlag ? ' open' : '') + '">' +
-        '<span class="vs-d-name">' + label + '</span>' +
+        '<span class="vs-d-name">' + splitT(label) + '</span>' +
         '<span class="vs-d-val">' + val + '</span>' +
         '</div>';
     }
@@ -1879,16 +2293,16 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         (state === 1 ? ' open' : state === 0 ? '' : ' unknown') + '"></div>';
     }
     function lampLabel(label, on, state, css) {
-      var txt = state === 2 ? '상향' : on ? '켜짐' : state === 0 ? '꺼짐' : '–';
-      return '<span class="' + css + (on ? ' on' : '') + '">' + label + ' ' + txt + '</span>';
+      var txt = state === 2 ? splitT('상향') : on ? splitT('켜짐') : state === 0 ? splitT('꺼짐') : '–';
+      return '<span class="' + css + (on ? ' on' : '') + '">' + splitT(label) + ' ' + txt + '</span>';
     }
     function vsVal(v, unit) { return v ? '<b>' + v + '</b>' + (unit ? '<span>' + unit + '</span>' : '') : '<b>–</b>'; }
 
     var html = '' +
-      '<div class="vs-hdr-eyebrow">차량 상태</div>' +
-      '<div class="vs-hdr-sum' + (openCount ? ' warn' : '') + '">' + (openCount ? '열림 (' + openCount + ')' : allKnown ? '모두 닫힘' : '확인 중') + '</div>' +
+      '<div class="vs-hdr-eyebrow">' + splitT('차량 상태') + '</div>' +
+      '<div class="vs-hdr-sum' + (openCount ? ' warn' : '') + '">' + (openCount ? splitT('열림') + ' (' + openCount + ')' : allKnown ? splitT('모두 닫힘') : splitT('확인 중')) + '</div>' +
       // 주차 브레이크는 걸렸을 때만(주행 중 '풀림' 칩은 늘 떠 있어 거슬림)
-      (s.park ? '<div class="vs-pk-chip on">' + buildParkIcon(true) + '<span class="vs-pk-txt">주차 브레이크 걸림</span></div>' : '') +
+      (s.park ? '<div class="vs-pk-chip on">' + buildParkIcon(true) + '<span class="vs-pk-txt">' + splitT('주차 브레이크 걸림') + '</span></div>' : '') +
 
       '<div class="vs-hero-glow' + (openCount ? ' warn' : '') + '"></div>' +
       '<div class="vs-hero-ring' + (openCount ? ' warn' : '') + '"></div>' +
@@ -1898,8 +2312,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       '<div class="vs-lwing">' +
         '<div class="vs-wsec vs-ws-doors">' +
           '<div class="vs-w-head">' +
-            '<div class="vs-w-ttl">문</div>' +
-            '<div class="vs-w-stat' + (doorOpens.length ? ' warn' : '') + '">' + (doorOpens.length ? doorOpens.length + '곳 열림' : s.doorKnown ? '닫힘' : '–') + '</div>' +
+            '<div class="vs-w-ttl">' + splitT('문') + '</div>' +
+            '<div class="vs-w-stat' + (doorOpens.length ? ' warn' : '') + '">' + (doorOpens.length ? splitT(doorOpens.length + '곳 열림') : s.doorKnown ? splitT('닫힘') : '–') + '</div>' +
           '</div>' +
           doorLine('운전석', dr[0]) +
           doorLine('조수석', dr[1]) +
@@ -1909,8 +2323,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
 
         '<div class="vs-wsec vs-ws-wins">' +
           '<div class="vs-w-head">' +
-            '<div class="vs-w-ttl">창문<span class="vs-w-tag">4개</span></div>' +
-            '<div class="vs-w-stat' + (winOpens.length ? ' warn' : '') + '">' + (winOpens.length > 1 ? winOpens.length + '곳 열림' : winOpens.length ? winOpens[0] + ' 열림' : s.winKnown ? '닫힘' : '–') + '</div>' +
+            '<div class="vs-w-ttl">' + splitT('창문') + '<span class="vs-w-tag">' + splitT('4개') + '</span></div>' +
+            '<div class="vs-w-stat' + (winOpens.length ? ' warn' : '') + '">' + (winOpens.length > 1 ? splitT(winOpens.length + '곳 열림') : winOpens.length ? (splitLang === 'ko' ? winOpens[0] + ' 열림' : splitT(winOpens[0])) : s.winKnown ? splitT('닫힘') : '–') + '</div>' +
           '</div>' +
           '<div class="vs-win-bars">' +
             windowBar(0) + windowBar(1) + windowBar(2) + windowBar(3) +
@@ -1919,98 +2333,184 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
 
         '<div class="vs-wsec vs-ws-roof">' +
           '<div class="vs-w-head">' +
-            '<div class="vs-w-ttl">선루프</div>' +
-            '<div class="vs-w-stat' + (s.roof ? ' warn' : '') + '">' + (s.roof ? '열림' : s.roofKnown ? '닫힘' : '–') + '</div>' +
+            '<div class="vs-w-ttl">' + splitT('선루프') + '</div>' +
+            '<div class="vs-w-stat' + (s.roof ? ' warn' : '') + '">' + (s.roof ? splitT('열림') : s.roofKnown ? splitT('닫힘') : '–') + '</div>' +
           '</div>' +
         '</div>' +
 
         '<div class="vs-wsec vs-ws-trunk last">' +
           '<div class="vs-w-head">' +
-            '<div class="vs-w-ttl">트렁크</div>' +
-            '<div class="vs-w-stat' + (s.trunk ? ' warn' : '') + '">' + (s.trunk ? '열림' : s.trunkKnown ? '닫힘' : '–') + '</div>' +
+            '<div class="vs-w-ttl">' + splitT('트렁크') + '</div>' +
+            '<div class="vs-w-stat' + (s.trunk ? ' warn' : '') + '">' + (s.trunk ? splitT('열림') : s.trunkKnown ? splitT('닫힘') : '–') + '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +
 
       '<div class="vs-rwing">' +
         (evActive ? '<div class="vs-ev">EV</div>' : '') +
-        '<div class="vs-rw-cap">연료 잔량</div>' +
+        '<div class="vs-rw-cap">' + splitT('연료 잔량') + '</div>' +
         '<div class="vs-dial-box">' +
           buildDialSvg(s.fuel < 0 ? 0 : s.fuel) +
           '<div class="vs-dial-val">' + (s.fuel < 0 ? '<b>–</b>' : '<b>' + s.fuel + '</b><span>%</span>') + '</div>' +
-          '<div class="vs-dial-sub">연료</div>' +
+          '<div class="vs-dial-sub">' + splitT('연료') + '</div>' +
         '</div>' +
         '<div class="vs-rw-rule"></div>' +
-        '<div class="vs-rng-lbl">주행 가능 거리</div>' +
+        '<div class="vs-rng-lbl">' + splitT('주행 가능 거리') + '</div>' +
         '<div class="vs-rng-val">' + (s.range < 0 ? '<b>–</b>' : '<b>' + s.range + '</b><span>km</span>') + '</div>' +
       '</div>' +
 
       '<div class="vs-lamps">' + lampLabel('전조등', headOn, head, 'vs-head') +
-        '<span class="vs-stop' + (brakeOn ? ' on' : '') + '">브레이크 ' +
-          (brakeOn ? '작동' : d.brake === 0 ? '해제' : '–') + '</span></div>' +
+        '<span class="vs-stop' + (brakeOn ? ' on' : '') + '">' + splitT('브레이크') + ' ' +
+          (brakeOn ? splitT('작동') : d.brake === 0 ? splitT('해제') : '–') + '</span></div>' +
       '<div class="vs-dock">' +
         '<div class="vs-dock-hdr">' +
           '<div class="vs-dock-dot"></div>' +
-          '<div class="vs-dock-title">이번 주행</div>' +
-          '<div class="vs-dock-sub">주행 계기</div>' +
+          '<div class="vs-dock-title">' + splitT('이번 주행') + '</div>' +
+          '<div class="vs-dock-sub">' + splitT('주행 계기') + '</div>' +
         '</div>' +
         '<div class="vs-dock-cols">' +
-          '<div class="vs-dcol vs-dcol0"><div class="vs-dcol-l">주행 시간</div><div class="vs-dcol-v">' + vsVal(s.trip.time, '') + '</div></div>' +
-          '<div class="vs-dcol vs-dcol1"><div class="vs-dcol-l">주행 거리</div><div class="vs-dcol-v">' + vsVal(s.trip.dist, 'km') + '</div></div>' +
-          '<div class="vs-dcol vs-dcol2"><div class="vs-dcol-l">' + s.trip.effLbl + '</div><div class="vs-dcol-v">' + vsVal(s.trip.eff, 'km/L') + '</div></div>' +
-          '<div class="vs-dcol vs-dcol3"><div class="vs-dcol-l">총 주행</div><div class="vs-dcol-v">' + vsVal(s.trip.total, 'km') + '</div></div>' +
+          '<div class="vs-dcol vs-dcol0"><div class="vs-dcol-l">' + splitT('주행 시간') + '</div><div class="vs-dcol-v">' + vsVal(s.trip.time, '') + '</div></div>' +
+          '<div class="vs-dcol vs-dcol1"><div class="vs-dcol-l">' + splitT('주행 거리') + '</div><div class="vs-dcol-v">' + vsVal(s.trip.dist, 'km') + '</div></div>' +
+          '<div class="vs-dcol vs-dcol2"><div class="vs-dcol-l">' + splitT(s.trip.effLbl) + '</div><div class="vs-dcol-v">' + vsVal(s.trip.eff, 'km/L') + '</div></div>' +
+          '<div class="vs-dcol vs-dcol3"><div class="vs-dcol-l">' + splitT('총 주행') + '</div><div class="vs-dcol-v">' + vsVal(s.trip.total, 'km') + '</div></div>' +
         '</div>' +
       '</div>';
 
+    if (html === vsHtmlLast) return;
+    vsHtmlLast = html;
     vsIn.innerHTML = html;
   }
 
   // 1.0.40: K8 마이 드라이브 자동 위젯. MyDriveWidget 이 0.25초마다 상태 JSON 을 mydrive(json) 으로 보낸다.
   // 토글을 누르면 자바가 먼저 화면 값을 바꾸고(pend) 마지막 터치 1초 뒤 모듈에 저장한다(save).
   var mdPage = document.getElementById('page-mydrive');
-  var mdKeyLast = '';
+  var mdLast = null, mdKeyLast = '', mdEls = Object.create(null), mdBars = Object.create(null), mdLatDom = null, mdTileDom = null;
   var MD_MODES = { '2': ['에코', ' eco'], '3': ['스포츠', ' sport'] };
-  function mdEl(id) { return document.getElementById(id); }
+  function mdEl(id) { return mdEls[id] || (mdEls[id] = document.getElementById(id)); }
+  function mdCls(el, c) { if (el.__k8C === c) return; el.__k8C = c; el.className = c; }
+  function mdDisp(el, d) { if (el.__k8D === d) return; el.__k8D = d; el.style.display = d; }
   function mdG(milli) { return ((+milli || 0) / 1000).toFixed(2); }
-  // 1.0.41: 클로드 A 디자인. 막대 = 0 부터(모듈의 횡G 는 방향 없는 크기라 좌우 막대는 쓰지 않는다).
+  function mdRatio(v, max) { var r = max > 0 ? v / max : 0; if (r < 0) r = 0; if (r > 1) r = 1; return Math.round(r * 10000) / 10000; }
   function mdPct(v, max) { var r = v / max; if (r < 0) r = 0; if (r > 1) r = 1; return (r * 100).toFixed(1) + '%'; }
+  // 4Hz 엑셀 막대: 영속 DOM + scale3d 로 레이아웃·노드 재생성 제거
   function mdBar(id, now, max, thr, peak, conn) {
-    var bar = mdEl(id), z = bar.children[0], f = bar.children[1], t = bar.children[2], p = bar.children[3];
+    var st = mdBars[id];
+    if (!st) {
+      var bar = mdEl(id);
+      st = mdBars[id] = { z: bar.children[0], f: bar.children[1], t: bar.children[2], p: bar.children[3],
+        thrSig: '', peakSig: '', ratio: -1, hot: null };
+    }
     var hot = conn && thr > 0 && now >= thr;
-    z.style.display = conn && thr > 0 ? 'block' : 'none';
-    if (conn && thr > 0) z.style.left = mdPct(thr, max);
-    f.style.width = conn && now > 0 ? mdPct(now, max) : '0';
-    f.className = 'f' + (hot ? ' hot' : '');
-    t.style.display = conn && thr > 0 ? 'block' : 'none';
-    if (conn && thr > 0) t.style.left = mdPct(thr, max);
-    p.style.display = conn && peak > 0 ? 'block' : 'none';
-    if (conn && peak > 0) p.style.left = mdPct(peak, max);
+    var thrSig = conn && thr > 0 ? mdPct(thr, max) : '';
+    if (st.thrSig !== thrSig) {
+      st.thrSig = thrSig;
+      if (thrSig) {
+        st.z.style.left = thrSig;
+        mdDisp(st.z, 'block');
+        st.t.style.left = thrSig;
+        mdDisp(st.t, 'block');
+      } else {
+        mdDisp(st.z, 'none');
+        mdDisp(st.t, 'none');
+      }
+    }
+    var ratio = conn && now > 0 ? mdRatio(now, max) : 0;
+    if (st.ratio !== ratio) {
+      st.ratio = ratio;
+      setBarScale(st.f, ratio);
+    }
+    if (st.hot !== hot) {
+      st.hot = hot;
+      mdCls(st.f, 'f' + (hot ? ' hot' : ''));
+    }
+    var peakSig = conn && peak > 0 ? mdPct(peak, max) : '';
+    if (st.peakSig !== peakSig) {
+      st.peakSig = peakSig;
+      if (peakSig) { st.p.style.left = peakSig; mdDisp(st.p, 'block'); }
+      else mdDisp(st.p, 'none');
+    }
     return hot;
   }
-  // 1.0.42: 횡G 막대. dir(L/R/C)이 있으면 가운데 0 기준 좌우 막대(모듈 0.4.14 yaw), 없으면 0부터 막대.
+  // 4Hz 횡G 막대: 영속 DOM + scale3d (단방향/좌우 양방향 모두 innerHTML 없이 제자리 갱신)
   function mdLatBar(lat, max, thr, peak, dir, conn) {
-    var h = '', hot = conn && thr > 0 && lat >= thr;
-    function side(v) { var r = v / max; if (r > 1) r = 1; return (50 * r).toFixed(1); }
-    if (!dir) {
-      if (conn && thr > 0) h += '<div class="z" style="display:block;left:' + mdPct(thr, max) + '"></div>';
-      if (conn && lat > 0) h += '<div class="f' + (hot ? ' hot' : '') + '" style="width:' + mdPct(lat, max) + '"></div>';
-      if (conn && thr > 0) h += '<div class="t" style="display:block;left:' + mdPct(thr, max) + '"></div>';
-      if (conn && peak > 0) h += '<div class="p" style="display:block;left:' + mdPct(peak, max) + '"></div>';
-    } else if (conn) {
-      var zw = (50 - +side(thr)).toFixed(1);
-      if (thr > 0) h += '<div class="z" style="display:block;left:0;right:auto;width:' + zw + '%;border-radius:9px 0 0 9px"></div>' +
-        '<div class="z" style="display:block;width:' + zw + '%"></div>';
-      if (lat > 0 && dir === 'R') h += '<div class="f' + (hot ? ' hot' : '') + '" style="left:50%;width:' + side(lat) + '%;border-radius:0 9px 9px 0"></div>';
-      if (lat > 0 && dir === 'L') h += '<div class="f' + (hot ? ' hot' : '') + '" style="left:auto;right:50%;width:' + side(lat) + '%;border-radius:9px 0 0 9px"></div>';
-      if (thr > 0) h += '<div class="t" style="display:block;left:' + (50 - +side(thr)) + '%"></div><div class="t" style="display:block;left:' + (50 + +side(thr)) + '%"></div>';
-      if (peak > 0) h += '<div class="p" style="display:block;left:' + (50 - +side(peak)) + '%"></div><div class="p" style="display:block;left:' + (50 + +side(peak)) + '%"></div>';
+    if (!mdLatDom) {
+      var ch = mdEl('md-b-lat').children;
+      mdLatDom = { zR: ch[0], zL: ch[1], f: ch[2], t0: ch[3], t1: ch[4], p0: ch[5], p1: ch[6], mid: ch[7],
+        staticSig: '', fCls: '', ratio: -1 };
     }
-    if (dir) h += '<div class="mid"></div>';
-    mdEl('md-b-lat').innerHTML = h;
+    var d = mdLatDom;
+    var hot = conn && thr > 0 && lat >= thr;
+    var staticSig = [dir, conn ? 1 : 0, max, thr, peak].join('|');
+    if (d.staticSig !== staticSig) {
+      d.staticSig = staticSig;
+      if (!dir) {
+        mdDisp(d.mid, 'none');
+        mdDisp(d.zL, 'none');
+        mdDisp(d.t1, 'none');
+        mdDisp(d.p1, 'none');
+        if (conn && thr > 0) {
+          var tp = mdPct(thr, max);
+          d.zR.style.width = '';
+          d.zR.style.left = tp;
+          mdDisp(d.zR, 'block');
+          d.t0.style.left = tp;
+          mdDisp(d.t0, 'block');
+        } else {
+          mdDisp(d.zR, 'none');
+          mdDisp(d.t0, 'none');
+        }
+        if (conn && peak > 0) {
+          d.p0.style.left = mdPct(peak, max);
+          mdDisp(d.p0, 'block');
+        } else {
+          mdDisp(d.p0, 'none');
+        }
+      } else {
+        mdDisp(d.mid, 'block');
+        if (conn && thr > 0) {
+          var sThr = Math.min(50, +(50 * (thr / max)).toFixed(1));
+          var zw = (50 - sThr).toFixed(1) + '%';
+          d.zL.style.width = zw;
+          mdDisp(d.zL, 'block');
+          d.zR.style.left = '';
+          d.zR.style.width = zw;
+          mdDisp(d.zR, 'block');
+          d.t0.style.left = (50 - sThr) + '%';
+          d.t1.style.left = (50 + sThr) + '%';
+          mdDisp(d.t0, 'block');
+          mdDisp(d.t1, 'block');
+        } else {
+          mdDisp(d.zL, 'none');
+          mdDisp(d.zR, 'none');
+          mdDisp(d.t0, 'none');
+          mdDisp(d.t1, 'none');
+        }
+        if (conn && peak > 0) {
+          var sPk = Math.min(50, +(50 * (peak / max)).toFixed(1));
+          d.p0.style.left = (50 - sPk) + '%';
+          d.p1.style.left = (50 + sPk) + '%';
+          mdDisp(d.p0, 'block');
+          mdDisp(d.p1, 'block');
+        } else {
+          mdDisp(d.p0, 'none');
+          mdDisp(d.p1, 'none');
+        }
+      }
+    }
+    var fCls = 'f' + (dir === 'R' ? ' f-r' : dir === 'L' ? ' f-l' : '') + (hot ? ' hot' : '');
+    if (d.fCls !== fCls) {
+      d.fCls = fCls;
+      mdCls(d.f, fCls);
+    }
+    var ratio = (!conn || lat <= 0 || (dir && dir !== 'L' && dir !== 'R')) ? 0 : mdRatio(lat, max);
+    if (d.ratio !== ratio) {
+      d.ratio = ratio;
+      setBarScale(d.f, ratio);
+    }
     return hot;
   }
   function mdSw(id, on, pend, loaded) {
-    mdEl(id).className = 'md-sw' + (on ? ' on' : '') + (pend ? ' pend' : '') + (loaded ? '' : ' na');
+    mdCls(mdEl(id), 'md-sw' + (on ? ' on' : '') + (pend ? ' pend' : '') + (loaded ? '' : ' na'));
   }
   // 속도계 호: 0° = 위, 시계 방향. -128° ~ +128°.
   var MD_CX = 180, MD_CY = 196, MD_R = 132, MD_A0 = -128, MD_A1 = 128;
@@ -2061,87 +2561,110 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     return hot;
   }
   function renderMyDrive(d) {
-    var sig = JSON.stringify(d);
+    mdLast = d;
+    var sig = splitLang + '|' + JSON.stringify(d);
     if (sig === mdKeyLast) return;
     mdKeyLast = sig;
     var on = d.on || {}, pend = d.pend || {}, thr = d.thr || {}, conn = d.conn === true, loaded = d.loaded === true;
     var halted = String(d.halted || '');
-    var mode = String(d.mode || ''), name = '연결 안 됨', cls = '';
+    var mode = String(d.mode || ''), name = splitT('연결 안 됨'), cls = '';
     if (conn) {
-      if (mode === '6') { name = d.custom ? '마이 드라이브' : '스마트'; cls = d.custom ? ' my' : ''; }
-      else if (MD_MODES[mode]) { name = MD_MODES[mode][0]; cls = MD_MODES[mode][1]; }
-      else if (!mode || mode === '?') name = '모드 모름';
-      else name = '커스텀 ' + mode;
+      if (mode === '6') { name = splitT(d.custom ? '마이 드라이브' : '스마트'); cls = d.custom ? ' my' : ''; }
+      else if (MD_MODES[mode]) { name = splitT(MD_MODES[mode][0]); cls = MD_MODES[mode][1]; }
+      else if (!mode || mode === '?') name = splitT('모드 모름');
+      else name = splitT('커스텀') + ' ' + mode;
     }
     var chip = mdEl('md-mode');
-    chip.textContent = name;
-    chip.className = 'md-a md-chip' + cls;
+    setTextInPlace(chip, name);
+    mdCls(chip, 'md-a md-chip' + cls);
     mdSw('md-sw-enabled', on.enabled === true, false, loaded);
-    mdEl('md-hit-enabled').className = 'md-a' + (pend.enabled ? ' pend' : loaded && on.enabled === true ? ' on' : '');
-    mdEl('md-body').className = loaded && on.enabled !== true ? 'md-dim' : '';
+    mdCls(mdEl('md-hit-enabled'), 'md-a' + (pend.enabled ? ' pend' : loaded && on.enabled === true ? ' on' : ''));
+    mdCls(mdEl('md-body'), loaded && on.enabled !== true ? 'md-dim' : '');
 
     var sp = +thr.speed || 0, la = +thr.lat || 0, pe = +thr.pedal || 0;
     var kmh = conn && d.kmh >= 0 ? +d.kmh : -1, lat = conn ? Math.abs(+d.lat || 0) : 0, peak = conn ? Math.abs(+d.peak || 0) : 0;
     var pedal = conn && d.pedal >= 0 ? +d.pedal : -1;
     // 속도
     var sHot = mdSpeedo(kmh, sp, conn && kmh >= 0);
-    mdEl('md-v-speed').textContent = kmh >= 0 ? String(kmh) : '–';
-    mdEl('md-v-speed').className = 'md-a md-num' + (sHot ? ' hot' : '');
-    mdEl('md-hint').innerHTML = !conn ? '' : !(sp > 0) ? '기준 없음' : kmh < 0 ? '스포츠 ' + sp + ' km/h' :
-      sHot ? '<b class="hot">스포츠 기준 넘음</b>' : '스포츠까지 <b>' + (sp - kmh) + '</b> km/h';
+    setTextInPlace(mdEl('md-v-speed'), kmh >= 0 ? String(kmh) : '–');
+    mdCls(mdEl('md-v-speed'), 'md-a md-num' + (sHot ? ' hot' : ''));
+    var hPre = '', hVal = '', hPost = '', hValCls = '';
+    if (conn) {
+      if (!(sp > 0)) hPre = splitT('기준 없음');
+      else if (kmh < 0) hPre = splitT('스포츠') + ' ' + sp + ' km/h';
+      else if (sHot) { hVal = splitT('스포츠 기준 넘음'); hValCls = 'hot'; }
+      else { hPre = splitT('스포츠까지') + ' '; hVal = String(sp - kmh); hPost = ' km/h'; }
+    }
+    setTextInPlace(mdEl('md-hint-pre'), hPre);
+    setTextInPlace(mdEl('md-hint-val'), hVal);
+    mdCls(mdEl('md-hint-val'), hValCls);
+    setTextInPlace(mdEl('md-hint-post'), hPost);
     // 횡G (밀리 g)
     var gMax = la * 8 / 5 > 600 ? la * 8 / 5 : 600;
     var dir = d.dir === 'L' || d.dir === 'R' || d.dir === 'C' ? d.dir : '';
     var gHot = mdLatBar(lat, gMax, la, peak, dir, conn);
-    mdEl('md-v-lat').textContent = conn ? mdG(lat) : '–';
-    mdEl('md-g-lat').className = 'md-val' + (gHot ? ' hot' : '');
-    var pk = mdEl('md-peak'), ends = mdEl('md-s-lat');
+    setTextInPlace(mdEl('md-v-lat'), conn ? mdG(lat) : '–');
+    mdCls(mdEl('md-g-lat'), 'md-val' + (gHot ? ' hot' : ''));
+    var pk = mdEl('md-peak');
     if (dir) {   // 좌우: 위 줄 = 도는 방향, 아래 = 좌 · 기준 · 최고 · 우
-      pk.textContent = conn && dir === 'L' && lat >= 30 ? '◀ 왼쪽' : conn && dir === 'R' && lat >= 30 ? '오른쪽 ▶' : '';
-      pk.className = 'md-pk md-dir';
-      ends.innerHTML = '<span class="l">좌</span><span class="c">' + (!conn ? '' : (la > 0 ? '스포츠 ' + mdG(la) : '기준 없음') +
-        ' · <em>최고 ' + mdG(peak) + '</em>') + '</span><span class="r">우</span>';
+      setTextInPlace(pk, conn && dir === 'L' && lat >= 30 ? '◀ ' + splitT('왼쪽') : conn && dir === 'R' && lat >= 30 ? splitT('오른쪽') + ' ▶' : '');
+      mdCls(pk, 'md-pk md-dir');
+      mdDisp(mdEl('md-sl-l'), '');
+      mdDisp(mdEl('md-sl-c'), '');
+      mdDisp(mdEl('md-sl-r'), '');
+      mdDisp(mdEl('md-sl-uni'), 'none');
+      setTextInPlace(mdEl('md-sl-ct'), !conn ? '' : (la > 0 ? splitT('스포츠') + ' ' + mdG(la) : splitT('기준 없음')) + ' · ');
+      setTextInPlace(mdEl('md-sl-em'), !conn ? '' : splitT('최고') + ' ' + mdG(peak));
     } else {
-      pk.textContent = conn ? '최고 ' + mdG(peak) : '';
-      pk.className = 'md-pk';
-      ends.textContent = !conn ? '' : la > 0 ? '스포츠 ' + mdG(la) + 'g 이상' : '기준 없음';
+      setTextInPlace(pk, conn ? splitT('최고') + ' ' + mdG(peak) : '');
+      mdCls(pk, 'md-pk');
+      mdDisp(mdEl('md-sl-l'), 'none');
+      mdDisp(mdEl('md-sl-c'), 'none');
+      mdDisp(mdEl('md-sl-r'), 'none');
+      mdDisp(mdEl('md-sl-uni'), '');
+      setTextInPlace(mdEl('md-sl-uni'), !conn ? '' : la > 0 ? (splitLang === 'ko' ? '스포츠 ' + mdG(la) + 'g 이상' : splitT('스포츠') + ' ≥ ' + mdG(la) + 'g') : splitT('기준 없음'));
     }
     // 엑셀
     var pHot = mdBar('md-b-pedal', pedal, 100, pe, 0, conn && pedal >= 0);
-    mdEl('md-v-pedal').textContent = pedal >= 0 ? String(pedal) : '–';
-    mdEl('md-g-pedal').className = 'md-val' + (pHot ? ' hot' : '');
-    mdEl('md-s-pedal').textContent = !conn ? '' : pe > 0 ? '스포츠 ' + pe + '% 이상' : '기준 없음';
+    setTextInPlace(mdEl('md-v-pedal'), pedal >= 0 ? String(pedal) : '–');
+    mdCls(mdEl('md-g-pedal'), 'md-val' + (pHot ? ' hot' : ''));
+    setTextInPlace(mdEl('md-s-pedal'), !conn ? '' : pe > 0 ? (splitLang === 'ko' ? '스포츠 ' + pe + '% 이상' : splitT('스포츠') + ' ≥ ' + pe + '%') : splitT('기준 없음'));
 
+    if (!mdTileDom) {
+      mdTileDom = [];
+      for (var ti = 1; ti <= 3; ti++) {
+        var tel = mdEl('md-t' + ti);
+        mdTileDom.push({ el: tel, st: tel.querySelector('.md-st'), bt: tel.querySelector('.md-bt') });
+      }
+    }
     var tiles = [
       ['suspOn', d.step === 'firm' ? '스포츠' : d.step === 'soft' ? '노멀' : '–', d.step === 'firm', d.corner ? '코너' : '', 'S'],
       ['steerOn', d.steer === 'sport' ? '스포츠' : d.steer === 'normal' ? '노멀' : '–', d.steer === 'sport', '', 'H'],
       ['engOn', d.eng === 'sport' ? '스포츠' : d.eng === 'eco' ? '에코' : d.eng === 'normal' ? '노멀' : '–', d.eng === 'sport', '', 'E']
     ];
     for (var i = 0; i < tiles.length; i++) {
-      var k = tiles[i][0], isOn = on[k] === true, tile = mdEl('md-t' + (i + 1)), stop = halted.indexOf(tiles[i][4]) >= 0;
+      var k = tiles[i][0], isOn = on[k] === true, td = mdTileDom[i], stop = halted.indexOf(tiles[i][4]) >= 0;
       var sport = conn && tiles[i][2], isPend = pend[k] === true, corner = conn && tiles[i][3] && !isPend && !stop;
       mdSw('md-sw-' + k, isOn, false, loaded);
-      tile.className = 'md-tile md-t' + (i + 1) + (sport ? ' sport' : '') + (isPend ? ' pend' : '') + (loaded && !isOn ? ' off' : '');
-      var ts = tile.querySelector('.md-st'), tb = tile.querySelector('.md-bt');
-      ts.textContent = conn ? tiles[i][1] : '–';
-      tb.textContent = !loaded ? '' : isPend ? '저장 대기' : stop ? '자동 멈춤' : corner ? tiles[i][3] + ' 중' : isOn ? '자동 켬' : '자동 꺼짐';
-      tb.className = 'md-bt md-s' + (isPend ? ' pend' : stop ? ' warn' : corner ? ' hot' : '');
+      mdCls(td.el, 'md-tile md-t' + (i + 1) + (sport ? ' sport' : '') + (isPend ? ' pend' : '') + (loaded && !isOn ? ' off' : ''));
+      setTextInPlace(td.st, conn ? splitT(tiles[i][1]) : '–');
+      setTextInPlace(td.bt, !loaded ? '' : isPend ? splitT('저장 대기') : stop ? splitT('자동 멈춤') : corner ? splitT(tiles[i][3] + ' 중') : isOn ? splitT('자동 켬') : splitT('자동 꺼짐'));
+      mdCls(td.bt, 'md-bt md-s' + (isPend ? ' pend' : stop ? ' warn' : corner ? ' hot' : ''));
     }
 
     var msg, kind = '';
-    if (!conn) { msg = '마이 드라이브 모듈에 연결되지 않음'; kind = 'warn'; }
-    else if (d.save === 'failed') { msg = '저장하지 못해 차에 저장된 값으로 되돌렸습니다'; kind = 'bad'; }
-    else if (d.save === 'saving') { msg = '저장 중…'; kind = 'busy'; }
-    else if (d.save === 'pending') { msg = (d.note === 'excl' ? '서스펜션·핸들 자동은 하나만 켜집니다 · ' : '') + '1초 뒤 저장'; kind = 'busy'; }
-    else if (d.save === 'saved') { msg = '저장했습니다'; kind = 'ok'; }
-    else if (halted) { msg = '자동 전환 멈춤 · 마이 드라이브 앱 › 도구 › 정지 해제'; kind = 'warn'; }
-    else if (loaded && on.enabled !== true) msg = '자동 전환이 꺼져 있습니다';
-    else if (!(mode === '6' && d.custom)) msg = '드라이브 모드가 마이 드라이브일 때만 자동 전환합니다';
-    else msg = '켜고 끄면 1초 뒤 자동 저장';
+    if (!conn) { msg = splitT('마이 드라이브 모듈에 연결되지 않음'); kind = 'warn'; }
+    else if (d.save === 'failed') { msg = splitT('저장하지 못해 차에 저장된 값으로 되돌렸습니다'); kind = 'bad'; }
+    else if (d.save === 'saving') { msg = splitT('저장 중…'); kind = 'busy'; }
+    else if (d.save === 'pending') { msg = (d.note === 'excl' ? splitT('서스펜션·핸들 자동은 하나만 켜집니다') + ' · ' : '') + splitT('1초 뒤 저장'); kind = 'busy'; }
+    else if (d.save === 'saved') { msg = splitT('저장했습니다'); kind = 'ok'; }
+    else if (halted) { msg = splitT('자동 전환 멈춤') + ' · ' + splitT('마이 드라이브 앱 › 도구 › 정지 해제'); kind = 'warn'; }
+    else if (loaded && on.enabled !== true) msg = splitT('자동 전환이 꺼져 있습니다');
+    else if (!(mode === '6' && d.custom)) msg = splitT('드라이브 모드가 마이 드라이브일 때만 자동 전환합니다');
+    else msg = splitT('켜고 끄면 1초 뒤 자동 저장');
     var foot = mdEl('md-foot');
-    foot.innerHTML = '<i></i>';
-    foot.appendChild(document.createTextNode(msg));
-    foot.className = 'md-a md-foot md-s' + (kind ? ' ' + kind : '');
+    setTextInPlace(mdEl('md-foot-t'), msg);
+    mdCls(foot, 'md-a md-foot md-s' + (kind ? ' ' + kind : ''));
   }
   function pageEl(name) { return document.getElementById('page-' + name); }
   function syncPageLayout() {
@@ -2335,7 +2858,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var capEl = document.querySelector('#page-weather .wx-cap');
     if (capEl) capEl.textContent = cap === '날씨' ? wxT('날씨') : cap;
   }
-  var wxInfo = {}, wxClimate = {};
+  var wxInfo = {}, wxClimate = {}, wxRawLast = '', wxClimRawLast = '', wxMinLast = -1, wxNightLast = null;
 
   function setPageCount(n) {
     if (n === PAGE_COUNT) return;
@@ -2356,11 +2879,17 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     currentPage = clamped;
     applyPagesTransform(0, true);
     updateDots();
-    if (currentPageName() === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) {
-      lyricsShown = -2;
-      syncLyricsHighlight(false);
+    if (currentPageName() === 'lyrics') {
+      renderProgress(true);
+      if (lyricsState === 'ok' && lyricsLines.length) {
+        lyricsShown = -2;
+        syncLyricsHighlight(false);
+      }
     } else if (currentPageName() === 'album') {
+      renderProgress(true);
       scanMarquee();
+    } else if (currentPageName() === 'hybrid') {
+      flushPendingHybrid();
     }
     syncHybridLive();
     if (changed && emit !== false) {
@@ -2675,7 +3204,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       mediaSource = src || 'bt';
       var nextIco = mediaSource === 'bt' ? ICO_BT : ICO_NOTE;
       if (nextIco !== lastSrcIco) { lastSrcIco = nextIco; srcIco.innerHTML = nextIco; }   // 방송마다 SVG 다시 만들지 않게
-      srcNameEl.textContent = SRC_NAMES[mediaSource] || '블루투스 오디오';
+      var nextSrcName = splitT(SRC_NAMES[mediaSource] || '블루투스 오디오');
+      if (nextSrcName !== lastSrcName) {
+        lastSrcName = nextSrcName;
+        setTextInPlace(srcNameEl, nextSrcName);
+      }
 
       songKnown = !!(t && !isPlaceholderTitle(t, a));
       mediaTitle = t;
@@ -2819,16 +3352,25 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     },
 
     hybrid: function (json) {
+      var raw = typeof json === 'string' ? json : '';
+      if (raw && raw === hyLastJson) return;
+      hyLastJson = raw;
       var info = null;
       try { info = json ? JSON.parse(json) : null; } catch (e) { info = null; }
       var ok = !!info && !info.failure && typeof info.mode === 'number';
-      renderHybrid(ok ? info : {});
+      hyPendingInfo = ok ? info : {};
       if (ok !== hyAvailable) {
         hyAvailable = ok;
         hyPage.hidden = !ok && !document.body.classList.contains('widget');
         syncPageLayout();   // 보던 페이지(이름)는 그대로
         syncHybridLive();
       }
+      if (hyPage.hidden || currentPageName() !== 'hybrid') {
+        hyDirty = true;
+        return;
+      }
+      hyDirty = false;
+      renderHybrid(hyPendingInfo);
     },
 
     mydrive: function (json) {
@@ -2838,19 +3380,36 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     },
 
     vehicle: function (json) {
+      var isNight = document.body.classList.contains('is-night');
+      if (typeof json === 'string' && json === vsRawLast && isNight === vsNightLast) return;
       var d = null;
       try { d = json ? JSON.parse(json) : null; } catch (e) { d = null; }
-      if (d && typeof d === 'object') renderVehicle(d);
+      if (d && typeof d === 'object') {
+        vsRawLast = typeof json === 'string' ? json : '';
+        vsNightLast = isNight;
+        renderVehicle(d);
+      }
     },
 
     weather: function (json, climateJson) {
+      var minBucket = Math.floor(Date.now() / 60000);
+      var isNight = document.body.classList.contains('is-night');
+      if (typeof json === 'string' && typeof climateJson === 'string' &&
+          json === wxRawLast && climateJson === wxClimRawLast &&
+          minBucket === wxMinLast && isNight === wxNightLast) return;
+      wxRawLast = typeof json === 'string' ? json : '';
+      wxClimRawLast = typeof climateJson === 'string' ? climateJson : '';
+      wxMinLast = minBucket;
+      wxNightLast = isNight;
       try { wxInfo = json ? JSON.parse(json) || {} : {}; } catch (e) { wxInfo = {}; }
       try { wxClimate = climateJson ? JSON.parse(climateJson) || {} : {}; } catch (e2) { wxClimate = {}; }
       renderWeather(wxInfo, wxClimate);
     },
 
     night: function (on) {
-      if (on === true) {
+      var next = on === true;
+      if (next === document.body.classList.contains('is-night')) return;
+      if (next) {
         document.documentElement.classList.add('is-night');
         document.body.classList.add('is-night');
       } else {
@@ -2858,7 +3417,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         document.body.classList.remove('is-night');
       }
       renderWeather(wxInfo, wxClimate);   // 1.0.19: 밤엔 달
-      if (vsLast) renderVehicle(vsLast);   // 1.0.42: 차 그림 색은 낮·밤 따로 그린다
+      if (vsLast) { vsNightLast = next; renderVehicle(vsLast); }   // 1.0.42: 차 그림 색은 낮·밤 따로 그린다
     },
 
     page: function (n) {

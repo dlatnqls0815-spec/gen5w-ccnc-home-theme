@@ -27,7 +27,7 @@ import android.widget.RemoteViews;
  */
 public abstract class NativeSplitWidget extends Service {
     private static final int SUBSCRIBE = 1, UNSUBSCRIBE = 2, FRAME = 3;
-    static final int WIDTH = 616, HEIGHT = 602;
+    static final int WIDTH = 616, WIDTH_NARROW = 522, HEIGHT = 602;
     static final float STAGE_W = 783f, STAGE_H = 765f;
     static final int BG_DAY = 0xff686765, BG_NIGHT = 0xff1b1a1b;
 
@@ -45,13 +45,27 @@ public abstract class NativeSplitWidget extends Service {
     private volatile String token;
     private volatile boolean currentDark;
     private volatile String language;
+    private volatile boolean narrowCard;
+    private volatile int cardWidth = WIDTH;
     final String language() { return language; }
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefsChanged =
         new android.content.SharedPreferences.OnSharedPreferenceChangeListener() {
             @Override public void onSharedPreferenceChanged(android.content.SharedPreferences prefs, String key) {
                 syncLanguage();
+                syncCardGeometry();
             }
         };
+
+    private void syncCardGeometry() {
+        if (client == null) return;
+        boolean nextNarrow = ThemePrefs.sideClimateAligned(this);
+        int nextW = nextNarrow ? WIDTH_NARROW : WIDTH;
+        if (nextW == cardWidth && nextNarrow == narrowCard) return;
+        narrowCard = nextNarrow;
+        cardWidth = nextW;
+        layoutId = getResources().getIdentifier(narrowCard ? narrowLayoutName() : layoutName(), "layout", getPackageName());
+        invalidateFrame(true);
+    }
 
     private void syncLanguage() {
         String next = ThemePrefs.language(this);
@@ -67,7 +81,7 @@ public abstract class NativeSplitWidget extends Service {
     }
     private boolean hostDark, demo;
     private StockRoute route;
-    private int layoutId;
+    private volatile int layoutId;
     private final int[] tileIds = new int[TILES];
 
     // 렌더 스레드 전용 상태
@@ -93,6 +107,8 @@ public abstract class NativeSplitWidget extends Service {
     abstract void render(Canvas canvas, boolean dark);
 
     String layoutName() { return "k8_split_tiled"; }
+    // 1.0.87: 좁은 카드는 "내용 522 | 빈칸 94(공조바 자리)" 로 나눈 틀. 예전엔 같은 틀이라 좁은 그림이 616 으로 늘어 공조바 밑에 깔렸다.
+    String narrowLayoutName() { return "k8_split_tiled_narrow"; }
     void onOpen() {}
     void onClose() {}
     void configure(RemoteViews views) {}
@@ -130,12 +146,17 @@ public abstract class NativeSplitWidget extends Service {
             client = msg.replyTo;
             token = id;
             demo = EmuStock.on() && b.getBoolean("k8_demo");
-            open(!"light".equals(b.getString("theme")));
+            boolean hostNarrow = EmuStock.on() && b.containsKey("k8_narrow")
+                ? b.getBoolean("k8_narrow")
+                : ThemePrefs.sideClimateAligned(NativeSplitWidget.this);
+            open(!"light".equals(b.getString("theme")), hostNarrow);
         }
     });
 
-    private void open(boolean darkFromHost) {
-        layoutId = getResources().getIdentifier(layoutName(), "layout", getPackageName());
+    private void open(boolean darkFromHost, boolean narrow) {
+        narrowCard = narrow;
+        cardWidth = narrow ? WIDTH_NARROW : WIDTH;
+        layoutId = getResources().getIdentifier(narrow ? narrowLayoutName() : layoutName(), "layout", getPackageName());
         for (int i = 0; i < TILES; i++) {
             tileIds[i] = getResources().getIdentifier(TILE_NAMES[i], "id", getPackageName());
         }
@@ -211,21 +232,31 @@ public abstract class NativeSplitWidget extends Service {
                 }
 
                 long t0 = SystemClock.uptimeMillis();
-                ensureBuffers();
+                int w = cardWidth;
+                int curLayout = layoutId;
+                ensureBuffers(w);
                 boolean dark = currentDark;
                 fullBuf.eraseColor(dark ? BG_NIGHT : BG_DAY);
                 int save = fullCanvas.save();
-                fullCanvas.scale(WIDTH / STAGE_W, HEIGHT / STAGE_H);
+                if (w == WIDTH) {
+                    fullCanvas.scale(w / STAGE_W, HEIGHT / STAGE_H);
+                } else {
+                    float sx = w / STAGE_W;
+                    float topPad = (HEIGHT - STAGE_H * sx) * 0.5f;
+                    fullCanvas.translate(0f, topPad);
+                    fullCanvas.scale(sx, sx);
+                }
                 render(fullCanvas, dark);
                 fullCanvas.restoreToCount(save);
 
                 int changedCount = 0;
                 int[] changedIdx = new int[TILES];
                 for (int i = 0; i < TILES; i++) {
-                    srcRect.set(0, TILE_Y[i], WIDTH, TILE_Y[i] + TILE_H[i]);
-                    dstRect.set(0, 0, WIDTH, TILE_H[i]);
+                    srcRect.set(0, TILE_Y[i], w, TILE_Y[i] + TILE_H[i]);
+                    dstRect.set(0, 0, w, TILE_H[i]);
                     curTileCanvas[i].drawBitmap(fullBuf, srcRect, dstRect, null);
-                    if (full || !firstSent || prevTiles[i] == null || !curTiles[i].sameAs(prevTiles[i])) {
+                    if (full || !firstSent || prevTiles[i] == null || prevTiles[i].getWidth() != w
+                            || !curTiles[i].sameAs(prevTiles[i])) {
                         changedIdx[changedCount++] = i;
                     }
                 }
@@ -236,7 +267,7 @@ public abstract class NativeSplitWidget extends Service {
                     boolean ok = true;
                     for (int pos = 0; pos < changedCount; pos += MAX_TILES_PER_MSG) {
                         if (client == null || !sentToken.equals(token)) { ok = false; break; }
-                        RemoteViews views = new RemoteViews(getPackageName(), layoutId);
+                        RemoteViews views = new RemoteViews(getPackageName(), curLayout);
                         int end = Math.min(changedCount, pos + MAX_TILES_PER_MSG);
                         for (int k = pos; k < end; k++) {
                             int ti = changedIdx[k];
@@ -263,8 +294,9 @@ public abstract class NativeSplitWidget extends Service {
                             int ti = changedIdx[k];
                             Bitmap tmp = prevTiles[ti];
                             prevTiles[ti] = curTiles[ti];
-                            if (tmp == null) {
-                                tmp = Bitmap.createBitmap(WIDTH, TILE_H[ti], Bitmap.Config.RGB_565);
+                            if (tmp == null || tmp.isRecycled() || tmp.getWidth() != w) {
+                                if (tmp != null && !tmp.isRecycled()) tmp.recycle();
+                                tmp = Bitmap.createBitmap(w, TILE_H[ti], Bitmap.Config.RGB_565);
                             }
                             curTiles[ti] = tmp;
                             curTileCanvas[ti] = new Canvas(curTiles[ti]);
@@ -289,14 +321,18 @@ public abstract class NativeSplitWidget extends Service {
         }
     };
 
-    private void ensureBuffers() {
+    private void ensureBuffers(int w) {
+        if (fullBuf != null && !fullBuf.isRecycled() && fullBuf.getWidth() != w) {
+            recycleBuffers();
+        }
         if (fullBuf == null || fullBuf.isRecycled()) {
-            fullBuf = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.RGB_565);
+            fullBuf = Bitmap.createBitmap(w, HEIGHT, Bitmap.Config.RGB_565);
             fullCanvas = new Canvas(fullBuf);
         }
         for (int i = 0; i < TILES; i++) {
-            if (curTiles[i] == null || curTiles[i].isRecycled()) {
-                curTiles[i] = Bitmap.createBitmap(WIDTH, TILE_H[i], Bitmap.Config.RGB_565);
+            if (curTiles[i] == null || curTiles[i].isRecycled() || curTiles[i].getWidth() != w) {
+                if (curTiles[i] != null && !curTiles[i].isRecycled()) curTiles[i].recycle();
+                curTiles[i] = Bitmap.createBitmap(w, TILE_H[i], Bitmap.Config.RGB_565);
                 curTileCanvas[i] = new Canvas(curTiles[i]);
             }
         }

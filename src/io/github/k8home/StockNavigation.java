@@ -209,7 +209,11 @@ final class StockNavigation {
         } catch (RuntimeException failure) {
             return null;
         }
-        if (EmuStock.NAVI.equals(top) && EmuStock.on()) top = MAP;   // 1.0.27: 에뮬레이터 가짜 내비 = 순정 지도
+        if (EmuStock.on() && (EmuStock.NAVI.equals(top)
+                || (top != null && "io.github.k8widgettest".equals(top.getPackageName())
+                    && "io.github.k8widgettest.SplitPreview".equals(top.getClassName())))) {
+            top = MAP;   // 1.0.27/1.0.84: 에뮬레이터 가짜 내비·HMG 분할 미리보기 = 순정 지도
+        }
         synchronized (FOREGROUND_LOCK) {
             foregroundCached = top;
             foregroundAt = now;

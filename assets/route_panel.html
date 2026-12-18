@@ -30,30 +30,111 @@ button:active { background: #474d49; }
     <div class="metric" hidden><strong id="arrival"></strong><span>도착 예정</span></div>
   </div>
 </main>
-<script src="i18n.js"></script>
 <script>
 (function () {
-  var destEl = document.getElementById('destination');
-  var lastDest = '길안내 중';
-  function setMetric(id, value) {
-    var field = document.getElementById(id);
-    if (field.textContent !== (window.K8I18N ? K8I18N.t(value) : value)) field.textContent = (window.K8I18N ? K8I18N.t(value) : value);
-    var hide = !value;
-    if (field.parentNode.hidden !== hide) field.parentNode.hidden = hide;
+  'use strict';
+  var I18N_MAP = {
+    en: { '경로 요약': 'Route Summary', '닫기': 'Close', '길안내 중': 'Guiding', '남은 거리': 'Distance', '남은 시간': 'Remaining', '도착 예정': 'ETA' },
+    es: { '경로 요약': 'Resumen de ruta', '닫기': 'Cerrar', '길안내 중': 'En ruta', '남은 거리': 'Distancia', '남은 시간': 'Restante', '도착 예정': 'Llegada' }
+  };
+  var curLang = 'ko', translatedOnce = false;
+  function normLang(c) { c = String(c || '').toLowerCase(); return (c === 'en' || c === 'es') ? c : 'ko'; }
+  function t(s) {
+    if (curLang === 'ko' || !s) return s;
+    var trimmed = String(s).replace(/^\s+|\s+$/g, '');
+    var dict = I18N_MAP[curLang];
+    if (dict && dict[trimmed]) return dict[trimmed];
+    var m = /^(\d+)\s*시간\s*(\d+)\s*분(?:\s*남음)?$/.exec(trimmed);
+    if (m) return m[1] + 'h ' + m[2] + 'm';
+    m = /^(\d+)\s*시간(?:\s*남음)?$/.exec(trimmed);
+    if (m) return m[1] + 'h';
+    m = /^(\d+)\s*분\s*남음$/.exec(trimmed);
+    if (m) return curLang === 'es' ? (m[1] + ' min rest.') : (m[1] + ' min left');
+    m = /^약\s*(\d+)\s*분$/.exec(trimmed);
+    if (m) return '~' + m[1] + ' min';
+    m = /^(\d+)\s*분$/.exec(trimmed);
+    if (m) return m[1] + ' min';
+    m = /^(오전|오후)\s+(\d{1,2}:\d{2})$/.exec(trimmed);
+    if (m) return m[2] + ' ' + (m[1] === '오전' ? 'AM' : 'PM');
+    m = /^도착(?:\s*예정)?\s+(.+)$/.exec(trimmed);
+    if (m) return (curLang === 'es' ? 'Llegada ' : 'ETA ') + m[1];
+    return s;
   }
-  document.getElementById('close').onclick = function () {
+
+  var destEl = document.getElementById('destination');
+  var closeBtn = document.getElementById('close');
+  var headingEl = document.querySelector('h1');
+  var fieldMap = {
+    distance: { el: document.getElementById('distance'), box: document.getElementById('distance').parentNode, raw: '', out: '', hid: true },
+    remaining: { el: document.getElementById('remaining'), box: document.getElementById('remaining').parentNode, raw: '', out: '', hid: true },
+    arrival: { el: document.getElementById('arrival'), box: document.getElementById('arrival').parentNode, raw: '', out: '', hid: true }
+  };
+  var staticLabels = Array.prototype.slice.call(document.querySelectorAll('.metric span'));
+  var lastDestRaw = '길안내 중', lastDestOut = '길안내 중';
+
+  function setTextInPlace(el, str) {
+    if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = str;
+    else el.textContent = str;
+  }
+  function applyMetric(key, raw) {
+    var f = fieldMap[key];
+    f.raw = raw;
+    var nextOut = raw ? t(raw) : '';
+    if (f.out !== nextOut) {
+      f.out = nextOut;
+      setTextInPlace(f.el, nextOut);
+    }
+    var hide = !raw;
+    if (f.hid !== hide) {
+      f.hid = hide;
+      f.box.hidden = hide;
+    }
+  }
+  function applyRouteI18n() {
+    if (curLang === 'ko' && !translatedOnce) return;
+    if (curLang !== 'ko') translatedOnce = true;
+    setTextInPlace(headingEl, t('경로 요약'));
+    var closeAl = t('닫기');
+    if (closeBtn.getAttribute('aria-label') !== closeAl) closeBtn.setAttribute('aria-label', closeAl);
+    var labelKeys = ['남은 거리', '남은 시간', '도착 예정'];
+    for (var i = 0; i < staticLabels.length && i < labelKeys.length; i++) {
+      setTextInPlace(staticLabels[i], t(labelKeys[i]));
+    }
+    var destOut = lastDestRaw === '길안내 중' ? t('길안내 중') : lastDestRaw;
+    if (destOut !== lastDestOut) { lastDestOut = destOut; destEl.textContent = destOut; }
+    applyMetric('distance', fieldMap.distance.raw);
+    applyMetric('remaining', fieldMap.remaining.raw);
+    applyMetric('arrival', fieldMap.arrival.raw);
+  }
+  window.K8I18N = {
+    getLang: function () { return curLang; },
+    t: t,
+    applyDom: applyRouteI18n,
+    setLang: function (code) {
+      var next = normLang(code);
+      if (next === curLang && !translatedOnce) return curLang;
+      curLang = next;
+      try { document.documentElement.setAttribute('lang', curLang); } catch (e) {}
+      applyRouteI18n();
+      return curLang;
+    }
+  };
+
+  closeBtn.onclick = function () {
     if (window.K8NavBar) window.K8NavBar.action('route-close');
   };
   window.K8RoutePanel = {
     update: function (destination, distance, remaining, arrival) {
-      var nextDest = destination || '길안내 중';
-      if (nextDest !== lastDest) {
-        lastDest = nextDest;
-        destEl.textContent = nextDest;
+      var nextRaw = destination || '길안내 중';
+      var nextOut = nextRaw === '길안내 중' ? t('길안내 중') : nextRaw;
+      if (nextRaw !== lastDestRaw || nextOut !== lastDestOut) {
+        lastDestRaw = nextRaw;
+        lastDestOut = nextOut;
+        destEl.textContent = nextOut;
       }
-      setMetric('distance', distance || '');
-      setMetric('remaining', remaining || '');
-      setMetric('arrival', arrival || '');
+      applyMetric('distance', distance || '');
+      applyMetric('remaining', remaining || '');
+      applyMetric('arrival', arrival || '');
     }
   };
 }());
