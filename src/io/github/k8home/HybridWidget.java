@@ -23,6 +23,7 @@ public final class HybridWidget extends SplitWidget {
     @Override boolean drawOnlyWhenChanged() { return true; }
     @Override boolean allowInstantCache() { return true; }
     @Override String layoutName() { return "k8_split_hybrid"; }
+    @Override String hmgLayoutName() { return "k8_split_hybrid_540"; }
     @Override String narrowLayoutName() { return "k8_split_hybrid_narrow"; }
     // Background is static between data updates; native ViewFlipper drives 20fps energy flow dots.
     @Override long pollIntervalMs() { return 1500; }

@@ -81,6 +81,28 @@ public class HomeActivity extends Activity {
         "멜론", "지니 뮤직", "네메시스", "K8 마이드라이브", "유튜브"};
     private FrameLayout root;
     private FrameLayout mapClip;
+    // 웹 알림 위로 네이티브 지도가 그려지거나 터치를 받지 않도록 한다.
+    private final android.graphics.Rect fuelNotice = new android.graphics.Rect();
+    private final class MapLayer extends FrameLayout {
+        private final android.graphics.Rect cutout = new android.graphics.Rect();
+        MapLayer() { super(HomeActivity.this); }
+
+        @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+            if (fuelNotice.isEmpty()) { super.dispatchDraw(canvas); return; }
+            cutout.set(fuelNotice);
+            cutout.offset(-getLeft(), -getTop());
+            int save = canvas.save();
+            canvas.clipRect(cutout, android.graphics.Region.Op.DIFFERENCE);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(save);
+        }
+
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                    && fuelNotice.contains(getLeft() + (int) event.getX(), getTop() + (int) event.getY())) return false;
+            return super.dispatchTouchEvent(event);
+        }
+    }
     private FrameLayout mapSlot;
     /** 1.0.67: 현대 카드 모양일 때 홈 지도 칸 위 두 모서리 반지름(화면 화소). 0 이면 직각. */
     private float mapCornerPx;
@@ -1024,7 +1046,7 @@ public class HomeActivity extends Activity {
         });
         root.setBackgroundColor(0xFF000000);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        mapClip = new FrameLayout(this);
+        mapClip = new MapLayer();
         mapClip.setClipChildren(true);
         mapClip.setClipToPadding(true);
         root.addView(mapClip, new FrameLayout.LayoutParams(-1, -1));
@@ -1048,7 +1070,7 @@ public class HomeActivity extends Activity {
         };
         mapSlot.setVisibility(View.GONE);
         mapClip.addView(mapSlot, new FrameLayout.LayoutParams(0, 0));
-        splitSlot = new FrameLayout(this);
+        splitSlot = new MapLayer();
         splitSlot.setAlpha(0f);
         splitSlot.setVisibility(View.GONE);
         root.addView(splitSlot, new FrameLayout.LayoutParams(0, 0));
@@ -1057,7 +1079,14 @@ public class HomeActivity extends Activity {
         getWindowManager().getDefaultDisplay().getRealSize(realSz);
         int dw = realSz.x > 0 ? realSz.x : 1920;
         homeThemeDay = StockRoute.peekNight(this) == 0;
+        // 1.0.101: 홈에선 순정 수신 팝업을 숨기므로(CallPopupHost) 배너에 받기·거절·끊기를 둔다.
         homeCallBanner = new CallBannerView(this, dw,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) { homeCallAction(true); }
+            },
+            new View.OnClickListener() {
+                @Override public void onClick(View v) { homeCallAction(false); }
+            },
             new View.OnClickListener() {
                 @Override public void onClick(View v) { open(StockApps.PHONE); }
             },
@@ -1260,6 +1289,7 @@ public class HomeActivity extends Activity {
     @Override protected void onPause() {
         SplitExtension.forget(extensionChanged);
         activityResumed = false;
+        CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
         if (pageReady && web != null) web.evaluateJavascript("window.K8Home && window.K8Home.clearQuickFromMap && window.K8Home.clearQuickFromMap()", null);
         NavBarService.completeHomeHandoff(0L);
         cancelInFlightStreamJump();
@@ -1791,9 +1821,37 @@ public class HomeActivity extends Activity {
         });
     }
 
+    /**
+     * 1.0.101: 받기(answer=true)·거절/끊기. 순정 수신 팝업이 숨겨져 있으면 HMG 훅이 그 팝업 단추를 대신 누르고,
+     * 아니면(통화 중 끊기·훅 없음) 블루투스 명령, 그것도 안 되면 순정 전화 앱을 연다.
+     */
+    private void homeCallAction(final boolean answer) {
+        if (CallPopupHost.request(answer ? 1 : 2)) return;
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                boolean ok = answer ? PopupGuardService.answerCall() : PopupGuardService.rejectOrHangupCall();
+                if (!ok) uiHandler.post(new Runnable() {
+                    @Override public void run() { open(StockApps.PHONE); }
+                });
+            }
+        });
+    }
+
+    /**
+     * 1.0.101: 홈이 앞에 있고 홈 배너를 보여 줄 수 있을 때만 순정 수신 팝업을 숨기게 한다.
+     * 홈을 떠나거나 배너를 ✕로 닫으면 숨김을 풀어 순정 팝업(또는 내비 분할 칸 전화 카드)이 원래대로 나온다.
+     */
+    private void syncHomePopupHide() {
+        boolean dismissed = PopupGuardService.callActive && PopupGuardService.callSessionSeq == dismissedHomeCallSeq;
+        CallPopupHost.setHomeWants(CallBannerView.ENABLED && activityResumed && !isFinishing() && !isDestroyed()
+            && !dismissed && !StockRadio.rearViewOn(this));
+    }
+
     private void syncHomeCallBanner() {
         if (homeCallBanner == null) return;
+        syncHomePopupHide();
         boolean show = CallBannerView.ENABLED && activityResumed && !isFinishing() && !isDestroyed()
+            && CallPopupHost.hookLive()   // 1.0.102: HMG 없으면 순정 팝업이 뜨므로 배너 안 띄움
             && PopupGuardService.callActive
             && PopupGuardService.callSessionSeq != dismissedHomeCallSeq
             && !StockRadio.rearViewOn(this);
@@ -3198,6 +3256,20 @@ public class HomeActivity extends Activity {
         }
 
         /** deck 영역에 맞춰 네이티브 지도 클립 경계를 고정한다(넘김 중 카드 테두리와 동일하게 잘림). */
+        @JavascriptInterface public void setFuelNoticeBounds(final int viewport, final int left, final int top,
+                                                              final int right, final int bottom) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed() || web == null || viewport <= 0) return;
+                    float scale = web.getWidth() / (float) viewport;
+                    fuelNotice.set((int) (left * scale), (int) (top * scale),
+                            (int) Math.ceil(right * scale), (int) Math.ceil(bottom * scale));
+                    mapClip.invalidate();
+                    splitSlot.invalidate();
+                }
+            });
+        }
+
         @JavascriptInterface public void setMapClip(final int viewport, final int left, final int top,
                                                     final int width, final int height) {
             runOnUiThread(new Runnable() {
@@ -3650,14 +3722,19 @@ public class HomeActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (reply.startsWith("ok")) {
-                                String where = reply.length() > 2 ? reply.substring(2).trim() : "USB";
-                                toast("USB(" + where + ")에 K8-ccNC-log 파일을 저장했습니다.");
+                                String rest = reply.length() > 2 ? reply.substring(2).trim() : "";
+                                int sp = rest.indexOf(' ');
+                                String where = sp > 0 ? rest.substring(0, sp).trim() : (rest.isEmpty() ? "USB" : rest);
+                                String fname = sp > 0 ? rest.substring(sp + 1).trim() : "K8-ccNC-log";
+                                toast("USB(" + where + ") 최상위에 " + fname + " 파일을 저장했습니다.");
                             } else if (reply.startsWith("local ")) {
                                 String rest = reply.substring(6).trim();
+                                int sp = rest.indexOf(' ');
+                                String fname = sp > 0 ? rest.substring(0, sp).trim() : rest;
                                 if (rest.endsWith(" no-usb")) {
-                                    toast("USB가 없어 기기(/sdcard/K8Home)에 진단 로그를 저장했습니다.");
+                                    toast("USB가 없어 기기(/sdcard/K8Home/" + fname + ")에 저장했습니다.");
                                 } else {
-                                    toast("USB 쓰기에 실패해 기기(/sdcard/K8Home)에 진단 로그를 저장했습니다.");
+                                    toast("USB 쓰기에 실패해 기기(/sdcard/K8Home/" + fname + ")에 저장했습니다.");
                                 }
                             } else if ("busy".equals(reply)) {
                                 toast("잠시 뒤 다시 눌러 주세요.");

@@ -206,8 +206,8 @@ def check_package(adb, usb_zip, test_dex, tmp):
             problems.append(f"도우미 스레드에 uid 1000 이 아닌 것이 있음: {thread_uids}")
         if "@k8home.keys" not in adb.sh("cat /proc/net/unix"):
             problems.append("소켓 k8home.keys 가 안 열림")
-        ping = "ANDROID_DATA=/data/local/tmp/k8client/{d} CLASSPATH=/data/local/tmp/k8client/t.dex " \
-               "app_process /system/bin io.github.k8home.helper.SocketPing navistate"
+        ping = 'trap "" PIPE; ANDROID_DATA=/data/local/tmp/k8client/{d} CLASSPATH=/data/local/tmp/k8client/t.dex ' \
+               'app_process /system/bin io.github.k8home.helper.SocketPing navistate'
         as_app = adb.sh(f"su {app_uid} sh -c '{ping.format(d='a')}'", check=False)
         as_shell = adb.sh(f"su 2000 sh -c '{ping.format(d='s')}'", check=False)
         reply_app = re.findall(r"reply (.*)", as_app)
@@ -242,14 +242,17 @@ def check_package(adb, usb_zip, test_dex, tmp):
         # 도우미(uid 1000·gid log)는 직접 못 쓰고 keys.sh 의 root 복사 루프가 옮겨야 한다.
         # 일부 API 19 에뮬레이터는 상위 폴더가 0700이라 media_rw 그룹이 usb0에 접근조차 못 한다.
         # 실제 폴더 권한은 건드리지 않고 시험 중에만 빈 임시 마운트로 감싼다.
-        adb.sh("mount -t tmpfs -o uid=1023,gid=1023,mode=0710 tmpfs /mnt/media_rw && "
+        adb.sh("rm -rf /data/local/tmp/k8-emu-usb0 && mkdir -p /data/local/tmp/k8-emu-usb0 && "
+               "mount -t tmpfs -o uid=1023,gid=1023,mode=0710 tmpfs /mnt/media_rw && "
                "mkdir /mnt/media_rw/usb0 && "
-               "mount -t tmpfs -o uid=1023,gid=1023,mode=0770 tmpfs /mnt/media_rw/usb0", check=False)
+               "mount -o bind /data/local/tmp/k8-emu-usb0 /mnt/media_rw/usb0 && "
+               "chown 1023:1023 /mnt/media_rw/usb0 && chmod 0770 /mnt/media_rw/usb0", check=False)
         as_log = adb.sh(f"su {app_uid} sh -c '{ping.format(d='a').replace('navistate', 'log')}'", check=False, timeout=90)
         reply_log = re.findall(r"reply (.*)", as_log)
         saved = adb.sh("ls -l /mnt/media_rw/usb0", check=False)
         print(f"    진단 로그 'log' → {reply_log}   USB: {' '.join(saved.split()[-1:]) or '(없음)'}")
-        if reply_log != ["ok usb0"] or "K8-ccNC-log-" not in saved:
+        if (not reply_log or not (reply_log[0] == "ok usb0" or reply_log[0].startswith("ok usb0 K8-ccNC-log-"))
+                or "K8-ccNC-log-" not in saved):
             problems.append(f"진단 로그 USB 저장 실패: {as_log.strip()} / {saved.strip()}")
         size = re.search(r"\s(\d+)\s+\d{4}-\d\d-\d\d \d\d:\d\d K8-ccNC-log-", saved)
         if size and int(size.group(1)) < 1000:
@@ -259,7 +262,7 @@ def check_package(adb, usb_zip, test_dex, tmp):
                 print("    " + l.strip())
         adb.sh(f"kill {pid}", check=False)
         adb.sh(f"kill $(cat {DATA}/boot/usb-copier.pid) 2>/dev/null; umount /mnt/media_rw/usb0; "
-               "umount /mnt/media_rw", check=False)
+               "umount /mnt/media_rw; rm -rf /data/local/tmp/k8-emu-usb0", check=False)
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:

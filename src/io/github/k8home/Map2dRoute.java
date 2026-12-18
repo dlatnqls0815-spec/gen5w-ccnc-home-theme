@@ -375,9 +375,9 @@ final class Map2dRoute {
             double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters) {
         double limit = Math.max(200.0, Math.min(MAX_M, maxMeters));
         // 1) 차 근처에서 진행 방향과 맞는 도로 구간 찾기 (바운딩박스 프리체크로 원거리 구간 즉시 건너뜀)
-        // 1.0.71: 못 찾으면 회전 직전(≤25 m) 각도 완화(95°) → 터널·분리도로(65 m, 45°, 간선도로 cls≤3) 순으로 폴백.
-        // 1.0.86: FOLLOW_ONLY(순정 회전 목록 없음·정차/경로이탈)는 실제로 도로 위에 있을 때(≤15 m, cls≤5)만 따라가고,
-        //         건물/주차장 안 오프로드에서 35~65 m 떨어진 엉뚱한 옆 골목에 가짜 빨간 선을 그리지 않는다.
+        // 1.0.71: 못 찾으면 회전 직전(≤25 m) 각도 완화(95°) → 터널·분리도로(65 m, 45°, cls≤5) 순으로 폴백.
+        // 1.0.86/1.0.93: FOLLOW_ONLY(순정 회전 목록 없음)는 25 m(cls≤5)까지만 탐색해 넓은 다차선 도로 주행 끊김은 막으면서
+        //                건물·주차장 안 오프로드(35~62 m) 옆 골목 오탐을 차단한다. pass==2 는 turns!=null 에서만 cls≤5 허용.
         final boolean followOnly = (list == FOLLOW_ONLY);
         int bestC = -1, bestI = -1, bestDir = 0;
         double bestScore = Double.MAX_VALUE, bestT = 0;
@@ -388,11 +388,10 @@ final class Map2dRoute {
         int maxPass = followOnly ? 1 : 3;
         for (int pass = 0; pass < maxPass && bestC < 0; pass++) {
             if (pass == 1 && firstM > 25) continue;
-            double maxD = (followOnly ? 15.0 : (pass == 2 ? 65.0 : 35.0)) / mpu;
+            double maxD = (followOnly ? 25.0 : (pass == 2 ? 65.0 : 35.0)) / mpu;
             float maxDiff = pass == 1 ? 95f : pass == 2 ? 45f : 60f;
             for (int c = 0; c < nRoads; c++) {
-                if (followOnly && g.CLS[c] >= 6) continue;
-                if (pass == 2 && g.CLS[c] > 3) continue;
+                if ((followOnly || pass == 2) && g.CLS[c] >= 6) continue;
                 if (cx < g.minX[c] - maxD || cx > g.maxX[c] + maxD || cy < g.minY[c] - maxD || cy > g.maxY[c] + maxD) continue;
                 int[] p = g.P[c];
                 int roadId = g.ID[c];
@@ -883,6 +882,28 @@ final class Map2dRoute {
     static boolean nameMatchNorm(String wantNorm, String o) {
         if (o.length() < 2 || wantNorm.length() < 2) return false;
         return o.equals(wantNorm) || (o.length() >= 3 && wantNorm.indexOf(o) >= 0) || (wantNorm.length() >= 3 && o.indexOf(wantNorm) >= 0);
+    }
+
+    /**
+     * 1.0.93: 현재 위치 (x, y)에서 기존 경로선(r.pts, 기준점 routeCx/routeCy)까지의 최단 거리(m).
+     * UI 스레드 호출, 객체 생성 0. 경로 이탈(off-route) 판정에 사용한다.
+     */
+    static double distanceToRoute(Result r, double routeCx, double routeCy, double x, double y, double mpu) {
+        if (r == null || r.pts == null || r.pts.length < 4) return Double.MAX_VALUE;
+        float[] pts = r.pts;
+        double px = x - routeCx, py = y - routeCy;
+        double bestD2 = Double.MAX_VALUE;
+        for (int i = 0; i + 3 < pts.length; i += 2) {
+            double ax = pts[i], ay = pts[i + 1], bx = pts[i + 2], by = pts[i + 3];
+            double dx = bx - ax, dy = by - ay, dd = dx * dx + dy * dy;
+            double t = dd > 0 ? ((px - ax) * dx + (py - ay) * dy) / dd : 0;
+            if (t < 0) t = 0;
+            else if (t > 1) t = 1;
+            double ex = ax + t * dx - px, ey = ay + t * dy - py;
+            double d2 = ex * ex + ey * ey;
+            if (d2 < bestD2) bestD2 = d2;
+        }
+        return bestD2 == Double.MAX_VALUE ? Double.MAX_VALUE : Math.sqrt(bestD2) * mpu;
     }
 
     /** Math.hypot 보다 빠른 길이(좌표가 작아 넘침 걱정 없음). */

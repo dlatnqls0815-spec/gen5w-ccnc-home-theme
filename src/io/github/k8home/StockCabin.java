@@ -282,12 +282,16 @@ final class StockCabin {
         return out;
     }
 
-    /** 좌석 버튼: 3단계(열선 8→7→6→2, 통풍 5→4→3→2) / 2단계(opt 1 열선 8→6→2, opt 3 통풍 5→3→2) 차량 사양에 맞춰 순환. */
+    static int seatSteps(int option) {
+        return option == 1 || option == 3 || option == 5 ? 2 : 3;
+    }
+
+    /** 좌석 버튼: 3단계(열선 8→7→6→2, 통풍 5→4→3→2) / 2단계(opt 1·5 열선 8→6→2, opt 3·5 통풍 5→3→2) 차량 사양에 맞춰 순환. */
     boolean seat(String which, boolean heat, int current) {
         ensureTx();
         int opt = "drv".equals(which) ? optDrv : "ast".equals(which) ? optAst
             : "rl".equals(which) ? optRl : "rr".equals(which) ? optRr : -1;
-        boolean twoStep = heat ? (opt == 1) : (opt == 3);
+        boolean twoStep = seatSteps(opt) == 2;
         int[] cycle = heat
             ? (twoStep ? new int[] {8, 6, 2} : new int[] {8, 7, 6, 2})
             : (twoStep ? new int[] {5, 3, 2} : new int[] {5, 4, 3, 2});

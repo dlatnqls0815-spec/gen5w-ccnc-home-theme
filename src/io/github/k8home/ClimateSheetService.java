@@ -107,6 +107,7 @@ public final class ClimateSheetService extends Service {
     }
 
     private void show() {
+        closing = false;
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -126,7 +127,12 @@ public final class ClimateSheetService extends Service {
                 ready = true;
                 view.evaluateJavascript(
                     "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(ClimateSheetService.this) + "')", null);
-                view.evaluateJavascript(dayScript(), null);
+                if (side) {
+                    boolean naviDay = StockRoute.peekNight(ClimateSheetService.this) != 1;
+                    view.evaluateJavascript("window.K8Sheet && window.K8Sheet.naviDay && window.K8Sheet.naviDay(" + naviDay + ")", null);
+                } else {
+                    view.evaluateJavascript(dayScript(), null);
+                }
                 push();
             }
         });
@@ -153,10 +159,12 @@ public final class ClimateSheetService extends Service {
             windows.addView(web, params);
             sheetParams = params;
             shown = this;
+            if (side) NavBarService.notifyOverlayPrefsChanged();
             climate.start();
             worker.post(new Runnable() { @Override public void run() { cabin.listen(true); cabin.listenVr(true); } });
             cabin.useDatc(climate.manager());
-            web.loadUrl(side ? PAGE + "?side=1" : PAGE);
+            boolean initNaviDay = side && StockRoute.peekNight(this) != 1;
+            web.loadUrl(side ? PAGE + "?side=1&nd=" + (initNaviDay ? "1" : "0") : PAGE);
             handler.post(poll);
         } catch (RuntimeException failure) {
             Log.w(TAG, "sheet window unavailable", failure);
@@ -207,8 +215,57 @@ public final class ClimateSheetService extends Service {
         if (themeDay == day) return;
         themeDay = day;
         ClimateSheetService s = shown;
-        if (s != null && s.web != null && s.ready) s.web.evaluateJavascript(dayScript(), null);
+        if (s != null && !s.side && s.web != null && s.ready) s.web.evaluateJavascript(dayScript(), null);
         QuickSheetService.notifyThemeDay(day);
+    }
+
+    /** 1.0.97: 오른쪽 열선·통풍 카드가 열려 있는가(열린 동안 뒤층 분할 손잡이 막대를 숨겨 12px 여백 비침 방지). */
+    static boolean isSideOpen() {
+        ClimateSheetService s = shown;
+        return s != null && s.side && s.web != null;
+    }
+
+    /** 1.0.108: 내비 하위 화면 이탈·통화 진입·홈 복귀·공조바 해제 시 열려 있는 오른쪽 열선·통풍 카드를 즉시 닫는다. */
+    static void closeSide() {
+        final ClimateSheetService s = shown;
+        if (s == null || !s.side) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            if (s.side && s.web != null) s.close();
+        } else {
+            s.handler.post(new Runnable() {
+                @Override public void run() {
+                    if (s.side && s.web != null) s.close();
+                }
+            });
+        }
+    }
+
+    /** 1.0.108: 후방 카메라·화면 꺼짐 시 떠 있는 공조 시트·사이드 카드를 즉시 닫는다. */
+    static void closeIfShown() {
+        final ClimateSheetService s = shown;
+        if (s == null) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            if (s.web != null) s.close();
+        } else {
+            s.handler.post(new Runnable() {
+                @Override public void run() {
+                    if (s.web != null) s.close();
+                }
+            });
+        }
+    }
+
+    /** 1.0.95: 사이드 열선·통풍 카드가 열려 있는 동안 순정 내비 주·야간이 바뀌면 즉시 배경색(#686765/#1b1a1b)을 맞춘다. */
+    static void notifyNaviDay(final boolean day) {
+        final ClimateSheetService s = shown;
+        if (s == null || !s.side) return;
+        s.handler.post(new Runnable() {
+            @Override public void run() {
+                if (s.web != null && s.ready) {
+                    s.web.evaluateJavascript("window.K8Sheet && window.K8Sheet.naviDay && window.K8Sheet.naviDay(" + day + ")", null);
+                }
+            }
+        });
     }
 
     private static String dayScript() {
@@ -245,6 +302,7 @@ public final class ClimateSheetService extends Service {
             view.removeJavascriptInterface("K8Climate");
             view.destroy();
         }
+        if (side) NavBarService.notifyOverlayPrefsChanged();
         stopSelf();
     }
 

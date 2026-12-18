@@ -67,8 +67,10 @@ public final class UsbCopier {
         File log = new File(box, readyName.substring(0, readyName.length() - ".ready".length()));
         String answer = "fail";
         try {
-            // 링크·폴더가 아닌 보통 파일만(정규 경로가 그대로여야 함)
-            if (log.isFile() && log.getCanonicalPath().equals(log.getAbsolutePath())) {
+            // 링크·폴더가 아닌 보통 파일만(상위 폴더 정규 경로 일치)
+            File canonBox = box.getCanonicalFile();
+            File canonLog = log.getCanonicalFile();
+            if (log.isFile() && canonBox.equals(canonLog.getParentFile()) && log.getName().equals(canonLog.getName())) {
                 // UsbCopier 는 gid=media_rw(1023) 이므로 /mnt/media_rw/usb* 를 먼저 시도하고 그다음 /storage/usb* 를 시도한다.
                 java.util.List<String> all = KeyHelper.usbDirs();
                 java.util.List<String> ordered = new java.util.ArrayList<String>(all.size());

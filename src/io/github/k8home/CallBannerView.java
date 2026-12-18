@@ -168,6 +168,7 @@ final class CallBannerView extends LinearLayout {
         addView(closeBtn, new LinearLayout.LayoutParams(clsSz, clsSz));
 
         setOnClickListener(onOpen);
+        setNight(true);
     }
 
     static int widthPx(int displayWidth) {

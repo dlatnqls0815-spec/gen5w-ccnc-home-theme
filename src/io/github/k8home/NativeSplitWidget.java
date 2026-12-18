@@ -27,7 +27,7 @@ import android.widget.RemoteViews;
  */
 public abstract class NativeSplitWidget extends Service {
     private static final int SUBSCRIBE = 1, UNSUBSCRIBE = 2, FRAME = 3;
-    static final int WIDTH = 616, WIDTH_NARROW = 522, HEIGHT = 602;
+    static final int WIDTH = 616, WIDTH_HMG = 540, WIDTH_NARROW = 522, HEIGHT = 602;
     static final float STAGE_W = 783f, STAGE_H = 765f;
     static final int BG_DAY = 0xff686765, BG_NIGHT = 0xff1b1a1b;
 
@@ -90,12 +90,12 @@ public abstract class NativeSplitWidget extends Service {
 
     private void syncCardGeometry() {
         if (client == null) return;
-        boolean nextNarrow = ThemePrefs.sideClimateAligned(this);
-        int nextW = nextNarrow ? WIDTH_NARROW : WIDTH;
+        int nextW = resolveCardWidth();
+        boolean nextNarrow = nextW < WIDTH;
         if (nextW == cardWidth && nextNarrow == narrowCard) return;
         narrowCard = nextNarrow;
         cardWidth = nextW;
-        layoutId = getResources().getIdentifier(narrowCard ? narrowLayoutName() : layoutName(), "layout", getPackageName());
+        layoutId = getResources().getIdentifier(layoutNameForWidth(cardWidth), "layout", getPackageName());
         invalidateFrame(true);
     }
 
@@ -140,8 +140,18 @@ public abstract class NativeSplitWidget extends Service {
     abstract void render(Canvas canvas, boolean dark);
 
     String layoutName() { return "k8_split_tiled"; }
-    // 1.0.87: 좁은 카드는 "내용 522 | 빈칸 94(공조바 자리)" 로 나눈 틀. 예전엔 같은 틀이라 좁은 그림이 616 으로 늘어 공조바 밑에 깔렸다.
+    // 1.0.87/1.0.94: 좁은 카드(우리 공조바 94px → 522, HMG 공조바 76px → 540) 1:1 틀 선택.
     String narrowLayoutName() { return "k8_split_tiled_narrow"; }
+    String hmgLayoutName() { return narrowLayoutName(); }
+    private String layoutNameForWidth(int w) {
+        if (w <= WIDTH_NARROW) return narrowLayoutName();
+        if (w < WIDTH) return hmgLayoutName();
+        return layoutName();
+    }
+    private int resolveCardWidth() {
+        int rail = ThemePrefs.sideClimateRailRef(this);
+        return rail > 0 ? Math.max(WIDTH_NARROW, WIDTH - rail) : WIDTH;
+    }
     void onOpen() {}
     void onClose() {}
     void configure(RemoteViews views) {}
@@ -179,17 +189,22 @@ public abstract class NativeSplitWidget extends Service {
             client = msg.replyTo;
             token = id;
             demo = EmuStock.on() && b.getBoolean("k8_demo");
-            boolean hostNarrow = EmuStock.on() && b.containsKey("k8_narrow")
-                ? b.getBoolean("k8_narrow")
-                : ThemePrefs.sideClimateAligned(NativeSplitWidget.this);
-            open(!"light".equals(b.getString("theme")), hostNarrow);
+            int hostWidth;
+            if (EmuStock.on() && b.containsKey("k8_card_width")) {
+                hostWidth = Math.max(WIDTH_NARROW, Math.min(WIDTH, b.getInt("k8_card_width")));
+            } else if (EmuStock.on() && b.containsKey("k8_narrow")) {
+                hostWidth = b.getBoolean("k8_narrow") ? WIDTH_NARROW : WIDTH;
+            } else {
+                hostWidth = resolveCardWidth();
+            }
+            open(!"light".equals(b.getString("theme")), hostWidth);
         }
     });
 
-    private void open(boolean darkFromHost, boolean narrow) {
-        narrowCard = narrow;
-        cardWidth = narrow ? WIDTH_NARROW : WIDTH;
-        layoutId = getResources().getIdentifier(narrow ? narrowLayoutName() : layoutName(), "layout", getPackageName());
+    private void open(boolean darkFromHost, int width) {
+        cardWidth = width;
+        narrowCard = width < WIDTH;
+        layoutId = getResources().getIdentifier(layoutNameForWidth(cardWidth), "layout", getPackageName());
         for (int i = 0; i < TILES; i++) {
             tileIds[i] = getResources().getIdentifier(TILE_NAMES[i], "id", getPackageName());
         }

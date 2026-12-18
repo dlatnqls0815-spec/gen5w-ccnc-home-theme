@@ -88,6 +88,21 @@ public final class QuickSheetService extends Service {
         });
     }
 
+    /** 1.0.108: 후방 카메라·화면 꺼짐 시 떠 있는 퀵 컨트롤 시트를 즉시 닫는다. */
+    static void closeIfShown() {
+        final QuickSheetService s = shown;
+        if (s == null) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            if (s.web != null) s.close();
+        } else {
+            s.handler.post(new Runnable() {
+                @Override public void run() {
+                    if (s.web != null) s.close();
+                }
+            });
+        }
+    }
+
     private static String dayScript(boolean day) {
         return "window.K8QuickSheet && window.K8QuickSheet.day && window.K8QuickSheet.day(" + day + ")";
     }
@@ -122,6 +137,7 @@ public final class QuickSheetService extends Service {
     }
 
     private void show() {
+        closing = false;
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);

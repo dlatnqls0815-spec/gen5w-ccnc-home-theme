@@ -17,7 +17,7 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: trans
   -webkit-transition: -webkit-transform .21s cubic-bezier(.18,.88,.25,1); transition: transform .21s cubic-bezier(.18,.88,.25,1); }
 #sheet.open { -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
 #grab { position: absolute; left: 840px; top: 12px; width: 96px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.28); }
-#close { position: absolute; left: 30px; top: 28px; width: 64px; height: 64px; border-radius: 32px; border: 0; background: rgba(255,255,255,.06); padding: 0; }
+#close { display: none; position: absolute; left: 30px; top: 28px; width: 64px; height: 64px; border-radius: 32px; border: 0; background: rgba(255,255,255,.08); padding: 0; }
 #close svg { display: block; margin: 17px auto 0; }
 button { font-family: inherit; color: inherit; outline: none; }
 .abs { position: absolute; }
@@ -74,7 +74,7 @@ html.side #sheet.open { -webkit-transform: translate3d(0,0,0); transform: transl
 html.side #grab, html.side .hr, html.side .temp, html.side #fan, html.side .c, html.side .m, html.side .sep, html.side #note { display: none !important; }
 #stitle { display: none; }
 html.side #stitle { display: block; position: absolute; left: 28px; top: 26px; font-size: 30px; line-height: 44px; font-weight: 500; }
-html.side #close { left: auto; right: 18px; top: 18px; width: 56px; height: 56px; }
+html.side #close { display: block; left: auto; right: 18px; top: 18px; width: 56px; height: 56px; }
 html.side #close svg { margin-top: 13px; }
 html.side .gl { top: 94px !important; width: 225px !important; font-size: 24px; }
 html.side .b { top: 132px !important; height: 116px !important; width: 108px !important; }
@@ -90,9 +90,29 @@ html.side .b[data-seat="ast"][data-kind="heat"], html.side .b[data-seat="rr"][da
 html.side .b[data-seat="ast"][data-kind="vent"], html.side .b[data-seat="rr"][data-kind="vent"] { left: 390px !important; }
 html.side .gl[data-g="rl"], html.side .gl[data-g="rr"] { top: 272px !important; }
 html.side .b[data-seat="rl"], html.side .b[data-seat="rr"] { top: 310px !important; }
-html.side .gl[data-g="wheel"] { top: 450px !important; }
+html.side .gl[data-g="wheel"] { top: 450px !important; width: 108px !important; }
 html.side #wheel { top: 488px !important; height: 100px !important; }
-html.day.side #sheet { box-shadow: 0 2px 18px rgba(24, 34, 52, .18); }
+html.side #wheel svg { top: 12px; }
+html.side #wheel .lv { bottom: 16px; }
+/* 1.0.95: 사이드 열선·통풍 카드는 내비 화면 오른쪽 전용 → 내비 야간(#1b1a1b)·주간(#686765) 색 통일 및 단계 막대 명시도 보정 */
+html.side #sheet { background: #1b1a1b; box-shadow: none; }
+html.side #close { background: #2f2e2d; }
+html.side .gl { color: #a9a7a4; }
+html.side .b { background: #2f2e2d; border-color: rgba(255,255,255,.10); }
+html.side .b.heat { border-color: #e8743b; background: #3b2920; }
+html.side .b.vent { border-color: #4a9be0; background: #22303c; }
+html.side .lv i { background: #555452; }
+html.side .heat .lv i.on { background: #ff7a3d; }
+html.side .vent .lv i.on { background: #4fa7f0; }
+html.side.navi-day #sheet { background: #686765; box-shadow: none; }
+html.side.navi-day #close { background: #525150; }
+html.side.navi-day .gl { color: #e4e2df; }
+html.side.navi-day .b { background: #525150; border-color: rgba(255,255,255,.16); }
+html.side.navi-day .b.heat { border-color: #e8743b; background: #604c41; }
+html.side.navi-day .b.vent { border-color: #4a9be0; background: #495763; }
+html.side.navi-day .lv i { background: #7a7977; }
+html.side.navi-day .heat .lv i.on { background: #ff7a3d; }
+html.side.navi-day .vent .lv i.on { background: #4fa7f0; }
 html.day body { color: #1b2432; }
 html.day #dim { background: rgba(20, 28, 40, .38); }
 html.day #sheet { background: #eef3f8; box-shadow: 0 -2px 18px rgba(24, 34, 52, .18); }
@@ -123,6 +143,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
 <div id="stage"><div id="sheet">
   <div id="grab"></div>
   <div id="stitle">열선 · 통풍</div>
+  <button type="button" id="close" aria-label="닫기"><svg width="30" height="30" viewBox="0 0 24 24"><path fill="none" stroke="#eef1f4" stroke-width="2.2" stroke-linecap="round" d="M5 5l14 14M19 5L5 19"/></svg></button>
 
   <div class="gl" data-g="drv" style="left:60px;width:352px">운전석</div>
   <button type="button" class="b" style="left:60px;width:170px" data-seat="drv" data-kind="heat"><svg width="58" height="58" viewBox="0 0 24 24"><path fill="#eef1f4" d="M5 18C5 18 2 10 2 6S4 2 4 2H5C5 2 6 2 6 3S5 4 5 6 8 10 8 13 5 18 5 18M15 17C16.1 17 17 17.9 17 19V20C17 21.1 16.1 22 15 22H9C7 22 6 20.2 6 20.2C5.8 20 5.7 19.6 6 19.4C6 19.4 9 16.9 10 16.9H15M13.7 3.4L12.3 6.8L13.7 10.2L11.7 15L10 13.6L11.4 10.2L10 6.8L12 2L13.7 3.4M17.9 3.4L16.5 6.8L17.9 10.2L15.9 15L14.2 13.6L15.6 10.2L14.2 6.8L16.2 2L17.9 3.4M22 3.4L20.6 6.8L22 10.2L20 15L18.3 13.6L19.7 10.2L18.3 6.8L20.3 2L22 3.4"/></svg><span class="lv"><i></i><i></i><i></i></span></button>
@@ -166,8 +187,9 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   'use strict';
   var stage = document.getElementById('stage'), sheet = document.getElementById('sheet'), dim = document.getElementById('dim');
   var SIDE = /[?&]side=1/.test(location.search), REF_W = SIDE ? 546 : 1920, REF_H = SIDE ? 626 : 720;   // 1.0.88 오른쪽 카드
-  if (SIDE) document.documentElement.className = (document.documentElement.className + ' side').replace(/^\s+/, '');
-  var st = {}, closing = false, lastJson = null, lastIntake = -1, lastDayOn = null;
+  var INIT_NAVI_DAY = SIDE && /[?&]nd=1/.test(location.search);
+  if (SIDE) document.documentElement.className = (document.documentElement.className + ' side' + (INIT_NAVI_DAY ? ' navi-day' : '')).replace(/^\s+/, '');
+  var st = {}, closing = false, lastJson = null, lastIntake = -1, lastDayOn = null, lastNaviDayOn = INIT_NAVI_DAY ? true : null;
   var RECIRC = '<svg width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="m9.25 15l1.05-1.05l-.675-.7h2q1.2 0 2.038-.837t.837-2.038t-.837-2.037t-2.038-.838H7.25V9h4.375q.575 0 .975.4t.4.975t-.4.975t-.975.4h-2l.675-.675L9.25 10l-2.5 2.5zM6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712L18 9.5l4.175.35q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m0-2q.625 0 1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-5.2-.45l-2.925-4.9H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18m5.5-5.75"/></svg>';  // Google Material Symbols car_fan_recirculate_2 (Apache 2.0)
   var FRESH = '<svg width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="M6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712l.85 1.4l-1.375 1.6L13.875 6.5H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18t1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-3.65-.325l1.6-1.85l2.225.175q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m3.5-5.5l1.05-1.05l-.675-.7h4.95L21.55 5.5l-1.125-1l-5.775 6.75h-4.275l.675-.7L10 9.5L7.5 12z"/></svg>';  // Google Material Symbols car_fan_recirculate (Apache 2.0)
 
@@ -175,6 +197,8 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   var I18N_MAP = {
     en: {
       '시트·공조': 'Seat & Climate',
+      '열선 · 통풍': 'Seat & Wheel',
+      '닫기': 'Close',
       '운전석': 'Driver',
       '조수석': 'Passenger',
       '뒷좌석 왼쪽': 'Rear Left',
@@ -190,6 +214,8 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     },
     es: {
       '시트·공조': 'Asientos y Clima',
+      '열선 · 통풍': 'Asientos',
+      '닫기': 'Cerrar',
       '운전석': 'Conductor',
       '조수석': 'Pasajero',
       '뒷좌석 왼쪽': 'Tras. izq.',
@@ -329,7 +355,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   // 옵션: 0 없음, 1 열선 2단계(HEATER_ONLY_2STEP), 2 열선 3단계(HEATER_ONLY_3STEP), 3·4 통풍(2·3단계), 5·6 둘 다.
   function hasHeat(o) { return o === 1 || o === 2 || o === 5 || o === 6; }
   function hasVent(o) { return o === 3 || o === 4 || o === 5 || o === 6; }
-  function seatSteps(o, heat) { return (heat ? o === 1 : o === 3) ? 2 : 3; }
+  function seatSteps(o) { return (o === 1 || o === 3 || o === 5) ? 2 : 3; }
   function level(s, heat, max) {
     if (heat) {
       if (max === 2) return s === 6 ? 1 : (s === 7 || s === 8 ? 2 : 0);
@@ -365,7 +391,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       var hid = it.heat ? !hasHeat(opt) : !hasVent(opt);
       setHidden(it.el, hid);
       seatVisParts.push(hid ? '0' : '1');
-      var max = seatSteps(opt, it.heat);
+      var max = seatSteps(opt);
       var n = level(sv, it.heat, max);
       setCls(it.el, 'b' + (n ? (it.heat ? ' heat' : ' vent') : ''));
       if (it.lastN !== n || it.lastMax !== max) {
@@ -512,6 +538,8 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     };
   });
   dim.onclick = close;
+  var closeBtn = document.getElementById('close');
+  if (closeBtn) closeBtn.onclick = close;
   // 아래로 끌어 닫기: 손가락을 따라 내려가고 90px 이상 또는 빠른 플릭(28px+ & 0.35px/ms+)이면 닫힘
   var y0 = null, dy = 0, dragSamples = [], dragBlockUntil = 0;
   var SLIDE_W = '-webkit-transform .21s cubic-bezier(.18,.88,.25,1)', SLIDE_S = 'transform .21s cubic-bezier(.18,.88,.25,1)';
@@ -570,14 +598,23 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     // 0.7초마다 같은 값이 오면 다시 그리지 않는다(구형 WebView 에서 매번 다시 배치·그리기를 막는다)
     state: function (json) { if (json === lastJson) return; lastJson = json; try { st = JSON.parse(json) || {}; } catch (e) { st = {}; } render(); },
     close: close,
-    // 1.0.13: 테마 주간 톤(자바 ClimateSheetService.setThemeDay)
+    // 1.0.13: 테마 주간 톤(자바 ClimateSheetService.setThemeDay). 사이드 카드는 내비 주·야간(naviDay)만 따른다.
     day: function (on) {
+      if (SIDE) return;
       var next = on === true;
       if (lastDayOn === next) return;
       lastDayOn = next;
       var el = document.documentElement;
       var cls = (' ' + el.className + ' ').replace(' day ', ' ');
       el.className = (cls + (next ? 'day' : '')).replace(/^\s+|\s+$/g, '');
+    },
+    naviDay: function (on) {
+      var next = on === true;
+      if (lastNaviDayOn === next) return;
+      lastNaviDayOn = next;
+      var el = document.documentElement;
+      var cls = (' ' + el.className + ' ').replace(' navi-day ', ' ');
+      el.className = (cls + (next ? 'navi-day' : '')).replace(/^\s+|\s+$/g, '');
     }
   };
   fit();

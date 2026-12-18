@@ -17,7 +17,7 @@ import java.util.Locale;
  * 1.0.84: 참고 사진(neev-c5g ClimateRail, 76×720) 1:1 매칭 세로 공조바. 1.0.87: 폭 94(하단바 높이와 같음, x=1826..1920).
  * - 1920×720 기준 x=1844..1920, y=0..720 전체 높이를 하단 끝까지 모두 사용한다.
  * - 야간 순수 검정(#000000) + 좌측 1px 경계선, 불필요한 회색 박스 없이
- *   운전석 온도(∧/22.0°/∨) · 시트 아이콘+3칸 막대 · 풍량(∧/팬+숫자/∨) · 바람 방향(착석 아이콘+화살표)
+ *   운전석 온도(∧/22.0°/∨) · 시트 아이콘+2·3칸 막대 · 풍량(∧/팬+숫자/∨) · 바람 방향(착석 아이콘+화살표)
  *   · AUTO/A/C/WAM + 밑줄 인디케이터 · 조수석 시트 · 조수석 온도(∧/22.0°/∨)를 정밀 캔버스로 그린다.
  * - 운전자가 직접 탭할 때만 onAction 콜백을 호출해 기존 StockCabin 제어 경로를 탄다.
  */
@@ -48,6 +48,7 @@ final class ClimateRailView extends View {
     private static final int ZONE_PS_UP = 11;
     private static final int ZONE_PS_TEMP = 12;
     private static final int ZONE_PS_DN = 13;
+    private static final int ZONE_WHEEL = 14;
 
     private static final float[][] ZONE_Y = {
         { 34f, 64f },    // 0: DRV_UP (∧ at 51)
@@ -65,6 +66,21 @@ final class ClimateRailView extends View {
         { 650f, 675f },  // 12: PS_TEMP (22.0° at 662)
         { 675f, 720f },  // 13: PS_DN (∨ at 688)
     };
+
+    // 지원 차량에서만 조수석 영역을 위로 옮기고 맨 아래에 핸들 열선을 둔다.
+    private static final float PASSENGER_SHIFT = 44f;
+    private static final float[][] WHEEL_ZONES = java.util.Arrays.copyOf(ZONE_Y, 15);
+    static {
+        WHEEL_ZONES[ZONE_AUTO] = new float[]{348f, 390f};
+        WHEEL_ZONES[ZONE_AC] = new float[]{390f, 432f};
+        WHEEL_ZONES[ZONE_WAM] = new float[]{432f, 474f};
+        for (int i = ZONE_PS_SEAT; i <= ZONE_PS_DN; i++) {
+            WHEEL_ZONES[i] = new float[]{ZONE_Y[i][0] - PASSENGER_SHIFT, ZONE_Y[i][1] - PASSENGER_SHIFT};
+        }
+        WHEEL_ZONES[ZONE_PS_DN][1] = 660f;
+        WHEEL_ZONES[ZONE_WHEEL] = new float[]{660f, REF_H};
+    }
+    private float[][] zones = ZONE_Y;
 
     private static final Typeface SANS = Typeface.create("sans-serif", Typeface.NORMAL);
     private static final Typeface SANS_MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -154,7 +170,11 @@ final class ClimateRailView extends View {
         if (cabin != null) {
             curDrvSeat = cabin.optInt("drv", -1);
             curPsSeat = cabin.optInt("ast", -1);
-            curWheel = cabin.optInt("wheelState", -1);
+            float[][] layout = cabin.optInt("swOpt", 0) > 0 ? WHEEL_ZONES : ZONE_Y;
+            if (zones != layout) pressedZone = ZONE_NONE;
+            zones = layout;
+            curWheel = (cabin.optInt("swStep1", 0) == 1 || cabin.optInt("swStep2", 0) == 1)
+                ? 1 : cabin.optInt("wheelState", -1);
             optDrvSeat = cabin.optInt("drvOpt", -1);
             optPsSeat = cabin.optInt("astOpt", -1);
         }
@@ -172,8 +192,8 @@ final class ClimateRailView extends View {
     }
 
     private int hitZone(float yRef) {
-        for (int i = 0; i < ZONE_Y.length; i++) {
-            if (yRef >= ZONE_Y[i][0] && yRef < ZONE_Y[i][1]) return i;
+        for (int i = 0; i < zones.length; i++) {
+            if (yRef >= zones[i][0] && yRef < zones[i][1]) return (i == ZONE_DRV_TEMP || i == ZONE_PS_TEMP) ? ZONE_NONE : i;
         }
         return ZONE_NONE;
     }
@@ -186,12 +206,12 @@ final class ClimateRailView extends View {
         } else if (z == ZONE_PS_SEAT) {
             fire(seatAction("ast", optPsSeat), curPsSeat);
         } else if (z == ZONE_WAM) {
-            // 1.0.89: WAM 글자는 열선/통풍 선택만 바꾼다(사용자 2026-12-18). 오른쪽 열선·통풍 카드는 온도 글자로 연다.
+            // 1.0.89: WAM 글자는 열선/통풍 선택만 바꾼다(사용자 2026-12-18).
             seatWarm = !seatWarm;
             ThemePrefs.setSeatWarm(appContext, seatWarm);
             invalidate();
-        } else if (z == ZONE_DRV_TEMP || z == ZONE_PS_TEMP) {
-            fire("wam", 0);
+        } else if (z == ZONE_WHEEL && zones == WHEEL_ZONES) {
+            fire("wheel", 0);
         } else if (z == ZONE_FAN_UP) {
             int next = curBlower < 1 ? 1 : Math.min(8, curBlower + 1);
             fire("fan", next);
@@ -293,7 +313,7 @@ final class ClimateRailView extends View {
 
         if (pressedZone != ZONE_NONE) {
             fill.setColor(pressCol);
-            rf.set(5f, ZONE_Y[pressedZone][0] + 2f, REF_W - 4f, ZONE_Y[pressedZone][1] - 2f);
+            rf.set(5f, zones[pressedZone][0] + 2f, REF_W - 4f, zones[pressedZone][1] - 2f);
             c.drawRoundRect(rf, 10f, 10f, fill);
         }
 
@@ -315,12 +335,12 @@ final class ClimateRailView extends View {
         drawChevron(c, cx, 101f, false, chevronCol);
         c.restore();
 
-        // 2. 운전석 시트 아이콘 + 3칸 막대
+        // 2. 운전석 시트 아이콘 + 2·3칸 막대
         zoom(c, cx, 144f);
         drawSeatIcon(c, cx, 144f, fgMain);
         c.restore();
         zoom(c, cx, 165f);
-        drawSeatBars(c, cx, 165f, curDrvSeat, accentHeat, accentCool, barOffCol);
+        drawSeatBars(c, cx, 165f, curDrvSeat, optDrvSeat, accentHeat, accentCool, barOffCol);
         c.restore();
 
         // 3. 풍량: ∧ / 팬 아이콘 + 숫자 / ∨
@@ -346,19 +366,25 @@ final class ClimateRailView extends View {
         int wamBarCol = seatWarm ? accentHeat : barOffCol;
 
         int offTxtCol = night ? 0xffd2d6dc : 0xffe4e2df;
-        zoom(c, cx, (376f + 391f) / 2f);
-        drawAutoRow(c, cx, 376f, 391f, autoOn ? fgMain : offTxtCol, autoOn, autoStepShown(), accentAuto, barOffCol);
+        boolean wheel = zones == WHEEL_ZONES;
+        float autoY = wheel ? 363f : 376f;
+        float acY = wheel ? 405f : 431f;
+        float wamY = wheel ? 447f : 487f;
+        zoom(c, cx, (autoY + (autoY + 15f)) / 2f);
+        drawAutoRow(c, cx, autoY, (autoY + 15f), autoOn ? fgMain : offTxtCol, autoOn, autoStepShown(), accentAuto, barOffCol);
         c.restore();
-        zoom(c, cx, (431f + 446f) / 2f);
-        drawToggleRow(c, cx, 431f, 446f, "A/C", 15.5f, acOn ? fgMain : offTxtCol,
+        zoom(c, cx, (acY + (acY + 15f)) / 2f);
+        drawToggleRow(c, cx, acY, (acY + 15f), "A/C", 15.5f, acOn ? fgMain : offTxtCol,
             acOn ? accentAc : barOffCol);
         c.restore();
-        zoom(c, cx, (487f + 502f) / 2f);
-        drawToggleRow(c, cx, 487f, 502f, "WAM", 15f, seatWarm ? fgMain : offTxtCol,
+        zoom(c, cx, (wamY + (wamY + 15f)) / 2f);
+        drawToggleRow(c, cx, wamY, (wamY + 15f), "WAM", 15f, seatWarm ? fgMain : offTxtCol,
             wamBarCol);
         c.restore();
 
-        // 6. 조수석 라벨 + 시트 아이콘 + 3칸 막대
+        c.save();
+        if (wheel) c.translate(0f, -PASSENGER_SHIFT);
+        // 6. 조수석 라벨 + 시트 아이콘 + 2·3칸 막대
         zoom(c, cx, 538f);
         drawCenteredText(c, psLbl, cx, 538f, 13.5f, fgMuted, SANS);
         c.restore();
@@ -366,10 +392,10 @@ final class ClimateRailView extends View {
         drawSeatIcon(c, cx, 581f, fgMain);
         c.restore();
         zoom(c, cx, 603f);
-        drawSeatBars(c, cx, 603f, curPsSeat, accentHeat, accentCool, barOffCol);
+        drawSeatBars(c, cx, 603f, curPsSeat, optPsSeat, accentHeat, accentCool, barOffCol);
         c.restore();
 
-        // 7. 조수석 온도: ∧ / 22.0° / ∨ (화면 최하단 y=720까지 자연스럽게 배치)
+        // 7. 조수석 온도: ∧ / 22.0° / ∨
         zoom(c, cx, 636f);
         drawChevron(c, cx, 636f, true, chevronCol);
         c.restore();
@@ -379,6 +405,10 @@ final class ClimateRailView extends View {
         zoom(c, cx, 687f);
         drawChevron(c, cx, 687f, false, chevronCol);
         c.restore();
+        c.restore();
+
+        if (wheel) drawWheel(c, cx, 687f, curWheel == 1 ? accentHeat : fgMain,
+                curWheel == 1 ? accentHeat : barOffCol);
 
         c.restore();
     }
@@ -447,7 +477,27 @@ final class ClimateRailView extends View {
         c.restore();
     }
 
-    private void drawSeatBars(Canvas c, float cx, float cy, int seatState, int heatCol, int coolCol, int offCol) {
+    private void drawWheel(Canvas c, float x, float y, int color, int indicator) {
+        stroke.setColor(color);
+        stroke.setStrokeWidth(2.4f);
+        c.drawCircle(x, y, 13f, stroke);
+        c.drawLine(x - 12f, y - 2f, x + 12f, y - 2f, stroke);
+        c.drawLine(x, y, x, y + 12f, stroke);
+        fill.setColor(color);
+        c.drawCircle(x, y, 4.5f, fill);
+        for (int side = -1; side <= 1; side += 2) {
+            float sx = x + side * 20f;
+            path.reset();
+            path.moveTo(sx, y + 7f);
+            path.cubicTo(sx + 6f, y + 1f, sx - 6f, y - 1f, sx, y - 7f);
+            c.drawPath(path, stroke);
+        }
+        fill.setColor(indicator);
+        rf.set(x - 16f, y + 17f, x + 16f, y + 20f);
+        c.drawRoundRect(rf, 1.5f, 1.5f, fill);
+    }
+
+    private void drawSeatBars(Canvas c, float cx, float cy, int seatState, int option, int heatCol, int coolCol, int offCol) {
         int level = 0;
         int activeCol = offCol;
         // StockCabin: 2 끔, 3/4/5 통풍 1/2/3단, 6/7/8 열선 1/2/3단(1.0.89 전엔 열선·통풍과 단수가 거꾸로 그려졌다)
@@ -458,11 +508,12 @@ final class ClimateRailView extends View {
             level = seatState - 2; // 3->1단, 4->2단, 5->3단
             activeCol = coolCol;
         }
-        float segW = 12.5f;
+        int steps = StockCabin.seatSteps(option);
         float gap = 3.5f;
-        float totalW = segW * 3f + gap * 2f;
+        float totalW = 44.5f;
+        float segW = (totalW - gap * (steps - 1)) / steps;
         float x0 = cx - totalW * 0.5f;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < steps; i++) {
             fill.setColor(i < level ? activeCol : offCol);
             float sx = x0 + i * (segW + gap);
             rf.set(sx, cy - 1.6f, sx + segW, cy + 1.6f);

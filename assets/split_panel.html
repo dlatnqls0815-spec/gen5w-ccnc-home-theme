@@ -82,10 +82,9 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 .dots i:first-child { margin-top: 0; }
 .dots i.on { background: #fff; }
 
-/* 왼쪽 끝 손잡이(지도와 맞닿는 쪽, 사용자 요청 2026-12-01): 칸 왼쪽 끝(0)에 붙임, 세로는 카드 가운데
-   (카드 14~622 → 가운데 318, 손잡이 258~378). */
+/* 왼쪽 끝 손잡이(지도와 맞닿는 쪽, 사용자 요청 2026-12-01): 칸 왼쪽 끝(0)에 붙임, 세로는 모든 분할 폭(640/564/546)에서 카드 가운데(.dots와 대칭). */
 #edge-handle {
-  position: absolute; left: 0; top: 258px; width: 6px; height: 120px;
+  position: absolute; left: 0; top: 50%; margin-top: -60px; width: 6px; height: 120px;
   border-radius: 0 3px 3px 0;
   background: #8c8c8c;
   box-shadow: 0 0 0 1px rgba(255,255,255,.55), 0 1px 3px rgba(0,0,0,.35);
@@ -93,7 +92,7 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 #edge-handle.down { background: #2fae9c; }
 #edge-hit {
-  position: absolute; left: 0; top: 208px; width: 60px; height: 220px;
+  position: absolute; left: 0; top: 50%; margin-top: -110px; width: 60px; height: 220px;
   background: transparent; cursor: pointer; z-index: 21;
 }
 

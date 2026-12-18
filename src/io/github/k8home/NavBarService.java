@@ -384,6 +384,8 @@ public final class NavBarService extends Service {
             if (sessionEnded) return;
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(action) || StockNavigation.REARVIEW_ON.equals(action)) {
+                ClimateSheetService.closeIfShown();
+                QuickSheetService.closeIfShown();
                 closeSplitPanel(Intent.ACTION_SCREEN_OFF.equals(action) ? "screen off" : "rear camera");
                 endSession(); // never draw over the rear camera; the stock row comes back
                 return;
@@ -1228,6 +1230,14 @@ public final class NavBarService extends Service {
         }
         if (!want) {
             detachSkin();
+            return;
+        }
+        if (ClimateSheetService.isSideOpen()) {
+            setStockHandleHidden(hideStock);
+            if (skinAttached) {
+                skinAttached = false;
+                try { windows.removeViewImmediate(skin); } catch (RuntimeException ignored) { }
+            }
             return;
         }
         if (skin == null) return;
@@ -3272,9 +3282,13 @@ public final class NavBarService extends Service {
             evalSplit("night(" + (barNight == 1) + ")");
         }
         if (nightChanged) {
+            int barBg = barNight == 1 ? 0xff1b1a1b : 0xff686765;
+            if (web != null) web.setBackgroundColor(barBg);
+            if (splitParked != null) splitParked.setBackgroundColor(barBg);
             if (callBanner != null || splitCallView != null) syncCallBanner();
             if (climateRail != null) climateRail.setNight(barNight == 1);
             if (voiceOverlay != null) voiceOverlay.setNight(barNight == 1);
+            ClimateSheetService.notifyNaviDay(barNight != 1);
         }
         String barScript = "window.K8NavBarView.route(" + quote(data.distance) + ","
             + quote(data.remaining) + "," + quote(data.destination) + "," + data.active + ","
@@ -3357,8 +3371,10 @@ public final class NavBarService extends Service {
         splitClosePending = false;
         stopNaviStateMonitor();
         removeGuide();
+        removeCallBanner();
         removeClimateRail();
-        removeVoiceOverlay();
+        ClimateSheetService.closeSide();
+        clearVoiceOverlay();
         closeSplitPanel("exiting to home");
         if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
         pickRescanPending = false;
@@ -3640,7 +3656,8 @@ public final class NavBarService extends Service {
         removeGuide();
         removeCallBanner();
         removeClimateRail();
-        removeVoiceOverlay();
+        ClimateSheetService.closeSide();
+        clearVoiceOverlay();
         if (!wasAttached) return;
         // 하단바가 사라진 이유를 늘 남긴다(차에서 "K8HomeNavBar bar hidden" 으로 확인, 사용자 요청 2026-12-01)
         String hiddenLine = "bar hidden: " + reason + " screen=" + naviScreen + " exsl=" + exslSubScreen + " viewFalse=" + viewFalseStreak
@@ -3726,9 +3743,7 @@ public final class NavBarService extends Service {
     private String voiceText = "", voiceScene = "";
     private final Runnable voiceTimeout = new Runnable() {
         @Override public void run() {
-            voiceActive = false;
-            voiceListening = false;
-            removeVoiceOverlay();
+            clearVoiceOverlay();
         }
     };
     private final Runnable railClimatePoll = new Runnable() {
@@ -3827,7 +3842,8 @@ public final class NavBarService extends Service {
             splitClosePending = false;
             splitOpenRequestedAt = 0;
             if (ownSplitPanel() && splitPanel != null) closeSplitPanel("call active");
-            removeVoiceOverlay();
+            ClimateSheetService.closeSide();
+            clearVoiceOverlay();
             Log.i(TAG, "call started: yielded split panel and handle");
         } else {
             callEndedAt = SystemClock.elapsedRealtime();
@@ -3867,6 +3883,7 @@ public final class NavBarService extends Service {
     private void syncCallBanner() {
         String mode = ThemePrefs.callPopupMode(this);
         boolean show = CallBannerView.ENABLED && attached && !sessionEnded && !"off".equals(mode)
+            && CallPopupHost.hookLive()   // 1.0.102: HMG 없으면 순정 팝업이 뜨므로 배너 안 띄움
             && PopupGuardService.callActive
             && PopupGuardService.callSessionSeq != dismissedCallSeq
             && !StockRadio.rearViewOn(this);
@@ -3905,6 +3922,8 @@ public final class NavBarService extends Service {
             if (splitCallView == null) {
                 try {
                     SplitCallView view = new SplitCallView(this, dw, ansClick, rejClick, openClick, closeClick);
+                    view.setNight(night);
+                    view.updateText();
                     WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                         splitW, splitH, WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -3941,6 +3960,8 @@ public final class NavBarService extends Service {
             if (callBanner == null) {
                 try {
                     CallBannerView view = new CallBannerView(this, dw, ansClick, rejClick, openClick, closeClick);
+                    view.setNight(night);
+                    view.updateText();
                     WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                         bannerW, CallBannerView.heightPx(dw), WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -3996,12 +4017,13 @@ public final class NavBarService extends Service {
         removeSplitCallViewOnly();
     }
 
-    // ── 1.0.83: 오른쪽 끝 세로 사이드 공조바 (ClimateRailView, WIDTH=76px) ──
+    // ── 1.0.83/1.0.94: 오른쪽 끝 세로 사이드 공조바(우리 94px / HMG 76px 정렬 동기화) ──
     private void syncClimateRail() {
-        boolean show = sideClimateRailOn() && attached && !sessionEnded && !exitingToHome
+        boolean activeMap = attached && !sessionEnded && !exitingToHome
             && !StockRadio.rearViewOn(this) && windows != null;
+        boolean show = sideClimateRailOn() && activeMap;
         if (!show) {
-            removeClimateRail();
+            removeClimateRail(activeMap ? ThemePrefs.sideClimateRailRef(this) : 0);
             return;
         }
         if (climateRail == null) {
@@ -4014,6 +4036,8 @@ public final class NavBarService extends Service {
                 ClimateRailView view = new ClimateRailView(this, dw, new ClimateRailView.Listener() {
                     @Override public void onAction(String action, int value) { handleClimateRailAction(action, value); }
                 });
+                view.setNight(barNight == 1);
+                view.setLanguage(ThemePrefs.language(this));
                 WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     railW, dh, WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -4085,10 +4109,6 @@ public final class NavBarService extends Service {
     }
 
     private void handleClimateRailAction(final String action, final int value) {
-        if ("wam".equals(action)) {   // 1.0.88: 하단 팝업 대신 오른쪽(분할 자리) 열선·통풍 카드, 다시 누르면 닫힘
-            ClimateSheetService.toggleSide(this);
-            return;
-        }
         if ("split-open".equals(action) || "split-close".equals(action)) {   // 1.0.88: 공조바 옆으로 밀기
             boolean on = "split-open".equals(action);
             if (on != cachedSplit && !sessionEnded) changeSplitScreen(on);
@@ -4114,6 +4134,8 @@ public final class NavBarService extends Service {
                     railCabin.climate(StockCabin.C_AC, value == 1 ? 0 : 1);
                 } else if ("sync".equals(action)) {
                     railCabin.climate(StockCabin.C_SYNC, value == 1 ? 1 : 2);
+                } else if ("wheel".equals(action)) {
+                    railCabin.wheel();
                 } else if (action.startsWith("seat-")) {   // 사이드 공조 열선 칸: 공조 시트와 같은 순환(value = 지금 단계)
                     railCabin.seat(action.substring(5, action.lastIndexOf('-')), action.endsWith("-heat"), value);
                 }
@@ -4124,26 +4146,33 @@ public final class NavBarService extends Service {
         });
     }
 
-    /** 1.0.89: 분할 모듈(custom-split-main 1.0.51+)에 공조바 폭(1920 기준 px)을 알려 카드가 공조바 앞에서 끝나게 한다. sticky 라 나중에 뜬 카드도 받는다. */
+    /** 1.0.89/1.0.92: 분할 모듈(custom-split-main 1.0.51+)에 공조바 폭(1920 기준 px)과 발신 pid 를 알려 카드가 공조바 앞에서 끝나고 홈 종료 시 자동 복원되게 한다. */
     private int toldSplitRail = -1;
     @SuppressWarnings("deprecation")
     private void tellSplitRail(int rail) {
         if (rail == toldSplitRail) return;
         toldSplitRail = rail;
         try {
-            sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL").putExtra("rail", rail));
+            sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL")
+                .putExtra("rail", rail)
+                .putExtra("pid", android.os.Process.myPid()));
         } catch (RuntimeException failure) {
             Log.w(TAG, "split rail broadcast failed", failure);
         }
     }
 
     private void removeClimateRail() {
+        removeClimateRail(0);
+    }
+
+    private void removeClimateRail(int splitRailRef) {
         handler.removeCallbacks(railClimatePoll);
         if (railOwnsEdge) {
             railOwnsEdge = false;
             queueStockButtons();
         }
-        tellSplitRail(0);
+        tellSplitRail(splitRailRef);
+        ClimateSheetService.closeSide();
         ClimateRailView v = climateRail;
         climateRail = null;
         if (v != null && windows != null) {
@@ -4247,7 +4276,8 @@ public final class NavBarService extends Service {
     }
 
     private void syncVoiceOverlay() {
-        boolean allowed = ThemePrefs.voiceOverlay(this) && voiceActive
+        // 1.0.103: HMG K8 분할 모듈(1.0.56~)이 순정 음성 화면을 직접 바꿔 그리므로 그때는 테마 표시줄을 띄우지 않는다(중복).
+        boolean allowed = ThemePrefs.voiceOverlay(this) && attached && voiceActive && !CallPopupHost.hookSeen()
             && VoiceOverlayView.shouldShowForScene(voiceScene)
             && !sessionEnded && !exitingToHome && !PopupGuardService.isCallActive(this)
             && !StockRadio.rearViewOn(this) && windows != null;
@@ -4264,10 +4294,11 @@ public final class NavBarService extends Service {
                 float s = dw / (float) REFERENCE_WIDTH;
                 VoiceOverlayView view = new VoiceOverlayView(this, dw, new android.view.View.OnClickListener() {
                     @Override public void onClick(android.view.View v) {
-                        voiceActive = false;
-                        removeVoiceOverlay();
+                        clearVoiceOverlay();
                     }
                 });
+                view.setNight(night);
+                view.update(voiceText, voiceListening);
                 WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     VoiceOverlayView.widthPx(dw), VoiceOverlayView.heightPx(dw),
                     WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
@@ -4290,8 +4321,17 @@ public final class NavBarService extends Service {
         voiceOverlay.update(voiceText, voiceListening);
     }
 
+    /** 1.0.108: 통화 진입·내비 이탈·닫기 시 음성 세션을 완전히 정리해 이후 부활·무한 잔류를 막는다. */
+    private void clearVoiceOverlay() {
+        voiceActive = false;
+        voiceListening = false;
+        voiceScene = "";
+        voiceText = "";
+        removeVoiceOverlay();
+    }
+
     private void removeVoiceOverlay() {
-        handler.removeCallbacks(voiceTimeout);
+        if (!voiceActive) handler.removeCallbacks(voiceTimeout);
         VoiceOverlayView v = voiceOverlay;
         voiceOverlay = null;
         if (v == null || windows == null) return;

@@ -3096,7 +3096,7 @@ public final class KeyHelper {
                 try {
                     writeLog(file, stamp);
                     log("log saved " + file + " (" + file.length() + " bytes)");
-                    return "ok " + dir.substring(dir.lastIndexOf('/') + 1);
+                    return "ok " + dir.substring(dir.lastIndexOf('/') + 1) + " " + file.getName();
                 } catch (Exception e) {
                     log("log save " + dir + ": " + e);
                     file.delete();
@@ -3120,7 +3120,7 @@ public final class KeyHelper {
                 UsbCopier.copy(staged, out);
                 log("log saved " + out + " (" + out.length() + " bytes)");
                 staged.delete();
-                return "ok " + dir.substring(dir.lastIndexOf('/') + 1);
+                return "ok " + dir.substring(dir.lastIndexOf('/') + 1) + " " + staged.getName();
             } catch (Exception e) {
                 log("log save " + dir + ": " + e);
                 out.delete();
@@ -3129,7 +3129,7 @@ public final class KeyHelper {
         // 2차: keys.sh 가 띄운 UsbCopier(uid=1000, gid=1023 media_rw)에 핸드오프
         String viaCopier = handoffToUsbCopier(box, staged, dirs.isEmpty() ? 2000L : 8000L);
         if (viaCopier != null) {
-            return "ok " + viaCopier;
+            return "ok " + viaCopier + " " + staged.getName();
         }
         // 3차: UsbCopier 실패/미응답 시 HomeActivity(gid=1015 sdcard_rw)가 logpull 로 받아 /storage/usb* 또는 내부 백업에 쓰게 함
         if (staged.isFile() && staged.length() > 0) {
@@ -3206,9 +3206,12 @@ public final class KeyHelper {
         }
         new Thread(new Runnable() {
             @Override public void run() {
-                File f = new File(USB_LOG_BOX, name);
+                File box = new File(USB_LOG_BOX);
+                File f = new File(box, name);
                 try {
-                    if (!f.isFile() || !f.getCanonicalPath().equals(f.getAbsolutePath())) {
+                    File canonBox = box.getCanonicalFile();
+                    File canonFile = f.getCanonicalFile();
+                    if (!f.isFile() || !canonBox.equals(canonFile.getParentFile()) || !name.equals(canonFile.getName())) {
                         out.write("none\n".getBytes("US-ASCII"));
                         out.flush();
                         return;
@@ -3239,7 +3242,7 @@ public final class KeyHelper {
         return true;
     }
 
-    /** /proc/mounts 의 쓰기 가능 USB 자리(/storage/usbN 먼저, 그다음 /mnt/media_rw/usbN). */
+    /** /proc/mounts 의 쓰기 가능 실제 USB 자리(/storage/usbN 먼저, 그다음 /mnt/media_rw/usbN). tmpfs 등 의사 파일시스템 제외. */
     static java.util.List<String> usbDirs() {
         java.util.List<String> storage = new java.util.ArrayList<>(), raw = new java.util.ArrayList<>();
         try {
@@ -3248,12 +3251,16 @@ public final class KeyHelper {
                 String line;
                 while ((line = r.readLine()) != null) {
                     String[] f = line.split(" ");
-                    if (f.length < 2) continue;
-                    if (f.length >= 4 && isReadOnlyMount(f[3])) continue;
-                    if ((f[1].matches("/storage/usb[0-9]+") || f[1].matches("/storage/udisk[0-9]*")) && !storage.contains(f[1])) {
-                        storage.add(f[1]);
-                    } else if ((f[1].matches("/mnt/media_rw/usb[0-9]+") || f[1].matches("/mnt/media_rw/udisk[0-9]*")) && !raw.contains(f[1])) {
-                        raw.add(f[1]);
+                    if (f.length < 4) continue;
+                    String mp = f[1], fs = f[2], opts = f[3];
+                    if (isPseudoFs(fs) || isReadOnlyMount(opts)) continue;
+                    if ((mp.matches("/storage/usb[0-9]+") || mp.matches("/storage/udisk[0-9]*")
+                            || mp.matches("/mnt/usb[0-9]*") || mp.startsWith("/mnt/usb_storage"))
+                            && !storage.contains(mp)) {
+                        storage.add(mp);
+                    } else if ((mp.matches("/mnt/media_rw/usb[0-9]+") || mp.matches("/mnt/media_rw/udisk[0-9]*"))
+                            && !raw.contains(mp)) {
+                        raw.add(mp);
                     }
                 }
             } finally {
@@ -3264,6 +3271,12 @@ public final class KeyHelper {
         }
         storage.addAll(raw);
         return storage;
+    }
+
+    private static boolean isPseudoFs(String fs) {
+        return "tmpfs".equals(fs) || "rootfs".equals(fs) || "sysfs".equals(fs)
+            || "proc".equals(fs) || "devtmpfs".equals(fs) || "cgroup".equals(fs)
+            || "debugfs".equals(fs) || "usbfs".equals(fs);
     }
 
     private static boolean isReadOnlyMount(String opts) {
@@ -3279,6 +3292,8 @@ public final class KeyHelper {
         try {
             out.write(("K8 ccNC 진단 로그 " + stamp + "\n").getBytes("UTF-8"));
             section(out, "theme version", new String[] {"dumpsys", "package", "io.github.k8home"}, "versionName");
+            section(out, "split version", new String[] {"dumpsys", "package", "kr.blackr.customsplit"}, "versionName");
+            section(out, "mounts", new String[] {"cat", "/proc/mounts"}, null);
             section(out, "focus", new String[] {"dumpsys", "window", "windows"}, "mCurrentFocus");
             // logcat 은 몇 분이면 밀려나니, 그때 상태도 같이 남긴다(검수). 개인정보(주소·기기 이름)는 없다.
             section(out, "theme services", new String[] {"dumpsys", "activity", "services", "io.github.k8home"}, null);

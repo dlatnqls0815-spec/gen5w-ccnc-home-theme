@@ -100,14 +100,21 @@ final class Map2dView extends View {
     private double turnsAtX, turnsAtY;
     private Map2dRoute.Result route;
     private double routeCx, routeCy;
-    /** 1.0.64: 새 경로선을 못 그릴 때 직전 선을 이만큼(시간·거리) 둔다. */
-    private static final long ROUTE_HOLD_MS = 12000;
-    private static final double ROUTE_HOLD_M = 250;
+    /** 1.0.64/1.0.93: 회전 통과·경로 이탈(off-route) 뒤 다음 안내가 올 때까지 기존 경로선 유지 한도. */
+    private static final long ROUTE_HOLD_MS = 45000;
+    private static final double ROUTE_HOLD_M = 1200;
+    private static final long FOLLOW_HOLD_MS = 8000;
+    private static final double FOLLOW_HOLD_M = 120;
     /** 1.0.75: 차가 이보다 덜 움직였으면(정차·신호 대기) 시간과 관계없이 직전 경로선을 둔다. */
     private static final double ROUTE_STILL_M = 30;
+    /** 1.0.93: 기존 경로선에서 이 거리(m) 넘게 벗어나면 경로 이탈(off-route)로 보고 다음 안내 수신 전까지 기존 선을 유지한다. */
+    private static final double ROUTE_OFFROUTE_M = 30;
+    private static final long ROUTE_OFFROUTE_MAX_MS = 90000;
     /** 1.0.75: 순정 길안내 중인가(StockRoute). 회전 안내가 아직 없어도 지금 길을 따라 선을 그린다. */
     private boolean guiding;
     private long routeOkAt;
+    private int turnSigSeq, routeTurnSeq = -1, lastFirstMeters = -1;
+    private String lastTurnSig = "";
     private int lastRouteStartId = -1, lastRouteTurnId = -1;
     // 1.0.58: 경로선·꺾쇠·회전 화살표 Path 는 다시 쓴다(routeReady = 지금 route·routeBase 로 만들어 둠)
     private final Path routePath = new Path(), turnArrow = new Path(), chevronPath = new Path();
@@ -579,26 +586,42 @@ final class Map2dView extends View {
             : new Map2dRoute.Turn[] {new Map2dRoute.Turn(kind, meters, "", -1), new Map2dRoute.Turn(kind2, meters2, "", -1)});
     }
 
-    /** 1.0.75: 순정 길안내 중인지. 켜져 있으면 회전 안내가 없을 때(경로 설정 직후·정차)도 지금 길을 따라 선을 그린다. */
+    /** 1.0.75: 순정 길안내 중인지. 켜져 있으면 회전 안내가 없을 때(경로 설정 직후·정차·재탐색)도 선을 유지하거나 지금 길을 따른다. */
     void setGuiding(boolean on) {
         if (guiding == on) return;
         guiding = on;
+        if (!on) {
+            lastTurnSig = "";
+            lastFirstMeters = -1;
+        }
         Log.i(TAG, "guiding " + (on ? "on" : "off"));
         retrace();
         invalidate();
     }
 
-    /** 1.0.57: 순정 남은 회전 목록(첫 항목 m 는 차에서, 나머지는 앞 회전에서). null 이면 경로선 끔. */
+    /** 1.0.57/1.0.93: 순정 남은 회전 목록(첫 항목 m 는 차에서, 나머지는 앞 회전에서). null 이면 경로선 끔(단, 길안내 중이면 유지). */
     void setTurnList(Map2dRoute.Turn[] next) {
         if (next != null && next.length == 0) next = null;
         if (sameTurns(next, turns)) return;
         turns = next;
         turnsAtX = toX;
         turnsAtY = toY;
-        // 목록 모양(종류·이름·angle)이 바뀔 때만 기록: angle 뜻(회전 지점 진입 방위 추정)을 차 방향과 대조하려고 지금 방향도 남긴다
+        // 목록 모양(종류·이름·angle)이 바뀌거나 남은 거리가 60m 넘게 늘면 새 안내(다음 회전/재탐색)로 판정한다.
         StringBuilder key = turnsKey;
         key.setLength(0);
-        if (next != null) for (Map2dRoute.Turn t : next) key.append(t.kind).append('/').append(t.name).append("/a").append(t.inAngle).append(' ');
+        if (next != null) {
+            for (Map2dRoute.Turn t : next) key.append(t.kind).append('/').append(t.name).append("/a").append(t.inAngle).append(' ');
+            boolean sigChanged = !lastTurnSig.contentEquals(key);
+            boolean distJumped = lastFirstMeters >= 0 && next[0].meters > lastFirstMeters + 60;
+            if (sigChanged || distJumped) {
+                turnSigSeq++;
+                lastTurnSig = key.toString();
+            }
+            lastFirstMeters = next[0].meters;
+        } else if (!guiding) {
+            lastTurnSig = "";
+            lastFirstMeters = -1;
+        }
         if (!turnsLogged.contentEquals(key)) {
             turnsLogged = key.toString();
             Log.i(TAG, "turns " + (next == null ? "none" : next.length + " [" + turnsLogged.trim() + "] first m=" + next[0].meters)
@@ -1251,21 +1274,39 @@ final class Map2dView extends View {
         if (base != null && turns != null) statTrace.add(System.nanoTime() - t0, Debug.getThreadAllocCount() - a0);
     }
 
+    /** 1.0.93: 실제 회전까지 정상 추적됐거나(stopK>0) 목적지·원거리·끝까지 이어진 신뢰 경로선인가. */
+    private static boolean isStrongRoute(Map2dRoute.Result r) {
+        return r != null && !"follow".equals(r.stopWhy)
+            && (r.stopK > 0 || "far".equals(r.stopWhy) || "dest".equals(r.stopWhy) || "end".equals(r.stopWhy));
+    }
+
     private void retraceNow() {
         Base b = base;
+        long nowMs = SystemClock.uptimeMillis();
+        double sinceRoute = b != null ? Math.hypot(toX - routeCx, toY - routeCy) * b.mpu : Double.MAX_VALUE;
         if (turns == null && guiding && b != null && b.graph != null && hasFix) {
-            // 1.0.75: 길안내 중인데 회전 안내가 아직 없거나 잠깐 사라짐. 회전까지 그린 선이 있고 차가 거의 안 움직였으면(정차) 그대로,
-            // 아니면 지금 길을 따라 확실한 데까지만(Map2dRoute.FOLLOW_ONLY).
+            // 1.0.75/1.0.93: 길안내 중인데 회전 안내가 아직 없거나 경로 이탈·재탐색으로 잠시 비었음.
+            // 기존에 그려 둔 실제 경로선이 있으면 정차 중에는 무제한, 주행·이탈 중에도 다음 안내 수신 전까지(45초·1.2km) 유지한다.
             if (route != null && !"follow".equals(route.stopWhy)
-                    && Math.hypot(toX - routeCx, toY - routeCy) * b.mpu < ROUTE_STILL_M) {
-                if (!"hold-still".equals(routeStopLogged)) {
-                    routeStopLogged = "hold-still";
-                    Log.i(TAG, "route hold still " + route.stop);
+                    && (sinceRoute < ROUTE_STILL_M || (nowMs - routeOkAt < ROUTE_HOLD_MS && sinceRoute < ROUTE_HOLD_M))) {
+                String tag = sinceRoute < ROUTE_STILL_M ? "hold-still" : "hold-wait";
+                if (!tag.equals(routeStopLogged)) {
+                    routeStopLogged = tag;
+                    Log.i(TAG, "route " + tag + " " + route.stop);
                 }
                 return;
             }
-            setRoute(Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, Map2dRoute.FOLLOW_ONLY, Map2dRoute.FOLLOW_M,
-                lastRouteStartId, -1, -1), null, -1);
+            Map2dRoute.Result fnext = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, Map2dRoute.FOLLOW_ONLY, Map2dRoute.FOLLOW_M,
+                lastRouteStartId, -1, -1);
+            if (fnext == null && route != null && "follow".equals(route.stopWhy)
+                    && nowMs - routeOkAt < FOLLOW_HOLD_MS && sinceRoute < FOLLOW_HOLD_M) {
+                if (!"hold-follow".equals(routeStopLogged)) {
+                    routeStopLogged = "hold-follow";
+                    Log.i(TAG, "route hold follow");
+                }
+                return;
+            }
+            setRoute(fnext, null, -1, -1);
             return;
         }
         if (turns == null || b == null || b.graph == null || !hasFix) {
@@ -1273,6 +1314,7 @@ final class Map2dView extends View {
                 route = null;
                 routeReady = false;
             }
+            routeTurnSeq = -1;
             lastRouteStartId = lastRouteTurnId = -1;
             return;
         }
@@ -1281,32 +1323,59 @@ final class Map2dView extends View {
         double moved = Math.sqrt(mx * mx + my * my) * b.mpu;
         // 400 m 넘게 안 바뀌었으면(낡은 값) 그대로. 1.0.58: 목록을 복사하지 않고 첫 회전 m 만 바꿔 넘긴다.
         int firstM = moved >= 1 && moved < 400 ? (int) Math.max(0, Math.round(list[0].meters - moved)) : -1;
+        int effFirstM = firstM >= 0 ? firstM : list[0].meters;
+
+        boolean hasRealRoute = route != null && !"follow".equals(route.stopWhy);
+        boolean sameGuidance = hasRealRoute && routeTurnSeq == turnSigSeq;
+        double distToPrev = hasRealRoute
+            ? Map2dRoute.distanceToRoute(route, routeCx, routeCy, toX, toY, b.mpu) : Double.MAX_VALUE;
+
+        // 1.0.93: 지정 방향이 아닌 다른 길로 벗어나(off-route > 30m) 아직 순정의 다음 안내(재탐색)가 오지 않았으면
+        // 구 안내로 엉뚱한 짧은 선을 그리거나 끊지 않고, 다음 지시가 올 때까지 기존 경로선을 지도 위에 그대로 유지한다.
+        if (sameGuidance && distToPrev > ROUTE_OFFROUTE_M
+                && nowMs - routeOkAt < ROUTE_OFFROUTE_MAX_MS && sinceRoute < ROUTE_HOLD_M) {
+            if (!"hold-offroute".equals(routeStopLogged)) {
+                routeStopLogged = "hold-offroute";
+                Log.i(TAG, "route hold off-route d=" + Math.round(distToPrev) + "m " + route.stop);
+            }
+            return;
+        }
+
         double maxM = Map2dRoute.rangeMeters(b.ppm);
         Map2dRoute.Result next = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, list, maxM, lastRouteStartId, lastRouteTurnId, firstM);
-        long nowMs = SystemClock.uptimeMillis();
-        double sinceRoute = Math.hypot(toX - routeCx, toY - routeCy) * b.mpu;
-        if (next == null && route != null && (nowMs - routeOkAt < ROUTE_HOLD_MS && sinceRoute < ROUTE_HOLD_M
-                || sinceRoute < ROUTE_STILL_M && !"follow".equals(route.stopWhy))) {
-            // 1.0.75: 정차(30 m 안)면 12초가 지나도 둔다(신호 대기 중 선이 사라지던 것).
-            // 1.0.64: 회전 지점에 닿거나 막 지났는데 순정 목록이 아직 옛것(첫 m 0)이면 새로 못 그린다(PC 시험 0 m 25%·지난 뒤 70%,
-            // 실차 2026-12-17 포항 회전마다 "route none"). 직전 선은 지도 좌표라 그대로 맞으니 잠깐 둔다.
+        boolean canHold = route != null && (nowMs - routeOkAt < ROUTE_HOLD_MS && sinceRoute < ROUTE_HOLD_M
+                || sinceRoute < ROUTE_STILL_M && !"follow".equals(route.stopWhy));
+        if (next == null && canHold) {
+            // 1.0.75/1.0.93: 정차(30 m 안)면 무제한, 주행·이탈 중에도 45초·1.2km 안에서 직전 경로선 유지.
             if (!"hold".equals(routeStopLogged)) {
                 routeStopLogged = "hold";
                 Log.i(TAG, "route hold " + route.stop);
             }
             return;
         }
-        setRoute(next, list, firstM);
+        // 1.0.93: 정상 경로선(strong)을 들고 있는데 새 계산이 0/n 실패 조각(no-match·ambig·stuck)으로 무너진 경우:
+        // 같은 안내이거나 교차로 통과 직후(<=40m)·기존선 근처(<=45m)라면 실패 조각으로 덮어쓰지 않고 기존 경로선을 유지한다.
+        if (next != null && canHold && isStrongRoute(route) && !isStrongRoute(next)
+                && (sameGuidance || effFirstM <= 40 || distToPrev <= 45.0)) {
+            if (!"hold-strong".equals(routeStopLogged)) {
+                routeStopLogged = "hold-strong";
+                Log.i(TAG, "route hold strong keep=" + route.stop + " drop=" + next.stop);
+            }
+            return;
+        }
+        setRoute(next, list, firstM, turnSigSeq);
     }
 
     /** 새 경로선(없으면 null)을 쓰고 진단 로그를 남긴다. list 가 null 이면(따라가기) 실패 기록은 안 남긴다. */
-    private void setRoute(Map2dRoute.Result next, Map2dRoute.Turn[] list, int firstM) {
+    private void setRoute(Map2dRoute.Result next, Map2dRoute.Turn[] list, int firstM, int seq) {
         route = next;
         if (route != null) {
             routeOkAt = SystemClock.uptimeMillis();
+            routeTurnSeq = seq;
             lastRouteStartId = route.startRoadId;
             lastRouteTurnId = route.firstTurnRoadId;
         } else {
+            routeTurnSeq = -1;
             lastRouteStartId = lastRouteTurnId = -1;
         }
         String stop = route == null ? "none" : route.stop;

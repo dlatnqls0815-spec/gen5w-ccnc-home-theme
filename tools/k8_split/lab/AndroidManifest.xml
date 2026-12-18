@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Emulator lab only (never shipped): runs the K8 split module classes against stock stand-ins. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.k8lab" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.BROADCAST_STICKY" />
+    <application android:label="K8 Lab">
+        <uses-library android:name="android.test.runner" android:required="false" />
+        <receiver android:name="k8lab.Cmd" android:exported="true">
+            <intent-filter><action android:name="io.github.k8lab.CMD" /></intent-filter>
+        </receiver>
+        <provider android:name="k8lab.LabHost" android:authorities="io.github.k8lab.callhost" android:exported="false" />
+        <activity android:name="com.mobis.voicehandler.VoiceHandlerActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" android:exported="false" />
+    </application>
+</manifest>

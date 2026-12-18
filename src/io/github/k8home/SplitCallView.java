@@ -148,18 +148,18 @@ final class SplitCallView extends FrameLayout {
         if (n == appliedNight) return;
         appliedNight = n;
         setBackgroundColor(night ? 0xff1b1a1b : 0xff686765);
-        cardBg.setColor(night ? 0xff24262b : 0xff5a5957);
+        cardBg.setColor(night ? 0xff2f2e2d : 0xff525150);
         cardBg.setStroke(2, night ? 0x26ffffff : 0x33ffffff);
         int fg = 0xfff4f2ef;
-        int muted = night ? 0xffa7adb5 : 0xffd6d4d0;
+        int muted = night ? 0xffa9a7a4 : 0xffd6d4d0;
         callerView.setTextColor(fg);
         sourceView.setTextColor(muted);
-        stateView.setTextColor(0xff7ee2b0);
-        openBtnBg.setColor(night ? 0xff34373e : 0xff4c4b49);
-        closeBtnBg.setColor(night ? 0xff34373e : 0xff4c4b49);
+        stateView.setTextColor(night ? 0xff7ee2b0 : 0xffb8f5d6);
+        openBtnBg.setColor(night ? 0xff3f3e3d : 0xff464544);
+        closeBtnBg.setColor(night ? 0xff3f3e3d : 0xff464544);
         openBtn.setTextColor(fg);
         closeBtn.setTextColor(fg);
-        avatarView.setNight(true);
+        avatarView.setNight(night);
     }
 
     void updateText() {
@@ -184,7 +184,7 @@ final class SplitCallView extends FrameLayout {
 
     private static final class AvatarView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path phonePath = new Path();
+        private final android.graphics.RectF ovalRect = new android.graphics.RectF();
         private boolean night = true;
 
         AvatarView(Context context) { super(context); }
@@ -202,7 +202,8 @@ final class SplitCallView extends FrameLayout {
             c.drawCircle(w * 0.5f, h * 0.5f, r, paint);
             paint.setColor(night ? 0xff8ab4d6 : 0xff3e4d59);
             c.drawCircle(w * 0.5f, h * 0.37f, r * 0.30f, paint);
-            c.drawOval(new android.graphics.RectF(w * 0.22f, h * 0.55f, w * 0.78f, h * 0.92f), paint);
+            ovalRect.set(w * 0.22f, h * 0.55f, w * 0.78f, h * 0.92f);
+            c.drawOval(ovalRect, paint);
         }
     }
 }

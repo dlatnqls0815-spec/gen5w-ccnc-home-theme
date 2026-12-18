@@ -61,19 +61,42 @@ def cover(folder):
             clearRect.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));'''),
         ('setClickable(true);', '''setClickable(true);
             rail=railFromHome(root.getContext());'''),
+        ('public void setWarmerDimmed(boolean dimmed) {',
+         '''public void refreshRail() {
+        if (cover != null) cover.checkRailOwner();
+    }
+    public void setWarmerDimmed(boolean dimmed) {'''),
         ('private final android.graphics.Path outline = new android.graphics.Path();\n        private static final int INSET=12;\n        private boolean rounded;\n        private final android.graphics.Path outside=new android.graphics.Path();\n        private final android.graphics.Paint clearEdge=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);',
          '''private final android.graphics.Path cTL=new android.graphics.Path(),cTR=new android.graphics.Path(),cBR=new android.graphics.Path(),cBL=new android.graphics.Path();
         private final android.graphics.Paint clearRect=new android.graphics.Paint();
         private int cL,cT,cR,cB;
         private static final int INSET=12;
-        private int rail;
+        private int rail,railPid;
         private static final String RAIL_ACTION="io.github.k8home.SIDE_CLIMATE_RAIL";
         private android.content.BroadcastReceiver railReceiver;
+        private boolean isHomeInstalled(android.content.Context c){
+            try{c.getPackageManager().getPackageInfo("io.github.k8home",0);return true;}
+            catch(Exception missing){return false;}
+        }
+        private int resolveRail(android.content.Context c,android.content.Intent i){
+            if(i==null){railPid=0;return 0;}
+            int r=Math.max(0,Math.min(200,i.getIntExtra("rail",0)));
+            int p=i.getIntExtra("pid",0);
+            railPid=p;
+            if(r<=0)return 0;
+            if(p>0)return new java.io.File("/proc/"+p).isDirectory()?r:0;
+            return isHomeInstalled(c)?r:0;
+        }
         private int railFromHome(android.content.Context c){
             try{
                 android.content.Intent last=c.getApplicationContext().registerReceiver(null,new android.content.IntentFilter(RAIL_ACTION));
-                return last==null?0:Math.max(0,Math.min(200,last.getIntExtra("rail",0)));
-            }catch(RuntimeException e){return 0;}
+                return resolveRail(c,last);
+            }catch(RuntimeException e){railPid=0;return 0;}
+        }
+        void checkRailOwner(){
+            if(rail<=0)return;
+            boolean alive=railPid>0?new java.io.File("/proc/"+railPid).isDirectory():isHomeInstalled(getContext());
+            if(!alive){rail=0;railPid=0;applyInset();}
         }
         private void applyInset(){
             int inset = rounded ? INSET : 0;
@@ -85,12 +108,12 @@ def cover(folder):
             super.onAttachedToWindow();
             if(railReceiver!=null)return;
             railReceiver=new android.content.BroadcastReceiver(){public void onReceive(android.content.Context c,android.content.Intent i){
-                int next=Math.max(0,Math.min(200,i.getIntExtra("rail",0)));
+                int next=resolveRail(c,i);
                 if(next!=rail){rail=next;applyInset();}
             }};
             try{
                 android.content.Intent last=getContext().getApplicationContext().registerReceiver(railReceiver,new android.content.IntentFilter(RAIL_ACTION));
-                int next=last==null?0:Math.max(0,Math.min(200,last.getIntExtra("rail",0)));
+                int next=resolveRail(getContext(),last);
                 if(next!=rail){rail=next;applyInset();}
             }catch(RuntimeException e){railReceiver=null;}
         }
@@ -189,6 +212,30 @@ def entry(folder):
     # Acknowledgement from the original bar requires a preserved 1920 viewport.
     # Give it time to arrive, then restore the original window on mismatch.
     return edited(HOOK/'StockPanelEntry.java', folder, [
+        # K8 1.0.56: stock voice recognition restyled (VoiceSkin from new-gen-theme-for-5w, author's permission).
+        # Hooked in the zygote like upstream (the voice app's own appLoaded sometimes came too late).
+        ('''    @Override public void appLoaded(ModContext m, LoadedApp app) {
+        if(app==null)return;''', '''    @Override public void zygoteInit(ModContext m) {
+        VoiceSkin.install(m,null);
+        // K8 1.0.59: stock volume toast replaced by the new-gen-theme panel (system_server, MicomVolumePanel).
+        new VolumePanelHook(m).install();
+    }
+    @Override public void appLoaded(ModContext m, LoadedApp app) {
+        if(app==null)return;
+        // K8 1.0.58: stock notices relayed to the new-gen-theme banner (K8NoticeBridge); every posting app.
+        if("com.daudio.app.dipo".equals(app.packageName)||"com.hkmc.telematics.service.apps.climate".equals(app.packageName)
+                ||"com.android.vehiclesettings".equals(app.packageName)||"com.android.btsettings".equals(app.packageName)
+                ||"com.daudio.app.dvrs".equals(app.packageName)||"com.google.android.projection.sink".equals(app.packageName)
+                ||VoiceSkin.PACKAGE.equals(app.packageName)||"com.hkmc.bluetooth".equals(app.packageName))
+            K8NoticeBridge.relay(m,app);
+        if(VoiceSkin.PACKAGE.equals(app.packageName)){
+            VoiceSkin.install(m,app);
+            return;
+        }
+        // K8 1.0.57: stock popups held back at the source (K8PopupGuard, upstream UniversalEntry hooks).
+        if("com.daudio.app.dipo".equals(app.packageName)){K8PopupGuard.dipo(m,app);return;}
+        if("com.android.systemui".equals(app.packageName)){K8PopupGuard.systemUi(m,app);return;}
+        if("com.mobis.splitscreen.right".equals(app.packageName)){K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
         ('private View reservedRoot;', '''private View reservedRoot;
     private View rejectedRoot;
     private long lastFullBar, widgetWaiting;
@@ -374,6 +421,7 @@ def entry(folder):
                             ((android.graphics.drawable.GradientDrawable)bg).setColor((i+1)==current?onCol:offCol);
                     }
                 }'''),
+        ('cover.setWarmerDimmed(warmerShowing);', 'cover.setWarmerDimmed(warmerShowing);cover.refreshRail();'),
         ('}else{rejectedRoot=root;detach();}return;', '}else{gate("lease "+leaseInfo(root));rejectedRoot=root;detach();}return;'),
     ])
 
@@ -404,6 +452,11 @@ def cards(folder):
          'int background = light?0xff525150:0xff2f2e2d;'),
         ('paint.setColor(isPressed()?0xff283840:background);',
          'paint.setColor(isPressed()?0xff3c3b3a:background);'),
+        # 1.0.54: 602px 카드에서 뒷좌석 통풍까지 5줄 + 연결 중 문구가 모두 표시될 때 세로 21~53px 잘림 방지(합계 587px <= 602px).
+        ('addView(title, new LayoutParams(-1, 102));',
+         'addView(title, new LayoutParams(-1, 84));'),
+        ('LayoutParams p=new LayoutParams(0,76,1-2*side);p.setMargins(0,6,0,6);cell.addView(tile,p);',
+         'LayoutParams p=new LayoutParams(0,70,1-2*side);p.setMargins(0,4,0,4);cell.addView(tile,p);'),
     ])
     phone = edited(base/'phone/PhoneCard.java', folder, [
         ('setBackgroundColor(light?0xfff5f2f0:0xff20242b);',
@@ -499,11 +552,40 @@ def addon_pager(folder):
     ])
 
 
+def phone_probe(folder):
+    # K8 1.0.55: the K8 home also hosts incoming calls. While the home is in front it answers
+    # hide=true (content://io.github.k8home.callhost), so the stock popup is hidden the same reversible
+    # way as for the panel PhoneCard, and the home banner's answer/reject press the stock buttons.
+    # When the home leaves (navigation etc.) hide=false and the stock popup comes back unless the panel is ready.
+    return edited(HOOK/'StockPhoneUiProbe.java', folder, [
+        ('private static final Uri CONFIG=Uri.parse("content://kr.blackr.customsplit.config");',
+         'private static final Uri CONFIG=Uri.parse("content://kr.blackr.customsplit.config");'
+         'private static final Uri HOME=Uri.parse("content://io.github.k8home.callhost");'),
+        ('final Bundle received=response;',
+         'Bundle homeReply=null;try{Bundle ask=new Bundle();ask.putInt("capabilities",current.mask);ask.putLong("session",current.session);'
+         'homeReply=context.getContentResolver().call(HOME,"phone_popup",null,ask);}catch(RuntimeException ignored){}'
+         'final boolean homeHide=homeReply!=null&&homeReply.getBoolean("hide",false);'
+         'final int homeCommand=homeReply==null?0:homeReply.getInt("command",0);'
+         'final Bundle received=response;'),
+        ('hostAvailable=received!=null&&received.getBoolean("host_available",false);',
+         'hostAvailable=(received!=null&&received.getBoolean("host_available",false))||homeHide;'),
+        ('if(ready)actions.setHidden(true);else if(!actions.provisional())actions.setHidden(false);'
+         'int command=received==null?0:received.getInt("command",0);'
+         'if(ready&&command>=1&&command<=4)',
+         'boolean homeReady=!ready&&homeHide&&SystemClock.elapsedRealtime()-observed<1000&&responseSession>0'
+         '&&snapshot.session==responseSession&&snapshot.mask!=0;'
+         'if(ready||homeReady)actions.setHidden(true);else if(!actions.provisional())actions.setHidden(false);'
+         'int command=ready?(received==null?0:received.getInt("command",0)):homeReady?homeCommand:0;'
+         'if((ready||homeReady)&&command>=1&&command<=4)'),
+    ])
+
+
 def sources(dump, folder):
     names = sorted({s.split('$')[0] for s in re.findall("Class descriptor  : 'L([^;]+);",dump)})
     paths = [next(SPLIT.rglob(n+'.java'),THEME/'src'/(n+'.java')) for n in names]
     digest = hashlib.sha256(b''.join(p.read_bytes().replace(b'\r\n',b'\n') for p in paths))
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
-    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), *cards(folder)]}
-    return [replacements.get(p.name,p) for p in paths] + [HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java']
+    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), *cards(folder)]}
+    return [replacements.get(p.name,p) for p in paths] + [HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'K8PopupGuard.java',
+        *sorted((HERE/'notice').glob('*.java'))]

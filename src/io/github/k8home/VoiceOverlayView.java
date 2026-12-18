@@ -96,10 +96,10 @@ final class VoiceOverlayView extends LinearLayout {
         if (n == appliedNight) return;
         appliedNight = n;
         if (night) {
-            bgDrawable.setColor(0xf21e2024);
+            bgDrawable.setColor(0xf21b1a1b);
             bgDrawable.setStroke(2, 0x55ffffff);
             textView.setTextColor(0xfff4f2ef);
-            closeBgDrawable.setColor(0xff34373c);
+            closeBgDrawable.setColor(0xff2f2e2d);
             closeView.setTextColor(0xffe4e2df);
         } else {
             bgDrawable.setColor(0xf2686765);

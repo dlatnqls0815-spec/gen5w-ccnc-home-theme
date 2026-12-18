@@ -15138,6 +15138,19 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   }
 
+  function syncFuelNoticeBounds() {
+    if (!window.K8Host || !window.K8Host.setFuelNoticeBounds) return;
+    var notice = document.getElementById('fuel-notice');
+    var r = notice.hidden ? null : notice.getBoundingClientRect();
+    window.K8Host.setFuelNoticeBounds(document.documentElement.clientWidth,
+      r ? Math.floor(r.left) : 0, r ? Math.floor(r.top) : 0,
+      r ? Math.ceil(r.right) : 0, r ? Math.ceil(r.bottom) : 0);
+  }
+  window.addEventListener('resize', syncFuelNoticeBounds);
+  window.addEventListener('load', syncFuelNoticeBounds);
+  new MutationObserver(syncFuelNoticeBounds).observe(document.getElementById('fuel-notice'),
+    { attributes: true, attributeFilter: ['hidden'], childList: true, characterData: true, subtree: true });
+
   function syncNativeMapClip() {
     if (!window.K8Host || !window.K8Host.setMapClip || !deck) return;
     var dr = deck.getBoundingClientRect();

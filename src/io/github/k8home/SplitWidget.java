@@ -17,8 +17,8 @@ import org.json.JSONObject;
 public abstract class SplitWidget extends Service {
     private static final int SUBSCRIBE = 1, UNSUBSCRIBE = 2, FRAME = 3;
     // 1.0.35: stock 640x626 slot minus the host's 12px edges on all sides (616x602).
-    // 1.0.84: side climate rail(76px) ON 시 564x626 슬롯 - 12px 여백 = 540x602 동적 대응.
-    private static final int WIDTH = 616, WIDTH_NARROW = 522, HEIGHT = 602;
+    // 1.0.87/1.0.94: HMG 공조바(76px) = 540x602, 우리 공조바(94px) = 522x602 1:1 동적 대응.
+    private static final int WIDTH = 616, WIDTH_HMG = 540, WIDTH_NARROW = 522, HEIGHT = 602;
     // 1.0.36: match navbar.html day (#686765) / night (#1b1a1b) backgrounds.
     private static final int BG_DAY = 0xff686765, BG_NIGHT = 0xff1b1a1b;
     // 1.0.91: 위젯 전환 버벅임 최적화 — WebView 재사용 풀 + 마지막 프레임 즉시 송출 + Canvas 재사용.
@@ -84,8 +84,18 @@ public abstract class SplitWidget extends Service {
     abstract void startData();
     abstract void stopData();
     String layoutName() { return "k8_split_widget"; }
-    // 1.0.87: 좁은 카드는 "내용 522 | 빈칸 94(공조바 자리)" 로 나눈 틀. 예전엔 같은 틀이라 좁은 그림이 616 으로 늘어 공조바 밑에 깔렸다.
+    // 1.0.87/1.0.94: 좁은 카드(우리 공조바 94px → 522, HMG 공조바 76px → 540) 1:1 틀 선택.
     String narrowLayoutName() { return "k8_split_widget_narrow"; }
+    String hmgLayoutName() { return narrowLayoutName(); }
+    private String layoutNameForWidth(int w) {
+        if (w <= WIDTH_NARROW) return narrowLayoutName();
+        if (w < WIDTH) return hmgLayoutName();
+        return layoutName();
+    }
+    private int resolveCardWidth() {
+        int rail = ThemePrefs.sideClimateRailRef(this);
+        return rail > 0 ? Math.max(WIDTH_NARROW, WIDTH - rail) : WIDTH;
+    }
     long pollIntervalMs() { return "weather".equals(page()) ? 1000 : 350; }
     boolean forceSend() { return false; }
     /** 1.0.43: true 면 js()·밤낮 변경이 없을 때 그림을 다시 그리지 않는다(CSS 애니메이션이 없는 화면만). */
@@ -159,17 +169,22 @@ public abstract class SplitWidget extends Service {
             client = msg.replyTo;
             token = id;
             demo = EmuStock.on() && b.getBoolean("k8_demo");
-            boolean hostNarrow = EmuStock.on() && b.containsKey("k8_narrow")
-                ? b.getBoolean("k8_narrow")
-                : ThemePrefs.sideClimateAligned(SplitWidget.this);
-            open(!"light".equals(b.getString("theme")), hostNarrow);
+            int hostWidth;
+            if (EmuStock.on() && b.containsKey("k8_card_width")) {
+                hostWidth = Math.max(WIDTH_NARROW, Math.min(WIDTH, b.getInt("k8_card_width")));
+            } else if (EmuStock.on() && b.containsKey("k8_narrow")) {
+                hostWidth = b.getBoolean("k8_narrow") ? WIDTH_NARROW : WIDTH;
+            } else {
+                hostWidth = resolveCardWidth();
+            }
+            open(!"light".equals(b.getString("theme")), hostWidth);
         }
     });
 
-    private void open(final boolean darkFromHost, final boolean narrow) {
-        narrowCard = narrow;
-        cardWidth = narrow ? WIDTH_NARROW : WIDTH;
-        layout = getResources().getIdentifier(narrow ? narrowLayoutName() : layoutName(), "layout", getPackageName());
+    private void open(final boolean darkFromHost, final int width) {
+        cardWidth = width;
+        narrowCard = width < WIDTH;
+        layout = getResources().getIdentifier(layoutNameForWidth(cardWidth), "layout", getPackageName());
         image = getResources().getIdentifier("k8_split_image", "id", getPackageName());
         ThemePrefs.of(this).registerOnSharedPreferenceChangeListener(prefsChanged);
         hostDark = darkFromHost;
@@ -289,12 +304,12 @@ public abstract class SplitWidget extends Service {
     }
     private void syncCardGeometry() {
         if (panel == null || client == null) return;
-        boolean nextNarrow = ThemePrefs.sideClimateAligned(this);
-        int nextW = nextNarrow ? WIDTH_NARROW : WIDTH;
+        int nextW = resolveCardWidth();
+        boolean nextNarrow = nextW < WIDTH;
         if (nextW == cardWidth && nextNarrow == narrowCard) return;
         narrowCard = nextNarrow;
         cardWidth = nextW;
-        layout = getResources().getIdentifier(narrowCard ? narrowLayoutName() : layoutName(), "layout", getPackageName());
+        layout = getResources().getIdentifier(layoutNameForWidth(cardWidth), "layout", getPackageName());
         panel.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
         panel.layout(0, 0, cardWidth, HEIGHT);

@@ -20,7 +20,7 @@ OUT = PRIVATE/'k8-overlay-bench'
 THEME = PRIVATE/'blackr-theme'
 SPLIT = PRIVATE/'blackr-split'
 HMG = PRIVATE/'hmg-k8-ref'
-PACK_VERSION = '1.0.52'
+PACK_VERSION = '1.0.61'
 BASE_SHA = 'eb8e297d62c1a64a2345727a691ea58b521e2e3068934b8714452b2a2459821f'
 SPLIT_SHA = 'f6522346fb2f2b5218bf02d44a90e25cc42e0378ba1cfcb08bb402e94c18146b'
 
@@ -79,7 +79,10 @@ def panel_dex(dex, work):
     after = inspect(result)
     def top_level(dump):
         return {n.split('$')[0] for n in re.findall("Class descriptor  : 'L([^;]+);",dump)}
-    if top_level(after) != top_level(before) | {'kr/blackr/split/hook/PanelEdgeHandle','kr/blackr/split/hook/PanelRestore'}:
+    if top_level(after) != top_level(before) | {'kr/blackr/split/hook/PanelEdgeHandle','kr/blackr/split/hook/PanelRestore',
+            'kr/blackr/split/hook/VoiceSkin','kr/blackr/split/hook/VoiceSceneGate',
+            'kr/blackr/split/hook/K8PopupGuard',
+            'kr/blackr/split/hook/StockNoticeKind','kr/blackr/split/hook/StockNoticeRelay','kr/blackr/split/hook/StockNoticeHost','kr/blackr/split/hook/BluetoothConnectionNotice','kr/blackr/split/hook/BluetoothNoticeWindow','kr/blackr/split/hook/BluetoothNoticeHost','kr/blackr/split/hook/BluetoothNoticeEvent','kr/blackr/split/hook/BluetoothNoticeMessage','kr/blackr/split/hook/UiColors','kr/blackr/split/hook/ConnectedOsdHook','kr/blackr/split/hook/K8NoticeBridge','kr/blackr/split/hook/AirCirculationEvent','kr/blackr/split/hook/VolumePanelHook','kr/blackr/split/hook/AirCleaningNotice'}:
         raise ValueError('unexpected panel classes')
     if 'mSplitRightWindowWidth' in after or 'PhoneWindowManager' in after:
         raise ValueError('forbidden display policy change')
