@@ -352,13 +352,21 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   var dim = document.getElementById('dim');
   var closing = false;
   var scale = 1;
+  var lastFitSig = '';
+  var initDayParam = /[?&]day=1(?:&|$)/.test(location.search);
+  var initSplitParam = /[?&]split=1(?:&|$)/.test(location.search);
+  var initLangMatch = /[?&]lang=([a-zA-Z_-]+)/.exec(location.search);
+  if (initDayParam) document.documentElement.classList.add('day');
 
   function fit() {
     var w = window.innerWidth || 1920;
     var h = window.innerHeight || 720;
+    var sig = w + 'x' + h;
+    if (sig === lastFitSig) return;
+    lastFitSig = sig;
     var sx = w / 1920, sy = h / 720;
     scale = sx;
-    var tf = 'scale(' + sx + ',' + sy + ')';
+    var tf = (w === 1920 && h === 720) ? '' : ('scale(' + sx + ',' + sy + ')');
     stage.style.webkitTransform = tf;
     stage.style.transform = tf;
     for (var i = 0; i < clearBarRects.length; i++) clearBarRects[i]();
@@ -400,10 +408,13 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
       '위로 밀어 닫기': 'Desliza arriba para cerrar'
     }
   };
-  var curLang = 'ko', translatedOnce = false;
+  var curLang = normLang(initLangMatch ? initLangMatch[1] : 'ko'), translatedOnce = false;
   function normLang(c) {
     c = String(c || '').toLowerCase();
     return (c === 'en' || c === 'es') ? c : 'ko';
+  }
+  if (curLang !== 'ko') {
+    try { document.documentElement.setAttribute('lang', curLang); } catch (e) {}
   }
   function t(s) {
     if (curLang === 'ko' || !s) return s;
@@ -463,7 +474,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   }
 
   var state = {
-    splitOpen: false,
+    splitOpen: initSplitParam,
     quickWrite: true,
     soundWrite: true,
     brightAvailable: true,
@@ -517,19 +528,26 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   var elWifi = document.getElementById('tile-wifi');
 
   function setPressed(el, on) {
-    if (!el || el.__k8P === on) return;
+    if (!el) return;
+    if (el.__k8P === undefined) el.__k8P = el.getAttribute('aria-pressed') === 'true';
+    if (el.__k8P === on) return;
     el.__k8P = on;
     el.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
   function setClass(el, name, on) {
     if (!el) return;
-    var has = el.classList.contains(name);
-    if (has === on) return;
+    var cache = el.__k8Cm;
+    if (!cache) cache = el.__k8Cm = {};
+    if (cache[name] === undefined) cache[name] = el.classList.contains(name);
+    if (cache[name] === on) return;
+    cache[name] = on;
     if (on) el.classList.add(name);
     else el.classList.remove(name);
   }
   function setText(el, str) {
-    if (!el || el.__k8T === str) return;
+    if (!el) return;
+    if (el.__k8T === undefined && el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.__k8T = el.firstChild.nodeValue;
+    if (el.__k8T === str) return;
     el.__k8T = str;
     if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = str;
     else el.textContent = str;
@@ -835,49 +853,76 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   }, false);
 
   var lastStateJson = null;
-  var lastDayOn = null;
+  var lastDayOn = initDayParam;
+  function applyStateJson(jsonText, skipRender) {
+    var now = Date.now();
+    var locked = now < lock.bright || now < lock.brightAuto || now < lock.nvoice || now < lock.neffect;
+    if (typeof jsonText === 'string' && !locked && jsonText === lastStateJson) return false;
+    var s;
+    try { s = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText; } catch (e) { return false; }
+    if (!s || typeof s !== 'object') return false;
+    lastStateJson = (!locked && typeof jsonText === 'string') ? jsonText : null;
+    if (typeof s.quickWrite === 'boolean') state.quickWrite = s.quickWrite;
+    if (typeof s.soundWrite === 'boolean') state.soundWrite = s.soundWrite;
+    if (typeof s.brightAvailable === 'boolean') state.brightAvailable = s.brightAvailable;
+    if (typeof s.brightMin === 'number') state.brightMin = s.brightMin;
+    if (now >= lock.brightAuto && typeof s.brightAuto === 'boolean') state.brightAuto = s.brightAuto;
+    if (now >= lock.bright && typeof s.brightLevel === 'number') state.brightLevel = s.brightLevel;
+    if (typeof s.audioAvailable === 'boolean') state.audioAvailable = s.audioAvailable;
+    if (typeof s.naviVoiceMin === 'number') state.naviVoiceMin = s.naviVoiceMin;
+    if (typeof s.naviVoiceMax === 'number') state.naviVoiceMax = s.naviVoiceMax;
+    if (typeof s.naviAppMuted === 'boolean') state.naviAppMuted = s.naviAppMuted;
+    if (now >= lock.nvoice) {
+      if (typeof s.naviVoice === 'number') {
+        state.naviVoice = s.naviVoice;
+        if (s.naviVoice > 0) lastVoice = s.naviVoice;
+      }
+      if (typeof s.naviVoiceMuted === 'boolean') state.naviVoiceMuted = s.naviVoiceMuted;
+    }
+    if (typeof s.naviEffectMin === 'number') state.naviEffectMin = s.naviEffectMin;
+    if (typeof s.naviEffectMax === 'number') state.naviEffectMax = s.naviEffectMax;
+    if (now >= lock.neffect) {
+      if (typeof s.naviEffect === 'number') {
+        state.naviEffect = s.naviEffect;
+        if (s.naviEffect > 0) lastEffect = s.naviEffect;
+      }
+      if (typeof s.naviEffectMuted === 'boolean') state.naviEffectMuted = s.naviEffectMuted;
+    }
+    if (typeof s.voiceRecording === 'boolean') state.voiceRecording = s.voiceRecording;
+    if (typeof s.voiceBusy === 'boolean') state.voiceBusy = s.voiceBusy;
+    if (typeof s.rearSleep === 'boolean') state.rearSleep = s.rearSleep;
+    if (typeof s.rearBusy === 'boolean') state.rearBusy = s.rearBusy;
+    if (typeof s.wifiEnabled === 'boolean') state.wifiEnabled = s.wifiEnabled;
+    if (typeof s.wifiBusy === 'boolean') state.wifiBusy = s.wifiBusy;
+    if (!skipRender) render();
+    return true;
+  }
   window.K8QuickSheet = {
+    init: function (lang, dayOn, splitOn, jsonText) {
+      var dirty = false;
+      var nextLang = normLang(lang);
+      if (nextLang !== curLang || (nextLang !== 'ko' && !translatedOnce)) {
+        curLang = nextLang;
+        try { document.documentElement.setAttribute('lang', curLang); } catch (e) {}
+        applyQuickI18n();
+        dirty = true;
+      }
+      var nextDay = dayOn === true;
+      if (lastDayOn !== nextDay) {
+        lastDayOn = nextDay;
+        if (nextDay) document.documentElement.classList.add('day');
+        else document.documentElement.classList.remove('day');
+      }
+      var nextSplit = splitOn === true;
+      if (state.splitOpen !== nextSplit) {
+        state.splitOpen = nextSplit;
+        dirty = true;
+      }
+      if (jsonText && applyStateJson(jsonText, true)) dirty = true;
+      if (dirty) render();
+    },
     state: function (jsonText) {
-      var now = Date.now();
-      var locked = now < lock.bright || now < lock.brightAuto || now < lock.nvoice || now < lock.neffect;
-      if (typeof jsonText === 'string' && !locked && jsonText === lastStateJson) return;
-      var s;
-      try { s = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText; } catch (e) { return; }
-      if (!s || typeof s !== 'object') return;
-      lastStateJson = (!locked && typeof jsonText === 'string') ? jsonText : null;
-      if (typeof s.quickWrite === 'boolean') state.quickWrite = s.quickWrite;
-      if (typeof s.soundWrite === 'boolean') state.soundWrite = s.soundWrite;
-      if (typeof s.brightAvailable === 'boolean') state.brightAvailable = s.brightAvailable;
-      if (typeof s.brightMin === 'number') state.brightMin = s.brightMin;
-      if (now >= lock.brightAuto && typeof s.brightAuto === 'boolean') state.brightAuto = s.brightAuto;
-      if (now >= lock.bright && typeof s.brightLevel === 'number') state.brightLevel = s.brightLevel;
-      if (typeof s.audioAvailable === 'boolean') state.audioAvailable = s.audioAvailable;
-      if (typeof s.naviVoiceMin === 'number') state.naviVoiceMin = s.naviVoiceMin;
-      if (typeof s.naviVoiceMax === 'number') state.naviVoiceMax = s.naviVoiceMax;
-      if (typeof s.naviAppMuted === 'boolean') state.naviAppMuted = s.naviAppMuted;
-      if (now >= lock.nvoice) {
-        if (typeof s.naviVoice === 'number') {
-          state.naviVoice = s.naviVoice;
-          if (s.naviVoice > 0) lastVoice = s.naviVoice;
-        }
-        if (typeof s.naviVoiceMuted === 'boolean') state.naviVoiceMuted = s.naviVoiceMuted;
-      }
-      if (typeof s.naviEffectMin === 'number') state.naviEffectMin = s.naviEffectMin;
-      if (typeof s.naviEffectMax === 'number') state.naviEffectMax = s.naviEffectMax;
-      if (now >= lock.neffect) {
-        if (typeof s.naviEffect === 'number') {
-          state.naviEffect = s.naviEffect;
-          if (s.naviEffect > 0) lastEffect = s.naviEffect;
-        }
-        if (typeof s.naviEffectMuted === 'boolean') state.naviEffectMuted = s.naviEffectMuted;
-      }
-      if (typeof s.voiceRecording === 'boolean') state.voiceRecording = s.voiceRecording;
-      if (typeof s.voiceBusy === 'boolean') state.voiceBusy = s.voiceBusy;
-      if (typeof s.rearSleep === 'boolean') state.rearSleep = s.rearSleep;
-      if (typeof s.rearBusy === 'boolean') state.rearBusy = s.rearBusy;
-      if (typeof s.wifiEnabled === 'boolean') state.wifiEnabled = s.wifiEnabled;
-      if (typeof s.wifiBusy === 'boolean') state.wifiBusy = s.wifiBusy;
-      render();
+      applyStateJson(jsonText, false);
     },
     split: function (on) {
       var next = on === true;
@@ -894,6 +939,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     }
   };
 
+  if (curLang !== 'ko') applyQuickI18n();
   render();
   var openSheet = function () {
     if (closing) return;
@@ -901,7 +947,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     sheet.classList.add('open');
   };
   if (window.requestAnimationFrame) {
-    window.requestAnimationFrame(function () { window.requestAnimationFrame(openSheet); });
+    window.requestAnimationFrame(openSheet);
   } else {
     window.setTimeout(openSheet, 16);
   }

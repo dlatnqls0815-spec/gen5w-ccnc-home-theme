@@ -176,7 +176,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   <!-- test158: 차 버튼과 같은 앞유리(곡면 유리) · 뒷유리(사각 유리) 성에 제거 그림 + FRONT/REAR -->
   <button type="button" class="c" style="left:894px" data-tog="defog" aria-label="앞유리 성에 제거"><svg width="48" height="48" viewBox="0 0 24 24"><path d="M2.6 8.2C8.6 4.6 15.4 4.6 21.4 8.2L19.2 20.6H4.8Z" fill="none" stroke="#eef1f4" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.6 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3M12 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3M15.4 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linecap="round"/><path d="M7.4 13.4 8.6 11.4 9.8 13.4M10.8 13.4 12 11.4 13.2 13.4M14.2 13.4 15.4 11.4 16.6 13.4" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><small>FRONT</small></button>
   <button type="button" class="c" style="left:1042px" data-tog="rdefog" aria-label="뒷유리 열선"><svg width="48" height="48" viewBox="0 0 24 24"><rect x="2.8" y="6.4" width="18.4" height="14.2" rx="2.4" fill="none" stroke="#eef1f4" stroke-width="1.7"/><path d="M8.6 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3M12 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3M15.4 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linecap="round"/><path d="M7.4 13.4 8.6 11.4 9.8 13.4M10.8 13.4 12 11.4 13.2 13.4M14.2 13.4 15.4 11.4 16.6 13.4" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><small>REAR</small></button>
-  <button type="button" class="c" style="left:1042px" data-tog="intake" aria-label="내기 외기"><span id="intakeIcon"></span></button>
+  <button type="button" class="c" style="left:1042px" data-tog="intake" aria-label="내기 외기"><span id="intakeIcon"><svg id="intake-recirc" width="50" height="50" viewBox="0 0 24 24" hidden><path fill="#eef1f4" d="m9.25 15l1.05-1.05l-.675-.7h2q1.2 0 2.038-.837t.837-2.038t-.837-2.037t-2.038-.838H7.25V9h4.375q.575 0 .975.4t.4.975t-.4.975t-.975.4h-2l.675-.675L9.25 10l-2.5 2.5zM6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712L18 9.5l4.175.35q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m0-2q.625 0 1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-5.2-.45l-2.925-4.9H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18m5.5-5.75"/></svg><svg id="intake-fresh" width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="M6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712l.85 1.4l-1.375 1.6L13.875 6.5H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18t1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-3.65-.325l1.6-1.85l2.225.175q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m3.5-5.5l1.05-1.05l-.675-.7h4.95L21.55 5.5l-1.125-1l-5.775 6.75h-4.275l.675-.7L10 9.5L7.5 12z"/></svg></span></button>
   <button type="button" class="c" style="left:1190px" data-tog="aircln" aria-label="공기청정" hidden><svg width="44" height="44" viewBox="0 0 24 24"><path fill="#eef1f4" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></button>
   <button type="button" class="c" style="left:1190px" data-tog="off">OFF</button>
   <div class="temp" style="left:1476px"><button type="button" class="arr up" data-temp="temp-ps" data-dir="1">&#9650;</button><b id="tps"><span id="tps-v">--</span><small id="tps-u" hidden>°</small></b><button type="button" class="arr dn" data-temp="temp-ps" data-dir="2">&#9660;</button><div class="tl">조수석</div></div>
@@ -188,10 +188,11 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   var stage = document.getElementById('stage'), sheet = document.getElementById('sheet'), dim = document.getElementById('dim');
   var SIDE = /[?&]side=1/.test(location.search), REF_W = SIDE ? 546 : 1920, REF_H = SIDE ? 626 : 720;   // 1.0.88 오른쪽 카드
   var INIT_NAVI_DAY = SIDE && /[?&]nd=1/.test(location.search);
+  var INIT_DAY = !SIDE && /[?&]day=1/.test(location.search);
+  var INIT_LANG_M = /[?&]lang=([a-zA-Z_-]+)/.exec(location.search);
   if (SIDE) document.documentElement.className = (document.documentElement.className + ' side' + (INIT_NAVI_DAY ? ' navi-day' : '')).replace(/^\s+/, '');
-  var st = {}, closing = false, lastJson = null, lastIntake = -1, lastDayOn = null, lastNaviDayOn = INIT_NAVI_DAY ? true : null;
-  var RECIRC = '<svg width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="m9.25 15l1.05-1.05l-.675-.7h2q1.2 0 2.038-.837t.837-2.038t-.837-2.037t-2.038-.838H7.25V9h4.375q.575 0 .975.4t.4.975t-.4.975t-.975.4h-2l.675-.675L9.25 10l-2.5 2.5zM6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712L18 9.5l4.175.35q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m0-2q.625 0 1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-5.2-.45l-2.925-4.9H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18m5.5-5.75"/></svg>';  // Google Material Symbols car_fan_recirculate_2 (Apache 2.0)
-  var FRESH = '<svg width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="M6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712l.85 1.4l-1.375 1.6L13.875 6.5H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18t1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-3.65-.325l1.6-1.85l2.225.175q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m3.5-5.5l1.05-1.05l-.675-.7h4.95L21.55 5.5l-1.125-1l-5.775 6.75h-4.275l.675-.7L10 9.5L7.5 12z"/></svg>';  // Google Material Symbols car_fan_recirculate (Apache 2.0)
+  else if (INIT_DAY) document.documentElement.className = (document.documentElement.className + ' day').replace(/^\s+/, '');
+  var st = {}, closing = false, lastJson = null, lastIntake = 0, lastDayOn = !SIDE ? INIT_DAY : null, lastNaviDayOn = SIDE ? INIT_NAVI_DAY : null;
 
   // 시트·공조 전용 경량 번역 테이블(100KB i18n.js 동기 로딩·MutationObserver 제거)
   var I18N_MAP = {
@@ -286,12 +287,32 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   };
 
   function send(action, value) { if (window.K8Climate) window.K8Climate.action(action, value || 0); }
-  function fit() { var s = (window.innerWidth || REF_W) / REF_W; stage.style.webkitTransform = stage.style.transform = 'scale(' + s + ')';
-    stage.style.top = ((window.innerHeight || REF_H) - REF_H * s) + 'px'; }
+  var lastFitSig = '';
+  function fit() {
+    var w = window.innerWidth || REF_W, h = window.innerHeight || REF_H;
+    var sig = w + 'x' + h;
+    if (sig === lastFitSig) return;
+    lastFitSig = sig;
+    var s = w / REF_W;
+    stage.style.webkitTransform = stage.style.transform = (w === REF_W && h === REF_H) ? '' : ('scale(' + s + ')');
+    stage.style.top = (h - REF_H * s) + 'px';
+  }
   function all(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
-  function setHidden(el, h) { h = !!h; if (el.__k8H === h) return; el.__k8H = h; el.hidden = h; }
-  function setCls(el, c) { if (el.__k8C === c) return; el.__k8C = c; el.className = c; }
+  function setHidden(el, h) {
+    h = !!h;
+    if (el.__k8H === undefined) el.__k8H = !!el.hidden;
+    if (el.__k8H === h) return;
+    el.__k8H = h;
+    el.hidden = h;
+  }
+  function setCls(el, c) {
+    if (el.__k8C === undefined) el.__k8C = el.className;
+    if (el.__k8C === c) return;
+    el.__k8C = c;
+    el.className = c;
+  }
   function setTxt(el, s) {
+    if (el.__k8T === undefined && el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.__k8T = el.firstChild.nodeValue;
     if (el.__k8T === s) return;
     el.__k8T = s;
     if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = s;
@@ -299,7 +320,13 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   }
   function setLeft(el, px) { if (el.__k8L === px) return; el.__k8L = px; el.style.left = px + 'px'; }
   function setWidth(el, px) { if (el.__k8W === px) return; el.__k8W = px; el.style.width = px + 'px'; }
-  function setDis(el, d) { d = !!d; if (el.__k8D === d) return; el.__k8D = d; el.disabled = d; }
+  function setDis(el, d) {
+    d = !!d;
+    if (el.__k8D === undefined) el.__k8D = !!el.disabled;
+    if (el.__k8D === d) return;
+    el.__k8D = d;
+    el.disabled = d;
+  }
 
   // DOM 요소 1회 캐싱(반복 querySelectorAll·innerHTML 재파싱 차단)
   var wheelEl = document.getElementById('wheel');
@@ -333,11 +360,12 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     return { el: b, key: b.getAttribute('data-tog'), baseCls: b.getAttribute('data-cls') || 'c', hasCls: !!b.getAttribute('data-cls') };
   });
   var autoDots = all('.pa .st i');
-  var modeSvgs = all('#mode svg').map(function (g) { return { el: g, icon: +g.getAttribute('data-icon') }; });
+  var modeSvgs = all('#mode svg').map(function (g) { return { el: g, icon: +g.getAttribute('data-icon'), on: false }; });
   var airclnBtn = document.querySelector('[data-tog="aircln"]');
   var rdefogBtn = document.querySelector('[data-tog="rdefog"]');
   var chipItems = togItems.filter(function (it) { return !it.hasCls; });
-  var intakeIconEl = document.getElementById('intakeIcon');
+  var intakeRecircEl = document.getElementById('intake-recirc');
+  var intakeFreshEl = document.getElementById('intake-fresh');
   var ctrlBtns = all('[data-tog], [data-temp], [data-fan], #mode').filter(function (b) { return b !== rdefogBtn; });
   var noteEl = document.getElementById('note');
   var lastSeatLayoutSig = '', lastChipLayoutSig = '', lastAutoStep = -1, lastModeCur = -1, lastNoControl = null, lastNoteSig = '';
@@ -413,41 +441,53 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     var seatLayoutSig = seatVisParts.join('');
     if (seatLayoutSig !== lastSeatLayoutSig) {
       lastSeatLayoutSig = seatLayoutSig;
-      var groups = [];
-      var full = true;
-      for (var gi = 0; gi < groupMeta.length; gi++) {
-        var gm = groupMeta[gi], shown = [];
-        for (var bi = 0; bi < gm.items.length; bi++) {
-          if (!gm.items[bi].el.hidden) shown.push(gm.items[bi]);
+      if (SIDE) {
+        for (var giS = 0; giS < groupMeta.length; giS++) {
+          var gmS = groupMeta[giS], anyShown = false;
+          for (var biS = 0; biS < gmS.items.length; biS++) {
+            if (!gmS.items[biS].el.hidden) { anyShown = true; break; }
+          }
+          setHidden(gmS.label, !anyShown);
         }
-        if (!shown.length) full = false;
-        groups.push({ g: gm.g, label: gm.label, shown: shown });
-      }
-      var place = function (x, left, width) {
-        setHidden(x.label, !x.shown.length);
-        if (!x.shown.length) return;
-        setLeft(x.label, left);
-        setWidth(x.label, width);
-        var bw = x.shown[0].bw;
-        if (x.shown.length === 1) setLeft(x.shown[0].el, left + (width - bw) / 2);
-        else { setLeft(x.shown[0].el, left); setLeft(x.shown[1].el, left + width - bw); }
-      };
-      for (var di = 0; di < seps.length; di++) setHidden(seps[di], !full);
-      if (full) {
-        for (var fi = 0; fi < groups.length; fi++) place(groups[fi], FIXED[groups[fi].g][0], FIXED[groups[fi].g][1]);
       } else {
-        var live = [], widths = [], total = 0;
-        for (var li = 0; li < groups.length; li++) {
-          if (!groups[li].shown.length) { place(groups[li], 0, 0); continue; }
-          var x = groups[li], bw0 = x.shown[0].bw;
-          var w0 = Math.max(x.g === 'wheel' ? 150 : 312, x.shown.length * bw0 + (x.shown.length - 1) * 12);
-          live.push(x); widths.push(w0); total += w0;
+        var groups = [];
+        var full = true;
+        for (var gi = 0; gi < groupMeta.length; gi++) {
+          var gm = groupMeta[gi], shown = [];
+          for (var bi = 0; bi < gm.items.length; bi++) {
+            if (!gm.items[bi].el.hidden) shown.push(gm.items[bi]);
+          }
+          if (!shown.length) full = false;
+          groups.push({ g: gm.g, label: gm.label, shown: shown });
         }
-        total += Math.max(0, live.length - 1) * 80;
-        var left = 888 - total / 2;
-        for (var pi = 0; pi < live.length; pi++) { place(live[pi], left, widths[pi]); left += widths[pi] + 80; }
+        var place = function (x, left, width) {
+          setHidden(x.label, !x.shown.length);
+          if (!x.shown.length) return;
+          setLeft(x.label, left);
+          setWidth(x.label, width);
+          var bw = x.shown[0].bw;
+          if (x.shown.length === 1) setLeft(x.shown[0].el, left + (width - bw) / 2);
+          else { setLeft(x.shown[0].el, left); setLeft(x.shown[1].el, left + width - bw); }
+        };
+        for (var di = 0; di < seps.length; di++) setHidden(seps[di], !full);
+        if (full) {
+          for (var fi = 0; fi < groups.length; fi++) place(groups[fi], FIXED[groups[fi].g][0], FIXED[groups[fi].g][1]);
+        } else {
+          var live = [], widths = [], total = 0;
+          for (var li = 0; li < groups.length; li++) {
+            if (!groups[li].shown.length) { place(groups[li], 0, 0); continue; }
+            var x = groups[li], bw0 = x.shown[0].bw;
+            var w0 = Math.max(x.g === 'wheel' ? 150 : 312, x.shown.length * bw0 + (x.shown.length - 1) * 12);
+            live.push(x); widths.push(w0); total += w0;
+          }
+          total += Math.max(0, live.length - 1) * 80;
+          var left = 888 - total / 2;
+          for (var pi = 0; pi < live.length; pi++) { place(live[pi], left, widths[pi]); left += widths[pi] + 80; }
+        }
       }
     }
+    // 1.0.110: 사이드 열선·통풍 카드는 아래 전체 공조 컨트롤이 숨겨져 있으므로 DOM 덮어쓰기를 완전히 생략한다.
+    if (SIDE) return;
     var c = st.climate || {};
     setTemp(tdrV, tdrU, c.driver, c.unit);
     setTemp(tpsV, tpsU, c.passenger, c.unit);
@@ -468,7 +508,11 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     if (cur !== lastModeCur) {
       lastModeCur = cur;
       for (var mi = 0; mi < modeSvgs.length; mi++) {
-        modeSvgs[mi].el.setAttribute('class', modeSvgs[mi].icon === cur ? 'cur' : '');
+        var wantCur = modeSvgs[mi].icon === cur;
+        if (modeSvgs[mi].on !== wantCur) {
+          modeSvgs[mi].on = wantCur;
+          modeSvgs[mi].el.setAttribute('class', wantCur ? 'cur' : '');
+        }
       }
     }
     var airclnHid = st.purifier !== 1;
@@ -488,7 +532,8 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     var nextIntake = c.intake === 1 ? 1 : 0;
     if (nextIntake !== lastIntake) {
       lastIntake = nextIntake;
-      intakeIconEl.innerHTML = nextIntake ? RECIRC : FRESH;
+      setHidden(intakeRecircEl, !nextIntake);
+      setHidden(intakeFreshEl, !!nextIntake);
     }
     var noControl = st.climateMode === 'none' || (!st.climateMode && st.frontControl === 0);
     if (noControl !== lastNoControl) {
@@ -617,6 +662,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       el.className = (cls + (next ? 'navi-day' : '')).replace(/^\s+|\s+$/g, '');
     }
   };
+  if (INIT_LANG_M && INIT_LANG_M[1]) window.K8I18N.setLang(INIT_LANG_M[1]);
   fit();
   window.addEventListener('resize', fit);
   render();

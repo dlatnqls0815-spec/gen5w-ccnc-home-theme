@@ -159,17 +159,14 @@ public final class QuickSheetService extends Service {
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web) return;
                 ready = true;
+                String lang = ThemePrefs.language(QuickSheetService.this);
+                boolean day = ClimateSheetService.themeDay();
+                boolean split = NavBarService.currentSplitState();
+                JSONObject snap = quickControl != null ? quickControl.snapshot() : null;
+                String snapArg = snap != null ? JSONObject.quote(snap.toString()) : "null";
                 view.evaluateJavascript(
-                    "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(QuickSheetService.this) + "')", null);
-                view.evaluateJavascript(dayScript(ClimateSheetService.themeDay()), null);
-                view.evaluateJavascript("window.K8QuickSheet && window.K8QuickSheet.split(" + NavBarService.currentSplitState() + ")", null);
-                if (quickControl != null) {
-                    JSONObject snap = quickControl.snapshot();
-                    if (snap != null) {
-                        view.evaluateJavascript("window.K8QuickSheet && window.K8QuickSheet.state(" + JSONObject.quote(snap.toString()) + ")", null);
-                    }
-                    quickControl.refresh();
-                }
+                    "window.K8QuickSheet&&window.K8QuickSheet.init("
+                        + JSONObject.quote(lang) + "," + day + "," + split + "," + snapArg + ")", null);
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -183,8 +180,15 @@ public final class QuickSheetService extends Service {
             windows.addView(web, params);
             sheetParams = params;
             shown = this;
-            if (quickControl != null) quickControl.start();
-            web.loadUrl(PAGE);
+            if (quickControl != null) {
+                quickControl.start();
+                // 1.0.110: WebView 로딩과 병렬로 순정 상태 조회를 미리 시작해 첫 로드 뒤 재렌더 지연을 줄인다.
+                quickControl.refresh();
+            }
+            String lang = ThemePrefs.language(this);
+            boolean initDay = ClimateSheetService.themeDay();
+            boolean initSplit = NavBarService.currentSplitState();
+            web.loadUrl(PAGE + "?day=" + (initDay ? "1" : "0") + "&split=" + (initSplit ? "1" : "0") + "&lang=" + lang);
         } catch (RuntimeException failure) {
             Log.w(TAG, "sheet window unavailable", failure);
             close();

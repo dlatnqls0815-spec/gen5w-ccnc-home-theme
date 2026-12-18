@@ -125,14 +125,16 @@ public final class ClimateSheetService extends Service {
                 if (view != web) return;
                 lastState = "";
                 ready = true;
-                view.evaluateJavascript(
-                    "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(ClimateSheetService.this) + "')", null);
+                String lang = ThemePrefs.language(ClimateSheetService.this);
+                StringBuilder initJs = new StringBuilder();
+                initJs.append("window.K8I18N&&window.K8I18N.setLang('").append(lang).append("');");
                 if (side) {
                     boolean naviDay = StockRoute.peekNight(ClimateSheetService.this) != 1;
-                    view.evaluateJavascript("window.K8Sheet && window.K8Sheet.naviDay && window.K8Sheet.naviDay(" + naviDay + ")", null);
+                    initJs.append("window.K8Sheet&&window.K8Sheet.naviDay&&window.K8Sheet.naviDay(").append(naviDay).append(");");
                 } else {
-                    view.evaluateJavascript(dayScript(), null);
+                    initJs.append(dayScript()).append(";");
                 }
+                view.evaluateJavascript(initJs.toString(), null);
                 push();
             }
         });
@@ -163,8 +165,11 @@ public final class ClimateSheetService extends Service {
             climate.start();
             worker.post(new Runnable() { @Override public void run() { cabin.listen(true); cabin.listenVr(true); } });
             cabin.useDatc(climate.manager());
+            String initLang = ThemePrefs.language(this);
             boolean initNaviDay = side && StockRoute.peekNight(this) != 1;
-            web.loadUrl(side ? PAGE + "?side=1&nd=" + (initNaviDay ? "1" : "0") : PAGE);
+            web.loadUrl(side
+                ? PAGE + "?side=1&nd=" + (initNaviDay ? "1" : "0") + "&lang=" + initLang
+                : PAGE + "?day=" + (themeDay ? "1" : "0") + "&lang=" + initLang);
             handler.post(poll);
         } catch (RuntimeException failure) {
             Log.w(TAG, "sheet window unavailable", failure);

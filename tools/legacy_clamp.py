@@ -61,13 +61,15 @@ def main():
     check = '--check' in sys.argv
     missing = 0
     for path in paths:
-        text = open(path, encoding='utf-8').read()
+        # newline='' 로 읽어 CRLF 를 그대로 둔다(예전엔 바꿀 게 0개여도 CRLF→LF 로 다시 써서 패키지 검사가 깨짐)
+        text = open(path, encoding='utf-8', newline='').read()
         new, count = convert(text)
         if check:
             print('%s: %d clamp() declarations without a Chrome 30 value' % (path, count))
             missing += count
             continue
-        open(path, 'w', encoding='utf-8', newline='').write(new)
+        if count:
+            open(path, 'w', encoding='utf-8', newline='').write(new)
         print('%s: added %d Chrome 30 values' % (path, count))
     if check:
         sys.exit(1 if missing else 0)

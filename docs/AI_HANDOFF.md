@@ -1,5 +1,36 @@
 # K8 Gen5W 홈
 
+## 1.0.110 + 분할 모듈 1.0.61 · 알림 팝업·전체 회귀 재검수 (2026-12-19, Claude, PC·에뮬레이터, 실차 미설치·미커밋)
+
+- 요청: 1.0.108·분할 1.0.59 기준 검수(알림 카드 시계 겹침, 음성인식 점 날짜 겹침, 알림·음량·연결·공기청정 위치·여백·주야간·잔상 + 비율·하단바·공조바·분할 위젯 7종·2D 지도·성능·RouteSim). 작업 트리가 이미 1.0.110 + 분할 1.0.61(1.0.108 수정 포함)이라 그 상태로 검수. 1.0.110 빌드 뒤 소스 변경 없음 확인.
+- 결과: `k8_split/lab/run_lab.py --home build/k8home-1.0.110.apk` 30/30 OK(`private/emu/hooklab-1.0.110/`). 알림·연결·공기청정 카드 위끝 y=95(시계 y 26~64 와 안 겹침, 픽셀 비교), 음성 점은 날짜 아래, 공조바 94px 때 카드 오른쪽 끝 1836, 야간 색 정상, 모듈 꺼짐 때 순정 유지. `23-air-end` 의 오른쪽 회색은 실험용 가짜 순정 창(AirOsd 의 host 배경 0xcc202020, end 때 안쪽만 숨김)이라 앱 문제 아님.
+- 회귀 전부 통과: c30 0 · legacy_clamp 0 · bar_guard 32 · top_status · map_snapshot · nav_lanes · lyrics_cache · k8_split verify/check_upstream 16/check_packages · widget_test 야간·주간 · RenderCheck PASS 36 · emu_split · emu_call(확인 필요 0) · RouteSim 866회 73.9%·20.3m(같음) · 2D 지도 전국 자료 2바퀴(Java 16.7→16.8MB, 평균 1.0ms·p95 3.0ms, 꺼짐·ANR 0) · --noturn · --list --stats.
+- 고친 것(도구만): `tools/legacy_clamp.py` 를 --check 없이 돌리면 바꿀 게 0개여도 CRLF→LF 로 다시 써서 `check_packages` 가 깨짐 → CRLF 그대로 읽고 바꿀 게 있을 때만 씀. (검수 중 바뀐 4개 자산은 빌드 안 내용으로 되돌림, 바이트 같음 확인.) 앱·모듈 코드 변경 없어 USB 묶음은 1.0.110·분할 1.0.61 그대로(check_packages 로 APK·자산 일치 확인).
+- 주의: 에뮬레이터 안 2D 지도 자료가 다른 시험에서 작은 자료(42칸)로 바뀌어 있었음 → 지도 시험 전 `--pack private/map2d/korea-1079c.pack` 로 다시 넣을 것. `emu_split` 이 홈·설정 위에 분할 칸을 띄우는 건 에뮬레이터 전용 명령(`NavBarService.EMU_SPLIT`, `isEmulator()`)이라 차에선 없음.
+
+## 1.0.110 + 분할 모듈 1.0.61 · 카플레이 곡 넘김 메타데이터 고정 수정(이슈 #11) 및 시트·분할 패널 렉·중복 갱신 최적화 (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 카플레이 음악 넘기기 시 곡 정보 고정 버그 수정 (GitHub 이슈 #11)**:
+  - **원인(순정 `Launcher_WP3` `CarPlayMusicView` 대조 검증)**:
+    1. `com.hkmc.dipoaudio.widgetupdate` 의 `invisible=true` 는 재생 종료가 아니라 시간 흐림(`CarPlay - TimeInVisible`) 플래그인데, `StockMedia.java` 에서 `carplay`/`aa` 가 `usb || streaming` 분기에서 빠져 곡 전환 중 `invisible=true`·임시 `valid_media=false`·빈 `filename=""` 방송 수신 시 새 곡 정보를 버리고 `EMPTY` 로 초기화함.
+    2. 순정 `CarPlayMusicView` 는 `update_key` 비트마스크(`0x0001` 표지 · `0x0004` 제목 · `0x0008/0x0010` 시간 · `0x0040` 흐림 · `0x0200` 가수 · `0x2000` 재생 상태)로 바뀐 항목만 읽는데, 기존엔 `update_key` 를 보지 않아 시간 전용 방송(`0x0008`)에 이전 항목이 남아 있을 때 방어가 없었음.
+    3. 핸들 이전/다음 곡 키(`WHEEL_PREVIOUS`/`WHEEL_NEXT`), 화면 곡 넘김, 재생 위치 리셋/총 길이 변경 롤오버 시 `com.hkmc.request.widgetupdate` 다단계 재요청이 멜론·지니(`isStreaming`)에만 걸려 있어 CarPlay/AA 에서 메타데이터가 지연·누락되면 재생 바만 흐르고 곡명이 이전 곡에 고정됨.
+  - **수정 (`StockMedia.java`, `HomeActivity.java`, `NavBarService.java`)**:
+    - `isProjection` / `needsWidgetRefresh` 추가, `carplay`/`aa` 를 `invisible`/`valid_media`/빈 `filename` 보호 분기에 포함하고 `update_key` 비트마스크 적용 및 비-PII 키 진단 로그(`K8Media`) 추가.
+    - `HomeActivity`(핸들 키 `166`/`167`·화면 키·위치 롤오버) 및 `NavBarService`(롤오버·버튼 키)에서 `carplay`/`aa` 도 다단계 `com.hkmc.request.widgetupdate` 재요청(새 제목·가수 도착 시 즉시 취소)하도록 보강.
+- **2. 시트·위젯 잔여 렉 및 중복 갱신 최적화 (`QuickSheetService.java`, `assets/quick_sheet.html`, `assets/split_panel.html`, `ClimateSheetService.java`, `assets/climate_sheet.html`)**:
+  - **(a) `quick_sheet.html` 첫 로드 스파이크 완화**: `QuickSheetService.show()` 에서 `quickControl.refresh()` 를 WebView 로드와 병렬 선행 시작, `?day=&split=&lang=` 쿼리로 첫 페인트 전 동기 테마/언어 적용, `onPageFinished` 4회 IPC → 단일 `K8QuickSheet.init(...)` 1회 호출, `fit()`·`setClass()` 캐싱 및 단일 `rAF` 오픈.
+  - **(b) `split_panel.html` 1Hz 방송 레이아웃·노드 재생성 차단**: `K8Split.media` 1Hz 위치 전용 고속 경로(`lastSplitMediaMetaKey`)로 텍스트·커버·마퀴·`renderProgress(true)` 생략, `lyricsLineCenters`/`lyricsViewH` 캐싱 + `DocumentFragment` 일괄 삽입으로 가사 스크롤 중 동기 리플로우 제거, 비활성 페이지(`mydrive`·`vehicle`·`weather`) `innerHTML`/SVG 갱신을 `Dirty` 플래그로 지연(`goToPage`/`widget()` 시 플러시), `mydrive` `JSON.parse` 전 원본 문자열 비교 및 속도계 SVG 요소/값 캐싱.
+  - **(c) `climate_sheet.html` 중복 DOM 덮어쓰기 제거**: `SIDE` 모드에서 숨겨진 전체 공조 컨트롤(30여 개 요소) 갱신 완전 생략(`if (SIDE) return;`), 내기/외기 아이콘 `innerHTML` 재파싱 → 정적 `<svg>` 2개 `hidden` 전환, `modeSvgs` 변경 요소만 `setAttribute`, 초기 DOM 상태 시드 및 `?day=&lang=` 동기 적용·단일 `onPageFinished` 호출.
+- **검증(`1.0.110` / `versionCode 338` / `0x152` + 분할 모듈 `1.0.61`)**:
+  - **정적·하단바·패키지**: `c30_check` 0곳(5개 HTML 전체) · `legacy_clamp` 0건 · `bar_guard` 32개 화면 기준값 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `RouteSim` 866회 73.9% · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x152` + `1.0.61`).
+  - **PC Playwright 성능·변이 검증**: `quick_sheet` `loadMs=53ms`/`initMs=0.10ms`/`repeatMuts=0` · `split_panel` 60×1Hz 루프 `0.8ms`/`childMuts=0`/`hiddenPageMuts=0`, 60줄 가사 스크롤 `0.7ms` · `climate_sheet` 사이드 공조-only 20회 `0` 변이, 전체 내기/외기 토글 `intakeChildMuts=0`.
+  - **에뮬레이터 E2E**: `test_carplay_10110_emu` 7/7 통과(`invisible=true` 새 곡 반영, `update_key=0x0008` 스테일 제목 방어, `valid_media=false`+빈 제목 유지, 위치 롤오버·핸들 키 `167` `request.widgetupdate` 발사, `QuickSheet`/`ClimateSheet` 크래시 0건) + `emu_split` + `emu_call` 회귀 통과.
+- **산출물(`deliverables/검수전/`, 실차 미설치·미커밋, 무결성 `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.110-USB.zip` (`sha256: 25d19d6e29b8b9c152480b7d13118b73db9dfa3154e03badab940d8d82080a26`)
+  - `k8home-1.0.110.apk` (`sha256: d05df2899f93bac17b49afd1e7e1cddfbffa155aefb3dd958b0f95c832573bf7`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.61-USB.zip` (`sha256: f38685c2bbaed778d358b096e7f0d719a6ab8794a6964143a37a4debb450743c`)
+
 ## 1.0.109 + 분할 모듈 1.0.61 · 진단 로그 USB 저장 E2E 검증·수정(`tmpfs` 오인 차단·파일명 토스트) 및 테스트 프리릴리스 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
 
 - **검수 범위**: `설정 → 테마 설정 → 고급 → 진단 로그 USB에 저장` 버튼 → `HomeActivity` → `MediaKeys.saveDiagnosticLog()` → `KeyHelper`(`USB_LOG_BOX`) → `UsbCopier`(`gid=1023 media_rw`) → USB 최상위 `K8-ccNC-log-YYYYMMDD-HHMMSS.txt` 저장, 실패 시 `logpull`(`/storage/usb0`) 및 `/sdcard/K8Home` 폴백 전 경로를 Android 4.4 에뮬레이터(`emulator-5580`)에서 검증.

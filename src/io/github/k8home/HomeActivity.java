@@ -761,24 +761,25 @@ public class HomeActivity extends Activity {
             if (!media.source.equals(next.source)) transport.close();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            if (StockMedia.isStreaming(media.source)) {
+            if (StockMedia.needsWidgetRefresh(media.source)) {
                 boolean metaArrived = !media.title.isEmpty() && !media.placeholderTitle
                     && (!media.title.equals(prev.title)
                         || (!media.artist.isEmpty() && !media.artist.equals(prev.artist)));
                 if (metaArrived) {
                     cancelStreamWidgetRefresh();
                 } else if (prev.source.equals(media.source) && prev.title.equals(media.title)) {
-                    boolean posReset = prev.position >= 5000L && media.position >= 0L
-                        && media.position + 4000L < prev.position;
+                    boolean posReset = (prev.position >= 5000L && media.position >= 0L
+                        && media.position + 4000L < prev.position)
+                        || (prev.position >= 2000L && media.position >= 0L && media.position <= 1500L);
                     boolean durChanged = prev.duration > 0L && media.duration > 0L
-                        && Math.abs(media.duration - prev.duration) >= 3000L;
+                        && Math.abs(media.duration - prev.duration) >= 2000L;
                     long nowMono = SystemClock.elapsedRealtime();
-                    if ((posReset || durChanged) && nowMono - lastStreamRolloverReqAt >= 2000L) {
+                    if ((posReset || durChanged) && nowMono - lastStreamRolloverReqAt >= 1800L) {
                         lastStreamRolloverReqAt = nowMono;
                         scheduleStreamWidgetRefresh();
                     }
                 }
-            } else if (!StockMedia.isStreaming(StockMedia.modeOwner())) {
+            } else if (!StockMedia.needsWidgetRefresh(StockMedia.modeOwner())) {
                 cancelStreamWidgetRefresh();
             }
             // 들은 곡 기록 + Wi-Fi 면 그 곡 가사를 미리 저장(무선 AA 처럼 인터넷이 없을 때도 다시 보이게)
@@ -4265,6 +4266,9 @@ public class HomeActivity extends Activity {
                 uiHandler.postDelayed(syncMediaSoon, 40);
             }
             scheduleStreamWidgetRefresh();
+        } else if (StockMedia.isProjection(media.source) || StockMedia.isProjection(StockMedia.modeOwner())) {
+            // 1.0.110(이슈 #11): CarPlay/AA 곡 넘김 직후 순정이 새 메타데이터를 지연·누락할 때 위젯 갱신 재요청.
+            scheduleStreamWidgetRefresh();
         }
     }
 
@@ -4291,9 +4295,12 @@ public class HomeActivity extends Activity {
                 streamWidgetRetryStep = -1;
                 return;
             }
-            if (!StockMedia.isStreaming(media.source) && !StockMedia.isStreaming(StockMedia.modeOwner())) {
+            if (!StockMedia.needsWidgetRefresh(media.source) && !StockMedia.needsWidgetRefresh(StockMedia.modeOwner())) {
                 streamWidgetRetryStep = -1;
                 return;
+            }
+            if (streamWidgetRetryStep == 0) {
+                Log.i("K8Media", "widget refresh request src=" + media.source + " owner=" + StockMedia.modeOwner());
             }
             // sendBroadcast 는 ActivityManager 바인더 호출: UI 스레드 밖에서(검수 test98)
             final Context app = getApplicationContext();
@@ -4392,7 +4399,13 @@ public class HomeActivity extends Activity {
         }
         if (code == MediaKeys.WHEEL_PREVIOUS || code == MediaKeys.WHEEL_NEXT || code == MediaKeys.WHEEL_PLAY_PAUSE) {
             // 곡 넘기기 키면 순정 팝업이 1~1.5초 뒤 뜬다: 지금부터 닫기 창을 연다.
-            if (code != MediaKeys.WHEEL_PLAY_PAUSE && event.getAction() == KeyEvent.ACTION_DOWN) MediaKeys.cancelStockPopup(this, media.source);
+            if (code != MediaKeys.WHEEL_PLAY_PAUSE && event.getAction() == KeyEvent.ACTION_DOWN) {
+                MediaKeys.cancelStockPopup(this, media.source);
+                // 1.0.110(이슈 #11): CarPlay/AA/스트리밍 재생 중 핸들 키 곡 넘김 시 메타데이터 고정 방지용 다단계 위젯 재요청.
+                if (StockMedia.needsWidgetRefresh(media.source) || StockMedia.needsWidgetRefresh(StockMedia.modeOwner())) {
+                    scheduleStreamWidgetRefresh();
+                }
+            }
             return false;
         }
         // test64: 차 물리 버튼(MAP·NAV·SETUP·공조 등)도 같은 이유로 WebView 가 "처리함"을 돌려줘 순정이 무시했다(테스터 제보).

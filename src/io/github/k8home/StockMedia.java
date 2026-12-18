@@ -77,6 +77,15 @@ final class StockMedia {
         return "melon".equals(source) || "genie".equals(source);
     }
 
+    static boolean isProjection(String source) {
+        return "carplay".equals(source) || "aa".equals(source);
+    }
+
+    /** 1.0.110: 스트리밍(멜론·지니)뿐 아니라 CarPlay/AA 도 곡 넘김·위치 리셋 뒤 위젯 재요청 대상(이슈 #11). */
+    static boolean needsWidgetRefresh(String source) {
+        return isStreaming(source) || isProjection(source);
+    }
+
     /** 멜론·지니 재생/일시정지 키를 보낸 순간 부른다(어느 스레드든). 다음 방송부터 예상 상태를 쓴다. */
     static void notePlayPress(String source, int keyCode) {
         if (!isStreaming(source)) return;
@@ -167,7 +176,9 @@ final class StockMedia {
     private static void logStreamBroadcast(String source, Bundle data) {
         Object[] keys = data.keySet().toArray();
         Arrays.sort(keys);
-        String line = source + " keys=" + Arrays.toString(keys) + " playstate=" + data.get("playstate");
+        String line = source + " keys=" + Arrays.toString(keys) + " playstate=" + data.get("playstate")
+            + (data.containsKey("update_key") ? " uk=" + data.get("update_key") : "")
+            + (data.containsKey("invisible") ? " inv=" + data.get("invisible") : "");
         synchronized (HINT_LOCK) {
             if (line.equals(lastStreamLog)) return;
             lastStreamLog = line;
@@ -356,37 +367,52 @@ final class StockMedia {
 
         boolean usb = "usb".equals(nextSource);
         boolean streaming = isStreaming(nextSource);
-        boolean invisibleFlag = Boolean.TRUE.equals(flag(data.get("invisible")));
+        boolean projection = isProjection(nextSource);
+        boolean sameSource = nextSource.equals(source);
+        // 1.0.110(이슈 #11): 순정 Launcher_WP3 CarPlayMusicView 는 update_key 비트마스크로 바뀐 항목만 읽고,
+        // invisible 은 재생 종료가 아니라 TimeInVisible(시간 흐림) 플래그다. 기존엔 carplay 가 else 분기로 빠져
+        // 곡 전환 중 invisible=true / valid_media=false / 빈 filename 방송에서 새 곡 정보를 버렸다.
+        int updateKey = data.containsKey("update_key") ? intExtra(data, "update_key") : 0;
+        boolean hasUpdateMask = projection && updateKey > 0 && (updateKey & 0x23DF) != 0;
+        boolean invisibleFlag = (!hasUpdateMask || (updateKey & 0x0040) != 0)
+            && Boolean.TRUE.equals(flag(data.get("invisible")));
         boolean invalidMedia = Boolean.FALSE.equals(flag(data.get("valid_media")));
-        // HKMC_USBMusic(j/a.send) 및 HKMC_MusicStreaming(c/b.send): 위젯의 "invisible"=true 는
-        // "send Time Dim is true"(곡 전환·버퍼링 중 시간 표시 흐림)이지 재생 종료가 아니다.
-        // 이를 EMPTY 로 바꾸면 멜론·지니 곡 전환 뒤 뒤이어 오는 시간 방송(filename 없음)이 모두 버려지고
-        // 화면 정보가 멈추거나 비게 된다(0.5.0-test166 수정).
-        if (usb || streaming) {
+        // HKMC_USBMusic(j/a.send)·HKMC_MusicStreaming(c/b.send)·CarPlayMusicView: "invisible"=true 는
+        // "TimeInVisible / send Time Dim is true"(곡 전환·버퍼링 중 시간 표시 흐림)이지 재생 종료가 아니다.
+        // 이를 EMPTY 로 바꾸면 곡 전환 뒤 뒤이어 오는 시간 방송(filename 없음)이 모두 버려지거나 화면 정보가 멈춘다.
+        if (usb || streaming || projection) {
             if (invalidMedia && !nextSource.equals(owner)) {
                 return nextSource.equals(source) ? EMPTY : this;
             }
             if (invisibleFlag && !data.containsKey("filename") && !data.containsKey("artist_name")
                     && !data.containsKey("audio_current_time") && !data.containsKey("audio_total_time")
-                    && !data.containsKey("playstate") && !data.containsKey("repeat") && !data.containsKey("artwork_uri")) {
+                    && !data.containsKey("playstate") && !data.containsKey("repeat")
+                    && !data.containsKey("artwork_uri") && !data.containsKey("artwork_raw_image")) {
                 return this;
             }
         } else if (invisibleFlag || invalidMedia) {
             return nextSource.equals(source) ? EMPTY : this;
         }
-        if (streaming) logStreamBroadcast(nextSource, data);
-        boolean sameSource = nextSource.equals(source);
+        if (streaming || projection) logStreamBroadcast(nextSource, data);
         String titleKey = "nature".equals(nextSource) ? "title" : "filename";
-        // 멜론·지니·USB 가 곡 이름 없이(빈 filename) 보낸 표지/시간 방송은 지금 곡을 지우지 않는다.
-        String incomingRawTitle = data.containsKey(titleKey) ? text(data.get(titleKey)) : "";
-        boolean hasTitleKey = data.containsKey(titleKey)
-            && !((streaming || usb) && sameSource && incomingRawTitle.isEmpty());
+        boolean titleAllowed = !hasUpdateMask || (updateKey & 0x0004) != 0
+            || !sameSource || title.isEmpty() || placeholderTitle;
+        boolean artistAllowed = !hasUpdateMask || (updateKey & 0x0200) != 0
+            || !sameSource || artist.isEmpty();
+        boolean playAllowed = !hasUpdateMask || (updateKey & 0x2000) != 0
+            || !sameSource || playing == null;
+        boolean artAllowed = !hasUpdateMask || (updateKey & 0x0001) != 0
+            || !sameSource || artworkBytes == null;
+        // 멜론·지니·USB·CarPlay/AA 가 곡 이름 없이(빈 filename) 보낸 표지/시간 방송은 지금 곡을 지우지 않는다.
+        String incomingRawTitle = titleAllowed && data.containsKey(titleKey) ? text(data.get(titleKey)) : "";
+        boolean hasTitleKey = titleAllowed && data.containsKey(titleKey)
+            && !((streaming || usb || projection) && sameSource && incomingRawTitle.isEmpty());
         // USB: ID3 제목으로 보강된 상태에서 순정이 원본 파일명(rawFilename)을 다시 보내면 동일 곡으로 보고 ID3 제목을 유지한다.
         boolean usbMatchesRaw = usb && sameSource && hasTitleKey && !rawFilename.isEmpty()
             && incomingRawTitle.equals(rawFilename);
         String nextTitle = usbMatchesRaw ? title
             : hasTitleKey ? incomingRawTitle : sameSource ? title : "";
-        if (nextTitle.isEmpty()) return sameSource && hasTitleKey && !usb && !streaming ? EMPTY : this;
+        if (nextTitle.isEmpty()) return sameSource && hasTitleKey && !usb && !streaming && !projection ? EMPTY : this;
         String nextRawFilename = usb
             ? (usbMatchesRaw ? rawFilename
                 : (hasTitleKey && BroadcastCoverArt.isAudioFilePath(incomingRawTitle) ? incomingRawTitle
@@ -400,13 +426,14 @@ final class StockMedia {
             nextPlaceholder = true;
         }
         boolean sameTitle = sameSource && (nextTitle.equals(title) || usbMatchesRaw);
-        String nextArtist = data.containsKey("artist_name") ? text(data.get("artist_name")) : sameTitle ? artist : "";
+        String nextArtist = artistAllowed && data.containsKey("artist_name")
+            ? text(data.get("artist_name")) : sameTitle ? artist : "";
         if (sameTitle && !nextPlaceholder && nextArtist.isEmpty()) nextArtist = artist;
         boolean sameTrack = sameTitle && nextArtist.equals(artist);
         boolean artistFillIn = sameTitle && artist.isEmpty() && !nextArtist.isEmpty();
         // 자연의 소리는 playstate=1 바로 뒤에 -1(바뀜 없음)을 보낸다(2026-11-24 실차): 0/1 이 아니면 앞 값을 유지한다.
-        Boolean sentPlaying = !data.containsKey("playstate") ? null
-            : streaming ? streamPlayState(data.get("playstate")) : flag(data.get("playstate"));
+        Boolean sentPlaying = (!playAllowed || !data.containsKey("playstate")) ? null
+            : (streaming || projection) ? streamPlayState(data.get("playstate")) : flag(data.get("playstate"));
         Boolean nextPlaying = sentPlaying != null ? sentPlaying : sameSource ? playing : null;
         long rawDur = data.containsKey("audio_total_time") ? time(data.get("audio_total_time")) : -1L;
         long nextDuration = data.containsKey("audio_total_time")
@@ -426,7 +453,7 @@ final class StockMedia {
         boolean ignoreBtPlaceholder = "bt".equals(nextSource)
             && ((data.containsKey("artwork_index") && intExtra(data, "artwork_index") >= 0)
                 || (data.containsKey("albumart_type") && intExtra(data, "albumart_type") == 0));
-        Object rawArt = ignoreBtPlaceholder ? null : data.get("artwork_raw_image");
+        Object rawArt = (ignoreBtPlaceholder || !artAllowed) ? null : data.get("artwork_raw_image");
         if (rawArt instanceof byte[]) {
             byte[] bytes = (byte[]) rawArt;
             if (isImageHeader(bytes) && bytes.length <= MAX_ARTWORK_BYTES) {

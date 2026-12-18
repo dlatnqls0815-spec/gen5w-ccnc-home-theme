@@ -484,23 +484,23 @@ public final class NavBarService extends Service {
             splitPositionAt = SystemClock.elapsedRealtime();
             // 곡이 바뀔 때 순정 곡 팝업 닫기는 항상 떠 있는 PopupGuardService 가 맡는다.
             media = next;
-            if (StockMedia.isStreaming(media.source) && prev.source.equals(media.source) && prev.title.equals(media.title)) {
-                boolean posReset = prev.position >= 5000L && media.position >= 0L
-                    && media.position + 4000L < prev.position;
+            if (StockMedia.needsWidgetRefresh(media.source) && prev.source.equals(media.source) && prev.title.equals(media.title)) {
+                boolean posReset = (prev.position >= 5000L && media.position >= 0L
+                    && media.position + 4000L < prev.position)
+                    || (prev.position >= 2000L && media.position >= 0L && media.position <= 1500L);
                 boolean durChanged = prev.duration > 0L && media.duration > 0L
-                    && Math.abs(media.duration - prev.duration) >= 3000L;
+                    && Math.abs(media.duration - prev.duration) >= 2000L;
                 long nowMono = SystemClock.elapsedRealtime();
-                if ((posReset || durChanged) && nowMono - lastStreamRolloverReqAt >= 2000L) {
+                if ((posReset || durChanged) && nowMono - lastStreamRolloverReqAt >= 1800L) {
                     lastStreamRolloverReqAt = nowMono;
-                    final Context app = getApplicationContext();
-                    MediaWork.HANDLER.post(new Runnable() {
-                        @Override public void run() {
-                            if (!sessionEnded) {
-                                try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
-                            }
-                        }
-                    });
+                    handler.removeCallbacks(refreshMedia);
+                    handler.postDelayed(refreshMedia, 250);
+                    handler.postDelayed(refreshMediaSecond, 1300);
                 }
+            } else if (!media.title.isEmpty() && !media.placeholderTitle
+                    && (!media.title.equals(prev.title)
+                        || (!media.artist.isEmpty() && !media.artist.equals(prev.artist)))) {
+                handler.removeCallbacks(refreshMediaSecond);
             }
             UsbMusicClient.get(NavBarService.this).setClientActive("navbar",
                 attached || sheet != null || splitPanel != null, "usb".equals(media.source));
@@ -1829,8 +1829,20 @@ public final class NavBarService extends Service {
 
     private final Runnable refreshMedia = new Runnable() {
         @Override public void run() {
-            if (!sessionEnded) sendBroadcast(new Intent(StockMedia.REQUEST));
+            if (sessionEnded) return;
+            Log.i("K8Media", "navbar widget refresh request src=" + media.source + " owner=" + StockMedia.modeOwner());
+            final Context app = getApplicationContext();
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() {
+                    if (!sessionEnded) {
+                        try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+                    }
+                }
+            });
         }
+    };
+    private final Runnable refreshMediaSecond = new Runnable() {
+        @Override public void run() { refreshMedia.run(); }
     };
 
     // 1.0.7: 순정 내비가 메뉴 방송을 무시하면(이 차 내비 판에서 안 받으면) 예전처럼 테마 앱 목록을 열고, 이번 실행 동안은 바로 그쪽으로.
@@ -1992,7 +2004,11 @@ public final class NavBarService extends Service {
                 pushMedia();
             }
             handler.removeCallbacks(refreshMedia);
-            handler.postDelayed(refreshMedia, 700);
+            handler.removeCallbacks(refreshMediaSecond);
+            handler.postDelayed(refreshMedia, 500);
+            if (StockMedia.needsWidgetRefresh(media.source) || StockMedia.needsWidgetRefresh(StockMedia.modeOwner())) {
+                handler.postDelayed(refreshMediaSecond, 1600);
+            }
         }
     }
 

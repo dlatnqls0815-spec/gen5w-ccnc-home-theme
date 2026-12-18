@@ -1409,6 +1409,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     stage.style.webkitTransform = tf;
     stage.style.transform = tf;
     cardHeight = card.clientHeight || 608;
+    invalidateLyricsMetrics();
     applyPagesTransform(0, false);
     applyCardTransform(0, false);
     if (currentPageName() === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) scrollLyricsTo(lyricsShown, false);
@@ -1618,13 +1619,24 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     lyrTrack.style.transform = tf;
   }
 
+  var lyricsViewH = 0, lyricsLineCenters = null;
+  function invalidateLyricsMetrics() {
+    lyricsViewH = 0;
+    lyricsLineCenters = null;
+  }
   function scrollLyricsTo(idx, animate) {
     if (!lyricsLineEls.length) return;
-    var viewH = lyrView.clientHeight || 488;
-    var anchor = Math.round(viewH * (document.body.classList.contains('widget') ? 0.5 : 0.42));
-    var targetEl = lyricsLineEls[idx >= 0 ? idx : 0];
-    if (!targetEl) return;
-    var center = targetEl.offsetTop + Math.round(targetEl.offsetHeight / 2);
+    if (!lyricsViewH) lyricsViewH = lyrView.clientHeight || 488;
+    var anchor = Math.round(lyricsViewH * (document.body.classList.contains('widget') ? 0.5 : 0.42));
+    var targetIdx = idx >= 0 ? idx : 0;
+    if (!lyricsLineCenters || lyricsLineCenters.length !== lyricsLineEls.length) {
+      lyricsLineCenters = new Array(lyricsLineEls.length);
+      for (var k = 0; k < lyricsLineEls.length; k++) {
+        lyricsLineCenters[k] = lyricsLineEls[k].offsetTop + Math.round(lyricsLineEls[k].offsetHeight / 2);
+      }
+    }
+    var center = lyricsLineCenters[targetIdx];
+    if (typeof center !== 'number') return;
     setLyricsTrackY(anchor - center, animate);
   }
 
@@ -1642,7 +1654,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (idx === lyricsShown) return;
     lyricsShown = idx;
     for (var i = 0; i < lyricsLineEls.length; i++) {
-      lyricsLineEls[i].className = i < idx ? 'past' : (i === idx ? 'now' : '');
+      var cls = i < idx ? 'past' : (i === idx ? 'now' : '');
+      if (lyricsLineEls[i].__k8Lc !== cls) {
+        lyricsLineEls[i].__k8Lc = cls;
+        lyricsLineEls[i].className = cls;
+      }
     }
     scrollLyricsTo(idx, animate);
   }
@@ -1650,6 +1666,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   function renderLyricsContent() {
     while (lyrTrack.firstChild) lyrTrack.removeChild(lyrTrack.firstChild);
     lyricsLineEls = [];
+    invalidateLyricsMetrics();
     lyrTrack.className = 'lyr-track';
     if (lyricsState !== 'ok') {
       lyrTrack.hidden = true;
@@ -1661,13 +1678,16 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     }
     lyrEmpty.hidden = true;
     lyrTrack.hidden = false;
+    var frag = document.createDocumentFragment();
     if (lyricsLines.length) {
       for (var i = 0; i < lyricsLines.length; i++) {
         var p = document.createElement('p');
         p.textContent = lyricsLines[i].text;
-        lyrTrack.appendChild(p);
+        p.__k8Lc = '';
+        frag.appendChild(p);
         lyricsLineEls.push(p);
       }
+      lyrTrack.appendChild(frag);
       lyrFadeTop.hidden = false;
       lyrFadeBot.hidden = false;
       lyricsShown = -2;
@@ -1678,8 +1698,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       for (var j = 0; j < lyricsPlain.length; j++) {
         var line = document.createElement('p');
         line.textContent = lyricsPlain[j] || '\u00a0';
-        lyrTrack.appendChild(line);
+        frag.appendChild(line);
       }
+      lyrTrack.appendChild(frag);
       lyrFadeTop.hidden = true;
       lyrFadeBot.hidden = lyrTrack.offsetHeight <= (lyrView.clientHeight || 488);
     }
@@ -1977,7 +1998,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   // StockHybrid: 주행 가능 거리·연비). -1 = 모름 → '–'. 터치 칸 없음.
   var vsPage = document.getElementById('page-vehicle');
   var vsIn = document.getElementById('vs-in');
-  var vsLast = null, vsRawLast = '', vsNightLast = null, vsHtmlLast = '';
+  var vsLast = null, vsRawLast = '', vsNightLast = null, vsHtmlLast = '', vsDirty = false, vsPending = null;
   function vsNum(v, lo, hi) { return typeof v === 'number' && !isNaN(v) && v > lo && v < hi; }
   function vsAt(a, i) { return a && typeof a[i] === 'number' ? a[i] : -1; }
   function vsComma(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -2520,15 +2541,17 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var p0 = mdPt(r, a0), p1 = mdPt(r, a1);
     return 'M' + mdF(p0[0]) + ' ' + mdF(p0[1]) + ' A' + r + ' ' + r + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + mdF(p1[0]) + ' ' + mdF(p1[1]);
   }
-  var mdSpdKey = '';
+  var mdSpdKey = '', mdSpdValKey = '', mdSpdGl = null, mdSpdFg = null, mdSpdDt = null;
+  var mdRawLast = '', mdLangLast = '', mdDirty = false, mdPending = null;
   function mdSpeedo(kmh, thr, conn) {
     var max = 160, s, v;
     if (thr * 1.4 > max) max = Math.round(thr * 1.4 / 20) * 20;
     function ang(x) { var r = x / max; if (r < 0) r = 0; if (r > 1) r = 1; return MD_A0 + (MD_A1 - MD_A0) * r; }
     var baseKey = max + '|' + (conn ? thr : -1);
     var host = mdEl('md-spd');
-    if (baseKey !== mdSpdKey || !document.getElementById('md-spd-fg')) {
+    if (baseKey !== mdSpdKey || !mdSpdFg) {
       mdSpdKey = baseKey;
+      mdSpdValKey = '';
       s = '<svg width="380" height="360" viewBox="0 0 380 360">';
       s += '<path class="md-arc-track" d="' + mdArc(MD_R, MD_A0, MD_A1) + '" fill="none" stroke-width="22" stroke-linecap="round"/>';
       if (conn && thr > 0) s += '<path class="md-arc-zone" d="' + mdArc(MD_R, ang(thr), MD_A1) + '" fill="none" stroke="#ff8a5c" stroke-width="22"/>';
@@ -2547,16 +2570,22 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         s += '<text x="' + mdF(tl[0]) + '" y="' + mdF(tl[1] + 8) + '" text-anchor="' + anchor + '" font-size="22" font-weight="700" fill="#fff">' + thr + '</text>';
       }
       host.innerHTML = s + '</svg>';
+      mdSpdGl = document.getElementById('md-spd-gl');
+      mdSpdFg = document.getElementById('md-spd-fg');
+      mdSpdDt = document.getElementById('md-spd-dt');
     }
     var hot = conn && thr > 0 && kmh >= thr;
-    var gl = document.getElementById('md-spd-gl'), fg = document.getElementById('md-spd-fg'), dt = document.getElementById('md-spd-dt');
-    if (conn && kmh > 0) {
-      var col = hot ? '#ff8a5c' : '#2fae9c', d = mdArc(MD_R, MD_A0, ang(kmh)), end = mdPt(MD_R, ang(kmh));
-      gl.setAttribute('d', d); gl.setAttribute('stroke', col); gl.style.display = '';
-      fg.setAttribute('d', d); fg.setAttribute('stroke', col); fg.style.display = '';
-      dt.setAttribute('cx', mdF(end[0])); dt.setAttribute('cy', mdF(end[1])); dt.style.display = '';
-    } else {
-      gl.style.display = 'none'; fg.style.display = 'none'; dt.style.display = 'none';
+    var valKey = (conn && kmh > 0) ? (kmh + '|' + (hot ? 1 : 0)) : 'off';
+    if (valKey !== mdSpdValKey && mdSpdGl && mdSpdFg && mdSpdDt) {
+      mdSpdValKey = valKey;
+      if (conn && kmh > 0) {
+        var col = hot ? '#ff8a5c' : '#2fae9c', d = mdArc(MD_R, MD_A0, ang(kmh)), end = mdPt(MD_R, ang(kmh));
+        mdSpdGl.setAttribute('d', d); mdSpdGl.setAttribute('stroke', col); mdSpdGl.style.display = '';
+        mdSpdFg.setAttribute('d', d); mdSpdFg.setAttribute('stroke', col); mdSpdFg.style.display = '';
+        mdSpdDt.setAttribute('cx', mdF(end[0])); mdSpdDt.setAttribute('cy', mdF(end[1])); mdSpdDt.style.display = '';
+      } else {
+        mdSpdGl.style.display = 'none'; mdSpdFg.style.display = 'none'; mdSpdDt.style.display = 'none';
+      }
     }
     return hot;
   }
@@ -2858,7 +2887,22 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var capEl = document.querySelector('#page-weather .wx-cap');
     if (capEl) capEl.textContent = cap === '날씨' ? wxT('날씨') : cap;
   }
-  var wxInfo = {}, wxClimate = {}, wxRawLast = '', wxClimRawLast = '', wxMinLast = -1, wxNightLast = null;
+  var wxInfo = {}, wxClimate = {}, wxRawLast = '', wxClimRawLast = '', wxMinLast = -1, wxNightLast = null, wxDirty = false;
+  function flushPendingMyDrive() {
+    if (!mdDirty || !mdPending) return;
+    mdDirty = false;
+    renderMyDrive(mdPending);
+  }
+  function flushPendingVehicle() {
+    if (!vsDirty || !vsPending) return;
+    vsDirty = false;
+    renderVehicle(vsPending);
+  }
+  function flushPendingWeather() {
+    if (!wxDirty) return;
+    wxDirty = false;
+    renderWeather(wxInfo, wxClimate);
+  }
 
   function setPageCount(n) {
     if (n === PAGE_COUNT) return;
@@ -2897,6 +2941,12 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         scanMarquee();
       } else if (name === 'hybrid') {
         flushPendingHybrid();
+      } else if (name === 'mydrive') {
+        flushPendingMyDrive();
+      } else if (name === 'vehicle') {
+        flushPendingVehicle();
+      } else if (name === 'weather') {
+        flushPendingWeather();
       }
       syncHybridLive();
       if (changed && emit !== false) {
@@ -3215,6 +3265,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   renderMediaText();
   refreshArt();
 
+  var lastSplitMediaMetaKey = '';
   window.K8Split = {
     media: function (title, artist, isPlaying, positionMs, durationMs, source, album) {
       var t = title ? String(title) : '';
@@ -3224,6 +3275,20 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       var nextPlaying = isPlaying === true;
       var nextPos = (typeof positionMs === 'number' && !isNaN(positionMs) && positionMs >= 0) ? positionMs : -1;
       var nextDur = (typeof durationMs === 'number' && !isNaN(durationMs) && durationMs > 0) ? durationMs : 0;
+
+      // 1.0.110: 1Hz 재생 위치 방송 고속 경로 — 메타·재생 상태·총 길이가 같으면 텍스트/커버/마퀴/DOM 검사 전체 생략
+      var metaFastKey = t + '\n' + a + '\n' + (src || 'bt') + '\n' + alb + '\n' + (nextPlaying ? '1' : '0') + '\n' + nextDur;
+      if (metaFastKey === lastSplitMediaMetaKey && !switchUntil && !metaWaitUntil) {
+        posBase = nextPos >= 0 ? nextPos : currentPos();
+        posAt = Date.now();
+        var curPg = currentPageName();
+        if (curPg === 'album' || curPg === 'lyrics') {
+          renderProgress(false);
+          if (curPg === 'lyrics') syncLyricsHighlight(true);
+        }
+        return;
+      }
+      lastSplitMediaMetaKey = metaFastKey;
 
       var newKey = t + '\n' + a;
       var trackChanged = newKey !== trackKey;
@@ -3407,9 +3472,20 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     },
 
     mydrive: function (json) {
+      var raw = typeof json === 'string' ? json : '';
+      if (raw && raw === mdRawLast && splitLang === mdLangLast) return;
       var d = null;
       try { d = json ? JSON.parse(json) : null; } catch (e) { d = null; }
-      if (d && typeof d === 'object') renderMyDrive(d);
+      if (!d || typeof d !== 'object') return;
+      mdRawLast = raw;
+      mdLangLast = splitLang;
+      mdPending = d;
+      if (currentPageName() !== 'mydrive' && !document.body.classList.contains('widget')) {
+        mdDirty = true;
+        return;
+      }
+      mdDirty = false;
+      renderMyDrive(d);
     },
 
     vehicle: function (json) {
@@ -3420,6 +3496,12 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       if (d && typeof d === 'object') {
         vsRawLast = typeof json === 'string' ? json : '';
         vsNightLast = isNight;
+        vsPending = d;
+        if (currentPageName() !== 'vehicle' && !document.body.classList.contains('widget')) {
+          vsDirty = true;
+          return;
+        }
+        vsDirty = false;
         renderVehicle(d);
       }
     },
@@ -3436,6 +3518,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       wxNightLast = isNight;
       try { wxInfo = json ? JSON.parse(json) || {} : {}; } catch (e) { wxInfo = {}; }
       try { wxClimate = climateJson ? JSON.parse(climateJson) || {} : {}; } catch (e2) { wxClimate = {}; }
+      if (currentPageName() !== 'weather' && !document.body.classList.contains('widget')) {
+        wxDirty = true;
+        return;
+      }
+      wxDirty = false;
       renderWeather(wxInfo, wxClimate);
     },
 
@@ -3449,8 +3536,22 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         document.documentElement.classList.remove('is-night');
         document.body.classList.remove('is-night');
       }
-      renderWeather(wxInfo, wxClimate);   // 1.0.19: 밤엔 달
-      if (vsLast) { vsNightLast = next; renderVehicle(vsLast); }   // 1.0.42: 차 그림 색은 낮·밤 따로 그린다
+      var curPg = currentPageName();
+      if (curPg === 'weather' || document.body.classList.contains('widget')) {
+        wxDirty = false;
+        renderWeather(wxInfo, wxClimate);   // 1.0.19: 밤엔 달
+      } else {
+        wxDirty = true;
+      }
+      if (vsPending || vsLast) {
+        vsNightLast = next;
+        if (curPg === 'vehicle' || document.body.classList.contains('widget')) {
+          vsDirty = false;
+          renderVehicle(vsPending || vsLast);   // 1.0.42: 차 그림 색은 낮·밤 따로 그린다
+        } else {
+          vsDirty = true;
+        }
+      }
     },
 
     page: function (n) {
@@ -3475,9 +3576,10 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     widgetIdlePaused = false;
     document.documentElement.classList.add('widget-surface');
     document.body.classList.add('widget');
-    if (name === 'hybrid') hyPage.hidden = false;
-    if (name === 'mydrive') mdPage.hidden = false;
-    if (name === 'vehicle') vsPage.hidden = false;
+    if (name === 'hybrid') { hyPage.hidden = false; flushPendingHybrid(); }
+    if (name === 'mydrive') { mdPage.hidden = false; flushPendingMyDrive(); }
+    if (name === 'vehicle') { vsPage.hidden = false; flushPendingVehicle(); }
+    if (name === 'weather') { flushPendingWeather(); }
     window.K8Split.night(dark);
     window.K8Split.pages(JSON.stringify(PAGE_NAMES.map(function (id) {
       return { id: id, enabled: id === name };
@@ -3493,8 +3595,10 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   setInterval(function () {
     if (widgetIdlePaused) return;
     if ((document.hidden && !document.body.classList.contains('widget')) || !playing) return;
+    var curPg = currentPageName();
+    if (curPg !== 'album' && curPg !== 'lyrics') return;
     if (dur > 0) renderProgress(false);
-    if (currentPageName() === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
+    if (curPg === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
   }, 250);
 
   syncPageLayout();
