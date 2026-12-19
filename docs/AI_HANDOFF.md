@@ -1,5 +1,13 @@
 # K8 Gen5W 홈
 
+## 한방 설치 USB (테마 1.0.124 + 분할 1.0.63 + 홈 지도) · 테스트 릴리스 v1.0.124 (2026-12-19, PC 검증, 실차 미설치)
+
+- **원리**: `NEMESIS.data` 는 설치 목록(`type=list`, `[package.N]` 여러 개)이라 테마·분할 항목을 한 목록에 합치면 Package Store › USB 에 두 줄이 떠 차례로 설치된다(쇼트컷 모음과 같은 방식). 설치 파일(`packages/*.zip`)은 한 바이트도 안 바꿈.
+- **`tools/build_allinone.py`**: `--home <홈 USB zip> --split <분할 USB zip> --map <지도 USB zip> --out <폴더>` → `Gen5W-ccNC-AllInOne-NEMESIS-<버전>-USB.zip`(NEMESIS.data·packages 2개·`K8Home/map2d/k8map2d.pack`·`먼저 읽어 주세요.txt`). 1.0.124 묶음 sha256 `d0de287f…2ea058`, 176.9MB.
+- **`tools/usb_oneshot/Make-K8-USB.bat`**: 더블클릭 → 같은 폴더 한방 zip(없으면 릴리스에서 받기) → FAT32·400MB 확인 → 원래 `NEMESIS.data` 는 `.bak-날짜` 보관 → 풀기 → 목록·지도 확인. `K8_USB_TEST_DIR` 로 폴더 시험 가능(2026-12-19 통과). 새 버전은 bat 의 `$Version` 바꿀 것.
+- **설명서 `docs/한방설치.md`**: 사진 6장(`guide-01~06`, 릴리스 첨부, 원본 `build/allinone/release/`). 01·03 의 목록 두 줄은 그림, 나머지는 에뮬레이터 화면.
+- **미확인**: 실차에서 두 줄이 실제로 함께 뜨는지·연속 설치, 차에서 지도 1~2분 복사.
+
 ## 1.0.124 + 분할 모듈 1.0.63 · 8인치(1280×720, 16:9) 화면 대응 — GitHub 이슈 #14(현대 베뉴) (2026-12-19, PC·에뮬레이터 검증, 실차 미설치·미커밋)
 
 - **배경**: 이슈 #14 진단 로그로 베뉴 화면이 `realWidth 1280, realHeight 720`(16:9) 임을 확인. 웹은 가로 기준(vw·1920 그림판)이라 8인치에서 홈 셋째 카드가 좁게 끼고, ccNC 미디어 화면은 위 2/3 에만 작게, 하단바는 얇게, 음량 팝업은 스피커·숫자가 겹치고, 홈 지도 회전 카드가 내 차를 가렸다.

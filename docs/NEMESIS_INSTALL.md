@@ -1,5 +1,7 @@
 # Gen5W 네메시스 패키지
 
+> **처음 설치라면 [한방 설치 설명서](한방설치.md)** 를 보세요. 테마 + 분할 + 홈 지도를 USB 하나(`NEMESIS.data` 설치 목록 하나)로 한 번에 설치합니다.
+
 ## ccNC 홈 테마
 
 - `Gen5W-ccNC-Home-NEMESIS-<버전>-USB.zip`에 독립형 ccNC 홈 APK가 들어 있다. 서개모나 HMG-API 의존성이 없다.
