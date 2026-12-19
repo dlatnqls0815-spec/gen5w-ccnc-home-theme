@@ -138,6 +138,8 @@ public final class NavBarService extends Service {
     // 분할 칸을 닫아도 웹뷰는 버리지 않고 보관했다가 다음에 바로 붙인다(열 때 순정 화면이 먼저 보이지 않게, 사용자 요청 2026-12-01).
     private WebView splitParked;
     private boolean splitParkedReady;
+    /** 1.0.119: 보관 칸을 창에서 떼지 않고 투명·터치 통과로 붙여 둔 상태. 다시 열 때 웹뷰 첫 그리기(타일 재업로드 0.3~1초 UI 정지)를 피한다. */
+    private boolean splitParkedMounted;
     private long splitOpenRequestedAt;   // 우리 손잡이로 열기를 요청한 때: 순정이 켜졌다고 답하기 전 우리 칸을 닫지 않는다
     private long splitCloseRequestedAt;  // 우리 손잡이로 닫기를 요청한 때: 순정이 아직 true 를 주는 틈에 재부착(검은 깜빡임)을 막는다
     private boolean splitClosePending;   // 순정 분할 닫힘 애니메이션이 끝날 때까지 우리 칸으로 가려 두는 중
@@ -1777,6 +1779,7 @@ public final class NavBarService extends Service {
                     }
                     if ("split-ready".equals(action) && source != null && source == splitParked) {
                         splitParkedReady = true;   // 미리 불러 둔 칸: 붙일 때 바로 곡 정보를 넣는다
+                        scheduleParkedSplitMount();
                         return;
                     }
                     if (action.startsWith("split-pagename:")) {   // 1.0.24: 손으로 넘긴 마지막 페이지(이름)를 기억
@@ -2184,30 +2187,24 @@ public final class NavBarService extends Service {
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
         int left = splitLeftPx(size.x);
-        int width = splitPanelWidthPx(size.x);
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            width, Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT),   // 하단바 창(94px, 위 끝에 진행 막대)과 안 겹치게
-            // 순정 분할 창(com.mobis.splitscreen.right)은 OEM 종류 2045 로 층 21(211000)이라 TYPE_PHONE(층 3)은 그 밑에 깔려
-            // 안 보였다(실차 2026-12-01 dumpsys window). 앱 권한(SYSTEM_ALERT_WINDOW)으로 그 위에 갈 수 있는 건 TYPE_SYSTEM_ERROR 뿐.
-            // 순정 ▶ 닫기 단추(2026, 층 24)·헤즈업은 여전히 위. 후방 카메라(2035, 층 20)보다 위라 후진 방송에서 바로 닫는다(REARVIEW_ON).
-            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.OPAQUE);
-        params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = left;
-        params.setTitle("K8HomeSplitPanel");
+        WindowManager.LayoutParams params = splitPanelParams(size, false);
 
         if (splitParked != null) {
             final WebView parked = splitParked;
             boolean ready = splitParkedReady;
+            boolean mounted = splitParkedMounted;
+            handler.removeCallbacks(mountParkedSplit);
+            handler.removeCallbacks(releaseHiddenSplit);
             splitParked = null;
             splitParkedReady = false;
+            splitParkedMounted = false;
             try {
                 parked.onResume();
-                windows.addView(parked, params);
+                if (mounted) windows.updateViewLayout(parked, params);   // 투명 → 보이게(표면·타일 유지, 다시 그리기 거의 없음)
+                else windows.addView(parked, params);
                 OverlayCoordinator.onWindowAttached(OverlayCoordinator.P5_CONTENT_SPLIT);
                 splitPanel = parked;
-                Log.i(TAG, "Split panel attached (kept page, ready=" + ready + ")");
+                Log.i(TAG, "Split panel attached (kept page, ready=" + ready + ", mounted=" + mounted + ")");
                 guideExpanded = false;
                 syncGuide(route != null && route.snapshot().active);
                 syncClimateRail();
@@ -2216,6 +2213,9 @@ public final class NavBarService extends Service {
                 return;
             } catch (RuntimeException failure) {
                 Log.w(TAG, "Split panel re-attach failed", failure);
+                if (mounted) {
+                    try { windows.removeViewImmediate(parked); } catch (RuntimeException ignored) { }
+                }
                 destroySplitView(parked);   // 아래에서 새로 만든다
             }
         }
@@ -2249,6 +2249,30 @@ public final class NavBarService extends Service {
         }, 1000);
     }
 
+    /** 분할 칸 창 배치. parked=true 면 같은 자리·크기에 투명(보이지 않게)으로 두고 터치를 받지 않는다. */
+    private WindowManager.LayoutParams splitPanelParams(Point size, boolean parked) {
+        int left = splitLeftPx(size.x);
+        int width = splitPanelWidthPx(size.x);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            width, Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT),   // 하단바 창(94px, 위 끝에 진행 막대)과 안 겹치게
+            // 순정 분할 창(com.mobis.splitscreen.right)은 OEM 종류 2045 로 층 21(211000)이라 TYPE_PHONE(층 3)은 그 밑에 깔려
+            // 안 보였다(실차 2026-12-01 dumpsys window). 앱 권한(SYSTEM_ALERT_WINDOW)으로 그 위에 갈 수 있는 건 TYPE_SYSTEM_ERROR 뿐.
+            // 순정 ▶ 닫기 단추(2026, 층 24)·헤즈업은 여전히 위. 후방 카메라(2035, 층 20)보다 위라 후진 방송에서 바로 닫는다(REARVIEW_ON).
+            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.OPAQUE);
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.x = left;
+        params.setTitle("K8HomeSplitPanel");
+        if (parked) {
+            // TYPE_SYSTEM_ERROR 는 FLAG_LAYOUT_NO_LIMITS 가 안 먹어 화면 밖으로 못 뺀다(에뮬레이터 dumpsys: x=1928 이 1280 으로 당겨짐).
+            // 같은 자리·크기에서 창 투명도 0 + 터치 통과로 숨긴다. SurfaceFlinger 는 투명도 0 층을 합성하지 않는다.
+            params.alpha = 0f;
+            params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        }
+        return params;
+    }
+
     private void closeSplitPanel(String reason) {
         syncSplitButton(false);   // 우리 칸이 없으면 순정 ▶ 를 돌려준다(닫을 방법이 있게)
         WebView view = splitPanel;
@@ -2260,22 +2284,43 @@ public final class NavBarService extends Service {
         if (splitHybrid != null) splitHybrid.stop();
         stopSplitWeather();
         if (!sheetLyricsOpen) albumKey = "";
-        try {
-            windows.removeViewImmediate(view);
-        } catch (RuntimeException failure) {
-            Log.w(TAG, "Split panel removeView failed", failure);
-        }
         // 세션이 이어지면 페이지를 버리지 않고 보관한다(다음에 열 때 바로 그림). 오류·세션 끝은 버린다.
         boolean keep = !sessionEnded && wasReady && !reason.startsWith("page load failed")
-            && !"session ended".equals(reason) && !"service destroyed".equals(reason);
-        if (keep && splitParked == null) {
+            && !"session ended".equals(reason) && !"service destroyed".equals(reason)
+            && splitParked == null;
+        // 1.0.119: 하단바가 붙어 있는 동안은 창을 떼지 않고 투명하게만 숨긴다(다시 열 때 첫 그리기 정지 방지).
+        boolean mount = keep && attached && windows != null;
+        boolean moved = false;
+        if (mount) {
+            try {
+                Point size = new Point();
+                windows.getDefaultDisplay().getRealSize(size);
+                windows.updateViewLayout(view, splitPanelParams(size, true));
+                moved = true;
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Split panel park-hidden failed", failure);
+            }
+        }
+        if (!moved) {
+            try {
+                windows.removeViewImmediate(view);
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Split panel removeView failed", failure);
+            }
+        }
+        if (keep) {
             view.onPause();   // 보관 중엔 그리기·애니메이션을 멈춘다
             splitParked = view;
             splitParkedReady = true;
+            splitParkedMounted = moved;
+            if (moved) {
+                handler.removeCallbacks(releaseHiddenSplit);
+                handler.postDelayed(releaseHiddenSplit, HIDDEN_SPLIT_KEEP_MS);
+            }
         } else {
             destroySplitView(view);
         }
-        Log.i(TAG, "Split panel detached: " + reason + (keep ? " (kept)" : ""));
+        Log.i(TAG, "Split panel detached: " + reason + (keep ? (moved ? " (kept hidden)" : " (kept)") : ""));
         guideExpanded = false;
         syncGuide(route != null && route.snapshot().active);
         syncClimateRail();
@@ -2330,6 +2375,11 @@ public final class NavBarService extends Service {
     private int prewarmFails;
 
     private void prewarmSplitPanel() {
+        // 1.0.119: 홈에 다녀와 창에서만 떼어 둔 보관 칸은 다시 투명하게 붙여 첫 그리기를 미리 끝낸다.
+        if (splitParked != null && splitParkedReady && !splitParkedMounted && splitPanel == null) {
+            scheduleParkedSplitMount();
+            return;
+        }
         // 폴링마다 불려도 예약은 하나만(다시 걸면 영영 안 돈다). 페이지 오류가 3번이면 이번 세션은 미리 불러 두지 않는다.
         if (!ownSplitPanel() || sessionEnded || prewarmPending || prewarmFails >= 3
                 || splitParked != null || splitPanel != null || splitPanelFailed) return;
@@ -2356,12 +2406,87 @@ public final class NavBarService extends Service {
 
     private void dropParkedSplit() {
         handler.removeCallbacks(prewarmSplit);
+        handler.removeCallbacks(mountParkedSplit);
+        handler.removeCallbacks(releaseHiddenSplit);
         prewarmPending = false;
         WebView view = splitParked;
+        boolean mounted = splitParkedMounted;
         splitParked = null;
         splitParkedReady = false;
-        if (view != null) destroySplitView(view);
+        splitParkedMounted = false;
+        if (view != null) {
+            if (mounted && windows != null) {
+                try { windows.removeViewImmediate(view); } catch (RuntimeException ignored) { }
+            }
+            destroySplitView(view);
+        }
     }
+
+    /** 투명하게 붙여 둔 보관 칸을 창에서만 뗀다(웹뷰·페이지는 유지). 하단바가 떨어질 때(홈 복귀 등) 쓴다. */
+    private void unmountParkedSplit() {
+        handler.removeCallbacks(mountParkedSplit);
+        handler.removeCallbacks(releaseHiddenSplit);
+        if (splitParked == null || !splitParkedMounted) return;
+        splitParkedMounted = false;
+        try { windows.removeViewImmediate(splitParked); } catch (RuntimeException ignored) { }
+    }
+
+    private static final long PARKED_MOUNT_DELAY_MS = 2500L;
+    /**
+     * 투명 보관 칸은 그래픽 버퍼를 붙잡는다(에뮬레이터 Ashmem +10~18MB). 다시 여는 일은 대개 닫은 직후라
+     * 닫은 뒤(또는 미리 붙인 뒤) 이만큼 안 열면 창에서만 떼어 1.0.118 과 같은 메모리로 돌아간다(웹뷰는 보관).
+     */
+    private static final long HIDDEN_SPLIT_KEEP_MS = 60000L;
+
+    private final Runnable releaseHiddenSplit = new Runnable() {
+        @Override public void run() {
+            if (splitParked != null && splitParkedMounted && splitPanel == null) {
+                unmountParkedSplit();
+                Log.i(TAG, "Split panel hidden window released (idle)");
+            }
+        }
+    };
+
+    /** 미리 불러 둔 칸을 한가할 때 투명하게 붙여 첫 그리기를 미리 끝낸다(처음 열 때도 정지 없게). */
+    private long mountScheduledAt;
+
+    private void scheduleParkedSplitMount() {
+        if (splitParked == null || splitParkedMounted || !attached || sessionEnded) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - mountScheduledAt < PARKED_MOUNT_DELAY_MS) return;   // 이미 예약됨(폴링마다 불려도 미뤄지지 않게)
+        mountScheduledAt = now;
+        handler.removeCallbacks(mountParkedSplit);
+        handler.postDelayed(mountParkedSplit, PARKED_MOUNT_DELAY_MS);
+    }
+
+    private final Runnable mountParkedSplit = new Runnable() {
+        @Override public void run() {
+            final WebView view = splitParked;
+            if (view == null || splitParkedMounted || !attached || sessionEnded || windows == null || splitPanel != null) return;
+            if (panel != null || sheet != null || PopupGuardService.callActive) {   // 다른 창·통화 중이면 조금 더 미룬다
+                handler.postDelayed(this, 1000L);
+                return;
+            }
+            try {
+                Point size = new Point();
+                windows.getDefaultDisplay().getRealSize(size);
+                view.onResume();   // 첫 그리기(타일 올리기)를 끝내도록 잠시 깨운다
+                windows.addView(view, splitPanelParams(size, true));
+                splitParkedMounted = true;
+                Log.i(TAG, "Split panel prewarm mounted hidden");
+                handler.removeCallbacks(releaseHiddenSplit);
+                handler.postDelayed(releaseHiddenSplit, HIDDEN_SPLIT_KEEP_MS);
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (splitParked == view && splitParkedMounted) view.onPause();
+                    }
+                }, 1200L);
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Split panel prewarm mount failed", failure);
+                splitParkedMounted = false;
+            }
+        }
+    };
 
     /** 붙인 칸에 지금 곡·표지·가사를 넣는다(split-ready 와 같은 일). */
     private void sendSplitInitial() {
@@ -3690,6 +3815,7 @@ public final class NavBarService extends Service {
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
         closeSplitPanel(reason);
+        unmountParkedSplit();   // 1.0.119: 하단바가 떨어지면 투명 보관 칸도 창에서 뗀다(웹뷰는 보관)
         if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");   // 다시 붙을 때 지난 좌표 찍기 단추가 남지 않게
         pickRescanPending = false;
         handler.removeCallbacks(pickRescan);

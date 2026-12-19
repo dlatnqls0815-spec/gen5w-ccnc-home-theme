@@ -327,6 +327,13 @@ final class Map2dRoute {
     /** 1.0.67: 못 찾으면 넓혀 다시 찾기(RELAX)·회전 지점까지 이어 그리기(FALLBACK). PC 시험(tools/map2d_route_sim, 866회):
      *  다시 찾기는 맞음 +0.1~0.7%p 인데 틀림이 20→21~25 m 로 늘어 꺼 둠(실차 route-miss 기록으로 다시 볼 것).
      *  이어 그리기는 선이 아예 없을 때만(EMPTY_ONLY) 켜면 정확도 그대로, 늘 켜면 틀림 20→23.5 m. */
+    /** 1.0.119: 좌·우회전으로 칠 최소 꺾임(도). 35 → 25: 순정은 완만한 좌·우회전도 '좌회전'으로 알려 준다(PC 시험 맞음 +0.4%p, 틀림 -0.1 m). */
+    static float TURN_MIN_DEG = 25f;
+    /**
+     * 1.0.119: 회전 사이를 걷다 지난 갈래(거의 직진 ±FORK_DEG 갈래가 둘 이상)는 다음 회전을 찾아야 맞는 길로 확인된다.
+     * 다음 회전을 못 찾으면(no-match·stuck·ambig) 그 첫 갈래까지만 그린다(PC 시험: 틀림 15.4 → 6.8 m, 맞음 -0.4%p).
+     */
+    static float FORK_DEG = 45f;
     static boolean RELAX = false, FALLBACK_TO_TURN = true;
     static boolean FALLBACK_EMPTY_ONLY = true;
     static double FALLBACK_SHORT = 0;
@@ -338,16 +345,30 @@ final class Map2dRoute {
         double px, py, walked;
         final double[] hx = new double[6], hy = new double[6];
         int hn;
+        /**
+         * 1.0.119: 진입 방위를 잴 때 이 번호(hx 안)보다 앞 점은 쓰지 않는다(-1: 제한 없음). 회전 지점에서 정한다:
+         * 회전이 10~25 m 간격으로 붙으면 20 m 현이 앞 회전 전 길까지 닿아 방위가 70~90° 틀어져 맞는 갈림길을 버렸다
+         * (PC 시험 맞음 74.2 → 77.8%, 틀림 20.2 → 15.4 m).
+         */
+        int floor = -1;
+        /** 1.0.119: 마지막 회전 뒤 처음 지난 갈래 자리의 out.n(-1: 없음), follow 가 방금 갈래를 지났나(FORK_DEG). */
+        int forkMark = -1;
+        boolean forked;
         Cur copy() { return new Cur().set(this); }
         Cur set(Cur o) {
             c = o.c; i = o.i; dir = o.dir; px = o.px; py = o.py; walked = o.walked;
             System.arraycopy(o.hx, 0, hx, 0, hx.length);
             System.arraycopy(o.hy, 0, hy, 0, hy.length);
             hn = o.hn;
+            floor = o.floor;
+            forkMark = o.forkMark;
+            forked = o.forked;
             return this;
         }
         void clear() {
             c = i = dir = hn = 0;
+            floor = forkMark = -1;
+            forked = false;
             px = py = walked = 0;
         }
         void remember(double x, double y) {
@@ -355,6 +376,7 @@ final class Map2dRoute {
                 System.arraycopy(hx, 1, hx, 0, hx.length - 1);
                 System.arraycopy(hy, 1, hy, 0, hy.length - 1);
                 hn--;
+                if (floor >= 0) floor--;
             }
             hx[hn] = x;
             hy[hn] = y;
@@ -598,6 +620,8 @@ final class Map2dRoute {
             u.c = best.oc;
             u.i = best.ni;
             u.dir = best.od;
+            u.floor = u.hn - 1;   // 회전 지점: 다음 회전의 진입 방위는 여기서부터 잰다
+            u.forkMark = -1;      // 회전을 찾았으니 여기까지는 확인됨
             if (firstTurnPt < 0) {
                 firstTurnPt = out.n / 2 - 1;
                 firstTurnRoadId = g.ID[best.oc];
@@ -609,6 +633,8 @@ final class Map2dRoute {
                 break;
             }
         }
+        // 1.0.119: 다음 회전을 못 찾았으면 마지막 회전 뒤 처음 지난 갈래까지만(그 뒤는 다른 갈래였을 수 있다)
+        if (u.forkMark >= 4 && u.forkMark < out.n && (stop == "no-match" || stop == "stuck" || stop == "ambig")) out.n = u.forkMark;
         if (out.n < 4) return null;
         float[] res = new float[out.n];
         System.arraycopy(out.pts, 0, res, 0, out.n);
@@ -662,7 +688,8 @@ final class Map2dRoute {
     /** 지금 점에서 들어온 방위(뒤로 CHORD_M 쯤 떨어진 지난 점 기준). */
     private static float inBearing(Cur u, double mpu) {
         int j = u.hn - 2;
-        while (j > 0 && hyp(u.px - u.hx[j], u.py - u.hy[j]) * mpu < CHORD_M) j--;
+        int lo = u.floor > 0 ? u.floor : 0;
+        while (j > lo && hyp(u.px - u.hx[j], u.py - u.hy[j]) * mpu < CHORD_M) j--;
         if (j < 0) return 0;
         return bearing(u.hx[j], u.hy[j], u.px, u.py);
     }
@@ -685,7 +712,7 @@ final class Map2dRoute {
         String curName = g.NM[u.c];
         int curCls = g.CLS[u.c];
         int curLayer = g.layerOf(u.c);
-        int bc = -1, bi = -1, bd = 0, options = 0;
+        int bc = -1, bi = -1, bd = 0, options = 0, nearStraight = 0;
         float bestAbs = 999, bestA = 999;
         for (int r = 0; r < refs.length; r += 2) {
             int oc = refs[r], oi = refs[r + 1];
@@ -698,6 +725,7 @@ final class Map2dRoute {
                 float a = angleDiff(outBearing(g, u.px, u.py, oc, ni, od, mpu), inH);
                 if (Math.abs(a) > 150) continue;   // 되돌아가는 쪽(분리 도로 반대편 등)은 갈래로 치지 않는다
                 options++;
+                if (Math.abs(a) <= FORK_DEG && g.CLS[oc] < 6) nearStraight++;
                 int oLayer = g.layerOf(oc);
                 float layerCost;
                 if (preferLayer != LAYER_NONE) {
@@ -714,6 +742,7 @@ final class Map2dRoute {
         }
         // 갈래가 하나뿐이면(갈림길 아님) 급하게 굽어도 따라간다. 갈림길에서 70도 넘게 꺾어야 하면 애매해서 멈춘다.
         if (bc < 0 || Math.abs(bestA) >= (options == 1 ? 160 : 70)) return false;
+        u.forked = nearStraight >= 2;
         u.c = bc;
         u.i = bi;
         u.dir = bd;
@@ -786,6 +815,7 @@ final class Map2dRoute {
             }
             arrive(g, u, mpu, out);
             if (!follow(g, u, mpu, preferLayer)) return false;
+            if (u.forked && u.forkMark < 0) u.forkMark = out.n;
         }
         return false;
     }
@@ -796,6 +826,7 @@ final class Map2dRoute {
             if (u.walked + distToNext(g, u, mpu) >= lo) return true;
             arrive(g, u, mpu, out);
             if (!follow(g, u, mpu, LAYER_NONE)) return false;
+            if (u.forked && u.forkMark < 0) u.forkMark = out.n;
         }
         return false;
     }
@@ -841,8 +872,8 @@ final class Map2dRoute {
                             if (kind == MapMotionView.TURN_UTURN) match = Math.abs(a) > 120;
                             else if (kind == MapMotionView.TURN_KEEP_LEFT) match = a < -4 && a > -75 - slack;
                             else if (kind == MapMotionView.TURN_KEEP_RIGHT) match = a > 4 && a < 75 + slack;
-                            else if (kind == MapMotionView.TURN_LEFT) match = a < -35 + slack && a > -150;
-                            else if (kind == MapMotionView.TURN_RIGHT) match = a > 35 - slack && a < 150;
+                            else if (kind == MapMotionView.TURN_LEFT) match = a < -TURN_MIN_DEG + slack && a > -150;
+                            else if (kind == MapMotionView.TURN_RIGHT) match = a > TURN_MIN_DEG - slack && a < 150;
                             else match = false;
                             if (!match) continue;
                             int oCls = g.CLS[oc];
@@ -971,6 +1002,11 @@ final class Map2dRoute {
     /** 단위 좌표(아래로 y 증가)에서 북쪽 0도·시계방향 방위각. */
     /** 1.0.60 도로 자석: 이 거리(m) 밖 도로엔 붙이지 않는다. */
     static final double SNAP_M = 28;
+    /**
+     * 1.0.118: 직전에 붙은 조각 덤(m 상당). 5 → 7: 옆 평행 도로로 튀는 일이 줄었다(PC SnapSim 쏠림 5 m: 엉뚱한 도로 1.70 → 1.57%,
+     * 튐 298 → 261번, 위치 오차 그대로). 9 는 조금 더 줄지만 진출로에서 큰길에 더 오래 붙어 있을 수 있어 7.
+     */
+    static final double SNAP_PREV_BONUS = 7.0;
 
     /**
      * 1.0.60 도로 자석(표시 전용 맵 매칭). (cx,cy) 둘레 SNAP_M 안에서 진행 방향과 맞는 도로 구간을 골라
@@ -991,7 +1027,7 @@ final class Map2dRoute {
         for (int c = 0; c < nRoads; c++) {
             if (cx < g.minX[c] - maxD || cx > g.maxX[c] + maxD || cy < g.minY[c] - maxD || cy > g.maxY[c] + maxD) continue;
             int[] p = g.P[c];
-            double bonus = c == prevC ? 5.0
+            double bonus = c == prevC ? SNAP_PREV_BONUS
                 : prevName != null && prevName.length() > 0 && g.CLS[c] == prevCls && prevName.equals(g.NMN[c]) ? 3.5 : 0.0;
             if (routeId >= 0 && g.ID[c] == routeId) bonus += 3.0;
             // 주차장·건물 통로(service)·보행로는 큰길 옆에 붙어 있어 GPS 오차로 잘못 붙기 쉽다

@@ -19,6 +19,7 @@ ap.add_argument('--seed', type=int, default=7)
 ap.add_argument('--base', default='HEAD', help='옛 방식으로 쓸 git 판(기본 HEAD)')
 ap.add_argument('-v', action='store_true')
 ap.add_argument('rest', nargs='*')
+ap.add_argument('--route', help='src 대신 쓸 Map2dRoute.java(실험 사본, 개선 전후 비교용)')
 ap.add_argument('--probe', help='다른 시험 클래스(.java, 패키지 io.github.k8home)를 함께 컴파일해 그 main 을 지도 자료 경로로 실행')
 a = ap.parse_args()
 
@@ -27,7 +28,7 @@ with tempfile.TemporaryDirectory() as tmp:
     pkg = t / 'src/io/github/k8home'
     pkg.mkdir(parents=True)
     shutil.copy(SRC / 'Map2dData.java', pkg)
-    shutil.copy(SRC / 'Map2dRoute.java', pkg)
+    shutil.copy(a.route or (SRC / 'Map2dRoute.java'), pkg / 'Map2dRoute.java')
     old = subprocess.check_output(['git', 'show', a.base + ':src/io/github/k8home/Map2dRoute.java'], cwd=ROOT).decode('utf-8')
     (pkg / 'Map2dRouteOld.java').write_text(re.sub(r'\bMap2dRoute\b', 'Map2dRouteOld', old), encoding='utf-8')
     mm = (SRC / 'MapMotionView.java').read_text(encoding='utf-8')
