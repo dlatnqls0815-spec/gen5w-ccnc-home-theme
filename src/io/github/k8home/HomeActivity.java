@@ -591,15 +591,49 @@ public class HomeActivity extends Activity {
     private final Runnable syncControlsTask = new Runnable() {
         @Override public void run() { runControlsSyncOffUi(); }
     };
+    // 첫 홈 화면이 준비된 뒤에만 다음 내비 진입용 WebView를 만든다.
+    // 실제 내비 실행은 이 예약과 무관하게 NavBarService에서 바로 처리한다.
+    private long barWarmupAfter;
+    private boolean touchingHome;
+    private final Runnable warmBarWhenIdle = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || !pageReady || isDestroyed() || isFinishing()
+                    || !hasWindowFocus() || touchingHome || SplitExtension.hasBar()) return;
+            NavBarService.prewarm(getApplicationContext());
+            barWarmupAfter = 0;
+        }
+    };
+
+    private void scheduleBarWarmup() {
+        uiHandler.removeCallbacks(warmBarWhenIdle);
+        if (!activityResumed || !pageReady || !hasWindowFocus() || touchingHome || barWarmupAfter == 0) return;
+        uiHandler.postDelayed(warmBarWhenIdle, Math.max(850L, barWarmupAfter - SystemClock.uptimeMillis()));
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_DOWN) {
+            touchingHome = true;
+            if (barWarmupAfter != 0) uiHandler.removeCallbacks(warmBarWhenIdle);
+        } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+            touchingHome = false;
+            if (barWarmupAfter != 0) scheduleBarWarmup();
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean syncOnReturn;
     private final Runnable resumeDeferredSync = new Runnable() {
         @Override public void run() {
             if (isFinishing() || isDestroyed() || !activityResumed) return;
             checkPendingSavedPlace();
-            syncSavedPlaces();
-            syncFlags();
-            syncSystemSettings();
+            // 첫 로딩에서는 onPageFinished의 pushAllToPage가 이 값을 이미 전달한다.
+            if (syncOnReturn) {
+                syncSavedPlaces();
+                syncFlags();
+                syncSystemSettings();
+            }
             refreshVehicleSettings();
-            NavBarService.prewarm(getApplicationContext());
         }
     };
     private final Runnable applyPendingNature = new Runnable() {
@@ -905,6 +939,7 @@ public class HomeActivity extends Activity {
                     try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
                 }
             });
+            if (media.source.isEmpty()) syncLiveAudioModeAsync();
             if ("usb".equals(media.source) && !hasRealTrack && coverArt != null) {
                 UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, true);
                 coverArt.probeUsbNow();
@@ -1099,6 +1134,8 @@ public class HomeActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (PAGE.equals(url)) {
                     pageReady = true;
+                    barWarmupAfter = SystemClock.uptimeMillis() + 3200L;
+                    scheduleBarWarmup();
                     pushAllToPage();
                     syncStockSplit();
                     openPendingHome();
@@ -1350,6 +1387,8 @@ public class HomeActivity extends Activity {
     @Override protected void onPause() {
         SplitExtension.forget(extensionChanged);
         activityResumed = false;
+        touchingHome = false;
+        uiHandler.removeCallbacks(warmBarWhenIdle);
         CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
         if (pageReady && web != null) web.evaluateJavascript("window.K8Home && window.K8Home.clearQuickFromMap && window.K8Home.clearQuickFromMap()", null);
         NavBarService.completeHomeHandoff(0L);
@@ -1379,6 +1418,11 @@ public class HomeActivity extends Activity {
         SplitExtension.listen(extensionChanged);
         SplitExtension.refresh(this);
         activityResumed = true;
+        syncOnReturn = pageReady;
+        if (pageReady) {
+            if (barWarmupAfter == 0) barWarmupAfter = SystemClock.uptimeMillis();
+            scheduleBarWarmup();
+        }
         syncLiveAudioModeAsync();
         UsbMusicClient.get(this).setClientActive("home", true, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
@@ -1413,7 +1457,7 @@ public class HomeActivity extends Activity {
             }
         }
         if (!reopenedMapFromSearch) {
-            refreshStockProfilePhotos();
+            if (pageReady) refreshStockProfilePhotos();  // 첫 실행 때는 pushAllToPage에서 한 번만 읽는다.
             NavBarService.suppressRestartUntil = SystemClock.elapsedRealtime() + 1000;
             if (!resumeAnimArmed || !NavBarService.prepareHomeHandoff()) {
                 stopService(new Intent(this, NavBarService.class));
@@ -1427,7 +1471,7 @@ public class HomeActivity extends Activity {
         if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
         syncStockSplit();   // 내비에서 분할을 켜고/끄고 왔으면 테마 분할 칸도 같게
         syncProjection();
-        if (media.source.isEmpty()) syncVehicle();   // 테마가 다시 켜진 뒤 소스를 모르면(자연의 소리는 바뀔 때만 알림) 순정 모드를 읽는다
+        if (media.source.isEmpty()) syncVehicle();   // 비동기 조회 중에는 이미 수신한 모드만 반영한다.
         // 홈 복귀 미세 슬라이드·긴 감속 애니메이션(340ms + 2프레임 대기) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.postDelayed(resumeDeferredSync, 420);
@@ -1665,7 +1709,7 @@ public class HomeActivity extends Activity {
         // Before any media widget broadcast arrives, start from the stock current audio mode.
         if (media.source.isEmpty()) {
             int mode = vehicle.snapshot().optInt("audioMode", -1);
-            if (mode <= 0) mode = StockRadio.currentMode(this);
+            // onResume에서 이미 오디오 작업 스레드가 조회 중이다. 화면에서 재조회하지 않는다.
             if (mode > 0) {
                 android.os.Bundle extras = new android.os.Bundle();
                 extras.putInt("com.hkmc.mode.EXTRA_MODE_TYPE", mode);
@@ -1960,10 +2004,34 @@ public class HomeActivity extends Activity {
         });
     }
 
+    // 패키지 정보와 키보드 목록 조회는 화면 스레드를 막지 않는다.
+    // 차량 설정 조회가 먼저 끝나도 같은 안드로이드 설정을 다시 읽지 않는다.
+    private String androidSettingsJson;
+    private final Runnable readAndroidSettings = new Runnable() {
+        @Override public void run() {
+            final String value = HeadUnitInfo.androidSettings(getApplicationContext()).toString();
+            uiHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (isDestroyed() || isFinishing()) return;
+                    androidSettingsJson = value;
+                    pushSystemSettings();
+                }
+            });
+        }
+    };
+
     private void syncSystemSettings() {
         if (!pageReady) return;
+        Handler worker = controlsWorker();
+        if (worker == null) return;
+        worker.removeCallbacks(readAndroidSettings);
+        worker.post(readAndroidSettings);
+    }
+
+    private void pushSystemSettings() {
+        if (!pageReady || androidSettingsJson == null) return;
         String script = "window.K8Home.systemSettingsChanged("
-            + javascriptString(HeadUnitInfo.androidSettings(this).toString()) + ","
+            + javascriptString(androidSettingsJson) + ","
             + javascriptString(vehicleSettings.toString()) + ")";
         if (script.equals(lastSystemSettingsScript)) return;
         lastSystemSettingsScript = script;
@@ -1981,7 +2049,7 @@ public class HomeActivity extends Activity {
                         readingVehicleSettings = false;
                         if (isDestroyed()) return;
                         vehicleSettings = settings;
-                        syncSystemSettings();
+                        pushSystemSettings();
                     }
                 });
             }
@@ -1994,6 +2062,8 @@ public class HomeActivity extends Activity {
             && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
         if (splitMapPreview != null) splitMapPreview.setActive(hasFocus && activityResumed
             && splitSlot.getVisibility() == View.VISIBLE);
+        if (!hasFocus) touchingHome = false;
+        scheduleBarWarmup();
         if (hasFocus) syncControls();
     }
 

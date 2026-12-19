@@ -6646,7 +6646,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   // 앱 페이지(apps1~apps4)마다 독립된 상설 <section>을 유지해 전환 끝 DOM 재조립·깜빡임과 뚝 점프를 없앤다.
   var appsPagePanels = {};
   var appsPageRendered = {};
-  var appsWarmupTimers = [];
+  var appsWarmupTimer = 0, appsWarmupIndex = 0;
+  var appsWarmupAfter = perfNow() + 5000;
 
   function appsPanelFor(page) {
     if (!isAppsPage(page)) return null;
@@ -14828,6 +14829,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (next !== state.page && state.reordering && !isAppsPage(next)) { state.reordering = false; setClass(shell, 'reordering-apps', false); invalidateAppsCache(); }
     if (next !== 'settings' && next !== 'search') settingsSection = '';
     state.page = next;
+    if (prevDeck !== (homeOrder.indexOf(next) >= 0)) queueAppsWarmup(900);
     syncVisibleLyrics();
     if (next === 'home') layoutHomeCards();
     /* 0.5.0-test18: ccNC 앱 화면(라디오·자연의 소리·날씨·하이브리드)도 상단 머리글을 쓰는 전체 화면이라
@@ -15276,18 +15278,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   // 초기 로드 유휴 시점과 카드 배치 변경 후 apps1~apps4를 1페이지씩 시간차로 화면 밖 실제 크기에 미리 그려
   // 전체 메뉴 어느 페이지로 넘겨도 첫 프레임 캔버스 생성 끊김과 아이콘 비율 왜곡을 없앤다.
-  // 1.0.11: 홈이 아닌 화면에 머무는 동안 페이지마다 0.7초마다 다시 예약하며 타이머 번호를 끝없이 쌓았다.
-  // 페이지마다 대기 타이머 하나만 두고, 홈 밖에서는 3초 간격으로만 다시 본다.
-  var appsWarmupWait = {};
+  // 사용자가 연 페이지는 즉시 그리고, 숨은 앱 목록만 유휴 시간에 한 쪽씩 준비한다.
   function warmupSingleAppsPage(page) {
-    if (appsPageRendered[page]) return;
-    if (!appsPageUsed(page)) { appsPageRendered[page] = true; return; }   // 타일 없는 빈 뒷페이지는 그릴 것이 없다
-    var offDeck = homeOrder.indexOf(state.page) < 0;
-    if (touchBusy() || offDeck) {
-      window.clearTimeout(appsWarmupWait[page]);
-      appsWarmupWait[page] = window.setTimeout(function () { warmupSingleAppsPage(page); }, offDeck ? 3000 : 700);
-      return;
-    }
     var el = appsPanelFor(page);
     if (!el || !el.hidden) return;
     el.style.visibility = 'hidden';
@@ -15302,20 +15294,34 @@ button.detail-settings-row.switch-row .stock-row-note {
     el.style.visibility = '';
   }
 
-  function scheduleAppsWarmup(baseDelay) {
-    for (var i = 0; i < appsWarmupTimers.length; i++) window.clearTimeout(appsWarmupTimers[i]);
-    appsWarmupTimers = [];
-    for (var wp in appsWarmupWait) window.clearTimeout(appsWarmupWait[wp]);
-    appsWarmupWait = {};
-    ensureAppsPanels();
-    var start = typeof baseDelay === 'number' ? baseDelay : 550;
-    appPages.forEach(function (page, idx) {
-      appsWarmupTimers.push(window.setTimeout(function () {
-        warmupSingleAppsPage(page);
-      }, start + idx * 320));
-    });
+  function queueAppsWarmup(delay) {
+    window.clearTimeout(appsWarmupTimer);
+    appsWarmupTimer = 0;
+    if (document.hidden || appsWarmupIndex >= appPages.length || (homeOrder && homeOrder.indexOf(state.page) < 0)) return;
+    appsWarmupTimer = window.setTimeout(runAppsWarmup, Math.max(delay, appsWarmupAfter - perfNow()));
   }
-  scheduleAppsWarmup(550);
+
+  function runAppsWarmup() {
+    appsWarmupTimer = 0;
+    if (document.hidden || homeOrder.indexOf(state.page) < 0) return;
+    if (touchBusy()) {
+      queueAppsWarmup(700);
+      return;
+    }
+    while (appsWarmupIndex < appPages.length) {
+      var page = appPages[appsWarmupIndex++];
+      if (appsPageRendered[page] || !appsPageUsed(page)) continue;
+      warmupSingleAppsPage(page);
+      queueAppsWarmup(480);
+      break;
+    }
+  }
+
+  function scheduleAppsWarmup(baseDelay) {
+    appsWarmupIndex = 0;
+    queueAppsWarmup(baseDelay);
+  }
+  scheduleAppsWarmup(5000);
 
   function syncNativeMapSlot() {
     syncNativeSplitMap();
@@ -18086,6 +18092,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   window.addEventListener('blur', cancelGestureAndFling);
   document.addEventListener('visibilitychange', function () {
     setClass(shell, 'is-hidden', !!document.hidden);
+    queueAppsWarmup(1200);
     if (document.hidden) {
       wasBackgrounded = true;
       window.clearTimeout(bgResetTimer);

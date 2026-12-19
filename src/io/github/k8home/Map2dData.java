@@ -2,8 +2,6 @@ package io.github.k8home;
 
 import android.util.Log;
 
-import java.io.ByteArrayInputStream;
-import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -137,16 +135,22 @@ final class Map2dData {
             }
             byte[] m = new byte[metaLen];
             r.readFully(m);
-            byte[] index = new byte[count * 20];
-            r.readFully(index);
-            DataInputStream in = new DataInputStream(new ByteArrayInputStream(index));
+            // 전국 색인 전체를 임시 복제하지 않고 항목 경계에 맞춰 최대 40 KiB씩 읽는다.
+            final int entryBytes = 20, chunkEntries = 2048;
+            if (r.length() - r.getFilePointer() < (long) count * entryBytes) throw new IOException("short index");
+            Reader index = new Reader(new byte[Math.min(count, chunkEntries) * entryBytes]);
             int[] tx = new int[count], ty = new int[count], len = new int[count];
             long[] off = new long[count];
-            for (int i = 0; i < count; i++) {
-                tx[i] = in.readInt();
-                ty[i] = in.readInt();
-                off[i] = in.readLong();
-                len[i] = in.readInt();
+            for (int start = 0; start < count; start += chunkEntries) {
+                int end = Math.min(start + chunkEntries, count);
+                r.readFully(index.b, 0, (end - start) * entryBytes);
+                index.p = 0;
+                for (int i = start; i < end; i++) {
+                    tx[i] = index.i32();
+                    ty[i] = index.i32();
+                    off[i] = ((long) index.i32() << 32) | (index.i32() & 0xffffffffL);
+                    len[i] = index.i32();
+                }
             }
             return new Map2dData(f, r, zoom, new String(m, UTF8), tx, ty, off, len);
         } catch (IOException | RuntimeException bad) {
