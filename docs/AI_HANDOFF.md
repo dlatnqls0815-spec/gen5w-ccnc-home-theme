@@ -1,5 +1,12 @@
 # K8 Gen5W 홈
 
+## 1.0.121 · 분할 칸 페이지 순환 + 홈 2D 지도 테마별 도착 표시 (2026-12-19, PC·에뮬레이터 검증, 실차 미설치)
+
+- **분할 칸 순환(`assets/split_panel.html`)**: 마지막 페이지에서 위로 밀면 첫 페이지, 첫 페이지에서 아래로 밀면 마지막 페이지(사용자 요청: 끝에서 막힘). 넘어갈 페이지를 잠깐 끝 다음(또는 첫 앞, `top: N*100%` / `-100%`) 자리로 옮겨 이어지게 밀고(`wrapPrep`), 170ms 슬라이드 뒤 제자리로 돌리고 애니메이션 없이 맞춤(`finishWrap` → `goToPage(t, true, false, true)`, 새 인자 `noAnim`). 끌던 중엔 고무줄(0.25배) 대신 넘어갈 페이지가 보임(1장뿐이면 예전 고무줄). 순환 중 새 터치·페이지 목록 변경(`syncPageLayout`)은 먼저 마무리. 위젯 모드는 애니메이션 없이 바로.
+- **도착 표시(`Map2dView.drawDest`)**: 목적지(`hasDest` + 길안내/회전 목록 있을 때, 도우미 "D" 좌표) 자리에 테마별 핀을 똑바로 세워 그림(지도는 돌아도 핀은 안 돎, 화면 밖이면 생략, 차 표시가 위). 그림 원본 `tools/dest_markers/{none,xmas,capy,cat,city}.svg` → `node tools/dest_markers/render.cjs` → `res/drawable-nodpi/k8_dest_*.png`(160×200, 핀 끝 y=180). 기본=청록 핀+체크 깃발, 크리스마스=빨강 핀+눈·선물·별, 카피바라=갈색 핀+온천·유자, 치즈냥=노랑 고양이 귀 핀+발바닥, 시티팝=분홍 네온 핀+별. 크기 `DEST_H` 66(×unit). 목적지 설정·해제 때 `invalidate()` 추가. 그리기 1프레임에 drawBitmap 1번, 객체 생성 없음.
+- **에뮬레이터 확인**: 분할 칸 앨범→가사→날씨→앨범(순환), 첫 페이지 아래로→날씨, 살짝 밀다 놓은 뒤 순서 유지. 홈 지도 5테마 도착 표시 사진. 사진 `captures/dest/`(커밋 제외). 크래시 없음.
+- 검사: bar_guard 32개 일치, c30_check 0곳(index·navbar·split_panel), legacy_clamp 통과, check_packages 통과(`PYTHONUTF8=1` 로 `k8_split/pack.py` 먼저 — 안 하면 cp949 오류, 홈 USB zip 을 `private/k8-overlay-bench/home/`·APK 를 `build/` 에 복사해야 함). 검수본 `deliverables/검수전/k8home-1.0.121.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.121-USB.zip`(sha256 fe501920…). 미확인: 실차 끌기 중 순환 체감 프레임, 실차 순정 목적지 좌표와 핀 위치 일치.
+
 ## 1.0.120 · 음원 탭을 눌렀는데 음원이 안 바뀌면 재생 정보가 풀리던 문제 (2026-12-19, 에뮬레이터 재현·검증, 실차 미설치)
 
 - **실차 보고**: 버튼을 여기저기 누르다 보면 홈 미디어 카드의 곡 제목이 없어지고, 미디어 탭에 들어가면 왼쪽 '미디어'(허브)가 눌려 있음. USB 를 누르면 제목이 돌아옴.

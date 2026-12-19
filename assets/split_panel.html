@@ -2697,6 +2697,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   }
   function pageEl(name) { return document.getElementById('page-' + name); }
   function syncPageLayout() {
+    if (wrapTimer) finishWrap();
+    wrapEl = null;
     var was = currentPageName();
     var list = [];
     for (var i = 0; i < pageOrder.length; i++) {
@@ -2917,14 +2919,55 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   }
   document.addEventListener('visibilitychange', syncHybridLive, false);
 
+  /* 1.0.121: 페이지 순환. 마지막에서 더 올리면 첫 페이지, 첫 페이지에서 더 내리면 마지막 페이지.
+     넘어갈 페이지를 잠깐 끝 바로 다음(또는 첫 앞) 자리로 옮겨 이어지듯 밀고, 다 밀리면 제자리로 돌린 뒤 애니메이션 없이 맞춘다. */
+  var wrapEl = null, wrapTimer = 0, wrapTarget = -1;
+  function wrapPrep(dir) {
+    if (PAGE_COUNT < 2) return false;
+    var el = pageEl(dir > 0 ? visiblePages[0] : visiblePages[PAGE_COUNT - 1]);
+    if (!el) return false;
+    if (wrapEl && wrapEl !== el) wrapClear();
+    wrapEl = el;
+    el.style.top = (dir > 0 ? PAGE_COUNT * 100 : -100) + '%';
+    return true;
+  }
+  function wrapClear() {
+    if (!wrapEl) return;
+    var idx = visiblePages.indexOf(wrapEl.id.replace(/^page-/, ''));
+    wrapEl.style.top = (Math.max(0, idx) * 100) + '%';
+    wrapEl = null;
+  }
+  function finishWrap() {
+    if (!wrapTimer) return;
+    clearTimeout(wrapTimer);
+    wrapTimer = 0;
+    wrapClear();
+    var t = wrapTarget;
+    wrapTarget = -1;
+    if (t >= 0 && t < PAGE_COUNT) goToPage(t, true, false, true);
+    else applyPagesTransform(0, false);
+  }
+  function wrapGo(dir) {
+    if (wrapTimer) finishWrap();
+    if (PAGE_COUNT < 2) { applyPagesTransform(0, true); return; }
+    var target = dir > 0 ? 0 : PAGE_COUNT - 1;
+    if (document.body.classList.contains('widget')) { wrapClear(); goToPage(target, true); return; }
+    if (!wrapPrep(dir)) { goToPage(target, true); return; }
+    wantedPageName = '';
+    var virt = dir > 0 ? PAGE_COUNT : -1;
+    applyPagesTransform(-(virt - currentPage) * cardHeight, true);
+    wrapTarget = target;
+    wrapTimer = setTimeout(finishWrap, 185);
+  }
+
   var pageSettleTimer = 0;
-  function goToPage(next, emit, restoring) {
+  function goToPage(next, emit, restoring, noAnim) {
     if (!restoring) wantedPageName = '';   // 손으로 넘기면 기억해 둔 페이지 맞추기를 그만둔다
     var clamped = Math.max(0, Math.min(PAGE_COUNT - 1, next));
     var changed = clamped !== currentPage;
     currentPage = clamped;
     var isWidget = document.body.classList.contains('widget');
-    applyPagesTransform(0, !isWidget && !restoring);
+    applyPagesTransform(0, !isWidget && !restoring && !noAnim);
     updateDots();
     if (pageSettleTimer) { clearTimeout(pageSettleTimer); pageSettleTimer = 0; }
     var name = currentPageName();
@@ -2956,7 +2999,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       }
     };
     // 1.0.91: 손으로 스와이프해 넘길 때는 170ms 슬라이드 애니메이션 도중 동기 리플로우(가사·마퀴·하이브리드 DOM·Java IPC)를 미뤄 60fps 유지.
-    if (changed && !restoring && !document.body.classList.contains('widget')) {
+    if (changed && !restoring && !noAnim && !document.body.classList.contains('widget')) {
       pageSettleTimer = setTimeout(finishSettle, 185);
     } else {
       finishSettle();
@@ -3111,7 +3154,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   function cancelDrag() {
     cancelDragRaf();
     if (!drag) return;
-    if (drag.axis === 'y') applyPagesTransform(0, true);
+    if (drag.axis === 'y') { applyPagesTransform(0, true); clearWrapLater(); }
     else if (drag.axis === 'x') applyCardTransform(0, true);
     drag = null;
   }
@@ -3134,7 +3177,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     return dt > 0 ? { vx: (last.sx - first.sx) / dt, vy: (last.sy - first.sy) / dt } : { vx: 0, vy: 0 };
   }
 
+  function clearWrapLater() {
+    if (wrapEl) setTimeout(function () { if (!drag && !wrapTimer) wrapClear(); }, 185);
+  }
   function startDrag(x, y, onButton, isMouse) {
+    if (wrapTimer) finishWrap();
     clearCardReset();
     applyCardTransform(0, false);
     drag = { x: x, y: y, maxMove: 0, axis: '', onButton: onButton, mouse: !!isMouse, samples: [{ sx: 0, sy: 0, t: Date.now() }] };
@@ -3156,8 +3203,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     }
     if (drag.axis === 'y') {
       var offset = m.sy;
-      if ((currentPage === 0 && offset > 0) || (currentPage === PAGE_COUNT - 1 && offset < 0)) {
-        offset = offset * 0.25;
+      var atTop = currentPage === 0 && offset > 0, atEnd = currentPage === PAGE_COUNT - 1 && offset < 0;
+      if (atTop || atEnd) {
+        if (!wrapPrep(atEnd ? 1 : -1)) offset = offset * 0.25;   // 1장뿐이면 예전처럼 고무줄
+      } else if (wrapEl) {
+        wrapClear();
       }
       scheduleDragTransform('y', offset);
     } else if (drag.axis === 'x') {
@@ -3180,16 +3230,19 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (d.axis === 'y' || (!d.axis && absY >= 24 && absY > absX)) {
       var yCommit = absY >= 32 || (absY >= 18 && Math.abs(vel.vy) > 0.28);
       if (yCommit && absY > absX) {
-        if (m.sy < 0 && currentPage < PAGE_COUNT - 1) {
-          goToPage(currentPage + 1, true);
+        if (m.sy < 0 && PAGE_COUNT > 1) {
+          if (currentPage < PAGE_COUNT - 1) { wrapClear(); goToPage(currentPage + 1, true); }
+          else wrapGo(1);
           return;
         }
-        if (m.sy > 0 && currentPage > 0) {
-          goToPage(currentPage - 1, true);
+        if (m.sy > 0 && PAGE_COUNT > 1) {
+          if (currentPage > 0) { wrapClear(); goToPage(currentPage - 1, true); }
+          else wrapGo(-1);
           return;
         }
       }
       applyPagesTransform(0, true);
+      clearWrapLater();
       return;
     }
     if (d.axis === 'x' || (!d.axis && m.sx > 48 && m.sx >= absY * 1.6)) {

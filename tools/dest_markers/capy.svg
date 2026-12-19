@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200" width="160" height="200">
+<defs>
+<linearGradient id="pin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b98a5e"/><stop offset="1" stop-color="#6a4426"/></linearGradient>
+<radialGradient id="face" cx="40%" cy="30%" r="75%"><stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#f1dcbc"/></radialGradient>
+<radialGradient id="yuzu" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ffd27a"/><stop offset="0.6" stop-color="#ff9f2e"/><stop offset="1" stop-color="#d9700f"/></radialGradient>
+<filter id="sh" x="-40%" y="-30%" width="180%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity="0.45"/></filter>
+</defs>
+<ellipse cx="80" cy="184" rx="20" ry="6" fill="#000" opacity="0.32"/>
+<g filter="url(#sh)"><path d="M80,180 C70,154 28,126 28,74 A52,52 0 1 1 132,74 C132,126 90,154 80,180 Z" fill="url(#pin)" stroke="#3e2613" stroke-width="3"/></g>
+<circle cx="80" cy="76" r="38" fill="url(#face)"/>
+<path d="M54,82 Q54,106 80,106 Q106,106 106,82 Z" fill="#7fc6d6" stroke="#5e3f24" stroke-width="4" stroke-linejoin="round"/>
+<path d="M50,82 L110,82" stroke="#5e3f24" stroke-width="4" stroke-linecap="round"/>
+<g fill="none" stroke="#e5703a" stroke-width="4.5" stroke-linecap="round">
+<path d="M66,74 Q60,66 66,58 Q72,50 66,44"/><path d="M80,74 Q74,66 80,58 Q86,50 80,42"/><path d="M94,74 Q88,66 94,58 Q100,50 94,44"/>
+</g>
+<g filter="url(#sh)"><circle cx="118" cy="30" r="17" fill="url(#yuzu)"/></g>
+<circle cx="112" cy="24" r="4.5" fill="#fff" opacity="0.55"/>
+<path d="M119,13 Q126,4 134,8 Q128,16 119,13 Z" fill="#5aa64a"/>
+</svg>

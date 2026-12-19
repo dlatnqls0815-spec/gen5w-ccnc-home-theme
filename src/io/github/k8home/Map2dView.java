@@ -701,6 +701,7 @@ final class Map2dView extends View {
             destPlan = null;
             routeReady = false;
             scheduleDestRoute(true);
+            invalidate();   // 1.0.121: 도착 표시를 바로 띄운다
         } else if (distChanged || destPlan == null) {
             scheduleDestRoute(false);
         }
@@ -717,6 +718,7 @@ final class Map2dView extends View {
         destReqSeq++;
         routeReady = false;
         routeBase = null;
+        invalidate();   // 1.0.121: 도착 표시도 지운다
     }
 
     /** 1.0.57/1.0.93: 순정 남은 회전 목록(첫 항목 m 는 차에서, 나머지는 앞 회전에서). null 이면 경로선 끔(단, 길안내 중이면 유지). */
@@ -972,6 +974,7 @@ final class Map2dView extends View {
         if (stats) statMark[1] = Debug.getThreadAllocCount();
         drawLabels(canvas, b, pal, pos, hd, scaleNow, carX, carY, w, h);
         if (stats) statMark[2] = Debug.getThreadAllocCount();
+        drawDest(canvas, pos, hd, scaleNow, carX, carY, w, h);
         drawCar(canvas, carX, carY, h);
         // 1.0.66 지도 오른쪽 아래 "© OpenStreetMap" 글자는 사용자 요청으로 뺌(개인 차량용).
         if (b.tiles == 0) note(canvas, pal, w, h, "이 지역 지도 자료 없음");
@@ -1027,6 +1030,42 @@ final class Map2dView extends View {
             carRect.set(x - 120f * k, y - 120f * k, x + 120f * k, y + 120f * k);
         }
         canvas.drawBitmap(bm, null, carRect, bmpPaint);
+    }
+
+    // 1.0.121 목적지(도착) 표시: tools/dest_markers/*.svg → res/drawable-nodpi/k8_dest_*.png(160×200, 핀 끝 = 아래 가운데 y 180).
+    // 지도는 돌지만 표시는 늘 똑바로 세운다. 화면 밖이면 그리지 않는다. 차 표시가 위에 온다.
+    private static final String[] DEST_RES = { "k8_dest_none", "k8_dest_xmas", "k8_dest_capy", "k8_dest_cat", "k8_dest_city" };
+    private final Bitmap[] destBmp = new Bitmap[DEST_RES.length];
+    private final boolean[] destBmpTried = new boolean[DEST_RES.length];
+    private final RectF destRect = new RectF();
+    private static final float DEST_H = 66f;
+
+    private void drawDest(Canvas canvas, double[] pos, float hd, double scaleNow, float carX, float carY, int w, int h) {
+        if (!hasDest || !(guiding || turns != null)) return;
+        double dx = (destX - pos[0]) * scaleNow, dy = (destY - pos[1]) * scaleNow;
+        double a = Math.toRadians(-hd), c = Math.cos(a), s = Math.sin(a);
+        float sx = (float) (carX + dx * c - dy * s), sy = (float) (carY + dx * s + dy * c);
+        float hh = DEST_H * unit(), hw = hh * 0.8f;
+        if (sx < -hw || sx > w + hw || sy < -hh * 0.2f || sy > h + hh) return;
+        int kind = Math.max(0, Math.min(DEST_RES.length - 1, pal(day, theme).car));
+        Bitmap bm = destBmp[kind];
+        if (bm == null && !destBmpTried[kind]) {
+            destBmpTried[kind] = true;
+            try {
+                int id = getResources().getIdentifier(DEST_RES[kind], "drawable", getContext().getPackageName());
+                if (id != 0) bm = destBmp[kind] = BitmapFactory.decodeResource(getResources(), id);
+            } catch (Throwable ignored) { }
+        }
+        if (bm == null) {   // 그림이 없을 때: 빨간 점
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(0xFFD9434F);
+            canvas.drawCircle(sx, sy, 9f * unit(), fill);
+            return;
+        }
+        // 핀 끝(그림 y 180/200)이 목적지에 닿게
+        float top = sy - hh * 0.9f;
+        destRect.set(sx - hw * 0.5f, top, sx + hw * 0.5f, top + hh);
+        canvas.drawBitmap(bm, null, destRect, bmpPaint);
     }
 
     // 1.0.66 차 표시 반지름(dp 비슷한 단위). 17 → 30 으로 키움(사용자 요청)

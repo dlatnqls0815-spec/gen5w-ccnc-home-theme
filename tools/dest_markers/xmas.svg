@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200" width="160" height="200">
+<defs>
+<linearGradient id="pin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef5a62"/><stop offset="1" stop-color="#8a1f2a"/></linearGradient>
+<linearGradient id="box" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fae6a"/><stop offset="1" stop-color="#1d6b3d"/></linearGradient>
+<radialGradient id="star" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff3b0"/><stop offset="1" stop-color="#e0a92e"/></radialGradient>
+<filter id="sh" x="-40%" y="-30%" width="180%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity="0.45"/></filter>
+</defs>
+<ellipse cx="80" cy="184" rx="20" ry="6" fill="#000" opacity="0.32"/>
+<g filter="url(#sh)"><path d="M80,180 C70,154 28,126 28,74 A52,52 0 1 1 132,74 C132,126 90,154 80,180 Z" fill="url(#pin)" stroke="#e0b44e" stroke-width="4"/></g>
+<path d="M36,52 Q44,26 80,22 Q116,26 124,52 Q116,46 108,54 Q100,44 92,54 Q84,44 76,54 Q68,44 60,54 Q52,44 44,54 Q40,48 36,52 Z" fill="#fff"/>
+<circle cx="80" cy="84" r="34" fill="#fff7ec"/>
+<rect x="58" y="76" width="44" height="30" rx="3" fill="url(#box)"/>
+<rect x="54" y="68" width="52" height="12" rx="3" fill="#2f8f55"/>
+<rect x="76" y="68" width="8" height="38" fill="#d9434f"/>
+<path d="M80,68 C70,54 58,60 66,68 Z M80,68 C90,54 102,60 94,68 Z" fill="#d9434f" stroke="#a52a35" stroke-width="2"/>
+<path d="M80,6 L84.5,16 L95,17 L87,24 L89.5,34 L80,28.5 L70.5,34 L73,24 L65,17 L75.5,16 Z" fill="url(#star)" stroke="#a87412" stroke-width="1.5"/>
+</svg>

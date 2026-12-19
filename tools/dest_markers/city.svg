@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200" width="160" height="200">
+<defs>
+<linearGradient id="pin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8fd2"/><stop offset="1" stop-color="#b0347e"/></linearGradient>
+<linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2f6a"/><stop offset="1" stop-color="#181332"/></linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="sh" x="-40%" y="-30%" width="180%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity="0.45"/></filter>
+</defs>
+<ellipse cx="80" cy="184" rx="20" ry="6" fill="#000" opacity="0.32"/>
+<g filter="url(#sh)"><path d="M80,180 C70,154 28,126 28,74 A52,52 0 1 1 132,74 C132,126 90,154 80,180 Z" fill="url(#pin)" stroke="#ffd1ec" stroke-width="3"/></g>
+<circle cx="80" cy="74" r="38" fill="url(#face)" stroke="#62e6ff" stroke-width="3" filter="url(#glow)"/>
+<g filter="url(#glow)">
+<path d="M80,46 L87.5,64 L106,65.5 L92,78 L96.5,96 L80,86.5 L63.5,96 L68,78 L54,65.5 L72.5,64 Z" fill="none" stroke="#ffe066" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<circle cx="104" cy="52" r="2.5" fill="#62e6ff"/><circle cx="56" cy="96" r="2" fill="#ff8fd2"/>
+<ellipse cx="62" cy="40" rx="22" ry="9" fill="#fff" opacity="0.45" transform="rotate(-30 62 40)"/>
+</svg>
