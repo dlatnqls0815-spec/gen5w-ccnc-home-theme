@@ -359,8 +359,9 @@ final class MapMotionView extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        int h = getHeight();
-        if (getWidth() <= 0 || h <= 0 || kmh < 0) return;
+        int hh = getHeight();
+        if (getWidth() <= 0 || hh <= 0 || kmh < 0) return;
+        float h = sizeUnit(getWidth(), hh);
         String text = String.valueOf(kmh);
         // 실측 ccNC 비율: 숫자 실제 높이 0.100h, 위 0.108h, 아래 단속 표지판 중심(cx=0.142h)과 수직 중앙 정렬
         speedPaint.setTextSize(100f);
@@ -455,15 +456,16 @@ final class MapMotionView extends View {
      * 1.0.68: 홈 2D 지도 왼쪽 아래 순정 ccNC 축척 버튼(단일 버튼 순환: AUTO -> 50m -> 100m -> AUTO).
      * 아래 가운데 차선 막대(drawLanes)와 하단 기준선·높이(0.130h)를 맞추고, 5개 테마 × 주/야간 색상을 따른다.
      */
-    private void drawScale(Canvas canvas, int w, int h) {
-        if (w <= 0 || h <= 0) return;
+    private void drawScale(Canvas canvas, int w, int hh) {
+        if (w <= 0 || hh <= 0) return;
+        float h = sizeUnit(w, hh);   // 1.0.126: 크기만 줄이고 자리는 실제 지도 칸 아래 기준
         float marginL = h * 0.034f, marginB = h * 0.035f;
         float btnH = h * 0.130f, btnW = h * 0.255f, radius = h * 0.028f;
-        float left = marginL, top = h - marginB - btnH;
+        float left = marginL, top = hh - marginB - btnH;
         scaleBox.set(left, top, left + btnW, top + btnH);
         float hitPad = h * 0.022f;
         scaleHit.set(Math.max(0f, scaleBox.left - hitPad), Math.max(0f, scaleBox.top - hitPad),
-            Math.min(w, scaleBox.right + hitPad), Math.min(h, scaleBox.bottom + hitPad));
+            Math.min(w, scaleBox.right + hitPad), Math.min(hh, scaleBox.bottom + hitPad));
 
         boolean isDefault = "none".equals(themeSeason);
         boolean lightTone = isDefault ? dark : themeDay;
@@ -539,9 +541,27 @@ final class MapMotionView extends View {
      * - 뒤 카드(그다음 회전): 앞 카드와 오른쪽 끝을 맞추고 왼쪽만 안으로 들여쓰기 + 앞보다 어두운 배경.
      * - 앞 카드(현재 회전): 5개 테마 × 주/야간 팔레트 연동.
      */
+    /**
+     * 1.0.126: 지도 위 표시(속도·경보·회전 카드·차선 막대·축척 버튼) 크기 기준. 크기는 지도 칸 높이 비율로 정해 K8 지도 칸(가로/세로 약 2.48)에 맞춰 왔다.
+     * 8인치(16:9)는 지도 칸 높이는 K8 과 같고 가로만 좁아(약 1.98) 표시가 상대적으로 커 보였다 → 화면이 16:9 쪽일 때만
+     * 지도 칸 비율만큼 줄인다(최소 0.72). K8(8:3) 화면은 지도·미디어 확대 설정과 상관없이 그대로(1).
+     */
+    private float sizeUnit(int w, int h) {
+        return h * aspectScale(getResources(), w, h);
+    }
+
+    /** 1.0.126: 16:9 화면에서 지도 칸이 K8(가로/세로 약 2.48)보다 좁은 만큼 지도 안 표시를 줄이는 배수(0.72~1). Map2dView 도 같이 쓴다. */
+    static float aspectScale(android.content.res.Resources res, int w, int h) {
+        android.util.DisplayMetrics dm = res.getDisplayMetrics();
+        int sw = Math.max(dm.widthPixels, dm.heightPixels), sh = Math.min(dm.widthPixels, dm.heightPixels);
+        if (w <= 0 || h <= 0 || sh <= 0 || sw / (float) sh >= 2.2f) return 1f;
+        return Math.max(0.72f, Math.min(1f, (w / (float) h) / 2.48f));
+    }
+
     private void drawTurn(Canvas canvas) {
-        int w = getWidth(), h = getHeight();
-        if (w <= 0 || h <= 0 || turnKind == TURN_NONE) return;
+        int w = getWidth(), hh = getHeight();
+        if (w <= 0 || hh <= 0 || turnKind == TURN_NONE) return;
+        float h = sizeUnit(w, hh);
         float marginR = h * 0.034f, topMargin = h * 0.070f, peek = h * 0.140f;
         String[] dist = formatDistance(turnMeters);
         distPaint.setColor(palText);
@@ -612,13 +632,14 @@ final class MapMotionView extends View {
 
     // 1.0.65/1.0.70: 순정 내비처럼 지도 아래 가운데 차선 막대.
     // 1.0.70: 5개 테마 × 주/야간 강조 색상 연동 + 복합 차선(직진+우회전, 직진+좌회전, 유턴+좌회전 등) 공유 기둥 분기 화살표로 겹침 제거.
-    private void drawLanes(Canvas canvas, int w, int h) {
+    private void drawLanes(Canvas canvas, int w, int hh) {
         int n = laneKinds.length;
-        if (w <= 0 || h <= 0 || n == 0) return;
+        if (w <= 0 || hh <= 0 || n == 0) return;
+        float h = sizeUnit(w, hh);   // 1.0.126: 크기만 줄이고 자리는 실제 지도 칸 아래 기준
         float height = h * 0.13f, gap = h * 0.009f, radius = h * 0.024f;
         float cell = Math.min(h * 0.11f, (w * 0.8f - gap) / n);
         float total = gap + cell * n;
-        float left = (w - total) / 2f, top = h - h * 0.035f - height;
+        float left = (w - total) / 2f, top = hh - h * 0.035f - height;
 
         boolean defaultDay = "none".equals(themeSeason) && dark;
         int barBg = defaultDay ? 0xECF0F5FA : palLaneBar;
@@ -758,7 +779,7 @@ final class MapMotionView extends View {
     /**
      * 그다음 회전 = 실제 ccNC 처럼 앞 카드와 오른쪽 끝을 맞추고 왼쪽만 들여쓴 뒤 카드(앞보다 어두운 톤).
      */
-    private void drawNext(Canvas canvas, RectF front, float top, float peek, float r, int h) {
+    private void drawNext(Canvas canvas, RectF front, float top, float peek, float r, float h) {
         String[] d = nextMeters < 0 ? new String[] { "", "" } : formatDistance(nextMeters);
         distPaint.setColor(palNextArrow);
         unitPaint.setColor(palSub);
@@ -801,8 +822,9 @@ final class MapMotionView extends View {
      * - 과속 경보 중: 필 배경을 선명한 빨간색(#ECC62828)으로 강조.
      */
     private void drawAlert(Canvas canvas) {
-        int w = getWidth(), h = getHeight();
-        if (w <= 0 || h <= 0 || alertKind == ALERT_NONE) return;
+        int w = getWidth(), hh = getHeight();
+        if (w <= 0 || hh <= 0 || alertKind == ALERT_NONE) return;
+        float h = sizeUnit(w, hh);
         float sign = h * 0.210f, padX = h * 0.028f, padY = h * 0.024f;
         float distGap = h * 0.020f, subGap = h * 0.010f;
 
@@ -832,7 +854,7 @@ final class MapMotionView extends View {
         float pillH = padY + sign + (distH > 0f ? distGap + distH : 0f) + (subH > 0f ? subGap + subH : 0f) + padY;
         float cx = Math.max(h * 0.032f + pillW / 2f, h * 0.142f);
         float pillTop = kmh >= 0 ? h * 0.246f : h * 0.068f;
-        if (pillTop + pillH > h - h * 0.03f) pillTop = Math.max(h * 0.04f, h - h * 0.03f - pillH);
+        if (pillTop + pillH > hh - h * 0.03f) pillTop = Math.max(h * 0.04f, hh - h * 0.03f - pillH);
         alertBox.set(cx - pillW / 2f, pillTop, cx + pillW / 2f, pillTop + pillH);
 
         float r = h * 0.044f;

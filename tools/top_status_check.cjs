@@ -69,13 +69,14 @@ async function check(browser, source, legacy, before) {
         const box = svg.getBBox();
         const stroke = svg.classList.contains('st-fill') || svg.querySelector('rect[rx=".6"]') ? 0 : .9;
         const bottom = r.top + (box.y + box.height + stroke) * r.height / 24;
-        if (Math.abs(bottom - baseline) * devicePixelRatio > 2) {
+        // 1.0.125: 공식 화면처럼 아이콘 아래끝은 시계 기준선보다 5.5px(1920 기준) 위.
+        if (Math.abs((baseline - bottom) * devicePixelRatio - 5.5) > 2) {
           throw Error(svg.getAttribute('aria-label') + ' 아래끝 ' + bottom + ', 시계 기준선 ' + baseline);
         }
         if (i) near(r.left - icons[i-1].right, 8);
       });
       if (icons.length) {
-        near(clock.left - icons[icons.length-1].right, 40);
+        near(clock.left - icons[icons.length-1].right, shell.classList.contains('in-navi') ? 19.5 : 12);
         if (icons[0].left <= rect('#top-date').right) throw Error('날짜와 겹침');
       }
       near(clock.right, shell.classList.contains('in-navi') ? 1878 : 1898);

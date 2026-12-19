@@ -251,9 +251,10 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 
 /* Clock & top status */
 .shell.in-detail .bt-badge { display: none; }
-/* 운전자 이름과 날짜는 같은 크기로 유지한다. */
+/* 운전자 이름과 날짜는 같은 크기로 유지한다.
+   1.0.125: 기아·현대 2025 공식 화면(1920×720) 실측 — 날짜 "월" 폭 28px, 괄호 높이 36px → 1.77vw 보다 약 6% 큰 1.875vw(=1920 기준 36px). */
 #profile-btn #driver-name, .top-date {
-  font-size: 1.77vw; font-weight: 500; line-height: 1.38;
+  font-size: 1.875vw; font-weight: 500; line-height: 1.38;
 }
 .clock {
   /* 기본 시계 칸과 오른쪽 끝은 그대로 유지한다. */
@@ -1139,10 +1140,11 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .top-right > * { margin-right: 12px; }
 .top-right > :last-child { margin-right: 0; }
 /* 차량 Chrome 30은 중첩 flex의 자동 너비에서 자식 margin을 누락한다.
-   시계 앞 40px과 아이콘 사이 8px(1920 기준)을 모두 padding으로 확보한다. */
-.top-right > .top-status { margin-right: 0; padding-right: 2.083vw; }
-/* 내비 시계의 왼쪽 테두리 1px과 안쪽 여백 12px도 간격에 포함한다. */
-.shell.in-navi .top-right > .top-status { padding-right: 13.67px; }
+   시계 앞 12px과 아이콘 사이 8px(1920 기준)을 모두 padding으로 확보한다.
+   1.0.125: 공식 화면은 끝 아이콘 그림~시계 숫자 30~32px(우리 40px 칸일 때 59px) → 칸 간격 12px. */
+.top-right > .top-status { margin-right: 0; padding-right: .625vw; }
+/* 내비 시계는 왼쪽 테두리 1px과 안쪽 여백 12px이 이미 간격이 된다. */
+.shell.in-navi .top-right > .top-status { padding-right: 0; }
 .top-status { display: inline-flex; align-items: baseline; color: #eef3f9; }
 .top-status:empty { display: none; }
 /* 시계 숫자의 글자 기준선에 아이콘 아래끝을 맞춘다. */
@@ -1151,10 +1153,11 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .top-status:not(:empty) + .clock { width: auto; }
 .top-status svg { width: 1.77vw; height: 1.77vw; -webkit-flex-shrink: 0; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .top-status svg + svg { box-sizing: content-box; padding-left: .417vw; }
-/* 24칸 그림 안의 아래 여백을 보정한다. 가로 배터리는 여백이 더 크다. */
-.top-status svg { position: relative; top: .26vw; }
-.top-status .st-battery { top: .49vw; }
-.top-status .is-call { top: .35vw; }
+/* 24칸 그림 안의 아래 여백을 보정한다. 가로 배터리는 여백이 더 크다.
+   1.0.125: 공식 화면은 아이콘 아래끝이 시계 숫자 아래끝보다 7~8px 위 → 모두 5.5px(.286vw) 올림. */
+.top-status svg { position: relative; top: -.026vw; }
+.top-status .st-battery { top: .204vw; }
+.top-status .is-call { top: .064vw; }
 .top-status .is-call { color: #53d7c0; }
 .top-status .is-warn { color: #f0a33c; }
 /* ccNC-style low fuel notice: dark pill under the status bar with a nearby gas station shortcut. */
@@ -4798,7 +4801,9 @@ button.detail-settings-row.switch-row .stock-row-note {
   -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scale(.6667); transform: scale(.6667);
 }
 .shell.no-card-border .hcard::before, .shell.no-card-border .app-tile::before,
-.shell.no-card-border .hcard-art::after, .shell.no-card-border .hcard .circle-btn::after { display: none !important; }
+.shell.no-card-border .hcard-art::after, .shell.no-card-border:not(.card-hyundai) .hcard .circle-btn::after { display: none !important; }
+/* 1.0.125: 현대 공식 화면의 단추 테두리는 1920 기준 약 2화소(기아 기본은 1화소). */
+.shell.card-hyundai .hcard .circle-btn::after { border-width: 2px; }
 /* 1.0.67: 카드 테두리 끄기(설정 > 테마 > 카드 테두리). 선만 없애고 잘린 모서리(투명 삼각형)와 카드 바탕은 그대로 둔다. */
 .shell.no-card-border .hcard.chamfer-br > .hcard-art { border-color: transparent !important; }
 .shell.no-card-border .hcard-caption,
@@ -4833,11 +4838,12 @@ button.detail-settings-row.switch-row .stock-row-note {
   background: -webkit-linear-gradient(135deg, transparent 19.5px, #181615 19.5px) !important;
   background: linear-gradient(315deg, transparent 19.5px, #181615 19.5px) !important;
 }
-/* 홈 카드 동그란 단추: 테두리 대신 옅은 바탕 */
-.shell.no-card-border .hcard .circle-btn:not(.holding):not(:active) {
+/* 홈 카드 동그란 단추: 테두리 대신 옅은 바탕(기아 선 없음).
+   1.0.125: 현대 ccNC 공식 화면(Systemoverview_home)은 바탕 없이 가는 구리색 테두리 → 현대 모양은 기아 기본 단추(테두리) 그대로. */
+.shell.no-card-border:not(.card-hyundai) .hcard .circle-btn:not(.holding):not(:active) {
   border-color: transparent !important; box-shadow: none !important; background: rgba(255, 255, 255, 0.13) !important;
 }
-.shell.no-card-border[data-theme-tone="day"] .hcard .circle-btn:not(.holding):not(:active) { background: rgba(0, 0, 0, 0.08) !important; }
+.shell.no-card-border:not(.card-hyundai)[data-theme-tone="day"] .hcard .circle-btn:not(.holding):not(:active) { background: rgba(0, 0, 0, 0.08) !important; }
 /* 1.0.67: 현대 ccNC 카드(설정 > 카드 모양 > 현대). 둥근 모서리·테두리 없음·잘린 모서리 없음. 선 제거는 .no-card-border 가 같이 붙어 처리.
    반지름은 JS HYUNDAI_CARD_RADIUS 와 같게(홈 지도 네이티브 칸 모서리). */
 .shell.card-hyundai .hcard, .shell.card-hyundai .app-tile { border-radius: 12px; overflow: hidden; }
@@ -5235,6 +5241,285 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169 .cc-s-order { left: 822px; }
 .ar169 .cc-s-rbtn { left: 900px; }
 .ar169 .cc-s-confirm-box { left: 320px; }
+/* ar169-auto:start — tools/ar169_scale.py 가 만듦. 직접 고치지 말고 도구를 고친 뒤 다시 돌릴 것. */
+.ar169 .shell.in-navi .top .clock { padding: 4px 12px; border-radius: 6px; }
+.ar169 .top-right { gap: 12px; min-width: 0; }
+.ar169 .profile-btn, .ar169 .top-title-wrap { gap: 11px; padding: 6px 10px; border-radius: 6px; font-size: 16px; font-size: 19.84px; }
+.ar169 .device-switch-btn { width: 30px; width: 32px; height: 30px; height: 32px; border-radius: 50%; }
+.ar169 .top-tab { height: 100%; padding: 0 10px; font-size: 14px; font-size: 16px; }
+.ar169 .top-date { left: 50%; top: 50%; margin-top: 0.56vh; }
+.ar169 #profile-btn #driver-name, .ar169 .top-date { font-size: 5vh; line-height: 1.38; }
+.ar169 .clock { width: 24.587vh; height: 9.787vh; font-size: 7.04vh; line-height: 1.38; letter-spacing: -.02em; }
+.ar169 .clock small { font-size: .6em; margin-left: 1.813vh; }
+.ar169 .standby-date { font-size: 14px; font-size: 16px; margin-bottom: 2px; }
+.ar169 .standby-clock { font-size: 42px; font-size: 66.56px; line-height: 1.05; letter-spacing: -0.03em; }
+.ar169 .standby-clock small { font-size: 0.34em; margin-left: 8px; }
+.ar169 .standby-weather { margin-top: 14px; gap: 4px; font-size: 13px; font-size: 14.08px; }
+.ar169 .standby-temp-row { gap: 10px; }
+.ar169 .standby-temp { font-size: 24px; font-size: 30.72px; }
+.ar169 .standby-media { margin-top: 18px; max-width: 420px; }
+.ar169 .standby-media-tag { font-size: 11px; font-size: 11.52px; }
+.ar169 .standby-media-title { font-size: 16px; font-size: 18.56px; margin-top: 2px; }
+.ar169 .standby-media-sub { font-size: 12px; font-size: 12.16px; margin-top: 2px; }
+.ar169 .hcard-caption { padding: 0 14px; padding: 0 17.92px; }
+.ar169 .hcard-caption-main { min-width: 0; padding: 8px 0; }
+.ar169 .hcard-caption-main strong { font-size: 16px; font-size: 18.56px; }
+.ar169 .hcard-caption-main span { gap: 6px; margin-top: 5px; font-size: 12px; font-size: 12.8px; }
+.ar169 .hcard-circles { gap: 8px; gap: 10.24px; margin-left: 10px; }
+.ar169 .circle-btn { width: 38px; width: 42.24px; height: 38px; height: 42.24px; border-radius: 50%; }
+.ar169 .app-tile-caption { padding: 0 12px; padding: 0 15.36px; }
+.ar169 .app-tile-caption strong { font-size: 14px; font-size: 16.64px; }
+.ar169 .apps-view.reordering .app-tile-caption { padding: 4vh 3.2vh 0; }
+.ar169 .apps-view.reordering .app-tile-caption strong { line-height: 1.25; }
+.ar169 .reorder-btn[data-hide] { left: 3.2vh; bottom: 3.333vh; margin: 0; padding: 1.467vh 3.2vh 1.547vh; border-radius: 999px; font-size: 2.8vh; line-height: 1; letter-spacing: .01em; }
+.ar169 .set-card { border-radius: 6px; padding: 14px; padding: 17.92px; }
+.ar169 .set-card strong { font-size: 15px; font-size: 17.28px; }
+.ar169 .set-card span { font-size: 11px; font-size: 11.52px; margin-top: 4px; }
+.ar169 .screenlayout-stage { width: 100%; height: 100%; padding: 6px 0; }
+.ar169 .sl-tab { padding: 14px 16px 14px 22px; font-size: 16px; font-size: 19.2px; border-radius: 6px; }
+.ar169 .sl-main { padding: 8px 26px; gap: 12px; }
+.ar169 .sl-desc { padding-left: 12px; font-size: 13px; font-size: 13.44px; }
+.ar169 .sl-row-link, .ar169 .sl-radio-row, .ar169 .sl-check-row { padding: 14px 8px; font-size: 15px; font-size: 16.64px; }
+.ar169 .sl-seg-group { border-radius: 22px; margin-top: 8px; width: 100%; max-width: 440px; }
+.ar169 .sl-seg-btn { padding: 10px 18px; font-size: 14px; font-size: 14.72px; border-radius: 22px; }
+.ar169 .bb-icon { width: 24px; width: 21.34px; height: 24px; height: 21.34px; }
+.ar169 .bb-icon-tabs { width: 100%; height: 84%; border-radius: 999px; padding: 3px 12px; gap: 8px; }
+.ar169 .bb-tab-btn svg { width: 30px !important; height: 30px !important; width: 24.32px !important; height: 24.32px !important; }
+.ar169 .screenlayout-stage > .sl-nav { padding-left: 2.9%; }
+.ar169 .top-right { gap: 0; }
+.ar169 .top-right > * { margin-right: 12px; }
+.ar169 .top-right > :last-child { margin-right: 0; }
+.ar169 .top-right > .top-status { margin-right: 0; padding-right: 1.667vh; }
+.ar169 .shell.in-navi .top-right > .top-status { padding-right: 0; }
+.ar169 .top-status:not(:empty) + .clock { width: auto; }
+.ar169 .top-status svg { width: 4.72vh; height: 4.72vh; }
+.ar169 .top-status svg + svg { padding-left: 1.112vh; }
+.ar169 .top-status svg { top: -0.069vh; }
+.ar169 .top-status .st-battery { top: 0.544vh; }
+.ar169 .top-status .is-call { top: 0.171vh; }
+.ar169 [data-standby-options] { font-size: 1.45em; }
+.ar169.legacy .hcard-caption, .ar169.legacy .app-tile-caption { height: 27%; }
+.ar169.legacy .settings-grid .set-card { top: 0; left: 0; width: calc(25% - 8px); height: calc(50% - 5px); }
+.ar169.legacy .settings-grid .set-card:nth-child(4n + 2) { left: calc(25% + 2px); }
+.ar169.legacy .settings-grid .set-card:nth-child(4n + 3) { left: calc(50% + 4px); }
+.ar169.legacy .settings-grid .set-card:nth-child(4n + 4) { left: calc(75% + 6px); }
+.ar169.legacy .settings-grid .set-card:nth-child(n + 5) { top: calc(50% + 5px); }
+.ar169.legacy .screenlayout-stage > .sl-nav { width: 24.4%; }
+.ar169.legacy .screenlayout-stage > .sl-main { width: 50.8%; }
+.ar169.legacy .set-card { border-radius: 4px; }
+.ar169 .bb-icon-tabs .tab-name { font-size: 12px; margin-left: 5px; }
+.ar169 .detail-settings-layout .sl-tab { min-height: 48px; }
+.ar169 .detail-settings-row { width: 100%; min-height: 60px; padding: 12px 10px; font-size: 16px; font-size: 16px; }
+.ar169 .detail-settings-row small { margin-top: 4px; font-size: .8em; }
+.ar169 .detail-settings-row .sl-seg-group { width: 48%; margin: 0; }
+.ar169 .detail-settings-row output { margin: 0 8px; }
+.ar169 .settings-sub-title { margin: 18px 0 4px; font-size: 3.893vh; }
+.ar169 .detail-settings-main .sl-switch-text small { margin-top: 4px; font-size: .82em; }
+.ar169 .detail-settings-layout.stock-settings-layout .sl-tab { line-height: 8.533vh; }
+.ar169 .search-results .detail-settings-row { margin-bottom: 3px; }
+.ar169 .standby-clock-style { width: 60%; max-width: 330px; }
+.ar169 .standby-option > [data-standby-options] { min-width: 54px; }
+.ar169 .profile-btn, .ar169 .top-title-wrap { font-size: 4.72vh; gap: 1.867vh; }
+.ar169 .profile-btn .ico, .ar169 #detail-search-btn .ico { width: 6.133vh; height: 6.133vh; }
+.ar169 .device-switch-btn { width: 6.933vh; height: 6.933vh; }
+.ar169 .device-switch-btn .ico { width: 3.333vh !important; height: 3.333vh !important; }
+.ar169 .top-tab { font-size: 4vh; }
+.ar169 .sl-tab { font-size: 5.013vh; min-height: 13.2vh; padding: 1.6vh 2.667vh 1.6vh 6.133vh; }
+.ar169 .sl-desc { font-size: 3.333vh; max-width: 96vh; line-height: 1.35; }
+.ar169 .sl-row-link, .ar169 .sl-radio-row, .ar169 .sl-check-row { font-size: 3.893vh; min-height: 15.467vh; padding: 0 3.2vh 0 5.333vh; }
+.ar169 .sl-check-row .sl-check-left, .ar169 .sl-radio-row .sl-radio-left { gap: 3.733vh; }
+.ar169 [data-standby-options] { font-size: 6.133vh; }
+.ar169 .detail-settings-layout .sl-tab { padding-left: 5.067vh; line-height: 10vh; }
+.ar169 .bb-tab-btn svg { width: 6.133vh !important; height: 6.133vh !important; }
+.ar169 .sl-seg-btn { font-size: 3.6vh; padding: 2.133vh 3.2vh; }
+.ar169 .sl-seg-group { max-width: 80vh; }
+.ar169 .detail-settings-row { font-size: 3.893vh; min-height: 14.933vh; }
+.ar169 .bb-icon { width: 6.133vh; height: 6.133vh; }
+.ar169 .hcard-caption-main strong { font-size: 4.267vh; }
+.ar169 .hcard-caption-main span { font-size: 3.467vh; margin-top: 1.6vh; }
+.ar169 .circle-btn { width: 13.333vh; height: 13.333vh; }
+.ar169 .circle-btn .ico { width: 5.067vh; height: 5.067vh; }
+.ar169 .hcard-circles { gap: 3.2vh; }
+.ar169 .top-title-wrap { padding-left: 0; margin-left: -2.267vh; margin-top: 0.96vh; }
+.ar169 .profile-btn { margin-left: -1.12vh; }
+.ar169 .profile-btn .ico { width: 5.6vh; height: 5.6vh; }
+.ar169 .top-right { margin-right: -2.8vh; }
+.ar169 .sl-desc { margin: 3.067vh 0 2.933vh 8.4vh; }
+.ar169 .sl-row-link, .ar169 .sl-radio-row, .ar169 .sl-check-row { padding: 0 6.667vh 0 9.867vh; }
+.ar169 .sl-check-row .sl-check-left, .ar169 .sl-radio-row .sl-radio-left { gap: 5.333vh; }
+.ar169 .profile-btn, .ar169 .top-title-wrap { gap: 3.333vh; }
+.ar169 .hcard-caption { padding: 0 4.133vh 2.533vh; }
+.ar169 .hcard-caption-main { padding: 3.733vh 0 4.8vh; }
+.ar169 .hcard-caption-main span { margin-top: 0; }
+.ar169 .hcard-media .hcard-caption-main.has-album { padding: 2.667vh 0 3.067vh; }
+.ar169 .hcard-media .hcard-caption-main.has-album strong { font-size: 4vh; line-height: 1.2; }
+.ar169 .hcard-media .hcard-caption-main.has-album #home-media-sub { font-size: 3.253vh; line-height: 1.22; }
+.ar169 .hcard-media .hcard-caption-main.has-album #home-media-album { font-size: 2.88vh; line-height: 1.22; }
+.ar169 .hcard-caption-main span .ico { width: 5.333vh !important; height: 5.333vh !important; }
+.ar169 .circle-btn { width: 13.867vh; height: 13.867vh; }
+.ar169 .hcard-circles { gap: 3.867vh; }
+.ar169 .sl-row-link { padding-left: 5.733vh; }
+.ar169 .standby-option > [data-standby-options] { padding-right: 5.867vh; margin-right: 0; }
+.ar169 .device-switch-btn { width: 8.533vh; height: 8.533vh; }
+.ar169 .device-switch-btn .ico { width: 4.533vh !important; height: 4.533vh !important; }
+.ar169 .circle-btn .ico { width: 5.867vh; height: 5.867vh; }
+.ar169 .set-card { border-radius: 4px; padding: 4vh 3.467vh 3.467vh 3.467vh; }
+.ar169 .set-card strong { font-size: 4.16vh; }
+.ar169 .set-card-icon .ico { width: 9.067vh; height: 9.067vh; }
+.ar169 .detail-settings-layout .sl-tab { padding-left: 7.067vh; }
+.ar169 .sl-seg-group { border-radius: 3.733vh; height: 7.467vh; }
+.ar169 .sl-seg-btn { border-radius: 3.733vh; padding: 0 3.2vh; }
+.ar169 .detail-settings-row .sl-seg-group { width: auto; min-width: 69.333vh; }
+.ar169 .detail-settings-row .sl-seg-group.sl-seg-card-style { max-width: none; min-width: 0; }
+.ar169 .detail-settings-row .sl-seg-group.sl-seg-card-style .sl-seg-btn { padding: 0 3.067vh; }
+.ar169 .bb-icon-tabs .bb-tab-btn[data-msrc]:first-child { margin-right: 4vh; }
+.ar169.legacy .standby-weather > * + * { margin-top: 4px; }
+.ar169.legacy .standby-temp-row > * + * { margin-left: 10px; }
+.ar169.legacy .bb-icon-tabs > * + * { margin-left: 8px; }
+.ar169.legacy .profile-btn > * + *, .ar169.legacy .top-title-wrap > * + * { margin-left: 3.333vh; }
+.ar169.legacy .top-tabs > * + * { margin-left: 32px; }
+.ar169.legacy .hcard-caption, .ar169.legacy .app-tile-caption { height: 35%; }
+.ar169.legacy .hcard-caption-main { height: 100%; padding: 0; }
+.ar169.legacy .hcard-caption-main strong { top: 3.733vh; left: 0; right: 0; }
+.ar169.legacy .hcard-caption-main span { bottom: 4.8vh; left: 0; right: 0; }
+.ar169.legacy .hcard-media .hcard-caption-main.has-album strong { top: 2.933vh; font-size: 4vh; line-height: 1.2; }
+.ar169.legacy .hcard-media .hcard-caption-main.has-album #home-media-sub { top: 11.6vh; bottom: auto; font-size: 3.253vh; line-height: 1.22; }
+.ar169.legacy .hcard-media .hcard-caption-main.has-album #home-media-album { top: auto; bottom: 3.867vh; font-size: 2.88vh; line-height: 1.22; }
+.ar169.legacy .hcard-caption-main span .ico { margin-right: 1.067vh; }
+.ar169.legacy .hcard-circles > * + * { margin-left: 3.867vh; }
+.ar169.legacy .settings-grid .set-card { width: calc((100% - 85px) / 6); height: calc((100% - 17px) / 2); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 1) { left: 0; }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 2) { left: calc((100% - 85px) / 6 + 17px); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 3) { left: calc((100% - 85px) / 3 + 34px); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 4) { left: calc((100% - 85px) / 2 + 51px); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 5) { left: calc((100% - 85px) * 2 / 3 + 68px); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 6) { left: calc((100% - 85px) * 5 / 6 + 85px); }
+.ar169.legacy .settings-grid .set-card:nth-child(n + 5) { top: 0; }
+.ar169.legacy .settings-grid .set-card:nth-child(n + 7) { top: calc((100% - 17px) / 2 + 17px); }
+.ar169.legacy .set-card > div { top: 4vh; left: 3.467vh; right: 3.467vh; }
+.ar169.legacy .set-card-icon { right: 3.467vh; bottom: 3.467vh; }
+.ar169.legacy .hcard-caption { padding: 0; }
+.ar169.legacy .hcard-caption-main { left: 4.133vh; right: 38.667vh; top: 0; bottom: 0; height: auto; }
+.ar169.legacy .hcard-phone .hcard-caption-main { right: 4.133vh; }
+.ar169.legacy .hcard-circles { right: 4.133vh; bottom: 2.533vh; margin: 0; }
+.ar169.legacy .circle-btn { width: 13.867vh; height: 13.867vh; }
+.ar169.legacy .hcard-circles { width: 31.6vh; font-size: 0; }
+.ar169.legacy .hcard-circles > * { margin-left: 0; }
+.ar169.legacy .hcard-circles > * + * { margin-left: 3.867vh; }
+.ar169.legacy .circle-btn { min-width: 0; max-width: none; padding: 0; }
+.ar169 .bb-key .bb-icon { margin-left: auto; margin-right: auto; }
+.ar169 .hcard-caption-main > * { min-width: 0; }
+.ar169 .profile-btn { gap: 0; }
+.ar169 .profile-btn { font-size: 0; }
+.ar169 .profile-btn .ico { width: 6.32vh; height: 6.32vh; margin: 0 2.507vh 0 -0.693vh; }
+.ar169.legacy .profile-btn > * + * { margin-left: 0; }
+.ar169 .profile-btn, .ar169 .clock, .ar169 .top-status { top: 0.56vh; }
+.ar169.legacy #driver-name { top: -0.133vh; }
+.ar169.legacy .top-date { margin-top: 0.667vh; }
+.ar169 .profile-btn .ico { top: 0.267vh; }
+.ar169 .profile-avatar { border-radius: 50%; }
+.ar169 .profile-avatar svg { width: 76%; height: 76%; margin: 12% auto 0; }
+.ar169 .sl-profile-row { padding-left: 96px !important; padding-left: 18.133vh !important; min-height: 88px; min-height: 17.2vh; }
+.ar169 .screenlayout-stage > .sl-nav { min-height: 0; }
+.ar169 .sl-profile-pic { left: 16px; left: 4.267vh; top: 50%; width: 56px; height: 56px; width: 10.667vh; height: 10.667vh; margin-top: -5.333vh; border-radius: 50%; }
+.ar169 .sl-profile-pic .ico { width: 70%; height: 70%; margin: 15% auto 0; }
+.ar169 .top-tabs > * + *, .ar169.legacy .top-tabs > * + * { margin-left: 4.16vh; }
+.ar169 .top-tab { top: 0.693vh; }
+.ar169 #detail-search-btn { left: 1.52vh; }
+.ar169 #device-switch-btn { width: 8.347vh; height: 8.347vh; margin-left: 0.693vh; }
+.ar169 .top-title-wrap { gap: 0; }
+.ar169 #detail-heading-text { margin-left: 3.333vh; }
+.ar169 #device-switch-btn .ico { width: 7.093vh !important; height: 7.093vh !important; }
+.ar169 .bb-tab-btn svg { width: 8.187vh !important; height: 8.187vh !important; }
+.ar169 .bb-icon-tabs { left: 0.693vh; }
+.ar169 .set-card-icon .ico { width: 10.4vh; height: 10.4vh; }
+.ar169 .set-card { padding: 4.427vh 2.08vh 2.347vh 4vh; }
+.ar169.legacy .set-card > div { top: 4.427vh; left: 4vh; right: 2.08vh; }
+.ar169.legacy .set-card-icon { right: 2.08vh; bottom: 2.347vh; }
+.ar169.legacy .settings-grid .set-card { width: calc((100% - 5 * 11.3333px) / 6); height: calc((100% - 11.3333px) / 2); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 2) { left: calc((100% - 5 * 11.3333px) / 6 + 11.3333px); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 3) { left: calc((100% - 5 * 11.3333px) / 3 + 2 * 11.3333px); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 4) { left: calc((100% - 5 * 11.3333px) / 2 + 3 * 11.3333px); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 5) { left: calc((100% - 5 * 11.3333px) * 2 / 3 + 4 * 11.3333px); }
+.ar169.legacy .settings-grid .set-card:nth-child(6n + 6) { left: calc((100% - 5 * 11.3333px) * 5 / 6 + 5 * 11.3333px); }
+.ar169.legacy .settings-grid .set-card:nth-child(n + 7) { top: calc((100% - 11.3333px) / 2 + 11.3333px); }
+.ar169 .screenlayout-stage > .sl-nav { padding-left: 0; }
+.ar169 .screenlayout-stage .sl-tab { font-size: 5.467vh; padding-left: 6.933vh; }
+.ar169 .screenlayout-stage .sl-desc { margin-left: 6.187vh; margin-top: 2.107vh; }
+.ar169 .screenlayout-stage .sl-check-row, .ar169 .screenlayout-stage .sl-radio-row, .ar169 .screenlayout-stage .sl-row-link { min-height: 17.2vh; padding-left: 7.653vh; padding-right: 4.267vh; }
+.ar169 .screenlayout-stage .check-box { width: 5.973vh; height: 5.973vh; }
+.ar169 .screenlayout-stage .sl-radio-row { padding-left: 9.333vh; }
+.ar169 .screenlayout-stage .sl-radio-left { gap: 5.707vh; }
+.ar169 .screenlayout-stage .sl-desc + .standby-option { margin-top: 0.827vh; }
+.ar169 .screenlayout-stage .standby-option > [data-standby-options] { padding-right: 5.413vh; }
+.ar169 .screenlayout-stage .standby-option > [data-standby-options] svg { width: 5.467vh; height: 5.467vh; }
+.ar169 .screenlayout-stage .sl-cluster-block { margin-left: 6.8vh; }
+.ar169 .screenlayout-stage .sl-frame-block { margin-top: 1.813vh; }
+.ar169 .screenlayout-stage .sl-cluster-block strong { font-size: 4.587vh !important; }
+.ar169 .screenlayout-stage .sl-cluster-block p { font-size: 3.893vh !important; }
+.ar169 .screenlayout-stage .sl-cluster-gauge { margin-top: 5.573vh !important; }
+.ar169 .screenlayout-stage .sl-cluster-gauge p { margin-top: 0.747vh !important; }
+.ar169 .screenlayout-stage .sl-cluster-graphic { margin-top: 7.493vh !important; }
+.ar169 .screenlayout-stage .sl-cluster-graphic p { margin-top: 0.907vh !important; }
+.ar169 .screenlayout-stage .sl-cluster-block .sl-seg-group { width: auto; max-width: none; height: 8.347vh; margin-top: 3.44vh; border-radius: 4.267vh; }
+.ar169 .screenlayout-stage .sl-cluster-block .sl-seg-btn { width: 36.533vh; padding: 0; line-height: 8.347vh; font-size: 3.333vh; }
+.ar169 .screenlayout-stage .sl-cluster-graphic .sl-seg-btn { width: 29.92vh; }
+.ar169 .screenlayout-stage .sl-cluster-graphic .sl-seg-btn[aria-pressed="true"] { width: 36.533vh; }
+.ar169 .screenlayout-stage .sl-frame-block > .sl-row-link { width: 100%; padding-left: 3.76vh; }
+.ar169 .screenlayout-stage .sl-cluster-link { width: 100%; margin-top: 5.6vh; padding-left: 6.8vh; }
+.ar169.legacy .screenlayout-stage .sl-frame-block > .sl-row-link, .ar169.legacy .screenlayout-stage .sl-cluster-link { height: 17.2vh; line-height: 17.2vh; }
+.ar169.legacy .screenlayout-stage .sl-frame-block .sl-chevron, .ar169.legacy .screenlayout-stage .sl-cluster-link .sl-chevron { right: 4.267vh; top: 50%; height: 5.333vh; margin: -2.667vh 5.867vh 0 0; line-height: 0; }
+.ar169 .detail-settings-layout.stock-settings-layout .sl-tab { padding: 0 2.667vh 0 7.493vh; min-height: 13.333vh; font-size: 5.467vh; line-height: 13.333vh; }
+.ar169 .detail-settings-layout.stock-settings-layout .sl-tab-2line { line-height: 6.667vh; margin-bottom: 5.547vh; }
+.ar169 .detail-settings-layout.stock-settings-layout .detail-settings-row { padding-left: 0; padding-right: 0; }
+.ar169 .detail-settings-layout.stock-settings-layout .detail-settings-row > span:first-child, .ar169 .detail-settings-layout.stock-settings-layout .detail-settings-row > output { top: -1.12vh; }
+.ar169 .detail-settings-layout.stock-settings-layout .detail-settings-row { min-height: 17.067vh; font-size: 4.587vh; }
+.ar169 .detail-settings-layout.stock-settings-layout .sl-desc { margin: 0 0 3.733vh 2.213vh; padding-left: 0; font-size: 3.733vh; line-height: 1.4; }
+.ar169 .detail-settings-layout.stock-settings-layout .detail-settings-row.stock-ver-row > span:first-child { margin-right: 3.733vh; }
+.ar169 .detail-settings-layout.stock-settings-layout .detail-settings-row.stock-ver-row > output.stock-ver-val { min-width: 0; font-size: 3.68vh; }
+.ar169.legacy .stock-settings-layout button.detail-settings-row { padding-right: 6.933vh; }
+.ar169 .detail-settings-layout.stock-settings-layout .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; max-width: 101.333vh; }
+.ar169 .ccnc-switch-row .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; }
+.ar169 button.detail-settings-row.switch-row .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; }
+.ar169.legacy button.detail-settings-row.switch-row > span { max-width: 80%; }
+.ar169 .shell.under-bar .screenlayout-stage > .sl-nav { margin-bottom: 62.6667px; margin-bottom: 13.055vh; }
+.ar169 .shell.under-bar .screenlayout-stage > .sl-main { padding-bottom: 2.667vh; }
+.ar169 .shell[data-season="christmas"] .app-tile-caption { padding-top: 3.733vh; }
+.ar169.legacy .shell[data-season="christmas"] .app-tile-caption { padding-top: 18px; }
+.ar169 .shell[data-season="capybara"] .app-tile-caption { padding-top: 3.733vh; }
+.ar169.legacy .shell[data-season="capybara"] .app-tile-caption { padding-top: 18px; }
+.ar169 .screenlayout-stage .sl-theme-list .sl-radio-row.sl-theme-row { width: 100%; min-height: 0; padding: 3.067vh 4.267vh 3.067vh 8.267vh; }
+.ar169 .gen-lang-list .sl-radio-row.sl-theme-row { width: 100%; min-height: 0; padding: 3.067vh 4.267vh 3.067vh 8.267vh; }
+.ar169 .sl-theme-row-text { min-width: 0; }
+.ar169 .sl-theme-row-name { font-size: 3.893vh; line-height: 1.25; }
+.ar169 .sl-theme-row-desc { margin-top: 0.747vh; font-size: 2.933vh; line-height: 1.3; }
+.ar169 .shell[data-season="cheesecat"] .app-tile-caption { padding-top: 3.733vh; }
+.ar169.legacy .shell[data-season="cheesecat"] .app-tile-caption { padding-top: 18px; }
+.ar169 .shell[data-season="citypop"] .app-tile-caption { padding-top: 3.733vh; }
+.ar169.legacy .shell[data-season="citypop"] .app-tile-caption { padding-top: 18px; }
+.ar169 .shell[data-lang="es"] .sl-tab, .ar169 .shell[data-lang="en"] .sl-tab { font-size: 20px; }
+.ar169 #standby-clock.slim-clock { font-size: 26.667vh; letter-spacing: 0.747vh; }
+.ar169 #standby-clock.slim-clock span { padding: 0 1.067vh; }
+.ar169 .sl-main .card-order button, .ar169 .sl-main .split-fav { width: 12.267vh; height: 12.267vh; font-size: 5.333vh; }
+.ar169 .sl-main .card-order > div { width: 26.667vh; }
+.ar169.legacy .standby-option .sl-radio-left { width: 100%; }
+.ar169 .sl-main .trip-number { font-size: 5.6vh; }
+/* ar169-auto:end */
+/* 1.0.126: 8인치 앱 화면 — 타일을 K8 과 같은 크기(1920 기준 약 288px)로 한 쪽 4개(tilesPerPage 4, 쪽은 늘어남). */
+.ar169 .apps-view { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ar169.legacy .apps-view > * { width: 23.5%; margin-right: 2%; }
+/* 1.0.126: 위 자동 묶음(tools/ar169_scale.py)이 글자·아이콘을 K8 과 같은 화소로 키운다. 하단바 가운데 칸 단추 폭은 8인치 폭에 맞춘다. */
+.ar169 .bb-tab-btn { flex-basis: 12.5vh; }
+/* 설정 타일: 8인치는 6칸 폭이 K8 의 2/3 라 K8 글자(20px)면 "내비게이/션" 처럼 글자 중간에서 줄이 꺾인다 → 한 줄에 맞는 15px·좁은 여백. */
+.ar169 .set-card strong, .ar169.legacy .set-card strong { font-size: 3.2vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.ar169.legacy .set-card > div { left: 3vh; right: 1.2vh; }
+/* 퀵 컨트롤: 칸이 좁아 "내비게이션 안내 음/성" 처럼 꺾였다 → 끌 때만 보이는 숫자 칸(44px)을 글자만큼으로, 제목은 한 줄. 칸 글자는 모두 17px("내비게이션 안내 효과음"까지 들어감). */
+.ar169 .qc-val { min-width: 0; margin-left: 6px; }
+.ar169 .qc-tile { font-size: 3.54vh; }
+.ar169 .qc-card-head strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 홈 카드 제목: 8인치 미디어 카드는 단추 두 개(K8 크기)를 빼면 제목 칸이 약 120px 라 "미디어 정보 대…" 로 잘렸다.
+   제목 줄은 단추보다 위에 있어(단추 위끝 54px, 제목 아래끝 46px) 단추 칸 위까지 넓혀 쓴다. 가수·앨범 줄은 그대로 단추 왼쪽. */
+.ar169.legacy .hcard-caption-main strong { right: -34.533vh; }
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
@@ -5616,6 +5901,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       <button type="button" class="pager-bar" data-page="apps3" aria-label="전체 기능 3페이지" aria-current="false"></button>
       <button type="button" class="pager-bar" data-page="apps4" aria-label="전체 기능 4페이지" aria-current="false"></button>
       <button type="button" class="pager-bar" data-page="apps5" aria-label="전체 기능 5페이지" aria-current="false"></button>
+      <button type="button" class="pager-bar" data-page="apps6" aria-label="전체 기능 6페이지" aria-current="false"></button>
+      <button type="button" class="pager-bar" data-page="apps7" aria-label="전체 기능 7페이지" aria-current="false"></button>
+      <button type="button" class="pager-bar" data-page="apps8" aria-label="전체 기능 8페이지" aria-current="false"></button>
+      <button type="button" class="pager-bar" data-page="apps9" aria-label="전체 기능 9페이지" aria-current="false"></button>
     </div>
     <button type="button" class="pager-nav-btn" id="pager-right-btn">전체 메뉴 ›</button>
 
@@ -5931,7 +6220,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   };
 
   var shell = document.getElementById('shell');
-  var appPages = ['apps1', 'apps2', 'apps3', 'apps4', 'apps5'];   // 타일 수만큼만 쓴다(appsPageUsed)
+  // 1.0.126: 8인치는 타일을 K8 과 같은 크기로 한 쪽 4개 → 쪽이 늘어 9쪽까지(K8 6개는 그대로, 남는 쪽은 안 보임).
+  var appPages = ['apps1', 'apps2', 'apps3', 'apps4', 'apps5', 'apps6', 'apps7', 'apps8', 'apps9'];   // 타일 수만큼만 쓴다(appsPageUsed)
   var tilesPerPage = 6;
   var inVehicle = !!window.K8Host;
   var mockPreview = !inVehicle && /(?:^|[?&])mock=1(?:&|$)/.test(location.search);
@@ -6376,6 +6666,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     return true;
   }
   syncAspectClass();
+  tilesPerPage = isAr169() ? 4 : 6;
   /* 숨긴 앱 타일(id). state.appTiles 는 늘 "보이는 것 → 숨긴 것" 순서라 보이는 타일의 번호(data-idx)가 그대로 맞다. */
   var hiddenTiles = ['dmb', 'climate', 'theme', 'rearcare', 'usbvideo', 'hev', 'mydrive', 'connect', 'media', 'alerts', 'mods'];
   function tileHidden(tile) { return hiddenTiles.indexOf(tile.id) >= 0; }
@@ -13656,7 +13947,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       canvasPhoto(ctx, wallpaperPhotoSrc);
     }
     ctx.fillStyle = day ? '#173047' : '#f5f5f5';
-    ctx.font = '500 22.656px sans-serif'; // 1280 × 1.77vw
+    ctx.font = '500 24px sans-serif'; // 1280 × 1.875vw
     ctx.textAlign = 'center';
     ctx.fillText(document.getElementById('top-date').textContent, 640, 38, 520);
     ctx.textAlign = 'right';
@@ -15214,9 +15505,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     var charging = wpc === 2, chargeDone = wpc === 3, chargeErr = wpc === 5;
     if (typeof sig === 'number') {
       var bars = '';
-      for (var si = 0; si < 4; si++) {
-        var h = 5 + si * 4, on = sig >= Math.ceil((si + 1) * 5 / 4);
-        bars += '<rect x="' + (3 + si * 5) + '" y="' + (20 - h) + '" width="3" height="' + h + '" rx=".6" style="fill:currentColor;stroke:none;opacity:' + (on ? 1 : .3) + '"/>';
+      // 1.0.125: 순정 ccNC 처럼 가는 막대 5개(1920 기준 폭 2px·간격 4px·높이 5~17px).
+      for (var si = 0; si < 5; si++) {
+        var h = 3.53 + si * 2.12, on = sig >= si + 1;
+        bars += '<rect x="' + (5.6 + si * 2.82).toFixed(2) + '" y="' + (20 - h).toFixed(2) + '" width="1.41" height="' + h.toFixed(2) + '" rx=".6" style="fill:currentColor;stroke:none;opacity:' + (on ? 1 : .3) + '"/>';
       }
       phoneIcons.push('<svg viewBox="0 0 24 24" aria-label="휴대폰 신호 ' + sig + '">' + bars + '</svg>');
     }
@@ -18417,7 +18709,13 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   window.addEventListener('resize', function () {
-    if (syncAspectClass()) { lastCcncScale = 0; invalidateCcncHtml(); }
+    if (syncAspectClass()) {
+      lastCcncScale = 0; invalidateCcncHtml();
+      tilesPerPage = isAr169() ? 4 : 6;
+      invalidateAppsCache();
+      if (isAppsPage(state.page) && !appsPageUsed(state.page)) showPage(lastAppsPage());
+      for (var rp = 0; rp < appPages.length; rp++) if (appsPagePanels[appPages[rp]]) renderAppTilesPage(appPages[rp]);
+    }
     cancelGesture();
     var prevDeckW = cachedDeckWidth;
     var nextDeckW = deck ? deck.clientWidth : 0;

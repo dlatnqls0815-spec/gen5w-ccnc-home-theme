@@ -378,6 +378,13 @@ def main():
         if result.returncode != 0:
             sys.stderr.write("빌드를 멈춘다: %s 검사 실패\n" % check)
             sys.exit(1)
+    # 1.0.126: 8인치(16:9) 글자·아이콘 자동 규칙(tools/ar169_scale.py)이 index.html CSS 와 맞는지. 다르면 도구를 다시 돌릴 것.
+    scale = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "ar169_scale.py"), "--check"],
+                           cwd=str(ROOT), capture_output=True, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    sys.stdout.write(scale.stdout.decode("utf-8", "replace"))
+    if scale.returncode != 0:
+        sys.stderr.write("빌드를 멈춘다: 8인치 자동 규칙이 오래됐다 → python tools/ar169_scale.py\n")
+        sys.exit(1)
     # 상단바·하단바 비율 지킴이(tools/bar_guard.cjs). 기준값(tools/bar_baseline.json)과 1px 넘게 다르면 멈춘다.
     # 일부러 바꿨으면 사용자 확인 뒤 `node tools/bar_guard.cjs --update`. Edge·playwright-core 가 없는 PC 만
     # K8_SKIP_BAR_GUARD=1 로 건너뛸 수 있다(이때는 크게 경고한다).

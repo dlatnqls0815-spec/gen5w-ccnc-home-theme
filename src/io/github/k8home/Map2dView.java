@@ -59,6 +59,10 @@ final class Map2dView extends View {
         if (unitCache <= 0) unitCache = Math.max(480, getResources().getDisplayMetrics().heightPixels) / 720f;
         return unitCache;
     }
+    /** 1.0.126: 지도 안 표시(내 차·도착 핀) 크기 단위. 8인치(16:9)는 지도 칸이 좁은 만큼 줄인다(MapMotionView 와 같은 배수). */
+    private float markUnit() {
+        return unit() * MapMotionView.aspectScale(getResources(), getWidth(), getHeight());
+    }
     private float unitCache;
     private static final int MAX_TILES = 24;
 
@@ -1007,7 +1011,7 @@ final class Map2dView extends View {
     private final Bitmap[] carBmp = new Bitmap[CAR_RES.length];
 
     private void drawCar(Canvas canvas, float x, float y, int h) {
-        float r = CAR_R * unit();
+        float r = CAR_R * markUnit();
         int kind = Math.max(0, Math.min(CAR_RES.length - 1, pal(day, theme).car));
         Bitmap bm = carBmp[kind];
         if (bm == null) {
@@ -1045,7 +1049,7 @@ final class Map2dView extends View {
         double dx = (destX - pos[0]) * scaleNow, dy = (destY - pos[1]) * scaleNow;
         double a = Math.toRadians(-hd), c = Math.cos(a), s = Math.sin(a);
         float sx = (float) (carX + dx * c - dy * s), sy = (float) (carY + dx * s + dy * c);
-        float hh = DEST_H * unit(), hw = hh * 0.8f;
+        float hh = DEST_H * markUnit(), hw = hh * 0.8f;
         if (sx < -hw || sx > w + hw || sy < -hh * 0.2f || sy > h + hh) return;
         int kind = Math.max(0, Math.min(DEST_RES.length - 1, pal(day, theme).car));
         Bitmap bm = destBmp[kind];
@@ -1059,7 +1063,7 @@ final class Map2dView extends View {
         if (bm == null) {   // 그림이 없을 때: 빨간 점
             fill.setStyle(Paint.Style.FILL);
             fill.setColor(0xFFD9434F);
-            canvas.drawCircle(sx, sy, 9f * unit(), fill);
+            canvas.drawCircle(sx, sy, 9f * markUnit(), fill);
             return;
         }
         // 핀 끝(그림 y 180/200)이 목적지에 닿게
@@ -1319,20 +1323,20 @@ final class Map2dView extends View {
         placedN = 0;
         labelFrame++;
         curLN = 0;
-        float u = unit();
-        float cr = CAR_R * u * 1.3f;
+        float u = unit(), mu = markUnit(), mk = mu / u;   // mk: 지도 안 표시 배수(K8 = 1)
+        float cr = CAR_R * mu * 1.3f;
         // 크리스마스 썰매는 앞(위)으로 루돌프가 길게 나와서 위쪽을 더 비운다
-        place(carX - cr, carY - CAR_R * u * (theme == TH_XMAS ? 1.9f : 1.3f), carX + cr, carY + cr);
+        place(carX - cr, carY - CAR_R * mu * (theme == TH_XMAS ? 1.9f : 1.3f), carX + cr, carY + cr);
         // 위에 얹히는 속도(왼쪽 위)·회전 안내 카드(오른쪽 위) 자리는 비운다(MapMotionView)
-        place(0, 0, 150f * u, 110f * u);
-        if (turns != null) place(w - 360f * u, 0, w, 150f * u);
+        place(0, 0, 150f * mu, 110f * mu);
+        if (turns != null) place(w - 360f * mu, 0, w, 150f * mu);
         if (laneCount > 0) {   // 1.0.65: 아래 가운데 차선 막대 자리(MapMotionView.drawLanes 와 같은 크기)
-            float lh = h * 0.13f, lg = h * 0.009f;
-            float lw = lg + Math.min(h * 0.11f, (w * 0.8f - lg) / laneCount) * laneCount;
-            place((w - lw) / 2f - 8f * u, h - h * 0.035f - lh - 6f * u, (w + lw) / 2f + 8f * u, h);
+            float lh = h * mk * 0.13f, lg = h * mk * 0.009f;
+            float lw = lg + Math.min(h * mk * 0.11f, (w * 0.8f - lg) / laneCount) * laneCount;
+            place((w - lw) / 2f - 8f * u, h - h * mk * 0.035f - lh - 6f * u, (w + lw) / 2f + 8f * u, h);
         }
         // 1.0.68: 왼쪽 아래 축척 버튼 자리(MapMotionView.drawScale 과 같은 크기 + 여유)
-        place(0, h - h * 0.175f, h * 0.305f, h);
+        place(0, h - h * mk * 0.175f, h * mk * 0.305f, h);
         double a = Math.toRadians(-hd);
         float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
         shownNameN = 0;
