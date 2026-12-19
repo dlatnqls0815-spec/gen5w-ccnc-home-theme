@@ -34,6 +34,13 @@ final class Map2dRoute {
         private int[][] nodeVal = new int[1024][];
         private int nodeMask = 1023;
         private int nodeSize = 0;
+        // v3 회전 제한 인덱스: fromRoadId 기준 개방 주소 해시 테이블 → 연결 리스트(제한 없으면 할당 0)
+        private int[] rFrom, rTo, rNext;
+        private long[] rVia;
+        private byte[] rKind;
+        private int rCount;
+        private int[] rTabKey, rTabHead;
+        private int rTabMask, rTabSize;
         /** trace 작업 공간(같은 그래프는 한 번에 한 스레드만 쓰게 synchronized). */
         final Work work = new Work();
 
@@ -168,6 +175,99 @@ final class Map2dRoute {
             if ((fl & Map2dData.F_TUNNEL) != 0) return LAYER_TUNNEL;
             return LAYER_NONE;
         }
+
+        boolean isLink(int c) {
+            return Map2dData.isLink(frozen ? FL[c] : flags.get(c));
+        }
+
+        int dirLanes(int c) {
+            return Map2dData.dirLanes(frozen ? FL[c] : flags.get(c));
+        }
+
+        int restrictionCount() { return rCount; }
+
+        void addRestriction(int fromRoadId, int toRoadId, int viaX, int viaY, int kind) {
+            long viaKey = ((long) viaX << 32) ^ (viaY & 0xFFFFFFFFL);
+            if (rTabHead == null) {
+                rFrom = new int[64];
+                rTo = new int[64];
+                rVia = new long[64];
+                rKind = new byte[64];
+                rNext = new int[64];
+                rTabKey = new int[128];
+                rTabHead = new int[128];
+                Arrays.fill(rTabHead, -1);
+                rTabMask = 127;
+            }
+            int key = fromRoadId == 0 ? Integer.MIN_VALUE : fromRoadId;
+            if ((rTabSize + 1) * 2 >= rTabHead.length) rehashRestrictions();
+            int slot = (key * 0x9E3779B9) & rTabMask;
+            while (rTabHead[slot] != -1 && rTabKey[slot] != key) slot = (slot + 1) & rTabMask;
+            int head = rTabHead[slot];
+            for (int e = head; e >= 0; e = rNext[e]) {
+                if (rTo[e] == toRoadId && rVia[e] == viaKey && (rKind[e] & 0xFF) == (kind & 0xFF)) return;
+            }
+            if (rCount >= rFrom.length) {
+                int nc = rFrom.length * 2;
+                rFrom = Arrays.copyOf(rFrom, nc);
+                rTo = Arrays.copyOf(rTo, nc);
+                rVia = Arrays.copyOf(rVia, nc);
+                rKind = Arrays.copyOf(rKind, nc);
+                rNext = Arrays.copyOf(rNext, nc);
+            }
+            int idx = rCount++;
+            rFrom[idx] = fromRoadId;
+            rTo[idx] = toRoadId;
+            rVia[idx] = viaKey;
+            rKind[idx] = (byte) kind;
+            rNext[idx] = head;
+            if (head == -1) {
+                rTabKey[slot] = key;
+                rTabSize++;
+            }
+            rTabHead[slot] = idx;
+        }
+
+        private void rehashRestrictions() {
+            int[] oldK = rTabKey, oldH = rTabHead;
+            int nc = oldH.length * 2;
+            rTabKey = new int[nc];
+            rTabHead = new int[nc];
+            Arrays.fill(rTabHead, -1);
+            rTabMask = nc - 1;
+            for (int i = 0; i < oldH.length; i++) {
+                if (oldH[i] == -1) continue;
+                int s = (oldK[i] * 0x9E3779B9) & rTabMask;
+                while (rTabHead[s] != -1) s = (s + 1) & rTabMask;
+                rTabKey[s] = oldK[i];
+                rTabHead[s] = oldH[i];
+            }
+        }
+
+        /** fromRoadId 조각에서 viaKey 교차점을 거쳐 toRoadId 조각으로 진입하는 것이 금지됐는가. 객체 할당 0. */
+        boolean isTurnRestricted(int fromRoadId, long viaKey, int toRoadId) {
+            if (rCount == 0) return false;
+            int key = fromRoadId == 0 ? Integer.MIN_VALUE : fromRoadId;
+            int slot = (key * 0x9E3779B9) & rTabMask;
+            int head;
+            while ((head = rTabHead[slot]) != -1) {
+                if (rTabKey[slot] == key) {
+                    boolean sawOnly = false, matchedOnly = false, forbidden = false;
+                    for (int e = head; e >= 0; e = rNext[e]) {
+                        if (rVia[e] != viaKey) continue;
+                        if ((rKind[e] & Map2dData.REST_ONLY) != 0) {
+                            sawOnly = true;
+                            if (rTo[e] == toRoadId) matchedOnly = true;
+                        } else if (rTo[e] == toRoadId) {
+                            forbidden = true;
+                        }
+                    }
+                    return forbidden || (sawOnly && !matchedOnly);
+                }
+                slot = (slot + 1) & rTabMask;
+            }
+            return false;
+        }
     }
 
     static int rangeMeters(float ppm) { return ppm >= 1.5f ? 1000 : ppm >= 0.85f ? 1500 : 2200; }
@@ -247,6 +347,9 @@ final class Map2dRoute {
                 }
                 if (dup) continue;
                 g.add(t.roadId[i], t.roadPts[i], c, t.roadFlags[i] & 0xFF, t.name(t.roadName[i]));
+            }
+            for (int i = 0; i < t.restFrom.length; i++) {
+                g.addRestriction(t.restFrom[i], t.restTo[i], t.restX[i], t.restY[i], t.restKind[i] & 0xFF);
             }
         }
         g.freeze();
@@ -338,6 +441,17 @@ final class Map2dRoute {
     static boolean FALLBACK_EMPTY_ONLY = true;
     static double FALLBACK_SHORT = 0;
     static double RELAX_AFTER = 1.0, RELAX_MAX_SCORE = 25;
+    /** v3 지도팩(진출입로·회전 제한·차로 수) 활용 가중치(PC 시뮬레이터 SET 환경변수로 조정·비교 가능). */
+    static double REST_PENALTY = 55.0;
+    static boolean REST_HARD_SKIP = true;
+    static float FOLLOW_LINK_PEN = 14f;
+    static float FOLLOW_LANE_WEIGHT = 2.0f;
+    static double SCAN_LINK_KEEP_BONUS = 8.0;
+    static double SCAN_NARROW_PEN = 0.0;
+    static double START_LINK_PEN = 0.0;
+    static double START_LANE_BONUS = 0.0;
+    static double SNAP_LINK_SWITCH_PEN = 3.0;
+    static double SNAP_LANE_DIFF_PEN = 1.5;
 
     /** 걷는 자리: 다음에 닿을 점 = (c, i), 진행 방향 dir. 지나온 점 몇 개(들어온 방위 재기용). */
     private static final class Cur {
@@ -468,8 +582,15 @@ final class Map2dRoute {
                 if (cx < g.minX[c] - maxD || cx > g.maxX[c] + maxD || cy < g.minY[c] - maxD || cy > g.maxY[c] + maxD) continue;
                 int[] p = g.P[c];
                 int roadId = g.ID[c];
+                int fl = g.FL[c];
+                boolean isLink = Map2dData.isLink(fl);
+                int dLanes = Map2dData.dirLanes(fl);
                 double hyst = (prevStartRoadId >= 0 && roadId == prevStartRoadId) ? -3.0 : 0.0;
                 double clsPen = g.CLS[c] >= 6 ? 15.0 : (pass == 2 && g.CLS[c] > 3 ? 12.0 : 0.0);
+                // 평행 램프(F_LINK)보다 본선 우선, 편도 3차로 이상 다차로 본선 소폭 우선
+                boolean nearRampKeep = (firstTurn.kind == MapMotionView.TURN_KEEP_LEFT || firstTurn.kind == MapMotionView.TURN_KEEP_RIGHT) && firstM <= 60;
+                double linkPen = (isLink && !nearRampKeep) ? START_LINK_PEN : 0.0;
+                double laneAdj = dLanes >= 3 ? -Math.min(2.5, (dLanes - 2) * START_LANE_BONUS) : 0.0;
                 for (int i = 0; i + 1 < p.length / 2; i++) {
                     double ax = p[i * 2], ay = p[i * 2 + 1], bx = p[i * 2 + 2], by = p[i * 2 + 3];
                     double minX = ax < bx ? ax : bx, maxX = ax > bx ? ax : bx;
@@ -491,7 +612,7 @@ final class Map2dRoute {
                         if (diff > maxDiff) continue;
                         // 주차장·건물 통로(service)는 큰길 옆에 붙어 있어 GPS 오차로 잘못 붙기 쉽다(PC 시험: 막다른 통로에서 멈춤)
                         double inPen = useFirstIn ? Math.abs(angleDiff(dirH, firstTurn.inAngle)) * 0.12 : 0.0;
-                        double score = d * mpu + diff * 0.5 + clsPen + hyst + inPen;
+                        double score = d * mpu + diff * 0.5 + clsPen + linkPen + laneAdj + hyst + inPen;
                         if (score < bestScore) {
                             bestScore = score;
                             bestC = c;
@@ -702,7 +823,7 @@ final class Map2dRoute {
         return bearing(vx, vy, q[j * 2], q[j * 2 + 1]);
     }
 
-    /** 갈림길에서 이어지는 길을 고른다(가장 곧고 이름·등급·층이 같은 쪽, 70도 넘게 꺾이면 없음). */
+    /** 갈림길에서 이어지는 길을 고른다(가장 곧고 이름·등급·층·본선/램프·차로 수가 같은 쪽, 회전 금지 회피). */
     private static boolean follow(Graph g, Cur u, double mpu, int preferLayer) {
         int[] p = g.P[u.c];
         long key = ((long) p[u.i * 2] << 32) ^ (p[u.i * 2 + 1] & 0xFFFFFFFFL);
@@ -712,11 +833,20 @@ final class Map2dRoute {
         String curName = g.NM[u.c];
         int curCls = g.CLS[u.c];
         int curLayer = g.layerOf(u.c);
-        int bc = -1, bi = -1, bd = 0, options = 0, nearStraight = 0;
+        int curId = g.ID[u.c];
+        boolean curLink = Map2dData.isLink(g.FL[u.c]);
+        int curLanes = Map2dData.dirLanes(g.FL[u.c]);
+        int bc = -1, bi = -1, bd = 0, options = 0, nearStraight = 0, nearMain = 0;
         float bestAbs = 999, bestA = 999;
+        // 회전 금지 안전 폴백(합법 갈래가 아예 없을 때만 사용)
+        int rbc = -1, rbi = -1, rbd = 0;
+        float rBestAbs = 999, rBestA = 999;
         for (int r = 0; r < refs.length; r += 2) {
             int oc = refs[r], oi = refs[r + 1];
             int[] q = g.P[oc];
+            boolean oLink = Map2dData.isLink(g.FL[oc]);
+            int oLanes = Map2dData.dirLanes(g.FL[oc]);
+            boolean restricted = g.isTurnRestricted(curId, key, g.ID[oc]);
             for (int od = 1; od >= -1; od -= 2) {
                 int ni = oi + od;
                 if (ni < 0 || ni >= q.length / 2) continue;
@@ -724,8 +854,6 @@ final class Map2dRoute {
                 if (oc == u.c && ni == u.i - u.dir) continue;   // 온 길로 되돌아가기
                 float a = angleDiff(outBearing(g, u.px, u.py, oc, ni, od, mpu), inH);
                 if (Math.abs(a) > 150) continue;   // 되돌아가는 쪽(분리 도로 반대편 등)은 갈래로 치지 않는다
-                options++;
-                if (Math.abs(a) <= FORK_DEG && g.CLS[oc] < 6) nearStraight++;
                 int oLayer = g.layerOf(oc);
                 float layerCost;
                 if (preferLayer != LAYER_NONE) {
@@ -733,12 +861,27 @@ final class Map2dRoute {
                 } else {
                     layerCost = oLayer == curLayer ? 0f : 8f;
                 }
+                // 본선 직진 중 IC 진출로(F_LINK)로 빠지지 않게 비용 부여, 차로 수 급변 시 본선 유지
+                float linkCost = (!curLink && oLink) ? FOLLOW_LINK_PEN : 0f;
+                float laneCost = (curLanes > 0 && oLanes > 0) ? Math.min(12f, Math.abs(curLanes - oLanes) * FOLLOW_LANE_WEIGHT) : 0f;
                 float abs = Math.abs(a)
                     + (curName.length() > 0 && curName.equals(g.NM[oc]) ? 0 : 12)
                     + Math.abs(curCls - g.CLS[oc]) * 4
-                    + layerCost;
+                    + layerCost + linkCost + laneCost;
+                if (restricted) {
+                    if (abs < rBestAbs) { rBestAbs = abs; rBestA = a; rbc = oc; rbi = ni; rbd = od; }
+                    continue;
+                }
+                options++;
+                if (Math.abs(a) <= FORK_DEG && g.CLS[oc] < 6) {
+                    nearStraight++;
+                    if (!oLink) nearMain++;
+                }
                 if (abs < bestAbs) { bestAbs = abs; bestA = a; bc = oc; bi = ni; bd = od; }
             }
+        }
+        if (bc < 0 && rbc >= 0 && !REST_HARD_SKIP) {
+            bc = rbc; bi = rbi; bd = rbd; bestA = rBestA; options = 1;
         }
         // 갈래가 하나뿐이면(갈림길 아님) 급하게 굽어도 따라간다. 갈림길에서 70도 넘게 꺾어야 하면 애매해서 멈춘다.
         if (bc < 0 || Math.abs(bestA) >= (options == 1 ? 160 : 70)) return false;
@@ -776,10 +919,12 @@ final class Map2dRoute {
         float inH = inBearing(u, mpu);
         String curName = g.NM[u.c];
         int curCls = g.CLS[u.c];
+        int curId = g.ID[u.c];
         int options = 0, straight = 0;
         boolean sideBig = false;
         for (int r = 0; r < refs.length; r += 2) {
             int oc = refs[r], oi = refs[r + 1];
+            if (g.isTurnRestricted(curId, key, g.ID[oc])) continue;
             int[] q = g.P[oc];
             for (int od = 1; od >= -1; od -= 2) {
                 int ni = oi + od;
@@ -856,9 +1001,15 @@ final class Map2dRoute {
                 if (inErr < 0 || inErr <= maxInErr) {
                     int curCls = g.CLS[v.c];
                     int curLayer = g.layerOf(v.c);
+                    int curId = g.ID[v.c];
+                    boolean curLink = Map2dData.isLink(g.FL[v.c]);
                     for (int r = 0; r < refs.length; r += 2) {
                         int oc = refs[r], oi = refs[r + 1];
+                        boolean restricted = g.isTurnRestricted(curId, key, g.ID[oc]);
+                        if (restricted && REST_HARD_SKIP) continue;
                         int[] q = g.P[oc];
+                        boolean oLink = Map2dData.isLink(g.FL[oc]);
+                        int oLanes = Map2dData.dirLanes(g.FL[oc]);
                         for (int od = 1; od >= -1; od -= 2) {
                             int ni = oi + od;
                             if (ni < 0 || ni >= q.length / 2) continue;
@@ -884,6 +1035,13 @@ final class Map2dRoute {
                                 + (wantRoadName && g.NMROAD[oc] && !named ? 35 : 0)
                                 + (oCls >= 6 ? 30 : 0)                     // 주차장·건물 진입로(service)
                                 + Math.max(0, oCls - curCls) * 4;          // 큰 길에서 작은 길로
+                            if (restricted) score += REST_PENALTY;         // 회전 금지 교차로·갈래 강패널티
+                            // IC/JC 분기(KEEP_LEFT/RIGHT) 시 본선→진출입로(F_LINK) 가산
+                            if ((kind == MapMotionView.TURN_KEEP_LEFT || kind == MapMotionView.TURN_KEEP_RIGHT) && !curLink && oLink) {
+                                score -= SCAN_LINK_KEEP_BONUS;
+                            }
+                            // 큰길에서 1차로 보조/측도로 빠지는 오탐 억제(이름 일치 시 제외)
+                            if (!named && SCAN_NARROW_PEN > 0 && curCls <= 2 && oCls >= 4 && oLanes == 1) score += SCAN_NARROW_PEN;
                             if (inErr >= 0) score += inErr * 0.35;         // 1번 회전 진입 방위(angle1) 일치도
                             if (hasNextAngle) {
                                 float nextErr = Math.abs(angleDiff(outH, nextTurn.inAngle));
@@ -1021,17 +1179,32 @@ final class Map2dRoute {
         double maxD = SNAP_M / mpu;
         String prevName = prevC >= 0 && prevC < g.NMN.length ? g.NMN[prevC] : null;
         int prevCls = prevC >= 0 && prevC < g.CLS.length ? g.CLS[prevC] : -1;
+        boolean hasPrev = prevC >= 0 && prevC < g.FL.length;
+        boolean prevLink = hasPrev && Map2dData.isLink(g.FL[prevC]);
+        int prevLanes = hasPrev ? Map2dData.dirLanes(g.FL[prevC]) : 0;
         int bestC = -1;
         double bestScore = Double.MAX_VALUE;
         final int nRoads = g.P.length;
         for (int c = 0; c < nRoads; c++) {
             if (cx < g.minX[c] - maxD || cx > g.maxX[c] + maxD || cy < g.minY[c] - maxD || cy > g.maxY[c] + maxD) continue;
             int[] p = g.P[c];
+            int fl = g.FL[c];
+            boolean curLink = Map2dData.isLink(fl);
+            int curLanes = Map2dData.dirLanes(fl);
             double bonus = c == prevC ? SNAP_PREV_BONUS
-                : prevName != null && prevName.length() > 0 && g.CLS[c] == prevCls && prevName.equals(g.NMN[c]) ? 3.5 : 0.0;
+                : prevName != null && prevName.length() > 0 && g.CLS[c] == prevCls && prevLink == curLink && prevName.equals(g.NMN[c]) ? 3.5 : 0.0;
             if (routeId >= 0 && g.ID[c] == routeId) bonus += 3.0;
             // 주차장·건물 통로(service)·보행로는 큰길 옆에 붙어 있어 GPS 오차로 잘못 붙기 쉽다
             double clsPen = g.CLS[c] >= 6 ? 8.0 : 0.0;
+            // 본선↔진출입로(F_LINK) 급전환 및 다차로 본선↔1차로 측도 급전환 튐 억제
+            double linkPen = hasPrev ? (prevLink != curLink ? SNAP_LINK_SWITCH_PEN : 0.0) : (curLink ? 2.0 : 0.0);
+            double lanePen = 0.0;
+            if (hasPrev && prevLanes > 0 && curLanes > 0) {
+                int ldiff = Math.abs(prevLanes - curLanes);
+                if (ldiff >= 2) lanePen = Math.min(4.0, (ldiff - 1) * SNAP_LANE_DIFF_PEN);
+            } else if (!hasPrev && curLanes >= 3) {
+                lanePen = -Math.min(1.5, (curLanes - 2) * 0.75);
+            }
             for (int i = 0; i + 1 < p.length / 2; i++) {
                 double ax = p[i * 2], ay = p[i * 2 + 1], bx = p[i * 2 + 2], by = p[i * 2 + 3];
                 double minX = ax < bx ? ax : bx, maxX = ax > bx ? ax : bx;
@@ -1052,7 +1225,7 @@ final class Map2dRoute {
                     float dirH = dir > 0 ? segH : segH + 180;
                     float diff = useHeading ? Math.abs(angleDiff(dirH, headingDeg)) : 0f;
                     if (diff > 50) continue;
-                    double score = dm + diff * 0.35 + clsPen - bonus;
+                    double score = dm + diff * 0.35 + clsPen + linkPen + lanePen - bonus;
                     if (score < bestScore) {
                         bestScore = score;
                         bestC = c;

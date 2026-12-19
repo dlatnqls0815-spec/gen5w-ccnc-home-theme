@@ -29,6 +29,8 @@ with tempfile.TemporaryDirectory() as tmp:
     pkg.mkdir(parents=True)
     shutil.copy(SRC / 'Map2dData.java', pkg)
     shutil.copy(a.route or (SRC / 'Map2dRoute.java'), pkg / 'Map2dRoute.java')
+    if (SRC / 'Map2dDestRoute.java').exists():
+        shutil.copy(SRC / 'Map2dDestRoute.java', pkg)
     old = subprocess.check_output(['git', 'show', a.base + ':src/io/github/k8home/Map2dRoute.java'], cwd=ROOT).decode('utf-8')
     (pkg / 'Map2dRouteOld.java').write_text(re.sub(r'\bMap2dRoute\b', 'Map2dRouteOld', old), encoding='utf-8')
     mm = (SRC / 'MapMotionView.java').read_text(encoding='utf-8')

@@ -25,7 +25,21 @@ final class Map2dData {
 
     static final int AREA_WATER = 1, AREA_PARK = 2, AREA_FOREST = 3;
     static final int RAIL = 8, WATERLINE = 9;
-    static final int F_TUNNEL = 1, F_BRIDGE = 2, F_ONEWAY = 4;
+    static final int F_TUNNEL = 1, F_BRIDGE = 2, F_ONEWAY = 4, F_LINK = 8;
+    /** 회전 제한 종류 bit0: 0=금지(no_*), 1=유일허용(only_*). bit1..3: 1=좌, 2=우, 3=직, 4=U턴, 5=기타. */
+    static final int REST_ONLY = 1;
+    private static final int[] EMPTY_INT = new int[0];
+    private static final byte[] EMPTY_BYTE = new byte[0];
+
+    static boolean isLink(int flags) { return (flags & F_LINK) != 0; }
+    /** OSM 전체 차로 수(0=미지정, 1..15). */
+    static int roadLanes(int flags) { return (flags >>> 4) & 0x0F; }
+    /** 진행 방향 편도 차로 수(0=미지정). 일방통행은 lanes 그대로, 양방은 올림 절반. */
+    static int dirLanes(int flags) {
+        int ln = (flags >>> 4) & 0x0F;
+        if (ln <= 0) return 0;
+        return (flags & F_ONEWAY) != 0 ? ln : ((ln + 1) >>> 1);
+    }
 
     /** A* 회랑(MAX_CORRIDOR_TILES=144)이 통째로 들어가는 도로 전용 경량 LRU 캐시 상한. */
     static final int MAX_ROAD_CACHE_TILES = 160;
@@ -94,10 +108,13 @@ final class Map2dData {
         byte[] areaKind = new byte[0];
         int[][][] areaRings = new int[0][][];
         // 도로 조각
-        int[] roadId = new int[0];
-        byte[] roadClass = new byte[0], roadFlags = new byte[0];
+        int[] roadId = EMPTY_INT;
+        byte[] roadClass = EMPTY_BYTE, roadFlags = EMPTY_BYTE;
         short[] roadName = new short[0];
         int[][] roadPts = new int[0][];
+        // 회전 제한 (타일 v3+): fromRoadId -> (restX, restY) -> toRoadId
+        int[] restFrom = EMPTY_INT, restTo = EMPTY_INT, restX = EMPTY_INT, restY = EMPTY_INT;
+        byte[] restKind = EMPTY_BYTE;
         // 건물
         short[] buildingName = new short[0];
         int[][] buildingPts = new int[0][];
@@ -130,7 +147,7 @@ final class Map2dData {
             int bits = r.readUnsignedByte();
             int count = r.readInt();
             int metaLen = r.readUnsignedShort();
-            if ((version != 1 && version != 2) || bits != 31 || zoom < 10 || zoom > 18 || count < 0 || count > 2000000) {
+            if ((version < 1 || version > 3) || bits != 31 || zoom < 10 || zoom > 18 || count < 0 || count > 2000000) {
                 throw new IOException("header");
             }
             byte[] m = new byte[metaLen];
@@ -296,8 +313,8 @@ final class Map2dData {
         if (dataLen < 3) return;
         Reader r = new Reader(data);
         int tileVer = r.u8();
-        if (tileVer != 1 && tileVer != 2) return;
-        int roadsOffset = tileVer == 2 ? r.i32() : -1;
+        if (tileVer < 1 || tileVer > 3) return;
+        int roadsOffset = tileVer >= 2 ? r.i32() : -1;
         int ns = r.u16();
         t.names = new String[ns];
         // 문자열은 도로 이름도 들어 있다. 도로 전용일 때 필요한 이름만 뒤에서 읽는다.
@@ -343,6 +360,23 @@ final class Map2dData {
             t.roadFlags[i] = (byte) r.u8();
             t.roadName[i] = (short) r.u16();
             t.roadPts[i] = r.points(r.u16(), ox, oy);
+        }
+        if (tileVer >= 3) {
+            int nRest = r.u16();
+            if (nRest > 0) {
+                t.restFrom = new int[nRest];
+                t.restTo = new int[nRest];
+                t.restKind = new byte[nRest];
+                t.restX = new int[nRest];
+                t.restY = new int[nRest];
+                for (int i = 0; i < nRest; i++) {
+                    t.restFrom[i] = r.i32();
+                    t.restTo[i] = r.i32();
+                    t.restKind[i] = (byte) r.u8();
+                    t.restX[i] = (int) (ox + r.var());
+                    t.restY[i] = (int) (oy + r.var());
+                }
+            }
         }
         if (roadsOnly) {
             for (short ix : t.roadName) {
