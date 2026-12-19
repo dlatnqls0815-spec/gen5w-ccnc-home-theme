@@ -13231,7 +13231,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           body += switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '순정 내비에서 ccNC 하단바 시험', flags.navBar) +
             switchRow('data-host="nav-bar-always-toggle"', 'theme-nav-bar-always', '내비에서 하단바 항상 표시', flags.navBarAlways,
               '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.') +
-            '<button type="button" class="detail-settings-row" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">세로 공조바(94px)를 켜거나 HMG 공조바와 연동해 나우플레이바·분할 경계(1280px)를 딱 맞춥니다.</small></span><output id="theme-side-climate">' +
+            '<button type="button" class="detail-settings-row" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">분할화면 열림 시 세로 공조바(94px)를 표시하고 하단바 비율을 전환합니다(또는 HMG 공조바 연동).</small></span><output id="theme-side-climate">' +
             i18nT(flags.sideClimateMode === 'rail' ? '공조바 + 정렬' : flags.sideClimateMode === 'align' ? 'HMG 연동 정렬' : '꺼짐') + '</output></button>' +
             '<button type="button" class="detail-settings-row" data-host="call-popup-mode-toggle"><span>전화 수신·발신 표시<small class="stock-row-note">위쪽 배너(받기·끊기) · 분할 화면 전체 · HMG 위젯 사용을 순환합니다.</small></span><output id="theme-call-popup-mode">' +
             i18nT(flags.callPopupMode === 'split' ? '분할 화면 전체' : flags.callPopupMode === 'off' ? 'HMG 위젯 사용' : '위쪽 배너(받기·끊기)') + '</output></button>' +

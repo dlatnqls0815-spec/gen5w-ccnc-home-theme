@@ -116,6 +116,15 @@ function windowVisible(raw, title) {
   return true;
 }
 
+function windowFrame(raw, title) {
+  const re = new RegExp('Window #\\d+\\s+Window\\{[^}]*\\s' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\}:[\\s\\S]*?(?=Window #\\d+\\s+Window\\{|$)');
+  const m = re.exec(raw);
+  if (!m) return null;
+  const fm = /mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(m[0]);
+  if (!fm) return null;
+  return { l: Number(fm[1]), t: Number(fm[2]), r: Number(fm[3]), b: Number(fm[4]), w: Number(fm[3]) - Number(fm[1]) };
+}
+
 function checkZOrder(label) {
   const raw = getWindowsRaw();
   const dumpFile = path.join(dumpDir, label + '.txt');
@@ -440,32 +449,86 @@ async function runScenario4() {
     }
   }
   sh(`am startservice -n ${PKG}/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op close`);
-  await sleep(500);
+  await waitUntil(() => {
+    const r = getWindowsRaw();
+    const nb = windowFrame(r, 'K8HomeNavBar');
+    return !windowVisible(r, 'K8HomeSplitPanel') && !windowVisible(r, 'K8HomeClimateRail') && nb && nb.w === 1920;
+  }, 3500, 200);
+  const s4Closed = checkZOrder('s4_closed_fullbar');
+  const s4Nav = windowFrame(s4Closed.raw, 'K8HomeNavBar');
+  if (windowVisible(s4Closed.raw, 'K8HomeClimateRail') || !s4Nav || s4Nav.w !== 1920) {
+    throw new Error(`S4: 분할 닫힘 후 공조바 숨김/전체 하단바(1920px) 복귀 실패 (navW=${s4Nav ? s4Nav.w : -1})`);
+  }
   assertNoCrash('S4');
   results.S4_daynight_repeat = { ok: true, cycles: CFG.dayNightCycles, flips };
-  log(`  -> S4 PASS (DAYNIGHT_CHANGED ${flips}회 전환 완료, 주/야 사진 및 Z-order OK)`);
+  log(`  -> S4 PASS (DAYNIGHT_CHANGED ${flips}회 전환 완료, 분할 닫힘 시 공조바 숨김·하단바 1920px 복귀, Z-order OK)`);
 }
 
-// ── Scenario 5: 공조 + 내비 동시 조작 (94px 공조바 + 분할 + 시트 + MTC 가드 + 후방 컷오프) ──
+// ── Scenario 5: 공조 + 내비 동시 조작 (분할 전용 94px 공조바 + 하단바 비율 전환 + 시트 + MTC 가드 + 후방 컷오프) ──
 async function runScenario5() {
-  log(`\n[S5] 공조 + 내비 동시 조작 (${CFG.climateCycles}회 · 94px 공조바+분할+시트+MTC 가드)`);
+  log(`\n[S5] 공조 + 내비 동시 조작 (${CFG.climateCycles}회 · 분할 전용 94px 공조바+하단바 비율 전환+시트+MTC 가드)`);
   sh('logcat -c');
   setSideClimateMode('rail');
 
-  let dispatchVerified = 0, mtcBlockedVerified = 0;
+  let dispatchVerified = 0, mtcBlockedVerified = 0, railToggleVerified = 0;
   for (let i = 1; i <= CFG.climateCycles; i++) {
     await openNaviWithBar(2000);
+
+    // 1.0.117: 분할화면 닫힘 상태에서는 우측 공조바가 표시되지 않고, 하단바는 전체 폭(1920px 예전 비율)이어야 한다.
+    const zNoSplit = checkZOrder(`s5_cycle${i}_nosplit_fullbar`);
+    const navFull = windowFrame(zNoSplit.raw, 'K8HomeNavBar');
+    if (windowVisible(zNoSplit.raw, 'K8HomeClimateRail')) {
+      throw new Error(`S5(${i}): 분할화면 닫힘 상태에서 K8HomeClimateRail 이 표시됨`);
+    }
+    if (!navFull || navFull.w !== 1920) {
+      throw new Error(`S5(${i}): 분할화면 닫힘 상태에서 K8HomeNavBar 폭이 1920px 가 아님 (got ${navFull ? navFull.w : -1})`);
+    }
+    if (i === 1) shots.push(shot('s5-navi-nosplit-fullbar'));
+
+    // 분할화면 열기 -> 94px 공조바 슬라이드인 + 하단바 1826px 비율 전환 완료 대기
     sh(`am startservice -n ${PKG}/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op open`);
-    await sleep(1200);
+    await waitUntil(() => {
+      const r = getWindowsRaw();
+      const nb = windowFrame(r, 'K8HomeNavBar');
+      return windowVisible(r, 'K8HomeSplitPanel') && windowVisible(r, 'K8HomeClimateRail') && nb && nb.w === 1826;
+    }, 4500, 200);
     sh(`am startservice -n ${PKG}/.NavBarService -a io.github.k8home.action.EMU_CLIMATE_RAIL --es dr 22.5 --es ps 21.0 --es outside 14.0 --ei unit 0 --ei fan 4 --ei intake 2 --ei mode 2 --ei ac 1 --ei auto 1 --ei drv_opt 6 --ei ps_opt 6 --ei drv_seat 7 --ei ps_seat 4 --ei sw_opt 1 --ei wheel 1 --ei front_ctrl 1 --ei front_mtc 0 --es climate_mode front`);
     await sleep(900);
 
     // 94px 공조바 + 하단바(0..1826) + 분할(1280..1826) 공존 및 비겹침 검증
     const zCoexist = checkZOrder(`s5_cycle${i}_coexist`);
+    const navShrunk = windowFrame(zCoexist.raw, 'K8HomeNavBar');
     if (!windowVisible(zCoexist.raw, 'K8HomeClimateRail') || !windowVisible(zCoexist.raw, 'K8HomeNavBar') || !windowVisible(zCoexist.raw, 'K8HomeSplitPanel')) {
       throw new Error(`S5(${i}): 공조바+하단바+분할 동시 표시 누락`);
     }
+    if (!navShrunk || navShrunk.w !== 1826) {
+      throw new Error(`S5(${i}): 분할화면 열림 상태에서 K8HomeNavBar 폭이 1826px 가 아님 (got ${navShrunk ? navShrunk.w : -1})`);
+    }
     if (i === 1) shots.push(shot('s5-navi-rail-split-coexist'));
+
+    // 분할 닫기 -> 공조바 슬라이드아웃 제거 + 하단바 1920px 복귀 검증 후 다시 열기
+    if (i === 1) {
+      sh(`am startservice -n ${PKG}/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op close`);
+      await waitUntil(() => {
+        const r = getWindowsRaw();
+        const nb = windowFrame(r, 'K8HomeNavBar');
+        return !windowVisible(r, 'K8HomeSplitPanel') && !windowVisible(r, 'K8HomeClimateRail') && nb && nb.w === 1920;
+      }, 3500, 200);
+      const zRestored = checkZOrder(`s5_cycle${i}_split_closed_restored`);
+      const navBack = windowFrame(zRestored.raw, 'K8HomeNavBar');
+      if (windowVisible(zRestored.raw, 'K8HomeClimateRail') || !navBack || navBack.w !== 1920) {
+        throw new Error(`S5(${i}): 분할 닫기 후 공조바 숨김/하단바 1920px 복귀 실패`);
+      }
+      shots.push(shot('s5-navi-split-closed-restored'));
+      sh(`am startservice -n ${PKG}/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op open`);
+      await waitUntil(() => {
+        const r = getWindowsRaw();
+        const nb = windowFrame(r, 'K8HomeNavBar');
+        return windowVisible(r, 'K8HomeSplitPanel') && windowVisible(r, 'K8HomeClimateRail') && nb && nb.w === 1826;
+      }, 4000, 200);
+      await sleep(500);
+    }
+    railToggleVerified++;
 
     // 정상 K8 모드 탭 -> DISPATCH 확인
     sh('logcat -c');
@@ -519,8 +582,8 @@ async function runScenario5() {
     await sleep(600);
   }
   assertNoCrash('S5');
-  results.S5_climate_navi_coexist = { ok: true, cycles: CFG.climateCycles, dispatchVerified, mtcBlockedVerified };
-  log(`  -> S5 PASS (공조바+하단바+분할 공존 · 정상 DISPATCH ${dispatchVerified}회 · MTC 가드 ${mtcBlockedVerified}회 · 후방 컷오프, Z-order OK)`);
+  results.S5_climate_navi_coexist = { ok: true, cycles: CFG.climateCycles, railToggleVerified, dispatchVerified, mtcBlockedVerified };
+  log(`  -> S5 PASS (분할 전용 94px 공조바·하단바 1920↔1826px 전환 ${railToggleVerified}회 · 정상 DISPATCH ${dispatchVerified}회 · MTC 가드 ${mtcBlockedVerified}회 · 후방 컷오프, Z-order OK)`);
 }
 
 // ── Scenario 6: 장시간 주행 메모리 · 스레드 · FD · 렌더 통합 소크 ──

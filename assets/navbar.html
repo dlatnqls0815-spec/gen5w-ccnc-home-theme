@@ -306,6 +306,18 @@ body.side-climate #bb-idle-label { max-width: 660px; }
 /* 1.0.87: 우리 공조바는 94px(하단바 높이와 같은 두께) → 하단바 0..1826, 나우플레이바 1292..1826. HMG 공조바(76)는 위 값 그대로. */
 body.side-climate.rail94 .bottom-bar { width: 1826px; }
 body.side-climate.rail94 .bb-media-zone { width: 534px; }
+/* 1.0.117: 분할화면 열기/닫기 시 전체 폭(1920px) ↔ 공조바 정렬(1826/1844px) 비율 전환 애니메이션.
+   전환 중에만 body.side-climate-anim 클래스를 붙여 정지 상태·bar_guard 기준값에는 0px 영향. */
+body.side-climate-anim .bottom-bar,
+body.side-climate-anim .bb-nav-keys,
+body.side-climate-anim .bb-key,
+body.side-climate-anim .bb-center,
+body.side-climate-anim .bb-pill,
+body.side-climate-anim .bb-pick,
+body.side-climate-anim .bb-media-zone {
+  -webkit-transition: left .24s cubic-bezier(.22, 1, .36, 1), width .24s cubic-bezier(.22, 1, .36, 1);
+  transition: left .24s cubic-bezier(.22, 1, .36, 1), width .24s cubic-bezier(.22, 1, .36, 1);
+}
 </style>
 </head>
 <body>
@@ -576,7 +588,7 @@ body.side-climate.rail94 .bb-media-zone { width: 534px; }
   function cancelLayoutRoute() {
     if (layoutTimer) { window.clearTimeout(layoutTimer); layoutTimer = 0; }
   }
-  var routeActive = false, pickingActive = false;
+  var routeActive = false, pickingActive = false, lastPickMask = '';
   var XFADE_MS = 180; // CSS 0.15s 전환 + 여유 30ms(느린 차 CPU·bar_guard 300ms 측정 전 종료)
   var pillFade = { timer: 0 };
   var pickFade = { timer: 0 };
@@ -779,16 +791,19 @@ body.side-climate.rail94 .bb-media-zone { width: 534px; }
     syncTimeToggle(true);
   });
 
-  var lastFitW = 0, lastFitH = 0, sideClimate = false;
-  var sideClimateRef = 76;
+  var lastFitW = 0, lastFitH = 0, lastFitBaseW = 0, lastFitWinRef = 0, sideClimate = false;
+  var sideClimateRef = 76, winRefW = 0, sideClimateAnimTimer = 0;
   function barRefWidth() { return sideClimate ? 1920 - sideClimateRef : 1920; }
+  function barScale(cw, baseW) {
+    return cw / (winRefW > 0 ? winRefW : baseW);
+  }
   function fitBar() {
     var root = document.documentElement;
     var cw = root.clientWidth, ch = root.clientHeight;
     var baseW = barRefWidth();
-    if (cw === lastFitW && ch === lastFitH) return;
-    lastFitW = cw; lastFitH = ch;
-    var widthScale = cw / baseW;
+    if (cw === lastFitW && ch === lastFitH && baseW === lastFitBaseW && winRefW === lastFitWinRef) return;
+    lastFitW = cw; lastFitH = ch; lastFitBaseW = baseW; lastFitWinRef = winRefW;
+    var widthScale = barScale(cw, baseW);
     // 바 높이 = 창 높이(같은 배율, 글자가 세로로 늘지 않게). 남는 높이는 왼쪽 키·알약을 가운데로 내리고
     // 플레이어(앨범·진행 막대)는 위 끝부터 창 끝까지 채운다.
     // 위치는 정수 px 로(소수 px 에 놓인 글자는 흐려 얇아 보였다: 9.2 와 19 굵기 차이, 2026-11-27 차)
@@ -814,7 +829,7 @@ body.side-climate.rail94 .bb-media-zone { width: 534px; }
   // 거리~시간 간격만 63px 로 벌어졌다(2026-11-27). getBoundingClientRect 는 축소된 화면 값이라 배율로 되돌린다.
   function textWidth(el, scaleOpt) {
     var baseW = barRefWidth();
-    var scale = scaleOpt || ((document.documentElement.clientWidth || baseW) / baseW);
+    var scale = scaleOpt || barScale(document.documentElement.clientWidth || baseW, baseW);
     var kids = Array.prototype.filter.call(el.children, function (k) {
       return k.textContent || (k.id === 'bb-soc-ico' && k.getAttribute('hidden') === null);
     });
@@ -835,7 +850,7 @@ body.side-climate.rail94 .bb-media-zone { width: 534px; }
     var destText = document.getElementById('bb-dest-text');
     // 읽기 패스: 스타일 쓰기 전에 모든 너비를 한 번에 잰다(강제 레이아웃 6회 → 1회, 좌표 100% 불변).
     var baseW = barRefWidth();
-    var scale = (document.documentElement.clientWidth || baseW) / baseW;
+    var scale = barScale(document.documentElement.clientWidth || baseW, baseW);
     var showDist = !!(dist && !dist.hidden && dist.getAttribute('hidden') === null);
     var showTime = !!(time && !time.hidden && time.getAttribute('hidden') === null);
     var showDiv = !!(divider && !divider.hidden);
@@ -1180,6 +1195,7 @@ body.side-climate.rail94 .bb-media-zone { width: 534px; }
     // 경로 선택 화면은 '0000111'(5~7번: 안내 시작·경유지 추가·경로 탐색 옵션).
     // 검색에서 고른 장소 지도는 '1010' + '000' + '1'(8번째 = 주차장, 순정 4번째 단추를 누른다).
     pickMode: function (mask) {
+      lastPickMask = mask || '';
       var row = document.getElementById('bb-pick');
       var center = document.querySelector('.bb-center');
       var buttons = row.querySelectorAll('.bb-pick-btn');
@@ -1347,17 +1363,41 @@ body.side-climate.rail94 .bb-media-zone { width: 534px; }
         setHidden(idle, true);
       });
     },
-    setSideClimate: function (on, ref) {
+    setSideClimate: function (on, ref, animate, nextWinRef) {
       var next = on === true, nextRef = ref === 94 ? 94 : 76;
-      if (sideClimate === next && sideClimateRef === nextRef) return;
+      var nextWin = typeof nextWinRef === 'number' && nextWinRef > 0 ? nextWinRef : 0;
+      var modeChanged = (sideClimate !== next || sideClimateRef !== nextRef);
+      if (!modeChanged && winRefW === nextWin) return;
+      var doAnim = animate === true && modeChanged;
+      if (modeChanged && sideClimateAnimTimer) { clearTimeout(sideClimateAnimTimer); sideClimateAnimTimer = 0; }
+      if (doAnim) {
+        document.body.classList.add('side-climate-anim');
+        void document.body.offsetWidth;
+      } else if (modeChanged) {
+        document.body.classList.remove('side-climate-anim');
+      }
       sideClimate = next;
       sideClimateRef = nextRef;
+      winRefW = nextWin;
       if (next) document.body.classList.add('side-climate');
       else document.body.classList.remove('side-climate');
       if (next && nextRef === 94) document.body.classList.add('rail94');
       else document.body.classList.remove('rail94');
-      lastFitW = 0; lastFitH = 0;
-      refit();
+      lastFitW = 0; lastFitH = 0; lastFitBaseW = 0; lastFitWinRef = 0;
+      fitBar();
+      if (pickingActive && lastPickMask) {
+        window.K8NavBarView.pickMode(lastPickMask);
+      }
+      if (doAnim) {
+        sideClimateAnimTimer = setTimeout(function () {
+          sideClimateAnimTimer = 0;
+          document.body.classList.remove('side-climate-anim');
+          if (routeActive) layoutRoute();
+          if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
+        }, 270);
+      } else if (routeActive) {
+        layoutRoute();
+      }
     }
   };
 </script>

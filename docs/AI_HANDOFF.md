@@ -1,5 +1,28 @@
 # K8 Gen5W 홈
 
+## 1.0.117 + 분할 모듈 1.0.62 · 분할화면 전용 우측 사이드 공조바(94px) 및 하단바 전체↔축소 비율 애니메이션 전환 (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미푸시)
+
+- **1. 우측 사이드 공조바(`ClimateRailView`, 94px) 분할화면 전용 표시 (`NavBarService.java`)**:
+  - `isSplitOpenForRail()`·`activeRailRef()`를 도입해 `side-climate-bar="rail"` 설정일 때도 **분할화면이 열려 있을 때만** `ClimateRailView`(94px, `x=1826..1920`)를 표시하고, 분할화면이 닫혀 있거나 통화 양보 중일 때는 표시하지 않음(`"align"` HMG 76px 연동 모드는 기존 동작 유지).
+  - KitKat `ViewRootImpl` 소프트웨어 렌더링 호환을 위해 `FrameLayout`(`climateRailHost`) + `PixelFormat.TRANSLUCENT`로 감싸 분할 열림 시 오른쪽에서 부드럽게 슬라이드인(`240ms DecelerateInterpolator`), 닫힘 시 오른쪽으로 슬라이드아웃 후 제거(`removeClimateRailAnimated`)하되, P1 안전 컷오프(`onSafetyCutoff`·후방/AVM·화면꺼짐)·`detach()`·설정 끄기에서는 `removeClimateRailImmediate`로 **0ms 즉시 제거** 유지.
+  - 분할 닫힘 시 `tellSplitRail(0)` 전송·`GuideButton` `railShift=0` 원복·우측 손잡이(`K8HomeSplitHandle`) `x=1920-handleW` 자동 복귀; `splitPanelWidthPx()`로 분할 패널 폭(`546px`) 일관 유지.
+- **2. 하단바(`NavBarService` + `assets/navbar.html`) 전체 폭(1920px) ↔ 공조바 정렬(1826px) 비율 애니메이션 전환**:
+  - 공조바 미표시 시 기존 전체 폭 비율(`bar_guard` 기준: 키 `526px` · 알약 `513..1373` · 미디어 `1423..1920`), 분할+공조바 표시 시 축소 비율(키 `416px` · 알약 `440..1264` · 미디어 `1292..1826`)을 사용.
+  - 전환 중에만 `body.side-climate-anim` 클래스(`240ms cubic-bezier(.22, 1, .36, 1)` `left`/`width`)를 붙여 자연스럽게 보간하고, 정지 상태·`bar_guard` 기준값에는 0px 영향.
+  - DPR 무관 논리 창 폭(`currentWindowRefWidth`: 전체 1920 / 축소 1826)을 `setSideClimate(on, ref, animate, winRefW)`에 전달해 `cw / winRefW`로 배율을 계산함으로써 `density=1.5`(240dpi) 에뮬레이터·차량에서도 축소/확장 창 크기 변경 시 배율 튐·깜빡임 0건 달성(축소 시 260ms 뒤 1회 `updateViewLayout`으로 창 폭 `1826` 정합 → `Z4` 비겹침).
+  - 설정 안내 문구(`assets/index.html`, `HomeActivity.java`)도 "분할화면 열림 시 우측 공조바(94px) 표시·하단바 비율 전환"으로 동기화. ※ 기존 차량 제어 송신 규격 변경 없음.
+- **3. 검증 (`1.0.117` / `versionCode 345` / `0x159` + 분할 모듈 `1.0.62`)**:
+  - **PC 정적·하단바·애니메이션·패키지**: `legacy_clamp --check` 0건 · `c30_check` 0곳 · `bar_guard` **32개 화면 기준값 일치** · Playwright `1280×63`(DPR 1.5 기준) `1920↔1826px` 중간 보간 검증(`anim_dpr15_rc=0`) · `k8_split/verify --self-test` · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` **`K8_PACKAGES_OK`** (`0x159` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 회귀·시나리오 (`emulator-5580`, 전원 통과 · 크래시/ANR 0건)**:
+    - `tools/emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**: S1(3/3) · S2(3/3) · S3(15/15) · S4(주야간 10회 + 분할 닫힘 시 공조바 숨김·하단바 1920px 복귀) · **S5(분할 닫힘 공조바 숨김·하단바 1920px ↔ 분할 열림 공조바 94px+하단바 1826px 비겹침 ↔ 분할 닫힘 복귀 3회 · 정상 DISPATCH 3회 · MTC 가드 3회 · 후방 컷오프)** · S6(60초 동일 PID `6136`, PSS `95.6→104.4MB (+8.9)`, Dalvik `12.9→17.8MB`, threads `59→63`, fds `306→311`).
+    - 실행 사진 3장(`s5-navi-nosplit-fullbar.png`, `s5-navi-rail-split-coexist.png`, `s5-navi-split-closed-restored.png`) 직접 육안 확인 완료.
+    - `emu_split` 통과 · `emu_call` 통과(확인 필요 0건) · `tools/k8_split/lab/run_lab.py --home build/k8home-1.0.117.apk` **30/30 OK**(오류 0건).
+  - **실차 미확인**: 실차 순정 분할(`SplitScreenManager` / `CustomSplit` `2045`/`2046`) 열림·닫힘 타이밍과 우측 공조바 슬라이드·하단바 전환 체감 프레임, 실차 후방/AVM·통화 양보는 실차 미설치로 미확인.
+- **4. 산출물(`deliverables/검수전/`, 실차 미설치·미푸시, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.117-USB.zip` (`7,021,487 B`, `sha256: 1b67c17d29e8866f3694b04fe84d842a34256866cad326a8802d3b488619ad03`)
+  - `k8home-1.0.117.apk` (`6,958,373 B`, `sha256: 746d2d0ceb35201af2ef99f1381f7748a83156b64daa1a3a99f7c0623715f3e0`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`271,758 B`, `sha256: df6d3f523ade88ff461870bf8d64e603f30ff1bccd2759dd176f38b58175e7d1`)
+
 ## 1.0.116 + 분할 모듈 1.0.62 · 로드맵 Phase 5 (미사용 리소스 771KB 제거 · `WebJs`/`UsbMounts`/`CoverWork` 통합 · `document.hidden`/HEV 리셋 가드 · Phase 1~5 최종 회귀) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
 
 - **1. 미사용 리소스 제거 및 APK/USB 번들 경량화 (-760.8 KB)**:
