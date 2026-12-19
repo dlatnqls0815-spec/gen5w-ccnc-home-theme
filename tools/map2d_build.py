@@ -14,13 +14,14 @@
 지도 자료 © OpenStreetMap contributors (ODbL). 화면 오른쪽 아래에 표시한다.
 
 파일 형식(빅엔디안, Map2dData.java 와 같아야 함):
-  "K8M2" u16 판=1 u8 타일줌 u8 좌표비트(31) u32 타일수 u16 메타길이 메타(JSON UTF-8)
+  "K8M2" u16 판(1~3) u8 타일줌 u8 좌표비트(31) u32 타일수 u16 메타길이 메타(JSON UTF-8)
   색인: 타일수 × (i32 tx, i32 ty, i64 위치, i32 길이)  — (tx,ty) 순 정렬
   타일: zlib 압축. 좌표는 세계를 2^31 로 나눈 메르카토르 정수. 점은 지그재그 가변 길이 정수로
         첫 점은 타일 원점, 다음 점은 앞 점과의 차이.
-    u8 판=1, u16 글자수 × (u16 길이, UTF-8)
+    u8 판=3, u32 roadsOffset(판≥2), u16 글자수 × (u16 길이, UTF-8)
     u32 면수 × (u8 종류, u8 고리수, 고리마다 u16 점수 + 점)
-    u32 도로수 × (i32 조각번호, u8 등급, u8 표시(1 터널, 2 다리, 4 일방), u16 이름(0xFFFF 없음), u16 점수 + 점)
+    u32 도로수 × (i32 조각번호, u8 등급, u8 표시(bit0 터널, bit1 다리, bit2 일방, bit3 진출입로, bit4..7 차로수 0..15), u16 이름(0xFFFF 없음), u16 점수 + 점)
+    [판≥3] u16 회전제한수 × (i32 진입조각, i32 진출조각, u8 종류(bit0: 0=금지/1=유일허용, bit1..3: 1=좌/2=우/3=직/4=U턴/5=기타), varint viaDx, varint viaDy)
     u32 건물수 × (u16 이름, u16 점수 + 점)
     u32 이름표수 × (u8 종류, u8 중요도, u16 이름, 점 1개)
 """
@@ -57,6 +58,20 @@ ROAD = {
     'tertiary': 4, 'tertiary_link': 4,
     'residential': 5, 'unclassified': 5, 'living_street': 5, 'road': 5,
     'service': 6, 'pedestrian': 7,
+}
+LINK_HW = {'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'}
+F_TUNNEL, F_BRIDGE, F_ONEWAY, F_LINK = 1, 2, 4, 8
+# 회전 제한 종류: bit0 = 0(NO 금지) / 1(ONLY 유일허용), bit1..3 = 세부 코드
+REST_KIND_MAP = {
+    'no_left_turn': (1 << 1) | 0,
+    'no_right_turn': (2 << 1) | 0,
+    'no_straight_on': (3 << 1) | 0,
+    'no_u_turn': (4 << 1) | 0,
+    'no_entry': (5 << 1) | 0,
+    'only_left_turn': (1 << 1) | 1,
+    'only_right_turn': (2 << 1) | 1,
+    'only_straight_on': (3 << 1) | 1,
+    'only_u_turn': (4 << 1) | 1,
 }
 RAIL_CLASS, WATERLINE_CLASS = 8, 9
 # 면 종류
@@ -329,12 +344,12 @@ def load_sangga(path, bbox):
 
 
 class Tile:
-    __slots__ = ('names', 'name_ix', 'areas', 'roads', 'buildings', 'labels', 'na', 'nr', 'nb', 'nl')
+    __slots__ = ('names', 'name_ix', 'areas', 'roads', 'rests', 'buildings', 'labels', 'na', 'nr', 'nrest', 'nb', 'nl')
 
     def __init__(self):
         self.names, self.name_ix = [], {}
-        self.areas, self.roads, self.buildings, self.labels = bytearray(), bytearray(), bytearray(), bytearray()
-        self.na = self.nr = self.nb = self.nl = 0
+        self.areas, self.roads, self.rests, self.buildings, self.labels = bytearray(), bytearray(), bytearray(), bytearray(), bytearray()
+        self.na = self.nr = self.nrest = self.nb = self.nl = 0
 
     def name(self, s):
         if not s:
@@ -348,13 +363,86 @@ class Tile:
         return i
 
 
+def _parse_int_lane(val):
+    if not val:
+        return 0
+    s = val.split(';')[0].split(',')[0].strip()
+    try:
+        v = int(round(float(s)))
+        return 0 if v <= 0 else (15 if v > 15 else v)
+    except ValueError:
+        return 0
+
+
+def parse_lanes(tags, oneway, reversed_ow):
+    """OSM lanes 태그 → 0(미지정) 또는 1..15. lanes 가 없으면 lanes:forward/backward 로 보강."""
+    v = _parse_int_lane(tags.get('lanes'))
+    if v > 0:
+        return v
+    fwd = _parse_int_lane(tags.get('lanes:forward'))
+    bwd = _parse_int_lane(tags.get('lanes:backward'))
+    if oneway:
+        return bwd if reversed_ow else fwd
+    if fwd > 0 and bwd > 0:
+        return min(15, fwd + bwd)
+    return 0
+
+
+class RestrictionScanner(_OSMIUM_BASE):
+    """Pre-pass: OSM type=restriction 릴레이션만 빠르게 수집(~4초, locations 불필요)."""
+    def __init__(self):
+        super().__init__()
+        self.restrictions = []   # (from_wid, via_nid, to_wid, kind)
+        self.needed_ways = set()
+        self.needed_vias = set()
+        self.total_rel = 0
+
+    def relation(self, r):
+        if r.tags.get('type') != 'restriction':
+            return
+        self.total_rel += 1
+        rv = r.tags.get('restriction') or r.tags.get('restriction:motorcar') or r.tags.get('restriction:motor_vehicle')
+        kind = REST_KIND_MAP.get(rv)
+        if kind is None:
+            return
+        exc = (r.tags.get('except') or '').lower()
+        if 'motorcar' in exc or 'motor_vehicle' in exc:
+            return
+        fws, tws, vns, vws = [], [], [], []
+        for m in r.members:
+            if m.role == 'from' and m.type == 'w':
+                fws.append(m.ref)
+            elif m.role == 'to' and m.type == 'w':
+                tws.append(m.ref)
+            elif m.role == 'via':
+                if m.type == 'n':
+                    vns.append(m.ref)
+                elif m.type == 'w':
+                    vws.append(m.ref)
+        if len(fws) != 1 or len(tws) != 1 or vws or len(vns) > 1:
+            return
+        vn = vns[0] if vns else 0
+        self.restrictions.append((fws[0], vn, tws[0], kind))
+        self.needed_ways.add(fws[0])
+        self.needed_ways.add(tws[0])
+        if vn:
+            self.needed_vias.add(vn)
+
+
 class Builder(_OSMIUM_BASE):
-    def __init__(self, bbox):
+    def __init__(self, bbox, rest_scanner=None, roads_only=False, drop_pedestrian=False):
         super().__init__()
         self.tiles = {}
         self.bbox = bbox
+        self.roads_only = roads_only
+        self.drop_pedestrian = drop_pedestrian
         self.chunk_id = 0
-        self.count = {'road': 0, 'building': 0, 'area': 0, 'label': 0, 'promoted': 0, 'bldg_pts_in': 0, 'bldg_pts_out': 0}
+        self.count = {'road': 0, 'road_chunks': 0, 'link_roads': 0, 'lane_roads': 0, 'rest_in': 0, 'rest_out': 0,
+                      'rest_no': 0, 'rest_only': 0,
+                      'building': 0, 'area': 0, 'label': 0, 'promoted': 0, 'bldg_pts_in': 0, 'bldg_pts_out': 0}
+        self.needed_ways = rest_scanner.needed_ways if rest_scanner else set()
+        self.raw_rests = rest_scanner.restrictions if rest_scanner else []
+        self.way_chunks = {}   # way_id -> [(cid, oneway, [(nid, x, y), ...]), ...]
         # 작은 가게·사무실 점: 이름 없는 건물 이름으로 올릴 수 있어 끝(flush_pois)까지 미룬다
         self.poi = []          # [이름, x, y, 점수, 쓰임]
         self.poi_grid = {}     # (x>>POI_CELL, y>>POI_CELL) → poi 번호 목록
@@ -450,31 +538,49 @@ class Builder(_OSMIUM_BASE):
                 cls = WATERLINE_CLASS
             else:
                 return
-        if cls == 7 and tags.get('area') == 'yes':
+        if cls == 7 and (tags.get('area') == 'yes' or self.drop_pedestrian):
             return
+        track_rest = (cls <= 6 and w.id in self.needed_ways)
         try:
-            ll = [(n.lon, n.lat) for n in w.nodes]
+            if track_rest:
+                ll = [(n.ref, n.lon, n.lat) for n in w.nodes]
+            else:
+                ll = [(0, n.lon, n.lat) for n in w.nodes]
         except osmium.InvalidLocationError:
             return
-        if len(ll) < 2 or not any(self.inside(lo, la) for lo, la in ll):
+        if len(ll) < 2 or not any(self.inside(lo, la) for _, lo, la in ll):
             return
         pts = []
-        for lo, la in ll:
+        nids = [] if track_rest else None
+        for nid, lo, la in ll:
             p = project(lo, la)
             if not pts or pts[-1] != p:
                 pts.append(p)
+                if track_rest:
+                    nids.append(nid)
         if len(pts) < 2:
             return
         # 일방: oneway=yes/1/true, 고속도로, 회전교차로(junction=roundabout·circular 는 따로 안 써도 일방).
         # oneway=-1 은 그린 방향의 반대로 다니는 일방이라 점 순서를 뒤집어 담는다(1.0.57, 네온 검토: 경로선이 역주행 길로 빠지지 않게).
         ow = tags.get('oneway')
-        if ow == '-1' and cls < RAIL_CLASS:
+        reversed_ow = (ow == '-1' and cls < RAIL_CLASS)
+        if reversed_ow:
             pts.reverse()
+            if track_rest:
+                nids.reverse()
         oneway = ow in ('yes', '1', 'true', '-1') or (ow != 'no' and (hw in ('motorway', 'motorway_link')
                                                                      or tags.get('junction') in ('roundabout', 'circular')))
-        flags = (1 if tags.get('tunnel') not in (None, 'no') or tags.get('layer', '0').startswith('-') and tags.get('covered') == 'yes' else 0) \
-            | (2 if tags.get('bridge') not in (None, 'no') else 0) \
-            | (4 if oneway and cls < RAIL_CLASS else 0)
+        is_link = (hw in LINK_HW)
+        lanes = parse_lanes(tags, oneway, reversed_ow) if cls < RAIL_CLASS else 0
+        flags = (F_TUNNEL if tags.get('tunnel') not in (None, 'no') or tags.get('layer', '0').startswith('-') and tags.get('covered') == 'yes' else 0) \
+            | (F_BRIDGE if tags.get('bridge') not in (None, 'no') else 0) \
+            | (F_ONEWAY if oneway and cls < RAIL_CLASS else 0) \
+            | (F_LINK if is_link and cls < RAIL_CLASS else 0) \
+            | ((lanes & 0x0F) << 4)
+        if is_link and cls < RAIL_CLASS:
+            self.count['link_roads'] += 1
+        if lanes > 0 and cls < RAIL_CLASS:
+            self.count['lane_roads'] += 1
         name = tags.get('name') or tags.get('ref') or ''
         if cls == WATERLINE_CLASS and tags.get('waterway') == 'stream':
             name = ''
@@ -490,13 +596,17 @@ class Builder(_OSMIUM_BASE):
                     break
                 end += 1
             end = min(end, len(pts) - 1)
-            self.add_road(pts[start:end + 1], cls, flags, name)
+            sub = pts[start:end + 1]
+            cid = self.add_road(sub, cls, flags, name)
+            if track_rest:
+                self.way_chunks.setdefault(w.id, []).append((cid, oneway, list(zip(nids[start:end + 1], sub))))
             start = end
         self.count['road'] += 1
 
     def add_road(self, pts, cls, flags, name):
         cid = self.chunk_id
         self.chunk_id += 1
+        self.count['road_chunks'] += 1
         xs = [p[0] for p in pts]
         ys = [p[1] for p in pts]
         for tx in range(min(xs) // TILE, max(xs) // TILE + 1):
@@ -506,9 +616,77 @@ class Builder(_OSMIUM_BASE):
                 b += struct.pack('>iBBHH', cid, cls, flags, t.name(name), len(pts))
                 self.put_points(b, pts, tx * TILE, ty * TILE)
                 t.nr += 1
+        return cid
+
+    def flush_restrictions(self):
+        """수집된 OSM 회전 제한을 (fromRoadId, toRoadId, viaX, viaY, kind) 로 매칭해 교차점 타일에 기록."""
+        if not self.raw_rests:
+            return
+        self.count['rest_in'] = len(self.raw_rests)
+        seen = set()
+        for fw, via_nid, tw, kind in self.raw_rests:
+            fchunks = self.way_chunks.get(fw)
+            tchunks = self.way_chunks.get(tw)
+            if not fchunks or not tchunks:
+                continue
+            if via_nid == 0:
+                fnids = {nid for _, _, np in fchunks for nid, _ in np if nid}
+                tnids = {nid for _, _, np in tchunks for nid, _ in np if nid}
+                common = fnids & tnids
+                if len(common) != 1:
+                    continue
+                via_nid = next(iter(common))
+            # from 조각: via 로 진입할 수 있는 조각 (일방이면 첫 점 idx==0 제외)
+            fcands = []
+            for cid, ow, npts in fchunks:
+                for idx, (nid, pt) in enumerate(npts):
+                    if nid == via_nid:
+                        if not ow or idx > 0:
+                            fcands.append((cid, pt[0], pt[1]))
+                        break
+            if not fcands:
+                continue
+            # to 조각: via 에서 진출할 수 있는 조각 (일방이면 끝점 idx==len-1 제외)
+            tcands = []
+            for cid, ow, npts in tchunks:
+                nlen = len(npts)
+                for idx, (nid, pt) in enumerate(npts):
+                    if nid == via_nid:
+                        if not ow or idx < nlen - 1:
+                            tcands.append((cid, pt[0], pt[1]))
+                        break
+            if not tcands:
+                continue
+            is_uturn = ((kind >> 1) == 4)
+            for fcid, vx, vy in fcands:
+                tx, ty = vx // TILE, vy // TILE
+                ox, oy = tx * TILE, ty * TILE
+                t = self.tile(tx, ty)
+                for tcid, _, _ in tcands:
+                    if fcid == tcid and not is_uturn:
+                        continue
+                    key = (fcid, tcid, vx, vy, kind)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    if t.nrest >= 65535:
+                        continue
+                    t.rests += struct.pack('>iiB', fcid, tcid, kind)
+                    varint(t.rests, vx - ox)
+                    varint(t.rests, vy - oy)
+                    t.nrest += 1
+                    self.count['rest_out'] += 1
+                    if kind & 1:
+                        self.count['rest_only'] += 1
+                    else:
+                        self.count['rest_no'] += 1
+        self.way_chunks.clear()
+        self.raw_rests = []
 
     # ---- 장소 이름(점) ----
     def node(self, n):
+        if self.roads_only:
+            return
         tags = n.tags
         name = tags.get('name')
         if not name or len(tags) < 2:
@@ -583,6 +761,8 @@ class Builder(_OSMIUM_BASE):
 
     # ---- 건물·물·공원(면) ----
     def area(self, a):
+        if self.roads_only:
+            return
         tags = a.tags
         g = tags.get
         b = g('building')
@@ -891,15 +1071,27 @@ def add_water_shp(builder, shp_path, bbox, pad=4):
 
 
 def tile_bytes(t):
-    b = bytearray([1])
+    """타일 v3 직렬화: u8 ver=3, u32 roadsOffset, names, areas, roads(F_LINK/lanes), restrictions, buildings, labels."""
+    b = bytearray(b'\x03\x00\x00\x00\x00')
     b += struct.pack('>H', len(t.names))
     for s in t.names:
         e = s.encode('utf-8')[:65535]
         b += struct.pack('>H', len(e)) + e
-    for n, part in ((t.na, t.areas), (t.nr, t.roads), (t.nb, t.buildings), (t.nl, t.labels)):
-        b += struct.pack('>I', n)
-        b += part
+    b += struct.pack('>I', t.na) + t.areas
+    struct.pack_into('>I', b, 1, len(b))
+    b += struct.pack('>I', t.nr) + t.roads
+    b += struct.pack('>H', min(65535, t.nrest)) + t.rests
+    b += struct.pack('>I', t.nb) + t.buildings
+    b += struct.pack('>I', t.nl) + t.labels
     return zlib.compress(bytes(b), 6)
+
+
+def _skip_varints(data, p, count):
+    for _ in range(count):
+        while data[p] & 0x80:
+            p += 1
+        p += 1
+    return p
 
 
 def _read_varint(data, p):
@@ -940,7 +1132,7 @@ def _tile_is_pure_ocean(raw):
     if not raw:
         return False
     ver = raw[0]
-    p = 5 if ver == 2 else 1
+    p = 5 if ver >= 2 else 1
     ns = struct.unpack_from('>H', raw, p)[0]
     p += 2
     if ns != 0:
@@ -957,14 +1149,193 @@ def _tile_is_pure_ocean(raw):
     p += 2
     if npts != 4:
         return False
-    for _ in range(8):
-        _, p = _read_varint(raw, p)
+    p = _skip_varints(raw, p, 8)
     nr = struct.unpack_from('>I', raw, p)[0]
     if nr != 0:
         return False
-    nb = struct.unpack_from('>I', raw, p + 4)[0]
-    nl = struct.unpack_from('>I', raw, p + 8)[0]
+    p += 4
+    if ver >= 3:
+        nrest = struct.unpack_from('>H', raw, p)[0]
+        if nrest != 0:
+            return False
+        p += 2
+    nb = struct.unpack_from('>I', raw, p)[0]
+    nl = struct.unpack_from('>I', raw, p + 4)[0]
     return nb == 0 and nl == 0
+
+
+def enrich_pack(base_path, pbf_path, dst_path, drop_pedestrian=False):
+    """기존 지도팩의 면(바다)·건물(상가)·이름표를 100% 보존하면서 OSM .pbf 에서
+    도로(진출입로 F_LINK·차로 수 lanes)와 회전 금지(restrictions)를 추출해 타일 v3 팩을 만든다."""
+    if osmium is None:
+        raise RuntimeError('osmium module is required for --enrich mode')
+    t0 = time.time()
+    with open(base_path, 'rb') as f:
+        magic = f.read(4)
+        if magic != b'K8M2':
+            raise ValueError('Not a K8M2 pack: ' + base_path)
+        ver, zoom, bits, count, meta_len = struct.unpack('>HBBIH', f.read(10))
+        if ver not in (1, 2, 3) or bits != BITS or zoom != ZOOM:
+            raise ValueError(f'Unsupported pack header ver={ver} zoom={zoom} bits={bits}')
+        src_meta = json.loads(f.read(meta_len).decode('utf-8'))
+        bbox = src_meta.get('bbox')
+        idx_raw = f.read(count * 20)
+        entries = [struct.unpack_from('>iiqi', idx_raw, i * 20) for i in range(count)]
+
+    print('[1/3] OSM 회전 제한 릴레이션 스캔...')
+    scanner = RestrictionScanner()
+    scanner.apply_file(pbf_path)
+    print('  릴레이션 %d건 중 유효 %d건 (참조 도로 %d개, %.1f초)' % (
+        scanner.total_rel, len(scanner.restrictions), len(scanner.needed_ways), time.time() - t0))
+
+    t1 = time.time()
+    print('[2/3] OSM 도로(진출입로·차로 수)·회전 제한 추출...')
+    h = Builder(bbox, rest_scanner=scanner, roads_only=True, drop_pedestrian=drop_pedestrian)
+    h.apply_file(pbf_path, locations=True, idx='flex_mem')
+    h.flush_restrictions()
+    c = h.count
+    print('  추출 %.1f초 · 도로 %d(조각 %d) · 진출입로(F_LINK) %d · 차로수(lanes) %d · 회전제한 %d(금지 %d / 유일허용 %d)' % (
+        time.time() - t1, c['road'], c['road_chunks'], c['link_roads'], c['lane_roads'],
+        c['rest_out'], c['rest_no'], c['rest_only']))
+
+    t2 = time.time()
+    print('[3/3] 기존 팩(%d타일)과 v3 병합 저장...' % count)
+    meta = dict(src_meta)
+    meta['enriched_from'] = os.path.basename(base_path)
+    meta['pack_v'] = 3
+    meta['features'] = ['link', 'lanes', 'turn_restrictions']
+    meta['built'] = time.strftime('%Y-%m-%d')
+    meta_bytes = json.dumps(meta, ensure_ascii=False).encode('utf-8')
+    head = b'K8M2' + struct.pack('>HBBIH', 3, zoom, bits, count, len(meta_bytes)) + meta_bytes
+    index_size = count * 20
+
+    old_roads_total = 0
+    new_roads_total = 0
+    new_rests_total = 0
+    rest_tiles = 0
+    tmp = dst_path + '.tmp'
+    with open(base_path, 'rb') as in_f, open(tmp, 'wb') as out_f:
+        out_f.write(head)
+        out_f.write(b'\0' * index_size)
+        out_index = bytearray()
+        pos = len(head) + index_size
+
+        for tx, ty, off, length in entries:
+            in_f.seek(off)
+            raw = zlib.decompress(in_f.read(length))
+            rver = raw[0]
+            p = 5 if rver >= 2 else 1
+
+            ns = struct.unpack_from('>H', raw, p)[0]
+            p += 2
+            names = []
+            name_map = {}
+            for i in range(ns):
+                sl = struct.unpack_from('>H', raw, p)[0]
+                p += 2
+                nb_bytes = raw[p:p + sl]
+                p += sl
+                names.append(nb_bytes)
+                if nb_bytes not in name_map:
+                    name_map[nb_bytes] = i
+
+            areas_start = p
+            if rver >= 2:
+                roads_start = struct.unpack_from('>I', raw, 1)[0]
+                p = roads_start
+            else:
+                na = struct.unpack_from('>I', raw, p)[0]
+                p += 4
+                for _ in range(na):
+                    nrings = raw[p + 1]
+                    p += 2
+                    for _ in range(nrings):
+                        npts = struct.unpack_from('>H', raw, p)[0]
+                        p += 2
+                        p = _skip_varints(raw, p, npts * 2)
+                roads_start = p
+            areas_raw = raw[areas_start:roads_start]
+
+            # 기존 도로(+v3 회전제한) 건너뛰기
+            nr_old = struct.unpack_from('>I', raw, p)[0]
+            p += 4
+            old_roads_total += nr_old
+            for _ in range(nr_old):
+                npts = struct.unpack_from('>H', raw, p + 8)[0]
+                p += 10
+                p = _skip_varints(raw, p, npts * 2)
+            if rver >= 3:
+                nrest_old = struct.unpack_from('>H', raw, p)[0]
+                p += 2
+                for _ in range(nrest_old):
+                    p += 9
+                    p = _skip_varints(raw, p, 2)
+            tail_raw = raw[p:]   # buildings + labels 무손실 보존
+
+            # 새 도로 + 회전 제한 조립
+            nt = h.tiles.pop((tx, ty), None)
+            roads_buf = bytearray()
+            nr_new = 0
+            nrest_new = 0
+            rests_raw = b''
+            if nt is not None:
+                nr_new = nt.nr
+                new_roads_total += nr_new
+                nt_names_bytes = [s.encode('utf-8')[:65535] for s in nt.names]
+                nt_remap = []
+                for nb_bytes in nt_names_bytes:
+                    ix = name_map.get(nb_bytes)
+                    if ix is None:
+                        if len(names) < 0xFFFE:
+                            ix = len(names)
+                            names.append(nb_bytes)
+                            name_map[nb_bytes] = ix
+                        else:
+                            ix = 0xFFFF
+                    nt_remap.append(ix)
+                rb = nt.roads
+                rp = 0
+                for _ in range(nr_new):
+                    rid, rcls, rfl, rname, npts = struct.unpack_from('>iBBHH', rb, rp)
+                    rp += 10
+                    pts_end = _skip_varints(rb, rp, npts * 2)
+                    mapped_name = nt_remap[rname] if rname < len(nt_remap) else 0xFFFF
+                    roads_buf += struct.pack('>iBBHH', rid, rcls, rfl, mapped_name, npts)
+                    roads_buf += rb[rp:pts_end]
+                    rp = pts_end
+                nrest_new = min(65535, nt.nrest)
+                if nrest_new > 0:
+                    rest_tiles += 1
+                    new_rests_total += nrest_new
+                    rests_raw = bytes(nt.rests)
+
+            tb = bytearray(b'\x03\x00\x00\x00\x00')
+            tb += struct.pack('>H', len(names))
+            for nb_bytes in names:
+                tb += struct.pack('>H', len(nb_bytes)) + nb_bytes
+            tb += areas_raw
+            struct.pack_into('>I', tb, 1, len(tb))
+            tb += struct.pack('>I', nr_new) + roads_buf
+            tb += struct.pack('>H', nrest_new) + rests_raw
+            tb += tail_raw
+
+            blob = zlib.compress(bytes(tb), 6)
+            out_f.write(blob)
+            out_index += struct.pack('>iiqi', tx, ty, pos, len(blob))
+            pos += len(blob)
+
+        out_f.seek(len(head))
+        out_f.write(out_index)
+    os.replace(tmp, dst_path)
+
+    src_mb = os.path.getsize(base_path) / 1048576.0
+    dst_mb = os.path.getsize(dst_path) / 1048576.0
+    print('v3 보강 완료 %s (%.2f MB) -> %s (%.2f MB, %+.2f MB / %+.2f%%, 병합 %.1f초, 전체 %.1f초)' % (
+        base_path, src_mb, dst_path, dst_mb, dst_mb - src_mb, (dst_mb / max(0.01, src_mb) - 1.0) * 100.0,
+        time.time() - t2, time.time() - t0))
+    print('  타일도로 %d -> %d | 회전제한 %d건 (%d타일) | 미매핑 도로타일 %d' % (
+        old_roads_total, new_roads_total, new_rests_total, rest_tiles, len(h.tiles)))
+    return c
 
 
 def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
@@ -983,8 +1354,9 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
         if magic != b'K8M2':
             raise ValueError('Not a K8M2 pack: ' + src_path)
         ver, zoom, bits, count, meta_len = struct.unpack('>HBBIH', f.read(10))
-        if ver not in (1, 2) or bits != BITS:
+        if ver not in (1, 2, 3) or bits != BITS:
             raise ValueError(f'Unsupported pack header ver={ver} bits={bits}')
+        out_ver = 3 if ver >= 3 else 2
         src_meta = json.loads(f.read(meta_len).decode('utf-8'))
         idx_raw = f.read(count * 20)
         entries = [struct.unpack_from('>iiqi', idx_raw, i * 20) for i in range(count)]
@@ -1013,7 +1385,7 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
 
         stats = {
             'tiles_in': count, 'tiles_out': 0, 'ocean_dropped': len(pure_ocean) - len(keep_ocean),
-            'roads_in': 0, 'roads_out': 0, 'ped_dropped': 0,
+            'roads_in': 0, 'roads_out': 0, 'ped_dropped': 0, 'rest_in': 0, 'rest_out': 0,
             'forest_pts_in': 0, 'forest_pts_out': 0,
             'bldg_in': 0, 'bldg_out': 0,
             'labels_in': 0, 'labels_out': 0,
@@ -1023,10 +1395,10 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
         stats['tiles_out'] = len(kept_entries)
         meta = dict(src_meta)
         meta['repacked_from'] = os.path.basename(src_path)
-        meta['profile'] = 'lite-p4-v2'
+        meta['profile'] = 'lite-v3' if out_ver >= 3 else 'lite-p4-v2'
         meta['built'] = time.strftime('%Y-%m-%d')
         meta_bytes = json.dumps(meta, ensure_ascii=False).encode('utf-8')
-        head = b'K8M2' + struct.pack('>HBBIH', 2, zoom, bits, len(kept_entries), len(meta_bytes)) + meta_bytes
+        head = b'K8M2' + struct.pack('>HBBIH', out_ver, zoom, bits, len(kept_entries), len(meta_bytes)) + meta_bytes
         index_size = len(kept_entries) * 20
 
         tmp = dst_path + '.tmp'
@@ -1041,7 +1413,7 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
                 raw = zlib.decompress(f.read(length))
                 ox, oy = tx * TILE, ty * TILE
                 rver = raw[0]
-                p = 5 if rver == 2 else 1
+                p = 5 if rver >= 2 else 1
 
                 # 문자열 표 읽기
                 ns = struct.unpack_from('>H', raw, p)[0]
@@ -1083,6 +1455,7 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
                 nr = struct.unpack_from('>I', raw, p)[0]
                 p += 4
                 roads_out = []
+                kept_road_ids = set()
                 for _ in range(nr):
                     rid, rcls, rfl, rname, npts = struct.unpack_from('>iBBHH', raw, p)
                     p += 10
@@ -1092,7 +1465,23 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
                         stats['ped_dropped'] += 1
                         continue
                     stats['roads_out'] += 1
+                    kept_road_ids.add(rid)
                     roads_out.append((rid, rcls, rfl, rname, pts))
+
+                # 2b) 회전 제한 읽기 (tileVer >= 3)
+                rests_out = []
+                if rver >= 3:
+                    nrest = struct.unpack_from('>H', raw, p)[0]
+                    p += 2
+                    for _ in range(nrest):
+                        rf, rt, rk = struct.unpack_from('>iiB', raw, p)
+                        p += 9
+                        rdx, p = _read_varint(raw, p)
+                        rdy, p = _read_varint(raw, p)
+                        stats['rest_in'] += 1
+                        if rf in kept_road_ids and rt in kept_road_ids:
+                            rests_out.append((rf, rt, rk, rdx, rdy))
+                            stats['rest_out'] += 1
 
                 # 3) 건물 읽기 (이름 있는 건물 100% 보존, 무명 극소형 제거 + 경미 단순화)
                 nb = struct.unpack_from('>I', raw, p)[0]
@@ -1156,8 +1545,8 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
                 bldgs_m = [(remap(bname), pts) for (bname, pts) in bldgs_out]
                 labels_m = [(lkind, lprio, remap(lname), lx, ly) for (lkind, lprio, lname, lx, ly) in labels_out]
 
-                # 타일 v2 직렬화: u8 ver=2, u32 roadsOffset, names, areas, roads, buildings, labels
-                tb = bytearray(b'\x02\x00\x00\x00\x00')
+                # 타일 v2/v3 직렬화: u8 ver, u32 roadsOffset, names, areas, roads, [v3: restrictions], buildings, labels
+                tb = bytearray([out_ver, 0, 0, 0, 0])
                 tb += struct.pack('>H', len(new_names))
                 for nb_bytes in new_names:
                     tb += struct.pack('>H', len(nb_bytes)) + nb_bytes
@@ -1176,6 +1565,13 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
                 for rid, rcls, rfl, rname, pts in roads_m:
                     tb += struct.pack('>iBBHH', rid, rcls, rfl, rname, len(pts))
                     _put_points(tb, pts, ox, oy)
+
+                if out_ver >= 3:
+                    tb += struct.pack('>H', min(65535, len(rests_out)))
+                    for rf, rt, rk, rdx, rdy in rests_out[:65535]:
+                        tb += struct.pack('>iiB', rf, rt, rk)
+                        varint(tb, rdx)
+                        varint(tb, rdy)
 
                 tb += struct.pack('>I', len(bldgs_m))
                 for bname, pts in bldgs_m:
@@ -1212,28 +1608,40 @@ def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--pbf', help='OSM .pbf 원본')
-    ap.add_argument('--repack', help='기존 k8map2d.pack 에서 분리된 경량 v2 실험 팩 생성(원본 불변)')
+    ap.add_argument('--repack', help='기존 k8map2d.pack 에서 분리된 경량 v2/v3 실험 팩 생성(원본 불변)')
+    ap.add_argument('--enrich', help='기존 k8map2d.pack 에 --pbf 의 진출입로·차로 수·회전 제한을 입혀 v3 팩 생성(원본 불변)')
+    ap.add_argument('--drop-pedestrian', action='store_true', help='--enrich 에서 보행자 전용(cls=7) 제외')
     ap.add_argument('--out', required=True)
     ap.add_argument('--bbox', help='경도,위도,경도,위도')
     ap.add_argument('--water-shp', help='OSM water-polygons-split-3857 (.shp/.zip/폴더) — 바다·해안선 추가')
     ap.add_argument('--sangga', help='소상공인시장진흥공단 상가(상권)정보 zip — 건물 이름·가게 이름 보강')
     ap.add_argument('--water-pad', type=int, default=4, help='해안 타일 바깥으로 전체 바다 타일을 채울 칸 수(기본 4)')
     a = ap.parse_args()
+    if a.enrich:
+        if not a.pbf:
+            ap.error('--enrich requires --pbf')
+        if os.path.abspath(a.enrich) == os.path.abspath(a.out):
+            ap.error('--out must be a separate file from --enrich (never overwrite the baseline pack)')
+        enrich_pack(a.enrich, a.pbf, a.out, drop_pedestrian=a.drop_pedestrian)
+        return 0
     if a.repack:
         if os.path.abspath(a.repack) == os.path.abspath(a.out):
             ap.error('--out must be a separate file from --repack (never overwrite the baseline pack)')
         repack_lite(a.repack, a.out)
         return 0
     if not a.pbf:
-        ap.error('--pbf or --repack is required')
+        ap.error('--pbf, --repack, or --enrich is required')
     if osmium is None:
         ap.error('osmium module is required for --pbf mode')
     bbox = [float(v) for v in a.bbox.split(',')] if a.bbox else None
     t0 = time.time()
-    h = Builder(bbox)
+    scanner = RestrictionScanner()
+    scanner.apply_file(a.pbf)
+    h = Builder(bbox, rest_scanner=scanner)
     if a.sangga:
         h.set_sangga(*load_sangga(a.sangga, bbox))
     h.apply_file(a.pbf, locations=True, idx='flex_mem')
+    h.flush_restrictions()
     h.flush_pois()
     if a.sangga:
         h.flush_sangga()
@@ -1241,8 +1649,8 @@ def main():
         print('상가정보: 건물 윤곽에 이름 %d · 점 이름표 건물 %d · 가게 %d' % (
             c.get('sg_bld_footprint', 0), c.get('sg_bld_label', 0), c.get('sg_shop', 0)))
     c = h.count
-    print('읽기 %.0f초 · 도로 %d · 건물 %d · 면 %d · 이름 %d · 타일 %d' % (
-        time.time() - t0, c['road'], c['building'], c['area'], c['label'], len(h.tiles)))
+    print('읽기 %.0f초 · 도로 %d(진출입로 %d · 차로수 %d · 회전제한 %d) · 건물 %d · 면 %d · 이름 %d · 타일 %d' % (
+        time.time() - t0, c['road'], c['link_roads'], c['lane_roads'], c['rest_out'], c['building'], c['area'], c['label'], len(h.tiles)))
     print('가게 이름 → 건물 이름 %d · 건물 점 %d → %d (%.0f%%)' % (
         c['promoted'], c['bldg_pts_in'], c['bldg_pts_out'], 100.0 * c['bldg_pts_out'] / max(1, c['bldg_pts_in'])))
     if a.water_shp:
@@ -1250,11 +1658,12 @@ def main():
     keys = sorted(h.tiles)
     meta = json.dumps({
         'source': os.path.basename(a.pbf), 'built': time.strftime('%Y-%m-%d'),
-        'bbox': bbox, 'water': bool(a.water_shp),
+        'bbox': bbox, 'water': bool(a.water_shp), 'pack_v': 3,
+        'features': ['link', 'lanes', 'turn_restrictions'],
         'attribution': '© OpenStreetMap contributors' + (' · 소상공인시장진흥공단 상가정보' if a.sangga else ''), 'zoom': ZOOM,
         'sangga': os.path.basename(a.sangga) if a.sangga else '',
     }, ensure_ascii=False).encode('utf-8')
-    head = b'K8M2' + struct.pack('>HBBIH', 1, ZOOM, BITS, len(keys), len(meta)) + meta
+    head = b'K8M2' + struct.pack('>HBBIH', 3, ZOOM, BITS, len(keys), len(meta)) + meta
     index_size = len(keys) * 20
     tmp = a.out + '.tmp'
     with open(tmp, 'wb') as f:

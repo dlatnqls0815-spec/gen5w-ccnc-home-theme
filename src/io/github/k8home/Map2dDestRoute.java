@@ -14,10 +14,28 @@ import java.util.Arrays;
 final class Map2dDestRoute {
     // 도로 등급별 주행 속도(m/s): 0 고속도로 ~ 6 진입로/이면도로 (한국 도심·간선도로 우선)
     private static final float[] CLASS_SPEED_MPS = {26.0f, 21.0f, 17.5f, 14.0f, 10.5f, 5.5f, 3.0f};
-    private static final float MAX_SPEED_MPS = 27.0f;
+    // 진출입로(IC/JC 램프, F_LINK) 속도(m/s): 본선보다 낮춰 불필요한 램프 우회·지름길 오탐 차단
+    private static final float[] LINK_SPEED_MPS = {14.0f, 12.0f, 10.0f, 8.5f, 7.0f, 5.0f, 3.0f};
+    private static final float MAX_SPEED_MPS = 29.5f;
     private static final float TURN_PENALTY_S = 2.5f;
+    private static final float LINK_ENTER_PENALTY_S = 2.0f;
     private static final float UTURN_PENALTY_S = 25.0f;
     private static final float WRONG_START_HDG_PENALTY_S = 45.0f;
+
+    /** 진출입로(F_LINK)·차로 수(dirLanes)를 반영한 간선 주행 속도(m/s). 항상 <= MAX_SPEED_MPS(A* 허용성 보장). */
+    static float edgeSpeed(int cls, int flags) {
+        boolean link = Map2dData.isLink(flags);
+        float base = link
+            ? (cls < LINK_SPEED_MPS.length ? LINK_SPEED_MPS[cls] : 5.0f)
+            : (cls < CLASS_SPEED_MPS.length ? CLASS_SPEED_MPS[cls] : 5.5f);
+        int dl = Map2dData.dirLanes(flags);
+        if (!link && dl > 0) {
+            if (dl == 1 && cls <= 4) base *= 0.85f;
+            else if (dl >= 4) base *= 1.12f;
+            else if (dl == 3) base *= 1.06f;
+        }
+        return base > MAX_SPEED_MPS ? MAX_SPEED_MPS : base;
+    }
 
     /** 단일 탐색 예산(KitKat 저사양 대응): 최대 타일·노드·시간 상한. */
     static final int MAX_CORRIDOR_TILES = 144;
@@ -81,10 +99,21 @@ final class Map2dDestRoute {
         int tabMask;
 
         int edgeCount;
-        int[] eTo, eNext;
+        int[] eTo, eNext, eRoadId;
         float[] eDistU;
-        byte[] eCls;
+        byte[] eCls, eFlags;
         String[] eName;
+
+        // v3 회전 제한 인덱스 (제한 없는 v1/v2 팩에서는 할당 0)
+        private int[] rFrom, rTo, rNext;
+        private long[] rVia;
+        private byte[] rKind;
+        private int rCount;
+        private int[] rTabKey, rTabHead;
+        private int rTabMask, rTabSize;
+        private long[] rViaSet;
+        private boolean[] rViaUsed;
+        private int rViaMask, rViaSize;
 
         // Seen road IDs open-addressing set
         int[] seenId;
@@ -104,8 +133,10 @@ final class Map2dDestRoute {
 
             eTo = new int[initEdges];
             eNext = new int[initEdges];
+            eRoadId = new int[initEdges];
             eDistU = new float[initEdges];
             eCls = new byte[initEdges];
+            eFlags = new byte[initEdges];
             eName = new String[initEdges];
 
             int sc = 4096;
@@ -188,23 +219,153 @@ final class Map2dDestRoute {
             }
         }
 
-        void addEdge(int from, int to, float distU, byte cls, String name) {
+        void addEdge(int from, int to, float distU, byte cls, byte flags, int roadId, String name) {
             if (edgeCount >= eTo.length) {
                 int n = eTo.length * 2;
                 eTo = Arrays.copyOf(eTo, n);
                 eNext = Arrays.copyOf(eNext, n);
+                eRoadId = Arrays.copyOf(eRoadId, n);
                 eDistU = Arrays.copyOf(eDistU, n);
                 eCls = Arrays.copyOf(eCls, n);
+                eFlags = Arrays.copyOf(eFlags, n);
                 eName = Arrays.copyOf(eName, n);
             }
             int e = edgeCount++;
             eTo[e] = to;
+            eRoadId[e] = roadId;
             eDistU[e] = distU;
             eCls[e] = cls;
+            eFlags[e] = flags;
             eName[e] = name;
             eNext[e] = head[from];
             head[from] = e;
         }
+
+        void addRestriction(int fromRoadId, int toRoadId, int viaX, int viaY, int kind) {
+            long viaKey = ((long) viaX << 32) | (viaY & 0xFFFFFFFFL);
+            if (rTabHead == null) {
+                rFrom = new int[128];
+                rTo = new int[128];
+                rVia = new long[128];
+                rKind = new byte[128];
+                rNext = new int[128];
+                rTabKey = new int[256];
+                rTabHead = new int[256];
+                Arrays.fill(rTabHead, -1);
+                rTabMask = 255;
+                rViaSet = new long[256];
+                rViaUsed = new boolean[256];
+                rViaMask = 255;
+            }
+            int key = fromRoadId == 0 ? Integer.MIN_VALUE : fromRoadId;
+            if ((rTabSize + 1) * 2 >= rTabHead.length) rehashRestrictions();
+            int slot = (key * 0x9E3779B9) & rTabMask;
+            while (rTabHead[slot] != -1 && rTabKey[slot] != key) slot = (slot + 1) & rTabMask;
+            int h = rTabHead[slot];
+            for (int e = h; e >= 0; e = rNext[e]) {
+                if (rTo[e] == toRoadId && rVia[e] == viaKey && (rKind[e] & 0xFF) == (kind & 0xFF)) return;
+            }
+            if (rCount >= rFrom.length) {
+                int nc = rFrom.length * 2;
+                rFrom = Arrays.copyOf(rFrom, nc);
+                rTo = Arrays.copyOf(rTo, nc);
+                rVia = Arrays.copyOf(rVia, nc);
+                rKind = Arrays.copyOf(rKind, nc);
+                rNext = Arrays.copyOf(rNext, nc);
+            }
+            int idx = rCount++;
+            rFrom[idx] = fromRoadId;
+            rTo[idx] = toRoadId;
+            rVia[idx] = viaKey;
+            rKind[idx] = (byte) kind;
+            rNext[idx] = h;
+            if (h == -1) {
+                rTabKey[slot] = key;
+                rTabSize++;
+            }
+            rTabHead[slot] = idx;
+            addViaKey(viaKey);
+        }
+
+        private void rehashRestrictions() {
+            int[] oldK = rTabKey, oldH = rTabHead;
+            int nc = oldH.length * 2;
+            rTabKey = new int[nc];
+            rTabHead = new int[nc];
+            Arrays.fill(rTabHead, -1);
+            rTabMask = nc - 1;
+            for (int i = 0; i < oldH.length; i++) {
+                if (oldH[i] == -1) continue;
+                int s = (oldK[i] * 0x9E3779B9) & rTabMask;
+                while (rTabHead[s] != -1) s = (s + 1) & rTabMask;
+                rTabKey[s] = oldK[i];
+                rTabHead[s] = oldH[i];
+            }
+        }
+
+        private void addViaKey(long viaKey) {
+            if ((rViaSize + 1) * 2 >= rViaSet.length) {
+                long[] oldK = rViaSet;
+                boolean[] oldU = rViaUsed;
+                int nc = oldK.length * 2;
+                rViaSet = new long[nc];
+                rViaUsed = new boolean[nc];
+                rViaMask = nc - 1;
+                for (int i = 0; i < oldK.length; i++) {
+                    if (!oldU[i]) continue;
+                    int s = mix64(oldK[i]) & rViaMask;
+                    while (rViaUsed[s]) s = (s + 1) & rViaMask;
+                    rViaSet[s] = oldK[i];
+                    rViaUsed[s] = true;
+                }
+            }
+            int s = mix64(viaKey) & rViaMask;
+            while (rViaUsed[s]) {
+                if (rViaSet[s] == viaKey) return;
+                s = (s + 1) & rViaMask;
+            }
+            rViaSet[s] = viaKey;
+            rViaUsed[s] = true;
+            rViaSize++;
+        }
+
+        boolean hasRestrictionAtNode(int node) {
+            if (rCount == 0) return false;
+            long viaKey = ((long) nodeX[node] << 32) | (nodeY[node] & 0xFFFFFFFFL);
+            int s = mix64(viaKey) & rViaMask;
+            while (rViaUsed[s]) {
+                if (rViaSet[s] == viaKey) return true;
+                s = (s + 1) & rViaMask;
+            }
+            return false;
+        }
+
+        boolean isTurnRestricted(int fromRoadId, int viaNode, int toRoadId) {
+            if (rCount == 0) return false;
+            long viaKey = ((long) nodeX[viaNode] << 32) | (nodeY[viaNode] & 0xFFFFFFFFL);
+            int key = fromRoadId == 0 ? Integer.MIN_VALUE : fromRoadId;
+            int slot = (key * 0x9E3779B9) & rTabMask;
+            int h;
+            while ((h = rTabHead[slot]) != -1) {
+                if (rTabKey[slot] == key) {
+                    boolean sawOnly = false, matchedOnly = false, forbidden = false;
+                    for (int e = h; e >= 0; e = rNext[e]) {
+                        if (rVia[e] != viaKey) continue;
+                        if ((rKind[e] & Map2dData.REST_ONLY) != 0) {
+                            sawOnly = true;
+                            if (rTo[e] == toRoadId) matchedOnly = true;
+                        } else if (rTo[e] == toRoadId) {
+                            forbidden = true;
+                        }
+                    }
+                    return forbidden || (sawOnly && !matchedOnly);
+                }
+                slot = (slot + 1) & rTabMask;
+            }
+            return false;
+        }
+
+        int restrictionCount() { return rCount; }
 
         void addTile(Map2dData.Tile t) {
             if (t == null || t.roadId == null) return;
@@ -213,8 +374,10 @@ final class Map2dDestRoute {
                 if (cls > 6) continue;
                 int[] pts = t.roadPts[i];
                 if (pts == null || pts.length < 4) continue;
-                if (!markRoadSeen(t.roadId[i])) continue;
-                boolean ow = (t.roadFlags[i] & Map2dData.F_ONEWAY) != 0;
+                int rid = t.roadId[i];
+                if (!markRoadSeen(rid)) continue;
+                byte fl = t.roadFlags[i];
+                boolean ow = (fl & Map2dData.F_ONEWAY) != 0;
                 String nm = t.name(t.roadName[i]);
                 byte bc = (byte) cls;
                 int prev = internNode(pts[0], pts[1]);
@@ -224,10 +387,13 @@ final class Map2dDestRoute {
                     int cur = internNode(x, y);
                     double dx = x - (double) nodeX[prev], dy = y - (double) nodeY[prev];
                     float du = (float) Math.sqrt(dx * dx + dy * dy);
-                    addEdge(prev, cur, du, bc, nm);
-                    if (!ow) addEdge(cur, prev, du, bc, nm);
+                    addEdge(prev, cur, du, bc, fl, rid, nm);
+                    if (!ow) addEdge(cur, prev, du, bc, fl, rid, nm);
                     prev = cur;
                 }
+            }
+            for (int i = 0; i < t.restFrom.length; i++) {
+                addRestriction(t.restFrom[i], t.restTo[i], t.restX[i], t.restY[i], t.restKind[i] & 0xFF);
             }
         }
 
@@ -299,9 +465,15 @@ final class Map2dDestRoute {
             int e = g.head[i];
             if (e < 0) continue;
             int minCls = 7;
+            int maxLanes = 0;
+            boolean allLink = true;
             float minAng = 180f;
             for (; e >= 0; e = g.eNext[e]) {
                 if (g.eCls[e] < minCls) minCls = g.eCls[e];
+                int fl = g.eFlags[e] & 0xFF;
+                if (!Map2dData.isLink(fl)) allLink = false;
+                int dl = Map2dData.dirLanes(fl);
+                if (dl > maxLanes) maxLanes = dl;
                 if (useHeading) {
                     int v = g.eTo[e];
                     float b = Map2dRoute.bearing(g.nodeX[i], g.nodeY[i], g.nodeX[v], g.nodeY[v]);
@@ -310,6 +482,10 @@ final class Map2dDestRoute {
                 }
             }
             if (minCls >= 6) score += maxU * 0.25;
+            if (useHeading) {
+                if (allLink) score += maxU * 0.12;
+                else if (maxLanes >= 3 && minAng <= 45f) score -= maxU * 0.05;
+            }
             if (useHeading && minAng > 100f) score += maxU * 0.7;
             if (score < bestScore) {
                 bestScore = score;
@@ -334,19 +510,28 @@ final class Map2dDestRoute {
         }
     }
 
-    /** 원시 이진 힙 기반 A* (start → goal). */
+    /** 원시 이진 힙 기반 A* (start → goal). 회전 제한이 걸린 교차로만 진입 도로별 상태를 분리해 최적해·저메모리를 동시에 보장한다. */
     static PathNodes astar(CorridorGraph g, int start, int goal, double mpu, float initHeading, boolean useInitHeading) {
         if (start < 0 || goal < 0) return null;
         if (start == goal) return new PathNodes(new int[] {start}, new String[] {""}, 0, 0);
-        int n = g.nodeCount;
-        float[] gScore = new float[n];
+        final int n = g.nodeCount;
+        final boolean hasRest = g.restrictionCount() > 0;
+        int sCap = n + (hasRest ? 256 : 0);
+        float[] gScore = new float[sCap];
         Arrays.fill(gScore, Float.POSITIVE_INFINITY);
-        int[] parent = new int[n];
+        int[] parent = new int[sCap];
         Arrays.fill(parent, -1);
-        int[] parentEdge = new int[n];
+        int[] parentEdge = new int[sCap];
         Arrays.fill(parentEdge, -1);
-        float[] inBrg = new float[n];
-        boolean[] hasBrg = new boolean[n];
+        float[] inBrg = new float[sCap];
+        boolean[] hasBrg = new boolean[sCap];
+        // 회전 제한 교차로(via)의 (node, inRoadId) → 확장 stateId(>= n) 매핑
+        int[] extraNode = hasRest ? new int[256] : null;
+        int extraCount = 0;
+        long[] exKey = hasRest ? new long[512] : null;
+        int[] exVal = hasRest ? new int[512] : null;
+        int exMask = 511;
+        if (hasRest) Arrays.fill(exVal, -1);
 
         gScore[start] = 0f;
         if (useInitHeading) {
@@ -355,14 +540,14 @@ final class Map2dDestRoute {
         }
 
         int cap = 1024;
-        int[] hNode = new int[cap];
+        int[] hState = new int[cap];
         float[] hF = new float[cap];
         float[] hG = new float[cap];
         int hSize = 0;
 
         int gx = g.nodeX[goal], gy = g.nodeY[goal];
         float h0 = (float) (Map2dRoute.hyp(gx - g.nodeX[start], gy - g.nodeY[start]) * mpu / MAX_SPEED_MPS);
-        hNode[0] = start;
+        hState[0] = start;
         hF[0] = h0;
         hG[0] = 0f;
         hSize = 1;
@@ -370,11 +555,11 @@ final class Map2dDestRoute {
         long deadline = System.currentTimeMillis() + MAX_ASTAR_MS;
         int expanded = 0;
         while (hSize > 0) {
-            int u = hNode[0];
+            int us = hState[0];
             float ug = hG[0];
             hSize--;
             if (hSize > 0) {
-                int ln = hNode[hSize];
+                int ln = hState[hSize];
                 float lf = hF[hSize];
                 float lg = hG[hSize];
                 int idx = 0;
@@ -383,27 +568,28 @@ final class Map2dDestRoute {
                     if (l >= hSize) break;
                     int sm = (r < hSize && hF[r] < hF[l]) ? r : l;
                     if (lf <= hF[sm]) break;
-                    hNode[idx] = hNode[sm];
+                    hState[idx] = hState[sm];
                     hF[idx] = hF[sm];
                     hG[idx] = hG[sm];
                     idx = sm;
                 }
-                hNode[idx] = ln;
+                hState[idx] = ln;
                 hF[idx] = lf;
                 hG[idx] = lg;
             }
-            if (ug > gScore[u] + 1e-4f) continue;
+            if (ug > gScore[us] + 1e-4f) continue;
             expanded++;
+            int u = us < n ? us : extraNode[us - n];
             if (u == goal) {
                 // Reconstruct
                 int len = 0;
-                for (int c = u; c >= 0; c = parent[c]) len++;
+                for (int c = us; c >= 0; c = parent[c]) len++;
                 int[] nodes = new int[len];
                 String[] names = new String[len];
                 double totM = 0.0;
-                int c = u;
+                int c = us;
                 for (int k = len - 1; k >= 0; k--) {
-                    nodes[k] = c;
+                    nodes[k] = c < n ? c : extraNode[c - n];
                     int pe = parentEdge[c];
                     if (pe >= 0) {
                         totM += g.eDistU[pe] * mpu;
@@ -418,14 +604,21 @@ final class Map2dDestRoute {
             if (expanded >= MAX_EXPANDED || ((expanded & 511) == 0 && System.currentTimeMillis() > deadline)) {
                 return null;
             }
-            boolean uHasB = hasBrg[u];
-            float uBrg = inBrg[u];
+            boolean uHasB = hasBrg[us];
+            float uBrg = inBrg[us];
+            int uPe = parentEdge[us];
+            int uRoadId = uPe >= 0 ? g.eRoadId[uPe] : -1;
+            boolean uIsLink = uPe >= 0 && Map2dData.isLink(g.eFlags[uPe] & 0xFF);
+            boolean uHasRest = hasRest && uPe >= 0 && g.hasRestrictionAtNode(u);
             int ux = g.nodeX[u], uy = g.nodeY[u];
             for (int e = g.head[u]; e >= 0; e = g.eNext[e]) {
+                int eRoad = g.eRoadId[e];
+                if (uHasRest && g.isTurnRestricted(uRoadId, u, eRoad)) continue;
                 int v = g.eTo[e];
                 float dm = (float) (g.eDistU[e] * mpu);
                 int cls = g.eCls[e] & 0xFF;
-                float spd = cls < CLASS_SPEED_MPS.length ? CLASS_SPEED_MPS[cls] : 5.5f;
+                int fl = g.eFlags[e] & 0xFF;
+                float spd = edgeSpeed(cls, fl);
                 float b = Map2dRoute.bearing(ux, uy, g.nodeX[v], g.nodeY[v]);
                 float pen = 0f;
                 if (uHasB) {
@@ -434,18 +627,64 @@ final class Map2dDestRoute {
                     else if (diff > 45f) pen = TURN_PENALTY_S;
                     if (diff > 150f && pen < UTURN_PENALTY_S) pen = UTURN_PENALTY_S;
                 }
+                if (uPe >= 0 && !uIsLink && Map2dData.isLink(fl)) pen += LINK_ENTER_PENALTY_S;
                 float ng = ug + dm / spd + pen;
-                if (ng < gScore[v]) {
-                    gScore[v] = ng;
-                    parent[v] = u;
-                    parentEdge[v] = e;
-                    inBrg[v] = b;
-                    hasBrg[v] = true;
+
+                int vs = v;
+                if (hasRest && v != goal && g.hasRestrictionAtNode(v)) {
+                    long rk = ((long) v << 32) | (eRoad & 0xFFFFFFFFL);
+                    if ((extraCount + 1) * 2 >= exKey.length) {
+                        long[] ok = exKey;
+                        int[] ov = exVal;
+                        int nc = ok.length * 2;
+                        exKey = new long[nc];
+                        exVal = new int[nc];
+                        Arrays.fill(exVal, -1);
+                        exMask = nc - 1;
+                        for (int i = 0; i < ok.length; i++) {
+                            if (ov[i] < 0) continue;
+                            int s = CorridorGraph.mix64(ok[i]) & exMask;
+                            while (exVal[s] >= 0) s = (s + 1) & exMask;
+                            exKey[s] = ok[i];
+                            exVal[s] = ov[i];
+                        }
+                    }
+                    int s = CorridorGraph.mix64(rk) & exMask;
+                    while (exVal[s] >= 0 && exKey[s] != rk) s = (s + 1) & exMask;
+                    if (exVal[s] >= 0) {
+                        vs = exVal[s];
+                    } else {
+                        vs = n + extraCount;
+                        if (extraCount >= extraNode.length) extraNode = Arrays.copyOf(extraNode, extraNode.length * 2);
+                        extraNode[extraCount++] = v;
+                        if (vs >= gScore.length) {
+                            int oldL = gScore.length;
+                            int nc = oldL * 2;
+                            gScore = Arrays.copyOf(gScore, nc);
+                            Arrays.fill(gScore, oldL, nc, Float.POSITIVE_INFINITY);
+                            parent = Arrays.copyOf(parent, nc);
+                            Arrays.fill(parent, oldL, nc, -1);
+                            parentEdge = Arrays.copyOf(parentEdge, nc);
+                            Arrays.fill(parentEdge, oldL, nc, -1);
+                            inBrg = Arrays.copyOf(inBrg, nc);
+                            hasBrg = Arrays.copyOf(hasBrg, nc);
+                        }
+                        exKey[s] = rk;
+                        exVal[s] = vs;
+                    }
+                }
+
+                if (ng < gScore[vs]) {
+                    gScore[vs] = ng;
+                    parent[vs] = us;
+                    parentEdge[vs] = e;
+                    inBrg[vs] = b;
+                    hasBrg[vs] = true;
                     float hv = (float) (Map2dRoute.hyp(gx - g.nodeX[v], gy - g.nodeY[v]) * mpu / MAX_SPEED_MPS);
                     float nf = ng + hv;
-                    if (hSize >= hNode.length) {
-                        int nc = hNode.length * 2;
-                        hNode = Arrays.copyOf(hNode, nc);
+                    if (hSize >= hState.length) {
+                        int nc = hState.length * 2;
+                        hState = Arrays.copyOf(hState, nc);
                         hF = Arrays.copyOf(hF, nc);
                         hG = Arrays.copyOf(hG, nc);
                     }
@@ -453,12 +692,12 @@ final class Map2dDestRoute {
                     while (idx > 0) {
                         int p = (idx - 1) >>> 1;
                         if (hF[p] <= nf) break;
-                        hNode[idx] = hNode[p];
+                        hState[idx] = hState[p];
                         hF[idx] = hF[p];
                         hG[idx] = hG[p];
                         idx = p;
                     }
-                    hNode[idx] = v;
+                    hState[idx] = vs;
                     hF[idx] = nf;
                     hG[idx] = ng;
                 }
@@ -654,7 +893,8 @@ final class Map2dDestRoute {
         pNames[pn] = "";
         pn++;
 
-        int cur = startNode, prev = -1;
+        int cur = startNode, prev = -1, prevRoadId = -1;
+        boolean prevLink = false;
         float prevB = headingDeg;
         double walked = 0.0;
         // 방문 체크(소규모 선형 검색: 최대 256)
@@ -670,6 +910,7 @@ final class Map2dDestRoute {
                     for (int e = g.head[cur]; e >= 0; e = g.eNext[e]) {
                         int nb = g.eTo[e];
                         if (nb == prev) continue;
+                        if (prevRoadId >= 0 && g.isTurnRestricted(prevRoadId, cur, g.eRoadId[e])) continue;
                         float outB = Map2dRoute.bearing(ux, uy, g.nodeX[nb], g.nodeY[nb]);
                         float diff = Map2dRoute.angleDiff(outB, prevB);
                         boolean match;
@@ -683,10 +924,13 @@ final class Map2dDestRoute {
                         if (!match) continue;
                         String nm = g.eName[e];
                         boolean nmHit = !t.nameNorm.isEmpty() && Map2dRoute.nameMatch(t.nameNorm, nm);
+                        boolean oLink = Map2dData.isLink(g.eFlags[e] & 0xFF);
                         double wantAng = (wantK == MapMotionView.TURN_KEEP_LEFT || wantK == MapMotionView.TURN_KEEP_RIGHT) ? 35.0 : 90.0;
+                        double linkBonus = ((wantK == MapMotionView.TURN_KEEP_LEFT || wantK == MapMotionView.TURN_KEEP_RIGHT) && !prevLink && oLink) ? -10.0 : 0.0;
                         double sc = Math.abs(walked - rd) * 0.8
                             + Math.abs(Math.abs(diff) - wantAng) * 0.3
                             + (nmHit ? -80.0 : 0.0)
+                            + linkBonus
                             + (g.eCls[e] & 0xFF) * 4.0
                             + (inErr >= 0 ? inErr * 0.3 : 0.0);
                         if (sc < bestScore) {
@@ -713,13 +957,15 @@ final class Map2dDestRoute {
             for (int e = g.head[cur]; e >= 0; e = g.eNext[e]) {
                 int nb = g.eTo[e];
                 if (nb == prev) continue;
+                if (prevRoadId >= 0 && g.isTurnRestricted(prevRoadId, cur, g.eRoadId[e])) continue;
                 boolean seen = false;
                 for (int q = 0; q < pn; q++) if (pNodes[q] == nb) { seen = true; break; }
                 if (seen) continue;
                 float outB = Map2dRoute.bearing(ux, uy, g.nodeX[nb], g.nodeY[nb]);
                 float diff = Math.abs(Map2dRoute.angleDiff(outB, prevB));
                 if (diff > 60f) continue;
-                double s = diff + (g.eCls[e] & 0xFF) * 2.0;
+                boolean oLink = Map2dData.isLink(g.eFlags[e] & 0xFF);
+                double s = diff + (g.eCls[e] & 0xFF) * 2.0 + (!prevLink && oLink ? 20.0 : 0.0);
                 if (s < bestS) {
                     bestS = s;
                     bestE = e;
@@ -731,6 +977,8 @@ final class Map2dDestRoute {
             walked += g.eDistU[bestE] * mpu;
             prev = cur;
             cur = nb;
+            prevRoadId = g.eRoadId[bestE];
+            prevLink = Map2dData.isLink(g.eFlags[bestE] & 0xFF);
             prevB = bestOutB;
             if (pn >= pNodes.length) {
                 pNodes = Arrays.copyOf(pNodes, pNodes.length * 2);
