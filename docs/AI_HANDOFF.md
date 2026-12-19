@@ -1,5 +1,19 @@
 # K8 Gen5W 홈
 
+## 1.0.123 · 지도팩 v3 확장 병합 통합본 (1.0.118~1.0.122 + 3순위 지도팩 v3, 2026-12-19, PC 검증, 실차 미설치)
+
+- **지도팩 v3 확장 병합 (`442501c` ← `claude/map2d-pack-v2` `7221ba9`)**:
+  - `Map2dData.java`, `Map2dRoute.java`, `Map2dDestRoute.java`, `tools/map2d_build.py`, `tools/map2d_route_sim/PackV3Bench.java`, `tools/map2d_route_sim/run.py` 병합(충돌 0건).
+  - 지도팩 v3 형식 지원: 진출입로(`F_LINK`)·차로 수·회전 제한(no/only) 메타를 경로 추정·도로 자석·A* 길찾기에 반영하며 기존 v2 지도팩(`korea.pack`)과 하위 호환 유지.
+- **버전 통합 (`AndroidManifest.xml` `1.0.123` / `versionCode 351` = `0x15f`)**:
+  - `1.0.118`~`1.0.122`(부팅 분산·분할 칸 프리워밍·음원 탭 복구·분할 칸 순환·도착 핀·SETUP 물리 버튼·모서리 보정·버전 자동화·`apps1` 직후 반응 개선) + 지도팩 v3 확장을 단일 테스트 릴리스(`v1.0.123`, 분할 모듈 `1.0.62` 재패킹)로 통합.
+- **PC 검증**: `build.py`(APK v1/v2/v3 서명, `versionCode 351`), `build_nemesis.py`, `k8_split/pack.py`+`check_packages.py`(`K8_PACKAGES_OK`), `legacy_clamp` 0건, `c30_check` 0곳(`corners.html` 포함), `bar_guard` 32화면 일치, `startup_check` 통과(`apps1:425ms`, `apps2:5085ms`, `apps3:5569ms`), `test_build_version` `BUILD_VERSION_AUTO_OK`(`1.0.123`/`0x15f`), `map2d_route_sim`(v2 `korea.pack` 866회 맞음 77.3%·틀림 6.9m) 및 `PackV3Bench` 컴파일 통과.
+- **검수본 (`deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.123-USB.zip` (`6.79 MB`, sha256 `72bfd207e879fb9528c576a4ed7f40dc5a07ac700ba7292a90c6d263d95b76ff`)
+  - `k8home-1.0.123.apk` (`6.73 MB`, sha256 `70baa4d58363dccc318beeb3c513ef2145c0967d171f379a657c70f352b6b2bd`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`0.26 MB`, sha256 `5004ec130754bba7de20d90b75389ed84e93e3c3fbe14db70294c9676b90609c`)
+- **미확인**: 실차 설치 및 주행(v3 지도팩·SETUP 물리 버튼·모서리 버튼·시동 직후 `apps1` 체감 반응·분할 칸 프리워밍 프레임/터치·음원 복구), `1.0.123` 통합본 기준 에뮬레이터 재실행.
+
 ## 1.0.122 · 차량 SETUP 버튼 연동·모서리 버튼 KitKat 보정 + 빌드/USB 버전 자동화 + 앱 목록 직후 반응 개선 (2026-12-19, PC·에뮬레이터 검증, 실차 미설치)
 
 - **차량 SETUP 버튼 연동 및 모서리 버튼 보정 (`CustomKeyGuard.java`, `PopupGuardService.java`, `ThemePrefs.java`, `CornerService.java`, `assets/corners.html`, `assets/index.html`, `assets/i18n.js`, `HomeActivity.java`)**:
