@@ -200,14 +200,7 @@ final class StockApps {
     }
 
     private static boolean usbMounted() {
-        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/mounts"))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] fields = line.split(" ", 3);
-                if (fields.length >= 2 && fields[1].matches("/(?:storage/usb|mnt/media_rw/usb)[0-2]")) return true;
-            }
-        } catch (IOException ignored) { }
-        return false;
+        return UsbMounts.hasStandardUsb();
     }
 
     private static ComponentName component(String flattened) {

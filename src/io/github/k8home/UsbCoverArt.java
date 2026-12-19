@@ -82,7 +82,6 @@ final class UsbCoverArt {
 
     private static final Object CACHE_LOCK = new Object();
     private static final java.util.regex.Pattern MULTI_WS = java.util.regex.Pattern.compile("\\s+");
-    private static HandlerThread sharedWorkerThread;
     private static final LinkedHashMap<String, String> coverCache =
         new LinkedHashMap<String, String>(24, 0.75f, true);
 
@@ -105,13 +104,7 @@ final class UsbCoverArt {
     UsbCoverArt(Context context, BluetoothCoverArt.Listener listener) {
         this.appContext = context.getApplicationContext();
         this.listener = listener;
-        synchronized (CACHE_LOCK) {
-            if (sharedWorkerThread == null) {
-                sharedWorkerThread = new HandlerThread("k8home-usb-art");
-                sharedWorkerThread.start();
-            }
-        }
-        this.worker = new Handler(sharedWorkerThread.getLooper());
+        this.worker = new Handler(CoverWork.fetchLooper());
     }
 
     void setMetaListener(MetaListener listener) {

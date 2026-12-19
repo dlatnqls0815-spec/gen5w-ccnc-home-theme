@@ -111,6 +111,7 @@ final class MapMotionView extends View {
     private final Paint alertDistPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint alertSubPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path signPath = new Path();
+    private final RectF tmpRect = new RectF();
     private final Rect signBounds = new Rect();
 
     // 1.0.68: 홈 2D 지도 왼쪽 아래 순정 ccNC 축척 버튼(단일 버튼 순환: AUTO -> 50m -> 100m -> AUTO, 0-alloc)
@@ -893,7 +894,8 @@ final class MapMotionView extends View {
                 float px = x + s - pw * 0.80f, py = y - s * 0.02f;
                 signPaint.setStyle(Paint.Style.FILL);
                 signPaint.setColor(0xFF181C20);
-                c.drawRoundRect(new RectF(px, py, px + pw, py + ph), pw * 0.45f, pw * 0.45f, signPaint);
+                tmpRect.set(px, py, px + pw, py + ph);
+                c.drawRoundRect(tmpRect, pw * 0.45f, pw * 0.45f, signPaint);
                 float dotR = pw * 0.26f, dcx = px + pw * 0.5f;
                 signPaint.setColor(0xFFFF5252);
                 c.drawCircle(dcx, py + ph * 0.23f, dotR, signPaint);
@@ -911,8 +913,10 @@ final class MapMotionView extends View {
             signPaint.setColor(0xFF1F2A36);
             c.drawCircle(cx, cy, s * 0.37f, signPaint);
             signPaint.setColor(Color.WHITE);
-            c.drawRoundRect(new RectF(cx - s * 0.22f, cy - s * 0.11f, cx + s * 0.22f, cy + s * 0.16f), s * 0.05f, s * 0.05f, signPaint);
-            c.drawRoundRect(new RectF(cx - s * 0.09f, cy - s * 0.18f, cx + s * 0.09f, cy - s * 0.08f), s * 0.03f, s * 0.03f, signPaint);
+            tmpRect.set(cx - s * 0.22f, cy - s * 0.11f, cx + s * 0.22f, cy + s * 0.16f);
+            c.drawRoundRect(tmpRect, s * 0.05f, s * 0.05f, signPaint);
+            tmpRect.set(cx - s * 0.09f, cy - s * 0.18f, cx + s * 0.09f, cy - s * 0.08f);
+            c.drawRoundRect(tmpRect, s * 0.03f, s * 0.03f, signPaint);
             signPaint.setColor(0xFF1F2A36);
             c.drawCircle(cx, cy + s * 0.025f, s * 0.085f, signPaint);
             return;
@@ -936,14 +940,18 @@ final class MapMotionView extends View {
         signPaint.setColor(SIGN_INK);
         if (alertKind == ALERT_SPEED_BUMP) {
             c.drawRect(x + s * 0.22f, y + s * 0.76f, x + s * 0.78f, y + s * 0.82f, signPaint);
-            c.drawArc(new RectF(cx - s * 0.20f, y + s * 0.56f, cx + s * 0.20f, y + s * 0.96f), 180f, 180f, true, signPaint);
+            tmpRect.set(cx - s * 0.20f, y + s * 0.56f, cx + s * 0.20f, y + s * 0.96f);
+            c.drawArc(tmpRect, 180f, 180f, true, signPaint);
         } else if (alertKind == ALERT_SCHOOL_ZONE) {
             c.drawCircle(cx - s * 0.08f, y + s * 0.44f, s * 0.065f, signPaint);
-            c.drawRoundRect(new RectF(cx - s * 0.14f, y + s * 0.53f, cx - s * 0.02f, y + s * 0.79f), s * 0.03f, s * 0.03f, signPaint);
+            tmpRect.set(cx - s * 0.14f, y + s * 0.53f, cx - s * 0.02f, y + s * 0.79f);
+            c.drawRoundRect(tmpRect, s * 0.03f, s * 0.03f, signPaint);
             c.drawCircle(cx + s * 0.10f, y + s * 0.51f, s * 0.055f, signPaint);
-            c.drawRoundRect(new RectF(cx + s * 0.05f, y + s * 0.59f, cx + s * 0.15f, y + s * 0.79f), s * 0.03f, s * 0.03f, signPaint);
+            tmpRect.set(cx + s * 0.05f, y + s * 0.59f, cx + s * 0.15f, y + s * 0.79f);
+            c.drawRoundRect(tmpRect, s * 0.03f, s * 0.03f, signPaint);
         } else {
-            c.drawRoundRect(new RectF(cx - s * 0.045f, y + s * 0.34f, cx + s * 0.045f, y + s * 0.64f), s * 0.03f, s * 0.03f, signPaint);
+            tmpRect.set(cx - s * 0.045f, y + s * 0.34f, cx + s * 0.045f, y + s * 0.64f);
+            c.drawRoundRect(tmpRect, s * 0.03f, s * 0.03f, signPaint);
             c.drawCircle(cx, y + s * 0.74f, s * 0.052f, signPaint);
         }
     }

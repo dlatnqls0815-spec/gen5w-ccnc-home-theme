@@ -137,7 +137,7 @@ public final class RouteSim {
             if (w.length > 2600 || (w.turns.size() >= 5 && w.length > w.turnAt.get(w.turns.size() - 1) + 250)) break;
             // 다음 갈 곳 후보
             long key = ((long) q[ni * 2] << 32) ^ (q[ni * 2 + 1] & 0xFFFFFFFFL);
-            int[] refs = g.nodes.get(key);
+            int[] refs = g.refsAt(key);
             List<int[]> opts = new ArrayList<int[]>();
             List<Float> angs = new ArrayList<Float>();
             if (refs != null) {

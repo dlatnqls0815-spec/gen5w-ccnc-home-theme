@@ -1,5 +1,159 @@
 # K8 Gen5W 홈
 
+## 1.0.116 + 분할 모듈 1.0.62 · 로드맵 Phase 5 (미사용 리소스 771KB 제거 · `WebJs`/`UsbMounts`/`CoverWork` 통합 · `document.hidden`/HEV 리셋 가드 · Phase 1~5 최종 회귀) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 미사용 리소스 제거 및 APK/USB 번들 경량화 (-760.8 KB)**:
+  - 코드 참조 0건 확인 후 `assets/icons/`(PNG 11개, 767.6 KB) 및 `assets/sfx/touch-beep.mp3`(3.7 KB, 빈 `assets/sfx/` 폴더 포함) 제거, `build.py`의 불필요한 `assets/icons/*.png` 복사 루프 제거.
+  - APK 용량 `7,737,459 B` (`1.0.115`) → **`6,958,373 B` (`1.0.116`, `-779,086 B` / `-760.8 KB`)**, USB 번들 `7,800,564 B` → **`7,021,486 B` (`-779,078 B` / `-760.8 KB`)**.
+- **2. 공용 유틸 통합 및 스레드 풀·타이머·차량 옵션 호환성 개선**:
+  - **`WebJs.java` (신규)**: 6개 클래스(`HomeActivity`, `NavBarService`, `CornerService`, `SplitWidget`, `ClimateSheetService`, `QuickSheetService`)에 중복돼 있던 `jsQuote()`/`jsString()`/`evalJs()`를 단일 `WebJs.quote()`(`\u2028`/`\u2029` 이스케이프 포함)·`WebJs.eval()`로 통합.
+  - **`UsbMounts.java` (신규)**: 4개 클래스(`Map2dStore`, `LyricsUsbImport`, `MediaKeys`, `StockApps`)의 `/proc/mounts` USB 탐색 및 `isPseudoFs()`(`tmpfs` 등)·`isReadOnlyMount()` 로직을 단일 유틸로 통합(가상 파일시스템 일관 필터링).
+  - **`CoverWork.java` (신규)**: 커버아트 3종(`BluetoothCoverArt`, `StreamingCoverArt`, `UsbCoverArt`)의 상주 `HandlerThread` 5개를 공용 2개(`k8-cover-fetch`, `k8-cover-save`, `THREAD_PRIORITY_BACKGROUND`)로 통합(각 클래스가 자기 `Handler` 인스턴스를 유지해 `removeCallbacksAndMessages(null)` 간섭 없음). 에뮬레이터 S6 시작 스레드 수 `61 → 59` 감소 확인.
+  - **`assets/marquee.js`**: 10초 `setInterval`에 `if (!document.hidden) scan();` 가드 추가로 백그라운드 CPU 깨움 차단.
+  - **`assets/index.html`**: `isHybridCar()`에 `hybridInfo && hybridInfo.failure && hybridSeen` 시 `k8-hybrid-seen` 자동 해제 추가(하이브리드 백업을 비하이브리드 차량에 복원 시 영구 고착 방지; Playwright `K8Home.hybridChanged` 검증 통과).
+  - **`HomeActivity.java` 감사**: `relaunching == true` 경로는 `onCreate()` 초입에서 `web`/`controls`/`map2dView`/`tbtThread` 생성 전 반환하므로 누수 아님을 확인.
+  - ※ 기존 차량 제어 송신 규격 변경 없음.
+- **3. Phase 1~5 전체 회귀 및 패키지 검증 (`1.0.116` / `versionCode 344` / `0x158` + 분할 모듈 `1.0.62`)**:
+  - **PC 정적·하단바·단위·경로·패키지 (전원 통과)**:
+    - `legacy_clamp --check` 0건 · `c30_check` 0곳 · `bar_guard` 32개 화면 기준값 일치
+    - `top_status_check` · `map_snapshot_check` · `pc_phase2_dom_check` (`PLAYWRIGHT_CLIMATE_DOM_OK`) · `K8Home.hybridChanged` 리셋 가드 확인
+    - `test_nav_lanes` · `test_lyrics_cache` 6/6 · `ClimateStateProbe` 54/54 · `RouteSim` (`korea-1079c.pack`) 866회 맞음 **74.2%** · 틀림 **20.2m**(동일)
+    - `k8_split/verify --self-test`(기하+6단계 Z-order) · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` **`K8_PACKAGES_OK`** (`0x158` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 전체 회귀 (`emulator-5580`, 전원 통과, 크래시/ANR 0건)**:
+    - `emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**: S1(3/3) · S2(3/3) · S3(15/15) · S4(10/10) · S5(3/3) · S6(60초 동일 PID `23119`, PSS `93.4→102.8MB (+9.4)`, Dalvik `13.1→17.7MB (+4.6)`, threads `59→62 (+3)`, fds `292→305 (+13)`, 전 체크포인트 Z-order OK).
+    - `emu_split` 통과 · `emu_call` 통과(확인 필요 0건) · `emu_map2d --list --stats` 통과(큰 그림 평균 **72ms**, draw n=539 avg **0.51ms** · p95 **1.15ms** · allocAvg **0.01**, 도로 자석 평균 **0.6m**, 에뮬레이터 적재 팩 `korea-lite-p4.pack` 155MB 기준).
+    - `tools/k8_split/lab/run_lab.py --home build/k8home-1.0.116.apk`: **30/30 OK**(오류 0건).
+  - **실차 미확인**: 실차 USB 마운트(`/proc/mounts`) 실물 경로·커버아트 동시 부하, 비하이브리드/하이브리드 실차 `HEVManager`, 실차 OEM Z-order 층(`2035`/`2046`), 실차 DATC/BCM/VR/USM 공조 제어 및 장기 주행 메모리는 실차 미설치로 미확인.
+- **4. 최종 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.116-USB.zip` (`7,021,486 B`, `sha256: cb0fe653afb4471b7aec3b5786ec3d5272cbc0e6491b8d40250062a82be3330e`)
+  - `k8home-1.0.116.apk` (`6,958,373 B`, `sha256: 17d644c668c20451870bda9a6bead5a237c6f36b9208bad4ae7574d616ee269b`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`271,758 B`, `sha256: 10c4787255d4cb43e1196501a6cea166d5bf5cffbe1aa8c6cb0fe5981bb86bad`)
+
+## 1.0.115 + 분할 모듈 1.0.62 · 로드맵 Phase 4 (2D 지도 도로 전용 캐시·제로할당 GC 최적화 및 경량 v2 지도팩 분리 비교) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 2D 지도 성능·메모리 최적화 (경로 정확도·부드러움·메모리 최우선)**:
+  - **`Map2dData.java`**: A* 회랑(`MAX_CORRIDOR_TILES=144`)을 통째로 수용하는 도로 전용 경량 LRU 캐시(`roadCache`, 160칸, `loadRoads()`) 분리로 반복 재탐색 시 디스크 I/O·zlib 해제·`raf` 락 경합 제거; 스레드별 `Inflater`·해제 버퍼(`ThreadLocal<InflateScratch>`, 512KB 상한) 재사용; 라벨 디코드 `int[2]` 배열 할당 제거(제로 할당); 타일 v2 형식(`roadsOffset` 4B 헤더) 하위 호환 지원으로 `roadsOnly=true` 시 면(areas) 스킵 루프 O(1) 생략.
+  - **`Map2dDestRoute.java`**: `loadCorridor()`를 `data.loadRoads()`로 전환; `stillMatchesStock()`가 `float[] slice` 복사 없이 오프셋(`crossCheckRange`)으로 직접 대조하도록 제로 복사화.
+  - **`Map2dRoute.java`**: `Graph` 빌드에서 `HashMap<Long, int[]>`·`HashSet<Integer>` 박싱을 제거하고 원시 개방 주소 테이블(`nodeKey`/`nodeVal`)에 직접 적재, `Graph.compact()`로 `freeze()` 후 중복 리스트 해제(`extendTiles()`도 `loadRoads()` 사용).
+  - **`Map2dView.java`, `MapMotionView.java`**: `setData()`·스테일 렌더 시 기존 `Bitmap` `recycle()` 보강; `render()`의 `Path` 최대 19개·`HashSet<Integer>`를 작업 스레드 전용 풀(`waterPath`/`railPath`/`bldPath`/`roadPaths[8]`/`tunnelPaths[8]`/`seenRoadSet`)로 재사용; `MapMotionView.drawAlert()`의 매 드로우 `new RectF()` 7곳을 `tmpRect` 재사용으로 교체.
+  - ※ 기존 차량 제어 송신 규격 변경 없음.
+- **2. 별도 실험용 경량 지도팩(`private/map2d/korea-lite-p4.pack`) 분리 생성 및 1:1 수치 비교**:
+  - `tools/map2d_build.py`에 `--repack` 모드 추가(기존 `korea-1079c.pack` 불변). 주행 도로(`cls 0..6`)·철도(`8`)·물길(`9`) **2,500,110개 100% 무손실 보존**, 타일 v2(`roadsOffset`) 적용, 먼 바다 패딩(`-13,015`타일)·보행자 전용(`cls=7`, `-7,577`)·산림 세밀 정점·초소형 무명 건물·과밀 상가(`L_OTHER` 60m 격자, 이름표 `-34.2%`) 정리.
+  - **기준 팩(`korea-1079c.pack`, 164.14 MB · 133,381칸) vs 경량 실험 팩(`korea-lite-p4.pack`, 155.26 MB · 120,366칸, -5.4%)**:
+    - **`RouteSim` 866회**: 두 팩 **100% 동일** (맞음 **74.2%** · 틀림 **20.2m**).
+    - **PC A* 5개 도심 경로 (`Phase4MapBench`)**: **5/5 완전 일치**(거리·점 수 100% 동일). `roadCache` 가속: 기준 팩 Cold `50.5ms` → Warm **`12.6ms` (4.0×)**, 서울 시청→강남 `149.3ms` → `26.0ms` (5.7×). 경량 v2 팩은 콜드 A*부터 **`25.8ms` (2.0× 빠름)**, Warm `13.4ms`.
+    - **에뮬레이터 `emu_map2d --list --stats` 동일 시나리오**:
+      - 큰 그림 그리기(작업 스레드 평균/최대): `119ms / 563ms` → **`70ms / 206ms`** (-41.2% / -63.4%)
+      - 프레임 그리기(`draw` avg/p95/max): `0.73ms / 1.90ms / 14.42ms` → **`0.51ms / 1.25ms / 5.03ms`** (-29.6% / -34.2% / -65.2%)
+      - UI 스레드 할당(`allocAvg`/`allocMax`): `0.02 / 8` → **`0.01 / 2`**
+      - 메모리(TOTAL PSS / Dalvik Heap): `111.4 MB / 17.1 MB` → **`109.5 MB / 16.0 MB`** (-1.9 MB / -1.1 MB)
+      - 도로 자석 오차: 두 팩 **100% 동일**(화면 평균 `0.6m` · 95% `2.4m` · 방향 `0.9°`).
+- **3. 전체 회귀 및 패키지 검증 (`1.0.115` / `versionCode 343` / `0x157` + 분할 모듈 `1.0.62`)**:
+  - **PC 정적·하단바·패키지**: `c30_check` 0곳 · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `k8_split/verify --self-test` · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x157` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 회귀**: `emu_map2d --list --stats`(기준 팩·경량 팩 양쪽 통과 후 기준 팩 원복) · `emu_split` · `emu_call`(확인 필요 0건) · `k8_split/lab/run_lab.py --home build/k8home-1.0.115.apk` **30/30 OK**(오류 0).
+  - **실차 미확인**: KitKat 실차 Dalvik에서의 `roadCache` 160칸 실측 RSS·A* 소요 시간 및 경량 v2 팩 실차 주행 시인성은 실차 미설치로 미확인.
+- **4. 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.115-USB.zip` (`sha256: 6152c2906590e024dcf8b4415f1de66589764383fc1c7cee1d96a8ea7c39cfa9`)
+  - `k8home-1.0.115.apk` (`sha256: cf3edb2e4b9a6d9d0bf0600272d37bdc4e8eb32b6b1d1557d527544c6f009448`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`sha256: db47c454a68fbc065086a501e6be7464dac9bc3b86899e48f0f6f1c8d8f58e8e`)
+  - 별도 실험 지도팩(원본 `korea-1079c.pack` 불변): `private/map2d/korea-lite-p4.pack` (`162,800,526 B`, 155.26 MB)
+
+## 1.0.114 + 분할 모듈 1.0.62 · 로드맵 Phase 3 (실차 6대 시나리오 자동 반복 검수 하네스 `emu_scenario_suite.cjs` · `verify.py` 6단계 Z-order 검증 확장) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. `dumpsys window` 기반 6단계 Z-order 우선순위 검증기 확장 (`tools/k8_split/verify.py`)**:
+  - 기존 분할 창 기하 검증(`--open`/`--closed`/`matches()`)을 유지하면서 `--zorder <dump.txt> --env car|emulator|mockup [--json]` 추가.
+  - `OverlayCoordinator` 6단계 표준 우선순위(`P1_SAFETY > P2_CALL_CRITICAL > P3_USER_MODAL > P4_CHROME_BAR > P5_CONTENT_SPLIT > P6_BACKGROUND`) 기준으로 ① P1 후방/AVM 컷오프 역전·잔류(Z1) ② P2 통화 중 모달/분할 역전·미양보(Z2) ③ 겹치는 창 계층 역전(Z3) ④ 94px 공조바↔하단바·분할 비겹침(Z4) ⑤ 알림↔시계·하단바·공기청정 카드 겹침(Z5) ⑥ 실차(`car`)·에뮬레이터(`emulator`)·시안/웹 미리보기(`mockup`) 증빙 출처 명시 분리(Z6) 검증 및 `--self-test` 합성 단위검증 8종 추가.
+- **2. 실차 6대 시나리오 자동 반복 검수 하네스 신설 (`tools/emu_scenario_suite.cjs`)**:
+  - 단일 명령으로 6대 시나리오 자동 반복 실행 + 체크포인트별 `verify.py --zorder --env emulator` 판정 + 사진/`summary.json`/`00-report.txt` 저장(`--only`, `--split-cycles`, `--daynight-cycles`, `--soak-sec` 지원, 종료 시 `theme.xml`·에뮬레이터 오버라이드 자동 원복):
+    - **S1(시동 온/오프·슬립 반복)**: `BOOT_COMPLETED` → `PopupGuardService` 기동, `SCREEN_OFF` P1 컷오프 ↔ `SCREEN_ON` 복구 3회.
+    - **S2(내비 중 전화·복합 경합)**: 내비+분할+공조시트+음성 동시 상태에서 BT 통화 P2 양보(`K8HomeCallBanner`) + `CAMERA_VISIBILITY` P1 컷오프 3회.
+    - **S3(분할 반복 토글)**: `EMU_SPLIT` 열기/닫기 15회 연속(중간 날씨 방송 포함), 잔류 창 0건.
+    - **S4(주야간 전환 반복)**: `DAYNIGHT_CHANGED` 10회 연속 전환으로 하단바+94px 공조바+분할 동시 주/야 전환 확인.
+    - **S5(공조+내비 동시 조작)**: 94px 공조바+하단바(`0..1826`)+분할(`1280..1826`) 3중 공존, 정상 K8 모드 탭 `DISPATCH`, 공조 시트 최상위 SSOT 정합, MTC/미장착 시트 가드(`DISPATCH` 0건), 후방 컷오프 3회.
+    - **S6(장시간 주행 통합 소크)**: 홈 2D 지도 GPS + 내비 + 1Hz 미디어 + 분할 + 공조 + 주야간 + 통화 혼합 투입(기본 60초, `--soak-sec 900~1800` 확장 지원) + PID 동일성·PSS·Dalvik·스레드·FD·크래시/ANR 자동 판정.
+- **3. 에뮬레이터 전용 분할 고정 보조 (`NavBarService.java`, `1.0.114` / `versionCode 342` / `0x156`)**:
+  - `isEmulator()` 가드 내부에 `emuSplitPinned` 추가해 `OPENED_MAP` 실행 중 `EMU_SPLIT open` 시 에뮬레이터의 `SplitScreenManager` 부재로 1초 뒤 `"stock split closed"`가 자동 해제되지 않도록 보완(`onSafetyCutoff`·`onCallModalYield`·`EMU_SPLIT close`에서는 즉시 해제). 실차 동작·차량 제어 송신 규격 변경 없음.
+- **4. 검증 (`1.0.114` / `0x156` + 분할 모듈 `1.0.62`)**:
+  - **PC 정적·하단바·패키지**: `c30_check` 0곳 · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `k8_split/verify --self-test`(기하+6단계 Z-order) · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x156` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 6대 시나리오·훅 랩·회귀**:
+    - `emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**: S1(3/3) · S2(3/3) · S3(15/15) · S4(10/10) · S5(3/3) · S6(60초 동일 PID `9588`, PSS `94.6→104.4MB`, Dalvik `13.7→18.5MB`, 스레드 `61→65`, 크래시/ANR 0건, 전 체크포인트 Z-order OK).
+    - `k8_split/lab/run_lab.py --home build/k8home-1.0.114.apk`: **30/30 OK**(오류 0).
+    - `emu_split` 통과 · `emu_call` 통과(확인 필요 0건) · `emu_map2d --list --stats` 통과(547프레임 평균 `0.64ms`·p95 `1.45ms`·할당 `0.01`).
+  - **실차 미확인**: OEM WindowManager 물리 층(`2035`/`2037`/`2045`/`2046`) 실차 겹침, K8 실차 DATC/BCM/VR/USM·ACC 슬립/웨이크업·OEM HFP/CarPlay는 실차 미설치로 미확인.
+- **5. 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.114-USB.zip` (`sha256: cb3c1d88963a65972ce06fd10a8cedf41dcbdc0d67fe2340fb58e5f08bd5fabd`)
+  - `k8home-1.0.114.apk` (`sha256: 1f2ad86982916fe258f0ba0f964ed2f4beb8493d1857871b2a13c5ce78aad4cb`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`sha256: 604bfd92404f8cc0ec0dc995ee24249eaac7ad1f55622640e6232cdda155dda5`)
+
+## 1.0.113 + 분할 모듈 1.0.62 · 로드맵 Phase 2 (단일 공조 관리 계층 ClimateState+ClimateController 통합·옵션/MTC 가드·내외기 '값 2' 및 94px 수정) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 단일 공조 관리 계층(`ClimateState.java`, `ClimateController.java`, `StockClimate.java`, `StockCabin.java`)**:
+  - **정규화 불변 스냅샷 `ClimateState`**: `unit(0=℃/1=℉)`·`blower(0..8)`·`intake(0=외기/1=내기)`·`airClean(0/1)`을 단일 규약으로 정규화하고, 순수 Java 가드(`canControlClimate`, `canControlSeat`, `isSeatEquipped`, `isWamToggleUseful`, `canControlWheel`, `canControlRearDefog`, `canControlAirClean`, `isActionAllowed`) 및 변경 비교용 `weatherSignature()`/`fullSignature()` 제공.
+  - **싱글톤 `ClimateController` (SSOT)**: 전용 단일 워커 스레드 `"k8-climate"`에서 모든 DATC/BCM/VR/USM I/O와 제어 명령을 직렬 수행.
+    - 구독 스코프 참조 카운트: `SCOPE_WEATHER`(홈·분할날씨·날씨위젯)은 읽기 전용 `StockClimate` DATC 리스너 1개만 유지(BCM/VR/USM 미폴링), `SCOPE_FULL`(공조바·공조시트)은 단일 `StockCabin` 활성 + 800ms 유휴 폴링(기존 700ms+1000ms 이중 폴링 및 최대 7중 DATC 리스너 제거).
+    - 명령 직후 2초간 150ms fast-poll 후 유휴 주기 복귀, `mService`/DATC/BCM/VR `isBinderAlive()` 감시·자동 재연결, Binder 푸시 즉시 반영, 낙관적 `pendingMode` 및 `frontDefogSeq` 공조바↔시트 간 공유 취소.
+    - `StockCabin`: 죽은 `useDatc()`/`datc()` 제거, `staticOptsCached` 조기 고착 버그를 항목별 개별 캐시+재시도 예산(최대 15회, 바인더 재연결 시 초기화)으로 수정.
+    - ※ 기존 차량 제어 Binder/USM/VR 송신 규격 변경 없음.
+- **2. 전 소비자 통합 및 옵션/MTC 가드 (`ClimateRailView.java`, `ClimateSheetService.java`, `NavBarService.java`, `HomeActivity.java`, `WeatherWidget.java`)**:
+  - `ClimateSheetService`의 자체 `HandlerThread`·`StockClimate`·`StockCabin`·중복 `send()` 제거, `NavBarService`의 `railClimate`/`railCabin`/`splitClimate`·중복 `handleClimateRailAction()` 제거, `HomeActivity`·`WeatherWidget`을 `ClimateController(SCOPE_WEATHER)` 구독으로 통합.
+  - `ClimateRailView`: `ClimateState` 직접 수신으로 폴백 단위/풍량 오인 버그 해소, 물리 공조(`frontMtc==1` 또는 `climateMode=="none"`)·미장착 시트(`opt==0`)·미장착 핸들(`swOpt==0`)·비필요 WAM 버튼의 시각 비활성화 및 터치/명령 차단(`ClimateController.dispatch()` 이중 가드).
+- **3. 내외기 `'값 2'` 표시 버그 및 공조바 `76px→94px` 수정 (`assets/index.html`, `assets/split_panel.html`, `assets/climate_sheet.html`, `HomeActivity.java`, `ThemePrefs.java`)**:
+  - `assets/index.html`: `climateLabels`가 정규화 스키마(`norm:1`)와 구 DATC 스키마(`intake:2`→`'외기'`, `mode 7..14`→`'앞유리'`) 모두 정확히 표시하도록 수정해 `'값 2'` 오표시 제거; 설정 안내 문구 `세로 공조바(76px)` 및 `HomeActivity` 토스트 `사이드 공조바(76px)`를 `94px`로 정렬.
+  - `assets/split_panel.html`: `renderWeather`에 `norm:1` 및 구 스키마 호환 `unit` 처리 적용. `assets/climate_sheet.html`: `st.frontMtc === 1` 시에도 `nocontrol` 일치.
+- **4. 검증 (`1.0.113` / `versionCode 341` / `0x155` + 분할 모듈 `1.0.62`)**:
+  - **JVM 단위·정적·하단바·Playwright·패키지**: JVM `ClimateStateProbe` **54/54 OK** · `c30_check` 0곳(5개 HTML) · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `top_status_check` · `map_snapshot_check` · Playwright 공조 DOM 검증(`norm:1`·구 DATC `intake=2→외기`·`94px`·분할 날씨) · `test_nav_lanes` · `test_lyrics_cache` 6/6 · `k8_split/verify --self-test` · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x155` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 E2E·회귀**: Phase 2 공조 통합 E2E(`PHASE2_CLIMATE_E2E_OK`, 홈 SSOT 공조 시트·내비 94px 공조바 정상 모드 탭 `DISPATCH`·MTC/미장착 시트 가드 0건 송신·시트 `nocontrol` 안내, 크래시 0건) · `k8_split/lab/run_lab.py` **30/30 OK**(오류 0) · `emu_split` · `emu_call`(확인 필요 0건) · `emu_map2d --list --stats`(558프레임 평균 `0.63ms`·p95 `1.40ms`·할당 `0.02`).
+  - **실차 미확인**: K8 실차 DATC/BCM/VR/USM 바인더 연결·재연결·fast-poll 체감·물리 공조(MTC)/옵션별 실차 동작 및 분할 모듈 `1.0.62` 실차 동작은 실차 미설치로 미확인.
+- **5. 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.113-USB.zip` (`sha256: 7e862acbec9b213c52375e59f9b2d835257d6366412b8ea7246f0ded0f2bc155`)
+  - `k8home-1.0.113.apk` (`sha256: d92bf9b9079b8161bdaea830b7338b2c6aa6d7a4d7b7250d83794839f8782803`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`sha256: 5a31f6e18acf6d64b5426711b50595ba79109345f476d90989ceebef8b2646ba`)
+
+## 1.0.112 + 분할 모듈 1.0.62 · 로드맵 Phase 1 (6단계 Z-order OverlayCoordinator·후방/통화 즉시 컷오프·공기청정 스택 정합·지도 P0 레이스·StockVehicle 누수 수정) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 6단계 우선순위 `OverlayCoordinator` 도입 및 안전/통화 컷오프 (`OverlayCoordinator.java`, `K8App.java`, `CallPopupHost.java`, `ClimateSheetService.java`, `QuickSheetService.java`, `PopupGuardService.java`, `NavBarService.java`)**:
+  - 표준 우선순위(`P1_SAFETY > P2_CALL_CRITICAL > P3_USER_MODAL > P4_CHROME_BAR > P5_CONTENT_SPLIT > P6_BACKGROUND`)를 앱 전역 단일 조정자로 통합.
+  - `K8App.onCreate()`에서 상시 수신기를 등록해 **홈 화면(`NavBarService` 미동작)에서 전체 공조/퀵 시트를 연 상태**와 **AVM 폴링 감지 경로**에서도 `REARVIEW_ON`·`CAMERA_VISIBILITY`·`SCREEN_OFF` 시 모든 `TYPE_SYSTEM_ERROR(2010)` 오버레이를 원자적으로 즉시 닫고, 모달 진입 시 `canShowUserModal()`로 후방 중 재열림을 차단.
+  - 통화 시작(`P2_CALL_CRITICAL`) 시 전체/사이드 공조 시트·퀵 시트·미디어 시트·경로 팝업·음성·분할을 자동 양보시키고, `NavBarService` 6곳에 분산돼 있던 `bringToFront()`를 `OverlayCoordinator.onWindowAttached()` 단일 정책으로 통합해 통화 중 공조/퀵 시트가 전화 배너 위로 역전되지 않도록 차단(`bringCallBannerToFront()` 보장).
+  - `CallPopupHost`의 `notice_host_register` 응답·`overlay_state` 및 즉시 방송(`io.github.k8home.OVERLAY_PRIORITY`)으로 분할 모듈과 후방/통화 상태 실시간 공유.
+- **2. 분할 모듈 `1.0.62` 알림·공기청정·음성 정합 (`tools/k8_split/notice/{K8NoticeBridge,AirCleaningNotice,BluetoothConnectionNotice}.java`, `tools/k8_split/VoiceSkin.java`)**:
+  - `K8NoticeBridge`: `SYSTEM_STATE_REARVIEW_ON`·`SCREEN_OFF`·`CAMERA_VISIBILITY`·`OVERLAY_PRIORITY`를 직접 수신해 500ms 폴링 지연 없이 알림/공기청정 배너를 즉시 정리하고, `callActive` 시 통화 위로 알림 배너가 겹치지 않도록 양보.
+  - `AirCleaningNotice` ↔ `BluetoothConnectionNotice`: 상단 `y=95` 예약 높이(`setAirReserve`)와 스택 하단(`nextStackY`, `evictOldest`) 공유로 일반 알림과 공기청정 카드 동시 발생 시 `y=95` 정면 충돌 해소(12px 간격 분리·`y<=622` 하단바 상한 준수).
+  - `VoiceSkin`: `onPause()` 시 후방카메라(`K8PopupGuard.rearView`) 상태면 `onStop()`을 기다리지 않고 즉시 층 34 음성 오버레이 정리.
+- **3. 지도 P0 동시성 레이스 및 `StockVehicle` 스레드 누수 수정 (`Map2dData.java`, `Map2dView.java`, `StockVehicle.java`, `HomeActivity.java`)**:
+  - `Map2dData.close()`에 `volatile closed` + `synchronized(raf)` 보호 추가, `Map2dView.setData()`/`release()`에서 `worker` → `routeWorker` 직렬 체인으로 `RandomAccessFile` 닫힘 레이스 제거.
+  - `Map2dView.destComputing` boolean을 `destInFlight` 카운터로 변경해 `immediate=true` 요청 끼어들기 시 중복 탐색 레이스 제거.
+  - `StockVehicle.release()` 추가 및 `HomeActivity.onDestroy()` 호출로 `"K8StockVehicle"` `HandlerThread` 영구 누수 해소.
+  - ※ 기존 차량 제어 송신 규격 변경 없음.
+- **4. 검증 (`1.0.112` / `versionCode 340` / `0x154` + 분할 모듈 `1.0.62`)**:
+  - **정적·하단바·단위·패키지**: `c30_check` 0곳 · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` 6/6 · Java `DestRouteProbe`(5/5 + 4/4) · `RouteSim` 866회 맞음 73.9%·틀림 20.3m(동일) · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x154` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 E2E·회귀**: `emu_phase1_e2e`(홈 공조 시트→`SYSTEM_STATE_REARVIEW_ON` 즉시 닫힘, 홈 퀵 시트→`CAMERA_VISIBILITY` 즉시 닫힘, 공조 시트→통화 수신 즉시 양보+홈 통화 배너 표시, 크래시 0건) · `k8_split/lab/run_lab.py` **30/30 OK**(오류 0) · `emu_split` · `emu_call`(확인 필요 0건) · `emu_map2d --list --stats`(551프레임 평균 `0.60ms`·p95 `1.35ms`·할당 `0.01`).
+  - **실차 미확인**: 실차 후방카메라(OEM `2035`)·AVM·분할 모듈 `2046` 층 34 실물 겹침 및 `VolumePanelHook`/`AirCleaningNotice`/`StockNoticeRelay` 실차 동작은 실차 미설치로 미확인.
+- **5. 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.112-USB.zip` (`sha256: 98b01d5ab24011bdb2f12b957843a812519f6197e806f14f50b4214e38c231d2`)
+  - `k8home-1.0.112.apk` (`sha256: 1584aaaef81afeefa2ece48a82c6f609d6953e3777f4431b07d12e3a6337cb3f`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`sha256: b3cc2a2089f05940483003f16a208f475a29e6582cb2fa8f10753a0079fa9146`)
+
+## 1.0.111 + 분할 모듈 1.0.61 · 2D 지도 목적지 좌표 기반 직접 길찾기·순정 교차 검증·회전 경유 재탐색·예상 경로 흐림 표시 (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **배경 및 1단계 실차 기록 검증**:
+  - 기존 2D 지도 경로선(`Map2dRoute`)은 순정 내비의 다음 회전 몇 개만 따라가서 직선·회전 이후 먼 구간이 끊기거나 분기점에서 어긋나는 한계가 있었음.
+  - 실차 주행 로그 2개(`private/vehicle/route-1217-1907/live.txt`, `private/vehicle/route-1064/live.txt`)에서 순정 내비가 남기는 목적지 좌표(`routePointMarkers dest(lon*360000:lat*360000) waypoint.size(n)` / `setAllRoutePointMarkers`), 전체 경로 길이(`[RemainDistance]` / `[MakeRawLvRouteInfo]` / `m_byTotalDistance`), 최대 5개 회전 목록을 바탕으로 전국 도로망(`korea-1079c.pack`) A* 직접 길찾기 + 순정 교차 검증 + 회전 경유 재탐색 정확도를 검증.
+  - Java `Map2dDestRoute.compute()` 기준 8개 실차 체크포인트 전원 `4~28ms` 내 계산 완료:
+    - `route-1064` 출발점: 직접 A* `5269m / 순정 5322m (-1.0%)`, 회전 5/5 일치, 실제 주행 GPS 40m 이내 **100.0%** 일치(평균 6.3m).
+    - `12/17 주행` 출발점: 직접 A* 불일치(`+15.1%`) 자동 감지 → 1차 회전(`냉천로` 409m 좌회전) 경유 재탐색으로 `9376m / 순정 9398m (-0.2%)`, 회전 5/5 일치 복원; 중반부(50%·75%) 직접 A* `-0.2%`/`+0.1%`, GPS 25m 이내 **100.0%** 일치(평균 3.6~3.8m); 우회 불일치 구간(25%)은 예상 경로(흐림)로 안전 분기.
+- **2단계 앱·도우미 반영 (`1.0.111` / `versionCode 339` / `0x153`)**:
+  - `helper/src/io/github/k8home/helper/NaviInfoWatch.java`: `routePointMarkers`/`setAllRoutePointMarkers`(목적지 좌표·경유지 수), `[RemainDistance]`/`[MakeRawLvRouteInfo]`/`m_byTotalDistance`(전체 거리), 재탐색 세대(`routeEpoch`)를 읽기 전용으로 파싱해 `navtbt` 응답에 `\tD <lon360k> <lat360k> <wp> <totalM> <epoch>` 추가.
+  - `src/io/github/k8home/Map2dDestRoute.java`(신규): 안드로이드 비의존 원시 배열 그래프 + 이진 힙 A*(타일·노드·시간 예산 제한), 순정 총거리·최대 5개 회전 `crossCheck()`, 순정 1차 회전(`tracePrefix`·`CorridorGraph`) 경유 재탐색, 주행 중 55m 이탈·불일치 감시 `stillMatchesStock()`.
+  - `src/io/github/k8home/Map2dView.java`, `HomeActivity.java`, `StockRoute.java`: 전용 백그라운드 스레드(`k8-map2d-route`)에서 길찾기 수행, 속도 비례 가까운 구간 우선 렌더, 순정 일치 구간은 진한 청록색+꺾쇠·불일치/미검증 꼬리는 반투명 흐린 점선(`predDash`)으로 구분 표시, Android 4.4 `am start` 호환 에뮬레이터 시험 인자(`emu_dest_lat`/`lon` `--es`/`--ef` 지원).
+- **3단계 전체 회귀·에뮬레이터 검수**:
+  - **단위·정적·하단바·패키지**: Java 프로브(`NaviInfoWatch` 5/5 + `Map2dDestRoute` 4/4 + 실차 8지점) · `c30_check` 0곳(5개 HTML) · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` 6/6 · `RouteSim` 866회 맞음 73.9%·틀림 20.3m(동일) · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x153` + `1.0.61`).
+  - **에뮬레이터 E2E·회귀**: 목적지 직접 길찾기 E2E(`direct-ok 5269m/5322m` · `trace-reroute-ok 9669m/9398m` · `predicted` 흐린 점선 · 안내 종료 소멸, 104프레임 평균 `0.40ms`·p95 `1.05ms`) · `emu_map2d --list --stats`(466프레임 평균 `0.75ms`·p95 `1.85ms`·할당 `0.02`) · `--noturn` · `helper_exsl_emu --package <1.0.111 USB>`(uid 1000·gid 1007 `otherAppLogs=yes`·ExSL·USB 진단 로그 복사 통과) · `emu_split` · `emu_call`(확인 필요 0건).
+- **산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.111-USB.zip` (`sha256: 681f8301449b0e4c02b58b7c5729497fce474af0b3c9a3479d4293491739c961`)
+  - `k8home-1.0.111.apk` (`sha256: cd6c65acbfe9b60c048793579cabd159283b242340b2e04bfc0e7907c1ffc3bb`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.61-USB.zip` (`sha256: b9f056c70fbf617ba7fdddd41549443f8bded316e7bfdab467a94afb48dacd29`)
+
 ## 1.0.110 + 분할 모듈 1.0.61 · 알림 팝업·전체 회귀 재검수 (2026-12-19, Claude, PC·에뮬레이터, 실차 미설치·미커밋)
 
 - 요청: 1.0.108·분할 1.0.59 기준 검수(알림 카드 시계 겹침, 음성인식 점 날짜 겹침, 알림·음량·연결·공기청정 위치·여백·주야간·잔상 + 비율·하단바·공조바·분할 위젯 7종·2D 지도·성능·RouteSim). 작업 트리가 이미 1.0.110 + 분할 1.0.61(1.0.108 수정 포함)이라 그 상태로 검수. 1.0.110 빌드 뒤 소스 변경 없음 확인.

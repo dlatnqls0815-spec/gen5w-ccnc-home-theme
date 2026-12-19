@@ -31,7 +31,7 @@ public final class RangeProbe {
         for (int pass = 0; pass < 2; ++pass) {
             if (pass == 1) Map2dRoute.extendTiles(d, tiles, null, x, y, mpu, heading, ppm, turns);
             Map2dRoute.Graph g = Map2dRoute.build(tiles);
-            g.nodes.clear();
+            g.compact();
             int limit = pass == 0 ? 1400 : Map2dRoute.rangeMeters(ppm);
             Map2dRoute.Result line = null;
             long start = 0;

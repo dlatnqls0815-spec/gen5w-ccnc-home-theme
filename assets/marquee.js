@@ -331,7 +331,7 @@
       attributeFilter: ['hidden', 'class'] });
   }
   window.addEventListener('resize', later);
-  window.setInterval(scan, 10000);
+  window.setInterval(function () { if (!document.hidden) scan(); }, 10000);
   later();
   window.K8Marquee = { scan: scan };
 })();

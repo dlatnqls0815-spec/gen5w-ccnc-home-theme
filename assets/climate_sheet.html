@@ -535,7 +535,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       setHidden(intakeRecircEl, !nextIntake);
       setHidden(intakeFreshEl, !!nextIntake);
     }
-    var noControl = st.climateMode === 'none' || (!st.climateMode && st.frontControl === 0);
+    var noControl = st.frontMtc === 1 || st.climateMode === 'none' || (!st.climateMode && st.frontControl === 0);
     if (noControl !== lastNoControl) {
       lastNoControl = noControl;
       for (var bi2 = 0; bi2 < ctrlBtns.length; bi2++) setDis(ctrlBtns[bi2], noControl);

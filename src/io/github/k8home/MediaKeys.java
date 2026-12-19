@@ -331,48 +331,7 @@ final class MediaKeys {
     }
 
     private static java.util.List<String> findWritableUsbDirs() {
-        java.util.List<String> storage = new java.util.ArrayList<String>();
-        java.util.List<String> raw = new java.util.ArrayList<String>();
-        try {
-            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/mounts"));
-            try {
-                String line;
-                while ((line = r.readLine()) != null) {
-                    String[] f = line.split(" ");
-                    if (f.length < 4) continue;
-                    String mp = f[1], fs = f[2], opts = f[3];
-                    if (isPseudoFs(fs) || isReadOnlyMount(opts)) continue;
-                    if ((mp.matches("/storage/usb[0-9]+") || mp.matches("/storage/udisk[0-9]*")
-                            || mp.matches("/mnt/usb[0-9]*") || mp.startsWith("/mnt/usb_storage"))
-                            && !storage.contains(mp)) {
-                        storage.add(mp);
-                    } else if ((mp.matches("/mnt/media_rw/usb[0-9]+") || mp.matches("/mnt/media_rw/udisk[0-9]*"))
-                            && !raw.contains(mp)) {
-                        raw.add(mp);
-                    }
-                }
-            } finally {
-                r.close();
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "read /proc/mounts failed: " + e);
-        }
-        storage.addAll(raw);
-        return storage;
-    }
-
-    private static boolean isPseudoFs(String fs) {
-        return "tmpfs".equals(fs) || "rootfs".equals(fs) || "sysfs".equals(fs)
-            || "proc".equals(fs) || "devtmpfs".equals(fs) || "cgroup".equals(fs)
-            || "debugfs".equals(fs) || "usbfs".equals(fs);
-    }
-
-    private static boolean isReadOnlyMount(String opts) {
-        if (opts == null) return false;
-        for (String o : opts.split(",")) {
-            if ("ro".equals(o)) return true;
-        }
-        return false;
+        return UsbMounts.writableDirs();
     }
 
     private static void copyFileSynced(java.io.File src, java.io.File dst) throws java.io.IOException {

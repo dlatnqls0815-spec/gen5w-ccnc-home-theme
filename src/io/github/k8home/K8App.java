@@ -8,5 +8,6 @@ public final class K8App extends Application {
         super.onCreate();
         SettingsBackup.start(this);
         SplitExtension.start(this);
+        OverlayCoordinator.init(this);
     }
 }

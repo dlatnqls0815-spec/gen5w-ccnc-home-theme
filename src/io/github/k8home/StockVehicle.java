@@ -221,6 +221,15 @@ final class StockVehicle {
         if (w != null) w.removeCallbacks(poll);
     }
 
+    /** 1.0.112: Activity 종료 시 HandlerThread 누수 방지. */
+    void release() {
+        stop();
+        HandlerThread t = thread;
+        thread = null;
+        worker = null;
+        if (t != null) t.quit();
+    }
+
     JSONObject snapshot() {
         return latest;
     }

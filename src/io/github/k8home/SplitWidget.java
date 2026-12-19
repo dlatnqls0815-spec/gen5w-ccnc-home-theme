@@ -300,7 +300,7 @@ public abstract class SplitWidget extends Service {
     }
 
     static String quote(String s) {
-        return JSONObject.quote(s).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+        return WebJs.quote(s);
     }
     private void syncCardGeometry() {
         if (panel == null || client == null) return;

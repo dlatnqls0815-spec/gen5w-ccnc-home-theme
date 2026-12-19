@@ -35,7 +35,12 @@ import time
 import zipfile
 import zlib
 
-import osmium
+try:
+    import osmium
+    _OSMIUM_BASE = osmium.SimpleHandler
+except ImportError:
+    osmium = None
+    _OSMIUM_BASE = object
 
 ZOOM = 15
 BITS = 31
@@ -343,7 +348,7 @@ class Tile:
         return i
 
 
-class Builder(osmium.SimpleHandler):
+class Builder(_OSMIUM_BASE):
     def __init__(self, bbox):
         super().__init__()
         self.tiles = {}
@@ -897,15 +902,332 @@ def tile_bytes(t):
     return zlib.compress(bytes(b), 6)
 
 
+def _read_varint(data, p):
+    v = 0
+    shift = 0
+    while True:
+        c = data[p]
+        p += 1
+        v |= (c & 0x7F) << shift
+        if (c & 0x80) == 0:
+            break
+        shift += 7
+    return (v >> 1) ^ -(v & 1), p
+
+
+def _read_points(data, p, n, ox, oy):
+    pts = []
+    x, y = ox, oy
+    for _ in range(n):
+        dx, p = _read_varint(data, p)
+        dy, p = _read_varint(data, p)
+        x += dx
+        y += dy
+        pts.append((x, y))
+    return pts, p
+
+
+def _put_points(buf, pts, ox, oy):
+    px, py = ox, oy
+    for x, y in pts:
+        varint(buf, x - px)
+        varint(buf, y - py)
+        px, py = x, y
+
+
+def _tile_is_pure_ocean(raw):
+    """도로·건물·이름표가 0이고 면이 1개(전체 바다 사각형 4점)뿐인 순수 바다 패딩 타일 판별."""
+    if not raw:
+        return False
+    ver = raw[0]
+    p = 5 if ver == 2 else 1
+    ns = struct.unpack_from('>H', raw, p)[0]
+    p += 2
+    if ns != 0:
+        return False
+    na = struct.unpack_from('>I', raw, p)[0]
+    p += 4
+    if na != 1:
+        return False
+    kind, rings = raw[p], raw[p + 1]
+    p += 2
+    if kind != WATER or rings != 1:
+        return False
+    npts = struct.unpack_from('>H', raw, p)[0]
+    p += 2
+    if npts != 4:
+        return False
+    for _ in range(8):
+        _, p = _read_varint(raw, p)
+    nr = struct.unpack_from('>I', raw, p)[0]
+    if nr != 0:
+        return False
+    nb = struct.unpack_from('>I', raw, p + 4)[0]
+    nl = struct.unpack_from('>I', raw, p + 8)[0]
+    return nb == 0 and nl == 0
+
+
+def repack_lite(src_path, dst_path, forest_tol=160, forest_min_area2=5000000,
+                bldg_unnamed_tol=45, bldg_min_area2=220000, shop_cell=4096,
+                ocean_pad=1, drop_pedestrian=True):
+    """기존 k8map2d.pack 을 덮어쓰지 않고 별도 실험용 경량 v2 팩을 만든다.
+
+    설계 원칙(성능·정확도 최우선):
+      - 주행 도로(cls 0..6)·철도(8)·물길(9)의 모든 점·교차점·이름을 100% 무손실 보존한다.
+      - 타일 v2 형식(roadsOffset 4B)으로 roadsOnly=true A* 디코드 시 면 섹션을 O(1) 건너뛴다.
+      - 보행자 전용(cls=7)·먼 바다 패딩 타일·산림 세밀 정점·초소형 무명 건물·과밀 상가(L_OTHER)만 정리한다.
+    """
+    t0 = time.time()
+    with open(src_path, 'rb') as f:
+        magic = f.read(4)
+        if magic != b'K8M2':
+            raise ValueError('Not a K8M2 pack: ' + src_path)
+        ver, zoom, bits, count, meta_len = struct.unpack('>HBBIH', f.read(10))
+        if ver not in (1, 2) or bits != BITS:
+            raise ValueError(f'Unsupported pack header ver={ver} bits={bits}')
+        src_meta = json.loads(f.read(meta_len).decode('utf-8'))
+        idx_raw = f.read(count * 20)
+        entries = [struct.unpack_from('>iiqi', idx_raw, i * 20) for i in range(count)]
+
+        # 1차 패스: 순수 바다 패딩 타일 분류 (연안으로부터 ocean_pad 칸 바깥만 제외)
+        pure_ocean = set()
+        land_tiles = set()
+        for tx, ty, off, length in entries:
+            if length <= 120:
+                f.seek(off)
+                raw = zlib.decompress(f.read(length))
+                if _tile_is_pure_ocean(raw):
+                    pure_ocean.add((tx, ty))
+                    continue
+            land_tiles.add((tx, ty))
+
+        keep_ocean = set()
+        if ocean_pad > 0:
+            for tx, ty in land_tiles:
+                for dx in range(-ocean_pad, ocean_pad + 1):
+                    for dy in range(-ocean_pad, ocean_pad + 1):
+                        k = (tx + dx, ty + dy)
+                        if k in pure_ocean:
+                            keep_ocean.add(k)
+        keep_keys = land_tiles | keep_ocean
+
+        stats = {
+            'tiles_in': count, 'tiles_out': 0, 'ocean_dropped': len(pure_ocean) - len(keep_ocean),
+            'roads_in': 0, 'roads_out': 0, 'ped_dropped': 0,
+            'forest_pts_in': 0, 'forest_pts_out': 0,
+            'bldg_in': 0, 'bldg_out': 0,
+            'labels_in': 0, 'labels_out': 0,
+        }
+
+        kept_entries = [(tx, ty, off, length) for (tx, ty, off, length) in entries if (tx, ty) in keep_keys]
+        stats['tiles_out'] = len(kept_entries)
+        meta = dict(src_meta)
+        meta['repacked_from'] = os.path.basename(src_path)
+        meta['profile'] = 'lite-p4-v2'
+        meta['built'] = time.strftime('%Y-%m-%d')
+        meta_bytes = json.dumps(meta, ensure_ascii=False).encode('utf-8')
+        head = b'K8M2' + struct.pack('>HBBIH', 2, zoom, bits, len(kept_entries), len(meta_bytes)) + meta_bytes
+        index_size = len(kept_entries) * 20
+
+        tmp = dst_path + '.tmp'
+        with open(tmp, 'wb') as out_f:
+            out_f.write(head)
+            out_f.write(b'\0' * index_size)
+            out_index = bytearray()
+            pos = len(head) + index_size
+
+            for tx, ty, off, length in kept_entries:
+                f.seek(off)
+                raw = zlib.decompress(f.read(length))
+                ox, oy = tx * TILE, ty * TILE
+                rver = raw[0]
+                p = 5 if rver == 2 else 1
+
+                # 문자열 표 읽기
+                ns = struct.unpack_from('>H', raw, p)[0]
+                p += 2
+                old_names = []
+                for _ in range(ns):
+                    sl = struct.unpack_from('>H', raw, p)[0]
+                    p += 2
+                    old_names.append(raw[p:p + sl])
+                    p += sl
+
+                # 1) 면 읽기 및 산림 단순화
+                na = struct.unpack_from('>I', raw, p)[0]
+                p += 4
+                areas_out = []
+                for _ in range(na):
+                    kind, nrings = raw[p], raw[p + 1]
+                    p += 2
+                    rings = []
+                    for _ in range(nrings):
+                        npts = struct.unpack_from('>H', raw, p)[0]
+                        p += 2
+                        pts, p = _read_points(raw, p, npts, ox, oy)
+                        if kind == FOREST:
+                            stats['forest_pts_in'] += len(pts)
+                            if abs(ring_area2(pts)) < forest_min_area2:
+                                continue
+                            spts = simplify_closed(pts, forest_tol)
+                            if len(spts) >= 3:
+                                stats['forest_pts_out'] += len(spts)
+                                rings.append(spts)
+                        else:
+                            if len(pts) >= 3:
+                                rings.append(pts)
+                    if rings:
+                        areas_out.append((kind, rings))
+
+                # 2) 도로 읽기 (주행 도로 cls 0..6, 철도 8, 물길 9는 100% 무손실)
+                nr = struct.unpack_from('>I', raw, p)[0]
+                p += 4
+                roads_out = []
+                for _ in range(nr):
+                    rid, rcls, rfl, rname, npts = struct.unpack_from('>iBBHH', raw, p)
+                    p += 10
+                    pts, p = _read_points(raw, p, npts, ox, oy)
+                    stats['roads_in'] += 1
+                    if drop_pedestrian and rcls == 7:
+                        stats['ped_dropped'] += 1
+                        continue
+                    stats['roads_out'] += 1
+                    roads_out.append((rid, rcls, rfl, rname, pts))
+
+                # 3) 건물 읽기 (이름 있는 건물 100% 보존, 무명 극소형 제거 + 경미 단순화)
+                nb = struct.unpack_from('>I', raw, p)[0]
+                p += 4
+                bldgs_out = []
+                for _ in range(nb):
+                    bname, npts = struct.unpack_from('>HH', raw, p)
+                    p += 4
+                    pts, p = _read_points(raw, p, npts, ox, oy)
+                    stats['bldg_in'] += 1
+                    if bname == 0xFFFF:
+                        if abs(ring_area2(pts)) < bldg_min_area2:
+                            continue
+                        pts = simplify_closed(pts, bldg_unnamed_tol)
+                        if len(pts) < 3:
+                            continue
+                    stats['bldg_out'] += 1
+                    bldgs_out.append((bname, pts))
+
+                # 4) 이름표 읽기 (주요 POI 100% 보존, L_OTHER 상가만 60m 격자 1개로 정리)
+                nl = struct.unpack_from('>I', raw, p)[0]
+                p += 4
+                labels_out = []
+                shop_grid = {}
+                for _ in range(nl):
+                    lkind, lprio, lname = struct.unpack_from('>BBH', raw, p)
+                    p += 4
+                    dx, p = _read_varint(raw, p)
+                    dy, p = _read_varint(raw, p)
+                    lx, ly = ox + dx, oy + dy
+                    stats['labels_in'] += 1
+                    if lkind == L_OTHER and shop_cell > 0:
+                        cell = (lx // shop_cell, ly // shop_cell)
+                        prev = shop_grid.get(cell)
+                        cur_len = len(old_names[lname]) if lname < ns else 999
+                        if prev is None or (lprio, -cur_len) > (prev[1], -prev[5]):
+                            shop_grid[cell] = (lkind, lprio, lname, lx, ly, cur_len)
+                    else:
+                        labels_out.append((lkind, lprio, lname, lx, ly))
+                for lkind, lprio, lname, lx, ly, _ in shop_grid.values():
+                    labels_out.append((lkind, lprio, lname, lx, ly))
+                stats['labels_out'] += len(labels_out)
+
+                # 문자열 표 재인덱싱 (미참조 문자열 제거)
+                new_names = []
+                name_map = {}
+
+                def remap(old_ix):
+                    if old_ix == 0xFFFF or old_ix >= ns:
+                        return 0xFFFF
+                    m = name_map.get(old_ix)
+                    if m is None:
+                        m = len(new_names)
+                        if m >= 0xFFFF:
+                            return 0xFFFF
+                        name_map[old_ix] = m
+                        new_names.append(old_names[old_ix])
+                    return m
+
+                roads_m = [(rid, rcls, rfl, remap(rname), pts) for (rid, rcls, rfl, rname, pts) in roads_out]
+                bldgs_m = [(remap(bname), pts) for (bname, pts) in bldgs_out]
+                labels_m = [(lkind, lprio, remap(lname), lx, ly) for (lkind, lprio, lname, lx, ly) in labels_out]
+
+                # 타일 v2 직렬화: u8 ver=2, u32 roadsOffset, names, areas, roads, buildings, labels
+                tb = bytearray(b'\x02\x00\x00\x00\x00')
+                tb += struct.pack('>H', len(new_names))
+                for nb_bytes in new_names:
+                    tb += struct.pack('>H', len(nb_bytes)) + nb_bytes
+
+                tb += struct.pack('>I', len(areas_out))
+                for kind, rings in areas_out:
+                    tb += struct.pack('>BB', kind, len(rings))
+                    for ring in rings:
+                        tb += struct.pack('>H', len(ring))
+                        _put_points(tb, ring, ox, oy)
+
+                roads_offset = len(tb)
+                struct.pack_into('>I', tb, 1, roads_offset)
+
+                tb += struct.pack('>I', len(roads_m))
+                for rid, rcls, rfl, rname, pts in roads_m:
+                    tb += struct.pack('>iBBHH', rid, rcls, rfl, rname, len(pts))
+                    _put_points(tb, pts, ox, oy)
+
+                tb += struct.pack('>I', len(bldgs_m))
+                for bname, pts in bldgs_m:
+                    tb += struct.pack('>HH', bname, len(pts))
+                    _put_points(tb, pts, ox, oy)
+
+                tb += struct.pack('>I', len(labels_m))
+                for lkind, lprio, lname, lx, ly in labels_m:
+                    tb += struct.pack('>BBH', lkind, lprio, lname)
+                    varint(tb, lx - ox)
+                    varint(tb, ly - oy)
+
+                blob = zlib.compress(bytes(tb), 6)
+                out_f.write(blob)
+                out_index += struct.pack('>iiqi', tx, ty, pos, len(blob))
+                pos += len(blob)
+
+            out_f.seek(len(head))
+            out_f.write(out_index)
+        os.replace(tmp, dst_path)
+
+    src_mb = os.path.getsize(src_path) / 1048576.0
+    dst_mb = os.path.getsize(dst_path) / 1048576.0
+    print('재포장 완료 %s (%.2f MB) -> %s (%.2f MB, %.1f%% 절감, %.1f초)' % (
+        src_path, src_mb, dst_path, dst_mb, (1.0 - dst_mb / max(0.01, src_mb)) * 100.0, time.time() - t0))
+    print('  타일 %d -> %d (먼바다 -%d) | 주행도로 보존 %d/%d (보행자 -%d) | 건물 %d -> %d | 이름표 %d -> %d | 산림점 %d -> %d' % (
+        stats['tiles_in'], stats['tiles_out'], stats['ocean_dropped'],
+        stats['roads_out'], stats['roads_in'] - stats['ped_dropped'], stats['ped_dropped'],
+        stats['bldg_in'], stats['bldg_out'], stats['labels_in'], stats['labels_out'],
+        stats['forest_pts_in'], stats['forest_pts_out']))
+    return stats
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--pbf', required=True)
+    ap.add_argument('--pbf', help='OSM .pbf 원본')
+    ap.add_argument('--repack', help='기존 k8map2d.pack 에서 분리된 경량 v2 실험 팩 생성(원본 불변)')
     ap.add_argument('--out', required=True)
     ap.add_argument('--bbox', help='경도,위도,경도,위도')
     ap.add_argument('--water-shp', help='OSM water-polygons-split-3857 (.shp/.zip/폴더) — 바다·해안선 추가')
     ap.add_argument('--sangga', help='소상공인시장진흥공단 상가(상권)정보 zip — 건물 이름·가게 이름 보강')
     ap.add_argument('--water-pad', type=int, default=4, help='해안 타일 바깥으로 전체 바다 타일을 채울 칸 수(기본 4)')
     a = ap.parse_args()
+    if a.repack:
+        if os.path.abspath(a.repack) == os.path.abspath(a.out):
+            ap.error('--out must be a separate file from --repack (never overwrite the baseline pack)')
+        repack_lite(a.repack, a.out)
+        return 0
+    if not a.pbf:
+        ap.error('--pbf or --repack is required')
+    if osmium is None:
+        ap.error('osmium module is required for --pbf mode')
     bbox = [float(v) for v in a.bbox.split(',')] if a.bbox else None
     t0 = time.time()
     h = Builder(bbox)

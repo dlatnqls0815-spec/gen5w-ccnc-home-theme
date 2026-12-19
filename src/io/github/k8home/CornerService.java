@@ -500,6 +500,6 @@ public final class CornerService extends Service {
     }
 
     private static String quote(String value) {
-        return JSONObject.quote(value).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+        return WebJs.quote(value);
     }
 }

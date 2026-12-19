@@ -8,13 +8,18 @@ import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.Charset;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /**
  * 1.0.56 홈 2D 지도 자료(tools/map2d_build.py 가 만든 k8map2d.pack) 읽기.
- * 좌표는 세계를 2^31 로 나눈 메르카토르 정수(한국은 int 범위 안). 타일은 zoom 15(위도 37도에서 약 977 m).
- * 파일 형식은 map2d_build.py 맨 위 설명과 같아야 한다.
+ * 1.0.115 (Phase 4):
+ * - 도로 전용 타일 LRU 캐시(roadCache, 160칸)를 분리해 A* 경로 탐색(loadCorridor)·extendTiles 의
+ *   반복 디스크 I/O·zlib 해제·raf 락 경합을 제거했다.
+ * - 스레드별 Inflater 와 해제 버퍼를 재사용하고, 이름표 디코드의 int[2] 배열 할당을 제거했다.
+ * - 타일 v2 형식(roadsOffset 헤더)을 하위 호환 지원해 roadsOnly=true 시 면(areas) 스킵 루프 자체를 생략한다.
  */
 final class Map2dData {
     private static final String TAG = "K8Map2d";
@@ -24,12 +29,65 @@ final class Map2dData {
     static final int RAIL = 8, WATERLINE = 9;
     static final int F_TUNNEL = 1, F_BRIDGE = 2, F_ONEWAY = 4;
 
+    /** A* 회랑(MAX_CORRIDOR_TILES=144)이 통째로 들어가는 도로 전용 경량 LRU 캐시 상한. */
+    static final int MAX_ROAD_CACHE_TILES = 160;
+    private static final int MAX_RETAINED_INFLATE_BUF = 512 * 1024;
+
     final File file;
     final int zoom, tileUnits;
     final String meta;
     private final RandomAccessFile raf;
+    private volatile boolean closed;
     private final int[] tx, ty, len;
     private final long[] off;
+
+    // 도로 전용 타일 LRU 캐시 (A* routeWorker 와 render worker 공용, 동기화 보호)
+    private final LinkedHashMap<Long, Tile> roadCache = new LinkedHashMap<Long, Tile>(MAX_ROAD_CACHE_TILES + 16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Long, Tile> eldest) {
+            return size() > MAX_ROAD_CACHE_TILES;
+        }
+    };
+    private volatile int roadCacheHits, roadCacheMisses;
+
+    private static final class InflateScratch {
+        final Inflater inflater = new Inflater();
+        byte[] buf = new byte[65536];
+        int lastLen;
+
+        byte[] inflate(byte[] packed) throws DataFormatException {
+            inflater.reset();
+            inflater.setInput(packed);
+            int want = Math.max(8192, packed.length * 4);
+            if (buf.length < want) {
+                buf = new byte[want];
+            }
+            int n = 0;
+            while (!inflater.finished()) {
+                if (n == buf.length) {
+                    byte[] bigger = new byte[buf.length * 2];
+                    System.arraycopy(buf, 0, bigger, 0, n);
+                    buf = bigger;
+                }
+                int got = inflater.inflate(buf, n, buf.length - n);
+                if (got == 0 && (inflater.needsInput() || inflater.needsDictionary())) break;
+                n += got;
+            }
+            lastLen = n;
+            return buf;
+        }
+
+        void trimIfHuge() {
+            if (buf.length > MAX_RETAINED_INFLATE_BUF) {
+                buf = new byte[65536];
+            }
+        }
+    }
+
+    private static final ThreadLocal<InflateScratch> SCRATCH = new ThreadLocal<InflateScratch>() {
+        @Override protected InflateScratch initialValue() {
+            return new InflateScratch();
+        }
+    };
 
     static final class Tile {
         final int x, y;
@@ -74,7 +132,9 @@ final class Map2dData {
             int bits = r.readUnsignedByte();
             int count = r.readInt();
             int metaLen = r.readUnsignedShort();
-            if (version != 1 || bits != 31 || zoom < 10 || zoom > 18 || count < 0 || count > 2000000) throw new IOException("header");
+            if ((version != 1 && version != 2) || bits != 31 || zoom < 10 || zoom > 18 || count < 0 || count > 2000000) {
+                throw new IOException("header");
+            }
             byte[] m = new byte[metaLen];
             r.readFully(m);
             byte[] index = new byte[count * 20];
@@ -110,9 +170,21 @@ final class Map2dData {
 
     int tileCount() { return tx.length; }
 
+    int roadCacheHits() { return roadCacheHits; }
+    int roadCacheMisses() { return roadCacheMisses; }
+    int roadCacheSize() { synchronized (roadCache) { return roadCache.size(); } }
+
     void close() {
-        try { raf.close(); } catch (IOException ignored) { }
+        closed = true;
+        synchronized (roadCache) {
+            roadCache.clear();
+        }
+        synchronized (raf) {
+            try { raf.close(); } catch (IOException ignored) { }
+        }
     }
+
+    boolean isClosed() { return closed; }
 
     private int find(int x, int y) {
         int lo = 0, hi = tx.length - 1;
@@ -128,47 +200,60 @@ final class Map2dData {
     /** 없는 타일(바다·자료 밖)은 빈 타일. 읽기 실패도 빈 타일(로그만). 여러 스레드에서 불러도 된다. */
     Tile load(int x, int y) { return load(x, y, false); }
 
+    /**
+     * 1.0.115 (Phase 4): A* 경로 탐색(loadCorridor)·extendTiles 전용 도로 타일 캐시 조회.
+     * 도로 데이터만 담아 메모리 부담을 최소화하면서 반복 재탐색 시 디스크 I/O·zlib 해제·raf 경합을 제거한다.
+     */
+    Tile loadRoads(int x, int y) {
+        if (closed) return new Tile(x, y);
+        int idx = find(x, y);
+        if (idx < 0) return new Tile(x, y);
+        long key = ((long) x << 32) | (y & 0xFFFFFFFFL);
+        synchronized (roadCache) {
+            Tile cached = roadCache.get(key);
+            if (cached != null) {
+                roadCacheHits++;
+                return cached;
+            }
+        }
+        roadCacheMisses++;
+        Tile loaded = loadByIndex(idx, x, y, true);
+        if (!closed) {
+            synchronized (roadCache) {
+                if (!closed) roadCache.put(key, loaded);
+            }
+        }
+        return loaded;
+    }
+
     /** 화면 밖의 경로 계산용 칸은 도로만 푼다. */
     Tile load(int x, int y, boolean roadsOnly) {
+        if (roadsOnly) return loadRoads(x, y);
+        if (closed) return new Tile(x, y);
+        int idx = find(x, y);
+        if (idx < 0) return new Tile(x, y);
+        return loadByIndex(idx, x, y, false);
+    }
+
+    private Tile loadByIndex(int i, int x, int y, boolean roadsOnly) {
         Tile t = new Tile(x, y);
-        int i = find(x, y);
-        if (i < 0) return t;
+        if (closed) return t;
         byte[] packed = new byte[len[i]];
         try {
             synchronized (raf) {
+                if (closed) return t;
                 raf.seek(off[i]);
                 raf.readFully(packed);
             }
-            decode(t, inflate(packed), x * (long) tileUnits, y * (long) tileUnits, roadsOnly);
+            InflateScratch sc = SCRATCH.get();
+            byte[] raw = sc.inflate(packed);
+            decode(t, raw, sc.lastLen, x * (long) tileUnits, y * (long) tileUnits, roadsOnly);
+            sc.trimIfHuge();
         } catch (IOException | DataFormatException | RuntimeException bad) {
             Log.w(TAG, "tile " + x + "," + y + " unreadable: " + bad);
             return new Tile(x, y);
         }
         return t;
-    }
-
-    private static byte[] inflate(byte[] packed) throws DataFormatException {
-        Inflater inf = new Inflater();
-        try {
-            inf.setInput(packed);
-            byte[] buf = new byte[Math.max(4096, packed.length * 4)];
-            int n = 0;
-            while (!inf.finished()) {
-                if (n == buf.length) {
-                    byte[] bigger = new byte[buf.length * 2];
-                    System.arraycopy(buf, 0, bigger, 0, n);
-                    buf = bigger;
-                }
-                int got = inf.inflate(buf, n, buf.length - n);
-                if (got == 0 && (inf.needsInput() || inf.needsDictionary())) break;
-                n += got;
-            }
-            byte[] out = new byte[n];
-            System.arraycopy(buf, 0, out, 0, n);
-            return out;
-        } finally {
-            inf.end();
-        }
     }
 
     /** 빅엔디안 + 지그재그 가변 길이 정수 읽기. */
@@ -203,9 +288,12 @@ final class Map2dData {
         }
     }
 
-    private static void decode(Tile t, byte[] data, long ox, long oy, boolean roadsOnly) {
+    private static void decode(Tile t, byte[] data, int dataLen, long ox, long oy, boolean roadsOnly) {
+        if (dataLen < 3) return;
         Reader r = new Reader(data);
-        if (r.u8() != 1) return;
+        int tileVer = r.u8();
+        if (tileVer != 1 && tileVer != 2) return;
+        int roadsOffset = tileVer == 2 ? r.i32() : -1;
         int ns = r.u16();
         t.names = new String[ns];
         // 문자열은 도로 이름도 들어 있다. 도로 전용일 때 필요한 이름만 뒤에서 읽는다.
@@ -216,23 +304,28 @@ final class Map2dData {
             else t.names[i] = new String(data, r.p, l, UTF8);
             r.p += l;
         }
-        int na = r.i32();
-        if (!roadsOnly) {
-            t.areaKind = new byte[na];
-            t.areaRings = new int[na][][];
-        }
-        for (int i = 0; i < na; i++) {
-            int kind = r.u8(), rings = r.u8();
-            if (roadsOnly) {
-                for (int k = 0; k < rings; k++) {
-                    int coords = r.u16() * 2;
-                    for (int j = 0; j < coords; j++) r.var();
-                }
-                continue;
+        if (roadsOnly && roadsOffset > 0 && roadsOffset <= dataLen) {
+            // 타일 v2 고속 경로: 면(areas) varint 스킵 없이 도로 섹션으로 바로 점프한다.
+            r.p = roadsOffset;
+        } else {
+            int na = r.i32();
+            if (!roadsOnly) {
+                t.areaKind = new byte[na];
+                t.areaRings = new int[na][][];
             }
-            t.areaKind[i] = (byte) kind;
-            t.areaRings[i] = new int[rings][];
-            for (int k = 0; k < rings; k++) t.areaRings[i][k] = r.points(r.u16(), ox, oy);
+            for (int i = 0; i < na; i++) {
+                int kind = r.u8(), rings = r.u8();
+                if (roadsOnly) {
+                    for (int k = 0; k < rings; k++) {
+                        int coords = r.u16() * 2;
+                        for (int j = 0; j < coords; j++) r.var();
+                    }
+                    continue;
+                }
+                t.areaKind[i] = (byte) kind;
+                t.areaRings[i] = new int[rings][];
+                for (int k = 0; k < rings; k++) t.areaRings[i][k] = r.points(r.u16(), ox, oy);
+            }
         }
         int nr = r.i32();
         t.roadId = new int[nr];
@@ -274,9 +367,9 @@ final class Map2dData {
             t.labelKind[i] = (byte) r.u8();
             t.labelPrio[i] = (byte) r.u8();
             t.labelName[i] = (short) r.u16();
-            int[] p = r.points(1, ox, oy);
-            t.labelX[i] = p[0];
-            t.labelY[i] = p[1];
+            // 1.0.115: 라벨당 int[2] 배열 할당 제거(제로 할당 디코드)
+            t.labelX[i] = (int) (ox + r.var());
+            t.labelY[i] = (int) (oy + r.var());
         }
     }
 

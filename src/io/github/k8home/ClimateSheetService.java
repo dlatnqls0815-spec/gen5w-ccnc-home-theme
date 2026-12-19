@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.IBinder;
 import android.util.Log;
 import android.view.Gravity;
@@ -15,14 +14,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
  * test66: 시트(위)·공조(아래) 팝업. ccNC 테마 하단바 가운데나 순정 내비 하단바(미디어 칸 밖)에서 위로 쓸면 아래에서 올라온다.
  * 전체 화면 투명 창(뒤는 HTML 이 어둡게 깔고, 어두운 곳을 누르면 닫힘). 닫기는 아래로 끌기, 바깥 누르기.
- * 창이 떠 있는 동안만 0.7초마다 시트·공조 상태를 다시 읽어 보낸다.
- * 순정 라이브러리 호출(바인더)은 화면을 그리는 메인 스레드를 막지 않도록 전용 작업 스레드에서만 한다.
+ * 1.0.113 (Phase 2): 자체 HandlerThread·StockClimate·StockCabin·700ms 폴링을 제거하고
+ * 단일 ClimateController(SCOPE_FULL) 구독 및 dispatch() 진입점으로 통합했다.
  */
 public final class ClimateSheetService extends Service {
     private static final String TAG = "K8ClimateSheet";
@@ -36,12 +34,16 @@ public final class ClimateSheetService extends Service {
     private WindowManager windows;
     private WebView web;
     private boolean ready;
-    private StockClimate climate;
-    private StockCabin cabin;
-    private HandlerThread workerThread;
-    private Handler worker;
+    private ClimateController controller;
+    private boolean subscribed;
     private WindowManager.LayoutParams sheetParams;
     private static ClimateSheetService shown;   // 메인 스레드에서만 읽고 쓴다
+
+    private final ClimateController.Listener climateListener = new ClimateController.Listener() {
+        @Override public void onClimateState(ClimateState state) {
+            pushState(state);
+        }
+    };
 
     /**
      * 공조 팝업은 늘 맨 앞(사용자 요청 2026-12-01): 분할 화면 동안 하단바·분할 칸이 TYPE_SYSTEM_ERROR 로 다시 붙으면
@@ -74,23 +76,10 @@ public final class ClimateSheetService extends Service {
         }
     }
 
-    private final Runnable poll = new Runnable() {
-        @Override public void run() {
-            push();
-            handler.postDelayed(this, 700);
-        }
-    };
-
     @Override public void onCreate() {
         super.onCreate();
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
-        cabin = new StockCabin(this);
-        workerThread = new HandlerThread("K8ClimateSheet");
-        workerThread.start();
-        worker = new Handler(workerThread.getLooper());
-        climate = new StockClimate(this, new Runnable() {
-            @Override public void run() { push(); }
-        });
+        controller = ClimateController.get(this);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -107,6 +96,10 @@ public final class ClimateSheetService extends Service {
     }
 
     private void show() {
+        if (!OverlayCoordinator.canShowUserModal(this)) {
+            stopSelf();
+            return;
+        }
         closing = false;
         web = new WebView(this);
         WebSettings settings = web.getSettings();
@@ -135,7 +128,7 @@ public final class ClimateSheetService extends Service {
                     initJs.append(dayScript()).append(";");
                 }
                 view.evaluateJavascript(initJs.toString(), null);
-                push();
+                if (controller != null) pushState(controller.latest());
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -161,51 +154,34 @@ public final class ClimateSheetService extends Service {
             windows.addView(web, params);
             sheetParams = params;
             shown = this;
+            OverlayCoordinator.onWindowAttached(OverlayCoordinator.P3_USER_MODAL);
             if (side) NavBarService.notifyOverlayPrefsChanged();
-            climate.start();
-            worker.post(new Runnable() { @Override public void run() { cabin.listen(true); cabin.listenVr(true); } });
-            cabin.useDatc(climate.manager());
+            if (!subscribed && controller != null) {
+                subscribed = true;
+                controller.subscribe(ClimateController.SCOPE_FULL, climateListener);
+            }
             String initLang = ThemePrefs.language(this);
             boolean initNaviDay = side && StockRoute.peekNight(this) != 1;
             web.loadUrl(side
                 ? PAGE + "?side=1&nd=" + (initNaviDay ? "1" : "0") + "&lang=" + initLang
                 : PAGE + "?day=" + (themeDay ? "1" : "0") + "&lang=" + initLang);
-            handler.post(poll);
         } catch (RuntimeException failure) {
             Log.w(TAG, "sheet window unavailable", failure);
             close();
         }
     }
 
-    private volatile JSONObject climateState = new JSONObject();
-    private volatile String lastState = "";
+    private String lastState = "";
     private boolean closing;
 
-    private void push() {
-        if (web == null || !ready) return;
-        climateState = climate.snapshot();   // 리스너가 메인에서 채운 값이라 메인에서 읽는다
-        worker.removeCallbacks(read);         // 밀린 읽기는 하나로 합친다
-        worker.post(read);
+    private void pushState(ClimateState state) {
+        if (web == null || !ready || state == null) return;
+        String text = state.toCabinJson().toString();
+        if (text.equals(lastState)) return;   // 변한 값이 없으면 WebView JS 재평가를 생략한다
+        lastState = text;
+        Log.i(TAG, "state " + text);   // 차에서 읽은 값 확인용
+        WebJs.eval(web, "window.K8Sheet && window.K8Sheet.state(" + WebJs.quote(text) + ")");
     }
-
-    private final Runnable read = new Runnable() {
-        @Override public void run() {
-            JSONObject state = cabin.snapshot();
-            try {
-                if (!state.has("climate")) state.put("climate", climateState);
-            } catch (JSONException ignored) { }
-            String text = state.toString();
-            if (text.equals(lastState)) return;   // 변한 값이 없으면 700ms 마다 WebView JS 재평가를 생략한다
-            lastState = text;
-            Log.i(TAG, "state " + text);   // 차에서 읽은 값 확인용
-            final String script = "window.K8Sheet && window.K8Sheet.state(" + JSONObject.quote(text) + ")";
-            handler.post(new Runnable() {
-                @Override public void run() {
-                    if (web != null && ready) web.evaluateJavascript(script, null);
-                }
-            });
-        }
-    };
 
     /**
      * 1.0.13(사용자 요청 2026-12-11): 공조 팝업도 테마 주간 톤을 따른다. 테마 화면(index.html syncHomeMapLight)이 테마 톤이
@@ -293,11 +269,9 @@ public final class ClimateSheetService extends Service {
         if (closing) return;
         closing = true;
         if (shown == this) shown = null;
-        handler.removeCallbacks(poll);
-        if (climate != null) climate.stop();
-        if (worker != null) {
-            worker.removeCallbacks(read);
-            worker.post(new Runnable() { @Override public void run() { cabin.listen(false); cabin.listenVr(false); } });
+        if (subscribed && controller != null) {
+            subscribed = false;
+            controller.unsubscribe(climateListener);
         }
         if (web != null) {
             WebView view = web;
@@ -313,46 +287,7 @@ public final class ClimateSheetService extends Service {
 
     private void handle(final String action, final int value) {
         if ("close".equals(action)) { close(); return; }
-        worker.post(new Runnable() {
-            @Override public void run() {
-                send(action, value);
-                handler.post(new Runnable() { @Override public void run() { push(); } });
-            }
-        });
-        handler.postDelayed(new Runnable() { @Override public void run() { push(); } }, 350);
-    }
-
-    /** 작업 스레드에서만 부른다. */
-    private void send(String action, int value) {
-        boolean heat = action.endsWith("-heat");
-        if (action.startsWith("seat-")) {
-            String which = action.substring(5, action.lastIndexOf('-'));
-            cabin.seat(which, heat, value);
-        } else if ("wheel".equals(action)) {
-            cabin.wheel();
-        } else if ("auto".equals(action)) {
-            cabin.climate(StockCabin.C_AUTO, 1);   // K8: AUTO 는 누름(1)만 받는다. 0 은 무시됨(2026-11-27 차). 다시 누르면 단계가 돈다
-        } else if ("ac".equals(action)) {
-            cabin.climate(StockCabin.C_AC, value == 1 ? 0 : 1);
-        } else if ("defog".equals(action)) {
-            cabin.frontDefog(value != 1);   // value = 지금 상태(1 켜짐) → 반대로
-        } else if ("rdefog".equals(action)) {
-            cabin.rearDefog();
-        } else if ("intake".equals(action)) {
-            cabin.climate(StockCabin.C_INTAKE, value == 1 ? 0 : 1);
-        } else if ("sync".equals(action)) {
-            cabin.climate(StockCabin.C_SYNC, value == 1 ? 1 : 2);   // K8: SYNC 켜기 2, 끄기 1(0 은 무시, 2026-11-27 차)
-        } else if ("aircln".equals(action)) {
-            cabin.climate(StockCabin.C_AIR_CLEANING, value == 1 ? 0 : 1);
-        } else if ("mode".equals(action)) {   // 바람 방향: 1 정면, 2 정면+발, 3 발, 4 발+앞유리, 5 앞유리
-            if (value >= 1 && value <= 5) cabin.climate(StockCabin.C_BLOWER_MODE, value);
-        } else if ("off".equals(action)) {
-            cabin.climate(StockCabin.C_OFF_REQ, 1);
-        } else if ("fan".equals(action)) {   // value = 원하는 바람 단계 1..8, 순정은 2..9 를 받는다
-            if (value >= 1 && value <= 8) cabin.climate(StockCabin.C_BLOWER_LEVEL, value + 1);
-        } else if ("temp-dr".equals(action) || "temp-ps".equals(action)) {   // value 1 = 올림, 2 = 내림
-            if (value == 1 || value == 2) cabin.climate("temp-dr".equals(action) ? StockCabin.C_TEMP_DR_UPDN : StockCabin.C_TEMP_PS_UPDN, value);
-        }
+        if (controller != null) controller.dispatch(action, value);
     }
 
     private final class Bridge {
@@ -367,8 +302,6 @@ public final class ClimateSheetService extends Service {
 
     @Override public void onDestroy() {
         close();
-        // quit() 은 대기 중인 cabin.listen(false)/listenVr(false) 를 버려 Binder 리스너 3종이 누수된다 → quitSafely() 사용
-        workerThread.quitSafely();
         super.onDestroy();
     }
 

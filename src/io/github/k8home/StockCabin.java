@@ -24,14 +24,17 @@ final class StockCabin {
         C_OP_STATE = 0xc, C_SYNC = 0x16, C_TEMP_PS_UPDN = 0x31, C_TEMP_DR_UPDN = 0x32, C_OFF_REQ = 0x33;
 
     private final Context app;
-    private Object usm, datc;
+    private Object usm;
     private android.os.IBinder bcmBinder, vrBinder;
-    private boolean staticOptsCached;
+    private int staticOptAttempts;
+    private static final int MAX_STATIC_OPT_ATTEMPTS = 15;
+    private boolean hadDatcBinder, hadBcmBinder, hadVrBinder;
     private int cachedFrontCtrl = -1, cachedFrontMtc = -1, cachedClimateType = -1, cachedPurifier = -1;
     private int cachedSwOpt = -1;
     private long lastWheel;
     private volatile boolean climateViaVr;
     private volatile int optDrv = -1, optAst = -1, optRl = -1, optRr = -1;
+    private volatile Runnable pushCallback;
     private final java.util.concurrent.atomic.AtomicInteger frontDefogSeq = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.atomic.AtomicInteger rearDefogSeq = new java.util.concurrent.atomic.AtomicInteger();
     private boolean txInited;
@@ -54,6 +57,15 @@ final class StockCabin {
 
     StockCabin(Context context) {
         app = context.getApplicationContext();
+    }
+
+    void setPushCallback(Runnable cb) {
+        pushCallback = cb;
+    }
+
+    private void notifyPush() {
+        Runnable cb = pushCallback;
+        if (cb != null) cb.run();
     }
 
     private static int resolveTx(String stubClass, String method, int fallback) {
@@ -126,20 +138,76 @@ final class StockCabin {
         return usm;
     }
 
-    /** 공조 리스너가 쓰는 연결된 DATCManager 를 같이 쓴다. */
-    void useDatc(Object connected) {
-        if (connected != null) datc = connected;
+    /** 활성 Binder 생존 확인 후 죽은 바인더는 리스너 재등록 및 미해결 정적 옵션 재조회 예산을 초기화한다. */
+    void checkBindersAndReconnect() {
+        boolean reconnected = false;
+        if (hadDatcBinder && (datcBinder == null || !datcBinder.isBinderAlive())) {
+            Log.w(TAG, "DATC binder died; re-registering listener");
+            datcBinder = null;
+            listen(true);
+            reconnected = true;
+        }
+        if ((hadBcmBinder && (bcmBinder == null || !bcmBinder.isBinderAlive()))
+            || (hadVrBinder && (vrBinder == null || !vrBinder.isBinderAlive()))) {
+            Log.w(TAG, "BCM/VR binder died; re-registering listeners");
+            if (bcmBinder != null && !bcmBinder.isBinderAlive()) bcmBinder = null;
+            if (vrBinder != null && !vrBinder.isBinderAlive()) vrBinder = null;
+            listenVr(true);
+            reconnected = true;
+        }
+        if (reconnected) staticOptAttempts = 0;
     }
 
-    private Object datc() {
-        if (datc == null) {
-            try {
-                datc = Class.forName("com.hkmc.datc.DATCManager").getConstructor(Context.class).newInstance(app);
-            } catch (Throwable failure) {
-                Log.w(TAG, "DATCManager unavailable", failure);
+    private void refreshStaticOpts(Object u) {
+        boolean allKnown = optDrv >= 0 && optAst >= 0 && optRl >= 0 && optRr >= 0 && cachedSwOpt >= 0
+            && cachedFrontCtrl >= 0 && cachedFrontMtc >= 0 && cachedClimateType >= 0 && cachedPurifier >= 0;
+        if (allKnown || staticOptAttempts >= MAX_STATIC_OPT_ATTEMPTS) return;
+        staticOptAttempts++;
+        // 각 정적 차량 사양을 개별 캐시해 부팅 직후 늦게 준비되는 서비스(뒷좌석·공기청정·DATC)가 -1 로 고착되지 않게 한다.
+        if (optDrv < 0 || optAst < 0) {
+            int dOpt = getInt(u, "getFrontSeatHeat_DrvOption"), aOpt = getInt(u, "getFrontSeatHeat_AstOption");
+            boolean viaBcm = dOpt <= 0 && aOpt <= 0;
+            if (viaBcm) {
+                int bD = bcmInt(txBcmDrvOpt);
+                int bA = bcmInt(txBcmAstOpt);
+                if (bD >= 0 || bA >= 0) {
+                    frontViaBcm = true;
+                    dOpt = bD;
+                    aOpt = bA;
+                }
+            } else {
+                frontViaBcm = false;
             }
+            if (dOpt >= 0) optDrv = dOpt;
+            if (aOpt >= 0) optAst = aOpt;
         }
-        return datc;
+        if (optRl < 0 || optRr < 0) {
+            int rLOpt = getInt(u, "getRearSeatHeat_LeftOption");
+            int rROpt = getInt(u, "getRearSeatHeat_RightOption");
+            if (rLOpt <= 0 && rROpt <= 0) {
+                int bRl = bcmInt(txBcmRlOpt), bRr = bcmInt(txBcmRrOpt);
+                if (bRl > 0 || bRr > 0) { rLOpt = bRl; rROpt = bRr; }
+                else {
+                    if (rLOpt < 0 && bRl >= 0) rLOpt = bRl;
+                    if (rROpt < 0 && bRr >= 0) rROpt = bRr;
+                }
+            }
+            if (rLOpt >= 0) optRl = rLOpt;
+            if (rROpt >= 0) optRr = rROpt;
+        }
+        if (cachedSwOpt < 0) {
+            int sOpt = getInt(u, "getSWRC_SteeringwheelHeatingOpt");
+            if (sOpt <= 0) {
+                int bSw = bcmInt(txBcmWheelOpt);
+                if (bSw == 1) { sOpt = 1; wheelViaVr = true; }
+                else if (sOpt < 0 && bSw >= 0) sOpt = bSw;
+            }
+            if (sOpt >= 0) cachedSwOpt = sOpt;
+        }
+        if (cachedFrontCtrl < 0) cachedFrontCtrl = datcCall(txSupportFront);
+        if (cachedFrontMtc < 0) cachedFrontMtc = datcCall(txIsFrontMtc);
+        if (cachedClimateType < 0) cachedClimateType = datcCall(txClimateType);
+        if (cachedPurifier < 0) cachedPurifier = datcCall(txIsPurifier);
     }
 
     private static int getInt(Object target, String name) {
@@ -177,109 +245,108 @@ final class StockCabin {
         }
     }
 
+    /** 정규화된 ClimateState.Builder 에 시트·공조 전체 상태를 채운다. */
+    void fillState(ClimateState.Builder b) {
+        ensureTx();
+        Object u = usm();
+        refreshStaticOpts(u);
+        b.drvOpt = optDrv;
+        b.astOpt = optAst;
+        if (frontViaBcm) {
+            b.drv = bcmInt(txBcmDrvState);
+            b.ast = bcmInt(txBcmAstState);
+        } else {
+            b.drv = getInt(u, "getFrontSeatHeat_DrvState");
+            b.ast = getInt(u, "getFrontSeatHeat_AstState");
+        }
+        int rlState = getInt(u, "getRearSeatHeat_LeftState");
+        int rrState = getInt(u, "getRearSeatHeat_RightState");
+        if (rlState < 0 && optRl > 0) rlState = bcmInt(txBcmRlState);
+        if (rrState < 0 && optRr > 0) rrState = bcmInt(txBcmRrState);
+        b.rlOpt = optRl; b.rl = rlState;
+        b.rrOpt = optRr; b.rr = rrState;
+        b.swOpt = cachedSwOpt;
+        b.swInf = getInt(u, "getSWRC_SteeringwheelHeatingSWInf");
+        b.wheelState = wheelState;
+        b.swStep1 = getInt(u, "getSWRC_SteeringwheelHeatIndStep1");
+        b.swStep2 = getInt(u, "getSWRC_SteeringwheelHeatIndStep2");
+        b.rearDefog = rearDefogState;
+        b.rearDefogOpt = rearDefogExist;
+
+        int frontCtrl = cachedFrontCtrl;
+        int frontMtc = cachedFrontMtc;
+        boolean hasDatc = frontCtrl >= 0 || liveKnown || (datcBinder != null && datcBinder.isBinderAlive());
+        climateViaVr = frontCtrl != 1 && frontMtc != 1 && txSetVrStatus > 0 && hasDatc;
+        b.frontControl = frontCtrl;
+        b.frontMtc = frontMtc;
+        b.climateMode = frontCtrl == 1 ? "front" : (climateViaVr ? "vr" : "none");
+        b.climateType = cachedClimateType;
+        b.purifier = cachedPurifier;
+        b.airQuality = datcInfo(0x22);
+        b.airColor = datcCall(txAirColor);
+
+        int infoMode = datcInfo(C_BLOWER_MODE);
+        int rawIntake = datcInfo(C_INTAKE);
+        int normIntake = ClimateState.normalizeIntake(rawIntake);
+        if (normIntake >= 0) b.intake = normIntake;
+        if (infoMode >= 0) b.mode = infoMode;
+        int normBlower = ClimateState.normalizeBlower(datcInfo(C_BLOWER_LEVEL));
+        if (normBlower >= 0) b.blower = normBlower;
+        b.drRaw = datcInfo(0x1c);
+        b.psRaw = datcInfo(0x1d);
+        int normUnit = ClimateState.normalizeUnit(datcCall(txTempUnit));
+        if (normUnit >= 0) b.unit = normUnit;
+
+        int effMode = infoMode;
+        int power = -1;
+        if (liveKnown) {
+            synchronized (live) {
+                int ac = live.optInt("ac", -1);
+                if (ac >= 0) b.ac = ac;
+                int auto = live.optInt("auto", -1);
+                if (auto >= 0) b.auto = auto;
+                int autoStep = live.optInt("autoStep", -1);
+                if (autoStep >= 0) b.autoStep = autoStep;
+                int autoText = live.optInt("autoText", -1);
+                if (autoText >= 0) b.autoText = autoText;
+                int lv = live.optInt("blowerLevel", -1);
+                if (lv >= 0) {
+                    int nlv = ClimateState.normalizeBlower(lv);
+                    if (nlv >= 0) b.blower = nlv;
+                }
+                int op = live.optInt("op", -1);
+                if (op >= 0) { power = (op == 1 ? 1 : 0); b.power = power; }
+                double dr = live.optDouble("drTemp", Double.NaN), ps = live.optDouble("psTemp", Double.NaN);
+                if (ClimateState.validCabinTemp(dr)) b.driver = dr;
+                if (ClimateState.validCabinTemp(ps)) b.passenger = ps;
+                double amb = live.optDouble("outTemp", Double.NaN);
+                if (ClimateState.validTemp(amb) && !ClimateState.validTemp(b.outside)) b.outside = amb;
+                int md = live.optInt("modeDrive", -1);
+                if (md >= 1) { effMode = md; b.mode = md; }
+                int ar = live.optInt("airCleanInd", -1);
+                int normAir = ClimateState.normalizeAirClean(ar);
+                if (normAir >= 0) b.airClean = normAir;
+                int in = live.optInt("intakeRaw", -1);
+                int normLiveIntake = ClimateState.normalizeIntake(in);
+                if (normLiveIntake >= 0) b.intake = normLiveIntake;
+                if (live.has("sync")) b.sync = live.optInt("sync", -1);
+                JSONObject liveCopy = new JSONObject();
+                java.util.Iterator<?> it = live.keys();
+                while (it.hasNext()) {
+                    String k = String.valueOf(it.next());
+                    try { liveCopy.put(k, live.opt(k)); } catch (JSONException ignored) { }
+                }
+                b.liveJson = liveCopy.toString();
+            }
+        }
+        b.defog = resolveFrontDefog(effMode >= 0 ? effMode : b.mode, power >= 0 ? power : b.power);
+    }
+
     /** 화면에 보낼 상태. 읽을 수 없는 값은 -1. */
     JSONObject snapshot() {
-        ensureTx();
-        JSONObject out = new JSONObject();
-        Object u = usm(), d = datc();
-        try {
-            // 정적 차량 사양(옵션·공조 타입·공기청정기 여부)은 시트 세션 당 1회만 읽어 700ms 폴링 IPC 를 줄인다.
-            if (!staticOptsCached) {
-                int dOpt = getInt(u, "getFrontSeatHeat_DrvOption"), aOpt = getInt(u, "getFrontSeatHeat_AstOption");
-                frontViaBcm = dOpt <= 0 && aOpt <= 0;
-                if (frontViaBcm) {
-                    dOpt = bcmInt(txBcmDrvOpt);
-                    aOpt = bcmInt(txBcmAstOpt);
-                }
-                int rLOpt = getInt(u, "getRearSeatHeat_LeftOption");
-                int rROpt = getInt(u, "getRearSeatHeat_RightOption");
-                if (rLOpt <= 0 && rROpt <= 0) {
-                    int bRl = bcmInt(txBcmRlOpt), bRr = bcmInt(txBcmRrOpt);
-                    if (bRl > 0 || bRr > 0) { rLOpt = bRl; rROpt = bRr; }
-                }
-                int sOpt = getInt(u, "getSWRC_SteeringwheelHeatingOpt");
-                if (sOpt <= 0 && bcmInt(txBcmWheelOpt) == 1) { sOpt = 1; wheelViaVr = true; }
-                optDrv = dOpt; optAst = aOpt; optRl = rLOpt; optRr = rROpt;
-                cachedSwOpt = sOpt;
-                cachedFrontCtrl = datcCall(txSupportFront);
-                cachedFrontMtc = datcCall(txIsFrontMtc);
-                cachedClimateType = datcCall(txClimateType);
-                cachedPurifier = datcCall(txIsPurifier);
-                if (cachedFrontCtrl >= 0 || dOpt >= 0 || sOpt >= 0) staticOptsCached = true;
-            }
-            if (frontViaBcm) {
-                out.put("drvOpt", optDrv).put("drv", bcmInt(txBcmDrvState));
-                out.put("astOpt", optAst).put("ast", bcmInt(txBcmAstState));
-            } else {
-                out.put("drvOpt", optDrv).put("drv", getInt(u, "getFrontSeatHeat_DrvState"));
-                out.put("astOpt", optAst).put("ast", getInt(u, "getFrontSeatHeat_AstState"));
-            }
-            int rlState = getInt(u, "getRearSeatHeat_LeftState");
-            int rrState = getInt(u, "getRearSeatHeat_RightState");
-            if (rlState < 0 && optRl > 0) rlState = bcmInt(txBcmRlState);
-            if (rrState < 0 && optRr > 0) rrState = bcmInt(txBcmRrState);
-            out.put("rlOpt", optRl).put("rl", rlState);
-            out.put("rrOpt", optRr).put("rr", rrState);
-            out.put("swOpt", cachedSwOpt).put("swInf", getInt(u, "getSWRC_SteeringwheelHeatingSWInf")).put("wheelState", wheelState);
-            out.put("swStep1", getInt(u, "getSWRC_SteeringwheelHeatIndStep1")).put("swStep2", getInt(u, "getSWRC_SteeringwheelHeatIndStep2"));
-            // 뒷유리 열선(test158): 상태는 BCM 알림 20 의 두 번째 값(C_DefoggerRly), 있음/없음은 음성 서비스 알림 36. 모르면 -1.
-            out.put("rearDefog", rearDefogState).put("rearDefogOpt", rearDefogExist);
-            // 공조: K8 등 화면 공조 지원 차는 setFrontClimateControl(front),
-            // 아반떼 N 등 물리 공조 패널 풀오토(DATC) 차는 순정 음성인식 경로(setVRClimateStatus/FloatVal, vr)로 자동 연동.
-            int frontCtrl = cachedFrontCtrl;
-            int frontMtc = cachedFrontMtc;
-            boolean hasDatc = frontCtrl >= 0 || liveKnown || (datcBinder != null && datcBinder.isBinderAlive());
-            climateViaVr = frontCtrl != 1 && frontMtc != 1 && txSetVrStatus > 0 && hasDatc;
-            String climateMode = frontCtrl == 1 ? "front" : (climateViaVr ? "vr" : "none");
-            out.put("frontControl", frontCtrl).put("frontMtc", frontMtc).put("climateMode", climateMode);
-            out.put("climateType", cachedClimateType);
-            out.put("purifier", cachedPurifier);
-            out.put("airQuality", datcInfo(0x22)).put("airColor", datcCall(txAirColor));
-            JSONObject c = new JSONObject();
-            // getClimateInfo 는 저장된 값(바람·풍향·내외기·온도)만 준다. A/C·AUTO·앞유리·SYNC·공기청정·켜짐(7·8·9·10·12·22)은
-            // "flag error" 라 읽지 않는다(2026-11-27 K8 DATCService 로그). 내외기: 1 내기, 2 외기.
-            int infoMode = datcInfo(C_BLOWER_MODE);
-            c.put("intake", datcInfo(C_INTAKE) == 1 ? 1 : 0).put("mode", infoMode);
-            int level = datcInfo(C_BLOWER_LEVEL);   // 2..9 = 1..8단, 0 꺼짐
-            c.put("blower", level >= 2 && level <= 9 ? level - 1 : level == 0 ? 0 : -1);
-            c.put("drRaw", datcInfo(0x1c)).put("psRaw", datcInfo(0x1d)).put("unit", datcCall(txTempUnit) == 2 ? 1 : 0);
-            int effMode = infoMode;
-            int power = -1;
-            if (liveKnown) {
-                synchronized (live) {
-                    // 실시간 값(리스너)으로 채운다. 바람 단계 2..9 = 1..8, 켜짐 1, 내외기 1 내기.
-                    c.put("ac", live.optInt("ac", -1)).put("auto", live.optInt("auto", -1));
-                    c.put("autoStep", live.optInt("autoStep", -1)).put("autoText", live.optInt("autoText", -1));
-                    int lv = live.optInt("blowerLevel", -1);
-                    if (lv >= 0) c.put("blower", lv >= 2 && lv <= 9 ? lv - 1 : 0);
-                    int op = live.optInt("op", -1);
-                    if (op >= 0) { power = (op == 1 ? 1 : 0); c.put("power", power); }
-                    double dr = live.optDouble("drTemp", Double.NaN), ps = live.optDouble("psTemp", Double.NaN);
-                    if (dr > 0 && dr < 60) c.put("driver", dr);
-                    if (ps > 0 && ps < 60) c.put("passenger", ps);
-                    // 풍향 modeDrive(DatcModeDisp): 1 정면, 2 정면+발, 3 발, 4 발+앞유리,
-                    // 5 DEF, 6 AUTODEFLOG, 7~10 7모드 앞유리(K8=10), 11~14 화살표형 앞유리(DEF_*_ARROW).
-                    int md = live.optInt("modeDrive", -1);
-                    if (md >= 1) { effMode = md; c.put("mode", md); }
-                    int ar = live.optInt("airCleanInd", -1);
-                    if (ar >= 0) out.put("airClean", ar == 2 ? 1 : 0);   // ArClnIND: 2 켜짐, 1 꺼짐(2026-11-27 차)
-                    int in = live.optInt("intakeRaw", -1);
-                    if (in >= 0) c.put("intake", in == 1 ? 1 : 0);
-                    if (live.has("sync")) out.put("sync", live.optInt("sync", -1));
-                    // 락 밖 toString() 중 Binder 콜백 동시 변경(ConcurrentModificationException)을 막기 위해 사본을 넣는다.
-                    JSONObject liveCopy = new JSONObject();
-                    java.util.Iterator<?> it = live.keys();
-                    while (it.hasNext()) {
-                        String k = String.valueOf(it.next());
-                        liveCopy.put(k, live.opt(k));
-                    }
-                    out.put("live", liveCopy);
-                }
-            }
-            out.put("defog", resolveFrontDefog(effMode, power));
-            out.put("climate", c);
-        } catch (JSONException ignored) { }
-        return out;
+        ClimateState.Builder b = new ClimateState.Builder();
+        fillState(b);
+        return b.build().toCabinJson();
     }
 
     static int seatSteps(int option) {
@@ -439,6 +506,7 @@ final class StockCabin {
         }
         liveKnown = true;
         Log.i(TAG, "datc status " + live);
+        notifyPush();
     }
 
     /** onTemperatureInformation(float,int ×8): 온도 ▲▼ 는 DatcStatus 가 아니라 이것으로 온다(2026-11-27 차). */
@@ -452,12 +520,15 @@ final class StockCabin {
             try { live.put("drTemp", f[0]).put("psTemp", f[2]); } catch (JSONException ignored) { }
         }
         liveKnown = true;
+        notifyPush();
     }
 
     /** 공조 리스너 붙이기(창이 뜰 때) / 떼기(닫을 때). */
     void listen(boolean on) {
         ensureTx();
         int r = datcTransactBinder(on ? txDatcReg : txDatcUnreg, listener);
+        if (on && datcBinder != null && datcBinder.isBinderAlive()) hadDatcBinder = true;
+        else if (!on) hadDatcBinder = false;
         Log.i(TAG, (on ? "register" : "unregister") + " datc listener -> " + r);
     }
 
@@ -554,7 +625,10 @@ final class StockCabin {
                 data.enforceInterface(VR_LISTENER);
                 int v = data.dataAvail() >= 4 ? data.readInt() : Integer.MIN_VALUE;
                 Log.i(TAG, "vr event " + code + " = " + v);
-                if (code == txVrExistRearDefog && (v == 0 || v == 1)) rearDefogExist = v;
+                if (code == txVrExistRearDefog && (v == 0 || v == 1)) {
+                    rearDefogExist = v;
+                    notifyPush();
+                }
                 // 37(onExist_C_StrgWhlHeatedCmdAVN)은 "지원함" 표시라 상태가 아니다(2026-11-27 차: 1 이 와서 끄기만 보냈다).
             } catch (Throwable failure) {
                 Log.w(TAG, "vr listener " + code + ": " + failure);
@@ -595,6 +669,7 @@ final class StockCabin {
             rearDefogAt = android.os.SystemClock.elapsedRealtime();
             rearDefogHeard = true;
         }
+        notifyPush();
     }
 
     // 뒷유리 열선: 차가 켜져 있는 동안 기억(시트 창을 닫았다 열어도 유지). 바뀔 때만 알림이 온다.
@@ -731,12 +806,23 @@ final class StockCabin {
         ensureTx();
         // 창이 닫혀 있는 동안은 알림을 못 듣는다. 뒷유리 열선은 15분쯤 뒤 차가 스스로 끄므로 오래된 값은 버린다(모름 → 켜기부터).
         if (on && rearDefogState == 1 && android.os.SystemClock.elapsedRealtime() - rearDefogAt > 10 * 60 * 1000L) rearDefogState = -1;
-        try { register(BCM, BCM_DESCRIPTOR, on ? txBcmReg : txBcmUnreg, bcmListener); Log.i(TAG, (on ? "add" : "remove") + " bcm listener"); }
+        try {
+            register(BCM, BCM_DESCRIPTOR, on ? txBcmReg : txBcmUnreg, bcmListener);
+            if (on) {
+                android.os.IBinder b = cachedBinder(BCM);
+                if (b != null && b.isBinderAlive()) hadBcmBinder = true;
+            } else {
+                hadBcmBinder = false;
+            }
+            Log.i(TAG, (on ? "add" : "remove") + " bcm listener");
+        }
         catch (Throwable failure) { Log.w(TAG, "bcm listener failed: " + failure); }
         try {
-            android.os.IBinder b = (android.os.IBinder) Class.forName("android.os.ServiceManager")
-                .getMethod("getService", String.class).invoke(null, VR);
-            if (b == null) return;
+            android.os.IBinder b = cachedBinder(VR);
+            if (b == null) {
+                if (!on) hadVrBinder = false;
+                return;
+            }
             android.os.Parcel data = android.os.Parcel.obtain(), reply = android.os.Parcel.obtain();
             try {
                 data.writeInterfaceToken(VR_DESCRIPTOR);
@@ -747,6 +833,7 @@ final class StockCabin {
                 data.recycle();
                 reply.recycle();
             }
+            hadVrBinder = on && b.isBinderAlive();
             Log.i(TAG, (on ? "add" : "remove") + " vr listener");
             if (on) vrSend(txVrWheelReq, 1);   // All_StrgWhlHeated_Req: 핸들 열선 상태 물어보기
         } catch (Throwable failure) {

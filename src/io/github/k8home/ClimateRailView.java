@@ -9,10 +9,6 @@ import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
 
-import org.json.JSONObject;
-
-import java.util.Locale;
-
 /**
  * 1.0.84: 참고 사진(neev-c5g ClimateRail, 76×720) 1:1 매칭 세로 공조바. 1.0.87: 폭 94(하단바 높이와 같음, x=1826..1920).
  * - 1920×720 기준 x=1844..1920, y=0..720 전체 높이를 하단 끝까지 모두 사용한다.
@@ -107,7 +103,11 @@ final class ClimateRailView extends View {
         return curAutoText >= 2 && curAutoText <= 4 ? curAutoText - 1 : 0;
     }
     private int curDrvSeat = -1, curPsSeat = -1, curWheel = -1;
-    private int optDrvSeat = -1, optPsSeat = -1;   // 좌석 옵션(0 없음, 1·2 열선, 3·4 통풍, 5·6 둘 다)
+    private int optDrvSeat = -1, optPsSeat = -1, optWheel = -1;   // 좌석·핸들 옵션(0 없음, 1·2 열선, 3·4 통풍, 5·6 둘 다)
+    private boolean climateEnabled = true;
+    private boolean drvSeatEnabled = true;
+    private boolean psSeatEnabled = true;
+    private boolean wamEnabled = true;
     /** 1.0.89: WAM = 좌석 버튼 열선/통풍 선택(켜짐 열선, 꺼짐 통풍). 시동을 다시 켜도 기억(ThemePrefs). */
     private boolean seatWarm;
     private final Context appContext;
@@ -150,61 +150,76 @@ final class ClimateRailView extends View {
         invalidate();
     }
 
-    void applyState(JSONObject cabin, JSONObject climate) {
-        JSONObject c = (cabin != null && cabin.optJSONObject("climate") != null)
-            ? cabin.optJSONObject("climate") : climate;
-        if (c != null) {
-            double dr = c.optDouble("driver", Double.NaN);
-            double ps = c.optDouble("passenger", Double.NaN);
-            int unit = c.optInt("unit", 0);
-            drvTempText = formatTemp(dr, unit);
-            psTempText = formatTemp(ps, unit);
-            curBlower = c.optInt("blower", -1);
-            curPower = c.optInt("power", -1);
-            curAuto = c.optInt("auto", -1);
-            curAc = c.optInt("ac", -1);
-            curMode = c.optInt("mode", -1);
-            curAutoText = c.optInt("autoText", -1);
-            if (curMode == sentMode) sentMode = -1;   // 차가 바뀐 방향을 알려 왔으면 임시 값은 버린다
-        }
-        if (cabin != null) {
-            curDrvSeat = cabin.optInt("drv", -1);
-            curPsSeat = cabin.optInt("ast", -1);
-            float[][] layout = cabin.optInt("swOpt", 0) > 0 ? WHEEL_ZONES : ZONE_Y;
-            if (zones != layout) pressedZone = ZONE_NONE;
-            zones = layout;
-            curWheel = (cabin.optInt("swStep1", 0) == 1 || cabin.optInt("swStep2", 0) == 1)
-                ? 1 : cabin.optInt("wheelState", -1);
-            optDrvSeat = cabin.optInt("drvOpt", -1);
-            optPsSeat = cabin.optInt("astOpt", -1);
-        }
+    /** 1.0.113 (Phase 2): 정규화된 단일 ClimateState 스냅샷 반영(단위 오인 폴백 제거·옵션/MTC 가드 동기화). */
+    void applyState(ClimateState st) {
+        ClimateState s = st != null ? st : ClimateState.EMPTY;
+        int unit = s.unit >= 0 ? s.unit : 0;
+        drvTempText = ClimateState.formatTemp(s.driver, unit);
+        psTempText = ClimateState.formatTemp(s.passenger, unit);
+        curBlower = s.blower;
+        curPower = s.power;
+        curAuto = s.auto;
+        curAc = s.ac;
+        curMode = s.mode;
+        curAutoText = s.autoText;
+        if (curMode == sentMode) sentMode = -1;   // 차가 바뀐 방향을 알려 왔으면 임시 값은 버린다
+
+        curDrvSeat = s.drv;
+        curPsSeat = s.ast;
+        optDrvSeat = s.drvOpt;
+        optPsSeat = s.astOpt;
+        optWheel = s.swOpt;
+        curWheel = s.effectiveWheelState();
+
+        climateEnabled = s.canControlClimate();
+        drvSeatEnabled = s.isSeatEquipped("drv");
+        psSeatEnabled = s.isSeatEquipped("ast");
+        wamEnabled = s.isWamToggleUseful();
+
+        float[][] layout = s.swOpt > 0 ? WHEEL_ZONES : ZONE_Y;
+        if (zones != layout) pressedZone = ZONE_NONE;
+        zones = layout;
+        if (pressedZone != ZONE_NONE && !isZoneEnabled(pressedZone)) pressedZone = ZONE_NONE;
         invalidate();
+    }
+
+    private boolean isZoneEnabled(int z) {
+        if (z == ZONE_DRV_TEMP || z == ZONE_PS_TEMP || z == ZONE_NONE) return false;
+        if (z == ZONE_DRV_SEAT) return drvSeatEnabled;
+        if (z == ZONE_PS_SEAT) return psSeatEnabled;
+        if (z == ZONE_WAM) return wamEnabled;
+        if (z == ZONE_WHEEL) return zones == WHEEL_ZONES && optWheel != 0;
+        return climateEnabled;
     }
 
     private void fire(String action, int value) {
         if (listener != null) listener.onAction(action, value);
     }
 
-    /** 열선만 있는 좌석(옵션 1·2)은 열선, 통풍만 있는 좌석(3·4)은 통풍, 둘 다 있거나 모르면 WAM(켜짐 열선·꺼짐 통풍)을 따른다. */
+    /** 열선만 있는 좌석(옵션 1·2)은 열선, 통풍만 있는 좌석(3·4)은 통풍, 둘 다 있거나 모르면 WAM(켜짐 열선·꺼짐 통풍)을 따른다. 미장착(0)은 null. */
     private String seatAction(String which, int opt) {
+        if (opt == 0) return null;
         boolean vent = (opt == 3 || opt == 4) || (!(opt == 1 || opt == 2) && !seatWarm);
         return "seat-" + which + (vent ? "-vent" : "-heat");
     }
 
     private int hitZone(float yRef) {
         for (int i = 0; i < zones.length; i++) {
-            if (yRef >= zones[i][0] && yRef < zones[i][1]) return (i == ZONE_DRV_TEMP || i == ZONE_PS_TEMP) ? ZONE_NONE : i;
+            if (yRef >= zones[i][0] && yRef < zones[i][1]) return isZoneEnabled(i) ? i : ZONE_NONE;
         }
         return ZONE_NONE;
     }
 
     private void dispatchZone(int z) {
+        if (!isZoneEnabled(z)) return;
         if (z == ZONE_DRV_UP) fire("temp-dr", 1);
         else if (z == ZONE_DRV_DN) fire("temp-dr", 2);
         else if (z == ZONE_DRV_SEAT) {
-            fire(seatAction("drv", optDrvSeat), curDrvSeat);   // 1.0.x: 열선 칸은 팝업 없이 바로 한 단계씩(강→중→약→끔)
+            String act = seatAction("drv", optDrvSeat);
+            if (act != null) fire(act, curDrvSeat);   // 1.0.x: 열선 칸은 팝업 없이 바로 한 단계씩(강→중→약→끔)
         } else if (z == ZONE_PS_SEAT) {
-            fire(seatAction("ast", optPsSeat), curPsSeat);
+            String act = seatAction("ast", optPsSeat);
+            if (act != null) fire(act, curPsSeat);
         } else if (z == ZONE_WAM) {
             // 1.0.89: WAM 글자는 열선/통풍 선택만 바꾼다(사용자 2026-12-18).
             seatWarm = !seatWarm;
@@ -301,6 +316,10 @@ final class ClimateRailView extends View {
         int fgMuted = night ? 0xff9aa0a6 : 0xffd6d4d0;
         int chevronCol = night ? 0xff7b8088 : 0xffcccac6;
         int barOffCol = night ? 0xff3a3d42 : 0xff4c4b49;
+        int dimFg = night ? 0x529aa0a6 : 0x52f4f2ef;
+        int dimBar = night ? 0x443a3d42 : 0x444c4b49;
+        int climFg = climateEnabled ? fgMain : dimFg;
+        int climChev = climateEnabled ? chevronCol : dimFg;
         int accentAuto = 0xff2fae9c;
         int accentAc = 0xff59b8ff;
         int accentHeat = 0xfff27c38;
@@ -326,44 +345,45 @@ final class ClimateRailView extends View {
         drawCenteredText(c, drvLbl, cx, 22f, 13.5f, fgMuted, SANS);
         c.restore();
         zoom(c, cx, 51f);
-        drawChevron(c, cx, 51f, true, chevronCol);
+        drawChevron(c, cx, 51f, true, climChev);
         c.restore();
         zoom(c, cx, 76f);
-        drawCenteredText(c, drvTempText, cx + 1f, 76f, 21.5f, fgMain, SANS_MED);
+        drawCenteredText(c, drvTempText, cx + 1f, 76f, 21.5f, climFg, SANS_MED);
         c.restore();
         zoom(c, cx, 101f);
-        drawChevron(c, cx, 101f, false, chevronCol);
+        drawChevron(c, cx, 101f, false, climChev);
         c.restore();
 
-        // 2. 운전석 시트 아이콘 + 2·3칸 막대
+        // 2. 운전석 시트 아이콘 + 2·3칸 막대 (미장착 opt==0 이면 흐리게 표시하고 탭 차단)
         zoom(c, cx, 144f);
-        drawSeatIcon(c, cx, 144f, fgMain);
+        drawSeatIcon(c, cx, 144f, drvSeatEnabled ? fgMain : dimFg);
         c.restore();
         zoom(c, cx, 165f);
-        drawSeatBars(c, cx, 165f, curDrvSeat, optDrvSeat, accentHeat, accentCool, barOffCol);
+        drawSeatBars(c, cx, 165f, drvSeatEnabled ? curDrvSeat : 2, optDrvSeat, accentHeat, accentCool,
+            drvSeatEnabled ? barOffCol : dimBar);
         c.restore();
 
         // 3. 풍량: ∧ / 팬 아이콘 + 숫자 / ∨
         zoom(c, cx, 198f);
-        drawChevron(c, cx, 198f, true, chevronCol);
+        drawChevron(c, cx, 198f, true, climChev);
         c.restore();
         zoom(c, cx, 228f);
-        drawFanRow(c, cx, 228f, fgMain, fgMuted);
+        drawFanRow(c, cx, 228f, climFg, climateEnabled ? fgMuted : dimFg);
         c.restore();
         zoom(c, cx, 260f);
-        drawChevron(c, cx, 260f, false, chevronCol);
+        drawChevron(c, cx, 260f, false, climChev);
         c.restore();
 
         // 4. 바람 방향 (착석 운전자 + 화살표)
         zoom(c, cx, 314f);
-        drawAirflowIcon(c, cx, 314f, shownMode(), fgMain);
+        drawAirflowIcon(c, cx, 314f, shownMode(), climFg);
         c.restore();
 
         // 5. AUTO / A/C / WAM + 밑줄 바
-        boolean autoOn = curAuto == 1;
-        boolean acOn = curAc == 1;
+        boolean autoOn = climateEnabled && curAuto == 1;
+        boolean acOn = climateEnabled && curAc == 1;
         // 1.0.89: WAM 밑줄 = 좌석 버튼 모드(켜짐 열선 주황, 꺼짐 끔 색). 좌석 상태 2 끔, 3·4·5 통풍, 6·7·8 열선.
-        int wamBarCol = seatWarm ? accentHeat : barOffCol;
+        int wamBarCol = !wamEnabled ? dimBar : (seatWarm ? accentHeat : barOffCol);
 
         int offTxtCol = night ? 0xffd2d6dc : 0xffe4e2df;
         boolean wheel = zones == WHEEL_ZONES;
@@ -371,14 +391,15 @@ final class ClimateRailView extends View {
         float acY = wheel ? 405f : 431f;
         float wamY = wheel ? 447f : 487f;
         zoom(c, cx, (autoY + (autoY + 15f)) / 2f);
-        drawAutoRow(c, cx, autoY, (autoY + 15f), autoOn ? fgMain : offTxtCol, autoOn, autoStepShown(), accentAuto, barOffCol);
+        drawAutoRow(c, cx, autoY, (autoY + 15f), !climateEnabled ? dimFg : (autoOn ? fgMain : offTxtCol),
+            autoOn, autoStepShown(), accentAuto, climateEnabled ? barOffCol : dimBar);
         c.restore();
         zoom(c, cx, (acY + (acY + 15f)) / 2f);
-        drawToggleRow(c, cx, acY, (acY + 15f), "A/C", 15.5f, acOn ? fgMain : offTxtCol,
-            acOn ? accentAc : barOffCol);
+        drawToggleRow(c, cx, acY, (acY + 15f), "A/C", 15.5f, !climateEnabled ? dimFg : (acOn ? fgMain : offTxtCol),
+            !climateEnabled ? dimBar : (acOn ? accentAc : barOffCol));
         c.restore();
         zoom(c, cx, (wamY + (wamY + 15f)) / 2f);
-        drawToggleRow(c, cx, wamY, (wamY + 15f), "WAM", 15f, seatWarm ? fgMain : offTxtCol,
+        drawToggleRow(c, cx, wamY, (wamY + 15f), "WAM", 15f, !wamEnabled ? dimFg : (seatWarm ? fgMain : offTxtCol),
             wamBarCol);
         c.restore();
 
@@ -389,21 +410,22 @@ final class ClimateRailView extends View {
         drawCenteredText(c, psLbl, cx, 538f, 13.5f, fgMuted, SANS);
         c.restore();
         zoom(c, cx, 581f);
-        drawSeatIcon(c, cx, 581f, fgMain);
+        drawSeatIcon(c, cx, 581f, psSeatEnabled ? fgMain : dimFg);
         c.restore();
         zoom(c, cx, 603f);
-        drawSeatBars(c, cx, 603f, curPsSeat, optPsSeat, accentHeat, accentCool, barOffCol);
+        drawSeatBars(c, cx, 603f, psSeatEnabled ? curPsSeat : 2, optPsSeat, accentHeat, accentCool,
+            psSeatEnabled ? barOffCol : dimBar);
         c.restore();
 
         // 7. 조수석 온도: ∧ / 22.0° / ∨
         zoom(c, cx, 636f);
-        drawChevron(c, cx, 636f, true, chevronCol);
+        drawChevron(c, cx, 636f, true, climChev);
         c.restore();
         zoom(c, cx, 661f);
-        drawCenteredText(c, psTempText, cx + 1f, 661f, 21.5f, fgMain, SANS_MED);
+        drawCenteredText(c, psTempText, cx + 1f, 661f, 21.5f, climFg, SANS_MED);
         c.restore();
         zoom(c, cx, 687f);
-        drawChevron(c, cx, 687f, false, chevronCol);
+        drawChevron(c, cx, 687f, false, climChev);
         c.restore();
         c.restore();
 
@@ -508,7 +530,7 @@ final class ClimateRailView extends View {
             level = seatState - 2; // 3->1단, 4->2단, 5->3단
             activeCol = coolCol;
         }
-        int steps = StockCabin.seatSteps(option);
+        int steps = ClimateState.seatSteps(option);
         float gap = 3.5f;
         float totalW = 44.5f;
         float segW = (totalW - gap * (steps - 1)) / steps;
@@ -636,13 +658,5 @@ final class ClimateRailView extends View {
             rf.set(l, barY - 1.3f, l + seg, barY + 1.3f);
             c.drawRoundRect(rf, 1.2f, 1.2f, fill);
         }
-    }
-
-    private static String formatTemp(double val, int unit) {
-        if (Double.isNaN(val) || val <= 0 || val > 100) return "--°";
-        if (unit == 1) return Math.round(val) + "°";
-        if (val <= 15.0) return "LO";
-        if (val >= 32.0) return "HI";
-        return String.format(Locale.US, "%.1f°", val);
     }
 }

@@ -113,7 +113,7 @@ public final class QuickSheetService extends Service {
         quickControl = new StockQuickControl(this, new StockQuickControl.Listener() {
             @Override public void onStateChanged(final JSONObject state) {
                 if (state == null) return;
-                final String script = "window.K8QuickSheet && window.K8QuickSheet.state(" + JSONObject.quote(state.toString()) + ")";
+                final String script = "window.K8QuickSheet && window.K8QuickSheet.state(" + WebJs.quote(state.toString()) + ")";
                 handler.post(new Runnable() {
                     @Override public void run() {
                         if (web != null && ready) web.evaluateJavascript(script, null);
@@ -137,6 +137,10 @@ public final class QuickSheetService extends Service {
     }
 
     private void show() {
+        if (!OverlayCoordinator.canShowUserModal(this)) {
+            stopSelf();
+            return;
+        }
         closing = false;
         web = new WebView(this);
         WebSettings settings = web.getSettings();
@@ -163,10 +167,10 @@ public final class QuickSheetService extends Service {
                 boolean day = ClimateSheetService.themeDay();
                 boolean split = NavBarService.currentSplitState();
                 JSONObject snap = quickControl != null ? quickControl.snapshot() : null;
-                String snapArg = snap != null ? JSONObject.quote(snap.toString()) : "null";
-                view.evaluateJavascript(
+                String snapArg = snap != null ? WebJs.quote(snap.toString()) : "null";
+                WebJs.eval(view,
                     "window.K8QuickSheet&&window.K8QuickSheet.init("
-                        + JSONObject.quote(lang) + "," + day + "," + split + "," + snapArg + ")", null);
+                        + WebJs.quote(lang) + "," + day + "," + split + "," + snapArg + ")");
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -180,6 +184,7 @@ public final class QuickSheetService extends Service {
             windows.addView(web, params);
             sheetParams = params;
             shown = this;
+            OverlayCoordinator.onWindowAttached(OverlayCoordinator.P3_USER_MODAL);
             if (quickControl != null) {
                 quickControl.start();
                 // 1.0.110: WebView 로딩과 병렬로 순정 상태 조회를 미리 시작해 첫 로드 뒤 재렌더 지연을 줄인다.

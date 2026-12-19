@@ -54,7 +54,6 @@ final class StreamingCoverArt {
     private static final Object IO = new Object();
     private static Context app;
     private static File savedDir;
-    private static HandlerThread coverThread;
     private static Handler saver;
 
     /** trackKey ("source\ntitle\nartist") -> {version, dataUri}. Main thread only. */
@@ -89,14 +88,10 @@ final class StreamingCoverArt {
         synchronized (INIT) {
             if (app == null) {
                 app = context.getApplicationContext();
-                HandlerThread saving = new HandlerThread("k8-stream-cover-save");
-                saving.start();
-                saver = new Handler(saving.getLooper());
-                coverThread = new HandlerThread("k8-stream-cover");
-                coverThread.start();
+                saver = new Handler(CoverWork.saveLooper());
             }
         }
-        worker = new Handler(coverThread.getLooper());
+        worker = new Handler(CoverWork.fetchLooper());
     }
 
     void setTrack(String nextTrack) {

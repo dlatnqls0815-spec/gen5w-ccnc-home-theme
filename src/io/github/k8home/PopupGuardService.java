@@ -132,6 +132,7 @@ public final class PopupGuardService extends Service {
     }
 
     private void notifyCallStateUpdated() {
+        OverlayCoordinator.onCallStateChanged(callActive);
         try {
             sendBroadcast(new Intent(ACTION_CALL_STATE_UPDATED).setPackage(getPackageName()));
         } catch (RuntimeException ignored) { }

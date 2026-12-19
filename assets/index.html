@@ -6554,7 +6554,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function weatherSplitCard(parent, info, climateRaw) {
     var climate = climateRaw || {};
-    var unit = climate.unit === 2 ? '°F' : '°';
+    var isF = climate.norm === 1 ? climate.unit === 1 : climate.unit === 2;
+    var unit = isF ? '°F' : '°';
     var hasStock = info.ok === true && typeof info.temp === 'number';
     var outside = typeof climate.outside === 'number' ? Math.round(climate.outside) + unit : '';
     var code = typeof info.type === 'number' ? info.type : -1;
@@ -12733,9 +12734,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       platform:vehicleSettings.platform,
       btName:vehicleSettings.btName,
       storageSpace:freeStr && totalStr ? freeStr + ' 남음 / ' + totalStr : '',
-      // 온도(DATCFlag TEMP_UNIT_C=1 / TEMP_UNIT_F=2, climateLabels 와 동일),
+      // 온도(정규화 norm=1: 0=℃/1=℉, 구 DATC: 1=℃/2=℉),
       // 거리(1=km, 2=mi), 연비(실차 K8StockVehicle 로그: km/L 설정 시 economyUnit=1; 미확인 값은 숨김)
-      tempUnit:climateInfo.unit === 2 ? '℉' : climateInfo.unit === 1 ? '℃' : '',
+      tempUnit:climateInfo.norm === 1
+        ? (climateInfo.unit === 1 ? '℉' : climateInfo.unit === 0 ? '℃' : '')
+        : (climateInfo.unit === 2 ? '℉' : climateInfo.unit === 1 ? '℃' : ''),
       distanceUnit:vehicleInfo.distanceUnit === 2 ? 'mi' : vehicleInfo.distanceUnit === 1 ? 'km' : '',
       economyUnit:vehicleInfo.economyUnit === 1 ? 'km/L' : '',
       brightness:[typeof systemSettings.brightness === 'number' && systemSettings.brightness + '%',
@@ -12822,7 +12825,9 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function climateLabels(info) {
-    var unit = info.unit === 2 ? '°F' : '°C';
+    var norm = info.norm === 1;
+    var isF = norm ? info.unit === 1 : info.unit === 2;
+    var unit = isF ? '°F' : '°C';
     var temp = function (value) {
       return typeof value === 'number' ? (Math.round(value * 10) / 10) + unit : '';
     };
@@ -12830,13 +12835,19 @@ button.detail-settings-row.switch-row .stock-row-note {
     var code = function (names, value) {
       return typeof value !== 'number' ? '' : names[value] || '값 ' + value;
     };
-    var blower = typeof info.blower !== 'number' ? '' : info.blower === 0 ? '꺼짐'
-      : info.blower >= 2 && info.blower <= 9 ? (info.blower - 1) + '단' : '값 ' + info.blower;
+    var blower = typeof info.blower !== 'number' ? ''
+      : info.blower === 0 ? '꺼짐'
+      : norm
+        ? (info.blower >= 1 && info.blower <= 8 ? info.blower + '단' : '값 ' + info.blower)
+        : (info.blower >= 2 && info.blower <= 9 ? (info.blower - 1) + '단' : '값 ' + info.blower);
+    var modeName = typeof info.mode !== 'number' ? ''
+      : (info.mode >= 7 && info.mode <= 14 ? '앞유리'
+        : code({0:'꺼짐', 1:'얼굴', 2:'얼굴·발', 3:'발', 4:'발·앞유리', 5:'앞유리', 6:'자동 김서림 제거'}, info.mode));
     var labels = {
       climateDriver:temp(info.driver), climatePassenger:temp(info.passenger), climateOutside:temp(info.outside),
       climateAc:onOff(info.ac), climateAuto:onOff(info.auto), climateBlower:blower,
-      climateMode:code({0:'꺼짐', 1:'얼굴', 2:'얼굴·발', 3:'발', 4:'발·앞유리', 5:'앞유리', 6:'자동 김서림 제거'}, info.mode),
-      climateIntake:code({0:'외기', 1:'내기 순환'}, info.intake)
+      climateMode:modeName,
+      climateIntake:code({0:'외기', 1:'내기 순환', 2:'외기'}, info.intake)
     };
     labels.climateNote = Object.keys(labels).some(function (key) { return labels[key]; }) ? '1' : '';
     return labels;
@@ -13220,7 +13231,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           body += switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '순정 내비에서 ccNC 하단바 시험', flags.navBar) +
             switchRow('data-host="nav-bar-always-toggle"', 'theme-nav-bar-always', '내비에서 하단바 항상 표시', flags.navBarAlways,
               '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.') +
-            '<button type="button" class="detail-settings-row" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">세로 공조바(76px)를 켜거나 HMG 공조바와 연동해 나우플레이바·분할 경계(1280px)를 딱 맞춥니다.</small></span><output id="theme-side-climate">' +
+            '<button type="button" class="detail-settings-row" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">세로 공조바(94px)를 켜거나 HMG 공조바와 연동해 나우플레이바·분할 경계(1280px)를 딱 맞춥니다.</small></span><output id="theme-side-climate">' +
             i18nT(flags.sideClimateMode === 'rail' ? '공조바 + 정렬' : flags.sideClimateMode === 'align' ? 'HMG 연동 정렬' : '꺼짐') + '</output></button>' +
             '<button type="button" class="detail-settings-row" data-host="call-popup-mode-toggle"><span>전화 수신·발신 표시<small class="stock-row-note">위쪽 배너(받기·끊기) · 분할 화면 전체 · HMG 위젯 사용을 순환합니다.</small></span><output id="theme-call-popup-mode">' +
             i18nT(flags.callPopupMode === 'split' ? '분할 화면 전체' : flags.callPopupMode === 'off' ? 'HMG 위젯 사용' : '위쪽 배너(받기·끊기)') + '</output></button>' +
@@ -13678,7 +13689,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   var HYBRID_SEEN_KEY = 'k8-hybrid-seen';
   var hybridSeen = (function () { try { return localStorage.getItem(HYBRID_SEEN_KEY) === '1'; } catch (e) { return false; } })();
   function isHybridCar() {
-    if (!hybridSeen && hybridInfo && !hybridInfo.failure && typeof hybridInfo.mode === 'number') {
+    if (hybridInfo && hybridInfo.failure && hybridSeen) {
+      hybridSeen = false;
+      try { localStorage.removeItem(HYBRID_SEEN_KEY); } catch (e3) {}
+    } else if (!hybridSeen && hybridInfo && !hybridInfo.failure && typeof hybridInfo.mode === 'number') {
       hybridSeen = true;
       try { localStorage.setItem(HYBRID_SEEN_KEY, '1'); } catch (e2) {}
     }

@@ -74,8 +74,6 @@ def build(sdk, jdk, output):
             apk.write(ROOT / "assets" / "licenses" / "MDI-LICENSE.txt", "assets/licenses/MDI-LICENSE.txt")   # 팝업 아이콘 라이선스
             apk.write(ROOT / "assets" / "licenses" / "MATERIAL-SYMBOLS-LICENSE.txt", "assets/licenses/MATERIAL-SYMBOLS-LICENSE.txt")   # 내기·외기 아이콘(구글) 라이선스
             apk.write(ROOT / "assets" / "radio_logos.tsv", "assets/radio_logos.tsv")
-            for icon in sorted((ROOT / "assets" / "icons").glob("*.png")):
-                apk.write(icon, "assets/icons/" + icon.name)
             xmas_dir = ROOT / "assets" / "xmas"
             for i in range(9):
                 art = xmas_dir / f"tile-{i}.jpg"

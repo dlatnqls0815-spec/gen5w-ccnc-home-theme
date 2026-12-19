@@ -2797,7 +2797,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   function renderWeather(info, climate) {
     var W = window.K8Weather;
     if (!W) return;
-    var unit = climate.unit === 2 ? '°F' : '°';
+    var isF = climate.norm === 1 ? climate.unit === 1 : climate.unit === 2;
+    var unit = isF ? '°F' : '°';
     var dt = info.detail && typeof info.detail === 'object' ? info.detail : null;
     if (dt && !(typeof dt.at === 'number' && Date.now() - dt.at < 6 * 3600 * 1000)) dt = null;   // 6시간 지나면 안 씀
     var dTemp = dt ? wxNum(dt.temp) : null;

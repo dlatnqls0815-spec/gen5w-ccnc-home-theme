@@ -196,7 +196,14 @@ final class VoiceSkin {
                 @Override protected void beforeHookedMethod(Param p){
                     try{
                         VoiceSkin skin=p.thisObject instanceof Activity?skins.get(p.thisObject):null;
-                        if(skin!=null)skin.stop();
+                        if(skin!=null){
+                            skin.stop();
+                            // K8 1.0.62: 후방카메라 진입 시 onStop() 을 기다리지 않고 층 34 음성 오버레이를 즉시 내린다.
+                            Activity a=(Activity)p.thisObject;
+                            if(K8PopupGuard.rearView(a.getClassLoader())){
+                                skin.restore();skin.stockTaken=false;skin.scenes.reset();
+                            }
+                        }
                     }catch(RuntimeException | LinkageError ignored){}
                 }
             });

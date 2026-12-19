@@ -274,13 +274,20 @@ public class HomeActivity extends Activity {
                 boolean hadTurn = mapMotion.hasTurn(), hadAlert = mapMotion.hasAlert();
                 mapMotion.setTurn(ico, meters, pn, dn, tn);
                 mapMotion.setNextTurn(ico2, meters2);
-                String lanes = !routeEnded && parts.length == 8 && parts[7].startsWith("C ") ? parts[7].substring(2) : "";
+                String lanes = "";
+                String destField = "";
+                for (int pi = 7; pi < parts.length; pi++) {
+                    String pf = parts[pi];
+                    if (pf.startsWith("C ")) lanes = routeEnded ? "" : pf.substring(2);
+                    else if (pf.startsWith("D ")) destField = routeEnded ? "" : pf.substring(2);
+                }
                 mapMotion.setLanes(lanes);
                 if (map2dView != null) {
                     int lsp0 = lanes.lastIndexOf(' ');
                     int count = 0;
                     if (lsp0 > 0) { count = 1; for (int ci = 0; ci < lsp0; ci++) if (lanes.charAt(ci) == ',') count++; }
                     map2dView.setLaneCount(count);
+                    applyHelperDestRoute(destField, rs, routeEnded);
                 }
                 mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
                 // 1.0.57: 도우미가 남은 회전 목록(최대 5개)을 주면 그것으로, 아니면 첫 회전·그다음 회전만(2D 지도 경로선).
@@ -337,7 +344,7 @@ public class HomeActivity extends Activity {
         } else if (reply.isEmpty()) {
             tbtRestUntil = SystemClock.elapsedRealtime() + 30000;   // 도우미 없음
         }
-        if (emuTurns != null) return;   // 에뮬레이터 시험 값 유지(도우미 없음)
+        if (emuTurns != null || emuDestSet) return;   // 에뮬레이터 시험 값 유지(도우미 없음)
         if (mapMotion.hasTurn()) Log.i("K8Home", "home map tbt hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         if (mapMotion.hasAlert()) Log.i("K8Home", "home map alert hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         tbtLogged = "";
@@ -346,7 +353,46 @@ public class HomeActivity extends Activity {
         mapMotion.setTurn(-1, -1, "", "", "");
         mapMotion.setNextTurn(-1, -1);
         mapMotion.setAlert(0, 0, -1, 0);
-        if (map2dView != null) map2dView.setTurns(MapMotionView.TURN_NONE, -1, MapMotionView.TURN_NONE, -1);
+        if (map2dView != null) {
+            map2dView.setTurns(MapMotionView.TURN_NONE, -1, MapMotionView.TURN_NONE, -1);
+            map2dView.clearDestRoute();
+        }
+    }
+
+    private boolean emuDestSet;
+
+    private static double extraDouble(Intent intent, String key) {
+        if (intent == null || intent.getExtras() == null) return Double.NaN;
+        Object v = intent.getExtras().get(key);
+        if (v instanceof Number) return ((Number) v).doubleValue();
+        if (v instanceof String) {
+            try { return Double.parseDouble(((String) v).trim()); } catch (NumberFormatException ignored) { }
+        }
+        return Double.NaN;
+    }
+
+    /** 1.0.111: 도우미 "D <lon360k> <lat360k> <waypoints> <totalMeters> <epoch>" → Map2dView 목적지 직접 길찾기. */
+    private void applyHelperDestRoute(String destField, StockRoute.Snapshot rs, boolean routeEnded) {
+        if (map2dView == null || emuDestSet) return;
+        if (routeEnded || destField == null || destField.isEmpty()) {
+            map2dView.clearDestRoute();
+            return;
+        }
+        String[] df = destField.trim().split("\\s+");
+        if (df.length < 5) return;
+        try {
+            int lon360k = Integer.parseInt(df[0]);
+            int lat360k = Integer.parseInt(df[1]);
+            int wp = Integer.parseInt(df[2]);
+            int totM = Integer.parseInt(df[3]);
+            int ep = Integer.parseInt(df[4]);
+            if (lon360k <= 0 || lat360k <= 0) {
+                map2dView.clearDestRoute();
+                return;
+            }
+            if (totM <= 0 && rs != null && rs.remainMeters > 0) totM = rs.remainMeters;
+            map2dView.setDestRoute(lat360k / 360000.0, lon360k / 360000.0, wp, totM, ep);
+        } catch (NumberFormatException ignored) { }
     }
 
     /**
@@ -384,6 +430,19 @@ public class HomeActivity extends Activity {
         if (intent.hasExtra("emu_guiding")) {
             emuGuiding = intent.getBooleanExtra("emu_guiding", false);
             if (map2dView != null) map2dView.setGuiding(emuGuiding);
+        }
+        // 1.0.111: 에뮬레이터 목적지 직접 길찾기 시험(emu_dest_lat/lon — Android 4.4 am 은 --es/--ef 지원)
+        if (intent.hasExtra("emu_dest_lat") && intent.hasExtra("emu_dest_lon")) {
+            double dlat = extraDouble(intent, "emu_dest_lat");
+            double dlon = extraDouble(intent, "emu_dest_lon");
+            int dwp = intent.getIntExtra("emu_dest_wp", 0);
+            int dtot = intent.getIntExtra("emu_dest_total_m", -1);
+            int dep = intent.getIntExtra("emu_dest_epoch", 1);
+            emuDestSet = !Double.isNaN(dlat) && !Double.isNaN(dlon) && dlat > 0 && dlon > 0;
+            if (map2dView != null) {
+                if (emuDestSet) map2dView.setDestRoute(dlat, dlon, dwp, dtot, dep);
+                else map2dView.clearDestRoute();
+            }
         }
         // 1.0.58: 홈 2D 지도 성능 기록(tools/emu_map2d.cjs --stats). 그리기 시간·UI 스레드 객체 생성 수를 K8Map2d 로그로.
         if (intent.hasExtra("emu_map2d_stats")) Map2dView.setStats(intent.getBooleanExtra("emu_map2d_stats", false));
@@ -575,7 +634,10 @@ public class HomeActivity extends Activity {
     private String lastAlbumResultKey = "";
     private String lastAlbumResultValue = "";
     private final MediaWork mediaWork = new MediaWork();
-    private StockClimate climate;
+    private ClimateController climate;
+    private final ClimateController.Listener climateListener = new ClimateController.Listener() {
+        @Override public void onClimateState(ClimateState state) { syncClimate(); }
+    };
     private StockHybrid hybrid;
     private StockWeather weather;
     private StockVehicle vehicle;
@@ -898,9 +960,7 @@ public class HomeActivity extends Activity {
         hybrid = new StockHybrid(this, new Runnable() {
             @Override public void run() { syncHybrid(); }
         });
-        climate = new StockClimate(this, new Runnable() {
-            @Override public void run() { syncClimate(); }
-        });
+        climate = ClimateController.get(this);
         phone = new StockPhone(this, new Runnable() {
             @Override public void run() { syncPhone(); }
         });
@@ -1207,7 +1267,7 @@ public class HomeActivity extends Activity {
         route = StockRoute.of(this);
         route.start(routeListener);
         phone.start();
-        climate.start();
+        climate.subscribe(ClimateController.SCOPE_WEATHER, climateListener);
         hybrid.start();
         weather.start();
         vehicle.start();
@@ -1432,7 +1492,7 @@ public class HomeActivity extends Activity {
         unregisterReceiver(mediaReceiver);
         route.stop(routeListener);
         phone.stop();
-        climate.stop();
+        climate.unsubscribe(climateListener);
         hybrid.stop();
         weather.stop();
         vehicle.stop();
@@ -1479,7 +1539,7 @@ public class HomeActivity extends Activity {
     }
 
     private static String javascriptString(String value) {
-        return JSONObject.quote(value).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+        return WebJs.quote(value);
     }
 
     private void syncMedia() {
@@ -1640,7 +1700,7 @@ public class HomeActivity extends Activity {
     private void syncClimate() {
         if (!pageReady || climate == null) return;
         web.evaluateJavascript("window.K8Home.climateChanged("
-            + javascriptString(climate.snapshot().toString()) + ")", null);
+            + javascriptString(climate.latest().toClimateJson().toString()) + ")", null);
     }
 
     private void syncQuickControl(JSONObject state) {
@@ -3599,7 +3659,7 @@ public class HomeActivity extends Activity {
             ThemePrefs.setSideClimateMode(this, next);
             syncFlags();
             NavBarService.notifyOverlayPrefsChanged();
-            toast("rail".equals(next) ? "사이드 공조바(76px)를 켜고 나우플레이바·분할 경계(1280px)를 맞춥니다."
+            toast("rail".equals(next) ? "사이드 공조바(94px)를 켜고 나우플레이바·분할 경계(1280px)를 맞춥니다."
                     : "align".equals(next) ? "HMG 공조바 연동: 하단바 나우플레이바와 분할 경계(1280px)만 맞춥니다."
                     : "사이드 공조바를 끄고 기본 전체 하단바(1920px)로 돌아갑니다.");
         } else if ("call-popup-mode-toggle".equals(action)) {
@@ -4438,6 +4498,7 @@ public class HomeActivity extends Activity {
         coverArt.close();
         if (quickControl != null) quickControl.shutdown();
         if (playlist != null) playlist.close();
+        if (vehicle != null) vehicle.release();
         uiHandler.removeCallbacks(tbtTick);
         if (tbtThread != null) { tbtThread.quit(); tbtThread = null; tbtWorker = null; }
         setHomeMapActive(false);

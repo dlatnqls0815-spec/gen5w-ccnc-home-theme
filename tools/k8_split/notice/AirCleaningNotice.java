@@ -55,6 +55,8 @@ final class AirCleaningNotice {
     private int panelHeight;
     private boolean rounded;
     private boolean light;
+    /** K8 1.0.62: 이 공기청정 배너가 상단 y=95 슬롯을 점유해 BluetoothConnectionNotice.airReserveHeight 를 설정했는지. */
+    private boolean airTopOwned;
     private final ExecutorService configWorker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"air-notice-config");t.setDaemon(true);return t;});
     private volatile GeometryConfig geometryConfig;
     private volatile boolean configPending;
@@ -198,8 +200,25 @@ final class AirCleaningNotice {
         shell.addView(card,new FrameLayout.LayoutParams(width,height));
         card.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));
         card.layout(0,0,width,height);
+        // K8 1.0.62: 일반 알림 스택과 y=95 충돌 방지 — 스택이 비어 있으면 y=95 를 점유해 이후 알림을 아래로 배치하고,
+        // 이미 일반 알림이 떠 있으면 그 스택 바로 아래에 배치(94px 하단바 y=622 초과 시 최오래된 알림 정리).
+        int maxBottom=requestedHeight<=635?622:710;
+        int attachY;
+        if(BluetoothConnectionNotice.stacked()==0){
+            attachY=geometry[1];
+            airTopOwned=true;
+            BluetoothConnectionNotice.setAirReserve(height+BluetoothConnectionNotice.STACK_GAP);
+        }else{
+            while(BluetoothConnectionNotice.stacked()>0
+                    && BluetoothConnectionNotice.nextStackY(geometry[1])+height>maxBottom){
+                if(!BluetoothConnectionNotice.evictOldest())break;
+            }
+            attachY=BluetoothConnectionNotice.nextStackY(geometry[1]);
+            airTopOwned=(BluetoothConnectionNotice.stacked()==0);
+            if(airTopOwned)BluetoothConnectionNotice.setAirReserve(height+BluetoothConnectionNotice.STACK_GAP);
+        }
         port=new BluetoothNoticeWindow(next.getContext());
-        if(!port.attachPassive(shell,1280+geometry[0],geometry[1],width,height)){
+        if(!port.attachPassive(shell,1280+geometry[0],attachY,width,height)){
             FrameLayout failed=source;clear();blockedSource=failed;return;
         }
         card.setTranslationY(-height);
@@ -331,6 +350,10 @@ final class AirCleaningNotice {
         if(card!=null){
             try { if(visibilityDeadline!=null)card.removeCallbacks(visibilityDeadline); } catch(RuntimeException ignored) { } catch(LinkageError ignored) { }
             try { card.animate().cancel(); } catch(RuntimeException ignored) { } catch(LinkageError ignored) { }
+        }
+        if(airTopOwned){
+            airTopOwned=false;
+            BluetoothConnectionNotice.setAirReserve(0);
         }
         if(port!=null && shell!=null){try{port.remove(shell);}catch(RuntimeException ignored){}catch(LinkageError ignored){}}
         shell=null;port=null;

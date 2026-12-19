@@ -30,12 +30,18 @@ final class K8NoticeBridge {
     private static final String TAG = "K8NoticeBridge";
     private static final Uri HOME = Uri.parse("content://io.github.k8home.callhost");
     private static final String RAIL_ACTION = "io.github.k8home.SIDE_CLIMATE_RAIL";
+    private static final String PRIORITY_ACTION = "io.github.k8home.OVERLAY_PRIORITY";
+    private static final String REARVIEW_ACTION = "com.hkmc.intent.action.SYSTEM_STATE_REARVIEW_ON";
+    private static final String CAMERA_ACTION = "dev.blackr.ccnc.shortcuts.CAMERA_VISIBILITY";
     private static boolean installed;
     private static volatile StockNoticeHost host;
     private static volatile int rail;
     private static volatile long readyAt;
     /** 1.0.59: module on and no reverse camera (refreshed with the host registration). */
     private static volatile boolean airAllowed;
+    /** 1.0.62: 홈 OverlayCoordinator / CallPopupHost 가 알려 주는 안전(후방·화면꺼짐)·통화 차단 상태. */
+    private static volatile boolean safetyBlocked;
+    private static volatile boolean callActive;
 
     private K8NoticeBridge() {}
 
@@ -69,6 +75,8 @@ final class K8NoticeBridge {
             try { h.setStore(context, context.getSharedPreferences("k8_split_notice", Context.MODE_PRIVATE)); }
             catch (RuntimeException ignored) { }
             host = h;
+            final AirCleaningNotice air = new AirCleaningNotice();
+            watchPriority(context, ui, h, air);
             final ResultReceiver remote = remote(h);
             worker.post(new Runnable() {
                 @Override public void run() {
@@ -76,7 +84,11 @@ final class K8NoticeBridge {
                         boolean on = mod.enabled();
                         Bundle b = new Bundle();
                         if (on) b.putParcelable("host", remote);
-                        context.getContentResolver().call(HOME, "notice_host_register", null, b);
+                        Bundle reply = context.getContentResolver().call(HOME, "notice_host_register", null, b);
+                        if (reply != null) {
+                            if (reply.containsKey("safety_blocked")) safetyBlocked = reply.getBoolean("safety_blocked", false);
+                            if (reply.containsKey("call_active")) callActive = reply.getBoolean("call_active", false);
+                        }
                         BluetoothNoticeHost.State s = on ? evidence(mod, context) : null;
                         readyAt = s != null && s.permitted && s.layout != null && s.layout.valid() ? SystemClock.elapsedRealtime() : 0;
                         airAllowed = s != null && s.permitted;
@@ -103,7 +115,6 @@ final class K8NoticeBridge {
                 }
             });
             // 1.0.59: stock air-cleaning OSD restyled as the same banner card (upstream AirCleaningNotice, 250 ms scan).
-            final AirCleaningNotice air = new AirCleaningNotice();
             ui.post(new Runnable() {
                 @Override public void run() {
                     try {
@@ -125,7 +136,7 @@ final class K8NoticeBridge {
         }
     }
 
-    /** Banner allowed unless the module is off or the reverse camera is up; geometry follows the K8 home rail. */
+    /** Banner allowed unless the module is off, reverse camera/screen-off is active, or a call is active. */
     private static BluetoothNoticeHost.State evidence(ModContext mod, Context context) {
         boolean on;
         try { on = mod.enabled(); } catch (RuntimeException | LinkageError e) { on = false; }
@@ -133,8 +144,56 @@ final class K8NoticeBridge {
             & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_NO;
         int r = rail;
         if (r != 0 && r != 76 && r != 94) r = 0;
-        return new BluetoothNoticeHost.State(on && !K8PopupGuard.rearView(context.getClassLoader()),
+        boolean rear = K8PopupGuard.rearView(context.getClassLoader());
+        boolean permitted = on && !rear && !safetyBlocked && !callActive;
+        return new BluetoothNoticeHost.State(permitted,
             new BluetoothConnectionNotice.Layout(r, 635, true, light));
+    }
+
+    /** K8 1.0.62: 후방카메라·화면꺼짐·통화 진입 방송을 직접 받아 500ms 폴링 지연 없이 즉시 알림·공기청정 배너를 정리한다. */
+    private static void watchPriority(Context context, final Handler ui, final StockNoticeHost h, final AirCleaningNotice air) {
+        try {
+            IntentFilter f = new IntentFilter();
+            f.addAction(REARVIEW_ACTION);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(CAMERA_ACTION);
+            f.addAction(PRIORITY_ACTION);
+            context.registerReceiver(new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    if (i == null) return;
+                    String a = i.getAction();
+                    boolean cutoff = false;
+                    if (REARVIEW_ACTION.equals(a) || Intent.ACTION_SCREEN_OFF.equals(a)) {
+                        safetyBlocked = true;
+                        cutoff = true;
+                    } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
+                        safetyBlocked = false;
+                    } else if (CAMERA_ACTION.equals(a)) {
+                        boolean vis = i.getBooleanExtra("visible", false) || i.getBooleanExtra("camera_visible", false);
+                        safetyBlocked = vis;
+                        cutoff = vis;
+                    } else if (PRIORITY_ACTION.equals(a)) {
+                        safetyBlocked = i.getBooleanExtra("safety_blocked", safetyBlocked);
+                        callActive = i.getBooleanExtra("call_active", callActive);
+                        cutoff = safetyBlocked || callActive;
+                    }
+                    if (cutoff) {
+                        airAllowed = false;
+                        readyAt = 0;
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    BluetoothConnectionNotice.validateAll(false, null);
+                                    h.clear();
+                                    air.clear();
+                                } catch (RuntimeException | LinkageError ignored) { }
+                            }
+                        });
+                    }
+                }
+            }, f);
+        } catch (RuntimeException ignored) { }
     }
 
     /** Same lookup as StockPanelEntry.window: this process' own window by title. */

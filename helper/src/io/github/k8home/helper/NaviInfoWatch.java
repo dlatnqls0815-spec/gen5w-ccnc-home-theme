@@ -31,6 +31,19 @@ final class NaviInfoWatch {
     private static int mapNight = -1;
     private static int soc = -1, minutes = -1, meters = -1;
     private static long destAt;   // 목적지 줄이 찍힌 벽시계(ms)
+    /*
+     * 1.0.111: 순정 내비 목적지 좌표·경유지 수·전체 경로 길이·재탐색 세대(읽기만).
+     *  - CoNA: "routePointMarkers ... dest(<lon*360000>:<lat*360000>) waypoint.size(<n>)"
+     *  - ExSL: "setAllRoutePointMarkers ... _destCoord(<lon*360000>,<lat*360000>), size(<n>)"
+     *  - Navi: "[NEngRG][P][RemainDistance] [0 rd:<m>]" (실시간 남은 전체 거리)
+     *  - CoNA/ExSL: "m_byTotalDistance : <m>", "[MakeRawLvRouteInfo] ... Distance(<m>)", "totalDist [<m>]"
+     */
+    private static int routeDestLon360k, routeDestLat360k, routeWaypoints;
+    private static int routeRemainMeters = -1, routeCalcMeters = -1;
+    private static int routeEpoch;
+    private static long routeDestAt, routeRemainAt, routeCalcAt, routeEpochAt;
+    static final long ROUTE_DEST_TTL_MS = 6L * 3600L * 1000L;
+    static final long ROUTE_REMAIN_FRESH_MS = 15000L;
 
     /** 1.0.43: 다음 회전 줄은 이 안에 찍힌 것만 쓴다(길안내 중 약 1초마다 찍힘). */
     // 1.0.65: 순정 차선 안내는 회전이 아닌 교차로(직진)에도 찍힌다(교차로마다 한 번, 약 150~700 m 앞).
@@ -415,13 +428,17 @@ final class NaviInfoWatch {
             }
 
             String alertPart = aKind + " " + aLimit + " " + aDist + " " + aOver;
+            String destPart = destPart(now);
             if (tbtPart != null) {
                 int curIco = items ? tbtIco : clIco;
                 int nextIco = items ? (tbt2At > 0 && tbt2At >= tbtAt - 1500 ? tbt2Ico : -1) : clIco2;
                 return tbtPart + "\t" + alertPart + "\t" + listPart(curIco, nextIco, now)
-                    + lanePart(curIco, items ? tbtRd : clDist, items ? tbtAt : clAt, now);
+                    + lanePart(curIco, items ? tbtRd : clDist, items ? tbtAt : clAt, now)
+                    + destPart;
             }
-            if (aKind != ALERT_NONE) return "ok -1 -1 0\t\t\t\t-1 -1\t" + alertPart;
+            if (aKind != ALERT_NONE || !destPart.isEmpty()) {
+                return "ok -1 -1 0\t\t\t\t-1 -1\t" + alertPart + (destPart.isEmpty() ? "" : "\tL 0" + destPart);
+            }
             return "none";
         }
     }
@@ -640,8 +657,186 @@ final class NaviInfoWatch {
         return (int) v;
     }
 
+    /**
+     * LOCK 안에서: "\tD <lon360k> <lat360k> <waypoints> <totalMeters> <routeEpoch>" (없으면 "").
+     * totalMeters 는 실시간 남은 거리([RemainDistance] → ico:103 rd → 경로 계산 총거리) 순으로 고른다.
+     */
+    private static String destPart(long now) {
+        if (routeDestLon360k <= 0 || routeDestLat360k <= 0) return "";
+        if (routeDestAt > 0 && (now - routeDestAt > ROUTE_DEST_TTL_MS || now - routeDestAt < -60000L)) return "";
+        int dist = -1;
+        if (routeRemainMeters > 0 && routeRemainAt > 0 && now - routeRemainAt <= ROUTE_REMAIN_FRESH_MS && now - routeRemainAt >= -2000L) {
+            dist = routeRemainMeters;
+        } else if (meters > 0 && destAt > 0 && now - destAt <= SOC_FRESH_MS && now - destAt >= -2000L) {
+            dist = meters;
+        } else if (routeCalcMeters > 0 && routeCalcAt > 0 && now - routeCalcAt <= ROUTE_DEST_TTL_MS) {
+            dist = routeCalcMeters;
+        }
+        return "\tD " + routeDestLon360k + " " + routeDestLat360k + " " + routeWaypoints + " " + dist + " " + routeEpoch;
+    }
+
+    /**
+     * 1.0.111: "routePointMarkers ... dest(lon:lat) waypoint.size(n)" 또는
+     * "setAllRoutePointMarkers ... _destCoord(lon,lat), size(n)" → {lon360k, lat360k, waypoints}, 아니면 null.
+     * dest(0:0) 은 목적지 해제 신호({0, 0, 0}). 한국 범위(경도 122~133.5°, 위도 31.5~40.5°) 밖 값은 무시.
+     */
+    static int[] parseRoutePointMarkers(String line) {
+        if (line == null) return null;
+        int i = line.indexOf("routePointMarkers");
+        if (i >= 0) {
+            int d = line.indexOf("dest(", i);
+            if (d < 0) return null;
+            int s = d + 5;
+            int colon = line.indexOf(':', s);
+            int close = colon > s ? line.indexOf(')', colon + 1) : -1;
+            if (close < 0) return null;
+            int lon = intAt(line, s, ':');
+            int lat = intAt(line, colon + 1, ')');
+            int wp = 0;
+            int wi = line.indexOf("waypoint.size(", close);
+            if (wi >= 0) {
+                int v = intAt(line, wi + 14, ')');
+                if (v >= 0 && v <= 50) wp = v;
+            }
+            return validDestTriple(lon, lat, wp);
+        }
+        i = line.indexOf("setAllRoutePointMarkers");
+        if (i >= 0) {
+            int d = line.indexOf("_destCoord(", i);
+            if (d < 0) return null;
+            int s = d + 11;
+            int comma = line.indexOf(',', s);
+            int close = comma > s ? line.indexOf(')', comma + 1) : -1;
+            if (close < 0) return null;
+            int lon = intAt(line, s, ',');
+            int lat = intAt(line, comma + 1, ')');
+            int wp = 0;
+            int wi = line.indexOf(", size(", close);
+            if (wi >= 0) {
+                int v = intAt(line, wi + 7, ')');
+                if (v >= 0 && v <= 50) wp = v;
+            }
+            return validDestTriple(lon, lat, wp);
+        }
+        return null;
+    }
+
+    private static int[] validDestTriple(int lon, int lat, int wp) {
+        if (lon == 0 && lat == 0) return new int[] { 0, 0, 0 };
+        if (lon < 43920000 || lon > 48060000 || lat < 11340000 || lat > 14580000) return null;
+        return new int[] { lon, lat, wp };
+    }
+
+    /** "[NEngRG][P][RemainDistance] [0 rd:<m>]" → m(>=0), 아니면 -1. */
+    static int parseRemainDistance(String line) {
+        if (line == null) return -1;
+        int i = line.indexOf("[RemainDistance]");
+        if (i < 0) return -1;
+        int r = line.indexOf("rd:", i);
+        if (r < 0) return -1;
+        return intAt(line, r + 3, ']');
+    }
+
+    /** "m_byTotalDistance : <m>" / "[MakeRawLvRouteInfo] ... Distance(<m>)" / "totalDist [<m>]" → m(>0), 아니면 -1. */
+    static int parseRouteTotalMeters(String line) {
+        if (line == null) return -1;
+        int i = line.indexOf("m_byTotalDistance");
+        if (i >= 0) {
+            int c = line.indexOf(':', i + 17);
+            if (c >= 0) {
+                int p = c + 1;
+                while (p < line.length() && line.charAt(p) == ' ') p++;
+                int v = intAt(line, p, ' ');
+                if (v > 0 && v < 2000000) return v;
+            }
+            return -1;
+        }
+        i = line.indexOf("[MakeRawLvRouteInfo]");
+        if (i >= 0) {
+            int d = line.indexOf("Distance(", i);
+            if (d >= 0) {
+                int v = intAt(line, d + 9, ')');
+                if (v > 0 && v < 2000000) return v;
+            }
+            return -1;
+        }
+        i = line.indexOf("totalDist [");
+        if (i >= 0) {
+            int v = intAt(line, i + 11, ']');
+            if (v > 0 && v < 2000000) return v;
+        }
+        return -1;
+    }
+
+    private static boolean isRerouteEvent(String line) {
+        return line != null && (line.indexOf("onReRouteStatusUpdated") >= 0
+            || line.indexOf("VIT_END_ROUTESEARCH") >= 0
+            || line.indexOf("[MakeRawLvRouteInfo]") >= 0);
+    }
+
+    private static boolean feedRouteMeta(String line, long now) {
+        if (line == null) return false;
+        int[] dm = parseRoutePointMarkers(line);
+        if (dm != null) {
+            long at = lineWall(line, now);
+            long t = at > 0 ? at : now;
+            synchronized (LOCK) {
+                if (at > 0 && at < routeDestAt) return true;
+                boolean changed = dm[0] != routeDestLon360k || dm[1] != routeDestLat360k || dm[2] != routeWaypoints;
+                routeDestLon360k = dm[0];
+                routeDestLat360k = dm[1];
+                routeWaypoints = dm[2];
+                routeDestAt = t;
+                if (dm[0] == 0 && dm[1] == 0) {
+                    routeRemainMeters = routeCalcMeters = -1;
+                    routeRemainAt = routeCalcAt = 0;
+                }
+                if (changed) {
+                    routeEpoch++;
+                    routeEpochAt = t;
+                    KeyHelper.log("navinfo dest=" + dm[0] + ":" + dm[1] + " wp=" + dm[2] + " ep=" + routeEpoch);
+                }
+            }
+            return true;
+        }
+        int rem = parseRemainDistance(line);
+        if (rem >= 0) {
+            long at = lineWall(line, now);
+            long t = at > 0 ? at : now;
+            synchronized (LOCK) {
+                if (at > 0 && at < routeRemainAt) return true;
+                routeRemainMeters = rem;
+                routeRemainAt = t;
+            }
+            return true;
+        }
+        int tot = parseRouteTotalMeters(line);
+        boolean rr = isRerouteEvent(line);
+        if (tot > 0 || rr) {
+            long at = lineWall(line, now);
+            long t = at > 0 ? at : now;
+            synchronized (LOCK) {
+                if (tot > 0 && (at <= 0 || at >= routeCalcAt)) {
+                    // 같은 경로 탐색에서 추천/무료/최단 3줄이 0.5초 안에 이어서 찍히면 첫 번째(추천)를 우선 보관
+                    if (routeCalcMeters <= 0 || t - routeCalcAt > 1500L) {
+                        routeCalcMeters = tot;
+                        routeCalcAt = t;
+                    }
+                }
+                if (rr && (routeEpochAt == 0 || t - routeEpochAt >= 2500L)) {
+                    routeEpoch++;
+                    routeEpochAt = t;
+                    KeyHelper.log("navinfo reroute ep=" + routeEpoch + " total=" + routeCalcMeters);
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
     /** 읽은 줄 하나를 반영한다. */
     static void feed(String line, long now) {
+        if (feedRouteMeta(line, now)) return;
         int dn = parseDayNight(line);
         if (dn >= 0) {
             synchronized (LOCK) {
@@ -751,6 +946,8 @@ final class NaviInfoWatch {
                     if (clIco >= 0) KeyHelper.log("navinfo cluster arrived");
                     clIco = clDist = clIco2 = clDist2 = -1;
                     clName = "";
+                    routeDestLon360k = routeDestLat360k = routeWaypoints = 0;
+                    routeRemainMeters = routeCalcMeters = -1;
                 } else if (turn[0] == 2 || turn[0] == 8 || turn[0] == 9) {   // 회전 직후·안내 없음: 잠깐이면 그대로 둔다
                     if (clGapAt <= 0) clGapAt = at > 0 ? at : now;
                 } else if (turn[1] >= 0) {
@@ -847,6 +1044,9 @@ final class NaviInfoWatch {
         synchronized (LOCK) {
             mapNight = soc = minutes = meters = -1;
             destAt = 0;
+            routeDestLon360k = routeDestLat360k = routeWaypoints = routeEpoch = 0;
+            routeRemainMeters = routeCalcMeters = -1;
+            routeDestAt = routeRemainAt = routeCalcAt = routeEpochAt = 0;
             tbtIco = tbtRd = -1;
             lanes = "";
             laneAt = 0;
@@ -969,7 +1169,11 @@ final class NaviInfoWatch {
                             || line.indexOf("[PE02] TBT_") >= 0 || line.indexOf("sendTBTListTPData") >= 0
                             || line.indexOf("updateTurnData") >= 0 || line.indexOf("updateTBTSubInfo2C()") >= 0
                             || line.indexOf("updateAlertMainCameraInfo") >= 0 || line.indexOf("updateAlertMainSafeInfo") >= 0
-                            || line.indexOf("[TrapInfo] ") >= 0 || line.indexOf("updateNaviWarnDist() warnDistOverDec:") >= 0) {
+                            || line.indexOf("[TrapInfo] ") >= 0 || line.indexOf("updateNaviWarnDist() warnDistOverDec:") >= 0
+                            || line.indexOf("routePointMarkers") >= 0 || line.indexOf("setAllRoutePointMarkers") >= 0
+                            || line.indexOf("m_byTotalDistance") >= 0 || line.indexOf("[MakeRawLvRouteInfo]") >= 0
+                            || line.indexOf("[RemainDistance]") >= 0 || line.indexOf("totalDist [") >= 0
+                            || line.indexOf("onReRouteStatusUpdated") >= 0 || line.indexOf("VIT_END_ROUTESEARCH") >= 0) {
                         feed(line, System.currentTimeMillis());
                     }
                     if ((++n & 255) == 0 && !alive(myGen)) break;

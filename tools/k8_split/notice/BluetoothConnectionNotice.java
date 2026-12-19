@@ -60,11 +60,26 @@ final class BluetoothConnectionNotice {
      */
     private static final java.util.ArrayList<BluetoothConnectionNotice> STACK=new java.util.ArrayList<BluetoothConnectionNotice>();
     static final int MAX_STACK=3,STACK_GAP=12;
+    /** K8 1.0.62: 공기청정 배너(AirCleaningNotice)가 상단 y=95 를 점유 중일 때 일반 알림 스택이 그 아래로 내려오도록 예약하는 높이(px). */
+    private static int airReserveHeight;
     private int stackTop,stackHeight;
-    private static int nextStackY(int top){
-        int y=top;
+    static int nextStackY(int top){
+        int y=top+airReserveHeight;
         for(int i=0;i<STACK.size();i++)y+=STACK.get(i).stackHeight+STACK_GAP;
         return y;
+    }
+    /** K8 1.0.62: 공기청정 배너의 상단 점유 높이를 알린다(0 = 해제). 변경 시 스택 카드를 즉시 재배치한다. */
+    static void setAirReserve(int reservePx){
+        int next=Math.max(0,reservePx);
+        if(next==airReserveHeight)return;
+        airReserveHeight=next;
+        restack();
+    }
+    /** K8 1.0.62: 공간 부족 시 가장 오래된 스택 알림 1개를 정리한다. */
+    static boolean evictOldest(){
+        if(STACK.isEmpty())return false;
+        STACK.get(0).clear();
+        return true;
     }
     /** A separate card for the next notice, so this one can stay up; null when windows cannot be split. */
     BluetoothConnectionNotice another(){
@@ -79,7 +94,7 @@ final class BluetoothConnectionNotice {
     }
     private static void restack(){
         if(STACK.isEmpty())return;
-        int y=STACK.get(0).stackTop;
+        int y=STACK.get(0).stackTop+airReserveHeight;
         for(int i=0;i<STACK.size();i++){BluetoothConnectionNotice n=STACK.get(i);
             if(n.root!=null)try{n.windows.move(n.root,y);}catch(RuntimeException | LinkageError ignored){}
             y+=n.stackHeight+STACK_GAP;

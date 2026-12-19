@@ -2,9 +2,7 @@ package io.github.k8home;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 1.0.56 홈 2D 지도 경로선 어림잡기. 순정 내비는 경로 좌표를 밖으로 주지 않는다(docs/홈지도-2D-연구.md).
@@ -24,9 +22,7 @@ final class Map2dRoute {
         final List<Integer> flags = new ArrayList<Integer>();
         final List<Boolean> oneway = new ArrayList<Boolean>();
         final List<String> name = new ArrayList<String>();
-        final HashMap<Long, int[]> nodes = new HashMap<Long, int[]>();   // 좌표 → (조각, 점번호) 쌍들
-
-        // 1.0.58: trace 가 UI 스레드에서 박싱(Integer·Long)·해시 객체 없이 읽도록 build 끝(작업 스레드)에 굳힌 배열.
+        // 1.0.115: HashMap<Long, int[]> 박싱을 제거하고 빌드 단계부터 원시 개방 주소 테이블(nodeKey/nodeVal)에 직접 적재한다.
         boolean frozen;
         int[][] P;
         int[] ID, CLS, FL;
@@ -34,11 +30,16 @@ final class Map2dRoute {
         String[] NM, NMN;
         /** 조각별 경계 상자(단위 좌표): 시작 도로 찾기에서 먼 조각을 통째로 건너뛴다. */
         int[] minX, minY, maxX, maxY;
-        private long[] nodeKey;
-        private int[][] nodeVal;
-        private int nodeMask;
+        private long[] nodeKey = new long[1024];
+        private int[][] nodeVal = new int[1024][];
+        private int nodeMask = 1023;
+        private int nodeSize = 0;
         /** trace 작업 공간(같은 그래프는 한 번에 한 스레드만 쓰게 synchronized). */
         final Work work = new Work();
+
+        boolean isEmpty() {
+            return frozen ? (P == null || P.length == 0) : pts.isEmpty();
+        }
 
         void freeze() {
             int n = pts.size();
@@ -73,19 +74,56 @@ final class Map2dRoute {
                 }
                 minX[c] = x0; minY[c] = y0; maxX[c] = x1; maxY[c] = y1;
             }
-            int cap = 16;
-            while (cap < nodes.size() * 2) cap <<= 1;
-            nodeKey = new long[cap];
-            nodeVal = new int[cap][];
-            nodeMask = cap - 1;
-            for (Map.Entry<Long, int[]> e : nodes.entrySet()) {
-                long k = e.getKey();
-                int h = hash(k) & nodeMask;
-                while (nodeVal[h] != null) h = (h + 1) & nodeMask;
-                nodeKey[h] = k;
-                nodeVal[h] = e.getValue();
-            }
             frozen = true;
+        }
+
+        /** 앱 캐시(Map2dView.graphCache) 보관 전 중복 ArrayList 박싱 객체를 해제한다. */
+        void compact() {
+            if (!frozen) freeze();
+            pts.clear();
+            id.clear();
+            cls.clear();
+            flags.clear();
+            oneway.clear();
+            name.clear();
+        }
+
+        private void putNodeRef(long key, int idx, int ptIdx) {
+            if ((nodeSize + 1) * 2 >= nodeKey.length) {
+                long[] oldK = nodeKey;
+                int[][] oldV = nodeVal;
+                int nc = oldK.length * 2;
+                nodeKey = new long[nc];
+                nodeVal = new int[nc][];
+                nodeMask = nc - 1;
+                for (int i = 0; i < oldK.length; i++) {
+                    int[] v = oldV[i];
+                    if (v == null) continue;
+                    int h = hash(oldK[i]) & nodeMask;
+                    while (nodeVal[h] != null) h = (h + 1) & nodeMask;
+                    nodeKey[h] = oldK[i];
+                    nodeVal[h] = v;
+                }
+            }
+            int h = hash(key) & nodeMask;
+            while (true) {
+                int[] old = nodeVal[h];
+                if (old == null) {
+                    nodeKey[h] = key;
+                    nodeVal[h] = new int[] {idx, ptIdx};
+                    nodeSize++;
+                    return;
+                }
+                if (nodeKey[h] == key) {
+                    int[] next = new int[old.length + 2];
+                    System.arraycopy(old, 0, next, 0, old.length);
+                    next[old.length] = idx;
+                    next[old.length + 1] = ptIdx;
+                    nodeVal[h] = next;
+                    return;
+                }
+                h = (h + 1) & nodeMask;
+            }
         }
 
         /** 좌표 키 → (조각, 점번호) 쌍들, 없으면 null. 객체를 만들지 않는다. */
@@ -119,16 +157,7 @@ final class Map2dRoute {
             name.add(n == null ? "" : n);
             for (int i = 0; i < p.length / 2; i++) {
                 long key = ((long) p[i * 2] << 32) ^ (p[i * 2 + 1] & 0xFFFFFFFFL);
-                int[] old = nodes.get(key);
-                int[] next;
-                if (old == null) next = new int[] {idx, i};
-                else {
-                    next = new int[old.length + 2];
-                    System.arraycopy(old, 0, next, 0, old.length);
-                    next[old.length] = idx;
-                    next[old.length + 1] = i;
-                }
-                nodes.put(key, next);
+                putNodeRef(key, idx, i);
             }
         }
 
@@ -163,7 +192,7 @@ final class Map2dRoute {
                     for (int ty = (int) ((py - pad) / tu); ty <= (int) ((py + pad) / tu); ty++) {
                         if (findTile(tiles, tx, ty) != null) continue;
                         Map2dData.Tile old = findTile(previous, tx, ty);
-                        tiles.add(old != null ? old : data.load(tx, ty, true));
+                        tiles.add(old != null ? old : data.loadRoads(tx, ty));
                         if (tiles.size() >= cap) return;
                     }
                 }
@@ -190,11 +219,33 @@ final class Map2dRoute {
 
     static Graph build(Iterable<Map2dData.Tile> tiles) {
         Graph g = new Graph();
-        java.util.HashSet<Integer> seen = new java.util.HashSet<Integer>();
+        int[] seen = new int[1024];
+        int mask = seen.length - 1, count = 0;
         for (Map2dData.Tile t : tiles) {
             for (int i = 0; i < t.roadId.length; i++) {
                 int c = t.roadClass[i];
-                if (c > 6 || !seen.add(t.roadId[i])) continue;
+                if (c > 6) continue;
+                int key = t.roadId[i] == 0 ? Integer.MIN_VALUE : t.roadId[i];
+                if ((count + 1) * 2 >= seen.length) {
+                    int[] old = seen;
+                    seen = new int[old.length * 2];
+                    mask = seen.length - 1;
+                    for (int v : old) {
+                        if (v == 0) continue;
+                        int s = (v * 0x9E3779B9) & mask;
+                        while (seen[s] != 0) s = (s + 1) & mask;
+                        seen[s] = v;
+                    }
+                }
+                int s = (key * 0x9E3779B9) & mask;
+                boolean dup = false;
+                while (true) {
+                    int cur = seen[s];
+                    if (cur == 0) { seen[s] = key; count++; break; }
+                    if (cur == key) { dup = true; break; }
+                    s = (s + 1) & mask;
+                }
+                if (dup) continue;
                 g.add(t.roadId[i], t.roadPts[i], c, t.roadFlags[i] & 0xFF, t.name(t.roadName[i]));
             }
         }
@@ -364,7 +415,7 @@ final class Map2dRoute {
      */
     static Result trace(Graph g, double cx, double cy, float headingDeg, double mpu, Turn[] list,
             double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters) {
-        if (g == null || g.pts.isEmpty() || list == null || list.length == 0) return null;
+        if (g == null || g.isEmpty() || list == null || list.length == 0) return null;
         if (!g.frozen) g.freeze();
         synchronized (g.work) {
             return traceLocked(g, g.work, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters);

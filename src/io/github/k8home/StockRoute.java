@@ -50,6 +50,8 @@ final class StockRoute {
         int night = -1;
         /** 1.0.7: 전기차 도착 때 남을 배터리(%, 길안내 중 순정 내비 로그에서, 도우미 navinfo). 모르거나 EV 아니면 -1. */
         int evSoc = -1;
+        /** 1.0.111: 순정 남은 전체 거리(m, 모르면 -1). 2D 지도 경로 교차 검증용. */
+        int remainMeters = -1;
         /** Destination coordinates from DestinationInfo as sent (navi units), and its registpoint code. */
         String destLat = "", destLon = "", registPoint = "";
         /** Last navi GPS fix in decimal degrees, "" when none. */
@@ -83,6 +85,7 @@ final class StockRoute {
     private String road = "", dayNight = "", mute = "", appVersion = "", mapVersion = "";
     private String destLat = "", destLon = "", registPoint = "";
     private int evSoc = -1;
+    private int remainMeters = -1;
     private double gpsLat = Double.NaN, gpsLon = Double.NaN;
     /** 1.0.56: 순정 GPS 방송의 HEADING(0~359, 북쪽 0 시계방향). 모르면 0. */
     private int gpsHeading;
@@ -521,6 +524,7 @@ final class StockRoute {
         snapshot.dayNight = dayNight;
         snapshot.night = night;
         snapshot.evSoc = active ? evSoc : -1;
+        snapshot.remainMeters = active ? remainMeters : -1;
         snapshot.mute = mute;
         snapshot.appVersion = appVersion;
         snapshot.mapVersion = mapVersion;
@@ -653,6 +657,8 @@ final class StockRoute {
         if (!location.isEmpty()) address = location;
         String formattedDistance = RouteMetrics.distance(measuredDistance);
         if (!formattedDistance.isEmpty()) distance = formattedDistance;
+        int parsedM = parseMeters(measuredDistance);
+        if (parsedM > 0) remainMeters = parsedM;
         String formattedDuration = RouteMetrics.duration(remain);
         if (!formattedDuration.isEmpty()) duration = formattedDuration;
         boolean hasArrival = RouteMetrics.minuteOfDay(arrival) >= 0;
@@ -666,8 +672,29 @@ final class StockRoute {
         return hasData;
     }
 
+    private static int parseMeters(String raw) {
+        if (raw == null) return -1;
+        String s = raw.trim().toLowerCase(java.util.Locale.US);
+        if (s.isEmpty()) return -1;
+        try {
+            if (s.endsWith("km")) {
+                double v = Double.parseDouble(s.substring(0, s.length() - 2).trim());
+                return v > 0 && v < 2000 ? (int) Math.round(v * 1000.0) : -1;
+            }
+            if (s.endsWith("m")) {
+                double v = Double.parseDouble(s.substring(0, s.length() - 1).trim());
+                return v > 0 && v < 2000000 ? (int) Math.round(v) : -1;
+            }
+            double v = Double.parseDouble(s);
+            return v > 0 && v < 2000000 ? (int) Math.round(v) : -1;
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
     private void clearDetails() {
         evSoc = -1;
+        remainMeters = -1;
         name = address = distance = duration = eta = "";
         destLat = destLon = registPoint = "";
         detailsAt = 0;

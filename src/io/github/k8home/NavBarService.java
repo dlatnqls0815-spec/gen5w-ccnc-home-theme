@@ -181,7 +181,11 @@ public final class NavBarService extends Service {
     private StockHybrid splitHybrid;
     // 1.0.19: 지도 분할 화면 날씨 페이지(순정 날씨 + 공조 바깥 기온)
     private StockWeather splitWeather;
-    private StockClimate splitClimate;
+    private ClimateController climateController;
+    private boolean splitClimateSubscribed;
+    private final ClimateController.Listener splitClimateListener = new ClimateController.Listener() {
+        @Override public void onClimateState(ClimateState state) { pushSplitWeather(); }
+    };
     private String lyricsJson = "";
     private boolean sheetReady;
     private StockPhone phone;
@@ -384,10 +388,7 @@ public final class NavBarService extends Service {
             if (sessionEnded) return;
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(action) || StockNavigation.REARVIEW_ON.equals(action)) {
-                ClimateSheetService.closeIfShown();
-                QuickSheetService.closeIfShown();
-                closeSplitPanel(Intent.ACTION_SCREEN_OFF.equals(action) ? "screen off" : "rear camera");
-                endSession(); // never draw over the rear camera; the stock row comes back
+                OverlayCoordinator.onSafetyCutoff(Intent.ACTION_SCREEN_OFF.equals(action) ? "screen off" : "rear camera");
                 return;
             }
             if (PopupGuardService.ACTION_CALL_STATE_UPDATED.equals(action)) {
@@ -607,7 +608,7 @@ public final class NavBarService extends Service {
                     // 우리 손잡이로 열기 요청 직후: 순정이 아직 켜졌다고 답하지 않았다. 먼저 붙인 우리 칸을 그대로 둔다.
                 } else if (splitClosePending) {
                     // 우리 손잡이로 닫기 요청 중: 순정 분할이 완전히 내려간 뒤(deferredSplitClose) 우리 칸을 떼어 순정 비침을 막는다.
-                } else if (!split) {
+                } else if (!split && !emuSplitPinned) {
                     closeSplitPanel("stock split closed");
                     splitPanelFailed = false;
                     if (splitParked == null && attached && pageReady) prewarmSplitPanel();
@@ -1021,15 +1022,21 @@ public final class NavBarService extends Service {
         return "goldfish".equals(hw) || "ranchu".equals(hw) || (fp != null && fp.startsWith("generic"));
     }
 
+    private boolean emuSplitPinned;
+
     private int emuSplit(Intent intent) {
         if (!isEmulator()) return START_NOT_STICKY;
         String op = intent.getStringExtra("op");
         Log.i(TAG, "emu split " + op);
         if ("close".equals(op)) {
+            emuSplitPinned = false;
             closeSplitPanel("emu close");
-        } else if (splitPanel == null) {
-            sessionEnded = false;
-            openSplitPanel();
+        } else {
+            emuSplitPinned = true;
+            if (splitPanel == null) {
+                sessionEnded = false;
+                openSplitPanel();
+            }
         }
         return START_NOT_STICKY;
     }
@@ -1350,8 +1357,7 @@ public final class NavBarService extends Service {
                             stateSamplePending = false;
                             if (sessionEnded) return;
                             Log.i(TAG, "rear view on (around view / camera): end session");
-                            closeSplitPanel("rear camera");
-                            endSession();
+                            OverlayCoordinator.onSafetyCutoff("around-view");
                         }
                     });
                     return;
@@ -2087,8 +2093,7 @@ public final class NavBarService extends Service {
         params.setTitle("K8HomeRoutePanel");
         try {
             windows.addView(view, params);
-            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
-            QuickSheetService.bringToFront();
+            OverlayCoordinator.onWindowAttached(OverlayCoordinator.P4_CHROME_BAR);
             panel = view;
             panelPage = page;
             view.loadUrl(page);
@@ -2138,8 +2143,7 @@ public final class NavBarService extends Service {
         params.setTitle("K8HomeMediaSheet");
         try {
             windows.addView(view, params);
-            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
-            QuickSheetService.bringToFront();
+            OverlayCoordinator.onWindowAttached(OverlayCoordinator.P4_CHROME_BAR);
             sheet = view;
             sheetReady = false;
             syncGuide(route != null && route.snapshot().active);
@@ -2200,8 +2204,7 @@ public final class NavBarService extends Service {
             try {
                 parked.onResume();
                 windows.addView(parked, params);
-                ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
-            QuickSheetService.bringToFront();
+                OverlayCoordinator.onWindowAttached(OverlayCoordinator.P5_CONTENT_SPLIT);
                 splitPanel = parked;
                 Log.i(TAG, "Split panel attached (kept page, ready=" + ready + ")");
                 guideExpanded = false;
@@ -2216,8 +2219,7 @@ public final class NavBarService extends Service {
         final WebView view = newSplitView();
         try {
             windows.addView(view, params);
-            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
-            QuickSheetService.bringToFront();
+            OverlayCoordinator.onWindowAttached(OverlayCoordinator.P5_CONTENT_SPLIT);
             splitPanel = view;
             guideExpanded = false;
             syncGuide(route != null && route.snapshot().active);
@@ -2398,20 +2400,26 @@ public final class NavBarService extends Service {
             @Override public void run() { pushSplitWeather(); }
         };
         if (splitWeather == null) splitWeather = new StockWeather(this, push);
-        if (splitClimate == null) splitClimate = new StockClimate(this, push);
+        if (climateController == null) climateController = ClimateController.get(this);
         splitWeather.start();
-        splitClimate.start();
+        if (!splitClimateSubscribed) {
+            splitClimateSubscribed = true;
+            climateController.subscribe(ClimateController.SCOPE_WEATHER, splitClimateListener);
+        }
         pushSplitWeather();
     }
 
     private void stopSplitWeather() {
         if (splitWeather != null) splitWeather.stop();
-        if (splitClimate != null) splitClimate.stop();
+        if (splitClimateSubscribed && climateController != null) {
+            splitClimateSubscribed = false;
+            climateController.unsubscribe(splitClimateListener);
+        }
     }
 
     private void pushSplitWeather() {
-        if (!splitReady || splitWeather == null || splitClimate == null) return;
-        evalSplit("weather(" + quote(splitWeather.snapshot().toString()) + "," + quote(splitClimate.snapshot().toString()) + ")");
+        if (!splitReady || splitWeather == null || climateController == null) return;
+        evalSplit("weather(" + quote(splitWeather.snapshot().toString()) + "," + quote(climateController.latest().toClimateJson().toString()) + ")");
     }
 
     private void pushSplitHybrid() {
@@ -3195,8 +3203,7 @@ public final class NavBarService extends Service {
         try {
             web.setOnTouchListener(outsideTouch);
             windows.addView(web, params);
-            ClimateSheetService.bringToFront();   // 공조 팝업은 늘 맨 앞
-            QuickSheetService.bringToFront();
+            OverlayCoordinator.onWindowAttached(OverlayCoordinator.P4_CHROME_BAR);
             rowParams = params;
             rowHigh = true;
             attached = true;
@@ -3743,30 +3750,26 @@ public final class NavBarService extends Service {
     }
 
     private static String quote(String value) {
-        return JSONObject.quote(value).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+        return WebJs.quote(value);
     }
 
-    // 1.0.38 / 1.0.44 / 1.0.83: 전화 팝업(위쪽 배너(받기·끊기) ↔ 분할 화면 전체), 사이드 공조바(76px), 음성명령 pill 오버레이.
+    // 1.0.38 / 1.0.44 / 1.0.87: 전화 팝업(위쪽 배너(받기·끊기) ↔ 분할 화면 전체), 사이드 공조바(94px), 음성명령 pill 오버레이.
     private CallBannerView callBanner;
     private SplitCallView splitCallView;
     private int dismissedCallSeq = -1;
     private ClimateRailView climateRail;
-    private StockClimate railClimate;
-    private StockCabin railCabin;
-    private boolean railClimateListening;
+    private boolean railClimateSubscribed;
+    private final ClimateController.Listener railClimateListener = new ClimateController.Listener() {
+        @Override public void onClimateState(ClimateState state) {
+            if (climateRail != null && !sessionEnded) climateRail.applyState(state);
+        }
+    };
     private VoiceOverlayView voiceOverlay;
     private boolean voiceActive, voiceListening;
     private String voiceText = "", voiceScene = "";
     private final Runnable voiceTimeout = new Runnable() {
         @Override public void run() {
             clearVoiceOverlay();
-        }
-    };
-    private final Runnable railClimatePoll = new Runnable() {
-        @Override public void run() {
-            if (climateRail == null || sessionEnded) return;
-            pushClimateRailState();
-            handler.postDelayed(this, 1000L);
         }
     };
 
@@ -3847,6 +3850,41 @@ public final class NavBarService extends Service {
         }
     };
 
+    /** 1.0.112 (OverlayCoordinator): P1 안전(후방/AVM/화면꺼짐) 시 내비 오버레이 세션을 즉시 정리한다. */
+    static void onSafetyCutoff(final String reason) {
+        final NavBarService s = activeService;
+        if (s == null || s.sessionEnded) return;
+        s.emuSplitPinned = false;
+        s.closeSplitPanel(reason);
+        s.endSession();
+    }
+
+    /** 1.0.112 (OverlayCoordinator): P2 통화 시작 시 P3 부가 모달(미디어 시트·경로 팝업·음성)을 즉시 양보시킨다. */
+    static void onCallModalYield() {
+        final NavBarService s = activeService;
+        if (s == null || s.sessionEnded) return;
+        s.emuSplitPinned = false;
+        s.closeSplitPanel("call started");
+        s.dismissPanel();
+        s.closeSheet();
+        s.clearVoiceOverlay();
+    }
+
+    /** 1.0.112 (OverlayCoordinator): TYPE_SYSTEM_ERROR(2010) 동일 층에서 P2 전화 배너·카드가 항상 P3~P5 위에 있도록 재정렬. */
+    static void bringCallBannerToFront() {
+        final NavBarService s = activeService;
+        if (s == null || s.sessionEnded || s.windows == null) return;
+        android.view.View v = s.splitCallView != null ? s.splitCallView : s.callBanner;
+        if (v == null || !(v.getLayoutParams() instanceof WindowManager.LayoutParams)) return;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) v.getLayoutParams();
+        try {
+            s.windows.removeViewImmediate(v);
+            s.windows.addView(v, lp);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "call banner re-raise failed", failure);
+        }
+    }
+
     private void handleCallStateTransition(boolean active) {
         if (active == wasCallActive) return;
         wasCallActive = active;
@@ -3858,9 +3896,12 @@ public final class NavBarService extends Service {
             splitClosePending = false;
             splitOpenRequestedAt = 0;
             if (ownSplitPanel() && splitPanel != null) closeSplitPanel("call active");
-            ClimateSheetService.closeSide();
+            dismissPanel();
+            closeSheet();
+            ClimateSheetService.closeIfShown();
+            QuickSheetService.closeIfShown();
             clearVoiceOverlay();
-            Log.i(TAG, "call started: yielded split panel and handle");
+            Log.i(TAG, "call started: yielded split panel, modals and handle");
         } else {
             callEndedAt = SystemClock.elapsedRealtime();
             sampleStockState();
@@ -4065,8 +4106,7 @@ public final class NavBarService extends Service {
                 lp.y = 0;
                 lp.setTitle("K8HomeClimateRail");
                 windows.addView(view, lp);
-                ClimateSheetService.bringToFront();
-                QuickSheetService.bringToFront();
+                OverlayCoordinator.onWindowAttached(OverlayCoordinator.P4_CHROME_BAR);
                 climateRail = view;
                 railOwnsEdge = true;
                 tellSplitRail(ClimateRailView.RAIL_WIDTH_REF);
@@ -4084,44 +4124,13 @@ public final class NavBarService extends Service {
     }
 
     private void startClimateRailFeed() {
-        if (railClimate == null) {
-            railClimate = new StockClimate(this, new Runnable() {
-                @Override public void run() { pushClimateRailState(); }
-            });
+        if (climateController == null) climateController = ClimateController.get(this);
+        if (!railClimateSubscribed) {
+            railClimateSubscribed = true;
+            climateController.subscribe(ClimateController.SCOPE_FULL, railClimateListener);
+        } else if (climateRail != null && !sessionEnded) {
+            climateRail.applyState(climateController.latest());
         }
-        if (railCabin == null) railCabin = new StockCabin(this);
-        railClimate.start();
-        if (!railClimateListening) {
-            railClimateListening = true;
-            stockStateHandler.post(new Runnable() {
-                @Override public void run() {
-                    if (railCabin == null) return;
-                    railCabin.listen(true);
-                    railCabin.listenVr(true);
-                    if (railClimate != null) railCabin.useDatc(railClimate.manager());
-                }
-            });
-        }
-        pushClimateRailState();
-        handler.removeCallbacks(railClimatePoll);
-        handler.postDelayed(railClimatePoll, 1000L);
-    }
-
-    private void pushClimateRailState() {
-        if (climateRail == null || sessionEnded) return;
-        final JSONObject climSnap = railClimate != null ? railClimate.snapshot() : null;
-        stockStateHandler.post(new Runnable() {
-            @Override public void run() {
-                if (sessionEnded || railCabin == null) return;
-                if (railClimate != null) railCabin.useDatc(railClimate.manager());
-                final JSONObject cabSnap = railCabin.snapshot();
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        if (climateRail != null && !sessionEnded) climateRail.applyState(cabSnap, climSnap);
-                    }
-                });
-            }
-        });
     }
 
     private void handleClimateRailAction(final String action, final int value) {
@@ -4130,36 +4139,8 @@ public final class NavBarService extends Service {
             if (on != cachedSplit && !sessionEnded) changeSplitScreen(on);
             return;
         }
-        stockStateHandler.post(new Runnable() {
-            @Override public void run() {
-                if (railCabin == null) return;
-                if (railClimate != null) railCabin.useDatc(railClimate.manager());
-                if ("temp-dr".equals(action) || "temp-ps".equals(action)) {
-                    if (value == 1 || value == 2) {
-                        railCabin.climate("temp-dr".equals(action) ? StockCabin.C_TEMP_DR_UPDN : StockCabin.C_TEMP_PS_UPDN, value);
-                    }
-                } else if ("fan".equals(action)) {
-                    if (value >= 1 && value <= 8) railCabin.climate(StockCabin.C_BLOWER_LEVEL, value + 1);
-                } else if ("off".equals(action)) {
-                    railCabin.climate(StockCabin.C_OFF_REQ, 1);
-                } else if ("mode".equals(action)) {
-                    if (value >= 1 && value <= 5) railCabin.climate(StockCabin.C_BLOWER_MODE, value);
-                } else if ("auto".equals(action)) {
-                    railCabin.climate(StockCabin.C_AUTO, 1);
-                } else if ("ac".equals(action)) {
-                    railCabin.climate(StockCabin.C_AC, value == 1 ? 0 : 1);
-                } else if ("sync".equals(action)) {
-                    railCabin.climate(StockCabin.C_SYNC, value == 1 ? 1 : 2);
-                } else if ("wheel".equals(action)) {
-                    railCabin.wheel();
-                } else if (action.startsWith("seat-")) {   // 사이드 공조 열선 칸: 공조 시트와 같은 순환(value = 지금 단계)
-                    railCabin.seat(action.substring(5, action.lastIndexOf('-')), action.endsWith("-heat"), value);
-                }
-                handler.postDelayed(new Runnable() {
-                    @Override public void run() { pushClimateRailState(); }
-                }, 350L);
-            }
-        });
+        if (climateController == null) climateController = ClimateController.get(this);
+        climateController.dispatch(action, value);
     }
 
     /** 1.0.89/1.0.92: 분할 모듈(custom-split-main 1.0.51+)에 공조바 폭(1920 기준 px)과 발신 pid 를 알려 카드가 공조바 앞에서 끝나고 홈 종료 시 자동 복원되게 한다. */
@@ -4182,7 +4163,6 @@ public final class NavBarService extends Service {
     }
 
     private void removeClimateRail(int splitRailRef) {
-        handler.removeCallbacks(railClimatePoll);
         if (railOwnsEdge) {
             railOwnsEdge = false;
             queueStockButtons();
@@ -4194,46 +4174,60 @@ public final class NavBarService extends Service {
         if (v != null && windows != null) {
             try { windows.removeViewImmediate(v); } catch (RuntimeException ignored) { }
         }
-        if (railClimate != null) railClimate.stop();
-        if (railClimateListening) {
-            railClimateListening = false;
-            final StockCabin c = railCabin;
-            if (c != null) {
-                stockStateHandler.post(new Runnable() {
-                    @Override public void run() {
-                        c.listen(false);
-                        c.listenVr(false);
-                    }
-                });
-            }
+        if (railClimateSubscribed && climateController != null) {
+            railClimateSubscribed = false;
+            climateController.unsubscribe(railClimateListener);
         }
     }
 
     private int emuClimateRail(Intent intent) {
         if (!isEmulator()) return START_NOT_STICKY;
-        syncClimateRail();
-        if (climateRail != null) {
-            handler.removeCallbacks(railClimatePoll);
-            try {
-                JSONObject cab = new JSONObject();
-                JSONObject clim = new JSONObject();
-                String dr = intent.getStringExtra("dr");
-                String ps = intent.getStringExtra("ps");
-                if (dr != null) clim.put("driver", Double.parseDouble(dr));
-                if (ps != null) clim.put("passenger", Double.parseDouble(ps));
-                clim.put("unit", 0);
-                clim.put("blower", intent.getIntExtra("fan", 2));
-                clim.put("power", 1);
-                clim.put("auto", intent.getIntExtra("auto", 1));
-                clim.put("ac", intent.getIntExtra("ac", 1));
-                clim.put("mode", intent.getIntExtra("mode", 1));
-                clim.put("sync", intent.getIntExtra("sync", 0));
-                cab.put("drv", intent.getIntExtra("drv_seat", 2));
-                cab.put("ast", intent.getIntExtra("ps_seat", 2));
-                cab.put("climate", clim);
-                climateRail.applyState(cab, clim);
-            } catch (Exception ignored) { }
+        if (climateController == null) climateController = ClimateController.get(this);
+        if (intent.getBooleanExtra("clear", false)) {
+            climateController.setEmulatorOverride(null);
+            return START_NOT_STICKY;
         }
+        boolean stateOnly = intent.getBooleanExtra("state_only", false);
+        if (!stateOnly) syncClimateRail();
+        try {
+            ClimateState.Builder b = new ClimateState.Builder();
+            String dr = intent.getStringExtra("dr");
+            String ps = intent.getStringExtra("ps");
+            String out = intent.getStringExtra("outside");
+            if (dr != null) b.driver = Double.parseDouble(dr);
+            if (ps != null) b.passenger = Double.parseDouble(ps);
+            if (out != null) b.outside = Double.parseDouble(out);
+            int unitRaw = intent.getIntExtra("unit", 0);
+            b.unit = unitRaw == 2 ? 1 : (unitRaw == 1 || unitRaw == 0 ? unitRaw : 0);
+            b.blower = intent.getIntExtra("fan", 2);
+            b.power = intent.getIntExtra("power", 1);
+            b.auto = intent.getIntExtra("auto", 1);
+            b.ac = intent.getIntExtra("ac", 1);
+            b.mode = intent.getIntExtra("mode", 1);
+            b.sync = intent.getIntExtra("sync", 0);
+            int intakeRaw = intent.getIntExtra("intake", 0);
+            b.intake = ClimateState.normalizeIntake(intakeRaw);
+            b.drv = intent.getIntExtra("drv_seat", 2);
+            b.ast = intent.getIntExtra("ps_seat", 2);
+            b.drvOpt = intent.getIntExtra("drv_opt", -1);
+            b.astOpt = intent.getIntExtra("ps_opt", -1);
+            b.rlOpt = intent.getIntExtra("rl_opt", -1);
+            b.rrOpt = intent.getIntExtra("rr_opt", -1);
+            b.swOpt = intent.getIntExtra("sw_opt", -1);
+            b.wheelState = intent.getIntExtra("wheel", -1);
+            b.frontControl = intent.getIntExtra("front_ctrl", -1);
+            b.frontMtc = intent.getIntExtra("front_mtc", -1);
+            String cMode = intent.getStringExtra("climate_mode");
+            if (cMode != null) b.climateMode = cMode;
+            b.purifier = intent.getIntExtra("purifier", -1);
+            b.airClean = intent.getIntExtra("air_clean", -1);
+            b.rearDefog = intent.getIntExtra("rear_defog", -1);
+            b.rearDefogOpt = intent.getIntExtra("rear_defog_opt", -1);
+            b.defog = ClimateState.isDefogMode(b.mode) ? 1 : 0;
+            ClimateState injected = b.build();
+            climateController.setEmulatorOverride(injected);
+            if (climateRail != null) climateRail.applyState(injected);
+        } catch (Exception ignored) { }
         return START_NOT_STICKY;
     }
 

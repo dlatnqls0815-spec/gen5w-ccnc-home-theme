@@ -82,7 +82,6 @@ final class BluetoothCoverArt {
     private static final Map<String, Integer> savedHash = new java.util.HashMap<String, Integer>();
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private static HandlerThread coverThread;
     private final Handler worker;
     private final Listener listener;
     private String track = "";
@@ -105,15 +104,11 @@ final class BluetoothCoverArt {
         synchronized (INIT) {
             if (app == null) {
                 app = context.getApplicationContext();
-                HandlerThread saving = new HandlerThread("k8-cover-save");
-                saving.start();
-                saver = new Handler(saving.getLooper());
-                coverThread = new HandlerThread("k8-album-art");
-                coverThread.start();
+                saver = new Handler(CoverWork.saveLooper());
                 startObserversLocked();
             }
         }
-        worker = new Handler(coverThread.getLooper());
+        worker = new Handler(CoverWork.fetchLooper());
     }
 
     void setTrack(String nextTrack) {

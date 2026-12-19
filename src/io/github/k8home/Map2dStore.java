@@ -55,20 +55,7 @@ final class Map2dStore {
     }
 
     private static Set<String> usbRoots() {
-        Set<String> out = new LinkedHashSet<String>();
-        try {
-            BufferedReader in = new BufferedReader(new FileReader("/proc/mounts"));
-            try {
-                for (String line; (line = in.readLine()) != null; ) {
-                    String[] f = line.split(" ");
-                    if (f.length > 1 && f[1].toLowerCase(java.util.Locale.ROOT).contains("usb")) out.add(f[1]);
-                }
-            } finally {
-                in.close();
-            }
-        } catch (IOException ignored) { }
-        for (String r : USB) out.add(r);
-        return out;
+        return UsbMounts.readRoots(USB);
     }
 
     /** USB 에 새 자료가 있고 공간이 되면 앱 폴더로 복사. 끝나면 done 을 부른다(바뀐 게 없으면 안 부름). 작업 스레드에서. */
