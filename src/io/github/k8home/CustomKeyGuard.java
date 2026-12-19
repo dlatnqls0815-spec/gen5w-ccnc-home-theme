@@ -19,8 +19,10 @@ import com.hkmc.mode.ModeManager;
  *    - 짧게 (< 0.55초) -> ccNC 테마 홈 / 길게 (>= 0.55초) -> 순정 5W 홈
  * 2) 미디어(MEDIA, KEYCODE_SHORTCUT_MEDIA = 251, ThemePrefs.mediaKeyHub):
  *    - 짧게 (< 0.55초) -> ccNC 테마 미디어 허브(첫 화면) / 길게 (>= 0.55초) -> 순정 5W MediaGate 탈출구
+ * 3) 설정(SETUP, KEYCODE_SHORTCUT_SETUP = 267, ThemePrefs.setupKeySettings):
+ *    - 짧게 (< 0.55초) -> ccNC 설정 화면 / 길게 (>= 0.55초) -> 순정 5W 설정 탈출구
  *
- * 두 키는 독립된 상태 머신(KeySlot)과 쿨다운을 사용하며, 후방 카메라·통화 중에는 개입하지 않는다.
+ * 각 키는 독립된 상태 머신(KeySlot)과 쿨다운을 사용하며, 후방 카메라·통화 중에는 개입하지 않는다.
  */
 final class CustomKeyGuard {
     private static final String TAG = "K8CustomKey";
@@ -28,15 +30,19 @@ final class CustomKeyGuard {
     static final int KEYCODE_SHORTCUT_CUSTOM = 279;
     /** 차량 미디어(MEDIA) 물리 버튼 키코드(framework.odex 확인: KEYCODE_SHORTCUT_MEDIA). */
     static final int KEYCODE_SHORTCUT_MEDIA = 251;
+    /** 차량 설정(SETUP) 물리 버튼 키코드(실차 logcat 확인: KEYCODE_SHORTCUT_SETUP, scanCode=21). */
+    static final int KEYCODE_SHORTCUT_SETUP = 267;
     /** 순정 ModeManagerService 공식 브로드캐스트(백업 경로). */
     static final String ACTION_CUSTOM_SHORTCUT = "com.mobis.intent.action.CUSTOM_SHORTCUT";
     static final String ACTION_MEDIAGATE_SHORTCUT = "com.mobis.intent.action.MEDIAGATE_SHORTCUT";
+    static final String ACTION_SETUP_SHORTCUT = "com.hkmc.intent.action.SETUP_SHORTCUT";
     /** ModeConstants$ModeType.ALLKEY (0x79, automotive.dex 확인). */
     private static final int MODE_ALLKEY = 121;
     private static final ComponentName STOCK_5W_HOME =
         new ComponentName("com.android.launcher3", "com.android.launcher3.view.Launcher");
     private static final ComponentName STOCK_MEDIAGATE =
         new ComponentName("com.hkmc.av.app.mediagate", "com.hkmc.av.app.mediagate.MediaGateActivity");
+    private static final ComponentName STOCK_SETTINGS = StockApps.SETTINGS;
     private static final long LONG_PRESS_MS = 550L;
     private static final long ACTION_COOLDOWN_MS = 450L;
     private static final long BROADCAST_BACKUP_COOLDOWN_MS = 1500L;
@@ -44,6 +50,7 @@ final class CustomKeyGuard {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final KeySlot CUSTOM_SLOT = new KeySlot(KEYCODE_SHORTCUT_CUSTOM, "custom");
     private static final KeySlot MEDIA_SLOT = new KeySlot(KEYCODE_SHORTCUT_MEDIA, "media");
+    private static final KeySlot SETUP_SLOT = new KeySlot(KEYCODE_SHORTCUT_SETUP, "setup");
 
     private static final class KeySlot {
         final int keyCode;
@@ -110,11 +117,14 @@ final class CustomKeyGuard {
     private static KeySlot slotFor(int keyCode) {
         if (keyCode == KEYCODE_SHORTCUT_CUSTOM) return CUSTOM_SLOT;
         if (keyCode == KEYCODE_SHORTCUT_MEDIA) return MEDIA_SLOT;
+        if (keyCode == KEYCODE_SHORTCUT_SETUP) return SETUP_SLOT;
         return null;
     }
 
     private static boolean isEnabled(Context context, KeySlot slot) {
-        return slot == MEDIA_SLOT ? ThemePrefs.mediaKeyHub(context) : ThemePrefs.customKeyHome(context);
+        if (slot == MEDIA_SLOT) return ThemePrefs.mediaKeyHub(context);
+        if (slot == SETUP_SLOT) return ThemePrefs.setupKeySettings(context);
+        return ThemePrefs.customKeyHome(context);
     }
 
     /** 후방/어라운드뷰 카메라 활성 또는 통화/벨소리 중에는 물리 버튼 가로채기를 건너뛴다. */
@@ -238,6 +248,23 @@ final class CustomKeyGuard {
     }
 
     /**
+     * 백업 경로: SETUP_SHORTCUT 브로드캐스트.
+     * 길게 누르기로 의도적으로 순정 5W 설정 탈출구를 연 직후(1.5초)는 가로채지 않는다.
+     */
+    static void handleSetupShortcutBroadcast(Context context, Intent intent) {
+        if (!ThemePrefs.setupKeySettings(context) || isUnsafeToInterrupt(context)) return;
+        final Context app = context.getApplicationContext();
+        long now = SystemClock.uptimeMillis();
+        synchronized (SETUP_SLOT.lock) {
+            if (SETUP_SLOT.keyDown || SETUP_SLOT.longTriggered) return;
+            if (now - SETUP_SLOT.lastLaunchAt < BROADCAST_BACKUP_COOLDOWN_MS) return;
+            SETUP_SLOT.lastLaunchAt = now;
+        }
+        Log.i(TAG, "broadcast SETUP_SHORTCUT backup -> open ccNC settings");
+        launchTargetWithGuard(app, SETUP_SLOT, false);
+    }
+
+    /**
      * 목표 화면을 즉시 열고, 다른 앱 화면에서 눌렀을 때 순정 앱(ButtonSettings / MediaGate / 5W 플레이어)이
      * 100~850ms 뒤 덮으려 하면 다시 목표 화면을 전면으로 올린다.
      */
@@ -256,7 +283,8 @@ final class CustomKeyGuard {
                 ComponentName top = StockNavigation.foreground(app);
                 String pkg = top == null ? "" : top.getPackageName();
                 String wantPkg = longEscape
-                    ? (slot == MEDIA_SLOT ? STOCK_MEDIAGATE.getPackageName() : STOCK_5W_HOME.getPackageName())
+                    ? (slot == MEDIA_SLOT ? STOCK_MEDIAGATE.getPackageName()
+                        : (slot == SETUP_SLOT ? STOCK_SETTINGS.getPackageName() : STOCK_5W_HOME.getPackageName()))
                     : app.getPackageName();
                 if (!wantPkg.equals(pkg)) {
                     launchOnce(app, slot, longEscape);
@@ -272,6 +300,9 @@ final class CustomKeyGuard {
         if (slot == MEDIA_SLOT) {
             if (longEscape) openStockMediaGate(app);
             else openCcncMediaHub(app);
+        } else if (slot == SETUP_SLOT) {
+            if (longEscape) openStockSettings(app);
+            else openCcncSettings(app);
         } else {
             if (longEscape) openStock5wHome(app);
             else openCcncHome(app);
@@ -321,9 +352,33 @@ final class CustomKeyGuard {
                 .setComponent(STOCK_MEDIAGATE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             app.startActivity(intent);
-            Log.i(TAG, "open stock 5W MediaGate (long-press escape)");
+        Log.i(TAG, "open stock 5W MediaGate (long-press escape)");
         } catch (RuntimeException failure) {
             Log.w(TAG, "openStockMediaGate failed", failure);
+        }
+    }
+
+    static void openCcncSettings(Context app) {
+        try {
+            Intent intent = new Intent(app, com.android.launcher3.view.Launcher.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(HomeActivity.EXTRA_OPEN_SETTINGS, true);
+            app.startActivity(intent, HomeActivity.homeTransitionOptions(app));
+            Log.i(TAG, "open ccNC settings");
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "openCcncSettings failed", failure);
+        }
+    }
+
+    static void openStockSettings(Context app) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_MAIN)
+                .setComponent(STOCK_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            app.startActivity(intent);
+            Log.i(TAG, "open stock 5W Settings (long-press escape)");
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "openStockSettings failed", failure);
         }
     }
 

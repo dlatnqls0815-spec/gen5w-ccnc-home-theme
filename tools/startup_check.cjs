@@ -28,12 +28,14 @@ async function main() {
     await page.goto(pathToFileURL(file).href);
     const paints = () => page.evaluate(() => window.firstPaints);
     await page.waitForTimeout(2200);
-    assert.deepEqual(await paints(), [], '첫 홈 화면에서 숨은 앱 목록을 그림');
+    // 인접 apps1 1쪽만 첫 프레임 직후 선행 준비하고, 뒷페이지(apps2~apps3)는 5초 유휴까지 그리지 않는다.
+    assert.deepEqual((await paints()).map(p => p[0]), ['apps1'], '첫 홈 화면에서 apps1 외 숨은 앱 목록을 그림');
     await page.waitForFunction(() => window.firstPaints.length >= 3, null, { timeout: 9000 });
     const idle = await paints();
     assert.deepEqual(idle.map(p => p[0]), ['apps1', 'apps2', 'apps3']);
-    assert(idle[0][1] >= 4900 && idle.slice(1).every((p, i) => p[1] - idle[i][1] >= 440));
-    console.log('대기 중 앱 목록 표시 준비 시점(ms)', idle.map(p => Math.round(p[1])));
+    assert(idle[0][1] >= 100 && idle[0][1] < 2200, 'apps1 선행 준비 시점 범위 초과: ' + idle[0][1]);
+    assert(idle[1][1] >= 4900 && idle[2][1] - idle[1][1] >= 440, '뒷페이지 유휴 준비 간격 오류: ' + JSON.stringify(idle));
+    console.log('대기 중 앱 목록 표시 준비 시점(ms)', idle.map(p => `${p[0]}:${Math.round(p[1])}`));
 
     await page.reload();
     await page.evaluate(() => window.K8Home.showPage('apps1'));

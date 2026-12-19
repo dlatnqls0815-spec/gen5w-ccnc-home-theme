@@ -54,6 +54,7 @@ public class HomeActivity extends Activity {
     static final String EXTRA_OPEN_APPS = "io.github.k8home.extra.OPEN_APPS";
     static final String EXTRA_OPEN_MEDIA = "io.github.k8home.extra.OPEN_MEDIA";
     static final String EXTRA_OPEN_MEDIA_HUB = "io.github.k8home.extra.OPEN_MEDIA_HUB";
+    static final String EXTRA_OPEN_SETTINGS = "io.github.k8home.extra.OPEN_SETTINGS";
     /** 1.0.15: 순정 지도 위 퀵 컨트롤 손잡이(NavBarService). 홈을 퀵 컨트롤이 열린 채 띄우고, 닫으면 지도로 돌아간다. */
     static final String EXTRA_OPEN_QUICK = "io.github.k8home.extra.OPEN_QUICK";
     static final String EXTRA_OPEN_USB_ALBUM_KEY = "io.github.k8home.extra.OPEN_USB_ALBUM_KEY";
@@ -558,7 +559,7 @@ public class HomeActivity extends Activity {
     private VoiceMemos memos;
     private int unmutedVolume = -1;
     private boolean pendingHome;
-    private boolean pendingApps, pendingMedia, pendingMediaHub, pendingQuick;
+    private boolean pendingApps, pendingMedia, pendingMediaHub, pendingQuick, pendingSettings;
     private String pendingMediaSource = "";
     private String pendingUsbAlbumKey = "", pendingUsbAlbumName = "";
     private final UsbMusicClient.StateListener usbClientListener = new UsbMusicClient.StateListener() {
@@ -622,6 +623,12 @@ public class HomeActivity extends Activity {
         return super.dispatchTouchEvent(event);
     }
 
+    private final Runnable deferredStockProfilePhotos = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed() || !activityResumed || !pageReady) return;
+            refreshStockProfilePhotos();
+        }
+    };
     private boolean syncOnReturn;
     private final Runnable resumeDeferredSync = new Runnable() {
         @Override public void run() {
@@ -1008,13 +1015,14 @@ public class HomeActivity extends Activity {
         pendingQuick = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaHub = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA_HUB, false);
+        pendingSettings = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_SETTINGS, false);
         pendingMediaSource = getIntent() != null ? getIntent().getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
         pendingUsbAlbumKey = getIntent() != null ? getIntent().getStringExtra(EXTRA_OPEN_USB_ALBUM_KEY) : null;
         if (pendingUsbAlbumKey == null) pendingUsbAlbumKey = "";
         pendingUsbAlbumName = getIntent() != null ? getIntent().getStringExtra(EXTRA_OPEN_USB_ALBUM_NAME) : null;
         if (pendingUsbAlbumName == null) pendingUsbAlbumName = "";
-        pendingHome = pendingApps || pendingQuick || pendingMedia || pendingMediaHub
+        pendingHome = pendingApps || pendingQuick || pendingMedia || pendingMediaHub || pendingSettings
             || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty();
         shortcuts = getSharedPreferences("shortcuts", MODE_PRIVATE);
         brightness = shortcuts.getInt("theme-brightness", -1);
@@ -1339,6 +1347,8 @@ public class HomeActivity extends Activity {
         } else if (!pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty()) {
             script = "window.K8Home.setMediaSource('usb'); window.K8Home.openUsbAlbum && window.K8Home.openUsbAlbum("
                 + javascriptString(pendingUsbAlbumKey) + "," + javascriptString(pendingUsbAlbumName) + ")";
+        } else if (pendingSettings) {
+            script = "window.K8Home.openSettings ? window.K8Home.openSettings() : window.K8Home.showPage('settings')";
         } else if (pendingMediaHub) {
             script = "window.K8Home.openMediaHub ? window.K8Home.openMediaHub() : window.K8Home.openMedia()";
         } else if (pendingMedia) {
@@ -1351,6 +1361,7 @@ public class HomeActivity extends Activity {
         pendingQuick = false;
         pendingMedia = false;
         pendingMediaHub = false;
+        pendingSettings = false;
         pendingMediaSource = "";
         pendingUsbAlbumKey = "";
         pendingUsbAlbumName = "";
@@ -1367,14 +1378,15 @@ public class HomeActivity extends Activity {
         pendingQuick = intent != null && intent.getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaHub = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA_HUB, false);
+        pendingSettings = intent != null && intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false);
         pendingMediaSource = intent != null ? intent.getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
         pendingUsbAlbumKey = intent != null ? intent.getStringExtra(EXTRA_OPEN_USB_ALBUM_KEY) : null;
         if (pendingUsbAlbumKey == null) pendingUsbAlbumKey = "";
         pendingUsbAlbumName = intent != null ? intent.getStringExtra(EXTRA_OPEN_USB_ALBUM_NAME) : null;
         if (pendingUsbAlbumName == null) pendingUsbAlbumName = "";
-        // 미디어·앱스로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
-        if ((pendingMedia || pendingMediaHub || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps
+        // 미디어·앱스·설정으로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
+        if ((pendingMedia || pendingMediaHub || pendingSettings || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps
                 || pendingQuick) && mapSlot.getVisibility() == View.VISIBLE) {
             mapLiveVisible = false;
             cancelMapFade();
@@ -1400,6 +1412,7 @@ public class HomeActivity extends Activity {
         cancelStreamWidgetRefresh();   // 홈이 가려진 뒤 예약한 위젯 재요청은 보내지 않는다(검수 test98)
         visibleLyricsKey = "";
         uiHandler.removeCallbacks(resumeDeferredSync);
+        uiHandler.removeCallbacks(deferredStockProfilePhotos);
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로
@@ -1428,7 +1441,7 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(speedTick);
         uiHandler.post(speedTick);
         uiHandler.removeCallbacks(tbtTick);
-        uiHandler.postDelayed(tbtTick, 600);
+        uiHandler.postDelayed(tbtTick, syncOnReturn ? 600 : 1200);
         syncHomeCallBanner();
         syncPhone();
         // 하단바 "목적지 검색" → 순정 통합 검색에서 순정 "<" 를 누르면 순정은 바로가기를 연 앱(테마 홈)으로 돌아온다.
@@ -1473,8 +1486,9 @@ public class HomeActivity extends Activity {
         syncProjection();
         if (media.source.isEmpty()) syncVehicle();   // 비동기 조회 중에는 이미 수신한 모드만 반영한다.
         // 홈 복귀 미세 슬라이드·긴 감속 애니메이션(340ms + 2프레임 대기) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
+        // 첫 냉부팅(syncOnReturn=false)에서는 직후 터치와 겹치지 않도록 1.4초 뒤로 미룬다.
         uiHandler.removeCallbacks(resumeDeferredSync);
-        uiHandler.postDelayed(resumeDeferredSync, 420);
+        uiHandler.postDelayed(resumeDeferredSync, syncOnReturn ? 420 : 1400);
         if (ThemePrefs.map2d(this) && !map2dShown()) applyMap2dSetting();   // USB 로 자료를 넣고 돌아온 경우
         setHomeMapActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
         if (splitMapPreview != null) {
@@ -2277,7 +2291,7 @@ public class HomeActivity extends Activity {
             + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ","
             + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ","
             + javascriptString(ThemePrefs.sideClimateMode(this)) + "," + javascriptString(ThemePrefs.callPopupMode(this)) + ","
-            + ThemePrefs.voiceOverlay(this) + ");"
+            + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
@@ -2321,7 +2335,8 @@ public class HomeActivity extends Activity {
         syncPhoto("split");
         syncPhoto("profile0");
         syncPhoto("profile1");
-        refreshStockProfilePhotos();
+        uiHandler.removeCallbacks(deferredStockProfilePhotos);
+        uiHandler.postDelayed(deferredStockProfilePhotos, 1100);
         if (!stockFrameLink.isEmpty()) web.evaluateJavascript("window.K8Home.photoChanged('stockframe'," + javascriptString(stockFrameLink) + ")", null);
     }
 
@@ -2536,7 +2551,7 @@ public class HomeActivity extends Activity {
         mapRevealWait = false;
         // 미디어·앱 목록으로 바로 가는 중이면 페이드는 하지 않는다. 다만 기다림은 풀어야 한다: 남겨 두면 대기 타이머까지 지운 뒤라
         // 꺼져 있던 테마가 미디어 바로가기로 켜진 경우 홈으로 돌아와도 지도가 계속 투명했다(검수 2026-12-01).
-        if (pendingMedia || pendingMediaHub || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps
+        if (pendingMedia || pendingMediaHub || pendingSettings || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps
                 || pendingQuick || isFinishing() || isDestroyed() || mapSlot.getVisibility() != View.VISIBLE || !mapLiveVisible) {
             syncMapFrame();   // 페이드 없이 풀림: 나중에 보일 때 applyMapLiveVisibility 가 바로 alpha 1
             return;
@@ -3766,6 +3781,13 @@ public class HomeActivity extends Activity {
             syncFlags();
             toast(on ? "MEDIA 버튼: 짧게 ccNC 미디어 허브 · 길게 순정 5W 미디어"
                     : "MEDIA 버튼 가로채기를 껐습니다.");
+        } else if ("setup-key-settings-toggle".equals(action)) {
+            boolean on = !ThemePrefs.setupKeySettings(this);
+            ThemePrefs.setSetupKeySettings(this, on);
+            if (on) PopupGuardService.start(this);
+            syncFlags();
+            toast(on ? "SETUP 버튼: 짧게 ccNC 설정 · 길게 순정 5W 설정"
+                    : "SETUP 버튼 연동을 껐습니다.");
         } else if ("home-settings".equals(action)) {
             if (!open(new Intent("android.settings.HOME_SETTINGS"))) {
                 toast("이 기기에서 홈 화면 설정을 열 수 없습니다.");
@@ -4527,7 +4549,9 @@ public class HomeActivity extends Activity {
      */
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
-        if ((code == CustomKeyGuard.KEYCODE_SHORTCUT_CUSTOM || code == CustomKeyGuard.KEYCODE_SHORTCUT_MEDIA)
+        if ((code == CustomKeyGuard.KEYCODE_SHORTCUT_CUSTOM
+                || code == CustomKeyGuard.KEYCODE_SHORTCUT_MEDIA
+                || code == CustomKeyGuard.KEYCODE_SHORTCUT_SETUP)
                 && CustomKeyGuard.handleActivityKey(this, event)) {
             return true;
         }

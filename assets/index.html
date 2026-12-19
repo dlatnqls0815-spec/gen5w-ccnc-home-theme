@@ -5891,7 +5891,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var searchRecent = [];
   var profileMode = 'detail';
   /* Switches that the native side owns: boot auto start and the bar over the stock navigation. */
-  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, quickWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true, mediaKeyHub:true, sideClimateMode:'off', callPopupMode:'banner', voiceOverlay:true };
+  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, quickWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true, mediaKeyHub:true, setupKeySettings:true, sideClimateMode:'off', callPopupMode:'banner', voiceOverlay:true };
   var profileSelected = 0;
   var editingProfileName = false;
   var standbyClockOptions = false;
@@ -5926,7 +5926,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function setThemeLanguage(code, persist) {
     var norm = normalizeThemeLang(code);
+    var prevLang = state.lang;
+    var curI18n = window.K8I18N && window.K8I18N.getLang ? window.K8I18N.getLang() : prevLang;
     state.lang = norm;
+    // 부팅 직후 syncFlags()가 현재 언어와 동일한 languageChanged를 보낼 때 앱 목록 캐시 파괴와 전체 DOM 재순회를 생략한다.
+    if (!persist && norm === prevLang && curI18n === norm) {
+      if (state.page === 'screenlayout') renderScreenLayoutStage();
+      return;
+    }
     // 먼저 언어 상태만 바꾸고 현재 화면을 1회만 다시 그린 뒤, 보이는 영역 우선·숨김 영역 지연 번역을 1회 실행한다.
     if (window.K8I18N) window.K8I18N.setLang(norm, { skipDom: true });
     lastClockKey = '';
@@ -8627,9 +8634,15 @@ button.detail-settings-row.switch-row .stock-row-note {
     [[3, .55, 0, .7, 1, .5, 0, .6, 1, .42, 1, .8, 0, .96], [4, .25, 1, 0, .6, .3, .5, 0, 1, 0, 1, .4]],
     [[4, .6, 0, 0, .6, .5, 0, 0, .72, 0, 0, .76], [2, .35, 1, .3, .7, .9, 1, .1, 1, .95, .55, 1.02]]
   ];
+  var hexRgbaCache = {};
   function hexRgba(hex, a) {
-    return 'rgba(' + parseInt(hex.substr(1, 2), 16) + ',' + parseInt(hex.substr(3, 2), 16) + ',' +
+    var k = hex + ':' + a;
+    var cached = hexRgbaCache[k];
+    if (cached) return cached;
+    cached = 'rgba(' + parseInt(hex.substr(1, 2), 16) + ',' + parseInt(hex.substr(3, 2), 16) + ',' +
       parseInt(hex.substr(5, 2), 16) + ',' + a + ')';
+    hexRgbaCache[k] = cached;
+    return cached;
   }
   function drawTileFacets(ctx, w, h, col) {
     var colors = TILE_FACET_COLORS[state.graphicStyle] || TILE_FACET_COLORS.A;
@@ -8710,6 +8723,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     usbvideo: 4, hev: 1, connect: 2, hmgapi: 7, media: 5, alerts: 3, mods: 8
   };
   var xmasTileImgs = {};
+  var pendingSeasonArt = {};
+  var seasonArtFlushFrame = 0;
+  var seasonArtFlushAfterSlide = false;
   function xmasArtIndexForTile(tileId, fallbackIdx) {
     if (tileId && XMAS_TILE_ART[tileId] !== undefined) return XMAS_TILE_ART[tileId] % XMAS_TILE_COUNT;
     return (fallbackIdx || 0) % XMAS_TILE_COUNT;
@@ -8725,6 +8741,75 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
     }
     xmasTileImgs = {};
+    pendingSeasonArt = {};
+    seasonArtFlushAfterSlide = false;
+    if (seasonArtFlushFrame) { window.cancelAnimationFrame(seasonArtFlushFrame); seasonArtFlushFrame = 0; }
+  }
+  function flushPendingSeasonArt() {
+    seasonArtFlushFrame = 0;
+    if (slide && !slide.committing) {
+      seasonArtFlushAfterSlide = true;
+      return;
+    }
+    seasonArtFlushAfterSlide = false;
+    var map = pendingSeasonArt;
+    pendingSeasonArt = {};
+    var hasAny = false;
+    for (var mk in map) { if (Object.prototype.hasOwnProperty.call(map, mk)) { hasAny = true; break; } }
+    if (!hasAny || !hasSeasonTheme()) return;
+    // 슬라이드 중 연쇄 레이아웃·재그리기를 막기 위해 로드된 테마 타일 이미지를 한 프레임에 묶어 1회만 읽고 그린다.
+    // 숨겨진 패널(clientWidth===0)도 이전 측정 크기(k8W/k8H)가 있으면 바로 그려 캐시 무효화를 막는다.
+    var list = document.querySelectorAll('.apps-view canvas');
+    var toPaint = [];
+    var touchedPanels = [];
+    for (var j = 0; j < list.length; j++) {
+      var c = list[j];
+      var tid = c.getAttribute('data-tile-id');
+      var col = parseInt(c.getAttribute('data-col'), 10) || 0;
+      if (!map[xmasArtIndexForTile(tid, col)]) continue;
+      var cw = c.clientWidth, ch = c.clientHeight;
+      var pw = cw > 0 && ch > 0 ? cw : (c.k8W > 0 && c.k8H > 0 ? c.k8W : 0);
+      var ph = cw > 0 && ch > 0 ? ch : (c.k8W > 0 && c.k8H > 0 ? c.k8H : 0);
+      if (pw > 0 && ph > 0) {
+        toPaint.push({ c: c, w: pw, h: ph });
+        var panel = c.parentNode && c.parentNode.parentNode && c.parentNode.parentNode.parentNode;
+        if (panel && touchedPanels.indexOf(panel) < 0) touchedPanels.push(panel);
+      } else {
+        c.removeAttribute('data-painted-size');
+      }
+    }
+    for (var p = 0; p < toPaint.length; p++) {
+      paintTileCanvas(toPaint[p].c, toPaint[p].w, toPaint[p].h);
+    }
+    var dw = getDeckWidth();
+    if (dw > 0) {
+      var sig = appsContainerSig(dw);
+      for (var tp = 0; tp < touchedPanels.length; tp++) {
+        if (!appsCanvasesNeedPaint(touchedPanels[tp])) touchedPanels[tp].__k8PaintSig = sig;
+      }
+    }
+    var thirdId = state.homeThirdTile || 'phone';
+    if (map[xmasArtIndexForTile(thirdId, 3)]) {
+      lastPhoneCardKey = '';
+      drawPhoneCardCanvas();
+      if (state.page === 'screenlayout' && (state.slTab === 'theme' || state.slTab === 'home')) { lastSlPreviewKey = ''; drawScreenLayoutPreview(); }
+    }
+  }
+  function scheduleSeasonArtFlush() {
+    if (slide && !slide.committing) {
+      seasonArtFlushAfterSlide = true;
+      return;
+    }
+    if (seasonArtFlushFrame) return;
+    seasonArtFlushFrame = window.requestAnimationFrame(flushPendingSeasonArt);
+  }
+  function preloadApps1SeasonImgs() {
+    if (!hasSeasonTheme() || document.hidden) return;
+    var shown = state.reordering ? state.appTiles : state.appTiles.filter(function (t) { return !tileHidden(t); });
+    var count = Math.min(tilesPerPage, shown.length);
+    for (var i = 0; i < count; i++) {
+      getXmasTileImg(xmasArtIndexForTile(shown[i].id, i % 6));
+    }
   }
   function getXmasTileImg(artIdx) {
     var theme = state.seasonTheme;
@@ -8741,21 +8826,8 @@ button.detail-settings-row.switch-row .stock-row-note {
         img.onload = function () {
           xmasTileImgGen++;
           if (state.seasonTheme !== loadedTheme || isThemeDay() !== loadedDay) return;
-          var list = document.querySelectorAll('.apps-view canvas');
-          for (var j = 0; j < list.length; j++) {
-            var c = list[j];
-            var tid = c.getAttribute('data-tile-id');
-            var col = parseInt(c.getAttribute('data-col'), 10) || 0;
-            if (xmasArtIndexForTile(tid, col) !== loadedIdx) continue;
-            if (c.clientWidth > 0 && c.clientHeight > 0) paintTileCanvas(c);
-            else c.removeAttribute('data-painted-size');
-          }
-          var thirdId = state.homeThirdTile || 'phone';
-          if (xmasArtIndexForTile(thirdId, 3) === loadedIdx) {
-            lastPhoneCardKey = '';
-            drawPhoneCardCanvas();
-            if (state.page === 'screenlayout' && (state.slTab === 'theme' || state.slTab === 'home')) { lastSlPreviewKey = ''; drawScreenLayoutPreview(); }
-          }
+          pendingSeasonArt[loadedIdx] = true;
+          scheduleSeasonArtFlush();
         };
       })(theme, day, idx);
       img.src = dir + '/' + sub + 'tile-' + idx + '.jpg';
@@ -8909,10 +8981,49 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!canvases.length) return true;
     for (var i = 0; i < canvases.length; i++) {
       var c = canvases[i];
-      if (!(c.clientWidth > 0 && c.clientHeight > 0)) continue;
-      if (c.getAttribute('data-painted-size') !== tilePaintSig(c, c.clientWidth, c.clientHeight)) return true;
+      var cw = c.clientWidth > 0 ? c.clientWidth : (c.k8W || 0);
+      var ch = c.clientHeight > 0 ? c.clientHeight : (c.k8H || 0);
+      if (!(cw > 0 && ch > 0)) continue;
+      if (c.getAttribute('data-painted-size') !== tilePaintSig(c, cw, ch)) return true;
     }
     return false;
+  }
+
+  function bindAppsPanelClick(container) {
+    if (!container || container.__k8TileClickBound) return;
+    container.__k8TileClickBound = true;
+    container.addEventListener('click', function (ev) {
+      var art = ev.target;
+      while (art && art !== container && art.nodeType === 1 && !art.hasAttribute('data-idx')) art = art.parentNode;
+      if (!art || art === container || !art.hasAttribute('data-idx')) return;
+      var tid = art.getAttribute('data-tile-id');
+      var tile = null;
+      if (tid) {
+        for (var i = 0; i < state.appTiles.length; i++) {
+          if (state.appTiles[i].id === tid) { tile = state.appTiles[i]; break; }
+        }
+      }
+      if (!tile) {
+        var idx = parseInt(art.getAttribute('data-idx'), 10);
+        var shown = state.reordering ? state.appTiles : state.appTiles.filter(function (t) { return !tileHidden(t); });
+        tile = shown[idx] || null;
+      }
+      if (!tile) return;
+      var moveBtn = closestMove(ev.target);
+      if (moveBtn) {
+        if (!state.reordering) return;
+        ev.stopPropagation();
+        if (moveBtn.hasAttribute('data-del')) { removeUserShortcut(tile.id); return; }
+        if (moveBtn.hasAttribute('data-hide')) {
+          setTileHidden(tile, !tileHidden(tile));
+          saveDisplay();
+          renderAppTilesPage(state.page);
+        }
+        return;
+      }
+      if (state.reordering) return;
+      handleTileAction(tile);
+    });
   }
 
   /* ====== Build & Render Views ====== */
@@ -8920,58 +9031,35 @@ button.detail-settings-row.switch-row .stock-row-note {
     var targetPage = isAppsPage(page) ? page : (isAppsPage(state.page) ? state.page : 'apps1');
     var container = appsPanelFor(targetPage);
     if (!container) return;
-    container.innerHTML = '';
+    bindAppsPanelClick(container);
     setClass(container, 'reordering', state.reordering);
     var startIdx = appPages.indexOf(targetPage) * tilesPerPage;
     var shown = state.reordering ? state.appTiles : state.appTiles.filter(function (t) { return !tileHidden(t); });
     var slice = shown.slice(startIdx, startIdx + tilesPerPage);
-
-    slice.forEach(function (tile, localIdx) {
+    var parts = [];
+    for (var localIdx = 0; localIdx < slice.length; localIdx++) {
+      var tile = slice[localIdx];
       var globalIdx = startIdx + localIdx;
-      var el = document.createElement('article');
-      el.className = 'app-tile chamfer-both' + (tileHidden(tile) ? ' tile-hidden' : '');
-      // ccNC cards share one tone; per-app colours are no longer painted.
-      el.setAttribute('data-idx', String(globalIdx));
-
-      var badgeHtml = tile.badge ? '<span class="app-badge">' + tile.badge + '</span>' : '';
       var isHid = tileHidden(tile);
+      var badgeHtml = tile.badge ? '<span class="app-badge">' + tile.badge + '</span>' : '';
       var hideBtnHtml = tile.user ? '<button type="button" class="reorder-btn" data-hide="1" data-del="1" title="삭제" aria-label="삭제">삭제</button>' :
         tile.id === 'ccnctheme' ? '' :   // 설정으로 돌아갈 길이라 숨기지 않는다
         '<button type="button" class="reorder-btn" data-hide="1" title="' + (isHid ? '보이기' : '숨기기') + '" aria-label="' + (isHid ? '보이기' : '숨기기') + '">' +
         (isHid ? '보이기' : '숨기기') + '</button>';
-      el.innerHTML =
-        '<div class="app-tile-art">' + badgeHtml +
-          '<canvas data-tile-id="' + tile.id + '" data-col="' + (localIdx % 6) + '" data-color="' + tile.color + '"></canvas>' +
-        '</div>' +
-        '<div class="app-tile-caption">' +
-          '<strong>' + escapeText(tile.label) + '</strong>' + hideBtnHtml +   // 1.0.11: 사용자 바로가기 앱 이름에 <·& 가 있어도 깨지지 않게
-        '</div>';
-
-      var launch = document.createElement('button');
-      launch.type = 'button';
-      launch.className = 'app-tile-launch';
-      launch.setAttribute('aria-label', tile.label);
-      el.appendChild(launch);
-
-      el.addEventListener('click', function (ev) {
-        var moveBtn = closestMove(ev.target);
-        if (moveBtn) {
-          if (!state.reordering) return;
-          ev.stopPropagation();
-          if (moveBtn.hasAttribute('data-del')) { removeUserShortcut(tile.id); return; }
-          if (moveBtn.hasAttribute('data-hide')) {
-            setTileHidden(tile, !tileHidden(tile));
-            saveDisplay();
-            renderAppTilesPage(state.page);
-          }
-          return;
-        }
-        if (state.reordering) return;
-        handleTileAction(tile);
-      });
-
-      container.appendChild(el);
-    });
+      var safeLabel = escapeText(tile.label);
+      parts.push(
+        '<article class="app-tile chamfer-both' + (isHid ? ' tile-hidden' : '') + '" data-idx="' + globalIdx + '" data-tile-id="' + escapeText(tile.id) + '">' +
+          '<div class="app-tile-art">' + badgeHtml +
+            '<canvas data-tile-id="' + escapeText(tile.id) + '" data-col="' + (localIdx % 6) + '" data-color="' + tile.color + '"></canvas>' +
+          '</div>' +
+          '<div class="app-tile-caption">' +
+            '<strong>' + safeLabel + '</strong>' + hideBtnHtml +   // 1.0.11: 사용자 바로가기 앱 이름에 <·& 가 있어도 깨지지 않게
+          '</div>' +
+          '<button type="button" class="app-tile-launch" aria-label="' + safeLabel + '"></button>' +
+        '</article>'
+      );
+    }
+    container.innerHTML = parts.join('');
     if (paintAppTiles(container)) {
       appsPageRendered[targetPage] = true;
       var dw = getDeckWidth();
@@ -12340,7 +12428,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (typeof scheduleMapSlotCheck === 'function') scheduleMapSlotCheck(60);
   }
   window.addEventListener('resize', refreshViewportUnits);
-  setTimeout(refreshViewportUnits, 600);
+  setTimeout(function checkInitViewportUnits() {
+    if (touchBusy()) { setTimeout(checkInitViewportUnits, 300); return; }
+    refreshViewportUnits();
+  }, 600);
 
   /* 곡 정보가 넘김·끌기 중에 오면 화면 갱신(레이아웃 다시 계산·지도 위치 알림)을 손을 뗀 뒤로 미룬다. 여러 번 와도 한 번만. */
   var statusTimer = 0;
@@ -13038,7 +13129,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'frame') return ['frame', langK, state.bgMode].join('|');
     if (tab === 'standby') return ['standby', langK, state.standbyMode, state.standbyClock, standbyClockOptions ? 1 : 0].join('|');
     if (tab === 'theme') return ['theme', langK, state.seasonTheme, state.themeLightMode, resolvedThemeTone(), state.separateThemes ? 1 : 0, state.dayTheme, state.nightTheme, state.cardStyle, state.bgMode, state.graphicStyle, clockUses24Hours() ? 1 : 0, state.warmth.enabled ? 1 : 0, state.warmth.level, state.warmth.start, state.warmth.end, themePickerOpen ? 1 : 0, langPickerOpen ? 1 : 0].join('|');
-    if (tab === 'buttons') return ['buttons', langK, flags.autoStart ? 1 : 0, flags.customKeyHome ? 1 : 0, flags.mediaKeyHub ? 1 : 0, state.touchBeep ? 1 : 0].join('|');
+    if (tab === 'buttons') return ['buttons', langK, flags.autoStart ? 1 : 0, flags.customKeyHome ? 1 : 0, flags.mediaKeyHub ? 1 : 0, flags.setupKeySettings ? 1 : 0, state.touchBeep ? 1 : 0].join('|');
     if (tab === 'navbar') return ['navbar', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.navBar ? 1 : 0, flags.navBarAlways ? 1 : 0, flags.corners ? 1 : 0, flags.sideClimateMode || 'off', flags.callPopupMode || 'banner', flags.voiceOverlay ? 1 : 0].join('|');
     if (tab === 'media') return ['media', langK, flags.lyrics ? 1 : 0, lyrPreNoteText(), lyrPreButton('short')].join('|');
     if (tab === 'profile') return ['profile', langK, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
@@ -13222,6 +13313,8 @@ button.detail-settings-row.switch-row .stock-row-note {
             '즐겨찾기(☆) 버튼을 짧게 누르면 ccNC 테마, 길게 누르면 순정 5W 홈으로 이동합니다.') +
           switchRow('data-host="media-key-hub-toggle"', 'theme-media-key-hub', '차량 MEDIA 버튼 연동', flags.mediaKeyHub,
             '차량 MEDIA 버튼을 짧게 누르면 ccNC 미디어 첫 화면, 길게 누르면 순정 5W 미디어 화면을 엽니다.') +
+          switchRow('data-host="setup-key-settings-toggle"', 'theme-setup-key-settings', '차량 SETUP 버튼 연동', flags.setupKeySettings,
+            '차량 SETUP 버튼을 짧게 누르면 ccNC 설정, 길게 누르면 순정 5W 설정 화면을 엽니다.') +
           switchRow('data-local="toggle-touch-beep"', 'theme-touch-beep', '터치 효과음', state.touchBeep,
             '테마 화면의 단추를 누를 때 순정과 같은 비프음을 냅니다. 순정 비프음 설정을 끄면 테마에서도 나지 않을 수 있습니다.') +
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row');
@@ -14896,10 +14989,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (next === 'standby' || prev === 'standby') offsetPanel(standbyXmasArt, 0);
     }
     setHidden(document.getElementById('view-home'), next !== 'home');
-    ensureAppsPanels();
+    if (isAppsPage(next)) appsPanelFor(next);
     for (var ai = 0; ai < appPages.length; ai++) {
       var ap = appPages[ai];
-      var apEl = appsPanelFor(ap);
+      var apEl = appsPagePanels[ap] || (ap === 'apps1' ? document.getElementById('view-apps') : null);
       if (apEl) setHidden(apEl, next !== ap);
     }
     var ccnc = isCcncPage(next);
@@ -15304,7 +15397,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   // 초기 로드 유휴 시점과 카드 배치 변경 후 apps1~apps4를 1페이지씩 시간차로 화면 밖 실제 크기에 미리 그려
   // 전체 메뉴 어느 페이지로 넘겨도 첫 프레임 캔버스 생성 끊김과 아이콘 비율 왜곡을 없앤다.
-  // 사용자가 연 페이지는 즉시 그리고, 숨은 앱 목록만 유휴 시간에 한 쪽씩 준비한다.
+  // 홈 첫 화면 표시가 끝난 뒤 바로 인접한 apps1(1쪽)만 가볍게 준비하고, 나머지 숨은 페이지(apps2~apps5)는 5초 유휴 뒤 한 쪽씩 준비한다.
   function warmupSingleAppsPage(page) {
     var el = appsPanelFor(page);
     if (!el || !el.hidden) return;
@@ -15318,6 +15411,19 @@ button.detail-settings-row.switch-row .stock-row-note {
     el.style.webkitTransform = el.style.transform = '';
     el.__k8Tx = null;
     el.style.visibility = '';
+  }
+
+  var apps1WarmupTimer = 0;
+  function queueApps1Warmup(delay) {
+    window.clearTimeout(apps1WarmupTimer);
+    apps1WarmupTimer = 0;
+    if (document.hidden || appsPageRendered.apps1 || !appsPageUsed('apps1') || (homeOrder && homeOrder.indexOf(state.page) < 0)) return;
+    apps1WarmupTimer = window.setTimeout(function () {
+      apps1WarmupTimer = 0;
+      if (document.hidden || appsPageRendered.apps1 || !appsPageUsed('apps1') || (homeOrder && homeOrder.indexOf(state.page) < 0)) return;
+      if (touchBusy()) { queueApps1Warmup(350); return; }
+      warmupSingleAppsPage('apps1');
+    }, delay);
   }
 
   function queueAppsWarmup(delay) {
@@ -15348,6 +15454,17 @@ button.detail-settings-row.switch-row .stock-row-note {
     queueAppsWarmup(baseDelay);
   }
   scheduleAppsWarmup(5000);
+  if (hasSeasonTheme()) preloadApps1SeasonImgs();
+  // 홈 첫 프레임이 화면에 그려진 직후(2 rAF + 80ms) 인접 apps1 1쪽만 선행 준비해 직후 터치 지연을 없앤다.
+  if (window.requestAnimationFrame) {
+    window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(function () {
+        queueApps1Warmup(80);
+      });
+    });
+  } else {
+    queueApps1Warmup(180);
+  }
 
   function syncNativeMapSlot() {
     syncNativeSplitMap();
@@ -15478,6 +15595,18 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.history.length = 0;
       state.history.push('home');
     },
+    // 1.0.122: 차량 SETUP 버튼: ccNC 설정 화면으로 바로 이동. 뒤로는 홈.
+    openSettings: function () {
+      if (mediaBarEditorOpen) closeMediaBarEditor();
+      if (sheetOpen) closeSheet();
+      if (qcDraft) closeQuickEditor();
+      hideQuickDrawerNow();
+      settingsSection = '';
+      if (state.page === 'settings') renderSettingsStage();
+      else navigateTo('settings');
+      state.history.length = 0;
+      state.history.push('home');
+    },
     // 내비 시트 ⑪(앨범 그림): USB 음악 화면의 그 앨범 곡 목록으로.
     openUsbAlbum: function (key, name) {
       if (mediaBarEditorOpen) closeMediaBarEditor();
@@ -15571,14 +15700,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (wasShown !== map2dState.shown) discardOldMapSnapshot();
       syncMap2dRow();
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings) {
       var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel;
       var scMode = sideClimateMode === 'rail' || sideClimateMode === true ? 'rail' : sideClimateMode === 'align' ? 'align' : 'off';
       var cpMode = callPopupMode === 'split' ? 'split' : callPopupMode === 'off' ? 'off' : 'banner';
       flags = { autoStart:autoStart === true, navBar:navBar === true, corners:corners === true, naviSkin:naviSkin === true,
         stockWrite:stockWrite === true, soundWrite:soundWrite === true, quickWrite:quickWrite !== false,
         customKeyHome:customKeyHome === true, navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false,
-        mediaKeyHub:mediaKeyHub !== false, extensionBar:extensionBar === true,
+        mediaKeyHub:mediaKeyHub !== false, setupKeySettings:setupKeySettings !== false, extensionBar:extensionBar === true,
         extensionPanel:extensionPanel === true, sideClimateMode:scMode,
         callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false };
       qcState.quickWrite = flags.quickWrite;
@@ -15599,6 +15728,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (customKeyOut) customKeyOut.textContent = i18nT(flags.customKeyHome ? '켜짐' : '꺼짐');
       var mediaKeyOut = document.getElementById('theme-media-key-hub');
       if (mediaKeyOut) mediaKeyOut.textContent = i18nT(flags.mediaKeyHub ? '켜짐' : '꺼짐');
+      var setupKeyOut = document.getElementById('theme-setup-key-settings');
+      if (setupKeyOut) setupKeyOut.textContent = i18nT(flags.setupKeySettings ? '켜짐' : '꺼짐');
       var soundOut = document.getElementById('theme-sound-write');
       if (soundOut) soundOut.textContent = i18nT(flags.soundWrite ? '켜짐' : '꺼짐');
       var quickOut = document.getElementById('theme-quick-write');
@@ -17430,6 +17561,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var endPage = slide.committing ? slide.next : state.page;
     var hadMap = !!slide.mapHome;
     slide = null;
+    if (seasonArtFlushAfterSlide) scheduleSeasonArtFlush();
     if (hadMap) {
       if (endPage === 'home' && mapAlive && document.getElementById('qc-drawer').hidden) {
         // 웹 화면이 홈 첫 프레임을 먼저 그린 뒤 순정 지도를 다시 보인다(같은 프레임에 겹치면 120ms 끊김, 실차)
@@ -17474,7 +17606,6 @@ button.detail-settings-row.switch-row .stock-row-note {
   function createSlide(next, direction) {
     finishViewAnim(true);
     clearPageSlide();
-    ensureAppsPanels();
     var current = panelFor(state.page);
     var preview = panelFor(next);
     // 레이아웃 읽기(deck/shell 크기)를 DOM 변경 전에 한 번에 끝내 첫 터치 프레임의 강제 동기 리플로우를 막는다.
@@ -17547,11 +17678,15 @@ button.detail-settings-row.switch-row .stock-row-note {
     // requestAnimationFrame으로 매 프레임 ease-out 보간해 중간 프레임 끊김·점프를 원천 차단한다.
     pending.settling = true;
     pending.commitTarget = commit ? pending.next : '';
+    var kickAt = perfNow();
     var startTime = 0;
     function step() {
       if (slide !== pending) return;
       var nowMs = perfNow();
-      if (!startTime) startTime = nowMs - 16;
+      if (!startTime) {
+        var maxLead = Math.min(64, Math.round(ms * 0.4));
+        startTime = Math.max(kickAt, nowMs - maxLead);
+      }
       var t = Math.min(1, (nowMs - startTime) / ms);
       var ease = 1 - Math.pow(1 - t, 3);
       var pos = startOffset + (end - startOffset) * ease;
@@ -18188,7 +18323,9 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   window.addEventListener('resize', function () {
     cancelGesture();
-    cachedDeckWidth = 0;
+    var prevDeckW = cachedDeckWidth;
+    var nextDeckW = deck ? deck.clientWidth : 0;
+    cachedDeckWidth = nextDeckW > 0 ? nextDeckW : 0;
     lastHomeLayoutSig = '';
     lastMediaCardFastKey = '';
     lastPhoneCardFastKey = '';
@@ -18199,7 +18336,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (bbThumb) bbThumb.k8ArtFastKey = '';
     var detAlbum = document.getElementById('detail-album-canvas');
     if (detAlbum) detAlbum.k8ArtFastKey = '';
-    invalidateAppsPaintSigs();
+    if (prevDeckW > 0 && nextDeckW !== prevDeckW) invalidateAppsPaintSigs();
     layoutHomeCards();
     drawWallpaper();
     fitCcncCanvas(true);

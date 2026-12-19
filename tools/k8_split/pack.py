@@ -11,7 +11,7 @@ from zipfile import ZipFile, ZIP_STORED
 from build import HMG, OUT, PACK_VERSION, PRIVATE
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from build_nemesis import HOME_PACKAGE_VERSION, HOME_PACKAGE_ID, entry
+from build_nemesis import HOME_PACKAGE_VERSION, HOME_VERSION_CODE, HOME_PACKAGE_ID, entry
 
 DEST = PRIVATE / f'k8-{HOME_PACKAGE_VERSION}-pc'
 HOME = f'Gen5W-ccNC-Home-NEMESIS-{HOME_PACKAGE_VERSION}-USB.zip'

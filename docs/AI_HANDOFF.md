@@ -1,5 +1,19 @@
 # K8 Gen5W 홈
 
+## 1.0.122 · 차량 SETUP 버튼 연동·모서리 버튼 KitKat 보정 + 빌드/USB 버전 자동화 + 앱 목록 직후 반응 개선 (2026-12-19, PC·에뮬레이터 검증, 실차 미설치)
+
+- **차량 SETUP 버튼 연동 및 모서리 버튼 보정 (`CustomKeyGuard.java`, `PopupGuardService.java`, `ThemePrefs.java`, `CornerService.java`, `assets/corners.html`, `assets/index.html`, `assets/i18n.js`, `HomeActivity.java`)**:
+  - 차량 SETUP 물리 키(`KEYCODE_SHORTCUT_SETUP=267`·`SETUP_SHORTCUT` 백업 브로드캐스트): 짧게 누르면 ccNC 설정(`openSettings`), 길게 누르면 순정 5W 설정 탈출구(`openStockSettings`) 실행(후방·통화 중 개입 안 함, 테마 설정 스위치 `setup-key-settings` 기본 켜짐).
+  - 모서리 버튼(`assets/corners.html`, `CornerService.java`): KitKat WebView 기본 `minimumFontSize(8px)`로 `1rem`이 클램핑되어 `.thumb(100rem)`가 800×800px로 깨지던 문제를 `setMinimumFontSize(1)` + 고정 px 기본값 + `applyFit()` 실측 px 적용으로 수정.
+- **빌드·USB 묶음 도구 버전 자동화 (`tools/build_nemesis.py`, `build.py`, `tools/k8_split/pack.py`, `tools/k8_split/check_packages.py`, `tools/test_build_version.py`)**:
+  - `tools/build_nemesis.py`의 고정 `HOME_PACKAGE_VERSION`을 제거하고 `AndroidManifest.xml`에서 `versionName`/`versionCode`를 동적 로딩. `build_home()`은 순수 파이썬 AXML 파서(`read_apk_version()`)로 `--home-apk` 이진 매니페스트의 실제 버전을 직접 읽어 USB zip 이름과 `package-version`을 생성(이전 버전 APK를 묶을 때 다른 버전 파일 덮어쓰기 차단).
+  - `build.py` `--output` 생략 시 `build/k8home-<versionName>.apk` 자동 출력·불일치 경고, `check_packages.py` `versionCode` 16진수 자동 검증(`0x{HOME_VERSION_CODE:x}`). `tools/test_build_version.py` 통과(`1.0.118`/`1.0.121`/`0.5.0-test100` 비덮어쓰기 검증).
+- **홈 실행 직후 앱 목록(`apps1`) 반응 개선 (`assets/index.html`, `HomeActivity.java`, `tools/startup_check.cjs`)**:
+  - 원인: ① `1.0.118` 이후 `apps1`도 5초 지연되어 첫 탭 시 동기 DOM 6회 개별 파싱·`ensureAppsPanels()`·캔버스 6개 그리기가 집중됨 ② 부팅 직후 `syncFlags()`의 동일 언어 `languageChanged('ko','auto')`가 무조건 `invalidateAppsCache()`·전체 DOM 재순회를 실행해 캐시를 날림 ③ 시즌 테마 JPEG 6장이 첫 탭에서 로드되며 슬라이드 도중 `img.onload` 6회 연쇄 재그리기·숨은 캐시 무효화 발생 ④ 냉부팅 420~600ms 구간 부가 동기화 충돌.
+  - 수정: `renderAppTilesPage()` 단일 `innerHTML` + 위임 클릭(`bindAppsPanelClick`), 미사용 `view-apps2~5` 선행 생성 제거, 홈 첫 프레임 직후(2 rAF+80ms) `apps1` 1쪽만 선행 준비(`apps2~5`는 5초 유휴 유지), `setThemeLanguage()` 동일 언어 조기 반환, 시즌 테마 `apps1` 이미지 선행 디코드·`img.onload` 배칭/슬라이드 중 지연·숨은 캔버스 `k8W/k8H` 직접 갱신, `HomeActivity` 냉부팅 `resumeDeferredSync`(1400ms)·`tbtTick`(1200ms)·`refreshStockProfilePhotos`(1100ms) 지연.
+  - **에뮬레이터 비교(`emulator-5580`, `citypop`, 각 14회 중앙값)**: 즉시 터치(140ms) `clickDur` `31 → 5ms`(-83.9%), `tapFirst` `134 → 128ms`, `unsettled 0`; 대기 터치(3500ms) `clickDur` `38 → 15ms`, `tapFirst` `135 → 124ms`, `tapSettled` `485 → 462ms`. 사진 `captures/apps-122/apps1-emu.png`(커밋 제외).
+- **검증**: `legacy_clamp` 0건, `c30_check` 0곳(`corners.html` 포함), `bar_guard` 32개 일치, `startup_check` 통과(`apps1:374ms`, `apps2:5072ms`, `apps3:5555ms`), `test_build_version` 통과, `k8_split/pack.py`+`check_packages.py` `K8_PACKAGES_OK`(`1.0.122`/`0x15e`), `test_nav_lanes`/`test_lyrics_cache`/`top_status_check`/`map_snapshot_check` 통과. 에뮬레이터 `apps1` 위임 클릭·언어 전환(`ko↔en`) 통과, `emu_scenario_suite.cjs` `SCENARIO_SUITE_OK`(S1~S6, 60초 소크 동일 PID `16695`, 크래시/ANR 0). 검수본 `deliverables/검수전/k8home-1.0.122.apk`(sha256 `301e6137…`), `Gen5W-ccNC-Home-NEMESIS-1.0.122-USB.zip`(sha256 `09ebf9b5…`). 미확인: 실차 SETUP 물리 키, 실차 모서리 버튼, 실차 시동 직후 `apps1` 체감 반응.
+
 ## 1.0.121 · 분할 칸 페이지 순환 + 홈 2D 지도 테마별 도착 표시 (2026-12-19, PC·에뮬레이터 검증, 실차 미설치)
 
 - **분할 칸 순환(`assets/split_panel.html`)**: 마지막 페이지에서 위로 밀면 첫 페이지, 첫 페이지에서 아래로 밀면 마지막 페이지(사용자 요청: 끝에서 막힘). 넘어갈 페이지를 잠깐 끝 다음(또는 첫 앞, `top: N*100%` / `-100%`) 자리로 옮겨 이어지게 밀고(`wrapPrep`), 170ms 슬라이드 뒤 제자리로 돌리고 애니메이션 없이 맞춤(`finishWrap` → `goToPage(t, true, false, true)`, 새 인자 `noAnim`). 끌던 중엔 고무줄(0.25배) 대신 넘어갈 페이지가 보임(1장뿐이면 예전 고무줄). 순환 중 새 터치·페이지 목록 변경(`syncPageLayout`)은 먼저 마무리. 위젯 모드는 애니메이션 없이 바로.

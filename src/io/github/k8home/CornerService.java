@@ -320,6 +320,7 @@ public final class CornerService extends Service {
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setTextZoom(100);
+        settings.setMinimumFontSize(1);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);
@@ -338,7 +339,8 @@ public final class CornerService extends Service {
                 if (!PAGE.equals(url)) return;
                 loaded.evaluateJavascript(
                     "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(CornerService.this) + "');"
-                    + "window.K8CornerView.part('" + (isKeys ? "keys" : "media") + "')", null);
+                    + "window.K8CornerView.part('" + (isKeys ? "keys" : "media") + "');"
+                    + "window.K8CornerView.fit && window.K8CornerView.fit()", null);
                 if (isKeys) keysReady = true;
                 else {
                     mediaReady = true;
@@ -428,6 +430,13 @@ public final class CornerService extends Service {
             }
             attached = true;
             UsbMusicClient.get(this).setClientActive("corner", true, "usb".equals(media.source));
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    if (!attached) return;
+                    if (keysReady && keys != null) keys.evaluateJavascript("window.K8CornerView && window.K8CornerView.fit && window.K8CornerView.fit()", null);
+                    if (mediaReady && mediaBox != null) mediaBox.evaluateJavascript("window.K8CornerView && window.K8CornerView.fit && window.K8CornerView.fit()", null);
+                }
+            });
             pushMedia();
         } catch (RuntimeException failure) {
             Log.w(TAG, "overlay window was refused", failure);

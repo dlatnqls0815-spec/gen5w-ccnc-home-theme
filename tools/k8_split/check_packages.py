@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import zipfile
-from pack import HOME, EXTRA, DEST, PACK_VERSION, HOME_PACKAGE_VERSION, TEMPLATE
+from pack import HOME, EXTRA, DEST, PACK_VERSION, HOME_PACKAGE_VERSION, HOME_VERSION_CODE, TEMPLATE
 
 root = Path(__file__).resolve().parents[2]
 bench = root/'private/k8-overlay-bench'
@@ -86,5 +86,6 @@ with tempfile.TemporaryDirectory() as temp:
         minimum = re.search(r'android:minSdkVersion.*?\(type 0x10\)0x([0-9a-f]+)',info)
         assert not minimum or int(minimum[1],16)<=19
         if name=='k8-home.apk':
-            assert f'versionName(0x0101021c)="{HOME_PACKAGE_VERSION}"' in info and 'versionCode(0x0101021b)=(type 0x10)0x15c' in info
+            assert (f'versionName(0x0101021c)="{HOME_PACKAGE_VERSION}"' in info
+                    and f'versionCode(0x0101021b)=(type 0x10)0x{HOME_VERSION_CODE:x}' in info)
     print('K8_PACKAGES_OK')

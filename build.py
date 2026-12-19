@@ -3,12 +3,26 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+
+
+def read_manifest_version(manifest_path=None):
+    path = Path(manifest_path) if manifest_path is not None else (ROOT / "AndroidManifest.xml")
+    root = ET.parse(path).getroot()
+    version_name = (root.attrib.get(ANDROID_NS + "versionName") or "").strip()
+    version_code_raw = (root.attrib.get(ANDROID_NS + "versionCode") or "").strip()
+    if not version_name or not version_code_raw:
+        raise ValueError(f"{path}: missing android:versionName or android:versionCode")
+    return version_name, int(version_code_raw, 0)
 
 
 def run(*args):
@@ -142,6 +156,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument("--jdk", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, help="Output APK path (default: build/k8home-<versionName>.apk)")
     args = parser.parse_args()
-    build(args.sdk, args.jdk, args.output)
+    version_name, version_code = read_manifest_version()
+    output = args.output or (ROOT / "build" / f"k8home-{version_name}.apk")
+    m = re.fullmatch(r"k8home-(\d+\.\d+\.\d+.*)\.apk", output.name)
+    if m and m.group(1) != version_name:
+        sys.stderr.write(
+            f"주의: 출력 파일명 버전({m.group(1)})이 AndroidManifest.xml({version_name}, code={version_code})과 다릅니다.\n"
+        )
+    build(args.sdk, args.jdk, output)

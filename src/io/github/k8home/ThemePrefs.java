@@ -18,6 +18,7 @@ final class ThemePrefs {
     private static final String QUICK_WRITE = "stock-quick-write";
     private static final String CUSTOM_KEY_HOME = "custom-key-home";
     private static final String MEDIA_KEY_HUB = "media-key-hub";
+    private static final String SETUP_KEY_SETTINGS = "setup-key-settings";
     private static final String NAV_BAR_ALWAYS = "nav-bar-always";
     private static final String LANGUAGE = "theme-language";
 
@@ -195,6 +196,15 @@ final class ThemePrefs {
 
     static void setMediaKeyHub(Context context, boolean value) {
         of(context).edit().putBoolean(MEDIA_KEY_HUB, value).apply();
+    }
+
+    /** 차량 SETUP 버튼으로 짧게 ccNC 설정 / 길게 순정 5W 설정 탈출구 사용 여부. 기본 켜짐. */
+    static boolean setupKeySettings(Context context) {
+        return of(context).getBoolean(SETUP_KEY_SETTINGS, true);
+    }
+
+    static void setSetupKeySettings(Context context, boolean value) {
+        of(context).edit().putBoolean(SETUP_KEY_SETTINGS, value).apply();
     }
 
     /**

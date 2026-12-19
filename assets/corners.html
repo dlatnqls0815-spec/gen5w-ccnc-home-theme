@@ -6,15 +6,49 @@
 <title>K8 ccNC 모서리 버튼</title>
 <script>
 (function () {
-  function fit() { document.documentElement.style.fontSize = (window.innerHeight / 100) + 'px'; }
-  fit();
-  window.addEventListener('resize', fit);
-  window.addEventListener('load', fit);
+  function applyFit() {
+    var h = window.innerHeight || document.documentElement.clientHeight || 0;
+    var w = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (h <= 0) return;
+    var radius = Math.round(h * 0.133) + 'px';
+    var keysEl = document.getElementById('keys');
+    var boxEl = document.getElementById('box');
+    var thumbEl = document.getElementById('thumb');
+    var metaEl = document.getElementById('meta');
+    var titleEl = document.getElementById('title');
+    var subEl = document.getElementById('sub');
+    if (keysEl) keysEl.style.borderTopRightRadius = radius;
+    if (boxEl) {
+      boxEl.style.borderTopLeftRadius = radius;
+      boxEl.style.paddingRight = Math.round(Math.max(12, h * 0.18)) + 'px';
+    }
+    var icons = document.querySelectorAll('.icon');
+    var iconPx = Math.round(h * 0.36) + 'px';
+    for (var i = 0; i < icons.length; i++) {
+      icons[i].style.width = iconPx;
+      icons[i].style.height = iconPx;
+    }
+    if (thumbEl) {
+      thumbEl.style.width = h + 'px';
+      thumbEl.style.height = h + 'px';
+      if (w > 0) thumbEl.style.marginRight = Math.round(w * 0.045) + 'px';
+    }
+    if (metaEl) metaEl.style.paddingTop = Math.round(h * 0.20) + 'px';
+    if (titleEl) titleEl.style.fontSize = Math.round(h * 0.28) + 'px';
+    if (subEl) subEl.style.fontSize = Math.round(h * 0.23) + 'px';
+  }
+  window.__k8CornerFit = applyFit;
+  window.addEventListener('resize', applyFit);
+  window.addEventListener('load', applyFit);
+  if (document.readyState !== 'loading') applyFit();
+  else document.addEventListener('DOMContentLoaded', applyFit);
 })();
 </script>
 <style>
 /* ccNC 하단 모서리 두 조각(D-settings_theme_widget.png 실측). 창 크기는 화면의 24.4%/24.8% × 12.5%.
-   창은 투명하고, 화면 안쪽 위 모서리만 둥글다(1920 기준 12px). */
+   창은 투명하고, 화면 안쪽 위 모서리만 둥글다(1920 기준 12px).
+   1.0.122: KitKat WebView 기본 minimumFontSize(8px)로 1rem=innerHeight/100 이 8px 로 클램핑되어
+   .thumb(100rem)가 800×800px 로 터지던 문제 수정 → 고정 px 기본값 + applyFit() 실측 px 적용. */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body {
@@ -24,21 +58,22 @@ html, body {
   user-select: none; -webkit-user-select: none;
 }
 .keys, .box { background: #1c1c1c; box-shadow: inset 0 1px 0 rgba(255,255,255,.07); overflow: hidden; }
-.keys { border-top-right-radius: 13.3vh; }
-.box { border-top-left-radius: 13.3vh; }
-button { border: 0; padding: 0; color: inherit; background: none; font: inherit; }
+.keys { border-top-right-radius: 12px; }
+.box { border-top-left-radius: 12px; }
+button { border: 0; padding: 0; color: inherit; background: none; font: inherit; outline: none; }
+button:focus { outline: none; }
 button:active { background-color: #262626; }
 
 .keys { display: flex; width: 100%; height: 100%; }
 .key { flex: 1; display: flex; align-items: center; justify-content: center; }
 .icon {
-  width: 36vh; height: 36vh; fill: none; stroke: #d6dde6; stroke-width: 2.6;
+  width: 32px; height: 32px; fill: none; stroke: #d6dde6; stroke-width: 2.6;
   stroke-linecap: round; stroke-linejoin: round;
 }
 
 .box { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 16px 0 0; text-align: left; }
 .thumb {
-  width: 100vh; height: 100vh; width: 100rem; height: 100rem; flex-shrink: 0; margin-right: 4.5vw; background: #292d2e;
+  width: 90px; height: 90px; flex-shrink: 0; margin-right: 20px; background: #292d2e;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .thumb img { width: 100%; height: 100%; display: block; }
@@ -48,16 +83,14 @@ button:active { background-color: #262626; }
 .off-icon { width: 66%; height: 66%; fill: none; stroke: #eef3f9; stroke-width: 1.6; stroke-linejoin: round; }
 .meta { min-width: 0; flex: 1; }
 .meta strong, .meta span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
-/* test65: Chrome 30 은 vh 글자 크기를 창이 높이 0 일 때 한 번 재고 다시 안 재서 제목·가수가 0px 로 사라졌다(실차).
-   글자만 rem 으로: 아래 스크립트가 html 글자 크기를 창 높이의 1% 로 맞추고 크기가 바뀔 때마다 다시 맞춘다. */
-.meta strong { font-size: 28vh; font-size: 28rem; }
-.meta span { font-size: 23vh; font-size: 23rem; color: #8d96a2; margin-top: 1px; }
+.meta strong { font-size: 25px; line-height: 1.2; }
+.meta span { font-size: 21px; line-height: 1.2; color: #8d96a2; margin-top: 2px; }
 /* Chrome 30 (car WebView) ignores flex inside <button>: keys centre their icon with margins, the media box
    floats its cover and lets the text take the rest. */
 .key .icon { display: block; margin: 0 auto; }
 .box .thumb { float: left; }
-.box .meta { display: block; overflow: hidden; padding-top: 22vh; }
-.thumb .off-icon { display: block; margin: 17vh auto 0; }
+.box .meta { display: block; overflow: hidden; padding-top: 18px; }
+.thumb .off-icon { display: block; margin: 17% auto 0; }
 </style>
 </head>
 <body>
@@ -74,7 +107,7 @@ button:active { background-color: #262626; }
 </div>
 <button type="button" class="box off" id="box" data-action="media" aria-label="현재 미디어" hidden>
   <span class="thumb" id="thumb"><svg class="off-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="1.5"/><path d="M13.5 11.5l6.5 4.5-6.5 4.5z"/></svg></span>
-  <span class="meta"><strong id="title">Off</strong><span id="sub" hidden></span></span>
+  <span class="meta" id="meta"><strong id="title">Off</strong><span id="sub" hidden></span></span>
 </button>
 <script>
 (function () {
@@ -138,12 +171,16 @@ button:active { background-color: #262626; }
     if (node && node.getAttribute && node.getAttribute('data-action')) send(node.getAttribute('data-action'));
   });
   window.K8CornerView = {
+    fit: function () {
+      if (window.__k8CornerFit) window.__k8CornerFit();
+    },
     part: function (name) {
       var keys = name === 'keys';
       if (keysEl.hidden !== !keys) keysEl.hidden = !keys;
       if (boxEl.hidden !== keys) boxEl.hidden = keys;
       var cls = keys ? 'keys-part' : 'media';
       if (document.body.className !== cls) document.body.className = cls;
+      if (window.__k8CornerFit) window.__k8CornerFit();
     },
     media: function (title, sub, playing, cover, searching) {
       var sig = (title || '') + '\n' + (sub || '') + '\n' + (playing ? '1' : '0') + '\n' +
