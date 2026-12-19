@@ -3618,6 +3618,10 @@ public class HomeActivity extends Activity {
             pushMapSnapshot();
         } else if ("media-refresh".equals(action)) {
             sendBroadcast(new Intent(StockMedia.REQUEST));
+        } else if ("media-resync".equals(action)) {
+            // 1.0.120: 화면에서 바꾼 음원을 순정이 확인해 주지 않음 → 지금 아는 실제 재생 정보를 다시 보내고 순정에도 다시 묻는다.
+            syncMedia();
+            sendBroadcast(new Intent(StockMedia.REQUEST));
         } else if ("media-player".equals(action)) {
             if ("aa".equals(media.source)) openProjectionScreen("aa");   // AA 음악은 AA 화면에서 연다
             else if (!StockApps.openPlayer(this, media.source)) toast("순정 플레이어를 열 수 없습니다.");

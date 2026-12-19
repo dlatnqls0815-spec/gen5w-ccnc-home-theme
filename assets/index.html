@@ -9767,6 +9767,7 @@ button.detail-settings-row.switch-row .stock-row-note {
             cancelNatureStep();
             if (inVehicle) host('source-direct-' + v);
             state.mediaSource = v;
+            awaitSourceConfirm(v, 2500);
           }
         }
         renderCcncScreen();
@@ -13944,6 +13945,30 @@ button.detail-settings-row.switch-row .stock-row-note {
   var MEDIA_SRC_MAP = {};
   for (var msi = 0; msi < MEDIA_SRC_LIST.length; msi++) MEDIA_SRC_MAP[MEDIA_SRC_LIST[msi].id] = MEDIA_SRC_LIST[msi];
   var mediaSourceLockId = '', mediaSourceLockUntil = 0;
+  /* 1.0.120: 탭으로 음원을 바꿨는데 순정이 그 음원으로 답하지 않으면(블루투스 미연결·거절, USB 일시정지라 방송 없음)
+     누를 때 미리 바꾼 제목('블루투스 오디오'·'타이틀 정보 없음')과 음원이 그대로 남아 홈 카드 제목이 사라지고
+     미디어 탭이 허브로 열렸다(실차 보고 2026-12-19, 에뮬레이터 재현). 잠금이 끝난 뒤에도 그 음원 방송이 없으면
+     자바가 가진 실제 재생 정보로 되돌리고 순정에도 다시 묻는다. */
+  var sourceAwaitId = '', sourceAwaitTimer = 0;
+  function awaitSourceConfirm(id, ms) {
+    if (!inVehicle || !livePreview) return;
+    sourceAwaitId = id;
+    window.clearTimeout(sourceAwaitTimer);
+    sourceAwaitTimer = window.setTimeout(function () {
+      sourceAwaitTimer = 0;
+      if (sourceAwaitId !== id) return;
+      sourceAwaitId = '';
+      if (mediaSourceLockId === id) { mediaSourceLockId = ''; mediaSourceLockUntil = 0; }
+      lastMediaKey = '';
+      host('media-resync');
+    }, ms);
+  }
+  function noteSourceConfirmed(src) {
+    if (!sourceAwaitId || src !== sourceAwaitId) return;
+    sourceAwaitId = '';
+    window.clearTimeout(sourceAwaitTimer);
+    sourceAwaitTimer = 0;
+  }
   var lastUsbMediaAt = 0, usbEmptyTimer = 0;
 
   /* Render Bottom Bar Context in Detail Screens (Map_1.png, online_navi.jpeg, Media_btmusic_3.png, Phone_callhistory_3.png) */
@@ -14437,6 +14462,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       mediaSourceLockId = id;
       mediaSourceLockUntil = Date.now() + (id === 'usb' ? 3200 : 1500);
+      if (prevSource !== id) awaitSourceConfirm(id, (id === 'usb' ? 3200 : 1500) + 1000);
       if (livePreview && prevSource !== id && (id === 'bt' || id === 'usb' || id === 'melon' || id === 'genie') && state.tracks[state.trackIndex]) {
         state.tracks[state.trackIndex].title = id === 'bt' ? '블루투스 오디오' : id === 'usb' ? 'USB 음악' : id === 'melon' ? '멜론' : '지니 뮤직';
         state.tracks[state.trackIndex].artist = '';
@@ -15854,6 +15880,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (!(duration > 0 && duration <= 86400000)) duration = -1;
         if (duration > 0 && position > duration) position = duration;
       }
+      noteSourceConfirmed(incomingSource);
       // 탭을 막 눌러 소스를 바꾼 직후 1.5초 안에 이전 소스 방송이 끼어들면 강조가 되돌아가 깜빡이는 것을 막는다.
       if (mediaSourceLockId && Date.now() < mediaSourceLockUntil) {
         if (incomingSource === mediaSourceLockId) {
