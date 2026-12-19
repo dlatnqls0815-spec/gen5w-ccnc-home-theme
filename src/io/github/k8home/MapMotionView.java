@@ -555,7 +555,11 @@ final class MapMotionView extends View {
         float unitGap = h * 0.012f;
         // 1.0.67: 카드 크기 고정(사용자: 이름 길이·유무에 따라 판 크기가 들쑥날쑥). 긴 이름은 "…"으로 자르고,
         // 아주 긴 거리 글자(드묾)는 글자 크기를 줄여 맞춘다.
-        float boxW = Math.min(h * 0.80f, w * 0.48f);
+        // 1.0.124: 8인치(16:9)처럼 지도 칸이 덜 납작하면 카드 왼쪽 끝이 가운데 내 차(가로 0.5w, 반폭 약 37px)까지 와서
+        // 차를 가렸다(이슈 #14 사진). 카드는 차 오른쪽에서 끝나게 줄인다(너무 좁아지면 0.55h 에서 멈춤, 글자는 dk 로 맞춤).
+        float carHalf = 40f * Math.max(480, getResources().getDisplayMetrics().heightPixels) / 720f;
+        float beside = w * 0.5f - carHalf - h * 0.03f - marginR;
+        float boxW = Math.max(h * 0.55f, Math.min(Math.min(h * 0.80f, w * 0.48f), beside));
         float boxH = h * 0.295f;
         float maxText = boxW - padX * 2.15f - icon - iconGap;
         float distW = distPaint.measureText(dist[0]) + unitGap + unitPaint.measureText(dist[1]);

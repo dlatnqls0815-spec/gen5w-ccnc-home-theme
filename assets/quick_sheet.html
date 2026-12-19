@@ -365,8 +365,10 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     if (sig === lastFitSig) return;
     lastFitSig = sig;
     var sx = w / 1920, sy = h / 720;
-    scale = sx;
-    var tf = (w === 1920 && h === 720) ? '' : ('scale(' + sx + ',' + sy + ')');
+    // 1.0.124: 8인치(16:9)는 sx≠sy 라 글자가 가로로 찌그러졌다. 같은 배율(작은 쪽)로 그리고 위에 붙인다(K8 은 sx=sy 라 그대로).
+    var s = Math.min(sx, sy);
+    scale = s;
+    var tf = (w === 1920 && h === 720) ? '' : ('scale(' + s + ')');
     stage.style.webkitTransform = tf;
     stage.style.transform = tf;
     for (var i = 0; i < clearBarRects.length; i++) clearBarRects[i]();

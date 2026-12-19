@@ -5180,6 +5180,61 @@ button.detail-settings-row.switch-row .stock-row-note {
 #shell[data-theme-tone="day"] .sl-seg-btn[aria-pressed="false"] { color: #192e40; }
 #shell[data-theme-tone="day"] .sl-seg-btn[aria-pressed="true"] { color: #fff; background: #155b68; }
 .sl-main .trip-number { font-size: 2.1vw; }
+/* ===== 1.0.124: 8인치(16:9, html.ar169) 전용. K8(8:3) 화면에는 영향 없음(bar_guard 기준값 그대로). ===== */
+.hcard[hidden] { display: none !important; }
+/* 대기 화면 계절 그림: K8 오른쪽 65% 에 맞춘 그림이라 16:9 에선 왼쪽이 잘린 세로 경계가 보였다 → 화면 전체를 채운다. */
+.ar169 .shell[data-season] .standby-xmas-art { width: 100%; background-size: cover; }
+/* 하단바: 8인치도 순정처럼 화면 높이의 94/720(가로 기준 4.8958vw 는 16:9 에서 너무 얇다). 앨범 칸은 정사각형, 글자는 그 옆. */
+.ar169 .bottom-bar { height: 13.0556vh; }
+.ar169 .shell.in-detail .deck, .ar169 .shell.in-navi .deck { bottom: 13.0556vh; }
+.ar169 .shell.under-bar .screenlayout-stage > .sl-preview { margin-bottom: 13.0556vh; }
+.ar169 .bb-media-box .bb-media-thumb { width: 13.0556vh; }
+.ar169 .bb-media-box .bb-media-meta { left: 15.9vh; }
+/* ccNC 미디어 그림판(1440 기준, ccBaseW). K8 1920 좌표에서 오른쪽 칸을 왼쪽으로 당기고 가운데 칸을 줄인다. */
+.ar169 .ccnc-canvas { width: 1440px; }
+.ar169 .hub-track { width: 1440px; }
+/* main2(블루투스·카플레이·라디오·자연의 소리): 왼쪽 카드 = 오른쪽 앨범과 같은 360 정사각형(이슈 #14) */
+.ar169 .cc-k-card { top: 170px; width: 360px; height: 360px; }
+.ar169 .cc-k-tri { top: 170px; }
+.ar169 .cc-k-name { top: 186px; width: 310px; font-size: 36px; }
+.ar169 .cc-k-app-btn { left: 19px; top: 546px; width: 360px; height: 64px; line-height: 62px; }
+.ar169 .cc-k-label { left: 420px; width: 600px; }
+.ar169 .cc-k-title { left: 420px; width: 610px; font-size: 56px; }
+.ar169 .cc-k-sub { left: 420px; width: 610px; }
+.ar169 .cc-k-line { left: 434px; width: 590px; }
+.ar169 .cc-k-seek-hit { left: 426px; width: 606px; }
+.ar169 .cc-k-art { left: 1060px; top: 170px; width: 360px; height: 360px; }
+.ar169 .cc-k-tabline { left: 410px; width: 630px; }
+.ar169 .cc-m-list { left: 400px; width: 640px; }
+/* 재생 목록이 있는 왼쪽 칸(세로로 긴 목록은 유지, 폭만 앨범과 같게) */
+.ar169 .cc-k-card.cc-pl-card { top: 112px; width: 360px; height: 503px; }
+.ar169 .cc-pl-head, .ar169 .cc-pl-list { width: 360px; }
+/* 라디오 방송 목록 */
+.ar169 .cc-r-menu { width: 330px; }
+.ar169 .cc-r-list { left: 372px; width: 640px; }
+.ar169 .cc-r-name { width: 420px; }
+.ar169 .cc-r-art { left: 1060px; }
+/* 자연의 소리 목록 */
+.ar169 .cc-n-photo { width: 730px; }
+/* USB·멜론·지니 3단: 가운데 목록을 줄이고 오른쪽 칸을 480 당긴다 */
+.ar169 .cc-u-mid-head, .ar169 .cc-u-list { width: 646px; }
+.ar169 .cc-u-cur-title, .ar169 .cc-u-cur-sub { left: 1010px; }
+.ar169 .cc-u-prog { left: 1023px; }
+.ar169 .cc-u-seek-hit { left: 1015px; }
+.ar169 .cc-k-art.cc-u-art { left: 1037px; top: 108px; width: 300px; height: 300px; }
+.ar169 .cc-u-like { left: 1271px; }
+/* 재생 상세 시트 */
+.ar169 .cc-sheet-panel, .ar169 .cc-s-confirm-bg { width: 1408px; }
+.ar169 .cc-big { width: 700px; }
+.ar169 .cc-sub, .ar169 .cc-d-artist, .ar169 .cc-d-album { width: 700px; }
+.ar169 .cc-line, .ar169 .cc-s-seek-hit { width: 700px; }
+.ar169 .cc-d-art { left: 1010px; width: 400px; height: 400px; }
+.ar169 .cc-art { left: 1010px; width: 400px; height: 400px; }
+.ar169 .cc-art > svg { width: 400px; height: 400px; }
+.ar169 .cc-s-fx { left: 820px; }
+.ar169 .cc-s-order { left: 822px; }
+.ar169 .cc-s-rbtn { left: 900px; }
+.ar169 .cc-s-confirm-box { left: 320px; }
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
@@ -6308,6 +6363,19 @@ button.detail-settings-row.switch-row .stock-row-note {
   if (!window.CSS || !window.CSS.supports || !window.CSS.supports('display', 'grid')) {
     document.documentElement.className = 'legacy';
   }
+  /* 1.0.124: 8인치(베뉴 등 1280×720 = 16:9, 웹 854×480) 화면. K8 12.3인치(1920×720 = 8:3)와 달리 세로가 넉넉해
+     홈 카드·ccNC 미디어 화면·하단바를 따로 맞춘다. 웹 화면 가로/세로 비가 2.2 보다 작으면 html 에 ar169 를 붙인다. */
+  function isAr169() {
+    var w = window.innerWidth || 0, h = window.innerHeight || 0;
+    return w > 0 && h > 0 && w > h && w / h < 2.2;
+  }
+  function syncAspectClass() {
+    var root = document.documentElement, on = isAr169();
+    if (root.classList.contains('ar169') === on) return false;
+    if (on) root.classList.add('ar169'); else root.classList.remove('ar169');
+    return true;
+  }
+  syncAspectClass();
   /* 숨긴 앱 타일(id). state.appTiles 는 늘 "보이는 것 → 숨긴 것" 순서라 보이는 타일의 번호(data-idx)가 그대로 맞다. */
   var hiddenTiles = ['dmb', 'climate', 'theme', 'rearcare', 'usbvideo', 'hev', 'mydrive', 'connect', 'media', 'alerts', 'mods'];
   function tileHidden(tile) { return hiddenTiles.indexOf(tile.id) >= 0; }
@@ -9075,6 +9143,12 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function homeWidths() {
+    // 8인치(16:9): 셋째 카드(전화·바꾼 앱)는 너무 좁아 빼고 지도·미디어 두 장만(사용자 결정 2026-12-19: 카드 안 비율은 K8 그대로, 개수만 줄임).
+    if (isAr169()) {
+      if (state.homeSize === 'map') return {map:63, media:36.25, phone:0};
+      if (state.homeSize === 'media') return {map:52, media:47.25, phone:0};
+      return {map:59.55, media:39.7, phone:0};   // 지도 3 : 미디어 2(사용자 결정), 사이 0.75%
+    }
     if (state.homeSize === 'map') return {map:54, media:28.5, phone:16};
     if (state.homeSize === 'media') return {map:42, media:40.5, phone:16};
     return {map:49.8, media:32.7, phone:16};
@@ -9082,7 +9156,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   var lastHomeLayoutSig = '';
   function layoutHomeCards() {
     var stacked = window.innerWidth <= 650 && window.innerHeight > window.innerWidth;
-    var sig = (stacked ? '1' : '0') + '|' + state.homeSize + '|' + state.homeCards.join(',');
+    var wide = !stacked && isAr169();
+    var sig = (stacked ? '1' : '0') + (wide ? 'w' : '') + '|' + state.homeSize + '|' + state.homeCards.join(',');
     if (sig === lastHomeLayoutSig) return;
     lastHomeLayoutSig = sig;
     var home = document.getElementById('view-home');
@@ -9091,7 +9166,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     var changed = false;
     state.homeCards.forEach(function (name) {
       var card = home.querySelector('[data-card="' + name + '"]');
-      var size = stacked || state.homeSize === 'normal' ? '' : width[name] + '%';
+      var off = wide && !width[name];   // 8인치: 빠진 카드는 숨김
+      if (card.hidden !== off) { card.hidden = off; changed = true; }
+      if (off) return;
+      var size = stacked || (state.homeSize === 'normal' && !wide) ? '' : width[name] + '%';
       if (card.style.width !== size) { card.style.width = size; changed = true; }
       var want = stacked ? '' : left + '%';
       if (card.style.left !== want) { card.style.left = want; changed = true; }   // 같은 값을 다시 넣으면 홈을 통째로 다시 배치한다
@@ -9567,6 +9645,11 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function isCcncPage(page) { return CCNC_PAGES.indexOf(page) >= 0; }
 
+  /* 1.0.124: ccNC 그림판 가로 기준. K8(8:3)은 1920, 8인치(16:9)는 1440 으로 줄여 같은 높이에서 글자·단추가 덜 작게.
+     8인치 좌표는 .ar169 CSS 와 arL()(인라인 left) 로 따로 둔다. */
+  function ccBaseW() { return isAr169() ? 1440 : 1920; }
+  function arL(k8, wide) { return isAr169() ? wide : k8; }
+  function ccScale() { var sc = (shell.clientWidth || ccBaseW()) / ccBaseW(); return sc > 0 ? sc : 1; }
   var lastCcncScale = 0;
   function fitCcncCanvas(force) {
     if (!force && lastCcncScale > 0) return;
@@ -9576,7 +9659,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var w = (!THEME_SPLIT_HIDDEN && view.classList.contains('split-on'))
       ? (view.clientWidth || (shell && shell.clientWidth) || window.innerWidth || 1920)
       : (window.innerWidth || (shell && shell.clientWidth) || view.clientWidth || 1920);
-    var s = w / 1920;
+    var s = w / ccBaseW();
     if (s === lastCcncScale) return;
     lastCcncScale = s;
     canvas.style.webkitTransform = 'scale(' + s + ')';
@@ -9810,7 +9893,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     radioRows('fav').forEach(function (r) { favs[r.kHz] = true; });
     var rows = radioRows(view);
     var now = radioNow();
-    var h = tabs + '<span class="ccnc-pos cc-r-panel" style="left:22px;top:104px;width:393px;height:398px"></span>';
+    var h = tabs + '<span class="ccnc-pos cc-r-panel" style="left:22px;top:104px;width:' + arL(393, 330) + 'px;height:398px"></span>';
     [['fav', '즐겨찾기'], ['fm', 'FM'], ['am', 'AM']].forEach(function (m, i) {
       h += '<button type="button" class="ccnc-pos cc-r-menu' + (view === m[0] ? ' on' : '') + '" style="top:' + (118 + i * 96) + 'px" data-rview="' + m[0] + '">' +
         (view === m[0] ? '<i class="cc-r-bar"></i>' : '') + '<span>' + m[1] + '</span></button>';
@@ -9835,8 +9918,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     var art = radioLogo(artName);
     var lp = radioProgNow(), lpArt = lp && radioCoverImg && radioCoverImg.naturalWidth > 0 ? radioArtUrl : '';
     h += '<span class="ccnc-pos cc-r-art">' + (lpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + lpArt + ')"></span>' : art ? '<img src="' + art + '" alt="">' : ccRadioArt()) + '</span>';
-    h += ccButton(1520, 486, 'data-cc="prev"', CC_ICONS.prevCh, '이전 방송');
-    h += ccButton(1708, 486, 'data-cc="next"', CC_ICONS.nextCh, '다음 방송');
+    h += ccButton(arL(1520, 1076), 486, 'data-cc="prev"', CC_ICONS.prevCh, '이전 방송');
+    h += ccButton(arL(1708, 1264), 486, 'data-cc="next"', CC_ICONS.nextCh, '다음 방송');
     return h;
   }
 
@@ -9948,9 +10031,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     h += '</div>';
     var art = list[shown] && list[shown].art;
     h += '<span class="ccnc-pos cc-n-photo"' + (art ? ' style="background-image:url(&quot;' + art + '&quot;)"' : '') + '>' + (art ? '' : ccForestArt()) + '</span>';
-    h += ccButton(1060, 500, 'data-cc="prev"', CC_ICONS.prev, '이전');
-    h += ccButton(1250, 500, 'data-cc="toggle"', active && state.playing ? CC_ICONS.pause : CC_ICONS.play, active && state.playing ? '일시정지' : '재생');
-    h += ccButton(1440, 500, 'data-cc="next"', CC_ICONS.next, '다음');
+    h += ccButton(arL(1060, 817), 500, 'data-cc="prev"', CC_ICONS.prev, '이전');
+    h += ccButton(arL(1250, 1007), 500, 'data-cc="toggle"', active && state.playing ? CC_ICONS.pause : CC_ICONS.play, active && state.playing ? '일시정지' : '재생');
+    h += ccButton(arL(1440, 1197), 500, 'data-cc="next"', CC_ICONS.next, '다음');
     return h;
   }
   function bindCcncNature(canvas) {
@@ -10158,14 +10241,16 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     // 페이지 분할: 재생 중 소스가 있으면 1페이지 [2칸 NP + 4칸], 다음 페이지부터 6칸씩. 없으면 6칸씩.
     var pages = [];
+    // 1.0.124: 8인치(1440 그림판)는 한 쪽에 4칸(재생 카드 2칸 + 2칸), 가운데 정렬.
+    var perPage = isAr169() ? 4 : 6, hubW = ccBaseW(), hubPad = Math.round((hubW - (perPage * 314 - 32)) / 2);
     if (act) {
-      pages.push({ np: act, items: others.slice(0, 4) });
-      for (var p = 4; p < others.length; p += 6) {
-        pages.push({ np: '', items: others.slice(p, p + 6) });
+      pages.push({ np: act, items: others.slice(0, perPage - 2) });
+      for (var p = perPage - 2; p < others.length; p += perPage) {
+        pages.push({ np: '', items: others.slice(p, p + perPage) });
       }
     } else {
-      for (var q = 0; q < others.length; q += 6) {
-        pages.push({ np: '', items: others.slice(q, q + 6) });
+      for (var q = 0; q < others.length; q += perPage) {
+        pages.push({ np: '', items: others.slice(q, q + perPage) });
       }
     }
     if (!pages.length) pages.push({ np: '', items: [] });
@@ -10175,7 +10260,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var h = '<div class="hub-track" id="hub-track">';
     for (var pgi = 0; pgi < pages.length; pgi++) {
     var curPage = pages[pgi];
-    var pageBase = pgi * 1920;
+    var pageBase = pgi * hubW;
     var col = 0;
     if (curPage.np) {
       var tr = state.tracks[state.trackIndex] || {};
@@ -10202,7 +10287,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var pct = tr.pct > 0 ? Math.round(tr.pct) : 0;
       var timeText = (tr.cur && tr.cur !== '—' && tr.dur && tr.dur !== '—') ? (tr.cur + ' / ' + tr.dur) : '';
       var isRadio = act === 'fm' || act === 'am';
-      h += '<div class="ccnc-pos cc-hub-np" style="left:' + (pageBase + 34) + 'px" data-hub-open="' + act + '">' +
+      h += '<div class="ccnc-pos cc-hub-np" style="left:' + (pageBase + hubPad) + 'px" data-hub-open="' + act + '">' +
         '<span class="cc-hub-np-tri"></span>' +
         '<span class="cc-hub-np-art">' + npArt + '</span>' +
         '<div class="cc-hub-np-badge">' +
@@ -10219,13 +10304,13 @@ button.detail-settings-row.switch-row .stock-row-note {
         '<button type="button" class="cc-hub-np-ctrl" style="left:294px" data-hub-ctrl="next" aria-label="다음">' + (isRadio ? CC_ICONS.nextCh : CC_ICONS.next) + '</button>' +
       '</div>' +
       // 진행 막대·시간은 카드 밖 따로 조각: 1초마다 바뀌어도 카드(표지 그림)는 다시 만들지 않는다.
-      '<span class="ccnc-pos cc-hub-np-bar" style="left:' + (pageBase + 56) + 'px;right:auto;width:552px;top:396px"><span style="' + barScaleStyle(isRadio ? 100 : pct) + '"></span></span>' +
-      '<span class="ccnc-pos cc-hub-np-time" style="left:' + (pageBase + 452) + 'px;right:auto;width:156px;top:461px">' + escapeText(timeText) + '</span>';
+      '<span class="ccnc-pos cc-hub-np-bar" style="left:' + (pageBase + hubPad + 22) + 'px;right:auto;width:552px;top:396px"><span style="' + barScaleStyle(isRadio ? 100 : pct) + '"></span></span>' +
+      '<span class="ccnc-pos cc-hub-np-time" style="left:' + (pageBase + hubPad + 418) + 'px;right:auto;width:156px;top:461px">' + escapeText(timeText) + '</span>';
       col = 2;
     }
     for (var ci = 0; ci < curPage.items.length; ci++) {
       var item = curPage.items[ci];
-      var left = pageBase + 34 + col * 314;
+      var left = pageBase + hubPad + col * 314;
       var dim = inVehicle && ((item.id === 'usb' && !mediaHubAvail.usb) || (item.id === 'usbvideo' && !mediaHubAvail.usbVideo));
       var sub1 = hubSourceSubtitle(item.id);
       h += '<button type="button" class="ccnc-pos cc-hub-card' + (dim ? ' dim' : '') + '" style="left:' + left + 'px" data-hub-src="' + item.id + '">' +
@@ -10311,7 +10396,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       // 손가락을 따라 지금 쪽과 옆 쪽이 같이 밀리고(1:1), 놓으면 그 자리에서 이어서 미끄러져 멈춘다.
       // Android 4.4 WebView 는 touchmove 를 막지 않으면 가로 끌기 중 touchcancel 만 와서 넘어가지 않았다(test126).
       var sx = 0, sy = 0, lx = 0, startDragX = 0, tracking = false, horiz = false, hubSamples = [];
-      var scale = function () { var sc = (shell.clientWidth || 1920) / 1920; return sc > 0 ? sc : 1; };
+      var scale = ccScale;
       var pageCount = function () { return canvas.querySelectorAll('.hub-pager-dot').length || 1; };
       var pushHubSample = function (x, now) {
         hubSamples.push({ x: x, t: now });
@@ -10400,7 +10485,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function syncHubOffset(drag, anim) {
     var track = document.getElementById('hub-track');
     if (!track) return;
-    var x = Math.round(-mediaHubPage * 1920 + (drag || 0));
+    var x = Math.round(-mediaHubPage * ccBaseW() + (drag || 0));
     var tr = anim ? '-webkit-transform .18s cubic-bezier(.18,.88,.25,1)' : 'none';
     track.style.webkitTransition = tr;
     track.style.transition = anim ? 'transform .18s cubic-bezier(.18,.88,.25,1)' : 'none';
@@ -10724,8 +10809,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   var ccTab = { radio: 'now', nature: 'now' };
   function ccTabs(first, second, secondOn, firstAct, secondAct) {
     return '<span class="ccnc-pos cc-k-tabline"></span>' +
-      '<button type="button" class="ccnc-pos cc-m-tab' + (secondOn ? '' : ' on') + '" style="left:810px" data-cc="' + firstAct + '">' + first + '</button>' +
-      '<button type="button" class="ccnc-pos cc-m-tab' + (secondOn ? ' on' : '') + '" style="left:1010px" data-cc="' + secondAct + '">' + second + '</button>';
+      '<button type="button" class="ccnc-pos cc-m-tab' + (secondOn ? '' : ' on') + '" style="left:' + arL(810, 560) + 'px" data-cc="' + firstAct + '">' + first + '</button>' +
+      '<button type="button" class="ccnc-pos cc-m-tab' + (secondOn ? ' on' : '') + '" style="left:' + arL(1010, 760) + 'px" data-cc="' + secondAct + '">' + second + '</button>';
   }
   /* 기아 main2 틀: o = {name, label, title, sub1, sub2, buttons, pct, cur, dur, art, artAttr, center, left} (left 가 있으면 왼쪽 카드를 그것으로). */
   function ccMain2(o) {
@@ -10743,14 +10828,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (o.pct !== undefined) {
         h += '<span class="ccnc-pos cc-k-line"><span style="' + barScaleStyle(o.pct) + '"></span></span>';
         if (o.usbSeek) h += '<span class="ccnc-pos cc-k-seek-hit" data-usb-main-seek="k"><span class="cc-k-knob"></span></span>';
-        h += '<span class="ccnc-pos ccnc-txt cc-k-time" style="left:543px">' + escapeText(o.cur || '') + '</span>';
-        h += '<span class="ccnc-pos ccnc-txt cc-k-time" style="left:1303px;text-align:right;color:#8a8a8a">' + escapeText(o.dur || '') + '</span>';
+        h += '<span class="ccnc-pos ccnc-txt cc-k-time" style="left:' + arL(543, 434) + 'px">' + escapeText(o.cur || '') + '</span>';
+        h += '<span class="ccnc-pos ccnc-txt cc-k-time" style="left:' + arL(1303, 904) + 'px;text-align:right;color:#8a8a8a">' + escapeText(o.dur || '') + '</span>';
       }
     }
     return h + '<button type="button" class="ccnc-pos cc-k-art"' + (o.artAttr || '') + '>' + (o.art || '') + '</button>';
   }
   function ccMainButtons(list) {   // [[data-cc, icon, label], ...] → 중심 x 576·739·902
-    return list.map(function (b, i) { return ccButton(528 + i * 163, 417, 'data-cc="' + b[0] + '"', b[1], b[2]); }).join('');
+    return list.map(function (b, i) { return ccButton(arL(528, 419) + i * 163, 417, 'data-cc="' + b[0] + '"', b[1], b[2]); }).join('');
   }
 
   function musicDeviceLabel() {
@@ -10792,7 +10877,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var dev = musicDeviceLabel();
     var isStream = state.mediaSource === 'melon' || state.mediaSource === 'genie';
     var usbLive = state.mediaSource === 'usb';
-    var tw = usbLive ? 'width:960px;' : '';   // 오른쪽 열(셔플·반복·숨김)이 보이면 긴 글자가 닿지 않게
+    var tw = usbLive ? 'width:' + arL(960, 640) + 'px;' : '';   // 오른쪽 열(셔플·반복·숨김)이 보이면 긴 글자가 닿지 않게
     var usbHtml = '';
     if (usbLive) {
       var plCur = (musicPlaylists.usb && musicPlaylists.usb.items.length) ? playlistCurrentIndex('usb') : -1;
@@ -10831,7 +10916,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       (usbLive && usbLikeState() >= 0 ? '<button type="button" class="ccnc-pos cc-btn cc-like' + (usbLikeState() === 1 ? ' on' : '') +
         '" style="left:658px;top:446px" data-cc="usb-like" aria-pressed="' + (usbLikeState() === 1) + '" aria-label="좋아요">' +
         (usbLikeState() === 1 ? LIKE_SVG_ON : LIKE_SVG_OFF) + '</button>' : '') +
-      ccButton(1184, 446, 'data-cc="' + (isStream ? 'open-streaming-app' : 'mlist') + '"', CC_ICONS.list, isStream ? (dev + ' 앱 열기') : '재생 목록') +
+      ccButton(arL(1184, 780), 446, 'data-cc="' + (isStream ? 'open-streaming-app' : 'mlist') + '"', CC_ICONS.list, isStream ? (dev + ' 앱 열기') : '재생 목록') +
       '<span class="ccnc-pos cc-line"><span style="' + barScaleStyle(tr.pct) + '"></span></span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:175px">' + escapeText(tr.cur && tr.cur !== '—' ? tr.cur : '') + '</span>' +
       '<span class="ccnc-pos ccnc-txt cc-d-time" style="left:1160px;width:100px;text-align:right">' + escapeText(tr.dur && tr.dur !== '—' ? tr.dur : '') + '</span>' +
@@ -10889,7 +10974,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     lastSheetHtml = html;
     if (!canvas.children.length || !patchCcncChildren(canvas, html)) setCcncHtml(canvas, html);   // 재생 시간만 바뀌면 그 조각만
     syncSheetKnob(canvas);
-    var sc = (shell.clientWidth || 1920) / 1920;
+    var sc = ccScale();
     canvas.style.webkitTransform = canvas.style.transform = 'scale(' + sc + ')';
     Array.prototype.forEach.call(canvas.querySelectorAll('[data-ccnc-back]'), function (b) {
       if (b.k8Bound) return;
@@ -10926,7 +11011,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     var knob = canvas && canvas.querySelector('.cc-s-knob');
     if (!knob) return;
     var tr = state.tracks[state.trackIndex] || {};
-    setKnobX(knob, tr.pct > 0 ? Math.min(100, tr.pct) * 10.85 : 0);
+    var line = canvas.querySelector('.cc-line');
+    setKnobX(knob, tr.pct > 0 ? Math.min(100, tr.pct) * ((line && line.offsetWidth) || 1085) / 100 : 0);
   }
   function sheetUsbAction(what) {
     if (state.mediaSource !== 'usb') return;
@@ -10969,7 +11055,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     function msAt(clientX) {
       var durMs = sheetDurMs();
       if (!(durMs > 0)) return -1;
-      var sc = (shell.clientWidth || 1920) / 1920;
+      var line = document.querySelector('#cc-sheet-canvas .cc-line');
+      var r = line && line.getBoundingClientRect();
+      if (r && r.width > 0) return Math.round(Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * durMs);
+      var sc = ccScale();
       var shellLeft = shell.getBoundingClientRect().left;
       var x = (clientX - shellLeft) / sc - 175;
       return Math.round(Math.max(0, Math.min(1, x / 1085)) * durMs);
@@ -11034,7 +11123,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         return;
       }
       if (dragY === null || !ev.touches || !ev.touches.length) return;
-      var sc = (shell.clientWidth || 1920) / 1920;
+      var sc = ccScale();
       dragDy = Math.max(0, (ev.touches[0].clientY - dragY) / (sc > 0 ? sc : 1));
       pushDragSample(dragDy, Date.now());
       if (dragDy > 6) {
@@ -11054,7 +11143,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       if (dragY === null) return;
       var now = Date.now();
-      var sc = (shell.clientWidth || 1920) / 1920;
+      var sc = ccScale();
       var te = ev.changedTouches && ev.changedTouches[0];
       if (te) {
         dragDy = Math.max(0, (te.clientY - dragY) / (sc > 0 ? sc : 1));
@@ -11091,9 +11180,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     var tr = state.tracks[state.trackIndex] || {};
     var pct = tr.pct > 0 ? Math.min(100, tr.pct) : 0;
     var uKnob = canvas.querySelector('.cc-u-knob');
-    if (uKnob) setKnobX(uKnob, 8 + pct * 3.27);
+    var uBar = uKnob && canvas.querySelector('.cc-u-prog');
+    if (uKnob) setKnobX(uKnob, 8 + pct * ((uBar && uBar.offsetWidth) || 327) / 100);
     var kKnob = canvas.querySelector('.cc-k-knob');
-    if (kKnob) setKnobX(kKnob, 8 + pct * 8.8);
+    var kBar = kKnob && canvas.querySelector('.cc-k-line');
+    if (kKnob) setKnobX(kKnob, 8 + pct * ((kBar && kBar.offsetWidth) || 880) / 100);
   }
   (function bindMainUsbSeek() {
     var canvas = document.getElementById('ccnc-canvas');
@@ -11112,7 +11203,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     function msAtMain(clientX, mode) {
       var durMs = mainDurMs();
       if (!(durMs > 0)) return -1;
-      var sc = (shell.clientWidth || 1920) / 1920;
+      var bar = canvas.querySelector(mode === 'u' ? '.cc-u-prog' : '.cc-k-line');
+      var br = bar && bar.getBoundingClientRect();
+      if (br && br.width > 0) return Math.round(Math.max(0, Math.min(1, (clientX - br.left) / br.width)) * durMs);
+      var sc = ccScale();
       var shellLeft = shell.getBoundingClientRect().left;
       var x0 = mode === 'u' ? 1503 : 543;
       var w = mode === 'u' ? 327 : 880;
@@ -12012,9 +12106,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       (usbLikeState() >= 0 ? '<button type="button" class="ccnc-pos cc-u-like' + (usbLikeState() === 1 ? ' on' : '') +
         '" data-cc="usb-like" aria-pressed="' + (usbLikeState() === 1) + '" aria-label="좋아요">' +
         (usbLikeState() === 1 ? LIKE_SVG_ON : LIKE_SVG_OFF) + '</button>' : '') +
-      ccButton(1508, 522, 'data-cc="prev"', CC_ICONS.prev, '이전') +
-      ccButton(1618, 522, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
-      ccButton(1728, 522, 'data-cc="next"', CC_ICONS.next, '다음');
+      ccButton(arL(1508, 1028), 522, 'data-cc="prev"', CC_ICONS.prev, '이전') +
+      ccButton(arL(1618, 1138), 522, 'data-cc="toggle"', state.playing ? CC_ICONS.pause : CC_ICONS.play, state.playing ? '일시정지' : '재생') +
+      ccButton(arL(1728, 1248), 522, 'data-cc="next"', CC_ICONS.next, '다음');
   }
   var thumbReloadSeq = 0;
   function loadUsbThumbs(retryFailed) {
@@ -13578,6 +13672,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     ctx.fillText(clockText.firstChild.nodeValue, clockRight, 42);
     ctx.textAlign = 'left';
     state.homeCards.forEach(function (key) {
+      if (!sizes[key]) return;   // 8인치: 셋째 카드 없음
       var width = 12.24 * sizes[key];
       ctx.save(); ctx.translate(x,63);
       ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(width,0); ctx.lineTo(width,350);
@@ -18322,6 +18417,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   window.addEventListener('resize', function () {
+    if (syncAspectClass()) { lastCcncScale = 0; invalidateCcncHtml(); }
     cancelGesture();
     var prevDeckW = cachedDeckWidth;
     var nextDeckW = deck ? deck.clientWidth : 0;

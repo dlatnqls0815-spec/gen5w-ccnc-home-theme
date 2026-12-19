@@ -1,5 +1,5 @@
 // K8 1.0.59: copied from new-gen-theme-for-5w 1.3.22 (src/dev/neev/ccnc_media/VolumePanelHook.java, author permission).
-// K8 changes: package, panel height 94/720 for the K8 home bar.
+// K8 changes: package, panel height 94/720 for the K8 home bar, width at least 9.37x height (8-inch screens).
 package kr.blackr.split.hook;
 
 import android.animation.Animator;
@@ -81,6 +81,8 @@ final class VolumePanelHook {
    try{if(panel==null)panel=new Panel(stock.getContext());panel.update(value,min,max,muted,label,iconId);
     DisplayMetrics m=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(m);int screen=m.widthPixels>0?m.widthPixels:1920,art=screen*1401/1920;
     int width=Math.max(1,Math.min(screen,2*(art-screen/2))),height=Math.max(1,(m.heightPixels>0?m.heightPixels:720)*94/720);
+    // 1.0.124(8인치 1280x720): 화면 폭 비율로 잡은 판이 높이 기준 글자보다 좁아 스피커와 숫자가 겹쳤다(이슈 #14). K8 과 같은 비(폭 = 높이 x 9.37)까지 넓힌다. K8(881x94)은 그대로.
+    if(width<height*9.37f)width=Math.min(screen,Math.round(height*9.37f));
     WindowManager.LayoutParams lp=new WindowManager.LayoutParams(width,height,2037,0x118,android.graphics.PixelFormat.TRANSLUCENT);lp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;lp.setTitle("ccNC media volume");
     if(added){wm.updateViewLayout(panel,lp);}else{panel.setOpacity(0);wm.addView(panel,lp);added=true;}
     animateTo(255,false);
