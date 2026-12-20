@@ -365,6 +365,8 @@ public final class CornerService extends Service {
     }
 
     private void handle(String action) {
+        // 순정 앱 위 모서리 단추는 홈·지도와 별도 WebView라 터치 효과음도 여기서 요청한다.
+        if (ThemePrefs.touchBeep(this)) UiBeep.play(this);
         if ("home".equals(action)) openTheme(false, false);
         else if ("menu".equals(action)) openTheme(true, false);
         else if ("back".equals(action)) {
