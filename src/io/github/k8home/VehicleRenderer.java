@@ -173,12 +173,12 @@ final class VehicleRenderer {
         float left = right - w;
         rf.set(left, 40f, right, 86f);
         fill.setShader(null);
-        fill.setColor(night ? 0x14ffffff : 0x47000000);
+        fill.setColor(night ? 0xff292829 : 0xff4a494a);
         c.drawRoundRect(rf, 23f, 23f, fill);
         stroke.setShader(null);
         stroke.setPathEffect(null);
         stroke.setStrokeWidth(1.2f);
-        stroke.setColor(night ? 0x2effffff : 0x42ffffff);
+        stroke.setColor(night ? 0xff424142 : 0x42ffffff);
         c.drawRoundRect(rf, 23f, 23f, stroke);
 
         // (P) 아이콘
@@ -664,7 +664,7 @@ final class VehicleRenderer {
         rf.set(dcx - r, dcy - r, dcx + r, dcy + r);
         stroke.setStrokeWidth(14f);
         stroke.setShader(null);
-        stroke.setColor(night ? 0x1cffffff : 0x47000000);
+        stroke.setColor(night ? 0xff313031 : 0x47000000);
         c.drawArc(rf, 150f, 240f, false, stroke);
 
         int pct = fuel < 0 ? 0 : fuel;
@@ -739,13 +739,13 @@ final class VehicleRenderer {
 
     private void drawDock(Canvas c, boolean night, String time, String dist, String eff, String effLbl, String total) {
         rf.set(36f, 530f, 747f, 729f);
-        fill.setShader(new LinearGradient(0f, 530f, 0f, 729f,
-                night ? 0x0dffffff : 0x38000000, night ? 0x08ffffff : 0x4d000000, Shader.TileMode.CLAMP));
+        fill.setShader(null);
+        fill.setColor(night ? 0xff212021 : 0xff4a4a4a);
         c.drawRoundRect(rf, 20f, 20f, fill);
         fill.setShader(null);
         stroke.setPathEffect(null);
         stroke.setStrokeWidth(1.2f);
-        stroke.setColor(night ? 0x17ffffff : 0x24ffffff);
+        stroke.setColor(night ? 0xff292829 : 0x24ffffff);
         c.drawRoundRect(rf, 20f, 20f, stroke);
 
         // 도크 헤더

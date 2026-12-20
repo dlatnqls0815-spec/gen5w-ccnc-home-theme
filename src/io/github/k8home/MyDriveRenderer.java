@@ -180,7 +180,8 @@ final class MyDriveRenderer {
     private void drawMasterSwitch(Canvas c, boolean night, boolean isOn, boolean isPend, boolean loaded) {
         rf.set(495f, 22f, 495f + 256f, 22f + 92f);
         fill.setShader(null);
-        fill.setColor(night ? 0x0fffffff : 0x42000000);
+        // Solid RGB565 grays avoid the green bands produced by translucent round rects on KitKat.
+        fill.setColor(night ? 0xff212021 : 0xff4a4a4a);
         c.drawRoundRect(rf, 46f, 46f, fill);
 
         if (isPend) {
@@ -190,7 +191,7 @@ final class MyDriveRenderer {
             c.drawRoundRect(rf, 46f, 46f, stroke);
         } else {
             stroke.setStrokeWidth(2f);
-            stroke.setColor(loaded && isOn ? 0xbf2fae9c : (night ? 0x14ffffff : 0x1fffffff));
+            stroke.setColor(loaded && isOn ? 0xbf2fae9c : (night ? 0xff292829 : 0x1fffffff));
             c.drawRoundRect(rf, 46f, 46f, stroke);
         }
 
@@ -230,7 +231,7 @@ final class MyDriveRenderer {
 
         // 트랙 (Android drawArc 0° = 3시 방향 → a - 90°)
         stroke.setStrokeWidth(22f);
-        stroke.setColor(night ? 0xff363536 : 0x4d000000);
+        stroke.setColor(night ? 0xff313031 : 0x4d000000);
         c.drawArc(rf, SPD_A0 - 90f, SPD_A1 - SPD_A0, false, stroke);
 
         // 스포츠 기준 구간
@@ -359,7 +360,7 @@ final class MyDriveRenderer {
         float gMax = Math.max(600f, thr * 1.6f);
         rf.set(tx, ty, tx + tw, ty + th);
         fill.setShader(null);
-        fill.setColor(night ? 0xff363536 : 0x61000000);
+        fill.setColor(night ? 0xff313031 : 0x61000000);
         c.drawRoundRect(rf, 9f, 9f, fill);
 
         if (dir.isEmpty()) {
@@ -442,7 +443,7 @@ final class MyDriveRenderer {
         float tx = x + 22f, ty = y + 88f, tw = w - 44f, th = 18f;
         rf.set(tx, ty, tx + tw, ty + th);
         fill.setShader(null);
-        fill.setColor(night ? 0xff363536 : 0x61000000);
+        fill.setColor(night ? 0xff313031 : 0x61000000);
         c.drawRoundRect(rf, 9f, 9f, fill);
 
         if (hasPedal && thr > 0) {
@@ -471,7 +472,7 @@ final class MyDriveRenderer {
     private void drawCardBg(Canvas c, boolean night, float x, float y, float w, float h) {
         rf.set(x, y, x + w, y + h);
         fill.setShader(null);
-        fill.setColor(night ? 0x0dffffff : 0x42000000);
+        fill.setColor(night ? 0xff212021 : 0xff4a4a4a);
         c.drawRoundRect(rf, 18f, 18f, fill);
     }
 
@@ -480,15 +481,19 @@ final class MyDriveRenderer {
         text.setTypeface(SANS);
         text.setTextSize(24f);
         float uw = text.measureText(unit);
-        text.setTextAlign(Paint.Align.RIGHT);
-        text.setColor(subCol);
-        float base = baseline(text, topY, 60f);
-        c.drawText(unit, rightX, base, text);
 
         text.setTypeface(SANS_BOLD);
         text.setTextSize(54f);
+        float base = baseline(text, topY, 60f);
+        text.setTextAlign(Paint.Align.RIGHT);
         text.setColor(hot ? 0xffff8a5c : 0xffffffff);
-        c.drawText(val, rightX - uw - 4f, base, text);
+        c.drawText(val, rightX - uw - 6f, base, text);
+
+        text.setTypeface(SANS);
+        text.setTextSize(24f);
+        text.setTextAlign(Paint.Align.RIGHT);
+        text.setColor(subCol);
+        c.drawText(unit, rightX, base, text);
     }
 
     private void drawMarker(Canvas c, float x, float ty) {
@@ -516,7 +521,7 @@ final class MyDriveRenderer {
         boolean off = loaded && !isOn;
         rf.set(x, y, x + w, y + h);
         fill.setShader(null);
-        fill.setColor(night ? 0x0dffffff : 0x42000000);
+        fill.setColor(night ? 0xff212021 : 0xff4a4a4a);
         c.drawRoundRect(rf, 18f, 18f, fill);
 
         if (sport) {
@@ -531,7 +536,7 @@ final class MyDriveRenderer {
         } else if (sport) {
             stroke.setColor(0xffff8a5c); stroke.setStrokeWidth(3f); c.drawRoundRect(rf, 18f, 18f, stroke);
         } else {
-            stroke.setColor(night ? 0x0dffffff : 0x1affffff); stroke.setStrokeWidth(2f);
+            stroke.setColor(night ? 0xff292829 : 0x1affffff); stroke.setStrokeWidth(2f);
             c.drawRoundRect(rf, 18f, 18f, stroke);
         }
 
