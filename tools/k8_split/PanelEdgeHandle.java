@@ -1,0 +1,354 @@
+package kr.blackr.split.hook;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import hmgapi.hook.ModContext;
+import java.lang.reflect.Array;
+import java.lang.reflect.Field;
+import java.util.List;
+
+/**
+ * Port of upstream ccnc-theme-for-5w 1.0.4 EdgeHandle into the K8 split module.
+ * Hides the stock SS_Button_Window triangle ImageButtons (alpha=0) and scrollBtnLayer,
+ * replacing them with the auto-fading thin swipe bar using the stock touch listeners.
+ */
+final class PanelEdgeHandle {
+    private Handler ui;
+    private ModContext mod;
+    private FrameLayout root;
+    private View first, second;
+    private float firstAlpha, secondAlpha;
+    private Handle handle;
+    private View scrollGuide;
+    private float guideAlpha;
+    private int originalX;
+    private int scrollGuideId;
+    private final int[] panelLoc = new int[2];
+    private final View[] scanned = new View[2];
+    private boolean managerVisible;
+    private final WindowMask buttonMask=new WindowMask(), panelMask=new WindowMask();
+
+    // Mask only the two split windows. Detaching the widget cover alone reveals
+    // the factory panel. Don't toggle the car's saved split switch.
+    static final class WindowMask {
+        private View view;
+        private float alpha;
+        private int added;
+        void mask(View next) {
+            if(view!=null && view!=next){
+                update(view,false);
+                view=null;
+            }
+            if(next!=null)update(next,true);
+        }
+        private void update(View v,boolean hide){
+            if(v.getWindowToken()==null || !(v.getLayoutParams() instanceof WindowManager.LayoutParams))return;
+            WindowManager.LayoutParams p=(WindowManager.LayoutParams)v.getLayoutParams();
+            int bit=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            if(hide && view==null){
+                view=v;
+                alpha=p.alpha;
+                added=bit & ~p.flags;
+            }
+            float target=hide?0f:alpha;
+            int flags=hide?p.flags|bit:p.flags & ~added;
+            if(p.alpha==target && p.flags==flags)return;
+            float oldAlpha=p.alpha;int oldFlags=p.flags;
+            p.alpha=target;p.flags=flags;
+            try{
+                ((WindowManager)v.getContext().getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(v,p);
+            }catch(RuntimeException e){p.alpha=oldAlpha;p.flags=oldFlags;throw e;}
+        }
+    }
+    void setManagerVisible(boolean visible){
+        managerVisible=visible;
+        nudge();
+    }
+    private void unmask(){
+        buttonMask.mask(null);
+        panelMask.mask(null);
+    }
+    private static Object wmgInstance;
+    private static Field wmgViewsField;
+
+    private final Runnable scan = new Runnable() {
+        @Override public void run() {
+            if (mod == null || !mod.enabled()) {
+                unmask();
+                remove();
+                return;
+            }
+            try {
+                scanWindows(scanned);
+                FrameLayout current = scanned[0] instanceof FrameLayout ? (FrameLayout) scanned[0] : null;
+                View panel = scanned[1];
+                if(managerVisible){
+                    buttonMask.mask(scanned[0]);
+                    panelMask.mask(panel);
+                }else unmask();
+                if (current != root) {
+                    remove();
+                    if (current != null) install(current);
+                }
+                position(panel);
+                hideGuide(panel);
+            } catch (Exception ignored) { }
+            if (ui != null) ui.postDelayed(this, 250);
+        }
+    };
+
+    void start(ModContext m) {
+        mod = m;
+        if (ui == null) ui = new Handler(Looper.getMainLooper());
+        ui.removeCallbacks(scan);
+        ui.post(scan);
+    }
+
+    void nudge() {
+        if (ui == null || mod == null || !mod.enabled()) return;
+        ui.removeCallbacks(scan);
+        ui.post(scan);
+    }
+
+    void setEnabled(ModContext m, boolean enabled) {
+        if (mod == null) mod = m;
+        if (ui == null) return;
+        ui.removeCallbacks(scan);
+        if (enabled) ui.post(scan);
+        else ui.post(new Runnable() { @Override public void run() { unmask();remove(); } });
+    }
+
+    private static void scanWindows(View[] out) throws Exception {
+        out[0] = null;
+        out[1] = null;
+        if (wmgViewsField == null) {
+            Class<?> cls = Class.forName("android.view.WindowManagerGlobal");
+            wmgInstance = cls.getMethod("getInstance").invoke(null);
+            Field field = cls.getDeclaredField("mViews");
+            field.setAccessible(true);
+            wmgViewsField = field;
+        }
+        Object views = wmgViewsField.get(wmgInstance);
+        int count = views instanceof List ? ((List<?>) views).size() : Array.getLength(views);
+        for (int i = 0; i < count; i++) {
+            Object item = views instanceof List ? ((List<?>) views).get(i) : Array.get(views, i);
+            if (!(item instanceof View)) continue;
+            View v = (View) item;
+            ViewGroup.LayoutParams p = v.getLayoutParams();
+            if (p instanceof WindowManager.LayoutParams) {
+                WindowManager.LayoutParams w = (WindowManager.LayoutParams) p;
+                CharSequence t = w.getTitle();
+                if (out[0] == null && "SS_Button_Window".contentEquals(t)) {
+                    out[0] = v;
+                } else if (out[1] == null && ("com.mobis.splitscreen.right".contentEquals(t)
+                        || (w.type == 2045 && v.getWidth() > 0))) {
+                    out[1] = v;
+                }
+                if (out[0] != null && out[1] != null) return;
+            }
+        }
+    }
+
+    private void hideGuide(View panel) throws Exception {
+        View candidate = null;
+        if (panel != null) {
+            if (scrollGuideId == 0) {
+                scrollGuideId = panel.getResources().getIdentifier("scrollBtnLayer", "id", "com.mobis.splitscreen.right");
+            }
+            if (scrollGuideId != 0) candidate = panel.findViewById(scrollGuideId);
+        }
+        if (candidate != scrollGuide) {
+            if (scrollGuide != null) scrollGuide.setAlpha(guideAlpha);
+            scrollGuide = candidate;
+            if (candidate != null) guideAlpha = candidate.getAlpha();
+        }
+        if (scrollGuide != null && scrollGuide.getAlpha() != 0f) scrollGuide.setAlpha(0f);
+    }
+
+    private void install(FrameLayout v) {
+        if (v.getChildCount() != 2 || v.getWidth() != 80 || v.getHeight() != 192
+                || !(v.getChildAt(0) instanceof ImageButton)
+                || !(v.getChildAt(1) instanceof ImageButton)) return;
+        root = v;
+        first = v.getChildAt(0);
+        second = v.getChildAt(1);
+        firstAlpha = first.getAlpha();
+        secondAlpha = second.getAlpha();
+        int lpX = ((WindowManager.LayoutParams) v.getLayoutParams()).x;
+        int state = Settings.System.getInt(v.getContext().getContentResolver(), "split_screen_status", -1);
+        if (state == 1 && lpX < 1800) {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            ((WindowManager) v.getContext().getSystemService(Context.WINDOW_SERVICE))
+                    .getDefaultDisplay().getRealMetrics(dm);
+            originalX = Math.max(0, dm.widthPixels - v.getWidth());
+        } else {
+            originalX = lpX;
+        }
+        first.setAlpha(0f);
+        second.setAlpha(0f);
+        handle = new Handle(v.getContext());
+        v.addView(handle, new FrameLayout.LayoutParams(80, 192));
+    }
+
+    private void position(View panel) throws Exception {
+        if (root == null || handle == null) return;
+        if (first != null && first.getAlpha() != 0f) first.setAlpha(0f);
+        if (second != null && second.getAlpha() != 0f) second.setAlpha(0f);
+        int state = Settings.System.getInt(root.getContext().getContentResolver(), "split_screen_status", -1);
+        if (state != 0 && state != 1) {
+            handle.setVisibility(View.INVISIBLE);
+            return;
+        }
+        handle.stateChanged(state);
+        int x = originalX;
+        if (state == 1) {
+            if (panel == null || !panel.isShown() || panel.getWidth() <= 0) {
+                handle.setVisibility(View.INVISIBLE);
+                return;
+            }
+            panel.getLocationOnScreen(panelLoc);
+            x = Math.max(0, panelLoc[0] - 80);
+        }
+        WindowManager.LayoutParams p = (WindowManager.LayoutParams) root.getLayoutParams();
+        if (p.x != x) {
+            p.x = x;
+            ((WindowManager) root.getContext().getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(root, p);
+        }
+        handle.setVisibility(View.VISIBLE);
+    }
+
+    private void remove() {
+        if (scrollGuide != null) {
+            scrollGuide.setAlpha(guideAlpha);
+            scrollGuide = null;
+        }
+        if (root != null) {
+            try {
+                WindowManager.LayoutParams p = (WindowManager.LayoutParams) root.getLayoutParams();
+                if (p.x != originalX) {
+                    p.x = originalX;
+                    ((WindowManager) root.getContext().getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(root, p);
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        if (handle != null) handle.cancelFade();
+        if (root != null && handle != null) root.removeView(handle);
+        if (first != null) first.setAlpha(firstAlpha);
+        if (second != null) second.setAlpha(secondAlpha);
+        root = null;
+        handle = null;
+        first = null;
+        second = null;
+    }
+
+    private final class Handle extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF barRect = new RectF();
+        private float x, y;
+        private int pointer = -1;
+        private int lastState = -1;
+        private final Runnable hideBar = new Runnable() {
+            @Override public void run() {
+                animate().cancel();
+                animate().alpha(0f).setDuration(220).start();
+            }
+        };
+
+        Handle(Context c) {
+            super(c);
+            setContentDescription("오른쪽 창 열기 또는 닫기");
+            setClickable(true);
+            setAlpha(0f);
+        }
+
+        void cancelFade() {
+            removeCallbacks(hideBar);
+            animate().cancel();
+        }
+
+        void stateChanged(int state) {
+            if (state != lastState) {
+                lastState = state;
+                showBar();
+            }
+        }
+
+        void showBar() {
+            animate().cancel();
+            animate().alpha(1f).setDuration(220).start();
+            removeCallbacks(hideBar);
+            postDelayed(hideBar, 2000);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            paint.setColor(0xffb5b8ba);
+            float cx = getWidth() * 0.88f;
+            float top = getHeight() * 0.06f;
+            float bottom = getHeight() * 0.94f;
+            barRect.set(cx - 3f, top, cx + 3f, bottom);
+            c.drawRoundRect(barRect, 3f, 3f, paint);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    pointer = e.getPointerId(0);
+                    x = e.getX();
+                    y = e.getY();
+                    showBar();
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    pointer = -1;
+                    showBar();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (pointer == e.getPointerId(0) && mod != null && mod.enabled()) {
+                        float dx = e.getX() - x, dy = e.getY() - y;
+                        int state = Settings.System.getInt(getContext().getContentResolver(), "split_screen_status", -1);
+                        boolean swipe = Math.abs(dx) >= (state == 1 ? 36 : 24) && Math.abs(dx) > Math.abs(dy) * 1.5f
+                                && ((state == 0 && dx < 0) || (state == 1 && dx > 0));
+                        // K8 1.0.65: closing uses 36 px (64 px was too wide on the 80 px handle window).
+                        if (swipe) { android.util.Log.i("K8Split", (state == 1 ? "close" : "open") + ": edge swipe"); stockPress(); }
+                    }
+                    pointer = -1;
+                    showBar();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        private void stockPress() {
+            View target = first != null && first.getVisibility() == View.VISIBLE ? first
+                    : second != null && second.getVisibility() == View.VISIBLE ? second : null;
+            if (target == null || !target.isShown()) return;
+            long t = SystemClock.uptimeMillis();
+            float px = target.getWidth() / 2f, py = target.getHeight() / 2f;
+            MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, px, py, 0);
+            MotionEvent up = MotionEvent.obtain(t, t + 30, MotionEvent.ACTION_UP, px, py, 0);
+            try {
+                target.dispatchTouchEvent(down);
+                target.dispatchTouchEvent(up);
+            } finally {
+                down.recycle();
+                up.recycle();
+            }
+        }
+    }
+}

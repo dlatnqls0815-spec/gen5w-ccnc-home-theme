@@ -1,5 +1,1505 @@
 # K8 Gen5W 홈
 
+## 1.0.140 (분할 모듈 1.0.69) · 홈 2D 지도 TBT-유도 상태공간 `(node, k)` 통합 엔진 · 분할 열선/통풍 숨김 · `main` 정식 배포 (2026-12-20~21, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
+
+- **분할화면 열선·통풍 숨김 (`tools/k8_split/`, 분할 `1.0.69` · 설정 앱 `1.0.5-k8`)**: 사용자 요청에 따라 실차 미확인/미지원인 `열선·통풍 버튼을 누르면`(`climate-display`)과 `열선 · 통풍` 위젯(`BuiltinDefaults.CLIMATE`)을 설정 앱 UI·마이그레이션·`PanelConfigProvider`에서 숨기고 비활성화했다(`Upstream 16`, `K8_RESTORE_OK`, `verify`, `K8_PACKAGES_OK`, 에뮬레이터 캡처 `demo/v140_split_settings.png` 육안 확인).
+- **`main` 정식 배포 (`v1.0.140`, Latest)**: `README.md`·`README.en.md`·`README.es.md` 전면 개편(상단 카카오페이 후원, 원클릭 `Make-K8-USB.bat` 한방 USB, `v1.0.17` 이후 7대 큰 변화 에뮬레이터 스크린샷 `demo/v140_*.png` + 상세 설명, 수정 내역 텍스트 요약, HMG 분할화면 원작자 `blackr`/`neev-c5g` 및 OpenStreetMap·상가정보 출처 명시). `Make-K8-USB.bat` `1.0.140` 드라이런 통과.
+- **산출물 (`deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip` (SHA256 `B83B8660…F2052CB6`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip` (SHA256 `D712CA35…1B6B2C8A`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`
+  - `k8home-1.0.140.apk` (versionCode `368`, SHA256 `48286956…FEA2441E`, MD5 `58A96CF9AE6701CDE58D66915BB75BEF`)
+  - `Make-K8-USB.bat` (`1.0.140`)
+- **실차 제보 및 원인 (`private/vehicle/turn-1220/` 23:02:47~23:04:17, 포항운하관 출구 → 희망대로 좌회전)**:
+  - 순정 내비가 `희망대로 좌회전(rd:22→0m, inAngle=328°) → 문예로 → 대해로 → 송도동 → 상공로 → 우리집(~1.9km)`을 안내하는 동안 홈 2D 지도는 북북동 직진 경로(`dest-route predicted 1489m/1106m t=0/4`)를 표시했다.
+  - 원인: (1) OSM(`korea-1079c.pack`)에서 출구(`c=603`)가 북북동 일방 본선(`c=491`)에만 붙어 있고 20m 서쪽 남남서 본선(`c=216`) 횡단 조각이 누락됨, (2) 기존 `Map2dDestRoute`가 순정 TBT를 탐색에 반영하지 않는 블라인드 A*여서 선택지 길에서 다른 길(1489m 북북동)을 고르고 `t=0/4` 불일치에도 `predicted` 직진 선을 그대로 그림, (3) 도우미 캐시 `totM(1106m)`이 낡은 상태로 남고 `HomeActivity`가 회전 목록보다 `destRoute`를 먼저 설정함.
+- **수정 (`Map2dDestRoute.java`, `Map2dView.java`, `HomeActivity.java` — 차량 제어·도우미·분할 모듈 변경 없음)**:
+  - **TBT-유도 상태공간 `(node, k, gapUsed)` A* 통합 엔진 (`Map2dDestRoute.guidedAstar`)**:
+    - `CorridorGraph`에 역방향 간선 목록(`revHead`/`revFrom`/`revNext`)과 45m 공간 격자(`ensureSpatialGrid`) 추가.
+    - 반경 65m 내 서로 다른 도로 상위 5개 출발 후보(`findStartCandidates`)에서 동시 출발해, 순정 앞 5개 회전(종류·구간거리·짧은 현 진입방위 `inAngle`·도로명·고가/지하 층)을 순서대로 만족하며 목적지까지 직결(`guided-ok`).
+    - 정상 연결이 없는 OSM 단절 지점(분리도로 중앙선 횡단·주차장/아파트 출구)에서만 `+25s` 고비용 패널티 + 강한 확증(도로명 명시 시 도로명 일치 필수, 무명·방면명은 `cls<=4` 및 다음 `inAngle <= 18°`)으로 5~45m 가상 연결 최대 1회 허용.
+    - 도로명 모순(`contradicts`) 전이 차단, `extractTurns` 회전 임계각 `35° → 25°` 및 같은 방향 20m 이내만 병합, `Plan.names` 보관으로 `stillMatchesStock` 재검증 안정화.
+  - **모순 `predicted` 안전 차단**: 끝내 순정 바로 앞 회전과 모순(`firstMissed || (checkedTurns > 0 && matchedTurns == 0)`)되는 A* 경로는 `null`을 반환해 직진·반대 방향 오경로 표시를 원천 봉쇄.
+  - **연동 보완**: `HomeActivity.applyNaviTbt`에서 `setTurnList`를 `applyHelperDestRoute`보다 먼저 호출하고 낡은 `totM`을 `StockRoute.Snapshot.remainMeters`로 보정. `Map2dView.checkDestRouteProgress`에서 `dp == null` 폴백 때도 4m 전진 뒤쪽 선 자르기가 동작하게 순서 조정, 첫 렌더·TBT 갱신 시 미검증 `destPlan` 즉시 재탐색.
+- **검증**:
+  - **PC 실차 장면 재현 (`GuidedDestBench`)**: `23:02:47`(출구 38m, `stale 1106m`·`1900m` 모두 `guided-ok 1893m t=4/4 gap=1 brg=202 희망대로`, 6~25ms), `23:03:33`(`rd=22m`, `guided-ok 1856m t=4/4`, 6ms), `23:04:16`(`rd=0m`, `guided-ok 1827m t=4/4`, 5ms), `23:01:26`(`guided-ok 2097m t=5/5`, 4ms), `22:49:46`(`guided-hybrid t=5/5`, 9ms), `23:04:19`(`direct-ok t=5/5`, 2ms), `23:05:08`(`direct-ok 970m t=4/4`, 1ms), 없는가상도로 좌회전 `NULL (blocked)`, 목적지 단독 `direct-ok`.
+  - **PC 전국 6개 도심 벤치마크**: 346회 가상 경로 앞 5회전 구간 맞음 **87.3%**(평균 `3.6ms`·p50 `3ms`·p95 `7ms`·최대 `24ms`). `RouteSim` 866회 맞음 `77.8%`·틀림 `6.7m`·회전금지위반 `0판`, `PackV3Bench` 도심 16/16 성공(회전금지위반 `0건`, Cold `26.9ms`·Warm `8.9ms`).
+  - **정적·화면 가드**: `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 263 규칙 통과, `bar_guard` 32화면 기준 일치.
+  - **Android 4.4 에뮬레이터(`emulator-5580`)**: `--list --stats`(767프레임 평균 `0.85ms`·p95 `1.55ms`·UI 할당 `0.02`, 도로 자석 0.6m) 통과. 실차 `23:02:47`(`dest-route guided-ok 1893m/1900m t=4/4 gap=1 46ms`), `23:04:16`(`dest-route guided-ok 1827m/1900m t=4/4 70ms`), 없는가상도로 안전차단(`dest-route none`) 화면 캡처 육안 검수 완료(`private/emu/guided140/pohang-*.png`).
+- **산출물 (`deliverables/검수전/`, 실차 미설치)**:
+  - `k8home-1.0.140.apk` (versionCode `368`, SHA256 `48286956…FEA2441E`, MD5 `58A96CF9AE6701CDE58D66915BB75BEF`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip` (SHA256 `D712CA35…1B6B2C8A`)
+- **실차 미확인**: 실차 설치(사용자 승인 후) 뒤 포항운하관 출구 좌회전 및 평소 선택지 길 주행에서 순정 내비와 동일한 연속 경로선 체감·재탐색 반응 속도 확인 필요.
+
+## 1.0.139 · 회전 카드 폭(`0.62h`)·긴 방면 이름 흐르기·앨범 복귀/화질 메인 통합 및 실차 ADB 설치 (2026-12-20)
+
+- **배경**: 별도 워크트리(`wt/tbt-ratio-fix`)가 22:59에 설치한 `1.0.138(366)` 위에 23:06 메인 트리(`94807ec`, 분할 위젯 수정)가 같은 `1.0.138(366)`으로 덮어쓰여 실차 회전 카드가 다시 `0.80h`로 되돌아감 → `wt/tbt-ratio-fix`의 코드 7개 파일을 메인 `94807ec` 위에 충돌 없이 정식 통합하고 **`1.0.139(367)`** 으로 상향(메인 1.0.137~1.0.138 분할 위젯 수정 전원 유지).
+- **회전 카드 폭·긴 방면 이름 흐르기 (`MapMotionView.java`)**:
+  - 앞 카드 폭 상한 `0.80h → 0.62h`(K8 약 228×109px, 2.1:1), 최소 `0.55h → 0.50h`(뒤 카드 자동 추종, 크기 고정·8인치 `beside` 회피·1.0.135 지도 출처 `(i)` 버튼 유지).
+  - 방면 이름이 칸을 넘을 때만 2.2초 대기 → 25fps(`MARQ_FRAME_MS=40`)·약 55px/초로 3바퀴(`MARQ_LOOPS=3`) 순환 후 정지, 양 끝 카드색 그라데이션 페이드(화면 가림 시 자동 정지).
+- **홈 복귀 뒤 앨범 사라짐 방지 (`MediaCoverController.java`, `assets/index.html`)**:
+  - 최근 6곡 표지(`kept`, `KEPT_MAX=6`)를 곡 키로 기억해 복귀 중 순간 빈 메타데이터/`valid_media=false`가 끼어도 같은 곡이면 즉시 복원(`showKept`, `keptShown`).
+  - `K8Home.resumed` 450ms 뒤(복귀 애니메이션 340ms 후) 앨범이 있을 때만 캔버스 캐시를 비우고 1회 재렌더링.
+- **앨범 화질 개선 (`BluetoothCoverArt.java`, `BroadcastCoverArt.java`, `StreamingCoverArt.java`, `CoverWork.java`)**:
+  - BT 다운샘플링 기준 `> 512` → `side / (inSampleSize * 2) >= 384`(`COVER_PX=384`)로 조정해 513~767px 원본 과축소 방지.
+  - 방송/스트리밍/CarPlay/AA/USB 표지 `RGB_565` 강제 제거(기본 `ARGB_8888`)로 밴딩 제거, JPEG 품질 `85 → 92`(`COVER_QUALITY=92`).
+  - 디스크 캐시 폴더 `bt-cover-v2`·`stream-cover-v2` 전환 및 구 폴더 정리(`CoverWork.dropOldDir`).
+- **검증**: PC `c30_check.py` 0곳, `legacy_clamp.py` 0건, `bar_guard.cjs` 32화면 일치, `ar169_scale` 263 통과. Android 4.4 에뮬레이터(`emulator-5580`) `tools/widget_test/render_check.py` 108/108 통과(616/540/522 각 36 PASS), `tools/emu_tbt.py` 23장면 문제 0건(`private/emu/tbt-1.0.139/`, 시티팝·기본 테마 및 긴 이름 흐르기 육안 검수 완료).
+- **실차 설치 (2026-12-20 23:29:42 사용자 승인)**: `build/k8home-1.0.139.apk`(versionCode `367`, MD5 `4A2F33252A8FAD926DE2C5A5C35C0F3F`, SHA256 `412AD036…7A28FA9`)를 `pm install -r`로 설치 완료(재부팅 없음, `io.github.k8home` PID 4918·도우미·분할 모듈 `1.0.68` 유지 확인). USB 묶음 `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.139-USB.zip`(SHA256 `543A23B5…80C64`).
+- **실차 미확인**: 설치 직후 캡처 시점에는 홈 카드 화면이 아닌 상태(순정 앱 목록 표시)여서 홈 버튼으로 테마 홈 복귀 후 회전 카드(`0.62h`)·긴 방면 이름 흐르기·내비 왕복 후 앨범 유지·화질 체감 확인 필요.
+
+## 1.0.138 · 분할 위젯 RGB565 초록 띠 제거·`g`/`%` 위치 정렬 및 실차 ADB 설치 (2026-12-20)
+
+- **카드 내부 초록 띠·테두리 틴트 제거 (`MyDriveRenderer.java`, `VehicleRenderer.java`)**: `NativeSplitWidget`의 `RGB_565` 비트맵 위에서 KitKat Skia가 반투명 흰색(`0x0dffffff`, `0x0fffffff`, `0x14ffffff`, `0x17ffffff`, `0x1cffffff`) 둥근 사각형·트랙을 그릴 때 모서리 구간(위·아래 12px)에 녹색 채널이 +4 올라가며 생기던 올리브 초록 띠(`#191c19`/`#181c18`)와 테두리 초록 틴트를 RGB565 무채색 단색(`0xff212021`, `0xff292829`, `0xff313031` / 주간 `0xff4a4a4a`, `0xff4a494a`)으로 교체해 제거했다.
+- **`g`·`%` 위치 정렬 (`MyDriveRenderer.drawCardRightVal`)**: `24f` 단위 글꼴 상태에서 `baseline(text, topY, 60f)`를 계산해 `54f` 숫자와 `g`/`%`가 약 10.3 논리px(물리 ~7px) 위로 밀려 카드 상단 경계에 3~4px로 붙던 문제를 수정했다. `54f` 굵은 글꼴 기준으로 베이스라인을 먼저 구하고 숫자-단위 간격을 `6f`로 정리해 왼쪽 제목(`횡G`·`엑셀`)과 수평·수직 균형을 맞췄다(522폭 상단 여백 3~4px → 10~11px).
+- **분할 모듈(`1.0.68`) 유지**: 카드 바깥 12px 투명 여백(`StockPanelCover` 플로팅 카드)은 원작 ccNC 기준을 그대로 유지해 분할 모듈 교체·재시동 없이 홈 APK만 갱신했다.
+- **검증**: Android 4.4 에뮬레이터 `tools/widget_test/render_check.py` 108/108 통과(616·540·522 × 한/영/스 × 주/야간, `private/car136/v138-{drive,vehicle}{522,540,616}.png` 육안·픽셀 검수 완료: 카드 초록 띠 0건), `c30_check.py` 0곳, `bar_guard.cjs` 32화면 기준 일치.
+- **실차 설치**: 사용자 승인 후 `build/k8home-1.0.138.apk`(versionCode `366`, SHA256 `04370a86…19aeace`, MD5 `b884d7ea7efb47491b6dc8bc7af3f3af`)를 `pm install -r`로 설치하고 기기 내 `/data/app/io.github.k8home-2.apk` MD5 일치 및 프로세스·도우미 유지를 확인했다. 캡처 시점(`after138-navi.png`)에 주행 중·분할화면 닫힘 상태여서 터치 조작을 하지 않았으므로, 실차 분할화면 열린 상태 육안 확인은 미확인(분할 열면 즉시 반영).
+
+## 1.0.137 · 실차 ADB 설치, 위젯 8개 복원과 분할 비율 조정 (2026-12-20)
+
+- 사용자 승인 후 원작 설정 앱 1.0.3의 설정 파일을 백업하고 원본과 대조했다. 기존 앱 삭제, 홈 1.0.136 설치, HMG 분할 1.0.68 설치·적용 후 `hmgapid engine apps`로 설정 앱 1.0.4-k8을 설치했다. 기존 설정을 새 앱 소유로 돌려놓고 외부 위젯 6개, 미디어·열선/통풍, 디지털 시계, 활성화 여부와 순서 보존을 확인했다. 백업·사진은 커밋하지 않는 `private/car136/`에 있다.
+- 교체 중 기본 분할 4페이지가 남아 있었다. 지도 재진입 후 확장 위젯 8개 표시 확인. 홈 1.0.137에서는 확장이 준비되면 기존 기본 패널과 대기 중인 화면을 정리한다. 기본 미디어 페이지는 카드 높이에 맞춰 앨범과 재생 버튼을 배치한다.
+- 마이 드라이브·차량 상태의 522/540 폭에서 위아래 여백을 항목 사이로 분배하고 마이 드라이브 터치 영역도 맞췄다. 616 폭 유지. Android 4.4 렌더링 108건, 분할 확장 전환, 기본 미디어 3개 폭 PC 검사, 상·하단바 32화면, Chrome 30, 패키지 검사 통과.
+- 최종 홈 1.0.137(365) ADB 덮어쓰기 후 APK 일치와 실차 마이 드라이브 배치, 점 8개 확인(`after137-panel.png`). NEMESIS 홈 등록 버전은 기존 1.0.133이며 도우미와 서비스 스크립트는 현 빌드와 동일하다. 분할 프로세스는 설치 전부터 실행 중이므로 1.0.68의 순서 변경과 네메시스 숨김은 재시동 후 확인해야 한다. 차량 제어 버튼은 누르지 않았다.
+
+## 1.0.136 · 분할 1.0.68 · 위젯 순서와 네메시스 화면 (2026-12-20, PC·Android 4.4 에뮬레이터만)
+
+- 설정 앱 1.0.4-k8에서 시계·미디어·열선/통풍과 외부 위젯을 한 목록으로 관리한다. 추가·빼기·화살표·길게 끌기 지원. 하단바 옵션 제거. 홈 하단바 기준 유지.
+- 설정 제공자의 기존 `selected`에는 외부 위젯만, 새 `page_order`에는 기본 화면까지 포함한다. 기존 제공자는 이전 순서로 동작한다. 분할 모듈은 `private/new-gen-theme/split`의 AddonPager와 PageOrdering을 가져와 기존 미디어·공조·마지막 페이지 복원을 키 기준으로 연결한다.
+- `com.nemesis.manager` 전면 감지 시 위젯을 분리하고 순정 패널·손잡이 창을 투명하게 만들어 터치를 차단한다. 벗어나면 원래 창 속성을 복원한다. 분할 열림 설정을 직접 쓰지 않는다.
+- **설치 주의** 원본 설정 앱과 서명이 달라 Android 4.4에서 덮어쓰기 거부 확인. 원본을 그대로 두면 새 설정 화면을 사용할 수 없다. 실차 설치·삭제는 별도 승인 전 금지. 기존 설정을 유지하려면 먼저 `kr.blackr.customsplit`의 `shared_prefs/split-widgets.xml` 백업이 필요하다. 에뮬레이터에서 원본 설정 파일을 새 앱에 옮겨 읽기 확인. 이후 K8 빌드는 같은 `private/k8-split-keys/app.jks`를 보존해야 한다.
+- PC 검사 통과. 상·하단바 32화면 일치, Chrome 30 위반 0곳, 원본 16개 시험, PanelRestoreTest, verify 자체 시험, 패키지 검사. 에뮬레이터에서 실제 설정 앱 순서 변경·재실행, 시험용 창 숨김과 복원, 포장된 hooks.jar의 페이지 이동·선택 복원을 확인했다. 사진은 `private/emu/split-settings/settings-final.png`. 결과물은 `private/k8-1.0.136-pc/`.
+- 실차 미확인. 승인 후 재시동하여 분할 열림·닫힘 각각에서 네메시스 진입·지도 복귀, 가장자리 터치, 마지막 페이지, 미디어·열선·통풍, 후방카메라·전화·음성인식 동작을 확인한다.
+
+## 1.0.135 · 홈 2D 지도 OpenStreetMap 출처 표시(배포·후원 대비) (2026-12-20, 에뮬레이터 확인, 실차 미설치·미커밋)
+
+- 사용자: 워터마크 없이 출처만, 지도 오른쪽 아래 끝에 아주 작은 i. 설정·지도 자료 파일에도 전체 출처.
+- `MapMotionView.drawInfo`: 축척 버튼이 보일 때(우리 2D 지도)만 오른쪽 아래 지름 약 3.4%h 반투명 (i). 누르면 4초간 `© OpenStreetMap contributors (ODbL)` 알약, 다시 누르면 닫힘. 누르는 자리는 그림보다 넉넉히(`infoHit`). `Map2dView` 이름표가 그 자리를 피함(`place`).
+- 설정 › 홈 › "홈 지도 직접 그리기" 아래 "지도 자료 출처" 줄(ODbL 1.0 · openstreetmap.org/copyright, `i18n.js` 영·서 추가).
+- `tools/build_allinone.py`: 지도 포함 한방 USB 에 `K8Home/map2d/LICENSE-지도자료.txt`(출처·ODbL·원본) 같이 넣음. 지도만 든 `Map2D-Korea-USB.zip` 은 손으로 만든 것이라 다음에 만들 때 같은 파일 넣을 것.
+- 확인: 에뮬레이터 `emu_map2d --still 3 --theme none`(`private/emu/info135/`, 탭 전후 확대 `zoom.png`), c30_check 0곳, ar169 263, bar_guard(build_nemesis) 통과. 결과물 `k8home-1.0.135.apk` 26c7eb89…d992, `Home-NEMESIS-1.0.135-USB` 49eebf41…25b3. 1.0.134(다른 창) 변경 포함.
+
+## 1.0.134 (분할 모듈 1.0.67) · HMG 분할화면 열선·통풍 위젯 연동 수정 (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 설치·재시동 후 확인 대기)
+
+- **실차 설치(22:14 사용자 승인)**: 홈 APK `1.0.133` → `1.0.134`(362, `pm install -r`), 분할 모듈 `custom-split-main` `1.0.66` → `1.0.67`(`hmgapid engine install --from-nemesis && engine apply`) 완료. 도우미 프로세스 유지 확인. `com.mobis.splitscreen.right`는 설치 전 PID 그대로여서 **재시동(시동 껐다 켜기)** 후 `1.0.67` 훅이 올라오며 실차 열선·통풍 동작 확인 필요.
+- **원인**: `분할화면 커스텀`의 `열선 / 통풍 위젯`(`ClimateCard`)은 `content://kr.blackr.customsplit.config`의 `climate_bridge_state`/`climate_bridge_command`를 읽는데, 원작에서 이 값을 밀어 주던 별도 모듈(`warmer.jar`, 아이오닉 5 전용 난독화 이름 `mH/mI/...` 의존)이 K8 분할 모듈에 빠져 있어 항상 `session=0`·`state=null` → `"연결 중"` 고정·전 버튼 비활성 상태였다.
+- **수정(기존 실차 검증 제어 경로 100% 재사용, 신규 CAN/LIN/Binder 쓰기 없음)**:
+  - **홈 앱(`ClimateState.java`, `ClimateController.java`, `CallPopupHost.java`)**: 기존 실차 검증된 `ClimateController` + `StockCabin`(USM/BCM/VR 동적 조회)을 `ClimateCard` 12-int 규격(`toSplitBridgeState()`, 2단계 ECU `7/4 → 8/5` 정규화 포함)으로 변환하고 `content://io.github.k8home.callhost`에 `k8_climate_state`·`k8_climate_command` 추가(`com.mobis.splitscreen.right` system uid 전용, 패널이 열려 있는 동안만 `SCOPE_FULL` 구독 + 닫힘 즉시 `release`·5초 무응답 자동 해제).
+  - **분할 모듈(`tools/k8_split/overlay.py`, `build.py` `1.0.67`)**: `StockPanelEntry`가 외부 `warmer` 세션이 없을 때(`session==0`)만 K8 홈 브리지로 자동 폴백(`climatePage && climateAttached`일 때만 폴링, 열기 즉시 1회 갱신, 닫힘 시 즉시 해제, 터치 후 100ms 빠른 피드백). `ClimateCard`는 뒷좌석 미장착 차량(`state[7]==0`)에서 `"뒷좌석 왼쪽/오른쪽"` 제목·행도 함께 숨김.
+- **검증**: JVM 단위 테스트(`CLIMATE_SPLIT_BRIDGE_UNIT_OK`), `k8_split/build`·`check_upstream`(16+`K8_RESTORE_OK`)·`verify --self-test`, `c30_check` 0곳, `legacy_clamp` 0곳, `ar169_scale` 263, `bar_guard` 32화면 일치, `pack`·`check_packages`(`K8_PACKAGES_OK`), `test_build_version`(`BUILD_VERSION_AUTO_OK`). Android 4.4 에뮬레이터(`emulator-5580`) E2E **`EMU_SPLIT_CLIMATE_ALL_OK`**(연결 전→K8 전체 장착→운전석 열선·동승석 통풍·핸들 열선·뒷좌석 2단 열선 실제 클릭 단계 전환→주간 522px 좁은 폭→뒷좌석 미장착 차량 숨김→잘못된 세션/액션 차단·해제).
+- **산출물(실차 설치 완료, 미커밋)**:
+  - `build/k8home-1.0.134.apk` (versionCode `362`, sha256 `ad802847…32ebc94e`)
+  - `private/k8-overlay-bench/widgets-bench.zip` (`1.0.67`, sha256 `32b78e61…40e4163f`)
+  - `private/k8-1.0.134-pc/Gen5W-ccNC-Home-NEMESIS-1.0.134-USB.zip` (sha256 `6724df7f…7dc0cd417`)
+  - `private/k8-1.0.134-pc/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.67-USB.zip` (sha256 `22ab0fca…825fbbb22b4e8661923`)
+- **실차 미확인**: 재시동 후 실차 K8에서 HMG 분할화면 `열선 / 통풍 위젯` 실제 시트/핸들 작동·LED 반응 속도 확인 필요. `분할화면 커스텀` 설정의 `열선 / 통풍 버튼 표시`(차량 물리 WARMER 버튼 가로채기)는 이번 수정 범위 밖.
+
+## 1.0.133 · 검색 후 목적지 지도 하단바 복구 (2026-12-20, 에뮬레이터 확인, 실차 설치)
+
+- 22:01 사용자 승인 후 실차에 홈 전체 패키지 업데이트 완료. 앱 1.0.132 → 1.0.133(361), NEMESIS k8home.install 1.0.92 → 1.0.133. 도우미 실행과 uid 1000·gid 1007, 소켓 확인. 분할 모듈 변경 없음. 재시동 후 목적지 지도와 버튼 동작은 미확인.
+
+- 실차 도우미 기록에 16:46:38 Search_Places_Result → 16:46:45 Map_Preview → 16:47:05 Map_Overview 순서가 남았다. KeyHelper의 상태 조회와 단추 검색에서 Map_Preview를 기존 장소 선택 응답 `poi 1111`로 처리한다. 검색 목록 판정은 그대로다. 하단바 항상 표시가 켜져 있으면 경유지 추가는 안내 중에만 보인다.
+- 도우미 변경이므로 USB 전체 묶음 `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.133-USB.zip` 필요. APK만 갱신하면 반영되지 않는다.
+- helper_exsl_emu.py --package에 위 전환 재생 추가 후 통과. bar_guard 32화면 일치, c30_check 0곳. Android 4.4 모의 지도와 시험용 도우미(차량 전용 전면 앱 확인만 모의 처리)로 목록 숨김, 분할·전체 장소 단추, 경로 선택, 목록 복귀 확인. 사진은 captures/poi133/. 실차 재시동 후 버튼별 순정 동작은 미확인.
+
+## 1.0.132 · 실차: 나우플레잉↔분할 카드 비율 어긋남 + 온도 HI "--" (2026-12-20, 실차 설치·확인)
+
+- **나우플레잉 어긋남 원인(실차 캡처 `private/car131/crop.png`)**: 하단바 창은 1826 인데 웹이 창 폭 1920 으로 알고 있어 전체가 0.951배(1826/1920)로 그려짐(나우플레잉 1230~1738, 정상 1292~1826). `syncNavBarSideClimate` 가 분할 열림 직후 170ms 안에 다시 불리면 예약된 줄이기(`shrinkNavBarForRail`)를 취소하고 창만 바로 줄이는데 `changed=false·animate=true` 라 웹에 새 창 폭을 안 알렸다. → 웹에 알린 창 폭(`lastToldWinRef`)과 다르면 항상 다시 알림. 실차 확인 `private/car131/after-crop.png`(나우플레잉 1293~1826, 카드와 맞음).
+- **온도 HI "--" 원인(실차 logcat)**: 순정 DATC 가 HI 를 `drTempC=141.0`(화씨 310.0)로 보냄(LO 는 14.5 그대로라 정상). `validCabinTemp`(0~60)에서 버려졌음 → `ClimateState.cabinTempFromStock`(100~400 → 32.5 = HI)를 `StockCabin` 상태·`NavBarService` 방송 두 경로에 적용. 실차 공조바 "HI" 확인.
+- 분할 모듈은 그대로 1.0.66. 홈만 `pm install -r`(versionCode 360).
+
+## 1.0.131 · 이슈 #15·#16 다른 에이전트 수정분 검수·보정 (2026-12-20, PC·에뮬레이터 측정, 실차 미설치·미커밋)
+
+- **컴파일 오류 수정**: `Map2dView.setFix` 안 `mpu` 중복 선언(빌드 불가) → 기존 변수 사용.
+- **퀵 컨트롤 당기기**: 분할 때 띠 폭 480→800 으로 넓히며 당김 거리 기준(`QcPullView` s)도 1.7배 커지던 것 → 띠 폭 기준으로 나눠 원래 거리. 단, "분할 후 안 됨"의 원인은 미확정(원래 띠도 지도 가운데 640 을 덮고 있었음), 실차 확인 필요.
+- **8인치 ccNC 테마 설정(#16)**: 다른 에이전트의 글자 축소 규칙 10줄은 되돌림(1.0.126 "K8 과 같은 크기" 역행, "미디어 확" 잘림). 진짜 원인은 '테마 그래픽 스타일'·'테마 시계 표기' 줄 제목 칸이 27px 로 눌림(단추 최소 333px). `.ar169 .detail-settings-row` 에 `flex-wrap` + 단추 `margin-left:auto` → 안 들어가는 줄만 단추를 아래 줄로. PC Edge 측정 도구 `private/review131/probe8.cjs`(모든 탭 제목 칸·단추 넘침), 사진 `private/review131/settings-8in-fix.png`.
+- **HMG 연동 정렬(#15 "공조를 끄면 오른쪽 하단 빔")**: "align" 모드가 HMG 공조바(76) 있다고 가정하던 것 → HMG 분할 앱 공개 설정 `content://kr.blackr.customsplit.config` `snapshot`(읽기 전용, 호출자 제한 없음)의 `climate_rail && rail_covers_footer` 를 내비 진입·분할 열림·설정 변경 때 백그라운드(`helperActions`)로 읽어 실제로 있을 때만 76 비움(`NavBarService.hmgRailShown`, 읽기 실패 시 예전처럼 76).
+- **2D 지도 경로선(#16)**: 다시 계산 기준 35m→4m 는 에뮬레이터 `emu_map2d --list --stats --kmh 95` 비교로 유지 결정(35m: 평균 1.10ms·p95 1.95ms / 4m: 1.11ms·1.90ms, `private/review131/route/`). 일반 경로는 45m 넘게 벗어나면 자르지 않게(되돌아오는 길 점을 잡아 앞길 지움 방지), 끝점에서 선이 사라지지 않게 보정. 재탐색 요청 간격 1.2초는 첫 번째만, 계속 어긋나면 2.5→5초(`destRetryStreak`, 차 CPU 보호).
+- **근거 부족으로 남김(실차 로그 필요)**: 교차로 1시·3시 문구 판별(순정이 pn 에 "N시"를 주는지 미확인, 사용자는 계기판 같은 교차로 그림을 원함), HMG 분할 카드 왼쪽 끝과 나우플레잉 시작점(1280) 차이, HI 표시 때 차가 주는 실제 값.
+- **검사**: `c30_check` 0곳, `ar169_scale` 263, `legacy_clamp`, 빌드 통과. `bar_guard` 는 index.html 8인치 규칙 추가 뒤 다시 안 돌림(.ar169 전용이라 K8 영향 없음).
+
+## 1.0.131 · 전화 수신 때 사이드 공조바(94px)가 꺼지던 문제 수정 (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 미설치·미커밋)
+
+- **원인**: 1.0.117 `isSplitOpenForRail()`의 `if (PopupGuardService.callActive) return false;`와 `onCallModalYield()`(통화 시작 시 `emuSplitPinned=false`·`closeSplitPanel("call started")`)가 분할 모듈 종류와 상관없이 통화 중 공조바를 내렸다. HMG 분할 모듈은 통화 때도 분할 칸을 그대로 두는데(1.0.129 자동 닫힘 제거), 공조바만 꺼지고 하단바가 1920으로 늘어남.
+- **수정(`NavBarService.java`)**: 두 곳 모두 `ownSplitPanel()`(우리 분할 칸, 통화 때 순정 통화 화면에 양보)일 때만 숨김/닫기. HMG 모듈일 땐 공조바·하단바 1826 유지, 테마 통화 카드(`splitWidthPx`)와 모듈 카드(`overlay.py effectiveRail`, `rail>0` 이면 여백 유지)는 이미 공조바 앞에서 끝나므로 다른 곳 변경 없음.
+- **시험 도구 `tools/emu_call_rail.cjs`(신규)**: 가짜 `kr.blackr.customsplit`(빈 `SettingsActivity`) + `/data/hmgapi` 상태 파일로 HMG 모드를 흉내 내 A(HMG: 통화 전·중·후 공조바 유지·1826) / B(모듈 없음: 통화 중 숨김·1920, 기존 동작) 확인. 가짜 모듈 폴더 `private/emu/hmgfake/`(`fake.apk`·`state.json`·`mod.json`), 끝나면 지움. 경로에 한글이 있으면 `adb install` 이 실패하므로 `push` 후 `pm install` 사용.
+- **검증**: `c30_check` 0곳, `legacy_clamp` 통과, `bar_guard` 32화면 일치. 에뮬레이터 `CALL_RAIL_OK` 3회 연속(사진 `private/emu/call-rail-1.0.131*/`). 5580·5590 을 다른 작업이 쓰고 있어 새 AVD `k8-ccnc-3`(같은 설정, 빈 상태·포트 5600)에서 시험.
+- **실차 미확인**: 실제 HMG 모듈에서 통화 중 순정 분할이 계속 열려 있는지(닫히면 공조바도 정상적으로 같이 내려감), 순정 통화 사이드 팝업과 공조바 겹침.
+
+## 분할 모듈 1.0.66 작업본 · 내비 분할 위 순정 알림 배너 위치 (2026-12-20, 미빌드 배포·실차 미확인)
+
+- 실차 사진: "운전자 위치 기억" 배너가 내비 분할 칸 중간(y=95)에 떠 있음. y=95 는 홈 상단바(0..94) 아래 기준인데, 내비 위엔 테마 상단바가 없고 분할 카드가 y=12 부터 시작.
+- `notice/K8NoticeBridge` 500ms 주기에서 맨 앞이 `com.mnsoft.navi` 인지 읽어 `BluetoothConnectionNotice.overNavi` 설정 → `bannerGeometry` 가 내비 위에선 y=24(카드 안쪽 여백 12, 옆과 같음), 그 밖엔 기존 95/88. 공기청정 배너도 같은 함수라 함께 따라감.
+- `k8_split/build.py`·`check_upstream`(16개, K8_RESTORE_OK) 통과. pack 은 다른 창이 Home 1.0.131 묶음을 쓰는 중이라 파일 잠김으로 못 함 → 다음 1.0.66 빌드에 포함.
+
+## 1.0.131 · 홈 지도 건물 이름이 건물보다 먼저 사라지던 문제 (2026-12-20, 에뮬레이터 확인, 실차 미설치·미커밋)
+
+- **원인**: `Map2dView.placeLabels`가 이름 글자 상자가 화면 가장자리(여백)에 조금이라도 닿으면 이름을 통째로 버렸다 → 건물은 아직 화면에 걸쳐 있는데 이름만 먼저 사라짐.
+- **수정**: 건물 이름표에 건물 외곽 상자(`Label.bx/by/ex/ey`, `tileLabels`에서 계산)를 넣고, 가장자리에 걸리면 이름을 화면 안쪽으로 밀어 둔다. 밀린 글자가 건물(회전 반영한 화면 외곽 상자)에 더 이상 안 닿으면 그때 지운다. 순서는 0) 지난 프레임에 보인 이름 1) 화면 안쪽 이름 2) 밀어야 하는 이름(남는 자리만) → 가운데 이름이 밀려나지 않음. 점 이름표(역·병원·동네)는 예전과 같음. 화면 밖 판정 거리도 건물 크기만큼 넓힘.
+- **확인**: 에뮬레이터 `emu_map2d.cjs --at 37.56620,126.97724,0` 비교 `captures/label131/before-1.0.130.png`·`after-1.0.131.png`(위·오른쪽 가장자리 건물 이름 3개 추가, 가운데 이름 그대로), 주행 시험 오류 0. `c30_check` 0곳, `legacy_clamp` 통과, `bar_guard` 32화면 일치. 시험 APK `build/k8home-1.0.131-label.apk`.
+- **실차 미확인**: 주행 중 가장자리 이름이 미끄러지듯 따라가는 체감·깜빡임.
+
+## 1.0.130 (분할 모듈 1.0.65) · 실차 제보 3건 수정(분할화면 닫기 불가 · 비율 동기화 지연 · 홈↔내비 동시 전환) (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 미설치·미커밋)
+
+- **1. 분할화면 닫기 불가 수정(3개 닫기 경로 전원 복구)**:
+  - **핵심 원인**: `NavBarService.syncClimateRail()`이 분할 열림 시 `railOwnsEdge=true`로 `requestSplitButton(false)`를 호출해 `SS_Button_Window`를 숨겼고, 이로 인해 HMG 분할(`!ownSplitPanel`)에서 왼쪽 손잡이(`PanelEdgeHandle`)와 카드 오른쪽 스와이프 닫기(`StockPanelEntry.stockClose()`)가 동시에 차단된 상태에서 `ClimateRailView.SWIPE_REF=96px`(폭 94px 우측 끝 칸에서 도달 불가)까지 겹쳐 닫기 경로 3종이 모두 막힘.
+  - **수정**:
+    - `NavBarService.java`: `railOwnsEdge = ownSplitPanel();`로 제한(HMG 분할 열림 시 `SS_Button_Window`는 왼쪽 `x=1200..1280`에 있어 공조바와 안 겹치므로 유지).
+    - `ClimateRailView.java`: `SWIPE_REF=96f` → `SWIPE_CLOSE_REF=42f`(오른쪽 닫기)·`SWIPE_OPEN_REF=56f`(왼쪽 열기) + 수평 우세 비율 `1.6배`로 오터치 방지·닫기 복구.
+    - `tools/k8_split/PanelEdgeHandle.java`: 닫기 문턱값 `64 → 36px`(열기 24 유지). `overlay.py` `manualClose()` 실패 경고 로그 보강.
+- **2. 하단바·분할화면 비율 맞춤 지연 제거**:
+  - `NavBarService.java`: `Settings.System.getUriFor("split_screen_status")` `ContentObserver`(`splitStatusObserver`) 등록으로 기존 최대 400ms 폴링 대기 제거 + `onStockSplitOnOff` 중복 상태 조기 반환.
+  - `NavBarService.tellSplitRail()`에 알림용 `rail`(현재 표시 폭 `0/94`)과 별도로 분할 예약 폭 `split_rail`(`ThemePrefs.sideClimateRailRef`)을 함께 송신하고, `overlay.py` `StockPanelCover.resolveRail()`이 `split_rail`을 우선 읽도록 변경 → 열기 첫 프레임(0ms)부터 522px로 열려 616↔522px 튐 제거.
+  - `RAIL_ANIM_MS` `240 → 160ms`, `RAIL_SHRINK_DELAY_MS` `260 → 170ms`, `assets/navbar.html` `side-climate-anim` `0.24s → 0.16s`(정지 상태·`bar_guard` 0px 영향).
+- **3. 홈↔내비 전환 시 하단바·공조바 동시 켜짐/꺼짐 동기화**:
+  - **내비 진입(`attach()`)**: `syncSplitStatusFromSettings()`로 실제 분할 상태를 먼저 동기화해 첫 프레임부터 정확한 창 폭(`1920` 또는 `1826`)을 잡고, 하단바(`rowParams.alpha=0`)·공조바(`syncClimateRail(false)`, `translationX=0`, `alpha=0`)를 함께 붙인 뒤 `setSideClimate` JS 적용 콜백(최대 100ms 안전장치) 직후 단일 `entryFadeIn`(140ms)으로 동시 페이드인.
+  - **홈 복귀(`beginExitToHome()` → `completeHomeHandoff()`)**: `removeClimateRail()` 즉시 제거 대신 `freezeClimateRailForHandoff()`로 터치만 막고 유지(조기 `tellSplitRail(0)` 차단), `homeFadeOut`에서 하단바·공조바 `alpha`를 동시에 `1→0` 크로스페이드한 뒤 `endSession()`에서 함께 제거(후방/화면꺼짐 P1 안전 컷오프는 기존 0ms 즉시 제거 유지).
+- **검증**: PC `c30_check` 0곳, `ar169_scale` 263, `legacy_clamp` 0건, `bar_guard` 32화면 일치, `motion_check` `MOTION_OK`, `k8_split` `build`·`check_upstream`(16+`K8_RESTORE_OK`)·`verify --self-test`·`pack`·`check_packages`(`K8_PACKAGES_OK`). Android 4.4 에뮬레이터(`emulator-5580`) `emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**(S1 3/3·S2 3/3·S3 15/15·S4 10/10·S5 3/3·S6 20초 소크 동일 PID `5273`, 크래시/ANR 0건, `private/emu/suite-1.0.130/` 육안 검수).
+- **산출물(`deliverables/검수전/`, 실차 미설치)**: `k8home-1.0.130.apk`(`c7c76e4e…0bd04b`), `Home-NEMESIS-1.0.130-USB.zip`(`fc41df57…bdeecca`), `Split-Optional-NEMESIS-1.0.65-USB.zip`(`22f718de…f0e6d96`), `AllInOne-NEMESIS-1.0.130-USB.zip`(`fce7200b…21b182b`). 로컬 ADB 스크립트 `private/install_car_1.0.130.ps1` `-DryRun` 통과.
+- **실차 미확인**: 실차 3개 경로(손잡이·카드 스와이프·공조바 스와이프) 분할 닫기, 첫 프레임 비율 정합, 홈↔내비 동시 페이드 체감.
+
+## 1.0.129 (분할 모듈 1.0.64) · HMG 분할 자동 닫힘 방지 + HMG 분할 열기·닫기 랙 최적화 + 1.0.128 모션 통합 (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
+
+- **HMG 분할이 가끔 혼자 닫히던 문제 수정**:
+  1. 원작 모듈의 `PanelAutoClosePolicy.onForeground`: 내비 위에 작은 창(음성·통화 끝 화면·공조 창 등)만 떠도 순정 분할 버튼을 대신 눌러 닫던 동작을 `overlay.py`에서 `boolean close=false;`로 제거(순정은 내비 이탈 시 자체 숨김·복귀).
+  2. 공조바 옆 밀기(1.0.88) `ClimateRailView.SWIPE_REF` `34 → 96`(1920 기준) 상향으로 오작동 방지.
+  3. 모듈 손잡이 `PanelEdgeHandle` 닫기 밀기 `24 → 64px`(열기는 24 유지).
+  4. 원인 추적 로그 추가: 모듈 `K8Split` 태그(`close: user`, `close|open: edge swipe`, `open: restore`, `open: climate popup`, `close: climate popup ended`), 테마 `K8HomeNavBar`(`climate rail swipe -> split open|close`).
+- **HMG 분할화면 열기·닫기 랙 최적화 (`tools/k8_split/overlay.py`, `PanelEdgeHandle.java`)**:
+  - `split_screen_status` `ContentObserver`(`splitStateObserver`) + `scanOpeningSoon()`(최대 600ms간 16ms 간격 빠른 부착) + `edgeHandle.nudge()` 추가(열기/닫기 기존 0~250ms 폴링 대기 제거).
+  - `AddonDiscovery.find()` 백그라운드(`worker`) 5초·키 변경 캐싱(`cachedAddons`)으로 열기 시 UI 스레드 `PackageManager` Binder IPC 제거.
+  - `PhoneReplyPanel`·`climatePopupCard` 지연 생성(`ensurePhoneOverlay()`/`ensureClimateOverlay()`), `PanelHeightLease` 선행 확보(이중 리레이아웃 방지), `WindowManagerGlobal.mViews` 리플렉션 및 `main_view`/`scrollBtnLayer` 리소스 ID 캐싱, `PanelEdgeHandle.scanWindows()` 단일 순회 통합.
+  - `StockPanelCover`: 구형 `TranslateAnimation` 열기 중복 슬라이드 제거(순정 창 슬라이드만 활용, 왼쪽 54px 순정 노출·매 프레임 SW 재그리기 제거), 스와이프 닫기 `150ms` 인위 지연·스냅백 제거(즉시 `listener.close()` + `exiting` 가드 450ms + 닫힘 중 `SIDE_CLIMATE_RAIL(0)` 재레이아웃 차단).
+  - 카드 최적화: `ClimateCard` `Mobis-Regular.ttf` 정적 1회 캐싱, `PhoneCard` Base64 PNG 정적 캐싱 + `render()` 1초 주기 중복 디코딩·`setCompoundDrawables` 제거, `MediaCard.sampleBitmap` 4종 정적 캐싱.
+- **통합 및 한방 USB 갱신**: `1.0.127`(순정 앱 위 모서리 버튼 비프음) + `1.0.128`(`assets/motion.js` 곡 전환·분할 재열기·UI 터치 모션) + `1.0.129`/분할 `1.0.64` 통합, `tools/usb_oneshot/Make-K8-USB.bat` `$Version = '1.0.129'` 갱신.
+- **PC 검증**: `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 263규칙 일치, `bar_guard` 32화면 일치, `motion_check` `MOTION_OK`, `top_status_check` 통과, `startup_check` 통과(`apps1:192ms`), `test_build_version` `BUILD_VERSION_AUTO_OK`, `k8_split/build`·`check_upstream`(16+`K8_RESTORE_OK`)·`verify --self-test`·`pack`·`check_packages`(`K8_PACKAGES_OK`, DEX `TranslateAnimation`/`finishExit`/`onForeground` 0건·최적화 심볼 확인).
+- **에뮬레이터 검증 (`emulator-5580`)**: `tools/k8_split/lab/run_lab.py --home build/k8home-1.0.129.apk` **30/30 OK**(크래시/오류 0건, `private/emu/hooklab-1.0.129/`), `tools/emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**(S1 3/3·S2 3/3·S3 분할 토글 15/15·S4 주야간 10/10·S5 공조바 94px/하단바 1920↔1826 3/3·S6 60초 소크 동일 PID `556`, 크래시/ANR 0건, `private/emu/suite-1.0.129/` 육안 검수).
+- **배포 산출물 (`deliverables/검수전/`, 테스트 릴리스 `v1.0.129`, 실차 미설치)**:
+  - `k8home-1.0.129.apk` (versionCode `357`, sha256 `2238a11f…519c008`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.129-USB.zip` (sha256 `07226153…7f23d587`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.64-USB.zip` (sha256 `6f9eb8a6…167a938`)
+  - `Gen5W-ccNC-AllInOne-NEMESIS-1.0.129-USB.zip` (`176.9 MB`, sha256 `2bf6b0ae…45d135d`)
+- **실차 미확인**: 실차 HMG 분할 열기·닫기 체감 프레임/지연, 내비 위 팝업 때 분할 유지, 통화·공조 지연 팝업, 공조바(96px)·손잡이(64px) 밀기 체감, 1.0.127 모서리 비프음·1.0.128 실차 음원 전환 모션.
+
+## 1.0.128 · 하단바 곡 전환·지도 분할 다시 열기·터치 효과 (PC·Android 4.4 에뮬레이터, 실차 미설치)
+
+- 홈 상세·지도·순정 앱 위 모서리 창 공통 `assets/motion.js`를 build.py에 포함. 같은 음원에서 곡 제목이 바뀌면 표지와 제목을 190ms 이동. 다음 곡은 오른쪽에서, 이전 곡은 왼쪽에서 진입. 홈·지도 조작과 지도 시트/분할의 방향을 2.6초간 기억. 방향 정보가 없는 외부 조작은 다음 곡 방향. 같은 제목·표지 갱신·일시정지·진행 시간만 변경 시 재실행 안 함.
+- 지도 분할 칸은 최초 한 번만 등장하던 상태를 보관할 때 K8Split.park()로 초기화. 바탕·손잡이 고정, 카드만 오른쪽 36px에서 210ms 진입. 위젯 전용 모드·순정 제어·분할 모듈 변경 없음.
+- 전화 탭, 테마 설정 탭·스위치, 테마/언어 목록, 앱 숨김/표시, 하단 키 아이콘, 안내 문구 사라짐에 짧은 효과. 상하단바 크기·위치·색 기준 그대로.
+- PC `node tools/motion_check.cjs` MOTION_OK, 앱 숨김·알림 종료 추가 확인. bar_guard 32개 일치, c30_check 0곳, ar169_scale 263개 일치. 에뮬레이터 emu_split.cjs 목록·날씨 확인, 시험 곡 양방향 효과 이름 확인 및 분할 열기 3회 후 불투명도 1. 사진 captures/emu128/ (순정 내비가 없어 홈 위에 시험 창을 띄움). 검수전 APK·USB 1.0.128(356) 동일 확인. 실차 실제 음원 응답 지연·핸들 키·순정 분할과 공조바 동시 전환은 미확인.
+
+## 1.0.127 · 순정 앱 위 모서리 뒤로가기 터치 효과음 (2026-12-20, PC 검수, 실차 미설치)
+
+- 1.0.126 실차 제보(하이브리드·DMB·후석 케어·네메시스·마이드라이브·테마·음성 메모·날씨). 왼쪽 아래 ‹ 기준으로 수정. 순정 앱 자체의 상단 뒤로가기는 대상 밖.
+- 별도 창의 `CornerService.handle`에 홈·지도와 같은 `ThemePrefs.touchBeep` 확인과 `UiBeep.play` 호출 추가(뒤로·홈·전체 메뉴·미디어). 이전 작업 복귀 방식과 차량 제어 경로 그대로. 버전 코드 355.
+- PC Edge 1920/1280 너비에서 버튼별 터치 전달 1회(`captures/corner127-*.png`), Java 처리부 모의 검사 20건 통과. 빌드 중 bar_guard 32개 일치(별도 동시 실행은 임시 파일 충돌), c30_check 0곳. `deliverables/검수전/` APK·USB 생성. 실차에서 터치 효과음 켜고 끌 때 하단 ‹ 소리 및 복귀 동작 확인 필요.
+
+## 1.0.126 · 8인치(16:9) 글자·아이콘을 K8 과 같은 크기로 + 앱 화면 한 쪽 4개 + 홈 지도 표시 비율 (2026-12-20, PC·안드로이드 4.4 에뮬레이터 확인, 실차 미설치·미커밋)
+
+- **원인**: K8(1920×720)과 8인치(1280×720)는 화면 세로 높이가 거의 같은데(약 10cm) CSS 가 가로 기준(vw)이라 8인치에서 상단바·하단바 아이콘·홈 카드·앱·설정·ccNC 테마 설정 글자가 K8 의 2/3 로 작았다(ccNC 미디어 그림판만 1.0.124 에서 따로 맞춤).
+- **`tools/ar169_scale.py`(새 도구)**: 정한 영역(상단바, 하단바 아이콘, 홈 카드 글자·동그란 단추, 앱 타일 글자, 설정 타일, 대기 화면, ccNC 테마 설정 줄)의 규칙을 골라 vw 를 같은 화소의 vh(×2.6667)로 바꾼 사본을 `.ar169` 아래 `/* ar169-auto:start … end */` 묶음에 쓴다(263 규칙). 칸 폭·위치·배경(잘린 모서리)·`::before/after` 는 안 건드림. 같은 선택자의 px 값과 calc() 도 같이 옮겨 원래 덮어쓰기 순서를 지킴(안 그러면 설정 타일 nth-child 자리가 덮여 한 칸에 겹쳤다). clamp() 는 차가 버리는 값이라 안 옮김. CSS 를 고치면 `python tools/ar169_scale.py` 다시 → `build_nemesis.py` 가 `--check` 로 막는다.
+  - 시도했다 버린 것: CSS `zoom` — Chrome 30(에뮬레이터 실측)은 zoom 안의 vw/vh 를 키우지 않아(10vw 칸이 zoom 1.5 에서도 128px, offsetWidth 85) 엣지와 결과가 다르다.
+- **손으로 쓴 8인치 규칙(자동 묶음 바로 뒤)**: 앱 화면 4열(`legacy` 23.5%/2%), 하단바 가운데 단추 `flex-basis 12.5vh`, 설정 타일 글자 15px 한 줄(6칸이 좁아 "내비게이/션"처럼 꺾였다), 퀵 컨트롤 칸 글자 17px·숫자 칸 폭 해제("내비게이션 안내 음/성"), 홈 카드 제목 줄을 단추 위까지(`right:-34.533vh`, "미디어 정보 대…" 잘림).
+- **앱 화면(사용자 요청)**: 8인치는 타일을 K8 크기로 한 쪽 4개(`tilesPerPage = isAr169() ? 4 : 6`, 화면 크기 바뀌면 다시 그림), 쪽 `apps1~apps9`(pager-bar 4개 추가). K8 은 6개 그대로, 남는 쪽은 `appsPageUsed` 로 안 보임.
+- **홈 지도 안 표시 전부(`MapMotionView.aspectScale`, 사용자 요청 "지도 안 인디케이터 전부 비율에 맞게 축소")**: 속도 숫자·경보 표지·회전 카드(+다음 회전)·차선 막대·축척 버튼과 2D 지도의 내 차·도착 핀(`Map2dView.markUnit`) 크기를, 화면이 16:9 쪽(긴 변/짧은 변 < 2.2)일 때만 `× (지도 칸 가로/세로 ÷ 2.48)`(0.72~1)로 줄인다. 8인치 기본 배치(지도 칸 약 1.98)에서 0.8배 → 회전 카드가 지도 칸 폭의 32%(K8 과 같음). 자리는 실제 지도 칸 아래·위 기준 그대로, 글자 비우는 자리(`place`)도 같이 줄임. K8 은 지도·미디어 확대와 상관없이 그대로(1). 지도 이름 글자는 그대로. 비교 사진 `private/emu/8in/tbt126c/k8-vs-8in.png`.
+- **확인**: PC(엣지, Chrome 30 흉내 `.legacy`) K8·8인치 비교 `private/8in-cmp/`(도구 `cmp.cjs`·`texts.cjs`(K8 대비 0.9배 미만 글자 찾기)·`sheet.py`), 12화면 남은 작은 글자 0(설정 미리보기 그림 글자만). 에뮬레이터 `wm size 1280x720`: 주요 화면 `private/emu/8in/v126*`, 회전·경보 장면 `private/emu/8in/tbt126c/`(`emu_tbt.py` 문제 0, K8 `tbt126-k8/` 과 같은 높이로 비교). 끝나고 `wm size reset` → K8 화면 `private/emu/8in/k8-126/` 이전과 같음. bar_guard 32화면 같음, c30_check 0곳, legacy_clamp, top_status_check 통과.
+- **검수본(`deliverables/검수전/`, 실차 미설치)**: `k8home-1.0.126.apk`(sha256 `cd677dde…74e3`), `Gen5W-ccNC-Home-NEMESIS-1.0.126-USB.zip`(`50683f54…93aa`). 분할 모듈 변경 없음(1.0.63). 1.0.125(상단바 공식 화면 맞춤, 다른 창 작업) 포함.
+- **미확인**: 실제 베뉴(8인치) density·터치·글자 체감, 8인치 미디어 카드 긴 곡 제목, 앱 9쪽까지 넘기기(타일 많을 때) 실차 프레임.
+
+## 1.0.125 · 상단바·현대 버튼 테두리를 ccNC 공식 화면에 맞춤 (2026-12-19, PC·안드로이드 4.4 에뮬레이터 확인, 실차 미설치)
+
+- 근거: 기아·현대 2025년 1차 인포테인먼트 업데이트 안내(update.kia.com `GiMjo4`, update.hyundai.com `MC6emE`)의 1920×720 원본 화면 + 현대 ccNC 설명서 `Systemoverview_home`. 받은 사진은 `private/web-ref/ccnc-2025/`(커밋 안 함).
+- 실측(1920 기준): 시계 숫자 39px·AM/PM 22px 는 이미 같음. 날짜 "월" 폭 공식 28 / 우리 26, 운전자 이름 폭 122 / 116, 끝 아이콘 그림~시계 숫자 공식 30~32 / 우리 59, 아이콘 아래끝 공식은 숫자 아래끝보다 7~8px 위 / 우리 2px 위, 신호 막대 공식 가는 5개(폭 2·간격 4·높이 5~17).
+- 수정(`assets/index.html`):
+  - 운전자 이름·날짜 `1.77vw → 1.875vw`(같은 크기 유지), 설정 미리보기 날짜 글꼴 24px.
+  - 시계 앞 칸 간격 `2.083vw(40px) → .625vw(12px)`, 내비 배치는 시계 테두리·안쪽 여백이 간격이라 `13.67px → 0`.
+  - 상태 아이콘 5.5px(.286vw) 위로(`top` .26→-.026, 배터리 .49→.204, 통화 .35→.064vw).
+  - 휴대폰 신호 막대 4개 굵게 → 5개 가늘게(신호 0~5 그대로 칸 수).
+  - 현대 카드 모양(`card-hyundai`): 홈 카드 동그란 단추가 테두리 없이 회색 바탕이던 것을 공식처럼 바탕 없이 구리색 테두리 2px. 기아·기아 선 없음은 그대로(`.shell.no-card-border:not(.card-hyundai)`).
+- `tools/top_status_check.cjs` 기대값: 아이콘 아래끝 = 시계 기준선 − 5.5px, 시계 앞 간격 홈 12px·내비 19.5px. `tools/bar_baseline.json` 은 운전자 이름 칸만 커져서(사용자 승인) `--update`.
+- 확인: top_status_check 통과, c30_check 0곳, legacy_clamp 통과, bar_guard 32화면. 에뮬레이터 1.0.125 홈: 날짜 "월" 28px, 이름 폭 122px, 배터리~숫자 30px(`private/emu/topbar/compare-125*.png`). 현대 단추 테두리는 PC(Edge) 화면으로만 확인(`ring-compare.png`), 낮 모드 테두리는 미확인.
+- 배포(검수전): `k8home-1.0.125.apk` sha256 `b80eb25a606f436c2713a702bface5ede895d34af1d17d25402264924693da4d`, `Gen5W-ccNC-Home-NEMESIS-1.0.125-USB.zip` `e96ec5c89dfff17e6485c2ec5f03cb54d5d9d9014ec9d9eabe7d8c2c76f75a2b`. 분할 모듈은 변경 없음(1.0.63).
+- 그대로 둔 것: 이름 왼쪽은 ccNC 의 ≡ 대신 프로필 사진(1.0.9 결정). 커밋 전.
+
+## 한방 설치 USB (테마 1.0.124 + 분할 1.0.63 + 홈 지도) · 테스트 릴리스 v1.0.124 (2026-12-19, PC 검증, 실차 미설치)
+
+- **원리**: `NEMESIS.data` 는 설치 목록(`type=list`, `[package.N]` 여러 개)이라 테마·분할 항목을 한 목록에 합치면 Package Store › USB 에 두 줄이 떠 차례로 설치된다(쇼트컷 모음과 같은 방식). 설치 파일(`packages/*.zip`)은 한 바이트도 안 바꿈.
+- **`tools/build_allinone.py`**: `--home <홈 USB zip> --split <분할 USB zip> --map <지도 USB zip> --out <폴더>` → `Gen5W-ccNC-AllInOne-NEMESIS-<버전>-USB.zip`(NEMESIS.data·packages 2개·`K8Home/map2d/k8map2d.pack`·`먼저 읽어 주세요.txt`). 1.0.124 묶음 sha256 `d0de287f…2ea058`, 176.9MB.
+- **`tools/usb_oneshot/Make-K8-USB.bat`**: 더블클릭 → 같은 폴더 한방 zip(없으면 릴리스에서 받기) → FAT32·400MB 확인 → 원래 `NEMESIS.data` 는 `.bak-날짜` 보관 → 풀기 → 목록·지도 확인. `K8_USB_TEST_DIR` 로 폴더 시험 가능(2026-12-19 통과). 새 버전은 bat 의 `$Version` 바꿀 것.
+- **설명서 `docs/한방설치.md`**: 사진 6장(`guide-01~06`, 릴리스 첨부, 원본 `build/allinone/release/`). 01·03 의 목록 두 줄은 그림, 나머지는 에뮬레이터 화면.
+- **미확인**: 실차에서 두 줄이 실제로 함께 뜨는지·연속 설치, 차에서 지도 1~2분 복사.
+
+## 1.0.124 + 분할 모듈 1.0.63 · 8인치(1280×720, 16:9) 화면 대응 — GitHub 이슈 #14(현대 베뉴) (2026-12-19, PC·에뮬레이터 검증, 실차 미설치·미커밋)
+
+- **배경**: 이슈 #14 진단 로그로 베뉴 화면이 `realWidth 1280, realHeight 720`(16:9) 임을 확인. 웹은 가로 기준(vw·1920 그림판)이라 8인치에서 홈 셋째 카드가 좁게 끼고, ccNC 미디어 화면은 위 2/3 에만 작게, 하단바는 얇게, 음량 팝업은 스피커·숫자가 겹치고, 홈 지도 회전 카드가 내 차를 가렸다.
+- **판별**: `index.html` `isAr169()`(웹 가로/세로 < 2.2) → `html.ar169`. 크기 바뀌면 `syncAspectClass()` 후 ccNC 다시 그림. K8(8:3)은 클래스가 없어 그대로(`bar_guard` 32화면 기준값과 같음, K8 크기 에뮬레이터 회귀 사진도 이전과 같음).
+- **홈(사용자 결정)**: 8인치는 셋째 카드(전화·바꾼 앱) 숨김, 지도 3 : 미디어 2(`homeWidths` 59.55/39.7, 지도·미디어 확대 설정은 63/36.25·52/47.25). 카드 안 그림/글 비율은 K8 그대로(사용자 요청으로 72% 시도 되돌림). 화면구성 미리보기도 두 장.
+- **ccNC 미디어 화면**: 8인치는 그림판 가로 기준을 1440 으로(`ccBaseW()`, 배율 = 웹폭/1440). 좌표는 `.ar169` CSS(맨 끝 묶음) + 인라인 좌표 `arL(K8값, 8인치값)`. main2(블루투스·카플레이·라디오·자연의 소리)는 왼쪽 카드 = 오른쪽 앨범 360 정사각형(이슈 #14 "휴대폰 이름칸이 앨범보다 큼"), USB·멜론·지니 3단은 가운데 목록 646·오른쪽 칸 −480, 라디오·자연의 소리 목록, 재생 상세 시트, 미디어 허브(한 쪽 4칸·가운데 정렬). 시크 계산은 막대 실제 위치(`getBoundingClientRect`/`offsetWidth`)로 바꿔 좌표가 달라도 맞음.
+- **하단바(테마 안)**: 8인치는 높이 13.0556vh(=94/720, 가로 기준 4.8958vw 는 16:9 에서 얇음), 앨범 칸 정사각형·글자 그 옆(이슈 #14 "앨범아트 좌측 쏠림·글자 겹침").
+- **홈 지도 회전 카드(`MapMotionView.drawTurn`)**: 카드 폭을 `0.5w − 차 반폭(40·화면높이/720) − 0.03h − 여백` 이하로(최소 0.55h). 지도 칸이 덜 납작해도 카드가 차 오른쪽에서 끝남. K8 지도 칸(비 약 2.5)은 원래 폭 그대로.
+- **대기 화면 계절 그림**: 8인치는 화면 전체(cover). K8 오른쪽 65% 그림이라 16:9 에선 잘린 세로 경계가 보였다.
+- **퀵 컨트롤 시트(`quick_sheet.html`)**: 가로·세로 배율이 달라 16:9 에서 글자가 찌그러졌다 → 같은 배율(작은 쪽). K8 은 그대로.
+- **음량 팝업(분할 모듈 `VolumePanelHook`, 1.0.62 → 1.0.63)**: 판 폭이 높이×9.37 보다 좁으면 그만큼 넓힘(K8 881×94 그대로). 8인치 1280×720 에뮬레이터 hooklab 30/30 OK, 사진 `private/emu/8in/hooklab/01-volume-media.png`.
+- **그대로 둔 것(8인치에서 순정 유지)**: 순정 내비 위 하단바(`NavBarService.attach` 8:3 아니면 안 붙음), 분할 모듈 알림·카플레이 카드·공기청정(1280~1920 칸 검사 실패 시 순정), `K8Media`(폭 1920 아니면 동작 안 함). 8인치 순정 내비 화면 배치를 모르고 차도 없어 손대지 않음.
+- **검증**: `c30_check` 0곳(index·navbar·quick_sheet), `legacy_clamp` 통과, `bar_guard` 32화면 같음, `build_nemesis`, `k8_split build/pack/check_packages`(`K8_PACKAGES_OK`), `check_upstream` 16, `test_build_version` OK. 에뮬레이터는 `adb shell wm size 1280x720`(density 240 그대로 → 웹 854×480, 실차 density 는 미확인)으로 8인치 흉내: `emu_screens` 20화면 페이지 오류 0, 추가 상태(재생 상세·가사·방송 목록·소리 목록) 사진 `private/emu/8in/final*`, `emu_tbt.py` 회전 카드·경보 사진 `private/emu/8in/tbt/`. 끝나고 `wm size reset` 해 둠. 팁: `pack.py`·`check_packages.py` 는 `PYTHONUTF8=1` 필요, `pack.py` 는 홈 USB zip 을 `private/k8-overlay-bench/home/` 에서 찾음.
+- **검수본(`deliverables/검수전/`, 실차 미설치)**: `Gen5W-ccNC-Home-NEMESIS-1.0.124-USB.zip`(sha256 `98710fd7…ce451`), `k8home-1.0.124.apk`(`d794ed0f…92796`), `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.63-USB.zip`(`5f2f0b81…b95e9`).
+- **미확인**: 실제 베뉴(8인치)에서 화면·터치·density, 8인치 미디어 허브 재생 카드(에뮬레이터에 재생 소스 없음), 8인치 순정 내비 위 동작, 실차 음량 팝업.
+
+## 1.0.123 · 지도팩 v3 확장 병합 통합본 (1.0.118~1.0.122 + 3순위 지도팩 v3, 2026-12-19, PC 검증, 실차 미설치)
+
+- **지도팩 v3 확장 병합 (`442501c` ← `claude/map2d-pack-v2` `7221ba9`)**:
+  - `Map2dData.java`, `Map2dRoute.java`, `Map2dDestRoute.java`, `tools/map2d_build.py`, `tools/map2d_route_sim/PackV3Bench.java`, `tools/map2d_route_sim/run.py` 병합(충돌 0건).
+  - 지도팩 v3 형식 지원: 진출입로(`F_LINK`)·차로 수·회전 제한(no/only) 메타를 경로 추정·도로 자석·A* 길찾기에 반영하며 기존 v2 지도팩(`korea.pack`)과 하위 호환 유지.
+- **버전 통합 (`AndroidManifest.xml` `1.0.123` / `versionCode 351` = `0x15f`)**:
+  - `1.0.118`~`1.0.122`(부팅 분산·분할 칸 프리워밍·음원 탭 복구·분할 칸 순환·도착 핀·SETUP 물리 버튼·모서리 보정·버전 자동화·`apps1` 직후 반응 개선) + 지도팩 v3 확장을 단일 테스트 릴리스(`v1.0.123`, 분할 모듈 `1.0.62` 재패킹)로 통합.
+- **PC 검증**: `build.py`(APK v1/v2/v3 서명, `versionCode 351`), `build_nemesis.py`, `k8_split/pack.py`+`check_packages.py`(`K8_PACKAGES_OK`), `legacy_clamp` 0건, `c30_check` 0곳(`corners.html` 포함), `bar_guard` 32화면 일치, `startup_check` 통과(`apps1:425ms`, `apps2:5085ms`, `apps3:5569ms`), `test_build_version` `BUILD_VERSION_AUTO_OK`(`1.0.123`/`0x15f`), `map2d_route_sim`(v2 `korea.pack` 866회 맞음 77.3%·틀림 6.9m) 및 `PackV3Bench` 컴파일 통과.
+- **검수본 (`deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.123-USB.zip` (`6.79 MB`, sha256 `72bfd207e879fb9528c576a4ed7f40dc5a07ac700ba7292a90c6d263d95b76ff`)
+  - `k8home-1.0.123.apk` (`6.73 MB`, sha256 `70baa4d58363dccc318beeb3c513ef2145c0967d171f379a657c70f352b6b2bd`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`0.26 MB`, sha256 `5004ec130754bba7de20d90b75389ed84e93e3c3fbe14db70294c9676b90609c`)
+- **미확인**: 실차 설치 및 주행(v3 지도팩·SETUP 물리 버튼·모서리 버튼·시동 직후 `apps1` 체감 반응·분할 칸 프리워밍 프레임/터치·음원 복구), `1.0.123` 통합본 기준 에뮬레이터 재실행.
+
+## 1.0.122 · 차량 SETUP 버튼 연동·모서리 버튼 KitKat 보정 + 빌드/USB 버전 자동화 + 앱 목록 직후 반응 개선 (2026-12-19, PC·에뮬레이터 검증, 실차 미설치)
+
+- **차량 SETUP 버튼 연동 및 모서리 버튼 보정 (`CustomKeyGuard.java`, `PopupGuardService.java`, `ThemePrefs.java`, `CornerService.java`, `assets/corners.html`, `assets/index.html`, `assets/i18n.js`, `HomeActivity.java`)**:
+  - 차량 SETUP 물리 키(`KEYCODE_SHORTCUT_SETUP=267`·`SETUP_SHORTCUT` 백업 브로드캐스트): 짧게 누르면 ccNC 설정(`openSettings`), 길게 누르면 순정 5W 설정 탈출구(`openStockSettings`) 실행(후방·통화 중 개입 안 함, 테마 설정 스위치 `setup-key-settings` 기본 켜짐).
+  - 모서리 버튼(`assets/corners.html`, `CornerService.java`): KitKat WebView 기본 `minimumFontSize(8px)`로 `1rem`이 클램핑되어 `.thumb(100rem)`가 800×800px로 깨지던 문제를 `setMinimumFontSize(1)` + 고정 px 기본값 + `applyFit()` 실측 px 적용으로 수정.
+- **빌드·USB 묶음 도구 버전 자동화 (`tools/build_nemesis.py`, `build.py`, `tools/k8_split/pack.py`, `tools/k8_split/check_packages.py`, `tools/test_build_version.py`)**:
+  - `tools/build_nemesis.py`의 고정 `HOME_PACKAGE_VERSION`을 제거하고 `AndroidManifest.xml`에서 `versionName`/`versionCode`를 동적 로딩. `build_home()`은 순수 파이썬 AXML 파서(`read_apk_version()`)로 `--home-apk` 이진 매니페스트의 실제 버전을 직접 읽어 USB zip 이름과 `package-version`을 생성(이전 버전 APK를 묶을 때 다른 버전 파일 덮어쓰기 차단).
+  - `build.py` `--output` 생략 시 `build/k8home-<versionName>.apk` 자동 출력·불일치 경고, `check_packages.py` `versionCode` 16진수 자동 검증(`0x{HOME_VERSION_CODE:x}`). `tools/test_build_version.py` 통과(`1.0.118`/`1.0.121`/`0.5.0-test100` 비덮어쓰기 검증).
+- **홈 실행 직후 앱 목록(`apps1`) 반응 개선 (`assets/index.html`, `HomeActivity.java`, `tools/startup_check.cjs`)**:
+  - 원인: ① `1.0.118` 이후 `apps1`도 5초 지연되어 첫 탭 시 동기 DOM 6회 개별 파싱·`ensureAppsPanels()`·캔버스 6개 그리기가 집중됨 ② 부팅 직후 `syncFlags()`의 동일 언어 `languageChanged('ko','auto')`가 무조건 `invalidateAppsCache()`·전체 DOM 재순회를 실행해 캐시를 날림 ③ 시즌 테마 JPEG 6장이 첫 탭에서 로드되며 슬라이드 도중 `img.onload` 6회 연쇄 재그리기·숨은 캐시 무효화 발생 ④ 냉부팅 420~600ms 구간 부가 동기화 충돌.
+  - 수정: `renderAppTilesPage()` 단일 `innerHTML` + 위임 클릭(`bindAppsPanelClick`), 미사용 `view-apps2~5` 선행 생성 제거, 홈 첫 프레임 직후(2 rAF+80ms) `apps1` 1쪽만 선행 준비(`apps2~5`는 5초 유휴 유지), `setThemeLanguage()` 동일 언어 조기 반환, 시즌 테마 `apps1` 이미지 선행 디코드·`img.onload` 배칭/슬라이드 중 지연·숨은 캔버스 `k8W/k8H` 직접 갱신, `HomeActivity` 냉부팅 `resumeDeferredSync`(1400ms)·`tbtTick`(1200ms)·`refreshStockProfilePhotos`(1100ms) 지연.
+  - **에뮬레이터 비교(`emulator-5580`, `citypop`, 각 14회 중앙값)**: 즉시 터치(140ms) `clickDur` `31 → 5ms`(-83.9%), `tapFirst` `134 → 128ms`, `unsettled 0`; 대기 터치(3500ms) `clickDur` `38 → 15ms`, `tapFirst` `135 → 124ms`, `tapSettled` `485 → 462ms`. 사진 `captures/apps-122/apps1-emu.png`(커밋 제외).
+- **검증**: `legacy_clamp` 0건, `c30_check` 0곳(`corners.html` 포함), `bar_guard` 32개 일치, `startup_check` 통과(`apps1:374ms`, `apps2:5072ms`, `apps3:5555ms`), `test_build_version` 통과, `k8_split/pack.py`+`check_packages.py` `K8_PACKAGES_OK`(`1.0.122`/`0x15e`), `test_nav_lanes`/`test_lyrics_cache`/`top_status_check`/`map_snapshot_check` 통과. 에뮬레이터 `apps1` 위임 클릭·언어 전환(`ko↔en`) 통과, `emu_scenario_suite.cjs` `SCENARIO_SUITE_OK`(S1~S6, 60초 소크 동일 PID `16695`, 크래시/ANR 0). 검수본 `deliverables/검수전/k8home-1.0.122.apk`(sha256 `301e6137…`), `Gen5W-ccNC-Home-NEMESIS-1.0.122-USB.zip`(sha256 `09ebf9b5…`). 미확인: 실차 SETUP 물리 키, 실차 모서리 버튼, 실차 시동 직후 `apps1` 체감 반응.
+
+## 1.0.121 · 분할 칸 페이지 순환 + 홈 2D 지도 테마별 도착 표시 (2026-12-19, PC·에뮬레이터 검증, 실차 미설치)
+
+- **분할 칸 순환(`assets/split_panel.html`)**: 마지막 페이지에서 위로 밀면 첫 페이지, 첫 페이지에서 아래로 밀면 마지막 페이지(사용자 요청: 끝에서 막힘). 넘어갈 페이지를 잠깐 끝 다음(또는 첫 앞, `top: N*100%` / `-100%`) 자리로 옮겨 이어지게 밀고(`wrapPrep`), 170ms 슬라이드 뒤 제자리로 돌리고 애니메이션 없이 맞춤(`finishWrap` → `goToPage(t, true, false, true)`, 새 인자 `noAnim`). 끌던 중엔 고무줄(0.25배) 대신 넘어갈 페이지가 보임(1장뿐이면 예전 고무줄). 순환 중 새 터치·페이지 목록 변경(`syncPageLayout`)은 먼저 마무리. 위젯 모드는 애니메이션 없이 바로.
+- **도착 표시(`Map2dView.drawDest`)**: 목적지(`hasDest` + 길안내/회전 목록 있을 때, 도우미 "D" 좌표) 자리에 테마별 핀을 똑바로 세워 그림(지도는 돌아도 핀은 안 돎, 화면 밖이면 생략, 차 표시가 위). 그림 원본 `tools/dest_markers/{none,xmas,capy,cat,city}.svg` → `node tools/dest_markers/render.cjs` → `res/drawable-nodpi/k8_dest_*.png`(160×200, 핀 끝 y=180). 기본=청록 핀+체크 깃발, 크리스마스=빨강 핀+눈·선물·별, 카피바라=갈색 핀+온천·유자, 치즈냥=노랑 고양이 귀 핀+발바닥, 시티팝=분홍 네온 핀+별. 크기 `DEST_H` 66(×unit). 목적지 설정·해제 때 `invalidate()` 추가. 그리기 1프레임에 drawBitmap 1번, 객체 생성 없음.
+- **에뮬레이터 확인**: 분할 칸 앨범→가사→날씨→앨범(순환), 첫 페이지 아래로→날씨, 살짝 밀다 놓은 뒤 순서 유지. 홈 지도 5테마 도착 표시 사진. 사진 `captures/dest/`(커밋 제외). 크래시 없음.
+- 검사: bar_guard 32개 일치, c30_check 0곳(index·navbar·split_panel), legacy_clamp 통과, check_packages 통과(`PYTHONUTF8=1` 로 `k8_split/pack.py` 먼저 — 안 하면 cp949 오류, 홈 USB zip 을 `private/k8-overlay-bench/home/`·APK 를 `build/` 에 복사해야 함). 검수본 `deliverables/검수전/k8home-1.0.121.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.121-USB.zip`(sha256 fe501920…). 미확인: 실차 끌기 중 순환 체감 프레임, 실차 순정 목적지 좌표와 핀 위치 일치.
+
+## 1.0.120 · 음원 탭을 눌렀는데 음원이 안 바뀌면 재생 정보가 풀리던 문제 (2026-12-19, 에뮬레이터 재현·검증, 실차 미설치)
+
+- **실차 보고**: 버튼을 여기저기 누르다 보면 홈 미디어 카드의 곡 제목이 없어지고, 미디어 탭에 들어가면 왼쪽 '미디어'(허브)가 눌려 있음. USB 를 누르면 제목이 돌아옴.
+- **원인**: `selectMediaSourceFromUi` 가 탭을 누르자마자 음원·제목을 미리 바꾼다('블루투스 오디오' 등, 앨범 비움). 순정이 실제로 안 바꾸면(블루투스 미연결·거절 등) 그 음원 방송이 안 오고, 이전 음원 방송은 잠금(1.5/3.2초) 동안 버려진다. USB 가 일시정지면 1초 위치 방송도 없어 미리 바꾼 값이 계속 남는다 → `activeHubSource()` 가 '' 라 미디어 진입이 허브로 감. 에뮬레이터에서 USB 일시정지 → 블루투스 탭으로 그대로 재현('블루투스 오디오 / 타이틀 정보 없음').
+- **수정**: `assets/index.html` `awaitSourceConfirm` — 탭(및 라디오 FM/AM 보기 단추)으로 다른 음원을 고르면 잠금+1초(USB 4.2초, 그 외 2.5초) 안에 그 음원 방송이 오는지 보고, 안 오면 잠금을 풀고 `media-resync` 로 자바가 가진 실제 재생 정보를 다시 받는다(`HomeActivity`: `syncMedia()` + `StockMedia.REQUEST`). 그 음원 방송이 오면 대기 해제(`noteSourceConfirmed`).
+- **확인(에뮬레이터)**: 수정 전 홈 카드 '블루투스 오디오'·재생 화면 '타이틀 정보 없음' → 수정 후 약 2.5초 뒤 USB 곡·가수로 복구, 홈 카드·미디어 탭 정상. 실제로 블루투스로 바뀐 경우(모드 0x36 + BT 방송)는 블루투스 곡 유지. 사진 `private/emu/media-lost/`(커밋 제외).
+- 검사: bar_guard 32개 일치, c30_check 0곳, legacy_clamp, startup_check, check_packages 통과. 검수본 `deliverables/검수전/k8home-1.0.120.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.120-USB.zip`(sha256 2bf28515…). 실차에서 블루투스 미연결 상태 탭·멜론/지니 미설치 탭 확인 필요.
+
+## 1.0.119 · 분할 칸 열 때 화면 멈춤 줄이기 + 홈 2D 지도 경로선 정확도 (2026-12-19, PC·에뮬레이터 검증, 실차 미설치)
+
+- **원인(에뮬레이터 실측)**: 1.0.118 혼합 부하의 프레임 경고(내비 진입 4~6초)는 내비 진입 자체가 아니라 그 시점의 **분할 칸 열기**였다. 공조바만·주야간만은 경고 0~드묾, 분할 칸 열기에서 메인 스레드 스택이 `GLES20Canvas.drawDisplayList`(웹뷰 첫 그리기)에 묶임. `debug.hwui.profile` 로 `K8HomeSplitPanel` 첫 프레임 Process 280~1,090 ms. 칸을 닫을 때 `removeViewImmediate` 로 창에서 떼면 웹뷰 GL 자원이 풀려, 다시 붙일 때마다 전체를 UI 스레드에서 다시 올린다.
+- **수정(`NavBarService.java`)**: 하단바가 붙어 있는 동안 닫은 분할 칸은 창에서 떼지 않고 **같은 자리·크기에 창 투명도 0 + `FLAG_NOT_TOUCHABLE`** 로 숨기고(`splitPanelParams(size, true)`, `splitParkedMounted`), 열 때 `updateViewLayout` 으로 되돌린다. 미리 불러 둔 칸(prewarm)도 `split-ready` 2.5초 뒤(다른 창·통화 중이면 미룸) 투명하게 붙여 첫 그리기를 미리 끝내고 1.2초 뒤 `onPause`. 하단바가 떨어지면(`detach`) 투명 칸도 창에서만 떼고 웹뷰는 보관, 세션 끝·서비스 종료는 기존대로 파기. **투명 칸은 그래픽 버퍼를 붙잡으므로(에뮬레이터 Ashmem +10~18MB) 닫은 뒤·미리 붙인 뒤 60초(`HIDDEN_SPLIT_KEEP_MS`) 안 열면 창에서만 떼어 1.0.118 과 같은 메모리로 돌아간다.**
+  - 주의: `TYPE_SYSTEM_ERROR` 는 `FLAG_LAYOUT_NO_LIMITS` 가 안 먹어 **화면 밖으로 못 뺀다**(x=1928 이 1280 으로 당겨져 닫은 칸이 그대로 보였음, 에뮬레이터 dumpsys). 그래서 투명도 방식. SurfaceFlinger 는 투명도 0 층을 합성하지 않는다.
+- **에뮬레이터 비교(같은 조건, 공조바+분할 동시 열기)**: 홈 왕복 후 첫 열기 첫 프레임 1.0.118 274~321 ms → 1.0.119 87~110 ms(6회 중 1회는 투명 붙이기 전이라 296 ms). 내비 안에서 다시 열기 1.0.118 281~396 ms → 1.0.119 첫 회 100 ms, 이후 **다시 그리기 없음(0 ms)**. 닫힘 사진은 열기 전과 바이트까지 동일(칸 안 보임). 홈 왕복 후 첫 열기가 0.7초엔 일부만 그려지고 5초쯤 곡 정보가 채워지는 건 1.0.118 도 같음(회귀 아님). 원자료·사진 `private/emu/navi-jank/`(커밋 제외), 실험 도구 `probe.py`·`sample.py`(kill -3 스택, `/data/anr/traces.txt` 를 666 으로 먼저 만들어야 함)·`gfx.py`·`gfx2.py`.
+- **메모리(에뮬레이터, 같은 순서 `mem.py`)**: 내비 중 분할 닫고 3초 1.0.118 93~96MB → 1.0.119 112~116MB(Ashmem 29 → 47~50), 닫고 65초 뒤 96MB 로 복귀(해제 기록 `hidden window released (idle)`), 그 뒤 다시 열기 382ms(1.0.118 과 같음). 60초 안에 다시 열기 0ms. 홈에서는 91~95MB 로 차이 없음.
+- **검사**: 시나리오 S1~S5(부팅·화면 꺼짐, 통화 양보·후방, 분할 15회 잔류 0, 주야간 10회, 공조바 1920↔1826) 60초 해제 추가 후 재통과. 60초 해제 전 빌드로 S6 600초 소크 통과(동일 PID, 크래시/ANR 0, 루프 중 PSS 108.9 → 113.3MB 안정). 원자료 `private/emu/navi-jank/soak119`, `suite119b`.
+- **홈 2D 지도 경로선(`Map2dRoute.java`, 별도 Claude 창 작업, PC 시험만)**: 전국 RouteSim 866회 맞음 74.2 → 77.8%, 틀림 20.2 → 6.7 m, 틀린 판 10.0 → 5.3%, 1회 0.08~0.10 ms. ① 회전 지점 뒤 점으로만 진입 방위 측정 ② 회전 안내 없는 구간 갈림길(`FORK_DEG=45`)은 다음 회전을 못 찾으면 그 갈림길까지만 그림(틀린 선 대신 짧은 선) ③ `TURN_MIN_DEG` 35→25 ④ 자석 `SNAP_PREV_BONUS` 5→7. 실차 실패 장면 20/43 → 21/43(나빠진 장면 0). 도구 `tools/map2d_route_sim/run.py --route`, `MissClassify.java`, `SnapSim.java`. 남은 위험: 순정 회전 거리 오차가 ±10 m 보다 크면 선이 짧게 끊김 → 실차 `route-miss.log` 확인. 지도팩에 진출입로·회전 제한·차로 수를 넣으면 더 개선 가능(형식은 안 바꿈). 원래 작업 폴더 `research/wt/ccnc-map-accuracy`(브랜치 `claude/map-accuracy`, 미커밋).
+- 검사: bar_guard 32개 일치, c30_check 0곳, legacy_clamp 통과, check_packages 통과. 검수본 `deliverables/검수전/k8home-1.0.119.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.119-USB.zip`(sha256 c8f9c2b9…)(분할 모듈 코드 변경 없음). 주의: `tools/build_nemesis.py` 의 `HOME_PACKAGE_VERSION` 이 고정값이라 안 올리면 이전 버전 이름으로 덮어씀(이번에 1.0.118 USB zip 을 한 번 덮어써서 1.0.118 APK 로 다시 만들어 복구, 속 APK 해시 일치 확인). 실차 프레임 시간·투명 칸 위 순정 분할 터치·전력/메모리는 미측정.
+
+## 1.0.118 · 홈 첫 실행 작업 분산 및 지도 색인 임시 메모리 절감 (2026-12-19, PC·에뮬레이터 검증, 실차 미설치)
+
+- 추가 검수는 로컬 Android 4.4 에뮬레이터에서만 1.0.117 → 1.0.118 데이터 유지 설치. 경량 지도 120,366칸 동일. 결과와 실행 사진은 `captures/boot-118/report.md`, 원자료는 `private/emu/startup-118-review/`에 보관(커밋 제외).
+- 버전별 전체 재부팅 직후 기본 홈 선택 창에서 수동 실행 3회 중앙값 1255 → 1551ms(편차 큼, 자동 시작 미확인). 앱 종료 후 재실행 14회 첫 창 428 → 397.5ms. 하단 앱 목록을 빠르게 누른 경우 7회 첫 표시 준비 487 → 521ms, 3.5초 대기 후 7회 490 → 409ms. 초기 터치와 전체 부팅이 개선됐다고 단정하지 말 것.
+- 1.0.118 혼합 부하 604초 149회, 앱 재시작·크래시·ANR 미검출. PSS 96.4 → 110.0MiB, 스레드 60 → 63, FD 294 → 304. 준비 동작 포함 프레임 경고 23건 중 20건이 모의 내비 실행 요청 후 4~6초에 집중해 추가 확인 필요. 화면 꺼짐·복귀 2회, 모의 전화·후방 양보 2회, 분할 열고 닫기 15회, 주야간 10회, 공조·내비 2회 통과. 장시간 검사 사본은 주야간이 번갈아 바뀌도록 조정했고 원본 도구의 tick % 4 === 1 안에서 tick % 2 === 0은 항상 거짓임에 유의.
+
+- HomeActivity에서 안드로이드 설정·키보드 조회를 기존 작업 스레드로 옮기고, 초기 프로필·설정 중복 조회와 차량 상태 수신 때 화면 스레드에서 오디오 모드를 재조회하는 일을 줄였다. 최초 음원 판별은 유지한다. 하단바 사전 로딩은 홈 페이지 로드 후 3.2초부터, 터치 종료·포커스 복귀 후 최소 850ms 대기한다. 내비를 직접 여는 동작과 전화·안전 경고 및 차량 제어 경로는 그대로다.
+- assets/index.html에서 숨은 앱 목록은 5초 이후 한 번에 한 쪽만 준비한다. 상세 화면·백그라운드에서는 중지한다. PC에서 초기 2.2초 숨은 목록 렌더링 3쪽 → 0쪽. node tools/startup_check.cjs로 즉시 진입·설정에서 중지·홈 복귀 후 재개 확인. 하단바 예약은 PC 자바 모의 시간으로 검사했다.
+- Map2dData.open은 2,048개씩 색인을 읽어 전국판의 임시 배열을 2,667,620 → 40,960바이트로 줄였다. 지도팩 형식과 데이터는 그대로다. 전국·경량·서울판 색인 4개 배열 일치, 전국 RouteSim 866회 맞음 74.2%, 틀림 20.2m 유지.
+- PC에서 c30_check 0곳, bar_guard 32개 일치, c30_preview 화면 오류 0개, 수정 전후 차 흉내 9개 화면의 보이는 ID 요소 위치·크기 1px 초과 차이 0개. top_status_check, map_snapshot_check, check_packages 통과. PC 화면은 captures/c30/home-c30.png와 apps1-c30.png에 저장. 실차 시동 직후 첫 터치 및 내비 조기 진입, 음원 복구, 프레임 시간은 미측정.
+- 검수본은 deliverables/검수전/k8home-1.0.118.apk 및 Gen5W-ccNC-Home-NEMESIS-1.0.118-USB.zip. 분할 모듈 코드는 변경하지 않았다.
+
+## 1.0.117 + 분할 모듈 1.0.62 · 분할화면 전용 우측 사이드 공조바(94px) 및 하단바 전체↔축소 비율 애니메이션 전환 (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미푸시)
+
+- **1. 우측 사이드 공조바(`ClimateRailView`, 94px) 분할화면 전용 표시 (`NavBarService.java`)**:
+  - `isSplitOpenForRail()`·`activeRailRef()`를 도입해 `side-climate-bar="rail"` 설정일 때도 **분할화면이 열려 있을 때만** `ClimateRailView`(94px, `x=1826..1920`)를 표시하고, 분할화면이 닫혀 있거나 통화 양보 중일 때는 표시하지 않음(`"align"` HMG 76px 연동 모드는 기존 동작 유지).
+  - KitKat `ViewRootImpl` 소프트웨어 렌더링 호환을 위해 `FrameLayout`(`climateRailHost`) + `PixelFormat.TRANSLUCENT`로 감싸 분할 열림 시 오른쪽에서 부드럽게 슬라이드인(`240ms DecelerateInterpolator`), 닫힘 시 오른쪽으로 슬라이드아웃 후 제거(`removeClimateRailAnimated`)하되, P1 안전 컷오프(`onSafetyCutoff`·후방/AVM·화면꺼짐)·`detach()`·설정 끄기에서는 `removeClimateRailImmediate`로 **0ms 즉시 제거** 유지.
+  - 분할 닫힘 시 `tellSplitRail(0)` 전송·`GuideButton` `railShift=0` 원복·우측 손잡이(`K8HomeSplitHandle`) `x=1920-handleW` 자동 복귀; `splitPanelWidthPx()`로 분할 패널 폭(`546px`) 일관 유지.
+- **2. 하단바(`NavBarService` + `assets/navbar.html`) 전체 폭(1920px) ↔ 공조바 정렬(1826px) 비율 애니메이션 전환**:
+  - 공조바 미표시 시 기존 전체 폭 비율(`bar_guard` 기준: 키 `526px` · 알약 `513..1373` · 미디어 `1423..1920`), 분할+공조바 표시 시 축소 비율(키 `416px` · 알약 `440..1264` · 미디어 `1292..1826`)을 사용.
+  - 전환 중에만 `body.side-climate-anim` 클래스(`240ms cubic-bezier(.22, 1, .36, 1)` `left`/`width`)를 붙여 자연스럽게 보간하고, 정지 상태·`bar_guard` 기준값에는 0px 영향.
+  - DPR 무관 논리 창 폭(`currentWindowRefWidth`: 전체 1920 / 축소 1826)을 `setSideClimate(on, ref, animate, winRefW)`에 전달해 `cw / winRefW`로 배율을 계산함으로써 `density=1.5`(240dpi) 에뮬레이터·차량에서도 축소/확장 창 크기 변경 시 배율 튐·깜빡임 0건 달성(축소 시 260ms 뒤 1회 `updateViewLayout`으로 창 폭 `1826` 정합 → `Z4` 비겹침).
+  - 설정 안내 문구(`assets/index.html`, `HomeActivity.java`)도 "분할화면 열림 시 우측 공조바(94px) 표시·하단바 비율 전환"으로 동기화. ※ 기존 차량 제어 송신 규격 변경 없음.
+- **3. 검증 (`1.0.117` / `versionCode 345` / `0x159` + 분할 모듈 `1.0.62`)**:
+  - **PC 정적·하단바·애니메이션·패키지**: `legacy_clamp --check` 0건 · `c30_check` 0곳 · `bar_guard` **32개 화면 기준값 일치** · Playwright `1280×63`(DPR 1.5 기준) `1920↔1826px` 중간 보간 검증(`anim_dpr15_rc=0`) · `k8_split/verify --self-test` · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` **`K8_PACKAGES_OK`** (`0x159` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 회귀·시나리오 (`emulator-5580`, 전원 통과 · 크래시/ANR 0건)**:
+    - `tools/emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**: S1(3/3) · S2(3/3) · S3(15/15) · S4(주야간 10회 + 분할 닫힘 시 공조바 숨김·하단바 1920px 복귀) · **S5(분할 닫힘 공조바 숨김·하단바 1920px ↔ 분할 열림 공조바 94px+하단바 1826px 비겹침 ↔ 분할 닫힘 복귀 3회 · 정상 DISPATCH 3회 · MTC 가드 3회 · 후방 컷오프)** · S6(60초 동일 PID `6136`, PSS `95.6→104.4MB (+8.9)`, Dalvik `12.9→17.8MB`, threads `59→63`, fds `306→311`).
+    - 실행 사진 3장(`s5-navi-nosplit-fullbar.png`, `s5-navi-rail-split-coexist.png`, `s5-navi-split-closed-restored.png`) 직접 육안 확인 완료.
+    - `emu_split` 통과 · `emu_call` 통과(확인 필요 0건) · `tools/k8_split/lab/run_lab.py --home build/k8home-1.0.117.apk` **30/30 OK**(오류 0건).
+  - **실차 미확인**: 실차 순정 분할(`SplitScreenManager` / `CustomSplit` `2045`/`2046`) 열림·닫힘 타이밍과 우측 공조바 슬라이드·하단바 전환 체감 프레임, 실차 후방/AVM·통화 양보는 실차 미설치로 미확인.
+- **4. 산출물(`deliverables/검수전/`, 실차 미설치·미푸시, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.117-USB.zip` (`7,021,487 B`, `sha256: 1b67c17d29e8866f3694b04fe84d842a34256866cad326a8802d3b488619ad03`)
+  - `k8home-1.0.117.apk` (`6,958,373 B`, `sha256: 746d2d0ceb35201af2ef99f1381f7748a83156b64daa1a3a99f7c0623715f3e0`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`271,758 B`, `sha256: df6d3f523ade88ff461870bf8d64e603f30ff1bccd2759dd176f38b58175e7d1`)
+
+## 1.0.116 + 분할 모듈 1.0.62 · 로드맵 Phase 5 (미사용 리소스 771KB 제거 · `WebJs`/`UsbMounts`/`CoverWork` 통합 · `document.hidden`/HEV 리셋 가드 · Phase 1~5 최종 회귀) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 미사용 리소스 제거 및 APK/USB 번들 경량화 (-760.8 KB)**:
+  - 코드 참조 0건 확인 후 `assets/icons/`(PNG 11개, 767.6 KB) 및 `assets/sfx/touch-beep.mp3`(3.7 KB, 빈 `assets/sfx/` 폴더 포함) 제거, `build.py`의 불필요한 `assets/icons/*.png` 복사 루프 제거.
+  - APK 용량 `7,737,459 B` (`1.0.115`) → **`6,958,373 B` (`1.0.116`, `-779,086 B` / `-760.8 KB`)**, USB 번들 `7,800,564 B` → **`7,021,486 B` (`-779,078 B` / `-760.8 KB`)**.
+- **2. 공용 유틸 통합 및 스레드 풀·타이머·차량 옵션 호환성 개선**:
+  - **`WebJs.java` (신규)**: 6개 클래스(`HomeActivity`, `NavBarService`, `CornerService`, `SplitWidget`, `ClimateSheetService`, `QuickSheetService`)에 중복돼 있던 `jsQuote()`/`jsString()`/`evalJs()`를 단일 `WebJs.quote()`(`\u2028`/`\u2029` 이스케이프 포함)·`WebJs.eval()`로 통합.
+  - **`UsbMounts.java` (신규)**: 4개 클래스(`Map2dStore`, `LyricsUsbImport`, `MediaKeys`, `StockApps`)의 `/proc/mounts` USB 탐색 및 `isPseudoFs()`(`tmpfs` 등)·`isReadOnlyMount()` 로직을 단일 유틸로 통합(가상 파일시스템 일관 필터링).
+  - **`CoverWork.java` (신규)**: 커버아트 3종(`BluetoothCoverArt`, `StreamingCoverArt`, `UsbCoverArt`)의 상주 `HandlerThread` 5개를 공용 2개(`k8-cover-fetch`, `k8-cover-save`, `THREAD_PRIORITY_BACKGROUND`)로 통합(각 클래스가 자기 `Handler` 인스턴스를 유지해 `removeCallbacksAndMessages(null)` 간섭 없음). 에뮬레이터 S6 시작 스레드 수 `61 → 59` 감소 확인.
+  - **`assets/marquee.js`**: 10초 `setInterval`에 `if (!document.hidden) scan();` 가드 추가로 백그라운드 CPU 깨움 차단.
+  - **`assets/index.html`**: `isHybridCar()`에 `hybridInfo && hybridInfo.failure && hybridSeen` 시 `k8-hybrid-seen` 자동 해제 추가(하이브리드 백업을 비하이브리드 차량에 복원 시 영구 고착 방지; Playwright `K8Home.hybridChanged` 검증 통과).
+  - **`HomeActivity.java` 감사**: `relaunching == true` 경로는 `onCreate()` 초입에서 `web`/`controls`/`map2dView`/`tbtThread` 생성 전 반환하므로 누수 아님을 확인.
+  - ※ 기존 차량 제어 송신 규격 변경 없음.
+- **3. Phase 1~5 전체 회귀 및 패키지 검증 (`1.0.116` / `versionCode 344` / `0x158` + 분할 모듈 `1.0.62`)**:
+  - **PC 정적·하단바·단위·경로·패키지 (전원 통과)**:
+    - `legacy_clamp --check` 0건 · `c30_check` 0곳 · `bar_guard` 32개 화면 기준값 일치
+    - `top_status_check` · `map_snapshot_check` · `pc_phase2_dom_check` (`PLAYWRIGHT_CLIMATE_DOM_OK`) · `K8Home.hybridChanged` 리셋 가드 확인
+    - `test_nav_lanes` · `test_lyrics_cache` 6/6 · `ClimateStateProbe` 54/54 · `RouteSim` (`korea-1079c.pack`) 866회 맞음 **74.2%** · 틀림 **20.2m**(동일)
+    - `k8_split/verify --self-test`(기하+6단계 Z-order) · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` **`K8_PACKAGES_OK`** (`0x158` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 전체 회귀 (`emulator-5580`, 전원 통과, 크래시/ANR 0건)**:
+    - `emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**: S1(3/3) · S2(3/3) · S3(15/15) · S4(10/10) · S5(3/3) · S6(60초 동일 PID `23119`, PSS `93.4→102.8MB (+9.4)`, Dalvik `13.1→17.7MB (+4.6)`, threads `59→62 (+3)`, fds `292→305 (+13)`, 전 체크포인트 Z-order OK).
+    - `emu_split` 통과 · `emu_call` 통과(확인 필요 0건) · `emu_map2d --list --stats` 통과(큰 그림 평균 **72ms**, draw n=539 avg **0.51ms** · p95 **1.15ms** · allocAvg **0.01**, 도로 자석 평균 **0.6m**, 에뮬레이터 적재 팩 `korea-lite-p4.pack` 155MB 기준).
+    - `tools/k8_split/lab/run_lab.py --home build/k8home-1.0.116.apk`: **30/30 OK**(오류 0건).
+  - **실차 미확인**: 실차 USB 마운트(`/proc/mounts`) 실물 경로·커버아트 동시 부하, 비하이브리드/하이브리드 실차 `HEVManager`, 실차 OEM Z-order 층(`2035`/`2046`), 실차 DATC/BCM/VR/USM 공조 제어 및 장기 주행 메모리는 실차 미설치로 미확인.
+- **4. 최종 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.116-USB.zip` (`7,021,486 B`, `sha256: cb0fe653afb4471b7aec3b5786ec3d5272cbc0e6491b8d40250062a82be3330e`)
+  - `k8home-1.0.116.apk` (`6,958,373 B`, `sha256: 17d644c668c20451870bda9a6bead5a237c6f36b9208bad4ae7574d616ee269b`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`271,758 B`, `sha256: 10c4787255d4cb43e1196501a6cea166d5bf5cffbe1aa8c6cb0fe5981bb86bad`)
+
+## 1.0.115 + 분할 모듈 1.0.62 · 로드맵 Phase 4 (2D 지도 도로 전용 캐시·제로할당 GC 최적화 및 경량 v2 지도팩 분리 비교) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 2D 지도 성능·메모리 최적화 (경로 정확도·부드러움·메모리 최우선)**:
+  - **`Map2dData.java`**: A* 회랑(`MAX_CORRIDOR_TILES=144`)을 통째로 수용하는 도로 전용 경량 LRU 캐시(`roadCache`, 160칸, `loadRoads()`) 분리로 반복 재탐색 시 디스크 I/O·zlib 해제·`raf` 락 경합 제거; 스레드별 `Inflater`·해제 버퍼(`ThreadLocal<InflateScratch>`, 512KB 상한) 재사용; 라벨 디코드 `int[2]` 배열 할당 제거(제로 할당); 타일 v2 형식(`roadsOffset` 4B 헤더) 하위 호환 지원으로 `roadsOnly=true` 시 면(areas) 스킵 루프 O(1) 생략.
+  - **`Map2dDestRoute.java`**: `loadCorridor()`를 `data.loadRoads()`로 전환; `stillMatchesStock()`가 `float[] slice` 복사 없이 오프셋(`crossCheckRange`)으로 직접 대조하도록 제로 복사화.
+  - **`Map2dRoute.java`**: `Graph` 빌드에서 `HashMap<Long, int[]>`·`HashSet<Integer>` 박싱을 제거하고 원시 개방 주소 테이블(`nodeKey`/`nodeVal`)에 직접 적재, `Graph.compact()`로 `freeze()` 후 중복 리스트 해제(`extendTiles()`도 `loadRoads()` 사용).
+  - **`Map2dView.java`, `MapMotionView.java`**: `setData()`·스테일 렌더 시 기존 `Bitmap` `recycle()` 보강; `render()`의 `Path` 최대 19개·`HashSet<Integer>`를 작업 스레드 전용 풀(`waterPath`/`railPath`/`bldPath`/`roadPaths[8]`/`tunnelPaths[8]`/`seenRoadSet`)로 재사용; `MapMotionView.drawAlert()`의 매 드로우 `new RectF()` 7곳을 `tmpRect` 재사용으로 교체.
+  - ※ 기존 차량 제어 송신 규격 변경 없음.
+- **2. 별도 실험용 경량 지도팩(`private/map2d/korea-lite-p4.pack`) 분리 생성 및 1:1 수치 비교**:
+  - `tools/map2d_build.py`에 `--repack` 모드 추가(기존 `korea-1079c.pack` 불변). 주행 도로(`cls 0..6`)·철도(`8`)·물길(`9`) **2,500,110개 100% 무손실 보존**, 타일 v2(`roadsOffset`) 적용, 먼 바다 패딩(`-13,015`타일)·보행자 전용(`cls=7`, `-7,577`)·산림 세밀 정점·초소형 무명 건물·과밀 상가(`L_OTHER` 60m 격자, 이름표 `-34.2%`) 정리.
+  - **기준 팩(`korea-1079c.pack`, 164.14 MB · 133,381칸) vs 경량 실험 팩(`korea-lite-p4.pack`, 155.26 MB · 120,366칸, -5.4%)**:
+    - **`RouteSim` 866회**: 두 팩 **100% 동일** (맞음 **74.2%** · 틀림 **20.2m**).
+    - **PC A* 5개 도심 경로 (`Phase4MapBench`)**: **5/5 완전 일치**(거리·점 수 100% 동일). `roadCache` 가속: 기준 팩 Cold `50.5ms` → Warm **`12.6ms` (4.0×)**, 서울 시청→강남 `149.3ms` → `26.0ms` (5.7×). 경량 v2 팩은 콜드 A*부터 **`25.8ms` (2.0× 빠름)**, Warm `13.4ms`.
+    - **에뮬레이터 `emu_map2d --list --stats` 동일 시나리오**:
+      - 큰 그림 그리기(작업 스레드 평균/최대): `119ms / 563ms` → **`70ms / 206ms`** (-41.2% / -63.4%)
+      - 프레임 그리기(`draw` avg/p95/max): `0.73ms / 1.90ms / 14.42ms` → **`0.51ms / 1.25ms / 5.03ms`** (-29.6% / -34.2% / -65.2%)
+      - UI 스레드 할당(`allocAvg`/`allocMax`): `0.02 / 8` → **`0.01 / 2`**
+      - 메모리(TOTAL PSS / Dalvik Heap): `111.4 MB / 17.1 MB` → **`109.5 MB / 16.0 MB`** (-1.9 MB / -1.1 MB)
+      - 도로 자석 오차: 두 팩 **100% 동일**(화면 평균 `0.6m` · 95% `2.4m` · 방향 `0.9°`).
+- **3. 전체 회귀 및 패키지 검증 (`1.0.115` / `versionCode 343` / `0x157` + 분할 모듈 `1.0.62`)**:
+  - **PC 정적·하단바·패키지**: `c30_check` 0곳 · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `k8_split/verify --self-test` · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x157` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 회귀**: `emu_map2d --list --stats`(기준 팩·경량 팩 양쪽 통과 후 기준 팩 원복) · `emu_split` · `emu_call`(확인 필요 0건) · `k8_split/lab/run_lab.py --home build/k8home-1.0.115.apk` **30/30 OK**(오류 0).
+  - **실차 미확인**: KitKat 실차 Dalvik에서의 `roadCache` 160칸 실측 RSS·A* 소요 시간 및 경량 v2 팩 실차 주행 시인성은 실차 미설치로 미확인.
+- **4. 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.115-USB.zip` (`sha256: 6152c2906590e024dcf8b4415f1de66589764383fc1c7cee1d96a8ea7c39cfa9`)
+  - `k8home-1.0.115.apk` (`sha256: cf3edb2e4b9a6d9d0bf0600272d37bdc4e8eb32b6b1d1557d527544c6f009448`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`sha256: db47c454a68fbc065086a501e6be7464dac9bc3b86899e48f0f6f1c8d8f58e8e`)
+  - 별도 실험 지도팩(원본 `korea-1079c.pack` 불변): `private/map2d/korea-lite-p4.pack` (`162,800,526 B`, 155.26 MB)
+
+## 1.0.114 + 분할 모듈 1.0.62 · 로드맵 Phase 3 (실차 6대 시나리오 자동 반복 검수 하네스 `emu_scenario_suite.cjs` · `verify.py` 6단계 Z-order 검증 확장) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. `dumpsys window` 기반 6단계 Z-order 우선순위 검증기 확장 (`tools/k8_split/verify.py`)**:
+  - 기존 분할 창 기하 검증(`--open`/`--closed`/`matches()`)을 유지하면서 `--zorder <dump.txt> --env car|emulator|mockup [--json]` 추가.
+  - `OverlayCoordinator` 6단계 표준 우선순위(`P1_SAFETY > P2_CALL_CRITICAL > P3_USER_MODAL > P4_CHROME_BAR > P5_CONTENT_SPLIT > P6_BACKGROUND`) 기준으로 ① P1 후방/AVM 컷오프 역전·잔류(Z1) ② P2 통화 중 모달/분할 역전·미양보(Z2) ③ 겹치는 창 계층 역전(Z3) ④ 94px 공조바↔하단바·분할 비겹침(Z4) ⑤ 알림↔시계·하단바·공기청정 카드 겹침(Z5) ⑥ 실차(`car`)·에뮬레이터(`emulator`)·시안/웹 미리보기(`mockup`) 증빙 출처 명시 분리(Z6) 검증 및 `--self-test` 합성 단위검증 8종 추가.
+- **2. 실차 6대 시나리오 자동 반복 검수 하네스 신설 (`tools/emu_scenario_suite.cjs`)**:
+  - 단일 명령으로 6대 시나리오 자동 반복 실행 + 체크포인트별 `verify.py --zorder --env emulator` 판정 + 사진/`summary.json`/`00-report.txt` 저장(`--only`, `--split-cycles`, `--daynight-cycles`, `--soak-sec` 지원, 종료 시 `theme.xml`·에뮬레이터 오버라이드 자동 원복):
+    - **S1(시동 온/오프·슬립 반복)**: `BOOT_COMPLETED` → `PopupGuardService` 기동, `SCREEN_OFF` P1 컷오프 ↔ `SCREEN_ON` 복구 3회.
+    - **S2(내비 중 전화·복합 경합)**: 내비+분할+공조시트+음성 동시 상태에서 BT 통화 P2 양보(`K8HomeCallBanner`) + `CAMERA_VISIBILITY` P1 컷오프 3회.
+    - **S3(분할 반복 토글)**: `EMU_SPLIT` 열기/닫기 15회 연속(중간 날씨 방송 포함), 잔류 창 0건.
+    - **S4(주야간 전환 반복)**: `DAYNIGHT_CHANGED` 10회 연속 전환으로 하단바+94px 공조바+분할 동시 주/야 전환 확인.
+    - **S5(공조+내비 동시 조작)**: 94px 공조바+하단바(`0..1826`)+분할(`1280..1826`) 3중 공존, 정상 K8 모드 탭 `DISPATCH`, 공조 시트 최상위 SSOT 정합, MTC/미장착 시트 가드(`DISPATCH` 0건), 후방 컷오프 3회.
+    - **S6(장시간 주행 통합 소크)**: 홈 2D 지도 GPS + 내비 + 1Hz 미디어 + 분할 + 공조 + 주야간 + 통화 혼합 투입(기본 60초, `--soak-sec 900~1800` 확장 지원) + PID 동일성·PSS·Dalvik·스레드·FD·크래시/ANR 자동 판정.
+- **3. 에뮬레이터 전용 분할 고정 보조 (`NavBarService.java`, `1.0.114` / `versionCode 342` / `0x156`)**:
+  - `isEmulator()` 가드 내부에 `emuSplitPinned` 추가해 `OPENED_MAP` 실행 중 `EMU_SPLIT open` 시 에뮬레이터의 `SplitScreenManager` 부재로 1초 뒤 `"stock split closed"`가 자동 해제되지 않도록 보완(`onSafetyCutoff`·`onCallModalYield`·`EMU_SPLIT close`에서는 즉시 해제). 실차 동작·차량 제어 송신 규격 변경 없음.
+- **4. 검증 (`1.0.114` / `0x156` + 분할 모듈 `1.0.62`)**:
+  - **PC 정적·하단바·패키지**: `c30_check` 0곳 · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `k8_split/verify --self-test`(기하+6단계 Z-order) · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x156` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 6대 시나리오·훅 랩·회귀**:
+    - `emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**: S1(3/3) · S2(3/3) · S3(15/15) · S4(10/10) · S5(3/3) · S6(60초 동일 PID `9588`, PSS `94.6→104.4MB`, Dalvik `13.7→18.5MB`, 스레드 `61→65`, 크래시/ANR 0건, 전 체크포인트 Z-order OK).
+    - `k8_split/lab/run_lab.py --home build/k8home-1.0.114.apk`: **30/30 OK**(오류 0).
+    - `emu_split` 통과 · `emu_call` 통과(확인 필요 0건) · `emu_map2d --list --stats` 통과(547프레임 평균 `0.64ms`·p95 `1.45ms`·할당 `0.01`).
+  - **실차 미확인**: OEM WindowManager 물리 층(`2035`/`2037`/`2045`/`2046`) 실차 겹침, K8 실차 DATC/BCM/VR/USM·ACC 슬립/웨이크업·OEM HFP/CarPlay는 실차 미설치로 미확인.
+- **5. 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.114-USB.zip` (`sha256: cb3c1d88963a65972ce06fd10a8cedf41dcbdc0d67fe2340fb58e5f08bd5fabd`)
+  - `k8home-1.0.114.apk` (`sha256: 1f2ad86982916fe258f0ba0f964ed2f4beb8493d1857871b2a13c5ce78aad4cb`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`sha256: 604bfd92404f8cc0ec0dc995ee24249eaac7ad1f55622640e6232cdda155dda5`)
+
+## 1.0.113 + 분할 모듈 1.0.62 · 로드맵 Phase 2 (단일 공조 관리 계층 ClimateState+ClimateController 통합·옵션/MTC 가드·내외기 '값 2' 및 94px 수정) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 단일 공조 관리 계층(`ClimateState.java`, `ClimateController.java`, `StockClimate.java`, `StockCabin.java`)**:
+  - **정규화 불변 스냅샷 `ClimateState`**: `unit(0=℃/1=℉)`·`blower(0..8)`·`intake(0=외기/1=내기)`·`airClean(0/1)`을 단일 규약으로 정규화하고, 순수 Java 가드(`canControlClimate`, `canControlSeat`, `isSeatEquipped`, `isWamToggleUseful`, `canControlWheel`, `canControlRearDefog`, `canControlAirClean`, `isActionAllowed`) 및 변경 비교용 `weatherSignature()`/`fullSignature()` 제공.
+  - **싱글톤 `ClimateController` (SSOT)**: 전용 단일 워커 스레드 `"k8-climate"`에서 모든 DATC/BCM/VR/USM I/O와 제어 명령을 직렬 수행.
+    - 구독 스코프 참조 카운트: `SCOPE_WEATHER`(홈·분할날씨·날씨위젯)은 읽기 전용 `StockClimate` DATC 리스너 1개만 유지(BCM/VR/USM 미폴링), `SCOPE_FULL`(공조바·공조시트)은 단일 `StockCabin` 활성 + 800ms 유휴 폴링(기존 700ms+1000ms 이중 폴링 및 최대 7중 DATC 리스너 제거).
+    - 명령 직후 2초간 150ms fast-poll 후 유휴 주기 복귀, `mService`/DATC/BCM/VR `isBinderAlive()` 감시·자동 재연결, Binder 푸시 즉시 반영, 낙관적 `pendingMode` 및 `frontDefogSeq` 공조바↔시트 간 공유 취소.
+    - `StockCabin`: 죽은 `useDatc()`/`datc()` 제거, `staticOptsCached` 조기 고착 버그를 항목별 개별 캐시+재시도 예산(최대 15회, 바인더 재연결 시 초기화)으로 수정.
+    - ※ 기존 차량 제어 Binder/USM/VR 송신 규격 변경 없음.
+- **2. 전 소비자 통합 및 옵션/MTC 가드 (`ClimateRailView.java`, `ClimateSheetService.java`, `NavBarService.java`, `HomeActivity.java`, `WeatherWidget.java`)**:
+  - `ClimateSheetService`의 자체 `HandlerThread`·`StockClimate`·`StockCabin`·중복 `send()` 제거, `NavBarService`의 `railClimate`/`railCabin`/`splitClimate`·중복 `handleClimateRailAction()` 제거, `HomeActivity`·`WeatherWidget`을 `ClimateController(SCOPE_WEATHER)` 구독으로 통합.
+  - `ClimateRailView`: `ClimateState` 직접 수신으로 폴백 단위/풍량 오인 버그 해소, 물리 공조(`frontMtc==1` 또는 `climateMode=="none"`)·미장착 시트(`opt==0`)·미장착 핸들(`swOpt==0`)·비필요 WAM 버튼의 시각 비활성화 및 터치/명령 차단(`ClimateController.dispatch()` 이중 가드).
+- **3. 내외기 `'값 2'` 표시 버그 및 공조바 `76px→94px` 수정 (`assets/index.html`, `assets/split_panel.html`, `assets/climate_sheet.html`, `HomeActivity.java`, `ThemePrefs.java`)**:
+  - `assets/index.html`: `climateLabels`가 정규화 스키마(`norm:1`)와 구 DATC 스키마(`intake:2`→`'외기'`, `mode 7..14`→`'앞유리'`) 모두 정확히 표시하도록 수정해 `'값 2'` 오표시 제거; 설정 안내 문구 `세로 공조바(76px)` 및 `HomeActivity` 토스트 `사이드 공조바(76px)`를 `94px`로 정렬.
+  - `assets/split_panel.html`: `renderWeather`에 `norm:1` 및 구 스키마 호환 `unit` 처리 적용. `assets/climate_sheet.html`: `st.frontMtc === 1` 시에도 `nocontrol` 일치.
+- **4. 검증 (`1.0.113` / `versionCode 341` / `0x155` + 분할 모듈 `1.0.62`)**:
+  - **JVM 단위·정적·하단바·Playwright·패키지**: JVM `ClimateStateProbe` **54/54 OK** · `c30_check` 0곳(5개 HTML) · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `top_status_check` · `map_snapshot_check` · Playwright 공조 DOM 검증(`norm:1`·구 DATC `intake=2→외기`·`94px`·분할 날씨) · `test_nav_lanes` · `test_lyrics_cache` 6/6 · `k8_split/verify --self-test` · `k8_split/check_upstream` 16/16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x155` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 E2E·회귀**: Phase 2 공조 통합 E2E(`PHASE2_CLIMATE_E2E_OK`, 홈 SSOT 공조 시트·내비 94px 공조바 정상 모드 탭 `DISPATCH`·MTC/미장착 시트 가드 0건 송신·시트 `nocontrol` 안내, 크래시 0건) · `k8_split/lab/run_lab.py` **30/30 OK**(오류 0) · `emu_split` · `emu_call`(확인 필요 0건) · `emu_map2d --list --stats`(558프레임 평균 `0.63ms`·p95 `1.40ms`·할당 `0.02`).
+  - **실차 미확인**: K8 실차 DATC/BCM/VR/USM 바인더 연결·재연결·fast-poll 체감·물리 공조(MTC)/옵션별 실차 동작 및 분할 모듈 `1.0.62` 실차 동작은 실차 미설치로 미확인.
+- **5. 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.113-USB.zip` (`sha256: 7e862acbec9b213c52375e59f9b2d835257d6366412b8ea7246f0ded0f2bc155`)
+  - `k8home-1.0.113.apk` (`sha256: d92bf9b9079b8161bdaea830b7338b2c6aa6d7a4d7b7250d83794839f8782803`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`sha256: 5a31f6e18acf6d64b5426711b50595ba79109345f476d90989ceebef8b2646ba`)
+
+## 1.0.112 + 분할 모듈 1.0.62 · 로드맵 Phase 1 (6단계 Z-order OverlayCoordinator·후방/통화 즉시 컷오프·공기청정 스택 정합·지도 P0 레이스·StockVehicle 누수 수정) (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 6단계 우선순위 `OverlayCoordinator` 도입 및 안전/통화 컷오프 (`OverlayCoordinator.java`, `K8App.java`, `CallPopupHost.java`, `ClimateSheetService.java`, `QuickSheetService.java`, `PopupGuardService.java`, `NavBarService.java`)**:
+  - 표준 우선순위(`P1_SAFETY > P2_CALL_CRITICAL > P3_USER_MODAL > P4_CHROME_BAR > P5_CONTENT_SPLIT > P6_BACKGROUND`)를 앱 전역 단일 조정자로 통합.
+  - `K8App.onCreate()`에서 상시 수신기를 등록해 **홈 화면(`NavBarService` 미동작)에서 전체 공조/퀵 시트를 연 상태**와 **AVM 폴링 감지 경로**에서도 `REARVIEW_ON`·`CAMERA_VISIBILITY`·`SCREEN_OFF` 시 모든 `TYPE_SYSTEM_ERROR(2010)` 오버레이를 원자적으로 즉시 닫고, 모달 진입 시 `canShowUserModal()`로 후방 중 재열림을 차단.
+  - 통화 시작(`P2_CALL_CRITICAL`) 시 전체/사이드 공조 시트·퀵 시트·미디어 시트·경로 팝업·음성·분할을 자동 양보시키고, `NavBarService` 6곳에 분산돼 있던 `bringToFront()`를 `OverlayCoordinator.onWindowAttached()` 단일 정책으로 통합해 통화 중 공조/퀵 시트가 전화 배너 위로 역전되지 않도록 차단(`bringCallBannerToFront()` 보장).
+  - `CallPopupHost`의 `notice_host_register` 응답·`overlay_state` 및 즉시 방송(`io.github.k8home.OVERLAY_PRIORITY`)으로 분할 모듈과 후방/통화 상태 실시간 공유.
+- **2. 분할 모듈 `1.0.62` 알림·공기청정·음성 정합 (`tools/k8_split/notice/{K8NoticeBridge,AirCleaningNotice,BluetoothConnectionNotice}.java`, `tools/k8_split/VoiceSkin.java`)**:
+  - `K8NoticeBridge`: `SYSTEM_STATE_REARVIEW_ON`·`SCREEN_OFF`·`CAMERA_VISIBILITY`·`OVERLAY_PRIORITY`를 직접 수신해 500ms 폴링 지연 없이 알림/공기청정 배너를 즉시 정리하고, `callActive` 시 통화 위로 알림 배너가 겹치지 않도록 양보.
+  - `AirCleaningNotice` ↔ `BluetoothConnectionNotice`: 상단 `y=95` 예약 높이(`setAirReserve`)와 스택 하단(`nextStackY`, `evictOldest`) 공유로 일반 알림과 공기청정 카드 동시 발생 시 `y=95` 정면 충돌 해소(12px 간격 분리·`y<=622` 하단바 상한 준수).
+  - `VoiceSkin`: `onPause()` 시 후방카메라(`K8PopupGuard.rearView`) 상태면 `onStop()`을 기다리지 않고 즉시 층 34 음성 오버레이 정리.
+- **3. 지도 P0 동시성 레이스 및 `StockVehicle` 스레드 누수 수정 (`Map2dData.java`, `Map2dView.java`, `StockVehicle.java`, `HomeActivity.java`)**:
+  - `Map2dData.close()`에 `volatile closed` + `synchronized(raf)` 보호 추가, `Map2dView.setData()`/`release()`에서 `worker` → `routeWorker` 직렬 체인으로 `RandomAccessFile` 닫힘 레이스 제거.
+  - `Map2dView.destComputing` boolean을 `destInFlight` 카운터로 변경해 `immediate=true` 요청 끼어들기 시 중복 탐색 레이스 제거.
+  - `StockVehicle.release()` 추가 및 `HomeActivity.onDestroy()` 호출로 `"K8StockVehicle"` `HandlerThread` 영구 누수 해소.
+  - ※ 기존 차량 제어 송신 규격 변경 없음.
+- **4. 검증 (`1.0.112` / `versionCode 340` / `0x154` + 분할 모듈 `1.0.62`)**:
+  - **정적·하단바·단위·패키지**: `c30_check` 0곳 · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` 6/6 · Java `DestRouteProbe`(5/5 + 4/4) · `RouteSim` 866회 맞음 73.9%·틀림 20.3m(동일) · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x154` + `1.0.62`, APK v1/v2/v3 서명).
+  - **에뮬레이터 E2E·회귀**: `emu_phase1_e2e`(홈 공조 시트→`SYSTEM_STATE_REARVIEW_ON` 즉시 닫힘, 홈 퀵 시트→`CAMERA_VISIBILITY` 즉시 닫힘, 공조 시트→통화 수신 즉시 양보+홈 통화 배너 표시, 크래시 0건) · `k8_split/lab/run_lab.py` **30/30 OK**(오류 0) · `emu_split` · `emu_call`(확인 필요 0건) · `emu_map2d --list --stats`(551프레임 평균 `0.60ms`·p95 `1.35ms`·할당 `0.01`).
+  - **실차 미확인**: 실차 후방카메라(OEM `2035`)·AVM·분할 모듈 `2046` 층 34 실물 겹침 및 `VolumePanelHook`/`AirCleaningNotice`/`StockNoticeRelay` 실차 동작은 실차 미설치로 미확인.
+- **5. 산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.112-USB.zip` (`sha256: 98b01d5ab24011bdb2f12b957843a812519f6197e806f14f50b4214e38c231d2`)
+  - `k8home-1.0.112.apk` (`sha256: 1584aaaef81afeefa2ece48a82c6f609d6953e3777f4431b07d12e3a6337cb3f`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.62-USB.zip` (`sha256: b3cc2a2089f05940483003f16a208f475a29e6582cb2fa8f10753a0079fa9146`)
+
+## 1.0.111 + 분할 모듈 1.0.61 · 2D 지도 목적지 좌표 기반 직접 길찾기·순정 교차 검증·회전 경유 재탐색·예상 경로 흐림 표시 (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **배경 및 1단계 실차 기록 검증**:
+  - 기존 2D 지도 경로선(`Map2dRoute`)은 순정 내비의 다음 회전 몇 개만 따라가서 직선·회전 이후 먼 구간이 끊기거나 분기점에서 어긋나는 한계가 있었음.
+  - 실차 주행 로그 2개(`private/vehicle/route-1217-1907/live.txt`, `private/vehicle/route-1064/live.txt`)에서 순정 내비가 남기는 목적지 좌표(`routePointMarkers dest(lon*360000:lat*360000) waypoint.size(n)` / `setAllRoutePointMarkers`), 전체 경로 길이(`[RemainDistance]` / `[MakeRawLvRouteInfo]` / `m_byTotalDistance`), 최대 5개 회전 목록을 바탕으로 전국 도로망(`korea-1079c.pack`) A* 직접 길찾기 + 순정 교차 검증 + 회전 경유 재탐색 정확도를 검증.
+  - Java `Map2dDestRoute.compute()` 기준 8개 실차 체크포인트 전원 `4~28ms` 내 계산 완료:
+    - `route-1064` 출발점: 직접 A* `5269m / 순정 5322m (-1.0%)`, 회전 5/5 일치, 실제 주행 GPS 40m 이내 **100.0%** 일치(평균 6.3m).
+    - `12/17 주행` 출발점: 직접 A* 불일치(`+15.1%`) 자동 감지 → 1차 회전(`냉천로` 409m 좌회전) 경유 재탐색으로 `9376m / 순정 9398m (-0.2%)`, 회전 5/5 일치 복원; 중반부(50%·75%) 직접 A* `-0.2%`/`+0.1%`, GPS 25m 이내 **100.0%** 일치(평균 3.6~3.8m); 우회 불일치 구간(25%)은 예상 경로(흐림)로 안전 분기.
+- **2단계 앱·도우미 반영 (`1.0.111` / `versionCode 339` / `0x153`)**:
+  - `helper/src/io/github/k8home/helper/NaviInfoWatch.java`: `routePointMarkers`/`setAllRoutePointMarkers`(목적지 좌표·경유지 수), `[RemainDistance]`/`[MakeRawLvRouteInfo]`/`m_byTotalDistance`(전체 거리), 재탐색 세대(`routeEpoch`)를 읽기 전용으로 파싱해 `navtbt` 응답에 `\tD <lon360k> <lat360k> <wp> <totalM> <epoch>` 추가.
+  - `src/io/github/k8home/Map2dDestRoute.java`(신규): 안드로이드 비의존 원시 배열 그래프 + 이진 힙 A*(타일·노드·시간 예산 제한), 순정 총거리·최대 5개 회전 `crossCheck()`, 순정 1차 회전(`tracePrefix`·`CorridorGraph`) 경유 재탐색, 주행 중 55m 이탈·불일치 감시 `stillMatchesStock()`.
+  - `src/io/github/k8home/Map2dView.java`, `HomeActivity.java`, `StockRoute.java`: 전용 백그라운드 스레드(`k8-map2d-route`)에서 길찾기 수행, 속도 비례 가까운 구간 우선 렌더, 순정 일치 구간은 진한 청록색+꺾쇠·불일치/미검증 꼬리는 반투명 흐린 점선(`predDash`)으로 구분 표시, Android 4.4 `am start` 호환 에뮬레이터 시험 인자(`emu_dest_lat`/`lon` `--es`/`--ef` 지원).
+- **3단계 전체 회귀·에뮬레이터 검수**:
+  - **단위·정적·하단바·패키지**: Java 프로브(`NaviInfoWatch` 5/5 + `Map2dDestRoute` 4/4 + 실차 8지점) · `c30_check` 0곳(5개 HTML) · `legacy_clamp --check` 0건 · `bar_guard` 32개 화면 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` 6/6 · `RouteSim` 866회 맞음 73.9%·틀림 20.3m(동일) · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x153` + `1.0.61`).
+  - **에뮬레이터 E2E·회귀**: 목적지 직접 길찾기 E2E(`direct-ok 5269m/5322m` · `trace-reroute-ok 9669m/9398m` · `predicted` 흐린 점선 · 안내 종료 소멸, 104프레임 평균 `0.40ms`·p95 `1.05ms`) · `emu_map2d --list --stats`(466프레임 평균 `0.75ms`·p95 `1.85ms`·할당 `0.02`) · `--noturn` · `helper_exsl_emu --package <1.0.111 USB>`(uid 1000·gid 1007 `otherAppLogs=yes`·ExSL·USB 진단 로그 복사 통과) · `emu_split` · `emu_call`(확인 필요 0건).
+- **산출물(`deliverables/검수전/`, 실차 미설치·미커밋, `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.111-USB.zip` (`sha256: 681f8301449b0e4c02b58b7c5729497fce474af0b3c9a3479d4293491739c961`)
+  - `k8home-1.0.111.apk` (`sha256: cd6c65acbfe9b60c048793579cabd159283b242340b2e04bfc0e7907c1ffc3bb`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.61-USB.zip` (`sha256: b9f056c70fbf617ba7fdddd41549443f8bded316e7bfdab467a94afb48dacd29`)
+
+## 1.0.110 + 분할 모듈 1.0.61 · 알림 팝업·전체 회귀 재검수 (2026-12-19, Claude, PC·에뮬레이터, 실차 미설치·미커밋)
+
+- 요청: 1.0.108·분할 1.0.59 기준 검수(알림 카드 시계 겹침, 음성인식 점 날짜 겹침, 알림·음량·연결·공기청정 위치·여백·주야간·잔상 + 비율·하단바·공조바·분할 위젯 7종·2D 지도·성능·RouteSim). 작업 트리가 이미 1.0.110 + 분할 1.0.61(1.0.108 수정 포함)이라 그 상태로 검수. 1.0.110 빌드 뒤 소스 변경 없음 확인.
+- 결과: `k8_split/lab/run_lab.py --home build/k8home-1.0.110.apk` 30/30 OK(`private/emu/hooklab-1.0.110/`). 알림·연결·공기청정 카드 위끝 y=95(시계 y 26~64 와 안 겹침, 픽셀 비교), 음성 점은 날짜 아래, 공조바 94px 때 카드 오른쪽 끝 1836, 야간 색 정상, 모듈 꺼짐 때 순정 유지. `23-air-end` 의 오른쪽 회색은 실험용 가짜 순정 창(AirOsd 의 host 배경 0xcc202020, end 때 안쪽만 숨김)이라 앱 문제 아님.
+- 회귀 전부 통과: c30 0 · legacy_clamp 0 · bar_guard 32 · top_status · map_snapshot · nav_lanes · lyrics_cache · k8_split verify/check_upstream 16/check_packages · widget_test 야간·주간 · RenderCheck PASS 36 · emu_split · emu_call(확인 필요 0) · RouteSim 866회 73.9%·20.3m(같음) · 2D 지도 전국 자료 2바퀴(Java 16.7→16.8MB, 평균 1.0ms·p95 3.0ms, 꺼짐·ANR 0) · --noturn · --list --stats.
+- 고친 것(도구만): `tools/legacy_clamp.py` 를 --check 없이 돌리면 바꿀 게 0개여도 CRLF→LF 로 다시 써서 `check_packages` 가 깨짐 → CRLF 그대로 읽고 바꿀 게 있을 때만 씀. (검수 중 바뀐 4개 자산은 빌드 안 내용으로 되돌림, 바이트 같음 확인.) 앱·모듈 코드 변경 없어 USB 묶음은 1.0.110·분할 1.0.61 그대로(check_packages 로 APK·자산 일치 확인).
+- 주의: 에뮬레이터 안 2D 지도 자료가 다른 시험에서 작은 자료(42칸)로 바뀌어 있었음 → 지도 시험 전 `--pack private/map2d/korea-1079c.pack` 로 다시 넣을 것. `emu_split` 이 홈·설정 위에 분할 칸을 띄우는 건 에뮬레이터 전용 명령(`NavBarService.EMU_SPLIT`, `isEmulator()`)이라 차에선 없음.
+
+## 1.0.110 + 분할 모듈 1.0.61 · 카플레이 곡 넘김 메타데이터 고정 수정(이슈 #11) 및 시트·분할 패널 렉·중복 갱신 최적화 (2026-12-19, PC·에뮬레이터 검증 완료, 실차 미설치·미커밋)
+
+- **1. 카플레이 음악 넘기기 시 곡 정보 고정 버그 수정 (GitHub 이슈 #11)**:
+  - **원인(순정 `Launcher_WP3` `CarPlayMusicView` 대조 검증)**:
+    1. `com.hkmc.dipoaudio.widgetupdate` 의 `invisible=true` 는 재생 종료가 아니라 시간 흐림(`CarPlay - TimeInVisible`) 플래그인데, `StockMedia.java` 에서 `carplay`/`aa` 가 `usb || streaming` 분기에서 빠져 곡 전환 중 `invisible=true`·임시 `valid_media=false`·빈 `filename=""` 방송 수신 시 새 곡 정보를 버리고 `EMPTY` 로 초기화함.
+    2. 순정 `CarPlayMusicView` 는 `update_key` 비트마스크(`0x0001` 표지 · `0x0004` 제목 · `0x0008/0x0010` 시간 · `0x0040` 흐림 · `0x0200` 가수 · `0x2000` 재생 상태)로 바뀐 항목만 읽는데, 기존엔 `update_key` 를 보지 않아 시간 전용 방송(`0x0008`)에 이전 항목이 남아 있을 때 방어가 없었음.
+    3. 핸들 이전/다음 곡 키(`WHEEL_PREVIOUS`/`WHEEL_NEXT`), 화면 곡 넘김, 재생 위치 리셋/총 길이 변경 롤오버 시 `com.hkmc.request.widgetupdate` 다단계 재요청이 멜론·지니(`isStreaming`)에만 걸려 있어 CarPlay/AA 에서 메타데이터가 지연·누락되면 재생 바만 흐르고 곡명이 이전 곡에 고정됨.
+  - **수정 (`StockMedia.java`, `HomeActivity.java`, `NavBarService.java`)**:
+    - `isProjection` / `needsWidgetRefresh` 추가, `carplay`/`aa` 를 `invisible`/`valid_media`/빈 `filename` 보호 분기에 포함하고 `update_key` 비트마스크 적용 및 비-PII 키 진단 로그(`K8Media`) 추가.
+    - `HomeActivity`(핸들 키 `166`/`167`·화면 키·위치 롤오버) 및 `NavBarService`(롤오버·버튼 키)에서 `carplay`/`aa` 도 다단계 `com.hkmc.request.widgetupdate` 재요청(새 제목·가수 도착 시 즉시 취소)하도록 보강.
+- **2. 시트·위젯 잔여 렉 및 중복 갱신 최적화 (`QuickSheetService.java`, `assets/quick_sheet.html`, `assets/split_panel.html`, `ClimateSheetService.java`, `assets/climate_sheet.html`)**:
+  - **(a) `quick_sheet.html` 첫 로드 스파이크 완화**: `QuickSheetService.show()` 에서 `quickControl.refresh()` 를 WebView 로드와 병렬 선행 시작, `?day=&split=&lang=` 쿼리로 첫 페인트 전 동기 테마/언어 적용, `onPageFinished` 4회 IPC → 단일 `K8QuickSheet.init(...)` 1회 호출, `fit()`·`setClass()` 캐싱 및 단일 `rAF` 오픈.
+  - **(b) `split_panel.html` 1Hz 방송 레이아웃·노드 재생성 차단**: `K8Split.media` 1Hz 위치 전용 고속 경로(`lastSplitMediaMetaKey`)로 텍스트·커버·마퀴·`renderProgress(true)` 생략, `lyricsLineCenters`/`lyricsViewH` 캐싱 + `DocumentFragment` 일괄 삽입으로 가사 스크롤 중 동기 리플로우 제거, 비활성 페이지(`mydrive`·`vehicle`·`weather`) `innerHTML`/SVG 갱신을 `Dirty` 플래그로 지연(`goToPage`/`widget()` 시 플러시), `mydrive` `JSON.parse` 전 원본 문자열 비교 및 속도계 SVG 요소/값 캐싱.
+  - **(c) `climate_sheet.html` 중복 DOM 덮어쓰기 제거**: `SIDE` 모드에서 숨겨진 전체 공조 컨트롤(30여 개 요소) 갱신 완전 생략(`if (SIDE) return;`), 내기/외기 아이콘 `innerHTML` 재파싱 → 정적 `<svg>` 2개 `hidden` 전환, `modeSvgs` 변경 요소만 `setAttribute`, 초기 DOM 상태 시드 및 `?day=&lang=` 동기 적용·단일 `onPageFinished` 호출.
+- **검증(`1.0.110` / `versionCode 338` / `0x152` + 분할 모듈 `1.0.61`)**:
+  - **정적·하단바·패키지**: `c30_check` 0곳(5개 HTML 전체) · `legacy_clamp` 0건 · `bar_guard` 32개 화면 기준값 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `RouteSim` 866회 73.9% · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x152` + `1.0.61`).
+  - **PC Playwright 성능·변이 검증**: `quick_sheet` `loadMs=53ms`/`initMs=0.10ms`/`repeatMuts=0` · `split_panel` 60×1Hz 루프 `0.8ms`/`childMuts=0`/`hiddenPageMuts=0`, 60줄 가사 스크롤 `0.7ms` · `climate_sheet` 사이드 공조-only 20회 `0` 변이, 전체 내기/외기 토글 `intakeChildMuts=0`.
+  - **에뮬레이터 E2E**: `test_carplay_10110_emu` 7/7 통과(`invisible=true` 새 곡 반영, `update_key=0x0008` 스테일 제목 방어, `valid_media=false`+빈 제목 유지, 위치 롤오버·핸들 키 `167` `request.widgetupdate` 발사, `QuickSheet`/`ClimateSheet` 크래시 0건) + `emu_split` + `emu_call` 회귀 통과.
+- **산출물(`deliverables/검수전/`, 실차 미설치·미커밋, 무결성 `bad=None`, APK v1/v2/v3 서명)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.110-USB.zip` (`sha256: 25d19d6e29b8b9c152480b7d13118b73db9dfa3154e03badab940d8d82080a26`)
+  - `k8home-1.0.110.apk` (`sha256: d05df2899f93bac17b49afd1e7e1cddfbffa155aefb3dd958b0f95c832573bf7`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.61-USB.zip` (`sha256: f38685c2bbaed778d358b096e7f0d719a6ab8794a6964143a37a4debb450743c`)
+
+## 1.0.109 + 분할 모듈 1.0.61 · 진단 로그 USB 저장 E2E 검증·수정(`tmpfs` 오인 차단·파일명 토스트) 및 테스트 프리릴리스 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 범위**: `설정 → 테마 설정 → 고급 → 진단 로그 USB에 저장` 버튼 → `HomeActivity` → `MediaKeys.saveDiagnosticLog()` → `KeyHelper`(`USB_LOG_BOX`) → `UsbCopier`(`gid=1023 media_rw`) → USB 최상위 `K8-ccNC-log-YYYYMMDD-HHMMSS.txt` 저장, 실패 시 `logpull`(`/storage/usb0`) 및 `/sdcard/K8Home` 폴백 전 경로를 Android 4.4 에뮬레이터(`emulator-5580`)에서 검증.
+- **발견 및 수정 (`1.0.109`, versionCode `337` / `0x151`)**:
+  1. **`KeyHelper.usbDirs()` 의사 파일시스템(`tmpfs` 등) 필터 및 `/mnt/usb*` 경로 추가(`helper/src/io/github/k8home/helper/KeyHelper.java`)**: 기존엔 `MediaKeys.findWritableUsbDirs()`와 달리 `tmpfs` 등 의사 파일시스템을 거르지 않아, 빈 `tmpfs` 마운트가 `/storage/usb0`에 있을 때 실제 USB가 없는데도 RAM에 쓰고 `"ok usb0"`으로 오판하던 문제를 `isPseudoFs()` 필터 추가로 차단.
+  2. **저장 완료 토스트에 정확한 파일명 표시(`KeyHelper.java`, `MediaKeys.java`, `HomeActivity.java`)**: `"ok <dir> <filename>"` 형식으로 응답해 토스트에 `USB(usb0) 최상위에 K8-ccNC-log-YYYYMMDD-HHMMSS.txt 파일을 저장했습니다.` / `/sdcard/K8Home/K8-ccNC-log-….txt`를 명확히 표시.
+  3. **진단 로그 내용 보강 및 정규 경로 검사 개선(`KeyHelper.java`, `UsbCopier.java`)**: 로그에 분할 모듈 버전(`kr.blackr.customsplit`)과 `/proc/mounts` 섹션 추가, `USB_LOG_BOX` 심볼릭 링크 검사를 상위 폴더 정규 경로 일치 비교로 보강.
+  4. **에뮬레이터 검증 도구 정렬(`tools/helper_exsl_emu.py`, `tools/helper_test/SocketPing.java`)**: 모의 USB 마운트를 `tmpfs` 대신 ext4 bind mount로 교체, `ok usb0 K8-ccNC-log-…` 응답 허용, `su 2000` 거부 테스트의 `SIGPIPE` 레이스 방지.
+- **검증(`1.0.109` + 분할 모듈 `1.0.61`)**:
+  - **정적·하단바·패키지**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 일치 · `k8_split/check_packages` `K8_PACKAGES_OK`(`0x151` + `1.0.61`, `depends="hmgapi@>=1.0.2,k8home.install@>=1.0.109"`) · APK v1/v2/v3 서명 · ZIP `bad=None`.
+  - **에뮬레이터 진단 로그 4종 E2E**: ① `/mnt/media_rw/usb0`(root:1023 0770) → `UsbCopier` 복사·fsync + 파일명 토스트 확인 ② `/storage/usb0`(root:1015 0770) → `logpull` 스트리밍 쓰기 + 파일명 토스트 확인 ③ USB 없음 → `/sdcard/K8Home/K8-ccNC-log-….txt` 폴백 확인 ④ `/storage/usb0` `tmpfs` → 차단 후 `/sdcard/K8Home` 폴백 확인(임시 폴더 `usb-logs` 잔여 파일 0건).
+  - **테스터 문서**: `docs/테스터-차량-체크리스트-1.0.109.md` 작성.
+- **산출물(`deliverables/검수전/`)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.109-USB.zip` (`sha256: 301b0e8b4b68b7fe7caccb869605a6c46e1b00ea5de685e2a40e339144574a80`)
+  - `k8home-1.0.109.apk` (`sha256: 6a1c2bddc409089e458527d0db400cdc123b508ba45415a2824da2c0ca9a72b1`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.61-USB.zip` (`sha256: d2d64d4e028665f551275925e32eb38bb222aabae53cde79eb5948df5e699e69`)
+
+## 1.0.108 + 분할 모듈 1.0.61 · 후방·모듈 해제 시 알림 즉시 정리, 3중 긴 알림 하단바 미침범, 음성 세션 리셋 보강 및 전체 소크 검증 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 범위**: 홈 테마 `1.0.108` + 분할 모듈 `1.0.60` 기준 ① 수정된 알림 카드(시계 이격)·음성인식(날짜 이격)·3중 스택·주간 열기 버튼 경계 ② 분할 위젯 7종(야간/주간)·하단바·공조바·반복 토글·잔상 ③ `1.0.108` 2D 지도 2바퀴 소크(`--soak 2`)·`RouteSim`·`MissReplay` 회귀.
+- **발견 및 수정 3건 (분할 모듈 `1.0.61`, 홈 테마 `1.0.108` 유지)**:
+  1. **후방 카메라·모듈 해제 시 떠 있는 알림 카드 즉시 정리(`tools/k8_split/notice/K8NoticeBridge.java`)**: 기존엔 `airAllowed=false`가 돼도 `AirCleaningNotice`만 닫히고 이미 떠 있던 `BluetoothConnectionNotice`(CarPlay/BT/공조 등)는 최대 6.5초간 후방 카메라 위에 남던 문제를 250ms UI 루프에서 `!airAllowed && stacked() > 0` 즉시 `validateAll(false, null)` + `h.clear()`로 해소.
+  2. **긴 2~3줄 3중 알림 스택의 94px 하단바(`y=626..720`) 미침범 상한 보강(`tools/k8_split/notice/BluetoothConnectionNotice.java`)**: 스택 하단 상한을 `720px` 대신 `panelHeight <= 635`일 때 `622px`로 제한해 3줄 알림이 겹쳐 와도 94px 하단바를 침범하지 않고 최오래된 카드를 자동 정리.
+  3. **`VoiceHandlerActivity` 재사용 시 `VoiceSceneGate` 상태 리셋(`tools/k8_split/VoiceSceneGate.java`, `tools/k8_split/VoiceSkin.java`)**: `onStop` 훅에서 `stockTaken=false`와 함께 `scenes.reset()` 호출.
+- **검증(`1.0.108` + 분할 모듈 `1.0.61`)**:
+  - **정적·하단바·단위·패키지**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 일치 · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(0x150 + `1.0.61`).
+  - **에뮬레이터 팝업·위젯**: `widget_test/check.py`(야간/주간 6종 전원 통과) · `qa-v61`(CarPlay 6.5초 알림 `mod off` 1.1초 내 즉시 소멸, 3줄 야간 3중 알림+공조바 94px `y<=622` 상한 및 `12px` 간격 유지, 음량 6연속 조작+주야간 전환 페이드아웃, 음성 목록→종료→재진입 후 잔류 창 0건).
+  - **2D 지도 소크·경로 회귀**: `1.0.108 --soak 2`(263초, 884프레임 평균 `0.28ms`·p95 `1.25ms`·할당 평균 `0.02`, Java 힙 `12.2→12.2MB` 누수 0MB, 네이티브 `47.0→31.2MB`, PSS `143.0→131.2MB`, 동일 PID `24936` 크래시/ANR 0건) · `RouteSim` 866회 맞음 73.9%·틀림 20.3m · `MissReplay` 20/43 유지.
+- **산출물(무결성 `bad=None`, 실차 미설치·미커밋)**:
+  - 홈 테마 `1.0.108`(336, 변경 없음): `deliverables/검수전/k8home-1.0.108.apk`(`sha256: 30719774…614e14`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.108-USB.zip`(`sha256: 613cfe75…d1533b`)
+  - 분할 모듈 `1.0.61`: `deliverables/검수전/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.61-USB.zip`(`sha256: 391d81d1…548fd`)
+
+## 1.0.108 + 분할 모듈 1.0.60 · HMG 훅 알림 카드·음성인식 상단바 겹침 해소 및 팝업 검수 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 범위**: 홈 테마 `1.0.108` + 분할 모듈 `1.0.59` 기준 ① HMG 훅 랩(`tools/k8_split/lab/`, 30종) 알림·연결·공기청정·음량·음성 팝업 위치·여백·주야간 색상·잔상 ② 기존 비율·하단바·공조바·분할 위젯 7종·2D 지도·`RouteSim`·`MissReplay` 회귀.
+- **발견 및 수정 5건 (분할 모듈 `1.0.60`, 홈 테마 `1.0.108` 유지)**:
+  1. **알림·연결·공기청정 카드 오른쪽 위 시계 겹침 해소(`tools/k8_split/notice/BluetoothConnectionNotice.java`)**: `bannerGeometry()` 상단 Y를 `26→95`(비둥근 `88`)로 내려 상단바 시계(`y=26..64`)와 31px 이격·홈 카드 상단(`y=95`)과 정합, 진입 슬라이드 오프셋도 `-(bounds[3]+8)` → `-(pos.height+8)`로 수정해 애니메이션 중에도 시계를 침범하지 않게 함.
+  2. **음성인식 점 4개·말풍선 위쪽 가운데 날짜 겹침 해소(`tools/k8_split/VoiceSkin.java`)**: `WaveView` 높이 `38→46`·`topMargin 24→86`(정지 점 `y=101..116`, 발화 막대 최대 `y=92..125`, 날짜 `y=28..61`과 31~40px 이격·발화 클리핑 제거), 말풍선 `topMargin 74→140`(Pleos `30→95`), 상단 음영 높이 `260→300`.
+  3. **주간 알림 카드 `"열기"` 버튼 글자 대비 개선(`tools/k8_split/notice/UiColors.java`)**: 밝은 하늘색(`#8edcf4`) 위 흰 글자(`#ffffff`) → 야간과 같은 진한 남색(`#10202a`)으로 통일.
+  4. **3중 알림 스택 간격 균일화(`tools/k8_split/notice/BluetoothConnectionNotice.java`)**: 고정 `168px` 보폭 대신 실제 측정 카드 높이(`stackHeight`) 누적(`nextStackY`, `restack`)으로 1~3줄 카드 혼합 시에도 정확히 `12px` 균등 간격 및 720px 초과 시 최오래된 카드 자동 정리.
+  5. **공기청정 카드 종료 안전 정리 타이머 보강(`tools/k8_split/notice/AirCleaningNotice.java`)**: Android 4.4 `withEndAction` 누락 대비 350ms 안전 `clear()` 추가.
+- **검증(`1.0.108` + 분할 모듈 `1.0.60`)**:
+  - **HMG 훅 랩·겹침·잔상**: `k8_split/lab/run_lab.py` **30/30 OK**(오류 0), 알림·연결·공기청정 13종 상단바 시계 겹침 **`0px`**, 음성 3종 날짜 겹침 **`0px`**, 공조바 94px 3중 스택(`SMART_VENT`+`VOICE_GUIDE`+`CARPLAY_CONNECTED`) `y=(95..214), (227..390), (403..522)` 간격 **`12px` / `12px`**·상단 재정렬 정상, 음량·3중 알림·공기청정·음성 해제 후 픽셀 잔상 **`0px`**.
+  - **정적·하단바·분할·경로 회귀**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(0x150 + `1.0.60`) · `RenderCheck` PASS 36 · `RouteSim` 866회 맞음 73.9%·틀림 20.3m · `MissReplay` 20/43 유지.
+- **산출물(무결성 `bad=None`, 실차 미설치·미커밋)**:
+  - 홈 테마 `1.0.108`(336, 변경 없음): `deliverables/검수전/k8home-1.0.108.apk`(`sha256: 30719774…614e14`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.108-USB.zip`(`sha256: 613cfe75…d1533b`)
+  - 분할 모듈 `1.0.60`: `deliverables/검수전/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.60-USB.zip`(`sha256: eeac22cf…14dd44d`)
+
+## 1.0.108 + 분할 모듈 1.0.59 · 1.0.107 스트레스 추가 검수 및 오버레이 잔류·충돌 4건 수정 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 범위**: 홈 테마 `1.0.107` + 분할 모듈 `1.0.59` 기준 ① 비율·하단바·공조바·HMG 훅 랩(30종)·분할 위젯 7종 경계 ② 연속 화면/위젯 전환(`theme_qa` 300회) 및 공조바·열선 카드·음성 pill·전화 팝업·퀵시트 반복 토글·경합 시 주·야간 색상·잔상 ③ 2D 지도 시뮬레이터 렌더링·프레임·`RouteSim`·`MissReplay` 회귀.
+- **발견 및 수정 4건 (`1.0.108`, versionCode `336` / `0x150`)**:
+  1. **음성 pill 통화·하위 화면 이탈 뒤 영구 부활 해소(`NavBarService.java`)**: `handleCallStateTransition(true)`·`detach()`·`beginExitToHome()`에서 `removeVoiceOverlay()`만 부르던 탓에 `voiceTimeout`만 취소되고 `voiceActive=true`가 남아 통화 종료·지도 복귀 후 음성 pill이 타임아웃 없이 영구 재등장하던 버그를 `clearVoiceOverlay()`로 수정(`Scene_RESULT_LIST` 일시 숨김 시에는 타임아웃 유지).
+  2. **사이드 열선·통풍 카드 고립 잔류 및 통화 충돌 해소(`ClimateSheetService.java`, `NavBarService.java`)**: `closeSide()`·`closeIfShown()` 추가. 내비 하위 화면 이탈(`detach`)·홈 복귀(`beginExitToHome`)·전화 수신(`handleCallStateTransition`)·공조바 해제(`removeClimateRail`) 시 열려 있던 오른쪽 열선·통풍 카드를 즉시 닫고, 화면 꺼짐·후방 카메라 시 공조/퀵 시트도 즉시 닫도록 보강.
+  3. **`QuickSheetService.show()` 재진입 시 `closing = false` 초기화 및 `closeIfShown()` 추가(`QuickSheetService.java`)**: 닫기 직후 `onDestroy` 전 빠르게 다시 열릴 때 `closing=true`가 남아 닫기가 무시되는 경합 차단.
+  4. **홈 복귀 전환 이중 통화 배너 방지 및 오버레이 첫 프레임 색·문구 선적용(`NavBarService.java`)**: `beginExitToHome()`에 `removeCallBanner()` 추가, `SplitCallView`·`CallBannerView`·`ClimateRailView`·`VoiceOverlayView`의 `setNight()`·`updateText()`/`update()`를 `windows.addView()` 직전에 먼저 적용해 1프레임 오색·빈 텍스트 깜빡임 차단.
+- **검증(`1.0.108` + 분할 모듈 `1.0.59`)**:
+  - **정적·하단바·단위·패키지**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `k8_split/verify --self-test` · `k8_split/check_upstream` 16 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(0x150) · `theme_qa`(300회 전환, 겹침·잘림·JS오류 0건, 힙 `2.9→3.0MB`).
+  - **에뮬레이터 UI·훅 랩·스트레스·잔상**: `k8_split/lab/run_lab.py` **30/30 OK**(오류 0) · `RenderCheck` PASS 36 · `widget_test/check.py --day` · `emu_call`(0건) · `emu_split`(0건) · `qa10108-stress`(음성→통화→종료, 음성→하위화면→복귀, 열선→통화/하위화면, 3회 연속 반복 토글 + 실시간 낮↔밤 `#686765`/`#1b1a1b`/`#000000`, 퀵시트 즉시 재진입 전부 통과, 전 항목 `diff_bbox = None` 0px 차이).
+  - **2D 지도·경로선**: `emu_map2d --list --stats`(530프레임 평균 `0.59ms`·p95 `1.40ms`·할당 평균 `0.01`) · `--noturn`(`follow → 2/3 dest → hold-still → off`) · `RouteSim` 866회 맞음 73.9%·틀림 20.3m · `MissReplay` 20/43 유지.
+- **산출물(무결성 `bad=None`, 실차 미설치·미커밋)**:
+  - 홈 테마 `1.0.108`(336): `deliverables/검수전/k8home-1.0.108.apk`(`sha256: 30719774…614e14`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.108-USB.zip`(`sha256: 613cfe75…d1533b`)
+  - 분할 모듈 `1.0.59`(변경 없음): `deliverables/검수전/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.59-USB.zip`(`sha256: 168bd254…e03d2e`)
+
+## 1.0.107 + 분할 모듈 1.0.59 · 음량 표시·공기청정 알림도 깃허브(new-gen-theme) 화면으로 (2026-12-18, PC 빌드 통과, 실차 미설치)
+
+- 정정: 1.0.106 때 "K8 에는 `onShowVolumeChangedNew` 가 없어 음량 표시 못 가져옴"은 틀림. K8 automotive-service 전체 덤프(`k8-ambient-sync/private/oem-sml-analysis/automotive-service.disassembly.txt`)에 `MicomVolumePanel.onShowVolumeChangedNew(IIIIIII)`·`mView` 있음(smali 파일은 잘려 있었음). `com.hkmc.internal.Loader.mClassLoader` 도 K8 framework2.odex 에 있음, 창 종류 2037 도 android.policy.odex 에 있음.
+- 음량: `tools/k8_split/notice/VolumePanelHook.java` = 깃허브 `src/dev/neev/ccnc_media/VolumePanelHook.java` 그대로(패키지만 바꿈, 높이 85→94/720). zygoteInit 에서 설치(system_server 의 MicomVolumePanel). 순정 음량 토스트는 숨기고 화면 아래 가운데에 따로 그림(터치 통과, 2초 뒤 사라짐). 창 추가 실패 시 순정 그대로.
+- 공기청정: `tools/k8_split/notice/AirCleaningNotice.java` = 깃허브 그대로 + 높이 635·둥근 모서리 고정(깃허브 분할 앱 설정 조회 대신), 공조바 94 허용. `K8NoticeBridge` 가 분할 프로세스에서 250ms 마다 `SS_OSD_Window`(2046, K8 도 644x720 확인)를 넘겨 줌. 모듈 꺼짐·후방 카메라면 순정 그대로.
+- 못 가져온 것: `AirBlockNotice`(터널 진입·외부 공기 차단·와셔액 문구) — 보내는 쪽(내비 `com.mnsoft.navi` 훅, `air_notice_host`)이 깃허브에 없음. 받는 쪽만 있어서 넣어도 아무것도 안 옴.
+- 에뮬레이터 시험(2026-12-18 추가): `tools/k8_split/lab/` — 분할 모듈 코드(notice/*, VoiceSkin, K8PopupGuard)를 가짜 HMG(훅을 기록했다가 직접 호출)·가짜 순정(MicomVolumePanel, k.w 연결 카드, SS_OSD_Window 공기청정, VoiceHandlerActivity, 알림 올리는 앱)와 함께 묶은 시험 앱. `python tools/k8_split/lab/build_lab.py` → `python tools/k8_split/lab/run_lab.py --home build/k8home-<ver>.apk` (결과 `private/emu/hooklab-<ver>/result.md`·사진 30장). 1.0.107: 30/30 OK(음량 8, 알림 11, 연결 카드 2, 공기청정 4, 음성 5), 오류 0. 시험 전용으로 바꾼 것 2가지: 홈 주소 → 시험 앱 주소(호출자 검사 없음), StockNoticeRelay.splitCaller 가 시험 앱 uid 도 허용(차는 분할 앱이 system uid 1000 — 차 `ps` 로그로 확인). 차 창 종류 2037/2045/2046 은 TYPE_SYSTEM_ERROR 로 그림.
+  - 공기청정: 순정 창을 통째로 투명(alpha 0)하게 하므로 그 창이 그래픽 가속이어야 함. K8 분할 앱 = persistent + hardwareAccelerated, SS_OSD_Window 생성부에 FLAG_HARDWARE_ACCELERATED(0x01000000), framework-res `config_avoidGfxAccel=false`·low_ram 없음 → 차에서 가속. 시험 창도 가속으로 맞춤(`airhw off` 로 가속 끄면 순정 창이 남는 것 재현).
+  - 에뮬레이터로 못 보는 것: 실제 HMG 훅이 차 순정 메서드에 걸리는지, K8PopupGuard(IModeManager 없음), 전화 팝업 숨김(StockPhoneUiProbe), 순정 원래 메서드가 mView 를 다시 보이게 하는지.
+- 검증: k8_split build(1.0.59, hooks.jar 에 VolumePanelHook·AirCleaningNotice 확인)·pack·check_packages(0x14f)·check_upstream 16, 홈 build_nemesis(c30 0, bar_guard 32, USB `857d5982…06b53`). 묶음 `private/k8-1.0.107-pc/`. **차에서**: 음량 다이얼 돌리기(미디어·내비 안내·통화 음량, 음소거) → 화면 아래 가운데 새 음량 바, 공기청정 버튼 켜기/끄기 → 오른쪽 위 공조 카드. 로그 `ccNCVolumeType`.
+
+## 1.0.106 + 분할 모듈 1.0.58 · 순정 알림을 깃허브(new-gen-theme) 배너로 바꾸기 (2026-12-18, PC 빌드 통과, 실차 미설치)
+
+- 주의: 같은 시각 다른 세션이 QA 수정으로 `1.0.105`(분할 1.0.57)를 먼저 씀 → 이 작업은 1.0.106 으로 올림(같은 작업 트리라 그 수정 포함). 18:17 에 `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.105-USB.zip`·`private/k8-1.0.105-pc/` 홈 USB 를 이쪽 빌드가 덮어씀(그쪽 내용 + 이쪽 중간 변경을 포함한 상위 집합). 차에는 1.0.106 을 쓸 것.
+- 사용자: "끄고 깃허브 테마랑 똑같이 바꿔줘"(공조·차량설정 알림, 카플레이 연결 카드, 음량 표시).
+- 이식(`tools/k8_split/notice/`, 원본 그대로 + 머리 주석): `StockNoticeKind`·`StockNoticeRelay`·`StockNoticeHost`·`BluetoothConnectionNotice`·`BluetoothNoticeWindow`·`BluetoothNoticeHost`·`BluetoothNoticeEvent`·`BluetoothNoticeMessage`·`AirCirculationEvent`·`UiColors`·`ConnectedOsdHook`. 고친 곳: Relay `CONFIG` → 홈 `callhost`(우리 옛 분할 앱엔 `stock_notice_host` 없음), 배너 위치 `panelGeometry` 를 안에 넣고 공조바 94 허용(`Layout.valid`).
+- 새 `notice/K8NoticeBridge.java`: 분할 앱에서 `StockNoticeHost` 생성 → 0.5초마다 홈 `notice_host_register`(system uid + 분할 앱 프로세스만), 증거 = 모듈 켬 && 후방카메라 아님(`K8PopupGuard.rearView`, IModeManager.isRearViewOn), 레이아웃 = 홈 공조바 방송(`SIDE_CLIMATE_RAIL` 0/76/94)·주야(uiMode). `ConnectedOsdHook` 으로 카플레이/AA 연결 카드도 같은 배너. 알림 앱 8곳(DiPO·AA·공조·차량설정·음성·BT설정·BT전화·빌트인캠) `appLoaded` 에서 `StockNoticeRelay.install`.
+- 홈 `CallPopupHost`: `notice_host_register` 보관, `stock_notice_host` 는 그 8개 앱 프로세스(Binder pid 확인)에만 2.5초 안 등록된 호스트를 줌. 1.5초 안에 배너가 안 그려지면 Relay 가 원래 순정 알림을 다시 띄움(원본 동작).
+- K8 확인: 이름표 `carplay_connect_osd`·`carplay_osd_default`·`oemvr_guidance_osd`(DiPO odex), `ClimateNotification_SmartVent`(공조 odex), `DVRS_OSD_TAG`(DVRS odex), `PHONE_OSD`(BT 전화 odex), `SmartIMSService`·`BT_SETTINGS_OSD`(차 logcat `notification_enqueue`), 분할 앱 `k.w.showConnectedOSDType/cancelConnectedOSDType` 모두 있음.
+- **음량 표시는 안 됨**: 깃허브 `VolumePanelHook` 은 `MicomVolumePanel.onShowVolumeChangedNew(7×int)` 를 쓰는데 K8 automotive-service(`k8-ambient-sync/private/oem-sml-analysis/smali-service/com/hkmc/micom/MicomVolumePanel.smali`)엔 `onShowVolumeChanged(II)` 만 있음 → 새로 짜야 하고 실차 값 확인 필요.
+- 안 가져옴: `AirCleaningNotice`(공기청정 OSD 제자리 꾸미기)·`AirBlockNotice` 는 깃허브 분할 화면 본체(StockPanelEntry 상태)에 묶여 있음. 지능형 공기 순환은 `SMART_VENT` 로 배너 됨.
+- 검증: k8_split build(1.0.58)·pack·check_packages(0x14e)·check_upstream 16, 홈 build_nemesis(bar_guard 32, USB `35814647…bf76c`). 묶음 `private/k8-1.0.106-pc/`. 에뮬레이터는 HMG·순정 앱이 없어 화면 확인 불가. **차에서**: 블루투스 폰 연결/해제, 카플레이 연결, 운전자 자세 메모리 버튼, 공조 AUTO(지능형 공기 순환), 시동 끌 때 빌트인 캠 문구 → 오른쪽 위 배너 카드로 나오는지. 로그 `K8NoticeBridge stock notice host ready`, `CustomSplitNotice`.
+
+## 1.0.105 + 분할 모듈 1.0.57 · 전체 QA 검수 및 사이드 열선·통풍 카드 주간 초기색 지연/재진입 경합 수정 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 대상**: `1.0.100`~`1.0.104` 변경(`CallPopupHost` 홈 수신 팝업 숨김·HMG 배너 조건·`VoiceSkin` 중복 차단·`K8PopupGuard` 연동) 및 분할 모듈 `1.0.57` 포함 전체 트리.
+- **발견 및 수정 (`1.0.105`, versionCode `333` / `0x14d`)**:
+  1. **사이드 열선·통풍 카드 주간 초기 야간색(`#1b1a1b`) 플래시·지연 해소(`ClimateSheetService.java`, `assets/climate_sheet.html`)**: 기존에는 `climate_sheet.html?side=1`이 기본 야간색으로 먼저 렌더링된 뒤 `onPageFinished`의 `evaluateJavascript(naviDay)`에 의존해 부하 시 주간 상태에서 `#1b1a1b`로 뜨는 현상이 있었음. `web.loadUrl`에 `?side=1&nd=1|0`을 전달하고 초기 스크립트에서 `navi-day` 클래스를 동기 적용해 첫 프레임부터 주간 `#686765` 일치(`onPageFinished` 재동기화 유지).
+  2. **`ClimateSheetService.show()` 재진입 시 `closing = false` 초기화**: `stopSelf()` 직후 서비스 파괴 전에 다시 열릴 경우 `closing` 잔류로 닫기(`✕`)가 무시되는 경합 차단.
+- **검증(`1.0.105` + 분할 모듈 `1.0.57`)**:
+  - **정적·하단바·단위**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 기준값 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `k8_split/verify --self-test` · `k8_split/check_upstream` 16개 + `K8_RESTORE_OK` · `k8_split/check_packages` `K8_PACKAGES_OK`(0x14d) · PC Playwright 비율 실측(`navbar` 1920/1844/1826, `split_panel` 640/564/546, `climate_sheet` 522×602 핸들 간격 `5px`, 이슈 0건).
+  - **에뮬레이터 UI·주야간·잔상**: `RenderCheck` PASS 36 · `emu_split` · `emu_call` · `widget_test/check.py`(야간/주간) · `qa10105-verify` 25장(진짜 `night == -1` 주간 일치·손잡이 숨김/복원, `10-sideclimate-day` 즉시 `#686765`, 음성 pill·사이드 열선 카드·522px 전화 배너·`SplitCallView` 중립 회색 톤·홈 수신/통화 배너 실시간 낮↔밤 전환, 6종 종료 후 픽셀 비교 전원 `diff_bbox = None` 0px 차이).
+  - **성능·메모리·경로선 회귀**: `emu_map2d --list --stats`(609프레임 평균 `0.66ms` · p95 `1.55ms` · UI 할당 평균 `0.01`), `--noturn`(follow → 2/3 dest → hold-still → off 정상), `--soak 2`(255초, 1,143프레임 평균 `0.56ms` · p95 `1.35ms`, Java 힙 `15.7→15.7MB` Δ0.0MB, PSS `142.8→139.3MB`, 크래시/ANR 0건), `RouteSim` 866회 맞음 73.9% · 틀림 20.3m, `MissReplay` 20/43 유지.
+- **산출물(무결성 `bad=None`, 실차 미설치·미커밋)**:
+  - 홈 테마 `1.0.105`(333): `deliverables/검수전/k8home-1.0.105.apk`(`sha256: 89a69065…751a9c1`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.105-USB.zip`(`sha256: 126fad2f…21c5cb1`)
+  - 분할 모듈 `1.0.57`: `deliverables/검수전/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.57-USB.zip`(`sha256: d4ff5d9e…7f3969`)
+
+## 1.0.104 + 분할 모듈 1.0.57 · HMG 쓰면 순정 미디어 팝업을 원천 차단 (2026-12-18, PC 빌드 통과, 실차 미설치)
+
+- 사용자: 팝업 끄는 코드를 비교해서 HMG 쓰면 깃허브 방식으로.
+- 비교: 우리 홈(`PopupGuardService`·`MediaKeys.cancelStockPopup`)은 팝업이 **뜬 뒤** 취소 방송·바인더(`setRadioRightNotification`/`setSplitOsd`/`setSplitMusicStreamingOsd`, PAGE_CHANGED)를 연사해 닫음(깜빡임·순정 부하). 깃허브(`new-gen-theme` `src/dev/neev/ccnc_media/UniversalEntry`, `UsbNoticeFilter`)는 순정 앱 안 표시 메서드를 훅해 **처음부터 안 띄움**.
+- 새 `tools/k8_split/K8PopupGuard.java`(분할 모듈 훅, 허용 클래스 추가): 분할 앱 `p.j.w`(멜론 132·지니 131), `media.a.w`(USB 49), `v.a.eR`(BT 54), `i.A/i.D.aa`(FM/AM 2·3·4), `connectivity.n.cr`(카플레이 115·AA 116, 재생 중·통화 아님), `q.w`(부팅 30초 AV 꺼짐) — 지금 AV 모드가 그 음원일 때만. DiPO `carplaymusic_osd 1002` 알림, SystemUI USB 읽는 중/미지원 알림. 대상은 K8 분할 앱 덤프(`private/oem/splitscreen/ss.dump.txt`, 차 `split.dex` 와 md5 같음)에서 모두 존재·내용(showOsd 등) 확인. AV 모드는 닫힌 코드 `AndroidRealMode` 를 dex 로 읽어 같은 방식(`com.hkmc.micom.mode` → `IModeManager.getCurrentMode`)으로 새로 씀.
+- 분할 앱이 30초마다 `callhost` `osd_guard`(mask)로 홈에 알림(system uid 만). 홈 `MediaKeys.withoutGuarded`: 90초 안에 알림이 있으면 막힌 음원의 취소 버스트를 안 보냄. 자연의 소리·DMB 등 모듈이 안 막는 건 그대로 홈이 닫음. `cancelMediaOsdAsync`(실제로 떠 있을 때만 닫음)는 그대로.
+- 안 가져온 것(끄기가 아니라 다른 화면으로 바꾸는 것이라 그쪽 분할 앱이 필요): `StockNoticeRelay`(공조·차량설정 알림 → 테마 배너), `ConnectedOsdHook`(카플레이 연결 카드), 음량 표시, 시트 팝업.
+- 검증: k8_split build(`EXTRA_BIG_TEXT` 는 API 19 에 없어 문자열로)·dex 에 진입 3곳 확인·pack·check_packages(0x14c)·check_upstream 16, 홈 build_nemesis(bar_guard 32, USB `0b5989d9…ea96f`). 묶음 `private/k8-1.0.104-pc/`. **차에서**: 블루투스·USB·라디오·멜론 곡 넘김 때 오른쪽 팝업이 깜빡임 없이 안 뜨는지, 로그 `K8PopupGuard split popup hooks mask=63`.
+
+## 1.0.103 + 분할 모듈 1.0.56 · 순정 음성인식 화면 바꾸기(VoiceSkin 이식) (2026-12-18, PC 빌드 통과, 실차 미설치)
+
+- 사용자: 깃허브 `neev-c5g/new-gen-theme-for-5w`(예전 ccnc-theme/custom-split 이 합쳐진 새 이름, 1.3.22) 작성자 허락 받음 → 음성 부분 넣기.
+- 원본 받은 곳: `private/new-gen-theme`(얕은 clone `8a15fb6`, 커밋 금지 폴더). 이식본 `tools/k8_split/VoiceSkin.java`·`VoiceSceneGate.java`.
+  - 바꾼 것: 답변 카드 없음(`answerOpenSetting=false`, `VoiceAnswerTap` 제거 → 날씨 등 답변은 순정 화면), 분할·내비 보고(`voice_overlay`, `NaviVoiceFocus`) 끔, `BAR_TOP` 635→626(우리 하단바 94px), `CORNER`·`STOCK_SCENE`·`ink` 안으로 넣음. 설정 `voice_skin` 은 우리 옛 설정앱에 없어 기본값(켬·ccNC·주야 자동).
+  - 동작: "말씀하세요"(Scene_MAINMENU)·받아쓰기(Scene_PARTIAL_RESULT) 화면만 순정 화면을 숨기고 위쪽 가운데 점 4개 + 글자 말풍선(창 2046 또는 TYPE_SYSTEM_ERROR, 높이 626). 목록·"안내할까요?"·답변 등 다른 장면이 나오면 그 세션은 순정. 말풍선 누르면 순정 "종료" 단추를 누름. 실패 시 순정 복원.
+- `overlay.py` `entry`: `zygoteInit`에서 `VoiceSkin.install(m,null)`, `appLoaded`에서 `com.mobis.voicehandler` 면 `install(m,app)`. `build.py` 허용 클래스에 VoiceSkin·VoiceSceneGate 추가.
+- 홈: `CallPopupHost.hookSeen()`(에뮬레이터 예외 없음) 이면 `NavBarService.syncVoiceOverlay` 테마 음성 표시줄 안 띄움(중복 방지). HMG 없으면 예전처럼 순정 화면 + 테마 표시줄.
+- 검증: k8_split build(dex 에 VoiceSkin·zygoteInit 확인)·pack·check_packages `K8_PACKAGES_OK`(versionCode 0x14b)·check_upstream 16, 홈 build_nemesis(bar_guard 32 같음, USB `17718f85…ae7efc`). 에뮬레이터엔 순정 음성 앱·HMG 가 없어 화면 확인 불가 → **차에서 음성인식 버튼 몇 번**(말씀하세요/말하는 중/목적지 목록/날씨 질문)으로 확인. 묶음 `private/k8-1.0.103-pc/`.
+
+## 1.0.102 · HMG 없으면 테마 통화 배너 안 띄움 (2026-12-18, PC 빌드·에뮬레이터 회귀 통과, 실차 미설치)
+
+- 사용자 요청: HMG 안 쓰면 배너가 안 보이게(순정 팝업과 중복).
+- `CallPopupHost.hookLive()`: K8 분할 모듈 전화 훅이 2초 안에 물어왔으면 true(훅은 0.6초마다 상시 물음). 홈 배너(`syncHomeCallBanner`)·지도 배너/분할 통화(`NavBarService.syncCallBanner`) 모두 이 조건 추가. 에뮬레이터는 시험용으로 항상 true(그래서 "HMG 없음 → 숨김"은 에뮬레이터로 못 봄).
+- 주의: HMG 없이 발신하면 순정 v40 발신 화면이 원래 안 뜨므로(1.0.4x 기록) 이제 테마 배너도 없음. 사용자에게 알림.
+- 음성인식: 순정 음성 화면은 HMG 유무와 관계없이 못 지움(훅 없음). 테마 음성 표시줄은 그대로.
+- 검증: build·build_nemesis(bar_guard 32 같음, USB `12acb597…bd625`)·pack·check_packages(versionCode 0x14a) 통과, `emu_call.cjs` 0건. 묶음 `private/k8-1.0.102-pc/`(분할 모듈은 1.0.55 그대로).
+
+## 1.0.101 + 분할 모듈 1.0.55 · 홈에서 순정 전화 수신 팝업 숨기기 (2026-12-18, PC 빌드·에뮬레이터 배너 확인, 실차 미설치)
+
+- 사용자 요청: HMG 를 쓰면 ccNC 홈에서도 순정 팝업 없이 전화가 나오게. 홈에선 팝업 꺼짐이 기본, 내비로 돌아가면 전 상태(팝업 켜짐)로 복원.
+- 원리: 깃허브 분할 모듈(`private/blackr-split`)의 전화 앱 훅 `StockPhoneUiProbe`/`StockIncomingActions`가 이미 순정 수신 팝업(`com.android.phone.utils.ab`)을 투명·터치 통과로 숨기고 단추를 대신 누를 수 있음. 원래는 분할 칸 PhoneCard 가 준비됐을 때만 숨김.
+- 분할 모듈 1.0.55(`tools/k8_split/overlay.py` `phone_probe`): 훅이 0.6초마다 홈 제공자 `content://io.github.k8home.callhost`(`phone_popup`)에도 묻고, `hide=true`면 같은 방식으로 숨김(분할 칸 준비가 우선), `command` 1=받기·2=거절을 순정 단추로 실행. 홈이 없거나 `hide=false`면 원래대로 순정 팝업 복원(2초 안전 복원도 그대로).
+- 홈 1.0.101: `CallPopupHost`(전화 앱 uid 만 응답). 홈이 앞에 있고(`onResume`~`onPause`) 배너를 ✕로 닫지 않았고 후방 카메라가 아닐 때만 `hide=true`. 홈 통화 배너에 받기·거절·끊기 단추 추가(`homeCallAction`: 숨김 중이면 훅에 명령, 아니면 BT 명령 → 안 되면 순정 전화 앱).
+- HMG·K8 분할 모듈이 없으면 아무도 묻지 않아 동작 변화 없음. 음성인식 화면은 해당 훅이 없어 그대로.
+- 검증: `build.py`, `build_nemesis.py`(c30 0곳, bar_guard 32개 같음, USB sha256 `35a38228…136e70`), `k8_split/build.py`(훅 dex 에 `callhost` 포함 확인)·`pack.py`·`check_packages.py`(`K8_PACKAGES_OK`, 고정 versionCode 검사값 0x116→0x149 갱신)·`check_upstream.py` 16개. `emu_call.cjs` 홈·지도 배너 정상(`private/emu/call-1.0.101`). 순정 팝업 숨김 자체는 에뮬레이터에 순정 전화 앱이 없어 **차에서 전화 1통으로 확인 필요**(홈에서 수신 → 팝업 없음·배너 받기/거절 → 내비로 가면 팝업 복원).
+- 묶음: `private/k8-1.0.101-pc/`(홈 USB + 분할 1.0.55 USB). bar_guard 는 `K8_PLAYWRIGHT` 환경변수, pack 은 `PYTHONUTF8=1` 필요.
+
+## 1.0.100 + 분할 모듈 1.0.54 · 1.0.98~1.0.100 최신 트리 전체 검수 통과 및 테스트용 USB 번들 재빌드 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 대상**: `1.0.98` 검수 이후 합류된 변경(`ClimateRailView` 하단 핸들 열선 버튼·`StockCabin` 2/3단 시트·`HomeActivity`/`index.html` 연료 알림 지도 컷아웃)을 포함한 최신 `1.0.100`(328) + 분할 모듈 `1.0.54`.
+- **검수 결과**: 추가 이상 **0건** (전 항목 통과).
+  - **비율·경계·위젯 7종**: `bar_guard`(32개 화면 기준값 일치) · `top_status_check` · `map_snapshot_check` · PC Playwright 실측(하단바 끔/76px/94px · 자체 분할 640/564/546px · 사이드 열선 카드 `522×602` 핸들 여백 `5px`) · `RenderCheck`(PASS 36) · `emu_split` · `emu_call` · `widget_test/check.py`(야간/주간) · `k8_split/verify --self-test` 전원 통과.
+  - **주·야간 색상 및 팝업 전환·잔상**: 진짜 `night == -1` 초기 상태(`navbar`/`rail`/`sidecard` 전원 `#686765`, 오른쪽 12px 여백 손잡이 비침 0) 및 음성 pill · 사이드 열선 카드(손잡이 숨김/복원) · 전화 배너(522px) · 분할 전화(`SplitCallView` 중립 톤 `#686765`/`#525150`/`#464544` ↔ `#1b1a1b`/`#2f2e2d`/`#3f3e3d`) 실시간 낮↔밤 전환 정상. 종료·목록 숨김 후 픽셀 비교 전원 `diff_bbox = None`(0px 차이, 검은 화면·잔상 0건).
+  - **성능·메모리·경로선 회귀**: `emu_map2d --list --stats`(732프레임 평균 `0.49ms` · p95 `1.05ms` · 최대 `7.45ms`, UI 할당 평균 `0.01`), `--noturn`(follow → 2/3 dest → hold-still → off 정상), `--soak 2`(259초, 1,103프레임 평균 `0.62ms` · p95 `1.65ms`, Java 힙 `15.7→15.7MB` Δ0.0MB, PSS `139.8→127.9MB`, 크래시/ANR 0건), `RouteSim` 866회 맞음 73.9% · 틀림 20.3m, `MissReplay` 20/43 유지.
+- **산출물(무결성 `bad=None`, 실차 미설치·미커밋)**:
+  - 홈 테마 `1.0.100`(328): `deliverables/검수전/k8home-1.0.100.apk`(`sha256: 1e1c9066…9f353b7`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.100-USB.zip`(`sha256: d6c1b304…96ee727`)
+  - 분할 모듈 `1.0.54`(이상 없음·유지): `deliverables/검수전/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.54-USB.zip`(`sha256: 2316bf43…c428149`)
+
+## 1.0.98 + 분할 모듈 1.0.54 · 1.0.96 전체 재검수 및 사이드 열선 카드 뒤 손잡이 비침 수정 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 범위**: 홈 테마 `1.0.96` + 분할 모듈 `1.0.54` 기준 ① 1920×720 하단바 나우플레이바(끔/76/94px)·분할(HMG 564px / 자체 640·564·546px)·사이드 공조바(76/94px)·사이드 열선/통풍 카드·분할 위젯 7종 잘림/오버플로 ② `night == -1` 미확정 포함 주간(`#686765`)/야간(`#1b1a1b`) 및 `SplitCallView` 중립 톤 일관성, 음성 pill·전화 배너(522px)·분할 전화·사이드 열선 카드 실시간 낮↔밤 전환·잔상 ③ 에뮬레이터 프레임·메모리 소크·`RouteSim`·`MissReplay`·이탈 유지 회귀.
+- **발견 및 수정 1건** *(다른 세션의 `ClimateRailView`/`StockCabin` 변경으로 트리가 `1.0.98`(326)로 올라가 함께 합류)*:
+  1. **사이드 열선·통풍 카드 열림 시 오른쪽 12px 여백 뒤 분할 손잡이(`K8HomeSplitHandle`) 비침 해소(`ClimateSheetService.java`, `NavBarService.java`)**: `ClimateSheetService.isSideOpen()` 추가 및 열림·닫힘 시 `NavBarService.notifyOverlayPrefsChanged()` 호출. 사이드 열선 카드가 열린 동안 뒤층 `K8HomeSplitHandle`만 잠시 숨기고(순정 손잡이 숨김 유지) 닫히면 즉시 원복.
+- **검증(`1.0.98` + 분할 모듈 `1.0.54`)**:
+  - **정적·하단바·단위**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 기준값 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `RenderCheck` PASS 36 · `k8_split/verify --self-test` · `emu_split` · `emu_call` · `widget_test/check.py`(주·야간) · PC Playwright 비율·색상 실측 전원 통과.
+  - **실시간 낮↔밤 전환·잔상**: `navi_state.xml` 초기화 진짜 `night == -1` 상태(`navbar`/`rail`/`sidecard` 전원 `#686765`, 오른쪽 12px 여백 손잡이 비침 0) 및 음성 pill·사이드 열선 카드·전화 배너(522px)·`SplitCallView` 실시간 `주간→야간→주간` 전환 확인. 전환·종료 후 픽셀 비교 전원 `diff_bbox = None`(0px 차이, 잔상·검은 화면 0건).
+  - **성능·메모리·경로**: `emu_map2d --list --stats`(732프레임 평균 `0.47ms` · p95 `1.00ms` · 최대 `8.34ms`, UI 할당 평균 `0.01`), `--noturn`(follow → 2/3 dest → hold-still → off 정상), `--soak 2`(261초, 1,145프레임 평균 `0.66ms` · p95 `1.60ms`, Java 힙 `15.7→15.7MB` Δ0.0MB, PSS `143.8→137.2MB`, 크래시/ANR 0건), `RouteSim` 866회 맞음 73.9% · 틀림 20.3m, `MissReplay` 20/43 유지.
+- **산출물(무결성 `bad=None`, 실차 미설치·미커밋)**:
+  - 홈 테마 `1.0.98`(326): `deliverables/검수전/k8home-1.0.98.apk`(`sha256: a3f7056a…3781b483a`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.98-USB.zip`(`sha256: 8c1fdc77…faac6b16d`)
+  - 분할 모듈 `1.0.54`(이상 없음·유지): `deliverables/검수전/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.54-USB.zip`(`sha256: 2316bf43…c428149`)
+
+## 1.0.96 + 분할 모듈 1.0.54 · 1.0.95 실시간 주·야간 전환 전체 검수 및 2건 수정 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 범위**: 홈 테마 `1.0.95` + 분할 모듈 `1.0.54` 기준 ① 1920×720 하단바 나우플레이바·분할(HMG 564px / 자체 640·564·546px)·공조바(76/94px)·사이드 열선/통풍 카드·분할 위젯 7종 잘림/오버플로 ② 주간(`#686765`)/야간(`#1b1a1b`) 일관성 및 음성 pill·전화 배너·분할 전화(`SplitCallView`)·사이드 열선 카드 **열린 상태 실시간 낮↔밤 전환**·전후 잔상 ③ 에뮬레이터 프레임·메모리 소크·`RouteSim`·`MissReplay`·이탈 유지 회귀.
+- **발견 및 수정 2건**:
+  1. **주·야간 미확정(`night == -1`, 시동 직후 기본) 시 사이드 열선·통풍 카드 색 불일치 수정(`ClimateSheetService.java`, `NavBarService.java`)**: `StockRoute.Snapshot.night == -1`일 때 하단바·94px 공조바·음성 pill·전화 팝업은 모두 `barNight == 1` 기준으로 주간(`#686765`)을 쓰지만, 사이드 열선 카드는 `== 0` 비교를 써서 야간(`#1b1a1b`)으로 뜨던 불일치를 `!= 1`로 통일.
+  2. **분할 전화 오버레이(`SplitCallView.java`) 야간·주간 내부 카드/버튼 색조 통일**: 외곽(`#1b1a1b`/`#686765`)은 맞았으나 내부 카드(`#24262b`/`#5a5957`)와 버튼(`#34373e`/`#4c4b49`)·보조 글자(`#a7adb5`)에 남던 푸른 회색 톤을 `split_panel.html`·`navbar.html`과 같은 중립 ccNC 톤(야간 `#2f2e2d`/`#3f3e3d`/`#a9a7a4`, 주간 `#525150`/`#464544`/`#d6d4d0`)으로 통일.
+- **검증(`1.0.96` + 분할 모듈 `1.0.54`)**:
+  - **정적·하단바·단위**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 기준값 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `RenderCheck` PASS 36 · `k8_split/verify --self-test` · `emu_split` · `emu_call` · `widget_test/check.py`(주·야간) 통과.
+  - **실시간 낮↔밤 전환·잔상**: `night == -1` 초기 상태(`navbar`/`rail`/`sidecard` 전원 `#686765` 일치) 및 음성 pill·사이드 열선 카드·전화 배너·`SplitCallView` 열린 상태 실시간 `주간→야간→주간` 전환 확인. 전환 후 픽셀 비교 5종 전원 `diff_bbox = None`(0px 차이, 잔상·검은 화면 0건).
+  - **성능·메모리·경로**: `emu_map2d --list --stats`(757프레임 평균 `0.54ms` · p95 `1.15ms` · 최대 `6.36ms`), `--noturn`(follow → 2/3 dest → hold-still → off 정상), `1.0.96 --soak 2`(255초, 1,319프레임 평균 `0.67ms` · p95 `1.50ms` · 최대 `10.17ms`, Java 힙 `16.7→16.7MB` Δ0.0MB, PSS `144.4→132.0MB`, 크래시/ANR 0건), `RouteSim` 866회 **맞음 74.2% · 틀림 20.2m (회귀 0%)**, `MissReplay` 20/43 유지.
+- **산출물(무결성 `bad=None`, 실차 미설치·미커밋)**:
+  - 홈 테마 `1.0.96`(324): `deliverables/검수전/k8home-1.0.96.apk`(`sha256: 9b41ec82…8e01d92`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.96-USB.zip`(`sha256: 22d1f69d…297b7b9`)
+  - 분할 모듈 `1.0.54`(이상 없음·유지): `deliverables/검수전/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.54-USB.zip`(`sha256: 2316bf43…c428149`)
+
+## 1.0.95 + 분할 모듈 1.0.54 · 1.0.94 전체 재검수 및 사이드 열선 카드·음성 pill 4건 수정 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 범위**: 홈 테마 `1.0.94` + 분할 모듈 `1.0.54` 기준 ① 1920×720 하단바 나우플레이바·분할(640/564/546px)·공조바(76/94px)·열선/통풍 카드·분할 위젯 7종 정렬·오버플로 ② 주간(`#686765`)/야간(`#1b1a1b`) 색상·음성 pill·전화 배너/분할 팝업 전환·잔상 ③ 에뮬레이터 프레임·메모리 소크·`RouteSim`·`MissReplay`·이탈 유지 회귀.
+- **발견 및 수정 4건**:
+  1. **주간 사이드 열선·통풍 카드 단계 막대 소실 수정(`assets/climate_sheet.html`)**: `html.side.navi-day .lv i`(명시도 0,3,2)가 `.heat .lv i.on`/`.vent .lv i.on`(0,3,1)을 덮어씌워 주간에서 열선(주황)·통풍(파랑)·핸들 단계 막대가 전부 회색으로 묻히던 치명적 버그 수정.
+  2. **사이드 열선·통풍 카드 야간색 통일 및 계절 테마 주간 덮어쓰기 차단(`assets/climate_sheet.html`, `ClimateSheetService.java`, `NavBarService.java`)**: 야간 배경 `#262626`→`#1b1a1b`·버튼 `#1b1b1b`→`#2f2e2d` 통일, 계절 테마 주간 시 흰색(`#eef3f8`) 덮어쓰기 차단(`if (SIDE) return;`), 내비 주↔야간 전환 시 열려 있는 사이드 카드에 `ClimateSheetService.notifyNaviDay()` 실시간 반영.
+  3. **사이드 열선·통풍 카드 핸들 버튼 아이콘·막대 겹침 해소(`assets/climate_sheet.html`)**: `height: 100px`에서 `0px`로 붙어 있던 핸들 아이콘과 하단 막대 사이 여백 확보(`svg top: 12px`, `.lv bottom: 16px`).
+  4. **음성 pill 야간색 통일(`VoiceOverlayView.java`)**: 야간 배경 `0xf21e2024`→`0xf21b1a1b`, 닫기 버튼 `0xff34373c`→`0xff2f2e2d`.
+- **검증(`1.0.95` + 분할 모듈 `1.0.54`)**:
+  - **정적·하단바·단위**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 기준값 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `RenderCheck` PASS 36 · `k8_split/verify --self-test` · `emu_split` · `emu_call` · `widget_test/check.py`(주·야간) 통과.
+  - **전환 잔상**: 음성 pill(`MAINMENU`→`LIST` 숨김→종료)·사이드 열선 카드(주/야간) 전후 픽셀 비교 5종 모두 `diff_bbox = None`(0px 차이).
+  - **성능·메모리·경로**: `emu_map2d --list --stats`(794프레임 평균 `0.54ms` · p95 `1.05ms` · 최대 `4.80ms`), `--noturn`(따라가기→정차 유지→종료 정상), `--soak 2`(4분 29초, 1,351프레임 평균 `0.70ms` · p95 `1.50ms`, Java 힙 `16.7→16.7MB` Δ0.0MB, 크래시/ANR 0건), `RouteSim` 866회 **맞음 74.2% · 틀림 20.2m (회귀 0%)**, `MissReplay` 20/43 유지.
+- **산출물(무결성 `bad=None`, 실차 미설치·미커밋)**:
+  - 홈 테마 `1.0.95`(323): `deliverables/검수전/k8home-1.0.95.apk`(`sha256: b04e84e1…064e67`), `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.95-USB.zip`(`sha256: 39e71b6f…0c6c0`)
+  - 분할 모듈 `1.0.54`(변경 없음): `deliverables/검수전/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.54-USB.zip`(`sha256: 2316bf43…c428149`)
+
+## 1.0.94 + 분할 모듈 1.0.54 · PC·에뮬레이터 전체 검수 및 6건 수정 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **검수 범위**: 홈 테마 `1.0.93` + 분할 모듈 `1.0.53` 기준 ① 1920×720 하단바·분할(HMG 564px / 우리 546px / 자체 분할)·공조바(76px / 94px) 정렬 및 분할 위젯 7종(가사·하이브리드·마이드라이브·날씨·차량 상태·블루투스·열선/통풍) 클리핑·겹침 ② 주간(`#686765`)·야간(`#1b1a1b`) 색상 및 음성 pill·전화 배너/분할 팝업 전환 잔상 ③ 에뮬레이터 3바퀴 소크(`--soak 3`) 프레임·메모리·RouteSim 회귀.
+- **발견 및 수정 6건**:
+  1. **HMG 76px 공조바 연동(`align`, 564px 분할 / 540px 카드) 1:1 정합**: `SplitWidget`·`NativeSplitWidget`가 `WIDTH - sideClimateRailRef`(616 / 540 / 522)로 1:1 렌더하도록 확장하고, `k8_split_hybrid_540.xml`(링 `146|248|146`)·`k8_split_mydrive_tiled_540.xml`(`37|528|37`) 추가. `NavBarService.syncClimateRail`이 `align` 모드에서도 `tellSplitRail(76)`을 송신해 `custom-split-main` 병행 시 616px 카드가 HMG 76px 바 밑에 깔리지 않도록 수정.
+  2. **자체 분할(`split_panel.html`) 공조바 ON 시 왼쪽 손잡이 세로 정중앙 정렬**: `#edge-handle`/`#edge-hit` 고정 `top: 258px` → `top: 50%`로 변경(564/546px 폭에서 `.dots`와 35~44px 어긋나던 비대칭 해소 → 313 vs 315px).
+  3. **사이드 열선·통풍 카드(`climate_sheet.html?side=1`, `ClimateSheetService.java`)**: 누락된 닫기(`✕`) 버튼 DOM·핸들러 추가, `"핸들"` 라벨 폭 `108px` 중앙 정렬, 주간 내비 연동 시 `#686765`/`#525150` 통일(`html.side.navi-day`).
+  4. **`SplitCallView`·`CallBannerView`**: `SplitCallView.setNight()`의 `avatarView.setNight(true)` 고정 → `night` 전달 및 주간 상태색 `#b8f5d6` 통일, `AvatarView.onDraw` 매 프레임 `RectF` 할당 제거, `CallBannerView` 생성자 초기 `setNight(true)`.
+  5. **`NavBarService`**: `syncVoiceOverlay()`에 `attached &&` 가드 추가(미부착 상태 잔류 차단), `nightChanged` 시 `web`/`splitParked` 배경색 즉시 갱신.
+  6. **분할 모듈 `ClimateCard`(`tools/k8_split/overlay.py`, `1.0.54`)**: 602px 카드에서 뒷좌석 통풍까지 5줄 표시 시 세로 21~53px 오버플로 해소(타이틀 `102→84px`, 타일 `76/±6→70/±4px`, 합계 `587px <= 602px`).
+- **검증**:
+  - **정적·하단바·단위**: `c30_check` 0곳 · `legacy_clamp` 0건 · `bar_guard` 32개 화면 기준값 일치 · `top_status_check` · `map_snapshot_check` · `test_nav_lanes` · `test_lyrics_cache` · `RenderCheck` PASS 36 · `k8_split/verify --self-test` 통과.
+  - **성능·메모리·경로**: `emu_map2d --soak 3`(6분 31초, 2,192프레임 평균 `0.605ms` · p95 `1.15ms` · 최대 `9.9ms`, Java 힙 `16.7→16.7→16.7MB` Δ0.0MB, 크래시/ANR/OOM 0) · `RouteSim` 866회 **맞음 74.2% · 틀림 20.2m (회귀 0%)** · `MissReplay` 20/43 유지.
+  - **팝업 전환·잔상**: 음성 pill(`MAINMENU`→`LIST`→종료)·전화 배너·사이드 열선 카드 전후 픽셀 차이 `None`(0px), 미부착 음성 pill 차단 `None`(0px) 확인.
+- **산출물**: `deliverables/검수전/k8home-1.0.94.apk`(322, `sha256: ca28a4bc…5267dd`), `Gen5W-ccNC-Home-NEMESIS-1.0.94-USB.zip`(`sha256: 6fd19322…3c89fba`), `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.54-USB.zip`(`sha256: 2316bf43…c428149`).
+
+## 1.0.93 · 홈 2D 지도 경로선 끊김 완화 및 경로 이탈(off-route) 시 다음 안내 수신 전까지 기존 선 유지 (2026-12-18, PC·에뮬레이터 검증 완료, 실차 미설치)
+
+- **사용자 제보**: "내비 라인이 전보다 잘 끊기는 느낌. 특히 지정 방향이 아닌 다른 방향으로 갔을 때 다음 지시가 올 때까지 유지돼야 하는데 바로 끊긴다."
+- **수정 1 (`Map2dRoute.java`)**:
+  - `1.0.88`에서 지나치게 좁힌 `FOLLOW_ONLY` 탐색 반경을 `15m → 25m`로 복원(넓은 다차선 도로 끊김 해소, 정차 오프로드 35~62m 오탐은 여전히 차단)하고, `turns!=null`일 때 `pass==2` 폴백에서 `cls<=5`를 복구(`cls>=6`만 제외).
+  - UI 스레드 0-할당 `distanceToRoute(r, routeCx, routeCy, x, y, mpu)` 추가(현재 위치↔기존 경로선 최단 거리 m 계산).
+- **수정 2 (`Map2dView.java`)**:
+  - 보류 한도 확대(`ROUTE_HOLD_MS` 12s→45s, `ROUTE_HOLD_M` 250m→1200m) 및 안내 변경 추적(`turnSigSeq` — 목록 종류/이름/방위 변경 또는 첫 회전 거리 +60m 점프 시 증가).
+  - 경로 이탈(`sameGuidance && distToPrev > 30m`), 재탐색 공백(`turns==null && guiding`), `next==null`, 정상 경로선(`isStrongRoute`)에서 `0/n` 실패 조각(`no-match`/`ambig`/`stuck`)으로 무너지는 경우 모두 기존 경로선을 지도 좌표 그대로 유지하고, 새 안내(재탐색) 수신 시 즉시 전환·길안내 종료 시 즉시 해제.
+- **검증**: `RouteSim` 866회 **맞음 74.2% · 틀림 20.2m (회귀 0%)**, 실차 43건 `MissReplay` 20건 회복 유지, `Probe1093`(정차 오프로드 null · 20m 차로 붙음 · 이탈 거리 계산) 통과, 에뮬레이터 `emu_map2d --list --stats`(평균 0.59ms, 경로선 끊김 0)·`--noturn`·이탈 시나리오(`route hold off-route` → `route hold-wait` → `guiding off`) 확인. `c30_check` 0곳, `legacy_clamp` 0건, `bar_guard` 32개 화면 일치, `test_nav_lanes`·`test_lyrics_cache` 통과.
+- **산출물**: `deliverables/검수전/k8home-1.0.93.apk`(321), `Gen5W-ccNC-Home-NEMESIS-1.0.93-USB.zip`(sha256 `4ad0b610…cae4e`), `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.53-USB.zip`.
+
+## 1.0.92 + 분할 모듈 1.0.53 · 실차 감시 중 발견한 공조바 94px 잔류 버그 수정 (2026-12-18 12:0x, 실차 읽기 점검 후 빌드, 미설치)
+
+- **실차 무선 ADB 점검(12:02~12:06)**: 차량에 `k8home.install`이 설치되어 있지 않음(`11:54:50`·`11:55:41` `pm install failed`, `/data` 281MB 여유 정상, `/sdcard/K8Home/map2d/k8map2d.pack` 172MB 존재) 및 분할 모듈은 아직 `1.0.51` 상태였음. `com.mobis.splitscreen.right`가 정차 중 CPU 8% 사용(`1.0.51` `clipPath` 부하).
+- **발견 버그 수정**: 홈 앱이 종료·삭제되었는데도 이전 고정(sticky) 방송 `io.github.k8home.SIDE_CLIMATE_RAIL`(`rail=94`)이 남아 분할 카드 오른쪽에 94px 빈 여백이 고정되던 문제(`private/vehicle/live-1091/01-live.png`).
+  - `NavBarService.tellSplitRail`에 발신 프로세스 `pid` 추가.
+  - `tools/k8_split/overlay.py`(`custom-split-main 1.0.53`) `StockPanelCover`·`StockPanelEntry.scan`에서 250ms마다 `/proc/<pid>` 생존(구버전 방송은 `io.github.k8home` 설치 여부) 확인 후 홈이 없으면 즉시 `rail=0`(전체 폭 616px) 복원.
+- **검증**: `c30_check` 0곳, `legacy_clamp` 0건, `bar_guard` 32개 화면 일치, `test_nav_lanes`·`test_lyrics_cache` 통과, `apksigner`·`zip.testzip()` 통과.
+- **산출물**: `deliverables/검수전/k8home-1.0.92.apk`(320), `Gen5W-ccNC-Home-NEMESIS-1.0.92-USB.zip`(sha256 `4b72e8e0…5f891`), `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.53-USB.zip`.
+
+## 1.0.91 + 분할 모듈 1.0.52 · 분할화면 넘김 버벅임 최적화 (2026-12-18, 에뮬레이터 검증 완료, 실차 미설치)
+
+- **웹 분할 위젯(`SplitWidget`, 날씨·하이브리드·가사)**: 매 전환마다 WebView 파괴/재생성을 없애고 정적 1슬롯 따뜻한 WebView 풀(`WarmPanel`, 120초 유휴 정리, ApplicationContext) + 직전 캐시 프레임 즉시 송출(`allowInstantCache`, 가사는 동일 곡만) + `RGB_565` JPEG(q=90) 전환 + `drawOnlyWhenChanged`(날씨·하이브리드) + Canvas 재사용 적용. 위젯 전환 시 `split_panel.html` 내부 170ms 슬라이드 제거 및 `panelReadyForDraw`로 이전 페이지 겹침 방지.
+- **네이티브 분할 위젯(`NativeSplitWidget`, 마이드라이브·차량상태)**: unbind/rebind 시 9장(~1.9MB) 비트맵 재할당·GC를 막는 정적 1슬롯 버퍼 풀(45초 유휴 정리) + `changedIdx`/`Canvas` 재사용.
+- **분할 모듈(`tools/k8_split/overlay.py`, `custom-split-main 1.0.52`)**: `StockPanelCover` 매 프레임 640×626 `clipPath`+`EVEN_ODD CLEAR` 제거 → 하드웨어 `clipRect` + 4개 직사각형 + 28×28 모서리 4개(128배 경량화). `PageSwipeFrame` 드래그·전환 시 하드웨어 레이어 + `DecelerateInterpolator`(180ms). `AddonPager`/`StockPanelEntry` 이중 애니메이션 충돌 제거, `"연결 중"` 350ms 유예 + 상단 오버레이화로 40px 레이아웃 점프 제거, 페이지 점 View 재사용.
+- **자체 분할 패널(`split_panel.html`)**: `touchmove` rAF 병합, 스와이프 185ms 후 리플로우(가사·마퀴·하이브리드 DOM·Java IPC) 지연, 위젯 모드 `hy-live` 차단·`widgetIdle()` 추가.
+- **검증(1.0.91 공조바 변경 포함)**: `c30_check` 0곳, `legacy_clamp` 0건, `bar_guard` 32개 화면 기준값 일치, `test_nav_lanes`·`test_lyrics_cache` 통과, 에뮬레이터 `SplitPreview` 5종 2바퀴 연속 전환(따뜻한 전환 20~50ms, 겹침·크래시 0) 및 `emu_split.cjs` 통과.
+- **산출물**: `deliverables/검수전/k8home-1.0.91.apk`(319), `Gen5W-ccNC-Home-NEMESIS-1.0.91-USB.zip`(sha256 `9abf9ec4…f37`), `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.52-USB.zip`(sha256 `8587d5b7…1652`). 실차 적용 시 홈 `1.0.91`과 분할 모듈 `1.0.52`를 함께 업데이트할 것.
+
+## 공조바 바람 방향·AUTO 3단 (2026-12-18 11:3x, Claude, 1.0.91 빌드에 합류)
+
+- 바람 방향: 공조바 풍향 칸이 1→…→5(앞유리만)로 돌았고, 차가 바뀐 방향을 늦게/저장값으로 알려 주면 같은 값만 다시 보내 "발+앞유리"로 못 넘어감(사용자).
+  → 정면→정면+발→발→발+앞유리→정면(공조 시트·실차 확인 표와 같은 1~4), 보낸 값을 4초간 기준·그림으로 씀(`shownMode`). 그림: 5..14 = 앞유리.
+- AUTO: 밑줄을 3칸으로 나눠 단계만큼 켬(`MltAutoBlrTxt`(autoText) 2/3/4 → 1/2/3단, 2026-11-27 실차 기록). 켜졌는데 단계 모르면 3칸.
+- 이미 설치: 홈 1.0.90 + 분할 모듈 custom-split-main 1.0.51 (11:2x, `nemesis reboot` 뒤 무선 ADB 아직 안 붙음).
+- 버전: 매니페스트를 1.0.91(319)로 올려 둠. 다른 창도 "1.0.91" 주석으로 SplitWidget 최적화 중 → 빌드 번호 겹치지 않게 확인할 것.
+
+## 1.0.88~1.0.89 · 공조바 터치 겹침·밀어서 분할 열기·분할 카드 = 공조바 앞에서 끝남(분할 모듈 1.0.51) (2026-12-18, Claude)
+
+- 공조바 터치 겹침: 분할을 닫으면 순정 `SS_Button_Window`(투명하게 숨긴 손잡이, x 1840..1920·y 264..456)가 공조바보다 위층이라 풍량~AUTO 터치를 가로챘다(실차 dumpsys).
+  → 공조바가 붙어 있는 동안 `railOwnsEdge` 로 `requestSplitButton(false)` 유지, 떼면 되돌림.
+- 분할 열기: 공조바를 왼쪽으로 밀면 열기, 오른쪽으로 밀면 닫기(`ClimateRailView` 가로 34px 이상·세로의 1.4배, `split-open|close` → `changeSplitScreen`).
+- 오른쪽 열선·통풍 카드(`ClimateSheetService.toggleSide`, `climate_sheet.html?side=1`, 창 1280..1826×626, 카드 522×602): 1.0.90 에서 온도 글자로 열림(WAM 은 열선/통풍 선택).
+- 분할 카드 비율(깃허브 rail_width 방식): 홈이 sticky 방송 `io.github.k8home.SIDE_CLIMATE_RAIL`(extra rail=94, 공조바 없으면 0, 권한 BROADCAST_STICKY)을 보내고
+  분할 모듈 `custom-split-main` **1.0.51**(`tools/k8_split/overlay.py` cover 패치)의 `StockPanelCover.Cover` 가 오른쪽 여백을 12+rail 로 → 카드 616 → 522.
+  그래서 홈 좁은 틀(`k8_split_*_narrow`)은 1.0.87 의 "522|94 빈칸" 감싸기를 다시 뺌(카드가 이미 522). **홈 1.0.89+ 와 분할 모듈 1.0.51 을 같이 깔 것**(하나만이면 이중 축소 또는 가려짐).
+
+## 1.0.90 · 사이드 공조바 좌석: 열선 주황·통풍 하늘색·단수 바로잡음 · WAM = 열선/통풍 선택(기억) (2026-12-18, Claude)
+- 좌석 막대가 거꾸로 그려졌다: StockCabin 값은 2 끔, 3/4/5 통풍 1/2/3단, 6/7/8 열선 1/2/3단인데 `ClimateRailView.drawSeatBars` 가 3~5 를 열선(주황)·6~8 을 통풍으로, 단수도 뒤집어 그렸다 → 고침. 누를 때 순서(StockCabin.seat 열선 8→7→6→2 = 3단→2단→1단→끔)는 원래 맞았고 그림만 반대였다.
+- WAM 글자 = 좌석 버튼 모드 토글(켜짐 열선 주황 밑줄 / 꺼짐 통풍). `ThemePrefs.seatWarm`(기본 켜짐)로 시동 다시 켜도 기억. 열선만(옵션 1·2)·통풍만(3·4) 좌석은 모드와 상관없이 그 기능. 오른쪽 열선·통풍 카드(1.0.88 "wam" 동작)는 온도 글자를 누르면 열림.
+- 버전: 트리가 이미 1.0.89(317)로 올라가 있어(다른 세션) 1.0.90(318) 사용.
+
+## 1.0.87 · 사이드 공조바 94px(하단바 높이) · 분할 카드가 공조바 앞에서 끝남 · 아이콘 1.2배 (2026-12-18, Claude, 에뮬레이터·실차 설치 확인, 미커밋)
+
+- 사용자: 공조바를 옆으로 넓히고(하단바 비율과 같게), 분할 화면이 공조바에 가려지니 깃허브(neev-c5g new-gen-theme, 분할 카드 = 640 − 공조바 − 여백) 비율처럼, 아이콘도 자연스럽게.
+- 원인(실차 화면): 좁은 카드(540) 그림을 만들어도 RemoteViews 틀이 616 전체(`match_parent`)라 그림이 늘어 공조바 밑에 깔림("주행 가능 거리" 잘림).
+- 공조바 폭 76 → 94(= 하단바 높이 94). `ThemePrefs.sideClimateRailRef`(우리 공조바 94 · HMG 연동 76 · 꺼짐 0)로 하단바 폭(0..1826)·안내 단추 이동·`navbar.html` `setSideClimate(on, ref)`(`body.rail94`: 하단바 1826, 나우플레이 1292..1826).
+- 분할 카드: `WIDTH_NARROW` 540 → 522(616−94). 좁은 틀 `k8_split_widget_narrow`·`k8_split_tiled_narrow`(새), `k8_split_hybrid_narrow`(좌우 137)·`k8_split_mydrive_tiled_narrow`(위아래 46·510)를 "내용 522 | 빈칸 94" 가로 줄로 감쌈(호스트가 루트 여백을 지워 안쪽에서 나눔). HMG 연동 모드(76)에서도 522라 18px 여유가 남음.
+- 공조바 그림: `REF_W`=94, cx=47.5, 글자·아이콘 19개를 제자리 기준 1.2배(`ICON_K`).
+- 실차(10:59): 공조바 1826..1920, 하이브리드 카드 내용이 1814 안에서 끝나 "주행 가능 거리 306km" 다 보임, 하단바 정렬 OK. c30 0 · bar_guard 32 같음. 설정은 차에서 "공조바 + 정렬"로 켜 둠.
+- 남은 것: 순정·다른 분할 위젯(우리 것 아님)은 여전히 616 폭이라 오른쪽이 공조바 밑에 깔림. 공조바를 켜는 순간 한 번 테마 연결이 끊겼으나(10:3x) 로그가 밀려 원인 못 봄, 이후 재현 안 됨.
+
+## 1.0.86 · 사이드 공조 열선 칸 = 바로 열선 (2026-12-18, Claude, 에뮬레이터 확인, 실차 미설치, 미커밋)
+
+- 사용자: 사이드 공조(내비 오른쪽 `ClimateRailView`)의 열선시트를 누르면 아래 공조 팝업이 올라오는데, 바로 열선이 바뀌어야 한다.
+- 운전석·조수석 좌석 칸(ZONE_DRV_SEAT·ZONE_PS_SEAT)이 `wam`(팝업) 대신 `seat-drv|ast-heat`(통풍만 있는 좌석 옵션 3·4 는 `-vent`)을 보내고,
+  `NavBarService.handleClimateRailAction` 이 공조 시트와 같은 `StockCabin.seat()` 순환(강→중→약→끔)을 부름. 온도 숫자·WAM 칸은 그대로 팝업.
+- 에뮬레이터: 열선 칸 누름 → 팝업 안 뜨고 `K8Cabin FAILED vr 30(8)`(에뮬레이터엔 차 라이브러리 없음 = 강단 8 전송 시도), WAM → 팝업. c30 0·bar_guard 32 같음.
+- 산출 `private/k8-1.0.86-pc/`(USB sha256 `f9945884…7b137`). ClimateRailView·1.0.75~85 변경이 다른 세션 미커밋이라 이 수정도 커밋 안 함.
+- 차에서 볼 것: 열선 칸 누를 때마다 좌석 열선 단계·막대 불이 바뀌는지(0.35초 뒤 상태 다시 읽음), 통풍 좌석이면 통풍이 도는지.
+
+## 1.0.79 · 홈 2D 지도·전국 지도 자료 시뮬레이터 검수와 수정 (2026-12-18, Claude, PC·에뮬레이터 확인, 실차 미설치)
+
+- 사용자: 전국 지도 자료(k8map2d.pack)·1.0.77 을 시뮬레이터로 주행·확대축소·분할화면 전환하며 이름 겹침·깨짐·렉·메모리 누수 검수, 문제는 고치고 재검증·구형 브라우저·상하단바·정적 검사까지. 차량 설치 금지.
+- 새 검수 도구: `node tools/emu_map2d.cjs --soak <바퀴>`(7곳 주행 20/60/100km/h·축척 3번·테마·주야간·분할 칸 열고 닫기·가짜 내비 왕복, 바퀴마다 GC 뒤 meminfo, 끝에 프레임·큰 그림 시간·메모리 변화·FATAL/OOM/ANR), `--at 위도,경도,방위:이름`(정차 사진).
+- 결과(1.0.77 6바퀴 · 1.0.79 10바퀴 · 최종 지도 3바퀴): 죽음·멈춤·메모리 부족 0. Java 힙 16.7MB 고정, 네이티브는 주야간 따라 약 35↔52MB 오가고 4바퀴 뒤 멈춤(누수 아님). 프레임 평균 0.8ms·p95 1.8ms·최대 27ms, UI 스레드 객체 생성 0. 이름표끼리 겹침 0.
+- 고친 것: ① 쓰레기 건물 이름("빌딩·내제1·출구외·출구사이·홈플러스내·계단옆·왼편·부분·아빌딩" 등) `map2d_build.py` `SG_JUNK`·`SG_GENERIC` 보강(전국 14.4만 이름 훑어 좋은 이름은 남김 확인) ② 같은 이름 나란히 두 번 → 자료(`label_near`, 점 건물 이름 104,004 → 96,658)와 앱(`Map2dView.nameShown`) 둘 다 ③ 이름표·도로 이름이 경로선을 가림 → `Map2dView.keepRouteClear` ④ 카드 가장자리 도로 이름 잘림 → 돌린 글자 상자 전체 검사.
+- 고치지 않음: 에뮬레이터에만 뜨는 `NavBarService` "leaked ServiceConnection"(순정 내비 없는 에뮬레이터에서 bindService false, 차는 해당 없음, 다른 창이 그 파일 작업 중이라 손대지 않음).
+- 검사: `build_nemesis` c30_check 0 · legacy clamp 0 · bar_guard 32화면 같음, `test_nav_lanes`·`test_lyrics_cache`·`top_status_check`·`map_snapshot_check` 통과, `emu_map2d --list` 경로선 이유 순서 그대로.
+- 산출: `deliverables/검수전/k8home-1.0.79.apk`(307), `Gen5W-ccNC-Home-NEMESIS-1.0.79-USB.zip`(sha256 `f78a195e…f072`). 작업 트리 그대로 빌드라 **다른 창의 1.0.78 가사 작업(미커밋)도 들어 있음**. 지도 자료 `deliverables/검수전/지도자료-USB/K8Home/map2d/k8map2d.pack` = `private/map2d/korea-1079c.pack`(172,113,970 B, md5 `fedc5242…7bae`), 예전 것 `private/map2d/korea-1077.pack`.
+- 참고: `map2d_build.py` 가 끝낸 `.pack` 이 나중에 `.pack.tmp` 로 바뀌어 있던 일이 두 번 있음(원인 미상, 다른 프로그램 추정). 쓰기 전 이름·크기 확인할 것.
+
+## 1.0.77 · 홈 2D 지도 건물·가게 이름 보강(공공 상가정보) (2026-12-18, Claude, PC·에뮬레이터 확인, 실차 미설치)
+
+- 사용자: "지도 더 좋은 소스 없나?" → 소상공인시장진흥공단 상가(상권)정보(공공데이터포털, 이용허락 제한 없음, 275만 곳, 건물명 칸 포함)를 OSM 에 더함. 카카오·네이버 등은 약관상 저장 불가, 도로명주소 전자지도는 신청·심사 필요라 뺌. 자세히 `docs/홈지도-2D-연구.md` 1.0.77.
+- `tools/map2d_build.py --sangga <zip>`(원본 `%LOCALAPPDATA%\k8-tools\pubdata\sangga\sangga.zip`): 전국 건물 윤곽 이름 +53,791 · 점 건물 이름 +104,004 · 가게 이름 +636,383. 자료 151.7 → 164.2MB(`private/map2d/korea-1077.pack`, 바다 포함, 22분). USB 폴더 `deliverables/검수전/지도자료-USB/K8Home/map2d/k8map2d.pack` 교체(예전 것 `private/map2d/korea-usb-before1077.pack`).
+- 앱(`Map2dView.drawLabels`): 화면 이름표 상한 건물 18→22, 가게 7→10.
+- 확인: `node tools/emu_map2d.cjs --pack <pack> --at 36.0399,129.3640,20:pohang-new`(새 `--at` 옵션: 그 자리 정차 사진) — 포항 중앙상가 둘레 이름표 7 → 15개(`private/emu/cmp-pohang.png`). 서울 시청 `--list` 주행 회귀 같음. c30_check 0, bar_guard 32 같음.
+- 산출: `deliverables/검수전/k8home-1.0.77.apk`(305), `Gen5W-ccNC-Home-NEMESIS-1.0.77-USB.zip`(sha256 `8ebdf829…babb9`). 1.0.76 위.
+- 남은 것: 포항처럼 OSM 건물 윤곽 자체가 빈 곳은 모양이 안 그려짐 → 다음 후보 국토교통부 '전국 GIS 건물 통합 정보'(건물 윤곽·이름). 차 /data 여유가 200MB 근처면 새 자료(+14MB)는 복사 대신 USB 에서 바로 읽음(Map2dStore).
+
+## 1.0.76 · 회전 안내가 없어도 길안내 중이면 홈 2D 지도 경로선 (2026-12-18, Claude, PC·에뮬레이터 확인, 실차 미설치)
+
+- 사용자: "처음에 경로 설정 시 회전 방향이 안 떠 있을 때 경로가 안 나온다." 2D 지도 경로선은 순정 회전 안내(도우미 navtbt)가 있어야만 그렸다(`turns == null` → 선 없음).
+- **따라가기**: `HomeActivity.applyNaviTbt`·`useMap2d` 가 `StockRoute` 길안내 중(`active`)을 `Map2dView.setGuiding` 으로 알림. 회전 안내가 없으면 `Map2dRoute.FOLLOW_ONLY` 로 지금 길을 따라 최대 300 m(`FOLLOW_M`) — 교차로는 같은 이름·25도 안 직진이고 다른 갈래가 모두 지금 길보다 작은 길일 때만 지나가고, 아니면 그 교차로에서 멈춤(`clearContinuation`, 순정이 거기서 꺾을 수도 있어서). 로그 `route 0/0 follow`, 실패 기록(route-miss)은 안 남김.
+- **정차 유지**: 차가 30 m(`ROUTE_STILL_M`) 안이면 새 경로선을 못 그리거나 회전 안내가 잠깐 사라져도 회전까지 그린 선을 시간 제한 없이 둠(예전 12초 뒤 사라짐). 로그 `route hold still …`.
+- 시험: `node tools/emu_map2d.cjs --pack <pack> --noturn`(에뮬레이터 전용 `--ez emu_guiding`) → `guiding on → route 0/0 follow → route 2/3 dest → route hold still 2/3 dest → guiding off`, 사진 `private/emu/map2d-20261217-151920/`. `--list --noshot` 주행 회귀 같음. c30_check 0, bar_guard 32 같음.
+- 산출: `deliverables/검수전/k8home-1.0.76.apk`(304), `Gen5W-ccNC-Home-NEMESIS-1.0.76-USB.zip`(sha256 `2af61f6d…bcd5`). 1.0.75(다른 창, 실차 설치됨) 위.
+- 차에서 볼 것: 경로 설정 직후 정차 중 선이 나오는지·첫 교차로에서 멈추는지, 신호 대기 중 선 유지, 로그 `guiding on`(안 나오면 StockRoute 가 길안내를 모름).
+
+## 1.0.75 · 실차 route-miss 43건 분석 기반 홈 2D 지도 경로선 끊김 개선 (2026-12-18, 실차 설치·ADB 확인)
+
+- 실차 `/sdcard/K8Home/map2d/route-miss.log` 43건(`private/vehicle/route-miss-20261217.log`, 21:02~23:37) 전수 재현 분석 후 `Map2dRoute.java` 4곳 개선:
+  1. **`limit` 탐색 창 잘림 제거 및 `rangeMeters(ppm)` 정리**: `want <= limit`일 때 `scanWindow` 상한을 `limit`으로 자르지 않고 `Math.min(MAX_M, want + after)`까지 허용(`984m → 1007m`, `1000m → 1032m` 잘림 해소), `rangeMeters(ppm)`를 `1000 / 1500 / 2200m`로 정리(`1.0.69` `100m`/`200m` 축척과 정합).
+  2. **시작 도로 2단계 폴백**: 기존 `35m / 60°` 실패 시(`bestC < 0`) ① 회전 직전(`firstM ≤ 25m`) 각도 `95°` 허용 ② 터널·왕복 분리도로 `65m / 45°` 폴백(유강터널 `none` 2건 해소).
+  3. **엄격 방위 기반 뒤쪽 창 확장 1회 재탐색**: 1차 `no-match` + `inAngle ≥ 0`일 때 진입 방위 `≤ 25°`·각도 기준은 엄격히 유지한 채 뒤쪽 창을 `+35m`(최대 `85m`) 넓혀 도로 이름 일치(`named`) 또는 근거리(`≤70m`) 연속 회전의 다음 진입 방위(`≤15°`) 일치 시에만 채택.
+- 검증:
+  - 실차 43건 `MissReplay`: 이어지는 장면 **11건 → 20건**으로 확대(유강터널 2건, 984m/1000m 잘림, 귀가 막판 연속 골목 회전 `dest` 모두 회복).
+  - 866회 `RouteSim` 벤치마크: 맞음 **74.2%** · 틀림 **20.2m**(+0.2m) · 틀린 판 **10.0%**(+0.1%p)로 오탐 증가 없이 안정 유지.
+  - `emu_map2d.cjs --stats --list --noshot`: 601프레임 **UI 스레드 할당 0개 (`allocFrames=0`, 평균 688µs)**.
+  - `legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준값 일치.
+- 산출 및 실차 설치: `deliverables/검수전/k8home-1.0.75.apk`(303), `Gen5W-ccNC-Home-NEMESIS-1.0.75-USB.zip`(sha256 `1c795b70…c8aa`). 차량 무선 ADB 1MB 조각 전송·MD5(`7893b4a5…1a32`) 일치 확인 후 `nemesis install --update` 완료(`1.0.74` → `1.0.75`), `@k8home.keys` 활성·크래시 0건 확인.
+
+## 1.0.74 · 홈 넘김 지도 색 반전과 현대 카드 위쪽 검은 선 수정 (2026-12-17, PC·에뮬레이터 확인, 실차 미설치)
+
+- 안드로이드 4.4에서 카피바라 주간 + 순정 야간 신호 + 화면 재동기화 시 `pushAllToPage`가 2D 지도에도 순정 보정값을 보내 밝은 사진을 다시 반전하는 현상을 재현. 주야간 전환 직후에는 이전 사진도 남았다.
+- 실제로 붙은 지도에 맞춰 밝기를 알리고 순정 원본에만 반전 필터를 적용한다. `mapSnapshotReady(uri, source)`는 stock 또는 테마·주야간 키가 현재와 같은 사진만 받는다. 2D 새 색상 렌더가 끝나면 바로 다시 찍고 이전 색상의 바탕은 캡처하지 않는다.
+- 현대 카드만 좌우·위 경계를 반올림해 웹뷰와 맞추고 어두운 배경을 없앴다. 기아 카드와 상하단바 기준 유지.
+- 1.0.74(302) 에뮬레이터에서 좌우 넘김, 주야간 5종, 재동기화와 둥근 모서리 확인. 사진은 `private/swipe-1074/`. `node tools/map_snapshot_check.cjs`로 순정 보정·자료 없음·늦은 사진·테마 전환 검사. c30_check 0곳, bar_guard 32개 화면 일치. 스와이프 중에는 기존 320px 미리보기 사용.
+
+## 1.0.73 · 테마 화면 안 분할 칸 숨김 (2026-12-17, Claude, 실차 설치·화면 확인)
+
+- 사용자 요청 "ccNC 테마 안에서의 분할 화면은 일단 안 보이게". `index.html` `THEME_SPLIT_HIDDEN = true` → `isSplitPage()` 늘 false, `#split-widget`·`#split-toggle-btn`(여는 손잡이) 처음부터 `display:none`, `split-on` 배치 안 씀. 상세(내비·미디어·전화·설정)·ccNC 미디어(라디오·자연의 소리·음악) 화면이 전체 폭.
+- 그대로 둔 것: 순정 내비 분할(빠른 설정 분할 타일·`split-stock`), 내비 위 지도 분할 칸(`split_panel`, 설정 › 분할 화면). 다시 켜려면 플래그만 false.
+- 1.0.72(다른 창, 시계 옆 간격) 위에 1.0.73. 차: 23:47 설치 성공, 블루투스 오디오 상세 화면에서 분할 칸·손잡이 없음 확인(`private/vehicle/x1066/detail.png`).
+
+## 1.0.72 · 상태 아이콘과 시계 사이 간격 복구 (2026-12-17, PC·안드로이드 4.4 에뮬레이터 확인, 실차 미설치)
+
+- 실차 사진의 11:35 PM을 Chrome 30에서 재현하니 배터리 칸이 시계 글자 칸에 10px 겹쳤다. 중첩 flex의 자동 너비 계산에서 빠지는 아이콘 사이와 시계 앞의 margin을 padding으로 바꿨다. 1920 기준 끝 아이콘과 시계 사이 40px, 아이콘 34px·사이 8px·숫자 하단 정렬 유지.
+- 1.0.72(300) APK 에뮬레이터 설치 후 홈·내비 배치 × 아이콘 1~8개 × 4가지 시각 64건 모두 40px. `node tools/top_status_check.cjs` 통과, c30_check 0곳, bar_guard 32화면 일치. Edge의 차량 흉내만으로는 이 너비 오류가 재현되지 않아 Chrome 30 실측이 중요하다.
+
+## 1.0.71 · 추천 차선이 나왔다 바로 사라지던 원인 2개 + 회전 카드 크기 고정 (2026-12-17, Claude, 실차 설치 — 주행 확인 전)
+
+- **원인 1(도우미)**: `[Camera]`·`[Safety]` "Guide end"(과속카메라·안전운행 안내 끝)도 회전 지남으로 보고 회전 목록·차선을 지웠다 → 차선·회전 카드·경로선이 깜빡임. 이제 이 둘은 무시.
+- **원인 2(도우미)**: 회전을 막 지날 때 다음 교차로 차선이 오면(새 목록 → 차선 줄 → 지난 회전의 JunctionView Guide end 순) 버렸다. 이제 ① 받은 지 2초 안의 차선은 Guide end 로 안 지움 ② 차선 교차로가 지나는 회전보다 뒤면 회전 지점 기준으로 바꿔 다음 회전에 다시 묶음 ③ Guide end 없이 회전이 바뀌어도 직전 회전이 80 m 안이었으면 다시 묶음(재탐색만 버림).
+- 확인: 실차 1.0.64 주행 로그(`private/vehicle/route-1064/live.txt`)를 지금 도우미에 그대로 재생(`private/lanes/LaneReplay.java`) — 놓치던 19:19:41(243 m)·19:24:00(129 m) 차선이 각각 19.8초·7.8초 보임. `tools/test_nav_lanes.py` 에 4장면 추가, 통과.
+- **회전 카드**: 폭 `min(h*0.80, w*0.48)`·높이 `h*0.295` 고정, 긴 이름은 "…", 아주 긴 거리 글자는 글자를 줄여 맞춤(`MapMotionView.drawTurn`). 차에선 시험 신호가 꺼져 있어 길안내 때 확인.
+- 차: 23:39 설치 성공, 오류 없음.
+
+## 1.0.70 · 차선 복합 화살표 겹침 수정 + 5개 테마 차선 강조 색상 연동 + 1.0.67~1.0.70 통합 실차 설치 (2026-12-17, 실차 설치·ADB·화면 확인)
+
+- **차선 화살표 겹침 수정(`MapMotionView.drawLaneBranch`)**: 한 차선 칸에 2개 이상 방향(`직진+우회전`, `직진+좌회전`, `유턴+좌회전`, `좌+직+우` 등)이 올 때 큰 회전 카드용 `drawArrow()`를 그대로 겹쳐 그려 이중 줄기·교차로 뭉개지던 문제 해결.
+  - 우측 분기만 있으면 기둥 `tx=0.32`, 좌측/유턴 분기만 있으면 `tx=0.68`, 양쪽이면 `tx=0.50`으로 **공유 세로 기둥**에서 각 방향이 교차 없이 갈라지게 재설계(`유턴+좌회전`은 좌회전 상단·유턴 하단 분리, `setLanes` 동일 방향 중복 정리, `headPath` 재사용으로 할당 제거).
+- **차선 막대 5개 테마 × 주/야간 색상 연동(`setLanePal`)**: 기본(청록)·크리스마스(야간 골드/주간 레드)·카피바라(웜 앰버/오렌지)·치즈냥이(치즈 골드/옐로우)·시티팝(네온 핑크)으로 지도 경로선·회전 카드와 톤 일치, 주간/야간 컨테이너 테두리 추가.
+- **통합 빌드 및 검증**: `test_nav_lanes.py` 통과, `legacy_clamp` 0, `c30_check` 0, `bar_guard` 32화면 기준값 일치. 에뮬레이터(`emulator-5580`) 5개 테마 복합 차선 + 축척 버튼 동시 캡처 검수.
+  - 산출: `deliverables/검수전/k8home-1.0.70.apk`(298), `Gen5W-ccNC-Home-NEMESIS-1.0.70-USB.zip`(sha256 `d1370b32…3a67`).
+- **실차 설치·ADB 확인**: 무선 ADB 1MB 조각 전송 + MD5 검증 후 `nemesis install --update` 성공(`1.0.67` → `1.0.70` / `298`). 도우미 소켓 `@k8home.keys` 생존 및 `Uid=1000(system), Gid=1007(log)` 확인, 크래시 0건. 실차 화면(카피바라 주간 실주행 중 캡처)에서 상단 상태 아이콘(`1.0.68`), 1화소 카드 테두리(`1.0.67+`), 왼쪽 아래 `AUTO 100m` 축척 버튼(`1.0.69`), 아래 가운데 `유턴+좌회전 · 직진 · 직진+우회전(주황 강조)` 차선 막대(`1.0.70`) 모두 정상 표시 확인.
+
+## 1.0.69 · 홈 2D 지도 왼쪽 아래 순정 ccNC 축척 버튼 (`AUTO` / `50m` / `100m`) (2026-12-17, 에뮬레이터 터치·성능·시각 확인)
+
+- 홈 2D 지도(`Map2dView`) 활성 시 왼쪽 아래(`0.034h`, 하단 `0.035h`, 높이 `0.130h`)에 순정 ccNC 스타일 단일 순환 축척 버튼 추가(순정 3D 위젯 사용 시 자동 숨김).
+- 동작(C1): 탭할 때마다 **`AUTO → 50m → 100m → AUTO`** 순환 + 터치 효과음(`UiBeep.play`) + `ThemePrefs.home_map_2d_scale` 영구 저장.
+  - `AUTO` 3단계: 시내 `50m`(`2.0 px/m`, <50km/h) · 간선 `100m`(`1.0 px/m`, 50~89km/h) · 고속 `200m`(`0.72 px/m`, ≥90km/h, 히스테리시스 40/80km/h).
+  - `50m` / `100m` 고정 시 속도 변화에도 배율 유지.
+- `MapMotionView.onTouchEvent`에서 버튼 영역(터치 여유 `0.022h`)만 가로채 순정 내비 오실행을 막고, `Map2dView.drawLabels` 예약 영역으로 라벨 겹침 방지. 5개 테마 × 주/야간 팔레트 연동, UI 스레드 프레임당 객체 생성 **0개**(`allocFrames=0`, 683프레임 평균 558µs) 확인.
+- 확인: `c30_check` 0곳, `bar_guard` 32화면 기준값 일치, `emulator-5580` `input tap` 순환·배율 전환·내비 미실행·설정 저장(`theme.xml`)·테마(기본 야간 / 크리스마스 주간) 캡처 검수 완료. 산출 `build/k8home-1.0.69.apk`(297). 실차 설치 전.
+
+## 1.0.68 · 시계 옆 상태 아이콘 축소·하단 정렬 (2026-12-17, PC 확인)
+
+- 1920×720 기준 아이콘 칸 34px, 칸 사이 8px, 마지막 칸과 시각 사이 24px. 사용자 최종 요청은 **시계 숫자 아래끝**에 맞추기. 글자 기준선과 SVG 안의 빈 공간을 함께 보정함. 내비 시계는 테두리와 안쪽 여백을 합쳐 24px.
+- 차량 경고·음소거 → 블루투스(통화 중이면 수화기) → 와이파이 → 신호 → 배터리(무선 충전 중·완료·오류로 대체) → 시계. 전화 화면 기기 칸에는 신호와 배터리 또는 충전 상태만 표시.
+- `node tools/top_status_check.cjs`로 테마 5종·주야간·12/24시간제·통화 및 경고·연결 해제를 원본과 Chrome 30 흉내에서 검사. 기본 테마의 상단은 주야간 공통. 이전 HTML 경로를 인수로 주면 `captures/top-status/`에 변경 전후 그림 저장. 이 작업에서 실차 설치는 하지 않음.
+
+## 1.0.67 · 카드 모양 설정(기아·기아 선 없음·현대 둥근) + 테두리 1화소(순정처럼) (2026-12-17, 기아 두 가지는 실차 확인, 현대는 에뮬레이터만)
+
+- 계기: 단톡 의견 "카드 테두리 선을 없애 보라"(레이어1 판 + 레이어2 내용). 실차에 CSS만 임시로 넣어 시안 확인 → 사용자: 둥근 판은 빼고, 잘린 대각선 모서리·카드별 바탕(경계)은 살리고, 옆 화면(전체 메뉴)도 같이, 켜기/끄기 옵션으로, 켰을 때는 더 얇게.
+- 설정: (처음엔 스위치 `cardBorder` — 아래 현대 모양 추가 때 `cardStyle`로 바뀜) 선 없음이면 `.shell.no-card-border` — 그림 칸 테두리·아래칸 왼쪽/위 선·아래/오른쪽 선(::before/::after)·대각선 선(계절 테마는 첫 배경층 `background-size: 0 0`, 기본 테마는 선 없는 그라데이션)·잘린 그림 캔버스 선(`strokeChamferTopLeft` 건너뜀, 캐시 키에 `:nb`)·홈 동그란 단추 테두리(옅은 바탕으로) 제거. 잘린 모서리와 카드 바탕은 그대로.
+- 1화소 테두리: Chrome 30은 1px 미만 테두리·box-shadow를 아예 안 그림(실차 `.67px` → 0 확인). 화면 배율 1.5라 기존 1px CSS 선 = 2화소, 단추 2px = 3화소였음. → 1px 선을 `scale(.6667)`로 줄인 가상 요소로 그림(그림 칸 `.hcard-art::after` 상자, 카드 왼쪽 `.hcard::before`/`.app-tile::before` — 색은 테마별로 명시, 아래칸 선 ::before/::after도 축소, 단추 `.circle-btn::after` 고리는 `border-color: inherit`). 대각선 그라데이션 두께 0.67px, 캔버스 선 1/dpr. 실차 픽셀 측정: 위·왼쪽 선 1화소.
+- 확인: c30_check 0, bar_guard 32화면 같음. 실차(치즈냥이 야간) 홈·전체 메뉴 켜짐/꺼짐 화면 캡처 확인. 다른 테마(기본·크리스마스·카피바라·시티팝)·주간은 색만 다르게 같은 규칙이지만 화면 확인은 아직.
+- **현대 모양 추가**(사용자: "현대 ccNC는 둥근 화면에 테두리가 없다"): 설정이 스위치 → `state.cardStyle` 세 칸(`kia` 기본 · `kia-flat` · `hyundai`, 옛 `cardBorder:false`는 `kia-flat`으로 읽음). `hyundai`는 `.no-card-border` + `.card-hyundai`: 카드 `border-radius:12px`(JS `HYUNDAI_CARD_RADIUS`와 같게), 아래칸 우하단 투명 삼각형은 바탕 그라데이션 `200%` 크기로 칸 밖으로 밀어냄, 캔버스 잘린 모서리 `chamferCutPx()=0` + `traceChamferTopLeft`가 위 두 모서리 둥근 경로로 자름(Chrome 30 둥근 overflow가 캔버스를 못 자를 때 대비).
+  홈 지도는 네이티브 칸이라 `K8Host.setMapCorner(viewport, r)` → `HomeActivity.mapSlot.dispatchDraw`에서 위 두 모서리 `clipPath`. 기아 테두리일 땐 지도 칸을 1/dpr 만큼 안쪽으로 들여 1화소 선을 덮지 않게 함(`syncNativeMapSlot`).
+  현대 반지름 12px(화면 18화소)는 현대 홈 실물 사진이 없어 어림값 — 차에서 보고 조정.
+  ※ 같은 시간 다른 작업 창이 1.0.67(지도 경로선)·1.0.68·1.0.69를 만들었고, `build/k8home-1.0.69.apk`(21:32)에 이 카드 모양 변경(`card-hyundai`, `setMapCorner`)이 모두 들어 있음 → 차에는 1.0.69를 설치하면 됨. 그 APK로 만든 `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.69-USB.zip`(sha256 5068adfd…e458, bar_guard 32화면 통과). 같은 폴더 `…1.0.67-USB.zip`(20:55)은 현대 모양 전 옛 묶음.
+  확인: 에뮬레이터 1.0.67(기본 테마) 홈에서 세 모양 전환 캡처, 지도 위 모서리 둥글게 잘림 확인. 에뮬레이터는 전체 메뉴로 넘김이 안 돼 앱 타일 현대 모양은 미확인. 차는 꺼져 있어(adb 응답 없음) 최종 APK 미설치 — 다음 시동 때 `adb push` + `pm install -r` 또는 `car_visit.ps1 -Version 1.0.67 -Force`.
+- `tools/build_nemesis.py`의 `HOME_PACKAGE_VERSION`이 1.0.66에 머물러 있어서 묶음 이름이 틀리게 나왔음 → 1.0.67로 수정. 산출 `deliverables/검수전/k8home-1.0.67.apk`(295), `Gen5W-ccNC-Home-NEMESIS-1.0.67-USB.zip`(sha256 00e51894…e98b). 차에는 `adb push` + `pm install -r`로 APK만 설치(도우미 그대로).
+
+## 1.0.67 · 홈 2D 지도 경로선 끊김 줄이기 + 실패 장면 기록 (2026-12-17, Claude, 실차 설치·정차 확인 — 주행 확인 전)
+
+※ 같은 1.0.67 번호를 다른 작업 창도 쓰는 중(웹 화면 변경). 20:49 차 설치본은 그 변경까지 함께 들어간 작업 트리 빌드.
+- 원인: 실차 1.0.64 주행 기록(`private/vehicle/route-1064/live.txt`) 끊김 대부분이 첫 회전 `0/n no-match`(지도에서 회전 지점 못 찾음). 그때 회전 30~45 m 앞에서 선을 끊고, 회전이 가까우면 선이 통째로 없어졌다.
+- `Map2dRoute`: 못 찾았는데 선이 아예 없으면 지금 길을 따라 **회전 지점까지 이어 그림**(`FALLBACK_TO_TURN`, `FALLBACK_EMPTY_ONLY`). 범위·각도를 넓혀 다시 찾기(`RELAX`)도 만들었지만 PC 시험(866회)에서 맞음 +0.1~0.7%p, 틀림 20→21~25 m라 **꺼 둠**. 늘 이어 그리기는 틀림 20→23.5 m라 빈 경우만.
+- **실패 장면 기록**: no-match·ambig·none 때 시각·위치·방향·속도·순정 회전 목록을 `/sdcard/K8Home/map2d/route-miss.log`(512KB 넘으면 `.old`)에 남김(작업 스레드, 3초에 한 번).
+- 다음: 주행 뒤 `adb pull /sdcard/K8Home/map2d/route-miss.log private/vehicle/` → `python tools/map2d_route_sim/run.py --probe tools/map2d_route_sim/MissReplay.java --pack <지도> private/vehicle/route-miss.log` 로 실제 장면을 PC에서 재현하며 RELAX·창 크기·점수 조정.
+
+## 1.0.66 · 테마별 홈 2D 지도 색·차 표시 (2026-12-17, 실차 설치·화면 확인)
+
+- 테마(기본·크리스마스·카피바라·치즈냥이·시티팝) × 주야간 10가지 지도 색(땅·건물·물·글자·경로선)을 `Map2dView.palette(day, theme)`에서 만든다. `HomeActivity`가 홈 테마(`homeSeason`)를 `map2dView.setTheme()`으로 넘김.
+- 차 표시(고화질): `tools/car_markers/*.svg`(그라데이션·그림자) → `node tools/car_markers/render.cjs` → `res/drawable-nodpi/k8_car_{none,xmas,capy,cat,city}.png`. `Map2dView.drawCar`가 이름으로 찾아(`getIdentifier`, 이 프로젝트는 R 클래스 없음) 돌리지 않고 붙임. 크리스마스 = 루돌프가 끄는 썰매+산타, 카피바라·치즈냥이는 테두리 없는 얼굴(사용자 요청), 기본·시티팝은 둥근 화살표. 크기 `CAR_R` 30(사용자: 이 크기 유지).
+- 지도 오른쪽 아래 "© OpenStreetMap" 글자 제거(사용자 요청, 개인 차량용). 테마를 남에게 배포하게 되면 OSM 라이선스상 출처 표시를 다른 곳(설정 등)에라도 넣어야 함.
+- 시안 비교: Claude(에뮬레이터 실제 화면)·Codex(GPT) HTML 시안 중 사용자가 Claude 안 선택. 제미나이 시안은 중간에 멈춤. 자료 `private/design/`.
+- 에뮬레이터 사진: `node tools/emu_map2d.cjs --apk <APK> --pack private/map2d/seoul-cityhall.pack --still 3 --kmh 0 --theme <테마> [--day]`.
+- 차: 20:23 설치 성공(car_visit -Force), 치즈냥이 테마 홈 지도에서 새 고양이 표시·오류 없음 확인(`private/vehicle/x1066/`). 1.0.65 차선·건물 이름 변경도 이 설치로 같이 들어감 → 주행 중 확인 필요.
+
+## 1.0.65 · 차선 안내를 지도 아래 가운데로·직진 교차로도 표시 · 건물 이름 깜빡임 (2026-12-17, 에뮬레이터 확인, 차 설치 전 — 차가 꺼져 연결 끊김)
+
+- 1.0.64 실차 모니터링(`private/vehicle/route-1064/`, 19:18~19:25 포항 주행 0~100km/h): 앱 꺼짐 0, `route none` 0(회전마다 `route hold`로 유지), 경로선·차선별 방향 사진 확인. 순정 차선 줄 9번 중 회전과 묶인 1번만 표시 — 나머지는 직진 교차로(추천 valid:2 없이 경로 차로 valid:1만)거나 `vari:1`이라 버려짐.
+- 순정 차선 valid 뜻(실차 기록 해석): 2 = 추천, 1 = 경로에 맞는 차로(직진 교차로의 직진 차로), 3 = 경로 아님. `vari:0/1` 둘 다 있음.
+- 도우미(`NaviInfoWatch`): 회전과 묶지 않고 다음 차선 안내 교차로를 지날 때까지 보낸다. 새 형식 `C <차선별 ico+valid 쌍> <남은 m>`(예 `1353,03,03,0322 310`, 쉼표=차선). 남은 m는 차선 줄을 읽는 순간의 회전 m 기준으로 회전 m가 준 만큼 줄여 어림, 15m 지나면 끝, 회전이 바뀌면(재탐색·종류 다름·m 증가) 버림, 회전 m를 못 따라가면 15초만. `vari:[0-9]+` 허용, 모르는 방향은 뺌. 읽는 순간 회전에 묶는 이유: 다음 조회 때 묶으면 그 사이 바뀐 회전(에뮬레이터 8-destination)에 붙었음.
+- 앱: `MapMotionView.drawLanes`를 회전 카드 밑 → 지도 아래 가운데 막대로. 추천이 있으면 추천 차선 밝게·경로 차선 중간 톤, 추천이 없으면(직진) 경로 차선 밝게, 나머지 회색. 칸마다 모든 방향 화살표를 겹쳐 그리고 강조 방향은 진하게. `HomeActivity`의 1.0.64 차선 붙잡기는 도우미로 옮겨 삭제, 기록 키에서 남은 m 제외. `Map2dView.setLaneCount`로 막대 자리에 이름표를 놓지 않음.
+- 건물 이름 깜빡임: `Map2dView.placeLabels`가 프레임마다 처음부터 겹침을 다시 따져 비슷한 이름이 번갈아 이김 → 지난 프레임에 보인 이름(지도 좌표 `x,y`로 기억, 큰 그림을 다시 만들어도 같음)을 같은 단계에서 먼저 놓는다(객체 생성 없음, 최대 64개).
+- 확인: `tools/test_nav_lanes.py`(새 형식·직진 교차로·지나감·재탐색·vari:1 추가) 통과, `emu_tbt.py` 문제 0(7b `lanes=1353,03,03,0322 310`, 8-destination 차선 없음), 사진 `private/emu/tbt-20261217-194333/7b-city-typ0.png`. 건물 이름 깜빡임은 차에서 확인 필요.
+- 산출: `deliverables/검수전/k8home-1.0.65.apk`(293), `Gen5W-ccNC-Home-NEMESIS-1.0.65-USB.zip`(sha256 43291b35…7a81). 다음 시동 때 `tools/car_visit.ps1 -Version 1.0.65`로 설치(도우미 포함이라 APK만으로는 차선 안 나옴).
+
+## 1.0.64 · 홈 2D 지도 회전 지점 경로선 사라짐·추천 차선 3초 만에 사라짐·차선별 방향 표시 (2026-12-17, 실차 확인)
+
+- 실차 1.0.63 로그(`private/vehicle/route-1217-1907/`, 포항): 회전 지점 1~2초 전과 지난 직후(순정 목록이 첫 m 0으로 4초쯤 남음)마다 `K8Map2d route none`. 추천 차선은 `lanes=100`이 3초 뒤(26m) 사라짐 — 순정 `[NEngRG][P][Lane]`은 교차로마다 한 번(약 150m 앞)만 찍히는데 도우미 `lanePart`가 8초·`laneRd-25m`에서 지움.
+- PC 진단 `tools/map2d_route_sim/NearTurnProbe.java`(`run.py --probe … --pack private/map2d/korea.pack`): 남은 8m까지 경로선 없음 1% 안팎 → 3m 12% · 0m 25% · 지난 뒤 옛 목록 67~73%.
+- 수정: ① `Map2dView.retraceNow` — 새 계산이 null이면 직전 선(지도 좌표)을 12초·250m 안에서 유지(`route hold` 로그). ② `HomeActivity` — 도우미가 차선을 지워도 같은 회전(ico·dn)이고 거리가 줄어드는 동안 마지막 차선 유지(`MapMotionView` 2.4초 만료는 매 응답마다 갱신). ③ 차선별 방향: 도우미가 `C <추천표시> <차선별 ico>`(예 `0001 15,0,0,02`, 쉼표=차선, 숫자=순정 ico 0직진·1좌·2우·3왼쪽·4오른쪽·5U턴)로 보내고 카드가 추천 아닌 차선·방향도 회색 화살표로 그림(추천 차선의 다른 방향은 흐리게). 옛 도우미면 예전처럼 추천만.
+- 확인: `tools/test_nav_lanes.py` 통과(기대값 갱신), `emu_tbt.py` 문제 0(7b 장면 `lanes=0001 15,0,0,02`, 사진 `private/emu/tbt-20261217-191436/7b-city-typ0.png`), `emu_map2d.cjs --list` 경로선 끝난 이유 `… 2/3 dest → hold 2/3 dest → 1/2 dest`(1.0.63은 `none`). bar_guard 32개 일치(빌드 때 `K8_PLAYWRIGHT` 필요).
+- 산출: `deliverables/검수전/k8home-1.0.64.apk`(292), `Gen5W-ccNC-Home-NEMESIS-1.0.64-USB.zip`(sha256 af3c6ebc…3a1d). 19:18 `car_visit.ps1 -Version 1.0.64`로 차 설치(도우미 새로 뜸, 내비 로그 읽기 권한 OK).
+
+## 1.0.63 · 홈 2D 지도 정차 중 쉬지 않고 다시 그리던 문제 + 주행 중 초당 30번 제한 (2026-12-17, 실차 정차 확인)
+
+- **실차 결과(18:46, 정차·홈 화면·길안내 중, `adb push` + `pm install -r`로 APK만 설치)**: 10초 다시 그리기 1.0.62 618번 → 1.0.63 20~21번, 앱 CPU 812틱 → 51~59틱(약 93% 감소, `top` 1%). 앱 꺼짐·오류 0, 화면 정상(`private/vehicle/check-1217-1825/screen-1063.png`). 주행 중 효과·끊김은 아직 미확인.
+- 실차 읽기 검사(`private/vehicle/check-1217-1825/`, 1.0.62, 정차·홈 화면): 우리 앱 UI 스레드가 CPU 1코어의 약 77%(10초 766틱), 화면 다시 그리기 10초 614번(초당 61). 순정 내비는 2~4%. 앱 꺼짐·ANR 0건, 도우미·다른 모듈 소켓 정상, 메모리 2.1GB·/data 217MB 여유. 설치 직후 1번 `DATCManager.ensureAddListener` NPE(공조 서비스 준비 전, 홈 복귀 때 다시 연결).
+- 원인: `Map2dView.setFix`가 GPS(1초)마다 `toT = now + gap`으로 1초짜리 보간을 걸어 `onDraw`의 `moving`이 늘 참 → `postInvalidateOnAnimation` 무한. KitKat에서는 지도 한 칸만 바뀌어도 창 전체(WebView 포함)를 다시 그려 비쌈.
+- 수정: 거의 안 움직였고(1.5m 이하) 차속 0~3km/h면 보간 없이 지금 보이는 자리에 둔다(`toX/toY/toH = from…`, `toT = now`). 주행 중은 그대로.
+- 확인: `emu_map2d.cjs`에 `--still <초>` 추가(같은 자리 GPS만 보내고 `dumpsys gfxinfo` 프레임 수). 서울 시청 자료·`--kmh 0 --still 15`: 1.0.62 356번(초당 23.7, 에뮬레이터는 소프트웨어 그리기라 차보다 느림) → 1.0.63 31번(초당 2.1). 주행 `--kmh 43 --list` 사진 정상(`private/emu/map2d-20261217-093357/`).
+- 주행 중 다시 그리기 제한: `onDraw` 끝의 `postInvalidateOnAnimation`(화면 주기 60번) → `frameTick`을 `postOnAnimationDelayed`로 초당 30번(차속 0~20km/h는 20번, 겹침 방지 `removeCallbacks`). 지도 그리기 자체는 프레임당 평균 430µs·객체 0(`--stats`)이라 비용은 창 전체(WebView) 다시 그리기 쪽으로 추정 → 효과가 부족하면 지도를 별도 그림판(SurfaceView·작업 스레드)으로 떼는 안이 다음 후보.
+  에뮬레이터는 소프트웨어 그리기라 초당 24번 이상을 못 내 제한 효과가 거의 안 보임(43km/h 22.3→21.7, 10km/h 24.3→21.8). 실제 효과는 차에서.
+- 산출: `deliverables/검수전/k8home-1.0.63.apk`(291). 차에서 볼 것: 정차 중·주행 중 `top`에서 `io.github.k8home` CPU(1.0.62 정차 약 20%/전체), `dumpsys gfxinfo io.github.k8home`의 frames rendered 10초 차이(정차 한 자릿수, 주행 약 300 이하).
+
+## 1.0.62 · 상단 시계 크기 복원 (2026-12-17)
+
+- 1.0.53 이전 시계 숫자 2.64vw와 AM/PM 0.6em을 복원했다. 운전자 이름·날짜는 1.77vw를 유지했다. 설정의 홈 미리보기도 같은 비율로 조정했다. 시계 칸과 대기 화면은 그대로다.
+- 32개 화면 상하단바 기준 일치, Chrome 30 검사 0곳. 1920×720에서 오전·오후·24시간제의 상태 아이콘과 시계 겹침 없음.
+
+## 1.0.61 · 홈 2D 지도 경로 범위와 추천 차선 (2026-12-17, 실차 정차 확인)
+
+- 실차 정차 중 2D 지도와 목적지·거리·도착 시간 표시를 확인했다. 해당 구간에는 순정 회전·차선 기록이 없어 주행 중 경로선과 차선 강조는 미확인이다. 검색 결과 목록에 장소 상세용 하단바가 나타나는 현상도 확인했다.
+
+- 현재 축척에 따라 경로선을 시내 1km, 간선 2km, 고속 3km까지 계산한다. 순정 전체 좌표를 받는 기능은 아니다. 기존 지도 자료와 순정의 남은 회전 목록을 쓰며, 마지막 안내 뒤 60m 제한과 갈림길·도로명 불일치 중단을 유지한다.
+- 길안내 중에만 그림을 그린 뒤 작업 스레드에서 진행 방향과 회전별로 최대 6칸을 추가한다. 화면 밖은 도로와 도로명만 풀고 이전 칸을 재사용한다. 미리 읽을 방향은 실제 선을 그리는 근거로 쓰지 않는다. 지도 자료 형식은 그대로다.
+- 순정 `[NEngRG][P][Lane]` 기록의 `valid:2`를 추천으로 해석한 시험 기능이다. 회전과 방향·거리가 맞을 때만 `navtbt` 끝에 선택 항목 `C 0001` 등을 붙인다. 0은 추천하지 않은 칸이며 통행 금지라는 뜻은 아니다. 좌우 순서와 추천 값은 실차 순정 화면 대조가 필요하다. 차선 종료는 회전 종료와 분리했다.
+- PC 검사에 `python tools/test_nav_lanes.py`와 `python tools/map2d_route_sim/run.py --probe tools/map2d_route_sim/RangeProbe.java --pack <전국지도>`를 추가했다. 에뮬레이터에서는 `tools/emu_tbt.py`의 7b 장면에서 4개 차선 중 오른쪽 끝 추천, 8 장면에서 사라짐을 확인한다.
+
+## 1.0.60 · 홈 2D 지도 도로 자석(표시 전용 맵 매칭) (2026-12-17, Claude, 실차 미확인)
+
+- **도로 자석**(`Map2dRoute.snap`, `Map2dView.snapTarget`·`shownPos`·`shownHeading`): GPS 가 올 때마다(1초) 반경 28m 안에서 진행 방향(±50°)·일방에 맞는 도로 구간을 골라(거리 + 방향 차×0.35, 통로·보행로 +8m, 직전 조각 −5·같은 이름·등급 −3.5·경로선 시작 도로 −3 덤) 그 차이를 보정값으로. 12m 안은 완전히, 28m 까지 점점 약하게, 밖은 GPS 그대로. 방향은 도로와 15° 안이면 도로 방위(30° 까지 약하게). 보정값은 위치 보간과 같은 시간에 옛 값→새 값으로 옮겨 튀지 않음. 거의 멈춤(1.5m 미만·3km/h 이하)이면 보정값 유지. 큰 그림이 바뀌면 조각 번호 초기화.
+- **경로선 계산은 그대로 GPS 원래 위치·방향**(정확도 시험 숫자 같음). 화면(지도·이름표·큰 그림 기준점)만 보정 위치.
+- 진단 로그: `K8Map2d snap road d=<m>` / `snap free`(붙음·떨어짐이 바뀔 때만). 시험 기록일 때 GPS 마다 `snapfix raw=… disp=… h= dh= c=`.
+- 에뮬레이터 `emu_map2d.cjs --noise <m>`(이어지는 GPS 오차, 씨앗 고정)·`--nosnap`(끄고 비교, `emu_map2d_snap` 인텐트 값 — 차에서는 늘 켜짐). `--stats` 끝에 '도로 자석' 줄.
+
+| 세종대로 121번 GPS | 자석 끔 | 자석 켬 |
+|---|---|---|
+| 흔들림 5m: 길에서 떨어진 거리 평균·95% | 3.8m·8.5m | **0.6m·2.3m** |
+| 흔들림 5m: 방향 흔들림(1초)·방향 오차 | 2.9°·2.7° | **0.3°·1.0°** |
+| 흔들림 10m: 거리 평균·95% / 방향 흔들림 | 7.5m·16.0m / 5.6° | **1.3m·5.4m / 0.8°** |
+
+  흔들림 없음에서 화면 0.6m 는 시험 경로 좌표와 지도 도로선 차이(오차 아님). 10m 에서 크게 벗어난 2번은 세종로 사거리 직전 오른쪽 길(우회전 차로 쪽)에 붙은 것.
+- 성능: 자석 계산 GPS 1번 63~106µs(최대 0.5ms)·**객체 0**, 프레임 평균 399~478µs·**프레임당 객체 0**(시내·고속, 흔들림 0·5·10m). 1~4순위 그대로: 경로선 PC 866회 74.2%·20.0m·9.9%, `emu_tbt.py` 23장면 문제 0, 상하단 32화면 같음, Chrome 30 0곳. 지도 자료는 1.0.59판 그대로.
+- 산출: `deliverables/검수전/k8home-1.0.60.apk`(288), `Gen5W-ccNC-Home-NEMESIS-1.0.60-USB.zip`(sha256 35a3089b…a3a1).
+- **차에서 볼 것**: 순정 GPS 방송이 이미 순정 내비가 도로에 붙인 좌표일 수도 있음(그럼 효과 작음). 고가·지하차도 아래위 길, 나란한 측도에서 차가 엉뚱한 길로 옮겨 가는지, `snap free` 가 잦은지.
+
+## 1.0.59 · 홈 2D 지도 건물 이름 늘리기 (2026-12-17, Claude, 실차 미확인)
+
+- **지도 자료**(`tools/map2d_build.py`): 이름 없는 건물 안의 가게·사무실 점(L_OTHER)을 건물 이름으로 올림. 하나뿐이거나 점수(호텔·박물관·교회 3 > 사무실·은행·치과·약국 2 > 그 밖 1)가 가장 높은 것이 하나일 때만(같은 급 가게가 여럿인 상가는 짐작 안 함). 병원·관공서·큰 가게 등 중요 장소 점이 이미 든 건물, 주차장·ATM·관리사무소 같은 시설은 제외. 올린 점은 따로 이름표를 안 냄(중복 없음). 건물 윤곽 단순화 0.37m(화면 1픽셀 미만, 점 -2%). 전국 44,220개 승격, 150.9MB(바다 포함, 형식·앱 읽기 같음).
+- 이름 있는 건물: 서울 시청 760→2138, 강남역 243→986, 부산 서면 40→130, 포항 60→65(원래 가게 점이 적음). 비교 도구(로컬) `private/map4/pack_stats.py <옛 pack> <새 pack>`.
+- **그리기**(`Map2dView`): 작은 가게(중요도 3) 4→7개, 동네 이름(0~2)은 따로 2개. 후보가 늘어 고속 프레임이 0.48→1.12ms 로 늘었던 것을 작업 스레드에서 줄임: 큰 그림 밖 이름표 빼기 + 더 중요한 이름표와 어느 방향으로 돌려도 늘 겹치는 이름표 빼기(`thinLabels`, int 배열만), 단계별 시작 자리(`labelFrom`).
+- 측정(세종대로, `emu_map2d.cjs --list --stats --noshot`): 시내 평균 402µs·최대 2.2ms, 고속 456~468µs·최대 2.5~3.1ms, **프레임당 객체 0**(1.0.58: 451µs·3.2ms / 479µs·2.9ms). 화면 이름표 13→18개(시작 장면), 겹침 없음.
+- 1~3순위 그대로: 경로선 PC 866회 74.2%·20.0m·9.9%(같음), 광안리 바다 칸·면 수 같음, `emu_tbt.py` 23장면 문제 0, 상하단 32화면 같음, Chrome 30 0곳.
+- 산출: `deliverables/검수전/k8home-1.0.59.apk`(287), `Gen5W-ccNC-Home-NEMESIS-1.0.59-USB.zip`(sha256 34faec4a…90d0), 지도 `지도자료-USB/K8Home/map2d/k8map2d.pack`(1.0.59판, 1.0.58판은 `private/map4/k8map2d-1.0.58.pack`). **차에 새 지도 자료도 같이 복사해야 건물 이름이 늘어남**(앱만 바꾸면 이름표 수 제한만 바뀜).
+
+## 1.0.58 · 홈 2D 지도 빠르게 — UI 스레드 객체 생성 0·바다 지도 자료·경로선 개편 반영 (2026-12-17, Claude + 네온, 실차 미확인)
+
+- **UI 스레드 0-할당**(`Map2dView`·`Map2dRoute`): 위치 배열·글자 자리 상자(RectF 미리 48개)·도로 이름 중복 검사·경로선/꺾쇠/회전 화살표 Path·큰 그림 일감(RenderJob)을 필드로 다시 씀. 꺾쇠는 Path 하나로 한 번에, 도로 이름 놓을 가장 긴 구간은 작업 스레드에서 미리. 경로 계산은 그래프를 `freeze()`(박싱 없는 배열·점 색인·조각 경계 상자)하고 작업 공간(`Work`)을 다시 써서 돌려줄 Result 말고는 안 만듦. 경로 결과는 바뀌지 않음(PC 866회 숫자 그대로).
+- **작업 스레드 큰 그림**: 건물·장소 이름표(글자 폭 재기)를 칸마다 한 번만 만들어 칸에 붙여 둠, 칸 묶음이 같으면 경로 그래프 다시 안 만듦, 면 Path·Paint 재사용.
+- **에뮬레이터 측정**(`node tools/emu_map2d.cjs --list --stats --noshot --kmh 43|95`, 세종대로 주행, 바다 포함 전국 팩):
+
+| | 1.0.57 시내/고속 | 1.0.58 시내/고속 |
+|---|---|---|
+| 프레임 그리기 평균 · 95% | 922·1600µs / 1403·2300µs | 451·900µs / 479·850µs |
+| 프레임 최대 | 14.9ms / 16.3ms | 3.2ms / 2.9ms |
+| 프레임당 객체 생성 | 평균 50.5 / 69.4개(모든 프레임) | **0개**(1507 / 1643프레임 모두) |
+| 경로 계산 1회 | 585µs·객체 109 / 877µs·136 | 232µs·2.3 / 268µs·2.2 |
+| 큰 그림 다시 그리기(따뜻한 상태) | 약 155ms / 190ms | 약 45ms / 35~70ms |
+
+- 부산 광안리 바다 구간 95km/h 주행 2139프레임 객체 0·오류 0, 바다·해안선 주야간 정상. `emu_tbt.py` 문제 0(첫 번째 실행은 과속 경보 거리 값이 늦게 와 1건 → 다시 실행 0건, 지도 코드와 무관), 상하단 32화면 일치, Chrome 30 검사 0곳.
+- 측정 기록은 에뮬레이터 전용 인텐트 `--ez emu_map2d_stats true`(차에선 꺼짐) → 로그 `K8Map2d stats draw … | trace …`. 큰 그림 로그에 단계별 ms(`tiles·areas+bld·roads·sort·graph`) 추가.
+- 같이 반영(1.0.57 뒤 PC 작업, 앱 형식 같음): 경로선 갈림길 채점 개편(angle 역방위+180 진입 방위·다음 회전 방위·도로 이름·고가/지하차도 층·1·2등 애매하면 끊기) → PC 866회 맞음 74.2%·평균 틀림 20.0m·틀린 판 9.9%. 지도 자료 바다·해안선(`map2d_build.py --water-shp`, OSM water-polygons-split-3857, 해안 바깥 4칸 전체 바다) → 151.7MB, 검수 USB 지도 자료 교체.
+- 산출: `deliverables/검수전/k8home-1.0.58.apk`(버전 286), `Gen5W-ccNC-Home-NEMESIS-1.0.58-USB.zip`(SHA256 972565a3…68d3), 지도 자료 `deliverables/검수전/지도자료-USB/K8Home/map2d/k8map2d.pack`(바다 포함). 차량 설치 없음.
+
+## 1.0.57 · 홈 2D 지도 경로선 개선 — 순정 회전 목록 5개·갈림길 고르기·거리 지연 보정 (2026-12-17, Claude + 네온 의논, 실차 미확인)
+
+- 1.0.56 직접 그린 홈 지도의 경로선 한계를 네온(Gemini 4 Neon)과 의논해 개선. 자세히 [홈지도-2D-연구.md](홈지도-2D-연구.md) "1.0.57 경로선 개선".
+- 도우미 `NaviInfoWatch` 가 순정 남은 회전 목록 5개(종류·거리·회전 뒤 도로 이름·angle)를 넘김(`navtbt` 끝 `L n;…`), 앱 버퍼 1024B. `Map2dRoute` 창 안 최적 갈림길·20m 방위·이름 가산·통로 감점·이름 모순 시 끊기. 앱·지도에서 회전 거리 지연 보정. 지도 자료 `oneway=-1`·회전교차로.
+- PC 시험 `tools/map2d_route_sim/run.py`(한국 6곳 866회): 맞게 그린 비율 50.2% → 74.1%, 30m 넘게 틀린 판 32.8% → 13.6%. 에뮬레이터 `emu_tbt.py` 문제 0(10b 목록 장면 추가), `emu_map2d.cjs --list` 경로선 안정.
+- angle 뜻은 확정 못 해 기록만(`K8Map2d turns … heading=`). 차 아이콘 도로 붙이기·터널 추측은 보류.
+- 산출: `deliverables/검수전/k8home-1.0.57.apk`(버전 285), `Gen5W-ccNC-Home-NEMESIS-1.0.57-USB.zip`, 지도 자료 `deliverables/검수전/지도자료-USB/K8Home/map2d/k8map2d.pack`(1.0.57 로 다시 만듦, 형식 같음). 차량 설치 없음.
+
+## 1.0.56 · 홈 지도 직접 그리기(시험) — 주행 방향 2D·건물명·ccNC 경로선 (2026-12-16, 실차 미확인)
+
+- 설정 › 홈 카드 › 홈 지도 직접 그리기 (시험), 기본 꺼짐. 켜고 지도 자료가 있으면 홈 지도 칸에 순정 3D 대신 직접 그린 2D 지도(OSM 도로·건물·이름, 청록 경로선·흰 회전 화살표). 위치·방향은 순정 GPS 방송, 경로선은 순정 다음 회전으로 어림. 자세히 [홈지도-2D-연구.md](홈지도-2D-연구.md).
+- 새 파일 `Map2dData`·`Map2dStore`·`Map2dView`·`Map2dRoute.java`, `tools/map2d_build.py`(OSM → k8map2d.pack, 한국 전체 148.6MB), `tools/emu_map2d.cjs`(에뮬레이터 주행 시험), `tools/car_navi_engine.ps1`(순정 엔진 읽기 전용 수집, `car_visit.ps1 -NaviEngine`). StockRoute 에 HEADING·GPS 알림.
+- 산출: `deliverables/검수전/k8home-1.0.56.apk`(버전 284), `Gen5W-ccNC-Home-NEMESIS-1.0.56-USB.zip`(SHA256 35089d68…f4df), 지도 자료 `deliverables/검수전/지도자료-USB/K8Home/map2d/k8map2d.pack`. 지도 처리 도구는 `%LOCALAPPDATA%\k8-tools\mapenv`(osmium), 원본 OSM `%LOCALAPPDATA%\k8-tools\osm`.
+- 확인: 에뮬레이터 주야간 주행(260·90m 앞 우회전 경로선 맞음, 한 장 그리기 0.2초, 95km/h 축소, 켜기·끄기 오류 없음), PC 300화면 오류 0, 상하단 32화면 일치, Chrome 30 검사 0곳. 차량 설치 없음.
+
+## 1.0.55 · PC 예시 경로선과 직접 그린 2D 시안 (2026-12-16, 실차 홈 지도 유지)
+
+- PC 홈·지도와 설정 축소 그림의 예시 경로를 기아 ccNC 길안내 참고 화면에서 확인한 청록색(#38a3ad)과 흰 진행 화살표로 통일. 실차 홈은 StockMapPreview에 순정 내비가 그리는 화면으로 그대로 유지. PC 시안의 가상 건물과 도로는 앱에 연결하지 않음.
+- 차량 기록에서 전체 지도는 HEADINGUP·NORTHUP, 홈은 BIRDVIEW 200m, 경로 스타일은 각각 traffic·home_kia. 전체 지도를 홈 칸에 직접 붙이는 기능이나 도로를 따라가는 연속 좌표는 확인되지 않음. 근거는 로컬 captures/qa/홈지도-분석-1.0.54.md.
+- 별도 PC 시안은 deliverables/검수전/ccNC-2D-홈지도-PC시안.html(저장소 사본 `docs/map2d-concept.html`). 주야간, 건물명, 안내, 회전 거리 변경 확인. PC 300화면 오류 0, 상하단 32화면 기준 일치, Chrome 30 정적 검사 0곳. 버전 283 APK와 USB 검수본 생성. 차량 설치 없음.
+- **이어서 하기: [홈지도-2D-연구.md](홈지도-2D-연구.md)**. 순정 자바 쪽엔 경로 좌표 함수가 없고 엔진과 메시지로만 대화하므로 엔진 파일이 필요. 엔진은 `/storage/navi/navi/BIN/G40/libExSLNavi.so`(읽기 전용 파티션, PC 수집본에 없음). 다음 차 방문 때 `tools/car_visit.ps1 -NaviEngine`(새 `tools/car_navi_engine.ps1`, ls·pull 만, 에뮬레이터 가짜 폴더 시험 통과)으로 엔진·스킨·`STYLE_KEY_ID.db` 를 받아 PC 에서 `home_kia`·홈 3D·200m 설정 위치를 찾는다.
+
+## 1.0.54 · 상단 운전자 이름·날짜·시각 정렬 (2026-12-16, 실차 미확인)
+
+- 운전자 이름 기준 1.77vw, 줄 높이 1.38로 통일. Chrome 30에서 실제 글자 중심이 2px 차이 나던 부분을 이름·날짜에만 보정. 1920×720 에뮬레이터 홈·전체 메뉴에서 글자 중심은 각각 45, 45, 44.5px.
+- PC 12·24시간 확인, 300화면 오류 0, 상하단 32화면 기준 일치, Chrome 30 검사 0곳. 버전 282 APK와 USB는 `deliverables/검수전/`에 저장. 최종 USB SHA256 `734b27468e6c63185d9dcb87eb6487fd1527e393df678019d58757f7b10920e3`.
+
+## 1.0.53 · 상단 시계와 날짜 크기 통일 (2026-12-16, 실차 미확인)
+
+- 상단 시계 숫자·AM/PM과 날짜를 같은 1.62vw로 표시. 기존 시계 칸과 상하단바 기준 유지. 홈 축소 그림에도 반영. 대기 화면의 큰 시계는 그대로.
+- 12·24시간 모두 1280 화면에서 20.736px 확인. PC 300화면 오류 0, 상하단바 32화면 일치, Chrome 30 검사 0곳. 버전 281 APK·USB는 `deliverables/검수전/`에 저장.
+
+## 1.0.52 · 홈 카드·주야간 테마·대기 시계·주행 통계와 PC 검수 (2026-12-16, 실차 미확인)
+
+- 1.0.51 작업을 유지하고 버전 280으로 빌드. `deliverables/검수전/`에 서명 APK와 홈 USB 묶음. USB SHA256 `cfc20ab8d3b0f21da7c4c49741797ee6be53d7de2ce1bd80513e15b5f29fb4d5`. 정식 배포·차량 설치 없음.
+- 화면·테마에서 주야간 분리, 홈 카드에서 크기 3종과 좌우 이동, 오른쪽 홈 축소 그림(예시 지도), 대기 화면에서 슬림 시계, 기본 지도 분할에서 별표 첫 페이지, 고급에서 기기 내 테마 설정 1개 백업·복원. 주행 통계는 열 때와 새로고침 때만 읽음. 평균 연비는 차량 제공값이며 시동별 계산값으로 단정하지 않음.
+- 주간 지도 숫자 대비, 전환 시간, 분할 칸 간격과 글자 크기 조정. 차량 상태와 마이 드라이브는 한·영·스페인어 전환. 616×602 시험 칸과 현재 버전 APK 자동 선택. 시험 절차와 사용법은 [PC 검수](PC-검수.md).
+- 최종 PC 검사 30조합 × 10화면 오류 0, 반복 100회. 별도 300회 순회 시 자바스크립트 메모리 2.6 → 2.8MB. Chrome 30 에뮬레이터에서 홈 화살표·대기 선택지 정렬 수정 확인, 6화면 페이지 오류 0. 상하단 32개 기준 일치, Chrome 30 검사 0곳.
+- 에뮬레이터에서 그리기 36건, 분할 호스트 엑셀 48% → 0% 세 번, 도우미 ExSL 및 내비 재생(typ:0 310m → 470m 포함) 통과. 실차는 시동 재시작 뒤 핸들 버튼·경로·단속 안내, 터치·페달·브레이크 지연, 통계 수신값 확인 필요.
+
+## 1.0.51 · 검색 → 장소 지도에서 하단바 유지 + 목적지 설정·경유지 추가·위치 저장·주차장 단추 (2026-12-16, 차 확인 전, 미커밋)
+
+- 사용자 보고(실차 사진, 분할 중): 검색에서 장소(명가숯불갈비)를 고른 뒤 나오는 순정 장소 지도(위 장소 띠·전화, 아래 목적지 설정/경유지 추가/위치 저장/주차장)에서 하단바가 사라짐.
+- 원인: 이 화면은 ExSL 장면 `Search_Places_Result`(실차 12-05 로그: Search_Places → Search_Places_Result 4초 → Map_Overview)라 도우미가 `sub` 로 답해 하단바를 뗐다.
+- 도우미 `readNaviState`: `Search_Places_Result`(경로 선택 대기 아님)면 좌표 찍기 단추 자리(전체 `STOCK_PICK_POINTS`·분할 `_SPLIT`, 사진으로 분할 자리 일치 확인)를 채우고 `poi 1111`.
+- 앱 `NavBarService`: `poi` 답이면(항상 표시 설정일 때) 하위 화면 판정(방송 screen·지도 아님·ExSL)을 무시하고 하단바를 붙인 채(검색으로 내려 둔 상태면 `resumeOverlay`) 마스크 `목적지 설정·(길안내 중이면 경유지 추가)·위치 저장` + 8번째 새 단추 `주차장`(navbar.html `data-pick="4"` → 순정 4번째 자리 탭). 항상 표시가 꺼져 있으면 예전처럼 뗀다.
+- 확인: `helper_exsl_emu.py`(장소 지도 장면 추가) 통과 `map → sub Search_Places → poi 1111 → route-sel → map`, bar_guard·c30_check 0, 하단바 캡처 `captures/poi/`. 산출 `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.51-USB.zip`.
+- 차에서 볼 것: 검색 → 장소 고름 → 하단바 유지·4단추(분할/전체 둘 다) → 각 단추가 순정 단추를 누르는지(목적지 설정 → 경로 선택 3단추). 혹시 `Search_Places_Result` 가 목록 화면이면 하단바가 목록 아래를 가림 → 진단 로그 `exsl scene` 줄로 확인.
+
+## 1.0.50 · 차량 상태·분할 마이 드라이브 네이티브 Canvas + 4분할 직송 RemoteViews 전환 + 엑셀 30ms 직접 읽기 (2026-12-16)
+
+- **원인 규명 (실차 `imu2.csv` + 파이프라인 분석)**:
+  - 오늘 `imu2.csv`에서 `tm_hscan_service.getAccelPdlVal()` 자체는 `31% → 0%`가 1틱(`98ms`) 만에 즉시 떨어지나, 기존 `SplitWidget`의 `dirty=0` 조기 초기화가 WebView 비동기 커밋 도중 마지막 `0%` 프레임을 삼키고, WebView+JPEG 파일+ContentProvider+호스트 디코딩에 ~200~290ms 고정 지연이 발생.
+- **네이티브 직송 구조 (`NativeSplitWidget.java`, `k8_split_tiled.xml`, `k8_split_mydrive_tiled.xml`)**:
+  - WebView·JPEG·디스크·ContentProvider 완전 제거. 전용 백그라운드 스레드에서 `783×765` 논리 좌표계로 `616×602` `RGB_565` Canvas에 직접 그린 뒤, 4개 가로 띠(`151+151+150+150`, 각 ~185KB) 중 픽셀이 바뀐 띠만 최대 2개씩(`≤372KB`) `RemoteViews.setImageViewBitmap()`으로 직송. 진행 중 변경 시 완료 즉시 최신 상태로 1회 재렌더해 마지막 프레임 누락 원천 차단.
+- **차량 상태 (`VehicleRenderer.java`, `VehicleWidget.java`, `StockBody.java`)**:
+  - 기존 제미나이 B2 디자인 1:1 네이티브 Canvas 구현. `StockBody`의 `pollBrake`를 `readSlow()`와 분리된 전용 30ms 스레드(`K8BrakePoll`)로 이동하고 문·등화·창문·주차 알림을 즉시 통지.
+- **분할 마이 드라이브 (`MyDriveRenderer.java`, `MyDriveWidget.java`)**:
+  - 기존 클로드 A 디자인 1:1 네이티브 Canvas 구현 + 기존 4개 터치 히트박스 그대로 유지. `POLL_MS=35ms` + 전용 경량 스레드(`K8DirectPedal`)가 `tm_hscan_service.getAccelPdlVal()`(읽기 전용)을 `30ms`로 직접 읽어 페달 급이탈 시 즉시 `0%` 반영(데모·미지원 시 모듈 값 자동 폴백).
+  - `SplitWidget.java`의 `if (changed && drawOnlyWhenChanged()) dirty = 0;` 회귀 방지도 함께 제거.
+
+## 보류 · 순정 전화 팝업 숨기고 우리 통화 카드만 쓰기 (2026-12-16, 사용자 "나중에 진행")
+
+- 요청: 전화 걸 때 순정 팝업(발신 중 + X, X로 발신 종료 안 됨)·전화 받을 때 순정 수신 팝업을 안 뜨게 하고 우리 통화 카드만 표시.
+- 순정 수신 팝업 = `HKMC_BtPhoneContacts.odex`의 `InCallAlert`(난독 `com/android/phone/utils/ab`, `NotificationMgr`(`utils/j`)의 `a(aO)`에서 `ab.a(MobisBTCallInfo)`, `aN()`에서 `ab.k(Context)`로 띄움, 창 종류 0x7d8). 앱 밖에서 끄는 깨끗한 방법 없음(숨김 조건은 동의 화면·프로필 FRS 등 시스템 상태뿐).
+- 예전 시도: `research/k8-nowplaying-overlay/docs/FIELD_TEST_NEXT.md`(2026-11-18) — odex 패치 1차(창 생략→벨소리·이름 안내 빠짐), 2차(화면 밖·터치 통과, 차 적용), 4차(크기 0 창, 미시험). 분할화면 패치와 함께 "전화 올 때 화면 까맣게" 간헐 발생 → 둘 다 원본 복구. 패치 파일 `k8-nowplaying-overlay/private/btpatch/`. 받기·거절·끊기 버튼 코드 `k8-nowplaying-overlay/src/.../CallProbe.java`(`BluetoothHfDevice` `answer()`/`hangup()`, 실차 동작 기록 없음).
+- 다시 할 때 순서: ① PC 수집본(`private/vehicle/visit-20261130-175925/.../HKMC_BtPhoneContacts.odex`) md5를 예전 원본 `3cbade0283adc670514d77ce9ab59ee7`과 비교(같으면 patch4 재사용, v40이면 위치 다시 찾기) ② 우리 `CallBannerView`에 받기·거절·끊기 이식 ③ 차에서 patch4 + 전화 1통(까만 화면·벨소리 확인). odex 교체·통화 명령은 차 시스템 변경이라 사용자 별도 승인 필요.
+
+## 1.0.49 · 홈 지도 뒤 카드(그다음 회전) `typ:0`·`-b system` 완전 수정 + 위젯 반응 속도 초고속화 (2026-12-16)
+
+- **홈 지도 뒤 카드(그다음 회전) 방향·거리 상시 표시 (`helper/src/io/github/k8home/helper/NaviInfoWatch.java`)**:
+  - 실차 `1.0.48` 로그 확인: 시내 주행 중 `I/Navi`가 0.6초마다 `[TBT][Items] typ:0 1 ...`과 `typ:0 2 ... sd:<m> ico:<번호>`를 찍지만 기존 `NaviInfoWatch`가 `typ:1`만 받아 5초 뒤 계기판 폴백으로 넘어가며 뒤 카드가 사라지거나 거리가 빠졌음.
+  - 수정: `parseNextTurn`·`parseSecondTurn`·`watch()` 필터가 `typ:0`과 `typ:1` 모두 파싱(`ico:103` 목적지 파싱도 유지)하고, `-b system`을 함께 읽어 계기판 폴백(`ClusterService.updateTBTSubInfo2C()`·`updateNaviWarnDist()`)에서도 그다음 회전 거리와 단속 거리를 확보.
+- **차량 상태·마이 드라이브 위젯 반응 속도 초고속화 (`SplitWidget.java`, `VehicleWidget.java`, `MyDriveWidget.java`, `StockBody.java`, `assets/split_panel.html`)**:
+  - `SplitWidget`: JPEG 위젯에 `RGB_565` 풀링 더블버퍼(740KB, 할당·GC 0) + JPEG q=85 + `sendLock` 최신 프레임 유지(드롭 버퍼 즉시 반환) + `ValueCallback` 즉시 `requestDraw(0)` + 미반영 시 `25ms` 고속 재시도 + 변경 기반 위젯 `drawMult=2.0f`.
+  - `VehicleWidget`(60ms, 중복 `requestDraw(60)` 제거), `MyDriveWidget`(50ms, 선행 `requestDraw(0)` 제거), `StockBody`(`POLL_MS` 150ms, `pollBrake` 40ms).
+  - `assets/split_panel.html`: `mdSpeedo()` 정적 눈금·트랙 캐시 후 동적 호·점 속성만 인플레이스 갱신.
+
+## 1.0.48 · 차량 상태 주행 시간·주행 거리 연동 + 위젯 반응 속도 대폭 개선 (2026-12-16)
+
+- **주행 시간·주행 거리 연동 (`StockBody.java`, `assets/split_panel.html`)**:
+  - 실차 `tm_hscan_service`의 `getCarInfoEnginRunTime()`(초 단위 실시간 증가, 폴백 `getEngineRunningTime()`) → `tmin`(분 단위)과 `getOdometer(0) - getStartOdometer(0)` → `trip`(0.1km 단위)을 읽어 JSON에 출력. `split_panel.html`은 `0` 값(`0:00`, `0.0 km`)도 정상 표시.
+- **위젯 반응 속도 대폭 개선 (`SplitWidget.java`, `SplitFrames.java`, `VehicleWidget.java`, `MyDriveWidget.java`, `StockBody.java`, `assets/split_panel.html`)**:
+  - 실차 `1.0.47` 계측(`vehicle draw=51ms encode=332ms next=1000ms`) 원인 4가지 동시 개선:
+    1. `SplitWidget.useJpeg()`(`VehicleWidget`·`MyDriveWidget` 활성): 불투명 배경을 JPEG(q=92)으로 압축해 인코딩 지연 `332ms → ~20ms` 단축.
+    2. `SplitWidget.js()` `ValueCallback`: `evaluateJavascript` 완료 즉시 `requestDraw(16)` 호출(60ms 헛찍기·1초 대기 제거).
+    3. `VehicleWidget`: `pollIntervalMs=120`, `drawOnlyWhenChanged=true` 적용(정지 시 CPU 0%, 변경 시 즉시 갱신).
+    4. `StockBody`: `POLL_MS` `1000→300ms`, `pollBrake` `200→100ms`; `split_panel.html` `<filter id="vsBlur">` 제거(2중 반투명 stroke 글로우로 대체).
+
+## 1.0.47 · 차량 상태 전조등(하향·상향)·미등 실시간 연동 (`@hscan_mux` 읽기 전용) + 1.0.46 통합 최종본 (2026-12-16)
+
+- **실차 규명 (`@hscan_mux` — 순정 `/system/bin/hscand` SPI 고속 CAN)**:
+  - UART(`MicomD`) / `BCMService`(`mLampHead=0`) / `SystemService`(`AvTail=1`) / `tm_hscan_service`(전구 단선·시스템 경고 전용)에는 전조등 점등 값이 오지 않음.
+  - 반면 순정 `hscand` 추상 소켓 `@hscan_mux`로 264바이트 프레임(`ff 0b 8e 01 8b c7 ...`, 레코드 22×11바이트 `[fn_code:2][dlc:1][data:8]`)이 10Hz로 수신되며, 실차 레버 조작(`OFF → AUTO → 미등 → 하향 → 상향 → 하향 → AUTO → OFF`)으로 아래 비트를 1:1 확인(`CanGEN3HevMessage` 기준):
+    - `0x0022` (`BCM_07_200ms`, CAN `0x41a`): `b4 & 0x40` 미등, `b5 & 0x01` 하향등, `b5 & 0x04` 상향등(AUTO 모드 실제 점등 포함).
+    - `0x00d0` (`ICU_07_200ms`, CAN `0x417`): `b5 & 0x01` 하향등, `b4 & 0x40` 상향등(Gen3 판별 가드 및 초기 보완).
+    - `0x00ce` (`ICU_04_200ms`, CAN `0x413`): `b3 & 0x01` 미등(초기 보완).
+    - `0x00ec` (`MFSW_01_200ms`, CAN `0x3c1`): `b2 & 0x30` 레버(`00` OFF / `10` 미등 / `20` 전조등 / `30` AUTO), `b3 & 0x04` 상향등 스위치.
+- **수정**:
+  - `src/io/github/k8home/StockBody.java`: 위젯 활성 중에만 동작하는 읽기 전용 `@hscan_mux` 스레드(`K8HscanLamp`, 출력 스트림 미사용)와 `HscanLampParser` 추가. `ICU_07`/`ICU_04`로 Gen3 확인 후 `BCM_07` 실제 점등 값을 `lamp[2]`(`0/1/2`)·`lamp[0]`·`tail`에 우선 반영(`hscanHead`, `hscanTail` 로그 기록). 에뮬레이터·비Gen3 차종은 자동 폴백.
+  - `assets/split_panel.html`: `head === 2`일 때 `전조등 상향` 표시(하향 `켜짐`, 꺼짐 `꺼짐`, 미수신 `–`).
+  - `tools/widget_test/vehicle.cjs`: 전조등 `꺼짐`/`켜짐`/`상향` 검증 추가.
+  - 버전 `1.0.47` (`versionCode=275`/`0x113`, 1.0.46 홈 지도 카드 개편 + Codex 차량 상태·마이 드라이브 고속 갱신 전부 포함).
+
+## 1.0.46 · 홈 지도 카드 실차 ccNC 비율 개편 · 좌측 속도 아래 과속단속 배치 · 5개 테마(주/야간) 실시간 색상 연동 (2026-12-16, 빌드·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 실제 현대 ccNC 홈 지도 카드 사진 기준으로 비율·배치를 맞추고 테마·주야간 색상 연동을 모두 반영.
+- **배치·비율 개편 (`MapMotionView.java`)**:
+  - **좌측 열**: 현재 속도 숫자(`top=0.108h`, `0.100h`, 중심 `cx=0.142h`) 바로 아래에 과속단속·안전운행 세로 필(표지판 `0.210h` + 중앙 정렬 거리 `500 m`)을 수직 중앙 정렬로 배치(속도 미수신 시 `0.068h`). 속도 카메라는 표지판+거리만 깔끔하게, 비속도 주의(방지턱·어린이 보호구역·비과속 단속)는 짧은 1줄 라벨(`방지턱`/`보호구역`/`신호단속`) 추가. 과속 경보(`overSpeed=1`) 시 좌측 필 배경을 빨간색(`#ECC62828`)으로 강조.
+  - **우측 열**: 그다음 회전 뒤 카드(`peek=0.140h`)는 앞 카드와 **오른쪽 끝을 맞추고 왼쪽만 들여쓴 계단형** + 앞보다 어두운 배경, 현재 회전 앞 카드는 불투명(`0xFF`) 채움으로 뒤 카드 비침 제거(`fromRight=0.034h`, 높이 `0.265~0.295h`).
+- **5개 테마 × 주/야간 실시간 색상 연동 (`assets/index.html`, `HomeActivity.java`, `MapMotionView.java`)**:
+  - `assets/index.html` `syncThemeTone()`에서 `K8Host.setHomeThemeStyle(season, isDay)` 호출 → `MapMotionView.setThemeStyle()`이 `none`(기본 ccNC 네이비+하늘 화살표) · `christmas`(야간 네이비+샴페인 골드 / 주간 화이트+브론즈 골드) · `capybara`(야간 코코아+버터 골드 / 주간 크림+카라멜) · `cheesecat`(야간 미드나잇 퍼플+문라이트 골드 / 주간 라벤더+골드) · `citypop`(야간 바이올렛+네온 시안 / 주간 스카이+딥 시안) 팔레트를 즉시 반영.
+- **검증**:
+  - `build.py`(1.0.46/274) + `build_nemesis.py`(`c30_check` 0곳, `bar_guard` 32개 화면 기준 일치) + `k8_split/pack.py`·`check_packages.py`(`K8_PACKAGES_OK`) + `check_upstream.py`(`K8_RESTORE_OK`).
+  - 에뮬레이터(`emulator-5580`): `tools/emu_tbt.py` 가짜 속도 `50` + 5개 테마 캡처(`16`~`20`) 및 전 상태(과속경보·어린이보호·방지턱·뒤 카드 비침 없음) 시각 검수 완료(`private/emu/tbt-20261216-160138/`).
+
+## 1.0.46 · HMG 분할 차량 상태 (2026-12-16, 순정값 읽기 확인, 새 앱 실차 설치 전)
+
+- 실차에서 창문 네 개 그림은 맞고 숫자만 3이었던 원인은 뒷좌석 양쪽을 한 항목으로 세던 코드. 문과 창문을 좌석별로 세고, 일부 미수신 시 모두 닫힘으로 단정하지 않는다. 창문 알림이 없는 자리는 각 자리의 순정 조회값을 사용한다.
+- 차량에서 조회한 순정 `tm_hscan_service`의 `getFuelLevel()`은 계기판 연료 비율, `getOdometer((byte)0)`는 km. 두 값과 주행 가능 거리를 계기판과 대조했다. `StockBody`는 선택 라이브러리 `com.hkmc.ext.hcan`과 일반 권한 `AUTOMOTIVE_STATE`로 순정 읽기 메서드를 쓴다. 연료 미수신 시 도우미 `bodyfuel`의 최근 15분 이내 [NODE] FuelLevel, 그다음 TMU의 양수만 사용한다.
+- 정차 중 5초 페달 시험에서 `getCylPrsrVal()`이 0 → 최대 32.5 → 0으로 바뀜. 0.2초 간격으로 압력이 양수면 ‘브레이크 작동’과 차 뒤 빨간 빛을 표시한다. 실제 제동등 점등 여부는 알 수 없다. 주차 브레이크·전구 단선 경고와 구분한다.
+- 전조등 수동 켜짐과 OFF 모두 BCM mLampHead=0, AvTail=1. 주야간·차폭등으로 전조등을 추정하지 않는다. BCM 알림 및 로컬 mLampStatus 캐시에서 점등을 확인하기 전에는 초기 0을 ‘–’로 표시한다. `K8StockBody`의 headEvent, headCache, clusterFuel, brake 확인.
+- EV는 연료 잔량 바로 위에 고정. HEV READY=1 중 에너지 흐름 1(정차), 2(전기 주행), 6(회생 충전)일 때 표시한다. 계기판 표시등 자체를 직접 읽는 방식은 아니며 동시 비교가 남아 있다.
+- 진단 로그 저장과 날씨 명령 번호가 같아 저장 대신 날씨가 열리던 문제를 수정했다. `tools/helper_exsl_emu.py`는 에뮬레이터에서만 모의 USB 상위 경로까지 임시로 마운트해 접근 권한을 재현하고 연료 기록 수신도 시험한다. 화면 시험은 `node tools/widget_test/vehicle.cjs`.
+
+## (다음 빌드에 같이 들어감) 마이 드라이브 분할 위젯 갱신 빠르게 · 위젯 그림 자동 간격 (2026-12-16, 에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 분할 마이드라이브 값 받는 간격을 랙 안 먹는 선에서 최대한 줄여 달라. (다른 창이 같은 작업 폴더에서 1.0.44·1.0.45 진행 중이라 버전은 올리지 않음.)
+- `MyDriveWidget`: 모듈 STATUS 0.25초 → **0.1초**(모듈이 차 값을 읽는 주기와 같음), 그림 목표 0.3초 → **0.1초**. 보낼 JSON이 직전과 같으면 `js()`를 건너뜀(`lastPushed`, 페이지가 뜨기 전 값은 기억 안 함 → `SplitWidget.jsReady()`).
+- `SplitWidget`(모든 분할 위젯 공통): `panel.draw`는 홈·하단바와 같은 UI 스레드라 **그림 시간×4 / PNG 압축 시간×1.25보다 자주 그리지 않음**(UI 스레드 25% 이하, 이동평균). `drawOnlyWhenChanged()`가 true인 위젯(마이드라이브만)은 `js()` 뒤 3번만 그리고 그 외엔 그리지 않음(CSS 애니메이션 없는 화면 전용). 15초마다 `K8SplitWidget` 로그 `frames= skips= draw= encode= next=`.
+- 에뮬레이터(데모 가짜 주행): 15초 135장(약 9장/초, 전엔 약 3장/초), draw 10ms·encode 20ms. 정지(값 안 바뀜)면 그림 0장·건너뜀 148번. 누르기 4가지(핸들·자동 전환 끔/켬·엔진) 저장 정상. **차에서 `logcat -s K8SplitWidget`로 draw·next 값 확인**(차가 느리면 자동으로 간격이 늘어남).
+- 주의: 이 작업 중 실수로 차(무선 ADB, 다른 창이 연결해 둔 상태)에 `adb logcat -c`가 한 번 들어가 **12-16 15:33쯤 차 로그 기록이 비워짐**. 설치 시도는 실패해서 차 앱은 그대로(차 APK에 이 변경 없음 확인). 에뮬레이터 명령은 꼭 `-s emulator-5580`.
+
+## 1.0.45 · 홈 지도 카드 회전 안내 상시 유지(계기판 보완 + 다음 회전 거리) · 회전 지시 바로 밑 과속단속·안전운행 카드 (2026-12-16, PC 재현·에뮬레이터 끝까지 확인, 차 설치 대기)
+
+- 사용자 제보·요청:
+  1. 1.0.43 실차 확인에서 홈 지도 카드 회전 안내가 잠깐 떴다가 사라짐 → **항상 뜨게 수정**.
+  2. **과속단속·안전운행 경고 정보도 회전 지시 바로 아래에 표시**.
+- **원인 및 근거 (실차 주행 로그 6개 · TTS 1:1 대조)**:
+  1. 순정 내비 `[TBT][Items]` 줄은 경로 변경·회전 시점에만 가끔 찍혀 5초 뒤 사라졌음. 반면 계기판용 `CoNA` `[PE02]`·`sendTBTListTPData`·`updateTurnData`와 `ClusterService` `updateTBTSubInfo2C()`(2번째 회전 구간 거리 `distToPoint2_unit/I/F`)는 길안내 내내 계속 찍히며, `[NEngRG] Guide end`는 길안내 전체 끝이 아니라 회전 하나 통과마다 찍힘.
+  2. 홈 화면이 앞에 있을 때(`HOME_WIDGET`)와 자유 주행(길안내 없음) 중에도 `ExSL` `CGuidanceData::updateAlertMainCameraInfo`/`updateAlertMainSafeInfo`가 0.5~1.3초마다 1m 단위로 찍히고 통과 즉시 `type[10]`/`_type[2]`로 해제됨. 동시에 `CoNA [TrapInfo]`(`Nav_OverSpdAlam=1` 과속 경보, `Nav_CameraSafetyAlert`/`Nav_WarningZone`)와 `ClusterService` `updateNaviWarnDist()`가 계기판용 단속·거리를 기록함.
+     - 실차 TTS 검증 코드: `cameraType=100`(`CamSafety=1`) 과속 단속(고정·이동식), `cameraType=6`(`CamSafety=3`) 신호·과속 단속(후면 포함), `cameraType=7`(`CamSafety=6`) 어린이보호구역 단속, `cameraType=200`/무속도 비과속 단속, `safeType=13`(`CamSafety=53`, `WarningZone=2`) 어린이 보호구역, `safeType=1`(`CamSafety=59`, `WarningZone=8`) 과속방지턱.
+- **수정**:
+  - `helper/src/io/github/k8home/helper/NaviInfoWatch.java`:
+    - `logcat` 감시에 `ExSL:I`, `ClusterService:D` 추가(실차 5개 태그 합계 ~127줄/초, `indexOf` 1차 필터).
+    - 계기판 보완(`[PE02]`/`sendTBTListTPData`/`updateTurnData` + `updateTBTSubInfo2C()` 2번째 회전 거리)으로 `[TBT][Items]`가 끊겨도 회전 안내와 뒤 카드 거리를 상시 유지(`CLUSTER_GAP_MS=60000L`, `Guide end`는 목록 줄만 지움).
+    - 과속단속·안전운행 파싱(`parseMainCamera`, `parseMainSafe`, `parseTrapInfo`, `parseWarnDist`) 및 우선순위(ExSL 카메라 → ExSL 안전주의 → `[TrapInfo]`+`updateNaviWarnDist` 보완, 통과 직후 ExSL 해제가 `[TrapInfo]` 잔상에 덮이지 않게 타임스탬프 보호). `navtbt` 응답 6번째 탭에 `<alertKind> <speedLimit> <alertDist> <overSpeed>` 추가(자유 주행 중 회전 없이 단속만 있으면 `ok -1 -1 0\t...\t<alert>`).
+  - `src/io/github/k8home/MediaKeys.java`: `queryNaviTbt()` UTF-8 응답 버퍼 256→384바이트.
+  - `src/io/github/k8home/HomeActivity.java`: `tbtTick` 대기 주기 3초→1.5초(표시 중 1초). `StockRoute` 종료 감지 시 회전 안내만 즉시 숨기고 단속 경고는 자유 주행용으로 유지.
+  - `src/io/github/k8home/MapMotionView.java`: `setAlert()`/`drawAlert()`/`drawAlertBadge()` 추가. 회전 안내 카드 바로 아래(`box.bottom + 0.022h`, 같은 폭·오른쪽 정렬; 길안내 없으면 오른쪽 위)에 제한속도 원형 표지판·3색 신호등 배지·노란 삼각 주의 표지판(어린이보호·과속방지턱·일반 주의)과 남은 거리·종류를 그림. 과속 경보(`overSpeed=1`) 시 카드 배경을 빨간색(`#F2C62828`)으로 강조.
+  - `tools/emu_tbt.py`: 계기판 상시 유지 + 2번째 회전 거리 + 신호·과속 60 + 과속 경보 빨간 강조 + 어린이보호 단속 30 + 자유 주행 과속방지턱 80m + 통과 해제(10~15번 장면) 추가.
+- **검증**:
+  - PC Java 실차 로그 6개 재현(`now.txt`, `car-1023-live`, `car-test111-repro`, `car-test112-barhide-live`, `car-test114-live`, `visit-20261123`): 회전 안내 상시 유지 + 2번째 회전 거리 복원(`car-1023` 607/620초, `car-test114` 983/1043초) + 단속/과속/어린이보호/방지턱 진입·거리 감소·즉시 해제 전부 확인.
+  - 빌드: `build.py`(1.0.45/273) + `build_nemesis.py`(`c30_check` 0곳, `bar_guard` 32개 화면 일치, 홈 USB sha256 `1a5d563c…65ea7480`, 1.0.44 통화 팝업 수정 포함) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.45-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`.
+  - 에뮬레이터(`emulator-5580`): `helper_exsl_emu.py` 권한 강등(`uid=1000, gid=1007`, root 스레드 0)·ExSL 흐름(`map → sub Search_Places → route-sel → map`) 통과 + `emu_tbt.py` 15/15장면 문제 0건 및 전 캡처 시각 검수 완료(`private/emu/tbt-20261216-152932/`).
+
+## 1.0.44 · 폰 발신 전화 팝업 실차 수신 결함 수정(전역 BT 방송·HfDevice 프록시·홈 라이브 지도 위 네이티브 배너) (2026-12-15, 에뮬레이터 끝까지 확인, 차 설치 대기)
+
+- 사용자 제보: 순정 v40 + 네메시스 v1.17.3에서 폰으로 발신 전화 걸 때 화면 팝업이 안 뜸(수신 시에는 순정 `InCallAlert` 오버레이 팝업 정상 표시).
+- **원인 (`Bluetooth.odex` · `bt.odex` 역어셈블 확인)**:
+  1. **순정 `InCallScreen` 차단**: 홈 액티비티 클래스명이 `com.android.launcher3.view.Launcher`이고 `sys.launcher3.current_page < 1`이라 순정 `MobisExternalCommunicator.IsUnAvailableScreen()`/`checkAVWidgetForeground()`가 홈 0쪽 전화 위젯이 떠 있는 것으로 판단해 `DontShowBTCallMode=true` 반환 → `NotificationMgr.aN()`이 발신 시 `InCallScreen` 실행을 생략(수신은 `InCallAlert` 시스템 팝업이라 정상 표시).
+  2. **1.0.37~1.0.39 통화 감지의 실차 미수신 결함**: 기존 `PopupGuardService`·`StockPhone`·`NavBarService`는 `com.hkmc.phone.widgetupdate`에만 의존했으나, 실차 `bt.odex`(`PhoneApp.c()`)와 `Bluetooth.odex`(`HfDeviceService.broadcastHoldCallForWidget()`)는 해당 방송을 **`setPackage("com.mnsoft.navi")` / `setPackage("com.android.launcher3")`로 패키지 지정해 발송**하므로 우리 앱(`io.github.k8home`)에는 실차에서 배달되지 않음(에뮬레이터 `emu_call.cjs`가 전역 방송을 쏴 결함이 가려짐). 이로 인해 홈 통화 카드·지도 통화 배너가 실차에서 전혀 뜨지 않았고, 발신 초기 `isCallActive()`도 `false`였음.
+  3. **홈 HTML `#call-card` 라이브 지도 가림**: 홈 화면에서 라이브 지도 `mapClip`/`mapSlot`(`TextureView`)이 `WebView` 위 형제 레이어라 HTML `#call-card`의 왼쪽 절반(아이콘·상태·상대방 이름)이 실차에서 지도에 잘리는 문제.
+- **수정**:
+  - `PopupGuardService.java`: 순정 `HfDeviceService`가 패키지 지정 없이 전역 발송하는 `com.broadcom.bt.hfdevice.profile.action.CALL_STATE_CHANGED`(`STATE` 2/3 발신·4 수신·5 대기·0 통화·6 종료, `number`, `ACTIVEHOLD`) 및 `com.broadcom.bt.hfdevice.profile.action.MOBIS_BT_CALL_STATUS`(`STATUS` 0 종료·1 수신·2 발신/통화, `HOLD`, `second_incomming`) 수신 추가 + `BluetoothHfDevice` OEM 프록시 바인딩 및 읽기 전용 `IBluetoothHfDeviceEventHandler`(`onMobisBTCallInfo` / `onCallStateChange`, `RemoteCallbackList` 다중 안전) + `getMobisBTStatus(0x13)`(`0=종료, 1=보류, 2=통화, 3=발신, 4=수신, 5=대기, 6=전환`)·`getCallStateInfo` 연동. 상태 변경 시 앱 내부 방송 `ACTION_CALL_STATE_UPDATED`로 홈·지도에 즉시 전달(기존 40ms 지연·경합 제거).
+  - `StockPhoneBook.java`: `lookupNameByNumber()`·`formatPhoneNumber()` 추가(백그라운드 스레드에서 `content://com.android.contacts_bt/contacts` 조회, `privacyMode()` 켜짐 시 즉시 빈 문자열 반환, 이름·번호 로그 금지).
+  - `CallBannerView.java` (신규 공용 네이티브 배너), `HomeActivity.java`, `NavBarService.java`, `assets/index.html`: 홈(`root` 최상단, `mapClip`/`splitSlot` 위 `top=84px`)과 지도(`NavBarService`, `y=14px`)가 동일한 네이티브 `CallBannerView`를 공용해 라이브 지도 위에서도 가려지지 않고 표시되며, 홈 복귀 시에도 `PopupGuardService` 기준 진행 중 통화를 즉시 복원(`index.html` `#call-card`는 PC 미리보기 전용 유지).
+- **검증**: `build.py`(1.0.44/272) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, 홈 USB sha256 `0366dd2a…fe18707ee`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.44-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. 에뮬레이터 `node tools/emu_call.cjs --apk build/k8home-1.0.44.apk` (`--ez emu_fake_map true` + 실차 전역 BT 방송 `CALL_STATE_CHANGED`/`MOBIS_BT_CALL_STATUS`): 홈 라이브 지도 위 발신(시간 없음)·연결(`00:02`)·CarPlay 빈 방송 유지·종료 + 지도 발신·연결·✕ 닫기·새 통화 재표시 모두 0건 실패 및 사진 확인(`private/emu/call-20261215-141547/`).
+
+## 1.0.43 · 홈 지도 카드 회전 안내 (2026-12-15, 에뮬레이터 끝까지 확인, 차 설치 대기)
+
+- 사용자 요청: "ccnc테마 홈에 지도 네비 회전 방향표시 넣는건 절대 못하는거야?" → "응 만들어".
+- 근거: 순정 내비는 길안내 중 약 1초마다 `I/Navi … [NEngRG][P][TBT][Items] typ:1 1 rd:<남은 m> … ico:<코드> … dn:<방면> pn:<회전/교차로> [tn:<시설>] …`를 찍고, **테마 홈이 앞에 있어도 계속 찍음**(car-1023-live·car-test114 로그). `typ:1 1`(1번 항목) = 다음 회전, 지나면 다음 항목으로 바뀜. 길안내 끝은 `[NEngRG][S][Turn][Callback] Guide end.`/`[NEngRG][S][TBT][%llu] guide end.`.
+  - 실차 ico: 0 직진·IC, 1 좌회전, 2 우회전, 3 왼쪽 방향, 4 오른쪽 방향, 5 U턴, 35 고가차도, 40 지하차도, 50 요금소, 115 목적지(103 = EV 목적지), 7·12·97 등은 뜻 미확인(동그라미로 표시).
+- 도우미(NEMESIS keys, 읽기만): `NaviInfoWatch`가 기존 logcat 감시(`ExFW:I Navi:I`, 90초 안 물으면 멈춤)에서 다음 회전 줄도 골라 `queryTbt()` → 명령 `navtbt` 응답 `ok <ico> <rd> <나이ms>\t<pn>\t<dn>\t<tn>\t<그다음 ico> <그다음 sd>`(5초 지나면 `none`, 글자 30자까지, UTF-8, 그다음이 없으면 `-1 -1`). 그다음 회전 = `typ:1 2` 줄의 `sd`(첫 회전 → 둘째 회전 구간 거리, 순정 기본 '구간별 거리'), 첫 줄보다 1.5초 넘게 오래되면 버림. PC 시험: 실차 로그 첫 줄 2560줄·둘째 줄 2711줄 모두 읽음(`sd`는 rd 차이와 ±20m 안쪽).
+- 테마: `MediaKeys.queryNaviTbt()`(응답 256바이트·UTF-8로 받는 `askHelper` 겹치기), `HomeActivity.tbtTick`(홈이 앞이고 지도 칸이 보일 때만, 표시 중 1초·아니면 3초, 별도 스레드 `k8-navtbt`; 옛 도우미 `bad` → 60초, 도우미 없음 → 30초 쉼), `MapMotionView.drawTurn`(지도 칸 오른쪽 위 안내판: 화살표 + 거리(10km 이상 정수 km·1km 이상 소수 한 자리·그 아래 10m 단위) + 이름(dn → pn(회전 낱말 아니면) → tn)).
+  - 사용자 "순정 ccNC 어떤지 확인해봐" → 순정 설명서 `D-map_guidance`·`D-map_guideinfo` 사진에서 색을 뽑아 맞춤: 남색 상자 `#213244`, 하늘색 화살표 `#2CB9EA`, 흰 거리, 옅은 회색 이름. 사용자가 보낸 현대 Seon 영상 섬네일에서도 홈 지도 카드 오른쪽 위에 작은 줄 + 큰 안내판.
+  - 사용자 "다음 정보도 작게 보여야 해", "뒤에 카드는 살짝 겹쳐 있는 형태" → 그다음 회전 = **안내판 뒤에 살짝 겹친 카드**(`drawNext`: 안내판보다 양옆 0.022h 좁은 `#354252` 카드를 먼저 그리고 위로 0.115h만 보이게, 아랫부분은 불투명 안내판 밑. 흰 작은 화살표는 안내판 화살표와 같은 세로줄 + 그다음 회전까지 거리). 지도는 네이티브 TextureView라 HTML로는 못 덮음 → 속도 표시와 같은 네이티브 뷰에 그림.
+- 에뮬레이터 전용: `am start -n io.github.k8home/.HomeActivity --ez emu_fake_map true` → 순정 지도 없이 지도 칸을 보이게(`EmuStock.on()`일 때만, 차에서는 무시).
+- 시험 도구 `tools/emu_tbt.py --package <홈 USB zip>`: 실제 USB 묶음의 도우미를 NEMESIS 자리에 놓고 root로 띄움 → 순정 내비 uid 10019로 실차 줄을 `log -t Navi`로 1초마다 찍음(한글은 파일로 넘김) → 8장면(우회전 1.5km·350m, 긴 방면 좌회전, 오른쪽 방향, U턴, 지하차도, 모르는 코드, 목적지) + 길안내 끝 숨김. 장면마다 그다음 회전 줄도 같이 찍고 `next=<ico>/<m>` 확인. 결과 문제 0, 사진 `private/emu/tbt-20261215-213023/`.
+- 빌드: `build.py`(1.0.43/271) + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 일치, 홈 USB sha256 `a1d29d9b…2380169d0c`, c5ca744(하이브리드 아닌 차 숨김) 포함) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.43-pc/`(분할 `10ea0e2e…ba6d09d`), `check_packages.py`(versionCode 0x10f로 고침) `K8_PACKAGES_OK`.
+- 차 확인: `docs/CAR_VISIT_1.0.40.md` 8절. 화살표 방향이 순정 화면과 같은지, 모르는 ico 값 기록.
+
+## 1.0.42 · 마이 드라이브 횡G 좌우 · '차량 상태' 분할 위젯 (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: "좌우 확인되면 좌우로 바꿔 줘", "차량 상태 분할 화면도 (최종 시안) 그 상태로 넣어 줘".
+- **횡G 좌우**: 모듈 `AccelLateral.lateralMilliG`는 크기뿐이라, 모듈 0.4.14(`research/k8-ecs-damping`, 차 설치 대기)가 상태 줄에 `yaw=`(자이로 °/s, 내비 방위로 부호 학습된 `GyroCalibrator`, 양수 = 방위 증가 = 오른쪽)를 추가. 홈 `MyDriveWidget.latDir`: |yaw| < 1.5 → 'C', 양수 'R', 음수 'L', 값 없음(옛 모듈) → ''. `split_panel.html` `mdLatBar`: 방향이 있으면 가운데 0의 좌우 막대(양끝 스포츠 구간·±기준 눈금·±최고 삼각형), 위에 '◀ 왼쪽'/'오른쪽 ▶'(30mg 이상), 아래 '좌 | 스포츠 0.35 · 최고 0.48 | 우'. 옛 모듈이면 1.0.41처럼 0부터 막대.
+- **차량 상태 위젯**(`k8.vehicle`, `VehicleWidget`, 터치 칸 없음): 디자인 = 3AI 시안 중 제미나이 B 최종안 `private/widget-test/vehicle/design-final/b2.html` → `private/widget-test/vehicle/port/port.py`·`edit_js.py`로 클래스 `vs-` 접두어·SVG id `vs*`·야간 `body.is-night`로 옮겨 `#page-vehicle`(`renderVehicle`, `K8Split.vehicle(json)`, 밤낮 바뀌면 다시 그림). `PAGE_NAMES`에 'vehicle', 위젯 전용(`WIDGET_ONLY`).
+  - 값: 새 `StockBody`(TAG `K8StockBody`) — `com.hkmc.bcm.BCMManager` 알림 `addDoorListener`/`addLampListener`/`addParkBrakeListener`/`addWindowListener`(인자 순서는 automotive.dump 디버그 이름으로 확인: 문 `(which 1~6, state)`, 등화 `(lampType 0 차폭등·2 전조등…, lampState)`, 주차 `(state 0/1)`, 창문 `(운전석, 조수석, 뒤 왼쪽, 뒤 오른쪽)`) + 값만 돌려주는 getter(창문 4·선루프·트렁크·EPB·`getBrakeNotchStatus`) 1초, TMU 연료·누적·이번 주행·평균 연비와 마이컴 차폭등(`getAvTailStatus`)은 반사로 5초. void 요청 getter(`getLampState(I)V` 등)는 부르지 않음. 실패 시 10초 뒤 다시. 바뀔 때마다 `body {...}` 로그. 스텁 `stubs/com/hkmc/bcm/*`(컴파일 전용).
+  - 주행 가능 거리·연비는 `StockHybrid`(`totalRange`, `avgFuel`→없으면 `instFuel`을 '순간 연비'로). 연료량·이번 주행·총 주행은 실차 기록(TMU)에서 늘 0 → 0보다 클 때만, 아니면 '–'. 브레이크등은 신호 미확인이라 `brake` 안 보냄(그림 코드는 있음).
+  - 모름(-1)은 '–', 전부 모르면 머리글 '확인 중'. 주차 브레이크 칩은 걸렸을 때만. 창문 2곳 이상은 'N곳 열림'(글자 겹침 방지). 후드 열림은 시안에 없어 차 앞 덮개 주황 + 열림 개수에 포함.
+- 시험: `private/widget-test/vehicle/port/shot.cjs`(PC 8상태 → `vehicle/v42/`, JS 오류 0), `tools/widget_test/check.py --vehicle [--day] [--live]`(WidgetTest·SplitPreview 목록에 k8.vehicle 추가). 에뮬레이터 Chrome 30 주간·야간 정상, `--live`(데모 아님)는 BCM 없음 → `NoClassDefFoundError` 잡고 '확인 중'·'–' 표시, 죽지 않음.
+- 빌드: `build.py`(1.0.42/270) + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 일치, USB sha256 `7acb045b…200f258c`) + `k8_split/build.py`·`pack.py`(**`PYTHONUTF8=1` 필요** — 없으면 nemesis-meta.py가 cp949로 읽다 실패; 홈 USB를 `private/k8-overlay-bench/home/`에 먼저 복사) → `private/k8-1.0.42-pc/`(분할 묶음 `2e8a24ea…a9245`), `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`.
+- 차 확인 항목: `docs/CAR_VISIT_1.0.40.md` 6절 끝(좌우)·7절(차량 상태: 문 좌우 맞는지, 브레이크 밟을 때 `notch`/`epb` 기록).
+
+## 1.0.41 · 마이 드라이브 분할 위젯 새 디자인(클로드 A안) · 주간 또렷하게 (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 마이드라이브 위젯도 세 AI(클로드·코덱스·제미나이)가 시안 2개씩 → 사용자가 **클로드 A**(큰 원형 속도계 + 횡G·엑셀 카드 + 아이콘 버튼 3개) 선택. 시안·요청서는 `private/widget-test/mydrive2/`(`brief.md`, `design-*/`, 6상태 그리드).
+  - 사용자 지적: "주간에 배경뿐 아니라 정보까지 다 옅어지면 안 됨" → 주간은 카드·버튼 바탕 `rgba(0,0,0,.26)`, 막대·호 바탕 어둡게(`rgba(0,0,0,.38)`/`.3`), 작은 글자 `#f4f2ef`, 스위치 꺼짐 바탕 어둡게. **자동 전환 꺼짐이어도 계기는 흐리지 않고** 항목 버튼만 `opacity .7`.
+- `split_panel.html` `#page-mydrive`: CSS·HTML·`renderMyDrive` 교체. 속도계는 SVG(-128°~128°, 최대 160 또는 기준×1.4, 10 km/h 눈금, 스포츠 구간 옅은 주황, 기준은 흰 눈금 + **눈금 바깥 숫자**(안쪽이면 120 등에서 큰 숫자와 겹침)). 속도계 아래 '스포츠까지 N km/h' / '스포츠 기준 넘음'. 횡G는 **모듈 값이 방향 없는 크기**(`AccelLateral.lateralMilliG` unsigned)라 시안의 좌우 막대 대신 0부터 막대 + 최고값 노란 삼각형. 항목 칸 아래 글자: 저장 대기(청록)·자동 멈춤(주황)·코너 중(주황)·자동 켬/꺼짐.
+  - 색 덮어쓰기 주의: `#page-mydrive .md-s`(ID 선택자)가 강조색을 이기므로 강조는 `body #page-mydrive .md-bt.warn` 식으로.
+- 터치 칸(`res/layout/k8_split_mydrive.xml`): 자동 전환 495,22,256,92 · 버튼 36/279/522,500,225,182 (783×765). HTML 위치와 같음(PC 측정).
+- 시험 도구: `private/widget-test/v41/shot.cjs`(PC 7상태 + 터치 칸 비교), `thr.cjs`(기준 60·100·120·150), `tap.cjs`(에뮬레이터 누르기). `tools/widget_test/check.py --mydrive --day` 추가(주간으로 띄움).
+- 확인: PC Edge 7상태 JS 오류 0·터치 칸 = 그림. 에뮬레이터(Chrome 30) 주간·야간 표시, 누르기: 엔진 → `saved engOn=0 -> ok`, 핸들 → `steerOn=1 suspOn=0`, 자동 전환 끔/켬 → `enabled=0/1`, 엔진 되돌림 → `engOn=1`.
+- 빌드: `build.py`(1.0.41/269) + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 화면 일치, sha256 `07404d15…4817e3`) + `k8_split/build.py`·`pack.py`(PACK_VERSION 1.0.41) → `private/k8-1.0.41-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. (도중에 `pack.py --help`가 옵션 없이 1.0.40 묶음을 다시 만들었으나 홈 sha256 `c275e21b…` 그대로 = 내용 같음.)
+- 차 확인 항목은 `docs/CAR_VISIT_1.0.40.md` 6절(1.0.41로 갱신).
+
+## 1.0.40 · 분할 날씨 '3시간 후 · 6시간 후' (2026-12-15, PC 미리보기 확인, 빌드·차 설치 대기)
+
+- 사용자 요청: 순정 5W 분할 날씨처럼 몇 시간 뒤 강수도 보이게. (같은 1.0.40에 다른 세션의 마이드라이브 분할 위젯이 함께 들어감 — 버전·빌드는 그쪽이 한 번에.)
+- 근거: 순정 `RightScreenHome` `forecastweatherinfo.xml`(`weatherInfoItemLyt_now`/`_6hrs_later`, `rainfallProbLayout`·`probPercent`, 문구 `hours_later_3/6`) = 지금·3시간 후·6시간 후 아이콘·상태·**강수 확률**. 값은 실차 `RequestWeatherInfoMgr` 응답 `todayWeather`(indexTime 0·3·6, 2026-12-01 로그)와 같고, 상세 방송 `res_weather_info_from_cds_to_tmu`의 현재 날씨 목록(`ReadAndSavePresentWeatherInfo.getIndexTime`)에 들어 있음. 1.0.24~는 그 목록의 첫 항목만 읽었음.
+- `StockWeather.readDetail`: 현재 날씨 목록 최대 4개를 읽어 `detail.hr = [{h, icon, temp, pop, rain, snow, dn}]`(indexTime 없으면 목록 순서×3h). 로그 `weather detail {...}`에 같이 찍힘.
+- `split_panel.html`: 정보 줄 아래 '3시간 후 · 6시간 후' 줄(작은 0~40 아이콘·기온·물방울 강수 확률). 있을 때만 위쪽을 줄임(`wx-hr-on`, 위젯 616×602·자체 분할 640×632 둘 다). 받은 지 오래되면 그만큼 당김(2시간 전 값 → '1시간 후 · 4시간 후'), 지난 칸은 뺌. 해/달은 일출·일몰(없으면 7~18시). i18n '시간 후' EN/ES.
+- 확인: PC Edge 6경우(`private/widget-test/render_v40_wx.cjs` → `v40wx/`, 겹침 없음, JS 오류 0), c30_check 0, StockWeather 단독 javac 통과. 에뮬레이터(Chrome 30) `node tools/emu_weather.cjs --apk build/k8home-1.0.40.apk`(저장된 상세 날씨 값에 시간별을 넣어 Java→분할 칸 확인): 자체 분할 칸·위젯 모드 모두 '3시간 후 2° 60% · 6시간 후 -1° 20%', 겹침 없음(`private/emu/weather-20261215-072331/`). 처음엔 자체 분할 칸에서 업데이트 글자와 붙어 `.wx-hr-on .wx-upd` 작게·아래로 보정 후 홈 재빌드 → USB sha256 `c275e21b…7c2d13`. **차에서 상세 날씨 방송을 실제로 받는지는 1.0.24 이후 한 번도 확인 못 함** → `logcat -s K8StockWeather`에 `weather detail {... "hr":[...]}`가 찍히는지 확인(`docs/CAR_VISIT_1.0.40.md`).
+
+## 1.0.40 · HMG 분할 위젯 'K8 마이 드라이브' (게이지 + 켬·끔 1초 뒤 자동 저장) (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: HMG 분할화면에 K8 마이드라이브 모니터링. 앱 메인 화면의 횡G·(최고)·속도·엑셀 게이지, 거기서 토글을 바꾸면 1초 뒤 저장.
+- 새 위젯 `MyDriveWidget`(ID `k8.mydrive`, 제목 '마이 드라이브'). 분할 위젯 모듈은 그대로이고 **홈 앱만 바꾸면 됨** — 분할 위젯 설정에서 '마이 드라이브'를 켜야 보임.
+  - 모듈 통신: 마이드라이브 헤드유닛 앱(`HuActivity.TcpTransport`)과 같은 줄 명령. 로컬 소켓 `k8ecs.damping`, 안 되면 `127.0.0.1:47231`. `STATUS` 0.25초마다, `cfg` 지문이 바뀌면 `GET`. 다른 앱(헤드유닛·휴대폰)에서 바꿔도 따라감.
+  - 화면(`split_panel.html` `#page-mydrive`, 위젯 전용·우리 분할 칸엔 안 나옴): 모드(마이 드라이브/에코/스포츠), 자동 전환 토글, 속도·횡G·엑셀 막대(흰 눈금 = 스포츠 기준, 노란 눈금·글자 = 횡G 최고, 기준 넘으면 주황), 서스펜션·핸들·엔진 칸(현재 단계 + 자동 켬·끔 토글), 아래 한 줄 상태.
+    게이지 기준은 서스펜션 자동이면 `speedUp`·`cornerOn`, 핸들 자동이면 `steerSpeedUp`·`steerCornerOn`, 엔진 자동이면 `engPedal`(앱 메인 화면은 서스펜션 값만 씀).
+  - 터치: RemoteViews 투명 칸 4개(`res/layout/k8_split_mydrive.xml`, 783×765 작업 영역 비율 = HTML `.md-master`/`.md-tile` 좌표, **둘을 같이 고칠 것**) → `MyDriveWidget$Tap` 방송(내보내지 않음).
+  - 저장: 누르면 바로 화면에 반영(칸 테두리·'1초 뒤 저장'), **마지막 터치 1초 뒤** 바뀐 키만 `SET enabled=/suspOn=/steerOn=/engOn=` 한 줄. 두 번 눌러 원래대로면 보내지 않음. 서스펜션·핸들 자동은 하나만(켜면 다른 쪽 끔, 모듈 규칙과 같음). 실패하면 차 값으로 되돌리고 '저장하지 못해…'. 기준값(속도·G·엑셀)은 위젯에서 안 바꿈.
+  - 로그: `logcat -s K8MyDrive` (`mydrive tap …`, `mydrive saved … -> ok`, `module connected/not reachable`).
+- 확인: PC Edge 4경우(주간·야간·저장 대기·연결 안 됨, 터치 칸 위치 = 그림 위치, JS 오류 0, `private/widget-test/mydrive/`). 에뮬레이터 `python tools/widget_test/check.py --mydrive`(가짜 모듈 `EmuModule`, 데모일 때만): 한 번 누름 → 1.01초 뒤 `SET engOn=0`, 두 번 누름 → 저장 없음, 핸들 켬 → `SET steerOn=1 suspOn=0`, 0.85초 사이 두 토글 → 마지막 터치 1.0초 뒤 한 번에 저장. `--live`(모듈 없음) → '연결 안 됨', 눌러도 멈춤 없음.
+- 빌드: `build.py`(1.0.40/268) + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 화면 일치, sha256 `c275e21b…7c2d13`(날씨 CSS 보정 뒤 재빌드)) + `k8_split/build.py`·`pack.py`(PACK_VERSION 1.0.40, `PYTHONUTF8=1` 필요) → `private/k8-1.0.40-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. 위 날씨 '3시간 후' 변경도 같은 APK에 들어 있음.
+- **실차 미확인**: 홈 앱(uid)이 모듈 로컬 소켓에 붙는지(헤드유닛 앱은 됨), 차 위젯 칸에서 터치가 들어오는지, 저장 뒤 마이드라이브 앱에도 같은 값이 보이는지. `docs/CAR_VISIT_1.0.40.md` 6절.
+
+## 1.0.39 · 통화 정보 카드 출처 보호·타이머 정확화·분할 닫힘 시 지도 배너 지원 (2026-12-15, PC 빌드·검증, 차 설치 대기)
+
+- 1.0.38 코드 감사에서 확인한 3건 + 주간 가독성 보강:
+  1. **다른 통화 출처 방송에 의한 조기 꺼짐 방지** (`PopupGuardService.java`): `com.hkmc.phone/carplay/bluelink.call.widgetupdate`에서 `active=false` 수신 시 현재 통화 출처(`callSource`)와 다르면 무시해 진행 중 통화 배너가 중간에 사라지지 않게 수정.
+  2. **발신·수신 → 통화 연결 시 타이머 `00:00` 정확 시작** (`PopupGuardService.java`, `assets/index.html`, `NavBarService.java`): `callStateCode`를 추가해 발신(`1`)·수신(`6`)·대기(`9`) 단계에서는 타이머를 표시하지 않고, 실제 통화 연결(`2` 등)로 전환되는 순간 `00:00`부터 카운트 시작.
+  3. **HMG-API 분할 위젯 사용 시에도 분할 닫힘·발신 중 지도 상단 배너 표시** (`NavBarService.java`): `panelHandlesCall`을 `SplitExtension.hasPanel() && (code == 6 || code == 9 || (splitScreenOn() && code != 1))`로 좁혀, 수신(`PhoneCard` 자동 오픈) 및 분할 열림 중 통화(`PhoneCard` 표시)만 양보하고 분할 닫힘·발신 중에는 상단 중앙 배너를 표시. `onStockSplitOnOff`에서도 즉시 `syncCallBanner()` 호출.
+  4. **주간 `#686765` 배경 보조 글자색 보강** (`assets/index.html`, `NavBarService.java`): 주간 상태 텍스트를 `#b8f5d6`으로 밝게 조정(야간 `#7ee2b0` 유지).
+- 에뮬레이터 시험(새 도구 `node tools/emu_call.cjs [--apk]`, 순정 전화 방송 흉내): 홈 카드 발신 중 시간 없음 → 연결 `00:01` → 2초 뒤 `00:03`, CarPlay 빈 방송에도 유지, 종료 시 숨김(5/5 OK). 가짜 내비 지도 위 배너도 발신(시간 없음)·연결(`00:02`)·CarPlay 빈 방송 뒤 유지·✕ 숨김·새 통화 다시 표시 사진 확인(`private/emu/call-20261215-065413/`).
+- 차 방문 확인 목록: `docs/CAR_VISIT_1.0.40.md` (1.0.35~1.0.40 한 번에, 차에는 아직 1.0.34).
+- 검증: `build.py`(1.0.39/267) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `5cd9e665…e5d4ba6`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.39-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. Edge 검증(`verify_v39.cjs`): `DIAL_TIME=""` → `CONN_T0="00:00"` → `CONN_T1="00:01"`, 닫기/재표시 통과, JS 오류 0.
+
+## 1.0.38 · ccNC 플로팅 전화 정보 카드(홈·지도) · 통화 중 미디어 전용 팝업 차단 유지 (2026-12-15, PC 빌드·검증, 차 설치 대기)
+
+- 사용자 요청: 통화 중에도 미디어 팝업 차단을 유지하고 우리 ccNC 테마 스타일의 전화 정보 카드를 표시.
+- **통화 중 미디어 전용 팝업 차단 유지** (`PopupGuardService.java`, `MediaKeys.java`, `StockPhone.java`):
+  - `PopupGuardService`가 실시간 통화 상태(`callStateLabel`·`callCaller`·`callSource`·`callStartedAt`·`callSessionSeq`)를 공유하고, `phone_call_state` `1`(전화 거는 중)과 `2`(통화 진행 중)를 구분.
+  - 통화 중에는 전화 팝업을 건드리지 않는 앱 전용 바인더 취소(라디오 `setRadioRightNotification(false)`·USB `setSplitOsd(false)`·스트리밍 `setSplitMusicStreamingOsd(false)`)만 유지하고, 광역 방송(`PAGE_CHANGED`/`SPLIT_CONTROL_ACTION`)만 생략해 순정 전화 팝업과 충돌 방지.
+- **홈 화면 ccNC 플로팅 통화 정보 카드** (`assets/index.html` `#call-card`, `HomeActivity.java`):
+  - 홈 화면 상단 중앙(`#top-bar` 아래 `top:56px`, `#1b1a1b` 야간 / `#686765` 주간)에 발신자 이름·번호, 상태·출처, 실시간 통화 시간(`mm:ss`), `통화 화면` 버튼(`host('phone')`), `✕` 닫기 버튼을 표시(1.0.37의 강제 `openPhoneOnCall` 화면 이탈 제거).
+- **지도 화면 ccNC 플로팅 통화 정보 배너** (`NavBarService.java`):
+  - HMG-API 분할 위젯 미사용(`!SplitExtension.hasPanel()`) 지도 화면 상단 중앙(`y=14px`, 순정 수신 팝업·하단바와 비겹침)에 동일 디자인의 경량 네이티브 통화 배너 표시(누르면 `StockApps.PHONE` 열기, `✕`로 현재 통화만 숨김, 후방 카메라/지도 이탈/통화 종료 시 즉시 제거). HMG-API 분할 위젯 사용 시에는 기존 `PhoneCard`와 중복되지 않게 미표시.
+- 검증: `build.py`(1.0.38/266) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `b6ff15d0…feaac17a`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.38-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. PC Edge 주간/야간 `#call-card` 캡처(`private/widget-test/v38/call-card-1038.png`)·닫기/새 통화 재표시 통과, JS 오류 0.
+
+## 1.0.37 · 순정 프로필 아바타 번호 매핑 수정 · 폰 발신/통화 팝업 보호 및 복구 (2026-12-15, PC 빌드·검증, 차 설치 대기)
+
+- 1.0.17 실차 제보(순정 v40 + 네메시스 1.17.3) 2건 수정:
+  1. **프로필 이미지 4번부터 1칸씩 밀림 (4→5, 11→기아커넥트)**:
+     - 근거(`automotive.odex` `UserProfileConstants$ProfileImageType`): `1..3 = IMAGE_1..3`, **`4 = IMAGE_TMS`(기아 커넥트/블루링크)**, `5..12 = IMAGE_4..11`.
+     - `HeadUnitInfo.profileImage`: `imgId == 4`에서 `getTmsProfileImage`(없으면 `pro_ic_detailinfo_03_kiaconnect`/`bluelink`/`genesis`)를 읽고, `1..3`은 그대로 `_01..03`, `5..12`는 `imgId - 1`(`_04..11`)로 매핑.
+  2. **폰에서 전화 걸 때 화면 팝업 안 뜸**:
+     - 근거 1(`Bluetooth.dex` `MobisExternalCommunicator.IsUnAvailableScreen`/`DontShowBTCallMode`): 앞 화면 클래스가 `com.android.launcher3.view.Launcher`이고 `sys.launcher3.current_page < 1`이면 순정이 `InCallScreen`을 띄우지 않음.
+       → `HomeActivity`: 홈이 앞 화면(`activityResumed`)이고 후방 카메라가 아닐 때, 블루투스 통화가 대기→발신/통화(`phone_call_state` 1·2)로 바뀌면 350ms 뒤에도 홈이 그대로 앞일 때만 `StockApps.PHONE` 실행(순정이 이미 띄웠거나 `onPause`되면 자동 취소, 수신 6은 순정 수신 팝업과 겹치지 않게 미개입, 통화 중 홈으로 돌아가도 재실행 안 함).
+     - 근거 2(`PopupGuardService.java`): `callActive`가 `phone_call_state` 대신 `call_state`만 읽어 항상 `false`였고, 발신 직후 BT 위치 리셋/`onOsdShow` 시 미디어 팝업 차단(`cancelStockPopup`/`PAGE_CHANGED`)이 통화 팝업과 겹칠 수 있었음.
+       → `PopupGuardService.isCallActive`(방송 `phone_call_state` + `AudioManager.getMode()`)로 통화·발신·수신 중 감지, 통화 시작 시 `MediaKeys.stopPopupCancel()`로 진행 중 취소 버스트 즉시 중단 및 통화 중 미디어 OSD 차단 스킵.
+     - 근거 3(`NavBarService.java`): HMG-API 미설치(자체 분할화면 `ownSplitPanel()`) 모드에서 `splitPanel`(`TYPE_SYSTEM_ERROR`)이 오른쪽 순정 통화 팝업(`2045`)을 덮을 수 있음 → 통화 중(`isCallActive`)에는 `splitPanel`을 임시 닫아 양보하고 통화 종료 후 자동 복원.
+- 검증: `build.py`(1.0.37/265) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `2a346ee6…df6fd71`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.37-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`.
+
+## 1.0.36 · 분할 하이브리드 20fps 네이티브 에너지 흐름 · 분할화면 배경 하단바 주간/야간 색 통일 (2026-12-15, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 분할화면 하이브리드 에너지 흐름 애니메이션 방향 오류·버벅임 수정 + 분할화면 배경색을 하단바 주간·야간 색과 일치.
+- **원인(방향 오류 + 버벅임)**: `SplitWidget.java`가 350ms마다 616×602 PNG를 캡처·인코딩·전달하는 동안 `split_panel.html`의 빛 점 간격이 0.5초(500ms)여서, 매 프레임 점이 `-30%`씩 뒤로 밀리는 마차 바퀴 역회전 착시와 2.8fps 버벅임이 발생(`RightScreenHome.dex` `UD` 표·분기 바이트코드 대조 결과 4개 호 방향 정의 자체는 정상).
+- **하이브리드 20fps 네이티브 애니메이션**:
+  - `tools/gen_hybrid_anim.py`: 7개 방향(`ew_fwd/rev`, `wm_fwd/rev`, `mb_fwd/rev`, `eb_rev`) × 12프레임 `124×124` nodpi 혜성 빛 입자 PNG 84장(192.8 KiB) + `ViewFlipper(flipInterval=50ms, 20fps)` 레이아웃 7종 + 비례 가중치 2×2 링 오버레이 `res/layout/k8_split_hybrid.xml` 생성.
+  - `HybridWidget.java`: `StockHybrid` 모드 변경 시 해당 사분원 `ViewFlipper`만 `RemoteViews.addView`로 교체(수치만 바뀔 때는 배경 `ImageView`만 `reapply`해 애니메이션 끊김 없음). `split_panel.html` 위젯 모드에서 `.hy-parts`를 숨겨 배경을 정지 이미지로 분리 → 데이터 미변경 시 PNG 인코딩·IPC 0회.
+- **분할화면 배경 주간(`#686765`)·야간(`#1b1a1b`) 하단바 색 통일**:
+  - `assets/split_panel.html`·`SplitWidget.java`: 기존 남색(`#334b65`/`#2b4059`) 제거, 하단바(`navbar.html`)와 동일한 주간 `#686765`·야간 `#1b1a1b` 적용, `RGB_565` → `ARGB_8888` 전환(24비트 색 오차 0), `StockRoute.startPassive` 구독으로 하단바와 실시간 주야간 동기화. 위젯 모드 하이브리드 트랙/노드·가사 보조 글자색도 회색/검정 배경 대비로 조정.
+  - `tools/k8_split/overlay.py`: 분할 호스트 `StockPanelEntry`·`MediaCard`·`ClimateCard`(타일 `#525150`/`#2f2e2d`)·`PhoneCard`(야간) 배경을 `#686765`/`#1b1a1b`로 통일, `AddonSession`에서 내장 시계 위젯 루트 배경도 투명 처리, `StockPanelEntry`가 `com.mnsoft.navi.action.DAYNIGHT_CHANGED`도 수신해 하단바와 같은 시점에 전환.
+- **검증**: `build.py`(1.0.36/264) + `build_nemesis.py`(`legacy_clamp` 0, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, sha256 `210a431e…b18eb6f`) + `k8_split/build.py`·`pack.py` → `private/k8-1.0.36-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`. PC Edge 주간/야간 비교(`private/widget-test/v36/compare-day.png`, `compare-night.png`, JS 오류 0, `navbar.html`과 RGB 100% 일치). Android 4.4 에뮬레이터(`emulator-5580`) `check.py --preview` `K8_LEASE_OK`·연속 2프레임 측정으로 3개 호(`ew +7.5°`, `wm -7.5°`, `mb -7.5°`) 20fps 정방향 이동 및 `EMU_CARD_BG=(27,26,27) #1b1a1b` 확인.
+- **차량 설치**: 미설치(사용자 승인 후 홈 1.0.36 + `custom-split-main` 1.0.36 설치 예정).
+
+## 1.0.35 · 깃허브 원본 분할 비율 통일, 오른쪽 시계 제거, 순정 손잡이 숨김 (2026-12-14, PC·에뮬레이터 확인, 차 설치 대기)
+
+- 사용자 요청: 분할 비율을 깃허브 원본(`blackr-split` 1.0.3 + `blackr-theme` 1.0.4 배포본)과 똑같이 쓰고, 오른쪽 중복 시계 제거, 분할화면 순정 손잡이(`▶`)도 제거.
+- 분할 모듈(`tools/k8_split/`):
+  - `overlay.py`: `cover()`에서 `PanelClock` 주입 및 상단 83px 패딩/클립 변경을 모두 제거해 원본 `StockPanelCover`의 상·하·좌·우 균일 `INSET=12`·`r=28`을 그대로 유지(창 `640×626` → 카드 **`616×602`**, 가로세로비 `1.023:1`, 원본 `620×611` `1.015:1`과 일치).
+  - `PanelEdgeHandle.java`: 깃허브 배포본 1.0.4(`blackr-base.zip`)의 `EdgeHandle` 동작을 `custom-split-main` 모듈에 직접 이식. `SS_Button_Window`(`80×192`, `ImageButton` 2개)의 순정 `◀`/`▶`를 `alpha=0f`로 숨기고 `scrollBtnLayer`도 `alpha=0f` 처리. 얇은 막대(`#b5b8ba`, 폭 6px)는 닫힘 `originalX=1840`, 열림 `panelX-80=1200`에서 스와이프(24px)로 원본 터치 리스너를 호출하며, 상태 전환·터치 후 2초 뒤 `alpha=0f`(220ms)로 자동 페이드아웃.
+  - `build.py`·`check_packages.py`: `PACK_VERSION = 1.0.35`, DEX 검증을 `PanelClock` 미포함 + `PanelEdgeHandle`·`PanelRestore` 포함으로 갱신.
+- 홈 앱 1.0.35(263):
+  - `SplitWidget.java`: `WIDTH=616, HEIGHT=602`로 확장(PNG 파일 전달 `SplitFrames` 유지). `assets/split_panel.html` 위젯 모드 `616×602`(`stageScale=602/765`, `sw=783`, `wideShift=72`) 정상 표시.
+  - `NavBarService.java`: `!ownSplitPanel()`(분할 위젯 확장 활성)일 때 홈 앱의 별도 `K8HomeSplitHandle` 창과 `setStockHandleHidden(true)`를 끄고(`detachSplitHandleOnly()`, 상단 퀵컨트롤 `syncQcPull`은 유지) 손잡이를 `PanelEdgeHandle`에 위임.
+- 검증: `build.py` + `build_nemesis.py`(c30_check 0곳, bar_guard 32개 화면 기준 일치), `k8_split/build.py` + `pack.py` → `private/k8-1.0.35-pc/`, `check_packages.py` `K8_PACKAGES_OK`, `check_upstream.py` 16개 + `K8_RESTORE_OK`, 에뮬레이터(`emulator-5580`) `check.py --preview` `K8_LEASE_OK`·`panel=1280,640x626 card=12,12,616x602`·3종 위젯(`private/widget-test/wide35/`) 시각 확인.
+- 차량 설치: 사용자 승인 완료 상태이나 현재 무선 ADB(5555) 미응답으로 보류. 연결되는 대로 홈 1.0.35 + `custom-split-main` 1.0.35 `--update` → `nemesis reboot` → 실차 캡처 검증 예정.
+
+## 1.0.34 선택 USB 재포장 (2026-12-13)
+
+홈 하단바를 사용하므로 선택 USB에는 custom-split-main만 포함한다. 기존 Blackr 하단바가 켜져 있으면 별도 확인이 필요하다. 차량 설치·삭제·재부팅은 하지 않았다.
+PC에서 python tools/k8_split/pack.py 후 python tools/k8_split/check_packages.py 통과. 결과는 private/k8-1.0.34-pc/. Chrome 30 검사 0곳, 상·하단바 32개 화면 기준 일치.
+
+## K8 Net Keep 0.1.0 · 재부팅 직후 와이파이·무선 adb 자동 (2026-12-13, Claude, 06:01 차 설치)
+
+- 사용자: 재부팅마다 와이파이·무선 adb가 꺼짐. 무선 adb 설정 자체는 살아 있음(`persist.service.adb.tcp.enable=1`, `service.adb.tcp.port=5555`; `persist.adb.tcp.port`는 12-05엔 5555였는데 지금 비어 있음, 누가 지웠는지 모름). 와이파이가 꺼지니까 adb도 못 붙던 것.
+- 근거(`/data/nemesis/logs/k8ambient.relay/relay.log`, 중계 0.4.6 와이파이 지킴이): 시동 직후 와이파이가 꺼진 채로 뜸 → 중계가 시작하고 약 20초 뒤에 켬 → 약 2.5분 뒤 `system_server`가 다시 끔 → 중계가 다시 켬. 12-12 저녁에 헤드유닛이 몇 분마다 재부팅됨(zygote 재시작 시험 등).
+- 조치: 별도 NEMESIS 패키지 `k8net.keep`(`nemesis-netkeep/`, `python nemesis-netkeep/build.py` → `private/nemesis/`). root 서비스가 wifi 서비스가 뜨자마자 시작해서, 부팅 뒤 6분 동안 3초마다 `wlan.driver.status`가 ok가 아니면 `svc wifi enable` 실행(hostapd(무선 AA)가 돌면 양보, 최대 15번). 6분이 지나면 와이파이는 중계에 맡김(시동 끌 때 끄는 것과 싸우지 않으려고). 그 뒤로도 30초마다 5555 포트가 안 열려 있으면 `service.adb.tcp.port=5555` 설정 + adbd 재시작(부팅마다 최대 5번). `persist.service.adb.tcp.enable`은 안 건드림.
+  끄기: `/data/nemesis/logs/k8net.keep/off` 파일 만들기. 로그: `/data/nemesis/logs/k8net.keep/keep.log`. 지우기: `nemesis uninstall k8net.keep`.
+- **0.1.0 실패(06:03 재부팅)**: 부팅 2초 뒤부터 켜기를 시작했는데, 그때 순정 부팅이 아직 와이파이를 끄는 중이었음. 게다가 `wlan.driver.status`가 `unloading`에 멈춰 있어서, 와이파이가 이미 켜져 있는데도 `svc wifi enable`을 15번 반복함. 그 결과 와이파이는 켜져 있는데 목록이 비어 있었고, 사용자가 와이파이 설정에서 껐다 켜서 살림(06:13).
+- **0.1.1(06:15 설치)**: `sys.boot_completed` + 20초가 지나기 전엔 아무것도 안 함. 상태는 `dumpsys wifi`로 판단(`Wi-Fi is`, `Supplicant state`, 스캔 결과 개수). 꺼져 있으면 켜고 20초 기다림(최대 4번). 켜져 있는데 연결 안 됨 + 목록 0개가 45초 이어지면 껐다 켬(최대 2번). 부팅 뒤 8분 동안만 동작.
+  06:16 재부팅(다른 작업의 `reboot,k8-bar-fix`, 우리 것 아님) 뒤: 32초에 `wifi enabled COMPLETED scan=3`, 35초에 무선 adb 연결됨. 4분 동안 끊김 없음.
+- **다음에 확인**: 시동을 껐다 켠 경우(와이파이가 꺼진 채로 뜰 때) keep.log에 `svc wifi enable` / `off/on`이 찍히는지.
+
+## 1.0.34 · 하단바 = 홈 테마 하단바, 분할 위젯 = 순정 640칸 (2026-12-13, PC·에뮬레이터 확인, 차 설치 전)
+
+- 사용자 결정: "분할화면 비율을 위는 그대로 옆에만 늘려서 기존 만든 거랑 같게, 하단바는 내 ccNC 테마 것". → Blackr 하단바 모듈(blackr-ccnc-theme-for-5w)은 차에서 지우고, 분할 위젯 모듈(custom-split-main)만 홈 하단바와 같이 쓴다. 지도 1920 유지·476칸 방식은 접음(순정 내비가 분할 때 1280 배치로 그려 주소·회전 안내·조준점이 1280 기준이라).
+- 분할 모듈(`overlay.py`): 순정 창 자리 그대로 x=1280 폭 640, 높이만 626(=720−홈 하단바 94)으로 예약 → 카드 1292~1908 × 83~614(616×531, 위 시계 83 그대로). Blackr 하단바 확인(테마 켜짐·하단바 유지 설정·하단바 보임 신호·지도 배치 확인 방송) 조건 모두 제거. 높이 예약은 내비가 앞일 때만(다른 앱 위에선 원본처럼 전체 높이). fitPanel 삭제(순정 main_view가 원래 640). 위젯 카드 축소 수정(452용) 제거, 동작 수정(미디어 소스·진행 시간)만 유지. mod.json `requires`(테마) 삭제.
+- 홈 앱 1.0.34(262): `SplitExtension` 하단바 모듈·분할 모듈을 따로 감지(비트 1·2). 분할 모듈만 켜져 있으면 홈 하단바는 그대로 돌고, `NavBarService.ownSplitPanel()`이 거짓 → 우리 분할 칸(split_panel 창)·순정 ▶ 숨김 안 함, 손잡이는 순정 분할만 연다. 테마 설정 분할 탭은 분할 모듈만 있어도 "분할 위젯 설정" 단추.
+- 위젯 그림 616×531: RGB_565 한 장이 KitKat Messenger 한 번(약 480KiB)보다 커서 `SplitFrames`(ContentProvider, 순정 분할 앱·customsplit·에뮬레이터 시험 앱만 읽기) + `setImageViewUri`로 PNG 파일 전달(인코딩은 별도 스레드). `split_panel.html` 위젯 모드: 세로 배율은 예전(작업 높이 765) 그대로, 폭만 넓힘(616 → 작업 폭 887), 하이브리드 원·날씨 아이콘/기온 묶음은 가운데로 이동, 날씨 아래 칸은 % 폭.
+- 확인: 홈 빌드·USB(c30_check 0, bar_guard 32 같음), 분할 모듈 빌드, check_upstream 16 통과, 에뮬레이터 `check.py --preview` K8_LEASE_OK·카드 12,83,616x531·실제 위젯 그림 파일 전달 표시(`private/widget-test/wide34/preview.png`), Edge 위젯 3종 616×531(`private/widget-test/wide34`). 실차·홈 하단바와 실제 겹침은 미확인.
+- 실차 설치(18:34~18:39): 홈 1.0.34 `--update`(7MB는 1MB 조각 push → 합쳐 md5 일치), 분할 위젯 1.0.34 `--update`, `nemesis uninstall hmgapi.blackr-ccnc-theme-for-5w`, `nemesis reboot`(55초 뒤 같은 주소 adb 복귀). 재부팅 뒤 분할 위젯 설정의 **"커스텀 분할화면 사용"이 꺼져 있어** 순정 칸이 나왔음 → 설정 앱에서 켬. 그 뒤 `gate geometry safe=true parent=640x626 root=2045 1280,0 640x626` → `attached safe=true`, 가사 위젯이 640칸(카드 1292~1908)에 표시, 홈 하단바 유지, 좌표 찍기 때 홈 하단바에 목적지 설정·위치 저장·주변 검색 단추 정상(`s34b.png`, `s34d.png`). 홈 하단바 미디어 칸은 원래대로 1423부터라 카드 왼쪽(1292)과 안 맞음.
+- 차에서 할 순서(시동 켜진 뒤): 홈 1.0.34 USB 설치 → 분할 위젯 1.0.34 `--update`(`stage/widgets-1.0.34.zip`) → `nemesis uninstall hmgapi.blackr-ccnc-theme-for-5w` → 재부팅 → 분할 열기·홈 하단바·좌표 찍기·위젯 전환 확인. 묶음 `private/k8-1.0.34-pc`.
+
+## 1.0.33 · 실차 분할 위젯이 안 덮이는 원인 (2026-12-13)
+
+- 증상: 분할을 열면 순정 화면(640폭)이 그대로 뜸. HMG 로그상 custom-split-main은 오른쪽 창 앱에 로드됨, 설정 snapshot active=true, theme_bar_state active/preparing=false.
+- 진단판(`overlay.py` entry()에 `K8Split` 태그 gate 로그 추가)으로 확인: `gate lease 2045 1280,0 640x-1 g3 view 640x720` + 창 제목이 **빈 문자열**. K8 순정 패널 창은 앱 안 LayoutParams 제목이 비어 있어 `PanelHeightLease` 제목 검사에서 거절됨 → rejected → 순정 유지.
+- 수정 1: `overlay.py` lease()에서 제목이 비어 있으면 통과(비어 있지 않으면 기존처럼 패키지명 일치 요구).
+- 수정 2: K8 순정 `flipper_layout`의 main_view는 640px 고정폭·오른쪽 정렬 → 창을 476으로 줄여도 안쪽이 640으로 남아 위치 검사 실패. `overlay.py` entry()에 fitPanel/unfitPanel(덮는 동안만 476, 해제 때 원래 폭 복원).
+- 수정 3(테마): 하단바 보임 검사 `BottomBarSurface.isCustomSplitBarVisible`이 getGlobalVisibleRect(창 기준)로 top==635를 요구 → K8은 하단바가 y=635의 별도 1920×85 창이라 항상 [0,0][1920,85] → 실패. `ThemePatch`가 이 메서드를 `K8Media.barVisible`(창 원점을 더한 화면 좌표로 같은 조건 검사)로 교체.
+- 진단: `Diagnostic.java`가 원본 빈 Diagnostic.set을 대체해 `K8Bar` 태그로 값 변화 기록, `K8Media.barCheck/ack`, 분할 쪽 `K8Split gate ...`. ThemePatch는 우리 dex에 같은 이름 클래스가 있으면 원본 대신 사용(Diagnostic만 허용).
+- 실차 결과(06:18): 분할 열면 지도 1920 유지(내비 Front_Navi는 분할 때도 1920×720로 그림, 오른쪽 작은 지도 Front_Split은 순정 칸 내용), 위젯 476칸, 테마 하단바 전체 폭 유지, `gate attached safe=true bar=true`. 사진 `private/vehicle/k8-extension33/barfix3.png`.
+- 동작 참고: 지도 좌표 찍기(목적지 설정 버튼 화면)에서는 원본 설계대로 테마 하단바가 숨음. ADB `input swipe`를 지도 위에서 시작하면 지도 이동 모드가 돼 시험이 틀어짐 → 손잡이(닫힘 때 [1840,264][1920,456]) 위에서 시작. 닫기는 probe `request_close`(system uid).
+- 사용자 요청 반영(06:23 실차 확인): ① 지도 이동·좌표 찍기 중에도 테마 하단바 유지 — `ThemePatch`가 `NavigationHooks$11.run`의 "스크롤 중 아님" 검사(if-eqz)를 NOP로(일반 지도 판정은 유지). ② 하단바 미디어 칸 시작 1444→1456(`build.py` align_bar 464/1920) = 분할 카드 왼쪽선(1444+12). 측정: 카드 1456~1908·83~623, 하단바 미디어 1456. 사진 `align.png`.
+- 남은 확인: 좌표 찍기 후 지도 복귀 시 하단바 재표시, 위젯 전환·터치, 후진 카메라, 시동 재시작 자동 복원.
+- 사용자 보고(차에서 내린 뒤): 좌표 찍으면 하단바가 잠깐 바뀌었다가 정보(목적지 설정 등 4버튼)가 안 나옴. `align.png`에서도 좌표 찍기 중 하단바가 버튼 줄 대신 경로 줄(17분·주소)을 보여 줌 → 테마의 순정 버튼 인식(`MapPointActions`, 내비 GL 화면 y653~696 읽어 글자 모양 점수 ≥39)이 K8에서 실패하는 것. 전에는 실패하면 하단바가 숨었는데 NOP 패치로 유지되니 빈 경로 줄이 보이는 것.
+  - 확인한 것: K8 내비 `com.mnsoft.navi.u.bc()`는 그리기 반복(`bb()`의 "Render Cycle Cnt") 안에서 매 프레임 불리는 함수라 훅 위치는 맞음. ExSL 문구(setScrollMode, top scene updated, checkOverviewWhileStop)도 K8과 일치. `barfix.png`(분할, 순정 버튼 보임)를 PC에서 같은 방식으로 재면 1280폭 4칸 점수 41·47·42·41로 통과 → 실차에서 실패하는 이유는 GL 상태(뷰포트/현재 surface)일 가능성.
+  - 진단판(설치 전, `stage/map-diag.zip`): `ThemePatch`가 `MapPointActions.sample` 시작에 `K8Media.mapProbe()`(owner·routeScreen·EGL·뷰포트, 1초 간격 변화만), `row=found` 직후에 `K8Media.mapFound(row)`(결과 + 실패 시 2초마다 칸별 점수) → 태그 `K8Map`. K8Map 로그가 아예 없으면 owner가 안 잡힌 것(ExSL 판정 쪽 문제).
+- 사용자 질문: 분할 때 순정 회전 안내(TBT)·좌표 찍기 상단 주소 위치를 보이는 지도(0~1444)에 맞출 수 있나 → 순정 내비는 분할 때 화면을 1280 기준(주소 칸 258~1276, 차 위치·조준점 x=640)으로 그림. 1280~1444 사이 164px는 지도만 보임. 순정 HMI는 1920/1280 두 배치만 있는 네이티브 화면이라 1444로 바꾸는 건 어려움(조사 전).
+- 주의: HMG 모듈 훅 코드는 zygote 시작 때 한 번 읽힘 → 분할 앱만 kill 해서는 새 코드 적용 안 됨. `setprop ctl.restart zygote` 시도가 실제로는 헤드유닛 전체 재부팅으로 이어졌음. 재부팅 뒤 ADB가 offline 이면 `adb reconnect offline`으로 바로 복구됨.
+- 진단 도구: `private/vehicle/k8-split-stock/tool`(순정 odex 필드·참조 덤프), `tool/probe`(system uid로 customsplit 설정 provider 읽기 전용 조회, `nemesis root 1000 -c "CLASSPATH=... app_process ..."`).
+
+## 1.0.33 · 사용자 차량 설치 시험 (2026-12-13)
+
+- 사용자 승인과 P단 확인 뒤 진행했다. 기존 홈 1.0.23, 설정, 부팅 파일은 `private/vehicle/k8-extension33/before-1.0.23`에 백업했다. 원래 네메시스 버전은 1.17.3이다. HMG-API 1.1.0 공식 네메시스 패키지의 SHA-256을 확인한 뒤 설치했다. 네메시스 시작 스크립트 유지 및 순정 시작 파일 보관본과 백업의 해시 일치를 확인했다. 공식 병행 시험 범위는 네메시스 1.17.1까지다. 초기화·강제 설치·제거를 시도하지 않는다.
+- 내장된 K8 연결 정보가 없어 HMG-API 자체 기능으로 이 차의 앱을 읽어 연결 정보를 만들고 검증했다. 393개 중 393개 통과. 기본 홈 1.0.33(261), K8 하단바와 분할 모듈 1.0.33 설치 성공, 두 모듈 활성 상태 및 도우미 실행 확인. 둘 다 로컬 서명이라 HMG-API의 신뢰 목록 밖이라는 안내가 나온다.
+- 차량에서 커스텀 분할, 하단바 가리지 않기, 시계·하이브리드·가사·날씨와 미디어 표시를 선택했다. 순정 분할이 열려 있으면 설정 앱 오른쪽이 가려져 손잡이로 닫고 진행했다. 설정 사진과 설치 기록은 `private/vehicle/k8-extension33`에만 보관한다. 내비 재시작을 요청했고 재연결 뒤 실동작 검증이 필요하다.
+
+## 1.0.33 · 기본 테마와 선택 확장팩 분리 (2026-12-13, 차량 미적용)
+
+- 홈 261. `private/k8-1.0.33-pc`에 기본 USB와 확장팩 USB를 별도 보관한다. 홈은 네메시스만 필요하다. 기존 지도 하단바·분할 페이지 설정과 홈 위젯을 유지한다. 확장팩은 기본 테마와 HMG-API 1.0.2 이상이 필요하다. 한 ZIP 안의 두 항목은 하단바 → 분할 위젯 순서다. 제거는 역순이다. 원본과 모듈 ID가 같고 서명이 달라 덮어쓰지 않는다.
+- `SplitExtension`이 HMG 공개 상태, K8 모듈 이름·버전, 설정 앱 활성 상태를 확인한다. 확장 하단바가 켜지면 기본 지도 하단바를 잠시 중단하고, 모두 끄거나 지우면 기존 저장값을 그대로 적용한다. 미설치·비활성·상태 오류 때 기본 모드로 돌아간다. 기존 기본 분할 탭은 삭제하지 않는다. 모듈 등록을 확인해도 실차에서 하단바가 실제로 그려지는지는 알 수 없다.
+- 에뮬레이터에서 모의 설치·해제와 설정 보존, 24화면 오류 0, 모의 지도 복원과 하단바 검사 통과. PC에서 확장 설정 전환·버튼 연결, 원본 검사 16개, 재시동·카메라 상태, 배터리, USB 2종 구성·APK 4개 서명 검사 통과. bar_guard 32화면 일치, c30_check 0곳, c30_preview 화면 오류 0개. PC 화면은 `private/widget-test/extension33`에 있다. 실제 설치·삭제, 설정 앱 실행과 실차 동작은 미확인이다. 차량 설치와 배포는 하지 않았다.
+
+## 1.0.32 · 오른쪽 위젯 비율 조정 (2026-12-13, 차량 미적용)
+
+- 홈 260. 지도 1920×720, 분할 폭 476, 시계 83, 카드 452×540 및 상·하단바 기준 유지. 하이브리드 원과 잔량은 가운데로 옮기고 14% 확대했다. 날씨 정보와 가사 글자, 줄 간격, 공조 버튼 아래 여백 조정. 공조는 버튼 크기를 유지하고 제목과 좌석 이름의 세로 여백만 줄였다.
+- 에뮬레이터 밝음·어두움 24화면 오류 0, 모의 지도 닫기·다시 열기, 하단바, 배터리 입력과 중심 오차 1px 이내, 모듈·APK 검사 통과. bar_guard 32화면 일치, c30_check 0곳. PC 검사용 3개 묶음과 비교 사진은 `private/k8-1.0.32-pc`, 화면 원본은 `private/widget-test/final32`. 실차 미확인, 설치·배포하지 않았다.
+
+## 1.0.31 · 미디어 전환과 재시동 복원 (2026-12-13, 차량 미적용)
+
+- 홈 1.0.31(259)에 앞선 설정 목록 스크롤 수정도 포함했다. PC 확인용 결과는 `private/k8-1.0.31-pc`에 홈 USB, 테마와 위젯 모듈, SHA256SUMS.txt로 보관했다. 모듈은 별도다. 1.0.9 업로드는 기능 비교용이며 원본 1.0.4·위젯 1.0.3에 K8 변경을 적용했다. 원본과 시험본 서명이 다르다. 설치·배포하지 않았다.
+- 지도 1920×720, 오른쪽 창 x=1444 폭 476, 카드 452×540을 유지한다. 길안내에서 잔량을 빼고 하이브리드 위젯만 기존 8칸 변환을 사용한다. 값이 없거나 오류가 오면 수치와 게이지를 지운다. 길안내 버튼은 원본 설정 앱의 4개 표시 방식을 사용하고 기존 AV 꺼짐 팝업 처리를 유지한다.
+- 하단바 곡 넘김, 늦게 온 곡 정보와 짧은 시간 누락 처리, 미디어 변경 시 초기화, 분할 이동 효과와 터치 처리, 카메라 표시 신호에 따른 숨김·복원, 위젯 연결과 크기 확인 실패 시 순정 창 복원 추가. 마지막 페이지와 열림 상태를 저장한다. 자동 복원은 지도 화면 전면·포커스·크기 확인 후 한 번만 시도한다. 자세한 조건과 재현 방법은 `tools/k8_split/README.md` 참고.
+- PC에서 원본 단위 시험 16개, 복원 상태 전환, 배터리 입력 8개, 모의 창과 하단바, 모듈 서명과 APK 4개 확인. bar_guard 32화면 일치, c30_check 0곳, c30_preview 화면 오류 0개. 일반 브라우저와 차 흉내 화면 간 위치 차이는 남아 있다. 실제 지도의 내부 잘림, 터치 전달, 길안내 버튼 실행, AV 안내, 카메라 신호 수신, 시동 뒤 자동 복원과 잔량 값은 정차 상태의 별도 승인 시험이 필요하다.
+
+- 최종 에뮬레이터 84회전 1,008화면 오류 0개, 수집 후 힙 4,858~4,883 KiB. 곡 넘김·지연 정보·미디어 변경·길안내 표시 방식·카메라 모의 입력 통과. 분할 닫기와 다시 열기 전후 모의 지도 픽셀 비교 통과. 기록은 `private/widget-test`의 stress31-final.log, overlay31-final.log, final31 폴더에 있다.
+
+## 테마 설정 목록 손가락 스크롤 수정 (2026-12-12, 1.0.31에 포함)
+
+- 신고: 테마 설정(디스플레이 테마·버튼 등) 옵션 목록이 안 움직임. 에뮬레이터(Chrome 30)에서 재현: 가운데 목록(`#sl-panel-content`, 내용 994px/보이는 413px)·왼쪽 탭 목록(`.sl-nav`) 모두 밀어도 scrollTop 0. 막는 코드(preventDefault)는 없었고 구형 WebView 가 div 스크롤을 안 함(예전 `#sc-mgr` 와 같은 문제).
+- `assets/index.html`: 문서 전체 터치에 `dragScrollMove`/`dragScrollEnd` 추가 — 다른 동작(페이지 넘김·카드·상단/하단 쓸기)이 안 잡은 터치가 넘치는 `overflow:auto|scroll` 상자 안이면 10px 넘게 위아래로 끌 때 직접 scrollTop 이동, 놓으면 관성. 끌었으면 누름·효과음 없음. INPUT(밝기·색온도 막대)은 제외.
+- 에뮬레이터 확인(시험 APK `private/emu/scroll-check/`, 시험 스크립트 같은 폴더): 가운데·왼쪽 목록 이동, 디스플레이 테마 행 위에서 끌면 선택 안 바뀜, 누르면 선택됨, JS 오류 0. c30_check 0.
+
+## 1.0.30 · 지도 유지와 오른쪽 위젯 476px (2026-12-12, 차량 미적용)
+
+- 사용자 확정 기준은 지도 1920×720 유지, 오른쪽 위젯 영역 x=1444, 폭 476이다. 1.0.28과 1.0.29의 지도 축소 시험본은 사용하지 않는다. 기존 `private/k8-split-bench`의 geometry 모듈을 함께 쓰면 안 된다.
+- 새 결과는 `private/k8-overlay-bench`의 홈 USB 1.0.30(258), Blackr 테마·위젯 시험본 두 개다. 시스템 화면 정책 변경 모듈은 제외했다. 차량용 원본 모듈과 서명이 다르다. 배포 및 차량 설치·설정 변경 금지, 별도 승인 필요.
+- 하단바의 미디어 시작점만 조정했다. Blackr가 1920px 유지 상태를 보고하는지 확인하고 오른쪽 창을 복원하는 조건은 `tools/k8_split/README.md` 참고. 원본이 K8에서도 실제로 전체 지도를 그리는지는 아직 모른다.
+- 분할 호스트가 83px 시계와 둥근 모서리 바깥을 처리한다. 가사·하이브리드·날씨는 불투명한 카드로 그린다. `tools/K8-분할-미리보기.cmd`는 예시 지도와 하단바, 실제 호스트의 카드 그리기 및 세 위젯을 사용한다. 위아래로 밀어 전환한다.
+- 에뮬레이터에서 원본 기반 하단바 계산과 모의 창 변경·복원, 위젯 세 개, 닫기·다시 열기를 확인했다. 상·하단바 기준 32개 같음, 크롬 30 검사 및 비교 오류 0개. 실차 지도, 터치, 카메라, 재시동은 미확인이다.
+- PC 검증 추가(2026-12-12): Blackr 기본 카드(미디어·라디오·시계·전화·공조)를 실제 카드 폭 452px에서 밝음/어둠 측정(`tools/widget_test/check.py --bench`). 잘림 3곳 수정 — 뒷좌석 통풍 버튼, 통화 중 버튼 문구('휴대폰 전환'), 라디오 이전·다음 터치 영역(`tools/k8_split/overlay.py`). 24회전 288화면 연속 표시 오류 0, 끝난 뒤 힙 사용 약 5MB. 원본 단위 시험 16개(`check_upstream.py`), 시험본 패키지 이름·서명(`check_packages.py`), 모의 창 복원(`check_overlay.py`), `verify.py --self-test`, `check_bar.py` 통과. bar_guard 는 `K8_PLAYWRIGHT` 환경변수가 있어야 돈다.
+
+## 1.0.29 · 분할 카드 위 시계와 투명 배경 미리보기 (2026-12-12, 실차 미확인)
+
+- 홈 APK 257. Blackr용 세 위젯 상단 83px을 시계에 배정했다. 남은 476×552 안에 반투명 카드가 들어가고 둥근 모서리 바깥은 투명하다. 실제 시각은 분 단위로 갱신한다. 원래 상·하단바 기준값은 그대로다.
+- `tools/K8-분할-미리보기.cmd`는 열린 K8 시뮬레이터에서 모의 지도 1920px 위 x=1444부터 위젯을 띄운다. 실제 위젯과 예시 데이터를 쓴다. 위아래 밀기, 분할 닫기·다시 열기를 확인했다. 세 위젯 모두 열기 전후 왼쪽 지도와 시계 글자 밖 상단의 픽셀이 동일하다.
+- 실차용 HMG-API 시험본은 여전히 내비 창 1444px가 목표다. 지도 자체가 1444px로 끝나면 오른쪽에는 비칠 지도가 없다. Blackr 1.0.3 StockPanelEntry.attach도 바탕색을 채운다. 이 미리보기로 실차 투명 배경을 검증할 수 없으며 차량 변경·설치는 하지 않았다.
+
+## 1.0.28 · Blackr 외부 위젯 3종과 K8 분할 시험본 (2026-12-12, 차량 적용 보류)
+
+- 사용자 조건은 **순정 지도 자체 1444px + 오른쪽 476px가 정확할 때만 적용**. 1280 유지·지도 가리기 금지. 실차 설치·시스템 변경 별도 승인. 현재 차에는 변경 없음.
+- 홈 APK 256. 내비 하단바와 별개로 Blackr SDK v1의 가사·하이브리드·날씨 서비스를 등록했다. 선택과 순서는 Blackr 설정에서 관리한다. 기존 테마 설정은 그대로다.
+- 분할 칸 HTML을 화면 밖에서 그려 RemoteViews로 전달한다. 날씨 터치는 순정 앱을 연다. Chrome 30에서 번역 스크립트를 멈추게 한 중복 '보통' 항목 2개도 정리했다.
+- 11월 분석 보충. 정책의 640/644 초기화는 init이 아닌 setInitialDisplaySize이며, K8의 0x330 필드는 mSplitRightWindowWidth이다. 실제 분할 창은 2045(1280,0 폭 640), 2046은 알림 창이다.
+- 제작·검사 절차는 tools/k8_split/README.md. 원본과 서명이 다른 개인용 시험본과 홈 USB는 private/k8-split-bench 아래에만 둔다. 기존 모듈 위에 덮어쓸 수 없다. 자동 설치·배포 금지.
+- Android 4.4 에뮬레이터에서 Blackr 검색·구독 코드로 세 위젯 표시, 예시와 대기 상태, 시험용 캐시 가사·USB 방송 현재 줄 강조, 날씨 23도 맑음 모의 방송 수신을 확인했다. 실제 내비·에너지 흐름·주행 중 동작은 검증되지 않았다. bar_guard 32개 같음, c30 0곳, 미리보기 화면 오류 0개.
+
+## 1.0.27: 에뮬레이터에서 지도 누르면 가짜 내비 + 실제 하단바·지도 분할 칸 (2026-12-12, 에뮬레이터 확인)
+
+- 요청: 에뮬레이터에서 지도를 누르면 하단바와 분할 화면을 직접 눌러 볼 수 있게.
+- `EmuStock`(에뮬레이터 판정 `NavBarService.isEmulator()` 일 때만): 순정 내비가 없으면 `HomeActivity.openNavigation` 이 가짜 지도 `EmuNaviActivity`
+  (매니페스트 비공개, 다른 태스크)를 열고, `StockNavigation.foreground()` 가 그 화면을 순정 지도(`MAP`)로 바꿔 돌려줘 실제 NavBarService 세션이 그대로 돈다.
+  `MediaKeys.splitScreenManager()` 는 가짜 `EmuStock.SplitManager`(반사 이름 그대로: isSplitScreenOn·isSSUserOn·requestSplitScreenOn·requestSplitButton 등).
+  켬/끔이 바뀌면 `NavBarService.emuStockSplitChanged` → 순정 `onChangeOnOff` 처리와 같은 `onStockSplitOnOff`(리스너 본문을 메서드로 뺌).
+- 에뮬레이터 확인: 홈 지도 카드 누름 → 가짜 지도 + 하단바, 오른쪽 손잡이 → 분할 칸(미디어), ⌂ → 테마(분할 칸 보관) → 다시 지도 → 분할 칸 그대로 열림. 멈춤 없음.
+  c30 0곳, bar_guard 32 같음. 차에서는 `isEmulator()` 가 거짓이라 바뀌는 것 없음(가짜 화면은 열려도 바로 닫힘).
+- 쓰는 법: `tools/emu_open.ps1 -Apk <APK>` 로 창을 연 뒤 홈의 지도 카드를 누른다.
+
+## 1.0.26: 지도 분할 칸 에뮬레이터 시험 (2026-12-12, 에뮬레이터 확인)
+
+- 요청: 차에 안 가도 지도 분할 칸을 확인할 방법. 에뮬레이터엔 순정 내비가 없어 분할 칸이 안 떴음.
+- `NavBarService` 에 에뮬레이터 전용 시험 명령 `io.github.k8home.action.EMU_SPLIT`(extra `op` = open|close). `Build.HARDWARE` goldfish/ranchu 또는
+  FINGERPRINT generic 일 때만 동작, 차에서는 무시. 세션 없이 `openSplitPanel()` 만 해서 실제 Java 경로(split-ready → sendSplitInitial → pushSplitPages·날씨)를 탐.
+  서비스가 내보내지 않은 것이라 `adb root` 뒤 `am startservice -n io.github.k8home/.NavBarService -a io.github.k8home.action.EMU_SPLIT --es op open`.
+- 도구 `tools/emu_split.cjs [--apk <APK>] [--out <폴더>]`: 설치 → 분할 칸 열기 → ① 기본 페이지 ② 설정 › 분할 화면 목록 바꾸기(날씨 맨 위·가사 끔)가
+  분할 칸에 바로 따라오는지 ③ 순정 날씨 방송 흉내(내비 코드 0·1·2 → 맑음·흐림·비) ④ 목록 되돌림. 사진·`00-report.txt` 는 `private/emu/split-<시각>/`.
+- 첫 결과(1.0.26): 기본 미디어·가사·날씨(하이브리드는 에뮬레이터에 없음) 3장, 설정 변경 → 날씨·미디어 2장 연동 OK, 날씨 0/1/2 문구 OK, 되돌림 OK.
+- 에뮬레이터로 못 보는 것: 순정 내비 지도와 겹침, 하이브리드 실시간 값(StockHybrid 서비스 없음), 시동 켜고 끄기, 가사 흐름(곡 정보 없음).
+
+## 1.0.25: 테마 설정 대기 화면 탭 제거 · 분할 화면 탭 = 지도 분할 페이지 목록 연동 (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전)
+
+- 요청: "ccNC 테마 설정의 대기 화면은 작동 안 하니 없애고, 분할 화면은 우리가 만든 분할 화면 목록이 떠서 연동돼야 한다".
+- 대기 화면 탭 버튼 제거(`section=sl-standby` 로 들어오면 화면·테마 탭). 패널 그리는 코드는 남아 있지만 들어갈 길이 없음.
+- 분할 화면 탭: 홈 분할 칸 목록(지도·에너지 흐름·차량 정보·미디어·날씨) 대신 지도 위 분할 화면(`split_panel.html`) 페이지 목록
+  `state.navSplit` = 미디어(album)·가사(lyrics)·하이브리드(hybrid)·날씨(weather). 체크로 켬/끔(하나는 남김), ≡ 꾹 눌러 끌어 순서 변경. display 저장값 `navSplit:[{id,enabled}]`.
+  홈 분할 칸 목록(`splitWidgets`)은 설정 UI 없이 저장값 그대로 동작(홈 칸도 같은 목록을 따르게 할지 사용자에게 물어 둠).
+- 연동: `NavBarService` 가 display SharedPreferences 를 듣고(`displayListener`, layout 바뀌면) + `sendSplitInitial` 에서 `K8Split.pages(json)` 호출.
+  `split_panel.html` 은 페이지 번호 고정(0 앨범·1 가사·2 하이브리드·2/3 날씨)을 이름 순서 `visiblePages` 로 바꿈(각 섹션 top·display 를 그때 맞춤, 보던 페이지 이름 유지).
+  하이브리드는 여전히 하이브리드 차에서만. `split-page:` 신호가 번호 → 이름(`split-page:lyrics` 일 때 가사 열림).
+- 검사: c30 0곳, bar_guard 32 같음, PC Edge 순서 바꾸기(날씨 맨 앞·가사 끔 → 3장, 날씨 유지)·끌기·저장 확인, 에뮬레이터 `screenlayout-split`(새 장면)·`split-weather` 오류 0.
+  산출 `k8home-1.0.25.apk`, USB sha256 `2409d14c…11c5`.
+- 실차에서 볼 것: 설정에서 순서·켬/끔을 바꾼 뒤 지도 분할 칸 페이지가 그대로 바뀌는지, 분할 칸이 열린 채 바꿔도 바로 반영되는지, 가사 페이지에서 가사가 계속 흐르는지.
+
+## 1.0.24: 분할 칸 지도 = 홈 위젯 방식, 내비 분할 칸 마지막 페이지 기억, 분할 날씨 상세 (2026-12-12, PC·에뮬레이터 확인, 실차 전)
+
+- 실차 1.0.23 보고: ① 테마 분할 칸 지도 안 나옴 ② 순정 내비 위 분할 칸이 열 때마다 앨범으로 ③ 분할 날씨 정보 부족.
+- ① 원인(내비 `HKMC_Navi_ExSL.odex` 를 같은 날 프레임워크로 baksmali, `private/navi-dump/full`): 렌더 루프 `u.bj()` 가 분할 화면(22번으로 받은 Surface)을
+  만들려면 `b.i.dx()`(=`hL`)가 참이어야 하는데, `hL` 은 `SplitListener.onChangeOnOff(true)`(순정 분할 창이 **실제로 떠 있을 때**)에서만 켜진다.
+  테마가 앞이면 순정 분할이 숨어(onChangeOnOff false) 내비가 `SplitSurface not making ... render_SS 33` 만 찍고 안 그림(12-08 테마 377x293 로그와 일치).
+  → 테마 분할 칸 지도를 **홈 위젯 방식(1/2/3번)** 으로 바꿈. 위젯 화면은 내비에 하나이고 떼기(3번)가 패키지 단위라, 분할 칸을 붙이기 전에 홈 지도를 먼저 떼고
+  홈 지도를 붙이기 전에 분할 칸을 먼저 뗌(onResume·창 포커스에서도 분할 칸이 있으면 홈 지도 안 켬).
+  같은 이유로 1.0.23 '홈 지도 분할 방식' 시험 스위치(설정·지도 카드 단추)는 영영 안 되므로 뺌.
+- ② `split_panel.html` 이 손으로 넘긴 페이지 이름을 `split-pagename:` 으로 보내 `ThemePrefs` "split-page-name" 에 저장, `sendSplitInitial` 에서 `wantPage(이름)`.
+  하이브리드 유무로 날씨 번호가 바뀌어 이름으로 기억, 하이브리드가 늦게 확인되면 그때 맞춤.
+- ③ `StockWeather` 가 텔레매틱스 상세 날씨 방송 `res_weather_info_from_cds_to_tmu`(권한 없음, ClimateService 등도 동적 수신)를 같이 받음.
+  extra `ReadAndSaveWeatherParcelable` 을 반사로 읽어 지역·0~40 아이콘·기온·습도·미세/초미세(1 좋음~4 매우나쁨, 9999 없음)·강수 확률·예보 최고/최저를
+  `detail` 로 넣고 설정에 저장(분할 칸을 다시 열면 바로). 분할 날씨 페이지: 제목에 지역, 기온 아래 최고/최저, 아래 줄에 강수 확률·습도·미세먼지·초미세먼지. 6시간 지난 상세값은 안 씀.
+- 검사: 빌드, c30 0곳, bar_guard 32화면 같음, PC Edge 분할 날씨 미리보기(상세 있음/없음/밤) 오류 0, 에뮬레이터 split-music/split-radio 오류·멈춤 없음.
+- 실차에서 볼 것: 음악·라디오·설정 분할 칸에 지도가 뜨는지(`logcat | grep -E "WidgetSurface|K8HomeMap"`), 홈↔분할 화면을 오가도 홈 지도·분할 지도 둘 다 다시 뜨는지,
+  내비 분할 칸이 마지막 페이지로 열리는지, 분할 날씨에 지역·최고/최저·미세먼지가 나오는지(`logcat -s K8StockWeather` 의 `weather detail {...}`, 예보 첫 항목이 오늘인지).
+
+## 1.0.23: 홈 지도 분할 방식 시험 스위치 (2026-12-12, 에뮬레이터 확인, 실차 전)
+- 질문 "홈 지도를 분할 방식으로 바꾸면 해상도를 늘려야 하나": 홈 위젯 방식은 내비가 최대 836px 로만 그려 911px 칸에 1.09배 확대 중. 분할 방식(`IInterfaceService` 0x16)은 폭·높이를 직접 넘기므로 확대가 필요 없을 수 있으나, 큰 크기에서 내비가 그대로 그리는지는 모름 → 차에서 비교용 스위치.
+- 테마 설정 › 내비·하단바 › "홈 지도 분할 방식으로 그리기 (시험)"(기본 꺼짐). JS `state.homeMapSplit` → `K8Host.setHomeMapSplit` → `ThemePrefs.homeMapSplit` 저장, `HomeBridge.switchHomeMapMode` 가 홈 `StockMapPreview` 를 split 플래그로 새로 만들어 같은 칸에 붙임(로그 `K8Home home map mode -> split|widget`). 분할 방식은 주간 밝기 보정(`setWantLight`)·836 확대가 없음.
+- 분할 방식 화면은 내비에 하나라 가정: 홈 지도가 분할 방식이면 분할 칸 지도 붙이기 전에 홈 것을 떼고, 홈 지도 붙이기 전에 분할 칸 것을 뗌.
+- 확인: 빌드·c30 0·bar_guard 32 같음, 에뮬레이터 장면 `home-map-split`(스위치 켜기)·`home-after-split`, 켜기/끄기 로그 둘 다, 멈춤 없음. 산출 `k8home-1.0.23.apk`(251), USB sha256 `f721756a…2c0a`.
+- 실차에서 볼 것: 스위치 켜고 홈 지도가 ① 칸을 꽉 채워 선명한지 ② 검게 비거나 일부만 그려지지 않는지 ③ 분할 칸 지도(미디어·설정)와 오가도 둘 다 다시 그려지는지 ④ 주간에 지도가 어둡게 나오는지(보정 없음).
+
+## 1.0.22: 테마 분할 칸 = 순정 분할 켬/끔 연동 + 미디어 화면에도 분할 칸(지도) (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
+- 요청: "테마 미디어 화면·설정 분할 화면 연동해서 ccNC 처럼 지도(내비)가 나오게". 1.0.20·1.0.21(날씨, 다른 대화) 미커밋 작업 위에 얹음.
+- 연동(`HomeActivity` `syncStockSplit`/`setStockSplit`, JS `K8Home.stockSplitChanged`/`tellStockSplit`): 순정 `SplitScreenManager.isSSUserOn()`(사용자 분할 켬 상태, 내비 분할과 같은 값)을 홈 재개·페이지 준비 때 읽어 테마 `state.splitOpen` 에 반영. 테마에서 켜고 끄면(퀵 컨트롤·분할 손잡이·오른쪽 밀기·하단 미디어 칸 위로 밀기) `requestSplitScreenOn(on, true)`. 순정 값은 **바뀐 때만** 받아들임(요청이 안 먹혀도 테마 선택이 되돌아가지 않게). 순정이 꺼짐→켜짐으로 바뀌어 열리면 위젯을 `지도` 로.
+  - 근거: 실차 로그(12-08) `recheck userOn = true … isShowedRightUI = false, ResumedPackName = io.github.k8home` — 사용자 분할이 켜져 있어도 테마 위에는 순정 분할 칸을 안 그림.
+- 미디어 화면 분할: 분할 칸은 `#view-detail` 안에만 있어 ccNC 미디어 화면(`#view-ccnc`)에선 안 보였음. `placeSplitWidget()` 가 라디오·자연의 소리·음악(`SPLIT_CCNC_PAGES`) 에서 칸을 `#view-ccnc` 로 옮겨 붙이고(상하단바 사이 11.53%~13.06%, 폭 24.8% = 설정 화면과 같은 1444,83,476×543), 그림판을 `width:1444px; overflow:hidden` 으로 잘라 오른쪽 그림 자리를 비움. 미디어 모음(`mediahub`)은 카드가 꽉 차 제외. 분할 관련 판정 7곳 `isDetailPage` → `isSplitPage`.
+- 확인: c30_check 0, bar_guard 32 같음, PC Edge(음악·라디오·설정 열림, 모음 없음, 오른쪽 밀기 닫힘, 오류 0, `private/emu/v122/`), 에뮬레이터 새 장면 `split-music`·`split-radio`(오류 없음, `private/emu/20261211-224640/`). 산출 `deliverables/검수전/k8home-1.0.22.apk`(versionCode 250), USB `Gen5W-ccNC-Home-NEMESIS-1.0.22-USB.zip`(sha256 `6005816d…d8b05c`).
+- 실차에서 볼 것: ① 내비에서 분할 켜고 홈 → 음악·라디오·설정에서 오른쪽 칸에 작은 순정 내비가 그려지는지 ② 테마에서 분할 끄고 내비로 가면 전체 화면인지(켜면 분할) — `logcat -s K8Home` 의 `theme split -> stock … ok=` ③ 테마 위에 순정 분할 칸이 덮이지 않는지 ④ USB 탐색 화면은 오른쪽 열(현재 곡·좋아요)이 분할 동안 가려짐 — 괜찮은지.
+
+## 1.0.19: 홈 분할 화면 날씨 — 순정 날씨 코드 + GPT 시안 A (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
+- 날씨 코드 0~40 뜻: 순정 분할 화면 `RightScreenHome.apk` 의 코드표를 풀어 `docs/날씨코드.md` 에 정리(아이콘 21묶음, 낮·밤 표 따로).
+- 디자인: 코덱스 이미지 생성으로 위젯 3안 + 아이콘 24칸 2안(`private/weather-art/`) → 사용자가 **A(순정 결, 흰 선 아이콘, 해만 노랑)** 선택.
+- `assets/index.html` `weatherSplitCard()`: 큰 선 아이콘(SVG, 코드→`WX_KEYS`, "~ 후 ~" 는 앞 상태 작게·흐리게 왼쪽 위 + 뒤 상태 오른쪽 아래) + 큰 기온 + 상태 이름 + 값이 있을 때만 줄(강수·일출·일몰·외부 온도). 카드 누르면 순정 날씨 앱.
+  밤(일출·일몰 값이 있으면 그걸로, 없으면 `data-daynight="night"`)엔 맑음·구름 조금의 해 → 달. 코드 0 이고 기온만 오면 온도계 + "현재 기온". 순정 값이 없으면 공조 바깥 센서를 큰 기온으로("외부 온도"), 둘 다 없으면 "날씨 정보 대기".
+  사용자 요청으로 "바깥 3°" → "외부 온도 3°". 주간 톤(`data-theme-tone="day"`)은 진한 잉크. i18n EN/ES 21쌍.
+- 실차 로그 기준 실제로 오는 값은 `temp`·`type`(0·1)뿐(일출·일몰·강수 없음) → 보통은 아이콘·기온·상태 + 외부 온도 한 줄.
+- 확인: c30_check 0, bar_guard 32 같음, PC Edge 24가지 경우(`private/weather-art/wx_preview.cjs`, 오류 0), 에뮬레이터 `tools/emu_screens.cjs --only split-weather,split-weather-snow`(새 장면, 페이지 오류 없음, `private/emu/v119/`).
+- 산출: `deliverables/검수전/k8home-1.0.19.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.19-USB.zip`(sha256 `350d4b53…df6dbd4cc`). 도우미 변경 없음 → APK 만 설치 가능.
+- 실차에서 볼 것: 홈 분할 화면을 날씨 위젯으로 → 아이콘이 실제 날씨와 맞는지(내비가 받는 `navi_weathertype` 이 분할 화면 코드표와 같은 체계인지 — 지금까지 0·1 만 봄), 밤에 달로 바뀌는지.
+
+## 1.0.18: 분할 화면 3번째 페이지 하이브리드 에너지 흐름 (2026-12-12, PC·Chrome 30 에뮬레이터 확인, 실차 전, 미커밋)
+- 디자인: GPT 시안 A/B/C 중 사용자가 C(원형 링 배터리 게이지) 선택 → 나노바나나(agy `image-generator`)로 다듬은 그림(`private/design-hybrid/hybrid-c*.jpg`)대로 `assets/split_panel.html` `#page-hybrid` 로 구현.
+  링 위=바퀴·왼=엔진·오른=모터·아래=배터리, 엔진 주황 `#ffa24a`·전기 파랑 `#5cb8ff`·충전(회생·발전) 청록 `#3fe0c5`. 흐름 표는 index.html `HYBRID_FLOW` 와 같음.
+- 겹침 정리(사용자 지적): 꺾쇠 화살표 없앰(점이 방향 표시), 점은 노드 동그라미 안으로 안 들어가게 각 구간 양끝 20° 빼고 돎, 노드 바깥 빛 테두리(이중 동그라미) 없애고 한 겹+옅은 색 채움.
+- 흐르는 빛 점: SVG dashoffset 애니메이션(매 프레임 다시 그림) 대신 HTML 점을 링 중심 기준 `-webkit-transform: rotate` 로 돌림(GPU 합성). 3번째 페이지가 보일 때만(`.hy-live`) 돈다. SVG 는 모드·배터리 칸이 바뀔 때만 다시 만든다.
+- **Chrome 30 함정**: `<svg>` 요소의 innerHTML 은 그려지지 않음 → 감싼 div 에 `<svg>` 통째로 넣음(에뮬레이터 Browser 로 확인). `@keyframes` 무접두는 c30_check 가 막아서 `@-webkit-keyframes` 만 씀.
+- 값(실차 로그 2026-11-30~12-01 기준): `soc`(DISPLAY_SOC) 72~133, 255=없음 → 0.5% 단위로 보고 8칸 환산(**미확인**). `avgFuel` 늘 0 → `instFuel`(1023=없음, 103~159 → ÷10 km/L) 를 '순간 연비'로. `motorUse` 0~30 → 'kW' 로 표시(**단위 미확인**). `totalRange` km. `gasRange` 65535=없음.
+- Java: `NavBarService` 가 분할 칸 준비(`sendSplitInitial`) 때 `StockHybrid` 를 켜고 `K8Split.hybrid(json)` 로 보냄, 칸 닫힘·서비스 끝에 stop. `mode` 가 없거나 failure 면 페이지 3 을 숨기고 점 2개(비하이브리드 차).
+- 버전 1.0.18(246), 도우미 변경 없음 → APK 만 설치. `deliverables/검수전/k8home-1.0.18.apk`. c30_check 0, bar_guard 32 같음.
+- 실차에서 볼 것: 분할 화면 위로 두 번 밀어 3페이지, 배터리 칸이 계기판과 맞는지(0.5% 가정), 모터 사용량 숫자 의미, 주행 중 렉.
+
+## 배포: v1.0.17 GitHub main·Release(Latest)·NEMESIS 스토어 파일 (2026-12-11 21:45)
+- `9a2ec17` → main 병합 `2562c74` + README 한·영·서(1.0.17 표시·긴급 수정 줄) + `downloads/Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip`(1.0.16 대체) → `1e94981` 푸시(임시 worktree `k8main-117`, 지움).
+- Release `v1.0.17` Latest. `v1.0.16` 은 Pre-release 로 내리고 "사용 중지" 경고를 맨 위에 붙임.
+- 스토어 업로드 파일: `deliverables/nemesis-store/k8home.install-1.0.17.zip`(sha256 `d318d845…058ea686`). 1.0.16 스토어 파일은 쓰지 말 것.
+
 ## 1.0.17: 1.0.16 긴급 수정 — 지도 퀵 컨트롤 파일 누락 · 홈 운전자 이름 안 보임 (2026-12-11 21:4x 실차 확인, 배포)
 - **지도 퀵 컨트롤 오류 화면**: 1.0.16 APK 에 `assets/quick_sheet.html` 이 빠져(build.py 가 자산을 하나씩 넣음) 지도에서 쓸어내리면 "웹페이지를 표시할 수 없습니다" 전체 화면 창이 지도를 덮고 안 닫혔다(실차 21:38, `am force-stop` 으로 치움). `build.py` 에 추가 + `QuickSheetService` 가 페이지 오류면 스스로 닫음.
 - **홈 운전자 이름 안 보임**: 사진 칸이 생긴 뒤 Chrome 30 이 단추 안 `#driver-name` 너비를 0 으로 눌렀고 `fitDriverName` 은 너비 0 이면 그냥 돌아감 → CSS `flex-shrink:0` + 너비 0 이어도 scrollWidth 로 단추 너비 맞춤. 실차 "환" 표시 확인.

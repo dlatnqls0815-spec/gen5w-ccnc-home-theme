@@ -5,19 +5,129 @@ import hashlib
 import io
 import os
 from pathlib import Path
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "private" / "nemesis"
 PACKAGE_ID = "k8home.shortcuts"
 PACKAGE_VERSION = "0.4.13"
-HOME_PACKAGE_VERSION = "1.0.17"
 HOME_PACKAGE_ID = "k8home.install"
 HOME_APP_ID = "io.github.k8home"
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+ATTR_VERSION_CODE = 0x0101021B
+ATTR_VERSION_NAME = 0x0101021C
+
+
+def read_manifest_version(manifest_path=None):
+    """AndroidManifest.xml에서 (versionName, versionCode)를 읽는다."""
+    path = Path(manifest_path) if manifest_path is not None else (ROOT / "AndroidManifest.xml")
+    root = ET.parse(path).getroot()
+    version_name = (root.attrib.get(ANDROID_NS + "versionName") or "").strip()
+    version_code_raw = (root.attrib.get(ANDROID_NS + "versionCode") or "").strip()
+    if not version_name or not version_code_raw:
+        raise ValueError(f"{path}: android:versionName 또는 android:versionCode가 없습니다")
+    return version_name, int(version_code_raw, 0)
+
+
+def _decode_axml_strings(buf, start, header_size, chunk_size):
+    string_count, _style_count, flags, strings_start, _styles_start = struct.unpack_from("<5I", buf, start + 8)
+    is_utf8 = bool(flags & 0x100)
+    offsets_pos = start + header_size
+    data_base = start + strings_start
+    strings = []
+    for i in range(string_count):
+        rel = struct.unpack_from("<I", buf, offsets_pos + i * 4)[0]
+        pos = data_base + rel
+        if is_utf8:
+            # UTF-16 code unit count (1 or 2 bytes), then UTF-8 byte length (1 or 2 bytes).
+            c = buf[pos]
+            pos += 2 if (c & 0x80) else 1
+            b = buf[pos]
+            if b & 0x80:
+                byte_len = ((b & 0x7F) << 8) | buf[pos + 1]
+                pos += 2
+            else:
+                byte_len = b
+                pos += 1
+            strings.append(buf[pos:pos + byte_len].decode("utf-8", "replace"))
+        else:
+            u = struct.unpack_from("<H", buf, pos)[0]
+            if u & 0x8000:
+                char_len = ((u & 0x7FFF) << 16) | struct.unpack_from("<H", buf, pos + 2)[0]
+                pos += 4
+            else:
+                char_len = u
+                pos += 2
+            strings.append(buf[pos:pos + char_len * 2].decode("utf-16-le", "replace"))
+    return strings
+
+
+def read_apk_version(apk_path):
+    """서명된 APK 안의 이진 AndroidManifest.xml에서 (versionName, versionCode, package)를 읽는다."""
+    with zipfile.ZipFile(apk_path) as apk:
+        buf = apk.read("AndroidManifest.xml")
+    if len(buf) < 8:
+        raise ValueError(f"{apk_path}: AndroidManifest.xml이 너무 짧습니다")
+    res_type, header_size, total_size = struct.unpack_from("<HHI", buf, 0)
+    if res_type != 0x0003:
+        raise ValueError(f"{apk_path}: 이진 AndroidManifest.xml 형식이 아닙니다 (type=0x{res_type:04x})")
+    limit = min(len(buf), total_size)
+    pos = header_size
+    strings = []
+    res_map = []
+    version_name = None
+    version_code = None
+    package_name = None
+    while pos + 8 <= limit:
+        ctype, chdr, csize = struct.unpack_from("<HHI", buf, pos)
+        if csize < 8 or pos + csize > limit:
+            break
+        if ctype == 0x0001:  # RES_STRING_POOL_TYPE
+            strings = _decode_axml_strings(buf, pos, chdr, csize)
+        elif ctype == 0x0180:  # RES_XML_RESOURCE_MAP_TYPE
+            count = (csize - chdr) // 4
+            res_map = list(struct.unpack_from(f"<{count}I", buf, pos + chdr))
+        elif ctype == 0x0102:  # RES_XML_START_ELEMENT_TYPE
+            ext = pos + chdr
+            _ns, elem_name, attr_start, attr_size, attr_count = struct.unpack_from("<iiHHH", buf, ext)
+            tag = strings[elem_name] if 0 <= elem_name < len(strings) else ""
+            if tag == "manifest":
+                attr_pos = ext + attr_start
+                for i in range(attr_count):
+                    aoff = attr_pos + i * attr_size
+                    _ans, aname, araw, _vsize, _vres0, vtype, vdata = struct.unpack_from("<iiiHBBI", buf, aoff)
+                    rid = res_map[aname] if 0 <= aname < len(res_map) else 0
+                    key = strings[aname] if 0 <= aname < len(strings) else ""
+                    if rid == ATTR_VERSION_NAME or key == "versionName":
+                        if vtype == 0x03 and 0 <= vdata < len(strings):
+                            version_name = strings[vdata]
+                        elif 0 <= araw < len(strings):
+                            version_name = strings[araw]
+                    elif rid == ATTR_VERSION_CODE or key == "versionCode":
+                        if vtype in (0x10, 0x11):
+                            version_code = int(vdata)
+                        elif 0 <= araw < len(strings):
+                            version_code = int(strings[araw], 0)
+                    elif key == "package":
+                        if vtype == 0x03 and 0 <= vdata < len(strings):
+                            package_name = strings[vdata]
+                        elif 0 <= araw < len(strings):
+                            package_name = strings[araw]
+                break
+        pos += csize
+    if not version_name or version_code is None:
+        raise ValueError(f"{apk_path}: APK AndroidManifest.xml에서 versionName/versionCode를 읽지 못했습니다")
+    return version_name, version_code, package_name
+
+
+HOME_PACKAGE_VERSION, HOME_VERSION_CODE = read_manifest_version()
 ZIP_TIME = (2026, 11, 21, 0, 0, 0)
 # 곡 넘김 도우미(NEMESIS 서비스, root 로 떠서 uid system·gid log 로 내려감). 일반 앱은 핸들 키(166/167/91)를 순정 모드 관리자에 넣을 수 없어
 # 도우미가 대신 보낸다. K8 Now Playing 의 k8np.keys 와 같은 코드(2026-11-16 이 차에서 확인).
@@ -144,14 +254,23 @@ def compile_helper(jdk, d8_jar, android_jar):
 def numeric_version(text):
     """NEMESIS 는 package-version 에 점으로 이은 숫자만 받는다(차에서 "0.5.0-test27" 거부, 2026-11-23).
     0.5.0-test27 → 0.5.0.27 처럼 숫자만 남긴다."""
-    import re
     parts = re.findall(r"\d+", text)
     return ".".join(parts) if parts else "0"
 
 
-def build_home(out, apk, helper_dex):
+def build_home(out, apk, helper_dex, version=None):
+    apk_version, apk_code, apk_pkg = read_apk_version(apk)
+    if apk_pkg and apk_pkg != HOME_APP_ID:
+        raise ValueError(f"{apk}: 예상 패키지({HOME_APP_ID})가 아닙니다: {apk_pkg}")
+    package_version = version or apk_version
+    manifest_version, _ = read_manifest_version()
+    if version is None and apk_version != manifest_version:
+        sys.stderr.write(
+            f"주의: APK 버전({apk_version}, code={apk_code})이 현재 AndroidManifest.xml({manifest_version})과 다릅니다. "
+            f"APK 실제 버전({apk_version})으로 묶습니다.\n"
+        )
     apk_path = "app/k8-home.apk"
-    package_name = f"{HOME_PACKAGE_ID}-{HOME_PACKAGE_VERSION}.zip"
+    package_name = f"{HOME_PACKAGE_ID}-{package_version}.zip"
     usb_path = f"packages/{package_name}"
     package_descriptor = "\n".join([
         "[nemesis]",
@@ -159,7 +278,7 @@ def build_home(out, apk, helper_dex):
         f"id={HOME_PACKAGE_ID}",
         "name=88_ccNC_Theme",
         "type=application,service",
-        f"package-version={numeric_version(HOME_PACKAGE_VERSION)}",
+        f"package-version={numeric_version(package_version)}",
         "short-desc=Gen5W ccNC home with stock navigation",
         "os=any",
         "models=any",
@@ -203,7 +322,7 @@ def build_home(out, apk, helper_dex):
         "published=2026-11-21",
         "",
     ])
-    usb = out / f"Gen5W-ccNC-Home-NEMESIS-{HOME_PACKAGE_VERSION}-USB.zip"
+    usb = out / f"Gen5W-ccNC-Home-NEMESIS-{package_version}-USB.zip"
     with zipfile.ZipFile(usb, "w", allowZip64=False) as archive:
         archive.writestr(entry("NEMESIS.data"), usb_descriptor)
         archive.writestr(entry(usb_path, compress=zipfile.ZIP_STORED), package.getvalue())
@@ -259,6 +378,13 @@ def main():
         if result.returncode != 0:
             sys.stderr.write("빌드를 멈춘다: %s 검사 실패\n" % check)
             sys.exit(1)
+    # 1.0.126: 8인치(16:9) 글자·아이콘 자동 규칙(tools/ar169_scale.py)이 index.html CSS 와 맞는지. 다르면 도구를 다시 돌릴 것.
+    scale = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "ar169_scale.py"), "--check"],
+                           cwd=str(ROOT), capture_output=True, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    sys.stdout.write(scale.stdout.decode("utf-8", "replace"))
+    if scale.returncode != 0:
+        sys.stderr.write("빌드를 멈춘다: 8인치 자동 규칙이 오래됐다 → python tools/ar169_scale.py\n")
+        sys.exit(1)
     # 상단바·하단바 비율 지킴이(tools/bar_guard.cjs). 기준값(tools/bar_baseline.json)과 1px 넘게 다르면 멈춘다.
     # 일부러 바꿨으면 사용자 확인 뒤 `node tools/bar_guard.cjs --update`. Edge·playwright-core 가 없는 PC 만
     # K8_SKIP_BAR_GUARD=1 로 건너뛸 수 있다(이때는 크게 경고한다).
@@ -287,7 +413,9 @@ def main():
     if args.home_apk:
         if not args.jdk:
             parser.error("--jdk (or JAVA_HOME) is needed to build the key helper")
+        apk_version, apk_code, _ = read_apk_version(args.home_apk)
         usb = build_home(args.out, args.home_apk, compile_helper(args.jdk, args.d8, args.android_jar))
+        print(f"version={apk_version} (code={apk_code})")
     else:
         usb = build_shortcuts(args.out)
     print(f"usb={usb}")

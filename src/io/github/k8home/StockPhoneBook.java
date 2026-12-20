@@ -169,4 +169,72 @@ final class StockPhoneBook {
             Log.w(TAG, "MAP sync request failed: " + failure);
         }
     }
+
+    /**
+     * 1.0.44: 전화번호로 순정 블루투스 연락처 이름을 찾는다(백그라운드 스레드 전용).
+     * 프라이버시 모드가 켜져 있으면 즉시 빈 문자열을 돌려주고, 이름·번호는 절대 로그에 남기지 않는다.
+     */
+    String lookupNameByNumber(String rawNumber) {
+        String target = digitsOnly(rawNumber);
+        if (target.length() < 4 || privacyMode()) return "";
+        String targetTail = target.length() > 8 ? target.substring(target.length() - 8) : target;
+        String[] cols = {"display_name", "phone1_number", "phone2_number", "phone3_number", "phone4_number", "phone5_number"};
+        Cursor cursor = null;
+        try {
+            cursor = query(Uri.parse("content://com.android.contacts_bt/contacts"), null, cols, null);
+            if (cursor == null) return "";
+            int nameIdx = cursor.getColumnIndex("display_name");
+            if (nameIdx < 0) return "";
+            int colCount = cursor.getColumnCount();
+            while (cursor.moveToNext()) {
+                String name = StockMedia.text(cursor.getString(nameIdx));
+                if (name.isEmpty()) continue;
+                for (int i = 0; i < colCount; i++) {
+                    if (i == nameIdx || cursor.getType(i) == Cursor.FIELD_TYPE_BLOB) continue;
+                    String cand = digitsOnly(cursor.getString(i));
+                    if (cand.length() < 4) continue;
+                    if (cand.equals(target) || (targetTail.length() == 8 && cand.length() >= 8 && cand.endsWith(targetTail))) {
+                        return name;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return "";
+    }
+
+    static String digitsOnly(String raw) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c >= '0' && c <= '9') sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    static String formatPhoneNumber(String raw) {
+        String s = StockMedia.text(raw);
+        if (s.isEmpty()) return "";
+        String d = digitsOnly(s);
+        if (d.startsWith("82") && d.length() >= 10 && d.length() <= 12) {
+            d = "0" + d.substring(2);
+        }
+        if (d.length() == 11 && d.startsWith("0")) {
+            return d.substring(0, 3) + "-" + d.substring(3, 7) + "-" + d.substring(7);
+        }
+        if (d.length() == 10) {
+            if (d.startsWith("02")) return d.substring(0, 2) + "-" + d.substring(2, 6) + "-" + d.substring(6);
+            return d.substring(0, 3) + "-" + d.substring(3, 6) + "-" + d.substring(6);
+        }
+        if (d.length() == 9 && d.startsWith("02")) {
+            return d.substring(0, 2) + "-" + d.substring(2, 5) + "-" + d.substring(5);
+        }
+        if (d.length() == 8) {
+            return d.substring(0, 4) + "-" + d.substring(4);
+        }
+        return s;
+    }
 }

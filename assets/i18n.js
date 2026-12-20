@@ -3,6 +3,7 @@
   'use strict';
 
   var EN = {
+    "지도 자료 출처": "Map data source",
     // 1.0.9: ccNC 테마 설정 탭
     "차에서 순정 연동을 엽니다": "Opens the stock feature in the car",
     "사용자 프로필 열기": "Open User Profile",
@@ -10,6 +11,31 @@
     "자동 = 순정 밝기(주간·야간)를 따름": "Auto = follow stock brightness (day/night)",
     "날씨 열기": "Open Weather",
     "ccNC 테마 설정 항목": "ccNC Theme Settings",
+    "홈 카드": "Home cards",
+    "주행 통계": "Trip data",
+    "이번 주행": "This trip",
+    "주행 거리": "Distance",
+    "새로고침": "Refresh",
+    "슬림": "Slim",
+    "주야간 테마 분리": "Separate day/night themes",
+    "카드 모양": "Card style",
+    "홈·전체 메뉴 카드. 기아 = 잘린 모서리, 현대 = 둥근 모서리": "Home and all-menu cards. Kia = cut corners, Hyundai = rounded corners",
+    "기아": "Kia",
+    "기아 · 선 없음": "Kia · no lines",
+    "현대": "Hyundai",
+    "주간 테마": "Day theme",
+    "야간 테마": "Night theme",
+    "바로가기": "Shortcut",
+    "지도 확대": "Larger map",
+    "미디어 확대": "Larger media",
+    "홈 카드 크기와 순서를 선택합니다.": "Choose card size and order.",
+    "테마 설정 백업": "Back up theme settings",
+    "테마 설정 복원": "Restore theme settings",
+    "이 기기에 백업했습니다": "Saved on this device",
+    "한 번 더 눌러 복원": "Tap again to restore",
+    "백업이 없습니다": "No backup found",
+    "백업 또는 복원 실패": "Backup or restore failed",
+    "별표로 첫 화면을 고르고 손잡이로 순서를 바꿉니다.": "Tap the star to choose the first page. Drag the handle to reorder.",
     "화면·테마": "Display & Theme",
     "버튼·동작": "Buttons & Actions",
     "내비·하단바": "Navi & Bottom Bar",
@@ -155,6 +181,16 @@
     '현재 설정': 'Current',
     '현재 사용 중': 'In Use',
     '받기': 'Download',
+    '저장됨': 'Saved',
+    '저장 안 됨': 'Not saved',
+    '지도 사이드 공조바 · 하단바 정렬': 'Map Side Climate Rail & Bar Align',
+    '공조바 + 정렬': 'Rail + Align',
+    'HMG 연동 정렬': 'HMG Align Only',
+    '전화 수신·발신 표시': 'Call Popup Display',
+    '위쪽 배너(받기·끊기)': 'Top Banner (Answer/End)',
+    '분할 화면 전체': 'Full Split Panel',
+    'HMG 위젯 사용': 'Use HMG Widget',
+    '음성명령 상단 팝업': 'Voice Command Top Pill',
     '받는 중': 'Downloading',
     '다시 불러오기': 'Reload',
     '탐색': 'Browsing',
@@ -211,7 +247,14 @@
     '시동 후 자동 실행': 'Auto Launch on Boot',
     '즐겨찾기 버튼 홈 전환': 'Star (☆) Key Home Toggle',
     '차량 MEDIA 버튼 연동': 'MEDIA Button Integration',
+    '차량 SETUP 버튼 연동': 'SETUP Button Integration',
+    '차량 SETUP 버튼을 짧게 누르면 ccNC 설정, 길게 누르면 순정 5W 설정 화면을 엽니다.': 'Short press SETUP for ccNC Settings; long press for stock 5W Settings.',
     '순정 내비에서 ccNC 하단바 시험': 'ccNC Bar on Stock Navi',
+    '확장팩 하단바 설정': 'Extension Bar Settings',
+    '분할 위젯 설정': 'Split Widget Settings',
+    '지도에서는 확장팩 하단바를 사용합니다. 기본 설정은 그대로 보관됩니다.': 'The map uses the extension bar. Your original settings are saved.',
+    '지도 오른쪽에 표시할 위젯과 순서를 선택합니다.': 'Choose and arrange widgets on the right of the map.',
+    '하단바만 사용 중입니다. 위젯을 사용하려면 분할 위젯 모듈을 켜세요.': 'Only the bar is active. Enable the split widget module to use widgets.',
     '내비에서 하단바 항상 표시': 'Keep Bar Always on Navi',
     '순정 화면에도 하단 버튼 띄우기': 'Corner Buttons on Stock Apps',
     '차량 홈 화면 설정': 'Stock Home Settings',
@@ -290,6 +333,7 @@
     '경로 탐색 옵션': 'Route Options',
     '위치 저장': 'Save Spot',
     '주변 검색': 'Nearby',
+    '주차장': 'Parking',
     '주변 주유소': 'Gas Stations',
     '주변 주차장': 'Parking',
     '길안내 중': 'Guiding',
@@ -387,6 +431,7 @@
     '저장된 음성 메모가 없습니다.': 'No voice memos saved.',
 
     // Media / Music / Radio / Nature / Sheet / Split
+    '블루투스': 'Bluetooth',
     '블루투스 오디오': 'Bluetooth Audio',
     '블루투스 기기': 'Bluetooth Device',
     'USB 음악': 'USB Music',
@@ -622,14 +667,49 @@
     '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'On-screen climate control is not supported on this vehicle.',
     '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlled via vehicle voice climate bridge.',
 
+    // 1.0.19: 분할 화면 날씨 코드 이름(docs/날씨코드.md)
+    '맑음': 'Clear',
+    '구름 조금': 'Few Clouds',
+    '구름 많음': 'Mostly Cloudy',
+    '흐림': 'Overcast',
+    '흐린 후 갬': 'Cloudy, Clearing Later',
+    '맑은 후 흐림': 'Clear, Cloudy Later',
+    '소나기': 'Showers',
+    '흐린 후 비': 'Cloudy, Rain Later',
+    '차차 흐려져 비': 'Clouding Up, Rain Later',
+    '비 온 후 갬': 'Rain, Clearing Later',
+    '흐린 후 눈': 'Cloudy, Snow Later',
+    '차차 흐려져 눈': 'Clouding Up, Snow Later',
+    '눈 온 후 갬': 'Snow, Clearing Later',
+    '비 또는 눈': 'Rain or Snow',
+    '차차 흐려져 비·눈': 'Clouding Up, Rain/Snow',
+    '눈 또는 비': 'Snow or Rain',
+    '차차 흐려져 눈·비': 'Clouding Up, Snow/Rain',
+    '비·눈 온 후 갬': 'Sleet, Clearing Later',
+    '천둥 번개': 'Thunderstorms',
+    '안개': 'Fog',
+    '날씨 정보 대기': 'Waiting for weather',
     // Weather & Hybrid & Vehicle Status
     '현재 기온': 'Current Temp',
     '강수': 'Rain',
+    '업데이트': 'Update',
+    '강수 확률': 'Rain chance',
+    '시간 후': 'h later',
+    '습도': 'Humidity',
+    '미세먼지': 'Fine dust',
+    '초미세먼지': 'Ultrafine',
+    '최고': 'High',
+    '최저': 'Low',
+    '좋음': 'Good',
+    '보통': 'Moderate',
+    '나쁨': 'Bad',
+    '매우나쁨': 'Very bad',
+    '비': 'Rain',
+    '눈': 'Snow',
     '일출': 'Sunrise',
     '일몰': 'Sunset',
     '일출 · 일몰': 'Sunrise · Sunset',
     '흐림 · 대기질': 'Cloudy · Air Quality',
-    '보통': 'Moderate',
     '날씨 갱신 실패': 'Weather update failed',
     '날씨 서비스 사용 불가': 'Weather unavailable',
     '에너지 흐름': 'Energy Flow',
@@ -646,6 +726,17 @@
     '엔진 주행': 'Engine Drive',
     '엔진·모터 주행': 'Engine + Motor',
     '회생 제동 충전': 'Regen Charging',
+    '바퀴': 'Wheels',
+    '순간 연비': 'Inst. Economy',
+    '모터 사용량': 'Motor Usage',
+    '배터리 잔량': 'Battery Level',
+    '시동 대기': 'Not Ready',
+    '주행 가능': 'Ready',
+    '엔진 감속': 'Engine Braking',
+    '엔진 주행·충전': 'Engine Drive + Charging',
+    '모터 주행·엔진 충전': 'Motor Drive + Engine Charging',
+    '회생 제동·엔진 충전': 'Regen + Engine Charging',
+    '감속 회생 충전': 'Coasting Regen',
     '엔진으로 충전': 'Engine Charging',
     '에코 운전 점수': 'Eco Driving Score',
     '에코 관성 주행': 'Eco Coasting',
@@ -707,6 +798,7 @@
   };
 
   var ES = {
+    "지도 자료 출처": "Fuente de datos del mapa",
     // 1.0.9: ccNC 테마 설정 탭
     "차에서 순정 연동을 엽니다": "Abre la función OEM en el coche",
     "사용자 프로필 열기": "Abrir perfil de usuario",
@@ -714,6 +806,31 @@
     "자동 = 순정 밝기(주간·야간)를 따름": "Auto = sigue el brillo OEM (día/noche)",
     "날씨 열기": "Abrir el tiempo",
     "ccNC 테마 설정 항목": "Ajustes del tema ccNC",
+    "홈 카드": "Tarjetas de inicio",
+    "주행 통계": "Datos de viaje",
+    "이번 주행": "Este viaje",
+    "주행 거리": "Distancia",
+    "새로고침": "Actualizar",
+    "슬림": "Fino",
+    "주야간 테마 분리": "Temas de día y noche",
+    "카드 모양": "Estilo de tarjeta",
+    "홈·전체 메뉴 카드. 기아 = 잘린 모서리, 현대 = 둥근 모서리": "Tarjetas de inicio y menú. Kia = esquinas cortadas, Hyundai = esquinas redondeadas",
+    "기아": "Kia",
+    "기아 · 선 없음": "Kia · sin líneas",
+    "현대": "Hyundai",
+    "주간 테마": "Tema de día",
+    "야간 테마": "Tema de noche",
+    "바로가기": "Acceso",
+    "지도 확대": "Mapa grande",
+    "미디어 확대": "Audio grande",
+    "홈 카드 크기와 순서를 선택합니다.": "Elige tamaño y orden de las tarjetas.",
+    "테마 설정 백업": "Guardar ajustes del tema",
+    "테마 설정 복원": "Restaurar ajustes del tema",
+    "이 기기에 백업했습니다": "Guardado en este dispositivo",
+    "한 번 더 눌러 복원": "Pulsa de nuevo para restaurar",
+    "백업이 없습니다": "Sin copia de seguridad",
+    "백업 또는 복원 실패": "Error de copia o restauración",
+    "별표로 첫 화면을 고르고 손잡이로 순서를 바꿉니다.": "Pulsa la estrella para elegir la primera pantalla. Arrastra el asa para reordenar.",
     "화면·테마": "Pantalla y tema",
     "버튼·동작": "Botones y acciones",
     "내비·하단바": "Navegación y barra inferior",
@@ -859,6 +976,16 @@
     '현재 설정': 'Actual',
     '현재 사용 중': 'En uso',
     '받기': 'Descargar',
+    '저장됨': 'Guardado',
+    '저장 안 됨': 'No guardado',
+    '지도 사이드 공조바 · 하단바 정렬': 'Barra lateral clima y alineación',
+    '공조바 + 정렬': 'Barra + Alinear',
+    'HMG 연동 정렬': 'Solo alinear HMG',
+    '전화 수신·발신 표시': 'Aviso de llamada',
+    '위쪽 배너(받기·끊기)': 'Banner superior',
+    '분할 화면 전체': 'Panel dividido completo',
+    'HMG 위젯 사용': 'Usar widget HMG',
+    '음성명령 상단 팝업': 'Banner superior de voz',
     '받는 중': 'Descargando',
     '다시 불러오기': 'Recargar',
     '탐색': 'Explorando',
@@ -915,7 +1042,14 @@
     '시동 후 자동 실행': 'Inicio automático',
     '즐겨찾기 버튼 홈 전환': 'Botón ☆ (Inicio)',
     '차량 MEDIA 버튼 연동': 'Integración botón MEDIA',
+    '차량 SETUP 버튼 연동': 'Integración botón SETUP',
+    '차량 SETUP 버튼을 짧게 누르면 ccNC 설정, 길게 누르면 순정 5W 설정 화면을 엽니다.': 'Pulsación corta SETUP: ajustes ccNC; larga: ajustes OEM 5W.',
     '순정 내비에서 ccNC 하단바 시험': 'Barra ccNC en Navi',
+    '확장팩 하단바 설정': 'Ajustes de la barra adicional',
+    '분할 위젯 설정': 'Ajustes de widgets',
+    '지도에서는 확장팩 하단바를 사용합니다. 기본 설정은 그대로 보관됩니다.': 'El mapa usa la barra adicional. Se conservan los ajustes originales.',
+    '지도 오른쪽에 표시할 위젯과 순서를 선택합니다.': 'Elija y ordene los widgets a la derecha del mapa.',
+    '하단바만 사용 중입니다. 위젯을 사용하려면 분할 위젯 모듈을 켜세요.': 'Solo está activa la barra. Active el módulo de widgets para usarlos.',
     '내비에서 하단바 항상 표시': 'Barra siempre visible en Navi',
     '순정 화면에도 하단 버튼 띄우기': 'Botones en apps OEM',
     '차량 홈 화면 설정': 'Ajustes inicio OEM',
@@ -994,6 +1128,7 @@
     '경로 탐색 옵션': 'Opciones ruta',
     '위치 저장': 'Guardar',
     '주변 검색': 'Cercanos',
+    '주차장': 'Parking',
     '주변 주유소': 'Gasolineras',
     '주변 주차장': 'Aparcamientos',
     '길안내 중': 'En ruta',
@@ -1091,6 +1226,7 @@
     '저장된 음성 메모가 없습니다.': 'No hay notas guardadas.',
 
     // Media / Music / Radio / Nature / Sheet / Split
+    '블루투스': 'Bluetooth',
     '블루투스 오디오': 'Audio Bluetooth',
     '블루투스 기기': 'Dispositivo BT',
     'USB 음악': 'Música USB',
@@ -1326,14 +1462,49 @@
     '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'El control táctil de clima no es compatible en este vehículo.',
     '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlado mediante puente de voz del vehículo.',
 
+    // 1.0.19: 분할 화면 날씨 코드 이름(docs/날씨코드.md)
+    '맑음': 'Despejado',
+    '구름 조금': 'Poco nuboso',
+    '구름 많음': 'Muy nuboso',
+    '흐림': 'Cubierto',
+    '흐린 후 갬': 'Nublado, luego despejado',
+    '맑은 후 흐림': 'Despejado, luego nublado',
+    '소나기': 'Chubascos',
+    '흐린 후 비': 'Nublado, luego lluvia',
+    '차차 흐려져 비': 'Nublándose, luego lluvia',
+    '비 온 후 갬': 'Lluvia, luego despejado',
+    '흐린 후 눈': 'Nublado, luego nieve',
+    '차차 흐려져 눈': 'Nublándose, luego nieve',
+    '눈 온 후 갬': 'Nieve, luego despejado',
+    '비 또는 눈': 'Lluvia o nieve',
+    '차차 흐려져 비·눈': 'Nublándose, lluvia/nieve',
+    '눈 또는 비': 'Nieve o lluvia',
+    '차차 흐려져 눈·비': 'Nublándose, nieve/lluvia',
+    '비·눈 온 후 갬': 'Aguanieve, luego despejado',
+    '천둥 번개': 'Tormenta eléctrica',
+    '안개': 'Niebla',
+    '날씨 정보 대기': 'Esperando el clima',
     // Weather & Hybrid & Vehicle Status
     '현재 기온': 'Temp. actual',
     '강수': 'Lluvia',
+    '업데이트': 'Actualizado',
+    '강수 확률': 'Prob. lluvia',
+    '시간 후': 'h después',
+    '습도': 'Humedad',
+    '미세먼지': 'Polvo fino',
+    '초미세먼지': 'Ultrafino',
+    '최고': 'Máx',
+    '최저': 'Mín',
+    '좋음': 'Bueno',
+    '보통': 'Moderado',
+    '나쁨': 'Malo',
+    '매우나쁨': 'Muy malo',
+    '비': 'Lluvia',
+    '눈': 'Nieve',
     '일출': 'Amanecer',
     '일몰': 'Atardecer',
     '일출 · 일몰': 'Amanecer · Atard.',
     '흐림 · 대기질': 'Nublado · Aire',
-    '보통': 'Moderado',
     '날씨 갱신 실패': 'Error al actualizar clima',
     '날씨 서비스 사용 불가': 'Clima no disponible',
     '에너지 흐름': 'Flujo energía',
@@ -1350,6 +1521,17 @@
     '엔진 주행': 'Motor térmico',
     '엔진·모터 주행': 'Motor + EV',
     '회생 제동 충전': 'Carga regenerativa',
+    '바퀴': 'Ruedas',
+    '순간 연비': 'Consumo inst.',
+    '모터 사용량': 'Uso del motor EV',
+    '배터리 잔량': 'Nivel de batería',
+    '시동 대기': 'No listo',
+    '주행 가능': 'Listo',
+    '엔진 감속': 'Freno motor',
+    '엔진 주행·충전': 'Motor + carga',
+    '모터 주행·엔진 충전': 'EV + carga por motor',
+    '회생 제동·엔진 충전': 'Regenerativa + motor',
+    '감속 회생 충전': 'Regeneración en inercia',
     '엔진으로 충전': 'Carga por motor',
     '에코 운전 점수': 'Puntuación Eco',
     '에코 관성 주행': 'Inercia Eco',
@@ -1481,6 +1663,9 @@
     // 6. ETA: "도착 14:30" / "도착 예정 14:30"
     m = /^도착(?:\s*예정)?\s+(.+)$/.exec(trimmed);
     if (m) return (lang === 'es' ? 'Llegada ' : 'ETA ') + m[1];
+    // 6b. Remaining time: "남은 12분" / "남은 1시간 20분" / "남은 12 min"
+    m = /^남은\s+(.+)$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Restante ' : 'Left ') + translateCore(m[1], lang);
     // 7. Levels: "3단계" / "2단"
     m = /^(\d+)\s*단계?$/.exec(trimmed);
     if (m) return (lang === 'es' ? 'Nv ' : 'Lv ') + m[1];
@@ -1589,11 +1774,71 @@
     n.__k8Out = nextText;
   }
 
-  function applyDom(node) {
+  var langGen = 0;
+  var deferredRoots = [];
+  var deferredStack = [];
+  var deferredTimer = 0;
+  var DEFERRED_CHUNK = 120;
+
+  function clearDeferred() {
+    if (deferredTimer) {
+      window.clearTimeout(deferredTimer);
+      deferredTimer = 0;
+    }
+    deferredRoots.length = 0;
+    deferredStack.length = 0;
+  }
+
+  function flushDeferred() {
+    deferredTimer = 0;
+    if (curLang === 'ko' && !translatedOnce) { clearDeferred(); return; }
+    var budget = DEFERRED_CHUNK;
+    var gen = langGen;
+    while (budget > 0) {
+      if (!deferredStack.length) {
+        if (!deferredRoots.length) break;
+        var rootEl = deferredRoots.shift();
+        if (!rootEl || rootEl.__k8DeferredGen !== gen) continue;
+        rootEl.__k8DeferredGen = 0;
+        if (!document.documentElement || !document.documentElement.contains(rootEl)) continue;
+        deferredStack.push(rootEl);
+      }
+      var cur = deferredStack.pop();
+      if (!cur) continue;
+      budget--;
+      if (cur.nodeType === 1) {
+        var tag = cur.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;
+        if (cur.__k8DeferredGen === gen) cur.__k8DeferredGen = 0;
+        applyElementAttrs(cur, curLang);
+        var ch = cur.childNodes;
+        for (var i = ch.length - 1; i >= 0; i--) deferredStack.push(ch[i]);
+      } else if (cur.nodeType === 3) {
+        applyText(cur);
+      }
+    }
+    if (observer) observer.takeRecords();
+    if (deferredStack.length || deferredRoots.length) {
+      deferredTimer = window.setTimeout(flushDeferred, 16);
+    }
+  }
+
+  function queueDeferred(el) {
+    if (!el || el.__k8DeferredGen === langGen) return;
+    el.__k8DeferredGen = langGen;
+    deferredRoots.push(el);
+    if (!deferredTimer) deferredTimer = window.setTimeout(flushDeferred, 16);
+  }
+
+  function applyDom(node, opts) {
     var target = node || document.body;
     if (!target) return;
     if (curLang === 'ko' && !translatedOnce) return;
     if (curLang !== 'ko') translatedOnce = true;
+
+    var visibleFirst = !!(opts && opts.visibleFirst);
+    var gen = langGen;
+    if (target.__k8DeferredGen === gen) target.__k8DeferredGen = 0;
 
     var stack = [target];
     while (stack.length) {
@@ -1602,11 +1847,40 @@
       if (cur.nodeType === 1) {
         var tag = cur.tagName;
         if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;
+        if (visibleFirst && cur !== target && cur.hidden === true) {
+          queueDeferred(cur);
+          continue;
+        }
+        if (cur.__k8DeferredGen === gen) cur.__k8DeferredGen = 0;
         applyElementAttrs(cur, curLang);
         var ch = cur.childNodes;
         for (var i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
       } else if (cur.nodeType === 3) {
         applyText(cur);
+      }
+    }
+    if (observer) observer.takeRecords();
+  }
+
+  function ensureTranslated(node) {
+    if (!node || (curLang === 'ko' && !translatedOnce)) return;
+    var gen = langGen;
+    if (node.__k8DeferredGen === gen) {
+      applyDom(node);
+      return;
+    }
+    for (var up = node.parentNode; up && up.nodeType === 1; up = up.parentNode) {
+      if (up.__k8DeferredGen === gen) {
+        applyDom(up);
+        return;
+      }
+    }
+    if (deferredRoots.length) {
+      for (var i = 0; i < deferredRoots.length; i++) {
+        var dr = deferredRoots[i];
+        if (dr && dr.__k8DeferredGen === gen && node.contains && node.contains(dr)) {
+          applyDom(dr);
+        }
       }
     }
   }
@@ -1615,12 +1889,19 @@
   // 한국어가 한 번 그려진 뒤 바뀌어 스와이프·스크롤 때 깜빡였다(2026-12-08).
   function onMutations(records) {
     if (curLang === 'ko') return;
+    var gen = langGen;
     for (var r = 0; r < records.length; r++) {
       var rec = records[r];
       if (rec.type === 'characterData') {
         if (rec.target.nodeType === 3) applyText(rec.target);
       } else if (rec.type === 'attributes') {
-        applyElementAttrs(rec.target, curLang);
+        if (rec.attributeName === 'hidden') {
+          if (rec.target && rec.target.nodeType === 1 && !rec.target.hidden && rec.target.__k8DeferredGen === gen) {
+            applyDom(rec.target);
+          }
+        } else {
+          applyElementAttrs(rec.target, curLang);
+        }
       } else {
         var added = rec.addedNodes;
         for (var a = 0; a < added.length; a++) {
@@ -1643,14 +1924,16 @@
     if (!observer) {
       observer = new MutationObserver(onMutations);
       observer.observe(document.body, { childList: true, subtree: true, characterData: true,
-        attributes: true, attributeFilter: ATTRS });
+        attributes: true, attributeFilter: ATTRS.concat(['hidden']) });
     }
   }
 
-  function setLang(code) {
+  function setLang(code, opts) {
     var next = normLang(code);
     var changed = next !== curLang;
     curLang = next;
+    langGen++;
+    clearDeferred();
     try {
       if (document.documentElement) document.documentElement.setAttribute('lang', curLang);
       var sh = document.getElementById('shell');
@@ -1658,7 +1941,7 @@
       if (document.body) document.body.setAttribute('data-lang', curLang);
     } catch (e) { }
     syncObserver();
-    if (document.body) applyDom(document.body);
+    if (document.body && !(opts && opts.skipDom)) applyDom(document.body, { visibleFirst: true });
     if (changed) {
       for (var i = 0; i < listeners.length; i++) {
         try { listeners[i](curLang); } catch (e2) { }
@@ -1689,6 +1972,7 @@
     setLang: setLang,
     t: t,
     applyDom: applyDom,
+    ensureTranslated: ensureTranslated,
     fmtDate: fmtDate,
     langLabel: langLabel,
     onChange: function (fn) { if (typeof fn === 'function') listeners.push(fn); }

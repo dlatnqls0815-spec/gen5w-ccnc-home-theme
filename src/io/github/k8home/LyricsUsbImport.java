@@ -51,20 +51,7 @@ final class LyricsUsbImport {
     }
 
     private static Set<String> roots() {
-        Set<String> out = new LinkedHashSet<String>();
-        try {
-            BufferedReader in = new BufferedReader(new FileReader("/proc/mounts"));
-            try {
-                for (String line; (line = in.readLine()) != null; ) {
-                    String[] f = line.split(" ");
-                    if (f.length > 1 && f[1].toLowerCase(java.util.Locale.ROOT).contains("usb")) out.add(f[1]);
-                }
-            } finally {
-                in.close();
-            }
-        } catch (Exception ignored) { }
-        for (String r : ROOTS) out.add(r);
-        return out;
+        return UsbMounts.readRoots(ROOTS);
     }
 
     private static void scan(Context app) {

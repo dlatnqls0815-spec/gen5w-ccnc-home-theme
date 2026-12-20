@@ -11,7 +11,9 @@ public final class SocketPing {
         LocalSocket s = new LocalSocket();
         try {
             s.connect(new LocalSocketAddress(KeyHelper.SOCKET));
-            s.getOutputStream().write(((args.length > 0 ? args[0] : "navistate") + "\n").getBytes("US-ASCII"));
+            try {
+                s.getOutputStream().write(((args.length > 0 ? args[0] : "navistate") + "\n").getBytes("US-ASCII"));
+            } catch (java.io.IOException ignored) { }
             BufferedReader r = new BufferedReader(new InputStreamReader(s.getInputStream(), "US-ASCII"));
             System.out.println("reply " + r.readLine());
         } finally {

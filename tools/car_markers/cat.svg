@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-120 -120 240 240" width="240" height="240">
+<defs>
+<radialGradient id="bg" cx="40%" cy="30%" r="75%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6dcf7"/></radialGradient>
+<radialGradient id="face" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#ffe08a"/><stop offset="0.7" stop-color="#ffbf3f"/><stop offset="1" stop-color="#e79a1f"/></radialGradient>
+<filter id="sh" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="7" stdDeviation="5" flood-color="#000" flood-opacity="0.55"/></filter>
+<filter id="ds" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#4a2e6e" flood-opacity="0.4"/></filter>
+</defs>
+<g transform="translate(0 12) scale(1.25)">
+<g filter="url(#sh)">
+<path d="M-64,-12 L-56,-80 Q-54,-88 -46,-84 L-14,-56 Z" fill="#f2a92c"/>
+<path d="M64,-12 L56,-80 Q54,-88 46,-84 L14,-56 Z" fill="#f2a92c"/>
+<path d="M-54,-28 L-50,-70 L-28,-52 Z" fill="#ffb3c1"/>
+<path d="M54,-28 L50,-70 L28,-52 Z" fill="#ffb3c1"/>
+<ellipse cx="0" cy="8" rx="68" ry="60" fill="url(#face)"/>
+</g>
+<path d="M0,-50 L0,-30 M-16,-48 L-12,-32 M16,-48 L12,-32" stroke="#d9801a" stroke-width="6" stroke-linecap="round"/>
+<path d="M-66,8 L-50,10 M-66,22 L-50,20 M66,8 L50,10 M66,22 L50,20" stroke="#d9801a" stroke-width="5" stroke-linecap="round"/>
+<ellipse cx="0" cy="34" rx="30" ry="20" fill="#fff4d6"/>
+<ellipse cx="-26" cy="0" rx="10" ry="12" fill="#2a1f3d"/><circle cx="-22.5" cy="-4" r="3.6" fill="#fff"/><circle cx="-28" cy="5" r="1.6" fill="#fff"/>
+<ellipse cx="26" cy="0" rx="10" ry="12" fill="#2a1f3d"/><circle cx="29.5" cy="-4" r="3.6" fill="#fff"/><circle cx="24" cy="5" r="1.6" fill="#fff"/>
+<ellipse cx="-42" cy="22" rx="10" ry="6" fill="#ff8fa3" opacity="0.5"/><ellipse cx="42" cy="22" rx="10" ry="6" fill="#ff8fa3" opacity="0.5"/>
+<path d="M-7,22 L7,22 L0,30 Z" fill="#ff7f98" stroke="#e0607a" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M0,30 Q-6,40 -14,36 M0,30 Q6,40 14,36" fill="none" stroke="#6b4a2a" stroke-width="3" stroke-linecap="round"/>
+<path d="M-30,32 L-70,26 M-30,38 L-68,42 M30,32 L70,26 M30,38 L68,42" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.9"/>
+</g>
+</svg>

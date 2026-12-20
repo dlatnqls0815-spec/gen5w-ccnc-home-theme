@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.0.40 마이 드라이브 위젯: 그림 위에 투명 터치 칸 4개(자동 전환 · 서스펜션 · 핸들 · 엔진).
+     비율은 split_panel.html 위젯 작업 영역 783x765 기준 좌표와 같다(#md-hit-enabled 495,22,256,92 · .md-tile 36/279/522,500,225,182).
+     둘을 같이 고칠 것. 1.0.41 클로드 A 디자인으로 자리 이동. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/k8_split_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:weightSum="765">
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0px"
+            android:layout_weight="22" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0px"
+            android:layout_weight="92"
+            android:orientation="horizontal"
+            android:weightSum="783">
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="495" />
+            <FrameLayout
+                android:id="@+id/md_hit_enabled"
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="256"
+                android:background="@drawable/k8_md_hit" />
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="32" />
+        </LinearLayout>
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0px"
+            android:layout_weight="386" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0px"
+            android:layout_weight="182"
+            android:orientation="horizontal"
+            android:weightSum="783">
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="36" />
+            <FrameLayout
+                android:id="@+id/md_hit_susp"
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="225"
+                android:background="@drawable/k8_md_hit" />
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="18" />
+            <FrameLayout
+                android:id="@+id/md_hit_steer"
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="225"
+                android:background="@drawable/k8_md_hit" />
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="18" />
+            <FrameLayout
+                android:id="@+id/md_hit_eng"
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="225"
+                android:background="@drawable/k8_md_hit" />
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="36" />
+        </LinearLayout>
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0px"
+            android:layout_weight="83" />
+    </LinearLayout>
+</FrameLayout>

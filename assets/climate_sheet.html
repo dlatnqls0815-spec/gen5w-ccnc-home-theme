@@ -9,7 +9,7 @@
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: sans-serif; color: #eef1f4; -webkit-user-select: none; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); opacity: 0; -webkit-transition: opacity .2s; transition: opacity .2s; }
+#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); opacity: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transition: opacity .2s; transition: opacity .2s; }
 #dim.on { opacity: 1; }
 #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 720px; -webkit-transform-origin: 0 0; transform-origin: 0 0; pointer-events: none; }
 #sheet { position: absolute; left: 72px; width: 1776px; bottom: 0; height: 612px; background: #262626; border-radius: 24px 24px 0 0; pointer-events: auto;
@@ -17,7 +17,7 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: trans
   -webkit-transition: -webkit-transform .21s cubic-bezier(.18,.88,.25,1); transition: transform .21s cubic-bezier(.18,.88,.25,1); }
 #sheet.open { -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
 #grab { position: absolute; left: 840px; top: 12px; width: 96px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.28); }
-#close { position: absolute; left: 30px; top: 28px; width: 64px; height: 64px; border-radius: 32px; border: 0; background: rgba(255,255,255,.06); padding: 0; }
+#close { display: none; position: absolute; left: 30px; top: 28px; width: 64px; height: 64px; border-radius: 32px; border: 0; background: rgba(255,255,255,.08); padding: 0; }
 #close svg { display: block; margin: 17px auto 0; }
 button { font-family: inherit; color: inherit; outline: none; }
 .abs { position: absolute; }
@@ -64,6 +64,55 @@ button { font-family: inherit; color: inherit; outline: none; }
 #note { position: absolute; left: 0; right: 0; top: 590px; text-align: center; font-size: 20px; color: #8d949b; }
 /* 1.0.13: 테마 주간 톤(계절 테마 + 주간)일 때 밝은 팝업 — 테마 화면 주간 색(#1b2432 글자, 흰 판, 옅은 남색 테두리)과 맞춘다.
    그림의 fill/stroke 속성은 CSS 로 덮는다(속성보다 CSS 가 우선). 켜짐·온도 강조색은 그대로. */
+/* 1.0.88: 사이드 공조바 WAM → 오른쪽 열선·통풍 카드(창 546x626 = 분할 자리 1280..공조바 앞, 하단바 위).
+   분할 카드와 같은 자리·크기(12 여백, 522x602)로 오른쪽에서 밀려 들어온다. 온도·바람·버튼 줄은 공조바에 있어 숨긴다. */
+html.side #dim { display: none; }
+html.side #stage { width: 546px; height: 626px; }
+html.side #sheet { left: 12px; top: 12px; bottom: auto; width: 522px; height: 602px; border-radius: 22px;
+  -webkit-transform: translate3d(110%,0,0); transform: translate3d(110%,0,0); }
+html.side #sheet.open { -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
+html.side #grab, html.side .hr, html.side .temp, html.side #fan, html.side .c, html.side .m, html.side .sep, html.side #note { display: none !important; }
+#stitle { display: none; }
+html.side #stitle { display: block; position: absolute; left: 28px; top: 26px; font-size: 30px; line-height: 44px; font-weight: 500; }
+html.side #close { display: block; left: auto; right: 18px; top: 18px; width: 56px; height: 56px; }
+html.side #close svg { margin-top: 13px; }
+html.side .gl { top: 94px !important; width: 225px !important; font-size: 24px; }
+html.side .b { top: 132px !important; height: 116px !important; width: 108px !important; }
+html.side .b svg { top: 18px; }
+html.side .b .lv { bottom: 24px; }
+html.side .lv i { width: 20px; margin: 0 3px; }
+html.side .lv.two i { width: 28px; margin: 0 4px; }
+html.side .gl[data-g="drv"], html.side .gl[data-g="rl"], html.side .gl[data-g="wheel"] { left: 24px !important; }
+html.side .gl[data-g="ast"], html.side .gl[data-g="rr"] { left: 273px !important; }
+html.side .b[data-seat="drv"][data-kind="heat"], html.side .b[data-seat="rl"][data-kind="heat"], html.side #wheel { left: 24px !important; }
+html.side .b[data-seat="drv"][data-kind="vent"], html.side .b[data-seat="rl"][data-kind="vent"] { left: 141px !important; }
+html.side .b[data-seat="ast"][data-kind="heat"], html.side .b[data-seat="rr"][data-kind="heat"] { left: 273px !important; }
+html.side .b[data-seat="ast"][data-kind="vent"], html.side .b[data-seat="rr"][data-kind="vent"] { left: 390px !important; }
+html.side .gl[data-g="rl"], html.side .gl[data-g="rr"] { top: 272px !important; }
+html.side .b[data-seat="rl"], html.side .b[data-seat="rr"] { top: 310px !important; }
+html.side .gl[data-g="wheel"] { top: 450px !important; width: 108px !important; }
+html.side #wheel { top: 488px !important; height: 100px !important; }
+html.side #wheel svg { top: 12px; }
+html.side #wheel .lv { bottom: 16px; }
+/* 1.0.95: 사이드 열선·통풍 카드는 내비 화면 오른쪽 전용 → 내비 야간(#1b1a1b)·주간(#686765) 색 통일 및 단계 막대 명시도 보정 */
+html.side #sheet { background: #1b1a1b; box-shadow: none; }
+html.side #close { background: #2f2e2d; }
+html.side .gl { color: #a9a7a4; }
+html.side .b { background: #2f2e2d; border-color: rgba(255,255,255,.10); }
+html.side .b.heat { border-color: #e8743b; background: #3b2920; }
+html.side .b.vent { border-color: #4a9be0; background: #22303c; }
+html.side .lv i { background: #555452; }
+html.side .heat .lv i.on { background: #ff7a3d; }
+html.side .vent .lv i.on { background: #4fa7f0; }
+html.side.navi-day #sheet { background: #686765; box-shadow: none; }
+html.side.navi-day #close { background: #525150; }
+html.side.navi-day .gl { color: #e4e2df; }
+html.side.navi-day .b { background: #525150; border-color: rgba(255,255,255,.16); }
+html.side.navi-day .b.heat { border-color: #e8743b; background: #604c41; }
+html.side.navi-day .b.vent { border-color: #4a9be0; background: #495763; }
+html.side.navi-day .lv i { background: #7a7977; }
+html.side.navi-day .heat .lv i.on { background: #ff7a3d; }
+html.side.navi-day .vent .lv i.on { background: #4fa7f0; }
 html.day body { color: #1b2432; }
 html.day #dim { background: rgba(20, 28, 40, .38); }
 html.day #sheet { background: #eef3f8; box-shadow: 0 -2px 18px rgba(24, 34, 52, .18); }
@@ -88,12 +137,13 @@ html.day .c.on:after, html.day .m.on:after { background: #1f9e8a; }
 html.day svg [fill="#eef1f4"] { fill: #1e2a3b; }
 html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
 </style>
-<script src="i18n.js"></script>
 </head>
 <body>
 <div id="dim"></div>
 <div id="stage"><div id="sheet">
   <div id="grab"></div>
+  <div id="stitle">열선 · 통풍</div>
+  <button type="button" id="close" aria-label="닫기"><svg width="30" height="30" viewBox="0 0 24 24"><path fill="none" stroke="#eef1f4" stroke-width="2.2" stroke-linecap="round" d="M5 5l14 14M19 5L5 19"/></svg></button>
 
   <div class="gl" data-g="drv" style="left:60px;width:352px">운전석</div>
   <button type="button" class="b" style="left:60px;width:170px" data-seat="drv" data-kind="heat"><svg width="58" height="58" viewBox="0 0 24 24"><path fill="#eef1f4" d="M5 18C5 18 2 10 2 6S4 2 4 2H5C5 2 6 2 6 3S5 4 5 6 8 10 8 13 5 18 5 18M15 17C16.1 17 17 17.9 17 19V20C17 21.1 16.1 22 15 22H9C7 22 6 20.2 6 20.2C5.8 20 5.7 19.6 6 19.4C6 19.4 9 16.9 10 16.9H15M13.7 3.4L12.3 6.8L13.7 10.2L11.7 15L10 13.6L11.4 10.2L10 6.8L12 2L13.7 3.4M17.9 3.4L16.5 6.8L17.9 10.2L15.9 15L14.2 13.6L15.6 10.2L14.2 6.8L16.2 2L17.9 3.4M22 3.4L20.6 6.8L22 10.2L20 15L18.3 13.6L19.7 10.2L18.3 6.8L20.3 2L22 3.4"/></svg><span class="lv"><i></i><i></i><i></i></span></button>
@@ -118,7 +168,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
 
   <div class="hr"></div>
 
-  <div class="temp" style="left:60px"><button type="button" class="arr up" data-temp="temp-dr" data-dir="1">&#9650;</button><b id="tdr">--</b><button type="button" class="arr dn" data-temp="temp-dr" data-dir="2">&#9660;</button><div class="tl">운전석</div></div>
+  <div class="temp" style="left:60px"><button type="button" class="arr up" data-temp="temp-dr" data-dir="1">&#9650;</button><b id="tdr"><span id="tdr-v">--</span><small id="tdr-u" hidden>°</small></b><button type="button" class="arr dn" data-temp="temp-dr" data-dir="2">&#9660;</button><div class="tl">운전석</div></div>
   <div id="fan"><button type="button" class="pm" style="left:14px" data-fan="-1">−</button><svg width="58" height="58" viewBox="0 0 24 24"><path fill="#eef1f4" d="M12,11A1,1 0 0,0 11,12A1,1 0 0,0 12,13A1,1 0 0,0 13,12A1,1 0 0,0 12,11M12.5,2C17,2 17.11,5.57 14.75,6.75C13.76,7.24 13.32,8.29 13.13,9.22C13.61,9.42 14.03,9.73 14.35,10.13C18.05,8.13 22.03,8.92 22.03,12.5C22.03,17 18.46,17.1 17.28,14.73C16.78,13.74 15.72,13.3 14.79,13.11C14.59,13.59 14.28,14 13.88,14.34C15.87,18.03 15.08,22 11.5,22C7,22 6.91,18.42 9.27,17.24C10.25,16.75 10.69,15.71 10.89,14.79C10.4,14.59 9.97,14.27 9.65,13.87C5.96,15.85 2,15.07 2,11.5C2,7 5.56,6.89 6.74,9.26C7.24,10.25 8.29,10.68 9.22,10.87C9.41,10.39 9.73,9.97 10.14,9.65C8.15,5.96 8.94,2 12.5,2Z"/></svg><span id="fanv">-</span><button type="button" class="pm" style="left:266px" data-fan="1">+</button><button type="button" class="pa" data-tog="auto" data-cls="pa">AUTO<span class="st"><i></i><i></i><i></i></span></button></div>
   <button type="button" class="m" style="left:1078px" id="mode" aria-label="바람 방향"><svg data-icon="1" width="60" height="60" viewBox="0 0 28 28"><circle cx="20.4" cy="6.0" r="2.3" fill="#eef1f4"/><path d="M20.8 10.4 18.8 16.2H14.4L13.4 22.4" fill="none" stroke="#eef1f4" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/><path fill="#eef1f4" d="M2.6 9.0H9.0V6.8L13.4 10.2L9.0 13.6V11.4H2.6Z"/></svg><svg data-icon="2" width="60" height="60" viewBox="0 0 28 28"><circle cx="20.4" cy="6.0" r="2.3" fill="#eef1f4"/><path d="M20.8 10.4 18.8 16.2H14.4L13.4 22.4" fill="none" stroke="#eef1f4" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/><path fill="#eef1f4" d="M2.6 8.6H8.8V6.5L13.0 9.8L8.8 13.1V11.0H2.6Z"/><path fill="#eef1f4" d="M4.4 15.6L8.4 19.6L9.5 18.5L10.4 23.2L5.7 22.3L6.8 21.2L2.8 17.2Z"/></svg><svg data-icon="3" width="60" height="60" viewBox="0 0 28 28"><circle cx="20.4" cy="6.0" r="2.3" fill="#eef1f4"/><path d="M20.8 10.4 18.8 16.2H14.4L13.4 22.4" fill="none" stroke="#eef1f4" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/><path fill="#eef1f4" d="M4.4 15.6L8.4 19.6L9.5 18.5L10.4 23.2L5.7 22.3L6.8 21.2L2.8 17.2Z"/></svg><svg data-icon="4" width="60" height="60" viewBox="0 0 28 28"><circle cx="20.4" cy="6.0" r="2.3" fill="#eef1f4"/><path d="M20.8 10.4 18.8 16.2H14.4L13.4 22.4" fill="none" stroke="#eef1f4" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.4 7.4Q7.1 4.4 11.8 7.4L10.4 11.6Q7.1 9.8 3.8 11.6Z" fill="none" stroke="#eef1f4" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.6 12.6Q5.0 10.6 5.8 8.8M8.6 12.6Q8.0 10.6 8.8 8.8" fill="none" stroke="#eef1f4" stroke-width="1.4" stroke-linecap="round"/><path fill="#eef1f4" d="M4.4 15.6L8.4 19.6L9.5 18.5L10.4 23.2L5.7 22.3L6.8 21.2L2.8 17.2Z"/></svg><svg data-icon="5" width="60" height="60" viewBox="0 0 28 28"><circle cx="20.4" cy="6.0" r="2.3" fill="#eef1f4"/><path d="M20.8 10.4 18.8 16.2H14.4L13.4 22.4" fill="none" stroke="#eef1f4" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.4 8.0Q7.1 5.0 11.8 8.0L10.4 12.6Q7.1 10.8 3.8 12.6Z" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.6 13.8Q5.0 11.6 5.8 9.6M8.6 13.8Q8.0 11.6 8.8 9.6" fill="none" stroke="#eef1f4" stroke-width="1.5" stroke-linecap="round"/></svg></button>
   <button type="button" class="c" style="left:598px" data-tog="ac">A/C</button>
@@ -126,23 +176,201 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   <!-- test158: 차 버튼과 같은 앞유리(곡면 유리) · 뒷유리(사각 유리) 성에 제거 그림 + FRONT/REAR -->
   <button type="button" class="c" style="left:894px" data-tog="defog" aria-label="앞유리 성에 제거"><svg width="48" height="48" viewBox="0 0 24 24"><path d="M2.6 8.2C8.6 4.6 15.4 4.6 21.4 8.2L19.2 20.6H4.8Z" fill="none" stroke="#eef1f4" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.6 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3M12 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3M15.4 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linecap="round"/><path d="M7.4 13.4 8.6 11.4 9.8 13.4M10.8 13.4 12 11.4 13.2 13.4M14.2 13.4 15.4 11.4 16.6 13.4" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><small>FRONT</small></button>
   <button type="button" class="c" style="left:1042px" data-tog="rdefog" aria-label="뒷유리 열선"><svg width="48" height="48" viewBox="0 0 24 24"><rect x="2.8" y="6.4" width="18.4" height="14.2" rx="2.4" fill="none" stroke="#eef1f4" stroke-width="1.7"/><path d="M8.6 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3M12 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3M15.4 19.2c-1.1-1.1 1.1-2.2 0-3.3s1.1-2.2 0-3.3" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linecap="round"/><path d="M7.4 13.4 8.6 11.4 9.8 13.4M10.8 13.4 12 11.4 13.2 13.4M14.2 13.4 15.4 11.4 16.6 13.4" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><small>REAR</small></button>
-  <button type="button" class="c" style="left:1042px" data-tog="intake" aria-label="내기 외기"><span id="intakeIcon"></span></button>
+  <button type="button" class="c" style="left:1042px" data-tog="intake" aria-label="내기 외기"><span id="intakeIcon"><svg id="intake-recirc" width="50" height="50" viewBox="0 0 24 24" hidden><path fill="#eef1f4" d="m9.25 15l1.05-1.05l-.675-.7h2q1.2 0 2.038-.837t.837-2.038t-.837-2.037t-2.038-.838H7.25V9h4.375q.575 0 .975.4t.4.975t-.4.975t-.975.4h-2l.675-.675L9.25 10l-2.5 2.5zM6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712L18 9.5l4.175.35q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m0-2q.625 0 1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-5.2-.45l-2.925-4.9H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18m5.5-5.75"/></svg><svg id="intake-fresh" width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="M6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712l.85 1.4l-1.375 1.6L13.875 6.5H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18t1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-3.65-.325l1.6-1.85l2.225.175q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m3.5-5.5l1.05-1.05l-.675-.7h4.95L21.55 5.5l-1.125-1l-5.775 6.75h-4.275l.675-.7L10 9.5L7.5 12z"/></svg></span></button>
   <button type="button" class="c" style="left:1190px" data-tog="aircln" aria-label="공기청정" hidden><svg width="44" height="44" viewBox="0 0 24 24"><path fill="#eef1f4" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></button>
   <button type="button" class="c" style="left:1190px" data-tog="off">OFF</button>
-  <div class="temp" style="left:1476px"><button type="button" class="arr up" data-temp="temp-ps" data-dir="1">&#9650;</button><b id="tps">--</b><button type="button" class="arr dn" data-temp="temp-ps" data-dir="2">&#9660;</button><div class="tl">조수석</div></div>
+  <div class="temp" style="left:1476px"><button type="button" class="arr up" data-temp="temp-ps" data-dir="1">&#9650;</button><b id="tps"><span id="tps-v">--</span><small id="tps-u" hidden>°</small></b><button type="button" class="arr dn" data-temp="temp-ps" data-dir="2">&#9660;</button><div class="tl">조수석</div></div>
   <div id="note" hidden></div>
 </div></div>
 <script>
 (function () {
   'use strict';
   var stage = document.getElementById('stage'), sheet = document.getElementById('sheet'), dim = document.getElementById('dim');
-  var st = {}, closing = false, lastJson = null, lastIntake = -1;
-  var RECIRC = '<svg width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="m9.25 15l1.05-1.05l-.675-.7h2q1.2 0 2.038-.837t.837-2.038t-.837-2.037t-2.038-.838H7.25V9h4.375q.575 0 .975.4t.4.975t-.4.975t-.975.4h-2l.675-.675L9.25 10l-2.5 2.5zM6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712L18 9.5l4.175.35q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m0-2q.625 0 1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-5.2-.45l-2.925-4.9H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18m5.5-5.75"/></svg>';  // Google Material Symbols car_fan_recirculate_2 (Apache 2.0)
-  var FRESH = '<svg width="50" height="50" viewBox="0 0 24 24"><path fill="#eef1f4" d="M6.5 20q-1.025 0-1.875-.537T3.35 18H0v-6q0-.825.588-1.412T2 10h1l1.5-4.175q.225-.6.738-.962T6.4 4.5h7.45q.525 0 .988.263t.737.712l.85 1.4l-1.375 1.6L13.875 6.5H6.4l-2 5.5H2v4h3v.5q0 .625.438 1.063T6.5 18t1.063-.437T8 16.5V16h8v.5q0 .625.438 1.063T17.5 18t1.063-.437T19 16.5V16h3v-4.15l-3.65-.325l1.6-1.85l2.225.175q.825.075 1.325.625t.5 1.375V18h-3.35q-.425.925-1.275 1.463T17.5 20t-1.875-.537T14.35 18h-4.7q-.425.925-1.275 1.463T6.5 20m3.5-5.5l1.05-1.05l-.675-.7h4.95L21.55 5.5l-1.125-1l-5.775 6.75h-4.275l.675-.7L10 9.5L7.5 12z"/></svg>';  // Google Material Symbols car_fan_recirculate (Apache 2.0)
+  var SIDE = /[?&]side=1/.test(location.search), REF_W = SIDE ? 546 : 1920, REF_H = SIDE ? 626 : 720;   // 1.0.88 오른쪽 카드
+  var INIT_NAVI_DAY = SIDE && /[?&]nd=1/.test(location.search);
+  var INIT_DAY = !SIDE && /[?&]day=1/.test(location.search);
+  var INIT_LANG_M = /[?&]lang=([a-zA-Z_-]+)/.exec(location.search);
+  if (SIDE) document.documentElement.className = (document.documentElement.className + ' side' + (INIT_NAVI_DAY ? ' navi-day' : '')).replace(/^\s+/, '');
+  else if (INIT_DAY) document.documentElement.className = (document.documentElement.className + ' day').replace(/^\s+/, '');
+  var st = {}, closing = false, lastJson = null, lastIntake = 0, lastDayOn = !SIDE ? INIT_DAY : null, lastNaviDayOn = SIDE ? INIT_NAVI_DAY : null;
+
+  // 시트·공조 전용 경량 번역 테이블(100KB i18n.js 동기 로딩·MutationObserver 제거)
+  var I18N_MAP = {
+    en: {
+      '시트·공조': 'Seat & Climate',
+      '열선 · 통풍': 'Seat & Wheel',
+      '닫기': 'Close',
+      '운전석': 'Driver',
+      '조수석': 'Passenger',
+      '뒷좌석 왼쪽': 'Rear Left',
+      '뒷좌석 오른쪽': 'Rear Right',
+      '핸들': 'Steering',
+      '바람 방향': 'Airflow',
+      '앞유리 성에 제거': 'Front Defrost',
+      '뒷유리 열선': 'Rear Defrost',
+      '내기 외기': 'Recirc / Fresh',
+      '공기청정': 'Air Purifier',
+      '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'On-screen climate control is not supported on this vehicle.',
+      '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlled via vehicle voice climate bridge.'
+    },
+    es: {
+      '시트·공조': 'Asientos y Clima',
+      '열선 · 통풍': 'Asientos',
+      '닫기': 'Cerrar',
+      '운전석': 'Conductor',
+      '조수석': 'Pasajero',
+      '뒷좌석 왼쪽': 'Tras. izq.',
+      '뒷좌석 오른쪽': 'Tras. der.',
+      '핸들': 'Volante',
+      '바람 방향': 'Dirección',
+      '앞유리 성에 제거': 'Desemp. del.',
+      '뒷유리 열선': 'Luneta térm.',
+      '내기 외기': 'Aire int/ext',
+      '공기청정': 'Purificador',
+      '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'El control táctil de clima no es compatible en este vehículo.',
+      '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlado mediante puente de voz del vehículo.'
+    }
+  };
+  var curLang = 'ko', translatedOnce = false;
+  function normLang(c) { c = String(c || '').toLowerCase(); return (c === 'en' || c === 'es') ? c : 'ko'; }
+  function t(s) {
+    if (curLang === 'ko' || !s) return s;
+    var dict = I18N_MAP[curLang];
+    return (dict && dict[s]) ? dict[s] : s;
+  }
+  function applyClimateI18n() {
+    if (curLang === 'ko' && !translatedOnce) return;
+    if (curLang !== 'ko') translatedOnce = true;
+    var stack = [document.body];
+    while (stack.length) {
+      var cur = stack.pop();
+      if (!cur) continue;
+      if (cur.nodeType === 1) {
+        var tag = cur.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || cur.id === 'note') continue;
+        var al = cur.getAttribute('aria-label');
+        if (al) {
+          if (cur.__k8Al === undefined) cur.__k8Al = al;
+          var nextAl = t(cur.__k8Al);
+          if (al !== nextAl) cur.setAttribute('aria-label', nextAl);
+        }
+        var ch = cur.childNodes;
+        for (var i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
+      } else if (cur.nodeType === 3) {
+        var v = cur.nodeValue;
+        if (!v) continue;
+        var tr = v.replace(/^\s+|\s+$/g, '');
+        if (!tr) continue;
+        if (cur.__k8Ko === undefined) {
+          if (!/[가-힣]/.test(tr)) continue;
+          cur.__k8Ko = tr;
+        }
+        var nextTxt = t(cur.__k8Ko);
+        if (v !== nextTxt) cur.nodeValue = nextTxt;
+      }
+    }
+  }
+  window.K8I18N = {
+    getLang: function () { return curLang; },
+    t: t,
+    applyDom: applyClimateI18n,
+    setLang: function (code) {
+      var next = normLang(code);
+      if (next === curLang && !translatedOnce) return curLang;
+      curLang = next;
+      try { document.documentElement.setAttribute('lang', curLang); } catch (e) {}
+      applyClimateI18n();
+      lastNoteSig = '';
+      render();
+      return curLang;
+    }
+  };
+
   function send(action, value) { if (window.K8Climate) window.K8Climate.action(action, value || 0); }
-  function fit() { var s = (window.innerWidth || 1920) / 1920; stage.style.webkitTransform = stage.style.transform = 'scale(' + s + ')';
-    stage.style.top = ((window.innerHeight || 720) - 720 * s) + 'px'; }
+  var lastFitSig = '';
+  function fit() {
+    var w = window.innerWidth || REF_W, h = window.innerHeight || REF_H;
+    var sig = w + 'x' + h;
+    if (sig === lastFitSig) return;
+    lastFitSig = sig;
+    var s = w / REF_W;
+    stage.style.webkitTransform = stage.style.transform = (w === REF_W && h === REF_H) ? '' : ('scale(' + s + ')');
+    stage.style.top = (h - REF_H * s) + 'px';
+  }
   function all(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+  function setHidden(el, h) {
+    h = !!h;
+    if (el.__k8H === undefined) el.__k8H = !!el.hidden;
+    if (el.__k8H === h) return;
+    el.__k8H = h;
+    el.hidden = h;
+  }
+  function setCls(el, c) {
+    if (el.__k8C === undefined) el.__k8C = el.className;
+    if (el.__k8C === c) return;
+    el.__k8C = c;
+    el.className = c;
+  }
+  function setTxt(el, s) {
+    if (el.__k8T === undefined && el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.__k8T = el.firstChild.nodeValue;
+    if (el.__k8T === s) return;
+    el.__k8T = s;
+    if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = s;
+    else el.textContent = s;
+  }
+  function setLeft(el, px) { if (el.__k8L === px) return; el.__k8L = px; el.style.left = px + 'px'; }
+  function setWidth(el, px) { if (el.__k8W === px) return; el.__k8W = px; el.style.width = px + 'px'; }
+  function setDis(el, d) {
+    d = !!d;
+    if (el.__k8D === undefined) el.__k8D = !!el.disabled;
+    if (el.__k8D === d) return;
+    el.__k8D = d;
+    el.disabled = d;
+  }
+
+  // DOM 요소 1회 캐싱(반복 querySelectorAll·innerHTML 재파싱 차단)
+  var wheelEl = document.getElementById('wheel');
+  var wheelLv = wheelEl.querySelector('.lv');
+  var wheelDots = Array.prototype.slice.call(wheelEl.querySelectorAll('.lv i'));
+  var seatItems = all('[data-seat]').map(function (b) {
+    return {
+      el: b,
+      seat: b.getAttribute('data-seat'),
+      heat: b.getAttribute('data-kind') === 'heat',
+      bw: parseInt(b.style.width, 10) || 150,
+      lv: b.querySelector('.lv'),
+      dots: Array.prototype.slice.call(b.querySelectorAll('.lv i')),
+      lastN: -1, lastMax: -1
+    };
+  });
+  var ORDER = ['drv', 'rl', 'wheel', 'rr', 'ast'];
+  var FIXED = { drv: [60, 352], rl: [457, 312], wheel: [813, 150], rr: [1007, 312], ast: [1364, 352] };
+  var groupMeta = ORDER.map(function (g) {
+    return {
+      g: g,
+      label: document.querySelector('[data-g="' + g + '"]'),
+      items: g === 'wheel' ? [{ el: wheelEl, bw: 150 }] : seatItems.filter(function (it) { return it.seat === g; })
+    };
+  });
+  var seps = all('[data-sep]');
+  var tdrV = document.getElementById('tdr-v'), tdrU = document.getElementById('tdr-u');
+  var tpsV = document.getElementById('tps-v'), tpsU = document.getElementById('tps-u');
+  var fanvEl = document.getElementById('fanv');
+  var togItems = all('[data-tog]').map(function (b) {
+    return { el: b, key: b.getAttribute('data-tog'), baseCls: b.getAttribute('data-cls') || 'c', hasCls: !!b.getAttribute('data-cls') };
+  });
+  var autoDots = all('.pa .st i');
+  var modeSvgs = all('#mode svg').map(function (g) { return { el: g, icon: +g.getAttribute('data-icon'), on: false }; });
+  var airclnBtn = document.querySelector('[data-tog="aircln"]');
+  var rdefogBtn = document.querySelector('[data-tog="rdefog"]');
+  var chipItems = togItems.filter(function (it) { return !it.hasCls; });
+  var intakeRecircEl = document.getElementById('intake-recirc');
+  var intakeFreshEl = document.getElementById('intake-fresh');
+  var ctrlBtns = all('[data-tog], [data-temp], [data-fan], #mode').filter(function (b) { return b !== rdefogBtn; });
+  var noteEl = document.getElementById('note');
+  var lastSeatLayoutSig = '', lastChipLayoutSig = '', lastAutoStep = -1, lastModeCur = -1, lastNoControl = null, lastNoteSig = '';
+  var lastWheelN = -1;
+
   function close() {
     if (closing) return;
     closing = true;
@@ -155,7 +383,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   // 옵션: 0 없음, 1 열선 2단계(HEATER_ONLY_2STEP), 2 열선 3단계(HEATER_ONLY_3STEP), 3·4 통풍(2·3단계), 5·6 둘 다.
   function hasHeat(o) { return o === 1 || o === 2 || o === 5 || o === 6; }
   function hasVent(o) { return o === 3 || o === 4 || o === 5 || o === 6; }
-  function seatSteps(o, heat) { return (heat ? o === 1 : o === 3) ? 2 : 3; }
+  function seatSteps(o) { return (o === 1 || o === 3 || o === 5) ? 2 : 3; }
   function level(s, heat, max) {
     if (heat) {
       if (max === 2) return s === 6 ? 1 : (s === 7 || s === 8 ? 2 : 0);
@@ -164,104 +392,182 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     if (max === 2) return s === 3 ? 1 : (s === 4 || s === 5 ? 2 : 0);
     return s >= 3 && s <= 5 ? s - 2 : 0;
   }
-  function bars(b, n, max) {
-    var lv = b.querySelector('.lv');
-    var i = b.querySelectorAll('.lv i');
-    var m = max || i.length;
-    if (lv && i.length === 3) lv.className = m === 2 ? 'lv two' : 'lv';
-    for (var k = 0; k < i.length; k++) {
-      i[k].hidden = k >= m;
-      i[k].className = k < n ? 'on' : '';
+  function updateBars(lv, dots, n, max) {
+    var m = max || dots.length;
+    if (lv && dots.length === 3) setCls(lv, m === 2 ? 'lv two' : 'lv');
+    for (var k = 0; k < dots.length; k++) {
+      setHidden(dots[k], k >= m);
+      setCls(dots[k], k < n ? 'on' : '');
     }
   }
-  function temp(v, unit) { if (typeof v !== 'number') return '--'; return (unit === 1 ? Math.round(v * 9 / 5 + 32) : v.toFixed(1)) + '<small>°</small>'; }
-  function render() {
-    all('[data-seat]').forEach(function (b) {
-      var seat = b.getAttribute('data-seat'), heat = b.getAttribute('data-kind') === 'heat';
-      var opt = typeof st[seat + 'Opt'] === 'number' ? st[seat + 'Opt'] : -1, s = typeof st[seat] === 'number' ? st[seat] : -1;
-      b.hidden = heat ? !hasHeat(opt) : !hasVent(opt);
-      var max = seatSteps(opt, heat);
-      var n = level(s, heat, max);
-      b.className = 'b' + (n ? (heat ? ' heat' : ' vent') : '');
-      bars(b, n, max);
-    });
-    var wheel = document.getElementById('wheel');
-    wheel.hidden = !(st.swOpt > 0);
-    var won = st.wheelState === 1 || st.swStep2 === 1 || st.swStep1 === 1;
-    wheel.className = 'b' + (won ? ' heat' : '');
-    bars(wheel, won ? 1 : 0);
-    // 위 줄: 칸마다 보이는 버튼만. 다섯 칸이 다 있으면 원래 자리, 빠진 칸이 있으면(예: K8 앞좌석·핸들은 화면 조작 없음)
-    // 남은 칸만 팝업 가운데(888)에 모으고 칸 이름·구분선도 맞춘다.
-    var ORDER = ['drv', 'rl', 'wheel', 'rr', 'ast'];
-    var FIXED = { drv: [60, 352], rl: [457, 312], wheel: [813, 150], rr: [1007, 312], ast: [1364, 352] };
-    var groups = ORDER.map(function (g) {
-      var btns = g === 'wheel' ? [wheel] : all('[data-seat="' + g + '"]');
-      return { g: g, shown: btns.filter(function (b) { return !b.hidden; }) };
-    });
-    var full = groups.every(function (x) { return x.shown.length; });
-    var place = function (x, left, width) {
-      var label = document.querySelector('[data-g="' + x.g + '"]');
-      label.hidden = !x.shown.length;
-      if (!x.shown.length) return;
-      label.style.left = left + 'px';
-      label.style.width = width + 'px';
-      var bw = parseInt(x.shown[0].style.width, 10);
-      if (x.shown.length === 1) x.shown[0].style.left = (left + (width - bw) / 2) + 'px';
-      else { x.shown[0].style.left = left + 'px'; x.shown[1].style.left = (left + width - bw) + 'px'; }
-    };
-    all('[data-sep]').forEach(function (d) { d.hidden = !full; });
-    if (full) groups.forEach(function (x) { place(x, FIXED[x.g][0], FIXED[x.g][1]); });
-    else {
-      var live = groups.filter(function (x) { return x.shown.length; });
-      var widths = live.map(function (x) {
-        var bw = parseInt(x.shown[0].style.width, 10);
-        return Math.max(x.g === 'wheel' ? 150 : 312, x.shown.length * bw + (x.shown.length - 1) * 12);
-      });
-      var total = widths.reduce(function (t, w) { return t + w; }, 0) + Math.max(0, live.length - 1) * 80;
-      var left = 888 - total / 2;
-      groups.forEach(function (x) { if (!x.shown.length) place(x, 0, 0); });
-      live.forEach(function (x, i) { place(x, left, widths[i]); left += widths[i] + 80; });
+  function setTemp(valEl, unitEl, v, unit) {
+    if (typeof v !== 'number') {
+      setTxt(valEl, '--');
+      setHidden(unitEl, true);
+    } else if (unit !== 1 && v <= 15.0) {
+      setTxt(valEl, 'LO');
+      setHidden(unitEl, true);
+    } else if (unit !== 1 && v >= 32.0) {
+      setTxt(valEl, 'HI');
+      setHidden(unitEl, true);
+    } else if (unit === 1 && (v < 50 ? Math.round(v * 9 / 5 + 32) : Math.round(v)) <= 59) {
+      setTxt(valEl, 'LO');
+      setHidden(unitEl, true);
+    } else if (unit === 1 && (v < 50 ? Math.round(v * 9 / 5 + 32) : Math.round(v)) >= 90) {
+      setTxt(valEl, 'HI');
+      setHidden(unitEl, true);
+    } else {
+      var str = unit === 1 ? String(Math.round(v < 50 ? v * 9 / 5 + 32 : v)) : v.toFixed(1);
+      setTxt(valEl, str);
+      setHidden(unitEl, false);
     }
+  }
+  function render() {
+    var seatVisParts = [];
+    for (var si = 0; si < seatItems.length; si++) {
+      var it = seatItems[si];
+      var opt = typeof st[it.seat + 'Opt'] === 'number' ? st[it.seat + 'Opt'] : -1;
+      var sv = typeof st[it.seat] === 'number' ? st[it.seat] : -1;
+      var hid = it.heat ? !hasHeat(opt) : !hasVent(opt);
+      setHidden(it.el, hid);
+      seatVisParts.push(hid ? '0' : '1');
+      var max = seatSteps(opt);
+      var n = level(sv, it.heat, max);
+      setCls(it.el, 'b' + (n ? (it.heat ? ' heat' : ' vent') : ''));
+      if (it.lastN !== n || it.lastMax !== max) {
+        it.lastN = n; it.lastMax = max;
+        updateBars(it.lv, it.dots, n, max);
+      }
+    }
+    var wheelHid = !(st.swOpt > 0);
+    setHidden(wheelEl, wheelHid);
+    seatVisParts.push(wheelHid ? '0' : '1');
+    var won = st.wheelState === 1 || st.swStep2 === 1 || st.swStep1 === 1;
+    setCls(wheelEl, 'b' + (won ? ' heat' : ''));
+    var wn = won ? 1 : 0;
+    if (lastWheelN !== wn) {
+      lastWheelN = wn;
+      updateBars(wheelLv, wheelDots, wn, 1);
+    }
+    // 위 줄: 칸 가시성이 바뀔 때만 위치 재계산
+    var seatLayoutSig = seatVisParts.join('');
+    if (seatLayoutSig !== lastSeatLayoutSig) {
+      lastSeatLayoutSig = seatLayoutSig;
+      if (SIDE) {
+        for (var giS = 0; giS < groupMeta.length; giS++) {
+          var gmS = groupMeta[giS], anyShown = false;
+          for (var biS = 0; biS < gmS.items.length; biS++) {
+            if (!gmS.items[biS].el.hidden) { anyShown = true; break; }
+          }
+          setHidden(gmS.label, !anyShown);
+        }
+      } else {
+        var groups = [];
+        var full = true;
+        for (var gi = 0; gi < groupMeta.length; gi++) {
+          var gm = groupMeta[gi], shown = [];
+          for (var bi = 0; bi < gm.items.length; bi++) {
+            if (!gm.items[bi].el.hidden) shown.push(gm.items[bi]);
+          }
+          if (!shown.length) full = false;
+          groups.push({ g: gm.g, label: gm.label, shown: shown });
+        }
+        var place = function (x, left, width) {
+          setHidden(x.label, !x.shown.length);
+          if (!x.shown.length) return;
+          setLeft(x.label, left);
+          setWidth(x.label, width);
+          var bw = x.shown[0].bw;
+          if (x.shown.length === 1) setLeft(x.shown[0].el, left + (width - bw) / 2);
+          else { setLeft(x.shown[0].el, left); setLeft(x.shown[1].el, left + width - bw); }
+        };
+        for (var di = 0; di < seps.length; di++) setHidden(seps[di], !full);
+        if (full) {
+          for (var fi = 0; fi < groups.length; fi++) place(groups[fi], FIXED[groups[fi].g][0], FIXED[groups[fi].g][1]);
+        } else {
+          var live = [], widths = [], total = 0;
+          for (var li = 0; li < groups.length; li++) {
+            if (!groups[li].shown.length) { place(groups[li], 0, 0); continue; }
+            var x = groups[li], bw0 = x.shown[0].bw;
+            var w0 = Math.max(x.g === 'wheel' ? 150 : 312, x.shown.length * bw0 + (x.shown.length - 1) * 12);
+            live.push(x); widths.push(w0); total += w0;
+          }
+          total += Math.max(0, live.length - 1) * 80;
+          var left = 888 - total / 2;
+          for (var pi = 0; pi < live.length; pi++) { place(live[pi], left, widths[pi]); left += widths[pi] + 80; }
+        }
+      }
+    }
+    // 1.0.110: 사이드 열선·통풍 카드는 아래 전체 공조 컨트롤이 숨겨져 있으므로 DOM 덮어쓰기를 완전히 생략한다.
+    if (SIDE) return;
     var c = st.climate || {};
-    document.getElementById('tdr').innerHTML = temp(c.driver, c.unit);
-    document.getElementById('tps').innerHTML = temp(c.passenger, c.unit);
-    document.getElementById('fanv').textContent = typeof c.blower === 'number' ? String(c.blower) : '-';
+    setTemp(tdrV, tdrU, c.driver, c.unit);
+    setTemp(tpsV, tpsU, c.passenger, c.unit);
+    setTxt(fanvEl, (typeof c.blower === 'number' && c.blower >= 0) ? String(c.blower) : '-');
     var on = { auto: c.auto === 1, ac: c.ac === 1, sync: st.sync === 1, defog: st.defog === 1, rdefog: st.rearDefog === 1, intake: c.intake === 1, aircln: st.airClean === 1, off: c.power === 0 };
-    all('[data-tog]').forEach(function (b) { b.className = (b.getAttribute('data-cls') || 'c') + (on[b.getAttribute('data-tog')] ? ' on' : ''); });
-    // 바람 방향: 순정 BLOWER_MODE 1 정면, 2 정면+발, 3 발, 4 발+앞유리
-    // AUTO 바람 3단계: 순정 MltAutoBlrTxt 2·3·4(누를 때마다 2→4→3→2, 2026-11-27 차) → 막대 1~3
+    for (var ti = 0; ti < togItems.length; ti++) {
+      var tg = togItems[ti];
+      setCls(tg.el, tg.baseCls + (on[tg.key] ? ' on' : ''));
+    }
+    // AUTO 바람 3단계
     var step = c.auto === 1 && c.autoText >= 2 && c.autoText <= 4 ? c.autoText - 1 : 0;
-    all('.pa .st i').forEach(function (b, k) { b.className = k < step ? 'on' : ''; });
-    // 지금 방향 그림만 보인다(1 정면, 2 정면+발, 3 발, 4 발+앞유리, 5+ 앞유리; 모르면 정면 그림)
+    if (step !== lastAutoStep) {
+      lastAutoStep = step;
+      for (var ak = 0; ak < autoDots.length; ak++) setCls(autoDots[ak], ak < step ? 'on' : '');
+    }
+    // 지금 방향 그림만 보인다
     var cur = st.defog === 1 ? 5 : (c.mode >= 1 && c.mode <= 4 ? c.mode : (c.mode >= 5 ? 5 : 1));
-    all('#mode svg').forEach(function (g) { g.setAttribute('class', +g.getAttribute('data-icon') === cur ? 'cur' : ''); });
-    // 내기(차 안에서 도는 화살표) / 외기(밖에서 들어오는 화살표) — 표준 공조 기호 모양을 직접 그림
-    // 공기청정기가 있는 차에서만 공기청정 단추를 보이고, 아래 줄 단추는 보이는 것만 가운데(888) 기준으로 늘어놓는다
-    document.querySelector('[data-tog="aircln"]').hidden = st.purifier !== 1;
-    // 뒷유리 열선: 차가 '없음'(음성 서비스 알림 0)이라고 할 때만 숨긴다(모르면 보임).
-    document.querySelector('[data-tog="rdefog"]').hidden = st.rearDefogOpt === 0;
-    var chips = all('[data-tog]').filter(function (b) { return !b.hidden && !b.getAttribute('data-cls'); });
-    var cx = 888 - (chips.length * 136 + (chips.length - 1) * 12) / 2;
-    chips.forEach(function (b, i) { b.style.left = (cx + i * 148) + 'px'; });
+    if (cur !== lastModeCur) {
+      lastModeCur = cur;
+      for (var mi = 0; mi < modeSvgs.length; mi++) {
+        var wantCur = modeSvgs[mi].icon === cur;
+        if (modeSvgs[mi].on !== wantCur) {
+          modeSvgs[mi].on = wantCur;
+          modeSvgs[mi].el.setAttribute('class', wantCur ? 'cur' : '');
+        }
+      }
+    }
+    var airclnHid = st.purifier !== 1;
+    var rdefogHid = st.rearDefogOpt === 0;
+    setHidden(airclnBtn, airclnHid);
+    setHidden(rdefogBtn, rdefogHid);
+    var chipLayoutSig = (airclnHid ? '0' : '1') + (rdefogHid ? '0' : '1');
+    if (chipLayoutSig !== lastChipLayoutSig) {
+      lastChipLayoutSig = chipLayoutSig;
+      var chips = [];
+      for (var ci = 0; ci < chipItems.length; ci++) {
+        if (!chipItems[ci].el.hidden) chips.push(chipItems[ci].el);
+      }
+      var cx = 888 - (chips.length * 136 + (chips.length - 1) * 12) / 2;
+      for (var cj = 0; cj < chips.length; cj++) setLeft(chips[cj], cx + cj * 148);
+    }
     var nextIntake = c.intake === 1 ? 1 : 0;
     if (nextIntake !== lastIntake) {
       lastIntake = nextIntake;
-      document.getElementById('intakeIcon').innerHTML = nextIntake ? RECIRC : FRESH;
+      setHidden(intakeRecircEl, !nextIntake);
+      setHidden(intakeFreshEl, !!nextIntake);
     }
-    var noControl = st.climateMode === 'none' || (!st.climateMode && st.frontControl === 0);
-    all('[data-tog], [data-temp], [data-fan], #mode').forEach(function (b) { b.disabled = noControl; });
-    document.querySelector('[data-tog="rdefog"]').disabled = false;   // 뒷유리 열선은 공조기(DATC)가 아니라 차체(BCM) 기능
-    document.body.className = noControl ? 'nocontrol' : '';
-    var note = document.getElementById('note');
-    if (noControl) {
-      note.hidden = false;
-      note.textContent = '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.';
-    } else if (st.climateMode === 'vr') {
-      note.hidden = false;
-      note.textContent = '차량 음성 연동 경로로 공조를 제어합니다.';
-    } else {
-      note.hidden = true;
-      note.textContent = '';
+    var noControl = st.frontMtc === 1 || st.climateMode === 'none' || (!st.climateMode && st.frontControl === 0);
+    if (noControl !== lastNoControl) {
+      lastNoControl = noControl;
+      for (var bi2 = 0; bi2 < ctrlBtns.length; bi2++) setDis(ctrlBtns[bi2], noControl);
+      setDis(rdefogBtn, false);
+      setCls(document.body, noControl ? 'nocontrol' : '');
+    }
+    var noteKind = noControl ? 'nc' : (st.climateMode === 'vr' ? 'vr' : '');
+    var noteSig = noteKind + '|' + curLang;
+    if (noteSig !== lastNoteSig) {
+      lastNoteSig = noteSig;
+      if (noteKind === 'nc') {
+        setHidden(noteEl, false);
+        setTxt(noteEl, t('이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.'));
+      } else if (noteKind === 'vr') {
+        setHidden(noteEl, false);
+        setTxt(noteEl, t('차량 음성 연동 경로로 공조를 제어합니다.'));
+      } else {
+        setHidden(noteEl, true);
+        setTxt(noteEl, '');
+      }
     }
   }
   all('[data-seat]').forEach(function (b) {
@@ -289,6 +595,8 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     };
   });
   dim.onclick = close;
+  var closeBtn = document.getElementById('close');
+  if (closeBtn) closeBtn.onclick = close;
   // 아래로 끌어 닫기: 손가락을 따라 내려가고 90px 이상 또는 빠른 플릭(28px+ & 0.35px/ms+)이면 닫힘
   var y0 = null, dy = 0, dragSamples = [], dragBlockUntil = 0;
   var SLIDE_W = '-webkit-transform .21s cubic-bezier(.18,.88,.25,1)', SLIDE_S = 'transform .21s cubic-bezier(.18,.88,.25,1)';
@@ -315,7 +623,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   }, false);
   sheet.addEventListener('touchmove', function (e) {
     if (y0 === null || !e.touches || !e.touches.length) return;
-    var sc = (window.innerWidth || 1920) / 1920;
+    var sc = (window.innerWidth || REF_W) / REF_W;
     dy = Math.max(0, (e.touches[0].screenY - y0) / (sc > 0 ? sc : 1));
     pushSample(dy, Date.now());
     if (dy > 6) { e.preventDefault(); sheet.style.webkitTransition = sheet.style.transition = 'none'; move(dy - 6); }
@@ -325,7 +633,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     var now = Date.now();
     var t = e && e.changedTouches && e.changedTouches[0];
     if (t) {
-      var sc = (window.innerWidth || 1920) / 1920;
+      var sc = (window.innerWidth || REF_W) / REF_W;
       dy = Math.max(0, (t.screenY - y0) / (sc > 0 ? sc : 1));
       pushSample(dy, now);
     }
@@ -347,18 +655,31 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     // 0.7초마다 같은 값이 오면 다시 그리지 않는다(구형 WebView 에서 매번 다시 배치·그리기를 막는다)
     state: function (json) { if (json === lastJson) return; lastJson = json; try { st = JSON.parse(json) || {}; } catch (e) { st = {}; } render(); },
     close: close,
-    // 1.0.13: 테마 주간 톤(자바 ClimateSheetService.setThemeDay)
+    // 1.0.13: 테마 주간 톤(자바 ClimateSheetService.setThemeDay). 사이드 카드는 내비 주·야간(naviDay)만 따른다.
     day: function (on) {
+      if (SIDE) return;
+      var next = on === true;
+      if (lastDayOn === next) return;
+      lastDayOn = next;
       var el = document.documentElement;
       var cls = (' ' + el.className + ' ').replace(' day ', ' ');
-      el.className = (cls + (on === true ? 'day' : '')).replace(/^\s+|\s+$/g, '');
+      el.className = (cls + (next ? 'day' : '')).replace(/^\s+|\s+$/g, '');
+    },
+    naviDay: function (on) {
+      var next = on === true;
+      if (lastNaviDayOn === next) return;
+      lastNaviDayOn = next;
+      var el = document.documentElement;
+      var cls = (' ' + el.className + ' ').replace(' navi-day ', ' ');
+      el.className = (cls + (next ? 'navi-day' : '')).replace(/^\s+|\s+$/g, '');
     }
   };
+  if (INIT_LANG_M && INIT_LANG_M[1]) window.K8I18N.setLang(INIT_LANG_M[1]);
   fit();
   window.addEventListener('resize', fit);
   render();
   requestAnimationFrame(function () {
-    setTimeout(function () { sheet.className = 'open'; dim.className = 'on'; }, 16);
+    setTimeout(function () { if (!closing) { sheet.className = 'open'; dim.className = 'on'; } }, 16);
   });
 })();
 </script>

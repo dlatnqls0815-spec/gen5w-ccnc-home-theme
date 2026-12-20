@@ -9,13 +9,15 @@ import com.hkmc.datc.DATCListener;
 import com.hkmc.datc.DATCManager;
 import com.hkmc.datc.DatcStatus;
 
-import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.lang.reflect.Field;
+
 /**
- * Read-only climate state from the firmware's automotive library (com.hkmc.datc).
- * Nothing here sends a climate command. Class references stay inside {@link Binding} so the
- * theme still loads when the optional library is missing or the service refuses a normal app.
+ * 순정 automotive 라이브러리(com.hkmc.datc) 읽기 전용 공조 피드.
+ * 1.0.113 (Phase 2): ClimateController 싱글톤이 프로세스 당 1개만 생성·관리하며,
+ * mService 바인더 생존 감시(isAlive)로 DATC 서비스 재시작 시 자동 재연결한다.
+ * 제어 송신 코드는 포함하지 않으며, 선택 라이브러리가 없는 환경에서도 로드되도록 Binding 내부에 격리한다.
  */
 final class StockClimate {
     private static final String TAG = "K8StockClimate";
@@ -25,7 +27,7 @@ final class StockClimate {
 
     private final Context app;
     private final Runnable changed;
-    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Handler callbackHandler;
     private volatile Binding binding;
     private final java.util.concurrent.atomic.AtomicInteger sessionSeq = new java.util.concurrent.atomic.AtomicInteger();
     private volatile float driver = Float.NaN, passenger = Float.NaN, outside = Float.NaN;
@@ -33,8 +35,13 @@ final class StockClimate {
     private volatile String failure = "";
 
     StockClimate(Context context, Runnable changed) {
+        this(context, changed, new Handler(Looper.getMainLooper()));
+    }
+
+    StockClimate(Context context, Runnable changed, Handler callbackHandler) {
         this.app = context.getApplicationContext();
         this.changed = changed;
+        this.callbackHandler = callbackHandler != null ? callbackHandler : new Handler(Looper.getMainLooper());
     }
 
     void start() {
@@ -42,66 +49,101 @@ final class StockClimate {
         MediaWork.HANDLER.post(new Runnable() {
             @Override public void run() {
                 if (seq != sessionSeq.get() || binding != null) return;
-                try {
-                    Binding b = new Binding(StockClimate.this);
-                    if (seq != sessionSeq.get()) {
-                        try { b.close(); } catch (Throwable ignored) { }
-                        return;
-                    }
-                    binding = b;
-                    failure = "";
-                } catch (Throwable error) {
-                    binding = null;
-                    failure = error.getClass().getSimpleName();
-                    Log.w(TAG, "climate service unavailable", error);
-                }
-                main.post(changed);
+                connectSync(seq);
             }
         });
+    }
+
+    /** ClimateController 전용 워커 스레드에서 동기 연결. */
+    void startSync() {
+        int seq = sessionSeq.incrementAndGet();
+        if (binding != null && binding.isAlive()) return;
+        closeSync();
+        connectSync(seq);
+    }
+
+    /** DATC Binder 가 끊겼으면 정리 후 재연결한다(StockClimateFeed.managerAlive 패턴). */
+    boolean checkAliveSync() {
+        Binding b = binding;
+        if (b == null) return false;
+        if (b.isAlive()) return true;
+        Log.w(TAG, "DATC binder died; reconnecting");
+        int seq = sessionSeq.get();
+        closeSync();
+        connectSync(seq);
+        return binding != null;
+    }
+
+    private void connectSync(int seq) {
+        try {
+            Binding b = new Binding(StockClimate.this);
+            if (seq != sessionSeq.get()) {
+                try { b.close(); } catch (Throwable ignored) { }
+                return;
+            }
+            binding = b;
+            failure = "";
+        } catch (Throwable error) {
+            binding = null;
+            failure = error.getClass().getSimpleName();
+            Log.w(TAG, "climate service unavailable", error);
+        }
+        notifyChanged();
     }
 
     void stop() {
         sessionSeq.incrementAndGet();
         MediaWork.HANDLER.post(new Runnable() {
             @Override public void run() {
-                Binding b = binding;
-                binding = null;
-                if (b == null) return;
-                try {
-                    b.close();
-                } catch (Throwable error) {
-                    Log.w(TAG, "climate listener removal failed", error);
-                }
+                closeSync();
             }
         });
     }
 
-    /** 서비스에 붙어 있는 순정 DATCManager(없으면 null). 새로 만든 DATCManager 는 서비스가 비어 보내기가 NPE 로 거절됐다(2026-11-27 K8). */
-    Object manager() {
+    /** ClimateController 전용 워커 스레드에서 동기 해제. */
+    void stopSync() {
+        sessionSeq.incrementAndGet();
+        closeSync();
+    }
+
+    private void closeSync() {
         Binding b = binding;
-        return b == null ? null : b.manager;
+        binding = null;
+        if (b == null) return;
+        try {
+            b.close();
+        } catch (Throwable error) {
+            Log.w(TAG, "climate listener removal failed", error);
+        }
+    }
+
+    private void notifyChanged() {
+        if (changed == null) return;
+        callbackHandler.post(changed);
+    }
+
+    /** 정규화된 ClimateState.Builder 에 읽기 전용 DATC 값을 채운다. */
+    void fillBuilder(ClimateState.Builder b) {
+        if (ClimateState.validTemp(driver)) b.driver = driver;
+        if (ClimateState.validTemp(passenger)) b.passenger = passenger;
+        if (ClimateState.validTemp(outside) || (outside == 0f && ClimateState.validTemp(driver))) b.outside = outside;
+        int normUnit = ClimateState.normalizeUnit(unit);
+        if (normUnit >= 0) b.unit = normUnit;
+        if (ac >= 0) b.ac = ac;
+        if (auto >= 0) b.auto = auto;
+        int normBlower = ClimateState.normalizeBlower(blower);
+        if (normBlower >= 0) b.blower = normBlower;
+        if (mode >= 0) b.mode = mode;
+        int normIntake = ClimateState.normalizeIntake(intake);
+        if (normIntake >= 0) b.intake = normIntake;
+        if (power >= 0) b.power = power;
+        if (!failure.isEmpty()) b.failure = failure;
     }
 
     JSONObject snapshot() {
-        JSONObject info = new JSONObject();
-        try {
-            if (temperature(driver)) info.put("driver", driver);
-            if (temperature(passenger)) info.put("passenger", passenger);
-            if (temperature(outside) || outside == 0f && temperature(driver)) info.put("outside", outside);
-            if (unit >= 0) info.put("unit", unit);
-            if (ac >= 0) info.put("ac", ac);
-            if (auto >= 0) info.put("auto", auto);
-            if (blower >= 0) info.put("blower", blower);
-            if (mode >= 0) info.put("mode", mode);
-            if (intake >= 0) info.put("intake", intake);
-            if (power >= 0) info.put("power", power);
-            if (!failure.isEmpty()) info.put("failure", failure);
-        } catch (JSONException ignored) { }
-        return info;
-    }
-
-    private static boolean temperature(float value) {
-        return !Float.isNaN(value) && value > -60f && value < 120f && value != 0f;
+        ClimateState.Builder b = new ClimateState.Builder();
+        fillBuilder(b);
+        return b.build().toClimateJson();
     }
 
     private static boolean sameFloat(float a, float b) {
@@ -110,7 +152,7 @@ final class StockClimate {
 
     private void applyStatus(final float dr, final float ps, final float amb, final int tempUnit,
             final int aircon, final int automatic, final int level, final int vent, final int air, final int state) {
-        main.post(new Runnable() {
+        callbackHandler.post(new Runnable() {
             @Override public void run() {
                 boolean diff = !sameFloat(driver, dr) || !sameFloat(passenger, ps) || !sameFloat(outside, amb);
                 driver = dr;
@@ -123,20 +165,20 @@ final class StockClimate {
                 if (vent >= 0 && mode != vent) { mode = vent; diff = true; }
                 if (air >= 0 && intake != air) { intake = air; diff = true; }
                 if (state >= 0 && power != state) { power = state; diff = true; }
-                if (diff) changed.run();
+                if (diff && changed != null) changed.run();
             }
         });
     }
 
     private void applyTemps(final float dr, final float ps, final float amb, final int tempUnit) {
-        main.post(new Runnable() {
+        callbackHandler.post(new Runnable() {
             @Override public void run() {
                 boolean diff = !sameFloat(driver, dr) || !sameFloat(passenger, ps) || !sameFloat(outside, amb);
                 driver = dr;
                 passenger = ps;
                 outside = amb;
                 if (tempUnit >= 0 && unit != tempUnit) { unit = tempUnit; diff = true; }
-                if (diff) changed.run();
+                if (diff && changed != null) changed.run();
             }
         });
     }
@@ -144,13 +186,32 @@ final class StockClimate {
     private static final class Binding {
         private final DATCManager manager;
         private final Receiver receiver;
+        private final Field serviceField;
 
         Binding(StockClimate owner) {
             manager = new DATCManager(owner.app);
+            Field sf = null;
+            try {
+                sf = manager.getClass().getDeclaredField("mService");
+                sf.setAccessible(true);
+            } catch (Throwable ignored) { }
+            serviceField = sf;
             readFlags(owner, manager);
             receiver = new Receiver(owner);
             manager.addDATCListener(receiver);
             Log.i(TAG, "climate listener added");
+        }
+
+        boolean isAlive() {
+            if (serviceField == null) return true;
+            try {
+                Object svc = serviceField.get(manager);
+                return svc instanceof android.os.IInterface
+                    && ((android.os.IInterface) svc).asBinder() != null
+                    && ((android.os.IInterface) svc).asBinder().isBinderAlive();
+            } catch (Throwable ignored) {
+                return false;
+            }
         }
 
         void close() {
@@ -178,7 +239,6 @@ final class StockClimate {
                 return fallback;
             }
         }
-
     }
 
     private static final class Receiver extends DATCListener {

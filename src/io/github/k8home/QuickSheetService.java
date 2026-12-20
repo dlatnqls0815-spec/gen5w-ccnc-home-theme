@@ -88,6 +88,21 @@ public final class QuickSheetService extends Service {
         });
     }
 
+    /** 1.0.108: 후방 카메라·화면 꺼짐 시 떠 있는 퀵 컨트롤 시트를 즉시 닫는다. */
+    static void closeIfShown() {
+        final QuickSheetService s = shown;
+        if (s == null) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            if (s.web != null) s.close();
+        } else {
+            s.handler.post(new Runnable() {
+                @Override public void run() {
+                    if (s.web != null) s.close();
+                }
+            });
+        }
+    }
+
     private static String dayScript(boolean day) {
         return "window.K8QuickSheet && window.K8QuickSheet.day && window.K8QuickSheet.day(" + day + ")";
     }
@@ -98,7 +113,7 @@ public final class QuickSheetService extends Service {
         quickControl = new StockQuickControl(this, new StockQuickControl.Listener() {
             @Override public void onStateChanged(final JSONObject state) {
                 if (state == null) return;
-                final String script = "window.K8QuickSheet && window.K8QuickSheet.state(" + JSONObject.quote(state.toString()) + ")";
+                final String script = "window.K8QuickSheet && window.K8QuickSheet.state(" + WebJs.quote(state.toString()) + ")";
                 handler.post(new Runnable() {
                     @Override public void run() {
                         if (web != null && ready) web.evaluateJavascript(script, null);
@@ -122,6 +137,11 @@ public final class QuickSheetService extends Service {
     }
 
     private void show() {
+        if (!OverlayCoordinator.canShowUserModal(this)) {
+            stopSelf();
+            return;
+        }
+        closing = false;
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -143,17 +163,14 @@ public final class QuickSheetService extends Service {
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web) return;
                 ready = true;
-                view.evaluateJavascript(
-                    "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(QuickSheetService.this) + "')", null);
-                view.evaluateJavascript(dayScript(ClimateSheetService.themeDay()), null);
-                view.evaluateJavascript("window.K8QuickSheet && window.K8QuickSheet.split(" + NavBarService.currentSplitState() + ")", null);
-                if (quickControl != null) {
-                    JSONObject snap = quickControl.snapshot();
-                    if (snap != null) {
-                        view.evaluateJavascript("window.K8QuickSheet && window.K8QuickSheet.state(" + JSONObject.quote(snap.toString()) + ")", null);
-                    }
-                    quickControl.refresh();
-                }
+                String lang = ThemePrefs.language(QuickSheetService.this);
+                boolean day = ClimateSheetService.themeDay();
+                boolean split = NavBarService.currentSplitState();
+                JSONObject snap = quickControl != null ? quickControl.snapshot() : null;
+                String snapArg = snap != null ? WebJs.quote(snap.toString()) : "null";
+                WebJs.eval(view,
+                    "window.K8QuickSheet&&window.K8QuickSheet.init("
+                        + WebJs.quote(lang) + "," + day + "," + split + "," + snapArg + ")");
             }
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -167,8 +184,16 @@ public final class QuickSheetService extends Service {
             windows.addView(web, params);
             sheetParams = params;
             shown = this;
-            if (quickControl != null) quickControl.start();
-            web.loadUrl(PAGE);
+            OverlayCoordinator.onWindowAttached(OverlayCoordinator.P3_USER_MODAL);
+            if (quickControl != null) {
+                quickControl.start();
+                // 1.0.110: WebView 로딩과 병렬로 순정 상태 조회를 미리 시작해 첫 로드 뒤 재렌더 지연을 줄인다.
+                quickControl.refresh();
+            }
+            String lang = ThemePrefs.language(this);
+            boolean initDay = ClimateSheetService.themeDay();
+            boolean initSplit = NavBarService.currentSplitState();
+            web.loadUrl(PAGE + "?day=" + (initDay ? "1" : "0") + "&split=" + (initSplit ? "1" : "0") + "&lang=" + lang);
         } catch (RuntimeException failure) {
             Log.w(TAG, "sheet window unavailable", failure);
             close();
@@ -195,10 +220,12 @@ public final class QuickSheetService extends Service {
         if (closing) return;
         Log.i(TAG, "fallback feature=" + feature + " reason=" + reason);
         boolean opened = false;
-        if ("displayOff".equals(feature) || "brightness".equals(feature)) {
+        if ("displayOff".equals(feature) || "display".equals(feature) || "brightness".equals(feature)) {
             opened = launchStock(StockApps.DISPLAY);
-        } else if ("naviVoice".equals(feature) || "naviEffect".equals(feature)) {
+        } else if ("sound".equals(feature) || "naviVoice".equals(feature) || "naviEffect".equals(feature)) {
             opened = launchStock(StockApps.SOUND);
+        } else if ("naviMute".equals(feature)) {
+            opened = launchStock(StockNavigation.MAP) || launchStock(StockApps.SOUND);
         } else if ("voiceMemo".equals(feature)) {
             opened = launchStock(StockApps.VOICE_MEMO);
         } else if ("rearSleep".equals(feature)) {

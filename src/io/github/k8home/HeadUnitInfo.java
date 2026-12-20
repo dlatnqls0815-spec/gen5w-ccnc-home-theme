@@ -350,8 +350,10 @@ final class HeadUnitInfo {
 
     /**
      * 순정 사용자 프로필 사진(운전자 1·2)을 읽는다.
-     * - imgId == 12: 기아 커넥트/블루링크 앱 커스텀 사진(UserProfileManager.getTmsProfileImage)
-     * - imgId 1..11: 순정 사용자 프로필 앱(com.hkmc.system.app.userprofile) 기본 아바타 drawable(pro_ic_detailinfo_03_XX)
+     * 순정 UserProfileConstants$ProfileImageType 기준(automotive.odex 실측):
+     * - imgId 1..3: 기본 아바타 1..3 (pro_ic_detailinfo_03_01..03)
+     * - imgId == 4: IMAGE_TMS 기아 커넥트/블루링크 커스텀 사진(UserProfileManager.getTmsProfileImage)
+     * - imgId 5..12: 기본 아바타 4..11 (pro_ic_detailinfo_03_04..11, 즉 imgId - 1)
      */
     static byte[] profileImage(Context context, int user) {
         if (context == null || (user != 1 && user != 2)) return null;
@@ -370,7 +372,7 @@ final class HeadUnitInfo {
                 imgId = Settings.System.getInt(context.getContentResolver(), key, -1);
             } catch (Exception ignored) { }
         }
-        if (imgId == 12 && api != null && manager != null) {
+        if (imgId == 4 && api != null && manager != null) {
             try {
                 Object raw = api.getMethod("getTmsProfileImage", int.class).invoke(manager, user);
                 if (raw instanceof byte[] && ((byte[]) raw).length > 0) {
@@ -380,12 +382,27 @@ final class HeadUnitInfo {
             } catch (Exception | LinkageError ignored) { }
         }
         android.util.Log.i("K8Home", "stock profile user=" + user + " imgId=" + imgId + " api=" + (manager != null));
-        int resNum = (imgId >= 1 && imgId <= 11) ? imgId : (user == 2 ? 2 : 1);
         try {
             String pkg = "com.hkmc.system.app.userprofile";
             android.content.res.Resources res = context.getPackageManager().getResourcesForApplication(pkg);
-            String name = String.format(java.util.Locale.US, "pro_ic_detailinfo_03_%02d", resNum);
-            int resId = res.getIdentifier(name, "drawable", pkg);
+            int resId = 0;
+            String name = "";
+            if (imgId == 4) {
+                String brand = vehicleBrand(context);
+                String tmsDrawable = "hyundai".equals(brand) ? "pro_ic_detailinfo_03_bluelink"
+                    : "genesis".equals(brand) ? "pro_ic_detailinfo_03_genesis"
+                    : "pro_ic_detailinfo_03_kiaconnect";
+                resId = res.getIdentifier(tmsDrawable, "drawable", pkg);
+                if (resId != 0) name = tmsDrawable;
+            }
+            if (resId == 0) {
+                int resNum;
+                if (imgId >= 1 && imgId <= 3) resNum = imgId;
+                else if (imgId >= 5 && imgId <= 12) resNum = imgId - 1;
+                else resNum = user == 2 ? 2 : 1;
+                name = String.format(java.util.Locale.US, "pro_ic_detailinfo_03_%02d", resNum);
+                resId = res.getIdentifier(name, "drawable", pkg);
+            }
             if (resId == 0) return null;
             java.io.InputStream in = res.openRawResource(resId);
             try {

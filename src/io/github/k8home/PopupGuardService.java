@@ -1,17 +1,25 @@
 package io.github.k8home;
 
 import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothHeadset;
+import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.List;
 
 /**
  * Keeps the stock Bluetooth track popup closed whenever the track changes, not only while the theme is open.
@@ -25,8 +33,445 @@ import java.lang.reflect.Proxy;
  */
 public final class PopupGuardService extends Service {
     private static final String TAG = "K8HomePopup";
+    /** 1.0.44: 통화 상태 변경을 홈·지도(NavBarService)에 즉시 전달하는 앱 내부 방송. */
+    static final String ACTION_CALL_STATE_UPDATED = "io.github.k8home.action.CALL_STATE_UPDATED";
+    /** 1.0.44: 순정 Bluetooth(HfDeviceService)가 패키지 지정 없이 전역 발송하는 블루투스 통화 방송 2종. */
+    static final String BT_CALL_STATE_CHANGED = "com.broadcom.bt.hfdevice.profile.action.CALL_STATE_CHANGED";
+    static final String BT_MOBIS_CALL_STATUS = "com.broadcom.bt.hfdevice.profile.action.MOBIS_BT_CALL_STATUS";
+    private static final String BT_OEM_CONNECTION = "com.broadcom.bt.hfdevice.hfbtcm.action.BTCM_CONNECTION_STATE_CHANGED";
+    private static final String BT_OEM_HEADSET = "com.broadcom.bt.hfdevice.BluetoothHfDevice";
+    private static final String BT_OEM_EVENT_HANDLER = "com.broadcom.bt.hfdevice.IBluetoothHfDeviceEventHandler";
+    private static final int MOBIS_STATUS_CALL_STATE = 0x13;
+
     private volatile StockMedia media = StockMedia.EMPTY;
     static volatile boolean callActive;
+    static volatile int callStateCode;
+    static volatile String callStateLabel = "", callCaller = "", callSource = "";
+    static volatile long callStartedAt;
+    static volatile int callSessionSeq;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private StockPhoneBook phoneBook;
+    private volatile BluetoothProfile oemHeadset;
+    private static volatile BluetoothProfile oemHeadsetRef;
+    private boolean destroyed;
+    private int btLastSetupState = 6;
+    private String btLastNumber = "", btLookupRequested = "", btResolvedNumber = "", btResolvedName = "";
+
+    static String callLabelFor(int code) {
+        switch (code) {
+            case 1: return "전화 거는 중";
+            case 2: return "통화 진행 중";
+            case 4: return "통화 전환 중";
+            case 5: return "통화 보류";
+            case 6: return "전화 수신 중";
+            case 9: return "수신 통화 대기";
+            default: return "";
+        }
+    }
+
+    /** MobisBTCallInfo.GetRepresentCallStatus() / getMobisBTStatus(0x13) -> phone_call_state 코드. */
+    private static int mobisCallStateToCode(int mobisState) {
+        switch (mobisState) {
+            case 0: return 0; // MOBIS_BT_CALL_STATE_NOCALL
+            case 1: return 5; // MOBIS_BT_CALL_STATE_HELD
+            case 2: return 2; // MOBIS_BT_CALL_STATE_ACTIVE
+            case 3: return 1; // MOBIS_BT_CALL_STATE_OUTGOING (발신 중)
+            case 4: return 6; // MOBIS_BT_CALL_STATE_INCOMING (수신 중)
+            case 5: return 9; // MOBIS_BT_CALL_STATE_WAITING (수신 통화 대기)
+            case 6: return 4; // MOBIS_BT_CALL_STATE_INCOMING_HOLD (통화 전환 중)
+            default: return -1;
+        }
+    }
+
+    private int queryMobisCallCode() {
+        return queryMobisCallCode(oemHeadset);
+    }
+
+    private static int queryMobisCallCode(BluetoothProfile proxy) {
+        if (proxy == null) return -1;
+        try {
+            Object raw = proxy.getClass().getMethod("getMobisBTStatus", int.class).invoke(proxy, MOBIS_STATUS_CALL_STATE);
+            if (raw instanceof Number) return mobisCallStateToCode(((Number) raw).intValue());
+        } catch (Exception | LinkageError ignored) { }
+        return -1;
+    }
+
+    /** BluetoothHfDevice.getCallStateInfo(device) -> {numActive, callSetupState, numHeld} 또는 null. */
+    private int[] queryHfpCallStateInfo() {
+        BluetoothProfile proxy = oemHeadset;
+        if (proxy == null) return null;
+        try {
+            List<BluetoothDevice> devs = proxy.getConnectedDevices();
+            BluetoothDevice dev = (devs != null && !devs.isEmpty()) ? devs.get(0) : null;
+            if (dev == null) return null;
+            Object info = proxy.getClass().getMethod("getCallStateInfo", BluetoothDevice.class).invoke(proxy, dev);
+            if (info == null) return null;
+            Class<?> c = info.getClass();
+            int active = ((Number) c.getMethod("getNumActiveCall").invoke(info)).intValue();
+            int setup = ((Number) c.getMethod("getCallSetupState").invoke(info)).intValue();
+            int held = ((Number) c.getMethod("getNumHeldCall").invoke(info)).intValue();
+            return new int[] { active, setup, held };
+        } catch (Exception | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isAudioModeInCall(Context context) {
+        if (context == null) return false;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int m = am.getMode();
+                return m == android.media.AudioManager.MODE_IN_CALL
+                    || m == android.media.AudioManager.MODE_IN_COMMUNICATION
+                    || m == android.media.AudioManager.MODE_RINGTONE;
+            }
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
+
+    private void notifyCallStateUpdated() {
+        OverlayCoordinator.onCallStateChanged(callActive);
+        try {
+            sendBroadcast(new Intent(ACTION_CALL_STATE_UPDATED).setPackage(getPackageName()));
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void scheduleContactLookup(final int sessionSeq, final String number) {
+        if (number == null || number.isEmpty() || number.equals(btLookupRequested)) return;
+        btLookupRequested = number;
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() {
+                StockPhoneBook pb = phoneBook;
+                if (pb == null || destroyed) return;
+                final String found = pb.lookupNameByNumber(number);
+                if (found.isEmpty()) return;
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (destroyed || !callActive || callSessionSeq != sessionSeq) return;
+                        if (!"블루투스".equals(callSource)) return;
+                        btResolvedNumber = number;
+                        btResolvedName = found;
+                        if (!found.equals(callCaller)) {
+                            callCaller = found;
+                            notifyCallStateUpdated();
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private synchronized void applyCallState(String src, int codeVal, String rawName, String rawNumber) {
+        boolean was = callActive;
+        int prevCode = callStateCode;
+        String prevCaller = callCaller;
+        String prevSource = callSource;
+        long prevStartedAt = callStartedAt;
+
+        if (codeVal == 0) {
+            // 다른 출처(CarPlay/Kia Connect 등)의 대기·숨김 방송은 현재 진행 중인 통화를 끄지 않는다.
+            if (was && !callSource.isEmpty() && !callSource.equals(src)) return;
+            callStateCode = 0;
+            callStateLabel = "";
+            callCaller = "";
+            callSource = "";
+            callStartedAt = 0L;
+            callActive = false;
+            if ("블루투스".equals(src) || src.isEmpty()) {
+                btLastSetupState = 6;
+                btLastNumber = "";
+                btLookupRequested = "";
+                btResolvedNumber = "";
+                btResolvedName = "";
+            }
+            if (was) {
+                Log.i(TAG, "call state ended src=" + src);
+                notifyCallStateUpdated();
+            }
+            return;
+        }
+
+        boolean connected = codeVal != 1 && codeVal != 6 && codeVal != 9;
+        String name = StockMedia.text(rawName);
+        String num = StockMedia.text(rawNumber);
+        String who;
+        if (!name.isEmpty()) {
+            who = name;
+        } else if (!num.isEmpty()) {
+            if ("블루투스".equals(src)) {
+                btLastNumber = num;
+                if (num.equals(btResolvedNumber) && !btResolvedName.isEmpty()) {
+                    who = btResolvedName;
+                } else {
+                    who = StockPhoneBook.formatPhoneNumber(num);
+                }
+            } else {
+                who = StockPhoneBook.formatPhoneNumber(num);
+            }
+        } else if (was && src.equals(callSource) && !callCaller.isEmpty()) {
+            who = callCaller;
+        } else if ("블루투스".equals(src) && !btLastNumber.isEmpty()) {
+            who = btLastNumber.equals(btResolvedNumber) && !btResolvedName.isEmpty()
+                ? btResolvedName : StockPhoneBook.formatPhoneNumber(btLastNumber);
+        } else {
+            who = "";
+        }
+
+        String label = callLabelFor(codeVal);
+        callStateCode = codeVal;
+        callStateLabel = label.isEmpty() ? "통화 진행 중" : label;
+        callCaller = who;
+        callSource = src;
+        if (!was) {
+            callSessionSeq++;
+            callStartedAt = connected ? SystemClock.elapsedRealtime() : 0L;
+        } else if (!connected) {
+            callStartedAt = 0L;
+        } else if (callStartedAt == 0L) {
+            callStartedAt = SystemClock.elapsedRealtime();
+        }
+        callActive = true;
+        if (!was) MediaKeys.stopPopupCancel();
+
+        if ("블루투스".equals(src) && name.isEmpty() && !num.isEmpty()) {
+            scheduleContactLookup(callSessionSeq, num);
+        }
+
+        if (!was || prevCode != callStateCode || !prevCaller.equals(callCaller)
+                || !prevSource.equals(callSource) || prevStartedAt != callStartedAt) {
+            Log.i(TAG, "call state src=" + src + " code=" + callStateCode + " seq=" + callSessionSeq);
+            notifyCallStateUpdated();
+        }
+    }
+
+    private void handleHfpCallSetup(int setup, int numActive, int numHeld, String number, boolean activeHold) {
+        if (setup >= 0) btLastSetupState = setup;
+        int code;
+        if (setup == 2 || setup == 3) {
+            // DIALING / ALERTING: CLCC 응답 전이라도 즉시 발신 중(1)으로 전환한다.
+            code = 1;
+        } else if (setup == 4) {
+            code = 6;
+        } else if (setup == 5) {
+            code = 9;
+        } else if (setup == 0) {
+            code = 2;
+        } else if (setup == 6) {
+            // IDLE(callSetup 종료): 통화 연결(numActive>0 / mobisCode>0)인지 종료(0)인지 판별한다.
+            int mobisCode = queryMobisCallCode();
+            if (mobisCode > 0) code = mobisCode;
+            else if (activeHold || numHeld > 0) code = 5;
+            else if (numActive > 0) code = 2;
+            else if (mobisCode == 0 || (numActive == 0 && numHeld == 0)) code = 0;
+            else if (isAudioModeInCall(this)) code = 2;
+            else return;
+        } else {
+            code = queryMobisCallCode();
+            if (code < 0) return;
+        }
+        applyCallState("블루투스", code, "", number);
+    }
+
+    private void bindOemHeadset() {
+        try {
+            Class<?> api = Class.forName(BT_OEM_HEADSET);
+            api.getMethod("getProxy", Context.class, BluetoothProfile.ServiceListener.class)
+                .invoke(null, getApplicationContext(), new BluetoothProfile.ServiceListener() {
+                    @Override public void onServiceConnected(int kind, final BluetoothProfile profile) {
+                        mainHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (destroyed) {
+                                    closeOemHeadset(profile);
+                                    return;
+                                }
+                                if (oemHeadset != profile) closeOemHeadset(oemHeadset);
+                                oemHeadset = profile;
+                                oemHeadsetRef = profile;
+                                registerOemHeadsetCallback(profile);
+                                int code = queryMobisCallCode();
+                                if (code > 0) applyCallState("블루투스", code, "", "");
+                            }
+                        });
+                    }
+
+                    @Override public void onServiceDisconnected(int kind) {
+                        mainHandler.post(new Runnable() {
+                            @Override public void run() {
+                                oemHeadset = null;
+                                oemHeadsetRef = null;
+                            }
+                        });
+                    }
+                });
+        } catch (Exception | LinkageError ignored) { }
+    }
+
+    private void registerOemHeadsetCallback(BluetoothProfile profile) {
+        if (profile == null) return;
+        try {
+            Class<?> handlerType = Class.forName(BT_OEM_EVENT_HANDLER);
+            Object proxy = Proxy.newProxyInstance(handlerType.getClassLoader(), new Class<?>[] { handlerType },
+                new InvocationHandler() {
+                    @Override public Object invoke(Object p, Method method, Object[] args) {
+                        String name = method.getName();
+                        if ("onMobisBTCallInfo".equals(name) && args != null && args.length >= 1 && args[0] != null) {
+                            handleMobisCallInfo(args[0]);
+                        } else if ("onCallStateChange".equals(name) && args != null && args.length >= 5) {
+                            final int setup = args[1] instanceof Number ? ((Number) args[1]).intValue() : -1;
+                            final int active = args[2] instanceof Number ? ((Number) args[2]).intValue() : -1;
+                            final int held = args[3] instanceof Number ? ((Number) args[3]).intValue() : -1;
+                            final String num = args[4] == null ? "" : String.valueOf(args[4]);
+                            mainHandler.post(new Runnable() {
+                                @Override public void run() {
+                                    if (!destroyed) handleHfpCallSetup(setup, active, held, num, false);
+                                }
+                            });
+                        } else if ("toString".equals(name)) {
+                            return "K8HomeHfEventHandler";
+                        } else if ("hashCode".equals(name)) {
+                            return System.identityHashCode(p);
+                        } else if ("equals".equals(name)) {
+                            return p == (args != null && args.length > 0 ? args[0] : null);
+                        }
+                        Class<?> rt = method.getReturnType();
+                        if (rt == boolean.class) return Boolean.FALSE;
+                        if (rt.isPrimitive() && rt != void.class) return 0;
+                        return null;
+                    }
+                });
+            profile.getClass().getMethod("registerEventHandler", handlerType).invoke(profile, proxy);
+            Log.i(TAG, "BluetoothHfDevice event handler registered");
+        } catch (Exception | LinkageError failure) {
+            Log.w(TAG, "BluetoothHfDevice event handler unavailable: " + failure);
+        }
+    }
+
+    private void handleMobisCallInfo(Object info) {
+        try {
+            Class<?> c = info.getClass();
+            int rep = ((Number) c.getMethod("GetRepresentCallStatus").invoke(info)).intValue();
+            final int code = mobisCallStateToCode(rep);
+            if (code < 0) return;
+            String callerName = "";
+            String callerNumber = "";
+            if (code != 0) {
+                try {
+                    Object n = c.getMethod("GetCallerName", int.class).invoke(info, 0);
+                    callerName = StockMedia.text(n);
+                } catch (Exception ignored) { }
+                try {
+                    Object num = c.getMethod("GetCallerNumber", int.class).invoke(info, 0);
+                    callerNumber = StockMedia.text(num);
+                } catch (Exception ignored) { }
+                if (callerNumber.isEmpty()) {
+                    try {
+                        Object inc = c.getMethod("GetIncomingNumber").invoke(info);
+                        callerNumber = StockMedia.text(inc);
+                    } catch (Exception ignored) { }
+                }
+                // 순정이 이름 칸에 전화번호를 그대로 넣거나 프라이버시 모드일 때는 번호로 취급한다.
+                if (!callerName.isEmpty() && callerName.equals(callerNumber)) callerName = "";
+                if (!callerName.isEmpty() && phoneBook != null && phoneBook.privacyMode()) callerName = "";
+            }
+            final String fName = callerName;
+            final String fNum = callerNumber;
+            mainHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (!destroyed) applyCallState("블루투스", code, fName, fNum);
+                }
+            });
+        } catch (Exception | LinkageError ignored) { }
+    }
+
+    private static void closeOemHeadset(BluetoothProfile profile) {
+        if (profile == null) return;
+        try {
+            profile.getClass().getMethod("unregisterEventHandler").invoke(profile);
+        } catch (Exception | LinkageError ignored) { }
+        try {
+            profile.getClass().getMethod("closeProxy").invoke(profile);
+        } catch (Exception | LinkageError ignored) { }
+    }
+
+    /** 통화·발신·수신 중이면 true (순정 전화 팝업/화면을 광역 팝업 차단이 건드리지 않게 보호). */
+    static boolean isCallActive(Context context) {
+        if (callActive) return true;
+        if (context == null) return false;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int m = am.getMode();
+                if (m == android.media.AudioManager.MODE_IN_CALL
+                        || m == android.media.AudioManager.MODE_IN_COMMUNICATION
+                        || m == android.media.AudioManager.MODE_RINGTONE) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
+
+    /**
+     * 백그라운드 OSD 워커용 실시간 통화 감지(1.0.82).
+     * 수신/발신 방송과 AudioManager 모드 전환 직전의 짧은 틈에도 HFP 프록시 상태(getMobisBTStatus(0x13))를
+     * 즉시 확인해, 미디어 팝업 차단이 순정 전화 사이드 팝업을 건드리지 않도록 막는다.
+     */
+    static boolean isCallActiveLive(Context context) {
+        if (isCallActive(context)) return true;
+        return queryMobisCallCode(oemHeadsetRef) > 0;
+    }
+
+    /**
+     * 1.0.83: 사용자가 통화 배너/분할 통화 화면에서 '받기' 또는 '거절/끊기'를 직접 눌렀을 때만 호출.
+     * 순정 BluetoothHfDevice OEM 메서드를 반사로 탐색 호출하고, 미지원 시 false(호출 측에서 순정 전화 화면 열기로 폴백).
+     */
+    static boolean answerCall() {
+        return invokeHfCallAction(new String[] { "acceptIncomingCall", "answerCall", "answer" });
+    }
+
+    static boolean rejectOrHangupCall() {
+        boolean incoming = callStateCode == 6 || callStateCode == 9;
+        String[] candidates = incoming
+            ? new String[] { "rejectIncomingCall", "rejectCall", "hangup", "terminateCall", "endCall" }
+            : new String[] { "hangup", "terminateCall", "endCall", "rejectIncomingCall" };
+        return invokeHfCallAction(candidates);
+    }
+
+    private static boolean invokeHfCallAction(String[] methodNames) {
+        BluetoothProfile proxy = oemHeadsetRef;
+        if (proxy == null) return false;
+        BluetoothDevice dev = null;
+        try {
+            List<BluetoothDevice> devs = proxy.getConnectedDevices();
+            if (devs != null && !devs.isEmpty()) dev = devs.get(0);
+        } catch (RuntimeException ignored) { }
+        Class<?> cls = proxy.getClass();
+        for (String name : methodNames) {
+            try {
+                if (dev != null) {
+                    try {
+                        Object res = cls.getMethod(name, BluetoothDevice.class).invoke(proxy, dev);
+                        if (!(res instanceof Boolean) || Boolean.TRUE.equals(res)) {
+                            Log.i(TAG, "HFP call action ok: " + name + "(dev)");
+                            return true;
+                        }
+                    } catch (NoSuchMethodException ignored) { }
+                }
+                try {
+                    Object res = cls.getMethod(name).invoke(proxy);
+                    if (!(res instanceof Boolean) || Boolean.TRUE.equals(res)) {
+                        Log.i(TAG, "HFP call action ok: " + name + "()");
+                        return true;
+                    }
+                } catch (NoSuchMethodException ignored) { }
+            } catch (Exception | LinkageError failure) {
+                Log.w(TAG, "HFP call action failed: " + name, failure);
+            }
+        }
+        return false;
+    }
     /** 블루투스 서비스의 재생 위치 방송(1초마다). 곡이 바뀌면 위치 -1 이거나 길이가 바뀌거나 위치가 처음으로 돌아간다. */
     static final String BT_POSITION = "com.broadcom.bt.avrcp.profile.action.CURRENT_PLAY_POSITION";
     private long lastPos = Long.MIN_VALUE, lastLen = Long.MIN_VALUE;
@@ -72,21 +517,86 @@ public final class PopupGuardService extends Service {
                 CustomKeyGuard.handleMediaGateBroadcast(PopupGuardService.this, intent);
                 return;
             }
+            if (CustomKeyGuard.ACTION_SETUP_SHORTCUT.equals(action)) {
+                CustomKeyGuard.handleSetupShortcutBroadcast(PopupGuardService.this, intent);
+                return;
+            }
+            if (BT_CALL_STATE_CHANGED.equals(action)) {
+                int setup = intent.getIntExtra("android.bluetooth.profile.extra.STATE", -1);
+                boolean activeHold = intent.getBooleanExtra("ACTIVEHOLD", false);
+                String num = StockMedia.text(intent.getStringExtra("number"));
+                int[] info = queryHfpCallStateInfo();
+                int numActive = info != null ? info[0] : -1;
+                int numHeld = info != null ? info[2] : -1;
+                handleHfpCallSetup(setup, numActive, numHeld, num, activeHold);
+                return;
+            }
+            if (BT_MOBIS_CALL_STATUS.equals(action)) {
+                int st = intent.getIntExtra("STATUS", -1);
+                if (st == 0) {
+                    applyCallState("블루투스", 0, "", "");
+                } else if (st == 1) {
+                    applyCallState("블루투스", 6, "", "");
+                } else if (st == 2) {
+                    int code = queryMobisCallCode();
+                    if (code <= 0) {
+                        boolean secondIncoming = intent.getBooleanExtra("com.android.bluetooth.second_incomming", false);
+                        int hold = intent.getIntExtra("HOLD", 0);
+                        if (secondIncoming) code = 9;
+                        else if (hold == 1) code = 5;
+                        else if (btLastSetupState == 2 || btLastSetupState == 3) code = 1;
+                        else code = 2;
+                    }
+                    applyCallState("블루투스", code, "", "");
+                }
+                return;
+            }
+            if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)) {
+                if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_OFF) {
+                    applyCallState("블루투스", 0, "", "");
+                }
+                return;
+            }
+            if (BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED.equals(action)
+                    || BT_OEM_CONNECTION.equals(action)) {
+                int st = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1);
+                if (st == BluetoothProfile.STATE_DISCONNECTED) {
+                    applyCallState("블루투스", 0, "", "");
+                }
+                return;
+            }
             if ("com.hkmc.phone.widgetupdate".equals(action)
                     || "com.hkmc.carplay.call.widgetupdate".equals(action)
                     || "com.hkmc.bluelink.call.widgetupdate".equals(action)) {
                 Bundle e = intent.getExtras();
+                String src = "com.hkmc.phone.widgetupdate".equals(action) ? "블루투스"
+                    : "com.hkmc.carplay.call.widgetupdate".equals(action) ? "Apple CarPlay"
+                    : ("hyundai".equals(HeadUnitInfo.vehicleBrand(PopupGuardService.this)) ? "마이현대" : "Kia Connect");
                 boolean inv = e != null && Boolean.TRUE.equals(e.get("invisible"));
-                String st = e == null ? "" : String.valueOf(e.get("call_state"));
-                callActive = !inv && e != null && !st.isEmpty() && !"null".equals(st) && !"0".equals(st)
-                    && !"IDLE".equalsIgnoreCase(st);
+                int codeVal = 0;
+                if (!inv && e != null) {
+                    Object code = e.get("phone_call_state");
+                    if (code instanceof Number) {
+                        int c = ((Number) code).intValue();
+                        // StockPhone 기준: 0/3 = 종료·대기, 1/2/4/5/6/9 = 발신·통화·전환·보류·수신
+                        if (c != 0 && c != 3) codeVal = c;
+                    } else {
+                        String st = String.valueOf(e.get("call_state"));
+                        boolean active = !st.isEmpty() && !"null".equals(st) && !"0".equals(st)
+                            && !"3".equals(st) && !"IDLE".equalsIgnoreCase(st);
+                        if (active) codeVal = 2;
+                    }
+                }
+                String name = StockMedia.text(e == null ? null : e.get("phone_call_name"));
+                String num = StockMedia.text(e == null ? null : e.get("phone_call_number"));
+                applyCallState(src, codeVal, name, num);
                 return;
             }
             if (BT_POSITION.equals(action)) {
                 long pos = number(intent, "POSITION"), len = number(intent, "LENGTH");
                 boolean changed = pos < 0 || (lastLen > 0 && len > 0 && len != lastLen)
                     || (lastPos > 5000 && pos >= 0 && pos + 3000 < lastPos);
-                if (changed && lastPos != Long.MIN_VALUE) {
+                if (changed && lastPos != Long.MIN_VALUE && !isCallActive(PopupGuardService.this)) {
                     MediaKeys.cancelStockPopup(PopupGuardService.this, "bt");
                     Log.i(TAG, "track position reset: stock popup cancel window");
                 }
@@ -97,14 +607,14 @@ public final class PopupGuardService extends Service {
             if (StockMedia.MODE_CHANGED.equals(action)) {
                 Bundle extras = intent.getExtras();
                 Object raw = extras == null ? null : extras.get(StockMedia.MODE_TYPE);
-                if (raw instanceof Number) {
+                if (raw instanceof Number && !isCallActive(PopupGuardService.this)) {
                     String[] src = StockMedia.modeSource(((Number) raw).intValue());
                     if (src != null) {
                         MediaKeys.cancelStockPopup(PopupGuardService.this, src[0]);
                         Log.i(TAG, "mode changed to " + src[0] + ": stock popup cancel window");
                     }
                 }
-            } else if (StockMedia.RADIO.equals(action)) {
+            } else if (StockMedia.RADIO.equals(action) && !isCallActive(PopupGuardService.this)) {
                 // 라디오 위젯 방송은 대역/주파수/방송국/프리셋 변경 직후 오므로 즉시 라디오 OSD 취소 창을 연다.
                 MediaKeys.cancelStockPopup(PopupGuardService.this, "radio");
             }
@@ -117,7 +627,7 @@ public final class PopupGuardService extends Service {
             // 순정 멜론·지니도 곡이 바뀌면 오른쪽 곡 팝업을 띄운다(사용자 요청 2026-12-01: 멜론·지니 팝업 차단)
             boolean mediaSrc = "bt".equals(next.source) || radioSrc || "usb".equals(next.source) || "nature".equals(next.source)
                 || "melon".equals(next.source) || "genie".equals(next.source);
-            if (mediaSrc && !next.title.isEmpty()
+            if (mediaSrc && !next.title.isEmpty() && !isCallActive(PopupGuardService.this)
                     && (media.title.isEmpty() || !next.source.equals(media.source)
                         || !next.title.equals(media.title)
                         || (radioSrc && !next.artist.equals(media.artist)))) {
@@ -142,12 +652,12 @@ public final class PopupGuardService extends Service {
                     @Override public Object invoke(Object p, Method method, Object[] args) {
                         String name = method.getName();
                         if ("onOsdShow".equals(name)) {
-                            // 어떤 OSD든 뜰 때 비동기 스레드에서 라디오(6)·미디어(1)·자연의 소리(10) 여부만 확인해 즉시 닫는다.
+                            // 1.0.82: onOsdShow 는 전화·공조·미디어 구분 없이 모든 OSD 에서 온다.
+                            // 여기서 멜론·지니용 cancelStockPopup 을 무조건 쏘면 전화 사이드 팝업이 뜰 때도
+                            // SplitScreen 에 PAGE_CHANGED(page=0)가 2.5초간 날아가므로,
+                            // 비동기 워커에서 실시간 통화 여부와 실제 미디어 OSD 표시(isSSOsdShowing)를 확인한 뒤에만 닫는다.
                             String src = media.source;
                             MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, src);
-                            if (StockMedia.isStreaming(src)) {
-                                MediaKeys.cancelStockPopup(PopupGuardService.this, src);
-                            }
                         } else if ("onOsdChanged".equals(name) && args != null && args.length >= 2
                                 && args[0] instanceof Number && args[1] instanceof Number) {
                             int a = ((Number) args[0]).intValue();
@@ -159,7 +669,9 @@ public final class PopupGuardService extends Service {
                                     : a == MediaKeys.OSD_TYPE_NATURESOUND || b == MediaKeys.OSD_TYPE_NATURESOUND ? "nature"
                                     : media.source;
                                 MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, osdSource);
-                                MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);
+                                if (!isCallActiveLive(PopupGuardService.this)) {
+                                    MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);
+                                }
                             }
                         } else if ("toString".equals(name)) {
                             return "K8HomeSplitOsdListener";
@@ -209,17 +721,26 @@ public final class PopupGuardService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        destroyed = false;
+        phoneBook = new StockPhoneBook(this);
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         IntentFilter filter = new IntentFilter();
         StockMedia.addActions(filter);
         filter.addAction(BT_POSITION);
+        filter.addAction(BT_CALL_STATE_CHANGED);
+        filter.addAction(BT_MOBIS_CALL_STATUS);
+        filter.addAction(BT_OEM_CONNECTION);
+        filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+        filter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
         filter.addAction(CustomKeyGuard.ACTION_CUSTOM_SHORTCUT);
         filter.addAction(CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT);
+        filter.addAction(CustomKeyGuard.ACTION_SETUP_SHORTCUT);
         filter.addAction("com.hkmc.phone.widgetupdate");
         filter.addAction("com.hkmc.carplay.call.widgetupdate");
         filter.addAction("com.hkmc.bluelink.call.widgetupdate");
         filter.addAction(PROJECTION_STATUS);
         registerReceiver(receiver, filter);
+        bindOemHeadset();
         MediaKeys.initRadioPopupGuard(this);
         MediaKeys.initStreamPopupGuard(this);
         MediaKeys.initUsbPopupGuard(this);
@@ -253,11 +774,16 @@ public final class PopupGuardService extends Service {
     }
 
     @Override public void onDestroy() {
+        destroyed = true;
+        closeOemHeadset(oemHeadset);
+        oemHeadset = null;
+        oemHeadsetRef = null;
         if (customKeyGuard != null) {
             customKeyGuard.stop();
             customKeyGuard = null;
         }
         unregisterSplitOsdListener();
+        mainHandler.removeCallbacksAndMessages(null);
         usbLyricsHandler.removeCallbacksAndMessages(null);
         try { unregisterReceiver(usbMountReceiver); } catch (RuntimeException ignored) { }
         unregisterReceiver(receiver);

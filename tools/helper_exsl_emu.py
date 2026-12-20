@@ -38,15 +38,29 @@ NAVI_UID = 10019
 FILLER = "[1765][virtual void CSystemControl::o: 4507] [CSystemControl] isValidGeoCoord true. send mapmatching data."
 SEARCH = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Search_Places), "
           "prevScene(Map_Normal), curScene(Search_Places), getForegroundStatus(0)")
+# 1.0.81: 지도에서 빈 곳 찍기(pick 1111) · 지도에서 POI 찍기(poi 1111) · 검색 결과(poi-scene 1111) 구분 검증
+PICK_EMPTY = ("[1765][mBool CMapControl::setScrollMo: 14088] [MC] setScrollMode session(Front), activity(Mainview), "
+              "_bScrollMode(1), _bBySceneChange(0), _bSkipFollowingCar(1)")
+PICK_POI = ("[1765][mBool CMapControl::pickPOISymb: 30937] [MC] pickPOISymbol session(Front) activity(Mainview) m_ForceInfoboxUpdate(0)")
+PICK_POI_SYNC = ("[1765][mBool CMapControl::syncMultiPO: 5941] [MC] syncMultiPOIList session(Front), activity(Mainview), isGroupDriving(0), pickingType(1)")
+PICK_OFF = ("[1765][mBool CMapControl::setScrollMo: 14088] [MC] setScrollMode session(Front), activity(Mainview), "
+            "_bScrollMode(0), _bBySceneChange(0), _bSkipFollowingCar(0)")
+# 1.0.81: Search_Places_Result 는 검색 결과 목록(screen=2)과 장소 지도(screen=1) 구분을 위해 "poi-scene 1111" 응답
+RESULT = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Search_Places_Result), "
+          "prevScene(Search_Places), curScene(Search_Places_Result), getForegroundStatus(0)")
+PREVIEW = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Map_Preview), "
+           "prevScene(Search_Places_Result), curScene(Map_Preview), getForegroundStatus(1)")
 OVERVIEW = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Map_Overview), "
-            "prevScene(Search_Places), curScene(Map_Overview), getForegroundStatus(1)")
+            "prevScene(Map_Preview), curScene(Map_Overview), getForegroundStatus(1)")
 WAITING = ("[1765][mBool CMapControl::updateRoute: 37202] [MC] updateRouteSymbol session(Front), activity(Overview), "
            "_bRouteEdit(0), _isGuidance(0), _isWaitingSelectRoute(1), _isGuidanceCompleteState(0), ")
 NORMAL = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Map_Normal), "
           "prevScene(Map_Overview), curScene(Map_Normal), getForegroundStatus(0)")
 # (보낼 때 초, 줄들) — 내비가 앞이면 ExSL 은 1초마다 찍힌다.
-SCHEDULE = [(0.0, [FILLER]), (1.0, [FILLER, SEARCH]), (2.0, [FILLER]), (3.0, [OVERVIEW, WAITING])] \
-    + [(float(t), [FILLER]) for t in range(4, 9)] + [(9.0, [NORMAL])] + [(float(t), [FILLER]) for t in range(10, 15)]
+SCHEDULE = [(0.0, [FILLER]), (1.0, [FILLER, SEARCH]), (2.0, [FILLER, RESULT]), (3.0, [FILLER, PREVIEW]), (4.0, [OVERVIEW, WAITING])] \
+    + [(float(t), [FILLER]) for t in range(5, 9)] + [(9.0, [NORMAL])] \
+    + [(10.0, [FILLER, PICK_EMPTY]), (11.0, [FILLER, PICK_POI, PICK_POI_SYNC]), (12.0, [FILLER, PICK_OFF])] \
+    + [(float(t), [FILLER]) for t in range(13, 15)]
 
 
 class Adb:
@@ -85,16 +99,29 @@ def compile_dex(jdk, sdk, out_dir):
     return dex_dir / "classes.dex"
 
 
-def emit_schedule(adb, start_event, done):
-    start_event.wait(60)
-    t0 = time.monotonic()
+def prepare_schedule(adb, tmp):
+    # 느린 PC에서 adb를 매초 새로 띄우면 15초 시험이 끝난 뒤에야 지도 복귀 줄이 도착한다.
+    # 같은 시각·같은 uid로 에뮬레이터 안에서 한 번에 재생한다.
+    import shlex
+    script = []
+    prev = 0
     for at, lines in SCHEDULE:
-        delay = at - (time.monotonic() - t0)
-        if delay > 0:
-            time.sleep(delay)
-        for line in lines:
-            adb.sh(f"su {NAVI_UID} log -p i -t ExSL '{line}'", check=False)
-    done.set()
+        if at > prev:
+            script.append(f"sleep {int(at - prev)}")
+        script.extend("log -p i -t ExSL " + shlex.quote(line) for line in lines)
+        prev = at
+    path = tmp / "schedule.sh"
+    path.write_bytes(("\n".join(script) + "\n").encode("utf-8"))
+    adb.push(path, f"{PKG}/schedule.sh")
+    adb.sh(f"chmod 644 {PKG}/schedule.sh")
+
+
+def emit_schedule(adb, start_event, done):
+    try:
+        if start_event.wait(60):
+            adb.sh(f"su {NAVI_UID} sh {PKG}/schedule.sh")
+    finally:
+        done.set()
 
 
 def run_scenario(adb, name, cmd):
@@ -181,8 +208,8 @@ def check_package(adb, usb_zip, test_dex, tmp):
             problems.append(f"도우미 스레드에 uid 1000 이 아닌 것이 있음: {thread_uids}")
         if "@k8home.keys" not in adb.sh("cat /proc/net/unix"):
             problems.append("소켓 k8home.keys 가 안 열림")
-        ping = "ANDROID_DATA=/data/local/tmp/k8client/{d} CLASSPATH=/data/local/tmp/k8client/t.dex " \
-               "app_process /system/bin io.github.k8home.helper.SocketPing navistate"
+        ping = 'trap "" PIPE; ANDROID_DATA=/data/local/tmp/k8client/{d} CLASSPATH=/data/local/tmp/k8client/t.dex ' \
+               'app_process /system/bin io.github.k8home.helper.SocketPing navistate'
         as_app = adb.sh(f"su {app_uid} sh -c '{ping.format(d='a')}'", check=False)
         as_shell = adb.sh(f"su 2000 sh -c '{ping.format(d='s')}'", check=False)
         reply_app = re.findall(r"reply (.*)", as_app)
@@ -193,6 +220,20 @@ def check_package(adb, usb_zip, test_dex, tmp):
             problems.append(f"테마 앱 uid 요청에 답이 이상함: {as_app.strip()}")
         if reply_shell != ["denied"]:
             problems.append(f"다른 uid 를 막지 않음: {as_shell.strip()}")
+        # 1.0.46 차량 상태. 순정 로그 형식만 재현하고 다른 차량 값은 보내지 않는다.
+        if b"bodyfuel" in (pkg / "bin/k8home-keys.dex").read_bytes():
+            fuel_ping = ping.format(d="a").replace("navistate", "bodyfuel")
+            for raw, expected in [(58, 58), (0, 0), (255, -1)]:
+                adb.sh(f"su {NAVI_UID} log -p d -t '[NODE]' "
+                       f"'Vehicle.Drivetrain.FuelSystem.FuelLevel, isForce: false, int value:{raw}'")
+                for attempt in range(8):
+                    reply = adb.sh(f"su {app_uid} sh -c '{fuel_ping}'", check=False)
+                    if f"reply {expected}" in reply.splitlines():
+                        break
+                    time.sleep(0.25)
+                else:
+                    problems.append(f"연료 {raw} 응답 오류: {reply.strip()}")
+                print(f"    연료 입력 {raw} → {reply.strip()}")
         logs = adb.sh("logcat -d -v brief -s K8KeyHelper")
         for l in logs.splitlines():
             if "started as root" in l or "re-exec" in l or "creds " in l:
@@ -201,13 +242,19 @@ def check_package(adb, usb_zip, test_dex, tmp):
             problems.append("도우미 logcat 에 otherAppLogs=yes 없음")
         # test149: 진단 로그 USB 저장. 차처럼 media_rw 만 쓸 수 있는 USB 자리를 붙이고 테마 앱 uid 로 "log" 를 보낸다.
         # 도우미(uid 1000·gid log)는 직접 못 쓰고 keys.sh 의 root 복사 루프가 옮겨야 한다.
-        adb.sh("mount -o remount,rw /; mkdir -p /mnt/media_rw/usb0; mount -o remount,ro /; "
-               "mount -t tmpfs -o uid=1023,gid=1023,mode=0770 tmpfs /mnt/media_rw/usb0", check=False)
+        # 일부 API 19 에뮬레이터는 상위 폴더가 0700이라 media_rw 그룹이 usb0에 접근조차 못 한다.
+        # 실제 폴더 권한은 건드리지 않고 시험 중에만 빈 임시 마운트로 감싼다.
+        adb.sh("rm -rf /data/local/tmp/k8-emu-usb0 && mkdir -p /data/local/tmp/k8-emu-usb0 && "
+               "mount -t tmpfs -o uid=1023,gid=1023,mode=0710 tmpfs /mnt/media_rw && "
+               "mkdir /mnt/media_rw/usb0 && "
+               "mount -o bind /data/local/tmp/k8-emu-usb0 /mnt/media_rw/usb0 && "
+               "chown 1023:1023 /mnt/media_rw/usb0 && chmod 0770 /mnt/media_rw/usb0", check=False)
         as_log = adb.sh(f"su {app_uid} sh -c '{ping.format(d='a').replace('navistate', 'log')}'", check=False, timeout=90)
         reply_log = re.findall(r"reply (.*)", as_log)
         saved = adb.sh("ls -l /mnt/media_rw/usb0", check=False)
         print(f"    진단 로그 'log' → {reply_log}   USB: {' '.join(saved.split()[-1:]) or '(없음)'}")
-        if reply_log != ["ok usb0"] or "K8-ccNC-log-" not in saved:
+        if (not reply_log or not (reply_log[0] == "ok usb0" or reply_log[0].startswith("ok usb0 K8-ccNC-log-"))
+                or "K8-ccNC-log-" not in saved):
             problems.append(f"진단 로그 USB 저장 실패: {as_log.strip()} / {saved.strip()}")
         size = re.search(r"\s(\d+)\s+\d{4}-\d\d-\d\d \d\d:\d\d K8-ccNC-log-", saved)
         if size and int(size.group(1)) < 1000:
@@ -217,7 +264,7 @@ def check_package(adb, usb_zip, test_dex, tmp):
                 print("    " + l.strip())
         adb.sh(f"kill {pid}", check=False)
         adb.sh(f"kill $(cat {DATA}/boot/usb-copier.pid) 2>/dev/null; umount /mnt/media_rw/usb0; "
-               "mount -o remount,rw /; rmdir /mnt/media_rw/usb0; mount -o remount,ro /", check=False)
+               "umount /mnt/media_rw; rm -rf /data/local/tmp/k8-emu-usb0", check=False)
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
@@ -233,6 +280,8 @@ def main():
     ap.add_argument("--jdk", type=Path, default=DEFAULT_JDK)
     ap.add_argument("--package", type=Path, help="빌드한 K8-ccNC-Home-NEMESIS-*-USB.zip 도 그대로 띄워 본다")
     args = ap.parse_args()
+    if not re.fullmatch(r"emulator-\d+", args.serial):
+        raise SystemExit("Android emulator required")
     adb = Adb(args.sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"), args.serial)
     if not adb.sh("id").startswith("uid=0("):
         raise SystemExit("emulator adb shell is not root (AVD k8-ccnc eng build expected)")
@@ -254,6 +303,7 @@ def main():
                f"echo 1 > {DATA}/exsl.seen; chmod 644 {DATA}/exsl.seen")
         adb.push(dex, f"{PKG}/bin/k8home-keys.dex")
         adb.push(keys_local, f"{PKG}/svc/keys.sh")
+        prepare_schedule(adb, tmp)
         adb.sh(f"chmod 755 {PKG}/svc/keys.sh; chmod 644 {PKG}/bin/k8home-keys.dex")
 
         old = run_scenario(adb, "예전: NEMESIS uid=system 부팅 상태(uid/gid 1000, 보조 그룹 없음)",
@@ -285,6 +335,16 @@ def main():
             problems.append("route-sel 뒤 지도(Map_Normal)로 안 돌아옴")
     except ValueError:
         problems.append("지금 방식에서 route-sel 이 안 나옴")
+    if "poi-scene 1111" not in new_states:
+        problems.append("검색 결과 장면(Search_Places_Result)에서 poi-scene 1111 이 안 나옴")
+    if "pick 1111" not in new_states:
+        problems.append("지도 빈 곳 찍기에서 pick 1111 이 안 나옴")
+    if "route-sel" in new_states:
+        before_route = new_states[:new_states.index("route-sel")]
+        if "poi-scene 1111" not in before_route or "poi 1111" not in before_route[before_route.index("poi-scene 1111") + 1:]:
+            problems.append("검색 결과 목록 다음 장소 지도(Map_Preview)에서 poi 1111 이 안 나옴")
+    if "pick 1111" not in new_states or "poi 1111" not in new_states[new_states.index("pick 1111") + 1:]:
+        problems.append("지도 POI 찍기(pickPOISymbol/pickingType(1))에서 poi 1111 이 안 나옴")
     if not any(s.startswith("sub Search_Places") for s in new_states):
         problems.append("검색 화면(sub Search_Places)을 못 알아봄")
     legacy_states = states(legacy)

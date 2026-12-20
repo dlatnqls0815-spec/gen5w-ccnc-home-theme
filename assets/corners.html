@@ -6,15 +6,49 @@
 <title>K8 ccNC 모서리 버튼</title>
 <script>
 (function () {
-  function fit() { document.documentElement.style.fontSize = (window.innerHeight / 100) + 'px'; }
-  fit();
-  window.addEventListener('resize', fit);
-  window.addEventListener('load', fit);
+  function applyFit() {
+    var h = window.innerHeight || document.documentElement.clientHeight || 0;
+    var w = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (h <= 0) return;
+    var radius = Math.round(h * 0.133) + 'px';
+    var keysEl = document.getElementById('keys');
+    var boxEl = document.getElementById('box');
+    var thumbEl = document.getElementById('thumb');
+    var metaEl = document.getElementById('meta');
+    var titleEl = document.getElementById('title');
+    var subEl = document.getElementById('sub');
+    if (keysEl) keysEl.style.borderTopRightRadius = radius;
+    if (boxEl) {
+      boxEl.style.borderTopLeftRadius = radius;
+      boxEl.style.paddingRight = Math.round(Math.max(12, h * 0.18)) + 'px';
+    }
+    var icons = document.querySelectorAll('.icon');
+    var iconPx = Math.round(h * 0.36) + 'px';
+    for (var i = 0; i < icons.length; i++) {
+      icons[i].style.width = iconPx;
+      icons[i].style.height = iconPx;
+    }
+    if (thumbEl) {
+      thumbEl.style.width = h + 'px';
+      thumbEl.style.height = h + 'px';
+      if (w > 0) thumbEl.style.marginRight = Math.round(w * 0.045) + 'px';
+    }
+    if (metaEl) metaEl.style.paddingTop = Math.round(h * 0.20) + 'px';
+    if (titleEl) titleEl.style.fontSize = Math.round(h * 0.28) + 'px';
+    if (subEl) subEl.style.fontSize = Math.round(h * 0.23) + 'px';
+  }
+  window.__k8CornerFit = applyFit;
+  window.addEventListener('resize', applyFit);
+  window.addEventListener('load', applyFit);
+  if (document.readyState !== 'loading') applyFit();
+  else document.addEventListener('DOMContentLoaded', applyFit);
 })();
 </script>
 <style>
 /* ccNC 하단 모서리 두 조각(D-settings_theme_widget.png 실측). 창 크기는 화면의 24.4%/24.8% × 12.5%.
-   창은 투명하고, 화면 안쪽 위 모서리만 둥글다(1920 기준 12px). */
+   창은 투명하고, 화면 안쪽 위 모서리만 둥글다(1920 기준 12px).
+   1.0.122: KitKat WebView 기본 minimumFontSize(8px)로 1rem=innerHeight/100 이 8px 로 클램핑되어
+   .thumb(100rem)가 800×800px 로 터지던 문제 수정 → 고정 px 기본값 + applyFit() 실측 px 적용. */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body {
@@ -24,21 +58,22 @@ html, body {
   user-select: none; -webkit-user-select: none;
 }
 .keys, .box { background: #1c1c1c; box-shadow: inset 0 1px 0 rgba(255,255,255,.07); overflow: hidden; }
-.keys { border-top-right-radius: 13.3vh; }
-.box { border-top-left-radius: 13.3vh; }
-button { border: 0; padding: 0; color: inherit; background: none; font: inherit; }
+.keys { border-top-right-radius: 12px; }
+.box { border-top-left-radius: 12px; }
+button { border: 0; padding: 0; color: inherit; background: none; font: inherit; outline: none; }
+button:focus { outline: none; }
 button:active { background-color: #262626; }
 
 .keys { display: flex; width: 100%; height: 100%; }
 .key { flex: 1; display: flex; align-items: center; justify-content: center; }
 .icon {
-  width: 36vh; height: 36vh; fill: none; stroke: #d6dde6; stroke-width: 2.6;
+  width: 32px; height: 32px; fill: none; stroke: #d6dde6; stroke-width: 2.6;
   stroke-linecap: round; stroke-linejoin: round;
 }
 
 .box { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 16px 0 0; text-align: left; }
 .thumb {
-  width: 100vh; height: 100vh; width: 100rem; height: 100rem; flex-shrink: 0; margin-right: 4.5vw; background: #292d2e;
+  width: 90px; height: 90px; flex-shrink: 0; margin-right: 20px; background: #292d2e;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .thumb img { width: 100%; height: 100%; display: block; }
@@ -48,18 +83,16 @@ button:active { background-color: #262626; }
 .off-icon { width: 66%; height: 66%; fill: none; stroke: #eef3f9; stroke-width: 1.6; stroke-linejoin: round; }
 .meta { min-width: 0; flex: 1; }
 .meta strong, .meta span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
-/* test65: Chrome 30 은 vh 글자 크기를 창이 높이 0 일 때 한 번 재고 다시 안 재서 제목·가수가 0px 로 사라졌다(실차).
-   글자만 rem 으로: 아래 스크립트가 html 글자 크기를 창 높이의 1% 로 맞추고 크기가 바뀔 때마다 다시 맞춘다. */
-.meta strong { font-size: 28vh; font-size: 28rem; }
-.meta span { font-size: 23vh; font-size: 23rem; color: #8d96a2; margin-top: 1px; }
+.meta strong { font-size: 25px; line-height: 1.2; }
+.meta span { font-size: 21px; line-height: 1.2; color: #8d96a2; margin-top: 2px; }
 /* Chrome 30 (car WebView) ignores flex inside <button>: keys centre their icon with margins, the media box
    floats its cover and lets the text take the rest. */
 .key .icon { display: block; margin: 0 auto; }
 .box .thumb { float: left; }
-.box .meta { display: block; overflow: hidden; padding-top: 22vh; }
-.thumb .off-icon { display: block; margin: 17vh auto 0; }
+.box .meta { display: block; overflow: hidden; padding-top: 18px; }
+.thumb .off-icon { display: block; margin: 17% auto 0; }
 </style>
-<script src="i18n.js"></script>
+<script src="motion.js"></script>
 </head>
 <body>
 <div class="keys" id="keys" hidden>
@@ -75,12 +108,61 @@ button:active { background-color: #262626; }
 </div>
 <button type="button" class="box off" id="box" data-action="media" aria-label="현재 미디어" hidden>
   <span class="thumb" id="thumb"><svg class="off-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="1.5"/><path d="M13.5 11.5l6.5 4.5-6.5 4.5z"/></svg></span>
-  <span class="meta"><strong id="title">Off</strong><span id="sub" hidden></span></span>
+  <span class="meta" id="meta"><strong id="title">Off</strong><span id="sub" hidden></span></span>
 </button>
 <script>
 (function () {
   'use strict';
   var OFF_ICON = document.getElementById('thumb').innerHTML;
+  var keysEl = document.getElementById('keys');
+  var boxEl = document.getElementById('box');
+  var titleEl = document.getElementById('title');
+  var subNode = document.getElementById('sub');
+  var thumbEl = document.getElementById('thumb');
+  var thumbMode = 'off', lastCoverSrc = '', lastMediaSig = null, lastOn = false, lastTitleStr = 'Off', lastSubStr = '', lastSubHid = true, lastLoading = false;
+
+  // 모서리 버튼 전용 초경량 번역 테이블(100KB i18n.js 동기 파싱 제거)
+  var I18N_MAP = {
+    en: { '뒤로': 'Back', '홈': 'Home', '전체 메뉴': 'All Menus', '현재 미디어': 'Now Playing' },
+    es: { '뒤로': 'Atrás', '홈': 'Inicio', '전체 메뉴': 'Todos los menús', '현재 미디어': 'En reproducción' }
+  };
+  var curLang = 'ko', translatedOnce = false;
+  function normLang(c) { c = String(c || '').toLowerCase(); return (c === 'en' || c === 'es') ? c : 'ko'; }
+  function t(s) {
+    if (curLang === 'ko' || !s) return s;
+    var dict = I18N_MAP[curLang];
+    return (dict && dict[s]) ? dict[s] : s;
+  }
+  function applyCornersI18n() {
+    if (curLang === 'ko' && !translatedOnce) return;
+    if (curLang !== 'ko') translatedOnce = true;
+    var nodes = document.querySelectorAll('[aria-label]');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i], al = el.getAttribute('aria-label');
+      if (!al) continue;
+      if (el.__k8Al === undefined) el.__k8Al = al;
+      var nextAl = t(el.__k8Al);
+      if (al !== nextAl) el.setAttribute('aria-label', nextAl);
+    }
+  }
+  window.K8I18N = {
+    getLang: function () { return curLang; },
+    t: t,
+    applyDom: applyCornersI18n,
+    setLang: function (code) {
+      var next = normLang(code);
+      if (next === curLang && !translatedOnce) return curLang;
+      curLang = next;
+      try { document.documentElement.setAttribute('lang', curLang); } catch (e) {}
+      applyCornersI18n();
+      return curLang;
+    }
+  };
+
+  function setTextSafe(el, str) {
+    if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = str;
+    else el.textContent = str;
+  }
   function send(action) {
     if (window.K8Corners && window.K8Corners.action) window.K8Corners.action(action);
   }
@@ -90,42 +172,85 @@ button:active { background-color: #262626; }
     if (node && node.getAttribute && node.getAttribute('data-action')) send(node.getAttribute('data-action'));
   });
   window.K8CornerView = {
+    fit: function () {
+      if (window.__k8CornerFit) window.__k8CornerFit();
+    },
     part: function (name) {
       var keys = name === 'keys';
-      document.getElementById('keys').hidden = !keys;
-      document.getElementById('box').hidden = keys;
-      document.body.className = keys ? 'keys-part' : 'media';
+      if (keysEl.hidden !== !keys) keysEl.hidden = !keys;
+      if (boxEl.hidden !== keys) boxEl.hidden = keys;
+      var cls = keys ? 'keys-part' : 'media';
+      if (document.body.className !== cls) document.body.className = cls;
+      if (window.__k8CornerFit) window.__k8CornerFit();
     },
-    media: function (title, sub, playing, cover, searching) {
+    media: function (title, sub, playing, cover, searching, source) {
+      var sig = (source || '') + '\n' + (title || '') + '\n' + (sub || '') + '\n' + (playing ? '1' : '0') + '\n' +
+        (cover === null ? '<keep>' : (cover || '')) + '\n' + (searching === true ? '1' : '0');
+      if (sig === lastMediaSig) return;
+      lastMediaSig = sig;
       var on = !!title;
-      var box = document.getElementById('box');
-      box.classList.toggle('off', !on);
-      document.getElementById('title').textContent = on ? title : 'Off';
-      var subNode = document.getElementById('sub');
-      subNode.textContent = on ? (sub || '') : '';
-      subNode.hidden = !on || !sub;
-      var thumb = document.getElementById('thumb');
-      var old = thumb.querySelector('img');
+      K8Motion.track(title || '', source, false);
+      if (on !== lastOn) {
+        lastOn = on;
+        boxEl.classList.toggle('off', !on);
+      }
+      var nextTitle = on ? String(title) : 'Off';
+      if (nextTitle !== lastTitleStr) {
+        lastTitleStr = nextTitle;
+        setTextSafe(titleEl, nextTitle);
+      }
+      var nextSub = on ? (sub ? String(sub) : '') : '';
+      if (nextSub !== lastSubStr) {
+        lastSubStr = nextSub;
+        setTextSafe(subNode, nextSub);
+      }
+      var nextSubHid = !on || !sub;
+      if (nextSubHid !== lastSubHid) {
+        lastSubHid = nextSubHid;
+        subNode.hidden = nextSubHid;
+      }
       if (on && cover === null) {
         // 표지는 그대로(바뀔 때만 보낸다). 단 Media Off 에서 재생으로 바뀐 직후 OFF_ICON 이 남아 있으면 비운다.
-        if (thumb.querySelector('.off-icon')) thumb.innerHTML = '';
-      } else if (on && cover && /^data:image\/jpeg;base64,/.test(cover) && old && old.getAttribute('src') === cover) {
-        // 같은 표지: 곡 정보만 바뀔 때마다 그림을 새로 만들어 깜빡이거나 읽는 중 비던 것을 막는다(2026-11-30).
+        if (thumbMode === 'off') {
+          thumbEl.innerHTML = '';
+          thumbMode = 'empty';
+          lastCoverSrc = '';
+        }
       } else if (on && cover && /^data:image\/jpeg;base64,/.test(cover)) {
-        thumb.innerHTML = '';
-        var img = document.createElement('img');
-        img.alt = '';
-        img.onerror = function () {
-          if (img.parentNode) img.parentNode.removeChild(img);
-          send('cover-failed');   // 같은 표지라도 다음 갱신 때 다시 받는다
-        };
-        img.src = cover;
-        thumb.appendChild(img);
+        if (thumbMode !== 'img' || lastCoverSrc !== cover) {
+          thumbEl.innerHTML = '';
+          var img = document.createElement('img');
+          img.alt = '';
+          img.onerror = function () {
+            if (img.parentNode) img.parentNode.removeChild(img);
+            thumbMode = 'empty';
+            lastCoverSrc = '';
+            lastMediaSig = null;
+            send('cover-failed');   // 같은 표지라도 다음 갱신 때 다시 받는다
+          };
+          img.src = cover;
+          thumbEl.appendChild(img);
+          thumbMode = 'img';
+          lastCoverSrc = cover;
+        }
+      } else if (on) {
+        if (thumbMode !== 'empty') {
+          thumbEl.innerHTML = '';
+          thumbMode = 'empty';
+          lastCoverSrc = '';
+        }
       } else {
-        thumb.innerHTML = on ? '' : OFF_ICON;
+        if (thumbMode !== 'off') {
+          thumbEl.innerHTML = OFF_ICON;
+          thumbMode = 'off';
+          lastCoverSrc = '';
+        }
       }
-      var loading = on && searching === true && !thumb.querySelector('img');
-      if (thumb.classList.contains('is-loading') !== loading) thumb.classList.toggle('is-loading', loading);
+      var loading = on && searching === true && thumbMode !== 'img';
+      if (loading !== lastLoading) {
+        lastLoading = loading;
+        thumbEl.classList.toggle('is-loading', loading);
+      }
     }
   };
 })();

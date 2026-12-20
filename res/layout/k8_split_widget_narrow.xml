@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.0.89: 사이드 공조바(94px) ON 이면 분할 모듈(custom-split-main 1.0.51)이 카드를 616 → 522 로 줄인다(공조바 앞에서 끝남). 그림도 522 폭이라 그대로 채운다. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/k8_split_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY" />
+</FrameLayout>

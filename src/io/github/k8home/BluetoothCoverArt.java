@@ -82,7 +82,6 @@ final class BluetoothCoverArt {
     private static final Map<String, Integer> savedHash = new java.util.HashMap<String, Integer>();
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private static HandlerThread coverThread;
     private final Handler worker;
     private final Listener listener;
     private String track = "";
@@ -105,15 +104,11 @@ final class BluetoothCoverArt {
         synchronized (INIT) {
             if (app == null) {
                 app = context.getApplicationContext();
-                HandlerThread saving = new HandlerThread("k8-cover-save");
-                saving.start();
-                saver = new Handler(saving.getLooper());
-                coverThread = new HandlerThread("k8-album-art");
-                coverThread.start();
+                saver = new Handler(CoverWork.saveLooper());
                 startObserversLocked();
             }
         }
-        worker = new Handler(coverThread.getLooper());
+        worker = new Handler(CoverWork.fetchLooper());
     }
 
     void setTrack(String nextTrack) {
@@ -538,7 +533,10 @@ final class BluetoothCoverArt {
     /** 일꾼·저장 스레드에서. */
     private static File savedDir() {
         synchronized (INIT) {
-            if (savedDir == null) savedDir = new File(app.getCacheDir(), "bt-cover");
+            if (savedDir == null) {
+                savedDir = new File(app.getCacheDir(), "bt-cover-v2");   // 1.0.131: 새 화질
+                CoverWork.dropOldDir(new File(app.getCacheDir(), "bt-cover"));
+            }
             return savedDir;
         }
     }
@@ -680,21 +678,23 @@ final class BluetoothCoverArt {
         if (options.outWidth <= 0 || options.outHeight <= 0) return "";
         options.inJustDecodeBounds = false;
         options.inSampleSize = 1;
-        while (side / options.inSampleSize > 512) options.inSampleSize *= 2;
+        // 1.0.131: 예전엔 "512 넘으면 절반"이라 600px 표지가 300px 로 줄어 화면(317~360px)에서 다시 늘려 흐렸다.
+        // 줄인 뒤에도 COVER_PX 이상 남을 때만 절반으로 푼다(BroadcastCoverArt 와 같은 규칙).
+        while (side / (options.inSampleSize * 2) >= BroadcastCoverArt.COVER_PX) options.inSampleSize *= 2;
         // 화면에 그리는 크기(최대 약 384px)로 줄여 보낸다: 차 WebView 가 처음 그릴 때 그림을 푸는 데 96ms 걸렸다(2026-11-27).
         Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
         if (decoded == null) return "";
         Bitmap bitmap = decoded;
         try {
             int big = Math.max(decoded.getWidth(), decoded.getHeight());
-            if (big > 384) {
-                float k = 384f / big;
+            if (big > BroadcastCoverArt.COVER_PX) {
+                float k = BroadcastCoverArt.COVER_PX / (float) big;
                 bitmap = Bitmap.createScaledBitmap(decoded, Math.max(1, Math.round(decoded.getWidth() * k)),
                     Math.max(1, Math.round(decoded.getHeight() * k)), true);
                 if (bitmap != decoded) { decoded.recycle(); decoded = null; }
             }
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)) return "";
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, BroadcastCoverArt.COVER_QUALITY, output)) return "";
             return PREFIX + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
         } finally {
             if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();

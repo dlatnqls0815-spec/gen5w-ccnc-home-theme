@@ -22,6 +22,7 @@ button:focus { outline: none; }
 #dim {
   position: absolute; left: 0; top: 0; right: 0; bottom: 0;
   background: rgba(0,0,0,0.45); opacity: 0;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-transition: opacity .18s ease; transition: opacity .18s ease;
 }
 #dim.on { opacity: 1; }
@@ -115,8 +116,8 @@ button:focus { outline: none; }
   position: relative; height: 42px; line-height: 42px;
 }
 .qc-val {
-  position: absolute; right: 0; top: 0; height: 42px; line-height: 42px;
-  font-size: 26px; color: #a8b0b8; opacity: 0;
+  position: absolute; right: 0; top: 0; width: 72px; height: 42px; line-height: 42px;
+  text-align: right; font-size: 26px; color: #a8b0b8; opacity: 0;
   -webkit-transition: opacity .14s ease; transition: opacity .14s ease;
 }
 .qc-tile.is-dragging .qc-val { opacity: 1; color: #eef2f6; }
@@ -152,10 +153,16 @@ button:focus { outline: none; }
   overflow: hidden; border-radius: 4px; background: #505559; cursor: pointer;
 }
 .qc-bar-fill {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 50%;
+  position: absolute; left: 0; top: 0; bottom: 0; width: 100%;
   background: #929699; pointer-events: none;
+  -webkit-transform-origin: 0 50%; transform-origin: 0 50%;
+  -webkit-transform: scale3d(0.5, 1, 1); transform: scale3d(0.5, 1, 1);
 }
-.qc-bar-wrap.is-muted .qc-bar-fill { width: 0% !important; background: #596069; }
+.qc-bar-wrap.is-muted .qc-bar-fill {
+  -webkit-transform: scale3d(0, 1, 1) !important;
+  transform: scale3d(0, 1, 1) !important;
+  background: #596069;
+}
 .qc-bar-ico {
   position: absolute; left: 28px; top: 50%; width: 38px; height: 38px; margin-top: -19px;
   color: #f2f5f8; pointer-events: none; z-index: 2;
@@ -231,7 +238,6 @@ html.day .qc-tile.is-recording .qc-memo-open,
 html.day .qc-tile.is-busy .qc-memo-open { color: #1b2432; }
 html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
 </style>
-<script src="i18n.js"></script>
 </head>
 <body>
 <div id="dim"></div>
@@ -264,7 +270,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
           <div class="qc-bar-row">
             <button type="button" class="qc-sub-btn" id="qc-bright-auto" aria-pressed="true">Auto</button>
             <div class="qc-bar-wrap" id="qc-bright-bar" role="slider">
-              <div class="qc-bar-fill" id="qc-bright-fill" style="width:50%"></div>
+              <div class="qc-bar-fill" id="qc-bright-fill"></div>
               <svg class="qc-bar-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7"/></svg>
             </div>
           </div>
@@ -282,7 +288,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
               <svg class="qc-sub-ico" viewBox="0 0 28 24"><path fill="currentColor" d="M10.5 4.2c-3.8 0-6.5 2.7-6.5 6.4 0 2 .8 3.8 2.2 5l-.4 3.4h6.8l.4-2.2c1.2-.2 2.1-.6 2.5-1.3.3-.6.1-1.3.4-1.8.4-.3.9-.6.9-1.1 0-.5-.7-1.1-1-1.7.1-3.8-1.9-6.7-5.3-6.7z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M18.5 9.2a3.8 3.8 0 0 1 0 5.4M21 7.2a6.6 6.6 0 0 1 0 9.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 20L24 4"/></svg>
             </button>
             <div class="qc-bar-wrap" id="qc-nvoice-bar" role="slider">
-              <div class="qc-bar-fill" id="qc-nvoice-fill" style="width:36%"></div>
+              <div class="qc-bar-fill" id="qc-nvoice-fill"></div>
               <svg class="qc-bar-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M4 9.2h4.2L13 5.2v13.6l-4.8-4H4z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 9a4.2 4.2 0 0 1 0 6M18.6 6.8a7.2 7.2 0 0 1 0 10.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.8 9.2l5 5.6M20.8 9.2l-5 5.6"/></svg>
             </div>
           </div>
@@ -298,7 +304,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
               <svg class="qc-sub-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3a1.5 1.5 0 0 0-1.5 1.5v.4A5.5 5.5 0 0 0 6.5 10v4.3L5 16.5v1h14v-1l-1.5-2.2V10a5.5 5.5 0 0 0-4-5.1v-.4A1.5 1.5 0 0 0 12 3zm-2 15.5a2 2 0 0 0 4 0z"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 20L20 4"/></svg>
             </button>
             <div class="qc-bar-wrap" id="qc-neffect-bar" role="slider">
-              <div class="qc-bar-fill" id="qc-neffect-fill" style="width:31%"></div>
+              <div class="qc-bar-fill" id="qc-neffect-fill"></div>
               <svg class="qc-bar-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M4 9.2h4.2L13 5.2v13.6l-4.8-4H4z"/><path class="qc-wave" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 9a4.2 4.2 0 0 1 0 6M18.6 6.8a7.2 7.2 0 0 1 0 10.4"/><path class="qc-mute-slash" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.8 9.2l5 5.6M20.8 9.2l-5 5.6"/></svg>
             </div>
           </div>
@@ -346,19 +352,123 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   var dim = document.getElementById('dim');
   var closing = false;
   var scale = 1;
+  var lastFitSig = '';
+  var initDayParam = /[?&]day=1(?:&|$)/.test(location.search);
+  var initSplitParam = /[?&]split=1(?:&|$)/.test(location.search);
+  var initLangMatch = /[?&]lang=([a-zA-Z_-]+)/.exec(location.search);
+  if (initDayParam) document.documentElement.classList.add('day');
 
   function fit() {
     var w = window.innerWidth || 1920;
     var h = window.innerHeight || 720;
+    var sig = w + 'x' + h;
+    if (sig === lastFitSig) return;
+    lastFitSig = sig;
     var sx = w / 1920, sy = h / 720;
-    scale = sx;
-    stage.style.webkitTransform = 'scale(' + sx + ',' + sy + ')';
-    stage.style.transform = 'scale(' + sx + ',' + sy + ')';
+    // 1.0.124: 8인치(16:9)는 sx≠sy 라 글자가 가로로 찌그러졌다. 같은 배율(작은 쪽)로 그리고 위에 붙인다(K8 은 sx=sy 라 그대로).
+    var s = Math.min(sx, sy);
+    scale = s;
+    var tf = (w === 1920 && h === 720) ? '' : ('scale(' + s + ')');
+    stage.style.webkitTransform = tf;
+    stage.style.transform = tf;
+    for (var i = 0; i < clearBarRects.length; i++) clearBarRects[i]();
   }
+  var clearBarRects = [];
   fit();
   window.addEventListener('resize', fit);
 
-  function t(s) { return (window.K8I18N && window.K8I18N.t) ? window.K8I18N.t(s) : s; }
+  // 100KB i18n.js 동기 파싱 대신 퀵 컨트롤 전용 초경량 번역 테이블로 초기 로드 스파이크 제거
+  var I18N_MAP = {
+    en: {
+      '퀵 컨트롤': 'Quick Control',
+      '퀵 컨트롤 닫기': 'Close Quick Control',
+      '화면 끄기': 'Screen Off',
+      '화면 분할': 'Split Screen',
+      '화면 밝기': 'Brightness',
+      '내비게이션 안내 음성': 'Navi Guidance Voice',
+      '내비게이션 안내 효과음': 'Navi Sound Effects',
+      '음성 메모': 'Voice Memo',
+      '음성 메모 녹음 대기 중입니다.': 'Ready to record voice memo.',
+      '음성 메모 준비 중입니다.': 'Preparing voice memo...',
+      '음성 메모 녹음 중입니다.': 'Recording voice memo...',
+      '후석 취침 모드': 'Quiet Mode',
+      '위로 밀어 닫기': 'Swipe up to close'
+    },
+    es: {
+      '퀵 컨트롤': 'Control rápido',
+      '퀵 컨트롤 닫기': 'Cerrar control rápido',
+      '화면 끄기': 'Apagar pant.',
+      '화면 분할': 'Dividida',
+      '화면 밝기': 'Brillo',
+      '내비게이션 안내 음성': 'Voz de navegación',
+      '내비게이션 안내 효과음': 'Efectos de Navi',
+      '음성 메모': 'Nota de voz',
+      '음성 메모 녹음 대기 중입니다.': 'Listo para grabar nota de voz.',
+      '음성 메모 준비 중입니다.': 'Preparando nota de voz...',
+      '음성 메모 녹음 중입니다.': 'Grabando nota de voz...',
+      '후석 취침 모드': 'Modo silencio',
+      '위로 밀어 닫기': 'Desliza arriba para cerrar'
+    }
+  };
+  var curLang = normLang(initLangMatch ? initLangMatch[1] : 'ko'), translatedOnce = false;
+  function normLang(c) {
+    c = String(c || '').toLowerCase();
+    return (c === 'en' || c === 'es') ? c : 'ko';
+  }
+  if (curLang !== 'ko') {
+    try { document.documentElement.setAttribute('lang', curLang); } catch (e) {}
+  }
+  function t(s) {
+    if (curLang === 'ko' || !s) return s;
+    var dict = I18N_MAP[curLang];
+    return (dict && dict[s]) ? dict[s] : s;
+  }
+  function applyQuickI18n() {
+    if (curLang === 'ko' && !translatedOnce) return;
+    if (curLang !== 'ko') translatedOnce = true;
+    var stack = [document.body];
+    while (stack.length) {
+      var cur = stack.pop();
+      if (!cur) continue;
+      if (cur.nodeType === 1) {
+        var tag = cur.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE') continue;
+        var al = cur.getAttribute('aria-label');
+        if (al) {
+          if (cur.__k8Al === undefined) cur.__k8Al = al;
+          var nextAl = t(cur.__k8Al);
+          if (al !== nextAl) cur.setAttribute('aria-label', nextAl);
+        }
+        var ch = cur.childNodes;
+        for (var i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
+      } else if (cur.nodeType === 3) {
+        var v = cur.nodeValue;
+        if (!v) continue;
+        var tr = v.replace(/^\s+|\s+$/g, '');
+        if (!tr) continue;
+        if (cur.__k8Ko === undefined) {
+          if (!/[가-힣]/.test(tr)) continue;
+          cur.__k8Ko = tr;
+        }
+        var nextTxt = t(cur.__k8Ko);
+        if (v !== nextTxt) cur.nodeValue = nextTxt;
+      }
+    }
+  }
+  window.K8I18N = {
+    getLang: function () { return curLang; },
+    t: t,
+    applyDom: applyQuickI18n,
+    setLang: function (code) {
+      var next = normLang(code);
+      if (next === curLang && !translatedOnce) return curLang;
+      curLang = next;
+      try { document.documentElement.setAttribute('lang', curLang); } catch (e) {}
+      applyQuickI18n();
+      render();
+      return curLang;
+    }
+  };
   function beep() {
     if (window.K8Quick && window.K8Quick.beep) {
       try { window.K8Quick.beep(); } catch (e) {}
@@ -366,7 +476,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   }
 
   var state = {
-    splitOpen: false,
+    splitOpen: initSplitParam,
     quickWrite: true,
     soundWrite: true,
     brightAvailable: true,
@@ -419,11 +529,40 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   var elRear = document.getElementById('tile-rear');
   var elWifi = document.getElementById('tile-wifi');
 
-  function setPressed(el, on) { if (el) el.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  function setPressed(el, on) {
+    if (!el) return;
+    if (el.__k8P === undefined) el.__k8P = el.getAttribute('aria-pressed') === 'true';
+    if (el.__k8P === on) return;
+    el.__k8P = on;
+    el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
   function setClass(el, name, on) {
     if (!el) return;
+    var cache = el.__k8Cm;
+    if (!cache) cache = el.__k8Cm = {};
+    if (cache[name] === undefined) cache[name] = el.classList.contains(name);
+    if (cache[name] === on) return;
+    cache[name] = on;
     if (on) el.classList.add(name);
     else el.classList.remove(name);
+  }
+  function setText(el, str) {
+    if (!el) return;
+    if (el.__k8T === undefined && el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.__k8T = el.firstChild.nodeValue;
+    if (el.__k8T === str) return;
+    el.__k8T = str;
+    if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = str;
+    else el.textContent = str;
+  }
+  function setFill(el, pct) {
+    if (!el) return;
+    var r = Math.max(0, Math.min(1, pct / 100));
+    r = Math.round(r * 10000) / 10000;
+    if (el.__k8R === r) return;
+    el.__k8R = r;
+    var tf = 'scale3d(' + r + ',1,1)';
+    el.style.webkitTransform = tf;
+    el.style.transform = tf;
   }
 
   function render() {
@@ -435,31 +574,32 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
 
     setPressed(elBrightAuto, !!state.brightAuto);
     var bPct = Math.max(0, Math.min(100, state.brightLevel));
-    elBrightFill.style.width = bPct + '%';
-    elBrightVal.textContent = String(bPct);
+    setFill(elBrightFill, bPct);
+    setText(elBrightVal, String(bPct));
 
     var vMuted = !!(state.naviVoiceMuted || state.naviAppMuted || state.naviVoice === 0);
     setPressed(elNVoiceMute, vMuted);
     setClass(elNVoiceBar, 'is-muted', vMuted);
     var vMax = Math.max(1, state.naviVoiceMax || 45);
     var vPct = vMuted ? 0 : Math.max(0, Math.min(100, Math.round((state.naviVoice / vMax) * 100)));
-    elNVoiceFill.style.width = vPct + '%';
-    elNVoiceVal.textContent = String(vMuted ? 0 : state.naviVoice);
+    setFill(elNVoiceFill, vPct);
+    setText(elNVoiceVal, String(vMuted ? 0 : state.naviVoice));
 
     var eMuted = !!(state.naviEffectMuted || state.naviEffect === 0);
     setPressed(elNEffectMute, eMuted);
     setClass(elNEffectBar, 'is-muted', eMuted);
     var eMax = Math.max(1, state.naviEffectMax || 45);
     var ePct = eMuted ? 0 : Math.max(0, Math.min(100, Math.round((state.naviEffect / eMax) * 100)));
-    elNEffectFill.style.width = ePct + '%';
-    elNEffectVal.textContent = String(eMuted ? 0 : state.naviEffect);
+    setFill(elNEffectFill, ePct);
+    setText(elNEffectVal, String(eMuted ? 0 : state.naviEffect));
 
     setPressed(elMemoRec, !!state.voiceRecording);
     setClass(elMemoCard, 'is-recording', !!state.voiceRecording);
     setClass(elMemoCard, 'is-busy', !!state.voiceBusy);
-    elMemoStatus.textContent = state.voiceBusy
+    var memoStr = state.voiceBusy
       ? t('음성 메모 준비 중입니다.')
       : (state.voiceRecording ? t('음성 메모 녹음 중입니다.') : t('음성 메모 녹음 대기 중입니다.'));
+    setText(elMemoStatus, memoStr);
   }
 
   function closeSheet() {
@@ -476,9 +616,10 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   }
 
   function bindBar(cfg) {
-    var dragging = false, timer = 0, lastSent = null, curVal = null;
+    var dragging = false, timer = 0, lastSent = null, curVal = null, barRect = null;
+    clearBarRects.push(function () { barRect = null; });
     function calc(clientX) {
-      var r = cfg.bar.getBoundingClientRect();
+      var r = barRect || cfg.bar.getBoundingClientRect();
       if (!r.width) return 0;
       var ratio = (clientX - r.left) / r.width;
       if (ratio < 0) ratio = 0;
@@ -494,6 +635,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     }
     function move(clientX) {
       var val = calc(clientX);
+      if (val === curVal) return;
       curVal = val;
       lock[cfg.lockKey] = Date.now() + 900;
       cfg.applyLocal(val);
@@ -506,12 +648,14 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
       dragging = true;
       lastSent = null;
       curVal = null;
+      barRect = cfg.bar.getBoundingClientRect();
       cfg.card.classList.add('is-dragging');
       move(clientX);
     }
     function end() {
       if (!dragging) return;
       dragging = false;
+      barRect = null;
       cfg.card.classList.remove('is-dragging');
       flush(true);
     }
@@ -710,61 +854,105 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
     sheet.style.transform = '';
   }, false);
 
+  var lastStateJson = null;
+  var lastDayOn = initDayParam;
+  function applyStateJson(jsonText, skipRender) {
+    var now = Date.now();
+    var locked = now < lock.bright || now < lock.brightAuto || now < lock.nvoice || now < lock.neffect;
+    if (typeof jsonText === 'string' && !locked && jsonText === lastStateJson) return false;
+    var s;
+    try { s = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText; } catch (e) { return false; }
+    if (!s || typeof s !== 'object') return false;
+    lastStateJson = (!locked && typeof jsonText === 'string') ? jsonText : null;
+    if (typeof s.quickWrite === 'boolean') state.quickWrite = s.quickWrite;
+    if (typeof s.soundWrite === 'boolean') state.soundWrite = s.soundWrite;
+    if (typeof s.brightAvailable === 'boolean') state.brightAvailable = s.brightAvailable;
+    if (typeof s.brightMin === 'number') state.brightMin = s.brightMin;
+    if (now >= lock.brightAuto && typeof s.brightAuto === 'boolean') state.brightAuto = s.brightAuto;
+    if (now >= lock.bright && typeof s.brightLevel === 'number') state.brightLevel = s.brightLevel;
+    if (typeof s.audioAvailable === 'boolean') state.audioAvailable = s.audioAvailable;
+    if (typeof s.naviVoiceMin === 'number') state.naviVoiceMin = s.naviVoiceMin;
+    if (typeof s.naviVoiceMax === 'number') state.naviVoiceMax = s.naviVoiceMax;
+    if (typeof s.naviAppMuted === 'boolean') state.naviAppMuted = s.naviAppMuted;
+    if (now >= lock.nvoice) {
+      if (typeof s.naviVoice === 'number') {
+        state.naviVoice = s.naviVoice;
+        if (s.naviVoice > 0) lastVoice = s.naviVoice;
+      }
+      if (typeof s.naviVoiceMuted === 'boolean') state.naviVoiceMuted = s.naviVoiceMuted;
+    }
+    if (typeof s.naviEffectMin === 'number') state.naviEffectMin = s.naviEffectMin;
+    if (typeof s.naviEffectMax === 'number') state.naviEffectMax = s.naviEffectMax;
+    if (now >= lock.neffect) {
+      if (typeof s.naviEffect === 'number') {
+        state.naviEffect = s.naviEffect;
+        if (s.naviEffect > 0) lastEffect = s.naviEffect;
+      }
+      if (typeof s.naviEffectMuted === 'boolean') state.naviEffectMuted = s.naviEffectMuted;
+    }
+    if (typeof s.voiceRecording === 'boolean') state.voiceRecording = s.voiceRecording;
+    if (typeof s.voiceBusy === 'boolean') state.voiceBusy = s.voiceBusy;
+    if (typeof s.rearSleep === 'boolean') state.rearSleep = s.rearSleep;
+    if (typeof s.rearBusy === 'boolean') state.rearBusy = s.rearBusy;
+    if (typeof s.wifiEnabled === 'boolean') state.wifiEnabled = s.wifiEnabled;
+    if (typeof s.wifiBusy === 'boolean') state.wifiBusy = s.wifiBusy;
+    if (!skipRender) render();
+    return true;
+  }
   window.K8QuickSheet = {
+    init: function (lang, dayOn, splitOn, jsonText) {
+      var dirty = false;
+      var nextLang = normLang(lang);
+      if (nextLang !== curLang || (nextLang !== 'ko' && !translatedOnce)) {
+        curLang = nextLang;
+        try { document.documentElement.setAttribute('lang', curLang); } catch (e) {}
+        applyQuickI18n();
+        dirty = true;
+      }
+      var nextDay = dayOn === true;
+      if (lastDayOn !== nextDay) {
+        lastDayOn = nextDay;
+        if (nextDay) document.documentElement.classList.add('day');
+        else document.documentElement.classList.remove('day');
+      }
+      var nextSplit = splitOn === true;
+      if (state.splitOpen !== nextSplit) {
+        state.splitOpen = nextSplit;
+        dirty = true;
+      }
+      if (jsonText && applyStateJson(jsonText, true)) dirty = true;
+      if (dirty) render();
+    },
     state: function (jsonText) {
-      var s;
-      try { s = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText; } catch (e) { return; }
-      if (!s || typeof s !== 'object') return;
-      var now = Date.now();
-      if (typeof s.quickWrite === 'boolean') state.quickWrite = s.quickWrite;
-      if (typeof s.soundWrite === 'boolean') state.soundWrite = s.soundWrite;
-      if (typeof s.brightAvailable === 'boolean') state.brightAvailable = s.brightAvailable;
-      if (typeof s.brightMin === 'number') state.brightMin = s.brightMin;
-      if (now >= lock.brightAuto && typeof s.brightAuto === 'boolean') state.brightAuto = s.brightAuto;
-      if (now >= lock.bright && typeof s.brightLevel === 'number') state.brightLevel = s.brightLevel;
-      if (typeof s.audioAvailable === 'boolean') state.audioAvailable = s.audioAvailable;
-      if (typeof s.naviVoiceMin === 'number') state.naviVoiceMin = s.naviVoiceMin;
-      if (typeof s.naviVoiceMax === 'number') state.naviVoiceMax = s.naviVoiceMax;
-      if (typeof s.naviAppMuted === 'boolean') state.naviAppMuted = s.naviAppMuted;
-      if (now >= lock.nvoice) {
-        if (typeof s.naviVoice === 'number') {
-          state.naviVoice = s.naviVoice;
-          if (s.naviVoice > 0) lastVoice = s.naviVoice;
-        }
-        if (typeof s.naviVoiceMuted === 'boolean') state.naviVoiceMuted = s.naviVoiceMuted;
-      }
-      if (typeof s.naviEffectMin === 'number') state.naviEffectMin = s.naviEffectMin;
-      if (typeof s.naviEffectMax === 'number') state.naviEffectMax = s.naviEffectMax;
-      if (now >= lock.neffect) {
-        if (typeof s.naviEffect === 'number') {
-          state.naviEffect = s.naviEffect;
-          if (s.naviEffect > 0) lastEffect = s.naviEffect;
-        }
-        if (typeof s.naviEffectMuted === 'boolean') state.naviEffectMuted = s.naviEffectMuted;
-      }
-      if (typeof s.voiceRecording === 'boolean') state.voiceRecording = s.voiceRecording;
-      if (typeof s.voiceBusy === 'boolean') state.voiceBusy = s.voiceBusy;
-      if (typeof s.rearSleep === 'boolean') state.rearSleep = s.rearSleep;
-      if (typeof s.rearBusy === 'boolean') state.rearBusy = s.rearBusy;
-      if (typeof s.wifiEnabled === 'boolean') state.wifiEnabled = s.wifiEnabled;
-      if (typeof s.wifiBusy === 'boolean') state.wifiBusy = s.wifiBusy;
-      render();
+      applyStateJson(jsonText, false);
     },
     split: function (on) {
-      state.splitOpen = on === true;
+      var next = on === true;
+      if (state.splitOpen === next) return;
+      state.splitOpen = next;
       render();
     },
     day: function (on) {
-      if (on === true) document.documentElement.classList.add('day');
+      var next = on === true;
+      if (lastDayOn === next) return;
+      lastDayOn = next;
+      if (next) document.documentElement.classList.add('day');
       else document.documentElement.classList.remove('day');
     }
   };
 
+  if (curLang !== 'ko') applyQuickI18n();
   render();
-  window.setTimeout(function () {
+  var openSheet = function () {
+    if (closing) return;
     dim.classList.add('on');
     sheet.classList.add('open');
-  }, 16);
+  };
+  if (window.requestAnimationFrame) {
+    window.requestAnimationFrame(openSheet);
+  } else {
+    window.setTimeout(openSheet, 16);
+  }
 })();
 </script>
 </body>

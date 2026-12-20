@@ -320,6 +320,7 @@ public final class CornerService extends Service {
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setTextZoom(100);
+        settings.setMinimumFontSize(1);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);
@@ -338,7 +339,8 @@ public final class CornerService extends Service {
                 if (!PAGE.equals(url)) return;
                 loaded.evaluateJavascript(
                     "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.language(CornerService.this) + "');"
-                    + "window.K8CornerView.part('" + (isKeys ? "keys" : "media") + "')", null);
+                    + "window.K8CornerView.part('" + (isKeys ? "keys" : "media") + "');"
+                    + "window.K8CornerView.fit && window.K8CornerView.fit()", null);
                 if (isKeys) keysReady = true;
                 else {
                     mediaReady = true;
@@ -363,6 +365,8 @@ public final class CornerService extends Service {
     }
 
     private void handle(String action) {
+        // 순정 앱 위 모서리 단추는 홈·지도와 별도 WebView라 터치 효과음도 여기서 요청한다.
+        if (ThemePrefs.touchBeep(this)) UiBeep.play(this);
         if ("home".equals(action)) openTheme(false, false);
         else if ("menu".equals(action)) openTheme(true, false);
         else if ("back".equals(action)) {
@@ -428,6 +432,13 @@ public final class CornerService extends Service {
             }
             attached = true;
             UsbMusicClient.get(this).setClientActive("corner", true, "usb".equals(media.source));
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    if (!attached) return;
+                    if (keysReady && keys != null) keys.evaluateJavascript("window.K8CornerView && window.K8CornerView.fit && window.K8CornerView.fit()", null);
+                    if (mediaReady && mediaBox != null) mediaBox.evaluateJavascript("window.K8CornerView && window.K8CornerView.fit && window.K8CornerView.fit()", null);
+                }
+            });
             pushMedia();
         } catch (RuntimeException failure) {
             Log.w(TAG, "overlay window was refused", failure);
@@ -466,7 +477,7 @@ public final class CornerService extends Service {
         sentCover = cover;
         mediaBox.evaluateJavascript("window.K8CornerView && window.K8CornerView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
-            + "," + coverArg + "," + (coverSearching && hasCoverSrc && !media.title.isEmpty()) + ")", null);
+            + "," + coverArg + "," + (coverSearching && hasCoverSrc && !media.title.isEmpty()) + "," + quote(media.source) + ")", null);
     }
 
     @SuppressWarnings("deprecation")
@@ -500,6 +511,6 @@ public final class CornerService extends Service {
     }
 
     private static String quote(String value) {
-        return JSONObject.quote(value).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+        return WebJs.quote(value);
     }
 }

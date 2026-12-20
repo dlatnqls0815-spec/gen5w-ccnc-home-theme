@@ -8,11 +8,10 @@
 
 **Tema de inicio ccNC de nueva generación para vehículos Hyundai · Kia Gen5W (1920×720) — Todos los modelos compatibles**
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.17-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
-[![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-Todos%20Hyundai%20%C2%B7%20Kia-1f6feb?style=for-the-badge)](#-vehículos-compatibles--todos-los-modelos-gen5w)
+[![Apoyar con KakaoPay](https://img.shields.io/badge/%E2%98%95_Apoyar_con_KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.140-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![USB Todo en Uno](https://img.shields.io/badge/%F0%9F%8E%81_USB_Todo_en_Uno-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-soporte-multilingüe-한국어--english--español)
-[![User Guide](https://img.shields.io/badge/Gu%C3%ADa%20de%20uso-Gestos%20%C2%B7%20Mosaicos%20%C2%B7%20Clima-0969da?style=for-the-badge)](#-guía-de-uso)
-[![Live Demo](https://img.shields.io/badge/Demo%20en%20vivo-Probar%20en%20navegador-d0662e?style=for-the-badge)](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
 
 <br/>
 
@@ -32,14 +31,18 @@
 
 ---
 
-## ⬇️ Descarga e instalación rápida (`v1.0.17`, 2026-12-11)
+## ⬇️ Descarga e instalación rápida (`v1.0.140` · Módulo dividido `1.0.69`)
 
 | Archivo | Uso |
 |---|---|
-| [**Última versión oficial (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | Enlace siempre actualizado a la última versión ✅ estable (**usa este enlace para compartir**) |
-| [**Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip?raw=1) | Paquete completo de instalación USB para NEMESIS (app del tema + servicio auxiliar para cambio de pista, AA/CarPlay, selección de coordenadas en mapa y registros de diagnóstico) |
-| [**k8home-1.0.17.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.17/k8home-1.0.17.apk) | APK independiente del tema (instalación sin el módulo auxiliar) |
-| [**🌐 Demo web en vivo (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | Prueba las pantallas, temas e idiomas directamente desde el navegador del PC o móvil |
+| [**`Make-K8-USB.bat` (Creador USB en 1 clic)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat) | Haz doble clic en Windows con una memoria USB FAT32 conectada para preparar el USB Todo en Uno automáticamente |
+| [**`Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip) | Paquete Todo en Uno (Tema `1.0.140` + Widgets de pantalla dividida HMG `1.0.69` opcionales + Mapa 2D de Corea) |
+| [**`Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip) | Paquete USB del tema + servicio auxiliar (para actualizaciones rápidas) |
+| [**`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) | Módulo opcional de pantalla dividida HMG (requiere HMG-API 1.0.2+, basado en `blackr`/`neev-c5g`) |
+| [**`k8home-1.0.140.apk`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/k8home-1.0.140.apk) | APK independiente del tema |
+| [**Última versión oficial (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | Enlace siempre actualizado a la última versión ✅ estable |
+
+> **Créditos y licencias**: El módulo opcional de widgets de pantalla dividida HMG (`1.0.69`) es una derivación gratuita y no comercial basada en [`blackr` (`neev-c5g`) — New Generation Theme for 5W](https://github.com/neev-c5g/new-gen-theme-for-5w) y [Custom Split Widgets for 5W](https://github.com/neev-c5g/custom-split-widgets-5w). Los datos del mapa 2D sin conexión son © OpenStreetMap contributors (ODbL 1.0). Consulta el registro completo con imágenes en [README.md](README.md).
 
 ### Instalación por USB (3 pasos)
 1. Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip` y copia las carpetas `NEMESIS.data` y `packages` en la raíz de una memoria USB *(haz copia de seguridad de tu `NEMESIS.data` anterior si ya existe)*.

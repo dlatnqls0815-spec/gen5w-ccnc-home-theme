@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ccNC 홈 지도 · PC 시안</title>
+<style>
+*{box-sizing:border-box}body{background:#0c1018;color:#ecf6ff;font:16px/1.55 "Malgun Gothic",sans-serif;margin:0;min-height:100vh;display:grid;place-items:center}main{width:min(96vw,1000px);padding:3vw 2vw}header,section,div{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}h1{font-size:clamp(21px,3vw,30px);margin:0}small{color:#5be6d6;letter-spacing:.05em}canvas{margin:24px 0;width:100%;display:block;border:1px solid #425267;border-radius:14px}button{color:inherit;font:inherit;background:#171e2c;border:1px solid #364458;border-radius:24px;padding:9px 18px;cursor:pointer}button[aria-pressed=true]{background:#15363a;border-color:#3c9eae;color:#87e8e1}label{display:flex;align-items:center;gap:12px}input{accent-color:#3c9eae;width:clamp(100px,16vw,220px)}p{color:#a5b6c7;font-size:14px;margin:24px 0 0}
+</style>
+<main>
+<header><h1>홈 지도 · 주행 방향 2D</h1><small>PC 미리보기</small></header>
+<canvas aria-label="가상 중앙로 교차로의 2D 지도" id="map"></canvas>
+<section><div><button aria-pressed="false" id="day">주간</button><button aria-pressed="true" id="names">건물명</button><button aria-pressed="true" id="guide">길안내</button></div>
+<label>회전까지 <input type="range" min="10" max="150" step="5" value="120" id="distance"><output id="meters">120 m</output></label></section>
+<p>가상 도로와 건물로 직접 그린 예시입니다. 슬라이더를 움직이면 차량 위치와 회전 안내 거리가 바뀝니다.</p></main>
+<script>
+const el=id=>document.getElementById(id);
+function draw(){
+const can=el('map'),active=id=>el(id).getAttribute('aria-pressed')==='true';
+const day=active('day'),names=active('names'),guide=active('guide'),distance=Number(el('distance').value);
+el('meters').textContent=distance+' m';
+can.width=1220;can.height=492;
+const c=can.getContext('2d');c.scale(2,2);c.lineJoin=c.lineCap='round';
+const tone=(a,b)=>day?a:b;
+const road=tone('#fff','#414f63'),edge=tone('#bec8d4','#171f30'),land=tone('#eceae6','#171f2a'),ink=tone('#364860','#e5ecfb');
+function rect(x,y,w,h,col,r=1){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=col;c.fill()}
+function stroke(p,w,col){c.strokeStyle=col;c.lineWidth=w;c.stroke(new Path2D(p))}
+function fill(p,col){c.fillStyle=col;c.fill(new Path2D(p))}
+function label(str,x,y,s=13,col=ink,weight=600,halo=true){
+c.font=weight+' '+s+'px "Malgun Gothic",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=col;
+if(halo){c.strokeStyle=tone('#f7f9fc','#1a2433');c.lineWidth=3;c.strokeText(str,x,y)}c.fillText(str,x,y)}
+rect(0,0,610,246,land);
+let seed=9;const rand=()=>((seed=seed*16807%2147483647)/2147483647);
+const block=tone('#dedbd7','#222c39');
+for(let y=-7;y<255;y+=23)for(let x=-15;x<610;){let w=12+rand()*25;if(rand()>.16)rect(x,y,w,12+rand()*8,block,1.5);x+=5+w}
+fill('M0 83L62 88L100 112L102 157L78 192L0 230Z',tone('#b9e2c7','#224d46'));
+fill('M350 181L404 163L457 198L467 246L365 246Z',tone('#bce4c8','#254e45'));
+let river='M-5 221Q122 165 101 97Q89 50 175 -22';
+stroke(river,45,tone('#c9e8d3','#284a49'));stroke(river,26,tone('#8bd1f0','#275574'));
+let minor=['M-5 62L64 62L74 86M-5 151L60 106L60 86','M185 -5V166L240 247','M245 -5V248M355 -5V146L400 248','M420 -5V149L480 248M520 -5V160L602 245','M160 27H630M141 133H466L620 101M160 221H321L637 145','M60 255L128 178L154 92L164 -10M473 -5V80M572 -10V127'];
+let main=['M-15 86H620','M302 265V-10','M-9 255L123 177Q144 166 170 166H406Q432 166 471 153L628 121','M486 270L460 212Q450 192 454 174L481 72L495 -10'];
+for(const p of minor){stroke(p,5.8,tone('#cbd4df','#202938'));stroke(p,4.2,tone('#fbfdff','#455367'))}
+for(const p of main)stroke(p,19,edge);
+for(const p of main)stroke(p,16,road);
+for(const p of main)stroke(p,1.2,tone('#c4ccd6','#808ea3'));
+for(const [x,y,w,h] of [[194,35,42,37],[367,39,45,32],[191,102,47,23],[325,183,26,32],[489,179,45,30],[545,168,44,30]]){
+rect(x,y,w,h,tone('#b6c7d8','#47556d'),2);rect(x+2,y+2,w-4,h-5,tone('#ced9e5','#3f4c63'),2)}
+if(guide){const rte='M302 192V98Q302 86 315 86H628';
+stroke(rte,13,'#267880');stroke(rte,10,'#38a3ad');
+stroke('M302 126V105Q302 86 320 86H358',6,'#354550');stroke('M302 126V105Q302 86 320 86H358',4,'#fff');
+fill('M352 78L369 86L352 94Z','#354550');fill('M354 80L366 86L354 92Z','#fff');stroke('M302 145l-3 4m3 -4l3 4',1.8,'#fff');
+for(const x of [405,462,519,576])stroke('M'+x+' 83l4 3 -4 3',1.9,'#fff');
+}
+if(names){label('한빛아파트',217,54);label('중앙병원',387,54,13,tone('#a74448','#ffada9'));label('문화센터',214,119);
+label('수변공원',50,132,13,tone('#207953','#a6e4cb'));label('시청별관',397,116);
+label('한빛초등학교',204,198);label('중앙공원',406,211,13,tone('#207953','#a6e4cb'));label('새빛타워',537,179);
+label('시청로',349,165,11,tone('#607488','#d2dbea'),500,false);
+}
+c.save();c.translate(302,86+distance*104/120);c.shadowColor='#0919308c';c.shadowBlur=9;
+c.beginPath();c.arc(0,0,18,0,6.3);c.fillStyle='#197675';c.fill();c.shadowBlur=0;
+c.beginPath();c.arc(0,0,15.8,0,6.3);c.fillStyle='#f6f9fa';c.fill();
+fill('M0 -12L10 9L0 5L-10 9Z','#197675');c.restore();
+label('48',34,31,31,day?'#192537':'#ffffff',700);
+if(guide){rect(483,9,118,63,'#10263f',10);stroke('M503 54V36Q503 29 509 29H524M516 20L525 29L516 38',4.5,'#47cbbe');
+label(String(distance),552,31,23,'white',700,false);label('m',583,34,15,'#edf5ff',500,false);label('중앙로',562,55,14,'#f2f6ff',600,false);
+}
+label('50 m',571,217,11,ink);stroke('M550 226v4h42v-4',1.7,ink);
+
+}
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');draw()});
+el('distance').oninput=draw;draw();
+</script></html>

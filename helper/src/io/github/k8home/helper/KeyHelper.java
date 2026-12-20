@@ -53,8 +53,9 @@ public final class KeyHelper {
      * the stock launcher opens them the same way. Fixed components only.
      */
     static final int AA = 1002, CARPLAY = 1003;
+    static final int WEATHER = 1004;   // 1.0.19: 순정 날씨(Kia Connect) 화면 — 내보내지 않은 활동이라 테마가 직접 못 연다
     /** "log": 테스터 진단 로그를 USB 에 저장(saveLog). */
-    static final int SAVE_LOG = 1004;
+    static final int SAVE_LOG = 1050; // WEATHER(1004)와 겹치면 로그 대신 날씨가 열린다.
     /**
      * "navistate" / "navistate split": 상주 ExSL 로그 워처로 순정 내비의 현재 상태(map / pick 1111 /
      * route-sel / sub <씬> / unknown / not-navi)를 1ms 안에 돌려준다.
@@ -85,6 +86,9 @@ public final class KeyHelper {
     static final long PICK_VALID_MS = 14000;
     // 상주 ExSL 워처: 스크롤 모드 안전 상한(순정 15~18초 + 여유), 유휴 자동 정지(120초), 초기 버퍼 워밍업(250ms).
     static final long EXSL_SCROLL_MAX_MS = 25000;
+    /** 검색 결과 장소를 지도에 띄운 순정 화면(하단 4단추, 4번째는 주차장). */
+    static final String POI_RESULT_SCENE = "Search_Places_Result";
+    private static final String POI_PREVIEW_SCENE = "Map_Preview";
     static final long EXSL_IDLE_STOP_MS = 120000;
     static final long EXSL_WARMUP_MS = 250;
     // 워처 멈춤 감시: 실차(2026-12-03 16:47~, 재부팅 뒤) 도우미의 "logcat -s ExSL:I" 가 살아 있는데 줄을 하나도 안 내보내
@@ -120,6 +124,9 @@ public final class KeyHelper {
     private static long exslLastQueryAt;
     private static int exslScrollMode;
     private static long exslScrollAt;
+    /** 1.0.81: 지도에서 POI(장소·시설물)를 찍었는지 여부(pickPOISymbol / pickingType(1) / Preview 스크롤).
+     *  true 면 순정 하단 4번째 단추가 '주차장'("poi 1111"), false 면 '주변 검색'("pick 1111"). */
+    private static boolean exslPickPoi;
     private static String exslScene = "";
     private static boolean exslSubScreen;
     private static boolean exslWaitingRoute;
@@ -129,6 +136,7 @@ public final class KeyHelper {
     private static int exslWarmupThreads;
     static final String AA_COMPONENT = "com.google.android.projection.sink/.ui.MainActivity";
     static final String CARPLAY_COMPONENT = "com.daudio.app.dipo/.ui.DipoActivity";
+    static final String WEATHER_COMPONENT = "com.hkmc.telematics.Weather/.ui.WeatherActivity";
     static final float GUIDE_X = 1850f, GUIDE_Y = 675f;
     static final float GUIDE_SPLIT_X = 1210f, GUIDE_SPLIT_Y = 675f;
     /**
@@ -270,6 +278,14 @@ public final class KeyHelper {
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
         }
+        if (trimmed.equals("bodyfuel")) {
+            out.write((NaviInfoWatch.queryFuel() + "\n").getBytes("US-ASCII"));
+            return false;
+        }
+        if (trimmed.equals("navtbt")) {   // 1.0.43: 홈 지도 카드 회전 안내(NaviInfoWatch 다음 회전, 읽기만, UTF-8 한 줄)
+            out.write((NaviInfoWatch.queryTbt() + "\n").getBytes("UTF-8"));
+            return false;
+        }
         if (trimmed.equals("navinfo")) {   // 1.0.7: 순정 지도 주야간 + EV 도착 배터리(NaviInfoWatch, 읽기만)
             out.write((NaviInfoWatch.query() + "\n").getBytes("US-ASCII"));
             return false;
@@ -328,12 +344,13 @@ public final class KeyHelper {
                 return false;
             }
             sendBackKey();
-        } else if (code == AA || code == CARPLAY) {
+        } else if (code == AA || code == CARPLAY || code == WEATHER) {
             final int startCode = code;
             new Thread(new Runnable() {
                 @Override public void run() {
                     try {
                         if (startCode == AA) startActivity(AA_COMPONENT);
+                        else if (startCode == WEATHER) startActivity(WEATHER_COMPONENT);
                         // test141: 순정 런처(Launcher_WP3)는 DipoActivity 를 CarPlayMode=2·EXTRA_TAB_VALUE=-1 을 실어 연다.
                         else startActivity(CARPLAY_COMPONENT, "--ei", "CarPlayMode", "2", "--ei", "EXTRA_TAB_VALUE", "-1");
                         out.write("ok\n".getBytes("US-ASCII"));
@@ -374,11 +391,12 @@ public final class KeyHelper {
             }
             lastPickTapAt = SystemClock.elapsedRealtime();
             // 목적지 설정(0)·경유지 추가(1)는 경로 탐색/경유지로 빠져나가므로 스크롤 모드를 닫는다.
-            // 위치 저장(2)·주변 검색(3)은 돌아왔을 때 순정 십자선이 살아 있으므로 강제로 지우지 않는다.
+            // 위치 저장(2)·주변 검색/주차장(3)은 돌아왔을 때 순정 십자선이 살아 있으므로 강제로 지우지 않는다.
             if (index == 0 || index == 1) {
                 synchronized (exslLock) {
                     exslScrollMode = 0;
                     exslScrollAt = 0;
+                    exslPickPoi = false;
                 }
             }
         } else if (code > ROUTE_TAP && code <= ROUTE_TAP + ROUTE_LABELS.length) {
@@ -2066,6 +2084,7 @@ public final class KeyHelper {
         if ("back".equals(s)) return BACK;
         if ("aa".equals(s)) return AA;
         if ("carplay".equals(s)) return CARPLAY;
+        if ("weather".equals(s)) return WEATHER;
         if ("log".equals(s)) return SAVE_LOG;
         if ("navmenu".equals(s)) return NAVI_MENU;
         if ("navmenu split".equals(s)) return NAVI_MENU_SPLIT;
@@ -2086,6 +2105,14 @@ public final class KeyHelper {
         return readNaviState(split);
     }
 
+    // exslLock 안에서만 호출. 실차 12-20: 검색 결과 목록 다음 Map_Preview는 이미 장소 지도다.
+    // 검색 때의 screen=2 방송이 남아도 지도에서 장소를 직접 찍었을 때처럼 4단추를 표시한다.
+    private static String placeSceneReply() {
+        if (!exslSubScreen || exslWaitingRoute) return null;
+        if (POI_PREVIEW_SCENE.equals(exslScene)) return "poi 1111";
+        return POI_RESULT_SCENE.equals(exslScene) ? "poi-scene 1111" : null;
+    }
+
     /** 메모리상의 ExSL 상태를 해석해 응답 문자열을 만든다(순정 내비가 앞임을 확인한 뒤 호출). */
     static String readNaviState(boolean split) {
         lastStateSplit = split;
@@ -2095,6 +2122,17 @@ public final class KeyHelper {
         }
         synchronized (exslLock) {
             if (!everSawExsl || exslBlind) return "unknown";
+            // 1.0.81: Search_Places_Result 는 검색 결과 목록(screen=2, 목적지 설정 중)과 장소 지도(screen=1)에 모두 쓰일 수 있다.
+            // 직접 지도 위에서 POI/좌표를 찍은 경우("poi 1111")와 구분해 "poi-scene 1111" 로 돌려주어,
+            // NavBarService 가 screen=2(목적지 설정 목록)에서는 하단바를 띄우지 않고 지도 화면(screen=1)에서만 띄우게 한다.
+            String place = placeSceneReply();
+            if (place != null) {
+                long tapAt = lastPickTapAt;
+                long now = SystemClock.elapsedRealtime();
+                if (tapAt > 0 && now - tapAt < 400) return "map";   // 방금 누름: 화면이 바뀌는 중(떼지 않음)
+                if (!fillStockPickPoints(split, now, currentPickGen)) return "map";
+                return place;
+            }
             if (exslSubScreen) return "sub " + sanitizeToken(exslScene);
             // 하단바를 3버튼으로 바꾸는 "route-sel" 은 경로 개요 화면에서 경로 선택을 기다릴 때만. 다른 화면에서 켜진 대기
             // (setMapScrollMode Overview 줄만 온 경우 등)는 예전처럼 하위 화면으로 알려 하단바를 떼게 한다.
@@ -2105,10 +2143,11 @@ public final class KeyHelper {
                     long tapAt = lastPickTapAt;
                     if (tapAt > 0 && now - tapAt < 400) return "map";
                     if (!fillStockPickPoints(split, now, currentPickGen)) return "map";
-                    return "pick 1111";
+                    return exslPickPoi ? "poi 1111" : "pick 1111";
                 }
                 exslScrollMode = 0;
                 exslScrollAt = 0;
+                exslPickPoi = false;
             }
             return "map";
         }
@@ -2157,15 +2196,21 @@ public final class KeyHelper {
         }
         synchronized (exslLock) {
             if (everSawExsl) {
+                String place = placeSceneReply();
+                if (place != null) {
+                    if (!fillStockPickPoints(split, startedAt, gen)) return "none";
+                    return place;
+                }
                 if (exslSubScreen || exslWaitingRoute) return "sub";
                 if (exslScrollMode == 1) {
                     long now = SystemClock.elapsedRealtime();
                     if (now - exslScrollAt <= EXSL_SCROLL_MAX_MS) {
                         if (!fillStockPickPoints(split, startedAt, gen)) return "none";
-                        return "ok 1111";
+                        return exslPickPoi ? "poi 1111" : "ok 1111";
                     }
                     exslScrollMode = 0;
                     exslScrollAt = 0;
+                    exslPickPoi = false;
                 }
                 return "none";
             }
@@ -2458,6 +2503,7 @@ public final class KeyHelper {
         exslProcess = null;
         exslScrollMode = 0;
         exslScrollAt = 0;
+        exslPickPoi = false;
         exslScene = "";
         exslSubScreen = false;
         exslWaitingRoute = false;
@@ -2504,19 +2550,31 @@ public final class KeyHelper {
                     && line.indexOf("_eScreenID(1)") >= 0) {
                 String scene = extractParenValue(line, "_eSceneID(");
                 if (scene.length() > 0 && !isDigitsOnly(scene)) {
+                    boolean changed = !scene.equals(exslScene);
                     if ("Map_Normal".equals(scene)) {
                         exslSubScreen = false;
                         exslWaitingRoute = false;
+                        if (changed) { exslScrollMode = 0; exslScrollAt = 0; exslPickPoi = false; }
                     } else if ("Map_Overview".equals(scene) && exslWaitingRoute) {
                         // _isWaitingSelectRoute(1) 가 Map_Overview 보다 먼저 온 경우에도 경로 선택(route-sel) 유지
                         exslSubScreen = false;
+                        exslScrollMode = 0;
+                        exslScrollAt = 0;
+                        exslPickPoi = false;
                     } else {
                         // 씬 줄은 바뀔 때만 찍히므로 오래됐어도 마지막 줄이 지금 화면이다. 나이를 따지면 설정·검색에 1분 넘게
                         // 머문 뒤 워처가 다시 읽을 때 "지도"로 잘못 알아 하단바가 그 화면을 덮었다(검수 2026-12-01).
                         // 오래된 줄 무시는 잠깐 상태인 스크롤 모드·경로 선택 줄에만 쓴다.
                         exslSubScreen = true;
+                        exslScrollMode = 0;
+                        exslScrollAt = 0;
+                        exslPickPoi = false;
+                        if (!"Map_Overview".equals(scene) && !"Route_SettingOption".equals(scene)
+                                && !"Route_Edit".equals(scene)) {
+                            exslWaitingRoute = false;
+                        }
                     }
-                    if (!scene.equals(exslScene)) {
+                    if (changed) {
                         exslScene = scene;
                         sceneLog = "exsl scene -> " + scene;
                     }
@@ -2530,38 +2588,65 @@ public final class KeyHelper {
             else if (line.indexOf("top scene updated: screen(1)") >= 0) {
                 String scene = extractParenValue(line, "updateScene(");
                 if (scene.length() > 0 && !isDigitsOnly(scene)) {
+                    boolean changed = !scene.equals(exslScene);
                     if ("Map_Normal".equals(scene)) {
                         exslSubScreen = false;
                         exslWaitingRoute = false;
+                        if (changed) { exslScrollMode = 0; exslScrollAt = 0; exslPickPoi = false; }
                     } else if ("Map_Overview".equals(scene) && exslWaitingRoute) {
                         exslSubScreen = false;
+                        exslScrollMode = 0;
+                        exslScrollAt = 0;
+                        exslPickPoi = false;
                     } else {
                         exslSubScreen = true;
+                        exslScrollMode = 0;
+                        exslScrollAt = 0;
+                        exslPickPoi = false;
+                        if (!"Map_Overview".equals(scene) && !"Route_SettingOption".equals(scene)
+                                && !"Route_Edit".equals(scene)) {
+                            exslWaitingRoute = false;
+                        }
                     }
-                    if (!scene.equals(exslScene)) {
+                    if (changed) {
                         exslScene = scene;
                         sceneLog = "exsl scene -> " + scene;
                     }
                 }
             }
 
-            // ② 지도 위치선택(스크롤 모드) — Front 세션 + Mainview만 (SplitWidget / Enter(4) / m_eSessionType(4) 제외)
+            // ② 지도 위치선택(스크롤 모드·POI 피킹) — Front 세션의 Mainview / Preview / PreviewSearchResult
+            // (SplitWidget / Overview / Enter(4) / m_eSessionType(4) 제외)
             int scrollMatch = -1;
             boolean mainviewMap = false;
+            boolean previewActivity = line.indexOf("activity(Preview)") >= 0
+                    || line.indexOf("activity(PreviewSearchResult)") >= 0;
+            boolean pickActivity = line.indexOf("activity(Mainview)") >= 0 || previewActivity;
             if (line.indexOf("setScrollMode") >= 0
                     && line.indexOf("session(Front)") >= 0
-                    && line.indexOf("activity(Mainview)") >= 0) {
-                mainviewMap = true;
-                if (line.indexOf("_bScrollMode(1)") >= 0) scrollMatch = 1;
-                else if (line.indexOf("_bScrollMode(0)") >= 0) scrollMatch = 0;
+                    && pickActivity) {
+                if (line.indexOf("_bScrollMode(1)") >= 0) {
+                    mainviewMap = true;
+                    scrollMatch = 1;
+                    if (previewActivity) {
+                        if (!tsParsed) {
+                            ts = parseLogcatTime(line);
+                            tsParsed = true;
+                            stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                        }
+                        if (!stale) exslPickPoi = true;
+                    }
+                } else if (line.indexOf("_bScrollMode(0)") >= 0) {
+                    scrollMatch = 0;
+                }
             } else if (line.indexOf("releaseScrollMode") >= 0
                     && line.indexOf("session(Front)") >= 0
-                    && line.indexOf("activity(Mainview)") >= 0) {
-                mainviewMap = true;
+                    && pickActivity) {
                 scrollMatch = 0;
             } else if (line.indexOf("ScrollCursor") >= 0) {
                 if (line.indexOf("Enter(0) : setElementVisible ScrollCursor 1") >= 0
                         || (line.indexOf("m_eSessionType(0)") >= 0 && line.indexOf("_bShow(1)") >= 0)) {
+                    mainviewMap = true;
                     scrollMatch = 1;
                 } else if (line.indexOf("Enter(0) : setElementVisible ScrollCursor 0") >= 0
                         || (line.indexOf("m_eSessionType(0)") >= 0 && line.indexOf("_bShow(0)") >= 0)) {
@@ -2570,9 +2655,44 @@ public final class KeyHelper {
             } else if (line.indexOf("onCurrentTopAppChanged") >= 0
                     && line.indexOf("session(Front)") >= 0
                     && line.indexOf("activity(Mainview)") >= 0) {
-                mainviewMap = true;
-                if (line.indexOf("isScrollMode(1)") >= 0) scrollMatch = 1;
-                else if (line.indexOf("isScrollMode(0)") >= 0) scrollMatch = 0;
+                if (line.indexOf("isScrollMode(1)") >= 0) {
+                    mainviewMap = true;
+                    scrollMatch = 1;
+                } else if (line.indexOf("isScrollMode(0)") >= 0) {
+                    scrollMatch = 0;
+                }
+            } else if (line.indexOf("pickPOISymbol") >= 0
+                    && line.indexOf("session(Front)") >= 0
+                    && pickActivity) {
+                // 1.0.81(실차 로그 car-live-test95.txt:196176): 지도에서 POI/시설물을 찍으면 pickPOISymbol + pickingType(1) 이 찍히고
+                // 순정 하단에 [목적지 설정 | 경유지 추가 | 위치 저장 | 주차장] 4버튼이 뜬다.
+                if (!tsParsed) {
+                    ts = parseLogcatTime(line);
+                    tsParsed = true;
+                    stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                }
+                if (!stale) {
+                    exslPickPoi = true;
+                    mainviewMap = true;
+                    scrollMatch = 1;
+                }
+            } else if (line.indexOf("syncMultiPOIList") >= 0
+                    && line.indexOf("session(Front)") >= 0
+                    && pickActivity) {
+                if (line.indexOf("pickingType(1)") >= 0) {
+                    if (!tsParsed) {
+                        ts = parseLogcatTime(line);
+                        tsParsed = true;
+                        stale = ts > 0 && nowWall - ts > EXSL_STALE_MS;
+                    }
+                    if (!stale) {
+                        exslPickPoi = true;
+                        mainviewMap = true;
+                        scrollMatch = 1;
+                    }
+                } else if (line.indexOf("pickingType(0)") >= 0) {
+                    exslPickPoi = false;
+                }
             }
             // 스크롤 모드가 끝나는 줄(releaseScrollMode·_bScrollMode(0)·isScrollMode(0))은 지도에서 하위 화면으로 넘어갈 때도
             // 찍히므로 지도 복귀 증거로 쓰지 않는다(검수 2026-12-01). 지도에서 스크롤 모드가 켜질 때만 확실하다.
@@ -2602,6 +2722,7 @@ public final class KeyHelper {
                 }
                 scrollLog = setScrollStateLocked(1, eventNow);
             } else if (scrollMatch == 0) {
+                exslPickPoi = false;
                 scrollLog = setScrollStateLocked(0, 0);
             }
 
@@ -2986,7 +3107,7 @@ public final class KeyHelper {
                 try {
                     writeLog(file, stamp);
                     log("log saved " + file + " (" + file.length() + " bytes)");
-                    return "ok " + dir.substring(dir.lastIndexOf('/') + 1);
+                    return "ok " + dir.substring(dir.lastIndexOf('/') + 1) + " " + file.getName();
                 } catch (Exception e) {
                     log("log save " + dir + ": " + e);
                     file.delete();
@@ -3010,7 +3131,7 @@ public final class KeyHelper {
                 UsbCopier.copy(staged, out);
                 log("log saved " + out + " (" + out.length() + " bytes)");
                 staged.delete();
-                return "ok " + dir.substring(dir.lastIndexOf('/') + 1);
+                return "ok " + dir.substring(dir.lastIndexOf('/') + 1) + " " + staged.getName();
             } catch (Exception e) {
                 log("log save " + dir + ": " + e);
                 out.delete();
@@ -3019,7 +3140,7 @@ public final class KeyHelper {
         // 2차: keys.sh 가 띄운 UsbCopier(uid=1000, gid=1023 media_rw)에 핸드오프
         String viaCopier = handoffToUsbCopier(box, staged, dirs.isEmpty() ? 2000L : 8000L);
         if (viaCopier != null) {
-            return "ok " + viaCopier;
+            return "ok " + viaCopier + " " + staged.getName();
         }
         // 3차: UsbCopier 실패/미응답 시 HomeActivity(gid=1015 sdcard_rw)가 logpull 로 받아 /storage/usb* 또는 내부 백업에 쓰게 함
         if (staged.isFile() && staged.length() > 0) {
@@ -3096,9 +3217,12 @@ public final class KeyHelper {
         }
         new Thread(new Runnable() {
             @Override public void run() {
-                File f = new File(USB_LOG_BOX, name);
+                File box = new File(USB_LOG_BOX);
+                File f = new File(box, name);
                 try {
-                    if (!f.isFile() || !f.getCanonicalPath().equals(f.getAbsolutePath())) {
+                    File canonBox = box.getCanonicalFile();
+                    File canonFile = f.getCanonicalFile();
+                    if (!f.isFile() || !canonBox.equals(canonFile.getParentFile()) || !name.equals(canonFile.getName())) {
                         out.write("none\n".getBytes("US-ASCII"));
                         out.flush();
                         return;
@@ -3129,7 +3253,7 @@ public final class KeyHelper {
         return true;
     }
 
-    /** /proc/mounts 의 쓰기 가능 USB 자리(/storage/usbN 먼저, 그다음 /mnt/media_rw/usbN). */
+    /** /proc/mounts 의 쓰기 가능 실제 USB 자리(/storage/usbN 먼저, 그다음 /mnt/media_rw/usbN). tmpfs 등 의사 파일시스템 제외. */
     static java.util.List<String> usbDirs() {
         java.util.List<String> storage = new java.util.ArrayList<>(), raw = new java.util.ArrayList<>();
         try {
@@ -3138,12 +3262,16 @@ public final class KeyHelper {
                 String line;
                 while ((line = r.readLine()) != null) {
                     String[] f = line.split(" ");
-                    if (f.length < 2) continue;
-                    if (f.length >= 4 && isReadOnlyMount(f[3])) continue;
-                    if ((f[1].matches("/storage/usb[0-9]+") || f[1].matches("/storage/udisk[0-9]*")) && !storage.contains(f[1])) {
-                        storage.add(f[1]);
-                    } else if ((f[1].matches("/mnt/media_rw/usb[0-9]+") || f[1].matches("/mnt/media_rw/udisk[0-9]*")) && !raw.contains(f[1])) {
-                        raw.add(f[1]);
+                    if (f.length < 4) continue;
+                    String mp = f[1], fs = f[2], opts = f[3];
+                    if (isPseudoFs(fs) || isReadOnlyMount(opts)) continue;
+                    if ((mp.matches("/storage/usb[0-9]+") || mp.matches("/storage/udisk[0-9]*")
+                            || mp.matches("/mnt/usb[0-9]*") || mp.startsWith("/mnt/usb_storage"))
+                            && !storage.contains(mp)) {
+                        storage.add(mp);
+                    } else if ((mp.matches("/mnt/media_rw/usb[0-9]+") || mp.matches("/mnt/media_rw/udisk[0-9]*"))
+                            && !raw.contains(mp)) {
+                        raw.add(mp);
                     }
                 }
             } finally {
@@ -3154,6 +3282,12 @@ public final class KeyHelper {
         }
         storage.addAll(raw);
         return storage;
+    }
+
+    private static boolean isPseudoFs(String fs) {
+        return "tmpfs".equals(fs) || "rootfs".equals(fs) || "sysfs".equals(fs)
+            || "proc".equals(fs) || "devtmpfs".equals(fs) || "cgroup".equals(fs)
+            || "debugfs".equals(fs) || "usbfs".equals(fs);
     }
 
     private static boolean isReadOnlyMount(String opts) {
@@ -3169,6 +3303,8 @@ public final class KeyHelper {
         try {
             out.write(("K8 ccNC 진단 로그 " + stamp + "\n").getBytes("UTF-8"));
             section(out, "theme version", new String[] {"dumpsys", "package", "io.github.k8home"}, "versionName");
+            section(out, "split version", new String[] {"dumpsys", "package", "kr.blackr.customsplit"}, "versionName");
+            section(out, "mounts", new String[] {"cat", "/proc/mounts"}, null);
             section(out, "focus", new String[] {"dumpsys", "window", "windows"}, "mCurrentFocus");
             // logcat 은 몇 분이면 밀려나니, 그때 상태도 같이 남긴다(검수). 개인정보(주소·기기 이름)는 없다.
             section(out, "theme services", new String[] {"dumpsys", "activity", "services", "io.github.k8home"}, null);

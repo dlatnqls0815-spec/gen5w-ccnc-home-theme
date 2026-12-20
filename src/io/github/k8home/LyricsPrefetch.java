@@ -56,7 +56,6 @@ final class LyricsPrefetch {
     private final Handler debounceHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService historyWorker = Executors.newSingleThreadExecutor();
     private final ExecutorService prefetchWorker = Executors.newSingleThreadExecutor();
-    private final Object pendingLock = new Object();
     private final Object historyIoLock = new Object();
     private volatile Listener listener;
     private volatile boolean running, stopRequested;
@@ -66,33 +65,82 @@ final class LyricsPrefetch {
     private volatile int storedCountCache = -1, historyCountCache = -1;
     private volatile String phase = "";
     private volatile long lastPushAt;
-    private String lastNotedKey = "";
-    private String pendingTitle = "", pendingArtist = "";
-    private int pendingSeconds;
+    /**
+     * 1.0.78: notePlayed() 디바운스 상태 머신.
+     * 같은 곡의 0.3~1초 위치 방송이 들어와도 이미 예약된 1초 타이머를 리셋하지 않아
+     * 자주 듣는 곡이 끝내 기록·저장되지 않던 무한 디바운스 문제를 막는다.
+     */
+    static final class NoteDebounce {
+        static final class Commit {
+            final String title, artist, key;
+            final int seconds;
+
+            Commit(String title, String artist, String key, int seconds) {
+                this.title = title;
+                this.artist = artist;
+                this.key = key;
+                this.seconds = seconds;
+            }
+        }
+
+        private String lastNotedKey = "";
+        private int lastNotedSeconds;
+        private String pendingTitle = "", pendingArtist = "";
+        private int pendingSeconds;
+        private boolean scheduled;
+
+        /** 타이머를 (재)예약해야 하면 true, 기존 예약을 유지하거나 이미 기록된 곡이면 false. */
+        synchronized boolean offer(String cleanTitle, String cleanArtist, int seconds) {
+            String nextArtist = cleanArtist;
+            int nextSeconds = seconds;
+            if (cleanTitle.equals(pendingTitle)) {
+                if (nextArtist.isEmpty() && !pendingArtist.isEmpty()) nextArtist = pendingArtist;
+                if (nextSeconds <= 0 && pendingSeconds > 0) nextSeconds = pendingSeconds;
+            }
+            boolean samePending = cleanTitle.equals(pendingTitle) && nextArtist.equals(pendingArtist);
+            if (samePending && scheduled) {
+                if (nextSeconds > 0 && pendingSeconds <= 0) pendingSeconds = nextSeconds;
+                return false;
+            }
+            String nextKey = cleanTitle + "\n" + nextArtist;
+            if (nextKey.equals(lastNotedKey) && samePending
+                    && (nextSeconds <= 0 || lastNotedSeconds > 0)) {
+                return false;
+            }
+            pendingTitle = cleanTitle;
+            pendingArtist = nextArtist;
+            pendingSeconds = nextSeconds;
+            scheduled = true;
+            return true;
+        }
+
+        synchronized Commit takeCommit() {
+            scheduled = false;
+            if (pendingTitle.isEmpty()) return null;
+            String key = pendingTitle + "\n" + pendingArtist;
+            if (key.equals(lastNotedKey) && (pendingSeconds <= 0 || lastNotedSeconds > 0)) return null;
+            lastNotedKey = key;
+            lastNotedSeconds = pendingSeconds;
+            return new Commit(pendingTitle, pendingArtist, key, pendingSeconds);
+        }
+    }
+
+    private final NoteDebounce noteDebounce = new NoteDebounce();
     private StockPlaylist lists;   // 화면용과 따로(화면 쪽 요청을 취소하지 않게)
 
     private final Runnable commitNote = new Runnable() {
         @Override public void run() {
-            final String title, artist, key;
-            final int seconds;
-            synchronized (pendingLock) {
-                title = pendingTitle;
-                artist = pendingArtist;
-                seconds = pendingSeconds;
-                if (title.isEmpty()) return;
-                key = title + "\n" + artist;
-                if (key.equals(lastNotedKey)) return;
-                lastNotedKey = key;
-            }
+            final NoteDebounce.Commit c = noteDebounce.takeCommit();
+            if (c == null) return;
             historyWorker.execute(new Runnable() {
                 @Override public void run() {
-                    addHistory(title, artist, seconds);
+                    addHistory(c.title, c.artist, c.seconds);
                     if (running || !ThemePrefs.lyrics(app)) return;
-                    int r = lyrics.prefetchSync(key, title, artist, seconds, always());
+                    int r = lyrics.prefetchSync(c.key, c.title, c.artist, c.seconds, always());
                     if (r == StockLyrics.PRE_SAVED || r == StockLyrics.PRE_NONE) {
-                        if (storedCountCache >= 0) storedCountCache++;
+                        storedCountCache = -1;
                     }
-                    if (r == StockLyrics.PRE_SAVED) Log.i(TAG, "saved while playing: " + title);
+                    if (r == StockLyrics.PRE_SAVED) Log.i(TAG, "saved while playing: " + c.title);
                 }
             });
         }
@@ -102,6 +150,7 @@ final class LyricsPrefetch {
         this.app = app;
         this.lyrics = new StockLyrics(app);
         this.historyFile = new File(Environment.getExternalStorageDirectory(), "K8Home/lyrics-history.json");
+        this.lyrics.backfillAliasIndexAsync();
     }
 
     void setListener(Listener l) { listener = l; }
@@ -119,22 +168,7 @@ final class LyricsPrefetch {
                 && !"aa".equals(source) && !"carplay".equals(source)) return;
         final String cleanArtist = artist == null ? "" : artist.trim();
         final int seconds = durationMs > 0 ? (int) (durationMs / 1000) : 0;
-        synchronized (pendingLock) {
-            String nextArtist = cleanArtist;
-            int nextSeconds = seconds;
-            if (cleanTitle.equals(pendingTitle)) {
-                if (nextArtist.isEmpty() && !pendingArtist.isEmpty()) nextArtist = pendingArtist;
-                if (nextSeconds <= 0 && pendingSeconds > 0) nextSeconds = pendingSeconds;
-            }
-            String nextKey = cleanTitle + "\n" + nextArtist;
-            if (nextKey.equals(lastNotedKey) && cleanTitle.equals(pendingTitle)
-                    && nextArtist.equals(pendingArtist)) {
-                return;
-            }
-            pendingTitle = cleanTitle;
-            pendingArtist = nextArtist;
-            pendingSeconds = nextSeconds;
-        }
+        if (!noteDebounce.offer(cleanTitle, cleanArtist, seconds)) return;
         debounceHandler.removeCallbacks(commitNote);
         debounceHandler.postDelayed(commitNote, NOTE_DEBOUNCE_MS);
     }

@@ -21,7 +21,9 @@
     '-webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }';
   document.head.appendChild(style);
 
-  function setX(inner, x) {
+  function setX(inner, x, state) {
+    if (state && state.lastX === x) return;
+    if (state) state.lastX = x;
     inner.style.webkitTransform = inner.style.transform = 'translate3d(' + x + 'px,0,0)';
   }
 
@@ -30,39 +32,75 @@
   // 뽑는다(assumed overlap). 1.5배 화면에서 그 레이어들이 픽셀 반올림이 달라져 카드 테두리 1px 선이 굵어졌다 얇아지고
   // 상단 시계가 왼쪽으로 살짝 밀렸다(에뮬레이터 실측: 움직일 때만 선 픽셀이 바뀜, 멈춘 translate3d 는 정상).
   // 멈춘 translate3d 는 실제 겹침만 따지므로 위치만 바꿔 주면 다른 요소는 그대로다.
-  var moving = [], frame = 0, paused = false;
+  // 1.0.78: Chrome 30(KitKat)에서 60fps 로 매 프레임 inline transform 을 바꾸면 긴 제목 2개만으로도 유휴 CPU 가 25~32% 를
+  // 점유하고 덱 스와이프·목록 스크롤과 충돌했다. 초당 ~22프레임(45ms 간격, 0.5px 스냅)으로 페이싱하고, 덱 넘김(.is-sliding)
+  // 중에는 갱신을 멈추며, innerHTML 로 DOM 에서 떨어진 요소는 즉시 정리해 CPU·타이머 누수를 막는다.
+  var FRAME_MS = 45;
+  var moving = [], frame = 0, frameTimer = 0, paused = false, deckCache = null;
   var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame ||
     function (fn) { return window.setTimeout(function () { fn(Date.now()); }, 16); };
   var caf = window.cancelAnimationFrame || window.webkitCancelAnimationFrame || window.clearTimeout;
+  function getDeck() {
+    if (!deckCache || !document.documentElement.contains(deckCache)) deckCache = document.getElementById('deck');
+    return deckCache;
+  }
+  function isSliding() {
+    var dk = getDeck();
+    return !!(dk && dk.classList.contains('is-sliding'));
+  }
+  function cancelTick() {
+    if (frame) { caf(frame); frame = 0; }
+    if (frameTimer) { window.clearTimeout(frameTimer); frameTimer = 0; }
+  }
+  function scheduleTick(delay) {
+    if (paused || document.hidden || !moving.length || frame || frameTimer) return;
+    if (delay > 0) {
+      frameTimer = window.setTimeout(function () {
+        frameTimer = 0;
+        if (!paused && !document.hidden && moving.length && !frame) frame = raf(tick);
+      }, delay);
+    } else {
+      frame = raf(tick);
+    }
+  }
   function tick() {
     frame = 0;
-    if (paused || document.hidden) return;
+    if (paused || document.hidden || !moving.length) return;
+    if (isSliding()) { scheduleTick(120); return; }
     var now = Date.now();
     for (var i = moving.length - 1; i >= 0; i--) {
       var st = moving[i], a = st.anim;
-      if (!a) { moving.splice(i, 1); continue; }
+      if (!a || !st.el || !document.documentElement.contains(st.el)) {
+        if (st && st.timer) { window.clearTimeout(st.timer); st.timer = 0; }
+        if (st) st.anim = null;
+        moving.splice(i, 1);
+        continue;
+      }
       var p = (now - a.t0) / a.dur;
       if (p >= 1) { p = 1; st.anim = null; moving.splice(i, 1); }
-      setX(st.inner, Math.round((a.x0 + (a.x1 - a.x0) * p) * 100) / 100);
+      var x = p >= 1 ? a.x1 : Math.round((a.x0 + (a.x1 - a.x0) * p) * 2) / 2;
+      setX(st.inner, x, st);
     }
-    if (moving.length) frame = raf(tick);
+    if (moving.length) scheduleTick(FRAME_MS);
   }
   function animate(state, x0, x1, ms) {
     state.anim = { x0: x0, x1: x1, t0: Date.now(), dur: Math.max(ms, 1) };
     if (moving.indexOf(state) < 0) moving.push(state);
-    setX(state.inner, x0);
-    if (!frame && !paused && !document.hidden) frame = raf(tick);
+    setX(state.inner, Math.round(x0 * 2) / 2, state);
+    scheduleTick(0);
   }
   function halt(state) {
     state.anim = null;
     var i = moving.indexOf(state);
     if (i >= 0) moving.splice(i, 1);
+    if (!moving.length) cancelTick();
   }
 
   function stop(el) {
     var state = el.__mq;
     if (!state) return;
     window.clearTimeout(state.timer);
+    state.timer = 0;
     halt(state);
     el.__mq = null;
     el.classList.remove('mq-on');
@@ -77,26 +115,31 @@
   // so that the app rewriting the same text (status refresh) continues the scroll instead of restarting it.
   function place(el) {
     var state = el.__mq;
-    if (!state || !document.documentElement.contains(el)) return;
+    if (!state || !document.documentElement.contains(el)) {
+      if (state) { window.clearTimeout(state.timer); state.timer = 0; halt(state); }
+      return;
+    }
     window.clearTimeout(state.timer);
     state.timer = 0;
     halt(state);
     if (paused || document.hidden) return;
+    var cw = el.clientWidth;
+    if (!cw) { stop(el); return; }
     var inner = state.inner;
-    var distance = inner.offsetWidth - el.clientWidth;
+    var distance = inner.offsetWidth - cw;
     if (distance <= 1) { stop(el); return; }
     var move = distance / SPEED * 1000;
     var cycle = START_PAUSE + move + END_PAUSE;
     var t = (Date.now() - state.since) % cycle;
     if (t < START_PAUSE) {
-      setX(inner, 0);
+      setX(inner, 0, state);
       state.timer = window.setTimeout(function () { place(el); }, START_PAUSE - t + 5);
     } else if (t < START_PAUSE + move) {
       var done = (t - START_PAUSE) / move;
       animate(state, -distance * done, -distance, move - (t - START_PAUSE));
       state.timer = window.setTimeout(function () { place(el); }, START_PAUSE + move - t + 5);
     } else {
-      setX(inner, -distance);
+      setX(inner, -distance, state);
       state.timer = window.setTimeout(function () { state.since = Date.now(); place(el); }, cycle - t);
     }
   }
@@ -132,14 +175,14 @@
     while (el.firstChild) inner.appendChild(el.firstChild);
     el.appendChild(inner);
     el.classList.add('mq-on');
-    el.__mq = { key: key, inner: inner, timer: 0, since: since };
+    el.__mq = { el: el, key: key, inner: inner, timer: 0, since: since, lastX: NaN };
     place(el);
   }
 
   var pending = 0, touchPending = 0, touchQueue = [], mutating = false;
   function pauseAll() {
     paused = true;
-    if (frame) { caf(frame); frame = 0; }
+    cancelTick();
     moving.length = 0;
     if (pending) { window.clearTimeout(pending); pending = 0; }
     if (touchPending) { window.clearTimeout(touchPending); touchPending = 0; touchQueue.length = 0; }
@@ -164,8 +207,7 @@
 
   function flushBatch(elements) {
     if (paused || document.hidden || !elements.length) return;
-    var dk = document.getElementById('deck');
-    if (dk && dk.classList.contains('is-sliding')) { later(); return; }
+    if (isSliding()) { later(); return; }
     mutating = true;
     try {
       // 1패스(읽기 전용): 레이아웃 읽기를 한 번에 모아 강제 동기 레이아웃 스래싱을 막는다.
@@ -173,8 +215,8 @@
       for (var i = 0; i < elements.length; i++) {
         var el = elements[i];
         if (!el || !document.documentElement.contains(el)) continue;
-        var hasSkel = !!(el.querySelector && el.querySelector('.k8-skel-line, .skel-line, .bb-skel-line'));
-        if (hasSkel) { infos.push({ el: el, action: 'stop' }); continue; }
+        var hasSkel = !!(el.firstElementChild && el.querySelector && el.querySelector('.k8-skel-line, .skel-line, .bb-skel-line'));
+        if (hasSkel) { if (el.__mq) infos.push({ el: el, action: 'stop' }); continue; }
         var width = el.clientWidth;
         if (!width || isHiddenByVisibility(el)) {
           if (el.__mq) infos.push({ el: el, action: 'stop' });
@@ -202,7 +244,7 @@
         while (target.firstChild) inner.appendChild(target.firstChild);
         target.appendChild(inner);
         target.classList.add('mq-on');
-        target.__mq = { key: it.key, inner: inner, timer: 0, since: it.since };
+        target.__mq = { el: target, key: it.key, inner: inner, timer: 0, since: it.since, lastX: NaN };
         toPlace.push(target);
       }
       // 3패스: 래핑 끝난 요소만 한 번에 측정·예약한다.
@@ -214,8 +256,7 @@
   function scan() {
     pending = 0;
     if (paused || document.hidden) return;
-    var dk = document.getElementById('deck');
-    if (dk && dk.classList.contains('is-sliding')) { later(); return; }
+    if (isSliding()) { later(); return; }
     var list = document.querySelectorAll(selector);
     if (list.length) flushBatch(list);
   }
@@ -223,6 +264,7 @@
     if (!pending && !paused && !document.hidden) pending = window.setTimeout(scan, 250);
   }
   function scheduleTouched(els) {
+    if (!els.length) return;
     for (var i = 0; i < els.length; i++) {
       if (touchQueue.indexOf(els[i]) < 0) touchQueue.push(els[i]);
     }
@@ -238,6 +280,12 @@
   if (window.MutationObserver) {
     // 글자가 바뀐 곳의 흐르기 칸만 다시 잰다(중복 노드는 1번만 검사, 자체 감싸기 중 재진입 차단).
     var matchesFn = Element.prototype.matches || Element.prototype.webkitMatchesSelector;
+    var hasMarqueeInside = function (el) {
+      if (!el || el.nodeType !== 1) return false;
+      if (el === document.body || el.id === 'shell' || el.id === 'deck') return true;
+      if (matchesFn && matchesFn.call(el, selector)) return true;
+      return !!(el.firstElementChild && el.querySelector && el.querySelector(selector));
+    };
     var touched = function (records) {
       var found = [], seen = [];
       var add = function (el) { if (found.indexOf(el) < 0) found.push(el); };
@@ -250,7 +298,7 @@
         for (var up = node; up && up !== document.body; up = up.parentNode) {
           if (up.nodeType === 1 && matchesFn.call(up, selector)) { add(up); break; }
         }
-        if (node !== document.body && node.querySelectorAll) {
+        if (node !== document.body && node.firstElementChild && node.querySelectorAll) {
           var inner = node.querySelectorAll(selector);
           for (var k = 0; k < inner.length; k++) add(inner[k]);
         }
@@ -259,25 +307,31 @@
     };
     new MutationObserver(function (records) {
       if (mutating || paused || document.hidden) return;
-      var dk = document.getElementById('deck');
-      if (dk && dk.classList.contains('is-sliding')) { later(); return; }
+      if (isSliding()) { later(); return; }
+      var needScan = false, hasContentChange = false;
       for (var i = 0; i < records.length; i++) {
-        var target = records[i].target;
-        // class·숨김 변화(넘김 중 is-sliding 등)는 글자가 바뀐 게 아니다: 그때마다 전부 재면 넘김 첫 프레임이 끊긴다.
-        if (records[i].type === 'attributes') { later(); continue; }
+        var rec = records[i], target = rec.target;
+        // class·숨김 변화는 마퀴 대상이 들어 있는 컨테이너가 바뀔 때만 재스캔한다(버튼 눌림·시간 단위 클래스 등 무관한 변화 무시).
+        if (rec.type === 'attributes') {
+          if (!needScan && target && target.nodeType === 1 && target.className !== 'mq' && hasMarqueeInside(target)) {
+            needScan = true;
+          }
+          continue;
+        }
         // Our own wrap/unwrap is not a text change.
         if (target.nodeType === 1 && (target.className === 'mq' || /(^|\s)mq-on(\s|$)/.test(target.className))) {
-          if (records[i].type === 'childList' && records[i].addedNodes.length === 1 &&
-              records[i].addedNodes[0].className === 'mq') continue;
+          if (rec.type === 'childList' && rec.addedNodes.length === 1 &&
+              rec.addedNodes[0].className === 'mq') continue;
         }
-        scheduleTouched(touched(records));
-        return;
+        hasContentChange = true;
       }
+      if (hasContentChange) scheduleTouched(touched(records));
+      if (needScan) later();
     }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
       attributeFilter: ['hidden', 'class'] });
   }
   window.addEventListener('resize', later);
-  window.setInterval(scan, 10000);
+  window.setInterval(function () { if (!document.hidden) scan(); }, 10000);
   later();
   window.K8Marquee = { scan: scan };
 })();

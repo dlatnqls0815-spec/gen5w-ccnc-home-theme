@@ -1,0 +1,720 @@
+package io.github.k8home;
+
+import android.content.Context;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.Log;
+
+import com.hkmc.bcm.BCMDoorListener;
+import com.hkmc.bcm.BCMLampListener;
+import com.hkmc.bcm.BCMManager;
+import com.hkmc.bcm.BCMParkBrakeListener;
+import com.hkmc.bcm.BCMWindowListener;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+
+/**
+ * 1.0.42: 차량 상태 분할 위젯용 차체 상태(읽기 전용). 순정 자동차 라이브러리 com.hkmc.bcm.BCMManager 의
+ * 문·등화·주차 브레이크·창문 알림(add*Listener)과 값만 돌려주는 getter 만 쓴다. 설정·요청(void get*, request*)은 부르지 않는다.
+ * 알림 인자(automotive.odex 디버그 이름): onDoorStateChanged(which, state) — which 1 운전석 2 조수석 3 뒤 왼쪽
+ * 4 뒤 오른쪽 5 트렁크 6 후드(BCMConstants$DoorLocationType), state 0 닫힘 1 열림 -1 모름(DoorOpenedState).
+ * onLampStateChanged(lampType, lampState) — type 0 차폭등 1 실내 미등 2 전조등 3 앞 안개 4 뒤 안개 5 비상등,
+ * state 0 꺼짐 1 켜짐(전조등은 1 하향 2 상향). onParkBrakeStateChanged(state) 0 풀림 1 걸림(ParkBrakeState).
+ * onWindowOpenStateChanged(운전석, 조수석, 뒤 왼쪽, 뒤 오른쪽) 0 닫힘 1 열림 2·3 무효 -1 모름(WindowOpenStatus).
+ * add*Listener 는 지금 상태를 바로 한 번 알려 준다(펌웨어 BCMDoorStatus 등 캐시). 실차 값은 아직 미확인 →
+ * 바뀔 때마다 로그(K8StockBody)를 남긴다. 연료·누적·이번 주행(TMU)은 실차 기록에서 늘 0 이라 0 보다 클 때만 쓴다.
+ * getBrakeNotchStatus는 C_P_BrakeHighNotchSw라 제동등으로 쓰지 않는다.
+ */
+final class StockBody {
+    private static final String TAG = "K8StockBody";
+    private static final long POLL_MS = 150;
+    private static final int SLOW_EVERY = 20;  // TMU·마이컴·주행시간/거리 값은 약 3초마다
+    private static HandlerThread thread;
+
+    private final Context app;
+    private final Runnable changed;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Object lock = new Object();
+    private Handler worker;
+    private volatile boolean active;
+    private Thread brakeThread;
+    private volatile Binding binding;
+    private boolean bindFailed;
+    private long bindRetryAt;
+    private int tick;
+    private String lastLog = "";
+
+    // 문 1..6(운전석·조수석·뒤 왼쪽·뒤 오른쪽·트렁크·후드), 등화 0..5, 창문 4개. -1 = 모름.
+    private final int[] door = {-1, -1, -1, -1, -1, -1};
+    private final int[] lamp = {-1, -1, -1, -1, -1, -1};
+    private final int[] win = {-1, -1, -1, -1};
+    private final int[] winEvent = {-1, -1, -1, -1};
+    private int headEvent = -1, headCache = -1;
+    private boolean headSeenOn;
+    private int hscanHead = -1, hscanTail = -1;
+    private volatile LocalSocket hscanSock;
+    private Thread hscanThread;
+    private int park = -1, sunroof = -1, trunk = -1, epb = -1, notch = -1;
+    private int tail = -1, tmuRatio = -1, nodeFuel = -1, clusterFuel = -1;
+    private IBinder hscanBinder;
+    private volatile Object hscan;
+    private Method fuelLevel, odometer, startOdometer, engineRunTime;
+    private volatile Method cylinderPressure;
+    private int brake = -1;
+    private boolean hscanWarned;
+    private double odo = -1, trip = -1, hscanTrip = -1, econ = -1;
+    private int tmin = -1;
+    private long driveTime = -1;
+    private String failure = "";
+
+    private Object tmu, micom;
+    private boolean micomMissing;
+    private Method tmuFuel, tmuOdo, tmuTrip, tmuEcon, micomTail;
+
+    StockBody(Context context, Runnable changed) {
+        this.app = context.getApplicationContext();
+        this.changed = changed;
+    }
+
+    void start() {
+        if (active) return;
+        active = true;
+        synchronized (StockBody.class) {
+            if (thread == null) {
+                thread = new HandlerThread("K8StockBody");
+                thread.start();
+            }
+        }
+        worker = new Handler(thread.getLooper());
+        worker.removeCallbacks(poll);
+        worker.post(poll);
+        startBrakePoll();
+        startHscanLamp();
+    }
+
+    void stop() {
+        if (!active) return;
+        active = false;
+        stopBrakePoll();
+        stopHscanLamp();
+        final Handler w = worker;
+        if (w == null) return;
+        w.removeCallbacks(poll);
+        w.post(new Runnable() {
+            @Override public void run() {
+                Binding b = binding;
+                binding = null;
+                if (b != null) b.close();
+            }
+        });
+    }
+
+    // 1.0.50: 브레이크 압력은 readSlow()와 분리된 전용 경량 스레드에서 30ms 주기로 읽어 밀림 없이 즉시 반영한다.
+    private void startBrakePoll() {
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                while (active) {
+                    float pressure = -1;
+                    Object h = hscan;
+                    Method m = cylinderPressure;
+                    if (h != null && m != null) {
+                        try { pressure = ((Number) m.invoke(h)).floatValue(); }
+                        catch (Exception ignored) { }
+                    }
+                    int state = pressure == 0 ? 0 : pressure > 0 && !Float.isInfinite(pressure) ? 1 : -1;
+                    boolean diff;
+                    synchronized (lock) {
+                        diff = brake != state;
+                        brake = state;
+                    }
+                    if (diff && active) notifyIfChanged();
+                    if (!active) break;
+                    try { Thread.sleep(30L); } catch (InterruptedException ignored) { break; }
+                }
+            }
+        }, "K8BrakePoll");
+        t.setDaemon(true);
+        brakeThread = t;
+        t.start();
+    }
+
+    private void stopBrakePoll() {
+        Thread t = brakeThread;
+        brakeThread = null;
+        if (t != null) t.interrupt();
+    }
+
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (!active) return;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (binding == null && (!bindFailed || now >= bindRetryAt)) {
+                try {
+                    binding = new Binding(StockBody.this);
+                    bindFailed = false;
+                    synchronized (lock) { failure = ""; }
+                } catch (Throwable error) {
+                    binding = null;
+                    bindFailed = true;
+                    bindRetryAt = now + 10000;   // 시동 직후엔 서비스가 늦게 뜬다 → 10초 뒤 다시
+                    synchronized (lock) { failure = error.getClass().getSimpleName(); }
+                    Log.w(TAG, "body service unavailable: " + error);
+                }
+            }
+            Binding b = binding;
+            if (b != null) b.readValues();
+            if (tick++ % SLOW_EVERY == 0) readSlow();
+            notifyIfChanged();
+            Handler w = worker;
+            if (active && w != null) w.postDelayed(this, POLL_MS);
+        }
+    };
+
+    private void notifyIfChanged() {
+        String now = snapshot().toString();
+        boolean diff;
+        synchronized (lock) {
+            diff = !now.equals(lastLog);
+            if (diff) lastLog = now;
+        }
+        if (!diff) return;
+        Log.i(TAG, "body " + now);
+        main.post(changed);
+    }
+
+    JSONObject snapshot() {
+        JSONObject o = new JSONObject();
+        try {
+            synchronized (lock) {
+                o.put("conn", binding != null);
+                if (!failure.isEmpty()) o.put("failure", failure);
+                o.put("door", ints(door, 0, 4));
+                o.put("trunk", door[4] >= 0 ? door[4] : trunk);
+                o.put("hood", door[5]);
+                o.put("win", ints(win, 0, 4));
+                o.put("sunroof", sunroof);
+                o.put("park", park);
+                JSONArray lights = ints(lamp, 0, 6);
+                if (hscanHead >= 0) {
+                    // 1.0.47: 순정 @hscan_mux(BCM_07/ICU_07) 실측 점등 상태(0 꺼짐, 1 하향, 2 상향).
+                    lights.put(2, hscanHead);
+                } else {
+                    // 이 차량은 수동 점등 중에도 순정 BCM이 초기값 0을 계속 반환한다.
+                    // 한 번이라도 점등이 확인된 세션에서만 0을 '꺼짐'으로 인정한다.
+                    if (!headSeenOn && lamp[2] == 0) lights.put(2, -1);
+                }
+                if (hscanTail >= 0) lights.put(0, hscanTail);
+                o.put("lamp", lights);
+                o.put("tail", hscanTail >= 0 ? hscanTail : tail);
+                o.put("epb", epb);
+                o.put("notch", notch);
+                o.put("headEvent", headEvent);
+                o.put("headCache", headCache);
+                o.put("hscanHead", hscanHead);
+                o.put("hscanTail", hscanTail);
+                o.put("brake", brake); // 실린더 압력 유무. 주차 브레이크·제동등 전구 상태와 별개.
+                o.put("tmuRatio", tmuRatio);
+                o.put("nodeFuel", nodeFuel);
+                o.put("clusterFuel", clusterFuel);
+                if (clusterFuel >= 0) o.put("fuel", clusterFuel);
+                else if (nodeFuel >= 0) o.put("fuel", nodeFuel);
+                else if (tmuRatio > 0 && tmuRatio <= 100) o.put("fuel", tmuRatio);
+                if (odo > 0) o.put("odo", odo);
+                if (hscanTrip >= 0) o.put("trip", hscanTrip);
+                else if (trip > 0) o.put("trip", trip);
+                if (tmin >= 0) o.put("tmin", tmin);
+                if (econ > 0) o.put("econ", econ);
+                if (driveTime > 0) o.put("driveTime", driveTime);
+            }
+        } catch (JSONException ignored) { }
+        return o;
+    }
+
+    private static JSONArray ints(int[] values, int from, int count) {
+        JSONArray a = new JSONArray();
+        for (int i = from; i < from + count; i++) a.put(values[i]);
+        return a;
+    }
+
+    void setDoor(int which, int state) {
+        if (which < 1 || which > 6) return;
+        int v = state == 0 || state == 1 ? state : -1;
+        synchronized (lock) { door[which - 1] = v; }
+        kick();
+    }
+
+    void setLamp(int type, int state) {
+        if (type < 0 || type > 5) return;
+        synchronized (lock) {
+            lamp[type] = state >= 0 && state <= (type == 2 ? 2 : 1) ? state : -1;
+            if (type == 2) {
+                headEvent = lamp[type];
+                if (headEvent > 0) headSeenOn = true;
+            }
+        }
+        kick();
+    }
+
+    void setPark(int state) {
+        synchronized (lock) { park = state == 0 || state == 1 ? state : -1; }
+        kick();
+    }
+
+    void setWindows(int drv, int ast, int rl, int rr) {
+        synchronized (lock) {
+            win[0] = winEvent[0] = winState(drv);
+            win[1] = winEvent[1] = winState(ast);
+            win[2] = winEvent[2] = winState(rl);
+            win[3] = winEvent[3] = winState(rr);
+        }
+        kick();
+    }
+
+    private static int winState(int v) { return v == 0 || v == 1 ? v : -1; }
+
+    /** 1.0.50: 문·등화·주차·창문 알림이 readSlow() 뒤로 밀리지 않게 즉시 변경을 통지한다. */
+    private void kick() {
+        if (!active) return;
+        notifyIfChanged();
+    }
+
+    void setHscanLamp(int head, int tailState) {
+        boolean diff = false;
+        synchronized (lock) {
+            if (head >= 0 && head <= 2 && hscanHead != head) {
+                hscanHead = head;
+                diff = true;
+            }
+            if ((tailState == 0 || tailState == 1) && hscanTail != tailState) {
+                hscanTail = tailState;
+                diff = true;
+            }
+        }
+        if (diff) kick();
+    }
+
+    /**
+     * 1.0.47: 순정 hscand 추상 소켓(@hscan_mux) 읽기 전용 수신.
+     * 송신(OutputStream)은 절대 열지 않는다. Gen3 CAN-FD 프레임(264바이트, 헤더 ff 0b 8e 01 8b c7)에서
+     * ICU_07_200ms(0x00d0) 확인 후 BCM_07_200ms(0x0022)·ICU_07(0x00d0)·ICU_04(0x00ce)의 실제 점등 비트만 읽는다.
+     */
+    private void startHscanLamp() {
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() { readHscanLoop(); }
+        }, "K8HscanLamp");
+        t.setDaemon(true);
+        hscanThread = t;
+        t.start();
+    }
+
+    private void stopHscanLamp() {
+        LocalSocket s = hscanSock;
+        hscanSock = null;
+        if (s != null) {
+            try { s.close(); } catch (IOException ignored) { }
+        }
+        Thread t = hscanThread;
+        hscanThread = null;
+        if (t != null) t.interrupt();
+    }
+
+    private void readHscanLoop() {
+        HscanLampParser parser = new HscanLampParser();
+        byte[] rbuf = new byte[4096];
+        byte[] acc = new byte[8192];
+        boolean warned = false;
+        while (active) {
+            LocalSocket s = null;
+            try {
+                s = new LocalSocket();
+                s.connect(new LocalSocketAddress("hscan_mux", LocalSocketAddress.Namespace.ABSTRACT));
+                s.setSoTimeout(2000);
+                hscanSock = s;
+                warned = false;
+                InputStream in = s.getInputStream();
+                int accLen = 0;
+                while (active) {
+                    int n;
+                    try {
+                        n = in.read(rbuf);
+                    } catch (IOException timeoutOrErr) {
+                        if (!active) break;
+                        String msg = timeoutOrErr.getMessage();
+                        if (msg != null && (msg.contains("Try again") || msg.contains("timed out") || msg.contains("EAGAIN"))) {
+                            continue;
+                        }
+                        throw timeoutOrErr;
+                    }
+                    if (n <= 0) break;
+                    if (accLen + n > acc.length) accLen = 0;
+                    System.arraycopy(rbuf, 0, acc, accLen, n);
+                    accLen += n;
+                    int consumed = parser.feed(acc, accLen);
+                    if (consumed > 0) {
+                        System.arraycopy(acc, consumed, acc, 0, accLen - consumed);
+                        accLen -= consumed;
+                    }
+                    if (parser.dirty) {
+                        parser.dirty = false;
+                        setHscanLamp(parser.head, parser.tail);
+                    }
+                }
+            } catch (IOException error) {
+                if (active && !warned) {
+                    Log.w(TAG, "hscan_mux unavailable: " + error.getMessage());
+                    warned = true;
+                }
+            } finally {
+                hscanSock = null;
+                if (s != null) {
+                    try { s.close(); } catch (IOException ignored) { }
+                }
+            }
+            if (!active) break;
+            try { Thread.sleep(warned ? 10000L : 3000L); }
+            catch (InterruptedException ignored) { break; }
+        }
+    }
+
+    /** 순정 hscand 264바이트 프레임 파서(단위 시험 가능). */
+    static final class HscanLampParser {
+        private static final int FRAME_LEN = 264;
+        private static final int HEADER_LEN = 11;
+        private static final int REC_LEN = 11;
+        private static final int MAX_RECS = 22;
+        private static final int FN_BCM_07 = 0x0022;
+        private static final int FN_ICU_04 = 0x00ce;
+        private static final int FN_ICU_07 = 0x00d0;
+
+        boolean seenGen3;
+        boolean seenBcm07;
+        int head = -1;
+        int tail = -1;
+        boolean dirty;
+
+        int feed(byte[] buf, int len) {
+            int pos = 0;
+            while (len - pos >= FRAME_LEN) {
+                if ((buf[pos] & 0xff) != 0xff || (buf[pos + 1] & 0xff) != 0x0b
+                        || (buf[pos + 2] & 0xff) != 0x8e || (buf[pos + 3] & 0xff) != 0x01
+                        || (buf[pos + 4] & 0xff) != 0x8b || (buf[pos + 5] & 0xff) != 0xc7) {
+                    pos++;
+                    continue;
+                }
+                int count = buf[pos + 9] & 0xff;
+                if (count > MAX_RECS) count = MAX_RECS;
+                int off = pos + HEADER_LEN;
+                for (int r = 0; r < count; r++) {
+                    int fn = ((buf[off] & 0xff) << 8) | (buf[off + 1] & 0xff);
+                    int dlc = buf[off + 2] & 0xff;
+                    if (dlc == 8) parseRecord(fn, buf, off + 3);
+                    off += REC_LEN;
+                }
+                pos += FRAME_LEN;
+            }
+            return pos;
+        }
+
+        void parseRecord(int fn, byte[] buf, int p) {
+            if (fn == FN_ICU_07) {
+                seenGen3 = true;
+                int h = (buf[p + 4] & 0x40) != 0 ? 2 : (buf[p + 5] & 0x01) != 0 ? 1 : 0;
+                if (!seenBcm07 && h != head) {
+                    head = h;
+                    dirty = true;
+                }
+            } else if (fn == FN_ICU_04) {
+                seenGen3 = true;
+                int t = (buf[p + 3] & 0x01) != 0 ? 1 : 0;
+                if (!seenBcm07 && t != tail) {
+                    tail = t;
+                    dirty = true;
+                }
+            } else if (fn == FN_BCM_07 && seenGen3) {
+                seenBcm07 = true;
+                int t = (buf[p + 4] & 0x40) != 0 ? 1 : 0;
+                int h = (buf[p + 5] & 0x04) != 0 ? 2 : (buf[p + 5] & 0x01) != 0 ? 1 : 0;
+                if (h != head || t != tail) {
+                    head = h;
+                    tail = t;
+                    dirty = true;
+                }
+            }
+        }
+    }
+
+    // 순정 원격 진단 서비스의 저장값만 읽는다. 차종별 메서드 번호를 하드코딩하지 않는다.
+    private void connectCluster() {
+        if (hscanBinder != null && hscanBinder.isBinderAlive()) return;
+        hscan = null;
+        try {
+            IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "tm_hscan_service");
+            if (binder == null) return;
+            String name = "com.hkmc.telematics.hscan.tm_interface.ITM_HSCANService";
+            Class<?> api = Class.forName(name);
+            hscan = Class.forName(name + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
+            fuelLevel = getter(api, "getFuelLevel");
+            cylinderPressure = getter(api, "getCylPrsrVal");
+            engineRunTime = getter(api, "getCarInfoEnginRunTime");
+            if (engineRunTime == null) engineRunTime = getter(api, "getEngineRunningTime");
+            try { odometer = api.getMethod("getOdometer", byte.class); }
+            catch (NoSuchMethodException ignored) { odometer = null; }
+            try { startOdometer = api.getMethod("getStartOdometer", byte.class); }
+            catch (NoSuchMethodException ignored) { startOdometer = null; }
+            hscanBinder = binder;
+        } catch (Exception e) {
+            if (!hscanWarned) Log.w(TAG, "cluster unavailable: " + e.getClass().getSimpleName());
+            hscanWarned = true;
+        }
+    }
+
+    /** TMU(연료·누적·이번 주행·평균 연비)·마이컴(차폭등)·BCM 주행 시간. 반사로 읽어 없으면 그 값만 빠진다. */
+    /** 설정 화면용 한 번 읽기. 문·브레이크·등화 감시를 시작하지 않는다. */
+    static JSONObject readTrip(Context context) {
+        StockBody body = new StockBody(context, null);
+        body.readSlow(true);
+        return body.snapshot();
+    }
+
+    private void readSlow() { readSlow(false); }
+
+    private void readSlow(boolean tripOnly) {
+        connectCluster();
+        int percent = -1;
+        double km = -1, startKm = -1;
+        long runSec = -1;
+        if (!tripOnly && hscan != null && fuelLevel != null) {
+            try { percent = ((Number) fuelLevel.invoke(hscan)).intValue(); }
+            catch (Exception ignored) { }
+        }
+        if (hscan != null && odometer != null) {
+            try { km = ((Number) odometer.invoke(hscan, (byte) 0)).doubleValue(); }
+            catch (Exception ignored) { }
+        }
+        if (hscan != null && startOdometer != null) {
+            try { startKm = ((Number) startOdometer.invoke(hscan, (byte) 0)).doubleValue(); }
+            catch (Exception ignored) { }
+        }
+        if (hscan != null && engineRunTime != null) {
+            try { runSec = ((Number) engineRunTime.invoke(hscan)).longValue(); }
+            catch (Exception ignored) { }
+        }
+        double tripDelta = (km > 0 && startKm > 0 && km >= startKm && (km - startKm) < 100000)
+                ? Math.round((km - startKm) * 10.0) / 10.0 : -1;
+        int runMin = (runSec >= 0 && runSec < 360000) ? (int) (runSec / 60L) : -1;
+        if (percent < 0 || percent > 100) percent = -1;
+        int level = !tripOnly && percent < 0 ? MediaKeys.queryBodyFuel() : -1;
+        if (tmu == null) {
+            try {
+                Class<?> type = Class.forName("com.hkmc.tmu.TMUManager");
+                tmu = type.getDeclaredConstructor(Context.class).newInstance(app);
+                tmuFuel = getter(type, "getFuelTankRatio");
+                tmuOdo = getter(type, "getOdometer");
+                tmuTrip = getter(type, "getTripDistance");
+                tmuEcon = getter(type, "getEngineAverageFuelEconomy");
+            } catch (Throwable error) {
+                if (tick == 1) Log.w(TAG, "tmu unavailable: " + error.getClass().getSimpleName());
+            }
+        }
+        int ratio = (int) readTmu(tmuFuel);
+        double distance = readTmu(tmuOdo), tripKm = readTmu(tmuTrip), economy = readTmu(tmuEcon);
+        synchronized (lock) {
+            clusterFuel = percent;
+            nodeFuel = level;
+            tmuRatio = ratio;
+            odo = km > 0 && km < 10000000 ? Math.floor(km) : distance;
+            hscanTrip = tripDelta;
+            trip = tripKm;
+            tmin = runMin;
+            econ = economy;
+        }
+        if (tripOnly) return;
+        if (!micomMissing) {
+            try {
+                if (micom == null) {
+                    Class<?> type = Class.forName("com.hkmc.micom.VehicleInfoManager");
+                    micom = type.getDeclaredConstructor(Context.class).newInstance(app);
+                    micomTail = type.getMethod("getAvTailStatus");
+                }
+                Object v = micomTail.invoke(micom);
+                int t = v instanceof Boolean ? (((Boolean) v) ? 1 : 0) : v instanceof Number ? ((Number) v).intValue() : -1;
+                synchronized (lock) { tail = t; }
+            } catch (Throwable error) {
+                micomMissing = true;
+                Log.w(TAG, "micom unavailable: " + error.getClass().getSimpleName());
+            }
+        }
+        Binding b = binding;
+        if (b != null) {
+            long d = b.driveTime();
+            synchronized (lock) { driveTime = d; }
+        }
+    }
+
+    private static Method getter(Class<?> type, String name) {
+        try { return type.getMethod(name); }
+        catch (Exception ignored) { return null; }
+    }
+
+    private double readTmu(Method method) {
+        if (method == null) return -1;
+        try { return ((Number) method.invoke(tmu)).doubleValue(); }
+        catch (Exception ignored) { return -1; }
+    }
+
+    private static final class Binding {
+        final BCMManager manager;
+        private final Door doorListener;
+        private final Lamp lampListener;
+        private final Park parkListener;
+        private final Window windowListener;
+        private final StockBody owner;
+        private Field lampStatus;
+        private Method lampState;
+
+        Binding(StockBody owner) {
+            this.owner = owner;
+            manager = new BCMManager(owner.app);
+            doorListener = add(new Door(owner));
+            lampListener = add(new Lamp(owner));
+            parkListener = add(new Park(owner));
+            windowListener = add(new Window(owner));
+            // BCMManager 인스턴스 내부 캐시만 읽는다. 요청형 getLampState(I)V는 사용하지 않는다.
+            try {
+                lampStatus = BCMManager.class.getDeclaredField("mLampStatus");
+                lampStatus.setAccessible(true);
+                lampState = lampStatus.getType().getDeclaredMethod("getState", int.class);
+                lampState.setAccessible(true);
+            } catch (Exception e) {
+                lampState = null;
+                Log.w(TAG, "lamp cache unavailable: " + e.getClass().getSimpleName());
+            }
+            Log.i(TAG, "body listeners added door=" + (doorListener != null) + " lamp=" + (lampListener != null)
+                    + " park=" + (parkListener != null) + " window=" + (windowListener != null));
+        }
+
+        private <T> T add(T listener) {
+            try {
+                if (listener instanceof Door) manager.addDoorListener((Door) listener);
+                else if (listener instanceof Lamp) manager.addLampListener((Lamp) listener);
+                else if (listener instanceof Park) manager.addParkBrakeListener((Park) listener);
+                else if (listener instanceof Window) manager.addWindowListener((Window) listener);
+                return listener;
+            } catch (Throwable error) {
+                Log.w(TAG, listener.getClass().getSimpleName() + " listener refused: " + error.getClass().getSimpleName());
+                return null;
+            }
+        }
+
+        private int cachedHead() {
+            if (lampState == null) return -1;
+            try {
+                Object cache = lampStatus.get(manager);
+                if (cache == null) return -1;
+                int value = ((Number) lampState.invoke(cache, 2)).intValue();
+                return value >= 0 && value <= 2 ? value : -1;
+            } catch (Exception ignored) { return -1; }
+        }
+
+        /** 값만 돌려주는 getter(요청을 보내지 않음). 실패한 값은 건너뛴다. */
+        void readValues() {
+            int[] windows = {get(0), get(1), get(2), get(3)};
+            int roof = get(4), tr = get(5), ep = get(6), no = get(7);
+            synchronized (owner.lock) {
+                for (int i = 0; i < windows.length; i++) {
+                    if (windowListener == null || owner.winEvent[i] < 0)
+                        owner.win[i] = winState(windows[i]);
+                }
+                int head = cachedHead();
+                if (head > 0) owner.headSeenOn = true;
+                if (owner.headEvent < 0 || (head != owner.headCache && (owner.headCache >= 0 || head > 0))) {
+                    owner.lamp[2] = head >= 0 ? head : owner.headEvent;
+                }
+                owner.headCache = head;
+                owner.sunroof = roof == 0 || roof == 1 ? roof : -1;
+                owner.trunk = tr == 0 || tr == 1 ? tr : -1;
+                owner.epb = ep;
+                owner.notch = no;
+            }
+        }
+
+        private int get(int which) {
+            try {
+                switch (which) {
+                    case 0: return manager.getDrvWdwOpenState();
+                    case 1: return manager.getAstWdwOpenState();
+                    case 2: return manager.getRLWdwOpenState();
+                    case 3: return manager.getRRWdwOpenState();
+                    case 4: return manager.getSunRoofOpnSta();
+                    case 5: return manager.getTrunkStatus();
+                    case 6: return manager.getEpbStatus();
+                    case 7: return manager.getBrakeNotchStatus();
+                    default: return -1;
+                }
+            } catch (Throwable error) {
+                return -1;
+            }
+        }
+
+        private Method driveTimeGetter;
+        private boolean driveTimeMissing;
+
+        /** BCMManager.getDriveTime()J(단위 미확인, 실차 기록 늘 0). 반사로 읽고 못 읽으면 -1. */
+        long driveTime() {
+            if (driveTimeMissing) return -1;
+            try {
+                if (driveTimeGetter == null) driveTimeGetter = manager.getClass().getMethod("getDriveTime");
+                return ((Number) driveTimeGetter.invoke(manager)).longValue();
+            } catch (Throwable error) {
+                driveTimeMissing = true;
+                return -1;
+            }
+        }
+
+        void close() {
+            try { if (doorListener != null) manager.removeDoorListener(doorListener); } catch (Throwable ignored) { }
+            try { if (lampListener != null) manager.removeLampListener(lampListener); } catch (Throwable ignored) { }
+            try { if (parkListener != null) manager.removeParkBrakeListener(parkListener); } catch (Throwable ignored) { }
+            try { if (windowListener != null) manager.removeWindowListener(windowListener); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static final class Door extends BCMDoorListener {
+        private final StockBody owner;
+        Door(StockBody owner) { this.owner = owner; }
+        @Override public void onDoorStateChanged(int which, int state) { owner.setDoor(which, state); }
+        @Override public void onDoorStateChanged(int which, boolean opened) { owner.setDoor(which, opened ? 1 : 0); }
+        @Override public void onHoodStatusChanged(int state) { owner.setDoor(6, state); }
+        @Override public void onHoodStatusChanged(boolean opened) { owner.setDoor(6, opened ? 1 : 0); }
+    }
+
+    private static final class Lamp extends BCMLampListener {
+        private final StockBody owner;
+        Lamp(StockBody owner) { this.owner = owner; }
+        @Override public void onLampStateChanged(int lampType, int lampState) { owner.setLamp(lampType, lampState); }
+    }
+
+    private static final class Park extends BCMParkBrakeListener {
+        private final StockBody owner;
+        Park(StockBody owner) { this.owner = owner; }
+        @Override public void onParkBrakeStateChanged(int state) { owner.setPark(state); }
+    }
+
+    private static final class Window extends BCMWindowListener {
+        private final StockBody owner;
+        Window(StockBody owner) { this.owner = owner; }
+        @Override public void onWindowOpenStateChanged(int drv, int ast, int rl, int rr) { owner.setWindows(drv, ast, rl, rr); }
+    }
+}

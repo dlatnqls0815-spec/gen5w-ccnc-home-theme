@@ -1,0 +1,11 @@
+# K8 ccNC Home Theme — Cursor Rules
+Follow AGENTS.md as the single source of truth for all work in this repository.
+
+1. Read AGENTS.md and the top (latest) entry of docs/AI_HANDOFF.md before making changes.
+2. Analyze the full project structure and existing features before implementing requested changes.
+3. Check GitHub reference sources first (when available) and maximize reuse of existing code.
+4. Propose more efficient/stable approaches proactively and report missed issues or improvements.
+5. Account for vehicle (Android 4.4 / Chrome 30) performance, memory, option compatibility, maintainability, and regression impact.
+6. Verify all related screens after edits, attach screenshots labeled [Emulator] or [Vehicle], and never claim unverified items as verified.
+7. Require explicit user approval before changing existing vehicle control methods, writing vehicle settings, sending CAN/LIN/Binder control commands, or installing on a real vehicle.
+8. Run `node tools/bar_guard.cjs`, `python tools/c30_check.py`, and `python tools/legacy_clamp.py --check` when touching UI/assets.
