@@ -1,5 +1,11 @@
 # K8 Gen5W 홈
 
+## 1.0.132 · 실차: 나우플레잉↔분할 카드 비율 어긋남 + 온도 HI "--" (2026-12-20, 실차 설치·확인)
+
+- **나우플레잉 어긋남 원인(실차 캡처 `private/car131/crop.png`)**: 하단바 창은 1826 인데 웹이 창 폭 1920 으로 알고 있어 전체가 0.951배(1826/1920)로 그려짐(나우플레잉 1230~1738, 정상 1292~1826). `syncNavBarSideClimate` 가 분할 열림 직후 170ms 안에 다시 불리면 예약된 줄이기(`shrinkNavBarForRail`)를 취소하고 창만 바로 줄이는데 `changed=false·animate=true` 라 웹에 새 창 폭을 안 알렸다. → 웹에 알린 창 폭(`lastToldWinRef`)과 다르면 항상 다시 알림. 실차 확인 `private/car131/after-crop.png`(나우플레잉 1293~1826, 카드와 맞음).
+- **온도 HI "--" 원인(실차 logcat)**: 순정 DATC 가 HI 를 `drTempC=141.0`(화씨 310.0)로 보냄(LO 는 14.5 그대로라 정상). `validCabinTemp`(0~60)에서 버려졌음 → `ClimateState.cabinTempFromStock`(100~400 → 32.5 = HI)를 `StockCabin` 상태·`NavBarService` 방송 두 경로에 적용. 실차 공조바 "HI" 확인.
+- 분할 모듈은 그대로 1.0.66. 홈만 `pm install -r`(versionCode 360).
+
 ## 1.0.131 · 이슈 #15·#16 다른 에이전트 수정분 검수·보정 (2026-12-20, PC·에뮬레이터 측정, 실차 미설치·미커밋)
 
 - **컴파일 오류 수정**: `Map2dView.setFix` 안 `mpu` 중복 선언(빌드 불가) → 기존 변수 사용.

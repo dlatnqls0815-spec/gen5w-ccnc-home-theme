@@ -135,6 +135,15 @@ final class ClimateState {
         return !Double.isNaN(value) && value > 0.0 && value < 60.0;
     }
 
+    /**
+     * 1.0.132(실차 로그 2026-12-20): 순정 공조는 설정 온도 HI 를 섭씨 141.0(화씨 310.0) 특수값으로 보낸다(LO 는 14.5 그대로).
+     * 0~60 밖이라 버려져 "--" 로 보였다. HI 특수값은 32.5 로 바꿔 formatTemp·공조 시트가 "HI" 로 그리게 한다.
+     */
+    static double cabinTempFromStock(double value) {
+        if (!Double.isNaN(value) && value >= 100.0 && value < 400.0) return 32.5;
+        return value;
+    }
+
     static int seatSteps(int option) {
         return option == 1 || option == 3 || option == 5 ? 2 : 3;
     }

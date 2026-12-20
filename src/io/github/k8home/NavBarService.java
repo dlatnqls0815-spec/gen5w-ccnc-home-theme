@@ -3450,7 +3450,7 @@ public final class NavBarService extends Service {
             rowHigh = true;
             attached = true;
             syncNaviCallPopupHide();
-            lastBarRailRef = -1;
+            lastBarRailRef = -1; lastToldWinRef = -1;
             handler.removeCallbacks(shrinkNavBarForRail);
             cancelEntryFade(false);
             entryFadePending = true;
@@ -3930,7 +3930,7 @@ public final class NavBarService extends Service {
         CallPopupHost.setNaviWants(false);
         cancelEntryFade(false);
         handler.removeCallbacks(shrinkNavBarForRail);
-        lastBarRailRef = -1;
+        lastBarRailRef = -1; lastToldWinRef = -1;
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
         closeSplitPanel(reason);
@@ -4050,6 +4050,7 @@ public final class NavBarService extends Service {
     private static final long RAIL_SHRINK_DELAY_MS = 170L;
     private boolean lastBarSideClimate;
     private int lastBarRailRef = -1;
+    private int lastToldWinRef = -1;   // 1.0.132: 하단바 웹에 마지막으로 알린 창 폭(1920 기준)
     private boolean railAnimatingOut;
     private final Runnable shrinkNavBarForRail = new Runnable() {
         @Override public void run() {
@@ -4064,9 +4065,10 @@ public final class NavBarService extends Service {
             }
             if (pageReady) {
                 int ref = activeRailRef();
+                lastToldWinRef = currentWindowRefWidth(dw);
                 web.evaluateJavascript(
                     "window.K8NavBarView&&window.K8NavBarView.setSideClimate&&window.K8NavBarView.setSideClimate("
-                        + (ref > 0) + "," + ref + ",false," + currentWindowRefWidth(dw) + ")",
+                        + (ref > 0) + "," + ref + ",false," + lastToldWinRef + ")",
                     null);
             }
         }
@@ -4188,11 +4190,16 @@ public final class NavBarService extends Service {
             rowParams.width = targetW;
             try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
         }
-        if (pageReady && (changed || !animate)) {
+        // 1.0.132(실차 2026-12-20): 분할 열림 직후 170ms 안에 다시 불리면 예약된 줄이기가 취소되고 위 else 에서 창만
+        // 1826 으로 줄었는데 changed=false·animate=true 라 웹에 새 창 폭을 안 알려, 하단바가 1920 기준 배율(0.951)로 그려져
+        // 나우플레잉이 분할 카드보다 왼쪽·짧게 어긋났다. 창 폭이 웹에 알린 값과 다르면 항상 다시 알린다.
+        int winRef = currentWindowRefWidth(dw);
+        if (pageReady && (changed || !animate || winRef != lastToldWinRef)) {
+            lastToldWinRef = winRef;
             final boolean triggerEntry = entryFadePending;
             web.evaluateJavascript(
                 "window.K8NavBarView&&window.K8NavBarView.setSideClimate&&window.K8NavBarView.setSideClimate("
-                    + on + "," + ref + "," + shouldAnimate + "," + currentWindowRefWidth(dw) + ")",
+                    + on + "," + ref + "," + shouldAnimate + "," + winRef + ")",
                 triggerEntry ? new android.webkit.ValueCallback<String>() {
                     @Override public void onReceiveValue(String value) { startEntryFadeIn(); }
                 } : null);
@@ -4749,8 +4756,8 @@ public final class NavBarService extends Service {
             String dr = intent.getStringExtra("dr");
             String ps = intent.getStringExtra("ps");
             String out = intent.getStringExtra("outside");
-            if (dr != null) b.driver = Double.parseDouble(dr);
-            if (ps != null) b.passenger = Double.parseDouble(ps);
+            if (dr != null) b.driver = ClimateState.cabinTempFromStock(Double.parseDouble(dr));
+            if (ps != null) b.passenger = ClimateState.cabinTempFromStock(Double.parseDouble(ps));
             if (out != null) b.outside = Double.parseDouble(out);
             int unitRaw = intent.getIntExtra("unit", 0);
             b.unit = unitRaw == 2 ? 1 : (unitRaw == 1 || unitRaw == 0 ? unitRaw : 0);

@@ -316,7 +316,8 @@ final class StockCabin {
                 }
                 int op = live.optInt("op", -1);
                 if (op >= 0) { power = (op == 1 ? 1 : 0); b.power = power; }
-                double dr = live.optDouble("drTemp", Double.NaN), ps = live.optDouble("psTemp", Double.NaN);
+                double dr = ClimateState.cabinTempFromStock(live.optDouble("drTemp", Double.NaN));
+                double ps = ClimateState.cabinTempFromStock(live.optDouble("psTemp", Double.NaN));
                 if (ClimateState.validCabinTemp(dr)) b.driver = dr;
                 if (ClimateState.validCabinTemp(ps)) b.passenger = ps;
                 double amb = live.optDouble("outTemp", Double.NaN);
