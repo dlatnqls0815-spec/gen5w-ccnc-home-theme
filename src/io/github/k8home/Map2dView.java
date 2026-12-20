@@ -740,10 +740,11 @@ final class Map2dView extends View {
         // 목록 모양(종류·이름·angle)이 바뀌거나 남은 거리가 60m 넘게 늘면 새 안내(다음 회전/재탐색)로 판정한다.
         StringBuilder key = turnsKey;
         key.setLength(0);
+        boolean sigChanged = false, distJumped = false;
         if (next != null) {
             for (Map2dRoute.Turn t : next) key.append(t.kind).append('/').append(t.name).append("/a").append(t.inAngle).append(' ');
-            boolean sigChanged = !lastTurnSig.contentEquals(key);
-            boolean distJumped = lastFirstMeters >= 0 && next[0].meters > lastFirstMeters + 60;
+            sigChanged = !lastTurnSig.contentEquals(key);
+            distJumped = lastFirstMeters >= 0 && next[0].meters > lastFirstMeters + 60;
             if (sigChanged || distJumped) {
                 turnSigSeq++;
                 lastTurnSig = key.toString();
@@ -759,7 +760,14 @@ final class Map2dView extends View {
                 + " heading=" + Math.round(((toH % 360) + 360) % 360));
         }
         retrace();
-        if (hasDest && (guiding || next != null)) checkDestRouteProgress(SystemClock.uptimeMillis());
+        if (hasDest && (guiding || next != null)) {
+            if ((sigChanged || distJumped) && (destPlan == null || !destPlan.verified)) {
+                destRetryStreak = 0;
+                scheduleDestRoute(false);
+            } else {
+                checkDestRouteProgress(SystemClock.uptimeMillis());
+            }
+        }
         invalidate();
     }
 
@@ -1727,14 +1735,14 @@ final class Map2dView extends View {
         if (!hasDest || !hasFix || data == null) return;
         Base b = base;
         double mpu = b != null ? b.mpu : Map2dData.metersPerUnit(Map2dData.latOf(toY));
+        // 1.0.131/1.0.139: 차가 4m 이상 전진하면 destPlan 폴백(dp == null) 상태에서도 지나간 뒤쪽 경로선을 즉시 잘라 잔류 방지.
+        if (Map2dRoute.hyp(toX - routeBuiltAtX, toY - routeBuiltAtY) * mpu >= 4.0) {
+            routeReady = false;
+        }
         Map2dDestRoute.Plan dp = destPlan;
         if (dp == null) {
             scheduleDestRoute(false);
             return;
-        }
-        // 1.0.131: 차가 4m 이상 전진하면 지나간 뒤쪽 경로선을 즉시 잘라 잔류 방지.
-        if (Map2dRoute.hyp(toX - routeBuiltAtX, toY - routeBuiltAtY) * mpu >= 4.0) {
-            routeReady = false;
         }
         // 1초마다 순정 남은 거리·최대 5개 회전과 지속 대조(재탐색 지연 축소)
         if (now - lastCrossCheckAt < 1000L) return;
@@ -1954,6 +1962,9 @@ final class Map2dView extends View {
             spareFree = false;
             if (old != null && old.bmp != nb.bmp) spare = old.bmp;
             retrace();
+            if (hasDest && (guiding || turns != null) && isStrongRoute(route) && (destPlan == null || !destPlan.verified)) {
+                scheduleDestRoute(false);
+            }
             // 주야간이나 테마 변경 뒤에도 새 바탕이 완성된 시점에 넘김용 사진을 다시 만든다.
             if (nb.day == day && nb.theme == theme
                     && (!readySent || old == null || old.day != nb.day || old.theme != nb.theme)) {

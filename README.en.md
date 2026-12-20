@@ -8,10 +8,10 @@
 
 **Next-gen ccNC Home Theme for Hyundai · Kia Gen5W (1920×720) — All Models Supported**
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.3-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
-[![Gen5W All Models](https://img.shields.io/badge/Gen5W%201920%C3%97720-All%20Hyundai%20%C2%B7%20Kia%20Models-1f6feb?style=for-the-badge)](#-compatible-vehicles--all-gen5w-models)
+[![Support via KakaoPay](https://img.shields.io/badge/%E2%98%95_Support_via_KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.140-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![One-Shot USB](https://img.shields.io/badge/%F0%9F%8E%81_One--Shot_USB-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat)
 [![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-multilingual-support-한국어--english--español)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Try%20in%20Browser-d0662e?style=for-the-badge)](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/)
 
 <br/>
 
@@ -31,14 +31,18 @@
 
 ---
 
-## ⬇️ Download & Quick Install (`v1.0.3`, 2026-12-08)
+## ⬇️ Download & Quick Install (`v1.0.140` · Split Module `1.0.69`)
 
 | File | Purpose |
 |---|---|
-| [**Latest Official Release (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | Always points to the latest ✅ official release (**use this link when sharing**) |
-| [**Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip**](downloads/Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip?raw=1) | Complete NEMESIS USB install bundle (Theme APK + helper daemon for track skip, AA/CarPlay launch, stock map coordinate pick, diagnostic logs) |
-| [**k8home-1.0.3.apk**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.3/k8home-1.0.3.apk) | Standalone Theme APK (install without the helper module) |
-| [**🌐 Live Web Demo (GitHub Pages)**](https://dlatnqls0815-spec.github.io/gen5w-ccnc-home-theme/) | Preview screens, themes, and languages directly in any PC or mobile browser |
+| [**`Make-K8-USB.bat` (Easiest 1-Click USB Maker)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat) | Double-click on Windows with a FAT32 USB plugged in → automatically downloads and prepares the All-In-One USB |
+| [**`Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip) | All-in-One USB bundle (Home Theme `1.0.140` + optional HMG Split Widgets `1.0.69` + Korea 2D Map Pack) |
+| [**`Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip) | Home Theme + Helper USB bundle (for quick updates) |
+| [**`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) | Optional HMG Split-Screen Widget module (requires HMG-API 1.0.2+, based on `blackr`/`neev-c5g`) |
+| [**`k8home-1.0.140.apk`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/k8home-1.0.140.apk) | Standalone Theme APK |
+| [**Latest Official Release (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | Always points to the latest ✅ official release |
+
+> **Credits & Licenses**: The optional HMG Split-Screen Widget module (`1.0.69`) is a free, non-commercial derivative of [`blackr` (`neev-c5g`) — New Generation Theme for 5W](https://github.com/neev-c5g/new-gen-theme-for-5w) and [Custom Split Widgets for 5W](https://github.com/neev-c5g/custom-split-widgets-5w). Offline 2D map data is © OpenStreetMap contributors (ODbL 1.0). For full visual changelog, see [Korean README](README.md).
 
 ### 3-Step USB Installation
 1. Extract `Gen5W-ccNC-Home-NEMESIS-1.0.3-USB.zip` and copy both `NEMESIS.data` and `packages` folders to the root of a USB drive *(back up any existing `NEMESIS.data` first)*.

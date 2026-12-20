@@ -50,7 +50,7 @@ README = """K8 ccNC 홈 테마 한방 설치 USB ({version})
 5) 홈 지도 쓰려면: 설정 › 홈 카드 › "홈 지도 직접 그리기 (시험)" 를 켭니다.
    처음 한 번만 1~2분 동안 USB 에서 차 안으로 지도를 복사합니다. 끝날 때까지 USB 를 빼지 마세요.
 
-자세한 사진 설명서: https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/blob/minimax/ccnc-settings/docs/한방설치.md
+자세한 사진 설명서: https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/blob/main/docs/한방설치.md
 """
 
 

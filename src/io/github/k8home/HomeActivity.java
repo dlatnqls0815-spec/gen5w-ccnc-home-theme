@@ -288,7 +288,6 @@ public class HomeActivity extends Activity {
                     int count = 0;
                     if (lsp0 > 0) { count = 1; for (int ci = 0; ci < lsp0; ci++) if (lanes.charAt(ci) == ',') count++; }
                     map2dView.setLaneCount(count);
-                    applyHelperDestRoute(destField, rs, routeEnded);
                 }
                 mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
                 // 1.0.57: 도우미가 남은 회전 목록(최대 5개)을 주면 그것으로, 아니면 첫 회전·그다음 회전만(2D 지도 경로선).
@@ -313,7 +312,11 @@ public class HomeActivity extends Activity {
                                 new Map2dRoute.Turn(MapMotionView.turnKindFor(ico2, ""), meters2, "", -1, layerHintFor(ico2))};
                     }
                 }
-                if (map2dView != null) map2dView.setTurnList(list);
+                // 1.0.139: 회전 목록을 먼저 반영한 뒤 목적지 경로를 설정해 첫 TBT-유도 탐색부터 5개 회전을 모두 사용한다.
+                if (map2dView != null) {
+                    map2dView.setTurnList(list);
+                    applyHelperDestRoute(destField, rs, routeEnded, list);
+                }
                 if (ico >= 0 && meters >= 0) {
                     int lsp = lanes.lastIndexOf(' ');   // 1.0.65: 차선 끝의 남은 m 는 매초 바뀌니 기록 기준에서 뺀다
                     String key = ico + "|" + dn + "|" + pn + "|" + ico2 + "|" + meters2 + "|" + listCount + "|" + (lsp > 0 ? lanes.substring(0, lsp) : lanes);
@@ -372,8 +375,8 @@ public class HomeActivity extends Activity {
         return Double.NaN;
     }
 
-    /** 1.0.111: 도우미 "D <lon360k> <lat360k> <waypoints> <totalMeters> <epoch>" → Map2dView 목적지 직접 길찾기. */
-    private void applyHelperDestRoute(String destField, StockRoute.Snapshot rs, boolean routeEnded) {
+    /** 1.0.111/1.0.139: 도우미 "D <lon360k> <lat360k> <waypoints> <totalMeters> <epoch>" → Map2dView 목적지 직접 길찾기. */
+    private void applyHelperDestRoute(String destField, StockRoute.Snapshot rs, boolean routeEnded, Map2dRoute.Turn[] list) {
         if (map2dView == null || emuDestSet) return;
         if (routeEnded || destField == null || destField.isEmpty()) {
             map2dView.clearDestRoute();
@@ -391,7 +394,15 @@ public class HomeActivity extends Activity {
                 map2dView.clearDestRoute();
                 return;
             }
-            if (totM <= 0 && rs != null && rs.remainMeters > 0) totM = rs.remainMeters;
+            int turnSum = 0;
+            if (list != null) {
+                for (int i = 0; i < list.length; i++) if (list[i].meters > 0) turnSum += list[i].meters;
+            }
+            int stockRem = (rs != null && rs.remainMeters > 0) ? rs.remainMeters : -1;
+            // 도우미 캐시 totM 이 낡아 현재 TBT 합계보다 작으면 순정 남은 거리(remainMeters)로 보정한다.
+            if (totM <= 0 || (turnSum > 0 && totM < turnSum * 0.85 && stockRem > totM)) {
+                if (stockRem > 0) totM = stockRem;
+            }
             map2dView.setDestRoute(lat360k / 360000.0, lon360k / 360000.0, wp, totM, ep);
         } catch (NumberFormatException ignored) { }
     }

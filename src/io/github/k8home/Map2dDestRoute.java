@@ -48,6 +48,8 @@ final class Map2dDestRoute {
         final double destX, destY;
         /** origin 기준 상대 좌표 [x0, y0, x1, y1, ...]. */
         final float[] pts;
+        /** pts[i] 로 진입한 도로 이름(재검증 stillMatchesStock 용, null 가능). */
+        final String[] names;
         /** pts 중 순정과 검증된 앞쪽 점 개수(0..pts.length/2). 이 뒤는 예상 경로(흐리게)로 그린다. */
         final int confirmedPts;
         final double totalMeters;
@@ -63,11 +65,19 @@ final class Map2dDestRoute {
         Plan(double originX, double originY, double destX, double destY, float[] pts, int confirmedPts,
                 double totalMeters, int turnPt, boolean verified, boolean reroutedViaTurn,
                 int waypointCount, int routeEpoch, String summary, long computeMs) {
+            this(originX, originY, destX, destY, pts, null, confirmedPts, totalMeters, turnPt,
+                verified, reroutedViaTurn, waypointCount, routeEpoch, summary, computeMs);
+        }
+
+        Plan(double originX, double originY, double destX, double destY, float[] pts, String[] names,
+                int confirmedPts, double totalMeters, int turnPt, boolean verified, boolean reroutedViaTurn,
+                int waypointCount, int routeEpoch, String summary, long computeMs) {
             this.originX = originX;
             this.originY = originY;
             this.destX = destX;
             this.destY = destY;
             this.pts = pts;
+            this.names = names;
             this.confirmedPts = confirmedPts;
             this.totalMeters = totalMeters;
             this.turnPt = turnPt;
@@ -83,7 +93,7 @@ final class Map2dDestRoute {
     }
 
     static final class CheckResult {
-        boolean ok, distOk, turnsOk;
+        boolean ok, distOk, turnsOk, firstMissed;
         int matchedTurns, checkedTurns;
         int firstTurnPt = -1;
         double distErrPct;
@@ -92,17 +102,23 @@ final class Map2dDestRoute {
     /** 원시 배열 도로망 그래프(open-addressing node map + linked edge list). */
     static final class CorridorGraph {
         int nodeCount;
-        int[] nodeX, nodeY, head;
+        int[] nodeX, nodeY, head, revHead;
         // open addressing hash table: key = ((long) x << 32) | (y & 0xFFFFFFFFL)
         long[] tabKey;
         int[] tabVal;
         int tabMask;
 
         int edgeCount;
-        int[] eTo, eNext, eRoadId;
+        int[] eTo, eNext, eRoadId, revFrom, revNext;
         float[] eDistU;
         byte[] eCls, eFlags;
         String[] eName;
+
+        // 1.0.139: 45m 공간 격자(다중 출발 후보·단절 브리지 O(1) 탐색용, 필요 시 1회 구축)
+        int gridCellU;
+        long[] gridKey;
+        int[] gridHead, gridNext;
+        int gridMask;
 
         // v3 회전 제한 인덱스 (제한 없는 v1/v2 팩에서는 할당 0)
         private int[] rFrom, rTo, rNext;
@@ -129,11 +145,15 @@ final class Map2dDestRoute {
             nodeX = new int[initNodes];
             nodeY = new int[initNodes];
             head = new int[initNodes];
+            revHead = new int[initNodes];
             Arrays.fill(head, -1);
+            Arrays.fill(revHead, -1);
 
             eTo = new int[initEdges];
             eNext = new int[initEdges];
             eRoadId = new int[initEdges];
+            revFrom = new int[initEdges];
+            revNext = new int[initEdges];
             eDistU = new float[initEdges];
             eCls = new byte[initEdges];
             eFlags = new byte[initEdges];
@@ -183,6 +203,7 @@ final class Map2dDestRoute {
                     nodeX[id] = x;
                     nodeY[id] = y;
                     head[id] = -1;
+                    revHead[id] = -1;
                     tabKey[s] = k;
                     tabVal[s] = id;
                     return id;
@@ -198,7 +219,9 @@ final class Map2dDestRoute {
             nodeY = Arrays.copyOf(nodeY, n);
             int oldLen = head.length;
             head = Arrays.copyOf(head, n);
+            revHead = Arrays.copyOf(revHead, n);
             Arrays.fill(head, oldLen, n, -1);
+            Arrays.fill(revHead, oldLen, n, -1);
         }
 
         private void rehashNodes() {
@@ -225,6 +248,8 @@ final class Map2dDestRoute {
                 eTo = Arrays.copyOf(eTo, n);
                 eNext = Arrays.copyOf(eNext, n);
                 eRoadId = Arrays.copyOf(eRoadId, n);
+                revFrom = Arrays.copyOf(revFrom, n);
+                revNext = Arrays.copyOf(revNext, n);
                 eDistU = Arrays.copyOf(eDistU, n);
                 eCls = Arrays.copyOf(eCls, n);
                 eFlags = Arrays.copyOf(eFlags, n);
@@ -239,6 +264,48 @@ final class Map2dDestRoute {
             eName[e] = name;
             eNext[e] = head[from];
             head[from] = e;
+            revFrom[e] = from;
+            revNext[e] = revHead[to];
+            revHead[to] = e;
+        }
+
+        /** 45m 공간 격자(다중 출발 후보·단절 브리지 O(1) 조회용)를 1회 구축한다. */
+        void ensureSpatialGrid(double mpu) {
+            if (gridHead != null || nodeCount == 0 || mpu <= 0) return;
+            int cell = Math.max(1, (int) Math.round(45.0 / mpu));
+            gridCellU = cell;
+            int cap = 1;
+            while (cap < nodeCount * 2) cap <<= 1;
+            gridKey = new long[cap];
+            gridHead = new int[cap];
+            Arrays.fill(gridHead, -1);
+            gridMask = cap - 1;
+            gridNext = new int[nodeCount];
+            for (int i = 0; i < nodeCount; i++) {
+                int gx = floorDiv(nodeX[i], cell), gy = floorDiv(nodeY[i], cell);
+                long k = ((long) gx << 32) | (gy & 0xFFFFFFFFL);
+                int s = mix64(k) & gridMask;
+                while (gridHead[s] != -1 && gridKey[s] != k) s = (s + 1) & gridMask;
+                if (gridHead[s] == -1) gridKey[s] = k;
+                gridNext[i] = gridHead[s];
+                gridHead[s] = i;
+            }
+        }
+
+        int gridCellHead(int gx, int gy) {
+            if (gridHead == null) return -1;
+            long k = ((long) gx << 32) | (gy & 0xFFFFFFFFL);
+            int s = mix64(k) & gridMask;
+            while (gridHead[s] != -1) {
+                if (gridKey[s] == k) return gridHead[s];
+                s = (s + 1) & gridMask;
+            }
+            return -1;
+        }
+
+        static int floorDiv(int a, int b) {
+            int q = a / b;
+            return (a < 0 && a % b != 0) ? q - 1 : q;
         }
 
         void addRestriction(int fromRoadId, int toRoadId, int viaX, int viaY, int kind) {
@@ -730,11 +797,11 @@ final class Map2dDestRoute {
                 if (hasPrev) {
                     float diff = Map2dRoute.angleDiff(brg, prevB);
                     float ad = Math.abs(diff);
-                    if (ad >= 35f) {
+                    if (ad >= 25f) {
                         int kind = ad >= 145f ? MapMotionView.TURN_UTURN
                             : (diff > 0 ? MapMotionView.TURN_RIGHT : MapMotionView.TURN_LEFT);
                         String nm = (names != null && i + 1 < names.length) ? Map2dRoute.norm(names[i + 1]) : "";
-                        if (tn > 0 && cum - buf[tn - 1].atMeters < 40.0) {
+                        if (tn > 0 && buf[tn - 1].kind == kind && cum - buf[tn - 1].atMeters < 20.0) {
                             buf[tn - 1].kind = kind;
                             if (!nm.isEmpty()) buf[tn - 1].nameNorm = nm;
                             buf[tn - 1].ptIdx = i - startPt;
@@ -822,6 +889,7 @@ final class Map2dDestRoute {
         }
         cr.matchedTurns = matched;
         cr.checkedTurns = checked;
+        cr.firstMissed = firstMissed;
         if (checked == 0) {
             cr.turnsOk = true;
         } else if (waypointCount > 0) {
@@ -852,14 +920,789 @@ final class Map2dDestRoute {
         if (Math.sqrt(bestD2) * mpu > 55.0) return false;   // 경로에서 55m 넘게 이탈
         int remN = n - bestIdx;
         if (remN < 2) return false;
-        // 1.0.115: UI 스레드 2초 주기 재검증에서 float[] slice 복사 할당을 제거하고 원본 배열을 오프셋으로 직접 대조한다.
+        // 1.0.115/1.0.139: 오프셋으로 직접 대조하며 Plan.names(도로명)도 함께 확인해 불필요한 재탐색을 줄인다.
         double remM = 0.0;
         for (int j = bestIdx + 1; j < n; j++) {
             remM += Map2dRoute.hyp(plan.pts[j * 2] - plan.pts[(j - 1) * 2],
                 plan.pts[j * 2 + 1] - plan.pts[(j - 1) * 2 + 1]) * mpu;
         }
-        CheckResult cr = crossCheckRange(plan.pts, bestIdx, null, remM, stockTotalMeters, turns, firstMetersOverride, plan.waypointCount, mpu);
+        CheckResult cr = crossCheckRange(plan.pts, bestIdx, plan.names, remM, stockTotalMeters, turns, firstMetersOverride, plan.waypointCount, mpu);
         return cr.ok;
+    }
+
+    // ---- 1.0.139: TBT-유도 상태공간 (node, k) 통합 탐색 엔진 ----
+
+    private static final float STAGE_BASE_S = 16.0f;
+    private static final float GAP_BRIDGE_PENALTY_S = 25.0f;
+    private static final double MAX_GAP_BRIDGE_M = 45.0;
+    private static final double MIN_GAP_BRIDGE_M = 5.0;
+    private static final int MAX_GUIDED_EXPANDED = 32000;
+
+    private static final class GuideTurn {
+        final int kind, inAngle, layerHint;
+        final double legM;
+        final String nameNorm;
+        final boolean roadName;
+        final boolean isStraightLayer;
+
+        GuideTurn(int kind, double legM, int inAngle, int layerHint, String nameNorm, boolean roadName, boolean isStraightLayer) {
+            this.kind = kind;
+            this.legM = legM;
+            this.inAngle = inAngle;
+            this.layerHint = layerHint;
+            this.nameNorm = nameNorm;
+            this.roadName = roadName;
+            this.isStraightLayer = isStraightLayer;
+        }
+    }
+
+    private static final class GuidedResult {
+        final int[] nodes;
+        final String[] names;
+        final double totalMeters;
+        final int matchedStages, totalStages;
+        final int firstTurnPt;
+        final int lastMatchedPt;
+        final int gapsUsed;
+        final int expanded;
+
+        GuidedResult(int[] nodes, String[] names, double totalMeters, int matchedStages, int totalStages,
+                int firstTurnPt, int lastMatchedPt, int gapsUsed, int expanded) {
+            this.nodes = nodes;
+            this.names = names;
+            this.totalMeters = totalMeters;
+            this.matchedStages = matchedStages;
+            this.totalStages = totalStages;
+            this.firstTurnPt = firstTurnPt;
+            this.lastMatchedPt = lastMatchedPt;
+            this.gapsUsed = gapsUsed;
+            this.expanded = expanded;
+        }
+    }
+
+    private static GuideTurn[] buildGuideTurns(Map2dRoute.Turn[] turns, int firstMetersOverride, double straightM) {
+        if (turns == null || turns.length == 0) return new GuideTurn[0];
+        GuideTurn[] buf = new GuideTurn[5];
+        int gn = 0;
+        double carryM = 0.0, cumM = 0.0;
+        int limit = Math.min(5, turns.length);
+        for (int i = 0; i < limit && gn < 5; i++) {
+            Map2dRoute.Turn t = turns[i];
+            int m = (i == 0 && firstMetersOverride >= 0) ? firstMetersOverride : Math.max(0, t.meters);
+            int k = t.kind;
+            if (k == MapMotionView.TURN_DEST || k == MapMotionView.TURN_NONE || k == MapMotionView.TURN_OTHER) {
+                if (k == MapMotionView.TURN_DEST) break;
+                carryM += m;
+                continue;
+            }
+            if (k == MapMotionView.TURN_STRAIGHT && t.layerHint == Map2dRoute.LAYER_NONE) {
+                carryM += m;
+                continue;
+            }
+            double leg = carryM + m;
+            carryM = 0.0;
+            if (leg > 15000.0) break;
+            cumM += leg;
+            if (cumM > Math.max(3000.0, straightM * 3.0 + 1800.0)) break;
+            buf[gn++] = new GuideTurn(k, leg, t.inAngle, t.layerHint, t.nameNorm, t.roadName,
+                k == MapMotionView.TURN_STRAIGHT);
+        }
+        return gn == buf.length ? buf : Arrays.copyOf(buf, gn);
+    }
+
+    /** 반경 65m 내 서로 다른 roadId(또는 12m 이상 떨어진 위치)의 상위 출발 후보 최대 5개를 고른다. */
+    private static int[] findStartCandidates(CorridorGraph g, double cx, double cy, double mpu,
+            float headingDeg, boolean useHeading, GuideTurn firstTurn, float[] outCosts) {
+        g.ensureSpatialGrid(mpu);
+        double maxU = 65.0 / mpu;
+        int cell = g.gridCellU;
+        int cgx = CorridorGraph.floorDiv((int) Math.round(cx), cell);
+        int cgy = CorridorGraph.floorDiv((int) Math.round(cy), cell);
+        int span = (int) Math.ceil(maxU / cell);
+        int maxCand = outCosts.length;
+        int[] bestN = new int[maxCand];
+        int[] bestRid = new int[maxCand];
+        float[] bestS = new float[maxCand];
+        int cnt = 0;
+        for (int gx = cgx - span; gx <= cgx + span; gx++) {
+            for (int gy = cgy - span; gy <= cgy + span; gy++) {
+                for (int u = g.gridCellHead(gx, gy); u >= 0; u = g.gridNext[u]) {
+                    if (g.head[u] < 0) continue;
+                    double dx = g.nodeX[u] - cx, dy = g.nodeY[u] - cy;
+                    if (Math.abs(dx) > maxU || Math.abs(dy) > maxU) continue;
+                    double dU = Math.sqrt(dx * dx + dy * dy);
+                    if (dU > maxU) continue;
+                    double dM = dU * mpu;
+                    int minCls = 7;
+                    int primRid = -1;
+                    float minAng = 180f;
+                    for (int e = g.head[u]; e >= 0; e = g.eNext[e]) {
+                        int c = g.eCls[e] & 0xFF;
+                        if (c < minCls) { minCls = c; primRid = g.eRoadId[e]; }
+                        if (useHeading) {
+                            int v = g.eTo[e];
+                            float b = Map2dRoute.bearing(g.nodeX[u], g.nodeY[u], g.nodeX[v], g.nodeY[v]);
+                            float diff = Math.abs(Map2dRoute.angleDiff(b, headingDeg));
+                            if (diff < minAng) minAng = diff;
+                        }
+                    }
+                    float cost = (float) (dM / 6.0)
+                        + (minCls >= 6 ? 2.5f : 0f)
+                        + (useHeading && minAng > 100f ? 14.0f : (useHeading ? minAng * 0.04f : 0f));
+                    // 같은 roadId 가 이미 있으면 더 가까운 노드만 유지
+                    int replace = -1;
+                    for (int i = 0; i < cnt; i++) {
+                        if (bestRid[i] == primRid
+                                && Map2dRoute.hyp(g.nodeX[bestN[i]] - g.nodeX[u], g.nodeY[bestN[i]] - g.nodeY[u]) * mpu < 14.0) {
+                            replace = i;
+                            break;
+                        }
+                    }
+                    if (replace >= 0) {
+                        if (cost < bestS[replace]) { bestN[replace] = u; bestS[replace] = cost; }
+                    } else if (cnt < maxCand) {
+                        bestN[cnt] = u; bestRid[cnt] = primRid; bestS[cnt] = cost; cnt++;
+                    } else {
+                        int worst = 0;
+                        for (int i = 1; i < cnt; i++) if (bestS[i] > bestS[worst]) worst = i;
+                        if (cost < bestS[worst]) {
+                            bestN[worst] = u; bestRid[worst] = primRid; bestS[worst] = cost;
+                        }
+                    }
+                }
+            }
+        }
+        // 비용 오름차순 정렬
+        for (int i = 1; i < cnt; i++) {
+            int kn = bestN[i], kr = bestRid[i];
+            float ks = bestS[i];
+            int j = i - 1;
+            while (j >= 0 && bestS[j] > ks) {
+                bestN[j + 1] = bestN[j]; bestRid[j + 1] = bestRid[j]; bestS[j + 1] = bestS[j];
+                j--;
+            }
+            bestN[j + 1] = kn; bestRid[j + 1] = kr; bestS[j + 1] = ks;
+        }
+        for (int i = 0; i < cnt; i++) outCosts[i] = bestS[i];
+        return cnt == maxCand ? bestN : Arrays.copyOf(bestN, cnt);
+    }
+
+    /** 교차로 모따기(짧은 3~6m 조각) 왜곡을 막기 위해 u → e 방향으로 12~18m 앞까지의 현 방위를 잰다. */
+    private static float outChordBearing(CorridorGraph g, int u, int e, double mpu) {
+        int ux = g.nodeX[u], uy = g.nodeY[u];
+        int cur = g.eTo[e];
+        int prev = u;
+        int rid = g.eRoadId[e];
+        double cum = g.eDistU[e] * mpu;
+        float baseB = Map2dRoute.bearing(ux, uy, g.nodeX[cur], g.nodeY[cur]);
+        for (int hop = 0; hop < 3 && cum < 14.0; hop++) {
+            int bestNext = -1;
+            float bestDiff = 45f;
+            float nextDist = 0f;
+            for (int ne = g.head[cur]; ne >= 0; ne = g.eNext[ne]) {
+                int w = g.eTo[ne];
+                if (w == prev) continue;
+                float nb = Map2dRoute.bearing(g.nodeX[cur], g.nodeY[cur], g.nodeX[w], g.nodeY[w]);
+                float d = Math.abs(Map2dRoute.angleDiff(nb, baseB));
+                if (g.eRoadId[ne] == rid) d *= 0.5f;
+                if (d < bestDiff) {
+                    bestDiff = d;
+                    bestNext = w;
+                    nextDist = (float) (g.eDistU[ne] * mpu);
+                }
+            }
+            if (bestNext < 0) break;
+            prev = cur;
+            cur = bestNext;
+            cum += nextDist;
+        }
+        return Map2dRoute.bearing(ux, uy, g.nodeX[cur], g.nodeY[cur]);
+    }
+
+    /** 역방향 간선(일방 진입 측도 포함) 중 u 로 들어오는 짧은 현(≤14m) 방위가 wantInAngle 과 maxErr 이내인 가지의 방위를 반환, 없으면 NaN. */
+    private static float matchIncomingBranchAngle(CorridorGraph g, int u, int wantInAngle, float maxErr, double mpu) {
+        if (wantInAngle < 0) return Float.NaN;
+        int ux = g.nodeX[u], uy = g.nodeY[u];
+        float bestB = Float.NaN;
+        float bestErr = maxErr + 1f;
+        for (int re = g.revHead[u]; re >= 0; re = g.revNext[re]) {
+            int p = g.revFrom[re];
+            int rid = g.eRoadId[re];
+            float b1 = Map2dRoute.bearing(g.nodeX[p], g.nodeY[p], ux, uy);
+            float err1 = Math.abs(Map2dRoute.angleDiff(b1, wantInAngle));
+            if (err1 < bestErr) { bestErr = err1; bestB = b1; }
+            double cum = g.eDistU[re] * mpu;
+            int cur = p, child = u;
+            for (int hop = 0; hop < 3 && cum < 12.0; hop++) {
+                int bestPrev = -1;
+                float nextD = 0f;
+                for (int pe = g.revHead[cur]; pe >= 0; pe = g.revNext[pe]) {
+                    int pp = g.revFrom[pe];
+                    if (pp == child) continue;
+                    if (g.eRoadId[pe] == rid || bestPrev < 0) {
+                        bestPrev = pp;
+                        nextD = (float) (g.eDistU[pe] * mpu);
+                        if (g.eRoadId[pe] == rid) break;
+                    }
+                }
+                if (bestPrev < 0) break;
+                child = cur;
+                cur = bestPrev;
+                cum += nextD;
+                float bk = Map2dRoute.bearing(g.nodeX[cur], g.nodeY[cur], ux, uy);
+                float errk = Math.abs(Map2dRoute.angleDiff(bk, wantInAngle));
+                if (errk < bestErr) { bestErr = errk; bestB = bk; }
+            }
+        }
+        return bestErr <= maxErr ? bestB : Float.NaN;
+    }
+
+    private static boolean turnAngleMatches(int kind, float diff, boolean named) {
+        if (kind == MapMotionView.TURN_UTURN) return Math.abs(diff) > 120f;
+        if (kind == MapMotionView.TURN_KEEP_LEFT) return diff < -4f && diff > -80f;
+        if (kind == MapMotionView.TURN_KEEP_RIGHT) return diff > 4f && diff < 80f;
+        float minDeg = named ? 15f : 22f;
+        if (kind == MapMotionView.TURN_LEFT) return diff < -minDeg && diff > -155f;
+        if (kind == MapMotionView.TURN_RIGHT) return diff > minDeg && diff < 155f;
+        return false;
+    }
+
+    private static float wantTurnAngleDeg(int kind) {
+        return kind == MapMotionView.TURN_LEFT ? -90f
+            : kind == MapMotionView.TURN_RIGHT ? 90f
+            : kind == MapMotionView.TURN_KEEP_LEFT ? -25f
+            : kind == MapMotionView.TURN_KEEP_RIGHT ? 25f
+            : kind == MapMotionView.TURN_UTURN ? 180f : 0f;
+    }
+
+    /**
+     * 1.0.139: TBT-유도 상태공간 (node, k, gapUsed) A* 통합 탐색.
+     * - 다중 출발 후보(최대 5개 도로)에서 동시 출발
+     * - 순정 회전 1..K 를 순서대로 만족하며 k→k+1 상태 전이
+     * - OSM 단절(분리도로 중앙선 횡단·주차장/아파트 출구) 시 +25s 고비용 패널티와 강한 확증(도로명 또는 다음 inAngle)으로 45m 이내 가상 연결 1회 허용
+     * - 모든 회전을 맞춘 뒤(k == K) 목적지까지 직결 A* 완성
+     */
+    static GuidedResult guidedAstar(CorridorGraph g, double cx, double cy, float initHeading, boolean useInitHeading,
+            double mpu, int goalNode, Map2dRoute.Turn[] turns, int firstMetersOverride, double straightM) {
+        if (g == null || goalNode < 0 || turns == null || turns.length == 0) return null;
+        GuideTurn[] gt = buildGuideTurns(turns, firstMetersOverride, straightM);
+        final int K = gt.length;
+        if (K == 0) return null;
+
+        float[] startCosts = new float[5];
+        int[] starts = findStartCandidates(g, cx, cy, mpu, initHeading, useInitHeading, gt[0], startCosts);
+        if (starts.length == 0) return null;
+
+        // 각 단계 k 에서 남은 최소 예상 거리 합(허용 휴리스틱용) 및 거리 창 미리 계산
+        double[] remLegSum = new double[K + 1];
+        double[] winLo = new double[K], winHi = new double[K];
+        for (int k = K - 1; k >= 0; k--) {
+            remLegSum[k] = remLegSum[k + 1] + gt[k].legM;
+            double w = gt[k].legM;
+            double bef = Math.min(120.0, Math.max(45.0, w * 0.18));
+            double aft = Math.min(150.0, Math.max(60.0, w * 0.20));
+            winLo[k] = Math.max(0.0, w - bef);
+            winHi[k] = w + aft;
+        }
+
+        final boolean hasRest = g.restrictionCount() > 0;
+        int sCap = 2048;
+        int[] sNode = new int[sCap];
+        byte[] sStage = new byte[sCap];
+        byte[] sGap = new byte[sCap];
+        float[] sG = new float[sCap];
+        float[] sLegM = new float[sCap];
+        int[] sParent = new int[sCap];
+        int[] sParentEdge = new int[sCap];
+        int[] sJumpNode = new int[sCap];
+        byte[] sStageStep = new byte[sCap];
+        float[] sBrg = new float[sCap];
+        boolean[] sHasBrg = new boolean[sCap];
+        int sCount = 0;
+
+        int tCap = 4096;
+        long[] tKey = new long[tCap];
+        int[] tVal = new int[tCap];
+        Arrays.fill(tVal, -1);
+        int tMask = tCap - 1;
+
+        int hCap = 2048;
+        int[] hState = new int[hCap];
+        float[] hF = new float[hCap];
+        float[] hG = new float[hCap];
+        int hSize = 0;
+
+        int gx = g.nodeX[goalNode], gy = g.nodeY[goalNode];
+
+        // 다중 출발 후보 시드
+        for (int i = 0; i < starts.length; i++) {
+            int sn = starts[i];
+            long sk = ((long) sn & 0xFFFFFFL);
+            int slot = CorridorGraph.mix64(sk) & tMask;
+            while (tVal[slot] >= 0 && tKey[slot] != sk) slot = (slot + 1) & tMask;
+            if (tVal[slot] >= 0) continue;
+            int sid = sCount++;
+            tKey[slot] = sk;
+            tVal[slot] = sid;
+            sNode[sid] = sn;
+            sStage[sid] = 0;
+            sGap[sid] = 0;
+            sG[sid] = startCosts[i];
+            sLegM[sid] = 0f;
+            sParent[sid] = -1;
+            sParentEdge[sid] = -1;
+            sJumpNode[sid] = -1;
+            sStageStep[sid] = 0;
+            sBrg[sid] = initHeading;
+            sHasBrg[sid] = useInitHeading;
+            double dGoal = Map2dRoute.hyp(gx - g.nodeX[sn], gy - g.nodeY[sn]) * mpu;
+            float h0 = (float) (Math.max(dGoal, remLegSum[0] * 0.65) / MAX_SPEED_MPS) + K * 0.5f;
+            int idx = hSize++;
+            float nf = startCosts[i] + h0;
+            while (idx > 0) {
+                int p = (idx - 1) >>> 1;
+                if (hF[p] <= nf) break;
+                hState[idx] = hState[p]; hF[idx] = hF[p]; hG[idx] = hG[p];
+                idx = p;
+            }
+            hState[idx] = sid; hF[idx] = nf; hG[idx] = startCosts[i];
+        }
+
+        long deadline = System.currentTimeMillis() + MAX_ASTAR_MS;
+        int expanded = 0;
+        int bestGoalState = -1;
+        int bestGoalK = -1;
+        float bestGoalG = Float.POSITIVE_INFINITY;
+
+        while (hSize > 0) {
+            int us = hState[0];
+            float ug = hG[0];
+            hSize--;
+            if (hSize > 0) {
+                int ln = hState[hSize];
+                float lf = hF[hSize];
+                float lg = hG[hSize];
+                int idx = 0;
+                while (true) {
+                    int l = idx * 2 + 1, r = l + 1;
+                    if (l >= hSize) break;
+                    int sm = (r < hSize && hF[r] < hF[l]) ? r : l;
+                    if (lf <= hF[sm]) break;
+                    hState[idx] = hState[sm]; hF[idx] = hF[sm]; hG[idx] = hG[sm];
+                    idx = sm;
+                }
+                hState[idx] = ln; hF[idx] = lf; hG[idx] = lg;
+            }
+            if (ug > sG[us] + 1e-4f) continue;
+            expanded++;
+
+            int u = sNode[us];
+            int k = sStage[us] & 0xFF;
+            int gap = sGap[us] & 0xFF;
+            float legM = sLegM[us];
+
+            if (u == goalNode) {
+                if (k == K) {
+                    bestGoalState = us;
+                    bestGoalK = k;
+                    break;
+                }
+                if (k > bestGoalK || (k == bestGoalK && ug < bestGoalG)) {
+                    bestGoalState = us;
+                    bestGoalK = k;
+                    bestGoalG = ug;
+                }
+            }
+            if (expanded >= MAX_GUIDED_EXPANDED || ((expanded & 511) == 0 && System.currentTimeMillis() > deadline)) {
+                break;
+            }
+
+            // 짧은 현 진입 방위 계산(10~20m, 현재 단계 안에서 최대 5홉 역추적)
+            float uBrg = sBrg[us];
+            boolean uHasB = sHasBrg[us];
+            int ux = g.nodeX[u], uy = g.nodeY[u];
+            if (sParent[us] >= 0) {
+                int curS = us;
+                int backN = u;
+                double backM = 0.0;
+                for (int hop = 0; hop < 5; hop++) {
+                    int ps = sParent[curS];
+                    if (ps < 0) break;
+                    int pn = sJumpNode[curS] >= 0 ? sJumpNode[curS] : sNode[ps];
+                    double segM = Map2dRoute.hyp(g.nodeX[backN] - g.nodeX[pn], g.nodeY[backN] - g.nodeY[pn]) * mpu;
+                    backN = pn;
+                    backM += segM;
+                    if (backM >= 10.0 || sStageStep[curS] != 0) break;
+                    curS = ps;
+                }
+                if (backN != u && backM >= 2.0) {
+                    uBrg = Map2dRoute.bearing(g.nodeX[backN], g.nodeY[backN], ux, uy);
+                    uHasB = true;
+                }
+            }
+
+            int uPe = sParentEdge[us];
+            int uRoadId = uPe >= 0 ? g.eRoadId[uPe] : -1;
+            int uPrevNode = sParent[us] >= 0 ? (sJumpNode[us] >= 0 ? sJumpNode[us] : sNode[sParent[us]]) : -1;
+            boolean uIsLink = uPe >= 0 && Map2dData.isLink(g.eFlags[uPe] & 0xFF);
+            boolean uHasRest = hasRest && uPe >= 0 && g.hasRestrictionAtNode(u);
+
+            GuideTurn curT = k < K ? gt[k] : null;
+            GuideTurn nextT = (k + 1 < K) ? gt[k + 1] : null;
+            boolean inWindow = curT != null && legM >= winLo[k] && legM <= winHi[k];
+
+            // 1) 정상 OSM 간선 확장
+            for (int e = g.head[u]; e >= 0; e = g.eNext[e]) {
+                int eRoad = g.eRoadId[e];
+                if (uHasRest && g.isTurnRestricted(uRoadId, u, eRoad)) continue;
+                int v = g.eTo[e];
+                if (v == uPrevNode && (curT == null || curT.kind != MapMotionView.TURN_UTURN)) continue;
+                float dm = (float) (g.eDistU[e] * mpu);
+                int cls = g.eCls[e] & 0xFF;
+                int fl = g.eFlags[e] & 0xFF;
+                float spd = edgeSpeed(cls, fl);
+                float segB = Map2dRoute.bearing(ux, uy, g.nodeX[v], g.nodeY[v]);
+                float pen = 0f;
+                if (uHasB) {
+                    float diff = Math.abs(Map2dRoute.angleDiff(segB, uBrg));
+                    if (sParent[us] < 0 && diff > 100f) pen = WRONG_START_HDG_PENALTY_S;
+                    else if (diff > 45f) pen = TURN_PENALTY_S;
+                    if (diff > 150f && pen < UTURN_PENALTY_S) pen = UTURN_PENALTY_S;
+                }
+                if (uPe >= 0 && !uIsLink && Map2dData.isLink(fl)) pen += LINK_ENTER_PENALTY_S;
+                float edgeTime = dm / spd;
+
+                // 1-A) 현재 단계 k 유지 (목표 회전 창을 너무 크게 지나쳤으면 가지치기)
+                float nextLeg = legM + dm;
+                boolean canStay = (k == K) || (nextLeg <= winHi[k] + 45.0);
+                if (canStay) {
+                    float ng = ug + edgeTime + pen;
+                    int nk = k;
+                    float nLeg = nextLeg;
+                    byte stepMark = 0;
+                    // 고가/지하 직진 회전은 창 통과 시 자동 전이
+                    if (curT != null && curT.isStraightLayer && nextLeg >= curT.legM - 35.0) {
+                        int oLayer = (fl & Map2dData.F_BRIDGE) != 0 ? Map2dRoute.LAYER_BRIDGE
+                            : (fl & Map2dData.F_TUNNEL) != 0 ? Map2dRoute.LAYER_TUNNEL : Map2dRoute.LAYER_NONE;
+                        float lCost = oLayer == curT.layerHint ? 1.0f : (oLayer != Map2dRoute.LAYER_NONE ? 14.0f : 6.0f);
+                        ng = ug + edgeTime + lCost;
+                        nk = k + 1;
+                        nLeg = 0f;
+                        stepMark = 1;
+                    }
+                    int vKeyRoad = (hasRest && g.hasRestrictionAtNode(v)) ? eRoad : 0;
+                    long vk = (((long) vKeyRoad) << 28) | ((long) gap << 27) | ((long) nk << 24) | (v & 0xFFFFFFL);
+                    if ((sCount + 1) * 2 >= tKey.length) {
+                        long[] ok = tKey; int[] ov = tVal; int nc = ok.length * 2;
+                        tKey = new long[nc]; tVal = new int[nc]; Arrays.fill(tVal, -1); tMask = nc - 1;
+                        for (int q = 0; q < ok.length; q++) {
+                            if (ov[q] < 0) continue;
+                            int sl = CorridorGraph.mix64(ok[q]) & tMask;
+                            while (tVal[sl] >= 0) sl = (sl + 1) & tMask;
+                            tKey[sl] = ok[q]; tVal[sl] = ov[q];
+                        }
+                    }
+                    int sl = CorridorGraph.mix64(vk) & tMask;
+                    while (tVal[sl] >= 0 && tKey[sl] != vk) sl = (sl + 1) & tMask;
+                    int vs = tVal[sl];
+                    if (vs < 0) {
+                        vs = sCount++;
+                        if (vs >= sNode.length) {
+                            int nc = sNode.length * 2;
+                            sNode = Arrays.copyOf(sNode, nc); sStage = Arrays.copyOf(sStage, nc);
+                            sGap = Arrays.copyOf(sGap, nc); sG = Arrays.copyOf(sG, nc);
+                            sLegM = Arrays.copyOf(sLegM, nc); sParent = Arrays.copyOf(sParent, nc);
+                            sParentEdge = Arrays.copyOf(sParentEdge, nc); sJumpNode = Arrays.copyOf(sJumpNode, nc);
+                            sStageStep = Arrays.copyOf(sStageStep, nc); sBrg = Arrays.copyOf(sBrg, nc);
+                            sHasBrg = Arrays.copyOf(sHasBrg, nc);
+                        }
+                        sG[vs] = Float.POSITIVE_INFINITY;
+                        tKey[sl] = vk; tVal[sl] = vs;
+                    }
+                    if (ng < sG[vs]) {
+                        sNode[vs] = v; sStage[vs] = (byte) nk; sGap[vs] = (byte) gap;
+                        sG[vs] = ng; sLegM[vs] = nLeg; sParent[vs] = us; sParentEdge[vs] = e;
+                        sJumpNode[vs] = -1; sStageStep[vs] = stepMark; sBrg[vs] = segB; sHasBrg[vs] = true;
+                        double dG = Map2dRoute.hyp(gx - g.nodeX[v], gy - g.nodeY[v]) * mpu;
+                        float hv = (float) (Math.max(dG, remLegSum[nk] * 0.65) / MAX_SPEED_MPS) + (K - nk) * 0.5f;
+                        float nf = ng + hv;
+                        if (hSize >= hState.length) {
+                            int nc = hState.length * 2;
+                            hState = Arrays.copyOf(hState, nc); hF = Arrays.copyOf(hF, nc); hG = Arrays.copyOf(hG, nc);
+                        }
+                        int idx = hSize++;
+                        while (idx > 0) {
+                            int p = (idx - 1) >>> 1;
+                            if (hF[p] <= nf) break;
+                            hState[idx] = hState[p]; hF[idx] = hF[p]; hG[idx] = hG[p];
+                            idx = p;
+                        }
+                        hState[idx] = vs; hF[idx] = nf; hG[idx] = ng;
+                    }
+                }
+
+                // 1-B) 회전 조건 만족 시 다음 단계 k → k+1 전이
+                if (inWindow && !curT.isStraightLayer) {
+                    float refIn = uHasB ? uBrg : (curT.inAngle >= 0 ? curT.inAngle : segB);
+                    float inErr = curT.inAngle >= 0 ? Math.abs(Map2dRoute.angleDiff(refIn, curT.inAngle)) : -1f;
+                    if (inErr > 68f && curT.inAngle >= 0) {
+                        float brIn = matchIncomingBranchAngle(g, u, curT.inAngle, 45f, mpu);
+                        if (!Float.isNaN(brIn)) {
+                            refIn = brIn;
+                            inErr = Math.abs(Map2dRoute.angleDiff(brIn, curT.inAngle));
+                        }
+                    }
+                    if (inErr < 0f || inErr <= 68f || (sParent[us] < 0 && legM < 8f && !useInitHeading)) {
+                        float outB = outChordBearing(g, u, e, mpu);
+                        float turnDiff = Map2dRoute.angleDiff(outB, refIn);
+                        String eNm = g.eName[e];
+                        String eNmN = Map2dRoute.norm(eNm);
+                        boolean named = !curT.nameNorm.isEmpty() && Map2dRoute.nameMatchNorm(curT.nameNorm, eNmN);
+                        if (turnAngleMatches(curT.kind, turnDiff, named)) {
+                            boolean contradicts = curT.roadName && Map2dRoute.isRoadNameNorm(eNmN) && !named;
+                            // 순정·OSM 둘 다 도로명(…로·…길)인데 서로 다른 도로면 오매칭 차단
+                            if (contradicts) continue;
+                            // 순정이 명확한 도로명을 요구하는데 무명 주차장/통로(cls>=6)로 빠지는 오매칭 억제
+                            if (curT.roadName && !named && cls >= 6) {
+                                boolean nextAlign = nextT != null && nextT.inAngle >= 0 && nextT.legM <= 450.0
+                                    && Math.abs(Map2dRoute.angleDiff(outB, nextT.inAngle)) <= 20f;
+                                if (!nextAlign) continue;
+                            }
+                            float distErr = (float) Math.abs(legM - curT.legM);
+                            float angErr = Math.abs(Map2dRoute.angleDiff(turnDiff, wantTurnAngleDeg(curT.kind)));
+                            float nextPen = 0f;
+                            if (nextT != null && nextT.inAngle >= 0 && nextT.legM <= 550.0) {
+                                float ne = Math.abs(Map2dRoute.angleDiff(outB, nextT.inAngle));
+                                nextPen = ne * (float) Math.max(0.02, 0.14 * (1.0 - nextT.legM / 600.0));
+                                if (nextT.legM <= 180.0 && ne > 110f) nextPen += 18f;
+                            }
+                            float stageCost = STAGE_BASE_S
+                                + distErr * 0.08f
+                                + angErr * 0.04f
+                                + (inErr >= 0f ? inErr * 0.06f : 0f)
+                                + (named ? -11.0f : (curT.roadName ? 6.0f : 0f))
+                                + (cls >= 6 ? 8.0f : 0f)
+                                + nextPen;
+                            if (stageCost < 0.5f) stageCost = 0.5f;
+                            int nk = k + 1;
+                            float ng = ug + edgeTime + stageCost;
+                            int vKeyRoad = (hasRest && g.hasRestrictionAtNode(v)) ? eRoad : 0;
+                            long vk = (((long) vKeyRoad) << 28) | ((long) gap << 27) | ((long) nk << 24) | (v & 0xFFFFFFL);
+                            if ((sCount + 1) * 2 >= tKey.length) {
+                                long[] ok = tKey; int[] ov = tVal; int nc = ok.length * 2;
+                                tKey = new long[nc]; tVal = new int[nc]; Arrays.fill(tVal, -1); tMask = nc - 1;
+                                for (int q = 0; q < ok.length; q++) {
+                                    if (ov[q] < 0) continue;
+                                    int sl = CorridorGraph.mix64(ok[q]) & tMask;
+                                    while (tVal[sl] >= 0) sl = (sl + 1) & tMask;
+                                    tKey[sl] = ok[q]; tVal[sl] = ov[q];
+                                }
+                            }
+                            int sl = CorridorGraph.mix64(vk) & tMask;
+                            while (tVal[sl] >= 0 && tKey[sl] != vk) sl = (sl + 1) & tMask;
+                            int vs = tVal[sl];
+                            if (vs < 0) {
+                                vs = sCount++;
+                                if (vs >= sNode.length) {
+                                    int nc = sNode.length * 2;
+                                    sNode = Arrays.copyOf(sNode, nc); sStage = Arrays.copyOf(sStage, nc);
+                                    sGap = Arrays.copyOf(sGap, nc); sG = Arrays.copyOf(sG, nc);
+                                    sLegM = Arrays.copyOf(sLegM, nc); sParent = Arrays.copyOf(sParent, nc);
+                                    sParentEdge = Arrays.copyOf(sParentEdge, nc); sJumpNode = Arrays.copyOf(sJumpNode, nc);
+                                    sStageStep = Arrays.copyOf(sStageStep, nc); sBrg = Arrays.copyOf(sBrg, nc);
+                                    sHasBrg = Arrays.copyOf(sHasBrg, nc);
+                                }
+                                sG[vs] = Float.POSITIVE_INFINITY;
+                                tKey[sl] = vk; tVal[sl] = vs;
+                            }
+                            if (ng < sG[vs]) {
+                                sNode[vs] = v; sStage[vs] = (byte) nk; sGap[vs] = (byte) gap;
+                                sG[vs] = ng; sLegM[vs] = dm; sParent[vs] = us; sParentEdge[vs] = e;
+                                sJumpNode[vs] = -1; sStageStep[vs] = 1; sBrg[vs] = segB; sHasBrg[vs] = true;
+                                double dG = Map2dRoute.hyp(gx - g.nodeX[v], gy - g.nodeY[v]) * mpu;
+                                float hv = (float) (Math.max(dG, remLegSum[nk] * 0.65) / MAX_SPEED_MPS) + (K - nk) * 0.5f;
+                                float nf = ng + hv;
+                                if (hSize >= hState.length) {
+                                    int nc = hState.length * 2;
+                                    hState = Arrays.copyOf(hState, nc); hF = Arrays.copyOf(hF, nc); hG = Arrays.copyOf(hG, nc);
+                                }
+                                int idx = hSize++;
+                                while (idx > 0) {
+                                    int p = (idx - 1) >>> 1;
+                                    if (hF[p] <= nf) break;
+                                    hState[idx] = hState[p]; hF[idx] = hF[p]; hG[idx] = hG[p];
+                                    idx = p;
+                                }
+                                hState[idx] = vs; hF[idx] = nf; hG[idx] = ng;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2) 범용 단절 브리지 (OSM 중앙선 횡단·주차장/아파트 출구 누락 대응):
+            //    gap == 0, 조밀한 회전 창([-55m, +65m]), 강한 확증(도로명 또는 다음 회전 inAngle ≤22°) 필수, +25s 고비용 패널티.
+            if (curT != null && !curT.isStraightLayer && gap == 0
+                    && (curT.kind == MapMotionView.TURN_LEFT || curT.kind == MapMotionView.TURN_RIGHT || curT.kind == MapMotionView.TURN_UTURN)
+                    && legM >= Math.max(0.0, curT.legM - 55.0) && legM <= curT.legM + 65.0) {
+                float refIn = Float.NaN;
+                float inErr = -1f;
+                if (curT.inAngle >= 0) {
+                    if (uHasB && Math.abs(Map2dRoute.angleDiff(uBrg, curT.inAngle)) <= 45f) {
+                        refIn = uBrg;
+                        inErr = Math.abs(Map2dRoute.angleDiff(uBrg, curT.inAngle));
+                    } else {
+                        float brIn = matchIncomingBranchAngle(g, u, curT.inAngle, 45f, mpu);
+                        if (!Float.isNaN(brIn)) {
+                            refIn = brIn;
+                            inErr = Math.abs(Map2dRoute.angleDiff(brIn, curT.inAngle));
+                        }
+                    }
+                } else if (uHasB) {
+                    refIn = uBrg;
+                }
+                if (!Float.isNaN(refIn)) {
+                    int cell = g.gridCellU;
+                    int ugx = CorridorGraph.floorDiv(ux, cell), ugy = CorridorGraph.floorDiv(uy, cell);
+                    for (int ngx = ugx - 1; ngx <= ugx + 1; ngx++) {
+                        for (int ngy = ugy - 1; ngy <= ugy + 1; ngy++) {
+                            for (int bv = g.gridCellHead(ngx, ngy); bv >= 0; bv = g.gridNext[bv]) {
+                                if (bv == u || g.head[bv] < 0) continue;
+                                double jdm = Map2dRoute.hyp(g.nodeX[bv] - ux, g.nodeY[bv] - uy) * mpu;
+                                if (jdm < MIN_GAP_BRIDGE_M || jdm > MAX_GAP_BRIDGE_M) continue;
+                                float jumpB = Map2dRoute.bearing(ux, uy, g.nodeX[bv], g.nodeY[bv]);
+                                // 뒤쪽으로 되돌아 뛰어넘는 오탐 방지
+                                if (curT.kind != MapMotionView.TURN_UTURN && Math.abs(Map2dRoute.angleDiff(jumpB, refIn)) > 140f) continue;
+                                for (int e2 = g.head[bv]; e2 >= 0; e2 = g.eNext[e2]) {
+                                    int cls2 = g.eCls[e2] & 0xFF;
+                                    if (cls2 > 5) continue;
+                                    int rid2 = g.eRoadId[e2];
+                                    if (rid2 == uRoadId) continue;
+                                    float outB = outChordBearing(g, bv, e2, mpu);
+                                    float turnDiff = Map2dRoute.angleDiff(outB, refIn);
+                                    String nm2 = g.eName[e2];
+                                    String nm2N = Map2dRoute.norm(nm2);
+                                    boolean named = !curT.nameNorm.isEmpty() && Map2dRoute.nameMatchNorm(curT.nameNorm, nm2N);
+                                    if (!turnAngleMatches(curT.kind, turnDiff, named)) continue;
+                                    // 순정이 명확한 도로명(…로·…길)을 요구하는 단절 브리지는 도로명 일치를 필수 조건으로 둔다.
+                                    if (curT.roadName && !named) continue;
+                                    boolean hasNextIn = nextT != null && nextT.inAngle >= 0 && nextT.legM <= 600.0;
+                                    float nextErr = hasNextIn ? Math.abs(Map2dRoute.angleDiff(outB, nextT.inAngle)) : -1f;
+                                    boolean nextOk = !curT.roadName && cls2 <= 4 && hasNextIn && nextErr <= 18f;
+                                    if (!named && !nextOk) continue;
+                                    if (named && hasNextIn && nextErr > 65f) continue;
+
+                                    int w = g.eTo[e2];
+                                    float dm2 = (float) (g.eDistU[e2] * mpu);
+                                    float spd2 = edgeSpeed(cls2, g.eFlags[e2] & 0xFF);
+                                    float distErr = (float) Math.abs(legM - curT.legM);
+                                    float angErr = Math.abs(Map2dRoute.angleDiff(turnDiff, wantTurnAngleDeg(curT.kind)));
+                                    float stageCost = STAGE_BASE_S
+                                        + distErr * 0.08f
+                                        + angErr * 0.04f
+                                        + (inErr >= 0f ? inErr * 0.06f : 0f)
+                                        + (named ? -11.0f : 0f)
+                                        + (hasNextIn ? nextErr * 0.08f : 0f);
+                                    if (stageCost < 0.5f) stageCost = 0.5f;
+                                    int nk = k + 1;
+                                    float ng = ug + (float) (jdm / 4.0) + GAP_BRIDGE_PENALTY_S + dm2 / spd2 + stageCost;
+                                    int wKeyRoad = (hasRest && g.hasRestrictionAtNode(w)) ? rid2 : 0;
+                                    long wk = (((long) wKeyRoad) << 28) | (1L << 27) | ((long) nk << 24) | (w & 0xFFFFFFL);
+                                    if ((sCount + 1) * 2 >= tKey.length) {
+                                        long[] ok = tKey; int[] ov = tVal; int nc = ok.length * 2;
+                                        tKey = new long[nc]; tVal = new int[nc]; Arrays.fill(tVal, -1); tMask = nc - 1;
+                                        for (int q = 0; q < ok.length; q++) {
+                                            if (ov[q] < 0) continue;
+                                            int sl = CorridorGraph.mix64(ok[q]) & tMask;
+                                            while (tVal[sl] >= 0) sl = (sl + 1) & tMask;
+                                            tKey[sl] = ok[q]; tVal[sl] = ov[q];
+                                        }
+                                    }
+                                    int sl = CorridorGraph.mix64(wk) & tMask;
+                                    while (tVal[sl] >= 0 && tKey[sl] != wk) sl = (sl + 1) & tMask;
+                                    int ws = tVal[sl];
+                                    if (ws < 0) {
+                                        ws = sCount++;
+                                        if (ws >= sNode.length) {
+                                            int nc = sNode.length * 2;
+                                            sNode = Arrays.copyOf(sNode, nc); sStage = Arrays.copyOf(sStage, nc);
+                                            sGap = Arrays.copyOf(sGap, nc); sG = Arrays.copyOf(sG, nc);
+                                            sLegM = Arrays.copyOf(sLegM, nc); sParent = Arrays.copyOf(sParent, nc);
+                                            sParentEdge = Arrays.copyOf(sParentEdge, nc); sJumpNode = Arrays.copyOf(sJumpNode, nc);
+                                            sStageStep = Arrays.copyOf(sStageStep, nc); sBrg = Arrays.copyOf(sBrg, nc);
+                                            sHasBrg = Arrays.copyOf(sHasBrg, nc);
+                                        }
+                                        sG[ws] = Float.POSITIVE_INFINITY;
+                                        tKey[sl] = wk; tVal[sl] = ws;
+                                    }
+                                    if (ng < sG[ws]) {
+                                        sNode[ws] = w; sStage[ws] = (byte) nk; sGap[ws] = 1;
+                                        sG[ws] = ng; sLegM[ws] = dm2; sParent[ws] = us; sParentEdge[ws] = e2;
+                                        sJumpNode[ws] = bv; sStageStep[ws] = 1;
+                                        sBrg[ws] = Map2dRoute.bearing(g.nodeX[bv], g.nodeY[bv], g.nodeX[w], g.nodeY[w]);
+                                        sHasBrg[ws] = true;
+                                        double dG = Map2dRoute.hyp(gx - g.nodeX[w], gy - g.nodeY[w]) * mpu;
+                                        float hv = (float) (Math.max(dG, remLegSum[nk] * 0.65) / MAX_SPEED_MPS) + (K - nk) * 0.5f;
+                                        float nf = ng + hv;
+                                        if (hSize >= hState.length) {
+                                            int nc = hState.length * 2;
+                                            hState = Arrays.copyOf(hState, nc); hF = Arrays.copyOf(hF, nc); hG = Arrays.copyOf(hG, nc);
+                                        }
+                                        int idx = hSize++;
+                                        while (idx > 0) {
+                                            int p = (idx - 1) >>> 1;
+                                            if (hF[p] <= nf) break;
+                                            hState[idx] = hState[p]; hF[idx] = hF[p]; hG[idx] = hG[p];
+                                            idx = p;
+                                        }
+                                        hState[idx] = ws; hF[idx] = nf; hG[idx] = ng;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (bestGoalState < 0 || bestGoalK < 1) return null;
+
+        // 경로 복원(가상 브리지 경유 노드 bv 포함)
+        int ptLen = 0;
+        for (int c = bestGoalState; c >= 0; c = sParent[c]) {
+            ptLen++;
+            if (sJumpNode[c] >= 0) ptLen++;
+        }
+        int[] nodes = new int[ptLen];
+        String[] names = new String[ptLen];
+        double totM = 0.0;
+        int firstTurnPt = -1;
+        int lastMatchedPt = -1;
+        int pos = ptLen - 1;
+        int c = bestGoalState;
+        while (c >= 0) {
+            int pe = sParentEdge[c];
+            nodes[pos] = sNode[c];
+            names[pos] = pe >= 0 ? g.eName[pe] : "";
+            if (sStageStep[c] != 0) {
+                if (lastMatchedPt < 0) lastMatchedPt = pos;
+                if ((sStage[c] & 0xFF) == 1) firstTurnPt = sJumpNode[c] >= 0 ? pos - 1 : Math.max(0, pos - 1);
+            }
+            if (pe >= 0) totM += g.eDistU[pe] * mpu;
+            pos--;
+            if (sJumpNode[c] >= 0) {
+                int jn = sJumpNode[c];
+                nodes[pos] = jn;
+                names[pos] = pe >= 0 ? g.eName[pe] : "";
+                int pn = sNode[sParent[c]];
+                totM += Map2dRoute.hyp(g.nodeX[jn] - g.nodeX[pn], g.nodeY[jn] - g.nodeY[pn]) * mpu;
+                pos--;
+            }
+            c = sParent[c];
+        }
+        if (lastMatchedPt < 0) lastMatchedPt = ptLen - 1;
+        return new GuidedResult(nodes, names, totM, bestGoalK, K, firstTurnPt, lastMatchedPt + 1,
+            sGap[bestGoalState] & 0xFF, expanded);
     }
 
     /**
@@ -1003,10 +1846,10 @@ final class Map2dDestRoute {
 
     /**
      * 메인 진입점(백그라운드 스레드 전용):
-     * 1) 현재 위치 → 목적지 직접 A*
-     * 2) 순정 전체 거리 + 최대 5개 회전 교차 검증
-     * 3) 불일치 시 순정 회전 지점(tracePrefix 또는 CorridorGraph 1차 회전 경유지) 거쳐 재탐색
-     * 4) 끝내 불일치하면 검증된 앞 구간만 진하게, 나머지 예상 구간은 흐리게(confirmedPts < n) 표시.
+     * 1) 현재 위치 → 목적지 직접 A* (빠른 경로: 모든 검사 회전+거리 일치 시 즉시 확정)
+     * 2) 불일치·부분일치 시 TBT-유도 상태공간 (node, k) 통합 탐색(다중 출발 후보 + 범용 45m 단절 브리지)
+     * 3) 보조: tracePrefix / CorridorGraph 1차 회전 경유 재탐색
+     * 4) 끝내 순정 바로 앞 회전과 모순(firstMissed 또는 t=0/N)이면 오경로를 그리지 않고 null 반환(Map2dRoute 안전 폴백).
      */
     static Plan compute(Map2dData data, double cx, double cy, float headingDeg, boolean useHeading, double mpu,
             double destX, double destY, int waypointCount, int stockTotalMeters,
@@ -1033,16 +1876,59 @@ final class Map2dDestRoute {
             turns, firstMetersOverride, waypointCount, mpu);
         long elapsed = System.currentTimeMillis() - t0;
 
-        if (c1.ok) {
+        if (c1.ok && (c1.checkedTurns == 0 || c1.matchedTurns == c1.checkedTurns)) {
             String sum = "direct-ok " + Math.round(direct.totalMeters) + "m/" + stockTotalMeters
                 + "m t=" + c1.matchedTurns + "/" + c1.checkedTurns + " " + elapsed + "ms";
-            return new Plan(cx, cy, destX, destY, directPts, direct.nodes.length, direct.totalMeters,
+            return new Plan(cx, cy, destX, destY, directPts, direct.names, direct.nodes.length, direct.totalMeters,
                 c1.firstTurnPt, true, false, waypointCount, routeEpoch, sum, elapsed);
         }
 
-        // 2) 불일치 → 순정 회전 지점 경유 재탐색
+        // 2) TBT-유도 상태공간 (node, k) 통합 탐색: 선택지 길·골목 모호성·OSM 단절(45m)을 한 번에 해결
         Plan bestReroute = null;
         CheckResult bestCheck = null;
+        int bestMatched = -1;
+
+        if (turns != null && turns.length > 0) {
+            GuidedResult gr = guidedAstar(g, cx, cy, headingDeg, useHeading, mpu, goalNode, turns, firstMetersOverride, straightM);
+            if (gr != null && gr.nodes.length >= 2) {
+                float[] gPts = toRelativePts(g, gr.nodes, cx, cy);
+                CheckResult cG = crossCheck(gPts, gr.names, gr.totalMeters, stockTotalMeters,
+                    turns, firstMetersOverride, waypointCount, mpu);
+                long elG = System.currentTimeMillis() - t0;
+                double turnSum = 0.0;
+                for (int ti = 0; ti < Math.min(5, turns.length); ti++) {
+                    int tm = (ti == 0 && firstMetersOverride >= 0) ? firstMetersOverride : Math.max(0, turns[ti].meters);
+                    turnSum += tm;
+                }
+                double refMaxM = Math.max(stockTotalMeters > 0 ? stockTotalMeters : 0, turnSum);
+                boolean lenSane = refMaxM <= 0 || gr.totalMeters <= Math.max(refMaxM * 1.38 + 250.0, refMaxM + 400.0);
+                // 모든 순정 회전을 상태공간에서 순서대로 통과(gr.matchedStages == gr.totalStages)했고
+                // 경유지가 없으면 낡은 stockTotalMeters 편차가 있어도 TBT 합계 기준 합리적 거리일 때 순정 일치 경로로 확정한다.
+                boolean allStagesOk = gr.matchedStages == gr.totalStages && lenSane
+                    && (cG.distOk || (waypointCount == 0 && gr.totalStages >= 2 && cG.turnsOk));
+                boolean verified = (cG.ok || allStagesOk) && lenSane;
+                int conf = verified ? gr.nodes.length : Math.max(2, Math.min(gr.nodes.length, gr.lastMatchedPt));
+                int tPt = gr.firstTurnPt > 0 ? gr.firstTurnPt : cG.firstTurnPt;
+                String tag = verified ? "guided-ok " : "guided-hybrid ";
+                String gapTag = gr.gapsUsed > 0 ? " gap=" + gr.gapsUsed : "";
+                String sumG = tag + Math.round(gr.totalMeters) + "m/" + stockTotalMeters
+                    + "m t=" + gr.matchedStages + "/" + gr.totalStages + gapTag
+                    + " wp=" + waypointCount + " " + elG + "ms";
+                bestReroute = new Plan(cx, cy, destX, destY, gPts, gr.names, conf, gr.totalMeters,
+                    tPt, verified, true, waypointCount, routeEpoch, sumG, elG);
+                bestCheck = cG;
+                bestMatched = Math.max(gr.matchedStages, cG.matchedTurns);
+                if (verified) return bestReroute;
+            }
+        }
+
+        // direct 가 부분 일치로 통과했던 경우(예: 2/4 일치) guided 가 더 낫지 않으면 direct 유지
+        if (c1.ok && (bestReroute == null || c1.matchedTurns >= bestMatched)) {
+            String sum = "direct-ok " + Math.round(direct.totalMeters) + "m/" + stockTotalMeters
+                + "m t=" + c1.matchedTurns + "/" + c1.checkedTurns + " " + elapsed + "ms";
+            return new Plan(cx, cy, destX, destY, directPts, direct.names, direct.nodes.length, direct.totalMeters,
+                c1.firstTurnPt, true, false, waypointCount, routeEpoch, sum, elapsed);
+        }
 
         // 2-A) 이미 순정 회전을 1개 이상 정확히 추적한 tracePrefix 가 있으면 그 끝점을 경유지로 A*
         if (tracePrefix != null && tracePrefix.stopK > 0 && tracePrefix.pts != null && tracePrefix.pts.length >= 4) {
@@ -1077,18 +1963,22 @@ final class Map2dDestRoute {
                     CheckResult cA = crossCheck(merged, mNames, totM, stockTotalMeters,
                         turns, firstMetersOverride, waypointCount, mpu);
                     long elA = System.currentTimeMillis() - t0;
-                    int conf = cA.ok ? totalN : pn;
-                    int tPt = tracePrefix.turnPt > 0 ? tracePrefix.turnPt : cA.firstTurnPt;
-                    String sumA = (cA.ok ? "trace-reroute-ok " : "trace-hybrid ") + Math.round(totM) + "m/" + stockTotalMeters
-                        + "m t=" + cA.matchedTurns + "/" + cA.checkedTurns + " wp=" + waypointCount + " " + elA + "ms";
-                    bestReroute = new Plan(cx, cy, destX, destY, merged, conf, totM,
-                        tPt, cA.ok, true, waypointCount, routeEpoch, sumA, elA);
-                    bestCheck = cA;
+                    boolean takeA = bestReroute == null || cA.ok || cA.matchedTurns > bestMatched;
+                    if (takeA) {
+                        int conf = cA.ok ? totalN : pn;
+                        int tPt = tracePrefix.turnPt > 0 ? tracePrefix.turnPt : cA.firstTurnPt;
+                        String sumA = (cA.ok ? "trace-reroute-ok " : "trace-hybrid ") + Math.round(totM) + "m/" + stockTotalMeters
+                            + "m t=" + cA.matchedTurns + "/" + cA.checkedTurns + " wp=" + waypointCount + " " + elA + "ms";
+                        bestReroute = new Plan(cx, cy, destX, destY, merged, mNames, conf, totM,
+                            tPt, cA.ok, true, waypointCount, routeEpoch, sumA, elA);
+                        bestCheck = cA;
+                        bestMatched = cA.matchedTurns;
+                    }
                 }
             }
         }
 
-        // 2-B) tracePrefix 재탐색이 없거나 여전히 불일치면 CorridorGraph 에서 직접 순정 1차 회전 경유지 탐색
+        // 2-B) 여전히 불일치면 CorridorGraph 에서 직접 순정 1차 회전 경유지 탐색
         if (bestReroute == null || !bestReroute.verified) {
             AnchorResult ar = findStockTurnAnchor(g, startNode, headingDeg, mpu, turns, firstMetersOverride);
             if (ar != null && ar.anchorNode != goalNode) {
@@ -1108,13 +1998,13 @@ final class Map2dDestRoute {
                         turns, firstMetersOverride, waypointCount, mpu);
                     long elB = System.currentTimeMillis() - t0;
                     boolean takeB = bestReroute == null || cB.ok
-                        || (cB.matchedTurns > bestCheck.matchedTurns);
+                        || (cB.matchedTurns > (bestCheck != null ? bestCheck.matchedTurns : bestMatched));
                     if (takeB) {
                         int conf = cB.ok ? totalN : pn;
                         int tPt = ar.turnPtIdx > 0 ? ar.turnPtIdx : cB.firstTurnPt;
                         String sumB = (cB.ok ? "turn-reroute-ok " : "turn-hybrid ") + Math.round(totM) + "m/" + stockTotalMeters
                             + "m t=" + cB.matchedTurns + "/" + cB.checkedTurns + " wp=" + waypointCount + " " + elB + "ms";
-                        bestReroute = new Plan(cx, cy, destX, destY, mergedPts, conf, totM,
+                        bestReroute = new Plan(cx, cy, destX, destY, mergedPts, mergedNames, conf, totM,
                             tPt, cB.ok, true, waypointCount, routeEpoch, sumB, elB);
                     }
                 }
@@ -1123,11 +2013,17 @@ final class Map2dDestRoute {
 
         if (bestReroute != null) return bestReroute;
 
-        // 3) 끝내 순정과 안 맞음 → 예상 경로(흐림: confirmedPts = 0)로 표시
+        // 3) 끝내 순정과 안 맞음:
+        // 순정이 바로 앞 회전을 안내 중인데 A* 예상 경로가 첫 회전을 놓쳤거나(firstMissed)
+        // 검사한 회전과 단 하나도 맞지 않으면(matchedTurns == 0), 운전자 앞에 반대/직진 오경로를
+        // 그리지 않도록 null 을 반환한다(Map2dView 가 Map2dRoute 안전 폴백).
+        if (c1.checkedTurns > 0 && (c1.firstMissed || c1.matchedTurns == 0)) {
+            return null;
+        }
         elapsed = System.currentTimeMillis() - t0;
         String sumPred = "predicted " + Math.round(direct.totalMeters) + "m/" + stockTotalMeters
             + "m t=" + c1.matchedTurns + "/" + c1.checkedTurns + " wp=" + waypointCount + " " + elapsed + "ms";
-        return new Plan(cx, cy, destX, destY, directPts, 0, direct.totalMeters,
+        return new Plan(cx, cy, destX, destY, directPts, direct.names, 0, direct.totalMeters,
             c1.firstTurnPt, false, false, waypointCount, routeEpoch, sumPred, elapsed);
     }
 }

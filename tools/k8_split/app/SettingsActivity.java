@@ -74,7 +74,6 @@ public final class SettingsActivity extends Activity {
         BuiltinDefaults.ensure(prefs);
         List<WidgetRegistry.Widget> widgets=new ArrayList<WidgetRegistry.Widget>();
         widgets.add(new WidgetRegistry.Widget(BuiltinDefaults.MEDIA,"미디어"));
-        widgets.add(new WidgetRegistry.Widget(BuiltinDefaults.CLIMATE,"열선 · 통풍"));
         for(AddonDiscovery.Addon addon:AddonDiscovery.find(this)){
             if(BuiltinDefaults.isBuiltin(addon.key()))continue;
             try{widgets.add(new WidgetRegistry.Widget(addon.key(),addon.title));}catch(IllegalArgumentException ignored){}
@@ -124,8 +123,6 @@ public final class SettingsActivity extends Activity {
         switchRow(options,"둥근 모서리","위젯 테두리를 둥글게 표시해요","rounded-panel",true);
         switchRow(options,"순정 화면 버튼","오른쪽 위에 순정 화면으로 돌아가는 버튼을 표시해요","show-stock-button",true);
         choiceRow(options,"시계 모양","","clock-style",new String[]{"analog","digital"},new String[]{"아날로그","디지털"},"analog",false);
-        choiceRow(options,"열선·통풍 버튼을 누르면","","climate-display",
-                new String[]{"stock","popup","split"},new String[]{"순정 화면","팝업","분할화면"},"stock",true);
 
         // Right card: widget order.
         LinearLayout right=new LinearLayout(this);right.setOrientation(LinearLayout.VERTICAL);
@@ -301,13 +298,15 @@ public final class SettingsActivity extends Activity {
         List<String> saved=registry.savedOrder();
         for(String id:saved){if(order.length()>0)order.append(',');order.append(id);}
         Set<String> enabled=new HashSet<String>(registry.savedEnabled());
-        // Keep unavailable widgets for a later reinstall.
+        // Keep unavailable widgets for a later reinstall (except hidden climate page).
         for(String id:BuiltinDefaults.split(prefs.getString("order","")))
-            if(!id.isEmpty()&&!saved.contains(id)){order.append(order.length()>0?",":"").append(id);}
+            if(!id.isEmpty()&&!BuiltinDefaults.CLIMATE.equals(id)&&!saved.contains(id)){order.append(order.length()>0?",":"").append(id);}
         Set<String> previous=prefs.getStringSet("enabled",new HashSet<String>());
-        for(String id:previous)if(!saved.contains(id))enabled.add(id);
+        for(String id:previous)if(!BuiltinDefaults.CLIMATE.equals(id)&&!saved.contains(id))enabled.add(id);
+        enabled.remove(BuiltinDefaults.CLIMATE);
         prefs.edit().putString("order",order.toString()).putStringSet("enabled",enabled)
             .putBoolean(MediaOptions.PAGE,enabled.contains(BuiltinDefaults.MEDIA))
-            .putBoolean("climate-page",enabled.contains(BuiltinDefaults.CLIMATE)).apply();
+            .putBoolean("climate-page",false)
+            .putString("climate-display","stock").apply();
     }
 }

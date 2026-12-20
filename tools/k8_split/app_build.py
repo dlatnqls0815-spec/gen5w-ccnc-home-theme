@@ -25,8 +25,8 @@ BT = SDK/'build-tools/35.0.1'
 ANDROID = SDK/'platforms/android-19/android.jar'
 KEYS = PRIVATE/'k8-split-keys'
 OUT = PRIVATE/'k8-overlay-bench'/'CustomSplit-k8.apk'
-VERSION_CODE = 10
-VERSION_NAME = '1.0.4-k8'
+VERSION_CODE = 11
+VERSION_NAME = '1.0.5-k8'
 
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
@@ -53,18 +53,18 @@ def provider(code):
         }''',
          '''        ArrayList<String> selected = new ArrayList<String>(), pageOrder = new ArrayList<String>();
         for (String key : prefs.getString("order", "").split(",")) {
-            if (!enabled.contains(key) || pageOrder.contains(key)) continue;
+            if (BuiltinDefaults.CLIMATE.equals(key) || !enabled.contains(key) || pageOrder.contains(key)) continue;
             pageOrder.add(key);
             if (!BuiltinDefaults.isBuiltin(key)) selected.add(key);
         }'''),
         ('boolean page = MediaOptions.page(prefs), keepBar = MediaOptions.keepBar(prefs);',
          'boolean page = enabled.contains(BuiltinDefaults.MEDIA), keepBar = false;'),
         ('result.putBoolean("climate_page_enabled", prefs.getBoolean("climate-page",false));',
-         'result.putBoolean("climate_page_enabled", enabled.contains(BuiltinDefaults.CLIMATE));'),
+         'result.putBoolean("climate_page_enabled", false);'),
         ('result.putStringArrayList("selected", selected);',
          'result.putStringArrayList("selected", selected);\n        result.putStringArrayList("page_order", pageOrder);'),
         ('out.putBoolean("page",prefs.getBoolean("climate-page",false));',
-         'BuiltinDefaults.ensure(prefs);out.putBoolean("page",prefs.getBoolean("climate-page",false));'),
+         'BuiltinDefaults.ensure(prefs);out.putBoolean("page",false);'),
     ])
 
 def manifest(code):

@@ -1,5 +1,36 @@
 # K8 Gen5W 홈
 
+## 1.0.140 (분할 모듈 1.0.69) · 홈 2D 지도 TBT-유도 상태공간 `(node, k)` 통합 엔진 · 분할 열선/통풍 숨김 · `main` 정식 배포 (2026-12-20~21, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
+
+- **분할화면 열선·통풍 숨김 (`tools/k8_split/`, 분할 `1.0.69` · 설정 앱 `1.0.5-k8`)**: 사용자 요청에 따라 실차 미확인/미지원인 `열선·통풍 버튼을 누르면`(`climate-display`)과 `열선 · 통풍` 위젯(`BuiltinDefaults.CLIMATE`)을 설정 앱 UI·마이그레이션·`PanelConfigProvider`에서 숨기고 비활성화했다(`Upstream 16`, `K8_RESTORE_OK`, `verify`, `K8_PACKAGES_OK`, 에뮬레이터 캡처 `demo/v140_split_settings.png` 육안 확인).
+- **`main` 정식 배포 (`v1.0.140`, Latest)**: `README.md`·`README.en.md`·`README.es.md` 전면 개편(상단 카카오페이 후원, 원클릭 `Make-K8-USB.bat` 한방 USB, `v1.0.17` 이후 7대 큰 변화 에뮬레이터 스크린샷 `demo/v140_*.png` + 상세 설명, 수정 내역 텍스트 요약, HMG 분할화면 원작자 `blackr`/`neev-c5g` 및 OpenStreetMap·상가정보 출처 명시). `Make-K8-USB.bat` `1.0.140` 드라이런 통과.
+- **산출물 (`deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip` (SHA256 `B83B8660…F2052CB6`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip` (SHA256 `D712CA35…1B6B2C8A`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`
+  - `k8home-1.0.140.apk` (versionCode `368`, SHA256 `48286956…FEA2441E`, MD5 `58A96CF9AE6701CDE58D66915BB75BEF`)
+  - `Make-K8-USB.bat` (`1.0.140`)
+- **실차 제보 및 원인 (`private/vehicle/turn-1220/` 23:02:47~23:04:17, 포항운하관 출구 → 희망대로 좌회전)**:
+  - 순정 내비가 `희망대로 좌회전(rd:22→0m, inAngle=328°) → 문예로 → 대해로 → 송도동 → 상공로 → 우리집(~1.9km)`을 안내하는 동안 홈 2D 지도는 북북동 직진 경로(`dest-route predicted 1489m/1106m t=0/4`)를 표시했다.
+  - 원인: (1) OSM(`korea-1079c.pack`)에서 출구(`c=603`)가 북북동 일방 본선(`c=491`)에만 붙어 있고 20m 서쪽 남남서 본선(`c=216`) 횡단 조각이 누락됨, (2) 기존 `Map2dDestRoute`가 순정 TBT를 탐색에 반영하지 않는 블라인드 A*여서 선택지 길에서 다른 길(1489m 북북동)을 고르고 `t=0/4` 불일치에도 `predicted` 직진 선을 그대로 그림, (3) 도우미 캐시 `totM(1106m)`이 낡은 상태로 남고 `HomeActivity`가 회전 목록보다 `destRoute`를 먼저 설정함.
+- **수정 (`Map2dDestRoute.java`, `Map2dView.java`, `HomeActivity.java` — 차량 제어·도우미·분할 모듈 변경 없음)**:
+  - **TBT-유도 상태공간 `(node, k, gapUsed)` A* 통합 엔진 (`Map2dDestRoute.guidedAstar`)**:
+    - `CorridorGraph`에 역방향 간선 목록(`revHead`/`revFrom`/`revNext`)과 45m 공간 격자(`ensureSpatialGrid`) 추가.
+    - 반경 65m 내 서로 다른 도로 상위 5개 출발 후보(`findStartCandidates`)에서 동시 출발해, 순정 앞 5개 회전(종류·구간거리·짧은 현 진입방위 `inAngle`·도로명·고가/지하 층)을 순서대로 만족하며 목적지까지 직결(`guided-ok`).
+    - 정상 연결이 없는 OSM 단절 지점(분리도로 중앙선 횡단·주차장/아파트 출구)에서만 `+25s` 고비용 패널티 + 강한 확증(도로명 명시 시 도로명 일치 필수, 무명·방면명은 `cls<=4` 및 다음 `inAngle <= 18°`)으로 5~45m 가상 연결 최대 1회 허용.
+    - 도로명 모순(`contradicts`) 전이 차단, `extractTurns` 회전 임계각 `35° → 25°` 및 같은 방향 20m 이내만 병합, `Plan.names` 보관으로 `stillMatchesStock` 재검증 안정화.
+  - **모순 `predicted` 안전 차단**: 끝내 순정 바로 앞 회전과 모순(`firstMissed || (checkedTurns > 0 && matchedTurns == 0)`)되는 A* 경로는 `null`을 반환해 직진·반대 방향 오경로 표시를 원천 봉쇄.
+  - **연동 보완**: `HomeActivity.applyNaviTbt`에서 `setTurnList`를 `applyHelperDestRoute`보다 먼저 호출하고 낡은 `totM`을 `StockRoute.Snapshot.remainMeters`로 보정. `Map2dView.checkDestRouteProgress`에서 `dp == null` 폴백 때도 4m 전진 뒤쪽 선 자르기가 동작하게 순서 조정, 첫 렌더·TBT 갱신 시 미검증 `destPlan` 즉시 재탐색.
+- **검증**:
+  - **PC 실차 장면 재현 (`GuidedDestBench`)**: `23:02:47`(출구 38m, `stale 1106m`·`1900m` 모두 `guided-ok 1893m t=4/4 gap=1 brg=202 희망대로`, 6~25ms), `23:03:33`(`rd=22m`, `guided-ok 1856m t=4/4`, 6ms), `23:04:16`(`rd=0m`, `guided-ok 1827m t=4/4`, 5ms), `23:01:26`(`guided-ok 2097m t=5/5`, 4ms), `22:49:46`(`guided-hybrid t=5/5`, 9ms), `23:04:19`(`direct-ok t=5/5`, 2ms), `23:05:08`(`direct-ok 970m t=4/4`, 1ms), 없는가상도로 좌회전 `NULL (blocked)`, 목적지 단독 `direct-ok`.
+  - **PC 전국 6개 도심 벤치마크**: 346회 가상 경로 앞 5회전 구간 맞음 **87.3%**(평균 `3.6ms`·p50 `3ms`·p95 `7ms`·최대 `24ms`). `RouteSim` 866회 맞음 `77.8%`·틀림 `6.7m`·회전금지위반 `0판`, `PackV3Bench` 도심 16/16 성공(회전금지위반 `0건`, Cold `26.9ms`·Warm `8.9ms`).
+  - **정적·화면 가드**: `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 263 규칙 통과, `bar_guard` 32화면 기준 일치.
+  - **Android 4.4 에뮬레이터(`emulator-5580`)**: `--list --stats`(767프레임 평균 `0.85ms`·p95 `1.55ms`·UI 할당 `0.02`, 도로 자석 0.6m) 통과. 실차 `23:02:47`(`dest-route guided-ok 1893m/1900m t=4/4 gap=1 46ms`), `23:04:16`(`dest-route guided-ok 1827m/1900m t=4/4 70ms`), 없는가상도로 안전차단(`dest-route none`) 화면 캡처 육안 검수 완료(`private/emu/guided140/pohang-*.png`).
+- **산출물 (`deliverables/검수전/`, 실차 미설치)**:
+  - `k8home-1.0.140.apk` (versionCode `368`, SHA256 `48286956…FEA2441E`, MD5 `58A96CF9AE6701CDE58D66915BB75BEF`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip` (SHA256 `D712CA35…1B6B2C8A`)
+- **실차 미확인**: 실차 설치(사용자 승인 후) 뒤 포항운하관 출구 좌회전 및 평소 선택지 길 주행에서 순정 내비와 동일한 연속 경로선 체감·재탐색 반응 속도 확인 필요.
+
 ## 1.0.139 · 회전 카드 폭(`0.62h`)·긴 방면 이름 흐르기·앨범 복귀/화질 메인 통합 및 실차 ADB 설치 (2026-12-20)
 
 - **배경**: 별도 워크트리(`wt/tbt-ratio-fix`)가 22:59에 설치한 `1.0.138(366)` 위에 23:06 메인 트리(`94807ec`, 분할 위젯 수정)가 같은 `1.0.138(366)`으로 덮어쓰여 실차 회전 카드가 다시 `0.80h`로 되돌아감 → `wt/tbt-ratio-fix`의 코드 7개 파일을 메인 `94807ec` 위에 충돌 없이 정식 통합하고 **`1.0.139(367)`** 으로 상향(메인 1.0.137~1.0.138 분할 위젯 수정 전원 유지).
