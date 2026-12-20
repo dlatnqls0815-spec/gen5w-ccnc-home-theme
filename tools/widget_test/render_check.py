@@ -21,5 +21,5 @@ with tempfile.TemporaryDirectory() as tmp:
     result = subprocess.check_output(adb + ['CLASSPATH='+remote, 'app_process', '/system/bin',
                                            'io.github.k8home.RenderCheck'], timeout=40)
     print(result.decode(errors='replace'))
-    if b'PASS 36' not in result:
+    if result.count(b'PASS 36 width=') != 3:
         raise SystemExit(1)

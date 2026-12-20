@@ -1375,6 +1375,23 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       '.widget .wx-status{left:' + (26 + d) + 'px}';
   }
 
+  // The climate rail narrows the viewport. Preserve square artwork and use
+  // the extra logical height for the album and spacing above the controls.
+  function fitAlbum(height) {
+    var album = document.getElementById('page-album');
+    var art = document.getElementById('art-box');
+    var extra = height - 608;
+    var side = Math.max(230, Math.min(380, 270 + Math.round(extra * 0.82)));
+    art.style.width = art.style.height = side + 'px';
+    art.style.marginLeft = (-side / 2) + 'px';
+    art.style.top = Math.round(64 + (extra - side + 270) * 0.22) + 'px';
+    album.querySelector('.ttl').style.top = (height - 256) + 'px';
+    album.querySelector('.art-sub').style.top = (height - 208) + 'px';
+    album.querySelector('.bar').style.top = (height - 158) + 'px';
+    album.querySelector('.times').style.top = (height - 146) + 'px';
+    album.querySelector('.ctl').style.top = (height - 107) + 'px';
+  }
+
   function fit() {
     var rw = window.innerWidth || document.documentElement.clientWidth || 0;
     var rh = window.innerHeight || document.documentElement.clientHeight || 0;
@@ -1409,6 +1426,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     stage.style.webkitTransform = tf;
     stage.style.transform = tf;
     cardHeight = card.clientHeight || 608;
+    if (!document.body.classList.contains('widget')) fitAlbum(cardHeight);
     invalidateLyricsMetrics();
     applyPagesTransform(0, false);
     applyCardTransform(0, false);

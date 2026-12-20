@@ -42,10 +42,11 @@ public final class ExtensionTest extends MockContext {
     }
     void check(int expected) {
         receiver.onReceive(this, new Intent("hmgapi.intent.action.STATE_CHANGED"));
-        if (SplitExtension.hasBar() != (expected > 0) || SplitExtension.hasPanel() != (expected == 2)
-                || ThemePrefs.navBar(this) != (saved && expected == 0)
-                || (SplitExtension.settings(this,false) != null) != (expected > 0)
-                || (SplitExtension.settings(this,true) != null) != (expected == 2))
+        boolean hasBar = (expected & 1) != 0, hasPanel = (expected & 2) != 0;
+        if (SplitExtension.hasBar() != hasBar || SplitExtension.hasPanel() != hasPanel
+                || ThemePrefs.navBar(this) != (saved && !hasBar)
+                || (SplitExtension.settings(this,false) != null) != hasBar
+                || (SplitExtension.settings(this,true) != null) != hasPanel)
             throw new AssertionError("unexpected mode, wanted " + expected);
     }
     static void write(String path, String value) throws Exception {
@@ -62,9 +63,12 @@ public final class ExtensionTest extends MockContext {
         JSONObject panel = new JSONObject().put("enabled",true).put("version",version);
         JSONObject state = new JSONObject().put("mods",new JSONObject()
             .put("blackr-ccnc-theme-for-5w",theme).put("custom-split-main",panel));
-        write(file,state.toString()); check(0);
+        // K8 uses its own bar with the widget extension. Simulate replacing its APK.
+        write(file,state.toString()); check(2);
+        widgets = false; check(0);
+        widgets = true; check(2);
         theme.put("enabled",true);
-        write(file,state.toString()); check(2); check(2);
+        write(file,state.toString()); check(3); check(3);
         widgets = false; check(1);
         widgets = true; panel.put("enabled", false);
         write(file,state.toString()); check(1);
@@ -72,9 +76,9 @@ public final class ExtensionTest extends MockContext {
         bar = true; theme.put("version","1.0.4");
         write(file,state.toString()); check(0);
         saved = false; theme.put("version",version); panel.put("enabled",true);
-        write(file,state.toString()); check(2);
+        write(file,state.toString()); check(3);
         write(file,"{}"); check(0);
-        if (changes != 5 || stops != 2 || CornerService.count != 4)
+        if (changes != 8 || stops != 2 || CornerService.count != 4)
             throw new AssertionError("repeated transition");
         System.out.println("K8_EXTENSION_STATE_OK");
     }

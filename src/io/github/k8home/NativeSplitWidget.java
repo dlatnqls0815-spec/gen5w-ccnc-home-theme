@@ -136,8 +136,8 @@ public abstract class NativeSplitWidget extends Service {
     abstract String page();
     abstract void startData();
     abstract void stopData();
-    /** 783x765 논리 좌표계에 화면을 그린다(백그라운드 렌더 스레드에서 호출됨). */
-    abstract void render(Canvas canvas, boolean dark);
+    /** Keep circles and text proportional. Distribute spare height between groups. */
+    abstract void render(Canvas canvas, boolean dark, float extra);
 
     String layoutName() { return "k8_split_tiled"; }
     // 1.0.87/1.0.94: 좁은 카드(우리 공조바 94px → 522, HMG 공조바 76px → 540) 1:1 틀 선택.
@@ -287,15 +287,9 @@ public abstract class NativeSplitWidget extends Service {
                 boolean dark = currentDark;
                 fullBuf.eraseColor(dark ? BG_NIGHT : BG_DAY);
                 int save = fullCanvas.save();
-                if (w == WIDTH) {
-                    fullCanvas.scale(w / STAGE_W, HEIGHT / STAGE_H);
-                } else {
-                    float sx = w / STAGE_W;
-                    float topPad = (HEIGHT - STAGE_H * sx) * 0.5f;
-                    fullCanvas.translate(0f, topPad);
-                    fullCanvas.scale(sx, sx);
-                }
-                render(fullCanvas, dark);
+                float sx = w / STAGE_W;
+                fullCanvas.scale(sx, w == WIDTH ? HEIGHT / STAGE_H : sx);
+                render(fullCanvas, dark, w == WIDTH ? 0f : HEIGHT / sx - STAGE_H);
                 fullCanvas.restoreToCount(save);
 
                 int changedCount = 0;

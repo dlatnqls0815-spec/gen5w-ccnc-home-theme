@@ -8,19 +8,31 @@ import org.json.JSONObject;
 public final class RenderCheck {
     private static final VehicleRenderer vehicle = new VehicleRenderer();
     private static final MyDriveRenderer drive = new MyDriveRenderer();
-    private static final Bitmap frame = Bitmap.createBitmap(616, 602, Bitmap.Config.RGB_565);
-    private static final Canvas canvas = new Canvas(frame);
+    private static Bitmap frame;
+    private static Canvas canvas;
 
     private static void draw(boolean car, JSONObject data, boolean night, String lang) {
         frame.eraseColor(night ? 0xff1b1a1b : 0xff686765);
         canvas.save();
-        canvas.scale(616f / 783f, 602f / 765f);
-        if (car) vehicle.draw(canvas, data, night, lang);
-        else drive.draw(canvas, data, night, lang);
+        float scale = frame.getWidth() / 783f;
+        boolean wide = frame.getWidth() == 616;
+        float extra = wide ? 0f : 602f / scale - 765f;
+        canvas.scale(scale, wide ? 602f / 765f : scale);
+        if (car) vehicle.draw(canvas, data, night, lang, extra);
+        else drive.draw(canvas, data, night, lang, extra);
         canvas.restore();
     }
 
     public static void main(String[] args) throws Exception {
+        for (int width : new int[]{616, 540, 522}) {
+            frame = Bitmap.createBitmap(width, 602, Bitmap.Config.RGB_565);
+            canvas = new Canvas(frame);
+            test();
+            frame.recycle();
+        }
+    }
+
+    private static void test() throws Exception {
         String base = "{conn:true,loaded:true,door:[0,0,0,0],win:[0,0,0,0],lamp:[0,0,0],brake:0,trip:0,tmin:0,pedal:0,kmh:40}";
         String[] changes = {"{door:[1,0,0,0]}","{win:[0,1,0,0]}","{lamp:[0,0,1]}","{lamp:[0,0,2]}","{brake:1}","{pedal:31}"};
         int checks = 0;
@@ -41,6 +53,13 @@ public final class RenderCheck {
                 checks++;
             }
         }
-        System.out.println("PASS " + checks);
+        for (boolean car : new boolean[]{true,false}) {
+            draw(car, new JSONObject(base), true, "ko");
+            String file = "/data/local/tmp/k8-render-" + (car ? "vehicle" : "drive") + frame.getWidth() + ".png";
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                frame.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+        }
+        System.out.println("PASS " + checks + " width=" + frame.getWidth());
     }
 }

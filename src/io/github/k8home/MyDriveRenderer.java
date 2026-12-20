@@ -58,7 +58,7 @@ final class MyDriveRenderer {
         return "es".equals(language) ? es : "en".equals(language) ? en : ko;
     }
 
-    void draw(Canvas c, JSONObject d, boolean night, String lang) {
+    void draw(Canvas c, JSONObject d, boolean night, String lang, float extra) {
         language = lang;
         if (d == null) d = new JSONObject();
         JSONObject on = d.optJSONObject("on");
@@ -137,13 +137,19 @@ final class MyDriveRenderer {
         String dir = d.optString("dir", "");
         if (!"L".equals(dir) && !"R".equals(dir) && !"C".equals(dir)) dir = "";
 
+        // The master stays at the top. The tile hit boxes in the 522 and
+        // 540 layouts move with the tiles by 75% of the extra height.
+        c.translate(0, extra * .375f);
         drawSpeedo(c, night, kmh, spThr, conn, conn && kmh >= 0, subCol);
 
         // 4. 오른쪽 계기 카드 2개 (횡G · 엑셀)
+        c.translate(0, -extra * .125f);
         drawLatCard(c, night, lat, peak, laThr, dir, conn, subCol);
+        c.translate(0, extra * .25f);
         drawPedalCard(c, night, pedal, peThr, conn, conn && pedal >= 0, subCol);
 
         // 5. 하단 항목 타일 3개 (서스펜션 · 핸들 · 엔진)
+        c.translate(0, extra * .25f);
         boolean dimTiles = loaded && !enabledOn;
         int tileAlpha = dimTiles ? 178 : 255;
         int saveLayer = dimTiles ? c.saveLayerAlpha(0f, 490f, 783f, 700f, tileAlpha, Canvas.ALL_SAVE_FLAG) : -1;
@@ -167,6 +173,7 @@ final class MyDriveRenderer {
         if (saveLayer >= 0) c.restoreToCount(saveLayer);
 
         // 6. 하단 한 줄 안내 (y=704)
+        c.translate(0, extra * .25f);
         drawFooter(c, conn, loaded, enabledOn, mode, custom, halted, save, note, subCol);
     }
 

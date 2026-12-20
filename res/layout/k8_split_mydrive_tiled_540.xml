@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 1.0.94: HMG 공조바(76px) 연동 시 분할 카드 540x602(564-24) 1:1 매칭. 마이 드라이브 sx=540/783 → 540x528, 위아래 37. -->
+<!-- MyDriveRenderer: 783 x 873, first switch at 22, lower tiles at 581. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -37,95 +37,80 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:weightSum="602">
+        android:weightSum="873">
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0px"
-            android:layout_weight="37" />
+            android:layout_weight="22" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0px"
-            android:layout_weight="528"
-            android:orientation="vertical"
-            android:weightSum="765">
+            android:layout_weight="92"
+            android:orientation="horizontal"
+            android:weightSum="783">
             <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="0px"
-                android:layout_weight="22" />
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="0px"
-                android:layout_weight="92"
-                android:orientation="horizontal"
-                android:weightSum="783">
-                <FrameLayout
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="495" />
-                <FrameLayout
-                    android:id="@+id/md_hit_enabled"
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="256"
-                    android:background="@drawable/k8_md_hit" />
-                <FrameLayout
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="32" />
-            </LinearLayout>
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="495" />
             <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="0px"
-                android:layout_weight="386" />
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="0px"
-                android:layout_weight="182"
-                android:orientation="horizontal"
-                android:weightSum="783">
-                <FrameLayout
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="36" />
-                <FrameLayout
-                    android:id="@+id/md_hit_susp"
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="225"
-                    android:background="@drawable/k8_md_hit" />
-                <FrameLayout
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="18" />
-                <FrameLayout
-                    android:id="@+id/md_hit_steer"
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="225"
-                    android:background="@drawable/k8_md_hit" />
-                <FrameLayout
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="18" />
-                <FrameLayout
-                    android:id="@+id/md_hit_eng"
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="225"
-                    android:background="@drawable/k8_md_hit" />
-                <FrameLayout
-                    android:layout_width="0px"
-                    android:layout_height="match_parent"
-                    android:layout_weight="36" />
-            </LinearLayout>
+                android:id="@+id/md_hit_enabled"
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="256"
+                android:background="@drawable/k8_md_hit" />
             <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="0px"
-                android:layout_weight="83" />
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="32" />
         </LinearLayout>
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0px"
-            android:layout_weight="37" />
+            android:layout_weight="467" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0px"
+            android:layout_weight="182"
+            android:orientation="horizontal"
+            android:weightSum="783">
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="36" />
+            <FrameLayout
+                android:id="@+id/md_hit_susp"
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="225"
+                android:background="@drawable/k8_md_hit" />
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="18" />
+            <FrameLayout
+                android:id="@+id/md_hit_steer"
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="225"
+                android:background="@drawable/k8_md_hit" />
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="18" />
+            <FrameLayout
+                android:id="@+id/md_hit_eng"
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="225"
+                android:background="@drawable/k8_md_hit" />
+            <FrameLayout
+                android:layout_width="0px"
+                android:layout_height="match_parent"
+                android:layout_weight="36" />
+        </LinearLayout>
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0px"
+            android:layout_weight="110" />
     </LinearLayout>
 </FrameLayout>

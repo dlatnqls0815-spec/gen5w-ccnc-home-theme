@@ -619,7 +619,12 @@ public final class NavBarService extends Service {
                 boolean callEndGrace = !callActiveNow && callEndedAt > 0 && now - callEndedAt < CALL_END_SPLIT_GRACE_MS;
                 // 통화 중엔 오른쪽 손잡이·순정 버튼 숨김·상단 퀵컨트롤 띠도 양보해 순정 통화 팝업·통화 배너와 충돌하지 않게 한다(1.0.82).
                 syncSkin(!searchSuspended && !onSubScreen && !waitingInitialState && !callYield, !splitSoon && !callYield);
-                if (callYield) {
+                // During a settings APK replacement the built-in pages may already cover
+                // the HMG panel. Yield without toggling the stock split switch.
+                if (SplitExtension.hasPanel() && !emuSplitPinned) {
+                    if (splitPanel != null) closeSplitPanel("widget extension ready");
+                    if (splitParked != null || prewarmPending) dropParkedSplit();
+                } else if (callYield) {
                     if (splitPanel != null) closeSplitPanel("call active");
                 } else if (!split && now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS) {
                     // 우리 손잡이로 열기 요청 직후: 순정이 아직 켜졌다고 답하지 않았다. 먼저 붙인 우리 칸을 그대로 둔다.

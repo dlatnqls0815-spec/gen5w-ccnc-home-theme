@@ -67,7 +67,7 @@ final class VehicleRenderer {
         return "es".equals(language) ? es : "en".equals(language) ? en : ko;
     }
 
-    void draw(Canvas c, JSONObject d, boolean night, String lang) {
+    void draw(Canvas c, JSONObject d, boolean night, String lang, float extra) {
         language = lang;
         if (d == null) d = new JSONObject();
         JSONArray dr = d.optJSONArray("door");
@@ -141,6 +141,7 @@ final class VehicleRenderer {
         if (park) drawParkChip(c, night);
 
         // 2. 중앙 히어로 글로우 + 링 + K8 차량
+        c.translate(0, extra * .375f);
         drawHeroBackdrop(c, night, openCount > 0);
         drawCar(c, night, headOn, head == 2, tailOn, brakeOn,
                 flDoor, frDoor, rlDoor, rrDoor, flWin, frWin, rlWin, rrWin, roof, hood, trunk);
@@ -154,9 +155,11 @@ final class VehicleRenderer {
         drawRightWing(c, night, evActive, fuel, range);
 
         // 5. 등화 줄 (전조등 · 브레이크)
+        c.translate(0, extra * .375f);
         drawLampsRow(c, head, headOn, brakeV, brakeOn);
 
         // 6. 하단 계기판 도크
+        c.translate(0, extra * .25f);
         drawDock(c, night, tripTime, tripDist, tripEff, econLbl, tripTotal);
     }
 
