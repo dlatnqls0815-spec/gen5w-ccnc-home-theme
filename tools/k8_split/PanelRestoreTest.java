@@ -41,6 +41,17 @@ public class PanelRestoreTest {
         assert once.sample(1500,0,true,false);
         assert !once.sample(5600,0,true,false) && !once.saved();
         assert !once.sample(10000,0,true,false);
+        for(boolean open:new boolean[]{false,true}){
+            PanelRestore m=new PanelRestore();
+            m.begin(false,open);
+            m.sample(0,open?1:0,true,false);
+            assert m.manager("com.nemesis.manager") && m.blocked();
+            assert !m.manager(null) && !m.manager("com.android.systemui") && m.inManager();
+            assert !m.sample(2500,0,true,false) && m.saved()==open;
+            assert m.manager("com.mnsoft.navi") && !m.blocked();
+            assert !m.sample(3000,0,true,false);
+            assert m.sample(4500,0,true,false)==open;
+        }
         System.out.println("K8_RESTORE_OK");
     }
 }

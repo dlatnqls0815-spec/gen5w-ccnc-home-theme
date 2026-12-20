@@ -37,12 +37,56 @@ final class PanelEdgeHandle {
     private int scrollGuideId;
     private final int[] panelLoc = new int[2];
     private final View[] scanned = new View[2];
+    private boolean managerVisible;
+    private final WindowMask buttonMask=new WindowMask(), panelMask=new WindowMask();
+
+    // Mask only the two split windows. Detaching the widget cover alone reveals
+    // the factory panel. Don't toggle the car's saved split switch.
+    static final class WindowMask {
+        private View view;
+        private float alpha;
+        private int added;
+        void mask(View next) {
+            if(view!=null && view!=next){
+                update(view,false);
+                view=null;
+            }
+            if(next!=null)update(next,true);
+        }
+        private void update(View v,boolean hide){
+            if(v.getWindowToken()==null || !(v.getLayoutParams() instanceof WindowManager.LayoutParams))return;
+            WindowManager.LayoutParams p=(WindowManager.LayoutParams)v.getLayoutParams();
+            int bit=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            if(hide && view==null){
+                view=v;
+                alpha=p.alpha;
+                added=bit & ~p.flags;
+            }
+            float target=hide?0f:alpha;
+            int flags=hide?p.flags|bit:p.flags & ~added;
+            if(p.alpha==target && p.flags==flags)return;
+            float oldAlpha=p.alpha;int oldFlags=p.flags;
+            p.alpha=target;p.flags=flags;
+            try{
+                ((WindowManager)v.getContext().getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(v,p);
+            }catch(RuntimeException e){p.alpha=oldAlpha;p.flags=oldFlags;throw e;}
+        }
+    }
+    void setManagerVisible(boolean visible){
+        managerVisible=visible;
+        nudge();
+    }
+    private void unmask(){
+        buttonMask.mask(null);
+        panelMask.mask(null);
+    }
     private static Object wmgInstance;
     private static Field wmgViewsField;
 
     private final Runnable scan = new Runnable() {
         @Override public void run() {
             if (mod == null || !mod.enabled()) {
+                unmask();
                 remove();
                 return;
             }
@@ -50,6 +94,10 @@ final class PanelEdgeHandle {
                 scanWindows(scanned);
                 FrameLayout current = scanned[0] instanceof FrameLayout ? (FrameLayout) scanned[0] : null;
                 View panel = scanned[1];
+                if(managerVisible){
+                    buttonMask.mask(scanned[0]);
+                    panelMask.mask(panel);
+                }else unmask();
                 if (current != root) {
                     remove();
                     if (current != null) install(current);
@@ -79,7 +127,7 @@ final class PanelEdgeHandle {
         if (ui == null) return;
         ui.removeCallbacks(scan);
         if (enabled) ui.post(scan);
-        else ui.post(new Runnable() { @Override public void run() { remove(); } });
+        else ui.post(new Runnable() { @Override public void run() { unmask();remove(); } });
     }
 
     private static void scanWindows(View[] out) throws Exception {

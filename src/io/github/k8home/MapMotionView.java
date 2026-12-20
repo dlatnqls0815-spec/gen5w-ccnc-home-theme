@@ -128,6 +128,16 @@ final class MapMotionView extends View {
     private final Paint scaleBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint.FontMetrics scaleFm = new Paint.FontMetrics();
 
+    // 1.0.135: 홈 2D 지도 오른쪽 아래 아주 작은 (i) — 누르면 4초간 OpenStreetMap 출처(ODbL 출처 표시, 배포용).
+    private static final String TXT_OSM = "\u00A9 OpenStreetMap contributors (ODbL)";
+    private boolean infoTracking, infoOpen;
+    private final RectF infoHit = new RectF();
+    private final RectF infoPill = new RectF();
+    private final Paint infoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Runnable infoClose = new Runnable() {
+        @Override public void run() { if (infoOpen) { infoOpen = false; invalidate(); } }
+    };
+
     // 1.0.46: 5개 테마(none/christmas/capybara/cheesecat/citypop) × 주간/야간 실시간 색상 팔레트
     private String themeSeason = "none";
     private boolean themeDay;
@@ -430,6 +440,7 @@ final class MapMotionView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if (infoTouch(event)) return true;
         if (!scaleVisible || scaleHit.isEmpty() || getVisibility() != VISIBLE || getAlpha() < 0.5f) {
             return false;
         }
@@ -481,7 +492,65 @@ final class MapMotionView extends View {
         drawAlert(canvas);
         drawTurn(canvas);
         if (laneKinds != null) drawLanes(canvas, getWidth(), getHeight());
-        if (scaleVisible) drawScale(canvas, getWidth(), getHeight());
+        if (scaleVisible) {
+            drawScale(canvas, getWidth(), getHeight());
+            drawInfo(canvas, getWidth(), getHeight());
+        }
+    }
+
+    /** 1.0.135: (i) 누르면 출처 4초 표시, 다시 누르면 닫음. 축척 버튼과 같은 조건(우리 2D 지도일 때만). */
+    private boolean infoTouch(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            infoTracking = scaleVisible && !infoHit.isEmpty() && getVisibility() == VISIBLE && getAlpha() >= 0.5f
+                && infoHit.contains(event.getX(), event.getY());
+            return infoTracking;
+        }
+        if (!infoTracking) return false;
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            infoTracking = false;
+            if (action == MotionEvent.ACTION_UP && infoHit.contains(event.getX(), event.getY())) {
+                removeCallbacks(infoClose);
+                infoOpen = !infoOpen;
+                if (infoOpen) postDelayed(infoClose, 4000);
+                invalidate();
+            }
+        }
+        return true;
+    }
+
+    private void drawInfo(Canvas canvas, int w, int hh) {
+        if (w <= 0 || hh <= 0) return;
+        float h = sizeUnit(w, hh);
+        float r = h * 0.017f, margin = h * 0.016f;   // 아주 작게: 지름 약 3.4% 높이
+        float cx = w - margin - r, cy = hh - margin - r;
+        float pad = h * 0.03f;   // 누르는 자리는 그림보다 넉넉히
+        infoHit.set(cx - r - pad, cy - r - pad, w, hh);
+        boolean isDefault = "none".equals(themeSeason);
+        boolean lightTone = isDefault ? dark : themeDay;
+        int ink = isDefault ? (lightTone ? 0xFF16202C : 0xFFFFFFFF) : palText;
+        int bg = isDefault ? (lightTone ? 0xFFF4F8FC : 0xFF16202C) : palFrontBg;
+        infoPaint.setStyle(Paint.Style.FILL);
+        if (infoOpen) {
+            infoPaint.setTextSize(h * 0.034f);
+            infoPaint.setTextAlign(Paint.Align.RIGHT);
+            float tw = infoPaint.measureText(TXT_OSM), ph = h * 0.058f;
+            infoPill.set(cx - r - h * 0.02f - tw - h * 0.024f, cy - ph / 2f, cx + r, cy + ph / 2f);
+            infoPaint.setColor((bg & 0x00FFFFFF) | 0xE0000000);
+            canvas.drawRoundRect(infoPill, ph / 2f, ph / 2f, infoPaint);
+            infoPaint.setColor(ink);
+            infoPaint.getFontMetrics(scaleFm);
+            canvas.drawText(TXT_OSM, cx - r - h * 0.02f, cy - (scaleFm.ascent + scaleFm.descent) / 2f, infoPaint);
+        }
+        infoPaint.setColor((bg & 0x00FFFFFF) | 0x8C000000);
+        canvas.drawCircle(cx, cy, r, infoPaint);
+        infoPaint.setColor((ink & 0x00FFFFFF) | 0xB3000000);
+        infoPaint.setTextSize(r * 1.45f);
+        infoPaint.setTextAlign(Paint.Align.CENTER);
+        infoPaint.setFakeBoldText(true);
+        infoPaint.getFontMetrics(scaleFm);
+        canvas.drawText("i", cx, cy - (scaleFm.ascent + scaleFm.descent) / 2f, infoPaint);
+        infoPaint.setFakeBoldText(false);
     }
 
     /**

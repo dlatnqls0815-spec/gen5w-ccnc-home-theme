@@ -214,6 +214,103 @@ final class ClimateController {
         return false;
     }
 
+    /**
+     * 1.0.133: HMG 분할화면 ClimateCard 버튼(1..9) → 기존 검증된 좌석·핸들 제어 경로 그대로 전달.
+     * 1/2 운전석 열선·통풍, 3/4 동승석 열선·통풍, 5/6 뒷좌석 왼쪽, 7/8 뒷좌석 오른쪽, 9 핸들 열선.
+     */
+    boolean dispatchSplitSeatAction(final int action) {
+        if (action < 1 || action > 9) return false;
+        worker.post(new Runnable() {
+            @Override public void run() {
+                ClimateState cur = latest;
+                String key;
+                int val;
+                switch (action) {
+                    case 1: key = "seat-drv-heat"; val = cur.drv; break;
+                    case 2: key = "seat-drv-vent"; val = cur.drv; break;
+                    case 3: key = "seat-ast-heat"; val = cur.ast; break;
+                    case 4: key = "seat-ast-vent"; val = cur.ast; break;
+                    case 5: key = "seat-rl-heat";  val = cur.rl;  break;
+                    case 6: key = "seat-rl-vent";  val = cur.rl;  break;
+                    case 7: key = "seat-rr-heat";  val = cur.rr;  break;
+                    case 8: key = "seat-rr-vent";  val = cur.rr;  break;
+                    case 9: key = "wheel";         val = 0;       break;
+                    default: return;
+                }
+                if (!cur.isActionAllowed(key)) {
+                    Log.i(TAG, "SPLIT BLOCKED action=" + action + " key=" + key);
+                    return;
+                }
+                boolean sent = sendVerifiedCommand(key, val);
+                Log.i(TAG, "SPLIT DISPATCH action=" + action + " key=" + key + " cur=" + val + " sent=" + sent);
+                if (emulatorOverride == null) {
+                    fastPollUntil = SystemClock.elapsedRealtime() + FAST_POLL_WINDOW_MS;
+                    sampleAndPublish(false);
+                    worker.removeCallbacks(pollTask);
+                    if (fullActive) worker.postDelayed(pollTask, FAST_POLL_MS);
+                } else {
+                    applyEmulatorSplitStep(action);
+                }
+            }
+        });
+        return true;
+    }
+
+    /** 첫 분할화면 구독 직후 워커 스레드의 초기 샘플 완료를 짧게 기다린다(백그라운드/바인더 스레드 전용). */
+    void awaitSample(long timeoutMs) {
+        if (Looper.myLooper() == workerThread.getLooper() || Looper.myLooper() == Looper.getMainLooper()) return;
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        worker.post(new Runnable() {
+            @Override public void run() {
+                if (emulatorOverride == null && fullActive && latest.toSplitBridgeState() == null) {
+                    sampleAndPublish(false);
+                }
+                latch.countDown();
+            }
+        });
+        try { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+    }
+
+    private void applyEmulatorSplitStep(int action) {
+        ClimateState cur = emulatorOverride;
+        if (cur == null) return;
+        ClimateState.Builder eb = cur.toBuilder();
+        switch (action) {
+            case 1: eb.drv = nextSeatStep(cur.drvOpt, true, cur.drv); break;
+            case 2: eb.drv = nextSeatStep(cur.drvOpt, false, cur.drv); break;
+            case 3: eb.ast = nextSeatStep(cur.astOpt, true, cur.ast); break;
+            case 4: eb.ast = nextSeatStep(cur.astOpt, false, cur.ast); break;
+            case 5: eb.rl = nextSeatStep(cur.rlOpt, true, cur.rl); break;
+            case 6: eb.rl = nextSeatStep(cur.rlOpt, false, cur.rl); break;
+            case 7: eb.rr = nextSeatStep(cur.rrOpt, true, cur.rr); break;
+            case 8: eb.rr = nextSeatStep(cur.rrOpt, false, cur.rr); break;
+            case 9:
+                eb.wheelState = cur.effectiveWheelState() == 1 ? 0 : 1;
+                eb.swStep1 = 0;
+                eb.swStep2 = 0;
+                break;
+            default: return;
+        }
+        ClimateState next = eb.build();
+        emulatorOverride = next;
+        publishState(next, true);
+    }
+
+    private static int nextSeatStep(int opt, boolean heat, int current) {
+        boolean twoStep = ClimateState.seatSteps(opt) == 2;
+        int[] cycle = heat
+            ? (twoStep ? new int[] {8, 6, 2} : new int[] {8, 7, 6, 2})
+            : (twoStep ? new int[] {5, 3, 2} : new int[] {5, 4, 3, 2});
+        int cur = current;
+        if (twoStep && heat && cur == 7) cur = 8;
+        if (twoStep && !heat && cur == 4) cur = 5;
+        int next = cycle[0];
+        for (int i = 0; i < cycle.length - 1; i++) if (cycle[i] == cur) next = cycle[i + 1];
+        if (cur == cycle[cycle.length - 2]) next = 2;
+        return next;
+    }
+
     /** 에뮬레이터 통합 E2E 전용 상태 주입(NavBarService.isEmulator() 가드 뒤에서만 호출). */
     void setEmulatorOverride(final ClimateState state) {
         worker.post(new Runnable() {

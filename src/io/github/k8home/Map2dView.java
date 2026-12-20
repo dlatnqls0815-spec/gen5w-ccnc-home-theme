@@ -1382,6 +1382,8 @@ final class Map2dView extends View {
         }
         // 1.0.68: 왼쪽 아래 축척 버튼 자리(MapMotionView.drawScale 과 같은 크기 + 여유)
         place(0, h - h * mk * 0.175f, h * mk * 0.305f, h);
+        // 1.0.135: 오른쪽 아래 (i) 출처 버튼 자리(MapMotionView.drawInfo)
+        place(w - h * mk * 0.06f, h - h * mk * 0.06f, w, h);
         double a = Math.toRadians(-hd);
         float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
         shownNameN = 0;

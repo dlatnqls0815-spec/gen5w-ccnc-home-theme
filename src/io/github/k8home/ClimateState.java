@@ -331,6 +331,39 @@ final class ClimateState {
         return out;
     }
 
+    /**
+     * 1.0.133: HMG 분할화면 ClimateCard(12-int 규격) 변환.
+     * 사양이 아직 하나도 읽히지 않은 초기 상태(모두 -1)면 null → 카드가 "연결 중" 유지.
+     * 2단계 좌석(옵션 1·3·5)에서 일부 ECU 가 강단을 7(열선)/4(통풍)으로 보고해도 8/5로 정규화.
+     */
+    int[] toSplitBridgeState() {
+        if (drvOpt < 0 && astOpt < 0 && rlOpt < 0 && rrOpt < 0 && swOpt < 0) return null;
+        int[] s = new int[12];
+        s[0] = drvOpt > 0 ? drvOpt : 0;
+        s[1] = astOpt > 0 ? astOpt : 0;
+        s[2] = normalizeSplitSeat(drv, s[0]);
+        s[3] = normalizeSplitSeat(ast, s[1]);
+        s[4] = swOpt > 0 ? 1 : 0;
+        s[5] = effectiveWheelState() == 1 ? 1 : 0;
+        s[6] = 0;
+        boolean rear = rlOpt > 0 || rrOpt > 0;
+        s[7] = rear ? 1 : 0;
+        s[8] = rlOpt > 0 ? rlOpt : 0;
+        s[9] = rrOpt > 0 ? rrOpt : 0;
+        s[10] = normalizeSplitSeat(rl, s[8]);
+        s[11] = normalizeSplitSeat(rr, s[9]);
+        return s;
+    }
+
+    private static int normalizeSplitSeat(int raw, int option) {
+        if (raw < 2 || raw > 8) return 2;
+        if (seatSteps(option) == 2) {
+            if (raw == 7) return 8;
+            if (raw == 4) return 5;
+        }
+        return raw;
+    }
+
     /** WEATHER_ONLY 스코프 변경 비교용 키(시트/옵션 변화로 불필요한 홈/날씨 WebView 갱신 방지). */
     String weatherSignature() {
         return Double.doubleToLongBits(driver) + "," + Double.doubleToLongBits(passenger) + ","

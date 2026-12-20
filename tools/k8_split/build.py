@@ -20,7 +20,7 @@ OUT = PRIVATE/'k8-overlay-bench'
 THEME = PRIVATE/'blackr-theme'
 SPLIT = PRIVATE/'blackr-split'
 HMG = PRIVATE/'hmg-k8-ref'
-PACK_VERSION = '1.0.66'
+PACK_VERSION = '1.0.68'
 BASE_SHA = 'eb8e297d62c1a64a2345727a691ea58b521e2e3068934b8714452b2a2459821f'
 SPLIT_SHA = 'f6522346fb2f2b5218bf02d44a90e25cc42e0378ba1cfcb08bb402e94c18146b'
 
@@ -81,7 +81,7 @@ def panel_dex(dex, work):
         return {n.split('$')[0] for n in re.findall("Class descriptor  : 'L([^;]+);",dump)}
     if top_level(after) != top_level(before) | {'kr/blackr/split/hook/PanelEdgeHandle','kr/blackr/split/hook/PanelRestore',
             'kr/blackr/split/hook/VoiceSkin','kr/blackr/split/hook/VoiceSceneGate','kr/blackr/split/hook/VoiceSplitGate',
-            'kr/blackr/split/hook/K8PopupGuard',
+            'kr/blackr/split/hook/K8PopupGuard','kr/blackr/split/addons/PageOrdering',
             'kr/blackr/split/hook/StockNoticeKind','kr/blackr/split/hook/StockNoticeRelay','kr/blackr/split/hook/StockNoticeHost','kr/blackr/split/hook/BluetoothConnectionNotice','kr/blackr/split/hook/BluetoothNoticeWindow','kr/blackr/split/hook/BluetoothNoticeHost','kr/blackr/split/hook/BluetoothNoticeEvent','kr/blackr/split/hook/BluetoothNoticeMessage','kr/blackr/split/hook/UiColors','kr/blackr/split/hook/ConnectedOsdHook','kr/blackr/split/hook/K8NoticeBridge','kr/blackr/split/hook/AirCirculationEvent','kr/blackr/split/hook/VolumePanelHook','kr/blackr/split/hook/AirCleaningNotice'}:
         raise ValueError('unexpected panel classes')
     if 'mSplitRightWindowWidth' in after or 'PhoneWindowManager' in after:
@@ -109,6 +109,10 @@ def variant(raw, expected, target, work):
         theme_dex(dex,work)
     else:
         panel_dex(dex,work)
+        import app_build
+        app_build.build(app_build.OUT)
+        (target/'app/CustomSplit.apk').write_bytes(app_build.OUT.read_bytes())
+        (target/'app/CustomSplit.apk.idsig').unlink(missing_ok=True)
     entries['classes.dex'] = dex.read_bytes()
     with zipfile.ZipFile(jar,'w',zipfile.ZIP_DEFLATED) as out:
         for n,b in entries.items():

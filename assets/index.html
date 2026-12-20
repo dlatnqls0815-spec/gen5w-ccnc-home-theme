@@ -13440,7 +13440,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       }).join('') +
       '<button type="button" class="detail-settings-row" data-map2d role="switch" aria-checked="' + map2dState.on +
       '"><span>홈 지도 직접 그리기 (시험)<small class="stock-row-note" id="map2d-note">' + map2dNote() + '</small></span>' +
-      '<output id="theme-map2d">' + (map2dState.on ? '켜짐' : '꺼짐') + '</output></button>';
+      '<output id="theme-map2d">' + (map2dState.on ? '켜짐' : '꺼짐') + '</output></button>' +
+      // 1.0.135: 직접 그리는 홈 지도 자료(OSM) 전체 출처. 지도 위엔 오른쪽 아래 작은 (i).
+      '<div class="detail-settings-row"><span>' + i18nT('지도 자료 출처') + '<small class="stock-row-note">' +
+      '\u00A9 OpenStreetMap contributors · Open Database License (ODbL) 1.0 · openstreetmap.org/copyright</small></span></div>';
     panel.onclick = function (event) {
       var row = event.target;
       while (row && row !== panel && row.tagName !== 'BUTTON') row = row.parentNode;

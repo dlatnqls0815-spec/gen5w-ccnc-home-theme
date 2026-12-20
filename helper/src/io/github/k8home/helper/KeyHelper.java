@@ -88,6 +88,7 @@ public final class KeyHelper {
     static final long EXSL_SCROLL_MAX_MS = 25000;
     /** 검색 결과 장소를 지도에 띄운 순정 화면(하단 4단추, 4번째는 주차장). */
     static final String POI_RESULT_SCENE = "Search_Places_Result";
+    private static final String POI_PREVIEW_SCENE = "Map_Preview";
     static final long EXSL_IDLE_STOP_MS = 120000;
     static final long EXSL_WARMUP_MS = 250;
     // 워처 멈춤 감시: 실차(2026-12-03 16:47~, 재부팅 뒤) 도우미의 "logcat -s ExSL:I" 가 살아 있는데 줄을 하나도 안 내보내
@@ -2104,6 +2105,14 @@ public final class KeyHelper {
         return readNaviState(split);
     }
 
+    // exslLock 안에서만 호출. 실차 12-20: 검색 결과 목록 다음 Map_Preview는 이미 장소 지도다.
+    // 검색 때의 screen=2 방송이 남아도 지도에서 장소를 직접 찍었을 때처럼 4단추를 표시한다.
+    private static String placeSceneReply() {
+        if (!exslSubScreen || exslWaitingRoute) return null;
+        if (POI_PREVIEW_SCENE.equals(exslScene)) return "poi 1111";
+        return POI_RESULT_SCENE.equals(exslScene) ? "poi-scene 1111" : null;
+    }
+
     /** 메모리상의 ExSL 상태를 해석해 응답 문자열을 만든다(순정 내비가 앞임을 확인한 뒤 호출). */
     static String readNaviState(boolean split) {
         lastStateSplit = split;
@@ -2116,12 +2125,13 @@ public final class KeyHelper {
             // 1.0.81: Search_Places_Result 는 검색 결과 목록(screen=2, 목적지 설정 중)과 장소 지도(screen=1)에 모두 쓰일 수 있다.
             // 직접 지도 위에서 POI/좌표를 찍은 경우("poi 1111")와 구분해 "poi-scene 1111" 로 돌려주어,
             // NavBarService 가 screen=2(목적지 설정 목록)에서는 하단바를 띄우지 않고 지도 화면(screen=1)에서만 띄우게 한다.
-            if (exslSubScreen && POI_RESULT_SCENE.equals(exslScene) && !exslWaitingRoute) {
+            String place = placeSceneReply();
+            if (place != null) {
                 long tapAt = lastPickTapAt;
                 long now = SystemClock.elapsedRealtime();
                 if (tapAt > 0 && now - tapAt < 400) return "map";   // 방금 누름: 화면이 바뀌는 중(떼지 않음)
                 if (!fillStockPickPoints(split, now, currentPickGen)) return "map";
-                return "poi-scene 1111";
+                return place;
             }
             if (exslSubScreen) return "sub " + sanitizeToken(exslScene);
             // 하단바를 3버튼으로 바꾸는 "route-sel" 은 경로 개요 화면에서 경로 선택을 기다릴 때만. 다른 화면에서 켜진 대기
@@ -2186,9 +2196,10 @@ public final class KeyHelper {
         }
         synchronized (exslLock) {
             if (everSawExsl) {
-                if (exslSubScreen && POI_RESULT_SCENE.equals(exslScene) && !exslWaitingRoute) {
+                String place = placeSceneReply();
+                if (place != null) {
                     if (!fillStockPickPoints(split, startedAt, gen)) return "none";
-                    return "poi-scene 1111";
+                    return place;
                 }
                 if (exslSubScreen || exslWaitingRoute) return "sub";
                 if (exslScrollMode == 1) {

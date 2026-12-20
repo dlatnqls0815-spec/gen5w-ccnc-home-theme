@@ -130,8 +130,105 @@ public final class CallPopupHost extends ContentProvider {
         return false;
     }
 
+    // ── 1.0.133: HMG 분할화면 열선·통풍 위젯(ClimateCard) 브리지.
+    //    기존 검증된 ClimateController(StockCabin) 상태·제어를 12-int 규격으로 중계한다.
+    //    분할 패널이 열려 있는 동안만 SCOPE_FULL 구독을 유지하고 5초 무응답·닫힘 시 자동 해제한다. ──
+    private static final long CLIMATE_IDLE_MS = 5000L;
+    private static final long CLIMATE_SESSION = (System.nanoTime() & Long.MAX_VALUE) | 1L;
+    private static final ClimateController.Listener CLIMATE_SUB = new ClimateController.Listener() {
+        @Override public void onClimateState(ClimateState state) { }
+    };
+    private static boolean climateSubscribed;
+    private static long climateCmdSeq;
+    private static android.os.Handler climateIdleHandler;
+    private static android.content.Context climateAppContext;
+    private static final Runnable CLIMATE_IDLE_RELEASE = new Runnable() {
+        @Override public void run() {
+            releaseSplitClimate();
+        }
+    };
+
+    private boolean isSplitClimateCaller(int uid, int pid) {
+        if (uid == android.os.Process.myUid()) return true;
+        if (uid == android.os.Process.SYSTEM_UID && isProcess("com.mobis.splitscreen.right", uid, pid)) return true;
+        return NavBarService.isEmulator() && isProcess("io.github.k8lab", uid, pid);
+    }
+
+    private static void touchSplitClimateLease(android.content.Context context) {
+        android.content.Context app = context.getApplicationContext();
+        boolean needSubscribe;
+        synchronized (CallPopupHost.class) {
+            climateAppContext = app;
+            if (climateIdleHandler == null) {
+                climateIdleHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+            }
+            climateIdleHandler.removeCallbacks(CLIMATE_IDLE_RELEASE);
+            climateIdleHandler.postDelayed(CLIMATE_IDLE_RELEASE, CLIMATE_IDLE_MS);
+            needSubscribe = !climateSubscribed;
+            climateSubscribed = true;
+        }
+        if (needSubscribe) {
+            ClimateController.get(app).subscribe(ClimateController.SCOPE_FULL, CLIMATE_SUB);
+        }
+    }
+
+    private static void releaseSplitClimate() {
+        android.content.Context app;
+        boolean wasSubscribed;
+        synchronized (CallPopupHost.class) {
+            wasSubscribed = climateSubscribed;
+            climateSubscribed = false;
+            app = climateAppContext;
+            if (climateIdleHandler != null) climateIdleHandler.removeCallbacks(CLIMATE_IDLE_RELEASE);
+        }
+        if (wasSubscribed && app != null) {
+            ClimateController.get(app).unsubscribe(CLIMATE_SUB);
+        }
+    }
+
+    private Bundle splitClimateCall(String method, Bundle extras) {
+        if (!isSplitClimateCaller(Binder.getCallingUid(), Binder.getCallingPid())) return null;
+        Bundle out = new Bundle();
+        if ("k8_climate_state".equals(method)) {
+            if (extras != null && extras.getBoolean("release", false)) {
+                releaseSplitClimate();
+                return out;
+            }
+            touchSplitClimateLease(getContext());
+            ClimateController ctrl = ClimateController.get(getContext());
+            int[] state = ctrl.latest().toSplitBridgeState();
+            if (state == null) {
+                ctrl.awaitSample(250L);
+                state = ctrl.latest().toSplitBridgeState();
+            }
+            if (state != null) {
+                out.putLong("session", CLIMATE_SESSION);
+                out.putIntArray("state", state);
+            } else {
+                out.putLong("session", 0L);
+            }
+            return out;
+        }
+        long session = extras == null ? 0L : extras.getLong("session", 0L);
+        int action = extras == null ? 0 : extras.getInt("action", 0);
+        if (session != CLIMATE_SESSION || action < 1 || action > 9) {
+            out.putLong("sequence", 0L);
+            return out;
+        }
+        touchSplitClimateLease(getContext());
+        if (ClimateController.get(getContext()).dispatchSplitSeatAction(action)) {
+            long seq;
+            synchronized (CallPopupHost.class) { seq = ++climateCmdSeq; }
+            out.putLong("sequence", seq);
+        } else {
+            out.putLong("sequence", 0L);
+        }
+        return out;
+    }
+
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if ("notice_host_register".equals(method) || "stock_notice_host".equals(method)) return noticeCall(method, extras);
+        if ("k8_climate_state".equals(method) || "k8_climate_command".equals(method)) return splitClimateCall(method, extras);
         if ("overlay_state".equals(method)) {
             Bundle out = new Bundle();
             out.putBoolean("safety_blocked", OverlayCoordinator.isSafetyBlocked());

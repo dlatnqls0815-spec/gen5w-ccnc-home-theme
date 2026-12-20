@@ -2,7 +2,7 @@ package kr.blackr.split.hook;
 
 /** Called only on the UI thread. Temporary overlays never overwrite a user's choice. */
 public final class PanelRestore {
-    private boolean started, pending, wasOpen, camera, topCamera;
+    private boolean started, pending, wasOpen, camera, topCamera, manager;
     private long readySince=-1, cameraAt=-1, settleUntil;
     private int previous=-1;
 
@@ -25,7 +25,16 @@ public final class PanelRestore {
         if(started && wasOpen)pending=true;
         readySince=-1;previous=-1;
     }
-    public boolean blocked(){return camera || topCamera;}
+    public boolean manager(String pkg){
+        if(pkg==null || "com.android.systemui".equals(pkg))return false;
+        boolean next="com.nemesis.manager".equals(pkg);
+        if(next==manager)return false;
+        manager=next;
+        if(manager)interrupt();
+        return true;
+    }
+    public boolean inManager(){return manager;}
+    public boolean blocked(){return camera || topCamera || manager;}
     public void close(){
         pending=false;wasOpen=false;previous=0;readySince=-1;settleUntil=0;
     }

@@ -3,6 +3,7 @@
   'use strict';
 
   var EN = {
+    "지도 자료 출처": "Map data source",
     // 1.0.9: ccNC 테마 설정 탭
     "차에서 순정 연동을 엽니다": "Opens the stock feature in the car",
     "사용자 프로필 열기": "Open User Profile",
@@ -797,6 +798,7 @@
   };
 
   var ES = {
+    "지도 자료 출처": "Fuente de datos del mapa",
     // 1.0.9: ccNC 테마 설정 탭
     "차에서 순정 연동을 엽니다": "Abre la función OEM en el coche",
     "사용자 프로필 열기": "Abrir perfil de usuario",

@@ -68,7 +68,8 @@ def main():
         hashes.append(hashlib.sha256(data).hexdigest() + '  ' + name)
     (DEST/'SHA256SUMS.txt').write_text('\n'.join(hashes) + '\n', encoding='ascii')
     (DEST/'시험본 안내.txt').write_text(f"""K8 ccNC {HOME_PACKAGE_VERSION} · PC 검사용
-차량 설치와 공개 배포는 보류합니다. 시험본 서명이 원본과 달라 덮어쓸 수 없습니다.
+차량 설치와 공개 배포는 보류합니다. 분할 위젯 설정 앱은 원본과 서명이 달라 덮어쓸 수 없습니다.
+기존 설정 앱이 있으면 설치를 중단하세요. 앱 삭제 시 위젯 설정이 사라지므로 별도 백업과 승인 후 이전해야 합니다.
 
 {HOME}
 기본 테마입니다. 네메시스용 홈과 도우미가 들어 있습니다. HMG-API 없이 사용할 수 있습니다.

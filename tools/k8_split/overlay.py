@@ -8,6 +8,8 @@ PRIVATE = HERE.parents[1]/'private'
 SPLIT = PRIVATE/'blackr-split'
 THEME = PRIVATE/'blackr-theme'
 HOOK = SPLIT/'hook/src/kr/blackr/split/hook'
+ORDER_SRC = PRIVATE/'new-gen-theme/split/app/src/kr/blackr/split/addons'
+ORDER_SHA = '1a44231bfc5e890d6380b6541e4a09c38947eba9a6693b4763c7398cac772408'
 SOURCE_HASH = 'e4c12bc818cdb8b4a7c775f82f6e30424efb9713833a39dc4f8b6698b63dd7c0'
 
 
@@ -269,6 +271,58 @@ def entry(folder):
     private ArrayList<String> lastAddonsKeys;
     private FrameLayout overlayHost;
     private int[] lastClimateState;
+    // 1.0.67: K8 홈 ClimateController(StockCabin) 열선·통풍 브리지 폴백(외부 warmer 모듈 없을 때 자동 연동).
+    private static final Uri K8_CLIMATE_HOME=Uri.parse("content://io.github.k8home.callhost");
+    private volatile boolean k8ClimateMode, climateAttached;
+    private Bundle fetchClimateSnapshot(boolean allowK8){
+        Bundle upstream=null;
+        try{upstream=context.getContentResolver().call(CONFIG,"climate_bridge_state",null,null);}
+        catch(RuntimeException ignored){}
+        if(upstream!=null && upstream.getLong("session",0)>0 && upstream.getIntArray("state")!=null){
+            k8ClimateMode=false;
+            return upstream;
+        }
+        if(!allowK8){k8ClimateMode=false;return upstream;}
+        try{
+            Bundle k8=context.getContentResolver().call(K8_CLIMATE_HOME,"k8_climate_state",null,null);
+            if(k8!=null && k8.getLong("session",0)>0 && k8.getIntArray("state")!=null){
+                k8ClimateMode=true;
+                return k8;
+            }
+        }catch(RuntimeException ignored){}
+        k8ClimateMode=false;
+        return upstream;
+    }
+    private void refreshK8ClimateSoon(){
+        final Handler w=worker;
+        if(w==null)return;
+        final long epoch=climateEpoch;
+        w.post(new Runnable(){public void run(){
+            if(epoch!=climateEpoch || !climateAttached)return;
+            final Bundle snap=fetchClimateSnapshot(true);
+            if(snap==null)return;
+            final long sess=snap.getLong("session",0);
+            final int[] arr=snap.getIntArray("state");
+            ui.post(new Runnable(){public void run(){
+                if(epoch!=climateEpoch)return;
+                climateSession=sess;
+                lastClimateState=arr;
+                if(climateCard!=null)climateCard.render(arr);
+                if(climatePopupCard!=null)climatePopupCard.render(arr);
+            }});
+        }});
+    }
+    private void releaseK8ClimateSoon(){
+        final Handler w=worker;
+        if(w==null)return;
+        w.post(new Runnable(){public void run(){
+            if(climateAttached)return;
+            try{
+                Bundle req=new Bundle();req.putBoolean("release",true);
+                context.getContentResolver().call(K8_CLIMATE_HOME,"k8_climate_state",null,req);
+            }catch(RuntimeException ignored){}
+        }});
+    }
     private int mainViewId;
     private static Object wmgInstance;
     private static Field wmgViewsField;
@@ -391,10 +445,40 @@ def entry(folder):
             try{cachedAddons=AddonDiscovery.find(context);lastAddonsScanAt=nowAddon;lastAddonsKeys=polledKeys==null?null:new ArrayList<String>(polledKeys);}
             catch(RuntimeException ignored){}
         }'''),
-        ('if(climateCard!=null)climateCard.render(receivedClimate==null?null:receivedClimate.getIntArray("state"));',
-         'int[] climateArr=receivedClimate==null?null:receivedClimate.getIntArray("state");lastClimateState=climateArr;if(climateCard!=null)climateCard.render(climateArr);'),
-        ('if(climatePopupCard!=null)climatePopupCard.render(receivedClimate==null?null:receivedClimate.getIntArray("state"));',
-         'if(climatePopupCard!=null)climatePopupCard.render(climateArr);'),
+        ('''        Bundle climateSnapshot=null;
+        try { climateSnapshot=context.getContentResolver().call(CONFIG,"climate_bridge_state",null,null); }
+        catch(RuntimeException ignored) { }''',
+         '''        final boolean polledClimateAttached=climateAttached;
+        Bundle climateSnapshot=fetchClimateSnapshot(climatePage && polledClimateAttached);'''),
+        ('''            climateSession=receivedClimate==null?0:receivedClimate.getLong("session",0);
+            if(climateCard!=null)climateCard.render(receivedClimate==null?null:receivedClimate.getIntArray("state"));
+            if(climatePopupCard!=null)climatePopupCard.render(receivedClimate==null?null:receivedClimate.getIntArray("state"));''',
+         '''            if(!( !polledClimateAttached && climateAttached && receivedClimate==null )){
+                climateSession=receivedClimate==null?0:receivedClimate.getLong("session",0);
+                int[] climateArr=receivedClimate==null?null:receivedClimate.getIntArray("state");
+                lastClimateState=climateArr;
+                if(climateCard!=null)climateCard.render(climateArr);
+                if(climatePopupCard!=null)climatePopupCard.render(climateArr);
+            }'''),
+        ('            climateHostReady=mod!=null&&mod.enabled()&&active&&callGuard!=null&&!incoming&&!activePhone\n                    &&!callGuard.stockRequired()&&climateSession>0&&SystemClock.elapsedRealtime()-lastConfig<=3500;',
+         '            climateHostReady=mod!=null&&mod.enabled()&&active&&callGuard!=null&&!incoming&&!activePhone\n                    &&!callGuard.stockRequired()&&!k8ClimateMode&&climateSession>0&&SystemClock.elapsedRealtime()-lastConfig<=3500;'),
+        ('''        if(climatePage){
+            climateCard=createClimateCard();
+            climateCard.setTag("climate");
+            pager.addExtraPage(climateCard,"");
+        }''',
+         '''        if(climatePage){
+            climateCard=createClimateCard();
+            climateCard.setTag("climate");
+            if(lastClimateState!=null)climateCard.render(lastClimateState);
+            pager.addExtraPage(climateCard,"");
+            climateAttached=true;
+            refreshK8ClimateSoon();
+        }'''),
+        ('Bundle result=context.getContentResolver().call(CONFIG,"climate_bridge_command",null,request);',
+         'Bundle result=context.getContentResolver().call(k8ClimateMode?K8_CLIMATE_HOME:CONFIG,k8ClimateMode?"k8_climate_command":"climate_bridge_command",null,request);'),
+        ('final Bundle response=context.getContentResolver().call(CONFIG,"climate_bridge_state",null,null);',
+         'final Bundle response=context.getContentResolver().call(k8ClimateMode?K8_CLIMATE_HOME:CONFIG,k8ClimateMode?"k8_climate_state":"climate_bridge_state",null,null);'),
         ('if(climateCard!=null)climateCard.render(confirmed);',
          'lastClimateState=confirmed;if(climateCard!=null)climateCard.render(confirmed);'),
         ('int id = root == null ? 0 : root.getResources().getIdentifier("main_view", "id", "com.mobis.splitscreen.right");',
@@ -421,6 +505,13 @@ def entry(folder):
         ('warmerShowing=warmer;', '''boolean voicePillTop=top!=null && VoiceSkin.PACKAGE.equals(top.getPackageName()) && VoiceSplitGate.holding();
             if(!voicePillTop)mapReady=top!=null && "com.mnsoft.navi.NaviApp".equals(top.getClassName());
             restore.foreground(top!=null && "com.hkmc.system.app.rearcamera".equals(top.getPackageName()),top!=null);
+            if(restore.manager(top==null?null:top.getPackageName())){
+                edgeHandle.setManagerVisible(restore.inManager());
+                if(restore.inManager()){
+                    phoneHostWilling=false;climateHostReady=false;
+                    detach();
+                }
+            }
             warmerShowing=warmer;'''),
         ('isNewBoot=newBoot.booleanValue();','''isNewBoot=newBoot.booleanValue();
                 restore.begin(isNewBoot,pages().getBoolean("k8_open",false));'''),
@@ -452,12 +543,25 @@ def entry(folder):
         # the split off navigation and shows it again on return; popups over navigation must keep the panel visible.
         ('boolean close=(bootStateReady&&closePolicy.onBoot(isNewBoot,open,false)) || closePolicy.onForeground(navigationForeground,open,false);',
          'boolean close=false;'),
+        ('phoneHostWilling=mod!=null', 'phoneHostWilling=!restore.inManager()&&mod!=null'),
+        ('climateHostReady=mod!=null', 'climateHostReady=!restore.inManager()&&mod!=null'),
+        ('keys = next == null ? new ArrayList<String>() : next;', '''keys = next == null ? new ArrayList<String>() : next;
+                pageOrder=result.getStringArrayList("page_order");
+                if(pageOrder==null)pageOrder=keys;'''),
+        ('private ArrayList<String> shownKeys = new ArrayList<String>();',
+         '''private ArrayList<String> pageOrder=new ArrayList<String>(), shownOrder;
+    private ArrayList<String> shownKeys = new ArrayList<String>();'''),
+        ('shownKeys.equals(keys)', '(shownKeys.equals(keys) && pageOrder.equals(shownOrder))'),
+        ('pager.setPages(selected);', 'pager.setPagesWithOrder(selected,pageOrder); shownOrder=pageOrder;'),
+        ('shownKeys.clear();', 'shownKeys.clear();shownOrder=null;'),
+        ('mediaPageVisible=mediaPage && current>0 && current==count-(climatePage?1:0);',
+         'mediaPageVisible=mediaPage && pager!=null && "builtin:media".equals(pager.selectedKey());'),
         ('public void onStatus(String value) { status.setText(value);',
          '''public void onStatus(String value) {
                 if(value.isEmpty())widgetWaiting=0;
                 else if(widgetWaiting==0)widgetWaiting=SystemClock.elapsedRealtime();
                 status.setText(value);'''),
-        ('private void detach() {', 'private void detach() { widgetWaiting=0;overlayHost=null;'),
+        ('private void detach() {', 'private void detach() { widgetWaiting=0;overlayHost=null;boolean releaseK8=climateAttached&&k8ClimateMode;climateAttached=false;if(releaseK8)releaseK8ClimateSoon();'),
         ('updateReservation(root);', '''if(widgetWaiting!=0 && !displayingPhone && !displayingClimate &&
                             SystemClock.elapsedRealtime()-widgetWaiting>=4000L){
                         rejectedRoot=root;detach();ui.postDelayed(this,250);return;
@@ -501,7 +605,7 @@ def entry(folder):
         ('ui.removeCallbacks(scan); ui.post(scan);', 'gate("loaded");ui.removeCallbacks(scan); ui.post(scan);'),
         ('''                detach();
             } else {
-                View root = window(''', '''                gate(restore.blocked()?"camera":mod==null?"no-mod":!mod.enabled()?"mod-off":!active?"inactive"
+                View root = window(''', '''                gate(restore.inManager()?"nemesis":restore.blocked()?"camera":mod==null?"no-mod":!mod.enabled()?"mod-off":!active?"inactive"
                     :callGuard==null?"no-guard":callMustYield?"call":"stale-config");
                 detach();
             } else {
@@ -595,6 +699,34 @@ def cards(folder):
          'addView(title, new LayoutParams(-1, 84));'),
         ('LayoutParams p=new LayoutParams(0,76,1-2*side);p.setMargins(0,6,0,6);cell.addView(tile,p);',
          'LayoutParams p=new LayoutParams(0,70,1-2*side);p.setMargins(0,4,0,4);cell.addView(tile,p);'),
+        # 1.0.67: 뒷좌석 열선·통풍이 없는 차량(state[7]==0)에서는 뒷좌석 제목·행도 숨겨 앞좌석·핸들을 깔끔히 중앙 배치.
+        ('private final LinearLayout rearCool;',
+         'private final LinearLayout rearNames, rearHeat, rearCool;'),
+        ('''        addNames(body, "뒷좌석 왼쪽", "뒷좌석 오른쪽");
+        addRow(body, context, actions, background, 4, 6);
+        rearCool=addRow(body, context, actions, background, 5, 7);''',
+         '''        rearNames=addNames(body, "뒷좌석 왼쪽", "뒷좌석 오른쪽");
+        rearHeat=addRow(body, context, actions, background, 4, 6);
+        rearCool=addRow(body, context, actions, background, 5, 7);'''),
+        ('''    private static void addNames(LinearLayout body, String left, String right) {
+        LinearLayout row=row(body.getContext());
+        for(String value:new String[]{left,right}) {
+            TextView text=label(body.getContext(),value,24);text.setGravity(Gravity.CENTER);
+            row.addView(text,new LayoutParams(0,40,1));
+        }
+        body.addView(row,new LayoutParams(-1,-2));
+    }''',
+         '''    private static LinearLayout addNames(LinearLayout body, String left, String right) {
+        LinearLayout row=row(body.getContext());
+        for(String value:new String[]{left,right}) {
+            TextView text=label(body.getContext(),value,24);text.setGravity(Gravity.CENTER);
+            row.addView(text,new LayoutParams(0,40,1));
+        }
+        body.addView(row,new LayoutParams(-1,-2));
+        return row;
+    }'''),
+        ('rearCool.setVisibility(valid && (seats[5].isEnabled() || seats[7].isEnabled()) ? VISIBLE : GONE);',
+         'boolean showRear=!valid || state[7]==1; rearNames.setVisibility(showRear?VISIBLE:GONE); rearHeat.setVisibility(showRear?VISIBLE:GONE); rearCool.setVisibility(valid && (seats[5].isEnabled() || seats[7].isEnabled()) ? VISIBLE : GONE);'),
         # 1.0.64: load Mobis-Regular.ttf once instead of 6~12 disk opens per ClimateCard.
         ('private static TextView label(Context c, String text, int size) {',
          '''private static final android.graphics.Typeface VEHICLE_REGULAR = loadVehicleFont();
@@ -669,8 +801,17 @@ def page_swipe(folder):
 
 def addon_pager(folder):
     # 1.0.52: PageSwipeFrame 이중 애니메이션 충돌 제거 + "연결 중" 350ms 유예로 빠른 위젯 전환 시 깜빡임·레이아웃 점프 제거.
-    base = SPLIT/'app/src/kr/blackr/split'
-    return edited(base/'addons/AddonPager.java', folder, [
+    # Reuse new-gen ordering, keeping the 1.0.3 session API and bounded swipes.
+    files = [ORDER_SRC/name for name in ('AddonPager.java','PageOrdering.java')]
+    if hashlib.sha256(b''.join(p.read_text(encoding='utf8').encode() for p in files)).hexdigest()!=ORDER_SHA:
+        raise ValueError('unexpected page ordering sources')
+    return edited(files[0], folder, [
+        ('if(panelColor!=null)session.setPanelColor(panelColor);session.setStyle(uiStyle);',''),
+        ('int next=PageOrdering.next(index,pageCount(),delta);',
+         'if(index<0||delta==0)return false;int next=index+(delta<0?-1:1);if(next>=pageCount())return false;'),
+        ('orderKeys=translateOrder(keys);setPages(requested);',
+         'if(!visible && orderKeys==null)index=-1;orderKeys=translateOrder(keys);setPages(requested);'),
+        ('활성화한 외부 위젯이 없습니다','분할화면 설정에서 위젯을 추가해 주세요'),
         ('private Runnable retry;private int generation,retries;',
          'private Runnable retry,connectingStatus;private int generation,retries;'),
         ('''        retries=0;
@@ -692,7 +833,7 @@ def addon_pager(folder):
                 host.animate().translationY(0f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
             }
         }'''),
-        ('''        AddonDiscovery.Addon a=pages.get(index);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("연결 중");
+        ('''        AddonDiscovery.Addon a=pages.get(position);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("연결 중");
         final int attempt=generation;
         session=new AddonSession(context,a,host,new AddonSession.Listener(){public void onStatus(String value){
             if(!visible||attempt!=generation)return;
@@ -700,7 +841,7 @@ def addon_pager(folder):
             if(value.isEmpty()){retries=0;cancelRetry();}
             else if(!"연결 중".equals(value))scheduleRetry(attempt);
         }});''',
-         '''        AddonDiscovery.Addon a=pages.get(index);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("");
+         '''        AddonDiscovery.Addon a=pages.get(position);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("");
         final int attempt=generation;
         connectingStatus=new Runnable(){public void run(){connectingStatus=null;if(visible&&attempt==generation&&session!=null)listener.onStatus("연결 중");}};
         ui.postDelayed(connectingStatus,350L);
@@ -751,5 +892,5 @@ def sources(dump, folder):
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
     replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), *cards(folder)]}
-    return [replacements.get(p.name,p) for p in paths] + [HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',
+    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',
         *sorted((HERE/'notice').glob('*.java'))]

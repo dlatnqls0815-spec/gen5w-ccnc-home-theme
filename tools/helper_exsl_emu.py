@@ -48,15 +48,17 @@ PICK_OFF = ("[1765][mBool CMapControl::setScrollMo: 14088] [MC] setScrollMode se
 # 1.0.81: Search_Places_Result 는 검색 결과 목록(screen=2)과 장소 지도(screen=1) 구분을 위해 "poi-scene 1111" 응답
 RESULT = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Search_Places_Result), "
           "prevScene(Search_Places), curScene(Search_Places_Result), getForegroundStatus(0)")
+PREVIEW = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Map_Preview), "
+           "prevScene(Search_Places_Result), curScene(Map_Preview), getForegroundStatus(1)")
 OVERVIEW = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Map_Overview), "
-            "prevScene(Search_Places), curScene(Map_Overview), getForegroundStatus(1)")
+            "prevScene(Map_Preview), curScene(Map_Overview), getForegroundStatus(1)")
 WAITING = ("[1765][mBool CMapControl::updateRoute: 37202] [MC] updateRouteSymbol session(Front), activity(Overview), "
            "_bRouteEdit(0), _isGuidance(0), _isWaitingSelectRoute(1), _isGuidanceCompleteState(0), ")
 NORMAL = ("[1765][mBool SessionInteraction::upda: 1209] top scene updated: screen(1), updateScene(Map_Normal), "
           "prevScene(Map_Overview), curScene(Map_Normal), getForegroundStatus(0)")
 # (보낼 때 초, 줄들) — 내비가 앞이면 ExSL 은 1초마다 찍힌다.
-SCHEDULE = [(0.0, [FILLER]), (1.0, [FILLER, SEARCH]), (2.0, [FILLER, RESULT]), (3.0, [OVERVIEW, WAITING])] \
-    + [(float(t), [FILLER]) for t in range(4, 9)] + [(9.0, [NORMAL])] \
+SCHEDULE = [(0.0, [FILLER]), (1.0, [FILLER, SEARCH]), (2.0, [FILLER, RESULT]), (3.0, [FILLER, PREVIEW]), (4.0, [OVERVIEW, WAITING])] \
+    + [(float(t), [FILLER]) for t in range(5, 9)] + [(9.0, [NORMAL])] \
     + [(10.0, [FILLER, PICK_EMPTY]), (11.0, [FILLER, PICK_POI, PICK_POI_SYNC]), (12.0, [FILLER, PICK_OFF])] \
     + [(float(t), [FILLER]) for t in range(13, 15)]
 
@@ -337,7 +339,11 @@ def main():
         problems.append("검색 결과 장면(Search_Places_Result)에서 poi-scene 1111 이 안 나옴")
     if "pick 1111" not in new_states:
         problems.append("지도 빈 곳 찍기에서 pick 1111 이 안 나옴")
-    if "poi 1111" not in new_states:
+    if "route-sel" in new_states:
+        before_route = new_states[:new_states.index("route-sel")]
+        if "poi-scene 1111" not in before_route or "poi 1111" not in before_route[before_route.index("poi-scene 1111") + 1:]:
+            problems.append("검색 결과 목록 다음 장소 지도(Map_Preview)에서 poi 1111 이 안 나옴")
+    if "pick 1111" not in new_states or "poi 1111" not in new_states[new_states.index("pick 1111") + 1:]:
         problems.append("지도 POI 찍기(pickPOISymbol/pickingType(1))에서 poi 1111 이 안 나옴")
     if not any(s.startswith("sub Search_Places") for s in new_states):
         problems.append("검색 화면(sub Search_Places)을 못 알아봄")

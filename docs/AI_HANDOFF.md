@@ -1,5 +1,45 @@
 # K8 Gen5W 홈
 
+## 1.0.136 · 분할 1.0.68 · 위젯 순서와 네메시스 화면 (2026-12-20, PC·Android 4.4 에뮬레이터만)
+
+- 설정 앱 1.0.4-k8에서 시계·미디어·열선/통풍과 외부 위젯을 한 목록으로 관리한다. 추가·빼기·화살표·길게 끌기 지원. 하단바 옵션 제거. 홈 하단바 기준 유지.
+- 설정 제공자의 기존 `selected`에는 외부 위젯만, 새 `page_order`에는 기본 화면까지 포함한다. 기존 제공자는 이전 순서로 동작한다. 분할 모듈은 `private/new-gen-theme/split`의 AddonPager와 PageOrdering을 가져와 기존 미디어·공조·마지막 페이지 복원을 키 기준으로 연결한다.
+- `com.nemesis.manager` 전면 감지 시 위젯을 분리하고 순정 패널·손잡이 창을 투명하게 만들어 터치를 차단한다. 벗어나면 원래 창 속성을 복원한다. 분할 열림 설정을 직접 쓰지 않는다.
+- **설치 주의** 원본 설정 앱과 서명이 달라 Android 4.4에서 덮어쓰기 거부 확인. 원본을 그대로 두면 새 설정 화면을 사용할 수 없다. 실차 설치·삭제는 별도 승인 전 금지. 기존 설정을 유지하려면 먼저 `kr.blackr.customsplit`의 `shared_prefs/split-widgets.xml` 백업이 필요하다. 에뮬레이터에서 원본 설정 파일을 새 앱에 옮겨 읽기 확인. 이후 K8 빌드는 같은 `private/k8-split-keys/app.jks`를 보존해야 한다.
+- PC 검사 통과. 상·하단바 32화면 일치, Chrome 30 위반 0곳, 원본 16개 시험, PanelRestoreTest, verify 자체 시험, 패키지 검사. 에뮬레이터에서 실제 설정 앱 순서 변경·재실행, 시험용 창 숨김과 복원, 포장된 hooks.jar의 페이지 이동·선택 복원을 확인했다. 사진은 `private/emu/split-settings/settings-final.png`. 결과물은 `private/k8-1.0.136-pc/`.
+- 실차 미확인. 승인 후 재시동하여 분할 열림·닫힘 각각에서 네메시스 진입·지도 복귀, 가장자리 터치, 마지막 페이지, 미디어·열선·통풍, 후방카메라·전화·음성인식 동작을 확인한다.
+
+## 1.0.135 · 홈 2D 지도 OpenStreetMap 출처 표시(배포·후원 대비) (2026-12-20, 에뮬레이터 확인, 실차 미설치·미커밋)
+
+- 사용자: 워터마크 없이 출처만, 지도 오른쪽 아래 끝에 아주 작은 i. 설정·지도 자료 파일에도 전체 출처.
+- `MapMotionView.drawInfo`: 축척 버튼이 보일 때(우리 2D 지도)만 오른쪽 아래 지름 약 3.4%h 반투명 (i). 누르면 4초간 `© OpenStreetMap contributors (ODbL)` 알약, 다시 누르면 닫힘. 누르는 자리는 그림보다 넉넉히(`infoHit`). `Map2dView` 이름표가 그 자리를 피함(`place`).
+- 설정 › 홈 › "홈 지도 직접 그리기" 아래 "지도 자료 출처" 줄(ODbL 1.0 · openstreetmap.org/copyright, `i18n.js` 영·서 추가).
+- `tools/build_allinone.py`: 지도 포함 한방 USB 에 `K8Home/map2d/LICENSE-지도자료.txt`(출처·ODbL·원본) 같이 넣음. 지도만 든 `Map2D-Korea-USB.zip` 은 손으로 만든 것이라 다음에 만들 때 같은 파일 넣을 것.
+- 확인: 에뮬레이터 `emu_map2d --still 3 --theme none`(`private/emu/info135/`, 탭 전후 확대 `zoom.png`), c30_check 0곳, ar169 263, bar_guard(build_nemesis) 통과. 결과물 `k8home-1.0.135.apk` 26c7eb89…d992, `Home-NEMESIS-1.0.135-USB` 49eebf41…25b3. 1.0.134(다른 창) 변경 포함.
+
+## 1.0.134 (분할 모듈 1.0.67) · HMG 분할화면 열선·통풍 위젯 연동 수정 (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 설치·재시동 후 확인 대기)
+
+- **실차 설치(22:14 사용자 승인)**: 홈 APK `1.0.133` → `1.0.134`(362, `pm install -r`), 분할 모듈 `custom-split-main` `1.0.66` → `1.0.67`(`hmgapid engine install --from-nemesis && engine apply`) 완료. 도우미 프로세스 유지 확인. `com.mobis.splitscreen.right`는 설치 전 PID 그대로여서 **재시동(시동 껐다 켜기)** 후 `1.0.67` 훅이 올라오며 실차 열선·통풍 동작 확인 필요.
+- **원인**: `분할화면 커스텀`의 `열선 / 통풍 위젯`(`ClimateCard`)은 `content://kr.blackr.customsplit.config`의 `climate_bridge_state`/`climate_bridge_command`를 읽는데, 원작에서 이 값을 밀어 주던 별도 모듈(`warmer.jar`, 아이오닉 5 전용 난독화 이름 `mH/mI/...` 의존)이 K8 분할 모듈에 빠져 있어 항상 `session=0`·`state=null` → `"연결 중"` 고정·전 버튼 비활성 상태였다.
+- **수정(기존 실차 검증 제어 경로 100% 재사용, 신규 CAN/LIN/Binder 쓰기 없음)**:
+  - **홈 앱(`ClimateState.java`, `ClimateController.java`, `CallPopupHost.java`)**: 기존 실차 검증된 `ClimateController` + `StockCabin`(USM/BCM/VR 동적 조회)을 `ClimateCard` 12-int 규격(`toSplitBridgeState()`, 2단계 ECU `7/4 → 8/5` 정규화 포함)으로 변환하고 `content://io.github.k8home.callhost`에 `k8_climate_state`·`k8_climate_command` 추가(`com.mobis.splitscreen.right` system uid 전용, 패널이 열려 있는 동안만 `SCOPE_FULL` 구독 + 닫힘 즉시 `release`·5초 무응답 자동 해제).
+  - **분할 모듈(`tools/k8_split/overlay.py`, `build.py` `1.0.67`)**: `StockPanelEntry`가 외부 `warmer` 세션이 없을 때(`session==0`)만 K8 홈 브리지로 자동 폴백(`climatePage && climateAttached`일 때만 폴링, 열기 즉시 1회 갱신, 닫힘 시 즉시 해제, 터치 후 100ms 빠른 피드백). `ClimateCard`는 뒷좌석 미장착 차량(`state[7]==0`)에서 `"뒷좌석 왼쪽/오른쪽"` 제목·행도 함께 숨김.
+- **검증**: JVM 단위 테스트(`CLIMATE_SPLIT_BRIDGE_UNIT_OK`), `k8_split/build`·`check_upstream`(16+`K8_RESTORE_OK`)·`verify --self-test`, `c30_check` 0곳, `legacy_clamp` 0곳, `ar169_scale` 263, `bar_guard` 32화면 일치, `pack`·`check_packages`(`K8_PACKAGES_OK`), `test_build_version`(`BUILD_VERSION_AUTO_OK`). Android 4.4 에뮬레이터(`emulator-5580`) E2E **`EMU_SPLIT_CLIMATE_ALL_OK`**(연결 전→K8 전체 장착→운전석 열선·동승석 통풍·핸들 열선·뒷좌석 2단 열선 실제 클릭 단계 전환→주간 522px 좁은 폭→뒷좌석 미장착 차량 숨김→잘못된 세션/액션 차단·해제).
+- **산출물(실차 설치 완료, 미커밋)**:
+  - `build/k8home-1.0.134.apk` (versionCode `362`, sha256 `ad802847…32ebc94e`)
+  - `private/k8-overlay-bench/widgets-bench.zip` (`1.0.67`, sha256 `32b78e61…40e4163f`)
+  - `private/k8-1.0.134-pc/Gen5W-ccNC-Home-NEMESIS-1.0.134-USB.zip` (sha256 `6724df7f…7dc0cd417`)
+  - `private/k8-1.0.134-pc/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.67-USB.zip` (sha256 `22ab0fca…825fbbb22b4e8661923`)
+- **실차 미확인**: 재시동 후 실차 K8에서 HMG 분할화면 `열선 / 통풍 위젯` 실제 시트/핸들 작동·LED 반응 속도 확인 필요. `분할화면 커스텀` 설정의 `열선 / 통풍 버튼 표시`(차량 물리 WARMER 버튼 가로채기)는 이번 수정 범위 밖.
+
+## 1.0.133 · 검색 후 목적지 지도 하단바 복구 (2026-12-20, 에뮬레이터 확인, 실차 설치)
+
+- 22:01 사용자 승인 후 실차에 홈 전체 패키지 업데이트 완료. 앱 1.0.132 → 1.0.133(361), NEMESIS k8home.install 1.0.92 → 1.0.133. 도우미 실행과 uid 1000·gid 1007, 소켓 확인. 분할 모듈 변경 없음. 재시동 후 목적지 지도와 버튼 동작은 미확인.
+
+- 실차 도우미 기록에 16:46:38 Search_Places_Result → 16:46:45 Map_Preview → 16:47:05 Map_Overview 순서가 남았다. KeyHelper의 상태 조회와 단추 검색에서 Map_Preview를 기존 장소 선택 응답 `poi 1111`로 처리한다. 검색 목록 판정은 그대로다. 하단바 항상 표시가 켜져 있으면 경유지 추가는 안내 중에만 보인다.
+- 도우미 변경이므로 USB 전체 묶음 `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.133-USB.zip` 필요. APK만 갱신하면 반영되지 않는다.
+- helper_exsl_emu.py --package에 위 전환 재생 추가 후 통과. bar_guard 32화면 일치, c30_check 0곳. Android 4.4 모의 지도와 시험용 도우미(차량 전용 전면 앱 확인만 모의 처리)로 목록 숨김, 분할·전체 장소 단추, 경로 선택, 목록 복귀 확인. 사진은 captures/poi133/. 실차 재시동 후 버튼별 순정 동작은 미확인.
+
 ## 1.0.132 · 실차: 나우플레잉↔분할 카드 비율 어긋남 + 온도 HI "--" (2026-12-20, 실차 설치·확인)
 
 - **나우플레잉 어긋남 원인(실차 캡처 `private/car131/crop.png`)**: 하단바 창은 1826 인데 웹이 창 폭 1920 으로 알고 있어 전체가 0.951배(1826/1920)로 그려짐(나우플레잉 1230~1738, 정상 1292~1826). `syncNavBarSideClimate` 가 분할 열림 직후 170ms 안에 다시 불리면 예약된 줄이기(`shrinkNavBarForRail`)를 취소하고 창만 바로 줄이는데 `changed=false·animate=true` 라 웹에 새 창 폭을 안 알렸다. → 웹에 알린 창 폭(`lastToldWinRef`)과 다르면 항상 다시 알림. 실차 확인 `private/car131/after-crop.png`(나우플레잉 1293~1826, 카드와 맞음).

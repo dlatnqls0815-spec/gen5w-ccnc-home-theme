@@ -20,6 +20,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_nemesis import entry  # 같은 고정 시각·권한으로 묶는다
 
 MAP_PATH = 'K8Home/map2d/k8map2d.pack'
+# 1.0.135: 지도 자료(OpenStreetMap 가공 데이터베이스)를 나눠 줄 때 함께 두는 출처·라이선스 안내(ODbL 4.3·4.6).
+MAP_LICENSE_PATH = 'K8Home/map2d/LICENSE-지도자료.txt'
+MAP_LICENSE = '''K8 ccNC 홈 테마 - 홈 2D 지도 자료 (k8map2d.pack)
+
+이 지도 자료는 OpenStreetMap 데이터를 가공해 만들었습니다.
+This map data is derived from OpenStreetMap data.
+
+(c) OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+
+이 자료는 Open Database License(ODbL) 1.0 으로 제공됩니다.
+This database is made available under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+
+원본: OpenStreetMap 대한민국 추출본, 바다: OSM water polygons (osmdata.openstreetmap.de).
+만드는 방법: 테마 저장소 tools/map2d_build.py
+'''
 
 README = """K8 ccNC 홈 테마 한방 설치 USB ({version})
 
@@ -109,6 +126,7 @@ def main():
             z.writestr(entry(path, compress=zipfile.ZIP_STORED), raw)
         if map_raw is not None:
             z.writestr(entry(MAP_PATH), map_raw)
+            z.writestr(entry(MAP_LICENSE_PATH), MAP_LICENSE.encode('utf-8-sig'))
         z.writestr(entry('먼저 읽어 주세요.txt'), README.format(version=version).encode('utf-8-sig'))
 
     with zipfile.ZipFile(target) as z:  # 다시 열어 검사

@@ -42,6 +42,10 @@ with tempfile.TemporaryDirectory() as temp:
             assert signal in dex
         assert not meta.get('requires') and meta['version']==PACK_VERSION
         assert b'PanelClock' not in dex and b'PanelEdgeHandle' in dex and b'PanelRestore' in dex
+        assert b'page_order' in dex and b'com.nemesis.manager' in dex and b'PageOrdering' in dex
+        assert 'app/CustomSplit.apk.idsig' not in z.namelist()
+        assert z.read('app/CustomSplit.apk')==(bench/'CustomSplit-k8.apk').read_bytes()
+        assert b'page_order' in checked(z.read('app/CustomSplit.apk')).read('classes.dex')
         apks.update({Path(n).name:z.read(n) for n in z.namelist() if n.endswith('.apk')})
     assert {f.name for f in DEST.glob('*.zip')} == {HOME, EXTRA}
     assert (DEST/HOME).read_bytes() == (bench/'home'/HOME).read_bytes()

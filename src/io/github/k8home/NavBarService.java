@@ -4771,6 +4771,8 @@ public final class NavBarService extends Service {
             b.intake = ClimateState.normalizeIntake(intakeRaw);
             b.drv = intent.getIntExtra("drv_seat", 2);
             b.ast = intent.getIntExtra("ps_seat", 2);
+            b.rl = intent.getIntExtra("rl_seat", 2);
+            b.rr = intent.getIntExtra("rr_seat", 2);
             b.drvOpt = intent.getIntExtra("drv_opt", -1);
             b.astOpt = intent.getIntExtra("ps_opt", -1);
             b.rlOpt = intent.getIntExtra("rl_opt", -1);
