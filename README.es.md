@@ -6,140 +6,204 @@
 
 # 🚘 Gen5W ccNC Home Theme (`88_ccNC_Theme`)
 
-**Tema de inicio ccNC de nueva generación para vehículos Hyundai · Kia Gen5W (1920×720) — Todos los modelos compatibles**
+**Tema de inicio ccNC de nueva generación para Hyundai · Kia Gen5W (1920×720 y 8 pulgadas 1280×720) — Todos los modelos compatibles**
 
 [![Apoyar con KakaoPay](https://img.shields.io/badge/%E2%98%95_Apoyar_con_KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
 [![Latest Release](https://img.shields.io/badge/Release-v1.0.140-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
 [![USB Todo en Uno](https://img.shields.io/badge/%F0%9F%8E%81_USB_Todo_en_Uno-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat)
-[![Languages](https://img.shields.io/badge/Language-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-6f42c1?style=for-the-badge)](#-soporte-multilingüe-한국어--english--español)
+[![Guía con fotos](https://img.shields.io/badge/%F0%9F%93%B8_Gu%C3%ADa_con_fotos-INSTALL__ES.md-0969da?style=for-the-badge)](docs/INSTALL_ES.md)
 
-<br/>
+</div>
 
-![Tema ccNC en Español](demo/home_es.png)
+> [!TIP]
+> ### ☕ Apoya el desarrollo
+> Este proyecto se desarrolla y distribuye como **software libre y gratuito**. Si te gusta el tema y quieres apoyar las actualizaciones continuas y pruebas en vehículo real, ¡puedes invitarme un café!  
+> 👉 **[Apoyar con KakaoPay (`qr.kakaopay.com/FMm9YAeVZ`)](https://qr.kakaopay.com/FMm9YAeVZ)** *(Abre KakaoPay en móvil · Muestra código QR en PC)*  
+> <sub>※ Las donaciones son un apoyo voluntario al desarrollo del tema de inicio. El módulo opcional de pantalla dividida HMG se distribuye de forma gratuita respetando las condiciones no comerciales del autor original `blackr` (`neev-c5g`).</sub>
+
+<div align="center">
+
+![Mapa 2D en inicio con ruta guiada por TBT](demo/v140_tbt_alert.png)
 
 </div>
 
 ---
 
-## 🚘 Vehículos compatibles — Todos los modelos Gen5W
+## ⬇️ Descarga más fácil e instalación Todo en Uno (`v1.0.140` · Módulo dividido `1.0.69`)
 
-> **Compatible con todos los vehículos Hyundai · Kia con sistema estándar Gen5W (pantalla panorámica de 1920×720, Android 4.4 / API 19).**
+Instala el tema de inicio + widgets divididos HMG opcionales + paquete de mapa 2D de Corea **todo a la vez desde una sola memoria USB**.
 
-- **Compatible con todos los modelos**: Funciona en K8, Grandeur/Azera, Sorento, Carnival, Sportage, Tucson, Elantra/Avante (incluido N), Sonata, Santa Fe, IONIQ 5, EV6 y **cualquier vehículo Hyundai · Kia Gen5W (1920×720) que admita NEMESIS Manager**.
-- **Todo tipo de motorización**: Compatible con vehículos de gasolina, diésel, híbridos (HEV) y eléctricos (EV).
-- **Adaptación automática de opciones**: Los botones de asientos ventilados/calefactables, volante calefactable, climatización o flujo híbrido **se ocultan automáticamente si tu vehículo no cuenta con esa opción**, sincronizándose solo con las funciones disponibles de fábrica.
+### 👍 Opción 1. Creador USB en 1 clic (Recomendado · Lo más fácil)
+1. 👉 [**Descargar `Make-K8-USB.bat`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat)
+2. Conecta una memoria **USB FAT32 (400MB+ libres)** a tu PC con Windows, haz **doble clic en `Make-K8-USB.bat`** y pulsa **`Y`** *(descarga ~169MB automáticamente, prepara el USB y guarda copia de seguridad si ya tenías `NEMESIS.data`)*.
+   - *Si aparece el aviso azul de Windows SmartScreen, haz clic en **Más información → Ejecutar de todas formas**.*
+3. Con el coche en **P (Parking)**, conecta el USB → **NEMESIS → `Package Store` → `USB`** → instala los paquetes en orden → **apaga y vuelve a encender el vehículo**!
+   - `88_ccNC_Theme` (**Obligatorio**) / `1. K8 ccNC 분할 위젯` (**Opcional**, solo si ya tienes HMG-API 1.0.2+)
+   - *(Solo Corea del Sur)* Activa el mapa 2D sin conexión una sola vez en `Ajustes › Ajustes de tema ccNC › Tarjeta de inicio › Mapa 2D` (copia única de 1–2 min). En vehículos fuera de Corea puedes seguir usando el widget de mapa nativo en tiempo real sin problema.
 
----
+> 📖 **¿Es tu primera instalación? Sigue la guía paso a paso con capturas**: [**📸 Guía de instalación con fotos (`docs/INSTALL_ES.md`)**](docs/INSTALL_ES.md)
 
-## ⬇️ Descarga e instalación rápida (`v1.0.140` · Módulo dividido `1.0.69`)
+### 📦 Opción 2. Descarga directa de archivos
 
-| Archivo | Uso |
-|---|---|
-| [**`Make-K8-USB.bat` (Creador USB en 1 clic)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat) | Haz doble clic en Windows con una memoria USB FAT32 conectada para preparar el USB Todo en Uno automáticamente |
-| [**`Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip) | Paquete Todo en Uno (Tema `1.0.140` + Widgets de pantalla dividida HMG `1.0.69` opcionales + Mapa 2D de Corea) |
-| [**`Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip) | Paquete USB del tema + servicio auxiliar (para actualizaciones rápidas) |
-| [**`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) | Módulo opcional de pantalla dividida HMG (requiere HMG-API 1.0.2+, basado en `blackr`/`neev-c5g`) |
-| [**`k8home-1.0.140.apk`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/k8home-1.0.140.apk) | APK independiente del tema |
-| [**Última versión oficial (Releases · Latest)**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) | Enlace siempre actualizado a la última versión ✅ estable |
-
-> **Créditos y licencias**: El módulo opcional de widgets de pantalla dividida HMG (`1.0.69`) es una derivación gratuita y no comercial basada en [`blackr` (`neev-c5g`) — New Generation Theme for 5W](https://github.com/neev-c5g/new-gen-theme-for-5w) y [Custom Split Widgets for 5W](https://github.com/neev-c5g/custom-split-widgets-5w). Los datos del mapa 2D sin conexión son © OpenStreetMap contributors (ODbL 1.0). Consulta el registro completo con imágenes en [README.md](README.md).
-
-### Instalación por USB (3 pasos)
-1. Descomprime `Gen5W-ccNC-Home-NEMESIS-1.0.17-USB.zip` y copia las carpetas `NEMESIS.data` y `packages` en la raíz de una memoria USB *(haz copia de seguridad de tu `NEMESIS.data` anterior si ya existe)*.
-2. Con el vehículo estacionado, abre **NEMESIS Manager → Package Store → USB → Instalar `88_ccNC_Theme`**.
-3. Ve a **My Packages → `88_ccNC_Theme` → Launch** *(Guía detallada en coreano: [NEMESIS_INSTALL.md](docs/NEMESIS_INSTALL.md))*.
+| Archivo | Ideal para | Enlace directo |
+|---|---|---|
+| **`Make-K8-USB.bat`** | **Creador USB en 1 clic** (descarga y prepara el USB Todo en Uno automáticamente) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip`** | **Paquete Todo en Uno** (Tema `1.0.140` + Widgets divididos `1.0.69` + Mapa 2D de Corea, ~169MB — descomprimir en la raíz del USB) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip) |
+| **`Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip`** | **Solo actualización del tema** (ideal para usuarios internacionales o instalaciones ya existentes) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip) |
+| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`** | **Solo widgets divididos HMG** (complemento opcional, requiere HMG-API 1.0.2+) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) |
+| **`k8home-1.0.140.apk`** | APK independiente del tema (`versionCode 368`) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/k8home-1.0.140.apk) |
+| **Última versión oficial** | Enlace permanente (siempre apunta a la última versión oficial) | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
 
 > **Ajustes conservados al actualizar**: La distribución del inicio, tema elegido, modo Día/Noche, idioma e interruptores se respaldan automáticamente fuera de la app y se restauran tras cada actualización en NEMESIS.
 
 ---
 
-## 📖 Guía de uso
+## 🌟 Grandes novedades desde el anterior `main` (`v1.0.17` → `v1.0.140`)
+
+Renovación integral desde `v1.0.17`: **Mapa 2D propio en inicio · Ruta guiada por TBT · Paletas 2D por tema · Widgets de pantalla dividida HMG · Barra lateral de clima · Skins ccNC de sistema · Soporte para pantallas de 8 pulgadas · USB Todo en Uno**. *(Capturas tomadas en emulador de unidad Android 4.4.)*
+
+### 1. 🗺️ Mapa 2D propio en inicio · Mapa sin conexión · Ruta guiada por TBT nativo
+Dibuja un **mapa 2D estilo ccNC orientado al sentido de marcha** directamente en la tarjeta de inicio en lugar del widget 3D de fábrica. *(El paquete de mapa sin conexión cubre actualmente Corea del Sur; los vehículos internacionales pueden seguir usando el widget de mapa nativo con todas las demás funciones intactas.)*
+- **Mapa 2D sin conexión (`k8map2d.pack`)**: Combina carreteras, edificios y costas de OpenStreetMap con nombres de comercios del portal público de datos para etiquetas nítidas sin internet. Pulsa el pequeño botón `ⓘ` abajo a la derecha para ver la atribución.
+- **Motor unificado de ruta TBT `(node, k)` (`1.0.140`)**: Combina el destino del navegador nativo con las 5 próximas maniobras TBT (tipo de giro, distancia, ángulo de entrada `inAngle` y nombre de vía) para mantener la línea de ruta continua, flechas de giro y marcas de avance incluso en rutas alternativas, vías divididas y salidas de estacionamiento, bloqueando automáticamente predicciones contradictorias.
+- **Tarjeta de giro `0.62h` · Texto deslizante · Alertas de radar · Botón de escala**: Desplazamiento automático para nombres largos, alertas de velocidad CAN/radares/zonas escolares/resaltos a la izquierda, botón de escala `AUTO / 50m / 100m` y guía de carriles centrada abajo.
+
+| Mapa 2D + giro a la izquierda guiado por TBT (reproducción real) | Mapa 2D Gwanghwamun + edificios + alertas + tarjeta TBT `0.62h` |
+| :---: | :---: |
+| ![Mapa 2D giro a la izquierda](demo/v140_map2d_route.png) | ![Mapa 2D alertas y TBT](demo/v140_tbt_alert.png) |
+
+---
+
+### 2. 🎨 Paletas de mapa 2D por tema · Marcadores propios · Pin de destino
+El tema seleccionado (ccNC predeterminado · Navidad · Capibara 2D · Gato Naranja 2D · CityPop Drive) y el modo Día/Noche cambian automáticamente los **colores del mapa 2D, el color de la ruta, el icono de tu coche (p. ej., trineo de Santa) y el pin de destino**.
+
+| Mapa 2D Navidad de día (trineo · ruta roja) | Mapa 2D CityPop de noche (ruta magenta neón · marcador propio) |
+| :---: | :---: |
+| ![Mapa 2D Navidad](demo/v140_map2d_theme_xmas.png) | ![Mapa 2D CityPop](demo/v140_map2d_theme_citypop.png) |
+
+---
+
+### 3. 🧩 Widgets de pantalla dividida HMG y app dedicada `Split Widgets` (`1.0.69`)
+> **Crédito de origen**: Este módulo opcional de pantalla dividida HMG es una derivación gratuita y no comercial basada en [New Generation Theme for 5W](https://github.com/neev-c5g/new-gen-theme-for-5w) y [Custom Split Widgets for 5W](https://github.com/neev-c5g/custom-split-widgets-5w) de **`blackr` (`neev-c5g`)**, adaptada para funcionar en armonía con este tema ccNC Gen5W.
+
+- **Widgets personalizados en la pantalla dividida del navegador**: Alterna sin fin entre **My Drive** (velocímetro, fuerza G lateral, acelerador, suspensión/dirección/motor), **Estado del vehículo** (puertas, ventanas, techo solar, maletero, combustible e indicadores), **Multimedia** (carátula y letras), **Reloj** (analógico/digital), **Híbrido** y apps externas compatibles con el SDK.
+- **App dedicada de ajustes de widgets divididos (`1.0.5-k8`)**: Activa o desactiva widgets, esquinas redondeadas, botón de pantalla nativa, estilo de reloj y ordena los widgets fácilmente con `Añadir`/`Quitar`, flechas o arrastrando. *(En `1.0.69` se ocultaron los elementos no verificados de calefacción/ventilación en pantalla dividida; los controles de asientos siguen disponibles en el panel de clima deslizable y la barra lateral de clima.)*
+- **Ocultación automática en NEMESIS**: Al entrar en NEMESIS Manager, el panel dividido y el tirador pasan a ser transparentes para no interferir con los toques, restaurándose al salir.
+
+| Widgets divididos My Drive y Estado del vehículo | App dedicada de ajustes de widgets (`1.0.5-k8`) |
+| :---: | :---: |
+| ![Widgets My Drive y Estado](demo/v140_split_widgets.png) | ![App ajustes pantalla dividida](demo/v140_split_settings.png) |
+
+---
+
+### 4. ❄️ Barra lateral derecha de clima (`94px`) exclusiva para pantalla dividida
+Aparece en el extremo derecho **únicamente cuando la pantalla dividida del navegador está abierta**.
+- Controla temperatura conductor/pasajero, intensidad/dirección del aire, `AUTO` (3 niveles), `A/C`, asientos calefactables/ventilados (naranja/celeste) y volante calefactable sin tapar el mapa.
+- Sincroniza el ancho de la barra inferior (`1920px ↔ 1826px`) y de la tarjeta dividida (`522px`, etc.) desde el primer fotograma, permite abrir/cerrar deslizando junto a la barra y se mantiene visible durante llamadas entrantes.
+
+![Barra lateral derecha de clima y alineación de barra inferior](demo/v140_side_climate.png)
+
+---
+
+### 5. 🔔 Skins ccNC unificados (Notificaciones · Volumen · Voz · CarPlay/AA)
+Con el módulo dividido HMG instalado, las ventanas nativas antiguas adoptan un **diseño ccNC uniforme (con cambio automático Día/Noche)**:
+- **Banners superiores**: Memoria de asiento, conexión CarPlay / Android Auto, Bluetooth, ventilación inteligente, cámara integrada y purificador de aire sin superponerse al reloj.
+- **Barra de volumen · Superposición de voz · Llamada entrante**: Estilo ccNC unificado para volumen de multimedia/navegación/llamada, reconocimiento de voz y llamadas, bloqueando avisos multimedia duplicados.
+
+![Skins ccNC de notificaciones, volumen, voz y CarPlay](demo/v140_ccnc_overlays.png)
+
+---
+
+### 6. 📐 Soporte para pantallas de 8 pulgadas (`1280×720`, 16:9) y forma de tarjetas
+- **Compatibilidad 8 pulgadas 16:9 Gen5W** *(ej. Hyundai Venue)*: Aplica automáticamente inicio de 2 tarjetas (mapa 3 : multimedia 2), cuadrícula de 4 columnas en Todas las apps, tipografía consistente y escalado 16:9 para Centro multimedia, barra inferior, volumen y Control rápido. *(Las pantallas panorámicas de 1920×720 no sufren cambios.)*
+- **Forma de tarjeta (`Diseño de pantalla › Ajustes de tema`)**: Elige entre **Kia (esquina biselada) / Kia (sin borde) / Hyundai (esquinas redondeadas)**.
+
+![Inicio de 2 tarjetas y Centro multimedia en 8 pulgadas 16:9](demo/v140_8inch.png)
+
+---
+
+### 7. 🎁 USB Todo en Uno (`Make-K8-USB.bat`)
+Combina el tema + widgets divididos HMG opcionales + paquete de mapa 2D en un único catálogo `NEMESIS.data` para crear el USB con un solo doble clic. Consulta la [**📸 Guía de instalación con fotos (`docs/INSTALL_ES.md`)**](docs/INSTALL_ES.md).
+
+---
+
+## 🔧 Correcciones y optimizaciones (`v1.0.17` → `v1.0.140`)
+
+- **Mapa 2D en inicio y rutas**
+  - Metadatos v3 del mapa (enlaces `F_LINK`, carriles, restricciones de giro), caché LRU exclusiva de vías y renderizado sin asignaciones para minimizar CPU/GC en KitKat
+  - Motor unificado `(node, k)` guiado por TBT que corrige cortes en rutas alternativas, vías divididas y salidas de parking, bloqueando predicciones erróneas
+  - Conserva la ruta previa al desviarse, recorta el tramo recorrido cada 4m, corrige etiquetas de edificios cortadas/duplicadas/superpuestas, estabiliza el ajuste visual a la vía y corrige cachés antiguos de distancia restante
+- **Pantalla dividida HMG · Barra inferior · Barra lateral de clima**
+  - Restauradas las 3 formas de cerrar pantalla dividida (tirador, deslizar tarjeta, deslizar barra de clima) y prevenido el cierre automático no deseado
+  - Optimizada la fluidez al abrir/cerrar, sincronización del ancho desde el primer fotograma (`522/540/616px`) y fundido simultáneo Inicio↔Navegación
+  - Eliminado tinte verdoso RGB565 en My Drive y Estado del vehículo, alineación vertical de `g`/`%` y ajuste de márgenes y zonas táctiles en 522/540px
+  - Corregida la proporción `0.951×` entre reproducción y tarjeta dividida, restaurada la barra inferior en vista previa de destino (`Map_Preview`), barra lateral de clima mantenida durante llamadas y posición de banners (`y=24`)
+  - Ocultados los elementos no verificados de calefacción/ventilación en pantalla dividida en `CustomSplit-k8` (`1.0.5-k8`) y módulo `1.0.69`
+- **Multimedia · Carátulas · Integración con el vehículo**
+  - Evitada la desaparición de carátulas al volver a Inicio (caché de 6 canciones recientes) y mejorada la calidad de portadas BT/Streaming/CarPlay/AA/USB (`ARGB_8888`, JPEG 92)
+  - Corregido el bloqueo de metadatos al pasar canción en CarPlay, evitado el reinicio al fallar cambio de pestaña y mejorado el cambio de pista desde la barra inferior
+  - Corregido el valor de clima `HI` mostrado como `"--"` (normalización `drTempC=141.0`), añadido soporte para botón físico `SETUP` y restaurado el pitido de retroceso en esquina sobre apps nativas
+  - Carga escalonada al arrancar, reducción de privilegios del helper `root → uid system / gid log(1007)` para leer logs ExSL del navegador nativo tras reiniciar el coche y exportación ampliada de registros USB
+
+---
+
+## 🚘 Vehículos compatibles — Todos los modelos Gen5W
+
+> **Compatible con todos los vehículos Hyundai · Kia Gen5W estándar (1920×720 panorámica y 8 pulgadas 1280×720, Android 4.4 / API 19).**
+
+- **Todos los modelos**: K8, Grandeur/Azera, Sorento, Carnival, Sportage, Tucson, Elantra/Avante (incluido N), Sonata, Santa Fe, Venue (8 pulgadas), IONIQ 5, EV6 y **cualquier vehículo Hyundai · Kia Gen5W compatible con NEMESIS Manager**.
+- **Todas las motorizaciones**: Gasolina, diésel, híbrido (HEV) y eléctrico (EV).
+- **Adaptación automática**: Asientos ventilados/calefactables, volante calefactable, clima y flujo híbrido **se ocultan automáticamente si tu vehículo no equipa esas opciones**.
+
+---
+
+## 📖 Guía rápida de uso
 
 > [!TIP]
-> **Las 3 funciones clave que más usuarios pasan por alto**
-> 1. **Mantener pulsado cualquier mosaico** → Arrastrar para mover · **Ocultar** los que no usas · **Mostrar** mosaicos ocultos de fábrica
-> 2. **Mosaico `Añadir acceso directo`** → Añade cualquier **app de NEMESIS o Android** instalada en tu coche al menú principal *(hasta 20)*
-> 3. **Deslizar hacia arriba desde abajo** → Abre al instante el **panel de Climatización y Asientos** desde Inicio o Navegación nativa
+> **Las 3 funciones clave que más se pasan por alto**
+> 1. **Mantén pulsado un mosaico** → arrastra para reordenar · **oculta** apps sin uso · **recupera** mosaicos ocultos
+> 2. **Mosaico `Añadir acceso directo`** → fija **cualquier app NEMESIS instalada** en el menú de apps *(hasta 20)*
+> 3. **Desliza hacia arriba desde abajo** → abre el **panel de Clima y Asientos** desde Inicio o Navegación
 
-### 1. 👆 Resumen rápido de gestos y pulsaciones largas
-
-| Gesto | Zona táctil | Acción |
-|---|---|---|
-| **⬆️ Deslizar hacia arriba** | **Parte inferior central** (puntos de página / centro de la barra inferior) o **barra inferior en navegación** (fuera del bloque multimedia) | **❄️ Abrir panel de Clima y Asientos** *(temperatura · ventilador · AUTO · A/C · SYNC · desempañador FRONT/REAR · asientos ventilados/calefactables · volante calefactable)* |
-| **⬇️ Deslizar hacia abajo** | **Barra superior de estado** | **⚡ Abrir Control rápido** *(Wi-Fi · brillo · vol. navegador · apagar pantalla · pantalla dividida · nota de voz · modo silencio trasero / desliza arriba para cerrar)* |
-| **👇 Mantener pulsado (~1 s)** | **Cualquier mosaico** en Todas las apps | **🧩 Modo edición de mosaicos** *(arrastrar entre posiciones o páginas · `Ocultar`/`Mostrar` · `Eliminar` accesos directos propios)* |
-| **👈👉 Deslizar izquierda / derecha** | **Bloque multimedia inferior** *(Inicio · pantallas de detalle · barra en navegación)* | **Izquierda = Pista siguiente / Derecha = Pista anterior** |
-| **⬆️ Deslizar hacia arriba** | **Bloque multimedia** en pantallas de detalle o barra en navegación | **🎵 Abrir vista detallada y letras sincronizadas** |
-| **👇 Mantener pulsado (~0,5 s)** | **Ranuras 2–5** de la barra inferior en Multimedia | **🎛 Editar accesos multimedia** *(La ranura 1 queda fija en Centro multimedia; personaliza las ranuras 2–5)* |
-| **👈 Tirar hacia la izquierda** | **Tirador lateral derecho** en Navegación de fábrica | **📱 Abrir / cerrar pantalla dividida** *(desliza arriba/abajo en el widget para cambiarlo)* |
-
-### 2. 🧩 Personalizar el menú — Mover, ocultar y añadir apps de NEMESIS
-
-#### ① Mover y ocultar / mostrar mosaicos (`Mantener pulsado`)
-1. Desliza a la izquierda desde Inicio para entrar en **Todas las apps**.
-2. **Mantén pulsado cualquier mosaico durante ~1 segundo** para activar el modo de edición (reordenar).
-3. **Mover**: **Arrastra** cualquier mosaico a la posición o página que prefieras.
-4. **Ocultar / Mostrar**: Pulsa **`Ocultar`** debajo de un mosaico para quitarlo de la vista. En las últimas páginas aparecen atenuados los mosaicos ocultos por defecto (`Clima · Tiempo · DMB · Híbrido · Kia Connect · Vídeo USB · Cuidado trasero · Alertas · Modos`, etc.): pulsa **`Mostrar`** para activarlos.
-5. Pulsa **`✓ Guardar`** abajo o el botón **Atrás (←)** para finalizar.
-
-#### ② Añadir cualquier app de NEMESIS / instalada (`Añadir acceso directo`)
-1. Pulsa el mosaico **`Añadir acceso directo`** en Todas las apps.
-2. En la lista derecha verás **todas las apps de NEMESIS y Android instaladas en el vehículo** *(desplázate arriba/abajo con el dedo)*.
-3. Toca la app que quieras para crear al instante su **mosaico propio** en el menú *(con su nombre automático · hasta 20 accesos directos)*.
-4. Puedes **mantener pulsado y arrastrar** tus accesos directos igual que el resto de mosaicos, y borrarlos con **`Eliminar`** desde `Añadir acceso directo` o desde el modo de edición.
-
-### 3. ❄️ Panel de Clima / Asientos y ⚡ Control rápido
-
-- **❄️ Clima y Asientos (deslizar hacia arriba desde abajo)**
-  - Desliza hacia arriba desde el **borde inferior central** en Inicio/Tema o desde la **barra inferior en Navegación nativa** (fuera del área multimedia) para abrir el panel al instante.
-  - Controla temperatura conductor/pasajero, ventilador y dirección, `AUTO · A/C · SYNC`, desempañador `FRONT`/`REAR`, recirculación/purificador, asientos ventilados/calefactables y volante calefactable *(las opciones que tu coche no equipe se ocultan automáticamente)*.
-  - También puedes mostrar el mosaico **`Clima`** desde el modo edición o abrirlo en `Ajustes › Vehículo › Clima`.
-- **⚡ Control rápido (deslizar hacia abajo desde arriba)**
-  - Desliza desde la barra superior para abrir el panel.
-  - **Mosaico `Wi-Fi`**: toque corto para activar/desactivar; **pulsación larga para abrir los ajustes Wi-Fi de fábrica**.
-  - Usa el botón de **engranaje (Editar)** arriba a la derecha para mostrar/ocultar y reordenar los controles.
-
-### 4. 🎛 Botones físicos, navegación nativa y trucos multimedia
-
-| Función | Cómo usarla |
+| Gesto / Botón | Acción |
 |---|---|
-| **Botón Favorito (`☆`)** | **Pulsación corta** → `Tema de inicio ccNC` / **Pulsación larga** → `Inicio 5W de fábrica` *(activo por defecto)* |
-| **Botón `MEDIA`** | **Pulsación corta** → `Centro multimedia ccNC` / **Pulsación larga** → `Multimedia 5W de fábrica` *(activo por defecto)* |
-| **Acceso a Ajustes 5W** | Los mosaicos de Ajustes (Vehículo, Navegación, Sonido, Conexiones, etc.) abren directamente su menú nativo 5W *(`Ajustes 5W` abre siempre el menú de fábrica; configurable en `Diseño de pantalla › Ajustes de tema`)* |
-| **Barra en Navegación** | Se acopla al abrir el navegador de fábrica (se oculta con cámara 360° / reversa). Al tocar el mapa muestra **4 botones (`Destino · Parada · Guardar · Cercanos`)** y al elegir ruta **3 botones (`Iniciar · Parada · Opciones`)** |
-| **Barra de búsqueda USB** | En Música USB, toca o arrastra la barra de progreso en **1.ª y 2.ª pantalla** para avanzar/retroceder con precisión de segundos |
-| **Letras sin conexión** | Con Wi-Fi / punto de acceso activo, entra en `Diseño de pantalla › Ajustes de tema › Descarga previa de letras` para ver letras sincronizadas sin conexión en ruta |
-| **Temas e idioma** | Cambia entre **5 temas visuales · Día/Noche · Fondo Azul 5W / Marco digital · Idioma (`한국어 · English · Español`)** en `Diseño de pantalla › Ajustes de tema` |
-| **Registro de diagnóstico** | Si ocurre un fallo, conecta un USB y pulsa `Diseño de pantalla › Ajustes de tema › Guardar registro en USB` |
+| **Deslizar hacia abajo desde arriba** (Inicio / Mapa) | Abre **⚡ Control rápido** (pulsación larga en `Wi-Fi` abre ajustes Wi-Fi · brillo · vol. navi · nota de voz) |
+| **Deslizar hacia arriba desde abajo** (Inicio / Barra) | Abre **❄️ Panel de Clima y Asientos** (temperatura · ventilador · `AUTO/A/C/SYNC` · `FRONT/REAR` · asientos · volante) |
+| **Mantener pulsado un mosaico (1 s)** | **Modo edición** (reordenar arrastrando · ocultar · mostrar ocultos) |
+| **Botón físico Favorito (`☆`)** | Toque corto: `Tema ccNC` / Largo: `Inicio 5W nativo` *(activo por defecto)* |
+| **Botón físico `MEDIA`** | Toque corto: `Centro multimedia ccNC` / Largo: `Media 5W nativo` *(activo por defecto)* |
+| **Botón físico `SETUP`** | Abre Ajustes ccNC / Ajustes 5W nativos |
+| **Botón `≡` en barra de navegación** | Abre el menú nativo del mapa (Ruta · Cercanos · Guardar · Compartir · Tráfico · Apagar pantalla) |
+| **Guardar registro de diagnóstico en USB** | Conecta USB → `Ajustes › Ajustes de tema ccNC › Avanzado › Guardar registros en USB` |
 
 ---
 
 ## 🎨 Galería de temas
 
-En `Diseño de pantalla › Ajustes de tema`, cambia libremente entre **ccNC Oscuro predeterminado · Fondo Azul 5W de fábrica · Marco de fotos digital** y **4 temas ilustrados exclusivos (cada uno con modo Día y Noche)**.
+En `Diseño de pantalla › Ajustes de tema`, elige libremente entre **ccNC Oscuro/Día · Azul 5W de fábrica · Marco digital** y **4 temas ilustrados (Día y Noche)**.
 
-### 1. ccNC Oscuro predeterminado y Fondo Azul 5W
+### 1. ccNC Oscuro y Fondo Azul 5W
 | ccNC Oscuro | Fondo Azul 5W |
 | :---: | :---: |
 | ![ccNC Oscuro](demo/home_dark.png) | ![Fondo Azul 5W](demo/home_blue.png) |
 
 ### 2. Tema Navidad (Azul marino invernal · Dorado champán / Blanca Navidad de día)
-| Noche (Night) | Día (Day) |
+| Noche | Día |
 | :---: | :---: |
 | ![Navidad Noche](demo/theme_christmas_night.png) | ![Navidad Día](demo/theme_christmas_day.png) |
 
 ### 3. Tema Capibara 2D (Noche cacao · Crema dorada)
-| Noche (Night) | Día (Day) |
+| Noche | Día |
 | :---: | :---: |
 | ![Capibara Noche](demo/theme_capybara_night.png) | ![Capibara Día](demo/theme_capybara_day.png) |
 
 ### 4. Tema Gato Naranja 2D (Púrpura medianoche · Luz de luna dorada)
-| Noche (Night) | Día (Day) |
+| Noche | Día |
 | :---: | :---: |
 | ![Gato Naranja Noche](demo/theme_cheesecat_night.png) | ![Gato Naranja Día](demo/theme_cheesecat_day.png) |
 
 ### 5. Tema CityPop Drive (Violeta medianoche · Magenta rosa y cian)
-| Noche (Night) | Día (Day) |
+| Noche | Día |
 | :---: | :---: |
 | ![CityPop Noche](demo/theme_citypop_night.png) | ![CityPop Día](demo/theme_citypop_day.png) |
 
@@ -147,98 +211,36 @@ En `Diseño de pantalla › Ajustes de tema`, cambia libremente entre **ccNC Osc
 
 ## 🌐 Soporte multilingüe (한국어 · English · Español)
 
-Cambia al instante entre **한국어 · English · Español** en `Diseño de pantalla › Ajustes de tema › Idioma`. Se actualiza toda la interfaz de una sola vez: pantalla principal, barra inferior sobre el navegador nativo, panel multimedia, pantalla dividida y panel de climatización.
+Cambia al instante entre **한국어 · English · Español** en `Diseño de pantalla › Ajustes de tema › Idioma`: se actualizan al mismo tiempo Inicio, barra inferior de navegación, panel multimedia, pantalla dividida y clima.
 
-![Selector de idioma en Ajustes de tema](demo/theme_settings_i18n.png)
-
-| 한국어 (Coreano) | English (Inglés) |
+| English | Español |
 | :---: | :---: |
-| ![Inicio en coreano](demo/home_dark.png) | ![Inicio en inglés](demo/home_en.png) |
+| ![Inicio en inglés](demo/home_en.png) | ![Inicio en español](demo/home_es.png) |
 
 ---
 
-## ✨ Funciones principales y pantallas clave
+## 📜 Créditos y licencias
 
-| Lista USB en 3 columnas y barra de búsqueda en 1.ª y 2.ª pantalla | Centro multimedia (fuentes recientes · cambio deslizando) |
-| :---: | :---: |
-| ![Lista USB en 3 columnas](demo/media_usb.png) | ![Centro multimedia](demo/media_hub.png) |
-
-| Control rápido (Wi-Fi · Brillo · Vol. Navi · Nota de voz) | Ajustes (cuadrícula 6×2 · acceso directo a `Ajustes 5W`) |
-| :---: | :---: |
-| ![Control rápido](demo/quick_control.png) | ![Ajustes](demo/settings.png) |
-
-- **Interfaz ccNC unificada**: Inicio (mapa nativo en tiempo real + velocidad CAN + multimedia de 3 líneas + teléfono) · Todas las apps (reordenar arrastrando · ocultar mosaicos · crear/eliminar accesos directos de apps) · Centro multimedia · Teléfono (recientes / contactos / teclado / mensajes / modo privacidad) · Ajustes (6×2 + acceso directo a `Ajustes 5W`) · Pantalla de espera (reloj / marco digital / ilustración estacional)
-- **Barra inferior ccNC y pantalla dividida sobre el navegador de fábrica**: Acoplamiento instantáneo precalentado al abrir la navegación, barra de 4 botones al tocar el mapa (`Destino · Parada · Guardar · Cercanos`), 3 botones de selección de ruta (`Iniciar guía · Parada · Opciones`), ocultación automática con cámara 360° (SVM) o reversa y tirador lateral para pantalla dividida
-- **Multimedia y letras sincronizadas**: Música USB (Carpetas / Álbumes / Artistas / Favoritos, **barra táctil y deslizable para adelantar/retroceder en 1.ª y 2.ª pantalla**), Melon y Genie (salto rápido en listas y sincronización fiable al cambiar de canción), Bluetooth, Radio FM/AM, Sonidos de la naturaleza, integración con Android Auto y CarPlay, y descarga previa de letras por Wi-Fi (sin conexión)
-- **Control rápido y panel de clima/asientos**: Control rápido deslizando desde arriba (Wi-Fi con pulsación larga a ajustes nativos, apagar pantalla, pantalla dividida, brillo, voz/avisos del navegador, nota de voz, modo silencio trasero) + panel de clima/asientos desde abajo (temperatura, ventilador, AUTO, A/C, SYNC, desempañador FRONT/REAR, asientos ventilados/calefactables, volante calefactable)
-- **Barra de estado y ajustes listos de fábrica**: Icono de señal Wi-Fi (3 arcos) + Bluetooth + indicador único de carga inalámbrica; inicio automático al encender el coche, barra inferior en navegación, botón favorito (☆) a Inicio y botón MEDIA al Centro multimedia activos tras instalar
-
----
-
-## 📝 Historial de cambios (Changelog)
-
-### **`v1.0.17` (2026-12-11) — Control rápido sobre el mapa · ≡ Menú del mapa original · Ventanas diurnas · Programas de radio · Letras sincronizadas**
-- **🩹 1.0.17**: Corrige que en 1.0.16 aparecía una pantalla de error sobre el mapa al abrir el Control rápido (archivo faltante) y que no se veía el nombre del conductor en Inicio
-- **🎛 Control rápido en el mapa original**: Desliza hacia abajo desde el borde superior central del mapa para abrir el Control rápido directamente sobre el mapa; al cerrarlo el mapa sigue igual
-- **☰ ≡ de la barra inferior = "Menú" del mapa original**: Abre la ventana del mapa original (búsqueda de ruta, información cercana, guardar ubicación, compartir ubicación del coche, tráfico cercano, apagar pantalla) sin quitar la barra
-- **☀️ Tema diurno unificado**: Climatización, detalles de reproducción, Control rápido y la ventana multimedia del mapa se aclaran de día; la pantalla dividida usa los mismos colores día/noche que la barra inferior
-- **👤 Perfil**: El ≡ junto al nombre del conductor se sustituye por la foto del perfil de usuario original (al tocarla abre el perfil original)
-- **🧹 Pantallas simuladas eliminadas · Ajustes del tema ccNC en 9 pestañas**: Las pantallas de imitación abren directamente las originales; el mosaico del tiempo abre el tiempo original
-- **📻 Radio**: Nombre e imagen del programa de KBS/MBC/SBS (programación, con Wi-Fi), menos tirones por las emisiones repetidas de la radio original
-- **🎵 Música**: Letras sincronizadas, descarga de letras en coches sin Wi-Fi (dongle), "Me gusta" de USB al instante, carpeta USB un nivel atrás, color propio para la pista buscada con el dial
-- **🔊 Otros**: Sonido al tocar (activable en ajustes), el idioma sigue al sistema, niveles de brillo del Control rápido corregidos, correcciones de bloqueo táctil y lentitud de la barra inferior, detección de vehículos Hyundai
-- El auxiliar también cambió: **instala con el paquete USB**
-
-### **`v1.0.4` (2026-12-09) — Botón de reproducción · Color de pista en búsqueda · Carátulas de Melon**
-- **▶️ Botón Reproducir/Pausa de inicio corregido**: El icono ya no se queda fijo en su forma inicial (pausa) en el navegador del coche (Chrome 30)
-- **🎨 Pista "en búsqueda" resaltada en listas**: La pista a la que se salta ahora se muestra en ámbar (fondo, barra izquierda y texto) en lugar del mismo turquesa que la pista actual (incluye temas diurnos y de temporada)
-- **🖼 Carátulas de Melon / Genie corregidas**: El auxiliar empareja cada URL de carátula con el título de la canción y solo entrega carátulas cuyo título coincide; se corrige la carátula de la pista anterior al saltar rápido con el dial y la espera de 2,5 s en pistas seguidas del mismo álbum. El auxiliar también cambió: **instala con el paquete USB**
-
-### **`v1.0.3` (2026-12-08) — Idiomas en vehículo real · Acceso directo a Ajustes 5W · Accesos directos propios**
-- **🌐 Corrección de inglés y español en vehículo real**: Se incluyó el motor `i18n.js` faltante en el APK 1.0.0 para que el cambio de idioma funcione en el coche, se eliminó el parpadeo momentáneo en coreano al deslizar/desplazar (nombre de conductor, etc.) y se tradujeron textos pendientes (Clima, Híbrido, Centro multimedia, Descarga previa de letras)
-- **⚙️ Mosaicos de Ajustes → Ajustes 5W de fábrica**: Los mosaicos de Vehículo, Navegación, Sonido, Conexiones, Perfil, Reconocimiento de voz, Pantalla, Botones y General abren directamente la pantalla nativa equivalente (activo por defecto; configurable en `Diseño de pantalla › Ajustes de tema`)
-- **➕ Crear y eliminar accesos directos personalizados**: Desde `Añadir acceso directo` en Todas las apps puedes crear mosaicos para cualquier app instalada en el vehículo (hasta 20) y borrarlos desde gestión o reordenamiento; se corrigió el bloqueo del antiguo diálogo de accesos directos
-
-### **`v1.0.0` (2026-12-08) — Lanzamiento oficial principal**
-- **🌐 Soporte multilingüe (`한국어 · English · Español`)**: Nuevo selector de idioma en Ajustes de tema con traducción completa del tema principal y las 6 superposiciones (barra inferior de navegación, panel multimedia, panel dividido, clima, rutas y botones de esquina), con respaldo y restauración automáticos
-- **🎵 Corrección de metadatos al cambiar de pista en Melon y Genie**: Corregido el reinicio provocado por el evento `invisible=true` ("Time Dim") de `HKMC_MusicStreaming`, más actualización en varias etapas para búfer LTE y detección de cambio de canción tanto en Inicio como en el panel inferior
-- **⏩ Barra de búsqueda USB en 1.ª y 2.ª pantalla**: Se añadió búsqueda táctil y por arrastre con precisión de segundos en la 1.ª pantalla (barra de progreso en vista de 3 columnas y 2 columnas), además de la 2.ª pantalla
-- **🎨 Renovación completa en GitHub**: Guía de compatibilidad para todos los modelos Gen5W, galería completa de temas (Predeterminado, Azul 5W, Navidad, Capibara, Gato Naranja, CityPop Noche/Día) y vistas multilingües
-
-<details>
-<summary><b>Desplegar versiones de prueba anteriores (test65 ~ test165)</b></summary>
-
-<br/>
-
-**test165 (2026-12-07, incluye test164~165)**
-- Nuevo icono Wi-Fi en la barra superior y unificación del icono de carga inalámbrica
-- Mejora de salto en Melon más allá de 12 canciones (`maxInFlight=1` ACK en serie + respaldo de 100 canciones), exportación de registros USB en 3 niveles y sincronización de transición mapa nativo → Inicio
-- Corrección de 7 fallos reportados en vehículo real y nuevo diseño `Artista · Álbum`
-
-**test163 (2026-12-07, incluye test158~163)**
-- Nuevo mosaico `Wi-Fi` en Control rápido (toque alterna / pulsación larga abre ajustes nativos), corrección del indicador FRONT y añadido desempañador REAR en clima
-- Optimización de gestos y animaciones, corrección de búsqueda USB (`TX_SEEK_TO = 97`) y descarga previa de letras sin conexión
-
-**test157 (2026-12-06, incluye test154~157)**
-- Mejora de iconos Casa/Trabajo en mapa, interfaz de reordenamiento y alineación de 25 iconos, detección automática de mapa blanco y corrección de fecha superior
-
-**test153 (2026-12-06, incluye test141~153)**
-- 4 temas ilustrados (Navidad, Capibara 2D, Gato Naranja 2D, CityPop Drive) con modo Día/Noche, mejoras en carpetas USB, enlaces nativos 5W y registro de diagnóstico USB
-
-**test140 ~ test65 (2026-11-26 ~ 2026-12-05)**
-- Tema Navidad, marco de fotos digital en inicio, velocidad CAN, Centro multimedia, navegador de 3 columnas USB/Melon/Genie, copia/restauración automática de ajustes, barra inferior ccNC sobre navegación nativa (precalentamiento, selección en mapa, rutas, ocultación SVM), panel de clima/asientos y optimización a 60 fps en Chrome 30
-
-</details>
+- **Módulo de widgets de pantalla dividida HMG (`1.0.69` · Opcional)**
+  - Autor original: **`blackr` (`neev-c5g`)**
+  - Proyectos originales:
+    - [New Generation Theme for 5W (`https://github.com/neev-c5g/new-gen-theme-for-5w`)](https://github.com/neev-c5g/new-gen-theme-for-5w)
+    - [Custom Split Widgets for 5W (`https://github.com/neev-c5g/custom-split-widgets-5w`)](https://github.com/neev-c5g/custom-split-widgets-5w)
+  - `tools/k8_split/` y el paquete opcional de widgets divididos se modifican y distribuyen gratuitamente bajo las condiciones originales de **derivación no comercial y mención de enlace de origen** para compatibilidad con este tema ccNC Gen5W.
+  - Entorno de hooks HMG: [HMG-API (`https://github.com/Open-HMG/HMG-API`)](https://github.com/Open-HMG/HMG-API)
+- **Datos del mapa 2D sin conexión (`k8map2d.pack`)**
+  - Vías, edificios y topónimos: **© OpenStreetMap contributors** ([openstreetmap.org/copyright](https://www.openstreetmap.org/copyright)), bajo licencia [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
+  - Costas (polígonos de agua): OSM water polygons ([osmdata.openstreetmap.de](https://osmdata.openstreetmap.de))
+  - Nombres comerciales de Corea: Portal Público de Datos de Corea (uso público sin restricciones)
 
 ---
 
 ## 🛠 Compilación y avisos
 
 ```bash
-python build.py --sdk "<Ruta_Android_SDK>" --jdk "<Ruta_JDK>" --output "<Ruta_APK_Salida>"
-python tools/build_nemesis.py --home-apk "<Ruta_APK_Salida>" --jdk "<Ruta_JDK>" --out "<Ruta_Zip_USB_Salida>"
+python build.py --sdk "<Ruta_Android_SDK>" --jdk "<Ruta_JDK>" --output "build/k8home-1.0.140.apk"
+python tools/build_nemesis.py --home-apk "build/k8home-1.0.140.apk" --jdk "<Ruta_JDK>" --out "deliverables/검수전"
 ```
 
-- **Notas conocidas**: Tras instalar una actualización, al pulsar por primera vez el botón Inicio puede aparecer el selector "Seleccionar aplicación de inicio": elige `88_ccNC_Theme → Siempre`. Los SMS se muestran a partir de los mensajes recibidos después de conectar Bluetooth.
-- **Aviso**: Proyecto comunitario independiente que funciona como módulo NEMESIS sobre el sistema de fábrica del vehículo. Su instalación y uso corren por tu cuenta y riesgo; si surge algún problema, desinstalar el paquete desde NEMESIS Manager restaura por completo el sistema original.
-- **Documentación**: [Guía de instalación NEMESIS (KO)](docs/NEMESIS_INSTALL.md) · [Notas técnicas (KO)](docs/AI_HANDOFF.md) · [Lista de pruebas en coche (KO)](docs/설정-차시험.md)
+- **Notas conocidas**: Tras instalar una actualización, al pulsar Inicio por primera vez puede aparecer "Seleccionar aplicación de inicio": elige `88_ccNC_Theme → Siempre`. Como `CustomSplit-k8` (`1.0.5-k8`) usa una firma distinta al `kr.blackr.customsplit` original, desinstala primero la versión original si la tenías instalada.
+- **Aviso**: Proyecto comunitario independiente que funciona como módulo NEMESIS sobre el sistema de fábrica del vehículo. Su instalación y uso corren por tu cuenta y riesgo; desinstalarlo desde NEMESIS Manager restaura por completo el sistema original.
