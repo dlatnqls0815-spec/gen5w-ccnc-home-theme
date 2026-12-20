@@ -581,7 +581,10 @@ final class StreamingCoverArt {
 
     private static File savedDir() {
         synchronized (INIT) {
-            if (savedDir == null) savedDir = new File(app.getCacheDir(), "stream-cover");
+            if (savedDir == null) {
+                savedDir = new File(app.getCacheDir(), "stream-cover-v2");   // 1.0.131: 새 화질(ARGB·92%)
+                CoverWork.dropOldDir(new File(app.getCacheDir(), "stream-cover"));
+            }
             return savedDir;
         }
     }

@@ -8,7 +8,6 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.text.TextUtils;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -95,7 +94,26 @@ final class MapMotionView extends View {
     private final Paint headPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint distPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint unitPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint namePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint namePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    /**
+     * 1.0.131: 회전 카드 방면 이름이 칸보다 길면 "…" 대신 흐르게. 길 때만 움직이고(짧으면 다시 그리기 0번),
+     * 처음에 MARQ_HOLD_MS 멈춘 뒤 MARQ_FRAME_MS 간격으로 한 바퀴 흐르고 다시 멈추기를 MARQ_LOOPS 번, 그 뒤엔 처음 자리에 멈춤.
+     * KitKat 은 한 칸만 바뀌어도 창 전체를 다시 그려(Map2dView 1.0.63 참고) 초당 25번으로 묶고 바퀴 수도 묶는다.
+     * 다음 프레임은 그릴 때만 예약해 홈이 안 보이면 저절로 멈춘다. 프레임마다 새 객체를 만들지 않는다.
+     */
+    private static final long MARQ_HOLD_MS = 2200, MARQ_FRAME_MS = 40, MARQ_RESET_MS = 1000;
+    private static final int MARQ_LOOPS = 3;
+    private int marqLoops;
+    private String marqName = "";
+    private long marqStart, marqDueAt;
+    private long marqNext = -1;   // 다음 다시 그리기까지 ms(-1 = 흐를 것 없음)
+    private final Paint fadePaint = new Paint();
+    private android.graphics.LinearGradient fadeR, fadeL;
+    private float fadeKeyX = Float.NaN, fadeKeyW;
+    private int fadeKeyC;
+    private final Runnable marqTick = new Runnable() {
+        @Override public void run() { invalidate(); }
+    };
     private final Path arrow = new Path();
     private final Path headPath = new Path();
     private final RectF box = new RectF();
@@ -490,11 +508,74 @@ final class MapMotionView extends View {
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
         drawAlert(canvas);
+        marqNext = -1;
         drawTurn(canvas);
         if (laneKinds != null) drawLanes(canvas, getWidth(), getHeight());
         if (scaleVisible) {
             drawScale(canvas, getWidth(), getHeight());
             drawInfo(canvas, getWidth(), getHeight());
+        }
+        removeCallbacks(marqTick);
+        if (marqNext >= 0) postOnAnimationDelayed(marqTick, marqNext);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        removeCallbacks(marqTick);
+        super.onDetachedFromWindow();
+    }
+
+    /** 1.0.131: 흐르는 이름의 지금 밀린 거리(0 = 처음 자리). 한 바퀴 = 이름 폭 + 사이 간격, 끝나면 처음 자리로 돌아와 다시 멈춤. */
+    private float marqueeOffset(float loop, float speed) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!turnName.equals(marqName)) {
+            marqName = turnName;   // 새 이름 → 처음부터 MARQ_LOOPS 바퀴
+            marqStart = now;
+            marqLoops = 0;
+        } else if (marqLoops >= MARQ_LOOPS) {
+            marqNext = -1;   // 다 흘렀으면 처음 자리에 멈춤(다음 회전으로 이름이 바뀔 때까지 다시 그리기 없음)
+            return 0f;
+        } else if (now - marqDueAt > MARQ_RESET_MS) {
+            marqStart = now;   // 예약보다 1초 넘게 늦음 = 홈이 가려졌다 돌아옴 → 이번 바퀴를 처음부터
+        }
+        long t = now - marqStart;
+        float off = 0f;
+        if (t < MARQ_HOLD_MS) {
+            marqNext = MARQ_HOLD_MS - t;
+        } else {
+            off = (t - MARQ_HOLD_MS) * speed / 1000f;
+            if (off >= loop) {
+                off = 0f;
+                marqStart = now;
+                if (++marqLoops >= MARQ_LOOPS) {
+                    marqNext = -1;
+                    return 0f;
+                }
+                marqNext = MARQ_HOLD_MS;
+            } else {
+                marqNext = MARQ_FRAME_MS;
+            }
+        }
+        marqDueAt = now + marqNext;
+        return off;
+    }
+
+    /** 1.0.131: 흐르는 이름 칸 양 끝을 카드 바탕색으로 흐리게(그라데이션은 자리·색이 바뀔 때만 새로 만든다). */
+    private void drawNameFade(Canvas canvas, float x0, float w, float top, float bottom, float fw, boolean left) {
+        if (fadeR == null || x0 != fadeKeyX || w != fadeKeyW || palFrontBg != fadeKeyC) {
+            int solid = palFrontBg, clear = palFrontBg & 0x00FFFFFF;
+            fadeR = new android.graphics.LinearGradient(x0 + w - fw, 0, x0 + w, 0, clear, solid,
+                android.graphics.Shader.TileMode.CLAMP);
+            fadeL = new android.graphics.LinearGradient(x0, 0, x0 + fw, 0, solid, clear,
+                android.graphics.Shader.TileMode.CLAMP);
+            fadeKeyX = x0;
+            fadeKeyW = w;
+            fadeKeyC = palFrontBg;
+        }
+        fadePaint.setShader(fadeR);
+        canvas.drawRect(x0 + w - fw, top, x0 + w, bottom, fadePaint);
+        if (left) {
+            fadePaint.setShader(fadeL);
+            canvas.drawRect(x0, top, x0 + fw, bottom, fadePaint);
         }
     }
 
@@ -678,17 +759,21 @@ final class MapMotionView extends View {
         // 아주 긴 거리 글자(드묾)는 글자 크기를 줄여 맞춘다.
         // 1.0.124: 8인치(16:9)처럼 지도 칸이 덜 납작하면 카드 왼쪽 끝이 가운데 내 차(가로 0.5w, 반폭 약 37px)까지 와서
         // 차를 가렸다(이슈 #14 사진). 카드는 차 오른쪽에서 끝나게 줄인다(너무 좁아지면 0.55h 에서 멈춤, 글자는 dk 로 맞춤).
+        // 1.0.131: 사용자 "순정 회전 지시 비율 좀 줄여 줘. 너무 좌우로 널려." → 폭 0.80h(가로:세로 약 2.7:1)는
+        // 화살표·거리 뒤 오른쪽이 텅 비어 옆으로 퍼져 보였다. 가장 긴 거리("2.6 km")·이름 한 줄이 들어가는
+        // 0.62h(약 2.1:1)로 줄이고, 최소 폭도 0.55h → 0.50h. 크기 고정(1.0.67)은 그대로, 뒤 카드는 앞 카드 폭을 따라간다.
         float carHalf = 40f * Math.max(480, getResources().getDisplayMetrics().heightPixels) / 720f;
         float beside = w * 0.5f - carHalf - h * 0.03f - marginR;
-        float boxW = Math.max(h * 0.55f, Math.min(Math.min(h * 0.80f, w * 0.48f), beside));
+        float boxW = Math.max(h * 0.50f, Math.min(Math.min(h * 0.62f, w * 0.48f), beside));
         float boxH = h * 0.295f;
         float maxText = boxW - padX * 2.15f - icon - iconGap;
         float distW = distPaint.measureText(dist[0]) + unitGap + unitPaint.measureText(dist[1]);
         float dk = distW > maxText && distW > 0 ? maxText / distW : 1f;
         distPaint.setTextSize(h * 0.125f * dk);
         unitPaint.setTextSize(h * 0.068f * dk);
-        String name = turnName.isEmpty() ? "" : TextUtils.ellipsize(turnName, new android.text.TextPaint(namePaint),
-            maxText, TextUtils.TruncateAt.END).toString();
+        // 1.0.131: "…" 자르기(그릴 때마다 TextPaint·문자열을 새로 만듦) 대신 길면 흐르게(아래 marqueeOffset).
+        String name = turnName;
+        float nameW = name.isEmpty() ? 0f : namePaint.measureText(name);
         boolean next = nextKind != TURN_NONE;
         float top = topMargin + (next ? peek : 0f);
         box.set(w - marginR - boxW, top, w - marginR, top + boxH);
@@ -727,7 +812,22 @@ final class MapMotionView extends View {
             canvas.drawText(dist[0], tx, distBase, distPaint);
             canvas.drawText(dist[1], tx + distPaint.measureText(dist[0]) + unitGap, distBase, unitPaint);
             Paint.FontMetrics nm = namePaint.getFontMetrics();
-            canvas.drawText(name, tx, box.bottom - padY - nm.descent, namePaint);
+            float nameBase = box.bottom - padY - nm.descent;
+            // 이름 칸은 거리 글자와 같은 폭(maxText)에 아이콘 쪽 여백 없이 오른쪽 안쪽 여백까지 조금 더 쓴다.
+            float avail = box.right - padX * 0.9f - tx;
+            if (nameW <= avail + 0.5f) {
+                canvas.drawText(name, tx, nameBase, namePaint);
+            } else {
+                float gap = h * 0.12f, loop = nameW + gap;
+                float off = marqueeOffset(loop, h * 0.15f);   // K8 약 55px/초
+                float ny0 = nameBase + nm.ascent - h * 0.01f, ny1 = nameBase + nm.descent + h * 0.01f;
+                canvas.save();
+                canvas.clipRect(tx, ny0, tx + avail, ny1);
+                canvas.drawText(name, tx - off, nameBase, namePaint);
+                if (loop - off < avail) canvas.drawText(name, tx - off + loop, nameBase, namePaint);
+                drawNameFade(canvas, tx, avail, ny0, ny1, h * 0.04f, off > 0f);
+                canvas.restore();
+            }
         }
     }
 

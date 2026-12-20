@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 1.0.139 · 회전 카드 폭(`0.62h`)·긴 방면 이름 흐르기·앨범 복귀/화질 메인 통합 및 실차 ADB 설치 (2026-12-20)
+
+- **배경**: 별도 워크트리(`wt/tbt-ratio-fix`)가 22:59에 설치한 `1.0.138(366)` 위에 23:06 메인 트리(`94807ec`, 분할 위젯 수정)가 같은 `1.0.138(366)`으로 덮어쓰여 실차 회전 카드가 다시 `0.80h`로 되돌아감 → `wt/tbt-ratio-fix`의 코드 7개 파일을 메인 `94807ec` 위에 충돌 없이 정식 통합하고 **`1.0.139(367)`** 으로 상향(메인 1.0.137~1.0.138 분할 위젯 수정 전원 유지).
+- **회전 카드 폭·긴 방면 이름 흐르기 (`MapMotionView.java`)**:
+  - 앞 카드 폭 상한 `0.80h → 0.62h`(K8 약 228×109px, 2.1:1), 최소 `0.55h → 0.50h`(뒤 카드 자동 추종, 크기 고정·8인치 `beside` 회피·1.0.135 지도 출처 `(i)` 버튼 유지).
+  - 방면 이름이 칸을 넘을 때만 2.2초 대기 → 25fps(`MARQ_FRAME_MS=40`)·약 55px/초로 3바퀴(`MARQ_LOOPS=3`) 순환 후 정지, 양 끝 카드색 그라데이션 페이드(화면 가림 시 자동 정지).
+- **홈 복귀 뒤 앨범 사라짐 방지 (`MediaCoverController.java`, `assets/index.html`)**:
+  - 최근 6곡 표지(`kept`, `KEPT_MAX=6`)를 곡 키로 기억해 복귀 중 순간 빈 메타데이터/`valid_media=false`가 끼어도 같은 곡이면 즉시 복원(`showKept`, `keptShown`).
+  - `K8Home.resumed` 450ms 뒤(복귀 애니메이션 340ms 후) 앨범이 있을 때만 캔버스 캐시를 비우고 1회 재렌더링.
+- **앨범 화질 개선 (`BluetoothCoverArt.java`, `BroadcastCoverArt.java`, `StreamingCoverArt.java`, `CoverWork.java`)**:
+  - BT 다운샘플링 기준 `> 512` → `side / (inSampleSize * 2) >= 384`(`COVER_PX=384`)로 조정해 513~767px 원본 과축소 방지.
+  - 방송/스트리밍/CarPlay/AA/USB 표지 `RGB_565` 강제 제거(기본 `ARGB_8888`)로 밴딩 제거, JPEG 품질 `85 → 92`(`COVER_QUALITY=92`).
+  - 디스크 캐시 폴더 `bt-cover-v2`·`stream-cover-v2` 전환 및 구 폴더 정리(`CoverWork.dropOldDir`).
+- **검증**: PC `c30_check.py` 0곳, `legacy_clamp.py` 0건, `bar_guard.cjs` 32화면 일치, `ar169_scale` 263 통과. Android 4.4 에뮬레이터(`emulator-5580`) `tools/widget_test/render_check.py` 108/108 통과(616/540/522 각 36 PASS), `tools/emu_tbt.py` 23장면 문제 0건(`private/emu/tbt-1.0.139/`, 시티팝·기본 테마 및 긴 이름 흐르기 육안 검수 완료).
+- **실차 설치 (2026-12-20 23:29:42 사용자 승인)**: `build/k8home-1.0.139.apk`(versionCode `367`, MD5 `4A2F33252A8FAD926DE2C5A5C35C0F3F`, SHA256 `412AD036…7A28FA9`)를 `pm install -r`로 설치 완료(재부팅 없음, `io.github.k8home` PID 4918·도우미·분할 모듈 `1.0.68` 유지 확인). USB 묶음 `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.139-USB.zip`(SHA256 `543A23B5…80C64`).
+- **실차 미확인**: 설치 직후 캡처 시점에는 홈 카드 화면이 아닌 상태(순정 앱 목록 표시)여서 홈 버튼으로 테마 홈 복귀 후 회전 카드(`0.62h`)·긴 방면 이름 흐르기·내비 왕복 후 앨범 유지·화질 체감 확인 필요.
+
 ## 1.0.138 · 분할 위젯 RGB565 초록 띠 제거·`g`/`%` 위치 정렬 및 실차 ADB 설치 (2026-12-20)
 
 - **카드 내부 초록 띠·테두리 틴트 제거 (`MyDriveRenderer.java`, `VehicleRenderer.java`)**: `NativeSplitWidget`의 `RGB_565` 비트맵 위에서 KitKat Skia가 반투명 흰색(`0x0dffffff`, `0x0fffffff`, `0x14ffffff`, `0x17ffffff`, `0x1cffffff`) 둥근 사각형·트랙을 그릴 때 모서리 구간(위·아래 12px)에 녹색 채널이 +4 올라가며 생기던 올리브 초록 띠(`#191c19`/`#181c18`)와 테두리 초록 틴트를 RGB565 무채색 단색(`0xff212021`, `0xff292829`, `0xff313031` / 주간 `0xff4a4a4a`, `0xff4a494a`)으로 교체해 제거했다.

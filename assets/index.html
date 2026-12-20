@@ -7381,7 +7381,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var liveMapReady = false;
   var mediaCover = null;
   var requestedCover = null;
-  var coverCache = null, coverRedrawTimer = 0, lastMediaKey = '';
+  var coverCache = null, coverRedrawTimer = 0, coverResumeTimer = 0, lastMediaKey = '';
   /* 1.0.10: 라디오 지금 프로그램(자바 RadioSchedule: 방송사 편성표, Wi-Fi 일 때만 받음). {} 면 없음. */
   var radioProg = {}, radioCoverImg = null, radioCoverShown = null, radioArtUrl = '';
   function radioActive() {
@@ -16412,6 +16412,19 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (splitMapShown && !splitMapReady) renderSplitLoading(true, true);
       requestResumeReady();
       requestMapReveal();
+      // 1.0.131: 내비·다른 화면에 갔다 오면 차 WebView 가 가려진 동안 캔버스 그림을 버려 앨범 칸이 빌 수 있는데, 테마는 "이미 그렸다"고
+      // 기억해 다시 안 그렸다. 복귀 미끄럼(340ms)이 끝난 뒤 앨범이 있을 때만 한 번 다시 그린다(이미 풀어 둔 그림이라 가볍다).
+      window.clearTimeout(coverResumeTimer);
+      coverResumeTimer = window.setTimeout(function () {
+        coverResumeTimer = 0;
+        if (!mediaCover) return;
+        ['detail-album-canvas', 'bb-thumb-canvas'].forEach(function (id) {
+          var c = document.getElementById(id);
+          if (c) { c.k8ArtImg = null; c.k8ArtKey = ''; c.k8ArtFastKey = ''; }
+        });
+        lastMediaCardFastKey = '';
+        scheduleCoverRedraw();
+      }, 450);
     },
     timeChanged: function () {
       lastClockKey = '';

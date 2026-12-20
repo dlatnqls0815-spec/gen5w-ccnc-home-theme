@@ -54,6 +54,14 @@ final class MediaCoverController {
     private boolean streamSearching;
     private boolean usbSearching;
     private boolean closed;
+    /**
+     * 1.0.131: 내비·다른 화면에 갔다 홈으로 오면 순정이 "지금 곡"을 다시 보내는데, 그 사이 빈 제목·다른 음원 방송이 끼면
+     * 표지를 지우고 같은 곡이 다시 와도 처음부터 찾았다(BT 는 표지 파일 시각 조건에 걸리면 못 찾아 빈 칸). 최근 곡 표지를
+     * 곡 키("음원\n제목\n가수")로 기억해 두고, 같은 곡이 다시 오면 바로 보여 준다. 찾기는 그대로 돌려 새 표지가 오면 바꾼다.
+     */
+    private static final int KEPT_MAX = 6;
+    private final java.util.LinkedHashMap<String, String> kept = new java.util.LinkedHashMap<String, String>(8, 0.75f, true);
+    private boolean keptShown;   // 지금 보이는 것이 기억해 둔 표지(찾기가 "없음"을 알려도 지우지 않음)
 
     private long searchingSince;   // 이번 쉬머를 켠 때(uptime). 할 일이 남아도 40초를 넘기면 끈다
     private final Runnable stopSearching = new Runnable() {
@@ -83,7 +91,7 @@ final class MediaCoverController {
                         emit(PRIO_LOCAL, image);
                         setSearching(false);
                     }
-                } else if (shownPriority == PRIO_LOCAL) {
+                } else if (shownPriority == PRIO_LOCAL && !keptShown) {
                     emit(PRIO_NONE, "");
                 }
             }
@@ -103,7 +111,7 @@ final class MediaCoverController {
                         emit(PRIO_LOCAL, image);
                         setSearching(false);
                     }
-                } else if (shownPriority == PRIO_LOCAL) {
+                } else if (shownPriority == PRIO_LOCAL && !keptShown) {
                     emit(PRIO_NONE, "");
                 }
             }
@@ -123,7 +131,7 @@ final class MediaCoverController {
                         emit(PRIO_LOCAL, image);
                         setSearching(false);
                     }
-                } else if (shownPriority == PRIO_LOCAL || (shownPriority == PRIO_NONE && !shownImage.isEmpty())) {
+                } else if (!keptShown && (shownPriority == PRIO_LOCAL || (shownPriority == PRIO_NONE && !shownImage.isEmpty()))) {
                     // 같은 USB 다음 곡에서 깜빡임 방지로 남겨 둔 앞 곡 표지(PRIO_NONE)도 새 곡 표지가 없으면 비운다(검수 test124).
                     emit(PRIO_NONE, "");
                 }
@@ -284,11 +292,15 @@ final class MediaCoverController {
                 setSearching(false);
                 return;
             }
+            final String keptImage = kept.get(nextTrackKey);
             if (isBt) {
                 streamCover.setTrack("", 0L);
                 usbCover.setTrack("", "", "");
-                setSearching(true);
-                emit(PRIO_NONE, "");
+                if (keptImage != null) showKept(keptImage);
+                else {
+                    setSearching(true);
+                    emit(PRIO_NONE, "");
+                }
                 btCover.setTrack(title + "\n" + artist, notBefore);
                 if (shownPriority == PRIO_NONE) {
                     main.postDelayed(stopSearching, SEARCHING_CAP_MS);
@@ -296,8 +308,11 @@ final class MediaCoverController {
             } else if (isStream) {
                 btCover.setTrack("");
                 usbCover.setTrack("", "", "");
-                setSearching(true);
-                emit(PRIO_NONE, "");
+                if (keptImage != null) showKept(keptImage);
+                else {
+                    setSearching(true);
+                    emit(PRIO_NONE, "");
+                }
                 streamCover.setTrack(nextTrackKey, notBefore);
                 if (shownPriority == PRIO_NONE) {
                     main.postDelayed(stopSearching, SEARCHING_CAP_MS);
@@ -305,9 +320,12 @@ final class MediaCoverController {
             } else if (isUsb) {
                 btCover.setTrack("");
                 streamCover.setTrack("", 0L);
-                setSearching(true);
-                // 같은 USB 소스 내 다음 곡 전환에서는 이전 표지를 즉시 지워 깜빡이지 않고 새 표지 디코딩 완료 시 교체한다.
-                if (!sameSource) emit(PRIO_NONE, "");
+                if (keptImage != null) showKept(keptImage);
+                else {
+                    setSearching(true);
+                    // 같은 USB 소스 내 다음 곡 전환에서는 이전 표지를 즉시 지워 깜빡이지 않고 새 표지 디코딩 완료 시 교체한다.
+                    if (!sameSource) emit(PRIO_NONE, "");
+                }
                 usbCover.setTrack(nextTrackKey, title, artist);
                 if (shownPriority == PRIO_NONE) {
                     main.postDelayed(stopSearching, SEARCHING_CAP_MS);
@@ -317,7 +335,9 @@ final class MediaCoverController {
                 streamCover.setTrack("", 0L);
                 usbCover.setTrack("", "", "");
                 boolean willDecode = (media.artworkBytes != null && media.artworkHash != 0) || !artworkUri.isEmpty();
-                if (willDecode) {
+                if (keptImage != null) {
+                    showKept(keptImage);   // 방송 표지를 다 풀면 그걸로 바뀐다
+                } else if (willDecode) {
                     setSearching(true);
                     emit(PRIO_NONE, "");
                     main.postDelayed(stopSearching, SEARCHING_CAP_MS);
@@ -446,8 +466,21 @@ final class MediaCoverController {
         setSearching(active);
     }
 
+    /** 1.0.131: 기억해 둔 같은 곡 표지를 바로 보인다(찾기 결과가 오면 그걸로 바뀜). */
+    private void showKept(String image) {
+        emit(PRIO_LOCAL, image);
+        keptShown = true;
+        setSearching(false);
+    }
+
     private void emit(int priority, String image) {
         String next = image == null ? "" : image;
+        keptShown = false;
+        if (!next.isEmpty() && !currentTrackKey.isEmpty()) {
+            kept.put(currentTrackKey, next);
+            java.util.Iterator<java.util.Map.Entry<String, String>> it = kept.entrySet().iterator();
+            while (kept.size() > KEPT_MAX && it.hasNext()) { it.next(); it.remove(); }
+        }
         shownPriority = next.isEmpty() ? PRIO_NONE : priority;
         if (next.equals(shownImage)) return;
         shownImage = next;

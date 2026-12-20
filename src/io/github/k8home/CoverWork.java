@@ -24,6 +24,22 @@ final class CoverWork {
         return fetchThread.getLooper();
     }
 
+    /**
+     * 1.0.131: 표지 저장 폴더를 새 이름(-v2)으로 바꾸면서(예전 85% 품질·BT 반토막 크기 그림을 다시 안 쓰게) 남은 예전 폴더를
+     * 저장 스레드에서 지운다. 폴더 안은 표지 jpg 뿐이라 하위 폴더는 없고, 없으면 바로 끝난다.
+     */
+    static void dropOldDir(final java.io.File dir) {
+        if (dir == null) return;
+        new android.os.Handler(saveLooper()).post(new Runnable() {
+            @Override public void run() {
+                if (!dir.isDirectory()) return;
+                java.io.File[] files = dir.listFiles();
+                if (files != null) for (java.io.File f : files) if (f.isFile()) f.delete();
+                dir.delete();
+            }
+        });
+    }
+
     static synchronized Looper saveLooper() {
         if (saveThread == null) {
             saveThread = new HandlerThread("k8-cover-save", Process.THREAD_PRIORITY_BACKGROUND);

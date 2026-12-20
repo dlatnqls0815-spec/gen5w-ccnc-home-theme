@@ -38,7 +38,12 @@ final class BroadcastCoverArt {
 
     private static final String TAG = "K8HomeCover";
     private static final String PREFIX = "data:image/jpeg;base64,";
-    private static final int MAX_DIM = 384;
+    /**
+     * 1.0.131: 표지를 보내는 크기·JPEG 품질(BT·멜론·지니·CarPlay·AA·USB 공통). 화면에서 가장 큰 표지 칸은 약 360px(8인치 음악 화면,
+     * K8 음악 327·홈 카드 317)이라 384 를 유지하고, 품질만 85 → 92(재압축 뭉개짐 줄임).
+     */
+    static final int COVER_PX = 384, COVER_QUALITY = 92;
+    private static final int MAX_DIM = COVER_PX;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final int RAW_MAX = 8;
     private static final int URI_MAX = 8;
@@ -276,7 +281,8 @@ final class BroadcastCoverArt {
             int longest = Math.max(w, h);
             while (longest / (sample * 2) >= MAX_DIM) sample *= 2;
             opts.inSampleSize = sample;
-            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            // 1.0.131: RGB_565(색 65,536개)로 풀면 하늘·그라데이션 표지에 가로 줄무늬(색 계단)가 생겼다 → 기본 ARGB_8888.
+            // 최대 767x767 한 장(약 2.3MB, 작업 스레드에서 잠깐)이라 메모리 부담은 작다.
             decoded = BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
             if (decoded == null) return "";
 
@@ -291,7 +297,7 @@ final class BroadcastCoverArt {
                 src = scaled;
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            if (!src.compress(Bitmap.CompressFormat.JPEG, 85, out)) return "";
+            if (!src.compress(Bitmap.CompressFormat.JPEG, COVER_QUALITY, out)) return "";
             byte[] jpeg = out.toByteArray();
             if (jpeg.length == 0) return "";
             return PREFIX + Base64.encodeToString(jpeg, Base64.NO_WRAP);
