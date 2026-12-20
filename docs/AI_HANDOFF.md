@@ -1,5 +1,35 @@
 # K8 Gen5W 홈
 
+## 1.0.129 (분할 모듈 1.0.64) · HMG 분할 자동 닫힘 방지 + HMG 분할 열기·닫기 랙 최적화 + 1.0.128 모션 통합 (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
+
+- **HMG 분할이 가끔 혼자 닫히던 문제 수정**:
+  1. 원작 모듈의 `PanelAutoClosePolicy.onForeground`: 내비 위에 작은 창(음성·통화 끝 화면·공조 창 등)만 떠도 순정 분할 버튼을 대신 눌러 닫던 동작을 `overlay.py`에서 `boolean close=false;`로 제거(순정은 내비 이탈 시 자체 숨김·복귀).
+  2. 공조바 옆 밀기(1.0.88) `ClimateRailView.SWIPE_REF` `34 → 96`(1920 기준) 상향으로 오작동 방지.
+  3. 모듈 손잡이 `PanelEdgeHandle` 닫기 밀기 `24 → 64px`(열기는 24 유지).
+  4. 원인 추적 로그 추가: 모듈 `K8Split` 태그(`close: user`, `close|open: edge swipe`, `open: restore`, `open: climate popup`, `close: climate popup ended`), 테마 `K8HomeNavBar`(`climate rail swipe -> split open|close`).
+- **HMG 분할화면 열기·닫기 랙 최적화 (`tools/k8_split/overlay.py`, `PanelEdgeHandle.java`)**:
+  - `split_screen_status` `ContentObserver`(`splitStateObserver`) + `scanOpeningSoon()`(최대 600ms간 16ms 간격 빠른 부착) + `edgeHandle.nudge()` 추가(열기/닫기 기존 0~250ms 폴링 대기 제거).
+  - `AddonDiscovery.find()` 백그라운드(`worker`) 5초·키 변경 캐싱(`cachedAddons`)으로 열기 시 UI 스레드 `PackageManager` Binder IPC 제거.
+  - `PhoneReplyPanel`·`climatePopupCard` 지연 생성(`ensurePhoneOverlay()`/`ensureClimateOverlay()`), `PanelHeightLease` 선행 확보(이중 리레이아웃 방지), `WindowManagerGlobal.mViews` 리플렉션 및 `main_view`/`scrollBtnLayer` 리소스 ID 캐싱, `PanelEdgeHandle.scanWindows()` 단일 순회 통합.
+  - `StockPanelCover`: 구형 `TranslateAnimation` 열기 중복 슬라이드 제거(순정 창 슬라이드만 활용, 왼쪽 54px 순정 노출·매 프레임 SW 재그리기 제거), 스와이프 닫기 `150ms` 인위 지연·스냅백 제거(즉시 `listener.close()` + `exiting` 가드 450ms + 닫힘 중 `SIDE_CLIMATE_RAIL(0)` 재레이아웃 차단).
+  - 카드 최적화: `ClimateCard` `Mobis-Regular.ttf` 정적 1회 캐싱, `PhoneCard` Base64 PNG 정적 캐싱 + `render()` 1초 주기 중복 디코딩·`setCompoundDrawables` 제거, `MediaCard.sampleBitmap` 4종 정적 캐싱.
+- **통합 및 한방 USB 갱신**: `1.0.127`(순정 앱 위 모서리 버튼 비프음) + `1.0.128`(`assets/motion.js` 곡 전환·분할 재열기·UI 터치 모션) + `1.0.129`/분할 `1.0.64` 통합, `tools/usb_oneshot/Make-K8-USB.bat` `$Version = '1.0.129'` 갱신.
+- **PC 검증**: `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 263규칙 일치, `bar_guard` 32화면 일치, `motion_check` `MOTION_OK`, `top_status_check` 통과, `startup_check` 통과(`apps1:192ms`), `test_build_version` `BUILD_VERSION_AUTO_OK`, `k8_split/build`·`check_upstream`(16+`K8_RESTORE_OK`)·`verify --self-test`·`pack`·`check_packages`(`K8_PACKAGES_OK`, DEX `TranslateAnimation`/`finishExit`/`onForeground` 0건·최적화 심볼 확인).
+- **에뮬레이터 검증 (`emulator-5580`)**: `tools/k8_split/lab/run_lab.py --home build/k8home-1.0.129.apk` **30/30 OK**(크래시/오류 0건, `private/emu/hooklab-1.0.129/`), `tools/emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**(S1 3/3·S2 3/3·S3 분할 토글 15/15·S4 주야간 10/10·S5 공조바 94px/하단바 1920↔1826 3/3·S6 60초 소크 동일 PID `556`, 크래시/ANR 0건, `private/emu/suite-1.0.129/` 육안 검수).
+- **배포 산출물 (`deliverables/검수전/`, 테스트 릴리스 `v1.0.129`, 실차 미설치)**:
+  - `k8home-1.0.129.apk` (versionCode `357`, sha256 `2238a11f…519c008`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.129-USB.zip` (sha256 `07226153…7f23d587`)
+  - `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.64-USB.zip` (sha256 `6f9eb8a6…167a938`)
+  - `Gen5W-ccNC-AllInOne-NEMESIS-1.0.129-USB.zip` (`176.9 MB`, sha256 `2bf6b0ae…45d135d`)
+- **실차 미확인**: 실차 HMG 분할 열기·닫기 체감 프레임/지연, 내비 위 팝업 때 분할 유지, 통화·공조 지연 팝업, 공조바(96px)·손잡이(64px) 밀기 체감, 1.0.127 모서리 비프음·1.0.128 실차 음원 전환 모션.
+
+## 1.0.128 · 하단바 곡 전환·지도 분할 다시 열기·터치 효과 (PC·Android 4.4 에뮬레이터, 실차 미설치)
+
+- 홈 상세·지도·순정 앱 위 모서리 창 공통 `assets/motion.js`를 build.py에 포함. 같은 음원에서 곡 제목이 바뀌면 표지와 제목을 190ms 이동. 다음 곡은 오른쪽에서, 이전 곡은 왼쪽에서 진입. 홈·지도 조작과 지도 시트/분할의 방향을 2.6초간 기억. 방향 정보가 없는 외부 조작은 다음 곡 방향. 같은 제목·표지 갱신·일시정지·진행 시간만 변경 시 재실행 안 함.
+- 지도 분할 칸은 최초 한 번만 등장하던 상태를 보관할 때 K8Split.park()로 초기화. 바탕·손잡이 고정, 카드만 오른쪽 36px에서 210ms 진입. 위젯 전용 모드·순정 제어·분할 모듈 변경 없음.
+- 전화 탭, 테마 설정 탭·스위치, 테마/언어 목록, 앱 숨김/표시, 하단 키 아이콘, 안내 문구 사라짐에 짧은 효과. 상하단바 크기·위치·색 기준 그대로.
+- PC `node tools/motion_check.cjs` MOTION_OK, 앱 숨김·알림 종료 추가 확인. bar_guard 32개 일치, c30_check 0곳, ar169_scale 263개 일치. 에뮬레이터 emu_split.cjs 목록·날씨 확인, 시험 곡 양방향 효과 이름 확인 및 분할 열기 3회 후 불투명도 1. 사진 captures/emu128/ (순정 내비가 없어 홈 위에 시험 창을 띄움). 검수전 APK·USB 1.0.128(356) 동일 확인. 실차 실제 음원 응답 지연·핸들 키·순정 분할과 공조바 동시 전환은 미확인.
+
 ## 1.0.127 · 순정 앱 위 모서리 뒤로가기 터치 효과음 (2026-12-20, PC 검수, 실차 미설치)
 
 - 1.0.126 실차 제보(하이브리드·DMB·후석 케어·네메시스·마이드라이브·테마·음성 메모·날씨). 왼쪽 아래 ‹ 기준으로 수정. 순정 앱 자체의 상단 뒤로가기는 대상 밖.

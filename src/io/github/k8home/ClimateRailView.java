@@ -129,7 +129,8 @@ final class ClimateRailView extends View {
         setClickable(true);
     }
 
-    private static final float SWIPE_REF = 34f;
+    /** 1.0.129: 34 → 96. 주행 중 풍량·온도를 누르다 손가락이 옆으로 조금 밀려도 분할이 닫히던 것 방지(확실히 밀 때만). */
+    private static final float SWIPE_REF = 96f;
     private float downX, downY;
     private boolean swiped;
 

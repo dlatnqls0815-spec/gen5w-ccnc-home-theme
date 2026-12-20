@@ -80,7 +80,7 @@ img { -webkit-user-drag: none; user-select: none; }
 .bb-idle .bb-icon { margin-right: 20px; }
 
 /* 오른쪽 앨범과 현재 곡. 영역 안의 좌우 제스처는 곡을 바꾼다. */
-.bb-media-zone { width: 492px; flex: 0 0 492px; display: flex; align-items: stretch; }
+.bb-media-zone { width: 492px; flex: 0 0 492px; display: flex; align-items: stretch; overflow: hidden; }
 /* 재생 진행 막대. 앨범 그림 오른쪽 x1509~1920, 순정 스타일로 두껍게(6px) 표시. */
 .bb-media-progress {
   position: absolute; left: 86px; right: 0; top: 0; height: 6px;
@@ -319,6 +319,7 @@ body.side-climate-anim .bb-media-zone {
   transition: left .24s cubic-bezier(.22, 1, .36, 1), width .24s cubic-bezier(.22, 1, .36, 1);
 }
 </style>
+<script src="motion.js"></script>
 </head>
 <body>
 <footer class="bottom-bar" id="detail-bottom-bar">
@@ -507,7 +508,10 @@ body.side-climate-anim .bb-media-zone {
     return true;
   }
   function send(action) {
-    if (window.K8NavBar && allowAction(action)) window.K8NavBar.action(action);
+    if (!window.K8NavBar || !allowAction(action)) return false;
+    if (action === 'previous' || action === 'next') K8Motion.hint(action === 'previous');
+    window.K8NavBar.action(action);
+    return true;
   }
   // 1.0.10: 하단바 단추 터치 효과음(홈 설정 '터치 효과음'을 따름, 소리는 자바 UiBeep = 순정 비프음). 누른 단추에서만.
   function tapBeep() {
@@ -910,8 +914,7 @@ body.side-climate-anim .bb-media-zone {
     swipeStart = null;
     ignoreClickUntil = Date.now() + 450;
     if (event && event.preventDefault) event.preventDefault();
-    send(dx < 0 ? 'next' : 'previous');
-    beginNavTrackSwitch();
+    if (send(dx < 0 ? 'next' : 'previous')) beginNavTrackSwitch();
     return true;
   }
   function finishSwipe(point, event) {
@@ -1137,12 +1140,12 @@ body.side-climate-anim .bb-media-zone {
       if (on) document.documentElement.classList.add('night');
       else document.documentElement.classList.remove('night');
     },
-    media: function (title, artist, playing, position, duration) {
+    media: function (title, artist, playing, position, duration, source) {
       var name = title ? String(title) : '';
       var art = artist ? String(artist) : '';
       var isPlaying = playing === true;
       var nextDur = !name ? 0 : (typeof duration === 'number' ? (duration > 0 ? duration : 0) : mediaDur);
-      var mediaKey = name + '\n' + art + '\n' + (isPlaying ? '1' : '0') + '\n' + nextDur;
+      var mediaKey = (source || '') + '\n' + name + '\n' + art + '\n' + (isPlaying ? '1' : '0') + '\n' + nextDur;
       // 1초마다 재생 위치만 바뀌는 방송은 진행 막대만 갱신하고 메타·커버 DOM 검사를 건너뛴다.
       if (mediaKey === lastNavMediaKey && !navSwitchUntil && !navMetaWaitUntil) {
         if (!name) {
@@ -1178,6 +1181,7 @@ body.side-climate-anim .bb-media-zone {
       if (mBtn && mBtn.getAttribute('aria-label') !== '미디어 화면 열기') mBtn.setAttribute('aria-label', '미디어 화면 열기');
       syncNavMetaWait();
       renderNavMediaDisplay();
+      K8Motion.track(songKnown && isNavTrackLike(name) ? name : '', source, navMetaLoading());
     },
     position: function (ms) {
       if (typeof ms !== 'number' || isNaN(ms) || ms < 0) return;

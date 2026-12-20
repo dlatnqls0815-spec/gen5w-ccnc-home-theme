@@ -92,6 +92,7 @@ button:active { background-color: #262626; }
 .box .meta { display: block; overflow: hidden; padding-top: 18px; }
 .thumb .off-icon { display: block; margin: 17% auto 0; }
 </style>
+<script src="motion.js"></script>
 </head>
 <body>
 <div class="keys" id="keys" hidden>
@@ -182,12 +183,13 @@ button:active { background-color: #262626; }
       if (document.body.className !== cls) document.body.className = cls;
       if (window.__k8CornerFit) window.__k8CornerFit();
     },
-    media: function (title, sub, playing, cover, searching) {
-      var sig = (title || '') + '\n' + (sub || '') + '\n' + (playing ? '1' : '0') + '\n' +
+    media: function (title, sub, playing, cover, searching, source) {
+      var sig = (source || '') + '\n' + (title || '') + '\n' + (sub || '') + '\n' + (playing ? '1' : '0') + '\n' +
         (cover === null ? '<keep>' : (cover || '')) + '\n' + (searching === true ? '1' : '0');
       if (sig === lastMediaSig) return;
       lastMediaSig = sig;
       var on = !!title;
+      K8Motion.track(title || '', source, false);
       if (on !== lastOn) {
         lastOn = on;
         boxEl.classList.toggle('off', !on);

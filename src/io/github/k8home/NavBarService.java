@@ -2004,6 +2004,9 @@ public final class NavBarService extends Service {
         } else if ("play".equals(action) || "previous".equals(action) || "next".equals(action)) {
             int key = "previous".equals(action) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 : "next".equals(action) ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+            // 분할 칸·재생 시트의 곡 넘김도 지도 하단바와 같은 방향으로.
+            if (pageReady && attached && key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                web.evaluateJavascript("window.K8Motion && K8Motion.hint(" + "previous".equals(action) + ")", null);
             transport.play(media.source, key);
             // 멜론·지니: 누른 상태를 하단바·시트·분할 칸에 바로 보이고, 0.7초 뒤 위젯 다시 받기로 실제 상태에 맞춘다(test98)
             StockMedia hinted = media.withPlayHint();
@@ -2309,6 +2312,7 @@ public final class NavBarService extends Service {
             }
         }
         if (keep) {
+            view.evaluateJavascript("window.K8Split && K8Split.park()", null);
             view.onPause();   // 보관 중엔 그리기·애니메이션을 멈춘다
             splitParked = view;
             splitParkedReady = true;
@@ -3507,7 +3511,7 @@ public final class NavBarService extends Service {
         if (albumKey.isEmpty() || (lyricsReqSec <= 0 && media.duration >= 1000L)) refreshLyrics();
         if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
-            + "," + media.position + "," + media.duration + ")", null);
+            + "," + media.position + "," + media.duration + "," + quote(media.source) + ")", null);
     }
 
     private void pushCover() {
@@ -4396,7 +4400,10 @@ public final class NavBarService extends Service {
     private void handleClimateRailAction(final String action, final int value) {
         if ("split-open".equals(action) || "split-close".equals(action)) {   // 1.0.88: 공조바 옆으로 밀기
             boolean on = "split-open".equals(action);
-            if (on != cachedSplit && !sessionEnded) changeSplitScreen(on);
+            if (on != cachedSplit && !sessionEnded) {
+                Log.i(TAG, "climate rail swipe -> split " + (on ? "open" : "close"));
+                changeSplitScreen(on);
+            }
             return;
         }
         if (climateController == null) climateController = ClimateController.get(this);

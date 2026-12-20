@@ -1392,6 +1392,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   font-size: 13px; font-size: 13.44px; /*c30*/ font-size: clamp(13px, 1.05vw, 17px); color: #f0f8ff;
   box-shadow: 0 8px 24px rgba(0,0,0,.55);
 }
+.notice { -webkit-transition: opacity .14s ease; transition: opacity .14s ease; }
+.notice.is-leaving { opacity: 0; }
 /* 2026-11-30: 안내 문구가 페이드 없이 켜지던 것 → 짧게 떠오르며(가운데 맞춤 translateX(-50%) 유지) */
 .notice:not([hidden]) {
   -webkit-animation: k8-notice-in .16s cubic-bezier(0.22, 1, 0.36, 1) backwards;
@@ -2004,6 +2006,19 @@ button.detail-settings-row[data-driver][aria-pressed=true]:after { content: '✓
 /* ccNC controls (D-settings_display_bluelight.png, D-settings_sound_premium.png, D-settings_general_datetime.png):
    switch 2.9x1.6vw in front of a bold label (grey off, teal on), sliders with a thin grey track and a
    large white knob, round -/+ keys, segment bars with a teal selected part, teal radios. */
+@-webkit-keyframes picker-open { from { opacity: 0; -webkit-transform: translateY(-12px); } }
+@keyframes picker-open { from { opacity: 0; -webkit-transform: translateY(-12px); transform: translateY(-12px); } }
+@-webkit-keyframes switch-on { from { background-position: -1.3vw 0; } }
+@keyframes switch-on { from { background-position: -1.3vw 0; } }
+@-webkit-keyframes switch-off { from { background-position: 1.3vw 0; } }
+@keyframes switch-off { from { background-position: 1.3vw 0; } }
+button.detail-settings-row.switch-row.switch-moved::before {
+  background-repeat: no-repeat;
+  -webkit-animation: switch-off .15s ease-out; animation: switch-off .15s ease-out;
+}
+button.detail-settings-row.switch-row.switch-moved[data-on="true"]::before {
+  -webkit-animation-name: switch-on; animation-name: switch-on;
+}
 button.detail-settings-row.switch-row { justify-content: flex-start; }
 button.detail-settings-row.switch-row:after { content: none; }
 button.detail-settings-row.switch-row > output { display: none; }
@@ -5523,6 +5538,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
+<script src="motion.js"></script>
 </head>
 <body>
 <div class="shell" id="shell" data-bg="blue" data-style="A" data-season="none">
@@ -6877,6 +6893,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function host(action) {
     if (!allowAction(action)) return false;
+    if (action === 'media-prev' || action === 'media-next') K8Motion.hint(action === 'media-prev');
     if (inVehicle) window.K8Host.performAction(action);
     else showNotice('차량용 APK에서 사용할 수 있습니다.');
     return true;
@@ -7406,9 +7423,14 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   function showNotice(msg) {
     notice.textContent = i18nT(msg);
+    notice.classList.remove('is-leaving');
     notice.hidden = false;
     window.clearTimeout(noticeTimer);
-    noticeTimer = window.setTimeout(function () { notice.hidden = true; }, 2400);
+    noticeTimer = window.setTimeout(function () {
+      if (reducedMotion) { notice.hidden = true; return; }
+      notice.classList.add('is-leaving');
+      noticeTimer = window.setTimeout(function () { notice.hidden = true; }, 150);
+    }, 2400);
   }
 
   /* ====== Canvas Drawing Helpers ====== */
@@ -9374,9 +9396,18 @@ button.detail-settings-row.switch-row .stock-row-note {
         ev.stopPropagation();
         if (moveBtn.hasAttribute('data-del')) { removeUserShortcut(tile.id); return; }
         if (moveBtn.hasAttribute('data-hide')) {
-          setTileHidden(tile, !tileHidden(tile));
+          var hiding = !tileHidden(tile);
+          var oldSlots = {};
+          var cards = container.querySelectorAll('.app-tile');
+          for (var k = 0; k < cards.length; k++) oldSlots[cards[k].getAttribute('data-tile-id')] = k;
+          setTileHidden(tile, hiding);
           saveDisplay();
           renderAppTilesPage(state.page);
+          cards = container.querySelectorAll('.app-tile');
+          for (k = 0; k < cards.length; k++) {
+            var from = oldSlots[cards[k].getAttribute('data-tile-id')];
+            if (from !== k) K8Motion.enter(cards[k], (from == null ? hiding : from > k) ? 'bar-next' : 'bar-prev', 160);
+          }
         }
         return;
       }
@@ -13522,6 +13553,13 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'split') return ['split', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, state.favoriteSplit || '', state.navSplit.map(function (w) { return w.id + ':' + (w.enabled ? 1 : 0) + ':' + (navSplitShown(w) ? 1 : 0); }).join(',')].join('|');
     return '';
   }
+  function animatePicker(panel, key, open) {
+    var row = panel.querySelector('[data-local="' + key + '"]');
+    if (!row) return;
+    if (open) K8Motion.enter(row.nextElementSibling, 'picker-open', 150);
+    else fadeInEl(row.nextElementSibling || row);
+  }
+
   function renderScreenLayoutStage() {
     if (!slTabsCache) slTabsCache = document.querySelectorAll('[data-sl-tab]');
     var activeTabEl = null;
@@ -13542,6 +13580,14 @@ button.detail-settings-row.switch-row .stock-row-note {
       updateSystemLabels();
       return;
     }
+    // 같은 탭의 목록을 새로 만들 때 실제 값이 바뀐 스위치에만 적용한다.
+    var previousSwitches = {};
+    if (!reducedMotion && panel.k8Tab === state.slTab && THEME_SET_TABS.indexOf(state.slTab) >= 0) {
+      Array.prototype.forEach.call(panel.querySelectorAll('.switch-row[data-on]'), function (row) {
+        previousSwitches[row.getAttribute('data-local') || row.getAttribute('data-host')] = row.getAttribute('data-on');
+      });
+    }
+    panel.k8Tab = state.slTab;
     lastSlPanelKey = panelKey;
     panel.innerHTML = '';
     panel.onclick = null;
@@ -13627,7 +13673,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       };
       var onOff = function (on) { return on ? '켜짐' : '꺼짐'; };
       var switchRow = function (attr, id, label, on, desc) {
-        return '<button type="button" class="detail-settings-row" ' + attr + (desc ? ' data-switch-desc="' + desc + '"' : '') + '>' +
+        return '<button type="button" class="detail-settings-row switch-row" data-on="' + !!on + '" ' + attr + (desc ? ' data-switch-desc="' + desc + '"' : '') + '>' +
           '<span>' + label + '</span><output' + (id ? ' id="' + id + '"' : '') + '>' + onOff(on) + '</output></button>';
       };
       var pickList = function (label, list, attr, current) {
@@ -13788,12 +13834,14 @@ button.detail-settings-row.switch-row .stock-row-note {
         } else if (local === 'toggle-lang') {
           langPickerOpen = !langPickerOpen;
           renderScreenLayoutStage();
+          animatePicker(panel, local, langPickerOpen);
         } else if (b.getAttribute('data-season-pick')) {
           setSeasonTheme(b.getAttribute('data-season-pick'));
           saveDisplay(); updateAllStatuses(); renderScreenLayoutStage();
         } else if (local === 'toggle-christmas') {
           themePickerOpen = !themePickerOpen;
           renderScreenLayoutStage();
+          animatePicker(panel, local, themePickerOpen);
         } else if (local === 'toggle-theme-light') {
           state.themeLightMode = nextThemeLightMode();
           syncThemeTone(true);
@@ -13905,6 +13953,12 @@ button.detail-settings-row.switch-row .stock-row-note {
 
     drawScreenLayoutPreview();
     updateSystemLabels();
+    if (THEME_SET_TABS.indexOf(state.slTab) >= 0 && !reducedMotion) {
+      Array.prototype.forEach.call(panel.querySelectorAll('.switch-row[data-on]'), function (row) {
+        var old = previousSwitches[row.getAttribute('data-local') || row.getAttribute('data-host')];
+        if (old && old !== row.getAttribute('data-on')) row.classList.add('switch-moved');
+      });
+    }
   }
 
   // 실제 홈과 같은 그림·너비·순서를 사용한다. 지도는 실차 지도를 다시 띄우지 않고 예시 경로를 그린다.
@@ -14473,6 +14527,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     setBarScale(document.getElementById('bb-media-topline'), state.playing ? tr.pct : 0);
     drawAlbumArt(document.getElementById('bb-thumb-canvas'));
+    K8Motion.track(mediaOn && !isMediaPlaceholderTitle(tr.title, tr.artist) ? tr.title : '', state.mediaSource, loading);
 
     if (state.page === 'navi') {
       slot.k8LastMediaTabs = '';
@@ -14580,9 +14635,14 @@ button.detail-settings-row.switch-row .stock-row-note {
         slot.k8BarIds = phoneBarKey;
         Array.prototype.forEach.call(slot.querySelectorAll('[data-ptab]'), function (b) {
           b.addEventListener('click', function () {
-            state.phoneTab = b.getAttribute('data-ptab');
+            var nextTab = b.getAttribute('data-ptab');
+            if (nextTab === state.phoneTab) return;
+            var order = ptabs.map(function (item) { return item.id; });
+            var back = order.indexOf(nextTab) < order.indexOf(state.phoneTab);
+            state.phoneTab = nextTab;
             renderPhoneStage();
             renderBottomBar();
+            K8Motion.enter(document.getElementById('phone-call-list'), back ? 'bar-prev' : 'bar-next', 160);
           });
         });
       }
@@ -17554,6 +17614,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function prevTrack() {
     cancelPlaylistStep();
     if (livePreview) { if (host('media-prev')) beginTrackSwitchShimmer(); return; }
+    K8Motion.hint(true);
     state.trackIndex = (state.trackIndex - 1 + state.tracks.length) % state.tracks.length;
     state.playing = true;
     updateAllStatuses();
@@ -17601,10 +17662,12 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-sl-tab]'), function (t) {
     t.addEventListener('click', function () {
+      var changedTab = state.slTab !== t.getAttribute('data-sl-tab');
       state.slTab = t.getAttribute('data-sl-tab');
       document.getElementById('sl-panel-content').scrollTop = 0;
       if (state.slTab !== 'theme') { themePickerOpen = false; langPickerOpen = false; }
       renderScreenLayoutStage();
+      if (changedTab) fadeInEl(document.getElementById('sl-panel-content'));
     });
   });
 

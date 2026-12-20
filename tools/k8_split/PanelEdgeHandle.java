@@ -34,6 +34,11 @@ final class PanelEdgeHandle {
     private View scrollGuide;
     private float guideAlpha;
     private int originalX;
+    private int scrollGuideId;
+    private final int[] panelLoc = new int[2];
+    private final View[] scanned = new View[2];
+    private static Object wmgInstance;
+    private static Field wmgViewsField;
 
     private final Runnable scan = new Runnable() {
         @Override public void run() {
@@ -42,13 +47,15 @@ final class PanelEdgeHandle {
                 return;
             }
             try {
-                FrameLayout current = find();
+                scanWindows(scanned);
+                FrameLayout current = scanned[0] instanceof FrameLayout ? (FrameLayout) scanned[0] : null;
+                View panel = scanned[1];
                 if (current != root) {
                     remove();
                     if (current != null) install(current);
                 }
-                position();
-                hideGuide();
+                position(panel);
+                hideGuide(panel);
             } catch (Exception ignored) { }
             if (ui != null) ui.postDelayed(this, 250);
         }
@@ -61,6 +68,12 @@ final class PanelEdgeHandle {
         ui.post(scan);
     }
 
+    void nudge() {
+        if (ui == null || mod == null || !mod.enabled()) return;
+        ui.removeCallbacks(scan);
+        ui.post(scan);
+    }
+
     void setEnabled(ModContext m, boolean enabled) {
         if (mod == null) mod = m;
         if (ui == null) return;
@@ -69,12 +82,17 @@ final class PanelEdgeHandle {
         else ui.post(new Runnable() { @Override public void run() { remove(); } });
     }
 
-    private static View findWindow(String title) throws Exception {
-        Class<?> cls = Class.forName("android.view.WindowManagerGlobal");
-        Object global = cls.getMethod("getInstance").invoke(null);
-        Field field = cls.getDeclaredField("mViews");
-        field.setAccessible(true);
-        Object views = field.get(global);
+    private static void scanWindows(View[] out) throws Exception {
+        out[0] = null;
+        out[1] = null;
+        if (wmgViewsField == null) {
+            Class<?> cls = Class.forName("android.view.WindowManagerGlobal");
+            wmgInstance = cls.getMethod("getInstance").invoke(null);
+            Field field = cls.getDeclaredField("mViews");
+            field.setAccessible(true);
+            wmgViewsField = field;
+        }
+        Object views = wmgViewsField.get(wmgInstance);
         int count = views instanceof List ? ((List<?>) views).size() : Array.getLength(views);
         for (int i = 0; i < count; i++) {
             Object item = views instanceof List ? ((List<?>) views).get(i) : Array.get(views, i);
@@ -83,26 +101,25 @@ final class PanelEdgeHandle {
             ViewGroup.LayoutParams p = v.getLayoutParams();
             if (p instanceof WindowManager.LayoutParams) {
                 WindowManager.LayoutParams w = (WindowManager.LayoutParams) p;
-                if (title.contentEquals(w.getTitle())
-                        || ("com.mobis.splitscreen.right".equals(title) && w.type == 2045 && v.getWidth() > 0)) {
-                    return v;
+                CharSequence t = w.getTitle();
+                if (out[0] == null && "SS_Button_Window".contentEquals(t)) {
+                    out[0] = v;
+                } else if (out[1] == null && ("com.mobis.splitscreen.right".contentEquals(t)
+                        || (w.type == 2045 && v.getWidth() > 0))) {
+                    out[1] = v;
                 }
+                if (out[0] != null && out[1] != null) return;
             }
         }
-        return null;
     }
 
-    private static FrameLayout find() throws Exception {
-        View v = findWindow("SS_Button_Window");
-        return v instanceof FrameLayout ? (FrameLayout) v : null;
-    }
-
-    private void hideGuide() throws Exception {
-        View panel = findWindow("com.mobis.splitscreen.right");
+    private void hideGuide(View panel) throws Exception {
         View candidate = null;
         if (panel != null) {
-            int id = panel.getResources().getIdentifier("scrollBtnLayer", "id", "com.mobis.splitscreen.right");
-            if (id != 0) candidate = panel.findViewById(id);
+            if (scrollGuideId == 0) {
+                scrollGuideId = panel.getResources().getIdentifier("scrollBtnLayer", "id", "com.mobis.splitscreen.right");
+            }
+            if (scrollGuideId != 0) candidate = panel.findViewById(scrollGuideId);
         }
         if (candidate != scrollGuide) {
             if (scrollGuide != null) scrollGuide.setAlpha(guideAlpha);
@@ -137,7 +154,7 @@ final class PanelEdgeHandle {
         v.addView(handle, new FrameLayout.LayoutParams(80, 192));
     }
 
-    private void position() throws Exception {
+    private void position(View panel) throws Exception {
         if (root == null || handle == null) return;
         if (first != null && first.getAlpha() != 0f) first.setAlpha(0f);
         if (second != null && second.getAlpha() != 0f) second.setAlpha(0f);
@@ -149,14 +166,12 @@ final class PanelEdgeHandle {
         handle.stateChanged(state);
         int x = originalX;
         if (state == 1) {
-            View panel = findWindow("com.mobis.splitscreen.right");
             if (panel == null || !panel.isShown() || panel.getWidth() <= 0) {
                 handle.setVisibility(View.INVISIBLE);
                 return;
             }
-            int[] location = new int[2];
-            panel.getLocationOnScreen(location);
-            x = Math.max(0, location[0] - 80);
+            panel.getLocationOnScreen(panelLoc);
+            x = Math.max(0, panelLoc[0] - 80);
         }
         WindowManager.LayoutParams p = (WindowManager.LayoutParams) root.getLayoutParams();
         if (p.x != x) {
@@ -192,6 +207,7 @@ final class PanelEdgeHandle {
 
     private final class Handle extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF barRect = new RectF();
         private float x, y;
         private int pointer = -1;
         private int lastState = -1;
@@ -234,7 +250,8 @@ final class PanelEdgeHandle {
             float cx = getWidth() * 0.88f;
             float top = getHeight() * 0.06f;
             float bottom = getHeight() * 0.94f;
-            c.drawRoundRect(new RectF(cx - 3f, top, cx + 3f, bottom), 3f, 3f, paint);
+            barRect.set(cx - 3f, top, cx + 3f, bottom);
+            c.drawRoundRect(barRect, 3f, 3f, paint);
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
@@ -256,9 +273,10 @@ final class PanelEdgeHandle {
                     if (pointer == e.getPointerId(0) && mod != null && mod.enabled()) {
                         float dx = e.getX() - x, dy = e.getY() - y;
                         int state = Settings.System.getInt(getContext().getContentResolver(), "split_screen_status", -1);
-                        boolean swipe = Math.abs(dx) >= 24 && Math.abs(dx) > Math.abs(dy) * 1.5f
+                        boolean swipe = Math.abs(dx) >= (state == 1 ? 64 : 24) && Math.abs(dx) > Math.abs(dy) * 1.5f
                                 && ((state == 0 && dx < 0) || (state == 1 && dx > 0));
-                        if (swipe) stockPress();
+                        // K8 1.0.64: closing needs a clear 64 px push; a finger slipping on the edge no longer closes it.
+                        if (swipe) { android.util.Log.i("K8Split", (state == 1 ? "close" : "open") + ": edge swipe"); stockPress(); }
                     }
                     pointer = -1;
                     showBar();

@@ -477,7 +477,7 @@ public final class CornerService extends Service {
         sentCover = cover;
         mediaBox.evaluateJavascript("window.K8CornerView && window.K8CornerView.media(" + quote(media.title) + ","
             + quote(media.artist.isEmpty() ? media.settings : media.artist) + "," + Boolean.TRUE.equals(media.playing)
-            + "," + coverArg + "," + (coverSearching && hasCoverSrc && !media.title.isEmpty()) + ")", null);
+            + "," + coverArg + "," + (coverSearching && hasCoverSrc && !media.title.isEmpty()) + "," + quote(media.source) + ")", null);
     }
 
     @SuppressWarnings("deprecation")

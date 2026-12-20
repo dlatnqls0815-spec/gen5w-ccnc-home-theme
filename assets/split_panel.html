@@ -29,21 +29,21 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 /* 2026-12-02(test102): 첫 등장 시 실제 창 크기(fit)와 초기 데이터 확정 전까지 콘텐츠를 숨겨
    미부착 prewarm(scale=1.0) 비율 깨짐이 보이지 않게 하고, 준비 후 부드럽게 띄운다. */
-#stage.is-loading .card,
-#stage.is-loading #edge-handle {
+/* 바탕과 손잡이는 고정하고 카드만 오른쪽에서 진입한다. */
+#stage.is-loading .card {
   opacity: 0;
-  -webkit-transform: translate3d(0, 8px, 0) !important;
-  transform: translate3d(0, 8px, 0) !important;
+  -webkit-transform: translate3d(36px, 0, 0) !important;
+  transform: translate3d(36px, 0, 0) !important;
   -webkit-transition: none !important;
   transition: none !important;
 }
-#stage.is-reveal .card,
-#stage.is-reveal #edge-handle {
+#stage.is-reveal .card {
   opacity: 1;
-  -webkit-transition: opacity .22s cubic-bezier(0.16, 1, 0.3, 1),
-                      -webkit-transform .26s cubic-bezier(0.16, 1, 0.3, 1);
-  transition: opacity .22s cubic-bezier(0.16, 1, 0.3, 1),
-              transform .26s cubic-bezier(0.16, 1, 0.3, 1);
+  -webkit-transition: opacity .14s ease-out, -webkit-transform .21s cubic-bezier(.2,.8,.25,1);
+  transition: opacity .14s ease-out, transform .21s cubic-bezier(.2,.8,.25,1);
+}
+@media (prefers-reduced-motion: reduce) {
+  #stage.is-reveal .card { -webkit-transition: none; transition: none; }
 }
 .card {
   position: relative; width: 100%; height: 100%;
@@ -1417,7 +1417,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   }
 
   function finishReveal() {
-    if (revealed) return;
+    if (revealed || !revealRequested) return;
     revealed = true;
     clearTimeout(revealTimer);
     revealTimer = 0;
@@ -1443,9 +1443,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       finishReveal();
     };
     if (!window.requestAnimationFrame) { setTimeout(run, 32); return; }
-    window.requestAnimationFrame(function () {
-      window.requestAnimationFrame(run);
-    });
+    window.requestAnimationFrame(run);
   }
 
   function isTrackSource(src) {
@@ -3617,6 +3615,14 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       applyWantedPage();
     },
 
+    // 투명 보관 시 다음 열기를 준비한다. 페이지·미디어·위젯 상태는 유지.
+    park: function () {
+      revealRequested = revealed = false;
+      clearTimeout(revealTimer);
+      clearTimeout(revealCleanTimer);
+      stage.classList.remove('is-reveal');
+      stage.classList.add('is-loading');
+    },
     reveal: function () {
       revealRequested = true;
       fit();

@@ -25,35 +25,25 @@ def edited(src, folder, replacements):
 def cover(folder):
     # CLEAR is confined to the original panel window. Keep upstream INSET=12 on all sides (no PanelClock).
     return edited(HOOK/'StockPanelCover.java', folder, [
-        ('cover = next;', '''cover = next;
-            next.slide(54f,0f,190);'''),
         ('if (close) listener.close();','if (close) slideOut();'),
         ('void cancelGesture() {', '''private boolean exiting;
-        private final Runnable finishExit=new Runnable(){public void run(){
-            if(getParent()!=null && isShown())listener.close();
+        private final Runnable resetExit=new Runnable(){public void run(){
             exiting=false;
-            clearAnimation();
         }};
-        // Move the drawing, keeping the full input region in place.
-        void slide(float from,float to,int ms){
-            android.view.animation.TranslateAnimation motion=
-                new android.view.animation.TranslateAnimation(from,to,0,0);
-            motion.setDuration(ms);
-            motion.setInterpolator(new android.view.animation.DecelerateInterpolator());
-            startAnimation(motion);
-        }
+        // 1.0.64: close immediately without 150ms delay or snap-back; stock window animates itself.
         void slideOut(){
             if(exiting)return;
             exiting=true;
-            slide(0,54f,140);
-            postDelayed(finishExit,150);
+            removeCallbacks(resetExit);
+            postDelayed(resetExit,450);
+            if(getParent()!=null && isShown())listener.close();
         }
         void cancelGesture() {'''),
         ('boolean handled = super.dispatchTouchEvent(event);',
          'if(!exiting)super.dispatchTouchEvent(event);'),
         ('return handled;', 'return true;'),
-        ('view.cancelGesture();','''view.removeCallbacks(view.finishExit);
-            view.clearAnimation();view.cancelGesture();'''),
+        ('view.cancelGesture();','''view.removeCallbacks(view.resetExit);
+            view.exiting=false;view.cancelGesture();'''),
         # 1.0.51(K8 home 1.0.89): 홈 사이드 공조바(오른쪽 94px) 앞에서 카드가 끝나게 오른쪽만 줄인다(깃허브 rail_width 방식).
         # 1.0.52(K8 home 1.0.91): 매 프레임 640x626 clipPath+EVEN_ODD CLEAR 제거 → hardware clipRect + 4개 직사각형 + 28x28 모서리 4개로 128배 경량화.
         ('clearEdge.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));',
@@ -68,6 +58,7 @@ def cover(folder):
     public void setWarmerDimmed(boolean dimmed) {'''),
         ('private final android.graphics.Path outline = new android.graphics.Path();\n        private static final int INSET=12;\n        private boolean rounded;\n        private final android.graphics.Path outside=new android.graphics.Path();\n        private final android.graphics.Paint clearEdge=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);',
          '''private final android.graphics.Path cTL=new android.graphics.Path(),cTR=new android.graphics.Path(),cBR=new android.graphics.Path(),cBL=new android.graphics.Path();
+        private final android.graphics.RectF arcRect=new android.graphics.RectF();
         private final android.graphics.Paint clearRect=new android.graphics.Paint();
         private int cL,cT,cR,cB;
         private static final int INSET=12;
@@ -94,7 +85,7 @@ def cover(folder):
             }catch(RuntimeException e){railPid=0;return 0;}
         }
         void checkRailOwner(){
-            if(rail<=0)return;
+            if(rail<=0 || exiting)return;
             boolean alive=railPid>0?new java.io.File("/proc/"+railPid).isDirectory():isHomeInstalled(getContext());
             if(!alive){rail=0;railPid=0;applyInset();}
         }
@@ -108,6 +99,7 @@ def cover(folder):
             super.onAttachedToWindow();
             if(railReceiver!=null)return;
             railReceiver=new android.content.BroadcastReceiver(){public void onReceive(android.content.Context c,android.content.Intent i){
+                if(exiting)return;
                 int next=resolveRail(c,i);
                 if(next!=rail){rail=next;applyInset();}
             }};
@@ -148,10 +140,10 @@ def cover(folder):
             if (rounded && w > 2*INSET+rail && h > 2*INSET) {
                 cL=INSET;cT=INSET;cR=w-INSET-rail;cB=h-INSET;
                 float r=28f;
-                cTL.moveTo(cL,cT);cTL.lineTo(cL+r,cT);cTL.arcTo(new android.graphics.RectF(cL,cT,cL+2*r,cT+2*r),270f,-90f,false);cTL.close();
-                cTR.moveTo(cR,cT);cTR.lineTo(cR,cT+r);cTR.arcTo(new android.graphics.RectF(cR-2*r,cT,cR,cT+2*r),0f,-90f,false);cTR.close();
-                cBR.moveTo(cR,cB);cBR.lineTo(cR-r,cB);cBR.arcTo(new android.graphics.RectF(cR-2*r,cB-2*r,cR,cB),90f,-90f,false);cBR.close();
-                cBL.moveTo(cL,cB);cBL.lineTo(cL,cB-r);cBL.arcTo(new android.graphics.RectF(cL,cB-2*r,cL+2*r,cB),180f,-90f,false);cBL.close();
+                arcRect.set(cL,cT,cL+2*r,cT+2*r);cTL.moveTo(cL,cT);cTL.lineTo(cL+r,cT);cTL.arcTo(arcRect,270f,-90f,false);cTL.close();
+                arcRect.set(cR-2*r,cT,cR,cT+2*r);cTR.moveTo(cR,cT);cTR.lineTo(cR,cT+r);cTR.arcTo(arcRect,0f,-90f,false);cTR.close();
+                arcRect.set(cR-2*r,cB-2*r,cR,cB);cBR.moveTo(cR,cB);cBR.lineTo(cR-r,cB);cBR.arcTo(arcRect,90f,-90f,false);cBR.close();
+                arcRect.set(cL,cB-2*r,cL+2*r,cB);cBL.moveTo(cL,cB);cBL.lineTo(cL,cB-r);cBL.arcTo(arcRect,180f,-90f,false);cBL.close();
             } else {
                 cL=0;cT=0;cR=Math.max(0,w-rail);cB=h;
             }
@@ -245,6 +237,47 @@ def entry(folder):
     private static final String NAVI_DAYNIGHT="com.mnsoft.navi.action.DAYNIGHT_CHANGED";
     private int naviNight=-1;
     private long requestedLayout,confirmedLayout,firstLayoutCheck;
+    // 1.0.64: instant open/close detection, off-UI addon cache, lazy overlays, cached reflection/res ID.
+    private android.database.ContentObserver splitStateObserver;
+    private long openingScanUntil;
+    private final Runnable openingScan=new Runnable(){public void run(){
+        if(ui==null || mod==null || !mod.enabled() || !active || cover.attached()
+                || SystemClock.uptimeMillis()>=openingScanUntil)return;
+        ui.removeCallbacks(scan);scan.run();
+        if(!cover.attached() && SystemClock.uptimeMillis()<openingScanUntil)ui.postDelayed(this,16);
+    }};
+    private void scanOpeningSoon(){
+        if(ui==null)return;
+        openingScanUntil=SystemClock.uptimeMillis()+600L;
+        ui.removeCallbacks(openingScan);ui.post(openingScan);
+    }
+    private volatile List<AddonDiscovery.Addon> cachedAddons;
+    private long lastAddonsScanAt;
+    private ArrayList<String> lastAddonsKeys;
+    private FrameLayout overlayHost;
+    private int[] lastClimateState;
+    private int mainViewId;
+    private static Object wmgInstance;
+    private static Field wmgViewsField;
+    private void ensurePhoneOverlay(){
+        if(phoneOverlay!=null || overlayHost==null || context==null)return;
+        phonePanel=new kr.blackr.split.phone.PhoneReplyPanel(context,lightTheme);
+        phoneCard=phonePanel.phone();
+        renderPhone();
+        phoneOverlay=new kr.blackr.split.phone.PhonePanelOverlay(overlayHost,phonePanel,
+                new kr.blackr.split.phone.PhonePanelOverlay.PageLifecycle(){
+                    public void setVisible(boolean visible){if(pager!=null)pager.setVisible(visible);}
+                });
+    }
+    private void ensureClimateOverlay(){
+        if(climateOverlay!=null || overlayHost==null || context==null)return;
+        climatePopupCard=createClimateCard();
+        if(lastClimateState!=null)climatePopupCard.render(lastClimateState);
+        climateOverlay=new kr.blackr.split.phone.PhonePanelOverlay(overlayHost,climatePopupCard,
+                new kr.blackr.split.phone.PhonePanelOverlay.PageLifecycle(){
+                    public void setVisible(boolean visible){if(pager!=null)pager.setVisible(visible);}
+                });
+    }
     private boolean mapLayoutReady(int state,boolean priority){
         if(!mapReady || restore.blocked() || priority){
             firstLayoutCheck=confirmedLayout=requestedLayout=0;
@@ -304,12 +337,61 @@ def entry(folder):
     private void manualClose(){
         if(restore.blocked())return;
         if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1 && stockClose()){
+            android.util.Log.i("K8Split","close: user");
             restore.close();saveOpen();
         }
     }'''),
-        ('if(pickerHost==null)pickerHost=', 'edgeHandle.start(m);setCameraReceiver(m.enabled());if(pickerHost==null)pickerHost='),
+        # K8 1.0.64: every automatic toggle leaves one line, so a car log says why the panel closed or opened.
+        ('if(splitState==0 && stockClose())climateOpenedPanel=true;',
+         'if(splitState==0 && stockClose()){climateOpenedPanel=true;android.util.Log.i("K8Split","open: climate popup");}'),
+        ('&&Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1)stockClose();\n        }};',
+         '&&Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1&&stockClose())android.util.Log.i("K8Split","close: climate popup ended");\n        }};'),
+        ('if(pickerHost==null)pickerHost=', '''edgeHandle.start(m);setCameraReceiver(m.enabled());
+        if(splitStateObserver==null){
+            splitStateObserver=new android.database.ContentObserver(ui){@Override public void onChange(boolean selfChange){
+                try{
+                    edgeHandle.nudge();
+                    if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1)scanOpeningSoon();
+                    else{ui.removeCallbacks(openingScan);ui.removeCallbacks(scan);ui.post(scan);}
+                }catch(RuntimeException ignored){ui.removeCallbacks(scan);ui.post(scan);}
+            }};
+            try{context.getContentResolver().registerContentObserver(Settings.System.getUriFor("split_screen_status"),false,splitStateObserver);}
+            catch(RuntimeException ignored){splitStateObserver=null;}
+        }
+        if(pickerHost==null)pickerHost='''),
         ('void onEnabled(ModContext m, boolean enabled) {',
-         'void onEnabled(ModContext m, boolean enabled) { edgeHandle.setEnabled(m, enabled); setCameraReceiver(enabled);'),
+         'void onEnabled(ModContext m, boolean enabled) { edgeHandle.setEnabled(m, enabled); setCameraReceiver(enabled); if(!enabled && ui!=null)ui.removeCallbacks(openingScan);'),
+        ('final boolean barVisible=observedVisible;',
+         '''final boolean barVisible=observedVisible;
+        long nowAddon=SystemClock.elapsedRealtime();
+        ArrayList<String> polledKeys=result==null?null:result.getStringArrayList("selected");
+        if(cachedAddons==null || nowAddon-lastAddonsScanAt>=5000L || (polledKeys!=null && !polledKeys.equals(lastAddonsKeys))){
+            try{cachedAddons=AddonDiscovery.find(context);lastAddonsScanAt=nowAddon;lastAddonsKeys=polledKeys==null?null:new ArrayList<String>(polledKeys);}
+            catch(RuntimeException ignored){}
+        }'''),
+        ('if(climateCard!=null)climateCard.render(receivedClimate==null?null:receivedClimate.getIntArray("state"));',
+         'int[] climateArr=receivedClimate==null?null:receivedClimate.getIntArray("state");lastClimateState=climateArr;if(climateCard!=null)climateCard.render(climateArr);'),
+        ('if(climatePopupCard!=null)climatePopupCard.render(receivedClimate==null?null:receivedClimate.getIntArray("state"));',
+         'if(climatePopupCard!=null)climatePopupCard.render(climateArr);'),
+        ('if(climateCard!=null)climateCard.render(confirmed);',
+         'lastClimateState=confirmed;if(climateCard!=null)climateCard.render(confirmed);'),
+        ('int id = root == null ? 0 : root.getResources().getIdentifier("main_view", "id", "com.mobis.splitscreen.right");',
+         'if(mainViewId==0 && root!=null)mainViewId=root.getResources().getIdentifier("main_view", "id", "com.mobis.splitscreen.right"); int id = root == null ? 0 : mainViewId;'),
+        ('if(phoneOverlay!=null){if((incoming||activePhone)&&!cover.showingStock()){phoneOverlay.show();renderPhone();}else if(!incoming&&!activePhone)phoneOverlay.hide();}',
+         'if((incoming||activePhone)&&!cover.showingStock())ensurePhoneOverlay(); if(phoneOverlay!=null){if((incoming||activePhone)&&!cover.showingStock()){phoneOverlay.show();renderPhone();}else if(!incoming&&!activePhone)phoneOverlay.hide();}'),
+        ('if(!displayingPhone&&climateRequest!=0&&climateOverlay!=null&&!cover.showingStock()){',
+         'if(!displayingPhone&&climateRequest!=0&&!cover.showingStock())ensureClimateOverlay(); if(!displayingPhone&&climateRequest!=0&&climateOverlay!=null&&!cover.showingStock()){'),
+        ('''        phonePanel=new kr.blackr.split.phone.PhoneReplyPanel(context,lightTheme);phoneCard=phonePanel.phone();renderPhone();
+        phoneOverlay=new kr.blackr.split.phone.PhonePanelOverlay(host,phonePanel,new kr.blackr.split.phone.PhonePanelOverlay.PageLifecycle(){public void setVisible(boolean visible){if(pager!=null)pager.setVisible(visible);}});
+        climatePopupCard=createClimateCard();
+        climateOverlay=new kr.blackr.split.phone.PhonePanelOverlay(host,climatePopupCard,new kr.blackr.split.phone.PhonePanelOverlay.PageLifecycle(){public void setVisible(boolean visible){if(pager!=null)pager.setVisible(visible);}});''',
+         '        overlayHost=host;'),
+        ('List<AddonDiscovery.Addon> found = AddonDiscovery.find(context), selected = new ArrayList<AddonDiscovery.Addon>();',
+         'List<AddonDiscovery.Addon> found = cachedAddons; if(found==null){found=AddonDiscovery.find(context);cachedAddons=found;} List<AddonDiscovery.Addon> selected = new ArrayList<AddonDiscovery.Addon>();'),
+        ('try { boolean handled=target.dispatchTouchEvent(down);return target.dispatchTouchEvent(up)&&handled; } finally { down.recycle();up.recycle(); }',
+         'try { boolean opening=Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==0; boolean handled=target.dispatchTouchEvent(down); boolean ok=target.dispatchTouchEvent(up)&&handled; if(opening && ok)scanOpeningSoon(); return ok; } finally { down.recycle();up.recycle(); }'),
+        ('Class<?> cls=Class.forName("android.view.WindowManagerGlobal");Object global=cls.getMethod("getInstance").invoke(null);\n        Field field=cls.getDeclaredField("mViews");field.setAccessible(true);Object views=field.get(global);',
+         'if(wmgViewsField==null){Class<?> cls=Class.forName("android.view.WindowManagerGlobal");wmgInstance=cls.getMethod("getInstance").invoke(null);Field f=cls.getDeclaredField("mViews");f.setAccessible(true);wmgViewsField=f;} Object views=wmgViewsField.get(wmgInstance);'),
         ('warmerShowing=warmer;', '''mapReady=top!=null && "com.mnsoft.navi.NaviApp".equals(top.getClassName());
             restore.foreground(top!=null && "com.hkmc.system.app.rearcamera".equals(top.getPackageName()),top!=null);
             warmerShowing=warmer;'''),
@@ -325,24 +407,36 @@ def entry(folder):
                 if(restore.sample(SystemClock.elapsedRealtime(),state,
                     mapLayoutReady(state,priority),priority)){
                     // The stock handle toggles. Never toggle an already-open panel.
-                    if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==0)
-                        stockClose();
+                    if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==0 && stockClose())
+                        android.util.Log.i("K8Split","open: restore");
                 }
                 if(bootStateReady)saveOpen();
                 if(incoming&&state==0'''),
-        ('(bootStateReady&&closePolicy.onBoot(isNewBoot,open,false)) || ', ''),
+        # K8 1.0.64: never close the panel because another app/popup came on top of navigation. Stock already hides
+        # the split off navigation and shows it again on return; popups over navigation must keep the panel visible.
+        ('boolean close=(bootStateReady&&closePolicy.onBoot(isNewBoot,open,false)) || closePolicy.onForeground(navigationForeground,open,false);',
+         'boolean close=false;'),
         ('public void onStatus(String value) { status.setText(value);',
          '''public void onStatus(String value) {
                 if(value.isEmpty())widgetWaiting=0;
                 else if(widgetWaiting==0)widgetWaiting=SystemClock.elapsedRealtime();
                 status.setText(value);'''),
-        ('private void detach() {', 'private void detach() { widgetWaiting=0;'),
+        ('private void detach() {', 'private void detach() { widgetWaiting=0;overlayHost=null;'),
         ('updateReservation(root);', '''if(widgetWaiting!=0 && !displayingPhone && !displayingClimate &&
                             SystemClock.elapsedRealtime()-widgetWaiting>=4000L){
                         rejectedRoot=root;detach();ui.postDelayed(this,250);return;
                     }
                     updateReservation(root);
                     if(parent==null){ui.postDelayed(this,250);return;}'''),
+        ('if (candidate != parent || !cover.attached()) { detach(); attach((FrameLayout) candidate); }',
+         '''if (candidate != parent || !cover.attached()) {
+                        detach();
+                        if(Boolean.TRUE.equals(navigationForeground) && reservedRoot==null){
+                            updateReservation(root);
+                            if(root==rejectedRoot){ui.postDelayed(this,250);return;}
+                        }
+                        attach((FrameLayout) candidate);
+                    }'''),
         ('if (state != 1 || root == null', '''if (state != 1 || root == null) rejectedRoot=null;
                 if (state != 1 || root == null || root==rejectedRoot'''),
         ('if(!themeEnabled||!mediaBottom||cover.showingStock())', '''if(cover.showingStock()||!Boolean.TRUE.equals(navigationForeground))'''),
@@ -443,7 +537,15 @@ def cards(folder):
    if(lastValidTime!=0 && now-lastValidTime<1500)return;
    positionMs=durationMs=-1;
   }else lastValidTime=now;
-  elapsed.setText(clock(positionMs));''')
+  elapsed.setText(clock(positionMs));'''),
+        # 1.0.64: cache static sample PNG glyphs instead of Base64+PNG decoding on every onDraw frame.
+        ('private static android.graphics.Bitmap sampleBitmap(int id){',
+         '''private static final android.graphics.Bitmap[] SAMPLE_CACHE=new android.graphics.Bitmap[4];
+ private static android.graphics.Bitmap sampleBitmap(int id){
+  android.graphics.Bitmap cached=SAMPLE_CACHE[id];
+  if(cached!=null && !cached.isRecycled())return cached;'''),
+        ('return android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);}',
+         'cached=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);SAMPLE_CACHE[id]=cached;return cached;}'),
     ])
     climate = edited(base/'climate/ClimateCard.java', folder, [
         ('setBackgroundColor(light ? 0xff45545f : 0xff20242b);',
@@ -457,10 +559,36 @@ def cards(folder):
          'addView(title, new LayoutParams(-1, 84));'),
         ('LayoutParams p=new LayoutParams(0,76,1-2*side);p.setMargins(0,6,0,6);cell.addView(tile,p);',
          'LayoutParams p=new LayoutParams(0,70,1-2*side);p.setMargins(0,4,0,4);cell.addView(tile,p);'),
+        # 1.0.64: load Mobis-Regular.ttf once instead of 6~12 disk opens per ClimateCard.
+        ('private static TextView label(Context c, String text, int size) {',
+         '''private static final android.graphics.Typeface VEHICLE_REGULAR = loadVehicleFont();
+    private static android.graphics.Typeface loadVehicleFont() {
+        try { return android.graphics.Typeface.createFromFile("/system/fonts/Mobis-Regular.ttf"); }
+        catch(RuntimeException ignored) { return null; }
+    }
+    private static TextView label(Context c, String text, int size) {'''),
+        ('try {view.setTypeface(android.graphics.Typeface.createFromFile("/system/fonts/Mobis-Regular.ttf"));}\n        catch(RuntimeException ignored) { }',
+         'if (VEHICLE_REGULAR != null) view.setTypeface(VEHICLE_REGULAR);'),
     ])
     phone = edited(base/'phone/PhoneCard.java', folder, [
         ('setBackgroundColor(light?0xfff5f2f0:0xff20242b);',
          'setBackgroundColor(light?0xfff5f2f0:0xff1b1a1b);'),
+        # 1.0.64: cache Base64 PNG icons and stop re-decoding + setCompoundDrawables on every 1s poll render().
+        ('private Drawable transferIcon(boolean light){',
+         '''private static android.graphics.Bitmap TRANSFER_BMP, CALLER_BMP;
+ private static final android.graphics.Bitmap[] SAMPLE_BMPS=new android.graphics.Bitmap[4];
+ private int lastCallerIconState=Integer.MIN_VALUE, lastCallerIconColor;
+ private Drawable transferIcon(boolean light){'''),
+        ('byte[] bytes=android.util.Base64.decode("iVBORw0KGgoAAAANSUhEUgAAABEAAAAVCAYAAACg/AXsAAABW0lEQVR4nI2UvUoDQRSFv/wQCAQCVoKVIFhZ2FhZiM+QSptUtj6AhfgAFml9ABttbLWxCtgK2liIRRoFQZQEgnLkrrN6M5nd9YNhZ/bOnuGeuXdrkgCOgBVgAiwCLaANPIZ3XeAlzAfACI+kY83yLmmsYvp2sB9N4GtGFa7CicYU6EfxtWidifgPRsA20AA6bt850AvzdkrE8jfWgXvKyQyMqTuRKtpFgXpIw3irEJn8R2T22ubxHs2JmImE+ijjo0wk57VUgmLvvMhChci0KNB06cRFl6JW5Un+TLEKXIQ6sTEs6p1O3BOShpI+Xd+cSbp164OsgZ1IIyGS85CIXYfYkm/AbuKGToPhh4kUt/JJ09VHypPdpEM/B9ptLVu/1V25PzvjeuHdfoHIDTAG7nJjN38z/+PSeWLGei960d5MpGzsJA4wniTtSWrZvlr4x1Zhvm0ED07ijv4Gqvxdie9LSCoAAAAASUVORK5CYII=",android.util.Base64.DEFAULT);android.graphics.drawable.BitmapDrawable d=new android.graphics.drawable.BitmapDrawable(getResources(),android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length));',
+         'if(TRANSFER_BMP==null||TRANSFER_BMP.isRecycled()){byte[] bytes=android.util.Base64.decode("iVBORw0KGgoAAAANSUhEUgAAABEAAAAVCAYAAACg/AXsAAABW0lEQVR4nI2UvUoDQRSFv/wQCAQCVoKVIFhZ2FhZiM+QSptUtj6AhfgAFml9ABttbLWxCtgK2liIRRoFQZQEgnLkrrN6M5nd9YNhZ/bOnuGeuXdrkgCOgBVgAiwCLaANPIZ3XeAlzAfACI+kY83yLmmsYvp2sB9N4GtGFa7CicYU6EfxtWidifgPRsA20AA6bt850AvzdkrE8jfWgXvKyQyMqTuRKtpFgXpIw3irEJn8R2T22ubxHs2JmImE+ijjo0wk57VUgmLvvMhChci0KNB06cRFl6JW5Un+TLEKXIQ6sTEs6p1O3BOShpI+Xd+cSbp164OsgZ1IIyGS85CIXYfYkm/AbuKGToPhh4kUt/JJ09VHypPdpEM/B9ptLVu/1V25PzvjeuHdfoHIDTAG7nJjN38z/+PSeWLGei960d5MpGzsJA4wniTtSWrZvlr4x1Zhvm0ED07ijv4Gqvxdie9LSCoAAAAASUVORK5CYII=",android.util.Base64.DEFAULT);TRANSFER_BMP=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);}android.graphics.drawable.BitmapDrawable d=new android.graphics.drawable.BitmapDrawable(getResources(),TRANSFER_BMP);'),
+        ('byte[] bytes=android.util.Base64.decode("iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAABRUlEQVR4nL2VsUrEQBRFT9x2YUFZwXLFQoQFLbeztbWxFkEbW3/CbfwB0Q/wA2wsRNBG0GYtLaxkQT9AhCtZMjCGZPZlnHhgIDA3czJv3pBMEh5PwCbwDqyQmKyQjYD7qvk2ZAplUskWgFP+iUzSN9AJZJ6BrVQyWXKpyvhlyE1SycaG3GUKGXkVFeasyPx5MEd2bFzIsSepUzHf82UjVWMR3ciIu9SzikZ2oZo0iGM9cqEjo+uqXJJJxe4fDaXsSRpaG6TqsH1OUnYj3qhrlrU2ZEi6qBEutiFD0rRGuBF4ZxArqzu/nINSrl+a78bIQsK7Yv4wkPm1ln+pQ0yBPnEsAZ/lSx1iGbiOlH24B6ssZwfYjxQOm8rcfy3mr92NkTly4XmD/MPsJWODhHgFBnM+bEbsznxWiwV3gVvgDXgBtssl/wGeD6vo+Sln6AAAAABJRU5ErkJggg==",android.util.Base64.DEFAULT);android.graphics.drawable.BitmapDrawable d=new android.graphics.drawable.BitmapDrawable(getResources(),android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length));',
+         'if(CALLER_BMP==null||CALLER_BMP.isRecycled()){byte[] bytes=android.util.Base64.decode("iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAABRUlEQVR4nL2VsUrEQBRFT9x2YUFZwXLFQoQFLbeztbWxFkEbW3/CbfwB0Q/wA2wsRNBG0GYtLaxkQT9AhCtZMjCGZPZlnHhgIDA3czJv3pBMEh5PwCbwDqyQmKyQjYD7qvk2ZAplUskWgFP+iUzSN9AJZJ6BrVQyWXKpyvhlyE1SycaG3GUKGXkVFeasyPx5MEd2bFzIsSepUzHf82UjVWMR3ciIu9SzikZ2oZo0iGM9cqEjo+uqXJJJxe4fDaXsSRpaG6TqsH1OUnYj3qhrlrU2ZEi6qBEutiFD0rRGuBF4ZxArqzu/nINSrl+a78bIQsK7Yv4wkPm1ln+pQ0yBPnEsAZ/lSx1iGbiOlH24B6ssZwfYjxQOm8rcfy3mr92NkTly4XmD/MPsJWODhHgFBnM+bEbsznxWiwV3gVvgDXgBtssl/wGeD6vo+Sln6AAAAABJRU5ErkJggg==",android.util.Base64.DEFAULT);CALLER_BMP=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);}android.graphics.drawable.BitmapDrawable d=new android.graphics.drawable.BitmapDrawable(getResources(),CALLER_BMP);'),
+        ('private Drawable sampleIcon(int kind,int color){String[] icons={',
+         'private Drawable sampleIcon(int kind,int color){android.graphics.Bitmap image=SAMPLE_BMPS[kind];if(image==null||image.isRecycled()){String[] icons={'),
+        ('android.graphics.Bitmap image=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);android.graphics.drawable.BitmapDrawable icon=new android.graphics.drawable.BitmapDrawable(getResources(),image);',
+         'image=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);SAMPLE_BMPS[kind]=image;}android.graphics.drawable.BitmapDrawable icon=new android.graphics.drawable.BitmapDrawable(getResources(),image);'),
+        ('boolean active=state==CallState.ACTIVE;Drawable callerSymbol=active?null:callerIcon(getResources().getConfiguration().uiMode==0?0xff202b2e:name.getCurrentTextColor());if(callerSymbol!=null)callerSymbol.setBounds(0,0,dp(22),dp(22));name.setCompoundDrawables(callerSymbol,null,null,null);',
+         'boolean active=state==CallState.ACTIVE;int iconColor=getResources().getConfiguration().uiMode==0?0xff202b2e:name.getCurrentTextColor();int iconState=active?1:0;if(iconState!=lastCallerIconState||(!active&&iconColor!=lastCallerIconColor)){lastCallerIconState=iconState;lastCallerIconColor=iconColor;Drawable callerSymbol=active?null:callerIcon(iconColor);if(callerSymbol!=null)callerSymbol.setBounds(0,0,dp(22),dp(22));name.setCompoundDrawables(callerSymbol,null,null,null);}'),
     ])
     return [media, climate, phone]
 

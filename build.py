@@ -77,6 +77,7 @@ def build(sdk, jdk, output):
             apk.write(ROOT / "assets" / "navbar.html", "assets/navbar.html")
             apk.write(ROOT / "assets" / "corners.html", "assets/corners.html")
             apk.write(ROOT / "assets" / "naviskin.html", "assets/naviskin.html")
+            apk.write(ROOT / "assets" / "motion.js", "assets/motion.js")
             apk.write(ROOT / "assets" / "marquee.js", "assets/marquee.js")
             apk.write(ROOT / "assets" / "i18n.js", "assets/i18n.js")   # 1.0.0 다국어 엔진(빠져서 기기에서 언어가 안 바뀌었음)
             apk.write(ROOT / "assets" / "weather_icons.js", "assets/weather_icons.js")   # 1.0.19 날씨 아이콘(홈·지도 분할 화면 공용)
