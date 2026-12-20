@@ -404,8 +404,20 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     if (typeof v !== 'number') {
       setTxt(valEl, '--');
       setHidden(unitEl, true);
+    } else if (unit !== 1 && v <= 15.0) {
+      setTxt(valEl, 'LO');
+      setHidden(unitEl, true);
+    } else if (unit !== 1 && v >= 32.0) {
+      setTxt(valEl, 'HI');
+      setHidden(unitEl, true);
+    } else if (unit === 1 && (v < 50 ? Math.round(v * 9 / 5 + 32) : Math.round(v)) <= 59) {
+      setTxt(valEl, 'LO');
+      setHidden(unitEl, true);
+    } else if (unit === 1 && (v < 50 ? Math.round(v * 9 / 5 + 32) : Math.round(v)) >= 90) {
+      setTxt(valEl, 'HI');
+      setHidden(unitEl, true);
     } else {
-      var str = unit === 1 ? String(Math.round(v * 9 / 5 + 32)) : v.toFixed(1);
+      var str = unit === 1 ? String(Math.round(v < 50 ? v * 9 / 5 + 32 : v)) : v.toFixed(1);
       setTxt(valEl, str);
       setHidden(unitEl, false);
     }

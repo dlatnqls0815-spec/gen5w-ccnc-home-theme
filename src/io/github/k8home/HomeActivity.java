@@ -3747,7 +3747,7 @@ public class HomeActivity extends Activity {
             String next = "off".equals(cur) ? "rail" : "rail".equals(cur) ? "align" : "off";
             ThemePrefs.setSideClimateMode(this, next);
             syncFlags();
-            NavBarService.notifyOverlayPrefsChanged();
+            NavBarService.notifyOverlayPrefsChanged(this);
             toast("rail".equals(next) ? "분할화면 열림 시 우측 공조바(94px)를 표시하고 하단바 비율을 전환합니다."
                     : "align".equals(next) ? "HMG 공조바 연동: 하단바 나우플레이바와 분할 경계(1280px)만 맞춥니다."
                     : "사이드 공조바를 끄고 기본 전체 하단바(1920px)로 돌아갑니다.");

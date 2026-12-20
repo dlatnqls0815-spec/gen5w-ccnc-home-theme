@@ -315,8 +315,8 @@ body.side-climate-anim .bb-center,
 body.side-climate-anim .bb-pill,
 body.side-climate-anim .bb-pick,
 body.side-climate-anim .bb-media-zone {
-  -webkit-transition: left .24s cubic-bezier(.22, 1, .36, 1), width .24s cubic-bezier(.22, 1, .36, 1);
-  transition: left .24s cubic-bezier(.22, 1, .36, 1), width .24s cubic-bezier(.22, 1, .36, 1);
+  -webkit-transition: left .16s cubic-bezier(.22, 1, .36, 1), width .16s cubic-bezier(.22, 1, .36, 1);
+  transition: left .16s cubic-bezier(.22, 1, .36, 1), width .16s cubic-bezier(.22, 1, .36, 1);
 }
 </style>
 <script src="motion.js"></script>
@@ -1398,7 +1398,7 @@ body.side-climate-anim .bb-media-zone {
           document.body.classList.remove('side-climate-anim');
           if (routeActive) layoutRoute();
           if (window.K8Marquee && window.K8Marquee.scan) window.K8Marquee.scan();
-        }, 270);
+        }, 180);
       } else if (routeActive) {
         layoutRoute();
       }

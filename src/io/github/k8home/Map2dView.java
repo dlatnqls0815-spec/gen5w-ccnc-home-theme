@@ -298,6 +298,8 @@ final class Map2dView extends View {
         float width;
         /** 1.0.65: 이번 프레임에 이미 그렸으면 labelFrame. */
         int stamp;
+        /** 1.0.131: 건물 외곽 상자 가운데(bx,by)와 반폭·반높이(ex,ey), 단위 좌표. ex=ey=0 이면 점 이름표(장소). */
+        int bx, by, ex, ey;
     }
 
     // 1.0.65: 건물 이름이 나왔다 사라졌다 함(실차) — 프레임마다 처음부터 겹침을 다시 따져 비슷한 두 이름이 번갈아 이겼다.
@@ -599,6 +601,9 @@ final class Map2dView extends View {
         lastFixAt = now;
         retrace();
         if (hasDest && (guiding || turns != null)) checkDestRouteProgress(now);
+        else if (route != null && routeReady) {
+            if (Map2dRoute.hyp(toX - routeBuiltAtX, toY - routeBuiltAtY) * mpu >= 4.0) routeReady = false;
+        }
         if (stats) logSnapFix(x, y, heading);
         invalidate();
     }
@@ -1156,11 +1161,12 @@ final class Map2dView extends View {
         }
         if (totalN < 2) return;
 
-        // 1.0.111: 차 속도 고려 가까운 구간 우선 렌더 — 지나간 뒤쪽 점을 잘라내고,
-        // 현재 Base 화면 범위 + 속도 비례 전방 여유 안쪽 점만 Path 로 구성해 긴 경로(10~30km)에서도 1ms 안 유지.
+        // 1.0.111/1.0.131: 지나간 뒤쪽 경로선을 차량 현재 위치에서 바로 잘라 잔류를 없앤다(destPlan·일반 route 모두 적용).
         int startIdx = 0;
         int endIdx = totalN;
-        if (useDest && hasFix) {
+        boolean snapStartToCar = false;
+        double snapRelX = 0, snapRelY = 0;
+        if (hasFix) {
             double relCarX = toX - origX, relCarY = toY - origY;
             double bestD2 = Double.MAX_VALUE;
             int nearest = 0;
@@ -1169,20 +1175,57 @@ final class Map2dView extends View {
                 double d2 = dx * dx + dy * dy;
                 if (d2 < bestD2) { bestD2 = d2; nearest = i; }
             }
-            startIdx = Math.max(0, nearest - 1);
-            // 차 속도에 따른 전방 우선 구간 거리(최소 450m, 고속 2500m) + Base 반경
-            double spdMps = speed > 0 ? speed / 3.6 : 12.0;
-            double prioM = Math.max(450.0, Math.min(2500.0, spdMps * 35.0));
-            double baseHalfM = (b.size * 0.5 / b.scale) * b.mpu;
-            double maxDrawM = Math.max(prioM, baseHalfM + 260.0);
-            double accM = 0.0;
-            endIdx = startIdx + 1;
-            while (endIdx < totalN) {
-                double dx = p[endIdx * 2] - p[(endIdx - 1) * 2];
-                double dy = p[endIdx * 2 + 1] - p[(endIdx - 1) * 2 + 1];
-                accM += Math.sqrt(dx * dx + dy * dy) * b.mpu;
-                endIdx++;
-                if (accM >= maxDrawM) break;
+            double bestDistM = Math.sqrt(bestD2) * b.mpu;
+            if (bestDistM <= 45.0 && nearest < totalN - 1) {
+                // 가장 가까운 점과 다음 점 사이에 차가 있으면 차 위치로 시작점을 당겨 뒤쪽 꼬리를 제거한다
+                double sx = p[nearest * 2], sy = p[nearest * 2 + 1];
+                double nx = p[(nearest + 1) * 2], ny = p[(nearest + 1) * 2 + 1];
+                double vx = nx - sx, vy = ny - sy;
+                double seg2 = vx * vx + vy * vy;
+                double dot = (relCarX - sx) * vx + (relCarY - sy) * vy;
+                if (seg2 > 1e-12 && dot >= 0) {
+                    double t = Math.min(1.0, dot / seg2);
+                    snapStartToCar = true;
+                    snapRelX = sx + vx * t;
+                    snapRelY = sy + vy * t;
+                    startIdx = nearest;
+                } else if (nearest > 0) {
+                    double px = p[(nearest - 1) * 2], py = p[(nearest - 1) * 2 + 1];
+                    double pvx = sx - px, pvy = sy - py;
+                    double pseg2 = pvx * pvx + pvy * pvy;
+                    double pdot = (relCarX - px) * pvx + (relCarY - py) * pvy;
+                    if (pseg2 > 1e-12 && pdot >= 0) {
+                        double t = Math.min(1.0, pdot / pseg2);
+                        snapStartToCar = true;
+                        snapRelX = px + pvx * t;
+                        snapRelY = py + pvy * t;
+                        startIdx = nearest - 1;
+                    } else {
+                        startIdx = nearest;
+                    }
+                } else {
+                    startIdx = nearest;
+                }
+            } else {
+                // 경로 끝점에 닿았거나 경로에서 45m 넘게 떨어짐: 목적지 경로는 예전(1.0.111)처럼 가까운 점 한 칸 앞부터,
+                // 일반 경로는 잘라내지 않는다(멀리 벗어난 채로 경로가 되돌아오는 곳의 점을 '가장 가까운 점'으로 잡아 앞길을 지우는 것 방지).
+                startIdx = useDest || bestDistM <= 45.0 ? Math.max(0, nearest - 1) : 0;
+            }
+            if (useDest) {
+                // 차 속도에 따른 전방 우선 구간 거리(최소 450m, 고속 2500m) + Base 반경
+                double spdMps = speed > 0 ? speed / 3.6 : 12.0;
+                double prioM = Math.max(450.0, Math.min(2500.0, spdMps * 35.0));
+                double baseHalfM = (b.size * 0.5 / b.scale) * b.mpu;
+                double maxDrawM = Math.max(prioM, baseHalfM + 260.0);
+                double accM = 0.0;
+                endIdx = startIdx + 1;
+                while (endIdx < totalN) {
+                    double dx = p[endIdx * 2] - p[(endIdx - 1) * 2];
+                    double dy = p[endIdx * 2 + 1] - p[(endIdx - 1) * 2 + 1];
+                    accM += Math.sqrt(dx * dx + dy * dy) * b.mpu;
+                    endIdx++;
+                    if (accM >= maxDrawM) break;
+                }
             }
             routeBuiltAtX = toX;
             routeBuiltAtY = toY;
@@ -1196,8 +1239,10 @@ final class Map2dView extends View {
         double off = b.size / 2.0;
         for (int i = 0; i < n; i++) {
             int src = startIdx + i;
-            bp[i * 2] = (float) ((origX + p[src * 2] - b.ax) * b.scale + off);
-            bp[i * 2 + 1] = (float) ((origY + p[src * 2 + 1] - b.ay) * b.scale + off);
+            double rx = (i == 0 && snapStartToCar) ? snapRelX : p[src * 2];
+            double ry = (i == 0 && snapStartToCar) ? snapRelY : p[src * 2 + 1];
+            bp[i * 2] = (float) ((origX + rx - b.ax) * b.scale + off);
+            bp[i * 2 + 1] = (float) ((origY + ry - b.ay) * b.scale + off);
         }
 
         int confRel = Math.max(0, Math.min(n, confN - startIdx));
@@ -1377,7 +1422,8 @@ final class Map2dView extends View {
         double reachU = Math.sqrt(rx * rx + ry * ry) / scale;
         double px = pos[0], py = pos[1];
         Label[] labels = b.labels;
-        for (int pass = 0; pass < 2 && n < limit; pass++)
+        // 1.0.131: 0) 지난 프레임에 보인 이름, 1) 화면 안쪽 이름, 2) 가장자리로 밀어야 하는 건물 이름(남는 자리만)
+        for (int pass = 0; pass < 3 && n < limit; pass++)
         for (int li = b.labelFrom[Math.min(maxPrio, 16)]; li < labels.length; li++) {
             Label l = labels[li];
             if (l.prio > maxPrio) continue;
@@ -1385,11 +1431,27 @@ final class Map2dView extends View {
             if (l.stamp == labelFrame) continue;
             if (pass == 0 ? !wasShown(l) : false) continue;
             double ux = l.x - px, uy = l.y - py;
-            if (ux > reachU || ux < -reachU || uy > reachU || uy < -reachU) continue;
+            double reach = reachU + Math.max(l.ex, l.ey);
+            if (ux > reach || ux < -reach || uy > reach || uy < -reach) continue;
             float dx = (float) (ux * scale), dy = (float) (uy * scale);
             float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
             float half = l.width * 0.5f + 4;
-            if (sx - half < margin || sx + half > w - margin || sy - size < margin || sy + size > h - margin) continue;
+            float lo = margin + half, hi = w - margin - half, top = margin + size, bot = h - margin - size;
+            if (sx < lo || sx > hi || sy < top || sy > bot) {
+                if (pass == 1) continue;
+                // 1.0.131: 건물은 아직 화면에 걸쳐 있는데 이름 글자가 가장자리에 닿자마자 통째로 사라지던 문제 —
+                // 건물이 화면에 남아 있는 동안은 이름을 화면 안쪽으로 밀어 두고, 건물이 다 빠져나가면 지운다.
+                if ((l.ex | l.ey) == 0 || lo > hi || top > bot) continue;
+                float bdx = (float) ((l.bx - px) * scale), bdy = (float) ((l.by - py) * scale);
+                float bsx = carX + bdx * cos - bdy * sin, bsy = carY + bdx * sin + bdy * cos;
+                float ex = (float) (l.ex * scale), ey = (float) (l.ey * scale);
+                float rx2 = Math.abs(ex * cos) + Math.abs(ey * sin), ry2 = Math.abs(ex * sin) + Math.abs(ey * cos);
+                float cx = Math.max(lo, Math.min(hi, sx)), cy = Math.max(top, Math.min(bot, sy));
+                // 밀어 놓은 글자가 여전히 건물(화면 위 외곽 상자)에 닿아 있어야 한다
+                if (Math.abs(cx - bsx) > rx2 + half || Math.abs(cy - bsy) > ry2 + size * 0.75f) continue;
+                sx = cx;
+                sy = cy;
+            } else if (pass == 2) continue;
             probe.set(sx - half - 6, sy - size * 0.75f, sx + half + 6, sy + size * 0.75f);
             if (overlaps(probe)) continue;
             if (nameShown(l.text)) continue;
@@ -1668,12 +1730,12 @@ final class Map2dView extends View {
             scheduleDestRoute(false);
             return;
         }
-        // 차가 35m 넘게 전진했으면 지나간 뒤쪽 점을 잘라 Path 를 갱신(가까운 구간 우선)
-        if (Map2dRoute.hyp(toX - routeBuiltAtX, toY - routeBuiltAtY) * mpu >= 35.0) {
+        // 1.0.131: 차가 4m 이상 전진하면 지나간 뒤쪽 경로선을 즉시 잘라 잔류 방지.
+        if (Map2dRoute.hyp(toX - routeBuiltAtX, toY - routeBuiltAtY) * mpu >= 4.0) {
             routeReady = false;
         }
-        // 2초마다 순정 남은 거리·최대 5개 회전과 지속 대조(이탈 55m 또는 불일치 시 백그라운드 재탐색)
-        if (now - lastCrossCheckAt < 2000L) return;
+        // 1초마다 순정 남은 거리·최대 5개 회전과 지속 대조(재탐색 지연 축소)
+        if (now - lastCrossCheckAt < 1000L) return;
         lastCrossCheckAt = now;
         int firstM = -1;
         if (turns != null && turns.length > 0) {
@@ -1683,15 +1745,23 @@ final class Map2dView extends View {
         boolean stillOk = Map2dDestRoute.stillMatchesStock(dp, toX, toY, stockTotalMeters, turns, firstM, mpu);
         if (!stillOk) {
             scheduleDestRoute(false);
+        } else {
+            destRetryStreak = 0;
         }
     }
+
+    // 1.0.131: 순정과 어긋난 첫 재탐색은 1.2초 만에(표시 지연 축소), 다시 찾아도 계속 어긋나면(지도 자료에 없는 길 등)
+    // 2.5초 → 5초로 늘려 차 CPU 에서 길찾기를 쉬지 않고 돌리지 않게 한다. 순정과 맞으면·목적지/순정 재탐색이 바뀌면 처음으로.
+    private int destRetryStreak;
 
     /** 1.0.111: 전용 백그라운드 스레드(k8-map2d-route)로 목적지 직접 길찾기·재탐색을 요청한다. */
     private void scheduleDestRoute(boolean immediate) {
         final Map2dData d = data;
         if (!hasDest || !hasFix || d == null || (!guiding && turns == null)) return;
         long now = SystemClock.uptimeMillis();
-        if (!immediate && (destInFlight > 0 || now - lastDestReqAt < 2500L)) return;
+        long cooldown = destRetryStreak <= 0 ? 1200L : destRetryStreak == 1 ? 2500L : 5000L;
+        if (!immediate && (destInFlight > 0 || now - lastDestReqAt < cooldown)) return;
+        destRetryStreak = immediate ? 0 : destRetryStreak + 1;
         lastDestReqAt = now;
         destInFlight++;
         final int seq = ++destReqSeq;
@@ -2144,9 +2214,21 @@ final class Map2dView extends View {
             if (m == 0) continue;
             Label l = new Label();
             long sx = 0, sy = 0;
-            for (int k = 0; k < m; k++) { sx += pts[k * 2]; sy += pts[k * 2 + 1]; }
+            int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE;
+            for (int k = 0; k < m; k++) {
+                int px = pts[k * 2], py = pts[k * 2 + 1];
+                sx += px; sy += py;
+                if (px < x0) x0 = px;
+                if (px > x1) x1 = px;
+                if (py < y0) y0 = py;
+                if (py > y1) y1 = py;
+            }
             l.x = (int) (sx / m);
             l.y = (int) (sy / m);
+            l.bx = (int) (((long) x0 + x1) / 2);
+            l.by = (int) (((long) y0 + y1) / 2);
+            l.ex = (x1 - x0 + 1) / 2;
+            l.ey = (y1 - y0 + 1) / 2;
             l.text = name;
             l.kind = name.contains("아파트") ? 6 : 8;
             l.prio = name.contains("아파트") ? 5 : 4;

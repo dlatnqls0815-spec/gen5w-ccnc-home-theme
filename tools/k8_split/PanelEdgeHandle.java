@@ -273,9 +273,9 @@ final class PanelEdgeHandle {
                     if (pointer == e.getPointerId(0) && mod != null && mod.enabled()) {
                         float dx = e.getX() - x, dy = e.getY() - y;
                         int state = Settings.System.getInt(getContext().getContentResolver(), "split_screen_status", -1);
-                        boolean swipe = Math.abs(dx) >= (state == 1 ? 64 : 24) && Math.abs(dx) > Math.abs(dy) * 1.5f
+                        boolean swipe = Math.abs(dx) >= (state == 1 ? 36 : 24) && Math.abs(dx) > Math.abs(dy) * 1.5f
                                 && ((state == 0 && dx < 0) || (state == 1 && dx > 0));
-                        // K8 1.0.64: closing needs a clear 64 px push; a finger slipping on the edge no longer closes it.
+                        // K8 1.0.65: closing uses 36 px (64 px was too wide on the 80 px handle window).
                         if (swipe) { android.util.Log.i("K8Split", (state == 1 ? "close" : "open") + ": edge swipe"); stockPress(); }
                     }
                     pointer = -1;

@@ -62,32 +62,43 @@ def cover(folder):
         private final android.graphics.Paint clearRect=new android.graphics.Paint();
         private int cL,cT,cR,cB;
         private static final int INSET=12;
-        private int rail,railPid;
+        private int rail,railPid,rawRail,cfgRail=-1;
         private static final String RAIL_ACTION="io.github.k8home.SIDE_CLIMATE_RAIL";
         private android.content.BroadcastReceiver railReceiver;
         private boolean isHomeInstalled(android.content.Context c){
             try{c.getPackageManager().getPackageInfo("io.github.k8home",0);return true;}
             catch(Exception missing){return false;}
         }
+        private int effectiveRail(){
+            if(K8NoticeBridge.callActive() && rawRail==0)return 0;
+            return cfgRail>=0?cfgRail:rawRail;
+        }
         private int resolveRail(android.content.Context c,android.content.Intent i){
-            if(i==null){railPid=0;return 0;}
-            int r=Math.max(0,Math.min(200,i.getIntExtra("rail",0)));
+            if(i==null){railPid=0;rawRail=0;cfgRail=-1;return 0;}
+            int sr=i.getIntExtra("split_rail",-1);
+            int rr=Math.max(0,Math.min(200,i.getIntExtra("rail",0)));
             int p=i.getIntExtra("pid",0);
             railPid=p;
-            if(r<=0)return 0;
-            if(p>0)return new java.io.File("/proc/"+p).isDirectory()?r:0;
-            return isHomeInstalled(c)?r:0;
+            boolean alive=p>0?new java.io.File("/proc/"+p).isDirectory():isHomeInstalled(c);
+            if(!alive){rawRail=0;cfgRail=-1;return 0;}
+            rawRail=rr;
+            cfgRail=sr>=0?Math.max(0,Math.min(200,sr)):-1;
+            return effectiveRail();
         }
         private int railFromHome(android.content.Context c){
             try{
                 android.content.Intent last=c.getApplicationContext().registerReceiver(null,new android.content.IntentFilter(RAIL_ACTION));
                 return resolveRail(c,last);
-            }catch(RuntimeException e){railPid=0;return 0;}
+            }catch(RuntimeException e){railPid=0;rawRail=0;cfgRail=-1;return 0;}
         }
         void checkRailOwner(){
-            if(rail<=0 || exiting)return;
-            boolean alive=railPid>0?new java.io.File("/proc/"+railPid).isDirectory():isHomeInstalled(getContext());
-            if(!alive){rail=0;railPid=0;applyInset();}
+            if(exiting)return;
+            if(rail>0 || cfgRail>0 || rawRail>0){
+                boolean alive=railPid>0?new java.io.File("/proc/"+railPid).isDirectory():isHomeInstalled(getContext());
+                if(!alive){rail=0;railPid=0;rawRail=0;cfgRail=-1;applyInset();return;}
+            }
+            int next=effectiveRail();
+            if(next!=rail){rail=next;applyInset();}
         }
         private void applyInset(){
             int inset = rounded ? INSET : 0;
@@ -227,7 +238,7 @@ def entry(folder):
         // K8 1.0.57: stock popups held back at the source (K8PopupGuard, upstream UniversalEntry hooks).
         if("com.daudio.app.dipo".equals(app.packageName)){K8PopupGuard.dipo(m,app);return;}
         if("com.android.systemui".equals(app.packageName)){K8PopupGuard.systemUi(m,app);return;}
-        if("com.mobis.splitscreen.right".equals(app.packageName)){K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
+        if("com.mobis.splitscreen.right".equals(app.packageName)){VoiceSplitGate.install(m);VoiceSplitGate.setHold(m.enabled());K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
         ('private View reservedRoot;', '''private View reservedRoot;
     private View rejectedRoot;
     private long lastFullBar, widgetWaiting;
@@ -235,6 +246,8 @@ def entry(folder):
     private static final String MAP_CHECK="io.github.k8home.CHECK_MAP_LAYOUT";
     private static final String MAP_READY="io.github.k8home.MAP_LAYOUT_READY";
     private static final String NAVI_DAYNIGHT="com.mnsoft.navi.action.DAYNIGHT_CHANGED";
+    private static final String VOICE_STOCK_SCENE="kr.blackr.split.action.VOICE_STOCK_SCENE";
+    private long callGraceSince;
     private int naviNight=-1;
     private long requestedLayout,confirmedLayout,firstLayoutCheck;
     // 1.0.64: instant open/close detection, off-UI addon cache, lazy overlays, cached reflection/res ID.
@@ -295,6 +308,10 @@ def entry(folder):
     }
     private final android.content.BroadcastReceiver cameraReceiver=new android.content.BroadcastReceiver(){
         public void onReceive(android.content.Context c,android.content.Intent i){
+            if(VOICE_STOCK_SCENE.equals(i.getAction())){
+                VoiceSplitGate.release();
+                return;
+            }
             if(NAVI_DAYNIGHT.equals(i.getAction())){
                 android.os.Bundle ex=i.getExtras();
                 Object raw=ex==null?null:ex.get("daynight_status");
@@ -328,6 +345,7 @@ def entry(folder):
                     "dev.blackr.ccnc.shortcuts.CAMERA_VISIBILITY");
                 events.addAction(MAP_READY);
                 events.addAction(NAVI_DAYNIGHT);
+                events.addAction(VOICE_STOCK_SCENE);
                 context.registerReceiver(cameraReceiver,events,null,ui);
             }
             else context.unregisterReceiver(cameraReceiver);
@@ -336,9 +354,13 @@ def entry(folder):
     }
     private void manualClose(){
         if(restore.blocked())return;
-        if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1 && stockClose()){
-            android.util.Log.i("K8Split","close: user");
-            restore.close();saveOpen();
+        if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1){
+            if(stockClose()){
+                android.util.Log.i("K8Split","close: user");
+                restore.close();saveOpen();
+            }else{
+                android.util.Log.w("K8Split","close: stockClose failed");
+            }
         }
     }'''),
         # K8 1.0.64: every automatic toggle leaves one line, so a car log says why the panel closed or opened.
@@ -360,7 +382,7 @@ def entry(folder):
         }
         if(pickerHost==null)pickerHost='''),
         ('void onEnabled(ModContext m, boolean enabled) {',
-         'void onEnabled(ModContext m, boolean enabled) { edgeHandle.setEnabled(m, enabled); setCameraReceiver(enabled); if(!enabled && ui!=null)ui.removeCallbacks(openingScan);'),
+         'void onEnabled(ModContext m, boolean enabled) { VoiceSplitGate.setHold(enabled); edgeHandle.setEnabled(m, enabled); setCameraReceiver(enabled); if(!enabled && ui!=null)ui.removeCallbacks(openingScan);'),
         ('final boolean barVisible=observedVisible;',
          '''final boolean barVisible=observedVisible;
         long nowAddon=SystemClock.elapsedRealtime();
@@ -392,13 +414,27 @@ def entry(folder):
          'try { boolean opening=Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==0; boolean handled=target.dispatchTouchEvent(down); boolean ok=target.dispatchTouchEvent(up)&&handled; if(opening && ok)scanOpeningSoon(); return ok; } finally { down.recycle();up.recycle(); }'),
         ('Class<?> cls=Class.forName("android.view.WindowManagerGlobal");Object global=cls.getMethod("getInstance").invoke(null);\n        Field field=cls.getDeclaredField("mViews");field.setAccessible(true);Object views=field.get(global);',
          'if(wmgViewsField==null){Class<?> cls=Class.forName("android.view.WindowManagerGlobal");wmgInstance=cls.getMethod("getInstance").invoke(null);Field f=cls.getDeclaredField("mViews");f.setAccessible(true);wmgViewsField=f;} Object views=wmgViewsField.get(wmgInstance);'),
-        ('warmerShowing=warmer;', '''mapReady=top!=null && "com.mnsoft.navi.NaviApp".equals(top.getClassName());
+        ('final Boolean navForeground = top == null || warmer || "com.android.systemui".equals(top.getPackageName())\n                ? null : Boolean.valueOf("com.mnsoft.navi".equals(top.getPackageName()));',
+         '''final boolean voicePill = top != null && VoiceSkin.PACKAGE.equals(top.getPackageName()) && VoiceSplitGate.holding();
+        final Boolean navForeground = top == null || warmer || "com.android.systemui".equals(top.getPackageName())
+                ? null : voicePill ? Boolean.TRUE : Boolean.valueOf("com.mnsoft.navi".equals(top.getPackageName()));'''),
+        ('warmerShowing=warmer;', '''boolean voicePillTop=top!=null && VoiceSkin.PACKAGE.equals(top.getPackageName()) && VoiceSplitGate.holding();
+            if(!voicePillTop)mapReady=top!=null && "com.mnsoft.navi.NaviApp".equals(top.getClassName());
             restore.foreground(top!=null && "com.hkmc.system.app.rearcamera".equals(top.getPackageName()),top!=null);
             warmerShowing=warmer;'''),
         ('isNewBoot=newBoot.booleanValue();','''isNewBoot=newBoot.booleanValue();
                 restore.begin(isNewBoot,pages().getBoolean("k8_open",false));'''),
-        ('if (mod == null || !mod.enabled() || !active || callGuard == null',
-         'if (restore.blocked() || mod == null || !mod.enabled() || !active || callGuard == null'),
+        ('boolean incoming=phoneState.kind==kr.blackr.split.core.PhoneState.Kind.INCOMING && (phoneCapabilities&3)==3;\n            boolean activePhone=phoneState.kind==kr.blackr.split.core.PhoneState.Kind.ACTIVE&&phoneEndControl!=null&&phoneEndControl.canEnd();',
+         '''boolean homeCall=K8NoticeBridge.naviCallUi();
+            boolean incoming=!homeCall && phoneState.kind==kr.blackr.split.core.PhoneState.Kind.INCOMING && (phoneCapabilities&3)==3;
+            boolean activePhone=!homeCall && phoneState.kind==kr.blackr.split.core.PhoneState.Kind.ACTIVE&&phoneEndControl!=null&&phoneEndControl.canEnd();
+            boolean callOwned=homeCall || incoming || activePhone;
+            boolean stockCall=callGuard!=null && callGuard.stockRequired();
+            if(!stockCall || callOwned){callGraceSince=0;}
+            else if(callGraceSince==0){callGraceSince=SystemClock.elapsedRealtime();}
+            boolean callMustYield=stockCall && !callOwned && (phoneState.kind!=kr.blackr.split.core.PhoneState.Kind.INCOMING && phoneState.kind!=kr.blackr.split.core.PhoneState.Kind.ACTIVE) && (SystemClock.elapsedRealtime()-callGraceSince>=2500L);'''),
+        ('if (mod == null || !mod.enabled() || !active || callGuard == null || (callGuard.stockRequired()&&!incoming&&!activePhone) || SystemClock.elapsedRealtime()-lastConfig > 3500) {',
+         'if (restore.blocked() || mod == null || !mod.enabled() || !active || callGuard == null || callMustYield || SystemClock.elapsedRealtime()-lastConfig > 3500) {'),
         ('if(wanted && climateHostReady', 'if(!restore.blocked() && wanted && climateHostReady'),
         ('if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1)stockClose();',
          'manualClose();'),
@@ -466,7 +502,7 @@ def entry(folder):
         ('''                detach();
             } else {
                 View root = window(''', '''                gate(restore.blocked()?"camera":mod==null?"no-mod":!mod.enabled()?"mod-off":!active?"inactive"
-                    :callGuard==null?"no-guard":callGuard.stockRequired()?"call":"stale-config");
+                    :callGuard==null?"no-guard":callMustYield?"call":"stale-config");
                 detach();
             } else {
                 View root = window('''),
@@ -715,5 +751,5 @@ def sources(dump, folder):
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
     replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), *cards(folder)]}
-    return [replacements.get(p.name,p) for p in paths] + [HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'K8PopupGuard.java',
+    return [replacements.get(p.name,p) for p in paths] + [HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',
         *sorted((HERE/'notice').glob('*.java'))]

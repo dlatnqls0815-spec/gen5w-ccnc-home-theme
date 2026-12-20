@@ -5535,6 +5535,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 /* 홈 카드 제목: 8인치 미디어 카드는 단추 두 개(K8 크기)를 빼면 제목 칸이 약 120px 라 "미디어 정보 대…" 로 잘렸다.
    제목 줄은 단추보다 위에 있어(단추 위끝 54px, 제목 아래끝 46px) 단추 칸 위까지 넓혀 쓴다. 가수·앨범 줄은 그대로 단추 왼쪽. */
 .ar169.legacy .hcard-caption-main strong { right: -34.533vh; }
+/* 1.0.131(이슈 #16): 8인치 ccNC 테마 설정 — 가운데 칸(약 380px)에 제목과 선택 단추(최소 333px)가 한 줄로 안 들어가
+   제목이 27px 로 눌려 글자가 세로로 늘어졌다. 안 들어가는 줄만 단추를 아래 줄(오른쪽 정렬)로 내린다. 글자 크기는 K8 그대로. */
+.ar169 .detail-settings-row { -webkit-flex-wrap: wrap; flex-wrap: wrap; }
+.ar169 .detail-settings-row > .sl-seg-group { margin-left: auto; }
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>

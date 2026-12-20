@@ -129,8 +129,9 @@ final class ClimateRailView extends View {
         setClickable(true);
     }
 
-    /** 1.0.129: 34 → 96. 주행 중 풍량·온도를 누르다 손가락이 옆으로 조금 밀려도 분할이 닫히던 것 방지(확실히 밀 때만). */
-    private static final float SWIPE_REF = 96f;
+    /** 1.0.130: 공조바 폭 94px(화면 오른쪽 끝)에서 96px 는 닫기 불가 → 닫기 42px · 열기 56px + 수평 비율 1.6배. */
+    private static final float SWIPE_CLOSE_REF = 42f;
+    private static final float SWIPE_OPEN_REF = 56f;
     private float downX, downY;
     private boolean swiped;
 
@@ -272,7 +273,8 @@ final class ClimateRailView extends View {
             if (swiped) return true;
             // 1.0.88: 공조바를 옆으로 밀면 분할 화면 열기(왼쪽)·닫기(오른쪽). 누르기와 안 헷갈리게 가로로 확실히 밀 때만.
             float dx = xRef - downX, dy = yRef - downY;
-            if (Math.abs(dx) > SWIPE_REF && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+            float minDx = dx > 0f ? SWIPE_CLOSE_REF : SWIPE_OPEN_REF;
+            if (Math.abs(dx) >= minDx && Math.abs(dx) > Math.abs(dy) * 1.6f) {
                 swiped = true;
                 pressedZone = ZONE_NONE;
                 invalidate();

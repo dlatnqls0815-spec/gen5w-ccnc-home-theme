@@ -1,5 +1,55 @@
 # K8 Gen5W 홈
 
+## 1.0.131 · 이슈 #15·#16 다른 에이전트 수정분 검수·보정 (2026-12-20, PC·에뮬레이터 측정, 실차 미설치·미커밋)
+
+- **컴파일 오류 수정**: `Map2dView.setFix` 안 `mpu` 중복 선언(빌드 불가) → 기존 변수 사용.
+- **퀵 컨트롤 당기기**: 분할 때 띠 폭 480→800 으로 넓히며 당김 거리 기준(`QcPullView` s)도 1.7배 커지던 것 → 띠 폭 기준으로 나눠 원래 거리. 단, "분할 후 안 됨"의 원인은 미확정(원래 띠도 지도 가운데 640 을 덮고 있었음), 실차 확인 필요.
+- **8인치 ccNC 테마 설정(#16)**: 다른 에이전트의 글자 축소 규칙 10줄은 되돌림(1.0.126 "K8 과 같은 크기" 역행, "미디어 확" 잘림). 진짜 원인은 '테마 그래픽 스타일'·'테마 시계 표기' 줄 제목 칸이 27px 로 눌림(단추 최소 333px). `.ar169 .detail-settings-row` 에 `flex-wrap` + 단추 `margin-left:auto` → 안 들어가는 줄만 단추를 아래 줄로. PC Edge 측정 도구 `private/review131/probe8.cjs`(모든 탭 제목 칸·단추 넘침), 사진 `private/review131/settings-8in-fix.png`.
+- **HMG 연동 정렬(#15 "공조를 끄면 오른쪽 하단 빔")**: "align" 모드가 HMG 공조바(76) 있다고 가정하던 것 → HMG 분할 앱 공개 설정 `content://kr.blackr.customsplit.config` `snapshot`(읽기 전용, 호출자 제한 없음)의 `climate_rail && rail_covers_footer` 를 내비 진입·분할 열림·설정 변경 때 백그라운드(`helperActions`)로 읽어 실제로 있을 때만 76 비움(`NavBarService.hmgRailShown`, 읽기 실패 시 예전처럼 76).
+- **2D 지도 경로선(#16)**: 다시 계산 기준 35m→4m 는 에뮬레이터 `emu_map2d --list --stats --kmh 95` 비교로 유지 결정(35m: 평균 1.10ms·p95 1.95ms / 4m: 1.11ms·1.90ms, `private/review131/route/`). 일반 경로는 45m 넘게 벗어나면 자르지 않게(되돌아오는 길 점을 잡아 앞길 지움 방지), 끝점에서 선이 사라지지 않게 보정. 재탐색 요청 간격 1.2초는 첫 번째만, 계속 어긋나면 2.5→5초(`destRetryStreak`, 차 CPU 보호).
+- **근거 부족으로 남김(실차 로그 필요)**: 교차로 1시·3시 문구 판별(순정이 pn 에 "N시"를 주는지 미확인, 사용자는 계기판 같은 교차로 그림을 원함), HMG 분할 카드 왼쪽 끝과 나우플레잉 시작점(1280) 차이, HI 표시 때 차가 주는 실제 값.
+- **검사**: `c30_check` 0곳, `ar169_scale` 263, `legacy_clamp`, 빌드 통과. `bar_guard` 는 index.html 8인치 규칙 추가 뒤 다시 안 돌림(.ar169 전용이라 K8 영향 없음).
+
+## 1.0.131 · 전화 수신 때 사이드 공조바(94px)가 꺼지던 문제 수정 (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 미설치·미커밋)
+
+- **원인**: 1.0.117 `isSplitOpenForRail()`의 `if (PopupGuardService.callActive) return false;`와 `onCallModalYield()`(통화 시작 시 `emuSplitPinned=false`·`closeSplitPanel("call started")`)가 분할 모듈 종류와 상관없이 통화 중 공조바를 내렸다. HMG 분할 모듈은 통화 때도 분할 칸을 그대로 두는데(1.0.129 자동 닫힘 제거), 공조바만 꺼지고 하단바가 1920으로 늘어남.
+- **수정(`NavBarService.java`)**: 두 곳 모두 `ownSplitPanel()`(우리 분할 칸, 통화 때 순정 통화 화면에 양보)일 때만 숨김/닫기. HMG 모듈일 땐 공조바·하단바 1826 유지, 테마 통화 카드(`splitWidthPx`)와 모듈 카드(`overlay.py effectiveRail`, `rail>0` 이면 여백 유지)는 이미 공조바 앞에서 끝나므로 다른 곳 변경 없음.
+- **시험 도구 `tools/emu_call_rail.cjs`(신규)**: 가짜 `kr.blackr.customsplit`(빈 `SettingsActivity`) + `/data/hmgapi` 상태 파일로 HMG 모드를 흉내 내 A(HMG: 통화 전·중·후 공조바 유지·1826) / B(모듈 없음: 통화 중 숨김·1920, 기존 동작) 확인. 가짜 모듈 폴더 `private/emu/hmgfake/`(`fake.apk`·`state.json`·`mod.json`), 끝나면 지움. 경로에 한글이 있으면 `adb install` 이 실패하므로 `push` 후 `pm install` 사용.
+- **검증**: `c30_check` 0곳, `legacy_clamp` 통과, `bar_guard` 32화면 일치. 에뮬레이터 `CALL_RAIL_OK` 3회 연속(사진 `private/emu/call-rail-1.0.131*/`). 5580·5590 을 다른 작업이 쓰고 있어 새 AVD `k8-ccnc-3`(같은 설정, 빈 상태·포트 5600)에서 시험.
+- **실차 미확인**: 실제 HMG 모듈에서 통화 중 순정 분할이 계속 열려 있는지(닫히면 공조바도 정상적으로 같이 내려감), 순정 통화 사이드 팝업과 공조바 겹침.
+
+## 분할 모듈 1.0.66 작업본 · 내비 분할 위 순정 알림 배너 위치 (2026-12-20, 미빌드 배포·실차 미확인)
+
+- 실차 사진: "운전자 위치 기억" 배너가 내비 분할 칸 중간(y=95)에 떠 있음. y=95 는 홈 상단바(0..94) 아래 기준인데, 내비 위엔 테마 상단바가 없고 분할 카드가 y=12 부터 시작.
+- `notice/K8NoticeBridge` 500ms 주기에서 맨 앞이 `com.mnsoft.navi` 인지 읽어 `BluetoothConnectionNotice.overNavi` 설정 → `bannerGeometry` 가 내비 위에선 y=24(카드 안쪽 여백 12, 옆과 같음), 그 밖엔 기존 95/88. 공기청정 배너도 같은 함수라 함께 따라감.
+- `k8_split/build.py`·`check_upstream`(16개, K8_RESTORE_OK) 통과. pack 은 다른 창이 Home 1.0.131 묶음을 쓰는 중이라 파일 잠김으로 못 함 → 다음 1.0.66 빌드에 포함.
+
+## 1.0.131 · 홈 지도 건물 이름이 건물보다 먼저 사라지던 문제 (2026-12-20, 에뮬레이터 확인, 실차 미설치·미커밋)
+
+- **원인**: `Map2dView.placeLabels`가 이름 글자 상자가 화면 가장자리(여백)에 조금이라도 닿으면 이름을 통째로 버렸다 → 건물은 아직 화면에 걸쳐 있는데 이름만 먼저 사라짐.
+- **수정**: 건물 이름표에 건물 외곽 상자(`Label.bx/by/ex/ey`, `tileLabels`에서 계산)를 넣고, 가장자리에 걸리면 이름을 화면 안쪽으로 밀어 둔다. 밀린 글자가 건물(회전 반영한 화면 외곽 상자)에 더 이상 안 닿으면 그때 지운다. 순서는 0) 지난 프레임에 보인 이름 1) 화면 안쪽 이름 2) 밀어야 하는 이름(남는 자리만) → 가운데 이름이 밀려나지 않음. 점 이름표(역·병원·동네)는 예전과 같음. 화면 밖 판정 거리도 건물 크기만큼 넓힘.
+- **확인**: 에뮬레이터 `emu_map2d.cjs --at 37.56620,126.97724,0` 비교 `captures/label131/before-1.0.130.png`·`after-1.0.131.png`(위·오른쪽 가장자리 건물 이름 3개 추가, 가운데 이름 그대로), 주행 시험 오류 0. `c30_check` 0곳, `legacy_clamp` 통과, `bar_guard` 32화면 일치. 시험 APK `build/k8home-1.0.131-label.apk`.
+- **실차 미확인**: 주행 중 가장자리 이름이 미끄러지듯 따라가는 체감·깜빡임.
+
+## 1.0.130 (분할 모듈 1.0.65) · 실차 제보 3건 수정(분할화면 닫기 불가 · 비율 동기화 지연 · 홈↔내비 동시 전환) (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 미설치·미커밋)
+
+- **1. 분할화면 닫기 불가 수정(3개 닫기 경로 전원 복구)**:
+  - **핵심 원인**: `NavBarService.syncClimateRail()`이 분할 열림 시 `railOwnsEdge=true`로 `requestSplitButton(false)`를 호출해 `SS_Button_Window`를 숨겼고, 이로 인해 HMG 분할(`!ownSplitPanel`)에서 왼쪽 손잡이(`PanelEdgeHandle`)와 카드 오른쪽 스와이프 닫기(`StockPanelEntry.stockClose()`)가 동시에 차단된 상태에서 `ClimateRailView.SWIPE_REF=96px`(폭 94px 우측 끝 칸에서 도달 불가)까지 겹쳐 닫기 경로 3종이 모두 막힘.
+  - **수정**:
+    - `NavBarService.java`: `railOwnsEdge = ownSplitPanel();`로 제한(HMG 분할 열림 시 `SS_Button_Window`는 왼쪽 `x=1200..1280`에 있어 공조바와 안 겹치므로 유지).
+    - `ClimateRailView.java`: `SWIPE_REF=96f` → `SWIPE_CLOSE_REF=42f`(오른쪽 닫기)·`SWIPE_OPEN_REF=56f`(왼쪽 열기) + 수평 우세 비율 `1.6배`로 오터치 방지·닫기 복구.
+    - `tools/k8_split/PanelEdgeHandle.java`: 닫기 문턱값 `64 → 36px`(열기 24 유지). `overlay.py` `manualClose()` 실패 경고 로그 보강.
+- **2. 하단바·분할화면 비율 맞춤 지연 제거**:
+  - `NavBarService.java`: `Settings.System.getUriFor("split_screen_status")` `ContentObserver`(`splitStatusObserver`) 등록으로 기존 최대 400ms 폴링 대기 제거 + `onStockSplitOnOff` 중복 상태 조기 반환.
+  - `NavBarService.tellSplitRail()`에 알림용 `rail`(현재 표시 폭 `0/94`)과 별도로 분할 예약 폭 `split_rail`(`ThemePrefs.sideClimateRailRef`)을 함께 송신하고, `overlay.py` `StockPanelCover.resolveRail()`이 `split_rail`을 우선 읽도록 변경 → 열기 첫 프레임(0ms)부터 522px로 열려 616↔522px 튐 제거.
+  - `RAIL_ANIM_MS` `240 → 160ms`, `RAIL_SHRINK_DELAY_MS` `260 → 170ms`, `assets/navbar.html` `side-climate-anim` `0.24s → 0.16s`(정지 상태·`bar_guard` 0px 영향).
+- **3. 홈↔내비 전환 시 하단바·공조바 동시 켜짐/꺼짐 동기화**:
+  - **내비 진입(`attach()`)**: `syncSplitStatusFromSettings()`로 실제 분할 상태를 먼저 동기화해 첫 프레임부터 정확한 창 폭(`1920` 또는 `1826`)을 잡고, 하단바(`rowParams.alpha=0`)·공조바(`syncClimateRail(false)`, `translationX=0`, `alpha=0`)를 함께 붙인 뒤 `setSideClimate` JS 적용 콜백(최대 100ms 안전장치) 직후 단일 `entryFadeIn`(140ms)으로 동시 페이드인.
+  - **홈 복귀(`beginExitToHome()` → `completeHomeHandoff()`)**: `removeClimateRail()` 즉시 제거 대신 `freezeClimateRailForHandoff()`로 터치만 막고 유지(조기 `tellSplitRail(0)` 차단), `homeFadeOut`에서 하단바·공조바 `alpha`를 동시에 `1→0` 크로스페이드한 뒤 `endSession()`에서 함께 제거(후방/화면꺼짐 P1 안전 컷오프는 기존 0ms 즉시 제거 유지).
+- **검증**: PC `c30_check` 0곳, `ar169_scale` 263, `legacy_clamp` 0건, `bar_guard` 32화면 일치, `motion_check` `MOTION_OK`, `k8_split` `build`·`check_upstream`(16+`K8_RESTORE_OK`)·`verify --self-test`·`pack`·`check_packages`(`K8_PACKAGES_OK`). Android 4.4 에뮬레이터(`emulator-5580`) `emu_scenario_suite.cjs` **`SCENARIO_SUITE_OK`**(S1 3/3·S2 3/3·S3 15/15·S4 10/10·S5 3/3·S6 20초 소크 동일 PID `5273`, 크래시/ANR 0건, `private/emu/suite-1.0.130/` 육안 검수).
+- **산출물(`deliverables/검수전/`, 실차 미설치)**: `k8home-1.0.130.apk`(`c7c76e4e…0bd04b`), `Home-NEMESIS-1.0.130-USB.zip`(`fc41df57…bdeecca`), `Split-Optional-NEMESIS-1.0.65-USB.zip`(`22f718de…f0e6d96`), `AllInOne-NEMESIS-1.0.130-USB.zip`(`fce7200b…21b182b`). 로컬 ADB 스크립트 `private/install_car_1.0.130.ps1` `-DryRun` 통과.
+- **실차 미확인**: 실차 3개 경로(손잡이·카드 스와이프·공조바 스와이프) 분할 닫기, 첫 프레임 비율 정합, 홈↔내비 동시 페이드 체감.
+
 ## 1.0.129 (분할 모듈 1.0.64) · HMG 분할 자동 닫힘 방지 + HMG 분할 열기·닫기 랙 최적화 + 1.0.128 모션 통합 (2026-12-20, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
 
 - **HMG 분할이 가끔 혼자 닫히던 문제 수정**:

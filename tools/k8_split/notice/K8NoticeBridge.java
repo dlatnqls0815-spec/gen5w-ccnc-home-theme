@@ -42,6 +42,11 @@ final class K8NoticeBridge {
     /** 1.0.62: 홈 OverlayCoordinator / CallPopupHost 가 알려 주는 안전(후방·화면꺼짐)·통화 차단 상태. */
     private static volatile boolean safetyBlocked;
     private static volatile boolean callActive;
+    /** 1.0.66: 홈 NavBarService 가 내비 위 통화 배너/분할 카드를 직접 담당 중인지. */
+    private static volatile boolean naviCallUi;
+
+    static boolean callActive() { return callActive; }
+    static boolean naviCallUi() { return naviCallUi; }
 
     private K8NoticeBridge() {}
 
@@ -88,7 +93,9 @@ final class K8NoticeBridge {
                         if (reply != null) {
                             if (reply.containsKey("safety_blocked")) safetyBlocked = reply.getBoolean("safety_blocked", false);
                             if (reply.containsKey("call_active")) callActive = reply.getBoolean("call_active", false);
+                            if (reply.containsKey("navi_call_ui")) naviCallUi = reply.getBoolean("navi_call_ui", false);
                         }
+                        BluetoothConnectionNotice.overNavi = naviInFront(context);
                         BluetoothNoticeHost.State s = on ? evidence(mod, context) : null;
                         readyAt = s != null && s.permitted && s.layout != null && s.layout.valid() ? SystemClock.elapsedRealtime() : 0;
                         airAllowed = s != null && s.permitted;
@@ -134,6 +141,16 @@ final class K8NoticeBridge {
             host = null;
             Log.w(TAG, "stock notice host unavailable: " + failure);
         }
+    }
+
+    /** K8 1.0.66: stock navigation on top (same check as StockPanelEntry.readForegroundActivity). */
+    private static boolean naviInFront(Context context) {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks = am == null ? null : am.getRunningTasks(1);
+            return tasks != null && !tasks.isEmpty() && tasks.get(0).topActivity != null
+                && "com.mnsoft.navi".equals(tasks.get(0).topActivity.getPackageName());
+        } catch (RuntimeException e) { return false; }
     }
 
     /** Banner allowed unless the module is off, reverse camera/screen-off is active, or a call is active. */

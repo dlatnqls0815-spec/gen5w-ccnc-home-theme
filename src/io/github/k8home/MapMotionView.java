@@ -254,10 +254,13 @@ final class MapMotionView extends View {
         palAlertSub = alertSub;
     }
 
-    /** 순정 아이콘 번호 → 화살표 종류. 모르는 번호는 안내 글자(pn)로 고른다(실차 로그 2026-12-03·12-12). */
+    /** 순정 아이콘 번호 → 화살표 종류. 모르는 번호·시계 방향 안내(1시·3시·9시 등)는 안내 글자(pn)로 고른다(1.0.131). */
     static int turnKindFor(int ico, String pn) {
+        String t = pn == null ? "" : pn.replace(" ", "");
+        int fromText = turnKindFromText(t);
         switch (ico) {
-            case 0: case 35: case 40: case 50: return TURN_STRAIGHT;   // 직진·IC / 고가차도·지하차도 진입 / 요금소
+            case 0: return (fromText != TURN_NONE && fromText != TURN_OTHER) ? fromText : TURN_STRAIGHT;
+            case 35: case 40: case 50: return TURN_STRAIGHT;   // IC / 고가차도·지하차도 진입 / 요금소
             case 1: return TURN_LEFT;
             case 2: return TURN_RIGHT;
             case 3: return TURN_KEEP_LEFT;    // 왼쪽 방향
@@ -266,10 +269,19 @@ final class MapMotionView extends View {
             case 103: case 115: return TURN_DEST;
             default: break;
         }
-        String t = pn == null ? "" : pn.replace(" ", "");
+        return fromText != TURN_NONE ? fromText : TURN_OTHER;
+    }
+
+    private static int turnKindFromText(String t) {
+        if (t == null || t.isEmpty()) return TURN_NONE;
         if (t.indexOf("U턴") >= 0 || t.indexOf("유턴") >= 0) return TURN_UTURN;
         if (t.indexOf("좌회전") >= 0) return TURN_LEFT;
         if (t.indexOf("우회전") >= 0) return TURN_RIGHT;
+        if (t.indexOf("11시") >= 0 || t.indexOf("10시") >= 0) return TURN_KEEP_LEFT;
+        if (t.indexOf("12시") >= 0) return TURN_STRAIGHT;
+        if (t.indexOf("1시") >= 0 || t.indexOf("2시") >= 0) return TURN_KEEP_RIGHT;
+        if (t.indexOf("3시") >= 0 || t.indexOf("4시") >= 0 || t.indexOf("5시") >= 0) return TURN_RIGHT;
+        if (t.indexOf("7시") >= 0 || t.indexOf("8시") >= 0 || t.indexOf("9시") >= 0) return TURN_LEFT;
         if (t.indexOf("왼쪽") >= 0) return TURN_KEEP_LEFT;
         if (t.indexOf("오른쪽") >= 0) return TURN_KEEP_RIGHT;
         if (t.indexOf("직진") >= 0) return TURN_STRAIGHT;
@@ -277,12 +289,32 @@ final class MapMotionView extends View {
         return TURN_OTHER;
     }
 
-    /** 방면 이름(dn) → 없으면 교차로·시설 이름(pn, 좌회전 같은 회전 낱말이면 뺌) → 시설 종류(tn). */
+    private static String extractFacilityTag(String pn, String tn) {
+        String src = (tn != null ? tn : "") + " " + (pn != null ? pn : "");
+        if (src.indexOf("하이패스") >= 0) return "하이패스";
+        if (src.indexOf("톨게이트") >= 0) return "톨게이트";
+        if (src.indexOf("요금소") >= 0) return "요금소";
+        if (src.indexOf("지하차도") >= 0) return "지하차도";
+        if (src.indexOf("고가차도") >= 0) return "고가차도";
+        if (src.indexOf("고가") >= 0) return "고가차도";
+        return "";
+    }
+
+    /** 방면 이름(dn) → 없으면 교차로·시설 이름(pn) → 시설 종류(tn). 지하차도·고가차도·톨게이트·하이패스 표기 보강(1.0.131). */
     static String turnLabel(String pn, String dn, String tn) {
-        if (dn != null && !dn.trim().isEmpty()) return dn.trim();
+        String fac = extractFacilityTag(pn, tn);
+        String d = dn == null ? "" : dn.trim();
+        if (!d.isEmpty()) {
+            if (!fac.isEmpty() && d.indexOf(fac) < 0) return d + " · " + fac;
+            return d;
+        }
         String p = pn == null ? "" : pn.trim();
-        if (!p.isEmpty() && !p.matches("(좌회전|우회전|직진|U ?턴|왼쪽 방향|오른쪽 방향)")) return p;
-        return tn == null ? "" : tn.trim();
+        if (!p.isEmpty() && !p.matches("(좌회전|우회전|직진|U ?턴|왼쪽 방향|오른쪽 방향)")) {
+            if (!fac.isEmpty() && p.indexOf(fac) < 0) return p + " · " + fac;
+            return p;
+        }
+        String t = tn == null ? "" : tn.trim();
+        return !t.isEmpty() ? t : fac;
     }
 
     /** 1.0.43: 회전 안내. ico < 0 이면 숨김. 같으면 다시 그리지 않는다. */

@@ -245,6 +245,8 @@ final class ClimateState {
         if (Double.isNaN(val) || val <= 0.0 || val > 100.0) return "--°";
         if (unit == 1) {
             long f = val < 50.0 ? Math.round(val * 9.0 / 5.0 + 32.0) : Math.round(val);
+            if (f <= 59) return "LO";
+            if (f >= 90) return "HI";
             return f + "°";
         }
         if (val <= 15.0) return "LO";

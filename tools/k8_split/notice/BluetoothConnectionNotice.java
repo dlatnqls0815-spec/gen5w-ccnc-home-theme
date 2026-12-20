@@ -62,6 +62,8 @@ final class BluetoothConnectionNotice {
     static final int MAX_STACK=3,STACK_GAP=12;
     /** K8 1.0.62: 공기청정 배너(AirCleaningNotice)가 상단 y=95 를 점유 중일 때 일반 알림 스택이 그 아래로 내려오도록 예약하는 높이(px). */
     private static int airReserveHeight;
+    /** K8 1.0.66: the stock navigation is in front (no theme top bar over the right area). Set by K8NoticeBridge. */
+    static volatile boolean overNavi;
     private int stackTop,stackHeight;
     static int nextStackY(int top){
         int y=top+airReserveHeight;
@@ -336,8 +338,10 @@ final class BluetoothConnectionNotice {
         int[] panel=panelGeometry(640,720,requested.railWidth,requested.panelHeight,requested.rounded);
         if(panel==null)return null;
         // K8 1.0.60: clear the 0..94 px top bar (clock sits at y=26..64) and align flush with the home card top (y=95).
+        // K8 1.0.66: over the navigation there is no top bar — the split card starts at the top (y=12), so the
+        // banner sits at its top with the same 12 px inset as the sides (실차 사진 2026-12-20, 중간에 떠 보임).
         int x=requested.rounded?24:12;
-        int y=requested.rounded?95:88;
+        int y=overNavi?x:(requested.rounded?95:88);
         return new int[]{x,y,640-requested.railWidth-x,y+BANNER_HEIGHT};
     }
     static final int BANNER_HEIGHT=156;

@@ -23,6 +23,7 @@ public final class CallPopupHost extends ContentProvider {
     private static final long FRESH_MS = 2000L;
 
     private static volatile boolean homeWants;
+    private static volatile boolean naviWants;
     private static volatile long seenAt = -1L;
     private static volatile int seenMask;
     private static volatile long seenSession;
@@ -31,6 +32,9 @@ public final class CallPopupHost extends ContentProvider {
 
     /** 홈 화면이 순정 팝업 대신 자기 배너를 보여 줄 수 있는지(HomeActivity 가 갱신). */
     static void setHomeWants(boolean wants) { homeWants = wants; }
+
+    /** 1.0.131: 내비 화면이 순정 수신 팝업·순정 전화 분할 대신 테마 통화 배너/카드를 보여 줄 수 있는지(NavBarService 가 갱신). */
+    static void setNaviWants(boolean wants) { naviWants = wants; }
 
     /**
      * 1.0.102: HMG K8 분할 모듈의 전화 훅이 살아 있는지(0.6초마다 묻는다 → 2초 안에 물었으면 살아 있음).
@@ -54,9 +58,9 @@ public final class CallPopupHost extends ContentProvider {
             && seenSession > 0 && (seenMask & (1 << (action - 1))) != 0;
     }
 
-    /** 사용자가 홈 배너 단추를 눌렀을 때만. 훅이 받을 수 없으면 false(호출 측 폴백). */
+    /** 사용자가 홈·내비 통화 배너 단추를 눌렀을 때만. 훅이 받을 수 없으면 false(호출 측 폴백). */
     static boolean request(int action) {
-        if (!homeWants || !canAct(action)) return false;
+        if ((!homeWants && !naviWants) || !canAct(action)) return false;
         synchronized (CallPopupHost.class) {
             command = action;
             commandAt = SystemClock.elapsedRealtime();
@@ -99,6 +103,7 @@ public final class CallPopupHost extends ContentProvider {
             Bundle reply = new Bundle();
             reply.putBoolean("safety_blocked", OverlayCoordinator.isSafetyBlocked());
             reply.putBoolean("call_active", OverlayCoordinator.isCallActive() || PopupGuardService.callActive);
+            reply.putBoolean("navi_call_ui", naviWants);
             return reply;
         }
         boolean sender = false;
@@ -131,6 +136,7 @@ public final class CallPopupHost extends ContentProvider {
             Bundle out = new Bundle();
             out.putBoolean("safety_blocked", OverlayCoordinator.isSafetyBlocked());
             out.putBoolean("call_active", OverlayCoordinator.isCallActive() || PopupGuardService.callActive);
+            out.putBoolean("navi_call_ui", naviWants);
             return out;
         }
         if ("osd_guard".equals(method)) {
@@ -148,7 +154,7 @@ public final class CallPopupHost extends ContentProvider {
         seenMask = session > 0 ? mask : 0;
         seenSession = seenMask == 0 ? 0L : session;
         Bundle out = new Bundle();
-        boolean hide = homeWants;
+        boolean hide = homeWants || naviWants;
         out.putBoolean("hide", hide);
         synchronized (CallPopupHost.class) {
             int next = 0;
