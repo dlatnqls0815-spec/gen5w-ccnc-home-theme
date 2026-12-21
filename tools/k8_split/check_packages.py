@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert set(usb.namelist()) == {'NEMESIS.data', base}
     home = checked(usb.read(base))
     assert set(home.namelist()) == {'NEMESIS.data','app/k8-home.apk','svc/keys.sh',
-                                    'scripts/postinstall.sh','bin/k8home-keys.dex'}
+                                    'scripts/postinstall.sh','scripts/preuninstall.sh','bin/k8home-keys.dex'}
     assert b'depends=' not in home.read('NEMESIS.data')
     extra = checked((DEST/EXTRA).read_bytes())
     listing = extra.read('NEMESIS.data').decode()

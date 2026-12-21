@@ -1326,6 +1326,7 @@ public class HomeActivity extends Activity {
         filter.addAction(Intent.ACTION_TIME_CHANGED);
         filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(mediaReceiver, filter);
+        adoptLatestMedia();
         route = StockRoute.of(this);
         route.start(routeListener);
         phone.start();
@@ -1351,6 +1352,23 @@ public class HomeActivity extends Activity {
             stopService(new Intent(this, NavBarService.class));
         }
         CornerService.sync(this);
+    }
+
+    /**
+     * 1.0.142: 홈이 가려진 동안(내비·다른 앱) 홈은 곡 방송을 못 받는다. 늘 떠 있는 PopupGuardService 가 받은 곡이 지금 홈 곡과
+     * 다르면 바로 그 곡으로 맞추고, 표지는 CoverStore(하단바·분할 칸이 찾은 표지)에서 즉시 가져온다. 순정이 REQUEST 에
+     * 답하면 같은 곡이라 다시 그리지 않는다. USB 는 다이얼 탐색 판정이 홈에만 있어 기존대로 REQUEST 답을 기다린다.
+     */
+    private void adoptLatestMedia() {
+        StockMedia live = PopupGuardService.latestMedia();
+        if (live == null || live.title.isEmpty() || live.placeholderTitle || "usb".equals(live.source)) return;
+        if (live.source.equals(media.source) && live.title.equals(media.title) && live.artist.equals(media.artist)) return;
+        Log.i("K8Home", "home back: latest track from guard " + live.source + " '" + live.title + "'");
+        if (!media.source.equals(live.source)) transport.close();
+        media = live;
+        if (coverArt != null) coverArt.update(media, 0);
+        uiHandler.removeCallbacks(syncMediaSoon);
+        uiHandler.postDelayed(syncMediaSoon, 40);
     }
 
     private void openPendingHome() {

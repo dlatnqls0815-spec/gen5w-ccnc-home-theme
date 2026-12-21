@@ -62,6 +62,9 @@ final class EmuStock {
         public boolean removeBtnOffScreen(String name, boolean a, boolean b) { return true; }
         public boolean isSSOsdShowing(int type) { return false; }
 
+        /** 1.0.142 시험: 알림 없이 상태만 바꾼다(알림은 시험이 따로 겹쳐 보냄). */
+        void setQuiet(boolean on) { userOn = on; }
+
         private boolean change(boolean on) {
             boolean was = userOn;
             userOn = on;

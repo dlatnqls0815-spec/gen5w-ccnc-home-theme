@@ -18,6 +18,13 @@ import java.lang.reflect.Method;
  * panel. With VoiceSkin showing the pill at the top, holding VR_START keeps the HMG split widget
  * visible, and only hands VR_START over late when VoiceSkin broadcasts VOICE_STOCK_SCENE
  * (e.g. route result list / confirmation screen). Split screen process, UI thread.
+ *
+ * K8 1.0.70 (car report 2026-12-21: "음성명령 장소 선택 시 분할화면이 안 사라짐"): the stock SplitScreenHome only logs
+ * VR_START ("Received ACTION_VR_START original", v.cz) and switches its view on VR_ACTIVITY_BEGIN (SplitHandler /
+ * RestoreViewId / mSlidingView, ss.dump.txt 0x0679b6..). The gate kept only the first held start intent (VR_START) and
+ * dropped the VR_ACTIVITY_BEGIN that followed, so release() handed over VR_START alone and the split stayed over the
+ * stock place list. Now every held start action is kept once, in arrival order, and all are handed over. A release that
+ * comes before any start (VOICE_STOCK_SCENE racing VR_START) arms the gate so the next starts pass straight through.
  */
 final class VoiceSplitGate {
     static final String START = "com.mobis.intent.action.VR_START";
@@ -113,8 +120,10 @@ final class VoiceSplitGate {
 
     static final class Gate extends BroadcastReceiver {
         final BroadcastReceiver original;
-        Intent held;
+        Intent held;   // first held start (holding() test)
         Context heldContext;
+        final java.util.ArrayList<Intent> heldAll = new java.util.ArrayList<Intent>();
+        final java.util.ArrayList<Context> heldContexts = new java.util.ArrayList<Context>();
         boolean forwarded;
 
         Gate(BroadcastReceiver original) { this.original = original; }
@@ -123,13 +132,12 @@ final class VoiceSplitGate {
             String action = intent == null ? null : intent.getAction();
             if (isStartAction(action) && holdEnabled) {
                 if (forwarded) { pass(context, intent); return; }
-                if (held == null || START.equals(action)) { held = intent; heldContext = context; }
+                hold(context, intent, action);
                 return;
             }
             if (isEndAction(action)) {
                 boolean wasForwarded = forwarded;
-                held = null;
-                heldContext = null;
+                clearHeld();
                 forwarded = false;
                 if (wasForwarded || !holdEnabled) pass(context, intent);
                 return;
@@ -138,14 +146,36 @@ final class VoiceSplitGate {
             pass(context, intent);
         }
 
-        void release() {
-            Intent i = held;
-            Context c = heldContext;
+        /** One per action (a repeated action replaces its earlier copy in place), arrival order kept. */
+        private void hold(Context context, Intent intent, String action) {
+            for (int k = 0; k < heldAll.size(); k++) {
+                Intent h = heldAll.get(k);
+                if (h != null && action != null && action.equals(h.getAction())) {
+                    heldAll.set(k, intent);
+                    heldContexts.set(k, context);
+                    if (k == 0) { held = intent; heldContext = context; }
+                    return;
+                }
+            }
+            heldAll.add(intent);
+            heldContexts.add(context);
+            if (held == null) { held = intent; heldContext = context; }
+        }
+
+        private void clearHeld() {
             held = null;
             heldContext = null;
-            if (i == null) return;
+            heldAll.clear();
+            heldContexts.clear();
+        }
+
+        void release() {
+            java.util.ArrayList<Intent> intents = new java.util.ArrayList<Intent>(heldAll);
+            java.util.ArrayList<Context> contexts = new java.util.ArrayList<Context>(heldContexts);
+            clearHeld();
+            // Nothing held yet (stock scene before VR_START): later starts of this session pass straight through.
             forwarded = true;
-            pass(c, i);
+            for (int k = 0; k < intents.size(); k++) pass(contexts.get(k), intents.get(k));
         }
 
         private void pass(Context c, Intent i) {

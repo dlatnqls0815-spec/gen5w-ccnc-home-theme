@@ -56,11 +56,22 @@ final class MediaCoverController {
     private boolean closed;
     /**
      * 1.0.131: 내비·다른 화면에 갔다 홈으로 오면 순정이 "지금 곡"을 다시 보내는데, 그 사이 빈 제목·다른 음원 방송이 끼면
-     * 표지를 지우고 같은 곡이 다시 와도 처음부터 찾았다(BT 는 표지 파일 시각 조건에 걸리면 못 찾아 빈 칸). 최근 곡 표지를
-     * 곡 키("음원\n제목\n가수")로 기억해 두고, 같은 곡이 다시 오면 바로 보여 준다. 찾기는 그대로 돌려 새 표지가 오면 바꾼다.
+     * 표지를 지우고 같은 곡이 다시 와도 처음부터 찾았다. 최근 곡 표지를 기억해 두고 같은 곡이 다시 오면 바로 보여 준다.
+     * 1.0.142: 화면마다 따로 두던 기억(6곡)을 앱 전체가 같이 쓰는 CoverStore(메모리 10곡 + 디스크 24곡)로 바꿨다.
+     * 홈·하단바·분할 칸·모서리가 같은 표지를 공유하고, 시동 직후에도 저장해 둔 표지를 지금 곡과 대조해 복원한다.
      */
-    private static final int KEPT_MAX = 6;
-    private final java.util.LinkedHashMap<String, String> kept = new java.util.LinkedHashMap<String, String>(8, 0.75f, true);
+    private final CoverStore store;
+    private final String owner;
+    private final CoverStore.Listener storeListener = new CoverStore.Listener() {
+        @Override public void coverAvailable(String source, String title, String artist, String image) {
+            if (closed || image == null || image.isEmpty() || shownPriority > PRIO_NONE) return;
+            if (!sameTrackLoosely(source, title, artist)) return;
+            btSearching = false;
+            streamSearching = false;
+            usbSearching = false;
+            showKept(image);
+        }
+    };
     private boolean keptShown;   // 지금 보이는 것이 기억해 둔 표지(찾기가 "없음"을 알려도 지우지 않음)
 
     private long searchingSince;   // 이번 쉬머를 켠 때(uptime). 할 일이 남아도 40초를 넘기면 끈다
@@ -82,6 +93,9 @@ final class MediaCoverController {
     MediaCoverController(Context context, BluetoothCoverArt.Listener listener) {
         this.appContext = context.getApplicationContext();
         this.listener = listener;
+        this.store = CoverStore.get(appContext);
+        this.owner = context.getClass().getSimpleName();
+        store.addListener(storeListener);
         this.btCover = new BluetoothCoverArt(appContext, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 if (closed || !"bt".equals(currentSource)) return;
@@ -292,7 +306,13 @@ final class MediaCoverController {
                 setSearching(false);
                 return;
             }
-            final String keptImage = kept.get(nextTrackKey);
+            // 1.0.142: 곡 제목보다 먼저 와 이 곡이 가져간 방송 표지가 앞 곡 기억에 남아 있으면 지운다(다른 곡 표지 방지).
+            String orphanFrom = media.artworkHash != 0 ? StockMedia.orphanAdoptedFrom(media.artworkHash) : "";
+            if (!orphanFrom.isEmpty()) {
+                String[] p = orphanFrom.split("\n", -1);
+                if (p.length == 3) store.dropIfHash(p[0], p[1], p[2], media.artworkHash);
+            }
+            final String keptImage = store.find(source, title, artist);
             if (isBt) {
                 streamCover.setTrack("", 0L);
                 usbCover.setTrack("", "", "");
@@ -362,6 +382,13 @@ final class MediaCoverController {
                 streamCover.setTrack(nextTrackKey, notBefore);
             } else if (isUsb) {
                 usbCover.updateTrackIdentity(nextTrackKey, title, artist);
+            }
+            // 1.0.142: 가수가 나중에 왔다: 보이는 표지를 가수까지 채운 곡 키로 다시 기록(제목만 키는 CoverIndex 가 정리).
+            if (artistFillIn && !shownImage.isEmpty() && shownPriority > PRIO_NONE && !keptShown) {
+                store.put(source, title, artist, shownImage, confirmedRawHash, !isBt, storeListener);
+            } else if (shownImage.isEmpty() && !searchingState) {
+                String late = store.find(source, title, artist);
+                if (late != null) showKept(late);
             }
         }
 
@@ -448,6 +475,7 @@ final class MediaCoverController {
         rawSeq++;
         uriSeq++;
         main.removeCallbacks(stopSearching);
+        store.removeListener(storeListener);
         btCover.close();
         streamCover.close();
         usbCover.close();
@@ -467,8 +495,12 @@ final class MediaCoverController {
     }
 
     /** 1.0.131: 기억해 둔 같은 곡 표지를 바로 보인다(찾기 결과가 오면 그걸로 바뀜). */
+    private boolean emittingKept;
+
     private void showKept(String image) {
+        emittingKept = true;
         emit(PRIO_LOCAL, image);
+        emittingKept = false;
         keptShown = true;
         setSearching(false);
     }
@@ -476,15 +508,27 @@ final class MediaCoverController {
     private void emit(int priority, String image) {
         String next = image == null ? "" : image;
         keptShown = false;
-        if (!next.isEmpty() && !currentTrackKey.isEmpty()) {
-            kept.put(currentTrackKey, next);
-            java.util.Iterator<java.util.Map.Entry<String, String>> it = kept.entrySet().iterator();
-            while (kept.size() > KEPT_MAX && it.hasNext()) { it.next(); it.remove(); }
+        if (!next.isEmpty() && !currentTrackKey.isEmpty() && priority > PRIO_NONE) {
+            // 블루투스는 임시(같은 앨범 앞 곡) 표지가 있어 메모리만: 확정 표지는 BluetoothCoverArt 가 저장하며 CoverStore 에 알린다.
+            boolean persist = !"bt".equals(currentSource);
+            store.put(currentSource, currentTitle, currentArtist, next,
+                priority == PRIO_BROADCAST ? confirmedRawHash : 0, persist, storeListener);
         }
         shownPriority = next.isEmpty() ? PRIO_NONE : priority;
         if (next.equals(shownImage)) return;
         shownImage = next;
+        android.util.Log.i("K8HomeCover", owner + " show prio=" + priority + (emittingKept ? " (store)" : "")
+            + " len=" + next.length() + " track=" + currentSource + "/" + currentTitle + "/" + currentArtist);
         listener.changed(next);
+    }
+
+    /** 지금 곡과 같은 곡인가(가수가 한쪽에만 있으면 같은 곡으로 본다). */
+    private boolean sameTrackLoosely(String source, String title, String artist) {
+        if (currentTrackKey.isEmpty()) return false;
+        if (!CoverIndex.norm(source).equals(CoverIndex.norm(currentSource))
+                || !CoverIndex.norm(title).equals(CoverIndex.norm(currentTitle))) return false;
+        String a = CoverIndex.norm(artist), b = CoverIndex.norm(currentArtist);
+        return a.equals(b) || a.isEmpty() || b.isEmpty();
     }
 
     private void setSearching(boolean on) {

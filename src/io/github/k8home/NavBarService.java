@@ -410,9 +410,7 @@ public final class NavBarService extends Service {
                 return;
             }
             if (VOICE_STOCK_SCENE.equals(action)) {
-                voiceStockScene = true;
-                clearVoiceOverlay();
-                pollNow();
+                onVoiceStockScene("broadcast");
                 return;
             }
             if (isVoiceStartAction(action)) {
@@ -423,6 +421,7 @@ public final class NavBarService extends Service {
             if (isVoiceEndAction(action)) {
                 voiceStockScene = false;
                 handleVoiceEvent(false, "", "", false);
+                pollNow();   // 1.0.142: 숨겨 둔 하단바·공조바를 바로 되돌린다
                 return;
             }
             if ("com.hkmc.phone.widgetupdate".equals(action)
@@ -559,7 +558,11 @@ public final class NavBarService extends Service {
                 awaySince = 0;
             }
             boolean mapNow = mapInFront();
-            if (mapNow) voiceStockScene = false;
+            if (mapNow) {
+                voiceStockScene = false;
+                if (voiceHold.backToMap(SystemClock.elapsedRealtime())) Log.i(TAG, "voice over: map in front");
+                if (chromeHiddenForVoice && attached) setChromeHidden(false, "map back");
+            }
             boolean freshSample = stateSampleSeq != streakSampleSeq;
             streakSampleSeq = stateSampleSeq;
             if (freshSample) otherNaviStreak = !mapNow && navigationInFront() ? otherNaviStreak + 1 : 0;
@@ -661,10 +664,17 @@ public final class NavBarService extends Service {
                 // 1.0.83/1.0.131: 음성인식(com.mobis.voicehandler)이 잠깐 앞 화면에 떠 있는 동안은 세션을 조기 종료하지 않고 유지한다.
                 // HMG 분할 모듈(VoiceSkin+VoiceSplitGate)이 살아 있으면 VR_START 방송보다 앞 화면 전환이 먼저 와도 하단바를 유지하고,
                 // 순정 결과 화면(VOICE_STOCK_SCENE)으로 넘어갈 때만 하단바를 내린다.
-                boolean voiceInFront = (voiceActive || (CallPopupHost.hookSeen() && !voiceStockScene))
-                    && cachedForeground != null
-                    && "com.mobis.voicehandler".equals(cachedForeground.getPackageName());
-                if (voiceInFront) {
+                // 1.0.142: 음성 세션(VoiceHold) 안에서는 세션을 끝내지 않는다. 듣는 화면은 하단바·공조바·분할을 그대로,
+                // 순정 결과 화면(장소 선택 등)은 창을 떼지 않고 투명하게만 숨겨 음성이 끝나면 같은 창을 바로 다시 보인다.
+                // 전엔 순정 결과 화면 신호에 하단바·공조바를 떼고 1.2초 뒤 세션까지 끝내, 지도로 돌아와도 감시 서비스가 다시
+                // 띄울 때까지(최대 3초) 하단바가 없거나 다른 폭으로 붙었다(실차 2026-12-21).
+                boolean voiceFront = isVoiceForeground(cachedForeground);
+                int voicePhase = voiceHold.phase(voiceFront, CallPopupHost.hookSeen(), now);
+                if (voicePhase == ChromeTransition.VoiceHold.OFF && voiceFront && voiceActive) {
+                    voicePhase = ChromeTransition.VoiceHold.KEEP;   // 예전처럼: VR_START 를 받은 음성(테마 말풍선)
+                }
+                if (voicePhase != ChromeTransition.VoiceHold.OFF && attached) {
+                    setChromeHidden(voicePhase == ChromeTransition.VoiceHold.HIDE, "voice");
                     syncVoiceOverlay();
                     awaySince = 0;
                 } else {
@@ -1044,6 +1054,8 @@ public final class NavBarService extends Service {
     static final String EMU_SPLIT = "io.github.k8home.action.EMU_SPLIT";
     static final String EMU_VOICE = "io.github.k8home.action.EMU_VOICE";
     static final String EMU_CLIMATE_RAIL = "io.github.k8home.action.EMU_CLIMATE_RAIL";
+    /** 1.0.142 에뮬레이터 시험: 순정 곡 방송(표지 바이트 포함)을 흉내 낸다(am 으로는 byte[] 를 못 보냄). 차에서는 무시. */
+    static final String EMU_MEDIA = "io.github.k8home.action.EMU_MEDIA";
     private static final String VOICE_STOCK_SCENE = "kr.blackr.split.action.VOICE_STOCK_SCENE";
     private static final String[] VOICE_START = {
         "com.mobis.intent.action.VR_START", "com.hkmc.intent.action.start_dialog_vr"
@@ -1069,10 +1081,77 @@ public final class NavBarService extends Service {
 
     private boolean emuSplitPinned;
 
+    /**
+     *   adb shell am startservice -n io.github.k8home/.NavBarService -a io.github.k8home.action.EMU_MEDIA
+     *       --es stock com.hkmc.dipoaudio.widgetupdate [--es title T] [--es artist A] [--es art /data/local/tmp/a.jpg]
+     *   title 이 없으면 filename 을 빈 값으로 보낸다(제목 없는 표지 방송).
+     */
+    private int emuMedia(Intent intent) {
+        if (!isEmulator()) return START_NOT_STICKY;
+        String action = intent.getStringExtra("stock");
+        if (action == null || action.isEmpty()) return START_NOT_STICKY;
+        Intent out = new Intent(action);
+        String title = intent.getStringExtra("title");
+        out.putExtra("filename", title == null ? "" : title);
+        String artist = intent.getStringExtra("artist");
+        if (artist != null) out.putExtra("artist_name", artist);
+        out.putExtra("playstate", 1);
+        String art = intent.getStringExtra("art");
+        if (art != null) {
+            try {
+                java.io.File f = new java.io.File(art);
+                byte[] data = new byte[(int) f.length()];
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                try {
+                    int at = 0;
+                    while (at < data.length) { int n = in.read(data, at, data.length - at); if (n < 0) break; at += n; }
+                } finally { in.close(); }
+                out.putExtra("artwork_raw_image", data);
+            } catch (Exception failed) {
+                Log.w(TAG, "emu media art unreadable: " + failed);
+            }
+        }
+        Log.i(TAG, "emu media " + action + " title=" + title + " artist=" + artist + " art=" + (art != null));
+        sendBroadcast(out);
+        return START_NOT_STICKY;
+    }
+
     private int emuSplit(Intent intent) {
         if (!isEmulator()) return START_NOT_STICKY;
         String op = intent.getStringExtra("op");
         Log.i(TAG, "emu split " + op);
+        if ("stock".equals(op)) {
+            // 1.0.142: 순정 분할 켬/끔 알림을 겹쳐 보낸다(리스너·split_screen_status 관찰자·폴링이 거의 같이 오는 실차 흉내).
+            final boolean on = intent.getBooleanExtra("on", true);
+            int repeat = Math.max(1, intent.getIntExtra("repeat", 1));
+            long gap = Math.max(0, intent.getIntExtra("gap", 15));
+            EmuStock.SPLIT.setQuiet(on);
+            for (int i = 0; i < repeat; i++) {
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() { onStockSplitOnOff(on); }
+                }, i * gap);
+            }
+            return START_NOT_STICKY;
+        }
+        if ("user".equals(op)) {
+            // 우리 손잡이를 누른 것과 같은 길(openOurSplitThen → 45ms 뒤 순정 분할 요청)
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    if (sessionEnded || splitRequestBusy) return;
+                    if (!splitScreenOn()) {
+                        openOurSplitThen(new Runnable() {
+                            @Override public void run() {
+                                if (!sessionEnded && (splitPanel != null || !ownSplitPanel()) && !splitClosePending) changeSplitScreen(true);
+                            }
+                        });
+                    } else {
+                        splitOpenRequestedAt = 0;
+                        changeSplitScreen(false);
+                    }
+                }
+            });
+            return START_NOT_STICKY;
+        }
         if ("close".equals(op)) {
             emuSplitPinned = false;
             closeSplitPanel("emu close");
@@ -1090,6 +1169,7 @@ public final class NavBarService extends Service {
         if (intent != null && EMU_SPLIT.equals(intent.getAction())) return emuSplit(intent);
         if (intent != null && EMU_VOICE.equals(intent.getAction())) return emuVoice(intent);
         if (intent != null && EMU_CLIMATE_RAIL.equals(intent.getAction())) return emuClimateRail(intent);
+        if (intent != null && EMU_MEDIA.equals(intent.getAction())) return emuMedia(intent);
         boolean searching = intent != null && SEARCHING_MAP.equals(intent.getAction());
         Log.i(TAG, "start " + (intent == null ? "null" : intent.getAction()) + " active=" + sessionActive + " attached=" + attached
             + " always=" + ThemePrefs.navBarAlways(this));
@@ -1260,13 +1340,12 @@ public final class NavBarService extends Service {
                     // closed: tap or left swipe opens; open: tap or right swipe closes
                     if (!splitRequestBusy && (open ? dx >= -slop : dx <= slop)) {
                         if (!open) {
-                            openOurSplitFirst();
                             // 45ms 유예: 우리 불투명 분할 창(#0d0d0e) 첫 프레임이 SurfaceFlinger 에 올라간 뒤 순정 분할을 시작해 비침 차단
-                            handler.postDelayed(new Runnable() {
+                            openOurSplitThen(new Runnable() {
                                 @Override public void run() {
                                     if (!sessionEnded && (splitPanel != null || !ownSplitPanel()) && !splitClosePending) changeSplitScreen(true);
                                 }
-                            }, 45);
+                            });
                         } else {
                             splitOpenRequestedAt = 0;
                             changeSplitScreen(false);
@@ -1426,7 +1505,12 @@ public final class NavBarService extends Service {
                             naviMenuOpenedAt = 0;
                             searchOpenedAt = 0;
                         }
-                        if (revision == splitStateRevision) cachedSplit = effectiveSplit;
+                        // 1.0.142: 지도가 아니면(음성 화면 등) 순정 분할 상태를 읽을 수 없다(isSplitScreenOn 은 지도에서만 묻는다).
+                        // 전엔 이때 "꺼짐"으로 기록해 음성 중 하단바 비율·공조바가 빠졌다 → 지도일 때만 바꾸고, HMG 분할 모듈이
+                        // 음성 동안 분할을 붙잡는 동안·끝나 다시 여는 동안(VoiceHold)의 "꺼짐"은 사용자 닫기로 보지 않는다.
+                        boolean voiceKeep = cachedSplit && !effectiveSplit && !ownSplitPanel()
+                            && voiceHold.holdsSplit(SystemClock.elapsedRealtime());
+                        if (revision == splitStateRevision && map && !voiceKeep) cachedSplit = effectiveSplit;
                         if (!map) cachedMapView = null;
                         if (changed) {
                             if (map && lastLiveNaviStateAt == 0) triggerNaviStateCheck(0);
@@ -1638,12 +1722,11 @@ public final class NavBarService extends Service {
                 if (svc.sessionEnded || svc.splitRequestBusy) return;
                 boolean open = svc.splitScreenOn();
                 if (!open) {
-                    svc.openOurSplitFirst();
-                    svc.handler.postDelayed(new Runnable() {
+                    svc.openOurSplitThen(new Runnable() {
                         @Override public void run() {
                             if (!svc.sessionEnded && (svc.splitPanel != null || !ownSplitPanel()) && !svc.splitClosePending) svc.changeSplitScreen(true);
                         }
-                    }, 45);
+                    });
                 } else {
                     svc.splitOpenRequestedAt = 0;
                     svc.changeSplitScreen(false);
@@ -2606,6 +2689,71 @@ public final class NavBarService extends Service {
     static final long SPLIT_OPEN_GRACE_MS = 1500;
     static final long SPLIT_CLOSE_GRACE_MS = 1500;
 
+    /**
+     * 1.0.142: 사용자가 열 때(손잡이·퀵 컨트롤). 보관 칸이 창에서 떨어져 있으면(60초 넘게 안 엶) 투명하게 먼저 붙여 첫 그리기를
+     * 끝낸 뒤 칸·공조바·하단바 비율을 같은 메시지에서 함께 보이고, 45ms 뒤 순정 분할을 연다(stockRequest).
+     * 전엔 칸을 바로 붙여 웹뷰 첫 그리기(0.3~1초 UI 정지) 동안 공조바 밀기·하단바 애니메이션이 끊기고 칸이 늦게 채워졌다.
+     */
+    private void openOurSplitThen(final Runnable stockRequest) {
+        final WebView v = splitParked;
+        if (ownSplitPanel() && attached && splitPanel == null && panel == null && sheet == null && !searchSuspended
+                && v != null && splitParkedReady && !splitParkedMounted && windows != null) {
+            handler.removeCallbacks(mountParkedSplit);
+            try {
+                Point size = new Point();
+                windows.getDefaultDisplay().getRealSize(size);
+                v.onResume();
+                windows.addView(v, splitPanelParams(size, true));
+                splitParkedMounted = true;
+                final long t0 = SystemClock.uptimeMillis();
+                whenDrawn(v, 260L, new Runnable() {
+                    @Override public void run() {
+                        if (sessionEnded || !attached || splitParked != v || splitPanel != null) return;
+                        Log.i(TAG, "chrome: split prepared in " + (SystemClock.uptimeMillis() - t0) + "ms, show together");
+                        openOurSplitFirst();
+                        handler.postDelayed(stockRequest, 45);
+                    }
+                });
+                return;
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "split prepare mount failed", failure);
+                splitParkedMounted = false;
+            }
+        }
+        openOurSplitFirst();
+        handler.postDelayed(stockRequest, 45);
+    }
+
+    /** 창이 처음 그려진 다음 프레임에 한 번 부른다(늦어도 maxMs). */
+    private void whenDrawn(final View view, long maxMs, final Runnable action) {
+        final boolean[] done = {false};
+        final Runnable once = new Runnable() {
+            @Override public void run() {
+                if (done[0]) return;
+                done[0] = true;
+                action.run();
+            }
+        };
+        final android.view.ViewTreeObserver.OnDrawListener[] holder = new android.view.ViewTreeObserver.OnDrawListener[1];
+        holder[0] = new android.view.ViewTreeObserver.OnDrawListener() {
+            @Override public void onDraw() {
+                handler.post(new Runnable() {   // 그리는 중에는 목록에서 빼지 않는다(4.4 는 ArrayList 순회)
+                    @Override public void run() {
+                        try { view.getViewTreeObserver().removeOnDrawListener(holder[0]); } catch (RuntimeException ignored) { }
+                        handler.postDelayed(once, 16L);
+                    }
+                });
+            }
+        };
+        try {
+            view.getViewTreeObserver().addOnDrawListener(holder[0]);
+        } catch (RuntimeException unavailable) {
+            handler.post(once);
+            return;
+        }
+        handler.postDelayed(once, maxMs);
+    }
+
     /** 우리 손잡이로 열 때: 순정 분할을 켜기 전에 우리 칸을 먼저 붙인다(순정 화면이 먼저 안 보이게, 하단바는 창 교체 없이 유지). */
     private void openOurSplitFirst() {
         if (!SPLIT_PANEL || !attached || splitPanel != null || panel != null || sheet != null || searchSuspended) return;
@@ -2641,6 +2789,12 @@ public final class NavBarService extends Service {
                 if (sessionEnded) return;
                 if (splitOn && SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS) return;
                 if (splitOn == cachedSplit && !splitClosePending && (splitOn || splitOpenRequestedAt == 0)) return;
+                if (!splitOn && cachedSplit && !ownSplitPanel() && !splitClosePending
+                        && voiceHold.holdsSplit(SystemClock.elapsedRealtime())) {
+                    // 1.0.142: 음성 결과 화면 때 순정 분할이 잠깐 비키는 것(음성이 끝나면 순정이 다시 연다): 상태를 그대로 둔다.
+                    Log.i(TAG, "stock split off during voice: keep split state");
+                    return;
+                }
                 splitStateRevision++;
                 cachedSplit = splitOn;
                 if (splitOn) refreshHmgRail();
@@ -3366,6 +3520,7 @@ public final class NavBarService extends Service {
 
     private void syncSplitStatusFromSettings() {
         if (isEmulator() || emuSplitPinned) return;
+        if (!ownSplitPanel() && cachedSplit && voiceHold.holdsSplit(SystemClock.elapsedRealtime())) return;
         long now = SystemClock.elapsedRealtime();
         if (now - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS || now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS) return;
         int st = Settings.System.getInt(getContentResolver(), "split_screen_status", -1);
@@ -3385,6 +3540,14 @@ public final class NavBarService extends Service {
         if (climateRailHost != null && climateRailParams != null && climateRailParams.alpha != a) {
             climateRailParams.alpha = a;
             try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+        }
+        // 1.0.142: 우리 분할 칸도 같은 투명도로(음성 결과 화면 숨김·되돌림을 하단바·공조바와 함께)
+        if (splitPanel != null && splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
+            if (sp.alpha != a) {
+                sp.alpha = a;
+                try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+            }
         }
     }
 
@@ -3456,6 +3619,8 @@ public final class NavBarService extends Service {
             attached = true;
             syncNaviCallPopupHide();
             lastBarRailRef = -1; lastToldWinRef = -1;
+            chrome.reset();
+            chromeHiddenForVoice = false;
             handler.removeCallbacks(shrinkNavBarForRail);
             cancelEntryFade(false);
             entryFadePending = true;
@@ -3936,6 +4101,8 @@ public final class NavBarService extends Service {
         cancelEntryFade(false);
         handler.removeCallbacks(shrinkNavBarForRail);
         lastBarRailRef = -1; lastToldWinRef = -1;
+        chrome.reset();
+        chromeHiddenForVoice = false;
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
         closeSplitPanel(reason);
@@ -4044,6 +4211,12 @@ public final class NavBarService extends Service {
     };
     private VoiceOverlayView voiceOverlay;
     private boolean voiceActive, voiceListening, voiceStockScene;
+    /** 1.0.142: 분할 칸·하단바·공조바 통합 전환 상태와 음성 세션. */
+    private final ChromeTransition chrome = new ChromeTransition();
+    private final ChromeTransition.VoiceHold voiceHold = new ChromeTransition.VoiceHold();
+    private boolean chromeHiddenForVoice;
+    /** 에뮬레이터 시험: 이 패키지가 앞이면 순정 음성 앱으로 본다(EMU_VOICE --es fg). */
+    private static volatile String emuVoiceFg = "";
     private String voiceText = "", voiceScene = "";
     private final Runnable voiceTimeout = new Runnable() {
         @Override public void run() {
@@ -4051,14 +4224,14 @@ public final class NavBarService extends Service {
         }
     };
 
-    private static final long RAIL_ANIM_MS = 160L;
-    private static final long RAIL_SHRINK_DELAY_MS = 170L;
+    private static final long RAIL_ANIM_MS = ChromeTransition.MS;   // 1.0.142: 하단바 비율·창 폭 맞춤과 같은 시계
     private boolean lastBarSideClimate;
     private int lastBarRailRef = -1;
     private int lastToldWinRef = -1;   // 1.0.132: 하단바 웹에 마지막으로 알린 창 폭(1920 기준)
     private boolean railAnimatingOut;
     private final Runnable shrinkNavBarForRail = new Runnable() {
         @Override public void run() {
+            chrome.settled();
             if (sessionEnded || !attached || windows == null || web == null || rowParams == null) return;
             Point size = new Point();
             windows.getDefaultDisplay().getRealSize(size);
@@ -4068,16 +4241,21 @@ public final class NavBarService extends Service {
                 rowParams.width = targetW;
                 try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
             }
-            if (pageReady) {
-                int ref = activeRailRef();
-                lastToldWinRef = currentWindowRefWidth(dw);
-                web.evaluateJavascript(
-                    "window.K8NavBarView&&window.K8NavBarView.setSideClimate&&window.K8NavBarView.setSideClimate("
-                        + (ref > 0) + "," + ref + ",false," + lastToldWinRef + ")",
-                    null);
-            }
+            tellBarSideClimate(activeRailRef(), false, dw, null);
+            Log.i(TAG, "chrome settle: bar w=" + targetW + " ref=" + chrome.target());
         }
     };
+
+    /** 하단바 웹에 공조바 폭·창 폭을 알린다(창 폭이 웹에 알린 값과 같고 애니메이션이 아니면 보내지 않음). */
+    private void tellBarSideClimate(int ref, boolean animate, int dw, android.webkit.ValueCallback<String> done) {
+        if (!pageReady || web == null) return;
+        int winRef = currentWindowRefWidth(dw);
+        lastToldWinRef = winRef;
+        web.evaluateJavascript(
+            "window.K8NavBarView&&window.K8NavBarView.setSideClimate&&window.K8NavBarView.setSideClimate("
+                + (ref > 0) + "," + ref + "," + animate + "," + winRef + ")",
+            done);
+    }
 
     /** 현재 하단바 창이 차지하는 1920 기준 논리 폭(DPR 무관). 전체 창이면 1920, 축소 창이면 1826/1844. */
     private int currentWindowRefWidth(int displayWidth) {
@@ -4169,7 +4347,12 @@ public final class NavBarService extends Service {
         return Math.max(1, rightEdge - splitLeftPx(displayWidth));
     }
 
-    /** 1.0.117: 사이드 공조바 활성 상태에 맞춰 하단바 창 폭과 내부 비율을 자연스러운 애니메이션으로 전환한다. */
+    /**
+     * 1.0.117: 사이드 공조바 활성 상태에 맞춰 하단바 창 폭과 내부 비율을 자연스러운 애니메이션으로 전환한다.
+     * 1.0.142: ChromeTransition 으로 한 번만 계획한다. 목표(공조바 폭)가 같은 신호(분할 열림 신호 중복·폴링·리스너)는 진행 중
+     * 전환을 건드리지 않는다. 전엔 두 번째 호출이 예약된 줄이기를 지우고 창 폭을 그 자리에서 바꿔 애니메이션 도중 폭이 튀었다.
+     * 시작: 공조바 밀기(syncClimateRail)·하단바 비율 애니메이션이 같은 메시지에서 함께. 끝: SETTLE_MS 에 하단바 창 폭 맞춤.
+     */
     private void syncNavBarSideClimate(boolean animate) {
         if (windows == null || !attached || rowParams == null || web == null) return;
         Point size = new Point();
@@ -4178,36 +4361,50 @@ public final class NavBarService extends Service {
         int ref = activeRailRef();
         boolean on = ref > 0;
         int targetW = navBarWidthPx(dw);
-        boolean changed = (on != lastBarSideClimate || ref != lastBarRailRef);
-        boolean shouldAnimate = animate && changed && pageReady && lastBarRailRef >= 0;
+        long now = SystemClock.uptimeMillis();
+        final boolean triggerEntry = entryFadePending;
+        android.webkit.ValueCallback<String> entryDone = triggerEntry ? new android.webkit.ValueCallback<String>() {
+            @Override public void onReceiveValue(String value) { startEntryFadeIn(); }
+        } : null;
+        int plan = chrome.plan(ref, animate && pageReady && !chromeHiddenForVoice, now);
         lastBarSideClimate = on;
         lastBarRailRef = ref;
-
-        handler.removeCallbacks(shrinkNavBarForRail);
-        if (targetW >= rowParams.width) {
+        if (plan == ChromeTransition.NONE) {
+            if (chrome.inFlight(now)) {
+                // 같은 목표의 중복 신호: 진행 중 전환 그대로(창 폭은 예약된 시각에 맞춘다)
+                if (triggerEntry && pageReady) tellBarSideClimate(ref, false, dw, entryDone);
+                return;
+            }
             if (rowParams.width != targetW) {
                 rowParams.width = targetW;
                 try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
             }
-        } else if (shouldAnimate) {
-            handler.postDelayed(shrinkNavBarForRail, RAIL_SHRINK_DELAY_MS);
-        } else {
+            if (pageReady && (!animate || triggerEntry || currentWindowRefWidth(dw) != lastToldWinRef)) {
+                tellBarSideClimate(ref, false, dw, entryDone);
+            }
+            return;
+        }
+        handler.removeCallbacks(shrinkNavBarForRail);
+        if (plan == ChromeTransition.START && targetW < rowParams.width) {
+            // 공조바가 들어온다: 넓은 창 그대로 비율만 애니메이션 → 끝나면(공조바가 덮은 뒤) 창을 줄인다.
+            tellBarSideClimate(ref, true, dw, entryDone);
+            handler.postDelayed(shrinkNavBarForRail, chrome.settleDelay(now));
+            Log.i(TAG, "chrome transition: rail in ref=" + ref + " bar " + rowParams.width + "->" + targetW
+                + " at +" + chrome.settleDelay(now) + "ms");
+            return;
+        }
+        if (rowParams.width != targetW) {
             rowParams.width = targetW;
             try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
         }
-        // 1.0.132(실차 2026-12-20): 분할 열림 직후 170ms 안에 다시 불리면 예약된 줄이기가 취소되고 위 else 에서 창만
-        // 1826 으로 줄었는데 changed=false·animate=true 라 웹에 새 창 폭을 안 알려, 하단바가 1920 기준 배율(0.951)로 그려져
-        // 나우플레잉이 분할 카드보다 왼쪽·짧게 어긋났다. 창 폭이 웹에 알린 값과 다르면 항상 다시 알린다.
-        int winRef = currentWindowRefWidth(dw);
-        if (pageReady && (changed || !animate || winRef != lastToldWinRef)) {
-            lastToldWinRef = winRef;
-            final boolean triggerEntry = entryFadePending;
-            web.evaluateJavascript(
-                "window.K8NavBarView&&window.K8NavBarView.setSideClimate&&window.K8NavBarView.setSideClimate("
-                    + on + "," + ref + "," + shouldAnimate + "," + winRef + ")",
-                triggerEntry ? new android.webkit.ValueCallback<String>() {
-                    @Override public void onReceiveValue(String value) { startEntryFadeIn(); }
-                } : null);
+        boolean anim = plan == ChromeTransition.START;
+        tellBarSideClimate(ref, anim, dw, entryDone);
+        if (anim) {
+            // 공조바가 빠진다: 창은 먼저 넓히고(공조바 아래) 비율은 공조바 밀기와 같은 시간에.
+            handler.postDelayed(shrinkNavBarForRail, chrome.settleDelay(now));
+            Log.i(TAG, "chrome transition: rail out bar w=" + targetW);
+        } else {
+            chrome.settled();
         }
     }
 
@@ -4578,7 +4775,8 @@ public final class NavBarService extends Service {
                 lp.gravity = Gravity.TOP | Gravity.LEFT;
                 lp.x = dw - railW;
                 lp.y = 0;
-                lp.alpha = (entryFadePending && rowParams != null) ? rowParams.alpha : 1f;
+                lp.alpha = chromeHiddenForVoice ? 0f : (entryFadePending && rowParams != null) ? rowParams.alpha : 1f;
+                if (chromeHiddenForVoice) lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                 lp.setTitle("K8HomeClimateRail");
                 view.setTranslationX(animate ? railW : 0f);
                 windows.addView(host, lp);
@@ -4822,6 +5020,9 @@ public final class NavBarService extends Service {
     }
 
     private void handleVoiceEvent(boolean active, String scene, String text, boolean listening) {
+        long nowVoice = SystemClock.elapsedRealtime();
+        if (active) voiceHold.start(nowVoice);
+        else voiceHold.end(nowVoice);
         voiceActive = active;
         voiceScene = scene == null ? "" : scene;
         voiceText = text == null ? "" : text;
@@ -4840,7 +5041,11 @@ public final class NavBarService extends Service {
         if (!isEmulator()) return START_NOT_STICKY;
         String state = intent.getStringExtra("state");
         String text = intent.getStringExtra("text");
-        if ("end".equalsIgnoreCase(state)) {
+        String fg = intent.getStringExtra("fg");
+        if (fg != null) emuVoiceFg = fg;
+        if ("stock".equalsIgnoreCase(state)) {   // 1.0.142: HMG VoiceSkin 의 순정 결과 화면 알림(VOICE_STOCK_SCENE) 흉내
+            onVoiceStockScene("emu");
+        } else if ("end".equalsIgnoreCase(state)) {
             handleVoiceEvent(false, "", "", false);
         } else if ("list".equalsIgnoreCase(state)) {
             handleVoiceEvent(true, "Scene_RESULT_LIST", text, false);
@@ -4851,7 +5056,68 @@ public final class NavBarService extends Service {
         } else {
             handleVoiceEvent(true, "Scene_MAINMENU", text, true);
         }
+        pollNow();
         return START_NOT_STICKY;
+    }
+
+    private void onVoiceStockScene(String from) {
+        voiceStockScene = true;
+        voiceHold.stockScene(SystemClock.elapsedRealtime());
+        clearVoiceOverlay();
+        Log.i(TAG, "voice stock scene (" + from + "): hide bar/rail in place, keep session");
+        pollNow();
+    }
+
+    private static boolean isVoiceForeground(ComponentName fg) {
+        if (fg == null) return false;
+        String pkg = fg.getPackageName();
+        if ("com.mobis.voicehandler".equals(pkg)) return true;
+        String emu = emuVoiceFg;
+        return !emu.isEmpty() && isEmulator() && emu.equals(pkg);
+    }
+
+    /**
+     * 1.0.142: 순정 음성 결과 화면 동안 하단바·공조바·우리 분할 칸을 창에서 떼지 않고 투명·터치 통과로만 숨긴다(다시 보일 때
+     * 웹뷰 다시 불러오기·첫 그리기 없이 같은 모양 그대로). 되돌릴 때는 하단바 진입과 같은 짧은 페이드로 함께 보인다.
+     */
+    private void setChromeHidden(boolean hidden, String why) {
+        if (hidden == chromeHiddenForVoice) return;
+        if (hidden && !attached) return;
+        chromeHiddenForVoice = hidden;
+        String line = "chrome " + (hidden ? "hidden" : "shown") + " (" + why + ") split=" + cachedSplit + " rail=" + (climateRail != null);
+        Log.i(TAG, line);
+        noteBarEvent(line);
+        setChromeTouchable(!hidden);
+        if (hidden) {
+            cancelEntryFade(false);
+            applyOverlayAlpha(0f);
+            removeGuide();
+            detachSkin();
+            dismissPanel();
+            closeSheet();
+            ClimateSheetService.closeSide();
+            QuickSheetService.closeIfShown();
+        } else {
+            cancelEntryFade(false);
+            entryFadePending = true;
+            startEntryFadeIn();
+        }
+    }
+
+    private void setChromeTouchable(boolean touchable) {
+        if (windows == null) return;
+        setRowTouchable(touchable);
+        if (climateRailHost != null && climateRailParams != null) {
+            if (touchable) climateRailParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else climateRailParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+        }
+        if (splitPanel != null && splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
+            if (touchable) sp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else sp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+        }
     }
 
     private void syncVoiceOverlay() {
