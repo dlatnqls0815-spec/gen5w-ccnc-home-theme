@@ -130,6 +130,8 @@ public class HomeActivity extends Activity {
     private boolean map2dLoading;
     /** 홈 지도 카드 위 현재 속도(순정 지도 위에 얹는 그림, 터치 안 받음). 값은 차량 차속(VehicleSpeed). */
     private MapMotionView mapMotion;
+    /** 1.0.142: 홈 지도 카드 내부 전용 과속 빨간색 깜빡임 오버레이(지도 위·MapMotionView 아래). */
+    private MapOverspeedView mapOverspeed;
     private VehicleSpeed vehicleSpeed;
     private boolean speedPending;
     /** 홈이 앞에 있고 지도 카드가 보일 때만 0.25초마다 차속을 읽는다(순정 내비와 같은 간격, 바인더 호출은 전용 스레드·겹치지 않게). */
@@ -290,6 +292,7 @@ public class HomeActivity extends Activity {
                     map2dView.setLaneCount(count);
                 }
                 mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
+                syncMapOverspeed();
                 // 1.0.57: 도우미가 남은 회전 목록(최대 5개)을 주면 그것으로, 아니면 첫 회전·그다음 회전만(2D 지도 경로선).
                 // 회전 거리는 순정이 찍은 때부터 늦었으니(답의 지난 ms + 조회 간격, 72 km/h 에 30 m 쯤) 차속으로 당긴다(네온 검토).
                 Map2dRoute.Turn[] list = null;
@@ -348,7 +351,7 @@ public class HomeActivity extends Activity {
         } else if (reply.isEmpty()) {
             tbtRestUntil = SystemClock.elapsedRealtime() + 30000;   // 도우미 없음
         }
-        if (emuTurns != null || emuDestSet) return;   // 에뮬레이터 시험 값 유지(도우미 없음)
+        if (emuTurns != null || emuDestSet || emuAlertSet) return;   // 에뮬레이터 시험 값 유지(도우미 없음)
         if (mapMotion.hasTurn()) Log.i("K8Home", "home map tbt hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         if (mapMotion.hasAlert()) Log.i("K8Home", "home map alert hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         tbtLogged = "";
@@ -357,6 +360,7 @@ public class HomeActivity extends Activity {
         mapMotion.setTurn(-1, -1, "", "", "");
         mapMotion.setNextTurn(-1, -1);
         mapMotion.setAlert(0, 0, -1, 0);
+        syncMapOverspeed();
         if (map2dView != null) {
             map2dView.setTurns(MapMotionView.TURN_NONE, -1, MapMotionView.TURN_NONE, -1);
             map2dView.clearDestRoute();
@@ -364,6 +368,13 @@ public class HomeActivity extends Activity {
     }
 
     private boolean emuDestSet;
+    private boolean emuAlertSet;
+
+    private void syncMapOverspeed() {
+        if (mapOverspeed != null) {
+            mapOverspeed.setOverspeed(mapMotion != null && mapMotion.isOverspeed());
+        }
+    }
 
     private static double extraDouble(Intent intent, String key) {
         if (intent == null || intent.getExtras() == null) return Double.NaN;
@@ -481,6 +492,16 @@ public class HomeActivity extends Activity {
                 map2dView.setLaneCount(cnt);
             }
         }
+        // 1.0.142: 에뮬레이터 과속/단속 경고 시험(차에서는 무시)
+        if (intent.hasExtra("emu_alert_kind")) {
+            int ak = intent.getIntExtra("emu_alert_kind", 0);
+            int al = intent.getIntExtra("emu_alert_limit", 0);
+            int am = intent.getIntExtra("emu_alert_m", -1);
+            int ao = intent.getIntExtra("emu_alert_over", 0);
+            emuAlertSet = ak > 0;
+            if (mapMotion != null) mapMotion.setAlert(ak, al, am, ao);
+            syncMapOverspeed();
+        }
         if (intent.hasExtra("emu_theme")) {
             emuTheme = intent.getStringExtra("emu_theme");
             if (emuTheme == null) emuTheme = "none";
@@ -492,6 +513,7 @@ public class HomeActivity extends Activity {
                 mapMotion.setThemeStyle(emuTheme, emuDay);
                 mapMotion.setDarkText(emuDay && !"none".equals(emuTheme));
             }
+            if (mapOverspeed != null) mapOverspeed.setDayMode(emuDay);
             if (emuFakeMap) {
                 mapSlot.setBackgroundColor(emuDay && !"none".equals(emuTheme) ? 0xFFDDE5EE : 0xFF1A222C);
             }
@@ -1221,6 +1243,8 @@ public class HomeActivity extends Activity {
         callLp.topMargin = Math.round(84f * (dw / 1920f));
         root.addView(homeCallBanner, callLp);
         setContentView(root);
+        mapOverspeed = new MapOverspeedView(this);
+        mapOverspeed.setDayMode(homeThemeDay);
         mapMotion = new MapMotionView(this);
         mapMotion.setScaleTapListener(new Runnable() {
             @Override public void run() {
@@ -2507,6 +2531,7 @@ public class HomeActivity extends Activity {
         mapSlot.removeAllViews();
         mapSlot.setVisibility(View.GONE);
         if (content != null) mapSlot.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        if (content != null && mapOverspeed != null) mapSlot.addView(mapOverspeed, new FrameLayout.LayoutParams(-1, -1));
         if (content != null && mapMotion != null) mapSlot.addView(mapMotion, new FrameLayout.LayoutParams(-1, -1));
         syncMapContent();
     }
@@ -2592,6 +2617,7 @@ public class HomeActivity extends Activity {
     private void setHomeMapActive(boolean on) {
         if (stockMapPreview != null) stockMapPreview.setActive(on && !map2dShown());
         if (map2dView != null) map2dView.setActive(on);
+        if (mapOverspeed != null) mapOverspeed.setHostActive(on && mapLiveVisible);
     }
 
     private long map2dSavedAt;
@@ -2672,6 +2698,7 @@ public class HomeActivity extends Activity {
             mapFrameReady = false;
             setMapContent(map2dView);
             if (mapMotion != null) mapMotion.setDarkText(homeThemeDay);
+            if (mapOverspeed != null) mapOverspeed.setDayMode(homeThemeDay);
         }
         if (mapMotion != null) {
             mapMotion.setScaleControl(true, map2dView.scaleMode() == Map2dView.SCALE_AUTO, map2dView.scaleMeters());
@@ -2721,6 +2748,7 @@ public class HomeActivity extends Activity {
         boolean lighten = !twoD && stockMapPreview != null && stockMapPreview.isLighten();
         boolean bright = twoD ? homeThemeDay : stockMapPreview != null && stockMapPreview.isMapBright();
         if (mapMotion != null) mapMotion.setDarkText(bright);
+        if (mapOverspeed != null) mapOverspeed.setDayMode(bright);
         if (pageReady) web.evaluateJavascript(
             "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
                 + lighten + "," + bright + ")", null);
@@ -3304,6 +3332,7 @@ public class HomeActivity extends Activity {
                         mapMotion.setDarkText(wantLight && hintNaviNight);
                     }
                     if (map2dView != null) map2dView.setDay(wantLight);
+                    if (mapOverspeed != null) mapOverspeed.setDayMode(wantLight);
                     if (map2dShown()) syncHomeMapLight();
                 }
             });
@@ -3378,6 +3407,10 @@ public class HomeActivity extends Activity {
             } else {
                 mapSlot.setAlpha(0f);
                 mapSlot.setTranslationX(-(web.getWidth() + 200f));
+            }
+            if (mapOverspeed != null) {
+                mapOverspeed.setHostActive(activityResumed && hasWindowFocus()
+                    && mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible);
             }
         }
 
@@ -4615,6 +4648,7 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(tbtTick);
         if (tbtThread != null) { tbtThread.quit(); tbtThread = null; tbtWorker = null; }
         setHomeMapActive(false);
+        if (mapOverspeed != null) mapOverspeed.stopAndRelease();
         if (StockRoute.gpsListener == map2dGps) StockRoute.gpsListener = null;
         if (map2dView != null) map2dView.release();
         detachSplitMap();
