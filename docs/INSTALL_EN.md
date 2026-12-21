@@ -59,6 +59,12 @@
 
 ![Enable 2D Home Map](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.124/guide-05-map-toggle.png)
 
+> **Home map storage in 1.0.141**
+>
+> If you used the Korea 2D map on 1.0.140 or earlier, update with the **All-in-One USB** once. Keep it plugged in until the map setting shows **공용 저장 완료** (saved to shared storage). You can then use theme-only updates.
+>
+> Removing `88_ccNC_Theme` in NEMESIS also removes the shared home map. Removing only the APK leaves the map in place. The factory navigation map and USB original are unaffected.
+
 > [!WARNING]
 > On the first toggle, the map pack is copied from USB into head-unit storage (**1–2 minutes**). **Do not unplug the USB until the copy completes.**  
 > Once finished, you can unplug the USB and the 2D map stays available offline. *(Outside South Korea, leave this off to use the stock live map widget.)*

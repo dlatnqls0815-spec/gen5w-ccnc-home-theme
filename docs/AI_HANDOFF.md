@@ -1,5 +1,13 @@
 # K8 Gen5W 홈
 
+## 1.0.141 · 홈 2D 지도 공용 저장 (2026-12-21, PC·Android 4.4 에뮬레이터, 실차 미설치·메인 배포용)
+
+- NEMESIS가 업데이트 때도 기존 버전의 preuninstall을 호출한다. scripts/preuninstall.sh에서 부모 명령의 인수를 확인해 명시적인 uninstall k8home.install인 경우에만 공용 지도와 복사 임시 파일을 삭제한다. 앱만 지우거나 명령이 불명확하면 남긴다. tools/test_map2d_uninstall.py로 Android 4.4 모의 호출 5개 통과. 실차 NEMESIS 직접 제거는 미확인.
+- Map2dStore는 /sdcard/K8Home/map2d/k8map2d.pack에 저장. 구버전 앱 내부 files/map2d에 자료가 남아 있으면 설정이 꺼져 있어도 홈 첫 실행에서 이전한다. 복사본은 임시 파일에 쓴 뒤 크기·CRC32 대조, 교체 후 다시 열어 확인하며 성공한 경우만 이전 원본을 정리한다. Map2dData에서 잘린 타일 범위를 거른다. 공용 저장 불가 시 기존 지도 또는 USB를 읽고 설정에 상태 표시.
+- **1.0.140 이하에서 처음 올릴 땐 지도 포함 AllInOne USB 권장**. SettingsBackup에 기록된 것처럼 NEMESIS 업데이트가 구 앱을 먼저 제거하면 내부 파일을 새 앱에서 옮길 수 없다. USB를 꽂고 홈 지도 직접 그리기를 켜서 ‘공용 저장 완료’ 확인 후 분리. 이후에는 테마만 갱신 가능. 가용 공간은 임시 파일 복사 후에도 200MiB 이상 필요.
+- tools/test_map2d_store.py 통과(공간 부족·잘린 자료·이전 제작일·교체 실패·USB 읽기). bar_guard 32개 화면 일치, c30_check 0곳. Android 4.4에서 모의 USB와 공용 저장소를 연결해 기존 앱 내부 자료 이전, USB 복사, USB 분리 및 앱 완전 제거 후 다른 UID로 재설치, 이전 지도 교체 확인. 전국 지도 172113970바이트, 133381칸, 원본과 동일. 사진 captures/map141/reinstalled/still-none-night.png. 실차 저장소 권한 및 실제 NEMESIS 재설치 후 확인 필요.
+- deliverables/검수전/에 홈 전용, 지도 포함 AllInOne(분할 1.0.69 유지) 1.0.141 생성. README 3개 언어, 설치 안내, Make-K8-USB.bat도 1.0.141로 맞춤. 같은 폴더의 다른 버전 ZIP을 잘못 선택하지 않게 수정.
+
 ## 1.0.140 (분할 모듈 1.0.69) · 홈 2D 지도 TBT-유도 상태공간 `(node, k)` 통합 엔진 · 분할 열선/통풍 숨김 · `main` 정식 배포 (2026-12-20~21, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
 
 - **분할화면 열선·통풍 숨김 (`tools/k8_split/`, 분할 `1.0.69` · 설정 앱 `1.0.5-k8`)**: 사용자 요청에 따라 실차 미확인/미지원인 `열선·통풍 버튼을 누르면`(`climate-display`)과 `열선 · 통풍` 위젯(`BuiltinDefaults.CLIMATE`)을 설정 앱 UI·마이그레이션·`PanelConfigProvider`에서 숨기고 비활성화했다(`Upstream 16`, `K8_RESTORE_OK`, `verify`, `K8_PACKAGES_OK`, 에뮬레이터 캡처 `demo/v140_split_settings.png` 육안 확인).

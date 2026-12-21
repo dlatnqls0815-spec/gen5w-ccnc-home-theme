@@ -10,8 +10,8 @@
 *Next-gen ccNC Home Theme for Hyundai · Kia Gen5W — All Models Supported*
 
 [![카카오페이 후원하기](https://img.shields.io/badge/%E2%98%95_%EC%B9%B4%EC%B9%B4%EC%98%A4%ED%8E%98%EC%9D%B4_%ED%9B%84%EC%9B%90%ED%95%98%EA%B8%B0-KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.140-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
-[![한방 USB 받기](https://img.shields.io/badge/%F0%9F%8E%81_%ED%95%9C%EB%B0%A9_USB_%EB%B0%94%EB%A1%9C_%EB%B0%9B%EA%B8%B0-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.141-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![한방 USB 받기](https://img.shields.io/badge/%F0%9F%8E%81_%ED%95%9C%EB%B0%A9_USB_%EB%B0%94%EB%A1%9C_%EB%B0%9B%EA%B8%B0-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat)
 [![사진 설치 설명서](https://img.shields.io/badge/%F0%9F%93%B8_%EC%82%AC%EC%A7%84_%EC%84%A4%EC%B9%98_%EC%84%A4%EB%AA%85%EC%84%9C-%ED%95%9C%EB%B0%A9%EC%84%A4%EC%B9%98.md-0969da?style=for-the-badge)](docs/한방설치.md)
 
 </div>
@@ -30,12 +30,18 @@
 
 ---
 
-## ⬇️ 제일 쉬운 내려받기 & 한방 설치 (`v1.0.140` · 분할 모듈 `1.0.69`)
+## ⬇️ 제일 쉬운 내려받기 & 한방 설치 (`v1.0.141` · 분할 모듈 `1.0.69`)
 
 테마 + HMG 분할 위젯 + 전국 2D 홈 지도팩을 **USB 1개로 한 번에** 설치할 수 있습니다.
 
+> **1.0.141 홈 지도 보관과 삭제**
+>
+> 1.0.140 이하에서 홈 2D 지도를 쓰던 분은 처음 한 번 **지도 포함 한방 USB**로 업데이트하세요. 홈 지도 설정에 **공용 저장 완료**가 나타날 때까지 USB를 꽂아 두세요. 이후에는 테마만 업데이트해도 지도가 유지됩니다.
+>
+> NEMESIS에서 `88_ccNC_Theme`을 제거하면 차량에 복사한 홈 지도도 삭제됩니다. APK만 삭제하면 공용 지도는 남습니다. 순정 내비 지도와 USB 원본은 그대로입니다.
+
 ### 👍 방법 1. 한방 도구로 자동 만들기 (초보자 추천 · 제일 쉬움)
-1. 👉 [**`Make-K8-USB.bat` 바로 내려받기**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat)
+1. 👉 [**`Make-K8-USB.bat` 바로 내려받기**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat)
 2. 빈 공간 **400MB 이상 FAT32 USB**를 PC에 꽂고 `Make-K8-USB.bat` **더블클릭** → **`Y`** 입력 *(약 170MB 자동 다운로드 후 USB 구성, 기존 `NEMESIS.data` 자동 백업)*
    - *"Windows의 PC 보호" 파란 창이 뜨면 **추가 정보 → 실행***
 3. 차를 **P단**에 두고 USB 연결 → **NEMESIS → `Package Store` → `USB`** 에서 뜬 항목 차례로 설치 → **시동 껐다 켜기**!
@@ -48,18 +54,18 @@
 
 | 파일 | 추천 대상 | 바로 받기 |
 |---|---|---|
-| **`Make-K8-USB.bat`** | **초보자 원클릭** (더블클릭으로 한방 USB 자동 생성) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat) |
-| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip`** | **한방 묶음** (테마 + 분할 위젯 `1.0.69` + 전국 2D 지도, 약 169MB — USB 맨 바깥에 풀기) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip) |
-| **`Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip`** | **테마만 업데이트** (이미 2D 지도·분할 위젯이 깔려 있는 경우) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip) |
-| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`** | **HMG 분할 위젯만** (선택 확장팩, HMG-API 1.0.2 이상 필요) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) |
-| **`k8home-1.0.140.apk`** | 테마 앱 단독 APK (도우미 없이 앱만 덮어쓸 때) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/k8home-1.0.140.apk) |
+| **`Make-K8-USB.bat`** | **초보자 원클릭** (더블클릭으로 한방 USB 자동 생성) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.141-USB.zip`** | **한방 묶음** (테마 + 분할 위젯 `1.0.69` + 전국 2D 지도, 약 169MB — USB 맨 바깥에 풀기) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-AllInOne-NEMESIS-1.0.141-USB.zip) |
+| **`Gen5W-ccNC-Home-NEMESIS-1.0.141-USB.zip`** | **테마만 업데이트** (공용 저장 완료 후 또는 홈 2D 지도를 쓰지 않는 경우) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-Home-NEMESIS-1.0.141-USB.zip) |
+| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`** | **HMG 분할 위젯만** (선택 확장팩, HMG-API 1.0.2 이상 필요) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) |
+| **`k8home-1.0.141.apk`** | 테마 앱 단독 APK (도우미 없이 앱만 덮어쓸 때) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/k8home-1.0.141.apk) |
 | **최신 정식 릴리스 페이지** | 공유용 주소 (항상 최신 정식 버전으로 연결) | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
 
 > **업데이트해도 설정 유지**: 홈 배치·선택한 테마·주/야간·언어·옵션 스위치 등은 앱 외부에 자동 백업되어 NEMESIS 업데이트 후에도 그대로 복원됩니다.
 
 ---
 
-## 🌟 이전 메인(`v1.0.17`)에서 크게 바뀐 점 (`v1.0.140` · 사진 상세 안내)
+## 🌟 이전 메인(`v1.0.17`)에서 크게 바뀐 점 (`v1.0.141` · 사진 상세 안내)
 
 `v1.0.17` 이후 **홈 2D 지도 · HMG 분할 위젯 · 사이드 공조바 · ccNC 오버레이 스킨 · 8인치 화면 대응 · 한방 설치**까지 전면 업그레이드되었습니다. *(사진은 Android 4.4 차량 에뮬레이터 캡처입니다.)*
 
@@ -128,7 +134,7 @@ HMG 분할 모듈 설치 시 순정 시스템의 이질적인 구형 팝업을 *
 
 ---
 
-## 🔧 수정 · 최적화 내역 (`v1.0.17` → `v1.0.140`, 요약)
+## 🔧 수정 · 최적화 내역 (`v1.0.17` → `v1.0.141`, 요약)
 
 - **홈 2D 지도 & 경로선**
   - 지도팩 v3 확장(진출입로 `F_LINK` · 차로 수 · 회전 금지 메타) 반영 및 도로 전용 LRU 캐시·제로할당 렌더링으로 KitKat CPU·GC 부담 최소화
@@ -242,8 +248,8 @@ HMG 분할 모듈 설치 시 순정 시스템의 이질적인 구형 팝업을 *
 ## 🛠 빌드 방법 & 안내
 
 ```bash
-python build.py --sdk "<Android_SDK_경로>" --jdk "<JDK_경로>" --output "build/k8home-1.0.140.apk"
-python tools/build_nemesis.py --home-apk "build/k8home-1.0.140.apk" --jdk "<JDK_경로>" --out "deliverables/검수전"
+python build.py --sdk "<Android_SDK_경로>" --jdk "<JDK_경로>" --output "build/k8home-1.0.141.apk"
+python tools/build_nemesis.py --home-apk "build/k8home-1.0.141.apk" --jdk "<JDK_경로>" --out "deliverables/검수전"
 ```
 
 - **알려진 사항**: 처음 덮어 설치한 뒤 홈 버튼을 누르면 "홈 앱 선택"이 뜰 수 있으며 `88_ccNC_Theme → 항상`을 선택하면 고정됩니다. 분할 위젯 설정 앱(`1.0.5-k8`)은 원본 `kr.blackr.customsplit`과 서명이 달라 기존 원본이 설치된 경우 백업·제거 후 설치해야 합니다.

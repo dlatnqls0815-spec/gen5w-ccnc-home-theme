@@ -8,7 +8,7 @@ exit /b
 # ---- 여기부터 PowerShell ----
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.0.140'
+$Version = '1.0.141'
 $ZipName = "Gen5W-ccNC-AllInOne-NEMESIS-$Version-USB.zip"
 $Url = "https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v$Version/$ZipName"
 $Here = Split-Path -Parent $env:K8_BAT
@@ -25,7 +25,7 @@ Say ''
 
 try {
   # 1) 한방 zip 찾기(없으면 받기)
-  $zip = Get-ChildItem -Path $Here -Filter 'Gen5W-ccNC-AllInOne-NEMESIS-*-USB.zip' -ErrorAction SilentlyContinue |
+  $zip = Get-ChildItem -Path $Here -Filter $ZipName -ErrorAction SilentlyContinue |
          Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if ($zip) {
     Say "  1/4  같은 폴더의 파일을 써요: $($zip.Name)" 'Green'
@@ -98,7 +98,7 @@ try {
   Say '   3. 88_ccNC_Theme 설치 → K8 ccNC 분할 위젯 설치 (분할은 HMG-API 있는 차만)'
   Say '   4. 시동을 껐다가 다시 켜요'
   Say '   5. 설정 → ccNC 테마 설정 → 홈 카드 → 홈 지도 직접 그리기 켜기'
-  Say '      (처음 한 번 1~2분 복사, 끝날 때까지 USB 빼지 마세요)'
+  Say '      (공용 저장 완료가 표시될 때까지 USB를 꽂아 두세요)'
   Say '  ---------------------------------------------' 'Cyan'
   Say '  PC 에서 USB 를 "안전하게 제거" 한 뒤 빼세요.' 'Yellow'
 } catch {

@@ -1233,6 +1233,12 @@ public class HomeActivity extends Activity {
         vehicleSpeed = new VehicleSpeed(this);
         stockMapPreview = createHomeMapPreview();
         setMapContent(stockMapPreview);
+        if (!ThemePrefs.map2d(this)) {
+            final Context app = getApplicationContext();
+            new Thread(new Runnable() {
+                @Override public void run() { Map2dStore.migrateLegacy(app); }
+            }, "k8-map2d-migrate").start();
+        }
         applyMap2dSetting();
         applyEmuFakeMap(getIntent());
         splitSlot.setOnTouchListener(new SplitGestures());
@@ -2613,9 +2619,7 @@ public class HomeActivity extends Activity {
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override public void run() {
-                Map2dStore.importFromUsb(app, null);
-                java.io.File f = Map2dStore.locate(app);
-                final Map2dData d = f == null ? null : Map2dData.open(f);
+                final Map2dData d = Map2dStore.open(app);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         map2dLoading = false;
@@ -2628,7 +2632,7 @@ public class HomeActivity extends Activity {
                             useStockMap();
                         } else {
                             map2dStatus = "지도 자료 " + (d.file.length() >> 20) + "MB · " + d.tileCount() + "칸"
-                                + (d.file.getPath().startsWith("/storage/usb") || d.file.getPath().startsWith("/mnt/media_rw") ? " · USB에서 읽음" : "");
+                                + " · " + Map2dStore.location(app, d.file);
                             useMap2d(d);
                         }
                         syncFlags();

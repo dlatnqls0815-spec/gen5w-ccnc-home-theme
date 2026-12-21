@@ -9,8 +9,8 @@
 **Tema de inicio ccNC de nueva generación para Hyundai · Kia Gen5W (1920×720 y 8 pulgadas 1280×720) — Todos los modelos compatibles**
 
 [![Apoyar con KakaoPay](https://img.shields.io/badge/%E2%98%95_Apoyar_con_KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.140-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
-[![USB Todo en Uno](https://img.shields.io/badge/%F0%9F%8E%81_USB_Todo_en_Uno-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.141-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![USB Todo en Uno](https://img.shields.io/badge/%F0%9F%8E%81_USB_Todo_en_Uno-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat)
 [![Guía con fotos](https://img.shields.io/badge/%F0%9F%93%B8_Gu%C3%ADa_con_fotos-INSTALL__ES.md-0969da?style=for-the-badge)](docs/INSTALL_ES.md)
 
 </div>
@@ -29,12 +29,18 @@
 
 ---
 
-## ⬇️ Descarga más fácil e instalación Todo en Uno (`v1.0.140` · Módulo dividido `1.0.69`)
+## ⬇️ Descarga más fácil e instalación Todo en Uno (`v1.0.141` · Módulo dividido `1.0.69`)
 
 Instala el tema de inicio + widgets divididos HMG opcionales + paquete de mapa 2D de Corea **todo a la vez desde una sola memoria USB**.
 
+> **Mapa de inicio en 1.0.141**
+>
+> Si usabas el mapa 2D de Corea en la versión 1.0.140 o anterior, actualiza una vez con el **USB todo en uno**. Déjalo conectado hasta ver **공용 저장 완료** (guardado en el almacenamiento compartido). Después puedes actualizar solo el tema.
+>
+> Al desinstalar `88_ccNC_Theme` desde NEMESIS se elimina también el mapa de inicio compartido. Si quitas solo el APK, el mapa permanece. El mapa de fábrica y el original del USB se conservan.
+
 ### 👍 Opción 1. Creador USB en 1 clic (Recomendado · Lo más fácil)
-1. 👉 [**Descargar `Make-K8-USB.bat`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat)
+1. 👉 [**Descargar `Make-K8-USB.bat`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat)
 2. Conecta una memoria **USB FAT32 (400MB+ libres)** a tu PC con Windows, haz **doble clic en `Make-K8-USB.bat`** y pulsa **`Y`** *(descarga ~169MB automáticamente, prepara el USB y guarda copia de seguridad si ya tenías `NEMESIS.data`)*.
    - *Si aparece el aviso azul de Windows SmartScreen, haz clic en **Más información → Ejecutar de todas formas**.*
 3. Con el coche en **P (Parking)**, conecta el USB → **NEMESIS → `Package Store` → `USB`** → instala los paquetes en orden → **apaga y vuelve a encender el vehículo**!
@@ -47,18 +53,18 @@ Instala el tema de inicio + widgets divididos HMG opcionales + paquete de mapa 2
 
 | Archivo | Ideal para | Enlace directo |
 |---|---|---|
-| **`Make-K8-USB.bat`** | **Creador USB en 1 clic** (descarga y prepara el USB Todo en Uno automáticamente) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Make-K8-USB.bat) |
-| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip`** | **Paquete Todo en Uno** (Tema `1.0.140` + Widgets divididos `1.0.69` + Mapa 2D de Corea, ~169MB — descomprimir en la raíz del USB) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-AllInOne-NEMESIS-1.0.140-USB.zip) |
-| **`Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip`** | **Solo actualización del tema** (ideal para usuarios internacionales o instalaciones ya existentes) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Home-NEMESIS-1.0.140-USB.zip) |
-| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`** | **Solo widgets divididos HMG** (complemento opcional, requiere HMG-API 1.0.2+) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) |
-| **`k8home-1.0.140.apk`** | APK independiente del tema (`versionCode 368`) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.140/k8home-1.0.140.apk) |
+| **`Make-K8-USB.bat`** | **Creador USB en 1 clic** (descarga y prepara el USB Todo en Uno automáticamente) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.141-USB.zip`** | **Paquete Todo en Uno** (Tema `1.0.141` + Widgets divididos `1.0.69` + Mapa 2D de Corea, ~169MB — descomprimir en la raíz del USB) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-AllInOne-NEMESIS-1.0.141-USB.zip) |
+| **`Gen5W-ccNC-Home-NEMESIS-1.0.141-USB.zip`** | **Solo actualización del tema** (si ya guardaste el mapa en el almacenamiento compartido o no usas el mapa 2D de Corea) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-Home-NEMESIS-1.0.141-USB.zip) |
+| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`** | **Solo widgets divididos HMG** (complemento opcional, requiere HMG-API 1.0.2+) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) |
+| **`k8home-1.0.141.apk`** | APK independiente del tema (`versionCode 369`) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/k8home-1.0.141.apk) |
 | **Última versión oficial** | Enlace permanente (siempre apunta a la última versión oficial) | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
 
 > **Ajustes conservados al actualizar**: La distribución del inicio, tema elegido, modo Día/Noche, idioma e interruptores se respaldan automáticamente fuera de la app y se restauran tras cada actualización en NEMESIS.
 
 ---
 
-## 🌟 Grandes novedades desde el anterior `main` (`v1.0.17` → `v1.0.140`)
+## 🌟 Grandes novedades desde el anterior `main` (`v1.0.17` → `v1.0.141`)
 
 Renovación integral desde `v1.0.17`: **Mapa 2D propio en inicio · Ruta guiada por TBT · Paletas 2D por tema · Widgets de pantalla dividida HMG · Barra lateral de clima · Skins ccNC de sistema · Soporte para pantallas de 8 pulgadas · USB Todo en Uno**. *(Capturas tomadas en emulador de unidad Android 4.4.)*
 
@@ -127,7 +133,7 @@ Combina el tema + widgets divididos HMG opcionales + paquete de mapa 2D en un ú
 
 ---
 
-## 🔧 Correcciones y optimizaciones (`v1.0.17` → `v1.0.140`)
+## 🔧 Correcciones y optimizaciones (`v1.0.17` → `v1.0.141`)
 
 - **Mapa 2D en inicio y rutas**
   - Metadatos v3 del mapa (enlaces `F_LINK`, carriles, restricciones de giro), caché LRU exclusiva de vías y renderizado sin asignaciones para minimizar CPU/GC en KitKat
@@ -238,8 +244,8 @@ Cambia al instante entre **한국어 · English · Español** en `Diseño de pan
 ## 🛠 Compilación y avisos
 
 ```bash
-python build.py --sdk "<Ruta_Android_SDK>" --jdk "<Ruta_JDK>" --output "build/k8home-1.0.140.apk"
-python tools/build_nemesis.py --home-apk "build/k8home-1.0.140.apk" --jdk "<Ruta_JDK>" --out "deliverables/검수전"
+python build.py --sdk "<Ruta_Android_SDK>" --jdk "<Ruta_JDK>" --output "build/k8home-1.0.141.apk"
+python tools/build_nemesis.py --home-apk "build/k8home-1.0.141.apk" --jdk "<Ruta_JDK>" --out "deliverables/검수전"
 ```
 
 - **Notas conocidas**: Tras instalar una actualización, al pulsar Inicio por primera vez puede aparecer "Seleccionar aplicación de inicio": elige `88_ccNC_Theme → Siempre`. Como `CustomSplit-k8` (`1.0.5-k8`) usa una firma distinta al `kr.blackr.customsplit` original, desinstala primero la versión original si la tenías instalada.
