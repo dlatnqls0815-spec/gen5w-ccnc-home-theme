@@ -147,14 +147,15 @@ final class Map2dData {
             int bits = r.readUnsignedByte();
             int count = r.readInt();
             int metaLen = r.readUnsignedShort();
-            if ((version < 1 || version > 3) || bits != 31 || zoom < 10 || zoom > 18 || count < 0 || count > 2000000) {
+            if ((version < 1 || version > 3) || bits != 31 || zoom < 10 || zoom > 18 || count <= 0 || count > 2000000) {
                 throw new IOException("header");
             }
             byte[] m = new byte[metaLen];
             r.readFully(m);
             // 전국 색인 전체를 임시 복제하지 않고 항목 경계에 맞춰 최대 40 KiB씩 읽는다.
             final int entryBytes = 20, chunkEntries = 2048;
-            if (r.length() - r.getFilePointer() < (long) count * entryBytes) throw new IOException("short index");
+            final long fileSize = r.length(), dataStart = r.getFilePointer() + (long) count * entryBytes;
+            if (fileSize < dataStart) throw new IOException("short index");
             Reader index = new Reader(new byte[Math.min(count, chunkEntries) * entryBytes]);
             int[] tx = new int[count], ty = new int[count], len = new int[count];
             long[] off = new long[count];
@@ -167,6 +168,8 @@ final class Map2dData {
                     ty[i] = index.i32();
                     off[i] = ((long) index.i32() << 32) | (index.i32() & 0xffffffffL);
                     len[i] = index.i32();
+                    if (len[i] <= 0 || off[i] < dataStart || off[i] > fileSize - len[i])
+                        throw new IOException("incomplete map tile");
                 }
             }
             return new Map2dData(f, r, zoom, new String(m, UTF8), tx, ty, off, len);

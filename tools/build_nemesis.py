@@ -283,6 +283,7 @@ def build_home(out, apk, helper_dex, version=None):
         "os=any",
         "models=any",
         "postinstall=scripts/postinstall.sh",
+        "preuninstall=scripts/preuninstall.sh",
         "",
         "[app.0]",
         "kind=apk",
@@ -309,6 +310,8 @@ def build_home(out, apk, helper_dex, version=None):
         archive.writestr(entry("svc/keys.sh", 0o755), shell_script(NEMESIS_DIR / "svc" / "keys.sh"))
         archive.writestr(entry("scripts/postinstall.sh", 0o755),
                          shell_script(NEMESIS_DIR / "scripts" / "postinstall.sh"))
+        archive.writestr(entry("scripts/preuninstall.sh", 0o755),
+                         shell_script(NEMESIS_DIR / "scripts" / "preuninstall.sh"))
         archive.writestr(entry("bin/k8home-keys.dex"), helper_dex)
     usb_descriptor = "\n".join([
         "[nemesis]",

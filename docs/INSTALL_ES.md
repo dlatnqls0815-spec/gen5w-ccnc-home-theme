@@ -59,6 +59,12 @@
 
 ![Activar mapa 2D](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.124/guide-05-map-toggle.png)
 
+> **Mapa de inicio en 1.0.141**
+>
+> Si usabas el mapa 2D de Corea en la versión 1.0.140 o anterior, actualiza una vez con el **USB todo en uno**. Déjalo conectado hasta ver **공용 저장 완료** (guardado en el almacenamiento compartido). Después puedes actualizar solo el tema.
+>
+> Al desinstalar `88_ccNC_Theme` desde NEMESIS se elimina también el mapa de inicio compartido. Si quitas solo el APK, el mapa permanece. El mapa de fábrica y el original del USB se conservan.
+
 > [!WARNING]
 > Solo la primera vez tarda **1–2 minutos** en copiar el mapa del USB a la memoria del vehículo. **No retires el USB hasta que termine.**  
 > Cuando finalice, puedes retirar el USB y el mapa seguirá funcionando sin conexión. *(Fuera de Corea del Sur, déjalo desactivado para usar el mapa nativo en tiempo real.)*
