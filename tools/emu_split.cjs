@@ -20,8 +20,8 @@ const ROOT = path.resolve(__dirname, '..');
 const SDK = process.env.ANDROID_SDK_ROOT || path.join(process.env.USERPROFILE || process.env.HOME, '.local', 'share', 'android-sdk');
 const ADB = path.join(SDK, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
 const EMU = path.join(SDK, 'emulator', process.platform === 'win32' ? 'emulator.exe' : 'emulator');
-const SERIAL = 'emulator-5580';
-const CDP_PORT = 9234;
+const SERIAL = process.env.K8_EMU_SERIAL || 'emulator-5580';
+const CDP_PORT = Number(process.env.K8_EMU_CDP_PORT || 9234);
 if (!process.env.K8_PLAYWRIGHT && process.env.LOCALAPPDATA) {
   process.env.K8_PLAYWRIGHT = path.join(process.env.LOCALAPPDATA, 'k8-tools', 'pw', 'node_modules', 'playwright-core');
 }

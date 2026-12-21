@@ -403,14 +403,33 @@ public final class PopupGuardService extends Service {
             android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
             if (am != null) {
                 int m = am.getMode();
-                if (m == android.media.AudioManager.MODE_IN_CALL
-                        || m == android.media.AudioManager.MODE_IN_COMMUNICATION
-                        || m == android.media.AudioManager.MODE_RINGTONE) {
-                    return true;
-                }
+                lastAudioCall = isCallAudioMode(m);
+                lastAudioModeAt = SystemClock.elapsedRealtime();
+                if (lastAudioCall) return true;
             }
         } catch (RuntimeException ignored) { }
         return false;
+    }
+
+    private static boolean isCallAudioMode(int m) {
+        return m == android.media.AudioManager.MODE_IN_CALL
+            || m == android.media.AudioManager.MODE_IN_COMMUNICATION
+            || m == android.media.AudioManager.MODE_RINGTONE;
+    }
+
+    private static volatile boolean lastAudioCall;
+    private static volatile long lastAudioModeAt;
+
+    /**
+     * 1.0.142(렉 점검): UI 스레드용. AudioManager.getMode() 는 바인더(system_server)라 하단바 감시(0.4초)·재생 위치 방송(1초)
+     * 마다 UI 스레드에서 부르면 차가 바쁠 때 끊김이 생긴다. 통화 방송 값(callActive)이 우선이고, 다른 스레드가 maxAgeMs 안에
+     * 읽은 오디오 모드가 있으면 그 값을, 없으면 예전처럼 직접 읽는다.
+     */
+    static boolean isCallActiveRecent(Context context, long maxAgeMs) {
+        if (callActive) return true;
+        long at = lastAudioModeAt;
+        if (at != 0 && SystemClock.elapsedRealtime() - at <= maxAgeMs) return lastAudioCall;
+        return isCallActive(context);
     }
 
     /**

@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
@@ -48,11 +51,44 @@ final class SplitExtension extends BroadcastReceiver {
             if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
                     && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
         }
-        refresh(context);
+        refreshAsync(context);
     }
 
     static void refresh(Context context) {
-        int next = detect(context);
+        apply(context, detect(context));
+    }
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Handler worker;
+
+    private static synchronized Handler worker() {
+        if (worker == null) {
+            HandlerThread t = new HandlerThread("k8home-split-ext", android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            t.start();
+            worker = new Handler(t.getLooper());
+        }
+        return worker;
+    }
+
+    /**
+     * 1.0.142(렉 점검): 홈 복귀(onResume)·방송마다 UI 스레드에서 /data/hmgapi/public/state.json(최대 512KB) 읽기·JSON 해석,
+     * 패키지 조회 바인더 2회, mod.json 읽기 2회를 했다(홈 복귀 애니메이션과 같은 프레임). 배경 스레드에서 살펴보고
+     * 바뀐 경우에만 UI 스레드에서 반영한다(대부분은 바뀐 게 없어 UI 스레드 일이 없다).
+     */
+    static void refreshAsync(Context context) {
+        final Context app = context.getApplicationContext();
+        worker().post(new Runnable() {
+            @Override public void run() {
+                final int next = detect(app);
+                if (next == mode) return;
+                MAIN.post(new Runnable() {
+                    @Override public void run() { apply(app, next); }
+                });
+            }
+        });
+    }
+
+    private static void apply(Context context, int next) {
         if (next == mode) return;
         boolean previousBar = hasBar();
         mode = next;

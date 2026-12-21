@@ -315,6 +315,7 @@ final class UsbMusicClient {
                         .setComponent(ComponentName.unflattenFromString(StockTransport.USB_DIRECT_COMPONENT));
                     bound = appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE);
                     if (bound) schedulePoll(250);
+                    else { try { appContext.unbindService(conn); } catch (Throwable ignored) { } }   // 1.0.142: 실패해도 등록 해제
                 } catch (Throwable failure) {
                     Log.w(TAG, "bind USBMUSIC failed: " + failure.getClass().getSimpleName());
                     bound = false;
@@ -1063,9 +1064,8 @@ final class UsbMusicClient {
             Log.w(TAG, "tmp binder op failed: " + failure.getClass().getSimpleName());
             return false;
         } finally {
-            if (tmpBound) {
-                try { appContext.unbindService(tmpConn); } catch (Throwable ignored) { }
-            }
+            // 1.0.142: bindService 가 false 여도 연결 객체가 등록돼 남으므로(Android 문서) 실패해도 해제한다(매번 새 연결이라 쌓였음).
+            try { appContext.unbindService(tmpConn); } catch (Throwable ignored) { }
         }
     }
 

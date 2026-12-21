@@ -550,7 +550,7 @@ public final class NavBarService extends Service {
             sampleStockState();
             if (!naviBound && mapInFront()) ensureMapViewConnection();
             long now = SystemClock.elapsedRealtime();
-            if (!ThemePrefs.navBar(NavBarService.this) || !screenOn()) {
+            if (!ThemePrefs.navBar(NavBarService.this) || !screenOnRecent()) {
                 endSession();
                 return;
             }
@@ -613,7 +613,7 @@ public final class NavBarService extends Service {
                     attachFailStreak = 0;
                     if (!splitSoon) prewarmSplitPanel();   // 분할 칸을 미리 불러 둔다(열 때 바로 보이게)
                 }
-                boolean callActiveNow = PopupGuardService.isCallActive(NavBarService.this);
+                boolean callActiveNow = PopupGuardService.isCallActiveRecent(NavBarService.this, RECENT_STATE_MS);
                 handleCallStateTransition(callActiveNow);
                 boolean callYield = ownSplitPanel() && callActiveNow;
                 boolean callEndGrace = !callActiveNow && callEndedAt > 0 && now - callEndedAt < CALL_END_SPLIT_GRACE_MS;
@@ -1292,7 +1292,7 @@ public final class NavBarService extends Service {
         if (skin == null) return;
         setStockHandleHidden(hideStock);
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         int handleW = Math.round(size.x * HANDLE_WIDTH / (float) REFERENCE_WIDTH);
         int targetX = navBarWidthPx(size.x) - handleW;
         if (skinAttached) {
@@ -1404,6 +1404,10 @@ public final class NavBarService extends Service {
                     });
                     return;
                 }
+                // 1.0.142: UI 스레드 감시(poll)가 쓰는 화면 켜짐·통화 오디오 모드도 여기(배경)에서 미리 읽어 둔다(바인더).
+                sampledScreenOn = screenOn();
+                sampledScreenAt = SystemClock.elapsedRealtime();
+                PopupGuardService.isCallActive(NavBarService.this);
                 final ComponentName foreground = StockNavigation.foreground(NavBarService.this);
                 final boolean map = StockNavigation.MAP.equals(foreground);
                 final boolean splitOn = map && Boolean.TRUE.equals(
@@ -1588,7 +1592,7 @@ public final class NavBarService extends Service {
         removeQcPull();
         if (qcPull == null) qcPull = new QcPullView(this);
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         float scale = size.x / (float) REFERENCE_WIDTH;
         int pullX = Math.round((split ? 400 : 720) * scale);
         int pullW = Math.round((split ? 800 : QC_PULL_WIDTH) * scale);
@@ -1733,13 +1737,25 @@ public final class NavBarService extends Service {
         }
     }
 
+    /** 1.0.142: 내비 상태 서비스 연결이 실패한 뒤 다시 시도할 수 있는 시각(elapsedRealtime). */
+    private long naviBindRetryAt;
+
     private void ensureMapViewConnection() {
         if (naviBound) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now < naviBindRetryAt) return;
         try {
             naviBound = bindService(new Intent().setComponent(new ComponentName(StockNavigation.PACKAGE,
                 StockNavigation.PACKAGE + ".InterfaceService")), naviConnection, BIND_AUTO_CREATE);
         } catch (SecurityException failure) {
             Log.w(TAG, "Navigation state service refused", failure);
+        }
+        if (!naviBound) {
+            // 1.0.142(렉·누수 점검): bindService 가 false 여도 연결 객체는 등록돼 남는다(Android 문서: 실패해도 unbindService).
+            // 전엔 해제하지 않아 서비스 종료 때 ServiceConnectionLeaked 가 났고, 내비가 재시작·업데이트 중이면
+            // 하단바 감시(0.4초)마다 UI 스레드에서 다시 bindService 를 불렀다. 해제하고 5초 뒤에 다시 본다.
+            try { unbindService(naviConnection); } catch (RuntimeException ignored) { }
+            naviBindRetryAt = now + 5000L;
         }
     }
 
@@ -2114,7 +2130,7 @@ public final class NavBarService extends Service {
         }
         dismissPanel();
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         float scale = size.x / (float) REFERENCE_WIDTH;
         final WebView view = createWebView();
         view.setBackgroundColor(0xff202225);
@@ -2156,7 +2172,7 @@ public final class NavBarService extends Service {
         if (windows == null || !attached || sheet != null) return;
         dismissPanel();
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         final WebView view = createWebView(true);
         view.setBackgroundColor(0);
         view.setWebViewClient(new WebViewClient() {
@@ -2228,7 +2244,7 @@ public final class NavBarService extends Service {
 
     private void openSplitPanel() {
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         int left = splitLeftPx(size.x);
         WindowManager.LayoutParams params = splitPanelParams(size, false);
 
@@ -2337,7 +2353,7 @@ public final class NavBarService extends Service {
         if (mount) {
             try {
                 Point size = new Point();
-                windows.getDefaultDisplay().getRealSize(size);
+                realDisplaySize(size);
                 windows.updateViewLayout(view, splitPanelParams(size, true));
                 moved = true;
             } catch (RuntimeException failure) {
@@ -2377,7 +2393,7 @@ public final class NavBarService extends Service {
         view.setBackgroundColor(barNight == 1 ? 0xff1b1a1b : 0xff686765);
         if (windows != null) {
             Point size = new Point();
-            windows.getDefaultDisplay().getRealSize(size);
+            realDisplaySize(size);
             if (size.x > 0 && size.y > 0) {
                 int w = splitWidthPx(size.x);
                 int h = Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT);
@@ -2513,7 +2529,7 @@ public final class NavBarService extends Service {
             }
             try {
                 Point size = new Point();
-                windows.getDefaultDisplay().getRealSize(size);
+                realDisplaySize(size);
                 view.onResume();   // 첫 그리기(타일 올리기)를 끝내도록 잠시 깨운다
                 windows.addView(view, splitPanelParams(size, true));
                 splitParkedMounted = true;
@@ -3432,7 +3448,7 @@ public final class NavBarService extends Service {
         syncSplitStatusFromSettings();
         refreshHmgRail();
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         if ((long) size.x * REFERENCE_HEIGHT != (long) size.y * REFERENCE_WIDTH || size.x <= 0) return false;
         int height = Math.round(size.y * ROW_HEIGHT / (float) REFERENCE_HEIGHT);
         int barW = navBarWidthPx(size.x);
@@ -3492,6 +3508,40 @@ public final class NavBarService extends Service {
     private boolean screenOn() {
         PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
         return power != null && power.isScreenOn();
+    }
+
+    /**
+     * 1.0.142(렉 점검): UI 스레드용 화면 켜짐. 하단바 상태 수집(배경 스레드, 0.4초)이 RECENT_STATE_MS 안에 잰 값이 있으면 그 값,
+     * 없으면 직접 조회. 화면 꺼짐은 SCREEN_OFF 방송(OverlayCoordinator)이 바로 세션을 끝내므로 최근값으로 충분하다.
+     */
+    private volatile boolean sampledScreenOn = true;
+    private volatile long sampledScreenAt;
+    static final long RECENT_STATE_MS = 1000L;
+
+    private boolean screenOnRecent() {
+        long at = sampledScreenAt;
+        if (at != 0 && SystemClock.elapsedRealtime() - at <= RECENT_STATE_MS) return sampledScreenOn;
+        return screenOn();
+    }
+
+    /**
+     * 1.0.142(렉 점검): Android 4.4 Display.getRealSize() 는 부를 때마다 DisplayManager 바인더로 화면 정보를 새로 받는다
+     * (DisplayManagerGlobal 캐시 꺼짐). 하단바 감시(0.4초)마다 syncNavBarSideClimate·통화 배너 등에서 불렀다.
+     * 차 화면 크기는 고정이므로 한 번 읽어 두고 설정 변경(onConfigurationChanged) 때만 다시 읽는다.
+     */
+    private final Point displaySizeCache = new Point();
+
+    private synchronized void realDisplaySize(Point out) {
+        if (displaySizeCache.x <= 0 || displaySizeCache.y <= 0) {
+            WindowManager wm = windows != null ? windows : (WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm != null) wm.getDefaultDisplay().getRealSize(displaySizeCache);
+        }
+        out.set(displaySizeCache.x, displaySizeCache.y);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        synchronized (this) { displaySizeCache.set(0, 0); }
     }
 
     /** 하단바 "목적지 검색"으로 순정 통합 검색을 연 때(0 = 아님). 지도로 돌아오면 지운다. elapsedRealtime. */
@@ -3568,7 +3618,7 @@ public final class NavBarService extends Service {
             ClimateSheetService.notifyNaviDay(barNight != 1);
         }
         Point disp = new Point();
-        if (windows != null) windows.getDefaultDisplay().getRealSize(disp);
+        if (windows != null) realDisplaySize(disp);
         int dispW = disp.x > 0 ? disp.x : REFERENCE_WIDTH;
         int curRailRef = activeRailRef();
         String barScript = "window.K8NavBarView.route(" + quote(data.distance) + ","
@@ -3766,7 +3816,7 @@ public final class NavBarService extends Service {
         }
         boolean splitNow = (splitPanel != null && !splitClosePending) || cachedSplit;
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         float scale = size.x / (float) REFERENCE_WIDTH;
         int px = Math.round((guideExpanded ? GUIDE_SIZE : GUIDE_COLLAPSED_SIZE) * scale);
         int railShift = !splitNow ? activeRailRef() : 0;
@@ -4061,7 +4111,7 @@ public final class NavBarService extends Service {
         @Override public void run() {
             if (sessionEnded || !attached || windows == null || web == null || rowParams == null) return;
             Point size = new Point();
-            windows.getDefaultDisplay().getRealSize(size);
+            realDisplaySize(size);
             int dw = size.x > 0 ? size.x : REFERENCE_WIDTH;
             int targetW = navBarWidthPx(dw);
             if (rowParams.width != targetW) {
@@ -4173,7 +4223,7 @@ public final class NavBarService extends Service {
     private void syncNavBarSideClimate(boolean animate) {
         if (windows == null || !attached || rowParams == null || web == null) return;
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         int dw = size.x > 0 ? size.x : REFERENCE_WIDTH;
         int ref = activeRailRef();
         boolean on = ref > 0;
@@ -4242,7 +4292,7 @@ public final class NavBarService extends Service {
     private void applyOverlayPrefsLive() {
         if (windows != null && attached && rowParams != null && web != null) {
             Point size = new Point();
-            windows.getDefaultDisplay().getRealSize(size);
+            realDisplaySize(size);
             if (splitPanel != null) {
                 WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
                 int sw = splitPanelWidthPx(size.x);
@@ -4349,7 +4399,7 @@ public final class NavBarService extends Service {
         boolean dismissed = PopupGuardService.callActive && PopupGuardService.callSessionSeq == dismissedCallSeq;
         boolean want = CallBannerView.ENABLED && attached && !sessionEnded && !exitingToHome
             && !"off".equals(ThemePrefs.callPopupMode(this))
-            && !dismissed && !StockRadio.rearViewOn(this);
+            && !dismissed && !StockRadio.rearViewOnRecent(this, RECENT_STATE_MS);
         CallPopupHost.setNaviWants(want);
     }
 
@@ -4388,14 +4438,14 @@ public final class NavBarService extends Service {
             && CallPopupHost.hookLive()   // 1.0.102: HMG 없으면 순정 팝업이 뜨므로 배너 안 띄움
             && PopupGuardService.callActive
             && PopupGuardService.callSessionSeq != dismissedCallSeq
-            && !StockRadio.rearViewOn(this);
+            && !StockRadio.rearViewOnRecent(this, RECENT_STATE_MS);
         if (!show) {
             removeCallBanner();
             return;
         }
         boolean night = barNight == 1;
         Point size = new Point();
-        windows.getDefaultDisplay().getRealSize(size);
+        realDisplaySize(size);
         int dw = size.x > 0 ? size.x : REFERENCE_WIDTH;
         int dh = size.y > 0 ? size.y : REFERENCE_HEIGHT;
         float s = dw / (float) REFERENCE_WIDTH;
@@ -4527,7 +4577,7 @@ public final class NavBarService extends Service {
 
     private void syncClimateRail(boolean animate) {
         boolean activeMap = attached && !sessionEnded && !exitingToHome
-            && !StockRadio.rearViewOn(this) && windows != null;
+            && !StockRadio.rearViewOnRecent(this, RECENT_STATE_MS) && windows != null;
         boolean show = sideClimateRailOn() && activeMap && isSplitOpenForRail();
         if (!show) {
             int fallbackRef = activeMap ? activeRailRef() : 0;
@@ -4554,7 +4604,7 @@ public final class NavBarService extends Service {
         } else if (climateRail == null) {
             try {
                 Point size = new Point();
-                windows.getDefaultDisplay().getRealSize(size);
+                realDisplaySize(size);
                 int dw = size.x > 0 ? size.x : REFERENCE_WIDTH;
                 int dh = size.y > 0 ? size.y : REFERENCE_HEIGHT;
                 int railW = ClimateRailView.widthPx(dw);
@@ -4858,8 +4908,8 @@ public final class NavBarService extends Service {
         // 1.0.103: HMG K8 분할 모듈(1.0.56~)이 순정 음성 화면을 직접 바꿔 그리므로 그때는 테마 표시줄을 띄우지 않는다(중복).
         boolean allowed = ThemePrefs.voiceOverlay(this) && attached && voiceActive && !CallPopupHost.hookSeen()
             && VoiceOverlayView.shouldShowForScene(voiceScene)
-            && !sessionEnded && !exitingToHome && !PopupGuardService.isCallActive(this)
-            && !StockRadio.rearViewOn(this) && windows != null;
+            && !sessionEnded && !exitingToHome && !PopupGuardService.isCallActiveRecent(this, RECENT_STATE_MS)
+            && !StockRadio.rearViewOnRecent(this, RECENT_STATE_MS) && windows != null;
         if (!allowed) {
             removeVoiceOverlay();
             return;
@@ -4868,7 +4918,7 @@ public final class NavBarService extends Service {
         if (voiceOverlay == null) {
             try {
                 Point size = new Point();
-                windows.getDefaultDisplay().getRealSize(size);
+                realDisplaySize(size);
                 int dw = size.x > 0 ? size.x : REFERENCE_WIDTH;
                 float s = dw / (float) REFERENCE_WIDTH;
                 VoiceOverlayView view = new VoiceOverlayView(this, dw, new android.view.View.OnClickListener() {

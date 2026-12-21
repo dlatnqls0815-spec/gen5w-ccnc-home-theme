@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 1.0.142 · 전체 렉·숨은 버그 점검 (2026-12-21, 워크트리 `wt/perf-bug-audit` 브랜치 `claude/perf-bug-audit`, PC·Android 4.4 에뮬레이터만, 실차 미설치·미배포)
+
+- **범위**: main `943c8b6`(1.0.141) 기준. 자바 78파일(약 4.5만 줄)·웹 자산 전체를 생명주기·리시버·바인더·스레드·스트림·커서·타이머 기준으로 훑고, 실행 기록(logcat)·6대 시나리오·웹 소크로 확인. 12-19 감사의 지도 P0(Map2dData 닫기 경합·destComputing)은 이미 고쳐져 있음 확인. 차량 제어·도우미·분할 모듈 변경 없음.
+- **고친 것**
+  1. `NavBarService` 하단바 감시(0.4초, UI 스레드)가 매번 바인더를 직접 불렀다: 후방카메라 `StockRadio.rearViewOn` 2~4회(syncClimateRail·syncNaviCallPopupHide·syncCallBanner·syncVoiceOverlay), `AudioManager.getMode`(isCallActive), `PowerManager.isScreenOn`, Android 4.4 `Display.getRealSize`(캐시 없이 DisplayManager 바인더, 17곳). → 배경 상태 수집(`sampleStockState`)이 화면·오디오 모드·후방을 미리 읽고 UI 는 1초 안 값 사용(`rearViewOnRecent`·`isCallActiveRecent`·`screenOnRecent`, 오래되면 예전처럼 직접 조회). 후방 켜짐 차단은 배경 스레드 경로 그대로. 화면 크기는 한 번 읽어 저장(`realDisplaySize`, 설정 변경 때 다시).
+  2. `NavBarService.ensureMapViewConnection`: 순정 내비 상태 서비스 연결 실패 시 해제하지 않아 `ServiceConnectionLeaked`, 실패 동안 0.4초마다 UI 스레드에서 bindService 재시도 → 실패하면 unbind + 5초 뒤 재시도.
+  3. 같은 "bindService 실패 시 미해제"가 `StockTransport`(3곳, 매번 새 연결 → 누적), `StockPlaylist`·`UsbCoverArt`·`UsbMusicClient`(앱 컨텍스트에 영구 누적), `StockMapPreview`(홈 Activity 누수 경고)에 있었음 → 모두 실패해도 해제.
+  4. `SplitExtension.refresh` 가 홈 복귀(onResume) 프레임마다 UI 스레드에서 `/data/hmgapi/public/state.json`(최대 512KB) 읽기·JSON·패키지 바인더 2회·mod.json 2회 → `refreshAsync`(배경 확인, 바뀐 경우만 UI 반영). 방송 수신도 같음.
+  5. 시험 도구: `emu_scenario_suite` 가 Android 4.4 에 없는 `stat` 으로 설정 파일 소유자를 정해 새 AVD 에서는 앱이 설정을 못 읽고 공조바 꺼짐으로 돌아 S5 가 거짓 실패(앱 문제 아님) → `ls -ln` 사용. 에뮬레이터 도구들 `K8_EMU_SERIAL`·`K8_EMU_CDP_PORT` 로 기기·포트 지정(여러 탭 동시 사용). `emu_screens` 는 `private/vehicle` 없으면 `K8_CAR_VEHICLE_DIR` 또는 글꼴 없이 진행. 새 `tools/emu_web_soak.cjs`(홈 웹 반복 전환: DOM·타이머·프레임·PSS·스레드·FD).
+- **수치(에뮬레이터 전용 AVD `k8-ccnc-perf`, `emulator-5620`)**
+  - 바인더 1회(`private/perf/bench`, app_process): 평상시 isScreenOn 0.17ms·getMode 0.19ms·getRealSize 0.24ms(평균), CPU 4코어 부하 때 최대 23.2ms·12.6ms·5.4ms(한 프레임 16.7ms 초과). 저장값 읽기 0.01ms. 하단바 감시 UI 스레드 바인더: 주기당 4~5회(+화면 크기) → 0회(배경 값이 1초 안일 때).
+  - 6대 시나리오 같은 구성(분할 20회·소크 240초): 전·후 모두 SCENARIO_SUITE_OK. 내비 연결 실패 재시도 950회 → 97회, ServiceConnectionLeaked 27 → 0, FATAL 0 → 0. 소크 PSS +6.2 → +5.7MB, 스레드 +4 → +5, FD +10 → +9(같은 수준).
+  - 웹 소크 25바퀴(9화면 전환+곡 변경): 전·후 DOM 783 고정, 새 타이머 누적 0, JS 오류 0, PSS 108→118.6 / 108→118.7MB(평평해짐=캐시). 웹 코드는 안 바꿈.
+  - 회귀: `emu_call_rail` CALL_RAIL_OK(HMG 흉내 감지=비동기 확인 정상), `emu_screens` 6화면 오류 없음(`private/perf/screens-after/`), bar_guard 32화면 일치, c30_check 0곳, legacy_clamp·ar169(263) 통과, test_map2d_store·test_lyrics_cache·test_nav_lanes 통과. test_build_version 은 버전 동기화 OK, 예전 샘플 APK 가 새 워크트리에 없어 뒷부분 미실행.
+- **산출물(`deliverables/검수전/`, 커밋 안 함)**: `k8home-1.0.142.apk`(370, SHA256 `326545016fa9f41773a17af546f54893a5dd319c0ed4c3b533fe22dfde70a462`), `Gen5W-ccNC-Home-NEMESIS-1.0.142-USB.zip`(SHA256 `e947f09a3d248bb33845ef7c33d2f15a6fb78e70f31d1e953e64d995f6ab4831`).
+- **실차 확인 필요**: 에뮬레이터엔 ModeManager(후방)·순정 내비 서비스·HMG 상태 파일이 없어 차에서의 실제 끊김 감소폭은 미측정. 차에서 내비 주행 중 하단바·공조바 터치 반응, 후진(R)·어라운드뷰 때 하단바 즉시 사라짐(안전 경로 유지 확인), 통화 수신 배너, HMG 분할 모듈 켜고 홈 복귀 부드러움 확인. 다른 탭도 1.0.142 를 쓸 수 있으니 합칠 때 버전 번호 조정 필요.
+
 ## 1.0.141 · 홈 2D 지도 공용 저장 (2026-12-21, PC·Android 4.4 에뮬레이터, 실차 미설치·메인 배포용)
 
 - NEMESIS가 업데이트 때도 기존 버전의 preuninstall을 호출한다. scripts/preuninstall.sh에서 부모 명령의 인수를 확인해 명시적인 uninstall k8home.install인 경우에만 공용 지도와 복사 임시 파일을 삭제한다. 앱만 지우거나 명령이 불명확하면 남긴다. tools/test_map2d_uninstall.py로 Android 4.4 모의 호출 5개 통과. 실차 NEMESIS 직접 제거는 미확인.

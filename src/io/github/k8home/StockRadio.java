@@ -521,13 +521,31 @@ final class StockRadio {
      * 바인더 조회라 UI 스레드가 아닌 곳에서 부른다. 모르면 false.
      */
     static boolean rearViewOn(Context context) {
+        boolean on;
         try {
             Object manager = modeManager(context);
-            if (manager == null || isRearViewOnMethod == null) return false;
-            return Boolean.TRUE.equals(isRearViewOnMethod.invoke(manager));
+            on = manager != null && isRearViewOnMethod != null && Boolean.TRUE.equals(isRearViewOnMethod.invoke(manager));
         } catch (Exception | LinkageError failure) {
-            return false;
+            on = false;
         }
+        lastRearView = on;
+        lastRearViewAt = android.os.SystemClock.elapsedRealtime();
+        return on;
+    }
+
+    private static volatile boolean lastRearView;
+    private static volatile long lastRearViewAt;
+
+    /**
+     * 1.0.142(렉 점검): UI 스레드용. 하단바 감시(0.4초)가 syncClimateRail·syncCallBanner 등에서 이 바인더 조회를
+     * 한 번에 2~4회씩 UI 스레드로 불렀다. 배경 스레드(하단바 상태 수집)가 maxAgeMs 안에 잰 값이 있으면 그 값을 쓰고,
+     * 없으면 예전처럼 직접 조회한다. 후방카메라가 켜지면 배경 스레드가 그 자리에서 세션을 끝내므로(안전 차단 경로는 그대로)
+     * 최근값을 써도 카메라 위에 창을 새로 붙이지 않는다.
+     */
+    static boolean rearViewOnRecent(Context context, long maxAgeMs) {
+        long at = lastRearViewAt;
+        if (at != 0 && android.os.SystemClock.elapsedRealtime() - at <= maxAgeMs) return lastRearView;
+        return rearViewOn(context);
     }
 
     static boolean usbUnavailable(Context context) {

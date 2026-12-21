@@ -269,6 +269,10 @@ final class StockMapPreview extends TextureView implements TextureView.SurfaceTe
             } catch (SecurityException failure) {
                 Log.w(TAG, "Navigation preview service not authorized", failure);
             }
+            if (!bound) {
+                // 1.0.142: 실패해도 연결이 홈(Activity)에 등록돼 남아 홈 종료 때 ServiceConnectionLeaked 가 났다.
+                try { getContext().unbindService(this); } catch (RuntimeException ignored) { }
+            }
         } else {
             probePending = false;
             removeCallbacks(probeTask);

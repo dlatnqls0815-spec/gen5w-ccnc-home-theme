@@ -157,6 +157,8 @@ final class StockTransport {
             Intent intent = new Intent(NATURE_DIRECT_ACTION)
                 .setComponent(ComponentName.unflattenFromString(NATURE_DIRECT_COMPONENT));
             if (!context.bindService(intent, conn, Context.BIND_AUTO_CREATE)) {
+                // 1.0.142: bindService 가 false 여도 연결 객체가 등록돼 남으므로(Android 문서) 실패해도 해제한다(매번 새 연결이라 쌓였음).
+                try { context.unbindService(conn); } catch (RuntimeException ignored) { }
                 pendingNatureIndex = -1;
                 return false;
             }
@@ -196,6 +198,7 @@ final class StockTransport {
             Intent intent = new Intent(USB_DIRECT_ACTION)
                 .setComponent(ComponentName.unflattenFromString(USB_DIRECT_COMPONENT));
             if (!context.bindService(intent, conn, Context.BIND_AUTO_CREATE)) {
+                try { context.unbindService(conn); } catch (RuntimeException ignored) { }   // 1.0.142: 실패해도 등록 해제
                 clearPendingUsb();
                 return false;
             }
@@ -267,7 +270,10 @@ final class StockTransport {
             Remote connection = new Remote(mode, stub.getMethod("asInterface", IBinder.class),
                 api.getMethod("sendCommand", int.class, int.class));
             Intent intent = new Intent(action).setComponent(ComponentName.unflattenFromString(component));
-            if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) return false;
+            if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
+                try { context.unbindService(connection); } catch (RuntimeException ignored) { }   // 1.0.142: 실패해도 등록 해제
+                return false;
+            }
             remote = connection;
             pending.addLast(code);
             handler.postDelayed(connection.timeout, CONNECT_TIMEOUT_MS);
