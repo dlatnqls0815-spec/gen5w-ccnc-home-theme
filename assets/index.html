@@ -16282,6 +16282,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'music' || sheetOpen) scheduleCoverRedraw();
       else syncCoverSkel();
     },
+    hasCover: function () { return !!(mediaCover || requestedCover); },
     coverArtChanged: function (uri) {
       // 테마가 가려지면 표지가 비워졌다가 돌아올 때 같은 표지가 다시 온다(차에서 한 번에 0.58초 멈춤, 2026-11-27).
       // 풀어 둔 그림을 다시 쓰고, 다시 그리기는 한 번으로 모은다.

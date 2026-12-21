@@ -155,11 +155,14 @@ public final class NavBarService extends Service {
             pollNow();
         }
     };
-    private boolean exitingToHome;       // 내비→테마 홈 복귀 전환 중: 하단바 스트립만 유지하다 홈 페이드인과 함께 크로스페이드(test165)
+    private boolean exitingToHome;       // 홈으로 복귀 중인 세 창은 터치를 통과시킨다.
     private android.animation.ValueAnimator homeFadeOut;
     private android.animation.ValueAnimator entryFadeIn;
     private boolean entryFadePending;
-    private static final long ENTRY_FADE_MS = 140L;
+    private static final long ENTRY_FADE_MS = 160L;
+    private int entryRevision;
+    private boolean entryBarReady;
+    private boolean shrinkPending;
     private final Runnable entryFadeFailsafe = new Runnable() {
         @Override public void run() { startEntryFadeIn(); }
     };
@@ -611,6 +614,9 @@ public final class NavBarService extends Service {
                         return;
                     }
                     attachFailStreak = 0;
+                    // attach()가 순정 설정을 다시 읽었다. 같은 프레임의 분할도 갱신된 값으로 판단한다.
+                    split = !closingSplit && splitScreenOn();
+                    splitSoon = !closingSplit && (split || now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS);
                     if (!splitSoon) prewarmSplitPanel();   // 분할 칸을 미리 불러 둔다(열 때 바로 보이게)
                 }
                 boolean callActiveNow = PopupGuardService.isCallActive(NavBarService.this);
@@ -1100,11 +1106,8 @@ public final class NavBarService extends Service {
         if (web == null) buildBar();
         sessionSeq++;
         sessionEnded = false;
-        cancelHomeHandoff();
-        if (attached) {
-            cancelEntryFade(true);
-            setRowTouchable(true);
-        }
+        if (exitingToHome) cancelHomeHandoff(true);
+        if (attached) setRowTouchable(true);
         // 이전 endSession() 이 handler 콜백을 지워 stateSamplePending·cachedForeground 가 고착되는 데드락을 방지한다.
         stateSamplePending = false;
         cachedForeground = null;
@@ -1472,8 +1475,11 @@ public final class NavBarService extends Service {
                         splitRequestBusy = false;
                         if (sessionEnded) return;
                         if (ok) {
-                            splitStateRevision++;
-                            cachedSplit = on;
+                            // 확장 분할은 요청 수락과 창 열림이 다를 수 있다. 상태 알림/실제 조회를 따른다.
+                            if (ownSplitPanel()) {
+                                splitStateRevision++;
+                                cachedSplit = on;
+                            }
                         } else {
                             if (on) { splitOpenRequestedAt = 0; closeSplitPanel("split request failed"); }
                             else {
@@ -2307,6 +2313,7 @@ public final class NavBarService extends Service {
         params.gravity = Gravity.TOP | Gravity.LEFT;
         params.x = left;
         params.setTitle("K8HomeSplitPanel");
+        if (!parked && (entryFadePending || entryFadeIn != null) && rowParams != null) params.alpha = rowParams.alpha;
         if (parked) {
             // TYPE_SYSTEM_ERROR 는 FLAG_LAYOUT_NO_LIMITS 가 안 먹어 화면 밖으로 못 뺀다(에뮬레이터 dumpsys: x=1928 이 1280 으로 당겨짐).
             // 같은 자리·크기에서 창 투명도 0 + 터치 통과로 숨긴다. SurfaceFlinger 는 투명도 0 층을 합성하지 않는다.
@@ -2559,6 +2566,7 @@ public final class NavBarService extends Service {
         } catch (org.json.JSONException ignored) { }
         evalSplit("wantPage(" + quote(lastPage) + ")");
         evalSplit("reveal()");
+        revealEntryWhenReady();
     }
 
     private void startSplitHybrid() {
@@ -2610,13 +2618,11 @@ public final class NavBarService extends Service {
     private void openOurSplitFirst() {
         if (!SPLIT_PANEL || !attached || splitPanel != null || panel != null || sheet != null || searchSuspended) return;
         if (!ownSplitPanel()) {
-            // 분할 위젯 확장: 우리 칸 없이 순정 분할만 연다(확장이 덮음).
+            // 확장은 순정 창에서 열린다. 요청 시점에 바만 먼저 줄이지 않고 실제 열림 신호에 맞춘다.
             handler.removeCallbacks(deferredSplitClose);
             splitClosePending = false;
             splitCloseRequestedAt = 0;
             splitOpenRequestedAt = SystemClock.elapsedRealtime();
-            syncClimateRail();
-            syncNavBarSideClimate(true);
             return;
         }
         handler.removeCallbacks(deferredSplitClose);
@@ -2638,7 +2644,7 @@ public final class NavBarService extends Service {
     private void onStockSplitOnOff(final boolean splitOn) {
         handler.post(new Runnable() {
             @Override public void run() {
-                if (sessionEnded) return;
+                if (sessionEnded || exitingToHome) return;
                 if (splitOn && SystemClock.elapsedRealtime() - splitCloseRequestedAt < SPLIT_CLOSE_GRACE_MS) return;
                 if (splitOn == cachedSplit && !splitClosePending && (splitOn || splitOpenRequestedAt == 0)) return;
                 splitStateRevision++;
@@ -3382,13 +3388,22 @@ public final class NavBarService extends Service {
             rowParams.alpha = a;
             try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
         }
+        if (splitPanel != null && splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
+            if (sp.alpha != a) {
+                sp.alpha = a;
+                try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+            }
+        }
         if (climateRailHost != null && climateRailParams != null && climateRailParams.alpha != a) {
             climateRailParams.alpha = a;
             try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
         }
     }
 
-    private void cancelEntryFade(boolean snapVisible) {
+    private void cancelEntryFade() {
+        entryRevision++;
+        entryBarReady = false;
         entryFadePending = false;
         handler.removeCallbacks(entryFadeFailsafe);
         if (entryFadeIn != null) {
@@ -3396,17 +3411,19 @@ public final class NavBarService extends Service {
             entryFadeIn = null;
             anim.cancel();
         }
-        if (snapVisible && attached && !exitingToHome) applyOverlayAlpha(1f);
+    }
+
+    // 기본 분할이 함께 열렸으면 두 웹 화면이 준비된 시점에 같은 프레임으로 시작한다.
+    // 확장 분할은 순정 창이 담당한다. 외부 신호를 기다리다 하단바가 늦어지지 않게 한다.
+    private void revealEntryWhenReady() {
+        if (!entryFadePending || !entryBarReady || (splitPanel != null && !splitReady)) return;
+        startEntryFadeIn();
     }
 
     private void startEntryFadeIn() {
         if (!entryFadePending || sessionEnded || exitingToHome || !attached) return;
         entryFadePending = false;
         handler.removeCallbacks(entryFadeFailsafe);
-        if (entryFadeIn != null) {
-            entryFadeIn.cancel();
-            entryFadeIn = null;
-        }
         final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(ENTRY_FADE_MS);
         anim.setInterpolator(new android.view.animation.DecelerateInterpolator());
@@ -3456,8 +3473,8 @@ public final class NavBarService extends Service {
             attached = true;
             syncNaviCallPopupHide();
             lastBarRailRef = -1; lastToldWinRef = -1;
-            handler.removeCallbacks(shrinkNavBarForRail);
-            cancelEntryFade(false);
+            cancelPendingShrink();
+            cancelEntryFade();
             entryFadePending = true;
             syncClimateRail(false);
             syncNavBarSideClimate(false);
@@ -3636,18 +3653,19 @@ public final class NavBarService extends Service {
     static volatile boolean sessionActive;
 
     /**
-     * 내비→테마 홈 복귀 시 하단바 스트립만 잠시 유지해 홈 복귀 애니메이션과 싱크를 맞춘다(test165).
-     * GuideButton·분할창·시트·패널·pick·손잡이는 0ms에 즉시 제거하고 하단바 터치도 즉시 통과시킨다.
+     * 홈 복귀 시 터치를 즉시 통과시키고 기본 분할·공조바·하단바를 함께 지운다.
+     * 후방·화면 꺼짐 등 안전 컷오프는 기존대로 즉시 detach한다.
      */
     private void beginExitToHome(long maxHoldMs) {
-        if (sessionEnded) return;
+        if (sessionEnded || exitingToHome) return;
         if (!attached || web == null) {
             endSession();
             return;
         }
         exitingToHome = true;
+        cancelPendingShrink();
         CallPopupHost.setNaviWants(false);
-        cancelEntryFade(false);
+        cancelEntryFade();
         sessionActive = false;
         suppressRestartUntil = Math.max(suppressRestartUntil, SystemClock.elapsedRealtime() + 1500);
         handler.removeCallbacks(poll);
@@ -3659,7 +3677,7 @@ public final class NavBarService extends Service {
         freezeClimateRailForHandoff();
         ClimateSheetService.closeSide();
         clearVoiceOverlay();
-        closeSplitPanel("exiting to home");
+        if (splitPanel != null && (!splitReady || !setSplitHandoff(true))) closeSplitPanel("exiting to home");
         if (pickUntil != 0 || !currentPickMask.isEmpty()) showPick("");
         pickRescanPending = false;
         handler.removeCallbacks(pickRescan);
@@ -3672,7 +3690,17 @@ public final class NavBarService extends Service {
         handler.postDelayed(homeHandoffTimeout, Math.max(150L, maxHoldMs));
     }
 
-    private void cancelHomeHandoff() {
+    private boolean setSplitHandoff(boolean freeze) {
+        if (windows == null || splitPanel == null || !(splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams)) return false;
+        WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
+        if (freeze) sp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else sp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        try { windows.updateViewLayout(splitPanel, sp); return true; }
+        catch (RuntimeException ignored) { return false; }
+    }
+
+    private void cancelHomeHandoff(boolean returningToMap) {
+        if (returningToMap && exitingToHome && splitPanel != null && !setSplitHandoff(false)) closeSplitPanel("handoff interrupted");
         exitingToHome = false;
         handler.removeCallbacks(homeHandoffTimeout);
         if (homeFadeOut != null) {
@@ -3680,13 +3708,15 @@ public final class NavBarService extends Service {
             homeFadeOut = null;
             anim.cancel();
         }
+        // 종료 직전 마지막 프레임에 이미 사라진 창을 다시 불투명하게 만들지 않는다.
+        if (!returningToMap) return;
         if (web != null && web.getAlpha() != 1f) web.setAlpha(1f);
         if (climateRailHost != null && climateRailParams != null && windows != null) {
             climateRailParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             climateRailParams.alpha = 1f;
             try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
         }
-        if (rowParams != null) rowParams.alpha = 1f;
+        if (attached) applyOverlayAlpha(1f);
     }
 
     /** HomeActivity onStart/onResume 에서 호출: 붙어 있는 하단바가 있으면 홈 페이드인까지 핸드오프를 예약한다. */
@@ -3739,7 +3769,7 @@ public final class NavBarService extends Service {
         Log.i(TAG, "end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached
             + " ready=" + pageReady + " search=" + searchSuspended);
         noteBarEvent("end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
-        cancelHomeHandoff();
+        cancelHomeHandoff(false);
         sessionEnded = true;
         sessionActive = false;
         CallPopupHost.setNaviWants(false);
@@ -3933,8 +3963,8 @@ public final class NavBarService extends Service {
         boolean wasAttached = attached;
         attached = false;   // 최우선 설정: 하위 closeSplitPanel/showPick/dismissPanel/closeSheet 의 syncGuide()가 GuideButton 을 재부착하지 못한다
         CallPopupHost.setNaviWants(false);
-        cancelEntryFade(false);
-        handler.removeCallbacks(shrinkNavBarForRail);
+        cancelEntryFade();
+        cancelPendingShrink();
         lastBarRailRef = -1; lastToldWinRef = -1;
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
@@ -3969,7 +3999,7 @@ public final class NavBarService extends Service {
     @Override public void onDestroy() {
         if (activeService == this) activeService = null;
         getSharedPreferences("display", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(displayListener);
-        cancelHomeHandoff();
+        cancelHomeHandoff(false);
         sessionEnded = true;
         sessionActive = false;
         CallPopupHost.setNaviWants(false);
@@ -4051,14 +4081,19 @@ public final class NavBarService extends Service {
         }
     };
 
-    private static final long RAIL_ANIM_MS = 160L;
-    private static final long RAIL_SHRINK_DELAY_MS = 170L;
+    private static final long RAIL_ANIM_MS = ENTRY_FADE_MS;
+    private static final long RAIL_SHRINK_DELAY_MS = RAIL_ANIM_MS + 16L;
     private boolean lastBarSideClimate;
     private int lastBarRailRef = -1;
     private int lastToldWinRef = -1;   // 1.0.132: 하단바 웹에 마지막으로 알린 창 폭(1920 기준)
     private boolean railAnimatingOut;
+    private void cancelPendingShrink() {
+        shrinkPending = false;
+        handler.removeCallbacks(shrinkNavBarForRail);
+    }
     private final Runnable shrinkNavBarForRail = new Runnable() {
         @Override public void run() {
+            shrinkPending = false;
             if (sessionEnded || !attached || windows == null || web == null || rowParams == null) return;
             Point size = new Point();
             windows.getDefaultDisplay().getRealSize(size);
@@ -4096,7 +4131,7 @@ public final class NavBarService extends Service {
         if (PopupGuardService.callActive && ownSplitPanel()) return false;
         if (splitPanel != null || emuSplitPinned) return true;
         if (cachedSplit) return true;
-        return now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS;
+        return ownSplitPanel() && now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS;
     }
 
     /** 현재 화면 오른쪽에 공조바가 실제로 차지하는 기준 폭(1920 기준 px). 분할화면이 닫혀 있으면 0(우측 하단 빈 공간 방지). */
@@ -4171,7 +4206,7 @@ public final class NavBarService extends Service {
 
     /** 1.0.117: 사이드 공조바 활성 상태에 맞춰 하단바 창 폭과 내부 비율을 자연스러운 애니메이션으로 전환한다. */
     private void syncNavBarSideClimate(boolean animate) {
-        if (windows == null || !attached || rowParams == null || web == null) return;
+        if (windows == null || !attached || exitingToHome || rowParams == null || web == null) return;
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
         int dw = size.x > 0 ? size.x : REFERENCE_WIDTH;
@@ -4179,34 +4214,40 @@ public final class NavBarService extends Service {
         boolean on = ref > 0;
         int targetW = navBarWidthPx(dw);
         boolean changed = (on != lastBarSideClimate || ref != lastBarRailRef);
-        boolean shouldAnimate = animate && changed && pageReady && lastBarRailRef >= 0;
+        // 같은 열림 알림 뒤 pollNow가 즉시 한 번 더 온다. 예약을 취소하면 첫 프레임에 창이 잘린다.
+        if (!changed && shrinkPending && targetW < rowParams.width) return;
+        boolean shouldAnimate = animate && changed && pageReady && lastBarRailRef >= 0
+            && !entryFadePending && entryFadeIn == null;
         lastBarSideClimate = on;
         lastBarRailRef = ref;
 
-        handler.removeCallbacks(shrinkNavBarForRail);
+        cancelPendingShrink();
         if (targetW >= rowParams.width) {
             if (rowParams.width != targetW) {
                 rowParams.width = targetW;
                 try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
             }
         } else if (shouldAnimate) {
-            handler.postDelayed(shrinkNavBarForRail, RAIL_SHRINK_DELAY_MS);
+            shrinkPending = handler.postDelayed(shrinkNavBarForRail, RAIL_SHRINK_DELAY_MS);
         } else {
             rowParams.width = targetW;
             try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
         }
-        // 1.0.132(실차 2026-12-20): 분할 열림 직후 170ms 안에 다시 불리면 예약된 줄이기가 취소되고 위 else 에서 창만
-        // 1826 으로 줄었는데 changed=false·animate=true 라 웹에 새 창 폭을 안 알려, 하단바가 1920 기준 배율(0.951)로 그려져
-        // 나우플레잉이 분할 카드보다 왼쪽·짧게 어긋났다. 창 폭이 웹에 알린 값과 다르면 항상 다시 알린다.
+        // 창 폭이 웹에 알린 값과 다르면 같은 분할 상태여도 배율을 다시 맞춘다.
         int winRef = currentWindowRefWidth(dw);
         if (pageReady && (changed || !animate || winRef != lastToldWinRef)) {
             lastToldWinRef = winRef;
             final boolean triggerEntry = entryFadePending;
+            final int revision = triggerEntry ? ++entryRevision : entryRevision;
             web.evaluateJavascript(
                 "window.K8NavBarView&&window.K8NavBarView.setSideClimate&&window.K8NavBarView.setSideClimate("
                     + on + "," + ref + "," + shouldAnimate + "," + winRef + ")",
                 triggerEntry ? new android.webkit.ValueCallback<String>() {
-                    @Override public void onReceiveValue(String value) { startEntryFadeIn(); }
+                    @Override public void onReceiveValue(String value) {
+                        if (entryRevision != revision || !entryFadePending) return;
+                        entryBarReady = true;
+                        revealEntryWhenReady();
+                    }
                 } : null);
         }
     }
@@ -4526,7 +4567,9 @@ public final class NavBarService extends Service {
     }
 
     private void syncClimateRail(boolean animate) {
-        boolean activeMap = attached && !sessionEnded && !exitingToHome
+        if (exitingToHome) return;
+        animate = animate && !entryFadePending && entryFadeIn == null;
+        boolean activeMap = attached && !sessionEnded
             && !StockRadio.rearViewOn(this) && windows != null;
         boolean show = sideClimateRailOn() && activeMap && isSplitOpenForRail();
         if (!show) {
@@ -4578,7 +4621,7 @@ public final class NavBarService extends Service {
                 lp.gravity = Gravity.TOP | Gravity.LEFT;
                 lp.x = dw - railW;
                 lp.y = 0;
-                lp.alpha = (entryFadePending && rowParams != null) ? rowParams.alpha : 1f;
+                lp.alpha = ((entryFadePending || entryFadeIn != null) && rowParams != null) ? rowParams.alpha : 1f;
                 lp.setTitle("K8HomeClimateRail");
                 view.setTranslationX(animate ? railW : 0f);
                 windows.addView(host, lp);
@@ -4731,7 +4774,7 @@ public final class NavBarService extends Service {
         int slideW = v.getWidth() > 0 ? v.getWidth() : ClimateRailView.RAIL_WIDTH_REF;
         v.animate().cancel();
         v.animate().translationX(slideW).setDuration(RAIL_ANIM_MS)
-            .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
+            .setInterpolator(new android.view.animation.DecelerateInterpolator())
             .withEndAction(new Runnable() {
                 @Override public void run() {
                     if (climateRail != v || !railAnimatingOut) return;

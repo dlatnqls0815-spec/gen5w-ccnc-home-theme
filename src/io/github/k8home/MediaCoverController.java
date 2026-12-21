@@ -60,7 +60,10 @@ final class MediaCoverController {
      * 곡 키("음원\n제목\n가수")로 기억해 두고, 같은 곡이 다시 오면 바로 보여 준다. 찾기는 그대로 돌려 새 표지가 오면 바꾼다.
      */
     private static final int KEPT_MAX = 6;
-    private final java.util.LinkedHashMap<String, String> kept = new java.util.LinkedHashMap<String, String>(8, 0.75f, true);
+    // 세 화면에서 한 묶음만 보관한다. 모든 접근은 UI 스레드에서만 한다.
+    private static final java.util.LinkedHashMap<String, String> kept = new java.util.LinkedHashMap<String, String>(8, 0.75f, true);
+    private final Handler disk = new Handler(CoverWork.saveLooper());
+    private String diskRequest = "";
     private boolean keptShown;   // 지금 보이는 것이 기억해 둔 표지(찾기가 "없음"을 알려도 지우지 않음)
 
     private long searchingSince;   // 이번 쉬머를 켠 때(uptime). 할 일이 남아도 40초를 넘기면 끈다
@@ -179,6 +182,8 @@ final class MediaCoverController {
         if (!media.usbFullPath.isEmpty()) currentUsbPath = media.usbFullPath;
         if (!media.rawFilename.isEmpty()) currentUsbRawFile = media.rawFilename;
         usbCover.updateTrackIdentity(nextKey, nextTitle, nextArtist);
+        if (shownPriority > PRIO_NONE && !keptShown) remember(shownPriority, shownImage);
+        else restoreIfMissing();
     }
 
     /** Clears cover state (e.g. when view is hidden or audio stopped). */
@@ -193,7 +198,9 @@ final class MediaCoverController {
         final String source = media.source == null ? "" : media.source;
         final String title = media.title == null ? "" : media.title;
         final String artist = media.artist == null ? "" : media.artist;
-        final String artworkUri = media.artworkUri == null ? "" : media.artworkUri;
+        final StockMedia art = media.artworkHash == 0 && media.artworkUri.isEmpty()
+            ? PopupGuardService.matchingArtwork(media) : media;
+        final String artworkUri = art.artworkUri;
 
         if (!supportsCover(source) || title.isEmpty() || media.placeholderTitle || isPlaceholder(title, artist)) {
             if (!currentTrackKey.isEmpty() || !shownImage.isEmpty() || searchingState) {
@@ -204,6 +211,7 @@ final class MediaCoverController {
                 currentTitle = "";
                 currentArtist = "";
                 currentTrackKey = "";
+                diskRequest = "";
                 currentUsbAudioId = -1;
                 currentUsbPath = "";
                 currentUsbRawFile = "";
@@ -253,6 +261,7 @@ final class MediaCoverController {
             generation++;
             rawSeq++;
             uriSeq++;
+            diskRequest = "";
             currentSource = source;
             currentTitle = title;
             currentArtist = artist;
@@ -272,9 +281,9 @@ final class MediaCoverController {
             usbSearching = false;
             main.removeCallbacks(stopSearching);
 
-            String immediateRaw = media.artworkHash != 0 ? BroadcastCoverArt.peekRaw(media.artworkHash) : "";
+            String immediateRaw = art.artworkHash != 0 ? BroadcastCoverArt.peekRaw(art.artworkHash) : "";
             if (!immediateRaw.isEmpty()) {
-                confirmedRawHash = media.artworkHash;
+                confirmedRawHash = art.artworkHash;
                 emit(PRIO_BROADCAST, immediateRaw);
                 btCover.setTrack(isBt ? title + "\n" + artist : "", notBefore);
                 streamCover.setTrack(isStream ? nextTrackKey : "", notBefore);
@@ -283,7 +292,7 @@ final class MediaCoverController {
                 return;
             }
             String immediateUri = !artworkUri.isEmpty() ? BroadcastCoverArt.peekUri(artworkUri) : "";
-            if (!immediateUri.isEmpty() && media.artworkBytes == null) {
+            if (!immediateUri.isEmpty() && art.artworkBytes == null) {
                 confirmedUri = artworkUri;
                 emit(PRIO_URI, immediateUri);
                 btCover.setTrack(isBt ? title + "\n" + artist : "", notBefore);
@@ -324,7 +333,7 @@ final class MediaCoverController {
                 else {
                     setSearching(true);
                     // 같은 USB 소스 내 다음 곡 전환에서는 이전 표지를 즉시 지워 깜빡이지 않고 새 표지 디코딩 완료 시 교체한다.
-                    if (!sameSource) emit(PRIO_NONE, "");
+                    if (!sameSource || sameTitle) emit(PRIO_NONE, "");
                 }
                 usbCover.setTrack(nextTrackKey, title, artist);
                 if (shownPriority == PRIO_NONE) {
@@ -334,7 +343,7 @@ final class MediaCoverController {
                 btCover.setTrack("");
                 streamCover.setTrack("", 0L);
                 usbCover.setTrack("", "", "");
-                boolean willDecode = (media.artworkBytes != null && media.artworkHash != 0) || !artworkUri.isEmpty();
+                boolean willDecode = (art.artworkBytes != null && art.artworkHash != 0) || !artworkUri.isEmpty();
                 if (keptImage != null) {
                     showKept(keptImage);   // 방송 표지를 다 풀면 그걸로 바뀐다
                 } else if (willDecode) {
@@ -347,10 +356,12 @@ final class MediaCoverController {
                 }
             }
         } else {
+            boolean enriched = !nextTrackKey.equals(currentTrackKey);
             currentSource = source;
             currentTitle = title;
             currentArtist = artist;
             currentTrackKey = nextTrackKey;
+            if (enriched && shownPriority > PRIO_NONE && !keptShown) remember(shownPriority, shownImage);
             if (isUsb) {
                 if (media.usbAudioId > 0) currentUsbAudioId = media.usbAudioId;
                 if (!media.usbFullPath.isEmpty()) currentUsbPath = media.usbFullPath;
@@ -365,13 +376,14 @@ final class MediaCoverController {
             }
         }
 
+        restoreIfMissing();
         final int reqGen = generation;
 
         // Priority 3: broadcast artwork_raw_image (confirmedRawHash only recorded after valid decode).
-        if (media.artworkBytes != null && media.artworkHash != 0
-                && media.artworkHash != confirmedRawHash && media.artworkHash != pendingRawHash
-                && media.artworkHash != failedRawHash) {
-            final int hash = media.artworkHash;
+        if (art.artworkBytes != null && art.artworkHash != 0
+                && art.artworkHash != confirmedRawHash && art.artworkHash != pendingRawHash
+                && art.artworkHash != failedRawHash) {
+            final int hash = art.artworkHash;
             pendingRawHash = hash;
             if (shownPriority == PRIO_NONE) {
                 refreshSearching();
@@ -379,7 +391,7 @@ final class MediaCoverController {
                 main.postDelayed(stopSearching, SEARCHING_CAP_MS);
             }
             final int myRawSeq = ++rawSeq;
-            BroadcastCoverArt.encodeRawAsync(media.artworkBytes, hash, new BroadcastCoverArt.Callback() {
+            BroadcastCoverArt.encodeRawAsync(art.artworkBytes, hash, new BroadcastCoverArt.Callback() {
                 @Override public void done(final String image) {
                     main.post(new Runnable() {
                         @Override public void run() {
@@ -448,6 +460,7 @@ final class MediaCoverController {
         rawSeq++;
         uriSeq++;
         main.removeCallbacks(stopSearching);
+        disk.removeCallbacksAndMessages(null);
         btCover.close();
         streamCover.close();
         usbCover.close();
@@ -473,14 +486,47 @@ final class MediaCoverController {
         setSearching(false);
     }
 
+    // 제목만으로 다른 가수의 동명곡을 복원하지 않는다. 기기 파일에서 얻은 BT·스트리밍
+    // 표지는 각 로더가 이미 저장하므로 방송·URI로 확인된 그림만 추가 저장한다.
+    private void remember(int priority, String image) {
+        if (currentArtist.isEmpty() || currentTitle.isEmpty() || image.isEmpty()) return;
+        String prior = kept.put(currentTrackKey, image);
+        if (kept.size() > KEPT_MAX) kept.remove(kept.keySet().iterator().next());
+        if (priority >= PRIO_URI && !image.equals(prior)) {
+            BluetoothCoverArt.save("widget\n" + currentTrackKey, image);
+        }
+    }
+
+    private void restoreIfMissing() {
+        if (shownPriority != PRIO_NONE || currentArtist.isEmpty() || currentTitle.isEmpty()) return;
+        final String key = currentTrackKey;
+        String hit = kept.get(key);
+        if (hit != null) {
+            showKept(hit);
+            return;
+        }
+        if (key.equals(diskRequest)) return;
+        diskRequest = key;
+        final int request = generation;
+        disk.removeCallbacksAndMessages(null);
+        disk.post(new Runnable() {
+            @Override public void run() {
+                final String image = BluetoothCoverArt.loadSaved("widget\n" + key);
+                if (image.isEmpty()) return;
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (!closed && generation == request && key.equals(currentTrackKey)
+                                && shownPriority == PRIO_NONE) showKept(image);
+                    }
+                });
+            }
+        });
+    }
+
     private void emit(int priority, String image) {
         String next = image == null ? "" : image;
         keptShown = false;
-        if (!next.isEmpty() && !currentTrackKey.isEmpty()) {
-            kept.put(currentTrackKey, next);
-            java.util.Iterator<java.util.Map.Entry<String, String>> it = kept.entrySet().iterator();
-            while (kept.size() > KEPT_MAX && it.hasNext()) { it.next(); it.remove(); }
-        }
+        if (!next.isEmpty()) remember(priority, next);
         shownPriority = next.isEmpty() ? PRIO_NONE : priority;
         if (next.equals(shownImage)) return;
         shownImage = next;
