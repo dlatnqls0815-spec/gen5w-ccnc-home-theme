@@ -3890,6 +3890,11 @@ public class HomeActivity extends Activity {
                     NavBarService.logBarEventsForDiagnostics();
                     StockMedia.logUsbEventsForDiagnostics();
                     Log.i("K8Diag", "radio " + RadioSchedule.get(HomeActivity.this).diagnostics());
+                    // 1.0.143(이슈 #19): 홈 지도 경로 판정 흐름·차속 나눗수·주행 통계 원시값(평균 연비 '–' 판별)
+                    Map2dView.logRouteEventsForDiagnostics();
+                    if (vehicleSpeed != null) Log.i("K8Diag", "speed " + vehicleSpeed.diagnostics());
+                    try { Log.i("K8Diag", "trip " + StockBody.readTrip(HomeActivity.this)); }
+                    catch (RuntimeException | LinkageError e) { Log.i("K8Diag", "trip failed " + e); }
                     final String reply = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {

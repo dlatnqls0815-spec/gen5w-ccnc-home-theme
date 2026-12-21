@@ -53,6 +53,34 @@ final class Map2dView extends View {
     private static final float PPM_200 = 0.72f;
 
     private static final String TAG = "K8Map2d";
+    // 1.0.143(이슈 #19 "경로선이 자주 이탈했다 정상화·점선"): 진단 로그(logcat 은 저장 직전 약 2분뿐)에 경로 판정 흐름을
+    // 남긴다. 좌표·도로 이름은 넣지 않는다(진단 로그는 이슈에 공개로 올라온다). 최근 24건, 같은 줄 반복은 횟수만.
+    private static final String[] DIAG = new String[24];
+    private static int diagCount, diagRepeat;
+    private static String diagLast = "";
+
+    static void diag(String event) {
+        String key = event.replaceAll("[0-9]+ms$", "");
+        synchronized (DIAG) {
+            if (key.equals(diagLast) && diagCount > 0) { diagRepeat++; return; }
+            String t = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+            if (diagRepeat > 0 && diagCount > 0) {
+                int i = (diagCount - 1) % DIAG.length;
+                DIAG[i] = DIAG[i] + " (x" + (diagRepeat + 1) + ")";
+            }
+            diagRepeat = 0;
+            diagLast = key;
+            DIAG[diagCount++ % DIAG.length] = t + " " + event;
+        }
+    }
+
+    static void logRouteEventsForDiagnostics() {
+        synchronized (DIAG) {
+            int n = Math.min(diagCount, DIAG.length);
+            Log.i("K8Diag", "map2d route events (" + n + "/" + diagCount + ")" + (diagRepeat > 0 ? " last x" + (diagRepeat + 1) : "") + ":");
+            for (int k = diagCount - n; k < diagCount; k++) Log.i("K8Diag", "map2d " + DIAG[k % DIAG.length]);
+        }
+    }
     private static final float CAR_Y = 0.66f;
     /** 글자·차 표시 크기 기준: 화면 높이(차 720px). 지도 칸 높이로 잡으면 카드 크기에 따라 너무 작아진다. */
     private float unit() {
@@ -763,6 +791,7 @@ final class Map2dView extends View {
         if (hasDest && (guiding || next != null)) {
             if ((sigChanged || distJumped) && (destPlan == null || !destPlan.verified)) {
                 destRetryStreak = 0;
+                destSameCount = 0;   // 순정 회전 목록이 바뀌면 다시 빠르게
                 scheduleDestRoute(false);
             } else {
                 checkDestRouteProgress(SystemClock.uptimeMillis());
@@ -1696,6 +1725,7 @@ final class Map2dView extends View {
             if (!"hold-strong".equals(routeStopLogged)) {
                 routeStopLogged = "hold-strong";
                 Log.i(TAG, "route hold strong keep=" + route.stop + " drop=" + next.stop);
+                diag("route hold strong keep=" + route.stop + " drop=" + next.stop);
             }
             return;
         }
@@ -1718,6 +1748,7 @@ final class Map2dView extends View {
         if (!stop.equals(routeStopLogged)) {   // 경로선이 몇 번째 회전까지 이어졌고 왜 끝났나(차에서 틀릴 때 진단)
             routeStopLogged = stop;
             Log.i(TAG, "route " + stop);
+            diag("route " + stop);
             if (list != null && (route == null || "no-match".equals(route.stopWhy) || "ambig".equals(route.stopWhy))) {
                 recordMiss(stop, list, firstM);
             }
@@ -1763,15 +1794,20 @@ final class Map2dView extends View {
     // 1.0.131: 순정과 어긋난 첫 재탐색은 1.2초 만에(표시 지연 축소), 다시 찾아도 계속 어긋나면(지도 자료에 없는 길 등)
     // 2.5초 → 5초로 늘려 차 CPU 에서 길찾기를 쉬지 않고 돌리지 않게 한다. 순정과 맞으면·목적지/순정 재탐색이 바뀌면 처음으로.
     private int destRetryStreak;
+    // 1.0.143(이슈 #19 로그): 순정 남은 거리와 계속 어긋나는 같은 '미확정(hybrid)' 경로를 5초마다 똑같이 다시 찾았다
+    // (실차 22:51:45~22:52:21 '5676m/3528m' 8번, 매번 145~317ms). 어긋난 크기가 같은 결과가 연달아 나오면 12초로 쉰다.
+    private int destSameCount;
+    private double destLastGap = Double.NaN;
 
     /** 1.0.111: 전용 백그라운드 스레드(k8-map2d-route)로 목적지 직접 길찾기·재탐색을 요청한다. */
     private void scheduleDestRoute(boolean immediate) {
         final Map2dData d = data;
         if (!hasDest || !hasFix || d == null || (!guiding && turns == null)) return;
         long now = SystemClock.uptimeMillis();
-        long cooldown = destRetryStreak <= 0 ? 1200L : destRetryStreak == 1 ? 2500L : 5000L;
+        long cooldown = destRetryStreak <= 0 ? 1200L : destRetryStreak == 1 ? 2500L : destSameCount >= 2 ? 12000L : 5000L;
         if (!immediate && (destInFlight > 0 || now - lastDestReqAt < cooldown)) return;
         destRetryStreak = immediate ? 0 : destRetryStreak + 1;
+        if (immediate) { destSameCount = 0; destLastGap = Double.NaN; }
         lastDestReqAt = now;
         destInFlight++;
         final int seq = ++destReqSeq;
@@ -1803,6 +1839,14 @@ final class Map2dView extends View {
                     @Override public void run() {
                         if (destInFlight > 0) destInFlight--;
                         if (seq != destReqSeq || !hasDest || data != d) return;
+                        if (res != null && !res.verified && totM > 0) {
+                            double gap = res.totalMeters - totM;
+                            destSameCount = !Double.isNaN(destLastGap) && Math.abs(gap - destLastGap) <= 25.0 ? destSameCount + 1 : 0;
+                            destLastGap = gap;
+                        } else {
+                            destSameCount = 0;
+                            destLastGap = Double.NaN;
+                        }
                         destPlan = res;
                         routeReady = false;
                         routeBase = null;
@@ -1810,6 +1854,7 @@ final class Map2dView extends View {
                         if (!tag.equals(destPlanLogged)) {
                             destPlanLogged = tag;
                             Log.i(TAG, "dest-route " + tag);
+                            diag("dest-route " + tag);
                         }
                         invalidate();
                     }

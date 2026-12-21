@@ -96,13 +96,10 @@ final class RadioSchedule {
         if (station == null) return "";
         String s = station.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
         if (s.startsWith("kbs")) {
-            if (s.contains("한민족")) return "kbs:26";
-            if (s.contains("2fm") || s.contains("cool") || s.contains("쿨")) return "kbs:25";
-            if (s.contains("1fm") || s.contains("classic") || s.contains("클래식")) return "kbs:24";
-            if (s.contains("3라디오") || s.contains("3radio") || s.contains("제3")) return "kbs:23";
-            if (s.contains("2라디오") || s.contains("2radio") || s.contains("happy") || s.contains("해피") || s.contains("제2")) return "kbs:22";
-            if (s.contains("1라디오") || s.contains("1radio") || s.contains("제1")) return "kbs:21";
-            return "";
+            String ch = kbsChannel(s);
+            if (ch.isEmpty()) return "";
+            String local = kbsLocal(s);
+            return local.equals("00") ? ch : ch + "@" + local;
         }
         if (s.startsWith("mbc")) {
             if (s.contains("4u")) return "mbc:FM4U";
@@ -114,6 +111,32 @@ final class RadioSchedule {
             if (s.contains("러브") || s.contains("love")) return "sbs:Love";
         }
         return "";
+    }
+
+    private static String kbsChannel(String s) {
+        if (s.contains("한민족")) return "kbs:26";
+        if (s.contains("2fm") || s.contains("cool") || s.contains("쿨")) return "kbs:25";
+        if (s.contains("1fm") || s.contains("classic") || s.contains("클래식")) return "kbs:24";
+        if (s.contains("3라디오") || s.contains("3radio") || s.contains("제3")) return "kbs:23";
+        if (s.contains("2라디오") || s.contains("2radio") || s.contains("happy") || s.contains("해피") || s.contains("제2")) return "kbs:22";
+        if (s.contains("1라디오") || s.contains("1radio") || s.contains("제1")) return "kbs:21";
+        return "";
+    }
+
+    /**
+     * 1.0.143(이슈 #19): 순정 방송국 이름 끝의 지역("KBS 제2라디오 (Happy FM) [대구]") → KBS local_station_code.
+     * 예전엔 늘 00(서울)이라 지역국이 자체 편성하는 시간엔 서울 프로그램이 떴다(대구 2R 18시: 서울 '이슬기의 해피타임',
+     * 실제 '사랑하기 좋은 날 이금희입니다'). 코드는 2026-12-22 편성표 API 로 지역 프로그램이 나오는 것을 확인한 것만.
+     * 지역 프로그램은 program_title 이 비고 programming_table_title 만 있어 fetch 가 그쪽을 쓴다. 모르는 지역은 00.
+     */
+    static String kbsLocal(String s) {
+        String[][] map = {
+            {"부산", "10"}, {"울산", "11"}, {"창원", "20"}, {"진주", "21"}, {"대구", "30"}, {"포항", "32"},
+            {"광주", "40"}, {"목포", "41"}, {"순천", "43"}, {"전주", "50"}, {"대전", "60"}, {"청주", "70"},
+            {"충주", "71"}, {"춘천", "80"}, {"강릉", "81"}, {"원주", "82"}, {"제주", "90"},
+        };
+        for (String[] m : map) if (s.contains(m[0])) return m[1];
+        return "00";
     }
 
     /** 방송국 이름으로 지금 프로그램을 찾아 listener 에(UI 스레드 아님) 알린다. 바뀐 게 없으면 부르지 않는다. */
@@ -284,9 +307,12 @@ final class RadioSchedule {
         List<Program> out = new ArrayList<Program>();
         String ymd = ymd(dayAt);
         String code = channel.substring(channel.indexOf(':') + 1);
+        String local = "00";
+        int at = code.indexOf('@');
+        if (at > 0) { local = code.substring(at + 1); code = code.substring(0, at); }
         if (channel.startsWith("kbs:")) {
             JSONArray arr = new JSONArray(getText("https://static.api.kbs.co.kr/mediafactory/v1/schedule/weekly?rtype=json"
-                + "&local_station_code=00&channel_code=" + code
+                + "&local_station_code=" + local + "&channel_code=" + code
                 + "&program_planned_date_from=" + ymd + "&program_planned_date_to=" + ymd));
             for (int i = 0; i < arr.length(); i++) {
                 JSONArray list = arr.getJSONObject(i).optJSONArray("schedules");
