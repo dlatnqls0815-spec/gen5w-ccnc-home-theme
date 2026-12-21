@@ -13470,7 +13470,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       '<output id="theme-map2d">' + (map2dState.on ? '켜짐' : '꺼짐') + '</output></button>' +
       // 1.0.135: 직접 그리는 홈 지도 자료(OSM) 전체 출처. 지도 위엔 오른쪽 아래 작은 (i).
       '<div class="detail-settings-row"><span>' + i18nT('지도 자료 출처') + '<small class="stock-row-note">' +
-      '\u00A9 OpenStreetMap contributors · Open Database License (ODbL) 1.0 · openstreetmap.org/copyright</small></span></div>';
+      '\u00A9 OpenStreetMap contributors · Open Database License (ODbL) 1.0 · openstreetmap.org/copyright' +
+      ' · 주차장: 공공데이터포털 전국주차장정보표준데이터</small></span></div>';
     panel.onclick = function (event) {
       var row = event.target;
       while (row && row !== panel && row.tagName !== 'BUTTON') row = row.parentNode;

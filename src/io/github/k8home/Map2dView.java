@@ -1436,6 +1436,9 @@ final class Map2dView extends View {
         shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6, 15, 12);
         // 2) 도로 이름
         shown += placeRoads(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, roadSize, 6);
+        // 1.0.144: 주차장(P) — 50·100 m 축척에서만, 가까운 순으로 6개까지. 건물·가게 이름보다 먼저 자리 잡는다
+        // (아이콘은 작아서 이름표를 거의 안 밀어냄, 주차장 이름은 자리가 남을 때만).
+        placeParking(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6);
         // 3) 아파트·이름 있는 건물(1.0.59~ 이름 없는 건물은 안의 가게·사무실 이름을 지도 자료에서 올려 둠)
         // 1.0.77: 상가정보로 건물 이름이 늘어 18 → 22개, 가게 7 → 10개(겹치면 원래대로 안 그림)
         shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 4, 5, 22 - shown);
@@ -1607,6 +1610,129 @@ final class Map2dView extends View {
             acc -= seg;
             px = sx;
             py = sy;
+        }
+    }
+
+    // 1.0.144 주차장 그리기용(프레임마다 새로 만들지 않음)
+    private static final int PARK_CAP = 96;
+    private final int[] parkIx = new int[PARK_CAP];
+    private final float[] parkD = new float[PARK_CAP], parkSX = new float[PARK_CAP], parkSY = new float[PARK_CAP];
+    private final RectF parkRect = new RectF();
+    private static final int PARK_BLUE = 0xFF2F6BD8;
+
+    private int placeParking(Canvas canvas, Base b, Pal pal, double[] pos, double scale, float carX, float carY,
+            float cos, float sin, int w, int h, float size, float margin, int limit) {
+        Map2dData d = data;
+        Map2dParking pk = d == null ? null : d.parking;
+        if (pk == null || pk.n == 0 || limit <= 0 || b.mpu <= 0) return 0;
+        double ppm = scale / b.mpu;
+        if (ppm < 0.9) return 0;                 // 200 m 축척(고속 주행)에서는 안 그림
+        boolean near = ppm >= 1.5;               // 입구는 50 m 축척에서만
+        float icon = size * 1.45f, half = icon * 0.5f;
+        float rx = Math.max(carX, w - carX), ry = Math.max(carY, h - carY);
+        double reachU = Math.sqrt(rx * rx + ry * ry) / scale;
+        double px = pos[0], py = pos[1];
+        int lo = (int) Math.max(Integer.MIN_VALUE, Math.floor(px - reachU));
+        double hi = px + reachU;
+        int cn = 0, worst = -1;
+        for (int i = pk.lowerBound(lo); i < pk.n && pk.x[i] <= hi; i++) {
+            double uy = pk.y[i] - py;
+            if (uy > reachU || uy < -reachU) continue;
+            int t = pk.type(i);
+            if (t == Map2dParking.ENTR && !near) continue;
+            float dx = (float) ((pk.x[i] - px) * scale), dy = (float) (uy * scale);
+            float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
+            if (sx < margin + icon || sx > w - margin - icon || sy < margin + icon || sy > h - margin - icon) continue;
+            float dd = dx * dx + dy * dy;
+            // 이름 없는 OSM 주차장(아파트 지상 주차장 등)은 이름 있는 곳보다 뒤로
+            if ((pk.kind[i] & Map2dParking.F_PUBLIC) == 0 && t == Map2dParking.LOT && pk.label(i).isEmpty()) dd *= 2.5f;
+            if (cn < PARK_CAP) {
+                parkIx[cn] = i; parkD[cn] = dd; parkSX[cn] = sx; parkSY[cn] = sy;
+                if (worst < 0 || dd > parkD[worst]) worst = cn;
+                cn++;
+            } else if (dd < parkD[worst]) {
+                parkIx[worst] = i; parkD[worst] = dd; parkSX[worst] = sx; parkSY[worst] = sy;
+                worst = 0;
+                for (int k = 1; k < cn; k++) if (parkD[k] > parkD[worst]) worst = k;
+            }
+        }
+        if (cn == 0) return 0;
+        for (int a = 1; a < cn; a++) {   // 가까운 순(삽입 정렬, 많아야 96개)
+            int ix = parkIx[a]; float dv = parkD[a], xv = parkSX[a], yv = parkSY[a];
+            int k = a - 1;
+            while (k >= 0 && parkD[k] > dv) {
+                parkIx[k + 1] = parkIx[k]; parkD[k + 1] = parkD[k]; parkSX[k + 1] = parkSX[k]; parkSY[k + 1] = parkSY[k];
+                k--;
+            }
+            parkIx[k + 1] = ix; parkD[k + 1] = dv; parkSX[k + 1] = xv; parkSY[k + 1] = yv;
+        }
+        float nameSize = size * 0.9f;
+        int shown = 0, named = 0;   // 주차장 이름은 3개까지(건물 이름 자리를 너무 뺏지 않게)
+        for (int c = 0; c < cn && shown < limit; c++) {
+            int i = parkIx[c];
+            float sx = parkSX[c], sy = parkSY[c];
+            probe.set(sx - half - 2, sy - half - 2, sx + half + 2, sy + half + 2);
+            if (overlaps(probe)) continue;
+            String name = pk.label(i);
+            boolean withName = false;
+            float nw = 0;
+            if (!name.isEmpty() && named < 3) {
+                text.setTextSize(nameSize);
+                nw = text.measureText(name);
+                float right = sx + half + 4 + nw + 4;
+                if (right < w - margin) {
+                    probe.set(sx - half - 2, sy - half - 2, right, sy + half + 2);
+                    withName = !overlaps(probe);
+                }
+                if (!withName) probe.set(sx - half - 2, sy - half - 2, sx + half + 2, sy + half + 2);
+            }
+            place(probe.left, probe.top, probe.right, probe.bottom);
+            drawParkIcon(canvas, pk.type(i), sx, sy, icon, pal);
+            if (withName) {
+                named++;
+                text.setTextAlign(Paint.Align.LEFT);
+                halo.setTextAlign(Paint.Align.LEFT);
+                text.setTypeface(Typeface.DEFAULT);
+                halo.setTypeface(Typeface.DEFAULT);
+                text.setTextSize(nameSize);
+                halo.setTextSize(nameSize);
+                text.setColor(pal.ink);
+                float tx = sx + half + 4, base = sy + nameSize * 0.36f;
+                canvas.drawText(name, tx, base, halo);
+                canvas.drawText(name, tx, base, text);
+                text.setTextAlign(Paint.Align.CENTER);
+                halo.setTextAlign(Paint.Align.CENTER);
+            }
+            shown++;
+        }
+        return shown;
+    }
+
+    /** 파란 네모 P(지상·건물형), 지하는 아래 오른쪽에 작은 B, 입구는 흰 바탕 파란 테두리 P. */
+    private void drawParkIcon(Canvas canvas, int type, float cx, float cy, float s, Pal pal) {
+        float half = s * 0.5f, r = s * 0.22f;
+        parkRect.set(cx - half, cy - half, cx + half, cy + half);
+        boolean entr = type == Map2dParking.ENTR;
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(entr ? 0xFFFFFFFF : PARK_BLUE);
+        canvas.drawRoundRect(parkRect, r, r, fill);
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(Math.max(1.5f, s * 0.08f));
+        fill.setColor(entr ? PARK_BLUE : 0xFFFFFFFF);
+        canvas.drawRoundRect(parkRect, r, r, fill);
+        fill.setStyle(Paint.Style.FILL);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setTextSize(s * 0.72f);
+        text.setColor(entr ? PARK_BLUE : 0xFFFFFFFF);
+        canvas.drawText("P", cx, cy + s * 0.26f, text);
+        if (type == Map2dParking.UNDER || type == Map2dParking.MULTI || entr) {
+            float br = s * 0.24f, bx = cx + half - br * 0.3f, by = cy + half - br * 0.3f;
+            fill.setColor(entr ? PARK_BLUE : 0xFF1C2D4F);
+            canvas.drawCircle(bx, by, br, fill);
+            text.setTextSize(br * 1.3f);
+            text.setColor(0xFFFFFFFF);
+            canvas.drawText(entr ? "↓" : type == Map2dParking.UNDER ? "B" : "F", bx, by + br * 0.45f, text);
         }
     }
 

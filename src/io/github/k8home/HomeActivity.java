@@ -2620,6 +2620,8 @@ public class HomeActivity extends Activity {
         new Thread(new Runnable() {
             @Override public void run() {
                 final Map2dData d = Map2dStore.open(app);
+                // 1.0.144: 주차장 자료(지도와 따로 갱신). 없어도 지도는 그대로 쓴다.
+                if (d != null) d.parking = Map2dParking.open(app);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         map2dLoading = false;

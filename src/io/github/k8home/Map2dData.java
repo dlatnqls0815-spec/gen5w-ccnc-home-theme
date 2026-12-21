@@ -48,6 +48,8 @@ final class Map2dData {
     final File file;
     final int zoom, tileUnits;
     final String meta;
+    /** 1.0.144: 주차장 자료(k8parking.bin, 없으면 null). 여는 스레드에서 한 번 넣는다. */
+    volatile Map2dParking parking;
     private final RandomAccessFile raf;
     private volatile boolean closed;
     private final int[] tx, ty, len;

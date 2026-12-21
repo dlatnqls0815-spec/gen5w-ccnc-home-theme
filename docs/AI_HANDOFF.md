@@ -1,5 +1,14 @@
 # K8 Gen5W 홈
 
+## 1.0.144 · 홈 2D 지도 주차장(P) 표시 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
+
+- 자료: `tools/parking_fetch.py` 가 공공데이터포털 전국주차장정보표준데이터(로그인·인증키 없이 `/download/standard.json`, 쪽 번호 1부터, 응답 EUC-KR)를 `%LOCALAPPDATA%\k8-tools\osm\parking-kr.json` 으로 받음(19,699곳 중 좌표 있는 18,949곳). `tools/parking_pack.py --parking <json> --pbf <OSM> --out private/map2d/k8parking.bin`(mapenv 파이썬, 약 1분): OSM amenity=parking(점·면 가운데, 이름 없는 300㎡ 미만·길가 제외)·parking=underground/multi-storey·parking_entrance 와 합침(공공 40m 안 OSM 은 하나로). 결과 62,349곳(지상 51,125·지하 3,813·건물형 782·입구 6,629, 이름 21,145), 1.32MB.
+- 지도 자료(k8map2d.pack)는 그대로 두고 **따로 된 파일** `K8Home/map2d/k8parking.bin` — 지도를 다시 만들지 않고 주차장만 갱신. 앱 `Map2dParking`: USB → `/sdcard/K8Home/map2d` 복사(길이·시각 다르면), 공용 저장소 없으면 앱 폴더(`files/map2d`, 에뮬레이터). x 정렬 + 이분 탐색.
+- 그리기(`Map2dView.placeParking`): 50·100m 축척에서만(ppm≥0.9), 입구는 50m 에서만. 가까운 순 6개, 이름은 3개까지·자리 남을 때만. 건물·가게 이름보다 먼저 놓음. 아이콘: 파란 네모 P, 지하 B·건물형 F 작은 원, 입구는 흰 바탕 P + ↓. 이름 뒤 "(지하)"·"· 무료". 설정 › 지도 자료 출처에 주차장 출처 추가.
+- 측정(emu_map2d --list --stats, korea-1079c): 프레임 평균 0.68→0.76ms, p95 1.15→1.25ms, 큰 그림 87→92ms. 에뮬레이터 사진 `private/emu/parking-view/`(판교 현대백화점 입구, 약수하이츠 지하주차장, 제주 무료 공영).
+- 한계: 백화점 지하 층별 구조·실시간 빈자리 공개 API 없음. OSM 에 주차장이 없는 단지(예: 헬리오시티)는 안 나옴. 지하에서 GPS 끊김은 그대로.
+- 산출(`deliverables/검수전/`): `k8home-1.0.144.apk`(372), `Gen5W-ccNC-Home-NEMESIS-1.0.144-USB.zip`, `지도자료-USB/K8Home/map2d/k8parking.bin` 추가.
+
 ## 1.0.143 · 깃허브 열린 이슈 수정 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
 
 - 버전: 1.0.142(370)는 `minimax/ccnc-settings` 가 먼저 써서 1.0.143(371)로 정함. main(fb3bff7) 기준.
