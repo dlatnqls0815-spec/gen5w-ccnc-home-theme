@@ -200,6 +200,13 @@ final class StockNavigation {
         synchronized (FOREGROUND_LOCK) {
             if (foregroundAt != 0 && now - foregroundAt < 120) return foregroundCached;
         }
+        return foregroundFresh(context);
+    }
+
+    /** 1.0.145: 물리 버튼 가드용 캐시 우회 조회 — 직전 120ms 캐시로 화면 전환 감지를 놓치지 않게 한다. */
+    @SuppressWarnings("deprecation")
+    static ComponentName foregroundFresh(Context context) {
+        long now = SystemClock.uptimeMillis();
         ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         if (manager == null) return null;
         ComponentName top;

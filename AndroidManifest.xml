@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.k8home"
-    android:versionCode="372"
-    android:versionName="1.0.144">
+    android:versionCode="373"
+    android:versionName="1.0.145">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_STATE" />
@@ -107,6 +107,11 @@
         <service android:name=".PopupGuardService" android:exported="false" />
         <service android:name=".ClimateSheetService" android:exported="false" />
         <service android:name=".QuickSheetService" android:exported="false" />
+        <receiver android:name=".CustomShortcutReceiver" android:exported="true">
+            <intent-filter android:priority="999">
+                <action android:name="com.mobis.intent.action.CUSTOM_SHORTCUT" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

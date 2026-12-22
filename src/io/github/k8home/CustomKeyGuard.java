@@ -1,5 +1,6 @@
 package io.github.k8home;
 
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -43,6 +44,9 @@ final class CustomKeyGuard {
     private static final ComponentName STOCK_MEDIAGATE =
         new ComponentName("com.hkmc.av.app.mediagate", "com.hkmc.av.app.mediagate.MediaGateActivity");
     private static final ComponentName STOCK_SETTINGS = StockApps.SETTINGS;
+    private static final String PKG_BUTTON_SETTINGS = "com.android.buttonsettings";
+    private static final String PKG_ANDROID_AUTO = "com.google.android.projection.sink";
+    private static final String PKG_CARPLAY = "com.daudio.app.dipo";
     private static final long LONG_PRESS_MS = 550L;
     private static final long ACTION_COOLDOWN_MS = 450L;
     private static final long BROADCAST_BACKUP_COOLDOWN_MS = 1500L;
@@ -215,17 +219,47 @@ final class CustomKeyGuard {
 
     /** 백업 경로: onAllKeyForService가 1.5초 이내 처리하지 못한 CUSTOM_SHORTCUT 브로드캐스트. */
     static void handleCustomShortcutBroadcast(Context context, Intent intent) {
+        handleCustomShortcutBroadcast(context, intent, null);
+    }
+
+    /**
+     * 1.0.145: 순정 ModeManagerService가 보내는 CUSTOM_SHORTCUT은 Ordered Broadcast다.
+     * 즐겨찾기 홈 전환이 켜져 있을 때 abortBroadcast()로 차단하지 않으면 뒤따르는
+     * com.android.buttonsettings/.receivers.HardKeyReceiver가 버튼 설정(ButtonSettings -> CustomButtonSetting)을
+     * 강제로 실행해 화면이 깜빡이거나, 안드로이드 오토 종료 지연·콜드 스타트(>850ms) 때 버튼 설정 화면에서 멈춘다.
+     * 따라서 customKeyHome 활성 & 안전 상태면 keyDown/longTriggered/쿨다운 여부와 무관하게
+     * 먼저 브로드캐스트 전달을 중단하고, 실제 백업 홈 실행만 기존 조건대로 판단한다.
+     */
+    static void handleCustomShortcutBroadcast(Context context, Intent intent, BroadcastReceiver receiver) {
         if (!ThemePrefs.customKeyHome(context) || isUnsafeToInterrupt(context)) return;
+        boolean aborted = false;
+        if (receiver != null) {
+            try {
+                if (receiver.isOrderedBroadcast()) {
+                    receiver.abortBroadcast();
+                    aborted = true;
+                }
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "abortBroadcast failed for CUSTOM_SHORTCUT", failure);
+            }
+        }
         final Context app = context.getApplicationContext();
         long now = SystemClock.uptimeMillis();
         synchronized (CUSTOM_SLOT.lock) {
             // 1.0.11: MEDIA 와 같이, 키를 누르고 있거나(길게 판단 중) 길게 누르기가 막 동작했으면 백업 방송으로 덮지 않는다
             // (☆ 길게 눌러 순정 5W 홈으로 가려는데 테마 홈이 덮었다)
-            if (CUSTOM_SLOT.keyDown || CUSTOM_SLOT.longTriggered) return;
-            if (now - CUSTOM_SLOT.lastLaunchAt < BROADCAST_BACKUP_COOLDOWN_MS) return;
+            if (CUSTOM_SLOT.keyDown || CUSTOM_SLOT.longTriggered) {
+                Log.i(TAG, "broadcast CUSTOM_SHORTCUT blocked(aborted=" + aborted
+                    + ", keyDown=" + CUSTOM_SLOT.keyDown + ", long=" + CUSTOM_SLOT.longTriggered + ")");
+                return;
+            }
+            if (now - CUSTOM_SLOT.lastLaunchAt < BROADCAST_BACKUP_COOLDOWN_MS) {
+                Log.i(TAG, "broadcast CUSTOM_SHORTCUT blocked(aborted=" + aborted + ", cooldown)");
+                return;
+            }
             CUSTOM_SLOT.lastLaunchAt = now;
         }
-        Log.i(TAG, "broadcast CUSTOM_SHORTCUT backup -> open ccNC theme home");
+        Log.i(TAG, "broadcast CUSTOM_SHORTCUT backup(aborted=" + aborted + ") -> open ccNC theme home");
         launchTargetWithGuard(app, CUSTOM_SLOT, false);
     }
 
@@ -264,36 +298,80 @@ final class CustomKeyGuard {
         launchTargetWithGuard(app, SETUP_SLOT, false);
     }
 
+    private static void cancelOtherGuards(KeySlot active) {
+        KeySlot[] all = new KeySlot[] { CUSTOM_SLOT, MEDIA_SLOT, SETUP_SLOT };
+        for (KeySlot other : all) {
+            if (other == active) continue;
+            synchronized (other.lock) {
+                other.launchSeq++;
+            }
+        }
+    }
+
+    private static boolean isProjectionPackage(String pkg) {
+        return PKG_ANDROID_AUTO.equals(pkg) || PKG_CARPLAY.equals(pkg);
+    }
+
     /**
      * 목표 화면을 즉시 열고, 다른 앱 화면에서 눌렀을 때 순정 앱(ButtonSettings / MediaGate / 5W 플레이어)이
-     * 100~850ms 뒤 덮으려 하면 다시 목표 화면을 전면으로 올린다.
+     * 뒤늦게 덮으려 하면 다시 목표 화면을 전면으로 올린다.
+     * 1.0.145: foregroundFresh()로 120ms 캐시 오판을 없애고, 즐겨찾기(☆)는 안드로이드 오토 종료 지연이나
+     * 버튼 설정 콜드 스타트(>850ms)까지 대비해 1200·1600ms에 버튼 설정 또는 아직 못 빠져나온 프로젝션만 추가 구제한다.
      */
     private static void launchTargetWithGuard(final Context app, final KeySlot slot, final boolean longEscape) {
+        cancelOtherGuards(slot);
         final int seq;
         synchronized (slot.lock) {
             seq = ++slot.launchSeq;
         }
+        final String wantPkg = longEscape
+            ? (slot == MEDIA_SLOT ? STOCK_MEDIAGATE.getPackageName()
+                : (slot == SETUP_SLOT ? STOCK_SETTINGS.getPackageName() : STOCK_5W_HOME.getPackageName()))
+            : app.getPackageName();
+        final boolean[] reachedWant = new boolean[] { false };
         launchOnce(app, slot, longEscape);
-        Runnable guard = new Runnable() {
+        Runnable fastGuard = new Runnable() {
             @Override public void run() {
                 if (!isEnabled(app, slot) || isUnsafeToInterrupt(app)) return;
                 synchronized (slot.lock) {
                     if (seq != slot.launchSeq) return;
                 }
-                ComponentName top = StockNavigation.foreground(app);
+                ComponentName top = StockNavigation.foregroundFresh(app);
                 String pkg = top == null ? "" : top.getPackageName();
-                String wantPkg = longEscape
-                    ? (slot == MEDIA_SLOT ? STOCK_MEDIAGATE.getPackageName()
-                        : (slot == SETUP_SLOT ? STOCK_SETTINGS.getPackageName() : STOCK_5W_HOME.getPackageName()))
-                    : app.getPackageName();
-                if (!wantPkg.equals(pkg)) {
+                if (wantPkg.equals(pkg)) {
+                    reachedWant[0] = true;
+                } else {
+                    Log.i(TAG, slot.label + " guard recover from " + pkg + " -> " + wantPkg);
                     launchOnce(app, slot, longEscape);
                 }
             }
         };
-        MAIN.postDelayed(guard, 240L);
-        MAIN.postDelayed(guard, 520L);
-        MAIN.postDelayed(guard, 850L);
+        MAIN.postDelayed(fastGuard, 240L);
+        MAIN.postDelayed(fastGuard, 520L);
+        MAIN.postDelayed(fastGuard, 850L);
+        if (slot == CUSTOM_SLOT) {
+            Runnable lateGuard = new Runnable() {
+                @Override public void run() {
+                    if (!isEnabled(app, slot) || isUnsafeToInterrupt(app)) return;
+                    synchronized (slot.lock) {
+                        if (seq != slot.launchSeq) return;
+                    }
+                    ComponentName top = StockNavigation.foregroundFresh(app);
+                    String pkg = top == null ? "" : top.getPackageName();
+                    if (wantPkg.equals(pkg)) {
+                        reachedWant[0] = true;
+                        return;
+                    }
+                    if (PKG_BUTTON_SETTINGS.equals(pkg)
+                            || (!reachedWant[0] && isProjectionPackage(pkg))) {
+                        Log.i(TAG, "custom late guard recover from " + pkg + " -> " + wantPkg);
+                        launchOnce(app, slot, longEscape);
+                    }
+                }
+            };
+            MAIN.postDelayed(lateGuard, 1200L);
+            MAIN.postDelayed(lateGuard, 1600L);
+        }
     }
 
     private static void launchOnce(Context app, KeySlot slot, boolean longEscape) {

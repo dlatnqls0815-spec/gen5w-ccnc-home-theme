@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 1.0.145 · 안드로이드 오토 중 별표(☆) 버튼 설정 깜빡임·멈춤 수정 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
+
+- **원인(실차 로그 `car-live-2026-12-01.txt`·`car-live-test95.txt`·`car-routesel2-live.txt`, 순정 `gpm` 디컴파일 확인)**:
+  - 순정 차량에서 별표(☆) 버튼이 "설정 안 함"(`com.mobis.intent.action.CUSTOM_SHORTCUT`)이거나 길게 누르면 `ModeManagerService`가 `sendOrderedBroadcast("com.mobis.intent.action.CUSTOM_SHORTCUT")`을 보낸다(`0/3 io.github.k8home` → `1/3 com.android.buttonsettings/.receivers.HardKeyReceiver` → `2/3 com.nemesis.manager/.SetupReceiver`).
+  - 기존 `PopupGuardService`가 1등으로 받고도 `abortBroadcast()`를 부르지 않아 `HardKeyReceiver`가 매번 순정 `ButtonSettings`→`CustomButtonSetting`을 2단계로 실행했다.
+  - 특히 안드로이드 오토 종료 부하 + `ButtonSettings` 콜드 스타트(실차 로그 980ms+·pause timeout)가 겹치면 기존 850ms 가드·`StockNavigation.foreground()` 120ms 캐시·LMK 시 정적 리시버 부재 때문에 버튼 설정이 잠시 보였다 홈으로 가거나 버튼 설정 화면에서 그대로 멈췄다.
+- **수정(차량 제어·설정 쓰기·도우미 변경 없음)**:
+  - `PopupGuardService.java`: `CUSTOM_SHORTCUT`을 별도 고우선순위(`SYSTEM_HIGH_PRIORITY - 1` = 999) 리시버로 분리 등록.
+  - `CustomKeyGuard.java`: `handleCustomShortcutBroadcast`에서 `customKeyHome` 활성 & 안전 상태면 `keyDown`/`longTriggered`/쿨다운과 무관하게 즉시 `abortBroadcast()`로 `ButtonSettings.HardKeyReceiver` 실행 자체를 차단(설정이 꺼져 있거나 후방카메라·통화 중에는 통과).
+  - `CustomShortcutReceiver.java` + `AndroidManifest.xml`(priority=999): 안드로이드 오토 메모리 압박(LMK)으로 `PopupGuardService`가 내려간 상태에서도 정적 리시버가 먼저 깨어나 `abortBroadcast()` + 서비스 복구 + 홈 전환.
+  - `StockNavigation.java` + `CustomKeyGuard.java`: `foregroundFresh()`(120ms 캐시 우회) 추가, 즐겨찾기(☆) 1200·1600ms 늦은 구제 가드(`ButtonSettings` 또는 아직 못 빠져나온 프로젝션 화면 한정, 홈 도착 후 사용자가 연 앱은 미간섭), 슬롯 간 가드 상호 취소.
+  - **서명키 보정**: 워크트리 `.build/k8-home.p12`를 메인 공식 키(`9bc243ec…`, 1.0.140·1.0.141과 동일)로 통일해 기존 실차 설치 위 `pm install -r` 호환 확보.
+- **검증**: `legacy_clamp` 0건, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, `AR169_SCALE_OK` 263 규칙. Android 4.4 에뮬레이터(`emulator-5580`)에 모의 `com.android.buttonsettings`(priority=0) + `com.google.android.projection.sink`를 올려 6개 시나리오 전후 비교 통과(`EMU_CUSTOM_KEY_ALL_OK`: 1.0.144 950ms 지연 버튼설정 멈춤 재현 → 1.0.145 동적 차단·LMK 정적 차단·1000ms 강제 버튼설정 1200ms 구제·홈 복귀 후 AA 재진입 미간섭·설정 OFF 순정 버튼설정 정상 열림). 사진 `private/emu/custom-key-145/`.
+- **산출물(`deliverables/검수전/`, 실차 미설치·미확인)**:
+  - `k8home-1.0.145.apk` (versionCode `373`, SHA256 `bbe8eb8c8197e11d8648aacb574ff2ddf8ee5d2d2d14a67074ceddb39b27823b`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.145-USB.zip` (SHA256 `356147b897e9746dbc92dcbb4cb342675a4439ad637ce7bc331e24fe5e8e7cf8`)
+- **실차 미확인**: 실제 K8 차량에서 안드로이드 오토 사용 중 별표(☆) 짧게(ccNC 홈)·길게(순정 5W 홈) 누르기 및 설정 OFF 시 순정 버튼설정 동작 확인 필요.
+
 ## 1.0.144 · 홈 2D 지도 주차장(P) 표시 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
 
 - 자료: `tools/parking_fetch.py` 가 공공데이터포털 전국주차장정보표준데이터(로그인·인증키 없이 `/download/standard.json`, 쪽 번호 1부터, 응답 EUC-KR)를 `%LOCALAPPDATA%\k8-tools\osm\parking-kr.json` 으로 받음(19,699곳 중 좌표 있는 18,949곳). `tools/parking_pack.py --parking <json> --pbf <OSM> --out private/map2d/k8parking.bin`(mapenv 파이썬, 약 1분): OSM amenity=parking(점·면 가운데, 이름 없는 300㎡ 미만·길가 제외)·parking=underground/multi-storey·parking_entrance 와 합침(공공 40m 안 OSM 은 하나로). 결과 62,349곳(지상 51,125·지하 3,813·건물형 782·입구 6,629, 이름 21,145), 1.32MB.

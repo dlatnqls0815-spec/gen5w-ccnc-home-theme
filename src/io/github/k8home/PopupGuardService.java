@@ -485,6 +485,16 @@ public final class PopupGuardService extends Service {
             || type == MediaKeys.OSD_TYPE_NATURESOUND;
     }
 
+    /** 1.0.145: CUSTOM_SHORTCUT 전용 고우선순위(999) 리시버 — 순정 ButtonSettings.HardKeyReceiver(0)보다 먼저 받아 abortBroadcast()로 차단한다. */
+    private final BroadcastReceiver customShortcutReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            if (CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(intent.getAction())) {
+                CustomKeyGuard.handleCustomShortcutBroadcast(PopupGuardService.this, intent, this);
+            }
+        }
+    };
+
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
@@ -507,10 +517,6 @@ public final class PopupGuardService extends Service {
                 // 연결이 끊겨도 Android Auto 타일은 마지막으로 연결했던 쪽(AA·CarPlay)을 보여 준다.
                 SharedPreferences.Editor edit = prefs.edit().putString("package", pkg).putString("last", last);
                 edit.apply();
-                return;
-            }
-            if (CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(action)) {
-                CustomKeyGuard.handleCustomShortcutBroadcast(PopupGuardService.this, intent);
                 return;
             }
             if (CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT.equals(action)) {
@@ -732,7 +738,6 @@ public final class PopupGuardService extends Service {
         filter.addAction(BT_OEM_CONNECTION);
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
-        filter.addAction(CustomKeyGuard.ACTION_CUSTOM_SHORTCUT);
         filter.addAction(CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT);
         filter.addAction(CustomKeyGuard.ACTION_SETUP_SHORTCUT);
         filter.addAction("com.hkmc.phone.widgetupdate");
@@ -740,6 +745,9 @@ public final class PopupGuardService extends Service {
         filter.addAction("com.hkmc.bluelink.call.widgetupdate");
         filter.addAction(PROJECTION_STATUS);
         registerReceiver(receiver, filter);
+        IntentFilter customFilter = new IntentFilter(CustomKeyGuard.ACTION_CUSTOM_SHORTCUT);
+        customFilter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY - 1);
+        registerReceiver(customShortcutReceiver, customFilter);
         bindOemHeadset();
         MediaKeys.initRadioPopupGuard(this);
         MediaKeys.initStreamPopupGuard(this);
@@ -786,6 +794,7 @@ public final class PopupGuardService extends Service {
         mainHandler.removeCallbacksAndMessages(null);
         usbLyricsHandler.removeCallbacksAndMessages(null);
         try { unregisterReceiver(usbMountReceiver); } catch (RuntimeException ignored) { }
+        try { unregisterReceiver(customShortcutReceiver); } catch (RuntimeException ignored) { }
         unregisterReceiver(receiver);
         super.onDestroy();
     }
