@@ -1618,6 +1618,7 @@ public class HomeActivity extends Activity {
     }
 
     private void syncMedia() {
+        SplitMediaBridge.updateMedia(media);
         if (!pageReady) return;
         StringBuilder js = new StringBuilder();
         js.append("window.K8Home.mediaChanged(").append(javascriptString(media.title)).append(",")
@@ -1824,6 +1825,7 @@ public class HomeActivity extends Activity {
     }
 
     private void syncCover() {
+        SplitMediaBridge.updateCover(media, coverImage);
         if (pageReady) web.evaluateJavascript("window.K8Home.coverArtChanged("
             + javascriptString(coverImage) + ");window.K8Home.coverSearching(" + coverSearching + ")", null);
     }

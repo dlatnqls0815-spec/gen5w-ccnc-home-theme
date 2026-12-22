@@ -31,6 +31,7 @@ def cover(folder):
         ('void cancelGesture() {', '''private boolean exiting;
         private final Runnable resetExit=new Runnable(){public void run(){
             exiting=false;
+            checkRailOwner();
         }};
         // 1.0.64: close immediately without 150ms delay or snap-back; stock window animates itself.
         void slideOut(){
@@ -52,7 +53,8 @@ def cover(folder):
          '''clearEdge.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
             clearRect.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));'''),
         ('setClickable(true);', '''setClickable(true);
-            rail=railFromHome(root.getContext());'''),
+            rail=railFromHome(root.getContext());
+            applyInset();'''),
         ('public void setWarmerDimmed(boolean dimmed) {',
          '''public void refreshRail() {
         if (cover != null) cover.checkRailOwner();
@@ -106,14 +108,15 @@ def cover(folder):
             int inset = rounded ? INSET : 0;
             setPadding(inset,inset,inset+rail,inset);
             updateOutline(getWidth(),getHeight());
+            requestLayout();
             invalidate();
         }
         @Override protected void onAttachedToWindow(){
             super.onAttachedToWindow();
             if(railReceiver!=null)return;
             railReceiver=new android.content.BroadcastReceiver(){public void onReceive(android.content.Context c,android.content.Intent i){
-                if(exiting)return;
                 int next=resolveRail(c,i);
+                if(exiting)return;
                 if(next!=rail){rail=next;applyInset();}
             }};
             try{
@@ -192,6 +195,8 @@ def lease(folder):
         ('p.x!=1276', 'p.x!=1280'),
         ('p.width!=644','p.width!=640'),
         ('target.getWidth()!=644','target.getWidth()!=640'),
+        ('(p.height!=720 && p.height!=ViewGroup.LayoutParams.MATCH_PARENT)||reservedTop!=BAR_TOP||target.getWidth()!=640||target.getHeight()!=720',
+         '(p.height!=720 && p.height!=reservedTop && p.height!=ViewGroup.LayoutParams.MATCH_PARENT)||reservedTop!=BAR_TOP||target.getWidth()!=640||(target.getHeight()!=720 && target.getHeight()!=reservedTop)'),
         ('WindowManager.LayoutParams old=', '''if((p.gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK)!=android.view.Gravity.LEFT)return false;
         android.view.Display d = wm.getDefaultDisplay();
         android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
@@ -201,6 +206,11 @@ def lease(folder):
         // K8: the stock panel's in-process title is empty (window list shows the package).
         CharSequence title=p.getTitle();
         if(title!=null && title.length()>0 && !"com.mobis.splitscreen.right".contentEquals(title))return false;
+        if(p.height==reservedTop && target.getHeight()==reservedTop){
+            WindowManager.LayoutParams oldA=new WindowManager.LayoutParams();oldA.copyFrom(p);oldA.height=720;
+            WindowManager.LayoutParams expA=new WindowManager.LayoutParams();expA.copyFrom(p);
+            root=target;original=oldA;applied=expA;return true;
+        }
         WindowManager.LayoutParams old='''),
         # K8: keep the stock 1280/640 slot; stop above the K8 home bar (720-94).
         ('static final int BAR_TOP = 635;', 'static final int BAR_TOP = 626;'),
@@ -243,6 +253,7 @@ def entry(folder):
         if("com.mobis.splitscreen.right".equals(app.packageName)){VoiceSplitGate.install(m);VoiceSplitGate.setHold(m.enabled());K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
         ('private View reservedRoot;', '''private View reservedRoot;
     private View rejectedRoot;
+    private int leaseFailCount;
     private long lastFullBar, widgetWaiting;
     private boolean mapReady,cameraRegistered;
     private static final String MAP_CHECK="io.github.k8home.CHECK_MAP_LAYOUT";
@@ -577,13 +588,16 @@ def entry(folder):
                         }
                         attach((FrameLayout) candidate);
                     }'''),
-        ('if (state != 1 || root == null', '''if (state != 1 || root == null) rejectedRoot=null;
+        ('if (state != 1 || root == null', '''if (state != 1 || root == null) { rejectedRoot=null; leaseFailCount=0; }
                 if (state != 1 || root == null || root==rejectedRoot'''),
         ('if(!themeEnabled||!mediaBottom||cover.showingStock())', '''if(cover.showingStock()||!Boolean.TRUE.equals(navigationForeground))'''),
         ('if(heightLease.acquire(root,PanelHeightLease.BAR_TOP))reservedRoot=root;return;',
          '''if(heightLease.acquire(root,PanelHeightLease.BAR_TOP)){
+            leaseFailCount=0;
             reservedRoot=root;
-        }else{rejectedRoot=root;detach();}return;'''),
+        }else if(root.getWidth()==640 && root.getHeight()>=PanelHeightLease.BAR_TOP){
+            if(++leaseFailCount>=4){gate("lease "+leaseInfo(root));rejectedRoot=root;detach();}
+        }return;'''),
         ('location[0]==1276','location[0]==1280'),
         ('root.getWidth()==644','root.getWidth()==640'),
         ('if(safe!=geometrySafe)', '''safe=safe && parent!=null && parent.getWidth()==640 && parent.getHeight()==PanelHeightLease.BAR_TOP;
@@ -645,7 +659,7 @@ def entry(folder):
                         circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
                         circle.setColor(i==current?onCol:offCol);
                         dot.setBackground(circle);
-                        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(6,6);size.setMargins(0,7,0,7);
+                        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(6,6);size.setMargins(0,8,0,8);
                         indicator.addView(dot,size);
                     }
                 }else{
@@ -655,8 +669,11 @@ def entry(folder):
                             ((android.graphics.drawable.GradientDrawable)bg).setColor((i+1)==current?onCol:offCol);
                     }
                 }'''),
+        ('FrameLayout.LayoutParams dots=new FrameLayout.LayoutParams(8,-2,Gravity.LEFT|Gravity.CENTER_VERTICAL);\n        dots.leftMargin=4;body.addView(indicator,dots);',
+         'FrameLayout.LayoutParams dots=new FrameLayout.LayoutParams(10,-2,Gravity.LEFT|Gravity.CENTER_VERTICAL);\n        dots.leftMargin=9;body.addView(indicator,dots);'),
         ('cover.setWarmerDimmed(warmerShowing);', 'cover.setWarmerDimmed(warmerShowing);cover.refreshRail();'),
-        ('}else{rejectedRoot=root;detach();}return;', '}else{gate("lease "+leaseInfo(root));rejectedRoot=root;detach();}return;'),
+        ('if (!cover.attach(target, surface, new StockPanelCover.Listener() { public void close() { manualClose(); }})) { pager.close(); pager = null; return; }',
+         'if (!cover.attach(target, surface, new StockPanelCover.Listener() { public void close() { manualClose(); }})) { pager.close(); pager = null; return; } cover.refreshRail();'),
     ])
 
 
@@ -666,18 +683,100 @@ def cards(folder):
     media = edited(base/'media/MediaCard.java', folder, [
         ('setBackgroundColor(light?0xff45545f:0xff20242b);',
          'setBackgroundColor(light?0xff686765:0xff1b1a1b);'),
+        ('int left = dp(24), size = dp(50), top = (dp(68) - size) / 2;',
+         'int left = (getWidth() > 0 && getWidth() <= 550) ? dp(20) : dp(24), size = dp(50), top = (dp(68) - size) / 2;'),
         ('public void setSourceMode(int mode,boolean avOff)', '''private int sourceId=Integer.MIN_VALUE;
  private long lastValidTime;
+ private String lastTitleText, lastArtistText, lastElapsedText, lastTotalText;
+ private int lastProgressVal=-1;
+ private boolean titleFitDirty;
+ private void fitTextLine(TextView v,float maxSp,float minSp){
+  int avail=getWidth()-getPaddingLeft()-getPaddingRight();
+  if(avail<=dp(40)){titleFitDirty=true;return;}
+  CharSequence cs=v.getText();
+  String txt=cs==null?"":cs.toString();
+  if(txt.isEmpty()){if(v.isSelected())v.setSelected(false);return;}
+  float chosen=maxSp;
+  android.util.DisplayMetrics dm=getResources().getDisplayMetrics();
+  android.graphics.Paint p=new android.graphics.Paint(v.getPaint());
+  while(chosen>minSp){
+   p.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,chosen,dm));
+   if(p.measureText(txt)<=avail-dp(4))break;
+   chosen-=1f;
+  }
+  float targetPx=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,chosen,dm);
+  if(Math.abs(v.getTextSize()-targetPx)>0.5f)v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,chosen);
+  p.setTextSize(targetPx);
+  boolean overflow=p.measureText(txt)>avail-dp(2);
+  boolean wantSel=overflow && isShown();
+  if(v.isSelected()!=wantSel)v.setSelected(wantSel);
+ }
+ private void refitTextLines(){
+  titleFitDirty=false;
+  boolean narrow=getWidth()>0 && getWidth()<=550;
+  fitTextLine(title,narrow?22f:24f,18f);
+  fitTextLine(artist,narrow?16f:17f,14f);
+ }
+ @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+  super.onSizeChanged(w,h,oldw,oldh);
+  if(w!=oldw || titleFitDirty)refitTextLines();
+ }
+ @Override protected void onVisibilityChanged(View changedView,int visibility){
+  super.onVisibilityChanged(changedView,visibility);
+  if(visibility!=View.VISIBLE){if(title!=null)title.setSelected(false);if(artist!=null)artist.setSelected(false);}
+  else if(title!=null)refitTextLines();
+ }
+ @Override protected void onDetachedFromWindow(){
+  if(title!=null)title.setSelected(false);
+  if(artist!=null)artist.setSelected(false);
+  super.onDetachedFromWindow();
+ }
  public void setSourceMode(int mode,boolean avOff)'''),
         ('if (nextSource == source) return;', 'if (nextSource == source && mode==sourceId) return;'),
         ('if(source==Source.OFF || avOff)clear();','sourceId=mode;clear();'),
+        ('controls.setTranslationY(-dp(10));clear();',
+         'title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.MARQUEE);title.setMarqueeRepeatLimit(-1);title.setHorizontallyScrolling(true);artist.setSingleLine(true);artist.setEllipsize(TextUtils.TruncateAt.MARQUEE);artist.setMarqueeRepeatLimit(-1);artist.setHorizontallyScrolling(true);controls.setTranslationY(-dp(6));clear();'),
+        ('if(MeasureSpec.getMode(heightSpec)==MeasureSpec.EXACTLY && artwork!=null){',
+         '''if(MeasureSpec.getMode(widthSpec)==MeasureSpec.EXACTLY){
+   int cardW=MeasureSpec.getSize(widthSpec);
+   int padH=cardW>0 && cardW<=550?dp(22):dp(28);
+   int padT=cardW>0 && cardW<=550?dp(76):dp(78);
+   if(getPaddingLeft()!=padH || getPaddingRight()!=padH || getPaddingTop()!=padT)setPadding(padH,padT,padH,0);
+  }
+  if(MeasureSpec.getMode(heightSpec)==MeasureSpec.EXACTLY && artwork!=null){'''),
+        ('public void render(String song,String performer,Playback playback){String s=clean(song),a=clean(performer);title.setText(s==null?"타이틀 정보 없음":s);artist.setText(a==null?"아티스트 정보 없음":a);toggle.setText(playback==Playback.PLAYING?"Ⅱ":"▶");toggle.setContentDescription(playback==Playback.PLAYING?"일시정지":playback==Playback.PAUSED?"재생":"재생 상태 확인 중");}',
+         '''public void render(String song,String performer,Playback playback){
+  String s=clean(song),a=clean(performer);
+  String nextT=s==null?"타이틀 정보 없음":s, nextA=a==null?"아티스트 정보 없음":a;
+  boolean textChanged=false;
+  if(!TextUtils.equals(lastTitleText,nextT)){lastTitleText=nextT;title.setText(nextT);textChanged=true;}
+  if(!TextUtils.equals(lastArtistText,nextA)){lastArtistText=nextA;artist.setText(nextA);textChanged=true;}
+  if(textChanged)refitTextLines();
+  String nextIcon=playback==Playback.PLAYING?"Ⅱ":"▶";
+  if(!TextUtils.equals(toggle.getText(),nextIcon))toggle.setText(nextIcon);
+  String nextDesc=playback==Playback.PLAYING?"일시정지":playback==Playback.PAUSED?"재생":"재생 상태 확인 중";
+  if(!TextUtils.equals(toggle.getContentDescription(),nextDesc))toggle.setContentDescription(nextDesc);
+ }'''),
         ('artRevision++; panelImage=null;', 'lastValidTime=0;artRevision++; panelImage=null;'),
-        ('elapsed.setText(clock(positionMs));', '''long now=android.os.SystemClock.uptimeMillis();
+        ('if (!android.text.TextUtils.equals(song,artTitle) || bytes==null || bytes.length==0 || bytes.length>524288 ||\n      java.util.Arrays.equals(displayedBytes,bytes)) return;',
+         'boolean songOk=song==null||song.trim().isEmpty()||artTitle==null||artTitle.trim().isEmpty()||song.trim().equalsIgnoreCase(artTitle.trim());\n  if (!songOk || bytes==null || bytes.length==0 || bytes.length>1048576 ||\n      java.util.Arrays.equals(displayedBytes,bytes)) return;'),
+        ('while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>640) opt.inSampleSize*=2;',
+         'while(Math.max(opt.outWidth,opt.outHeight)/(opt.inSampleSize*2)>=384) opt.inSampleSize*=2;'),
+        ('public void setTimes(long positionMs,long durationMs) {\n  elapsed.setText(clock(positionMs));total.setText(clock(durationMs));\n  progress.setProgress(durationMs>0 && positionMs>=0?(int)(1000.0*positionMs/durationMs):0);\n }',
+         '''public void setTimes(long positionMs,long durationMs) {
+  long now=android.os.SystemClock.uptimeMillis();
   if(durationMs<=0 || positionMs<0 || positionMs>durationMs){
    if(lastValidTime!=0 && now-lastValidTime<1500)return;
    positionMs=durationMs=-1;
   }else lastValidTime=now;
-  elapsed.setText(clock(positionMs));'''),
+  String eText=clock(positionMs), tText=clock(durationMs);
+  int pVal=durationMs>0 && positionMs>=0?(int)(1000.0*positionMs/durationMs):0;
+  if(!TextUtils.equals(lastElapsedText,eText)){lastElapsedText=eText;elapsed.setText(eText);}
+  if(!TextUtils.equals(lastTotalText,tText)){lastTotalText=tText;total.setText(tText);}
+  if(pVal!=lastProgressVal){lastProgressVal=pVal;progress.setProgress(pVal);}
+ }'''),
+        ('elapsed.setText("--:--");total.setText("--:--");progress.setProgress(0);toggle.setEnabled(false);',
+         'lastElapsedText="--:--";lastTotalText="--:--";lastProgressVal=0;elapsed.setText("--:--");total.setText("--:--");progress.setProgress(0);toggle.setEnabled(false);'),
         # 1.0.64: cache static sample PNG glyphs instead of Base64+PNG decoding on every onDraw frame.
         ('private static android.graphics.Bitmap sampleBitmap(int id){',
          '''private static final android.graphics.Bitmap[] SAMPLE_CACHE=new android.graphics.Bitmap[4];
@@ -885,12 +984,293 @@ def phone_probe(folder):
     ])
 
 
+def media_adapter(folder):
+    # 1.0.71: Robust playstate parsing (Boolean/Number/String) + ignore -1/unknown sentinels so 1Hz time
+    # updates never overwrite PLAYING -> UNKNOWN (fixes USB stuck ▶ and GitHub #15 play-button flicker).
+    return edited(SPLIT/'hook/src/splitmedia/StockMediaAdapter.java', folder, [
+        ('''            boolean hasTitle=radio ? b.containsKey("frq_total") : b.containsKey(titleKey);
+            String title=radio ? radioTitle(b,currentMode) : string(b,titleKey);
+            if(radio && hasTitle && title==null) return null;''',
+         '''            boolean hasTitle=radio ? b.containsKey("frq_total") : b.containsKey(titleKey);
+            String title=radio ? radioTitle(b,currentMode) : string(b,titleKey);
+            if(radio && hasTitle && title==null) return null;
+            if(!radio && hasTitle && (title==null || title.trim().isEmpty())
+                    && (currentMode==49||currentMode==115||currentMode==116||currentMode==131||currentMode==132))
+                hasTitle=false;'''),
+        ('''            boolean hasPlayback=!radio && b.containsKey("playstate");
+            MediaSnapshot.Playback playing=MediaSnapshot.Playback.UNKNOWN;
+            if(hasPlayback){Object raw=b.get("playstate");int v=raw instanceof Integer?(Integer)raw:-1;
+                if(v==1)playing=MediaSnapshot.Playback.PLAYING;
+                else if(v==0 || (currentMode==115&&v==2))playing=MediaSnapshot.Playback.PAUSED;
+            }''',
+         '''            boolean hasPlayback=!radio && b.containsKey("playstate");
+            MediaSnapshot.Playback playing=MediaSnapshot.Playback.UNKNOWN;
+            if(hasPlayback){
+                Object raw=b.get("playstate");
+                if(raw instanceof Boolean){
+                    playing=((Boolean)raw).booleanValue()?MediaSnapshot.Playback.PLAYING:MediaSnapshot.Playback.PAUSED;
+                }else if(raw instanceof Number){
+                    int v=((Number)raw).intValue();
+                    if(v==1)playing=MediaSnapshot.Playback.PLAYING;
+                    else if(v==0 || (currentMode==115&&v==2))playing=MediaSnapshot.Playback.PAUSED;
+                    else hasPlayback=false;
+                }else if(raw instanceof CharSequence){
+                    String sv=raw.toString().trim();
+                    if("1".equals(sv)||"true".equalsIgnoreCase(sv))playing=MediaSnapshot.Playback.PLAYING;
+                    else if("0".equals(sv)||"false".equalsIgnoreCase(sv)||(currentMode==115&&"2".equals(sv)))playing=MediaSnapshot.Playback.PAUSED;
+                    else hasPlayback=false;
+                }else{
+                    hasPlayback=false;
+                }
+                if(hasPlayback && b.containsKey("update_key")){
+                    Object uo=b.get("update_key");
+                    if(uo instanceof Number && (((Number)uo).intValue()&0x2000)==0 && playing==MediaSnapshot.Playback.UNKNOWN)hasPlayback=false;
+                }
+            }'''),
+    ])
+
+
+def media_state(folder):
+    # 1.0.71: Infer PLAYING when playback position advances for USB/BT/CarPlay/AA/Streaming
+    # (prevents stuck ▶ when split opens mid-song and stock only sends 1Hz time ticks without playstate).
+    return edited(SPLIT/'hook/src/splitmedia/MediaState.java', folder, [
+        ('''        if(streaming && !hasPlayback && hasPosition && title!=null && !title.isEmpty()
+                && position>=0 && nextPosition>position)
+            playback=MediaSnapshot.Playback.PLAYING;''',
+         '''        boolean timed=streaming||source==49||source==54||source==115||source==116;
+        if(timed && !hasPlayback && hasPosition && title!=null && !title.isEmpty()
+                && position>=0 && nextPosition>position && nextPosition-position<=5000L)
+            playback=MediaSnapshot.Playback.PLAYING;'''),
+    ])
+
+
+def metadata_feed(folder):
+    # 1.0.71: Support direct artwork_uri loading (USB content:///file://) + K8 Home cover & playback bridge
+    # (content://io.github.k8home.callhost "k8_media_state"), version-gated for 0-byte steady-state polls.
+    return edited(SPLIT/'hook/src/kr/blackr/split/media/StockMetadataFeed.java', folder, [
+        ('private final StationArtworkFeed station;',
+         '''private final StationArtworkFeed station;
+    private final android.os.Handler uiHandler, workerHandler;
+    private static final android.net.Uri K8_HOME_HOST=android.net.Uri.parse("content://io.github.k8home.callhost");
+    private volatile long homeCoverVersion=-1L;
+    private volatile String lastLoadedUri="";
+    private String lastDisplayedTitle="";
+    private volatile long feedSession;'''),
+        ('this.context = context;\n        this.listener = listener;',
+         'this.context = context;\n        this.listener = listener;\n        this.uiHandler = ui;\n        this.workerHandler = worker;'),
+        ('mode = next;\n        streaming.select(mode);station.select(mode);',
+         'mode = next;\n        feedSession++;\n        homeCoverVersion=-1L;\n        lastLoadedUri="";\n        lastDisplayedTitle="";\n        streaming.select(mode);station.select(mode);'),
+        ('context.sendBroadcast(new Intent("com.hkmc.request.widgetupdate").setPackage(pkg));',
+         'context.sendBroadcast(new Intent("com.hkmc.request.widgetupdate").setPackage(pkg));\n            syncHome(mode);'),
+        ('''            listener.onMedia(value);
+            if(mode==2||mode==3||mode==4)station.requestStationLogo(mode,value.title,value.artist);
+            try {
+                if(mode==129)station.requestNature(value.title,intent.getStringExtra("artwork_uri"));
+                byte[] bytes=intent.getByteArrayExtra("artwork_raw_image");
+                if(bytes!=null && bytes.length<=524288) listener.onArtwork(value.title,bytes);
+            } catch(RuntimeException ignoredMalformedArt) {}''',
+         '''            if(value.title!=null && !value.title.isEmpty())lastDisplayedTitle=value.title;
+            listener.onMedia(value);
+            if(mode==2||mode==3||mode==4)station.requestStationLogo(mode,value.title,value.artist);
+            try {
+                String artUri=intent.getStringExtra("artwork_uri");
+                if(mode==129)station.requestNature(value.title,artUri);
+                byte[] bytes=intent.getByteArrayExtra("artwork_raw_image");
+                if(bytes!=null && bytes.length>0 && bytes.length<=1048576) listener.onArtwork(value.title,bytes);
+                else if(mode!=129 && artUri!=null && !artUri.trim().isEmpty()) loadArtworkUri(mode,value.title,artUri.trim());
+            } catch(RuntimeException ignoredMalformedArt) {}'''),
+        ('''        }
+    }
+}''',
+         '''        }
+    }
+    void syncHome(final int targetMode){
+        if(targetMode!=49 && targetMode!=54 && targetMode!=115 && targetMode!=116 && targetMode!=131 && targetMode!=132 && targetMode!=129)return;
+        final long sess=feedSession;
+        final long knownVer=homeCoverVersion;
+        workerHandler.post(new Runnable(){public void run(){
+            if(sess!=feedSession || targetMode!=mode)return;
+            android.os.Bundle req=new android.os.Bundle();
+            req.putInt("mode",targetMode);
+            req.putLong("cover_version",knownVer);
+            android.os.Bundle res=null;
+            try{res=context.getContentResolver().call(K8_HOME_HOST,"k8_media_state",null,req);}
+            catch(RuntimeException ignored){}
+            if(res==null || res.isEmpty())return;
+            final String hTitle=res.getString("title","");
+            final String hRaw=res.getString("raw_filename","");
+            final String hArtist=res.getString("artist","");
+            final int hPlay=res.getInt("playing",-1);
+            final long hPos=res.getLong("position",-1L);
+            final long hDur=res.getLong("duration",-1L);
+            final long hVer=res.getLong("cover_version",-1L);
+            final byte[] hBytes=res.getByteArray("cover_bytes");
+            uiHandler.post(new Runnable(){public void run(){
+                if(sess!=feedSession || targetMode!=mode)return;
+                boolean needMeta=!hTitle.isEmpty() && (lastDisplayedTitle.isEmpty()
+                    || (!hRaw.isEmpty() && hRaw.equals(lastDisplayedTitle))
+                    || lastDisplayedTitle.endsWith(".mp3") || lastDisplayedTitle.endsWith(".flac")
+                    || lastDisplayedTitle.endsWith(".m4a") || lastDisplayedTitle.endsWith(".wav"));
+                if(needMeta || hPlay==0 || hPlay==1 || (lastDisplayedTitle.isEmpty() && !hTitle.isEmpty())){
+                    String useTitle=needMeta?hTitle:(!lastDisplayedTitle.isEmpty()?lastDisplayedTitle:hTitle);
+                    if(!useTitle.isEmpty()){
+                        lastDisplayedTitle=useTitle;
+                        MediaSnapshot snap=adapter.streaming(targetMode,useTitle,hArtist,hPlay,hPos,hDur);
+                        listener.onMedia(snap);
+                    }
+                }
+                if(hVer>=0L && hBytes!=null && hBytes.length>0){
+                    homeCoverVersion=hVer;
+                    String coverSong=!lastDisplayedTitle.isEmpty()?lastDisplayedTitle:hTitle;
+                    listener.onArtwork(coverSong,hBytes);
+                }
+            }});
+        }});
+    }
+    private void loadArtworkUri(final int targetMode,final String songTitle,final String uriStr){
+        if(uriStr.equals(lastLoadedUri))return;
+        lastLoadedUri=uriStr;
+        final long sess=feedSession;
+        workerHandler.post(new Runnable(){public void run(){
+            if(sess!=feedSession || targetMode!=mode)return;
+            byte[] encoded=readUriAsJpeg(uriStr);
+            if(encoded==null || encoded.length==0)return;
+            final byte[] data=encoded;
+            uiHandler.post(new Runnable(){public void run(){
+                if(sess!=feedSession || targetMode!=mode)return;
+                listener.onArtwork(songTitle,data);
+            }});
+        }});
+    }
+    private byte[] readUriAsJpeg(String uriStr){
+        java.io.InputStream in=null;
+        android.graphics.Bitmap bmp=null;
+        try{
+            if(uriStr.startsWith("content://")||uriStr.startsWith("file://")){
+                in=context.getContentResolver().openInputStream(android.net.Uri.parse(uriStr));
+            }else if(uriStr.startsWith("/")){
+                java.io.File f=new java.io.File(uriStr);
+                if(f.isFile()&&f.canRead())in=new java.io.FileInputStream(f);
+            }
+            if(in==null)return null;
+            java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();
+            byte[] buf=new byte[8192];
+            int n,total=0;
+            while((n=in.read(buf))>0){total+=n;if(total>2*1024*1024)return null;raw.write(buf,0,n);}
+            byte[] bytes=raw.toByteArray();
+            if(bytes.length<32)return null;
+            if(bytes.length<=524288)return bytes;
+            android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);
+            if(o.outWidth<=0||o.outHeight<=0)return null;
+            o.inJustDecodeBounds=false;o.inSampleSize=1;
+            while(Math.max(o.outWidth,o.outHeight)/(o.inSampleSize*2)>=384)o.inSampleSize*=2;
+            bmp=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);
+            if(bmp==null)return null;
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            return bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,88,out)&&out.size()<=524288?out.toByteArray():null;
+        }catch(Exception ignored){return null;}
+        finally{
+            if(in!=null)try{in.close();}catch(Exception ignored){}
+            if(bmp!=null)bmp.recycle();
+        }
+    }
+}'''),
+    ])
+
+
+def media_controller(folder):
+    # 1.0.71: Route PLAY_PAUSE through K8 Home's car-verified StockTransport/MediaKeys bridge
+    # (content://io.github.k8home.callhost "k8_media_command") since AudioManager.dispatchMediaKeyEvent
+    # is a no-op on K8 Gen5W for USB/Melon/Genie/Nature/CarPlay/AA, plus optimistic instant toggle feedback
+    # and periodic K8 Home cover/state hydration.
+    return edited(SPLIT/'hook/src/kr/blackr/split/media/BluetoothMediaController.java', folder, [
+        ('private String lastDiagnostic="";',
+         '''private String lastDiagnostic="";
+ private static final android.net.Uri K8_HOME_HOST=android.net.Uri.parse("content://io.github.k8home.callhost");
+ private MediaSnapshot lastSnapshot;
+ private int optMode=-1;
+ private MediaSnapshot.Playback optPlayback;
+ private long optAt;
+ private long lastHomeSyncAt;
+ private final Listener bridgeListener;
+ private MediaSnapshot reconcile(MediaSnapshot value){
+  if(value==null)return null;
+  long now=SystemClock.elapsedRealtime();
+  MediaSnapshot.Playback pb=value.playback;
+  if(optPlayback!=null && optMode==value.mode && now-optAt<2500L){
+   if(pb==optPlayback){optPlayback=null;}
+   else if(pb==MediaSnapshot.Playback.PLAYING && optPlayback==MediaSnapshot.Playback.PAUSED && now-optAt>1500L){optPlayback=null;}
+   else if(pb==MediaSnapshot.Playback.UNKNOWN || now-optAt<1500L){
+    value=new MediaSnapshot(value.mode,value.title,value.artist,optPlayback,value.positionMs,value.durationMs,value.generation);
+   }
+  }else if(optPlayback!=null && (optMode!=value.mode || now-optAt>=2500L)){
+   optPlayback=null;
+  }
+  lastSnapshot=value;
+  return value;
+ }'''),
+        ('this.context=context;this.ui=ui;this.listener=listener;thread=new HandlerThread("split-media-probe");thread.start();worker=new Handler(thread.getLooper());\n  metadata=new StockMetadataFeed(context,listener,ui,worker);',
+         '''this.context=context;this.ui=ui;this.listener=listener;
+  this.bridgeListener=new Listener(){
+   public void onMedia(MediaSnapshot value){MediaSnapshot r=reconcile(value);if(r!=null)listener.onMedia(r);}
+   public void onArtwork(String title,byte[] data){listener.onArtwork(title,data);}
+   public void onBluetoothArtwork(String title,android.graphics.Bitmap image){listener.onBluetoothArtwork(title,image);}
+   public void onUnavailable(){lastSnapshot=null;optPlayback=null;listener.onUnavailable();}
+   public void onSourceMode(int m,boolean off){listener.onSourceMode(m,off);}
+  };
+  thread=new HandlerThread("split-media-probe");thread.start();worker=new Handler(thread.getLooper());
+  metadata=new StockMetadataFeed(context,bridgeListener,ui,worker);'''),
+        ('new StockBluetoothFeed.Listener(){public void onSnapshot(MediaSnapshot value){callbackTitle=value.title;listener.onMedia(value);}}',
+         'new StockBluetoothFeed.Listener(){public void onSnapshot(MediaSnapshot value){callbackTitle=value.title;bridgeListener.onMedia(value);}}'),
+        ('if(displayMode==54 && panelState!=null){try{panelState.read(listener,callbackTitle);}catch(RuntimeException|IllegalAccessException ignored){}}else callbackTitle=null;',
+         'if(displayMode==54 && panelState!=null){try{panelState.read(bridgeListener,callbackTitle);}catch(RuntimeException|IllegalAccessException ignored){}}else callbackTitle=null;\n  if(displayMode>0){long nowSync=SystemClock.elapsedRealtime();if(nowSync-lastHomeSyncAt>=900L){lastHomeSyncAt=nowSync;metadata.syncHome(displayMode);}}'),
+        ('lastCommand=now;\n  worker.post(new Runnable(){public void run(){',
+         '''lastCommand=now;
+  if(toggle && lastSnapshot!=null && lastSnapshot.mode==source){
+   optMode=source;
+   optPlayback=lastSnapshot.playback==MediaSnapshot.Playback.PLAYING?MediaSnapshot.Playback.PAUSED:MediaSnapshot.Playback.PLAYING;
+   optAt=now;
+   MediaSnapshot optimistic=new MediaSnapshot(lastSnapshot.mode,lastSnapshot.title,lastSnapshot.artist,optPlayback,lastSnapshot.positionMs,lastSnapshot.durationMs,lastSnapshot.generation);
+   lastSnapshot=optimistic;
+   listener.onMedia(optimistic);
+  }
+  worker.post(new Runnable(){public void run(){'''),
+        ('''   if(source==54 && key==android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && feed.canToggle()){feed.toggle();return;}
+   if(key!=android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE){
+    // 5W maps the theme's previous/next controls to CHANNEL_UP / CHANNEL_DOWN.
+    sendTrackKey(key==android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS?166:167);
+    return;
+   }
+   android.media.AudioManager audio=(android.media.AudioManager)context.getSystemService(Context.AUDIO_SERVICE);''',
+         '''   if(source==54 && key==android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && feed.canToggle()){feed.toggle();return;}
+   if(key==android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE){
+    try{
+     android.os.Bundle req=new android.os.Bundle();
+     req.putInt("mode",source);
+     req.putInt("key",key);
+     android.os.Bundle reply=context.getContentResolver().call(K8_HOME_HOST,"k8_media_command",null,req);
+     if(reply!=null && reply.getBoolean("ok",false)){
+      android.util.Log.i("CustomSplitMedia","play_pause bridged via K8Home mode="+source);
+      return;
+     }
+    }catch(RuntimeException ignored){}
+   }
+   if(key!=android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE){
+    // 5W maps the theme's previous/next controls to CHANNEL_UP / CHANNEL_DOWN.
+    sendTrackKey(key==android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS?166:167);
+    return;
+   }
+   android.media.AudioManager audio=(android.media.AudioManager)context.getSystemService(Context.AUDIO_SERVICE);'''),
+    ])
+
+
 def sources(dump, folder):
     names = sorted({s.split('$')[0] for s in re.findall("Class descriptor  : 'L([^;]+);",dump)})
     paths = [next(SPLIT.rglob(n+'.java'),THEME/'src'/(n+'.java')) for n in names]
     digest = hashlib.sha256(b''.join(p.read_bytes().replace(b'\r\n',b'\n') for p in paths))
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
-    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), *cards(folder)]}
+    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
     return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',
         *sorted((HERE/'notice').glob('*.java'))]

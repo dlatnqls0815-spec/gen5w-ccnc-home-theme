@@ -213,7 +213,7 @@ public abstract class SplitWidget extends Service {
             final boolean samePage = page().equals(warm.lastPage);
             pageReady = true;
             panelReadyForDraw = samePage;
-            panel.evaluateJavascript("window.K8Split.widget(" + quote(page()) + "," + currentDark + ")",
+            panel.evaluateJavascript("window.K8Split.fitSize&&window.K8Split.fitSize(" + cardWidth + "," + HEIGHT + ");window.K8Split.widget(" + quote(page()) + "," + currentDark + ")",
                     new ValueCallback<String>() {
                         @Override public void onReceiveValue(String value) {
                             if (client == null || panel == null) return;
@@ -242,6 +242,7 @@ public abstract class SplitWidget extends Service {
                 if (v != panel || !url.startsWith("file:///android_asset/split_panel.html?")) return;
                 pageReady = true;
                 panelReadyForDraw = true;
+                js("fitSize(" + cardWidth + "," + HEIGHT + ")");
                 js("widget(" + quote(page()) + "," + currentDark + ")");
                 if (!demo) startData();
                 ui.postDelayed(draw, 90);
@@ -323,7 +324,7 @@ public abstract class SplitWidget extends Service {
         previous = null;
         dirty = 3;
         if (pageReady) {
-            panel.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null);
+            panel.evaluateJavascript("window.K8Split&&window.K8Split.fitSize?window.K8Split.fitSize(" + cardWidth + "," + HEIGHT + "):window.dispatchEvent(new Event('resize'))", null);
             requestDraw(80);
         }
     }

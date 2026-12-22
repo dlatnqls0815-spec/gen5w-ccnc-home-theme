@@ -264,15 +264,54 @@ final class VoiceSkin {
             watching=true;
         }catch(RuntimeException ignored){}
     }
+    private static final java.util.concurrent.ExecutorService SETTINGS_EXEC =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static volatile Typeface cachedVehicleFont;
+    private static volatile boolean vehicleFontLoaded;
+    private static Typeface vehicleFont(){
+        if(!vehicleFontLoaded){
+            vehicleFontLoaded=true;
+            try{cachedVehicleFont=Typeface.createFromFile("/system/fonts/Mobis-Regular.ttf");}
+            catch(RuntimeException unavailable){cachedVehicleFont=Typeface.create("devicedefault",Typeface.NORMAL);}
+        }
+        return cachedVehicleFont;
+    }
+    private static android.graphics.drawable.Drawable createTopShadeDrawable(Context c){
+        return new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xb3000000,0x73000000,0x33000000,0x00000000});
+    }
+    private int idRoot,idPanel,idArea,idMainBtn,idRightBtn;
+    private boolean idsResolved;
+    private long startedAt;
+    private boolean steadyState;
+    private final android.view.animation.DecelerateInterpolator dropDecel=new android.view.animation.DecelerateInterpolator(1.6f);
+    private android.graphics.drawable.GradientDrawable glowDrawable;
+    private final TreeScan scan=new TreeScan();
+    private static final class TreeScan{
+        boolean hasList,hasDistance,hasGuide,areaHasControl,hasMainBtn;
+        TextView example,firstText;
+        void reset(){hasList=hasDistance=hasGuide=areaHasControl=hasMainBtn=false;example=firstText=null;}
+    }
+    private void ensureIds(){
+        if(idsResolved)return;
+        idsResolved=true;
+        android.content.res.Resources r=activity.getResources();
+        idRoot=r.getIdentifier("amoeba_full_frame_layout","id",PACKAGE);
+        idPanel=r.getIdentifier("vr_root_layout","id",PACKAGE);
+        idArea=r.getIdentifier("amoeba_ptt_area","id",PACKAGE);
+        idMainBtn=r.getIdentifier("menu_button_main0","id",PACKAGE);
+        idRightBtn=r.getIdentifier("layout_right_btn","id",PACKAGE);
+    }
     /** Reads the setting off the main thread; the cached value applies meanwhile. */
     private static void refreshSetting(final Context context){
-        new Thread(new Runnable(){public void run(){
+        SETTINGS_EXEC.execute(new Runnable(){public void run(){
             try{
                 Bundle out=context.getContentResolver().call(CONFIG,"voice_skin",null,null);
                 if(out!=null){enabledSetting=out.getBoolean("enabled",true);pleosSetting="pleos".equals(out.getString("style"));modeSetting=out.getString("mode");answerOpenSetting=false;
                     tintLight=out.getInt("voice_tint_light",0);tintDark=out.getInt("voice_tint_dark",0);}
             }catch(RuntimeException ignored){}
-        }},"CustomSplitVoiceSkin").start();
+        }});
     }
 
     private boolean modOn(){try{return mod.enabled();}catch(RuntimeException | LinkageError e){return false;}}
@@ -283,6 +322,8 @@ final class VoiceSkin {
     private void start(){
         if(running)return;
         running=true;
+        startedAt=SystemClock.uptimeMillis();
+        steadyState=false;
         ui.post(tick);
     }
 
@@ -294,9 +335,14 @@ final class VoiceSkin {
 
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;
-        try{update();if(wave!=null && SystemClock.uptimeMillis()-micAt<400)wave.invalidate();}
+        try{
+            update();
+            if(wave!=null && overlay!=null && overlay.getVisibility()==View.VISIBLE && SystemClock.uptimeMillis()-micAt<400)
+                wave.wakeIfIdle();
+        }
         catch(RuntimeException | LinkageError failure){restore();running=false;return;}
-        ui.postDelayed(this,120);
+        long nextMs=(steadyState && SystemClock.uptimeMillis()-startedAt>600L)?180L:120L;
+        ui.postDelayed(this,nextMs);
     }};
 
     private void update(){
@@ -304,21 +350,26 @@ final class VoiceSkin {
         // Kakao i answers (weather, …) go to the split's "음성 답변" page whether or not the skin is on.
         if(!(decor instanceof ViewGroup) || !allowed()){
             if(!"off".equals(lastSeen)){lastSeen="off";android.util.Log.i("CustomSplitVoice","skin off: decor="+(decor instanceof ViewGroup)+" enabled="+enabledSetting);}
+            steadyState=false;
             restore();return;
         }
-        View root=find(decor,"amoeba_full_frame_layout");
-        View panel=find(decor,"vr_root_layout");
-        View area=find(decor,"amoeba_ptt_area");
+        ensureIds();
+        View root=idRoot==0?null:decor.findViewById(idRoot);
+        View panel=idPanel==0?null:decor.findViewById(idPanel);
+        View area=idArea==0?null:decor.findViewById(idArea);
         // "이 장소로 안내할까요?" (no list, only the place and its distance) is a stock screen: before, the pill
         // took its first text and showed "77.0 km" (the user 2026-12-16 22:50). Checked before the listening test.
         // the user 2026-12-16: once the stock result list ("몇 번째 장소로 안내할까요?") has come up, the rest of
         // that voice session stays stock (list, place card, back, guidance). Cleared when the window goes away.
-        if(stockTaken||scenes.stock()){if(hidden!=null||attached)restore();return;}
-        if(resultList(root==null?decor:root,root==null?decor:root)||hasDistance(decor)){
-            stockTaken=true;if(hidden!=null||attached)restore();
+        if(stockTaken||scenes.stock()){steadyState=false;if(hidden!=null||attached)restore();return;}
+        scan.reset();
+        boolean areaShown=root!=null && area instanceof ViewGroup && shownUnder(area,root);
+        scanDecor(decor,root==null?decor:root,area,areaShown,false,false);
+        if(scan.hasList||scan.hasDistance){
+            stockTaken=true;steadyState=false;if(hidden!=null||attached)restore();
             android.util.Log.i("CustomSplitVoice","skin off for this session: stock list");return;}
-        if(hasText(decor,"안내할까요")){if(hidden!=null||attached)restore();if(!"guide".equals(lastSeen)){lastSeen="guide";android.util.Log.i("CustomSplitVoice","skin off: stock place screen");}return;}
-        Listening state=listening(root,panel,area);
+        if(scan.hasGuide){steadyState=false;if(hidden!=null||attached)restore();if(!"guide".equals(lastSeen)){lastSeen="guide";android.util.Log.i("CustomSplitVoice","skin off: stock place screen");}return;}
+        Listening state=listeningFromScan(root,panel,area,areaShown);
         if(scenes.notice()){
             long now=SystemClock.uptimeMillis();
             String said=guidanceAt>=noticeSince-1500?guidanceText:null;
@@ -342,14 +393,16 @@ final class VoiceSkin {
             // Keep the pill with what was asked while the answer is spoken; the card itself is in the split.
             state=new Listening(spokenText==null?"":spokenText,true);
         }
+        boolean isStock=(panel!=null && panel.getWidth()>700) || (area!=null && area.getVisibility()==View.VISIBLE && scan.areaHasControl);
         // Car report 2026-12-16 19:0x: sometimes no animation at all. Log each change of what the skin sees.
-        String seen=(state==null?"none":String.valueOf(state))+" root="+(root!=null)+" panel="+(panel!=null)+" area="+(area!=null)
-                +" hidden="+(hidden!=null)+" stock="+stockScreen(panel,area);
+        String seen=(state==null?"none":(state.heard?"H:":"E:")+state.text.length())+" root="+(root!=null)+" panel="+(panel!=null)+" area="+(area!=null)
+                +" hidden="+(hidden!=null)+" stock="+isStock;
         if(!seen.equals(lastSeen)){lastSeen=seen;android.util.Log.i("CustomSplitVoice","skin "+seen);}
         if(state==null){
             // Between screens (and while closing) keep the skin; give the screen back
             // only for a real stock screen: results list, buttons, or the wide panel.
-            if(hidden==null || stockScreen(panel,area))restore();
+            steadyState=false;
+            if(hidden==null || isStock)restore();
             else if(Boolean.TRUE.equals(appliedPleos) && spokenText!=null)showDone();
             return;
         }
@@ -358,11 +411,9 @@ final class VoiceSkin {
         // INVISIBLE again (1.1.1 alpha kept the stock GL panel on screen under the pill once voice is over the map).
         if(root.getVisibility()!=View.INVISIBLE)root.setVisibility(View.INVISIBLE);
         if(overlay.getVisibility()!=View.VISIBLE)wave.intro();
-        // The stock screen hides the bottom bar (immersive full screen); the pill needs none of that.
-        // The flags sit on a stock child view (the window still reported 0x1706 in the car), so clear the whole tree.
-        clearImmersive(decor);
+        // Immersive flags are cleared incrementally inside scanDecor (no extra full-tree traversal).
         report(true);
-        overlay.setVisibility(View.VISIBLE);
+        if(overlay.getVisibility()!=View.VISIBLE)overlay.setVisibility(View.VISIBLE);
         attachOverlay();
         boolean light=(activity.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 ==android.content.res.Configuration.UI_MODE_NIGHT_NO;
@@ -381,6 +432,7 @@ final class VoiceSkin {
         String key=(state.heard?"H":"E")+state.text;
         if(!key.equals(lastShown)){
             lastShown=key;
+            steadyState=false;
             if(pleos){
                 // Pleos (the user's photos): listening = a small violet glow at the top centre, no pill;
                 // speaking = blue light spreading along the top and a blue-to-violet pill with the words.
@@ -397,20 +449,32 @@ final class VoiceSkin {
                 boolean wasHeard=lastHeard;lastHeard=state.heard;
                 line.setVisibility(TextUtils.isEmpty(state.text)?View.INVISIBLE:View.VISIBLE);
                 bubble.setColor(appliedTint!=0?appliedTint:state.heard?(appliedLight?HEARD_LIGHT:HEARD_DARK):(appliedLight?BG_LIGHT:BG_DARK));
-                line.setBackground(bubble);
+                if(line.getBackground()!=bubble)line.setBackground(bubble);
                 line.setText(state.heard?state.text:styled(state.text));
                 if(state.heard)wave.speak();else wave.quiet();
-                // A new example phrase, or the first words heard, drop in from above (no sideways slide).
+                // A new example phrase, or the first words heard, drop in from above (GPU layer when hw-accel).
                 if(!state.heard || !wasHeard){
                     line.animate().cancel();line.setTranslationX(0);
-                    line.setTranslationY(-34);line.setAlpha(0f);
-                    line.animate().translationY(0).alpha(1f).setDuration(300).start();
+                    final boolean hw=overlay!=null && overlay.isHardwareAccelerated();
+                    if(hw && line.getLayerType()!=View.LAYER_TYPE_HARDWARE)line.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+                    line.setTranslationY(-26);line.setAlpha(0f);
+                    line.animate().translationY(0).alpha(1f).setDuration(200).setInterpolator(dropDecel)
+                            .withEndAction(new Runnable(){public void run(){
+                                if(line!=null && line.getLayerType()!=View.LAYER_TYPE_NONE)line.setLayerType(View.LAYER_TYPE_NONE,null);
+                            }}).start();
                 }
             }
+        }else{
+            steadyState=true;
         }
     }
 
     private void restore(){
+        if(line!=null){
+            line.animate().cancel();
+            if(line.getLayerType()!=View.LAYER_TYPE_NONE)line.setLayerType(View.LAYER_TYPE_NONE,null);
+        }
+        if(wave!=null)wave.stopAnim();
         if(hidden!=null){try{hidden.setAlpha(1f);if(hidden.getVisibility()!=View.VISIBLE)hidden.setVisibility(View.VISIBLE);}catch(RuntimeException ignored){}hidden=null;}
         if(!savedUi.isEmpty()){
             for(java.util.Map.Entry<View,Integer> e:savedUi.entrySet()){try{e.getKey().setSystemUiVisibility(e.getValue());}catch(RuntimeException ignored){}}
@@ -420,34 +484,104 @@ final class VoiceSkin {
         if(overlay!=null)overlay.setVisibility(View.GONE);
         detachOverlay();
         spokenText=null;lastHeard=false;
-        if(glow!=null)glow.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x8c3d5cf0,0x2e4a63f0,0x004a63f0,0x004a63f0}));
-        lastShown=null;
+        if(glow!=null && glowDrawable!=null && glow.getBackground()!=glowDrawable)glow.setBackground(glowDrawable);
+        lastShown=null;steadyState=false;
     }
 
     static final class Listening{final CharSequence text;final boolean heard;Listening(CharSequence t,boolean h){text=t;heard=h;}}
 
-    /** Null unless this is a text-only listening screen in the narrow right panel. */
-    private Listening listening(View root,View panel,View area){
-        if(root==null || panel==null || !(area instanceof ViewGroup))return null;
-        if(panel.getWidth()<=0 || panel.getWidth()>700)return null;
-        if(!shownUnder(area,root))return null;
-        if(hasControl(area))return null;
-        // Car 2026-12-16 22:00: after a destination search the stock keeps its result list
-        // ("이전 화면 / 종료", 1-3 places) on screen and listens for the choice. Hiding the root
-        // blanked that list and the pill showed "80.4 km" from it; leave that screen to the stock.
-        if(resultList(root,root))return null;
-        TextView example=null,first=null;
-        java.util.ArrayList<TextView> texts=new java.util.ArrayList<TextView>();
-        collectTexts(area,root,texts);
-        for(TextView each:texts){
-            if(TextUtils.isEmpty(each.getText()))continue;
-            if("menu_button_main0".equals(name(each)))example=each;
-            if(first==null)first=each;
+    /** Single-pass View-tree scan: detects result lists, distances, guide prompts, controls, texts, and clears immersive flags. */
+    private void scanDecor(View view,View listRoot,View area,boolean areaShown,boolean inListRoot,boolean inArea){
+        int vis=view.getVisibility();
+        if(vis==View.GONE)return;
+        int uiFlags=view.getSystemUiVisibility();
+        if((uiFlags&IMMERSIVE)!=0){
+            if(!savedUi.containsKey(view))savedUi.put(view,uiFlags);
+            view.setSystemUiVisibility(uiFlags&~IMMERSIVE);
         }
-        boolean mainScreen=find(area,"menu_button_main0")!=null;
-        if(mainScreen)return new Listening(example==null?"":example.getText(),false);
-        return new Listening(first==null?"":first.getText(),true);
+        boolean nowInListRoot=inListRoot || view==listRoot;
+        boolean nowInArea=inArea || view==area;
+        boolean visible=vis==View.VISIBLE;
+        if(nowInListRoot && (view==listRoot || visible) && view instanceof AbsListView
+                && ((AbsListView)view).getChildCount()>0 && view.getWidth()>0){
+            scan.hasList=true;
+        }
+        if(nowInArea && visible){
+            if(view instanceof AbsListView || view instanceof Button || view instanceof EditText)scan.areaHasControl=true;
+            if(idMainBtn!=0 && view.getId()==idMainBtn)scan.hasMainBtn=true;
+        }
+        if(view instanceof TextView){
+            CharSequence t=((TextView)view).getText();
+            if(t!=null && t.length()>0){
+                if(!scan.hasDistance && isDistanceText(t))scan.hasDistance=true;
+                if(!scan.hasGuide && t.length()>=5 && containsChars(t,"안내할까요"))scan.hasGuide=true;
+                if(areaShown && nowInArea && visible){
+                    if(idMainBtn!=0 && view.getId()==idMainBtn)scan.example=(TextView)view;
+                    if(scan.firstText==null)scan.firstText=(TextView)view;
+                }
+            }
+            return;
+        }
+        if(view instanceof ViewGroup){
+            ViewGroup g=(ViewGroup)view;
+            for(int i=0,n=g.getChildCount();i<n;i++)
+                scanDecor(g.getChildAt(i),listRoot,area,areaShown,nowInListRoot,nowInArea);
+        }
+    }
+
+    /** Zero-allocation fast replacement for DISTANCE regex: "^\\s*[0-9]+([.,][0-9]+)?\\s*(km|m|KM|M|㎞)\\s*$". */
+    static boolean isDistanceText(CharSequence t){
+        if(t==null)return false;
+        int len=t.length(),s=0,e=len;
+        while(s<e && t.charAt(s)<=' ')s++;
+        while(e>s && t.charAt(e-1)<=' ')e--;
+        if(e-s<2 || e-s>32)return false;
+        char c0=t.charAt(s);
+        if(c0<'0' || c0>'9')return false;
+        int unitStart=e-1;
+        char last=t.charAt(unitStart);
+        if(last=='㎞'){
+            // single char unit
+        }else if(last=='m' || last=='M'){
+            if(unitStart>s){
+                char prev=t.charAt(unitStart-1);
+                if((last=='m' && prev=='k') || (last=='M' && prev=='K'))unitStart--;
+            }
+        }else return false;
+        int numEnd=unitStart;
+        while(numEnd>s && t.charAt(numEnd-1)<=' ')numEnd--;
+        if(numEnd<=s)return false;
+        boolean seenDot=false,seenDigitAfterDot=false;
+        for(int i=s;i<numEnd;i++){
+            char ch=t.charAt(i);
+            if(ch>='0' && ch<='9'){if(seenDot)seenDigitAfterDot=true;}
+            else if((ch=='.' || ch==',') && !seenDot && i>s){seenDot=true;}
+            else return false;
+        }
+        return !seenDot || seenDigitAfterDot;
+    }
+
+    private static boolean containsChars(CharSequence cs,String needle){
+        int nLen=needle.length(),cLen=cs.length();
+        if(nLen==0)return true;
+        if(cLen<nLen)return false;
+        char first=needle.charAt(0);
+        for(int i=0,max=cLen-nLen;i<=max;i++){
+            if(cs.charAt(i)!=first)continue;
+            boolean ok=true;
+            for(int j=1;j<nLen;j++){if(cs.charAt(i+j)!=needle.charAt(j)){ok=false;break;}}
+            if(ok)return true;
+        }
+        return false;
+    }
+
+    /** Null unless this is a text-only listening screen in the narrow right panel. */
+    private Listening listeningFromScan(View root,View panel,View area,boolean areaShown){
+        if(root==null || panel==null || !areaShown)return null;
+        if(panel.getWidth()<=0 || panel.getWidth()>700)return null;
+        if(scan.areaHasControl || scan.hasList)return null;
+        if(scan.hasMainBtn)return new Listening(scan.example==null?"":scan.example.getText(),false);
+        return new Listening(scan.firstText==null?"":scan.firstText.getText(),true);
     }
 
     private static boolean stockScreen(View panel,View area){
@@ -591,8 +725,7 @@ final class VoiceSkin {
         line.setMaxWidth(620);
         line.setMaxLines(2);
         line.setEllipsize(TextUtils.TruncateAt.END);
-        try{line.setTypeface(Typeface.createFromFile("/system/fonts/Mobis-Regular.ttf"));}
-        catch(RuntimeException unavailable){line.setTypeface(Typeface.create("devicedefault",Typeface.NORMAL));}
+        line.setTypeface(vehicleFont());
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         lp.topMargin=140;
         overlay.addView(line,lp);
@@ -624,7 +757,8 @@ final class VoiceSkin {
                 android.view.WindowManager.LayoutParams p=new android.view.WindowManager.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,BAR_TOP,type,
                         android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        |android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,android.graphics.PixelFormat.TRANSLUCENT);
+                        |android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        |android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,android.graphics.PixelFormat.TRANSLUCENT);
                 p.gravity=Gravity.TOP|Gravity.LEFT;p.x=0;p.y=0;p.setTitle("CustomSplitVoice");
                 try{wm.addView(overlay,p);attached=true;if(!typeLogged){typeLogged=true;android.util.Log.i("CustomSplitVoice","voice window type="+type);}return;}
                 catch(RuntimeException refused){android.util.Log.w("CustomSplitVoice","voice window type "+type+" refused: "+refused);}
@@ -706,16 +840,16 @@ final class VoiceSkin {
         overlay.setBackgroundColor(0);
         if(topShade==null){
             topShade=new View(activity);
-            topShade.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xb3000000,0x73000000,0x33000000,0x00000000}));
+            topShade.setBackground(createTopShadeDrawable(activity));
             overlay.addView(topShade,0,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,300,Gravity.TOP));
         }
         topShade.setVisibility(pleos?View.GONE:View.VISIBLE);
         // Pleos: blue light falling from the top edge (the user 2026-12-16), about a third of the screen.
         if(glow==null){
             glow=new View(activity);
-            glow.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x8c3d5cf0,0x2e4a63f0,0x004a63f0,0x004a63f0}));
+            glowDrawable=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x8c3d5cf0,0x2e4a63f0,0x004a63f0,0x004a63f0});
+            glow.setBackground(glowDrawable);
             overlay.addView(glow,0,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,360,Gravity.TOP));
             // Brighter teal bloom right behind the pill.
             bloom=new android.graphics.drawable.GradientDrawable();
@@ -744,7 +878,8 @@ final class VoiceSkin {
 
     private void closeStock(){
         View decor=activity.getWindow()==null?null:activity.getWindow().getDecorView();
-        View close=decor==null?null:find(decor,"layout_right_btn");
+        ensureIds();
+        View close=decor==null||idRightBtn==0?null:decor.findViewById(idRightBtn);
         boolean done=false;
         try{if(close!=null)done=close.performClick();}catch(RuntimeException ignored){}
         if(!done){restore();running=false;ui.removeCallbacks(tick);}
@@ -757,8 +892,11 @@ final class VoiceSkin {
      */
     static final class WaveView extends View{
         private final Paint dot=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect=new android.graphics.RectF();
         private long introAt=-1,speakUntil;
         private final float[] bar=new float[4];
+        private boolean scheduled;
+        private final Runnable frame=new Runnable(){public void run(){scheduled=false;invalidate();}};
         WaveView(Context c){super(c);dot.setColor(0xffffffff);}
         void setColor(int color){dot.setColor(color);invalidate();}
         /** One bounce from now. */
@@ -766,6 +904,9 @@ final class VoiceSkin {
         /** Words arrived: move like level bars for a short while. */
         void speak(){speakUntil=SystemClock.uptimeMillis()+900;invalidate();}
         void quiet(){speakUntil=0;invalidate();}
+        void wakeIfIdle(){if(!scheduled)invalidate();}
+        void stopAnim(){scheduled=false;removeCallbacks(frame);introAt=-1;speakUntil=0;energy=0;}
+        @Override protected void onDetachedFromWindow(){stopAnim();super.onDetachedFromWindow();}
         /** Fixed shape across the four squares, scaled by the voice level; no random movement. */
         private static final float[] SHAPE={.62f,1f,.84f,.55f};
         private float energy;
@@ -794,10 +935,13 @@ final class VoiceSkin {
                         if(t>=0 && t<900){float y=(float)((1-Math.cos(t/900.0*Math.PI*2))/2*lift);top-=y;bottom-=y;}
                     }
                 }
-                canvas.drawRoundRect(new android.graphics.RectF(x,top,x+size,bottom),3f,3f,dot);
+                rect.set(x,top,x+size,bottom);
+                canvas.drawRoundRect(rect,3f,3f,dot);
                 x+=size+gap;
             }
-            if(intro || moving || live)postInvalidateDelayed(33);
+            if((intro || moving || live) && getVisibility()==View.VISIBLE){
+                if(!scheduled){scheduled=true;postDelayed(frame,33);}
+            }
         }
     }
 }

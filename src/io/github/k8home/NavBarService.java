@@ -661,7 +661,7 @@ public final class NavBarService extends Service {
                 // 1.0.83/1.0.131: 음성인식(com.mobis.voicehandler)이 잠깐 앞 화면에 떠 있는 동안은 세션을 조기 종료하지 않고 유지한다.
                 // HMG 분할 모듈(VoiceSkin+VoiceSplitGate)이 살아 있으면 VR_START 방송보다 앞 화면 전환이 먼저 와도 하단바를 유지하고,
                 // 순정 결과 화면(VOICE_STOCK_SCENE)으로 넘어갈 때만 하단바를 내린다.
-                boolean voiceInFront = (voiceActive || (CallPopupHost.hookSeen() && !voiceStockScene))
+                boolean voiceInFront = (voiceActive || ((CallPopupHost.hookSeen() || CallPopupHost.splitModuleLive()) && !voiceStockScene))
                     && cachedForeground != null
                     && "com.mobis.voicehandler".equals(cachedForeground.getPackageName());
                 if (voiceInFront) {
@@ -3455,7 +3455,7 @@ public final class NavBarService extends Service {
             rowHigh = true;
             attached = true;
             syncNaviCallPopupHide();
-            lastBarRailRef = -1; lastToldWinRef = -1;
+            lastBarRailRef = -1; lastToldWinRef = -1; pendingShrinkTargetW = -1;
             handler.removeCallbacks(shrinkNavBarForRail);
             cancelEntryFade(false);
             entryFadePending = true;
@@ -3615,6 +3615,7 @@ public final class NavBarService extends Service {
     }
 
     private void pushMedia() {
+        SplitMediaBridge.updateMedia(media);
         invalidateLyricsForNewTrack();
         peekAlbumForOverlayIfNeeded();
         pushSheet();
@@ -3626,6 +3627,7 @@ public final class NavBarService extends Service {
     }
 
     private void pushCover() {
+        SplitMediaBridge.updateCover(media, coverImage);
         pushSheet();
         if (splitReady) evalSplit("cover(" + quote(coverImage) + ")");
         if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.cover(" + quote(coverImage)
@@ -3934,6 +3936,7 @@ public final class NavBarService extends Service {
         attached = false;   // 최우선 설정: 하위 closeSplitPanel/showPick/dismissPanel/closeSheet 의 syncGuide()가 GuideButton 을 재부착하지 못한다
         CallPopupHost.setNaviWants(false);
         cancelEntryFade(false);
+        pendingShrinkTargetW = -1;
         handler.removeCallbacks(shrinkNavBarForRail);
         lastBarRailRef = -1; lastToldWinRef = -1;
         handler.removeCallbacks(deferredSplitClose);
@@ -4056,9 +4059,11 @@ public final class NavBarService extends Service {
     private boolean lastBarSideClimate;
     private int lastBarRailRef = -1;
     private int lastToldWinRef = -1;   // 1.0.132: 하단바 웹에 마지막으로 알린 창 폭(1920 기준)
+    private int pendingShrinkTargetW = -1; // 1.0.146: 진행 중인 170ms 축소 예약 목표 폭(중복 poll 취소·튐 방지)
     private boolean railAnimatingOut;
     private final Runnable shrinkNavBarForRail = new Runnable() {
         @Override public void run() {
+            pendingShrinkTargetW = -1;
             if (sessionEnded || !attached || windows == null || web == null || rowParams == null) return;
             Point size = new Point();
             windows.getDefaultDisplay().getRealSize(size);
@@ -4183,15 +4188,22 @@ public final class NavBarService extends Service {
         lastBarSideClimate = on;
         lastBarRailRef = ref;
 
-        handler.removeCallbacks(shrinkNavBarForRail);
         if (targetW >= rowParams.width) {
+            pendingShrinkTargetW = -1;
+            handler.removeCallbacks(shrinkNavBarForRail);
             if (rowParams.width != targetW) {
                 rowParams.width = targetW;
                 try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
             }
         } else if (shouldAnimate) {
+            pendingShrinkTargetW = targetW;
+            handler.removeCallbacks(shrinkNavBarForRail);
             handler.postDelayed(shrinkNavBarForRail, RAIL_SHRINK_DELAY_MS);
+        } else if (animate && pendingShrinkTargetW == targetW) {
+            // 1.0.146: 동일 목표 폭으로 진행 중인 170ms 축소 애니메이션을 중복 poll()이 취소·즉시 스냅하지 않게 유지.
         } else {
+            pendingShrinkTargetW = -1;
+            handler.removeCallbacks(shrinkNavBarForRail);
             rowParams.width = targetW;
             try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
         }
@@ -4855,8 +4867,9 @@ public final class NavBarService extends Service {
     }
 
     private void syncVoiceOverlay() {
-        // 1.0.103: HMG K8 분할 모듈(1.0.56~)이 순정 음성 화면을 직접 바꿔 그리므로 그때는 테마 표시줄을 띄우지 않는다(중복).
-        boolean allowed = ThemePrefs.voiceOverlay(this) && attached && voiceActive && !CallPopupHost.hookSeen()
+        // 1.0.103/1.0.146: HMG K8 분할 모듈(VoiceSkin)이 살아 있으면 테마 표시줄을 중복 띄우지 않는다.
+        boolean allowed = ThemePrefs.voiceOverlay(this) && attached && voiceActive
+            && !CallPopupHost.hookSeen() && !CallPopupHost.splitModuleLive()
             && VoiceOverlayView.shouldShowForScene(voiceScene)
             && !sessionEnded && !exitingToHome && !PopupGuardService.isCallActive(this)
             && !StockRadio.rearViewOn(this) && windows != null;
@@ -4882,7 +4895,8 @@ public final class NavBarService extends Service {
                     VoiceOverlayView.widthPx(dw), VoiceOverlayView.heightPx(dw),
                     WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                     PixelFormat.TRANSLUCENT);
                 lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
                 lp.y = Math.round(18f * s);

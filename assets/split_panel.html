@@ -1392,9 +1392,10 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     album.querySelector('.ctl').style.top = (height - 107) + 'px';
   }
 
+  var forcedFitW = 0, forcedFitH = 0;
   function fit() {
-    var rw = window.innerWidth || document.documentElement.clientWidth || 0;
-    var rh = window.innerHeight || document.documentElement.clientHeight || 0;
+    var rw = forcedFitW > 0 ? forcedFitW : (window.innerWidth || document.documentElement.clientWidth || 0);
+    var rh = forcedFitH > 0 ? forcedFitH : (window.innerHeight || document.documentElement.clientHeight || 0);
     if (rw > 0 && rh > 0) layoutReady = true;
     var w = rw || 640;
     var h = rh || 632;
@@ -3665,6 +3666,11 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     stage.classList.remove('is-loading');
     fit();
     void stage.offsetHeight;
+  };
+  window.K8Split.fitSize = function (w, h) {
+    forcedFitW = (typeof w === 'number' && w > 0) ? Math.round(w) : 0;
+    forcedFitH = (typeof h === 'number' && h > 0) ? Math.round(h) : 0;
+    fit();
   };
   window.K8Split.widgetIdle = function () {
     widgetIdlePaused = true;
