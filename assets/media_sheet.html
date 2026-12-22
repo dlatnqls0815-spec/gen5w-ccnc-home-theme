@@ -312,6 +312,8 @@ html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
       var devOut = i18nT(lastDeviceText);
       if (deviceEl.textContent !== devOut) deviceEl.textContent = devOut;
     }
+    lyricsTab.disabled = !lyricsEnabled;
+    lyricsTab.hidden = !lyricsEnabled;
     setTextInPlace(lyricsTab, i18nT(lyricsEnabled ? '가사' : '가사 꺼짐'));
     if (lyricsState !== 'ok') {
       setTextInPlace(lyricsEmpty, i18nT(!lyricsEnabled ? '가사 꺼짐' : lyricsState === 'wait' ? '가사 찾는 중' : '가사 정보 없음'));
@@ -846,6 +848,7 @@ html.day .skel-line, html.day #art-skel { background: #dbe3ec; }
       if (lyricsEnabled === enabled) return;
       lyricsEnabled = enabled;
       lyricsTab.disabled = !enabled;
+      lyricsTab.hidden = !enabled;
       setTextInPlace(lyricsTab, i18nT(enabled ? '가사' : '가사 꺼짐'));
       if (!enabled) {
         lyricsKey = '';
