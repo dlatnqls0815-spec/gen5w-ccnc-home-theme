@@ -169,6 +169,24 @@ final class MediaKeys {
         return askHelper("navtbt", 800, true, 1024, "UTF-8");   // 1.0.57: 회전 목록(한글 도로 이름 5개)까지
     }
 
+    /**
+     * 1.0.149: 순정 라디오가 받아 둔 지금 프로그램 "ok\t<그림 파일|->\t<제목>" / "wait" / "none …" /
+     * "bad"(예전 도우미) / "timeout" / ""(도우미 없음). 메인 스레드 밖에서.
+     */
+    static String queryStockRadioProgram(int kHz) {
+        return askHelper("radioprog " + kHz, 800, true, 1024, "UTF-8");
+    }
+
+    /** 순정 라디오가 저장한 프로그램 그림(WEBP) 바이트, 없으면 null. 메인 스레드 밖에서. */
+    static byte[] queryStockRadioArt(String file) {
+        try {
+            String encoded = Base64.encodeToString(file.getBytes("UTF-8"), Base64.URL_SAFE | Base64.NO_WRAP);
+            return queryHelperBytes("radioart " + encoded, 3500, 1024 * 1024);
+        } catch (java.io.UnsupportedEncodingException never) {
+            return null;
+        }
+    }
+
     static int queryBodyFuel() {
         try {
             int value = Integer.parseInt(askHelper("bodyfuel", 350, true));

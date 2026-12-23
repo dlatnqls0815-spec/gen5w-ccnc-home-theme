@@ -1,5 +1,20 @@
 # K8 Gen5W 홈
 
+## 1.0.150 · 타이어 공기압 숫자 읽기 + 라디오 프로그램 정보 차 데이터 허용 (2026-12-23, 워크트리 `wt/tpms-radio-data` 브랜치 `claude/tpms-radio-data`, main `fb3bff7` 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시)
+
+- 미커밋이던 1.0.148(`wt/vehicle-status-card` 차량 상태 카드)·1.0.149(`wt/radio-program-info` 순정 라디오 정보, 이슈 #20) 작업을 복사해 이어서 고쳤다. 두 워크트리 파일은 그대로 둠. 1.0.142~1.0.147(다른 브랜치)은 들어 있지 않다.
+- **공기압 출처(깃허브 + K8 펌웨어 대조)**:
+  - `DVWburner/Gen5WLauncher`(MIT) `DirectCarServiceBridge.pollTpms`: `tm_hscan_service.getOneTimeServiceData()` 묶음(10바이트 레코드 = CAN ID 2 + 데이터 8)에서 `0x03A1` → 데이터 3 = 경고 2비트×4, 4~7 = 앞왼·앞오·뒤왼·뒤오 psi(1psi 단위, 센서가 자면 0). 저자가 계기판과 대조했다고 적음(차종은 K8 아님).
+  - K8 `com.infobank.odex` 를 baksmali 로 확인: 이 함수는 K8 에서도 실제 구현(저장값 복사, 요청·송신 없음). `CanGEN3HevMessage`·`GeneralMessage` 모두 TPMS_01_200ms_1 = `0x3A1`(순번 77), 묶음 목록에도 들어 있음.
+  - **1.0.148 오류 수정**: 순정 파서 배열은 `ConvertType.byteArrayToShortForParser` 가 0번에 fn 코드를 넣어 순정 `[4]` = 데이터 **3번**이다. 1.0.148 은 데이터 4번(=앞왼 psi)을 경고 비트로 읽어 36psi(0x24)면 정상 바퀴에 '저압'이 떴을 것.
+  - 커뮤니티 DBC 의 "바이트 4~7 psi"와도 맞는다.
+- **코드**: `TirePressure.java`(신규, 순수) · `StockBody.readTire()`(느린 주기에 순정 서비스 묶음 읽기, 없으면 `@hscan_mux` fn `0x00fc` 로 대신). 5~80psi 를 벗어나면 다른 형식으로 보고 통째로 버림, 0/0xff 는 마지막 값 유지, 한 번도 못 받으면 '–'. 단위는 psi 고정(순정 단위 설정 숫자 대응 미확인). 로그 `K8StockBody: tpms service|raw …`.
+- **라디오**: `RadioSchedule.online()` — Wi-Fi 가 아니어도 연결된 인터넷(차 데이터 등)이면 공개 편성표·그림을 받는다. 가사는 예전처럼 Wi-Fi 만. 안내 문구는 '인터넷 연결 시 프로그램 정보 표시'(ko·en·es). 하루치 받기 크기(PC 측정): SBS 8KB, KBS 75KB, MBC 452KB. 실패하면 10분 뒤 다시.
+- **순정 라디오 정보(1.0.149 내용)**: 도우미 `RadioInfoWatch` 가 순정 `HKMC_RadioGE` 로그(제목)·`epg_logo` 그림을 읽기만 함. 순정 정보 → 공개 편성표 순서. FM 만.
+- **검사**: `test_tire_pressure.py` 23, `render_check.py` 126/126, `vehicle.cjs`, `test_radio_info.py`, `emu_radio_info.py` 12항목(Wi-Fi 없음 + mobile[LTE] 만으로 MBC 편성표 실제 수신, 데이터 끄면 안내 문구), bar_guard 32화면, c30_check 0, legacy_clamp, ar169 263 통과. 에뮬레이터에는 순정 CAN 서비스가 없어 공기압 화면은 시험값이다.
+- **산출물(`deliverables/검수전/`)**: `k8home-1.0.150.apk`(378) SHA256 `db147aa4…67b103`, `Gen5W-ccNC-Home-NEMESIS-1.0.150-USB.zip` `455550e0…2d1e94`.
+- **실차 확인**: 주행 몇 분 뒤 '차량 상태' 네 바퀴 숫자가 계기판과 같은지(다르면 로그 `tpms service` 의 8바이트로 확인), Wi-Fi 없이 KBS·MBC·SBS 프로그램이 나오는지(차 데이터가 순정 서비스 전용으로 막혀 있으면 안 나올 수 있음, 진단 로그 `netNow`).
+
 ## 1.0.141 · 홈 2D 지도 공용 저장 (2026-12-21, PC·Android 4.4 에뮬레이터, 실차 미설치·메인 배포용)
 
 - NEMESIS가 업데이트 때도 기존 버전의 preuninstall을 호출한다. scripts/preuninstall.sh에서 부모 명령의 인수를 확인해 명시적인 uninstall k8home.install인 경우에만 공용 지도와 복사 임시 파일을 삭제한다. 앱만 지우거나 명령이 불명확하면 남긴다. tools/test_map2d_uninstall.py로 Android 4.4 모의 호출 5개 통과. 실차 NEMESIS 직접 제거는 미확인.

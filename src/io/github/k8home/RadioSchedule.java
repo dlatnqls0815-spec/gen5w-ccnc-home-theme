@@ -1,6 +1,8 @@
 package io.github.k8home;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
@@ -29,11 +31,15 @@ import javax.net.ssl.HttpsURLConnection;
 /**
  * 1.0.10: 라디오 지금 프로그램(제목·시간·그림). 사용자 요청(V1.0.7 실차 보고 ⑤, 2026-12-10).
  *
- * 순정 라디오는 방송국 이름(broad_name)만 준다. 방송사 공개 편성표(인증 없음, 읽기만)를 Wi-Fi 일 때만 하루 한 번 받아
- * 파일로 두고, 지금 시각의 프로그램을 고른다. 가사와 같은 규칙: 내장 LTE 로는 받지 않는다(StockLyrics.isWifiConnected).
+ * 순정 라디오는 방송국 이름(broad_name)만 준다. 방송사 공개 편성표(인증 없음, 읽기만)를 하루 한 번 받아
+ * 파일로 두고, 지금 시각의 프로그램을 고른다. 1.0.150: Wi-Fi 가 아니어도 차 데이터(내장 모뎀) 등 연결된 인터넷이면 받는다(online).
+ * 가사는 예전처럼 Wi-Fi 일 때만 받는다(StockLyrics.isWifiConnected).
  *   KBS  static.api.kbs.co.kr/mediafactory/v1/schedule/weekly (channel_code 21 1R·22 2R·23 3R·24 1FM·25 2FM·26 한민족)
  *   MBC  miniapi.imbc.com/Schedule/schedulelist (Channel STFM·FM4U, 요일 LiveDays)
  *   SBS  static.cloud.sbs.co.kr/schedule/Y/M/D/{Power|Love}.json
+ * 1.0.149(이슈 #20): 순정 라디오가 커넥티드 서비스로 받아 둔 지금 프로그램(제목·그림)을 도우미로 읽어 먼저 쓴다
+ * (앱이 따로 받지 않음, FM 만, 순정이 표시하는 모든 방송국). 시간·다음 프로그램은 순정이 밖으로 내주지 않아, 받아 둔 공개
+ * 편성표의 제목이 같을 때만 붙인다. 순정 정보가 없으면(미가입·예전 도우미) 예전과 똑같이 공개 편성표만 쓴다.
  * 편성표는 서울(수도권) 기준이라 지역 방송국이 자체 편성하는 시간엔 다를 수 있다. 그 밖의 방송국은 표시 없음.
  */
 final class RadioSchedule {
@@ -117,11 +123,16 @@ final class RadioSchedule {
     }
 
     /** 방송국 이름으로 지금 프로그램을 찾아 listener 에(UI 스레드 아님) 알린다. 바뀐 게 없으면 부르지 않는다. */
-    void request(final String station, final Listener listener) {
+    void request(final String station, final int kHz, final Listener listener) {
+        final int seq = ++requestSeq;
         worker.post(new Runnable() {
+            int tries;
             @Override public void run() {
+                if (tries > 0 && seq != requestSeq) return;   // 다시 묻기는 그사이 새 요청이 없을 때만
                 String name = station == null ? "" : station.trim();
-                String json = compute(name);
+                String json = compute(name, kHz);
+                // 방송을 막 바꿨거나 도우미가 막 읽기 시작함: 순정 줄이 올 때까지 잠깐씩 다시 묻는다
+                if (stockPending && ++tries <= 14) worker.postDelayed(this, tries <= 6 ? 1500 : 5000);
                 if (json.equals(lastJson) && name.equals(lastJsonStation)) return;
                 lastJson = json;
                 lastJsonStation = name;
@@ -130,35 +141,104 @@ final class RadioSchedule {
         });
     }
 
+    // ---- 순정 라디오의 지금 프로그램(도우미) ----
+
+    private volatile int requestSeq;
+    private boolean stockPending;            // 작업 스레드에서만: 곧 올 수 있음
+    private int stockKHz;
+    private long stockKHzAt, stockRestUntil;
+    private volatile String diagStock = "";
+
+    /** 화면의 "91.9 MHz" → 91900, FM 이 아니면 0(순정도 AM 은 편성을 조회하지 않는다). */
+    static int fmKHz(String label) {
+        if (label == null || !label.endsWith("MHz")) return 0;
+        try {
+            int kHz = (int) Math.round(Double.parseDouble(label.substring(0, label.length() - 3).trim()) * 10) * 100;
+            return kHz >= 76000 && kHz <= 108000 ? kHz : 0;
+        } catch (NumberFormatException bad) {
+            return 0;
+        }
+    }
+
+    /** {제목, 그림 파일 이름 또는 ""}, 없으면 null. */
+    private String[] stockProgram(int kHz) {
+        stockPending = false;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (kHz != stockKHz) { stockKHz = kHz; stockKHzAt = now; }
+        if (kHz == 0) { diagStock = "not fm"; return null; }
+        if (now < stockRestUntil) return null;
+        String reply = MediaKeys.queryStockRadioProgram(kHz);
+        String[] got = parseStock(reply);
+        diagStock = got != null ? "ok '" + got[0] + "' art=" + (got[1].isEmpty() ? "no" : "yes") : reply.isEmpty() ? "no helper" : reply;
+        if (got != null) return got;
+        if ("bad".equals(reply)) stockRestUntil = now + RETRY_MS;       // 1.0.149 전 도우미
+        else if (reply.isEmpty()) stockRestUntil = now + 60000;
+        // 방송을 막 바꿈: 순정이 새 방송 줄을 곧 찍는다(커넥티드 서비스가 꺼진 게 확실하면 안 기다림)
+        else stockPending = "wait".equals(reply)
+            || (reply.startsWith("none ccs=0") || reply.startsWith("none ccs=-1")) && now - stockKHzAt < 12000;
+        return null;
+    }
+
+    static String[] parseStock(String reply) {
+        if (reply == null || !reply.startsWith("ok\t")) return null;
+        String[] f = reply.split("\t", 3);
+        if (f.length < 3 || f[2].trim().isEmpty()) return null;
+        return new String[] { f[2].trim(), "-".equals(f[1]) ? "" : f[1] };
+    }
+
+    /** 순정 제목과 공개 편성표 제목이 같은 프로그램인지(띄어쓰기·기호 무시, 한쪽이 다른 쪽을 품어도 같음). */
+    static boolean sameTitle(String a, String b) {
+        String x = plainTitle(a), y = plainTitle(b);
+        if (x.length() < 2 || y.length() < 2) return x.equals(y) && !x.isEmpty();
+        return x.contains(y) || y.contains(x);
+    }
+
+    private static String plainTitle(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+    }
+
+    private String stockImage(String file) {
+        String key = "stock:" + file;
+        String hit = images.get(key);
+        if (hit != null) return hit;
+        byte[] raw = MediaKeys.queryStockRadioArt(file);
+        String encoded = raw == null ? "" : BroadcastCoverArt.decodeAndEncode(raw);
+        if (!encoded.isEmpty()) images.put(key, encoded);
+        return encoded;
+    }
+
     private String lastStation = "";
     private String lastMemo = "", lastMemoJson = "";   // 작업 스레드에서만
     // 1.0.12: 1.0.10 실차에서 홈·재생 화면 모두 프로그램이 안 나왔다(2026-12-11 보고, 에뮬레이터에선 나옴) → 진단 로그에 마지막 판정을 남긴다.
     private volatile String diagStation = "(none)", diagSchedule = "", diagResult = "", diagImage = "";
     private volatile long diagAt;
 
-    /** 진단 로그 한 줄(방송국 이름·채널·Wi-Fi·편성표 받기 결과·지금 프로그램·그림). */
+    /** 진단 로그 한 줄(방송국 이름·채널·네트워크·편성표 받기 결과·지금 프로그램·그림). */
     String diagnostics() {
         long ago = diagAt == 0 ? -1 : (System.currentTimeMillis() - diagAt) / 1000;
-        return "station=" + diagStation + " wifiNow=" + StockLyrics.isWifiConnected(app) + " schedule=[" + diagSchedule + "]"
+        return "station=" + diagStation + " stock=[" + diagStock + "] netNow=" + network(app) + " schedule=[" + diagSchedule + "]"
             + " result=" + diagResult + " image=" + diagImage + " asked=" + (ago < 0 ? "never" : ago + "s ago");
     }
 
-    private String compute(String station) {
+    private String compute(String station, int kHz) {
         String channel = channelFor(station);
         if (!station.equals(lastStation)) {
             lastStation = station;
             Log.i(TAG, "station '" + station + "' -> " + (channel.isEmpty() ? "no schedule" : channel)
-                + " wifi=" + StockLyrics.isWifiConnected(app));
+                + " net=" + network(app));
         }
         diagAt = System.currentTimeMillis();
         diagStation = "'" + station + "' -> " + (channel.isEmpty() ? "no schedule" : channel);
         // 1.0.12: 못 띄운 이유를 재생 화면에 짧게 알린다(why). 제목이 없으니 홈 타일 등은 예전처럼 아무것도 안 그린다.
-        if (channel.isEmpty()) { diagResult = "unsupported station"; return isStationName(station) ? "{\"why\":\"station\"}" : "{}"; }
+        String[] stock = stockProgram(kHz);
+        if (channel.isEmpty() && stock == null) { diagResult = "unsupported station"; if (stockPending) return "{}"; return isStationName(station) ? "{\"why\":\"station\"}" : "{}"; }
         long now = System.currentTimeMillis();
         List<Program> all = new ArrayList<Program>();
         // 새벽(편성 하루가 05시쯤 시작)에는 어제 표의 24시 넘는 프로그램이 지금일 수 있다
-        all.addAll(day(channel, now - 24L * 3600 * 1000));
-        all.addAll(day(channel, now));
+        if (!channel.isEmpty()) {
+            all.addAll(day(channel, now - 24L * 3600 * 1000));
+            all.addAll(day(channel, now));
+        }
         Program cur = null, next = null;
         for (Program p : all) {
             if (p.start <= now && now < p.end && (cur == null || p.start > cur.start)) cur = p;
@@ -166,25 +246,35 @@ final class RadioSchedule {
         for (Program p : all) {
             if (p.start > now && (next == null || p.start < next.start)) next = p;
         }
-        if (cur == null) {
+        String title, imageUrl, stockArt = stock == null ? "" : stock[1];
+        if (stock != null) {
+            if (cur != null && !sameTitle(stock[0], cur.title)) cur = null;   // 지역·특집 편성: 순정 쪽이 맞다
+            if (cur == null) next = null;
+            title = stock[0];
+            imageUrl = cur == null ? "" : cur.image;
+        } else if (cur == null) {
             diagResult = "no current program (programs=" + all.size() + ")";
-            return all.isEmpty() && !StockLyrics.isWifiConnected(app) ? "{\"why\":\"wifi\"}" : "{}";
+            if (stockPending) return "{}";
+            return all.isEmpty() && !online(app) ? "{\"why\":\"net\"}" : "{}";
+        } else {
+            title = cur.title;
+            imageUrl = cur.image;
         }
-        diagResult = "now '" + cur.title + "'" + (cur.image.isEmpty() ? " (no image url)" : "");
+        diagResult = "now '" + title + "'" + (stock != null ? " (stock)" : "") + (imageUrl.isEmpty() && stockArt.isEmpty() ? " (no image url)" : "");
         // 1.0.12: 라디오 방송 정보가 올 때마다 불린다 — 같은 프로그램이면 그림(수십 KB)을 넣은 JSON 을 다시 만들지 않는다
-        String memo = station + "|" + cur.start + "|" + cur.title + "|" + cur.image + "|" + (next == null ? "" : next.start + next.title);
+        String memo = station + "|" + (cur == null ? 0 : cur.start) + "|" + title + "|" + stockArt + "|" + imageUrl + "|" + (next == null ? "" : next.start + next.title);
         if (memo.equals(lastMemo) && !lastMemoJson.isEmpty()) return lastMemoJson;
         try {
             JSONObject o = new JSONObject();
             o.put("station", station);
-            o.put("title", cur.title);
-            o.put("start", cur.start);
-            o.put("end", cur.end);
+            o.put("title", title);
+            if (cur != null) { o.put("start", cur.start); o.put("end", cur.end); }
             if (next != null) { o.put("next", next.title); o.put("nextStart", next.start); }
-            String img = image(cur.image);
+            String img = stockArt.isEmpty() ? "" : stockImage(stockArt);
+            if (img.isEmpty()) img = image(imageUrl);
             o.put("img", img);
             String json = o.toString();
-            if (!img.isEmpty() || cur.image.isEmpty()) { lastMemo = memo; lastMemoJson = json; }   // 그림 못 받았으면 다음에 다시
+            if (!img.isEmpty() || imageUrl.isEmpty() && stockArt.isEmpty()) { lastMemo = memo; lastMemoJson = json; }   // 그림 못 받았으면 다음에 다시
             return json;
         } catch (Exception failure) {
             return "{}";
@@ -208,7 +298,7 @@ final class RadioSchedule {
         if (list == null) {
             Long failed = failedAt.get(key);
             if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) { noteSchedule(key, "retry wait"); return new ArrayList<Program>(); }
-            if (!StockLyrics.isWifiConnected(app)) { noteSchedule(key, "no wifi"); return new ArrayList<Program>(); }   // 다음 요청 때 다시
+            if (!online(app)) { noteSchedule(key, "no network"); return new ArrayList<Program>(); }   // 다음 요청 때 다시
             try {
                 list = fetch(channel, at);
                 if (list.isEmpty()) {   // 아직 안 올라온 표 등: 저장하지 않고 RETRY_MS 뒤 다시
@@ -336,7 +426,7 @@ final class RadioSchedule {
 
     // ---- 그림 ----
 
-    /** 프로그램 그림을 data URL(JPEG, 긴 쪽 384px)로. Wi-Fi 아니거나 실패하면 "". */
+    /** 프로그램 그림을 data URL(JPEG, 긴 쪽 384px)로. 인터넷이 없거나 실패하면 "". */
     private String image(String url) {
         if (url == null || url.isEmpty() || !(url.startsWith("http://") || url.startsWith("https://"))) { diagImage = "no url"; return ""; }
         String hit = images.get(url);
@@ -348,7 +438,7 @@ final class RadioSchedule {
             Long failed = imageFailedAt.get(url);
             if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) { diagImage = "retry wait"; return ""; }
         }
-        if (raw == null && StockLyrics.isWifiConnected(app)) {
+        if (raw == null && online(app)) {
             try {
                 raw = getBytes(url, 2 * 1024 * 1024);
                 if (raw != null) writeBytes(file, raw);
@@ -363,7 +453,7 @@ final class RadioSchedule {
         }
         String encoded = raw == null ? "" : BroadcastCoverArt.decodeAndEncode(raw);
         if (raw != null) diagImage = encoded.isEmpty() ? "decode failed" : "ok";
-        else if (!StockLyrics.isWifiConnected(app)) diagImage = "no wifi";   // 받다 실패한 경우는 catch 에서 적었다
+        else if (!online(app)) diagImage = "no network";   // 받다 실패한 경우는 catch 에서 적었다
         if (!encoded.isEmpty() || raw != null) images.put(url, encoded);
         trimImageFiles();
         return encoded;
@@ -451,7 +541,26 @@ final class RadioSchedule {
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
     }
 
-    // ---- 네트워크(Wi-Fi 확인은 부르는 쪽) ----
+    // ---- 네트워크(연결 확인은 부르는 쪽) ----
+
+    /**
+     * 1.0.150: Wi-Fi 든 차 데이터(내장 모뎀)든 인터넷 길이 있으면 true. 편성표는 하루치 한 번(방송사별 약 8~450KB)이고
+     * 실패하면 RETRY_MS 뒤에만 다시 하므로, 차 데이터가 순정 서비스 전용이라 막혀 있어도 요청이 되풀이되지 않는다.
+     */
+    static boolean online(Context context) { return !"none".equals(network(context)); }
+
+    /** 진단용: wifi·mobile 등 지금 쓰는 연결 이름, 없으면 none(주소·MAC 은 남기지 않음). */
+    static String network(Context context) {
+        if (StockLyrics.isWifiConnected(context)) return "wifi";
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo active = cm == null ? null : cm.getActiveNetworkInfo();
+            if (active != null && active.isConnected()) return String.valueOf(active.getTypeName()).toLowerCase(Locale.ROOT);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "network state check failed: " + failure);
+        }
+        return "none";
+    }
 
     private static String getText(String url) throws IOException {
         byte[] raw = getBytes(url, 3 * 1024 * 1024);

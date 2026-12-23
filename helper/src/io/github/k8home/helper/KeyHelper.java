@@ -275,6 +275,16 @@ public final class KeyHelper {
         if (trimmed.startsWith("stockframe ")) {
             return startStockFrame(client, out, trimmed);
         }
+        if (trimmed.startsWith("radioprog ")) {   // 1.0.149: 순정 라디오의 지금 프로그램(RadioInfoWatch, 읽기만, UTF-8 한 줄)
+            int kHz = 0;
+            try { kHz = Integer.parseInt(trimmed.substring(10).trim()); } catch (NumberFormatException ignored) { }
+            boolean fm = kHz >= 76000 && kHz <= 108000;
+            out.write(((fm ? RadioInfoWatch.query(kHz, new File(LOG).getParentFile()) : "bad") + "\n").getBytes("UTF-8"));
+            return false;
+        }
+        if (trimmed.startsWith("radioart ")) {
+            return startRadioArt(client, out, trimmed);
+        }
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
         }
@@ -892,6 +902,52 @@ public final class KeyHelper {
                 }
             }
         }, "k8home-usbart").start();
+        return true;
+    }
+
+    /** 1.0.149: "radioart <파일 이름 base64>" — 순정 라디오가 저장한 프로그램 그림(epg_logo 폴더 안의 것만, 읽기 전용). */
+    private static boolean startRadioArt(final LocalSocket client, final OutputStream out, String command)
+            throws IOException {
+        File art = null;
+        try {
+            art = RadioInfoWatch.artFile(new String(Base64.decode(command.substring(9).trim(), Base64.URL_SAFE), "UTF-8"));
+        } catch (IllegalArgumentException ignored) { }
+        if (art == null) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        synchronized (playlistLock) {
+            if (playlistWorkers >= 2) {
+                out.write("busy\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            playlistWorkers++;
+        }
+        final File file = art;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    byte[] img = readSmallFileBytes(file, RadioInfoWatch.ART_MAX_BYTES);
+                    if (RadioInfoWatch.isImage(img)) {
+                        out.write(("ok " + img.length + "\n").getBytes("US-ASCII"));
+                        out.write(img);
+                    } else {
+                        log("radioart: " + (file.exists() ? file.canRead() ? "not an image" : "unreadable" : "missing"));
+                        out.write("none\n".getBytes("US-ASCII"));
+                    }
+                    out.flush();
+                } catch (Exception e) {
+                    log("radioart: " + e);
+                } finally {
+                    synchronized (playlistLock) {
+                        if (playlistWorkers > 0) playlistWorkers--;
+                    }
+                    closeClient(client);
+                }
+            }
+        }, "k8home-radioart").start();
         return true;
     }
 

@@ -10207,7 +10207,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         sub1: rp ? rp.title : '',
         sub2: rp ? radioProgTime(rp) + (rp.next ? '  ·  ' + i18nT('다음') + ' ' + (rp.nextStart ? hhmm(rp.nextStart) + ' ' : '') + rp.next : '')
           // 1.0.12: 편성표를 못 띄운 이유(1.0.10 실차에서 아무것도 안 나와 고장인지 알 수 없었다)
-          : radioActive() && radioProg.why === 'wifi' ? i18nT('Wi-Fi 연결 시 프로그램 정보 표시')
+          : radioActive() && radioProg.why === 'net' ? i18nT('인터넷 연결 시 프로그램 정보 표시')
           : radioActive() && radioProg.why === 'station' ? i18nT('프로그램 정보는 KBS·MBC·SBS만 지원') : '',
         buttons: ccMainButtons([['prev', CC_ICONS.prevCh, '이전 방송'], ['next', CC_ICONS.nextCh, '다음 방송']]),
         art: rpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + rpArt + ')"></span>' : rLogo ? '<img src="' + rLogo + '" alt="">' : ccRadioArt(),

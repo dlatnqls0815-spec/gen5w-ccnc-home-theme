@@ -703,7 +703,7 @@ public class HomeActivity extends Activity {
             syncRoute();
         }
     };
-    /** 1.0.10: 라디오 지금 프로그램(편성표, Wi-Fi 일 때만 받음). 라디오일 때 방송국이 바뀌면 바로, 그 뒤 30초마다. */
+    /** 1.0.10: 라디오 지금 프로그램(1.0.149: 순정이 받아 둔 것 먼저, 없으면 공개 편성표 — Wi-Fi·차 데이터). 라디오일 때 방송국이 바뀌면 바로, 그 뒤 30초마다. */
     private static boolean isRadioSource(String source) {
         return "fm".equals(source) || "am".equals(source) || "radio".equals(source);
     }
@@ -721,7 +721,7 @@ public class HomeActivity extends Activity {
             schedule.forgetLast();   // 다시 같은 방송으로 와도 결과를 또 보내게
             pushRadioProgram("{}");
         }
-        schedule.request(station, new RadioSchedule.Listener() {
+        schedule.request(station, RadioSchedule.fmKHz(media.title), new RadioSchedule.Listener() {
             @Override public void changed(final String json) {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
