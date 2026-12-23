@@ -44,17 +44,15 @@ public final class PopupGuardService extends Service {
     private static final int MOBIS_STATUS_CALL_STATE = 0x13;
 
     private volatile StockMedia media = StockMedia.EMPTY;
-    // 홈 수신기가 멈춘 동안 받은 한 곡. 화면에 재생 상태를 덮어쓰지 않고 표지만 보충한다.
-    private static StockMedia lastWidget = StockMedia.EMPTY;
+    /** 1.0.142: 홈이 가려진 동안에도 여기서는 곡 방송을 계속 받는다. 홈이 돌아오면 이 곡으로 바로 맞춘다(REQUEST 답을 기다리지 않음). */
+    private static volatile StockMedia latest = StockMedia.EMPTY;
+    private static volatile long latestAt;
 
-    static StockMedia matchingArtwork(StockMedia track) {
-        StockMedia from = lastWidget;
-        if (from.placeholderTitle || track.placeholderTitle || track.title.isEmpty() || track.artist.isEmpty()
-                || !track.source.equals(from.source) || !track.title.equals(from.title)
-                || !track.artist.equals(from.artist) || (track.duration > 0 && from.duration > 0
-                    && Math.abs(track.duration - from.duration) > 2000L)
-                || (from.artworkHash == 0 && from.artworkUri.isEmpty())) return track;
-        return from;
+    /** 마지막으로 받은 곡(없거나 30분 넘게 오래됐으면 EMPTY). */
+    static StockMedia latestMedia() {
+        StockMedia m = latest;
+        if (m == null || android.os.SystemClock.elapsedRealtime() - latestAt > 30L * 60L * 1000L) return StockMedia.EMPTY;
+        return m;
     }
     static volatile boolean callActive;
     static volatile int callStateCode;
@@ -672,7 +670,10 @@ public final class PopupGuardService extends Service {
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
             }
             media = next;
-            if (!tuneBrowse) lastWidget = next;
+            if (!tuneBrowse) {
+                latest = next;
+                latestAt = android.os.SystemClock.elapsedRealtime();
+            }
             if (!tuneBrowse && !media.title.isEmpty() && !media.placeholderTitle) {
                 LyricsPrefetch.get(PopupGuardService.this).notePlayed(
                     media.title, media.artist, media.duration, media.source);
@@ -815,7 +816,6 @@ public final class PopupGuardService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
-        lastWidget = StockMedia.EMPTY;
         closeOemHeadset(oemHeadset);
         oemHeadset = null;
         oemHeadsetRef = null;

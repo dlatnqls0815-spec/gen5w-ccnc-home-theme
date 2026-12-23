@@ -73,6 +73,19 @@
 - **산출물(`deliverables/검수전/`, 커밋 안 함)**: `k8home-1.0.142.apk`(370, SHA256 `326545016fa9f41773a17af546f54893a5dd319c0ed4c3b533fe22dfde70a462`), `Gen5W-ccNC-Home-NEMESIS-1.0.142-USB.zip`(SHA256 `e947f09a3d248bb33845ef7c33d2f15a6fb78e70f31d1e953e64d995f6ab4831`).
 - **실차 확인 필요**: 에뮬레이터엔 ModeManager(후방)·순정 내비 서비스·HMG 상태 파일이 없어 차에서의 실제 끊김 감소폭은 미측정. 차에서 내비 주행 중 하단바·공조바 터치 반응, 후진(R)·어라운드뷰 때 하단바 즉시 사라짐(안전 경로 유지 확인), 통화 수신 배너, HMG 분할 모듈 켜고 홈 복귀 부드러움 확인. 다른 탭도 1.0.142 를 쓸 수 있으니 합칠 때 버전 번호 조정 필요.
 
+## 1.0.142 (분할 모듈 1.0.70) · 분할·하단바·공조바 통합 전환 + 음성명령 대응 + 앨범 표지 통합 관리 (2026-12-21, PC·Android 4.4 에뮬레이터, 실차 미설치, 브랜치 `claude/split-album-unify` 로컬 커밋만)
+
+- **원인(분할·하단바)**: `syncNavBarSideClimate` 가 170ms 안에 두 번 불리면(우리 칸 열기 + 순정 분할 리스너·관찰자·폴링) 두 번째가 예약된 줄이기를 지우고 창 폭을 그 자리에서 바꿔 애니메이션 도중 폭이 튐(PC 재현: 신호 0/20/35/80ms → 20ms 에 폭 변경).
+- **원인(음성명령, 실차 2026-12-21 사진)**: (1) 음성 앱이 앞에 오면 `sampleStockState` 가 `splitOn=false` 로 읽어 공조바·하단바 비율이 바뀜, (2) `VOICE_STOCK_SCENE` → 음성 오버레이 정리 → 폴링이 "지도 아님"으로 1.2초 뒤 세션 종료 → 복원에 서비스 재시작 필요, (3) 분할 모듈 `VoiceSplitGate` 가 처음 붙잡은 VR_START 하나만 넘겨 순정 SplitScreenHome 이 화면을 바꾸는 `VR_ACTIVITY_BEGIN` 을 못 받음 → 장소 선택 목록 위에 분할이 남음(`private/oem/splitscreen/ss.dump.txt` 근거).
+- **원인(표지)**: `StockMedia.update` 가 제목 없는 표지 방송을 버림, 홈이 가려지면 수신 해제 후 복귀 때 최신 곡을 모름, `MediaCoverController` 의 기억이 화면마다 따로(홈·하단바·분할 6개씩)·"출처\n제목\n가수" 정확 일치라 가수가 늦게 오면 못 찾음.
+- **구조**: `ChromeTransition`(순수 Java, 160ms 하나의 시계: 같은 목표 신호 무시·시작/끝 한 번씩, `VoiceHold` 음성 단계 KEEP/HIDE) · `NavBarService` 음성 중엔 창을 지우지 않고 그 자리에서 숨김(alpha 0·터치 통과) 후 지도 복귀 시 바로 보임, 60초 넘게 해제된 분할 칸은 숨긴 채 붙여 첫 그리기 뒤(최대 260ms) 함께 표시 · 분할 모듈 1.0.70 `VoiceSplitGate` 붙잡은 신호를 모두 순서대로 전달.
+  `CoverIndex`(순수, 출처+정규화 제목/가수, 가수 빈 키 호환·다른 그림 충돌 시 포기, `OrphanArt` 제목보다 먼저 온 표지 6초 보관·다른 곡에만 1회 전달) · `CoverStore`(앱 전체 하나: 메모리 10 + 디스크 24곡 `cache/cover-store-v1`, 블루투스 `bt-cover-v2` 파일은 복사 없이 색인만) · `MediaCoverController` 화면별 기억 → 공용 저장소 · `PopupGuardService.latestMedia()` 로 홈 복귀 즉시 최신 곡 반영.
+- **검사**: `tools/test_chrome_transition.py`(중복 신호: 1.0.141 도중 폭 변경 1번 → 1.0.142 0번, 176ms 에 1번 · VoiceSplitGate 순서 전달) · `tools/test_cover_store.py`(CoverIndex 9 + StockMedia 10) · bar_guard 32개 일치 · c30_check 0곳 · legacy_clamp 통과 · k8_split build/pack/check_packages/check_upstream(16) 통과 · test_lyrics_cache·map2d_store·nav_lanes 통과. `check_packages.py` 에 1.0.141 에서 추가된 `scripts/preuninstall.sh` 반영.
+- **에뮬레이터** `node tools/emu_unify_142.cjs --apk … [--old-apk …] --fake-hmg <hmgfake> --serial <에뮬>`(가짜 음성 앱 `private/emu/fakevoice/fakevoice.apk`, 패키지 com.mobis.voicehandler): S1 중복 신호 3회 모두 전환 시작 1·폭 맞춤 1·닫힘 1(에뮬 소프트웨어 그래픽이라 폭 맞춤 실제 +370~430ms) · S2 음성: 1.0.141 하단바·공조바 사라지고 세션 종료·6초 안 복원 실패 → 1.0.142 듣는 동안 유지, 결과 화면 숨김(세션 유지), 끝나고 1170ms 복원 · S3 음성 중 순정 분할 꺼짐 2번 무시·967ms 복원 · S4 해제된 분할 칸 261ms 준비 후 함께 표시 · S5 표지 먼저/제목·가수 따로/재시작 디스크 복원/내비→홈 공유 모두 통과.
+- **산출물(`deliverables/검수전/`, 이 작업 트리)**: `k8home-1.0.142.apk`(code 370) SHA256 `a832e856…ac2d9a25`, `Gen5W-ccNC-Home-NEMESIS-1.0.142-USB.zip` `354d74e6…aa390bd6e17`, `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.70-USB.zip` `941f9c6a…de2ac99cae`. AllInOne·README 는 배포 때.
+- **실차 확인 필요**: 순정 음성 장소 선택 목록에서 분할이 사라지는지(분할 모듈 1.0.70 설치 필요), 음성 중 하단바·공조바 유지와 끝난 뒤 복원, 실제 순정 분할 열림/닫힘 때 하단바·공조바·분할 동시성, 시동 직후 블루투스·카플레이 표지 복원.
+- **주의**: 메인 쪽에도 1.0.142 로그·산출물이 있어 다른 탭과 버전 번호가 겹칠 수 있음 → 합칠 때 번호 조정.
+
 ## 1.0.141 · 홈 2D 지도 공용 저장 (2026-12-21, PC·Android 4.4 에뮬레이터, 실차 미설치·메인 배포용)
 
 - NEMESIS가 업데이트 때도 기존 버전의 preuninstall을 호출한다. scripts/preuninstall.sh에서 부모 명령의 인수를 확인해 명시적인 uninstall k8home.install인 경우에만 공용 지도와 복사 임시 파일을 삭제한다. 앱만 지우거나 명령이 불명확하면 남긴다. tools/test_map2d_uninstall.py로 Android 4.4 모의 호출 5개 통과. 실차 NEMESIS 직접 제거는 미확인.

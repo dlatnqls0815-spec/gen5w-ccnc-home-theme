@@ -30,6 +30,17 @@ final class StockMedia {
     static final String MODE_CHANGED = "com.hkmc.intent.action.MODE_CHANGED";
     static final String MODE_TYPE = "com.hkmc.mode.EXTRA_MODE_TYPE";
 
+    /**
+     * 1.0.142: 곡 제목 없이 먼저 온 방송 표지(시동 직후 CarPlay·AA·멜론 등은 표지 방송이 제목보다 먼저 오기도 한다).
+     * 전엔 제목이 비면 방송을 통째로 버려 그 곡 표지가 끝까지 안 나왔다. 잠깐 맡아 두었다가 곧 오는 새 곡 하나에만 붙인다.
+     */
+    static final CoverIndex.OrphanArt ORPHANS = new CoverIndex.OrphanArt();
+
+    /** 이 방송 표지(hash)를 새 곡이 가져갔으면, 표지가 먼저 붙어 있던 앞 곡 키("음원\n제목\n가수"), 아니면 "". */
+    static String orphanAdoptedFrom(int hash) {
+        return hash != 0 && ORPHANS.hash() == hash ? ORPHANS.fromTrack() : "";
+    }
+
     static final StockMedia EMPTY = new StockMedia("", "", "", "", null, -1, -1, -1, -1, null, 0, "", false, "", "", -1, -1, "");
 
     /*
@@ -193,8 +204,6 @@ final class StockMedia {
     /** 위젯 방송에 함께 온 artwork_raw_image(멜론·지니·CarPlay·AA·BT 등). 없으면 null. */
     final byte[] artworkBytes;
     final int artworkHash;
-    // 시동 직후 첫 제목보다 먼저 온 표지. 같은 음원의 첫 곡에만 짧게 허용한다.
-    private long earlyArtUntil;
     /** 위젯 방송에 함께 온 artwork_uri(USB 음악 등 content://, file://, / 경로). 없으면 "". */
     final String artworkUri;
     /** MODE_CHANGED 초기 라벨로만 채워진 임시 제목인지(실제 곡 메타데이터 도착 전). */
@@ -405,6 +414,21 @@ final class StockMedia {
             || !sameSource || playing == null;
         boolean artAllowed = !hasUpdateMask || (updateKey & 0x0001) != 0
             || !sameSource || artworkBytes == null;
+        // 1.0.142: 표지는 곡 이름 검사보다 먼저 읽는다(제목 없는 표지 방송을 버리지 않게).
+        byte[] incomingArt = null;
+        int incomingArtHash = 0;
+        boolean ignoreBtPlaceholder = "bt".equals(nextSource)
+            && ((data.containsKey("artwork_index") && intExtra(data, "artwork_index") >= 0)
+                || (data.containsKey("albumart_type") && intExtra(data, "albumart_type") == 0));
+        Object rawArt = (ignoreBtPlaceholder || !artAllowed) ? null : data.get("artwork_raw_image");
+        if (rawArt instanceof byte[]) {
+            byte[] bytes = (byte[]) rawArt;
+            if (isImageHeader(bytes) && bytes.length <= MAX_ARTWORK_BYTES) {
+                incomingArt = bytes;
+                incomingArtHash = artworkDigest(bytes);
+            }
+        }
+        long nowArt = SystemClock.elapsedRealtime();
         // 멜론·지니·USB·CarPlay/AA 가 곡 이름 없이(빈 filename) 보낸 표지/시간 방송은 지금 곡을 지우지 않는다.
         String incomingRawTitle = titleAllowed && data.containsKey(titleKey) ? text(data.get(titleKey)) : "";
         boolean hasTitleKey = titleAllowed && data.containsKey(titleKey)
@@ -414,15 +438,16 @@ final class StockMedia {
             && incomingRawTitle.equals(rawFilename);
         String nextTitle = usbMatchesRaw ? title
             : hasTitleKey ? incomingRawTitle : sameSource ? title : "";
-        boolean artOnly = nextTitle.isEmpty() && (source.isEmpty() || (sameSource && placeholderTitle))
-            && !invalidMedia && (data.containsKey("artwork_raw_image") || data.containsKey("artwork_uri"));
-        if (nextTitle.isEmpty() && !artOnly) return sameSource && hasTitleKey && !usb && !streaming && !projection ? EMPTY : this;
+        if (nextTitle.isEmpty()) {
+            if (incomingArt != null) ORPHANS.stash(nextSource, incomingArt, incomingArtHash, "", nowArt);
+            return sameSource && hasTitleKey && !usb && !streaming && !projection ? EMPTY : this;
+        }
         String nextRawFilename = usb
             ? (usbMatchesRaw ? rawFilename
                 : (hasTitleKey && BroadcastCoverArt.isAudioFilePath(incomingRawTitle) ? incomingRawTitle
                     : (sameSource && !hasTitleKey ? rawFilename : "")))
             : "";
-        boolean nextPlaceholder = artOnly || (!hasTitleKey && sameSource && placeholderTitle);
+        boolean nextPlaceholder = hasTitleKey ? false : (sameSource && placeholderTitle);
         // 순정 멜론·지니는 통신이 안 되면 곡 이름 자리에 안내 문구("통신이 원활한 지역에서 다시 사용해 주세요")를 보낸다(실차
         // 2026-12-01). 곡 제목처럼 보이거나 온라인 표지·가사를 찾지 않게 음원 이름 자리표시로 바꾼다.
         if (("melon".equals(nextSource) || "genie".equals(nextSource)) && isStreamingNotice(nextTitle)) {
@@ -451,36 +476,38 @@ final class StockMedia {
             data.containsKey("audio_current_time") ? nextPosition : -1, position);
         int nextRepeat = usb ? mode(data, "repeat", sameSource ? repeatMode : -1) : -1;
         int nextShuffle = usb ? mode(data, "shuffle", sameSource ? shuffleMode : -1) : -1;
-        byte[] nextArtwork = null;
-        int nextArtworkHash = 0;
-        // 순정 BTAudio 기본 음표 자리표시(artwork_index>=0 또는 albumart_type==0)는 실제 BIP 표지를 가리지 않도록 무시한다.
-        boolean ignoreBtPlaceholder = "bt".equals(nextSource)
-            && ((data.containsKey("artwork_index") && intExtra(data, "artwork_index") >= 0)
-                || (data.containsKey("albumart_type") && intExtra(data, "albumart_type") == 0));
-        Object rawArt = (ignoreBtPlaceholder || !artAllowed) ? null : data.get("artwork_raw_image");
-        if (rawArt instanceof byte[]) {
-            byte[] bytes = (byte[]) rawArt;
-            if (isImageHeader(bytes) && bytes.length <= MAX_ARTWORK_BYTES) {
-                nextArtwork = bytes;
-                nextArtworkHash = artworkDigest(bytes);
+        // 순정 BTAudio 기본 음표 자리표시(artwork_index>=0 또는 albumart_type==0)는 실제 BIP 표지를 가리지 않도록 무시한다(위에서 읽음).
+        byte[] nextArtwork = incomingArt;
+        int nextArtworkHash = incomingArtHash;
+        boolean titledArt = hasTitleKey && !incomingRawTitle.isEmpty();
+        if (incomingArt != null && (nextPlaceholder || (!titledArt && (sameTrack || artistFillIn)))) {
+            // 1.0.142: 곡 이름 없이 온 표지 — 지금 곡의 늦은 표지일 수도, 다음 곡의 이른 표지일 수도 있다. 맡겨 두고
+            // 곧 새 곡이 제 표지 없이 오면 그 곡에 준다. 지금 곡에 이미 다른 표지가 있으면 바꾸지 않는다(다른 곡 표지 방지).
+            ORPHANS.stash(nextSource, incomingArt, incomingArtHash,
+                nextPlaceholder ? "" : nextSource + "\n" + nextTitle + "\n" + nextArtist, nowArt);
+            if (!nextPlaceholder && artworkHash != 0 && artworkHash != incomingArtHash) {
+                nextArtwork = artworkBytes;
+                nextArtworkHash = artworkHash;
             }
         }
-        boolean freshArt = nextArtwork != null;
-        boolean firstTitle = sameSource && placeholderTitle && !nextPlaceholder
-            && earlyArtUntil > SystemClock.elapsedRealtime()
-            && (artist.isEmpty() || artist.equals(nextArtist));
-        if (nextArtwork == null && (sameTrack || artistFillIn || (firstTitle && !data.containsKey("artwork_uri")))) {
+        if (nextArtwork == null && (sameTrack || artistFillIn)) {
             nextArtwork = artworkBytes;
             nextArtworkHash = artworkHash;
+        }
+        if (nextArtwork == null && !sameTrack && !artistFillIn && !nextPlaceholder) {
+            byte[] adopted = ORPHANS.adopt(nextSource, nextSource + "\n" + nextTitle + "\n" + nextArtist, nowArt);
+            if (adopted != null) {
+                nextArtwork = adopted;
+                nextArtworkHash = ORPHANS.hash();
+                Log.i("K8Media", "cover arrived before title: given to " + nextSource + " '" + nextTitle + "'");
+            }
         }
         String nextArtworkUri = "";
         if (data.containsKey("artwork_uri")) {
             nextArtworkUri = parseArtworkUri(data.get("artwork_uri"));
-            freshArt |= !nextArtworkUri.isEmpty();
-        } else if (sameTrack || artistFillIn || (firstTitle && !freshArt)) {
+        } else if (sameTrack || artistFillIn) {
             nextArtworkUri = artworkUri;
         }
-        if (artOnly && !freshArt) return this;
         String nextUsbAlbum = usb && (sameTrack || artistFillIn) ? usbAlbum : "";
         int nextUsbAudioId = usb && (sameTrack || artistFillIn) ? usbAudioId : -1;
         int nextUsbAlbumId = usb && (sameTrack || artistFillIn) ? usbAlbumId : -1;
@@ -495,13 +522,9 @@ final class StockMedia {
                 }
             }
         }
-        StockMedia result = new StockMedia(nextSource, nextTitle, nextArtist, usbModes(nextRepeat, nextShuffle),
+        return new StockMedia(nextSource, nextTitle, nextArtist, usbModes(nextRepeat, nextShuffle),
             nextPlaying, nextPosition, nextDuration, nextRepeat, nextShuffle, nextArtwork, nextArtworkHash,
             nextArtworkUri, nextPlaceholder, nextRawFilename, nextUsbAlbum, nextUsbAudioId, nextUsbAlbumId, nextUsbFullPath);
-        if (nextPlaceholder && !invalidMedia) {
-            result.earlyArtUntil = freshArt ? SystemClock.elapsedRealtime() + 2500L : sameSource ? earlyArtUntil : 0L;
-        }
-        return result;
     }
 
     /** 멜론·지니: 순정 값 → 그대로(예상 지움), 없으면 누른 뒤 예상 → 시간이 앞으로 가면 재생 중. */

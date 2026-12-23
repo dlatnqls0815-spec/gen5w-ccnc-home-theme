@@ -619,6 +619,8 @@ final class BluetoothCoverArt {
                         if (!temp.renameTo(file)) { temp.delete(); return; }
                         if (savedHash.size() > 64) savedHash.clear();
                         savedHash.put(track, image.hashCode());
+                        // 1.0.142: 앨범 표지 통합 관리 목록에 이 파일을 올린다(시동 직후 제목·가수가 따로 와도 대조해 복원).
+                        CoverStore.noteBluetoothSaved(track, file);
                         File[] all = existed ? null : savedDir.listFiles();   // 새 곡일 때만 오래된 것 정리
                         if (all != null && all.length > SAVED) {
                             Arrays.sort(all, new Comparator<File>() {
