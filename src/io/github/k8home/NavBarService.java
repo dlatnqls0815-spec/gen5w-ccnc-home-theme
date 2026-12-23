@@ -2153,7 +2153,7 @@ public final class NavBarService extends Service {
 
     /** ccNC 재생 상세를 지도 위로 밑에서 올린다(블루투스·USB). 위 62px 은 지도가 보이게 비운 투명 창. */
     private void openSheet() {
-        if (windows == null || !attached || sheet != null) return;
+        if (windows == null || !attached || sheet != null || sessionEnded || exitingToHome || !mapInFront()) return;
         dismissPanel();
         Point size = new Point();
         windows.getDefaultDisplay().getRealSize(size);
@@ -4259,6 +4259,14 @@ public final class NavBarService extends Service {
         syncCallBanner();
         syncVoiceOverlay();
         syncGuide(route != null && route.snapshot().active);
+        boolean lyricsOn = ThemePrefs.lyrics(this);
+        if (!lyricsOn) {
+            sheetLyricsOpen = false;
+            splitLyricsOpen = false;
+            refreshLyrics();
+        }
+        if (sheet != null && sheetReady) pushSheet();
+        if (splitPanel != null && splitReady) evalSplit("lyricsEnabled(" + lyricsOn + ")");
         pollNow();
     }
 

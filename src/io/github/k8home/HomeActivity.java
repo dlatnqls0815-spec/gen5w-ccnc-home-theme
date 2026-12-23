@@ -3737,6 +3737,7 @@ public class HomeActivity extends Activity {
             ThemePrefs.setLyrics(this, !ThemePrefs.lyrics(this));
             if (!ThemePrefs.lyrics(this)) visibleLyricsKey = "";
             syncFlags();
+            NavBarService.notifyOverlayPrefsChanged(this);
         } else if ("sound-write-toggle".equals(action)) {
             boolean on = !ThemePrefs.soundWrite(this);
             ThemePrefs.setSoundWrite(this, on);
