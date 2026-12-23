@@ -40,7 +40,7 @@ const SDK = resolveSdk();
 const ADB = path.join(SDK, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
 const EMU = path.join(SDK, 'emulator', process.platform === 'win32' ? 'emulator.exe' : 'emulator');
 const VERIFY_PY = path.join(ROOT, 'tools', 'k8_split', 'verify.py');
-const SERIAL = 'emulator-5580';
+const SERIAL = process.env.K8_EMU_SERIAL || 'emulator-5580';
 const PKG = 'io.github.k8home';
 const PREFS_XML = '/data/data/io.github.k8home/shared_prefs/theme.xml';
 const GIS = 'com.hkmc.telematics.gis.extra.';
@@ -175,8 +175,11 @@ function setSideClimateMode(mode) {
   fs.writeFileSync(tmpLocal, xml.trim() + '\n', 'utf8');
   adb('push', tmpLocal, '/data/local/tmp/_k8_prefs.xml');
   sh(`su 0 sh -c 'mkdir -p /data/data/${PKG}/shared_prefs; cp /data/local/tmp/_k8_prefs.xml ${PREFS_XML}; chmod 660 ${PREFS_XML}; rm -f /data/local/tmp/_k8_prefs.xml'`);
-  const uid = sh(`stat -c %u /data/data/${PKG}`);
+  // Android 4.4 toolbox 에는 stat 이 없다: 앱 폴더 소유 uid 를 ls -ln 으로 읽는다(못 고치면 root 소유라 앱이 설정을 못 읽고 기본값으로 돈다).
+  const pkgLine = sh(`ls -ln /data/data`).split('\n').find(l => l.trim().endsWith(' ' + PKG)) || '';
+  const uid = (pkgLine.trim().split(/\s+/)[1] || '').trim();
   if (/^\d+$/.test(uid)) sh(`su 0 chown ${uid}:${uid} ${PREFS_XML}`);
+  else throw new Error('설정 파일 소유자(uid)를 알 수 없음: ' + pkgLine);
   try { fs.unlinkSync(tmpLocal); } catch (ignored) { }
 }
 

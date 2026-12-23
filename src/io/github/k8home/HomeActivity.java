@@ -1470,7 +1470,7 @@ public class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         SplitExtension.listen(extensionChanged);
-        SplitExtension.refresh(this);
+        SplitExtension.refreshAsync(this);   // 1.0.142: 홈 복귀 프레임에서 파일·바인더 조회를 빼고 배경에서 확인
         activityResumed = true;
         syncOnReturn = pageReady;
         if (pageReady) {

@@ -15,7 +15,7 @@ const cp = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const SDK = process.env.ANDROID_SDK_ROOT || path.join(process.env.USERPROFILE || process.env.HOME, '.local', 'share', 'android-sdk');
 const ADB = path.join(SDK, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
-const SERIAL = (() => { const i = process.argv.indexOf('--serial'); return i >= 0 ? process.argv[i + 1] : 'emulator-5580'; })();
+const SERIAL = (() => { const i = process.argv.indexOf('--serial'); return i >= 0 ? process.argv[i + 1] : (process.env.K8_EMU_SERIAL || 'emulator-5580'); })();
 const PKG = 'io.github.k8home';
 const PREFS_XML = '/data/data/io.github.k8home/shared_prefs/theme.xml';
 const args = process.argv.slice(2);

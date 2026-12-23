@@ -715,11 +715,10 @@ final class StockPlaylist {
             Log.w(TAG, "usb-binder query failed: " + failure.getClass().getSimpleName());
             return null;
         } finally {
-            if (bound) {
-                try {
-                    appContext.unbindService(conn);
-                } catch (Throwable ignored) { }
-            }
+            // 1.0.142: bindService 가 false 여도 연결 객체가 등록돼 남으므로(Android 문서) 실패해도 해제한다(매번 새 연결이라 쌓였음).
+            try {
+                appContext.unbindService(conn);
+            } catch (Throwable ignored) { }
         }
     }
 
