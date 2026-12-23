@@ -683,14 +683,6 @@ body.is-night .vs-hero-ring { border-color: rgba(255, 255, 255, 0.08); }
   position: absolute; left: 254px; top: 82px; width: 274px; height: 436px;
 }
 .vs-car-svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.vs-lamps {
-  position: absolute; left: 36px; top: 478px; width: 711px;
-  font-size: 21px; line-height: 30px; color: #d6d4d0; white-space: nowrap;
-}
-.vs-lamps span { display: inline-block; width: 218px; }
-.vs-lamps .vs-stop { position: absolute; right: 0; text-align: center; }
-.vs-lamps .on { color: #9cf0df; font-weight: 700; }
-.vs-lamps .vs-stop.on { color: #ffab88; }
 .vs-wbar.unknown { background: transparent; border: 1px dashed #aaa; box-sizing: border-box; }
 
 /* 콜아웃 연결선 오버레이 */
@@ -2329,10 +2321,6 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       return '<div class="vs-wbar' + (i === 3 ? ' last' : '') +
         (state === 1 ? ' open' : state === 0 ? '' : ' unknown') + '"></div>';
     }
-    function lampLabel(label, on, state, css) {
-      var txt = state === 2 ? splitT('상향') : on ? splitT('켜짐') : state === 0 ? splitT('꺼짐') : '–';
-      return '<span class="' + css + (on ? ' on' : '') + '">' + splitT(label) + ' ' + txt + '</span>';
-    }
     function vsVal(v, unit) { return v ? '<b>' + v + '</b>' + (unit ? '<span>' + unit + '</span>' : '') : '<b>–</b>'; }
 
     var html = '' +
@@ -2396,9 +2384,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         '<div class="vs-rng-val">' + (s.range < 0 ? '<b>–</b>' : '<b>' + s.range + '</b><span>km</span>') + '</div>' +
       '</div>' +
 
-      '<div class="vs-lamps">' + lampLabel('전조등', headOn, head, 'vs-head') +
-        '<span class="vs-stop' + (brakeOn ? ' on' : '') + '">' + splitT('브레이크') + ' ' +
-          (brakeOn ? splitT('작동') : d.brake === 0 ? splitT('해제') : '–') + '</span></div>' +
+      // 1.0.148: 전조등·브레이크 문구 줄 삭제(차 그림의 빔·후미등으로 표시)
       '<div class="vs-dock">' +
         '<div class="vs-dock-hdr">' +
           '<div class="vs-dock-dot"></div>' +

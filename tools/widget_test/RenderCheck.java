@@ -34,7 +34,7 @@ public final class RenderCheck {
 
     private static void test() throws Exception {
         String base = "{conn:true,loaded:true,door:[0,0,0,0],win:[0,0,0,0],lamp:[0,0,0],brake:0,trip:0,tmin:0,pedal:0,kmh:40}";
-        String[] changes = {"{door:[1,0,0,0]}","{win:[0,1,0,0]}","{lamp:[0,0,1]}","{lamp:[0,0,2]}","{brake:1}","{pedal:31}"};
+        String[] changes = {"{door:[1,0,0,0]}","{win:[0,1,0,0]}","{lamp:[0,0,1]}","{lamp:[0,0,2]}","{brake:1}","{tpmsWarn:[0,0,1,0]}","{pedal:31}"};
         int checks = 0;
         for (String lang : new String[]{"ko","en","es"}) for (boolean night : new boolean[]{true,false}) {
             for (String change : changes) {

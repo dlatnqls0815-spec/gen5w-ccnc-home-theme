@@ -35,6 +35,11 @@ import java.lang.reflect.Method;
  * add*Listener 는 지금 상태를 바로 한 번 알려 준다(펌웨어 BCMDoorStatus 등 캐시). 실차 값은 아직 미확인 →
  * 바뀔 때마다 로그(K8StockBody)를 남긴다. 연료·누적·이번 주행(TMU)은 실차 기록에서 늘 0 이라 0 보다 클 때만 쓴다.
  * getBrakeNotchStatus는 C_P_BrakeHighNotchSw라 제동등으로 쓰지 않는다.
+ *
+ * 1.0.150 타이어(TPMS): 순정 tm_hscan_service 의 getOneTimeServiceData()(저장값 읽기)에서 CAN 0x03A1 을 찾아
+ * 바퀴별 psi·저압 경고를 읽는다(TirePressure). 그 묶음이 없으면 @hscan_mux 의 같은 메시지(HEV fn 0x00fc)로 대신한다.
+ * getTpmsPress/Temp 는 펌웨어에서 빈 배열만 돌려주는 껍데기라 쓰지 않는다.
+ * 원본 8바이트는 바뀔 때 로그(K8StockBody "tpms raw")로 남겨 실차에서 계기판 숫자와 맞춰 볼 수 있게 한다.
  */
 final class StockBody {
     private static final String TAG = "K8StockBody";
@@ -63,6 +68,14 @@ final class StockBody {
     private int headEvent = -1, headCache = -1;
     private boolean headSeenOn;
     private int hscanHead = -1, hscanTail = -1;
+    private final TirePressure tire = new TirePressure();   // lock 안에서만
+    private volatile boolean tireFromService;
+    private Method serviceData;
+    private String tireLogged = "";
+    private int tireUnitRaw = -1;
+    private Object usm;
+    private Method usmTireUnit;
+    private boolean usmMissing;
     private volatile LocalSocket hscanSock;
     private Thread hscanThread;
     private int park = -1, sunroof = -1, trunk = -1, epb = -1, notch = -1;
@@ -223,6 +236,10 @@ final class StockBody {
                 o.put("headCache", headCache);
                 o.put("hscanHead", hscanHead);
                 o.put("hscanTail", hscanTail);
+                o.put("tpmsWarn", ints(tire.warn, 0, 4));
+                o.put("tire", ints(tire.psi, 0, 4));   // 받은 psi 만, 못 받은 바퀴는 -1
+                if (tire.known()) o.put("tireUnit", "psi");
+                o.put("tireUnitRaw", tireUnitRaw);
                 o.put("brake", brake); // 실린더 압력 유무. 주차 브레이크·제동등 전구 상태와 별개.
                 o.put("tmuRatio", tmuRatio);
                 o.put("nodeFuel", nodeFuel);
@@ -304,6 +321,34 @@ final class StockBody {
         if (diff) kick();
     }
 
+    /** 데이터 8바이트(0x03A1). 순정 서비스 묶음에서 한 번이라도 받았으면 @hscan_mux 쪽은 쓰지 않는다. */
+    private void setTire(byte[] data, int at, boolean service) {
+        if (!service && tireFromService) return;
+        boolean diff;
+        synchronized (lock) {
+            int[] psi = tire.psi.clone(), warn = tire.warn.clone();
+            if (!tire.apply(data, at)) return;
+            diff = !java.util.Arrays.equals(psi, tire.psi) || !java.util.Arrays.equals(warn, tire.warn);
+        }
+        if (service) tireFromService = true;
+        if (diff) kick();
+    }
+
+    /** 순정 서비스가 저장해 둔 CAN 묶음을 읽는다(요청·송신 없음). */
+    private void readTire() {
+        if (hscan == null || serviceData == null) return;
+        try {
+            byte[] all = (byte[]) serviceData.invoke(hscan);
+            int at = TirePressure.find(all);
+            String raw = at < 0 ? "none size=" + (all == null ? -1 : all.length) : HscanLampParser.hex(all, at);
+            if (!raw.equals(tireLogged)) { tireLogged = raw; Log.i(TAG, "tpms service " + raw); }
+            if (at >= 0) setTire(all, at, true);
+        } catch (Exception error) {
+            if (!"error".equals(tireLogged)) Log.w(TAG, "tpms service unavailable: " + error.getClass().getSimpleName());
+            tireLogged = "error";
+        }
+    }
+
     /**
      * 1.0.47: 순정 hscand 추상 소켓(@hscan_mux) 읽기 전용 수신.
      * 송신(OutputStream)은 절대 열지 않는다. Gen3 CAN-FD 프레임(264바이트, 헤더 ff 0b 8e 01 8b c7)에서
@@ -369,6 +414,12 @@ final class StockBody {
                         parser.dirty = false;
                         setHscanLamp(parser.head, parser.tail);
                     }
+                    if (parser.tpmsDirty) {
+                        parser.tpmsDirty = false;
+                        setTire(parser.tpms1, 0, false);
+                    }
+                    String raw = parser.takeTpmsLog(android.os.SystemClock.elapsedRealtime());
+                    if (raw != null) Log.i(TAG, "tpms raw " + raw);
                 }
             } catch (IOException error) {
                 if (active && !warned) {
@@ -396,12 +447,45 @@ final class StockBody {
         private static final int FN_BCM_07 = 0x0022;
         private static final int FN_ICU_04 = 0x00ce;
         private static final int FN_ICU_07 = 0x00d0;
+        // 1.0.148: CanGEN3 메시지 순번 77·78 → hscan fn(펌웨어 변환표, BCM_07 20→0x22·ICU_04 124→0xce·ICU_07 126→0xd0·
+        // MFSW_01 116→0xec 로 검증한 같은 표).
+        static final int FN_TPMS_1 = 0x00fc;
+        static final int FN_TPMS_2 = 0x00fd;
+        private static final long TPMS_LOG_MS = 5000;
 
         boolean seenGen3;
         boolean seenBcm07;
         int head = -1;
         int tail = -1;
         boolean dirty;
+        boolean tpmsDirty;
+        final byte[] tpms1 = new byte[8], tpms2 = new byte[8];
+        boolean seenTpms1, seenTpms2, tpmsRawChanged;
+        private long tpmsLoggedAt = -TPMS_LOG_MS;
+
+        /** 원본 8바이트가 바뀌었으면 5초에 한 번만 로그 문자열을 돌려준다(실차에서 계기판 숫자와 대조용). */
+        String takeTpmsLog(long now) {
+            if (!tpmsRawChanged || now - tpmsLoggedAt < TPMS_LOG_MS) return null;
+            tpmsRawChanged = false;
+            tpmsLoggedAt = now;
+            return "fc=" + (seenTpms1 ? hex(tpms1, 0) : "-") + " fd=" + (seenTpms2 ? hex(tpms2, 0) : "-");
+        }
+
+        static String hex(byte[] b, int at) {
+            StringBuilder sb = new StringBuilder(24);
+            for (int i = 0; i < 8; i++) {
+                if (i > 0) sb.append(' ');
+                int v = b[at + i] & 0xff;
+                sb.append(Character.forDigit(v >> 4, 16)).append(Character.forDigit(v & 15, 16));
+            }
+            return sb.toString();
+        }
+
+        private void copyRaw(byte[] dst, byte[] buf, int p) {
+            for (int i = 0; i < 8; i++) {
+                if (dst[i] != buf[p + i]) { dst[i] = buf[p + i]; if (i >= 3) tpmsRawChanged = true; }
+            }
+        }
 
         int feed(byte[] buf, int len) {
             int pos = 0;
@@ -441,6 +525,15 @@ final class StockBody {
                     tail = t;
                     dirty = true;
                 }
+            } else if (fn == FN_TPMS_1 && seenGen3) {
+                if (!seenTpms1) { tpmsRawChanged = true; tpmsDirty = true; }
+                seenTpms1 = true;
+                for (int i = 3; i < 8; i++) if (tpms1[i] != buf[p + i]) tpmsDirty = true;   // 0~2 는 CRC·카운터라 늘 바뀐다
+                copyRaw(tpms1, buf, p);
+            } else if (fn == FN_TPMS_2 && seenGen3) {
+                if (!seenTpms2) tpmsRawChanged = true;
+                seenTpms2 = true;
+                copyRaw(tpms2, buf, p);
             } else if (fn == FN_BCM_07 && seenGen3) {
                 seenBcm07 = true;
                 int t = (buf[p + 4] & 0x40) != 0 ? 1 : 0;
@@ -469,6 +562,7 @@ final class StockBody {
             cylinderPressure = getter(api, "getCylPrsrVal");
             engineRunTime = getter(api, "getCarInfoEnginRunTime");
             if (engineRunTime == null) engineRunTime = getter(api, "getEngineRunningTime");
+            serviceData = getter(api, "getOneTimeServiceData");
             try { odometer = api.getMethod("getOdometer", byte.class); }
             catch (NoSuchMethodException ignored) { odometer = null; }
             try { startOdometer = api.getMethod("getStartOdometer", byte.class); }
@@ -541,6 +635,7 @@ final class StockBody {
             econ = economy;
         }
         if (tripOnly) return;
+        readTire();
         if (!micomMissing) {
             try {
                 if (micom == null) {
@@ -554,6 +649,22 @@ final class StockBody {
             } catch (Throwable error) {
                 micomMissing = true;
                 Log.w(TAG, "micom unavailable: " + error.getClass().getSimpleName());
+            }
+        }
+        // 순정 단위 설정(USMManager.getTireAirPressure, 값만 돌려주는 getter). 숫자와 psi·kPa·bar 의
+        // 대응은 아직 실차 미확인이라 화면은 CAN 원래 단위인 psi 로 두고 기록만 한다.
+        if (!usmMissing) {
+            try {
+                if (usm == null) {
+                    Class<?> type = Class.forName("com.hkmc.usm.USMManager");
+                    usm = type.getConstructor(Context.class).newInstance(app);
+                    usmTireUnit = type.getMethod("getTireAirPressure");
+                }
+                int u = ((Number) usmTireUnit.invoke(usm)).intValue();
+                synchronized (lock) { tireUnitRaw = u; }
+            } catch (Throwable error) {
+                usmMissing = true;
+                Log.w(TAG, "usm tire unit unavailable: " + error.getClass().getSimpleName());
             }
         }
         Binding b = binding;

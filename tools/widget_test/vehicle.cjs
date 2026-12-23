@@ -55,10 +55,7 @@ async function run(browser) {
     const r = await render({lamp:[0,0,head],tail:0,brake:0});
     assert.equal(r.beams,head===1||head===2 ? 2 : 0);
     assert.equal(r.brake,false);
-    assert.match(r.lamps,/브레이크 해제/);
-    if (head===0) assert.match(r.lamps,/전조등 꺼짐/);
-    if (head===1) assert.match(r.lamps,/전조등 켜짐/);
-    if (head===2) assert.match(r.lamps,/전조등 상향/);
+    assert.equal(r.lamps,undefined);   // 1.0.148: 등화 문구 없음(그림으로만)
   }
   for (const fuel of [-1,0,1,62,100,101,255]) {
     const r = await render({fuel});
@@ -90,7 +87,7 @@ async function run(browser) {
   const on = await render({lamp:[1,0,1],brake:1,park:0,fuel:58,hy:{mode:6,ready:1,totalRange:453}});
   assert.equal(on.brake,true);
   assert.equal(on.beams,2);
-  assert.match(on.lamps,/전조등 켜짐.*브레이크 작동/);
+  assert.equal(on.lamps,undefined);
   await shot('signals');
   const car = {win:[1,1,1,1],park:0,brake:0,fuel:67,odo:97990,tmin:75,trip:12.4,hy:{mode:1,ready:1,totalRange:453}};
   const cluster = await render(car);
@@ -114,7 +111,7 @@ async function run(browser) {
   assert.equal(missing.beams,0);
   assert.equal(missing.range,'540km');
   assert.equal(missing.fuel,'–');
-  assert.match(missing.lamps,/전조등 –.*브레이크 –/);
+  assert.equal(missing.lamps,undefined);
   assert.deepEqual(errors,[]);
   console.log('문 16가지, 창문 16가지, 부분 미수신, 전조등, 브레이크등, 연료, 거리, 하이브리드 EV 통과');
 }

@@ -28,6 +28,14 @@ final class VehicleRenderer {
     private final Path path = new Path();
     private final DashPathEffect dashWin = new DashPathEffect(new float[] { 4f, 3f }, 0f);
     private final DashPathEffect dashOpen = new DashPathEffect(new float[] { 6f, 5f }, 0f);
+    /**
+     * 1.0.148: 전조등·브레이크 문구 줄을 없앤 만큼 차 그림(글로·링·차·연결선 끝)을 아래로 내린다.
+     * 머리글 아래(~104)와 계기판 도크 위(530) 사이 가운데에 차체가 오도록 하되, 트렁크 열림 점선(차 아래 끝 ~510)이
+     * 도크에 가리지 않는 한도(20)로 맞춘다.
+     */
+    private static final float CAR_DY = 20f;
+    // 차 그림 좌표 → 카드 좌표(drawCar 의 translate(254,82)·scale(274/296, 436/472) 와 같아야 한다).
+    private static final float CAR_SX = 274f / 296f, CAR_SY = 436f / 472f;
 
     VehicleRenderer() {
         fill.setStyle(Paint.Style.FILL);
@@ -93,6 +101,20 @@ final class VehicleRenderer {
         int brakeV = d.optInt("brake", -1);
         boolean brakeOn = brakeV == 1;
 
+        // 1.0.148: 타이어(앞 왼쪽·앞 오른쪽·뒤 왼쪽·뒤 오른쪽). tire = 공기압 숫자(-1 미수신), tpmsWarn = 순정 저압 경고(0 정상 1 경고 -1 모름).
+        JSONArray tireArr = d.optJSONArray("tire");
+        JSONArray warnArr = d.optJSONArray("tpmsWarn");
+        double[] tire = new double[4];
+        int[] tireWarn = new int[4];
+        for (int i = 0; i < 4; i++) {
+            double v = tireArr == null ? -1 : tireArr.optDouble(i, -1);
+            tire[i] = (Double.isNaN(v) || v <= 0 || v > 1000) ? -1 : v;
+            tireWarn[i] = at(warnArr, i);
+        }
+        // 단위는 차 설정(psi·kPa·bar)으로 확인된 글자만. 모르면 단위 줄을 비운다(숫자만).
+        String tireUnit = d.optString("tireUnit", "");
+        if (!"psi".equals(tireUnit) && !"kPa".equals(tireUnit) && !"bar".equals(tireUnit)) tireUnit = "";
+
         int hyReady = hy.optInt("ready", -1), hyMode = hy.optInt("mode", -1);
         boolean evActive = hyReady == 1 && (hyMode == 1 || hyMode == 2 || hyMode == 6);
 
@@ -140,12 +162,17 @@ final class VehicleRenderer {
 
         if (park) drawParkChip(c, night);
 
-        // 2. 중앙 히어로 글로우 + 링 + K8 차량
-        c.translate(0, extra * .375f);
+        // 2. 중앙 히어로 글로우 + 링 + K8 차량 (1.0.148: 등화 문구 대신 그림의 빔·후미등만으로 표시, CAR_DY 만큼 아래로)
+        // 1.0.148: 좁은 폭(522·540)의 남는 세로 여유를 머리글-본문, 본문-도크에 반씩(예전 .375/.375/.25 는 등화 줄 몫 포함).
+        c.translate(0, extra * .5f);
+        int heroSave = c.save();
+        c.translate(0, CAR_DY);
         drawHeroBackdrop(c, night, openCount > 0);
         drawCar(c, night, headOn, head == 2, tailOn, brakeOn,
-                flDoor, frDoor, rlDoor, rrDoor, flWin, frWin, rlWin, rrWin, roof, hood, trunk);
+                flDoor, frDoor, rlDoor, rrDoor, flWin, frWin, rlWin, rrWin, roof, hood, trunk, tireWarn);
+        c.restoreToCount(heroSave);
         drawCallouts(c, night, doorOpens > 0, flDoor, winOpens > 0, roof, trunk);
+        drawTires(c, night, tire, tireWarn, tireUnit);
 
         // 3. 좌측 윙
         drawLeftWing(c, night, d0, d1, d2, d3, flDoor, frDoor, rlDoor, rrDoor, doorOpens, doorKnown,
@@ -154,12 +181,8 @@ final class VehicleRenderer {
         // 4. 우측 윙
         drawRightWing(c, night, evActive, fuel, range);
 
-        // 5. 등화 줄 (전조등 · 브레이크)
-        c.translate(0, extra * .375f);
-        drawLampsRow(c, head, headOn, brakeV, brakeOn);
-
-        // 6. 하단 계기판 도크
-        c.translate(0, extra * .25f);
+        // 5. 하단 계기판 도크 (1.0.148: 전조등·브레이크 문구 줄 삭제)
+        c.translate(0, extra * .5f);
         drawDock(c, night, tripTime, tripDist, tripEff, econLbl, tripTotal);
     }
 
@@ -225,10 +248,10 @@ final class VehicleRenderer {
     private void drawCar(Canvas c, boolean night, boolean lightsOn, boolean highBeam, boolean tailOn, boolean brakeOn,
             boolean flDoor, boolean frDoor, boolean rlDoor, boolean rrDoor,
             boolean flWin, boolean frWin, boolean rlWin, boolean rrWin,
-            boolean roof, boolean hood, boolean trunk) {
+            boolean roof, boolean hood, boolean trunk, int[] tireWarn) {
         int save = c.save();
         c.translate(254f, 82f);
-        c.scale(274f / 296f, 436f / 472f);
+        c.scale(CAR_SX, CAR_SY);
 
         int bodyTop = night ? 0xff4f4e4b : 0xff949390;
         int bodyMid = night ? 0xff3d3c3a : 0xff7b7a77;
@@ -279,11 +302,13 @@ final class VehicleRenderer {
         fill.setColor(0x57000000);
         rf.set(64f, 24f, 232f, 428f);
         c.drawRoundRect(rf, 58f, 58f, fill);
-        fill.setColor(tireFill);
-        rf.set(62f, 66f, 74f, 124f); c.drawRoundRect(rf, 5f, 5f, fill);
-        rf.set(222f, 66f, 234f, 124f); c.drawRoundRect(rf, 5f, 5f, fill);
-        rf.set(62f, 308f, 74f, 366f); c.drawRoundRect(rf, 5f, 5f, fill);
-        rf.set(222f, 308f, 234f, 366f); c.drawRoundRect(rf, 5f, 5f, fill);
+        // 1.0.148: 순정 저압 경고가 켜진 타이어만 주황색
+        for (int i = 0; i < 4; i++) {
+            float tx = (i & 1) == 0 ? 62f : 222f, ty = i < 2 ? 66f : 308f;
+            fill.setColor(tireWarn[i] == 1 ? 0xffff8a5c : tireFill);
+            rf.set(tx, ty, tx + 12f, ty + 58f);
+            c.drawRoundRect(rf, 5f, 5f, fill);
+        }
 
         // 차체 외곽
         path.reset();
@@ -513,10 +538,12 @@ final class VehicleRenderer {
             boolean winOpen, boolean roofOpen, boolean trunkOpen) {
         int save = c.save();
         c.translate(254f, 124f);
-        drawCalloutLine(c, night, 8f, 18f, 24f, 18f, flDoor ? 40f : 62f, flDoor ? 122f : 132f, doorOpen);
-        drawCalloutLine(c, night, 8f, 192f, 26f, 192f, 78f, 154f, winOpen);
-        drawCalloutLine(c, night, 8f, 260f, 26f, 260f, 97f, 212f, roofOpen);
-        drawCalloutLine(c, night, 8f, 324f, 26f, 324f, 80f, trunkOpen ? 332f : 324f, trunkOpen);
+        // 왼쪽 끝(목록 줄 높이)은 그대로, 차 쪽 끝만 CAR_DY 만큼 따라 내려간다.
+        float dy = CAR_DY;
+        drawCalloutLine(c, night, 8f, 18f, 24f, 18f, flDoor ? 40f : 62f, (flDoor ? 122f : 132f) + dy, doorOpen);
+        drawCalloutLine(c, night, 8f, 192f, 26f, 192f, 78f, 154f + dy, winOpen);
+        drawCalloutLine(c, night, 8f, 260f, 26f, 260f, 97f, 212f + dy, roofOpen);
+        drawCalloutLine(c, night, 8f, 324f, 26f, 324f, 80f, (trunkOpen ? 332f : 324f) + dy, trunkOpen);
         c.restoreToCount(save);
     }
 
@@ -721,20 +748,62 @@ final class VehicleRenderer {
         }
     }
 
-    private void drawLampsRow(Canvas c, int head, boolean headOn, int brakeV, boolean brakeOn) {
-        String headTxt = t("전조등 ", "Lights ", "Luces ") + (head == 2 ? t("상향", "High", "Altas") : headOn ? t("켜짐", "On", "Sí") : head == 0 ? t("꺼짐", "Off", "No") : "–");
-        String brkTxt = t("브레이크 ", "Brake ", "Freno ") + (brakeOn ? t("작동", "On", "Sí") : brakeV == 0 ? t("해제", "Off", "No") : "–");
+    /**
+     * 1.0.148: 바퀴 옆 공기압 칸 4개(앞 왼쪽·앞 오른쪽·뒤 왼쪽·뒤 오른쪽). 숫자는 차에서 실제로 받은 값만 쓰고,
+     * 못 받으면 '–'. 순정 저압 경고만 있으면 '저압'. 왼쪽 칸은 연결선 위에 불투명하게 얹어 선이 칸 뒤로 지나가게 한다.
+     */
+    private void drawTires(Canvas c, boolean night, double[] tire, int[] warn, String unit) {
+        int bg = night ? 0xff212021 : 0xff4a494a;
+        int edge = night ? 0xff313031 : 0xff5a595a;
+        int warnCol = night ? 0xffff9c73 : 0xffffab88;
+        int dim = night ? 0xff8c8a86 : 0xffcbc9c4;
+        int unitCol = night ? 0xffa9a7a4 : 0xffd6d4d0;
+        for (int i = 0; i < 4; i++) {
+            boolean left = (i & 1) == 0;
+            float cy = 82f + CAR_DY + (i < 2 ? 95f : 337f) * CAR_SY;
+            // 왼쪽 칸 오른쪽 끝 = 바퀴 바깥(차 x 60), 오른쪽 칸 왼쪽 끝 = 바퀴 바깥(차 x 236). 너비 50.
+            float l = left ? 254f + 60f * CAR_SX - 50f : 254f + 236f * CAR_SX;
+            float r = l + 50f;
+            boolean hot = warn[i] == 1;
+            boolean hasNum = tire[i] > 0;
+            float half = hasNum && !unit.isEmpty() ? 19f : 14f;   // 숫자·단위 두 줄
+            rf.set(l, cy - half, r, cy + half);
+            fill.setShader(null);
+            fill.setColor(bg);
+            c.drawRoundRect(rf, 14f, 14f, fill);
+            stroke.setShader(null);
+            stroke.setPathEffect(null);
+            stroke.setStrokeWidth(hot ? 2f : 1.2f);
+            stroke.setColor(hot ? 0xffff8a5c : edge);
+            c.drawRoundRect(rf, 14f, 14f, stroke);
 
-        text.setTypeface(headOn ? SANS_BOLD : SANS);
-        text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(21f);
-        text.setColor(headOn ? 0xff9cf0df : 0xffd6d4d0);
-        c.drawText(headTxt, 36f, baseline(text, 478f, 30f), text);
-
-        text.setTypeface(brakeOn ? SANS_BOLD : SANS);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setColor(brakeOn ? 0xffffab88 : 0xffd6d4d0);
-        c.drawText(brkTxt, 747f - 109f, baseline(text, 478f, 30f), text);
+            float mid = (l + r) * 0.5f;
+            if (hasNum) {
+                String num = "bar".equals(unit) ? String.format(Locale.US, "%.1f", tire[i]) : String.valueOf(Math.round(tire[i]));
+                text.setTypeface(SANS_BOLD);
+                text.setTextAlign(Paint.Align.CENTER);
+                text.setTextSize(20f);
+                float tw = text.measureText(num);
+                if (tw > 42f) text.setTextSize(20f * 42f / tw);
+                text.setColor(hot ? warnCol : 0xffffffff);
+                c.drawText(num, mid, unit.isEmpty() ? baseline(text, cy - 13f, 26f) : baseline(text, cy - 18f, 23f), text);
+                if (!unit.isEmpty()) {
+                    text.setTypeface(SANS);
+                    text.setTextSize(12f);
+                    text.setColor(hot ? warnCol : unitCol);
+                    c.drawText(unit, mid, baseline(text, cy + 3f, 14f), text);
+                }
+            } else {
+                String label = hot ? t("저압", "Low", "Baja") : "–";
+                text.setTypeface(hot ? SANS_BOLD : SANS);
+                text.setTextAlign(Paint.Align.CENTER);
+                text.setTextSize(hot ? 18f : 20f);
+                float tw = text.measureText(label);
+                if (tw > 42f) text.setTextSize(text.getTextSize() * 42f / tw);
+                text.setColor(hot ? warnCol : dim);
+                c.drawText(label, mid, baseline(text, cy - 13f, 26f), text);
+            }
+        }
     }
 
     private void drawDock(Canvas c, boolean night, String time, String dist, String eff, String effLbl, String total) {
