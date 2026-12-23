@@ -176,6 +176,13 @@ final class ThemePrefs {
         of(context).edit().putBoolean(QUICK_WRITE, value).apply();
     }
 
+    /** 1.0.151: 로그 블랙박스(도우미가 최근 기록을 차 안에 돌려 보관). 기본 켜짐. */
+    static boolean blackBox(Context context) { return of(context).getBoolean("black_box", true); }
+
+    static void setBlackBox(Context context, boolean value) {
+        of(context).edit().putBoolean("black_box", value).apply();
+    }
+
     static void setStockWrite(Context context, boolean value) {
         of(context).edit().putBoolean(STOCK_WRITE, value).apply();
     }

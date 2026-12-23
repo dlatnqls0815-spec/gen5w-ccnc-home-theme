@@ -370,6 +370,13 @@ final class StockQuickControl {
         });
     }
 
+    /** 1.0.151: 테마 설정의 −·+. 퀵 컨트롤 막대와 같은 순정 경로로 지금 값에서 한 단계 옮긴다(자동이면 수동으로 바뀐다). */
+    void stepBrightness(int delta) {
+        int base = pendingBright.get();
+        if (base == PENDING_NONE) base = brightLevel;
+        setBrightnessLevel(Math.max(1, Math.min(100, base + delta)), true);
+    }
+
     /** 3. 화면 밝기 슬라이더(1~100, 주간 하한 10 / 야간 1): 최신값만 코얼레싱해 VideoSetupManager 로 송신 */
     void setBrightnessLevel(int level, boolean commit) {
         if (shutdown) return;

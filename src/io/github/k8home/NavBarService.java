@@ -545,9 +545,25 @@ public final class NavBarService extends Service {
         }
     };
 
+    private int tracedState = -1;
+    private String tracedForeground = "";
+
+    /** 1.0.151: 지도 위 상태가 바뀔 때만 과정 기록 한 줄(0.4초마다 불리지만 그대로면 정수·글자 비교뿐). */
+    private void traceState() {
+        String fg = cachedForeground == null ? "" : cachedForeground.getPackageName();
+        int s = (attached ? 1 : 0) | (cachedSplit ? 2 : 0) | (splitPanel != null ? 4 : 0) | (climateRail != null ? 8 : 0)
+            | (chromeHiddenForVoice ? 16 : 0) | (searchSuspended ? 32 : 0) | (voiceActive ? 64 : 0);
+        if (s == tracedState && fg.equals(tracedForeground)) return;
+        tracedState = s;
+        tracedForeground = fg;
+        Trace.put("지도 위", "앞=" + fg + " 하단바=" + attached + " 순정분할=" + cachedSplit + " 분할칸=" + (splitPanel != null)
+            + " 공조바=" + (climateRail != null) + " 음성숨김=" + chromeHiddenForVoice + " 검색=" + searchSuspended + " 음성=" + voiceActive);
+    }
+
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (sessionEnded || exitingToHome) return;
+            traceState();
             sampleStockState();
             if (!naviBound && mapInFront()) ensureMapViewConnection();
             long now = SystemClock.elapsedRealtime();
@@ -1893,6 +1909,7 @@ public final class NavBarService extends Service {
             Log.i(TAG, "ignored during guide tap: " + action);
             return;
         }
+        Trace.act("하단바", action);
         if (!sessionEnded && attached && mapInFront()) handle(action);
     }
 
@@ -1907,6 +1924,7 @@ public final class NavBarService extends Service {
             handler.post(new Runnable() {
                 @Override public void run() {
                     if (action == null) return;
+                    Trace.act("분할·시트", action);
                     if ("split-close".equals(action)) {
                         // 분할 칸 왼쪽 끝 손잡이 누름·오른쪽 밀기: 순정 ▶ 대신 전체 화면으로(사용자 요청 2026-12-01)
                         // 순정 분할이 닫히기 전에 우리 칸을 먼저 떼면 순정 화면이 잠깐 비친다(실차 test103) →

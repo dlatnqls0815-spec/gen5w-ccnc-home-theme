@@ -221,6 +221,12 @@ final class MediaKeys {
     }
 
     /** 테스터 진단 로그를 도우미가 USB 에 쓴다("ok usb0" / "local <file> ..." / "fail ..." / "" 도우미 없음). 몇 초 걸리니 UI 스레드 밖에서. */
+    /** 1.0.151: 블랙박스에 "지금 이상해요" 표시(배경 스레드에서). "ok HH:mm" / "busy" / "" */
+    static String markBug(String where) { return askHelper("mark " + where, 4000); }
+
+    /** 1.0.151: 블랙박스 켜기·끄기(배경 스레드에서). "on" / "off" / "" */
+    static String setBlackBox(boolean on) { return askHelper("blackbox " + (on ? "on" : "off"), 4000); }
+
     static String saveDiagnosticLog() {
         return saveDiagnosticLog(null);
     }
@@ -286,7 +292,7 @@ final class MediaKeys {
     }
 
     private static boolean isSafeDiagLogName(String name) {
-        return name != null && name.startsWith("K8-ccNC-log-") && name.endsWith(".txt")
+        return name != null && name.startsWith("K8-ccNC-log-") && (name.endsWith(".zip") || name.endsWith(".txt"))
             && name.length() <= 64 && name.indexOf('/') < 0 && name.indexOf('\\') < 0 && !name.contains("..");
     }
 

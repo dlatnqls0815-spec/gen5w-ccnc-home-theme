@@ -14,7 +14,7 @@ import java.io.InputStream;
  * (SETUID·SETGID 만)이라 root 셸로는 USB 에 못 쓰고 폴더 주인도 못 바꾼다(2026-12-06 실차, test149·150 실패).
  * 그래서 keys.sh 의 root 단계가 이 프로세스를 따로 띄우고, 여기서 곧바로 uid system·gid media_rw 로 내려간다.
  *
- * <p>일: 도우미가 {@link KeyHelper#USB_LOG_BOX} 에 쓴 K8-ccNC-log-*.txt 와 ".ready" 표시를 2초마다 보고,
+ * <p>일: 도우미가 {@link KeyHelper#USB_LOG_BOX} 에 쓴 K8-ccNC-log-*.zip 와 ".ready" 표시를 2초마다 보고,
  * /proc/mounts 의 첫 USB(/mnt/media_rw/usbN → /storage/usbN) 맨 위로 복사·fsync 한 뒤 "&lt;이름&gt;.result"
  * ("usbN" / "fail")로 답한다. 그 밖의 파일은 읽지 않는다. 도우미와 같은 uid 라 넘어서는 권한은 없다(그룹만 다름).
  */
@@ -34,7 +34,7 @@ public final class UsbCopier {
             String[] names = box.list();
             if (names != null) {
                 for (String name : names) {
-                    if (name.startsWith("K8-ccNC-log-") && name.endsWith(".txt.ready")) handle(box, name);
+                    if (name.startsWith("K8-ccNC-log-") && (name.endsWith(".zip.ready") || name.endsWith(".txt.ready"))) handle(box, name);
                 }
             }
             try { Thread.sleep(500); } catch (InterruptedException e) { return; }

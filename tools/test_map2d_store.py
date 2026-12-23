@@ -76,7 +76,7 @@ def main():
             'MapStoreProbe': PROBE,
         }.items():
             (root / (name + '.java')).write_text(code, encoding='utf8')
-        sources = [SRC / (n + '.java') for n in ('Map2dStore', 'Map2dData', 'UsbMounts')]
+        sources = [SRC / (n + '.java') for n in ('Map2dStore', 'Map2dData', 'Map2dParking', 'UsbMounts')]
         sources += [HERE / 'map2d_route_sim/android/util/Log.java', *root.glob('*.java')]
         subprocess.run([JAVA / 'javac', '-encoding', 'UTF-8', '-d', root, *sources], check=True)
         subprocess.run([JAVA / 'java', '-cp', root, 'io.github.k8home.MapStoreProbe'], cwd=root, check=True)

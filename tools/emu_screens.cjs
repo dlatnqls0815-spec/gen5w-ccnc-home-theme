@@ -113,6 +113,13 @@ const SCREENS = [
   ['screenlayout-home', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=home]").click();'],
   ['screenlayout-trip', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=trip]").click();'],
   ['screenlayout-clock', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=standby]").click();document.querySelector("[data-standby-options=clock]").click();'],
+  // 1.0.151: 메뉴를 6개로 묶은 뒤의 나머지 화면
+  ['screenlayout-frame', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=frame]").click();'],
+  ['screenlayout-navbar', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=navbar]").click();'],
+  ['screenlayout-buttons', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=buttons]").click();'],
+  ['screenlayout-media', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=media]").click();'],
+  ['screenlayout-general', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=profile]").click();'],
+  ['screenlayout-advanced', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=advanced]").click();document.getElementById("sl-panel-content").scrollTop=9999;'],
   ['screenlayout-split', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=split]").click();', 900],
   ['standby', 'K8Home.showPage("standby")'],
   // 1.0.19: 분할 화면 날씨(시안 A). 분할 칸을 열고 날씨 위젯까지 넘긴 뒤 순정 날씨 값(코드 5 흐린 후 갬, 18 흐린 후 눈)을 흉내 낸다.

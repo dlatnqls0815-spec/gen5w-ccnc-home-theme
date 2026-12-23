@@ -1238,6 +1238,16 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 }
 #qc-close-top { width: 30px; margin-left: 1px; }
 #qc-settings-btn { margin-right: 4px; }
+.qc-top-right { display: flex; align-items: center; }
+.qc-bug-btn {
+  height: 38px; padding: 0 14px; margin-right: 12px; border-radius: 19px; white-space: nowrap;
+  color: #e2e6ea; background: rgba(255,255,255,.10); font-size: 17px; line-height: 38px;
+}
+.qc-bug-btn:active { background: rgba(255,255,255,.22); }
+.qc-bug-btn svg {
+  width: 20px; height: 20px; margin-right: 7px; vertical-align: -4px;
+  fill: none; stroke: #ffb648; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
 .qc-icon-btn:hover, .qc-icon-btn:active { background: rgba(255,255,255,.12); }
 .qc-icon-btn .ico { width: 24px; height: 24px; stroke-width: 2; }
 .qc-grid {
@@ -2552,6 +2562,20 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .screenlayout-stage .sl-tab { font-size: 2.05vw; padding-left: 2.6vw; }
 .screenlayout-stage .sl-tab[aria-selected="true"]::before { left: .1vw; width: .8vw; height: 2.6vw; }
 .screenlayout-stage .sl-desc { margin-left: 2.32vw; margin-top: .79vw; }
+/* 1.0.151: 묶음 6개가 한 화면에, 묶음 안 항목은 가운데 칸 위쪽 작은 탭으로 */
+.screenlayout-stage { position: relative; }
+.screenlayout-stage > .sl-nav > .sl-tab { min-height: 0; height: 4.5vw; padding-top: 0; padding-bottom: 0; }
+.screenlayout-stage > .sl-sub {
+  position: absolute; left: 24.4%; top: 6px; width: 50.8%; height: 4.3vw; padding: .75vw 1.4vw 0; box-sizing: border-box;
+  border-left: 1px solid #1b1f25; border-right: 1px solid #1b1f25; white-space: nowrap;
+}
+.screenlayout-stage > .sl-sub > .sl-seg-btn { display: inline-block; height: 2.9vw; line-height: 2.9vw; padding: 0 1.5vw; margin-right: .7vw; background: #2b2c2e; border-radius: 1.45vw; font-size: 1.45vw; }
+.screenlayout-stage > .sl-sub > .sl-seg-btn[hidden] { display: none; }
+.screenlayout-stage > .sl-sub > .sl-seg-btn[aria-pressed="true"] { background: #279480; }
+.screenlayout-stage.has-sub > .sl-main { margin-top: 4.3vw; }
+.shell[data-theme-tone="day"] .screenlayout-stage > .sl-sub { border-color: rgba(24, 34, 52, .14); }
+.shell[data-theme-tone="day"] .screenlayout-stage > .sl-sub > .sl-seg-btn { background: rgba(24, 34, 52, .08); color: #4a586e; }
+.shell[data-theme-tone="day"] .screenlayout-stage > .sl-sub > .sl-seg-btn[aria-pressed="true"] { background: #279480; color: #fff; }
 .screenlayout-stage .sl-check-row, .screenlayout-stage .sl-radio-row, .screenlayout-stage .sl-row-link { min-height: 6.45vw; padding-left: 2.87vw; padding-right: 1.6vw; }
 .screenlayout-stage .check-box { width: 2.24vw; height: 2.24vw; }
 /* 0.4.59 화면구성 하위 화면(기아 D-settings_theme_standbyscreen / selectacluster.png) 대조. 기준 1920×720 환산.
@@ -2644,6 +2668,13 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .legacy .stock-settings-layout button.detail-settings-row:after { position: absolute; right: 1.2vw; top: 50%; margin-top: -1vw;
   line-height: 2vw; padding: 0; }
 .legacy .stock-settings-layout button.detail-settings-row.switch-row:after { content: none; }
+/* 1.0.151: 테마 설정도 순정 설정처럼 › 와 값은 늘 오른쪽 가운데(설명이 두 줄이면 아랫줄로 밀리던 것). */
+.legacy .screenlayout-stage button.detail-settings-row { position: relative; padding-right: 2.9vw; }
+.legacy .screenlayout-stage button.detail-settings-row:after { position: absolute; right: 1vw; top: 50%; margin: -1vw 0 0; line-height: 2vw; padding: 0; }
+.legacy .screenlayout-stage button.detail-settings-row.sl-theme-toggle[aria-expanded="true"]:after { margin: -1vw 0 0; }
+.legacy .screenlayout-stage button.detail-settings-row > output { float: none; position: absolute; right: 2.6vw; top: 50%; margin: -1vw 0 0; line-height: 2vw; white-space: nowrap; }
+.legacy .screenlayout-stage button.detail-settings-row:not(.switch-row):not(.sl-profile-row) > span:first-child { display: inline-block; max-width: 68%; }
+.legacy .screenlayout-stage button.detail-settings-row.switch-row:after { content: none; }
 /* 0.5.0-test5 ccNC 오른쪽 그림: 설명서 칸 (690,28)~(945,304)/945 = 1920 기준 x1402 y57 폭518 높이561
    → CSS 1280 기준 left 73.02vw, top 2.96vw(설정 칸 위쪽 68px 기준 -2.35vw), 26.98vw × 29.2vw. */
 .detail-settings-layout.stock-settings-layout { position: relative; }
@@ -4453,6 +4484,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-theme-tone="day"] .cc-s-confirm-d { color: #4a586e; }
 .shell[data-theme-tone="day"] .cc-s-confirm-cancel { background: #e9eef4; border-color: rgba(24, 34, 52, 0.18); color: #1b2432; }
 .shell[data-theme-tone="day"] .qc-drawer { background: #eef3f8; color: #1b2432; }
+.shell[data-theme-tone="day"] .qc-bug-btn { color: #1b2432; background: rgba(24,34,52,.08); }
+.shell[data-theme-tone="day"] .qc-bug-btn svg { stroke: #c46a00; }
 .shell[data-theme-tone="day"] .qc-top-left strong,
 .shell[data-theme-tone="day"] .qc-icon-btn { color: #1b2432; }
 .shell[data-theme-tone="day"] .qc-icon-btn:active { background: rgba(24, 34, 52, 0.10); }
@@ -5463,6 +5496,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169 .screenlayout-stage > .sl-nav { padding-left: 0; }
 .ar169 .screenlayout-stage .sl-tab { font-size: 5.467vh; padding-left: 6.933vh; }
 .ar169 .screenlayout-stage .sl-desc { margin-left: 6.187vh; margin-top: 2.107vh; }
+.ar169 .screenlayout-stage > .sl-nav > .sl-tab { min-height: 0; height: 12vh; padding-top: 0; padding-bottom: 0; }
+.ar169 .screenlayout-stage > .sl-sub { left: 24.4%; top: 6px; width: 50.8%; height: 11.467vh; padding: 2vh 3.733vh 0; }
+.ar169 .screenlayout-stage > .sl-sub > .sl-seg-btn { height: 7.733vh; line-height: 7.733vh; padding: 0 4vh; margin-right: 1.867vh; border-radius: 3.867vh; font-size: 3.867vh; }
+.ar169 .screenlayout-stage.has-sub > .sl-main { margin-top: 11.467vh; }
 .ar169 .screenlayout-stage .sl-check-row, .ar169 .screenlayout-stage .sl-radio-row, .ar169 .screenlayout-stage .sl-row-link { min-height: 17.2vh; padding-left: 7.653vh; padding-right: 4.267vh; }
 .ar169 .screenlayout-stage .check-box { width: 5.973vh; height: 5.973vh; }
 .ar169 .screenlayout-stage .sl-radio-row { padding-left: 9.333vh; }
@@ -5495,6 +5532,9 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169 .detail-settings-layout.stock-settings-layout .detail-settings-row.stock-ver-row > span:first-child { margin-right: 3.733vh; }
 .ar169 .detail-settings-layout.stock-settings-layout .detail-settings-row.stock-ver-row > output.stock-ver-val { min-width: 0; font-size: 3.68vh; }
 .ar169.legacy .stock-settings-layout button.detail-settings-row { padding-right: 6.933vh; }
+.ar169.legacy .screenlayout-stage button.detail-settings-row { padding-right: 7.733vh; }
+.ar169.legacy .screenlayout-stage button.detail-settings-row > output { right: 6.933vh; top: 50%; margin: -2.667vh 0 0; line-height: 5.333vh; }
+.ar169.legacy .screenlayout-stage button.detail-settings-row:not(.switch-row):not(.sl-profile-row) > span:first-child { max-width: 68%; }
 .ar169 .detail-settings-layout.stock-settings-layout .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; max-width: 101.333vh; }
 .ar169 .ccnc-switch-row .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; }
 .ar169 button.detail-settings-row.switch-row .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; }
@@ -5558,7 +5598,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 <script src="motion.js"></script>
 </head>
 <body>
-<div class="shell" id="shell" data-bg="blue" data-style="A" data-season="none">
+<div class="shell" id="shell" data-bg="blue" data-season="none">
   <!-- 5W Mod Blue Wallpaper Canvas -->
   <div class="wallpaper" aria-hidden="true"><canvas id="wallpaper-canvas"></canvas><div class="wallpaper-photo" id="wallpaper-photo"></div></div>
   <!-- 0.5.0-test142: 크리스마스 대기 화면 풀블리드 트리 배경(assets/xmas/standby-tree.webp, tools/xmas_standby_art.py). -->
@@ -5874,18 +5914,26 @@ button.detail-settings-row.switch-row .stock-row-note {
         <!-- E. Screen Layout Settings (Settings_screenlayout_2/3/4/7.png) -->
         <div id="stage-screenlayout" class="screenlayout-stage" hidden>
           <nav class="sl-nav" role="tablist" aria-label="ccNC 테마 설정 항목">
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="theme" aria-selected="true">화면·테마</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="frame" aria-selected="false">디지털 액자</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="split" aria-selected="false">분할 화면</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="buttons" aria-selected="false">버튼·동작</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="navbar" aria-selected="false">내비·하단바</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="media" aria-selected="false">미디어·가사</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="profile" aria-selected="false">프로필</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="advanced" aria-selected="false">고급</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="home" aria-selected="false">홈 카드</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="standby" aria-selected="false">대기 화면</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-tab="trip" aria-selected="false">주행 통계</button>
+            <button type="button" class="sl-tab" role="tab" data-sl-group="theme" aria-selected="true">화면·테마</button>
+            <button type="button" class="sl-tab" role="tab" data-sl-group="home" aria-selected="false">홈·대기 화면</button>
+            <button type="button" class="sl-tab" role="tab" data-sl-group="map" aria-selected="false">내비·분할 화면</button>
+            <button type="button" class="sl-tab" role="tab" data-sl-group="keys" aria-selected="false">버튼·미디어</button>
+            <button type="button" class="sl-tab" role="tab" data-sl-group="general" aria-selected="false">일반</button>
+            <button type="button" class="sl-tab" role="tab" data-sl-group="advanced" aria-selected="false">고급</button>
           </nav>
+          <div class="sl-sub" id="sl-sub" role="tablist" aria-label="세부 항목" hidden>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="theme" data-in="theme" aria-pressed="false">화면·테마</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="home" data-in="home" aria-pressed="false">홈 카드</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="standby" data-in="home" aria-pressed="false">대기 화면</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="frame" data-in="home" aria-pressed="false">디지털 액자</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="navbar" data-in="map" aria-pressed="false">내비·하단바</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="split" data-in="map" aria-pressed="false">분할 화면</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="buttons" data-in="keys" aria-pressed="false">버튼·동작</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="media" data-in="keys" aria-pressed="false">미디어·가사</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="profile" data-in="general" aria-pressed="false">언어·시계·프로필</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="trip" data-in="general" aria-pressed="false">주행 통계</button>
+            <button type="button" class="sl-seg-btn" role="tab" data-sl-tab="advanced" data-in="advanced" aria-pressed="false">고급</button>
+          </div>
           <div class="sl-main" id="sl-panel-content"></div>
           <div class="sl-preview"><canvas id="sl-preview-canvas"></canvas><img id="sl-frame-preview" class="frame-preview" alt="선택한 디지털 액자 사진" hidden><p class="sl-preview-caption" id="sl-frame-caption" hidden></p></div>
         </div>
@@ -5993,9 +6041,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         </button>
         <strong id="qc-heading">퀵 컨트롤</strong>
       </div>
+      <div class="qc-top-right">
+      <button type="button" class="qc-bug-btn" id="qc-bug-btn" aria-label="지금 이상해요"><svg viewBox="0 0 24 24"><path d="M12 3.5L22 20.5H2z"/><path d="M12 10v5M12 17.4v.4"/></svg><span>지금 이상해요</span></button>
       <button type="button" class="qc-icon-btn" id="qc-settings-btn" aria-label="퀵 컨트롤 편집">
         <svg class="ico" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.2 2h3.6l.6 2.6a7.7 7.7 0 0 1 2 .8l2.2-1.4 2.5 2.5-1.4 2.2c.3.6.6 1.3.8 2L23 11.3v3.4l-2.6.6a7.7 7.7 0 0 1-.8 2l1.4 2.2-2.5 2.5-2.2-1.4a7.7 7.7 0 0 1-2 .8L13.8 24h-3.6l-.6-2.6a7.7 7.7 0 0 1-2-.8l-2.2 1.4-2.5-2.5 1.4-2.2a7.7 7.7 0 0 1-.8-2L1 14.7v-3.4l2.6-.6a7.7 7.7 0 0 1 .8-2L3 6.5 5.5 4l2.2 1.4a7.7 7.7 0 0 1 2-.8L10.2 2zM12 8.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6z" transform="translate(0 -1)"/></svg>
       </button>
+      </div>
     </div>
     <div class="qc-grid" id="qc-grid">
       <div class="qc-col">
@@ -6140,7 +6191,6 @@ button.detail-settings-row.switch-row .stock-row-note {
     page: 'home',
     history: [],
     bgMode: 'dark',        // 'dark' (ccNC official) | 'blue' (5W mod wallpaper) | 'frame' (디지털 액자 대기 화면 이미지)
-    graphicStyle: 'A',     // 'A' | 'B' | 'C' (Settings_screenlayout_3.png)
     separateThemes: false, dayTheme: 'none', nightTheme: 'none',
     homeSize: 'normal', favoriteSplit: '',
     seasonTheme: 'none',   // 'none' | 'christmas' | 'capybara' | 'cheesecat' | 'citypop'
@@ -6356,7 +6406,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var qcLock = { bright: 0, brightAuto: 0, nvoice: 0, neffect: 0 };
   var qcLastVoice = 16, qcLastEffect = 14;
   var soundSection = 'premium';
-  var controls = { volume: null, maxVolume: 0, brightness: 75, bluetooth: null };
+  var controls = { volume: null, maxVolume: 0, bluetooth: null };
   var trackKnown = false;
   var mediaSettings = '';
   var routeData = {known:false, active:false, destination:'', address:'', distance:'', remaining:'', arrival:''};
@@ -7124,7 +7174,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var lastAppsCacheSig = '';
   function appsCacheSignature() {
     return [
-      state.bgMode, state.graphicStyle, state.seasonTheme, resolvedThemeTone(), state.homeThirdTile,
+      state.bgMode, state.seasonTheme, resolvedThemeTone(), state.homeThirdTile,
       state.lang || 'ko',
       hiddenTiles.join(','),
       state.appTiles.map(function (item) { return item.id; }).join(',')
@@ -7132,7 +7182,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function serializeDisplay() {
     return JSON.stringify({
-      design: 2, tiles109: true, bgMode: state.bgMode, graphicStyle: state.graphicStyle, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode, cardStyle: state.cardStyle,
+      design: 2, tiles109: true, bgMode: state.bgMode, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode, cardStyle: state.cardStyle,
       lang: state.lang || 'ko',
       standbyMode: state.standbyMode, settingsGrid6x1: state.settingsGrid6x1, clock24: state.clock24,
       standbyClock:state.standbyClock, warmth:state.warmth,
@@ -7184,7 +7234,6 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       var bg = ['blue','dark','frame'];
       if (data.design === 2 && bg.indexOf(data.bgMode) >= 0) state.bgMode = data.bgMode;
-      if (['A','B','C'].indexOf(data.graphicStyle) >= 0) state.graphicStyle = data.graphicStyle;
       if (SEASON_THEMES.indexOf(data.seasonTheme) >= 0) state.seasonTheme = data.seasonTheme;
       if (THEME_LIGHT_MODES.indexOf(data.themeLightMode) >= 0) state.themeLightMode = data.themeLightMode;
       state.separateThemes = data.separateThemes === true;
@@ -7987,13 +8036,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       return;
     }
     var grad = ctx.createLinearGradient(0, 0, w, h);
-    if (state.graphicStyle === 'B') {
-      grad.addColorStop(0, '#1e3c4c'); grad.addColorStop(0.5, '#2b5f72'); grad.addColorStop(1, '#102430');
-    } else if (state.graphicStyle === 'C') {
-      grad.addColorStop(0, '#2a243e'); grad.addColorStop(0.5, '#483f68'); grad.addColorStop(1, '#171426');
-    } else {
-      grad.addColorStop(0, '#4a77a8'); grad.addColorStop(0.48, '#7eb0da'); grad.addColorStop(1, '#2b4c73');
-    }
+    grad.addColorStop(0, '#4a77a8'); grad.addColorStop(0.48, '#7eb0da'); grad.addColorStop(1, '#2b4c73');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
@@ -9017,12 +9060,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   /* 기아 ccNC 전체 메뉴 실차 사진(2026-12-03)처럼 칸마다 크게 비스듬한 면 1~2개. 칸 자리(0~5)마다 모양이 다르고
-     색은 그래픽 스타일(A 올리브·녹청·적갈, B 청록·남색, C 보라·자주)을 따른다. 반투명 다각형 두세 개라 그리기는 가볍다. */
-  var TILE_FACET_COLORS = {
-    A: ['#7a7442', '#2f6b66', '#8a4a2c', '#56677c', '#a0662e', '#3f6a4a'],
-    B: ['#2f6b7e', '#3b4f78', '#2a7a6c', '#56708a', '#24506a', '#3f8a8a'],
-    C: ['#5d4580', '#7a3f6e', '#3f4a82', '#8a4f7a', '#4f3a6e', '#6c5a96']
-  };
+     색은 올리브·녹청·적갈. 반투명 다각형 두세 개라 그리기는 가볍다. */
+  var TILE_FACET_COLORS = ['#7a7442', '#2f6b66', '#8a4a2c', '#56677c', '#a0662e', '#3f6a4a'];
   // [색 번호, 진하기, 진한 쪽 x,y, 옅은 쪽 x,y, 꼭짓점들...] (칸 너비·그림 칸 높이 1 기준)
   var TILE_FACETS = [
     [[0, .55, 1, .2, 0, .9, 0, .58, 1, .16, 1, .62, 0, 1.02], [1, .5, 0, 1, 1, .7, 0, .86, 1, .7, 1, 1.02, 0, 1.02]],
@@ -9043,7 +9082,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     return cached;
   }
   function drawTileFacets(ctx, w, h, col) {
-    var colors = TILE_FACET_COLORS[state.graphicStyle] || TILE_FACET_COLORS.A;
+    var colors = TILE_FACET_COLORS;
     var facets = TILE_FACETS[col % TILE_FACETS.length];
     for (var i = 0; i < facets.length; i++) {
       var f = facets[i];
@@ -9073,7 +9112,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     return cachedDeckWidth;
   }
   function appsContainerSig(deckW) {
-    return (deckW || 0) + '|' + state.graphicStyle + '|' + state.seasonTheme + '|' + (isThemeDay() ? 'd' : 'n') + '|' + state.cardStyle + '|' + state.projection + '|' + (hasSeasonTheme() ? xmasTileImgGen : 0);
+    return (deckW || 0) + '|' + state.seasonTheme + '|' + (isThemeDay() ? 'd' : 'n') + '|' + state.cardStyle + '|' + state.projection + '|' + (hasSeasonTheme() ? xmasTileImgGen : 0);
   }
   function paintAppTiles(container) {
     var rootEl = container || appsPanelFor(state.page) || document.getElementById('view-apps');
@@ -9321,7 +9360,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var artIdx = xmasArtIndexForTile(tid, colIdx);
       ready = ':' + artIdx + (getXmasTileImg(artIdx) ? ':1' : ':0');
     }
-    return Math.round(w) + 'x' + Math.round(h) + state.graphicStyle + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + ':' + state.cardStyle + ready;
+    return Math.round(w) + 'x' + Math.round(h) + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + ':' + state.cardStyle + ready;
   }
 
   function paintTileCanvas(c, optW, optH) {
@@ -9333,7 +9372,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       var xmas = hasSeasonTheme();
       var artIdx = xmas ? xmasArtIndexForTile(tileId, colIdx) : -1;
       var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
-      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + state.graphicStyle + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + ':' + state.cardStyle + (xmas ? ':' + artIdx + (xmasImg ? ':1' : ':0') : ''));
+      c.setAttribute('data-painted-size', Math.round(info.w) + 'x' + Math.round(info.h) + ':' + state.seasonTheme + (isThemeDay() ? ':d' : ':n') + ':' + state.cardStyle + (xmas ? ':' + artIdx + (xmasImg ? ':1' : ':0') : ''));
       var ctx = info.ctx, w = info.w, h = info.h;
       var cut = chamferCutPx();
       ctx.clearRect(0, 0, w, h);
@@ -13405,11 +13444,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       slider.value = controls.volume === null ? 0 : controls.volume;
       document.getElementById('theme-mute').textContent = controls.volume === 0 ? '음소거 해제' : '음소거';
     }
-    if (brightness) brightness.textContent = controls.brightness < 0 ? '기기 설정' : controls.brightness + '%';
-    var brightnessMode = document.getElementById('theme-brightness-mode');
-    if (brightnessMode) brightnessMode.textContent = controls.brightness < 0 ? '켜짐' : '꺼짐';
-    var brightnessRange = document.getElementById('theme-brightness-range');
-    if (brightnessRange && brightnessRange !== document.activeElement) brightnessRange.value = controls.brightness < 0 ? 75 : controls.brightness;
+    // 1.0.151: 차 화면 밝기는 순정(마이컴)이 정해 안드로이드 창 밝기로는 바뀌지 않는다. 퀵 컨트롤과 같은 순정 값을 보이고 바꾼다.
+    if (brightness) {
+      brightness.textContent = qcState.brightAvailable === false ? '–' : qcState.brightAuto ? i18nT('자동') : qcState.brightLevel + '%';
+      var brightAutoBtn = document.querySelector('[data-host="brightness-reset"]');
+      if (brightAutoBtn) brightAutoBtn.setAttribute('aria-pressed', String(!!qcState.brightAuto));
+    }
     if (bluetooth) bluetooth.textContent = controls.bluetooth === null ? '블루투스 상태 대기' :
       controls.bluetooth ? '블루투스 켜짐' : '블루투스 꺼짐';
     var connectionRows = {'bt-call':phoneData.calls.join(', '), 'bt-audio':phoneData.audio.join(', '),
@@ -13514,7 +13554,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   // 한 기기에 한 개. 개인 정보, 최근 기록, 차량 설정과 설치된 앱은 복사하지 않는다.
   var backupKey = 'k8-appearance-v1';
-  var appearanceKeys = ['bgMode','graphicStyle','seasonTheme','themeLightMode','cardStyle','separateThemes','dayTheme','nightTheme',
+  var appearanceKeys = ['bgMode','seasonTheme','themeLightMode','cardStyle','separateThemes','dayTheme','nightTheme',
     'standbyMode','standbyClock','clock24','warmth','homeCards','homeSize','homeThirdTile','favoriteSplit','navSplit',
     'widgets','splitOpen','touchBeep','mediaShortcuts','tiles','hiddenTiles','qcVersion','qcOrder','qcHidden'];
   function appearanceBackup(restore, button) {
@@ -13579,12 +13619,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'home') return ['home', langK, state.homeSize, state.homeCards.join(','), map2dState.on ? 1 : 0, map2dState.shown ? 1 : 0, map2dState.status || ''].join('|');
     if (tab === 'frame') return ['frame', langK, state.bgMode].join('|');
     if (tab === 'standby') return ['standby', langK, state.standbyMode, state.standbyClock, standbyClockOptions ? 1 : 0].join('|');
-    if (tab === 'theme') return ['theme', langK, state.seasonTheme, state.themeLightMode, resolvedThemeTone(), state.separateThemes ? 1 : 0, state.dayTheme, state.nightTheme, state.cardStyle, state.bgMode, state.graphicStyle, clockUses24Hours() ? 1 : 0, state.warmth.enabled ? 1 : 0, state.warmth.level, state.warmth.start, state.warmth.end, themePickerOpen ? 1 : 0, langPickerOpen ? 1 : 0].join('|');
+    if (tab === 'theme') return ['theme', langK, state.seasonTheme, state.themeLightMode, resolvedThemeTone(), state.separateThemes ? 1 : 0, state.dayTheme, state.nightTheme, state.cardStyle, state.bgMode, state.warmth.enabled ? 1 : 0, state.warmth.level, state.warmth.start, state.warmth.end, themePickerOpen ? 1 : 0].join('|');
     if (tab === 'buttons') return ['buttons', langK, flags.autoStart ? 1 : 0, flags.customKeyHome ? 1 : 0, flags.mediaKeyHub ? 1 : 0, flags.setupKeySettings ? 1 : 0, state.touchBeep ? 1 : 0].join('|');
     if (tab === 'navbar') return ['navbar', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.navBar ? 1 : 0, flags.navBarAlways ? 1 : 0, flags.corners ? 1 : 0, flags.sideClimateMode || 'off', flags.callPopupMode || 'banner', flags.voiceOverlay ? 1 : 0].join('|');
     if (tab === 'media') return ['media', langK, flags.lyrics ? 1 : 0, lyrPreNoteText(), lyrPreButton('short')].join('|');
-    if (tab === 'profile') return ['profile', langK, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
-    if (tab === 'advanced') return ['advanced', langK, flags.quickWrite ? 1 : 0, flags.soundWrite ? 1 : 0].join('|');
+    if (tab === 'profile') return ['profile', langK, langPickerOpen ? 1 : 0, clockUses24Hours() ? 1 : 0, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
+    if (tab === 'advanced') return ['advanced', langK, flags.quickWrite ? 1 : 0, flags.soundWrite ? 1 : 0, flags.blackBox !== false ? 1 : 0].join('|');
     if (tab === 'split') return ['split', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, state.favoriteSplit || '', state.navSplit.map(function (w) { return w.id + ':' + (w.enabled ? 1 : 0) + ':' + (navSplitShown(w) ? 1 : 0); }).join(',')].join('|');
     return '';
   }
@@ -13595,16 +13635,33 @@ button.detail-settings-row.switch-row .stock-row-note {
     else fadeInEl(row.nextElementSibling || row);
   }
 
+  /* 1.0.151: 왼쪽 메뉴 11개(한 화면에 5개만 보임)를 6개로 묶었다. 묶음 안 항목은 가운데 위 작은 탭으로 바꾼다. */
+  var slGroupLast = {};
+  function slGroupOf(tab) {
+    var el = document.querySelector('[data-sl-tab="' + tab + '"]');
+    return el ? el.getAttribute('data-in') : 'theme';
+  }
+
   function renderScreenLayoutStage() {
     if (!slTabsCache) slTabsCache = document.querySelectorAll('[data-sl-tab]');
-    var activeTabEl = null;
+    var activeTabEl = null, slGroup = slGroupOf(state.slTab), inGroup = 0;
+    slGroupLast[slGroup] = state.slTab;
+    for (var gi = 0; gi < slTabsCache.length; gi++) if (slTabsCache[gi].getAttribute('data-in') === slGroup) inGroup++;
     for (var i = 0; i < slTabsCache.length; i++) {
       var tabEl = slTabsCache[i];
       var tabOn = tabEl.getAttribute('data-sl-tab') === state.slTab;
       var wantSel = String(tabOn);
-      if (tabEl.getAttribute('aria-selected') !== wantSel) tabEl.setAttribute('aria-selected', wantSel);
-      if (tabOn) activeTabEl = tabEl;
+      if (tabEl.getAttribute('aria-pressed') !== wantSel) tabEl.setAttribute('aria-pressed', wantSel);
+      tabEl.hidden = tabEl.getAttribute('data-in') !== slGroup;
     }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sl-group]'), function (g) {
+      var on = g.getAttribute('data-sl-group') === slGroup;
+      g.setAttribute('aria-selected', String(on));
+      if (on) activeTabEl = g;
+    });
+    var subBar = document.getElementById('sl-sub');
+    subBar.hidden = inGroup < 2;
+    subBar.parentNode.classList[inGroup < 2 ? 'remove' : 'add']('has-sub');
     // 1.0.9: 탭이 많아 목록이 밀리므로, 고른 탭이 가려져 있으면 다음 프레임에 보이게 한다(루프 내 강제 동기 레이아웃 방지).
     scheduleSlTabScroll(activeTabEl);
     var panel = document.getElementById('sl-panel-content');
@@ -13722,19 +13779,16 @@ button.detail-settings-row.switch-row .stock-row-note {
         return h + '</div>';
       };
       var tabDesc = {
-        theme: '테마 화면의 색, 배경, 밝기, 언어와 시계를 설정합니다.',
+        theme: '테마 화면의 색, 모양과 밝기를 설정합니다.',
         buttons: '차량 버튼과 테마 단추의 동작을 설정합니다.',
         navbar: flags.extensionBar ? '지도에서는 확장팩 하단바를 사용합니다. 기본 설정은 그대로 보관됩니다.' :
           '순정 내비와 순정 화면 위에 띄우는 ccNC 하단바를 설정합니다.',
         media: '음악 화면의 가사를 설정합니다.',
-        profile: '홈 왼쪽 위 운전자 이름 옆에 보일 프로필 사진을 고릅니다. 운전자 전환과 이름은 순정 사용자 프로필에서 바꿉니다.',
+        profile: '언어, 시계 표기와 프로필 사진을 설정합니다.',
         advanced: '순정 기능을 테마에서 바로 제어하는 고급 설정입니다.'
       }[state.slTab];
       var body = '<p class="sl-desc">' + tabDesc + '</p>';
       if (state.slTab === 'theme') {
-        var curLangLabel = window.K8I18N ? window.K8I18N.langLabel(state.lang || 'ko') : '한국어';
-        if (langPickId() === 'auto') curLangLabel = i18nT('자동') + ' (' + curLangLabel + ')';
-        var is24 = clockUses24Hours();
         body +=
           '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-christmas" data-no-switch="1" aria-expanded="' +
           themePickerOpen + '"><span>디스플레이 테마</span><output>' + (SEASON_LABELS[state.seasonTheme] || '꺼짐') + '</output></button>' +
@@ -13752,26 +13806,16 @@ button.detail-settings-row.switch-row .stock-row-note {
           }).join('') + '</div></div>' +
           '<button type="button" class="detail-settings-row sl-nav-row" data-local="toggle-bg"><span>테마 배경</span><output>' +
           (BG_LABELS[state.bgMode] || BG_LABELS.dark) + (hasSeasonTheme() ? ' (' + (SEASON_LABELS[state.seasonTheme] || '테마') + ' 우선)' : '') + '</output></button>' +
-          '<div class="detail-settings-row"><span>테마 그래픽 스타일<small class="stock-row-note">테마 배경과 전체 메뉴 타일의 색감</small></span><div class="sl-seg-group">' +
-          ['A', 'B', 'C'].map(function (g) {
-            return '<button type="button" class="sl-seg-btn" data-gstyle="' + g + '" aria-pressed="' + (state.graphicStyle === g) + '">Style ' + g + '</button>';
-          }).join('') + '</div></div>' +
-          '<div class="detail-settings-row"><span>테마 화면 밝기<small class="stock-row-note">자동 = 순정 밝기(주간·야간)를 따름</small></span><div>' +
+          '<div class="detail-settings-row"><span>화면 밝기</span><div>' +
           slExternal('brightness-down', '−') + '<output id="theme-brightness"></output>' + slExternal('brightness-up', '+') +
           slExternal('brightness-reset', '자동') + '</div></div>' +   // 1.0.9: 디스플레이 화면 삭제로 되돌릴 곳이 없어짐(검수)
-          '<div class="detail-settings-row"><span>테마 시계 표기</span><div class="sl-seg-group">' +
-          '<button type="button" class="sl-seg-btn" data-clock="24" aria-pressed="' + is24 + '">24시간</button>' +
-          '<button type="button" class="sl-seg-btn" data-clock="12" aria-pressed="' + (!is24) + '">12시간</button></div></div>' +
           switchRow('data-local="toggle-warmth"', 'theme-warmth-out', '테마 블루라이트 차단', state.warmth.enabled,
             '정해 둔 시간에 테마 화면을 따뜻한 색으로 덮습니다. 순정 화면에는 순정 블루라이트 설정을 씁니다.') +
           (state.warmth.enabled ?
             '<div class="detail-settings-row"><span>색온도</span><input id="warmth-level" type="range" min="1" max="5" value="' + state.warmth.level + '"></div>' +
             '<div class="detail-settings-row"><span>시간</span><div class="warmth-timing">' +
             '<input id="warmth-start" type="time" aria-label="시작 시간" value="' + state.warmth.start + '"> ~ ' +
-            '<input id="warmth-end" type="time" aria-label="종료 시간" value="' + state.warmth.end + '"></div></div>' : '') +
-          '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-lang" data-no-switch="1" aria-expanded="' +
-          langPickerOpen + '"><span>언어 / Language / Idioma</span><output id="theme-lang-out">' + curLangLabel + '</output></button>' +
-          (langPickerOpen ? pickList('언어', LANG_LIST, 'data-lang-pick', langPickId()) : '');
+            '<input id="warmth-end" type="time" aria-label="종료 시간" value="' + state.warmth.end + '"></div></div>' : '');
       } else if (state.slTab === 'buttons') {
         body +=
           switchRow('data-host="auto-start-toggle"', 'theme-auto-start', '시동 후 자동 실행', flags.autoStart) +
@@ -13789,7 +13833,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           body += slExternal('extension-bar', '<span>확장팩 하단바 설정</span>', 'detail-settings-row');
           if (flags.extensionPanel) body += slExternal('extension-widgets', '<span>분할 위젯 설정</span>', 'detail-settings-row');
         } else {
-          body += switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '순정 내비에서 ccNC 하단바 시험', flags.navBar) +
+          body += switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '내비에 ccNC 하단바 표시', flags.navBar) +
             switchRow('data-host="nav-bar-always-toggle"', 'theme-nav-bar-always', '내비에서 하단바 항상 표시', flags.navBarAlways,
               '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.') +
             '<button type="button" class="detail-settings-row" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">분할화면 열림 시 세로 공조바(94px)를 표시하고 하단바 비율을 전환합니다(또는 HMG 공조바 연동).</small></span><output id="theme-side-climate">' +
@@ -13807,6 +13851,16 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<div class="detail-settings-row lyr-pre-row"><span>가사 미리 받기<small class="stock-row-note lyr-pre-note">' +
           lyrKw(lyrPreNoteText()) + '</small></span>' + lyrPreButton('short') + '</div>';
       } else if (state.slTab === 'profile') {
+        var curLangLabel = window.K8I18N ? window.K8I18N.langLabel(state.lang || 'ko') : '한국어';
+        if (langPickId() === 'auto') curLangLabel = i18nT('자동') + ' (' + curLangLabel + ')';
+        var is24 = clockUses24Hours();
+        body +=
+          '<button type="button" class="detail-settings-row sl-nav-row sl-theme-toggle" data-local="toggle-lang" data-no-switch="1" aria-expanded="' +
+          langPickerOpen + '"><span>언어 / Language / Idioma</span><output id="theme-lang-out">' + curLangLabel + '</output></button>' +
+          (langPickerOpen ? pickList('언어', LANG_LIST, 'data-lang-pick', langPickId()) : '') +
+          '<div class="detail-settings-row"><span>테마 시계 표기</span><div class="sl-seg-group">' +
+          '<button type="button" class="sl-seg-btn" data-clock="24" aria-pressed="' + is24 + '">24시간</button>' +
+          '<button type="button" class="sl-seg-btn" data-clock="12" aria-pressed="' + (!is24) + '">12시간</button></div></div>';
         for (var dp = 0; dp < 2; dp++) {
           var pic = photo['profile' + dp];
           body += '<button type="button" class="detail-settings-row sl-profile-row" data-host="photo-profile' + dp + '">' +
@@ -13823,8 +13877,10 @@ button.detail-settings-row.switch-row .stock-row-note {
             '퀵 컨트롤의 화면 끄기·밝기·안내 음량·음성 메모·후석 취침 모드를 5W 순정 기능으로 직접 제어합니다. 끄면 해당 순정 화면을 엽니다.') +
           switchRow('data-host="sound-write-toggle"', 'theme-sound-write', '퀵 컨트롤 안내 음량 직접 변경', flags.soundWrite,
             '퀵 컨트롤의 내비 안내 음량·효과음 음량을 순정 설정을 열지 않고 바로 바꿉니다.') +
-          // 테스터: 문제가 생긴 직후 누르면 도우미가 차 로그를 USB 에 K8-ccNC-log-날짜.txt 로 저장한다.
-          slExternal('save-log', '<span>진단 로그 USB에 저장<small class="stock-row-note">문제가 생긴 직후 USB를 꽂고 누르세요. 블루투스 기기 이름 같은 정보가 들어갈 수 있습니다.</small></span>', 'detail-settings-row');
+          switchRow('data-host="blackbox-toggle"', 'theme-blackbox', '로그 블랙박스', flags.blackBox !== false,
+            '테마가 한 일을 차 안에 계속 기록해 둡니다(최대 8MB, 오래된 것부터 지움). 버그를 나중에 저장해도 찾을 수 있습니다.') +
+          // 테스터: 도우미가 블랙박스·차 로그·표시한 화면을 USB 에 K8-ccNC-log-날짜.zip 한 파일로 저장한다.
+          slExternal('save-log', '<span>진단 로그 USB에 저장<small class="stock-row-note">나중에 저장해도 됩니다. 전화번호·위치·내비 기록의 한글은 가립니다. 표시한 화면 사진은 전달 전에 확인하세요.</small></span>', 'detail-settings-row');
       }
       panel.innerHTML = body;
       updateControlLabels();
@@ -13851,11 +13907,6 @@ button.detail-settings-row.switch-row .stock-row-note {
         else if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
         else if (b.getAttribute('data-lang-pick')) {
           pickThemeLanguage(b.getAttribute('data-lang-pick'));
-        } else if (b.getAttribute('data-gstyle')) {
-          state.graphicStyle = b.getAttribute('data-gstyle');
-          shell.setAttribute('data-style', state.graphicStyle);
-          drawWallpaper(); invalidateAppsCache();
-          saveDisplay(); renderScreenLayoutStage();
         } else if (b.getAttribute('data-clock')) {
           state.clock24 = b.getAttribute('data-clock') === '24';
           saveDisplay(); updateClock(); renderScreenLayoutStage();
@@ -14113,7 +14164,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var clockEl = document.getElementById('clock-text');
     var previewKind = mini ? 'mini' : (state.slTab === 'split' || state.slTab === 'cluster' || state.slTab === 'frame' || state.slTab === 'standby' ? state.slTab : 'default');
     var pKey = [
-      previewKind, cw, ch, state.graphicStyle,
+      previewKind, cw, ch,
       mini ? [state.seasonTheme, resolvedThemeTone(), state.bgMode, state.cardStyle, state.homeSize, state.homeCards.join(','), state.homeThirdTile, state.dest || '', wallpaperPhotoSrc || '', topDateEl ? topDateEl.textContent : '', clockEl ? clockEl.textContent : '', state.lang || 'ko'].join(':') :
       (previewKind === 'standby' ? [state.standbyMode, state.standbyClock, state.seasonTheme, resolvedThemeTone()].join(':') : '')
     ].join('|');
@@ -14156,8 +14207,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       arrow(w * 0.425, by + bh * 0.80, by + bh + h * .14, true);
       arrow(w * 0.535, by + bh * 0.78, by + bh + h * .12, false);
     } else if (state.slTab === 'cluster') {
-      // ccNC_D-settings_theme_cluster.png: 겹친 선화 패널 2장 + 양옆 곡선 화살표(Style A/B/C 악센트 색)
-      var accent = state.graphicStyle === 'B' ? '#3ca0d8' : state.graphicStyle === 'C' ? '#c98856' : '#2bb79b';
+      // ccNC_D-settings_theme_cluster.png: 겹친 선화 패널 2장 + 양옆 곡선 화살표
+      var accent = '#2bb79b';
       var rRect = function (x, y, rw, rh, r) {
         ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + rw - r, y); ctx.quadraticCurveTo(x + rw, y, x + rw, y + r);
         ctx.lineTo(x + rw, y + rh - r); ctx.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
@@ -16182,7 +16233,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (wasShown !== map2dState.shown) discardOldMapSnapshot();
       syncMap2dRow();
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox) {
       var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel;
       var scMode = sideClimateMode === 'rail' || sideClimateMode === true ? 'rail' : sideClimateMode === 'align' ? 'align' : 'off';
       var cpMode = callPopupMode === 'split' ? 'split' : callPopupMode === 'off' ? 'off' : 'banner';
@@ -16191,7 +16242,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         customKeyHome:customKeyHome === true, navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false,
         mediaKeyHub:mediaKeyHub !== false, setupKeySettings:setupKeySettings !== false, extensionBar:extensionBar === true,
         extensionPanel:extensionPanel === true, sideClimateMode:scMode,
-        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false };
+        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false };
       qcState.quickWrite = flags.quickWrite;
       qcState.soundWrite = flags.soundWrite;
       if (!flags.quickWrite) { qcLock.bright = 0; qcLock.brightAuto = 0; qcLock.nvoice = 0; qcLock.neffect = 0; }
@@ -16214,6 +16265,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (setupKeyOut) setupKeyOut.textContent = i18nT(flags.setupKeySettings ? '켜짐' : '꺼짐');
       var soundOut = document.getElementById('theme-sound-write');
       if (soundOut) soundOut.textContent = i18nT(flags.soundWrite ? '켜짐' : '꺼짐');
+      var boxOut = document.getElementById('theme-blackbox');
+      if (boxOut) boxOut.textContent = i18nT(flags.blackBox ? '켜짐' : '꺼짐');
       var quickOut = document.getElementById('theme-quick-write');
       if (quickOut) quickOut.textContent = i18nT(flags.quickWrite ? '켜짐' : '꺼짐');
       if (state.page === 'settings' && settingsSection === 'sound') renderSettingsControls();
@@ -16631,9 +16684,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         statusesWhenIdle();
       }
     },
-    controlsChanged: function (volume, maxVolume, brightness, bluetooth) {
+    controlsChanged: function (volume, maxVolume, bluetooth) {
       var changed = controls.bluetooth !== bluetooth;
-      controls = { volume:volume, maxVolume:maxVolume, brightness:brightness, bluetooth:bluetooth };
+      controls = { volume:volume, maxVolume:maxVolume, bluetooth:bluetooth };
       renderTopStatus();
       state.devices[0] = bluetooth === null ? '블루투스 상태 대기' : bluetooth ? '블루투스 켜짐' : '블루투스 꺼짐';
       document.getElementById('top-bluetooth-label').textContent =
@@ -16716,6 +16769,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (typeof data.wifiLevel === 'number' && !isNaN(data.wifiLevel)) qcState.wifiLevel = Math.round(data.wifiLevel);
       renderQuickControlState();
       renderTopStatus();
+      if (state.page === 'screenlayout' && state.slTab === 'theme') updateControlLabels();
     },
     phoneChanged: function (callDevices, audioDevices, callState, caller, source) {
       var parsedCalls = parseHostJson(callDevices, []);
@@ -17453,6 +17507,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!qcDraft) closeQuickDrawer();
   });
   document.getElementById('qc-close-bottom').addEventListener('click', closeQuickDrawer);
+  // 1.0.151: 이상한 순간의 시각·화면을 블랙박스에 표시한다(USB 는 나중에). 퀵 컨트롤을 먼저 닫아 그 아래 화면이 찍히게 한다.
+  document.getElementById('qc-bug-btn').addEventListener('click', function () {
+    closeQuickDrawer(true);
+    if (inVehicle) host('bug-mark');
+    else showNotice('이상한 순간 표시는 차량에서 됩니다.');
+  });
   document.getElementById('qc-settings-btn').addEventListener('click', function () {
     if (qcDraft) closeQuickEditor();
     else showQuickEditor();
@@ -17714,9 +17774,18 @@ button.detail-settings-row.switch-row .stock-row-note {
       var changedTab = state.slTab !== t.getAttribute('data-sl-tab');
       state.slTab = t.getAttribute('data-sl-tab');
       document.getElementById('sl-panel-content').scrollTop = 0;
-      if (state.slTab !== 'theme') { themePickerOpen = false; langPickerOpen = false; }
+      if (state.slTab !== 'theme') themePickerOpen = false;
+      if (state.slTab !== 'profile') langPickerOpen = false;
       renderScreenLayoutStage();
       if (changedTab) fadeInEl(document.getElementById('sl-panel-content'));
+    });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-sl-group]'), function (g) {
+    g.addEventListener('click', function () {
+      var name = g.getAttribute('data-sl-group');
+      if (slGroupOf(state.slTab) === name) return;
+      document.querySelector('[data-sl-tab="' + (slGroupLast[name] || document.querySelector('[data-in="' + name + '"]').getAttribute('data-sl-tab')) + '"]').click();
     });
   });
 
@@ -18858,7 +18927,6 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
     }
     shell.setAttribute('data-bg', state.bgMode);
-    shell.setAttribute('data-style', state.graphicStyle);
     shell.setAttribute('data-season', state.seasonTheme);
     releaseXmasTileImages();
     drawWallpaper();
@@ -18872,7 +18940,6 @@ button.detail-settings-row.switch-row .stock-row-note {
 
   updateClock();
   shell.setAttribute('data-bg', state.bgMode);
-  shell.setAttribute('data-style', state.graphicStyle);
   shell.setAttribute('data-season', state.seasonTheme);
   applyCardStyleClass();
   window.setInterval(function () { if (!document.hidden) updateClock(); }, 10000);
