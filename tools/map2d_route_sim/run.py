@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(HERE / 'RouteSim.java', pkg)
     if a.probe:
         shutil.copy(a.probe, pkg)
+        if Path(a.probe).stem == 'LineSim':   # 같은 GPS 흉내를 쓴다
+            shutil.copy(HERE / 'MatchSim.java', pkg)
     (t / 'src/android/util').mkdir(parents=True)
     shutil.copy(HERE / 'android/util/Log.java', t / 'src/android/util')
     (t / 'src/android/content').mkdir(parents=True)

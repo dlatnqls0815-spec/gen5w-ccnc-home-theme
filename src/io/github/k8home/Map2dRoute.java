@@ -1153,6 +1153,72 @@ final class Map2dRoute {
         return bestD2 == Double.MAX_VALUE ? Double.MAX_VALUE : Math.sqrt(bestD2) * mpu;
     }
 
+    /** 1.0.154: 차 바로 앞 이만큼(m)에서 두 안내선을 견준다. / 이만큼 벌어지면 다른 길. */
+    static double AGREE_AHEAD_M = 600, AGREE_OFF_M = 15;
+
+    /**
+     * 1.0.154: 목적지까지 직접 찾은 선(plan)이 순정 회전 안내를 따라간 선(near)과 차 바로 앞에서 다른 길로 가나.
+     * 둘이 갈리면 거의 늘 plan 이 틀렸다(PC LineSim: 옆 골목으로 샌 시간의 약 90% 에서 near 는 맞음). near 를 25 m 간격으로
+     * 걸으며 plan 에서 AGREE_OFF_M 넘게 벗어난 자리가 이어서 둘이면 참. 객체를 만들지 않는다. 1초에 한 번.
+     */
+    static boolean leavesNearLine(float[] near, double nox, double noy, float[] plan, double pox, double poy,
+            double x, double y, double mpu) {
+        if (near == null || plan == null || near.length < 4 || plan.length < 4) return false;
+        int n = near.length / 2, m = plan.length / 2;
+        int ni = nearestSeg(near, n, x - nox, y - noy), pi = nearestSeg(plan, m, x - pox, y - poy);
+        // plan 은 차 앞 AGREE_AHEAD_M + 여유까지만 본다
+        int pe = pi + 1;
+        double acc = 0, cap = (AGREE_AHEAD_M + 150) / mpu;
+        while (pe < m && acc < cap) {
+            acc += hyp(plan[pe * 2] - plan[pe * 2 - 2], plan[pe * 2 + 1] - plan[pe * 2 - 1]);
+            pe++;
+        }
+        double off = AGREE_OFF_M / mpu, off2 = off * off, step = 25 / mpu, left = AGREE_AHEAD_M / mpu, carry = 0;
+        int run = 0;
+        double ax = near[ni * 2], ay = near[ni * 2 + 1];
+        {   // 차 자리부터
+            double dx = near[ni * 2 + 2] - ax, dy = near[ni * 2 + 3] - ay, dd = dx * dx + dy * dy;
+            double t = dd <= 0 ? 0 : ((x - nox - ax) * dx + (y - noy - ay) * dy) / dd;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            ax += t * dx;
+            ay += t * dy;
+        }
+        for (int i = ni + 1; i < n && left > 0; i++) {
+            double bx = near[i * 2], by = near[i * 2 + 1], len = hyp(bx - ax, by - ay), t = carry;
+            for (; t <= len && t <= left; t += step) {
+                double f = len <= 0 ? 0 : t / len, qx = ax + (bx - ax) * f + nox - pox, qy = ay + (by - ay) * f + noy - poy;
+                boolean far = true;
+                for (int j = pi; j + 1 < pe && far; j++) {
+                    double cx = plan[j * 2], cy = plan[j * 2 + 1], ex = plan[j * 2 + 2] - cx, ey = plan[j * 2 + 3] - cy, ee = ex * ex + ey * ey;
+                    double u = ee <= 0 ? 0 : ((qx - cx) * ex + (qy - cy) * ey) / ee;
+                    u = u < 0 ? 0 : u > 1 ? 1 : u;
+                    double gx = cx + u * ex - qx, gy = cy + u * ey - qy;
+                    if (gx * gx + gy * gy <= off2) far = false;
+                }
+                run = far ? run + 1 : 0;
+                if (run >= 2) return true;
+            }
+            carry = t - len;
+            left -= len;
+            ax = bx;
+            ay = by;
+        }
+        return false;
+    }
+
+    private static int nearestSeg(float[] p, int n, double x, double y) {
+        int best = 0;
+        double bd = Double.MAX_VALUE;
+        for (int i = 0; i + 1 < n; i++) {
+            double ax = p[i * 2], ay = p[i * 2 + 1], dx = p[i * 2 + 2] - ax, dy = p[i * 2 + 3] - ay, dd = dx * dx + dy * dy;
+            double t = dd <= 0 ? 0 : ((x - ax) * dx + (y - ay) * dy) / dd;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            double ex = ax + t * dx - x, ey = ay + t * dy - y, d = ex * ex + ey * ey;
+            if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+
     /** Math.hypot 보다 빠른 길이(좌표가 작아 넘침 걱정 없음). */
     static double hyp(double dx, double dy) {
         return Math.sqrt(dx * dx + dy * dy);

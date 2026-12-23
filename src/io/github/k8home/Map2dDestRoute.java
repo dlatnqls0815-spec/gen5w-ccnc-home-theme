@@ -562,6 +562,40 @@ final class Map2dDestRoute {
         return best;
     }
 
+    /** 1.0.154: 맞춘 도로가 아닌 곳에서 출발하는 길에 얹는 비용(초). */
+    static float OFF_ROAD_START_S = 6f;
+
+    /** 1.0.154: startRoadId 도로에서 (cx,cy) 에 가장 가깝고 방향이 맞는 구간 위에 출발점을 끼워 넣는다. 없으면 -1. */
+    private static int insertStart(CorridorGraph g, double cx, double cy, float headingDeg, double mpu, int roadId) {
+        int bestE = -1;
+        double bestD = 12.0 / mpu, bx = 0, by = 0;
+        final int nodes = g.nodeCount;
+        for (int u = 0; u < nodes; u++) {
+            for (int e = g.head[u]; e >= 0; e = g.eNext[e]) {
+                if (g.eRoadId[e] != roadId) continue;
+                int v = g.eTo[e];
+                double ax = g.nodeX[u], ay = g.nodeY[u], dx = g.nodeX[v] - ax, dy = g.nodeY[v] - ay, dd = dx * dx + dy * dy;
+                if (dd <= 0) continue;
+                double t = ((cx - ax) * dx + (cy - ay) * dy) / dd;
+                t = t < 0 ? 0 : t > 1 ? 1 : t;
+                double qx = ax + t * dx, qy = ay + t * dy, d = Map2dRoute.hyp(qx - cx, qy - cy);
+                if (d >= bestD) continue;
+                if (Math.abs(Map2dRoute.angleDiff(Map2dRoute.bearing(ax, ay, ax + dx, ay + dy), headingDeg)) > 60) continue;
+                bestD = d;
+                bestE = e;
+                bx = qx;
+                by = qy;
+            }
+        }
+        if (bestE < 0) return -1;
+        int to = g.eTo[bestE];
+        int id = g.internNode((int) Math.round(bx), (int) Math.round(by));
+        if (id == to || g.head[id] >= 0) return id;   // 마침 꼭짓점 위
+        float du = (float) Map2dRoute.hyp(g.nodeX[to] - bx, g.nodeY[to] - by);
+        g.addEdge(id, to, du, g.eCls[bestE], g.eFlags[bestE], roadId, g.eName[bestE]);
+        return id;
+    }
+
     /** A* 탐색 결과(노드 열·총 길이 m). */
     static final class PathNodes {
         final int[] nodes;
@@ -1183,7 +1217,7 @@ final class Map2dDestRoute {
      * - 모든 회전을 맞춘 뒤(k == K) 목적지까지 직결 A* 완성
      */
     static GuidedResult guidedAstar(CorridorGraph g, double cx, double cy, float initHeading, boolean useInitHeading,
-            double mpu, int goalNode, Map2dRoute.Turn[] turns, int firstMetersOverride, double straightM) {
+            double mpu, int goalNode, Map2dRoute.Turn[] turns, int firstMetersOverride, double straightM, int onRoad) {
         if (g == null || goalNode < 0 || turns == null || turns.length == 0) return null;
         GuideTurn[] gt = buildGuideTurns(turns, firstMetersOverride, straightM);
         final int K = gt.length;
@@ -1191,6 +1225,20 @@ final class Map2dDestRoute {
 
         float[] startCosts = new float[5];
         int[] starts = findStartCandidates(g, cx, cy, mpu, initHeading, useInitHeading, gt[0], startCosts);
+        if (onRoad >= 0) {
+            // 맞춘 도로 위 자리가 첫째 후보. 나머지는 맞춤이 틀렸을 때를 위해 덤을 얹어 남긴다
+            int keep = Math.min(starts.length, startCosts.length - 1);
+            int[] ns = new int[keep + 1];
+            float[] nc = new float[startCosts.length];
+            ns[0] = onRoad;
+            for (int i = 0, k = 1; i < keep; i++) {
+                if (starts[i] == onRoad) { ns = Arrays.copyOf(ns, ns.length - 1); continue; }
+                ns[k] = starts[i];
+                nc[k++] = startCosts[i] + OFF_ROAD_START_S;
+            }
+            starts = ns;
+            startCosts = nc;
+        }
         if (starts.length == 0) return null;
 
         // 각 단계 k 에서 남은 최소 예상 거리 합(허용 휴리스틱용) 및 거리 창 미리 계산
@@ -1855,6 +1903,18 @@ final class Map2dDestRoute {
             double destX, double destY, int waypointCount, int stockTotalMeters,
             Map2dRoute.Turn[] turns, int firstMetersOverride,
             Map2dRoute.Result tracePrefix, double traceCx, double traceCy, int routeEpoch) {
+        return compute(data, cx, cy, headingDeg, useHeading, mpu, destX, destY, waypointCount, stockTotalMeters,
+            turns, firstMetersOverride, tracePrefix, traceCx, traceCy, routeEpoch, -1);
+    }
+
+    /**
+     * 1.0.154: startRoadId = 도로 맞춤(Map2dMatcher)이 믿는 지금 도로 id(모르면 -1). 이때 (cx,cy)·headingDeg 는 그 도로 위 자리·방위여야 한다.
+     * 예전엔 GPS 에서 가장 가까운 '꼭짓점'에서 출발해, 꼭짓점이 듬성듬성한 큰길을 달려도 촘촘한 옆 골목 꼭짓점에서 안내선이 시작됐다.
+     */
+    static Plan compute(Map2dData data, double cx, double cy, float headingDeg, boolean useHeading, double mpu,
+            double destX, double destY, int waypointCount, int stockTotalMeters,
+            Map2dRoute.Turn[] turns, int firstMetersOverride,
+            Map2dRoute.Result tracePrefix, double traceCx, double traceCy, int routeEpoch, int startRoadId) {
         long t0 = System.currentTimeMillis();
         if (data == null || mpu <= 0) return null;
         double straightM = Map2dRoute.hyp(destX - cx, destY - cy) * mpu;
@@ -1863,7 +1923,8 @@ final class Map2dDestRoute {
         CorridorGraph g = loadCorridor(data, cx, cy, destX, destY);
         if (g == null || g.nodeCount < 2) return null;
 
-        int startNode = nearestNode(g, cx, cy, 120.0 / mpu, headingDeg, useHeading);
+        int onRoad = startRoadId >= 0 ? insertStart(g, cx, cy, headingDeg, mpu, startRoadId) : -1;
+        int startNode = onRoad >= 0 ? onRoad : nearestNode(g, cx, cy, 120.0 / mpu, headingDeg, useHeading);
         int goalNode = nearestNode(g, destX, destY, 150.0 / mpu, 0f, false);
         if (startNode < 0 || goalNode < 0) return null;
 
@@ -1889,7 +1950,7 @@ final class Map2dDestRoute {
         int bestMatched = -1;
 
         if (turns != null && turns.length > 0) {
-            GuidedResult gr = guidedAstar(g, cx, cy, headingDeg, useHeading, mpu, goalNode, turns, firstMetersOverride, straightM);
+            GuidedResult gr = guidedAstar(g, cx, cy, headingDeg, useHeading, mpu, goalNode, turns, firstMetersOverride, straightM, onRoad);
             if (gr != null && gr.nodes.length >= 2) {
                 float[] gPts = toRelativePts(g, gr.nodes, cx, cy);
                 CheckResult cG = crossCheck(gPts, gr.names, gr.totalMeters, stockTotalMeters,

@@ -216,8 +216,11 @@ public final class MatchSim {
 
     static final class SnapLocal {
         static double dist(List<double[]> fine, int fi, double x, double y) {
+            return dist(fine, Math.max(0, fi - 40), Math.min(fine.size(), fi + 40), x, y);
+        }
+        static double dist(List<double[]> fine, int from, int to, double x, double y) {
             double best = Double.MAX_VALUE;
-            for (int i = Math.max(0, fi - 40); i < Math.min(fine.size(), fi + 40); i++) {
+            for (int i = from; i < to; i++) {
                 double[] p = fine.get(i);
                 double d = (p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y);
                 if (d < best) best = d;
