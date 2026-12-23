@@ -2352,7 +2352,7 @@ public class HomeActivity extends Activity {
             + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ","
             + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ","
             + javascriptString(ThemePrefs.sideClimateMode(this)) + "," + javascriptString(ThemePrefs.callPopupMode(this)) + ","
-            + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + "," + ThemePrefs.blackBox(this) + ");"
+            + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + "," + ThemePrefs.blackBox(this) + "," + SplitExtension.problem() + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("

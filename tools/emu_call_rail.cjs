@@ -91,7 +91,12 @@ function fakeHmg(on) {
     const r = sh('pm install -r /data/local/tmp/k8fake.apk; rm -f /data/local/tmp/k8fake.apk');
     if (!/Success/.test(r) || !/kr\.blackr\.customsplit/.test(sh('pm list packages kr.blackr'))) throw new Error('가짜 분할 모듈 설치 실패: ' + r.split('\n').pop());
     sh('mkdir -p /data/hmgapi/public /data/hmgapi/mods/custom-split-main');
-    adb('push', path.join(fakeDir, 'state.json'), '/data/hmgapi/public/state.json');
+    const st = JSON.parse(fs.readFileSync(path.join(fakeDir, 'state.json'), 'utf8'));
+    st.emu_hooks = true;   // 1.0.151: 에뮬레이터에는 HMG-API 훅이 없으므로 "켜진 차"로 표시
+    const stFile = path.join(fakeDir, '_state-on.json');
+    fs.writeFileSync(stFile, JSON.stringify(st));
+    adb('push', stFile, '/data/hmgapi/public/state.json');
+    fs.unlinkSync(stFile);
     adb('push', path.join(fakeDir, 'mod.json'), '/data/hmgapi/mods/custom-split-main/mod.json');
     sh('chmod 755 /data/hmgapi /data/hmgapi/public /data/hmgapi/mods /data/hmgapi/mods/custom-split-main');
     sh('chmod 644 /data/hmgapi/public/state.json /data/hmgapi/mods/custom-split-main/mod.json');

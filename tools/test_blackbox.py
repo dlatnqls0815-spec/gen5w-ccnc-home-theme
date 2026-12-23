@@ -18,10 +18,10 @@ public class BlackBoxTest {
   public static void main(String[] a) throws Exception {
     String p = line("15:02:17", "K8Home", "");
     check(LogMask.mask(p + "tel 010-1234-5678 / 01012345678 / +82 10 1234 5678").equals(p + "tel <전화> / <전화> / <전화>"), "전화번호 가림");
-    check(LogMask.mask(p + "dev 99:9E:E9:AF:9E:9C up").equals(p + "dev <mac> up"), "블루투스 주소 가림");
+    check(LogMask.mask(p + "dev AA:BB:CC:DD:EE:FF up").equals(p + "dev <mac> up"), "블루투스 주소 가림");
     check(LogMask.mask(p + "ip 192.168.0.12/24").equals(p + "ip <ip>/24"), "IP 가림");
     check(LogMask.mask(p + "dest-set lat=37.56651,126.97796").equals(p + "dest-set lat=37.5<위치>,126.9<위치>"), "위치 가림(약 10km 만 남김)");
-    check(LogMask.mask(p + "KNAGN4167FA123456").equals(p + "<차대번호>"), "차대번호 가림");
+    check(LogMask.mask(p + "KNAAA0000AA000000").equals(p + "<차대번호>"), "차대번호 가림");
     check(LogMask.mask(line("15:02:17", "ExSL  ", "addr 서울시 중구 세종대로 110 x")).endsWith("addr <가림> x"), "내비 기록의 주소 한글 가림");
     check(LogMask.mask(p + "곡 = 아이브 | LOVE DIVE").contains("아이브"), "테마 기록의 노래 제목은 그대로");
     String keep = p + "freq=95900 w=1826 t=1702011123456 ver=1.0.151 soc=57.5";

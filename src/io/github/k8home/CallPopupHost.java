@@ -107,6 +107,7 @@ public final class CallPopupHost extends ContentProvider {
             try { next = extras == null ? null : (android.os.ResultReceiver) extras.getParcelable("host"); }
             catch (RuntimeException ignored) { }
             synchronized (CallPopupHost.class) { noticeHost = next; noticeHostAt = next == null ? -1L : now; }
+            SplitExtension.moduleSpoke(getContext());
             Bundle reply = new Bundle();
             reply.putBoolean("safety_blocked", OverlayCoordinator.isSafetyBlocked());
             reply.putBoolean("call_active", OverlayCoordinator.isCallActive() || PopupGuardService.callActive);

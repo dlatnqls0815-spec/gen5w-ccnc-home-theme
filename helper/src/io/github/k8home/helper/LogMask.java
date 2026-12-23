@@ -42,16 +42,17 @@ final class LogMask {
 
     static String mask(String line) {
         int at = bodyAt(line);
-        int digits = 0;
+        int digits = 0, colons = 0;
         boolean mail = false, hangul = false;
         for (int i = at, n = line.length(); i < n; i++) {
             char c = line.charAt(i);
             if (c >= '0' && c <= '9') digits++;
+            else if (c == ':') colons++;
             else if (c == '@') mail = true;
             else if (c >= '가' && c <= '힣') hangul = true;
         }
         hangul = hangul && at > 0 && SPOKEN.contains(tagOf(line));
-        if (digits < 4 && !mail && !hangul) return line;   // 대부분의 줄은 여기서 끝(정규식 없이)
+        if (digits < 4 && colons < 5 && !mail && !hangul) return line;   // 대부분의 줄은 여기서 끝(정규식 없이)
         String s = line.substring(at);
         if (hangul) s = HANGUL.matcher(s).replaceAll("<가림>");
         if (digits >= 4) {
@@ -59,10 +60,10 @@ final class LogMask {
                 s = IP.matcher(s).replaceAll("<ip>");
                 s = PLACE.matcher(s).replaceAll("$1.$2<위치>");
             }
-            if (s.indexOf(':') >= 0) s = MAC.matcher(s).replaceAll("<mac>");
+            if (colons >= 5) s = MAC.matcher(s).replaceAll("<mac>");
             if (digits >= 9) s = PHONE.matcher(s).replaceAll("<전화>");
             if (s.indexOf('K') >= 0) s = VIN.matcher(s).replaceAll("<차대번호>");
-        } else if (s.indexOf(':') >= 0) {
+        } else if (colons >= 5) {
             s = MAC.matcher(s).replaceAll("<mac>");
         }
         if (mail) s = MAIL.matcher(s).replaceAll("<메일>");

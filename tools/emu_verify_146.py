@@ -25,7 +25,7 @@ SPLIT = HERE / 'k8_split'
 sys.path.insert(0, str(SPLIT))
 import overlay  # noqa: E402
 
-SDK = Path(r'C:\Users\dlatn\.local\share\android-sdk')
+SDK = Path.home() / '.local/share/android-sdk'
 JDK = Path(r'C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot')
 BT = SDK / 'build-tools' / '35.0.1'
 ANDROID = SDK / 'platforms' / 'android-19' / 'android.jar'

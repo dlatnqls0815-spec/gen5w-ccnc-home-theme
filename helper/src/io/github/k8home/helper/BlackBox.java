@@ -47,7 +47,7 @@ final class BlackBox {
     /** logcat 은 태그 앞부분만으로 고를 수 없어 모두 적는다. 빠진 것이 없는지 tools/test_blackbox.py 가 소스와 대조한다. */
     static final String[] TAGS = {
         // 테마·분할 모듈·도우미
-        "K8BlackBox", "K8Trace", "K8Diag", "K8Home", "K8HomeNavBar", "K8HomeCover", "K8HomePopup", "K8HomeMap", "K8HomeKeys", "K8HomeCorners",
+        "K8BlackBox", "K8Trace", "K8SplitExt", "K8Diag", "K8Home", "K8HomeNavBar", "K8HomeCover", "K8HomePopup", "K8HomeMap", "K8HomeKeys", "K8HomeCorners",
         "K8HomeBoot", "K8KeyHelper", "K8Bar", "K8Beep", "K8Cabin", "K8ClimateCtrl", "K8ClimateSheet", "K8CustomKey", "K8Emu",
         "K8Favorite", "K8Lyrics", "K8LyricsPre", "K8LyricsUsb", "K8Map", "K8Map2d", "K8Media", "K8MyDrive", "K8NativeWidget", "K8Overlay",
         "K8PhoneBook", "K8Playlist", "K8PopupGuard", "K8QuickControl", "K8QuickSheet", "K8Radio", "K8RadioProg", "K8Settings",

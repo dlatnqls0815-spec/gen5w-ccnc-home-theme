@@ -13625,7 +13625,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'media') return ['media', langK, flags.lyrics ? 1 : 0, lyrPreNoteText(), lyrPreButton('short')].join('|');
     if (tab === 'profile') return ['profile', langK, langPickerOpen ? 1 : 0, clockUses24Hours() ? 1 : 0, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
     if (tab === 'advanced') return ['advanced', langK, flags.quickWrite ? 1 : 0, flags.soundWrite ? 1 : 0, flags.blackBox !== false ? 1 : 0].join('|');
-    if (tab === 'split') return ['split', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, state.favoriteSplit || '', state.navSplit.map(function (w) { return w.id + ':' + (w.enabled ? 1 : 0) + ':' + (navSplitShown(w) ? 1 : 0); }).join(',')].join('|');
+    if (tab === 'split') return ['split', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.splitProblem || 0, state.favoriteSplit || '', state.navSplit.map(function (w) { return w.id + ':' + (w.enabled ? 1 : 0) + ':' + (navSplitShown(w) ? 1 : 0); }).join(',')].join('|');
     return '';
   }
   function animatePicker(panel, key, open) {
@@ -13965,7 +13965,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       for (var vi = 0; vi < list.length; vi++) {
         if (navSplitShown(list[vi])) visibleIdx.push(vi);
       }
-      var shtml = '<p class="sl-desc">별표로 첫 화면을 고르고 손잡이로 순서를 바꿉니다.</p>';
+      // 1.0.151: 분할 모듈을 깔았는데 못 쓰는 차 → 테마 분할로 대신 띄우고 이유를 알려 준다
+      var shtml = (flags.splitProblem === 1 ?
+          '<p class="sl-desc" id="split-problem">HMG 분할 모듈이 이 차에서 꺼져 있어 테마 분할로 표시합니다. HMG-API 앱에서 Check the map on this car를 누른 뒤 재시동하세요.</p>' :
+          flags.splitProblem === 2 ?
+          '<p class="sl-desc" id="split-problem">다른 분할 모듈이 설치되어 있습니다. HMG-API 앱에서 먼저 제거한 뒤 K8 분할 모듈을 설치하세요.</p>' : '') +
+        '<p class="sl-desc">별표로 첫 화면을 고르고 손잡이로 순서를 바꿉니다.</p>';
       for (var vPos = 0; vPos < visibleIdx.length; vPos++) {
         var idx = visibleIdx[vPos], w = list[idx];
         var isFirstVis = vPos === 0, isLastVis = vPos === visibleIdx.length - 1;
@@ -16233,8 +16238,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (wasShown !== map2dState.shown) discardOldMapSnapshot();
       syncMap2dRow();
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox) {
-      var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel;
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem) {
+      var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel, oldProblem = flags.splitProblem;
       var scMode = sideClimateMode === 'rail' || sideClimateMode === true ? 'rail' : sideClimateMode === 'align' ? 'align' : 'off';
       var cpMode = callPopupMode === 'split' ? 'split' : callPopupMode === 'off' ? 'off' : 'banner';
       flags = { autoStart:autoStart === true, navBar:navBar === true, corners:corners === true, naviSkin:naviSkin === true,
@@ -16242,7 +16247,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         customKeyHome:customKeyHome === true, navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false,
         mediaKeyHub:mediaKeyHub !== false, setupKeySettings:setupKeySettings !== false, extensionBar:extensionBar === true,
         extensionPanel:extensionPanel === true, sideClimateMode:scMode,
-        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false };
+        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false, splitProblem:splitProblem || 0 };
       qcState.quickWrite = flags.quickWrite;
       qcState.soundWrite = flags.soundWrite;
       if (!flags.quickWrite) { qcLock.bright = 0; qcLock.brightAuto = 0; qcLock.nvoice = 0; qcLock.neffect = 0; }
@@ -16286,7 +16291,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (voiceOut) voiceOut.textContent = i18nT(flags.voiceOverlay ? '켜짐' : '꺼짐');
       if (state.page === 'settings' && settingsSection === 'general') renderSettingsControls();
       if (state.page === 'screenlayout' && (THEME_SET_TABS.indexOf(state.slTab) >= 0 ||
-          (state.slTab === 'split' && (oldBar !== flags.extensionBar || oldPanel !== flags.extensionPanel)))) renderScreenLayoutStage();
+          (state.slTab === 'split' && (oldBar !== flags.extensionBar || oldPanel !== flags.extensionPanel || oldProblem !== flags.splitProblem)))) renderScreenLayoutStage();
     },
     mapAttached: function (attached) {
       if (!attached) window.K8Home.mapFrameChanged(false);

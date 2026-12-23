@@ -29,6 +29,58 @@ final class SplitExtension extends BroadcastReceiver {
 
     static boolean hasBar() { return (mode & 1) != 0; }
     static boolean hasPanel() { return (mode & 2) != 0; }
+
+    // 1.0.151: bit 4 = 모듈은 켜져 있는데 HMG-API 훅이 이 차에서 꺼져 있음, bit 8 = 원작(다른 제작자) 분할 모듈이 자리를 차지함.
+    private static final int HOOKS_OFF = 4, OTHER_MODULE = 8;
+    /** 설정 안내용: 0 이상 없음, 1 HMG-API 훅 꺼짐, 2 원작 분할 모듈 설치됨. */
+    static int problem() { return (mode & HOOKS_OFF) != 0 ? 1 : (mode & OTHER_MODULE) != 0 ? 2 : 0; }
+
+    /**
+     * HMG-API 훅이 이 프로세스에 실제로 들어왔는지: 1 들어옴, -1 안 들어옴, 0 모름(예전처럼 설치 정보만 믿는다).
+     *
+     * state.json 의 enabled 는 "켜 두었다"일 뿐이다. 펌웨어 훅 지도가 없거나(261103), "Check the map on this car"를
+     * 안 했거나, 부팅 보호로 꺼지면 모듈은 전혀 돌지 않는데 홈은 자체 분할 칸까지 숨겨 아무 위젯도 안 나왔다.
+     * 훅이 켜진 차에서는 HMG-API(hmgapi.hook.Live)가 모든 앱 프로세스에 STATE_CHANGED 수신기를 등록하므로 그것을 본다.
+     * 훅은 zygote 에서만 켜지므로 프로세스마다 한 번이면 된다.
+     */
+    private static volatile int hooks;
+
+    /** 분할 모듈이 직접 말을 걸어왔다(CallPopupHost) → 훅은 확실히 켜져 있다. */
+    static void moduleSpoke(Context context) {
+        if (hooks == 1) return;
+        boolean wrong = hooks == -1;
+        hooks = 1;
+        if (wrong) refreshAsync(context);
+    }
+
+    private static int probeHooks(Context app) {
+        try {
+            java.lang.reflect.Field f = Class.forName("android.app.Application").getField("mLoadedApk");
+            Object apk = f.get(app);
+            f = apk.getClass().getDeclaredField("mReceivers");
+            f.setAccessible(true);
+            return judgeHooks((java.util.Map<?, ?>) f.get(apk));
+        } catch (Exception | LinkageError unknown) {
+            return 0;
+        }
+    }
+
+    /** 우리 수신기도 못 찾으면 목록을 제대로 읽은 게 아니므로 0(모름). */
+    static int judgeHooks(java.util.Map<?, ?> byContext) {
+        if (byContext == null) return 0;
+        boolean self = false;
+        synchronized (byContext) {
+            for (Object inner : byContext.values()) {
+                if (!(inner instanceof java.util.Map)) continue;
+                for (Object receiver : ((java.util.Map<?, ?>) inner).keySet()) {
+                    String name = receiver == null ? "" : receiver.getClass().getName();
+                    if (name.startsWith("hmgapi.")) return 1;
+                    if (receiver instanceof SplitExtension) self = true;
+                }
+            }
+        }
+        return self ? -1 : 0;
+    }
     static void listen(Runnable callback) { listener = callback; }
     static void forget(Runnable callback) { if (listener == callback) listener = null; }
 
@@ -42,6 +94,18 @@ final class SplitExtension extends BroadcastReceiver {
         packages.addDataScheme("package");
         app.registerReceiver(receiver, packages);
         mode = detect(app);
+        final Context home = app;
+        // HMG-API 는 Application.onCreate 바로 뒤에 수신기를 등록한다 → 그 직후, 화면·서비스가 뜨기 전에 한 번 확인.
+        MAIN.postAtFrontOfQueue(new Runnable() {
+            @Override public void run() {
+                if (hooks != 0) return;
+                int seen = probeHooks(home);
+                if (hooks == 0) hooks = seen;
+                if (hooks != -1 || mode == 0) return;
+                apply(home, detect(home));
+                android.util.Log.i("K8SplitExt", "HMG-API hooks not running here: own split panel, mode=" + mode);
+            }
+        });
     }
 
     @Override public void onReceive(Context context, Intent intent) {
@@ -127,6 +191,16 @@ final class SplitExtension extends BroadcastReceiver {
                 && mod.optString("version").equals(descriptor.optString("version"));
     }
 
+    private static boolean isOn(JSONObject mods, String id) {
+        JSONObject mod = mods.optJSONObject(id);
+        return mod != null && Boolean.TRUE.equals(mod.opt("enabled"));
+    }
+
+    private static boolean isOther(String id) {
+        JSONObject descriptor = read("/data/hmgapi/mods/" + id + "/mod.json");
+        return descriptor != null && !descriptor.optString("name").startsWith("K8 ccNC ");
+    }
+
     private static int detect(Context context) {
         JSONObject state = read("/data/hmgapi/public/state.json");
         JSONObject mods = state == null ? null : state.optJSONObject("mods");
@@ -134,6 +208,10 @@ final class SplitExtension extends BroadcastReceiver {
         int found = 0;
         if (available(context, BAR) && enabled(mods, THEME)) found |= 1;
         if (available(context, PANEL) && enabled(mods, WIDGETS)) found |= 2;
+        else if (isOn(mods, WIDGETS) && isOther(WIDGETS)) found |= OTHER_MODULE;
+        // 에뮬레이터에는 HMG-API 를 올릴 수 없다 → 시험용 state.json 의 emu_hooks 로 "켜진 차"를 흉내 낸다.
+        boolean off = hooks == -1 && !(state.optBoolean("emu_hooks") && NavBarService.isEmulator());
+        if (off && (found & 3) != 0) found = (found & 2) != 0 ? HOOKS_OFF : 0;
         return found;
     }
 

@@ -1,6 +1,6 @@
 # K8 Gen5W 홈
 
-## 1.0.151 · 1.0.142~150 통합 + 로그 블랙박스 + 테마 설정 정리 (2026-12-23, 워크트리 `wt/integrate-151` 브랜치 `claude/integrate-151`, main 1.0.141 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·릴리스 보류(사용자 지시))
+## 1.0.151 · 1.0.142~150 통합 + 로그 블랙박스 + 테마 설정 정리 (2026-12-23, 워크트리 `wt/integrate-151` 브랜치 `claude/integrate-151`, main 1.0.141 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·릴리스 승인(사용자 지시))
 
 - **합친 것**: 1.0.142 네 갈래(하단바·분할·공조바 한 전환/음성/표지 공유 `2672c24`, 홈 복귀 표지 재확인 `7212603`, 렉 점검 `1dbe043`, 과속 지도 `c33a8d9`), 1.0.143~145(`d26ce7b`), 146(`c3d5a2a`), 147(`23a32eb`), 148~150(`61da05e`). 분할 모듈 1.0.72.
   - 겹친 부분: 표지 보관은 `CoverStore`(2672c24) 하나만 남기고 7212603 의 별도 캐시와 `test_split_cover.py` 는 뺌. 7212603 의 표지 유무 확인·부팅 재시도·등장 애니메이션은 유지. 음성 단계는 `hookSeen() || splitModuleLive()`.
@@ -12,8 +12,17 @@
 - **화면 밝기**: 예전 단추는 안드로이드 창 밝기를 바꿨는데 차 화면 밝기는 마이컴이 정해 효과가 없었다. 퀵 컨트롤과 같은 순정 길(`StockQuickControl.stepBrightness`·`setBrightnessAuto`)로 바꾸고 옛 코드·`theme-brightness` 저장값 삭제. 순정 서비스가 없으면 순정 디스플레이 설정을 연다.
 - **그래픽 스타일 A/B/C 삭제**(차에 없는 기능).
 - **음성 진입 순간 오판 수정**: 음성 화면이 뜨는 약 0.1초 동안 다른 앱(런처)이 앞으로 한 번 읽히면 하단바·공조바·세션이 떨어졌다(1.0.142 부터 있던 빈틈, `K8Trace` 로 발견). `VoiceHold.ENTER_MS` 2초 동안은 유지, 이미 떨어졌어도 음성 동안 세션은 살려 둠. S2 3회 연속 유지·1.3~1.5초 복원.
+- **"HMG 분할화면이 안 된다" 제보 조사**(HMG-API 공개 소스 `81d9864`, 1.1.0 기준):
+  1. 한국용 훅 지도 8개가 모두 `probed`/`mapped`(verified 0) → HMG-API 앱에서 "Check the map on this car" 를 하고 재시동하기 전에는 훅이 꺼져 있어 분할 모듈이 전혀 돌지 않는다. K8(GL3HEV)은 지도가 없어 차에서 직접 만든 지도로만 켜진다(사용자 차 `mapped on this car, hooks on`).
+  2. 12월 펌웨어 261103(V040)용 지도가 아직 없다.
+  3. 원작 "분할화면 커스텀"과 모듈 ID(`custom-split-main`)가 같고 서명이 달라, 원작이 있으면 설치가 거부된다.
+  4. **우리 쪽 결함**: `SplitExtension.hasPanel()` 이 state.json 의 enabled(켜 둠)만 보고 자체 분할 칸을 숨겨, 1·2번 차에서는 아무 위젯도 안 나왔다.
+  - 수정: HMG-API 는 훅이 켜진 차에서 모든 앱 프로세스에 `hmgapi.hook.Live` 수신기를 등록한다 → `Application.onCreate` 직후 한 번 확인(`judgeHooks`). 확실히 없을 때만 테마 분할로 대신 띄우고 설정 › 내비·분할 › 분할 화면에 이유를 보여 준다. 읽지 못하면 예전처럼 설치 정보를 믿는다. 분할 모듈이 말을 걸면(`moduleSpoke`) 켜진 것으로 되돌린다. 로그 `K8SplitExt`.
+  - 시험: `emu_unify_142.cjs --only s6`(이전 빌드 분할칸 0/3, 새 빌드 3/3), `check_extension.py`(1.0.142 의 비동기 전환 뒤 깨져 있던 것도 고침). **실제 HMG-API 가 켜진 차에서 수신기가 보이는지는 실차 미확인**(에뮬레이터에는 HMG-API 를 올릴 수 없어 `emu_hooks` 로 흉내).
+- **블랙박스 가림 보완**: 숫자가 4개 미만인 블루투스 주소도 가린다.
+- **한방 묶음**: `build_allinone.py --parking` 추가(주차장 자료 동봉).
 - **검사**: PC 단위 시험 11종, bar_guard 32, c30 0, legacy_clamp, ar169 270, check_packages. 에뮬레이터(K8·8인치·영어): `emu_blackbox.py`(신규, 기능 16 + 부담), `emu_settings_buttons.cjs`(홈 별칭 판별 수정) 65개 반응 확인, `emu_unify_142.cjs` s1·s2·s3·s5, `emu_radio_info.py` 12, `helper_exsl_emu.py`, `render_check.py` 126.
-- **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-Home-NEMESIS-1.0.151-USB.zip` `887f9da7…ce64e5` · `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.72-USB.zip` `6b32e4ea…ca603f` · `k8home-1.0.151.apk` `f292530c…cb1b5f`
+- **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-AllInOne-NEMESIS-1.0.151-USB.zip` `44f49367…cc0a17`(지도+주차장 포함) · `Gen5W-ccNC-Home-NEMESIS-1.0.151-USB.zip` `c18e532f…b3a056` · `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.72-USB.zip` `6b32e4ea…ca603f` · `k8home-1.0.151.apk` `b1793c9f…af4b18`
 - **실차 확인**: 테마 설정 밝기 −/+/자동, 블랙박스 `alive` 줄의 CPU, "지금 이상해요" → USB 저장 zip, 그리고 1.0.142~150 각 항목의 실차 확인.
 
 ## 1.0.150 · 타이어 공기압 숫자 읽기 + 라디오 프로그램 정보 차 데이터 허용 (2026-12-23, 워크트리 `wt/tpms-radio-data` 브랜치 `claude/tpms-radio-data`, main `fb3bff7` 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시)
@@ -54,8 +63,8 @@
 - 자료: `tools/parking_fetch.py` 가 공공데이터포털 전국주차장정보표준데이터(로그인·인증키 없이 `/download/standard.json`, 쪽 번호 1부터, 응답 EUC-KR)를 `%LOCALAPPDATA%\k8-tools\osm\parking-kr.json` 으로 받음(19,699곳 중 좌표 있는 18,949곳). `tools/parking_pack.py --parking <json> --pbf <OSM> --out private/map2d/k8parking.bin`(mapenv 파이썬, 약 1분): OSM amenity=parking(점·면 가운데, 이름 없는 300㎡ 미만·길가 제외)·parking=underground/multi-storey·parking_entrance 와 합침(공공 40m 안 OSM 은 하나로). 결과 62,349곳(지상 51,125·지하 3,813·건물형 782·입구 6,629, 이름 21,145), 1.32MB.
 - 지도 자료(k8map2d.pack)는 그대로 두고 **따로 된 파일** `K8Home/map2d/k8parking.bin` — 지도를 다시 만들지 않고 주차장만 갱신. 앱 `Map2dParking`: USB → `/sdcard/K8Home/map2d` 복사(길이·시각 다르면), 공용 저장소 없으면 앱 폴더(`files/map2d`, 에뮬레이터). x 정렬 + 이분 탐색.
 - 그리기(`Map2dView.placeParking`): 50·100m 축척에서만(ppm≥0.9), 입구는 50m 에서만. 가까운 순 6개, 이름은 3개까지·자리 남을 때만. 건물·가게 이름보다 먼저 놓음. 아이콘: 파란 네모 P, 지하 B·건물형 F 작은 원, 입구는 흰 바탕 P + ↓. 이름 뒤 "(지하)"·"· 무료". 설정 › 지도 자료 출처에 주차장 출처 추가.
-- 측정(emu_map2d --list --stats, korea-1079c): 프레임 평균 0.68→0.76ms, p95 1.15→1.25ms, 큰 그림 87→92ms. 에뮬레이터 사진 `private/emu/parking-view/`(판교 현대백화점 입구, 약수하이츠 지하주차장, 제주 무료 공영).
-- 한계: 백화점 지하 층별 구조·실시간 빈자리 공개 API 없음. OSM 에 주차장이 없는 단지(예: 헬리오시티)는 안 나옴. 지하에서 GPS 끊김은 그대로.
+- 측정(emu_map2d --list --stats, korea-1079c): 프레임 평균 0.68→0.76ms, p95 1.15→1.25ms, 큰 그림 87→92ms. 에뮬레이터 사진 `private/emu/parking-view/`(백화점 입구, 아파트 지하주차장, 무료 공영).
+- 한계: 백화점 지하 층별 구조·실시간 빈자리 공개 API 없음. OSM 에 주차장이 없는 단지는 안 나옴. 지하에서 GPS 끊김은 그대로.
 - 산출(`deliverables/검수전/`): `k8home-1.0.144.apk`(372), `Gen5W-ccNC-Home-NEMESIS-1.0.144-USB.zip`, `지도자료-USB/K8Home/map2d/k8parking.bin` 추가.
 
 ## 1.0.143 · 깃허브 열린 이슈 수정 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)

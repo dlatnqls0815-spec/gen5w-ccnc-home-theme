@@ -96,13 +96,19 @@ function setPrefs() {
   sh(`sh -c 'mkdir -p /data/data/${PKG}/shared_prefs; cp /data/local/tmp/_k8_prefs.xml ${PREFS_XML}; chmod 660 ${PREFS_XML};${uid ? ` chown ${uid}:${uid} ${PREFS_XML};` : ''} rm -f /data/local/tmp/_k8_prefs.xml'`);
   fs.unlinkSync(tmp);
 }
+// 1.0.151: on === 'nohooks' = 모듈은 켜져 있지만 HMG-API 훅이 안 도는 차(에뮬레이터는 원래 훅이 없다)
 function fakeHmg(on) {
   if (on) {
     adb('push', path.join(fakeDir, 'fake.apk'), '/data/local/tmp/k8fake.apk');
     const r = sh('pm install -r /data/local/tmp/k8fake.apk; rm -f /data/local/tmp/k8fake.apk');
     if (!/Success/.test(r)) throw new Error('가짜 분할 모듈 설치 실패: ' + r.split('\n').pop());
     sh('mkdir -p /data/hmgapi/public /data/hmgapi/mods/custom-split-main');
-    adb('push', path.join(fakeDir, 'state.json'), '/data/hmgapi/public/state.json');
+    const st = JSON.parse(fs.readFileSync(path.join(fakeDir, 'state.json'), 'utf8'));
+    st.emu_hooks = on !== 'nohooks';
+    const stFile = path.join(out, '_state.json');
+    fs.writeFileSync(stFile, JSON.stringify(st));
+    adb('push', stFile, '/data/hmgapi/public/state.json');
+    fs.unlinkSync(stFile);
     adb('push', path.join(fakeDir, 'mod.json'), '/data/hmgapi/mods/custom-split-main/mod.json');
     sh('chmod 755 /data/hmgapi /data/hmgapi/public /data/hmgapi/mods /data/hmgapi/mods/custom-split-main');
     sh('chmod 644 /data/hmgapi/public/state.json /data/hmgapi/mods/custom-split-main/mod.json');
@@ -141,9 +147,9 @@ const voiceStock = () => bcast('kr.blackr.split.action.VOICE_STOCK_SCENE');
 const voiceEnd = () => { bcast('com.mobis.intent.action.VR_FINISH'); sh(`am start -n ${PKG}/.EmuNaviActivity`); };
 
 // ── S1 ──
-async function s1() {
-  log('\n## S1 분할 열림 신호 중복(우리 칸, HMG 없음)');
-  await startMap(false);
+async function s1(hmg, title) {
+  log('\n## ' + (title || 'S1 분할 열림 신호 중복(우리 칸, HMG 없음)'));
+  await startMap(hmg || false);
   const rounds = [];
   for (let i = 0; i < 3; i++) {
     sh('logcat -c');
@@ -374,6 +380,7 @@ async function s5() {
     }
     log('새 APK 설치: ' + install(apk) + ' (' + path.basename(apk) + ')');
     if (want('s1')) res.s1 = await s1();
+    if (want('s6')) res.s6 = await s1('nohooks', 'S6 분할 모듈은 켜져 있지만 HMG-API 훅이 꺼진 차 → 우리 칸이 대신 열리는지');
     if (want('s2')) res.s2_new = await s2('new');
     if (want('s3')) res.s3 = await s3();
     if (want('s4') && !has('--skip-idle')) res.s4 = await s4();
