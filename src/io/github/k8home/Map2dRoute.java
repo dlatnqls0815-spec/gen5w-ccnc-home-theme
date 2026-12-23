@@ -551,15 +551,21 @@ final class Map2dRoute {
      */
     static Result trace(Graph g, double cx, double cy, float headingDeg, double mpu, Turn[] list,
             double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters) {
+        return trace(g, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters, -1);
+    }
+
+    /** 1.0.153: matchedRoadId = 도로 맞춤(Map2dMatcher)이 믿는 지금 도로 id(모르면 -1). GPS 가 옆 골목 쪽으로 밀려도 경로선이 그 도로에서 시작한다. */
+    static Result trace(Graph g, double cx, double cy, float headingDeg, double mpu, Turn[] list,
+            double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters, int matchedRoadId) {
         if (g == null || g.isEmpty() || list == null || list.length == 0) return null;
         if (!g.frozen) g.freeze();
         synchronized (g.work) {
-            return traceLocked(g, g.work, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters);
+            return traceLocked(g, g.work, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters, matchedRoadId);
         }
     }
 
     private static Result traceLocked(Graph g, Work w, double cx, double cy, float headingDeg, double mpu, Turn[] list,
-            double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters) {
+            double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters, int matchedRoadId) {
         double limit = Math.max(200.0, Math.min(MAX_M, maxMeters));
         // 1) 차 근처에서 진행 방향과 맞는 도로 구간 찾기 (바운딩박스 프리체크로 원거리 구간 즉시 건너뜀)
         // 1.0.71: 못 찾으면 회전 직전(≤25 m) 각도 완화(95°) → 터널·분리도로(65 m, 45°, cls≤5) 순으로 폴백.
@@ -586,6 +592,7 @@ final class Map2dRoute {
                 boolean isLink = Map2dData.isLink(fl);
                 int dLanes = Map2dData.dirLanes(fl);
                 double hyst = (prevStartRoadId >= 0 && roadId == prevStartRoadId) ? -3.0 : 0.0;
+                if (matchedRoadId >= 0 && roadId == matchedRoadId) hyst = -MATCHED_BONUS;
                 double clsPen = g.CLS[c] >= 6 ? 15.0 : (pass == 2 && g.CLS[c] > 3 ? 12.0 : 0.0);
                 // 평행 램프(F_LINK)보다 본선 우선, 편도 3차로 이상 다차로 본선 소폭 우선
                 boolean nearRampKeep = (firstTurn.kind == MapMotionView.TURN_KEEP_LEFT || firstTurn.kind == MapMotionView.TURN_KEEP_RIGHT) && firstM <= 60;
@@ -1160,6 +1167,8 @@ final class Map2dRoute {
     /** 단위 좌표(아래로 y 증가)에서 북쪽 0도·시계방향 방위각. */
     /** 1.0.60 도로 자석: 이 거리(m) 밖 도로엔 붙이지 않는다. */
     static final double SNAP_M = 28;
+    /** 1.0.153: 도로 맞춤이 믿는 도로에서 경로선을 시작하게 하는 덤(m 상당). */
+    static final double MATCHED_BONUS = 18;
     /**
      * 1.0.118: 직전에 붙은 조각 덤(m 상당). 5 → 7: 옆 평행 도로로 튀는 일이 줄었다(PC SnapSim 쏠림 5 m: 엉뚱한 도로 1.70 → 1.57%,
      * 튐 298 → 261번, 위치 오차 그대로). 9 는 조금 더 줄지만 진출로에서 큰길에 더 오래 붙어 있을 수 있어 7.

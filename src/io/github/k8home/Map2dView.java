@@ -116,7 +116,10 @@ final class Map2dView extends View {
     private double offFromX, offFromY, offToX, offToY;
     private float hOffFrom, hOffTo;
     private int snapC = -1;
-    private Map2dRoute.Graph snapGraph;
+    private final Map2dMatcher matcher = new Map2dMatcher();
+    /** 1.0.153: 이만큼 이어서 맞춘 뒤에는 GPS 가 더 밀려도(25 m 까지 완전히, 45 m 까지 점점 약하게) 그 도로를 믿는다. */
+    private static final int SNAP_SURE = 4;
+    private static final double SNAP_SURE_M = 25;
     private boolean snapped;
     private final double[] snapBuf = new double[4];
     private static final double SNAP_FULL_M = 12;
@@ -580,6 +583,7 @@ final class Map2dView extends View {
             fromT = toT = now;
             hasFix = true;
             snapC = -1;
+            matcher.reset();
             snapTarget(x, y, heading, true);
             offFromX = offToX;
             offFromY = offToY;
@@ -648,16 +652,15 @@ final class Map2dView extends View {
         Map2dRoute.Graph g = b == null ? null : b.graph;
         int c = -1;
         if (snapOn && g != null) {
-            if (g != snapGraph) {   // 큰 그림이 바뀌면 조각 번호도 바뀜
-                snapGraph = g;
-                snapC = -1;
-            }
-            c = Map2dRoute.snap(g, x, y, h, useHeading, b.mpu, snapC, lastRouteStartId, snapBuf);
+            // 1.0.153: 매번 가장 가까운 길 → 이어져 온 길(Map2dMatcher). 옆 골목으로 옮겨 붙지 않게
+            c = matcher.update(g, x, y, h, useHeading, speed, b.mpu, lastRouteStartId, null, snapBuf);
         }
         float w = 0;
         if (c >= 0) {
             double d = snapBuf[3];
-            w = d <= SNAP_FULL_M ? 1f : (float) Math.max(0, (Map2dRoute.SNAP_M - d) / (Map2dRoute.SNAP_M - SNAP_FULL_M));
+            boolean sure = matcher.steps() >= SNAP_SURE && g.CLS[c] < 6;   // 통로·주차장 길엔 멀리서 끌어오지 않는다(지도에 없는 길을 달릴 때)
+            double full = sure ? SNAP_SURE_M : SNAP_FULL_M, max = sure ? Map2dMatcher.RANGE_M : Map2dRoute.SNAP_M;
+            w = d <= full ? 1f : (float) Math.max(0, (max - d) / (max - full));
         }
         snapC = c;
         if (w <= 0) {
@@ -676,6 +679,12 @@ final class Map2dView extends View {
             snapped = on;
             Log.i(TAG, "snap " + (on ? "road" : "free") + (c >= 0 ? " d=" + Math.round(snapBuf[3]) + "m" : ""));
         }
+    }
+
+    /** 1.0.153: 도로 맞춤이 믿는 지금 도로 id(아직 모르면 -1). 경로선이 같은 도로에서 시작하게. */
+    private int matchedRoadId(Map2dRoute.Graph g) {
+        return g != null && snapped && matcher.steps() >= SNAP_SURE && snapC >= 0 && snapC < g.CLS.length && g.CLS[snapC] < 6
+            ? matcher.roadId() : -1;
     }
 
     /** 성능 기록 켰을 때만: GPS 원래 자리와 보정된 목표 자리(에뮬레이터 시험이 실제 길과의 거리를 잰다). */
@@ -1788,7 +1797,7 @@ final class Map2dView extends View {
                 return;
             }
             Map2dRoute.Result fnext = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, Map2dRoute.FOLLOW_ONLY, Map2dRoute.FOLLOW_M,
-                lastRouteStartId, -1, -1);
+                lastRouteStartId, -1, -1, matchedRoadId(b.graph));
             if (fnext == null && route != null && "follow".equals(route.stopWhy)
                     && nowMs - routeOkAt < FOLLOW_HOLD_MS && sinceRoute < FOLLOW_HOLD_M) {
                 if (!"hold-follow".equals(routeStopLogged)) {
@@ -1833,7 +1842,8 @@ final class Map2dView extends View {
         }
 
         double maxM = Map2dRoute.rangeMeters(b.ppm);
-        Map2dRoute.Result next = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, list, maxM, lastRouteStartId, lastRouteTurnId, firstM);
+        Map2dRoute.Result next = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, list, maxM, lastRouteStartId, lastRouteTurnId, firstM,
+            matchedRoadId(b.graph));
         boolean canHold = route != null && (nowMs - routeOkAt < ROUTE_HOLD_MS && sinceRoute < ROUTE_HOLD_M
                 || sinceRoute < ROUTE_STILL_M && !"follow".equals(route.stopWhy));
         if (next == null && canHold) {
