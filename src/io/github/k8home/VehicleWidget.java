@@ -27,7 +27,7 @@ public final class VehicleWidget extends NativeSplitWidget {
             try {
                 latest = new JSONObject("{\"conn\":true,\"door\":[0,0,0,0],\"trunk\":0,\"hood\":0,"
                         + "\"win\":[0,0,0,0],\"sunroof\":0,\"park\":1,"
-                        + "\"lamp\":[1,0,1,0,0,0],\"tail\":1,\"brake\":1,"
+                        + "\"lamp\":[1,0,1,0,0,0],\"tail\":1,\"brake\":1,\"tpmsWarn\":[0,0,0,0],"
                         + "\"fuel\":62,\"trip\":28.4,\"odo\":12345,\"tmin\":42,"
                         + "\"hy\":{\"ready\":1,\"mode\":2,\"totalRange\":540,\"avgFuel\":158}}");
             } catch (JSONException ignored) { }

@@ -61,6 +61,17 @@ button:focus { outline: none; }
   position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px;
   fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
 }
+.qc-bug-btn {
+  position: absolute; right: 0; top: 16px; height: 54px; padding: 0 22px; border-radius: 27px; white-space: nowrap;
+  color: #e2e6ea; background: rgba(255,255,255,0.10); font-size: 24px; line-height: 54px;
+}
+.qc-bug-btn:active { background: rgba(255,255,255,0.22); }
+.qc-bug-btn svg {
+  width: 28px; height: 28px; margin-right: 9px; vertical-align: -6px;
+  fill: none; stroke: #ffb648; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+html.day .qc-bug-btn { color: #1b2432; background: rgba(24,34,52,0.08); }
+html.day .qc-bug-btn svg { stroke: #c46a00; }
 #qc-heading {
   position: absolute; left: 68px; top: 0; height: 86px; line-height: 86px;
   font-size: 34px; font-weight: 400; letter-spacing: -0.02em; color: #e2e6ea;
@@ -248,6 +259,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
         <svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg>
       </button>
       <strong id="qc-heading">퀵 컨트롤</strong>
+      <button type="button" class="qc-bug-btn" id="qc-bug-btn" aria-label="지금 이상해요"><svg viewBox="0 0 24 24"><path d="M12 3.5L22 20.5H2z"/><path d="M12 10v5M12 17.4v.4"/></svg><span>지금 이상해요</span></button>
     </div>
 
     <div class="qc-grid">
@@ -392,6 +404,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
       '음성 메모 준비 중입니다.': 'Preparing voice memo...',
       '음성 메모 녹음 중입니다.': 'Recording voice memo...',
       '후석 취침 모드': 'Quiet Mode',
+      '지금 이상해요': 'Report a glitch',
       '위로 밀어 닫기': 'Swipe up to close'
     },
     es: {
@@ -407,6 +420,7 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
       '음성 메모 준비 중입니다.': 'Preparando nota de voz...',
       '음성 메모 녹음 중입니다.': 'Grabando nota de voz...',
       '후석 취침 모드': 'Modo silencio',
+      '지금 이상해요': 'Marcar fallo',
       '위로 밀어 닫기': 'Desliza arriba para cerrar'
     }
   };
@@ -730,6 +744,11 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
 
   document.getElementById('close-top').addEventListener('click', function () { beep(); closeSheet(); });
   document.getElementById('qc-heading').addEventListener('click', function () { beep(); closeSheet(); });
+  document.getElementById('qc-bug-btn').addEventListener('click', function () {
+    beep();
+    if (window.K8Quick && window.K8Quick.bugMark) window.K8Quick.bugMark();
+    closeSheet();
+  });
   document.getElementById('close-bottom').addEventListener('click', function () { beep(); closeSheet(); });
 
   document.getElementById('tile-display-off').addEventListener('click', function () {

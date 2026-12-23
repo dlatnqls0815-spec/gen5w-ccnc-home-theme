@@ -41,7 +41,8 @@ public final class ExtensionTest extends MockContext {
             });
     }
     void check(int expected) {
-        receiver.onReceive(this, new Intent("hmgapi.intent.action.STATE_CHANGED"));
+        if (receiver == null) throw new AssertionError("no receiver");
+        SplitExtension.refresh(this);   // 1.0.142~: 방송은 배경 스레드에서 같은 detect 를 돈다
         boolean hasBar = (expected & 1) != 0, hasPanel = (expected & 2) != 0;
         if (SplitExtension.hasBar() != hasBar || SplitExtension.hasPanel() != hasPanel
                 || ThemePrefs.navBar(this) != (saved && !hasBar)
@@ -82,9 +83,22 @@ public final class ExtensionTest extends MockContext {
             throw new AssertionError("repeated transition");
         System.out.println("K8_EXTENSION_STATE_OK");
     }
+    /** 1.0.151: 훅이 꺼진 차 판별 — 확실할 때만 -1, 목록을 못 믿으면 0. */
+    static void hooks() {
+        java.util.Map<Object,Object> inner = new java.util.HashMap<Object,Object>(), all = new java.util.HashMap<Object,Object>();
+        all.put("ctx", inner);
+        if (SplitExtension.judgeHooks(null) != 0 || SplitExtension.judgeHooks(all) != 0) throw new AssertionError("unknown list");
+        inner.put(new SplitExtension(), "d");
+        if (SplitExtension.judgeHooks(all) != -1) throw new AssertionError("hooks off");
+        inner.put(new hmgapi.hook.Live$1(), "d");
+        if (SplitExtension.judgeHooks(all) != 1) throw new AssertionError("hooks on");
+        System.out.println("K8_EXTENSION_HOOKS_OK");
+    }
     public static void main(String[] args) throws Exception {
+        android.os.Looper.prepareMainLooper();   // MAIN 핸들러용(돌리지는 않음)
+        hooks();
         new ExtensionTest().exercise(args[0], args[1]);
     }
 }
-final class NavBarService { static void dropPrewarmed() {} }
+final class NavBarService { static void dropPrewarmed() {} static boolean isEmulator() { return true; } }
 final class CornerService { static int count; static void sync(Context c) { ++count; } }

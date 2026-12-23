@@ -28,7 +28,7 @@ async function check(browser, source, legacy, before) {
   await page.evaluate(() => {
     const k = K8Home;
     k.openHome();
-    k.controlsChanged(10, 45, 5, true);
+    k.controlsChanged(10, 45, true);
     k.phoneChanged('["test"]', '[]', 0, '', '');
     k.quickControlChanged('{"wifiConnected":true,"wifiLevel":3}');
     k.vehicleChanged('{"phoneSignal":4,"phoneBattery":2}');

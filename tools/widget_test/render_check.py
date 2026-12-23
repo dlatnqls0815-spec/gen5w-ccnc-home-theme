@@ -1,4 +1,5 @@
 """Run the real Android Canvas renderers on the local test emulator, without installing an app."""
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -6,7 +7,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 sdk = Path.home()/'.local/share/android-sdk'
 jar = sdk/'platforms/android-19/android.jar'
-adb = [sdk/'platform-tools/adb.exe', '-s', 'emulator-5580', 'shell']
+adb = [sdk/'platform-tools/adb.exe', '-s', os.environ.get('K8_EMU', 'emulator-5580'), 'shell']
 if subprocess.check_output(adb + ['getprop', 'ro.hardware']).strip() not in (b'goldfish', b'ranchu'):
     raise SystemExit('K8 emulator required')
 src = root/'src/io/github/k8home'
@@ -21,5 +22,5 @@ with tempfile.TemporaryDirectory() as tmp:
     result = subprocess.check_output(adb + ['CLASSPATH='+remote, 'app_process', '/system/bin',
                                            'io.github.k8home.RenderCheck'], timeout=40)
     print(result.decode(errors='replace'))
-    if result.count(b'PASS 36 width=') != 3:
+    if result.count(b'PASS 42 width=') != 3:
         raise SystemExit(1)

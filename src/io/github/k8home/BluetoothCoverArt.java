@@ -571,7 +571,7 @@ final class BluetoothCoverArt {
     }
 
     /** 일꾼 스레드에서. 저장된 줄인 JPEG → data URI, 없으면 "". */
-    private static String loadSaved(String track) {
+    static String loadSaved(String track) {
         synchronized (IO) { return loadSavedLocked(track); }
     }
 
@@ -598,7 +598,7 @@ final class BluetoothCoverArt {
     }
 
     /** 확실히 맞춘 표지를 앱 캐시에 쓴다(쓰기는 별도 스레드, 최근 SAVED 곡만 남김). */
-    private static void save(final String track, final String image) {
+    static void save(final String track, final String image) {
         saver.post(new Runnable() {
             @Override public void run() {
                 synchronized (IO) {
@@ -619,6 +619,8 @@ final class BluetoothCoverArt {
                         if (!temp.renameTo(file)) { temp.delete(); return; }
                         if (savedHash.size() > 64) savedHash.clear();
                         savedHash.put(track, image.hashCode());
+                        // 1.0.142: 앨범 표지 통합 관리 목록에 이 파일을 올린다(시동 직후 제목·가수가 따로 와도 대조해 복원).
+                        CoverStore.noteBluetoothSaved(track, file);
                         File[] all = existed ? null : savedDir.listFiles();   // 새 곡일 때만 오래된 것 정리
                         if (all != null && all.length > SAVED) {
                             Arrays.sort(all, new Comparator<File>() {

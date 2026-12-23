@@ -6,7 +6,7 @@ NEMESIS.data 는 설치 목록 파일([nemesis] type=list, [package.N] 여러 �
 
 사용:
   python tools/build_allinone.py --home <Home-NEMESIS-USB.zip> --split <Split-Optional-USB.zip>
-                                 [--map <Map2D-Korea-USB.zip>] --out <폴더>
+                                 [--map <Map2D-Korea-USB.zip>] [--parking <k8parking.bin>] --out <폴더>
 """
 import argparse
 import hashlib
@@ -22,6 +22,7 @@ from build_nemesis import entry  # 같은 고정 시각·권한으로 묶는다
 MAP_PATH = 'K8Home/map2d/k8map2d.pack'
 # 1.0.135: 지도 자료(OpenStreetMap 가공 데이터베이스)를 나눠 줄 때 함께 두는 출처·라이선스 안내(ODbL 4.3·4.6).
 MAP_LICENSE_PATH = 'K8Home/map2d/LICENSE-지도자료.txt'
+PARKING_PATH = 'K8Home/map2d/k8parking.bin'
 MAP_LICENSE = '''K8 ccNC 홈 테마 - 홈 2D 지도 자료 (k8map2d.pack)
 
 이 지도 자료는 OpenStreetMap 데이터를 가공해 만들었습니다.
@@ -36,6 +37,9 @@ https://opendatacommons.org/licenses/odbl/1-0/
 
 원본: OpenStreetMap 대한민국 추출본, 바다: OSM water polygons (osmdata.openstreetmap.de).
 만드는 방법: 테마 저장소 tools/map2d_build.py
+
+주차장 자료(k8parking.bin): 공공데이터포털 '전국주차장정보표준데이터' 와 OpenStreetMap(ODbL 1.0)을 합쳐
+만들었고 같은 ODbL 1.0 으로 제공됩니다. 만드는 방법: tools/parking_fetch.py, tools/parking_pack.py
 '''
 
 README = """K8 ccNC 홈 테마 한방 설치 USB ({version})
@@ -46,7 +50,10 @@ README = """K8 ccNC 홈 테마 한방 설치 USB ({version})
 3) NEMESIS → Package Store → USB 에서 목록에 뜬 항목을 차례로 설치합니다.
    - 88_ccNC_Theme : 홈 테마 (꼭 설치)
    - K8 ccNC 분할 위젯 : 선택 (HMG-API 1.0.2 이상이 있어야 설치됩니다)
+   - 원작 "분할화면 커스텀" 모듈이 있으면 HMG-API 앱에서 먼저 제거해야 설치됩니다.
 4) 시동을 한 번 껐다가 다시 켭니다.
+   HMG-API 앱에 "Hooks off" 가 보이면 Settings → Hook map → "Check the map on this car" 를 누르고
+   시동을 다시 껐다 켜세요. 꺼져 있는 동안에는 테마에 들어 있는 분할 화면이 대신 나옵니다.
 5) 홈 지도 쓰려면: 설정 › 홈 카드 › "홈 지도 직접 그리기 (시험)" 를 켭니다.
    "공용 저장 완료"가 나올 때까지 USB를 꽂아 두세요. 이후에는 테마만 업데이트해도 지도가 남습니다.
    이전 버전의 앱 내부 지도가 지워졌다면 이 USB를 꽂고 홈 지도 설정을 껐다 켜세요.
@@ -91,6 +98,7 @@ def main():
     ap.add_argument('--home', required=True, type=Path)
     ap.add_argument('--split', required=True, type=Path)
     ap.add_argument('--map', type=Path)
+    ap.add_argument('--parking', type=Path, help='주차장 자료 k8parking.bin(1.0.144~)')
     ap.add_argument('--out', required=True, type=Path)
     a = ap.parse_args()
 
@@ -130,6 +138,8 @@ def main():
             z.writestr(entry(path, compress=zipfile.ZIP_STORED), raw)
         if map_raw is not None:
             z.writestr(entry(MAP_PATH), map_raw)
+            if a.parking:
+                z.writestr(entry(PARKING_PATH), a.parking.read_bytes())
             z.writestr(entry(MAP_LICENSE_PATH), MAP_LICENSE.encode('utf-8-sig'))
         z.writestr(entry('먼저 읽어 주세요.txt'), README.format(version=version).encode('utf-8-sig'))
 

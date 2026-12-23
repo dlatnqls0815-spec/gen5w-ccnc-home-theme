@@ -44,6 +44,16 @@ public final class PopupGuardService extends Service {
     private static final int MOBIS_STATUS_CALL_STATE = 0x13;
 
     private volatile StockMedia media = StockMedia.EMPTY;
+    /** 1.0.142: 홈이 가려진 동안에도 여기서는 곡 방송을 계속 받는다. 홈이 돌아오면 이 곡으로 바로 맞춘다(REQUEST 답을 기다리지 않음). */
+    private static volatile StockMedia latest = StockMedia.EMPTY;
+    private static volatile long latestAt;
+
+    /** 마지막으로 받은 곡(없거나 30분 넘게 오래됐으면 EMPTY). */
+    static StockMedia latestMedia() {
+        StockMedia m = latest;
+        if (m == null || android.os.SystemClock.elapsedRealtime() - latestAt > 30L * 60L * 1000L) return StockMedia.EMPTY;
+        return m;
+    }
     static volatile boolean callActive;
     static volatile int callStateCode;
     static volatile String callStateLabel = "", callCaller = "", callSource = "";
@@ -403,14 +413,33 @@ public final class PopupGuardService extends Service {
             android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
             if (am != null) {
                 int m = am.getMode();
-                if (m == android.media.AudioManager.MODE_IN_CALL
-                        || m == android.media.AudioManager.MODE_IN_COMMUNICATION
-                        || m == android.media.AudioManager.MODE_RINGTONE) {
-                    return true;
-                }
+                lastAudioCall = isCallAudioMode(m);
+                lastAudioModeAt = SystemClock.elapsedRealtime();
+                if (lastAudioCall) return true;
             }
         } catch (RuntimeException ignored) { }
         return false;
+    }
+
+    private static boolean isCallAudioMode(int m) {
+        return m == android.media.AudioManager.MODE_IN_CALL
+            || m == android.media.AudioManager.MODE_IN_COMMUNICATION
+            || m == android.media.AudioManager.MODE_RINGTONE;
+    }
+
+    private static volatile boolean lastAudioCall;
+    private static volatile long lastAudioModeAt;
+
+    /**
+     * 1.0.142(렉 점검): UI 스레드용. AudioManager.getMode() 는 바인더(system_server)라 하단바 감시(0.4초)·재생 위치 방송(1초)
+     * 마다 UI 스레드에서 부르면 차가 바쁠 때 끊김이 생긴다. 통화 방송 값(callActive)이 우선이고, 다른 스레드가 maxAgeMs 안에
+     * 읽은 오디오 모드가 있으면 그 값을, 없으면 예전처럼 직접 읽는다.
+     */
+    static boolean isCallActiveRecent(Context context, long maxAgeMs) {
+        if (callActive) return true;
+        long at = lastAudioModeAt;
+        if (at != 0 && SystemClock.elapsedRealtime() - at <= maxAgeMs) return lastAudioCall;
+        return isCallActive(context);
     }
 
     /**
@@ -485,6 +514,16 @@ public final class PopupGuardService extends Service {
             || type == MediaKeys.OSD_TYPE_NATURESOUND;
     }
 
+    /** 1.0.145: CUSTOM_SHORTCUT 전용 고우선순위(999) 리시버 — 순정 ButtonSettings.HardKeyReceiver(0)보다 먼저 받아 abortBroadcast()로 차단한다. */
+    private final BroadcastReceiver customShortcutReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            if (CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(intent.getAction())) {
+                CustomKeyGuard.handleCustomShortcutBroadcast(PopupGuardService.this, intent, this);
+            }
+        }
+    };
+
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
@@ -507,10 +546,6 @@ public final class PopupGuardService extends Service {
                 // 연결이 끊겨도 Android Auto 타일은 마지막으로 연결했던 쪽(AA·CarPlay)을 보여 준다.
                 SharedPreferences.Editor edit = prefs.edit().putString("package", pkg).putString("last", last);
                 edit.apply();
-                return;
-            }
-            if (CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(action)) {
-                CustomKeyGuard.handleCustomShortcutBroadcast(PopupGuardService.this, intent);
                 return;
             }
             if (CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT.equals(action)) {
@@ -635,6 +670,12 @@ public final class PopupGuardService extends Service {
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
             }
             media = next;
+            if (!tuneBrowse) {
+                latest = next;
+                latestAt = android.os.SystemClock.elapsedRealtime();
+            }
+            SplitMediaBridge.updateMedia(media);
+            Trace.media(tuneBrowse ? "순정 곡(탐색 중)" : "순정 곡", media);
             if (!tuneBrowse && !media.title.isEmpty() && !media.placeholderTitle) {
                 LyricsPrefetch.get(PopupGuardService.this).notePlayed(
                     media.title, media.artist, media.duration, media.source);
@@ -732,7 +773,6 @@ public final class PopupGuardService extends Service {
         filter.addAction(BT_OEM_CONNECTION);
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
-        filter.addAction(CustomKeyGuard.ACTION_CUSTOM_SHORTCUT);
         filter.addAction(CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT);
         filter.addAction(CustomKeyGuard.ACTION_SETUP_SHORTCUT);
         filter.addAction("com.hkmc.phone.widgetupdate");
@@ -740,6 +780,9 @@ public final class PopupGuardService extends Service {
         filter.addAction("com.hkmc.bluelink.call.widgetupdate");
         filter.addAction(PROJECTION_STATUS);
         registerReceiver(receiver, filter);
+        IntentFilter customFilter = new IntentFilter(CustomKeyGuard.ACTION_CUSTOM_SHORTCUT);
+        customFilter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY - 1);
+        registerReceiver(customShortcutReceiver, customFilter);
         bindOemHeadset();
         MediaKeys.initRadioPopupGuard(this);
         MediaKeys.initStreamPopupGuard(this);
@@ -786,6 +829,7 @@ public final class PopupGuardService extends Service {
         mainHandler.removeCallbacksAndMessages(null);
         usbLyricsHandler.removeCallbacksAndMessages(null);
         try { unregisterReceiver(usbMountReceiver); } catch (RuntimeException ignored) { }
+        try { unregisterReceiver(customShortcutReceiver); } catch (RuntimeException ignored) { }
         unregisterReceiver(receiver);
         super.onDestroy();
     }

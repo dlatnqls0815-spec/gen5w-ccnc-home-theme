@@ -22,7 +22,7 @@ main=io.github.k8home.helper.KeyHelper
 # vold mounts it for the media_rw group only and Android 4.4 cannot add a supplementary group. NEMESIS's root here
 # cannot either: on the car it only has CAP_SETUID/CAP_SETGID (CapBnd 0xc0, no CHOWN or DAC_OVERRIDE; seen
 # 2026-12-06), so a root shell copier failed. Instead the root step starts UsbCopier (same dex), which drops at once
-# to uid system + gid media_rw and copies only the K8-ccNC-log-*.txt files the helper hands it (see UsbCopier.java).
+# to uid system + gid media_rw and copies only the K8-ccNC-log-*.zip files the helper hands it (see UsbCopier.java).
 copier=io.github.k8home.helper.UsbCopier
 copier_pid="$data/boot/usb-copier.pid"   # root-only folder, checked before start_usb_copier runs
 start_usb_copier() {

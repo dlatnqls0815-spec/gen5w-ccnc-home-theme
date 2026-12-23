@@ -1,5 +1,116 @@
 # K8 Gen5W 홈
 
+## 1.0.151 · 1.0.142~150 통합 + 로그 블랙박스 + 테마 설정 정리 (2026-12-23, 워크트리 `wt/integrate-151` 브랜치 `claude/integrate-151`, main 1.0.141 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·릴리스 승인(사용자 지시))
+
+- **합친 것**: 1.0.142 네 갈래(하단바·분할·공조바 한 전환/음성/표지 공유 `2672c24`, 홈 복귀 표지 재확인 `7212603`, 렉 점검 `1dbe043`, 과속 지도 `c33a8d9`), 1.0.143~145(`d26ce7b`), 146(`c3d5a2a`), 147(`23a32eb`), 148~150(`61da05e`). 분할 모듈 1.0.72.
+  - 겹친 부분: 표지 보관은 `CoverStore`(2672c24) 하나만 남기고 7212603 의 별도 캐시와 `test_split_cover.py` 는 뺌. 7212603 의 표지 유무 확인·부팅 재시도·등장 애니메이션은 유지. 음성 단계는 `hookSeen() || splitModuleLive()`.
+- **로그 블랙박스(도우미 `BlackBox`·`LogRing`·`LogMask`·`LogSummary`)**: 차 logcat 이 1~2분이면 밀려나서(실차 로그 61초·125초, 우리 줄 0.7%·0.3%) 필요한 태그만 늘 `/data/nemesis/logs/k8home.keys/blackbox`(0700)에 1MB×8 돌려 저장. 재부팅·도우미 재시작 뒤에도 남고 겹친 줄은 거름. 태그당 10초 60줄 제한. 전화번호·MAC·IP·위치·차대번호·내비/음성 한글 가림.
+  - **부담**: logcat 을 그냥 두면 순정 한 줄마다 깨어나 한 코어 2.7%(에뮬레이터 초당 330줄). 평소엔 SIGSTOP 으로 재우고 15초마다(시동 3분 안은 3초) 깨워 `tick#` 줄이 되돌아올 때까지 읽는다 → 0.7~0.8%, 도우미 포함 늘어난 양 +0.48%. 도우미가 죽어 남은 logcat 은 다음 시작 때 치움. 5분마다 `K8BlackBox: alive … cpu(helper) cpu(logcat)` 을 남기니 실차 부담은 이 줄로 확인.
+  - **"지금 이상해요"**(퀵 컨트롤 위쪽): 퀵 컨트롤이 닫힌 뒤 화면 사진(최근 5장)·시각 표시·상태 기록(`Trace`, `BugMark`).
+  - USB 저장은 `K8-ccNC-log-*.zip` 하나(1-summary / 2-blackbox / 3-car-now / screen-*.png). 고급 › 로그 블랙박스 스위치로 끔.
+- **테마 설정**: 왼쪽 메뉴 11 → 6(화면·테마 / 홈·대기 화면 / 내비·분할 / 버튼·미디어 / 일반 / 고급), 나머지는 위쪽 알약 탭(`#sl-sub`, `data-sl-tab` 은 그대로). 언어·시계 표기는 일반으로. 값·› 는 늘 오른쪽 가운데.
+- **화면 밝기**: 예전 단추는 안드로이드 창 밝기를 바꿨는데 차 화면 밝기는 마이컴이 정해 효과가 없었다. 퀵 컨트롤과 같은 순정 길(`StockQuickControl.stepBrightness`·`setBrightnessAuto`)로 바꾸고 옛 코드·`theme-brightness` 저장값 삭제. 순정 서비스가 없으면 순정 디스플레이 설정을 연다.
+- **그래픽 스타일 A/B/C 삭제**(차에 없는 기능).
+- **음성 진입 순간 오판 수정**: 음성 화면이 뜨는 약 0.1초 동안 다른 앱(런처)이 앞으로 한 번 읽히면 하단바·공조바·세션이 떨어졌다(1.0.142 부터 있던 빈틈, `K8Trace` 로 발견). `VoiceHold.ENTER_MS` 2초 동안은 유지, 이미 떨어졌어도 음성 동안 세션은 살려 둠. S2 3회 연속 유지·1.3~1.5초 복원.
+- **"HMG 분할화면이 안 된다" 제보 조사**(HMG-API 공개 소스 `81d9864`, 1.1.0 기준):
+  1. 한국용 훅 지도 8개가 모두 `probed`/`mapped`(verified 0) → HMG-API 앱에서 "Check the map on this car" 를 하고 재시동하기 전에는 훅이 꺼져 있어 분할 모듈이 전혀 돌지 않는다. K8(GL3HEV)은 지도가 없어 차에서 직접 만든 지도로만 켜진다(사용자 차 `mapped on this car, hooks on`).
+  2. 12월 펌웨어 261103(V040)용 지도가 아직 없다.
+  3. 원작 "분할화면 커스텀"과 모듈 ID(`custom-split-main`)가 같고 서명이 달라, 원작이 있으면 설치가 거부된다.
+  4. **우리 쪽 결함**: `SplitExtension.hasPanel()` 이 state.json 의 enabled(켜 둠)만 보고 자체 분할 칸을 숨겨, 1·2번 차에서는 아무 위젯도 안 나왔다.
+  - 수정: HMG-API 는 훅이 켜진 차에서 모든 앱 프로세스에 `hmgapi.hook.Live` 수신기를 등록한다 → `Application.onCreate` 직후 한 번 확인(`judgeHooks`). 확실히 없을 때만 테마 분할로 대신 띄우고 설정 › 내비·분할 › 분할 화면에 이유를 보여 준다. 읽지 못하면 예전처럼 설치 정보를 믿는다. 분할 모듈이 말을 걸면(`moduleSpoke`) 켜진 것으로 되돌린다. 로그 `K8SplitExt`.
+  - 시험: `emu_unify_142.cjs --only s6`(이전 빌드 분할칸 0/3, 새 빌드 3/3), `check_extension.py`(1.0.142 의 비동기 전환 뒤 깨져 있던 것도 고침). **실제 HMG-API 가 켜진 차에서 수신기가 보이는지는 실차 미확인**(에뮬레이터에는 HMG-API 를 올릴 수 없어 `emu_hooks` 로 흉내).
+- **블랙박스 가림 보완**: 숫자가 4개 미만인 블루투스 주소도 가린다.
+- **한방 묶음**: `build_allinone.py --parking` 추가(주차장 자료 동봉).
+- **검사**: PC 단위 시험 11종, bar_guard 32, c30 0, legacy_clamp, ar169 270, check_packages. 에뮬레이터(K8·8인치·영어): `emu_blackbox.py`(신규, 기능 16 + 부담), `emu_settings_buttons.cjs`(홈 별칭 판별 수정) 65개 반응 확인, `emu_unify_142.cjs` s1·s2·s3·s5, `emu_radio_info.py` 12, `helper_exsl_emu.py`, `render_check.py` 126.
+- **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-AllInOne-NEMESIS-1.0.151-USB.zip` `44f49367…cc0a17`(지도+주차장 포함) · `Gen5W-ccNC-Home-NEMESIS-1.0.151-USB.zip` `c18e532f…b3a056` · `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.72-USB.zip` `6b32e4ea…ca603f` · `k8home-1.0.151.apk` `b1793c9f…af4b18`
+- **실차 확인**: 테마 설정 밝기 −/+/자동, 블랙박스 `alive` 줄의 CPU, "지금 이상해요" → USB 저장 zip, 그리고 1.0.142~150 각 항목의 실차 확인.
+
+## 1.0.150 · 타이어 공기압 숫자 읽기 + 라디오 프로그램 정보 차 데이터 허용 (2026-12-23, 워크트리 `wt/tpms-radio-data` 브랜치 `claude/tpms-radio-data`, main `fb3bff7` 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시)
+
+- 미커밋이던 1.0.148(`wt/vehicle-status-card` 차량 상태 카드)·1.0.149(`wt/radio-program-info` 순정 라디오 정보, 이슈 #20) 작업을 복사해 이어서 고쳤다. 두 워크트리 파일은 그대로 둠. 1.0.142~1.0.147(다른 브랜치)은 들어 있지 않다.
+- **공기압 출처(깃허브 + K8 펌웨어 대조)**:
+  - `DVWburner/Gen5WLauncher`(MIT) `DirectCarServiceBridge.pollTpms`: `tm_hscan_service.getOneTimeServiceData()` 묶음(10바이트 레코드 = CAN ID 2 + 데이터 8)에서 `0x03A1` → 데이터 3 = 경고 2비트×4, 4~7 = 앞왼·앞오·뒤왼·뒤오 psi(1psi 단위, 센서가 자면 0). 저자가 계기판과 대조했다고 적음(차종은 K8 아님).
+  - K8 `com.infobank.odex` 를 baksmali 로 확인: 이 함수는 K8 에서도 실제 구현(저장값 복사, 요청·송신 없음). `CanGEN3HevMessage`·`GeneralMessage` 모두 TPMS_01_200ms_1 = `0x3A1`(순번 77), 묶음 목록에도 들어 있음.
+  - **1.0.148 오류 수정**: 순정 파서 배열은 `ConvertType.byteArrayToShortForParser` 가 0번에 fn 코드를 넣어 순정 `[4]` = 데이터 **3번**이다. 1.0.148 은 데이터 4번(=앞왼 psi)을 경고 비트로 읽어 36psi(0x24)면 정상 바퀴에 '저압'이 떴을 것.
+  - 커뮤니티 DBC 의 "바이트 4~7 psi"와도 맞는다.
+- **코드**: `TirePressure.java`(신규, 순수) · `StockBody.readTire()`(느린 주기에 순정 서비스 묶음 읽기, 없으면 `@hscan_mux` fn `0x00fc` 로 대신). 5~80psi 를 벗어나면 다른 형식으로 보고 통째로 버림, 0/0xff 는 마지막 값 유지, 한 번도 못 받으면 '–'. 단위는 psi 고정(순정 단위 설정 숫자 대응 미확인). 로그 `K8StockBody: tpms service|raw …`.
+- **라디오**: `RadioSchedule.online()` — Wi-Fi 가 아니어도 연결된 인터넷(차 데이터 등)이면 공개 편성표·그림을 받는다. 가사는 예전처럼 Wi-Fi 만. 안내 문구는 '인터넷 연결 시 프로그램 정보 표시'(ko·en·es). 하루치 받기 크기(PC 측정): SBS 8KB, KBS 75KB, MBC 452KB. 실패하면 10분 뒤 다시.
+- **순정 라디오 정보(1.0.149 내용)**: 도우미 `RadioInfoWatch` 가 순정 `HKMC_RadioGE` 로그(제목)·`epg_logo` 그림을 읽기만 함. 순정 정보 → 공개 편성표 순서. FM 만.
+- **검사**: `test_tire_pressure.py` 23, `render_check.py` 126/126, `vehicle.cjs`, `test_radio_info.py`, `emu_radio_info.py` 12항목(Wi-Fi 없음 + mobile[LTE] 만으로 MBC 편성표 실제 수신, 데이터 끄면 안내 문구), bar_guard 32화면, c30_check 0, legacy_clamp, ar169 263 통과. 에뮬레이터에는 순정 CAN 서비스가 없어 공기압 화면은 시험값이다.
+- **산출물(`deliverables/검수전/`)**: `k8home-1.0.150.apk`(378) SHA256 `db147aa4…67b103`, `Gen5W-ccNC-Home-NEMESIS-1.0.150-USB.zip` `455550e0…2d1e94`.
+- **실차 확인**: 주행 몇 분 뒤 '차량 상태' 네 바퀴 숫자가 계기판과 같은지(다르면 로그 `tpms service` 의 8바이트로 확인), Wi-Fi 없이 KBS·MBC·SBS 프로그램이 나오는지(차 데이터가 순정 서비스 전용으로 막혀 있으면 안 나올 수 있음, 진단 로그 `netNow`).
+
+## 1.0.145 · 안드로이드 오토 중 별표(☆) 버튼 설정 깜빡임·멈춤 수정 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
+
+- **원인(실차 로그 `car-live-2026-12-01.txt`·`car-live-test95.txt`·`car-routesel2-live.txt`, 순정 `gpm` 디컴파일 확인)**:
+  - 순정 차량에서 별표(☆) 버튼이 "설정 안 함"(`com.mobis.intent.action.CUSTOM_SHORTCUT`)이거나 길게 누르면 `ModeManagerService`가 `sendOrderedBroadcast("com.mobis.intent.action.CUSTOM_SHORTCUT")`을 보낸다(`0/3 io.github.k8home` → `1/3 com.android.buttonsettings/.receivers.HardKeyReceiver` → `2/3 com.nemesis.manager/.SetupReceiver`).
+  - 기존 `PopupGuardService`가 1등으로 받고도 `abortBroadcast()`를 부르지 않아 `HardKeyReceiver`가 매번 순정 `ButtonSettings`→`CustomButtonSetting`을 2단계로 실행했다.
+  - 특히 안드로이드 오토 종료 부하 + `ButtonSettings` 콜드 스타트(실차 로그 980ms+·pause timeout)가 겹치면 기존 850ms 가드·`StockNavigation.foreground()` 120ms 캐시·LMK 시 정적 리시버 부재 때문에 버튼 설정이 잠시 보였다 홈으로 가거나 버튼 설정 화면에서 그대로 멈췄다.
+- **수정(차량 제어·설정 쓰기·도우미 변경 없음)**:
+  - `PopupGuardService.java`: `CUSTOM_SHORTCUT`을 별도 고우선순위(`SYSTEM_HIGH_PRIORITY - 1` = 999) 리시버로 분리 등록.
+  - `CustomKeyGuard.java`: `handleCustomShortcutBroadcast`에서 `customKeyHome` 활성 & 안전 상태면 `keyDown`/`longTriggered`/쿨다운과 무관하게 즉시 `abortBroadcast()`로 `ButtonSettings.HardKeyReceiver` 실행 자체를 차단(설정이 꺼져 있거나 후방카메라·통화 중에는 통과).
+  - `CustomShortcutReceiver.java` + `AndroidManifest.xml`(priority=999): 안드로이드 오토 메모리 압박(LMK)으로 `PopupGuardService`가 내려간 상태에서도 정적 리시버가 먼저 깨어나 `abortBroadcast()` + 서비스 복구 + 홈 전환.
+  - `StockNavigation.java` + `CustomKeyGuard.java`: `foregroundFresh()`(120ms 캐시 우회) 추가, 즐겨찾기(☆) 1200·1600ms 늦은 구제 가드(`ButtonSettings` 또는 아직 못 빠져나온 프로젝션 화면 한정, 홈 도착 후 사용자가 연 앱은 미간섭), 슬롯 간 가드 상호 취소.
+  - **서명키 보정**: 워크트리 `.build/k8-home.p12`를 메인 공식 키(`9bc243ec…`, 1.0.140·1.0.141과 동일)로 통일해 기존 실차 설치 위 `pm install -r` 호환 확보.
+- **검증**: `legacy_clamp` 0건, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, `AR169_SCALE_OK` 263 규칙. Android 4.4 에뮬레이터(`emulator-5580`)에 모의 `com.android.buttonsettings`(priority=0) + `com.google.android.projection.sink`를 올려 6개 시나리오 전후 비교 통과(`EMU_CUSTOM_KEY_ALL_OK`: 1.0.144 950ms 지연 버튼설정 멈춤 재현 → 1.0.145 동적 차단·LMK 정적 차단·1000ms 강제 버튼설정 1200ms 구제·홈 복귀 후 AA 재진입 미간섭·설정 OFF 순정 버튼설정 정상 열림). 사진 `private/emu/custom-key-145/`.
+- **산출물(`deliverables/검수전/`, 실차 미설치·미확인)**:
+  - `k8home-1.0.145.apk` (versionCode `373`, SHA256 `bbe8eb8c8197e11d8648aacb574ff2ddf8ee5d2d2d14a67074ceddb39b27823b`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.145-USB.zip` (SHA256 `356147b897e9746dbc92dcbb4cb342675a4439ad637ce7bc331e24fe5e8e7cf8`)
+- **실차 미확인**: 실제 K8 차량에서 안드로이드 오토 사용 중 별표(☆) 짧게(ccNC 홈)·길게(순정 5W 홈) 누르기 및 설정 OFF 시 순정 버튼설정 동작 확인 필요.
+
+## 1.0.144 · 홈 2D 지도 주차장(P) 표시 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
+
+- 자료: `tools/parking_fetch.py` 가 공공데이터포털 전국주차장정보표준데이터(로그인·인증키 없이 `/download/standard.json`, 쪽 번호 1부터, 응답 EUC-KR)를 `%LOCALAPPDATA%\k8-tools\osm\parking-kr.json` 으로 받음(19,699곳 중 좌표 있는 18,949곳). `tools/parking_pack.py --parking <json> --pbf <OSM> --out private/map2d/k8parking.bin`(mapenv 파이썬, 약 1분): OSM amenity=parking(점·면 가운데, 이름 없는 300㎡ 미만·길가 제외)·parking=underground/multi-storey·parking_entrance 와 합침(공공 40m 안 OSM 은 하나로). 결과 62,349곳(지상 51,125·지하 3,813·건물형 782·입구 6,629, 이름 21,145), 1.32MB.
+- 지도 자료(k8map2d.pack)는 그대로 두고 **따로 된 파일** `K8Home/map2d/k8parking.bin` — 지도를 다시 만들지 않고 주차장만 갱신. 앱 `Map2dParking`: USB → `/sdcard/K8Home/map2d` 복사(길이·시각 다르면), 공용 저장소 없으면 앱 폴더(`files/map2d`, 에뮬레이터). x 정렬 + 이분 탐색.
+- 그리기(`Map2dView.placeParking`): 50·100m 축척에서만(ppm≥0.9), 입구는 50m 에서만. 가까운 순 6개, 이름은 3개까지·자리 남을 때만. 건물·가게 이름보다 먼저 놓음. 아이콘: 파란 네모 P, 지하 B·건물형 F 작은 원, 입구는 흰 바탕 P + ↓. 이름 뒤 "(지하)"·"· 무료". 설정 › 지도 자료 출처에 주차장 출처 추가.
+- 측정(emu_map2d --list --stats, korea-1079c): 프레임 평균 0.68→0.76ms, p95 1.15→1.25ms, 큰 그림 87→92ms. 에뮬레이터 사진 `private/emu/parking-view/`(백화점 입구, 아파트 지하주차장, 무료 공영).
+- 한계: 백화점 지하 층별 구조·실시간 빈자리 공개 API 없음. OSM 에 주차장이 없는 단지는 안 나옴. 지하에서 GPS 끊김은 그대로.
+- 산출(`deliverables/검수전/`): `k8home-1.0.144.apk`(372), `Gen5W-ccNC-Home-NEMESIS-1.0.144-USB.zip`, `지도자료-USB/K8Home/map2d/k8parking.bin` 추가.
+
+## 1.0.143 · 깃허브 열린 이슈 수정 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
+
+- 버전: 1.0.142(370)는 `minimax/ccnc-settings` 가 먼저 써서 1.0.143(371)로 정함. main(fb3bff7) 기준.
+- #19 차속 절반(베뉴): 베뉴 CAN 차속은 나눗수 1인데 보정 전 기본 2를 써서, 원시 60 등속 3표가 모일 때까지(약 10분) 절반으로 보였다. `VehicleSpeed.guessScale` 이 1.5초 안정 구간의 원시/마이컴 비율(≥1.7→2, ≤1.25→1)로 임시 나눗수를 바로 쓰고(저장 안 함), 정식 보정 등속 기준을 원시 30으로 낮춤. PC 모의 시험: 베뉴 가속 45.8s→17.5s, 시내 미보정→19.8s, K8 오판 0.
+- #19 라디오: KBS 지역국(예: `[대구]`)을 전국(00) 편성표로 물어 엉뚱한 프로그램이 떴다. `RadioSchedule.kbsLocal` 로 지역 코드(대구 30 등 17곳)를 붙여 조회.
+- #19 가사 없음 안내가 8인치에서 760px 고정이라 앨범 뒤로 넘침 → `.ar169 .lyr-pre-empty{width:auto}`.
+- #18/#16 8인치 설정 글자 꺾임: Chrome 30 flex 는 `min-width:auto` 가 없어 제목이 글자 하나 폭으로 줄어듦("테마 배/경", "테마 시계 표기" 27×156). 값·단추 묶음 줄바꿈 규칙 추가. 11탭 40줄 측정에서 꺾임 0.
+- #10 이름 잘림: 첫 부팅 글꼴 늦게 로드 시 다시 맞추기(1.5/5/12초 + 넘침 감지).
+- 2D 지도: 같은 미확정(hybrid) 경로가 반복되면 재계산 간격 12초로 늘림. 진단 로그에 최근 경로 사건 24줄·차속 보정 상태·주행 통계 원시값 추가.
+- 도우미: 경보 종류가 바뀔 때 순정 원문 200자, 모르는 회전 번호일 때 안내 문구의 방향 낱말만 keys.log 에 기록(후면 단속·어린이 보호·N시 방향 판별 근거 수집용, 지명 제외).
+- 검사: c30_check 0, legacy_clamp 통과, AR169_SCALE_OK 263, bar_guard 32화면 일치, helper_exsl_emu 통과, 에뮬레이터 8인치·K8 22화면 오류 없음.
+- 산출물(`deliverables/검수전/`): `k8home-1.0.143.apk` SHA256 `1a1386eb…2bcf569`, `Gen5W-ccNC-Home-NEMESIS-1.0.143-USB.zip` SHA256 `9c646164…e6c16370`.
+- 실차 확인: 베뉴 첫 시동 속도 일치 시간, 대구 KBS 프로그램명, 설정 화면 글자, 새 진단 로그(경로 사건·원문 기록). 베뉴 시트 열선·통풍은 차 응답(`Exist_HU_FLSeatHeatVRcmd=0`, `DrvSeatHeatOption=-1`)으로 불가.
+
+## 1.0.142 · 전체 렉·숨은 버그 점검 (2026-12-21, 워크트리 `wt/perf-bug-audit` 브랜치 `claude/perf-bug-audit`, PC·Android 4.4 에뮬레이터만, 실차 미설치·미배포)
+
+- **범위**: main `943c8b6`(1.0.141) 기준. 자바 78파일(약 4.5만 줄)·웹 자산 전체를 생명주기·리시버·바인더·스레드·스트림·커서·타이머 기준으로 훑고, 실행 기록(logcat)·6대 시나리오·웹 소크로 확인. 12-19 감사의 지도 P0(Map2dData 닫기 경합·destComputing)은 이미 고쳐져 있음 확인. 차량 제어·도우미·분할 모듈 변경 없음.
+- **고친 것**
+  1. `NavBarService` 하단바 감시(0.4초, UI 스레드)가 매번 바인더를 직접 불렀다: 후방카메라 `StockRadio.rearViewOn` 2~4회(syncClimateRail·syncNaviCallPopupHide·syncCallBanner·syncVoiceOverlay), `AudioManager.getMode`(isCallActive), `PowerManager.isScreenOn`, Android 4.4 `Display.getRealSize`(캐시 없이 DisplayManager 바인더, 17곳). → 배경 상태 수집(`sampleStockState`)이 화면·오디오 모드·후방을 미리 읽고 UI 는 1초 안 값 사용(`rearViewOnRecent`·`isCallActiveRecent`·`screenOnRecent`, 오래되면 예전처럼 직접 조회). 후방 켜짐 차단은 배경 스레드 경로 그대로. 화면 크기는 한 번 읽어 저장(`realDisplaySize`, 설정 변경 때 다시).
+  2. `NavBarService.ensureMapViewConnection`: 순정 내비 상태 서비스 연결 실패 시 해제하지 않아 `ServiceConnectionLeaked`, 실패 동안 0.4초마다 UI 스레드에서 bindService 재시도 → 실패하면 unbind + 5초 뒤 재시도.
+  3. 같은 "bindService 실패 시 미해제"가 `StockTransport`(3곳, 매번 새 연결 → 누적), `StockPlaylist`·`UsbCoverArt`·`UsbMusicClient`(앱 컨텍스트에 영구 누적), `StockMapPreview`(홈 Activity 누수 경고)에 있었음 → 모두 실패해도 해제.
+  4. `SplitExtension.refresh` 가 홈 복귀(onResume) 프레임마다 UI 스레드에서 `/data/hmgapi/public/state.json`(최대 512KB) 읽기·JSON·패키지 바인더 2회·mod.json 2회 → `refreshAsync`(배경 확인, 바뀐 경우만 UI 반영). 방송 수신도 같음.
+  5. 시험 도구: `emu_scenario_suite` 가 Android 4.4 에 없는 `stat` 으로 설정 파일 소유자를 정해 새 AVD 에서는 앱이 설정을 못 읽고 공조바 꺼짐으로 돌아 S5 가 거짓 실패(앱 문제 아님) → `ls -ln` 사용. 에뮬레이터 도구들 `K8_EMU_SERIAL`·`K8_EMU_CDP_PORT` 로 기기·포트 지정(여러 탭 동시 사용). `emu_screens` 는 `private/vehicle` 없으면 `K8_CAR_VEHICLE_DIR` 또는 글꼴 없이 진행. 새 `tools/emu_web_soak.cjs`(홈 웹 반복 전환: DOM·타이머·프레임·PSS·스레드·FD).
+- **수치(에뮬레이터 전용 AVD `k8-ccnc-perf`, `emulator-5620`)**
+  - 바인더 1회(`private/perf/bench`, app_process): 평상시 isScreenOn 0.17ms·getMode 0.19ms·getRealSize 0.24ms(평균), CPU 4코어 부하 때 최대 23.2ms·12.6ms·5.4ms(한 프레임 16.7ms 초과). 저장값 읽기 0.01ms. 하단바 감시 UI 스레드 바인더: 주기당 4~5회(+화면 크기) → 0회(배경 값이 1초 안일 때).
+  - 6대 시나리오 같은 구성(분할 20회·소크 240초): 전·후 모두 SCENARIO_SUITE_OK. 내비 연결 실패 재시도 950회 → 97회, ServiceConnectionLeaked 27 → 0, FATAL 0 → 0. 소크 PSS +6.2 → +5.7MB, 스레드 +4 → +5, FD +10 → +9(같은 수준).
+  - 웹 소크 25바퀴(9화면 전환+곡 변경): 전·후 DOM 783 고정, 새 타이머 누적 0, JS 오류 0, PSS 108→118.6 / 108→118.7MB(평평해짐=캐시). 웹 코드는 안 바꿈.
+  - 회귀: `emu_call_rail` CALL_RAIL_OK(HMG 흉내 감지=비동기 확인 정상), `emu_screens` 6화면 오류 없음(`private/perf/screens-after/`), bar_guard 32화면 일치, c30_check 0곳, legacy_clamp·ar169(263) 통과, test_map2d_store·test_lyrics_cache·test_nav_lanes 통과. test_build_version 은 버전 동기화 OK, 예전 샘플 APK 가 새 워크트리에 없어 뒷부분 미실행.
+- **산출물(`deliverables/검수전/`, 커밋 안 함)**: `k8home-1.0.142.apk`(370, SHA256 `326545016fa9f41773a17af546f54893a5dd319c0ed4c3b533fe22dfde70a462`), `Gen5W-ccNC-Home-NEMESIS-1.0.142-USB.zip`(SHA256 `e947f09a3d248bb33845ef7c33d2f15a6fb78e70f31d1e953e64d995f6ab4831`).
+- **실차 확인 필요**: 에뮬레이터엔 ModeManager(후방)·순정 내비 서비스·HMG 상태 파일이 없어 차에서의 실제 끊김 감소폭은 미측정. 차에서 내비 주행 중 하단바·공조바 터치 반응, 후진(R)·어라운드뷰 때 하단바 즉시 사라짐(안전 경로 유지 확인), 통화 수신 배너, HMG 분할 모듈 켜고 홈 복귀 부드러움 확인. 다른 탭도 1.0.142 를 쓸 수 있으니 합칠 때 버전 번호 조정 필요.
+
+## 1.0.142 (분할 모듈 1.0.70) · 분할·하단바·공조바 통합 전환 + 음성명령 대응 + 앨범 표지 통합 관리 (2026-12-21, PC·Android 4.4 에뮬레이터, 실차 미설치, 브랜치 `claude/split-album-unify` 로컬 커밋만)
+
+- **원인(분할·하단바)**: `syncNavBarSideClimate` 가 170ms 안에 두 번 불리면(우리 칸 열기 + 순정 분할 리스너·관찰자·폴링) 두 번째가 예약된 줄이기를 지우고 창 폭을 그 자리에서 바꿔 애니메이션 도중 폭이 튐(PC 재현: 신호 0/20/35/80ms → 20ms 에 폭 변경).
+- **원인(음성명령, 실차 2026-12-21 사진)**: (1) 음성 앱이 앞에 오면 `sampleStockState` 가 `splitOn=false` 로 읽어 공조바·하단바 비율이 바뀜, (2) `VOICE_STOCK_SCENE` → 음성 오버레이 정리 → 폴링이 "지도 아님"으로 1.2초 뒤 세션 종료 → 복원에 서비스 재시작 필요, (3) 분할 모듈 `VoiceSplitGate` 가 처음 붙잡은 VR_START 하나만 넘겨 순정 SplitScreenHome 이 화면을 바꾸는 `VR_ACTIVITY_BEGIN` 을 못 받음 → 장소 선택 목록 위에 분할이 남음(`private/oem/splitscreen/ss.dump.txt` 근거).
+- **원인(표지)**: `StockMedia.update` 가 제목 없는 표지 방송을 버림, 홈이 가려지면 수신 해제 후 복귀 때 최신 곡을 모름, `MediaCoverController` 의 기억이 화면마다 따로(홈·하단바·분할 6개씩)·"출처\n제목\n가수" 정확 일치라 가수가 늦게 오면 못 찾음.
+- **구조**: `ChromeTransition`(순수 Java, 160ms 하나의 시계: 같은 목표 신호 무시·시작/끝 한 번씩, `VoiceHold` 음성 단계 KEEP/HIDE) · `NavBarService` 음성 중엔 창을 지우지 않고 그 자리에서 숨김(alpha 0·터치 통과) 후 지도 복귀 시 바로 보임, 60초 넘게 해제된 분할 칸은 숨긴 채 붙여 첫 그리기 뒤(최대 260ms) 함께 표시 · 분할 모듈 1.0.70 `VoiceSplitGate` 붙잡은 신호를 모두 순서대로 전달.
+  `CoverIndex`(순수, 출처+정규화 제목/가수, 가수 빈 키 호환·다른 그림 충돌 시 포기, `OrphanArt` 제목보다 먼저 온 표지 6초 보관·다른 곡에만 1회 전달) · `CoverStore`(앱 전체 하나: 메모리 10 + 디스크 24곡 `cache/cover-store-v1`, 블루투스 `bt-cover-v2` 파일은 복사 없이 색인만) · `MediaCoverController` 화면별 기억 → 공용 저장소 · `PopupGuardService.latestMedia()` 로 홈 복귀 즉시 최신 곡 반영.
+- **검사**: `tools/test_chrome_transition.py`(중복 신호: 1.0.141 도중 폭 변경 1번 → 1.0.142 0번, 176ms 에 1번 · VoiceSplitGate 순서 전달) · `tools/test_cover_store.py`(CoverIndex 9 + StockMedia 10) · bar_guard 32개 일치 · c30_check 0곳 · legacy_clamp 통과 · k8_split build/pack/check_packages/check_upstream(16) 통과 · test_lyrics_cache·map2d_store·nav_lanes 통과. `check_packages.py` 에 1.0.141 에서 추가된 `scripts/preuninstall.sh` 반영.
+- **에뮬레이터** `node tools/emu_unify_142.cjs --apk … [--old-apk …] --fake-hmg <hmgfake> --serial <에뮬>`(가짜 음성 앱 `private/emu/fakevoice/fakevoice.apk`, 패키지 com.mobis.voicehandler): S1 중복 신호 3회 모두 전환 시작 1·폭 맞춤 1·닫힘 1(에뮬 소프트웨어 그래픽이라 폭 맞춤 실제 +370~430ms) · S2 음성: 1.0.141 하단바·공조바 사라지고 세션 종료·6초 안 복원 실패 → 1.0.142 듣는 동안 유지, 결과 화면 숨김(세션 유지), 끝나고 1170ms 복원 · S3 음성 중 순정 분할 꺼짐 2번 무시·967ms 복원 · S4 해제된 분할 칸 261ms 준비 후 함께 표시 · S5 표지 먼저/제목·가수 따로/재시작 디스크 복원/내비→홈 공유 모두 통과.
+- **산출물(`deliverables/검수전/`, 이 작업 트리)**: `k8home-1.0.142.apk`(code 370) SHA256 `a832e856…ac2d9a25`, `Gen5W-ccNC-Home-NEMESIS-1.0.142-USB.zip` `354d74e6…aa390bd6e17`, `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.70-USB.zip` `941f9c6a…de2ac99cae`. AllInOne·README 는 배포 때.
+- **실차 확인 필요**: 순정 음성 장소 선택 목록에서 분할이 사라지는지(분할 모듈 1.0.70 설치 필요), 음성 중 하단바·공조바 유지와 끝난 뒤 복원, 실제 순정 분할 열림/닫힘 때 하단바·공조바·분할 동시성, 시동 직후 블루투스·카플레이 표지 복원.
+- **주의**: 메인 쪽에도 1.0.142 로그·산출물이 있어 다른 탭과 버전 번호가 겹칠 수 있음 → 합칠 때 번호 조정.
+
 ## 1.0.141 · 홈 2D 지도 공용 저장 (2026-12-21, PC·Android 4.4 에뮬레이터, 실차 미설치·메인 배포용)
 
 - NEMESIS가 업데이트 때도 기존 버전의 preuninstall을 호출한다. scripts/preuninstall.sh에서 부모 명령의 인수를 확인해 명시적인 uninstall k8home.install인 경우에만 공용 지도와 복사 임시 파일을 삭제한다. 앱만 지우거나 명령이 불명확하면 남긴다. tools/test_map2d_uninstall.py로 Android 4.4 모의 호출 5개 통과. 실차 NEMESIS 직접 제거는 미확인.

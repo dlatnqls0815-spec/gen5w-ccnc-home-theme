@@ -112,7 +112,11 @@ final class VoiceOverlayView extends LinearLayout {
 
     void update(String text, boolean listening) {
         String clean = text == null ? "" : text.trim();
-        textView.setText(clean.isEmpty() ? (listening ? "말씀해 주세요" : "음성을 인식하지 못했습니다") : clean);
+        // 1.0.146: 동일 텍스트면 재레이아웃·리페인트 생략
+        String nextText = clean.isEmpty() ? (listening ? "말씀해 주세요" : "음성을 인식하지 못했습니다") : clean;
+        if (!nextText.equals(textView.getText().toString())) {
+            textView.setText(nextText);
+        }
         waveView.setAnimating(listening);
     }
 
@@ -166,6 +170,16 @@ final class VoiceOverlayView extends LinearLayout {
                 float dy = (float) (Math.sin(t - i * 0.85) * amp);
                 paint.setColor(COLORS[i]);
                 canvas.drawCircle(cx, cy + dy, r, paint);
+            }
+        }
+
+        @Override protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility != VISIBLE) {
+                removeCallbacks(tick);
+            } else if (animating) {
+                removeCallbacks(tick);
+                post(tick);
             }
         }
 

@@ -206,6 +206,7 @@ public final class KeyHelper {
         log("creds " + HelperLaunch.describeCreds());
         loadExslSeenMark();
         watchOwnDex();
+        BlackBox.start();
         // 업데이트 때 앞 도우미가 아직 소켓을 쥐고 있으면 바로 실패해 NEMESIS 가 5번 만에 포기했다(실차 2026-11-23).
         // 최대 60초 동안 1초마다 다시 잡는다.
         LocalServerSocket server = null;
@@ -274,6 +275,26 @@ public final class KeyHelper {
         }
         if (trimmed.startsWith("stockframe ")) {
             return startStockFrame(client, out, trimmed);
+        }
+        if (trimmed.startsWith("radioprog ")) {   // 1.0.149: 순정 라디오의 지금 프로그램(RadioInfoWatch, 읽기만, UTF-8 한 줄)
+            int kHz = 0;
+            try { kHz = Integer.parseInt(trimmed.substring(10).trim()); } catch (NumberFormatException ignored) { }
+            boolean fm = kHz >= 76000 && kHz <= 108000;
+            out.write(((fm ? RadioInfoWatch.query(kHz, new File(LOG).getParentFile()) : "bad") + "\n").getBytes("UTF-8"));
+            return false;
+        }
+        if (trimmed.startsWith("radioart ")) {
+            return startRadioArt(client, out, trimmed);
+        }
+        if (trimmed.startsWith("mark ")) {   // 1.0.151: "지금 이상해요" — 시각 표시 + 화면 저장(블랙박스)
+            String where = trimmed.substring(5).replaceAll("[^A-Za-z0-9_-]", "");
+            out.write((BlackBox.mark(where.length() > 24 ? where.substring(0, 24) : where) + "\n").getBytes("US-ASCII"));
+            return false;
+        }
+        if (trimmed.startsWith("blackbox ")) {
+            String want = trimmed.substring(9);
+            out.write((("on".equals(want) || "off".equals(want) ? BlackBox.set("on".equals(want)) : BlackBox.state()) + "\n").getBytes("US-ASCII"));
+            return false;
         }
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
@@ -892,6 +913,52 @@ public final class KeyHelper {
                 }
             }
         }, "k8home-usbart").start();
+        return true;
+    }
+
+    /** 1.0.149: "radioart <파일 이름 base64>" — 순정 라디오가 저장한 프로그램 그림(epg_logo 폴더 안의 것만, 읽기 전용). */
+    private static boolean startRadioArt(final LocalSocket client, final OutputStream out, String command)
+            throws IOException {
+        File art = null;
+        try {
+            art = RadioInfoWatch.artFile(new String(Base64.decode(command.substring(9).trim(), Base64.URL_SAFE), "UTF-8"));
+        } catch (IllegalArgumentException ignored) { }
+        if (art == null) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            out.flush();
+            return false;
+        }
+        synchronized (playlistLock) {
+            if (playlistWorkers >= 2) {
+                out.write("busy\n".getBytes("US-ASCII"));
+                out.flush();
+                return false;
+            }
+            playlistWorkers++;
+        }
+        final File file = art;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    byte[] img = readSmallFileBytes(file, RadioInfoWatch.ART_MAX_BYTES);
+                    if (RadioInfoWatch.isImage(img)) {
+                        out.write(("ok " + img.length + "\n").getBytes("US-ASCII"));
+                        out.write(img);
+                    } else {
+                        log("radioart: " + (file.exists() ? file.canRead() ? "not an image" : "unreadable" : "missing"));
+                        out.write("none\n".getBytes("US-ASCII"));
+                    }
+                    out.flush();
+                } catch (Exception e) {
+                    log("radioart: " + e);
+                } finally {
+                    synchronized (playlistLock) {
+                        if (playlistWorkers > 0) playlistWorkers--;
+                    }
+                    closeClient(client);
+                }
+            }
+        }, "k8home-radioart").start();
         return true;
     }
 
@@ -3093,7 +3160,7 @@ public final class KeyHelper {
      * 테스터 진단 로그: 차 전체 logcat(main·system) + 테마 버전 + 이 도우미 기록을 1회 수집한 뒤
      * 1) KeyHelper 직접 쓰기 → 2) UsbCopier(uid=1000, gid=1023 media_rw) 복사 → 3) 실패 시 "pull <파일명>"으로
      * HomeActivity(WRITE_EXTERNAL_STORAGE, gid=1015 sdcard_rw)가 LocalSocket logpull 로 받아 /storage/usb* 에 직접 저장한다.
-     * 반환: "ok usb0" / "pull K8-ccNC-log-....txt" / "fail".
+     * 반환: "ok usb0" / "pull K8-ccNC-log-....zip" / "fail".
      */
     static String saveLog() {
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
@@ -3103,7 +3170,7 @@ public final class KeyHelper {
         if (box == null) {
             // usb-logs 폴더 불가 시 예전 직접 쓰기만 시도
             for (String dir : dirs) {
-                File file = new File(dir, "K8-ccNC-log-" + stamp + ".txt");
+                File file = new File(dir, "K8-ccNC-log-" + stamp + ".zip");
                 try {
                     writeLog(file, stamp);
                     log("log saved " + file + " (" + file.length() + " bytes)");
@@ -3116,7 +3183,7 @@ public final class KeyHelper {
             return "fail";
         }
         cleanupStaleLogFiles(box);
-        File staged = new File(box, "K8-ccNC-log-" + stamp + ".txt");
+        File staged = new File(box, "K8-ccNC-log-" + stamp + ".zip");
         try {
             writeLog(staged, stamp);
         } catch (Exception e) {
@@ -3157,10 +3224,7 @@ public final class KeyHelper {
     private static File ensureUsbLogBox() {
         File box = new File(USB_LOG_BOX);
         if (!box.isDirectory()) box.mkdirs();
-        try {   // 로그에 logcat 이 들어가니 다른 앱이 못 읽게(같은 uid 인 UsbCopier 만)
-            Object os = HelperLaunch.libcoreOs();
-            os.getClass().getMethod("chmod", String.class, int.class).invoke(os, box.getPath(), 0700);
-        } catch (Throwable ignored) { }
+        HelperFiles.chmod(box, 0700);   // 로그에 logcat 이 들어가니 다른 앱이 못 읽게(같은 uid 인 UsbCopier 만)
         if (!box.isDirectory() || !box.canWrite()) {
             log("log save: usb log box not usable " + USB_LOG_BOX);
             return null;
@@ -3209,7 +3273,7 @@ public final class KeyHelper {
     /** 인증된 테마 앱(io.github.k8home)이 임시 수집된 진단 로그 파일을 LocalSocket 으로 받아간다(test165). */
     private static boolean startLogPull(final LocalSocket client, final OutputStream out, String command) throws IOException {
         final String name = command.substring("logpull ".length()).trim();
-        if (!name.startsWith("K8-ccNC-log-") || !name.endsWith(".txt")
+        if (!name.startsWith("K8-ccNC-log-") || !(name.endsWith(".zip") || name.endsWith(".txt"))
                 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf("..") >= 0 || name.length() > 64) {
             out.write("bad\n".getBytes("US-ASCII"));
             out.flush();
@@ -3298,40 +3362,85 @@ public final class KeyHelper {
         return false;
     }
 
+    /** 1.0.151: 한 파일(zip)로 묶는다 — 요약, 블랙박스(그동안의 기록), 지금 차 전체 기록, "지금 이상해요" 화면. */
     static void writeLog(File file, String stamp) throws Exception {
-        java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+        long began = SystemClock.elapsedRealtime();
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (RuntimeException ignored) { }
+        java.io.FileOutputStream raw = new java.io.FileOutputStream(file);
         try {
-            out.write(("K8 ccNC 진단 로그 " + stamp + "\n").getBytes("UTF-8"));
+            java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(new java.io.BufferedOutputStream(raw, 65536));
+            zip.setLevel(java.util.zip.Deflater.BEST_SPEED);
+            // 작은 쓰기마다 압축기를 부르지 않게 모아 넣는다. 항목이 끝날 때마다 비운다.
+            OutputStream out = new java.io.BufferedOutputStream(zip, 32768);
+            zip.putNextEntry(new java.util.zip.ZipEntry("2-blackbox.txt"));
+            LogSummary sum = BlackBox.export(out);
+            out.flush();
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("3-car-now.txt"));
+            writeCarNow(out, stamp);
+            out.flush();
+            zip.closeEntry();
+            for (File shot : BlackBox.shots()) {
+                InputStream in;
+                try { in = new java.io.FileInputStream(shot); } catch (IOException gone) { continue; }
+                try {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(shot.getName()));
+                    copy(in, out);
+                    out.flush();
+                    zip.closeEntry();
+                } finally { in.close(); }
+            }
+            zip.putNextEntry(new java.util.zip.ZipEntry("1-summary.txt"));
+            out.write(("K8 ccNC 진단 로그 " + stamp + "\n블랙박스 " + BlackBox.state()
+                + " · 묶는 데 " + (SystemClock.elapsedRealtime() - began) + "ms\n").getBytes("UTF-8"));
             section(out, "theme version", new String[] {"dumpsys", "package", "io.github.k8home"}, "versionName");
             section(out, "split version", new String[] {"dumpsys", "package", "kr.blackr.customsplit"}, "versionName");
-            section(out, "mounts", new String[] {"cat", "/proc/mounts"}, null);
-            section(out, "focus", new String[] {"dumpsys", "window", "windows"}, "mCurrentFocus");
-            // logcat 은 몇 분이면 밀려나니, 그때 상태도 같이 남긴다(검수). 개인정보(주소·기기 이름)는 없다.
-            section(out, "theme services", new String[] {"dumpsys", "activity", "services", "io.github.k8home"}, null);
-            section(out, "bt cover files", new String[] {"ls", "-la", "/mnt/bt_cover_art/0", "/mnt/bt_cover_art/1"}, null);
-            section(out, "streaming cover cache", new String[] {"ls", "-la", STREAM_COVER_DIR}, null);
-            section(out, "streaming db files", new String[] {"ls", "-la",
-                "/securedata/com.daudio.app.musicstreaming",
-                "/data/data/com.daudio.app.musicstreaming/databases"}, null);
-            section(out, "theme switches", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/theme.xml"}, null);
-            section(out, "projection", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/projection.xml"}, null);
-            section(out, "logcat main+system", new String[] {"logcat", "-d", "-v", "time", "-b", "main", "-b", "system"}, null);
-            out.write("\n===== helper keys.log =====\n".getBytes("UTF-8"));
-            File own = new File(LOG);
-            if (own.exists()) {
-                InputStream in = new java.io.FileInputStream(own);
-                try { copy(in, out); } finally { in.close(); }
-            }
-            File copierErr = new File("/data/nemesis/logs/k8home.keys/copier.err");
-            if (copierErr.exists() && copierErr.length() > 0) {
-                out.write("\n===== usb copier.err =====\n".getBytes("UTF-8"));
-                InputStream in = new java.io.FileInputStream(copierErr);
-                try { copy(in, out); } finally { in.close(); }
-            }
+            out.write(("\n" + sum.text()).getBytes("UTF-8"));
             out.flush();
-            out.getFD().sync();   // 바로 뽑아도 파일이 다 써져 있게
+            zip.closeEntry();
+            zip.finish();
+            out.flush();
+            raw.getFD().sync();   // 바로 뽑아도 파일이 다 써져 있게
         } finally {
-            out.close();
+            raw.close();
+        }
+    }
+
+    private static void writeCarNow(OutputStream out, String stamp) throws Exception {
+        out.write(("K8 ccNC 차 기록(저장한 순간의 1~2분) " + stamp + "\n").getBytes("UTF-8"));
+        section(out, "mounts", new String[] {"cat", "/proc/mounts"}, null);
+        section(out, "focus", new String[] {"dumpsys", "window", "windows"}, "mCurrentFocus");
+        // logcat 은 몇 분이면 밀려나니, 그때 상태도 같이 남긴다(검수). 개인정보(주소·기기 이름)는 없다.
+        section(out, "theme services", new String[] {"dumpsys", "activity", "services", "io.github.k8home"}, null);
+        section(out, "bt cover files", new String[] {"ls", "-la", "/mnt/bt_cover_art/0", "/mnt/bt_cover_art/1"}, null);
+        section(out, "streaming cover cache", new String[] {"ls", "-la", STREAM_COVER_DIR}, null);
+        section(out, "streaming db files", new String[] {"ls", "-la",
+            "/securedata/com.daudio.app.musicstreaming",
+            "/data/data/com.daudio.app.musicstreaming/databases"}, null);
+        section(out, "theme switches", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/theme.xml"}, null);
+        section(out, "projection", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/projection.xml"}, null);
+        section(out, "logcat main+system", new String[] {"logcat", "-d", "-v", "time", "-b", "main", "-b", "system"}, null);
+        appendFile(out, "helper keys.log", new File(LOG));
+        appendFile(out, "usb copier.err", new File("/data/nemesis/logs/k8home.keys/copier.err"));
+    }
+
+    private static void appendFile(OutputStream out, String title, File f) throws IOException {
+        if (!f.isFile() || f.length() == 0) return;
+        out.write(("\n===== " + title + " =====\n").getBytes("UTF-8"));
+        InputStream in = new java.io.FileInputStream(f);
+        try { copyMasked(in, out, null); } finally { in.close(); }
+    }
+
+    /** 줄마다 개인정보를 가려 쓴다. grep 이 있으면 그 글자가 든 줄만. */
+    private static void copyMasked(InputStream in, OutputStream out, String grep) throws IOException {
+        BufferedReader r = new BufferedReader(new java.io.InputStreamReader(in, "UTF-8"), 32768);
+        for (String line; (line = r.readLine()) != null; ) {
+            if (grep != null) {
+                if (!line.contains(grep)) continue;
+                line = line.trim();
+            }
+            out.write(LogMask.mask(line).getBytes("UTF-8"));
+            out.write('\n');
         }
     }
 
@@ -3341,13 +3450,7 @@ public final class KeyHelper {
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         InputStream in = p.getInputStream();
         try {
-            if (grep == null) {
-                copy(in, out);
-            } else {
-                BufferedReader r = new BufferedReader(new java.io.InputStreamReader(in, "UTF-8"));
-                String line;
-                while ((line = r.readLine()) != null) if (line.contains(grep)) out.write((line.trim() + "\n").getBytes("UTF-8"));
-            }
+            copyMasked(in, out, grep);
         } finally {
             in.close();
             p.waitFor();

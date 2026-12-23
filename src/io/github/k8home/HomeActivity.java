@@ -130,6 +130,8 @@ public class HomeActivity extends Activity {
     private boolean map2dLoading;
     /** 홈 지도 카드 위 현재 속도(순정 지도 위에 얹는 그림, 터치 안 받음). 값은 차량 차속(VehicleSpeed). */
     private MapMotionView mapMotion;
+    /** 1.0.142: 홈 지도 카드 내부 전용 과속 빨간색 깜빡임 오버레이(지도 위·MapMotionView 아래). */
+    private MapOverspeedView mapOverspeed;
     private VehicleSpeed vehicleSpeed;
     private boolean speedPending;
     /** 홈이 앞에 있고 지도 카드가 보일 때만 0.25초마다 차속을 읽는다(순정 내비와 같은 간격, 바인더 호출은 전용 스레드·겹치지 않게). */
@@ -290,6 +292,7 @@ public class HomeActivity extends Activity {
                     map2dView.setLaneCount(count);
                 }
                 mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
+                syncMapOverspeed();
                 // 1.0.57: 도우미가 남은 회전 목록(최대 5개)을 주면 그것으로, 아니면 첫 회전·그다음 회전만(2D 지도 경로선).
                 // 회전 거리는 순정이 찍은 때부터 늦었으니(답의 지난 ms + 조회 간격, 72 km/h 에 30 m 쯤) 차속으로 당긴다(네온 검토).
                 Map2dRoute.Turn[] list = null;
@@ -348,7 +351,7 @@ public class HomeActivity extends Activity {
         } else if (reply.isEmpty()) {
             tbtRestUntil = SystemClock.elapsedRealtime() + 30000;   // 도우미 없음
         }
-        if (emuTurns != null || emuDestSet) return;   // 에뮬레이터 시험 값 유지(도우미 없음)
+        if (emuTurns != null || emuDestSet || emuAlertSet) return;   // 에뮬레이터 시험 값 유지(도우미 없음)
         if (mapMotion.hasTurn()) Log.i("K8Home", "home map tbt hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         if (mapMotion.hasAlert()) Log.i("K8Home", "home map alert hidden (" + (reply.isEmpty() ? "no helper" : reply) + ")");
         tbtLogged = "";
@@ -357,6 +360,7 @@ public class HomeActivity extends Activity {
         mapMotion.setTurn(-1, -1, "", "", "");
         mapMotion.setNextTurn(-1, -1);
         mapMotion.setAlert(0, 0, -1, 0);
+        syncMapOverspeed();
         if (map2dView != null) {
             map2dView.setTurns(MapMotionView.TURN_NONE, -1, MapMotionView.TURN_NONE, -1);
             map2dView.clearDestRoute();
@@ -364,6 +368,13 @@ public class HomeActivity extends Activity {
     }
 
     private boolean emuDestSet;
+    private boolean emuAlertSet;
+
+    private void syncMapOverspeed() {
+        if (mapOverspeed != null) {
+            mapOverspeed.setOverspeed(mapMotion != null && mapMotion.isOverspeed());
+        }
+    }
 
     private static double extraDouble(Intent intent, String key) {
         if (intent == null || intent.getExtras() == null) return Double.NaN;
@@ -481,6 +492,16 @@ public class HomeActivity extends Activity {
                 map2dView.setLaneCount(cnt);
             }
         }
+        // 1.0.142: 에뮬레이터 과속/단속 경고 시험(차에서는 무시)
+        if (intent.hasExtra("emu_alert_kind")) {
+            int ak = intent.getIntExtra("emu_alert_kind", 0);
+            int al = intent.getIntExtra("emu_alert_limit", 0);
+            int am = intent.getIntExtra("emu_alert_m", -1);
+            int ao = intent.getIntExtra("emu_alert_over", 0);
+            emuAlertSet = ak > 0;
+            if (mapMotion != null) mapMotion.setAlert(ak, al, am, ao);
+            syncMapOverspeed();
+        }
         if (intent.hasExtra("emu_theme")) {
             emuTheme = intent.getStringExtra("emu_theme");
             if (emuTheme == null) emuTheme = "none";
@@ -492,6 +513,7 @@ public class HomeActivity extends Activity {
                 mapMotion.setThemeStyle(emuTheme, emuDay);
                 mapMotion.setDarkText(emuDay && !"none".equals(emuTheme));
             }
+            if (mapOverspeed != null) mapOverspeed.setDayMode(emuDay);
             if (emuFakeMap) {
                 mapSlot.setBackgroundColor(emuDay && !"none".equals(emuTheme) ? 0xFFDDE5EE : 0xFF1A222C);
             }
@@ -566,7 +588,6 @@ public class HomeActivity extends Activity {
     private MediaCoverController coverArt;
     private String coverImage = "";
     private boolean coverSearching;
-    private int brightness = -1;
     private VoiceMemos memos;
     private int unmutedVolume = -1;
     private boolean pendingHome;
@@ -647,6 +668,16 @@ public class HomeActivity extends Activity {
             checkPendingSavedPlace();
             // 첫 로딩에서는 onPageFinished의 pushAllToPage가 이 값을 이미 전달한다.
             if (syncOnReturn) {
+                if (coverArt != null && coverImage.isEmpty()) coverArt.update(media, 0L);
+                if (!coverImage.isEmpty()) {
+                    web.evaluateJavascript("window.K8Home && window.K8Home.hasCover && window.K8Home.hasCover()",
+                        new android.webkit.ValueCallback<String>() {
+                            @Override public void onReceiveValue(String result) {
+                                if ("false".equals(result) && activityResumed && pageReady && !isDestroyed()
+                                        && !coverImage.isEmpty()) syncCover();
+                            }
+                        });
+                }
                 syncSavedPlaces();
                 syncFlags();
                 syncSystemSettings();
@@ -703,7 +734,7 @@ public class HomeActivity extends Activity {
             syncRoute();
         }
     };
-    /** 1.0.10: 라디오 지금 프로그램(편성표, Wi-Fi 일 때만 받음). 라디오일 때 방송국이 바뀌면 바로, 그 뒤 30초마다. */
+    /** 1.0.10: 라디오 지금 프로그램(1.0.149: 순정이 받아 둔 것 먼저, 없으면 공개 편성표 — Wi-Fi·차 데이터). 라디오일 때 방송국이 바뀌면 바로, 그 뒤 30초마다. */
     private static boolean isRadioSource(String source) {
         return "fm".equals(source) || "am".equals(source) || "radio".equals(source);
     }
@@ -721,7 +752,7 @@ public class HomeActivity extends Activity {
             schedule.forgetLast();   // 다시 같은 방송으로 와도 결과를 또 보내게
             pushRadioProgram("{}");
         }
-        schedule.request(station, new RadioSchedule.Listener() {
+        schedule.request(station, RadioSchedule.fmKHz(media.title), new RadioSchedule.Listener() {
             @Override public void changed(final String json) {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
@@ -945,8 +976,11 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (isFinishing() || isDestroyed() || bootMediaRetryStep < 0 || bootMediaRetryStep >= BOOT_MEDIA_RETRY_MS.length) return;
             boolean hasRealTrack = !media.title.isEmpty() && !media.placeholderTitle;
-            boolean needsCover = "bt".equals(media.source)
+            boolean needsCover = "usb".equals(media.source) || "bt".equals(media.source)
                 || StockMedia.isStreaming(media.source) || "carplay".equals(media.source) || "aa".equals(media.source);
+            if (hasRealTrack && needsCover && coverImage.isEmpty() && coverArt != null) {
+                coverArt.update(media, 0L);
+            }
             if (hasRealTrack && (!needsCover || !coverImage.isEmpty())) {
                 bootMediaRetryStep = -1;
                 return;
@@ -958,7 +992,7 @@ public class HomeActivity extends Activity {
                 }
             });
             if (media.source.isEmpty()) syncLiveAudioModeAsync();
-            if ("usb".equals(media.source) && !hasRealTrack && coverArt != null) {
+            if ("usb".equals(media.source) && coverArt != null) {
                 UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, true);
                 coverArt.probeUsbNow();
             }
@@ -1036,8 +1070,8 @@ public class HomeActivity extends Activity {
         pendingHome = pendingApps || pendingQuick || pendingMedia || pendingMediaHub || pendingSettings
             || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty();
         shortcuts = getSharedPreferences("shortcuts", MODE_PRIVATE);
-        brightness = shortcuts.getInt("theme-brightness", -1);
-        if (shortcuts.contains("theme-brightness")) applyBrightness();
+        // 1.0.151: 예전 "테마 화면 밝기"는 안드로이드 창 밝기라 차 화면(순정 마이컴이 조절)에는 듣지 않았다. 남은 값은 지운다.
+        if (shortcuts.contains("theme-brightness")) shortcuts.edit().remove("theme-brightness").apply();
         memos = new VoiceMemos(this, new VoiceMemos.Listener() {
             @Override public void changed(String mode, String active, JSONArray list, long free) {
                 if (pageReady && !isDestroyed()) web.evaluateJavascript("window.K8Home.memosChanged(" + javascriptString(mode)
@@ -1049,10 +1083,7 @@ public class HomeActivity extends Activity {
         coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
-                if (image != null && !image.isEmpty()) {
-                    bootMediaRetryStep = -1;
-                    uiHandler.removeCallbacks(bootMediaRetry);
-                }
+                // 재동기화 중 이전 곡이 먼저 올 수 있다. 다음 예약 때 실제 곡의 표지를 확인한다.
                 syncCover();
             }
             @Override public void searching(boolean on) {
@@ -1221,6 +1252,8 @@ public class HomeActivity extends Activity {
         callLp.topMargin = Math.round(84f * (dw / 1920f));
         root.addView(homeCallBanner, callLp);
         setContentView(root);
+        mapOverspeed = new MapOverspeedView(this);
+        mapOverspeed.setDayMode(homeThemeDay);
         mapMotion = new MapMotionView(this);
         mapMotion.setScaleTapListener(new Runnable() {
             @Override public void run() {
@@ -1326,6 +1359,7 @@ public class HomeActivity extends Activity {
         filter.addAction(Intent.ACTION_TIME_CHANGED);
         filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(mediaReceiver, filter);
+        adoptLatestMedia();
         route = StockRoute.of(this);
         route.start(routeListener);
         phone.start();
@@ -1351,6 +1385,23 @@ public class HomeActivity extends Activity {
             stopService(new Intent(this, NavBarService.class));
         }
         CornerService.sync(this);
+    }
+
+    /**
+     * 1.0.142: 홈이 가려진 동안(내비·다른 앱) 홈은 곡 방송을 못 받는다. 늘 떠 있는 PopupGuardService 가 받은 곡이 지금 홈 곡과
+     * 다르면 바로 그 곡으로 맞추고, 표지는 CoverStore(하단바·분할 칸이 찾은 표지)에서 즉시 가져온다. 순정이 REQUEST 에
+     * 답하면 같은 곡이라 다시 그리지 않는다. USB 는 다이얼 탐색 판정이 홈에만 있어 기존대로 REQUEST 답을 기다린다.
+     */
+    private void adoptLatestMedia() {
+        StockMedia live = PopupGuardService.latestMedia();
+        if (live == null || live.title.isEmpty() || live.placeholderTitle || "usb".equals(live.source)) return;
+        if (live.source.equals(media.source) && live.title.equals(media.title) && live.artist.equals(media.artist)) return;
+        Log.i("K8Home", "home back: latest track from guard " + live.source + " '" + live.title + "'");
+        if (!media.source.equals(live.source)) transport.close();
+        media = live;
+        if (coverArt != null) coverArt.update(media, 0);
+        uiHandler.removeCallbacks(syncMediaSoon);
+        uiHandler.postDelayed(syncMediaSoon, 40);
     }
 
     private void openPendingHome() {
@@ -1416,6 +1467,7 @@ public class HomeActivity extends Activity {
     @Override protected void onPause() {
         SplitExtension.forget(extensionChanged);
         activityResumed = false;
+        Trace.put("홈 화면", "가려짐");
         touchingHome = false;
         uiHandler.removeCallbacks(warmBarWhenIdle);
         CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
@@ -1446,8 +1498,9 @@ public class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         SplitExtension.listen(extensionChanged);
-        SplitExtension.refresh(this);
+        SplitExtension.refreshAsync(this);   // 1.0.142: 홈 복귀 프레임에서 파일·바인더 조회를 빼고 배경에서 확인
         activityResumed = true;
+        Trace.put("홈 화면", "보임");
         syncOnReturn = pageReady;
         if (pageReady) {
             if (barWarmupAfter == 0) barWarmupAfter = SystemClock.uptimeMillis();
@@ -1618,7 +1671,9 @@ public class HomeActivity extends Activity {
     }
 
     private void syncMedia() {
+        SplitMediaBridge.updateMedia(media);
         if (!pageReady) return;
+        Trace.media("홈 곡", media);
         StringBuilder js = new StringBuilder();
         js.append("window.K8Home.mediaChanged(").append(javascriptString(media.title)).append(",")
             .append(javascriptString(media.artist)).append(",").append(media.playing).append(",")
@@ -1824,6 +1879,8 @@ public class HomeActivity extends Activity {
     }
 
     private void syncCover() {
+        SplitMediaBridge.updateCover(media, coverImage);
+        Trace.put("홈 표지", coverImage == null || coverImage.isEmpty() ? (coverSearching ? "찾는 중" : "없음") : "있음 " + coverImage.length());
         if (pageReady) web.evaluateJavascript("window.K8Home.coverArtChanged("
             + javascriptString(coverImage) + ");window.K8Home.coverSearching(" + coverSearching + ")", null);
     }
@@ -1934,7 +1991,7 @@ public class HomeActivity extends Activity {
         final String controlsScript = "window.K8Home.controlsChanged("
             + (audio == null ? "null" : String.valueOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC)))
             + "," + (audio == null ? 0 : audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
-            + "," + brightness + "," + bluetoothEnabled + ")";
+            + "," + bluetoothEnabled + ")";
         String deviceNames = String.valueOf(names).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
         final String pairedScript = "window.K8Home.pairedDevicesChanged(" + deviceNames + ")";
         final String phoneScript = buildPhoneScript();
@@ -2096,19 +2153,6 @@ public class HomeActivity extends Activity {
         if (!hasFocus) touchingHome = false;
         scheduleBarWarmup();
         if (hasFocus) syncControls();
-    }
-
-    private void applyBrightness() {
-        WindowManager.LayoutParams attributes = getWindow().getAttributes();
-        attributes.screenBrightness = brightness < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : brightness / 100f;
-        getWindow().setAttributes(attributes);
-    }
-
-    private void changeBrightness(int level) {
-        brightness = level < 0 ? -1 : Math.max(25, Math.min(100, level));
-        applyBrightness();
-        shortcuts.edit().putInt("theme-brightness", brightness).apply();
-        syncControlsNow();
     }
 
     private void adjustVolume(String action) {
@@ -2308,7 +2352,7 @@ public class HomeActivity extends Activity {
             + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ","
             + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ","
             + javascriptString(ThemePrefs.sideClimateMode(this)) + "," + javascriptString(ThemePrefs.callPopupMode(this)) + ","
-            + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + ");"
+            + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + "," + ThemePrefs.blackBox(this) + "," + SplitExtension.problem() + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
@@ -2507,6 +2551,7 @@ public class HomeActivity extends Activity {
         mapSlot.removeAllViews();
         mapSlot.setVisibility(View.GONE);
         if (content != null) mapSlot.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        if (content != null && mapOverspeed != null) mapSlot.addView(mapOverspeed, new FrameLayout.LayoutParams(-1, -1));
         if (content != null && mapMotion != null) mapSlot.addView(mapMotion, new FrameLayout.LayoutParams(-1, -1));
         syncMapContent();
     }
@@ -2548,7 +2593,7 @@ public class HomeActivity extends Activity {
             @Override public void onAnimationCancel(android.animation.Animator animation) { finishSet(); }
         });
         resumeAnim = set;
-        NavBarService.completeHomeHandoff(120L);
+        NavBarService.completeHomeHandoff(fade.getDuration());
         set.start();
     }
 
@@ -2592,6 +2637,7 @@ public class HomeActivity extends Activity {
     private void setHomeMapActive(boolean on) {
         if (stockMapPreview != null) stockMapPreview.setActive(on && !map2dShown());
         if (map2dView != null) map2dView.setActive(on);
+        if (mapOverspeed != null) mapOverspeed.setHostActive(on && mapLiveVisible);
     }
 
     private long map2dSavedAt;
@@ -2620,6 +2666,8 @@ public class HomeActivity extends Activity {
         new Thread(new Runnable() {
             @Override public void run() {
                 final Map2dData d = Map2dStore.open(app);
+                // 1.0.144: 주차장 자료(지도와 따로 갱신). 없어도 지도는 그대로 쓴다.
+                if (d != null) d.parking = Map2dParking.open(app);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         map2dLoading = false;
@@ -2672,6 +2720,7 @@ public class HomeActivity extends Activity {
             mapFrameReady = false;
             setMapContent(map2dView);
             if (mapMotion != null) mapMotion.setDarkText(homeThemeDay);
+            if (mapOverspeed != null) mapOverspeed.setDayMode(homeThemeDay);
         }
         if (mapMotion != null) {
             mapMotion.setScaleControl(true, map2dView.scaleMode() == Map2dView.SCALE_AUTO, map2dView.scaleMeters());
@@ -2721,6 +2770,7 @@ public class HomeActivity extends Activity {
         boolean lighten = !twoD && stockMapPreview != null && stockMapPreview.isLighten();
         boolean bright = twoD ? homeThemeDay : stockMapPreview != null && stockMapPreview.isMapBright();
         if (mapMotion != null) mapMotion.setDarkText(bright);
+        if (mapOverspeed != null) mapOverspeed.setDayMode(bright);
         if (pageReady) web.evaluateJavascript(
             "window.K8Home && window.K8Home.homeMapLightChanged && window.K8Home.homeMapLightChanged("
                 + lighten + "," + bright + ")", null);
@@ -2851,13 +2901,6 @@ public class HomeActivity extends Activity {
             return getSharedPreferences("display", MODE_PRIVATE).getString("layout", "");
         }
 
-        @JavascriptInterface public void setBrightness(final int level) {
-            runOnUiThread(new Runnable() {
-                @Override public void run() {
-                    if (!isFinishing() && !isDestroyed()) changeBrightness(Math.max(25, level));
-                }
-            });
-        }
         @JavascriptInterface public void setMediaVolume(final int level) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
@@ -3214,7 +3257,9 @@ public class HomeActivity extends Activity {
         @JavascriptInterface public void performAction(final String action) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    if (!isFinishing() && !isDestroyed()) handleAction(action);
+                    if (isFinishing() || isDestroyed()) return;
+                    Trace.act("홈", action);
+                    handleAction(action);
                 }
             });
         }
@@ -3304,6 +3349,7 @@ public class HomeActivity extends Activity {
                         mapMotion.setDarkText(wantLight && hintNaviNight);
                     }
                     if (map2dView != null) map2dView.setDay(wantLight);
+                    if (mapOverspeed != null) mapOverspeed.setDayMode(wantLight);
                     if (map2dShown()) syncHomeMapLight();
                 }
             });
@@ -3378,6 +3424,10 @@ public class HomeActivity extends Activity {
             } else {
                 mapSlot.setAlpha(0f);
                 mapSlot.setTranslationX(-(web.getWidth() + 200f));
+            }
+            if (mapOverspeed != null) {
+                mapOverspeed.setHostActive(activityResumed && hasWindowFocus()
+                    && mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible);
             }
         }
 
@@ -3674,9 +3724,9 @@ public class HomeActivity extends Activity {
                 openSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS, "블루투스");
             }
         } else if ("brightness-up".equals(action) || "brightness-down".equals(action)) {
-            changeBrightness((brightness < 0 ? 75 : brightness) + ("brightness-up".equals(action) ? 10 : -10));
-        } else if ("brightness-auto".equals(action) || "brightness-reset".equals(action)) {
-            changeBrightness("brightness-auto".equals(action) && brightness < 0 ? 75 : -1);
+            if (quickControl != null) quickControl.stepBrightness("brightness-up".equals(action) ? 10 : -10);
+        } else if ("brightness-reset".equals(action)) {
+            if (quickControl != null) quickControl.setBrightnessAuto(true);
         } else if ("settings-date".equals(action)) {
             openSettingsPanel(Settings.ACTION_DATE_SETTINGS, "날짜/시간");
         } else if ("settings-language".equals(action)) {
@@ -3735,6 +3785,7 @@ public class HomeActivity extends Activity {
             ThemePrefs.setLyrics(this, !ThemePrefs.lyrics(this));
             if (!ThemePrefs.lyrics(this)) visibleLyricsKey = "";
             syncFlags();
+            NavBarService.notifyOverlayPrefsChanged(this);
         } else if ("sound-write-toggle".equals(action)) {
             boolean on = !ThemePrefs.soundWrite(this);
             ThemePrefs.setSoundWrite(this, on);
@@ -3882,14 +3933,33 @@ public class HomeActivity extends Activity {
             if (quickControl != null) quickControl.toggleWifi();
         } else if ("qc-wifi-settings".equals(action)) {
             openWifiSettings();
+        } else if ("bug-mark".equals(action)) {   // 1.0.151: 퀵 컨트롤 "지금 이상해요"
+            BugMark.report(this, "home", new Runnable() {
+                @Override public void run() { logThemeStateForDiagnostics(); }
+            });
+        } else if ("blackbox-toggle".equals(action)) {
+            final boolean on = !ThemePrefs.blackBox(this);
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    final boolean done = (on ? "on" : "off").equals(MediaKeys.setBlackBox(on));
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (done) ThemePrefs.setBlackBox(HomeActivity.this, on);
+                            syncFlags();
+                            toast(!done ? "도우미가 응답하지 않아 바꾸지 못했습니다."
+                                : on ? "로그 블랙박스를 켰습니다." : "로그 블랙박스를 껐습니다. 버그를 되짚기 어려워집니다.");
+                        }
+                    });
+                }
+            }, "k8-blackbox").start();
         } else if ("save-log".equals(action)) {
             toast("진단 로그를 USB에 저장하는 중…");
             new Thread(new Runnable() {
                 @Override public void run() {
-                    logWeatherForDiagnostics();
+                    Trace.dump();
                     NavBarService.logBarEventsForDiagnostics();
-                    StockMedia.logUsbEventsForDiagnostics();
-                    Log.i("K8Diag", "radio " + RadioSchedule.get(HomeActivity.this).diagnostics());
+                    logThemeStateForDiagnostics();
                     final String reply = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
@@ -4541,6 +4611,18 @@ public class HomeActivity extends Activity {
             .setNegativeButton("취소", null).show();
     }
 
+    /** 잘 안 찍히는 값(날씨·통신·라디오·지도 경로·차속·주행)을 블랙박스에 남긴다. 배경 스레드에서. */
+    private void logThemeStateForDiagnostics() {
+        logWeatherForDiagnostics();
+        StockMedia.logUsbEventsForDiagnostics();
+        Log.i("K8Diag", "radio " + RadioSchedule.get(HomeActivity.this).diagnostics());
+        // 1.0.143(이슈 #19): 홈 지도 경로 판정 흐름·차속 나눗수·주행 통계 원시값(평균 연비 '–' 판별)
+        Map2dView.logRouteEventsForDiagnostics();
+        if (vehicleSpeed != null) Log.i("K8Diag", "speed " + vehicleSpeed.diagnostics());
+        try { Log.i("K8Diag", "trip " + StockBody.readTrip(HomeActivity.this)); }
+        catch (RuntimeException | LinkageError e) { Log.i("K8Diag", "trip failed " + e); }
+    }
+
     private void toast(String message) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
@@ -4615,6 +4697,7 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(tbtTick);
         if (tbtThread != null) { tbtThread.quit(); tbtThread = null; tbtWorker = null; }
         setHomeMapActive(false);
+        if (mapOverspeed != null) mapOverspeed.stopAndRelease();
         if (StockRoute.gpsListener == map2dGps) StockRoute.gpsListener = null;
         if (map2dView != null) map2dView.release();
         detachSplitMap();

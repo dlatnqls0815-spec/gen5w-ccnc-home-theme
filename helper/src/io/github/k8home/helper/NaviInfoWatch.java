@@ -896,7 +896,7 @@ final class NaviInfoWatch {
             synchronized (LOCK) {
                 if (at <= 0 || at >= tbtAt) {
                     if (tbtAt <= 0 || (Integer) turn[0] != tbtIco || !turn[3].equals(tbtDn)) {
-                        KeyHelper.log("navinfo tbt ico " + turn[0] + " rd " + turn[1]);
+                        KeyHelper.log("navinfo tbt ico " + turn[0] + " rd " + turn[1] + unknownIcoHint((Integer) turn[0], (String) turn[2]));
                     }
                     tbtIco = (Integer) turn[0];
                     tbtRd = (Integer) turn[1];
@@ -973,9 +973,50 @@ final class NaviInfoWatch {
         return true;
     }
 
+    /**
+     * 1.0.143(이슈 #16·#19 "후면 단속·구간 단속·어린이 보호구역이 안 뜸"): 차 로그 어디에도 그 장면의 순정 코드가 없어
+     * 분류를 못 고쳤다. 종류가 바뀔 때만(드묾) 순정 원문을 keys.log 에 같이 남겨 다음 진단 로그로 코드를 확인한다.
+     */
+    static String rawTail(String line, String key) {
+        int i = line == null ? -1 : line.indexOf(key);
+        if (i < 0) return "";
+        String raw = line.substring(i, Math.min(line.length(), i + 200)).replace('\n', ' ');
+        return " raw{" + raw + "}";
+    }
+
+    private static int subCamType = -1;
+
+    /**
+     * 1.0.143(이슈 #16 "계기판은 12시·1시 방향 그림인데 홈 지도는 직진"): 베뉴 로그에 테마가 모르는 회전 번호(19·26·28·29·43 등)가
+     * 많았으나 원문이 없어 뜻을 못 정했다. 모르는 번호일 때만 안내 문구에서 "N시"·"방향"·"직진" 같은 방향 낱말만 남긴다
+     * (교차로·도로 이름은 진단 로그가 공개로 올라오므로 남기지 않음).
+     */
+    static String unknownIcoHint(int ico, String pn) {
+        switch (ico) {
+            case 0: case 1: case 2: case 3: case 4: case 5: case 35: case 40: case 50: case 103: case 115: return "";
+            default: break;
+        }
+        if (pn == null) return " pn=?";
+        StringBuilder sb = new StringBuilder();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(1[0-2]|[1-9])\\s*시|왼쪽|오른쪽|직진|좌회전|우회전|유턴|U\\s*턴|방향|고가|지하|터널|요금소|톨게이트|하이패스|IC|JC|분기|합류|로터리|회전교차로").matcher(pn);
+        while (m.find() && sb.length() < 60) sb.append(sb.length() == 0 ? "" : ",").append(m.group());
+        return " pn=[" + sb + "]";
+    }
+
     /** 과속단속·안전운행 경고 줄(ExSL / CoNA [TrapInfo] / ClusterService updateNaviWarnDist)이면 반영하고 true. */
     private static boolean feedAlert(String line, long now) {
         if (line == null) return false;
+        int si = line.indexOf("updateAlertSubCameraInfo");
+        if (si >= 0) {
+            int st = bracketNum(line, si, "type[");
+            synchronized (LOCK) {
+                if (st != subCamType) {
+                    subCamType = st;
+                    KeyHelper.log("navinfo subcam type=" + st + rawTail(line, "updateAlertSubCameraInfo"));
+                }
+            }
+            return true;
+        }
         int[] cam = parseMainCamera(line);
         if (cam != null) {
             long at = lineWall(line, now);
@@ -983,7 +1024,7 @@ final class NaviInfoWatch {
             synchronized (LOCK) {
                 if (at > 0 && at < camAt) return true;
                 if (camKind != cam[0] || camLimit != cam[1]) {
-                    KeyHelper.log("navinfo cam kind=" + cam[0] + " lim=" + cam[1] + " m=" + cam[2]);
+                    KeyHelper.log("navinfo cam kind=" + cam[0] + " lim=" + cam[1] + " m=" + cam[2] + rawTail(line, "updateAlertMainCameraInfo"));
                 }
                 camKind = cam[0];
                 camLimit = cam[1];
@@ -999,7 +1040,7 @@ final class NaviInfoWatch {
             synchronized (LOCK) {
                 if (at > 0 && at < safeAt) return true;
                 if (safeKind != safe[0]) {
-                    KeyHelper.log("navinfo safe kind=" + safe[0] + " m=" + safe[1]);
+                    KeyHelper.log("navinfo safe kind=" + safe[0] + " m=" + safe[1] + rawTail(line, "updateAlertMainSafeInfo"));
                 }
                 safeKind = safe[0];
                 safeDist = safe[1];
@@ -1014,7 +1055,7 @@ final class NaviInfoWatch {
             synchronized (LOCK) {
                 if (at > 0 && at < trapAt) return true;
                 if (trapKind != trap[0] || trapOver != trap[2]) {
-                    KeyHelper.log("navinfo trap kind=" + trap[0] + " lim=" + trap[1] + " over=" + trap[2]);
+                    KeyHelper.log("navinfo trap kind=" + trap[0] + " lim=" + trap[1] + " over=" + trap[2] + rawTail(line, "[TrapInfo] "));
                 }
                 trapKind = trap[0];
                 trapLimit = trap[1];

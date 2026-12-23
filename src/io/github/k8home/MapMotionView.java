@@ -15,16 +15,29 @@ import android.view.View;
  * 홈 지도 카드 위 네이티브 오버레이(순정 지도 TextureView 위에 같은 칸으로 얹고 터치는 받지 않는다).
  *
  * 실제 현대 ccNC 홈 지도 카드 비율(실측 기준: 지도 높이 h):
- * - 왼쪽 위: 현재 속도 숫자(높이 0.100h, 중심 cx=0.142h, top=0.108h).
- * - 왼쪽 속도 바로 아래: 과속단속·안전운행 표지판(원형/삼각 0.210h) + 바로 아래 중앙 정렬 거리(500 m).
- *   과속 경보 시 좌측 필 배경을 빨간색으로 강조.
+ * - 좌측 공통 컬럼(marginL=0.034h, 폭 0.266h, 우측 끝 0.300h, 중심 cx=0.167h — 우측 TBT 카드 marginR=0.034h 와 대칭):
+ *   · 왼쪽 위: 현재 속도 숫자(높이 0.100h, top=0.108h, 컬럼 중심 cx=0.167h 정렬).
+ *   · 왼쪽 속도 바로 아래: 과속단속·안전운행 표지판(원형/삼각 0.210h, 좌우 패딩 0.028h) + 중앙 정렬 거리(500 m).
+ *   · 왼쪽 아래: 2D 지도 축척 버튼(같은 좌우 시작·끝선 0.034h..0.300h).
+ *   과속 경보 시 지도 내부 전체 빨간색 깜빡임(MapOverspeedView) + 좌측 필 강조.
  * - 오른쪽 위: 그다음 회전 뒤 카드(앞 카드와 오른쪽 끝 맞춤·왼쪽만 들여쓰기·더 어두운 배경, peek 0.140h) +
  *   현재 회전 앞 카드(오른쪽 여백 0.034h, 높이 0.265~0.295h, 5개 테마 × 주/야간 색상 실시간 연동).
  */
 final class MapMotionView extends View {
+    /** 1.0.142: 지도 좌·우 바깥 여백 및 좌측 컬럼(속도·과속/경고 카드·축척 버튼) 공통 기준 비율. */
+    static final float EDGE_MARGIN_RATIO = 0.034f;
+    static final float LEFT_COL_W_RATIO = 0.266f;
+    static final float LEFT_COL_CX_RATIO = EDGE_MARGIN_RATIO + LEFT_COL_W_RATIO * 0.5f;
+
+    static float leftColumnLeft(float h) { return h * EDGE_MARGIN_RATIO; }
+    static float leftColumnWidth(float h) { return h * LEFT_COL_W_RATIO; }
+    static float leftColumnRight(float h) { return h * (EDGE_MARGIN_RATIO + LEFT_COL_W_RATIO); }
+    static float leftColumnCenterX(float h) { return h * LEFT_COL_CX_RATIO; }
+
     private final Paint speedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect digits = new Rect();
     private int kmh = -1;
+    private String speedText = "";
 
     // 1.0.43 회전 안내
     static final int TURN_NONE = 0, TURN_STRAIGHT = 1, TURN_LEFT = 2, TURN_RIGHT = 3, TURN_KEEP_LEFT = 4,
@@ -123,6 +136,7 @@ final class MapMotionView extends View {
         ALERT_NON_SPEED_CAM = 4, ALERT_SCHOOL_ZONE = 5, ALERT_SPEED_BUMP = 6, ALERT_SAFETY_OTHER = 7;
     private int alertKind = ALERT_NONE, alertLimit, alertMeters = -1;
     private boolean alertOver;
+    private String alertDistText = "", alertSubText = "";
     private final RectF alertBox = new RectF();
     private final Paint signPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint signTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -386,11 +400,29 @@ final class MapMotionView extends View {
         alertLimit = lim;
         alertMeters = m;
         alertOver = over;
+        if (kind == ALERT_NONE) {
+            alertDistText = "";
+            alertSubText = "";
+        } else {
+            if (m > 0) {
+                String[] d = formatDistance(m);
+                alertDistText = d[0] + " " + d[1];
+            } else if (m == 0 && (kind == ALERT_SCHOOL_ZONE || kind == ALERT_SCHOOL_CAM)) {
+                alertDistText = "서행";
+            } else {
+                alertDistText = "";
+            }
+            alertSubText = alertShortLabel(kind, lim);
+        }
         invalidate();
     }
 
     boolean hasAlert() {
         return alertKind != ALERT_NONE;
+    }
+
+    boolean isOverspeed() {
+        return alertKind != ALERT_NONE && alertOver;
     }
 
     /** 1487 → "1.5" + "km", 350 → "350" + "m"(10 m 단위). */
@@ -415,6 +447,7 @@ final class MapMotionView extends View {
     void setSpeed(int kmh) {
         if (kmh == this.kmh) return;
         this.kmh = kmh;
+        this.speedText = kmh >= 0 ? String.valueOf(kmh) : "";
         invalidate();
     }
 
@@ -422,15 +455,16 @@ final class MapMotionView extends View {
         int hh = getHeight();
         if (getWidth() <= 0 || hh <= 0 || kmh < 0) return;
         float h = sizeUnit(getWidth(), hh);
-        String text = String.valueOf(kmh);
-        // 실측 ccNC 비율: 숫자 실제 높이 0.100h, 위 0.108h, 아래 단속 표지판 중심(cx=0.142h)과 수직 중앙 정렬
+        String text = speedText;
+        // 1.0.142: 속도 숫자(높이 0.100h, top=0.108h)를 좌측 컬럼 공통 중심(cx=0.167h, 0.034h..0.300h)에 정확히 정렬
         speedPaint.setTextSize(100f);
         speedPaint.getTextBounds("0", 0, 1, digits);
         float digitHeight = Math.max(1, digits.height());
         speedPaint.setTextSize(100f * (h * 0.100f) / digitHeight);
         speedPaint.getTextBounds(text, 0, text.length(), digits);
-        float cx = h * 0.142f;
-        float left = Math.max(h * 0.045f, cx - digits.width() / 2f);
+        float colLeft = leftColumnLeft(h);
+        float cx = leftColumnCenterX(h);
+        float left = Math.max(colLeft, cx - digits.width() / 2f);
         float top = h * 0.108f;
         // 1.0.85: 홈 지도 속도 숫자 뒤 배경 사각형 제거 — 순정 ccNC처럼 글자+그림자만 깔끔하게 표시.
         canvas.drawText(text, left - digits.left, top - digits.top, speedPaint);
@@ -521,6 +555,8 @@ final class MapMotionView extends View {
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(marqTick);
+        removeCallbacks(expireLanes);
+        removeCallbacks(infoClose);
         super.onDetachedFromWindow();
     }
 
@@ -641,9 +677,9 @@ final class MapMotionView extends View {
     private void drawScale(Canvas canvas, int w, int hh) {
         if (w <= 0 || hh <= 0) return;
         float h = sizeUnit(w, hh);   // 1.0.126: 크기만 줄이고 자리는 실제 지도 칸 아래 기준
-        float marginL = h * 0.034f, marginB = h * 0.035f;
-        float btnH = h * 0.130f, btnW = h * 0.255f, radius = h * 0.028f;
-        float left = marginL, top = hh - marginB - btnH;
+        float marginB = h * 0.035f;
+        float btnH = h * 0.130f, btnW = leftColumnWidth(h), radius = h * 0.028f;
+        float left = leftColumnLeft(h), top = hh - marginB - btnH;
         scaleBox.set(left, top, left + btnW, top + btnH);
         float hitPad = h * 0.022f;
         scaleHit.set(Math.max(0f, scaleBox.left - hitPad), Math.max(0f, scaleBox.top - hitPad),
@@ -744,7 +780,7 @@ final class MapMotionView extends View {
         int w = getWidth(), hh = getHeight();
         if (w <= 0 || hh <= 0 || turnKind == TURN_NONE) return;
         float h = sizeUnit(w, hh);
-        float marginR = h * 0.034f, topMargin = h * 0.070f, peek = h * 0.140f;
+        float marginR = h * EDGE_MARGIN_RATIO, topMargin = h * 0.070f, peek = h * 0.140f;
         String[] dist = formatDistance(turnMeters);
         distPaint.setColor(palText);
         unitPaint.setColor(palUnit);
@@ -1029,17 +1065,25 @@ final class MapMotionView extends View {
         float sign = h * 0.210f, padX = h * 0.028f, padY = h * 0.024f;
         float distGap = h * 0.020f, subGap = h * 0.010f;
 
-        String distText = "";
-        if (alertMeters > 0) {
-            String[] d = formatDistance(alertMeters);
-            distText = d[0] + " " + d[1];
-        } else if (alertMeters == 0 && (alertKind == ALERT_SCHOOL_ZONE || alertKind == ALERT_SCHOOL_CAM)) {
-            distText = "서행";
-        }
-        String subText = alertShortLabel(alertKind, alertLimit);
+        String distText = alertDistText;
+        String subText = alertSubText;
+
+        float colLeft = leftColumnLeft(h);
+        float colW = leftColumnWidth(h);
+        float colRight = leftColumnRight(h);
+        float cx = leftColumnCenterX(h);
+        float maxTextW = colW - padX * 1.4f;
 
         alertDistPaint.setTextSize(h * 0.056f);
         alertSubPaint.setTextSize(h * 0.040f);
+        if (!distText.isEmpty()) {
+            float dw = alertDistPaint.measureText(distText);
+            if (dw > maxTextW && dw > 0f) alertDistPaint.setTextSize(h * 0.056f * (maxTextW / dw));
+        }
+        if (!subText.isEmpty()) {
+            float sw = alertSubPaint.measureText(subText);
+            if (sw > maxTextW && sw > 0f) alertSubPaint.setTextSize(h * 0.040f * (maxTextW / sw));
+        }
         boolean school = alertKind == ALERT_SCHOOL_CAM || alertKind == ALERT_SCHOOL_ZONE;
         alertDistPaint.setColor(alertOver ? Color.WHITE : palAlertText);
         alertSubPaint.setColor(alertOver ? 0xFFFFEBEE : (school && !themeDay ? 0xFFFFE082 : palAlertSub));
@@ -1048,15 +1092,11 @@ final class MapMotionView extends View {
         Paint.FontMetrics sm = alertSubPaint.getFontMetrics();
         float distH = distText.isEmpty() ? 0f : (dm.descent - dm.ascent);
         float subH = subText.isEmpty() ? 0f : (sm.descent - sm.ascent);
-        float distW = distText.isEmpty() ? 0f : alertDistPaint.measureText(distText);
-        float subW = subText.isEmpty() ? 0f : alertSubPaint.measureText(subText);
 
-        float pillW = Math.max(sign + padX * 2f, Math.max(distW, subW) + padX * 1.8f);
         float pillH = padY + sign + (distH > 0f ? distGap + distH : 0f) + (subH > 0f ? subGap + subH : 0f) + padY;
-        float cx = Math.max(h * 0.032f + pillW / 2f, h * 0.142f);
-        float pillTop = kmh >= 0 ? h * 0.246f : h * 0.068f;
+        float pillTop = kmh >= 0 ? h * 0.246f : h * 0.070f;
         if (pillTop + pillH > hh - h * 0.03f) pillTop = Math.max(h * 0.04f, hh - h * 0.03f - pillH);
-        alertBox.set(cx - pillW / 2f, pillTop, cx + pillW / 2f, pillTop + pillH);
+        alertBox.set(colLeft, pillTop, colRight, pillTop + pillH);
 
         float r = h * 0.044f;
         boxPaint.setStyle(Paint.Style.FILL);
@@ -1118,7 +1158,7 @@ final class MapMotionView extends View {
             // 신호·과속 / 어린이보호 단속은 오른쪽 위에 작은 3색 신호등 배지
             if (alertKind == ALERT_SIGNAL_SPEED || alertKind == ALERT_SCHOOL_CAM) {
                 float pw = s * 0.21f, ph = s * 0.44f;
-                float px = x + s - pw * 0.80f, py = y - s * 0.02f;
+                float px = x + s - pw * 0.88f, py = y - s * 0.02f;
                 signPaint.setStyle(Paint.Style.FILL);
                 signPaint.setColor(0xFF181C20);
                 tmpRect.set(px, py, px + pw, py + ph);

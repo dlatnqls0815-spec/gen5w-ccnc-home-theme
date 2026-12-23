@@ -15,8 +15,8 @@ const ROOT = path.resolve(__dirname, '..');
 const SDK = process.env.ANDROID_SDK_ROOT || path.join(process.env.USERPROFILE || process.env.HOME, '.local', 'share', 'android-sdk');
 const ADB = path.join(SDK, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
 const EMU = path.join(SDK, 'emulator', process.platform === 'win32' ? 'emulator.exe' : 'emulator');
-const SERIAL = 'emulator-5580';
-const CDP_PORT = 9333;
+const SERIAL = process.env.K8_EMU_SERIAL || 'emulator-5580';
+const CDP_PORT = Number(process.env.K8_EMU_CDP_PORT || 9333);
 process.env.K8_CDP_PORT = String(CDP_PORT);
 if (!process.env.K8_PLAYWRIGHT && process.env.LOCALAPPDATA) {
   process.env.K8_PLAYWRIGHT = path.join(process.env.LOCALAPPDATA, 'k8-tools', 'pw', 'node_modules', 'playwright-core');
@@ -56,7 +56,9 @@ async function ensureEmulator() {
 }
 
 async function installCarFonts() {
-  const base = path.join(ROOT, 'private', 'vehicle');
+  // 1.0.142: 새 작업 폴더(워크트리)엔 private/vehicle 이 없다. 그때는 K8_CAR_VEHICLE_DIR 또는 글꼴 없이 진행한다.
+  const base = process.env.K8_CAR_VEHICLE_DIR || path.join(ROOT, 'private', 'vehicle');
+  if (!fs.existsSync(base)) { console.log('차 글꼴 사본 폴더가 없어 글꼴 없이 진행: ' + base); return; }
   const found = fs.readdirSync(base).map(d => path.join(base, d, 'collect', 'A', 'system'))
     .find(d => fs.existsSync(path.join(d, 'fonts', 'NanumGothic.ttf')));
   if (!found) { console.log('차 글꼴 사본이 없어 한글이 네모로 나올 수 있음(car_collect 로 받아 둘 것)'); return; }
@@ -111,6 +113,13 @@ const SCREENS = [
   ['screenlayout-home', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=home]").click();'],
   ['screenlayout-trip', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=trip]").click();'],
   ['screenlayout-clock', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=standby]").click();document.querySelector("[data-standby-options=clock]").click();'],
+  // 1.0.151: 메뉴를 6개로 묶은 뒤의 나머지 화면
+  ['screenlayout-frame', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=frame]").click();'],
+  ['screenlayout-navbar', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=navbar]").click();'],
+  ['screenlayout-buttons', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=buttons]").click();'],
+  ['screenlayout-media', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=media]").click();'],
+  ['screenlayout-general', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=profile]").click();'],
+  ['screenlayout-advanced', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=advanced]").click();document.getElementById("sl-panel-content").scrollTop=9999;'],
   ['screenlayout-split', 'K8Home.showPage("screenlayout");document.querySelector("[data-sl-tab=split]").click();', 900],
   ['standby', 'K8Home.showPage("standby")'],
   // 1.0.19: 분할 화면 날씨(시안 A). 분할 칸을 열고 날씨 위젯까지 넘긴 뒤 순정 날씨 값(코드 5 흐린 후 갬, 18 흐린 후 눈)을 흉내 낸다.

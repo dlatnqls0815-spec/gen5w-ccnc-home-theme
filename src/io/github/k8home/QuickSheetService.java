@@ -265,6 +265,11 @@ public final class QuickSheetService extends Service {
         @JavascriptInterface public void close() {
             handler.post(new Runnable() { @Override public void run() { QuickSheetService.this.close(); } });
         }
+        /** 1.0.151: "지금 이상해요". 시트가 닫힌 뒤 배경에서 처리한다. */
+        @JavascriptInterface public void bugMark() {
+            Trace.act("지도 퀵 컨트롤", "bug-mark");
+            BugMark.report(QuickSheetService.this, "map", null);
+        }
         @JavascriptInterface public void beep() {
             if (ThemePrefs.touchBeep(QuickSheetService.this)) UiBeep.play(QuickSheetService.this);
         }
