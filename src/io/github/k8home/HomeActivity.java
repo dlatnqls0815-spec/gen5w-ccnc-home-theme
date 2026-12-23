@@ -669,6 +669,16 @@ public class HomeActivity extends Activity {
             checkPendingSavedPlace();
             // 첫 로딩에서는 onPageFinished의 pushAllToPage가 이 값을 이미 전달한다.
             if (syncOnReturn) {
+                if (coverArt != null && coverImage.isEmpty()) coverArt.update(media, 0L);
+                if (!coverImage.isEmpty()) {
+                    web.evaluateJavascript("window.K8Home && window.K8Home.hasCover && window.K8Home.hasCover()",
+                        new android.webkit.ValueCallback<String>() {
+                            @Override public void onReceiveValue(String result) {
+                                if ("false".equals(result) && activityResumed && pageReady && !isDestroyed()
+                                        && !coverImage.isEmpty()) syncCover();
+                            }
+                        });
+                }
                 syncSavedPlaces();
                 syncFlags();
                 syncSystemSettings();
@@ -967,8 +977,11 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (isFinishing() || isDestroyed() || bootMediaRetryStep < 0 || bootMediaRetryStep >= BOOT_MEDIA_RETRY_MS.length) return;
             boolean hasRealTrack = !media.title.isEmpty() && !media.placeholderTitle;
-            boolean needsCover = "bt".equals(media.source)
+            boolean needsCover = "usb".equals(media.source) || "bt".equals(media.source)
                 || StockMedia.isStreaming(media.source) || "carplay".equals(media.source) || "aa".equals(media.source);
+            if (hasRealTrack && needsCover && coverImage.isEmpty() && coverArt != null) {
+                coverArt.update(media, 0L);
+            }
             if (hasRealTrack && (!needsCover || !coverImage.isEmpty())) {
                 bootMediaRetryStep = -1;
                 return;
@@ -980,7 +993,7 @@ public class HomeActivity extends Activity {
                 }
             });
             if (media.source.isEmpty()) syncLiveAudioModeAsync();
-            if ("usb".equals(media.source) && !hasRealTrack && coverArt != null) {
+            if ("usb".equals(media.source) && coverArt != null) {
                 UsbMusicClient.get(HomeActivity.this).setClientActive("home", activityResumed, true);
                 coverArt.probeUsbNow();
             }
@@ -1071,10 +1084,7 @@ public class HomeActivity extends Activity {
         coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
                 coverImage = image;
-                if (image != null && !image.isEmpty()) {
-                    bootMediaRetryStep = -1;
-                    uiHandler.removeCallbacks(bootMediaRetry);
-                }
+                // 재동기화 중 이전 곡이 먼저 올 수 있다. 다음 예약 때 실제 곡의 표지를 확인한다.
                 syncCover();
             }
             @Override public void searching(boolean on) {
@@ -2573,7 +2583,7 @@ public class HomeActivity extends Activity {
             @Override public void onAnimationCancel(android.animation.Animator animation) { finishSet(); }
         });
         resumeAnim = set;
-        NavBarService.completeHomeHandoff(120L);
+        NavBarService.completeHomeHandoff(fade.getDuration());
         set.start();
     }
 

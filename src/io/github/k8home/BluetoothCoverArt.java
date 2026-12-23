@@ -571,7 +571,7 @@ final class BluetoothCoverArt {
     }
 
     /** 일꾼 스레드에서. 저장된 줄인 JPEG → data URI, 없으면 "". */
-    private static String loadSaved(String track) {
+    static String loadSaved(String track) {
         synchronized (IO) { return loadSavedLocked(track); }
     }
 
@@ -598,7 +598,7 @@ final class BluetoothCoverArt {
     }
 
     /** 확실히 맞춘 표지를 앱 캐시에 쓴다(쓰기는 별도 스레드, 최근 SAVED 곡만 남김). */
-    private static void save(final String track, final String image) {
+    static void save(final String track, final String image) {
         saver.post(new Runnable() {
             @Override public void run() {
                 synchronized (IO) {
