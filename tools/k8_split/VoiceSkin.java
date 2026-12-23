@@ -268,7 +268,8 @@ final class VoiceSkin {
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private static volatile Typeface cachedVehicleFont;
     private static volatile boolean vehicleFontLoaded;
-    private static Typeface vehicleFont(){
+    /** 1.0.73: 설정을 읽는 배경 스레드가 먼저 불러 둔다(팝업이 뜨는 프레임에서 글꼴 파일을 읽지 않게). */
+    private static synchronized Typeface vehicleFont(){
         if(!vehicleFontLoaded){
             vehicleFontLoaded=true;
             try{cachedVehicleFont=Typeface.createFromFile("/system/fonts/Mobis-Regular.ttf");}
@@ -306,6 +307,7 @@ final class VoiceSkin {
     /** Reads the setting off the main thread; the cached value applies meanwhile. */
     private static void refreshSetting(final Context context){
         SETTINGS_EXEC.execute(new Runnable(){public void run(){
+            vehicleFont();
             try{
                 Bundle out=context.getContentResolver().call(CONFIG,"voice_skin",null,null);
                 if(out!=null){enabledSetting=out.getBoolean("enabled",true);pleosSetting="pleos".equals(out.getString("style"));modeSetting=out.getString("mode");answerOpenSetting=false;
@@ -458,10 +460,9 @@ final class VoiceSkin {
                     final boolean hw=overlay!=null && overlay.isHardwareAccelerated();
                     if(hw && line.getLayerType()!=View.LAYER_TYPE_HARDWARE)line.setLayerType(View.LAYER_TYPE_HARDWARE,null);
                     line.setTranslationY(-26);line.setAlpha(0f);
-                    line.animate().translationY(0).alpha(1f).setDuration(200).setInterpolator(dropDecel)
-                            .withEndAction(new Runnable(){public void run(){
-                                if(line!=null && line.getLayerType()!=View.LAYER_TYPE_NONE)line.setLayerType(View.LAYER_TYPE_NONE,null);
-                            }}).start();
+                    // 1.0.73: 창이 막 붙은 때는 첫 그리기가 길다 → 그 뒤 화면 주기에서 시작해야 중간부터 튀지 않는다.
+                    line.removeCallbacks(drop);
+                    line.postOnAnimationDelayed(drop,20);
                 }
             }
         }else{
@@ -469,8 +470,17 @@ final class VoiceSkin {
         }
     }
 
+    private final Runnable drop=new Runnable(){public void run(){
+        if(line==null)return;
+        line.animate().translationY(0).alpha(1f).setDuration(200).setInterpolator(dropDecel)
+                .withEndAction(new Runnable(){public void run(){
+                    if(line!=null && line.getLayerType()!=View.LAYER_TYPE_NONE)line.setLayerType(View.LAYER_TYPE_NONE,null);
+                }}).start();
+    }};
+
     private void restore(){
         if(line!=null){
+            line.removeCallbacks(drop);
             line.animate().cancel();
             if(line.getLayerType()!=View.LAYER_TYPE_NONE)line.setLayerType(View.LAYER_TYPE_NONE,null);
         }
@@ -895,17 +905,30 @@ final class VoiceSkin {
         private final android.graphics.RectF rect=new android.graphics.RectF();
         private long introAt=-1,speakUntil;
         private final float[] bar=new float[4];
-        private boolean scheduled;
+        private boolean scheduled,introPending;
+        // 1.0.73: 33ms 타이머는 화면 주기와 어긋나 간격이 17~50ms 로 들쭉날쭉했다 → 화면 주기에 맞춰 그린다.
+        // 처음 튀어 오르는 동작(1.3초)은 매 주기, 말하는 동안 막대는 예전과 같은 양(두 주기마다 한 번)이되 고른 간격.
+        private static final long EVERY_OTHER=20;
+        private long lastDraw;
+        private boolean scheduledGap;
+        private int gaps;private long gapSum,gapMax;
         private final Runnable frame=new Runnable(){public void run(){scheduled=false;invalidate();}};
         WaveView(Context c){super(c);dot.setColor(0xffffffff);}
         void setColor(int color){dot.setColor(color);invalidate();}
-        /** One bounce from now. */
-        void intro(){introAt=SystemClock.uptimeMillis();invalidate();}
+        /** One bounce, counted from the first frame really on screen (window attach takes a while on the car). */
+        void intro(){introPending=true;introAt=-1;lastDraw=0;gaps=0;gapSum=gapMax=0;invalidate();}
         /** Words arrived: move like level bars for a short while. */
-        void speak(){speakUntil=SystemClock.uptimeMillis()+900;invalidate();}
-        void quiet(){speakUntil=0;invalidate();}
+        void speak(){speakUntil=SystemClock.uptimeMillis()+900;wakeIfIdle();}
+        void quiet(){speakUntil=0;wakeIfIdle();}
         void wakeIfIdle(){if(!scheduled)invalidate();}
-        void stopAnim(){scheduled=false;removeCallbacks(frame);introAt=-1;speakUntil=0;energy=0;}
+        void stopAnim(){
+            scheduled=false;removeCallbacks(frame);introPending=false;introAt=-1;speakUntil=0;energy=0;
+            // 실차 로그 한 줄로 버벅임을 알 수 있게(말풍선이 떠 있던 동안의 그리기 간격).
+            if(gaps>10)android.util.Log.i("CustomSplitVoice","voice frames "+gaps+" avg="+gapSum/gaps+"ms max="+gapMax+"ms");
+            gaps=0;gapSum=gapMax=0;lastDraw=0;
+        }
+        /** Same easing per 33 ms whatever the frame interval is. */
+        private static float ease(float per33,long dt){return 1f-(float)Math.pow(1f-per33,dt/33f);}
         @Override protected void onDetachedFromWindow(){stopAnim();super.onDetachedFromWindow();}
         /** Fixed shape across the four squares, scaled by the voice level; no random movement. */
         private static final float[] SHAPE={.62f,1f,.84f,.55f};
@@ -915,22 +938,26 @@ final class VoiceSkin {
             float total=4*size+3*gap;
             float x=(getWidth()-total)/2f,mid=getHeight()/2f;
             long now=SystemClock.uptimeMillis();
-            boolean intro=introAt>=0 && now-introAt<1300;
+            long dt=lastDraw==0?33:Math.max(1,Math.min(100,now-lastDraw));
+            if(lastDraw!=0 && scheduledGap){gaps++;gapSum+=now-lastDraw;gapMax=Math.max(gapMax,now-lastDraw);}
+            if(introPending && lastDraw!=0){introPending=false;introAt=now;}
+            boolean intro=introPending || (introAt>=0 && now-introAt<1300);
+            lastDraw=now;
             // Real microphone level when the recorder exposes it; otherwise a gentle swell while words arrive.
             boolean live=now-micAt<400;
             float target=live?micLevel:(now<speakUntil?.55f*(speakUntil-now)/900f:0f);
-            energy+=(target-energy)*(target>energy?.5f:.18f);
+            energy+=(target-energy)*ease(target>energy?.5f:.18f,dt);
             if(energy<.02f && target==0)energy=0;
             boolean moving=energy>0 || target>0;
             for(int i=0;i<4;i++){
                 float top=mid-size/2f,bottom=mid+size/2f;
                 if(moving){
                     float h=size*(1f+1.6f*energy*SHAPE[i]);
-                    bar[i]+=(h-bar[i])*.5f;
+                    bar[i]+=(h-bar[i])*ease(.5f,dt);
                     float hh=Math.max(size,bar[i]);top=mid-hh/2f;bottom=mid+hh/2f;
                 }else{
                     bar[i]=size;
-                    if(intro){
+                    if(introAt>=0 && intro){
                         long t=now-introAt-i*120;
                         if(t>=0 && t<900){float y=(float)((1-Math.cos(t/900.0*Math.PI*2))/2*lift);top-=y;bottom-=y;}
                     }
@@ -939,8 +966,10 @@ final class VoiceSkin {
                 canvas.drawRoundRect(rect,3f,3f,dot);
                 x+=size+gap;
             }
-            if((intro || moving || live) && getVisibility()==View.VISIBLE){
-                if(!scheduled){scheduled=true;postDelayed(frame,33);}
+            scheduledGap=(intro || moving || live) && getVisibility()==View.VISIBLE;
+            if(scheduledGap && !scheduled){
+                scheduled=true;
+                if(intro)postOnAnimation(frame);else postOnAnimationDelayed(frame,EVERY_OTHER);
             }
         }
     }

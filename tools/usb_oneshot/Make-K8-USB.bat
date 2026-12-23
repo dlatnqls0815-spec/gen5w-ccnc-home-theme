@@ -8,7 +8,7 @@ exit /b
 # ---- 여기부터 PowerShell ----
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.0.151'
+$Version = '1.0.152'
 $ZipName = "Gen5W-ccNC-AllInOne-NEMESIS-$Version-USB.zip"
 $Url = "https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v$Version/$ZipName"
 $Here = Split-Path -Parent $env:K8_BAT
@@ -97,7 +97,7 @@ try {
   Say '   2. NEMESIS → Package Store → USB'
   Say '   3. 88_ccNC_Theme 설치 → K8 ccNC 분할 위젯 설치 (분할은 HMG-API 있는 차만)'
   Say '   4. 시동을 껐다가 다시 켜요'
-  Say '   5. 설정 → ccNC 테마 설정 → 홈 카드 → 홈 지도 직접 그리기 켜기'
+  Say '   5. 설정 → ccNC 테마 설정 → 홈·대기 화면 → 홈 카드 → 홈 지도 직접 그리기 켜기'
   Say '      (공용 저장 완료가 표시될 때까지 USB를 꽂아 두세요)'
   Say '  ---------------------------------------------' 'Cyan'
   Say '  PC 에서 USB 를 "안전하게 제거" 한 뒤 빼세요.' 'Yellow'

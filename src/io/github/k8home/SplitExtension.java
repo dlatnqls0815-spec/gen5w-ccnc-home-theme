@@ -31,9 +31,9 @@ final class SplitExtension extends BroadcastReceiver {
     static boolean hasPanel() { return (mode & 2) != 0; }
 
     // 1.0.151: bit 4 = 모듈은 켜져 있는데 HMG-API 훅이 이 차에서 꺼져 있음, bit 8 = 원작(다른 제작자) 분할 모듈이 자리를 차지함.
-    private static final int HOOKS_OFF = 4, OTHER_MODULE = 8;
-    /** 설정 안내용: 0 이상 없음, 1 HMG-API 훅 꺼짐, 2 원작 분할 모듈 설치됨. */
-    static int problem() { return (mode & HOOKS_OFF) != 0 ? 1 : (mode & OTHER_MODULE) != 0 ? 2 : 0; }
+    private static final int HOOKS_OFF = 4, OTHER_MODULE = 8, OTHER_SCREEN = 16;
+    /** 설정 안내용: 0 이상 없음, 1 HMG-API 훅 꺼짐, 2 원작 분할 모듈 설치됨, 3 모듈이 못 쓰는 화면 크기(8인치 등). */
+    static int problem() { return (mode & HOOKS_OFF) != 0 ? 1 : (mode & OTHER_MODULE) != 0 ? 2 : (mode & OTHER_SCREEN) != 0 ? 3 : 0; }
 
     /**
      * HMG-API 훅이 이 프로세스에 실제로 들어왔는지: 1 들어옴, -1 안 들어옴, 0 모름(예전처럼 설치 정보만 믿는다).
@@ -212,7 +212,21 @@ final class SplitExtension extends BroadcastReceiver {
         // 에뮬레이터에는 HMG-API 를 올릴 수 없다 → 시험용 state.json 의 emu_hooks 로 "켜진 차"를 흉내 낸다.
         boolean off = hooks == -1 && !(state.optBoolean("emu_hooks") && NavBarService.isEmulator());
         if (off && (found & 3) != 0) found = (found & 2) != 0 ? HOOKS_OFF : 0;
+        // 1.0.152: 분할 모듈은 1920x720·240dpi 에서만 위젯을 올린다(tools/k8_split/overlay.py 의 PanelHeightLease).
+        // 8인치 차에서는 훅이 켜져 있어도 순정 분할만 나오므로 테마 분할을 쓴다.
+        if ((found & 2) != 0 && !moduleScreen(context)) found = (found & ~2) | OTHER_SCREEN;
         return found;
+    }
+
+    /** 화면 크기를 못 읽으면 예전처럼 모듈을 믿는다. */
+    private static boolean moduleScreen(Context context) {
+        try {
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            ((android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);
+            return m.widthPixels == 1920 && m.heightPixels == 720 && m.densityDpi == 240;
+        } catch (RuntimeException unknown) {
+            return true;
+        }
     }
 
     private static JSONObject read(String path) {

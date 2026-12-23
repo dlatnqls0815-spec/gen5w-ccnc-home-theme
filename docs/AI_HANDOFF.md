@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 1.0.152 · 분할 모듈 1.0.73 · 음성 팝업 버벅임, 8인치 분할, 분할 설정 앱 강제 종료 (2026-12-23, 워크트리 `wt/integrate-151`, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·미릴리스)
+
+- **음성 팝업 버벅임(`VoiceSkin.WaveView`, `VoiceOverlayView`)**: 33ms 타이머가 화면 주기와 어긋나 간격이 들쭉날쭉했고, 창이 붙기 전에 시계가 시작돼 튀어 오르는 동작이 29~89ms 잘렸다. 글꼴 파일도 팝업이 뜨는 프레임에서 읽었다. → 화면 주기에 맞춤(처음 1.3초는 매 주기, 말하는 동안은 두 주기마다), 첫 그리기 뒤부터 시계 시작, 글꼴은 배경에서 미리 읽음, 움직임 속도는 간격과 무관하게.
+  - 에뮬레이터 랩 2회씩: 간격 중앙 50 → 25~27ms, 이웃 간격 차 8.4~8.8 → 5.2~5.6ms, 상위 5% 61~63 → 39~42ms. 차에서는 닫힐 때 `CustomSplitVoice: voice frames N avg max` 한 줄로 확인.
+- **이슈 #20 로그 분석**: 순정 분할 프로세스가 `kr.blackr.customsplit` 제공자를 쓰고 있었다 → 이 차는 HMG 훅이 **켜져 있었다**. 로그 73초 안에 분할을 연 장면이 없어 "순정만 뜸"의 원인은 **미확정**(1.0.151 부터 블랙박스에 `K8Split gate …` 이유가 남음).
+- **분할 설정 앱(1.0.6-k8)**: 뒤로 가기에서 강제 종료. 차 시스템의 `Activity.finish` 가 `GET_TASKS` 권한을 요구 → 매니페스트에 추가(같은 서명, versionCode 12). 에뮬레이터 시스템은 이 권한을 요구하지 않아 재현은 못 함.
+- **8인치 등 1920x720·240dpi 가 아닌 화면**: 분할 모듈(`PanelHeightLease`)은 위젯을 안 올린다 → `SplitExtension.moduleScreen` 으로 테마 분할을 쓰고 설정에 이유 표시(`problem()` 3).
+- 안내문의 홈 지도 메뉴 길을 새 메뉴(홈·대기 화면 › 홈 카드)로 맞춤.
+- **검사**: hooklab 30/30, `emu_unify_142 --only s6,s2,s3` 통과, 8인치 안내 표시, bar_guard 32·c30 0·legacy_clamp·blackbox·chrome_transition·split_media_voice·check_upstream·check_packages 통과.
+- **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-AllInOne-NEMESIS-1.0.152-USB.zip` `36d28581…85d64b` · `Gen5W-ccNC-Home-NEMESIS-1.0.152-USB.zip` `3c539817…fa4538` · `k8home-1.0.152.apk` `42d41bd9…4573f3` · `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.73-USB.zip` `69ed60c3…62e300`
+
 ## 1.0.151 · 1.0.142~150 통합 + 로그 블랙박스 + 테마 설정 정리 (2026-12-23, 워크트리 `wt/integrate-151` 브랜치 `claude/integrate-151`, main 1.0.141 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·릴리스 승인(사용자 지시))
 
 - **합친 것**: 1.0.142 네 갈래(하단바·분할·공조바 한 전환/음성/표지 공유 `2672c24`, 홈 복귀 표지 재확인 `7212603`, 렉 점검 `1dbe043`, 과속 지도 `c33a8d9`), 1.0.143~145(`d26ce7b`), 146(`c3d5a2a`), 147(`23a32eb`), 148~150(`61da05e`). 분할 모듈 1.0.72.
