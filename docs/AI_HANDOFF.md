@@ -23,6 +23,7 @@
 - **한방 묶음**: `build_allinone.py --parking` 추가(주차장 자료 동봉).
 - **검사**: PC 단위 시험 11종, bar_guard 32, c30 0, legacy_clamp, ar169 270, check_packages. 에뮬레이터(K8·8인치·영어): `emu_blackbox.py`(신규, 기능 16 + 부담), `emu_settings_buttons.cjs`(홈 별칭 판별 수정) 65개 반응 확인, `emu_unify_142.cjs` s1·s2·s3·s5, `emu_radio_info.py` 12, `helper_exsl_emu.py`, `render_check.py` 126.
 - **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-AllInOne-NEMESIS-1.0.151-USB.zip` `44f49367…cc0a17`(지도+주차장 포함) · `Gen5W-ccNC-Home-NEMESIS-1.0.151-USB.zip` `c18e532f…b3a056` · `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.72-USB.zip` `6b32e4ea…ca603f` · `k8home-1.0.151.apk` `b1793c9f…af4b18`
+- **게시**: GitHub 프리릴리스 `v1.0.151`(브랜치 `release/1.0.151` `a976f3f`, main 미병합, Latest 는 v1.0.141 유지). 네메시스 스토어용 `deliverables/nemesis-store/k8home.install-1.0.151.zip` 준비, 포털 로그인 대기로 **아직 미업로드**.
 - **실차 확인**: 테마 설정 밝기 −/+/자동, 블랙박스 `alive` 줄의 CPU, "지금 이상해요" → USB 저장 zip, 그리고 1.0.142~150 각 항목의 실차 확인.
 
 ## 1.0.150 · 타이어 공기압 숫자 읽기 + 라디오 프로그램 정보 차 데이터 허용 (2026-12-23, 워크트리 `wt/tpms-radio-data` 브랜치 `claude/tpms-radio-data`, main `fb3bff7` 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시)
