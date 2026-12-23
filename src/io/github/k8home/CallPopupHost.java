@@ -51,6 +51,13 @@ public final class CallPopupHost extends ContentProvider {
         return at >= 0 && SystemClock.elapsedRealtime() - at <= FRESH_MS;
     }
 
+    /** 1.0.146: HMG 분할 모듈(K8NoticeBridge)이 0.5초마다 살아 있음을 알렸는지(BT 전화 미연결 시에도 VoiceSkin 활성 감지). */
+    static boolean splitModuleLive() {
+        long at;
+        synchronized (CallPopupHost.class) { at = noticeHostAt; }
+        return at >= 0 && SystemClock.elapsedRealtime() - at <= 3500L;
+    }
+
     /** 훅이 최근에 물어봤고 순정 수신 팝업에 그 단추가 있는지. */
     static boolean canAct(int action) {
         long now = SystemClock.elapsedRealtime();
@@ -186,6 +193,20 @@ public final class CallPopupHost extends ContentProvider {
         }
     }
 
+    private Bundle splitMediaCall(String method, Bundle extras) {
+        if (!isSplitClimateCaller(Binder.getCallingUid(), Binder.getCallingPid())) return null;
+        if ("k8_media_state".equals(method)) {
+            int mode = extras == null ? -1 : extras.getInt("mode", -1);
+            long knownCover = extras == null ? -1L : extras.getLong("cover_version", -1L);
+            return SplitMediaBridge.snapshot(mode, knownCover);
+        }
+        Bundle out = new Bundle();
+        int mode = extras == null ? -1 : extras.getInt("mode", -1);
+        int key = extras == null ? 0 : extras.getInt("key", 0);
+        out.putBoolean("ok", SplitMediaBridge.dispatchCommand(getContext(), mode, key));
+        return out;
+    }
+
     private Bundle splitClimateCall(String method, Bundle extras) {
         if (!isSplitClimateCaller(Binder.getCallingUid(), Binder.getCallingPid())) return null;
         Bundle out = new Bundle();
@@ -229,6 +250,7 @@ public final class CallPopupHost extends ContentProvider {
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if ("notice_host_register".equals(method) || "stock_notice_host".equals(method)) return noticeCall(method, extras);
         if ("k8_climate_state".equals(method) || "k8_climate_command".equals(method)) return splitClimateCall(method, extras);
+        if ("k8_media_state".equals(method) || "k8_media_command".equals(method)) return splitMediaCall(method, extras);
         if ("overlay_state".equals(method)) {
             Bundle out = new Bundle();
             out.putBoolean("safety_blocked", OverlayCoordinator.isSafetyBlocked());

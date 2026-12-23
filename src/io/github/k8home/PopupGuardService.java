@@ -674,6 +674,7 @@ public final class PopupGuardService extends Service {
                 latest = next;
                 latestAt = android.os.SystemClock.elapsedRealtime();
             }
+            SplitMediaBridge.updateMedia(media);
             if (!tuneBrowse && !media.title.isEmpty() && !media.placeholderTitle) {
                 LyricsPrefetch.get(PopupGuardService.this).notePlayed(
                     media.title, media.artist, media.duration, media.source);

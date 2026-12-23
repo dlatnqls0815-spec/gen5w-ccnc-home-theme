@@ -674,7 +674,8 @@ public final class NavBarService extends Service {
                 // 전엔 순정 결과 화면 신호에 하단바·공조바를 떼고 1.2초 뒤 세션까지 끝내, 지도로 돌아와도 감시 서비스가 다시
                 // 띄울 때까지(최대 3초) 하단바가 없거나 다른 폭으로 붙었다(실차 2026-12-21).
                 boolean voiceFront = isVoiceForeground(cachedForeground);
-                int voicePhase = voiceHold.phase(voiceFront, CallPopupHost.hookSeen(), now);
+                int voicePhase = voiceHold.phase(voiceFront,
+                    CallPopupHost.hookSeen() || CallPopupHost.splitModuleLive(), now);
                 if (voicePhase == ChromeTransition.VoiceHold.OFF && voiceFront && voiceActive) {
                     voicePhase = ChromeTransition.VoiceHold.KEEP;   // 예전처럼: VR_START 를 받은 음성(테마 말풍선)
                 }
@@ -3838,6 +3839,7 @@ public final class NavBarService extends Service {
     }
 
     private void pushMedia() {
+        SplitMediaBridge.updateMedia(media);
         invalidateLyricsForNewTrack();
         peekAlbumForOverlayIfNeeded();
         pushSheet();
@@ -3849,6 +3851,7 @@ public final class NavBarService extends Service {
     }
 
     private void pushCover() {
+        SplitMediaBridge.updateCover(media, coverImage);
         pushSheet();
         if (splitReady) evalSplit("cover(" + quote(coverImage) + ")");
         if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.cover(" + quote(coverImage)
@@ -5212,8 +5215,9 @@ public final class NavBarService extends Service {
     }
 
     private void syncVoiceOverlay() {
-        // 1.0.103: HMG K8 분할 모듈(1.0.56~)이 순정 음성 화면을 직접 바꿔 그리므로 그때는 테마 표시줄을 띄우지 않는다(중복).
-        boolean allowed = ThemePrefs.voiceOverlay(this) && attached && voiceActive && !CallPopupHost.hookSeen()
+        // 1.0.103/1.0.146: HMG K8 분할 모듈(VoiceSkin)이 살아 있으면 테마 표시줄을 중복 띄우지 않는다.
+        boolean allowed = ThemePrefs.voiceOverlay(this) && attached && voiceActive
+            && !CallPopupHost.hookSeen() && !CallPopupHost.splitModuleLive()
             && VoiceOverlayView.shouldShowForScene(voiceScene)
             && !sessionEnded && !exitingToHome && !PopupGuardService.isCallActiveRecent(this, RECENT_STATE_MS)
             && !StockRadio.rearViewOnRecent(this, RECENT_STATE_MS) && windows != null;
@@ -5239,7 +5243,8 @@ public final class NavBarService extends Service {
                     VoiceOverlayView.widthPx(dw), VoiceOverlayView.heightPx(dw),
                     WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                     PixelFormat.TRANSLUCENT);
                 lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
                 lp.y = Math.round(18f * s);
