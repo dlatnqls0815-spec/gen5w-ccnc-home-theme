@@ -73,6 +73,8 @@ final class ChromeTransition {
     static final class VoiceHold {
         static final long MAX_MS = 45000L;
         static final long RESTORE_MS = 2000L;
+        /** VR_START 뒤 음성 화면이 앞에 보일 때까지: 이 사이 다른 앱이 잠깐 앞으로 읽혀도 하단바를 떼지 않는다(1.0.151). */
+        static final long ENTER_MS = 2000L;
         static final int OFF = 0;       // 음성 아님: 기존 처리
         static final int KEEP = 1;      // 듣는 화면(말풍선): 하단바·공조바·분할 그대로
         static final int HIDE = 2;      // 순정 음성 결과 화면(장소 선택 등): 창은 두고 투명하게 숨김, 세션 유지
@@ -132,7 +134,7 @@ final class ChromeTransition {
 
         /** voiceFront: 순정 음성 앱이 앞 화면. hookVoice: HMG VoiceSkin 이 살아 있음(VR_START 없이도 음성으로 본다). */
         int phase(boolean voiceFront, boolean hookVoice, long now) {
-            if (!voiceFront) return OFF;
+            if (!voiceFront) return active(now) && !sawFront && now - startedAt < ENTER_MS ? KEEP : OFF;
             if (active(now)) sawFront = true;
             boolean session = active(now) || hookVoice;
             if (!session) return OFF;

@@ -1,5 +1,21 @@
 # K8 Gen5W 홈
 
+## 1.0.151 · 1.0.142~150 통합 + 로그 블랙박스 + 테마 설정 정리 (2026-12-23, 워크트리 `wt/integrate-151` 브랜치 `claude/integrate-151`, main 1.0.141 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·릴리스 보류(사용자 지시))
+
+- **합친 것**: 1.0.142 네 갈래(하단바·분할·공조바 한 전환/음성/표지 공유 `2672c24`, 홈 복귀 표지 재확인 `7212603`, 렉 점검 `1dbe043`, 과속 지도 `c33a8d9`), 1.0.143~145(`d26ce7b`), 146(`c3d5a2a`), 147(`23a32eb`), 148~150(`61da05e`). 분할 모듈 1.0.72.
+  - 겹친 부분: 표지 보관은 `CoverStore`(2672c24) 하나만 남기고 7212603 의 별도 캐시와 `test_split_cover.py` 는 뺌. 7212603 의 표지 유무 확인·부팅 재시도·등장 애니메이션은 유지. 음성 단계는 `hookSeen() || splitModuleLive()`.
+- **로그 블랙박스(도우미 `BlackBox`·`LogRing`·`LogMask`·`LogSummary`)**: 차 logcat 이 1~2분이면 밀려나서(실차 로그 61초·125초, 우리 줄 0.7%·0.3%) 필요한 태그만 늘 `/data/nemesis/logs/k8home.keys/blackbox`(0700)에 1MB×8 돌려 저장. 재부팅·도우미 재시작 뒤에도 남고 겹친 줄은 거름. 태그당 10초 60줄 제한. 전화번호·MAC·IP·위치·차대번호·내비/음성 한글 가림.
+  - **부담**: logcat 을 그냥 두면 순정 한 줄마다 깨어나 한 코어 2.7%(에뮬레이터 초당 330줄). 평소엔 SIGSTOP 으로 재우고 15초마다(시동 3분 안은 3초) 깨워 `tick#` 줄이 되돌아올 때까지 읽는다 → 0.7~0.8%, 도우미 포함 늘어난 양 +0.48%. 도우미가 죽어 남은 logcat 은 다음 시작 때 치움. 5분마다 `K8BlackBox: alive … cpu(helper) cpu(logcat)` 을 남기니 실차 부담은 이 줄로 확인.
+  - **"지금 이상해요"**(퀵 컨트롤 위쪽): 퀵 컨트롤이 닫힌 뒤 화면 사진(최근 5장)·시각 표시·상태 기록(`Trace`, `BugMark`).
+  - USB 저장은 `K8-ccNC-log-*.zip` 하나(1-summary / 2-blackbox / 3-car-now / screen-*.png). 고급 › 로그 블랙박스 스위치로 끔.
+- **테마 설정**: 왼쪽 메뉴 11 → 6(화면·테마 / 홈·대기 화면 / 내비·분할 / 버튼·미디어 / 일반 / 고급), 나머지는 위쪽 알약 탭(`#sl-sub`, `data-sl-tab` 은 그대로). 언어·시계 표기는 일반으로. 값·› 는 늘 오른쪽 가운데.
+- **화면 밝기**: 예전 단추는 안드로이드 창 밝기를 바꿨는데 차 화면 밝기는 마이컴이 정해 효과가 없었다. 퀵 컨트롤과 같은 순정 길(`StockQuickControl.stepBrightness`·`setBrightnessAuto`)로 바꾸고 옛 코드·`theme-brightness` 저장값 삭제. 순정 서비스가 없으면 순정 디스플레이 설정을 연다.
+- **그래픽 스타일 A/B/C 삭제**(차에 없는 기능).
+- **음성 진입 순간 오판 수정**: 음성 화면이 뜨는 약 0.1초 동안 다른 앱(런처)이 앞으로 한 번 읽히면 하단바·공조바·세션이 떨어졌다(1.0.142 부터 있던 빈틈, `K8Trace` 로 발견). `VoiceHold.ENTER_MS` 2초 동안은 유지, 이미 떨어졌어도 음성 동안 세션은 살려 둠. S2 3회 연속 유지·1.3~1.5초 복원.
+- **검사**: PC 단위 시험 11종, bar_guard 32, c30 0, legacy_clamp, ar169 270, check_packages. 에뮬레이터(K8·8인치·영어): `emu_blackbox.py`(신규, 기능 16 + 부담), `emu_settings_buttons.cjs`(홈 별칭 판별 수정) 65개 반응 확인, `emu_unify_142.cjs` s1·s2·s3·s5, `emu_radio_info.py` 12, `helper_exsl_emu.py`, `render_check.py` 126.
+- **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-Home-NEMESIS-1.0.151-USB.zip` `887f9da7…ce64e5` · `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.72-USB.zip` `6b32e4ea…ca603f` · `k8home-1.0.151.apk` `f292530c…cb1b5f`
+- **실차 확인**: 테마 설정 밝기 −/+/자동, 블랙박스 `alive` 줄의 CPU, "지금 이상해요" → USB 저장 zip, 그리고 1.0.142~150 각 항목의 실차 확인.
+
 ## 1.0.150 · 타이어 공기압 숫자 읽기 + 라디오 프로그램 정보 차 데이터 허용 (2026-12-23, 워크트리 `wt/tpms-radio-data` 브랜치 `claude/tpms-radio-data`, main `fb3bff7` 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시)
 
 - 미커밋이던 1.0.148(`wt/vehicle-status-card` 차량 상태 카드)·1.0.149(`wt/radio-program-info` 순정 라디오 정보, 이슈 #20) 작업을 복사해 이어서 고쳤다. 두 워크트리 파일은 그대로 둠. 1.0.142~1.0.147(다른 브랜치)은 들어 있지 않다.

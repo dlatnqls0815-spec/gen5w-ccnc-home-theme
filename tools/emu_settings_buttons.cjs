@@ -64,10 +64,12 @@ async function launch() {
   await connect();
 }
 
+// 홈은 HomeActivity 또는 런처 별칭(com.android.launcher3.view.Launcher) 이름으로 보인다.
+const THEME = /io\.github\.k8home\/(\.HomeActivity|io\.github\.k8home\.HomeActivity|com\.android\.launcher3\.view\.Launcher)/;
 async function backToTheme() {
-  if (!/k8home\/\.HomeActivity|k8home\/io\.github\.k8home\.HomeActivity/.test(topActivity())) {
+  if (!THEME.test(topActivity())) {
     sh('input keyevent 4'); await sleep(1500);
-    if (!/HomeActivity/.test(topActivity())) { sh('am start -n io.github.k8home/.HomeActivity'); await sleep(2500); }
+    if (!THEME.test(topActivity())) { sh('am start -n io.github.k8home/.HomeActivity'); await sleep(2500); }
   }
   try { await evaluate('1', 3000); } catch (e) { await connect(); }
   try { if (!(await evaluate('window.__acts?1:0', 3000))) await connect(); } catch (e) { await connect(); }

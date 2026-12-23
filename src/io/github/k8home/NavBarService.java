@@ -699,6 +699,8 @@ public final class NavBarService extends Service {
                     setChromeHidden(voicePhase == ChromeTransition.VoiceHold.HIDE, "voice");
                     syncVoiceOverlay();
                     awaySince = 0;
+                } else if (voicePhase != ChromeTransition.VoiceHold.OFF) {
+                    awaySince = 0;   // 1.0.151: 하단바가 이미 떨어졌어도 음성 동안은 세션을 살려 둬 지도로 돌아오면 바로 붙인다
                 } else {
                     detach("left navi");
                     if (awaySince == 0) awaySince = now;

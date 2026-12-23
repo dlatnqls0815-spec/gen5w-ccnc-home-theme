@@ -99,6 +99,8 @@ public class ChromeProbe {
         check(v.phase(true, false, 0) == ChromeTransition.VoiceHold.OFF, "VR_START 없고 HMG 없으면 음성 아님(기존 처리)");
         v.start(1000);
         check(!v.backToMap(1010), "VR_START 직후(음성 화면 뜨기 전) 지도 샘플로는 끝내지 않음");
+        check(v.phase(false, true, 1100) == ChromeTransition.VoiceHold.KEEP, "음성 화면이 뜨기 전 다른 앱이 잠깐 앞으로 읽혀도 유지(1.0.151)");
+        check(v.phase(false, true, 1000 + ChromeTransition.VoiceHold.ENTER_MS) == ChromeTransition.VoiceHold.OFF, "2초가 지나도 음성 화면이 없으면 기존 처리");
         check(v.phase(true, true, 1200) == ChromeTransition.VoiceHold.KEEP, "듣는 화면: 하단바·공조바·분할 유지");
         check(v.holdsSplit(1200), "음성 중 순정 분할 꺼짐 신호는 사용자 닫기 아님");
         v.stockScene(3000);

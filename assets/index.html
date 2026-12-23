@@ -5916,7 +5916,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           <nav class="sl-nav" role="tablist" aria-label="ccNC 테마 설정 항목">
             <button type="button" class="sl-tab" role="tab" data-sl-group="theme" aria-selected="true">화면·테마</button>
             <button type="button" class="sl-tab" role="tab" data-sl-group="home" aria-selected="false">홈·대기 화면</button>
-            <button type="button" class="sl-tab" role="tab" data-sl-group="map" aria-selected="false">내비·분할 화면</button>
+            <button type="button" class="sl-tab" role="tab" data-sl-group="map" aria-selected="false">내비·분할</button>
             <button type="button" class="sl-tab" role="tab" data-sl-group="keys" aria-selected="false">버튼·미디어</button>
             <button type="button" class="sl-tab" role="tab" data-sl-group="general" aria-selected="false">일반</button>
             <button type="button" class="sl-tab" role="tab" data-sl-group="advanced" aria-selected="false">고급</button>
@@ -13836,7 +13836,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           body += switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '내비에 ccNC 하단바 표시', flags.navBar) +
             switchRow('data-host="nav-bar-always-toggle"', 'theme-nav-bar-always', '내비에서 하단바 항상 표시', flags.navBarAlways,
               '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.') +
-            '<button type="button" class="detail-settings-row" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">분할화면 열림 시 세로 공조바(94px)를 표시하고 하단바 비율을 전환합니다(또는 HMG 공조바 연동).</small></span><output id="theme-side-climate">' +
+            '<button type="button" class="detail-settings-row" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">분할 화면을 열면 오른쪽에 세로 공조바를 띄우고 하단바 폭을 맞춥니다(또는 HMG 공조바 연동).</small></span><output id="theme-side-climate">' +
             i18nT(flags.sideClimateMode === 'rail' ? '공조바 + 정렬' : flags.sideClimateMode === 'align' ? 'HMG 연동 정렬' : '꺼짐') + '</output></button>' +
             '<button type="button" class="detail-settings-row" data-host="call-popup-mode-toggle"><span>전화 수신·발신 표시<small class="stock-row-note">위쪽 배너(받기·끊기) · 분할 화면 전체 · HMG 위젯 사용을 순환합니다.</small></span><output id="theme-call-popup-mode">' +
             i18nT(flags.callPopupMode === 'split' ? '분할 화면 전체' : flags.callPopupMode === 'off' ? 'HMG 위젯 사용' : '위쪽 배너(받기·끊기)') + '</output></button>' +
@@ -14140,7 +14140,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       setTextIfChanged(caption, (frameTarget === 'standby' ? '대기 화면' : '분할 화면') +
         (frameTarget === 'standby' && !photo.standby && photo.stockframe ? ' · 순정 디지털 액자 사진' : framePic ? ' 사진' : ' · 선택한 사진 없음'));
     }
-    setHidden(canvas, !frame.hidden);
+    setHidden(canvas, !frame.hidden || /^(buttons|navbar|media|profile|advanced)$/.test(state.slTab));   // 1.0.151: 그릴 그림이 없는 탭의 빈 네모 숨김
     if (canvas.hidden) {
       if (slPreviewRaf && window.cancelAnimationFrame) { window.cancelAnimationFrame(slPreviewRaf); slPreviewRaf = 0; }
       return;
