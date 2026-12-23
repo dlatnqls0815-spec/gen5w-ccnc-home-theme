@@ -5227,6 +5227,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169 .cc-k-art { left: 1060px; top: 170px; width: 360px; height: 360px; }
 .ar169 .cc-k-tabline { left: 410px; width: 630px; }
 .ar169 .cc-m-list { left: 400px; width: 640px; }
+/* 1.0.143(이슈 #19): "가사 없음" 안내 상자가 K8 폭(760) 그대로라 640 칸 오른쪽이 잘려 앨범 뒤에 가린 것처럼 보였다 */
+.ar169 .lyr-pre-empty { width: auto; }
 /* 재생 목록이 있는 왼쪽 칸(세로로 긴 목록은 유지, 폭만 앨범과 같게) */
 .ar169 .cc-k-card.cc-pl-card { top: 112px; width: 360px; height: 503px; }
 .ar169 .cc-pl-head, .ar169 .cc-pl-list { width: 360px; }
@@ -5539,6 +5541,17 @@ button.detail-settings-row.switch-row .stock-row-note {
    제목이 27px 로 눌려 글자가 세로로 늘어졌다. 안 들어가는 줄만 단추를 아래 줄(오른쪽 정렬)로 내린다. 글자 크기는 K8 그대로. */
 .ar169 .detail-settings-row { -webkit-flex-wrap: wrap; flex-wrap: wrap; }
 .ar169 .detail-settings-row > .sl-seg-group { margin-left: auto; }
+/* 1.0.143 (#16): Chrome 30 flex 는 min-width:auto 가 없어 줄바꿈 대신 제목이 글자 하나 폭(27px)으로 줄어
+   "테마 시계 표기"가 세로로 섰다. 단추 묶음(최소 69vh)은 8인치 칸에서 제목 옆에 못 오므로 늘 다음 줄로 보낸다. */
+.ar169 .detail-settings-row > span:first-child { max-width: 100%; }
+.ar169 .detail-settings-row > .sl-seg-group { -webkit-flex-basis: 100%; flex-basis: 100%; }
+/* 1.0.143(이슈 #18): '테마 배경 ›' 처럼 값(output)이 긴 줄은 값이 칸을 거의 다 차지해 제목이 "테마 배/경" 으로 꺾였다.
+   값은 최대 60% 로 두고 넘치면 값 쪽을 오른쪽 정렬로 줄바꿈, 제목은 한 줄로 남긴다. 차(.legacy)는 값이 float:right. */
+.ar169 .screenlayout-stage button.sl-nav-row > output,
+.ar169 .stock-settings-layout button.sl-nav-row > output { max-width: 60%; min-width: 0; -webkit-flex-shrink: 1; flex-shrink: 1;
+  white-space: normal; text-align: right; }
+.ar169 .screenlayout-stage button.sl-nav-row > span:first-child,
+.ar169 .stock-settings-layout button.sl-nav-row > span:first-child { min-width: 40%; }
 </style>
 <script src="i18n.js"></script>
 <script src="weather_icons.js"></script>
@@ -12832,6 +12845,20 @@ button.detail-settings-row.switch-row .stock-row-note {
     btn.style.minWidth = Math.ceil(n.left - b.left + text + pad) + 'px';
   }
   window.addEventListener('resize', function () { var n = document.getElementById('driver-name'); if (n) n.k8Fit = false; });
+  // 1.0.143(이슈 #10 "첫 부팅 후 이름 뒷부분 잘림, 다른 화면 다녀오면 정상"): 부팅 직후 글꼴·창 크기가 늦게 자리 잡으면
+  // 처음 잰 폭이 좁게 남는다. 이름 칸 자체는 안 넘쳐도 단추 밖으로 잘릴 수 있어 그것도 본다. 부팅 뒤 몇 번 다시 잰다.
+  function driverNameClipped(n) {
+    var btn = document.getElementById('profile-btn');
+    if (!btn || btn.hidden || !n) return false;
+    var b = btn.getBoundingClientRect(), r = n.getBoundingClientRect();
+    return b.width > 0 && r.right > b.right + 1;
+  }
+  [1500, 5000, 12000].forEach(function (ms) {
+    setTimeout(function () {
+      var n = document.getElementById('driver-name'), btn = document.getElementById('profile-btn');
+      if (n && btn && !btn.hidden) { n.k8Fit = false; fitDriverName(); }
+    }, ms);
+  });
   // Chrome 30(차): vw 는 창이 처음 만들어질 때 크기로 굳어, 설치 직후 첫 실행처럼 창이 작게 시작했다가 커지면
   // vw 로 잡은 버튼·글자가 작은 채로 남았다(홈 원형 버튼 98px → 76px, 2026-11-27). 창 크기가 바뀌면 스타일시트를
   // 껐다 켜서 vw 를 지금 창 크기로 다시 계산하게 한다(크기가 바뀔 때만, 드묾).
@@ -13443,7 +13470,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       '<output id="theme-map2d">' + (map2dState.on ? '켜짐' : '꺼짐') + '</output></button>' +
       // 1.0.135: 직접 그리는 홈 지도 자료(OSM) 전체 출처. 지도 위엔 오른쪽 아래 작은 (i).
       '<div class="detail-settings-row"><span>' + i18nT('지도 자료 출처') + '<small class="stock-row-note">' +
-      '\u00A9 OpenStreetMap contributors · Open Database License (ODbL) 1.0 · openstreetmap.org/copyright</small></span></div>';
+      '\u00A9 OpenStreetMap contributors · Open Database License (ODbL) 1.0 · openstreetmap.org/copyright' +
+      ' · 주차장: 공공데이터포털 전국주차장정보표준데이터</small></span></div>';
     panel.onclick = function (event) {
       var row = event.target;
       while (row && row !== panel && row.tagName !== 'BUTTON') row = row.parentNode;
@@ -18761,7 +18789,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (clockKey === lastClockKey) return;
     lastClockKey = clockKey;
     var dn = document.getElementById('driver-name');   // 이름 칸이 글자보다 좁게 남았으면 다시 맞춘다
-    if (dn && (!dn.k8Fit || dn.scrollWidth > dn.clientWidth + 1)) fitDriverName();
+    if (dn && (!dn.k8Fit || dn.scrollWidth > dn.clientWidth + 1 || driverNameClipped(dn))) fitDriverName();
     var ampm = h24 >= 12 ? 'PM' : 'AM';
     var h12 = h24 % 12 || 12;
     var min = ('0' + minNum).slice(-2);

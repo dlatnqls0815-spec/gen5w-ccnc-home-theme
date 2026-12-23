@@ -53,6 +53,34 @@ final class Map2dView extends View {
     private static final float PPM_200 = 0.72f;
 
     private static final String TAG = "K8Map2d";
+    // 1.0.143(이슈 #19 "경로선이 자주 이탈했다 정상화·점선"): 진단 로그(logcat 은 저장 직전 약 2분뿐)에 경로 판정 흐름을
+    // 남긴다. 좌표·도로 이름은 넣지 않는다(진단 로그는 이슈에 공개로 올라온다). 최근 24건, 같은 줄 반복은 횟수만.
+    private static final String[] DIAG = new String[24];
+    private static int diagCount, diagRepeat;
+    private static String diagLast = "";
+
+    static void diag(String event) {
+        String key = event.replaceAll("[0-9]+ms$", "");
+        synchronized (DIAG) {
+            if (key.equals(diagLast) && diagCount > 0) { diagRepeat++; return; }
+            String t = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+            if (diagRepeat > 0 && diagCount > 0) {
+                int i = (diagCount - 1) % DIAG.length;
+                DIAG[i] = DIAG[i] + " (x" + (diagRepeat + 1) + ")";
+            }
+            diagRepeat = 0;
+            diagLast = key;
+            DIAG[diagCount++ % DIAG.length] = t + " " + event;
+        }
+    }
+
+    static void logRouteEventsForDiagnostics() {
+        synchronized (DIAG) {
+            int n = Math.min(diagCount, DIAG.length);
+            Log.i("K8Diag", "map2d route events (" + n + "/" + diagCount + ")" + (diagRepeat > 0 ? " last x" + (diagRepeat + 1) : "") + ":");
+            for (int k = diagCount - n; k < diagCount; k++) Log.i("K8Diag", "map2d " + DIAG[k % DIAG.length]);
+        }
+    }
     private static final float CAR_Y = 0.66f;
     /** 글자·차 표시 크기 기준: 화면 높이(차 720px). 지도 칸 높이로 잡으면 카드 크기에 따라 너무 작아진다. */
     private float unit() {
@@ -763,6 +791,7 @@ final class Map2dView extends View {
         if (hasDest && (guiding || next != null)) {
             if ((sigChanged || distJumped) && (destPlan == null || !destPlan.verified)) {
                 destRetryStreak = 0;
+                destSameCount = 0;   // 순정 회전 목록이 바뀌면 다시 빠르게
                 scheduleDestRoute(false);
             } else {
                 checkDestRouteProgress(SystemClock.uptimeMillis());
@@ -1407,6 +1436,9 @@ final class Map2dView extends View {
         shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6, 15, 12);
         // 2) 도로 이름
         shown += placeRoads(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, roadSize, 6);
+        // 1.0.144: 주차장(P) — 50·100 m 축척에서만, 가까운 순으로 6개까지. 건물·가게 이름보다 먼저 자리 잡는다
+        // (아이콘은 작아서 이름표를 거의 안 밀어냄, 주차장 이름은 자리가 남을 때만).
+        placeParking(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6);
         // 3) 아파트·이름 있는 건물(1.0.59~ 이름 없는 건물은 안의 가게·사무실 이름을 지도 자료에서 올려 둠)
         // 1.0.77: 상가정보로 건물 이름이 늘어 18 → 22개, 가게 7 → 10개(겹치면 원래대로 안 그림)
         shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 4, 5, 22 - shown);
@@ -1581,6 +1613,129 @@ final class Map2dView extends View {
         }
     }
 
+    // 1.0.144 주차장 그리기용(프레임마다 새로 만들지 않음)
+    private static final int PARK_CAP = 96;
+    private final int[] parkIx = new int[PARK_CAP];
+    private final float[] parkD = new float[PARK_CAP], parkSX = new float[PARK_CAP], parkSY = new float[PARK_CAP];
+    private final RectF parkRect = new RectF();
+    private static final int PARK_BLUE = 0xFF2F6BD8;
+
+    private int placeParking(Canvas canvas, Base b, Pal pal, double[] pos, double scale, float carX, float carY,
+            float cos, float sin, int w, int h, float size, float margin, int limit) {
+        Map2dData d = data;
+        Map2dParking pk = d == null ? null : d.parking;
+        if (pk == null || pk.n == 0 || limit <= 0 || b.mpu <= 0) return 0;
+        double ppm = scale / b.mpu;
+        if (ppm < 0.9) return 0;                 // 200 m 축척(고속 주행)에서는 안 그림
+        boolean near = ppm >= 1.5;               // 입구는 50 m 축척에서만
+        float icon = size * 1.45f, half = icon * 0.5f;
+        float rx = Math.max(carX, w - carX), ry = Math.max(carY, h - carY);
+        double reachU = Math.sqrt(rx * rx + ry * ry) / scale;
+        double px = pos[0], py = pos[1];
+        int lo = (int) Math.max(Integer.MIN_VALUE, Math.floor(px - reachU));
+        double hi = px + reachU;
+        int cn = 0, worst = -1;
+        for (int i = pk.lowerBound(lo); i < pk.n && pk.x[i] <= hi; i++) {
+            double uy = pk.y[i] - py;
+            if (uy > reachU || uy < -reachU) continue;
+            int t = pk.type(i);
+            if (t == Map2dParking.ENTR && !near) continue;
+            float dx = (float) ((pk.x[i] - px) * scale), dy = (float) (uy * scale);
+            float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
+            if (sx < margin + icon || sx > w - margin - icon || sy < margin + icon || sy > h - margin - icon) continue;
+            float dd = dx * dx + dy * dy;
+            // 이름 없는 OSM 주차장(아파트 지상 주차장 등)은 이름 있는 곳보다 뒤로
+            if ((pk.kind[i] & Map2dParking.F_PUBLIC) == 0 && t == Map2dParking.LOT && pk.label(i).isEmpty()) dd *= 2.5f;
+            if (cn < PARK_CAP) {
+                parkIx[cn] = i; parkD[cn] = dd; parkSX[cn] = sx; parkSY[cn] = sy;
+                if (worst < 0 || dd > parkD[worst]) worst = cn;
+                cn++;
+            } else if (dd < parkD[worst]) {
+                parkIx[worst] = i; parkD[worst] = dd; parkSX[worst] = sx; parkSY[worst] = sy;
+                worst = 0;
+                for (int k = 1; k < cn; k++) if (parkD[k] > parkD[worst]) worst = k;
+            }
+        }
+        if (cn == 0) return 0;
+        for (int a = 1; a < cn; a++) {   // 가까운 순(삽입 정렬, 많아야 96개)
+            int ix = parkIx[a]; float dv = parkD[a], xv = parkSX[a], yv = parkSY[a];
+            int k = a - 1;
+            while (k >= 0 && parkD[k] > dv) {
+                parkIx[k + 1] = parkIx[k]; parkD[k + 1] = parkD[k]; parkSX[k + 1] = parkSX[k]; parkSY[k + 1] = parkSY[k];
+                k--;
+            }
+            parkIx[k + 1] = ix; parkD[k + 1] = dv; parkSX[k + 1] = xv; parkSY[k + 1] = yv;
+        }
+        float nameSize = size * 0.9f;
+        int shown = 0, named = 0;   // 주차장 이름은 3개까지(건물 이름 자리를 너무 뺏지 않게)
+        for (int c = 0; c < cn && shown < limit; c++) {
+            int i = parkIx[c];
+            float sx = parkSX[c], sy = parkSY[c];
+            probe.set(sx - half - 2, sy - half - 2, sx + half + 2, sy + half + 2);
+            if (overlaps(probe)) continue;
+            String name = pk.label(i);
+            boolean withName = false;
+            float nw = 0;
+            if (!name.isEmpty() && named < 3) {
+                text.setTextSize(nameSize);
+                nw = text.measureText(name);
+                float right = sx + half + 4 + nw + 4;
+                if (right < w - margin) {
+                    probe.set(sx - half - 2, sy - half - 2, right, sy + half + 2);
+                    withName = !overlaps(probe);
+                }
+                if (!withName) probe.set(sx - half - 2, sy - half - 2, sx + half + 2, sy + half + 2);
+            }
+            place(probe.left, probe.top, probe.right, probe.bottom);
+            drawParkIcon(canvas, pk.type(i), sx, sy, icon, pal);
+            if (withName) {
+                named++;
+                text.setTextAlign(Paint.Align.LEFT);
+                halo.setTextAlign(Paint.Align.LEFT);
+                text.setTypeface(Typeface.DEFAULT);
+                halo.setTypeface(Typeface.DEFAULT);
+                text.setTextSize(nameSize);
+                halo.setTextSize(nameSize);
+                text.setColor(pal.ink);
+                float tx = sx + half + 4, base = sy + nameSize * 0.36f;
+                canvas.drawText(name, tx, base, halo);
+                canvas.drawText(name, tx, base, text);
+                text.setTextAlign(Paint.Align.CENTER);
+                halo.setTextAlign(Paint.Align.CENTER);
+            }
+            shown++;
+        }
+        return shown;
+    }
+
+    /** 파란 네모 P(지상·건물형), 지하는 아래 오른쪽에 작은 B, 입구는 흰 바탕 파란 테두리 P. */
+    private void drawParkIcon(Canvas canvas, int type, float cx, float cy, float s, Pal pal) {
+        float half = s * 0.5f, r = s * 0.22f;
+        parkRect.set(cx - half, cy - half, cx + half, cy + half);
+        boolean entr = type == Map2dParking.ENTR;
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(entr ? 0xFFFFFFFF : PARK_BLUE);
+        canvas.drawRoundRect(parkRect, r, r, fill);
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(Math.max(1.5f, s * 0.08f));
+        fill.setColor(entr ? PARK_BLUE : 0xFFFFFFFF);
+        canvas.drawRoundRect(parkRect, r, r, fill);
+        fill.setStyle(Paint.Style.FILL);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setTextSize(s * 0.72f);
+        text.setColor(entr ? PARK_BLUE : 0xFFFFFFFF);
+        canvas.drawText("P", cx, cy + s * 0.26f, text);
+        if (type == Map2dParking.UNDER || type == Map2dParking.MULTI || entr) {
+            float br = s * 0.24f, bx = cx + half - br * 0.3f, by = cy + half - br * 0.3f;
+            fill.setColor(entr ? PARK_BLUE : 0xFF1C2D4F);
+            canvas.drawCircle(bx, by, br, fill);
+            text.setTextSize(br * 1.3f);
+            text.setColor(0xFFFFFFFF);
+            canvas.drawText(entr ? "↓" : type == Map2dParking.UNDER ? "B" : "F", bx, by + br * 0.45f, text);
+        }
+    }
+
     private boolean overlaps(RectF r) {
         for (int i = 0; i < placedN; i++) if (RectF.intersects(placed[i], r)) return true;
         return false;
@@ -1696,6 +1851,7 @@ final class Map2dView extends View {
             if (!"hold-strong".equals(routeStopLogged)) {
                 routeStopLogged = "hold-strong";
                 Log.i(TAG, "route hold strong keep=" + route.stop + " drop=" + next.stop);
+                diag("route hold strong keep=" + route.stop + " drop=" + next.stop);
             }
             return;
         }
@@ -1718,6 +1874,7 @@ final class Map2dView extends View {
         if (!stop.equals(routeStopLogged)) {   // 경로선이 몇 번째 회전까지 이어졌고 왜 끝났나(차에서 틀릴 때 진단)
             routeStopLogged = stop;
             Log.i(TAG, "route " + stop);
+            diag("route " + stop);
             if (list != null && (route == null || "no-match".equals(route.stopWhy) || "ambig".equals(route.stopWhy))) {
                 recordMiss(stop, list, firstM);
             }
@@ -1763,15 +1920,20 @@ final class Map2dView extends View {
     // 1.0.131: 순정과 어긋난 첫 재탐색은 1.2초 만에(표시 지연 축소), 다시 찾아도 계속 어긋나면(지도 자료에 없는 길 등)
     // 2.5초 → 5초로 늘려 차 CPU 에서 길찾기를 쉬지 않고 돌리지 않게 한다. 순정과 맞으면·목적지/순정 재탐색이 바뀌면 처음으로.
     private int destRetryStreak;
+    // 1.0.143(이슈 #19 로그): 순정 남은 거리와 계속 어긋나는 같은 '미확정(hybrid)' 경로를 5초마다 똑같이 다시 찾았다
+    // (실차 22:51:45~22:52:21 '5676m/3528m' 8번, 매번 145~317ms). 어긋난 크기가 같은 결과가 연달아 나오면 12초로 쉰다.
+    private int destSameCount;
+    private double destLastGap = Double.NaN;
 
     /** 1.0.111: 전용 백그라운드 스레드(k8-map2d-route)로 목적지 직접 길찾기·재탐색을 요청한다. */
     private void scheduleDestRoute(boolean immediate) {
         final Map2dData d = data;
         if (!hasDest || !hasFix || d == null || (!guiding && turns == null)) return;
         long now = SystemClock.uptimeMillis();
-        long cooldown = destRetryStreak <= 0 ? 1200L : destRetryStreak == 1 ? 2500L : 5000L;
+        long cooldown = destRetryStreak <= 0 ? 1200L : destRetryStreak == 1 ? 2500L : destSameCount >= 2 ? 12000L : 5000L;
         if (!immediate && (destInFlight > 0 || now - lastDestReqAt < cooldown)) return;
         destRetryStreak = immediate ? 0 : destRetryStreak + 1;
+        if (immediate) { destSameCount = 0; destLastGap = Double.NaN; }
         lastDestReqAt = now;
         destInFlight++;
         final int seq = ++destReqSeq;
@@ -1803,6 +1965,14 @@ final class Map2dView extends View {
                     @Override public void run() {
                         if (destInFlight > 0) destInFlight--;
                         if (seq != destReqSeq || !hasDest || data != d) return;
+                        if (res != null && !res.verified && totM > 0) {
+                            double gap = res.totalMeters - totM;
+                            destSameCount = !Double.isNaN(destLastGap) && Math.abs(gap - destLastGap) <= 25.0 ? destSameCount + 1 : 0;
+                            destLastGap = gap;
+                        } else {
+                            destSameCount = 0;
+                            destLastGap = Double.NaN;
+                        }
                         destPlan = res;
                         routeReady = false;
                         routeBase = null;
@@ -1810,6 +1980,7 @@ final class Map2dView extends View {
                         if (!tag.equals(destPlanLogged)) {
                             destPlanLogged = tag;
                             Log.i(TAG, "dest-route " + tag);
+                            diag("dest-route " + tag);
                         }
                         invalidate();
                     }

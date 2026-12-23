@@ -2620,6 +2620,8 @@ public class HomeActivity extends Activity {
         new Thread(new Runnable() {
             @Override public void run() {
                 final Map2dData d = Map2dStore.open(app);
+                // 1.0.144: 주차장 자료(지도와 따로 갱신). 없어도 지도는 그대로 쓴다.
+                if (d != null) d.parking = Map2dParking.open(app);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         map2dLoading = false;
@@ -3890,6 +3892,11 @@ public class HomeActivity extends Activity {
                     NavBarService.logBarEventsForDiagnostics();
                     StockMedia.logUsbEventsForDiagnostics();
                     Log.i("K8Diag", "radio " + RadioSchedule.get(HomeActivity.this).diagnostics());
+                    // 1.0.143(이슈 #19): 홈 지도 경로 판정 흐름·차속 나눗수·주행 통계 원시값(평균 연비 '–' 판별)
+                    Map2dView.logRouteEventsForDiagnostics();
+                    if (vehicleSpeed != null) Log.i("K8Diag", "speed " + vehicleSpeed.diagnostics());
+                    try { Log.i("K8Diag", "trip " + StockBody.readTrip(HomeActivity.this)); }
+                    catch (RuntimeException | LinkageError e) { Log.i("K8Diag", "trip failed " + e); }
                     final String reply = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {

@@ -15,6 +15,47 @@
 - **산출물(`deliverables/검수전/`)**: `k8home-1.0.150.apk`(378) SHA256 `db147aa4…67b103`, `Gen5W-ccNC-Home-NEMESIS-1.0.150-USB.zip` `455550e0…2d1e94`.
 - **실차 확인**: 주행 몇 분 뒤 '차량 상태' 네 바퀴 숫자가 계기판과 같은지(다르면 로그 `tpms service` 의 8바이트로 확인), Wi-Fi 없이 KBS·MBC·SBS 프로그램이 나오는지(차 데이터가 순정 서비스 전용으로 막혀 있으면 안 나올 수 있음, 진단 로그 `netNow`).
 
+## 1.0.145 · 안드로이드 오토 중 별표(☆) 버튼 설정 깜빡임·멈춤 수정 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
+
+- **원인(실차 로그 `car-live-2026-12-01.txt`·`car-live-test95.txt`·`car-routesel2-live.txt`, 순정 `gpm` 디컴파일 확인)**:
+  - 순정 차량에서 별표(☆) 버튼이 "설정 안 함"(`com.mobis.intent.action.CUSTOM_SHORTCUT`)이거나 길게 누르면 `ModeManagerService`가 `sendOrderedBroadcast("com.mobis.intent.action.CUSTOM_SHORTCUT")`을 보낸다(`0/3 io.github.k8home` → `1/3 com.android.buttonsettings/.receivers.HardKeyReceiver` → `2/3 com.nemesis.manager/.SetupReceiver`).
+  - 기존 `PopupGuardService`가 1등으로 받고도 `abortBroadcast()`를 부르지 않아 `HardKeyReceiver`가 매번 순정 `ButtonSettings`→`CustomButtonSetting`을 2단계로 실행했다.
+  - 특히 안드로이드 오토 종료 부하 + `ButtonSettings` 콜드 스타트(실차 로그 980ms+·pause timeout)가 겹치면 기존 850ms 가드·`StockNavigation.foreground()` 120ms 캐시·LMK 시 정적 리시버 부재 때문에 버튼 설정이 잠시 보였다 홈으로 가거나 버튼 설정 화면에서 그대로 멈췄다.
+- **수정(차량 제어·설정 쓰기·도우미 변경 없음)**:
+  - `PopupGuardService.java`: `CUSTOM_SHORTCUT`을 별도 고우선순위(`SYSTEM_HIGH_PRIORITY - 1` = 999) 리시버로 분리 등록.
+  - `CustomKeyGuard.java`: `handleCustomShortcutBroadcast`에서 `customKeyHome` 활성 & 안전 상태면 `keyDown`/`longTriggered`/쿨다운과 무관하게 즉시 `abortBroadcast()`로 `ButtonSettings.HardKeyReceiver` 실행 자체를 차단(설정이 꺼져 있거나 후방카메라·통화 중에는 통과).
+  - `CustomShortcutReceiver.java` + `AndroidManifest.xml`(priority=999): 안드로이드 오토 메모리 압박(LMK)으로 `PopupGuardService`가 내려간 상태에서도 정적 리시버가 먼저 깨어나 `abortBroadcast()` + 서비스 복구 + 홈 전환.
+  - `StockNavigation.java` + `CustomKeyGuard.java`: `foregroundFresh()`(120ms 캐시 우회) 추가, 즐겨찾기(☆) 1200·1600ms 늦은 구제 가드(`ButtonSettings` 또는 아직 못 빠져나온 프로젝션 화면 한정, 홈 도착 후 사용자가 연 앱은 미간섭), 슬롯 간 가드 상호 취소.
+  - **서명키 보정**: 워크트리 `.build/k8-home.p12`를 메인 공식 키(`9bc243ec…`, 1.0.140·1.0.141과 동일)로 통일해 기존 실차 설치 위 `pm install -r` 호환 확보.
+- **검증**: `legacy_clamp` 0건, `c30_check` 0곳, `bar_guard` 32개 화면 기준 일치, `AR169_SCALE_OK` 263 규칙. Android 4.4 에뮬레이터(`emulator-5580`)에 모의 `com.android.buttonsettings`(priority=0) + `com.google.android.projection.sink`를 올려 6개 시나리오 전후 비교 통과(`EMU_CUSTOM_KEY_ALL_OK`: 1.0.144 950ms 지연 버튼설정 멈춤 재현 → 1.0.145 동적 차단·LMK 정적 차단·1000ms 강제 버튼설정 1200ms 구제·홈 복귀 후 AA 재진입 미간섭·설정 OFF 순정 버튼설정 정상 열림). 사진 `private/emu/custom-key-145/`.
+- **산출물(`deliverables/검수전/`, 실차 미설치·미확인)**:
+  - `k8home-1.0.145.apk` (versionCode `373`, SHA256 `bbe8eb8c8197e11d8648aacb574ff2ddf8ee5d2d2d14a67074ceddb39b27823b`)
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.145-USB.zip` (SHA256 `356147b897e9746dbc92dcbb4cb342675a4439ad637ce7bc331e24fe5e8e7cf8`)
+- **실차 미확인**: 실제 K8 차량에서 안드로이드 오토 사용 중 별표(☆) 짧게(ccNC 홈)·길게(순정 5W 홈) 누르기 및 설정 OFF 시 순정 버튼설정 동작 확인 필요.
+
+## 1.0.144 · 홈 2D 지도 주차장(P) 표시 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
+
+- 자료: `tools/parking_fetch.py` 가 공공데이터포털 전국주차장정보표준데이터(로그인·인증키 없이 `/download/standard.json`, 쪽 번호 1부터, 응답 EUC-KR)를 `%LOCALAPPDATA%\k8-tools\osm\parking-kr.json` 으로 받음(19,699곳 중 좌표 있는 18,949곳). `tools/parking_pack.py --parking <json> --pbf <OSM> --out private/map2d/k8parking.bin`(mapenv 파이썬, 약 1분): OSM amenity=parking(점·면 가운데, 이름 없는 300㎡ 미만·길가 제외)·parking=underground/multi-storey·parking_entrance 와 합침(공공 40m 안 OSM 은 하나로). 결과 62,349곳(지상 51,125·지하 3,813·건물형 782·입구 6,629, 이름 21,145), 1.32MB.
+- 지도 자료(k8map2d.pack)는 그대로 두고 **따로 된 파일** `K8Home/map2d/k8parking.bin` — 지도를 다시 만들지 않고 주차장만 갱신. 앱 `Map2dParking`: USB → `/sdcard/K8Home/map2d` 복사(길이·시각 다르면), 공용 저장소 없으면 앱 폴더(`files/map2d`, 에뮬레이터). x 정렬 + 이분 탐색.
+- 그리기(`Map2dView.placeParking`): 50·100m 축척에서만(ppm≥0.9), 입구는 50m 에서만. 가까운 순 6개, 이름은 3개까지·자리 남을 때만. 건물·가게 이름보다 먼저 놓음. 아이콘: 파란 네모 P, 지하 B·건물형 F 작은 원, 입구는 흰 바탕 P + ↓. 이름 뒤 "(지하)"·"· 무료". 설정 › 지도 자료 출처에 주차장 출처 추가.
+- 측정(emu_map2d --list --stats, korea-1079c): 프레임 평균 0.68→0.76ms, p95 1.15→1.25ms, 큰 그림 87→92ms. 에뮬레이터 사진 `private/emu/parking-view/`(판교 현대백화점 입구, 약수하이츠 지하주차장, 제주 무료 공영).
+- 한계: 백화점 지하 층별 구조·실시간 빈자리 공개 API 없음. OSM 에 주차장이 없는 단지(예: 헬리오시티)는 안 나옴. 지하에서 GPS 끊김은 그대로.
+- 산출(`deliverables/검수전/`): `k8home-1.0.144.apk`(372), `Gen5W-ccNC-Home-NEMESIS-1.0.144-USB.zip`, `지도자료-USB/K8Home/map2d/k8parking.bin` 추가.
+
+## 1.0.143 · 깃허브 열린 이슈 수정 (2026-12-22, 브랜치 `claude/github-issues-fix`, PC·Android 4.4 에뮬레이터, 실차 미설치·미배포)
+
+- 버전: 1.0.142(370)는 `minimax/ccnc-settings` 가 먼저 써서 1.0.143(371)로 정함. main(fb3bff7) 기준.
+- #19 차속 절반(베뉴): 베뉴 CAN 차속은 나눗수 1인데 보정 전 기본 2를 써서, 원시 60 등속 3표가 모일 때까지(약 10분) 절반으로 보였다. `VehicleSpeed.guessScale` 이 1.5초 안정 구간의 원시/마이컴 비율(≥1.7→2, ≤1.25→1)로 임시 나눗수를 바로 쓰고(저장 안 함), 정식 보정 등속 기준을 원시 30으로 낮춤. PC 모의 시험: 베뉴 가속 45.8s→17.5s, 시내 미보정→19.8s, K8 오판 0.
+- #19 라디오: KBS 지역국(예: `[대구]`)을 전국(00) 편성표로 물어 엉뚱한 프로그램이 떴다. `RadioSchedule.kbsLocal` 로 지역 코드(대구 30 등 17곳)를 붙여 조회.
+- #19 가사 없음 안내가 8인치에서 760px 고정이라 앨범 뒤로 넘침 → `.ar169 .lyr-pre-empty{width:auto}`.
+- #18/#16 8인치 설정 글자 꺾임: Chrome 30 flex 는 `min-width:auto` 가 없어 제목이 글자 하나 폭으로 줄어듦("테마 배/경", "테마 시계 표기" 27×156). 값·단추 묶음 줄바꿈 규칙 추가. 11탭 40줄 측정에서 꺾임 0.
+- #10 이름 잘림: 첫 부팅 글꼴 늦게 로드 시 다시 맞추기(1.5/5/12초 + 넘침 감지).
+- 2D 지도: 같은 미확정(hybrid) 경로가 반복되면 재계산 간격 12초로 늘림. 진단 로그에 최근 경로 사건 24줄·차속 보정 상태·주행 통계 원시값 추가.
+- 도우미: 경보 종류가 바뀔 때 순정 원문 200자, 모르는 회전 번호일 때 안내 문구의 방향 낱말만 keys.log 에 기록(후면 단속·어린이 보호·N시 방향 판별 근거 수집용, 지명 제외).
+- 검사: c30_check 0, legacy_clamp 통과, AR169_SCALE_OK 263, bar_guard 32화면 일치, helper_exsl_emu 통과, 에뮬레이터 8인치·K8 22화면 오류 없음.
+- 산출물(`deliverables/검수전/`): `k8home-1.0.143.apk` SHA256 `1a1386eb…2bcf569`, `Gen5W-ccNC-Home-NEMESIS-1.0.143-USB.zip` SHA256 `9c646164…e6c16370`.
+- 실차 확인: 베뉴 첫 시동 속도 일치 시간, 대구 KBS 프로그램명, 설정 화면 글자, 새 진단 로그(경로 사건·원문 기록). 베뉴 시트 열선·통풍은 차 응답(`Exist_HU_FLSeatHeatVRcmd=0`, `DrvSeatHeatOption=-1`)으로 불가.
+
 ## 1.0.141 · 홈 2D 지도 공용 저장 (2026-12-21, PC·Android 4.4 에뮬레이터, 실차 미설치·메인 배포용)
 
 - NEMESIS가 업데이트 때도 기존 버전의 preuninstall을 호출한다. scripts/preuninstall.sh에서 부모 명령의 인수를 확인해 명시적인 uninstall k8home.install인 경우에만 공용 지도와 복사 임시 파일을 삭제한다. 앱만 지우거나 명령이 불명확하면 남긴다. tools/test_map2d_uninstall.py로 Android 4.4 모의 호출 5개 통과. 실차 NEMESIS 직접 제거는 미확인.
