@@ -250,9 +250,12 @@ final class StockCabin {
         ensureTx();
         Object u = usm();
         refreshStaticOpts(u);
-        b.drvOpt = ClimateState.seatOptionOrNone(optDrv);
-        b.astOpt = ClimateState.seatOptionOrNone(optAst);
-        if (frontViaBcm) {
+        b.drvOpt = frontOption(true);
+        b.astOpt = frontOption(false);
+        if (frontSeatsFromVr()) {
+            b.drv = vrDrvState;
+            b.ast = vrAstState;
+        } else if (frontViaBcm) {
             b.drv = bcmInt(txBcmDrvState);
             b.ast = bcmInt(txBcmAstState);
         } else {
@@ -365,7 +368,7 @@ final class StockCabin {
     /** 좌석 버튼: 3단계(열선 8→7→6→2, 통풍 5→4→3→2) / 2단계(opt 1·5 열선 8→6→2, opt 3·5 통풍 5→3→2) 차량 사양에 맞춰 순환. */
     boolean seat(String which, boolean heat, int current) {
         ensureTx();
-        int opt = "drv".equals(which) ? optDrv : "ast".equals(which) ? optAst
+        int opt = "drv".equals(which) ? frontOption(true) : "ast".equals(which) ? frontOption(false)
             : "rl".equals(which) ? optRl : "rr".equals(which) ? optRr : -1;
         boolean twoStep = seatSteps(opt) == 2;
         int[] cycle = heat
@@ -377,7 +380,7 @@ final class StockCabin {
         int next = cycle[0];
         for (int i = 0; i < cycle.length - 1; i++) if (cycle[i] == cur) next = cycle[i + 1];
         if (cur == cycle[cycle.length - 2]) next = 2;
-        if (frontViaBcm && ("drv".equals(which) || "ast".equals(which))) return vrSend("drv".equals(which) ? txVrFlSeat : txVrFrSeat, next);
+        if ((frontViaBcm || frontSeatsFromVr()) && ("drv".equals(which) || "ast".equals(which))) return vrSend("drv".equals(which) ? txVrFlSeat : txVrFrSeat, next);
         String method = "drv".equals(which) ? "setFrontSeatHeatDrvStep" : "ast".equals(which) ? "setFrontSeatHeatAstStep"
             : "rl".equals(which) ? "setRearSeatHeatLeftStep" : "rr".equals(which) ? "setRearSeatHeatRightStep" : null;
         return method != null && call(usm(), method, new Class<?>[] {int.class}, next);
@@ -613,6 +616,42 @@ final class StockCabin {
 
     private volatile boolean frontViaBcm, wheelViaVr;
 
+    // 1.0.158(이슈 #21, 베뉴): 앞좌석 사양을 USM·BCM 둘 다 "없음"이라 해도 순정 음성 서비스가 따로 알려 준다
+    // (IVRListener 26·27 = 사양, 28·29 = 상태, 42·44 = 열선 명령 신호 있음). 그때는 아반떼 N 과 같은 음성 경로로 보낸다.
+    private volatile int vrDrvOpt = -1, vrAstOpt = -1, vrDrvState = -1, vrAstState = -1, vrDrvCmd = -1, vrAstCmd = -1;
+
+    private boolean frontSeatsFromVr() {
+        return ClimateState.seatsFromVr(optDrv, optAst, vrDrvOpt, vrAstOpt);
+    }
+
+    private int frontOption(boolean driver) {
+        return ClimateState.seatOptionOrNone(frontSeatsFromVr() ? (driver ? vrDrvOpt : vrAstOpt) : (driver ? optDrv : optAst));
+    }
+
+    /** 음성 서비스가 알린 앞좌석 값. 로그는 한 번에 쏟아져 줄이 잘리므로(#21) 모아서 한 줄로 따로 남긴다. */
+    private void vrSeatEvent(int code, int v) {
+        if (code == 26) vrDrvOpt = v;
+        else if (code == 27) vrAstOpt = v;
+        else if (code == 28) vrDrvState = v;
+        else if (code == 29) vrAstState = v;
+        else if (code == 42) vrDrvCmd = v;
+        else if (code == 44) vrAstCmd = v;
+        else return;
+        if (capsPosted.compareAndSet(false, true)) {
+            MediaWork.HANDLER.postDelayed(new Runnable() {
+                @Override public void run() {
+                    capsPosted.set(false);
+                    Log.i("K8ClimateCtrl", "seats usm/bcm=" + optDrv + "/" + optAst + " vrOpt=" + vrDrvOpt + "/" + vrAstOpt
+                        + " vrState=" + vrDrvState + "/" + vrAstState + " vrCmd=" + vrDrvCmd + "/" + vrAstCmd
+                        + " useVr=" + frontSeatsFromVr());
+                }
+            }, 1200);
+        }
+        if (code <= 29) notifyPush();
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean capsPosted = new java.util.concurrent.atomic.AtomicBoolean();
+
     private int bcmInt(int code) {
         int v = serviceInt(BCM, BCM_DESCRIPTOR, code);
         return v == Integer.MIN_VALUE ? -1 : v;
@@ -638,6 +677,7 @@ final class StockCabin {
                     rearDefogExist = v;
                     notifyPush();
                 }
+                if (v != Integer.MIN_VALUE) vrSeatEvent(code, v);
                 // 37(onExist_C_StrgWhlHeatedCmdAVN)은 "지원함" 표시라 상태가 아니다(2026-11-27 차: 1 이 와서 끄기만 보냈다).
             } catch (Throwable failure) {
                 Log.w(TAG, "vr listener " + code + ": " + failure);

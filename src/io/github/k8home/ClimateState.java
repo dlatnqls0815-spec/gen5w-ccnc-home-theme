@@ -176,6 +176,15 @@ final class ClimateState {
     /** 순정이 250·255 로 알리는 좌석 사양은 "없음"이다(1~6 만 실제 사양). */
     static int seatOptionOrNone(int raw) { return raw > 6 ? 0 : raw; }
 
+    /**
+     * 앞좌석 사양을 음성 서비스 값으로 볼지. USM·BCM 이 둘 다 "없음"이라고 확실히 답했고(-1=아직 모름 이면 기다린다)
+     * 음성 서비스가 1~6(실제 사양)을 준 때만. 이미 되는 차(K8·아반떼 N)는 바뀌지 않는다.
+     */
+    static boolean seatsFromVr(int drv, int ast, int vrDrv, int vrAst) {
+        return drv >= 0 && ast >= 0 && seatOptionOrNone(drv) == 0 && seatOptionOrNone(ast) == 0
+            && (vrDrv >= 1 && vrDrv <= 6 || vrAst >= 1 && vrAst <= 6);
+    }
+
     /** 물리 공조(MTC) 또는 화면/VR 제어 미지원("none") 차량 여부 가드. */
     boolean canControlClimate() {
         if (frontMtc == 1) return false;
