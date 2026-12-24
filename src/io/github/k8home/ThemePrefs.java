@@ -179,6 +179,13 @@ final class ThemePrefs {
     /** 1.0.151: 로그 블랙박스(도우미가 최근 기록을 차 안에 돌려 보관). 기본 켜짐. */
     static boolean blackBox(Context context) { return of(context).getBoolean("black_box", true); }
 
+    /** 1.0.156: 홈 지도 주행 기록(위치가 들어가므로 기본 꺼짐, 차 안에만). */
+    static boolean driveLog(Context context) { return of(context).getBoolean("drive_log", false); }
+
+    static void setDriveLog(Context context, boolean value) {
+        of(context).edit().putBoolean("drive_log", value).apply();
+    }
+
     static void setBlackBox(Context context, boolean value) {
         of(context).edit().putBoolean("black_box", value).apply();
     }

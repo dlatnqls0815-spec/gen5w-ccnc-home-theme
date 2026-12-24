@@ -13624,7 +13624,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'navbar') return ['navbar', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.navBar ? 1 : 0, flags.navBarAlways ? 1 : 0, flags.corners ? 1 : 0, flags.sideClimateMode || 'off', flags.callPopupMode || 'banner', flags.voiceOverlay ? 1 : 0].join('|');
     if (tab === 'media') return ['media', langK, flags.lyrics ? 1 : 0, lyrPreNoteText(), lyrPreButton('short')].join('|');
     if (tab === 'profile') return ['profile', langK, langPickerOpen ? 1 : 0, clockUses24Hours() ? 1 : 0, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
-    if (tab === 'advanced') return ['advanced', langK, flags.quickWrite ? 1 : 0, flags.soundWrite ? 1 : 0, flags.blackBox !== false ? 1 : 0].join('|');
+    if (tab === 'advanced') return ['advanced', langK, flags.quickWrite ? 1 : 0, flags.soundWrite ? 1 : 0, flags.blackBox !== false ? 1 : 0, flags.driveLog ? 1 : 0].join('|');
     if (tab === 'split') return ['split', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.splitProblem || 0, state.favoriteSplit || '', state.navSplit.map(function (w) { return w.id + ':' + (w.enabled ? 1 : 0) + ':' + (navSplitShown(w) ? 1 : 0); }).join(',')].join('|');
     return '';
   }
@@ -13880,7 +13880,10 @@ button.detail-settings-row.switch-row .stock-row-note {
           switchRow('data-host="blackbox-toggle"', 'theme-blackbox', '로그 블랙박스', flags.blackBox !== false,
             '테마가 한 일을 차 안에 계속 기록해 둡니다(최대 8MB, 오래된 것부터 지움). 버그를 나중에 저장해도 찾을 수 있습니다.') +
           // 테스터: 도우미가 블랙박스·차 로그·표시한 화면을 USB 에 K8-ccNC-log-날짜.zip 한 파일로 저장한다.
-          slExternal('save-log', '<span>진단 로그 USB에 저장<small class="stock-row-note">나중에 저장해도 됩니다. 전화번호·위치·내비 기록의 한글은 가립니다. 표시한 화면 사진은 전달 전에 확인하세요.</small></span>', 'detail-settings-row');
+          slExternal('save-log', '<span>진단 로그 USB에 저장<small class="stock-row-note">나중에 저장해도 됩니다. 전화번호·위치·내비 기록의 한글은 가립니다. 표시한 화면 사진은 전달 전에 확인하세요.</small></span>', 'detail-settings-row') +
+          switchRow('data-host="drivelog-toggle"', 'theme-drivelog', '홈 지도 주행 기록', flags.driveLog === true,
+            '안내선을 고치는 데 쓰는 기록입니다. 달린 위치와 순정 안내를 차 안에만 저장합니다(최대 8MB). 끄면 지웁니다.') +
+          (flags.driveLog ? slExternal('save-drive', '<span>주행 기록 USB에 저장<small class="stock-row-note">내 위치가 들어 있습니다. 공개된 곳에 올리지 마세요.</small></span>', 'detail-settings-row') : '');
       }
       panel.innerHTML = body;
       updateControlLabels();
@@ -16240,7 +16243,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (wasShown !== map2dState.shown) discardOldMapSnapshot();
       syncMap2dRow();
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem, driveLog) {
       var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel, oldProblem = flags.splitProblem;
       var scMode = sideClimateMode === 'rail' || sideClimateMode === true ? 'rail' : sideClimateMode === 'align' ? 'align' : 'off';
       var cpMode = callPopupMode === 'split' ? 'split' : callPopupMode === 'off' ? 'off' : 'banner';
@@ -16249,7 +16252,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         customKeyHome:customKeyHome === true, navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false,
         mediaKeyHub:mediaKeyHub !== false, setupKeySettings:setupKeySettings !== false, extensionBar:extensionBar === true,
         extensionPanel:extensionPanel === true, sideClimateMode:scMode,
-        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false, splitProblem:splitProblem || 0 };
+        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false, splitProblem:splitProblem || 0, driveLog:driveLog === true };
       qcState.quickWrite = flags.quickWrite;
       qcState.soundWrite = flags.soundWrite;
       if (!flags.quickWrite) { qcLock.bright = 0; qcLock.brightAuto = 0; qcLock.nvoice = 0; qcLock.neffect = 0; }
@@ -16274,6 +16277,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (soundOut) soundOut.textContent = i18nT(flags.soundWrite ? '켜짐' : '꺼짐');
       var boxOut = document.getElementById('theme-blackbox');
       if (boxOut) boxOut.textContent = i18nT(flags.blackBox ? '켜짐' : '꺼짐');
+      var driveOut = document.getElementById('theme-drivelog');
+      if (driveOut) driveOut.textContent = i18nT(flags.driveLog ? '켜짐' : '꺼짐');
       var quickOut = document.getElementById('theme-quick-write');
       if (quickOut) quickOut.textContent = i18nT(flags.quickWrite ? '켜짐' : '꺼짐');
       if (state.page === 'settings' && settingsSection === 'sound') renderSettingsControls();

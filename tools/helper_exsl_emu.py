@@ -259,6 +259,17 @@ def check_package(adb, usb_zip, test_dex, tmp):
         size = re.search(r"\s(\d+)\s+\d{4}-\d\d-\d\d \d\d:\d\d K8-ccNC-log-", saved)
         if size and int(size.group(1)) < 1000:
             problems.append(f"진단 로그가 너무 작음({size.group(1)} 바이트)")
+        # 1.0.156: 주행 기록은 진단 로그와 다른 파일로 USB 에만. 이름·길이가 틀리면 거절, 임시 파일은 안 남는다.
+        for cmd, size, want in [("drivelog 50000 K8-ccNC-log-drive-20261224-120000.zip", 50000, "ok usb0 K8-ccNC-log-drive-20261224-120000.zip"),
+                                ("drivelog 50000 ../evil.zip", 0, "bad"), ("drivelog 99999999 K8-ccNC-log-drive-20261224-120001.zip", 0, "bad"),
+                                ("drivelog 50000 K8-ccNC-log-drive-20261224-120002.zip", 0, "fail")]:
+            got = re.findall(r"reply (.*)", adb.sh(f"su {app_uid} sh -c '" + ping.format(d='a').replace('navistate', f'"{cmd}"' + (f' {size}' if size else '')) + "'", check=False, timeout=60))
+            print(f"    주행 기록 {cmd.split()[1:]} 내용 {size} → {got}")
+            if got != [want]:
+                problems.append(f"주행 기록 저장 답이 다름: {cmd} → {got}")
+        drive = adb.sh("ls -l /mnt/media_rw/usb0; ls " + DATA.rsplit('/data', 1)[0] + " >/dev/null; ls /data/nemesis/logs/k8home.keys/usb-logs", check=False)
+        if " 50000 " not in drive or drive.count("log-drive-") != 1:
+            problems.append(f"주행 기록 파일이 USB 에 하나만 있어야 함: {drive.strip()}")
         for l in adb.sh(f"cat {DATA}/keys.log", check=False).splitlines():
             if "log save" in l or "usb copier" in l or "log handed" in l or "UsbCopier" in l:
                 print("    " + l.strip())

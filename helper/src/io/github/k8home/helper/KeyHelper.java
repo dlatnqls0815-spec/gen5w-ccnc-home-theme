@@ -296,6 +296,9 @@ public final class KeyHelper {
             out.write((("on".equals(want) || "off".equals(want) ? BlackBox.set("on".equals(want)) : BlackBox.state()) + "\n").getBytes("US-ASCII"));
             return false;
         }
+        if (trimmed.startsWith("drivelog ")) {
+            return startDriveLog(client, out, trimmed);
+        }
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
         }
@@ -3215,6 +3218,60 @@ public final class KeyHelper {
             return "pull " + staged.getName();
         }
         return "fail";
+    }
+
+    /** 1.0.156: 앱이 보낸 주행 기록 zip("drivelog 길이 이름" 뒤에 내용)을 USB 에만 쓴다. 못 쓰면 바로 지운다(위치가 들어 있다). */
+    private static boolean startDriveLog(final LocalSocket client, final OutputStream out, String command) throws IOException {
+        String[] a = command.split(" ");
+        long want = -1;
+        try { if (a.length == 3) want = Long.parseLong(a[1]); } catch (NumberFormatException ignored) { }
+        if (want <= 0 || want > MAX_LOGPULL_BYTES || !a[2].matches("K8-ccNC-log-drive-[0-9]{8}-[0-9]{6}\\.zip")) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            return false;
+        }
+        if (!saveLogBusy.compareAndSet(false, true)) {
+            out.write("busy\n".getBytes("US-ASCII"));
+            return false;
+        }
+        final long size = want;
+        final String name = a[2];
+        new Thread(new Runnable() {
+            @Override public void run() {
+                File box = null, file = null;
+                String reply = "fail";
+                try {
+                    client.setSoTimeout(15000);
+                    box = ensureUsbLogBox();
+                    if (box != null) {
+                        file = new File(box, name);
+                        InputStream in = client.getInputStream();
+                        java.io.FileOutputStream o = new java.io.FileOutputStream(file);
+                        long left = size;
+                        try {
+                            byte[] b = new byte[16384];
+                            for (int n; left > 0 && (n = in.read(b, 0, (int) Math.min(b.length, left))) > 0; left -= n) o.write(b, 0, n);
+                        } finally { o.close(); }
+                        java.util.List<String> dirs = usbDirs();
+                        if (left == 0 && !dirs.isEmpty()) {
+                            String usb = handoffToUsbCopier(box, file, 10000L);
+                            if (usb != null) reply = "ok " + usb + " " + name;
+                        }
+                    }
+                } catch (Exception e) {
+                    log("drivelog err: " + e);
+                } finally {
+                    if (file != null) file.delete();
+                    saveLogBusy.set(false);
+                }
+                log("drivelog " + size + " bytes -> " + reply);
+                try {
+                    out.write((reply + "\n").getBytes("US-ASCII"));
+                    out.flush();
+                } catch (IOException ignored) { }
+                closeClient(client);
+            }
+        }, "k8home-drivelog").start();
+        return true;
     }
 
     /** UsbCopier 와 주고받는 폴더. 도우미(system)가 직접 만든다(test149 의 usb-out 은 root 가 만들어 못 씀). */

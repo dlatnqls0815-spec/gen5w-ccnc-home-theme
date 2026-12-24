@@ -2352,7 +2352,8 @@ public class HomeActivity extends Activity {
             + ThemePrefs.mediaKeyHub(this) + "," + ThemePrefs.quickWrite(this) + ","
             + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ","
             + javascriptString(ThemePrefs.sideClimateMode(this)) + "," + javascriptString(ThemePrefs.callPopupMode(this)) + ","
-            + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + "," + ThemePrefs.blackBox(this) + "," + SplitExtension.problem() + ");"
+            + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + "," + ThemePrefs.blackBox(this) + "," + SplitExtension.problem() + ","
+            + ThemePrefs.driveLog(this) + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
@@ -2692,6 +2693,7 @@ public class HomeActivity extends Activity {
 
     private void useMap2d(Map2dData d) {
         if (map2dView == null) {
+            DriveLog.init(this);
             map2dView = new Map2dView(this, new Map2dView.Listener() {
                 @Override public void readyChanged(boolean ready) {
                     if (!map2dShown()) return;
@@ -3953,6 +3955,31 @@ public class HomeActivity extends Activity {
                     });
                 }
             }, "k8-blackbox").start();
+        } else if ("drivelog-toggle".equals(action)) {
+            final boolean on = !ThemePrefs.driveLog(this);
+            ThemePrefs.setDriveLog(this, on);
+            DriveLog.setOn(on);
+            if (!on) new Thread(new Runnable() { @Override public void run() { DriveLog.clear(); } }, "k8-drive-clear").start();
+            syncFlags();
+            toast(on ? "주행 기록을 켰습니다. 차 안에만 저장됩니다." : "주행 기록을 끄고 지웠습니다.");
+        } else if ("save-drive".equals(action)) {
+            toast("주행 기록을 USB에 저장하는 중…");
+            if (map2dView != null) map2dView.flushDriveLog();
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    SystemClock.sleep(300);   // 방금 넘긴 마지막 줄까지 파일에 쓰이게
+                    final String reply = MediaKeys.saveDriveLog(HomeActivity.this);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
+                            toast(reply.startsWith("ok ") ? "주행 기록을 USB에 저장했습니다. 위치가 들어 있으니 공개된 곳에 올리지 마세요."
+                                : "none".equals(reply) ? "아직 저장할 주행 기록이 없습니다."
+                                : "fail no-usb".equals(reply) ? "USB를 찾지 못했습니다. USB를 꽂고 다시 눌러 주세요."
+                                : "주행 기록을 저장하지 못했습니다. USB를 확인하고 다시 눌러 주세요.");
+                        }
+                    });
+                }
+            }, "k8-save-drive").start();
         } else if ("save-log".equals(action)) {
             toast("진단 로그를 USB에 저장하는 중…");
             new Thread(new Runnable() {

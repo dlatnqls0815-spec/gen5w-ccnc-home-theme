@@ -41,6 +41,17 @@ final class Map2dRoute {
         private int rCount;
         private int[] rTabKey, rTabHead;
         private int rTabMask, rTabSize;
+        /** 1.0.156: 읽어 둔 칸(tx, ty 번갈아)과 칸 크기. 이 밖은 '길이 없음'이 아니라 '아직 모름'이다. */
+        int[] tileXY;
+        int tileUnits;
+
+        boolean outside(double x, double y) {
+            if (tileXY == null || tileUnits <= 0) return false;
+            int tx = (int) (x / tileUnits), ty = (int) (y / tileUnits);
+            for (int i = 0; i < tileXY.length; i += 2) if (tileXY[i] == tx && tileXY[i + 1] == ty) return false;
+            return true;
+        }
+
         /** trace 작업 공간(같은 그래프는 한 번에 한 스레드만 쓰게 synchronized). */
         final Work work = new Work();
 
@@ -306,6 +317,34 @@ final class Map2dRoute {
         }
     }
 
+    /**
+     * 1.0.156: 회전 목록을 맞춰 보다 읽어 둔 지도 끝에 닿으면 그 앞 칸을 더 읽어 그래프를 다시 만든다(작업 스레드 전용).
+     * tiles 에 더한 칸을 넣어 준다. 두 번, 합쳐 GROW_TILES 칸까지.
+     */
+    static final int GROW_TILES = 6;
+    static Graph grow(Map2dData data, List<Map2dData.Tile> tiles, Graph g, double x, double y, double mpu, float heading, float ppm, Turn[] turns, int cap) {
+        if (turns == null || turns.length == 0) return g;
+        for (int round = 0; round < 2; round++) {
+            Result r = trace(g, x, y, heading, mpu, turns, rangeMeters(ppm), -1, -1);
+            if (r == null || !r.edge || r.pts.length < 4) return g;
+            int n = r.pts.length;
+            double ex = r.pts[n - 2] + x, ey = r.pts[n - 1] + y;
+            double rad = Math.toRadians(bearing(r.pts[n - 4], r.pts[n - 3], r.pts[n - 2], r.pts[n - 1])), step = 150 / mpu, pad = 60 / mpu;
+            int before = tiles.size();
+            for (int k = 0; k < 2; k++) {
+                double px = ex + Math.sin(rad) * step * k, py = ey - Math.cos(rad) * step * k;
+                for (int c = 0; c < 4; c++) {
+                    int tx = (int) ((px + (c % 2 == 0 ? -pad : pad)) / data.tileUnits), ty = (int) ((py + (c < 2 ? -pad : pad)) / data.tileUnits);
+                    if (tiles.size() >= cap || findTile(tiles, tx, ty) != null) continue;
+                    tiles.add(data.loadRoads(tx, ty));
+                }
+            }
+            if (tiles.size() == before) return g;
+            g = build(tiles);
+        }
+        return g;
+    }
+
     private static Map2dData.Tile findTile(List<Map2dData.Tile> tiles, int x, int y) {
         if (tiles != null) for (Map2dData.Tile tile : tiles) if (tile.x == x && tile.y == y) return tile;
         return null;
@@ -352,10 +391,16 @@ final class Map2dRoute {
                 g.addRestriction(t.restFrom[i], t.restTo[i], t.restX[i], t.restY[i], t.restKind[i] & 0xFF);
             }
         }
+        int nt = 0, at = 0;
+        for (Map2dData.Tile t : tiles) nt++;
+        g.tileXY = new int[nt * 2];
+        for (Map2dData.Tile t : tiles) { g.tileXY[at++] = t.x; g.tileXY[at++] = t.y; g.tileUnits = TILE_UNITS; }
+        g.work.beamInit();   // 자리 만들기는 여기(작업 스레드)서 미리: UI 스레드가 처음 계산할 때 멈칫하지 않게
         g.freeze();
         return g;
     }
 
+    static int TILE_UNITS = 1 << 16;   // 지도 자료 칸 크기(Map2dData.tileUnits, zoom 15)
     static final int LAYER_NONE = 0, LAYER_BRIDGE = 1, LAYER_TUNNEL = -1;
 
     static final class Result {
@@ -370,6 +415,8 @@ final class Map2dRoute {
         /** 1.0.58: stop 의 숫자·이유(문자열을 비교하지 않고 바뀜을 알 수 있게). */
         int stopK, stopN;
         String stopWhy = "";
+        /** 1.0.156: 읽어 둔 지도 끝에서 멈췄다(앞쪽 칸을 더 읽으면 이어질 수 있다). */
+        boolean edge;
         /** 1.0.67: 넓혀 다시 찾아서 이은 회전 수. */
         int relaxed;
         Result(float[] pts, int turnPt) { this(pts, turnPt, -1, -1); }
@@ -453,6 +500,18 @@ final class Map2dRoute {
     static double SNAP_LINK_SWITCH_PEN = 3.0;
     static double SNAP_LANE_DIFF_PEN = 1.5;
 
+    /**
+     * 1.0.156: 회전을 앞에서부터 하나씩 확정하지 않고, 가능한 길 BEAM_W 개를 들고 가며 회전 전체(최대 5개)에 가장 잘 맞는 길을 고른다.
+     * 0 끔, 1 하나씩 찾기가 막혔을 때만, 2 늘, 3 먼저 해 보고 막히면 하나씩 찾기도. 점수가 비슷한 두 길이 갈라지면 갈라지는 자리까지만 그린다.
+     */
+    static int BEAM = 3;
+    static int BEAM_W = 6, BEAM_FORKS = 2;
+    static double BEAM_MISS = 100, BEAM_FORK = 12, BEAM_SEED = 0.8, BEAM_SEED_GAP = 30, BEAM_PASSED = 8, BEAM_MARGIN = 8, BEAM_EXT = 35, BEAM_EARLY = 30, BEAM_EDGE = 12;
+    /** 첫 회전이 지도에 없는 곳(주차장·골목 안)일 때 나갈 도로에서 시작: 이 거리(m) 안 회전만, 도로는 차에서 BEAM_SKIP_R(m) 안. 0 끔. */
+    static int BEAM_SKIP_M = 60;
+    static double BEAM_SKIP_R = 45, BEAM_SKIP_GAP = 30;
+    static int BEAM_PASSED_M = 40;
+
     /** 걷는 자리: 다음에 닿을 점 = (c, i), 진행 방향 dir. 지나온 점 몇 개(들어온 방위 재기용). */
     private static final class Cur {
         int c, i, dir;
@@ -513,6 +572,37 @@ final class Map2dRoute {
         }
     }
 
+    static final int SEEDS = 4, BEAM_MAX = 12, WORK_MAX = 14, DEC_MAX = 12;
+
+    /** 1.0.156: 들고 가는 길 하나 = 출발 후보 + 결정(몇 점 걷고 어느 길로) 목록. 점은 마지막에 고른 길만 찍는다. */
+    private static final class Hyp {
+        final Cur u = new Cur();
+        double cost, base;
+        /** k = 다음에 찾을 회전 번호, steps = 마지막 결정 뒤 걸은 점 수. */
+        int k, forks, steps, seed, n;
+        /** 목록이 끝까지 맞았나(false 면 k 번째 회전을 못 찾음). */
+        boolean complete;
+        /** 읽어 둔 지도 끝에 닿아 더 알 수 없다. */
+        boolean edge;
+        final int[] dS = new int[DEC_MAX], dC = new int[DEC_MAX], dI = new int[DEC_MAX], dD = new int[DEC_MAX], dK = new int[DEC_MAX];
+        final double[] dW = new double[DEC_MAX];
+        final float[] dH = new float[DEC_MAX];
+        void set(Hyp o) {
+            u.set(o.u);
+            cost = o.cost; base = o.base; k = o.k; forks = o.forks; steps = o.steps; seed = o.seed; n = o.n; complete = o.complete; edge = o.edge;
+            System.arraycopy(o.dS, 0, dS, 0, n); System.arraycopy(o.dC, 0, dC, 0, n); System.arraycopy(o.dI, 0, dI, 0, n);
+            System.arraycopy(o.dD, 0, dD, 0, n); System.arraycopy(o.dK, 0, dK, 0, n);
+            System.arraycopy(o.dW, 0, dW, 0, n); System.arraycopy(o.dH, 0, dH, 0, n);
+        }
+        /** 지금 점에서 (c, i, d) 로 간다. turn = 회전 번호, 안내 없는 갈래면 -1. */
+        void decide(int c, int i, int d, int turn, float outH) {
+            dS[n] = steps; dC[n] = c; dI[n] = i; dD[n] = d; dK[n] = turn; dW[n] = u.walked; dH[n] = outH;
+            n++;
+            steps = 0;
+            u.c = c; u.i = i; u.dir = d;
+        }
+    }
+
     /** 1.0.58: trace 작업 공간(그래프마다 하나). 걷는 자리·찍는 점·갈림길 후보를 매번 새로 만들지 않는다. */
     static final class Work {
         final Cur u = new Cur(), v = new Cur();
@@ -522,6 +612,32 @@ final class Map2dRoute {
         // scanWindow 답
         Choice best;
         boolean ambiguous;
+        // 1.0.156: 여러 길 동시에 맞추기(beam)용 자리. 처음 한 번만 만들고 계속 다시 쓴다.
+        Hyp[] cur, next, work;
+        final Hyp fin = new Hyp(), alt = new Hyp();
+        int nCur, nNext, nWork, nSeed;
+        boolean hasFin, hasAlt;
+        final int[] seedC = new int[SEEDS], seedI = new int[SEEDS], seedD = new int[SEEDS];
+        final double[] seedT = new double[SEEDS], seedS = new double[SEEDS];
+        void beamInit() {
+            if (cur != null) return;
+            cur = new Hyp[BEAM_MAX]; next = new Hyp[BEAM_MAX]; work = new Hyp[WORK_MAX];
+            for (int i = 0; i < BEAM_MAX; i++) { cur[i] = new Hyp(); next[i] = new Hyp(); }
+            for (int i = 0; i < WORK_MAX; i++) work[i] = new Hyp();
+        }
+        /** 출발 후보(도로·방향마다 하나)를 점수 순으로 SEEDS 개까지. */
+        void seed(int c, int i, int d, double t, double score) {
+            int at = -1;
+            for (int k = 0; k < nSeed; k++) if (seedC[k] == c && seedD[k] == d) { at = k; break; }
+            if (at >= 0) { if (score >= seedS[at]) return; }
+            else if (nSeed < SEEDS) at = nSeed++;
+            else {
+                at = 0;
+                for (int k = 1; k < SEEDS; k++) if (seedS[k] > seedS[at]) at = k;
+                if (score >= seedS[at]) return;
+            }
+            seedC[at] = c; seedI[at] = i; seedD[at] = d; seedT[at] = t; seedS[at] = score;
+        }
         Choice obtain() {
             if (nc == pool.length) pool = Arrays.copyOf(pool, nc * 2);
             Choice c = pool[nc];
@@ -560,12 +676,24 @@ final class Map2dRoute {
         if (g == null || g.isEmpty() || list == null || list.length == 0) return null;
         if (!g.frozen) g.freeze();
         synchronized (g.work) {
-            return traceLocked(g, g.work, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters, matchedRoadId);
+            if (list == FOLLOW_ONLY || BEAM == 0)
+                return traceLocked(g, g.work, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters, matchedRoadId, false);
+            Result one = null, many = null;
+            if (BEAM != 1) {
+                many = traceLocked(g, g.work, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters, matchedRoadId, true);
+                if (BEAM == 2 && many != null || linked(many)) return many;
+            }
+            one = traceLocked(g, g.work, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters, matchedRoadId, false);
+            if (linked(one)) return one;
+            if (BEAM == 1) many = traceLocked(g, g.work, cx, cy, headingDeg, mpu, list, maxMeters, prevStartRoadId, prevFirstTurnRoadId, firstMeters, matchedRoadId, true);
+            if (many == null) return one;
+            if (one == null) return many;
+            return linked(many) || many.stopK > one.stopK ? many : one;
         }
     }
 
     private static Result traceLocked(Graph g, Work w, double cx, double cy, float headingDeg, double mpu, Turn[] list,
-            double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters, int matchedRoadId) {
+            double maxMeters, int prevStartRoadId, int prevFirstTurnRoadId, int firstMeters, int matchedRoadId, boolean beam) {
         double limit = Math.max(200.0, Math.min(MAX_M, maxMeters));
         // 1) 차 근처에서 진행 방향과 맞는 도로 구간 찾기 (바운딩박스 프리체크로 원거리 구간 즉시 건너뜀)
         // 1.0.71: 못 찾으면 회전 직전(≤25 m) 각도 완화(95°) → 터널·분리도로(65 m, 45°, cls≤5) 순으로 폴백.
@@ -579,6 +707,7 @@ final class Map2dRoute {
         boolean useFirstIn = firstTurn.inAngle >= 0 && firstM <= 200;
         final int nRoads = g.P.length;
         int maxPass = followOnly ? 1 : 3;
+        w.nSeed = 0;
         for (int pass = 0; pass < maxPass && bestC < 0; pass++) {
             if (pass == 1 && firstM > 25) continue;
             double maxD = (followOnly ? 25.0 : (pass == 2 ? 65.0 : 35.0)) / mpu;
@@ -620,6 +749,7 @@ final class Map2dRoute {
                         // 주차장·건물 통로(service)는 큰길 옆에 붙어 있어 GPS 오차로 잘못 붙기 쉽다(PC 시험: 막다른 통로에서 멈춤)
                         double inPen = useFirstIn ? Math.abs(angleDiff(dirH, firstTurn.inAngle)) * 0.12 : 0.0;
                         double score = d * mpu + diff * 0.5 + clsPen + linkPen + laneAdj + hyst + inPen;
+                        if (score < bestScore + BEAM_SEED_GAP) w.seed(c, i, dir, t, score);
                         if (score < bestScore) {
                             bestScore = score;
                             bestC = c;
@@ -631,7 +761,9 @@ final class Map2dRoute {
                 }
             }
         }
-        if (bestC < 0) return null;
+        if (bestC < 0 && !beam) return null;
+        boolean skipped = false;
+        if (bestC < 0) { bestC = 0; bestI = 0; bestDir = 1; bestT = 0; bestScore = Double.MAX_VALUE; }
         int startRoadId = g.ID[bestC];
         int[] p0 = g.P[bestC];
         double sx = p0[bestI * 2] + bestT * (p0[bestI * 2 + 2] - p0[bestI * 2]);
@@ -640,15 +772,7 @@ final class Map2dRoute {
         out.reset(cx, cy);
         out.add(sx, sy);
         Cur u = w.u;
-        u.clear();
-        u.c = bestC;
-        u.dir = bestDir;
-        u.i = bestDir > 0 ? bestI + 1 : bestI;
-        u.px = sx;
-        u.py = sy;
-        int back = bestDir > 0 ? bestI : bestI + 1;   // 차 뒤쪽 점(들어온 방위)
-        u.remember(p0[back * 2], p0[back * 2 + 1]);
-        u.remember(sx, sy);
+        startAt(g, u, bestC, bestI, bestDir, sx, sy);
         if (list == FOLLOW_ONLY) {
             // 1.0.75: 회전 정보 없음 — 확실한 데까지만(지금 길 → 갈래가 갈리는 첫 교차로)
             followUntilJunction(g, u, mpu, Math.min(limit, FOLLOW_M), out);
@@ -667,7 +791,74 @@ final class Map2dRoute {
         double base = 0;
         String stop = "end";
         int k = 0;
+        String dead = null;   // 여러 길 맞추기가 k 번째 회전에서 멈춘 까닭(다시 찾지 않는다)
+        if (beam) {
+            boolean any = bestScore < Double.MAX_VALUE && beamSearch(g, w, mpu, headingDeg, list, limit, firstM, bestScore, prevFirstTurnRoadId, false);
+            if ((!any || !w.fin.complete || w.hasAlt) && firstM <= BEAM_SKIP_M && list.length > 1 && list[1].inAngle >= 0 && isTurn(list[0].kind)) {
+                double top = exitSeeds(g, w, cx, cy, mpu, list[0], list[1]);
+                if (top < Double.MAX_VALUE && beamSearch(g, w, mpu, headingDeg, list, limit, firstM, top, -1, true) && w.fin.complete && !w.hasAlt && w.fin.n > 0) {
+                    any = true;
+                    skipped = true;
+                } else return null;
+            }
+            if (!any) return null;
+            Hyp h = w.fin;
+            int cut = w.hasAlt ? diverge(h, w.alt) : h.n;
+            if (h.seed != w.alt.seed && w.hasAlt && cut == 0) return null;
+            int sc = w.seedC[h.seed], si = w.seedI[h.seed];
+            int[] sp = g.P[sc];
+            sx = sp[si * 2] + w.seedT[h.seed] * (sp[si * 2 + 2] - sp[si * 2]);
+            sy = sp[si * 2 + 1] + w.seedT[h.seed] * (sp[si * 2 + 3] - sp[si * 2 + 1]);
+            startRoadId = g.ID[sc];
+            out.reset(cx, cy);
+            out.add(sx, sy);
+            startAt(g, u, sc, si, w.seedD[h.seed], sx, sy);
+            boolean wrongName = false;
+            if (skipped || h.n > 0 && h.dK[0] > 0) firstTurnPt = 0;   // 첫 회전은 이미 지났거나 지도 밖: 선 시작이 그 자리
+            for (int d = 0; d < cut && !wrongName; d++) {
+                for (int st = 1; st <= h.dS[d]; st++) {
+                    arrive(g, u, mpu, out);
+                    if (st < h.dS[d]) {
+                        if (!follow(g, u, mpu, LAYER_NONE)) return null;
+                        if (u.forked && u.forkMark < 0) u.forkMark = out.n;
+                    }
+                }
+                u.c = h.dC[d]; u.i = h.dI[d]; u.dir = h.dD[d];
+                int turn = h.dK[d];
+                if (turn < 0) {
+                    if (u.forkMark < 0) u.forkMark = out.n;
+                    continue;
+                }
+                u.floor = u.hn - 1;
+                u.forkMark = -1;
+                base = u.walked;
+                k = turn + 1;
+                if (firstTurnPt < 0) {
+                    firstTurnPt = out.n / 2 - 1;
+                    firstTurnRoadId = g.ID[u.c];
+                }
+                Turn t = list[turn];
+                wrongName = t.roadName && g.NMROAD[u.c] && !nameMatchNorm(t.nameNorm, g.NMN[u.c]);
+            }
+            if (wrongName) dead = "name";
+            else if (cut < h.n) dead = "ambig";
+            else {
+                k = h.k;
+                base = h.base;
+                if (h.edge) dead = "far";
+                else if (!h.complete) dead = "no-match";
+            }
+        }
         for (; ; k++) {
+            if (dead == "name") { stop = dead; break; }
+            if (dead == "far") {   // 읽어 둔 지도 끝까지만
+                stop = dead;
+                for (int guard = 0; guard < 3000 && u.walked < limit && !g.outside(u.px, u.py); guard++) {
+                    arrive(g, u, mpu, out);
+                    if (!follow(g, u, mpu, LAYER_NONE)) break;
+                }
+                break;
+            }
             if (k >= list.length) {
                 stop = "end";
                 advanceTo(g, u, mpu, Math.min(limit, base + TAIL_M), out, LAYER_NONE);
@@ -699,6 +890,12 @@ final class Map2dRoute {
             }
             int cls = g.CLS[u.c];
             double before = cls <= 2 ? 45 : cls <= 4 ? 35 : 28, after = cls <= 2 ? 60 : cls <= 4 ? 50 : 42;
+            if (dead != null) {
+                stop = dead;
+                if (out.n < 4 && want > u.walked) advanceTo(g, u, mpu, Math.min(limit, want), out, LAYER_NONE);
+                else if (want - before > u.walked) advanceTo(g, u, mpu, want - before, out, LAYER_NONE);
+                break;
+            }
             if (!advanceVertexUntil(g, u, mpu, want - before, out)) { stop = "stuck"; break; }
             Turn nextTurn = (k + 1 < list.length) ? list[k + 1] : null;
             int prefRoad = (firstTurnPt < 0) ? prevFirstTurnRoadId : -1;
@@ -772,7 +969,236 @@ final class Map2dRoute {
         r.stopWhy = stop;
         r.stop = stopText(r.stopK, r.stopN, stop);
         r.relaxed = relaxed;
+        r.edge = dead == "far";
         return r;
+    }
+
+    /** 첫 회전 뒤에 탈 도로 후보(다음 회전의 진입 방위·회전 뒤 이름과 맞는 가까운 도로)를 출발 후보로. 가장 좋은 점수를 돌려준다. */
+    private static double exitSeeds(Graph g, Work w, double cx, double cy, double mpu, Turn first, Turn second) {
+        w.nSeed = 0;
+        double maxD = BEAM_SKIP_R / mpu, best = Double.MAX_VALUE;
+        for (int c = 0; c < g.P.length; c++) {
+            if (g.CLS[c] >= 6) continue;
+            if (cx < g.minX[c] - maxD || cx > g.maxX[c] + maxD || cy < g.minY[c] - maxD || cy > g.maxY[c] + maxD) continue;
+            boolean named = first.nameNorm.length() > 0 && nameMatchNorm(first.nameNorm, g.NMN[c]);
+            if (first.roadName && g.NMROAD[c] && !named) continue;
+            int[] p = g.P[c];
+            for (int i = 0; i + 1 < p.length / 2; i++) {
+                double ax = p[i * 2], ay = p[i * 2 + 1], dx = p[i * 2 + 2] - ax, dy = p[i * 2 + 3] - ay, dd = dx * dx + dy * dy;
+                if (dd <= 0) continue;
+                double t = ((cx - ax) * dx + (cy - ay) * dy) / dd;
+                t = t < 0 ? 0 : t > 1 ? 1 : t;
+                double d = hyp(ax + t * dx - cx, ay + t * dy - cy);
+                if (d > maxD) continue;
+                float h = bearing(ax, ay, ax + dx, ay + dy);
+                for (int dir = 1; dir >= -1; dir -= 2) {
+                    if (dir < 0 && g.OW[c]) continue;
+                    float diff = Math.abs(angleDiff(dir > 0 ? h : h + 180, second.inAngle));
+                    if (diff > 30f) continue;
+                    double score = d * mpu * 0.6 + diff * 0.6 + (named ? -25 : 0);
+                    if (score < best) best = score;
+                    w.seed(c, i, dir, t, score);
+                }
+            }
+        }
+        return best;
+    }
+
+    /** 회전 목록이 막히지 않고 끝까지(보여 줄 거리까지) 이어졌나. */
+    private static boolean linked(Result r) {
+        return r != null && r.stopWhy != "no-match" && r.stopWhy != "ambig" && r.stopWhy != "stuck";
+    }
+
+    private static void startAt(Graph g, Cur u, int c, int i, int dir, double sx, double sy) {
+        int[] p = g.P[c];
+        u.clear();
+        u.c = c;
+        u.dir = dir;
+        u.i = dir > 0 ? i + 1 : i;
+        u.px = sx;
+        u.py = sy;
+        int back = dir > 0 ? i : i + 1;   // 차 뒤쪽 점(들어온 방위)
+        u.remember(p[back * 2], p[back * 2 + 1]);
+        u.remember(sx, sy);
+    }
+
+    /** 두 길이 처음으로 뚜렷이(15 m·25도) 갈라지는 결정 번호. 안 갈라지면 h.n. */
+    private static int diverge(Hyp h, Hyp o) {
+        if (h.seed != o.seed && (h.n == 0 || o.n == 0 || h.dC[0] != o.dC[0] || h.dI[0] != o.dI[0])) return 0;
+        for (int i = 0; i < h.n; i++) {
+            if (i >= o.n) return i;
+            if (h.dC[i] == o.dC[i] && h.dI[i] == o.dI[i] && h.dD[i] == o.dD[i]) continue;
+            if (h.dK[i] != o.dK[i] || Math.abs(h.dW[i] - o.dW[i]) > 15.0 || Math.abs(angleDiff(h.dH[i], o.dH[i])) > 25f) return i;
+        }
+        return h.n;
+    }
+
+    private static void finish(Work w, Hyp h, double cost, boolean complete) {
+        h.cost = cost;
+        h.complete = complete;
+        if (!w.hasFin) { w.fin.set(h); w.hasFin = true; return; }
+        if (cost < w.fin.cost) {
+            if (diverge(h, w.fin) < h.n || h.n < w.fin.n) { w.alt.set(w.fin); w.hasAlt = true; }
+            w.fin.set(h);
+        } else if ((!w.hasAlt || cost < w.alt.cost) && (diverge(w.fin, h) < w.fin.n)) {
+            w.alt.set(h);
+            w.hasAlt = true;
+        }
+    }
+
+    /** 다음 단계로 넘길 길을 넣는다(꽉 차면 가장 나쁜 것과 바꿈, 같은 자리로 온 길은 싼 것만). */
+    private static Hyp slot(Work w, double cost, int c, int i, int d) {
+        int width = Math.min(BEAM_W, BEAM_MAX), worst = 0;
+        for (int k = 0; k < w.nNext; k++) {
+            Hyp h = w.next[k];
+            if (h.u.c == c && h.u.i == i && h.u.dir == d) return cost < h.cost ? h : null;
+            if (h.cost > w.next[worst].cost) worst = k;
+        }
+        if (w.nNext < width) return w.next[w.nNext++];
+        return cost < w.next[worst].cost ? w.next[worst] : null;
+    }
+
+    /**
+     * 1.0.156: 출발 후보마다 회전 목록을 따라가며 맞는 갈림길을 모두 이어 보고, 점수 합이 가장 좋은 길(w.fin)과
+     * 뚜렷이 다른데 점수가 비슷한 길(w.alt, 있으면 hasAlt)을 남긴다.
+     */
+    private static boolean beamSearch(Graph g, Work w, double mpu, float heading, Turn[] list,
+            double limit, int firstM, double bestSeed, int prevFirstTurnRoadId, boolean skip) {
+        w.beamInit();
+        w.hasFin = w.hasAlt = false;
+        w.nCur = 0;
+        for (int s = 0; s < w.nSeed && w.nCur < BEAM_MAX - 1; s++) {
+            double gap = w.seedS[s] - bestSeed;
+            if (gap > (skip ? BEAM_SKIP_GAP : BEAM_SEED_GAP)) continue;
+            Hyp h = w.cur[w.nCur++];
+            int c = w.seedC[s], i = w.seedI[s];
+            int[] p = g.P[c];
+            startAt(g, h.u, c, i, w.seedD[s], p[i * 2] + w.seedT[s] * (p[i * 2 + 2] - p[i * 2]), p[i * 2 + 1] + w.seedT[s] * (p[i * 2 + 3] - p[i * 2 + 1]));
+            h.cost = gap * BEAM_SEED;
+            h.base = 0;
+            h.k = skip ? 1 : 0;
+            h.forks = h.steps = h.n = 0;
+            h.seed = s;
+            h.complete = h.edge = false;
+            // 방금 첫 회전을 지났는데 순정 안내가 아직 안 바뀐 경우: 첫 회전을 빼고 다음 회전부터 맞춰 본다
+            if (!skip && gap <= 0 && firstM <= BEAM_PASSED_M && list.length > 1 && list[1].inAngle >= 0 && isTurn(list[0].kind)
+                    && Math.abs(angleDiff(heading, list[1].inAngle)) <= 25f
+                    && (list[0].inAngle < 0 || Math.abs(angleDiff(heading, list[0].inAngle)) > 35f)) {
+                Hyp q = w.cur[w.nCur++];
+                q.set(h);
+                q.k = 1;
+                q.cost += BEAM_PASSED;
+            }
+        }
+        for (int level = 0; level <= list.length && w.nCur > 0; level++) {
+            w.nNext = 0;
+            for (int a = 0; a < w.nCur; a++) {
+                if (w.cur[a].k > level) {   // 첫 회전을 이미 지난 가설: 다음 단계에서
+                    Hyp o = w.cur[a], q = slot(w, o.cost, o.u.c, o.u.i, o.u.dir);
+                    if (q != null) q.set(o);
+                    continue;
+                }
+                w.nWork = 1;
+                w.work[0].set(w.cur[a]);
+                for (int j = 0; j < w.nWork; j++) expand(g, w, w.work[j], mpu, list, limit, firstM, prevFirstTurnRoadId);
+            }
+            Hyp[] tmp = w.cur;
+            w.cur = w.next;
+            w.next = tmp;
+            w.nCur = w.nNext;
+        }
+        if (w.hasAlt && w.alt.cost - w.fin.cost >= BEAM_MARGIN) w.hasAlt = false;
+        return w.hasFin;
+    }
+
+    private static boolean isTurn(int kind) {
+        return kind != MapMotionView.TURN_DEST && kind != MapMotionView.TURN_OTHER && kind != MapMotionView.TURN_NONE && kind != MapMotionView.TURN_STRAIGHT;
+    }
+
+    /** 길 하나를 다음 회전까지 걷게 한다: 맞는 갈림길마다 다음 단계 길을, 비슷하게 곧은 갈래마다 같은 단계 길을 만든다. */
+    private static void expand(Graph g, Work w, Hyp h, double mpu, Turn[] list, double limit, int firstM, int prevFirstTurnRoadId) {
+        while (h.k < list.length && list[h.k].kind == MapMotionView.TURN_STRAIGHT) {
+            h.base += Math.max(0, h.k == 0 ? firstM : list[h.k].meters);
+            h.k++;
+        }
+        if (h.k >= list.length) { finish(w, h, h.cost, true); return; }
+        Turn t = list[h.k];
+        double want = h.base + Math.max(0, h.k == 0 ? firstM : t.meters);
+        if (want > limit || !isTurn(t.kind)) { finish(w, h, h.cost, true); return; }
+        Turn nextTurn = h.k + 1 < list.length ? list[h.k + 1] : null;
+        int cls = g.CLS[h.u.c];
+        double before = (cls <= 2 ? 45 : cls <= 4 ? 35 : 28) + BEAM_EARLY, after = cls <= 2 ? 60 : cls <= 4 ? 50 : 42;
+        double hi = Math.min(MAX_M, want + after), ext = t.inAngle >= 0 ? Math.min(MAX_M, want + Math.min(85, after + BEAM_EXT)) : hi;
+        int prefer = h.k == 0 ? prevFirstTurnRoadId : -1;
+        boolean found = false;
+        Cur v = h.u;
+        for (int guard = 0; guard < 3000; guard++) {
+            double at = v.walked + distToNext(g, v, mpu);
+            if (at > ext) break;
+            arrive(g, v, mpu, null);
+            h.steps++;
+            if (g.outside(v.px, v.py)) {
+                if (found || at > want + 15) break;
+                h.edge = true;
+                int more = 0;
+                for (int k = h.k; k < list.length; k++) if (isTurn(list[k].kind)) more++;
+                finish(w, h, h.cost + BEAM_EDGE * more, true);
+                h.edge = false;
+                return;
+            }
+            if (at >= want - before && h.n < DEC_MAX) {
+                w.nc = 0;
+                scoreJunction(g, w, v, mpu, want, t, nextTurn, prefer, false, at > hi ? 25f : 75f, h.steps);
+                for (int i = 0; i < w.nc; i++) {
+                    Choice c = w.pool[i];
+                    double cost = h.cost + c.score;
+                    found = true;
+                    Hyp q = slot(w, cost, c.oc, c.ni, c.od);
+                    if (q == null) continue;
+                    q.set(h);
+                    q.cost = cost;
+                    q.decide(c.oc, c.ni, c.od, h.k, c.outH);
+                    q.u.floor = q.u.hn - 1;
+                    q.k = h.k + 1;
+                    q.base = v.walked;
+                    q.forks = 0;
+                }
+            }
+            int fc = v.c, fi = v.i, fd = v.dir;
+            boolean go = follow(g, v, mpu, LAYER_NONE);
+            if (h.forks < BEAM_FORKS && h.n < DEC_MAX - 1 && at < want + after && (!go || v.forked)) forkOff(g, w, h, mpu, fc, fi, fd, go);
+            if (!go) break;
+        }
+        if (!found) finish(w, h, h.cost + BEAM_MISS, false);
+    }
+
+    /** follow 가 고르지 않은 다른 곧은 갈래(±FORK_DEG)도 따로 들고 간다. (fc, fi, fd) = follow 전 자리. */
+    private static void forkOff(Graph g, Work w, Hyp h, double mpu, int fc, int fi, int fd, boolean went) {
+        Cur v = h.u;
+        int gc = went ? v.c : -1, gi = v.i;
+        int[] p = g.P[fc];
+        long key = ((long) p[fi * 2] << 32) ^ (p[fi * 2 + 1] & 0xFFFFFFFFL);
+        int[] refs = g.refsAt(key);
+        if (refs == null) return;
+        float inH = inBearing(v, mpu);
+        for (int r = 0; r < refs.length; r += 2) {
+            int oc = refs[r], oi = refs[r + 1];
+            if (g.CLS[oc] >= 6 || g.isTurnRestricted(g.ID[fc], key, g.ID[oc])) continue;
+            for (int od = 1; od >= -1; od -= 2) {
+                int ni = oi + od;
+                if (ni < 0 || ni >= g.P[oc].length / 2 || od < 0 && g.OW[oc]) continue;
+                if (oc == fc && ni == fi - fd || oc == gc && ni == gi) continue;
+                float outH = outBearing(g, v.px, v.py, oc, ni, od, mpu);
+                float a = Math.abs(angleDiff(outH, inH));
+                if (a > (went ? FORK_DEG : 100f)) continue;
+                if (w.nWork >= WORK_MAX) return;
+                Hyp q = w.work[w.nWork++];
+                q.set(h);
+                q.cost = h.cost + BEAM_FORK + a * 0.2 + Math.max(0, g.CLS[oc] - g.CLS[fc]) * 4;
+                q.decide(oc, ni, od, -1, outH);
+                q.forks = h.forks + 1;
+            }
+        }
     }
 
     /** "k/n 이유" 문자열: 자주 나오는 꼴(n ≤ 7)은 한 번 만들어 두고 다시 쓴다. */
@@ -983,97 +1409,102 @@ final class Map2dRoute {
         return false;
     }
 
-    /** 회전 창 안 갈림길을 모두 보고 가장 맞는 꺾는 길 + 확신도 마진 판정(답은 w.best·w.ambiguous). 없으면 false. */
-    private static boolean scanWindow(Graph g, Work w, Cur v, double mpu, double want, double hi,
-            Turn t, Turn nextTurn, int preferRoadId, boolean relax, float maxInErr) {
+    /** 지금 점(v)이 갈림길이면 t 에 맞는 꺾는 길을 모두 채점해 w.pool 에 넣는다. */
+    private static void scoreJunction(Graph g, Work w, Cur v, double mpu, double want,
+            Turn t, Turn nextTurn, int preferRoadId, boolean relax, float maxInErr, int steps) {
+        int[] p = g.P[v.c];
+        long key = ((long) p[v.i * 2] << 32) ^ (p[v.i * 2 + 1] & 0xFFFFFFFFL);
+        int[] refs = g.refsAt(key);
+        if (refs == null || refs.length <= 2) return;   // 조각 이음매만 있는 점은 건너뜀
         int kind = t.kind;
         float wantAngle = turnDegrees(kind);
         String wantName = t.nameNorm;
         boolean wantRoadName = t.roadName;
         boolean hasNextAngle = nextTurn != null && nextTurn.inAngle >= 0 && nextTurn.meters > 0 && nextTurn.meters <= 450;
         double nextWeight = hasNextAngle ? Math.max(0.05, 0.35 * (1.0 - nextTurn.meters / 500.0)) : 0.0;
+        float inH = inBearing(v, mpu);
+        float inErr = t.inAngle >= 0 ? Math.abs(angleDiff(inH, t.inAngle)) : -1f;
+        // 진입 방위 자체가 순정 angle1 과 허용치를 넘게 다르면 이미 엉뚱한 방향에서 들어온 교차로
+        if (inErr < 0 || inErr <= maxInErr) {
+            int curCls = g.CLS[v.c];
+            int curLayer = g.layerOf(v.c);
+            int curId = g.ID[v.c];
+            boolean curLink = Map2dData.isLink(g.FL[v.c]);
+            for (int r = 0; r < refs.length; r += 2) {
+                int oc = refs[r], oi = refs[r + 1];
+                boolean restricted = g.isTurnRestricted(curId, key, g.ID[oc]);
+                if (restricted && REST_HARD_SKIP) continue;
+                int[] q = g.P[oc];
+                boolean oLink = Map2dData.isLink(g.FL[oc]);
+                int oLanes = Map2dData.dirLanes(g.FL[oc]);
+                for (int od = 1; od >= -1; od -= 2) {
+                    int ni = oi + od;
+                    if (ni < 0 || ni >= q.length / 2) continue;
+                    if (od < 0 && g.OW[oc]) continue;
+                    if (oc == v.c && ni == v.i - v.dir) continue;
+                    float outH = outBearing(g, v.px, v.py, oc, ni, od, mpu);
+                    float a = angleDiff(outH, inH);
+                    boolean named = wantName.length() > 0 && nameMatchNorm(wantName, g.NMN[oc]);
+                    float slack = named || relax ? 15 : 0;   // 이름이 맞거나 다시 찾을 때는 각도를 조금 더 너그럽게
+                    boolean match;
+                    if (kind == MapMotionView.TURN_UTURN) match = Math.abs(a) > 120;
+                    else if (kind == MapMotionView.TURN_KEEP_LEFT) match = a < -4 && a > -75 - slack;
+                    else if (kind == MapMotionView.TURN_KEEP_RIGHT) match = a > 4 && a < 75 + slack;
+                    else if (kind == MapMotionView.TURN_LEFT) match = a < -TURN_MIN_DEG + slack && a > -150;
+                    else if (kind == MapMotionView.TURN_RIGHT) match = a > TURN_MIN_DEG - slack && a < 150;
+                    else match = false;
+                    if (!match) continue;
+                    int oCls = g.CLS[oc];
+                    int oLayer = g.layerOf(oc);
+                    double score = Math.abs(angleDiff(a, wantAngle)) * 0.4
+                        + Math.abs(v.walked - want) * 0.8
+                        + (named ? -40 : 0)                        // 순정 '회전 뒤 도로 이름'과 같음(맞을 때만 가산)
+                        + (wantRoadName && g.NMROAD[oc] && !named ? 35 : 0)
+                        + (oCls >= 6 ? 30 : 0)                     // 주차장·건물 진입로(service)
+                        + Math.max(0, oCls - curCls) * 4;          // 큰 길에서 작은 길로
+                    if (restricted) score += REST_PENALTY;         // 회전 금지 교차로·갈래 강패널티
+                    // IC/JC 분기(KEEP_LEFT/RIGHT) 시 본선→진출입로(F_LINK) 가산
+                    if ((kind == MapMotionView.TURN_KEEP_LEFT || kind == MapMotionView.TURN_KEEP_RIGHT) && !curLink && oLink) {
+                        score -= SCAN_LINK_KEEP_BONUS;
+                    }
+                    // 큰길에서 1차로 보조/측도로 빠지는 오탐 억제(이름 일치 시 제외)
+                    if (!named && SCAN_NARROW_PEN > 0 && curCls <= 2 && oCls >= 4 && oLanes == 1) score += SCAN_NARROW_PEN;
+                    if (inErr >= 0) score += inErr * 0.35;         // 1번 회전 진입 방위(angle1) 일치도
+                    if (hasNextAngle) {
+                        float nextErr = Math.abs(angleDiff(outH, nextTurn.inAngle));
+                        score += nextErr * nextWeight;             // 2번 회전 진입 방위(angle2) 간접 검증
+                        if (nextTurn.meters <= 150 && nextErr > 110f) score += 40;
+                    }
+                    if (t.layerHint != LAYER_NONE) {
+                        score += oLayer == t.layerHint ? -25 : (oLayer != LAYER_NONE ? 15 : 6);
+                    } else if (oLayer != curLayer) {
+                        score += 6;
+                    }
+                    if (preferRoadId >= 0 && g.ID[oc] == preferRoadId) score -= 6;
+                    Choice ch = w.obtain();
+                    ch.steps = steps;
+                    ch.oc = oc;
+                    ch.ni = ni;
+                    ch.od = od;
+                    ch.score = score;
+                    ch.walked = v.walked;
+                    ch.outH = outH;
+                    ch.named = named;
+                }
+            }
+        }
+    }
+
+    /** 회전 창 안 갈림길을 모두 보고 가장 맞는 꺾는 길 + 확신도 마진 판정(답은 w.best·w.ambiguous). 없으면 false. */
+    private static boolean scanWindow(Graph g, Work w, Cur v, double mpu, double want, double hi,
+            Turn t, Turn nextTurn, int preferRoadId, boolean relax, float maxInErr) {
         w.nc = 0;
         w.best = null;
         w.ambiguous = false;
         for (int steps = 1; steps < 400; steps++) {
             if (v.walked + distToNext(g, v, mpu) > hi) break;
             arrive(g, v, mpu, null);
-            int[] p = g.P[v.c];
-            long key = ((long) p[v.i * 2] << 32) ^ (p[v.i * 2 + 1] & 0xFFFFFFFFL);
-            int[] refs = g.refsAt(key);
-            if (refs != null && refs.length > 2) {   // 갈림길(조각 이음매만 있는 점은 건너뜀)
-                float inH = inBearing(v, mpu);
-                float inErr = t.inAngle >= 0 ? Math.abs(angleDiff(inH, t.inAngle)) : -1f;
-                // 진입 방위 자체가 순정 angle1 과 허용치를 넘게 다르면 이미 엉뚱한 방향에서 들어온 교차로
-                if (inErr < 0 || inErr <= maxInErr) {
-                    int curCls = g.CLS[v.c];
-                    int curLayer = g.layerOf(v.c);
-                    int curId = g.ID[v.c];
-                    boolean curLink = Map2dData.isLink(g.FL[v.c]);
-                    for (int r = 0; r < refs.length; r += 2) {
-                        int oc = refs[r], oi = refs[r + 1];
-                        boolean restricted = g.isTurnRestricted(curId, key, g.ID[oc]);
-                        if (restricted && REST_HARD_SKIP) continue;
-                        int[] q = g.P[oc];
-                        boolean oLink = Map2dData.isLink(g.FL[oc]);
-                        int oLanes = Map2dData.dirLanes(g.FL[oc]);
-                        for (int od = 1; od >= -1; od -= 2) {
-                            int ni = oi + od;
-                            if (ni < 0 || ni >= q.length / 2) continue;
-                            if (od < 0 && g.OW[oc]) continue;
-                            if (oc == v.c && ni == v.i - v.dir) continue;
-                            float outH = outBearing(g, v.px, v.py, oc, ni, od, mpu);
-                            float a = angleDiff(outH, inH);
-                            boolean named = wantName.length() > 0 && nameMatchNorm(wantName, g.NMN[oc]);
-                            float slack = named || relax ? 15 : 0;   // 이름이 맞거나 다시 찾을 때는 각도를 조금 더 너그럽게
-                            boolean match;
-                            if (kind == MapMotionView.TURN_UTURN) match = Math.abs(a) > 120;
-                            else if (kind == MapMotionView.TURN_KEEP_LEFT) match = a < -4 && a > -75 - slack;
-                            else if (kind == MapMotionView.TURN_KEEP_RIGHT) match = a > 4 && a < 75 + slack;
-                            else if (kind == MapMotionView.TURN_LEFT) match = a < -TURN_MIN_DEG + slack && a > -150;
-                            else if (kind == MapMotionView.TURN_RIGHT) match = a > TURN_MIN_DEG - slack && a < 150;
-                            else match = false;
-                            if (!match) continue;
-                            int oCls = g.CLS[oc];
-                            int oLayer = g.layerOf(oc);
-                            double score = Math.abs(angleDiff(a, wantAngle)) * 0.4
-                                + Math.abs(v.walked - want) * 0.8
-                                + (named ? -40 : 0)                        // 순정 '회전 뒤 도로 이름'과 같음(맞을 때만 가산)
-                                + (wantRoadName && g.NMROAD[oc] && !named ? 35 : 0)
-                                + (oCls >= 6 ? 30 : 0)                     // 주차장·건물 진입로(service)
-                                + Math.max(0, oCls - curCls) * 4;          // 큰 길에서 작은 길로
-                            if (restricted) score += REST_PENALTY;         // 회전 금지 교차로·갈래 강패널티
-                            // IC/JC 분기(KEEP_LEFT/RIGHT) 시 본선→진출입로(F_LINK) 가산
-                            if ((kind == MapMotionView.TURN_KEEP_LEFT || kind == MapMotionView.TURN_KEEP_RIGHT) && !curLink && oLink) {
-                                score -= SCAN_LINK_KEEP_BONUS;
-                            }
-                            // 큰길에서 1차로 보조/측도로 빠지는 오탐 억제(이름 일치 시 제외)
-                            if (!named && SCAN_NARROW_PEN > 0 && curCls <= 2 && oCls >= 4 && oLanes == 1) score += SCAN_NARROW_PEN;
-                            if (inErr >= 0) score += inErr * 0.35;         // 1번 회전 진입 방위(angle1) 일치도
-                            if (hasNextAngle) {
-                                float nextErr = Math.abs(angleDiff(outH, nextTurn.inAngle));
-                                score += nextErr * nextWeight;             // 2번 회전 진입 방위(angle2) 간접 검증
-                                if (nextTurn.meters <= 150 && nextErr > 110f) score += 40;
-                            }
-                            if (t.layerHint != LAYER_NONE) {
-                                score += oLayer == t.layerHint ? -25 : (oLayer != LAYER_NONE ? 15 : 6);
-                            } else if (oLayer != curLayer) {
-                                score += 6;
-                            }
-                            if (preferRoadId >= 0 && g.ID[oc] == preferRoadId) score -= 6;
-                            Choice ch = w.obtain();
-                            ch.steps = steps;
-                            ch.oc = oc;
-                            ch.ni = ni;
-                            ch.od = od;
-                            ch.score = score;
-                            ch.walked = v.walked;
-                            ch.outH = outH;
-                            ch.named = named;
-                        }
-                    }
-                }
-            }
+            scoreJunction(g, w, v, mpu, want, t, nextTurn, preferRoadId, relax, maxInErr, steps);
             if (!follow(g, v, mpu, LAYER_NONE)) break;
         }
         if (w.nc == 0) return false;
@@ -1129,6 +1560,62 @@ final class Map2dRoute {
     static boolean nameMatchNorm(String wantNorm, String o) {
         if (o.length() < 2 || wantNorm.length() < 2) return false;
         return o.equals(wantNorm) || (o.length() >= 3 && wantNorm.indexOf(o) >= 0) || (wantNorm.length() >= 3 && o.indexOf(wantNorm) >= 0);
+    }
+
+    /**
+     * 1.0.156: 회전 직전·직후에는 순정 안내가 실제보다 일찍/늦게 바뀐다. 차가 직전 선 위에 있으면 그 선을 지킨다.
+     *  - 늦음(list == prevList): 첫 회전을 막 지나 HOLD_AFTER_M 안인데 안내가 그대로다.
+     *  - 이름(안내가 다음 회전으로 넘어감): 아직 첫 회전 앞 HOLD_BEFORE_M 안이다.
+     * 객체를 만들지 않는다.
+     */
+    static double HOLD_AFTER_M = 80, HOLD_BEFORE_M = 45, HOLD_ON_LINE_M = 15;
+
+    static boolean holdAtTurn(Result prev, double pcx, double pcy, Turn[] prevList, Turn[] list, double x, double y, float heading, double mpu) {
+        if (prev == null || prev.turnPt < 0 || prevList == null || list == null || prev.pts.length < 4) return false;
+        boolean same = sameTurns(prevList, 0, list);
+        if (!same && !sameTurns(prevList, 1, list)) return false;
+        float[] p = prev.pts;
+        double px = x - pcx, py = y - pcy, best = Double.MAX_VALUE, along = 0, at = 0, turnAt = 0;
+        float segH = 0;
+        for (int i = 0; i + 3 < p.length; i += 2) {
+            if (i / 2 == prev.turnPt) turnAt = at;
+            double ax = p[i], ay = p[i + 1], dx = p[i + 2] - ax, dy = p[i + 3] - ay, dd = dx * dx + dy * dy;
+            double len = Math.sqrt(dd);
+            double t = dd <= 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / dd;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            double d = hyp(ax + t * dx - px, ay + t * dy - py);
+            if (d < best) {
+                best = d;
+                along = at + t * len;
+                if (dd > 0) segH = bearing(ax, ay, ax + dx, ay + dy);
+            }
+            at += len;
+        }
+        if (prev.turnPt * 2 + 3 >= p.length) return false;   // 회전 뒤 선이 없으면 지킬 것도 없다
+        double past = (along - turnAt) * mpu;
+        if (best * mpu > HOLD_ON_LINE_M) return false;
+        if (same) return past >= 0 && past <= HOLD_AFTER_M && (at - along) * mpu >= 30 && Math.abs(angleDiff(segH, heading)) <= 50f;
+        return past < 0 && past >= -HOLD_BEFORE_M;
+    }
+
+    /** 1.0.156: 끝까지 이어진 선 위를 그대로 달리는 중이면 KEEP_MS 동안 다시 계산하지 않는다(여러 길 맞추기는 하나씩 찾기보다 무겁다). */
+    static long KEEP_MS = 3000;
+
+    static boolean keepLine(Result prev, double pcx, double pcy, boolean sameList, long ageMs, double x, double y, double mpu) {
+        return sameList && ageMs < KEEP_MS && linked(prev) && prev.stopWhy != "follow" && prev.stopWhy != "name"
+            && distanceToRoute(prev, pcx, pcy, x, y, mpu) <= 8;
+    }
+
+    /** b 가 a 의 from 번째부터와 같은 회전들인가(첫 회전 m 는 줄어드니 보지 않는다). */
+    private static boolean sameTurns(Turn[] a, int from, Turn[] b) {
+        int n = Math.min(a.length - from, b.length);
+        if (n <= 0) return false;
+        for (int i = 0; i < n; i++) {
+            Turn p = a[from + i], q = b[i];
+            if (p.kind != q.kind || p.inAngle != q.inAngle || !p.name.equals(q.name)) return false;
+            if (i > 0 && Math.abs(p.meters - q.meters) > 3) return false;
+        }
+        return true;
     }
 
     /**

@@ -291,6 +291,58 @@ final class MediaKeys {
         }
     }
 
+    /**
+     * 1.0.156: 주행 기록 zip 을 USB 에 따로 저장한다(배경 스레드에서). 도우미가 USB 에 쓰고, 안 되면 앱이 직접 쓴다.
+     * 위치가 들어 있어 진단 로그와 섞지 않고, USB 가 없으면 다른 곳에 두지 않는다. "ok usb0 이름" / "none" / "fail ..."
+     */
+    static String saveDriveLog(Context context) {
+        String name = "K8-ccNC-log-drive-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".zip";
+        java.io.File file = null;
+        try {
+            file = DriveLog.pack(context, name);
+            if (file == null) return "none";
+            LocalSocket socket = new LocalSocket();
+            try {
+                socket.connect(new LocalSocketAddress(SOCKET));
+                socket.setSoTimeout(30000);
+                java.io.OutputStream out = socket.getOutputStream();
+                out.write(("drivelog " + file.length() + " " + name + "\n").getBytes("US-ASCII"));
+                java.io.FileInputStream in = new java.io.FileInputStream(file);
+                try {
+                    byte[] b = new byte[16384];
+                    for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+                } finally { in.close(); }
+                out.flush();
+                byte[] b = new byte[128];
+                int n = socket.getInputStream().read(b);
+                String reply = n > 0 ? new String(b, 0, n, "US-ASCII").trim() : "";
+                Log.i(TAG, "helper drivelog -> " + reply);
+                if (reply.startsWith("ok ")) return reply;
+            } catch (Exception e) {
+                Log.w(TAG, "helper drivelog: " + e);
+            } finally {
+                try { socket.close(); } catch (Exception ignored) { }
+            }
+            java.util.List<String> usb = findWritableUsbDirs();
+            for (String dir : usb) {
+                java.io.File to = new java.io.File(dir, name);
+                try {
+                    copyFileSynced(file, to);
+                    if (to.length() == file.length()) return "ok " + new java.io.File(dir).getName() + " " + name;
+                } catch (Exception e) {
+                    Log.w(TAG, "app drivelog write failed at " + dir + ": " + e);
+                }
+                to.delete();
+            }
+            return usb.isEmpty() ? "fail no-usb" : "fail write";
+        } catch (Exception e) {
+            Log.w(TAG, "drivelog: " + e);
+            return "fail pack";
+        } finally {
+            if (file != null) file.delete();
+        }
+    }
+
     private static boolean isSafeDiagLogName(String name) {
         return name != null && name.startsWith("K8-ccNC-log-") && (name.endsWith(".zip") || name.endsWith(".txt"))
             && name.length() <= 64 && name.indexOf('/') < 0 && name.indexOf('\\') < 0 && !name.contains("..");

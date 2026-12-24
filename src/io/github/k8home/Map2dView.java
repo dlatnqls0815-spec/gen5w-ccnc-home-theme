@@ -162,6 +162,11 @@ final class Map2dView extends View {
     /** 1.0.75: 순정 길안내 중인가(StockRoute). 회전 안내가 아직 없어도 지금 길을 따라 선을 그린다. */
     private boolean guiding;
     private long routeOkAt;
+    /** 1.0.156: 지금 선을 만든 회전 목록, 그 선이 아직 맞다고 본 마지막 시각(회전 앞뒤에서 지키는 동안 갱신). */
+    private Map2dRoute.Turn[] routeList;
+    private Map2dRoute.Graph routeGraph;
+    private long routeTrustAt;
+    private static final long ROUTE_TURN_MS = 20000L;
     private int turnSigSeq, routeTurnSeq = -1, lastFirstMeters = -1;
     private String lastTurnSig = "";
     private int lastRouteStartId = -1, lastRouteTurnId = -1;
@@ -426,6 +431,7 @@ final class Map2dView extends View {
     /** 1.0.58: 직전 큰 그림과 칸 묶음이 같으면 경로 그래프를 다시 만들지 않는다. */
     private List<Map2dData.Tile> graphTiles;
     private Map2dRoute.Graph graphCache;
+    private List<Map2dData.Tile> graphSeed;
     private final LinkedHashMap<Long, Map2dData.Tile> cache = new LinkedHashMap<Long, Map2dData.Tile>(32, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Long, Map2dData.Tile> e) { return size() > MAX_TILES; }
     };
@@ -475,6 +481,7 @@ final class Map2dView extends View {
                 cache.clear();
                 graphTiles = null;
                 graphCache = null;
+                graphSeed = null;
                 if (oldBase != null && oldBase.bmp != null && !oldBase.bmp.isRecycled()) oldBase.bmp.recycle();
                 if (oldSpare != null && (oldBase == null || oldSpare != oldBase.bmp) && !oldSpare.isRecycled()) oldSpare.recycle();
             }
@@ -496,8 +503,11 @@ final class Map2dView extends View {
 
     boolean hasData() { return data != null; }
 
+    void flushDriveLog() { DriveLog.flush(worker, true); }
+
     void setActive(boolean on) {
         active = on;
+        if (!on) DriveLog.flush(worker, true);
         if (on) invalidate();
     }
 
@@ -649,8 +659,23 @@ final class Map2dView extends View {
             if (Map2dRoute.hyp(toX - routeBuiltAtX, toY - routeBuiltAtY) * mpu >= 4.0) routeReady = false;
         }
         if (stats) logSnapFix(x, y, heading);
+        if (DriveLog.on()) recordDrive(x, y, heading, mpu);
         invalidate();
     }
+
+    /** 1.0.156: 주행 기록을 켰을 때만(DriveLog). 움직일 때 1초에 한 줄, 그리는 선은 바뀔 때만. */
+    private void recordDrive(double x, double y, int heading, double mpu) {
+        if (speed >= 0 && speed <= 1) { DriveLog.flush(worker, false); return; }
+        int firstM = -1;
+        if (turns != null) firstM = (int) Math.max(0, Math.round(turns[0].meters - Math.hypot(toX - turnsAtX, toY - turnsAtY) * mpu));
+        DriveLog.fix(x, y, heading, speed, navX, navY, navRoad, firstM);
+        boolean dest = hasActiveDestPlan();
+        if (dest) DriveLog.line(destPlan, true, destPlan.summary, destPlan.pts, destPlan.originX, destPlan.originY, navX, navY, mpu);
+        else if (route != null) DriveLog.line(route, false, route.stop, route.pts, routeCx, routeCy, navX, navY, mpu);
+        else DriveLog.line(null, false, "", null, 0, 0, navX, navY, mpu);
+        DriveLog.flush(worker, false);
+    }
+
 
     /** 에뮬레이터 비교 시험용(am start … --ez emu_map2d_snap false). 차에서는 늘 켜짐. */
     static void setSnap(boolean on) {
@@ -715,7 +740,7 @@ final class Map2dView extends View {
         Map2dDestRoute.Plan dp = destPlan;
         Map2dRoute.Result r = route;
         Base b = base;
-        boolean leaves = dp != null && b != null && isStrongRoute(r) && SystemClock.uptimeMillis() - routeOkAt < (planLeavesNear ? 8000 : 2500)   // 잠깐 못 구해도 두 선을 오가지 않게
+        boolean leaves = dp != null && b != null && isStrongRoute(r) && SystemClock.uptimeMillis() - routeTrustAt < (planLeavesNear ? 8000 : 2500)   // 잠깐 못 구해도 두 선을 오가지 않게
             && Map2dRoute.leavesNearLine(r.pts, routeCx, routeCy, dp.pts, dp.originX, dp.originY, navX, navY, b.mpu);
         if (leaves == planLeavesNear) return;
         planLeavesNear = leaves;
@@ -783,6 +808,7 @@ final class Map2dView extends View {
             Log.i(TAG, "dest-set lat=" + String.format(java.util.Locale.ROOT, "%.5f,%.5f", lat, lon)
                 + " wp=" + wp + " totalM=" + stockTotalMeters + " ep=" + destRouteEpoch
                 + (epochChanged ? " (reroute)" : ""));
+            DriveLog.dest(true, destX, destY, wp, stockTotalMeters);
             destPlan = null;
             routeReady = false;
             scheduleDestRoute(true);
@@ -794,6 +820,7 @@ final class Map2dView extends View {
 
     void clearDestRoute() {
         if (!hasDest && destPlan == null) return;
+        DriveLog.dest(false, 0, 0, 0, 0);
         hasDest = false;
         destWaypoints = 0;
         stockTotalMeters = -1;
@@ -813,6 +840,7 @@ final class Map2dView extends View {
         turns = next;
         turnsAtX = toX;
         turnsAtY = toY;
+        DriveLog.turns(next);
         // 목록 모양(종류·이름·angle)이 바뀌거나 남은 거리가 60m 넘게 늘면 새 안내(다음 회전/재탐색)로 판정한다.
         StringBuilder key = turnsKey;
         key.setLength(0);
@@ -835,7 +863,7 @@ final class Map2dView extends View {
             Log.i(TAG, "turns " + (next == null ? "none" : next.length + " [" + turnsLogged.trim() + "] first m=" + next[0].meters)
                 + " heading=" + Math.round(((toH % 360) + 360) % 360));
         }
-        retrace();
+        if (next == null || sigChanged || distJumped || route == null || SystemClock.uptimeMillis() - lastFixAt > 1500) retrace();   // 거리만 줄었으면 다음 GPS 때 한 번만
         if (hasDest && (guiding || next != null)) {
             if ((sigChanged || distJumped) && (destPlan == null || !destPlan.verified)) {
                 destRetryStreak = 0;
@@ -858,6 +886,7 @@ final class Map2dView extends View {
     }
 
     void release() {
+        DriveLog.flush(null, true);
         worker.removeCallbacksAndMessages(null);
         routeWorker.removeCallbacksAndMessages(null);
         destReqSeq++;
@@ -1866,6 +1895,22 @@ final class Map2dView extends View {
 
         boolean hasRealRoute = route != null && !"follow".equals(route.stopWhy);
         boolean sameGuidance = hasRealRoute && routeTurnSeq == turnSigSeq;
+        // 1.0.156: 회전 직전·직후에는 순정 안내가 실제보다 일찍/늦게 바뀐다. 차가 방금까지 맞던 선 위에 있으면 그 선을 지킨다.
+        if (hasRealRoute && isStrongRoute(route) && (nowMs - routeOkAt < ROUTE_TURN_MS || sinceRoute < 45)
+                && Map2dRoute.holdAtTurn(route, routeCx, routeCy, routeList, list, navX, navY, navH, b.mpu)) {
+            routeTrustAt = nowMs;
+            if (!"hold-turn".equals(routeStopLogged)) {
+                routeStopLogged = "hold-turn";
+                Log.i(TAG, "route hold turn " + route.stop);
+                diag("route hold turn " + route.stop);
+            }
+            return;
+        }
+        if (hasRealRoute && routeGraph == b.graph
+                && Map2dRoute.keepLine(route, routeCx, routeCy, sameGuidance, nowMs - routeOkAt, navX, navY, b.mpu)) {
+            routeTrustAt = nowMs;
+            return;
+        }
         double distToPrev = hasRealRoute
             ? Map2dRoute.distanceToRoute(route, routeCx, routeCy, navX, navY, b.mpu) : Double.MAX_VALUE;
 
@@ -1910,7 +1955,9 @@ final class Map2dView extends View {
     private void setRoute(Map2dRoute.Result next, Map2dRoute.Turn[] list, int firstM, int seq) {
         route = next;
         if (route != null) {
-            routeOkAt = SystemClock.uptimeMillis();
+            routeOkAt = routeTrustAt = SystemClock.uptimeMillis();
+            routeList = list;
+            routeGraph = base == null ? null : base.graph;
             routeTurnSeq = seq;
             lastRouteStartId = route.startRoadId;
             lastRouteTurnId = route.firstTurnRoadId;
@@ -2376,13 +2423,19 @@ final class Map2dView extends View {
         nb.firstKind = job.turnList == null ? MapMotionView.TURN_NONE : job.turnList[0].kind;
         nb.heading = job.heading;
         Map2dRoute.extendTiles(d, tiles, graphTiles, job.cx, job.cy, mpu, job.heading, ppm, job.turnList);
-        if (graphCache != null && tiles.equals(graphTiles)) {
-            nb.graph = graphCache;   // 칸 묶음이 같음(같은 칸 객체 같은 순서) → 그래프도 같다
+        List<Map2dData.Tile> seed = new ArrayList<Map2dData.Tile>(tiles);
+        Map2dRoute.Graph was = graphCache;
+        if (was != null && seed.equals(graphSeed)) {
+            tiles = graphTiles;   // 칸 묶음이 같음(같은 칸 객체 같은 순서) → 그래프도 같다
         } else {
-            nb.graph = graphCache = Map2dRoute.build(tiles);
-            graphCache.compact();
-            graphTiles = tiles;
+            graphCache = Map2dRoute.build(tiles);
+            graphSeed = seed;
         }
+        // 1.0.156: 회전 목록을 맞춰 보다 읽어 둔 지도 끝에 닿으면 그 앞을 더 읽는다
+        graphCache = Map2dRoute.grow(d, tiles, graphCache, job.cx, job.cy, mpu, job.heading, ppm, job.turnList, visible + Map2dRoute.EXTRA_TILES + Map2dRoute.GROW_TILES);
+        if (graphCache != was) graphCache.compact();
+        nb.graph = graphCache;
+        graphTiles = tiles;
         long tEnd = SystemClock.uptimeMillis();
         Log.i(TAG, "render " + size + "px ppm=" + ppm + " tiles=" + visible + "/" + nonEmpty + " extra=" + (tiles.size() - visible) + " labels=" + la.length
             + " roads=" + roadNamesScratch.size() + " in " + (tEnd - t0) + "ms (tiles " + (tTiles - t0) + " areas+bld " + (tLabels - tTiles)
