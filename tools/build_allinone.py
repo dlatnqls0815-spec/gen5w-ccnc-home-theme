@@ -102,6 +102,11 @@ def main():
     ap.add_argument('--out', required=True, type=Path)
     a = ap.parse_args()
 
+    # 줄바꿈이 LF 면 윈도우에서 실행되지 않는다(v1.0.151 에 그렇게 올라간 적이 있다)
+    bat = (Path(__file__).resolve().parent / 'usb_oneshot/Make-K8-USB.bat').read_bytes()
+    if bat.count(b'\n') != bat.count(b'\r\n'):
+        raise SystemExit('Make-K8-USB.bat 의 줄바꿈이 CRLF 가 아님')
+
     m = re.search(r'NEMESIS-(\d+\.\d+\.\d+)-USB', a.home.name)
     version = m.group(1) if m else 'test'
     rows = ['[nemesis]', 'version=1.1', 'type=list', '']

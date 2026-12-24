@@ -89,7 +89,7 @@ try {
   $need = @([regex]::Matches($txt, '(?m)^path=(.+)$') | ForEach-Object { $_.Groups[1].Value.Trim() })
   $miss = @($need | Where-Object { -not (Test-Path (Join-Path $root ($_ -replace '/', '\'))) })
   $map = Join-Path $root 'K8Home\map2d\k8map2d.pack'
-  if ($need.Count -lt 2 -or $miss.Count -gt 0 -or -not (Test-Path $map)) { Fail ('확인 실패: ' + ($miss -join ', ')); return }
+  if ($need.Count -lt 1 -or $miss.Count -gt 0 -or -not (Test-Path $map)) { Fail ('확인 실패: ' + ($miss -join ', ')); return }
   Say "  4/4  확인 끝! 설치 목록 $($need.Count)개 + 홈 지도 자료가 들어갔어요." 'Green'
   Say ''
   Say '  ---------------- 이제 차에서 ----------------' 'Cyan'

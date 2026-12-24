@@ -15,6 +15,8 @@
 - **묶음:** `build_nemesis.py --split private/k8-overlay-bench/widgets-bench.zip`, `build_allinone.py` 는 `--split` 없이 테마 한 줄.
 - **시험:** `python tools/test_hmg_split.py --hmg <HMG-API 소스> --split <모듈 zip>` 47개(진짜 엔진으로 설치·적용·제거, 지도 명령은 흉내),
   Android 4.4 셸에서 설치·재설치·제거 확인. **차에서 실제 지도 만들기·확인·분할 표시는 이 방식으로 아직 안 해 봤다.**
+- **Make-K8-USB.bat:** 공개된 v1.0.151 의 파일은 줄바꿈이 LF 라 윈도우에서 실행되지 않는다(v1.0.141 은 정상). `.gitattributes` 에 `*.bat eol=crlf`,
+  `build_allinone.py` 에 검사를 넣고, 설치 항목 1개도 정상으로 보게 고쳐 실제 실행 확인. 공개 파일 교체는 사용자 승인 필요.
 - 공개된 v1.0.151 릴리스 설명의 해결 방법에는 지도 만들기 단계가 빠져 있다(수정하려면 사용자 승인 필요).
 
 ## 1.0.154 · 홈 2D 지도: 안내선이 옆 골목으로 붙는 문제 (2026-12-24, 워크트리 `wt/integrate-151`, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·미릴리스)
