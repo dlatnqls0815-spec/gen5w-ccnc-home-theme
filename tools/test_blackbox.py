@@ -50,6 +50,9 @@ public class BlackBoxTest {
     check(LogRing.noise(cp) && LogRing.noise(rs), "순정이 되풀이하는 뜻 없는 줄은 뺌");
     check(!LogRing.noise(cp.replace("LAUNCHER_PAGE_CHANGED", "connected")) && !LogRing.noise(rs.replace("REMOTE.SPLIT.SERVICE", "OTHER"))
         && !LogRing.noise(line("10:00:00", "K8Home", "LAUNCHER_PAGE_CHANGED")) && !LogRing.noise(""), "다른 줄은 그대로 남김");
+    String wf = "12-24 22:12:19.123 D/WifiService(  890): ";
+    check(LogRing.noise(wf + "getConfiguredNetworks ModuleVersion") && !LogRing.noise(wf + "setWifiEnabled: false pid=1, uid=1000")
+        && !LogRing.noise(wf + "persistWifiApState true"), "Wi-Fi·핫스팟은 켜고 끈 줄만 남김");
 
     LogSummary sum = new LogSummary();
     for (String x : new String[] {"===== 블랙박스 시작", line("10:00:00", "K8Home", "a"), "★★★ 지금 이상해요 12-08 10:00:05 (map)",

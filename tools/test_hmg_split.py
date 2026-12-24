@@ -100,7 +100,7 @@ class Car:
         s = p.as_posix()
         return '/' + s[0].lower() + s[2:]
 
-    def install(self, split):
+    def install(self, split, theme=None):
         """네메시스가 새 묶음 폴더를 놓고 postinstall 을 부르는 단계."""
         shutil.rmtree(self.pkg, ignore_errors=True)
         (self.pkg / 'scripts').mkdir(parents=True)
@@ -110,6 +110,8 @@ class Car:
         assert post.count('/data/nemesis/logs/k8home.keys') == 1
         post = post.replace('/data/nemesis/logs/k8home.keys', self.posix(self.root) + '/data/nemesis/logs/k8home.keys')
         self.write(self.pkg / 'scripts/postinstall.sh', post)
+        if theme:
+            self.write(self.pkg / 'NEMESIS.data', f'package-id=k8home.install\npackage-version={theme}\n')
         if split:
             shutil.copy(split, self.pkg / 'hmg/split.zip')
             (self.pkg / 'hmg/version').write_text(json.loads(zipfile.ZipFile(split).read('mod.json'))['version'] + '\n', newline='\n')
@@ -238,8 +240,36 @@ def case_shipped_map(env, tmp, check, v, v1, v2, orig, real):
     check('직접 끈 모듈은 꺼진 채', True, off.exists())
     # 사용자가 HMG-API 앱에서 지움 → 테마 업데이트가 되살리지 않음
     shutil.rmtree(off.parent)
-    check('직접 지운 모듈: 테마는 성공', 0, c.install(v2))
+    c.root.joinpath('data/nemesis/logs/k8home.hmg-split').write_bytes(b'new 1.0.2 1.0.159')
+    check('직접 지운 모듈: 테마는 성공', 0, c.install(v2, '1.0.160'))
     check('직접 지운 모듈: 되살리지 않음', (None, []), (c.mod(), c.calls))
+
+
+def case_reinstall(env, tmp, check, v, v1, v2, orig, real):
+    """1.0.155 제보: 분할만 지우고 테마를 오가며 덮어 설치하면 위젯이 말없이 빠졌다."""
+    mods = 'data/hmgapi/mods/' + ID
+    c = Car(env, tmp, 'again', 'on')
+    c.install(v1, '1.0.158')
+    check('설치 기록에 테마 버전', 'new 1.0.1 1.0.158', c.mark())
+    c.install(v2, '1.0.159')
+    check('테마 업데이트: 분할도 새 버전', ('1.0.2', 'new 1.0.2 1.0.159'), (c.mod(), c.mark()))
+    shutil.rmtree(c.root / mods)
+    check('분할만 지우고 같은 테마 다시 설치: 성공', 0, c.install(v2, '1.0.159'))
+    check('분할만 지우고 같은 테마 다시 설치: 다시 들어감', ('1.0.2', 'new 1.0.2 1.0.159', READY), (c.mod(), c.mark(), c.toast))
+    shutil.rmtree(c.root / mods)
+    for theme in ('1.0.160', '1.0.161'):
+        c.install(v2, theme)
+        check(theme + ' 업데이트: 직접 지운 분할은 그대로 두고 알림', (None, [], True), (c.mod(), c.calls, '지우신 상태' in c.toast))
+    c.uninstall()
+    c.install(v2, '1.0.161')
+    check('안내대로 테마를 지웠다 설치: 다시 들어감', '1.0.2', c.mod())
+    log = c.root / 'data/nemesis/logs/k8home.keys/hmg-split.txt'
+    check('진단 로그용 설치 결과가 남음', True, 'hooks on' in log.read_text(encoding='utf8'))
+    for old in ('had 1.0.2', 'new 1.0.2'):   # 1.0.155~158 이 남긴 두 칸 기록
+        c = Car(env, tmp, 'old-' + old[:3], 'on')
+        (c.root / 'data/nemesis/logs/k8home.hmg-split').write_bytes(old.encode())
+        c.install(v2, '1.0.159')
+        check(f'1.0.155 기록({old[:3]})만 남은 차: 다시 들어감', ('1.0.2', 'new 1.0.2 1.0.159'), (c.mod(), c.mark()))
 
 
 def case_original(env, tmp, check, v, v1, v2, orig, real):

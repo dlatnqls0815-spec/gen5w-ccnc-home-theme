@@ -13,8 +13,10 @@ R=${ROOT:-}
 H=$R/system/bin/hmgapid
 ID=custom-split-main
 M=$R/data/hmgapi/mods/$ID
-# "<new|had> <version applied, or ->". new: this script installed it, had: it was there before. Kept across
-# theme updates, so a module the owner removed in the HMG-API app isn't put back by the next one.
+# "<new|had> <version applied, or -> [theme version]". new: this script installed it, had: it was there before.
+# Kept across theme updates, so a module the owner removed in the HMG-API app isn't put back by the next one.
+# Installing the same theme again isn't an update: the owner wants it back (1.0.159). Until 1.0.155 the theme
+# version wasn't kept, so "155, remove split, 141, 155" left the car without the widgets and without a word.
 # "-" is written before anything changes: a run cut short (ignition off) is finished by the next one.
 MARK=$R/data/nemesis/logs/k8home.hmg-split
 
@@ -54,7 +56,11 @@ case "$(wm size 2>/dev/null)" in
 esac
 
 ver=$(cat hmg/version)
+theme=$(sed -n 's/^package-version=//p' NEMESIS.data 2>/dev/null)
 mark=$(cat "$MARK" 2>/dev/null)
+by=${mark#* }; case "$by" in *" "*) by=${by#* } ;; *) by= ;; esac   # the theme that wrote it, empty before 1.0.159
+[ -n "$by" ] && mark=${mark% *}
+save() { echo "$1${theme:+ $theme}" > "$MARK"; }
 if [ -d "$M" ]; then
     # The original module (another author key) has the same id. HMG-API would refuse ours, rightly.
     grep -q '"name": "K8 ccNC ' "$M/mod.json" 2>/dev/null ||
@@ -63,7 +69,9 @@ if [ -d "$M" ]; then
 else
     case "$mark" in
         ""|"new -") mark="new -" ;;
-        *) echo "K8 HMG split: removed by the owner before, not put back"; exit 0 ;;
+        *)  [ -n "$by" ] && [ "$by" != "$theme" ] &&
+                done_with "HMG 분할 위젯은 지우신 상태라 넣지 않았습니다. 다시 쓰려면 테마를 한 번 지운 뒤 설치하세요."
+            mark="new -" ;;
     esac
 fi
 who=${mark%% *}
@@ -74,7 +82,7 @@ if [ "$mark" != "$who $ver" ] || ! grep -q "\"version\": \"$ver\"" "$M/mod.json"
     new=yes
     [ "$who" = new ] && [ "$mark" != "new -" ] && new=no
     [ "$who" = had ] && new=no
-    echo "$who -" > "$MARK"
+    save "$who -"
     r=$("$H" engine install "$PWD/hmg/split.zip" --from-nemesis 2>&1)
     rc=$?
     echo "$r"
@@ -84,7 +92,7 @@ if [ "$mark" != "$who $ver" ] || ! grep -q "\"version\": \"$ver\"" "$M/mod.json"
             [ -d "$M" ] && "$H" engine remove "$ID" --from-nemesis >/dev/null 2>&1
             rm -f "$MARK"
         else
-            echo "$mark" > "$MARK"
+            echo "$mark${by:+ $by}" > "$MARK"
         fi
     }
     if [ $rc != 0 ]; then
@@ -99,8 +107,8 @@ if [ "$mark" != "$who $ver" ] || ! grep -q "\"version\": \"$ver\"" "$M/mod.json"
         [ $new = yes ] && done_with "HMG 분할화면을 적용하지 못해 되돌렸습니다. 테마는 정상 설치되었습니다."
         done_with "HMG 분할화면 업데이트를 적용하지 못했습니다. HMG-API 앱에서 Apply changes를 눌러 주세요."
     fi
-    echo "$who $ver" > "$MARK"
 fi
+save "$who $ver"
 [ -f "$M/.disabled" ] && { echo "K8 HMG split: turned off by the owner, left off"; exit 0; }
 
 # HMG-API runs hooks only with a map that fits this car and was checked on it. Most Korean cars ship with

@@ -835,6 +835,9 @@ final class StockQuickControl {
                         notifyFallback("wifi", "Wi-Fi 전환에 실패해 설정으로 이동합니다.");
                         return;
                     }
+                    if (target) ui.post(new Runnable() {
+                        @Override public void run() { android.widget.Toast.makeText(app, wifiOnNotice(), android.widget.Toast.LENGTH_LONG).show(); }
+                    });
                     // 브로드캐스트가 지연되거나 이미 같은 상태여도 wifiBusy 가 영구 고정되지 않게 2.5초 뒤 실제 상태를 재조회한다.
                     ui.postDelayed(new Runnable() {
                         @Override public void run() {
@@ -850,6 +853,14 @@ final class StockQuickControl {
                 }
             }
         });
+    }
+
+    /** 1.0.159(이슈 #24): 차의 Wi-Fi 는 하나라, 다른 공유기에 붙어 있으면 무선 폰 연결용 핫스팟이 꺼진다(순정 동작). */
+    private String wifiOnNotice() {
+        String lang = ThemePrefs.language(app);
+        return "en".equals(lang) ? "While Wi-Fi is on, wireless Android Auto / CarPlay may not connect."
+            : "es".equals(lang) ? "Con el Wi-Fi activado, Android Auto / CarPlay inalámbrico puede no conectarse."
+            : "Wi-Fi를 켜 두면 무선 안드로이드 오토·카플레이가 연결되지 않을 수 있습니다.";
     }
 
     private void refreshWifiOnly() {

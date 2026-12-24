@@ -88,6 +88,8 @@ final class LogRing {
     /** 1.0.157(이슈 #21): 순정이 끝없이 되풀이하는 뜻 없는 줄. 블랙박스 4.2MB 중 절반 넘게 차지했다. */
     static boolean noise(String raw) {
         if (raw.startsWith("E/CarPlay_", 19)) return raw.contains("LAUNCHER_PAGE_CHANGED");
+        // 1.0.159(이슈 #24): 무선 안드로이드 오토가 안 붙을 때 누가 Wi-Fi·핫스팟을 켜고 껐는지만 남긴다(모듈 버전 줄은 1초마다 온다)
+        if (raw.startsWith("D/WifiService", 19)) return !raw.contains("setWifi") && !raw.contains("persistWifi");
         return raw.startsWith("W/ActivityManager", 19) && raw.contains("REMOTE.SPLIT.SERVICE") && raw.endsWith("not found");
     }
 

@@ -3454,6 +3454,8 @@ public final class KeyHelper {
                 + " · 묶는 데 " + (SystemClock.elapsedRealtime() - began) + "ms\n").getBytes("UTF-8"));
             section(out, "theme version", new String[] {"dumpsys", "package", "io.github.k8home"}, "versionName");
             section(out, "split version", new String[] {"dumpsys", "package", "kr.blackr.customsplit"}, "versionName");
+            // 1.0.159: "분할이 안 나온다" 제보를 로그만으로 가를 수 있게 — 테마 설치 때 HMG 분할을 넣은 결과 그대로
+            section(out, "HMG split install", new String[] {"cat", "/data/nemesis/logs/k8home.keys/hmg-split.txt"}, null);
             out.write(("\n" + sum.text()).getBytes("UTF-8"));
             out.flush();
             zip.closeEntry();

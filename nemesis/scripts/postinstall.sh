@@ -5,5 +5,10 @@ data=/data/nemesis/logs/k8home.keys
 mkdir -p "$data"
 chmod 777 "$data"
 # HMG-API cars only: the split widgets carried in hmg/. Its result never decides the theme install.
-[ -f scripts/hmg_split.sh ] && sh scripts/hmg_split.sh install
+# Its last run is kept for the diagnostic log (why the widgets are or aren't there).
+if [ -f scripts/hmg_split.sh ]; then
+    sh scripts/hmg_split.sh install > "$data/hmg-split.txt" 2>&1
+    cat "$data/hmg-split.txt"
+    chmod 644 "$data/hmg-split.txt"
+fi
 exit 0

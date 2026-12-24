@@ -31,9 +31,9 @@ final class SplitExtension extends BroadcastReceiver {
     static boolean hasPanel() { return (mode & 2) != 0; }
 
     // 1.0.151: bit 4 = 모듈은 켜져 있는데 HMG-API 훅이 이 차에서 꺼져 있음, bit 8 = 원작(다른 제작자) 분할 모듈이 자리를 차지함.
-    private static final int HOOKS_OFF = 4, OTHER_MODULE = 8, OTHER_SCREEN = 16;
-    /** 설정 안내용: 0 이상 없음, 1 HMG-API 훅 꺼짐, 2 원작 분할 모듈 설치됨, 3 모듈이 못 쓰는 화면 크기(8인치 등). */
-    static int problem() { return (mode & HOOKS_OFF) != 0 ? 1 : (mode & OTHER_MODULE) != 0 ? 2 : (mode & OTHER_SCREEN) != 0 ? 3 : 0; }
+    private static final int HOOKS_OFF = 4, OTHER_MODULE = 8, OTHER_SCREEN = 16, NO_MODULE = 32;
+    /** 설정 안내용: 0 이상 없음, 1 HMG-API 훅 꺼짐, 2 원작 분할 모듈 설치됨, 3 모듈이 못 쓰는 화면 크기(8인치 등), 4 HMG-API 는 켜져 있는데 분할 위젯이 없음. */
+    static int problem() { return (mode & HOOKS_OFF) != 0 ? 1 : (mode & OTHER_MODULE) != 0 ? 2 : (mode & OTHER_SCREEN) != 0 ? 3 : (mode & NO_MODULE) != 0 ? 4 : 0; }
 
     /**
      * HMG-API 훅이 이 프로세스에 실제로 들어왔는지: 1 들어옴, -1 안 들어옴, 0 모름(예전처럼 설치 정보만 믿는다).
@@ -101,9 +101,9 @@ final class SplitExtension extends BroadcastReceiver {
                 if (hooks != 0) return;
                 int seen = probeHooks(home);
                 if (hooks == 0) hooks = seen;
-                if (hooks != -1 || mode == 0) return;
-                apply(home, detect(home));
-                android.util.Log.i("K8SplitExt", "HMG-API hooks not running here: own split panel, mode=" + mode);
+                if (hooks != 0) apply(home, detect(home));
+                android.util.Log.i("K8SplitExt", "hooks=" + hooks + " mode=" + mode + (hasPanel() ? " HMG widgets" : " own split panel")
+                    + " problem=" + problem());
             }
         });
     }
@@ -206,11 +206,14 @@ final class SplitExtension extends BroadcastReceiver {
         JSONObject mods = state == null ? null : state.optJSONObject("mods");
         if (mods == null) return 0;
         int found = 0;
+        // 에뮬레이터에는 HMG-API 를 올릴 수 없다 → 시험용 state.json 의 emu_hooks 로 "켜진 차"를 흉내 낸다.
+        boolean emuOn = state.optBoolean("emu_hooks") && NavBarService.isEmulator();
         if (available(context, BAR) && enabled(mods, THEME)) found |= 1;
         if (available(context, PANEL) && enabled(mods, WIDGETS)) found |= 2;
         else if (isOn(mods, WIDGETS) && isOther(WIDGETS)) found |= OTHER_MODULE;
-        // 에뮬레이터에는 HMG-API 를 올릴 수 없다 → 시험용 state.json 의 emu_hooks 로 "켜진 차"를 흉내 낸다.
-        boolean off = hooks == -1 && !(state.optBoolean("emu_hooks") && NavBarService.isEmulator());
+        // 1.0.159: 위젯이 빠진 채 테마 분할만 나오는데 이유를 알 수 없었다. 훅이 켜진 차에서만 알린다(꺼진 차·HMG 를 안 쓰는 차는 해당 없음).
+        else if ((hooks == 1 || emuOn) && !mods.has(WIDGETS) && moduleScreen(context)) found |= NO_MODULE;
+        boolean off = hooks == -1 && !emuOn;
         if (off && (found & 3) != 0) found = (found & 2) != 0 ? HOOKS_OFF : 0;
         // 1.0.152: 분할 모듈은 1920x720·240dpi 에서만 위젯을 올린다(tools/k8_split/overlay.py 의 PanelHeightLease).
         // 8인치 차에서는 훅이 켜져 있어도 순정 분할만 나오므로 테마 분할을 쓴다.

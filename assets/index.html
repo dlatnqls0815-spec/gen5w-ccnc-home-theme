@@ -13988,7 +13988,9 @@ button.detail-settings-row.switch-row .stock-row-note {
           flags.splitProblem === 2 ?
           '<p class="sl-desc" id="split-problem">다른 분할 모듈이 설치되어 있습니다. HMG-API 앱에서 제거한 뒤 네메시스에서 테마를 다시 설치하세요.</p>' :
           flags.splitProblem === 3 ?
-          '<p class="sl-desc" id="split-problem">이 차 화면 크기에서는 HMG 분할 모듈을 쓸 수 없어 테마 분할로 표시합니다.</p>' : '') +
+          '<p class="sl-desc" id="split-problem">이 차 화면 크기에서는 HMG 분할 모듈을 쓸 수 없어 테마 분할로 표시합니다.</p>' :
+          flags.splitProblem === 4 ?
+          '<p class="sl-desc" id="split-problem">HMG 분할 위젯이 설치되어 있지 않아 테마 분할로 표시합니다. 위젯을 쓰려면 네메시스에서 테마를 지운 뒤 다시 설치하세요.</p>' : '') +
         '<p class="sl-desc">별표로 첫 화면을 고르고 손잡이로 순서를 바꿉니다.</p>';
       for (var vPos = 0; vPos < visibleIdx.length; vPos++) {
         var idx = visibleIdx[vPos], w = list[idx];

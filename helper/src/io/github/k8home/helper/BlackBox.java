@@ -56,7 +56,7 @@ final class BlackBox {
         "K8UsbClient", "K8UsbMounts", "K8VehicleSpeed", "CustomSplitVoice", "CustomSplitMedia", "CustomSplitNotice", "K8NoticeBridge", "ccNCVolumeType", "K8LAB",
         // 오류·끊김·화면 전환(순정)
         "AndroidRuntime:E", "DEBUG:I", "ActivityManager:I", "WindowManager:W", "Choreographer:I", "chromium:I", "SurfaceFlinger:W",
-        "lowmemorykiller:I", "ModeManager:I", "RadioService:I", "CarPlay_:I", "AAProjection:I", "SplitScreenViewMedia:I",
+        "lowmemorykiller:I", "ModeManager:I", "RadioService:I", "CarPlay_:I", "AAProjection:I", "WifiService:D", "SplitScreenViewMedia:I",
     };
 
     private static LogRing ring;
