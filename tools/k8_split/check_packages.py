@@ -56,7 +56,13 @@ with tempfile.TemporaryDirectory() as temp:
     assert set(usb.namelist()) == {'NEMESIS.data', base}
     home = checked(usb.read(base))
     assert set(home.namelist()) == {'NEMESIS.data','app/k8-home.apk','svc/keys.sh',
-                                    'scripts/postinstall.sh','scripts/preuninstall.sh','bin/k8home-keys.dex'}
+                                    'scripts/postinstall.sh','scripts/preuninstall.sh','bin/k8home-keys.dex',
+                                    'scripts/hmg_split.sh','hmg/split.zip','hmg/version'}
+    # 1.0.155: 테마 안의 분할 모듈은 따로 나누는 모듈과 한 바이트도 다르지 않다
+    assert home.read('hmg/split.zip')==(bench/'widgets-bench.zip').read_bytes()
+    assert home.read('hmg/version').decode().strip()==PACK_VERSION
+    assert b'hmg_split.sh install' in home.read('scripts/postinstall.sh')
+    assert b'hmg_split.sh uninstall' in home.read('scripts/preuninstall.sh')
     assert b'depends=' not in home.read('NEMESIS.data')
     extra = checked((DEST/EXTRA).read_bytes())
     listing = extra.read('NEMESIS.data').decode()

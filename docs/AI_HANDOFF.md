@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 1.0.155 (2026-12-24) HMG 차는 테마만 설치하면 분할 위젯까지 (실차 확인 전)
+
+- **찾은 원인:** K8(GL3)은 HMG-API 가 싣고 나오는 훅 지도(한국 8개)에 없다. 그래서 `Map this car from its files`(`engine map-car --write`)
+  다음에 `Check the map on this car`(`engine verify-map`)까지 해야 훅이 켜진다. 1.0.151 안내(지도 확인만)는 K8 에 부족했다.
+  다른 한국 차 지도도 모두 `mapped`/`probed`(확인 전)라 확인 한 번은 필요하다.
+- **구조:** 테마 패키지에 서명된 분할 모듈을 그대로 싣고(`hmg/split.zip`, `hmg/version`), postinstall 이 `scripts/hmg_split.sh install` 을 부른다.
+  HMG-API 엔진으로 install → apply → (훅이 꺼져 있을 때만) map-car --write → verify-map. HMG-API 본체는 싣지 않는다.
+- **지키는 것:** 항상 exit 0(네메시스는 훅이 실패하면 테마 업데이트를 되돌린다). `--force`·`--any-car`·testing_maps 안 씀.
+  원작 모듈(같은 ID, 다른 키)은 그대로 두고 안내만. 1920x720 이 아니면 건드리지 않음. 지도 만들기는 260902 만(261103 은 훅을 켜지 않고 테마 분할).
+  사용자가 HMG-API 앱에서 끄거나 지운 모듈은 업데이트 때 되살리지 않는다.
+- **기록:** `/data/nemesis/logs/k8home.hmg-split` = `<new|had> <적용한 버전 또는 ->`. `-` 는 중간에 끊긴 설치 → 다음 설치가 마무리.
+  테마를 제거하면 `new` 일 때만 모듈도 제거.
+- **묶음:** `build_nemesis.py --split private/k8-overlay-bench/widgets-bench.zip`, `build_allinone.py` 는 `--split` 없이 테마 한 줄.
+- **시험:** `python tools/test_hmg_split.py --hmg <HMG-API 소스> --split <모듈 zip>` 47개(진짜 엔진으로 설치·적용·제거, 지도 명령은 흉내),
+  Android 4.4 셸에서 설치·재설치·제거 확인. **차에서 실제 지도 만들기·확인·분할 표시는 이 방식으로 아직 안 해 봤다.**
+- 공개된 v1.0.151 릴리스 설명의 해결 방법에는 지도 만들기 단계가 빠져 있다(수정하려면 사용자 승인 필요).
+
 ## 1.0.154 · 홈 2D 지도: 안내선이 옆 골목으로 붙는 문제 (2026-12-24, 워크트리 `wt/integrate-151`, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·미릴리스)
 
 - **바로잡음**: 사용자 제보는 차 표시가 아니라 **안내선**이었다(차 표시는 괜찮았음). 1.0.153 은 주로 차 표시를 고친 것.

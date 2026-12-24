@@ -12,6 +12,9 @@ while IFS= read -r -d '' arg; do
 done < "/proc/$PPID/cmdline"
 [ "$remove_map" = yes ] || exit 0
 
+# HMG split widgets this package installed (hmg_split.sh does nothing without HMG-API).
+[ -f scripts/hmg_split.sh ] && sh scripts/hmg_split.sh uninstall
+
 # Stop an in-flight USB copy before unlinking its temporary file.
 am force-stop io.github.k8home >/dev/null 2>&1
 cd -P /sdcard 2>/dev/null || exit 0
