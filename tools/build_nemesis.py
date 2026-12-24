@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -258,7 +259,22 @@ def numeric_version(text):
     return ".".join(parts) if parts else "0"
 
 
-def build_home(out, apk, helper_dex, version=None):
+def read_split(path):
+    """분할 모듈(서명된 HMG-API 모듈 zip)을 확인하고 (바이트, 버전)을 돌려준다. 한 바이트도 바꾸지 않고 싣는다."""
+    raw = Path(path).read_bytes()
+    with zipfile.ZipFile(io.BytesIO(raw)) as mod:
+        if mod.testzip():
+            raise ValueError(f"{path}: 깨진 분할 모듈")
+        meta = json.loads(mod.read("mod.json"))
+        names = mod.namelist()
+    if meta.get("id") != "custom-split-main" or not str(meta.get("name", "")).startswith("K8 ccNC "):
+        raise ValueError(f"{path}: K8 분할 모듈이 아닙니다: {meta.get('id')}")
+    if not any(n.endswith("/signature") for n in names):
+        raise ValueError(f"{path}: 서명되지 않은 분할 모듈")
+    return raw, meta["version"]
+
+
+def build_home(out, apk, helper_dex, version=None, split=None):
     apk_version, apk_code, apk_pkg = read_apk_version(apk)
     if apk_pkg and apk_pkg != HOME_APP_ID:
         raise ValueError(f"{apk}: 예상 패키지({HOME_APP_ID})가 아닙니다: {apk_pkg}")
@@ -280,6 +296,7 @@ def build_home(out, apk, helper_dex, version=None):
         "type=application,service",
         f"package-version={numeric_version(package_version)}",
         "short-desc=Gen5W ccNC home with stock navigation",
+    ] + (['detailed-desc="ccNC 홈 테마. HMG-API가 있는 차는 분할 위젯 설치와 HMG 지도 확인까지 함께 합니다."'] if split else []) + [
         "os=any",
         "models=any",
         "postinstall=scripts/postinstall.sh",
@@ -313,6 +330,12 @@ def build_home(out, apk, helper_dex, version=None):
         archive.writestr(entry("scripts/preuninstall.sh", 0o755),
                          shell_script(NEMESIS_DIR / "scripts" / "preuninstall.sh"))
         archive.writestr(entry("bin/k8home-keys.dex"), helper_dex)
+        if split:  # 1.0.155: HMG-API 가 있는 차는 테마만 설치해도 분할 위젯까지 들어간다(hmg_split.sh)
+            raw, split_version = split
+            archive.writestr(entry("scripts/hmg_split.sh", 0o755),
+                             shell_script(NEMESIS_DIR / "scripts" / "hmg_split.sh"))
+            archive.writestr(entry("hmg/split.zip", compress=zipfile.ZIP_STORED), raw)
+            archive.writestr(entry("hmg/version"), split_version + "\n")
     usb_descriptor = "\n".join([
         "[nemesis]",
         "version=1.1",
@@ -359,6 +382,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--home-apk", type=Path, help="Signed K8 Home APK to package instead of shortcuts")
+    parser.add_argument("--split", type=Path, help="서명된 분할 모듈 zip (HMG-API 차에서 테마와 함께 설치)")
     parser.add_argument("--jdk", default=os.environ.get("JAVA_HOME"), help="JDK for the key helper DEX")
     parser.add_argument("--d8", type=Path, default=DEFAULT_D8)
     parser.add_argument("--android-jar", type=Path, default=DEFAULT_ANDROID_JAR)
@@ -417,7 +441,8 @@ def main():
         if not args.jdk:
             parser.error("--jdk (or JAVA_HOME) is needed to build the key helper")
         apk_version, apk_code, _ = read_apk_version(args.home_apk)
-        usb = build_home(args.out, args.home_apk, compile_helper(args.jdk, args.d8, args.android_jar))
+        usb = build_home(args.out, args.home_apk, compile_helper(args.jdk, args.d8, args.android_jar),
+                         split=read_split(args.split) if args.split else None)
         print(f"version={apk_version} (code={apk_code})")
     else:
         usb = build_shortcuts(args.out)

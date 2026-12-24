@@ -28,6 +28,9 @@ with tempfile.TemporaryDirectory() as tmp:
     pkg = t / 'src/io/github/k8home'
     pkg.mkdir(parents=True)
     shutil.copy(SRC / 'Map2dData.java', pkg)
+    for extra in ('Map2dParking.java', 'UsbMounts.java', 'Map2dMatcher.java'):   # 뒤에 생긴 짝 파일(없는 판도 시험할 수 있게)
+        if (SRC / extra).exists():
+            shutil.copy(SRC / extra, pkg)
     shutil.copy(a.route or (SRC / 'Map2dRoute.java'), pkg / 'Map2dRoute.java')
     if (SRC / 'Map2dDestRoute.java').exists():
         shutil.copy(SRC / 'Map2dDestRoute.java', pkg)
@@ -39,8 +42,12 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(HERE / 'RouteSim.java', pkg)
     if a.probe:
         shutil.copy(a.probe, pkg)
+        if Path(a.probe).stem == 'LineSim':   # 같은 GPS 흉내를 쓴다
+            shutil.copy(HERE / 'MatchSim.java', pkg)
     (t / 'src/android/util').mkdir(parents=True)
     shutil.copy(HERE / 'android/util/Log.java', t / 'src/android/util')
+    (t / 'src/android/content').mkdir(parents=True)
+    shutil.copy(HERE / 'android/content/Context.java', t / 'src/android/content')
     out = t / 'out'
     srcs = [str(p) for p in (t / 'src').rglob('*.java')]
     subprocess.run([str(JDK / 'bin/javac'), '-encoding', 'UTF-8', '-nowarn', '-d', str(out)] + srcs, check=True)

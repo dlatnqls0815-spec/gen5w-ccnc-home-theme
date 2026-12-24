@@ -25,8 +25,8 @@ BT = SDK/'build-tools/35.0.1'
 ANDROID = SDK/'platforms/android-19/android.jar'
 KEYS = PRIVATE/'k8-split-keys'
 OUT = PRIVATE/'k8-overlay-bench'/'CustomSplit-k8.apk'
-VERSION_CODE = 11
-VERSION_NAME = '1.0.5-k8'
+VERSION_CODE = 12
+VERSION_NAME = '1.0.6-k8'
 
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
@@ -71,7 +71,8 @@ def manifest(code):
     return edited(code, 'AndroidManifest.xml', [
         ('android:versionCode="9" android:versionName="1.0.3"',
          f'android:versionCode="{VERSION_CODE}" android:versionName="{VERSION_NAME}"'),
-        ('<application android:label="분할화면 커스텀"', '<application android:label="분할화면 위젯"'),
+        # 차 시스템은 화면을 닫을 때(Activity.finish) getTasks 권한을 요구한다. 없으면 뒤로 가기에서 강제 종료(이슈 #20 로그).
+        ('<application android:label="분할화면 커스텀"', '<uses-permission android:name="android.permission.GET_TASKS" />\n  <application android:label="분할화면 위젯"'),
         ('<activity android:name="kr.blackr.split.SettingsActivity" android:label="분할화면 커스텀"',
          '<activity android:name="kr.blackr.split.SettingsActivity" android:label="분할화면 위젯" android:screenOrientation="landscape"'),
     ])

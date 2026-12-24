@@ -45,7 +45,7 @@
 | Nombre | ¿Qué es? | ¿Instalar? |
 | --- | --- | --- |
 | `88_ccNC_Theme` | Tema de inicio ccNC principal | **Obligatorio** |
-| `1. K8 ccNC 분할 위젯` | Widgets de pantalla dividida HMG | Opcional — requiere **HMG-API 1.0.2+** ya instalado |
+| (automático) Widgets divididos HMG | En coches con HMG-API 1.0.2+ se instalan junto con el tema (1.0.155+) | Nada que hacer |
 
 **④ Apaga y vuelve a encender el vehículo por completo** *(espera a que inicie todo el sistema)*
 
@@ -78,6 +78,6 @@
 ## Preguntas frecuentes
 
 - **No aparece nada en la pestaña `USB`** → Comprueba que `NEMESIS.data` esté directamente en la raíz y que el USB sea **FAT32**.
-- **Falla al instalar los widgets divididos** → Tu vehículo no tiene HMG-API (1.0.2+). El tema principal (`88_ccNC_Theme`) funciona perfectamente por sí solo.
+- **Tengo HMG-API, ¿qué más hago?** → Nada. Al instalar el tema también se instalan los widgets, se crea el mapa HMG de este coche y se comprueba (1–2 minutos la primera vez; no apague el contacto) y luego reinicie. Si instaló HMG-API después, instale el tema otra vez.
 - **Dice que faltan datos del mapa 2D** → Verifica que exista `K8Home\map2d\k8map2d.pack` en el USB e inténtalo de nuevo con el USB conectado.
 - **Si ocurre algún problema** → Conecta un USB → `Ajustes › Ajustes de tema ccNC › Avanzado › Guardar registros en USB` y comparte el archivo `K8-ccNC-log-…txt`.

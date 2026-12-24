@@ -135,7 +135,7 @@ final class VoiceOverlayView extends LinearLayout {
             @Override public void run() {
                 if (!animating) return;
                 invalidate();
-                postDelayed(this, 33L);
+                postOnAnimationDelayed(this, 20L);   // 1.0.152: 두 화면 주기마다(고른 간격). 33ms 타이머는 주기와 어긋나 끊겨 보였다
             }
         };
 

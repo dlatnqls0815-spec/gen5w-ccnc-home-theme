@@ -1,5 +1,57 @@
 # K8 Gen5W 홈
 
+## 1.0.155 (2026-12-24) HMG 차는 테마만 설치하면 분할 위젯까지 (실차 확인 전)
+
+- **찾은 원인:** K8(GL3)은 HMG-API 가 싣고 나오는 훅 지도(한국 8개)에 없다. 그래서 `Map this car from its files`(`engine map-car --write`)
+  다음에 `Check the map on this car`(`engine verify-map`)까지 해야 훅이 켜진다. 1.0.151 안내(지도 확인만)는 K8 에 부족했다.
+  다른 한국 차 지도도 모두 `mapped`/`probed`(확인 전)라 확인 한 번은 필요하다.
+- **구조:** 테마 패키지에 서명된 분할 모듈을 그대로 싣고(`hmg/split.zip`, `hmg/version`), postinstall 이 `scripts/hmg_split.sh install` 을 부른다.
+  HMG-API 엔진으로 install → apply → (훅이 꺼져 있을 때만) map-car --write → verify-map. HMG-API 본체는 싣지 않는다.
+- **지키는 것:** 항상 exit 0(네메시스는 훅이 실패하면 테마 업데이트를 되돌린다). `--force`·`--any-car`·testing_maps 안 씀.
+  원작 모듈(같은 ID, 다른 키)은 그대로 두고 안내만. 1920x720 이 아니면 건드리지 않음. 지도 만들기는 260902 만(261103 은 훅을 켜지 않고 테마 분할).
+  사용자가 HMG-API 앱에서 끄거나 지운 모듈은 업데이트 때 되살리지 않는다.
+- **기록:** `/data/nemesis/logs/k8home.hmg-split` = `<new|had> <적용한 버전 또는 ->`. `-` 는 중간에 끊긴 설치 → 다음 설치가 마무리.
+  테마를 제거하면 `new` 일 때만 모듈도 제거.
+- **묶음:** `build_nemesis.py --split private/k8-overlay-bench/widgets-bench.zip`, `build_allinone.py` 는 `--split` 없이 테마 한 줄.
+- **시험:** `python tools/test_hmg_split.py --hmg <HMG-API 소스> --split <모듈 zip>` 47개(진짜 엔진으로 설치·적용·제거, 지도 명령은 흉내),
+  Android 4.4 셸에서 설치·재설치·제거 확인. **차에서 실제 지도 만들기·확인·분할 표시는 이 방식으로 아직 안 해 봤다.**
+- **Make-K8-USB.bat:** 공개된 v1.0.151 의 파일은 줄바꿈이 LF 라 윈도우에서 실행되지 않는다(v1.0.141 은 정상). `.gitattributes` 에 `*.bat eol=crlf`,
+  `build_allinone.py` 에 검사를 넣고, 설치 항목 1개도 정상으로 보게 고쳐 실제 실행 확인. **2026-12-24 사용자 승인으로 공개 v1.0.151 의 파일을 CRLF 본으로 교체**(다운로드~USB 만들기 실행 확인).
+- 공개된 v1.0.151 릴리스 설명에도 지도 만들기 단계를 넣었다(2026-12-24). 1.0.155 는 2026-12-24 사용자 승인으로 테스트 릴리스(프리릴리스)로 게시, 메인 미병합·실차 미확인.
+
+## 1.0.154 · 홈 2D 지도: 안내선이 옆 골목으로 붙는 문제 (2026-12-24, 워크트리 `wt/integrate-151`, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·미릴리스)
+
+- **바로잡음**: 사용자 제보는 차 표시가 아니라 **안내선**이었다(차 표시는 괜찮았음). 1.0.153 은 주로 차 표시를 고친 것.
+- **원인 둘**: ① 두 안내선(목적지 직접 찾기 `Map2dDestRoute`, 회전 따라가기 `Map2dRoute.trace`)이 모두 맞춘 자리가 아니라 GPS 원래 자리에서 시작. 특히 `nearestNode` 는 가장 가까운 '꼭짓점'을 골라, 꼭짓점이 듬성한 큰길에서도 촘촘한 골목 꼭짓점에서 출발. ② 목적지 안내선이 있으면 그것만 그려, 순정 회전과 다른 골목으로 가도 그대로 보임.
+- **수정**: ① `Map2dView.navX/navY/navH/navRoad`(믿을 만하면 맞춘 도로 위 자리, 꺾는 중이면 GPS)를 두 안내선·이탈 판정·선 자르기가 함께 씀. `compute(..., startRoadId)` 는 그 도로 위에 출발점을 끼워 넣음(`insertStart`). ② `Map2dRoute.leavesNearLine`: 앞 600 m 에서 두 선이 15 m 넘게 갈리면 회전을 따라간 선을 그림(`judgePlan`, 로그 `line near (dest leaves)` / `line dest`).
+- **PC(`tools/map2d_route_sim/LineSim.java`, 가상 6곳, 확인용 seed 501)**: 차 앞 150 m 선이 옆길로 샌 시간, 예전 → 새: GPS 쏠림 5 m 7.98→0.93%, 10 m 7.87→1.36%. 앞 600 m 틀림 20.6→6.1%. 회전 따라가기 선은 거의 그대로(0.76→0.77%, 1.56→1.20%). RouteSim 866회 77.8%·6.7 m 그대로. 회전 목록은 가상(거리 ±10 m, 이름 30% 빠짐)이라 실제 순정 안내보다 깨끗함.
+- **에뮬레이터**(`tools/emu_match.cjs` + LineSim DUMP, 회전 5개): 350 m 앞 우회전 장면에서 1.0.152 는 왼쪽 골목으로 꺾인 선, 1.0.154 는 곧장. 골라 본 다른 두 장면은 사진 찍은 순간 두 판이 같았음. 프레임 평균 0.35~0.70 ms 로 예전과 비슷, 오류 0.
+- **차에서 볼 것**: 골목 옆 큰길에서 안내선이 유지되는지, 두 선이 자주 바뀌며 깜빡이지 않는지(로그 `line …`), 고가·지하차도. 순정 회전 안내를 우리 지도에서 못 찾는 곳(`0/n no-match`)에서는 예전처럼 목적지 안내선을 그대로 쓰므로 틀릴 수 있음.
+- **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-AllInOne-NEMESIS-1.0.154-USB.zip` `50d302d4…f216f8` · `Gen5W-ccNC-Home-NEMESIS-1.0.154-USB.zip` `4967cf63…05928e` · `k8home-1.0.154.apk` `cd658a41…ee6274` · 분할 모듈 1.0.73 그대로.
+
+## 1.0.153 · 홈 2D 지도: 옆 골목으로 옮겨 붙는 문제 (2026-12-24, 워크트리 `wt/integrate-151`, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·미릴리스)
+
+- **증상(사용자 실차)**: 잘 가다가 나란한 골목길로 차가 옮겨 붙음.
+- **원인**: `Map2dRoute.snap` 은 GPS 마다 가장 가까운 길을 새로 골랐다(이어진 길인지 안 봄, 직전 길 덤 7 m 뿐). 순정 방송 `NAVI_GPS_CHANGED` 는 도로에 맞춘 자리가 아니라 원본 GPS 로 보인다(실차 기록에서 `getGpsInfo` 와 순정 맞춤 자리 `[ENGINE][POS]` 가 시내에서 10~20 m 차이). 큰 그림이 바뀔 때마다 직전 길도 잊었다.
+- **수정(`Map2dMatcher` 신규)**: 후보 길 14개를 들고 가며 누적 비용이 가장 작은 길을 고른다(온라인 비터비). 직전 자리에서 도로로 이어지나(회전 제한·일방 포함), 도로 위에서 간 모양이 GPS 가 움직인 모양과 같은가, 방향, 등급. 큰 그림이 바뀌면 도로 id 로 이어 간다. 4초 이상 이어 맞춘 길은 25 m 까지 완전히 붙임(통로·주차장 길 등급 6 이상은 예전처럼 12 m). 경로선 시작 도로도 맞춘 길을 따른다(`trace(..., matchedRoadId)`). `Map2dRoute.snap` 은 PC 비교용으로만 남음.
+- **PC(`tools/map2d_route_sim/MatchSim.java`, 예전 → 새)**: 틀린 길에 붙은 시간 — 가상 6곳 GPS 쏠림 5/10/15 m: 1.63→0.69 / 11.88→3.38 / 25.06→10.58%. 실차 궤적 13.7 km×20번: 1.47→1.04 / 8.66→1.93 / 19.44→7.75%. 튐(실차 궤적 10 m) 806→170번. 꺾은 뒤 4초 틀림도 같거나 줄어듦. 값 고르기(seed 101)와 확인(seed 7·3)을 나눔. 실차 궤적은 순정 맞춤 자리 + 흉내 낸 GPS 오차이며, 개인 자료라 저장소에 없음.
+- **에뮬레이터**: 같은 GPS(`tools/emu_match.cjs`)로 1.0.152 는 28 m 옆 골목에 14초(시험 끝까지), 1.0.153 은 0초. `emu_map2d --noise 10`: 길에서 벗어난 거리 평균 1.3→0.5 m, 95% 5.4→2.2 m. 맞춤 1번 약 0.13~0.23 ms(1초에 한 번, 예전 0.07~0.13), 프레임 평균 0.60 ms(예전 0.63). soak 3바퀴 Java 메모리 16.5 MB 그대로, 오류 0.
+- **안 넣은 것**: 순정에 지금 도로 이름을 자주 묻기(PC 시험에서 추가 이득이 작음, 틀림 3.4→2.7%).
+- **검사**: bar_guard·c30 0·legacy_clamp·blackbox·map2d_store·map_snapshot·build_version·check_packages 통과, RouteSim 866회 77.8%·6.7 m(그대로).
+- **한계·차에서 볼 것**: 10 m 안쪽으로 나란한 길·고가 아래위 길은 여전히 틀릴 수 있음. 지도 자료에 없는 길. 진짜로 골목에 꺾었을 때 1~2초 안에 따라가는지.
+- **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-AllInOne-NEMESIS-1.0.153-USB.zip` `6ad36167…1d0fc` · `Gen5W-ccNC-Home-NEMESIS-1.0.153-USB.zip` `dfcf96f8…0c0354` · `k8home-1.0.153.apk` `725f9a37…be7c47` · 분할 모듈은 1.0.73 그대로.
+
+## 1.0.152 · 분할 모듈 1.0.73 · 음성 팝업 버벅임, 8인치 분할, 분할 설정 앱 강제 종료 (2026-12-23, 워크트리 `wt/integrate-151`, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·미릴리스)
+
+- **음성 팝업 버벅임(`VoiceSkin.WaveView`, `VoiceOverlayView`)**: 33ms 타이머가 화면 주기와 어긋나 간격이 들쭉날쭉했고, 창이 붙기 전에 시계가 시작돼 튀어 오르는 동작이 29~89ms 잘렸다. 글꼴 파일도 팝업이 뜨는 프레임에서 읽었다. → 화면 주기에 맞춤(처음 1.3초는 매 주기, 말하는 동안은 두 주기마다), 첫 그리기 뒤부터 시계 시작, 글꼴은 배경에서 미리 읽음, 움직임 속도는 간격과 무관하게.
+  - 에뮬레이터 랩 2회씩: 간격 중앙 50 → 25~27ms, 이웃 간격 차 8.4~8.8 → 5.2~5.6ms, 상위 5% 61~63 → 39~42ms. 차에서는 닫힐 때 `CustomSplitVoice: voice frames N avg max` 한 줄로 확인.
+- **이슈 #20 로그 분석**: 순정 분할 프로세스가 `kr.blackr.customsplit` 제공자를 쓰고 있었다 → 이 차는 HMG 훅이 **켜져 있었다**. 로그 73초 안에 분할을 연 장면이 없어 "순정만 뜸"의 원인은 **미확정**(1.0.151 부터 블랙박스에 `K8Split gate …` 이유가 남음).
+- **분할 설정 앱(1.0.6-k8)**: 뒤로 가기에서 강제 종료. 차 시스템의 `Activity.finish` 가 `GET_TASKS` 권한을 요구 → 매니페스트에 추가(같은 서명, versionCode 12). 에뮬레이터 시스템은 이 권한을 요구하지 않아 재현은 못 함.
+- **8인치 등 1920x720·240dpi 가 아닌 화면**: 분할 모듈(`PanelHeightLease`)은 위젯을 안 올린다 → `SplitExtension.moduleScreen` 으로 테마 분할을 쓰고 설정에 이유 표시(`problem()` 3).
+- 안내문의 홈 지도 메뉴 길을 새 메뉴(홈·대기 화면 › 홈 카드)로 맞춤.
+- **검사**: hooklab 30/30, `emu_unify_142 --only s6,s2,s3` 통과, 8인치 안내 표시, bar_guard 32·c30 0·legacy_clamp·blackbox·chrome_transition·split_media_voice·check_upstream·check_packages 통과.
+- **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-AllInOne-NEMESIS-1.0.152-USB.zip` `36d28581…85d64b` · `Gen5W-ccNC-Home-NEMESIS-1.0.152-USB.zip` `3c539817…fa4538` · `k8home-1.0.152.apk` `42d41bd9…4573f3` · `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.73-USB.zip` `69ed60c3…62e300`
+
 ## 1.0.151 · 1.0.142~150 통합 + 로그 블랙박스 + 테마 설정 정리 (2026-12-23, 워크트리 `wt/integrate-151` 브랜치 `claude/integrate-151`, main 1.0.141 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시·릴리스 승인(사용자 지시))
 
 - **합친 것**: 1.0.142 네 갈래(하단바·분할·공조바 한 전환/음성/표지 공유 `2672c24`, 홈 복귀 표지 재확인 `7212603`, 렉 점검 `1dbe043`, 과속 지도 `c33a8d9`), 1.0.143~145(`d26ce7b`), 146(`c3d5a2a`), 147(`23a32eb`), 148~150(`61da05e`). 분할 모듈 1.0.72.
@@ -23,6 +75,7 @@
 - **한방 묶음**: `build_allinone.py --parking` 추가(주차장 자료 동봉).
 - **검사**: PC 단위 시험 11종, bar_guard 32, c30 0, legacy_clamp, ar169 270, check_packages. 에뮬레이터(K8·8인치·영어): `emu_blackbox.py`(신규, 기능 16 + 부담), `emu_settings_buttons.cjs`(홈 별칭 판별 수정) 65개 반응 확인, `emu_unify_142.cjs` s1·s2·s3·s5, `emu_radio_info.py` 12, `helper_exsl_emu.py`, `render_check.py` 126.
 - **산출물(`deliverables/검수전/`)**: `Gen5W-ccNC-AllInOne-NEMESIS-1.0.151-USB.zip` `44f49367…cc0a17`(지도+주차장 포함) · `Gen5W-ccNC-Home-NEMESIS-1.0.151-USB.zip` `c18e532f…b3a056` · `Gen5W-ccNC-Split-Optional-NEMESIS-1.0.72-USB.zip` `6b32e4ea…ca603f` · `k8home-1.0.151.apk` `b1793c9f…af4b18`
+- **게시**: GitHub 프리릴리스 `v1.0.151`(브랜치 `release/1.0.151` `a976f3f`, main 미병합, Latest 는 v1.0.141 유지). 네메시스 스토어용 `deliverables/nemesis-store/k8home.install-1.0.151.zip` 준비, 포털 로그인 대기로 **아직 미업로드**.
 - **실차 확인**: 테마 설정 밝기 −/+/자동, 블랙박스 `alive` 줄의 CPU, "지금 이상해요" → USB 저장 zip, 그리고 1.0.142~150 각 항목의 실차 확인.
 
 ## 1.0.150 · 타이어 공기압 숫자 읽기 + 라디오 프로그램 정보 차 데이터 허용 (2026-12-23, 워크트리 `wt/tpms-radio-data` 브랜치 `claude/tpms-radio-data`, main `fb3bff7` 기준, PC·Android 4.4 에뮬레이터만, 실차 미설치·미푸시)

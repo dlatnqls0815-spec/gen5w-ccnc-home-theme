@@ -45,7 +45,7 @@
 | Item Name | What is it? | Install? |
 | --- | --- | --- |
 | `88_ccNC_Theme` | Core ccNC Home Theme | **Required** |
-| `1. K8 ccNC 분할 위젯` | Optional HMG Split-Screen Widgets | Optional — requires **HMG-API 1.0.2+** already installed |
+| (automatic) HMG split widgets | On cars that already have HMG-API 1.0.2+, installed together with the theme (1.0.155+) | Nothing to do |
 
 **④ Turn the vehicle ignition completely OFF and back ON** *(wait until full boot completes)*
 
@@ -78,6 +78,6 @@
 ## Troubleshooting
 
 - **Nothing shows up under the `USB` tab** → Make sure `NEMESIS.data` is directly in the USB root and the drive is formatted **FAT32**.
-- **Split Widgets fail to install** → Your head unit does not have HMG-API (1.0.2+) installed. The Home Theme (`88_ccNC_Theme`) works completely fine on its own.
+- **I have HMG-API, what else do I do?** → Nothing. Installing the theme also installs the split widgets, maps this car for HMG-API and checks the map (1–2 minutes the first time; keep the ignition on), then restart. If you installed HMG-API later, install the theme once more.
 - **2D map says data missing** → Verify `K8Home\map2d\k8map2d.pack` exists on the USB and retry with the USB plugged in.
 - **Need to report an issue** → Plug in a USB → `Settings › ccNC Theme Settings › Advanced › Save Diagnostic Logs to USB` and share the `K8-ccNC-log-…txt` file.

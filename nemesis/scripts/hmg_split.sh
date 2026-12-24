@@ -1,0 +1,127 @@
+#!/system/bin/sh
+# 1.0.155: the HMG split widgets travel inside the theme package (hmg/split.zip, signed as before).
+# On a car that already has HMG-API this installs them with HMG-API's own engine, so an HMG owner
+# only installs the theme. Called by postinstall.sh / preuninstall.sh with cwd = the package folder.
+#
+# Never fails: NEMESIS rolls the whole theme update back when a hook fails, and the theme works
+# without this. Never forces anything: no --force, no "Try unchecked maps". Only hook maps that pass
+# HMG-API's own check (engine verify-map, the app's "Check the map on this car") turn the hooks on.
+#
+#   hmg_split.sh install     install or update, then make the hook map usable if it isn't yet
+#   hmg_split.sh uninstall   take out what this script put in
+R=${ROOT:-}
+H=$R/system/bin/hmgapid
+ID=custom-split-main
+M=$R/data/hmgapi/mods/$ID
+# "<new|had> <version applied, or ->". new: this script installed it, had: it was there before. Kept across
+# theme updates, so a module the owner removed in the HMG-API app isn't put back by the next one.
+# "-" is written before anything changes: a run cut short (ignition off) is finished by the next one.
+MARK=$R/data/nemesis/logs/k8home.hmg-split
+
+say() { echo "K8 HMG split: $1"; nemesis ui status "$1" >/dev/null 2>&1; }
+toast() {
+    am broadcast -a com.hkmc.intent.action.TOAST -e com.hkmc.intent.extra.TOAST_MESSAGE "$1" --ez com.hkmc.intent.extra.TOAST_POPUPSHOWING true >/dev/null 2>&1
+}
+done_with() { say "$1"; toast "$1"; exit 0; }
+
+have_hmg() { [ -x "$H" ] && [ -f "$R/data/hmgapi/uninstall.sh" ]; }
+wake() { "$H" ping >/dev/null 2>&1 || "$H" daemon >/dev/null 2>&1; }
+
+if [ "$1" = uninstall ]; then
+    was=$(cat "$MARK" 2>/dev/null)
+    rm -f "$MARK"
+    case "$was" in new*) ;; *) exit 0 ;; esac
+    have_hmg && [ -d "$M" ] || exit 0
+    wake
+    "$H" engine remove "$ID" --from-nemesis && "$H" engine apply
+    exit 0
+fi
+[ "$1" = install ] || exit 0
+
+have_hmg || exit 0                      # no HMG-API: the theme's own split panel is used
+[ -f hmg/split.zip ] && [ -f hmg/version ] || exit 0
+# NEMESIS clears sys.boot_completed for a moment around the APK install just before this.
+n=0
+until [ "$(getprop sys.boot_completed)" = 1 ]; do
+    [ $n = 10 ] && { echo "K8 HMG split: Android isn't up, skipped"; exit 0; }
+    n=$((n + 1)); sleep 1
+done
+
+# The module only draws on 1920x720 / 240 dpi. On an 8-inch car it would do nothing.
+case "$(wm size 2>/dev/null)" in
+    *1920x720*) ;;
+    *size:*) echo "K8 HMG split: not a 1920x720 screen, skipped"; exit 0 ;;
+esac
+
+ver=$(cat hmg/version)
+mark=$(cat "$MARK" 2>/dev/null)
+if [ -d "$M" ]; then
+    # The original module (another author key) has the same id. HMG-API would refuse ours, rightly.
+    grep -q '"name": "K8 ccNC ' "$M/mod.json" 2>/dev/null ||
+        done_with "원작 분할화면 모듈이 있어 그대로 두었습니다. K8용을 쓰려면 HMG-API 앱에서 원작을 제거한 뒤 테마를 다시 설치하세요."
+    [ -n "$mark" ] || mark="had -"
+else
+    case "$mark" in
+        ""|"new -") mark="new -" ;;
+        *) echo "K8 HMG split: removed by the owner before, not put back"; exit 0 ;;
+    esac
+fi
+who=${mark%% *}
+
+wake
+if [ "$mark" != "$who $ver" ] || ! grep -q "\"version\": \"$ver\"" "$M/mod.json" 2>/dev/null; then
+    say "HMG 분할화면을 설치하는 중입니다"
+    new=yes
+    [ "$who" = new ] && [ "$mark" != "new -" ] && new=no
+    [ "$who" = had ] && new=no
+    echo "$who -" > "$MARK"
+    r=$("$H" engine install "$PWD/hmg/split.zip" --from-nemesis 2>&1)
+    rc=$?
+    echo "$r"
+    # A module put in by this very run goes out again when a step fails, so nothing is left half done.
+    back() {
+        if [ $new = yes ]; then
+            [ -d "$M" ] && "$H" engine remove "$ID" --from-nemesis >/dev/null 2>&1
+            rm -f "$MARK"
+        else
+            echo "$mark" > "$MARK"
+        fi
+    }
+    if [ $rc != 0 ]; then
+        case "$r" in
+            *"is older than the installed"*) ;;
+            *"needs HMG-API"*) back; done_with "HMG-API가 오래되어 분할화면을 넣지 못했습니다. HMG-API를 업데이트한 뒤 테마를 다시 설치하세요." ;;
+            *) back; done_with "HMG 분할화면을 넣지 못했습니다. 테마는 정상 설치되었습니다." ;;
+        esac
+    fi
+    if ! "$H" engine apply 2>&1; then
+        back
+        [ $new = yes ] && done_with "HMG 분할화면을 적용하지 못해 되돌렸습니다. 테마는 정상 설치되었습니다."
+        done_with "HMG 분할화면 업데이트를 적용하지 못했습니다. HMG-API 앱에서 Apply changes를 눌러 주세요."
+    fi
+    echo "$who $ver" > "$MARK"
+fi
+[ -f "$M/.disabled" ] && { echo "K8 HMG split: turned off by the owner, left off"; exit 0; }
+
+# HMG-API runs hooks only with a map that fits this car and was checked on it. Most Korean cars ship with
+# an unchecked map, and the K8 (GL3) with none: its map is made from the car's own files.
+map=$("$H" engine map 2>&1)
+echo "$map"
+case "$map" in
+    *", hooks on"*) done_with "HMG 분할화면 준비가 끝났습니다. 시동을 껐다가 다시 켜 주세요." ;;
+    "hook map: none"*|"hook map: mismatch"*)
+        # Only for the firmware the module was made on. On another one (261103) the hooks stay off and the
+        # theme's own split panel is used, as before.
+        product=$(getprop ro.build.product)
+        case "$product" in
+            *.260902) ;;
+            *) done_with "이 차 소프트웨어는 HMG 분할화면을 아직 지원하지 않아 테마 분할화면을 씁니다." ;;
+        esac
+        say "이 차에 맞는 HMG 지도를 만드는 중입니다 (약 1분). 시동을 끄지 마세요"
+        "$H" engine map-car --write 2>&1 ;;
+esac
+say "HMG 지도가 이 차에 맞는지 확인하는 중입니다. 시동을 끄지 마세요"
+if "$H" engine verify-map 2>&1; then
+    done_with "HMG 분할화면 준비가 끝났습니다. 시동을 껐다가 다시 켜 주세요."
+fi
+done_with "HMG 지도가 이 차와 맞지 않아 테마 분할화면을 씁니다."

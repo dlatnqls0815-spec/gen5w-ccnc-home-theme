@@ -116,7 +116,20 @@ final class Map2dView extends View {
     private double offFromX, offFromY, offToX, offToY;
     private float hOffFrom, hOffTo;
     private int snapC = -1;
-    private Map2dRoute.Graph snapGraph;
+    private final Map2dMatcher matcher = new Map2dMatcher();
+    /** 1.0.153: 이만큼 이어서 맞춘 뒤에는 GPS 가 더 밀려도(25 m 까지 완전히, 45 m 까지 점점 약하게) 그 도로를 믿는다. */
+    private static final int SNAP_SURE = 4;
+    private static final double SNAP_SURE_M = 25;
+    /**
+     * 1.0.154: 안내선을 시작하는 자리·방향·도로 id. 맞춘 도로를 믿을 만하면 그 도로 위 자리, 아니면(막 꺾는 중·지도에 없는 길)
+     * GPS 원래 자리에 -1. 예전엔 늘 GPS 원래 자리라 차 표시는 큰길인데 안내선만 옆 골목에서 시작했다.
+     */
+    private double navX, navY;
+    private float navH;
+    private int navRoad = -1;
+    private static final float NAV_TURNING = 25f;
+    /** 1.0.154: 목적지까지 직접 찾은 선이 바로 앞에서 순정 회전 안내를 따라간 선과 다른 길로 감(이때는 뒤의 것을 그린다). */
+    private boolean planLeavesNear;
     private boolean snapped;
     private final double[] snapBuf = new double[4];
     private static final double SNAP_FULL_M = 12;
@@ -580,6 +593,7 @@ final class Map2dView extends View {
             fromT = toT = now;
             hasFix = true;
             snapC = -1;
+            matcher.reset();
             snapTarget(x, y, heading, true);
             offFromX = offToX;
             offFromY = offToY;
@@ -628,8 +642,10 @@ final class Map2dView extends View {
         }
         lastFixAt = now;
         retrace();
-        if (hasDest && (guiding || turns != null)) checkDestRouteProgress(now);
-        else if (route != null && routeReady) {
+        if (hasDest && (guiding || turns != null)) {
+            checkDestRouteProgress(now);
+            judgePlan();
+        } else if (route != null && routeReady) {
             if (Map2dRoute.hyp(toX - routeBuiltAtX, toY - routeBuiltAtY) * mpu >= 4.0) routeReady = false;
         }
         if (stats) logSnapFix(x, y, heading);
@@ -648,18 +664,18 @@ final class Map2dView extends View {
         Map2dRoute.Graph g = b == null ? null : b.graph;
         int c = -1;
         if (snapOn && g != null) {
-            if (g != snapGraph) {   // 큰 그림이 바뀌면 조각 번호도 바뀜
-                snapGraph = g;
-                snapC = -1;
-            }
-            c = Map2dRoute.snap(g, x, y, h, useHeading, b.mpu, snapC, lastRouteStartId, snapBuf);
+            // 1.0.153: 매번 가장 가까운 길 → 이어져 온 길(Map2dMatcher). 옆 골목으로 옮겨 붙지 않게
+            c = matcher.update(g, x, y, h, useHeading, speed, b.mpu, lastRouteStartId, null, snapBuf);
         }
         float w = 0;
         if (c >= 0) {
             double d = snapBuf[3];
-            w = d <= SNAP_FULL_M ? 1f : (float) Math.max(0, (Map2dRoute.SNAP_M - d) / (Map2dRoute.SNAP_M - SNAP_FULL_M));
+            boolean sure = matcher.steps() >= SNAP_SURE && g.CLS[c] < 6;   // 통로·주차장 길엔 멀리서 끌어오지 않는다(지도에 없는 길을 달릴 때)
+            double full = sure ? SNAP_SURE_M : SNAP_FULL_M, max = sure ? Map2dMatcher.RANGE_M : Map2dRoute.SNAP_M;
+            w = d <= full ? 1f : (float) Math.max(0, (max - d) / (max - full));
         }
         snapC = c;
+        pickNav(x, y, h, g, c);
         if (w <= 0) {
             offToX = offToY = 0;
             hOffTo = 0;
@@ -676,6 +692,38 @@ final class Map2dView extends View {
             snapped = on;
             Log.i(TAG, "snap " + (on ? "road" : "free") + (c >= 0 ? " d=" + Math.round(snapBuf[3]) + "m" : ""));
         }
+    }
+
+    /** 1.0.154: 안내선 시작 자리를 정한다(snapTarget 바로 뒤, snapBuf 가 이번 GPS 것일 때만). */
+    private void pickNav(double x, double y, float h, Map2dRoute.Graph g, int c) {
+        if (c >= 0 && matcher.steps() >= SNAP_SURE && g.CLS[c] < 6
+                && Math.abs(Map2dRoute.angleDiff((float) snapBuf[2], h)) < NAV_TURNING) {
+            navX = snapBuf[0];
+            navY = snapBuf[1];
+            navH = (float) snapBuf[2];
+            navRoad = matcher.roadId();
+        } else {
+            navX = x;
+            navY = y;
+            navH = h;
+            navRoad = -1;
+        }
+    }
+
+    /** 1.0.154: 두 안내선이 바로 앞에서 갈리나 다시 본다(GPS 마다·새 목적지 안내선이 올 때). */
+    private void judgePlan() {
+        Map2dDestRoute.Plan dp = destPlan;
+        Map2dRoute.Result r = route;
+        Base b = base;
+        boolean leaves = dp != null && b != null && isStrongRoute(r) && SystemClock.uptimeMillis() - routeOkAt < (planLeavesNear ? 8000 : 2500)   // 잠깐 못 구해도 두 선을 오가지 않게
+            && Map2dRoute.leavesNearLine(r.pts, routeCx, routeCy, dp.pts, dp.originX, dp.originY, navX, navY, b.mpu);
+        if (leaves == planLeavesNear) return;
+        planLeavesNear = leaves;
+        routeReady = false;
+        routeBase = null;
+        String tag = leaves ? "line near (dest leaves) " + r.stop : "line dest";
+        Log.i(TAG, tag);
+        diag(tag);
     }
 
     /** 성능 기록 켰을 때만: GPS 원래 자리와 보정된 목표 자리(에뮬레이터 시험이 실제 길과의 거리를 잰다). */
@@ -1162,7 +1210,7 @@ final class Map2dView extends View {
     }
 
     private boolean hasActiveDestPlan() {
-        return hasDest && (guiding || turns != null) && destPlan != null && destPlan.pts != null && destPlan.pts.length >= 4;
+        return hasDest && !planLeavesNear && (guiding || turns != null) && destPlan != null && destPlan.pts != null && destPlan.pts.length >= 4;
     }
 
     private static float routeWidth(Base b) {
@@ -1204,7 +1252,7 @@ final class Map2dView extends View {
         boolean snapStartToCar = false;
         double snapRelX = 0, snapRelY = 0;
         if (hasFix) {
-            double relCarX = toX - origX, relCarY = toY - origY;
+            double relCarX = navX - origX, relCarY = navY - origY;
             double bestD2 = Double.MAX_VALUE;
             int nearest = 0;
             for (int i = 0; i < totalN; i++) {
@@ -1774,7 +1822,7 @@ final class Map2dView extends View {
     private void retraceNow() {
         Base b = base;
         long nowMs = SystemClock.uptimeMillis();
-        double sinceRoute = b != null ? Math.hypot(toX - routeCx, toY - routeCy) * b.mpu : Double.MAX_VALUE;
+        double sinceRoute = b != null ? Math.hypot(navX - routeCx, navY - routeCy) * b.mpu : Double.MAX_VALUE;
         if (turns == null && guiding && b != null && b.graph != null && hasFix) {
             // 1.0.75/1.0.93: 길안내 중인데 회전 안내가 아직 없거나 경로 이탈·재탐색으로 잠시 비었음.
             // 기존에 그려 둔 실제 경로선이 있으면 정차 중에는 무제한, 주행·이탈 중에도 다음 안내 수신 전까지(45초·1.2km) 유지한다.
@@ -1787,8 +1835,8 @@ final class Map2dView extends View {
                 }
                 return;
             }
-            Map2dRoute.Result fnext = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, Map2dRoute.FOLLOW_ONLY, Map2dRoute.FOLLOW_M,
-                lastRouteStartId, -1, -1);
+            Map2dRoute.Result fnext = Map2dRoute.trace(b.graph, navX, navY, navH, b.mpu, Map2dRoute.FOLLOW_ONLY, Map2dRoute.FOLLOW_M,
+                lastRouteStartId, -1, -1, navRoad);
             if (fnext == null && route != null && "follow".equals(route.stopWhy)
                     && nowMs - routeOkAt < FOLLOW_HOLD_MS && sinceRoute < FOLLOW_HOLD_M) {
                 if (!"hold-follow".equals(routeStopLogged)) {
@@ -1819,7 +1867,7 @@ final class Map2dView extends View {
         boolean hasRealRoute = route != null && !"follow".equals(route.stopWhy);
         boolean sameGuidance = hasRealRoute && routeTurnSeq == turnSigSeq;
         double distToPrev = hasRealRoute
-            ? Map2dRoute.distanceToRoute(route, routeCx, routeCy, toX, toY, b.mpu) : Double.MAX_VALUE;
+            ? Map2dRoute.distanceToRoute(route, routeCx, routeCy, navX, navY, b.mpu) : Double.MAX_VALUE;
 
         // 1.0.93: 지정 방향이 아닌 다른 길로 벗어나(off-route > 30m) 아직 순정의 다음 안내(재탐색)가 오지 않았으면
         // 구 안내로 엉뚱한 짧은 선을 그리거나 끊지 않고, 다음 지시가 올 때까지 기존 경로선을 지도 위에 그대로 유지한다.
@@ -1833,7 +1881,7 @@ final class Map2dView extends View {
         }
 
         double maxM = Map2dRoute.rangeMeters(b.ppm);
-        Map2dRoute.Result next = Map2dRoute.trace(b.graph, toX, toY, toH, b.mpu, list, maxM, lastRouteStartId, lastRouteTurnId, firstM);
+        Map2dRoute.Result next = Map2dRoute.trace(b.graph, navX, navY, navH, b.mpu, list, maxM, lastRouteStartId, lastRouteTurnId, firstM, navRoad);
         boolean canHold = route != null && (nowMs - routeOkAt < ROUTE_HOLD_MS && sinceRoute < ROUTE_HOLD_M
                 || sinceRoute < ROUTE_STILL_M && !"follow".equals(route.stopWhy));
         if (next == null && canHold) {
@@ -1879,8 +1927,8 @@ final class Map2dView extends View {
                 recordMiss(stop, list, firstM);
             }
         }
-        routeCx = toX;
-        routeCy = toY;
+        routeCx = navX;
+        routeCy = navY;
         if (!hasActiveDestPlan()) {
             routeReady = false;
             routeBase = null;
@@ -1909,7 +1957,7 @@ final class Map2dView extends View {
             double moved = Map2dRoute.hyp(toX - turnsAtX, toY - turnsAtY) * mpu;
             if (moved >= 1 && moved < 400) firstM = (int) Math.max(0, Math.round(turns[0].meters - moved));
         }
-        boolean stillOk = Map2dDestRoute.stillMatchesStock(dp, toX, toY, stockTotalMeters, turns, firstM, mpu);
+        boolean stillOk = Map2dDestRoute.stillMatchesStock(dp, navX, navY, stockTotalMeters, turns, firstM, mpu);
         if (!stillOk) {
             scheduleDestRoute(false);
         } else {
@@ -1937,15 +1985,16 @@ final class Map2dView extends View {
         lastDestReqAt = now;
         destInFlight++;
         final int seq = ++destReqSeq;
-        final double cx = toX, cy = toY, dx = destX, dy = destY;
-        final float hdg = toH;
+        final double cx = navX, cy = navY, dx = destX, dy = destY;
+        final float hdg = navH;
+        final int onRoad = navRoad;
         final boolean useH = speed < 0 || speed > 3;
         final double mpu = base != null ? base.mpu : Map2dData.metersPerUnit(Map2dData.latOf(cy));
         final int wp = destWaypoints, totM = stockTotalMeters, ep = destRouteEpoch;
         final Map2dRoute.Turn[] tList = turns;
         int fm = -1;
         if (tList != null && tList.length > 0) {
-            double moved = Map2dRoute.hyp(cx - turnsAtX, cy - turnsAtY) * mpu;
+            double moved = Map2dRoute.hyp(toX - turnsAtX, toY - turnsAtY) * mpu;
             if (moved >= 1 && moved < 400) fm = (int) Math.max(0, Math.round(tList[0].meters - moved));
         }
         final int firstM = fm;
@@ -1956,7 +2005,7 @@ final class Map2dView extends View {
                 Map2dDestRoute.Plan computed = null;
                 try {
                     computed = Map2dDestRoute.compute(d, cx, cy, hdg, useH, mpu, dx, dy, wp, totM,
-                        tList, firstM, pref, prefCx, prefCy, ep);
+                        tList, firstM, pref, prefCx, prefCy, ep, onRoad);
                 } catch (Throwable t) {
                     Log.w(TAG, "dest-route failed", t);
                 }
@@ -1974,6 +2023,7 @@ final class Map2dView extends View {
                             destLastGap = Double.NaN;
                         }
                         destPlan = res;
+                        judgePlan();
                         routeReady = false;
                         routeBase = null;
                         String tag = res == null ? "none" : res.summary;

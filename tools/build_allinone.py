@@ -5,7 +5,7 @@ NEMESIS.data 는 설치 목록 파일([nemesis] type=list, [package.N] 여러 �
 한 바이트도 바꾸지 않고 그대로 옮긴다. 차·기기에는 아무것도 보내지 않는다.
 
 사용:
-  python tools/build_allinone.py --home <Home-NEMESIS-USB.zip> --split <Split-Optional-USB.zip>
+  python tools/build_allinone.py --home <Home-NEMESIS-USB.zip> [--split <Split-Optional-USB.zip>]
                                  [--map <Map2D-Korea-USB.zip>] [--parking <k8parking.bin>] --out <폴더>
 """
 import argparse
@@ -48,13 +48,13 @@ README = """K8 ccNC 홈 테마 한방 설치 USB ({version})
    (USB 를 열었을 때 NEMESIS.data, packages, K8Home 이 바로 보여야 합니다)
 2) 차를 P 단에 두고 USB 를 꽂습니다.
 3) NEMESIS → Package Store → USB 에서 목록에 뜬 항목을 차례로 설치합니다.
-   - 88_ccNC_Theme : 홈 테마 (꼭 설치)
-   - K8 ccNC 분할 위젯 : 선택 (HMG-API 1.0.2 이상이 있어야 설치됩니다)
-   - 원작 "분할화면 커스텀" 모듈이 있으면 HMG-API 앱에서 먼저 제거해야 설치됩니다.
+   - 88_ccNC_Theme : 이것 하나만 설치하면 됩니다.
+   - HMG-API 1.0.2 이상이 있는 차는 분할 위젯 설치와 HMG 지도 확인까지 함께 합니다.
+     처음 한 번은 1~2분 걸립니다. 끝날 때까지 시동을 끄지 마세요.
+   - 원작 "분할화면 커스텀" 모듈이 있으면 그대로 둡니다. K8용으로 바꾸려면 HMG-API 앱에서 원작을
+     제거한 뒤 테마를 다시 설치하세요.
 4) 시동을 한 번 껐다가 다시 켭니다.
-   HMG-API 앱에 "Hooks off" 가 보이면 Settings → Hook map → "Check the map on this car" 를 누르고
-   시동을 다시 껐다 켜세요. 꺼져 있는 동안에는 테마에 들어 있는 분할 화면이 대신 나옵니다.
-5) 홈 지도 쓰려면: 설정 › 홈 카드 › "홈 지도 직접 그리기 (시험)" 를 켭니다.
+5) 홈 지도 쓰려면: 설정 › ccNC 테마 설정 › 홈·대기 화면 › 홈 카드 › "홈 지도 직접 그리기 (시험)" 를 켭니다.
    "공용 저장 완료"가 나올 때까지 USB를 꽂아 두세요. 이후에는 테마만 업데이트해도 지도가 남습니다.
    이전 버전의 앱 내부 지도가 지워졌다면 이 USB를 꽂고 홈 지도 설정을 껐다 켜세요.
    NEMESIS에서 테마를 업데이트하면 지도가 유지됩니다. 테마를 제거하면 차량에 복사한 홈 지도도 삭제됩니다.
@@ -96,11 +96,16 @@ def check_inner(raw, path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--home', required=True, type=Path)
-    ap.add_argument('--split', required=True, type=Path)
+    ap.add_argument('--split', type=Path, help='분할 모듈을 따로 한 줄 더 띄울 때만(1.0.155~ 는 테마 안에 들어 있다)')
     ap.add_argument('--map', type=Path)
     ap.add_argument('--parking', type=Path, help='주차장 자료 k8parking.bin(1.0.144~)')
     ap.add_argument('--out', required=True, type=Path)
     a = ap.parse_args()
+
+    # 줄바꿈이 LF 면 윈도우에서 실행되지 않는다(v1.0.151 에 그렇게 올라간 적이 있다)
+    bat = (Path(__file__).resolve().parent / 'usb_oneshot/Make-K8-USB.bat').read_bytes()
+    if bat.count(b'\n') != bat.count(b'\r\n'):
+        raise SystemExit('Make-K8-USB.bat 의 줄바꿈이 CRLF 가 아님')
 
     m = re.search(r'NEMESIS-(\d+\.\d+\.\d+)-USB', a.home.name)
     version = m.group(1) if m else 'test'
@@ -109,6 +114,8 @@ def main():
     seen = set()
     n = 0
     for src, label in ((a.home, '홈 테마'), (a.split, '분할 모듈')):  # 테마가 먼저(분할은 테마에 기댐)
+        if src is None:
+            continue
         with zipfile.ZipFile(src) as zf:
             for pkg in read_list(zf, label):
                 path = pkg['path']
@@ -117,6 +124,8 @@ def main():
                 seen.add(path)
                 raw = zf.read(path)
                 check_inner(raw, path)
+                if label == '홈 테마' and not a.split and 'hmg/split.zip' not in zipfile.ZipFile(io.BytesIO(raw)).namelist():
+                    raise SystemExit('테마 묶음에 HMG 분할 모듈이 없음: build_nemesis.py --split 으로 다시 만들 것')
                 files.append((path, raw))
                 rows.append(f'[package.{n}]')
                 rows += [f'{k}={v}' for k, v in pkg.items()]  # 원래 칸 그대로(이름·설명 유지)

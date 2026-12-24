@@ -8,7 +8,7 @@ exit /b
 # ---- 여기부터 PowerShell ----
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.0.151'
+$Version = '1.0.155'
 $ZipName = "Gen5W-ccNC-AllInOne-NEMESIS-$Version-USB.zip"
 $Url = "https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v$Version/$ZipName"
 $Here = Split-Path -Parent $env:K8_BAT
@@ -89,15 +89,15 @@ try {
   $need = @([regex]::Matches($txt, '(?m)^path=(.+)$') | ForEach-Object { $_.Groups[1].Value.Trim() })
   $miss = @($need | Where-Object { -not (Test-Path (Join-Path $root ($_ -replace '/', '\'))) })
   $map = Join-Path $root 'K8Home\map2d\k8map2d.pack'
-  if ($need.Count -lt 2 -or $miss.Count -gt 0 -or -not (Test-Path $map)) { Fail ('확인 실패: ' + ($miss -join ', ')); return }
+  if ($need.Count -lt 1 -or $miss.Count -gt 0 -or -not (Test-Path $map)) { Fail ('확인 실패: ' + ($miss -join ', ')); return }
   Say "  4/4  확인 끝! 설치 목록 $($need.Count)개 + 홈 지도 자료가 들어갔어요." 'Green'
   Say ''
   Say '  ---------------- 이제 차에서 ----------------' 'Cyan'
   Say '   1. 차를 P 단에 두고 USB 를 꽂아요'
   Say '   2. NEMESIS → Package Store → USB'
-  Say '   3. 88_ccNC_Theme 설치 → K8 ccNC 분할 위젯 설치 (분할은 HMG-API 있는 차만)'
+  Say '   3. 88_ccNC_Theme 하나만 설치 (HMG-API 있는 차는 분할 위젯까지 자동, 1~2분)'
   Say '   4. 시동을 껐다가 다시 켜요'
-  Say '   5. 설정 → ccNC 테마 설정 → 홈 카드 → 홈 지도 직접 그리기 켜기'
+  Say '   5. 설정 → ccNC 테마 설정 → 홈·대기 화면 → 홈 카드 → 홈 지도 직접 그리기 켜기'
   Say '      (공용 저장 완료가 표시될 때까지 USB를 꽂아 두세요)'
   Say '  ---------------------------------------------' 'Cyan'
   Say '  PC 에서 USB 를 "안전하게 제거" 한 뒤 빼세요.' 'Yellow'
