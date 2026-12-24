@@ -7446,6 +7446,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var coverCache = null, coverRedrawTimer = 0, coverResumeTimer = 0, lastMediaKey = '';
   /* 1.0.10: 라디오 지금 프로그램(자바 RadioSchedule: 방송사 편성표, Wi-Fi 일 때만 받음). {} 면 없음. */
   var radioProg = {}, radioCoverImg = null, radioCoverShown = null, radioArtUrl = '';
+  var stationArtUri = '';   // 지금 방송의 로고·이름 그림(네이티브 StationArt). 라디오가 아니면 ''
   function radioActive() {
     var s = state.mediaSource;
     return s === 'fm' || s === 'am' || s === 'radio';
@@ -7458,8 +7459,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   function radioProgTime(p) { return p && p.start && p.end ? hhmm(p.start) + ' ~ ' + hhmm(p.end) : ''; }
   function syncRadioCover() {
     var want = radioActive() && radioCoverImg && radioCoverImg.naturalWidth > 0 ? radioCoverImg : null;
+    // 1.0.157: 프로그램 사진이 없으면 네이티브가 보낸 방송국 로고·이름 그림(coverCache)으로
+    var station = radioActive() && coverCache && coverCache.uri === stationArtUri ? coverCache.image : null;
     if (want && mediaCover !== want) { mediaCover = want; scheduleCoverRedraw(); }
-    else if (!want && radioCoverShown && mediaCover === radioCoverShown) { mediaCover = null; scheduleCoverRedraw(); }
+    else if (!want && radioCoverShown && mediaCover === radioCoverShown) { mediaCover = station; scheduleCoverRedraw(); }
     radioCoverShown = want;
   }
   function setRadioProgram(o) {
@@ -10026,6 +10029,11 @@ button.detail-settings-row.switch-row .stock-row-note {
   /* 1.0.124: ccNC 그림판 가로 기준. K8(8:3)은 1920, 8인치(16:9)는 1440 으로 줄여 같은 높이에서 글자·단추가 덜 작게.
      8인치 좌표는 .ar169 CSS 와 arL()(인라인 left) 로 따로 둔다. */
   function ccBaseW() { return isAr169() ? 1440 : 1920; }
+  // 1.0.157(이슈 #21): 순정 내비 위 창은 12.3인치(1920x720) 자리로만 만들어 8인치에서는 띄우지 않는다. 설정만 있고 안 나와 고장으로 보였다.
+  function SMALL_SCREEN_NOTE() {
+    return '<p class="sl-desc" id="small-screen-note">' +
+      i18nT('이 화면 크기(8인치)에서는 순정 내비 위 하단바·분할 화면·차량 상태 카드를 아직 지원하지 않습니다.') + '</p>';
+  }
   function arL(k8, wide) { return isAr169() ? wide : k8; }
   function ccScale() { var sc = (shell.clientWidth || ccBaseW()) / ccBaseW(); return sc > 0 ? sc : 1; }
   var lastCcncScale = 0;
@@ -10221,6 +10229,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     radioLogos[name] = blobUrl(url);
     return radioLogos[name];
   }
+  // 1.0.157: 로고 표에는 있는데 이 차 라디오 앱에는 그림이 없는 방송 → 깨진 그림 대신 방송국 이름 그림(재생 중)이나 FM/AM 글자(목록)
+  function logoImg(url, onAir) {
+    return '<img src="' + url + '" alt="" onerror="K8Home.logoMissing(this,' + (onAir ? 1 : 0) + ')">';
+  }
+  function stationArtHtml() { return stationArtUri && radioActive() ? '<img src="' + blobUrl(stationArtUri) + '" alt="">' : ''; }
   function pumpLogos() {
     logoTimer = 0;
     for (var n = 0; n < 4 && logoQueue.length; n++) {
@@ -10262,7 +10275,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           : radioActive() && radioProg.why === 'net' ? i18nT('인터넷 연결 시 프로그램 정보 표시')
           : radioActive() && radioProg.why === 'station' ? i18nT('프로그램 정보는 KBS·MBC·SBS만 지원') : '',
         buttons: ccMainButtons([['prev', CC_ICONS.prevCh, '이전 방송'], ['next', CC_ICONS.nextCh, '다음 방송']]),
-        art: rpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + rpArt + ')"></span>' : rLogo ? '<img src="' + rLogo + '" alt="">' : ccRadioArt(),
+        art: rpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + rpArt + ')"></span>' : rLogo ? logoImg(rLogo, true) : stationArtHtml() || ccRadioArt(),
         artAttr: ' data-cc="tab-more" aria-label="방송 목록"'
       });
     }
@@ -10283,7 +10296,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     (radioShowAll ? rows : rows.slice(0, 8)).forEach(function (r) {
       var logo = radioLogo(r.name), cur = now.on && now.kHz === r.kHz;
       h += '<button type="button" class="cc-r-row' + (cur ? ' cur' : '') + '" data-tune="' + r.kHz + '">' +
-        '<span class="cc-r-logo">' + (logo ? '<img src="' + logo + '" alt="">' : '<b>' + escapeText(r.fm ? 'FM' : 'AM') + '</b>') + '</span>' +
+        '<span class="cc-r-logo">' + (logo ? logoImg(logo, false) : '<b>' + escapeText(r.fm ? 'FM' : 'AM') + '</b>') + '</span>' +
         '<span class="cc-r-freq">' + radioLabel(r.kHz) + '</span>' +
         '<span class="cc-r-name">' + escapeText(r.name) + '</span>' +
         (cur ? '<svg class="cc-r-mark" viewBox="0 0 30 30"><path d="M8 5l16 10L8 25z" style="fill:#3fb2e6"/></svg>'
@@ -10295,7 +10308,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var artName = now.name || (now.kHz ? radioNameByKHz[now.kHz] || '' : '');
     var art = radioLogo(artName);
     var lp = radioProgNow(), lpArt = lp && radioCoverImg && radioCoverImg.naturalWidth > 0 ? radioArtUrl : '';
-    h += '<span class="ccnc-pos cc-r-art">' + (lpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + lpArt + ')"></span>' : art ? '<img src="' + art + '" alt="">' : ccRadioArt()) + '</span>';
+    h += '<span class="ccnc-pos cc-r-art">' + (lpArt ? '<span class="cc-r-prog-art" style="background-image:url(' + lpArt + ')"></span>' : art ? logoImg(art, true) : stationArtHtml() || ccRadioArt()) + '</span>';
     h += ccButton(arL(1520, 1076), 486, 'data-cc="prev"', CC_ICONS.prevCh, '이전 방송');
     h += ccButton(arL(1708, 1264), 486, 'data-cc="next"', CC_ICONS.nextCh, '다음 방송');
     return h;
@@ -13829,6 +13842,7 @@ button.detail-settings-row.switch-row .stock-row-note {
             '테마 화면의 단추를 누를 때 순정과 같은 비프음을 냅니다. 순정 비프음 설정을 끄면 테마에서도 나지 않을 수 있습니다.') +
           slExternal('home-settings', '<span>차량 홈 화면 설정</span>', 'detail-settings-row');
       } else if (state.slTab === 'navbar') {
+        if (isAr169()) body += SMALL_SCREEN_NOTE();
         if (flags.extensionBar) {
           body += slExternal('extension-bar', '<span>확장팩 하단바 설정</span>', 'detail-settings-row');
           if (flags.extensionPanel) body += slExternal('extension-widgets', '<span>분할 위젯 설정</span>', 'detail-settings-row');
@@ -13955,10 +13969,10 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
       };
     } else if (state.slTab === 'split' && (flags.extensionBar || flags.extensionPanel)) {
-      panel.innerHTML = flags.extensionPanel ?
+      panel.innerHTML = (isAr169() ? SMALL_SCREEN_NOTE() : '') + (flags.extensionPanel ?
         '<p class="sl-desc">지도 오른쪽에 표시할 위젯과 순서를 선택합니다.</p>' +
         '<button type="button" class="detail-settings-row" data-host="extension-widgets"><span>분할 위젯 설정</span></button>' :
-        '<p class="sl-desc">하단바만 사용 중입니다. 위젯을 사용하려면 분할 위젯 모듈을 켜세요.</p>';
+        '<p class="sl-desc">하단바만 사용 중입니다. 위젯을 사용하려면 분할 위젯 모듈을 켜세요.</p>');
       var widgetButton = panel.querySelector('[data-host="extension-widgets"]');
       if (widgetButton) widgetButton.onclick = function () { host('extension-widgets'); };
     } else {
@@ -13969,7 +13983,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (navSplitShown(list[vi])) visibleIdx.push(vi);
       }
       // 1.0.151: 분할 모듈을 깔았는데 못 쓰는 차 → 테마 분할로 대신 띄우고 이유를 알려 준다
-      var shtml = (flags.splitProblem === 1 ?
+      var shtml = (isAr169() ? SMALL_SCREEN_NOTE() : flags.splitProblem === 1 ?
           '<p class="sl-desc" id="split-problem">HMG 분할 모듈이 이 차에서 꺼져 있어 테마 분할로 표시합니다. 네메시스에서 테마를 다시 설치하면 자동으로 켭니다(소프트웨어 260902).</p>' :
           flags.splitProblem === 2 ?
           '<p class="sl-desc" id="split-problem">다른 분할 모듈이 설치되어 있습니다. HMG-API 앱에서 제거한 뒤 네메시스에서 테마를 다시 설치하세요.</p>' :
@@ -16376,28 +16390,34 @@ button.detail-settings-row.switch-row .stock-row-note {
       else syncCoverSkel();
     },
     hasCover: function () { return !!(mediaCover || requestedCover); },
-    coverArtChanged: function (uri) {
+    coverArtChanged: function (uri, station) {   // station = 라디오 방송국 그림(네이티브가 안다: 이 화면의 음원 값은 한 박자 늦다)
       // 테마가 가려지면 표지가 비워졌다가 돌아올 때 같은 표지가 다시 온다(차에서 한 번에 0.58초 멈춤, 2026-11-27).
       // 풀어 둔 그림을 다시 쓰고, 다시 그리기는 한 번으로 모은다.
       if (requestedCover && requestedCover.src === uri) return;
       var wasLoading = !!requestedCover;
       requestedCover = null;
+      var stationWas = stationArtUri;
+      stationArtUri = uri && station ? uri : '';
+      if (stationArtUri && stationArtUri !== stationWas && state.page === 'radio') renderCcncScreen();
       if (!uri || uri.indexOf('data:image/jpeg;base64,') !== 0) {
         if (radioCoverShown && mediaCover === radioCoverShown && radioActive()) return;   // 1.0.10: 라디오 프로그램 그림 유지
         if (mediaCover || wasLoading) { mediaCover = null; scheduleCoverRedraw(); }
         return;
       }
+      var overProgram = radioCoverShown && mediaCover === radioCoverShown && radioActive();   // 프로그램 사진이 먼저
       if (coverCache && coverCache.uri === uri) {
+        if (overProgram) return;
         if (mediaCover !== coverCache.image) { mediaCover = coverCache.image; scheduleCoverRedraw(); }
         return;
       }
-      if (mediaCover) { mediaCover = null; scheduleCoverRedraw(); }
+      if (mediaCover && !overProgram) { mediaCover = null; scheduleCoverRedraw(); }
       var image = new Image();
       requestedCover = image;
       image.onload = function () {
         if (requestedCover !== image) return;
         requestedCover = null;
         coverCache = { uri: uri, image: image };
+        if (radioCoverShown && mediaCover === radioCoverShown && radioActive()) return;
         mediaCover = image;
         scheduleCoverRedraw();
       };
@@ -16544,6 +16564,13 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (isPlaylistSource(id)) lastPlScrollKey = '';
     },
     radioProgram: function (o) { setRadioProgram(o); },
+    logoMissing: function (img, onAir) {
+      var box = img.parentNode;
+      if (!box) return;
+      var row = onAir ? null : box.parentNode;
+      box.innerHTML = onAir ? stationArtHtml() || ccRadioArt()
+        : '<b>' + (row && +row.getAttribute('data-tune') < 10000 ? 'AM' : 'FM') + '</b>';
+    },
     mediaChanged: function (title, artist, playing, position, duration, source, settings) {
       // 1.0.10: 라디오를 벗어나면 프로그램 그림을 내린다(1.0.11: 매초 위치 방송마다가 아니라 소스가 바뀔 때만)
       // (화면에서 먼저 소스를 바꾼 경우엔 state 가 이미 같으니, 그림이 떠 있으면 그때도 본다)

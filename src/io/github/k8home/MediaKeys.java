@@ -238,7 +238,7 @@ final class MediaKeys {
      * LocalSocket logpull 로 받아 USB 에 직접 기록하고, USB 가 없거나 못 쓰면 /sdcard/K8Home 에 백업한다(test165).
      */
     static String saveDiagnosticLog(Context context) {
-        String reply = askHelper("log", 45000);
+        String reply = askHelper("log", 120000);
         if (reply == null || reply.isEmpty()) return "";
         if (!reply.startsWith("pull ")) return reply;
         String fileName = reply.substring(5).trim();
@@ -1313,7 +1313,8 @@ final class MediaKeys {
                         }
                         // 자연의 소리·라디오 팝업은 홈 0쪽 방송으로만 닫힌다. 팝업 알림이 안 올 때도 있어(2026-11-24 실차)
                         // 창이 열린 동안 0.25초마다 보내 팝업이 0.25초 넘게 남지 않게 한다.
-                        if ((m & (CANCEL_RADIO | CANCEL_NATURE)) != 0 && (forced || now - lastPageZero >= 250)) {
+                        // 1.0.157: 새 요청이 와도 0.25초보다 자주 보내지 않는다. 받는 순정 앱이 10개가 넘는다(이슈 #21).
+                        if ((m & (CANCEL_RADIO | CANCEL_NATURE)) != 0 && now - lastPageZero >= 250) {
                             lastPageZero = now;
                             app.sendBroadcast(homePageZero());
                         }

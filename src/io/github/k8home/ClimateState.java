@@ -165,10 +165,21 @@ final class ClimateState {
         return md >= 5 && md <= 14;
     }
 
+    /**
+     * 1.0.157(이슈 #21, 베뉴): 공조가 버튼식이라 순정이 값을 못 받는 차는 켜짐/꺼짐(0·1) 자리가 모두 3(값 없음)으로 온다. 그걸 그대로 쓰면
+     * 없는 온도(23°·HI)를 보이고 눌러도 아무 일이 없다. 셋이 함께 3일 때만 "값 없음"으로 본다. 값이 오면 바로 풀린다(기억하지 않음).
+     */
+    static boolean noClimateData(int ac, int auto, int sync) {
+        return ac == 3 && auto == 3 && sync == 3;
+    }
+
+    /** 순정이 250·255 로 알리는 좌석 사양은 "없음"이다(1~6 만 실제 사양). */
+    static int seatOptionOrNone(int raw) { return raw > 6 ? 0 : raw; }
+
     /** 물리 공조(MTC) 또는 화면/VR 제어 미지원("none") 차량 여부 가드. */
     boolean canControlClimate() {
         if (frontMtc == 1) return false;
-        if ("none".equals(climateMode)) return false;
+        if ("none".equals(climateMode) || "nodata".equals(climateMode)) return false;
         if (climateMode.isEmpty() && frontControl == 0) return false;
         return true;
     }

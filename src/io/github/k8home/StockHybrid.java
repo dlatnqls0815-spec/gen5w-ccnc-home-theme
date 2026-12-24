@@ -53,6 +53,8 @@ final class StockHybrid {
         this.changed = changed;
     }
 
+    private static volatile String loggedFailure = "";
+
     void start() {
         final int seq = sessionSeq.incrementAndGet();
         MediaWork.HANDLER.post(new Runnable() {
@@ -69,8 +71,10 @@ final class StockHybrid {
                     refreshArrays();
                 } catch (Throwable error) {
                     binding = null;
-                    failure = error.getClass().getSimpleName();
-                    Log.w(TAG, "hybrid service unavailable", error);
+                    String now = error.getClass().getSimpleName();
+                    if (!now.equals(loggedFailure)) Log.w(TAG, "hybrid service unavailable", error);   // 하이브리드가 아닌 차: 처음 한 번만
+                    loggedFailure = now;
+                    failure = now;
                 }
                 main.post(changed);
             }

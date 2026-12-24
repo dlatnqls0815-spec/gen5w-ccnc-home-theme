@@ -85,6 +85,12 @@ final class LogRing {
         return true;
     }
 
+    /** 1.0.157(이슈 #21): 순정이 끝없이 되풀이하는 뜻 없는 줄. 블랙박스 4.2MB 중 절반 넘게 차지했다. */
+    static boolean noise(String raw) {
+        if (raw.startsWith("E/CarPlay_", 19)) return raw.contains("LAUNCHER_PAGE_CHANGED");
+        return raw.startsWith("W/ActivityManager", 19) && raw.contains("REMOTE.SPLIT.SERVICE") && raw.endsWith("not found");
+    }
+
     /** logcat 한 줄. 겹치거나 넘치면 버린다. */
     synchronized boolean add(String raw, long now) {
         if (raw.isEmpty() || raw.startsWith("--------- ")) return false;

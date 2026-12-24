@@ -49,6 +49,7 @@ def main():
     ap.add_argument("--out", type=Path, default=ROOT / "private/emu/bb")
     ap.add_argument("--port", type=int, default=9391)
     ap.add_argument("--load", type=int, default=20, help="부담 측정 한 구간(초)")
+    ap.add_argument("--only-save", action="store_true", help="기록이 초당 2700줄 쏟아지고 CPU 가 바쁠 때 USB 저장 시간만(이슈 #21)")
     ap.add_argument("--only-load", action="store_true", help="부담 측정만")
     a = ap.parse_args()
     if not re.fullmatch(r"emulator-\d+", a.serial):
@@ -86,7 +87,7 @@ def main():
             (tmp / "pkg" / n).parent.mkdir(parents=True, exist_ok=True)
             (tmp / "pkg" / n).write_bytes(inner.read(n))
         kill_all()
-        subprocess.run(adb.base + ["install", "-r", str(tmp / "pkg/app/k8-home.apk")], check=True, capture_output=True)
+        subprocess.run(adb.base + ["install", "-r", "-d", str(tmp / "pkg/app/k8-home.apk")], check=True, capture_output=True)
         uid = next(l.split()[1] for l in adb.sh("cat /data/system/packages.list").splitlines() if l.startswith("io.github.k8home "))
         adb.sh(f"rm -rf {REAL} {CL} {BOX} {BOX}.off; mkdir -p {REAL}/svc {REAL}/bin {REAL}/scripts {CL}/dalvik-cache; chmod 777 {CL} {CL}/dalvik-cache")
         for n in ("svc/keys.sh", "bin/k8home-keys.dex", "scripts/postinstall.sh"):
@@ -96,9 +97,14 @@ def main():
         env = f"ANDROID_DATA={CL} CLASSPATH={CL}/t.dex app_process /system/bin io.github.k8home.helper."
 
         def ask(cmd):
-            out = adb.sh(f"su {uid} sh -c 'trap \"\" PIPE; {env}SocketPing \"{cmd}\"'", check=False, timeout=90)
+            out = adb.sh(f"su {uid} sh -c 'trap \"\" PIPE; {env}SocketPing \"{cmd}\"'", check=False, timeout=200)
             m = re.search(r"reply (.*)", out)
             return m.group(1).strip() if m else "(무응답) " + out.strip()[-200:]
+
+        def mount_usb():
+            adb.sh("umount /mnt/media_rw/usb0; umount /mnt/media_rw; rm -rf /data/local/tmp/k8-emu-usb0; mkdir -p /data/local/tmp/k8-emu-usb0 && "
+                   "mount -t tmpfs -o uid=1023,gid=1023,mode=0710 tmpfs /mnt/media_rw && mkdir /mnt/media_rw/usb0 && "
+                   "mount -o bind /data/local/tmp/k8-emu-usb0 /mnt/media_rw/usb0 && chown 1023:1023 /mnt/media_rw/usb0 && chmod 0770 /mnt/media_rw/usb0", check=False)
 
         def box_text():
             return adb.sh(f"for f in $(ls {BOX}); do case $f in *.png) ;; *) cat {BOX}/$f;; esac; done", check=False)
@@ -177,6 +183,36 @@ def main():
             if a.only_load:
                 measure()
                 return finish()
+            if a.only_save:
+                print("[저장] 초당 2700줄 + 바쁜 CPU")
+                mount_usb()
+                storm = [adb.popen(f"{env}LogStorm 100 270")]
+                cores = int(adb.sh("grep -c ^processor /proc/cpuinfo").strip())
+                storm += [adb.popen("while true; do :; done") for _ in range(cores + 1)]
+                time.sleep(12)
+                began = time.time()
+                r = ask("log")
+                took = time.time() - began
+                for p in storm:
+                    p.kill()
+                for p in pids("helper.LogStor[m]"):
+                    adb.sh(f"kill -9 {p}", check=False)
+                for l in adb.sh("ps").splitlines():   # 헛도는 셸
+                    f = l.split()
+                    if f and f[-1] == "/system/bin/sh" and int(adb.sh(f"cat /proc/{f[1]}/stat", check=False).split()[13:14][0:1][0] if adb.sh(f"cat /proc/{f[1]}/stat", check=False) else 0) > 300:
+                        adb.sh(f"kill -9 {f[1]}", check=False)
+                ok("30초 안에 저장", r.startswith("ok usb0") and took < 30, f"{took:.1f}초 {r}")
+                names = [n for n in adb.sh("ls /mnt/media_rw/usb0", check=False).split() if n.endswith(".zip")]
+                if names:
+                    subprocess.run(adb.base + ["pull", f"/mnt/media_rw/usb0/{names[0]}", str(tmp / "s.zip")], check=True, capture_output=True)
+                    with zipfile.ZipFile(tmp / "s.zip") as z:
+                        now = z.read("3-car-now.txt").decode("utf-8", "replace")
+                        print("    " + " / ".join(re.findall(r"\(전체 .*\)|\(기록을 받지.*\)", now)) + f" / 압축 {(tmp / 's.zip').stat().st_size // 1024}KB, 차 기록 {len(now) // 1024}KB")
+                        ok("최근 줄까지 담김", "중간에 멈춤" not in now)
+                        ok("차 기록·도우미 기록 담김", "===== logcat main+system" in now and "===== helper keys.log" in now and len(now) > 100000)
+                adb.sh("umount /mnt/media_rw/usb0; umount /mnt/media_rw; rm -rf /data/local/tmp/k8-emu-usb0", check=False)
+                ok("가리기 전 원본이 안 남음", "logcat.tmp" not in adb.sh(f"ls {DATA}", check=False))
+                return finish()
             adb.sh("log -t K8Trace 'tel 010-1234-5678 at 37.56651,126.97801 mac AA:BB:CC:DD:EE:FF'; log -p e -t AndroidRuntime 'FATAL EXCEPTION: bbtest'")
             time.sleep(17)
             t = box_text()
@@ -205,9 +241,7 @@ def main():
             ok("앞 기록 유지", "bbtest" in t and "★★★" in t and t.count("블랙박스 시작") == 2, f"시작 {t.count('블랙박스 시작')}번")
 
             print("[4] USB 저장")
-            adb.sh("umount /mnt/media_rw/usb0; umount /mnt/media_rw; rm -rf /data/local/tmp/k8-emu-usb0; mkdir -p /data/local/tmp/k8-emu-usb0 && "
-                   "mount -t tmpfs -o uid=1023,gid=1023,mode=0710 tmpfs /mnt/media_rw && mkdir /mnt/media_rw/usb0 && "
-                   "mount -o bind /data/local/tmp/k8-emu-usb0 /mnt/media_rw/usb0 && chown 1023:1023 /mnt/media_rw/usb0 && chmod 0770 /mnt/media_rw/usb0", check=False)
+            mount_usb()
             adb.sh("log -t K8Trace 'just-before-save'")
             began = time.time()
             r = ask("log")

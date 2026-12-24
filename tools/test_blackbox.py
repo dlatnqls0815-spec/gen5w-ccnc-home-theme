@@ -45,6 +45,12 @@ public class BlackBoxTest {
     LogRing again = new LogRing(d, 20000, 4);
     check(!again.add("12-08 16:49:59.000 I/K8Home  ( 1): row 2999 padding padding padding", 0) && again.add(line("17:00:00", "K8Home", "after boot"), 0), "도우미가 다시 떠도 이어 쓰고 겹치지 않음");
 
+    String cp = "12-24 11:30:00.123 E/CarPlay_( 1234): [ DipoService ] SerivceReceiver LAUNCHER_PAGE_CHANGED mLastWigetPage[0], page[0]";
+    String rs = "12-24 11:30:00.123 W/ActivityManager(  890): Unable to start service Intent { act=android.intent.action.REMOTE.SPLIT.SERVICE } U=0: not found";
+    check(LogRing.noise(cp) && LogRing.noise(rs), "순정이 되풀이하는 뜻 없는 줄은 뺌");
+    check(!LogRing.noise(cp.replace("LAUNCHER_PAGE_CHANGED", "connected")) && !LogRing.noise(rs.replace("REMOTE.SPLIT.SERVICE", "OTHER"))
+        && !LogRing.noise(line("10:00:00", "K8Home", "LAUNCHER_PAGE_CHANGED")) && !LogRing.noise(""), "다른 줄은 그대로 남김");
+
     LogSummary sum = new LogSummary();
     for (String x : new String[] {"===== 블랙박스 시작", line("10:00:00", "K8Home", "a"), "★★★ 지금 이상해요 12-08 10:00:05 (map)",
         "12-08 10:00:06.000 I/Choreographer(  9): Skipped 45 frames!  The application may be doing too much work",

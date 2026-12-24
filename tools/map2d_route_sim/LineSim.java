@@ -49,30 +49,34 @@ public final class LineSim {
         String[][] places = {
             {"서울 시청", "37.5665", "126.9780"}, {"강남역", "37.4979", "127.0276"}, {"분당 정자", "37.3595", "127.1052"},
             {"포항 시내", "36.0190", "129.3435"}, {"부산 서면", "35.1577", "129.0596"}, {"대전 둔산", "36.3510", "127.3850"},
+            {"대구 신천대로", "35.8790", "128.6060"}, {"대구 성서IC", "35.8560", "128.5130"}, {"부산 도시고속", "35.1830", "129.0750"},
         };
         if (System.getenv("AHEAD") != null) Map2dRoute.AGREE_AHEAD_M = Double.parseDouble(System.getenv("AHEAD"));
-        Mode a = VS ? new Mode(true, true) : new Mode(false, false), b = new Mode(true, false), d2 = new Mode(true, true);
+        Mode a = "151".equals(System.getenv("VS")) ? new Mode(false, false) : VS ? new Mode(true, true) : new Mode(false, false), b = new Mode(true, false), d2 = new Mode(true, true);
         for (int pi = 0; pi < places.length; pi++) {
             if (args.length > 4 && Integer.parseInt(args[4]) != pi) continue;
             String[] place = places[pi];
             double lat = Double.parseDouble(place[1]), lon = Double.parseDouble(place[2]);
             int cx = (int) (Map2dData.unitX(lon) / RouteSim.TILE), cy = (int) (Map2dData.unitY(lat) / RouteSim.TILE);
             Map2dRoute.Graph g = MatchSim.graph(data, cx, cy, 2);
+            long started = System.nanoTime();
             double mpu = Map2dData.metersPerUnit(lat);
             Random rnd = new Random(seed ^ place[0].hashCode() ^ 0x77);
             int n = 0, guard = 0;
-            while (n < trials && guard++ < trials * 50) {
+            while (n < trials && System.nanoTime() - started < 28e9 && guard++ < trials * (HIGHWAY ? 20000 : 50)) {
                 RouteSim.Walk w = RouteSim.walk(g, rnd, mpu, cx, cy);
                 if (w == null || w.length < 700 || w.turns.size() < 2) continue;
+                if (HIGHWAY && !mostlyFast(g, w)) continue;
                 n++;
                 a.begin();
                 b.begin();
                 d2.begin();
-                drive(data, g, w, mpu, 8 + rnd.nextDouble() * 8, bias, rnd, a, b, d2);
+                drive(data, g, w, mpu, HIGHWAY ? 16 + rnd.nextDouble() * 8 : 8 + rnd.nextDouble() * 8, bias, rnd, a, b, d2);
             }
         }
         System.out.println("GPS 쏠림 " + (int) bias + "m, " + a.dest.sec + "초\n 목적지 안내선\n" + a.dest.line("예전") + "\n" + b.dest.line("출발점만") + "\n" + d2.dest.line("새 방식") + " | 가까운 선으로 바꾼 " + d2.judged + "초"
             + "\n 가까운 회전 안내선\n" + a.near.line("예전") + "\n" + b.near.line("새 방식"));
+        System.out.println(JOIN.line("이어 붙임") + " (이은 " + joinedSec + "초)");
         System.out.println("선 계산 " + a.traces + " / " + b.traces + "번");
         if (System.getenv("WHY") != null) for (java.util.Map.Entry<String, Integer> e : WHY.entrySet()) if (e.getValue() >= 5) System.out.println("   " + e.getValue() + "초 " + e.getKey());
         if (DUMP != null) java.nio.file.Files.write(new File(DUMP).toPath(), best.getBytes("UTF-8"));
@@ -162,6 +166,12 @@ public final class LineSim {
                     }
                 }
                 else k.wasD = score(k.dest, k.wasD, r == null ? null : r.pts, ox, oy, x, y, fine, fi, mpu);
+                if (k == modes[modes.length - 1]) {   // 1.0.157: 앞은 가까운 선, 뒤는 목적지 선
+                    float[] j = !near && k.plan != null && strong ? Map2dRoute.joinLines(r.pts, ox, oy, k.plan.pts, k.plan.originX, k.plan.originY, mpu, JOINED) : null;
+                    if (j != null) { joinedSec++; wasJ = score(JOIN, wasJ, j, k.plan.originX, k.plan.originY, x, y, fine, fi, mpu); }
+                    else if (k.plan != null && !near) wasJ = score(JOIN, wasJ, k.plan.pts, k.plan.originX, k.plan.originY, x, y, fine, fi, mpu);
+                    else wasJ = score(JOIN, wasJ, r == null ? null : r.pts, ox, oy, x, y, fine, fi, mpu);
+                }
             }
             st.add(new boolean[] {modes[BASE].wasD, modes[modes.length - 1].wasD});
         }
@@ -182,6 +192,29 @@ public final class LineSim {
             for (int k = e - run - 5; k <= e; k++) o.append(log.get(k)).append('\n');
             best = o.toString();
         }
+    }
+
+    static final boolean HIGHWAY = System.getenv("HIGHWAY") != null;   // 도시고속·간선이 절반 넘는 경로만, 58~86km/h
+    static final Score JOIN = new Score();
+    static final int[] JOINED = new int[2];
+    static int joinedSec;
+    static boolean wasJ;
+
+    /** 경로 점의 절반 넘게가 고속·도시고속·국도급(CLS 0~2) 도로 위인가. */
+    static boolean mostlyFast(Map2dRoute.Graph g, RouteSim.Walk w) {
+        java.util.HashSet<Long> fast = new java.util.HashSet<Long>();
+        for (int c = 0; c < g.CLS.length; c++) {
+            if (g.CLS[c] > 2) continue;
+            int[] p = g.pts.get(c);
+            for (int i = 0; i + 1 < p.length; i += 2) fast.add(((long) p[i] << 32) ^ (p[i + 1] & 0xFFFFFFFFL));
+        }
+        double on = 0;
+        for (int i = 1; i < w.pts.size(); i++) {
+            double[] a = w.pts.get(i - 1), b = w.pts.get(i);
+            if (fast.contains(((long) a[0] << 32) ^ ((int) a[1] & 0xFFFFFFFFL)) && fast.contains(((long) b[0] << 32) ^ ((int) b[1] & 0xFFFFFFFFL)))
+                on += Math.hypot(a[0] - b[0], a[1] - b[1]);
+        }
+        return on * Map2dData.metersPerUnit(Map2dData.latOf(w.pts.get(0)[1])) > w.length * 0.5;
     }
 
     static final int BASE = System.getenv("BASE") == null ? 0 : Integer.parseInt(System.getenv("BASE"));   // 견줄 방식(0 예전, 1 출발점만)

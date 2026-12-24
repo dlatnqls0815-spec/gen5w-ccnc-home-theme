@@ -649,10 +649,10 @@ public final class PopupGuardService extends Service {
                         Log.i(TAG, "mode changed to " + src[0] + ": stock popup cancel window");
                     }
                 }
-            } else if (StockMedia.RADIO.equals(action) && !isCallActive(PopupGuardService.this)) {
-                // 라디오 위젯 방송은 대역/주파수/방송국/프리셋 변경 직후 오므로 즉시 라디오 OSD 취소 창을 연다.
-                MediaKeys.cancelStockPopup(PopupGuardService.this, "radio");
             }
+            // 1.0.157(이슈 #21 로그): 예전엔 라디오 위젯 방송이 올 때마다 취소 창을 열었다. 그런데 순정 라디오는 취소(홈 0쪽)를 받아
+            // 팝업을 닫을 때마다 같은 방송을 다시 보내, 취소 → 방송 → 취소가 끝없이 돌았다(초당 25번, 차 기록 초당 1000~2700줄).
+            // 주파수·방송국이 실제로 바뀐 때는 아래 changed 에서, 같은 방송에서 팝업만 뜬 때는 OSD 리스너에서 닫는다.
             // 1.0.11: USB 다이얼 탐색(시간 흐림 + 다른 곡 이름)은 재생 곡이 그대로라 '들은 곡'(가사 미리 받기 기록)으로 치지 않는다
             final boolean tuneBrowse = StockMedia.usbTuneCandidate(action, intent.getExtras(), media) != null;
             StockMedia.noteUsbWidgetForDiag(action, intent.getExtras(), tuneBrowse);   // 1.0.12: 다이얼 탐색 판정 근거(진단 로그)

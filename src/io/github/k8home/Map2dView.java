@@ -670,7 +670,9 @@ final class Map2dView extends View {
         if (turns != null) firstM = (int) Math.max(0, Math.round(turns[0].meters - Math.hypot(toX - turnsAtX, toY - turnsAtY) * mpu));
         DriveLog.fix(x, y, heading, speed, navX, navY, navRoad, firstM);
         boolean dest = hasActiveDestPlan();
-        if (dest) DriveLog.line(destPlan, true, destPlan.summary, destPlan.pts, destPlan.originX, destPlan.originY, navX, navY, mpu);
+        float[] joined = dest ? joinedLine(mpu) : null;
+        if (joined != null) DriveLog.line(joined, true, "join " + destPlan.summary, joined, destPlan.originX, destPlan.originY, navX, navY, mpu);
+        else if (dest) DriveLog.line(destPlan, true, destPlan.summary, destPlan.pts, destPlan.originX, destPlan.originY, navX, navY, mpu);
         else if (route != null) DriveLog.line(route, false, route.stop, route.pts, routeCx, routeCy, navX, navY, mpu);
         else DriveLog.line(null, false, "", null, 0, 0, navX, navY, mpu);
         DriveLog.flush(worker, false);
@@ -1242,6 +1244,30 @@ final class Map2dView extends View {
         return hasDest && !planLeavesNear && (guiding || turns != null) && destPlan != null && destPlan.pts != null && destPlan.pts.length >= 4;
     }
 
+    /**
+     * 1.0.157: 앞쪽은 순정 회전 안내를 따라간 선, 그 뒤는 목적지 선(Map2dRoute.joinLines). PC 가상 주행에서 옆길로 샌 시간이
+     * 시내 1.13→0.49%, 도시고속 1.26→1.12% 로 줄었다. 두 선이 그대로면 다시 만들지 않는다. 이을 수 없으면 null(목적지 선만).
+     */
+    private float[] joinedPts;
+    private final int[] joinedAt = new int[2];
+    private Map2dRoute.Result joinedNear;
+    private Map2dDestRoute.Plan joinedDest;
+    private double joinedCx, joinedCy;
+
+    private float[] joinedLine(double mpu) {
+        Map2dRoute.Result r = route;
+        Map2dDestRoute.Plan dp = destPlan;
+        if (r == null || dp == null || !isStrongRoute(r) || SystemClock.uptimeMillis() - routeTrustAt >= 2500) return null;
+        if (r != joinedNear || dp != joinedDest || routeCx != joinedCx || routeCy != joinedCy) {
+            joinedNear = r;
+            joinedDest = dp;
+            joinedCx = routeCx;
+            joinedCy = routeCy;
+            joinedPts = Map2dRoute.joinLines(r.pts, routeCx, routeCy, dp.pts, dp.originX, dp.originY, mpu, joinedAt);
+        }
+        return joinedPts;
+    }
+
     private static float routeWidth(Base b) {
         return Math.max(7f, Math.min(16f, 9f * b.ppm));
     }
@@ -1263,6 +1289,13 @@ final class Map2dView extends View {
             totalN = p.length / 2;
             confN = Math.max(0, Math.min(totalN, dp.confirmedPts));
             turnPtIdx = dp.turnPt;
+            float[] joined = joinedLine(b.mpu);
+            if (joined != null) {
+                p = joined;
+                totalN = p.length / 2;
+                confN = Math.min(totalN, joinedAt[0] + Math.max(0, confN - joinedAt[1]));
+                turnPtIdx = route.turnPt;
+            }
         } else {
             Map2dRoute.Result r = route;
             if (r == null) return;

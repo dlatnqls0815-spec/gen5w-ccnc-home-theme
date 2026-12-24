@@ -250,8 +250,8 @@ final class StockCabin {
         ensureTx();
         Object u = usm();
         refreshStaticOpts(u);
-        b.drvOpt = optDrv;
-        b.astOpt = optAst;
+        b.drvOpt = ClimateState.seatOptionOrNone(optDrv);
+        b.astOpt = ClimateState.seatOptionOrNone(optAst);
         if (frontViaBcm) {
             b.drv = bcmInt(txBcmDrvState);
             b.ast = bcmInt(txBcmAstState);
@@ -263,8 +263,8 @@ final class StockCabin {
         int rrState = getInt(u, "getRearSeatHeat_RightState");
         if (rlState < 0 && optRl > 0) rlState = bcmInt(txBcmRlState);
         if (rrState < 0 && optRr > 0) rrState = bcmInt(txBcmRrState);
-        b.rlOpt = optRl; b.rl = rlState;
-        b.rrOpt = optRr; b.rr = rrState;
+        b.rlOpt = ClimateState.seatOptionOrNone(optRl); b.rl = rlState;
+        b.rrOpt = ClimateState.seatOptionOrNone(optRr); b.rr = rrState;
         b.swOpt = cachedSwOpt;
         b.swInf = getInt(u, "getSWRC_SteeringwheelHeatingSWInf");
         b.wheelState = wheelState;
@@ -338,6 +338,14 @@ final class StockCabin {
                     try { liveCopy.put(k, live.opt(k)); } catch (JSONException ignored) { }
                 }
                 b.liveJson = liveCopy.toString();
+                if (ClimateState.noClimateData(live.optInt("ac", -1), live.optInt("auto", -1), live.optInt("sync", -1))) {
+                    b.climateMode = "nodata";
+                    b.driver = b.passenger = Double.NaN;
+                    b.ac = b.auto = b.sync = b.blower = b.mode = b.intake = b.power = -1;
+                    b.drRaw = b.psRaw = -1;
+                    b.defog = -1;
+                    return;
+                }
             }
         }
         b.defog = resolveFrontDefog(effMode >= 0 ? effMode : b.mode, power >= 0 ? power : b.power);

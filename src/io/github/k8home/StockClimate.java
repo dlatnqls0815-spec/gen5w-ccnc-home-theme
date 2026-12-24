@@ -74,6 +74,8 @@ final class StockClimate {
         return binding != null;
     }
 
+    private static volatile String loggedFailure = "";
+
     private void connectSync(int seq) {
         try {
             Binding b = new Binding(StockClimate.this);
@@ -85,8 +87,11 @@ final class StockClimate {
             failure = "";
         } catch (Throwable error) {
             binding = null;
-            failure = error.getClass().getSimpleName();
-            Log.w(TAG, "climate service unavailable", error);
+            String now = error.getClass().getSimpleName();
+            // 이 서비스가 없는 차(베뉴)는 화면을 열 때마다 실패한다: 자세한 기록은 처음 한 번만(1.0.157)
+            if (!now.equals(loggedFailure)) Log.w(TAG, "climate service unavailable", error);
+            loggedFailure = now;
+            failure = now;
         }
         notifyChanged();
     }

@@ -210,6 +210,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       '뒷유리 열선': 'Rear Defrost',
       '내기 외기': 'Recirc / Fresh',
       '공기청정': 'Air Purifier',
+      '이 차에서 공조 값을 받지 못해 화면에서 바꿀 수 없습니다. 차량 공조 버튼을 사용해 주세요.': 'No climate data from this vehicle. Please use the physical climate buttons.',
       '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'On-screen climate control is not supported on this vehicle.',
       '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlled via vehicle voice climate bridge.'
     },
@@ -227,6 +228,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       '뒷유리 열선': 'Luneta térm.',
       '내기 외기': 'Aire int/ext',
       '공기청정': 'Purificador',
+      '이 차에서 공조 값을 받지 못해 화면에서 바꿀 수 없습니다. 차량 공조 버튼을 사용해 주세요.': 'Este vehículo no envía datos de clima. Use los botones físicos.',
       '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'El control táctil de clima no es compatible en este vehículo.',
       '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlado mediante puente de voz del vehículo.'
     }
@@ -547,18 +549,21 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       setHidden(intakeRecircEl, !nextIntake);
       setHidden(intakeFreshEl, !!nextIntake);
     }
-    var noControl = st.frontMtc === 1 || st.climateMode === 'none' || (!st.climateMode && st.frontControl === 0);
+    var noControl = st.frontMtc === 1 || st.climateMode === 'none' || st.climateMode === 'nodata' || (!st.climateMode && st.frontControl === 0);
     if (noControl !== lastNoControl) {
       lastNoControl = noControl;
       for (var bi2 = 0; bi2 < ctrlBtns.length; bi2++) setDis(ctrlBtns[bi2], noControl);
       setDis(rdefogBtn, false);
       setCls(document.body, noControl ? 'nocontrol' : '');
     }
-    var noteKind = noControl ? 'nc' : (st.climateMode === 'vr' ? 'vr' : '');
+    var noteKind = st.climateMode === 'nodata' ? 'nd' : noControl ? 'nc' : (st.climateMode === 'vr' ? 'vr' : '');
     var noteSig = noteKind + '|' + curLang;
     if (noteSig !== lastNoteSig) {
       lastNoteSig = noteSig;
-      if (noteKind === 'nc') {
+      if (noteKind === 'nd') {
+        setHidden(noteEl, false);
+        setTxt(noteEl, t('이 차에서 공조 값을 받지 못해 화면에서 바꿀 수 없습니다. 차량 공조 버튼을 사용해 주세요.'));
+      } else if (noteKind === 'nc') {
         setHidden(noteEl, false);
         setTxt(noteEl, t('이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.'));
       } else if (noteKind === 'vr') {

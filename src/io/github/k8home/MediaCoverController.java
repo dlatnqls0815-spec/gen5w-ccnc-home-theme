@@ -209,6 +209,10 @@ final class MediaCoverController {
         final String artist = media.artist == null ? "" : media.artist;
         final String artworkUri = media.artworkUri == null ? "" : media.artworkUri;
 
+        final String station = StationArt.isRadio(source) ? StationArt.nameOf(media) : "";
+        // 같은 방송이 되풀이해 와도(순정은 신호 세기만 바뀌어도 보낸다) 표지를 지웠다 다시 그리지 않는다.
+        if (!station.isEmpty() && station.equals(currentStation)) { currentSource = source; return; }
+        currentStation = station;
         if (!supportsCover(source) || title.isEmpty() || media.placeholderTitle || isPlaceholder(title, artist)) {
             if (!currentTrackKey.isEmpty() || !shownImage.isEmpty() || searchingState) {
                 generation++;
@@ -244,6 +248,7 @@ final class MediaCoverController {
                 if ("usb".equals(source)) usbCover.setTrack("usb-pending", "", "");
                 else usbCover.setTrack("", "", "");
             }
+            if (!station.isEmpty()) showStation(station);
             return;
         }
 
@@ -492,6 +497,23 @@ final class MediaCoverController {
             : "usb".equals(currentSource) ? (usbSearching || pending)
             : pending;
         setSearching(active);
+    }
+
+    private String currentStation = "";
+
+    /** 1.0.157: 라디오는 방송국 로고(없으면 이름 그림). 곡 표지가 아니므로 표지 저장소에는 넣지 않는다(currentTrackKey 가 비어 있음). */
+    private void showStation(final String station) {
+        String ready = StationArt.peek(station);
+        if (ready != null) { emit(PRIO_LOCAL, ready); return; }
+        StationArt.load(appContext, station, new StationArt.Callback() {
+            @Override public void done(final String image) {
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (!closed && station.equals(currentStation)) emit(PRIO_LOCAL, image);
+                    }
+                });
+            }
+        });
     }
 
     /** 1.0.131: 기억해 둔 같은 곡 표지를 바로 보인다(찾기 결과가 오면 그걸로 바뀜). */

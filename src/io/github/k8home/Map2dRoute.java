@@ -1640,6 +1640,35 @@ final class Map2dRoute {
         return bestD2 == Double.MAX_VALUE ? Double.MAX_VALUE : Math.sqrt(bestD2) * mpu;
     }
 
+    /**
+     * 1.0.157: 앞쪽은 순정 회전 안내를 따라간 가까운 선, 그 뒤는 목적지까지 찾은 선. 가까운 선이 차 앞쪽에서 더 정확하고
+     * 목적지 선은 멀리까지 이어진다. 가까운 선 끝이 목적지 선 위(15 m 안)에 있고 방향이 같을 때만 잇는다. 아니면 null.
+     * 결과는 plan 의 원점 기준 좌표. joined[0] = 가까운 선에서 온 점 수, joined[1] = 이어지는 plan 의 첫 점 번호.
+     */
+    static float[] joinLines(float[] near, double nox, double noy, float[] plan, double pox, double poy, double mpu, int[] joined) {
+        if (near == null || plan == null || near.length < 4 || plan.length < 4) return null;
+        int n = near.length / 2, m = plan.length / 2;
+        double ex = near[n * 2 - 2] + nox - pox, ey = near[n * 2 - 1] + noy - poy;
+        int at = nearestSeg(plan, m, ex, ey);
+        double ax = plan[at * 2], ay = plan[at * 2 + 1], dx = plan[at * 2 + 2] - ax, dy = plan[at * 2 + 3] - ay, dd = dx * dx + dy * dy;
+        double t = dd <= 0 ? 0 : ((ex - ax) * dx + (ey - ay) * dy) / dd;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        if (hyp(ax + t * dx - ex, ay + t * dy - ey) * mpu > AGREE_OFF_M) return null;
+        int back = n - 2;
+        while (back > 0 && hyp(near[back * 2] - near[n * 2 - 2], near[back * 2 + 1] - near[n * 2 - 1]) * mpu < 8) back--;
+        float inH = bearing(near[back * 2], near[back * 2 + 1], near[n * 2 - 2], near[n * 2 - 1]);
+        if (Math.abs(angleDiff(bearing(ax, ay, plan[at * 2 + 2], plan[at * 2 + 3]), inH)) > 45) return null;
+        float[] out = new float[(n + m - at - 1) * 2];
+        for (int i = 0; i < n; i++) {
+            out[i * 2] = (float) (near[i * 2] + nox - pox);
+            out[i * 2 + 1] = (float) (near[i * 2 + 1] + noy - poy);
+        }
+        System.arraycopy(plan, (at + 1) * 2, out, n * 2, (m - at - 1) * 2);
+        joined[0] = n;
+        joined[1] = at + 1;
+        return out;
+    }
+
     /** 1.0.154: 차 바로 앞 이만큼(m)에서 두 안내선을 견준다. / 이만큼 벌어지면 다른 길. */
     static double AGREE_AHEAD_M = 600, AGREE_OFF_M = 15;
 

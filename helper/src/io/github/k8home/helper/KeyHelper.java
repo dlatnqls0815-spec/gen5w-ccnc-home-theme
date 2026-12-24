@@ -3208,7 +3208,7 @@ public final class KeyHelper {
             }
         }
         // 2차: keys.sh 가 띄운 UsbCopier(uid=1000, gid=1023 media_rw)에 핸드오프
-        String viaCopier = handoffToUsbCopier(box, staged, dirs.isEmpty() ? 2000L : 8000L);
+        String viaCopier = handoffToUsbCopier(box, staged, dirs.isEmpty() ? 2000L : 20000L);
         if (viaCopier != null) {
             return "ok " + viaCopier + " " + staged.getName();
         }
@@ -3422,7 +3422,9 @@ public final class KeyHelper {
     /** 1.0.151: 한 파일(zip)로 묶는다 — 요약, 블랙박스(그동안의 기록), 지금 차 전체 기록, "지금 이상해요" 화면. */
     static void writeLog(File file, String stamp) throws Exception {
         long began = SystemClock.elapsedRealtime();
-        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (RuntimeException ignored) { }
+        // 1.0.157(이슈 #21): BACKGROUND(10)는 배경 묶음(CPU 약 5%)으로 들어가 차가 바쁘면 1~3분씩 걸렸다(실차 64초·169초).
+        // 한 단계 위(9)는 양보는 하면서 그 묶음에는 안 들어간다.
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND - 1); } catch (RuntimeException ignored) { }
         java.io.FileOutputStream raw = new java.io.FileOutputStream(file);
         try {
             java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(new java.io.BufferedOutputStream(raw, 65536));
@@ -3476,22 +3478,69 @@ public final class KeyHelper {
             "/data/data/com.daudio.app.musicstreaming/databases"}, null);
         section(out, "theme switches", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/theme.xml"}, null);
         section(out, "projection", new String[] {"cat", "/data/data/io.github.k8home/shared_prefs/projection.xml"}, null);
-        section(out, "logcat main+system", new String[] {"logcat", "-d", "-v", "time", "-b", "main", "-b", "system"}, null);
+        writeLogcat(out);
         appendFile(out, "helper keys.log", new File(LOG));
         appendFile(out, "usb copier.err", new File("/data/nemesis/logs/k8home.keys/copier.err"));
+    }
+
+    private static final long LOGCAT_WAIT_MS = 10000L, LOGCAT_MASK_MS = 20000L, LOGCAT_MAX = 4L * 1024 * 1024;
+
+    /**
+     * 1.0.157: 차 전체 기록을 먼저 파일로 빨리 뜬 뒤 가린다. 예전처럼 가리면서 읽으면 그 사이 순정이 새 줄을 계속 써서 끝이
+     * 도망갔다. 뜨는 시간·가리는 시간·크기 모두 끝을 정해 두고, 넘치면 오래된 쪽을 버린다(최근 것이 중요).
+     */
+    private static void writeLogcat(OutputStream out) throws Exception {
+        out.write("\n===== logcat main+system =====\n".getBytes("UTF-8"));
+        File tmp = new File(new File(LOG).getParentFile(), "logcat.tmp");   // 가리기 전 원본: 도우미 전용 폴더에만 두고 바로 지운다
+        tmp.delete();
+        Process p = null;
+        long began = SystemClock.elapsedRealtime();
+        try {
+            // 뜨는 1~2초만 보통 순서로: 자식은 띄운 스레드의 순서를 물려받는다. 밀리면 오래된 줄부터라 정작 최근 줄이 빠진다.
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT); } catch (RuntimeException ignored) { }
+            try {
+                p = new ProcessBuilder("logcat", "-d", "-v", "time", "-b", "main", "-b", "system", "-f", tmp.getPath())
+                    .redirectErrorStream(true).start();
+            } finally {
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND - 1); } catch (RuntimeException ignored) { }
+            }
+            p.getOutputStream().close();
+            boolean ended = false;
+            while (!ended && SystemClock.elapsedRealtime() - began < LOGCAT_WAIT_MS && tmp.length() < LOGCAT_MAX * 2) {
+                try { p.exitValue(); ended = true; } catch (IllegalThreadStateException running) { Thread.sleep(50L); }
+            }
+            closeProcess(p);
+            p = null;
+            HelperFiles.chmod(tmp, 0600);
+            long size = tmp.length(), read = SystemClock.elapsedRealtime() - began;
+            if (size == 0) { out.write("(기록을 받지 못했습니다)\n".getBytes("UTF-8")); return; }
+            java.io.RandomAccessFile at = new java.io.RandomAccessFile(tmp, "r");
+            try {
+                if (size > LOGCAT_MAX) at.seek(size - LOGCAT_MAX);
+                InputStream in = new java.io.FileInputStream(at.getFD());
+                boolean all = copyMasked(in, out, null, SystemClock.elapsedRealtime() + LOGCAT_MASK_MS);
+                out.write(("(전체 " + size / 1024 + "KB, 뜨는 데 " + read + "ms" + (ended ? "" : ", 중간에 멈춤")
+                    + (size > LOGCAT_MAX ? ", 앞부분 생략" : "") + (all ? "" : ", 시간이 넘어 뒷부분 생략") + ")\n").getBytes("UTF-8"));
+            } finally { at.close(); }
+        } finally {
+            closeProcess(p);
+            tmp.delete();
+        }
     }
 
     private static void appendFile(OutputStream out, String title, File f) throws IOException {
         if (!f.isFile() || f.length() == 0) return;
         out.write(("\n===== " + title + " =====\n").getBytes("UTF-8"));
         InputStream in = new java.io.FileInputStream(f);
-        try { copyMasked(in, out, null); } finally { in.close(); }
+        try { copyMasked(in, out, null, Long.MAX_VALUE); } finally { in.close(); }
     }
 
     /** 줄마다 개인정보를 가려 쓴다. grep 이 있으면 그 글자가 든 줄만. */
-    private static void copyMasked(InputStream in, OutputStream out, String grep) throws IOException {
+    private static boolean copyMasked(InputStream in, OutputStream out, String grep, long until) throws IOException {
         BufferedReader r = new BufferedReader(new java.io.InputStreamReader(in, "UTF-8"), 32768);
+        int n = 0;
         for (String line; (line = r.readLine()) != null; ) {
+            if ((++n & 255) == 0 && SystemClock.elapsedRealtime() > until) return false;
             if (grep != null) {
                 if (!line.contains(grep)) continue;
                 line = line.trim();
@@ -3499,6 +3548,7 @@ public final class KeyHelper {
             out.write(LogMask.mask(line).getBytes("UTF-8"));
             out.write('\n');
         }
+        return true;
     }
 
     /** 명령 출력을 쓴다. grep 이 있으면 그 글자가 든 줄만. */
@@ -3507,7 +3557,7 @@ public final class KeyHelper {
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         InputStream in = p.getInputStream();
         try {
-            copyMasked(in, out, grep);
+            copyMasked(in, out, grep, Long.MAX_VALUE);
         } finally {
             in.close();
             p.waitFor();

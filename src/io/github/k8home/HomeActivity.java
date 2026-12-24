@@ -1003,6 +1003,39 @@ public class HomeActivity extends Activity {
         }
     };
 
+    /**
+     * 1.0.157(이슈 #22): 지금 쓰는 홈. 안드로이드 4.4 는 홈 키(CATEGORY_HOME)로 열면 홈 전용 스택에서만 찾으므로, 먼저 다른 길
+     * (바로가기·자동 시작)로 떠 있던 홈을 못 보고 하나를 더 만든다. 그 뒤 내비에서 돌아오면 옛 홈이 앞에 오는데, 차 위치는
+     * 새 홈으로만 가서 지도가 멈췄고 두 홈이 지도·웹 화면을 두 벌씩 들고 돌았다. 새 홈이 앞에 온 뒤 옛 홈은 닫는다.
+     */
+    private static java.lang.ref.WeakReference<HomeActivity> liveHome;
+    private static final java.util.concurrent.atomic.AtomicBoolean savingLog = new java.util.concurrent.atomic.AtomicBoolean();
+    private java.lang.ref.WeakReference<HomeActivity> olderHome;
+    private final Runnable closeOlderHome = new Runnable() {
+        @Override public void run() {
+            HomeActivity old = olderHome == null ? null : olderHome.get();
+            olderHome = null;
+            if (old == null || old == HomeActivity.this || old.isFinishing() || old.isDestroyed()) return;
+            Log.i("K8Home", "second home: closing the older one");
+            old.finish();
+        }
+    };
+
+    private boolean replacedByNewer() {
+        HomeActivity now = liveHome == null ? null : liveHome.get();
+        return now != null && now != this && !now.isDestroyed();
+    }
+
+    /** 앞에 온 홈이 차 위치를 받는다. 다른 홈이 받아 간 동안의 마지막 위치도 바로 맞춘다. */
+    private void claimMapFixes() {
+        if (map2dView == null || !map2dShown()) return;
+        if (StockRoute.gpsListener == map2dGps) return;
+        StockRoute.gpsListener = map2dGps;
+        double[] fix = route == null ? null : route.lastFix();
+        if (fix != null) map2dView.setFix(fix[0], fix[1], (int) fix[2]);
+        Log.i("K8Map2d", "home map takes car position back");
+    }
+
     /** 마지막으로 홈 인텐트(홈 키·바로가기)를 받은 때. 뒤로로 앞에 온 것과 구분한다. */
     private static long lastHomeIntentAt;
 
@@ -1020,6 +1053,9 @@ public class HomeActivity extends Activity {
             finish();
             return;
         }
+        HomeActivity before = liveHome == null ? null : liveHome.get();
+        if (before != null && before != this && !before.isDestroyed()) olderHome = new java.lang.ref.WeakReference<HomeActivity>(before);
+        liveHome = new java.lang.ref.WeakReference<HomeActivity>(this);
         transport = new StockTransport(this);
         radio = new StockRadio(this);
         radio.preloadNatureList();
@@ -1500,6 +1536,11 @@ public class HomeActivity extends Activity {
         SplitExtension.listen(extensionChanged);
         SplitExtension.refreshAsync(this);   // 1.0.142: 홈 복귀 프레임에서 파일·바인더 조회를 빼고 배경에서 확인
         activityResumed = true;
+        if (olderHome != null) {   // 첫 화면이 뜬 뒤 한가할 때 닫는다
+            uiHandler.removeCallbacks(closeOlderHome);
+            uiHandler.postDelayed(closeOlderHome, 2500);
+        }
+        claimMapFixes();
         Trace.put("홈 화면", "보임");
         syncOnReturn = pageReady;
         if (pageReady) {
@@ -1882,7 +1923,7 @@ public class HomeActivity extends Activity {
         SplitMediaBridge.updateCover(media, coverImage);
         Trace.put("홈 표지", coverImage == null || coverImage.isEmpty() ? (coverSearching ? "찾는 중" : "없음") : "있음 " + coverImage.length());
         if (pageReady) web.evaluateJavascript("window.K8Home.coverArtChanged("
-            + javascriptString(coverImage) + ");window.K8Home.coverSearching(" + coverSearching + ")", null);
+            + javascriptString(coverImage) + "," + StationArt.isRadio(media.source) + ");window.K8Home.coverSearching(" + coverSearching + ")", null);
     }
 
     /**
@@ -3981,13 +4022,21 @@ public class HomeActivity extends Activity {
                 }
             }, "k8-save-drive").start();
         } else if ("save-log".equals(action)) {
-            toast("진단 로그를 USB에 저장하는 중…");
+            if (!savingLog.compareAndSet(false, true)) {
+                toast("아직 저장하고 있습니다. USB를 빼지 말고 기다려 주세요.");
+                return;
+            }
+            toast("진단 로그를 USB에 저장하고 있습니다. 최대 1분쯤 걸리니 USB를 빼지 마세요.");
             new Thread(new Runnable() {
                 @Override public void run() {
-                    Trace.dump();
-                    NavBarService.logBarEventsForDiagnostics();
-                    logThemeStateForDiagnostics();
-                    final String reply = MediaKeys.saveDiagnosticLog(HomeActivity.this);
+                    String said = "fail";
+                    try {
+                        Trace.dump();
+                        NavBarService.logBarEventsForDiagnostics();
+                        logThemeStateForDiagnostics();
+                        said = MediaKeys.saveDiagnosticLog(HomeActivity.this);
+                    } finally { savingLog.set(false); }
+                    final String reply = said;
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (reply.startsWith("ok")) {
@@ -4006,7 +4055,9 @@ public class HomeActivity extends Activity {
                                     toast("USB 쓰기에 실패해 기기(/sdcard/K8Home/" + fname + ")에 저장했습니다.");
                                 }
                             } else if ("busy".equals(reply)) {
-                                toast("잠시 뒤 다시 눌러 주세요.");
+                                toast("아직 저장하고 있습니다. USB를 빼지 말고 기다려 주세요.");
+                            } else if ("timeout".equals(reply)) {
+                                toast("저장이 오래 걸리고 있습니다. USB를 빼지 말고 1분 뒤에 파일이 생겼는지 확인해 주세요.");
                             } else if (reply.isEmpty()) {
                                 toast("도우미가 없어 로그를 저장하지 못했습니다. NEMESIS 묶음으로 설치해 주세요.");
                             } else if ("fail no-usb".equals(reply)) {
@@ -4704,14 +4755,15 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy() {
         if (relaunching) { super.onDestroy(); return; }
         pageReady = false;
-        UiBeep.release();
+        boolean replaced = replacedByNewer();   // 새 홈이 쓰고 있는 공용 기능은 끄지 않는다
+        if (!replaced) UiBeep.release();
         cancelInFlightStreamJump();
         streamJumpExec.shutdown();
         uiHandler.removeCallbacksAndMessages(null);
         LyricsPrefetch.get(this).clearListener(lyricsPrefetchListener);
         UsbMusicClient.get(this).removeListener(usbClientListener);
         UsbMusicClient.get(this).removeThumbReadyListener(thumbReadyListener);
-        UsbMusicClient.get(this).setClientActive("home", false, false);
+        if (!replaced) UsbMusicClient.get(this).setClientActive("home", false, false);
         synchronized (this) {
             if (controlsWorker != null) controlsWorker.removeCallbacksAndMessages(null);
             controlsWorker = null;

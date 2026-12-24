@@ -171,7 +171,7 @@ final class BlackBox {
                         String s = trimEnd(line);
                         line.reset();
                         if (s.contains(TICK)) back |= s.contains(tick);
-                        else if (room) box.add(s, now);
+                        else if (room && !LogRing.noise(s)) box.add(s, now);
                     } else if (line.size() < 2000) line.write(buf[i]);
                 }
             }
