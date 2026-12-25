@@ -8,7 +8,7 @@ exit /b
 # ---- 여기부터 PowerShell ----
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.0.159'
+$Version = '1.0.161'
 $ZipName = "Gen5W-ccNC-AllInOne-NEMESIS-$Version-USB.zip"
 $Url = "https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v$Version/$ZipName"
 $Here = Split-Path -Parent $env:K8_BAT
