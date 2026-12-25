@@ -19,7 +19,7 @@
 > ### ☕ Apoya el desarrollo
 > Este proyecto se desarrolla y distribuye como **software libre y gratuito**. Si te gusta el tema y quieres apoyar las actualizaciones continuas y pruebas en vehículo real, ¡puedes invitarme un café!  
 > 👉 **[Apoyar con KakaoPay (`qr.kakaopay.com/FMm9YAeVZ`)](https://qr.kakaopay.com/FMm9YAeVZ)** *(Abre KakaoPay en móvil · Muestra código QR en PC)*  
-> 🙏 **Patrocinadores de la cafetería**: 성남ll용갈 · 진해ll돌삐 · 평택ll쪼사코난컴돌 · 서산ll민 · 아산ll꼬뭉 · 경기광주ll해커 · 서울ll안성  
+> 🙏 **Patrocinadores de la cafetería**: 성남ll용갈 · 진해ll돌삐 · 평택ll쪼사코난컴돌 · 서산ll민 · 아산ll꼬뭉 · 경기광주ll해커 · 서울ll안성 · 서울ll서민  
 > <sub>※ Las donaciones son un apoyo voluntario al desarrollo del tema de inicio. El módulo opcional de pantalla dividida HMG se distribuye de forma gratuita respetando las condiciones no comerciales del autor original `blackr` (`neev-c5g`).</sub>
 
 <div align="center">

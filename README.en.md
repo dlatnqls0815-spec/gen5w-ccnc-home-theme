@@ -19,7 +19,7 @@
 > ### ☕ Support Development
 > This project is developed and distributed as **free open-source software**. If you enjoy the theme and would like to support ongoing updates and in-car testing, feel free to buy me a coffee!  
 > 👉 **[Support via KakaoPay (`qr.kakaopay.com/FMm9YAeVZ`)](https://qr.kakaopay.com/FMm9YAeVZ)** *(Opens KakaoPay on mobile · Displays QR code on PC)*  
-> 🙏 **Cafe sponsors**: 성남ll용갈 · 진해ll돌삐 · 평택ll쪼사코난컴돌 · 서산ll민 · 아산ll꼬뭉 · 경기광주ll해커 · 서울ll안성  
+> 🙏 **Cafe sponsors**: 성남ll용갈 · 진해ll돌삐 · 평택ll쪼사코난컴돌 · 서산ll민 · 아산ll꼬뭉 · 경기광주ll해커 · 서울ll안성 · 서울ll서민  
 > <sub>※ Donations are purely voluntary support for the home theme development. The optional HMG Split-Screen module is distributed free of charge in compliance with the non-commercial terms of upstream author `blackr` (`neev-c5g`).</sub>
 
 <div align="center">
