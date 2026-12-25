@@ -76,6 +76,39 @@ public final class TpmsParserTest {
         f = frame(new int[][] {{0xfc, 7, 8, 9, 0, 36, 36, 34, 35}});
         p.feed(f, f.length);
         check(p.tpmsDirty && p.takeTpmsLog(20001) != null, "pressure change");
+        // 1.0.163: 순정이 아직 못 받은 0 레코드는 '받은 값'이 아니다(예전엔 여기서 mux 가 영영 막혔다)
+        check(!TirePressure.hasPressure(new byte[8], 0) && !TirePressure.hasPressure(bytes(1, 2, 3, 0x55, 0, 0, 0xff, 0), 0), "empty record");
+        check(TirePressure.hasPressure(bytes(0, 0, 0, 0, 0, 35, 0, 0), 0), "one wheel");
+        // 차종별 mux 번호
+        check(TirePressure.muxCode(new byte[2680]) == 0xfc && TirePressure.muxCode(new byte[2110]) == 0xc0
+                && TirePressure.muxCode(new byte[3030]) == 0x118 && TirePressure.muxCode(new byte[3070]) == 0xde
+                && TirePressure.muxCode(new byte[50]) == 0xfc && TirePressure.muxCode(null) == 0xfc
+                && TirePressure.muxCode(new byte[613]) == -1, "mux code");
+        StockBody.HscanLampParser g = new StockBody.HscanLampParser();
+        g.tpmsCode = 0xc0;
+        f = frame(new int[][] {{0xfc, 0, 0, 0, 0, 40, 40, 40, 40}, {0xc0, 0, 0, 0, 0, 33, 34, 35, 36}});
+        g.feed(f, f.length);
+        check(g.tpmsDirty && g.tpms1[4] == 33, "gasoline code only");
+        // 이전 세대 TPMS11(0x0593): 길이가 섞인 묶음(4·6·8바이트)에서 찾는다
+        byte[] old = bytes(0x03, 0x16, 1, 2, 3, 4, 5, 6, 7, 8, 0x05, 0x93, 0x40, 0, 36, 35, 22, 37, 0x05, 0x41, 1, 2, 3, 4);
+        check(TirePressure.find(old) == -1 && TirePressure.findOld(old) == 12, "old find " + TirePressure.findOld(old));
+        TirePressure o = new TirePressure();
+        check(o.applyOld(old, 12), "old applied");
+        eq(o.psi, "[36, 35, 22, 37]", "old psi");
+        eq(o.warn, "[0, 0, 1, 0]", "old warn");
+        check(TirePressure.findOld(bytes(0x05, 0x93, 0, 0, 36, 36, 36, 36)) == 2, "old at end");
+        check(TirePressure.findOld(bytes(0x05, 0x93, 0, 0, 36, 36, 36, 36, 0x55, 0)) == -1, "bad next id");
+        check(TirePressure.findOld(bytes(0x05, 0x93, 0, 0, 36, 36, 36, 36, 0x05, 0x93, 0, 0, 36, 36, 36, 36)) == -1, "ambiguous");
+        check(TirePressure.findOld(null) == -1 && TirePressure.findOld(new byte[5]) == -1, "old none");
+        TirePressure n = new TirePressure();
+        check(!n.applyOld(new byte[6], 0), "old not received");
+        check(!n.applyOld(bytes(0, 0x08, 36, 36, 36, 36), 0), "other unit");
+        check(!n.applyOld(bytes(0, 0, 24, 24, 25, 24), 0), "bar x10 is not psi");
+        check(!n.applyOld(bytes(0, 0, 36, 240, 36, 36), 0) && !n.applyOld(bytes(1, 2), 0) && !n.known(), "old rejected");
+        // 평균 연비: 단위별 km/L x10
+        check(StockHybrid.kmPerLiterX10(158, 0) == 158 && StockHybrid.kmPerLiterX10(63, 1) == 159
+                && StockHybrid.kmPerLiterX10(370, 2) == 157 && StockHybrid.kmPerLiterX10(446, 3) == 158, "economy units");
+        check(StockHybrid.kmPerLiterX10(1023, 0) == 0 && StockHybrid.kmPerLiterX10(0, 0) == 0 && StockHybrid.kmPerLiterX10(158, 9) == 0, "economy none");
         System.out.println("TPMS_PARSER_OK " + checks);
     }
 }

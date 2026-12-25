@@ -14000,7 +14000,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     readouts.hybridMode = typeof hybridInfo.mode === 'number' ? (HYBRID_MODE_NAMES[hybridInfo.mode] || '값 ' + hybridInfo.mode) : '';
     readouts.hybridSoc = typeof hybridInfo.soc === 'number' ? (hybridInfo.soc <= 8 ? hybridInfo.soc + ' / 8칸' : hybridInfo.soc + '%') : '';
     readouts.hybridMotorUse = num(hybridInfo.motorUse);
-    readouts.hybridAvgFuel = num(hybridInfo.avgFuel);
+    readouts.hybridAvgFuel = hybridInfo.avgFuel > 0 ? (hybridInfo.avgFuel / 10).toFixed(1) + ' km/L' : '';
     readouts.hybridTotalRange = typeof hybridInfo.totalRange === 'number' && hybridInfo.totalRange > 0 ? hybridInfo.totalRange + ' km' : '';
     readouts.hybridGasRange = typeof hybridInfo.gasRange === 'number' && hybridInfo.gasRange > 0 ? hybridInfo.gasRange + ' km' : '';
     readouts.hybridReady = hybridInfo.ready === 1 ? '켜짐' : hybridInfo.ready === 0 ? '꺼짐' : '';

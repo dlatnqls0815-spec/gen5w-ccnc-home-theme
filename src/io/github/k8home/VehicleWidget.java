@@ -56,7 +56,6 @@ public final class VehicleWidget extends NativeSplitWidget {
                 copy(hy, pick, "ready");
                 copy(hy, pick, "totalRange");
                 copy(hy, pick, "avgFuel");
-                copy(hy, pick, "instFuel");
                 o.put("hy", pick);
             }
         } catch (JSONException ignored) { }

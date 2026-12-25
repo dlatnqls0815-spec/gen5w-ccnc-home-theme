@@ -24,15 +24,15 @@ final class StockHybrid {
         0x6,  // HEV_SYSTEM_MODE: energy flow state 0..11
         0x19, // DISPLAY_SOC: battery display level
         0x5,  // ELECTRIC_MOTOR_USAGE
-        0x1,  // AVG_FCU
-        0x2,  // AVG_FCI
+        0x1,  // AVG_FCU: 평균 연비의 '단위'(0 km/L, 1 L/100km, 2 mpg, 3 mpg 영국)
+        0x2,  // AVG_FCI: 평균 연비 값 x10, 1023 = 아직 없음(출발 직후)
         0x8,  // ECO_LEVEL
         0x1a, // HEV_RDY
         0xa,  // GAS_DTE
         0xb,  // TOTAL_DTE
     };
     private static final String[] KEYS = {
-        "mode", "soc", "motorUse", "avgFuel", "instFuel", "eco", "ready", "gasRange", "totalRange"
+        "mode", "soc", "motorUse", "fuelUnit", "avgFuel", "eco", "ready", "gasRange", "totalRange"
     };
 
     private final Context app;
@@ -106,6 +106,9 @@ final class StockHybrid {
                     if (value >= 0) info.put(KEYS[i], value);
                 }
             }
+            // 1.0.163: 예전엔 단위(늘 0)를 평균 연비로, 진짜 평균 연비를 '순간 연비'로 잘못 읽었다. 화면은 km/L x10 만 받는다.
+            int fuel = info.optInt("avgFuel", -1);
+            if (fuel >= 0) info.put("avgFuel", kmPerLiterX10(fuel, info.optInt("fuelUnit", 0)));
             String err = failure;
             if (!err.isEmpty()) info.put("failure", err);
             putArray(info, "history", history);
@@ -114,6 +117,18 @@ final class StockHybrid {
             if (power >= 0) info.put("power", power);
         } catch (JSONException ignored) { }
         return info;
+    }
+
+    /** 순정 원값(x10)과 단위 → km/L x10. 값이 없으면 0. */
+    static int kmPerLiterX10(int raw, int unit) {
+        if (raw <= 0 || raw >= 1023) return 0;
+        switch (unit) {
+            case 0: return raw;
+            case 1: return (int) Math.round(10000.0 / raw);
+            case 2: return (int) Math.round(raw / 2.352145);
+            case 3: return (int) Math.round(raw / 2.824809);
+            default: return 0;
+        }
     }
 
     private static void putArray(JSONObject info, String key, int[] values) throws JSONException {

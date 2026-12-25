@@ -1,5 +1,21 @@
 # K8 Gen5W 홈
 
+## 1.0.164: 1.0.162(순정 ADAS 경로선·분할바 깜빡임) + 1.0.163(분할 차량정보 공기압·평균 연비) 합본 (2026-12-25, 실차 확인 전, 미푸시)
+- `claude/integrate-151` 에 1.0.162 를 커밋하고 `claude/tpms-econ-fix`(1.0.163)를 병합. 코드 충돌 없음(버전·이 문서만). 배포는 이 버전으로 하고 1.0.162·1.0.163 단독 묶음은 쓰지 않는다.
+- 검증·산출물: PC — `test_tire_pressure.py` 41, `test_hmg_split.py` 57/57, `test_projection_popup.py`, `test_map2d_store.py`, `top_status_check`, `vehicle.cjs`, c30_check 0, legacy_clamp, bar_guard 32화면, ar169 272, 실차 `_res` 31/31 경로 시험(41/44 복원·링크 93.98%, 1.0.162 와 같음). 에뮬레이터 — 설치·홈 실행 크래시 0, 차량 카드 `render_check` 126/126. 길안내·분할 여닫기 화면은 1.0.162 때 확인한 것이며 합본에서 다시 찍지 않았다.
+- **묶음 주의**: `build_nemesis.py` 에 `--split private/k8-overlay-bench/widgets-bench.zip` 을 빼먹으면 경고 없이 HMG 분할이 빠진 USB 가 만들어진다. **1.0.162·1.0.163 Home USB 가 그 상태라 쓰지 말 것.** 1.0.164 는 1.0.161 과 같은 모듈(`ab17a7d6`)을 넣었다.
+- 산출물 `deliverables/검수전/`: `k8home-1.0.164.apk`(393) `88312309…`, `Gen5W-ccNC-Home-NEMESIS-1.0.164-USB.zip` `f134d427…`, `Gen5W-ccNC-AllInOne-NEMESIS-1.0.164-USB.zip` `789a082d…`(지도·주차장은 1.0.161 과 동일).
+- 실차 확인할 것: 하이브리드 평균 연비, 네 바퀴 공기압(계기판 대조), 순정 경로선(`dest-route adas-ok`), 비-HMG 차 분할바 깜빡임.
+
+## 1.0.163: 분할 차량정보 — 공기압·평균 연비가 안 뜨던 문제 (2026-12-25, 워크트리 `wt/tpms-econ-fix` 브랜치 `claude/tpms-econ-fix`, 1.0.161 `2ef2c5a` 기준, 실차 확인 전, 미푸시)
+- **평균 연비(하이브리드)**: `HEVManager` 0x1 `AVG_FCU` 는 연비의 **단위**(0 km/L), 0x2 `AVG_FCI` 가 **평균 연비 값 x10** 이다. 예전 코드는 단위(늘 0)를 평균으로, 진짜 평균을 '순간 연비'로 읽었다. 근거: K8 실차 로그 11-23 에서 0x2 가 10초마다 0.1~0.8 씩만 변하고 정차 중 유지. 1023 = 아직 없음(출발 직후) → '–'.
+- **평균 연비(그 외 차)**: TMU `getEngineAverageFuelEconomy` 는 베뉴 로그에서 늘 0. 평균 신호가 없어 `tm_hscan_service.getCurrentFuelEconomy(0)` 를 '순간 연비'로 표시(실차 값 미확인). '이번 주행' 화면의 평균 연비는 하이브리드만 나온다.
+- **공기압(K8 등 CAN-FD)**: 순정 묶음의 0x03A1 이 아직 전부 0 이어도 '받음'으로 보고 `@hscan_mux` 대체 경로를 영영 막던 것을 고침. mux 번호는 묶음 레코드 수로 고른다(268 HEV 0xfc · 211 휘발유 0xc0 · 303 PHEV 0x118 · 307 EV 0xde, `com.infobank` CanGEN3*Message).
+- **공기압(베뉴 등 이전 세대)**: 0x0593 TPMS11(6바이트, 레코드 길이 2~8 혼합)을 새로 읽음. 예전엔 0x03A1·10바이트 고정만 봐서 절대 안 나왔다. 단위 0 이 아니거나 psi 로 확신 못 하면 '–'.
+- **주의**: 예전 진단 로그(`K8Diag trip`)의 `tire:[-1,..]` 는 공기압을 읽지 않고 끝낸 값이라 고장 증거가 아니다. 이제 읽고 원본 `tpmsRaw` 를 남긴다(`none size=N` 이면 그 차 묶음에 공기압이 없음).
+- 검사: `test_tire_pressure.py` 41, `render_check.py` 126/126, `vehicle.cjs`, bar_guard 32화면, c30_check 0, legacy_clamp, ar169 272, 에뮬레이터 설치·실행. `check_battery.cjs` 는 고치기 전 원본에서도 같은 자리에서 실패(이번 변경과 무관).
+- 산출물 `deliverables/검수전/`: `k8home-1.0.163.apk`(392) `264bedb4…`, `Gen5W-ccNC-Home-NEMESIS-1.0.163-USB.zip` `c78f52e1…`. 새 워크트리에서 빌드할 때는 `.build/k8-home.p12` 를 먼저 복사할 것(없으면 새 열쇠를 만들어 기존 테마 위에 설치되지 않는다).
+
 ## 1.0.162: K8 순정 ADAS 지도(`VIT_KOR_ADAS.hafaip`) 직접 순정 경로선 복원 + OSM 골목 브리지 + 비-HMG 분할바 깜빡임 차단 (2026-12-25, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
 - **MGR07 v12 실차 `_res` 파서 버그 수정 (`StockCenterRoute.java`)**:
   - 기존 `pointOffset` 고정값(`51`/`57`)으로 실차 K8 `_res` 31개 중 8개(25.8%)만 통과하던 문제를 `pointOffset = 37 + (b[after - 8] & 0xff)` 동적 계산(`43/47/51/55/57/59/65`, 기존 `51/57` 폴백 유지)으로 수정하고 `isUncertain()`의 `!= 51` 하드코딩을 제거해 **실차 31/31개(44/44 후보, 고유 링크 1,117개) 100% 통과**.

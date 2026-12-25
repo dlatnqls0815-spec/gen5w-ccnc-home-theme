@@ -127,10 +127,10 @@ final class VehicleRenderer {
         String econLbl = t("평균 연비", "Average", "Media");
         double dEcon = optNum(d, "econ", -1);
         double avgFuel = optNum(hy, "avgFuel", -1);
-        double instFuel = optNum(hy, "instFuel", -1);
+        double nowFuel = optNum(d, "econNow", -1);
         if (dEcon > 0 && dEcon < 100) econ = dEcon;
         else if (avgFuel > 0 && avgFuel < 1023) econ = avgFuel / 10.0;
-        else if (instFuel > 0 && instFuel < 1023) { econ = instFuel / 10.0; econLbl = t("순간 연비", "Current", "Actual"); }
+        else if (hy.optInt("ready", 0) != 1 && nowFuel > 0 && nowFuel < 100) { econ = nowFuel; econLbl = t("순간 연비", "Current", "Actual"); }
 
         double tminD = optNum(d, "tmin", -1);
         String tripTime = (tminD >= 0 && tminD < 6000)

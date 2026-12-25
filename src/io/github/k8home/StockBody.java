@@ -38,6 +38,8 @@ import java.lang.reflect.Method;
  *
  * 1.0.150 타이어(TPMS): 순정 tm_hscan_service 의 getOneTimeServiceData()(저장값 읽기)에서 CAN 0x03A1 을 찾아
  * 바퀴별 psi·저압 경고를 읽는다(TirePressure). 그 묶음이 없으면 @hscan_mux 의 같은 메시지(HEV fn 0x00fc)로 대신한다.
+ * 1.0.163: 순정이 아직 못 받은 레코드(전부 0)에 묶여 @hscan_mux 를 영영 안 쓰던 문제를 고치고, 베뉴 등 이전 세대(0x0593)와
+ * 휘발유·PHEV·전기차의 mux 번호를 더했다. 하이브리드가 아닌 차는 평균 연비 신호가 없어 순간 연비(getCurrentFuelEconomy)를 쓴다.
  * getTpmsPress/Temp 는 펌웨어에서 빈 배열만 돌려주는 껍데기라 쓰지 않는다.
  * 원본 8바이트는 바뀔 때 로그(K8StockBody "tpms raw")로 남겨 실차에서 계기판 숫자와 맞춰 볼 수 있게 한다.
  */
@@ -70,7 +72,8 @@ final class StockBody {
     private int hscanHead = -1, hscanTail = -1;
     private final TirePressure tire = new TirePressure();   // lock 안에서만
     private volatile boolean tireFromService;
-    private Method serviceData;
+    private Method serviceData, instantEconomy;
+    private volatile int muxTpms = -1;   // 차종을 확인하기 전에는 mux 공기압을 쓰지 않는다
     private String tireLogged = "";
     private int tireUnitRaw = -1;
     private Object usm;
@@ -86,7 +89,7 @@ final class StockBody {
     private volatile Method cylinderPressure;
     private int brake = -1;
     private boolean hscanWarned;
-    private double odo = -1, trip = -1, hscanTrip = -1, econ = -1;
+    private double odo = -1, trip = -1, hscanTrip = -1, econ = -1, econNow = -1;
     private int tmin = -1;
     private long driveTime = -1;
     private String failure = "";
@@ -252,6 +255,7 @@ final class StockBody {
                 else if (trip > 0) o.put("trip", trip);
                 if (tmin >= 0) o.put("tmin", tmin);
                 if (econ > 0) o.put("econ", econ);
+                if (econNow > 0) o.put("econNow", econNow);
                 if (driveTime > 0) o.put("driveTime", driveTime);
             }
         } catch (JSONException ignored) { }
@@ -336,16 +340,32 @@ final class StockBody {
 
     /** 순정 서비스가 저장해 둔 CAN 묶음을 읽는다(요청·송신 없음). */
     private void readTire() {
-        if (hscan == null || serviceData == null) return;
+        if (hscan == null || serviceData == null) { muxTpms = HscanLampParser.FN_TPMS_1; return; }
         try {
             byte[] all = (byte[]) serviceData.invoke(hscan);
             int at = TirePressure.find(all);
             String raw = at < 0 ? "none size=" + (all == null ? -1 : all.length) : HscanLampParser.hex(all, at);
+            if (at >= 0) {
+                if (TirePressure.hasPressure(all, at)) setTire(all, at, true);
+            } else {
+                at = TirePressure.findOld(all);
+                if (at >= 0) {
+                    raw = "0593 " + HscanLampParser.hex(all, at, 6);
+                    boolean diff;
+                    synchronized (lock) {
+                        int[] psi = tire.psi.clone(), warn = tire.warn.clone();
+                        diff = tire.applyOld(all, at)
+                                && (!java.util.Arrays.equals(psi, tire.psi) || !java.util.Arrays.equals(warn, tire.warn));
+                    }
+                    if (diff) kick();
+                }
+            }
+            muxTpms = TirePressure.muxCode(all);
             if (!raw.equals(tireLogged)) { tireLogged = raw; Log.i(TAG, "tpms service " + raw); }
-            if (at >= 0) setTire(all, at, true);
         } catch (Exception error) {
             if (!"error".equals(tireLogged)) Log.w(TAG, "tpms service unavailable: " + error.getClass().getSimpleName());
             tireLogged = "error";
+            muxTpms = HscanLampParser.FN_TPMS_1;
         }
     }
 
@@ -405,6 +425,7 @@ final class StockBody {
                     if (accLen + n > acc.length) accLen = 0;
                     System.arraycopy(rbuf, 0, acc, accLen, n);
                     accLen += n;
+                    parser.tpmsCode = muxTpms;
                     int consumed = parser.feed(acc, accLen);
                     if (consumed > 0) {
                         System.arraycopy(acc, consumed, acc, 0, accLen - consumed);
@@ -453,6 +474,7 @@ final class StockBody {
         static final int FN_TPMS_2 = 0x00fd;
         private static final long TPMS_LOG_MS = 5000;
 
+        int tpmsCode = FN_TPMS_1;   // 차종별 번호(TirePressure.muxCode), -1 = 모름
         boolean seenGen3;
         boolean seenBcm07;
         int head = -1;
@@ -471,9 +493,11 @@ final class StockBody {
             return "fc=" + (seenTpms1 ? hex(tpms1, 0) : "-") + " fd=" + (seenTpms2 ? hex(tpms2, 0) : "-");
         }
 
-        static String hex(byte[] b, int at) {
+        static String hex(byte[] b, int at) { return hex(b, at, 8); }
+
+        static String hex(byte[] b, int at, int count) {
             StringBuilder sb = new StringBuilder(24);
-            for (int i = 0; i < 8; i++) {
+            for (int i = 0; i < count; i++) {
                 if (i > 0) sb.append(' ');
                 int v = b[at + i] & 0xff;
                 sb.append(Character.forDigit(v >> 4, 16)).append(Character.forDigit(v & 15, 16));
@@ -525,12 +549,12 @@ final class StockBody {
                     tail = t;
                     dirty = true;
                 }
-            } else if (fn == FN_TPMS_1 && seenGen3) {
+            } else if (fn == tpmsCode && (seenGen3 || tpmsCode != FN_TPMS_1)) {
                 if (!seenTpms1) { tpmsRawChanged = true; tpmsDirty = true; }
                 seenTpms1 = true;
                 for (int i = 3; i < 8; i++) if (tpms1[i] != buf[p + i]) tpmsDirty = true;   // 0~2 는 CRC·카운터라 늘 바뀐다
                 copyRaw(tpms1, buf, p);
-            } else if (fn == FN_TPMS_2 && seenGen3) {
+            } else if (tpmsCode == FN_TPMS_1 && fn == FN_TPMS_2 && seenGen3) {
                 if (!seenTpms2) tpmsRawChanged = true;
                 seenTpms2 = true;
                 copyRaw(tpms2, buf, p);
@@ -563,6 +587,8 @@ final class StockBody {
             engineRunTime = getter(api, "getCarInfoEnginRunTime");
             if (engineRunTime == null) engineRunTime = getter(api, "getEngineRunningTime");
             serviceData = getter(api, "getOneTimeServiceData");
+            try { instantEconomy = api.getMethod("getCurrentFuelEconomy", byte.class); }
+            catch (NoSuchMethodException ignored) { instantEconomy = null; }
             try { odometer = api.getMethod("getOdometer", byte.class); }
             catch (NoSuchMethodException ignored) { odometer = null; }
             try { startOdometer = api.getMethod("getStartOdometer", byte.class); }
@@ -579,7 +605,10 @@ final class StockBody {
     static JSONObject readTrip(Context context) {
         StockBody body = new StockBody(context, null);
         body.readSlow(true);
-        return body.snapshot();
+        JSONObject o = body.snapshot();
+        try { o.put("tpmsRaw", body.tireLogged); }   // 진단 로그에서 공기압이 안 뜨는 이유를 바로 보게
+        catch (JSONException ignored) { }
+        return o;
     }
 
     private void readSlow() { readSlow(false); }
@@ -603,6 +632,11 @@ final class StockBody {
         }
         if (hscan != null && engineRunTime != null) {
             try { runSec = ((Number) engineRunTime.invoke(hscan)).longValue(); }
+            catch (Exception ignored) { }
+        }
+        double now = -1;
+        if (!tripOnly && hscan != null && instantEconomy != null) {
+            try { now = ((Number) instantEconomy.invoke(hscan, (byte) 0)).doubleValue(); }   // 0 = km/L
             catch (Exception ignored) { }
         }
         double tripDelta = (km > 0 && startKm > 0 && km >= startKm && (km - startKm) < 100000)
@@ -633,9 +667,10 @@ final class StockBody {
             trip = tripKm;
             tmin = runMin;
             econ = economy;
+            econNow = now > 0 && now < 100 ? Math.round(now * 10.0) / 10.0 : -1;
         }
-        if (tripOnly) return;
         readTire();
+        if (tripOnly) return;
         if (!micomMissing) {
             try {
                 if (micom == null) {
