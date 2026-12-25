@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-120 -120 240 240" width="240" height="240">
+<defs>
+<radialGradient id="halo" cx="50%" cy="50%" r="50%">
+  <stop offset="0.62" stop-color="#e62438" stop-opacity="0.34"/>
+  <stop offset="1" stop-color="#e62438" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="disc" cx="42%" cy="30%" r="72%">
+  <stop offset="0" stop-color="#272730"/>
+  <stop offset="0.65" stop-color="#131319"/>
+  <stop offset="1" stop-color="#08080c"/>
+</radialGradient>
+<linearGradient id="ring" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#ff384c"/>
+  <stop offset="0.55" stop-color="#e62438"/>
+  <stop offset="1" stop-color="#9e1220"/>
+</linearGradient>
+<linearGradient id="arrowL" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#ffffff"/>
+  <stop offset="1" stop-color="#e4e4e0"/>
+</linearGradient>
+<linearGradient id="arrowR" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#d2d2ce"/>
+  <stop offset="1" stop-color="#a8a8b0"/>
+</linearGradient>
+<linearGradient id="panda" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#22222a"/>
+  <stop offset="1" stop-color="#0a0a0e"/>
+</linearGradient>
+<linearGradient id="beam" x1="0" y1="1" x2="0" y2="0">
+  <stop offset="0" stop-color="#fff7db" stop-opacity="0.55"/>
+  <stop offset="1" stop-color="#fff7db" stop-opacity="0"/>
+</linearGradient>
+<filter id="sh" x="-40%" y="-40%" width="180%" height="180%">
+  <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000000" flood-opacity="0.65"/>
+</filter>
+<filter id="arrSh" x="-30%" y="-30%" width="160%" height="160%">
+  <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="0.65"/>
+</filter>
+</defs>
+
+<!-- Subtle outer crimson aura (controlled so it pops against crimson route line) -->
+<circle r="116" fill="url(#halo)"/>
+
+<!-- Main circular badge with dark separation ring -> crisp white ring -> crimson motorsport rim -->
+<g filter="url(#sh)">
+  <circle r="96" fill="#09090d"/>
+  <circle r="92" fill="url(#ring)"/>
+  <circle r="83" fill="#f5f5f2"/>
+  <circle r="79" fill="url(#disc)"/>
+</g>
+
+<!-- Subtle tachometer tick accents inside upper bezel -->
+<g stroke="#ffffff" stroke-opacity="0.24" stroke-width="2.2" stroke-linecap="round">
+  <line x1="-54" y1="-44" x2="-48" y2="-39"/>
+  <line x1="-32" y1="-62" x2="-28" y2="-55"/>
+  <line x1="32" y1="-62" x2="28" y2="-55"/>
+  <line x1="54" y1="-44" x2="48" y2="-39"/>
+</g>
+<g stroke="#e62438" stroke-opacity="0.78" stroke-width="2.8" stroke-linecap="round">
+  <line x1="65" y1="-22" x2="57" y2="-19"/>
+  <line x1="68" y1="2" x2="60" y2="2"/>
+  <line x1="62" y1="25" x2="55" y2="22"/>
+</g>
+
+<!-- Crisp high-contrast AE86 Panda-Trueno Manga Racing Arrow -->
+<g filter="url(#arrSh)">
+  <!-- Outer bold ink silhouette -->
+  <path d="M0,-64 L52,46 Q55,55 45,52 L0,29 L-45,52 Q-55,55 -52,46 Z"
+        fill="url(#arrowL)" stroke="#09090d" stroke-width="6" stroke-linejoin="round"/>
+  <!-- Right faceted metallic shading -->
+  <path d="M0,-60 L49,46 Q51,51 44,49 L0,26 Z" fill="url(#arrowR)"/>
+  <!-- AE86 Panda two-tone black belt across lower wing -->
+  <path d="M-36,15 L0,-2 L36,15 L44,33 L0,12 L-44,33 Z" fill="url(#panda)"/>
+  <!-- Twin crisp white pop-up highlight notches on leading edges -->
+  <path d="M-19,-26 L-8,-48 L-4,-45 L-14,-24 Z" fill="#ffffff" opacity="0.75"/>
+  <!-- Crimson racing centerline & twin tail accents -->
+  <line x1="0" y1="-52" x2="0" y2="-8" stroke="#e62438" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M-34,39 L-14,29 L-12,34 L-33,44 Z" fill="#ff2e42"/>
+  <path d="M34,39 L14,29 L12,34 L33,44 Z" fill="#ff2e42"/>
+</g>
+
+<!-- Top glass specular highlight -->
+<ellipse cx="-26" cy="-54" rx="30" ry="10" fill="#ffffff" opacity="0.22" transform="rotate(-26 -26 -54)"/>
+</svg>

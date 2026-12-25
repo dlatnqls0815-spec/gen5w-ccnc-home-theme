@@ -44,6 +44,10 @@ final class NaviInfoWatch {
     private static long routeDestAt, routeRemainAt, routeCalcAt, routeEpochAt;
     static final long ROUTE_DEST_TTL_MS = 6L * 3600L * 1000L;
     static final long ROUTE_REMAIN_FRESH_MS = 15000L;
+    // 1.0.144: 순정 맵매칭 현재 영구 도로 번호(CoNA "[RG][MM] P_id[<id>], P_dir[<0|1>]"). 약 3.5초마다 출력.
+    private static int curLinkId = -1, curLinkDir = -1;
+    private static long curLinkAt;
+    static final long CUR_LINK_FRESH_MS = 10000L;
 
     /** 1.0.43: 다음 회전 줄은 이 안에 찍힌 것만 쓴다(길안내 중 약 1초마다 찍힘). */
     // 1.0.65: 순정 차선 안내는 회전이 아닌 교차로(직진)에도 찍힌다(교차로마다 한 번, 약 150~700 m 앞).
@@ -155,7 +159,7 @@ final class NaviInfoWatch {
      */
     static final int LIST_MAX = 5;
     static final long LIST_FRESH_MS = 30L * 60L * 1000L;
-    private static int[] listIco = new int[0], listSd = new int[0], listAngle = new int[0];
+    private static int[] listIco = new int[0], listSd = new int[0], listAngle = new int[0], listOutAngle = new int[0];
     private static String[] listDn = new String[0];
     private static long listAt;
     private static int buildNext;   // 묶음 안에서 다음에 올 번호(2..5), 0 이면 묶음 밖
@@ -429,21 +433,22 @@ final class NaviInfoWatch {
 
             String alertPart = aKind + " " + aLimit + " " + aDist + " " + aOver;
             String destPart = destPart(now);
+            String linkPart = curLinkPart(now);
             if (tbtPart != null) {
                 int curIco = items ? tbtIco : clIco;
                 int nextIco = items ? (tbt2At > 0 && tbt2At >= tbtAt - 1500 ? tbt2Ico : -1) : clIco2;
                 return tbtPart + "\t" + alertPart + "\t" + listPart(curIco, nextIco, now)
                     + lanePart(curIco, items ? tbtRd : clDist, items ? tbtAt : clAt, now)
-                    + destPart;
+                    + destPart + linkPart;
             }
-            if (aKind != ALERT_NONE || !destPart.isEmpty()) {
-                return "ok -1 -1 0\t\t\t\t-1 -1\t" + alertPart + (destPart.isEmpty() ? "" : "\tL 0" + destPart);
+            if (aKind != ALERT_NONE || !destPart.isEmpty() || !linkPart.isEmpty()) {
+                return "ok -1 -1 0\t\t\t\t-1 -1\t" + alertPart + "\tL 0" + destPart + linkPart;
             }
             return "none";
         }
     }
 
-    /** 목록 줄 하나(typ:0|1 N, N=1..5)면 {N, ico, sd, angle} + dn, 아니면 null. */
+    /** 목록 줄 하나(typ:0|1 N, N=1..5)면 {N, ico, sd, angle, outAngle} + dn, 아니면 null. */
     static Object[] parseListItem(String line) {
         if (line == null) return null;
         int items = line.indexOf("[TBT][Items] typ:");
@@ -453,8 +458,10 @@ final class NaviInfoWatch {
         int n = intAt(line, t + 2, ' ');
         if (n < 1 || n > LIST_MAX) return null;
         int ico = field(line, items, "ico:"), sd = field(line, items, "sd:"), angle = field(line, items, "angle:");
+        int outAngle = field(line, items, "poi:");
+        if (outAngle < 0 || outAngle >= 360) outAngle = -1;
         if (ico < 0) return null;
-        return new Object[] { n, ico, sd, angle, text(line, items, " dn:") };
+        return new Object[] { n, ico, sd, angle, text(line, items, " dn:"), outAngle };
     }
 
     private static void feedListItem(String line, long now) {
@@ -466,6 +473,7 @@ final class NaviInfoWatch {
         synchronized (LOCK) {
             int ic = (Integer) it[1], sd = (Integer) it[2], an = (Integer) it[3];
             String dnStr = (String) it[4];
+            int oa = (Integer) it[5];
             if (n == 1) {
                 if (at < buildAt - 1000) return;   // 늦게 읽은 옛 묶음
                 buildAt = at;
@@ -474,10 +482,11 @@ final class NaviInfoWatch {
                 if (listIco.length >= 2 && listIco[0] == ic && listDn[0].equals(dnStr)) {
                     listSd[0] = sd;
                     listAngle[0] = an;
+                    listOutAngle[0] = oa;
                     listAt = at;
                     return;
                 }
-                setList(new int[] {ic}, new int[] {sd}, new int[] {an}, new String[] {dnStr}, 0, at);
+                setList(new int[] {ic}, new int[] {sd}, new int[] {an}, new int[] {oa}, new String[] {dnStr}, 0, at);
                 return;
             }
             if (n != buildNext || Math.abs(at - buildAt) > 1500) return;
@@ -485,17 +494,20 @@ final class NaviInfoWatch {
                 listIco[n - 1] = ic;
                 listSd[n - 1] = sd;
                 listAngle[n - 1] = an;
+                listOutAngle[n - 1] = oa;
                 listDn[n - 1] = dnStr;
                 listAt = at;
             } else {
                 if (listIco.length != n - 1) return;
-                int[] ico = java.util.Arrays.copyOf(listIco, n), sdArr = java.util.Arrays.copyOf(listSd, n), anArr = java.util.Arrays.copyOf(listAngle, n);
+                int[] ico = java.util.Arrays.copyOf(listIco, n), sdArr = java.util.Arrays.copyOf(listSd, n),
+                    anArr = java.util.Arrays.copyOf(listAngle, n), oaArr = java.util.Arrays.copyOf(listOutAngle, n);
                 String[] dn = java.util.Arrays.copyOf(listDn, n);
                 ico[n - 1] = ic;
                 sdArr[n - 1] = sd;
                 anArr[n - 1] = an;
+                oaArr[n - 1] = oa;
                 dn[n - 1] = dnStr;
-                setList(ico, sdArr, anArr, dn, 0, at);
+                setList(ico, sdArr, anArr, oaArr, dn, 0, at);
             }
             buildNext = n < LIST_MAX ? n + 1 : 0;
         }
@@ -506,17 +518,18 @@ final class NaviInfoWatch {
     private static boolean sameIco(int a, int b) { return a == b || (isDest(a) && isDest(b)); }
 
     /** LOCK 안에서: from 번째부터 남긴 목록으로 바꾼다. */
-    private static void setList(int[] ico, int[] sd, int[] angle, String[] dn, int from, long at) {
+    private static void setList(int[] ico, int[] sd, int[] angle, int[] outAngle, String[] dn, int from, long at) {
         int len = Math.max(0, ico.length - from);
         listIco = java.util.Arrays.copyOfRange(ico, from, from + len);
         listSd = java.util.Arrays.copyOfRange(sd, from, from + len);
         listAngle = java.util.Arrays.copyOfRange(angle, from, from + len);
+        listOutAngle = java.util.Arrays.copyOfRange(outAngle, from, from + len);
         listDn = java.util.Arrays.copyOfRange(dn, from, from + len);
         listAt = at;
     }
 
     /**
-     * LOCK 안에서: "L <개수>[;<ico>,<sd>,<angle>,<dn>]…" — 지금 회전(curIco)과 맞는 항목부터(앞 2개까지 건너뛸 수 있음).
+     * LOCK 안에서: "L <개수>[;<ico>,<sd>,<angle>,<dn>,<outAngle>]…" — 지금 회전(curIco)과 맞는 항목부터(앞 2개까지 건너뛸 수 있음).
      * 맞는 항목이 없거나 목록이 오래됐으면 "L 0"(앱은 예전처럼 첫 회전·그다음 회전만 쓴다).
      */
     static String listPart(int curIco, int nextIco, long now) {
@@ -533,7 +546,8 @@ final class NaviInfoWatch {
         StringBuilder b = new StringBuilder("L ").append(listIco.length - start);
         for (int j = start; j < listIco.length; j++) {
             String dn = listDn[j] == null ? "" : listDn[j].replace(';', ' ').replace(',', ' ').replace('\t', ' ');
-            b.append(';').append(listIco[j]).append(',').append(listSd[j]).append(',').append(listAngle[j]).append(',').append(dn);
+            b.append(';').append(listIco[j]).append(',').append(listSd[j]).append(',').append(listAngle[j])
+                .append(',').append(dn).append(',').append(j < listOutAngle.length ? listOutAngle[j] : -1);
         }
         return b.toString();
     }
@@ -673,6 +687,30 @@ final class NaviInfoWatch {
             dist = routeCalcMeters;
         }
         return "\tD " + routeDestLon360k + " " + routeDestLat360k + " " + routeWaypoints + " " + dist + " " + routeEpoch;
+    }
+
+    /** LOCK 안에서: "\tP <linkId> <dir>" (신선한 순정 맵매칭 영구 도로 번호가 없으면 ""). */
+    private static String curLinkPart(long now) {
+        if (curLinkId <= 0 || curLinkAt <= 0) return "";
+        long age = now - curLinkAt;
+        if (age > CUR_LINK_FRESH_MS || age < -2000L) return "";
+        return "\tP " + curLinkId + " " + curLinkDir;
+    }
+
+    /** CoNA "[RG][MM] P_id[<id>], P_dir[<dir>]" 줄이면 {linkId, dir(0|1|-1)}, 아니면 null. */
+    static int[] parseCurrentLink(String line) {
+        if (line == null || line.indexOf("[RG][MM]") < 0) return null;
+        int i = line.indexOf("P_id[");
+        if (i < 0) return null;
+        int id = intAt(line, i + 5, ']');
+        if (id <= 0) return null;
+        int dir = -1;
+        int d = line.indexOf("P_dir[", i + 5);
+        if (d >= 0) {
+            int v = intAt(line, d + 6, ']');
+            if (v == 0 || v == 1) dir = v;
+        }
+        return new int[] { id, dir };
     }
 
     /**
@@ -836,6 +874,19 @@ final class NaviInfoWatch {
 
     /** 읽은 줄 하나를 반영한다. */
     static void feed(String line, long now) {
+        int[] cl = parseCurrentLink(line);
+        if (cl != null) {
+            long at = lineWall(line, now);
+            long t = at > 0 ? at : now;
+            synchronized (LOCK) {
+                if (at <= 0 || at >= curLinkAt) {
+                    curLinkId = cl[0];
+                    curLinkDir = cl[1];
+                    curLinkAt = t;
+                }
+            }
+            return;
+        }
         if (feedRouteMeta(line, now)) return;
         int dn = parseDayNight(line);
         if (dn >= 0) {
@@ -870,7 +921,7 @@ final class NaviInfoWatch {
                 }
                 tbtAt = tbt2At = 0;
                 tbtRd = tbtIco = tbt2Ico = tbt2Sd = -1;
-                if (listIco.length > 0) setList(listIco, listSd, listAngle, listDn, 1, listAt);
+                if (listIco.length > 0) setList(listIco, listSd, listAngle, listOutAngle, listDn, 1, listAt);
                 buildNext = 0;
             }
             return;
@@ -1088,6 +1139,8 @@ final class NaviInfoWatch {
             routeDestLon360k = routeDestLat360k = routeWaypoints = routeEpoch = 0;
             routeRemainMeters = routeCalcMeters = -1;
             routeDestAt = routeRemainAt = routeCalcAt = routeEpochAt = 0;
+            curLinkId = curLinkDir = -1;
+            curLinkAt = 0;
             tbtIco = tbtRd = -1;
             lanes = "";
             laneAt = 0;
@@ -1096,7 +1149,7 @@ final class NaviInfoWatch {
             tbtPn = tbtDn = tbtTn = "";
             tbtAt = tbt2At = 0;
             tbt2Ico = tbt2Sd = -1;
-            listIco = listSd = listAngle = new int[0];
+            listIco = listSd = listAngle = listOutAngle = new int[0];
             listDn = new String[0];
             listAt = buildAt = 0;
             buildNext = 0;
@@ -1214,7 +1267,8 @@ final class NaviInfoWatch {
                             || line.indexOf("routePointMarkers") >= 0 || line.indexOf("setAllRoutePointMarkers") >= 0
                             || line.indexOf("m_byTotalDistance") >= 0 || line.indexOf("[MakeRawLvRouteInfo]") >= 0
                             || line.indexOf("[RemainDistance]") >= 0 || line.indexOf("totalDist [") >= 0
-                            || line.indexOf("onReRouteStatusUpdated") >= 0 || line.indexOf("VIT_END_ROUTESEARCH") >= 0) {
+                            || line.indexOf("onReRouteStatusUpdated") >= 0 || line.indexOf("VIT_END_ROUTESEARCH") >= 0
+                            || line.indexOf("[RG][MM]") >= 0) {
                         feed(line, System.currentTimeMillis());
                     }
                     if ((++n & 255) == 0 && !alive(myGen)) break;

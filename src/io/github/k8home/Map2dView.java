@@ -182,6 +182,15 @@ final class Map2dView extends View {
     private double destX, destY;
     private int destWaypoints, stockTotalMeters = -1, destRouteEpoch;
     private Map2dDestRoute.Plan destPlan;
+    private int ufiCachedSeq = -1;
+    private ExternalUfiRoute.Resolved ufiCachedResolved;
+    private final StockCenterRoute.Listener centerRouteListener = new StockCenterRoute.Listener() {
+        @Override public void onCenterRouteChanged() {
+            ufiCachedSeq = -1;
+            ufiCachedResolved = null;
+            if (hasDest && (guiding || turns != null)) scheduleDestRoute(true);
+        }
+    };
     private int destReqSeq;
     private int destInFlight;
     private long lastDestReqAt, lastCrossCheckAt;
@@ -219,11 +228,11 @@ final class Map2dView extends View {
         int car;
     }
 
-    // 1.0.66: 테마별 지도 색·차 표시(테마 선택은 index.html → K8Host.setHomeThemeStyle). 0 기본 ccNC · 1 크리스마스 · 2 카피바라 · 3 치즈냥 · 4 시티팝
-    static final int TH_NONE = 0, TH_XMAS = 1, TH_CAPY = 2, TH_CAT = 3, TH_CITY = 4;
-    private static final Pal[] PALS = new Pal[10];
+    // 1.0.66: 테마별 지도 색·차 표시(테마 선택은 index.html → K8Host.setHomeThemeStyle). 0 기본 ccNC · 1 크리스마스 · 2 카피바라 · 3 치즈냥 · 4 시티팝 · 5 이니셜D
+    static final int TH_NONE = 0, TH_XMAS = 1, TH_CAPY = 2, TH_CAT = 3, TH_CITY = 4, TH_INITIALD = 5;
+    private static final Pal[] PALS = new Pal[12];
     static {
-        for (int t = 0; t < 5; t++) {
+        for (int t = 0; t < 6; t++) {
             PALS[t * 2] = palette(true, t);
             PALS[t * 2 + 1] = palette(false, t);
         }
@@ -231,13 +240,17 @@ final class Map2dView extends View {
 
     static Pal pal(boolean day) { return pal(day, TH_NONE); }
 
-    static Pal pal(boolean day, int theme) { return PALS[Math.max(0, Math.min(4, theme)) * 2 + (day ? 0 : 1)]; }
+    static Pal pal(boolean day, int theme) {
+        if (theme == TH_INITIALD) day = false;
+        return PALS[Math.max(0, Math.min(5, theme)) * 2 + (day ? 0 : 1)];
+    }
 
     static int themeOf(String season) {
         if ("christmas".equals(season)) return TH_XMAS;
         if ("capybara".equals(season)) return TH_CAPY;
         if ("cheesecat".equals(season)) return TH_CAT;
         if ("citypop".equals(season)) return TH_CITY;
+        if ("initiald".equals(season)) return TH_INITIALD;
         return TH_NONE;
     }
 
@@ -298,6 +311,13 @@ final class Map2dView extends View {
                     p.routeCase = 0xFF8E2D6A; p.routeFill = 0xFFFF6FBF; p.arrowCase = 0xFF3A1D4E;
                 }
                 tint = day ? 0xFFA88AD8 : 0xFF7A6AC8;
+                break;
+            case TH_INITIALD:
+                // 1.0.143: 이니셜D 만화풍은 야간 전용(먹선 차콜 바탕 + 대비 보강 지형 + 크림슨 경로선)
+                p.land = 0xFF101015; p.forest = 0xFF17201C; p.park = 0xFF21302A; p.water = 0xFF1E3046;
+                p.bldg = 0xFF2E2E38; p.bldgEdge = 0xFF4A4A58; p.ink = 0xFFF5F5F2; p.haloC = 0xFF101015; p.roadInk = 0xFFDADAD6;
+                p.routeCase = 0xFF7A0E1A; p.routeFill = 0xFFFF3347; p.chevron = 0xFFFFFFFF; p.arrowCase = 0xFF101015;
+                tint = 0xFF2C2C34;
                 break;
             default:
                 return p;
@@ -454,6 +474,7 @@ final class Map2dView extends View {
         measureBold.setTypeface(Typeface.DEFAULT_BOLD);
         for (int i = 0; i < placed.length; i++) placed[i] = new RectF();   // 글자 자리 상자는 미리(그리는 중엔 안 만듦)
         for (int i = 0; i < 8; i++) { roadPaths[i] = new Path(); tunnelPaths[i] = new Path(); }
+        StockCenterRoute.addListener(centerRouteListener);
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -658,9 +679,54 @@ final class Map2dView extends View {
         } else if (route != null && routeReady) {
             if (Map2dRoute.hyp(toX - routeBuiltAtX, toY - routeBuiltAtY) * mpu >= 4.0) routeReady = false;
         }
+        // 2층 주행 자동 학습: 활성 커넥티드 경로가 있을 때만 백그라운드 스레드에 GPS 1점 전달
+        if (hasDest && guiding) {
+            final StockCenterRoute.ActiveRoute ar = StockCenterRoute.peekActive();
+            if (ar != null) {
+                final double fLat = lat, fLon = lon;
+                final float fHdg = heading;
+                final int fRem = stockTotalMeters;
+                routeWorker.post(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            RouteLinkLearner.of(getContext()).recordGps(ar, fLat, fLon, fHdg, fRem);
+                        } catch (Throwable ignored) {}
+                    }
+                });
+            }
+        }
         if (stats) logSnapFix(x, y, heading);
         if (DriveLog.on()) recordDrive(x, y, heading, mpu);
         invalidate();
+    }
+
+    // 1.0.144/1.0.161: 순정 [RG][MM] P_id 직결 학습 상태(UI 스레드 부담 방지용 중복 필터)
+    private int lastStockLinkId;
+    private double lastStockLinkLat, lastStockLinkLon;
+
+    /** 순정 맵매칭 현재 영구 도로 번호([RG][MM] P_id)를 받아 최신 GPS 와 1:1 S등급 학습한다. */
+    void setCurrentStockLink(final int linkId, final int dir) {
+        if (linkId <= 0 || !hasFix) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastFixAt > 5000L) return; // 오래된 GPS 와 잘못 묶이지 않게 5초 이내만
+        final double lat = Map2dData.latOf(toY);
+        final double lon = toX / Map2dData.WORLD * 360.0 - 180.0;
+        if (!(lat > 31.0 && lat < 40.0 && lon > 123.0 && lon < 133.0)) return;
+        if (linkId == lastStockLinkId
+                && StockCenterRoute.haversineMeters(lastStockLinkLat, lastStockLinkLon, lat, lon) < 30.0) {
+            return;
+        }
+        lastStockLinkId = linkId;
+        lastStockLinkLat = lat;
+        lastStockLinkLon = lon;
+        final float hdg = toH;
+        routeWorker.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    RouteLinkLearner.of(getContext()).recordDirectLink(linkId, dir, lat, lon, hdg);
+                } catch (Throwable ignored) {}
+            }
+        });
     }
 
     /** 1.0.156: 주행 기록을 켰을 때만(DriveLog). 움직일 때 1초에 한 줄, 그리는 선은 바뀔 때만. */
@@ -829,6 +895,15 @@ final class Map2dView extends View {
         destRouteEpoch = 0;
         destPlan = null;
         destPlanLogged = "";
+        ufiCachedSeq = -1;
+        ufiCachedResolved = null;
+        routeWorker.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    RouteLinkLearner.of(getContext()).onGuidanceEnded();
+                } catch (Throwable ignored) {}
+            }
+        });
         destReqSeq++;
         routeReady = false;
         routeBase = null;
@@ -882,12 +957,13 @@ final class Map2dView extends View {
         if (a == b) return true;
         if (a == null || b == null || a.length != b.length) return false;
         for (int i = 0; i < a.length; i++) {
-            if (a[i].kind != b[i].kind || a[i].meters != b[i].meters || a[i].inAngle != b[i].inAngle || !a[i].name.equals(b[i].name)) return false;
+            if (a[i].kind != b[i].kind || a[i].meters != b[i].meters || a[i].inAngle != b[i].inAngle || a[i].outAngle != b[i].outAngle || !a[i].name.equals(b[i].name)) return false;
         }
         return true;
     }
 
     void release() {
+        StockCenterRoute.removeListener(centerRouteListener);
         DriveLog.flush(null, true);
         worker.removeCallbacksAndMessages(null);
         routeWorker.removeCallbacksAndMessages(null);
@@ -1128,7 +1204,7 @@ final class Map2dView extends View {
 
     // 1.0.66 차 표시: tools/car_markers/*.svg 를 그린 고화질 그림(res/drawable-nodpi/k8_car_*.png).
     // 지도는 늘 진행 방향이 위라 돌리지 않고 그대로 붙인다. 둥근 표시는 SVG 98 = r, 썰매는 SVG 100 = r.
-    private static final String[] CAR_RES = { "k8_car_none", "k8_car_xmas", "k8_car_capy", "k8_car_cat", "k8_car_city" };
+    private static final String[] CAR_RES = { "k8_car_none", "k8_car_xmas", "k8_car_capy", "k8_car_cat", "k8_car_city", "k8_car_initiald" };
     private final Bitmap[] carBmp = new Bitmap[CAR_RES.length];
 
     private void drawCar(Canvas canvas, float x, float y, int h) {
@@ -1159,7 +1235,7 @@ final class Map2dView extends View {
 
     // 1.0.121 목적지(도착) 표시: tools/dest_markers/*.svg → res/drawable-nodpi/k8_dest_*.png(160×200, 핀 끝 = 아래 가운데 y 180).
     // 지도는 돌지만 표시는 늘 똑바로 세운다. 화면 밖이면 그리지 않는다. 차 표시가 위에 온다.
-    private static final String[] DEST_RES = { "k8_dest_none", "k8_dest_xmas", "k8_dest_capy", "k8_dest_cat", "k8_dest_city" };
+    private static final String[] DEST_RES = { "k8_dest_none", "k8_dest_xmas", "k8_dest_capy", "k8_dest_cat", "k8_dest_city", "k8_dest_initiald" };
     private final Bitmap[] destBmp = new Bitmap[DEST_RES.length];
     private final boolean[] destBmpTried = new boolean[DEST_RES.length];
     private final RectF destRect = new RectF();
@@ -2084,8 +2160,37 @@ final class Map2dView extends View {
             @Override public void run() {
                 Map2dDestRoute.Plan computed = null;
                 try {
-                    computed = Map2dDestRoute.compute(d, cx, cy, hdg, useH, mpu, dx, dy, wp, totM,
-                        tList, firstM, pref, prefCx, prefCy, ep, onRoad);
+                    double destLat = Map2dData.latOf(dy);
+                    double destLon = dx / Map2dData.WORLD * 360.0 - 180.0;
+                    StockCenterRoute.ActiveRoute ar = (wp == 0)
+                        ? StockCenterRoute.resolveForDestination(destLat, destLon, totM, -1) : null;
+                    double[] hintAnchors = null;
+                    if (ar != null && ar.candidate != null) {
+                        // 3층: 차에 외부 UFI_NETWORK.db 가 있을 때만 순정 좌표열 직접 조립
+                        long ufiT0 = System.currentTimeMillis();
+                        ExternalUfiRoute.Resolved ext = (ufiCachedSeq == ar.seq) ? ufiCachedResolved : null;
+                        if (ufiCachedSeq != ar.seq) {
+                            ext = ExternalUfiRoute.resolve(ar.candidate);
+                            ufiCachedSeq = ar.seq;
+                            ufiCachedResolved = ext;
+                        }
+                        if (ext != null) {
+                            computed = Map2dDestRoute.planFromExternalStrips(
+                                ext.strips, ext.matched, ext.total, ext.gaps, ext.lengthMeters,
+                                cx, cy, dx, dy, mpu,
+                                wp, totM, tList, firstM, ep, System.currentTimeMillis() - ufiT0);
+                        }
+                        // 2층: 외부 DB가 없거나 미매칭이면 주행 자동 학습 앵커 추출
+                        if (computed == null) {
+                            hintAnchors = RouteLinkLearner.of(getContext()).extractHintAnchors(
+                                ar.candidate.ids, cx, cy, dx, dy, mpu);
+                        }
+                    }
+                    // 2층(학습 앵커) → 1층(기존 1.0.140/1.0.154 TBT-유도 A*) 통합 계산
+                    if (computed == null) {
+                        computed = Map2dDestRoute.compute(d, cx, cy, hdg, useH, mpu, dx, dy, wp, totM,
+                            tList, firstM, pref, prefCx, prefCy, ep, onRoad, hintAnchors);
+                    }
                 } catch (Throwable t) {
                     Log.w(TAG, "dest-route failed", t);
                 }

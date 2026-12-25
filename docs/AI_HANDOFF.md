@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 1.0.161: 이니셜D 만화풍 테마 + `outAngle`·`P_id` 직결 학습·3층 `UFI_NETWORK.db` 자동 감지 통합 (2026-12-25, 실차 확인 전, 미공개)
+- 메인 폴더(`minimax/ccnc-settings`, `1.0.143~1.0.144` 작업본)에 따로 남아 있던 이니셜D 테마와 3가지 2D 지도 경로 개선을 `claude/integrate-151` 최신(`1.0.160`)에 병합:
+  - **이니셜D 만화풍 테마 (`initiald`, 야간 전용):** `assets/initiald/` 23개 자산(`tile-0..9.jpg`, `hub-*.jpg` 12장, `standby-art.webp`, `day/` 제외), `k8_car_initiald.png`·`k8_dest_initiald.png`, `tools/car_markers/initiald.svg`·`tools/dest_markers/initiald.svg`, `assets/index.html`·`assets/i18n.js`·`build.py`·`Map2dView.java`·`MapMotionView.java`·`theme_qa.cjs`·`top_status_check.cjs` 통합(`state.graphicStyle` 삭제 구조에 맞춰 `currentThemeTone()` 적용).
+  - **`outAngle` 진출 각도 추가:** `NaviInfoWatch.parseListItem`(`poi:` 파싱) → `HomeActivity` → `Map2dRoute.Turn.outAngle`(`beamSearch`·`scanWindow` 공용 `scoreJunction` 반영) → `Map2dDestRoute.GuideTurn` 반영.
+  - **`P_id` 직결 학습 (`learned_links.dat`):** `NaviInfoWatch.parseCurrentLink`(`CoNA "[RG][MM] P_id[<id>], P_dir[<0|1>]"`, `\tP <id> <dir>` 전달) + `StockCenterRoute` + `RouteLinkLearner`(S등급 직결 실측·C등급 시간비율 추정, `/sdcard/K8Home/map2d/learned_links.dat` 저장) + `Map2dView.setCurrentStockLink`/`recordGps`/`extractHintAnchors` + `Map2dDestRoute.computeViaHintAnchors` 통합(`1.0.154` `startRoadId`·`1.0.156` `DriveLog`와 공존).
+  - **3층 자동 감지 (선택):** `ExternalUfiRoute` + `Map2dDestRoute.planFromExternalStrips` 통합(차량 저장소에 호환 외부 `UFI_NETWORK.db` + `localroads`가 있을 때만 자동 감지, 없으면 2층 학습 앵커 → 1층 TBT-유도 A*로 폴백).
+- 검증(PC·에뮬레이터, **실차 미확인**):
+  - PC: `legacy_clamp`(0건), `c30_check`(0곳), `ar169_scale`(272 규칙), `bar_guard`(32개 화면 기준값 일치), `top_status_check`(이니셜D 야간 고정 포함 통과), `test_projection_popup.py`(`PROJECTION_POPUP_UNIT_OK`), 도우미 `NaviInfoWatch` `outAngle`·`P_id` 단위 테스트(`HELPER_MERGE_UNIT_OK`), APK 내 `assets/initiald/` 23개·`day/` 0개 확인.
+  - Android 4.4 에뮬레이터(`emulator-5590`, 1920x720): 이니셜D 테마 주간 요청 시 야간 고정(`initiald|night`), 4A-GE 타코미터·AE86 차 마커 2D 지도·설정 화면 실화면 캡처(`private/emu/v161/`), Android Auto 팝업 차단 회귀 확인(`EMU_161_UI_AND_AA_OK`), 도우미 ExSL 권한·USB 로그·주행 기록 시험(`helper_exsl_emu.py --package Gen5W-ccNC-Home-NEMESIS-1.0.161-USB.zip`) 통과.
+- 산출물(`deliverables/검수전/`, 로컬 커밋만 완료, 원격 푸시·배포·차량 설치 전): `k8home-1.0.161.apk`(versionCode `390`), `Gen5W-ccNC-Home-NEMESIS-1.0.161-USB.zip`, `Gen5W-ccNC-AllInOne-NEMESIS-1.0.161-USB.zip`.
+
 ## 1.0.160: Android Auto·CarPlay 곡 바뀜 오른쪽 순정 팝업 차단 보강 (2026-12-25, 실차 확인 전, 미공개)
 - 제보: Android Auto 사용 중 곡이 바뀔 때 오른쪽 순정 곡 바뀜/미디어 팝업이 튀어나옴(HMG 분할 훅이 꺼져 있거나 V040 등 미지원 환경에서 홈 앱 차단이 동작해야 함).
 - 원인 2가지(실차 `broadcasts_full.txt`·`2-blackbox.txt`·`ss.dump.txt` 확인):

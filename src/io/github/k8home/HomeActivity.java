@@ -216,15 +216,20 @@ public class HomeActivity extends Activity {
         Map2dRoute.Turn[] out = new Map2dRoute.Turn[n];
         try {
             for (int k = 0; k < n; k++) {
-                String[] f = items[k + 1].split(",", 4);
+                String[] f = items[k + 1].split(",", 5);
                 if (f.length < 4) return null;
                 int ic = Integer.parseInt(f[0].trim()), sd = Integer.parseInt(f[1].trim()), rawAn = Integer.parseInt(f[2].trim());
                 int inAngle = rawAn >= 0 && rawAn < 360 ? (rawAn + 180) % 360 : -1;
+                int outAngle = -1;
+                if (f.length >= 5) {
+                    int rawOut = Integer.parseInt(f[4].trim());
+                    if (rawOut >= 0 && rawOut < 360) outAngle = rawOut;
+                }
                 int layer = layerHintFor(ic);
                 String name = f[3].trim();
-                if (k == 0) out[0] = new Map2dRoute.Turn(MapMotionView.turnKindFor(ic, pn), firstMeters, name.isEmpty() ? dn : name, inAngle, layer);
+                if (k == 0) out[0] = new Map2dRoute.Turn(MapMotionView.turnKindFor(ic, pn), firstMeters, name.isEmpty() ? dn : name, inAngle, layer, outAngle);
                 else if (sd < 0) return null;
-                else out[k] = new Map2dRoute.Turn(MapMotionView.turnKindFor(ic, ""), sd, name, inAngle, layer);
+                else out[k] = new Map2dRoute.Turn(MapMotionView.turnKindFor(ic, ""), sd, name, inAngle, layer, outAngle);
             }
         } catch (NumberFormatException bad) {
             return null;
@@ -279,10 +284,12 @@ public class HomeActivity extends Activity {
                 mapMotion.setNextTurn(ico2, meters2);
                 String lanes = "";
                 String destField = "";
+                String linkField = "";
                 for (int pi = 7; pi < parts.length; pi++) {
                     String pf = parts[pi];
                     if (pf.startsWith("C ")) lanes = routeEnded ? "" : pf.substring(2);
                     else if (pf.startsWith("D ")) destField = routeEnded ? "" : pf.substring(2);
+                    else if (pf.startsWith("P ")) linkField = pf.substring(2);
                 }
                 mapMotion.setLanes(lanes);
                 if (map2dView != null) {
@@ -317,6 +324,16 @@ public class HomeActivity extends Activity {
                 }
                 // 1.0.139: 회전 목록을 먼저 반영한 뒤 목적지 경로를 설정해 첫 TBT-유도 탐색부터 5개 회전을 모두 사용한다.
                 if (map2dView != null) {
+                    if (!linkField.isEmpty()) {
+                        String[] lp = linkField.trim().split("\\s+");
+                        if (lp.length >= 1) {
+                            try {
+                                int lid = Integer.parseInt(lp[0]);
+                                int ldir = lp.length >= 2 ? Integer.parseInt(lp[1]) : -1;
+                                if (lid > 0) map2dView.setCurrentStockLink(lid, ldir);
+                            } catch (NumberFormatException ignored) {}
+                        }
+                    }
                     map2dView.setTurnList(list);
                     applyHelperDestRoute(destField, rs, routeEnded, list);
                 }

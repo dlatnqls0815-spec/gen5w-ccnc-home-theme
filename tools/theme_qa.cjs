@@ -115,7 +115,7 @@ async function main() {
     assert.equal(await p.locator('#trip-1').textContent(),'–');
     await p.evaluate(() => localStorage.clear());
     await p.reload();
-    for (const theme of ['none','christmas','capybara','cheesecat','citypop'])
+    for (const theme of ['none','christmas','capybara','cheesecat','citypop','initiald'])
     for (const tone of ['day','night']) for (const lang of ['ko','en','es']) {
       const key = [theme,tone,lang].join('-');
       await p.evaluate(([theme,tone,lang]) => {

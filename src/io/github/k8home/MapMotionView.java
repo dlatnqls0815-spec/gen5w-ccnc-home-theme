@@ -212,7 +212,7 @@ final class MapMotionView extends View {
     /** 1.0.46: 현재 테마(season)와 주간 톤(dayTone)을 반영해 카드·화살표·글자·좌측 단속 필 색상을 맞춘다. */
     void setThemeStyle(String season, boolean dayTone) {
         String s = season == null || season.isEmpty() ? "none" : season;
-        boolean d = !"none".equals(s) && dayTone;
+        boolean d = !"none".equals(s) && !"initiald".equals(s) && dayTone;
         if (s.equals(themeSeason) && d == themeDay) return;
         themeSeason = s;
         themeDay = d;
@@ -261,6 +261,11 @@ final class MapMotionView extends View {
                     0xD416122C, 0x554BB6C4, 0xFFEEF7FC, 0xFF96DCE2);
                 setLanePal(0xF016122C, 0x5E4BB6C4, 0xFF2B244B, 0xFF682D5C, 0xFFFF6FBF, 0xFF2C0922, 0xFFFFD8EE, 0xFF8E88B0);
             }
+        } else if ("initiald".equals(themeSeason)) {
+            // 1.0.143: 이니셜D 만화풍은 야간 전용 팔레트
+            setPal(0xFF16161B, 0xF20D0D11, 0x88E8E8E4, 0xFFFF364A, 0xFFE8E8E4, 0xFFF6F6F2, 0xFFDCDCD8, 0xFFA8A8B2,
+                0xDC121216, 0x80E8E8E4, 0xFFF6F6F2, 0xFFFF5264);
+            setLanePal(0xF2121216, 0x80E8E8E4, 0xFF26262E, 0xFF5A1A22, 0xFFE62438, 0xFFFFFFFF, 0xFFFFD8DC, 0xFF8E8E98);
         } else {
             // 기본 ccNC (순정 D-map_guidance 톤: 불투명 깊은 네이비 앞 카드 + 더 어두운 뒤 카드 + 하늘색 화살표)
             setPal(0xFF213042, 0xF2172330, 0x2EFFFFFF, 0xFF35BAEE, 0xFFDCE7F2, 0xFFFFFFFF, 0xFFE2ECF5, 0xFFB8C7D6,

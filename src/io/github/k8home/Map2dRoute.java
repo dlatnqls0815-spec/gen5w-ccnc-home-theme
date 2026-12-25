@@ -312,8 +312,12 @@ final class Map2dRoute {
             y += dy * length;
             left -= length;
             if (t.kind == MapMotionView.TURN_DEST || t.kind == MapMotionView.TURN_OTHER || t.kind == MapMotionView.TURN_NONE) break;
-            if (t.inAngle >= 0) heading = t.inAngle;
-            heading += turnDegrees(t.kind);
+            if (t.outAngle >= 0) {
+                heading = t.outAngle;
+            } else {
+                if (t.inAngle >= 0) heading = t.inAngle;
+                heading += turnDegrees(t.kind);
+            }
         }
     }
 
@@ -434,20 +438,24 @@ final class Map2dRoute {
      * layerHint = 고가(+1)·지하차도(-1)·일반(0).
      */
     static final class Turn {
-        final int kind, meters, inAngle, layerHint;
+        final int kind, meters, inAngle, layerHint, outAngle;
         final String name;
         /** 1.0.58: 공백 뺀 이름·도로 이름 꼴인가(경로 계산 때마다 다시 만들지 않게). */
         final String nameNorm;
         final boolean roadName;
         Turn(int kind, int meters, String name, int inAngle) {
-            this(kind, meters, name, inAngle, LAYER_NONE);
+            this(kind, meters, name, inAngle, LAYER_NONE, -1);
         }
         Turn(int kind, int meters, String name, int inAngle, int layerHint) {
+            this(kind, meters, name, inAngle, layerHint, -1);
+        }
+        Turn(int kind, int meters, String name, int inAngle, int layerHint, int outAngle) {
             this.kind = kind;
             this.meters = meters;
             this.name = name == null ? "" : name;
             this.inAngle = inAngle;
             this.layerHint = layerHint;
+            this.outAngle = (outAngle >= 0 && outAngle < 360) ? outAngle : -1;
             this.nameNorm = norm(this.name);
             this.roadName = isRoadNameNorm(this.nameNorm);
         }
@@ -1470,6 +1478,11 @@ final class Map2dRoute {
                     // 큰길에서 1차로 보조/측도로 빠지는 오탐 억제(이름 일치 시 제외)
                     if (!named && SCAN_NARROW_PEN > 0 && curCls <= 2 && oCls >= 4 && oLanes == 1) score += SCAN_NARROW_PEN;
                     if (inErr >= 0) score += inErr * 0.35;         // 1번 회전 진입 방위(angle1) 일치도
+                            if (t.outAngle >= 0) {
+                                float outErr = Math.abs(angleDiff(outH, t.outAngle));
+                                score += outErr * 0.55;                    // 1.0.144: 순정 진출 방위(outAngle) 직접 일치도
+                                if (!named && kind != MapMotionView.TURN_UTURN && outErr > 55f) score += 50;
+                            }
                     if (hasNextAngle) {
                         float nextErr = Math.abs(angleDiff(outH, nextTurn.inAngle));
                         score += nextErr * nextWeight;             // 2번 회전 진입 방위(angle2) 간접 검증

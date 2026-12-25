@@ -103,6 +103,10 @@ final class StockRoute {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
+            if (StockCenterRoute.ACTION_RESPONSE.equals(action)) {
+                if (!isInitialStickyBroadcast()) StockCenterRoute.onResponse(app, intent);
+                return;
+            }
             if (ILLUMINATE_ON.equals(action) || ILLUMINATE_OFF.equals(action)) {
                 boolean sticky = isInitialStickyBroadcast();
                 systemNight(ILLUMINATE_OFF.equals(action) ? 1 : 0, sticky, sticky ? "system (sticky)" : "system");
@@ -399,6 +403,7 @@ final class StockRoute {
         filter.addAction(StockNavigation.BOOT_END);
         filter.addAction(ILLUMINATE_ON);
         filter.addAction(ILLUMINATE_OFF);
+        filter.addAction(StockCenterRoute.ACTION_RESPONSE);
         Intent sticky = app.registerReceiver(receiver, filter);
         // 지금 주야간을 바로 채운다(같은 sticky 가 onReceive 로도 오지만 그건 다음 루프라 첫 화면이 옛 색으로 한 번 칠해진다).
         String stickyAction = sticky == null ? null : sticky.getAction();
@@ -646,6 +651,7 @@ final class StockRoute {
         endedAt = SystemClock.elapsedRealtime();
         validatedAt = 0;
         clearDetails();
+        StockCenterRoute.onGuidanceEnded();
         notifyListeners(false);
     }
 

@@ -973,16 +973,17 @@ final class Map2dDestRoute {
     private static final int MAX_GUIDED_EXPANDED = 32000;
 
     private static final class GuideTurn {
-        final int kind, inAngle, layerHint;
+        final int kind, inAngle, outAngle, layerHint;
         final double legM;
         final String nameNorm;
         final boolean roadName;
         final boolean isStraightLayer;
 
-        GuideTurn(int kind, double legM, int inAngle, int layerHint, String nameNorm, boolean roadName, boolean isStraightLayer) {
+        GuideTurn(int kind, double legM, int inAngle, int outAngle, int layerHint, String nameNorm, boolean roadName, boolean isStraightLayer) {
             this.kind = kind;
             this.legM = legM;
             this.inAngle = inAngle;
+            this.outAngle = outAngle;
             this.layerHint = layerHint;
             this.nameNorm = nameNorm;
             this.roadName = roadName;
@@ -1038,7 +1039,7 @@ final class Map2dDestRoute {
             if (leg > 15000.0) break;
             cumM += leg;
             if (cumM > Math.max(3000.0, straightM * 3.0 + 1800.0)) break;
-            buf[gn++] = new GuideTurn(k, leg, t.inAngle, t.layerHint, t.nameNorm, t.roadName,
+            buf[gn++] = new GuideTurn(k, leg, t.inAngle, t.outAngle, t.layerHint, t.nameNorm, t.roadName,
                 k == MapMotionView.TURN_STRAIGHT);
         }
         return gn == buf.length ? buf : Arrays.copyOf(buf, gn);
@@ -1510,10 +1511,14 @@ final class Map2dDestRoute {
                             boolean contradicts = curT.roadName && Map2dRoute.isRoadNameNorm(eNmN) && !named;
                             // 순정·OSM 둘 다 도로명(…로·…길)인데 서로 다른 도로면 오매칭 차단
                             if (contradicts) continue;
+                            float outErr = curT.outAngle >= 0 ? Math.abs(Map2dRoute.angleDiff(outB, curT.outAngle)) : -1f;
+                            // 1.0.144/1.0.161: 순정 진출 방위(outAngle)와 크게 어긋나는 갈래(다지 교차로·Y자 분기 오탐) 차단
+                            if (outErr >= 0f && !named && curT.kind != MapMotionView.TURN_UTURN && outErr > 58f) continue;
                             // 순정이 명확한 도로명을 요구하는데 무명 주차장/통로(cls>=6)로 빠지는 오매칭 억제
                             if (curT.roadName && !named && cls >= 6) {
-                                boolean nextAlign = nextT != null && nextT.inAngle >= 0 && nextT.legM <= 450.0
-                                    && Math.abs(Map2dRoute.angleDiff(outB, nextT.inAngle)) <= 20f;
+                                boolean nextAlign = (outErr >= 0f && outErr <= 22f)
+                                    || (nextT != null && nextT.inAngle >= 0 && nextT.legM <= 450.0
+                                        && Math.abs(Map2dRoute.angleDiff(outB, nextT.inAngle)) <= 20f);
                                 if (!nextAlign) continue;
                             }
                             float distErr = (float) Math.abs(legM - curT.legM);
@@ -1528,6 +1533,7 @@ final class Map2dDestRoute {
                                 + distErr * 0.08f
                                 + angErr * 0.04f
                                 + (inErr >= 0f ? inErr * 0.06f : 0f)
+                                + (outErr >= 0f ? outErr * 0.14f : 0f)
                                 + (named ? -11.0f : (curT.roadName ? 6.0f : 0f))
                                 + (cls >= 6 ? 8.0f : 0f)
                                 + nextPen;
@@ -1636,7 +1642,10 @@ final class Map2dDestRoute {
                                     if (curT.roadName && !named) continue;
                                     boolean hasNextIn = nextT != null && nextT.inAngle >= 0 && nextT.legM <= 600.0;
                                     float nextErr = hasNextIn ? Math.abs(Map2dRoute.angleDiff(outB, nextT.inAngle)) : -1f;
-                                    boolean nextOk = !curT.roadName && cls2 <= 4 && hasNextIn && nextErr <= 18f;
+                                    float outErr2 = curT.outAngle >= 0 ? Math.abs(Map2dRoute.angleDiff(outB, curT.outAngle)) : -1f;
+                                    if (outErr2 >= 0f && !named && curT.kind != MapMotionView.TURN_UTURN && outErr2 > 55f) continue;
+                                    boolean nextOk = !curT.roadName && cls2 <= 4
+                                        && ((hasNextIn && nextErr <= 18f) || (outErr2 >= 0f && outErr2 <= 18f));
                                     if (!named && !nextOk) continue;
                                     if (named && hasNextIn && nextErr > 65f) continue;
 
@@ -1649,6 +1658,7 @@ final class Map2dDestRoute {
                                         + distErr * 0.08f
                                         + angErr * 0.04f
                                         + (inErr >= 0f ? inErr * 0.06f : 0f)
+                                        + (outErr2 >= 0f ? outErr2 * 0.14f : 0f)
                                         + (named ? -11.0f : 0f)
                                         + (hasNextIn ? nextErr * 0.08f : 0f);
                                     if (stageCost < 0.5f) stageCost = 0.5f;
@@ -1904,7 +1914,7 @@ final class Map2dDestRoute {
             Map2dRoute.Turn[] turns, int firstMetersOverride,
             Map2dRoute.Result tracePrefix, double traceCx, double traceCy, int routeEpoch) {
         return compute(data, cx, cy, headingDeg, useHeading, mpu, destX, destY, waypointCount, stockTotalMeters,
-            turns, firstMetersOverride, tracePrefix, traceCx, traceCy, routeEpoch, -1);
+            turns, firstMetersOverride, tracePrefix, traceCx, traceCy, routeEpoch, -1, null);
     }
 
     /**
@@ -1915,6 +1925,20 @@ final class Map2dDestRoute {
             double destX, double destY, int waypointCount, int stockTotalMeters,
             Map2dRoute.Turn[] turns, int firstMetersOverride,
             Map2dRoute.Result tracePrefix, double traceCx, double traceCy, int routeEpoch, int startRoadId) {
+        return compute(data, cx, cy, headingDeg, useHeading, mpu, destX, destY, waypointCount, stockTotalMeters,
+            turns, firstMetersOverride, tracePrefix, traceCx, traceCy, routeEpoch, startRoadId, null);
+    }
+
+    /**
+     * 1.0.161: startRoadId(1.0.154) + 학습된 영구 도로 앵커(hintAnchors: [wx0, wy0, hdg0, ...]) 통합 진입점.
+     * - 학습 앵커를 통과한 경로가 순정 바로 앞 회전과 모순되지 않으면 learned-ok 로 채택한다.
+     * - 앵커가 없거나 모순되면 기존 1.0.140/1.0.154 엔진(direct → guidedAstar → trace/turn)으로 안전 폴백한다.
+     */
+    static Plan compute(Map2dData data, double cx, double cy, float headingDeg, boolean useHeading, double mpu,
+            double destX, double destY, int waypointCount, int stockTotalMeters,
+            Map2dRoute.Turn[] turns, int firstMetersOverride,
+            Map2dRoute.Result tracePrefix, double traceCx, double traceCy, int routeEpoch, int startRoadId,
+            double[] hintAnchors) {
         long t0 = System.currentTimeMillis();
         if (data == null || mpu <= 0) return null;
         double straightM = Map2dRoute.hyp(destX - cx, destY - cy) * mpu;
@@ -1927,6 +1951,13 @@ final class Map2dDestRoute {
         int startNode = onRoad >= 0 ? onRoad : nearestNode(g, cx, cy, 120.0 / mpu, headingDeg, useHeading);
         int goalNode = nearestNode(g, destX, destY, 150.0 / mpu, 0f, false);
         if (startNode < 0 || goalNode < 0) return null;
+
+        // 0) 2층 안전망: 주행 자동 학습으로 확보된 경유 앵커가 있으면 순정 도로 순서를 우선 복원한다.
+        if (hintAnchors != null && hintAnchors.length >= 3) {
+            Plan learned = computeViaHintAnchors(g, startNode, goalNode, cx, cy, destX, destY, headingDeg, useHeading,
+                mpu, waypointCount, stockTotalMeters, turns, firstMetersOverride, routeEpoch, hintAnchors, t0);
+            if (learned != null) return learned;
+        }
 
         // 1) 현재 위치 → 목적지 직접 길찾기
         PathNodes direct = astar(g, startNode, goalNode, mpu, headingDeg, useHeading);
@@ -2086,5 +2117,191 @@ final class Map2dDestRoute {
             + "m t=" + c1.matchedTurns + "/" + c1.checkedTurns + " wp=" + waypointCount + " " + elapsed + "ms";
         return new Plan(cx, cy, destX, destY, directPts, direct.names, 0, direct.totalMeters,
             c1.firstTurnPt, false, false, waypointCount, routeEpoch, sumPred, elapsed);
+    }
+
+    /** 2층: 학습된 경유 앵커(worldX, worldY, heading)를 순서대로 연결해 순정 도로망을 복원한다. */
+    private static Plan computeViaHintAnchors(CorridorGraph g, int startNode, int goalNode,
+            double cx, double cy, double destX, double destY, float headingDeg, boolean useHeading,
+            double mpu, int waypointCount, int stockTotalMeters,
+            Map2dRoute.Turn[] turns, int firstMetersOverride, int routeEpoch,
+            double[] hintAnchors, long t0) {
+        int anchorCount = hintAnchors.length / 3;
+        int[] viaNodes = new int[anchorCount + 2];
+        float[] viaHdg = new float[anchorCount + 2];
+        boolean[] viaUseH = new boolean[anchorCount + 2];
+        int vn = 0;
+        viaNodes[vn] = startNode;
+        viaHdg[vn] = headingDeg;
+        viaUseH[vn] = useHeading;
+        vn++;
+        for (int i = 0; i < anchorCount; i++) {
+            double ax = hintAnchors[i * 3];
+            double ay = hintAnchors[i * 3 + 1];
+            float ah = (float) hintAnchors[i * 3 + 2];
+            int node = nearestNode(g, ax, ay, 95.0 / mpu, ah, true);
+            if (node < 0 || node == viaNodes[vn - 1] || node == goalNode) continue;
+            viaNodes[vn] = node;
+            viaHdg[vn] = ah;
+            viaUseH[vn] = true;
+            vn++;
+        }
+        if (vn < 2) return null; // 유효한 경유 앵커 없음 → 기본 엔진으로
+        viaNodes[vn] = goalNode;
+        viaHdg[vn] = 0f;
+        viaUseH[vn] = false;
+        vn++;
+
+        int[] allNodes = new int[128];
+        String[] allNames = new String[128];
+        int totalN = 0;
+        double totalM = 0.0;
+        int usedAnchors = 0;
+
+        int curNode = viaNodes[0];
+        float curHdg = viaHdg[0];
+        boolean curUseH = viaUseH[0];
+        int prevNode = curNode;
+        float prevHdg = curHdg;
+        boolean prevUseH = curUseH;
+        int prevTotalN = 0;
+        double prevTotalM = 0.0;
+        int prevUsedAnchors = 0;
+
+        for (int seg = 1; seg < vn; seg++) {
+            if (System.currentTimeMillis() - t0 > 120L) return null; // 저사양 차량 CPU 보호
+            int nextNode = viaNodes[seg];
+            if (nextNode == curNode) continue;
+            boolean isFinal = (seg == vn - 1);
+            PathNodes part = astar(g, curNode, nextNode, mpu, curHdg, curUseH);
+            boolean finalBad = false;
+            if (isFinal && part != null && part.nodes.length >= 2) {
+                double finStraightM = Map2dRoute.hyp(g.nodeX[nextNode] - g.nodeX[curNode], g.nodeY[nextNode] - g.nodeY[curNode]) * mpu;
+                if (part.totalMeters > Math.max(finStraightM * 2.2 + 220.0, 450.0)) finalBad = true;
+            }
+            if (part == null || part.nodes.length < 2 || finalBad) {
+                if (!isFinal) continue;
+                // 최종 목적지 연결 실패 또는 과도한 유턴 시 방금 붙인 마지막 앵커 1개를 롤백하고 직전 정상 앵커에서 목적지로 연결
+                if (prevNode == curNode || prevUsedAnchors <= 0) return null;
+                curNode = prevNode;
+                curHdg = prevHdg;
+                curUseH = prevUseH;
+                totalN = prevTotalN;
+                totalM = prevTotalM;
+                usedAnchors = prevUsedAnchors;
+                part = astar(g, curNode, nextNode, mpu, curHdg, curUseH);
+                if (part == null || part.nodes.length < 2) return null;
+            }
+            // 중간 앵커가 반대편 일방차선·막다른 길에 찍혀 크게 유턴·우회하면 그 앵커만 버린다.
+            if (!isFinal) {
+                double segStraightM = Map2dRoute.hyp(g.nodeX[nextNode] - g.nodeX[curNode], g.nodeY[nextNode] - g.nodeY[curNode]) * mpu;
+                if (part.totalMeters > Math.max(segStraightM * 2.2 + 220.0, 450.0)) continue;
+                double curToGoalM = Map2dRoute.hyp(g.nodeX[goalNode] - g.nodeX[curNode], g.nodeY[goalNode] - g.nodeY[curNode]) * mpu;
+                double nextToGoalM = Map2dRoute.hyp(g.nodeX[goalNode] - g.nodeX[nextNode], g.nodeY[goalNode] - g.nodeY[nextNode]) * mpu;
+                if (nextToGoalM > curToGoalM + 200.0) continue;
+                // 정상 앵커 확정 전 직전 상태 저장 (최종 구간 실패 시 1단계 롤백용)
+                prevNode = curNode;
+                prevHdg = curHdg;
+                prevUseH = curUseH;
+                prevTotalN = totalN;
+                prevTotalM = totalM;
+                prevUsedAnchors = usedAnchors;
+            }
+            int fromIdx = (totalN == 0) ? 0 : 1;
+            int add = part.nodes.length - fromIdx;
+            if (totalN + add > allNodes.length) {
+                int nc = Math.max(totalN + add, allNodes.length * 2);
+                allNodes = Arrays.copyOf(allNodes, nc);
+                allNames = Arrays.copyOf(allNames, nc);
+            }
+            System.arraycopy(part.nodes, fromIdx, allNodes, totalN, add);
+            System.arraycopy(part.names, fromIdx, allNames, totalN, add);
+            totalN += add;
+            totalM += part.totalMeters;
+            curNode = nextNode;
+            int pn = part.nodes.length;
+            curHdg = Map2dRoute.bearing(
+                g.nodeX[part.nodes[pn - 2]], g.nodeY[part.nodes[pn - 2]],
+                g.nodeX[part.nodes[pn - 1]], g.nodeY[part.nodes[pn - 1]]);
+            curUseH = true;
+            if (!isFinal) usedAnchors++;
+        }
+        if (totalN < 2 || usedAnchors <= 0) return null;
+        // 낡은 학습 앵커로 인해 경로가 비정상적으로 우회하면 거절
+        if (stockTotalMeters > 0 && totalM > Math.max(stockTotalMeters * 1.30 + 300.0, stockTotalMeters + 500.0)) {
+            return null;
+        }
+        int[] nodesTrim = Arrays.copyOf(allNodes, totalN);
+        String[] namesTrim = Arrays.copyOf(allNames, totalN);
+        float[] pts = toRelativePts(g, nodesTrim, cx, cy);
+        CheckResult chk = crossCheck(pts, namesTrim, totalM, stockTotalMeters,
+            turns, firstMetersOverride, waypointCount, mpu);
+        // 순정 바로 앞 회전과 정면 모순이면 안전 폴백
+        if (chk.checkedTurns > 0 && (chk.firstMissed || chk.matchedTurns == 0)) return null;
+        long elapsed = System.currentTimeMillis() - t0;
+        String sum = "learned-ok " + Math.round(totalM) + "m/" + stockTotalMeters
+            + "m a=" + usedAnchors + " t=" + chk.matchedTurns + "/" + chk.checkedTurns + " " + elapsed + "ms";
+        return new Plan(cx, cy, destX, destY, pts, namesTrim, totalN, totalM,
+            chk.firstTurnPt, true, true, waypointCount, routeEpoch, sum, elapsed);
+    }
+
+    /** 3층: 외부 UFI_NETWORK.db 에서 조립한 순정 좌표열(strips)을 Map2dDestRoute.Plan 으로 변환한다. */
+    static Plan planFromExternalStrips(java.util.List<double[][]> strips, int matched, int total,
+            int gaps, double lengthMeters, double cx, double cy,
+            double destX, double destY, double mpu, int waypointCount, int stockTotalMeters,
+            Map2dRoute.Turn[] turns, int firstMetersOverride, int routeEpoch, long computeMs) {
+        if (strips == null || strips.isEmpty() || mpu <= 0) return null;
+        // 현재 차 위치에 가장 가까운 strip 부터 순서대로 하나의 연속 표시선으로 정리(단, 80m 넘는 단절은 현 위치 strip 우선)
+        int bestStrip = 0;
+        double bestDist = Double.MAX_VALUE;
+        for (int s = 0; s < strips.size(); s++) {
+            double[][] st = strips.get(s);
+            if (st == null || st.length < 2) continue;
+            for (int i = 0; i < st.length; i++) {
+                double wx = Map2dData.unitX(st[i][0]);
+                double wy = Map2dData.unitY(st[i][1]);
+                double d = Map2dRoute.hyp(wx - cx, wy - cy) * mpu;
+                if (d < bestDist) { bestDist = d; bestStrip = s; }
+            }
+        }
+        // 차 위치와 250m 이상 떨어진 엉뚱한 경로면 사용하지 않음
+        if (bestDist > 250.0) return null;
+
+        int totalPts = 0;
+        for (int s = bestStrip; s < strips.size(); s++) {
+            double[][] st = strips.get(s);
+            if (st != null && st.length >= 2) totalPts += st.length;
+        }
+        if (totalPts < 2) return null;
+
+        float[] pts = new float[totalPts * 2];
+        int k = 0;
+        double prevWx = 0, prevWy = 0;
+        for (int s = bestStrip; s < strips.size(); s++) {
+            double[][] st = strips.get(s);
+            if (st == null || st.length < 2) continue;
+            if (k > 0) {
+                double firstWx = Map2dData.unitX(st[0][0]);
+                double firstWy = Map2dData.unitY(st[0][1]);
+                if (Map2dRoute.hyp(firstWx - prevWx, firstWy - prevWy) * mpu > 80.0) break; // 끊긴 구간은 임의 직선 연결 금지
+            }
+            for (int i = 0; i < st.length; i++) {
+                double wx = Map2dData.unitX(st[i][0]);
+                double wy = Map2dData.unitY(st[i][1]);
+                if (k > 0 && Map2dRoute.hyp(wx - prevWx, wy - prevWy) * mpu < 0.2) continue;
+                pts[k * 2] = (float) (wx - cx);
+                pts[k * 2 + 1] = (float) (wy - cy);
+                prevWx = wx;
+                prevWy = wy;
+                k++;
+            }
+        }
+        if (k < 2) return null;
+        float[] trimmed = (k * 2 == pts.length) ? pts : Arrays.copyOf(pts, k * 2);
+        CheckResult chk = crossCheck(trimmed, null, lengthMeters, stockTotalMeters,
+            turns, firstMetersOverride, waypointCount, mpu);
+        String sum = "ufi-ok " + Math.round(lengthMeters) + "m/" + stockTotalMeters
+            + "m links=" + matched + "/" + total + " gaps=" + gaps + " " + computeMs + "ms";
+        return new Plan(cx, cy, destX, destY, trimmed, null, k, lengthMeters,
+            chk.firstTurnPt, true, false, waypointCount, routeEpoch, sum, computeMs);
     }
 }

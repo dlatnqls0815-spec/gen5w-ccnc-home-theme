@@ -111,21 +111,26 @@ def build(sdk, jdk, output):
                 apk.write(art, "assets/xmas/day/" + art.name)
             for art in sorted(xmas_day.glob("hub-*.jpg")):
                 apk.write(art, "assets/xmas/day/" + art.name)
-            # test143~146 일러스트 테마 에셋(야간 + 주간 day/ 카드 포함).
-            for theme_name in ("capybara", "cheesecat", "citypop"):
+            # test143~146 일러스트 테마 에셋(야간 + 주간 day/ 카드 포함). initiald 는 야간 전용(tile-0..9, day/ 제외).
+            for theme_name in ("capybara", "cheesecat", "citypop", "initiald"):
                 theme_dir = ROOT / "assets" / theme_name
-                for i in range(9):
+                night_only = theme_name == "initiald"
+                tile_count = 10 if night_only else 9
+                for i in range(tile_count):
                     art = theme_dir / f"tile-{i}.jpg"
                     if not art.is_file():
                         raise FileNotFoundError(f"Missing {theme_name} tile asset: {art}")
                     apk.write(art, f"assets/{theme_name}/" + art.name)
-                for sname in ("standby-art.webp", "standby-day.webp"):
+                standby_names = ("standby-art.webp",) if night_only else ("standby-art.webp", "standby-day.webp")
+                for sname in standby_names:
                     theme_standby = theme_dir / sname
                     if not theme_standby.is_file():
                         raise FileNotFoundError(f"Missing {theme_name} standby asset: {theme_standby}")
                     apk.write(theme_standby, f"assets/{theme_name}/" + theme_standby.name)
                 for art in sorted(theme_dir.glob("hub-*.jpg")):
                     apk.write(art, f"assets/{theme_name}/" + art.name)
+                if night_only:
+                    continue
                 day_dir = theme_dir / "day"
                 for i in range(9):
                     art = day_dir / f"tile-{i}.jpg"

@@ -81,11 +81,12 @@ async function check(browser, source, legacy, before) {
       }
       near(clock.right, shell.classList.contains('in-navi') ? 1878 : 1898);
     }
-    for (const season of ['none','christmas','capybara','cheesecat','citypop']) {
+    for (const season of ['none','christmas','capybara','cheesecat','citypop','initiald']) {
       k.setSeasonTheme(season);
       for (const mode of ['day','night']) {
         k.setThemeLightMode(mode);
-        if (shell.dataset.season !== season || (season !== 'none' && shell.dataset.themeTone !== mode)) throw Error(season + mode);
+        const expectTone = season === 'initiald' ? 'night' : mode;
+        if (shell.dataset.season !== season || (season !== 'none' && shell.dataset.themeTone !== expectTone)) throw Error(season + mode + ' got ' + shell.dataset.themeTone);
         for (const clock24 of [true, false]) {
           k.systemSettingsChanged(JSON.stringify({clock24}), '{}');
           if (document.getElementById('clock-text').textContent !== (clock24 ? '20:50' : '8:50PM')) throw Error('시간 형식');
