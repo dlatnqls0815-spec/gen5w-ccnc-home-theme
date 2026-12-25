@@ -1,5 +1,15 @@
 # K8 Gen5W 홈
 
+## 1.0.163: 분할 차량정보 — 공기압·평균 연비가 안 뜨던 문제 (2026-12-25, 워크트리 `wt/tpms-econ-fix` 브랜치 `claude/tpms-econ-fix`, 1.0.161 `2ef2c5a` 기준, 실차 확인 전, 미푸시)
+- **1.0.162(순정 ADAS 경로선, `wt/integrate-151` 미커밋)는 들어 있지 않다.** 그쪽이 커밋되면 합칠 것(겹치는 파일은 `AndroidManifest.xml`·`assets/index.html`·이 문서뿐).
+- **평균 연비(하이브리드)**: `HEVManager` 0x1 `AVG_FCU` 는 연비의 **단위**(0 km/L), 0x2 `AVG_FCI` 가 **평균 연비 값 x10** 이다. 예전 코드는 단위(늘 0)를 평균으로, 진짜 평균을 '순간 연비'로 읽었다. 근거: K8 실차 로그 11-23 에서 0x2 가 10초마다 0.1~0.8 씩만 변하고 정차 중 유지. 1023 = 아직 없음(출발 직후) → '–'.
+- **평균 연비(그 외 차)**: TMU `getEngineAverageFuelEconomy` 는 베뉴 로그에서 늘 0. 평균 신호가 없어 `tm_hscan_service.getCurrentFuelEconomy(0)` 를 '순간 연비'로 표시(실차 값 미확인). '이번 주행' 화면의 평균 연비는 하이브리드만 나온다.
+- **공기압(K8 등 CAN-FD)**: 순정 묶음의 0x03A1 이 아직 전부 0 이어도 '받음'으로 보고 `@hscan_mux` 대체 경로를 영영 막던 것을 고침. mux 번호는 묶음 레코드 수로 고른다(268 HEV 0xfc · 211 휘발유 0xc0 · 303 PHEV 0x118 · 307 EV 0xde, `com.infobank` CanGEN3*Message).
+- **공기압(베뉴 등 이전 세대)**: 0x0593 TPMS11(6바이트, 레코드 길이 2~8 혼합)을 새로 읽음. 예전엔 0x03A1·10바이트 고정만 봐서 절대 안 나왔다. 단위 0 이 아니거나 psi 로 확신 못 하면 '–'.
+- **주의**: 예전 진단 로그(`K8Diag trip`)의 `tire:[-1,..]` 는 공기압을 읽지 않고 끝낸 값이라 고장 증거가 아니다. 이제 읽고 원본 `tpmsRaw` 를 남긴다(`none size=N` 이면 그 차 묶음에 공기압이 없음).
+- 검사: `test_tire_pressure.py` 41, `render_check.py` 126/126, `vehicle.cjs`, bar_guard 32화면, c30_check 0, legacy_clamp, ar169 272, 에뮬레이터 설치·실행. `check_battery.cjs` 는 고치기 전 원본에서도 같은 자리에서 실패(이번 변경과 무관).
+- 산출물 `deliverables/검수전/`: `k8home-1.0.163.apk`(392) `264bedb4…`, `Gen5W-ccNC-Home-NEMESIS-1.0.163-USB.zip` `c78f52e1…`. 새 워크트리에서 빌드할 때는 `.build/k8-home.p12` 를 먼저 복사할 것(없으면 새 열쇠를 만들어 기존 테마 위에 설치되지 않는다).
+
 ## 1.0.161: 이니셜D 만화풍 테마 + `outAngle`·`P_id` 직결 학습·3층 `UFI_NETWORK.db` 자동 감지 통합 (2026-12-25, 실차 확인 전, 미공개)
 - 메인 폴더(`minimax/ccnc-settings`, `1.0.143~1.0.144` 작업본)에 따로 남아 있던 이니셜D 테마와 3가지 2D 지도 경로 개선을 `claude/integrate-151` 최신(`1.0.160`)에 병합:
   - **이니셜D 만화풍 테마 (`initiald`, 야간 전용):** `assets/initiald/` 23개 자산(`tile-0..9.jpg`, `hub-*.jpg` 12장, `standby-art.webp`, `day/` 제외), `k8_car_initiald.png`·`k8_dest_initiald.png`, `tools/car_markers/initiald.svg`·`tools/dest_markers/initiald.svg`, `assets/index.html`·`assets/i18n.js`·`build.py`·`Map2dView.java`·`MapMotionView.java`·`theme_qa.cjs`·`top_status_check.cjs` 통합(`state.graphicStyle` 삭제 구조에 맞춰 `currentThemeTone()` 적용).

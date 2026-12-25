@@ -25,7 +25,7 @@ const {chromium} = require(process.env.K8_PLAYWRIGHT || 'playwright-core');
       assert.deepEqual(result,[expected,expected!==null,expected!==null]);
     }
     await page.evaluate(()=>window.K8Split.hybrid(JSON.stringify({
-      mode:3,soc:126,instFuel:178,motorUse:12,totalRange:612,ready:1
+      mode:3,soc:126,avgFuel:178,motorUse:12,totalRange:612,ready:1
     })));
     const bounds=await page.evaluate(()=>{
       const rect=selector=>document.querySelector(selector).getBoundingClientRect();

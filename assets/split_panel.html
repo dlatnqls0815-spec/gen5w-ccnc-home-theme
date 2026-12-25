@@ -938,7 +938,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         </div>
         <div class="hy-line"></div>
         <div class="hy-stats">
-          <div class="hy-stat"><p id="hy-fuel-l">순간 연비</p><div><b id="hy-fuel">-</b><span>km/L</span></div></div>
+          <div class="hy-stat"><p id="hy-fuel-l">평균 연비</p><div><b id="hy-fuel">-</b><span>km/L</span></div></div>
           <div class="hy-stat"><p>모터 사용량</p><div><b id="hy-motor">-</b><span>kW</span></div></div>
           <div class="hy-stat"><p>주행 가능 거리</p><div><b id="hy-range">-</b><span>km</span></div></div>
         </div>
@@ -1901,8 +1901,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var row = HY_FLOW[mode] || HY_FLOW[1];
     var seg = hySegments(info.soc);
     var fuelRaw = typeof info.avgFuel === 'number' && info.avgFuel > 0 && info.avgFuel < 1023 ? info.avgFuel : -1;
-    var fuelLabel = fuelRaw > 0 ? '평균 연비' : '순간 연비';
-    if (fuelRaw < 0 && typeof info.instFuel === 'number' && info.instFuel > 0 && info.instFuel < 1023) fuelRaw = info.instFuel;
+    var fuelLabel = '평균 연비';
     var motor = typeof info.motorUse === 'number' && info.motorUse >= 0 && info.motorUse < 255 ? info.motorUse : -1;
     var range = typeof info.totalRange === 'number' && info.totalRange > 0 && info.totalRange < 65535 ? info.totalRange : -1;
     var key = [mode, seg, fuelRaw, fuelLabel, motor, range, info.ready].join('|');
@@ -2027,7 +2026,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var econ = -1, econLbl = '평균 연비';
     if (vsNum(d.econ, 0, 100)) econ = d.econ;
     else if (vsNum(hy.avgFuel, 0, 1023)) econ = hy.avgFuel / 10;
-    else if (vsNum(hy.instFuel, 0, 1023)) { econ = hy.instFuel / 10; econLbl = '순간 연비'; }
+    else if (hy.ready !== 1 && vsNum(d.econNow, 0, 100)) { econ = d.econNow; econLbl = '순간 연비'; }
     var s = {
       door: { fl: vsAt(dr, 0) === 1, fr: vsAt(dr, 1) === 1, rl: vsAt(dr, 2) === 1, rr: vsAt(dr, 3) === 1 },
       win:  { fl: vsAt(wn, 0) === 1, fr: vsAt(wn, 1) === 1, rl: vsAt(wn, 2) === 1, rr: vsAt(wn, 3) === 1 },
@@ -3698,7 +3697,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       album: '앨범 이름'
     }));
     window.K8Split.hybrid(JSON.stringify({ mode: /[?&]hy=(\d+)/.test(location.search) ? +RegExp.$1 : 3,
-      soc: 126, motorUse: 12, instFuel: 178, totalRange: 612, ready: 1 }));
+      soc: 126, motorUse: 12, avgFuel: 178, totalRange: 612, ready: 1 }));
     // 1.0.40: 마이 드라이브 위젯 예시(?mdsave=pending|saving|saved|failed, ?mdconn=0 으로 상태 미리보기)
     var mdSave = /[?&]mdsave=(\w+)/.test(location.search) ? RegExp.$1 : '';
     window.K8Split.mydrive(JSON.stringify({ conn: !/[?&]mdconn=0/.test(location.search), loaded: true, ver: 'demo',
@@ -3713,7 +3712,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       win: [vsCase === 'open' ? 1 : 0, 0, 0, 0], sunroof: 0, park: 1,
       lamp: [vsCase === 'lights' || vsCase === 'brake' ? 1 : 0, 0, vsCase === 'lights' || vsCase === 'brake' ? 1 : 0, 0, 0, 0],
       tail: vsCase === 'lights' || vsCase === 'brake' ? 1 : 0, brake: vsCase === 'brake' ? 1 : -1,
-      fuel: 62, trip: 28.4, odo: 12345, tmin: 42, hy: { totalRange: 540, instFuel: 158 } }));
+      fuel: 62, trip: 28.4, odo: 12345, tmin: 42, hy: { totalRange: 540, avgFuel: 158 } }));
     var wxType = /[?&]wx=(\d+)/.test(location.search) ? +RegExp.$1 : 5;
     if (/[?&]car=1/.test(location.search))   // 실차처럼 기온·종류만
       window.K8Split.weather(JSON.stringify({ ok: true, temp: 4, type: wxType, at: Date.now() }), '{}');
