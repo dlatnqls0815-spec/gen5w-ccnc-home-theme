@@ -9,6 +9,10 @@ public final class PanelTransitionTest {
         assert resolvePhase(-1,false,false,true,0,0,0)==SHOWN;
         assert resolvePhase(OFF,false,false,true,0,0,0)==OFF;
         assert resolvePhase(OFF,false,true,false,0,0,0)==SHOWN;
+        assert shouldMaskButton(OFF,false,true,SHOWN);
+        assert !shouldMaskButton(SHOWN,false,true,SHOWN);
+        assert resolvePhase(OFF,true,true,false,0,0,0)==OFF;
+        assert shouldMaskButton(OFF,true,true,OFF);
         assert resolvePhase(ENTER,true,true,true,0,0,160)==OFF;
         assert resolvePhase(PREPARE,false,false,false,0,0,0)==PREPARE;
         assert alphaAt(PREPARE,80,0,1)==0f;

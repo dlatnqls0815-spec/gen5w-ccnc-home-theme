@@ -12,10 +12,16 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: trans
 #dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); opacity: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transition: opacity .2s; transition: opacity .2s; }
 #dim.on { opacity: 1; }
 #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 720px; -webkit-transform-origin: 0 0; transform-origin: 0 0; pointer-events: none; }
-#sheet { position: absolute; left: 72px; width: 1776px; bottom: 0; height: 612px; background: #262626; border-radius: 24px 24px 0 0; pointer-events: auto;
-  -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transform: translate3d(0,100%,0); transform: translate3d(0,100%,0);
-  -webkit-transition: -webkit-transform .21s cubic-bezier(.18,.88,.25,1); transition: transform .21s cubic-bezier(.18,.88,.25,1); }
-#sheet.open { -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
+#sheet { position: absolute; left: 72px; width: 1776px; bottom: 0; height: 612px; background: #262626; border-radius: 24px 24px 0 0; pointer-events: auto; opacity: 0;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transform: translate3d(0,32px,0); transform: translate3d(0,32px,0);
+  -webkit-transition: opacity .16s ease, -webkit-transform .21s cubic-bezier(.18,.88,.25,1); transition: opacity .16s ease, transform .21s cubic-bezier(.18,.88,.25,1); }
+#sheet.open { opacity: 1; -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
+html.no-seats #sheet { height: 342px; }
+html.no-seats .hr { display: none; }
+html.no-seats .temp { top: 44px; }
+html.no-seats #fan, html.no-seats .m { top: 86px; }
+html.no-seats .c { top: 212px; }
+html.no-seats #note { top: 302px; }
 #grab { position: absolute; left: 840px; top: 12px; width: 96px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.28); }
 #close { display: none; position: absolute; left: 30px; top: 28px; width: 64px; height: 64px; border-radius: 32px; border: 0; background: rgba(255,255,255,.08); padding: 0; }
 #close svg { display: block; margin: 17px auto 0; }
@@ -55,24 +61,27 @@ button { font-family: inherit; color: inherit; outline: none; }
 .m.on:after { content: ""; position: absolute; left: 50%; margin-left: -18px; bottom: 8px; width: 36px; height: 4px; border-radius: 2px; background: #2fbfa8; }
 .nocontrol .m, .nocontrol .pa { opacity: .35; }
 .m svg { display: none; } .m svg.cur { display: block; }
-.pa { position: absolute; left: 338px; top: 14px; width: 108px; height: 60px; border-radius: 30px; background: #2e2e2e; border: 2px solid transparent; padding: 0; font-size: 24px; color: #c3c9cf; }
-.pa.on { border-color: #1e8a79; color: #eef1f4; }
-.pa .st { display: block; margin-top: -4px; font-size: 0; line-height: 0; }
+.pa { position: absolute; left: 338px; top: 14px; width: 108px; height: 60px; border-radius: 30px; background: #2e2e2e; border: 2px solid transparent; padding: 0; font-size: 24px; line-height: 56px; color: #c3c9cf; }
+.pa.on { border-color: #1e8a79; color: #eef1f4; line-height: 26px; padding-top: 8px; }
+.pa .st { display: block; margin-top: 5px; font-size: 0; line-height: 0; }
 .pa .st i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin: 0 2px; background: #4a4a4a; }
 .pa .st i.on { background: #2fbfa8; }
 .pa:not(.on) .st { display: none; }
-#note { position: absolute; left: 0; right: 0; top: 590px; text-align: center; font-size: 20px; color: #8d949b; }
+#note { position: absolute; left: 0; right: 0; top: 584px; text-align: center; font-size: 20px; color: #8d949b; }
 /* 1.0.13: 테마 주간 톤(계절 테마 + 주간)일 때 밝은 팝업 — 테마 화면 주간 색(#1b2432 글자, 흰 판, 옅은 남색 테두리)과 맞춘다.
    그림의 fill/stroke 속성은 CSS 로 덮는다(속성보다 CSS 가 우선). 켜짐·온도 강조색은 그대로. */
 /* 1.0.88: 사이드 공조바 WAM → 오른쪽 열선·통풍 카드(창 546x626 = 분할 자리 1280..공조바 앞, 하단바 위).
    분할 카드와 같은 자리·크기(12 여백, 522x602)로 오른쪽에서 밀려 들어온다. 온도·바람·버튼 줄은 공조바에 있어 숨긴다. */
 html.side #dim { display: none; }
 html.side #stage { width: 546px; height: 626px; }
-html.side #sheet { left: 12px; top: 12px; bottom: auto; width: 522px; height: 602px; border-radius: 22px;
-  -webkit-transform: translate3d(110%,0,0); transform: translate3d(110%,0,0); }
-html.side #sheet.open { -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
+html.side #sheet { left: 12px; top: 12px; bottom: auto; width: 522px; height: 602px; border-radius: 22px; opacity: 0;
+  -webkit-transform: translate3d(32px,0,0); transform: translate3d(32px,0,0); }
+html.side #sheet.open { opacity: 1; -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
 html.side #grab, html.side .hr, html.side .temp, html.side #fan, html.side .c, html.side .m, html.side .sep, html.side #note { display: none !important; }
 #stitle { display: none; }
+#seat-empty { display: none; position: absolute; left: 36px; right: 36px; top: 248px; text-align: center; font-size: 24px; line-height: 36px; color: #a9a7a4; word-break: keep-all; }
+html.side.no-seats #seat-empty { display: block; }
+html.side.navi-day #seat-empty { color: #e4e2df; }
 html.side #stitle { display: block; position: absolute; left: 28px; top: 26px; font-size: 30px; line-height: 44px; font-weight: 500; }
 html.side #close { display: block; left: auto; right: 18px; top: 18px; width: 56px; height: 56px; }
 html.side #close svg { margin-top: 13px; }
@@ -143,6 +152,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
 <div id="stage"><div id="sheet">
   <div id="grab"></div>
   <div id="stitle">열선 · 통풍</div>
+  <div id="seat-empty">열선 · 통풍 옵션을 확인 중이거나 지원하지 않는 차량입니다.</div>
   <button type="button" id="close" aria-label="닫기"><svg width="30" height="30" viewBox="0 0 24 24"><path fill="none" stroke="#eef1f4" stroke-width="2.2" stroke-linecap="round" d="M5 5l14 14M19 5L5 19"/></svg></button>
 
   <div class="gl" data-g="drv" style="left:60px;width:352px">운전석</div>
@@ -212,7 +222,8 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       '공기청정': 'Air Purifier',
       '이 차에서 공조 값을 받지 못해 화면에서 바꿀 수 없습니다. 차량 공조 버튼을 사용해 주세요.': 'No climate data from this vehicle. Please use the physical climate buttons.',
       '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'On-screen climate control is not supported on this vehicle.',
-      '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlled via vehicle voice climate bridge.'
+      '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlled via vehicle voice climate bridge.',
+      '열선 · 통풍 옵션을 확인 중이거나 지원하지 않는 차량입니다.': 'Checking seat/wheel options or not supported on this vehicle.'
     },
     es: {
       '시트·공조': 'Asientos y Clima',
@@ -230,7 +241,8 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       '공기청정': 'Purificador',
       '이 차에서 공조 값을 받지 못해 화면에서 바꿀 수 없습니다. 차량 공조 버튼을 사용해 주세요.': 'Este vehículo no envía datos de clima. Use los botones físicos.',
       '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'El control táctil de clima no es compatible en este vehículo.',
-      '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlado mediante puente de voz del vehículo.'
+      '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlado mediante puente de voz del vehículo.',
+      '열선 · 통풍 옵션을 확인 중이거나 지원하지 않는 차량입니다.': 'Comprobando opciones de asiento/volante o no compatible en este vehículo.'
     }
   };
   var curLang = 'ko', translatedOnce = false;
@@ -455,6 +467,10 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     var seatLayoutSig = seatVisParts.join('');
     if (seatLayoutSig !== lastSeatLayoutSig) {
       lastSeatLayoutSig = seatLayoutSig;
+      var noSeats = seatLayoutSig.indexOf('1') < 0;
+      var rootEl = document.documentElement;
+      var rCls = (' ' + rootEl.className + ' ').replace(' no-seats ', ' ');
+      rootEl.className = (rCls + (noSeats ? 'no-seats' : '')).replace(/^\s+|\s+$/g, '');
       if (SIDE) {
         for (var giS = 0; giS < groupMeta.length; giS++) {
           var gmS = groupMeta[giS], anyShown = false;
@@ -604,7 +620,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   if (closeBtn) closeBtn.onclick = close;
   // 아래로 끌어 닫기: 손가락을 따라 내려가고 90px 이상 또는 빠른 플릭(28px+ & 0.35px/ms+)이면 닫힘
   var y0 = null, dy = 0, dragSamples = [], dragBlockUntil = 0;
-  var SLIDE_W = '-webkit-transform .21s cubic-bezier(.18,.88,.25,1)', SLIDE_S = 'transform .21s cubic-bezier(.18,.88,.25,1)';
+  var SLIDE_W = 'opacity .16s ease, -webkit-transform .21s cubic-bezier(.18,.88,.25,1)', SLIDE_S = 'opacity .16s ease, transform .21s cubic-bezier(.18,.88,.25,1)';
   function move(y) { sheet.style.webkitTransform = sheet.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
   function pushSample(y, now) {
     dragSamples.push({ y: y, t: now });

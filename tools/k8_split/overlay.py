@@ -261,6 +261,7 @@ def entry(folder):
     private static final String NAVI_DAYNIGHT="com.mnsoft.navi.action.DAYNIGHT_CHANGED";
     private static final String VOICE_STOCK_SCENE="kr.blackr.split.action.VOICE_STOCK_SCENE";
     private static final String HOME_RAIL_ACTION="io.github.k8home.SIDE_CLIMATE_RAIL";
+    private static final String HOME_PRIORITY="io.github.k8home.OVERLAY_PRIORITY";
     private int homePhase=-1,homeNavPid;
     private long homeStart,homeDuration,homeNavAliveAt,awaySince;
     private float homeFrom;
@@ -300,11 +301,14 @@ def entry(folder):
             homeNavAliveAt=now;
             if(!new java.io.File("/proc/"+homeNavPid).isDirectory())updateHomeNavFromIntent(null);
         }
-        int phase=PanelEdgeHandle.resolvePhase(homePhase,restore.blocked(),priority,navFg,
+        boolean blocked=restore.blocked();
+        int phase=PanelEdgeHandle.resolvePhase(homePhase,blocked,priority,navFg,
                 awaySince==0?0:now-awaySince,now-homeStart,homeDuration);
+        boolean maskButtonOnly=phase==PanelEdgeHandle.SHOWN
+                && PanelEdgeHandle.shouldMaskButton(homePhase,blocked,priority,phase);
         if(phase==PanelEdgeHandle.OFF || phase==PanelEdgeHandle.SHOWN)
-            edgeHandle.transition(phase,0,0,0f);
-        else edgeHandle.transition(phase,homeStart,homeDuration,homeFrom);
+            edgeHandle.transition(phase,0,0,0f,maskButtonOnly);
+        else edgeHandle.transition(phase,homeStart,homeDuration,homeFrom,false);
         return phase==PanelEdgeHandle.OFF;
     }
     private void syncHomeTransition(){
@@ -441,6 +445,15 @@ def entry(folder):
                 if(updateHomeNavFromIntent(i))syncHomeTransition();
                 return;
             }
+            if(HOME_PRIORITY.equals(i.getAction())){
+                if(restore.safety(i.getBooleanExtra("safety_blocked",false))){
+                    firstLayoutCheck=requestedLayout=confirmedLayout=0;
+                    syncPanel(navigationForeground,false);detach();
+                }else{
+                    syncHomeTransition();
+                }
+                return;
+            }
             if(NAVI_DAYNIGHT.equals(i.getAction())){
                 android.os.Bundle ex=i.getExtras();
                 Object raw=ex==null?null:ex.get("daynight_status");
@@ -460,8 +473,10 @@ def entry(folder):
                     confirmedLayout=requestedLayout;
                 return;
             }
-            if(restore.camera(SystemClock.elapsedRealtime(),i.getLongExtra("time",-1),
-                    i.getBooleanExtra("known",false),i.getBooleanExtra("visible",false))){
+            boolean camVisible=i.getBooleanExtra("visible",false) || i.getBooleanExtra("camera_visible",false);
+            boolean camKnown=i.getBooleanExtra("known",false) || i.hasExtra("camera_visible");
+            if(restore.camera(SystemClock.elapsedRealtime(),i.getLongExtra("time",SystemClock.elapsedRealtime()),
+                    camKnown,camVisible)){
                 firstLayoutCheck=requestedLayout=confirmedLayout=0;
                 syncPanel(navigationForeground,false);detach();
             }
@@ -477,6 +492,7 @@ def entry(folder):
                 events.addAction(NAVI_DAYNIGHT);
                 events.addAction(VOICE_STOCK_SCENE);
                 events.addAction(HOME_RAIL_ACTION);
+                events.addAction(HOME_PRIORITY);
                 android.content.Intent sticky=context.registerReceiver(cameraReceiver,events,null,ui);
                 if(sticky!=null && HOME_RAIL_ACTION.equals(sticky.getAction()))updateHomeNavFromIntent(sticky);
                 else{

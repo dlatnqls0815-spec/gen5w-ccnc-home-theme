@@ -109,6 +109,7 @@ final class SplitExtension extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent intent) {
+        if (intent == null) return;
         if (intent.getData() != null) {
             String name = intent.getData().getSchemeSpecificPart();
             if (!BAR.getPackageName().equals(name) && !PANEL.getPackageName().equals(name)) return;

@@ -3,6 +3,20 @@
   'use strict';
 
   var EN = {
+    // 1.0.168: 공조 시트·분할 마이드라이브·안내 토스트 EN/ES 누락 보완
+    "열선 · 통풍": "Heat · Vent",
+    "K8 마이 드라이브": "K8 My Drive",
+    "K8 분할화면": "K8 Split Screen",
+    "서스펜션": "Suspension",
+    "엑셀": "Throttle",
+    "연결 중": "Connecting",
+    "자동 전환": "Auto Switch",
+    "횡G": "Lat G",
+    "좌": "L",
+    "우": "R",
+    "순정 내비게이션 축척 연동": "Linked to stock navigation scale",
+    "순정 플레이어의 탐색 기능은 연결 대기입니다.": "Seeking in the stock player is waiting for connection.",
+    "전화 앱은 차량용 APK에서 열립니다.": "The Phone app opens on the vehicle APK.",
     // 1.0.165: 에뮬레이터 전체 화면 검사에서 한국어로 남아 있던 문구
     "USB에서 음악 파일을\n찾지 못했습니다": "No music files\nfound on the USB",
     "도우미 업데이트 후\n재생 목록이 표시됩니다": "The playlist appears\nafter the helper is updated",
@@ -764,6 +778,7 @@
     '앞유리': 'Defrost',
     '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'On-screen climate control is not supported on this vehicle.',
     '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlled via vehicle voice climate bridge.',
+    '열선 · 통풍 옵션을 확인 중이거나 지원하지 않는 차량입니다.': 'Checking seat/wheel options or not supported on this vehicle.',
 
     // 1.0.19: 분할 화면 날씨 코드 이름(docs/날씨코드.md)
     '맑음': 'Clear',
@@ -896,6 +911,20 @@
   };
 
   var ES = {
+    // 1.0.168: 공조 시트·분할 마이드라이브·안내 토스트 EN/ES 누락 보완
+    "열선 · 통풍": "Calef. · Vent.",
+    "K8 마이 드라이브": "K8 My Drive",
+    "K8 분할화면": "K8 Pantalla div.",
+    "서스펜션": "Suspensión",
+    "엑셀": "Acelerador",
+    "연결 중": "Conectando",
+    "자동 전환": "Cambio auto.",
+    "횡G": "G lat.",
+    "좌": "Izq",
+    "우": "Der",
+    "순정 내비게이션 축척 연동": "Vinculado a la escala del navegador original",
+    "순정 플레이어의 탐색 기능은 연결 대기입니다.": "La búsqueda en el reproductor original espera conexión.",
+    "전화 앱은 차량용 APK에서 열립니다.": "La app de Teléfono se abre en el APK del vehículo.",
     // 1.0.165: 에뮬레이터 전체 화면 검사에서 한국어로 남아 있던 문구
     "USB에서 음악 파일을\n찾지 못했습니다": "No se encontró música\nen el USB",
     "도우미 업데이트 후\n재생 목록이 표시됩니다": "La lista aparecerá\ntras actualizar el asistente",
@@ -1657,6 +1686,7 @@
     '앞유리': 'Parabrisas',
     '이 차는 화면에서 공조를 바꾸는 기능을 지원하지 않습니다.': 'El control táctil de clima no es compatible en este vehículo.',
     '차량 음성 연동 경로로 공조를 제어합니다.': 'Controlado mediante puente de voz del vehículo.',
+    '열선 · 통풍 옵션을 확인 중이거나 지원하지 않는 차량입니다.': 'Comprobando opciones de asiento/volante o no compatible en este vehículo.',
 
     // 1.0.19: 분할 화면 날씨 코드 이름(docs/날씨코드.md)
     '맑음': 'Despejado',

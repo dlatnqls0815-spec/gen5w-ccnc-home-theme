@@ -143,14 +143,16 @@ final class K8PopupGuard {
             Bridge.hookMethod(target, new MethodHook() {
                 @Override protected void beforeHookedMethod(Param p) {
                     try {
+                        if (!enabled(mod)) return;
                         int mode = mode(app.classLoader);
-                        if (!enabled(mod) || (mode != 115 && mode != 116)) return;
+                        if (mode >= 0 && mode != 115 && mode != 116) return;
                         Object m = metadata.invoke(p.thisObject);
                         Object st = m == null ? null : status.get(m);
-                        if (st == null) return;
-                        int play = ((Integer) st.getClass().getMethod("getPlayState").invoke(st)).intValue();
-                        int call = ((Integer) st.getClass().getMethod("getCallState").invoke(st)).intValue();
-                        if ((play == 5 || play == 10) && call == 0) p.setResult(null);
+                        if (st != null) {
+                            int call = ((Integer) st.getClass().getMethod("getCallState").invoke(st)).intValue();
+                            if (call != 0) return;
+                        }
+                        p.setResult(null);
                     } catch (Exception | LinkageError ignored) { }
                 }
             });

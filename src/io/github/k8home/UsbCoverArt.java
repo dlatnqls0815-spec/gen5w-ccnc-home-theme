@@ -76,14 +76,22 @@ final class UsbCoverArt {
     private static final int USB_TX_GET_POSITION = 100;
     private static final long BIND_TIMEOUT_MS = 1000L;
     private static final long[] RETRY_DELAYS_MS = { 1500L, 3500L, 7000L };
-    private static final int CACHE_MAX = 16;
+    private static final int CACHE_MAX = 10;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final Uri UDISK_ALBUMART = Uri.parse("content://media/external_udisk/audio/albumart");
 
     private static final Object CACHE_LOCK = new Object();
     private static final java.util.regex.Pattern MULTI_WS = java.util.regex.Pattern.compile("\\s+");
     private static final LinkedHashMap<String, String> coverCache =
-        new LinkedHashMap<String, String>(24, 0.75f, true);
+        new LinkedHashMap<String, String>(16, 0.75f, true);
+
+    static void trimMemory(int level) {
+        int keep = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ? 1 : 4;
+        synchronized (CACHE_LOCK) {
+            java.util.Iterator<java.util.Map.Entry<String, String>> it = coverCache.entrySet().iterator();
+            while (coverCache.size() > keep && it.hasNext()) { it.next(); it.remove(); }
+        }
+    }
 
     private final Context appContext;
     private final BluetoothCoverArt.Listener listener;

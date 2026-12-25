@@ -49,10 +49,11 @@ until [ "$(getprop sys.boot_completed)" = 1 ]; do
     n=$((n + 1)); sleep 1
 done
 
-# The module only draws on 1920x720 / 240 dpi. On an 8-inch car it would do nothing.
+# The split panel only draws on 1920x720 / 240 dpi (guarded inside PanelHeightLease),
+# while VoiceSkin / VolumePanelHook / K8NoticeBridge also work on 8-inch 1280x720 screens (1.0.174, #26/#27).
 case "$(wm size 2>/dev/null)" in
-    *1920x720*) ;;
-    *size:*) echo "K8 HMG split: not a 1920x720 screen, skipped"; exit 0 ;;
+    *1920x720*|*1280x720*) ;;
+    *size:*) echo "K8 HMG split: unsupported screen size, skipped"; exit 0 ;;
 esac
 
 ver=$(cat hmg/version)

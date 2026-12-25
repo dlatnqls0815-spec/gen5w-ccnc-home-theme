@@ -45,6 +45,13 @@ public abstract class SplitWidget extends Service {
             }
         }
     };
+
+    static void trimWarmPool(int level) {
+        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                && level != android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return;
+        warmUi.removeCallbacks(warmCleanup);
+        warmUi.post(warmCleanup);
+    }
     private static final java.util.HashMap<String, String> lastFrameMeta = new java.util.HashMap<String, String>();
 
     private static HandlerThread encoder;

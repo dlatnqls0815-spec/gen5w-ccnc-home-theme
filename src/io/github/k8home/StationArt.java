@@ -41,12 +41,21 @@ final class StationArt {
 
     /** "TBC 드림FM [대구]" → "TBC 드림FM". 주파수만 있으면 "". */
     static String nameOf(StockMedia media) {
-        String s = media.artist == null || media.artist.trim().isEmpty() ? media.title : media.artist;
-        if (s == null || !RadioSchedule.isStationName(s)) return "";
+        String s = RadioSchedule.stationNameOf(media);
+        if (s.isEmpty() || !RadioSchedule.isStationName(s)) return "";
         return s.replaceAll("\\s*\\[[^\\]]*\\]\\s*$", "").trim();
     }
 
     static synchronized String peek(String name) { return CACHE.get(name); }
+
+    static synchronized void trimMemory(int level) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) CACHE.clear();
+        else {
+            java.util.Iterator<Map.Entry<String, String>> it = CACHE.entrySet().iterator();
+            while (CACHE.size() > 4 && it.hasNext()) { it.next(); it.remove(); }
+        }
+        if (radio != null) radio.trimMemory(level);
+    }
 
     static synchronized void load(Context context, final String name, final Callback callback) {
         final Context app = context.getApplicationContext();

@@ -157,6 +157,12 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   -webkit-animation: split-sweep 1.4s ease-in-out infinite;
   animation: split-sweep 1.4s ease-in-out infinite;
 }
+body.is-hidden *, body.is-hidden *:after,
+body.is-parked *, body.is-parked *:after,
+#stage.is-loading .art-skel:after, #stage.is-loading .skel-line:after {
+  -webkit-animation-play-state: paused !important;
+  animation-play-state: paused !important;
+}
 
 /* 제목 · 가수/앨범 */
 .ttl {
@@ -604,8 +610,15 @@ body #page-mydrive .md-bt.hot { color: #ff8a5c; font-weight: 700; }
 body #page-mydrive .md-foot.busy { color: #7fe0cf; } body #page-mydrive .md-foot.ok { color: #8fd19e; }
 body #page-mydrive .md-foot.warn { color: #ffb07a; } body #page-mydrive .md-foot.bad { color: #ff8a5c; }
 .md-foot.warn i, .md-foot.bad i { background: #ff8a5c; } .md-foot.busy i { background: #7fe0cf; }
-/* 1.0.42: 차량 상태(VehicleWidget, HMG 분할 위젯 전용) — 제미나이 B 최종안(b2). 783×765 기준 좌표, 클래스는 vs- 로 시작. */
+/* 1.0.42: 차량 상태(VehicleWidget · 기본 분할화면 공용) — 제미나이 B 최종안(b2). 783×765 기준 좌표, 클래스는 vs- 로 시작. */
 #page-vehicle { top: 400%; color: #f4f2ef; font-size: 24px; line-height: 1.25; }
+/* 1.0.174: HMG 없는 기본 분할 카드(616×608)에서도 783×765 디자인 좌표가 잘림 없이 그대로 맞도록 비례 축소한다. */
+body:not(.widget) #page-mydrive, body:not(.widget) #page-vehicle {
+  width: 783px; height: 765px;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0;
+  -webkit-transform: scale(0.7867); transform: scale(0.7867);
+}
+body:not(.widget) #md-hit-enabled, body:not(.widget) .md-tile { cursor: pointer; }
 /* 상단 헤더 (여백 36px 준수) */
 .vs-hdr-eyebrow {
   position: absolute; left: 36px; top: 36px;
@@ -1996,11 +2009,10 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   var wxPage = document.getElementById('page-weather');
   var wxKeyLast = '';
   // 1.0.25: 페이지 순서·켬/끔은 테마 설정 › 분할 화면(navSplit)을 따른다. 하이브리드는 하이브리드 차에서만.
-  // 1.0.40: mydrive 는 HMG 분할 위젯(MyDriveWidget)에서만 보인다. 우리 분할 칸(테마 설정 순서)에는 나오지 않는다.
-  // 1.0.42: vehicle(차량 상태, VehicleWidget)도 같다.
+  // 1.0.174: HMG 분할 위젯(mydrive·vehicle)을 기본 분할 화면에도 전부 개방해 리스트를 일치시킨다.
   var PAGE_NAMES = ['album', 'lyrics', 'hybrid', 'weather', 'mydrive', 'vehicle'];
-  var WIDGET_ONLY = { mydrive: 1, vehicle: 1 };
-  var pageOrder = PAGE_NAMES.slice(), pageOff = {}, visiblePages = ['album', 'lyrics', 'weather'];
+  var WIDGET_ONLY = {};
+  var pageOrder = PAGE_NAMES.slice(), pageOff = {}, visiblePages = ['album', 'lyrics', 'weather', 'mydrive', 'vehicle'];
   // 1.0.42: 차량 상태(VehicleWidget, HMG 분할 위젯 전용) — 3AI 시안 중 제미나이 B 최종안(private/widget-test/vehicle/design-final/b2.html).
   // 위젯 작업 영역 783×765 기준 좌표. 값은 VehicleWidget 이 vehicle(json) 으로 보낸다(StockBody: BCM 문·등화·주차 브레이크·창문,
   // StockHybrid: 주행 가능 거리·연비). -1 = 모름 → '–'. 터치 칸 없음.
@@ -2713,6 +2725,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     for (var j = 0; j < PAGE_NAMES.length; j++) {
       var el = pageEl(PAGE_NAMES[j]), idx = list.indexOf(PAGE_NAMES[j]);
       if (!el) continue;
+      el.hidden = idx < 0;
       el.style.top = (Math.max(0, idx) * 100) + '%';
       el.style.display = idx < 0 ? 'none' : '';
     }
@@ -2973,6 +2986,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     updateDots();
     if (pageSettleTimer) { clearTimeout(pageSettleTimer); pageSettleTimer = 0; }
     var name = currentPageName();
+    syncSplitProgressTimer();
     var finishSettle = function () {
       pageSettleTimer = 0;
       if (currentPageName() !== name) return;
@@ -3010,6 +3024,19 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
 
   // 제어 버튼 (누르자마자 재생 표시 토글)
   var ignoreClickUntil = 0;
+  var mdTapPairs = [
+    ['md-hit-enabled', 'enabled'], ['md-t1', 'suspOn'], ['md-t2', 'steerOn'], ['md-t3', 'engOn']
+  ];
+  for (var mt = 0; mt < mdTapPairs.length; mt++) {
+    (function (elId, key) {
+      var el = document.getElementById(elId);
+      if (!el) return;
+      el.addEventListener('click', function () {
+        if (Date.now() < ignoreClickUntil) return;
+        send('mydrive-tap:' + key);
+      }, false);
+    })(mdTapPairs[mt][0], mdTapPairs[mt][1]);
+  }
   var ctlBtns = document.querySelectorAll('[data-act]');
   for (var b = 0; b < ctlBtns.length; b++) {
     (function (btn) {
@@ -3021,6 +3048,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         posAt = Date.now();
         playing = act === 'play' ? !playing : true;
         renderPlayButton();
+        syncSplitProgressTimer();
         send(act);
         if (act === 'previous' || act === 'next') beginSwitchShimmer();
       }, false);
@@ -3399,6 +3427,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       renderProgress(true);
       refreshArt();
       if (!trackChanged) syncLyricsHighlight(true);
+      syncSplitProgressTimer();
     },
 
     cover: function (uri) {
@@ -3626,18 +3655,23 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       clearTimeout(revealCleanTimer);
       stage.classList.remove('is-reveal');
       stage.classList.add('is-loading');
+      document.body.classList.add('is-parked');
+      stopSplitProgressTimer();
     },
     reveal: function () {
       revealRequested = true;
+      document.body.classList.remove('is-parked');
       fit();
       if (!revealed) scheduleReveal();
       scanMarquee();
+      syncSplitProgressTimer();
     }
   };
 
   var widgetIdlePaused = false;
   window.K8Split.widget = function (name, dark) {
     widgetIdlePaused = false;
+    document.body.classList.remove('is-parked');
     document.documentElement.classList.add('widget-surface');
     document.body.classList.add('widget');
     if (name === 'hybrid') { hyPage.hidden = false; flushPendingHybrid(); }
@@ -3659,16 +3693,47 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   };
   window.K8Split.widgetIdle = function () {
     widgetIdlePaused = true;
+    document.body.classList.add('is-parked');
     hyPage.classList.remove('hy-live');
+    stopSplitProgressTimer();
   };
-  setInterval(function () {
-    if (widgetIdlePaused) return;
-    if ((document.hidden && !document.body.classList.contains('widget')) || !playing) return;
+  var splitProgTimer = 0;
+  function stopSplitProgressTimer() {
+    if (splitProgTimer) { clearInterval(splitProgTimer); splitProgTimer = 0; }
+  }
+  function tickSplitProgress() {
+    if (widgetIdlePaused || (document.hidden && !document.body.classList.contains('widget')) || !playing) {
+      stopSplitProgressTimer();
+      return;
+    }
     var curPg = currentPageName();
-    if (curPg !== 'album' && curPg !== 'lyrics') return;
+    if (curPg !== 'album' && curPg !== 'lyrics') {
+      stopSplitProgressTimer();
+      return;
+    }
     if (dur > 0) renderProgress(false);
     if (curPg === 'lyrics' && lyricsState === 'ok' && lyricsLines.length) syncLyricsHighlight(true);
-  }, 250);
+  }
+  function syncSplitProgressTimer() {
+    var curPg = currentPageName();
+    var want = !widgetIdlePaused && playing && (!document.hidden || document.body.classList.contains('widget'))
+      && (curPg === 'album' || curPg === 'lyrics')
+      && (dur > 0 || (curPg === 'lyrics' && lyricsState === 'ok' && lyricsLines.length > 0));
+    if (want && !splitProgTimer) {
+      splitProgTimer = setInterval(tickSplitProgress, 250);
+    } else if (!want && splitProgTimer) {
+      stopSplitProgressTimer();
+    }
+  }
+  function syncHiddenClass() {
+    if (document.hidden && !document.body.classList.contains('widget')) document.body.classList.add('is-hidden');
+    else document.body.classList.remove('is-hidden');
+  }
+  document.addEventListener('visibilitychange', function () {
+    syncHiddenClass();
+    syncSplitProgressTimer();
+  }, false);
+  syncHiddenClass();
 
   syncPageLayout();
   renderWeather(wxInfo, wxClimate);

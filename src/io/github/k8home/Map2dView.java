@@ -544,7 +544,16 @@ final class Map2dView extends View {
     void setTheme(String season) {
         int t = themeOf(season);
         if (t == theme) return;
+        int oldKind = Math.max(0, Math.min(CAR_RES.length - 1, pal(day, theme).car));
         theme = t;
+        int newKind = Math.max(0, Math.min(CAR_RES.length - 1, pal(day, theme).car));
+        if (oldKind != newKind) {
+            if (carBmp[oldKind] != null && !carBmp[oldKind].isRecycled()) carBmp[oldKind].recycle();
+            carBmp[oldKind] = null;
+            if (destBmp[oldKind] != null && !destBmp[oldKind].isRecycled()) destBmp[oldKind].recycle();
+            destBmp[oldKind] = null;
+            destBmpTried[oldKind] = false;
+        }
         invalidate();
     }
 
@@ -617,6 +626,10 @@ final class Map2dView extends View {
         long now = SystemClock.uptimeMillis();
         double x = Map2dData.unitX(lon), y = Map2dData.unitY(lat);
         double mpu = Map2dData.metersPerUnit(lat);
+        boolean wasFixed = hasFix;
+        double prevToX = toX, prevToY = toY;
+        float prevToH = toH;
+        boolean moved = true;
         if (!hasFix || Math.hypot(x - toX, y - toY) * mpu > 500) {
             fromX = toX = x;
             fromY = toY = y;
@@ -637,7 +650,7 @@ final class Map2dView extends View {
             offFromX = offFromX + (offToX - offFromX) * f;
             offFromY = offFromY + (offToY - offFromY) * f;
             hOffFrom = hOffFrom + (hOffTo - hOffFrom) * f;
-            boolean moved = Math.hypot(x - toX, y - toY) * mpu > 1.5;
+            moved = Math.hypot(x - toX, y - toY) * mpu > 1.5;
             fromX = cur[0];
             fromY = cur[1];
             fromH = curH;
@@ -672,6 +685,16 @@ final class Map2dView extends View {
             }
         }
         lastFixAt = now;
+        Base curBase = base;
+        if (wasFixed && !moved && speed >= 0 && speed <= 3 && !guiding && turns == null
+                && curBase != null && curBase.day == day && curBase.theme == theme
+                && Math.abs(curBase.ppm - targetPpm) <= 0.01f
+                && Math.hypot(toX - prevToX, toY - prevToY) * mpu < 0.5
+                && Math.abs(Map2dRoute.angleDiff(toH, prevToH)) < 1.0f) {
+            // 1.0.168(경량화): 완전 정차 중 동일 위치·방향·비안내 상태에선 매초 retrace/invalidate 를 건너뛴다.
+            if (DriveLog.on()) recordDrive(x, y, heading, mpu);
+            return;
+        }
         retrace();
         if (hasDest && (guiding || turns != null)) {
             checkDestRouteProgress(now);
@@ -895,6 +918,14 @@ final class Map2dView extends View {
         destRouteEpoch = 0;
         destPlan = null;
         destPlanLogged = "";
+        destRetryStreak = 0;
+        destSameCount = 0;
+        destLastGap = Double.NaN;
+        destLastReqX = Double.NaN;
+        destLastReqY = Double.NaN;
+        destLastReqTotM = -1;
+        destLastReqEpoch = -1;
+        destLastReqTurnKey = 0;
         ufiCachedSeq = -1;
         ufiCachedResolved = null;
         routeWorker.post(new Runnable() {
@@ -981,6 +1012,62 @@ final class Map2dView extends View {
                         routeThread.quit();
                     }
                 });
+            }
+        });
+    }
+
+    /** 1.0.168(경량화): 현재 2D 지도 프레임 식별자(동일 정지 화면이면 홈 이탈 스냅샷 재캡처 생략). */
+    String snapshotSignature() {
+        Base b = base;
+        if (b == null || b.day != day || b.theme != theme) return "";
+        return (day ? "1" : "0") + ":" + theme + ":" + Math.round(targetPpm * 100f)
+            + ":" + Math.round(toX) + ":" + Math.round(toY) + ":" + Math.round(toH)
+            + ":" + (guiding ? "1" : "0") + ":" + routeTurnSeq + ":" + b.tiles;
+    }
+
+    /** 1.0.168(경량화): onTrimMemory/onLowMemory 단계별 타일·도로·마커 캐시 축소(UI 스레드 호출). */
+    void trimMemory(final int level) {
+        int curKind = Math.max(0, Math.min(CAR_RES.length - 1, pal(day, theme).car));
+        for (int i = 0; i < CAR_RES.length; i++) {
+            if (i == curKind) continue;
+            if (carBmp[i] != null && !carBmp[i].isRecycled()) carBmp[i].recycle();
+            carBmp[i] = null;
+            if (destBmp[i] != null && !destBmp[i].isRecycled()) destBmp[i].recycle();
+            destBmp[i] = null;
+            destBmpTried[i] = false;
+        }
+        if (spareFree && spare != null) {
+            Base b = base;
+            if (b == null || spare != b.bmp) {
+                if (!spare.isRecycled()) spare.recycle();
+                spare = null;
+                spareFree = false;
+            }
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            ufiCachedSeq = -1;
+            ufiCachedResolved = null;
+        }
+        final int keepTiles = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ? (active ? 4 : 0)
+            : level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ? 6 : 12;
+        final int keepRoads = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ? 0
+            : level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ? 16 : 64;
+        final boolean clearGraph = !active && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL;
+        final Map2dData d = data;
+        worker.post(new Runnable() {
+            @Override public void run() {
+                if (keepTiles == 0) {
+                    cache.clear();
+                } else {
+                    java.util.Iterator<Map.Entry<Long, Map2dData.Tile>> it = cache.entrySet().iterator();
+                    while (cache.size() > keepTiles && it.hasNext()) { it.next(); it.remove(); }
+                }
+                if (d != null) d.trimRoadCache(keepRoads);
+                if (clearGraph) {
+                    graphTiles = null;
+                    graphCache = null;
+                    graphSeed = null;
+                }
             }
         });
     }
@@ -2118,36 +2205,69 @@ final class Map2dView extends View {
             scheduleDestRoute(false);
         } else {
             destRetryStreak = 0;
+            destSameCount = 0;
+            destLastGap = Double.NaN;
         }
     }
 
     // 1.0.131: 순정과 어긋난 첫 재탐색은 1.2초 만에(표시 지연 축소), 다시 찾아도 계속 어긋나면(지도 자료에 없는 길 등)
     // 2.5초 → 5초로 늘려 차 CPU 에서 길찾기를 쉬지 않고 돌리지 않게 한다. 순정과 맞으면·목적지/순정 재탐색이 바뀌면 처음으로.
     private int destRetryStreak;
-    // 1.0.143(이슈 #19 로그): 순정 남은 거리와 계속 어긋나는 같은 '미확정(hybrid)' 경로를 5초마다 똑같이 다시 찾았다
-    // (실차 22:51:45~22:52:21 '5676m/3528m' 8번, 매번 145~317ms). 어긋난 크기가 같은 결과가 연달아 나오면 12초로 쉰다.
+    // 1.0.143/1.0.168(이슈 #19/#28 로그): 순정 남은 거리와 계속 어긋나는 같은 경로(verified 포함)를 정차 중 5초마다
+    // 똑같이 다시 찾던 문제 방지 — 차가 4m 미만 정차 + 같은 거리·회전·세대에서 동일 오차가 반복되면 15초로 쉰다.
     private int destSameCount;
     private double destLastGap = Double.NaN;
+    private double destLastReqX = Double.NaN, destLastReqY = Double.NaN;
+    private int destLastReqTotM = -1, destLastReqEpoch = -1, destLastReqTurnKey;
+
+    static long destRouteCooldownMs(int retryStreak, int sameCount, boolean stationarySameInputs) {
+        if (stationarySameInputs && sameCount >= 2) return 15000L;
+        if (retryStreak <= 0) return 1200L;
+        if (retryStreak == 1) return 2500L;
+        return sameCount >= 2 ? 12000L : 5000L;
+    }
+
+    private static int turnSignature(Map2dRoute.Turn[] tList) {
+        if (tList == null || tList.length == 0) return 0;
+        Map2dRoute.Turn t0 = tList[0];
+        int h = tList.length * 31 + (t0 == null ? 0 : (t0.kind * 17 + (t0.meters / 20)));
+        if (tList.length > 1 && tList[1] != null) h = h * 31 + tList[1].kind;
+        return h;
+    }
 
     /** 1.0.111: 전용 백그라운드 스레드(k8-map2d-route)로 목적지 직접 길찾기·재탐색을 요청한다. */
     private void scheduleDestRoute(boolean immediate) {
         final Map2dData d = data;
         if (!hasDest || !hasFix || d == null || (!guiding && turns == null)) return;
         long now = SystemClock.uptimeMillis();
-        long cooldown = destRetryStreak <= 0 ? 1200L : destRetryStreak == 1 ? 2500L : destSameCount >= 2 ? 12000L : 5000L;
+        final double cx = navX, cy = navY, dx = destX, dy = destY;
+        final double mpu = base != null ? base.mpu : Map2dData.metersPerUnit(Map2dData.latOf(cy));
+        final int wp = destWaypoints, totM = stockTotalMeters, ep = destRouteEpoch;
+        final Map2dRoute.Turn[] tList = turns;
+        final int turnKey = turnSignature(tList);
+        boolean stationarySameInputs = !immediate
+            && !Double.isNaN(destLastReqX)
+            && Map2dRoute.hyp(cx - destLastReqX, cy - destLastReqY) * mpu < 4.0
+            && totM == destLastReqTotM && ep == destLastReqEpoch && turnKey == destLastReqTurnKey;
+        if (!stationarySameInputs) {
+            destSameCount = 0;
+            destLastGap = Double.NaN;
+        }
+        long cooldown = destRouteCooldownMs(destRetryStreak, destSameCount, stationarySameInputs);
         if (!immediate && (destInFlight > 0 || now - lastDestReqAt < cooldown)) return;
         destRetryStreak = immediate ? 0 : destRetryStreak + 1;
         if (immediate) { destSameCount = 0; destLastGap = Double.NaN; }
         lastDestReqAt = now;
+        destLastReqX = cx;
+        destLastReqY = cy;
+        destLastReqTotM = totM;
+        destLastReqEpoch = ep;
+        destLastReqTurnKey = turnKey;
         destInFlight++;
         final int seq = ++destReqSeq;
-        final double cx = navX, cy = navY, dx = destX, dy = destY;
         final float hdg = navH;
         final int onRoad = navRoad;
         final boolean useH = speed < 0 || speed > 3;
-        final double mpu = base != null ? base.mpu : Map2dData.metersPerUnit(Map2dData.latOf(cy));
-        final int wp = destWaypoints, totM = stockTotalMeters, ep = destRouteEpoch;
-        final Map2dRoute.Turn[] tList = turns;
         int fm = -1;
         if (tList != null && tList.length > 0) {
             double moved = Map2dRoute.hyp(toX - turnsAtX, toY - turnsAtY) * mpu;
@@ -2202,7 +2322,7 @@ final class Map2dView extends View {
                     @Override public void run() {
                         if (destInFlight > 0) destInFlight--;
                         if (seq != destReqSeq || !hasDest || data != d) return;
-                        if (res != null && !res.verified && totM > 0) {
+                        if (res != null && totM > 0) {
                             double gap = res.totalMeters - totM;
                             destSameCount = !Double.isNaN(destLastGap) && Math.abs(gap - destLastGap) <= 25.0 ? destSameCount + 1 : 0;
                             destLastGap = gap;

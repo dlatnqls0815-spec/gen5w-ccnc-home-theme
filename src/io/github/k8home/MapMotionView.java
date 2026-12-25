@@ -430,11 +430,15 @@ final class MapMotionView extends View {
         return alertKind != ALERT_NONE && alertOver;
     }
 
-    /** 1487 → "1.5" + "km", 350 → "350" + "m"(10 m 단위). */
+    /**
+     * 1.0.174(#28): 순정 계기판(ClusterService distToPoint1_I)·순정 내비와 동일하게 10m 단위 내림(floor)으로 맞춘다.
+     * 기존 Math.round(m / 10f) * 10 은 405~409m 를 410m 로 올려 정차 중에도 순정(400m)보다 10m 더 남게 보였다.
+     */
     static String[] formatDistance(int m) {
-        if (m >= 10000) return new String[] { String.valueOf(Math.round(m / 1000f)), "km" };
-        if (m >= 1000) return new String[] { String.valueOf(Math.round(m / 100f) / 10f).replace(".0", ""), "km" };
-        return new String[] { String.valueOf(Math.max(0, Math.round(m / 10f) * 10)), "m" };
+        int clamped = Math.max(0, m);
+        if (clamped >= 10000) return new String[] { String.valueOf(clamped / 1000), "km" };
+        if (clamped >= 1000) return new String[] { String.valueOf((clamped / 100) / 10f).replace(".0", ""), "km" };
+        return new String[] { String.valueOf((clamped / 10) * 10), "m" };
     }
 
     private boolean dark;

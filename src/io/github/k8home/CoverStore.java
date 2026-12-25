@@ -34,7 +34,7 @@ final class CoverStore {
 
     private static final String TAG = "K8HomeCover";
     private static final String PREFIX = "data:image/jpeg;base64,";
-    private static final int MEMORY = 10, DISK = 24;
+    private static final int MEMORY = 8, MEMORY_MAX_CHARS = 1024 * 1024, DISK = 24;
     private static final long MAX_FILE = 512 * 1024;
     private static CoverStore instance;
 
@@ -46,7 +46,7 @@ final class CoverStore {
     private final Context app;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Handler disk;
-    private final CoverIndex memory = new CoverIndex(MEMORY);
+    private final CoverIndex memory = new CoverIndex(MEMORY, MEMORY_MAX_CHARS);
     /** 디스크 목록: image 칸에 파일 경로를 둔다. diskLock 안에서만. */
     private final CoverIndex diskIndex = new CoverIndex(DISK);
     private final Object diskLock = new Object();
@@ -64,6 +64,17 @@ final class CoverStore {
 
     void addListener(Listener l) { if (l != null && !listeners.contains(l)) listeners.add(l); }
     void removeListener(Listener l) { listeners.remove(l); }
+
+    static void trimMemory(final int level) {
+        final CoverStore store;
+        synchronized (CoverStore.class) { store = instance; }
+        if (store == null) return;
+        final int keep = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ? 1
+            : level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ? 2 : 4;
+        store.main.post(new Runnable() {
+            @Override public void run() { store.memory.trimTo(keep); }
+        });
+    }
 
     /**
      * 메모리에서 바로 찾는다. 없고 디스크에 있으면 읽어서 coverAvailable 로 알린다(그동안 null).

@@ -42,6 +42,19 @@ public final class PopupGuardService extends Service {
     private static final String BT_OEM_HEADSET = "com.broadcom.bt.hfdevice.BluetoothHfDevice";
     private static final String BT_OEM_EVENT_HANDLER = "com.broadcom.bt.hfdevice.IBluetoothHfDeviceEventHandler";
     private static final int MOBIS_STATUS_CALL_STATE = 0x13;
+    private static final String VOICE_STOCK_SCENE = "kr.blackr.split.action.VOICE_STOCK_SCENE";
+    private static final String[] VOICE_START_ACTIONS = {
+        "com.mobis.intent.action.VR_START", "com.hkmc.intent.action.start_dialog_vr"
+    };
+    private static final String[] VOICE_END_ACTIONS = {
+        "com.mobis.intent.action.VR_END", "com.hkmc.intent.action.stop_dialog_vr"
+    };
+    private static volatile PopupGuardService liveInstance;
+    private VoiceOverlayView voiceOverlay;
+    private android.view.WindowManager voiceWindows;
+    private final Runnable voiceOverlayTimeout = new Runnable() {
+        @Override public void run() { removeGuardVoiceOverlay(); }
+    };
 
     private volatile StockMedia media = StockMedia.EMPTY;
     /** 1.0.142: 홈이 가려진 동안에도 여기서는 곡 방송을 계속 받는다. 홈이 돌아오면 이 곡으로 바로 맞춘다(REQUEST 답을 기다리지 않음). */
@@ -142,6 +155,7 @@ public final class PopupGuardService extends Service {
     }
 
     private void notifyCallStateUpdated() {
+        if (callActive) dismissVoiceOverlay();
         OverlayCoordinator.onCallStateChanged(callActive);
         try {
             sendBroadcast(new Intent(ACTION_CALL_STATE_UPDATED).setPackage(getPackageName()));
@@ -284,6 +298,34 @@ public final class PopupGuardService extends Service {
         applyCallState("블루투스", code, "", number);
     }
 
+    private int oemHeadsetRetry;
+    private static final int MAX_OEM_HEADSET_RETRIES = 3;
+    private final Runnable rebindOemHeadsetTask = new Runnable() {
+        @Override public void run() {
+            if (destroyed || oemHeadset != null) return;
+            Log.i(TAG, "BluetoothHfDevice rebind attempt=" + oemHeadsetRetry);
+            bindOemHeadset();
+        }
+    };
+
+    /** 블루투스 끊김·재연결 시 OEM 핸즈프리 프록시 재바인딩 대기 시간(ms). -1이면 재시도 안 함. */
+    static long nextHeadsetRebindDelayMs(boolean hasProxy, int retryCount, boolean onStateOnOrConnected) {
+        if (hasProxy) return -1L;
+        if (onStateOnOrConnected) return 1500L;
+        if (retryCount < 0 || retryCount >= MAX_OEM_HEADSET_RETRIES) return -1L;
+        return retryCount == 0 ? 2000L : 5000L;
+    }
+
+    private void scheduleOemHeadsetRebind(boolean onStateOnOrConnected) {
+        if (destroyed || oemHeadset != null) return;
+        if (onStateOnOrConnected) oemHeadsetRetry = 0;
+        long delay = nextHeadsetRebindDelayMs(false, oemHeadsetRetry, onStateOnOrConnected);
+        if (delay < 0L) return;
+        if (!onStateOnOrConnected) oemHeadsetRetry++;
+        mainHandler.removeCallbacks(rebindOemHeadsetTask);
+        mainHandler.postDelayed(rebindOemHeadsetTask, delay);
+    }
+
     private void bindOemHeadset() {
         try {
             Class<?> api = Class.forName(BT_OEM_HEADSET);
@@ -296,6 +338,8 @@ public final class PopupGuardService extends Service {
                                     closeOemHeadset(profile);
                                     return;
                                 }
+                                mainHandler.removeCallbacks(rebindOemHeadsetTask);
+                                oemHeadsetRetry = 0;
                                 if (oemHeadset != profile) closeOemHeadset(oemHeadset);
                                 oemHeadset = profile;
                                 oemHeadsetRef = profile;
@@ -311,6 +355,7 @@ public final class PopupGuardService extends Service {
                             @Override public void run() {
                                 oemHeadset = null;
                                 oemHeadsetRef = null;
+                                if (!destroyed) scheduleOemHeadsetRebind(false);
                             }
                         });
                     }
@@ -526,7 +571,25 @@ public final class PopupGuardService extends Service {
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
             String action = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(action) || StockNavigation.REARVIEW_ON.equals(action)
+                    || VOICE_STOCK_SCENE.equals(action)) {
+                removeGuardVoiceOverlay();
+                return;
+            }
+            for (String a : VOICE_START_ACTIONS) {
+                if (a.equals(action)) {
+                    showGuardVoiceOverlay(VoiceOverlayView.extractScene(intent), VoiceOverlayView.extractText(intent));
+                    return;
+                }
+            }
+            for (String a : VOICE_END_ACTIONS) {
+                if (a.equals(action)) {
+                    removeGuardVoiceOverlay();
+                    return;
+                }
+            }
             if (PROJECTION_STATUS.equals(action)) {
                 // 순정 런처와 같은 방송: 연결된 폰 프로젝션 앱(Android Auto·CarPlay). 방송이 남지 않아(sticky 아님) 늘 떠 있는 여기서 기억한다.
                 Bundle e = intent.getExtras();
@@ -587,8 +650,18 @@ public final class PopupGuardService extends Service {
                 return;
             }
             if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)) {
-                if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_OFF) {
+                int btState = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
+                if (btState == BluetoothAdapter.STATE_OFF) {
                     applyCallState("블루투스", 0, "", "");
+                    mainHandler.removeCallbacks(rebindOemHeadsetTask);
+                    oemHeadsetRetry = 0;
+                    if (oemHeadset != null) {
+                        closeOemHeadset(oemHeadset);
+                        oemHeadset = null;
+                        oemHeadsetRef = null;
+                    }
+                } else if (btState == BluetoothAdapter.STATE_ON && oemHeadset == null) {
+                    scheduleOemHeadsetRebind(true);
                 }
                 return;
             }
@@ -597,6 +670,8 @@ public final class PopupGuardService extends Service {
                 int st = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1);
                 if (st == BluetoothProfile.STATE_DISCONNECTED) {
                     applyCallState("블루투스", 0, "", "");
+                } else if (st == BluetoothProfile.STATE_CONNECTED && oemHeadset == null) {
+                    scheduleOemHeadsetRebind(true);
                 }
                 return;
             }
@@ -783,6 +858,12 @@ public final class PopupGuardService extends Service {
         filter.addAction("com.hkmc.carplay.call.widgetupdate");
         filter.addAction("com.hkmc.bluelink.call.widgetupdate");
         filter.addAction(PROJECTION_STATUS);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(StockNavigation.REARVIEW_ON);
+        filter.addAction(VOICE_STOCK_SCENE);
+        for (String a : VOICE_START_ACTIONS) filter.addAction(a);
+        for (String a : VOICE_END_ACTIONS) filter.addAction(a);
+        liveInstance = this;
         registerReceiver(receiver, filter);
         IntentFilter customFilter = new IntentFilter(CustomKeyGuard.ACTION_CUSTOM_SHORTCUT);
         customFilter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY - 1);
@@ -820,8 +901,82 @@ public final class PopupGuardService extends Service {
         return START_STICKY;
     }
 
+    static void dismissVoiceOverlay() {
+        final PopupGuardService svc = liveInstance;
+        if (svc == null) return;
+        svc.mainHandler.post(new Runnable() {
+            @Override public void run() { svc.removeGuardVoiceOverlay(); }
+        });
+    }
+
+    /** 1.0.174(#26/#27): NavBarService 가 꺼진 홈·미디어·설정 화면에서도 HMG VoiceSkin 미적용 시 ccNC 음성 팝업 표시. */
+    private void showGuardVoiceOverlay(String scene, String text) {
+        if (destroyed || NavBarService.isSessionAlive()) {
+            removeGuardVoiceOverlay();
+            return;
+        }
+        boolean allowed = ThemePrefs.voiceOverlay(this)
+            && !CallPopupHost.hookSeen() && !CallPopupHost.splitModuleLive()
+            && VoiceOverlayView.shouldShowForScene(scene)
+            && !isCallActive(this) && !StockRadio.rearViewOn(this);
+        if (!allowed) {
+            removeGuardVoiceOverlay();
+            return;
+        }
+        mainHandler.removeCallbacks(voiceOverlayTimeout);
+        mainHandler.postDelayed(voiceOverlayTimeout, 20000L);
+        boolean night = StockRoute.peekNight(this) == 1;
+        if (voiceOverlay == null) {
+            try {
+                if (voiceWindows == null) {
+                    voiceWindows = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+                }
+                if (voiceWindows == null) return;
+                android.graphics.Point size = new android.graphics.Point();
+                voiceWindows.getDefaultDisplay().getRealSize(size);
+                int dw = size.x > 0 ? size.x : 1920;
+                float s = VoiceOverlayView.scaleForWidth(dw);
+                VoiceOverlayView view = new VoiceOverlayView(this, dw, new android.view.View.OnClickListener() {
+                    @Override public void onClick(android.view.View v) { removeGuardVoiceOverlay(); }
+                });
+                view.setNight(night);
+                view.update(text, true);
+                android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
+                    VoiceOverlayView.widthPx(dw), VoiceOverlayView.heightPx(dw),
+                    android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+                lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+                lp.y = Math.round(18f * s);
+                lp.setTitle("K8HomeVoiceOverlay");
+                voiceWindows.addView(view, lp);
+                voiceOverlay = view;
+                Log.i(TAG, "guard voice overlay attached (" + dw + "x" + size.y + ")");
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "guard voice overlay attach failed", failure);
+                voiceOverlay = null;
+                return;
+            }
+        }
+        voiceOverlay.setNight(night);
+        voiceOverlay.update(text, true);
+    }
+
+    private void removeGuardVoiceOverlay() {
+        mainHandler.removeCallbacks(voiceOverlayTimeout);
+        VoiceOverlayView v = voiceOverlay;
+        voiceOverlay = null;
+        if (v == null || voiceWindows == null) return;
+        try { voiceWindows.removeViewImmediate(v); } catch (RuntimeException ignored) { }
+    }
+
     @Override public void onDestroy() {
         destroyed = true;
+        if (liveInstance == this) liveInstance = null;
+        removeGuardVoiceOverlay();
         closeOemHeadset(oemHeadset);
         oemHeadset = null;
         oemHeadsetRef = null;
@@ -834,7 +989,7 @@ public final class PopupGuardService extends Service {
         usbLyricsHandler.removeCallbacksAndMessages(null);
         try { unregisterReceiver(usbMountReceiver); } catch (RuntimeException ignored) { }
         try { unregisterReceiver(customShortcutReceiver); } catch (RuntimeException ignored) { }
-        unregisterReceiver(receiver);
+        try { unregisterReceiver(receiver); } catch (RuntimeException ignored) { }
         super.onDestroy();
     }
 

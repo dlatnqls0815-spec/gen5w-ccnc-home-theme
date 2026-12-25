@@ -151,6 +151,15 @@ final class UsbMusicClient {
             return value == null ? 0 : value.length;
         }
     };
+
+    static void trimMemory(int level) {
+        UsbMusicClient c = instance;
+        if (c == null) return;
+        int limit = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ? 0
+            : level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ? (1024 * 1024)
+            : (2 * 1024 * 1024);
+        c.thumbCache.trimToSize(limit);
+    }
     private final Object thumbMetaLock = new Object();
     private final Map<String, ThumbSpec> thumbSpecs = new HashMap<String, ThumbSpec>();
     private final Set<String> missingThumbs = new HashSet<String>();

@@ -42,11 +42,11 @@ final class BroadcastCoverArt {
      * 1.0.131: 표지를 보내는 크기·JPEG 품질(BT·멜론·지니·CarPlay·AA·USB 공통). 화면에서 가장 큰 표지 칸은 약 360px(8인치 음악 화면,
      * K8 음악 327·홈 카드 317)이라 384 를 유지하고, 품질만 85 → 92(재압축 뭉개짐 줄임).
      */
-    static final int COVER_PX = 384, COVER_QUALITY = 92;
+    static final int COVER_PX = 320, COVER_QUALITY = 90;
     private static final int MAX_DIM = COVER_PX;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
-    private static final int RAW_MAX = 8;
-    private static final int URI_MAX = 8;
+    private static final int RAW_MAX = 6;
+    private static final int URI_MAX = 6;
 
     private static final Object LOCK = new Object();
     private static final LinkedHashMap<Integer, String> rawCache = new LinkedHashMap<Integer, String>(12, 0.75f, true);
@@ -58,6 +58,14 @@ final class BroadcastCoverArt {
         new ThreadPoolExecutor.AbortPolicy());
 
     private BroadcastCoverArt() {}
+
+    static void trimMemory(int level) {
+        int keep = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ? 0 : 2;
+        synchronized (LOCK) {
+            trimLru(rawCache, keep);
+            trimLru(uriCache, keep);
+        }
+    }
 
     /** Fast non-blocking lookup of previously encoded broadcast raw artwork. */
     static String peekRaw(int hash) {

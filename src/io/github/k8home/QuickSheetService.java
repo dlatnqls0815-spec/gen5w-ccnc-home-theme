@@ -31,6 +31,7 @@ public final class QuickSheetService extends Service {
     private WebView web;
     private boolean ready;
     private boolean closing;
+    private String lastState = "";
     private StockQuickControl quickControl;
     private WindowManager.LayoutParams sheetParams;
     private static QuickSheetService shown;   // 메인 스레드에서만 읽고 쓴다
@@ -113,10 +114,13 @@ public final class QuickSheetService extends Service {
         quickControl = new StockQuickControl(this, new StockQuickControl.Listener() {
             @Override public void onStateChanged(final JSONObject state) {
                 if (state == null) return;
-                final String script = "window.K8QuickSheet && window.K8QuickSheet.state(" + WebJs.quote(state.toString()) + ")";
+                final String json = state.toString();
                 handler.post(new Runnable() {
                     @Override public void run() {
-                        if (web != null && ready) web.evaluateJavascript(script, null);
+                        if (web == null || !ready) return;
+                        if (json.equals(lastState)) return;
+                        lastState = json;
+                        web.evaluateJavascript("window.K8QuickSheet && window.K8QuickSheet.state(" + WebJs.quote(json) + ")", null);
                     }
                 });
             }
@@ -141,6 +145,7 @@ public final class QuickSheetService extends Service {
             stopSelf();
             return;
         }
+        ClimateSheetService.closeIfShown();
         closing = false;
         web = new WebView(this);
         WebSettings settings = web.getSettings();
@@ -167,7 +172,9 @@ public final class QuickSheetService extends Service {
                 boolean day = ClimateSheetService.themeDay();
                 boolean split = NavBarService.currentSplitState();
                 JSONObject snap = quickControl != null ? quickControl.snapshot() : null;
-                String snapArg = snap != null ? WebJs.quote(snap.toString()) : "null";
+                String snapJson = snap != null ? snap.toString() : "";
+                lastState = snapJson;
+                String snapArg = snap != null ? WebJs.quote(snapJson) : "null";
                 WebJs.eval(view,
                     "window.K8QuickSheet&&window.K8QuickSheet.init("
                         + WebJs.quote(lang) + "," + day + "," + split + "," + snapArg + ")");
@@ -203,6 +210,8 @@ public final class QuickSheetService extends Service {
     private void close() {
         if (closing) return;
         closing = true;
+        lastState = "";
+        handler.removeCallbacksAndMessages(null);
         if (shown == this) shown = null;
         if (quickControl != null) quickControl.stop();
         if (web != null) {

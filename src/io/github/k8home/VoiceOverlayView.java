@@ -1,6 +1,7 @@
 package io.github.k8home;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
@@ -13,9 +14,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * 1.0.83: neev-c5g VoiceSkin / VoiceSceneGate 스타일의 지도 위 상단 가운데 음성명령 pill 오버레이.
- * - MAINMENU / PARTIAL_RESULT / NO_RECOG_EXIT 단계에서만 표시하고 결과 목록(LIST) 진입 시 즉시 숨겨 순정 목록에 양보한다.
- * - 왼쪽 4개 점 물결(wave) 애니메이션 + 한 줄 인식 문구 + 오른쪽 닫기(✕).
+ * 1.0.83: neev-c5g VoiceSkin / VoiceSceneGate 스타일의 상단 가운데 음성명령 pill 오버레이.
+ * 1.0.174: 1280x720 8인치 가독성 하한(0.75x) + KitKat 글꼴 누락 없는 Canvas X 닫기 아이콘 + 홈/내비 공통 파서.
  */
 final class VoiceOverlayView extends LinearLayout {
     private static final int REFERENCE_WIDTH = 1920;
@@ -24,12 +24,37 @@ final class VoiceOverlayView extends LinearLayout {
     private final GradientDrawable closeBgDrawable;
     private final WaveDotsView waveView;
     private final TextView textView;
-    private final TextView closeView;
+    private final CloseXView closeView;
     private int appliedNight = -1;
+
+    static float scaleForWidth(int displayWidth) {
+        int dw = displayWidth > 0 ? displayWidth : REFERENCE_WIDTH;
+        return Math.max(0.75f, Math.min(1.25f, dw / (float) REFERENCE_WIDTH));
+    }
+
+    static String extractScene(Intent intent) {
+        if (intent == null) return "";
+        String[] keys = { "scene", "SCENE", "vr_scene", "state", "STATE" };
+        for (String k : keys) {
+            String v = intent.getStringExtra(k);
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
+    }
+
+    static String extractText(Intent intent) {
+        if (intent == null) return "";
+        String[] keys = { "text", "TEXT", "partial", "utterance", "vr_text", "prompt", "result" };
+        for (String k : keys) {
+            String v = intent.getStringExtra(k);
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
+    }
 
     VoiceOverlayView(Context context, int displayWidth, OnClickListener onClose) {
         super(context);
-        float s = displayWidth / (float) REFERENCE_WIDTH;
+        float s = scaleForWidth(displayWidth);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(Math.round(24f * s), 0, Math.round(16f * s), 0);
@@ -53,10 +78,7 @@ final class VoiceOverlayView extends LinearLayout {
         textLp.rightMargin = Math.round(14f * s);
         addView(textView, textLp);
 
-        closeView = new TextView(context);
-        closeView.setText("✕");
-        closeView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * s);
-        closeView.setGravity(Gravity.CENTER);
+        closeView = new CloseXView(context, s);
         closeBgDrawable = new GradientDrawable();
         closeBgDrawable.setShape(GradientDrawable.OVAL);
         closeView.setBackground(closeBgDrawable);
@@ -68,11 +90,12 @@ final class VoiceOverlayView extends LinearLayout {
     }
 
     static int widthPx(int displayWidth) {
-        return Math.round(640f * (displayWidth / (float) REFERENCE_WIDTH));
+        int dw = displayWidth > 0 ? displayWidth : REFERENCE_WIDTH;
+        return Math.min(dw - 32, Math.round(640f * scaleForWidth(dw)));
     }
 
     static int heightPx(int displayWidth) {
-        return Math.round(72f * (displayWidth / (float) REFERENCE_WIDTH));
+        return Math.round(72f * scaleForWidth(displayWidth));
     }
 
     /**
@@ -100,13 +123,13 @@ final class VoiceOverlayView extends LinearLayout {
             bgDrawable.setStroke(2, 0x55ffffff);
             textView.setTextColor(0xfff4f2ef);
             closeBgDrawable.setColor(0xff2f2e2d);
-            closeView.setTextColor(0xffe4e2df);
+            closeView.setStrokeColor(0xffe4e2df);
         } else {
             bgDrawable.setColor(0xf2686765);
             bgDrawable.setStroke(2, 0x44ffffff);
             textView.setTextColor(0xfff4f2ef);
             closeBgDrawable.setColor(0xff525150);
-            closeView.setTextColor(0xfff4f2ef);
+            closeView.setStrokeColor(0xfff4f2ef);
         }
     }
 
@@ -123,6 +146,33 @@ final class VoiceOverlayView extends LinearLayout {
     @Override protected void onDetachedFromWindow() {
         waveView.setAnimating(false);
         super.onDetachedFromWindow();
+    }
+
+    private static final class CloseXView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float half;
+
+        CloseXView(Context context, float scale) {
+            super(context);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(Math.max(2f, 2.6f * scale));
+            half = 7.5f * scale;
+        }
+
+        void setStrokeColor(int color) {
+            if (paint.getColor() != color) {
+                paint.setColor(color);
+                invalidate();
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            canvas.drawLine(cx - half, cy - half, cx + half, cy + half, paint);
+            canvas.drawLine(cx + half, cy - half, cx - half, cy + half, paint);
+        }
     }
 
     private static final class WaveDotsView extends View {

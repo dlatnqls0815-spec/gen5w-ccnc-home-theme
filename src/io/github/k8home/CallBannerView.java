@@ -197,14 +197,18 @@ final class CallBannerView extends LinearLayout {
         StringBuilder sb = new StringBuilder(UiText.translate(lang, st));
         if (src != null && !src.isEmpty()) sb.append(" · ").append(UiText.translate(lang, src));
         if (!elapsed.isEmpty()) sb.append("  ").append(elapsed);
-        subView.setText(sb.toString());
+        String nextSub = sb.toString();
+        if (!nextSub.equals(subView.getText().toString())) subView.setText(nextSub);
         String who = PopupGuardService.callCaller;
-        whoView.setText((who == null || who.isEmpty()) ? UiText.translate(lang, "전화 통화") : who);
+        String nextWho = (who == null || who.isEmpty()) ? UiText.translate(lang, "전화 통화") : who;
+        if (!nextWho.equals(whoView.getText().toString())) whoView.setText(nextWho);
         if (answerBtn != null && rejectBtn != null) {
             int code = PopupGuardService.callStateCode;
             boolean incoming = code == 6 || code == 9;
-            answerBtn.setVisibility(incoming ? View.VISIBLE : View.GONE);
-            rejectBtn.setText(UiText.translate(lang, incoming ? "거절" : "끊기"));
+            int vis = incoming ? View.VISIBLE : View.GONE;
+            if (answerBtn.getVisibility() != vis) answerBtn.setVisibility(vis);
+            String nextRej = UiText.translate(lang, incoming ? "거절" : "끊기");
+            if (!nextRej.equals(rejectBtn.getText().toString())) rejectBtn.setText(nextRej);
         }
     }
 

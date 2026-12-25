@@ -52,6 +52,14 @@ public class PanelRestoreTest {
             assert !m.sample(3000,0,true,false);
             assert m.sample(4500,0,true,false)==open;
         }
+        // T12: OverlayCoordinator safety_blocked (rearview/AVM/screen-off) must always block restore.
+        PanelRestore safe=new PanelRestore();
+        safe.begin(true,true);
+        assert safe.safety(true) && safe.blocked();
+        assert !safe.sample(2000,0,true,false) && safe.saved();
+        assert !safe.safety(false) && !safe.blocked();
+        assert !safe.sample(2100,0,true,false);
+        assert safe.sample(3600,0,true,false);
         System.out.println("K8_RESTORE_OK");
     }
 }

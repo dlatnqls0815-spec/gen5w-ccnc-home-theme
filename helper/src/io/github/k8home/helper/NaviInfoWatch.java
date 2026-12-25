@@ -388,9 +388,21 @@ final class NaviInfoWatch {
             long age = now - tbtAt;
             boolean items = tbtAt > 0 && tbtRd >= 0 && age >= -2000 && age <= TBT_FRESH_MS;
             if (items) {
+                // 1.0.174(#28): [TBT][Items] 줄이 최대 5초간 머무는 사이 계기판(FrameCluster) 거리가 더 최신으로 줄어들었으면
+                // 회전 이름·목록은 유지하되 거리·경과시간만 최신 계기판 값으로 맞춰 10~20m 지연 편차를 없앤다.
+                int useRd = tbtRd;
+                long useAge = Math.max(0L, age);
+                boolean clConfirmed = clGen == gen || now - watchStartAt < CLUSTER_RECONFIRM_MS;
+                boolean clGapExpired = clGapAt > 0 && now - clGapAt > CLUSTER_GAP_MS;
+                if (clAt > tbtAt + 400L && clDist >= 0 && clDist <= tbtRd && clConfirmed && !clGapExpired
+                        && now - clAt >= -2000L && now - clAt <= TBT_FRESH_MS
+                        && (clIco < 0 || sameIco(clIco, tbtIco))) {
+                    useRd = clDist;
+                    useAge = Math.max(0L, now - clAt);
+                }
                 // 그다음 줄은 첫 줄 바로 뒤에 찍힌다: 같은 묶음(또는 바로 전 묶음, 읽는 사이 끼어든 경우)만 쓴다
                 boolean second = tbt2At > 0 && tbt2At >= tbtAt - 1500 && tbt2Ico >= 0 && tbt2Sd >= 0;
-                tbtPart = "ok " + tbtIco + " " + tbtRd + " " + Math.max(0L, age) + "\t" + tbtPn + "\t" + tbtDn + "\t" + tbtTn
+                tbtPart = "ok " + tbtIco + " " + useRd + " " + useAge + "\t" + tbtPn + "\t" + tbtDn + "\t" + tbtTn
                     + "\t" + (second ? tbt2Ico + " " + tbt2Sd : "-1 -1");
             } else {
                 // 목록 줄이 오래됐으면 계기판 줄(길안내 내내 찍힘)로. 감시가 끊겼다 다시 켜졌으면 다시 볼 때까지만 잠깐 믿는다.

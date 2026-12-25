@@ -118,28 +118,46 @@ final class StockVehicle {
     private final java.util.Map<String, Object> events = new java.util.concurrent.ConcurrentHashMap<String, Object>();
     private boolean listening;
 
+    private static final long EVENT_POLL_DEBOUNCE_MS = 200L;
+
+    /** 이벤트 맵 값이 실제로 달라졌을 때만 true 반환(동일 신호 반복 방송 시 50개 Binder IPC 폭주 방지). */
+    static boolean putEventChanged(java.util.Map<String, Object> map, String key, Object value) {
+        if (value == null) return map.remove(key) != null;
+        Object prev = map.put(key, value);
+        return !value.equals(prev);
+    }
+
     private final android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context context, android.content.Intent intent) {
+            if (intent == null) return;
             String action = intent.getAction();
+            boolean changedEvent = false;
             if (WPC_CHANGED.equals(action)) {
-                if (intent.hasExtra(WPC_EXTRA)) events.put("wpc", (long) intent.getIntExtra(WPC_EXTRA, 0));
+                if (intent.hasExtra(WPC_EXTRA)) {
+                    changedEvent = putEventChanged(events, "wpc", (long) intent.getIntExtra(WPC_EXTRA, 0));
+                }
             } else if (DRIVE_MODE.equals(action)) {
                 Object mode = intent.getExtras() == null ? null : intent.getExtras().get("DriveMode");
-                if (mode != null && mode.toString().length() <= 24) events.put("driveMode", mode.toString());
+                if (mode != null && mode.toString().length() <= 24) {
+                    changedEvent = putEventChanged(events, "driveMode", mode.toString());
+                }
             } else if (PHONE_SIGNAL.equals(action)) {
-                level("phoneSignal", intent.getIntExtra("STRENGTH", -1));
+                changedEvent = level("phoneSignal", intent.getIntExtra("STRENGTH", -1));
             } else if (PHONE_BATTERY.equals(action)) {
-                level("phoneBattery", intent.getIntExtra("LEVEL", -1));
+                changedEvent = level("phoneBattery", intent.getIntExtra("LEVEL", -1));
             } else {
                 for (String[] event : EVENTS) {
-                    if (event[0].equals(action)) events.put(event[1], Boolean.valueOf(event[2]));
+                    if (event[0].equals(action)) {
+                        changedEvent = putEventChanged(events, event[1], Boolean.valueOf(event[2]));
+                    }
                 }
             }
+            if (!changedEvent) return;
             Log.i(TAG, "event " + action);
             Handler w = worker;
             if (w != null) {
                 w.removeCallbacks(poll);
-                w.post(poll);
+                w.postDelayed(poll, EVENT_POLL_DEBOUNCE_MS);
             }
         }
     };
@@ -149,9 +167,8 @@ final class StockVehicle {
         this.changed = changed;
     }
 
-    private void level(String key, int value) {
-        if (value >= 0) events.put(key, (long) value);
-        else events.remove(key);
+    private boolean level(String key, int value) {
+        return putEventChanged(events, key, value >= 0 ? Long.valueOf(value) : null);
     }
 
     private final Runnable poll = new Runnable() {
@@ -219,6 +236,7 @@ final class StockVehicle {
         }
         Handler w = worker;
         if (w != null) w.removeCallbacks(poll);
+        main.removeCallbacks(changed);
     }
 
     /** 1.0.112: Activity 종료 시 HandlerThread 누수 방지. */

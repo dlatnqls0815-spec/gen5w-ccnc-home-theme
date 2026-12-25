@@ -61,6 +61,18 @@ final class Map2dData {
             return size() > MAX_ROAD_CACHE_TILES;
         }
     };
+
+    void trimRoadCache(int maxKeep) {
+        int limit = Math.max(0, maxKeep);
+        synchronized (roadCache) {
+            if (limit == 0) {
+                roadCache.clear();
+            } else {
+                java.util.Iterator<Map.Entry<Long, Tile>> it = roadCache.entrySet().iterator();
+                while (roadCache.size() > limit && it.hasNext()) { it.next(); it.remove(); }
+            }
+        }
+    }
     private volatile int roadCacheHits, roadCacheMisses;
 
     private static final class InflateScratch {

@@ -65,6 +65,29 @@ final class RadioSchedule {
         return instance;
     }
 
+    /** 메모리 압박 시 편성표·방송 이미지 메모리 캐시를 단계적으로 비운다(디스크 캐시는 유지). */
+    static void trimMemory(final int level) {
+        final RadioSchedule s;
+        synchronized (RadioSchedule.class) { s = instance; }
+        if (s == null) return;
+        s.worker.post(new Runnable() {
+            @Override public void run() {
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                    s.images.clear();
+                    s.imageFailedAt.clear();
+                    s.lastMemo = "";
+                    s.lastMemoJson = "";
+                } else if (s.images.size() > 8) {
+                    java.util.Iterator<Map.Entry<String, String>> it = s.images.entrySet().iterator();
+                    while (s.images.size() > 8 && it.hasNext()) { it.next(); it.remove(); }
+                }
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+                    s.days.clear();
+                }
+            }
+        });
+    }
+
     private final Context app;
     private final Handler worker;
     private final Map<String, List<Program>> days = new HashMap<String, List<Program>>();   // "<채널>|yyyyMMdd"
@@ -172,15 +195,42 @@ final class RadioSchedule {
     private long stockKHzAt, stockRestUntil;
     private volatile String diagStock = "";
 
-    /** 화면의 "91.9 MHz" → 91900, FM 이 아니면 0(순정도 AM 은 편성을 조회하지 않는다). */
+    /** 화면의 "91.9 MHz", "FM 91.9 MHz", "FM1 107.7", "91.9" → 91900, FM 이 아니면 0(AM·kHz 는 0). */
     static int fmKHz(String label) {
-        if (label == null || !label.endsWith("MHz")) return 0;
-        try {
-            int kHz = (int) Math.round(Double.parseDouble(label.substring(0, label.length() - 3).trim()) * 10) * 100;
-            return kHz >= 76000 && kHz <= 108000 ? kHz : 0;
-        } catch (NumberFormatException bad) {
-            return 0;
+        if (label == null) return 0;
+        String s = label.trim();
+        if (s.isEmpty()) return 0;
+        String lower = s.toLowerCase(Locale.ROOT);
+        if (lower.contains("khz") || lower.matches(".*\\bam\\b.*")) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{2,3}(?:\\.\\d{1,2})?)").matcher(s);
+        while (m.find()) {
+            try {
+                double mhz = Double.parseDouble(m.group(1));
+                int kHz = (int) Math.round(mhz * 10.0) * 100;
+                if (kHz >= 76000 && kHz <= 108000) return kHz;
+            } catch (NumberFormatException ignored) { }
         }
+        return 0;
+    }
+
+    /** StockMedia 의 제목·설정·가수 순으로 FM 주파수(kHz)를 찾는다. AM 음원은 0. */
+    static int fmKHz(StockMedia media) {
+        if (media == null || "am".equals(media.source)) return 0;
+        int k = fmKHz(media.title);
+        if (k != 0) return k;
+        k = fmKHz(media.settings);
+        if (k != 0) return k;
+        return fmKHz(media.artist);
+    }
+
+    /** 방송국 이름이 artist 또는 title 어느 쪽에 있든 주파수만 있는 칸을 피해 방송국 이름을 고른다. */
+    static String stationNameOf(StockMedia media) {
+        if (media == null) return "";
+        String a = media.artist == null ? "" : media.artist.trim();
+        String t = media.title == null ? "" : media.title.trim();
+        if (isStationName(a)) return a;
+        if (isStationName(t)) return t;
+        return a.isEmpty() ? t : a;
     }
 
     /** {제목, 그림 파일 이름 또는 ""}, 없으면 null. */

@@ -57,10 +57,23 @@ final class StockRadio {
     private final Context app;
     private Map<String, String> logoNames;
     private Map<String, String> logoNamesLower;
-    private final Map<String, String> logoCache = new HashMap<>();
-    private final Map<String, byte[]> logoBytesCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, String> logoCache = java.util.Collections.synchronizedMap(
+        new java.util.LinkedHashMap<String, String>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) { return size() > 32; }
+        });
+    private final Map<String, byte[]> logoBytesCache = java.util.Collections.synchronizedMap(
+        new java.util.LinkedHashMap<String, byte[]>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, byte[]> eldest) { return size() > 32; }
+        });
     private Resources cachedRadioRes;
     private Resources cachedNatureRes;
+
+    void trimMemory(int level) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            logoCache.clear();
+            logoBytesCache.clear();
+        }
+    }
 
     private static synchronized Handler modeWorker() {
         if (modeWorker == null) {

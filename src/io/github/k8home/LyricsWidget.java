@@ -15,7 +15,7 @@ public final class LyricsWidget extends SplitWidget {
     private int offset;
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (!listening) return;
+            if (intent == null || !listening) return;
             String action = intent.getAction();
             if (PopupGuardService.BT_POSITION.equals(action)) {
                 Object p = intent.getExtras() == null ? null : intent.getExtras().get("POSITION");
@@ -60,7 +60,9 @@ public final class LyricsWidget extends SplitWidget {
         request = null;
         requestSec = 0;
         raw = null;
-        if (listening) unregisterReceiver(receiver);
+        if (listening) {
+            try { unregisterReceiver(receiver); } catch (IllegalArgumentException ignored) { }
+        }
         listening = false;
         media = null;
         lyrics = null;

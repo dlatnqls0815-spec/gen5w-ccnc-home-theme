@@ -295,7 +295,9 @@ def case_skip(env, tmp, check, v, v1, v2, orig, real):
     c = Car(env, tmp, 'nohmg', hmg=False)
     check('HMG 없는 차: 성공, 아무 일 없음', (0, '', None), (c.install(real), c.toast, c.mod()))
     c = Car(env, tmp, 'eight', size='1280x720')
-    check('8인치: 성공, HMG 를 건드리지 않음', (0, [], None), (c.install(real), c.calls, c.mod()))
+    check('8인치(1280x720): 성공, VoiceSkin 등 모듈 설치 허용', (0, v), (c.install(real), c.mod()))
+    c = Car(env, tmp, 'small', size='800x480')
+    check('미지원 해상도(800x480): 성공, HMG 를 건드리지 않음', (0, [], None), (c.install(real), c.calls, c.mod()))
     c = Car(env, tmp, 'nozip')
     check('분할을 안 실은 묶음: 아무 일 없음', (0, []), (c.install(None), c.calls))
 

@@ -34,9 +34,16 @@ final class CoverIndex {
     }
 
     private final int max;
+    private final int maxChars;
+    private int totalChars;
     private final LinkedHashMap<String, Entry> entries = new LinkedHashMap<String, Entry>(16, 0.75f, true);
 
-    CoverIndex(int max) { this.max = Math.max(1, max); }
+    CoverIndex(int max) { this(max, 0); }
+
+    CoverIndex(int max, int maxChars) {
+        this.max = Math.max(1, max);
+        this.maxChars = Math.max(0, maxChars);
+    }
 
     static String norm(String s) {
         if (s == null) return "";
@@ -58,8 +65,13 @@ final class CoverIndex {
             return false;
         }
         // 가수가 채워진 키가 들어오면, 같은 곡의 "가수 없음" 임시 키는 지운다(두 키가 엇갈려 남지 않게).
-        if (!norm(artist).isEmpty()) entries.remove(key(source, title, ""));
+        if (!norm(artist).isEmpty()) {
+            Entry dropped = entries.remove(key(source, title, ""));
+            if (dropped != null) totalChars -= dropped.image.length();
+        }
+        if (old != null) totalChars -= old.image.length();
         entries.put(k, new Entry(source, title, artist, image, rawHash, now));
+        totalChars += image.length();
         trim();
         return true;
     }
@@ -94,7 +106,8 @@ final class CoverIndex {
         if (rawHash == 0) return false;
         Entry e = entries.get(key(source, title, artist));
         if (e == null || e.rawHash != rawHash) return false;
-        entries.remove(key(source, title, artist));
+        Entry removed = entries.remove(key(source, title, artist));
+        if (removed != null) totalChars -= removed.image.length();
         return true;
     }
 
@@ -102,11 +115,26 @@ final class CoverIndex {
 
     List<Entry> snapshot() { return new ArrayList<Entry>(entries.values()); }
 
-    void clear() { entries.clear(); }
+    void clear() { entries.clear(); totalChars = 0; }
+
+    void trimTo(int maxKeep) {
+        int limit = Math.max(0, maxKeep);
+        Iterator<Map.Entry<String, Entry>> it = entries.entrySet().iterator();
+        while (entries.size() > limit && it.hasNext()) {
+            Entry e = it.next().getValue();
+            if (e != null) totalChars -= e.image.length();
+            it.remove();
+        }
+        if (entries.isEmpty()) totalChars = 0;
+    }
 
     private void trim() {
         Iterator<Map.Entry<String, Entry>> it = entries.entrySet().iterator();
-        while (entries.size() > max && it.hasNext()) { it.next(); it.remove(); }
+        while ((entries.size() > max || (maxChars > 0 && entries.size() > 1 && totalChars > maxChars)) && it.hasNext()) {
+            Entry e = it.next().getValue();
+            if (e != null) totalChars -= e.image.length();
+            it.remove();
+        }
     }
 
     /**

@@ -17,6 +17,7 @@ import android.widget.ImageButton;
 import hmgapi.hook.ModContext;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -36,13 +37,14 @@ final class PanelEdgeHandle {
     private int originalX;
     private int scrollGuideId;
     private final int[] panelLoc = new int[2];
-    private final View[] scanned = new View[2];
+    private final ArrayList<View> scannedButtons = new ArrayList<View>(2);
+    private final ArrayList<View> scannedPanels = new ArrayList<View>(2);
     // Wire values from NavBarService. Negative = legacy foreground fallback.
     static final int OFF=0, PREPARE=1, ENTER=2, HOLD=3, LEAVE=4, SHOWN=5;
     private int phase=SHOWN;
     private long start,duration;
     private float from;
-    private boolean framePending, revealHandle;
+    private boolean framePending, revealHandle, forceMaskButton;
     static int resolvePhase(int phase,boolean blocked,boolean priority,Boolean navFg,
                             long awayMs,long elapsed,long duration){
         if(blocked)return OFF;
@@ -53,6 +55,9 @@ final class PanelEdgeHandle {
         // foreground still wins if the service failed to detach.
         return awayMs>=1000L?OFF:phase;
     }
+    static boolean shouldMaskButton(int homePhase,boolean blocked,boolean priority,int resolvedPhase){
+        return resolvedPhase!=SHOWN || (!blocked && priority && homePhase==OFF);
+    }
     static float alphaAt(int phase,long elapsed,long duration,float from){
         if(phase==OFF || phase==PREPARE)return 0f;
         if(phase==HOLD)return elapsed<duration?from:0f;
@@ -60,12 +65,12 @@ final class PanelEdgeHandle {
         float left=elapsed>=duration || duration<=0 ? 0f : 1f-(float)Math.max(0L,elapsed)/duration;
         return phase==LEAVE ? from*left*left : 1f-left*left;
     }
-    private final WindowMask buttonMask=new WindowMask(), panelMask=new WindowMask();
+    private final MultiWindowMask buttonMasks=new MultiWindowMask(), panelMasks=new MultiWindowMask();
 
-    // Mask only the two split windows. Detaching the widget cover alone reveals
-    // the factory panel. Don't toggle the car's saved split switch.
+    // Mask every matching split window (including duplicates). Detaching the widget cover alone
+    // reveals the factory panel. Don't toggle the car's saved split switch.
     static final class WindowMask {
-        private View view;
+        View view;
         private float alpha;
         private int added;
         void mask(View next,float factor,boolean block) {
@@ -97,14 +102,44 @@ final class PanelEdgeHandle {
             }catch(RuntimeException e){p.alpha=oldAlpha;p.flags=oldFlags;throw e;}
         }
     }
+    static final class MultiWindowMask {
+        private final ArrayList<WindowMask> items=new ArrayList<WindowMask>(2);
+        void mask(List<View> targets,float factor,boolean block){
+            if(targets==null || targets.isEmpty()){
+                for(int i=items.size()-1;i>=0;i--){
+                    try{items.get(i).mask(null,1f,false);}catch(RuntimeException ignored){}
+                    items.remove(i);
+                }
+                return;
+            }
+            for(int i=items.size()-1;i>=0;i--){
+                WindowMask m=items.get(i);
+                if(m.view==null || !targets.contains(m.view)){
+                    try{m.mask(null,1f,false);}catch(RuntimeException ignored){}
+                    items.remove(i);
+                }
+            }
+            for(int i=0;i<targets.size();i++){
+                View v=targets.get(i);
+                if(v==null)continue;
+                WindowMask found=null;
+                for(int j=0;j<items.size();j++){
+                    if(items.get(j).view==v){found=items.get(j);break;}
+                }
+                if(found==null){found=new WindowMask();items.add(found);}
+                try{found.mask(v,factor,block);}catch(RuntimeException ignored){}
+            }
+        }
+    }
     // The cover is a child of the stock panel. Fade its window once, never the child too.
     private void applyFrame(long now){
         long elapsed=now-start;
         float a=alphaAt(phase,elapsed,duration,from);
         boolean block=phase==HOLD || phase==LEAVE || a<=0f;
         boolean restore=a==1f && !block;
-        try{buttonMask.mask(restore?null:scanned[0],a,block);}catch(RuntimeException ignored){}
-        try{panelMask.mask(restore?null:scanned[1],a,block);}catch(RuntimeException ignored){}
+        if(forceMaskButton)buttonMasks.mask(scannedButtons,0f,true);
+        else buttonMasks.mask(restore?null:scannedButtons,a,block);
+        panelMasks.mask(restore?null:scannedPanels,a,block);
         if(!framePending && (phase==ENTER || phase==LEAVE) && elapsed<duration){
             framePending=true;
             android.view.Choreographer.getInstance().postFrameCallback(frame);
@@ -113,25 +148,32 @@ final class PanelEdgeHandle {
     private final android.view.Choreographer.FrameCallback frame=new android.view.Choreographer.FrameCallback(){
         public void doFrame(long nanos){
             framePending=false;
-            // A stock window may be created between PREPARE and the next 250 ms
-            // discovery pass. Reuse the reflection cache only while a root is missing.
-            if(scanned[0]==null || scanned[1]==null || scanned[0].getWindowToken()==null
-                    || scanned[1].getWindowToken()==null){
-                try{scanWindows(scanned);}catch(Exception ignored){}
+            // A stock window may be created or duplicated between PREPARE and the next 250 ms
+            // discovery pass. Rescan when either bucket is empty or has a detached root.
+            if(needsRescan(scannedButtons) || needsRescan(scannedPanels)){
+                try{scanWindows(scannedButtons,scannedPanels);}catch(Exception ignored){}
             }
             applyFrame(nanos/1000000L);
         }
     };
+    private static boolean needsRescan(List<View> list){
+        if(list.isEmpty())return true;
+        for(int i=0;i<list.size();i++)if(list.get(i).getWindowToken()==null)return true;
+        return false;
+    }
     private void cancelFrame(){
         if(framePending)android.view.Choreographer.getInstance().removeFrameCallback(frame);
         framePending=false;
     }
     void transition(int next,long at,long ms,float initial){
+        transition(next,at,ms,initial,false);
+    }
+    void transition(int next,long at,long ms,float initial,boolean maskButtonOnly){
         if(ui==null || mod==null || !mod.enabled())return;
-        if(phase==next && start==at && duration==ms && from==initial)return;
+        if(phase==next && start==at && duration==ms && from==initial && forceMaskButton==maskButtonOnly)return;
         cancelFrame();
         if(next==SHOWN && (phase==HOLD || phase==LEAVE) && handle!=null)handle.showWithWindow();
-        phase=next;start=at;duration=ms;from=initial;
+        phase=next;start=at;duration=ms;from=initial;forceMaskButton=maskButtonOnly;
         revealHandle=next==ENTER && SystemClock.uptimeMillis()-at<ms+250L;
         if((next==HOLD || next==LEAVE) && handle!=null)handle.cancelFade();
         // Already on the split UI thread. Mask before a cover release can expose stock.
@@ -140,10 +182,10 @@ final class PanelEdgeHandle {
     }
     private void unmask(){
         cancelFrame();
-        phase=SHOWN;start=duration=0;from=0;revealHandle=false;
-        scanned[0]=scanned[1]=null;
-        try{buttonMask.mask(null,1f,false);}catch(RuntimeException ignored){}
-        try{panelMask.mask(null,1f,false);}catch(RuntimeException ignored){}
+        phase=SHOWN;start=duration=0;from=0;revealHandle=false;forceMaskButton=false;
+        scannedButtons.clear();scannedPanels.clear();
+        buttonMasks.mask(null,1f,false);
+        panelMasks.mask(null,1f,false);
     }
     private static Object wmgInstance;
     private static Field wmgViewsField;
@@ -156,9 +198,10 @@ final class PanelEdgeHandle {
                 return;
             }
             try {
-                scanWindows(scanned);
-                FrameLayout current = scanned[0] instanceof FrameLayout ? (FrameLayout) scanned[0] : null;
-                View panel = scanned[1];
+                scanWindows(scannedButtons, scannedPanels);
+                View firstBtn = scannedButtons.isEmpty() ? null : scannedButtons.get(0);
+                FrameLayout current = firstBtn instanceof FrameLayout ? (FrameLayout) firstBtn : null;
+                View panel = scannedPanels.isEmpty() ? null : scannedPanels.get(0);
                 applyFrame(SystemClock.uptimeMillis());
                 if (current != root) {
                     remove();
@@ -196,9 +239,9 @@ final class PanelEdgeHandle {
         else ui.post(new Runnable() { @Override public void run() { unmask();remove(); } });
     }
 
-    private static void scanWindows(View[] out) throws Exception {
-        out[0] = null;
-        out[1] = null;
+    private static void scanWindows(List<View> buttons, List<View> panels) throws Exception {
+        buttons.clear();
+        panels.clear();
         if (wmgViewsField == null) {
             Class<?> cls = Class.forName("android.view.WindowManagerGlobal");
             wmgInstance = cls.getMethod("getInstance").invoke(null);
@@ -216,13 +259,12 @@ final class PanelEdgeHandle {
             if (p instanceof WindowManager.LayoutParams) {
                 WindowManager.LayoutParams w = (WindowManager.LayoutParams) p;
                 CharSequence t = w.getTitle();
-                if (out[0] == null && "SS_Button_Window".contentEquals(t)) {
-                    out[0] = v;
-                } else if (out[1] == null && ("com.mobis.splitscreen.right".contentEquals(t)
-                        || (w.type == 2045 && v.getWidth() > 0))) {
-                    out[1] = v;
+                if ("SS_Button_Window".contentEquals(t)) {
+                    buttons.add(v);
+                } else if ("com.mobis.splitscreen.right".contentEquals(t)
+                        || (w.type == 2045 && v.getWidth() > 0)) {
+                    panels.add(v);
                 }
-                if (out[0] != null && out[1] != null) return;
             }
         }
     }

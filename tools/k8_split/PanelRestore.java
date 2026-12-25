@@ -2,13 +2,19 @@ package kr.blackr.split.hook;
 
 /** Called only on the UI thread. Temporary overlays never overwrite a user's choice. */
 public final class PanelRestore {
-    private boolean started, pending, wasOpen, camera, topCamera, manager;
+    private boolean started, pending, wasOpen, safety, camera, topCamera, manager;
     private long readySince=-1, cameraAt=-1, settleUntil;
     private int previous=-1;
 
     public void begin(boolean newBoot,boolean saved) {
         if(started)return;
         started=true;pending=newBoot && saved;wasOpen=saved;
+    }
+    public boolean safety(boolean blocked) {
+        if(blocked==safety)return blocked();
+        safety=blocked;
+        if(safety)interrupt();
+        return blocked();
     }
     public boolean camera(long now,long at,boolean known,boolean visible) {
         if(at<=cameraAt || at>now || now-at>1800)return false;
@@ -34,7 +40,7 @@ public final class PanelRestore {
         return true;
     }
     public boolean inManager(){return manager;}
-    public boolean blocked(){return camera || topCamera || manager;}
+    public boolean blocked(){return safety || camera || topCamera || manager;}
     public void close(){
         pending=false;wasOpen=false;previous=0;readySince=-1;settleUntil=0;
     }

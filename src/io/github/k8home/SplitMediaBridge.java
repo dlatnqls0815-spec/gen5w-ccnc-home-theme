@@ -21,7 +21,7 @@ import java.io.ByteArrayOutputStream;
  */
 final class SplitMediaBridge {
     private static final String TAG = "K8SplitMedia";
-    private static final int MAX_COVER_PX = 384;
+    private static final int MAX_COVER_PX = 320;
     private static final int MAX_COVER_BYTES = 240 * 1024;
     private static final long SNAPSHOT_FRESH_MS = 120_000L;
 

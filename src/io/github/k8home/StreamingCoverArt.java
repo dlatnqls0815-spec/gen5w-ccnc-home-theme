@@ -70,6 +70,20 @@ final class StreamingCoverArt {
         new LinkedHashMap<String, String>(320, 0.75f, true);
     private static final int SEED_MAX = 320;
 
+    static void trimMemory(int level) {
+        final int keep = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ? 1 : 3;
+        synchronized (encoded) {
+            java.util.Iterator<Map.Entry<String, String>> it = encoded.entrySet().iterator();
+            while (encoded.size() > keep && it.hasNext()) { it.next(); it.remove(); }
+        }
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override public void run() {
+                java.util.Iterator<Map.Entry<String, String[]>> it = recent.entrySet().iterator();
+                while (recent.size() > keep && it.hasNext()) { it.next(); it.remove(); }
+            }
+        });
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Handler worker;
     private final BluetoothCoverArt.Listener listener;
@@ -78,6 +92,8 @@ final class StreamingCoverArt {
     private String shownImage = "";
     private String lastConfirmedVersion = "";
     private boolean searching;
+    private long lastPollStartAt;
+    private static final long RETRY_COOLDOWN_MS = 3000L;
     private volatile int generation;
     private final Runnable stopSearching = new Runnable() {
         @Override public void run() { setSearching(false); }
@@ -112,14 +128,17 @@ final class StreamingCoverArt {
                     show(hit[0], hit[1]);
                     return;
                 }
-                if (notBefore > 0 && !searching) {
+                long elapsedSincePoll = SystemClock.elapsedRealtime() - lastPollStartAt;
+                if (!searching && (notBefore > 0 || elapsedSincePoll >= RETRY_COOLDOWN_MS)) {
                     final int request = ++generation;
                     worker.removeCallbacksAndMessages(null);
                     main.removeCallbacks(stopSearching);
                     setSearching(true);
                     main.postDelayed(stopSearching, SEARCHING_MS);
                     long now = System.currentTimeMillis();
-                    long earliest = Math.max(0L, Math.min(notBefore, now - 5000L));
+                    long earliest = notBefore > 0
+                        ? Math.max(0L, Math.min(notBefore, now - 5000L))
+                        : Math.max(0L, now - INITIAL_WINDOW_MS);
                     startPoll(request, nextTrack, earliest, "");
                 }
             }
@@ -204,7 +223,7 @@ final class StreamingCoverArt {
         if (track.isEmpty() || !shownImage.isEmpty()) return;
         final String targetTrack = track;
         final String seededUrl = lookupSeededUrl(targetTrack);
-        if (seededUrl.isEmpty() || !hasNetwork(app)) return;
+        if (seededUrl.isEmpty()) return;
         final int expectedGen = generation;
         worker.post(new Runnable() {
             @Override public void run() {
@@ -253,6 +272,7 @@ final class StreamingCoverArt {
 
     private void startPoll(final int request, final String nextTrack, final long earliest, final String initialSkip) {
         final long startedAt = SystemClock.elapsedRealtime();
+        lastPollStartAt = startedAt;
         worker.post(new Runnable() {
             private boolean triedSaved;
             private boolean triedSeeded;
@@ -288,7 +308,7 @@ final class StreamingCoverArt {
                     if (!seededUrl.isEmpty()) {
                         final String seedVer = "seed:" + Integer.toHexString(seededUrl.hashCode());
                         String seedImg = peekEncoded(seedVer);
-                        if (seedImg.isEmpty() && hasNetwork(app)) {
+                        if (seedImg.isEmpty()) {
                             byte[] downloaded = fetchStreamImage(seededUrl);
                             if (generation != request) return;
                             if (downloaded != null && downloaded.length > 0) {

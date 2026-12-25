@@ -100,6 +100,7 @@ public final class ClimateSheetService extends Service {
             stopSelf();
             return;
         }
+        QuickSheetService.closeIfShown();
         closing = false;
         web = new WebView(this);
         WebSettings settings = web.getSettings();
@@ -114,6 +115,10 @@ public final class ClimateSheetService extends Service {
         web.addJavascriptInterface(new Bridge(), "K8Climate");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return true; }
+            @Override public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                Log.w(TAG, "climate sheet page failed: " + errorCode + " " + description);
+                if (view == web) handler.post(new Runnable() { @Override public void run() { close(); } });
+            }
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web) return;
                 lastState = "";
@@ -268,6 +273,7 @@ public final class ClimateSheetService extends Service {
     private void close() {
         if (closing) return;
         closing = true;
+        handler.removeCallbacksAndMessages(null);
         if (shown == this) shown = null;
         if (subscribed && controller != null) {
             subscribed = false;

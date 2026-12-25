@@ -81,6 +81,20 @@ final class BluetoothCoverArt {
     /** 곡 → 저장한 그림의 해시: 같은 곡·같은 그림은 다시 쓰지 않는다. IO 잠금 안에서만. */
     private static final Map<String, Integer> savedHash = new java.util.HashMap<String, Integer>();
 
+    static void trimMemory(int level) {
+        final int keep = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ? 1 : 3;
+        synchronized (encoded) {
+            java.util.Iterator<Map.Entry<String, String>> it = encoded.entrySet().iterator();
+            while (encoded.size() > keep && it.hasNext()) { it.next(); it.remove(); }
+        }
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override public void run() {
+                java.util.Iterator<Map.Entry<String, String[]>> it = recent.entrySet().iterator();
+                while (recent.size() > keep && it.hasNext()) { it.next(); it.remove(); }
+            }
+        });
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Handler worker;
     private final Listener listener;

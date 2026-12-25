@@ -15,6 +15,7 @@ public final class HybridWidget extends SplitWidget {
     private StockHybrid hybrid;
     private int currentMode = -1;
     private String sentAnimSig;
+    private String lastSnapJson;
     private int qEw, qWm, qMb, qEb;
     private int lEwFwd, lEwRev, lWmFwd, lWmRev, lMbFwd, lMbRev, lEbRev;
 
@@ -43,11 +44,13 @@ public final class HybridWidget extends SplitWidget {
         lEbRev = getResources().getIdentifier("hy_anim_eb_rev", "layout", pkg);
         currentMode = isDemo() ? 3 : lastKnownMode;
         sentAnimSig = null;
+        lastSnapJson = null;
     }
 
     @Override void onClose() {
         currentMode = -1;
         sentAnimSig = null;
+        lastSnapJson = null;
     }
 
     @Override void startData() {
@@ -67,7 +70,10 @@ public final class HybridWidget extends SplitWidget {
         JSONObject snap = hybrid.snapshot();
         currentMode = snap.has("failure") ? -1 : snap.optInt("mode", -1);
         if (currentMode >= 0) lastKnownMode = currentMode;
-        js("hybrid(" + quote(snap.toString()) + ")");
+        String json = snap.toString();
+        if (json.equals(lastSnapJson)) return;
+        lastSnapJson = json;
+        js("hybrid(" + quote(json) + ")");
         requestDraw(35);
     }
 

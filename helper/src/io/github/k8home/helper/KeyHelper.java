@@ -645,13 +645,36 @@ public final class KeyHelper {
                 thumbWall = 0L;   // 제목으로 확인한 주소는 시간 제한 없이 쓴다
             }
         }
-        if (titleMode) {
-            if (thumbUrl.isEmpty()) {
-                // 아직 이 곡 주소를 못 봤다: 다른 곡 표지(캐시 최신 파일)로 채우지 않고 기다리게 한다.
+        // 1.0.174: 로그(sendSongInfoCluster)를 놓쳤거나 부팅·백그라운드 재생·로그 순환으로 titleThumbs 에 없으면
+        // 순정 StreamingMusic.db(img_duration)에서 제목 기준 공식 표지 URL 을 읽기 전용·캐시로 조회한다.
+        boolean matchedByTitle = !thumbUrl.isEmpty() && titleMode;
+        if (thumbUrl.isEmpty() && !reqTitle.isEmpty()) {
+            String dbUrl = lookupStreamDbCoverUrl(reqTitle);
+            if (!dbUrl.isEmpty()) {
+                thumbUrl = dbUrl;
+                thumbWall = 0L;
+                matchedByTitle = true;
+            }
+        }
+        if (titleMode && !matchedByTitle) {
+            // DB 에서도 못 찾았으면: 이번 곡 시작(earliestMs) 이후에 새로 찍힌 표지 URL 이 있을 때만 사용한다.
+            String freshObs = "";
+            long freshWall = 0L;
+            synchronized (streamLock) {
+                if (!lastObservedStreamUrl.isEmpty() && earliestMs > 0 && lastObservedStreamUrlWall >= earliestMs) {
+                    freshObs = lastObservedStreamUrl;
+                    freshWall = lastObservedStreamUrlWall;
+                }
+            }
+            if (freshObs.isEmpty()) {
                 out.write("none\n".getBytes("US-ASCII"));
                 out.flush();
                 return false;
             }
+            thumbUrl = freshObs;
+            thumbWall = freshWall;
+        }
+        if (matchedByTitle) {
             skipVersion = "";   // 같은 앨범 연속 곡도 제목으로 확인했으니 "same" 으로 미루지 않는다
         }
         if (!thumbUrl.isEmpty()) {
@@ -1153,6 +1176,123 @@ public final class KeyHelper {
         out.write(("ok " + data.length + "\n").getBytes("US-ASCII"));
         out.write(data);
         out.flush();
+    }
+
+    private static final Object STREAM_DB_COVER_LOCK = new Object();
+    private static String streamDbCoverSig = "";
+    private static long streamDbCoverCheckedAt = 0L;
+    private static final long STREAM_DB_COVER_CHECK_MS = 1500L;
+    private static final int STREAM_DB_COVER_MAX = 600;
+    private static java.util.LinkedHashMap<String, String> streamDbCoverMap =
+        new java.util.LinkedHashMap<String, String>(64, 0.75f, false);
+
+    private static final String[] STREAM_DB_COVER_TABLES = {
+        "FirstUserMelonSong", "SecondUserMelonSong",
+        "FirstUserGenieSong", "SecondUserGenieSong",
+        "FirstUserRadioSearchMelonSong", "SecondUserRadioSearchMelonSong",
+        "FirstUserRadioSearchGenieSong", "SecondUserRadioSearchGenieSong",
+        "DataCommonSong"
+    };
+
+    /**
+     * 1.0.174: 멜론·지니 순정 StreamingMusic.db 의 song_name -> img_duration(공식 CDN 표지 URL) 매핑을
+     * 파일 mtime/크기 지문으로 캐시해 O(1) 조회한다. DB 변경이 없으면 SQLite 를 다시 열지 않는다.
+     */
+    static String lookupStreamDbCoverUrl(String reqTitle) {
+        String key = StreamTitleThumbs.norm(reqTitle);
+        if (key.isEmpty()) return "";
+        synchronized (STREAM_DB_COVER_LOCK) {
+            long now = SystemClock.elapsedRealtime();
+            if (streamDbCoverSig.isEmpty() || now - streamDbCoverCheckedAt >= STREAM_DB_COVER_CHECK_MS) {
+                streamDbCoverCheckedAt = now;
+                refreshStreamDbCoverMapLocked();
+            }
+            return lookupNormalizedCoverUrl(streamDbCoverMap, key);
+        }
+    }
+
+    static String lookupNormalizedCoverUrl(java.util.Map<String, String> map, String key) {
+        if (map == null || map.isEmpty() || key == null || key.isEmpty()) return "";
+        String exact = map.get(key);
+        if (exact != null && !exact.isEmpty()) return exact;
+        boolean hasNonAscii = false;
+        for (int i = 0; i < key.length(); i++) {
+            if (key.charAt(i) >= 0x80) { hasNonAscii = true; break; }
+        }
+        int minLen = hasNonAscii ? 2 : 4;
+        if (key.length() < minLen) return "";
+        String found = "";
+        for (java.util.Map.Entry<String, String> e : map.entrySet()) {
+            String k = e.getKey();
+            if (k == null || Math.min(k.length(), key.length()) < minLen) continue;
+            if (k.startsWith(key) || key.startsWith(k)) found = e.getValue();
+        }
+        return found;
+    }
+
+    private static void refreshStreamDbCoverMapLocked() {
+        java.util.List<File> dbs = new java.util.ArrayList<File>();
+        StringBuilder sig = new StringBuilder();
+        for (int i = 0; i < STREAM_DB_PATHS.length; i++) {
+            File f = new File(STREAM_DB_PATHS[i]);
+            if (f.isFile() && f.canRead() && f.length() > 0) {
+                dbs.add(f);
+                sig.append(f.getAbsolutePath()).append(':').append(f.length()).append(':').append(f.lastModified()).append(';');
+            }
+        }
+        String nextSig = sig.toString();
+        if (nextSig.equals(streamDbCoverSig)) return;
+        streamDbCoverSig = nextSig;
+        streamDbCoverMap.clear();
+        if (dbs.isEmpty()) return;
+        java.util.Collections.sort(dbs, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) {
+                long am = a.lastModified(), bm = b.lastModified();
+                return am == bm ? 0 : (am < bm ? 1 : -1);
+            }
+        });
+        for (int i = 0; i < dbs.size() && streamDbCoverMap.size() < STREAM_DB_COVER_MAX; i++) {
+            SQLiteDatabase db = null;
+            try {
+                db = SQLiteDatabase.openDatabase(dbs.get(i).getAbsolutePath(), null,
+                    SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                java.util.Set<String> tables = new java.util.HashSet<String>();
+                Cursor mc = null;
+                try {
+                    mc = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null);
+                    while (mc != null && mc.moveToNext()) {
+                        String n = mc.getString(0);
+                        if (n != null) tables.add(n);
+                    }
+                } finally {
+                    if (mc != null) try { mc.close(); } catch (Throwable ignored) { }
+                }
+                for (int t = 0; t < STREAM_DB_COVER_TABLES.length && streamDbCoverMap.size() < STREAM_DB_COVER_MAX; t++) {
+                    String tbl = STREAM_DB_COVER_TABLES[t];
+                    if (!tables.contains(tbl)) continue;
+                    Cursor c = null;
+                    try {
+                        c = db.rawQuery("SELECT song_name, img_duration FROM " + tbl + " LIMIT 300", null);
+                        while (c != null && c.moveToNext() && streamDbCoverMap.size() < STREAM_DB_COVER_MAX) {
+                            String name = safeTrim(c.getString(0), 120);
+                            String rawImg = safeTrim(c.getString(1), STREAM_URL_MAX_LEN);
+                            if (name.isEmpty() || !isSafeStreamUrl(rawImg)) continue;
+                            String k = StreamTitleThumbs.norm(name);
+                            if (!k.isEmpty() && !streamDbCoverMap.containsKey(k)) {
+                                streamDbCoverMap.put(k, rawImg);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (c != null) try { c.close(); } catch (Throwable ignored) { }
+                    }
+                }
+            } catch (Throwable t) {
+                log("streamcover db " + dbs.get(i).getName() + ": " + t);
+            } finally {
+                if (db != null) try { db.close(); } catch (Throwable ignored) { }
+            }
+        }
     }
 
     private static String readStreamingPlaylistJson(String source, int prefUser, String currentTitle) {

@@ -1,5 +1,172 @@
 # K8 Gen5W 홈
 
+## 1.0.175 (versionCode 404 · 분할 모듈 1.0.77): 무선 AA 연결 시 앱서랍(앱스) 스터터링 완화 4종 · GitHub 프리릴리스(`v1.0.175`) 배포 (2026-12-26)
+- **무선 AA 사용 시 앱서랍(앱스) 이동 스터터링 완화 4종 구현 (WebView 하드웨어 가속 유지)**:
+  1. **AA 연결 시 무거운 시각 효과 자동 완화 (`HomeActivity.java`, `assets/index.html`)**: `HomeActivity.syncProjection()`이 연결 여부(`connected`)까지 전달(`projectionChanged(kind, connected)`)해 AA 활성 중 `#shell.aa-lite`를 자동 전환. 상단바·하단바 비율/색상은 유지한 채 카드/버튼/페이저 글로우(`box-shadow`)·필터·장식 애니메이션을 완화하고 앱스 타일 캔버스를 1x DPR로 그려 GPU 텍스처 메모리·필레이트 부하를 절반 이하로 축소.
+  2. **앱스 화면 넘김 중 장식 애니메이션 일시 정지 (`assets/index.html`)**: `createSlide()` / `scheduleReadyAnim()` / `bindCcncMediaHub()` 넘김 동안 `#shell.is-sliding`을 부여해 `::before`/`::after` 포함 장식 CSS 애니메이션과 불필요한 트랜지션을 즉시 일시 정지하고 넘김 종료 시 복원.
+  3. **`translate3d()` 화면 이동 요청 프레임당 1회 통합 (`assets/index.html`)**: `moveSlide()` 및 미디어 허브 `touchmove`를 `requestAnimationFrame`으로 통합(프레임당 최대 1회 반영)하고 `endGesture()` 직전 `flushSlideMove()`로 손 뗌 지연을 제거.
+  4. **불필요한 GPU 레이어 최소화 및 앱스 아이콘 비트맵 캐시 (`assets/index.html`)**: `clearPageSlide()`/`trimMemory()`에서 숨겨진 비활성 `.apps-view` 패널의 `translate3d` GPU 레이어를 즉시 해제(`releaseInactiveAppsLayers()`)해 무선 AA H.264 디코더와의 VRAM 경합 방지. `paintTileCanvas()`에 시그니처 단축 반환 + 최대 18장 오프스크린 `tileBitmapCache` 추가(동일 타일 재그리기 시 단일 `drawImage`).
+- **최종 검증 및 산출물 (`1.0.175 / code 404 · 분할 1.0.77`)**:
+  - **PC 가드·회귀 테스트 전항목 통과**: `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` **`AR169_SCALE_OK (272 규칙)`**, `bar_guard` **32개 화면 기준값 일치**, `top_status_check` 통과, `STATIC_SAFETY_OK (98 Java files, 0 violations)`, `I18N_AND_SHEETS_OK`, `VEHICLE_POLLING_UNIT_OK`, `corner hide ok`, `RESILIENCE_PACK_UNIT_OK`, `test_radio_info` 통과, `test_hmg_split` **58/58 통과**, Playwright `AA_LITE_STATES`·`APPS_AA_CHECK`(1x DPR `288===288`, 숨김 패널 transform 해제 `""`) 통과.
+  - **`D:\AVN5W` 5W ARM 에뮬레이터 실측**: `1.0.175(code 404)` 설치·실행, AA 모의 연결(`com_phoneprojection_status_change` + `gpmaudio`) 상태에서 홈↔앱스 스와이프 실화면 캡처 확인(`private/emu/v175-qa/emu-v175-home-aa.png`, `emu-v175-apps2-aa.png`, `emu-v175-apps1-back-aa.png`), `FATAL EXCEPTION` / `ANR` **0건**, 종료 후 `qemu` **0개**.
+  - **최종 패키지**: `dist/k8home-1.0.175.apk` (`v1+v2+v3` 서명), `dist/nemesis-1.0.175/Gen5W-ccNC-Home-NEMESIS-1.0.175-USB.zip` (SHA-256 `906db9be5b35878652852ee677f7a2f08c33934585c6d6a4ef1c5babbcc91e8a`), `private/k8-overlay-bench/widgets-bench.zip` (`1.0.77`).
+  - **실차 미확인**: 실차 무선 AA 실주행 중 앱서랍 스와이프 프레임 체감 개선 및 1.0.174의 실차 4항목(8인치 VoiceSkin·계기판 거리 일치·멜론 실DB 커버·마이 드라이브 기본 분할 토글)은 이번 테스트 릴리스 실차 시험으로 확인 필요.
+
+## 1.0.174 (versionCode 403 · 분할 모듈 1.0.77): 음성팝업 8인치·홈 표시 수정(#26/#27) · 지도 남은 거리 +10~20m 편차 수정(#28) · 멜론 앨범 커버 DB 폴백/재시도 복구 · 기본 분할화면 HMG 전체 항목 동기화 (2026-12-26, 로컬 빌드·에뮬레이터 검증 완료, 미푸시·미릴리스)
+- **1) 음성팝업이 순정팝업으로 빠지던 문제 수정 (`#26`, `#27`)**:
+  - **원인**: ① `nemesis/scripts/hmg_split.sh`가 `1280×720`(8인치) 화면에서 `widgets-bench.zip` 설치를 통째로 건너뛰어(`not a 1920x720 screen, skipped`) 8인치 HMG-API 차량에서 `VoiceSkin`이 설치되지 않음(`PanelHeightLease`는 이미 내부에서 `1920×720 / 240dpi`만 분할 훅 허용). ② HMG-API 미설치·훅 미활성 차량 및 홈 화면(`!attached`)에서는 `NavBarService.syncVoiceOverlay()`가 `attached`일 때만 `VoiceOverlayView`를 허용하고 `PopupGuardService`는 `VR_START`를 수신하지 않아 홈·미디어·설정에서 순정 팝업만 표시됨.
+  - **수정**:
+    - `nemesis/scripts/hmg_split.sh`: `1920x720`뿐 아니라 `1280x720` 화면에서도 HMG 분할 모듈(`widgets-bench.zip`, `1.0.77`) 설치를 허용(분할 패널 리사이즈는 기존처럼 `PanelHeightLease`에서 `1920×720`만 적용, `VoiceSkin`은 8인치에서도 동작). `tools/test_hmg_split.py` 갱신(58/58 통과).
+    - `tools/k8_split/VoiceSkin.java` (`1.0.77`): `displayWidth()` 기반으로 말풍선 최대 폭(`Math.min(620/730, dw-80)`)과 Pleos 상단 글로우 폭을 동적 적응.
+    - `src/io/github/k8home/VoiceOverlayView.java`: KitKat 글꼴 누락 가능성이 있는 `"✕"` 문자를 Canvas 벡터 `CloseXView`로 교체, `1280×720` 가독성 배율 하한(`0.75f` → `480×54`) 적용.
+    - `src/io/github/k8home/NavBarService.java` + `src/io/github/k8home/PopupGuardService.java`: `NavBarService`의 `attached` 제약 제거 및 `com.mobis.voicehandler` 전면 감지 보강, `NavBarService` 미실행 상태(홈·미디어·설정)에서도 `PopupGuardService`가 `VR_START`/`VR_END`/`VOICE_STOCK_SCENE`/후방카메라/통화 상태를 수신해 `K8HomeVoiceOverlay`를 상호 배타적으로 표시·해제.
+- **2) 2D 지도 남은 거리가 순정보다 10~20m 더 남아 있던 문제 수정 (`#28`)**:
+  - **원인**: ① `MapMotionView.formatDistance()`가 `Math.round(m / 10f) * 10` 반올림을 사용해 `405~409m`를 `410m`로 올림(순정 계기판/내비는 10m 내림 `400m`, 정차 사진 실증). ② `HomeActivity.applyNaviTbt()`가 차속·경과 ms 보정(`adj`)을 2D 경로선에만 적용하고 `mapMotion.setTurn()`에는 미보정 `meters`를 전달해 주행 중 +10~20m 지연 발생. ③ `NaviInfoWatch.answerTbt()`가 5초(`TBT_FRESH_MS`) 동안 낡은 `[TBT][Items]` 거리를 최신 `FrameCluster` 거리보다 우선 반환.
+  - **수정**: `MapMotionView.formatDistance()`를 10m/100m 내림(floor)으로 통일(`409m → 400m`, `1180m → 1.1km`), `HomeActivity.applyNaviTbt()`에서 보정된 `adj`를 `mapMotion.setTurn()`에 동일 전달, `NaviInfoWatch.answerTbt()`에서 동일 회전의 최신 `FrameCluster` 거리가 더 줄어들었으면 도로명은 유지하고 최신 계기판 거리/경과시간을 우선 사용.
+- **3) 멜론 앨범 커버가 기본 음표로 표시되던 문제 수정 (메모리·속도 최적화 유지)**:
+  - **원인**: ① `KeyHelper.handleStreamCover()`에서 한 번이라도 `titleThumbs.seen()`이 참이 되면(`titleMode=true`), 이후 곡에서 `sendSongInfoCluster` 로그가 누락·순환되거나 백그라운드/냉시동 재생 시 `StreamingMusic.db`를 조회하지 않고 즉시 `"none"`을 반환. ② `StreamingCoverArt.setTrack()`이 동일 곡 재시도 시 `notBefore > 0`만 허용해 `HomeActivity` 복귀·재시도(`notBefore == 0`)를 무시, 또한 `seededUrl`이 Android `ConnectivityManager` 판정에 막혀 내장 LTE(기아 커넥트) 스트리밍 시 누락 가능.
+  - **수정**:
+    - `helper/src/io/github/k8home/helper/KeyHelper.java`: `StreamingMusic.db`의 `song_name -> img_duration` URL을 파일 크기·mtime 지문으로 캐시하는 `lookupStreamDbCoverUrl()`(변경 없으면 SQLite 재오픈 0회, 2글자 이상 한글 접두 일치 지원) 추가. `titleThumbs` → `StreamingMusic.db` → `earliestMs` 이후 신규 `lastObservedStreamUrl` 순으로 폴백(Glide 디스크 캐시 우선 + CDN URL 반환).
+    - `src/io/github/k8home/StreamingCoverArt.java`: `notBefore == 0` 재시도 허용(3초 쿨다운), `seededUrl`의 `hasNetwork` 게이트 제거. 기존 `320px/90%`·`CoverStore` 상한·`onTrimMemory()` 최적화는 그대로 유지.
+- **4) HMG 없는 기본 분할화면 리스트를 HMG 분할화면 전체 항목과 동기화**:
+  - `assets/index.html`: `state.navSplit`에 빠졌던 `mydrive`(`마이 드라이브`)와 `vehicle`(`차량 상태`) 추가(기존 4개 저장본 업그레이드 시 `order()`가 자동 병합 확인).
+  - `assets/split_panel.html`: `WIDGET_ONLY = {}` 해제, `syncPageLayout()`에서 `el.hidden` 동기화, 비위젯 카드(`616×608`)에서 `783×765` 디자인이 잘림 없이 맞도록 `scale(0.7867)` 적용, 마이 드라이브 4개 스위치 `mydrive-tap:<key>` 클릭 연결.
+  - `src/io/github/k8home/MyDriveSplitClient.java` + `src/io/github/k8home/NavBarService.java`: `vehicle`(`StockBody`+`StockHybrid`) 및 `mydrive`(`k8ecs.damping` 소켓·토글·1초 저장)를 해당 페이지 활성 시에만 가동하고 이탈·닫기 시 즉시 중지(유휴 오버헤드 0).
+- **검증 결과 (PC + `D:\AVN5W` 에뮬레이터, 실차 미확인)**:
+  - **빌드 산출물**: `dist/k8home-1.0.174.apk` (`versionCode=403`, v1+v2+v3 서명), `dist/nemesis-1.0.174/Gen5W-ccNC-Home-NEMESIS-1.0.174-USB.zip` (SHA-256 `45815107caf4b683c479b25361402e3072145e0ac66ece8cf58cd6beb8bdddaa`), `private/k8-overlay-bench/widgets-bench.zip` (`1.0.77`, `verify.py --self-test` 통과, `test_hmg_split.py` **58/58 통과**).
+  - **PC 가드·단위 테스트**: `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` **`AR169_SCALE_OK (272 규칙)`**, `bar_guard` **32개 화면 기준값 일치**, `top_status_check` 통과, `Fix174Test`·`HelperFix174Test` 전항목 통과, Playwright 비위젯 분할 `mydrive`/`vehicle`(`616×602`, 6 dots, 잘림 0) 및 설정 `navSplit` 5~6항목 자동 병합 확인(`private/emu/v174-qa/pc-split-mydrive.png`, `pc-split-vehicle.png`).
+  - **`D:\AVN5W` ARM 에뮬레이터 실측**: `1.0.174(code 403)` 설치·실행, 홈 화면에서 `VR_START` 수신 시 `K8HomeVoiceOverlay` 상단 중앙 표시(4색 점+Canvas `X` 닫기, `private/emu/v174-qa/emu-v174-voice-home.png`) 및 `VR_END` 즉시 해제 확인, 멜론 브로드캐스트(`APT. / ROSE`) 정상 수신·표시(`emu-v174-melon-home.png`), `FATAL EXCEPTION` / `ANR` **0건**, 종료 후 `qemu` **0개**.
+  - **실차 미확인**: 8인치(`1280×720`) 실차 `hmg_split.sh` + `VoiceSkin` 동작, 실차 주행 중 계기판 vs 2D 지도 거리 일치, 실차 `StreamingMusic.db` 멜론 앨범 커버 로딩, 실차 `k8ecs.damping` 마이 드라이브 기본 분할화면 토글은 실차 시험 필요.
+
+## 1.0.173 (versionCode 402 · 분할 모듈 1.0.76): 8인치(1280×720) 레이아웃 버그 3종 수정 · 스페인어(ES) 5W ARM 실화면 확인 · 로컬 릴리스 노트 및 3종 패키지 무결성 완료 (2026-12-26, 로컬 산출물 준비, 실차 미설치·미푸시)
+- **8인치(`1280×720`, 16:9 `.ar169`) 정밀 점검에서 발견한 버그 3종 수정 및 회귀 테스트 추가**:
+  1. **ccNC 테마 설정 좌측 6번째 `고급` 탭 하단 잘림 수정 (`assets/index.html`)**: `1280×720`에서 좌측 탭 높이(`12vh`)가 하단바 위 가용 높이를 초과해 6번째 `고급` 탭이 하단바 아래로 잘리던 문제를 `.ar169 .screenlayout-stage > .sl-nav > .sl-tab { height: 10.0vh; line-height: 10.0vh; margin: 0; font-size: 4.5vh }` + `.sl-nav { overflow-y: auto }`로 수정(`scrollH=437 == clientH=437`, `advBottom=521 < navBottom=526`, 6개 탭 전부 완전 표시 — `private/emu/v172-1280x720/04-sl-theme-1280x720-fixed2.png`).
+  2. **설정 허브 `"ccNC 테마 설정"` 줄임표 잘림 수정 (`assets/index.html`)**: `.ar169 .set-card strong`을 `2.85vh`, 내부 좌우 여백을 `2.2vh / 1.0vh`로 조정해 `"ccNC 테마 설정"` 전체 문구가 8인치에서도 잘림 없이 표시됨을 확인(`03-settings-hub-1280x720-fixed.png`).
+  3. **지도 위 미디어 상세 시트(`assets/media_sheet.html`) 16:9 하단 밀착 정렬 수정**: `fit()`에 `stage.style.top = Math.max(0, Math.round(h - 658 * s)) + 'px'`를 추가해 `1280×720`에서 시트가 화면 위에 219px 떠 있던 공백을 제거(`11-media-sheet-1280x658-fixed.png`, `1920×720`은 `0px` 동일).
+  - **이슈 #26/#27 `1280×720` 현행 동작·가드 확인 (정책 미변경)**: `tools/k8_split/overlay.py`(`PanelHeightLease`) 및 `SplitExtension.java:230`이 `widthPixels == 1920 && heightPixels == 720 && densityDpi == 240`에서만 HMG 분할 위젯/VoiceSkin을 활성화하는 현행 가드 유지 확인.
+  - **회귀 테스트 추가 (`tools/test_i18n_and_sheets.py`)**: `.ar169` 좌측 탭 높이 및 `media_sheet.html` 16:9 하단 밀착 공식 자동 검증.
+- **스페인어(`Español`) 5W ARM 에뮬레이터(`D:\AVN5W`, `1.0.173 / code=402` 실설치) 실화면 캡처 완료**:
+  - `theme.xml` `<string name="theme-language">es</string>` 전환 확정 후 실측 캡처(`private/emu/v173-es-final/`): 설정(`01-settings-es-173.png`), 홈+공조 풀(`04-climate-full-es-173.png`), 홈+공조 사이드(`05-climate-side-es-173.png`, `Mapa / Navegación OEM / Esperando medios / Asientos`), 퀵 컨트롤(`03-quick-es-173.png`, `Control rápido`) 전부 잘림·넘침 0건, `logcat` 오류 **0건**, 종료 후 잔여 `qemu` **0개**.
+- **로컬 릴리스 노트 초안 작성 (`docs/RELEASE_NOTES_1.0.173.md`, 미게시)**: 이슈 `#23`(261103/V040 펌웨어에서도 테마 본체 정상 사용 가능, HMG 분할만 테마 분할로 대체) 안내를 최상단에 배치하고 `1.0.168 → 1.0.173` 변경 내역을 정리.
+- **최종 `1.0.173` 업그레이드·USB 패키지·작업 트리 검수 완료 (로컬 최종 후보 확정, 수정 불필요 → `1.0.174` 미생성)**:
+  - **구버전→신버전 덮어쓰기 업그레이드 실측 (`D:\AVN5W`)**: `1.0.168(code 397)` 설치 및 `English`+`24시간`+`2D 지도` 설정 → `pm install -r k8home-1.0.173.apk(code 402)` 덮어쓰기 업그레이드 → `theme.xml` 및 홈·키패드 SVG·공조 시트 설정 100% 유지, `logcat` 오류 **0건**(`private/emu/v173-upgrade-test/`).
+  - **USB 설치 패키지·스크립트·HMG 분할(`1.0.76`) 정합성 통과**: `NEMESIS.data`(`uid=root`, `package-version=1.0.173`, `short-desc` 42자), `app/k8-home.apk` 바이트 일치, `postinstall.sh`/`preuninstall.sh` LF-only 및 `install --update` 시 지도/분할 보존·`am force-stop` PMS 그룹 복구 확인, `widgets-bench.zip`(`1.0.76`) `manifest.json` 3파일 SHA-256 일치·서명 확인.
+  - **작업 트리 정리 및 아침 보고서 작성**: 미추적 PowerShell 캐시 `Microsoft/` 제거, 최종 결정 보고서 `docs/MORNING_BRIEF_1.0.173.md` 및 릴리스 노트 초안 `docs/RELEASE_NOTES_1.0.173.md` 준비 완료.
+- **최종 `1.0.173` 3종 패키지 무결성 검증 완료 (로컬만, 미푸시·미업로드)**:
+  - `dist/k8home-1.0.173.apk` (`8,529,482 B`, `339` 항목 무결성 통과, v1+v2+v3 서명, `versionCode=402`, `versionName=1.0.173`, SHA-256 `8A9B69CAD97B6DAD5DBE006E36903955D0D788994DA0B95D3DAF1D09BFC708D3`)
+  - `dist/nemesis-1.0.173/Gen5W-ccNC-Home-NEMESIS-1.0.173-USB.zip` (`8,613,356 B`, `2` 항목 무결성 통과, SHA-256 `E3B3185FE9AD1A8654316474F1ECAF5AEB8FF8B2F27AF7AFCF39E0BA36AD7955`)
+  - `private/k8-overlay-bench/widgets-bench.zip` (`284,848 B`, `5` 항목 무결성 통과, `1.0.76`, SHA-256 `D6513D9701B5B1930435E713D4B3DE5550A3C26B1EEAE66B3AA81B7DEB136A1C`)
+  - **PC 전항목 통과**: `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` **`AR169_SCALE_OK (272 규칙)`**, `bar_guard` **32개 화면 기준값 일치**, `top_status_check` 통과, 단위 테스트 **13종 전부 통과**(`I18N_AND_SHEETS_OK en=876 es=876`, `STATIC_SAFETY_OK` 97 Java 파일 0건 위반).
+
+## 1.0.172 (versionCode 401 · 분할 모듈 1.0.76): 다국어(EN·ES)·설정 영속성·테마/페이지 전환 QA 및 실측 버그 3종 수정 (2026-12-26, 로컬 산출물 준비, 실차 미설치·미푸시)
+- **다국어(EN·ES)·설정 스크롤·공조 시트 실측 QA에서 발견한 버그 3종 수정 및 회귀 테스트 추가**:
+  1. **설정·화면구성(`under-bar`) 하단 스크롤을 공조 시트가 가로채던 실제 UX 버그 수정 (`assets/index.html`)**:
+     - `D:\AVN5W`에서 `일반 → 언어·시계·프로필` 언어 목록을 위로 쓸어 `Español`을 보려 할 때(`y > 619px`), `fromBottom` 제스처(`ev.clientY > innerHeight * 0.86`)가 스크롤을 가로채 공조 시트가 튀어나오던 문제를 실측 포착(`private/emu/v172-verify/05-lang-picker-scrolled.png`).
+     - `shell.classList.contains('under-bar')` 상태에서 터치가 `.sl-main` / `.detail-settings-main` 스크롤 목록 안에서 시작할 때(`inUnderBarScroll`)는 `fromBottom`을 비활성화해 설정 목록 스크롤이 매끄럽게 동작하도록 수정(홈·앱스·미디어·전화 등 일반 화면 하단 공조 스와이프는 기존 그대로 유지).
+     - 수정 후 `D:\AVN5W` 재검증에서 설정 하단 스크롤 시 `K8HomeClimateSheet: (none - PASS!)` 및 `Español` 행 노출(`private/emu/v172-es-verify/01-lang-scrolled-no-hijack.png`), 홈 하단 스와이프 시 `OPENED (PASS!)` 확인.
+  2. **공조 풀 시트 `AUTO` 버튼 단계 점(3칸)과 `"AUTO"` 글자 겹침 수정 (`assets/climate_sheet.html`)**:
+     - EN·ES 풀 시트 시각 캡처(`private/emu/v171-i18n-pc/es-climate-full.png`, `en-climate-full.png`)에서 `.pa .st { margin-top: -4px }` 때문에 `AUTO` 활성 시 3단계 점이 글자 하단을 겹쳐 가리던 문제를 발견. `.pa.on { line-height: 26px; padding-top: 8px }` + `.pa .st { margin-top: 5px }`로 조정해 겹침 완전 해소(`es-climate-full-172.png`).
+  3. **공조 풀 시트 하단 안내문(`#note`) 영문/스페인어 하강부(g/p/j) 바닥 여유 보강 (`assets/climate_sheet.html`)**:
+     - `#note` 위치를 `590px → 584px`(컴팩트 모드 `306px → 302px`)로 올려 바닥 잘림 방지.
+  - **회귀 테스트 추가 (`tools/test_i18n_and_sheets.py`)**: `inUnderBarScroll` 설정 스크롤 보호, `AUTO` 점 비겹침, `#note` 바닥 여유 자동 검증 추가.
+- **다국어(EN·ES)·영속성·테마/페이지 전환·미해결 이슈(#17·#19·#22~#25) 종합 점검 결과**:
+  - **PC Chrome 30(`.legacy`) EN·ES 전수 스캔**: 홈·앱스1·설정 허브·ccNC 테마 설정 11개 세부 탭·전화·퀵 컨트롤·공조 풀/사이드 전체에서 가로/세로 넘침 **0건**, JS 오류 **0건**(`private/emu/v171-i18n-pc/`).
+  - **5W ARM 에뮬레이터(`D:\AVN5W`, `1.0.172 / code=401` 실설치) 실측 검증**:
+    - **설정 저장·재시작 영속성**: UI로 `24시간` + `English` 변경 → `theme.xml`에 `<string name="theme-language">en</string>` 기록 확인 → `am force-stop io.github.k8home` 후 재실행 시 홈 상단 `Driver 1 / Sat, Dec 26 / 03:29`, `Map / Stock Navigation / Waiting for Media / Phone` 100% 유지(`private/emu/v172-verify/01-settings-en-24h.png` → `02-home-en-24h-persisted.png`).
+    - **다국어 EN 실측 캡처(넘침·잘림 0건)**: 퀵 컨트롤(`03-quick-en.png`), 공조 사이드 카드(`04-climate-side-en.png`), 공조 풀 컴팩트(`05-lang-picker-scrolled.png`), 설정(`11-theme-picker-es.png`). *(ES는 Chrome 30 `.legacy` 전 화면 캡처 + `D:\AVN5W` 스크롤 노출까지 확인; `D:\AVN5W` ES 풀 전환 탭은 스크롤 좌표 차이로 EN이 재선택되어 실차/후속 1탭 확인 잔여)*
+    - **테마·페이지 전환 메모리 안정성**: `base` Native `42.1 MB` → EN/시트 연속 사용 `52.6 MB` → 테마 전환 후 **`32.3 MB`** 자체 회수(`Views: 36`, `ViewRootImpl: 7` 고정, 누수 0), `logcat` 오류 **0건**, 종료 후 잔여 `qemu` **0개**.
+  - **남은 GitHub 이슈 분류 정리**: `#19`(라디오 편성·가사 없음 16:9 겹침 → `1.0.143`/편성표 코드로 기해결), `#23`(261103/V040 문의 → 테마 사용 가능, HMG 분할만 제한), `#24`(무선 AA 핫스팟 → JMK 런처 업데이트 해결 + AA 모서리 오버레이 가림 `1.0.169` 수정), `#25`(2D 경로안내선 95% 개선 보고 + 정차 중 5초 루프 `1.0.169` 수정), `#17`(베뉴 시트 열선/통풍 제어 → 실차 CAN/바인더 규격 확인 필요).
+- **최종 `1.0.172` 로컬 산출물 준비 완료(미푸시·미업로드)**:
+  - `dist/k8home-1.0.172.apk` (`8,529,482 B`, v1+v2+v3 서명, `versionCode=401`, `versionName=1.0.172`, SHA-256 `F3B8FE18BB9C6271F14FCC8A8DC4C4091A492028B2DB4F9B7F91EE330EEBFFCF`)
+  - `dist/nemesis-1.0.172/Gen5W-ccNC-Home-NEMESIS-1.0.172-USB.zip` (`8,613,355 B`, SHA-256 `77AB06FE0FC83A220B87BBC6C69C795540FF84B1B4F1AE25500BCEBD82EF06EA`)
+  - `private/k8-overlay-bench/widgets-bench.zip` (`1.0.76`, `284,848 B`)
+  - **PC 전항목 통과**: `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` **`AR169_SCALE_OK (272 규칙)`**, `bar_guard` **32개 화면 기준값 일치**, `top_status_check` 통과, 단위 테스트 **13종 전부 통과**(`I18N_AND_SHEETS_OK en=876 es=876`, `STATIC_SAFETY_OK` 97 Java 파일 0건 위반).
+
+## 1.0.171 (versionCode 400 · 분할 모듈 1.0.76): 5W ARM 전 화면 시각·동작 QA 실측 버그 3종 수정 및 재검증 완료 (2026-12-26, 로컬 산출물 준비, 실차 미설치·미푸시)
+- **실차 펌웨어(`D:\AVN5W`) 시각·동작 QA에서 발견한 버그 3종 수정 및 회귀 테스트 추가**:
+  1. **전화 키패드 백스페이스(`⌫`)·설정(`⚙`) 및 KitKat 미지원 유니코드 기호 SVG 교체 (`assets/index.html`)**:
+     - `D:\AVN5W` 실측 캡처(`private/emu/v170-qa4/04-phone-keypad.png`)에서 전화 키패드 하단 좌측 2개 버튼(`data-dial-delete`, `data-dial-settings`)이 Android 4.4 KitKat 시스템 글꼴(`devicedefault`/`Roboto`/`DroidSansKorean`)의 `U+232B (⌫)`·`U+2699 (⚙)` 글리프 부재로 **완전히 빈 회색 상자**로 표시되던 실차급 UI 결함을 발견.
+     - 해당 2개 버튼과 함께 같은 KitKat 글리프 누락 위험이 있는 `#media-play-btn`/`#list-play-btn` 초기 `⏸(U+23F8)`, `#back-to-list-btn` `☰(U+2630)`, `#call-card-close` `✕(U+2715)`, 분할 위젯 모의 정지 표시 `⏸`를 모두 선명한 인라인 `<svg>`(및 안전 문자)로 교체.
+     - 수정 후 `D:\AVN5W` 재검증(`private/emu/v171-verify/02-phone-keypad-fixed.png`)에서 백스페이스·톱니바퀴·통화 SVG 아이콘 3종이 동일 크기·두께로 선명하게 렌더링됨을 확인.
+  2. **공조 시트 열선·통풍 미지원/미수신 시 306px 상단 공백 제거 및 사이드 카드 빈 화면 안내 (`assets/climate_sheet.html`, `assets/i18n.js`)**:
+     - `D:\AVN5W` 실측 캡처(`private/emu/v170-qa/14-climate-sheet.png`, `private/emu/v170-qa2/09-climate-side.png`)에서 열선·통풍 옵션이 없거나 아직 수신 전(`seatLayoutSig === '000000000'`)일 때 풀 시트 상단 절반(306px)이 거대한 빈 회색 공백으로 남고, 사이드 카드는 `"열선 · 통풍"` 제목 외 내부가 완전히 텅 비어 보이던 문제를 발견.
+     - `html.no-seats` 상태 클래스를 도입해 풀 시트는 **`612px → 342px` 컴팩트 하단 시트**로 깔끔하게 접히고(옵션 수신 즉시 612px 자동 복원), 사이드 카드는 중앙 안내 문구(`"열선 · 통풍 옵션을 확인 중이거나 지원하지 않는 차량입니다."`, EN/ES `i18n.js` 및 내장 `I18N_MAP` 동시 반영)를 표시하도록 수정.
+     - 수정 후 `D:\AVN5W` 재검증(`private/emu/v171-verify/03-climate-full-fixed.png`, `04-climate-side-fixed.png`)에서 풀 시트 컴팩트 배치 및 사이드 카드 안내 표시 정상 확인.
+  3. **공조·미디어 시트 Chrome 30 ARM GPU 오프스크린 타일 드롭 방지 (`assets/climate_sheet.html`, `assets/media_sheet.html`)**:
+     - `quick_sheet.html`/`split_panel.html`과 동일하게, 초기 오프스크린 `translate3d(0,100%,0)` / `translate3d(110%,0,0)`을 뷰포트 내 `opacity: 0; translate3d(0,32px,0)` / `translate3d(32px,0,0)` 진입 전환으로 통일해 구형 Chrome 30 ARM WebView의 초기 타일 누락 위험 차단.
+  - **회귀 테스트 추가 (`tools/test_i18n_and_sheets.py`)**: `index.html` KitKat 누락 유니코드 5종 금지, `climate_sheet.html` `no-seats`/`#seat-empty`/뷰포트 진입 전환, `media_sheet.html` 뷰포트 진입 전환, `EN=876 / ES=876` 다국어 100% 일치 자동 검증.
+- **최종 `1.0.171` 로컬 산출물 준비 완료(미푸시·미업로드)**:
+  - `dist/k8home-1.0.171.apk` (`8,529,482 B`, v1+v2+v3 서명, `versionCode=400`, `versionName=1.0.171`, SHA-256 `956CB4E3D1C093DAF647D70E22224AC527F5C473F16E0983C80D6CB519FE8129`)
+  - `dist/nemesis-1.0.171/Gen5W-ccNC-Home-NEMESIS-1.0.171-USB.zip` (`8,613,356 B`, SHA-256 `A2E7F5E358E3E7FE46D81A4FDCBCF822B15BDAEA18D0B5D1DF48A7528DBAD25B`)
+  - `private/k8-overlay-bench/widgets-bench.zip` (`1.0.76`, `284,848 B`)
+- **최종 `1.0.171` 검증 결과 (PC 전항목 + `D:\AVN5W` 5W ARM 에뮬레이터, 실차 미검증)**:
+  - **PC 가드·단위 테스트**: `c30_check` **0곳**(6개 HTML), `legacy_clamp` **0건**, `ar169_scale` **`AR169_SCALE_OK (272 규칙)`**, `bar_guard` **32개 화면 기준값 일치**, `top_status_check` 통과, `k8_split/verify.py --self-test` 통과, 단위 테스트 **13종 전부 통과**(`I18N_AND_SHEETS_OK en=876 es=876`, `STATIC_SAFETY_OK` 97 Java 파일 0건 위반).
+  - **5W ARM 에뮬레이터(`D:\AVN5W`, `1.0.171 / code=400` 실설치) 전 화면 시각·동작 재검증**:
+    - 홈(`01-home-171.png`), 전화 키패드 SVG 수정(`02-phone-keypad-fixed.png`), 공조 풀 컴팩트(`03-climate-full-fixed.png`), 공조 사이드 안내(`04-climate-side-fixed.png`), 설정 허브 12카드(`05-settings-hub.png`), ccNC 테마 설정 좌측 6개 그룹 전체(`06-sl-group1-theme.png` ~ `11-sl-group6-advanced.png` — 세로선·하단바 정렬·우측 미리보기 정상, 잘림·겹침 0건), 퀵 컨트롤(`12-quick-sheet.png`), 홈 최종 복귀(`13-home-final.png`), 전화 5개 탭·미디어 허브·FM 라디오·대기 화면(`private/emu/v170-qa*`) 전부 확인.
+    - 안전 차단: `SYSTEM_STATE_REARVIEW_ON` → `(none)`, `CAMERA_VISIBILITY visible=true` → `(none)`, `ACTION_SCREEN_OFF` → `(none)`, logcat 오류 **0건**, 종료 후 잔여 `qemu` **0개**.
+
+## 1.0.170 (versionCode 399 · 분할 모듈 1.0.76): 전수 정적 크래시·누수 감사 · 경량화 1~5순위 · 실차 로그 안정화 · 다국어 완결 · 5W ARM 최종 회귀 통과 (2026-12-25~26, 로컬 산출물 준비, 실차 미설치·미푸시)
+- **전수 정적 크래시·누수 안전성 가드 16곳 보강 (`tools/test_static_safety.py`, 9개 Java 파일, `AndroidManifest.xml` `1.0.170` / `versionCode 399`)**:
+  - **Null Intent 방어(9곳)**: `NavBarService`·`CornerService`·`HomeActivity`·`LyricsWidget`·`PopupGuardService`·`SplitExtension`·`StockRoute`·`StockVehicle`·`StockWeather`의 `BroadcastReceiver.onReceive()`에 `if (intent == null) return;` 가드 추가.
+  - **`unregisterReceiver` 예외 방어(5곳)**: `CornerService`·`HomeActivity`·`LyricsWidget`·`PopupGuardService`·`StockRoute`의 미보호 `unregisterReceiver()`에 `try/catch (IllegalArgumentException)` 추가.
+  - **WindowManager·WebView 오류 경로 보강 (`NavBarService.java`)**: `windows.updateViewLayout(guide, guideParams)` `try/catch (RuntimeException)` 보호 추가, `openPanel()`/`openSheet()` 실패 경로에서 `removeJavascriptInterface("K8NavBar")` 호출 및 `sheet == view` 시 `closeSheet()` 정리로 JS 인터페이스·창 누수 차단.
+  - `tools/test_static_safety.py` 신설로 97개 Java 파일 0건 위반(`STATIC_SAFETY_OK`) 자동 회귀 방지.
+- **토스트 정리 (`assets/index.html`)**: `showNotice()` 빈 문구 무시 및 숨김 완료 시 `is-leaving` 정리 보강.
+- **경량화 5순위(Chrome 30 WebView) 및 실차 로그 기반 랙·메모리 추가 개선**:
+  - **숨김·슬라이드 중 CSS 무한 애니메이션 일시정지 (`assets/index.html`, `assets/split_panel.html`)**: `.deck.is-sliding *`, `#view-ccnc[hidden] *`, `#view-detail[hidden] *`(및 `:after` 쉬머·EQ 바)와 `split_panel.html`의 `body.is-hidden`/`body.is-parked`/`#stage.is-loading` 상태에서 `-webkit-animation-play-state: paused !important` 적용(`park()`/`reveal()`/`widget()`/`widgetIdle()`/`visibilitychange` 연동).
+  - **Chrome 30 Skia CPU `box-shadow` 블러 반경 경량화 (`assets/index.html`)**: 상단바·하단바(`bar_guard`)는 일절 건드리지 않고, `.hcard`(`28→14px`), `.app-tile`(`22→12px`), `.navi-tbt-main`(`20→12px`), `.media-album-art`(`24→12px`), `.notice`(`24→12px`), `.call-card`(`28→14px`) 및 계절 테마 `.lyr-pre-btn` 다중 네온 블러를 단일 그림자로 경량화.
+  - **`assets/marquee.js` 주기적 전체 DOM 강제 레이아웃 완화**: `MutationObserver` 활성 시 10초마다 돌던 안전망 전체 `scan()`을 **60초**로 완화(6배 감소)하고 `paused`/`isSliding()` 중 건너뜀.
+  - **실차 로그(#27) 기반 추가 랙·메모리 정비 (`HomeActivity.java`, `RadioSchedule.java`, `K8App.java`)**: `HomeActivity.refreshStockProfilePhotos()`에 60초 쿨다운 추가(음성/팝업 닫힘 등 연속 `onResume` 시 64KB 프로필 PNG 반복 디스크 읽기·재인코딩 차단), `RadioSchedule.trimMemory(level)` 신설 및 `K8App.onTrimMemory()` 연결.
+- **GitHub 미해결 이슈(#20·#21·#23·#24·#26·#27) 점검 및 재현 가능 항목 수정**:
+  - **안드로이드 오토·카플레이 하단 모서리 오버레이 가림 수정 (`CornerService.java`, `tools/test_corner_hide.py`)**: `CornerService.HIDDEN_PARTS`에 실제 Gen5W 프로젝션 패키지명(`com.google.android.projection`, `com.daudio.app.dipo`, `carlife`, `mirrorlink`)이 빠져 있던 원인을 확인해 추가하고 단위 테스트(`corner hide ok`)로 검증.
+  - **이슈 #20/#21 라디오 방송정보·방송국 로고 보강 (`RadioSchedule.java`, `StationArt.java`, `HomeActivity.java`, `CornerService.java`, `tools/test_radio_info.py`)**: `RadioSchedule.fmKHz()`가 `"FM 91.9 MHz"`, `"FM1 107.7"`, `"91.9MHz"`, `"91.9"` 형식을 파싱하지 못해 `not fm`으로 실패하던 문제와 `artist`/`title` 위치가 바뀔 때 방송국 이름을 놓치던 문제를 수정(`fmKHz(StockMedia)`, `stationNameOf(StockMedia)`), `CornerService`에서도 라디오 `StationArt` 방송국 로고를 표시하도록 연결. 5W 에뮬레이터에서 실제 순정 라디오 `TBC Dream FM` 로고가 홈 카드 및 미디어 하단바에 정상 표시됨을 확인(`private/emu/v168-p5/03-radio-tbc.png`, `05-media.png`).
+  - **이슈 #26/#27(음성 팝업 미표시) 실차 로그(`issue27-b.zip`) 원인 규명**: 제보 차량이 `1280×720` 해상도(`screen-1225-211631.png 1280x720`)여서 `1.0.155` 이후 HMG 분할(`VoiceSkin`)이 `not a 1920x720 screen, skipped`로 건너뛰어졌고, 내장 `VoiceOverlayView`는 `NavBarService`(순정 내비 실행 중)에서만 동작해 홈 화면 음성 호출 시 순정 창이 뜬 것임을 확인(전역 오버레이 신설/1280x720 HMG 허용은 정책 결정 사항이라 사용자 확인 대기). 이슈 #23(V040 HMG 호환 문의)·#24(무선 AA 핫스팟은 JMK 런처 업데이트로 해결 완료) 분류 정리.
+- **실차 블랙박스(#27·#28)·블루투스 감사 기반 안정화 3종 추가 (`PopupGuardService.java`, `MediaCoverController.java`, `Map2dView.java`, `tools/test_resilience_pack.py`)**:
+  - **블루투스 끊김·재연결 OEM 핸즈프리 자동 복구 (`PopupGuardService.java`)**: 기존에는 `onServiceDisconnected()` 또는 BT OFF→ON 이후 `oemHeadset`이 `null`로 고정되어 시동 재기동 전까지 통화 상태 콜백(`onMobisBTCallInfo`/`onCallStateChange`)과 받기/거절이 영구 중단되던 문제를 확인. `STATE_OFF` 시 stale 프록시 정리, `STATE_ON`/`STATE_CONNECTED`/서비스 끊김 시 제한 재시도(최대 3회, 1.5s/2s/5s 백오프)로 자동 재바인딩하도록 수정.
+  - **Android Auto/CarPlay 연속 앨범 표지 버스트 합침 (`MediaCoverController.java`)**: #27 실차 로그에서 곡 전환마다 550ms 안에 `15KB → 44KB → 43.7KB` 표지가 3회 연속 방송되어 디코딩·디스크 기록·44KB WebView 전송이 3배 반복되던 문제를 확인. 첫 방송 표지는 `0ms` 즉시 표시하고, 같은 곡의 후속 방송 표지 버스트는 `250ms` 디바운스(`rawDebounceTask`)로 합쳐 마지막 프레임만 1회 디코딩·전송(곡 전환/`clear`/`close` 시 즉시 취소).
+  - **정차 중 2D 목적지 길찾기 5초 반복 루프 제거 (`Map2dView.java`)**: #28 실차 로그(`22:27:31~22:28:33`)에서 신호 대기 정차 중 `guided-ok 744m/474m` (`verified=true`)가 5초마다 12회 연속 재계산되던 원인을 확인(`!res.verified`일 때만 `destSameCount`를 세어 `verified` 불일치 시 매번 0으로 초기화됨). `res != null && totM > 0` 전체에 동일 오차 카운트를 적용하고 4m 미만 정차+동일 입력 시 15초 백오프(`destRouteCooldownMs`), 이동(≥4m) 또는 순정 거리·회전·세대 변경 시 즉시 재가동하도록 수정.
+- **P3 모달 시트 상호배제·오류복구, 날씨 중복 방송 억제, EN/ES 다국어 완결화 (`ClimateSheetService.java`, `QuickSheetService.java`, `StockWeather.java`, `K8App.java`, `assets/i18n.js`, `tools/test_i18n_and_sheets.py`)**:
+  - **P3 모달 시트 상호배제·안정화 (`ClimateSheetService.java`, `QuickSheetService.java`)**: 공조 시트(`OPEN`/`OPEN_SIDE`)와 퀵 컨트롤 시트(`OPEN`)가 서로 열릴 때 상대 시트를 자동 닫아(`closeIfShown()`) `TYPE_SYSTEM_ERROR` 전체화면 WebView 2중 겹침 원천 차단. `QuickSheetService`에도 `lastState` JSON 중복 평가 차단 추가, `ClimateSheetService`에 `onReceivedError` 자동 닫기 보강, 두 서비스 `close()` 시 `handler.removeCallbacksAndMessages(null)` 정리 추가.
+  - **날씨 중복 방송·디스크 쓰기 억제 (`StockWeather.java`, `K8App.java`)**: `DETAIL` 방송 시 직전 저장 문자열(`lastDetailJson`)과 동일하면 메인 스레드 `ThemePrefs.edit().putString().apply()` 및 `notifyListeners()` 생략, `RESPONSE` 방송 시 시각(`at`) 제외 6개 날씨 필드 비교(`responseContentKey`)로 동일 값 재방송 전파 억제, `StockWeather.trimMemory()`를 `K8App.onTrimMemory()`에 연결.
+  - **EN/ES 다국어 누락 13건 완결 (`assets/i18n.js`)**: 공조 시트(`열선 · 통풍`), 분할 마이드라이브(`K8 마이 드라이브`, `K8 분할화면`, `서스펜션`, `엑셀`, `연결 중`, `자동 전환`, `횡G`, `좌`, `우`), 홈 안내 토스트 3건의 영어·스페인어 번역을 동시 추가(`EN=875, ES=875`, 불일치 0건, 4개 시트/패널 HTML·홈 토스트 미번역 0건을 `test_i18n_and_sheets.py`로 자동 회귀 방지).
+- **차량 상태 폴링·통화 배너 CPU/GC/IPC 추가 경량화 (`StockBody.java`, `StockVehicle.java`, `CallBannerView.java`, `tools/test_vehicle_polling.py`)**:
+  - **차량 상태 150ms JSON 할당·33Hz 공회전 제거 (`StockBody.java`)**: `notifyIfChanged()`가 매 150ms마다 `JSONObject`/`JSONArray`/`.toString()`을 새로 할당하던 구조를 64비트 원시 필드 지문(`fingerprintLocked()`) 선비교로 교체해 변화 없을 때 힙 할당 0으로 축소. HSCAN 실린더 압력 바인더 미연결 시 `K8BrakePoll` 스레드의 30ms(33Hz) 공회전을 `500ms` 휴면으로 완화(`brakeSleepMs`, 연결 시 30ms 즉시 응답 유지), `stop()` 시 `main.removeCallbacks(changed)` 정리 추가.
+  - **차량 이벤트 중복 방송 50-Binder-IPC 폭주 차단 (`StockVehicle.java`)**: `MOBIS_BT_SIGNAL_STRENGTH`·`WPC_STATUS_CHANGED` 등 동일 값 반복 방송 시 `putEventChanged()`로 무변화 이벤트를 걸러 50개 리플렉션 Binder IPC 재조회를 원천 차단하고, 실제 변경 이벤트 연속 버스트는 `200ms` 디바운스로 합침(`stop()` 시 `main.removeCallbacks(changed)` 정리).
+  - **통화 배너 1초 타이머 불필요 재레이아웃 제거 (`CallBannerView.java`)**: `updateText()`에서 `subView`·`whoView`·`rejectBtn`·`answerBtn` 변경 비교 가드 추가.
+- **최종 `1.0.170` 로컬 산출물 준비 완료(미푸시·미업로드)**:
+  - `dist/k8home-1.0.170.apk` (`8,529,482 B`, v1+v2+v3 서명, `versionCode=399`, `versionName=1.0.170`)
+  - `dist/nemesis-1.0.170/Gen5W-ccNC-Home-NEMESIS-1.0.170-USB.zip` (`8,901,523 B`, SHA-256 `7ffbcedcbc2caafcbefd28b5b8aff1f9122c0004a68514cda8824d3cdde7e576`)
+  - `private/k8-overlay-bench/widgets-bench.zip` (`1.0.76`, `284,848 B`)
+- **최종 `1.0.170` 검증 (PC 전항목 + `D:\AVN5W` 5W ARM 에뮬레이터, `J:\AVN5W` 미존재)**:
+  - **PC 가드·단위 테스트**: `c30_check` **0곳**(8개 HTML/JS), `legacy_clamp` **0건**, `ar169_scale` **`AR169_SCALE_OK (272 규칙)`**, `bar_guard` **32개 화면 기준값 일치**, `top_status_check` 통과, `k8_split/verify.py --self-test` 통과, 단위 테스트 **13종 전부 통과**(`STATIC_SAFETY_OK` 97 Java 파일 0건 위반 포함).
+  - **5W ARM 에뮬레이터(`D:\AVN5W`, `1.0.170` 실설치) 최종 회귀 통과**:
+    - `CallBannerView` 수신(`03-call-170.png`), 앱스1(`04-apps1-170.png`), 미디어 허브(`05-media-170.png`, 라디오 `TBC Dream FM` 실로고 포함), 홈 최종 복귀(`06-final-home-170.png`) 전부 정상.
+    - P3 상호배제·안전 차단(`dumpsys window windows`): `OPEN_CLIMATE_SHEET`(`K8HomeClimateSheet` 단독) → `OPEN_QUICK_SHEET`(`K8HomeQuickSheet` 단독) → `OPEN_CLIMATE_SIDE`(`K8HomeClimateSheet` 단독) → `SYSTEM_STATE_REARVIEW_ON` 즉시 `(none)`.
+    - BT OFF→ON + 화면 전환 반복 무누수: PSS `71.5 MB`(기초) → `127.2 MB`(1회전) → **`127.6 MB`**(2회전 수렴), Native `31.1→31.2 MB`, `Views` `30` 고정, 잔여 오버레이 `0`, 유휴 CPU **`0%`**, 크래시·JS 오류 `0`, 종료 후 잔여 `qemu` `0`.
+  - 홈↔앱스1↔설정↔미디어 허브↔상단 시트 3회전 스트레스: `Views/ViewRootImpl` **`24/1` 고정(누수 0)**, PSS `115.3 → 146.9 → 124.9 MB` (Native Heap `35.6 → 53.1 → 31.5 MB` 자체 회수), 잔여 오버레이 0, 유휴 CPU `1%`, 크래시/JS 오류 `0`(`private/emu/v168-stress/`).
+- **실차 펌웨어 에뮬레이터(`D:\AVN5W`, K8 `wp_daudioplus_kia_kr` ARMv7) 지도 미표시 원인 규명 및 해결**:
+  - **홈 테마 2D 지도(`Map2dView`)**: ① `theme.xml` 미존재로 `home_map_2d` 기본값이 `false`, ② K8 순정 GPS 방송(`com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED`, float extra `--ef`) 미수신으로 `"위치 기다리는 중"`에 머물던 원인을 확인. `D:\AVN5W\start-k8-navi.ps1`에 `/dev/log/mobis -> /dev/log/main` 링크와 초기 서울시청 GPS 방송 자동 주입을 추가하고, 실제 5W 에뮬레이터에서 2D 지도 표시·세종대로 5단계 모의 주행 렌더링을 확인.
+  - **순정 내비(`com.mnsoft.navi`) 한계 규명**: `/system/app/HKMC_Navi_ExSL.apk`+`.odex` 184개 클래스 역어셈블 및 `libUSBEncdecjni.so` 분석 결과, `decodeNaviBinary()` → `NativeCall.checktccAES128()`이 Telechips 하드웨어 OTP/AES-128(`tcc_otp_open`, `tcc_otp_read`, `cipher_run_decrypt`)로 `enc_libExSLNavi.so`(73 MB)를 복호화하므로 QEMU에서는 하드웨어 OTP 부재로 로딩 대기 상태에 머묾(실차에서 `tools/car_route_probe.ps1 -DecodedEngine`으로 복호화된 `/data/data/com.mnsoft.navi/BIN/*.so` + `Navi_Version.txt` 확보 시 우회 가능).
+- **5W 에뮬레이터 실측 화면 버그 2건 수정 (`assets/quick_sheet.html`, `assets/index.html`)**:
+  - **퀵 컨트롤 시트 Chrome 30 ARM 256×256 GPU 타일 깨짐 수정 (`assets/quick_sheet.html`)**: 초기 `-100%` 화면 밖 `translate3d`와 자식 중첩 GPU 레이어(`scale3d`, `translate3d(0,-50%,0)`) 때문에 `QuickSheetService` 절반 이상이 빈 `#222325` 타일로 빠지던 문제를 뷰포트 내 시작(`opacity:0; translate3d(0,-32px,0)`) + 슬라이더 `width` 전환 + `inline-block` 수직 중앙 정렬로 해결(5W ARM 실화면 전/후 대조 확인).
+  - **미디어 허브→홈 복귀 시 네이티브 `Map2dView` 선노출 수정 (`assets/index.html`)**: `hideNativeMapSlot()`에서 `K8Host.setMapLiveVisible(false)`를 함께 내리고, `syncNativeMapSlot()`에서 `false → true` 전환을 2 `requestAnimationFrame` 지연(시퀀스 가드 포함)해 `#view-home`이 먼저 그려진 뒤 2D 지도가 나타나도록 수정.
+- **3-AI 분할화면·팝업 감사 수정 (`NavBarService.java`, `tools/k8_split/PanelEdgeHandle.java`, `PanelRestore.java`, `K8PopupGuard.java`, `overlay.py`, `build.py` `1.0.76`)**:
+  - **자체 분할(`NavBarService.java`, G1~G8·G10·C1~C5·C9·C10)**: 재생 시트 표시 중 `K8HomeSplitPanel` 상단 62px 돌출 및 손잡이 잔류 차단(`setSplitHiddenForSheet`), 내비 진입 초기 대기·시트/패널 중 `removeBtnOffScreen` 조기 호출 제거, 공조 레일 스와이프의 `openOurSplitThen`/`beginOwnSplitClose` 경로 통일, 비-HMG `align` 76px 틈·닫힘 유예 중 94px 틈 제거, `beginExitToHome`/`left navi` 중 순정 버튼 억제 유지(이탈 완료 `endSession()` 시 해제), `K8HomeRoutePanel` 층(`TYPE_SYSTEM_ERROR`) 승격 및 `onStockSplitOnOff`/`syncCallBanner`/`openOurSplitThen` 가드 강화, `K8HomeSplitHandle` 페이드 동기화, 분할 열기 버튼 재억제(`+650/+1000ms`) 보강.
+  - **HMG 분할 모듈 `1.0.76` (T1~T3·T11·T12·T16)**: `PanelRestore.safety()` 및 `OVERLAY_PRIORITY`/`camera_visible` 구독으로 후방카메라·AVM·화면꺼짐 시 `priority`보다 안전 차단이 항상 우선(T12), `MultiWindowMask`로 중복/재생성 분할 창 전수 마스킹(T1~T3), `priority` 팝업 시 `SS_Button_Window` 마스킹 유지(T11), `K8PopupGuard.connectivity()`의 CarPlay/AA 음악 OSD 이중 차단 공백 보완(T16).
+- **경량화 1~4순위 반영 (기존 디자인·차량 제어 경로 유지)**:
+  - **1) 상태 공유·변경 시만 갱신·정차/일시정지 중단·폴링 분산**: `StockHybrid`·`StockWeather`를 프로세스 공용 ref-counted `Core`로 통합(중복 `HEVManager`/브로드캐스트 수신기 제거), `HybridWidget`/`WeatherWidget`/`NavBarService` 분할 푸시 값 변경 diff 추가, `Map2dView.setFix()` 완전 정차(0~3 km/h·비안내·이동<0.5m) 시 매초 `retrace()`/`invalidate()` 생략, `assets/split_panel.html`·`media_sheet.html`·`index.html` 가사/진행 타이머 일시정지·숨김 시 즉시 `clearInterval`, `HomeActivity.speedTick`(3초 정차 시 250→750ms)·`tbtTick`(정차 비안내 2630ms)·`rendererWatch`(5300/6000ms)·`CornerService`(홈 안정 시 930ms) 완화·분산(전화·후방카메라·물리 버튼 즉시 반응 유지).
+  - **2) `onTrimMemory()`/`onLowMemory()` 계층 정리**: `K8App`·`HomeActivity`·`NavBarService`에 전면 도입. `Map2dView`/`Map2dData` 타일·도로 캐시 단계 축소(`24→12→6→4/0`, `160→64→16→0`), 비활성 마커·예비 비트맵 해제, `SplitWidget` warm WebView·`NavBarService` 보관 분할/하단바 해제, `CoverStore`/`BroadcastCoverArt`/`BluetoothCoverArt`/`StreamingCoverArt`/`UsbCoverArt`/`UsbMusicClient`/`StationArt`/`StockRadio` 캐시 정리, JS `K8Home.trimMemory()`로 숨김 캔버스·테마 이미지 해제.
+  - **3) 이미지·테마·표지 메모리 최적화**: `BroadcastCoverArt.COVER_PX`/`SplitMediaBridge.MAX_COVER_PX` `384→320px` 카드 크기 맞춤(-30% 픽셀), `CoverIndex` 총 문자 상한(`1 MB`, 8곡)·`BroadcastCoverArt`(6/6)·`UsbCoverArt`(10)·`StockRadio` 로고 LRU(32) 상한, `assets/index.html`의 `apps2~apps5` 사전 선로딩 제거(인접 `apps1`만 첫 프레임 후 지연 준비) 및 테마 변경 시 이전 `xmasTileImgs`·`previewPhoto`·숨김 캔버스·`Map2dView` 이전 마커 즉시 해제.
+  - **4) `HomeActivity` 홈 이탈 지도 스냅샷 경량화**: 단일 재사용 `mapSnapExecutor` 도입, `Map2dView.snapshotSignature()` 동일 정지 프레임 및 최근 15초 순정 3D 스냅샷의 `onPause()` 캡처 생략(`0ms`), 스냅샷 폭 `320→240px`·JPEG `q=70` 경량화 및 `K8Perf` 지연 로그 추가.
+- **검증 (PC·5W ARM 에뮬레이터, 실차 미확인)**:
+  - **정적·단위 가드**: `c30_check` **0곳**(6개 HTML), `legacy_clamp` **0건**, `bar_guard` **32개 화면 기준값 일치**, `ar169_scale` 271규칙, `top_status_check` 통과, `TEST_COVER_STORE_OK`, `MAP_STORE_OK`, `PROJECTION_POPUP_UNIT_OK`, `TPMS_PARSER_OK 41`, `BUILD_VERSION_AUTO_OK`, `k8_split` `verify --self-test`·`check_upstream` 16개·`PanelRestoreTest`·`PanelTransitionTest` **27,531조합** 통과.
+  - **5W ARM 에뮬레이터(`D:\AVN5W`) 전/후 실측**:
+    - 유휴 홈 PSS: `107.4 MB → 90.3 MB` (**`-17.1 MB` / `-15.9%`**)
+    - 미디어 허브·설정·테마 전환(시티팝↔이니셜D) 후: PSS `152.5 MB → 139.9 MB` (**`-12.5 MB`**), Native Heap `55.7 MB → 40.8 MB` (**`-14.9 MB` / `-26.8%`**)
+    - 전체 순회+홈 이탈 3회+`UI_HIDDEN`/`trimMemory` 후: PSS `165.5 MB → 124.0 MB` (**`-41.5 MB` / `-25.1%`**), Native Heap `65.2 MB → 32.4 MB` (**`-32.8 MB` / `-50.3%`**), Dalvik Heap `20.2 MB → 11.5 MB` (**`-8.7 MB` / `-43.1%`**)
+    - 유휴 CPU `4%`, JS 오류 `0`, 전 화면(홈 2D 지도·퀵 시트·공조 시트·미디어 허브·설정·앱스1·시티팝/이니셜D 전환·내비→홈/설정 이탈) 시각 회귀 0건, 종료 후 잔여 `qemu` 0개.
+  - **미확인**: 실차 설치·주행 검증(특히 실차 3D `StockMapPreview` `onPause` 스냅샷 단축 및 주행 중 `StockHybrid` 공유·`Map2dView` 정차/주행 전환), HMG 분할 모듈 `1.0.76` 실차 후킹 경로, 순정 내비 실지도 렌더링(Telechips OTP 실차 복호화 `.so` 필요).
+
 ## 1.0.167 (분할 모듈 1.0.75): 업데이트 직후 저장소 권한 그룹 누락 방지 · HMG 분할 내비 진입/이탈 3자 완전 동기화 · 분할 공기압 1.8배 확대 (2026-12-25, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
 - **설치·업데이트 직후 2D 지도/USB 미인식 근본 수정 (`StorageGuard.java`, `nemesis/scripts/postinstall.sh`, `Map2dStore.java`, `SettingsBackup.java`, `HomeActivity.java`, `assets/i18n.js`) — Gemini**:
   - **실차 ADB 진단 원인**: `1.0.166` 설치 직후 뜬 `io.github.k8home` 프로세스가 `dumpsys package`상 `gids=[3002, 3003, 1028, 1015, 1023]`인데도 실제 `/proc/<pid>/status`에는 `Groups: 50209`만 보유해 `/sdcard/K8Home/map2d/k8map2d.pack`(172MB)·USB 지도·`/sdcard/K8Home/theme-settings.json` 읽기가 전부 거부됨.

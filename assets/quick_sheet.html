@@ -36,12 +36,14 @@ button:focus { outline: none; }
 #sheet {
   position: absolute; left: 0; top: 0; width: 1920px; height: 720px;
   background: #222325; pointer-events: auto;
+  opacity: 0;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  -webkit-transform: translate3d(0, -100%, 0); transform: translate3d(0, -100%, 0);
-  -webkit-transition: -webkit-transform .20s cubic-bezier(.18,.88,.25,1);
-  transition: transform .20s cubic-bezier(.18,.88,.25,1);
+  -webkit-transform: translate3d(0, -32px, 0); transform: translate3d(0, -32px, 0);
+  -webkit-transition: opacity .16s ease, -webkit-transform .18s cubic-bezier(.18,.88,.25,1);
+  transition: opacity .16s ease, transform .18s cubic-bezier(.18,.88,.25,1);
 }
 #sheet.open {
+  opacity: 1;
   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
 }
 #sheet.dragging {
@@ -164,14 +166,11 @@ html.day .qc-bug-btn svg { stroke: #c46a00; }
   overflow: hidden; border-radius: 4px; background: #505559; cursor: pointer;
 }
 .qc-bar-fill {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 100%;
+  position: absolute; left: 0; top: 0; bottom: 0; width: 50%;
   background: #929699; pointer-events: none;
-  -webkit-transform-origin: 0 50%; transform-origin: 0 50%;
-  -webkit-transform: scale3d(0.5, 1, 1); transform: scale3d(0.5, 1, 1);
 }
 .qc-bar-wrap.is-muted .qc-bar-fill {
-  -webkit-transform: scale3d(0, 1, 1) !important;
-  transform: scale3d(0, 1, 1) !important;
+  width: 0 !important;
   background: #596069;
 }
 .qc-bar-ico {
@@ -196,11 +195,11 @@ html.day .qc-bug-btn svg { stroke: #c46a00; }
 }
 .qc-memo-open {
   position: absolute; left: 158px; right: 0; top: 0; height: 90px; padding: 0 14px;
-  color: #8f9499; font-size: 25px; line-height: 1.35; text-align: center; border-radius: 4px;
+  color: #8f9499; font-size: 0; line-height: 90px; text-align: center; border-radius: 4px;
 }
 .qc-memo-open span {
-  position: absolute; left: 14px; right: 14px; top: 50%;
-  -webkit-transform: translate3d(0, -50%, 0); transform: translate3d(0, -50%, 0);
+  display: inline-block; vertical-align: middle; max-width: 100%;
+  font-size: 25px; line-height: 1.35;
 }
 .qc-memo-open:active { background: rgba(255,255,255,0.06); }
 .qc-tile.is-recording .qc-memo-open { color: #eef3f9; font-weight: 500; }
@@ -570,13 +569,10 @@ html.day .qc-handle-bar { background: rgba(24,34,52,0.30); }
   }
   function setFill(el, pct) {
     if (!el) return;
-    var r = Math.max(0, Math.min(1, pct / 100));
-    r = Math.round(r * 10000) / 10000;
-    if (el.__k8R === r) return;
-    el.__k8R = r;
-    var tf = 'scale3d(' + r + ',1,1)';
-    el.style.webkitTransform = tf;
-    el.style.transform = tf;
+    var p = Math.max(0, Math.min(100, Math.round(pct * 100) / 100));
+    if (el.__k8R === p) return;
+    el.__k8R = p;
+    el.style.width = p + '%';
   }
 
   function render() {

@@ -109,7 +109,9 @@ class ThemeProbe {
 %s
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
     public static void main(String[] a) {
-        check(fmKHz("91.9 MHz") == 91900 && fmKHz("107.7 MHz") == 107700 && fmKHz("900 kHz") == 0 && fmKHz("") == 0 && fmKHz(null) == 0, "kHz");
+        check(fmKHz("91.9 MHz") == 91900 && fmKHz("107.7 MHz") == 107700 && fmKHz("91.9MHz") == 91900
+            && fmKHz("FM 91.9 MHz") == 91900 && fmKHz("FM1 107.7") == 107700 && fmKHz("91.9") == 91900
+            && fmKHz("900 kHz") == 0 && fmKHz("AM 900") == 0 && fmKHz("") == 0 && fmKHz(null) == 0, "kHz");
         check(parseStock("ok\\t-\\t제목")[1].isEmpty() && parseStock("ok\\tP###a\\t제목")[1].equals("P###a"), "reply");
         check(parseStock("wait") == null && parseStock("bad") == null && parseStock("ok\\t-\\t ") == null, "no reply");
         check(sameTitle("정오의 희망곡", "정오의 희망곡, 김신영입니다"), "same");

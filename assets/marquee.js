@@ -331,7 +331,9 @@
       attributeFilter: ['hidden', 'class'] });
   }
   window.addEventListener('resize', later);
-  window.setInterval(function () { if (!document.hidden) scan(); }, 10000);
+  // MutationObserver 가 활성일 때는 10초마다 전체 DOM 강제 레이아웃을 돌지 않고 60초 안전망으로 완화한다.
+  var fallbackScanMs = window.MutationObserver ? 60000 : 10000;
+  window.setInterval(function () { if (!document.hidden && !paused && !isSliding()) scan(); }, fallbackScanMs);
   later();
   window.K8Marquee = { scan: scan };
 })();

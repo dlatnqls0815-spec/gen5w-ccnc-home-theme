@@ -61,6 +61,8 @@ final class StockBody {
     private long bindRetryAt;
     private int tick;
     private String lastLog = "";
+    private long lastFingerprint;
+    private boolean hasFingerprint;
 
     // 문 1..6(운전석·조수석·뒤 왼쪽·뒤 오른쪽·트렁크·후드), 등화 0..5, 창문 4개. -1 = 모름.
     private final int[] door = {-1, -1, -1, -1, -1, -1};
@@ -122,6 +124,7 @@ final class StockBody {
     void stop() {
         if (!active) return;
         active = false;
+        main.removeCallbacks(changed);
         stopBrakePoll();
         stopHscanLamp();
         final Handler w = worker;
@@ -136,6 +139,11 @@ final class StockBody {
         });
     }
 
+    /** HSCAN 실린더 압력 바인더가 살아 있을 때만 30ms 즉시 응답, 미연결 시 500ms 휴면으로 33Hz 헛돌기 제거. */
+    static long brakeSleepMs(boolean hscanReady) {
+        return hscanReady ? 30L : 500L;
+    }
+
     // 1.0.50: 브레이크 압력은 readSlow()와 분리된 전용 경량 스레드에서 30ms 주기로 읽어 밀림 없이 즉시 반영한다.
     private void startBrakePoll() {
         Thread t = new Thread(new Runnable() {
@@ -144,7 +152,8 @@ final class StockBody {
                     float pressure = -1;
                     Object h = hscan;
                     Method m = cylinderPressure;
-                    if (h != null && m != null) {
+                    boolean ready = (h != null && m != null);
+                    if (ready) {
                         try { pressure = ((Number) m.invoke(h)).floatValue(); }
                         catch (Exception ignored) { }
                     }
@@ -156,7 +165,7 @@ final class StockBody {
                     }
                     if (diff && active) notifyIfChanged();
                     if (!active) break;
-                    try { Thread.sleep(30L); } catch (InterruptedException ignored) { break; }
+                    try { Thread.sleep(brakeSleepMs(ready)); } catch (InterruptedException ignored) { break; }
                 }
             }
         }, "K8BrakePoll");
@@ -197,7 +206,49 @@ final class StockBody {
         }
     };
 
+    /** lock 안에서 모든 원시 필드의 64비트 지문을 계산해 변화 없을 때 150ms마다 JSONObject/String 할당을 0으로 줄인다. */
+    private long fingerprintLocked() {
+        long h = 0xcbf29ce484222325L;
+        h = (h ^ (binding != null ? 1L : 0L)) * 0x100000001b3L;
+        h = (h ^ failure.hashCode()) * 0x100000001b3L;
+        for (int v : door) h = (h ^ v) * 0x100000001b3L;
+        for (int v : lamp) h = (h ^ v) * 0x100000001b3L;
+        for (int v : win) h = (h ^ v) * 0x100000001b3L;
+        for (int v : tire.warn) h = (h ^ v) * 0x100000001b3L;
+        for (int v : tire.psi) h = (h ^ v) * 0x100000001b3L;
+        h = (h ^ (headSeenOn ? 1L : 0L)) * 0x100000001b3L;
+        h = (h ^ headEvent) * 0x100000001b3L;
+        h = (h ^ headCache) * 0x100000001b3L;
+        h = (h ^ hscanHead) * 0x100000001b3L;
+        h = (h ^ hscanTail) * 0x100000001b3L;
+        h = (h ^ tireUnitRaw) * 0x100000001b3L;
+        h = (h ^ park) * 0x100000001b3L;
+        h = (h ^ sunroof) * 0x100000001b3L;
+        h = (h ^ trunk) * 0x100000001b3L;
+        h = (h ^ epb) * 0x100000001b3L;
+        h = (h ^ notch) * 0x100000001b3L;
+        h = (h ^ tail) * 0x100000001b3L;
+        h = (h ^ brake) * 0x100000001b3L;
+        h = (h ^ tmuRatio) * 0x100000001b3L;
+        h = (h ^ nodeFuel) * 0x100000001b3L;
+        h = (h ^ clusterFuel) * 0x100000001b3L;
+        h = (h ^ tmin) * 0x100000001b3L;
+        h = (h ^ driveTime) * 0x100000001b3L;
+        h = (h ^ Double.doubleToRawLongBits(odo)) * 0x100000001b3L;
+        h = (h ^ Double.doubleToRawLongBits(trip)) * 0x100000001b3L;
+        h = (h ^ Double.doubleToRawLongBits(hscanTrip)) * 0x100000001b3L;
+        h = (h ^ Double.doubleToRawLongBits(econ)) * 0x100000001b3L;
+        h = (h ^ Double.doubleToRawLongBits(econNow)) * 0x100000001b3L;
+        return h;
+    }
+
     private void notifyIfChanged() {
+        synchronized (lock) {
+            long fp = fingerprintLocked();
+            if (hasFingerprint && fp == lastFingerprint) return;
+            lastFingerprint = fp;
+            hasFingerprint = true;
+        }
         String now = snapshot().toString();
         boolean diff;
         synchronized (lock) {
@@ -206,7 +257,7 @@ final class StockBody {
         }
         if (!diff) return;
         Log.i(TAG, "body " + now);
-        main.post(changed);
+        if (changed != null) main.post(changed);
     }
 
     JSONObject snapshot() {

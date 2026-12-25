@@ -102,6 +102,7 @@ final class StockRoute {
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
             String action = intent.getAction();
             if (StockCenterRoute.ACTION_RESPONSE.equals(action)) {
                 if (!isInitialStickyBroadcast()) StockCenterRoute.onResponse(app, intent);
@@ -417,7 +418,7 @@ final class StockRoute {
     private void unregisterIfIdle() {
         if (!listeners.isEmpty() || !passive.isEmpty() || !registered) return;
         registered = false;
-        app.unregisterReceiver(receiver);
+        try { app.unregisterReceiver(receiver); } catch (IllegalArgumentException ignored) { }
         handler.removeCallbacks(poll);
         handler.removeCallbacks(burst);
         burstStep = -1;

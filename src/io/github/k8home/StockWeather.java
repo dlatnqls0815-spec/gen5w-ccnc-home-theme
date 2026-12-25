@@ -22,137 +22,245 @@ import java.util.List;
  * request_weather_from_navi (NativeCall VIT_REQ_WEATHER_INFO) and the weather side answers with
  * response_weather_to_navi (NaviETCReceiver): navi_result (boolean), navi_temp (double),
  * navi_weathertype, navi_sunrise / navi_sunset (text), navi_precipitation (int).
+ *
+ * 1.0.168(경량화): HomeActivity·NavBarService·WeatherWidget 이 각각 BroadcastReceiver 와 20분 요청 타이머를
+ * 중복 등록하던 구조를 프로세스 공용 ref-counted Core 하나로 통합해 1회 수신·공유한다.
  */
 final class StockWeather {
     private static final String TAG = "K8StockWeather";
     static final String REQUEST = "com.hkmc.intent.action.request_weather_from_navi";
     static final String RESPONSE = "com.hkmc.intent.action.response_weather_to_navi";
     private static final String EXTRA = "com.hkmc.extras.weather.navi_";
-    // Stock split screen also listens to these when the Kia Connect weather cannot be fetched.
     static final String UNAVAILABLE = "com.hkmc.intent.action.weather_info_unavailable";
     static final String UPDATE_ERROR = "com.hkmc.intent.action.weather_update_error";
     private static final long REFRESH_MS = 20 * 60 * 1000;
-    /**
-     * 1.0.24: 기아 커넥트 상세 날씨. 텔레매틱스가 순정 날씨 앱(WeatherReceiver)에 보내는 방송을 같이 받는다
-     * (ClimateService·FavoriteSongService·LightService 도 동적 수신기로 받음, 권한 없음 확인 2026-12-12).
-     * extra "ReadAndSaveWeatherParcelable" = automotive.jar 의 ReadAndSaveWeatherInfoList 목록 → 반사로 읽는다.
-     * 언제 올지 모르므로 마지막 값을 설정에 저장해 두고 분할 칸을 다시 열면 바로 보여 준다.
-     */
     static final String DETAIL = "res_weather_info_from_cds_to_tmu";
     private static final String DETAIL_EXTRA = "ReadAndSaveWeatherParcelable";
     private static final String PREF_DETAIL = "stock-weather-detail";
 
-    private final Context app;
+    private static Core shared;
+
+    private static synchronized Core core(Context context) {
+        if (shared == null) shared = new Core(context.getApplicationContext());
+        return shared;
+    }
+
+    static synchronized void trimMemory(int level) {
+        if (shared != null && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            shared.cachedMerged = null;
+        }
+    }
+
+    /** 응답 시각(at)을 제외한 실제 날씨 값 비교 키: 동일 날씨 재방송 시 중복 갱신을 막는다. */
+    static String responseContentKey(JSONObject o) {
+        if (o == null) return "";
+        return String.valueOf(o.opt("ok")) + "|" + String.valueOf(o.opt("temp")) + "|"
+            + String.valueOf(o.opt("type")) + "|" + String.valueOf(o.opt("sunrise")) + "|"
+            + String.valueOf(o.opt("sunset")) + "|" + String.valueOf(o.opt("rain"));
+    }
+
+    private final Core core;
     private final Runnable changed;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private volatile JSONObject latest = new JSONObject();
-    /** 1.0.8: 마지막으로 순정 날씨 방송(응답·실패)을 받은 시각과 종류(진단 로그용). */
-    private volatile long lastEventAt;
-    private volatile String lastEvent = "";
-    private volatile JSONObject detail;
     private boolean started;
 
-    private final BroadcastReceiver receiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (DETAIL.equals(intent.getAction())) {
-                JSONObject next = readDetail(intent);
-                if (next == null) return;
-                detail = next;
-                try {
-                    ThemePrefs.of(app).edit().putString(PREF_DETAIL, next.toString()).apply();
-                } catch (RuntimeException ignored) { }
-                lastEvent = "detail";
-                lastEventAt = System.currentTimeMillis();
-                changed.run();
-                return;
-            }
-            if (UNAVAILABLE.equals(intent.getAction()) || UPDATE_ERROR.equals(intent.getAction())) {
-                // Keep the last good values; only mark that the latest update failed.
-                JSONObject next;
-                try {
-                    next = new JSONObject(latest.toString());
-                    next.put("error", UNAVAILABLE.equals(intent.getAction()) ? "unavailable" : "update");
-                } catch (JSONException ignored) {
-                    return;
-                }
-                Log.i(TAG, "weather " + intent.getAction());
-                latest = next;
-                lastEvent = UNAVAILABLE.equals(intent.getAction()) ? "unavailable" : "update-error";
-                lastEventAt = System.currentTimeMillis();
-                changed.run();
-                return;
-            }
-            Bundle data = intent.getExtras();
-            if (data == null) return;
-            JSONObject next = new JSONObject();
-            try {
-                Object result = data.get(EXTRA + "result");
-                next.put("ok", result instanceof Boolean ? (Boolean) result : !"0".equals(String.valueOf(result)));
-                put(next, "temp", data.get(EXTRA + "temp"));
-                put(next, "type", data.get(EXTRA + "weathertype"));
-                put(next, "sunrise", data.get(EXTRA + "sunrise"));
-                put(next, "sunset", data.get(EXTRA + "sunset"));
-                put(next, "rain", data.get(EXTRA + "precipitation"));
-                next.put("at", System.currentTimeMillis());
-            } catch (JSONException ignored) { }
-            Log.i(TAG, "weather " + next + " keys=" + data.keySet());
-            latest = next;
-            lastEvent = "response";
-            lastEventAt = System.currentTimeMillis();
-            changed.run();
-        }
-    };
-
-    private final Runnable refresh = new Runnable() {
-        @Override public void run() {
-            if (!started) return;
-            try {
-                app.sendBroadcast(new Intent(REQUEST));
-            } catch (RuntimeException failure) {
-                Log.w(TAG, "weather request refused", failure);
-            }
-            handler.postDelayed(this, REFRESH_MS);
-        }
-    };
-
     StockWeather(Context context, Runnable changed) {
-        this.app = context.getApplicationContext();
+        this.core = core(context);
         this.changed = changed;
-        try {
-            String saved = ThemePrefs.of(app).getString(PREF_DETAIL, null);
-            if (saved != null) detail = new JSONObject(saved);
-        } catch (JSONException | RuntimeException ignored) { }
     }
 
     void start() {
         if (started) return;
         started = true;
-        IntentFilter filter = new IntentFilter(RESPONSE);
-        filter.addAction(UNAVAILABLE);
-        filter.addAction(UPDATE_ERROR);
-        filter.addAction(DETAIL);
-        app.registerReceiver(receiver, filter);
-        handler.post(refresh);
+        core.attach(changed);
     }
 
     void stop() {
         if (!started) return;
         started = false;
-        handler.removeCallbacks(refresh);
-        try {
-            app.unregisterReceiver(receiver);
-        } catch (IllegalArgumentException ignored) { }
+        core.detach(changed);
     }
 
     JSONObject snapshot() {
-        JSONObject more = detail;
-        if (more == null) return latest;
-        try {
-            JSONObject out = new JSONObject(latest.toString());
-            out.put("detail", more);
-            return out;
-        } catch (JSONException ignored) {
-            return latest;
+        return core.snapshot();
+    }
+
+    void requestNow() {
+        core.requestNow();
+    }
+
+    long lastEventAt() {
+        return core.lastEventAt;
+    }
+
+    String lastEvent() {
+        return core.lastEvent;
+    }
+
+    private static final class Core {
+        private final Context app;
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private final List<Runnable> listeners = new ArrayList<Runnable>(3);
+        private volatile JSONObject latest = new JSONObject();
+        private volatile long lastEventAt;
+        private volatile String lastEvent = "";
+        private volatile JSONObject detail;
+        private volatile String lastDetailJson = "";
+        private volatile String lastResponseKey = "";
+        private volatile JSONObject cachedMerged;
+        private boolean started;
+        private long lastRequestAt;
+
+        private final BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                if (intent == null) return;
+                if (DETAIL.equals(intent.getAction())) {
+                    JSONObject next = readDetail(intent);
+                    if (next == null) return;
+                    String serialized = next.toString();
+                    lastEvent = "detail";
+                    lastEventAt = System.currentTimeMillis();
+                    if (serialized.equals(lastDetailJson)) return;
+                    lastDetailJson = serialized;
+                    detail = next;
+                    cachedMerged = null;
+                    try {
+                        ThemePrefs.of(app).edit().putString(PREF_DETAIL, serialized).apply();
+                    } catch (RuntimeException ignored) { }
+                    notifyListeners();
+                    return;
+                }
+                if (UNAVAILABLE.equals(intent.getAction()) || UPDATE_ERROR.equals(intent.getAction())) {
+                    String errVal = UNAVAILABLE.equals(intent.getAction()) ? "unavailable" : "update";
+                    lastEvent = UNAVAILABLE.equals(intent.getAction()) ? "unavailable" : "update-error";
+                    lastEventAt = System.currentTimeMillis();
+                    if (errVal.equals(latest.optString("error", ""))) return;
+                    JSONObject next;
+                    try {
+                        next = new JSONObject(latest.toString());
+                        next.put("error", errVal);
+                    } catch (JSONException ignored) {
+                        return;
+                    }
+                    Log.i(TAG, "weather " + intent.getAction());
+                    latest = next;
+                    lastResponseKey = "";
+                    cachedMerged = null;
+                    notifyListeners();
+                    return;
+                }
+                Bundle data = intent.getExtras();
+                if (data == null) return;
+                JSONObject next = new JSONObject();
+                try {
+                    Object result = data.get(EXTRA + "result");
+                    next.put("ok", result instanceof Boolean ? (Boolean) result : !"0".equals(String.valueOf(result)));
+                    put(next, "temp", data.get(EXTRA + "temp"));
+                    put(next, "type", data.get(EXTRA + "weathertype"));
+                    put(next, "sunrise", data.get(EXTRA + "sunrise"));
+                    put(next, "sunset", data.get(EXTRA + "sunset"));
+                    put(next, "rain", data.get(EXTRA + "precipitation"));
+                    next.put("at", System.currentTimeMillis());
+                } catch (JSONException ignored) { }
+                String key = responseContentKey(next);
+                lastEvent = "response";
+                lastEventAt = System.currentTimeMillis();
+                if (key.equals(lastResponseKey) && latest.optString("error", "").isEmpty()) {
+                    return;
+                }
+                Log.i(TAG, "weather " + next + " keys=" + data.keySet());
+                lastResponseKey = key;
+                latest = next;
+                cachedMerged = null;
+                notifyListeners();
+            }
+        };
+
+        private final Runnable refresh = new Runnable() {
+            @Override public void run() {
+                if (!started) return;
+                requestNow();
+                handler.postDelayed(this, REFRESH_MS);
+            }
+        };
+
+        Core(Context app) {
+            this.app = app;
+            try {
+                String saved = ThemePrefs.of(app).getString(PREF_DETAIL, null);
+                if (saved != null) {
+                    detail = new JSONObject(saved);
+                    lastDetailJson = saved;
+                }
+            } catch (JSONException | RuntimeException ignored) { }
+        }
+
+        private void notifyListeners() {
+            List<Runnable> copy;
+            synchronized (listeners) {
+                copy = new ArrayList<Runnable>(listeners);
+            }
+            for (Runnable r : copy) {
+                if (r != null) r.run();
+            }
+        }
+
+        void attach(Runnable listener) {
+            boolean needStart;
+            synchronized (listeners) {
+                if (listener != null && !listeners.contains(listener)) listeners.add(listener);
+                needStart = !started;
+                started = true;
+            }
+            if (!needStart) return;
+            IntentFilter filter = new IntentFilter(RESPONSE);
+            filter.addAction(UNAVAILABLE);
+            filter.addAction(UPDATE_ERROR);
+            filter.addAction(DETAIL);
+            app.registerReceiver(receiver, filter);
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (lastRequestAt == 0 || now - lastRequestAt >= 60_000L) {
+                handler.post(refresh);
+            } else {
+                handler.postDelayed(refresh, Math.max(1000L, REFRESH_MS - (now - lastRequestAt)));
+            }
+        }
+
+        void detach(Runnable listener) {
+            boolean needStop;
+            synchronized (listeners) {
+                listeners.remove(listener);
+                needStop = started && listeners.isEmpty();
+                if (needStop) started = false;
+            }
+            if (!needStop) return;
+            handler.removeCallbacks(refresh);
+            try {
+                app.unregisterReceiver(receiver);
+            } catch (IllegalArgumentException ignored) { }
+        }
+
+        JSONObject snapshot() {
+            JSONObject cached = cachedMerged;
+            if (cached != null) return cached;
+            JSONObject more = detail;
+            if (more == null) return latest;
+            try {
+                JSONObject out = new JSONObject(latest.toString());
+                out.put("detail", more);
+                cachedMerged = out;
+                return out;
+            } catch (JSONException ignored) {
+                return latest;
+            }
+        }
+
+        void requestNow() {
+            lastRequestAt = android.os.SystemClock.elapsedRealtime();
+            try {
+                app.sendBroadcast(new Intent(REQUEST));
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "weather request refused", failure);
+            }
         }
     }
 
@@ -169,8 +277,6 @@ final class StockWeather {
             put(d, "err", call(info, "getErrorCode"));
             Object presentList = call(info, "getmReadAndSavePresentWeatherInfoList");
             Object now = first(presentList);
-            // 1.0.40: 순정 분할 날씨의 '3시간 후 · 6시간 후'. 현재 날씨 목록에 indexTime 0·3·6 항목이 같이 온다
-            // (실차 RequestWeatherInfoMgr 응답 todayWeather 2026-12-01). 시각을 모르는 항목은 목록 순서(1번=3h, 2번=6h).
             if (presentList instanceof List) {
                 List<?> items = (List<?>) presentList;
                 JSONArray hr = new JSONArray();
@@ -244,23 +350,6 @@ final class StockWeather {
 
     private static Object first(Object value) {
         return value instanceof List && !((List<?>) value).isEmpty() ? ((List<?>) value).get(0) : null;
-    }
-
-    /** 1.0.8: 진단 로그 저장 직전에 지금 날씨를 한 번 더 묻는다(평소엔 20분마다라 로그 버퍼 1~3분에 거의 안 남음). */
-    void requestNow() {
-        try {
-            app.sendBroadcast(new Intent(REQUEST));
-        } catch (RuntimeException failure) {
-            Log.w(TAG, "weather request refused", failure);
-        }
-    }
-
-    long lastEventAt() {
-        return lastEventAt;
-    }
-
-    String lastEvent() {
-        return lastEvent;
     }
 
     private static void put(JSONObject target, String key, Object value) throws JSONException {

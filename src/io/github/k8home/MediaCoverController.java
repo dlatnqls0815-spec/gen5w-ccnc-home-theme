@@ -54,6 +54,20 @@ final class MediaCoverController {
     private boolean streamSearching;
     private boolean usbSearching;
     private boolean closed;
+    private static final long RAW_COALESCE_MS = 250L;
+    private Runnable rawDebounceTask;
+
+    /** 첫 방송 표지는 0ms 즉시 표시, 같은 곡에서 연달아 오는 재인코딩 버스트(AA 등)는 250ms 합쳐 마지막 프레임만 디코딩. */
+    static long rawDecodeDelayMs(int currentShownPriority) {
+        return currentShownPriority >= PRIO_BROADCAST ? RAW_COALESCE_MS : 0L;
+    }
+
+    private void cancelRawDebounce() {
+        if (rawDebounceTask != null) {
+            main.removeCallbacks(rawDebounceTask);
+            rawDebounceTask = null;
+        }
+    }
     /**
      * 1.0.131: 내비·다른 화면에 갔다 홈으로 오면 순정이 "지금 곡"을 다시 보내는데, 그 사이 빈 제목·다른 음원 방송이 끼면
      * 표지를 지우고 같은 곡이 다시 와도 처음부터 찾았다. 최근 곡 표지를 기억해 두고 같은 곡이 다시 오면 바로 보여 준다.
@@ -234,6 +248,7 @@ final class MediaCoverController {
                 btSearching = false;
                 streamSearching = false;
                 usbSearching = false;
+                cancelRawDebounce();
                 main.removeCallbacks(stopSearching);
                 btCover.setTrack("");
                 streamCover.setTrack("", 0L);
@@ -289,6 +304,7 @@ final class MediaCoverController {
             btSearching = false;
             streamSearching = false;
             usbSearching = false;
+            cancelRawDebounce();
             main.removeCallbacks(stopSearching);
 
             String immediateRaw = media.artworkHash != 0 ? BroadcastCoverArt.peekRaw(media.artworkHash) : "";
@@ -403,35 +419,29 @@ final class MediaCoverController {
         if (media.artworkBytes != null && media.artworkHash != 0
                 && media.artworkHash != confirmedRawHash && media.artworkHash != pendingRawHash
                 && media.artworkHash != failedRawHash) {
+            final byte[] rawBytes = media.artworkBytes;
             final int hash = media.artworkHash;
             pendingRawHash = hash;
+            cancelRawDebounce();
             if (shownPriority == PRIO_NONE) {
                 refreshSearching();
                 main.removeCallbacks(stopSearching);
                 main.postDelayed(stopSearching, SEARCHING_CAP_MS);
             }
             final int myRawSeq = ++rawSeq;
-            BroadcastCoverArt.encodeRawAsync(media.artworkBytes, hash, new BroadcastCoverArt.Callback() {
-                @Override public void done(final String image) {
-                    main.post(new Runnable() {
-                        @Override public void run() {
-                            if (closed || generation != reqGen || rawSeq != myRawSeq) return;
-                            if (pendingRawHash == hash) pendingRawHash = 0;
-                            if (image == null || image.isEmpty()) {   // 깨진 배열은 기존 유효 표지를 지우지 않는다
-                                failedRawHash = hash;
-                                refreshSearching();
-                                return;
-                            }
-                            confirmedRawHash = hash;
-                            btSearching = false;
-                            streamSearching = false;
-                            usbSearching = false;
-                            emit(PRIO_BROADCAST, image);
-                            setSearching(false);
-                        }
-                    });
-                }
-            });
+            long delayMs = rawDecodeDelayMs(shownPriority);
+            if (delayMs <= 0L) {
+                startRawDecode(rawBytes, hash, reqGen, myRawSeq);
+            } else {
+                rawDebounceTask = new Runnable() {
+                    @Override public void run() {
+                        rawDebounceTask = null;
+                        if (closed || generation != reqGen || rawSeq != myRawSeq) return;
+                        startRawDecode(rawBytes, hash, reqGen, myRawSeq);
+                    }
+                };
+                main.postDelayed(rawDebounceTask, delayMs);
+            }
         }
 
         // Priority 2: broadcast artwork_uri (USB Music content:// or file://).
@@ -474,11 +484,36 @@ final class MediaCoverController {
         }
     }
 
+    private void startRawDecode(byte[] rawBytes, final int hash, final int reqGen, final int myRawSeq) {
+        BroadcastCoverArt.encodeRawAsync(rawBytes, hash, new BroadcastCoverArt.Callback() {
+            @Override public void done(final String image) {
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (closed || generation != reqGen || rawSeq != myRawSeq) return;
+                        if (pendingRawHash == hash) pendingRawHash = 0;
+                        if (image == null || image.isEmpty()) {   // 깨진 배열은 기존 유효 표지를 지우지 않는다
+                            failedRawHash = hash;
+                            refreshSearching();
+                            return;
+                        }
+                        confirmedRawHash = hash;
+                        btSearching = false;
+                        streamSearching = false;
+                        usbSearching = false;
+                        emit(PRIO_BROADCAST, image);
+                        setSearching(false);
+                    }
+                });
+            }
+        });
+    }
+
     void close() {
         closed = true;
         generation++;
         rawSeq++;
         uriSeq++;
+        cancelRawDebounce();
         main.removeCallbacks(stopSearching);
         store.removeListener(storeListener);
         btCover.close();

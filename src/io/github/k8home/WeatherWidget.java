@@ -10,6 +10,7 @@ public final class WeatherWidget extends SplitWidget {
     private StockWeather weather;
     private ClimateController climate;
     private ClimateController.Listener climateListener;
+    private String lastSig;
 
     @Override String page() { return "weather"; }
     @Override boolean useJpeg() { return true; }
@@ -34,8 +35,12 @@ public final class WeatherWidget extends SplitWidget {
 
     private void update() {
         if (weather != null && climate != null) {
-            js("weather(" + quote(weather.snapshot().toString())
-                + "," + quote(climate.latest().toClimateJson().toString()) + ")");
+            String w = weather.snapshot().toString();
+            String c = climate.latest().toClimateJson().toString();
+            String sig = w + "\0" + c;
+            if (sig.equals(lastSig)) return;
+            lastSig = sig;
+            js("weather(" + quote(w) + "," + quote(c) + ")");
         }
     }
 
@@ -45,6 +50,7 @@ public final class WeatherWidget extends SplitWidget {
         weather = null;
         climate = null;
         climateListener = null;
+        lastSig = null;
     }
 
     @Override void configure(RemoteViews views, int imageId) {

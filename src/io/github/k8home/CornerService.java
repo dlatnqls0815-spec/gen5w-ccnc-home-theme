@@ -38,13 +38,17 @@ public final class CornerService extends Service {
     private static final String TAG = "K8HomeCorners";
     private static final String PAGE = "file:///android_asset/corners.html";
     private static final long POLL_MS = 400;
+    private static final long POLL_HOME_STEADY_MS = 930;
     private static final long POLL_IDLE_MS = 1500;
+    private int steadyHomePolls;
     private static final float HEIGHT = 0.125f;
     // Measured on the manual's settings screen: 230 and 234 of 944 px.
     private static final float KEYS_WIDTH = 0.244f;
     private static final float MEDIA_WIDTH = 0.248f;
     private static final String[] HIDDEN_PARTS = {
-        "phoneprojection", "carplay", "androidauto", "camera", "rvm", "avm", "pdw",
+        "phoneprojection", "carplay", "androidauto",
+        "com.google.android.projection", "com.daudio.app.dipo", "carlife", "mirrorlink",
+        "camera", "rvm", "avm", "pdw",
         "com.android.launcher3/" // stock 5W menu (AppsMenu) has its own row; HOME may be moved to the theme
     };
 
@@ -103,6 +107,7 @@ public final class CornerService extends Service {
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
             String action = intent.getAction();
             if (StockNavigation.REARVIEW_ON.equals(action) || StockNavigation.REARVIEW_OFF.equals(action)) {
                 rearView = StockNavigation.REARVIEW_ON.equals(action);
@@ -131,7 +136,8 @@ public final class CornerService extends Service {
             boolean isBt = "bt".equals(media.source);
             boolean isStream = StockMedia.isStreaming(media.source);
             boolean isUsb = "usb".equals(media.source);
-            if (mediaBox != null && coverArt != null && (isBt || isStream || isUsb)) {
+            boolean isRadio = StationArt.isRadio(media.source);
+            if (mediaBox != null && coverArt != null && (isBt || isStream || isUsb || isRadio)) {
                 long notBefore = 0;
                 if (!media.title.isEmpty() && !media.placeholderTitle) {
                     if (isBt && needWideBtCover) {
@@ -153,6 +159,7 @@ public final class CornerService extends Service {
     /** 재시작 대기를 풀고 지금·0.25초·0.7초 뒤에 하단바가 필요한지 본다(내비가 앞에 오는 시점이 조금씩 달라서). */
     private void checkNavBarSoon() {
         if (!running) return;
+        steadyHomePolls = 0;
         navBarRetryAt = 0;
         scheduleSample(0L);
         handler.postDelayed(new Runnable() { @Override public void run() { if (running) { navBarRetryAt = 0; scheduleSample(0L); } } }, 240);
@@ -184,12 +191,19 @@ public final class CornerService extends Service {
             }
             final ComponentName top = StockNavigation.foreground(CornerService.this);
             final boolean screen = screenOn();
+            final boolean onHome = screen && top != null && getPackageName().equals(top.getPackageName());
+            if (onHome && !attached && !rearView) {
+                if (steadyHomePolls < 4) steadyHomePolls++;
+            } else {
+                steadyHomePolls = 0;
+            }
             handler.post(new Runnable() {
                 @Override public void run() {
                     applyPollResult(cornersOn, navBarOn, top, screen);
                 }
             });
-            long nextDelay = (NavBarService.sessionActive && !cornersOn) ? POLL_IDLE_MS : POLL_MS;
+            long nextDelay = (NavBarService.sessionActive && !cornersOn) ? POLL_IDLE_MS
+                : (steadyHomePolls >= 3 ? POLL_HOME_STEADY_MS : POLL_MS);
             if (running) scheduleSample(nextDelay);
         }
     };
@@ -298,11 +312,12 @@ public final class CornerService extends Service {
             ensureViews();
             needWideBtCover = true;
             needWideStreamCover = true;
-            if ("bt".equals(media.source) || StockMedia.isStreaming(media.source)) {
+            if ("bt".equals(media.source) || StockMedia.isStreaming(media.source)
+                    || "usb".equals(media.source) || StationArt.isRadio(media.source)) {
                 long notBefore = !media.title.isEmpty() && !media.placeholderTitle ? System.currentTimeMillis() - 600000 : 0;
                 if (notBefore > 0) {
                     if ("bt".equals(media.source)) needWideBtCover = false;
-                    else needWideStreamCover = false;
+                    else if (StockMedia.isStreaming(media.source)) needWideStreamCover = false;
                 }
                 if (coverArt != null) coverArt.update(media, notBefore);
             }
@@ -407,13 +422,19 @@ public final class CornerService extends Service {
         }
     }
 
+    /** 프로젝션(안드로이드 오토·카플레이)·카메라·순정 앱메뉴 등 모서리 오버레이를 가려야 하는 화면인지 판정. */
+    static boolean isHiddenComponent(String flattenedComponent) {
+        if (flattenedComponent == null || flattenedComponent.isEmpty()) return true;
+        String lower = flattenedComponent.toLowerCase(java.util.Locale.US);
+        for (String part : HIDDEN_PARTS) if (lower.contains(part)) return true;
+        return false;
+    }
+
     private boolean allowed(ComponentName top) {
         if (top == null) return false;
         String name = top.getPackageName();
         if (launchers.contains(name) || StockNavigation.PACKAGE.equals(name)) return false;
-        String lower = top.flattenToString().toLowerCase(java.util.Locale.US);
-        for (String part : HIDDEN_PARTS) if (lower.contains(part)) return false;
-        return true;
+        return !isHiddenComponent(top.flattenToString());
     }
 
     private void attach() {
@@ -471,7 +492,8 @@ public final class CornerService extends Service {
     private void pushMedia() {
         // 안 보이는 동안은 보내지 않는다: 붙을 때(attach) 다시 보낸다. 표지(약 30KB)는 바뀔 때만 보낸다(랙 검토 2026-11-30).
         if (!attached || !mediaReady || mediaBox == null) return;
-        boolean hasCoverSrc = "bt".equals(media.source) || "usb".equals(media.source) || StockMedia.isStreaming(media.source);
+        boolean hasCoverSrc = "bt".equals(media.source) || "usb".equals(media.source)
+            || StockMedia.isStreaming(media.source) || StationArt.isRadio(media.source);
         String cover = hasCoverSrc && !media.title.isEmpty() ? coverImage : "";
         String coverArg = cover.equals(sentCover) ? "null" : quote(cover);
         sentCover = cover;
@@ -493,7 +515,7 @@ public final class CornerService extends Service {
         if (pollWorker != null) pollWorker.removeCallbacksAndMessages(null);
         pollWorker = null;
         if (pollThread != null) { pollThread.quit(); pollThread = null; }
-        unregisterReceiver(receiver);
+        try { unregisterReceiver(receiver); } catch (IllegalArgumentException ignored) { }
         UsbMusicClient.get(this).setClientActive("corner", false, false);
         if (route != null) route.stopPassive(routeListener);
         if (coverArt != null) coverArt.close();

@@ -134,11 +134,14 @@ public class HomeActivity extends Activity {
     private MapOverspeedView mapOverspeed;
     private VehicleSpeed vehicleSpeed;
     private boolean speedPending;
-    /** 홈이 앞에 있고 지도 카드가 보일 때만 0.25초마다 차속을 읽는다(순정 내비와 같은 간격, 바인더 호출은 전용 스레드·겹치지 않게). */
+    private long lastNonZeroSpeedAt;
+    /** 홈이 앞에 있고 지도 카드가 보일 때만 차속을 읽는다. 주행 중엔 0.25초(즉시 반응), 3초 이상 정차(0 km/h) 시 0.75초로 완화. */
     private final Runnable speedTick = new Runnable() {
         @Override public void run() {
             if (!activityResumed || isDestroyed()) return;
-            uiHandler.postDelayed(this, 250);   // 2026-12-05: 1초 → 0.25초(계기판과 같이 바로 바뀌게)
+            long now = SystemClock.elapsedRealtime();
+            boolean stationary = lastKmh == 0 && lastNonZeroSpeedAt != 0 && now - lastNonZeroSpeedAt > 3000L;
+            uiHandler.postDelayed(this, stationary ? 750 : 250);
             if (speedPending || mapMotion == null || mapSlot.getVisibility() != View.VISIBLE || mapSlot.getAlpha() <= 0f) return;
             speedPending = true;
             VehicleSpeed.worker().post(new Runnable() {
@@ -149,6 +152,11 @@ public class HomeActivity extends Activity {
                             speedPending = false;
                             if (mapMotion != null && !isDestroyed()) mapMotion.setSpeed(kmh);
                             if (map2dView != null && !isDestroyed()) map2dView.setSpeed(kmh);
+                            if (kmh > 0) {
+                                lastNonZeroSpeedAt = SystemClock.elapsedRealtime();
+                            } else if (kmh == 0 && lastNonZeroSpeedAt == 0) {
+                                lastNonZeroSpeedAt = SystemClock.elapsedRealtime();
+                            }
                             if (kmh >= 0) lastKmh = kmh;
                         }
                     });
@@ -180,7 +188,7 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (!activityResumed || isDestroyed()) return;
             boolean showing = mapMotion != null && (mapMotion.hasTurn() || mapMotion.hasAlert());
-            uiHandler.postDelayed(this, showing ? 1000 : 1500);
+            uiHandler.postDelayed(this, showing ? 1000 : (lastKmh <= 1 ? 2630 : 1570));
             if (tbtPending || mapMotion == null || SystemClock.elapsedRealtime() < tbtRestUntil) return;
             if (mapSlot.getVisibility() != View.VISIBLE || mapSlot.getAlpha() <= 0f) return;
             if (tbtThread == null) {
@@ -279,8 +287,16 @@ public class HomeActivity extends Activity {
                     ico = meters = ico2 = meters2 = -1;
                     pn = dn = tn = "";
                 }
+                // 1.0.174(#28): 회전 거리 지연(도우미 로그 경과 ms × 현재 차속)을 2D 경로선뿐 아니라 회전 안내 카드(mapMotion.setTurn)에도
+                // 동일하게 보정한다. 이전에는 원본 meters 를 그대로 띄워 주행 중 순정 내비·계기판보다 10~20m 더 남아 보였다.
+                int adj = meters;
+                if (meters >= 0 && head.length > 3 && lastKmh > 0) {
+                    long age = 0;
+                    try { age = Math.min(3000L, Math.max(0L, Long.parseLong(head[3]))); } catch (NumberFormatException ignored) { }
+                    adj = Math.max(0, (int) Math.round(meters - lastKmh / 3.6 * age / 1000.0));
+                }
                 boolean hadTurn = mapMotion.hasTurn(), hadAlert = mapMotion.hasAlert();
-                mapMotion.setTurn(ico, meters, pn, dn, tn);
+                mapMotion.setTurn(ico, adj, pn, dn, tn);
                 mapMotion.setNextTurn(ico2, meters2);
                 String lanes = "";
                 String destField = "";
@@ -301,15 +317,8 @@ public class HomeActivity extends Activity {
                 mapMotion.setAlert(alertKind, alertLimit, alertDist, alertOver);
                 syncMapOverspeed();
                 // 1.0.57: 도우미가 남은 회전 목록(최대 5개)을 주면 그것으로, 아니면 첫 회전·그다음 회전만(2D 지도 경로선).
-                // 회전 거리는 순정이 찍은 때부터 늦었으니(답의 지난 ms + 조회 간격, 72 km/h 에 30 m 쯤) 차속으로 당긴다(네온 검토).
                 Map2dRoute.Turn[] list = null;
                 {
-                    int adj = meters;
-                    if (meters >= 0 && head.length > 3 && lastKmh > 0) {
-                        long age = 0;
-                        try { age = Math.min(3000L, Math.max(0L, Long.parseLong(head[3]))); } catch (NumberFormatException ignored) { }
-                        adj = Math.max(0, (int) Math.round(meters - lastKmh / 3.6 * age / 1000.0));
-                    }
                     list = routeEnded || ico < 0 || meters < 0 ? null
                         : parseTurnList(parts.length > 6 ? parts[6] : "", pn, dn, adj);
                     listCount = list == null ? 0 : list.length;
@@ -787,14 +796,14 @@ public class HomeActivity extends Activity {
     private void requestRadioProgram() {
         uiHandler.removeCallbacks(radioProgramTick);
         if (!isRadioSource(media.source)) return;
-        final String station = (media.artist.isEmpty() ? media.title : media.artist).trim();
+        final String station = RadioSchedule.stationNameOf(media);
         RadioSchedule schedule = RadioSchedule.get(this);
         if (!station.equals(radioProgStation)) {
             radioProgStation = station;
             schedule.forgetLast();   // 다시 같은 방송으로 와도 결과를 또 보내게
             pushRadioProgram("{}");
         }
-        schedule.request(station, RadioSchedule.fmKHz(media.title), new RadioSchedule.Listener() {
+        schedule.request(station, RadioSchedule.fmKHz(media), new RadioSchedule.Listener() {
             @Override public void changed(final String json) {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
@@ -890,6 +899,7 @@ public class HomeActivity extends Activity {
 
     private final BroadcastReceiver mediaReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
             String action = intent.getAction();
             if (Intent.ACTION_DATE_CHANGED.equals(action)
                     || Intent.ACTION_TIME_CHANGED.equals(action)
@@ -995,6 +1005,7 @@ public class HomeActivity extends Activity {
                 }
             }
             coverArt.update(media, notBefore);
+            syncProjection();
             if ("nature".equals(media.source) && pendingNatureIndex >= 0) {
                 int idx = pendingNatureIndex;
                 pendingNatureIndex = -1;
@@ -1567,9 +1578,9 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(deferredStockProfilePhotos);
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
-        // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다. 다음 앱은 onPause 가 끝나야 뜨므로
-        // (getBitmap 은 UI 스레드 GPU 읽기) 지도가 실제로 보일 때만, 2초 안에 찍은 게 없을 때만 찍는다(검수 2026-12-01).
-        if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) pushMapSnapshot();
+        // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다.
+        // 1.0.168(경량화): 동일 정지 프레임(2D)이거나 최근 15초 내 찍은 순정 3D 스냅샷이 있으면 onPause UI 블록을 0ms 로 생략한다.
+        if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) pushMapSnapshot(true);
         setHomeMapActive(false);
         splitFrameReady = false;
         if (splitSlot != null) splitSlot.setAlpha(0f);
@@ -1662,12 +1673,12 @@ public class HomeActivity extends Activity {
         }
         uiHandler.removeCallbacks(rendererWatch);
         rendererPingAt = 0;   // 가려져 있던 동안 보낸 질문은 세지 않는다
-        uiHandler.postDelayed(rendererWatch, RENDERER_PING_MS);
+        uiHandler.postDelayed(rendererWatch, 5300L);
     }
 
     // 차(2026-11-27 21:37): 다른 앱에 갔다 돌아온 뒤 화면(웹뷰 렌더러)이 멈추고 다른 화면을 다녀와도 안 풀려 헤드유닛을 껐다 켜야 했다.
     // 자바 쪽은 살아 있으므로 몇 초마다 페이지에 아주 작은 식을 보내 답이 오는지 보고, 오래 답이 없으면 테마를 다시 띄운다.
-    private static final long RENDERER_PING_MS = 4000, RENDERER_STUCK_MS = 12000;
+    private static final long RENDERER_PING_MS = 6000, RENDERER_STUCK_MS = 12000;
     private long rendererPingAt;   // 0 = 보낸 질문에 답이 왔음
     private final Runnable rendererWatch = new Runnable() {
         @Override public void run() {
@@ -1705,7 +1716,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onStop() {
         getSharedPreferences("projection", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(projectionListener);
-        unregisterReceiver(mediaReceiver);
+        try { unregisterReceiver(mediaReceiver); } catch (IllegalArgumentException ignored) { }
         route.stop(routeListener);
         phone.stop();
         climate.unsubscribe(climateListener);
@@ -2292,9 +2303,15 @@ public class HomeActivity extends Activity {
     }
 
     /** 순정 사용자 프로필 사진(TMS 커스텀 또는 기본 아바타 1..11)을 백그라운드에서 읽어 홈·설정 아바타에 연동한다. */
+    private long stockProfileAt;
+
     private void refreshStockProfilePhotos() {
+        long now = SystemClock.elapsedRealtime();
         if (stockProfilePending) return;
+        if (stockProfileAt != 0 && now - stockProfileAt < 60000L
+                && (!stockProfileLinks[0].isEmpty() || !stockProfileLinks[1].isEmpty())) return;
         stockProfilePending = true;
+        stockProfileAt = now;
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override public void run() {
@@ -2876,40 +2893,78 @@ public class HomeActivity extends Activity {
         }
     }
 
+    private final java.util.concurrent.ExecutorService mapSnapExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+            @Override public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "k8home-map-snap");
+                t.setPriority(Thread.NORM_PRIORITY - 1);
+                return t;
+            }
+        });
+    private String lastSnapSource = "";
+    private String lastSnapSig = "";
+
     private void pushMapSnapshot() {
+        pushMapSnapshot(false);
+    }
+
+    private void pushMapSnapshot(final boolean fromPause) {
         if (isFinishing() || isDestroyed() || !pageReady || capturingMapSnap || stockMapPreview == null) return;
         long now = SystemClock.elapsedRealtime();
-        if (lastMapSnapAt != 0 && now - lastMapSnapAt < 2000) return;   // 홈 왕복 한 번에 두 번 찍지 않게
-        boolean twoD = map2dShown();
+        final boolean twoD = map2dShown();
         final String source = twoD ? homeSeason + (homeThemeDay ? ":1" : ":0") : "stock";
-        final Bitmap snap = twoD ? map2dView.captureSnapshot(320) : stockMapPreview.captureSnapshot(320);
+        final String sig = twoD ? map2dView.snapshotSignature() : "";
+        if (twoD && !sig.isEmpty() && source.equals(lastSnapSource) && sig.equals(lastSnapSig)) {
+            Log.i("K8Perf", "mapSnapshot skip unchanged twoD=true fromPause=" + fromPause + " uiMs=0");
+            return;
+        }
+        if (fromPause && !twoD && lastMapSnapAt != 0 && now - lastMapSnapAt < 15000L && source.equals(lastSnapSource)) {
+            Log.i("K8Perf", "mapSnapshot skip fresh-3d fromPause=true uiMs=0");
+            return;
+        }
+        if (lastMapSnapAt != 0 && now - lastMapSnapAt < 2000) return;   // 홈 왕복 한 번에 두 번 찍지 않게
+        final long t0 = SystemClock.uptimeMillis();
+        final Bitmap snap = twoD ? map2dView.captureSnapshot(240) : stockMapPreview.captureSnapshot(240);
+        final long uiMs = SystemClock.uptimeMillis() - t0;
         if (snap == null) return;
         lastMapSnapAt = now;
+        lastSnapSource = source;
+        lastSnapSig = sig;
         capturingMapSnap = true;
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
-                    snap.compress(Bitmap.CompressFormat.JPEG, 75, jpeg);
-                    snap.recycle();
-                    final String dataUrl = "data:image/jpeg;base64,"
-                        + Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP);
-                    runOnUiThread(new Runnable() {
-                        @Override public void run() {
-                            if (!isFinishing() && !isDestroyed() && pageReady) {
-                                web.evaluateJavascript(
-                                    "window.K8Home.mapSnapshotReady && window.K8Home.mapSnapshotReady("
-                                        + javascriptString(dataUrl) + "," + javascriptString(source) + ")", null);
+        try {
+            mapSnapExecutor.execute(new Runnable() {
+                @Override public void run() {
+                    long e0 = SystemClock.uptimeMillis();
+                    try {
+                        ByteArrayOutputStream jpeg = new ByteArrayOutputStream(8192);
+                        snap.compress(Bitmap.CompressFormat.JPEG, 70, jpeg);
+                        snap.recycle();
+                        final byte[] raw = jpeg.toByteArray();
+                        final long encMs = SystemClock.uptimeMillis() - e0;
+                        Log.i("K8Perf", "mapSnapshot twoD=" + twoD + " fromPause=" + fromPause
+                            + " uiMs=" + uiMs + " encMs=" + encMs + " bytes=" + raw.length);
+                        final String dataUrl = "data:image/jpeg;base64,"
+                            + Base64.encodeToString(raw, Base64.NO_WRAP);
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (!isFinishing() && !isDestroyed() && pageReady) {
+                                    web.evaluateJavascript(
+                                        "window.K8Home.mapSnapshotReady && window.K8Home.mapSnapshotReady("
+                                            + javascriptString(dataUrl) + "," + javascriptString(source) + ")", null);
+                                }
                             }
-                        }
-                    });
-                } catch (RuntimeException ignored) {
-                    if (!snap.isRecycled()) snap.recycle();
-                } finally {
-                    capturingMapSnap = false;
+                        });
+                    } catch (RuntimeException ignored) {
+                        if (!snap.isRecycled()) snap.recycle();
+                    } finally {
+                        capturingMapSnap = false;
+                    }
                 }
-            }
-        }, "k8home-map-snap").start();
+            });
+        } catch (RuntimeException rejected) {
+            if (!snap.isRecycled()) snap.recycle();
+            capturingMapSnap = false;
+        }
     }
 
     private void syncMapFrame() {
@@ -4283,10 +4338,22 @@ public class HomeActivity extends Activity {
         return "com.daudio.app.dipo".equals(pkg) ? "carplay" : "aa";
     }
 
+    /** 지금 연결된 폰 프로젝션 여부(무선 AA 동시 실행 시 홈·앱스 시각 효과 자동 완화 판단용). */
+    private boolean isProjectionConnected() {
+        SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
+        String pkg = prefs.getString("package", "");
+        return !pkg.isEmpty() || StockMedia.isProjection(media.source);
+    }
+
     private String lastProjectionScript = "";
     private void syncProjection() {
         if (!pageReady) return;
-        String script = "window.K8Home && window.K8Home.projectionChanged && window.K8Home.projectionChanged('" + projectionKind() + "')";
+        String kind = projectionKind();
+        if ("aa".equals(media.source)) kind = "aa";
+        else if ("carplay".equals(media.source)) kind = "carplay";
+        boolean connected = isProjectionConnected();
+        String script = "window.K8Home && window.K8Home.projectionChanged && window.K8Home.projectionChanged('"
+            + kind + "'," + connected + ")";
         if (script.equals(lastProjectionScript)) return;
         lastProjectionScript = script;
         web.evaluateJavascript(script, null);
@@ -4801,9 +4868,29 @@ public class HomeActivity extends Activity {
         else finish();
     }
 
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level < TRIM_MEMORY_RUNNING_MODERATE) return;
+        Log.i("K8Perf", "home onTrimMemory level=" + level + " resumed=" + activityResumed);
+        if (map2dView != null) map2dView.trimMemory(level);
+        if (radio != null) radio.trimMemory(level);
+        if (pageReady && web != null && !isDestroyed()) {
+            web.evaluateJavascript("window.K8Home && K8Home.trimMemory && K8Home.trimMemory(" + level + ")", null);
+            if (level >= TRIM_MEMORY_RUNNING_LOW || (level >= TRIM_MEMORY_UI_HIDDEN && !activityResumed)) {
+                try { web.clearCache(false); } catch (RuntimeException ignored) { }
+            }
+        }
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        onTrimMemory(TRIM_MEMORY_COMPLETE);
+    }
+
     @Override protected void onDestroy() {
         if (relaunching) { super.onDestroy(); return; }
         pageReady = false;
+        mapSnapExecutor.shutdownNow();
         boolean replaced = replacedByNewer();   // 새 홈이 쓰고 있는 공용 기능은 끄지 않는다
         if (!replaced) UiBeep.release();
         cancelInFlightStreamJump();

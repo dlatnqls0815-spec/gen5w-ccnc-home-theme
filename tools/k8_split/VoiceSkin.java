@@ -701,6 +701,13 @@ final class VoiceSkin {
         return Math.abs(Color.red(a)-Color.red(b))<24 && Math.abs(Color.green(a)-Color.green(b))<24 && Math.abs(Color.blue(a)-Color.blue(b))<24;
     }
 
+    private int displayWidth(){
+        try{
+            int w=activity.getResources().getDisplayMetrics().widthPixels;
+            if(w>=640)return w;
+        }catch(RuntimeException ignored){}
+        return 1920;
+    }
     /** Map search button (car capture: about 8-104 x 6-98), covered with a margin. */
     static final int SEARCH_X=2,SEARCH_Y=0,SEARCH_W=110,SEARCH_H=106;
     private void build(ViewGroup decor){
@@ -732,7 +739,7 @@ final class VoiceSkin {
         bubble.setColor(0xf7ffffff);bubble.setCornerRadius(CORNER);
         line.setBackground(bubble);
         line.setPadding(30,14,30,16);
-        line.setMaxWidth(620);
+        line.setMaxWidth(Math.min(620,Math.max(360,displayWidth()-80)));
         line.setMaxLines(2);
         line.setEllipsize(TextUtils.TruncateAt.END);
         line.setTypeface(vehicleFont());
@@ -867,15 +874,16 @@ final class VoiceSkin {
             bloom.setColors(BLOOM_LISTEN);
             bloom.setGradientRadius(BLOOM_RADIUS*.82f);bloom.setGradientCenter(.5f,0f);
             glowBloom=new View(activity);glowBloom.setBackground(bloom);
-            glowBloom.setPivotX(350);glowBloom.setPivotY(0);glowBloom.setScaleX(BLOOM_STRETCH);
-            overlay.addView(glowBloom,1,new FrameLayout.LayoutParams(700,340,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+            int bloomW=Math.min(700,displayWidth());
+            glowBloom.setPivotX(bloomW/2f);glowBloom.setPivotY(0);glowBloom.setScaleX(BLOOM_STRETCH);
+            overlay.addView(glowBloom,1,new FrameLayout.LayoutParams(bloomW,340,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         }
         glow.setVisibility(View.GONE);glowBloom.setVisibility(pleos?View.VISIBLE:View.GONE);
         wave.setVisibility(pleos?View.GONE:View.VISIBLE);
         bubble.setCornerRadius(CORNER);
         line.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,VOICE_TEXT_PX);
         if(pleos)line.setPadding(40,12,40,13);else line.setPadding(30,14,30,16);
-        line.setMaxLines(pleos?1:2);line.setMaxWidth(pleos?730:620);
+        line.setMaxLines(pleos?1:2);line.setMaxWidth(Math.min(pleos?730:620,Math.max(360,displayWidth()-80)));
         if(pleos)line.setShadowLayer(0,0,0,0);
         ViewGroup.LayoutParams p=line.getLayoutParams();
         if(p instanceof FrameLayout.LayoutParams){((FrameLayout.LayoutParams)p).topMargin=pleos?95:140;line.setLayoutParams(p);}
