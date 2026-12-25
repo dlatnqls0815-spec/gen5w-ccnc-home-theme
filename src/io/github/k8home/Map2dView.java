@@ -182,8 +182,8 @@ final class Map2dView extends View {
     private double destX, destY;
     private int destWaypoints, stockTotalMeters = -1, destRouteEpoch;
     private Map2dDestRoute.Plan destPlan;
-    private int ufiCachedSeq = -1;
-    private ExternalUfiRoute.Resolved ufiCachedResolved;
+    private volatile int ufiCachedSeq = -1;
+    private volatile ExternalUfiRoute.Resolved ufiCachedResolved;
     private final StockCenterRoute.Listener centerRouteListener = new StockCenterRoute.Listener() {
         @Override public void onCenterRouteChanged() {
             ufiCachedSeq = -1;
@@ -2166,19 +2166,22 @@ final class Map2dView extends View {
                         ? StockCenterRoute.resolveForDestination(destLat, destLon, totM, -1) : null;
                     double[] hintAnchors = null;
                     if (ar != null && ar.candidate != null) {
-                        // 3층: 차에 외부 UFI_NETWORK.db 가 있을 때만 순정 좌표열 직접 조립
+                        // 3층: 차량 순정 ADAS 지도(VIT_KOR_ADAS.hafaip) 우선, 없으면 외부 UFI_NETWORK.db 로 순정 좌표열 직접 조립
                         long ufiT0 = System.currentTimeMillis();
                         ExternalUfiRoute.Resolved ext = (ufiCachedSeq == ar.seq) ? ufiCachedResolved : null;
                         if (ufiCachedSeq != ar.seq) {
-                            ext = ExternalUfiRoute.resolve(ar.candidate);
+                            ext = StockAdasRoute.resolve(ar.candidate);
+                            if (ext == null) {
+                                ext = ExternalUfiRoute.resolve(ar.candidate);
+                            }
                             ufiCachedSeq = ar.seq;
                             ufiCachedResolved = ext;
                         }
                         if (ext != null) {
                             computed = Map2dDestRoute.planFromExternalStrips(
-                                ext.strips, ext.matched, ext.total, ext.gaps, ext.lengthMeters,
+                                d, ext.strips, ext.matched, ext.total, ext.gaps, ext.lengthMeters,
                                 cx, cy, dx, dy, mpu,
-                                wp, totM, tList, firstM, ep, System.currentTimeMillis() - ufiT0);
+                                wp, totM, tList, firstM, ep, System.currentTimeMillis() - ufiT0, ext.source);
                         }
                         // 2층: 외부 DB가 없거나 미매칭이면 주행 자동 학습 앵커 추출
                         if (computed == null) {

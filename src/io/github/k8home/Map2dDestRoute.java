@@ -2244,13 +2244,29 @@ final class Map2dDestRoute {
             chk.firstTurnPt, true, true, waypointCount, routeEpoch, sum, elapsed);
     }
 
-    /** 3층: 외부 UFI_NETWORK.db 에서 조립한 순정 좌표열(strips)을 Map2dDestRoute.Plan 으로 변환한다. */
+    /** 3층: 순정 ADAS 지도(VIT_KOR_ADAS.hafaip) 또는 외부 UFI DB에서 조립한 순정 좌표열(strips)을 Plan 으로 변환한다. */
     static Plan planFromExternalStrips(java.util.List<double[][]> strips, int matched, int total,
             int gaps, double lengthMeters, double cx, double cy,
             double destX, double destY, double mpu, int waypointCount, int stockTotalMeters,
             Map2dRoute.Turn[] turns, int firstMetersOverride, int routeEpoch, long computeMs) {
+        return planFromExternalStrips(strips, matched, total, gaps, lengthMeters, cx, cy,
+            destX, destY, mpu, waypointCount, stockTotalMeters, turns, firstMetersOverride, routeEpoch, computeMs, "ufi-ok");
+    }
+
+    static Plan planFromExternalStrips(java.util.List<double[][]> strips, int matched, int total,
+            int gaps, double lengthMeters, double cx, double cy,
+            double destX, double destY, double mpu, int waypointCount, int stockTotalMeters,
+            Map2dRoute.Turn[] turns, int firstMetersOverride, int routeEpoch, long computeMs, String sourceTag) {
+        return planFromExternalStrips(null, strips, matched, total, gaps, lengthMeters, cx, cy,
+            destX, destY, mpu, waypointCount, stockTotalMeters, turns, firstMetersOverride, routeEpoch, computeMs, sourceTag);
+    }
+
+    static Plan planFromExternalStrips(Map2dData data, java.util.List<double[][]> strips, int matched, int total,
+            int gaps, double lengthMeters, double cx, double cy,
+            double destX, double destY, double mpu, int waypointCount, int stockTotalMeters,
+            Map2dRoute.Turn[] turns, int firstMetersOverride, int routeEpoch, long computeMs, String sourceTag) {
         if (strips == null || strips.isEmpty() || mpu <= 0) return null;
-        // 현재 차 위치에 가장 가까운 strip 부터 순서대로 하나의 연속 표시선으로 정리(단, 80m 넘는 단절은 현 위치 strip 우선)
+        // 현재 차 위치에 가장 가까운 strip 부터 순서대로 하나의 연속 표시선으로 정리
         int bestStrip = 0;
         double bestDist = Double.MAX_VALUE;
         for (int s = 0; s < strips.size(); s++) {
@@ -2266,28 +2282,50 @@ final class Map2dDestRoute {
         // 차 위치와 250m 이상 떨어진 엉뚱한 경로면 사용하지 않음
         if (bestDist > 250.0) return null;
 
-        int totalPts = 0;
-        for (int s = bestStrip; s < strips.size(); s++) {
-            double[][] st = strips.get(s);
-            if (st != null && st.length >= 2) totalPts += st.length;
-        }
-        if (totalPts < 2) return null;
-
-        float[] pts = new float[totalPts * 2];
+        float[] pts = new float[256];
         int k = 0;
         double prevWx = 0, prevWy = 0;
+        double measuredM = 0.0;
+        int bridgedGaps = 0;
+
         for (int s = bestStrip; s < strips.size(); s++) {
             double[][] st = strips.get(s);
             if (st == null || st.length < 2) continue;
             if (k > 0) {
                 double firstWx = Map2dData.unitX(st[0][0]);
                 double firstWy = Map2dData.unitY(st[0][1]);
-                if (Map2dRoute.hyp(firstWx - prevWx, firstWy - prevWy) * mpu > 80.0) break; // 끊긴 구간은 임의 직선 연결 금지
+                double gapM = Map2dRoute.hyp(firstWx - prevWx, firstWy - prevWy) * mpu;
+                if (gapM > 25.0 && gapM <= 600.0 && data != null) {
+                    // 1.0.162: ADAS 미수록 이면도로 중간 단절 구간은 기존 OSM 도로망으로 자연스럽게 연결
+                    double[] bridge = bridgeGapViaOsm(data, prevWx, prevWy, firstWx, firstWy, mpu);
+                    if (bridge != null && bridge.length >= 4) {
+                        bridgedGaps++;
+                        for (int bi = 0; bi < bridge.length; bi += 2) {
+                            double bwx = bridge[bi], bwy = bridge[bi + 1];
+                            double stepM = Map2dRoute.hyp(bwx - prevWx, bwy - prevWy) * mpu;
+                            if (stepM < 0.2) continue;
+                            if (k * 2 + 2 > pts.length) pts = Arrays.copyOf(pts, pts.length * 2);
+                            pts[k * 2] = (float) (bwx - cx);
+                            pts[k * 2 + 1] = (float) (bwy - cy);
+                            measuredM += stepM;
+                            prevWx = bwx;
+                            prevWy = bwy;
+                            k++;
+                        }
+                        gapM = Map2dRoute.hyp(firstWx - prevWx, firstWy - prevWy) * mpu;
+                    }
+                }
+                if (gapM > 80.0) break; // 연결 불가한 큰 단절은 임의 직선 연결 금지
             }
             for (int i = 0; i < st.length; i++) {
                 double wx = Map2dData.unitX(st[i][0]);
                 double wy = Map2dData.unitY(st[i][1]);
-                if (k > 0 && Map2dRoute.hyp(wx - prevWx, wy - prevWy) * mpu < 0.2) continue;
+                if (k > 0) {
+                    double stepM = Map2dRoute.hyp(wx - prevWx, wy - prevWy) * mpu;
+                    if (stepM < 0.2) continue;
+                    measuredM += stepM;
+                }
+                if (k * 2 + 2 > pts.length) pts = Arrays.copyOf(pts, pts.length * 2);
                 pts[k * 2] = (float) (wx - cx);
                 pts[k * 2 + 1] = (float) (wy - cy);
                 prevWx = wx;
@@ -2295,13 +2333,65 @@ final class Map2dDestRoute {
                 k++;
             }
         }
+        // 1.0.162: ADAS 끝점과 목적지 사이에 이면도로/아파트 진입로(50~500m)가 남으면 OSM으로 끝까지 연장
+        if (k >= 2 && data != null) {
+            double tailGapM = Map2dRoute.hyp(destX - prevWx, destY - prevWy) * mpu;
+            if (tailGapM >= 50.0 && tailGapM <= 500.0) {
+                double[] tail = bridgeGapViaOsm(data, prevWx, prevWy, destX, destY, mpu);
+                if (tail != null && tail.length >= 4) {
+                    bridgedGaps++;
+                    for (int bi = 0; bi < tail.length; bi += 2) {
+                        double bwx = tail[bi], bwy = tail[bi + 1];
+                        double stepM = Map2dRoute.hyp(bwx - prevWx, bwy - prevWy) * mpu;
+                        if (stepM < 0.2) continue;
+                        if (k * 2 + 2 > pts.length) pts = Arrays.copyOf(pts, pts.length * 2);
+                        pts[k * 2] = (float) (bwx - cx);
+                        pts[k * 2 + 1] = (float) (bwy - cy);
+                        measuredM += stepM;
+                        prevWx = bwx;
+                        prevWy = bwy;
+                        k++;
+                    }
+                }
+            }
+        }
         if (k < 2) return null;
         float[] trimmed = (k * 2 == pts.length) ? pts : Arrays.copyOf(pts, k * 2);
-        CheckResult chk = crossCheck(trimmed, null, lengthMeters, stockTotalMeters,
+        double finalLen = Math.max(measuredM, lengthMeters);
+        CheckResult chk = crossCheck(trimmed, null, finalLen, stockTotalMeters,
             turns, firstMetersOverride, waypointCount, mpu);
-        String sum = "ufi-ok " + Math.round(lengthMeters) + "m/" + stockTotalMeters
-            + "m links=" + matched + "/" + total + " gaps=" + gaps + " " + computeMs + "ms";
-        return new Plan(cx, cy, destX, destY, trimmed, null, k, lengthMeters,
+        String tag = (sourceTag == null || sourceTag.isEmpty()) ? "ufi-ok" : sourceTag;
+        String sum = tag + " " + Math.round(finalLen) + "m/" + stockTotalMeters
+            + "m links=" + matched + "/" + total + " gaps=" + gaps
+            + (bridgedGaps > 0 ? " br=" + bridgedGaps : "") + " " + computeMs + "ms";
+        return new Plan(cx, cy, destX, destY, trimmed, null, k, finalLen,
             chk.firstTurnPt, true, false, waypointCount, routeEpoch, sum, computeMs);
+    }
+
+    /** 짧은 ADAS 미수록 골목 구간(25~600m)을 OSM 도로망 A* 로 연결해 [wx0, wy0, ...] 반환(실패 시 null). */
+    private static double[] bridgeGapViaOsm(Map2dData data, double fromWx, double fromWy,
+            double toWx, double toWy, double mpu) {
+        try {
+            double straightM = Map2dRoute.hyp(toWx - fromWx, toWy - fromWy) * mpu;
+            if (straightM < 15.0 || straightM > 650.0) return null;
+            CorridorGraph g = loadCorridor(data, fromWx, fromWy, toWx, toWy);
+            if (g == null || g.nodeCount < 2) return null;
+            int sNode = nearestNode(g, fromWx, fromWy, 65.0 / mpu, 0f, false);
+            int gNode = nearestNode(g, toWx, toWy, 80.0 / mpu, 0f, false);
+            if (sNode < 0 || gNode < 0 || sNode == gNode) return null;
+            PathNodes pn = astar(g, sNode, gNode, mpu, 0f, false);
+            if (pn == null || pn.nodes == null || pn.nodes.length < 2) return null;
+            // 우회가 지나치게 길면(직선거리의 3.2배 + 150m 초과) 엉뚱한 연결로 보고 거절
+            if (pn.totalMeters > straightM * 3.2 + 150.0) return null;
+            double[] out = new double[pn.nodes.length * 2];
+            for (int i = 0; i < pn.nodes.length; i++) {
+                int u = pn.nodes[i];
+                out[i * 2] = g.nodeX[u];
+                out[i * 2 + 1] = g.nodeY[u];
+            }
+            return out;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 }

@@ -471,6 +471,31 @@ public class HomeActivity extends Activity {
             emuGuiding = intent.getBooleanExtra("emu_guiding", false);
             if (map2dView != null) map2dView.setGuiding(emuGuiding);
         }
+        // 1.0.162: 에뮬레이터 전용 기아 커넥트 _res 주입 시험(차에서는 EmuStock.on()==false 로 무시)
+        if (intent.hasExtra("emu_center_res_path")) {
+            String resPath = intent.getStringExtra("emu_center_res_path");
+            if (resPath != null && !resPath.isEmpty()) {
+                java.io.File rf = new java.io.File(resPath);
+                if (rf.isFile() && rf.canRead() && rf.length() >= 64 && rf.length() <= 1024 * 1024) {
+                    java.io.FileInputStream fis = null;
+                    try {
+                        byte[] raw = new byte[(int) rf.length()];
+                        fis = new java.io.FileInputStream(rf);
+                        int off = 0;
+                        while (off < raw.length) {
+                            int r = fis.read(raw, off, raw.length - off);
+                            if (r < 0) break;
+                            off += r;
+                        }
+                        StockCenterRoute.ParseResult pr = StockCenterRoute.injectBytesForTest("/firstroute", raw);
+                        Log.i("K8CenterProbe", "emu inject " + pr.summary);
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (fis != null) { try { fis.close(); } catch (java.io.IOException ignored) {} }
+                    }
+                }
+            }
+        }
         // 1.0.111: 에뮬레이터 목적지 직접 길찾기 시험(emu_dest_lat/lon — Android 4.4 am 은 --es/--ef 지원)
         if (intent.hasExtra("emu_dest_lat") && intent.hasExtra("emu_dest_lon")) {
             double dlat = extraDouble(intent, "emu_dest_lat");

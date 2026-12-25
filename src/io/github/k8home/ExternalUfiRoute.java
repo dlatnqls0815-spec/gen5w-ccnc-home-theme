@@ -33,13 +33,19 @@ final class ExternalUfiRoute {
         final List<double[][]> strips; // 각 점은 [lon, lat]
         final int matched, total, gaps;
         final double lengthMeters;
+        final String source;
 
         Resolved(List<double[][]> strips, int matched, int total, int gaps, double lengthMeters) {
+            this(strips, matched, total, gaps, lengthMeters, "ufi-ok");
+        }
+
+        Resolved(List<double[][]> strips, int matched, int total, int gaps, double lengthMeters, String source) {
             this.strips = strips;
             this.matched = matched;
             this.total = total;
             this.gaps = gaps;
             this.lengthMeters = lengthMeters;
+            this.source = (source == null || source.isEmpty()) ? "ufi-ok" : source;
         }
     }
 

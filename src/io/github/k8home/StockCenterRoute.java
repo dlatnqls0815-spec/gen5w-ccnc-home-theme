@@ -306,7 +306,7 @@ final class StockCenterRoute {
     private static boolean isUncertain(Candidate[] list, int bestIdx, int metres) {
         if (list.length <= 1) return false;
         Candidate chosen = list[bestIdx];
-        boolean u = chosen.pointOffset != 51 || metres < 1
+        boolean u = metres < 1
             || Math.abs((long) chosen.metres - metres) > Math.max(150.0, metres * 0.015);
         for (int i = 0; i < list.length; i++) {
             if (i == bestIdx || list[i] == null) continue;
@@ -467,10 +467,19 @@ final class StockCenterRoute {
         if (stops != 0) throw new IOException("stops_" + stops);
         int destination = via + 4;
         int after = sized(b, destination, end, 14);
-        boolean base = after <= end - 51 - 52 && word(b, after + 51) == 2;
-        boolean extended = after <= end - 57 - 52 && word(b, after + 57) == 2;
-        if (base == extended) throw new IOException("point_count");
-        int pointOffset = extended ? 57 : 51;
+        int pointOffset = -1;
+        if (after >= 8) {
+            int dyn = 37 + (b[after - 8] & 0xff);
+            if (dyn >= 37 && dyn <= 292 && after <= end - dyn - 52 && word(b, after + dyn) == 2) {
+                pointOffset = dyn;
+            }
+        }
+        if (pointOffset < 0) {
+            boolean base = after <= end - 51 - 52 && word(b, after + 51) == 2;
+            boolean extended = after <= end - 57 - 52 && word(b, after + 57) == 2;
+            if (base == extended) throw new IOException("point_count");
+            pointOffset = extended ? 57 : 51;
+        }
         int points = after + pointOffset;
         double[] from = readKoreaPoint(b, points + 4);
         double[] to = readKoreaPoint(b, points + 24);

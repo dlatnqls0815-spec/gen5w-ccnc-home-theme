@@ -1,6 +1,30 @@
 # K8 Gen5W 홈
 
-## 1.0.161: 이니셜D 만화풍 테마 + `outAngle`·`P_id` 직결 학습·3층 `UFI_NETWORK.db` 자동 감지 통합 (2026-12-25, 실차 확인 전, 미공개)
+## 1.0.162: K8 순정 ADAS 지도(`VIT_KOR_ADAS.hafaip`) 직접 순정 경로선 복원 + OSM 골목 브리지 + 비-HMG 분할바 깜빡임 차단 (2026-12-25, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
+- **MGR07 v12 실차 `_res` 파서 버그 수정 (`StockCenterRoute.java`)**:
+  - 기존 `pointOffset` 고정값(`51`/`57`)으로 실차 K8 `_res` 31개 중 8개(25.8%)만 통과하던 문제를 `pointOffset = 37 + (b[after - 8] & 0xff)` 동적 계산(`43/47/51/55/57/59/65`, 기존 `51/57` 폴백 유지)으로 수정하고 `isUncertain()`의 `!= 51` 하드코딩을 제거해 **실차 31/31개(44/44 후보, 고유 링크 1,117개) 100% 통과**.
+- **순정 ADAS 지도 직접 경로선 디코더 + OSM 골목 브리지 (`StockAdasRoute.java`, `ExternalUfiRoute.java`, `Map2dDestRoute.java`, `Map2dView.java`)**:
+  - 모든 K8 차량에 이미 설치된 비암호화 순정 파일 `/storage/navi/{navi|navi2}/DATA/NATION/KOR/VIT_KOR_ADAS.hafaip` (244 MB, 전국 14,062개 파셀 · 1,986,108개 방향 링크, `/oem_data/map_index.cfg` 자동 판별)를 읽기 전용 `RandomAccessFile`로 출발~도착 경로 코리더 파셀만 직접 seek 조회(평균 디스크 읽기 `770 KB`, 추가 RAM `< 100 KB`, APK/USB 내 상용 데이터 0바이트).
+  - 26B(`h3=7`)·28B(`h3=23`) 레코드 자가 검증 + signed `short` `(dx, dy)` 복원 + 파셀 경계 분할 링크 이어붙이기 + 2-상태 Viterbi 주행 방향 정렬 후 `Map2dDestRoute.planFromExternalStrips(..., "adas-ok")` 최우선 연결.
+  - ADAS 미수록 이면도로·아파트 진입로 짧은 끊김 구간(중간 25~600 m, 목적지 끝 50~500 m)은 기존 OSM `CorridorGraph` A* (`bridgeGapViaOsm`)로 자동 이어 붙임(직선거리×3.2+150 m 초과 우회 거절, 요약 로그 `br=<개수>`).
+- **비-HMG 분할 열고 닫기 순정 분할바 순간 깜빡임 차단 (`NavBarService.java`, `EmuStock.java`)**:
+  - HMG 분할 모듈이 없는 환경(`ownSplitPanel()==true`)에서 분할 열고 닫을 때 순정 `SS_Button_Window`(`◀`/`▶` 분할바)와 순정 분할 패널이 잠깐 비치던 원인 3가지 수정:
+    1. 닫기 진입점 4곳(분할 내부 닫기·가장자리 손잡이·퀵 컨트롤·에뮬레이터)을 `beginOwnSplitClose()`로 통일해 `splitClosePending=true` 유지 + `onStockSplitOnOff(false)` 뒤 `340ms`(기존 220ms) 동안 우리 불투명 분할 창으로 순정 슬라이드아웃 가림.
+    2. 분할이 열려 있는 동안 `hideStockHandle==false`가 되어 닫기 직후 `addBtnOffScreen`이 `160ms` 늦게 호출되던 문제를 수정, `changeSplitScreen(false)`에서 `requestSplitButton(false) → requestSplitScreen(false) → addBtnOffScreen + requestSplitButton(false)`를 **0ms 지연**으로 즉시 선반영(+120/+280ms 재억제).
+    3. 열기(`syncStockButtons`·`changeSplitScreen(true)`) 시 `removeBtnOffScreen` **앞·뒤·요청 후** 3중 `requestSplitButton(false)` 호출 + +40/+120/+240/+400ms 재억제 + 첫 프레임 덮기 대기 `65ms` 보강.
+- **검증 (PC·Android 4.4 에뮬레이터, 실차 미확인)**:
+  - **PC JVM**: `TestStockAdasRoute` — 실차 `_res` **31/31(44/44 후보)** 파싱, **41/44** 경로 ADAS 직접 복원(18/44 전 링크 100% 매칭, 전체 **2,714/2,888 = 93.98%**, 인접 링크 간격 중앙값 `0.00 m`·최대 `14.48 m`, 길이 오차 중앙값 `1.41%`, 평균 `1.61 ms`·최대 `8.04 ms`), 음수 테스트 통과.
+  - **Android 4.4 KitKat 에뮬레이터(`k8-ccnc-3`, 1920×720) 실화면 검수** (`private/emu/adas162-live/` 8장, 실제 `korea-1079c.pack` + 실제 244MB `VIT_KOR_ADAS.hafaip` + 실차 `_res` 2종):
+    - Dalvik VM 31개 전수 시험(`avgMs=3.75 maxMs=16.37`) 통과.
+    - 2D 지도 실주행: Route A `dest-route adas-ok 9683m/9501m links=92/92 gaps=0 32ms`(`01-adas-start.png` → `02-adas-mid-trim.png` → `03-adas-fwd-trim.png`, 전진 시 뒤 경로선 소거 확인), Route B `dest-route adas-ok 5404m/5244m links=97/107 gaps=1 br=1 78ms`(`04-adas-gap-bridge.png`, OSM 골목 브리지 동작 확인).
+    - 비-HMG 분할 전환(`05-navi-closed.png` ~ `08-split-closed.png`): 열기 `splitBtn false → removeBtnOff → splitBtn false`, 닫기 `splitBtn false → split false → addBtnOff → splitBtn false`(0ms 지연) 및 닫기 중간(`+180ms`) 불투명 덮개 유지 확인, 크래시 0건.
+  - **정적·화면 가드**: `legacy_clamp.py` 0건, `c30_check.py` 0곳, `bar_guard.cjs` 32개 화면 기준값 일치, `ar169_scale.py` 272 규칙, `test_projection_popup.py` (`PROJECTION_POPUP_UNIT_OK`), `test_map2d_store.py` (`MAP_STORE_OK`).
+- **산출물 (`deliverables/검수전/`, 실차 미설치·미푸시)**:
+  - `deliverables/검수전/k8home-1.0.162.apk` (versionCode `391`, SHA256 `D2D79514…8B92334`)
+  - `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.162-USB.zip` (SHA256 `64CE8278…90C05DF`)
+- **실차 미확인**: ① 실차 K8 주행 중 `io.github.k8home` 앱 UID가 `com.hkmc.telematics.service`의 `FILE_PATH_URI` `_res` 파일을 직접 읽을 수 있는지(디렉터리 `0751`) 및 실제 길안내 경로선 일치 체감, ② 비-HMG 실차에서 `SS_Button_Window` 깜빡임 완전 소멸 여부.
+
+## 1.0.161: 이니셜D 만화풍 테마 + `outAngle`·`P_id` 직결 학습·3층 `UFI_NETWORK.db` 자동 감지 통합 (2026-12-25, 실차 확인 전, 테스트 프리릴리스 v1.0.161 게시)
 - 메인 폴더(`minimax/ccnc-settings`, `1.0.143~1.0.144` 작업본)에 따로 남아 있던 이니셜D 테마와 3가지 2D 지도 경로 개선을 `claude/integrate-151` 최신(`1.0.160`)에 병합:
   - **이니셜D 만화풍 테마 (`initiald`, 야간 전용):** `assets/initiald/` 23개 자산(`tile-0..9.jpg`, `hub-*.jpg` 12장, `standby-art.webp`, `day/` 제외), `k8_car_initiald.png`·`k8_dest_initiald.png`, `tools/car_markers/initiald.svg`·`tools/dest_markers/initiald.svg`, `assets/index.html`·`assets/i18n.js`·`build.py`·`Map2dView.java`·`MapMotionView.java`·`theme_qa.cjs`·`top_status_check.cjs` 통합(`state.graphicStyle` 삭제 구조에 맞춰 `currentThemeTone()` 적용).
   - **`outAngle` 진출 각도 추가:** `NaviInfoWatch.parseListItem`(`poi:` 파싱) → `HomeActivity` → `Map2dRoute.Turn.outAngle`(`beamSearch`·`scanWindow` 공용 `scoreJunction` 반영) → `Map2dDestRoute.GuideTurn` 반영.

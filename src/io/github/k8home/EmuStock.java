@@ -55,10 +55,10 @@ final class EmuStock {
         public boolean isSSUserOn(boolean a, boolean b) { return userOn; }
         public boolean requestSplitScreenOn(boolean on, boolean isUser) { return change(on); }
         public boolean requestSplitScreenOn(boolean on, boolean isUser, boolean extra) { return change(on); }
-        public boolean requestSplitButton(boolean show) { buttonOn = show; return true; }
+        public boolean requestSplitButton(boolean show) { buttonOn = show; Log.i(TAG, "fake stock splitBtn " + show); return true; }
         public boolean isSplitButtonOn() { return buttonOn; }
-        public boolean addBtnOffScreen(String name) { return true; }
-        public boolean removeBtnOffScreen(String name) { return true; }
+        public boolean addBtnOffScreen(String name) { Log.i(TAG, "fake stock addBtnOff " + name); return true; }
+        public boolean removeBtnOffScreen(String name) { Log.i(TAG, "fake stock removeBtnOff " + name); return true; }
         public boolean removeBtnOffScreen(String name, boolean a, boolean b) { return true; }
         public boolean isSSOsdShowing(int type) { return false; }
 
