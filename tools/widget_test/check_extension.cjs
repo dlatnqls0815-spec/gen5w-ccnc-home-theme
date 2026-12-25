@@ -30,7 +30,7 @@ const out = path.join(root,'private/widget-test/extension33');
       await p.waitForTimeout(450);
       await p.screenshot({path:path.join(out,name+'.png')});
     };
-    const base = ['nav-bar-toggle','nav-bar-always-toggle','corners-toggle'];
+    const base = ['nav-bar-toggle','nav-bar-always-toggle','side-climate-toggle','call-popup-mode-toggle','voice-overlay-toggle','corners-toggle'];
     const full = ['extension-bar','extension-widgets','corners-toggle'];
     await tab('navbar');
     assert.deepEqual(await buttons(), base);

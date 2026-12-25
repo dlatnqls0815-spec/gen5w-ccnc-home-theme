@@ -92,7 +92,7 @@ const xmlEsc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g,
 // 저장된 상세 날씨에 시간별 값 넣기(앱을 멈춘 뒤). 다른 설정 값은 그대로 둔다.
 function injectDetail(detail) {
   const tmp = path.join(os.tmpdir(), 'k8-theme-prefs.xml');
-  const had = /theme\.xml/.test(sh('ls ' + PREFS));
+  const had = !/No such file/.test(sh('ls ' + PREFS));   // 없을 때 오류 글에도 theme.xml 이 들어 있다
   let xml = '';
   if (had) {
     adb('pull', PREFS, tmp);

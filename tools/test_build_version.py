@@ -47,6 +47,8 @@ def test_apk_axml_and_non_overwrite():
         sample_dir / "k8home-0.5.0-test100.apk",
     ]
     existing = [p for p in candidates if p.is_file()]
+    if not existing:   # 새 작업 폴더에는 옛 견본이 없다 → 있는 정식 APK 중 최신 3개로 본다
+        existing = sorted((p for p in sample_dir.glob("k8home-[0-9]*.apk")), key=lambda p: p.stat().st_mtime)[-3:]
     assert existing, f"No sample APKs found in {sample_dir}"
     aapt = aapt_path()
 

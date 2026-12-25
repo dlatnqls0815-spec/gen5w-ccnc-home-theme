@@ -4744,7 +4744,7 @@ public class HomeActivity extends Activity {
     }
 
     private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, UiText.t(this, message), Toast.LENGTH_SHORT).show();
     }
 
     private static boolean themeUsesKey(KeyEvent event) {

@@ -102,7 +102,7 @@ final class StockApps {
                 if ("ok".equals(reply)) return;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
                     @Override public void run() {
-                        android.widget.Toast.makeText(app, "순정 날씨 화면을 열 수 없습니다.", android.widget.Toast.LENGTH_SHORT).show();
+                        android.widget.Toast.makeText(app, UiText.t(app, "순정 날씨 화면을 열 수 없습니다."), android.widget.Toast.LENGTH_SHORT).show();
                     }
                 });
             }

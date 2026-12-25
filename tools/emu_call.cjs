@@ -198,7 +198,7 @@ function popupCallLog() {
   note('팝업 감시 통화 로그:\n' + popupCallLog());
 
   // ✕ 닫기(배너 오른쪽 끝) → 같은 통화엔 안 뜨고, 새 통화엔 다시 뜸
-  sh('input tap 1252 69');
+  sh('input tap 1866 70');   // 배너 x=1292 폭 616 의 오른쪽 끝
   await sleep(1500);
   shot('2-4-map-dismissed');
   btCallStatus(0);

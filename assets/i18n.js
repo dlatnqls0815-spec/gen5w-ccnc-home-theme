@@ -3,6 +3,84 @@
   'use strict';
 
   var EN = {
+    // 1.0.165: 에뮬레이터 전체 화면 검사에서 한국어로 남아 있던 문구
+    "USB에서 음악 파일을\n찾지 못했습니다": "No music files\nfound on the USB",
+    "도우미 업데이트 후\n재생 목록이 표시됩니다": "The playlist appears\nafter the helper is updated",
+    "도우미 업데이트 후\n목록이 표시됩니다": "The list appears\nafter the helper is updated",
+    "저장된 재생 목록이 없습니다\n순정 앱에서 목록을 먼저 열어 주세요": "No saved playlist\nOpen the list in the stock app first",
+    "저장된 목록이 없습니다\n순정 앱에서 목록을 먼저 열어 주세요": "No saved list\nOpen the list in the stock app first",
+    "현재 곡 위치를 확인 중입니다. 순정 앱에서 바로 선택할 수 있습니다.": "Finding the current song. You can pick it in the stock app.",
+    "이 목록은 순정 USB 음악 앱에서 선택해 주세요.": "Please pick this list in the stock USB Music app.",
+    "연결된 오디오가 재생을 시작하면 이곳에 곡 정보가 표시됩니다.": "Song info appears here when audio starts playing.",
+    "순정 플레이어 열기": "Open Stock Player",
+    "라디오 방송": "Radio",
+    "불러오는 중": "Loading",
+    "연결된 휴대폰의 목록을 읽지 못했습니다.": "Couldn't read the list from the connected phone.",
+    "연결된 휴대폰에서 받은 목록이 없습니다.": "No list received from the connected phone.",
+    "연결된 휴대폰의 메시지를 읽지 못했습니다.": "Couldn't read messages from the connected phone.",
+    "받은 메시지가 없습니다. 블루투스 연결 후 새로 도착한 문자부터 표시됩니다.": "No messages. Texts that arrive after Bluetooth connects appear here.",
+    "차량에서 블루투스 연결 후 수신된 메시지가 표시됩니다.": "Messages received after connecting Bluetooth appear here.",
+    "초록 단추를 누르면 연결된 휴대폰으로 바로 겁니다.": "Tap the green button to call with the connected phone.",
+    "전체 목록 (개수)": "All (count)",
+    "회신": "Reply",
+    "순정 프라이버시 설정 열기": "Open Stock Privacy Settings",
+    "사생활 보호를 위해 프라이버시 모드로 설정합니다. 전화번호부·최근 통화·메시지 등 사적인 정보가 화면에 표시되지 않습니다.": "Turns on Privacy Mode. Contacts, recent calls and messages are not shown on the screen.",
+    "순정 전화 앱에서 최근 통화를 확인할 수 있습니다.": "See recent calls in the stock Phone app.",
+    "차량에 동기화된 연락처는 순정 전화 앱에서 확인하세요.": "See synced contacts in the stock Phone app.",
+    "연결된 전화기의 메시지 지원 여부는 순정 전화 앱에서 확인하세요.": "Check message support in the stock Phone app.",
+    "순정 전화의 프라이버시 설정은 순정 앱에서 관리합니다.": "Manage phone privacy in the stock app.",
+    "기기 연결 설정": "Device Connection Settings",
+    "전화 거는 중": "Calling",
+    "통화 진행 중": "On call",
+    "통화 전환 중": "Switching call",
+    "통화 보류": "On hold",
+    "전화 수신 중": "Incoming call",
+    "수신 통화 대기": "Call waiting",
+    "전화 통화": "Phone call",
+    "통화 정보": "Call info",
+    "통화 화면": "Open call",
+    "CarPlay 통화": "CarPlay call",
+    "등록된 기기 없음": "No paired devices",
+    "등록 기기 정보 확인 불가": "Paired device info unavailable",
+    "순정 연동 대기": "Waiting for stock data",
+    "자동 김서림 제거": "Auto defog",
+    "홈 지도 직접 그리기 (시험)": "Draw Home Map (beta)",
+    "지도 자료를 찾는 중입니다.": "Looking for map data.",
+    "경로선은 순정 다음 회전 안내로 어림합니다.": "The route line is estimated from the next stock turn guidance.",
+    "순정 3D 지도 대신 주행 방향 2D 지도를 그립니다. USB의 K8Home/map2d 지도 자료가 필요합니다.": "Draws a heading-up 2D map instead of the stock 3D map. Needs map data in K8Home/map2d on the USB.",
+    "주차장: 공공데이터포털 전국주차장정보표준데이터": "Parking: Korea Public Data Portal",
+    "위쪽 배너(받기·끊기) · 분할 화면 전체 · HMG 위젯 사용을 순환합니다.": "Cycles top banner (answer/end), full split screen and HMG widget.",
+    "음성인식 시작·인식 중 지도 위 상단 가운데에 알약 팝업을 표시하고, 결과 목록부터는 순정 화면으로 양보합니다.": "Shows a small popup at the top center of the map while listening. Results use the stock screen.",
+    "이니셜D 만화풍은 야간 전용 테마입니다.": "Initial D is a night-only theme.",
+    "분할 화면 페이지는 하나 이상 표시해야 합니다.": "Keep at least one split screen page on.",
+    "테마를 끄면 선택한 홈 배경이 적용됩니다.": "Turn the theme off to use the selected home background.",
+    "선택한 디지털 액자 사진": "Selected Digital Frame photo",
+    "순정 하이브리드 정보를 받으면 표시합니다.": "Shown when stock hybrid data arrives.",
+    "순정 차량 서비스에서 값을 받으면 표시합니다.": "Shown when the car sends data.",
+    "차량 정보 대기": "Waiting for vehicle data",
+    "인터넷 정보가 필요해 아직 표시하지 않습니다.": "Needs internet data, so it is not shown yet.",
+    "문 열림": "Door open",
+    "트렁크 열림": "Trunk open",
+    "후드 열림": "Hood open",
+    "구간": "Trip",
+    "평균": "Avg",
+    "현재 위치와 길안내는 순정 지도에서 확인할 수 있습니다.": "See your location and guidance on the stock map.",
+    "경로 안내가 취소되었습니다.": "Route guidance canceled.",
+    "내비게이션 안내 음소거": "Navigation guidance muted",
+    "내비게이션 음성 안내 켜짐": "Navigation voice guidance on",
+    "이상한 순간 표시는 차량에서 됩니다.": "Reporting a glitch works in the car.",
+    "마이 드라이브 2": "My Drive 2",
+    "에코 플러스": "Eco Plus",
+    "스포츠 플러스": "Sport Plus",
+    "딥 스노우": "Deep Snow",
+    "험로 자동": "Terrain Auto",
+    "내 바로가기": "My Shortcuts",
+    "이전 페이지": "Previous page",
+    "다음 페이지": "Next page",
+    "이전 위젯": "Previous widget",
+    "다음 위젯": "Next widget",
+    "세부 항목": "Sub items",
+    "순정": "Stock",
     "지도 자료 출처": "Map data source",
     // 1.0.9: ccNC 테마 설정 탭
     "차에서 순정 연동을 엽니다": "Opens the stock feature in the car",
@@ -817,6 +895,84 @@
   };
 
   var ES = {
+    // 1.0.165: 에뮬레이터 전체 화면 검사에서 한국어로 남아 있던 문구
+    "USB에서 음악 파일을\n찾지 못했습니다": "No se encontró música\nen el USB",
+    "도우미 업데이트 후\n재생 목록이 표시됩니다": "La lista aparecerá\ntras actualizar el asistente",
+    "도우미 업데이트 후\n목록이 표시됩니다": "La lista aparecerá\ntras actualizar el asistente",
+    "저장된 재생 목록이 없습니다\n순정 앱에서 목록을 먼저 열어 주세요": "No hay lista guardada\nÁbrala primero en la app original",
+    "저장된 목록이 없습니다\n순정 앱에서 목록을 먼저 열어 주세요": "No hay lista guardada\nÁbrala primero en la app original",
+    "현재 곡 위치를 확인 중입니다. 순정 앱에서 바로 선택할 수 있습니다.": "Buscando la canción actual. Puede elegirla en la app original.",
+    "이 목록은 순정 USB 음악 앱에서 선택해 주세요.": "Elija esta lista en la app original de música USB.",
+    "연결된 오디오가 재생을 시작하면 이곳에 곡 정보가 표시됩니다.": "La información aparecerá aquí al empezar a reproducir.",
+    "순정 플레이어 열기": "Abrir reproductor original",
+    "라디오 방송": "Radio",
+    "불러오는 중": "Cargando",
+    "연결된 휴대폰의 목록을 읽지 못했습니다.": "No se pudo leer la lista del teléfono conectado.",
+    "연결된 휴대폰에서 받은 목록이 없습니다.": "No se recibió ninguna lista del teléfono conectado.",
+    "연결된 휴대폰의 메시지를 읽지 못했습니다.": "No se pudieron leer los mensajes del teléfono conectado.",
+    "받은 메시지가 없습니다. 블루투스 연결 후 새로 도착한 문자부터 표시됩니다.": "Sin mensajes. Aquí aparecerán los que lleguen tras conectar Bluetooth.",
+    "차량에서 블루투스 연결 후 수신된 메시지가 표시됩니다.": "Aquí aparecen los mensajes recibidos tras conectar Bluetooth.",
+    "초록 단추를 누르면 연결된 휴대폰으로 바로 겁니다.": "Pulse el botón verde para llamar con el teléfono conectado.",
+    "전체 목록 (개수)": "Todos (número)",
+    "회신": "Responder",
+    "순정 프라이버시 설정 열기": "Abrir ajustes de privacidad originales",
+    "사생활 보호를 위해 프라이버시 모드로 설정합니다. 전화번호부·최근 통화·메시지 등 사적인 정보가 화면에 표시되지 않습니다.": "Activa el modo privado. Los contactos, llamadas y mensajes no se muestran en pantalla.",
+    "순정 전화 앱에서 최근 통화를 확인할 수 있습니다.": "Consulte las llamadas recientes en la app original de teléfono.",
+    "차량에 동기화된 연락처는 순정 전화 앱에서 확인하세요.": "Consulte los contactos sincronizados en la app original de teléfono.",
+    "연결된 전화기의 메시지 지원 여부는 순정 전화 앱에서 확인하세요.": "Compruebe la compatibilidad de mensajes en la app original de teléfono.",
+    "순정 전화의 프라이버시 설정은 순정 앱에서 관리합니다.": "Gestione la privacidad del teléfono en la app original.",
+    "기기 연결 설정": "Ajustes de conexión",
+    "전화 거는 중": "Llamando",
+    "통화 진행 중": "En llamada",
+    "통화 전환 중": "Cambiando llamada",
+    "통화 보류": "En espera",
+    "전화 수신 중": "Llamada entrante",
+    "수신 통화 대기": "Llamada en espera",
+    "전화 통화": "Llamada",
+    "통화 정보": "Información de llamada",
+    "통화 화면": "Ver llamada",
+    "CarPlay 통화": "Llamada de CarPlay",
+    "등록된 기기 없음": "Sin dispositivos vinculados",
+    "등록 기기 정보 확인 불가": "Información no disponible",
+    "순정 연동 대기": "Esperando datos originales",
+    "자동 김서림 제거": "Desempañado automático",
+    "홈 지도 직접 그리기 (시험)": "Dibujar mapa de inicio (beta)",
+    "지도 자료를 찾는 중입니다.": "Buscando datos del mapa.",
+    "경로선은 순정 다음 회전 안내로 어림합니다.": "La ruta se estima con la próxima indicación original.",
+    "순정 3D 지도 대신 주행 방향 2D 지도를 그립니다. USB의 K8Home/map2d 지도 자료가 필요합니다.": "Dibuja un mapa 2D en lugar del 3D original. Requiere los datos de K8Home/map2d en el USB.",
+    "주차장: 공공데이터포털 전국주차장정보표준데이터": "Aparcamientos: Portal de datos públicos de Corea",
+    "위쪽 배너(받기·끊기) · 분할 화면 전체 · HMG 위젯 사용을 순환합니다.": "Alterna entre aviso superior, pantalla dividida completa y widget HMG.",
+    "음성인식 시작·인식 중 지도 위 상단 가운데에 알약 팝업을 표시하고, 결과 목록부터는 순정 화면으로 양보합니다.": "Muestra un aviso arriba en el centro del mapa al escuchar. Los resultados usan la pantalla original.",
+    "이니셜D 만화풍은 야간 전용 테마입니다.": "Initial D es un tema solo nocturno.",
+    "분할 화면 페이지는 하나 이상 표시해야 합니다.": "Debe quedar al menos una página activa.",
+    "테마를 끄면 선택한 홈 배경이 적용됩니다.": "Desactive el tema para usar el fondo elegido.",
+    "선택한 디지털 액자 사진": "Foto elegida del marco digital",
+    "순정 하이브리드 정보를 받으면 표시합니다.": "Se muestra al recibir los datos híbridos.",
+    "순정 차량 서비스에서 값을 받으면 표시합니다.": "Se muestra al recibir datos del coche.",
+    "차량 정보 대기": "Esperando datos del coche",
+    "인터넷 정보가 필요해 아직 표시하지 않습니다.": "Requiere internet; aún no se muestra.",
+    "문 열림": "Puerta abierta",
+    "트렁크 열림": "Maletero abierto",
+    "후드 열림": "Capó abierto",
+    "구간": "Trayecto",
+    "평균": "Media",
+    "현재 위치와 길안내는 순정 지도에서 확인할 수 있습니다.": "Consulte su ubicación y la guía en el mapa original.",
+    "경로 안내가 취소되었습니다.": "Guía cancelada.",
+    "내비게이션 안내 음소거": "Guía de navegación silenciada",
+    "내비게이션 음성 안내 켜짐": "Guía por voz activada",
+    "이상한 순간 표시는 차량에서 됩니다.": "Marcar un fallo solo funciona en el coche.",
+    "마이 드라이브 2": "My Drive 2",
+    "에코 플러스": "Eco Plus",
+    "스포츠 플러스": "Sport Plus",
+    "딥 스노우": "Nieve profunda",
+    "험로 자동": "Terreno automático",
+    "내 바로가기": "Mis accesos",
+    "이전 페이지": "Página anterior",
+    "다음 페이지": "Página siguiente",
+    "이전 위젯": "Widget anterior",
+    "다음 위젯": "Widget siguiente",
+    "세부 항목": "Subsecciones",
+    "순정": "Original",
     "지도 자료 출처": "Fuente de datos del mapa",
     // 1.0.9: ccNC 테마 설정 탭
     "차에서 순정 연동을 엽니다": "Abre la función OEM en el coche",
@@ -1747,13 +1903,29 @@
     if (m) return lang === 'es' ? 'Ya está todo descargado: nada nuevo' : 'Already up to date: nothing new';
     m = /^새로 저장\s*(\d+)곡$/.exec(trimmed);
     if (m) return (lang === 'es' ? 'Nuevas: ' : 'New: ') + m[1];
-    m = /^저장된 가사\s*(\d+)곡$/.exec(trimmed);
+    m = /^저장된\s가사\s*(\d+)곡$/.exec(trimmed);
     if (m) return (lang === 'es' ? 'Letras guardadas: ' : 'Saved lyrics: ') + m[1];
     m = /^다 받았습니다:\s*새로\s*(\d+)곡,\s*가사 없는 곡\s*(\d+)곡$/.exec(trimmed);
     if (m) return lang === 'es' ? ('Listo: ' + m[1] + ' nuevas, ' + m[2] + ' sin letra') : ('Done: ' + m[1] + ' new, ' + m[2] + ' without lyrics');
     // 16. "현재 22°C" / "바깥 22°C"
     m = /^(현재|바깥)\s+(-?[0-9.]+°[CF]?)$/.exec(trimmed);
     if (m) return (dict[m[1]] || m[1]) + ' ' + m[2];
+
+    // 1.0.165: 기기 이름·곡 수가 끼는 알림
+    m = /^(\d+)곡 이상 떨어진 곡은 (.+) 앱에서 바로 선택해 주세요\.$/.exec(trimmed);
+    if (m) return lang === 'es' ? ('Para canciones a más de ' + m[1] + ' puestos, elija en la app ' + translateCore(m[2], lang) + '.')
+      : ('For songs more than ' + m[1] + ' away, pick them in the ' + translateCore(m[2], lang) + ' app.');
+    m = /^곡 이동이 지연되었습니다\. 다시 선택하거나 (.+) 앱을 이용해 주세요\.$/.exec(trimmed);
+    if (m) return lang === 'es' ? ('El cambio tarda. Vuelva a elegir o use la app ' + translateCore(m[1], lang) + '.')
+      : ('Song change is delayed. Pick again or use the ' + translateCore(m[1], lang) + ' app.');
+    m = /^곡을 바로 선택하지 못했습니다\. (.+) 앱에서 선택해 주세요\.$/.exec(trimmed);
+    if (m) return lang === 'es' ? ('No se pudo elegir la canción. Use la app ' + translateCore(m[1], lang) + '.')
+      : ("Couldn't pick the song. Use the " + translateCore(m[1], lang) + ' app.');
+    m = /^이 곡은 (.+) 앱에서 바로 선택해 주세요\.$/.exec(trimmed);
+    if (m) return lang === 'es' ? ('Elija esta canción en la app ' + translateCore(m[1], lang) + '.')
+      : ('Please pick this song in the ' + translateCore(m[1], lang) + ' app.');
+    m = /^순정 값 (.+)$/.exec(trimmed);
+    if (m) return (lang === 'es' ? 'Valor original ' : 'Stock value ') + m[1];
 
     // 17. "내 바로가기 3/20"
     m = /^내 바로가기\s*(\d+)\/(\d+)$/.exec(trimmed);

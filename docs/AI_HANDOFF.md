@@ -1,5 +1,14 @@
 # K8 Gen5W 홈
 
+## 1.0.165: 에뮬레이터 전수 검수에서 나온 버그 수정 — 시계 종류 단추·영어/스페인어 누락·경로 기록 누락 (2026-12-25, 실차 확인 전, 미푸시)
+- **대기 화면 시계 종류(디지털·아날로그·슬림)**: 톱니를 눌러 나오는 단추가 목록 맨 아래에 붙어 화면 끝에 걸렸다(PC Edge 에선 높이 0). '시계' 줄 바로 아래에 펴고 flex-shrink 0.
+- **영어·스페인어에서 한국어로 남던 글자**: 웹은 `i18n.js` 에 74개 + 기기 이름이 끼는 알림 5꼴, '저장된 가사 N곡'(줄바꿈 방지 공백 때문에 규칙이 안 맞음). 자바 쪽은 번역이 아예 없어 새 `UiText.java`(통화 배너·분할 통화 카드·음성 배너·토스트 전부). 새 토스트를 넣을 때 한국어로 쓰고 `UiText` 표에 한 줄 추가할 것.
+- **로그 블랙박스**: 1.0.161·162 에서 들어온 `K8AdasRoute`·`K8CenterProbe`·`K8ExtUfi`·`K8RouteLearn` 이 도우미 태그 목록에 없어 USB 진단 로그에 안 남았다 → 추가. 실차 경로선 문제를 볼 때 이제 남는다.
+- **시험 도구(낡은 기준 수정)**: `theme_qa`(두 단계 탭, 납작한 단추·번역 누락 검사 추가, `K8_THEMES`·`K8_HEIGHT`·`K8_OUT` 로 나눠 병렬), `emu_call`(배너 ✕ 위치), `emu_weather`(설정 파일 없을 때), `emu_screens`(꺼 둔 테마 안 분할 장면 제거), `emu_radio_info`(저장 편성표 비우고 시작), `check_battery`, `check_extension`, `test_build_version`.
+- **버그가 아니었던 것**: `emu_settings_buttons` 의 "아무 반응 없음" 은 같은 줄을 두 번 누른 것·정보 줄. 60초 넘게 안 연 분할 칸이 잠깐 빈 회색인 것은 우리 대기 420ms + 에뮬레이터 그리기 속도. 화면은 검고 하단바만 회색인 것은 순정 내비 주간 색을 따르는 설계.
+- **검증(에뮬레이터 4.4, 실차 아님)**: screens·split·call·call_rail·unify_142(S5 는 PC 가 바쁠 때 1번 실패, 단독 4/4 통과·1.0.164 도 3/3)·scenario 6/6·weather·settings_buttons·map2d·issue21·map2d_uninstall·helper_exsl·tbt·blackbox·radio_info, monkey 1920x720·1280x720 각 3000번 크래시·ANR·JS 오류 0. 지도 soak·웹 soak 은 1.0.164 로 통과(그 뒤 바뀐 것은 글자뿐). PC: theme_qa 12.3인치 360장면 0건·8인치 180장면(흘러가는 제목 외 0건), 단위·정적 검사 21개, bar_guard 32화면.
+- 산출물 `deliverables/검수전/`: `k8home-1.0.165.apk`(394) `36090a6e…`, `Gen5W-ccNC-Home-NEMESIS-1.0.165-USB.zip` `15932df7…`, `Gen5W-ccNC-AllInOne-NEMESIS-1.0.165-USB.zip` `992fd0a5…`(HMG 분할 모듈 `ab17a7d6`, 지도·주차장은 1.0.164 와 동일).
+
 ## 1.0.164: 1.0.162(순정 ADAS 경로선·분할바 깜빡임) + 1.0.163(분할 차량정보 공기압·평균 연비) 합본 (2026-12-25, 실차 확인 전, 미푸시)
 - `claude/integrate-151` 에 1.0.162 를 커밋하고 `claude/tpms-econ-fix`(1.0.163)를 병합. 코드 충돌 없음(버전·이 문서만). 배포는 이 버전으로 하고 1.0.162·1.0.163 단독 묶음은 쓰지 않는다.
 - 검증·산출물: PC — `test_tire_pressure.py` 41, `test_hmg_split.py` 57/57, `test_projection_popup.py`, `test_map2d_store.py`, `top_status_check`, `vehicle.cjs`, c30_check 0, legacy_clamp, bar_guard 32화면, ar169 272, 실차 `_res` 31/31 경로 시험(41/44 복원·링크 93.98%, 1.0.162 와 같음). 에뮬레이터 — 설치·홈 실행 크래시 0, 차량 카드 `render_check` 126/126. 길안내·분할 여닫기 화면은 1.0.162 때 확인한 것이며 합본에서 다시 찍지 않았다.

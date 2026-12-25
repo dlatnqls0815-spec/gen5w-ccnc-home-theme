@@ -4333,7 +4333,7 @@ public final class NavBarService extends Service {
     }
 
     private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, UiText.t(this, message), Toast.LENGTH_SHORT).show();
     }
 
     private static String quote(String value) {

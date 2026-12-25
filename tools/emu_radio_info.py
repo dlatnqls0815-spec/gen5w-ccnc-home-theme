@@ -103,7 +103,8 @@ def main():
 
         sh(f"kill $(grep -l 'k8home.helper.[KU]' /proc/[0-9]*/cmdline 2>/dev/null | cut -d/ -f3) 2>/dev/null; rm -f /data/nemesis/logs/k8home.keys/radio-titles.tsv")
         print(adb("install", "-r", str(t / "k8-home.apk"), timeout=90).strip().splitlines()[-1])
-        sh(f"am force-stop {APP}; rm -rf {REAL} {RADIO}; mkdir -p {REAL}/svc {REAL}/bin {REAL}/scripts {RADIO}/epg_logo")
+        # 앞 시험에서 받아 둔 오늘 편성표가 있으면 인터넷 없이도 프로그램이 나온다(정상) → 비우고 시작
+        sh(f"am force-stop {APP}; rm -rf /data/data/{APP}/cache/radioprog {REAL} {RADIO}; mkdir -p {REAL}/svc {REAL}/bin {REAL}/scripts {RADIO}/epg_logo")
         for n in ("svc/keys.sh", "bin/k8home-keys.dex", "scripts/postinstall.sh"):
             adb("push", str(t / Path(n).name), f"{REAL}/{n}")
         for code in ("P1###a.webp", "P2###b.webp"):

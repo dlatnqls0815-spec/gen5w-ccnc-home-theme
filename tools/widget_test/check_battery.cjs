@@ -20,7 +20,7 @@ const {chromium} = require(process.env.K8_PLAYWRIGHT || 'playwright-core');
         const n=document.getElementById('hy-soc-n');
         return [n.parentNode.style.display==='none'?null:n.textContent,
           document.getElementById('hy-soc-label').style.display!=='none',
-          !!document.querySelector('.hy-shell')];
+          document.getElementById('hy-batt-g').style.display!=='none'];
       },data);
       assert.deepEqual(result,[expected,expected!==null,expected!==null]);
     }

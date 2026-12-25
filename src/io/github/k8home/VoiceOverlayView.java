@@ -48,7 +48,7 @@ final class VoiceOverlayView extends LinearLayout {
         textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 26f * s);
         textView.setSingleLine(true);
         textView.setEllipsize(TextUtils.TruncateAt.END);
-        textView.setText("말씀해 주세요");
+        textView.setText(UiText.t(context, "말씀해 주세요"));
         LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
         textLp.rightMargin = Math.round(14f * s);
         addView(textView, textLp);
@@ -113,7 +113,7 @@ final class VoiceOverlayView extends LinearLayout {
     void update(String text, boolean listening) {
         String clean = text == null ? "" : text.trim();
         // 1.0.146: 동일 텍스트면 재레이아웃·리페인트 생략
-        String nextText = clean.isEmpty() ? (listening ? "말씀해 주세요" : "음성을 인식하지 못했습니다") : clean;
+        String nextText = clean.isEmpty() ? UiText.t(getContext(), listening ? "말씀해 주세요" : "음성을 인식하지 못했습니다") : clean;
         if (!nextText.equals(textView.getText().toString())) {
             textView.setText(nextText);
         }

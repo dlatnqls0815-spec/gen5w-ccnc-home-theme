@@ -83,7 +83,7 @@ final class LyricsUsbImport {
             final Context ctx = app;
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 @Override public void run() {
-                    Toast.makeText(ctx, added > 0 ? "USB 가사 " + added + "곡을 가져왔어요" : "USB 가사: 새로 넣을 곡이 없어요",
+                    Toast.makeText(ctx, UiText.t(ctx, added > 0 ? "USB 가사 " + added + "곡을 가져왔어요" : "USB 가사: 새로 넣을 곡이 없어요"),
                         Toast.LENGTH_LONG).show();
                 }
             });

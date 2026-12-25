@@ -255,5 +255,5 @@ final class VoiceMemos {
 
     private File file(String id) { return new File(directory, id + ".m4a"); }
 
-    private void message(String value) { Toast.makeText(activity, value, Toast.LENGTH_SHORT).show(); }
+    private void message(String value) { Toast.makeText(activity, UiText.t(activity, value), Toast.LENGTH_SHORT).show(); }
 }

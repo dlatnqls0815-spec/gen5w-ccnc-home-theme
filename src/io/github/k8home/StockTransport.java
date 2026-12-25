@@ -490,7 +490,7 @@ final class StockTransport {
     private void reportUnavailable() {
         ui.post(new Runnable() {
             @Override public void run() {
-                Toast.makeText(context, "순정 미디어 제어를 사용할 수 없습니다.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, UiText.t(context, "순정 미디어 제어를 사용할 수 없습니다."), Toast.LENGTH_SHORT).show();
             }
         });
     }

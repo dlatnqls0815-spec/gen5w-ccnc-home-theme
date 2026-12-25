@@ -109,7 +109,7 @@ final class CallBannerView extends LinearLayout {
         if (onAnswer != null && onReject != null) {
             int actSz = Math.round(56f * s);
             answerBtn = new TextView(context);
-            answerBtn.setText("받기");
+            answerBtn.setText(UiText.t(context, "받기"));
             answerBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * s);
             answerBtn.setTextColor(0xffffffff);
             answerBtn.setGravity(Gravity.CENTER);
@@ -123,7 +123,7 @@ final class CallBannerView extends LinearLayout {
             addView(answerBtn, ansLp);
 
             rejectBtn = new TextView(context);
-            rejectBtn.setText("끊기");
+            rejectBtn.setText(UiText.t(context, "끊기"));
             rejectBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * s);
             rejectBtn.setTextColor(0xffffffff);
             rejectBtn.setGravity(Gravity.CENTER);
@@ -140,7 +140,7 @@ final class CallBannerView extends LinearLayout {
             answerBtn = null;
             rejectBtn = null;
             openBtn = new TextView(context);
-            openBtn.setText("통화 화면");
+            openBtn.setText(UiText.t(context, "통화 화면"));
             openBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 21f * s);
             openBtn.setTextColor(0xffffffff);
             openBtn.setGravity(Gravity.CENTER);
@@ -193,17 +193,18 @@ final class CallBannerView extends LinearLayout {
         if (st == null || st.isEmpty()) st = "통화 진행 중";
         String src = PopupGuardService.callSource;
         String elapsed = formatElapsed(PopupGuardService.callStartedAt);
-        StringBuilder sb = new StringBuilder(st);
-        if (src != null && !src.isEmpty()) sb.append(" · ").append(src);
+        String lang = ThemePrefs.language(getContext());
+        StringBuilder sb = new StringBuilder(UiText.translate(lang, st));
+        if (src != null && !src.isEmpty()) sb.append(" · ").append(UiText.translate(lang, src));
         if (!elapsed.isEmpty()) sb.append("  ").append(elapsed);
         subView.setText(sb.toString());
         String who = PopupGuardService.callCaller;
-        whoView.setText((who == null || who.isEmpty()) ? "전화 통화" : who);
+        whoView.setText((who == null || who.isEmpty()) ? UiText.translate(lang, "전화 통화") : who);
         if (answerBtn != null && rejectBtn != null) {
             int code = PopupGuardService.callStateCode;
             boolean incoming = code == 6 || code == 9;
             answerBtn.setVisibility(incoming ? View.VISIBLE : View.GONE);
-            rejectBtn.setText(incoming ? "거절" : "끊기");
+            rejectBtn.setText(UiText.translate(lang, incoming ? "거절" : "끊기"));
         }
     }
 

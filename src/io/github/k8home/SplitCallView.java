@@ -131,7 +131,7 @@ final class SplitCallView extends FrameLayout {
 
     private static TextView buildActionButton(Context context, float s, String label, int color, OnClickListener click) {
         TextView btn = new TextView(context);
-        btn.setText(label);
+        btn.setText(UiText.t(context, label));
         btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 26f * s);
         btn.setTextColor(0xffffffff);
         btn.setGravity(Gravity.CENTER);
@@ -167,19 +167,21 @@ final class SplitCallView extends FrameLayout {
         boolean incoming = code == 6 || code == 9;
         String st = PopupGuardService.callStateLabel;
         if (st == null || st.isEmpty()) st = incoming ? "전화 수신 중" : "통화 진행 중";
+        String lang = ThemePrefs.language(getContext());
+        st = UiText.translate(lang, st);
         String elapsed = CallBannerView.formatElapsed(PopupGuardService.callStartedAt);
         stateView.setText(elapsed.isEmpty() ? st : st + "  " + elapsed);
 
         String who = PopupGuardService.callCaller;
-        callerView.setText((who == null || who.isEmpty()) ? "전화 통화" : who);
+        callerView.setText((who == null || who.isEmpty()) ? UiText.translate(lang, "전화 통화") : who);
 
         String src = PopupGuardService.callSource;
-        sourceView.setText((src == null || src.isEmpty()) ? "블루투스" : src);
+        sourceView.setText(UiText.translate(lang, (src == null || src.isEmpty()) ? "블루투스" : src));
 
         answerBtn.setVisibility(incoming ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams ansLp = (LinearLayout.LayoutParams) answerBtn.getLayoutParams();
         if (ansLp != null) ansLp.rightMargin = incoming ? Math.round(14f * (getResources().getDisplayMetrics().widthPixels / 1920f)) : 0;
-        rejectBtn.setText(incoming ? "거절" : "통화 종료");
+        rejectBtn.setText(UiText.translate(lang, incoming ? "거절" : "통화 종료"));
     }
 
     private static final class AvatarView extends View {

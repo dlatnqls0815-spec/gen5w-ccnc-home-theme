@@ -1766,7 +1766,7 @@ button.detail-settings-row[data-driver][aria-pressed=true]:after { content: '✓
 .dial-panel p { color: #a5acb3; }
 .standby-dial { width: 155px; height: 155px; color: #eef3f9; margin: 12px 0; }
 .standby-dial line { stroke: currentColor; stroke-linecap: round; }
-.standby-clock-style { width: 60%; max-width: 330px; }
+.standby-clock-style { width: 60%; max-width: 330px; -webkit-flex-shrink: 0; flex-shrink: 0; margin: .6vw 0 .6vw 3.5vw; }
 .standby-option { display: flex; align-items: stretch; }
 .standby-option .sl-radio-row { flex: 1; }
 .standby-option > [data-standby-options] { min-width: 54px; color: #88939e; border-bottom: 1px solid rgba(255,255,255,.08); }
@@ -5604,7 +5604,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169 .detail-settings-main .sl-switch-text small { margin-top: 4px; font-size: .82em; }
 .ar169 .detail-settings-layout.stock-settings-layout .sl-tab { line-height: 8.533vh; }
 .ar169 .search-results .detail-settings-row { margin-bottom: 3px; }
-.ar169 .standby-clock-style { width: 60%; max-width: 330px; }
+.ar169 .standby-clock-style { width: 60%; max-width: 330px; margin: 1.6vh 0 1.6vh 9.333vh; }
 .ar169 .standby-option > [data-standby-options] { min-width: 54px; }
 .ar169 .profile-btn, .ar169 .top-title-wrap { font-size: 4.72vh; gap: 1.867vh; }
 .ar169 .profile-btn .ico, .ar169 #detail-search-btn .ico { width: 6.133vh; height: 6.133vh; }
@@ -14394,12 +14394,13 @@ button.detail-settings-row.switch-row .stock-row-note {
               '<path d="M12 1.9v3.3M12 18.8v3.3M1.9 12h3.3M18.8 12h3.3' +
               'M4.9 4.9l2.3 2.3M16.8 16.8l2.3 2.3M19.1 4.9l-2.3 2.3M7.2 16.8l-2.3 2.3" stroke-width="3.1"/></svg></button>' : '') +
           '</div>';
+        // 톱니를 누르면 바로 그 줄 밑에 편다. 맨 아래에 두면 칸이 모자라 높이 0으로 눌려 안 보였다(1.0.165).
+        if (o.id === 'clock' && standbyClockOptions) html += '<div class="sl-seg-group standby-clock-style" aria-label="대기 시계 종류">' +
+          '<button type="button" class="sl-seg-btn" data-clock-face="digital" aria-pressed="' + (state.standbyClock === 'digital') +
+          '">디지털</button><button type="button" class="sl-seg-btn" data-clock-face="analog" aria-pressed="' +
+          (state.standbyClock === 'analog') + '">아날로그</button><button type="button" class="sl-seg-btn" data-clock-face="slim" aria-pressed="' +
+          (state.standbyClock === 'slim') + '">슬림</button></div>';
       });
-      if (standbyClockOptions) html += '<div class="sl-seg-group standby-clock-style" aria-label="대기 시계 종류">' +
-        '<button type="button" class="sl-seg-btn" data-clock-face="digital" aria-pressed="' + (state.standbyClock === 'digital') +
-        '">디지털</button><button type="button" class="sl-seg-btn" data-clock-face="analog" aria-pressed="' +
-        (state.standbyClock === 'analog') + '">아날로그</button><button type="button" class="sl-seg-btn" data-clock-face="slim" aria-pressed="' +
-        (state.standbyClock === 'slim') + '">슬림</button></div>';
       panel.innerHTML = html;
       Array.prototype.forEach.call(panel.querySelectorAll('[data-sopt]'), function (b) {
         b.addEventListener('click', function () {

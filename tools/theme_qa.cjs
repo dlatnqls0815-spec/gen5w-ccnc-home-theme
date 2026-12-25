@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), {pathToFileURL} = require('url');
 const assert = require('assert');
 const {chromium} = require(process.env.K8_PLAYWRIGHT || path.join(process.env.LOCALAPPDATA,'k8-tools/pw/node_modules/playwright-core'));
-const root = path.resolve(__dirname,'..'), out = path.join(root,'captures/qa');
+const root = path.resolve(__dirname,'..'), out = path.join(root,'captures/qa',process.env.K8_OUT || '');
 const url = pathToFileURL(path.join(root,'assets/index.html')).href;
 const cycles = Number(process.env.K8_CYCLES || 100);
 const errors = [], heap = [];
@@ -13,19 +13,7 @@ function inspect(view) {
   const problems = [], rect = el => el.getBoundingClientRect();
   const list = selector => Array.from(document.querySelectorAll(selector)).filter(el => rect(el).width && rect(el).height);
   const name = el => el.id || (el.className + ' ' + el.textContent.trim().slice(0,25));
-  const driver = getComputedStyle(document.getElementById('driver-name'));
-  const centers = [];
-  for (const el of list('#driver-name, #top-date, #clock-text, #clock small')) {
-    const style = getComputedStyle(el);
-    if (style.fontSize !== driver.fontSize || style.lineHeight !== driver.lineHeight)
-      problems.push('운전자 이름과 글자 크기 또는 줄 높이 불일치 ' + name(el));
-    const text = document.createRange();
-    text.selectNodeContents(el);
-    const r = text.getBoundingClientRect();
-    centers.push(r.top + r.height / 2);
-  }
-  if (centers.length && Math.max(...centers) - Math.min(...centers) > 1)
-    problems.push('상단 글자 세로 정렬 불일치');
+  // 상단바 글자 크기·높이는 1.0.125 순정 맞춤 값이 기준이다 → tools/bar_guard.cjs 가 따로 지킨다.
   const clock = document.getElementById('clock');
   if (clock.scrollWidth > clock.clientWidth + 1) problems.push('시계 잘림');
   if (view === 'home') {
@@ -54,9 +42,28 @@ function inspect(view) {
   });
   const labels = list('.cc-k-title, .cc-k-sub, .cc-m-tab, .hcard-caption-main strong, .app-tile-caption strong, .sl-tab, .sl-seg-btn, .sl-theme-row-name, .detail-settings-row > output, .detail-settings-row > span, .sl-radio-left, .sl-check-left');
   labels.forEach(el => {
+    if (el.querySelector('.mq') || (window.K8_MARQUEE && el.matches(window.K8_MARQUEE))) return;   // 넘치면 흘러가는 제목
     if (el.clientWidth && (el.scrollWidth>el.clientWidth+2 || el.scrollHeight>el.clientHeight+3))
       problems.push('잘림 ' + name(el));
   });
+  // 영어·스페인어인데 한국어로 남은 글자(곡·연락처 예시와 언어 이름은 제외)
+  if (window.K8I18N.getLang() !== 'ko') {
+    const walk = document.createTreeWalker(document.getElementById('shell'), NodeFilter.SHOW_TEXT);
+    const seen = {};
+    for (let n; (n = walk.nextNode());) {
+      const s = n.nodeValue.trim(), el = n.parentElement;
+      if (!/[가-힣]/.test(s) || seen[s] || /언어 \/ Language/.test(s) || /^한국어/.test(s)) continue;
+      if (/^(SCRIPT|STYLE)$/.test(el.tagName) || el.closest('[hidden]') || !el.offsetParent || !el.offsetWidth) continue;
+      if (/^차량 APK에서 동작|스마트폰 추천/.test(s)) continue;   // PC 예시 전용
+      if (view === 'phone' || el.closest('.cc-k-list,.hcard,[data-user-text]')) continue;
+      seen[s] = 1; problems.push('번역 안 됨 ' + s.slice(0,60));
+    }
+  }
+  // 칸이 모자라 납작하게 눌린 버튼(보이는 줄 아는데 누를 수 없음)
+  for (const b of document.querySelectorAll('#sl-panel-content button')) {
+    if (b.closest('[hidden]') || getComputedStyle(b).display === 'none' || !b.offsetParent) continue;
+    if (b.offsetHeight < 12 || b.parentElement.offsetHeight < 12) problems.push('납작한 버튼 ' + name(b));
+  }
   for (const c of list('#sl-preview-canvas,#view-home canvas,.app-tile canvas')) {
     if (c.width < 2 || c.height < 2) problems.push('빈 그림 ' + name(c));
   }
@@ -65,13 +72,19 @@ function inspect(view) {
 async function main() {
   const browser = await chromium.launch({channel:'msedge'});
   try {
-    const p = await browser.newPage({viewport:{width:1280,height:480},reducedMotion:'reduce'});
+    const p = await browser.newPage({viewport:{width:1280,height:Number(process.env.K8_HEIGHT || 480)},reducedMotion:'reduce'});
     p.setDefaultTimeout(6000);
     p.on('pageerror',e => errors.push(String(e)));
     p.on('requestfailed',r => { if (!r.failure().errorText.includes('ABORTED')) errors.push(r.url()); });
     await p.goto(url);
     const click = selector => p.locator(selector).first().click();
-    const tab = name => click('[data-sl-tab="'+name+'"]');
+    // 1.0.150~ 대분류(왼쪽) → 소분류(위) 두 단계. 소분류가 하나뿐이면 위쪽 버튼은 숨는다.
+    const tab = async name => {
+      const group = await p.evaluate(n => { const b=document.querySelector('[data-sl-tab="'+n+'"]'); return b && b.getAttribute('data-in'); },name);
+      if (group) await click('[data-sl-group="'+group+'"]');
+      const sub = p.locator('[data-sl-tab="'+name+'"]').first();
+      if (await sub.isVisible()) await sub.click();
+    };
     const page = name => p.evaluate(n => { K8Home.openHome(); if(n!=='home') K8Home.showPage(n); },name);
     const saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('k8-theme-ui-v1')));
     await page('screenlayout');
@@ -115,7 +128,7 @@ async function main() {
     assert.equal(await p.locator('#trip-1').textContent(),'–');
     await p.evaluate(() => localStorage.clear());
     await p.reload();
-    for (const theme of ['none','christmas','capybara','cheesecat','citypop','initiald'])
+    for (const theme of (process.env.K8_THEMES || 'none,christmas,capybara,cheesecat,citypop,initiald').split(','))
     for (const tone of ['day','night']) for (const lang of ['ko','en','es']) {
       const key = [theme,tone,lang].join('-');
       await p.evaluate(([theme,tone,lang]) => {

@@ -234,7 +234,7 @@ public final class QuickSheetService extends Service {
             opened = openWifiSettings();
         }
         if (opened) close();
-        else if (reason != null && !reason.isEmpty()) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show();
+        else if (reason != null && !reason.isEmpty()) Toast.makeText(this, UiText.t(this, reason), Toast.LENGTH_SHORT).show();
     }
 
     private boolean launchStock(android.content.ComponentName component) {
