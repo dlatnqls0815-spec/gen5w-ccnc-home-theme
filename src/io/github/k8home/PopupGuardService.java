@@ -659,13 +659,16 @@ public final class PopupGuardService extends Service {
             StockMedia next = media.update(action, intent.getExtras());
             if (next == media) return;
             boolean radioSrc = "fm".equals(next.source) || "am".equals(next.source) || "radio".equals(next.source);
-            // 순정 멜론·지니도 곡이 바뀌면 오른쪽 곡 팝업을 띄운다(사용자 요청 2026-12-01: 멜론·지니 팝업 차단)
+            boolean projSrc = StockMedia.isProjection(next.source);
+            // 순정 멜론·지니·Android Auto·CarPlay도 곡이 바뀌면 오른쪽 곡 팝업을 띄운다
+            // (2026-12-01 멜론·지니, 1.0.160 Android Auto·CarPlay 추가).
             boolean mediaSrc = "bt".equals(next.source) || radioSrc || "usb".equals(next.source) || "nature".equals(next.source)
-                || "melon".equals(next.source) || "genie".equals(next.source);
+                || "melon".equals(next.source) || "genie".equals(next.source) || projSrc;
             if (mediaSrc && !next.title.isEmpty() && !isCallActive(PopupGuardService.this)
-                    && (media.title.isEmpty() || !next.source.equals(media.source)
+                    && (media.title.isEmpty() || (media.placeholderTitle && !next.placeholderTitle)
+                        || !next.source.equals(media.source)
                         || !next.title.equals(media.title)
-                        || (radioSrc && !next.artist.equals(media.artist)))) {
+                        || ((radioSrc || projSrc) && !next.artist.equals(media.artist)))) {
                 MediaKeys.cancelStockPopup(PopupGuardService.this, next.source);
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
             }
@@ -697,7 +700,7 @@ public final class PopupGuardService extends Service {
                             // 여기서 멜론·지니용 cancelStockPopup 을 무조건 쏘면 전화 사이드 팝업이 뜰 때도
                             // SplitScreen 에 PAGE_CHANGED(page=0)가 2.5초간 날아가므로,
                             // 비동기 워커에서 실시간 통화 여부와 실제 미디어 OSD 표시(isSSOsdShowing)를 확인한 뒤에만 닫는다.
-                            String src = media.source;
+                            String src = media.source.isEmpty() ? StockMedia.modeOwner() : media.source;
                             MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, src);
                         } else if ("onOsdChanged".equals(name) && args != null && args.length >= 2
                                 && args[0] instanceof Number && args[1] instanceof Number) {
@@ -706,9 +709,10 @@ public final class PopupGuardService extends Service {
                             Log.i(TAG, "onOsdChanged(" + a + ", " + b + ")");
                             if (isMediaOsdType(a) || isMediaOsdType(b)) {
                                 // 뜬 OSD 종류로 필요한 취소만(라디오 6·자연의 소리 10·그 밖은 지금 음원)
+                                String current = media.source.isEmpty() ? StockMedia.modeOwner() : media.source;
                                 String osdSource = a == MediaKeys.OSD_TYPE_RADIO || b == MediaKeys.OSD_TYPE_RADIO ? "radio"
                                     : a == MediaKeys.OSD_TYPE_NATURESOUND || b == MediaKeys.OSD_TYPE_NATURESOUND ? "nature"
-                                    : media.source;
+                                    : current;
                                 MediaKeys.cancelMediaOsdAsync(PopupGuardService.this, osdSource);
                                 if (!isCallActiveLive(PopupGuardService.this)) {
                                     MediaKeys.cancelStockPopup(PopupGuardService.this, osdSource);

@@ -1034,6 +1034,9 @@ final class MediaKeys {
     }
 
     static final String USB_MUSIC_PACKAGE = "com.daudio.av.app.usbmusic";
+    static final String AA_PACKAGE = "com.google.android.projection.sink";
+    static final String CARPLAY_PACKAGE = "com.daudio.app.dipo";
+    static final String SPLITSCREEN_PACKAGE = "com.mobis.splitscreen.right";
 
     /**
      * 순정 USB 음악 서비스는 홈 0쪽 방송(PAGE_CHANGED page 0)을 받아야 자기 곡 팝업을 지운다
@@ -1044,25 +1047,43 @@ final class MediaKeys {
         context.getApplicationContext().sendBroadcast(homePageZero().setPackage(USB_MUSIC_PACKAGE));
     }
 
+    /**
+     * 1.0.160: Android Auto(GalReceiverService)·CarPlay(DipoService)·순정 분할(SplitScreen)은
+     * BT용 ACTION_SPLITSCREEN_CONTROL 이 아니라 홈 0쪽 방송(PAGE_CHANGED page 0)을 받아야 오른쪽 곡 팝업을 닫는다
+     * (실차 broadcasts_full.txt·2-blackbox.txt 확인). 라디오 등 다른 10여 개 앱을 깨우지 않게 대상 패키지에만 보낸다.
+     */
+    static void sendProjectionOsdCancel(Context context, String source) {
+        Context app = context.getApplicationContext();
+        if (!"carplay".equals(source)) {
+            app.sendBroadcast(homePageZero().setPackage(AA_PACKAGE));
+        }
+        if (!"aa".equals(source)) {
+            app.sendBroadcast(homePageZero().setPackage(CARPLAY_PACKAGE));
+        }
+        app.sendBroadcast(homePageZero().setPackage(SPLITSCREEN_PACKAGE));
+    }
+
     /** 멜론·지니 OSD 수신자 두 곳에만 직접 홈 0쪽 방송을 보낸다(HomeSettingReceiver 75ms 지연 우회). */
     static void sendStreamOsdCancel(Context context) {
         Context app = context.getApplicationContext();
         cancelStreamOsdNow(app);
-        app.sendBroadcast(homePageZero().setPackage("com.mobis.splitscreen.right"));
+        app.sendBroadcast(homePageZero().setPackage(SPLITSCREEN_PACKAGE));
         if (!streamJumpBusy) {
             app.sendBroadcast(homePageZero().setPackage("com.daudio.app.musicstreaming"));
         }
     }
 
-    /** 비동기 스레드에서 라디오·블루투스·스트리밍 팝업을 즉시 닫는다. */
+    /** 비동기 스레드에서 라디오·블루투스·스트리밍·프로젝션 팝업을 즉시 닫는다. */
     static void cancelMediaOsdAsync(Context context) {
         cancelMediaOsdAsync(context, "");
     }
 
     static void cancelMediaOsdAsync(Context context, final String source) {
         final Context app = context.getApplicationContext();
-        final boolean stream = StockMedia.isStreaming(source);
-        final boolean usb = "usb".equals(source);
+        final String resolved = (source == null || source.isEmpty()) ? StockMedia.modeOwner() : source;
+        final boolean stream = StockMedia.isStreaming(resolved);
+        final boolean usb = "usb".equals(resolved);
+        final boolean projection = StockMedia.isProjection(resolved);
         if (usb && !usbSplitInitTried) initUsbPopupGuard(app);
         Runnable check = new Runnable() {
             @Override public void run() {
@@ -1104,6 +1125,10 @@ final class MediaKeys {
                     cancelUsbOsdNow(app);
                     sendUsbOsdCancel(app);
                 }
+                if (projection && (mediaShowing || !canInspectOsd)
+                        && (CallPopupHost.osdGuardMask() & CallPopupHost.OSD_PROJECTION) == 0) {
+                    sendProjectionOsdCancel(app, resolved);
+                }
                 if (radioShowing || !canInspectOsd) {
                     // setRadioRightNotification(false)는 라디오 뷰 전용이라 다른 OSD(공조·전화 등)에는 영향이 없다.
                     cancelRadioOsdNow(app);
@@ -1112,12 +1137,12 @@ final class MediaKeys {
                     }
                 }
                 if (mediaShowing) {
-                    if (!stream) {
+                    if (!stream && !projection) {
                         app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
                         sendStreamOsdCancel(app);
                     }
                 }
-                if (radioShowing || (mediaShowing && !stream)) {
+                if (radioShowing || (mediaShowing && !stream && !projection)) {
                     // 순정 SplitScreen 은 홈 0쪽 방송을 받으면 떠 있는 미디어 팝업을 닫는다("current page == 0 -> SS OSD canceled",
                     // RightScreenHome, 2026-11-24 실차: 자연의 소리 팝업이 이것으로 닫힘). 자연의 소리는 다른 닫기 신호를 받지 않는다.
                     app.sendBroadcast(homePageZero());
@@ -1159,6 +1184,10 @@ final class MediaKeys {
                     } else if (usb) {
                         cancelUsbOsdNow(app);
                         sendUsbOsdCancel(app);
+                    } else if (projection) {
+                        if ((CallPopupHost.osdGuardMask() & CallPopupHost.OSD_PROJECTION) == 0) {
+                            sendProjectionOsdCancel(app, resolved);
+                        }
                     } else {
                         app.sendBroadcast(new Intent(SPLIT_CONTROL_ACTION).putExtra(EXTRA_CANCEL_OSD, true));
                         sendStreamOsdCancel(app);
@@ -1183,12 +1212,15 @@ final class MediaKeys {
     // 멜론·지니(test98): 순정 분할 SplitScreenViewMusicStreaming(SSMusicStreaming)은 분할 취소 방송을 받지 않고(그 방송은
     // SplitScreenViewBTAudio 만 받음, RightScreenHome 덤프) 홈 0쪽 방송에만 팝업을 닫는다(실차 로그 "current page == 0 ->
     // SS OSD canceled", 순정 멜론 서비스도 같은 방송에 clearSplitOsd). 그래서 홈 0쪽만, 처음엔 0.2초·0.6초 뒤엔 0.6초마다.
-    // CANCEL_USB(test136): USB 음악 팝업은 분할 취소 방송이 아니라 SplitMediaManager.setSplitOsd(false) 로만 닫힌다.
-    private static final int CANCEL_MEDIA = 1, CANCEL_RADIO = 2, CANCEL_NATURE = 4, CANCEL_STREAM = 8, CANCEL_USB = 16,
-        CANCEL_ALL = 31;
+    // CANCEL_USB(test136): USB 음악 팝업은 분할 취소 방송이 아니라 SplitMediaManager.setSplitOsd(false) + USB 앱 직접 PAGE_CHANGED(0)로 닫힌다.
+    // CANCEL_PROJECTION(1.0.160): Android Auto·CarPlay 곡 팝업은 BT용 ACTION_SPLITSCREEN_CONTROL 을 받지 않으므로
+    // 대상 프로젝션 앱과 SplitScreen 패키지에만 직접 홈 0쪽 방송(PAGE_CHANGED page 0)을 보낸다.
+    static final int CANCEL_MEDIA = 1, CANCEL_RADIO = 2, CANCEL_NATURE = 4, CANCEL_STREAM = 8, CANCEL_USB = 16,
+        CANCEL_PROJECTION = 32, CANCEL_ALL = 63;
     /** 처음 0.6초는 35ms, 그 뒤는 90ms(팝업이 늦게 떠도 0.25초 안에 닫힘). */
     private static final long CANCEL_FAST_MS = 600, CANCEL_SLOW_EVERY_MS = 90;
     private static int cancelMask;        // osd 워커 스레드에서만
+    private static String cancelProjSource = ""; // osd 워커 스레드에서만 ("aa", "carplay", 또는 둘 다 "")
     private static long cancelStartedAt;  // osd 워커 스레드에서만
     private static boolean cancelForceNow;   // 재요청 시 즉시 0ms 발사
 
@@ -1197,7 +1229,8 @@ final class MediaKeys {
         if ("dmb".equals(source) || "usbvideo".equals(source)) return 0;
         if ("melon".equals(source) || "genie".equals(source)) return CANCEL_STREAM;
         if ("usb".equals(source)) return CANCEL_MEDIA | CANCEL_USB;
-        if ("bt".equals(source) || "carplay".equals(source) || "aa".equals(source)) return CANCEL_MEDIA;
+        if ("carplay".equals(source) || "aa".equals(source)) return CANCEL_MEDIA | CANCEL_PROJECTION;
+        if ("bt".equals(source)) return CANCEL_MEDIA;
         if ("fm".equals(source) || "am".equals(source) || "radio".equals(source)) return CANCEL_RADIO;
         if ("nature".equals(source)) return CANCEL_NATURE;
         return CANCEL_ALL;
@@ -1215,6 +1248,7 @@ final class MediaKeys {
             @Override public void run() {
                 cancelUntil = 0;
                 cancelMask = 0;
+                cancelProjSource = "";
                 cancelling = false;
                 cancelForceNow = false;
             }
@@ -1234,6 +1268,7 @@ final class MediaKeys {
         if (stream) mask &= ~CANCEL_STREAM;
         if (radio) mask &= ~CANCEL_RADIO;
         if (usb) mask &= ~CANCEL_USB;
+        if (projection) mask &= ~CANCEL_PROJECTION;
         // CANCEL_MEDIA(블루투스 취소 방송)는 USB·블루투스·폰 프로젝션 공용: 지금 음원이 막혀 있을 때만 뺀다.
         boolean mediaCovered = "usb".equals(source) ? usb
             : "bt".equals(source) ? bt
@@ -1247,7 +1282,8 @@ final class MediaKeys {
     static void cancelStockPopup(Context context, String source) {
         if (PopupGuardService.isCallActive(context)) return;
         final Context app = context.getApplicationContext();
-        final int mask = withoutGuarded(cancelMaskFor(source), source);
+        final String reqSource = source == null ? "" : source;
+        final int mask = withoutGuarded(cancelMaskFor(reqSource), reqSource);
         if (mask == 0) return;
         if ((mask & CANCEL_RADIO) != 0 && !radioSplitInitTried) initRadioPopupGuard(app);
         if ((mask & CANCEL_STREAM) != 0 && !streamSplitInitTried) initStreamPopupGuard(app);
@@ -1258,12 +1294,20 @@ final class MediaKeys {
                 if (PopupGuardService.isCallActiveLive(app)) {
                     cancelUntil = 0;
                     cancelMask = 0;
+                    cancelProjSource = "";
                     cancelling = false;
                     cancelForceNow = false;
                     return;
                 }
                 long nowReq = SystemClock.uptimeMillis();
                 cancelUntil = Math.max(cancelUntil, nowReq + CANCEL_WINDOW_MS);
+                if ((mask & CANCEL_PROJECTION) != 0) {
+                    if ((cancelMask & CANCEL_PROJECTION) == 0) {
+                        cancelProjSource = StockMedia.isProjection(reqSource) ? reqSource : "";
+                    } else if (!cancelProjSource.isEmpty() && !cancelProjSource.equals(reqSource)) {
+                        cancelProjSource = "";
+                    }
+                }
                 cancelMask |= mask;
                 // 새 곡 방송이 0.8초 뒤 도착해도 느린 주기(600ms)에 갇히지 않게 즉시 고속 버스트로 되돌린다.
                 cancelStartedAt = nowReq;
@@ -1273,14 +1317,18 @@ final class MediaKeys {
                     cancelUsbOsdNow(app);
                     sendUsbOsdCancel(app);
                 }
+                if ((mask & CANCEL_PROJECTION) != 0) {
+                    sendProjectionOsdCancel(app, StockMedia.isProjection(reqSource) ? reqSource : "");
+                }
                 if (cancelling) return;
                 cancelling = true;
                 worker.post(new Runnable() {
-                    private long lastPageZero, lastStreamZero, lastUsbZero;
+                    private long lastPageZero, lastStreamZero, lastUsbZero, lastProjZero;
                     @Override public void run() {
                         if (PopupGuardService.isCallActiveLive(app)) {
                             cancelUntil = 0;
                             cancelMask = 0;
+                            cancelProjSource = "";
                             cancelling = false;
                             return;
                         }
@@ -1300,12 +1348,19 @@ final class MediaKeys {
                                 sendUsbOsdCancel(app);
                             }
                         }
+                        if ((m & CANCEL_PROJECTION) != 0) {
+                            long pGap = now - cancelStartedAt < 1200 ? 60 : 180;
+                            if (forced || now - lastProjZero >= pGap) {
+                                lastProjZero = now;
+                                sendProjectionOsdCancel(app, cancelProjSource);
+                            }
+                        }
                         if ((m & CANCEL_STREAM) != 0) {
                             cancelStreamOsdNow(app);
                             long sGap = now - cancelStartedAt < 1200 ? 40 : 150;
                             if (forced || now - lastStreamZero >= sGap) {
                                 lastStreamZero = now;
-                                app.sendBroadcast(homePageZero().setPackage("com.mobis.splitscreen.right"));
+                                app.sendBroadcast(homePageZero().setPackage(SPLITSCREEN_PACKAGE));
                                 if (!streamJumpBusy) {
                                     app.sendBroadcast(homePageZero().setPackage("com.daudio.app.musicstreaming"));
                                 }
@@ -1323,6 +1378,7 @@ final class MediaKeys {
                         } else {
                             cancelling = false;
                             cancelMask = 0;
+                            cancelProjSource = "";
                         }
                     }
                 });

@@ -1,5 +1,18 @@
 # K8 Gen5W 홈
 
+## 1.0.160: Android Auto·CarPlay 곡 바뀜 오른쪽 순정 팝업 차단 보강 (2026-12-25, 실차 확인 전, 미공개)
+- 제보: Android Auto 사용 중 곡이 바뀔 때 오른쪽 순정 곡 바뀜/미디어 팝업이 튀어나옴(HMG 분할 훅이 꺼져 있거나 V040 등 미지원 환경에서 홈 앱 차단이 동작해야 함).
+- 원인 2가지(실차 `broadcasts_full.txt`·`2-blackbox.txt`·`ss.dump.txt` 확인):
+  1. `PopupGuardService` 의 `mediaSrc` 에 프로젝션 음원(`aa`·`carplay`)이 빠져 있어 `com.hkmc.gpmaudio.widgetupdate` / `com.hkmc.dipoaudio.widgetupdate` 로 곡이 바뀌어도 `MediaKeys.cancelStockPopup` 을 부르지 않았다.
+  2. `MediaKeys.cancelMaskFor("aa"|"carplay")` 가 BT 전용 `CANCEL_MEDIA`(`ACTION_SPLITSCREEN_CONTROL`)만 반환했다. 순정 `com.google.android.projection.sink`(GalReceiverService)·`com.daudio.app.dipo`(DipoService)·`com.mobis.splitscreen.right`(SplitScreenViewConnectivity)는 이 방송을 받지 않고 `com.android.launcher3.PAGE_CHANGED(current_page=0)` 를 받아 팝업을 닫는다.
+- 수정:
+  - `PopupGuardService`: `StockMedia.isProjection(next.source)` 를 `mediaSrc` 에 포함하고, `placeholderTitle`→실제 곡 전환 및 같은 제목·다른 가수 전환에도 `cancelStockPopup` 호출(같은 곡 반복 방송에는 미호출). `SplitOsdListener`(`onOsdShow`/`onOsdChanged`)에서 `media.source` 가 비면 `StockMedia.modeOwner()` 폴백.
+  - `MediaKeys`: `CANCEL_PROJECTION(32)` 및 패키지 지정 `sendProjectionOsdCancel`(대상 프로젝션 앱 + `com.mobis.splitscreen.right` 에만 `PAGE_CHANGED(0)` 전송, 라디오 등 10여 개 앱을 깨우는 광역 방송은 보내지 않음) 추가. `withoutGuarded` 에서 `CallPopupHost.OSD_PROJECTION`(HMG 분할 모듈 `K8PopupGuard`) 활성 시 자동 생략, 통화 중(`isCallActive`/`isCallActiveLive`) 차단 유지. `cancelMediaOsdAsync` 초기·120ms 재확인에도 프로젝션 분기 추가.
+- 검증(PC·에뮬레이터, **실차 미확인**):
+  - PC: `c30_check.py`(0곳), `bar_guard.cjs`(32개 화면 기준값 일치), `ar169_scale.py`(270 규칙), `tools/test_projection_popup.py`(`PROJECTION_POPUP_UNIT_OK`), `k8home-1.0.160.apk`·`Gen5W-ccNC-Home-NEMESIS-1.0.160-USB.zip`·`Gen5W-ccNC-AllInOne-NEMESIS-1.0.160-USB.zip` 빌드 완료.
+  - Android 4.4 에뮬레이터(`emulator-5590`, 1920x720): AA 첫 곡·같은 곡 반복 무시·같은 제목 다른 가수 전환·CarPlay 전환·통화 중 차단 억제 5종 통과(`EMU_PROJECTION_POPUP_OK`), 광역 `PAGE_CHANGED` 0건, 크래시 없음.
+- 함께 발견한 참고 사항(이번 작업 범위 외): `CornerService.HIDDEN_PARTS` 에 `com.google.android.projection.sink` / `com.daudio.app.dipo` 가 없어 모서리 버튼 기능을 켠 경우 AA/CarPlay 화면 위에도 표시될 수 있음.
+
 ## 1.0.159: 분할만 지우고 다시 설치하면 HMG 위젯이 말없이 빠지던 문제, 무선 AA·261103 확인 (2026-12-24, 실차 확인 전, 미공개)
 - 제보 "1.0.141 에서는 분할이 나왔는데 1.0.155 는 예전 화면": 진짜 HMG-API 엔진으로 재현. **155 → 분할만 제거 → 141 덮어 설치 → 155** 순서면 1.0.155 의 `hmg_split.sh` 가 "주인이 지운 것"으로 보고 알림 없이 건너뛰어, 테마 자체 분할이 나온다.
   → 설치 기록(`k8home.hmg-split`)에 테마 버전을 세 번째 칸으로 남긴다. 같은 테마를 다시 설치하면 분할을 다시 넣고, 다른 버전으로 업데이트할 때는 지운 상태를 지키되 화면에 알린다. 두 칸짜리(1.0.155~158) 기록은 믿을 수 없어 다시 넣는다.
