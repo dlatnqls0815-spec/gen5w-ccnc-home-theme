@@ -260,6 +260,39 @@ def entry(folder):
     private static final String MAP_READY="io.github.k8home.MAP_LAYOUT_READY";
     private static final String NAVI_DAYNIGHT="com.mnsoft.navi.action.DAYNIGHT_CHANGED";
     private static final String VOICE_STOCK_SCENE="kr.blackr.split.action.VOICE_STOCK_SCENE";
+    private static final String HOME_RAIL_ACTION="io.github.k8home.SIDE_CLIMATE_RAIL";
+    private boolean homeNavKnown,homeNavVisible=true;
+    private int homeNavPid;
+    private long homeNavAliveAt;
+    private boolean updateHomeNavFromIntent(android.content.Intent i){
+        if(i==null)return false;
+        int p=i.getIntExtra("pid",0);
+        boolean alive=p<=0 || new java.io.File("/proc/"+p).isDirectory();
+        boolean nextKnown=alive && i.hasExtra("nav_visible");
+        boolean nextVis=!nextKnown || i.getBooleanExtra("nav_visible",true);
+        boolean changed=(nextKnown!=homeNavKnown || nextVis!=homeNavVisible);
+        homeNavPid=alive?p:0;
+        homeNavAliveAt=SystemClock.uptimeMillis();
+        homeNavKnown=nextKnown;
+        homeNavVisible=nextVis;
+        return changed;
+    }
+    private boolean isHomeNavHidden(){
+        if(!homeNavKnown)return false;
+        if(homeNavPid>0){
+            long now=SystemClock.uptimeMillis();
+            if(now-homeNavAliveAt>=2000L){
+                homeNavAliveAt=now;
+                if(!new java.io.File("/proc/"+homeNavPid).isDirectory()){
+                    homeNavKnown=false;homeNavVisible=true;homeNavPid=0;return false;
+                }
+            }
+        }
+        return !homeNavVisible;
+    }
+    private boolean shouldHideNonMap(Boolean navFg,boolean priority){
+        return restore.inManager() || (!priority && (Boolean.FALSE.equals(navFg) || isHomeNavHidden()));
+    }
     private long callGraceSince;
     private int naviNight=-1;
     private long requestedLayout,confirmedLayout,firstLayoutCheck;
@@ -270,11 +303,11 @@ def entry(folder):
         if(ui==null || mod==null || !mod.enabled() || !active || cover.attached()
                 || SystemClock.uptimeMillis()>=openingScanUntil)return;
         ui.removeCallbacks(scan);scan.run();
-        if(!cover.attached() && SystemClock.uptimeMillis()<openingScanUntil)ui.postDelayed(this,16);
+        if(!cover.attached() && SystemClock.uptimeMillis()<openingScanUntil)ui.postDelayed(this,48);
     }};
     private void scanOpeningSoon(){
         if(ui==null)return;
-        openingScanUntil=SystemClock.uptimeMillis()+600L;
+        openingScanUntil=SystemClock.uptimeMillis()+384L;
         ui.removeCallbacks(openingScan);ui.post(openingScan);
     }
     private volatile List<AddonDiscovery.Addon> cachedAddons;
@@ -377,6 +410,12 @@ def entry(folder):
                 VoiceSplitGate.release();
                 return;
             }
+            if(HOME_RAIL_ACTION.equals(i.getAction())){
+                if(updateHomeNavFromIntent(i) && ui!=null){
+                    ui.removeCallbacks(scan);ui.post(scan);
+                }
+                return;
+            }
             if(NAVI_DAYNIGHT.equals(i.getAction())){
                 android.os.Bundle ex=i.getExtras();
                 Object raw=ex==null?null:ex.get("daynight_status");
@@ -411,7 +450,13 @@ def entry(folder):
                 events.addAction(MAP_READY);
                 events.addAction(NAVI_DAYNIGHT);
                 events.addAction(VOICE_STOCK_SCENE);
-                context.registerReceiver(cameraReceiver,events,null,ui);
+                events.addAction(HOME_RAIL_ACTION);
+                android.content.Intent sticky=context.registerReceiver(cameraReceiver,events,null,ui);
+                if(sticky!=null && HOME_RAIL_ACTION.equals(sticky.getAction()))updateHomeNavFromIntent(sticky);
+                else{
+                    android.content.Intent last=context.registerReceiver(null,new android.content.IntentFilter(HOME_RAIL_ACTION));
+                    updateHomeNavFromIntent(last);
+                }
             }
             else context.unregisterReceiver(cameraReceiver);
             cameraRegistered=enabled;
@@ -517,13 +562,16 @@ def entry(folder):
             if(!voicePillTop)mapReady=top!=null && "com.mnsoft.navi.NaviApp".equals(top.getClassName());
             restore.foreground(top!=null && "com.hkmc.system.app.rearcamera".equals(top.getPackageName()),top!=null);
             if(restore.manager(top==null?null:top.getPackageName())){
-                edgeHandle.setManagerVisible(restore.inManager());
                 if(restore.inManager()){
                     phoneHostWilling=false;climateHostReady=false;
                     detach();
                 }
             }
-            warmerShowing=warmer;'''),
+            warmerShowing=warmer;
+            boolean keepPriority=warmer || climateRequest!=0 || (!K8NoticeBridge.naviCallUi() && phoneState!=null && (phoneState.kind==kr.blackr.split.core.PhoneState.Kind.INCOMING || phoneState.kind==kr.blackr.split.core.PhoneState.Kind.ACTIVE));
+            boolean hideNonMap=shouldHideNonMap(navForeground,keepPriority);
+            edgeHandle.setHideSplit(hideNonMap);
+            if(hideNonMap && cover!=null && cover.attached())detach();'''),
         ('isNewBoot=newBoot.booleanValue();','''isNewBoot=newBoot.booleanValue();
                 restore.begin(isNewBoot,pages().getBoolean("k8_open",false));'''),
         ('boolean incoming=phoneState.kind==kr.blackr.split.core.PhoneState.Kind.INCOMING && (phoneCapabilities&3)==3;\n            boolean activePhone=phoneState.kind==kr.blackr.split.core.PhoneState.Kind.ACTIVE&&phoneEndControl!=null&&phoneEndControl.canEnd();',
@@ -536,7 +584,7 @@ def entry(folder):
             else if(callGraceSince==0){callGraceSince=SystemClock.elapsedRealtime();}
             boolean callMustYield=stockCall && !callOwned && (phoneState.kind!=kr.blackr.split.core.PhoneState.Kind.INCOMING && phoneState.kind!=kr.blackr.split.core.PhoneState.Kind.ACTIVE) && (SystemClock.elapsedRealtime()-callGraceSince>=2500L);'''),
         ('if (mod == null || !mod.enabled() || !active || callGuard == null || (callGuard.stockRequired()&&!incoming&&!activePhone) || SystemClock.elapsedRealtime()-lastConfig > 3500) {',
-         'if (restore.blocked() || mod == null || !mod.enabled() || !active || callGuard == null || callMustYield || SystemClock.elapsedRealtime()-lastConfig > 3500) {'),
+         'boolean hideNonMap=shouldHideNonMap(navigationForeground,warmerShowing || climateRequest!=0 || incoming || activePhone); edgeHandle.setHideSplit(hideNonMap); if (restore.blocked() || hideNonMap || mod == null || !mod.enabled() || !active || callGuard == null || callMustYield || SystemClock.elapsedRealtime()-lastConfig > 3500) {'),
         ('if(wanted && climateHostReady', 'if(!restore.blocked() && wanted && climateHostReady'),
         ('if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1)stockClose();',
          'manualClose();'),

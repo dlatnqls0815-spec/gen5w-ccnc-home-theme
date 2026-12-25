@@ -37,7 +37,7 @@ final class PanelEdgeHandle {
     private int scrollGuideId;
     private final int[] panelLoc = new int[2];
     private final View[] scanned = new View[2];
-    private boolean managerVisible;
+    private boolean hideSplit;
     private final WindowMask buttonMask=new WindowMask(), panelMask=new WindowMask();
 
     // Mask only the two split windows. Detaching the widget cover alone reveals
@@ -72,9 +72,13 @@ final class PanelEdgeHandle {
             }catch(RuntimeException e){p.alpha=oldAlpha;p.flags=oldFlags;throw e;}
         }
     }
-    void setManagerVisible(boolean visible){
-        managerVisible=visible;
+    void setHideSplit(boolean hide){
+        if(hideSplit==hide)return;
+        hideSplit=hide;
         nudge();
+    }
+    void setManagerVisible(boolean visible){
+        setHideSplit(visible);
     }
     private void unmask(){
         buttonMask.mask(null);
@@ -94,7 +98,7 @@ final class PanelEdgeHandle {
                 scanWindows(scanned);
                 FrameLayout current = scanned[0] instanceof FrameLayout ? (FrameLayout) scanned[0] : null;
                 View panel = scanned[1];
-                if(managerVisible){
+                if(hideSplit){
                     buttonMask.mask(scanned[0]);
                     panelMask.mask(panel);
                 }else unmask();

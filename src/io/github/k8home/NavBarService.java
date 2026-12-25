@@ -2480,7 +2480,12 @@ public final class NavBarService extends Service {
         params.gravity = Gravity.TOP | Gravity.LEFT;
         params.x = left;
         params.setTitle("K8HomeSplitPanel");
-        if (!parked && (entryFadePending || entryFadeIn != null) && rowParams != null) params.alpha = rowParams.alpha;
+        if (!parked && chromeHiddenForVoice) {
+            params.alpha = 0f;
+            params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        } else if (!parked && (entryFadePending || entryFadeIn != null) && rowParams != null) {
+            params.alpha = rowParams.alpha;
+        }
         if (parked) {
             // TYPE_SYSTEM_ERROR 는 FLAG_LAYOUT_NO_LIMITS 가 안 먹어 화면 밖으로 못 뺀다(에뮬레이터 dumpsys: x=1928 이 1280 으로 당겨짐).
             // 같은 자리·크기에서 창 투명도 0 + 터치 통과로 숨긴다. SurfaceFlinger 는 투명도 0 층을 합성하지 않는다.
@@ -3665,6 +3670,8 @@ public final class NavBarService extends Service {
         if (!entryFadePending || sessionEnded || exitingToHome || !attached) return;
         entryFadePending = false;
         handler.removeCallbacks(entryFadeFailsafe);
+        // 1.0.166: 하단바·공조바·자체 분할이 동시에 켜지는 시점에 HMG 분할에도 표시 신호(nav_visible=true)를 맞춘다.
+        tellSplitRail(climateRail != null ? ClimateRailView.RAIL_WIDTH_REF : activeRailRef());
         final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(ENTRY_FADE_MS);
         anim.setInterpolator(new android.view.animation.DecelerateInterpolator());
@@ -3686,7 +3693,7 @@ public final class NavBarService extends Service {
 
     private boolean attach() {
         if (windows == null) return false;
-        if (StockRadio.rearViewOn(this)) return false;   // 어라운드뷰·후방 카메라 화면 위에는 붙이지 않는다
+        if (StockRadio.rearViewOnRecent(this, RECENT_STATE_MS)) return false;   // 1.0.166: 최근 캐시 활용(UI 스레드 동기 바인더 제거)
         syncSplitStatusFromSettings();
         refreshHmgRail();
         Point size = new Point();
@@ -3721,6 +3728,13 @@ public final class NavBarService extends Service {
             entryFadePending = true;
             syncClimateRail(false);
             syncNavBarSideClimate(false);
+            // 1.0.166: 자체 분할이 이미 켜진 상태라면 poll()을 기다리지 않고 같은 프레임에 함께 붙여 3자(하단바·분할·사이드바)를 동시 페이드인한다.
+            boolean callEndGrace = callEndedAt > 0 && SystemClock.elapsedRealtime() - callEndedAt < CALL_END_SPLIT_GRACE_MS;
+            if (ownSplitPanel() && cachedSplit && !splitPanelFailed && splitPanel == null
+                    && panel == null && sheet == null && !searchSuspended && !callEndGrace
+                    && !PopupGuardService.isCallActiveRecent(this, RECENT_STATE_MS)) {
+                openSplitPanel();
+            }
             handler.postDelayed(entryFadeFailsafe, pageReady ? 100L : 260L);
             naviMenuOpenedAt = 0;   // 지도로 돌아와 하단바가 붙었으면 메뉴는 끝남
             UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
@@ -3944,6 +3958,7 @@ public final class NavBarService extends Service {
         exitingToHome = true;
         cancelPendingShrink();
         CallPopupHost.setNaviWants(false);
+        tellSplitRail(0);   // 1.0.166: 홈 복귀 시작 즉시 HMG 분할에도 nav_visible=false 전달(3자 동시 꺼짐)
         cancelEntryFade();
         sessionActive = false;
         suppressRestartUntil = Math.max(suppressRestartUntil, SystemClock.elapsedRealtime() + 1500);
@@ -3995,7 +4010,10 @@ public final class NavBarService extends Service {
             climateRailParams.alpha = 1f;
             try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
         }
-        if (attached) applyOverlayAlpha(1f);
+        if (attached) {
+            applyOverlayAlpha(1f);
+            tellSplitRail(climateRail != null ? ClimateRailView.RAIL_WIDTH_REF : activeRailRef());
+        }
     }
 
     /** HomeActivity onStart/onResume 에서 호출: 붙어 있는 하단바가 있으면 홈 페이드인까지 핸드오프를 예약한다. */
@@ -4043,11 +4061,9 @@ public final class NavBarService extends Service {
     }
 
     private void endSession() {
-        // 왜 끝났는지 차에서 바로 알 수 있게 부른 줄 번호와 상태를 남긴다(검수).
-        StackTraceElement[] where = new Throwable().getStackTrace();
-        Log.i(TAG, "end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached
-            + " ready=" + pageReady + " search=" + searchSuspended);
-        noteBarEvent("end session at line " + (where.length > 1 ? where[1].getLineNumber() : -1) + " attached=" + attached);   // 시스템 조회는 하지 않는다(떼는 일이 늦어지지 않게)
+        // 1.0.166: 매 종료마다 Throwable 스택 생성 제거(ARMv7 랙 방지)
+        Log.i(TAG, "end session attached=" + attached + " ready=" + pageReady + " search=" + searchSuspended);
+        noteBarEvent("end session attached=" + attached);
         cancelHomeHandoff(false);
         sessionEnded = true;
         sessionActive = false;
@@ -4242,6 +4258,7 @@ public final class NavBarService extends Service {
         boolean wasAttached = attached;
         attached = false;   // 최우선 설정: 하위 closeSplitPanel/showPick/dismissPanel/closeSheet 의 syncGuide()가 GuideButton 을 재부착하지 못한다
         CallPopupHost.setNaviWants(false);
+        tellSplitRail(0);   // 1.0.166: 내비 이탈/하위 화면 전환 즉시 HMG 분할에도 nav_visible=false 전달
         cancelEntryFade();
         cancelPendingShrink();
         lastBarRailRef = -1; lastToldWinRef = -1;
@@ -4573,6 +4590,7 @@ public final class NavBarService extends Service {
             if (ctx != null) {
                 int cfgRail = ThemePrefs.sideClimateBar(ctx) ? ThemePrefs.RAIL_OURS : 0;
                 try {
+                    // 하단바 서비스가 꺼진 상태의 설정 변경에서는 nav_visible을 생략해 HMG 분할이 자체 navigationForeground 판정으로 폴백되게 둔다.
                     ctx.getApplicationContext().sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL")
                         .putExtra("rail", 0)
                         .putExtra("split_rail", cfgRail)
@@ -5016,20 +5034,25 @@ public final class NavBarService extends Service {
         climateController.dispatch(action, value);
     }
 
-    /** 1.0.89/1.0.92/1.0.130: 분할 모듈에 현재 공조바 폭(rail, 알림용)과 분할 예약 폭(split_rail, 첫 프레임 비율용)을 함께 알린다. */
+    /** 1.0.89/1.0.92/1.0.130/1.0.166: 분할 모듈에 공조바 폭(rail), 분할 예약 폭(split_rail), 내비 표시 여부(nav_visible)를 변경 시에만 알린다. */
     private int toldSplitRail = -1;
     private int toldSplitConfigRail = -1;
+    private int toldNavVisible = -1;
     @SuppressWarnings("deprecation")
     private void tellSplitRail(int rail) {
         // 1.0.131: split_rail(분할창 우측 여백)은 테마 자체 94px 공조바("rail")일 때만 적용("align"/"off"에서는 0).
         int cfgRail = sideClimateRailOn() ? ThemePrefs.RAIL_OURS : 0;
-        if (rail == toldSplitRail && cfgRail == toldSplitConfigRail) return;
+        boolean navVis = attached && !sessionEnded && !exitingToHome && !chromeHiddenForVoice && !entryFadePending;
+        int navVisInt = navVis ? 1 : 0;
+        if (rail == toldSplitRail && cfgRail == toldSplitConfigRail && navVisInt == toldNavVisible) return;
         toldSplitRail = rail;
         toldSplitConfigRail = cfgRail;
+        toldNavVisible = navVisInt;
         try {
             sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL")
                 .putExtra("rail", rail)
                 .putExtra("split_rail", cfgRail)
+                .putExtra("nav_visible", navVis)
                 .putExtra("pid", android.os.Process.myPid()));
         } catch (RuntimeException failure) {
             Log.w(TAG, "split rail broadcast failed", failure);
@@ -5254,6 +5277,7 @@ public final class NavBarService extends Service {
         noteBarEvent(line);
         setChromeTouchable(!hidden);
         if (hidden) {
+            tellSplitRail(0);
             cancelEntryFade();
             applyOverlayAlpha(0f);
             removeGuide();

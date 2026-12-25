@@ -1,5 +1,13 @@
 # K8 Gen5W 홈
 
+## 1.0.166 (분할 모듈 1.0.74): 5W ARM 실차 덤프 에뮬레이터 전수 검수 · 분할 잔류 차단 · 내비 진입/이탈 3자 동시 전환 · Zero-Lag (2026-12-25, 실차 확인 전)
+- **5W ARM 에뮬레이터(`D:\AVN5W`, `wp_daudioplus_kia_kr`) 실측**: `io.github.k8home` 실제 UID(`10204`)에서 `/storage/navi/.../VIT_KOR_ADAS.hafaip`(`0777`) 직접 읽기 및 `com.hkmc.telematics.service`(`0751`/`files 0771`) 통과 권한 확인. `Settings.System` 828개 실차 키·순정 프로필("운전자 1")·순정 라디오(`1602 kHz`)·이니셜D 테마 정상 렌더링 확인(메모리 `38.4 MB`, 크래시 0건). 순정 설정 화면 위 순정 분할(`com.mobis.splitscreen.right`) 단독 잔류 포착.
+- **분할화면 엉뚱한 화면 잔류 차단 (`PanelEdgeHandle.java`, `overlay.py`, `NavBarService.java`)**: `NavBarService.tellSplitRail()`의 기존 `SIDE_CLIMATE_RAIL` 브로드캐스트에 `nav_visible` 플래그를 추가(변경 시 1회 송신)하고, HMG 분할의 영구 수신기(`StockPanelEntry.cameraReceiver`, `detach()` 이후에도 생존)가 `nav_visible`과 `navigationForeground`를 공통 판정(`shouldHideNonMap`)으로 결합해 내비 외 화면(설정·라디오·홈·앱 목록)·내비 하위 화면·홈 이탈·음성 결과 화면에서 기존 `WindowMask`로 순정 분할과 손잡이를 즉시 투명·터치차단(전화·공조 우선 팝업 예외 유지).
+- **내비 진입·이탈 3자(하단바·분할·사이드 공조바) 동시 전환 & Zero-Lag**: `NavBarService.attach()`에서 자체 분할이 켜져 있으면 `poll()` 대기 없이 즉시 `openSplitPanel()`을 호출해 3자 동시 페이드인, `startEntryFadeIn()`/`beginExitToHome()`/`detach()`/`setChromeHidden()`/`cancelHomeHandoff(true)`에서 HMG 분할까지 동시 동기화. `attach()` UI 스레드 동기 후방카메라 조회→백그라운드 캐시(`rearViewOnRecent`), `endSession()` 스택 생성 제거, `openingScan` 주기 완화(`16ms→48ms`), `/proc/PID` 2초 캐시, `StockRadio.rearViewOn()` 예외 시 이전 값 유지.
+- **검증**: `k8_split 1.0.74` (`Upstream 16` + `K8_RESTORE_OK` + `verify`), `c30_check` 0곳, `legacy_clamp` 0건, `bar_guard` 32화면 일치, `ar169_scale` 272규칙, `PROJECTION_POPUP_UNIT_OK`, Codex(`codex/gpt-6.3-astra`) 1·2차 교차 감사(분할·3자 전환·생명주기 10/10 PASS), 5W ARM 에뮬레이터 `1.0.166` 설치·실행 확인.
+- **산출물 (`deliverables/검수전/`)**: `k8home-1.0.166.apk`(395) `B00FDE5A…`, `Gen5W-ccNC-Home-NEMESIS-1.0.166-USB.zip` `63BE51B8…`(분할 `1.0.74` `AC23974A…` 포함).
+- **실차 확인할 것**: 순정 내비 실실행 상태에서 내비 진입·이탈 3자(하단바·분할·사이드 공조바) 동시 전환 및 랙 유무, 순정 설정/라디오/내비 하위 화면에서 분할 잔류 0건, 공기압·평균 연비, 순정 ADAS 경로선.
+
 ## 1.0.165: 에뮬레이터 전수 검수에서 나온 버그 수정 — 시계 종류 단추·영어/스페인어 누락·경로 기록 누락 (2026-12-25, 실차 확인 전, 미푸시)
 - **대기 화면 시계 종류(디지털·아날로그·슬림)**: 톱니를 눌러 나오는 단추가 목록 맨 아래에 붙어 화면 끝에 걸렸다(PC Edge 에선 높이 0). '시계' 줄 바로 아래에 펴고 flex-shrink 0.
 - **영어·스페인어에서 한국어로 남던 글자**: 웹은 `i18n.js` 에 74개 + 기기 이름이 끼는 알림 5꼴, '저장된 가사 N곡'(줄바꿈 방지 공백 때문에 규칙이 안 맞음). 자바 쪽은 번역이 아예 없어 새 `UiText.java`(통화 배너·분할 통화 카드·음성 배너·토스트 전부). 새 토스트를 넣을 때 한국어로 쓰고 `UiText` 표에 한 줄 추가할 것.

@@ -520,13 +520,20 @@ final class StockRadio {
      * SYSTEM_STATE_REARVIEW_ON 방송 없이 RearView 상태만 바뀐다(실차 2026-12-03 15:00:17, 각 앱 onRearViewStatusChanged(true)).
      * 바인더 조회라 UI 스레드가 아닌 곳에서 부른다. 모르면 false.
      */
+    private static boolean rearViewErrLogged;
+
     static boolean rearViewOn(Context context) {
         boolean on;
         try {
             Object manager = modeManager(context);
             on = manager != null && isRearViewOnMethod != null && Boolean.TRUE.equals(isRearViewOnMethod.invoke(manager));
+            rearViewErrLogged = false;
         } catch (Exception | LinkageError failure) {
-            on = false;
+            if (!rearViewErrLogged) {
+                rearViewErrLogged = true;
+                Log.w(TAG, "isRearViewOn failed (keeping last=" + lastRearView + "): " + failure);
+            }
+            on = lastRearView;
         }
         lastRearView = on;
         lastRearViewAt = android.os.SystemClock.elapsedRealtime();
