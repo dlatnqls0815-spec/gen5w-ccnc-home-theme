@@ -65,8 +65,10 @@ final class SettingsBackup {
 
         SharedPreferences state = app.getSharedPreferences(STATE, Context.MODE_PRIVATE);
         if (!state.getBoolean("initialized", false)) {
-            restore();
-            state.edit().putBoolean("initialized", true).commit();
+            boolean restored = restore();
+            if (restored || !StorageGuard.isStorageBlocked()) {
+                state.edit().putBoolean("initialized", true).commit();
+            }
         }
         SharedPreferences.OnSharedPreferenceChangeListener listener = new SharedPreferences.OnSharedPreferenceChangeListener() {
             @Override public void onSharedPreferenceChanged(SharedPreferences prefs, String key) { scheduleSave(); }
@@ -88,9 +90,9 @@ final class SettingsBackup {
         h.postDelayed(SAVE, SAVE_DELAY_MS);
     }
 
-    private static void restore() {
+    private static boolean restore() {
         File source = newest();
-        if (source == null) return;
+        if (source == null) return false;
         try {
             JSONObject root = new JSONObject(readText(source));
             JSONObject files = root.getJSONObject("files");
@@ -121,8 +123,10 @@ final class SettingsBackup {
                 edit.commit();
             }
             Log.i(TAG, "restored " + count + " settings from " + source);
+            return true;
         } catch (Exception failure) {
             Log.w(TAG, "restore " + source + " failed: " + failure);
+            return false;
         }
     }
 

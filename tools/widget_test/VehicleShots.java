@@ -27,6 +27,19 @@ public final class VehicleShots {
             {"tire-test-kpa-warn", "{tire:[250,248,180,246],tireUnit:'kPa',tpmsWarn:[0,0,1,0]}"},
             {"missing", "{door:[-1,-1,-1,-1],win:[-1,-1,-1,-1],trunk:-1,hood:-1,sunroof:-1,lamp:[-1,-1,-1],brake:-1}"},
             {"park", "{park:1,lamp:[1,0,1],tail:1}"},
+            // 1.0.167: 공기압 칸 확대 — 단위·저압·언어·전부 열림
+            {"tire-psi", "{tire:[36,36,35,35],tireUnit:'psi',tpmsWarn:[0,0,0,0]}"},
+            {"tire-kpa", "{tire:[240,248,242,246],tireUnit:'kPa',tpmsWarn:[0,0,0,0]}"},
+            {"tire-bar", "{tire:[2.4,2.5,2.4,2.4],tireUnit:'bar',tpmsWarn:[0,0,0,0]}"},
+            {"tire-psi-warn", "{tire:[36,36,28,35],tireUnit:'psi',tpmsWarn:[0,0,1,0]}"},
+            {"tire-low-only", "{tpmsWarn:[1,0,0,1]}"},
+            {"tire-part", "{tire:[36,-1,35,-1],tireUnit:'psi',tpmsWarn:[0,1,0,-1]}"},
+            {"worst-psi", "{door:[1,1,1,1],win:[1,1,1,1],trunk:1,hood:1,sunroof:1,park:1,lamp:[1,0,2],tail:1,brake:1,tire:[36,28,28,35],tireUnit:'psi',tpmsWarn:[0,1,1,0]}"},
+            {"worst-kpa", "{door:[1,1,1,1],win:[1,1,1,1],trunk:1,hood:1,sunroof:1,park:1,lamp:[1,0,2],tail:1,brake:1,tire:[240,248,180,246],tireUnit:'kPa',tpmsWarn:[0,0,1,0]}"},
+            {"worst-kpa", "{door:[1,1,1,1],win:[1,1,1,1],trunk:1,hood:1,sunroof:1,park:1,lamp:[1,0,2],tail:1,brake:1,tire:[240,248,180,246],tireUnit:'kPa',tpmsWarn:[0,0,1,0]}", "en"},
+            {"worst-kpa", "{door:[1,1,1,1],win:[1,1,1,1],trunk:1,hood:1,sunroof:1,park:1,lamp:[1,0,2],tail:1,brake:1,tire:[240,248,180,246],tireUnit:'kPa',tpmsWarn:[0,0,1,0]}", "es"},
+            {"worst-low-only", "{door:[1,1,1,1],win:[1,1,1,1],trunk:1,hood:1,sunroof:1,park:1,lamp:[1,0,2],tail:1,brake:1,tpmsWarn:[1,1,1,1]}", "es"},
+            {"worst-low-only", "{door:[1,1,1,1],win:[1,1,1,1],trunk:1,hood:1,sunroof:1,park:1,lamp:[1,0,2],tail:1,brake:1,tpmsWarn:[1,1,1,1]}", "en"},
         };
         String dir = args.length > 0 ? args[0] : "/data/local/tmp/k8-vshots";
         new java.io.File(dir).mkdirs();
@@ -46,9 +59,10 @@ public final class VehicleShots {
                     boolean wide = width == 616;
                     float extra = wide ? 0f : 602f / scale - 765f;
                     canvas.scale(scale, wide ? 602f / 765f : scale);
-                    r.draw(canvas, d, night, "ko", extra);
+                    String lang = c.length > 2 ? c[2] : "ko";
+                    r.draw(canvas, d, night, lang, extra);
                     canvas.restore();
-                    String file = dir + "/" + c[0] + "-" + (night ? "night" : "day") + "-" + width + ".png";
+                    String file = dir + "/" + c[0] + (c.length > 2 ? "-" + lang : "") + "-" + (night ? "night" : "day") + "-" + width + ".png";
                     try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
                         frame.compress(Bitmap.CompressFormat.PNG, 100, out);
                     }

@@ -10,8 +10,8 @@
 *Next-gen ccNC Home Theme for Hyundai · Kia Gen5W — All Models Supported*
 
 [![카카오페이 후원하기](https://img.shields.io/badge/%E2%98%95_%EC%B9%B4%EC%B9%B4%EC%98%A4%ED%8E%98%EC%9D%B4_%ED%9B%84%EC%9B%90%ED%95%98%EA%B8%B0-KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.141-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
-[![한방 USB 받기](https://img.shields.io/badge/%F0%9F%8E%81_%ED%95%9C%EB%B0%A9_USB_%EB%B0%94%EB%A1%9C_%EB%B0%9B%EA%B8%B0-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.167-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![한방 USB 받기](https://img.shields.io/badge/%F0%9F%8E%81_%ED%95%9C%EB%B0%A9_USB_%EB%B0%94%EB%A1%9C_%EB%B0%9B%EA%B8%B0-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
 [![사진 설치 설명서](https://img.shields.io/badge/%F0%9F%93%B8_%EC%82%AC%EC%A7%84_%EC%84%A4%EC%B9%98_%EC%84%A4%EB%AA%85%EC%84%9C-%ED%95%9C%EB%B0%A9%EC%84%A4%EC%B9%98.md-0969da?style=for-the-badge)](docs/한방설치.md)
 
 </div>
@@ -31,22 +31,20 @@
 
 ---
 
-## ⬇️ 제일 쉬운 내려받기 & 한방 설치 (`v1.0.141` · 분할 모듈 `1.0.69`)
+## ⬇️ 제일 쉬운 내려받기 & 한방 설치 (`v1.0.167` · 분할 모듈 `1.0.75`)
 
-테마 + HMG 분할 위젯 + 전국 2D 홈 지도팩을 **USB 1개로 한 번에** 설치할 수 있습니다.
+테마 + HMG 분할 위젯(자동 포함) + 전국 2D 홈 지도팩 + 전국 주차장 자료를 **USB 1개로 한 번에** 설치할 수 있습니다.
 
-> **1.0.141 홈 지도 보관과 삭제**
+> **✨ `1.0.155~1.0.167` 설치가 더 쉬워졌어요!**
 >
-> 1.0.140 이하에서 홈 2D 지도를 쓰던 분은 처음 한 번 **지도 포함 한방 USB**로 업데이트하세요. 홈 지도 설정에 **공용 저장 완료**가 나타날 때까지 USB를 꽂아 두세요. 이후에는 테마만 업데이트해도 지도가 유지됩니다.
->
-> NEMESIS에서 `88_ccNC_Theme`을 제거하면 차량에 복사한 홈 지도도 삭제됩니다. APK만 삭제하면 공용 지도는 남습니다. 순정 내비 지도와 USB 원본은 그대로입니다.
+> - **HMG-API 차량은 이제 `88_ccNC_Theme` 하나만 설치하면 됩니다.** HMG 분할 위젯(`1.0.75`) 설치와 차종별 훅 지도 구성까지 자동으로 함께 처리됩니다(HMG-API가 없는 차·261103/V040 차량도 홈 테마와 자체 분할 화면을 그대로 쓸 수 있습니다).
+> - **업데이트 시 2D 지도 유지 + 권한 누락 자동 복구(`1.0.167`)**: 이미 2D 지도가 차에 저장되어 있다면 `Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`만 설치해도 지도가 유지되며, 설치 직후 저장소 권한이 누락되어 지도가 안 뜨던 문제를 자동 방지합니다.
 
 ### 👍 방법 1. 한방 도구로 자동 만들기 (초보자 추천 · 제일 쉬움)
-1. 👉 [**`Make-K8-USB.bat` 바로 내려받기**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat)
-2. 빈 공간 **400MB 이상 FAT32 USB**를 PC에 꽂고 `Make-K8-USB.bat` **더블클릭** → **`Y`** 입력 *(약 170MB 자동 다운로드 후 USB 구성, 기존 `NEMESIS.data` 자동 백업)*
+1. 👉 [**`Make-K8-USB.bat` 바로 내려받기**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
+2. 빈 공간 **400MB 이상 FAT32 USB**를 PC에 꽂고 `Make-K8-USB.bat` **더블클릭** → **`Y`** 입력 *(약 178MB 자동 다운로드 후 USB 구성, 기존 `NEMESIS.data` 자동 백업)*
    - *"Windows의 PC 보호" 파란 창이 뜨면 **추가 정보 → 실행***
-3. 차를 **P단**에 두고 USB 연결 → **NEMESIS → `Package Store` → `USB`** 에서 뜬 항목 차례로 설치 → **시동 껐다 켜기**!
-   - `88_ccNC_Theme` (**필수**) / `1. K8 ccNC 분할 위젯` (**선택**, HMG-API 1.0.2+ 설치 차량만)
+3. 차를 **P단**에 두고 USB 연결 → **NEMESIS → `Package Store` → `USB`** → **`88_ccNC_Theme`** 설치 → **시동 껐다 켜기**!
    - 홈 2D 지도는 `설정 › ccNC 테마 설정 › 홈·대기 화면 › 홈 카드 › 홈 지도 직접 그리기`를 한 번 켜면 1~2분 복사 후 완료!
 
 > 📖 **처음 설치하신다면 사진 설명서를 보세요**: [**📸 한방 설치 사진 설명서 (`docs/한방설치.md`)**](docs/한방설치.md)
@@ -55,18 +53,52 @@
 
 | 파일 | 추천 대상 | 바로 받기 |
 |---|---|---|
-| **`Make-K8-USB.bat`** | **초보자 원클릭** (더블클릭으로 한방 USB 자동 생성) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Make-K8-USB.bat) |
-| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.141-USB.zip`** | **한방 묶음** (테마 + 분할 위젯 `1.0.69` + 전국 2D 지도, 약 169MB — USB 맨 바깥에 풀기) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-AllInOne-NEMESIS-1.0.141-USB.zip) |
-| **`Gen5W-ccNC-Home-NEMESIS-1.0.141-USB.zip`** | **테마만 업데이트** (공용 저장 완료 후 또는 홈 2D 지도를 쓰지 않는 경우) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-Home-NEMESIS-1.0.141-USB.zip) |
-| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip`** | **HMG 분할 위젯만** (선택 확장팩, HMG-API 1.0.2 이상 필요) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.69-USB.zip) |
-| **`k8home-1.0.141.apk`** | 테마 앱 단독 APK (도우미 없이 앱만 덮어쓸 때) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.141/k8home-1.0.141.apk) |
+| **`Make-K8-USB.bat`** | **초보자 원클릭** (더블클릭으로 한방 USB 자동 생성) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip`** | **한방 묶음** (테마 `1.0.167` + HMG 분할 `1.0.75` + 전국 2D 지도 + 주차장, 약 179MB — USB 맨 바깥에 풀기) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip) |
+| **`Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`** | **테마만 업데이트** (HMG 분할 `1.0.75` 내장 · 이미 지도가 저장된 차 또는 2D 지도 미사용 시) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip) |
+| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip`** | **HMG 분할 위젯만 별도** (수동 설치용, HMG-API 1.0.2+ 필요) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip) |
+| **`k8home-1.0.167.apk`** | 테마 앱 단독 APK (`versionCode 396`) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/k8home-1.0.167.apk) |
 | **최신 정식 릴리스 페이지** | 공유용 주소 (항상 최신 정식 버전으로 연결) | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
 
 > **업데이트해도 설정 유지**: 홈 배치·선택한 테마·주/야간·언어·옵션 스위치 등은 앱 외부에 자동 백업되어 NEMESIS 업데이트 후에도 그대로 복원됩니다.
 
 ---
 
-## 🌟 이전 메인(`v1.0.17`)에서 크게 바뀐 점 (`v1.0.141` · 사진 상세 안내)
+## 🆕 이전 메인(`v1.0.141`)에서 크게 바뀐 점 (`v1.0.167` · 쉬운 요약)
+
+### 1. 🛞 분할화면 차량정보 — 타이어 공기압 1.8배 확대 & 평균 연비 정확도 수정 (`1.0.163` · `1.0.167`)
+- **공기압 표시 대폭 확대**: 주행 중 한눈에 읽히도록 타이어 공기압 숫자를 약 **1.8배** 키웠고(배지 `50×38 → 66×58`, 글자 `20 → 36`), 저압 경고 바퀴는 칸 전체를 주황색으로 강조합니다(한/영/스페인어·주야간·문 11곳 열림 조합 540건 겹침 0건).
+- **공기압·평균 연비 복구**: K8(CAN-FD) 및 구형 차종(TPMS11)에서 공기압이 안 뜨던 문제와, 하이브리드 평균 연비가 `0`으로 나오던 신호 해석 오류를 바로잡았습니다.
+
+| 타이어 공기압 수정 전(좌) vs 수정 후(우) | 저압 경고 · 미수신 표시 비교 |
+| :---: | :---: |
+| ![분할 공기압 확대 비교](demo/v167_tire_compare.png) | ![저압 경고 비교](demo/v167_tire_warn.png) |
+
+### 2. 🏎️ 새 테마 `이니셜D 만화풍` 추가 (야간 전용, `1.0.161`)
+- 만화풍 타일·4A-GE 타코미터·AE86 차 마커가 어우러진 **이니셜D 만화풍 테마**를 추가했습니다.
+
+![이니셜D 만화풍 홈 화면](demo/v167_initiald_home.png)
+
+### 3. 🗺️ 홈 2D 지도 대폭 업그레이드 — 순정 ADAS 경로선 · 주차장(P) · 업데이트 지도 유실 방지
+- **순정 ADAS 지도 직접 경로선 복원 (`1.0.162`)**: 기아 커넥트 길안내 시 차량에 이미 들어 있는 순정 ADAS 지도(`VIT_KOR_ADAS.hafaip`)에서 순정과 동일한 도로 링크 경로선을 직접 복원하고, 짧은 골목·아파트 진입로는 OSM 길찾기로 자연스럽게 이어 줍니다(실차 응답 31/31 전수 파싱).
+- **주차장(P) 표시 (`1.0.144`)**: 공공데이터포털 + OSM 전국 주차장·지하주차장·입구 정보를 지도에 함께 표시합니다.
+- **업데이트 직후 지도 미인식 방지 (`1.0.167`)**: NEMESIS 업데이트 직후 저장소 권한 그룹 누락으로 이미 있는 2D 지도나 USB 지도를 못 읽던 Android 4.4 경합 문제를 `postinstall` 정리 + 1회 자동 재시작 복구(`StorageGuard`)로 원천 차단했습니다.
+- **주행 안정화**: 과속 시 지도 내부 전체 빨간 경고 깜빡임, 홈 중복 실행으로 지도가 멈추던 현상 수정(`1.0.157`), 주행 경로선 정확도 개선(`1.0.153~1.0.161`).
+
+### 4. 🧩 HMG 분할화면 원스톱 설치 & 내비 진입·이탈 3자 동시 전환 (`1.0.75`)
+- **테마 하나만 설치하면 끝 (`1.0.155`)**: HMG-API가 설치된 차량은 `88_ccNC_Theme` 설치만으로 HMG 분할 위젯(`1.0.75`)까지 자동으로 설치·적용됩니다.
+- **3자 동시 전환 & 잔류 차단 (`1.0.166~1.0.167`)**: 내비 진입·이탈 시 하단바·사이드 공조바·HMG 분할화면이 따로 움직이던 현상을 동기화해 한 몸처럼 동시에 페이드 전환되며, 순정 설정·라디오·홈·앱 목록 화면에 분할화면이 엉뚱하게 남는 현상을 차단했습니다.
+- **비-HMG 분할바 깜빡임 차단 (`1.0.162`)**: HMG 분할 없이 테마 자체 분할을 쓸 때 여닫는 순간 순정 분할바(`◀`/`▶`)가 잠깐 비치던 현상을 잡았습니다.
+
+### 5. 🔧 차량 호환성 · 팝업 차단 · 다국어 · 속도 최적화
+- **Android Auto / CarPlay 오른쪽 순정 곡 팝업 차단 보강 (`1.0.160`)** 및 안드로이드 오토 중 별표(☆) 버튼 설정 깜빡임 수정(`1.0.145`).
+- **라디오·미디어 개선**: 순정 라디오 현재 프로그램 정보 및 방송국 로고 연동(`1.0.150`), 가사 끄기 시 겹침 제거(`1.0.147`), 앨범 표지 복원·화질 개선(`1.0.142`).
+- **전차종·8인치(베뉴 등) 대응**: 베뉴 차속 보정·앞좌석 열선 음성 사양 읽기·라디오 무한 반복 렉 수정·진단 로그 저장 속도 대폭 개선(`1.0.143`, `1.0.157~1.0.158`).
+- **시계 종류 단추 잘림 수정 & 영어/스페인어 번역 전면 보완 (`1.0.165`)**, Zero-Lag 프레임 최적화(`1.0.166`).
+
+---
+
+## 🌟 이전 메인(`v1.0.17` → `v1.0.141`) 주요 기능 안내
 
 `v1.0.17` 이후 **홈 2D 지도 · HMG 분할 위젯 · 사이드 공조바 · ccNC 오버레이 스킨 · 8인치 화면 대응 · 한방 설치**까지 전면 업그레이드되었습니다. *(사진은 Android 4.4 차량 에뮬레이터 캡처입니다.)*
 

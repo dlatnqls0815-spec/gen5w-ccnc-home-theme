@@ -34,6 +34,13 @@ final class VehicleRenderer {
      * 도크에 가리지 않는 한도(20)로 맞춘다.
      */
     private static final float CAR_DY = 20f;
+    /** 1.0.167: 커진 공기압 칸이 양쪽에 같은 너비로 들어가도록 차 그림을 오른쪽으로 옮긴다(왼쪽 목록·오른쪽 다이얼 사이 가운데). */
+    private static final float CAR_DX = 14f;
+    /** 왼쪽 목록의 오른쪽 끝. 연결선은 여기서 8 떨어져 시작한다. */
+    private static final float LEFT_RX = 244f;
+    // 공기압 칸: 너비·높이, 차 쪽 끝(왼쪽 칸의 오른쪽·오른쪽 칸의 왼쪽), 앞·뒤 가운데 높이.
+    // 앞은 바퀴보다 조금 위(문 연결선·열린 앞문 위), 뒤는 조금 아래(열린 뒷문 아래, 트렁크 연결선 위)로 비켜 놓는다.
+    private static final float TIRE_W = 66f, TIRE_H = 58f, TIRE_L = 323f, TIRE_R = 487f, TIRE_FY = 173f, TIRE_RY = 432f;
     // 차 그림 좌표 → 카드 좌표(drawCar 의 translate(254,82)·scale(274/296, 436/472) 와 같아야 한다).
     private static final float CAR_SX = 274f / 296f, CAR_SY = 436f / 472f;
 
@@ -160,17 +167,21 @@ final class VehicleRenderer {
         String sumTxt = openCount > 0 ? (t("열림 (", "Open (", "Abierto (") + openCount + ")") : allKnown ? t("모두 닫힘", "All closed", "Cerrado") : t("확인 중", "Checking", "Verificando");
         c.drawText(sumTxt, 36f, baseline(text, 66f, 38f), text);
 
-        if (park) drawParkChip(c, night);
-
         // 2. 중앙 히어로 글로우 + 링 + K8 차량 (1.0.148: 등화 문구 대신 그림의 빔·후미등만으로 표시, CAR_DY 만큼 아래로)
         // 1.0.148: 좁은 폭(522·540)의 남는 세로 여유를 머리글-본문, 본문-도크에 반씩(예전 .375/.375/.25 는 등화 줄 몫 포함).
         c.translate(0, extra * .5f);
         int heroSave = c.save();
-        c.translate(0, CAR_DY);
+        c.translate(CAR_DX, CAR_DY);
         drawHeroBackdrop(c, night, openCount > 0);
         drawCar(c, night, headOn, head == 2, tailOn, brakeOn,
                 flDoor, frDoor, rlDoor, rrDoor, flWin, frWin, rlWin, rrWin, roof, hood, trunk, tireWarn);
         c.restoreToCount(heroSave);
+        if (park) {   // 1.0.167: 상향등 빛이 칩을 덮지 않게 차 그림 뒤에 그린다(자리는 머리글 기준 그대로)
+            int chipSave = c.save();
+            c.translate(0, -extra * .5f);
+            drawParkChip(c, night);
+            c.restoreToCount(chipSave);
+        }
         drawCallouts(c, night, doorOpens > 0, flDoor, winOpens > 0, roof, trunk);
         drawTires(c, night, tire, tireWarn, tireUnit);
 
@@ -538,12 +549,12 @@ final class VehicleRenderer {
             boolean winOpen, boolean roofOpen, boolean trunkOpen) {
         int save = c.save();
         c.translate(254f, 124f);
-        // 왼쪽 끝(목록 줄 높이)은 그대로, 차 쪽 끝만 CAR_DY 만큼 따라 내려간다.
-        float dy = CAR_DY;
-        drawCalloutLine(c, night, 8f, 18f, 24f, 18f, flDoor ? 40f : 62f, (flDoor ? 122f : 132f) + dy, doorOpen);
-        drawCalloutLine(c, night, 8f, 192f, 26f, 192f, 78f, 154f + dy, winOpen);
-        drawCalloutLine(c, night, 8f, 260f, 26f, 260f, 97f, 212f + dy, roofOpen);
-        drawCalloutLine(c, night, 8f, 324f, 26f, 324f, 80f, (trunkOpen ? 332f : 324f) + dy, trunkOpen);
+        // 차 쪽 끝은 차 그림(CAR_DX·CAR_DY)을 따라간다. 문·트렁크 선은 공기압 칸을 피해 칸 아래로 지나간다.
+        float x0 = LEFT_RX + 8f - 254f, x1 = x0 + 18f, dx = CAR_DX, dy = CAR_DY;
+        drawCalloutLine(c, night, x0, 97f, x1, 97f, (flDoor ? 40f : 62f) + dx, (flDoor ? 122f : 132f) + dy, doorOpen);
+        drawCalloutLine(c, night, x0, 192f, x1, 192f, 78f + dx, 154f + dy, winOpen);
+        drawCalloutLine(c, night, x0, 260f, x1, 260f, 97f + dx, 212f + dy, roofOpen);
+        drawCalloutLine(c, night, x0, 344f, x1, 344f, 80f + dx, (trunkOpen ? 332f : 324f) + dy, trunkOpen);
         c.restoreToCount(save);
     }
 
@@ -570,7 +581,7 @@ final class VehicleRenderer {
             int doorOpens, boolean doorKnown,
             int w0, int w1, int w2, int w3, int winOpens, String firstWin, boolean winKnown,
             boolean roof, boolean roofKnown, boolean trunk, boolean trunkKnown) {
-        float lx = 36f, rx = 254f;
+        float lx = 36f, rx = LEFT_RX;
         int divCol = night ? 0x1affffff : 0x24ffffff;
         int okCol = night ? 0xff6de5d1 : 0xff9cf0df;
         int warnCol = night ? 0xffff9c73 : 0xffffab88;
@@ -590,8 +601,8 @@ final class VehicleRenderer {
         drawWingHead(c, lx, rx, 268f, t("창문", "Windows", "Ventanas"), t("4개", "", ""), night, winStat, winOpens > 0, okCol, warnCol);
         int[] ws = { w0, w1, w2, w3 };
         for (int i = 0; i < 4; i++) {
-            float bx = lx + i * 57f;
-            rf.set(bx, 310f, bx + 47f, 322f);
+            float bx = lx + i * 54f;
+            rf.set(bx, 310f, bx + 46f, 322f);
             fill.setShader(null);
             stroke.setPathEffect(null);
             if (ws[i] == 1) {
@@ -750,58 +761,64 @@ final class VehicleRenderer {
 
     /**
      * 1.0.148: 바퀴 옆 공기압 칸 4개(앞 왼쪽·앞 오른쪽·뒤 왼쪽·뒤 오른쪽). 숫자는 차에서 실제로 받은 값만 쓰고,
-     * 못 받으면 '–'. 순정 저압 경고만 있으면 '저압'. 왼쪽 칸은 연결선 위에 불투명하게 얹어 선이 칸 뒤로 지나가게 한다.
+     * 못 받으면 '–'. 순정 저압 경고만 있으면 '저압'.
+     * 1.0.167: 주행 중에도 읽히게 칸·글자를 키우고, 저압은 칸 전체를 주황으로 채운다. 네 칸의 크기와 숫자 크기는 늘 같다.
      */
     private void drawTires(Canvas c, boolean night, double[] tire, int[] warn, String unit) {
         int bg = night ? 0xff212021 : 0xff4a494a;
-        int edge = night ? 0xff313031 : 0xff5a595a;
-        int warnCol = night ? 0xffff9c73 : 0xffffab88;
+        int edge = night ? 0xff424142 : 0xff6a696a;
         int dim = night ? 0xff8c8a86 : 0xffcbc9c4;
-        int unitCol = night ? 0xffa9a7a4 : 0xffd6d4d0;
+        int unitCol = night ? 0xffc4c2be : 0xffe2e0dc;
+        int hotInk = 0xff2a1208;
+        boolean hasUnit = !unit.isEmpty();
+        float inner = TIRE_W - 8f;
+
+        String[] num = new String[4];
+        float numSize = 36f;
+        text.setTypeface(SANS_BOLD);
+        text.setTextSize(36f);
         for (int i = 0; i < 4; i++) {
-            boolean left = (i & 1) == 0;
-            float cy = 82f + CAR_DY + (i < 2 ? 95f : 337f) * CAR_SY;
-            // 왼쪽 칸 오른쪽 끝 = 바퀴 바깥(차 x 60), 오른쪽 칸 왼쪽 끝 = 바퀴 바깥(차 x 236). 너비 50.
-            float l = left ? 254f + 60f * CAR_SX - 50f : 254f + 236f * CAR_SX;
-            float r = l + 50f;
+            if (tire[i] <= 0) continue;
+            num[i] = "bar".equals(unit) ? String.format(Locale.US, "%.1f", tire[i]) : String.valueOf(Math.round(tire[i]));
+            numSize = Math.min(numSize, 36f * inner / text.measureText(num[i]));
+        }
+
+        text.setTextAlign(Paint.Align.CENTER);
+        for (int i = 0; i < 4; i++) {
+            float l = (i & 1) == 0 ? TIRE_L - TIRE_W : TIRE_R;
+            float cy = i < 2 ? TIRE_FY : TIRE_RY, top = cy - TIRE_H * 0.5f;
             boolean hot = warn[i] == 1;
-            boolean hasNum = tire[i] > 0;
-            float half = hasNum && !unit.isEmpty() ? 19f : 14f;   // 숫자·단위 두 줄
-            rf.set(l, cy - half, r, cy + half);
+            rf.set(l, top, l + TIRE_W, top + TIRE_H);
             fill.setShader(null);
-            fill.setColor(bg);
+            fill.setColor(hot ? 0xffff8a5c : bg);
             c.drawRoundRect(rf, 14f, 14f, fill);
             stroke.setShader(null);
             stroke.setPathEffect(null);
             stroke.setStrokeWidth(hot ? 2f : 1.2f);
-            stroke.setColor(hot ? 0xffff8a5c : edge);
+            stroke.setColor(hot ? 0xffffd8c7 : edge);
             c.drawRoundRect(rf, 14f, 14f, stroke);
 
-            float mid = (l + r) * 0.5f;
-            if (hasNum) {
-                String num = "bar".equals(unit) ? String.format(Locale.US, "%.1f", tire[i]) : String.valueOf(Math.round(tire[i]));
+            float mid = l + TIRE_W * 0.5f;
+            if (num[i] != null) {
                 text.setTypeface(SANS_BOLD);
-                text.setTextAlign(Paint.Align.CENTER);
-                text.setTextSize(20f);
-                float tw = text.measureText(num);
-                if (tw > 42f) text.setTextSize(20f * 42f / tw);
-                text.setColor(hot ? warnCol : 0xffffffff);
-                c.drawText(num, mid, unit.isEmpty() ? baseline(text, cy - 13f, 26f) : baseline(text, cy - 18f, 23f), text);
-                if (!unit.isEmpty()) {
-                    text.setTypeface(SANS);
-                    text.setTextSize(12f);
-                    text.setColor(hot ? warnCol : unitCol);
-                    c.drawText(unit, mid, baseline(text, cy + 3f, 14f), text);
+                text.setTextSize(numSize);
+                text.setColor(hot ? hotInk : 0xffffffff);
+                // 숫자 높이(대문자 높이)는 글자 크기의 약 0.71
+                c.drawText(num[i], mid, hasUnit ? top + 33f : cy + numSize * 0.355f, text);
+                if (hasUnit) {
+                    text.setTypeface(hot ? SANS_BOLD : SANS);
+                    text.setTextSize(17f);
+                    text.setColor(hot ? hotInk : unitCol);
+                    c.drawText(unit, mid, top + 52f, text);
                 }
             } else {
-                String label = hot ? t("저압", "Low", "Baja") : "–";
+                String label = hot ? t("저압", "LOW", "BAJA") : "–";
                 text.setTypeface(hot ? SANS_BOLD : SANS);
-                text.setTextAlign(Paint.Align.CENTER);
-                text.setTextSize(hot ? 18f : 20f);
+                text.setTextSize(30f);
                 float tw = text.measureText(label);
-                if (tw > 42f) text.setTextSize(text.getTextSize() * 42f / tw);
-                text.setColor(hot ? warnCol : dim);
-                c.drawText(label, mid, baseline(text, cy - 13f, 26f), text);
+                if (tw > inner) text.setTextSize(30f * inner / tw);
+                text.setColor(hot ? hotInk : dim);
+                c.drawText(label, mid, baseline(text, top, TIRE_H), text);
             }
         }
     }

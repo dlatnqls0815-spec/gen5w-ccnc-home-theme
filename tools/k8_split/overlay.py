@@ -261,37 +261,64 @@ def entry(folder):
     private static final String NAVI_DAYNIGHT="com.mnsoft.navi.action.DAYNIGHT_CHANGED";
     private static final String VOICE_STOCK_SCENE="kr.blackr.split.action.VOICE_STOCK_SCENE";
     private static final String HOME_RAIL_ACTION="io.github.k8home.SIDE_CLIMATE_RAIL";
-    private boolean homeNavKnown,homeNavVisible=true;
-    private int homeNavPid;
-    private long homeNavAliveAt;
+    private int homePhase=-1,homeNavPid;
+    private long homeStart,homeDuration,homeNavAliveAt,awaySince;
+    private float homeFrom;
     private boolean updateHomeNavFromIntent(android.content.Intent i){
-        if(i==null)return false;
-        int p=i.getIntExtra("pid",0);
-        boolean alive=p<=0 || new java.io.File("/proc/"+p).isDirectory();
-        boolean nextKnown=alive && i.hasExtra("nav_visible");
-        boolean nextVis=!nextKnown || i.getBooleanExtra("nav_visible",true);
-        boolean changed=(nextKnown!=homeNavKnown || nextVis!=homeNavVisible);
-        homeNavPid=alive?p:0;
+        int pid=i==null?0:i.getIntExtra("pid",0);
+        boolean alive=pid<=0 || new java.io.File("/proc/"+pid).isDirectory();
+        int phase=-1;
+        if(alive && i!=null){
+            // Pre-1.0.75 senders supply a veto only, not a shared motion clock.
+            phase=i.getIntExtra("nav_phase",i.getBooleanExtra("nav_visible",true)?-1:PanelEdgeHandle.OFF);
+            if(phase<0 || phase>PanelEdgeHandle.SHOWN)phase=-1;
+        }
+        long start=phase<0?0:Math.min(SystemClock.uptimeMillis(),i.getLongExtra("nav_start",0));
+        long duration=phase<0?0:Math.min(10000L,Math.max(0L,i.getLongExtra("nav_duration",0)));
+        float from=phase<0?0f:i.getFloatExtra("nav_from",0f);
+        if(!(from>=0f && from<=1f))from=0f;
+        boolean changed=homePhase!=phase || homeStart!=start || homeDuration!=duration || homeFrom!=from || homeNavPid!=pid;
+        homeNavPid=alive?pid:0;
         homeNavAliveAt=SystemClock.uptimeMillis();
-        homeNavKnown=nextKnown;
-        homeNavVisible=nextVis;
+        homePhase=phase;homeStart=start;homeDuration=duration;homeFrom=from;
+        if(changed)awaySince=0;
         return changed;
     }
-    private boolean isHomeNavHidden(){
-        if(!homeNavKnown)return false;
-        if(homeNavPid>0){
-            long now=SystemClock.uptimeMillis();
-            if(now-homeNavAliveAt>=2000L){
-                homeNavAliveAt=now;
-                if(!new java.io.File("/proc/"+homeNavPid).isDirectory()){
-                    homeNavKnown=false;homeNavVisible=true;homeNavPid=0;return false;
-                }
+    private boolean homeOwnsPanel(){
+        return homePhase>PanelEdgeHandle.OFF;
+    }
+    private boolean priorityPopup(){
+        return warmerShowing || climateRequest!=0 || (!K8NoticeBridge.naviCallUi() && phoneState!=null &&
+            ((phoneState.kind==kr.blackr.split.core.PhoneState.Kind.INCOMING && (phoneCapabilities&3)==3)
+             || (phoneState.kind==kr.blackr.split.core.PhoneState.Kind.ACTIVE && phoneEndControl!=null && phoneEndControl.canEnd())));
+    }
+    // Called on the UI thread before releasing the cover. PREPARE builds it under
+    // a transparent, untouchable window. HOLD keeps the existing height lease.
+    private boolean syncPanel(Boolean navFg,boolean priority){
+        long now=SystemClock.uptimeMillis();
+        if(homeNavPid>0 && now-homeNavAliveAt>=2000L){
+            homeNavAliveAt=now;
+            if(!new java.io.File("/proc/"+homeNavPid).isDirectory())updateHomeNavFromIntent(null);
+        }
+        int phase=PanelEdgeHandle.resolvePhase(homePhase,restore.blocked(),priority,navFg,
+                awaySince==0?0:now-awaySince,now-homeStart,homeDuration);
+        if(phase==PanelEdgeHandle.OFF || phase==PanelEdgeHandle.SHOWN)
+            edgeHandle.transition(phase,0,0,0f);
+        else edgeHandle.transition(phase,homeStart,homeDuration,homeFrom);
+        return phase==PanelEdgeHandle.OFF;
+    }
+    private void syncHomeTransition(){
+        if(ui==null || mod==null || !mod.enabled())return;
+        if(syncPanel(navigationForeground,priorityPopup())){
+            ui.removeCallbacks(openingScan);
+            if(cover.attached())detach();
+        }else if(homePhase!=PanelEdgeHandle.HOLD && homePhase!=PanelEdgeHandle.LEAVE){
+            if(!cover.attached() || reservedRoot==null){
+                ui.removeCallbacks(scan);scan.run();
+                if(!cover.attached() && homePhase==PanelEdgeHandle.PREPARE &&
+                    Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1)scanOpeningSoon();
             }
         }
-        return !homeNavVisible;
-    }
-    private boolean shouldHideNonMap(Boolean navFg,boolean priority){
-        return restore.inManager() || (!priority && (Boolean.FALSE.equals(navFg) || isHomeNavHidden()));
     }
     private long callGraceSince;
     private int naviNight=-1;
@@ -411,9 +438,7 @@ def entry(folder):
                 return;
             }
             if(HOME_RAIL_ACTION.equals(i.getAction())){
-                if(updateHomeNavFromIntent(i) && ui!=null){
-                    ui.removeCallbacks(scan);ui.post(scan);
-                }
+                if(updateHomeNavFromIntent(i))syncHomeTransition();
                 return;
             }
             if(NAVI_DAYNIGHT.equals(i.getAction())){
@@ -437,7 +462,8 @@ def entry(folder):
             }
             if(restore.camera(SystemClock.elapsedRealtime(),i.getLongExtra("time",-1),
                     i.getBooleanExtra("known",false),i.getBooleanExtra("visible",false))){
-                firstLayoutCheck=requestedLayout=confirmedLayout=0;detach();
+                firstLayoutCheck=requestedLayout=confirmedLayout=0;
+                syncPanel(navigationForeground,false);detach();
             }
         }
     };
@@ -457,6 +483,7 @@ def entry(folder):
                     android.content.Intent last=context.registerReceiver(null,new android.content.IntentFilter(HOME_RAIL_ACTION));
                     updateHomeNavFromIntent(last);
                 }
+                ui.post(new Runnable(){public void run(){syncHomeTransition();}});
             }
             else context.unregisterReceiver(cameraReceiver);
             cameraRegistered=enabled;
@@ -564,13 +591,13 @@ def entry(folder):
             if(restore.manager(top==null?null:top.getPackageName())){
                 if(restore.inManager()){
                     phoneHostWilling=false;climateHostReady=false;
-                    detach();
+                    syncPanel(navForeground,false);detach();
                 }
             }
             warmerShowing=warmer;
-            boolean keepPriority=warmer || climateRequest!=0 || (!K8NoticeBridge.naviCallUi() && phoneState!=null && (phoneState.kind==kr.blackr.split.core.PhoneState.Kind.INCOMING || phoneState.kind==kr.blackr.split.core.PhoneState.Kind.ACTIVE));
-            boolean hideNonMap=shouldHideNonMap(navForeground,keepPriority);
-            edgeHandle.setHideSplit(hideNonMap);
+            if(!Boolean.FALSE.equals(navForeground))awaySince=0;
+            else if(awaySince==0)awaySince=SystemClock.uptimeMillis();
+            boolean hideNonMap=syncPanel(navForeground,priorityPopup());
             if(hideNonMap && cover!=null && cover.attached())detach();'''),
         ('isNewBoot=newBoot.booleanValue();','''isNewBoot=newBoot.booleanValue();
                 restore.begin(isNewBoot,pages().getBoolean("k8_open",false));'''),
@@ -584,7 +611,7 @@ def entry(folder):
             else if(callGraceSince==0){callGraceSince=SystemClock.elapsedRealtime();}
             boolean callMustYield=stockCall && !callOwned && (phoneState.kind!=kr.blackr.split.core.PhoneState.Kind.INCOMING && phoneState.kind!=kr.blackr.split.core.PhoneState.Kind.ACTIVE) && (SystemClock.elapsedRealtime()-callGraceSince>=2500L);'''),
         ('if (mod == null || !mod.enabled() || !active || callGuard == null || (callGuard.stockRequired()&&!incoming&&!activePhone) || SystemClock.elapsedRealtime()-lastConfig > 3500) {',
-         'boolean hideNonMap=shouldHideNonMap(navigationForeground,warmerShowing || climateRequest!=0 || incoming || activePhone); edgeHandle.setHideSplit(hideNonMap); if (restore.blocked() || hideNonMap || mod == null || !mod.enabled() || !active || callGuard == null || callMustYield || SystemClock.elapsedRealtime()-lastConfig > 3500) {'),
+         'boolean hideNonMap=syncPanel(navigationForeground,warmerShowing || climateRequest!=0 || incoming || activePhone); if (restore.blocked() || hideNonMap || mod == null || !mod.enabled() || !active || callGuard == null || callMustYield || SystemClock.elapsedRealtime()-lastConfig > 3500) {'),
         ('if(wanted && climateHostReady', 'if(!restore.blocked() && wanted && climateHostReady'),
         ('if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1)stockClose();',
          'manualClose();'),
@@ -630,7 +657,7 @@ def entry(folder):
         ('if (candidate != parent || !cover.attached()) { detach(); attach((FrameLayout) candidate); }',
          '''if (candidate != parent || !cover.attached()) {
                         detach();
-                        if(Boolean.TRUE.equals(navigationForeground) && reservedRoot==null){
+                        if((homeOwnsPanel() || Boolean.TRUE.equals(navigationForeground)) && reservedRoot==null){
                             updateReservation(root);
                             if(root==rejectedRoot){ui.postDelayed(this,250);return;}
                         }
@@ -638,7 +665,7 @@ def entry(folder):
                     }'''),
         ('if (state != 1 || root == null', '''if (state != 1 || root == null) { rejectedRoot=null; leaseFailCount=0; }
                 if (state != 1 || root == null || root==rejectedRoot'''),
-        ('if(!themeEnabled||!mediaBottom||cover.showingStock())', '''if(cover.showingStock()||!Boolean.TRUE.equals(navigationForeground))'''),
+        ('if(!themeEnabled||!mediaBottom||cover.showingStock())', '''if(cover.showingStock()||(!homeOwnsPanel() && !Boolean.TRUE.equals(navigationForeground)))'''),
         ('if(heightLease.acquire(root,PanelHeightLease.BAR_TOP))reservedRoot=root;return;',
          '''if(heightLease.acquire(root,PanelHeightLease.BAR_TOP)){
             leaseFailCount=0;

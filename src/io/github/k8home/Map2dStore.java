@@ -43,7 +43,11 @@ final class Map2dStore {
 
     // 액티비티가 다시 만들어져도 동시에 같은 임시 파일을 쓰지 않는다.
     static synchronized Map2dData open(Context context) {
-        return open(SHARED, legacy(context), onUsb());
+        Map2dData result = open(SHARED, legacy(context), onUsb());
+        if (result == null && StorageGuard.isStorageBlocked()) {
+            Log.w(TAG, "map open blocked: missing storage gids (groups=" + StorageGuard.readProcessGroups() + ")");
+        }
+        return result;
     }
 
     // 설정을 꺼 둔 채 업데이트해도 이전 앱에 남은 지도는 홈 첫 실행 때 옮긴다.

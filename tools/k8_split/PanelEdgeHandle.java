@@ -37,7 +37,29 @@ final class PanelEdgeHandle {
     private int scrollGuideId;
     private final int[] panelLoc = new int[2];
     private final View[] scanned = new View[2];
-    private boolean hideSplit;
+    // Wire values from NavBarService. Negative = legacy foreground fallback.
+    static final int OFF=0, PREPARE=1, ENTER=2, HOLD=3, LEAVE=4, SHOWN=5;
+    private int phase=SHOWN;
+    private long start,duration;
+    private float from;
+    private boolean framePending, revealHandle;
+    static int resolvePhase(int phase,boolean blocked,boolean priority,Boolean navFg,
+                            long awayMs,long elapsed,long duration){
+        if(blocked)return OFF;
+        if(priority)return SHOWN;
+        if(phase<0)return Boolean.FALSE.equals(navFg)?OFF:SHOWN;
+        if(phase==HOLD || phase==LEAVE)return elapsed>=duration?OFF:phase;
+        // A stale foreground poll must not override a new entry. A sustained foreign
+        // foreground still wins if the service failed to detach.
+        return awayMs>=1000L?OFF:phase;
+    }
+    static float alphaAt(int phase,long elapsed,long duration,float from){
+        if(phase==OFF || phase==PREPARE)return 0f;
+        if(phase==HOLD)return elapsed<duration?from:0f;
+        if(phase==SHOWN)return 1f;
+        float left=elapsed>=duration || duration<=0 ? 0f : 1f-(float)Math.max(0L,elapsed)/duration;
+        return phase==LEAVE ? from*left*left : 1f-left*left;
+    }
     private final WindowMask buttonMask=new WindowMask(), panelMask=new WindowMask();
 
     // Mask only the two split windows. Detaching the widget cover alone reveals
@@ -46,43 +68,82 @@ final class PanelEdgeHandle {
         private View view;
         private float alpha;
         private int added;
-        void mask(View next) {
+        void mask(View next,float factor,boolean block) {
             if(view!=null && view!=next){
-                update(view,false);
+                update(view,1f,false);
                 view=null;
             }
-            if(next!=null)update(next,true);
+            if(next!=null)update(next,factor,block);
         }
-        private void update(View v,boolean hide){
-            if(v.getWindowToken()==null || !(v.getLayoutParams() instanceof WindowManager.LayoutParams))return;
+        private void update(View v,float factor,boolean block){
+            if(!(v.getLayoutParams() instanceof WindowManager.LayoutParams))return;
+            boolean attached=v.getWindowToken()!=null;
+            if(!attached && view==null)return;
             WindowManager.LayoutParams p=(WindowManager.LayoutParams)v.getLayoutParams();
             int bit=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            if(hide && view==null){
+            if(view==null){
                 view=v;
                 alpha=p.alpha;
                 added=bit & ~p.flags;
             }
-            float target=hide?0f:alpha;
-            int flags=hide?p.flags|bit:p.flags & ~added;
+            float target=alpha*factor;
+            int flags=block?p.flags|bit:p.flags & ~added;
             if(p.alpha==target && p.flags==flags)return;
             float oldAlpha=p.alpha;int oldFlags=p.flags;
             p.alpha=target;p.flags=flags;
+            if(!attached)return; // Restore reused LayoutParams even after removeView.
             try{
                 ((WindowManager)v.getContext().getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(v,p);
             }catch(RuntimeException e){p.alpha=oldAlpha;p.flags=oldFlags;throw e;}
         }
     }
-    void setHideSplit(boolean hide){
-        if(hideSplit==hide)return;
-        hideSplit=hide;
-        nudge();
+    // The cover is a child of the stock panel. Fade its window once, never the child too.
+    private void applyFrame(long now){
+        long elapsed=now-start;
+        float a=alphaAt(phase,elapsed,duration,from);
+        boolean block=phase==HOLD || phase==LEAVE || a<=0f;
+        boolean restore=a==1f && !block;
+        try{buttonMask.mask(restore?null:scanned[0],a,block);}catch(RuntimeException ignored){}
+        try{panelMask.mask(restore?null:scanned[1],a,block);}catch(RuntimeException ignored){}
+        if(!framePending && (phase==ENTER || phase==LEAVE) && elapsed<duration){
+            framePending=true;
+            android.view.Choreographer.getInstance().postFrameCallback(frame);
+        }
     }
-    void setManagerVisible(boolean visible){
-        setHideSplit(visible);
+    private final android.view.Choreographer.FrameCallback frame=new android.view.Choreographer.FrameCallback(){
+        public void doFrame(long nanos){
+            framePending=false;
+            // A stock window may be created between PREPARE and the next 250 ms
+            // discovery pass. Reuse the reflection cache only while a root is missing.
+            if(scanned[0]==null || scanned[1]==null || scanned[0].getWindowToken()==null
+                    || scanned[1].getWindowToken()==null){
+                try{scanWindows(scanned);}catch(Exception ignored){}
+            }
+            applyFrame(nanos/1000000L);
+        }
+    };
+    private void cancelFrame(){
+        if(framePending)android.view.Choreographer.getInstance().removeFrameCallback(frame);
+        framePending=false;
+    }
+    void transition(int next,long at,long ms,float initial){
+        if(ui==null || mod==null || !mod.enabled())return;
+        if(phase==next && start==at && duration==ms && from==initial)return;
+        cancelFrame();
+        if(next==SHOWN && (phase==HOLD || phase==LEAVE) && handle!=null)handle.showWithWindow();
+        phase=next;start=at;duration=ms;from=initial;
+        revealHandle=next==ENTER && SystemClock.uptimeMillis()-at<ms+250L;
+        if((next==HOLD || next==LEAVE) && handle!=null)handle.cancelFade();
+        // Already on the split UI thread. Mask before a cover release can expose stock.
+        ui.removeCallbacks(scan);
+        scan.run();
     }
     private void unmask(){
-        buttonMask.mask(null);
-        panelMask.mask(null);
+        cancelFrame();
+        phase=SHOWN;start=duration=0;from=0;revealHandle=false;
+        scanned[0]=scanned[1]=null;
+        try{buttonMask.mask(null,1f,false);}catch(RuntimeException ignored){}
+        try{panelMask.mask(null,1f,false);}catch(RuntimeException ignored){}
     }
     private static Object wmgInstance;
     private static Field wmgViewsField;
@@ -98,15 +159,16 @@ final class PanelEdgeHandle {
                 scanWindows(scanned);
                 FrameLayout current = scanned[0] instanceof FrameLayout ? (FrameLayout) scanned[0] : null;
                 View panel = scanned[1];
-                if(hideSplit){
-                    buttonMask.mask(scanned[0]);
-                    panelMask.mask(panel);
-                }else unmask();
+                applyFrame(SystemClock.uptimeMillis());
                 if (current != root) {
                     remove();
                     if (current != null) install(current);
                 }
                 position(panel);
+                if(revealHandle && handle!=null){
+                    revealHandle=false;
+                    handle.showWithWindow();
+                }
                 hideGuide(panel);
             } catch (Exception ignored) { }
             if (ui != null) ui.postDelayed(this, 250);
@@ -285,8 +347,15 @@ final class PanelEdgeHandle {
         void stateChanged(int state) {
             if (state != lastState) {
                 lastState = state;
-                showBar();
+                if(phase==ENTER && SystemClock.uptimeMillis()-start<duration)showWithWindow();
+                else showBar();
             }
+        }
+
+        void showWithWindow() {
+            cancelFade();
+            setAlpha(1f);
+            postDelayed(hideBar,2000);
         }
 
         void showBar() {

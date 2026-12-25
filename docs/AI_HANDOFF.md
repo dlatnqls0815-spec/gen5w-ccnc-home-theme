@@ -1,5 +1,27 @@
 # K8 Gen5W 홈
 
+## 1.0.167 (분할 모듈 1.0.75): 업데이트 직후 저장소 권한 그룹 누락 방지 · HMG 분할 내비 진입/이탈 3자 완전 동기화 · 분할 공기압 1.8배 확대 (2026-12-25, PC·Android 4.4 에뮬레이터 검증, 실차 미설치)
+- **설치·업데이트 직후 2D 지도/USB 미인식 근본 수정 (`StorageGuard.java`, `nemesis/scripts/postinstall.sh`, `Map2dStore.java`, `SettingsBackup.java`, `HomeActivity.java`, `assets/i18n.js`) — Gemini**:
+  - **실차 ADB 진단 원인**: `1.0.166` 설치 직후 뜬 `io.github.k8home` 프로세스가 `dumpsys package`상 `gids=[3002, 3003, 1028, 1015, 1023]`인데도 실제 `/proc/<pid>/status`에는 `Groups: 50209`만 보유해 `/sdcard/K8Home/map2d/k8map2d.pack`(172MB)·USB 지도·`/sdcard/K8Home/theme-settings.json` 읽기가 전부 거부됨.
+  - **3중 재발 방지**:
+    1. `nemesis/scripts/postinstall.sh` 끝에 `am force-stop io.github.k8home` 추가(설치 중 깨어난 불완전 프로세스 즉시 정리).
+    2. `StorageGuard.java` 추가: 정상 프로세스는 `<1ms` 통과, `Groups:`에 `1028/1015/1023/0`이 없고 `/sdcard` 읽기가 막힌 경우 설치당 **최대 1회** 알람 재실행 예약 후 깨끗이 재시작(`zygote`에서 정상 보조 그룹 재수신). 재시작 후에도 막혀 있으면 `"업데이트 직후 저장소 권한이 아직 반영되지 않았습니다. 시동을 껐다 켜 주세요."`(한/영/스페인어) 표시.
+    3. `SettingsBackup.start()`는 저장소 차단 상태에서 백업을 못 찾았을 때 `initialized=true`를 미리 찍지 않아 재시작 직후 `/sdcard` 백업 복구도 보장.
+- **HMG 분할화면 내비 진입·이탈 3자 동시 전환 동기화 (`NavBarService.java`, `tools/k8_split/overlay.py`, `PanelEdgeHandle.java`, `build.py` `1.0.75`, `PanelTransitionTest.java`) — GPT**:
+  - 원인 4건(하단바 160ms 페이드 vs HMG 분할 즉시 표시, 250ms 창 스캔·1초 포그라운드 판정 지연, 홈 복귀 핸드오프 중 분할 조기 소멸, 손잡이 별도 220ms 애니메이션 중첩)을 모두 제거.
+  - 매 프레임 방송 없이 전환 시작 시각·투명도 곡선을 3자(하단바·사이드 공조바·HMG 분할 창/커버/손잡이)가 공유하도록 동기화하고 분할 커버를 미리 준비.
+- **분할 차량정보 타이어 공기압 표시 대폭 확대 (`VehicleRenderer.java`, `VehicleShots.java`, `TireCheck.java`, `tire_check.py`) — Claude-2**:
+  - 783×765 논리 좌표계 기준 배지 `50×38 → 66×58`(고정), 숫자 `20 → 36`(3자리 자동 맞춤 약 `34`), 단위 `12 → 17`, 저압 경고 `18 테두리 → 30 전체 주황 채움 + 진한 글자`, 미수신 `20 → 30`으로 확대.
+  - 차체 `+14px` 이동·왼쪽 목록 `-10px`·문/트렁크 연결선 하단 우회·주차 브레이크 배지 상향등 위 레이어로 겹침 0건 확보.
+- **검증 (PC·Android 4.4 에뮬레이터, 실차 미확인)**:
+  - **공기압 겹침·잘림**: `tire_check.py` 540조합(한/영/스페인어 × 주야간 × psi/kPa/bar/저압/미수신 × 열림 × 폭 616·540·522) **0건**, 전/후 비교 사진 57장(`private/emu/v167-tire/compare-1-normal.png`, `compare-2-low.png`, `compare-3-all-open.png`).
+  - **HMG 분할 `1.0.75`**: `check_upstream` 16개, `PanelRestoreTest`, `PanelTransitionTest` **27,531조합**, `verify.py` 통과.
+  - **가드·단위·에뮬레이터 실화면**: `legacy_clamp` 0, `c30_check` 0, `bar_guard` **32화면 일치**, `ar169_scale` 272규칙, `MAP_STORE_OK`(StorageGuard 포함), `PROJECTION_POPUP_UNIT_OK`, `TPMS_PARSER_OK 41`, `BUILD_VERSION_AUTO_OK`, `k8-ccnc-3` 실구동(`private/emu/v167-live/` 3장, `home 2D map on tiles=133381`, 크래시 0건).
+- **산출물 (`deliverables/검수전/`, 실차 미설치·미배포)**:
+  - `deliverables/검수전/k8home-1.0.167.apk` (`versionCode 396`, SHA256 `17D68A3A…9CAF67BE`)
+  - `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip` (SHA256 `C58C1EF0…42DCE2B4`, 분할 `1.0.75` `20F0C694…8E5251` 포함)
+- **실차 미확인**: ① NEMESIS `1.0.167` 덮어/새설치 직후 `postinstall.sh` + `StorageGuard`로 2D 지도가 시동 재시작 없이 바로 뜨는지, ② 실차 내비 진입·이탈 시 하단바·공조바·HMG 분할 3자 동시 페이드 체감, ③ 실차 주행 중 확대된 타이어 공기압 시인성.
+
 ## 1.0.166 (분할 모듈 1.0.74): 5W ARM 실차 덤프 에뮬레이터 전수 검수 · 분할 잔류 차단 · 내비 진입/이탈 3자 동시 전환 · Zero-Lag (2026-12-25, 실차 확인 전)
 - **5W ARM 에뮬레이터(`D:\AVN5W`, `wp_daudioplus_kia_kr`) 실측**: `io.github.k8home` 실제 UID(`10204`)에서 `/storage/navi/.../VIT_KOR_ADAS.hafaip`(`0777`) 직접 읽기 및 `com.hkmc.telematics.service`(`0751`/`files 0771`) 통과 권한 확인. `Settings.System` 828개 실차 키·순정 프로필("운전자 1")·순정 라디오(`1602 kHz`)·이니셜D 테마 정상 렌더링 확인(메모리 `38.4 MB`, 크래시 0건). 순정 설정 화면 위 순정 분할(`com.mobis.splitscreen.right`) 단독 잔류 포착.
 - **분할화면 엉뚱한 화면 잔류 차단 (`PanelEdgeHandle.java`, `overlay.py`, `NavBarService.java`)**: `NavBarService.tellSplitRail()`의 기존 `SIDE_CLIMATE_RAIL` 브로드캐스트에 `nav_visible` 플래그를 추가(변경 시 1회 송신)하고, HMG 분할의 영구 수신기(`StockPanelEntry.cameraReceiver`, `detach()` 이후에도 생존)가 `nav_visible`과 `navigationForeground`를 공통 판정(`shouldHideNonMap`)으로 결합해 내비 외 화면(설정·라디오·홈·앱 목록)·내비 하위 화면·홈 이탈·음성 결과 화면에서 기존 `WindowMask`로 순정 분할과 손잡이를 즉시 투명·터치차단(전화·공조 우선 팝업 예외 유지).

@@ -1095,6 +1095,11 @@ public class HomeActivity extends Activity {
             finish();
             return;
         }
+        if (StorageGuard.tryRecoverOnce(this)) {
+            relaunching = true;
+            finish();
+            return;
+        }
         HomeActivity before = liveHome == null ? null : liveHome.get();
         if (before != null && before != this && !before.isDestroyed()) olderHome = new java.lang.ref.WeakReference<HomeActivity>(before);
         liveHome = new java.lang.ref.WeakReference<HomeActivity>(this);
@@ -2760,7 +2765,9 @@ public class HomeActivity extends Activity {
                             return;
                         }
                         if (d == null) {
-                            map2dStatus = "지도 자료 없음 · USB의 K8Home/map2d/k8map2d.pack";
+                            map2dStatus = StorageGuard.isStorageBlocked()
+                                ? "업데이트 직후 저장소 권한이 아직 반영되지 않았습니다. 시동을 껐다 켜 주세요."
+                                : "지도 자료 없음 · USB의 K8Home/map2d/k8map2d.pack";
                             useStockMap();
                         } else {
                             map2dStatus = "지도 자료 " + (d.file.length() >> 20) + "MB · " + d.tileCount() + "칸"

@@ -156,8 +156,12 @@ public final class NavBarService extends Service {
         }
     };
     private boolean exitingToHome;       // 홈으로 복귀 중인 세 창은 터치를 통과시킨다.
-    private android.animation.ValueAnimator homeFadeOut;
-    private android.animation.ValueAnimator entryFadeIn;
+    // SIDE_CLIMATE_RAIL protocol shared with PanelEdgeHandle. Times use boot uptime.
+    private static final int OFF=0, PREPARE=1, ENTER=2, HOLD=3, LEAVE=4, SHOWN=5;
+    private int navPhase;
+    private long navStart, navDuration;
+    private float navFrom;
+    private boolean entryRunning, exitRunning;
     private boolean entryFadePending;
     private static final long ENTRY_FADE_MS = 160L;
     private int entryRevision;
@@ -1255,6 +1259,7 @@ public final class NavBarService extends Service {
     static void prewarm(Context context) {
         if (context == null || !ThemePrefs.navBar(context) || sessionActive || activeService != null || parkedBarWeb != null) return;
         Context app = context.getApplicationContext();
+        notifyOverlayPrefsChanged(app);
         try {
             WebView view = createPrewarmableBarView(app);
             parkedBarWeb = view;
@@ -1269,6 +1274,9 @@ public final class NavBarService extends Service {
 
     static void dropPrewarmed() {
         WebView view = parkedBarWeb;
+        if (view != null && !ThemePrefs.navBar(view.getContext())) {
+            notifyOverlayPrefsChanged(view.getContext());
+        }
         parkedBarWeb = null;
         parkedBarReady = false;
         if (view != null) {
@@ -2483,7 +2491,7 @@ public final class NavBarService extends Service {
         if (!parked && chromeHiddenForVoice) {
             params.alpha = 0f;
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        } else if (!parked && (entryFadePending || entryFadeIn != null) && rowParams != null) {
+        } else if (!parked && (entryFadePending || entryRunning) && rowParams != null) {
             params.alpha = rowParams.alpha;
         }
         if (parked) {
@@ -3652,11 +3660,43 @@ public final class NavBarService extends Service {
         entryBarReady = false;
         entryFadePending = false;
         handler.removeCallbacks(entryFadeFailsafe);
-        if (entryFadeIn != null) {
-            android.animation.ValueAnimator anim = entryFadeIn;
-            entryFadeIn = null;
-            anim.cancel();
+        if (entryRunning) {
+            entryRunning = false;
+            android.view.Choreographer.getInstance().removeFrameCallback(navFrame);
         }
+    }
+
+    private void splitPhase(int phase, float from, long duration) {
+        navPhase = phase;
+        navFrom = from;
+        navDuration = Math.min(10000L, duration);
+        navStart = SystemClock.uptimeMillis();
+        tellSplitRail(phase == OFF ? 0 : climateRail != null ? ClimateRailView.RAIL_WIDTH_REF : activeRailRef());
+    }
+
+    // Use the same vsync timestamp across processes. No frame broadcasts or boxed floats.
+    private final android.view.Choreographer.FrameCallback navFrame = new android.view.Choreographer.FrameCallback() {
+        @Override public void doFrame(long nanos) {
+            if ((!entryRunning && !exitRunning) || sessionEnded || !attached) return;
+            long elapsed = Math.max(0L, nanos / 1000000L - navStart);
+            float left = elapsed >= navDuration ? 0f : 1f - (float) elapsed / navDuration;
+            applyOverlayAlpha(exitRunning ? navFrom * left * left : 1f - left * left);
+            if (left > 0f) android.view.Choreographer.getInstance().postFrameCallback(this);
+            else if (exitRunning) {
+                exitRunning = false;
+                endSession();
+            } else entryRunning = false;
+        }
+    };
+
+    private void startNavFade(boolean leaving, long ms) {
+        float scale = 1f;
+        try { scale = Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f); }
+        catch (RuntimeException ignored) { }
+        entryRunning = !leaving;
+        exitRunning = leaving;
+        splitPhase(leaving ? LEAVE : ENTER, leaving ? rowParams.alpha : 0f, Math.max(0, Math.round(ms * scale)));
+        android.view.Choreographer.getInstance().postFrameCallback(navFrame);
     }
 
     // 기본 분할이 함께 열렸으면 두 웹 화면이 준비된 시점에 같은 프레임으로 시작한다.
@@ -3670,25 +3710,7 @@ public final class NavBarService extends Service {
         if (!entryFadePending || sessionEnded || exitingToHome || !attached) return;
         entryFadePending = false;
         handler.removeCallbacks(entryFadeFailsafe);
-        // 1.0.166: 하단바·공조바·자체 분할이 동시에 켜지는 시점에 HMG 분할에도 표시 신호(nav_visible=true)를 맞춘다.
-        tellSplitRail(climateRail != null ? ClimateRailView.RAIL_WIDTH_REF : activeRailRef());
-        final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(ENTRY_FADE_MS);
-        anim.setInterpolator(new android.view.animation.DecelerateInterpolator());
-        anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
-                if (sessionEnded || exitingToHome || !attached) return;
-                applyOverlayAlpha((Float) a.getAnimatedValue());
-            }
-        });
-        anim.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator a) {
-                if (entryFadeIn == anim) entryFadeIn = null;
-                if (!sessionEnded && !exitingToHome && attached) applyOverlayAlpha(1f);
-            }
-        });
-        entryFadeIn = anim;
-        anim.start();
+        startNavFade(false, ENTRY_FADE_MS);
     }
 
     private boolean attach() {
@@ -3726,6 +3748,7 @@ public final class NavBarService extends Service {
             chrome.reset();
             chromeHiddenForVoice = false;
             entryFadePending = true;
+            splitPhase(PREPARE, 0f, 0L);
             syncClimateRail(false);
             syncNavBarSideClimate(false);
             // 1.0.166: 자체 분할이 이미 켜진 상태라면 poll()을 기다리지 않고 같은 프레임에 함께 붙여 3자(하단바·분할·사이드바)를 동시 페이드인한다.
@@ -3958,8 +3981,8 @@ public final class NavBarService extends Service {
         exitingToHome = true;
         cancelPendingShrink();
         CallPopupHost.setNaviWants(false);
-        tellSplitRail(0);   // 1.0.166: 홈 복귀 시작 즉시 HMG 분할에도 nav_visible=false 전달(3자 동시 꺼짐)
         cancelEntryFade();
+        splitPhase(HOLD, rowParams == null ? 0f : rowParams.alpha, Math.max(150L, maxHoldMs));
         sessionActive = false;
         suppressRestartUntil = Math.max(suppressRestartUntil, SystemClock.elapsedRealtime() + 1500);
         handler.removeCallbacks(poll);
@@ -3997,10 +4020,9 @@ public final class NavBarService extends Service {
         if (returningToMap && exitingToHome && splitPanel != null && !setSplitHandoff(false)) closeSplitPanel("handoff interrupted");
         exitingToHome = false;
         handler.removeCallbacks(homeHandoffTimeout);
-        if (homeFadeOut != null) {
-            android.animation.ValueAnimator anim = homeFadeOut;
-            homeFadeOut = null;
-            anim.cancel();
+        if (exitRunning) {
+            exitRunning = false;
+            android.view.Choreographer.getInstance().removeFrameCallback(navFrame);
         }
         // 종료 직전 마지막 프레임에 이미 사라진 창을 다시 불투명하게 만들지 않는다.
         if (!returningToMap) return;
@@ -4012,7 +4034,11 @@ public final class NavBarService extends Service {
         }
         if (attached) {
             applyOverlayAlpha(1f);
-            tellSplitRail(climateRail != null ? ClimateRailView.RAIL_WIDTH_REF : activeRailRef());
+            if (chromeHiddenForVoice) {
+                chromeHiddenForVoice = false;
+                setChromeTouchable(true);
+            }
+            splitPhase(SHOWN, 1f, 0L);
         }
     }
 
@@ -4036,24 +4062,7 @@ public final class NavBarService extends Service {
                     svc.endSession();
                     return;
                 }
-                if (svc.homeFadeOut != null) return;
-                final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(svc.rowParams.alpha, 0f);
-                anim.setDuration(fadeMs);
-                anim.setInterpolator(new android.view.animation.DecelerateInterpolator());
-                anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                    @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
-                        if (!svc.exitingToHome || !svc.attached || svc.web == null || svc.rowParams == null || svc.windows == null) return;
-                        svc.applyOverlayAlpha((Float) a.getAnimatedValue());
-                    }
-                });
-                anim.addListener(new android.animation.AnimatorListenerAdapter() {
-                    @Override public void onAnimationEnd(android.animation.Animator a) {
-                        if (svc.homeFadeOut == anim) svc.homeFadeOut = null;
-                        if (svc.exitingToHome && !svc.sessionEnded) svc.endSession();
-                    }
-                });
-                svc.homeFadeOut = anim;
-                anim.start();
+                if (!svc.exitRunning) svc.startNavFade(true, fadeMs);
             }
         };
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) finish.run();
@@ -4258,7 +4267,8 @@ public final class NavBarService extends Service {
         boolean wasAttached = attached;
         attached = false;   // 최우선 설정: 하위 closeSplitPanel/showPick/dismissPanel/closeSheet 의 syncGuide()가 GuideButton 을 재부착하지 못한다
         CallPopupHost.setNaviWants(false);
-        tellSplitRail(0);   // 1.0.166: 내비 이탈/하위 화면 전환 즉시 HMG 분할에도 nav_visible=false 전달
+        if (exitingToHome) cancelHomeHandoff(false);
+        splitPhase(OFF, 0f, 0L);
         cancelEntryFade();
         cancelPendingShrink();
         lastBarRailRef = -1; lastToldWinRef = -1;
@@ -4536,7 +4546,7 @@ public final class NavBarService extends Service {
             }
         } : null;
         int plan = chrome.plan(ref, animate && pageReady && !chromeHiddenForVoice
-            && !entryFadePending && entryFadeIn == null, now);
+            && !entryFadePending && !entryRunning, now);
         lastBarSideClimate = on;
         lastBarRailRef = ref;
         if (plan == ChromeTransition.NONE) {
@@ -4590,10 +4600,13 @@ public final class NavBarService extends Service {
             if (ctx != null) {
                 int cfgRail = ThemePrefs.sideClimateBar(ctx) ? ThemePrefs.RAIL_OURS : 0;
                 try {
-                    // 하단바 서비스가 꺼진 상태의 설정 변경에서는 nav_visible을 생략해 HMG 분할이 자체 navigationForeground 판정으로 폴백되게 둔다.
+                    // Keep the cold-start gate closed while the navbar is enabled.
+                    boolean managed = ThemePrefs.navBar(ctx);
                     ctx.getApplicationContext().sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL")
                         .putExtra("rail", 0)
                         .putExtra("split_rail", cfgRail)
+                        .putExtra("nav_phase", managed ? OFF : -1)
+                        .putExtra("nav_visible", !managed)
                         .putExtra("pid", android.os.Process.myPid()));
                 } catch (RuntimeException ignored) { }
             }
@@ -4904,7 +4917,7 @@ public final class NavBarService extends Service {
 
     private void syncClimateRail(boolean animate) {
         if (exitingToHome) return;
-        animate = animate && !entryFadePending && entryFadeIn == null;
+        animate = animate && !entryFadePending && !entryRunning;
         boolean activeMap = attached && !sessionEnded
             && !StockRadio.rearViewOnRecent(this, RECENT_STATE_MS) && windows != null;
         boolean show = sideClimateRailOn() && activeMap && isSplitOpenForRail();
@@ -4958,7 +4971,7 @@ public final class NavBarService extends Service {
                 lp.x = dw - railW;
                 lp.y = 0;
                 lp.alpha = chromeHiddenForVoice ? 0f
-                    : ((entryFadePending || entryFadeIn != null) && rowParams != null) ? rowParams.alpha : 1f;
+                    : ((entryFadePending || entryRunning) && rowParams != null) ? rowParams.alpha : 1f;
                 if (chromeHiddenForVoice) lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                 lp.setTitle("K8HomeClimateRail");
                 view.setTranslationX(animate ? railW : 0f);
@@ -5037,23 +5050,28 @@ public final class NavBarService extends Service {
     /** 1.0.89/1.0.92/1.0.130/1.0.166: 분할 모듈에 공조바 폭(rail), 분할 예약 폭(split_rail), 내비 표시 여부(nav_visible)를 변경 시에만 알린다. */
     private int toldSplitRail = -1;
     private int toldSplitConfigRail = -1;
-    private int toldNavVisible = -1;
+    private int toldPhase = -2;
+    private long toldStart;
     @SuppressWarnings("deprecation")
     private void tellSplitRail(int rail) {
-        // 1.0.131: split_rail(분할창 우측 여백)은 테마 자체 94px 공조바("rail")일 때만 적용("align"/"off"에서는 0).
         int cfgRail = sideClimateRailOn() ? ThemePrefs.RAIL_OURS : 0;
-        boolean navVis = attached && !sessionEnded && !exitingToHome && !chromeHiddenForVoice && !entryFadePending;
-        int navVisInt = navVis ? 1 : 0;
-        if (rail == toldSplitRail && cfgRail == toldSplitConfigRail && navVisInt == toldNavVisible) return;
-        toldSplitRail = rail;
-        toldSplitConfigRail = cfgRail;
-        toldNavVisible = navVisInt;
+        int phase = navPhase == OFF && !ThemePrefs.navBar(this) ? -1 : navPhase;
+        long start = phase > PREPARE ? navStart : 0L;
+        if (rail == toldSplitRail && cfgRail == toldSplitConfigRail && phase == toldPhase && start == toldStart) return;
         try {
             sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL")
                 .putExtra("rail", rail)
                 .putExtra("split_rail", cfgRail)
-                .putExtra("nav_visible", navVis)
+                .putExtra("nav_visible", phase != OFF && phase != PREPARE && phase != LEAVE)
+                .putExtra("nav_phase", phase)
+                .putExtra("nav_start", start)
+                .putExtra("nav_duration", navDuration)
+                .putExtra("nav_from", navFrom)
                 .putExtra("pid", android.os.Process.myPid()));
+            toldSplitRail = rail;
+            toldSplitConfigRail = cfgRail;
+            toldPhase = phase;
+            toldStart = start;
         } catch (RuntimeException failure) {
             Log.w(TAG, "split rail broadcast failed", failure);
         }
@@ -5277,7 +5295,7 @@ public final class NavBarService extends Service {
         noteBarEvent(line);
         setChromeTouchable(!hidden);
         if (hidden) {
-            tellSplitRail(0);
+            splitPhase(OFF, 0f, 0L);
             cancelEntryFade();
             applyOverlayAlpha(0f);
             removeGuide();
