@@ -47,13 +47,19 @@ public final class PopupGuardService extends Service {
         "com.mobis.intent.action.VR_START", "com.hkmc.intent.action.start_dialog_vr"
     };
     private static final String[] VOICE_END_ACTIONS = {
-        "com.mobis.intent.action.VR_END", "com.hkmc.intent.action.stop_dialog_vr"
+        "com.mobis.intent.action.VR_END", "com.hkmc.intent.action.stop_dialog_vr",
+        "com.mobis.intent.action.VR_FINISH", "com.hkmc.intent.action.end_dialog_vr"
     };
     private static volatile PopupGuardService liveInstance;
     private VoiceOverlayView voiceOverlay;
     private android.view.WindowManager voiceWindows;
     private final Runnable voiceOverlayTimeout = new Runnable() {
         @Override public void run() { removeGuardVoiceOverlay(); }
+    };
+    private TrackBannerView trackBanner;
+    private long lastProjReqAt;
+    private final Runnable trackBannerTimeout = new Runnable() {
+        @Override public void run() { removeTrackBanner(); }
     };
 
     private volatile StockMedia media = StockMedia.EMPTY;
@@ -739,13 +745,23 @@ public final class PopupGuardService extends Service {
             // (2026-12-01 멜론·지니, 1.0.160 Android Auto·CarPlay 추가).
             boolean mediaSrc = "bt".equals(next.source) || radioSrc || "usb".equals(next.source) || "nature".equals(next.source)
                 || "melon".equals(next.source) || "genie".equals(next.source) || projSrc;
-            if (mediaSrc && !next.title.isEmpty() && !isCallActive(PopupGuardService.this)
+            boolean trackChanged = mediaSrc && !next.title.isEmpty()
                     && (media.title.isEmpty() || (media.placeholderTitle && !next.placeholderTitle)
                         || !next.source.equals(media.source)
                         || !next.title.equals(media.title)
-                        || ((radioSrc || projSrc) && !next.artist.equals(media.artist)))) {
+                        || ((radioSrc || projSrc) && !next.artist.equals(media.artist)));
+            if (trackChanged && !isCallActive(PopupGuardService.this)) {
                 MediaKeys.cancelStockPopup(PopupGuardService.this, next.source);
                 Log.i(TAG, next.source + " changed: stock popup cancel sent");
+                showTrackTopBannerIfEnabled(next);
+            } else if (StockMedia.isProjectionTrackReset(media, next)) {
+                // 1.0.179 (이슈 #11 CN7 CarPlay 핸들 키 넘김): 위치/길이가 초기화됐는데 제목이 그대로면 위젯 정보 재요청
+                long nowReq = SystemClock.elapsedRealtime();
+                if (nowReq - lastProjReqAt > 2000L) {
+                    lastProjReqAt = nowReq;
+                    try { sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+                    Log.i(TAG, "projection track reset detected: requested widget update");
+                }
             }
             media = next;
             if (!tuneBrowse) {
@@ -1007,10 +1023,67 @@ public final class PopupGuardService extends Service {
         try { voiceWindows.removeViewImmediate(v); } catch (RuntimeException ignored) { }
     }
 
+    /** 1.0.179 (이슈 #30 개선 3): 순정 우측 미디어 팝업 차단 대신 ccNC 스타일 상단 배너로 표시(옵션 켜짐 시). */
+    private void showTrackTopBannerIfEnabled(final StockMedia snap) {
+        if (destroyed || snap == null || snap.title.isEmpty() || snap.placeholderTitle) return;
+        if (!"top".equals(ThemePrefs.trackPopupMode(this))) {
+            removeTrackBanner();
+            return;
+        }
+        if (HomeActivity.isHomeResumed() || isCallActive(this) || StockRadio.rearViewOn(this) || voiceOverlay != null) return;
+        mainHandler.removeCallbacks(trackBannerTimeout);
+        mainHandler.postDelayed(trackBannerTimeout, 3500L);
+        boolean night = StockRoute.peekNight(this) == 1;
+        String cachedCover = CoverStore.get(this).find(snap.source, snap.title, snap.artist);
+        if (trackBanner == null) {
+            try {
+                if (voiceWindows == null) {
+                    voiceWindows = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+                }
+                if (voiceWindows == null) return;
+                android.graphics.Point size = new android.graphics.Point();
+                voiceWindows.getDefaultDisplay().getRealSize(size);
+                int dw = size.x > 0 ? size.x : 1920;
+                float s = VoiceOverlayView.scaleForWidth(dw);
+                TrackBannerView view = new TrackBannerView(this, dw);
+                view.setNight(night);
+                view.update(snap.source, snap.title, snap.artist, cachedCover);
+                android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
+                    TrackBannerView.widthPx(dw), TrackBannerView.heightPx(dw),
+                    android.view.WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+                lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+                lp.y = Math.round(16f * s);
+                lp.setTitle("K8HomeTrackBanner");
+                voiceWindows.addView(view, lp);
+                trackBanner = view;
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "track top banner attach failed", failure);
+                trackBanner = null;
+                return;
+            }
+        }
+        trackBanner.setNight(night);
+        trackBanner.update(snap.source, snap.title, snap.artist, cachedCover);
+    }
+
+    private void removeTrackBanner() {
+        mainHandler.removeCallbacks(trackBannerTimeout);
+        TrackBannerView v = trackBanner;
+        trackBanner = null;
+        if (v == null || voiceWindows == null) return;
+        try { voiceWindows.removeViewImmediate(v); } catch (RuntimeException ignored) { }
+    }
+
     @Override public void onDestroy() {
         destroyed = true;
         if (liveInstance == this) liveInstance = null;
         removeGuardVoiceOverlay();
+        removeTrackBanner();
         closeOemHeadset(oemHeadset);
         oemHeadset = null;
         oemHeadsetRef = null;

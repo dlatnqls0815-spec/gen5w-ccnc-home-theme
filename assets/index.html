@@ -2321,8 +2321,34 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 .legacy .bb-pill > * + * { margin-left: 10px; }
 .legacy button.detail-settings-row { display: block; text-align: left; }
 .legacy button.detail-settings-row > output { float: right; }
+/* 1.0.179 (이슈 #32): Chrome 30(.legacy)은 <button>에 flex가 먹지 않아 긴 설명(<small>)이 있는 행에서 float output이 글자와 겹쳤다.
+   .has-out 행은 오른쪽 output/화살표 자리를 비우고 세로 중앙에 고정한다. */
+button.detail-settings-row.has-out > span:first-child { -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; padding-right: 14px; }
+button.detail-settings-row.has-out > output { -webkit-flex-shrink: 0; flex-shrink: 0; white-space: nowrap; text-align: right; }
+.legacy button.detail-settings-row.has-out { position: relative; display: block; padding-right: 1.8vw; }
+.legacy button.detail-settings-row.has-out > span:first-child { display: block; padding-right: 14vw; }
+.legacy button.detail-settings-row.has-out > output { float: none; position: absolute; right: 1.8vw; top: 50%; margin-top: -0.9vw; max-width: 13.5vw; font-size: 1.2vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; margin-right: 0; }
+.legacy button.detail-settings-row.has-out:after { position: absolute; right: 0.2vw; top: 50%; margin-top: -0.9vw; padding-left: 0; }
 .legacy button.detail-settings-row.switch-row::before { display: inline-block; vertical-align: middle; }
 .legacy button.detail-settings-row.switch-row > span { vertical-align: middle; }
+/* 1.0.179 (이슈 #29): 8인치(1280x720)·12.3인치 공용 타이어 공기압 · 차량 상태 모달 */
+.tpms-modal { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 95; background: rgba(6, 9, 14, 0.84); text-align: center; }
+.tpms-modal[hidden] { display: none; }
+.tpms-card { position: relative; display: inline-block; width: 92%; max-width: 820px; margin-top: 38px; padding: 24px 28px 22px; background: #141820; border: 1px solid rgba(255,255,255,0.16); border-radius: 18px; color: #f2f5f9; text-align: left; box-sizing: border-box; }
+.tpms-head { overflow: hidden; margin-bottom: 16px; }
+.tpms-head h2 { float: left; margin: 0; font-size: 26px; font-weight: 700; line-height: 40px; }
+.tpms-head-btns { float: right; }
+.tpms-btn { display: inline-block; height: 40px; padding: 0 16px; margin-left: 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); color: #f2f5f9; font-size: 16px; font-weight: 600; cursor: pointer; }
+.tpms-btn.is-on { background: #269c8e; border-color: #3cc6b2; color: #fff; }
+.tpms-grid { overflow: hidden; margin-bottom: 14px; }
+.tpms-wheel { float: left; width: 48%; margin: 0 1% 12px; padding: 14px 18px; background: #1c222c; border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; box-sizing: border-box; }
+.tpms-wheel.is-warn { background: #3b2314; border-color: #ff8a3d; }
+.tpms-wheel-lbl { font-size: 16px; color: #aeb8c6; margin-bottom: 4px; }
+.tpms-wheel-val { font-size: 36px; font-weight: 700; line-height: 1.15; color: #ffffff; }
+.tpms-wheel-val span { font-size: 18px; font-weight: 600; color: #b5c0ce; margin-left: 6px; }
+.tpms-wheel.is-warn .tpms-wheel-val { color: #ffb37a; }
+.tpms-meta { font-size: 16px; color: #cfd8e3; padding: 10px 14px; background: rgba(255,255,255,0.05); border-radius: 10px; margin-bottom: 10px; }
+.tpms-note { font-size: 13px; color: #8c98a8; margin: 0; }
 .legacy .sl-tab, .legacy .sound-nav button { text-align: left; }
 /* Car (KitKat) home caption: fixed corners instead of flex, measured on the 0.4.47 car screenshot where the
    round keys were pushed past the card edge. */
@@ -5707,6 +5733,10 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169.legacy .settings-grid .set-card:nth-child(n + 7) { top: calc((100% - 17px) / 2 + 17px); }
 .ar169.legacy .set-card > div { top: 4vh; left: 3.467vh; right: 3.467vh; }
 .ar169.legacy .set-card-icon { right: 3.467vh; bottom: 3.467vh; }
+.ar169 button.detail-settings-row.has-out > span:first-child { min-width: 0; padding-right: 14px; }
+.ar169.legacy button.detail-settings-row.has-out { padding-right: 4.8vh; }
+.ar169.legacy button.detail-settings-row.has-out > span:first-child { padding-right: 37.333vh; }
+.ar169.legacy button.detail-settings-row.has-out > output { right: 4.8vh; top: 50%; margin-top: -2.4vh; max-width: 36vh; font-size: 3.2vh; margin-left: 0; margin-right: 0; }
 .ar169.legacy .hcard-caption { padding: 0; }
 .ar169.legacy .hcard-caption-main { left: 4.133vh; right: 38.667vh; top: 0; bottom: 0; height: auto; }
 .ar169.legacy .hcard-phone .hcard-caption-main { right: 4.133vh; }
@@ -6400,6 +6430,22 @@ button.detail-settings-row.switch-row .stock-row-note {
   </section>
 
   <div id="notice" class="notice" role="status" hidden></div>
+  <div id="tpms-modal" class="tpms-modal" role="dialog" aria-label="타이어 공기압 · 차량 상태" hidden>
+    <div class="tpms-card">
+      <div class="tpms-head">
+        <h2 id="tpms-title">타이어 공기압 · 차량 상태</h2>
+        <div class="tpms-head-btns">
+          <button type="button" class="tpms-btn" data-tpms-unit="psi">psi</button>
+          <button type="button" class="tpms-btn" data-tpms-unit="kPa">kPa</button>
+          <button type="button" class="tpms-btn" data-tpms-unit="bar">bar</button>
+          <button type="button" class="tpms-btn" id="tpms-close-btn">닫기</button>
+        </div>
+      </div>
+      <div class="tpms-grid" id="tpms-grid"></div>
+      <div class="tpms-meta" id="tpms-meta"></div>
+      <p class="tpms-note" id="tpms-note">※ 타이어 온도는 Gen5W 순정 TPMS CAN(0x03A1/0x0593)에 신호가 없어 공기압만 표시합니다.</p>
+    </div>
+  </div>
   <div id="call-card" class="call-card" role="dialog" aria-label="통화 정보" hidden>
     <div class="cc-ico" aria-hidden="true">
       <svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z"/></svg>
@@ -6518,6 +6564,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       { id: 'streaming', label: '음악 스트리밍', color: '#555', action: 'pkg:com.daudio.app.musicstreaming' },
       { id: 'voicememo', label: '음성 메모', color: '#6e5e4d', action: 'voicememo' },
       { id: 'weather', label: '날씨', color: '#555', action: 'stock-weather' },   // 1.0.9: 순정 날씨(Kia Connect) 앱, 기본 표시
+      { id: 'tpms', label: '타이어 공기압', color: '#4d6570', action: 'tpms-modal' },   // 1.0.179(#29): 8인치·12.3인치 공용 공기압/차량 상태
       // 기본 숨김 12개 (재배치 화면에서 눈 버튼으로 표시 전환 가능)
       { id: 'dmb', label: 'DMB', color: '#555', action: 'pkg:com.daudio.av.app.dmb' },
       { id: 'climate', label: '공조', color: '#4d6a70', action: 'climate-sheet' },
@@ -6587,7 +6634,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var searchRecent = [];
   var profileMode = 'detail';
   /* Switches that the native side owns: boot auto start and the bar over the stock navigation. */
-  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, quickWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true, mediaKeyHub:true, setupKeySettings:true, sideClimateMode:'off', callPopupMode:'banner', voiceOverlay:true };
+  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, quickWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true, mediaKeyHub:true, setupKeySettings:true, sideClimateMode:'off', callPopupMode:'banner', voiceOverlay:true, navAaSplitMode:'keep', trackPopupMode:'off' };
   var profileSelected = 0;
   var editingProfileName = false;
   var standbyClockOptions = false;
@@ -6770,8 +6817,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       return '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-opacity=".26" stroke-width="8" stroke-linecap="round"/>' +
         '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="3.2" stroke-linecap="round"/>';
     }
+    var socPct = typeof info.socPercent === 'number' && info.socPercent >= 0 && info.socPercent <= 100
+      ? Math.floor(info.socPercent) : -1;
     var soc = typeof info.soc === 'number' ? info.soc : -1;
-    var segments = soc < 0 ? -1 : soc <= 8 ? soc : Math.round(Math.min(100, soc) / 12.5);
+    var segments = socPct >= 0 ? Math.max(0, Math.min(8, Math.round(socPct / 12.5)))
+      : (soc < 0 ? -1 : soc <= 8 ? soc : soc <= 200 ? Math.max(0, Math.min(8, Math.round(Math.floor(soc / 2) / 12.5))) : -1);
     var cells = '';
     for (var i = 0; i < 8; i++) {
       cells += '<rect x="' + (167 + i * 6) + '" y="80" width="5" height="18" fill="' +
@@ -9691,6 +9741,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       ctx.moveTo(22, 31); ctx.arc(19, 31, 3, 0, Math.PI * 2);
     } else if (id === 'hev') {
       ctx.moveTo(37.5, 12); ctx.lineTo(23.5, 38); ctx.lineTo(34.5, 38); ctx.lineTo(30.5, 58); ctx.lineTo(46.5, 30); ctx.lineTo(35.5, 30); ctx.closePath();
+    } else if (id === 'tpms') {
+      ctx.arc(35, 35, 20, 0, Math.PI * 2);
+      ctx.moveTo(45, 35); ctx.arc(35, 35, 10, 0, Math.PI * 2);
+      ctx.moveTo(35, 25); ctx.lineTo(35, 37);
+      ctx.moveTo(35, 42); ctx.lineTo(35, 44);
     } else if (id === 'dmb') {
       ctx.rect(12, 25, 46, 30);
       ctx.moveTo(26, 15); ctx.lineTo(35, 25); ctx.lineTo(44, 15);
@@ -10308,8 +10363,97 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   }
 
+  /* 1.0.179 (이슈 #29): 8인치(1280x720)·12.3인치 공용 타이어 공기압 · 차량 상태 모달 */
+  var tpmsModalOpen = false;
+  var tpmsUnit = 'psi';
+  var tpmsBodyData = {};
+  function formatTpmsVal(psi, unit) {
+    if (typeof psi !== 'number' || !isFinite(psi) || psi <= 0) return '–';
+    if (unit === 'kPa') return String(Math.round(psi * 6.89476));
+    if (unit === 'bar') return (psi * 0.0689476).toFixed(1);
+    return String(Math.round(psi));
+  }
+  function renderTpmsModal() {
+    var grid = document.getElementById('tpms-grid');
+    var meta = document.getElementById('tpms-meta');
+    if (!grid || !meta) return;
+    var labels = ['앞 왼쪽 (FL)', '앞 오른쪽 (FR)', '뒤 왼쪽 (RL)', '뒤 오른쪽 (RR)'];
+    var arr = tpmsBodyData.tire || tpmsBodyData.tpms || [];
+    var warns = tpmsBodyData.tpmsWarn || [];
+    var html = '';
+    for (var i = 0; i < 4; i++) {
+      var v = typeof arr[i] === 'number' ? arr[i] : -1;
+      var w = warns[i] === 1;
+      html += '<div class="tpms-wheel' + (w ? ' is-warn' : '') + '">' +
+        '<div class="tpms-wheel-lbl">' + escapeText(labels[i]) + (w ? ' · 저압' : '') + '</div>' +
+        '<div class="tpms-wheel-val">' + escapeText(formatTpmsVal(v, tpmsUnit)) +
+        (v > 0 ? '<span>' + escapeText(tpmsUnit) + '</span>' : '') + '</div></div>';
+    }
+    grid.innerHTML = html;
+    var hy = tpmsBodyData.hy || hybridInfo || {};
+    var parts = [];
+    if (hy.isEv === true && typeof hy.socPercent === 'number' && hy.socPercent >= 0) {
+      parts.push('EV 배터리 ' + Math.floor(hy.socPercent) + '%');
+      var u = hy.rangeUnit === 'mi' ? ' mi' : ' km';
+      var r = (typeof hy.evRange === 'number' && hy.evRange > 0) ? hy.evRange : hy.totalRange;
+      if (typeof r === 'number' && r > 0) parts.push('주행 가능 ' + r + u);
+      if (typeof hy.chargeRemMin === 'number' && hy.chargeRemMin > 0) parts.push('충전 남은 시간 ' + hy.chargeRemMin + '분');
+    } else if (typeof tpmsBodyData.fuel === 'number' && tpmsBodyData.fuel >= 0) {
+      parts.push('연료 ' + Math.round(tpmsBodyData.fuel) + '%');
+    }
+    var dr = tpmsBodyData.door || [];
+    var openDoors = 0;
+    for (var d = 0; d < 4; d++) if (dr[d] === 1) openDoors++;
+    if (openDoors > 0) parts.push('문 열림 ' + openDoors + '곳');
+    if (tpmsBodyData.trunk === 1) parts.push('트렁크 열림');
+    if (tpmsBodyData.hood === 1) parts.push('보닛 열림');
+    if (tpmsBodyData.park === 1) parts.push('주차 브레이크');
+    meta.textContent = parts.length ? parts.join(' · ') : '주행 중 또는 차량 CAN 수신 시 타이어 공기압이 표시됩니다.';
+    var btns = document.querySelectorAll('#tpms-modal [data-tpms-unit]');
+    for (var b = 0; b < btns.length; b++) {
+      setClass(btns[b], 'is-on', btns[b].getAttribute('data-tpms-unit') === tpmsUnit);
+    }
+  }
+  function openTpmsModal() {
+    var modal = document.getElementById('tpms-modal');
+    if (!modal) return;
+    if (typeof closeAllModals === 'function') try { closeAllModals('tpms'); } catch (ignored) {}
+    tpmsModalOpen = true;
+    if (inVehicle && window.K8Host && window.K8Host.setVehicleBodyActive) {
+      try { window.K8Host.setVehicleBodyActive(true); } catch (ignored) {}
+    } else if (!inVehicle) {
+      tpmsBodyData = { tire: [36, 36, 35, 35], tpmsWarn: [0, 0, 0, 0], door: [0, 0, 0, 0], park: 1, hy: { isEv: true, socPercent: 78, evRange: 342, rangeUnit: 'km' } };
+    }
+    renderTpmsModal();
+    modal.hidden = false;
+  }
+  function closeTpmsModal() {
+    var modal = document.getElementById('tpms-modal');
+    tpmsModalOpen = false;
+    if (modal) modal.hidden = true;
+    if (inVehicle && window.K8Host && window.K8Host.setVehicleBodyActive) {
+      try { window.K8Host.setVehicleBodyActive(false); } catch (ignored) {}
+    }
+  }
+  (function bindTpmsModal() {
+    var modal = document.getElementById('tpms-modal');
+    if (!modal) return;
+    var closeBtn = document.getElementById('tpms-close-btn');
+    if (closeBtn) closeBtn.onclick = closeTpmsModal;
+    modal.onclick = function (ev) {
+      if (ev.target === modal) { closeTpmsModal(); return; }
+      var t = ev.target;
+      while (t && t !== modal && !t.getAttribute('data-tpms-unit')) t = t.parentNode;
+      if (t && t !== modal) {
+        tpmsUnit = t.getAttribute('data-tpms-unit') || 'psi';
+        renderTpmsModal();
+      }
+    };
+  })();
+
   function handleTileAction(tile) {
     if (tile.action === 'shortcut-add') { openShortcutManager(); return; }
+    if (tile.action === 'tpms-modal') { openTpmsModal(); return; }
     if (tile.action === 'themesettings') { state.slTab = 'theme'; navigateTo('screenlayout'); return; }   // 모드 화면의 테마 설정 탭
     if (inVehicle && tile.action === 'search') { host('nav-search'); return; }
     if (tile.action === 'navi' || tile.action === 'media' || tile.action === 'phone' ||
@@ -10776,7 +10920,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   // 1.0.157(이슈 #21): 순정 내비 위 창은 12.3인치(1920x720) 자리로만 만들어 8인치에서는 띄우지 않는다. 설정만 있고 안 나와 고장으로 보였다.
   function SMALL_SCREEN_NOTE() {
     return '<p class="sl-desc" id="small-screen-note">' +
-      i18nT('이 화면 크기(8인치)에서는 순정 내비 위 하단바·분할 화면·차량 상태 카드를 아직 지원하지 않습니다.') + '</p>';
+      i18nT('이 화면 크기(8인치)에서는 순정 내비 위 하단바·분할 화면을 아직 지원하지 않습니다.') + '</p>' +
+      '<button type="button" class="detail-settings-row" data-local="open-tpms"><span>' +
+      i18nT('타이어 공기압 · 차량 상태') + '<small class="stock-row-note">' +
+      i18nT('8인치에서도 4개 바퀴 공기압과 도어·EV 배터리 상태를 확인할 수 있습니다.') + '</small></span></button>';
   }
   function arL(k8, wide) { return isAr169() ? wide : k8; }
   function ccScale() { var sc = (shell.clientWidth || ccBaseW()) / ccBaseW(); return sc > 0 ? sc : 1; }
@@ -13765,6 +13912,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     setClass(box, 'has-pic', !!pic);
     box.style.backgroundImage = pic ? 'url("' + pic + '")' : '';
     box.innerHTML = pic ? '' : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20c1.5-4 12.5-4 14 0"/></svg>';
+    // 1.0.179 (이슈 #10 보강): 부팅 직후 프로필 사진이 늦게 도착하면 이름 폭을 즉시 재계산해 뒷부분 잘림을 막는다.
+    var dn = document.getElementById('driver-name');
+    if (dn) { dn.k8Fit = false; fitDriverName(); }
   }
   function fitDriverName() {
     var btn = document.getElementById('profile-btn'), name = document.getElementById('driver-name');
@@ -14232,11 +14382,16 @@ button.detail-settings-row.switch-row .stock-row-note {
     Object.keys(climateText).forEach(function (key) { readouts[key] = climateText[key]; });
     var num = function (value) { return typeof value === 'number' ? String(value) : ''; };
     readouts.hybridMode = typeof hybridInfo.mode === 'number' ? (HYBRID_MODE_NAMES[hybridInfo.mode] || '값 ' + hybridInfo.mode) : '';
-    readouts.hybridSoc = typeof hybridInfo.soc === 'number' ? (hybridInfo.soc <= 8 ? hybridInfo.soc + ' / 8칸' : hybridInfo.soc + '%') : '';
+    var hySocPct = typeof hybridInfo.socPercent === 'number' && hybridInfo.socPercent >= 0 && hybridInfo.socPercent <= 100
+      ? Math.floor(hybridInfo.socPercent)
+      : (typeof hybridInfo.soc === 'number' && hybridInfo.soc > 8 && hybridInfo.soc <= 200 ? Math.floor(hybridInfo.soc / 2) : -1);
+    readouts.hybridSoc = hySocPct >= 0 ? (hySocPct + '%')
+      : (typeof hybridInfo.soc === 'number' && hybridInfo.soc >= 0 && hybridInfo.soc <= 8 ? (hybridInfo.soc + ' / 8칸') : '');
     readouts.hybridMotorUse = num(hybridInfo.motorUse);
     readouts.hybridAvgFuel = hybridInfo.avgFuel > 0 ? (hybridInfo.avgFuel / 10).toFixed(1) + ' km/L' : '';
-    readouts.hybridTotalRange = typeof hybridInfo.totalRange === 'number' && hybridInfo.totalRange > 0 ? hybridInfo.totalRange + ' km' : '';
-    readouts.hybridGasRange = typeof hybridInfo.gasRange === 'number' && hybridInfo.gasRange > 0 ? hybridInfo.gasRange + ' km' : '';
+    var hyRangeUnit = hybridInfo.rangeUnit === 'mi' ? ' mi' : ' km';
+    readouts.hybridTotalRange = typeof hybridInfo.totalRange === 'number' && hybridInfo.totalRange > 0 ? hybridInfo.totalRange + hyRangeUnit : '';
+    readouts.hybridGasRange = typeof hybridInfo.gasRange === 'number' && hybridInfo.gasRange > 0 ? hybridInfo.gasRange + hyRangeUnit : '';
     readouts.hybridReady = hybridInfo.ready === 1 ? '켜짐' : hybridInfo.ready === 0 ? '꺼짐' : '';
     var arr = function (list, i) { return list && typeof list[i] === 'number' && list[i] >= 0 ? list[i] : null; };
     var eco = arr(hybridInfo.myDrive, 0);
@@ -14519,7 +14674,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'standby') return ['standby', langK, state.standbyMode, state.standbyClock, standbyClockOptions ? 1 : 0].join('|');
     if (tab === 'theme') return ['theme', langK, state.seasonTheme, state.themeLightMode, resolvedThemeTone(), state.separateThemes ? 1 : 0, state.dayTheme, state.nightTheme, state.cardStyle, state.bgMode, state.warmth.enabled ? 1 : 0, state.warmth.level, state.warmth.start, state.warmth.end, themePickerOpen ? 1 : 0].join('|');
     if (tab === 'buttons') return ['buttons', langK, flags.autoStart ? 1 : 0, flags.customKeyHome ? 1 : 0, flags.mediaKeyHub ? 1 : 0, flags.setupKeySettings ? 1 : 0, state.touchBeep ? 1 : 0].join('|');
-    if (tab === 'navbar') return ['navbar', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.navBar ? 1 : 0, flags.navBarAlways ? 1 : 0, flags.corners ? 1 : 0, flags.sideClimateMode || 'off', flags.callPopupMode || 'banner', flags.voiceOverlay ? 1 : 0].join('|');
+    if (tab === 'navbar') return ['navbar', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.navBar ? 1 : 0, flags.navBarAlways ? 1 : 0, flags.corners ? 1 : 0, flags.sideClimateMode || 'off', flags.callPopupMode || 'banner', flags.voiceOverlay ? 1 : 0, flags.navAaSplitMode || 'keep', flags.trackPopupMode || 'off'].join('|');
     if (tab === 'media') return ['media', langK, flags.lyrics ? 1 : 0, lyrPreNoteText(), lyrPreButton('short')].join('|');
     if (tab === 'profile') return ['profile', langK, langPickerOpen ? 1 : 0, clockUses24Hours() ? 1 : 0, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
     if (tab === 'advanced') return ['advanced', langK, flags.quickWrite ? 1 : 0, flags.soundWrite ? 1 : 0, flags.blackBox !== false ? 1 : 0, flags.driveLog ? 1 : 0].join('|');
@@ -14736,10 +14891,14 @@ button.detail-settings-row.switch-row .stock-row-note {
           body += switchRow('data-host="nav-bar-toggle"', 'theme-nav-bar', '내비에 ccNC 하단바 표시', flags.navBar) +
             switchRow('data-host="nav-bar-always-toggle"', 'theme-nav-bar-always', '내비에서 하단바 항상 표시', flags.navBarAlways,
               '순정 내비에서 하단바를 늘 보입니다. 지도를 누르면 나오는 목적지 설정·위치 저장 등의 단추는 하단바에서 누릅니다.') +
-            '<button type="button" class="detail-settings-row" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">분할 화면을 열면 오른쪽에 세로 공조바를 띄우고 하단바 폭을 맞춥니다(또는 HMG 공조바 연동).</small></span><output id="theme-side-climate">' +
+            '<button type="button" class="detail-settings-row has-out" data-no-switch="1" data-host="side-climate-toggle"><span>지도 사이드 공조바 · 하단바 정렬<small class="stock-row-note">분할 화면을 열면 오른쪽에 세로 공조바를 띄우고 하단바 폭을 맞춥니다(또는 HMG 공조바 연동).</small></span><output id="theme-side-climate">' +
             i18nT(flags.sideClimateMode === 'rail' ? '공조바 + 정렬' : flags.sideClimateMode === 'align' ? 'HMG 연동 정렬' : '꺼짐') + '</output></button>' +
-            '<button type="button" class="detail-settings-row" data-host="call-popup-mode-toggle"><span>전화 수신·발신 표시<small class="stock-row-note">위쪽 배너(받기·끊기) · 분할 화면 전체 · HMG 위젯 사용을 순환합니다.</small></span><output id="theme-call-popup-mode">' +
+            '<button type="button" class="detail-settings-row has-out" data-no-switch="1" data-host="call-popup-mode-toggle"><span>전화 수신·발신 표시<small class="stock-row-note">위쪽 배너(받기·끊기) · 분할 화면 전체 · HMG 위젯 사용을 순환합니다.</small></span><output id="theme-call-popup-mode">' +
             i18nT(flags.callPopupMode === 'split' ? '분할 화면 전체' : flags.callPopupMode === 'off' ? 'HMG 위젯 사용' : '위쪽 배너(받기·끊기)') + '</output></button>' +
+            '<button type="button" class="detail-settings-row has-out" data-no-switch="1" data-host="nav-aa-split-mode-toggle"><span>내비·AA 분할화면 자동 전환<small class="stock-row-note">순정 내비와 안드로이드 오토 왕복 시 분할화면 상태를 자동 적용합니다.</small></span><output id="theme-nav-aa-split">' +
+            i18nT(flags.navAaSplitMode === 'navi-full-aa-split' ? '내비 전체 · AA 분할' : flags.navAaSplitMode === 'remember' ? '각각 기억' : '유지 (기본)') + '</output></button>' +
+            '<button type="button" class="detail-settings-row has-out" data-no-switch="1" data-host="track-popup-mode-toggle"><span>곡 변경 상단 팝업<small class="stock-row-note">순정 우측 팝업을 차단하고 상단에 ccNC 스타일 곡 변경 배너를 띄웁니다.</small></span><output id="theme-track-popup">' +
+            i18nT(flags.trackPopupMode === 'top' ? '상단 팝업 표시' : '우측 차단만') + '</output></button>' +
             switchRow('data-host="voice-overlay-toggle"', 'theme-voice-overlay', '음성명령 상단 팝업', flags.voiceOverlay,
               '음성인식 시작·인식 중 지도 위 상단 가운데에 알약 팝업을 표시하고, 결과 목록부터는 순정 화면으로 양보합니다.');
         }
@@ -14806,6 +14965,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         while (b && b !== panel && b.tagName !== 'BUTTON') b = b.parentNode;
         if (!b || b === panel) return;
         var local = b.getAttribute('data-local');
+        if (local === 'open-tpms') { openTpmsModal(); return; }
         if (local === 'backup' || local === 'restore') appearanceBackup(local === 'restore', b);
         else if (b.getAttribute('data-host')) host(b.getAttribute('data-host'));
         else if (b.getAttribute('data-lang-pick')) {
@@ -15377,9 +15537,17 @@ button.detail-settings-row.switch-row .stock-row-note {
           }
         }
       } else if (active.id === 'energy') {
+        var isEvCar = hybridInfo.isEv === true;
+        var evPct = typeof hybridInfo.socPercent === 'number' && hybridInfo.socPercent >= 0 ? Math.floor(hybridInfo.socPercent) : -1;
+        var evU = hybridInfo.rangeUnit === 'mi' ? ' mi' : ' km';
+        var evRng = typeof hybridInfo.evRange === 'number' && hybridInfo.evRange > 0 ? hybridInfo.evRange : (typeof hybridInfo.totalRange === 'number' && hybridInfo.totalRange > 0 ? hybridInfo.totalRange : -1);
         var hasMode = typeof hybridInfo.mode === 'number';
-        var energyCard = statusCard(box, 'energy', hasMode ? (HYBRID_MODE_NAMES[hybridInfo.mode] || '상태 ' + hybridInfo.mode) : '에너지 흐름 대기',
-          hasMode ? vehicleLabels(vehicleInfo).carDriveMode && '주행 모드 ' + vehicleLabels(vehicleInfo).carDriveMode || '' : '순정 하이브리드 정보를 받으면 표시합니다.', '차량 정보', function () { openStockSetting('settings-car', '차량'); });
+        var enTitle = isEvCar && evPct >= 0 ? ('배터리 ' + evPct + '%')
+          : (hasMode ? (HYBRID_MODE_NAMES[hybridInfo.mode] || '상태 ' + hybridInfo.mode) : '에너지 흐름 대기');
+        var enSub = isEvCar
+          ? [evRng > 0 ? ('주행 가능 ' + evRng + evU) : '', hybridInfo.chargeRemMin > 0 ? ('충전 남은 시간 ' + hybridInfo.chargeRemMin + '분') : ''].filter(Boolean).join(' · ')
+          : (hasMode ? vehicleLabels(vehicleInfo).carDriveMode && '주행 모드 ' + vehicleLabels(vehicleInfo).carDriveMode || '' : '순정 하이브리드 정보를 받으면 표시합니다.');
+        var energyCard = statusCard(box, 'energy', enTitle, enSub, '차량 정보', function () { openStockSetting('settings-car', '차량'); });
         energyCard.classList.add('split-live-state');
         var flow = document.createElement('div');
         flow.className = 'hybrid-flow-wrap';
@@ -15391,12 +15559,15 @@ button.detail-settings-row.switch-row .stock-row-note {
         var c = vehicleLabels(vehicleInfo);
         var warn = [c.carDoor === '열림' ? '문 열림' : '', c.carTrunk === '열림' ? '트렁크 열림' : '',
           c.carHood === '열림' ? '후드 열림' : '', c.carWindows && c.carWindows !== '모두 닫힘' ? '창문 ' + c.carWindows : ''].filter(Boolean);
-        var range = typeof hybridInfo.totalRange === 'number' && hybridInfo.totalRange > 0 ? hybridInfo.totalRange + ' km' : '';
-        var lines = [c.carDriveMode && c.carDriveMode + ' 모드', c.carFuel && '연료 ' + c.carFuel, range && '주행 가능 ' + range, c.carTrip && '구간 ' + c.carTrip,
+        var uLbl = hybridInfo.rangeUnit === 'mi' ? ' mi' : ' km';
+        var evSocC = hybridInfo.isEv === true && typeof hybridInfo.socPercent === 'number' && hybridInfo.socPercent >= 0 ? Math.floor(hybridInfo.socPercent) : -1;
+        var rngNum = hybridInfo.isEv === true && typeof hybridInfo.evRange === 'number' && hybridInfo.evRange > 0 ? hybridInfo.evRange : hybridInfo.totalRange;
+        var range = typeof rngNum === 'number' && rngNum > 0 ? rngNum + uLbl : '';
+        var lines = [evSocC >= 0 ? ('배터리 ' + evSocC + '%') : '', c.carDriveMode && c.carDriveMode + ' 모드', c.carFuel && '연료 ' + c.carFuel, range && '주행 가능 ' + range, c.carTrip && '구간 ' + c.carTrip,
           c.carEconomy && '평균 ' + c.carEconomy].filter(Boolean);
-        statusCard(box, 'car', warn.length ? warn.join(' · ') : lines.length ? (c.carFuel ? '연료 ' + c.carFuel : lines[0]) : '차량 정보 대기',
+        statusCard(box, 'car', warn.length ? warn.join(' · ') : lines.length ? (evSocC >= 0 ? '배터리 ' + evSocC + '%' : c.carFuel ? '연료 ' + c.carFuel : lines[0]) : '차량 정보 대기',
           lines.join(' · ') || '순정 차량 서비스에서 값을 받으면 표시합니다.', '차량 정보',
-          function () { openStockSetting('settings-car', '차량'); }).classList.add('split-live-state');
+          function () { openTpmsModal(); }).classList.add('split-live-state');
       } else if (active.id === 'weather') {
         // 1.0.19: 시안 A(GPT) — 순정 날씨 코드(0~40, docs/날씨코드.md) 선 아이콘 + 큰 기온. 탭하면 순정 날씨 앱.
         weatherSplitCard(box, weatherInfo, climateInfo);
@@ -17208,16 +17379,23 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (wasShown !== map2dState.shown) discardOldMapSnapshot();
       syncMap2dRow();
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem, driveLog) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem, driveLog, navAaSplitMode, trackPopupMode) {
       var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel, oldProblem = flags.splitProblem;
       var scMode = sideClimateMode === 'rail' || sideClimateMode === true ? 'rail' : sideClimateMode === 'align' ? 'align' : 'off';
       var cpMode = callPopupMode === 'split' ? 'split' : callPopupMode === 'off' ? 'off' : 'banner';
+      var naMode = navAaSplitMode === 'navi-full-aa-split' || navAaSplitMode === 'remember' ? navAaSplitMode : 'keep';
+      var tpMode = trackPopupMode === 'top' ? 'top' : 'off';
       flags = { autoStart:autoStart === true, navBar:navBar === true, corners:corners === true, naviSkin:naviSkin === true,
         stockWrite:stockWrite === true, soundWrite:soundWrite === true, quickWrite:quickWrite !== false,
         customKeyHome:customKeyHome === true, navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false,
         mediaKeyHub:mediaKeyHub !== false, setupKeySettings:setupKeySettings !== false, extensionBar:extensionBar === true,
         extensionPanel:extensionPanel === true, sideClimateMode:scMode,
-        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false, splitProblem:splitProblem || 0, driveLog:driveLog === true };
+        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false, splitProblem:splitProblem || 0, driveLog:driveLog === true,
+        navAaSplitMode:naMode, trackPopupMode:tpMode };
+      var naOut = document.getElementById('theme-nav-aa-split');
+      if (naOut) naOut.textContent = i18nT(naMode === 'navi-full-aa-split' ? '내비 전체 · AA 분할' : naMode === 'remember' ? '각각 기억' : '유지 (기본)');
+      var tpOut = document.getElementById('theme-track-popup');
+      if (tpOut) tpOut.textContent = i18nT(tpMode === 'top' ? '상단 팝업 표시' : '우측 차단만');
       qcState.quickWrite = flags.quickWrite;
       qcState.soundWrite = flags.soundWrite;
       if (!flags.quickWrite) { qcLock.bright = 0; qcLock.brightAuto = 0; qcLock.nvoice = 0; qcLock.neffect = 0; }
@@ -17341,6 +17519,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       else syncCoverSkel();
     },
     hasCover: function () { return !!(mediaCover || requestedCover || (pendingCover && isValidCoverUri(pendingCover.uri))); },
+    bodyChanged: function (json) {
+      tpmsBodyData = parseHostJson(json, {});
+      if (tpmsModalOpen) renderTpmsModal();
+    },
     coverArtChanged: function (uri, station) {   // station = 라디오 방송국 그림(네이티브가 안다: 이 화면의 음원 값은 한 박자 늦다)
       uri = uri || '';
       station = !!station;

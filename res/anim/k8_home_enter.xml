@@ -2,10 +2,10 @@
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:shareInterpolator="false"
     android:zAdjustment="top">
-    <!-- 2026-12-02: scale 제거, 빠른 창 페이드 후 HomeActivity 네이티브 web 10px 미세 슬라이드·긴 감속 실행 -->
+    <!-- 1.0.179(#32): 홈 복귀 시 배경 비침·딜레이 제거를 위해 불투명 짧은 전환만 사용 -->
     <alpha
-        android:fromAlpha="0.0"
+        android:fromAlpha="0.92"
         android:toAlpha="1.0"
-        android:duration="100"
+        android:duration="60"
         android:interpolator="@android:interpolator/decelerate_cubic" />
 </set>

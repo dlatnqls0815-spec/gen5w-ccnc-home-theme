@@ -1,5 +1,32 @@
 # K8 Gen5W 홈
 
+## 1.0.179 (versionCode 408 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 전기차 배터리(ccNC for Gen5W `HEVManager`) · #30/#32/#10/#11/#29/#34 일괄 수정 (2026-12-26)
+- **1) 전기차 배터리 잔량 표시 (#30 버그 1 — ccNC for Gen5W `HEVManager` 읽기 전용 반영)**:
+  - `src/io/github/k8home/StockHybrid.java`: `HEVManager.getHEVStatus(flag)` 리플렉션/리스너에 `DISPLAY_SOC(0x19)`(0.5% 단위 `0..200` → 계기판과 동일한 `raw / 2` 정수 버림, 50% 이하 2배 오표기 방지), `ELECTRIC_DTE(0x9)`, `TOTAL_DTE(0xb)`, `TRIP_UNIT(0xc, ==2 mi)`, `CHARGE_STATE(0x7)`, `CHARGING_REM_TIME(0x15, 1..6000분)`, `TARGET_SOC_SLOW(0x22)`/`TARGET_SOC_QUICK(0x23)`(1..99%), `FAST_CHARGING(0x28)`, `STD_CHA(0x1c)`, `CAPACITY(0x35, 500..100000 → *2 Wh)` 전체 추가 및 EV/PHEV 판별 가드(`isEvVehicle`/`evDisplaySoc`, 하이브리드·내연기관 미영향).
+  - `src/io/github/k8home/NavBarService.java`, `assets/navbar.html`, `assets/index.html`, `assets/split_panel.html`, `src/io/github/k8home/VehicleRenderer.java`: 내비 하단바(`K8NavBarView.ev()`)가 ExSL 도착 SOC 미수신 시 `HEVManager` EV `socPercent`를 자동 연동해 도착시간↔잔여시간 전환 시 배터리 잔량(%)을 표시하고, 홈 에너지/차량 카드·분할 하이브리드/차량 상태 화면의 50% 이하 2배 오표기 수정 및 EV 배터리·주행가능거리·충전 정보 표시 추가.
+- **2) #30 버그 2 — 프로필/배경 사진 선택기 미설치("사진선택 앱이 없다") 해결**:
+  - `src/io/github/k8home/BuiltInPhotoPicker.java` (신규), `HomeActivity.java`: 외부 `ACTION_GET_CONTENT` 앱이 없을 때 자체 내장 이미지 선택기(기본 초기화 + 순정/내장 아바타 + `/sdcard`·USB `.jpg/.png/.webp` 백그라운드 스캔·썸네일 미리보기) 자동 실행.
+- **3) #30 개선 1 — 내비 ↔ 안드로이드 오토 왕복 시 분할화면 상태 기억/고정 옵션**:
+  - `ThemePrefs.java`, `CornerService.java`, `HomeActivity.java`, `assets/index.html`, `assets/i18n.js`: `내비·AA 분할화면 자동 전환`(`유지 (기본)` / `내비 전체 · AA 분할` / `각각 기억`) 추가. 기본값은 `유지`로 기존 동작 불변.
+- **4) #30 개선 3 — 순정 우측 팝업 차단 + 상단 ccNC 곡 알림 배너 대체 옵션**:
+  - `src/io/github/k8home/TrackBannerView.java` (신규), `PopupGuardService.java`, `ThemePrefs.java`, `HomeActivity.java`, `assets/index.html`: `곡 변경 상단 팝업`(`우측 차단만` 기본 / `상단 팝업 표시`) 옵션 추가. 옵션 활성화 시 우측 순정 팝업을 차단하고 상단 가운데에 터치 투과 ccNC 배너(소스 뱃지·캐시 앨범 아트·곡명·가수, 12.3인치·8인치 자동 스케일)를 3.5초 표시.
+- **5) #32 — 홈 복귀 배경 비침·버벅임/딜레이, 설정 글자 겹침, 음성 팝업 잔류 수정**:
+  - `HomeActivity.java`, `res/anim/k8_home_enter.xml`: `onStop()`의 `web.setAlpha(0.01f)` + 10px 슬라이드(`340ms+480ms` 폴백) 제거하고 불투명(`1f`)·원위치(`0f`)·60ms 전환으로 전환해 홈 복귀 중 배경 비침과 Chrome 30 전체 화면 알파 합성 딜레이 제거.
+  - `assets/index.html`: Chrome 30(`.legacy`) `<button>` flex 미지원으로 긴 설명 행(`전화 수신·발신 표시`, `지도 사이드 공조바` 등)에서 `output`이 겹치던 문제에 `.has-out` + `data-no-switch="1"` 절대 우측 정렬 적용(Playwright 4개 행 0px 겹침 실측 확인).
+  - `PopupGuardService.java`: `VOICE_END_ACTIONS`에 `com.mobis.intent.action.VR_FINISH`, `com.hkmc.intent.action.end_dialog_vr` 추가해 음성 명령 종료 후 팝업 20초 잔류 해소.
+- **6) #10 — 프로필 이름 잘림 보강 & N+1 사진 밀림 확인**:
+  - `HeadUnitInfo.profileImage()`(imgId 5..12 → imgId-1) 및 `fitDriverName()` 이미 반영 상태 확인 + `assets/index.html` `updateProfileButton()`에서 부팅 후 프로필 사진 늦은 도착 시 `fitDriverName()` 즉시 재실행 보강.
+- **7) #11 — 카플레이 핸들 키 곡 넘김 시 제목/가수 고정(CN7 2024) 수정**:
+  - `StockMedia.java`, `PopupGuardService.java`: CarPlay/AA 방송에서 `update_key`가 시간 비트만 포함하더라도 비어 있지 않고 달라진 `filename`/`artist_name`은 즉시 수용(`projTitleChanged`/`projArtistChanged`), 제목 동일 상태에서 재생 위치 초기화·길이 변경 감지 시 `StockMedia.REQUEST` 재요청(2초 쿨다운).
+- **8) #29 — 8인치(1280×720) 타이어 공기압·차량 상태 메뉴 추가**:
+  - `HomeActivity.java` (`setVehicleBodyActive` 온디맨드 `StockBody`), `assets/index.html` (`타이어 공기압` 앱 타일 + 8인치 `ccNC 테마 설정` 버튼 → `#tpms-modal` 4바퀴 공기압 `psi`/`kPa`/`bar` 전환·저압 경고·EV 배터리·도어 표시). *(타이어 온도는 Gen5W 순정 CAN `0x03A1`/`0x0593` 프레임에 신호가 없어 미지원 명시.)*
+- **9) #34 — DMB 시청 시 방송국 이미지 로고 표시**:
+  - `StockRadio.java` (`dmbLogo`/`dmbLogoDrawable`), `HomeActivity.java`, `NavBarService.java`: DMB 채널명(`KBS`/`MBC`/`SBS`/`EBS`/`YTN`/`CBS`/`TBS`/`TBN` 등 24개 방송사)을 순정 `HKMC_Radio` PNG 로고 URL로 매핑해 홈 미디어 카드·하단바 썸네일·분할화면에 자동 표시.
+- **검증 결과 (PC + `D:\AVN5W` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 단위·가드·Playwright 전항목 통과**: `test_v179_fixes` (**44/44**), `test_v178_fixes`, `test_vehicle_polling`, `test_resilience_pack`, `test_radio_info`, `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` (**276 규칙**), `bar_guard` (**32/32**), `top_status_check`, `BLACKBOX_OK 19 (67/67)`, `STATIC_SAFETY_OK (100 files)`, `I18N_AND_SHEETS_OK (890)`, Playwright(`01-navbar-settings-legacy-pc.png` 0px 겹침, `02-tpms-8inch-pc.png` 8인치 TPMS 모달, `03-ev-navbar-pc.png` EV 45% 전환).
+  - **5W ARM 에뮬레이터(`D:\AVN5W`)**: `1.0.179 (code 408)` 설치·실행, CarPlay `update_key=0x10` 곡 전환·`VR_FINISH`·DMB `KBS STAR` 브로드캐스트 무크래시 확인(`FATAL EXCEPTION`/`ANR` 0건, `QEMU_LEFT: 0`).
+  - **실차 미확인**: 실차 EV `HEVManager` 잔량/충전값, USB 사진 선택, AA↔내비 분할 자동 전환, 상단 곡 배너, CN7 CarPlay 핸들 키 곡 넘김, 8인치 실차 TPMS, DMB 실차 방송국 로고는 실차 확인 필요.
+
 ## 1.0.178 (versionCode 407 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 3-AI 합동 재부팅 BT 앨범 표지 다층 보완 · 이니셜D 미디어 왼쪽 선 안정화 · AA/CarPlay 팝업 상단 밀착 · 에르고 모션 시트 4기능 팝업 · 상단 시스템 배너 우측 팝업 전환 (2026-12-26)
 - **1) 재부팅 후 블루투스 음악 앨범 사진 미표시 다층 보완 (GPT + Claude-2 + Gemini 3-AI 합동 분석 반영)**:
   - **핵심 원인**: `/mnt/bt_cover_art`는 1MB `tmpfs`라 재부팅 시 비워지고, 순정 `AvrcpControllerService`가 표지 수신 **5초(`0x1388`ms) 뒤 파일을 삭제**하며 `BluetoothPlayerManager`는 같은 그림을 곡당 1회만 방송(`p1 == jv` 비교로 재요청 무시). 홈 앱 부팅 지연(22초 등)으로 그 순간을 놓치면 1.0.176 탐색 확장만으로 되찾을 수 없었음(원인 A). 또한 폰의 BIP 전송 실패(`0B noread`, 원인 B) 구분 로그가 부족했음.

@@ -63,6 +63,9 @@ public final class CornerService extends Service {
     private Handler pollWorker;
     // Elapsed-time marks; 0 = not shown. A missed close broadcast expires after the limit below.
     private long keyboardAt, voiceAt, navBarRetryAt;
+    // 1.0.179 (이슈 #30 개선 1): 내비 ↔ Android Auto 왕복 시 분할화면 상태 기억/고정용 존 추적(0 기타, 1 내비, 2 AA).
+    private int lastSplitZone;
+    private long lastSplitApplyAt;
     // 하단바 재시작 간격: 3초 → 0.8초(2026-12-01). 음성 인식이 끝나거나 순정이 지도·길안내 시작을 알리면 기다리지 않고 바로 본다.
     private static final long NAV_BAR_RETRY_MS = 800;
     private StockRoute route;
@@ -97,9 +100,12 @@ public final class CornerService extends Service {
     static void sync(Context context) {
         Intent intent = new Intent(context, CornerService.class);
         try {
-            // 모서리 버튼이 꺼져 있어도 내비 하단바가 켜져 있으면 돈다(MAP·NAV 버튼으로 연 내비에 하단바 켜기).
-            if (ThemePrefs.corners(context) || ThemePrefs.navBar(context)) context.startService(intent);
-            else context.stopService(intent);
+            // 모서리 버튼·내비 하단바·내비/AA 분할 자동 전환 중 하나라도 켜져 있으면 감시 서비스를 유지한다.
+            if (ThemePrefs.corners(context) || ThemePrefs.navBar(context) || !"keep".equals(ThemePrefs.navAaSplitMode(context))) {
+                context.startService(intent);
+            } else {
+                context.stopService(intent);
+            }
         } catch (RuntimeException failure) {
             Log.w(TAG, "Corner service unavailable", failure);
         }
@@ -180,7 +186,8 @@ public final class CornerService extends Service {
             if (!running) return;
             final boolean cornersOn = ThemePrefs.corners(CornerService.this);
             final boolean navBarOn = ThemePrefs.navBar(CornerService.this);
-            if (!cornersOn && !navBarOn) {
+            final String splitMode = ThemePrefs.navAaSplitMode(CornerService.this);
+            if (!cornersOn && !navBarOn && "keep".equals(splitMode)) {
                 handler.post(new Runnable() {
                     @Override public void run() {
                         Log.i(TAG, "corners and nav bar off: stop watcher");
@@ -191,6 +198,9 @@ public final class CornerService extends Service {
             }
             final ComponentName top = StockNavigation.foreground(CornerService.this);
             final boolean screen = screenOn();
+            if (screen && !rearView && !"keep".equals(splitMode) && top != null) {
+                syncNavAaSplitOffUi(splitMode, top);
+            }
             final boolean onHome = screen && top != null && getPackageName().equals(top.getPackageName());
             if (onHome && !attached && !rearView) {
                 if (steadyHomePolls < 4) steadyHomePolls++;
@@ -228,6 +238,57 @@ public final class CornerService extends Service {
             && keysReady && mediaReady && screen && allowed(top);
         if (want && !attached) attach();
         else if (!want && attached) detach();
+    }
+
+    /** 1.0.179 (이슈 #30 개선 1): 내비(com.mnsoft.navi) ↔ Android Auto(com.google.android.projection.sink) 전환 시 분할 상태 복원/고정. */
+    static int splitZoneForPackage(String pkg) {
+        if (pkg == null) return 0;
+        if ("com.mnsoft.navi".equals(pkg)) return 1;
+        if (pkg.startsWith("com.google.android.projection")) return 2;
+        return 0;
+    }
+
+    private void syncNavAaSplitOffUi(String mode, ComponentName top) {
+        if (recent(keyboardAt) || recent(voiceAt) || PopupGuardService.isCallActive(this)) return;
+        int zone = splitZoneForPackage(top.getPackageName());
+        if (zone == 0) return;
+        Object mgr = MediaKeys.splitScreenManager(this);
+        if (mgr == null) return;
+        Boolean curOn = null;
+        try {
+            Object raw = mgr.getClass().getMethod("isSplitScreenOn", boolean.class).invoke(mgr, false);
+            if (raw instanceof Boolean) curOn = (Boolean) raw;
+        } catch (Exception | LinkageError ignored) { }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (zone == lastSplitZone) {
+            // 같은 화면에 머무는 동안 사용자가 분할을 켜거나 껐다면 remember 모드에 기록한다.
+            if ("remember".equals(mode) && curOn != null && now - lastSplitApplyAt > 1800L) {
+                if (zone == 1 && ThemePrefs.savedNavSplit(this) != (curOn ? 1 : 0)) {
+                    ThemePrefs.setSavedNavSplit(this, curOn);
+                } else if (zone == 2 && ThemePrefs.savedAaSplit(this) != (curOn ? 1 : 0)) {
+                    ThemePrefs.setSavedAaSplit(this, curOn);
+                }
+            }
+            return;
+        }
+        int prevZone = lastSplitZone;
+        lastSplitZone = zone;
+        if (prevZone == 0 || now - lastSplitApplyAt < 1200L) return;
+        Boolean desired = null;
+        if ("navi-full-aa-split".equals(mode)) {
+            desired = Boolean.valueOf(zone == 2);
+        } else if ("remember".equals(mode)) {
+            int saved = zone == 1 ? ThemePrefs.savedNavSplit(this) : ThemePrefs.savedAaSplit(this);
+            if (saved >= 0) desired = Boolean.valueOf(saved == 1);
+        }
+        if (desired == null || (curOn != null && curOn.equals(desired))) return;
+        try {
+            mgr.getClass().getMethod("requestSplitScreenOn", boolean.class, boolean.class).invoke(mgr, desired, true);
+            lastSplitApplyAt = now;
+            Log.i(TAG, "nav-aa split policy (" + mode + ") zone=" + zone + " -> split=" + desired);
+        } catch (Exception | LinkageError failure) {
+            Log.w(TAG, "nav-aa split apply failed: " + failure.getClass().getSimpleName());
+        }
     }
 
     static void notifyLanguageChanged(Context context) {

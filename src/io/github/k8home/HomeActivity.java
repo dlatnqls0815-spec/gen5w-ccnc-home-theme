@@ -617,6 +617,11 @@ public class HomeActivity extends Activity {
     private StockMapPreview splitMapPreview;
     private boolean splitFrameReady;
     private volatile boolean activityResumed;   // projection 스레드도 읽음
+    private static volatile boolean sHomeResumed;
+    static boolean isHomeResumed() { return sHomeResumed; }
+    private StockBody homeBody;
+    private boolean homeBodyActive;
+    private String lastHomeBodyJson = "";
     private boolean mapFrameReady;
     // 테마가 가려졌다 다시 앞에 오면 웹 화면(카드·지도 스냅샷)보다 라이브 지도(TextureView)가 먼저 비쳐
     // 지도만 따로 켜지는 것처럼 보였다(2026-12-01). 웹이 한 번 그려졌다고 알리면(revealMap) 스냅샷 위로 페이드해 붙인다.
@@ -1609,6 +1614,8 @@ public class HomeActivity extends Activity {
     @Override protected void onPause() {
         SplitExtension.forget(extensionChanged);
         activityResumed = false;
+        sHomeResumed = false;
+        if (homeBody != null) homeBody.stop();
         Trace.put("홈 화면", "가려짐");
         touchingHome = false;
         uiHandler.removeCallbacks(warmBarWhenIdle);
@@ -1642,6 +1649,8 @@ public class HomeActivity extends Activity {
         SplitExtension.listen(extensionChanged);
         SplitExtension.refreshAsync(this);   // 1.0.142: 홈 복귀 프레임에서 파일·바인더 조회를 빼고 배경에서 확인
         activityResumed = true;
+        sHomeResumed = true;
+        if (homeBodyActive && homeBody != null) homeBody.start();
         if (olderHome != null) {   // 첫 화면이 뜬 뒤 한가할 때 닫는다
             uiHandler.removeCallbacks(closeOlderHome);
             uiHandler.postDelayed(closeOlderHome, 2500);
@@ -1785,10 +1794,13 @@ public class HomeActivity extends Activity {
         mapSlot.setAlpha(0f);
         syncMapFrame();   // 돌아오면 지도가 다시 보일 때까지 로딩 표시
         cancelResumeAnim();
-        if (pageReady && web != null) {
-            resumeAnimArmed = true;
-            web.setAlpha(0.01f);   // 시각적 순흑(#000)이면서 Android 4.4 WebView rAF 유지
-            web.setTranslationY(RESUME_SLIDE_PX);
+        // 1.0.179 (이슈 #32 홈 복귀 배경 비침·버벅임/딜레이 수정):
+        // 기존 web.setAlpha(0.01f) + 10px 슬라이드(340ms+480ms 폴백)는 홈 복귀 중 반투명 WebView 뒤로 배경이 비치고
+        // Android 4.4 1920x720 전체 WebView 알파 합성으로 딜레이·버벅임을 유발했다. 불투명(1f)·원위치(0f)를 유지한다.
+        resumeAnimArmed = false;
+        if (web != null) {
+            web.setAlpha(1f);
+            web.setTranslationY(0f);
         }
         // 곡 정보·표지는 비우지 않는다: 돌아오면 onStart 의 StockMedia.REQUEST 로 순정이 지금 곡을 다시 보낸다.
         // 전엔 비웠다가 같은 곡을 다시 받아 홈 전체를 다시 그려 내비에서 돌아올 때 멈칫했다(2026-11-27 차 측정).
@@ -1972,6 +1984,22 @@ public class HomeActivity extends Activity {
         if (!pageReady || hybrid == null) return;
         web.evaluateJavascript("window.K8Home.hybridChanged && window.K8Home.hybridChanged("
             + javascriptString(hybrid.snapshot().toString()) + ")", null);
+        if (homeBodyActive) syncHomeBody();
+    }
+
+    /** 1.0.179 (이슈 #29): 8인치·12.3인치 차량 상태 화면용 TPMS 공기압·도어·EV 배터리 스냅샷 전달. */
+    private void syncHomeBody() {
+        if (!pageReady || !homeBodyActive || homeBody == null) return;
+        JSONObject o = homeBody.snapshot();
+        try {
+            JSONObject copy = new JSONObject(o.toString());
+            if (hybrid != null) copy.put("hy", hybrid.snapshot());
+            String json = copy.toString();
+            if (json.equals(lastHomeBodyJson)) return;
+            lastHomeBodyJson = json;
+            web.evaluateJavascript("window.K8Home && window.K8Home.bodyChanged && window.K8Home.bodyChanged("
+                + javascriptString(json) + ")", null);
+        } catch (Exception ignored) { }
     }
 
     private void syncClimate() {
@@ -2030,10 +2058,19 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (!pageReady || isDestroyed() || web == null) return;
             final int seq = ++coverSyncSeq;
-            final String img = coverImage == null ? "" : coverImage;
+            final String rawImg = coverImage == null ? "" : coverImage;
             final boolean isRadio = StationArt.isRadio(media.source);
             final boolean searching = coverSearching;
-            CoverWork.resolveCoverUrlAsync(img, new CoverWork.UrlCallback() {
+            if (rawImg.isEmpty() && "dmb".equals(media.source) && !media.title.isEmpty() && radio != null) {
+                final String dmbUrl;
+                synchronized (radio) { dmbUrl = radio.dmbLogo(media.title); }
+                if (!dmbUrl.isEmpty()) {
+                    web.evaluateJavascript("window.K8Home.coverArtChanged("
+                        + javascriptString(dmbUrl) + ",false);window.K8Home.coverSearching(false)", null);
+                    return;
+                }
+            }
+            CoverWork.resolveCoverUrlAsync(rawImg, new CoverWork.UrlCallback() {
                 @Override public void ready(String url) {
                     if (seq != coverSyncSeq || !pageReady || isDestroyed() || web == null) return;
                     web.evaluateJavascript("window.K8Home.coverArtChanged("
@@ -2526,7 +2563,9 @@ public class HomeActivity extends Activity {
             + SplitExtension.hasBar() + "," + SplitExtension.hasPanel() + ","
             + javascriptString(ThemePrefs.sideClimateMode(this)) + "," + javascriptString(ThemePrefs.callPopupMode(this)) + ","
             + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + "," + ThemePrefs.blackBox(this) + "," + SplitExtension.problem() + ","
-            + ThemePrefs.driveLog(this) + ");"
+            + ThemePrefs.driveLog(this) + ","
+            + javascriptString(ThemePrefs.navAaSplitMode(this)) + ","
+            + javascriptString(ThemePrefs.trackPopupMode(this)) + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
@@ -2653,13 +2692,47 @@ public class HomeActivity extends Activity {
         reportSettingResult(key, false, "순정 설정은 순정 설정 화면에서 변경할 수 있습니다.");
     }
 
-    private void choosePhoto(int request) {
-        try {
-            startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
-                .addCategory(Intent.CATEGORY_OPENABLE), request);
-        } catch (ActivityNotFoundException | SecurityException ignored) {
-            toast("이 기기에 사진 선택 앱이 없습니다.");
+    private String photoTargetForRequest(int request) {
+        switch (request) {
+            case STANDBY_PHOTO: return "standby";
+            case SPLIT_PHOTO: return "split";
+            case DRIVER_ONE_PHOTO: return "profile0";
+            case DRIVER_TWO_PHOTO: return "profile1";
+            default: return "";
         }
+    }
+
+    private void choosePhoto(int request) {
+        final String target = photoTargetForRequest(request);
+        if (target.isEmpty()) return;
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        boolean hasExternal = false;
+        try {
+            hasExternal = intent.resolveActivity(getPackageManager()) != null;
+        } catch (RuntimeException ignored) { }
+        if (hasExternal) {
+            try {
+                startActivityForResult(intent, request);
+                return;
+            } catch (ActivityNotFoundException | SecurityException ignored) { }
+        }
+        // 1.0.179 (이슈 #30 버그 2): Gen5W 순정에는 갤러리/문서 선택기 앱이 없는 경우가 많아 내장 이미지 선택기로 대체한다.
+        BuiltInPhotoPicker.show(this, target, new BuiltInPhotoPicker.Callback() {
+            @Override public void onPicked(String dataUrl) {
+                if (dataUrl == null) {
+                    toast("사진을 불러올 수 없습니다.");
+                    return;
+                }
+                if (dataUrl.isEmpty()) {
+                    shortcuts.edit().remove("photo-" + target).apply();
+                    toast("기본 사진으로 되돌렸습니다.");
+                } else {
+                    shortcuts.edit().putString("photo-" + target, dataUrl).apply();
+                    toast("사진을 적용했습니다.");
+                }
+                syncPhoto(target);
+            }
+        });
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -3284,6 +3357,31 @@ public class HomeActivity extends Activity {
         /** Stock radio logo (data: URL) for a station name, "" when the radio app has none. */
         @JavascriptInterface public String radioLogo(String station) {
             synchronized (radio) { return radio.logo(station); }
+        }
+
+        /** 1.0.179 (이슈 #34): DMB 채널명(KBS/MBC/SBS/YTN/EBS 등)에 대응하는 방송국 로고 URL. */
+        @JavascriptInterface public String dmbLogo(String channel) {
+            synchronized (radio) { return radio.dmbLogo(channel); }
+        }
+
+        /** 1.0.179 (이슈 #29): 8인치·12.3인치 차량 상태(TPMS 공기압·도어·EV 배터리) 화면 진입/이탈 시 StockBody 온디맨드 제어. */
+        @JavascriptInterface public void setVehicleBodyActive(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    homeBodyActive = on;
+                    if (on) {
+                        if (homeBody == null) {
+                            homeBody = new StockBody(HomeActivity.this, new Runnable() {
+                                @Override public void run() { syncHomeBody(); }
+                            });
+                        }
+                        if (activityResumed) homeBody.start();
+                        syncHomeBody();
+                    } else if (homeBody != null) {
+                        homeBody.stop();
+                    }
+                }
+            });
         }
 
         /** Stock nature sounds [{name, art}] read from the car's nature sound app. */
@@ -4114,6 +4212,23 @@ public class HomeActivity extends Activity {
             NavBarService.notifyOverlayPrefsChanged();
             toast(on ? "음성명령 시작·인식 중 상단 가운데 팝업을 표시합니다."
                     : "음성명령 상단 팝업을 껐습니다.");
+        } else if ("nav-aa-split-mode-toggle".equals(action)) {
+            String cur = ThemePrefs.navAaSplitMode(this);
+            String next = "keep".equals(cur) ? "navi-full-aa-split" : "navi-full-aa-split".equals(cur) ? "remember" : "keep";
+            ThemePrefs.setNavAaSplitMode(this, next);
+            if (!"keep".equals(next)) CornerService.sync(this);
+            syncFlags();
+            toast("navi-full-aa-split".equals(next) ? "내비는 전체화면, 안드로이드 오토는 분할화면으로 자동 전환합니다."
+                    : "remember".equals(next) ? "내비와 안드로이드 오토의 마지막 분할화면 상태를 각각 기억합니다."
+                    : "내비·AA 분할화면 자동 전환을 껐습니다(기본 유지).");
+        } else if ("track-popup-mode-toggle".equals(action)) {
+            String cur = ThemePrefs.trackPopupMode(this);
+            String next = "top".equals(cur) ? "off" : "top";
+            ThemePrefs.setTrackPopupMode(this, next);
+            if ("top".equals(next)) PopupGuardService.start(this);
+            syncFlags();
+            toast("top".equals(next) ? "순정 우측 팝업을 차단하고 상단 ccNC 곡 알림 배너를 표시합니다."
+                    : "상단 곡 알림 배너를 껐습니다(우측 팝업 차단만 유지).");
         } else if ("custom-key-home-toggle".equals(action)) {
             boolean on = !ThemePrefs.customKeyHome(this);
             ThemePrefs.setCustomKeyHome(this, on);

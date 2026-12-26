@@ -406,13 +406,21 @@ final class StockMedia {
         }
         if (streaming || projection) logStreamBroadcast(nextSource, data);
         String titleKey = "nature".equals(nextSource) ? "title" : "filename";
-        boolean titleAllowed = !hasUpdateMask || (updateKey & 0x0004) != 0
+        // 1.0.179 (이슈 #11 CN7 CarPlay 핸들 키 넘김 시 곡 정보 고정):
+        // 일부 차종(CN7 등)의 CarPlay 는 핸들 키로 곡을 넘길 때 filename/artist_name 에 새 곡을 담아 보내면서
+        // update_key 에는 시간 비트만 포함해(0x0004/0x0200 누락) 새 곡 제목·가수가 버려지고 재생 바만 흘렀다.
+        // 비어 있지 않고 현재 값과 실제로 달라진 제목·가수는 update_key 비트마스크와 무관하게 허용한다.
+        String peekRawTitle = data.containsKey(titleKey) ? text(data.get(titleKey)) : "";
+        String peekRawArtist = data.containsKey("artist_name") ? text(data.get("artist_name")) : "";
+        boolean projTitleChanged = projection && !peekRawTitle.isEmpty() && !peekRawTitle.equals(title);
+        boolean projArtistChanged = projection && !peekRawArtist.isEmpty() && !peekRawArtist.equals(artist);
+        boolean titleAllowed = !hasUpdateMask || (updateKey & 0x0004) != 0 || projTitleChanged
             || !sameSource || title.isEmpty() || placeholderTitle;
-        boolean artistAllowed = !hasUpdateMask || (updateKey & 0x0200) != 0
+        boolean artistAllowed = !hasUpdateMask || (updateKey & 0x0200) != 0 || projTitleChanged || projArtistChanged
             || !sameSource || artist.isEmpty();
-        boolean playAllowed = !hasUpdateMask || (updateKey & 0x2000) != 0
+        boolean playAllowed = !hasUpdateMask || (updateKey & 0x2000) != 0 || projTitleChanged
             || !sameSource || playing == null;
-        boolean artAllowed = !hasUpdateMask || (updateKey & 0x0001) != 0
+        boolean artAllowed = !hasUpdateMask || (updateKey & 0x0001) != 0 || projTitleChanged
             || !sameSource || artworkBytes == null;
         // 1.0.142: 표지는 곡 이름 검사보다 먼저 읽는다(제목 없는 표지 방송을 버리지 않게).
         byte[] incomingArt = null;
@@ -611,6 +619,16 @@ final class StockMedia {
         boolean nextPlaceholder = chName.isEmpty() && (!sameSource || placeholderTitle);
         return new StockMedia("dmb", nextTitle, nextArtist, "", Boolean.TRUE, -1, -1, -1, -1,
             null, 0, "", nextPlaceholder, "", "", -1, -1, "");
+    }
+
+    /** 1.0.179 (이슈 #11): CarPlay/AA 에서 제목은 그대로인데 재생 위치가 처음으로 되감겨 곡 넘김이 의심되는 경우. */
+    static boolean isProjectionTrackReset(StockMedia prev, StockMedia next) {
+        if (prev == null || next == null) return false;
+        if (!isProjection(next.source) || !next.source.equals(prev.source)) return false;
+        if (!next.title.equals(prev.title) || next.title.isEmpty() || next.placeholderTitle) return false;
+        boolean durChanged = prev.duration > 0 && next.duration > 0 && Math.abs(next.duration - prev.duration) >= 2000L;
+        boolean posRewound = prev.position > 5000L && next.position >= 0 && next.position + 3000L < prev.position;
+        return durChanged || posRewound;
     }
 
     private static boolean isImageHeader(byte[] b) {

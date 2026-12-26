@@ -76,6 +76,18 @@ public final class NavBarService extends Service {
         @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
             return true;
         }
+        @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+            if (url != null && url.startsWith(CoverWork.COVER_URL)) {
+                return CoverWork.serveCover(url);
+            }
+            if (url != null && url.startsWith(StockRadio.RADIO_LOGO_URL)) {
+                NavBarService svc = activeService;
+                StockRadio r = svc == null ? null : (svc.navRadio != null ? svc.navRadio : (svc.navRadio = new StockRadio(svc)));
+                byte[] logo = r == null ? null : r.logoBytes(url);
+                return logo == null ? null : new android.webkit.WebResourceResponse("image/png", null, new java.io.ByteArrayInputStream(logo));
+            }
+            return null;
+        }
         @Override public void onPageFinished(WebView view, String url) {
             if (!PAGE.equals(url)) return;
             if (view == parkedBarWeb) {
@@ -196,6 +208,10 @@ public final class NavBarService extends Service {
     private boolean splitLyricsOpen, sheetLyricsOpen;
     /** 1.0.18: 분할 화면 3번째 페이지(하이브리드 에너지 흐름)용. 칸이 붙어 있는 동안만 순정 HEV 값을 듣는다. */
     private StockHybrid splitHybrid;
+    /** 1.0.179 (이슈 #30 버그 1): 내비 하단바 EV 배터리 잔량(HEVManager DISPLAY_SOC 0x19) 공용 Core 공유 구독. */
+    private StockHybrid navHybrid;
+    private StockRadio navRadio;
+    private int lastNavHybridEvSoc = -1;
     // 1.0.19: 지도 분할 화면 날씨 페이지(순정 날씨 + 공조 바깥 기온)
     private StockWeather splitWeather;
     private StockBody splitBody;
@@ -1013,6 +1029,17 @@ public final class NavBarService extends Service {
         stockStateThread.start();
         stockStateHandler = new Handler(stockStateThread.getLooper());
         ensureMapViewConnection();
+        navHybrid = new StockHybrid(this, new Runnable() {
+            @Override public void run() {
+                if (sessionEnded) return;
+                int ev = currentHybridEvSoc();
+                if (ev != lastNavHybridEvSoc) {
+                    lastNavHybridEvSoc = ev;
+                    pushRoute();
+                }
+            }
+        });
+        navHybrid.start();
         transport = new StockTransport(this);
         coverArt = new MediaCoverController(this, new BluetoothCoverArt.Listener() {
             @Override public void changed(String image) {
@@ -2656,6 +2683,11 @@ public final class NavBarService extends Service {
                 if (url != null && url.startsWith(CoverWork.COVER_URL)) {
                     return CoverWork.serveCover(url);
                 }
+                if (url != null && url.startsWith(StockRadio.RADIO_LOGO_URL)) {
+                    StockRadio r = navRadio != null ? navRadio : (navRadio = new StockRadio(NavBarService.this));
+                    byte[] logo = r.logoBytes(url);
+                    return logo == null ? null : new android.webkit.WebResourceResponse("image/png", null, new java.io.ByteArrayInputStream(logo));
+                }
                 return null;
             }
 
@@ -2935,6 +2967,12 @@ public final class NavBarService extends Service {
                     if (hy.has("ready")) pick.put("ready", hy.opt("ready"));
                     if (hy.has("totalRange")) pick.put("totalRange", hy.opt("totalRange"));
                     if (hy.has("avgFuel")) pick.put("avgFuel", hy.opt("avgFuel"));
+                    if (hy.has("socPercent")) pick.put("socPercent", hy.opt("socPercent"));
+                    if (hy.has("evRange")) pick.put("evRange", hy.opt("evRange"));
+                    if (hy.has("rangeUnit")) pick.put("rangeUnit", hy.opt("rangeUnit"));
+                    if (hy.has("isEv")) pick.put("isEv", hy.opt("isEv"));
+                    if (hy.has("chargeState")) pick.put("chargeState", hy.opt("chargeState"));
+                    if (hy.has("chargeRemMin")) pick.put("chargeRemMin", hy.opt("chargeRemMin"));
                     o.put("hy", pick);
                 }
             }
@@ -4124,8 +4162,8 @@ public final class NavBarService extends Service {
             // 1.0.83/1.0.117: 사이드 공조바 활성(분할화면 열림 시 94px / HMG 76px) 여부에 맞춰 하단바 비율을 맞춘다.
             + "window.K8NavBarView.setSideClimate&&window.K8NavBarView.setSideClimate("
             + (curRailRef > 0) + "," + curRailRef + ",false," + currentWindowRefWidth(dispW) + ");"
-            // 1.0.7: 전기차면 남은 시간 차례에 거리 대신 도착 배터리(-1 이면 예전처럼 거리)
-            + "window.K8NavBarView.ev&&window.K8NavBarView.ev(" + data.evSoc + ")";
+            // 1.0.7/1.0.179(#30): 전기차면 남은 시간 차례에 거리 대신 배터리 %(ExSL 도착 SOC 우선, 없으면 HEVManager DISPLAY_SOC 0x19)
+            + "window.K8NavBarView.ev&&window.K8NavBarView.ev(" + effectiveEvSoc(data) + ")";
         if (!barScript.equals(lastRouteScript)) {
             lastRouteScript = barScript;
             web.evaluateJavascript(barScript, null);
@@ -4173,10 +4211,35 @@ public final class NavBarService extends Service {
 
     private int splitCoverSeq;
 
+    private int currentHybridEvSoc() {
+        StockHybrid h = navHybrid != null ? navHybrid : splitHybrid;
+        return h == null ? -1 : StockHybrid.evDisplaySoc(h.snapshot());
+    }
+
+    private int effectiveEvSoc(StockRoute.Snapshot data) {
+        if (data != null && data.evSoc >= 0 && data.evSoc <= 100) return data.evSoc;
+        return currentHybridEvSoc();
+    }
+
+    private String effectiveCoverImage() {
+        if (coverImage != null && !coverImage.isEmpty()) return coverImage;
+        if ("dmb".equals(media.source) && !media.title.isEmpty()) {
+            StockRadio r = navRadio != null ? navRadio : (navRadio = new StockRadio(this));
+            String logo = r.dmbLogo(media.title);
+            if (!logo.isEmpty()) return logo;
+        }
+        return "";
+    }
+
     private void pushSplitCover() {
         if (!splitReady) return;
+        final String img = effectiveCoverImage();
+        if (img.startsWith(StockRadio.RADIO_LOGO_URL)) {
+            evalSplit("cover(" + quote(img) + ")");
+            return;
+        }
         final int seq = ++splitCoverSeq;
-        CoverWork.resolveCoverUrlAsync(coverImage, new CoverWork.UrlCallback() {
+        CoverWork.resolveCoverUrlAsync(img, new CoverWork.UrlCallback() {
             @Override public void ready(String url) {
                 if (seq != splitCoverSeq || !splitReady) return;
                 evalSplit("cover(" + quote(url) + ")");
@@ -4185,10 +4248,11 @@ public final class NavBarService extends Service {
     }
 
     private void pushCover() {
-        SplitMediaBridge.updateCover(media, coverImage);
+        String img = effectiveCoverImage();
+        SplitMediaBridge.updateCover(media, img);
         pushSheet();
         pushSplitCover();
-        if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.cover(" + quote(coverImage)
+        if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.cover(" + quote(img)
             + ");window.K8NavBarView.coverSearching(" + coverSearching + ")", null);
     }
 
@@ -4302,6 +4366,7 @@ public final class NavBarService extends Service {
         Log.i(TAG, "end session attached=" + attached + " ready=" + pageReady + " search=" + searchSuspended);
         noteBarEvent("end session attached=" + attached);
         cancelHomeHandoff(false);
+        if (navHybrid != null) { navHybrid.stop(); navHybrid = null; }
         sessionEnded = true;
         sessionActive = false;
         CallPopupHost.setNaviWants(false);
@@ -4568,6 +4633,7 @@ public final class NavBarService extends Service {
         if (activeService == this) activeService = null;
         getSharedPreferences("display", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(displayListener);
         cancelHomeHandoff(false);
+        if (navHybrid != null) { navHybrid.stop(); navHybrid = null; }
         sessionEnded = true;
         sessionActive = false;
         CallPopupHost.setNaviWants(false);

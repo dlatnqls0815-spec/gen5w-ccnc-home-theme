@@ -127,7 +127,11 @@ final class VehicleRenderer {
 
         double fuelD = optNum(d, "fuel", -1);
         int fuel = (fuelD >= 0 && fuelD <= 100 && Math.floor(fuelD) == fuelD) ? (int) fuelD : -1;
-        double rangeD = optNum(hy, "totalRange", -1);
+        boolean isEv = hy.optBoolean("isEv", false);
+        int evSoc = hy.optInt("socPercent", -1);
+        if (fuel < 0 && isEv && evSoc >= 0 && evSoc <= 100) fuel = evSoc;
+        double evRangeD = isEv ? optNum(hy, "evRange", -1) : -1;
+        double rangeD = (evRangeD > 0 && evRangeD < 65535) ? evRangeD : optNum(hy, "totalRange", -1);
         int range = (rangeD > 0 && rangeD < 65535) ? (int) Math.round(rangeD) : -1;
 
         double econ = -1;

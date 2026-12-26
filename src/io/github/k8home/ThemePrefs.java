@@ -27,6 +27,10 @@ final class ThemePrefs {
     private static final String SIDE_CLIMATE_BAR = "side-climate-bar";
     private static final String CALL_POPUP_MODE = "call-popup-mode";
     private static final String VOICE_OVERLAY = "voice-overlay";
+    private static final String NAV_AA_SPLIT_MODE = "nav-aa-split-mode";
+    private static final String SAVED_NAVI_SPLIT = "saved-navi-split";
+    private static final String SAVED_AA_SPLIT = "saved-aa-split";
+    private static final String TRACK_POPUP_MODE = "track-popup-mode";
 
     static String normalizeLanguage(String lang) {
         if ("en".equalsIgnoreCase(lang)) return "en";
@@ -293,5 +297,41 @@ final class ThemePrefs {
 
     static void setVoiceOverlay(Context context, boolean value) {
         of(context).edit().putBoolean(VOICE_OVERLAY, value).apply();
+    }
+
+    /**
+     * 1.0.179 (이슈 #30 개선 1): 내비 ↔ Android Auto 왕복 시 분할화면 상태 유지/고정 정책.
+     * - "keep": 기본(변경 안 함)
+     * - "navi-full-aa-split": 내비 전체화면 · AA 분할화면 고정
+     * - "remember": 내비/AA 각각의 마지막 분할 상태를 기억해 자동 복원
+     */
+    static String navAaSplitMode(Context context) {
+        String v = of(context).getString(NAV_AA_SPLIT_MODE, "keep");
+        if ("navi-full-aa-split".equals(v) || "remember".equals(v)) return v;
+        return "keep";
+    }
+
+    static void setNavAaSplitMode(Context context, String mode) {
+        String v = "navi-full-aa-split".equals(mode) ? "navi-full-aa-split"
+            : "remember".equals(mode) ? "remember" : "keep";
+        of(context).edit().putString(NAV_AA_SPLIT_MODE, v).apply();
+    }
+
+    static int savedNavSplit(Context context) { return of(context).getInt(SAVED_NAVI_SPLIT, -1); }
+    static void setSavedNavSplit(Context context, boolean open) { of(context).edit().putInt(SAVED_NAVI_SPLIT, open ? 1 : 0).apply(); }
+    static int savedAaSplit(Context context) { return of(context).getInt(SAVED_AA_SPLIT, -1); }
+    static void setSavedAaSplit(Context context, boolean open) { of(context).edit().putInt(SAVED_AA_SPLIT, open ? 1 : 0).apply(); }
+
+    /**
+     * 1.0.179 (이슈 #30 개선 3): 순정 우측 곡/미디어 팝업 차단 후 상단 ccNC 배너 대체 표시 여부.
+     * - "off": 우측 팝업 차단만(기본)
+     * - "top": 우측 팝업 차단 + 상단 ccNC 스타일 배너 표시
+     */
+    static String trackPopupMode(Context context) {
+        return "top".equals(of(context).getString(TRACK_POPUP_MODE, "off")) ? "top" : "off";
+    }
+
+    static void setTrackPopupMode(Context context, String mode) {
+        of(context).edit().putString(TRACK_POPUP_MODE, "top".equals(mode) ? "top" : "off").apply();
     }
 }

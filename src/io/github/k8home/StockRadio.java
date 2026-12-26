@@ -631,6 +631,54 @@ final class StockRadio {
         return url;
     }
 
+    /**
+     * 1.0.179 (이슈 #34): DMB 방송국 이름("KBS STAR", "MBC DMB", "SBS u TV", "YTN DMB", "EBS" 등)을
+     * 순정 HKMC_Radio 내장 방송사 PNG 로고 URL 로 매핑한다.
+     */
+    private static final String[][] DMB_STATION_LOGOS = {
+        {"KBS", "img_radio_logo_0x04"},
+        {"MBC", "img_radio_logo_0x09"},
+        {"SBS", "img_radio_logo_0x0d"},
+        {"EBS", "img_radio_logo_0x0b"},
+        {"YTN", "img_radio_logo_0x22"},
+        {"CBS", "img_radio_logo_0x18"},
+        {"TBS", "img_radio_logo_0x23"},
+        {"TBN", "img_radio_logo_0x1e"},
+        {"FEBC", "img_radio_logo_0x1a"},
+        {"BBS", "img_radio_logo_0x1b"},
+        {"CPBC", "img_radio_logo_0x1c"},
+        {"WBS", "img_radio_logo_0x1d"},
+        {"KNN", "img_radio_logo_0x11"},
+        {"TBC", "img_radio_logo_0x14"},
+        {"KBC", "img_radio_logo_0x15"},
+        {"TJB", "img_radio_logo_0x0f"},
+        {"CJB", "img_radio_logo_0x10"},
+        {"G1", "img_radio_logo_0x0e"},
+        {"JTV", "img_radio_logo_0x16"},
+        {"UBC", "img_radio_logo_0x13"},
+        {"JIBS", "img_radio_logo_0x17"},
+    };
+
+    static String dmbLogoDrawable(String channelName) {
+        if (channelName == null) return "";
+        String upper = channelName.toUpperCase(Locale.ROOT).trim();
+        if (upper.isEmpty()) return "";
+        for (String[] pair : DMB_STATION_LOGOS) {
+            if (upper.contains(pair[0])) return pair[1];
+        }
+        if (upper.contains("국악")) return "img_radio_logo_0x1f";
+        if (upper.contains("국방")) return "img_radio_logo_0x20";
+        if (upper.contains("경인")) return "img_radio_logo_0x26";
+        return "";
+    }
+
+    String dmbLogo(String channelName) {
+        String direct = logo(channelName);
+        if (!direct.isEmpty()) return direct;
+        String drawable = dmbLogoDrawable(channelName);
+        return drawable.isEmpty() ? "" : (RADIO_LOGO_URL + drawable + ".png");
+    }
+
     /** PNG bytes for a radio logo URL ("…/k8radio/img_radio_logo_0xNN.png"), loaded on WebView worker thread. */
     byte[] logoBytes(String url) {
         if (url == null || !url.startsWith(RADIO_LOGO_URL)) return null;

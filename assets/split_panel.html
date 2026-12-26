@@ -947,7 +947,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         <div class="hy-lbl r" id="hy-l-engine" style="left:40px;width:104px;top:279px">엔진</div>
         <div class="hy-lbl" id="hy-l-motor" style="left:466px;top:279px">모터</div>
         <div class="hy-lbl c" id="hy-l-batt" style="left:308px;top:444px">배터리</div>
-        <div class="hy-soc" id="hy-soc" style="display:none"><b id="hy-soc-n">-</b><span>/ 8</span></div>
+        <div class="hy-soc" id="hy-soc" style="display:none"><b id="hy-soc-n">-</b><span id="hy-soc-unit">/ 8</span></div>
         <div class="hy-soc-l" id="hy-soc-label" style="display:none">배터리 잔량</div>
         </div>
         <div class="hy-line"></div>
@@ -1748,6 +1748,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     soc: document.getElementById('hy-soc'),
     socLbl: document.getElementById('hy-soc-label'),
     socN: document.getElementById('hy-soc-n'),
+    socUnit: document.getElementById('hy-soc-unit'),
     fuelL: document.getElementById('hy-fuel-l'),
     fuel: document.getElementById('hy-fuel'),
     motor: document.getElementById('hy-motor'),
@@ -1911,14 +1912,20 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     el.style.color = color;
   }
   function renderHybrid(info) {
+    var isEv = info.isEv === true;
+    var socPct = typeof info.socPercent === 'number' && info.socPercent >= 0 && info.socPercent <= 100
+      ? Math.floor(info.socPercent) : -1;
     var mode = typeof info.mode === 'number' ? info.mode : -1;
     var row = HY_FLOW[mode] || HY_FLOW[1];
-    var seg = hySegments(info.soc);
+    var seg = isEv && socPct >= 0 ? Math.max(0, Math.min(8, Math.round(socPct / 12.5))) : hySegments(info.soc);
     var fuelRaw = typeof info.avgFuel === 'number' && info.avgFuel > 0 && info.avgFuel < 1023 ? info.avgFuel : -1;
     var fuelLabel = '평균 연비';
     var motor = typeof info.motorUse === 'number' && info.motorUse >= 0 && info.motorUse < 255 ? info.motorUse : -1;
-    var range = typeof info.totalRange === 'number' && info.totalRange > 0 && info.totalRange < 65535 ? info.totalRange : -1;
-    var key = [mode, seg, fuelRaw, fuelLabel, motor, range, info.ready].join('|');
+    var evRng = typeof info.evRange === 'number' && info.evRange > 0 && info.evRange < 65535 ? info.evRange : -1;
+    var range = isEv && evRng > 0 ? evRng : (typeof info.totalRange === 'number' && info.totalRange > 0 && info.totalRange < 65535 ? info.totalRange : -1);
+    var chargeState = typeof info.chargeState === 'number' ? info.chargeState : 0;
+    var chargeRem = typeof info.chargeRemMin === 'number' && info.chargeRemMin > 0 ? info.chargeRemMin : -1;
+    var key = [isEv ? 1 : 0, socPct, mode, seg, fuelRaw, fuelLabel, motor, range, info.ready, chargeState, chargeRem, info.rangeUnit || ''].join('|');
     if (key === hyKey) return;
     hyKey = key;
 
@@ -1977,14 +1984,20 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       hyLabel(hyStatEls.lMotor, motorC);
       hyLabel(hyStatEls.lBatt, battC);
     }
-    setTextInPlace(hyStatEls.mode, splitT(mode >= 0 ? (HY_NAMES[mode] || '하이브리드') : '하이브리드 정보 대기'));
-    var socVis = seg >= 0;
+    var evTitle = isEv
+      ? (chargeState > 0 || info.fastCharging > 0 || info.stdCharging > 0
+          ? (info.fastCharging > 0 ? '급속 충전 중' : '충전 중') + (chargeRem > 0 ? ' · ' + chargeRem + '분' : '')
+          : (socPct >= 0 ? '전기차 배터리' : '전기차 정보 대기'))
+      : (mode >= 0 ? (HY_NAMES[mode] || '하이브리드') : '하이브리드 정보 대기');
+    setTextInPlace(hyStatEls.mode, splitT(evTitle));
+    var socVis = (isEv && socPct >= 0) || seg >= 0;
     if (hySocVis !== socVis) {
       hySocVis = socVis;
       hyStatEls.soc.style.display = socVis ? '' : 'none';
       hyStatEls.socLbl.style.display = socVis ? '' : 'none';
     }
-    setTextInPlace(hyStatEls.socN, socVis ? String(seg) : '-');
+    setTextInPlace(hyStatEls.socN, isEv && socPct >= 0 ? String(socPct) : (socVis ? String(seg) : '-'));
+    if (hyStatEls.socUnit) setTextInPlace(hyStatEls.socUnit, isEv && socPct >= 0 ? '%' : '/ 8');
     setTextInPlace(hyStatEls.fuelL, splitT(fuelLabel));
     setTextInPlace(hyStatEls.fuel, fuelRaw > 0 ? (fuelRaw / 10).toFixed(1) : '-');
     setTextInPlace(hyStatEls.motor, motor >= 0 ? String(motor) : '-');
