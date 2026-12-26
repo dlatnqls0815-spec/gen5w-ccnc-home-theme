@@ -87,6 +87,48 @@ public final class PopupGuardService extends Service {
     private int btLastSetupState = 6;
     private String btLastNumber = "", btLookupRequested = "", btResolvedNumber = "", btResolvedName = "";
 
+    static boolean isActiveCallCode(int code) {
+        return code == 1 || code == 2 || code == 4 || code == 5 || code == 6 || code == 9;
+    }
+
+    /**
+     * 1.0.181 (Apple CarPlay 연결 시 '전화 통화' 오표시 수정):
+     * 순정 HKMC_DiPO(com.daudio.app.dipo.g.b)는 CarPlay 연결·대기 시 com.hkmc.carplay.call.widgetupdate 에
+     * phone_call_state=8 또는 -1 을 송신한다. 기존 코드는 c!=0 && c!=3 을 모두 활성 통화로 취급해
+     * 비통화 상태에서도 상단에 '전화 통화' 배너를 띄웠다.
+     * 활성 코드 화이트리스트(1,2,4,5,6,9)만 통화로 인정하고 나머지(0,3,8,-1 등)는 모두 0(비활성)으로 정규화한다.
+     */
+    static int normalizeWidgetCallCode(Object rawCode, Object rawState, boolean invisible) {
+        if (invisible) return 0;
+        if (rawCode instanceof Number) {
+            int c = ((Number) rawCode).intValue();
+            return isActiveCallCode(c) ? c : 0;
+        }
+        if (rawCode instanceof String) {
+            String s = ((String) rawCode).trim();
+            if (!s.isEmpty()) {
+                try {
+                    int c = Integer.parseInt(s);
+                    return isActiveCallCode(c) ? c : 0;
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        if (rawState == null) return 0;
+        String st = String.valueOf(rawState).trim();
+        if (st.isEmpty() || "null".equalsIgnoreCase(st)) return 0;
+        try {
+            int c = Integer.parseInt(st);
+            return isActiveCallCode(c) ? c : 0;
+        } catch (NumberFormatException ignored) { }
+        String up = st.toUpperCase(java.util.Locale.US);
+        if ("DIALING".equals(up) || "OUTGOING".equals(up) || "ALERTING".equals(up)) return 1;
+        if ("ACTIVE".equals(up) || "OFFHOOK".equals(up) || "IN_CALL".equals(up)) return 2;
+        if ("HOLD".equals(up) || "HELD".equals(up)) return 5;
+        if ("RINGING".equals(up) || "INCOMING".equals(up)) return 6;
+        if ("WAITING".equals(up)) return 9;
+        return 0;
+    }
+
     static String callLabelFor(int code) {
         switch (code) {
             case 1: return "전화 거는 중";
@@ -615,6 +657,9 @@ public final class PopupGuardService extends Service {
                 // 연결이 끊겨도 Android Auto 타일은 마지막으로 연결했던 쪽(AA·CarPlay)을 보여 준다.
                 SharedPreferences.Editor edit = prefs.edit().putString("package", pkg).putString("last", last);
                 edit.apply();
+                if (pkg.isEmpty()) {
+                    applyCallState("Apple CarPlay", 0, "", "");
+                }
                 return;
             }
             if (CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT.equals(action)) {
@@ -689,20 +734,7 @@ public final class PopupGuardService extends Service {
                     : "com.hkmc.carplay.call.widgetupdate".equals(action) ? "Apple CarPlay"
                     : ("hyundai".equals(HeadUnitInfo.vehicleBrand(PopupGuardService.this)) ? "마이현대" : "Kia Connect");
                 boolean inv = e != null && Boolean.TRUE.equals(e.get("invisible"));
-                int codeVal = 0;
-                if (!inv && e != null) {
-                    Object code = e.get("phone_call_state");
-                    if (code instanceof Number) {
-                        int c = ((Number) code).intValue();
-                        // StockPhone 기준: 0/3 = 종료·대기, 1/2/4/5/6/9 = 발신·통화·전환·보류·수신
-                        if (c != 0 && c != 3) codeVal = c;
-                    } else {
-                        String st = String.valueOf(e.get("call_state"));
-                        boolean active = !st.isEmpty() && !"null".equals(st) && !"0".equals(st)
-                            && !"3".equals(st) && !"IDLE".equalsIgnoreCase(st);
-                        if (active) codeVal = 2;
-                    }
-                }
+                int codeVal = e == null ? 0 : normalizeWidgetCallCode(e.get("phone_call_state"), e.get("call_state"), inv);
                 String name = StockMedia.text(e == null ? null : e.get("phone_call_name"));
                 String num = StockMedia.text(e == null ? null : e.get("phone_call_number"));
                 applyCallState(src, codeVal, name, num);

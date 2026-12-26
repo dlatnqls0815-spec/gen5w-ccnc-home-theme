@@ -6634,7 +6634,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var searchRecent = [];
   var profileMode = 'detail';
   /* Switches that the native side owns: boot auto start and the bar over the stock navigation. */
-  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, quickWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true, mediaKeyHub:true, setupKeySettings:true, sideClimateMode:'off', callPopupMode:'banner', voiceOverlay:true, navAaSplitMode:'keep', trackPopupMode:'off' };
+  var flags = { autoStart:true, navBar:true, corners:false, naviSkin:false, stockWrite:false, soundWrite:true, quickWrite:true, customKeyHome:true, navBarAlways:true, lyrics:true, mediaKeyHub:true, setupKeySettings:true, sideClimateMode:'off', callPopupMode:'banner', voiceOverlay:true, navAaSplitMode:'keep', trackPopupMode:'off', climateSwipe:true };
   var profileSelected = 0;
   var editingProfileName = false;
   var standbyClockOptions = false;
@@ -14687,7 +14687,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'standby') return ['standby', langK, state.standbyMode, state.standbyClock, standbyClockOptions ? 1 : 0].join('|');
     if (tab === 'theme') return ['theme', langK, state.seasonTheme, state.themeLightMode, resolvedThemeTone(), state.separateThemes ? 1 : 0, state.dayTheme, state.nightTheme, state.cardStyle, state.bgMode, state.warmth.enabled ? 1 : 0, state.warmth.level, state.warmth.start, state.warmth.end, themePickerOpen ? 1 : 0].join('|');
     if (tab === 'buttons') return ['buttons', langK, flags.autoStart ? 1 : 0, flags.customKeyHome ? 1 : 0, flags.mediaKeyHub ? 1 : 0, flags.setupKeySettings ? 1 : 0, state.touchBeep ? 1 : 0].join('|');
-    if (tab === 'navbar') return ['navbar', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.navBar ? 1 : 0, flags.navBarAlways ? 1 : 0, flags.corners ? 1 : 0, flags.sideClimateMode || 'off', flags.callPopupMode || 'banner', flags.voiceOverlay ? 1 : 0, flags.navAaSplitMode || 'keep', flags.trackPopupMode || 'off'].join('|');
+    if (tab === 'navbar') return ['navbar', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.navBar ? 1 : 0, flags.navBarAlways ? 1 : 0, flags.corners ? 1 : 0, flags.sideClimateMode || 'off', flags.callPopupMode || 'banner', flags.voiceOverlay ? 1 : 0, flags.navAaSplitMode || 'keep', flags.trackPopupMode || 'off', flags.climateSwipe !== false ? 1 : 0].join('|');
     if (tab === 'media') return ['media', langK, flags.lyrics ? 1 : 0, lyrPreNoteText(), lyrPreButton('short')].join('|');
     if (tab === 'profile') return ['profile', langK, langPickerOpen ? 1 : 0, clockUses24Hours() ? 1 : 0, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
     if (tab === 'advanced') return ['advanced', langK, flags.quickWrite ? 1 : 0, flags.soundWrite ? 1 : 0, flags.blackBox !== false ? 1 : 0, flags.driveLog ? 1 : 0].join('|');
@@ -14915,6 +14915,8 @@ button.detail-settings-row.switch-row .stock-row-note {
             switchRow('data-host="voice-overlay-toggle"', 'theme-voice-overlay', '음성명령 상단 팝업', flags.voiceOverlay,
               '음성인식 시작·인식 중 지도 위 상단 가운데에 알약 팝업을 표시하고, 결과 목록부터는 순정 화면으로 양보합니다.');
         }
+        body += switchRow('data-host="climate-swipe-toggle"', 'theme-climate-swipe', '하단 위로 스와이프 공조 팝업', flags.climateSwipe !== false,
+          '화면 아래쪽에서 위로 쓸어 올려 공조·시트 팝업을 엽니다. 실수로 열리면 끌 수 있습니다.');
         body += switchRow('data-host="corners-toggle"', 'theme-corners', '순정 화면에도 하단 버튼 띄우기', flags.corners);
       } else if (state.slTab === 'media') {
         body +=
@@ -15047,13 +15049,15 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
       // 1.0.151: 분할 모듈을 깔았는데 못 쓰는 차 → 테마 분할로 대신 띄우고 이유를 알려 준다
       var shtml = (isAr169() ? SMALL_SCREEN_NOTE() : flags.splitProblem === 1 ?
-          '<p class="sl-desc" id="split-problem">HMG 분할 모듈이 이 차에서 꺼져 있어 테마 분할로 표시합니다. 네메시스에서 테마를 다시 설치하면 자동으로 켭니다(소프트웨어 260902).</p>' :
+          '<p class="sl-desc" id="split-problem">HMG 분할 모듈이 이 차에서 꺼져 있거나 HMG-API가 중지(stop) 상태라 테마 분할로 표시합니다. 네메시스 1.18 업그레이드 직후라면 HMG-API 또는 테마를 다시 설치한 뒤 재부팅해 주세요.</p>' :
           flags.splitProblem === 2 ?
           '<p class="sl-desc" id="split-problem">다른 분할 모듈이 설치되어 있습니다. HMG-API 앱에서 제거한 뒤 네메시스에서 테마를 다시 설치하세요.</p>' :
           flags.splitProblem === 3 ?
           '<p class="sl-desc" id="split-problem">이 차 화면 크기에서는 HMG 분할 모듈을 쓸 수 없어 테마 분할로 표시합니다.</p>' :
           flags.splitProblem === 4 ?
-          '<p class="sl-desc" id="split-problem">HMG 분할 위젯이 설치되어 있지 않아 테마 분할로 표시합니다. 위젯을 쓰려면 네메시스에서 테마를 지운 뒤 다시 설치하세요.</p>' : '') +
+          '<p class="sl-desc" id="split-problem">HMG 분할 위젯이 설치되어 있지 않아 테마 분할로 표시합니다. 위젯을 쓰려면 네메시스에서 테마를 지운 뒤 다시 설치하세요.</p>' :
+          flags.splitProblem === 5 ?
+          '<p class="sl-desc" id="split-problem">HMG 분할 위젯이 꺼져 있거나 CustomSplit 앱이 미설치 상태라 테마 분할로 표시합니다. HMG-API 앱에서 분할 위젯을 켜고 Apply changes 후 재부팅하거나 테마를 다시 설치해 주세요.</p>' : '') +
         '<p class="sl-desc">별표로 첫 화면을 고르고 손잡이로 순서를 바꿉니다.</p>';
       for (var vPos = 0; vPos < visibleIdx.length; vPos++) {
         var idx = visibleIdx[vPos], w = list[idx];
@@ -17396,7 +17400,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (wasShown !== map2dState.shown) discardOldMapSnapshot();
       syncMap2dRow();
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem, driveLog, navAaSplitMode, trackPopupMode) {
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem, driveLog, navAaSplitMode, trackPopupMode, climateSwipe) {
       var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel, oldProblem = flags.splitProblem;
       var scMode = sideClimateMode === 'rail' || sideClimateMode === true ? 'rail' : sideClimateMode === 'align' ? 'align' : 'off';
       var cpMode = callPopupMode === 'split' ? 'split' : callPopupMode === 'off' ? 'off' : 'banner';
@@ -17408,7 +17412,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         mediaKeyHub:mediaKeyHub !== false, setupKeySettings:setupKeySettings !== false, extensionBar:extensionBar === true,
         extensionPanel:extensionPanel === true, sideClimateMode:scMode,
         callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false, splitProblem:splitProblem || 0, driveLog:driveLog === true,
-        navAaSplitMode:naMode, trackPopupMode:tpMode };
+        navAaSplitMode:naMode, trackPopupMode:tpMode, climateSwipe:climateSwipe !== false };
       var naOut = document.getElementById('theme-nav-aa-split');
       if (naOut) naOut.textContent = i18nT(naMode === 'navi-full-aa-split' ? '내비 전체 · AA 분할' : naMode === 'remember' ? '각각 기억' : '유지 (기본)');
       var tpOut = document.getElementById('theme-track-popup');
@@ -17456,6 +17460,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (callModeOut) callModeOut.textContent = i18nT(flags.callPopupMode === 'split' ? '분할 화면 전체' : flags.callPopupMode === 'off' ? 'HMG 위젯 사용' : '위쪽 배너(받기·끊기)');
       var voiceOut = document.getElementById('theme-voice-overlay');
       if (voiceOut) voiceOut.textContent = i18nT(flags.voiceOverlay ? '켜짐' : '꺼짐');
+      var climSwipeOut = document.getElementById('theme-climate-swipe');
+      if (climSwipeOut) climSwipeOut.textContent = i18nT(flags.climateSwipe !== false ? '켜짐' : '꺼짐');
       if (state.page === 'settings' && settingsSection === 'general') renderSettingsControls();
       if (state.page === 'screenlayout' && (THEME_SET_TABS.indexOf(state.slTab) >= 0 ||
           (state.slTab === 'split' && (oldBar !== flags.extensionBar || oldPanel !== flags.extensionPanel || oldProblem !== flags.splitProblem)))) renderScreenLayoutStage();
@@ -19729,7 +19735,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       closeQuickDrawer();
       return true;
     }
-    if (g.fromBottom && qcDrawer.hidden && dy < -28 && absY > absX * 1.35) {
+    if (g.fromBottom && flags.climateSwipe !== false && qcDrawer.hidden && dy < -28 && absY > absX * 1.35) {
       clearGestureHold(g);
       g.swipeFired = true;
       g.fromBottom = false;
@@ -19848,7 +19854,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       }
     }
 
-    if (g.fromBottom && qcDrawer.hidden && dy < -30 && absY > absX * 1.35) {
+    if (g.fromBottom && flags.climateSwipe !== false && qcDrawer.hidden && dy < -30 && absY > absX * 1.35) {
       g.fromBottom = false;   // 한 번만
       host('climate-sheet');
       return true;

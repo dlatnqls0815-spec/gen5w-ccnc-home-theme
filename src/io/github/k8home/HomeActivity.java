@@ -2565,7 +2565,8 @@ public class HomeActivity extends Activity {
             + ThemePrefs.voiceOverlay(this) + "," + ThemePrefs.setupKeySettings(this) + "," + ThemePrefs.blackBox(this) + "," + SplitExtension.problem() + ","
             + ThemePrefs.driveLog(this) + ","
             + javascriptString(ThemePrefs.navAaSplitMode(this)) + ","
-            + javascriptString(ThemePrefs.trackPopupMode(this)) + ");"
+            + javascriptString(ThemePrefs.trackPopupMode(this)) + ","
+            + ThemePrefs.climateSwipe(this) + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
@@ -4229,6 +4230,13 @@ public class HomeActivity extends Activity {
             syncFlags();
             toast("top".equals(next) ? "순정 우측 팝업을 차단하고 상단 ccNC 곡 알림 배너를 표시합니다."
                     : "상단 곡 알림 배너를 껐습니다(우측 팝업 차단만 유지).");
+        } else if ("climate-swipe-toggle".equals(action)) {
+            boolean on = !ThemePrefs.climateSwipe(this);
+            ThemePrefs.setClimateSwipe(this, on);
+            syncFlags();
+            NavBarService.notifyClimateSwipeChanged(this);
+            toast(on ? "화면 아래에서 위로 스와이프해 공조 팝업을 엽니다."
+                    : "하단 위로 스와이프 공조 팝업을 껐습니다.");
         } else if ("custom-key-home-toggle".equals(action)) {
             boolean on = !ThemePrefs.customKeyHome(this);
             ThemePrefs.setCustomKeyHome(this, on);

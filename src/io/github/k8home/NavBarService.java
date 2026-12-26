@@ -111,6 +111,29 @@ public final class NavBarService extends Service {
         return "window.K8I18N && window.K8I18N.setLang('" + ThemePrefs.normalizeLanguage(lang) + "')";
     }
 
+    static void notifyClimateSwipeChanged(Context context) {
+        if (context == null) return;
+        final String js = "window.K8NavBarView && window.K8NavBarView.setClimateSwipe && window.K8NavBarView.setClimateSwipe("
+            + ThemePrefs.climateSwipe(context) + ")";
+        final NavBarService svc = activeService;
+        if (svc != null) {
+            svc.handler.post(new Runnable() {
+                @Override public void run() {
+                    if (svc.sessionEnded) return;
+                    if (svc.web != null && svc.pageReady) svc.web.evaluateJavascript(js, null);
+                }
+            });
+        }
+        final WebView parked = parkedBarWeb;
+        if (parked != null && parkedBarReady) {
+            parked.post(new Runnable() {
+                @Override public void run() {
+                    if (parked == parkedBarWeb && parkedBarReady) parked.evaluateJavascript(js, null);
+                }
+            });
+        }
+    }
+
     static void notifyLanguageChanged(Context context) {
         if (context == null) return;
         final String js = langScript(ThemePrefs.language(context));
@@ -2160,8 +2183,8 @@ public final class NavBarService extends Service {
             return;
         }
         if ("pick-close".equals(action)) { showPick(""); return; }
-        if ("climate-sheet".equals(action)) {   // test66: 미디어 칸 밖에서 위로 쓸면 시트·공조 팝업
-            ClimateSheetService.open(this);
+        if ("climate-sheet".equals(action)) {   // test66/1.0.181: 미디어 칸 밖에서 위로 쓸면 시트·공조 팝업(설정 토글 반영)
+            if (ThemePrefs.climateSwipe(this)) ClimateSheetService.open(this);
             return;
         }
         if ("menu".equals(action) && attached && mapInFront() && !quickMenuUnsupported) {
@@ -4163,7 +4186,9 @@ public final class NavBarService extends Service {
             + "window.K8NavBarView.setSideClimate&&window.K8NavBarView.setSideClimate("
             + (curRailRef > 0) + "," + curRailRef + ",false," + currentWindowRefWidth(dispW) + ");"
             // 1.0.7/1.0.179(#30): 전기차면 남은 시간 차례에 거리 대신 배터리 %(ExSL 도착 SOC 우선, 없으면 HEVManager DISPLAY_SOC 0x19)
-            + "window.K8NavBarView.ev&&window.K8NavBarView.ev(" + effectiveEvSoc(data) + ")";
+            + "window.K8NavBarView.ev&&window.K8NavBarView.ev(" + effectiveEvSoc(data) + ");"
+            // 1.0.181: 하단 위로 스와이프 공조 팝업 ON/OFF 설정 동기화
+            + "window.K8NavBarView.setClimateSwipe&&window.K8NavBarView.setClimateSwipe(" + ThemePrefs.climateSwipe(this) + ")";
         if (!barScript.equals(lastRouteScript)) {
             lastRouteScript = barScript;
             web.evaluateJavascript(barScript, null);

@@ -27,7 +27,27 @@ toast() {
 done_with() { say "$1"; toast "$1"; exit 0; }
 
 have_hmg() { [ -x "$H" ] && [ -f "$R/data/hmgapi/uninstall.sh" ]; }
-wake() { "$H" ping >/dev/null 2>&1 || "$H" daemon >/dev/null 2>&1; }
+# 1.0.181 (NEMESIS 1.17.4 -> 1.18 업그레이드 시 HMG-API stop 고정 복구):
+# 1) 업그레이드로 /system/etc/install-recovery.sh 의 HMG-API 부트 훅이 빠졌다면 HMG-API 공식 hook-check.sh 로 복구한다.
+# 2) hmgapid ping 실패 시 daemon 단독 호출 대신 공식 부트 엔트리(hmgapid boot)로 데몬·boot.sh 를 함께 기동하고 최대 5초 대기한다.
+repair_hmg_boot() {
+    [ -f "$R/data/hmgapi/hook-check.sh" ] && [ -f "$R/system/etc/install-recovery.sh" ] || return 0
+    grep -q '^# HMGAPI_HOOK begin' "$R/system/etc/install-recovery.sh" 2>/dev/null && return 0
+    echo "K8 HMG split: HMG-API boot hook missing from install-recovery.sh, running hook-check.sh"
+    sh "$R/data/hmgapi/hook-check.sh" >/dev/null 2>&1 || true
+}
+wake() {
+    "$H" ping >/dev/null 2>&1 && return 0
+    "$H" boot >/dev/null 2>&1 || "$H" daemon >/dev/null 2>&1
+    _w=0
+    while [ $_w -lt 5 ]; do
+        "$H" ping >/dev/null 2>&1 && return 0
+        _w=$((_w + 1))
+        sleep 1
+    done
+    "$H" daemon >/dev/null 2>&1
+    "$H" ping >/dev/null 2>&1
+}
 
 if [ "$1" = uninstall ]; then
     was=$(cat "$MARK" 2>/dev/null)
@@ -77,7 +97,16 @@ else
 fi
 who=${mark%% *}
 
-wake
+repair_hmg_boot
+if ! wake; then
+    done_with "HMG-API가 중지(stop) 상태라 분할화면을 적용하지 못했습니다. 네메시스 1.18 업그레이드 후에는 HMG-API를 재설치한 뒤 재부팅해 주세요."
+fi
+need_state_apply=no
+if [ ! -f "$M/.disabled" ]; then
+    if [ ! -s "$R/data/hmgapi/public/state.json" ] || ! grep -q "\"$ID\"" "$R/data/hmgapi/public/state.json" 2>/dev/null; then
+        need_state_apply=yes
+    fi
+fi
 if [ "$mark" != "$who $ver" ] || ! grep -q "\"version\": \"$ver\"" "$M/mod.json" 2>/dev/null; then
     say "HMG 분할화면을 설치하는 중입니다"
     new=yes
@@ -108,6 +137,10 @@ if [ "$mark" != "$who $ver" ] || ! grep -q "\"version\": \"$ver\"" "$M/mod.json"
         [ $new = yes ] && done_with "HMG 분할화면을 적용하지 못해 되돌렸습니다. 테마는 정상 설치되었습니다."
         done_with "HMG 분할화면 업데이트를 적용하지 못했습니다. HMG-API 앱에서 Apply changes를 눌러 주세요."
     fi
+elif [ "$need_state_apply" = yes ]; then
+    # 1.0.181: 분할 모듈 버전은 같지만 state.json 이 비었거나 누락된 상태(업그레이드·초기화 직후)라면 apply 로 상태를 복구한다.
+    echo "K8 HMG split: state.json missing $ID, re-applying"
+    "$H" engine apply 2>&1 || true
 fi
 save "$who $ver"
 [ -f "$M/.disabled" ] && { echo "K8 HMG split: turned off by the owner, left off"; exit 0; }

@@ -205,6 +205,8 @@ final class StockPhone implements BluetoothProfile.ServiceListener {
         switch (((Number) code).intValue()) {
             case 0:
             case 3:
+            case 8:   // 1.0.181: HKMC_DiPO CarPlay 비통화/대기 상태 코드(dX=8)
+            case -1:
                 if (!callSource.equals(source)) return false;
                 clearCall();
                 return true;

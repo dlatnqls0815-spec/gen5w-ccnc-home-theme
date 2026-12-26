@@ -1,5 +1,27 @@
 # K8 Gen5W 홈
 
+## 1.0.181 (versionCode 410 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 카페 미해결 제보 4건 수정 + 하단 위로 스와이프 공조 팝업 ON/OFF 토글 (2026-12-26)
+- **1) Apple CarPlay 연결 시 화면 상단에 '전화 통화' 배너 오표시 수정 (부산ll꼴데레 제보)**:
+  - **원인 (순정 `HKMC_DiPO.odex` `com.daudio.app.dipo.g.b` 디컴파일 실측)**: 순정 `HKMC_DiPO`는 CarPlay 연결·대기 시 `com.hkmc.carplay.call.widgetupdate`에 `phone_call_state=8`(dX=8) 또는 `-1`(aJ=-1)을 송신하나, 기존 `PopupGuardService.java`가 `c != 0 && c != 3`을 모두 활성 통화로 취급해 빈 발신자(`""`)가 `CallBannerView`의 `"전화 통화"` 기본 문구로 상단에 표시되었음.
+  - **수정**: `PopupGuardService.java`에 `isActiveCallCode()` / `normalizeWidgetCallCode()` 화이트리스트(`1, 2, 4, 5, 6, 9`만 활성 통화, `0, 3, 8, -1` 및 비활성 문자열은 모두 `0`)와 프로젝션 해제 시 잔류 CarPlay 통화 정리 추가. `StockPhone.java`도 `case 8 / -1`을 통화 종료·대기로 처리.
+- **2) 네메시스 1.17.4 → 1.18 업그레이드 시 HMG-API `stop` 상태 고정 복구 (성남ll용갈 제보)**:
+  - **원인**: 네메시스 업그레이드 시 `/system/etc/install-recovery.sh`가 덮어쓰여 `# HMGAPI_HOOK begin` 부트 훅이 빠지거나 `hmgapi` 부트 서비스가 `stop` 상태로 고정돼 `hmgapid` 데몬·`boot.sh`가 기동되지 않음. 기존 `hmg_split.sh` `wake()`는 `hmgapid daemon`만 단발 호출하고 대기·부트훅 복구가 없었음.
+  - **수정**: `nemesis/scripts/hmg_split.sh`에 `repair_hmg_boot()`(부트 훅 누락 시 HMG-API 공식 `/data/hmgapi/hook-check.sh` 실행), `wake()` 개선(`hmgapid boot` + 최대 5초 `ping` 대기, 실패 시 원인/재설치 안내), `state.json` 누락 시 `engine apply` 자동 복구 추가. `nemesis/svc/keys.sh` 부팅 루트 단계에서도 `hmgapid`가 설치됐으나 `ping` 실패 시 멱등 `hmgapid boot` 1회 깨움 추가.
+- **3) 주차(P단) 시 위젯 화면에서 가끔 브레이크등이 켜지는 증상 수정 (창원ll힐링캠 제보)**:
+  - **원인**: `StockBody.java` `startBrakePoll()`이 `getCylPrsrVal()`(마스터 실린더 압력, bar)에 대해 `pressure > 0`으로만 판정해 P단·EPB 체결·오토홀드 잔압·영점 드리프트(`0.1~2.5 bar`)와 단일 샘플 스파이크에도 브레이크등이 간헐 점등됨.
+  - **수정**: `StockBody.java`에서 `VehicleInfoManager.getGearPStatus()`(`gearP`)를 함께 읽고 `filterBrakePressure()`(데드밴드·히스테리시스·연속 샘플 디바운스) 적용 — 주행 중 `>= 1.5 bar × 2회(60ms)` ON / `<= 0.5 bar` OFF, 주차 중(`park==1 || gearP==1`) `>= 3.5 bar × 3회(90ms)` ON / `<= 1.5 bar` OFF, 비정상 CAN 값(`<0`/`>300`/`NaN`/`Inf`) 무시.
+- **4) 분할화면 미동작 — 다 설치돼 있고 옵션도 켜져 있는데 예전 테마 형식으로만 나오는 증상 수정 (전남ll뮤트 제보)**:
+  - **원인**: ① `SplitExtension.java`가 `K8App.onCreate()` 직후 `postAtFrontOfQueue` 1회만 `mReceivers`를 확인해 `hmgapi.hook.Live` 등록 경합 시 `hooks = -1`로 영구 고착됨. ② `/data/hmgapi/mods` 권한(`0700`/`0600`)으로 `mod.json`을 못 읽거나 `state.json`이 지연될 때 `enabled()`가 무조건 `false`를 반환하고 `problem() == 0`으로 조용히 자체 테마 분할로 빠짐. ③ `CallPopupHost`가 `osd_guard`/`phone_popup` 하트비트에서 `SplitExtension.moduleSpoke()`를 호출하지 않음.
+  - **수정**: `SplitExtension.java`에 `reprobeHooksIfNeeded()`(재검출 + `CallPopupHost` 생존 연동), `isK8CustomSplitApp()`(`versionName` `-k8` 판별 폴백), `state.json` 미생성·`hmgapid` 중지 및 모듈 꺼짐/`CustomSplit` 미설치 진단(`problem=1 / 5`) 추가. `CallPopupHost.java`에서 `osd_guard`/`phone_popup` 수신 시에도 `SplitExtension.moduleSpoke()` 호출. `assets/index.html`·`assets/i18n.js`에 `#split-problem` 진단 문구 보강(ko/en/es).
+- **5) 화면 아래에서 위로 스와이프해 공조 팝업 올리기 ON/OFF 설정 토글 추가**:
+  - `ThemePrefs.java`(`climateSwipe`/`setClimateSwipe`, 기본 켜짐), `HomeActivity.java`(`syncFlags`, `climate-swipe-toggle`), `NavBarService.java`(`notifyClimateSwipeChanged`, `handle("climate-sheet")` 게이트), `assets/navbar.html`(`setClimateSwipe`), `assets/index.html`(`ccNC 테마 설정 → 내비·하단바 → 하단 위로 스와이프 공조 팝업` 토글 + `g.fromBottom` 제스처 게이트, 앱 타일 `공조` 버튼은 유지), `assets/i18n.js`(en/es 번역 추가).
+- **검증 결과 (PC + `D:\AVN5W` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 검증 완료**: `tools/test_v181_fixes.py` (`V181_JAVA_OK 37`), `test_v180_ice_fuel` (`11/11`), `test_v179_fixes` (`44/44`), `test_hmg_split` (**58/58**), NEMESIS 1.18 `stop`/부트훅/`state.json` 복구 시뮬레이션 통과, `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` (**276 규칙**), `bar_guard` (**32/32**), `top_status_check`, `test_build_version` (`1.0.181 / 410`), `test_tire_pressure` (`41/41`), `test_vehicle_polling`, `test_resilience_pack`, `BLACKBOX_OK 19 (67/67)`, `STATIC_SAFETY_OK (101 files)`, `I18N_AND_SHEETS_OK (en=894, es=894)`.
+  - **Playwright UI 검수 (PC)**: Chrome 30 `.legacy` 모드 `하단 위로 스와이프 공조 팝업` 토글 겹침 0px(`01-navbar-climate-swipe-pc.png`), `#split-problem` 5번 진단 문구(`02-split-problem5-pc.png`), `navbar.html` `setClimateSwipe(false)` 스와이프 차단 및 `true` 정상 발화 확인.
+  - **5W ARM 에뮬레이터(`D:\AVN5W`)**: `1.0.181 (code 410)` 설치·기동(`Displayed +2s064ms`), CarPlay `phone_call_state=8`/`-1` 방송 시 오배너 0건(`emu-v181-carplay-no-call.png`, `BAD_CALL_COUNT=0`), 실통화 `2 → 8` 시작/종료 정상(`GOOD_START=1`, `GOOD_END=1`), `FATAL EXCEPTION`/`ANR` **0건**, `QEMU_LEFT: 0`.
+  - **산출물**: `dist/k8home-1.0.181.apk` (`8,570,442 B`, v1+v2+v3 서명), `dist/nemesis-1.0.181/Gen5W-ccNC-Home-NEMESIS-1.0.181-USB.zip` (`8,952,772 B`, SHA-256 `b45980a1086ee9ce2f54c0eee328bd7cad29d8a0eb133d0a717b03481933f486`).
+  - **실차 미확인**: 실차 Apple CarPlay 연결/실통화, 네메시스 1.18 실차 업그레이드 환경 HMG-API 복구, P단 실차 브레이크 유압 센서 노이즈 차단, 실차 HMG 분할 자동 인식, 하단 스와이프 공조 토글 실차 체감은 실차 확인 필요.
+
 ## 1.0.180 (versionCode 409 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 가솔린(ICE) 차량 평균연비·주행가능거리(DTE) 미표시 수정 (2026-12-26)
 - **원인 분석 (순정 `automotive-service.odex` / `com.infobank.odex` 디오덱스 실측)**:
   - `HEVManager(AVG_FCI)`는 HEV/PHEV/EV 전용이며 가솔린(ICE) 차량에서는 서비스 인스턴스가 없어 실패(`HEVManager() cannot get service instance`).

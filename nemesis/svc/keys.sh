@@ -84,6 +84,11 @@ case "$euid" in
             exit 1
         fi
         start_usb_copier
+        # 1.0.181: NEMESIS 업그레이드(1.17.4 -> 1.18) 뒤 HMG-API 서비스가 stop 상태로 멈춰 데몬이 안 떴다면
+        # HMG-API 공식 부트 엔트리(hmgapid boot, 멱등·락 보호)를 한 번 깨워 준다.
+        if [ -x /system/bin/hmgapid ] && [ -f /data/hmgapi/installed.txt ]; then
+            /system/bin/hmgapid ping >/dev/null 2>&1 || /system/bin/hmgapid boot >/dev/null 2>&1 || true
+        fi
         K8_HELPER_DATA="$priv" ANDROID_DATA="$boot" CLASSPATH="$dex" exec app_process /system/bin $main
         ;;
 esac

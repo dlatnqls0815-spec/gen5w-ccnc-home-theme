@@ -31,6 +31,7 @@ final class ThemePrefs {
     private static final String SAVED_NAVI_SPLIT = "saved-navi-split";
     private static final String SAVED_AA_SPLIT = "saved-aa-split";
     private static final String TRACK_POPUP_MODE = "track-popup-mode";
+    private static final String CLIMATE_SWIPE = "climate-swipe-up";
 
     static String normalizeLanguage(String lang) {
         if ("en".equalsIgnoreCase(lang)) return "en";
@@ -333,5 +334,14 @@ final class ThemePrefs {
 
     static void setTrackPopupMode(Context context, String mode) {
         of(context).edit().putString(TRACK_POPUP_MODE, "top".equals(mode) ? "top" : "off").apply();
+    }
+
+    /** 1.0.181: 화면 아래에서 위로 스와이프해 공조·시트 팝업을 여는 제스처 사용 여부. 기본 켜짐. */
+    static boolean climateSwipe(Context context) {
+        return of(context).getBoolean(CLIMATE_SWIPE, true);
+    }
+
+    static void setClimateSwipe(Context context, boolean value) {
+        of(context).edit().putBoolean(CLIMATE_SWIPE, value).apply();
     }
 }

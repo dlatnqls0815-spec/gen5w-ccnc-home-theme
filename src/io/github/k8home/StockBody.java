@@ -84,6 +84,7 @@ final class StockBody {
     private volatile LocalSocket hscanSock;
     private Thread hscanThread;
     private int park = -1, sunroof = -1, trunk = -1, epb = -1, notch = -1;
+    private volatile int gearP = -1;
     private int tail = -1, tmuRatio = -1, nodeFuel = -1, clusterFuel = -1;
     private IBinder hscanBinder;
     private volatile Object hscan;
@@ -99,7 +100,7 @@ final class StockBody {
 
     private Object tmu, micom;
     private boolean micomMissing;
-    private Method tmuFuel, tmuOdo, tmuTrip, tmuEcon, micomTail;
+    private Method tmuFuel, tmuOdo, tmuTrip, tmuEcon, micomTail, micomGearP;
 
     StockBody(Context context, Runnable changed) {
         this.app = context.getApplicationContext();
@@ -145,10 +146,55 @@ final class StockBody {
         return hscanReady ? 30L : 500L;
     }
 
-    // 1.0.50: 브레이크 압력은 readSlow()와 분리된 전용 경량 스레드에서 30ms 주기로 읽어 밀림 없이 즉시 반영한다.
+    /**
+     * 1.0.181 (주차 P단 시 브레이크등 간헐 점등 수정):
+     * 순정 마스터 실린더 압력 센서(getCylPrsrVal, bar)는 P단/정차 중에도 열팽창·EPB 체결·오토홀드 잔압·영점 드리프트로
+     * 0.1~2.5 bar 수준의 미세 양수 노이즈가 튈 수 있다. 기존 `pressure > 0` 조건은 0.1 bar 에도 브레이크등을 켰다.
+     * - 비정상 센티널(<0, >300, NaN, Inf)은 무시(-1)
+     * - 주행 중(!parked): 1.5 bar 이상 연속 2회(60ms) 시 ON, 0.5 bar 이하 시 OFF
+     * - 주차 중(park==1 또는 gearP==1): 3.5 bar 이상 연속 3회(90ms) 시 ON, 1.5 bar 이하 시 OFF
+     *   (실제 페달 밟음 10~35+ bar 는 즉시 반영하되 P단 잔압/센서 노이즈 오점등을 차단)
+     */
+    static final float BRAKE_ON_DRIVE_BAR = 1.5f;
+    static final float BRAKE_OFF_DRIVE_BAR = 0.5f;
+    static final int BRAKE_DEBOUNCE_DRIVE = 2;
+    static final float BRAKE_ON_PARK_BAR = 3.5f;
+    static final float BRAKE_OFF_PARK_BAR = 1.5f;
+    static final int BRAKE_DEBOUNCE_PARK = 3;
+
+    static int filterBrakePressure(float pressure, boolean parked, int prevState, int[] onStreak) {
+        if (Float.isNaN(pressure) || Float.isInfinite(pressure) || pressure < 0f || pressure > 300f) {
+            if (onStreak != null && onStreak.length > 0) onStreak[0] = 0;
+            return -1;
+        }
+        float onTh = parked ? BRAKE_ON_PARK_BAR : BRAKE_ON_DRIVE_BAR;
+        float offTh = parked ? BRAKE_OFF_PARK_BAR : BRAKE_OFF_DRIVE_BAR;
+        int need = parked ? BRAKE_DEBOUNCE_PARK : BRAKE_DEBOUNCE_DRIVE;
+        if (prevState == 1) {
+            if (pressure <= offTh) {
+                if (onStreak != null && onStreak.length > 0) onStreak[0] = 0;
+                return 0;
+            }
+            if (parked && pressure < onTh) {
+                if (onStreak != null && onStreak.length > 0) onStreak[0] = 0;
+                return 0;
+            }
+            return 1;
+        }
+        if (pressure >= onTh) {
+            int nextStreak = (onStreak != null && onStreak.length > 0) ? (onStreak[0] + 1) : need;
+            if (onStreak != null && onStreak.length > 0) onStreak[0] = nextStreak;
+            return nextStreak >= need ? 1 : 0;
+        }
+        if (onStreak != null && onStreak.length > 0) onStreak[0] = 0;
+        return 0;
+    }
+
+    // 1.0.50/1.0.181: 브레이크 압력은 readSlow()와 분리된 전용 경량 스레드에서 30ms 주기로 읽어 밀림 없이 즉시 반영한다.
     private void startBrakePoll() {
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
+                final int[] onStreak = new int[1];
                 while (active) {
                     float pressure = -1;
                     Object h = hscan;
@@ -158,9 +204,10 @@ final class StockBody {
                         try { pressure = ((Number) m.invoke(h)).floatValue(); }
                         catch (Exception ignored) { }
                     }
-                    int state = pressure == 0 ? 0 : pressure > 0 && !Float.isInfinite(pressure) ? 1 : -1;
                     boolean diff;
                     synchronized (lock) {
+                        boolean parked = park == 1 || gearP == 1;
+                        int state = filterBrakePressure(pressure, parked, brake, onStreak);
                         diff = brake != state;
                         brake = state;
                     }
@@ -792,9 +839,18 @@ final class StockBody {
                     Class<?> type = Class.forName("com.hkmc.micom.VehicleInfoManager");
                     micom = type.getDeclaredConstructor(Context.class).newInstance(app);
                     micomTail = type.getMethod("getAvTailStatus");
+                    micomGearP = getter(type, "getGearPStatus");
                 }
                 Object v = micomTail.invoke(micom);
                 int t = v instanceof Boolean ? (((Boolean) v) ? 1 : 0) : v instanceof Number ? ((Number) v).intValue() : -1;
+                int gp = -1;
+                if (micomGearP != null) {
+                    try {
+                        Object g = micomGearP.invoke(micom);
+                        gp = g instanceof Boolean ? (((Boolean) g) ? 1 : 0) : g instanceof Number ? (((Number) g).intValue() != 0 ? 1 : 0) : -1;
+                    } catch (Exception ignored) { }
+                }
+                gearP = gp;
                 synchronized (lock) { tail = t; }
             } catch (Throwable error) {
                 micomMissing = true;

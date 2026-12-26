@@ -30,10 +30,16 @@ final class SplitExtension extends BroadcastReceiver {
     static boolean hasBar() { return (mode & 1) != 0; }
     static boolean hasPanel() { return (mode & 2) != 0; }
 
-    // 1.0.151: bit 4 = 모듈은 켜져 있는데 HMG-API 훅이 이 차에서 꺼져 있음, bit 8 = 원작(다른 제작자) 분할 모듈이 자리를 차지함.
-    private static final int HOOKS_OFF = 4, OTHER_MODULE = 8, OTHER_SCREEN = 16, NO_MODULE = 32;
-    /** 설정 안내용: 0 이상 없음, 1 HMG-API 훅 꺼짐, 2 원작 분할 모듈 설치됨, 3 모듈이 못 쓰는 화면 크기(8인치 등), 4 HMG-API 는 켜져 있는데 분할 위젯이 없음. */
-    static int problem() { return (mode & HOOKS_OFF) != 0 ? 1 : (mode & OTHER_MODULE) != 0 ? 2 : (mode & OTHER_SCREEN) != 0 ? 3 : (mode & NO_MODULE) != 0 ? 4 : 0; }
+    // 1.0.151/1.0.181: bit 4 = HMG-API 훅 꺼짐/데몬 중지, bit 8 = 원작 분할 모듈, bit 16 = 미지원 화면, bit 32 = 분할 모듈 미설치, bit 64 = 모듈 꺼짐 또는 CustomSplit 앱 미설치.
+    private static final int HOOKS_OFF = 4, OTHER_MODULE = 8, OTHER_SCREEN = 16, NO_MODULE = 32, APP_OR_MOD_OFF = 64;
+    /** 설정 안내용: 0 이상 없음, 1 HMG-API 훅 꺼짐/중지, 2 원작 분할 모듈 설치됨, 3 미지원 화면 크기, 4 분할 위젯 미설치, 5 모듈 꺼짐 또는 CustomSplit 앱 미설치. */
+    static int problem() {
+        return (mode & HOOKS_OFF) != 0 ? 1
+            : (mode & OTHER_MODULE) != 0 ? 2
+            : (mode & OTHER_SCREEN) != 0 ? 3
+            : (mode & NO_MODULE) != 0 ? 4
+            : (mode & APP_OR_MOD_OFF) != 0 ? 5 : 0;
+    }
 
     /**
      * HMG-API 훅이 이 프로세스에 실제로 들어왔는지: 1 들어옴, -1 안 들어옴, 0 모름(예전처럼 설치 정보만 믿는다).
@@ -47,10 +53,23 @@ final class SplitExtension extends BroadcastReceiver {
 
     /** 분할 모듈이 직접 말을 걸어왔다(CallPopupHost) → 훅은 확실히 켜져 있다. */
     static void moduleSpoke(Context context) {
-        if (hooks == 1) return;
-        boolean wrong = hooks == -1;
+        if (hooks == 1 && hasPanel()) return;
+        boolean needRefresh = hooks != 1 || !hasPanel();
         hooks = 1;
-        if (wrong) refreshAsync(context);
+        if (needRefresh && context != null) refreshAsync(context);
+    }
+
+    /** 1.0.181: 부팅 직후 postAtFrontOfQueue 에서 hmgapi.hook.Live 가 아직 등록 전이라 hooks=-1 로 고정된 경우 재확인한다. */
+    private static void reprobeHooksIfNeeded(final Context app) {
+        if (hooks == 1) return;
+        if (CallPopupHost.splitModuleLive() || CallPopupHost.hookSeen() || CallPopupHost.osdGuardMask() != 0) {
+            hooks = 1;
+            return;
+        }
+        if (app != null && Looper.myLooper() == Looper.getMainLooper()) {
+            int seen = probeHooks(app);
+            if (seen == 1) hooks = 1;
+        }
     }
 
     private static int probeHooks(Context app) {
@@ -120,6 +139,7 @@ final class SplitExtension extends BroadcastReceiver {
     }
 
     static void refresh(Context context) {
+        reprobeHooksIfNeeded(context);
         apply(context, detect(context));
     }
 
@@ -142,8 +162,25 @@ final class SplitExtension extends BroadcastReceiver {
      */
     static void refreshAsync(Context context) {
         final Context app = context.getApplicationContext();
+        if (hooks != 1) {
+            MAIN.post(new Runnable() {
+                @Override public void run() {
+                    int before = hooks;
+                    reprobeHooksIfNeeded(app);
+                    if (hooks == 1 && before != 1) {
+                        worker().post(new Runnable() {
+                            @Override public void run() {
+                                final int next = detect(app);
+                                if (next != mode) MAIN.post(new Runnable() { @Override public void run() { apply(app, next); } });
+                            }
+                        });
+                    }
+                }
+            });
+        }
         worker().post(new Runnable() {
             @Override public void run() {
+                reprobeHooksIfNeeded(app);
                 final int next = detect(app);
                 if (next == mode) return;
                 MAIN.post(new Runnable() {
@@ -182,14 +219,35 @@ final class SplitExtension extends BroadcastReceiver {
         }
     }
 
-    private static boolean enabled(JSONObject mods, String id) {
+    /** 1.0.181: 우리 CustomSplit-k8.apk 는 versionName 이 "-k8" 로 끝난다(원작 Blackr 과 구분). */
+    private static boolean isK8CustomSplitApp(Context context) {
+        try {
+            android.content.pm.PackageInfo pi = context.getPackageManager().getPackageInfo(PANEL.getPackageName(), 0);
+            return pi != null && pi.versionName != null && pi.versionName.endsWith("-k8");
+        } catch (PackageManager.NameNotFoundException | RuntimeException absent) {
+            return false;
+        }
+    }
+
+    private static boolean hasHmgApiInstalled() {
+        return new java.io.File("/system/bin/hmgapid").exists();
+    }
+
+    private static boolean enabled(Context context, JSONObject mods, String id) {
         JSONObject mod = mods.optJSONObject(id);
         if (mod == null || !Boolean.TRUE.equals(mod.opt("enabled"))) return false;
         // The unmodified upstream packages share the IDs and settings activities.
         JSONObject descriptor = read("/data/hmgapi/mods/" + id + "/mod.json");
-        return descriptor != null && id.equals(descriptor.optString("id"))
-                && descriptor.optString("name").startsWith("K8 ccNC ")
-                && mod.optString("version").equals(descriptor.optString("version"));
+        if (descriptor != null) {
+            if (!id.equals(descriptor.optString("id")) || !descriptor.optString("name").startsWith("K8 ccNC ")) {
+                return false;
+            }
+            if (mod.optString("version").equals(descriptor.optString("version"))) return true;
+            // 1.0.181: 업데이트 직후 state.json 버전이 잠시 지연되어도 우리 CustomSplit-k8 앱과 모듈 하트비트가 살아 있으면 인정한다.
+            return WIDGETS.equals(id) && (isK8CustomSplitApp(context) || CallPopupHost.splitModuleLive());
+        }
+        // 1.0.181: /data/hmgapi/mods 가 0700(권한 제한)으로 mod.json 을 못 읽는 환경에서는 CustomSplit-k8 앱/하트비트로 판별한다.
+        return WIDGETS.equals(id) && (isK8CustomSplitApp(context) || CallPopupHost.splitModuleLive());
     }
 
     private static boolean isOn(JSONObject mods, String id) {
@@ -203,18 +261,34 @@ final class SplitExtension extends BroadcastReceiver {
     }
 
     private static int detect(Context context) {
+        boolean liveSpoke = CallPopupHost.splitModuleLive() || CallPopupHost.hookSeen() || CallPopupHost.osdGuardMask() != 0;
+        if (liveSpoke && hooks != 1) hooks = 1;
         JSONObject state = read("/data/hmgapi/public/state.json");
         JSONObject mods = state == null ? null : state.optJSONObject("mods");
-        if (mods == null) return 0;
+        if (mods == null) {
+            // 1.0.181: state.json 이 아직 없어도 우리 분할 모듈이 직접 통신 중이고 CustomSplit-k8 이 살아 있으면 HMG 분할을 활성화한다.
+            if (liveSpoke && available(context, PANEL) && isK8CustomSplitApp(context)) {
+                return moduleScreen(context) ? 2 : OTHER_SCREEN;
+            }
+            // HMG-API 바이너리는 설치돼 있는데 state.json 이 없거나 데몬이 중지(stop)된 경우 원인을 설정에 알린다.
+            if (hasHmgApiInstalled() && moduleScreen(context)) {
+                return HOOKS_OFF;
+            }
+            return 0;
+        }
         int found = 0;
         // 에뮬레이터에는 HMG-API 를 올릴 수 없다 → 시험용 state.json 의 emu_hooks 로 "켜진 차"를 흉내 낸다.
         boolean emuOn = state.optBoolean("emu_hooks") && NavBarService.isEmulator();
-        if (available(context, BAR) && enabled(mods, THEME)) found |= 1;
-        if (available(context, PANEL) && enabled(mods, WIDGETS)) found |= 2;
+        if (available(context, BAR) && enabled(context, mods, THEME)) found |= 1;
+        boolean panelAvail = available(context, PANEL);
+        boolean panelModOn = enabled(context, mods, WIDGETS);
+        if (panelAvail && panelModOn) found |= 2;
         else if (isOn(mods, WIDGETS) && isOther(WIDGETS)) found |= OTHER_MODULE;
         // 1.0.159: 위젯이 빠진 채 테마 분할만 나오는데 이유를 알 수 없었다. 훅이 켜진 차에서만 알린다(꺼진 차·HMG 를 안 쓰는 차는 해당 없음).
         else if ((hooks == 1 || emuOn) && !mods.has(WIDGETS) && moduleScreen(context)) found |= NO_MODULE;
-        boolean off = hooks == -1 && !emuOn;
+        // 1.0.181: 모듈은 설치돼 있으나 꺼져 있거나 CustomSplit 앱이 미설치/비활성화되어 예전 테마 분할로 빠진 경우 원인을 알린다.
+        else if ((hooks == 1 || emuOn) && mods.has(WIDGETS) && !isOther(WIDGETS) && moduleScreen(context)) found |= APP_OR_MOD_OFF;
+        boolean off = hooks == -1 && !emuOn && !liveSpoke;
         if (off && (found & 3) != 0) found = (found & 2) != 0 ? HOOKS_OFF : 0;
         // 1.0.152: 분할 모듈은 1920x720·240dpi 에서만 위젯을 올린다(tools/k8_split/overlay.py 의 PanelHeightLease).
         // 8인치 차에서는 훅이 켜져 있어도 순정 분할만 나오므로 테마 분할을 쓴다.

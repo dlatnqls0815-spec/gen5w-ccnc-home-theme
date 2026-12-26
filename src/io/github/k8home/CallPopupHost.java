@@ -303,9 +303,11 @@ public final class CallPopupHost extends ContentProvider {
             if (uid != android.os.Process.SYSTEM_UID && uid != android.os.Process.myUid()) return null;
             osdMask = extras == null ? 0 : extras.getInt("mask", 0);
             osdAt = SystemClock.elapsedRealtime();
+            if (osdMask != 0 && uid == android.os.Process.SYSTEM_UID) SplitExtension.moduleSpoke(getContext());
             return new Bundle();
         }
         if (!"phone_popup".equals(method) || !fromPhone(Binder.getCallingUid())) return null;
+        if (Binder.getCallingUid() != android.os.Process.myUid()) SplitExtension.moduleSpoke(getContext());
         long now = SystemClock.elapsedRealtime();
         int mask = extras == null ? 0 : extras.getInt("capabilities", 0) & 15;
         long session = extras == null ? 0L : extras.getLong("session", 0L);
