@@ -1,5 +1,30 @@
 # K8 Gen5W 홈
 
+## 1.0.176 (versionCode 405 · 분할 모듈 1.0.78 · CustomSplit 1.0.7-k8): 실차 피드백 4건 통합 수정 (분할 주간 스와이프·BT 오디오/시계 야간 고정·부팅 BT 앨범 표지·앨범 로딩 스와이프 랙) (2026-12-26)
+- **1) 분할화면 주간 모드에서 스와이프할 때 야간 테마가 노출되던 문제 & 2) 블루투스 오디오·시계가 항상 야간으로 나오던 문제 수정**:
+  - **원인**: K8 위젯(`NativeSplitWidget`/`SplitWidget`)은 `StockRoute.peekNight()`로 `ILLUMINATE_ON/OFF` 스티키·`navi_state`를 읽어 주간(`#686765`)으로 그리지만, HMG 분할 호스트(`StockPanelEntry`)는 비스티키 `DAYNIGHT_CHANGED`만 수신해 터널 진입 전까지 `naviNight=-1`·`lightTheme=false`(야간 `#1b1a1b`)로 고정됨. 그 결과 ① 위젯 스와이프 시 뒤 배경(`layout`)이 야간색 `#1b1a1b`로 드러나고, ② 내장 `MediaCard`(블루투스 오디오)와 `ClockWidgetService`(시계)가 `THEME_DARK`로만 생성됨.
+  - **수정**:
+    - `src/io/github/k8home/CallPopupHost.java` + `src/io/github/k8home/NavBarService.java`: `overlay_state`/`notice_host_register`와 스티키 `SIDE_CLIMATE_RAIL`에 `navi_night`(`StockRoute.peekNight`)를 함께 전달하고 주야간 변경 시 즉시 재송출.
+    - `tools/k8_split/overlay.py` (`1.0.78`): `StockPanelEntry`가 `DAYNIGHT_CHANGED` → K8 홈 `overlay_state`/`SIDE_CLIMATE_RAIL` `navi_night` → 스티키/실시간 `ILLUMINATE_ON/OFF` → `uiMode` 순으로 주야간을 판정(`resolveLightTheme()`)하고, 최초 `attach()` 직전에도 즉시 적용해 스와이프 배경·`MediaCard`·`ClockWidgetService`가 첫 프레임부터 주간/야간 일치.
+    - `tools/k8_split/app_build.py` (`CustomSplit-k8.apk 1.0.7-k8`, `versionCode 13`): `ClockWidgetService` 주간/야간 배경 및 시계판 색상을 K8 팔레트(`#686765` / `#1b1a1b`, `#525150` / `#2f2e2d`)와 통일.
+- **3) 부팅 시 블루투스 음악 앨범 사진을 못 찾던 문제 수정**:
+  - **원인**: ① `BluetoothCoverArt.setTrack()`이 `notBefore == 0` 재시도(`bootMediaRetry`, `resumeDeferredSync`)를 무시. ② 정적 `everHadBtTrack`을 `CornerService`/`NavBarService`가 먼저 소모하고, 부팅 직후 제목→제목+가수 분할 방송(`sameTitleFill`) 시 `coldFirstTrack` 해제 및 탐색 창이 `now - 4000`(4초)로 축소. ③ 부팅 직후 `/mnt/bt_cover_art/0` 미생성 시 `FileObserver` 재확인 주기가 30초로 길고, 부팅 재시도(`BOOT_MEDIA_RETRY_MS`)가 8초에 종료되며 BT 연결 방송(`isConnectionAction`) 시 재요청이 없었음.
+  - **수정**:
+    - `src/io/github/k8home/BluetoothCoverArt.java`: `notBefore == 0` 재시도 허용(3초 쿨다운), 인스턴스별 `hadBtTrack` + 부팅 3분 창(`BOOT_WINDOW_MS`), `sameTitleFill` 시 `coldFirstTrack` 및 넓은 탐색 창(`currentTrackEarliest`) 유지, 부팅 탐색 시간 `120초`·`relaxedFallback` `1.5초`·미부착 `FileObserver` 3초 재확인 적용.
+    - `src/io/github/k8home/HomeActivity.java`: `BOOT_MEDIA_RETRY_MS`를 `1.5/4/8/15/25초`로 확장하고 BT A2DP/AVRCP/ACL 연결 방송 수신 시 `scheduleBtConnectCoverNudge()`로 위젯 재요청·표지 재탐색 유도.
+- **4) 앨범 로딩 시 스와이프 랙 걸림 완화 (하드웨어 가속 유지)**:
+  - **Java 파이프라인 (`CoverWork.java`, `BroadcastCoverArt.java`, `UsbMusicClient.java`, `HomeActivity.java`, `NavBarService.java`)**:
+    - `CoverWork.fetchThread`, `BroadcastCoverArt.rawPool`, `UsbMusicClient.thumbThread`/`streamThumbPool`(3→2 스레드) 우선순위를 `Process.THREAD_PRIORITY_BACKGROUND`로 하향해 스와이프 중 디코딩이 UI/렌더 스레드를 선점하지 않게 차단.
+    - `HomeActivity.syncCover()`(24~40ms 합침)와 `NavBarService.pushSplitCover()`가 30~50KB Base64를 `evaluateJavascript()`로 넘기지 않고 `CoverWork.resolveCoverUrlAsync()`로 백그라운드 디코딩 후 짧은 `file:///android_asset/k8cover/c-<seq>.jpg` URL을 전달하고, WebView IO 워커 스레드의 `shouldInterceptRequest()`에서 바이너리 직접 서빙(메모리 압박 시 `CoverWork.trimCoverCache()` 연동).
+  - **JS 파이프라인 (`assets/index.html`, `assets/split_panel.html`)**:
+    - `touchBusy()`에 `#shell.is-sliding`(미디어 허브 포함) 및 넘김 직후 `120ms` 안정 창(`swipeQuietUntil`) 추가.
+    - `coverArtChanged()`, `setRadioProgram()`, `loadUsbThumbs()`, `K8Split.cover()` 모두 스와이프/드래그 중 이미지 디코딩·DOM 갱신을 보류하고 최신 1건만 종료 직후 반영, 연속 버스트 30~45ms 디바운싱, 목록 썸네일 프레임당 최대 4개 분산 + 스크롤 trailing 150ms 디바운싱.
+- **검증 결과 (PC + `D:\AVN5W` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 빌드·가드·테스트 전항목 통과**: `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` **`AR169_SCALE_OK (272 규칙)`**, `bar_guard` **32개 화면 기준값 일치**, `top_status_check` 통과, `STATIC_SAFETY_OK (98 Java files, 0 violations)`, `I18N_AND_SHEETS_OK`, `VEHICLE_POLLING_UNIT_OK`, `corner hide ok`, `RESILIENCE_PACK_UNIT_OK`, `test_radio_info` 통과, `tools/k8_split/verify.py --self-test` 통과, Playwright `SWIPE_COVER_DEFER` (`index.html` 스와이프 중 디코딩 0회→종료 후 최신 1회) & `SPLIT_PANEL_SWIPE_COVER_DEFER_OK` 통과.
+  - **`D:\AVN5W` 5W ARM 에뮬레이터 실측**: `1.0.176(code 405)` 설치·실행, `CallPopupHost.overlay_state` `navi_night=0` 반환 확인, 홈↔앱스 스와이프 정상 캡처(`private/emu/v176-final-qa/01~03.png`), `FATAL EXCEPTION` / `ANR` **0건**, `TOTAL PSS 112.9 MB`, 종료 후 `qemu` **0개**.
+  - **실차 미확인**: 실차 주간 HMG 분할 스와이프·BT 오디오/시계 주간 전환, 냉시동 후 실차 `/mnt/bt_cover_art/` BT 앨범 표지 자동 복원, 실주행 중 앨범 로딩 스와이프 체감은 실차 설치 후 확인 필요.
+  - **산출물**: `dist/k8home-1.0.176.apk` (`8,541,770 B`, `v1+v2+v3`), `private/k8-overlay-bench/widgets-bench.zip` (`1.0.78`, `285,407 B`), `dist/nemesis-1.0.176/Gen5W-ccNC-Home-NEMESIS-1.0.176-USB.zip` (`8,915,940 B`, SHA-256 `360012e381f04c911ec706057115bbbad6342ce866cc95e65252bfbef9e8db29`).
+
 ## 1.0.175 (versionCode 404 · 분할 모듈 1.0.77): 무선 AA 연결 시 앱서랍(앱스) 스터터링 완화 4종 · GitHub 프리릴리스(`v1.0.175`) 배포 (2026-12-26)
 - **무선 AA 사용 시 앱서랍(앱스) 이동 스터터링 완화 4종 구현 (WebView 하드웨어 가속 유지)**:
   1. **AA 연결 시 무거운 시각 효과 자동 완화 (`HomeActivity.java`, `assets/index.html`)**: `HomeActivity.syncProjection()`이 연결 여부(`connected`)까지 전달(`projectionChanged(kind, connected)`)해 AA 활성 중 `#shell.aa-lite`를 자동 전환. 상단바·하단바 비율/색상은 유지한 채 카드/버튼/페이저 글로우(`box-shadow`)·필터·장식 애니메이션을 완화하고 앱스 타일 캔버스를 1x DPR로 그려 GPU 텍스처 메모리·필레이트 부하를 절반 이하로 축소.

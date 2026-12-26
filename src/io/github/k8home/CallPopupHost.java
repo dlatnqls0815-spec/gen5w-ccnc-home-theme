@@ -112,6 +112,7 @@ public final class CallPopupHost extends ContentProvider {
             reply.putBoolean("safety_blocked", OverlayCoordinator.isSafetyBlocked());
             reply.putBoolean("call_active", OverlayCoordinator.isCallActive() || PopupGuardService.callActive);
             reply.putBoolean("navi_call_ui", naviWants);
+            reply.putInt("navi_night", StockRoute.peekNight(getContext()));
             return reply;
         }
         boolean sender = false;
@@ -257,6 +258,7 @@ public final class CallPopupHost extends ContentProvider {
             out.putBoolean("safety_blocked", OverlayCoordinator.isSafetyBlocked());
             out.putBoolean("call_active", OverlayCoordinator.isCallActive() || PopupGuardService.callActive);
             out.putBoolean("navi_call_ui", naviWants);
+            out.putInt("navi_night", StockRoute.peekNight(getContext()));
             return out;
         }
         if ("osd_guard".equals(method)) {

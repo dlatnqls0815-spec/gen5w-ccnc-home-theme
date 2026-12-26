@@ -2937,6 +2937,37 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   /* 1.0.121: 페이지 순환. 마지막에서 더 올리면 첫 페이지, 첫 페이지에서 더 내리면 마지막 페이지.
      넘어갈 페이지를 잠깐 끝 바로 다음(또는 첫 앞) 자리로 옮겨 이어지듯 밀고, 다 밀리면 제자리로 돌린 뒤 애니메이션 없이 맞춘다. */
   var wrapEl = null, wrapTimer = 0, wrapTarget = -1;
+  var pendingCoverUri = '', hasPendingCover = false, coverDebounceTimer = 0;
+  function isValidSplitCover(uri) {
+    return !!uri && (/^data:image\//.test(uri) || uri.indexOf('file:///android_asset/k8cover/') === 0);
+  }
+  function splitSwipeBusy() {
+    return !!(drag || edgeDrag || wrapTimer || pageSettleTimer || cardResetTimer);
+  }
+  function applySplitCoverNow(uri) {
+    if (isValidSplitCover(uri)) {
+      if (coverImg.getAttribute('src') === uri && coverImg.complete && coverImg.naturalWidth > 0) {
+        requestedCoverUri = '';
+        coverImg.hidden = false;
+      } else {
+        requestedCoverUri = uri;
+        coverImg.hidden = true;
+        if (coverImg.getAttribute('src') !== uri) coverImg.src = uri;
+      }
+    } else {
+      requestedCoverUri = '';
+      coverImg.hidden = true;
+      coverImg.removeAttribute('src');
+    }
+    refreshArt();
+  }
+  function flushPendingCover() {
+    if (!hasPendingCover || splitSwipeBusy()) return;
+    hasPendingCover = false;
+    var u = pendingCoverUri;
+    pendingCoverUri = '';
+    applySplitCoverNow(u);
+  }
   function wrapPrep(dir) {
     if (PAGE_COUNT < 2) return false;
     var el = pageEl(dir > 0 ? visiblePages[0] : visiblePages[PAGE_COUNT - 1]);
@@ -2961,6 +2992,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     wrapTarget = -1;
     if (t >= 0 && t < PAGE_COUNT) goToPage(t, true, false, true);
     else applyPagesTransform(0, false);
+    flushPendingCover();
   }
   function wrapGo(dir) {
     if (wrapTimer) finishWrap();
@@ -3013,6 +3045,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         send('split-page:' + name);
         if (!restoring) send('split-pagename:' + name);
       }
+      flushPendingCover();
     };
     // 1.0.91: 손으로 스와이프해 넘길 때는 170ms 슬라이드 애니메이션 도중 동기 리플로우(가사·마퀴·하이브리드 DOM·Java IPC)를 미뤄 60fps 유지.
     if (changed && !restoring && !noAnim && !document.body.classList.contains('widget')) {
@@ -3187,6 +3220,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     if (drag.axis === 'y') { applyPagesTransform(0, true); clearWrapLater(); }
     else if (drag.axis === 'x') applyCardTransform(0, true);
     drag = null;
+    setTimeout(flushPendingCover, 190);
   }
 
   function pushSplitSample(d, sx, sy, now) {
@@ -3273,6 +3307,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       }
       applyPagesTransform(0, true);
       clearWrapLater();
+      setTimeout(flushPendingCover, 190);
       return;
     }
     if (d.axis === 'x' || (!d.axis && m.sx > 48 && m.sx >= absY * 1.6)) {
@@ -3282,12 +3317,15 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
         cardResetTimer = setTimeout(function () {
           cardResetTimer = 0;
           applyCardTransform(0, true);
+          flushPendingCover();
         }, 450);
       } else {
         applyCardTransform(0, true);
+        setTimeout(flushPendingCover, 190);
       }
       return;
     }
+    flushPendingCover();
     // 1.0.19: 날씨 페이지를 그냥 누르면 순정 날씨 화면(도우미가 연다)
     if (d.maxMove <= 12 && currentPageName() === 'weather' && !d.onButton && allowAction('open-weather')) send('open-weather');
   }
@@ -3431,21 +3469,25 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     },
 
     cover: function (uri) {
-      if (uri && /^data:image\//.test(uri)) {
-        if (coverImg.getAttribute('src') === uri && coverImg.complete && coverImg.naturalWidth > 0) {
-          requestedCoverUri = '';
-          coverImg.hidden = false;
-        } else {
-          requestedCoverUri = uri;
-          coverImg.hidden = true;
-          if (coverImg.getAttribute('src') !== uri) coverImg.src = uri;
-        }
-      } else {
-        requestedCoverUri = '';
-        coverImg.hidden = true;
-        coverImg.removeAttribute('src');
+      uri = uri || '';
+      clearTimeout(coverDebounceTimer);
+      coverDebounceTimer = 0;
+      if (splitSwipeBusy()) {
+        pendingCoverUri = uri;
+        hasPendingCover = true;
+        return;
       }
-      refreshArt();
+      if (isValidSplitCover(uri) && coverImg.getAttribute('src') === uri && coverImg.complete && coverImg.naturalWidth > 0) {
+        hasPendingCover = false;
+        applySplitCoverNow(uri);
+        return;
+      }
+      pendingCoverUri = uri;
+      hasPendingCover = true;
+      coverDebounceTimer = setTimeout(function () {
+        coverDebounceTimer = 0;
+        flushPendingCover();
+      }, isValidSplitCover(uri) ? 30 : 45);
     },
 
     coverSearching: function (on) {

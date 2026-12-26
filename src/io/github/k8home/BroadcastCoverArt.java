@@ -55,6 +55,16 @@ final class BroadcastCoverArt {
     private static final Map<String, List<Callback>> inFlightUri = new HashMap<String, List<Callback>>();
     private static final ExecutorService rawPool = new ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(8),
+        new java.util.concurrent.ThreadFactory() {
+            @Override public Thread newThread(final Runnable r) {
+                return new Thread(new Runnable() {
+                    @Override public void run() {
+                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                        r.run();
+                    }
+                }, "k8-cover-raw");
+            }
+        },
         new ThreadPoolExecutor.AbortPolicy());
 
     private BroadcastCoverArt() {}

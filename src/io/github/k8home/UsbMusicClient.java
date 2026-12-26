@@ -165,7 +165,17 @@ final class UsbMusicClient {
     private final Set<String> missingThumbs = new HashSet<String>();
     private final Set<String> inFlightThumbs = new HashSet<String>();
     private final Map<String, Long> streamThumbFailAt = new HashMap<String, Long>();
-    private final ExecutorService streamThumbPool = Executors.newFixedThreadPool(3);
+    private final ExecutorService streamThumbPool = Executors.newFixedThreadPool(2,
+        new java.util.concurrent.ThreadFactory() {
+            @Override public Thread newThread(final Runnable r) {
+                return new Thread(new Runnable() {
+                    @Override public void run() {
+                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                        r.run();
+                    }
+                }, "k8-stream-thumb");
+            }
+        });
     private final Object streamThumbDiskLock = new Object();
     private final AtomicInteger streamDiskWrites = new AtomicInteger();
     private static final int STREAM_THUMB_DISK_MAX = 250;
@@ -273,7 +283,7 @@ final class UsbMusicClient {
         this.binderThread = new HandlerThread("k8home-usb-client");
         this.binderThread.start();
         this.binderHandler = new Handler(binderThread.getLooper());
-        this.thumbThread = new HandlerThread("k8home-usb-thumb");
+        this.thumbThread = new HandlerThread("k8home-usb-thumb", android.os.Process.THREAD_PRIORITY_BACKGROUND);
         this.thumbThread.start();
         this.thumbHandler = new Handler(thumbThread.getLooper());
     }

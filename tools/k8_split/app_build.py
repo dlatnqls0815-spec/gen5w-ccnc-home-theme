@@ -25,8 +25,8 @@ BT = SDK/'build-tools/35.0.1'
 ANDROID = SDK/'platforms/android-19/android.jar'
 KEYS = PRIVATE/'k8-split-keys'
 OUT = PRIVATE/'k8-overlay-bench'/'CustomSplit-k8.apk'
-VERSION_CODE = 12
-VERSION_NAME = '1.0.6-k8'
+VERSION_CODE = 13
+VERSION_NAME = '1.0.7-k8'
 
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
@@ -99,6 +99,11 @@ def build(out):
             shutil.copy(f, pkg/f.name)
         p = pkg/'PanelConfigProvider.java'
         p.write_text(provider(p.read_text(encoding='utf8')), encoding='utf8')
+        clk = pkg/'clock/ClockWidgetService.java'
+        clk.write_text(edited(clk.read_text(encoding='utf8'), 'ClockWidgetService.java', [
+            ('light?0xff45545f:0xff20242b', 'light?0xff686765:0xff1b1a1b'),
+            ('light?0xff30383c:0xff424950', 'light?0xff525150:0xff2f2e2d'),
+        ]), encoding='utf8')
         (work/'AndroidManifest.xml').write_text(manifest((app/'AndroidManifest.xml').read_text(encoding='utf8')), encoding='utf8')
         classes = work/'classes'
         run('javac', '-encoding', 'UTF-8', '--release', '8', '-nowarn', '-cp', ANDROID, '-d', classes, *src.rglob('*.java'))

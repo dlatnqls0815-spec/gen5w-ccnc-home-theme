@@ -930,6 +930,9 @@ public class HomeActivity extends Activity {
                 if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)
                         && intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_OFF) {
                     phone.clearBluetoothCall();
+                } else if (StockPhone.isConnectionAction(action)) {
+                    // 1.0.176: 부팅 후 블루투스(A2DP/AVRCP/ACL) 연결 직후 곡·표지 방송 및 BIP 폴더 재탐색을 즉시 유도한다.
+                    scheduleBtConnectCoverNudge();
                 }
                 syncControls();
                 return;
@@ -1023,7 +1026,35 @@ public class HomeActivity extends Activity {
 
     private boolean relaunching, needWideBtCover, needWideStreamCover;
     private long startedAt, stoppedAtWall;
-    private static final long[] BOOT_MEDIA_RETRY_MS = { 1500L, 4000L, 8000L };
+    private static final long[] BOOT_MEDIA_RETRY_MS = { 1500L, 4000L, 8000L, 15000L, 25000L };
+    private final Runnable btConnectCoverNudge = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            final Context app = getApplicationContext();
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() {
+                    try { app.sendBroadcast(new Intent(StockMedia.REQUEST)); } catch (RuntimeException ignored) { }
+                }
+            });
+            if ("bt".equals(media.source) && !media.title.isEmpty() && !media.placeholderTitle
+                    && coverImage.isEmpty() && coverArt != null) {
+                coverArt.update(media, Math.max(1L, System.currentTimeMillis() - 600_000L));
+            }
+        }
+    };
+    private final Runnable btConnectCoverNudgeLate = new Runnable() {
+        @Override public void run() {
+            if (!isFinishing() && !isDestroyed() && "bt".equals(media.source) && coverImage.isEmpty()) {
+                btConnectCoverNudge.run();
+            }
+        }
+    };
+    private void scheduleBtConnectCoverNudge() {
+        uiHandler.removeCallbacks(btConnectCoverNudge);
+        uiHandler.removeCallbacks(btConnectCoverNudgeLate);
+        uiHandler.postDelayed(btConnectCoverNudge, 1200L);
+        uiHandler.postDelayed(btConnectCoverNudgeLate, 4500L);
+    }
     private int bootMediaRetryStep = -1;
     private final Runnable bootMediaRetry = new Runnable() {
         @Override public void run() {
@@ -1238,8 +1269,11 @@ public class HomeActivity extends Activity {
                 return true;
             }
 
-            /** Saved photos are served here as JPEG bytes (see syncPhoto); runs on a WebView worker thread. */
+            /** Saved photos and album cover bytes are served here; runs on a WebView worker thread. */
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                if (url.startsWith(CoverWork.COVER_URL)) {
+                    return CoverWork.serveCover(url);
+                }
                 if (url.startsWith(StockRadio.NATURE_ART_URL)) {
                     byte[] art = radio == null ? null : radio.natureArt(url);
                     return art == null ? null : new android.webkit.WebResourceResponse("image/jpeg", null, new java.io.ByteArrayInputStream(art));
@@ -1977,11 +2011,31 @@ public class HomeActivity extends Activity {
         return status.toString();
     }
 
+    private int coverSyncSeq;
+    private final Runnable syncCoverRun = new Runnable() {
+        @Override public void run() {
+            if (!pageReady || isDestroyed() || web == null) return;
+            final int seq = ++coverSyncSeq;
+            final String img = coverImage == null ? "" : coverImage;
+            final boolean isRadio = StationArt.isRadio(media.source);
+            final boolean searching = coverSearching;
+            CoverWork.resolveCoverUrlAsync(img, new CoverWork.UrlCallback() {
+                @Override public void ready(String url) {
+                    if (seq != coverSyncSeq || !pageReady || isDestroyed() || web == null) return;
+                    web.evaluateJavascript("window.K8Home.coverArtChanged("
+                        + javascriptString(url) + "," + isRadio + ");window.K8Home.coverSearching(" + searching + ")", null);
+                }
+            });
+        }
+    };
+
     private void syncCover() {
         SplitMediaBridge.updateCover(media, coverImage);
         Trace.put("홈 표지", coverImage == null || coverImage.isEmpty() ? (coverSearching ? "찾는 중" : "없음") : "있음 " + coverImage.length());
-        if (pageReady) web.evaluateJavascript("window.K8Home.coverArtChanged("
-            + javascriptString(coverImage) + "," + StationArt.isRadio(media.source) + ");window.K8Home.coverSearching(" + coverSearching + ")", null);
+        if (!pageReady) return;
+        uiHandler.removeCallbacks(syncCoverRun);
+        // 1.0.176: 빈 표지→새 표지가 10~30ms 간격으로 연달아 올 때 중간 지움·재디코딩을 합친다.
+        uiHandler.postDelayed(syncCoverRun, (coverImage == null || coverImage.isEmpty()) ? 40L : 24L);
     }
 
     /**
@@ -4874,6 +4928,7 @@ public class HomeActivity extends Activity {
         Log.i("K8Perf", "home onTrimMemory level=" + level + " resumed=" + activityResumed);
         if (map2dView != null) map2dView.trimMemory(level);
         if (radio != null) radio.trimMemory(level);
+        CoverWork.trimCoverCache(level, activityResumed);
         if (pageReady && web != null && !isDestroyed()) {
             web.evaluateJavascript("window.K8Home && K8Home.trimMemory && K8Home.trimMemory(" + level + ")", null);
             if (level >= TRIM_MEMORY_RUNNING_LOW || (level >= TRIM_MEMORY_UI_HIDDEN && !activityResumed)) {

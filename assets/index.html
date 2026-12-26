@@ -7719,6 +7719,86 @@ button.detail-settings-row.switch-row .stock-row-note {
   var mediaCover = null;
   var requestedCover = null;
   var coverCache = null, coverRedrawTimer = 0, coverResumeTimer = 0, lastMediaKey = '';
+  var pendingCover = null, coverApplyTimer = 0, swipeQuietUntil = 0, deferredArtTimer = 0;
+  var pendingRadioProg = null, pendingThumbLoad = 0, usbThumbBatchTimer = 0;
+  function isValidCoverUri(uri) {
+    return !!uri && (uri.indexOf('data:image/jpeg;base64,') === 0
+      || uri.indexOf('data:image/png;base64,') === 0
+      || uri.indexOf('file:///android_asset/k8cover/') === 0);
+  }
+  function markSwipeQuiet(ms) {
+    var until = Date.now() + (ms || 120);
+    if (until > swipeQuietUntil) swipeQuietUntil = until;
+    scheduleDeferredArtFlush();
+  }
+  function scheduleDeferredArtFlush() {
+    if (!pendingCover && !pendingRadioProg && !pendingThumbLoad) return;
+    clearTimeout(deferredArtTimer);
+    var wait = Math.max(30, swipeQuietUntil - Date.now() + 10);
+    deferredArtTimer = setTimeout(flushDeferredArt, wait);
+  }
+  function flushDeferredArt() {
+    deferredArtTimer = 0;
+    if (touchBusy()) {
+      deferredArtTimer = setTimeout(flushDeferredArt, 60);
+      return;
+    }
+    if (pendingCover) {
+      var pc = pendingCover;
+      pendingCover = null;
+      applyCoverArtNow(pc.uri, pc.station);
+    }
+    if (pendingRadioProg) {
+      var pr = pendingRadioProg;
+      pendingRadioProg = null;
+      applyRadioProgramNow(pr);
+    }
+    if (pendingThumbLoad) {
+      var mode = pendingThumbLoad;
+      pendingThumbLoad = 0;
+      loadUsbThumbs(mode === 2);
+    }
+  }
+  function applyCoverArtNow(uri, station) {
+    // 테마가 가려지면 표지가 비워졌다가 돌아올 때 같은 표지가 다시 온다(차에서 한 번에 0.58초 멈춤, 2026-11-27).
+    // 풀어 둔 그림을 다시 쓰고, 다시 그리기는 한 번으로 모은다.
+    if (requestedCover && requestedCover.src === uri) return;
+    var wasLoading = !!requestedCover;
+    requestedCover = null;
+    var stationWas = stationArtUri;
+    stationArtUri = uri && station ? uri : '';
+    if (stationArtUri && stationArtUri !== stationWas && state.page === 'radio') renderCcncScreen();
+    if (!isValidCoverUri(uri)) {
+      if (radioCoverShown && mediaCover === radioCoverShown && radioActive()) return;   // 1.0.10: 라디오 프로그램 그림 유지
+      if (mediaCover || wasLoading) { mediaCover = null; scheduleCoverRedraw(); }
+      return;
+    }
+    var overProgram = radioCoverShown && mediaCover === radioCoverShown && radioActive();   // 프로그램 사진이 먼저
+    if (coverCache && coverCache.uri === uri) {
+      if (overProgram) return;
+      if (mediaCover !== coverCache.image) { mediaCover = coverCache.image; scheduleCoverRedraw(); }
+      return;
+    }
+    if (mediaCover && !overProgram) { mediaCover = null; scheduleCoverRedraw(); }
+    var image = new Image();
+    requestedCover = image;
+    image.onload = function () {
+      if (requestedCover !== image) return;
+      requestedCover = null;
+      coverCache = { uri: uri, image: image };
+      if (radioCoverShown && mediaCover === radioCoverShown && radioActive()) return;
+      mediaCover = image;
+      scheduleCoverRedraw();
+    };
+    image.onerror = function () {   // 못 읽으면 기다림만 풀어 다음 표지(같은 것이라도)를 다시 받게 한다
+      if (requestedCover === image) {
+        requestedCover = null;
+        if (state.page === 'music' || sheetOpen) scheduleCoverRedraw();
+        else syncCoverSkel();
+      }
+    };
+    image.src = uri;
+  }
   /* 1.0.10: 라디오 지금 프로그램(자바 RadioSchedule: 방송사 편성표, Wi-Fi 일 때만 받음). {} 면 없음. */
   var radioProg = {}, radioCoverImg = null, radioCoverShown = null, radioArtUrl = '';
   var stationArtUri = '';   // 지금 방송의 로고·이름 그림(네이티브 StationArt). 라디오가 아니면 ''
@@ -7741,6 +7821,15 @@ button.detail-settings-row.switch-row .stock-row-note {
     radioCoverShown = want;
   }
   function setRadioProgram(o) {
+    if (o && typeof o === 'object' && o.img && touchBusy()) {
+      pendingRadioProg = o;
+      scheduleDeferredArtFlush();
+      return;
+    }
+    pendingRadioProg = null;
+    applyRadioProgramNow(o);
+  }
+  function applyRadioProgramNow(o) {
     radioProg = o && typeof o === 'object' ? o : {};
     var img = radioProg.img && String(radioProg.img).indexOf('data:image/') === 0 ? String(radioProg.img) : '';
     // 1.0.12: 재생 화면 그림은 수십 KB data: 글자를 HTML 에 그대로 넣지 않고 blob: 주소로 한 번만 바꿔 쓴다
@@ -9342,7 +9431,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var known = !!(tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist));
     var src = state.mediaSource;
     var okSrc = src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie' || src === 'carplay' || src === 'aa';
-    return !mediaCover && known && okSrc && (coverSearching || !!requestedCover);
+    return !mediaCover && known && okSrc && (coverSearching || !!requestedCover || !!(pendingCover && isValidCoverUri(pendingCover.uri)));
   }
   function syncCoverSkel() {
     var on = coverLoadingActive();
@@ -11535,7 +11624,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       var setHubSliding = function (on) {
         window.clearTimeout(hubSettleTimer);
         if (on) shell.classList.add('is-sliding');
-        else hubSettleTimer = window.setTimeout(function () { if (!slide && !viewAnim) shell.classList.remove('is-sliding'); }, 210);
+        else hubSettleTimer = window.setTimeout(function () {
+          if (!slide && !viewAnim) {
+            shell.classList.remove('is-sliding');
+            markSwipeQuiet(90);
+          }
+        }, 210);
       };
       var scale = ccScale;
       var pageCount = function () { return canvas.querySelectorAll('.hub-pager-dot').length || 1; };
@@ -13277,7 +13371,13 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   var thumbReloadSeq = 0;
   function loadUsbThumbs(retryFailed) {
+    if (touchBusy()) {
+      pendingThumbLoad = Math.max(pendingThumbLoad, retryFailed ? 2 : 1);
+      scheduleDeferredArtFlush();
+      return;
+    }
     var list = document.getElementById('cc-u-list');
+    var started = 0, morePending = false;
     if (list) {
       var rows = list.children;
       if (rows.length && rows[0].classList && rows[0].classList.contains('cc-u-row')) {
@@ -13292,8 +13392,9 @@ button.detail-settings-row.switch-row .stock-row-note {
           if (retryFailed) {
             var rerr = parseInt(img.getAttribute('data-rerr') || '0', 10);
             if (rerr >= 6) continue;
-            img.setAttribute('data-rerr', String(rerr + 1));
           }
+          if (started >= 4) { morePending = true; break; }
+          if (retryFailed) img.setAttribute('data-rerr', String(parseInt(img.getAttribute('data-rerr') || '0', 10) + 1));
           var base = img.getAttribute('data-art');
           if (!base) continue;
           img.onload = function () { this.style.display = ''; };
@@ -13306,8 +13407,15 @@ button.detail-settings-row.switch-row .stock-row-note {
             }
           };
           img.src = retryFailed ? (base + (base.indexOf('?') >= 0 ? '&r=' : '?r=') + (++thumbReloadSeq)) : base;
+          started++;
         }
       }
+    }
+    if (morePending && !usbThumbBatchTimer) {
+      usbThumbBatchTimer = setTimeout(function () {
+        usbThumbBatchTimer = 0;
+        loadUsbThumbs(retryFailed);
+      }, 36);
     }
     if (retryFailed) {
       var fallbacks = document.querySelectorAll('img.k8-stream-fallback-art[data-art]');
@@ -13462,8 +13570,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (list && !list.k8ScrollBound) {
       list.k8ScrollBound = true;
       list.addEventListener('scroll', function () {
-        if (usbThumbTimer) return;
-        usbThumbTimer = setTimeout(function () { usbThumbTimer = 0; loadUsbThumbs(); }, 120);
+        clearTimeout(usbThumbTimer);
+        usbThumbTimer = setTimeout(function () { usbThumbTimer = 0; loadUsbThumbs(); }, 150);
       });
     }
   }
@@ -16079,6 +16187,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!viewAnim) return;
     var anim = viewAnim;
     viewAnim = null;
+    markSwipeQuiet(120);
     window.clearTimeout(anim.timer);
     if (anim.startTimer) window.clearTimeout(anim.startTimer);
     if (anim.raf1 && window.cancelAnimationFrame) window.cancelAnimationFrame(anim.raf1);
@@ -17218,46 +17327,34 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (state.page === 'music' || sheetOpen) scheduleCoverRedraw();
       else syncCoverSkel();
     },
-    hasCover: function () { return !!(mediaCover || requestedCover); },
+    hasCover: function () { return !!(mediaCover || requestedCover || (pendingCover && isValidCoverUri(pendingCover.uri))); },
     coverArtChanged: function (uri, station) {   // station = 라디오 방송국 그림(네이티브가 안다: 이 화면의 음원 값은 한 박자 늦다)
-      // 테마가 가려지면 표지가 비워졌다가 돌아올 때 같은 표지가 다시 온다(차에서 한 번에 0.58초 멈춤, 2026-11-27).
-      // 풀어 둔 그림을 다시 쓰고, 다시 그리기는 한 번으로 모은다.
-      if (requestedCover && requestedCover.src === uri) return;
-      var wasLoading = !!requestedCover;
-      requestedCover = null;
-      var stationWas = stationArtUri;
-      stationArtUri = uri && station ? uri : '';
-      if (stationArtUri && stationArtUri !== stationWas && state.page === 'radio') renderCcncScreen();
-      if (!uri || uri.indexOf('data:image/jpeg;base64,') !== 0) {
-        if (radioCoverShown && mediaCover === radioCoverShown && radioActive()) return;   // 1.0.10: 라디오 프로그램 그림 유지
-        if (mediaCover || wasLoading) { mediaCover = null; scheduleCoverRedraw(); }
+      uri = uri || '';
+      station = !!station;
+      clearTimeout(coverApplyTimer);
+      coverApplyTimer = 0;
+      // 1.0.176: 스와이프·화면 전환·터치 중에는 최신 표지 주소만 보류하고, 넘김이 끝난 뒤 디코딩·DOM 갱신을 실행한다.
+      if (touchBusy()) {
+        pendingCover = { uri: uri, station: station };
+        scheduleDeferredArtFlush();
         return;
       }
-      var overProgram = radioCoverShown && mediaCover === radioCoverShown && radioActive();   // 프로그램 사진이 먼저
-      if (coverCache && coverCache.uri === uri) {
-        if (overProgram) return;
-        if (mediaCover !== coverCache.image) { mediaCover = coverCache.image; scheduleCoverRedraw(); }
+      // 이미 메모리에 디코딩된 같은 표지면 지연 없이 즉시 반영한다.
+      if (isValidCoverUri(uri) && coverCache && coverCache.uri === uri) {
+        pendingCover = null;
+        applyCoverArtNow(uri, station);
         return;
       }
-      if (mediaCover && !overProgram) { mediaCover = null; scheduleCoverRedraw(); }
-      var image = new Image();
-      requestedCover = image;
-      image.onload = function () {
-        if (requestedCover !== image) return;
-        requestedCover = null;
-        coverCache = { uri: uri, image: image };
-        if (radioCoverShown && mediaCover === radioCoverShown && radioActive()) return;
-        mediaCover = image;
-        scheduleCoverRedraw();
-      };
-      image.onerror = function () {   // 못 읽으면 기다림만 풀어 다음 표지(같은 것이라도)를 다시 받게 한다
-        if (requestedCover === image) {
-          requestedCover = null;
-          if (state.page === 'music' || sheetOpen) scheduleCoverRedraw();
-          else syncCoverSkel();
-        }
-      };
-      image.src = uri;
+      // 빈 표지→새 표지·연속 곡 변경 버스트를 짧게 디바운싱해 중복 디코딩·깜빡임을 줄인다.
+      pendingCover = { uri: uri, station: station };
+      coverApplyTimer = setTimeout(function () {
+        coverApplyTimer = 0;
+        if (!pendingCover) return;
+        if (touchBusy()) { scheduleDeferredArtFlush(); return; }
+        var pc = pendingCover;
+        pendingCover = null;
+        applyCoverArtNow(pc.uri, pc.station);
+      }, isValidCoverUri(uri) ? 35 : 45);
     },
     routeChanged: function (known, active, destination, address, distance, remaining, arrival, road, navi) {
       routeData = {known:known, active:active, destination:destination, address:address,
@@ -18755,9 +18852,12 @@ button.detail-settings-row.switch-row .stock-row-note {
   // 넘김·끌기 중이면 무거운 다시 그리기를 미룬다. 손 뗌을 못 받아 남은 누름(8초 넘음)은 누르는 중으로 보지 않는다.
   // 넘김도 3초 넘게 남아 있으면(화면이 가려져 끝 처리를 못 받음) 바쁜 것으로 보지 않는다: 전엔 표지 그리기가 30ms 마다 끝없이 미뤄졌다(2026-11-30).
   function touchBusy() {
-    return (!!slide && Date.now() - (slide.startAt || 0) < 3000)
+    var now = Date.now();
+    return (!!slide && now - (slide.startAt || 0) < 3000)
       || (!!viewAnim && perfNow() - viewAnim.startAt < 1000)
-      || (!!gesture && Date.now() - gesture.startAt < 8000);
+      || (!!gesture && now - gesture.startAt < 8000)
+      || (shell.classList.contains('is-sliding') && (!slide || now - (slide.startAt || 0) < 3000))
+      || now < swipeQuietUntil;
   }
   var homeOrder = ['standby', 'home'].concat(appPages);
   var deck = document.getElementById('deck');
@@ -19041,6 +19141,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var endPage = slide.committing ? slide.next : state.page;
     var hadMap = !!slide.mapHome;
     slide = null;
+    markSwipeQuiet(120);
     releaseInactiveAppsLayers();
     if (seasonArtFlushAfterSlide) scheduleSeasonArtFlush();
     if (hadMap) {
@@ -19494,6 +19595,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     g.holdTimer = 0;
     g.edgeTimer = 0;
     gesture = null;
+    if (!slide && !viewAnim) scheduleDeferredArtFlush();
     if (g.swipeFired || g.wifiLongPressed) return true;
     var dx = ev.clientX - g.x;
     var dy = ev.clientY - g.y;

@@ -259,15 +259,42 @@ def entry(folder):
     private static final String MAP_CHECK="io.github.k8home.CHECK_MAP_LAYOUT";
     private static final String MAP_READY="io.github.k8home.MAP_LAYOUT_READY";
     private static final String NAVI_DAYNIGHT="com.mnsoft.navi.action.DAYNIGHT_CHANGED";
+    private static final String ILLUM_ON="com.hkmc.intent.action.SYSTEM_STATE_ILLUMINATE_ON";
+    private static final String ILLUM_OFF="com.hkmc.intent.action.SYSTEM_STATE_ILLUMINATE_OFF";
     private static final String VOICE_STOCK_SCENE="kr.blackr.split.action.VOICE_STOCK_SCENE";
     private static final String HOME_RAIL_ACTION="io.github.k8home.SIDE_CLIMATE_RAIL";
     private static final String HOME_PRIORITY="io.github.k8home.OVERLAY_PRIORITY";
-    private int homePhase=-1,homeNavPid;
+    private int homePhase=-1,homeNavPid,sysNight=-1,homeNight=-1;
     private long homeStart,homeDuration,homeNavAliveAt,awaySince;
     private float homeFrom;
+    private int readStickyIllum(){
+        if(context==null)return -1;
+        try{
+            if(context.registerReceiver(null,new android.content.IntentFilter(ILLUM_OFF))!=null)return 1;
+            if(context.registerReceiver(null,new android.content.IntentFilter(ILLUM_ON))!=null)return 0;
+        }catch(RuntimeException ignored){}
+        return -1;
+    }
+    private boolean resolveLightTheme(){
+        if(naviNight>=0)return naviNight==0;
+        if(homeNight>=0)return homeNight==0;
+        if(sysNight<0)sysNight=readStickyIllum();
+        if(sysNight>=0)return sysNight==0;
+        return context!=null && (context.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_NO;
+    }
+    private void syncDayNightTheme(){
+        boolean nextLight=resolveLightTheme();
+        if(nextLight!=lightTheme){lightTheme=nextLight;if(cover!=null && cover.attached())detach();}
+    }
     private boolean updateHomeNavFromIntent(android.content.Intent i){
         int pid=i==null?0:i.getIntExtra("pid",0);
         boolean alive=pid<=0 || new java.io.File("/proc/"+pid).isDirectory();
+        if(alive && i!=null){
+            int hn=i.getIntExtra("navi_night",-1);
+            if(hn==0 || hn==1){homeNight=hn;syncDayNightTheme();}
+        }
         int phase=-1;
         if(alive && i!=null){
             // Pre-1.0.75 senders supply a veto only, not a shared motion clock.
@@ -454,6 +481,11 @@ def entry(folder):
                 }
                 return;
             }
+            if(ILLUM_ON.equals(i.getAction()) || ILLUM_OFF.equals(i.getAction())){
+                sysNight=ILLUM_OFF.equals(i.getAction())?1:0;
+                syncDayNightTheme();
+                return;
+            }
             if(NAVI_DAYNIGHT.equals(i.getAction())){
                 android.os.Bundle ex=i.getExtras();
                 Object raw=ex==null?null:ex.get("daynight_status");
@@ -462,8 +494,7 @@ def entry(folder):
                     int next=("true".equals(s)||"2".equals(s))?1:("false".equals(s)||"1".equals(s)||"0".equals(s))?0:-1;
                     if(next>=0 && next!=naviNight){
                         naviNight=next;
-                        boolean nextLight=naviNight==0;
-                        if(nextLight!=lightTheme){lightTheme=nextLight;detach();}
+                        syncDayNightTheme();
                     }
                 }
                 return;
@@ -490,15 +521,19 @@ def entry(folder):
                     "dev.blackr.ccnc.shortcuts.CAMERA_VISIBILITY");
                 events.addAction(MAP_READY);
                 events.addAction(NAVI_DAYNIGHT);
+                events.addAction(ILLUM_ON);
+                events.addAction(ILLUM_OFF);
                 events.addAction(VOICE_STOCK_SCENE);
                 events.addAction(HOME_RAIL_ACTION);
                 events.addAction(HOME_PRIORITY);
+                sysNight=readStickyIllum();
                 android.content.Intent sticky=context.registerReceiver(cameraReceiver,events,null,ui);
                 if(sticky!=null && HOME_RAIL_ACTION.equals(sticky.getAction()))updateHomeNavFromIntent(sticky);
                 else{
                     android.content.Intent last=context.registerReceiver(null,new android.content.IntentFilter(HOME_RAIL_ACTION));
                     updateHomeNavFromIntent(last);
                 }
+                lightTheme=resolveLightTheme();
                 ui.post(new Runnable(){public void run(){syncHomeTransition();}});
             }
             else context.unregisterReceiver(cameraReceiver);
@@ -548,7 +583,13 @@ def entry(folder):
         try { climateSnapshot=context.getContentResolver().call(CONFIG,"climate_bridge_state",null,null); }
         catch(RuntimeException ignored) { }''',
          '''        final boolean polledClimateAttached=climateAttached;
-        Bundle climateSnapshot=fetchClimateSnapshot(climatePage && polledClimateAttached);'''),
+        Bundle climateSnapshot=fetchClimateSnapshot(climatePage && polledClimateAttached);
+        int polledNight=-1;
+        try {
+            Bundle ov=context.getContentResolver().call(K8_CLIMATE_HOME,"overlay_state",null,null);
+            if(ov!=null)polledNight=ov.getInt("navi_night",-1);
+        } catch(RuntimeException ignored) { }
+        final int receivedHomeNight=polledNight;'''),
         ('''            climateSession=receivedClimate==null?0:receivedClimate.getLong("session",0);
             if(climateCard!=null)climateCard.render(receivedClimate==null?null:receivedClimate.getIntArray("state"));
             if(climatePopupCard!=null)climatePopupCard.render(receivedClimate==null?null:receivedClimate.getIntArray("state"));''',
@@ -726,7 +767,9 @@ def entry(folder):
         ('if(parent==null){ui.postDelayed(this,250);return;}', '''if(parent==null){gate("attach-failed");ui.postDelayed(this,250);return;}
                     gate("attached safe="+geometrySafe+" bar="+themeBarVisible);'''),
         ('boolean nextLight=(context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_NO;',
-         'boolean uiLight=(context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_NO; boolean nextLight=naviNight>=0?(naviNight==0):uiLight;'),
+         'if(receivedHomeNight==0 || receivedHomeNight==1)homeNight=receivedHomeNight; boolean nextLight=resolveLightTheme();'),
+        ('private void attach(FrameLayout target) {',
+         'private void attach(FrameLayout target) { lightTheme=resolveLightTheme();'),
         ('layout.setBackgroundColor(lightTheme ? 0xff45545f : 0xff20242b);',
          'layout.setBackgroundColor(lightTheme ? 0xff686765 : 0xff1b1a1b);'),
         ('status.setVisibility(View.GONE); layout.addView(status, new LinearLayout.LayoutParams(-1, 40));',

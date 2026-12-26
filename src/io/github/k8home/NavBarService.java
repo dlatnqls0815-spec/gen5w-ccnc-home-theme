@@ -2652,6 +2652,13 @@ public final class NavBarService extends Service {
                 return true;
             }
 
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, String url) {
+                if (url != null && url.startsWith(CoverWork.COVER_URL)) {
+                    return CoverWork.serveCover(url);
+                }
+                return null;
+            }
+
             @Override public void onReceivedError(final WebView failed, int code, String description, String url) {
                 if (!SPLIT_PAGE.equals(url)) return;
                 if (failed == splitParked) {
@@ -2803,7 +2810,7 @@ public final class NavBarService extends Service {
         pushSplitMedia();
         evalSplit("reportPage()");
         evalSplit("coverSearching(" + coverSearching + ")");
-        evalSplit("cover(" + quote(coverImage) + ")");
+        pushSplitCover();
         pushSplitLyrics();
         lastSplitWeatherSig = null;
         lastSplitHybridSig = null;
@@ -4072,6 +4079,7 @@ public final class NavBarService extends Service {
             if (climateRail != null) climateRail.setNight(barNight == 1);
             if (voiceOverlay != null) voiceOverlay.setNight(barNight == 1);
             ClimateSheetService.notifyNaviDay(barNight != 1);
+            tellSplitRail(toldSplitRail >= 0 ? toldSplitRail : 0);
         }
         Point disp = new Point();
         if (windows != null) realDisplaySize(disp);
@@ -4132,10 +4140,23 @@ public final class NavBarService extends Service {
             + "," + media.position + "," + media.duration + "," + quote(media.source) + ")", null);
     }
 
+    private int splitCoverSeq;
+
+    private void pushSplitCover() {
+        if (!splitReady) return;
+        final int seq = ++splitCoverSeq;
+        CoverWork.resolveCoverUrlAsync(coverImage, new CoverWork.UrlCallback() {
+            @Override public void ready(String url) {
+                if (seq != splitCoverSeq || !splitReady) return;
+                evalSplit("cover(" + quote(url) + ")");
+            }
+        });
+    }
+
     private void pushCover() {
         SplitMediaBridge.updateCover(media, coverImage);
         pushSheet();
-        if (splitReady) evalSplit("cover(" + quote(coverImage) + ")");
+        pushSplitCover();
         if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.cover(" + quote(coverImage)
             + ");window.K8NavBarView.coverSearching(" + coverSearching + ")", null);
     }
@@ -4818,6 +4839,7 @@ public final class NavBarService extends Service {
                         .putExtra("split_rail", cfgRail)
                         .putExtra("nav_phase", managed ? OFF : -1)
                         .putExtra("nav_visible", !managed)
+                        .putExtra("navi_night", StockRoute.peekNight(ctx))
                         .putExtra("pid", android.os.Process.myPid()));
                 } catch (RuntimeException ignored) { }
             }
@@ -5273,13 +5295,15 @@ public final class NavBarService extends Service {
     private int toldSplitRail = -1;
     private int toldSplitConfigRail = -1;
     private int toldPhase = -2;
+    private int toldNight = -2;
     private long toldStart;
     @SuppressWarnings("deprecation")
     private void tellSplitRail(int rail) {
         int cfgRail = sideClimateRailOn() ? ThemePrefs.RAIL_OURS : 0;
         int phase = navPhase == OFF && !ThemePrefs.navBar(this) ? -1 : navPhase;
+        int night = barNight >= 0 ? barNight : StockRoute.peekNight(this);
         long start = phase > PREPARE ? navStart : 0L;
-        if (rail == toldSplitRail && cfgRail == toldSplitConfigRail && phase == toldPhase && start == toldStart) return;
+        if (rail == toldSplitRail && cfgRail == toldSplitConfigRail && phase == toldPhase && night == toldNight && start == toldStart) return;
         try {
             sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL")
                 .putExtra("rail", rail)
@@ -5289,10 +5313,12 @@ public final class NavBarService extends Service {
                 .putExtra("nav_start", start)
                 .putExtra("nav_duration", navDuration)
                 .putExtra("nav_from", navFrom)
+                .putExtra("navi_night", night)
                 .putExtra("pid", android.os.Process.myPid()));
             toldSplitRail = rail;
             toldSplitConfigRail = cfgRail;
             toldPhase = phase;
+            toldNight = night;
             toldStart = start;
         } catch (RuntimeException failure) {
             Log.w(TAG, "split rail broadcast failed", failure);

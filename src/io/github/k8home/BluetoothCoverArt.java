@@ -55,6 +55,7 @@ final class BluetoothCoverArt {
         new File("/mnt/bt_cover_art/0"), new File("/mnt/bt_cover_art/1")
     };
     private static final long POLL_MS = 120, STABLE_MS = 80, WATCH_MS = 10000, SLOW_MS = 3000, GIVE_UP_MS = 60000;
+    private static final long BOOT_GIVE_UP_MS = 120000, BOOT_WINDOW_MS = 180000, RETRY_COOLDOWN_MS = 3000;
     private static final long INITIAL_WINDOW_MS = 600000, SAME_ALBUM_ACCEPT_MS = 3500;
     private static final int MEMORY = 8, SAVED = 24;
     private static final int OBSERVER_MASK =
@@ -101,6 +102,10 @@ final class BluetoothCoverArt {
     private String track = "";
     private String shownKey = "";   // 메인 스레드에서만
     private String shownImage = "";
+    private boolean hadBtTrack;
+    private boolean currentTrackColdBoot;
+    private long currentTrackEarliest;
+    private long lastRetryAt;
     private volatile int generation;
     private volatile String pendingPath = "";
     private Runnable activeScan;    // ACTIVE_LOCK 안에서만
@@ -146,7 +151,9 @@ final class BluetoothCoverArt {
                     show(hit[0], hit[1]);
                     return;
                 }
-                if (notBefore > 0 && !searching) {
+                long nowMono = SystemClock.elapsedRealtime();
+                if (!searching && (notBefore > 0 || nowMono - lastRetryAt >= RETRY_COOLDOWN_MS)) {
+                    lastRetryAt = nowMono;
                     retryWithNotBefore = true;
                 } else {
                     return;
@@ -166,15 +173,25 @@ final class BluetoothCoverArt {
         // 소스만 블루투스로 바뀐 순간의 임시 제목(StockMedia.modeSource, 가수 없음)은 곡이 아니다: 폴링·캐시 저장하지 않고 바로 끝낸다.
         final boolean placeholder = !nextTrack.isEmpty() && artist(nextTrack).isEmpty() && "블루투스 오디오".equals(title(nextTrack));
         if (nextTrack.isEmpty() || placeholder) {
+            currentTrackColdBoot = false;
+            currentTrackEarliest = 0L;
             setSearching(false);
             show("", "");
             return;
         }
-        final boolean coldFirstTrack = previousTrack.isEmpty() && !everHadBtTrack;
+        final boolean sameTitleFill = !retryWithNotBefore && title(previousTrack).equals(title(nextTrack)) && artist(previousTrack).isEmpty();
+        // 1.0.176: 다른 화면(CornerService/NavBarService)이 static everHadBtTrack 을 먼저 소모하거나
+        // 부팅 직후 제목→제목+가수 분할 방송(sameTitleFill)으로 coldFirstTrack·earliest 가 날아가던 문제 수정.
+        final boolean bootPhase = SystemClock.elapsedRealtime() < BOOT_WINDOW_MS;
+        final boolean coldFirstTrack = (!hadBtTrack && previousTrack.isEmpty())
+            || (sameTitleFill && currentTrackColdBoot)
+            || (retryWithNotBefore && (currentTrackColdBoot || bootPhase))
+            || (bootPhase && previousTrack.isEmpty());
+        hadBtTrack = true;
         everHadBtTrack = true;
+        currentTrackColdBoot = coldFirstTrack;
         ensureObserversAsync();
         final String previousKey = shownKey.isEmpty() || shownKey.startsWith("saved:") ? confirmedKey : shownKey;
-        final boolean sameTitleFill = !retryWithNotBefore && title(previousTrack).equals(title(nextTrack)) && artist(previousTrack).isEmpty();
         final boolean filledIn = !shownImage.isEmpty() && shownImage.equals(confirmedImage) && sameTitleFill;   // 3. 가수만 나중에 옴: 같은 곡
         final String[] hit = recent.get(nextTrack);
         boolean confirmedNow = false;
@@ -208,14 +225,18 @@ final class BluetoothCoverArt {
         final String trackArtist = artist(nextTrack);
         final long now = System.currentTimeMillis();
         // The head unit reports file modification times at one-second resolution.
-        // 첫 BT 트랙·타 소스(멜론·라디오 등)에서 BT 전환 시에도 이미 내려온 표지(10분 안)를 놓치지 않는다(test107).
+        // 첫 BT 트랙·타 소스(멜론·라디오 등)에서 BT 전환·부팅 재시도 시에도 이미 내려온 표지(10분 안)를 놓치지 않는다.
+        // sameTitleFill(제목만 먼저 → 가수 뒤늦게 도착)에서는 앞선 넓은 탐색 창(currentTrackEarliest)을 유지한다(1.0.176).
+        final long prevEarliest = currentTrackEarliest;
         final long earliest = notBefore > 0
             ? Math.min(notBefore, now - 4000)
-            : previousTrack.isEmpty()
+            : (previousTrack.isEmpty() || retryWithNotBefore || coldFirstTrack)
                 ? now - INITIAL_WINDOW_MS
                 : sameTitleFill
-                    ? now - 4000
+                    ? (prevEarliest > 0 ? Math.min(prevEarliest, now - 4000) : now - 4000)
                     : now / 1000 * 1000 - 2000;   // 표지가 곡 정보보다 조금 먼저 오는 폰도 받는다(앞 곡 파일은 skipKeys 로 뺀다)
+        currentTrackEarliest = earliest;
+        final long giveUpMs = (coldFirstTrack || bootPhase) ? BOOT_GIVE_UP_MS : GIVE_UP_MS;
         final String skipPath = sameTitleFill || retryWithNotBefore ? "" : interruptedPath;
         final long startedAt = SystemClock.elapsedRealtime();
         final Runnable scan = new Runnable() {
@@ -232,16 +253,17 @@ final class BluetoothCoverArt {
                     poked = false;
                 }
                 final long elapsed = SystemClock.elapsedRealtime() - startedAt;
-                if (elapsed >= GIVE_UP_MS) {
+                if (elapsed >= giveUpMs) {
                     done = true;
                     finishActiveScan(request);
-                    Log.i(TAG, "no cover after 60s: " + coverDirSummary());
+                    Log.i(TAG, "no cover after " + (giveUpMs / 1000) + "s: " + coverDirSummary());
                     return;
                 }
+                if (elapsed >= 3000L && observersMissing()) ensureObservers();
                 String image = "", key = "";
                 boolean allowSameArtistReuse = elapsed >= SAME_ALBUM_ACCEPT_MS && !trackArtist.isEmpty();
                 // 콜드 부팅 직후 첫 BT 곡 또는 미동기화 RTC(<2020년)일 때만 mtime 제한 완화; 소스 전환 시 이전 주행 파일 오매칭 차단
-                final boolean relaxedFallback = (coldFirstTrack || now < 1577836800000L) && elapsed >= 2000L;
+                final boolean relaxedFallback = (coldFirstTrack || now < 1577836800000L) && elapsed >= 1500L;
                 long effectiveEarliest = relaxedFallback ? 0L : earliest;
                 File cover = newestCover(effectiveEarliest, now, trackArtist, skipPath, skipKeys, bad, allowSameArtistReuse);
                 if (generation != request) return;
@@ -331,9 +353,17 @@ final class BluetoothCoverArt {
         worker.removeCallbacksAndMessages(null);
     }
 
+    private static boolean observersMissing() {
+        synchronized (INIT) {
+            for (int i = 0; i < DIRECTORIES.length; i++) if (observers[i] == null) return true;
+            return false;
+        }
+    }
+
     private void ensureObserversAsync() {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastObserverCheckAt < 30000L) return;
+        long minInterval = observersMissing() ? 3000L : 30000L;
+        if (now - lastObserverCheckAt < minInterval) return;
         lastObserverCheckAt = now;
         worker.post(new Runnable() {
             @Override public void run() { ensureObservers(); }
