@@ -751,6 +751,7 @@ public final class PopupGuardService extends Service {
             if (!tuneBrowse) {
                 latest = next;
                 latestAt = android.os.SystemClock.elapsedRealtime();
+                captureEarlyBtCover(next);
             }
             SplitMediaBridge.updateMedia(media);
             Trace.media(tuneBrowse ? "순정 곡(탐색 중)" : "순정 곡", media);
@@ -760,6 +761,39 @@ public final class PopupGuardService extends Service {
             }
         }
     };
+
+    private int earlyBtArtHash;
+    private String earlyBtArtTrack = "";
+
+    /**
+     * 1.0.178 (3-AI 합동): 순정 BTAudio 는 곡당 1회만 artwork_raw_image 를 방송하고 /mnt/bt_cover_art 파일은
+     * 약 5초 뒤 삭제한다. 홈이 아직 뜨기 전(부팅 지연 22초 등)이라도 상시 실행 중인 PopupGuardService 가
+     * 진짜 BT 방송 표지를 받자마자 CoverStore(메모리+디스크)에 즉시 보관해 홈/하단바/분할 화면이 바로 복원하게 한다.
+     */
+    private void captureEarlyBtCover(StockMedia snap) {
+        if (snap == null || !"bt".equals(snap.source) || snap.title.isEmpty() || snap.placeholderTitle) return;
+        if (snap.artworkBytes == null || snap.artworkHash == 0) return;
+        final String trackKey = snap.title + "\n" + snap.artist;
+        if (snap.artworkHash == earlyBtArtHash && trackKey.equals(earlyBtArtTrack)) return;
+        earlyBtArtHash = snap.artworkHash;
+        earlyBtArtTrack = trackKey;
+        final String title = snap.title;
+        final String artist = snap.artist;
+        final int hash = snap.artworkHash;
+        final byte[] raw = snap.artworkBytes;
+        BroadcastCoverArt.encodeRawAsync(raw, hash, new BroadcastCoverArt.Callback() {
+            @Override public void done(final String image) {
+                if (image == null || image.isEmpty()) return;
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (destroyed) return;
+                        CoverStore.get(PopupGuardService.this).put("bt", title, artist, image, hash, true, null);
+                        Log.i("K8HomeCover", "guard captured early bt cover hash=" + hash + " title=" + title);
+                    }
+                });
+            }
+        });
+    }
 
     private void registerSplitOsdListener() {
         try {

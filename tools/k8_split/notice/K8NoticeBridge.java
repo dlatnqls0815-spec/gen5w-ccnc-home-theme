@@ -67,6 +67,10 @@ final class K8NoticeBridge {
             final Handler worker = new Handler(thread.getLooper());
             EnumMap<StockNoticeKind, Integer> uids = new EnumMap<StockNoticeKind, Integer>(StockNoticeKind.class);
             for (StockNoticeKind kind : StockNoticeKind.values()) {
+                if ("android".equals(kind.packageName)) {
+                    uids.put(kind, android.os.Process.SYSTEM_UID);
+                    continue;
+                }
                 try { uids.put(kind, context.getPackageManager().getApplicationInfo(kind.packageName, 0).uid); }
                 catch (android.content.pm.PackageManager.NameNotFoundException missing) { }
             }
@@ -81,7 +85,8 @@ final class K8NoticeBridge {
             catch (RuntimeException ignored) { }
             host = h;
             final AirCleaningNotice air = new AirCleaningNotice();
-            watchPriority(context, ui, h, air);
+            final ErgoSeatNotice ergo = new ErgoSeatNotice();
+            watchPriority(context, ui, h, air, ergo);
             final ResultReceiver remote = remote(h);
             worker.post(new Runnable() {
                 @Override public void run() {
@@ -121,8 +126,9 @@ final class K8NoticeBridge {
                     if ((type == ConnectedOsdHook.CARPLAY || type == ConnectedOsdHook.ANDROID_AUTO) && cur != null) cur.clearLocal();
                 }
             });
-            // 1.0.59: stock air-cleaning OSD restyled as the same banner card (upstream AirCleaningNotice, 250 ms scan).
+            // 1.0.59: stock air-cleaning OSD + 1.0.80: Ergo-Motion Seat 4-mode popup + reverse BT cover push.
             ui.post(new Runnable() {
+                private int btPollTick;
                 @Override public void run() {
                     try {
                         if (!airAllowed && BluetoothConnectionNotice.stacked() > 0) {
@@ -131,8 +137,16 @@ final class K8NoticeBridge {
                         }
                         int r = rail;
                         if (r != 76 && r != 94) r = 0;
-                        air.update(airAllowed ? window("SS_OSD_Window", 2046) : null, r);
-                    } catch (Exception | LinkageError failure) { try { air.clear(); } catch (RuntimeException | LinkageError ignored) { } }
+                        android.view.View osdWin = airAllowed ? window("SS_OSD_Window", 2046) : null;
+                        air.update(osdWin, r);
+                        ergo.update(osdWin, r);
+                        if ((++btPollTick & 7) == 1) {
+                            tryPushStockBtCover(context, app.classLoader, worker);
+                        }
+                    } catch (Exception | LinkageError failure) {
+                        try { air.clear(); } catch (RuntimeException | LinkageError ignored) { }
+                        try { ergo.clear(); } catch (RuntimeException | LinkageError ignored) { }
+                    }
                     ui.postDelayed(this, 250L);
                 }
             });
@@ -143,14 +157,82 @@ final class K8NoticeBridge {
         }
     }
 
-    /** K8 1.0.66: stock navigation on top (same check as StockPanelEntry.readForegroundActivity). */
+    /** K8 1.0.80: stock navigation OR CarPlay / Android Auto on top (no theme top bar -> pin banners to top y=12). */
     private static boolean naviInFront(Context context) {
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
             java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks = am == null ? null : am.getRunningTasks(1);
-            return tasks != null && !tasks.isEmpty() && tasks.get(0).topActivity != null
-                && "com.mnsoft.navi".equals(tasks.get(0).topActivity.getPackageName());
+            if (tasks == null || tasks.isEmpty() || tasks.get(0).topActivity == null) return false;
+            String pkg = tasks.get(0).topActivity.getPackageName();
+            return "com.mnsoft.navi".equals(pkg)
+                || "com.daudio.app.dipo".equals(pkg)
+                || "com.google.android.projection.sink".equals(pkg);
         } catch (RuntimeException e) { return false; }
+    }
+
+    // ── K8 1.0.80 (Claude-2 + Gemini): Reverse BT cover push from SplitScreenHome(v.a.vV) -> Home CoverStore ──
+    private static boolean btReflectTried;
+    private static java.lang.reflect.Field fHome, fView, fTitle, fArtist, fArt;
+    private static String lastPushedBtKey = "";
+
+    private static void tryPushStockBtCover(final Context context, ClassLoader loader, Handler worker) {
+        if (loader == null || worker == null) return;
+        try {
+            if (!btReflectTried) {
+                btReflectTried = true;
+                Class<?> hostCls = Class.forName("com.mobis.splitscreen.right.SplitScreenHome", false, loader);
+                Class<?> panelCls = Class.forName("com.mobis.splitscreen.right.v.a", false, loader);
+                fHome = hostCls.getDeclaredField("nG"); fHome.setAccessible(true);
+                fView = hostCls.getDeclaredField("oI"); fView.setAccessible(true);
+                fTitle = panelCls.getDeclaredField("mSongName"); fTitle.setAccessible(true);
+                fArtist = panelCls.getDeclaredField("mArtist"); fArtist.setAccessible(true);
+                fArt = panelCls.getDeclaredField("vV"); fArt.setAccessible(true);
+            }
+            if (fHome == null || fView == null || fTitle == null || fArt == null) return;
+            Object hostObj = fHome.get(null);
+            Object panelObj = hostObj == null ? null : fView.get(hostObj);
+            if (panelObj == null) return;
+            Object rawTitle = fTitle.get(panelObj);
+            Object rawArtist = fArtist == null ? null : fArtist.get(panelObj);
+            Object rawBmp = fArt.get(panelObj);
+            if (!(rawTitle instanceof String) || !(rawBmp instanceof android.graphics.Bitmap)) return;
+            final String title = ((String) rawTitle).trim();
+            final String artist = rawArtist instanceof String ? ((String) rawArtist).trim() : "";
+            final android.graphics.Bitmap bmp = (android.graphics.Bitmap) rawBmp;
+            if (title.isEmpty() || bmp.isRecycled() || bmp.getWidth() <= 0 || bmp.getHeight() <= 0
+                    || bmp.getWidth() > 2048 || bmp.getHeight() > 2048) return;
+            final String pushKey = title + "\n" + artist + "#" + System.identityHashCode(bmp) + ":" + bmp.getWidth() + "x" + bmp.getHeight();
+            if (pushKey.equals(lastPushedBtKey)) return;
+            lastPushedBtKey = pushKey;
+            final android.graphics.Bitmap copy = bmp.copy(bmp.getConfig() != null ? bmp.getConfig() : android.graphics.Bitmap.Config.ARGB_8888, false);
+            if (copy == null) return;
+            worker.post(new Runnable() {
+                @Override public void run() {
+                    android.graphics.Bitmap scaled = copy;
+                    try {
+                        int big = Math.max(copy.getWidth(), copy.getHeight());
+                        if (big > 384) {
+                            float k = 384f / big;
+                            scaled = android.graphics.Bitmap.createScaledBitmap(copy,
+                                Math.max(1, Math.round(copy.getWidth() * k)),
+                                Math.max(1, Math.round(copy.getHeight() * k)), true);
+                        }
+                        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                        if (!scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out) || out.size() < 32 || out.size() > 384 * 1024) return;
+                        Bundle req = new Bundle();
+                        req.putString("title", title);
+                        req.putString("artist", artist);
+                        req.putByteArray("cover_bytes", out.toByteArray());
+                        context.getContentResolver().call(HOME, "k8_bt_cover_push", null, req);
+                    } catch (Throwable ignored) {
+                        lastPushedBtKey = "";
+                    } finally {
+                        if (scaled != copy && !scaled.isRecycled()) scaled.recycle();
+                        if (!copy.isRecycled()) copy.recycle();
+                    }
+                }
+            });
+        } catch (Throwable ignored) { }
     }
 
     /** Banner allowed unless the module is off, reverse camera/screen-off is active, or a call is active. */
@@ -167,8 +249,9 @@ final class K8NoticeBridge {
             new BluetoothConnectionNotice.Layout(r, 635, true, light));
     }
 
-    /** K8 1.0.62: 후방카메라·화면꺼짐·통화 진입 방송을 직접 받아 500ms 폴링 지연 없이 즉시 알림·공기청정 배너를 정리한다. */
-    private static void watchPriority(Context context, final Handler ui, final StockNoticeHost h, final AirCleaningNotice air) {
+    /** K8 1.0.62: 후방카메라·화면꺼짐·통화 진입 방송을 직접 받아 500ms 폴링 지연 없이 즉시 알림·공기청정·에르고 배너를 정리한다. */
+    private static void watchPriority(Context context, final Handler ui, final StockNoticeHost h,
+            final AirCleaningNotice air, final ErgoSeatNotice ergo) {
         try {
             IntentFilter f = new IntentFilter();
             f.addAction(REARVIEW_ACTION);
@@ -204,6 +287,7 @@ final class K8NoticeBridge {
                                     BluetoothConnectionNotice.validateAll(false, null);
                                     h.clear();
                                     air.clear();
+                                    ergo.clear();
                                 } catch (RuntimeException | LinkageError ignored) { }
                             }
                         });

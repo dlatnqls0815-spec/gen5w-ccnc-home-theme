@@ -57,6 +57,7 @@ final class BlackBox {
         // 오류·끊김·화면 전환(순정)
         "AndroidRuntime:E", "DEBUG:I", "ActivityManager:I", "WindowManager:W", "Choreographer:I", "chromium:I", "SurfaceFlinger:W",
         "lowmemorykiller:I", "ModeManager:I", "RadioService:I", "CarPlay_:I", "AAProjection:I", "WifiService:D", "SplitScreenViewMedia:I",
+        "AvrcpControllerService:I", "MobisAvrcpControllerService:I", "BluetoothAvrcpCT:I",
     };
 
     private static LogRing ring;
@@ -171,7 +172,7 @@ final class BlackBox {
                         String s = trimEnd(line);
                         line.reset();
                         if (s.contains(TICK)) back |= s.contains(tick);
-                        else if (room && !LogRing.noise(s)) box.add(s, now);
+                        else if (room && !LogRing.noise(s)) box.add(redactMac(s), now);
                     } else if (line.size() < 2000) line.write(buf[i]);
                 }
             }
@@ -219,6 +220,14 @@ final class BlackBox {
                 if (s != null && s.startsWith("logcat") && s.contains(TAG + ":I")) Process.sendSignal(Integer.parseInt(n), Process.SIGNAL_KILL);
             } catch (Exception ignored) { }
         }
+    }
+
+    private static final java.util.regex.Pattern MAC_ADDR =
+        java.util.regex.Pattern.compile("(?i)\\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\\b");
+
+    static String redactMac(String s) {
+        if (s == null || s.indexOf(':') < 0) return s;
+        return MAC_ADDR.matcher(s).replaceAll("XX:XX:XX:XX:XX:XX");
     }
 
     private static String trimEnd(java.io.ByteArrayOutputStream line) throws IOException {

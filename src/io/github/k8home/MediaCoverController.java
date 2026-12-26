@@ -405,8 +405,9 @@ final class MediaCoverController {
                 usbCover.updateTrackIdentity(nextTrackKey, title, artist);
             }
             // 1.0.142: 가수가 나중에 왔다: 보이는 표지를 가수까지 채운 곡 키로 다시 기록(제목만 키는 CoverIndex 가 정리).
+            // 1.0.178: BT 방송 표지(PRIO_BROADCAST)는 순정이 1회만 보내므로 가수 보강 시에도 디스크에 저장한다.
             if (artistFillIn && !shownImage.isEmpty() && shownPriority > PRIO_NONE && !keptShown) {
-                store.put(source, title, artist, shownImage, confirmedRawHash, !isBt, storeListener);
+                store.put(source, title, artist, shownImage, confirmedRawHash, !isBt || shownPriority == PRIO_BROADCAST, storeListener);
             } else if (shownImage.isEmpty() && !searchingState) {
                 String late = store.find(source, title, artist);
                 if (late != null) showKept(late);
@@ -566,8 +567,9 @@ final class MediaCoverController {
         String next = image == null ? "" : image;
         keptShown = false;
         if (!next.isEmpty() && !currentTrackKey.isEmpty() && priority > PRIO_NONE) {
-            // 블루투스는 임시(같은 앨범 앞 곡) 표지가 있어 메모리만: 확정 표지는 BluetoothCoverArt 가 저장하며 CoverStore 에 알린다.
-            boolean persist = !"bt".equals(currentSource);
+            // 1.0.178 (3-AI 합동): 블루투스 PRIO_LOCAL 은 임시(같은 앨범 앞 곡) 표지가 있어 BluetoothCoverArt 가 확정 시 저장하지만,
+            // PRIO_BROADCAST(순정 artwork_raw_image, 기본 음표 필터링 완료)는 곡당 1회만 방송되므로 CoverStore 디스크에도 즉시 저장한다.
+            boolean persist = !"bt".equals(currentSource) || priority == PRIO_BROADCAST;
             store.put(currentSource, currentTitle, currentArtist, next,
                 priority == PRIO_BROADCAST ? confirmedRawHash : 0, persist, storeListener);
         }

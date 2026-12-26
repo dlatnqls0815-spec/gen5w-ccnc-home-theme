@@ -30,13 +30,17 @@ enum StockNoticeKind {
     PHONE("com.hkmc.bluetooth","PHONE_OSD",1002,"notice-phone"),
     /** Climate app "지능형 공기 순환이 시작됩니다." */
     SMART_VENT("com.hkmc.telematics.service.apps.climate","ClimateNotification_SmartVent",15,"notice-smartvent"),
+    /** K8 1.0.80: Climate app external air / tunnel / washer / auto-defog OSDs (HKMC_Climate tag ClimateNotification). */
+    CLIMATE_OSD("com.hkmc.telematics.service.apps.climate","ClimateNotification",-1,"notice-smartvent"),
+    /** K8 1.0.80: framework-res system air-block / tunnel / washer banners (strictly whitelisted by AirCirculationEvent). */
+    SYSTEM_AIR("android",null,-1,"notice-smartvent"),
     /** Vehicle settings driver position memory (IMS) messages. */
     DRIVER_MEMORY("com.android.vehiclesettings","SmartIMSService",-1,"notice-ims"), // id differs per message (4472, 2579 seen in the car)
     /** Bluetooth settings connect/disconnect OSD; the id is a resource id that differs per message. */
     BLUETOOTH("com.android.btsettings","BT_SETTINGS_OSD",-1,"notice-bluetooth"),
     /**
-     * Built-in cam (DVRS) OSD such as "주차 녹화를 시작합니다." when the engine goes off (the user 2026-12-16).
-     * OsdManager posts with tag DVRS_OSD_TAG (odex string); the id is not known yet, so any id matches.
+     * Built-in cam (DVRS) OSD such as "수동으로 녹화를 합니다.", "주차 녹화를 시작합니다.".
+     * OsdManager posts with tag DVRS_OSD_TAG (odex string); also accepts null tag when called via 2-arg notify.
      */
     BUILTIN_CAM("com.daudio.app.dvrs","DVRS_OSD_TAG",-1,"notice-builtincam");
 
@@ -49,10 +53,27 @@ enum StockNoticeKind {
         this.packageName=packageName;this.tag=tag;this.id=id;this.preference=preference;
     }
 
+    boolean isProjection(){
+        return this==CARPLAY_CONNECTED || this==ANDROID_AUTO_CONNECTED || this==CARPLAY_STATUS
+            || this==CARPLAY_VR_GUIDE || this==ANDROID_AUTO_OSD;
+    }
+
+    boolean isAir(){
+        return this==SMART_VENT || this==CLIMATE_OSD || this==SYSTEM_AIR;
+    }
+
     static StockNoticeKind match(String packageName,Object tag,Object id){
-        if(packageName==null || !(tag instanceof String) || !(id instanceof Integer))return null;
+        if(packageName==null || !(id instanceof Integer))return null;
+        if(tag==null){
+            if("android".equals(packageName))return SYSTEM_AIR;
+            if("com.daudio.app.dvrs".equals(packageName))return BUILTIN_CAM;
+            if("com.hkmc.telematics.service.apps.climate".equals(packageName))return CLIMATE_OSD;
+            return null;
+        }
+        if(!(tag instanceof String))return null;
         for(StockNoticeKind kind:values())
-            if(kind.packageName.equals(packageName) && kind.tag.equals(tag) && (kind.id==ANY_ID || kind.id==(Integer)id))return kind;
+            if(kind.packageName.equals(packageName) && (kind.tag==null || kind.tag.equals(tag))
+                    && (kind.id==ANY_ID || kind.id==(Integer)id))return kind;
         return null;
     }
     static StockNoticeKind forPackage(String packageName){
@@ -119,7 +140,7 @@ enum StockNoticeKind {
             case VOICE_GUIDE:return "음성인식";
             case CARPLAY_STATUS:case CARPLAY_VR_GUIDE:return "Apple CarPlay";
             case PHONE:return "전화";
-            case SMART_VENT:return "공조";
+            case SMART_VENT:case CLIMATE_OSD:case SYSTEM_AIR:return "공조";
             case BLUETOOTH:return "블루투스";
             case BUILTIN_CAM:return "빌트인 캠";
             default:return "운전자 위치 기억";

@@ -94,7 +94,7 @@ public final class CallPopupHost extends ContentProvider {
     private static final String[] NOTICE_SENDERS = {
         "com.daudio.app.dipo", "com.google.android.projection.sink", "com.hkmc.telematics.service.apps.climate",
         "com.android.vehiclesettings", "com.mobis.voicehandler", "com.android.btsettings", "com.hkmc.bluetooth",
-        "com.daudio.app.dvrs" };
+        "com.daudio.app.dvrs", "system_server", "android" };
     private static android.os.ResultReceiver noticeHost;
     private static long noticeHostAt = -1L;
 
@@ -129,6 +129,15 @@ public final class CallPopupHost extends ContentProvider {
     private boolean isProcess(String name, int uid, int pid) {
         if (pid <= 0) return false;
         try {
+            if ("system_server".equals(name) || "android".equals(name)) {
+                if (uid != android.os.Process.SYSTEM_UID) return false;
+                android.app.ActivityManager am = (android.app.ActivityManager) getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
+                java.util.List<android.app.ActivityManager.RunningAppProcessInfo> list = am == null ? null : am.getRunningAppProcesses();
+                if (list != null) for (android.app.ActivityManager.RunningAppProcessInfo p : list) {
+                    if (p.pid == pid && p.uid == uid && ("system".equals(p.processName) || "system_server".equals(p.processName) || "android".equals(p.processName))) return true;
+                }
+                return false;
+            }
             if (getContext().getPackageManager().getApplicationInfo(name, 0).uid != uid) return false;
             android.app.ActivityManager am = (android.app.ActivityManager) getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
             java.util.List<android.app.ActivityManager.RunningAppProcessInfo> list = am == null ? null : am.getRunningAppProcesses();
@@ -197,6 +206,11 @@ public final class CallPopupHost extends ContentProvider {
 
     private Bundle splitMediaCall(String method, Bundle extras) {
         if (!isSplitClimateCaller(Binder.getCallingUid(), Binder.getCallingPid())) return null;
+        if ("k8_bt_cover_push".equals(method)) {
+            Bundle out = new Bundle();
+            out.putBoolean("ok", ingestSplitBtCover(extras));
+            return out;
+        }
         if ("k8_media_state".equals(method)) {
             int mode = extras == null ? -1 : extras.getInt("mode", -1);
             long knownCover = extras == null ? -1L : extras.getLong("cover_version", -1L);
@@ -207,6 +221,29 @@ public final class CallPopupHost extends ContentProvider {
         int key = extras == null ? 0 : extras.getInt("key", 0);
         out.putBoolean("ok", SplitMediaBridge.dispatchCommand(getContext(), mode, key));
         return out;
+    }
+
+    /**
+     * 1.0.178 (Claude-2 + Gemini 합동): 부팅 직후 테마가 순정 BT 1회 방송/5초 파일을 놓쳤을 때
+     * 순정 SplitScreenHome(v.a.vV)이 메모리에 보관 중인 BT 표지를 분할 모듈이 역방향으로 밀어 넣어
+     * CoverStore(메모리+디스크)와 홈·하단바·분할 화면에 즉시 반영한다.
+     */
+    private boolean ingestSplitBtCover(Bundle extras) {
+        if (extras == null || getContext() == null) return false;
+        final String title = extras.getString("title", "").trim();
+        final String artist = extras.getString("artist", "").trim();
+        final byte[] bytes = extras.getByteArray("cover_bytes");
+        if (title.isEmpty() || bytes == null || bytes.length < 32 || bytes.length > 512 * 1024) return false;
+        final int hash = java.util.Arrays.hashCode(bytes);
+        final String dataUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP);
+        final android.content.Context app = getContext().getApplicationContext();
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+            @Override public void run() {
+                CoverStore.get(app).put("bt", title, artist, dataUrl, hash, true, null);
+                android.util.Log.i("K8HomeCover", "split bt cover ingested len=" + bytes.length + " title=" + title);
+            }
+        });
+        return true;
     }
 
     private Bundle splitClimateCall(String method, Bundle extras) {
@@ -252,7 +289,7 @@ public final class CallPopupHost extends ContentProvider {
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if ("notice_host_register".equals(method) || "stock_notice_host".equals(method)) return noticeCall(method, extras);
         if ("k8_climate_state".equals(method) || "k8_climate_command".equals(method)) return splitClimateCall(method, extras);
-        if ("k8_media_state".equals(method) || "k8_media_command".equals(method)) return splitMediaCall(method, extras);
+        if ("k8_media_state".equals(method) || "k8_media_command".equals(method) || "k8_bt_cover_push".equals(method)) return splitMediaCall(method, extras);
         if ("overlay_state".equals(method)) {
             Bundle out = new Bundle();
             out.putBoolean("safety_blocked", OverlayCoordinator.isSafetyBlocked());

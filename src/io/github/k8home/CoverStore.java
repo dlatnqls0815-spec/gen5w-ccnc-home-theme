@@ -145,12 +145,18 @@ final class CoverStore {
 
     // ── 디스크(저장 스레드) ──
 
-    private File dir() { return new File(app.getCacheDir(), "cover-store-v1"); }
+    private File dir() { return new File(app.getFilesDir(), "cover-store-v1"); }
+    private File legacyCacheDir() { return new File(app.getCacheDir(), "cover-store-v1"); }
 
     private void loadIndex() {
         synchronized (diskLock) {
             try {
                 File f = new File(dir(), "index.json");
+                boolean migrated = false;
+                if (!f.isFile()) {
+                    File old = new File(legacyCacheDir(), "index.json");
+                    if (old.isFile()) { f = old; migrated = true; }
+                }
                 if (f.isFile() && f.length() < 256 * 1024) {
                     JSONArray arr = new JSONArray(new String(readAll(f), "UTF-8"));
                     // 오래된 것부터 넣어 최근 것이 LRU 뒤쪽(오래 남음)에 오게 한다.
@@ -160,6 +166,10 @@ final class CoverStore {
                         String path = o.optString("f", "");
                         if (path.isEmpty() || !new File(path).isFile()) continue;
                         diskIndex.put(o.optString("s"), o.optString("t"), o.optString("a"), path, o.optInt("h", 0), o.optLong("u", 0));
+                    }
+                    if (migrated && diskIndex.size() > 0) {
+                        File d = dir();
+                        if (d.isDirectory() || d.mkdirs()) writeIndexLocked();
                     }
                 }
             } catch (Exception broken) {

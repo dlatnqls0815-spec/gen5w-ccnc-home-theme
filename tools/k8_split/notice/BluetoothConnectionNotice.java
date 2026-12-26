@@ -124,18 +124,20 @@ final class BluetoothConnectionNotice {
     boolean showStock(boolean permitted,Layout requested,StockNoticeKind kind,String heading,String message,int iconRes,
             String buttonLabel,Runnable buttonAction,Listener callback){
         if(kind==null || message==null)return false;
-        boolean air=kind==StockNoticeKind.SMART_VENT;
+        boolean air=kind.isAir();
         // Projection connected: plain white CarPlay / Android Auto glyph (the user, 2026-12-15).
-        projectionGlyph=kind==StockNoticeKind.CARPLAY_CONNECTED || kind==StockNoticeKind.CARPLAY_VR_GUIDE || kind==StockNoticeKind.CARPLAY_STATUS?1:kind==StockNoticeKind.ANDROID_AUTO_CONNECTED?2:0;
+        projectionGlyph=kind==StockNoticeKind.CARPLAY_CONNECTED || kind==StockNoticeKind.CARPLAY_VR_GUIDE || kind==StockNoticeKind.CARPLAY_STATUS?1:(kind==StockNoticeKind.ANDROID_AUTO_CONNECTED || kind==StockNoticeKind.ANDROID_AUTO_OSD)?2:0;
         // One icon resource everywhere (the user 2026-12-16): the media bar's own badge in this mod's APK.
         stockIcon=projectionGlyph!=0?projectionBadge(projectionGlyph==1?"media_source_carplay":"media_source_android_auto",requested.light)
                 :iconRes==0?null:stockDrawable(kind.packageName,iconRes);
+        pinTopRequest=kind.isProjection();
         try{return showCard(permitted,requested,heading,message,air,buttonLabel,buttonAction,callback);}
-        finally{stockIcon=null;projectionGlyph=0;}
+        finally{stockIcon=null;projectionGlyph=0;pinTopRequest=false;}
     }
     private volatile long timerStart,timerLength;private int timerColor,timerRadius;
     private android.graphics.drawable.Drawable stockIcon;
     private int projectionGlyph;
+    private boolean pinTopRequest;
     static final String MOD_PACKAGE="kr.blackr.customsplit";
     private android.graphics.drawable.Drawable projectionBadge(String name,boolean light){
         try{
@@ -164,7 +166,7 @@ final class BluetoothConnectionNotice {
             String buttonLabel,final Runnable buttonAction,Listener callback){
         clear();
         if(!permitted || requested==null || !requested.valid() || callback==null)return false;
-        final int[] bounds=bannerGeometry(requested);
+        final int[] bounds=bannerGeometry(requested,pinTopRequest);
         if(bounds==null)return false;
         final long id=++generation;
         layout=requested;listener=callback;
@@ -335,13 +337,16 @@ final class BluetoothConnectionNotice {
     }
     /** Banner bounds in the 640x720 right area: top of the panel, left of the climate rail. */
     static int[] bannerGeometry(Layout requested){
+        return bannerGeometry(requested,false);
+    }
+    static int[] bannerGeometry(Layout requested,boolean pinTop){
         int[] panel=panelGeometry(640,720,requested.railWidth,requested.panelHeight,requested.rounded);
         if(panel==null)return null;
-        // K8 1.0.60: clear the 0..94 px top bar (clock sits at y=26..64) and align flush with the home card top (y=95).
-        // K8 1.0.66: over the navigation there is no top bar — the split card starts at the top (y=12), so the
-        // banner sits at its top with the same 12 px inset as the sides (실차 사진 2026-12-20, 중간에 떠 보임).
+        // K8 1.0.60: clear the 0..94 px top bar on Home (clock sits at y=26..64).
+        // K8 1.0.80: AA/CarPlay popups (pinTop) and any banner over Navi/CarPlay/AA (overNavi)
+        // sit flush at the top (y=12) per user request ("안드로이드 오토나 애플 카플레이 팝업 창 뜨는 거는 위로 좀 붙여 줄래?").
         int x=requested.rounded?24:12;
-        int y=overNavi?x:(requested.rounded?95:88);
+        int y=(pinTop || overNavi)?12:(requested.rounded?95:88);
         return new int[]{x,y,640-requested.railWidth-x,y+BANNER_HEIGHT};
     }
     static final int BANNER_HEIGHT=156;

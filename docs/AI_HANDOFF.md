@@ -1,5 +1,28 @@
 # K8 Gen5W 홈
 
+## 1.0.178 (versionCode 407 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 3-AI 합동 재부팅 BT 앨범 표지 다층 보완 · 이니셜D 미디어 왼쪽 선 안정화 · AA/CarPlay 팝업 상단 밀착 · 에르고 모션 시트 4기능 팝업 · 상단 시스템 배너 우측 팝업 전환 (2026-12-26)
+- **1) 재부팅 후 블루투스 음악 앨범 사진 미표시 다층 보완 (GPT + Claude-2 + Gemini 3-AI 합동 분석 반영)**:
+  - **핵심 원인**: `/mnt/bt_cover_art`는 1MB `tmpfs`라 재부팅 시 비워지고, 순정 `AvrcpControllerService`가 표지 수신 **5초(`0x1388`ms) 뒤 파일을 삭제**하며 `BluetoothPlayerManager`는 같은 그림을 곡당 1회만 방송(`p1 == jv` 비교로 재요청 무시). 홈 앱 부팅 지연(22초 등)으로 그 순간을 놓치면 1.0.176 탐색 확장만으로 되찾을 수 없었음(원인 A). 또한 폰의 BIP 전송 실패(`0B noread`, 원인 B) 구분 로그가 부족했음.
+  - **수정**:
+    - `src/io/github/k8home/CoverStore.java`, `BluetoothCoverArt.java`: 디스크 캐시를 `getCacheDir()` → 영구 저장소 `getFilesDir()`(`cover-store-v1`, `bt-cover-v2`)로 이전(기존 `cache` 자동 마이그레이션 포함). 부팅 첫 곡 저장 누락 조건(`!relaxedFallback` → `!usedSameArtistFallback && freshForPersist`) 해소 및 `[phone_0B_noread]`/`[dir_empty_or_deleted]` + `boot=<sec>s cold=<bool>` 진단 로그 추가.
+    - `src/io/github/k8home/MediaCoverController.java`: BT `PRIO_BROADCAST`(순정 `artwork_raw_image`)도 디스크 영구 저장 허용(`!isBt || priority == PRIO_BROADCAST`).
+    - `src/io/github/k8home/PopupGuardService.java`: 홈 부팅 전 상시 실행 서비스가 진짜 BT 방송 표지를 받는 즉시 `CoverStore`에 선행 저장(`captureEarlyBtCover`).
+    - `src/io/github/k8home/HomeActivity.java`: `adoptLatestMedia()`가 같은 곡이라도 홈 표지가 비어 있으면 `PopupGuardService.latestMedia()`의 표지와 넓은 BT 탐색 창을 즉시 수용.
+    - `src/io/github/k8home/CallPopupHost.java` + `tools/k8_split/notice/K8NoticeBridge.java` (`1.0.80`): HMG 분할 모듈이 `SplitScreenHome` 메모리 내 `v.a.vV` 비트맵을 읽어 `k8_bt_cover_push`(시스템 `com.mobis.splitscreen.right` 권한 검증)로 홈 `CoverStore`에 역전달.
+    - `helper/src/io/github/k8home/helper/BlackBox.java` + `tools/test_blackbox.py`: 블랙박스에 `AvrcpControllerService:I`, `MobisAvrcpControllerService:I`, `BluetoothAvrcpCT:I` 태그 추가(MAC 주소는 기존 `LogMask`가 `<mac>`으로 마스킹, 27자 순정 태그 예외 등록).
+- **2) 이니셜D 테마 홈 미디어 카드 왼쪽 선 굵기 변동 수정**:
+  - `assets/index.html`: `.hcard.chamfer-br > .hcard-art::after`의 중복 `border-left` 제거(`border-left: 0`) 및 `.hcard::before, .app-tile::before`에 `translateZ(0) scaleX(.6667)`·`backface-visibility: hidden` 적용해 Chrome 30 서브픽셀 굵기 흔들림 해소.
+- **3) 안드로이드 오토 / 애플 카플레이 팝업 상단 밀착**:
+  - `tools/k8_split/notice/BluetoothConnectionNotice.java`, `StockNoticeKind.java`, `K8NoticeBridge.java`: 프로젝션 알림(`kind.isProjection()`)과 내비·CarPlay(`com.daudio.app.dipo`)·AA(`com.google.android.projection.sink`) 위 알림을 `bannerGeometry(layout, pinTop)`로 `y=12` 상단 밀착(홈 일반 알림 `y=95` 유지).
+- **4) 에르고 모션 시트 4기능 전체 표시 + 선택 기능 색상 강조 팝업**:
+  - `tools/k8_split/notice/ErgoSeatNotice.java` (신규), `K8NoticeBridge.java`, `build.py`: K8 순정 `SS_OSD_Window`(`ergoseat_osd` / `ergoseat_osd_navi`)를 읽기 전용·fail-closed 방식으로 재구성해 **골반 · 허리 · 전신 · 꺼짐** 4개 기능을 모두 나란히 표시하고 현재 선택된 기능을 vivid 컬러로 강조(모드 순환 시 깜빡임 없는 제자리 업데이트).
+- **5) 상단 시스템 안내 배너(외기 차단·빌트인 캠 수동 녹화 등) 우측 팝업 전환**:
+  - `tools/k8_split/notice/AirCirculationEvent.java`, `StockNoticeKind.java`, `StockNoticeRelay.java`, `overlay.py`, `src/io/github/k8home/CallPopupHost.java`: `HKMC_Climate`(`ClimateNotification`), `HKMC_DVRS`(`DVRS_OSD_TAG` 및 `null` 태그), `system_server` `android`(`framework-res` 외기 차단·터널·워셔액 문구 8종 화이트리스트 `AirCirculationEvent.isAirNoticeText`)를 fail-closed로 가로채 우측 팝업 배너로 표시(미일치·미ACK 시 순정 알림 그대로 유지).
+- **검증 결과 (PC + `D:\AVN5W` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 가드·단위·Playwright 전항목 통과**: `tools/k8_split/build.py` (`1.0.80`), `check_upstream.py` (16/16), `verify.py --self-test`, `tools/test_v178_fixes.py` (`ALL_V178_TESTS_PASSED`), `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` **272 규칙**, `bar_guard` **32/32**, `top_status_check`, `BLACKBOX_OK 19 (67/67)`, `STATIC_SAFETY_OK (98 files)`, `I18N_AND_SHEETS_OK (877)`, `VEHICLE_POLLING_UNIT_OK`, `RESILIENCE_PACK_UNIT_OK`, `test_radio_info`, Playwright 이니셜D 미디어 왼쪽 선 검증(`afterBorderLeft=0px`, `beforeTransform=matrix(0.6667,0,0,1,0,0)`, `private/emu/v178-qa/01-initiald-home-pc.png`).
+  - **`D:\AVN5W` 5W ARM 에뮬레이터 실측**: `1.0.178 (code 407)` 설치·기동, `/data/data/io.github.k8home/files/cover-store-v1` 영구 디렉터리 생성 확인, `CallPopupHost` `overlay_state` 정상 응답·비인가 `k8_bt_cover_push` 차단 확인, `TOTAL PSS 39.5~42.9 MB`, `FATAL EXCEPTION`/`ANR` **0건**, `QEMU_LEFT: 0` (ARM 에뮬레이터 WebView 첫 렌더링 프레임 캡처 전 종료돼 화면 렌더링은 PC Playwright로 확인).
+  - **실차 미확인**: 실차 재부팅 직후 BT 앨범 표지 복원(원인 A/B 실측), `system_server` 외기 차단 배너 우측 전환, 에르고 모션 시트 4기능 팝업, CarPlay/AA 팝업 상단 밀착, 이니셜D 실차 화면 선 굵기는 실차 확인 필요.
+
 ## 1.0.177 (versionCode 406 · 분할 모듈 1.0.79 · CustomSplit 1.0.7-k8): K8 카페 실차 제보 4건 수정 · K8(GL3) 전용 마이드라이브 차종 가드 · 블랙박스 `K8Perf` 태그 보강 (2026-12-26)
 - **1) 분할화면 하이브리드 위젯 `'주행 가능'` 표시와 순정 전환 버튼 겹침 + 순정 분할 전환 후 복귀 버튼 미노출 수정**:
   - `assets/split_panel.html`: 위젯 모드 `.widget .hy-ready` 우측 여백을 `36px` → `144px`로 이동(616px 기준 우측 끝에서 `113px` 확보, HMG 분할 우측 상단 `60×56` 순정 전환 버튼 `right:16..76px`과 완전 분리).

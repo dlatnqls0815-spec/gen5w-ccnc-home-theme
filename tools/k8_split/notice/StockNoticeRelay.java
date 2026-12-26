@@ -38,7 +38,7 @@ final class StockNoticeRelay {
     // K8: the notice host is registered with the K8 home (the old split app has no stock_notice_host).
     static final Uri CONFIG=Uri.parse("content://io.github.k8home.callhost");
     static final long ACK_WINDOW_MS=1500, HOST_FRESH_MS=2200, AUTO_OPEN_GAP_MS=10000;
-    private static boolean installed;
+    private static boolean installed, systemInstalled;
 
     /**
      * Device list (the user 2026-12-16): pressing CarPlay / Android Auto on another phone connects its Bluetooth
@@ -91,11 +91,14 @@ final class StockNoticeRelay {
                     try{
                         if(p.args==null || p.args.length!=3 || !(p.thisObject instanceof NotificationManager)
                                 || !(p.args[2] instanceof Notification))return;
-                        // Built-in cam tag/id not seen in a car log yet (2026-12-16): record every DVRS post.
-                        if("com.daudio.app.dvrs".equals(app.packageName))android.util.Log.i("CustomSplitNotice","dvrs post tag="+p.args[0]+" id="+p.args[1]);
-                        StockNoticeRelay relay=relays.get(StockNoticeKind.match(app.packageName,p.args[0],p.args[1]));
+                        // Record DVRS / Climate posts for real-car diagnostics.
+                        if("com.daudio.app.dvrs".equals(app.packageName) || "com.hkmc.telematics.service.apps.climate".equals(app.packageName))
+                            android.util.Log.i("CustomSplitNotice",app.packageName+" post tag="+p.args[0]+" id="+p.args[1]);
+                        StockNoticeKind matched=StockNoticeKind.match(app.packageName,p.args[0],p.args[1]);
+                        StockNoticeRelay relay=matched==null?null:relays.get(matched);
                         if(relay==null)return;
-                        if(relay.onPost((NotificationManager)p.thisObject,(Integer)p.args[1],(Notification)p.args[2]))p.setResult(null);
+                        String postTag=p.args[0] instanceof String?(String)p.args[0]:null;
+                        if(relay.onPost((NotificationManager)p.thisObject,postTag,(Integer)p.args[1],(Notification)p.args[2]))p.setResult(null);
                     }catch(RuntimeException | LinkageError ignored){}
                 }
             });
@@ -103,7 +106,8 @@ final class StockNoticeRelay {
                 @Override protected void beforeHookedMethod(Param p){
                     try{
                         if(p.args==null || p.args.length!=2)return;
-                        StockNoticeRelay relay=relays.get(StockNoticeKind.match(app.packageName,p.args[0],p.args[1]));
+                        StockNoticeKind matched=StockNoticeKind.match(app.packageName,p.args[0],p.args[1]);
+                        StockNoticeRelay relay=matched==null?null:relays.get(matched);
                         if(relay!=null)relay.onCancel((Integer)p.args[1]);
                     }catch(RuntimeException | LinkageError ignored){}
                 }
@@ -113,6 +117,45 @@ final class StockNoticeRelay {
         }catch(Exception | LinkageError failure){
             try{mod.log("stock notice relay unavailable: "+kind);}catch(RuntimeException | LinkageError ignored){}
         }
+    }
+
+    /**
+     * K8 1.0.80: system_server hook (called from zygoteInit) that intercepts ONLY known OEM external-air /
+     * tunnel / washer system notifications (framework-res android:string/active_rec_mode_plus_nosftwindow etc.)
+     * and relays them to the right-hand banner host. Fail-closed: any non-matching or un-ACKed notice stays stock.
+     */
+    static synchronized void installSystem(final ModContext mod){
+        if(systemInstalled || mod==null)return;
+        try{
+            final ScheduledExecutorService shared=Executors.newScheduledThreadPool(1);
+            final SecureRandom random=new SecureRandom();
+            final java.util.concurrent.atomic.AtomicReference<StockNoticeRelay> ref=new java.util.concurrent.atomic.AtomicReference<StockNoticeRelay>();
+            final java.lang.reflect.Field ctxField=NotificationManager.class.getDeclaredField("mContext");
+            ctxField.setAccessible(true);
+            Method notify=NotificationManager.class.getDeclaredMethod("notify",String.class,Integer.TYPE,Notification.class);
+            Bridge.hookMethod(notify,new MethodHook(){
+                @Override protected void beforeHookedMethod(Param p){
+                    try{
+                        if(Process.myUid()!=Process.SYSTEM_UID)return;
+                        if(p.args==null || p.args.length!=3 || !(p.thisObject instanceof NotificationManager)
+                                || !(p.args[2] instanceof Notification))return;
+                        Object cObj=ctxField.get(p.thisObject);
+                        if(!(cObj instanceof Context))return;
+                        Context ctx=(Context)cObj;
+                        if(!"android".equals(ctx.getPackageName()))return;
+                        StockNoticeRelay r=ref.get();
+                        if(r==null){
+                            StockNoticeRelay created=new StockNoticeRelay(ctx.getApplicationContext()!=null?ctx.getApplicationContext():ctx,
+                                mod,StockNoticeKind.SYSTEM_AIR,shared,random);
+                            r=ref.compareAndSet(null,created)?created:ref.get();
+                        }
+                        String postTag=p.args[0] instanceof String?(String)p.args[0]:null;
+                        if(r.onPost((NotificationManager)p.thisObject,postTag,(Integer)p.args[1],(Notification)p.args[2]))p.setResult(null);
+                    }catch(Exception | LinkageError ignored){}
+                }
+            });
+            systemInstalled=true;
+        }catch(Exception | LinkageError ignored){}
     }
 
     private final Context context;private final ModContext mod;private final StockNoticeKind kind;
@@ -147,24 +190,33 @@ final class StockNoticeRelay {
     private boolean fresh(long now){long at=hostAt;return host!=null && at>0 && now>=at && now-at<=HOST_FRESH_MS;}
 
     static final class Pending {
-        final NotificationManager manager;volatile Notification stock;final ResultReceiver target;
+        final NotificationManager manager;final String tag;volatile Notification stock;final ResultReceiver target;
         final int id;final long version,expires;final AtomicBoolean done=new AtomicBoolean();
         volatile byte[] nonce;volatile boolean shown;
         volatile String text;
-        Pending(NotificationManager manager,int id,Notification stock,ResultReceiver target,long version,long expires){
-            this.manager=manager;this.id=id;this.stock=stock;this.target=target;this.version=version;this.expires=expires;
+        Pending(NotificationManager manager,String tag,int id,Notification stock,ResultReceiver target,long version,long expires){
+            this.manager=manager;this.tag=tag;this.id=id;this.stock=stock;this.target=target;this.version=version;this.expires=expires;
         }
     }
 
     /** True when the stock post was taken over and must be skipped now. */
     boolean onPost(NotificationManager manager,int id,Notification stock){
+        return onPost(manager,kind.tag,id,stock);
+    }
+
+    boolean onPost(NotificationManager manager,String postTag,int id,Notification stock){
         if(Boolean.TRUE.equals(replay.get()))return false;
         long now=SystemClock.elapsedRealtime();
         if(kind==StockNoticeKind.CARPLAY_CONNECTED)maybeOpenCarPlay(now);
         CharSequence stockTitle=extra(stock,Notification.EXTRA_TITLE),stockText=extra(stock,Notification.EXTRA_TEXT);
-        // The seat notice (SmartIMSService) is a RemoteViews layout with no title/text extras either (car 2026-12-16 18:51).
-        if((kind==StockNoticeKind.ANDROID_AUTO_OSD||kind==StockNoticeKind.DRIVER_MEMORY||kind==StockNoticeKind.BUILTIN_CAM) && stockTitle==null && stockText==null)stockText=remoteText(stock);
+        // RemoteViews-only or tickerText-only OEM OSDs (Android Auto, SmartIMS, DVRS, Climate, framework air-block).
+        if(stockTitle==null && stockText==null)stockText=remoteText(stock);
+        if(stockTitle==null && stockText==null && stock!=null && stock.tickerText!=null)stockText=stock.tickerText;
         String body=StockNoticeKind.body(kind,stockTitle,stockText);
+        // Strictly whitelist system_server air-circulation messages so unrelated system notifications stay untouched.
+        if(kind==StockNoticeKind.SYSTEM_AIR && !AirCirculationEvent.isAirNoticeText(body))return false;
+        // For untagged/generic ClimateNotification posts, only capture air-circulation notices or non-empty climate OSDs.
+        if(kind==StockNoticeKind.CLIMATE_OSD && postTag==null && !AirCirculationEvent.isAirNoticeText(body))return false;
         // "USB를 읽고 있습니다 / USB 연결 중" style projection OSDs are not shown at all (the user 2026-12-16).
         if((kind==StockNoticeKind.CARPLAY_STATUS || kind==StockNoticeKind.ANDROID_AUTO_OSD) && body!=null && body.contains("USB")){
             try{if(mod.enabled()){android.util.Log.i("CustomSplitNotice","usb osd hidden: "+body.replace('\n','|'));return true;}}catch(RuntimeException | LinkageError ignored){}
@@ -186,7 +238,7 @@ final class StockNoticeRelay {
             if(manager==null || stock==null || body==null || !mod.enabled() || target==null || !fresh(now)){
                 next=null;
             }else{
-                next=new Pending(manager,id,stock,target,version,now+ACK_WINDOW_MS);
+                next=new Pending(manager,postTag,id,stock,target,version,now+ACK_WINDOW_MS);
                 next.text=body;
                 pending=next;
             }
@@ -293,7 +345,7 @@ final class StockNoticeRelay {
         Notification original=p.stock;p.stock=null;
         // Restore first: a stalled Binder cancel must not delay the OEM notice.
         if(restore && original!=null){
-            try{replay.set(Boolean.TRUE);p.manager.notify(kind.tag,p.id,original);}
+            try{replay.set(Boolean.TRUE);p.manager.notify(p.tag,p.id,original);}
             catch(RuntimeException | LinkageError ignored){}finally{replay.remove();}
         }
         if(!keep)sendCancel(p);

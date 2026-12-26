@@ -1526,11 +1526,22 @@ public class HomeActivity extends Activity {
     private void adoptLatestMedia() {
         StockMedia live = PopupGuardService.latestMedia();
         if (live == null || live.title.isEmpty() || live.placeholderTitle || "usb".equals(live.source)) return;
-        if (live.source.equals(media.source) && live.title.equals(media.title) && live.artist.equals(media.artist)) return;
+        boolean sameTrack = live.source.equals(media.source) && live.title.equals(media.title) && live.artist.equals(media.artist);
+        if (sameTrack) {
+            // 1.0.178 (Claude-2 지적): 같은 곡이라도 홈 표지가 비어 있고 guard 가 방송 표지를 보관 중이면 즉시 반영한다.
+            boolean guardHasArt = live.artworkBytes != null && live.artworkHash != 0 && live.artworkHash != media.artworkHash;
+            if (coverImage.isEmpty() && (guardHasArt || "bt".equals(live.source))) {
+                if (guardHasArt) media = live;
+                long wide = "bt".equals(live.source) ? Math.max(1L, System.currentTimeMillis() - 600_000L) : 0L;
+                if (coverArt != null) coverArt.update(media, wide);
+            }
+            return;
+        }
         Log.i("K8Home", "home back: latest track from guard " + live.source + " '" + live.title + "'");
         if (!media.source.equals(live.source)) transport.close();
         media = live;
-        if (coverArt != null) coverArt.update(media, 0);
+        long wide = "bt".equals(live.source) ? Math.max(1L, System.currentTimeMillis() - 600_000L) : 0L;
+        if (coverArt != null) coverArt.update(media, wide);
         uiHandler.removeCallbacks(syncMediaSoon);
         uiHandler.postDelayed(syncMediaSoon, 40);
     }

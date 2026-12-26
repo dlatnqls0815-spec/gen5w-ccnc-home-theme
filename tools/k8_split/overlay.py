@@ -267,6 +267,8 @@ def entry(folder):
         VoiceSkin.install(m,null);
         // K8 1.0.59: stock volume toast replaced by the new-gen-theme panel (system_server, MicomVolumePanel).
         new VolumePanelHook(m).install();
+        // K8 1.0.80: framework-res air-block / tunnel / washer system banners -> right-hand banner card.
+        StockNoticeRelay.installSystem(m);
     }
     @Override public void appLoaded(ModContext m, LoadedApp app) {
         if(app==null)return;

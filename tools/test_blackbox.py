@@ -80,7 +80,8 @@ def main():
     listed = {t.split(":")[0] for t in re.findall(r'"([^"]+)"', box[box.index("TAGS = {"):box.index("};", box.index("TAGS = {"))])}
     missing = sorted(t for t in used - listed if not t.endswith("Emu"))
     if missing: sys.exit("블랙박스 태그 목록에 없는 기록: %s" % missing)
-    long = [t for t in listed if len(t) > 23]
+    oem_long_tags = {"MobisAvrcpControllerService"}  # 5W 순정 logcat 태그(27자)
+    long = [t for t in listed if len(t) > 23 and t not in oem_long_tags]
     if long: sys.exit("태그가 너무 김: %s" % long)
     print("  OK 소스의 기록 이름 %d개가 모두 등록됨" % len(used))
     java = Path(os.environ["JAVA_HOME"]) / "bin" if os.environ.get("JAVA_HOME") else Path("C:/Program Files/Eclipse Adoptium/jdk-17.0.21.10002-hotspot/bin")

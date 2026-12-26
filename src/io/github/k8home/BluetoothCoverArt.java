@@ -256,7 +256,9 @@ final class BluetoothCoverArt {
                 if (elapsed >= giveUpMs) {
                     done = true;
                     finishActiveScan(request);
-                    Log.i(TAG, "no cover after " + (giveUpMs / 1000) + "s: " + coverDirSummary());
+                    Log.i(TAG, "no cover after " + (giveUpMs / 1000) + "s (boot="
+                        + (SystemClock.elapsedRealtime() / 1000) + "s cold=" + coldFirstTrack
+                        + "): " + coverDirSummary());
                     return;
                 }
                 if (elapsed >= 3000L && observersMissing()) ensureObservers();
@@ -265,7 +267,10 @@ final class BluetoothCoverArt {
                 // 콜드 부팅 직후 첫 BT 곡 또는 미동기화 RTC(<2020년)일 때만 mtime 제한 완화; 소스 전환 시 이전 주행 파일 오매칭 차단
                 final boolean relaxedFallback = (coldFirstTrack || now < 1577836800000L) && elapsed >= 1500L;
                 long effectiveEarliest = relaxedFallback ? 0L : earliest;
-                File cover = newestCover(effectiveEarliest, now, trackArtist, skipPath, skipKeys, bad, allowSameArtistReuse);
+                boolean[] reusedFlag = new boolean[1];
+                File cover = newestCover(effectiveEarliest, now, trackArtist, skipPath, skipKeys, bad, allowSameArtistReuse, reusedFlag);
+                boolean usedSameArtistFallback = reusedFlag[0];
+                long coverMtime = cover != null ? cover.lastModified() : 0L;
                 if (generation != request) return;
                 if (cover == null) {
                     pendingKey = "";
@@ -315,11 +320,17 @@ final class BluetoothCoverArt {
                     done = true;
                     finishActiveScan(request);
                     final String showImage = image, showKey = key;
-                    final boolean persistToDisk = !showKey.startsWith("saved:") && !relaxedFallback;
+                    // 1.0.178 (GPT+Claude+Gemini 합동): 기존 !relaxedFallback 조건이 부팅 첫 곡 표지 저장까지 막았음.
+                    // 임시 같은-가수 재사용(usedSameArtistFallback)과 이미 저장된 캐시(saved:)만 제외하고,
+                    // 콜드 부팅 중 찾은 신선한 BIP 파일(10분 이내 또는 미동기화 RTC)은 디스크에 저장해 다음 재부팅 즉시 복원한다.
+                    final boolean freshForPersist = !relaxedFallback
+                        || now < 1577836800000L
+                        || (coverMtime > 0L && Math.abs(now - coverMtime) <= INITIAL_WINDOW_MS);
+                    final boolean persistToDisk = !showKey.startsWith("saved:") && !usedSameArtistFallback && freshForPersist;
                     main.post(new Runnable() {
                         @Override public void run() {
                             if (generation != request) return;
-                            Log.i(TAG, "cover " + showKey + " after " + elapsed + "ms");
+                            Log.i(TAG, "cover " + showKey + " after " + elapsed + "ms persist=" + persistToDisk);
                             confirmedKey = showKey;
                             confirmedImage = showImage;
                             remember(nextTrack, showKey, showImage);
@@ -549,17 +560,24 @@ final class BluetoothCoverArt {
     private static String coverDirSummary() {
         StringBuilder out = new StringBuilder();
         long now = System.currentTimeMillis();
+        int totalFiles = 0, zeroOrUnreadable = 0;
         for (File directory : DIRECTORIES) {
             File[] files = directory.listFiles();
             out.append(directory.getName()).append('=');
             if (files == null) { out.append("unreadable "); continue; }
             File newest = null;
-            for (File f : files) if (newest == null || f.lastModified() > newest.lastModified()) newest = f;
+            for (File f : files) {
+                totalFiles++;
+                if (f.length() <= 0 || !f.canRead()) zeroOrUnreadable++;
+                if (newest == null || f.lastModified() > newest.lastModified()) newest = f;
+            }
             out.append(files.length).append(" files");
             if (newest != null) out.append(" newest ").append(newest.getName()).append(' ').append(newest.length()).append('B')
                 .append(newest.canRead() ? " r " : " noread ").append((now - newest.lastModified()) / 1000).append("s ago");
             out.append("; ");
         }
+        if (totalFiles > 0 && zeroOrUnreadable == totalFiles) out.append("[phone_0B_noread]");
+        else if (totalFiles == 0) out.append("[dir_empty_or_deleted]");
         return out.toString();
     }
 
@@ -574,15 +592,20 @@ final class BluetoothCoverArt {
         while (recent.size() > MEMORY && it.hasNext()) { it.next(); it.remove(); }
     }
 
-    /** 일꾼·저장 스레드에서. */
+    /** 일꾼·저장 스레드에서. 1.0.178: 재부팅·캐시 정리에도 유지되도록 getFilesDir() 사용(구 getCacheDir 폴백 읽기). */
     private static File savedDir() {
         synchronized (INIT) {
             if (savedDir == null) {
-                savedDir = new File(app.getCacheDir(), "bt-cover-v2");   // 1.0.131: 새 화질
+                savedDir = new File(app.getFilesDir(), "bt-cover-v2");
                 CoverWork.dropOldDir(new File(app.getCacheDir(), "bt-cover"));
             }
             return savedDir;
         }
+    }
+
+    private static File legacySavedFile(String track) {
+        File primary = savedFile(track);
+        return new File(new File(app.getCacheDir(), "bt-cover-v2"), primary.getName());
     }
 
     /** 같은 파일 버전은 한 번만 인코딩해 세 화면이 나눠 쓴다. */
@@ -621,6 +644,10 @@ final class BluetoothCoverArt {
 
     private static String loadSavedLocked(String track) {
         File file = savedFile(track);
+        if (!file.isFile() || file.length() <= 0) {
+            File legacy = legacySavedFile(track);
+            if (legacy.isFile() && legacy.length() > 0) file = legacy;
+        }
         if (!file.isFile() || file.length() <= 0 || file.length() > 512 * 1024) return "";
         FileInputStream in = null;
         try {
@@ -684,7 +711,7 @@ final class BluetoothCoverArt {
     }
 
     private static File newestCover(long earliest, long trackSetWall, String trackArtist, String skipPath,
-            Set<String> skipKeys, Set<String> bad, boolean allowSameArtistReuse) {
+            Set<String> skipKeys, Set<String> bad, boolean allowSameArtistReuse, boolean[] usedSameArtist) {
         File newest = null;
         File sameArtistFallback = null;
         for (File directory : DIRECTORIES) {
@@ -712,6 +739,9 @@ final class BluetoothCoverArt {
                 }
                 newest = file;
             }
+        }
+        if (usedSameArtist != null && usedSameArtist.length > 0) {
+            usedSameArtist[0] = (newest == null && sameArtistFallback != null);
         }
         return newest != null ? newest : sameArtistFallback;
     }

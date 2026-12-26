@@ -5076,13 +5076,15 @@ button.detail-settings-row.switch-row .stock-row-note {
 .hcard.chamfer-br > .hcard-art { border-width: 0 !important; }
 .hcard.chamfer-br > .hcard-art::after {
   content: ""; position: absolute; left: 0; top: 0; width: 150%; height: 150%; box-sizing: border-box;
-  border: 1px solid; border-color: inherit; border-bottom: 0; pointer-events: none; z-index: 3;
+  border: 1px solid; border-color: inherit; border-left: 0; border-bottom: 0; pointer-events: none; z-index: 3;
   -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scale(.6667); transform: scale(.6667);
 }
 .hcard-caption, .app-tile-caption { border-left-width: 0 !important; }
 .hcard::before, .app-tile::before {
   content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: #464748; pointer-events: none; z-index: 4;
-  -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scaleX(.6667); transform: scaleX(.6667);
+  -webkit-transform-origin: 0 0; transform-origin: 0 0;
+  -webkit-transform: translateZ(0) scaleX(.6667); transform: translateZ(0) scaleX(.6667);
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
 }
 .hcard.chamfer-both::before, .app-tile::before { top: 2.1vw; }
 .legacy .hcard.chamfer-both::before, .legacy .app-tile::before { top: 27px; }
