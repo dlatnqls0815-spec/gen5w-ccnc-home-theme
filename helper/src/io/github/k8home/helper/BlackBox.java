@@ -53,7 +53,7 @@ final class BlackBox {
         "K8PhoneBook", "K8Playlist", "K8PopupGuard", "K8QuickControl", "K8QuickSheet", "K8Radio", "K8RadioProg", "K8Settings",
         "K8SettingsBackup", "K8Sound", "K8Split", "K8SplitMedia", "K8SplitWidget", "K8StockApps", "K8StockBody", "K8StockClimate",
         "K8StockHybrid", "K8StockNavigation", "K8StockRoute", "K8StockVehicle", "K8StockWeather", "K8Transport", "K8UsbArt",
-        "K8UsbClient", "K8UsbMounts", "K8VehicleSpeed", "K8AdasRoute", "K8CenterProbe", "K8ExtUfi", "K8RouteLearn", "CustomSplitVoice", "CustomSplitMedia", "CustomSplitNotice", "K8NoticeBridge", "ccNCVolumeType", "K8LAB",
+        "K8UsbClient", "K8UsbMounts", "K8VehicleSpeed", "K8AdasRoute", "K8CenterProbe", "K8ExtUfi", "K8RouteLearn", "K8Perf", "CustomSplitVoice", "CustomSplitMedia", "CustomSplitNotice", "K8NoticeBridge", "ccNCVolumeType", "K8LAB",
         // 오류·끊김·화면 전환(순정)
         "AndroidRuntime:E", "DEBUG:I", "ActivityManager:I", "WindowManager:W", "Choreographer:I", "chromium:I", "SurfaceFlinger:W",
         "lowmemorykiller:I", "ModeManager:I", "RadioService:I", "CarPlay_:I", "AAProjection:I", "WifiService:D", "SplitScreenViewMedia:I",

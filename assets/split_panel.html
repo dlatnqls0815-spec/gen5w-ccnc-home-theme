@@ -435,7 +435,8 @@ body.widget.is-night .hy-lbl { color: #9a9690; }
 /* 452×540 카드의 작업 영역은 640×765. 순정 분할 화면의 616×608 배치는 유지한다. */
 .widget .hy-cap, .widget .hy-ready { top: 30px; font-size: 26px; line-height: 36px; }
 .widget .hy-cap, .widget .hy-mode { left: 36px; }
-.widget .hy-ready { right: 36px; }
+/* 1.0.177: HMG 분할 우측 상단 순정 전환 단추(60×56, right:16px)와 '주행 가능/주행 중' 표시가 겹치지 않게 왼쪽으로 여유 확보. */
+.widget .hy-ready { right: 144px; }
 .widget .hy-mode { top: 77px; font-size: 43px; line-height: 55px; }
 /* 원, 회전하는 점, 글자를 한 중심으로 확대한다. */
 .widget .hy-flow {

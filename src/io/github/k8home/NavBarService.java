@@ -2826,6 +2826,7 @@ public final class NavBarService extends Service {
                     .getString("layout", "{}")).optString("favoriteSplit", "");
             if (!favorite.isEmpty()) lastPage = favorite;
         } catch (org.json.JSONException ignored) { }
+        if (!HeadUnitInfo.isK8Vehicle(this) && "mydrive".equals(lastPage)) lastPage = "album";
         splitCurrentPage = lastPage;
         syncSplitExtraSources();
         evalSplit("wantPage(" + quote(lastPage) + ")");
@@ -2894,7 +2895,7 @@ public final class NavBarService extends Service {
         } else {
             stopSplitVehicle();
         }
-        if ("mydrive".equals(splitCurrentPage) && splitPanel != null && splitReady && !sessionEnded) {
+        if ("mydrive".equals(splitCurrentPage) && HeadUnitInfo.isK8Vehicle(this) && splitPanel != null && splitReady && !sessionEnded) {
             startSplitMyDrive();
         } else {
             stopSplitMyDrive();
@@ -3166,10 +3167,40 @@ public final class NavBarService extends Service {
     private void pushSplitPages() {
         if (!splitReady || sessionEnded) return;
         String pages = "";
+        boolean allowMyDrive = HeadUnitInfo.isK8Vehicle(this);
         try {
             JSONArray list = new JSONObject(getSharedPreferences("display", MODE_PRIVATE).getString("layout", "{}"))
                 .optJSONArray("navSplit");
-            if (list != null) pages = list.toString();
+            if (list != null) {
+                if (!allowMyDrive) {
+                    JSONArray filtered = new JSONArray();
+                    boolean sawMyDrive = false;
+                    for (int i = 0; i < list.length(); i++) {
+                        JSONObject item = list.optJSONObject(i);
+                        if (item == null) continue;
+                        if ("mydrive".equals(item.optString("id"))) {
+                            sawMyDrive = true;
+                            JSONObject off = new JSONObject();
+                            off.put("id", "mydrive");
+                            off.put("enabled", false);
+                            filtered.put(off);
+                        } else {
+                            filtered.put(item);
+                        }
+                    }
+                    if (!sawMyDrive) {
+                        JSONObject off = new JSONObject();
+                        off.put("id", "mydrive");
+                        off.put("enabled", false);
+                        filtered.put(off);
+                    }
+                    pages = filtered.toString();
+                } else {
+                    pages = list.toString();
+                }
+            } else if (!allowMyDrive) {
+                pages = "[{\"id\":\"mydrive\",\"enabled\":false}]";
+            }
         } catch (Exception ignored) { }
         evalSplit("pages(" + quote(pages) + ")");
     }

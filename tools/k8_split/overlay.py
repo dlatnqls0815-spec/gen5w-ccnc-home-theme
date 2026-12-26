@@ -56,10 +56,42 @@ def cover(folder):
             rail=railFromHome(root.getContext());
             applyInset();'''),
         ('public void setWarmerDimmed(boolean dimmed) {',
-         '''public void refreshRail() {
+         '''private boolean panelLight;
+    public void setLightTheme(boolean light) { panelLight = light; }
+    private void syncRestoreButton() {
+        if (restoreButton == null || parent == null) return;
+        int rail = cover != null ? cover.currentRail() : 0;
+        ViewGroup.LayoutParams raw = restoreButton.getLayoutParams();
+        if (raw instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
+            int wantRight = 28 + rail;
+            if (lp.rightMargin != wantRight) {
+                lp.rightMargin = wantRight;
+                restoreButton.setLayoutParams(lp);
+            }
+        }
+        if (restoreButton.getVisibility() != View.VISIBLE) restoreButton.setVisibility(View.VISIBLE);
+        int idx = parent.indexOfChild(restoreButton);
+        if (idx >= 0 && idx < parent.getChildCount() - 1) restoreButton.bringToFront();
+    }
+    public void refreshRail() {
         if (cover != null) cover.checkRailOwner();
+        syncRestoreButton();
     }
     public void setWarmerDimmed(boolean dimmed) {'''),
+        ('''        boolean light=(root.getResources().getConfiguration().uiMode & 48)==16;
+        android.widget.Button button=switchButton(root.getContext(),light,"커스텀 화면으로 전환");
+        FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(60,56,android.view.Gravity.TOP|android.view.Gravity.RIGHT);
+        params.setMargins(0,26,28,0);
+        try {
+            root.addView(button,params);restoreButton=button;owned.setVisibility(View.GONE);hideSeamMask();''',
+         '''        boolean light=panelLight;
+        int rail=owned!=null?owned.currentRail():0;
+        android.widget.Button button=switchButton(root.getContext(),light,"커스텀 화면으로 전환");
+        FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(60,56,android.view.Gravity.TOP|android.view.Gravity.RIGHT);
+        params.setMargins(0,26,28+rail,0);
+        try {
+            root.addView(button,params);button.bringToFront();restoreButton=button;owned.setVisibility(View.GONE);hideSeamMask();'''),
         ('private final android.graphics.Path outline = new android.graphics.Path();\n        private static final int INSET=12;\n        private boolean rounded;\n        private final android.graphics.Path outside=new android.graphics.Path();\n        private final android.graphics.Paint clearEdge=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);',
          '''private final android.graphics.Path cTL=new android.graphics.Path(),cTR=new android.graphics.Path(),cBR=new android.graphics.Path(),cBL=new android.graphics.Path();
         private final android.graphics.RectF arcRect=new android.graphics.RectF();
@@ -95,6 +127,7 @@ def cover(folder):
                 return resolveRail(c,last);
             }catch(RuntimeException e){railPid=0;rawRail=0;cfgRail=-1;return 0;}
         }
+        int currentRail(){return rail;}
         void checkRailOwner(){
             if(exiting)return;
             if(rail>0 || cfgRail>0 || rawRail>0){
@@ -769,7 +802,7 @@ def entry(folder):
         ('boolean nextLight=(context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_NO;',
          'if(receivedHomeNight==0 || receivedHomeNight==1)homeNight=receivedHomeNight; boolean nextLight=resolveLightTheme();'),
         ('private void attach(FrameLayout target) {',
-         'private void attach(FrameLayout target) { lightTheme=resolveLightTheme();'),
+         'private void attach(FrameLayout target) { lightTheme=resolveLightTheme(); cover.setLightTheme(lightTheme);'),
         ('layout.setBackgroundColor(lightTheme ? 0xff45545f : 0xff20242b);',
          'layout.setBackgroundColor(lightTheme ? 0xff686765 : 0xff1b1a1b);'),
         ('status.setVisibility(View.GONE); layout.addView(status, new LinearLayout.LayoutParams(-1, 40));',

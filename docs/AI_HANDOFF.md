@@ -1,5 +1,24 @@
 # K8 Gen5W 홈
 
+## 1.0.177 (versionCode 406 · 분할 모듈 1.0.79 · CustomSplit 1.0.7-k8): K8 카페 실차 제보 4건 수정 · K8(GL3) 전용 마이드라이브 차종 가드 · 블랙박스 `K8Perf` 태그 보강 (2026-12-26)
+- **1) 분할화면 하이브리드 위젯 `'주행 가능'` 표시와 순정 전환 버튼 겹침 + 순정 분할 전환 후 복귀 버튼 미노출 수정**:
+  - `assets/split_panel.html`: 위젯 모드 `.widget .hy-ready` 우측 여백을 `36px` → `144px`로 이동(616px 기준 우측 끝에서 `113px` 확보, HMG 분할 우측 상단 `60×56` 순정 전환 버튼 `right:16..76px`과 완전 분리).
+  - `tools/k8_split/overlay.py` (`1.0.79`): `StockPanelCover.showStock()`의 복귀 버튼(`커스텀 화면으로 전환`)이 사이드 공조바 폭(`rail`, 94px/76px)을 반영하지 않아 공조바 뒤에 가려지고 순정 분할 페이지 갱신 시 뒤로 묻히던 문제를 수정. `rightMargin = 28 + rail`, 동기화된 주/야간 테마(`panelLight`) 적용, 매 `refreshRail()` 주기마다 `syncRestoreButton()`으로 우측 여백 동기화·`bringToFront()` 유지.
+- **2) 테마 미사용 + 디지털 액자 배경 시 `[ccNC 테마 설정]` 화면에 배경 이미지가 비쳐 보이던 문제 수정**:
+  - `assets/index.html`: `.shell.in-detail[data-bg="frame"][data-season="none"] .wallpaper`와 `.shell.under-bar[data-season="none"] .wallpaper`를 `opacity: 0 !important`로 차단(대기·홈·앱 서랍은 배경 사진 유지, 설정·화면구성은 깔끔한 `#000` 단색). `applyWallpaperPhoto()`에서 비대기 화면 진입 시 `standby-frame` 잔류 클래스도 즉시 정리.
+- **3) 타일카드 바로가기 추가 목록에서 NEMESIS 설치 앱(`eq-engine` 등) 누락 수정**:
+  - `src/io/github/k8home/HomeActivity.java` (`launcherApps()`): 기존 `CATEGORY_LAUNCHER`만 조회하던 방식에서 `LEANBACK_LAUNCHER`·`CATEGORY_INFO`를 추가하고, 서드파티(비시스템) 설치 앱 중 런처 카테고리가 없는 패키지(`eq-engine` 등)의 `exported && enabled` 대표 Activity까지 자동 포함(가나다/알파벳순 정렬).
+- **4) 상단 퀵 컨트롤 `⚠ 지금 이상해요` 버튼 오해 해소 + 블랙박스 태그 보강**:
+  - `assets/index.html`, `assets/quick_sheet.html`, `assets/i18n.js`: 차량 고장 알림(`이상발견`)으로 오해받던 경고 삼각형 아이콘과 `"지금 이상해요"` 라벨을 차분한 기록 아이콘 + **`버그 기록`**(EN `Log issue` / ES `Registrar fallo`)으로 변경.
+  - `helper/src/io/github/k8home/helper/BlackBox.java`: 누락돼 있던 `K8Perf` 태그 추가(`tools/test_blackbox.py` 19/19 · 67/67 태그 통과).
+- **5) K8(GL3) 전용 `마이 드라이브`(K8ECS) 위젯 차종 가드 추가**:
+  - `src/io/github/k8home/HeadUnitInfo.java`: 실차 K8 `getprop` 기준(`ro.product.vehicleinfo=GL3AH.S5BM`, `ro.product.vcrm.model=gl3`, `ro.build.swversion.display=GL3HEV`, `ro.build.product/product2/product3`, `sys.k8ecs.alive=1`, `io.github.k8ecs.hu` 설치 여부)으로 `isK8Vehicle()` 판별 및 `syncK8OnlyComponents()` 추가.
+  - K8이 아닌 차량에서는 `MyDriveWidget` 컴포넌트를 `COMPONENT_ENABLED_STATE_DISABLED`로 비활성화해 HMG 분할 위젯 목록(`AddonDiscovery`)에서 완전 제외하고, `NavBarService.java`(`pushSplitPages`/`sendSplitInitial`)와 `assets/index.html`(`navSplitShown`)에서도 `mydrive` 항목을 자동 숨김.
+- **검증 결과 (PC + `D:\AVN5W` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 가드·회귀·Playwright 전항목 통과**: `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` **272 규칙**, `bar_guard` **32/32**, `top_status_check`, `STATIC_SAFETY_OK`, `I18N_AND_SHEETS_OK (877)`, `VEHICLE_POLLING_UNIT_OK`, `corner hide ok`, `RESILIENCE_PACK_UNIT_OK`, `test_radio_info`, `BLACKBOX_OK 19 (67/67)`, `tools/k8_split/verify.py --self-test`, Playwright(`hyBox` 우측 `113px`, `settingsOp=0`, `bugBtnText='버그 기록'`, `k8SplitHasMyDrive=true` / `nonK8SplitHasMyDrive=false`).
+  - **`D:\AVN5W` 5W ARM 에뮬레이터 실측**: `1.0.177 (code 406)` 설치·실행, 비GL3 속성 환경에서 `MyDriveWidget` 자동 `disabledComponents` 전환 실증, `FATAL EXCEPTION`/`ANR` **0건**, `TOTAL PSS 111.9 MB`, 종료 후 `qemu` **0개**.
+  - **실차 미확인**: 실차 K8(GL3)의 HMG 분할 `1.0.79` 순정↔커스텀 전환 복귀 버튼·하이브리드 위젯 겹침 해소·K8 마이드라이브 유지 및 타 차종 비노출, `eq-engine` 바로가기 실행은 실차 확인 필요.
+
 ## 1.0.176 (versionCode 405 · 분할 모듈 1.0.78 · CustomSplit 1.0.7-k8): 실차 피드백 4건 통합 수정 (분할 주간 스와이프·BT 오디오/시계 야간 고정·부팅 BT 앨범 표지·앨범 로딩 스와이프 랙) (2026-12-26)
 - **1) 분할화면 주간 모드에서 스와이프할 때 야간 테마가 노출되던 문제 & 2) 블루투스 오디오·시계가 항상 야간으로 나오던 문제 수정**:
   - **원인**: K8 위젯(`NativeSplitWidget`/`SplitWidget`)은 `StockRoute.peekNight()`로 `ILLUMINATE_ON/OFF` 스티키·`navi_state`를 읽어 주간(`#686765`)으로 그리지만, HMG 분할 호스트(`StockPanelEntry`)는 비스티키 `DAYNIGHT_CHANGED`만 수신해 터널 진입 전까지 `naviNight=-1`·`lightTheme=false`(야간 `#1b1a1b`)로 고정됨. 그 결과 ① 위젯 스와이프 시 뒤 배경(`layout`)이 야간색 `#1b1a1b`로 드러나고, ② 내장 `MediaCard`(블루투스 오디오)와 `ClockWidgetService`(시계)가 `THEME_DARK`로만 생성됨.

@@ -1195,6 +1195,9 @@ public class HomeActivity extends Activity {
         pendingHome = pendingApps || pendingQuick || pendingMedia || pendingMediaHub || pendingSettings
             || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty();
         shortcuts = getSharedPreferences("shortcuts", MODE_PRIVATE);
+        MediaWork.HANDLER.post(new Runnable() {
+            @Override public void run() { HeadUnitInfo.syncK8OnlyComponents(HomeActivity.this); }
+        });
         // 1.0.151: 예전 "테마 화면 밝기"는 안드로이드 창 밝기라 차 화면(순정 마이컴이 조절)에는 듣지 않았다. 남은 값은 지운다.
         if (shortcuts.contains("theme-brightness")) shortcuts.edit().remove("theme-brightness").apply();
         memos = new VoiceMemos(this, new VoiceMemos.Listener() {
@@ -3072,24 +3075,90 @@ public class HomeActivity extends Activity {
         @JavascriptInterface public void touchBeep() { UiBeep.play(HomeActivity.this); }
         @JavascriptInterface public void setTouchBeep(boolean on) { ThemePrefs.setTouchBeep(HomeActivity.this, on); }
 
-        /** 바로가기 추가 화면용: 런처에 뜨는 앱 목록 [{c:"패키지/활동", l:"이름"}] (이 앱 제외, 이름순). */
+        /**
+         * 바로가기 추가 화면용: 설치된 실행 가능 앱 목록 [{c:"패키지/활동", l:"이름"}] (이 앱 제외, 이름순).
+         * 1.0.177: 일반 LAUNCHER 외에 Android TV/차량용 LEANBACK_LAUNCHER, 유틸/엔진용 CATEGORY_INFO,
+         * 그리고 NEMESIS 등으로 설치된 서드파티 앱(예: eq-engine 등 LAUNCHER 카테고리 없는 앱)의 exported Activity까지 포함한다.
+         */
         @JavascriptInterface public String launcherApps() {
             try {
                 PackageManager pm = getPackageManager();
-                List<ResolveInfo> entries = new ArrayList<>(pm.queryIntentActivities(
-                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0));
-                Collections.sort(entries, new ResolveInfo.DisplayNameComparator(pm));
+                String myPkg = getPackageName();
+                final java.util.Map<String, String> byComponent = new java.util.LinkedHashMap<String, String>();
+                final java.util.Set<String> seenPackages = new java.util.HashSet<String>();
+                String[] categories = {
+                    Intent.CATEGORY_LAUNCHER,
+                    "android.intent.category.LEANBACK_LAUNCHER",
+                    Intent.CATEGORY_INFO
+                };
+                for (String cat : categories) {
+                    List<ResolveInfo> entries = pm.queryIntentActivities(
+                        new Intent(Intent.ACTION_MAIN).addCategory(cat), 0);
+                    if (entries == null) continue;
+                    for (ResolveInfo entry : entries) {
+                        if (entry.activityInfo == null || !entry.activityInfo.exported
+                            || myPkg.equals(entry.activityInfo.packageName)) continue;
+                        String flat = new ComponentName(entry.activityInfo.packageName, entry.activityInfo.name).flattenToString();
+                        if (byComponent.containsKey(flat)) continue;
+                        CharSequence lbl = entry.loadLabel(pm);
+                        String label = lbl == null ? "" : lbl.toString().trim();
+                        if (label.isEmpty()) label = entry.activityInfo.packageName;
+                        byComponent.put(flat, label);
+                        seenPackages.add(entry.activityInfo.packageName);
+                    }
+                }
+                // 서드파티(비시스템) 설치 앱 중 LAUNCHER/LEANBACK/INFO 인텐트가 없는 앱(예: eq-engine 등 NEMESIS 앱) 보강
+                List<android.content.pm.PackageInfo> pkgs = pm.getInstalledPackages(PackageManager.GET_ACTIVITIES);
+                if (pkgs != null) {
+                    for (android.content.pm.PackageInfo pkg : pkgs) {
+                        if (pkg == null || pkg.applicationInfo == null) continue;
+                        String pkgName = pkg.packageName;
+                        if (pkgName == null || myPkg.equals(pkgName) || seenPackages.contains(pkgName)) continue;
+                        boolean isSystem = (pkg.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                            && (pkg.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
+                        if (isSystem) continue;
+                        ComponentName chosen = null;
+                        Intent launch = pm.getLaunchIntentForPackage(pkgName);
+                        if (launch != null && launch.getComponent() != null) {
+                            chosen = launch.getComponent();
+                        } else if (pkg.activities != null) {
+                            android.content.pm.ActivityInfo best = null;
+                            int bestScore = -1;
+                            for (android.content.pm.ActivityInfo ai : pkg.activities) {
+                                if (ai == null || !ai.exported || !ai.enabled) continue;
+                                String n = ai.name == null ? "" : ai.name.toLowerCase(java.util.Locale.US);
+                                int score = n.contains("main") ? 5
+                                    : n.contains("splash") || n.contains("launch") || n.contains("home") ? 4
+                                    : n.contains("settings") || n.contains("config") ? 3
+                                    : n.contains("activity") ? 2 : 1;
+                                if (score > bestScore) { bestScore = score; best = ai; }
+                            }
+                            if (best != null) chosen = new ComponentName(best.packageName, best.name);
+                        }
+                        if (chosen == null) continue;
+                        String flat = chosen.flattenToString();
+                        if (byComponent.containsKey(flat)) continue;
+                        CharSequence lbl = pkg.applicationInfo.loadLabel(pm);
+                        String label = lbl == null ? "" : lbl.toString().trim();
+                        if (label.isEmpty()) label = pkgName;
+                        byComponent.put(flat, label);
+                        seenPackages.add(pkgName);
+                    }
+                }
+                List<java.util.Map.Entry<String, String>> sorted =
+                    new ArrayList<java.util.Map.Entry<String, String>>(byComponent.entrySet());
+                final java.text.Collator collator = java.text.Collator.getInstance(java.util.Locale.getDefault());
+                Collections.sort(sorted, new java.util.Comparator<java.util.Map.Entry<String, String>>() {
+                    @Override public int compare(java.util.Map.Entry<String, String> a, java.util.Map.Entry<String, String> b) {
+                        int c = collator.compare(a.getValue(), b.getValue());
+                        return c != 0 ? c : a.getKey().compareTo(b.getKey());
+                    }
+                });
                 JSONArray out = new JSONArray();
-                List<String> seen = new ArrayList<>();
-                for (ResolveInfo entry : entries) {
-                    if (entry.activityInfo == null || !entry.activityInfo.exported
-                        || getPackageName().equals(entry.activityInfo.packageName)) continue;
-                    String flat = new ComponentName(entry.activityInfo.packageName, entry.activityInfo.name).flattenToString();
-                    if (seen.contains(flat)) continue;
-                    seen.add(flat);
+                for (java.util.Map.Entry<String, String> e : sorted) {
                     JSONObject item = new JSONObject();
-                    item.put("c", flat);
-                    item.put("l", String.valueOf(entry.loadLabel(pm)));
+                    item.put("c", e.getKey());
+                    item.put("l", e.getValue());
                     out.put(item);
                 }
                 return out.toString();

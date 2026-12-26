@@ -36,6 +36,7 @@ final class HeadUnitInfo {
             info.put("release", Build.VERSION.RELEASE);
             String brand = vehicleBrand(context);
             if (!brand.isEmpty()) info.put("vehicleBrand", brand);
+            info.put("k8Vehicle", isK8Vehicle(context));
             try {
                 String version = context.getPackageManager().getPackageInfo(StockNavigation.PACKAGE, 0).versionName;
                 if (version != null) info.put("navigationAppVersion", version);
@@ -91,6 +92,7 @@ final class HeadUnitInfo {
         try {
             String brand = vehicleBrand(context);
             if (!brand.isEmpty()) info.put("vehicleBrand", brand);
+            info.put("k8Vehicle", isK8Vehicle(context));
             info.put("vehicleCode", property("ro.product.vehicleinfo"));
             String swVer = property("ro.build.product2");
             if (swVer.isEmpty()) swVer = property("ro.build.product");
@@ -466,6 +468,72 @@ final class HeadUnitInfo {
     }
 
     private static volatile String cachedVehicleBrand;
+    private static volatile Boolean cachedK8Vehicle;
+
+    /**
+     * K8(프로젝트 코드 GL3) 전용 기능 판별(마이 드라이브 K8ECS 위젯 등).
+     * 1) ro.product.vehicleinfo / ro.build.product2 / ro.build.product / Build.PRODUCT·DEVICE 의 GL3 코드
+     * 2) K8ECS 앱(io.github.k8ecs.hu)이 실제로 설치되어 있으면 K8 호환으로 허용
+     */
+    static boolean isK8Vehicle(Context context) {
+        Boolean cached = cachedK8Vehicle;
+        if (cached != null) return cached.booleanValue();
+        boolean k8 = detectK8Vehicle(context);
+        cachedK8Vehicle = Boolean.valueOf(k8);
+        return k8;
+    }
+
+    private static boolean detectK8Vehicle(Context context) {
+        String[] props = {
+            property("ro.product.vehicleinfo"),
+            property("ro.product.vcrm.model"),
+            property("ro.build.swversion.display"),
+            property("ro.build.product2"),
+            property("ro.build.product3"),
+            property("ro.build.product"),
+            Build.PRODUCT,
+            Build.DEVICE
+        };
+        for (String v : props) {
+            if (v == null || v.isEmpty()) continue;
+            String up = v.toUpperCase(java.util.Locale.US);
+            if (up.startsWith("GL3") || up.contains("_GL3") || up.contains("-GL3") || up.contains(".GL3")) {
+                return true;
+            }
+        }
+        if ("1".equals(property("sys.k8ecs.alive"))) return true;
+        if (context != null) {
+            try {
+                context.getPackageManager().getPackageInfo("io.github.k8ecs.hu", 0);
+                return true;
+            } catch (Throwable ignored) { }
+        }
+        return false;
+    }
+
+    /**
+     * K8이 아닌 차량에서는 HMG 분할 위젯 목록(AddonDiscovery)에 K8 전용 MyDriveWidget 자체가 노출되지 않도록
+     * 컴포넌트 활성 상태를 차종에 맞춰 1회 동기화한다(현재 상태와 같으면 PackageManager 쓰기 생략).
+     */
+    static void syncK8OnlyComponents(Context context) {
+        if (context == null) return;
+        try {
+            Context app = context.getApplicationContext();
+            PackageManager pm = app.getPackageManager();
+            android.content.ComponentName cmp = new android.content.ComponentName(app, MyDriveWidget.class);
+            int want = isK8Vehicle(app)
+                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+            int cur = pm.getComponentEnabledSetting(cmp);
+            if (want == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    && (cur == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT || cur == PackageManager.COMPONENT_ENABLED_STATE_ENABLED)) {
+                return;
+            }
+            if (cur == want) return;
+            pm.setComponentEnabledSetting(cmp, want, PackageManager.DONT_KILL_APP);
+            Log.i("K8Home", "MyDriveWidget component state -> " + (want == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ? "ENABLED(K8)" : "DISABLED(non-K8)"));
+        } catch (Throwable ignored) { }
+    }
 
     /**
      * 차량 제조사 구분("hyundai" / "kia" / "genesis" / "").

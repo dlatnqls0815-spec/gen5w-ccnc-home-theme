@@ -140,9 +140,11 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .shell.standby-frame .wallpaper { opacity: 1; }
 .shell.standby-frame .wallpaper canvas { display: none; }
 .shell.standby-frame .wallpaper-photo { display: block; }
-/* Detail pages use pure dark ccNC header/background only in default dark mode (or native navi);
-   custom backgrounds (5W blue / digital frame photo / Christmas theme) extend across every screen inside the theme. */
+/* Detail pages use pure dark ccNC header/background when no season theme is active (or in native navi);
+   settings/under-bar screens stay solid #000 so standby/digital-frame photos never bleed behind settings text (1.0.177). */
 .shell.in-detail[data-bg="dark"][data-season="none"] .wallpaper,
+.shell.in-detail[data-bg="frame"][data-season="none"] .wallpaper,
+.shell.under-bar[data-season="none"] .wallpaper,
 .shell.in-navi .wallpaper { opacity: 0 !important; }
 .wallpaper::after {
   content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
@@ -6302,7 +6304,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         <strong id="qc-heading">퀵 컨트롤</strong>
       </div>
       <div class="qc-top-right">
-      <button type="button" class="qc-bug-btn" id="qc-bug-btn" aria-label="지금 이상해요"><svg viewBox="0 0 24 24"><path d="M12 3.5L22 20.5H2z"/><path d="M12 10v5M12 17.4v.4"/></svg><span>지금 이상해요</span></button>
+      <button type="button" class="qc-bug-btn" id="qc-bug-btn" aria-label="버그 기록"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h6M9 14h6M9 18h4"/></svg><span>버그 기록</span></button>
       <button type="button" class="qc-icon-btn" id="qc-settings-btn" aria-label="퀵 컨트롤 편집">
         <svg class="ico" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.2 2h3.6l.6 2.6a7.7 7.7 0 0 1 2 .8l2.2-1.4 2.5 2.5-1.4 2.2c.3.6.6 1.3.8 2L23 11.3v3.4l-2.6.6a7.7 7.7 0 0 1-.8 2l1.4 2.2-2.5 2.5-2.2-1.4a7.7 7.7 0 0 1-2 .8L13.8 24h-3.6l-.6-2.6a7.7 7.7 0 0 1-2-.8l-2.2 1.4-2.5-2.5 1.4-2.2a7.7 7.7 0 0 1-.8-2L1 14.7v-3.4l2.6-.6a7.7 7.7 0 0 1 .8-2L3 6.5 5.5 4l2.2 1.4a7.7 7.7 0 0 1 2-.8L10.2 2zM12 8.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6z" transform="translate(0 -1)"/></svg>
       </button>
@@ -6810,8 +6812,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   var wallpaperPhotoSrc = null;
   function applyWallpaperPhoto() {
-    if (shell && state.page === 'standby' && state.standbyMode === 'frame') {
-      setClass(shell, 'standby-frame', !hasSeasonTheme());
+    if (shell) {
+      setClass(shell, 'standby-frame', state.page === 'standby' && state.standbyMode === 'frame' && !hasSeasonTheme());
     }
     var useFrame = !hasSeasonTheme() &&
       (state.bgMode === 'frame' || (shell && shell.className.indexOf('standby-frame') >= 0));
@@ -15234,8 +15236,17 @@ button.detail-settings-row.switch-row .stock-row-note {
   function splitWidgetShown(w) {
     return w.id !== 'energy' || isHybridCar();
   }
+  function isK8Car() {
+    if (!inVehicle) return !/[?&]brand=hyundai(?:&|$)/.test(location.search) && !/[?&]k8=0(?:&|$)/.test(location.search);
+    if (typeof vehicleSettings.k8Vehicle === 'boolean') return vehicleSettings.k8Vehicle;
+    if (typeof systemSettings.k8Vehicle === 'boolean') return systemSettings.k8Vehicle;
+    var code = String(vehicleSettings.vehicleCode || '').toUpperCase();
+    return code.indexOf('GL3') === 0 || code.indexOf('_GL3') >= 0 || code.indexOf('-GL3') >= 0 || code.indexOf('.GL3') >= 0;
+  }
   function navSplitShown(w) {
-    return w.id !== 'hybrid' || isHybridCar();
+    if (w.id === 'hybrid') return isHybridCar();
+    if (w.id === 'mydrive') return isK8Car();
+    return true;
   }
   function getEnabledSplitWidgets() {
     return state.splitWidgets.filter(function (w) { return w.enabled && splitWidgetShown(w); });
