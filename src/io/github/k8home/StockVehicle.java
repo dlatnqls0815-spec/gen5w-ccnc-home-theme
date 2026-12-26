@@ -190,6 +190,19 @@ final class StockVehicle {
                     next.put(event.getKey(), event.getValue());
                 } catch (JSONException ignored) { }
             }
+            // 1.0.180 (가솔린 평균연비): 승용 가솔린에서 TMUManager.getEngineAverageFuelEconomy()는 0을 반환하므로
+            // tm_hscan_service(get10sFuelEconomy/getCurrentFuelEconomy/getOdometer/getDistanceEmptyInfo)로 보완한다.
+            if (next.optDouble("avgEconomy", 0) <= 0) {
+                StockBody.refreshIceFuelQuick();
+                double iceAvg = IceFuelTracker.bestAverageKmL(android.os.SystemClock.elapsedRealtime());
+                if (iceAvg > 0) {
+                    try { next.put("avgEconomy", iceAvg); } catch (JSONException ignored) { }
+                }
+                int iceDte = IceFuelTracker.dteKm();
+                if (iceDte > 0 && next.optInt("dte", -1) <= 0) {
+                    try { next.put("dte", iceDte); } catch (JSONException ignored) { }
+                }
+            }
             if (!next.toString().equals(latest.toString())) {
                 latest = next;
                 Log.i(TAG, "status " + next);

@@ -2052,6 +2052,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     var econ = -1, econLbl = '평균 연비';
     if (vsNum(d.econ, 0, 100)) econ = d.econ;
     else if (vsNum(hy.avgFuel, 0, 1023)) econ = hy.avgFuel / 10;
+    else if (vsNum(d.econTrip, 0, 100)) econ = d.econTrip;
+    else if (vsNum(d.econ10s, 0, 100)) econ = d.econ10s;
     else if (hy.ready !== 1 && vsNum(d.econNow, 0, 100)) { econ = d.econNow; econLbl = '순간 연비'; }
     var s = {
       door: { fl: vsAt(dr, 0) === 1, fr: vsAt(dr, 1) === 1, rl: vsAt(dr, 2) === 1, rr: vsAt(dr, 3) === 1 },
@@ -2062,7 +2064,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       hood: d.hood === 1,
       park: d.park === 1,
       fuel: vsNum(d.fuel, -1, 101) && d.fuel % 1 === 0 ? d.fuel : -1,
-      range: vsNum(hy.totalRange, 0, 65535) ? Math.round(hy.totalRange) : -1,
+      range: vsNum(hy.totalRange, 0, 65535) ? Math.round(hy.totalRange) : (vsNum(d.dte, 0, 65535) ? Math.round(d.dte) : -1),
       trip: {
         time: vsNum(d.tmin, -1, 6000) ? Math.floor(d.tmin / 60) + ':' + ('0' + Math.floor(d.tmin % 60)).slice(-2) : '',
         dist: vsNum(d.trip, -1, 100000) ? d.trip.toFixed(1) : '',

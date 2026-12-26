@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 1.0.180 (versionCode 409 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 가솔린(ICE) 차량 평균연비·주행가능거리(DTE) 미표시 수정 (2026-12-26)
+- **원인 분석 (순정 `automotive-service.odex` / `com.infobank.odex` 디오덱스 실측)**:
+  - `HEVManager(AVG_FCI)`는 HEV/PHEV/EV 전용이며 가솔린(ICE) 차량에서는 서비스 인스턴스가 없어 실패(`HEVManager() cannot get service instance`).
+  - `TMUManager.getEngineAverageFuelEconomy()`는 상용차 J1939 `QZCan` 전용이라 승용 가솔린에서 늘 `0.0` 반환.
+  - 승용 가솔린(ICE) 차량의 `tm_hscan_service`(`ITM_HSCANService`)는 별도 `AvgFCI` 대신 **`get10sFuelEconomy((byte)0)`**(CAN `FCO` 연료소모량 기반 10초 평균연비 km/L), **`getCurrentFuelEconomy((byte)0)`**(CLU InstantFCI), **`getOdometer(0)`/`getStartOdometer(0)`**, **`getDistanceEmptyInfo()`**(계기판 DTE km)를 제공하며, 순정 `DrivingInfoMgr.averageFuelEfficiency()`도 `driveDis / fuelLiters`로 평균연비를 산출함.
+  - 기존 코드는 `get10sFuelEconomy(0)`·`getDistanceEmptyInfo()`를 호출하지 않았고, `StockBody.readTrip()`은 연비 조회를 건너뛰었으며, 정차/퓨얼컷 순간 `econNow`가 `-1`로 초기화되어 가솔린 차량에서 평균연비와 주행가능거리가 `'–'`로 비어 있었음.
+- **수정 내용 (기존 HEV `AVG_FCI` · EV `DISPLAY_SOC` 우선순위 100% 보존)**:
+  - `src/io/github/k8home/IceFuelTracker.java` (신규): 시동 세션(`startOdo`) 단위 거리 가중 조화 평균연비(`Σ Δd / eff`) 누적기 + 10초 FCO 평균연비(신호 대기·퓨얼컷 시 10분 유지) + 계기판 DTE 보관.
+  - `src/io/github/k8home/StockBody.java`: `ITM_HSCANService`에서 `get10sFuelEconomy((byte)0)`·`getDistanceEmptyInfo()` 읽기 전용 바인딩 추가, `readSlow(tripOnly)`에서도 연비/DTE 갱신, `econTrip`·`econ10s`·`dte` 스냅샷 출력 및 `refreshIceFuelQuick()` 정적 폴링 제공.
+  - `src/io/github/k8home/StockVehicle.java`: TMU `avgEconomy <= 0`일 때 `StockBody.refreshIceFuelQuick()` + `IceFuelTracker`로 `avgEconomy`·`dte` 보완.
+  - `src/io/github/k8home/VehicleRenderer.java`, `assets/split_panel.html`, `assets/index.html`: `d.econ` → `hy.avgFuel`(HEV 우선) → `d.econTrip` → `d.econ10s` → `d.econNow`(순간 연비) 순으로 표시하고, `hy.totalRange` 부재 시 `d.dte`를 주행가능거리로 표시(분할 차량 상태·홈 차량 카드·`설정 → 주행 통계`·8인치 `#tpms-modal` 일괄 적용).
+- **검증 결과 (PC + `D:\AVN5W` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 검증 완료**: `tools/test_v180_ice_fuel.py` (`V180_ICE_FUEL_OK 11`), `test_v179_fixes` (`44/44`), `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` (**276 규칙**), `bar_guard` (**32/32**), `top_status_check`, `test_build_version` (`BUILD_VERSION_AUTO_OK`), `test_tire_pressure` (`TPMS_PARSER_OK 41`), `test_radio_info`, `test_corner_hide`, `test_vehicle_polling`, `test_resilience_pack`, `BLACKBOX_OK 19 (67/67)`, `STATIC_SAFETY_OK (101 files)`, `I18N_AND_SHEETS_OK (890)`.
+  - **Playwright UI 검수 (PC)**: 분할 차량 상태(`01-split-vehicle-ice-pc.png`), 8인치 TPMS 모달(`02-tpms-ice-pc.png`), `ccNC 테마 설정 → 주행 통계`(`03-trip-ice-pc.png`)에서 가솔린(ICE) 평균연비 `13.3 km/L`·DTE `420 km` 표시 및 HEV(`17.8 km/L`·`612 km`) 우선순위 보존 확인.
+  - **5W ARM 에뮬레이터(`D:\AVN5W`)**: `1.0.180 (code 409)` 설치·기동(비HEV/가솔린 조건 `hev_service: not found`, `Displayed +2s566ms`, `DRIVE_MODE_CHANGED` 수신, `private/emu/v180-qa/emu-v180-home-ice.png`), `FATAL EXCEPTION`/`ANR` **0건**, `QEMU_LEFT: 0`.
+  - **산출물**: `dist/k8home-1.0.180.apk` (`8,566,346 B`, v1+v2+v3 서명), `dist/nemesis-1.0.180/Gen5W-ccNC-Home-NEMESIS-1.0.180-USB.zip` (`8,947,815 B`, SHA-256 `ef878c2f520e490968cd8735f5c12e07946e20522ac76ed38eef7fc978a29dd4`).
+  - **실차 미확인**: 실차 가솔린(ICE) 주행 중 `tm_hscan_service.get10sFuelEconomy(0)`·`getCurrentFuelEconomy(0)`·`getDistanceEmptyInfo()` 실제 반환값 및 누적 평균연비 정확도는 실차 확인 필요.
+
 ## 1.0.179 (versionCode 408 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 전기차 배터리(ccNC for Gen5W `HEVManager`) · #30/#32/#10/#11/#29/#34 일괄 수정 (2026-12-26)
 - **1) 전기차 배터리 잔량 표시 (#30 버그 1 — ccNC for Gen5W `HEVManager` 읽기 전용 반영)**:
   - `src/io/github/k8home/StockHybrid.java`: `HEVManager.getHEVStatus(flag)` 리플렉션/리스너에 `DISPLAY_SOC(0x19)`(0.5% 단위 `0..200` → 계기판과 동일한 `raw / 2` 정수 버림, 50% 이하 2배 오표기 방지), `ELECTRIC_DTE(0x9)`, `TOTAL_DTE(0xb)`, `TRIP_UNIT(0xc, ==2 mi)`, `CHARGE_STATE(0x7)`, `CHARGING_REM_TIME(0x15, 1..6000분)`, `TARGET_SOC_SLOW(0x22)`/`TARGET_SOC_QUICK(0x23)`(1..99%), `FAST_CHARGING(0x28)`, `STD_CHA(0x1c)`, `CAPACITY(0x35, 500..100000 → *2 Wh)` 전체 추가 및 EV/PHEV 판별 가드(`isEvVehicle`/`evDisplaySoc`, 하이브리드·내연기관 미영향).

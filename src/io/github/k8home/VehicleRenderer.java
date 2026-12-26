@@ -132,15 +132,20 @@ final class VehicleRenderer {
         if (fuel < 0 && isEv && evSoc >= 0 && evSoc <= 100) fuel = evSoc;
         double evRangeD = isEv ? optNum(hy, "evRange", -1) : -1;
         double rangeD = (evRangeD > 0 && evRangeD < 65535) ? evRangeD : optNum(hy, "totalRange", -1);
+        if (rangeD <= 0 || rangeD >= 65535) rangeD = optNum(d, "dte", -1);
         int range = (rangeD > 0 && rangeD < 65535) ? (int) Math.round(rangeD) : -1;
 
         double econ = -1;
         String econLbl = t("평균 연비", "Average", "Media");
         double dEcon = optNum(d, "econ", -1);
         double avgFuel = optNum(hy, "avgFuel", -1);
+        double tripFuel = optNum(d, "econTrip", -1);
+        double eco10s = optNum(d, "econ10s", -1);
         double nowFuel = optNum(d, "econNow", -1);
         if (dEcon > 0 && dEcon < 100) econ = dEcon;
         else if (avgFuel > 0 && avgFuel < 1023) econ = avgFuel / 10.0;
+        else if (tripFuel > 0 && tripFuel < 100) econ = tripFuel;
+        else if (eco10s > 0 && eco10s < 100) econ = eco10s;
         else if (hy.optInt("ready", 0) != 1 && nowFuel > 0 && nowFuel < 100) { econ = nowFuel; econLbl = t("순간 연비", "Current", "Actual"); }
 
         double tminD = optNum(d, "tmin", -1);

@@ -6755,7 +6755,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       carFuel: n(v.fuel) && v.fuel <= 100 ? v.fuel + '%' : '',
       carOdometer: n(v.odometer) && v.odometer > 0 ? Math.round(v.odometer) + km : '',
       carTrip: n(v.trip) && v.trip > 0 ? v.trip + km : '',
-      carEconomy: n(v.avgEconomy) && v.avgEconomy > 0 ? v.avgEconomy + (vehicleInfo.distanceUnit === 2 ? ' mpg' : ' km/L') : '',
+      carEconomy: n(v.avgEconomy) && v.avgEconomy > 0 ? v.avgEconomy.toFixed(1) + (vehicleInfo.distanceUnit === 2 ? ' mpg' : ' km/L') : '',
       carDoor: open(v.doorOpen), carDoorLock: n(v.doorLock) ? (v.doorLock === 0 ? '풀림' : '잠김') : '',
       carTrunk: open(v.trunk), carHood: open(v.hoodOpen), carSunroof: open(v.sunroof),
       carWindows: windows.length ? (openWindows ? openWindows + '곳 열림' : '모두 닫힘') : '',
@@ -10400,6 +10400,16 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (typeof hy.chargeRemMin === 'number' && hy.chargeRemMin > 0) parts.push('충전 남은 시간 ' + hy.chargeRemMin + '분');
     } else if (typeof tpmsBodyData.fuel === 'number' && tpmsBodyData.fuel >= 0) {
       parts.push('연료 ' + Math.round(tpmsBodyData.fuel) + '%');
+    }
+    var tpmsEcon = (typeof tpmsBodyData.econ === 'number' && tpmsBodyData.econ > 0 && tpmsBodyData.econ < 100) ? tpmsBodyData.econ
+      : (hy.avgFuel > 0 && hy.avgFuel < 1023) ? (hy.avgFuel / 10)
+      : (typeof tpmsBodyData.econTrip === 'number' && tpmsBodyData.econTrip > 0 && tpmsBodyData.econTrip < 100) ? tpmsBodyData.econTrip
+      : (typeof tpmsBodyData.econ10s === 'number' && tpmsBodyData.econ10s > 0 && tpmsBodyData.econ10s < 100) ? tpmsBodyData.econ10s : -1;
+    if (tpmsEcon > 0) parts.push('평균 연비 ' + tpmsEcon.toFixed(1) + ' km/L');
+    if (!(hy.isEv === true)) {
+      var tpmsDte = (typeof hy.totalRange === 'number' && hy.totalRange > 0 && hy.totalRange < 65535) ? hy.totalRange
+        : (typeof tpmsBodyData.dte === 'number' && tpmsBodyData.dte > 0 && tpmsBodyData.dte < 65535 ? tpmsBodyData.dte : -1);
+      if (tpmsDte > 0) parts.push('주행 가능 ' + Math.round(tpmsDte) + (hy.rangeUnit === 'mi' ? ' mi' : ' km'));
     }
     var dr = tpmsBodyData.door || [];
     var openDoors = 0;
@@ -14597,8 +14607,11 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function showTrip(id, d) {
     if (id !== tripRequest || state.slTab !== 'trip' || !document.getElementById('trip-0')) return;
-    var avg = d.econ > 0 && d.econ < 100 ? d.econ :
-      (hybridInfo.avgFuel > 0 && hybridInfo.avgFuel < 1023 ? hybridInfo.avgFuel / 10 : 0);
+    var avg = d.econ > 0 && d.econ < 100 ? d.econ
+      : (hybridInfo.avgFuel > 0 && hybridInfo.avgFuel < 1023 ? hybridInfo.avgFuel / 10
+      : (d.econTrip > 0 && d.econTrip < 100 ? d.econTrip
+      : (d.econ10s > 0 && d.econ10s < 100 ? d.econ10s
+      : (d.econNow > 0 && d.econNow < 100 ? d.econNow : 0))));
     document.getElementById('trip-0').textContent = typeof d.tmin === 'number' && d.tmin >= 0 ?
       Math.floor(d.tmin / 60) + ':' + ('0' + (d.tmin % 60)).slice(-2) : '–';
     document.getElementById('trip-1').textContent = typeof d.trip === 'number' && d.trip >= 0 ? d.trip.toFixed(1) + ' km' : '–';
@@ -15561,10 +15574,14 @@ button.detail-settings-row.switch-row .stock-row-note {
           c.carHood === '열림' ? '후드 열림' : '', c.carWindows && c.carWindows !== '모두 닫힘' ? '창문 ' + c.carWindows : ''].filter(Boolean);
         var uLbl = hybridInfo.rangeUnit === 'mi' ? ' mi' : ' km';
         var evSocC = hybridInfo.isEv === true && typeof hybridInfo.socPercent === 'number' && hybridInfo.socPercent >= 0 ? Math.floor(hybridInfo.socPercent) : -1;
-        var rngNum = hybridInfo.isEv === true && typeof hybridInfo.evRange === 'number' && hybridInfo.evRange > 0 ? hybridInfo.evRange : hybridInfo.totalRange;
+        var rngNum = hybridInfo.isEv === true && typeof hybridInfo.evRange === 'number' && hybridInfo.evRange > 0 ? hybridInfo.evRange
+          : (typeof hybridInfo.totalRange === 'number' && hybridInfo.totalRange > 0 ? hybridInfo.totalRange : vehicleInfo.dte);
         var range = typeof rngNum === 'number' && rngNum > 0 ? rngNum + uLbl : '';
+        var carEcon = (hybridInfo.avgFuel > 0 && hybridInfo.avgFuel < 1023)
+          ? ((hybridInfo.avgFuel / 10).toFixed(1) + (vehicleInfo.distanceUnit === 2 ? ' mpg' : ' km/L'))
+          : c.carEconomy;
         var lines = [evSocC >= 0 ? ('배터리 ' + evSocC + '%') : '', c.carDriveMode && c.carDriveMode + ' 모드', c.carFuel && '연료 ' + c.carFuel, range && '주행 가능 ' + range, c.carTrip && '구간 ' + c.carTrip,
-          c.carEconomy && '평균 ' + c.carEconomy].filter(Boolean);
+          carEcon && '평균 ' + carEcon].filter(Boolean);
         statusCard(box, 'car', warn.length ? warn.join(' · ') : lines.length ? (evSocC >= 0 ? '배터리 ' + evSocC + '%' : c.carFuel ? '연료 ' + c.carFuel : lines[0]) : '차량 정보 대기',
           lines.join(' · ') || '순정 차량 서비스에서 값을 받으면 표시합니다.', '차량 정보',
           function () { openTpmsModal(); }).classList.add('split-live-state');

@@ -74,7 +74,7 @@ final class StockBody {
     private int hscanHead = -1, hscanTail = -1;
     private final TirePressure tire = new TirePressure();   // lock 안에서만
     private volatile boolean tireFromService;
-    private Method serviceData, instantEconomy;
+    private Method serviceData, instantEconomy, economy10s, distanceEmpty;
     private volatile int muxTpms = -1;   // 차종을 확인하기 전에는 mux 공기압을 쓰지 않는다
     private String tireLogged = "";
     private int tireUnitRaw = -1;
@@ -91,7 +91,8 @@ final class StockBody {
     private volatile Method cylinderPressure;
     private int brake = -1;
     private boolean hscanWarned;
-    private double odo = -1, trip = -1, hscanTrip = -1, econ = -1, econNow = -1;
+    private double odo = -1, trip = -1, hscanTrip = -1, econ = -1, econNow = -1, econ10s = -1, econTrip = -1;
+    private int dte = -1;
     private int tmin = -1;
     private long driveTime = -1;
     private String failure = "";
@@ -239,6 +240,9 @@ final class StockBody {
         h = (h ^ Double.doubleToRawLongBits(hscanTrip)) * 0x100000001b3L;
         h = (h ^ Double.doubleToRawLongBits(econ)) * 0x100000001b3L;
         h = (h ^ Double.doubleToRawLongBits(econNow)) * 0x100000001b3L;
+        h = (h ^ Double.doubleToRawLongBits(econ10s)) * 0x100000001b3L;
+        h = (h ^ Double.doubleToRawLongBits(econTrip)) * 0x100000001b3L;
+        h = (h ^ dte) * 0x100000001b3L;
         return h;
     }
 
@@ -306,7 +310,10 @@ final class StockBody {
                 else if (trip > 0) o.put("trip", trip);
                 if (tmin >= 0) o.put("tmin", tmin);
                 if (econ > 0) o.put("econ", econ);
+                if (econTrip > 0) o.put("econTrip", econTrip);
+                if (econ10s > 0) o.put("econ10s", econ10s);
                 if (econNow > 0) o.put("econNow", econNow);
+                if (dte > 0) o.put("dte", dte);
                 if (driveTime > 0) o.put("driveTime", driveTime);
             }
         } catch (JSONException ignored) { }
@@ -640,6 +647,9 @@ final class StockBody {
             serviceData = getter(api, "getOneTimeServiceData");
             try { instantEconomy = api.getMethod("getCurrentFuelEconomy", byte.class); }
             catch (NoSuchMethodException ignored) { instantEconomy = null; }
+            try { economy10s = api.getMethod("get10sFuelEconomy", byte.class); }
+            catch (NoSuchMethodException ignored) { economy10s = null; }
+            distanceEmpty = getter(api, "getDistanceEmptyInfo");
             try { odometer = api.getMethod("getOdometer", byte.class); }
             catch (NoSuchMethodException ignored) { odometer = null; }
             try { startOdometer = api.getMethod("getStartOdometer", byte.class); }
@@ -660,6 +670,43 @@ final class StockBody {
         try { o.put("tpmsRaw", body.tireLogged); }   // 진단 로그에서 공기압이 안 뜨는 이유를 바로 보게
         catch (JSONException ignored) { }
         return o;
+    }
+
+    /**
+     * 1.0.180: 차량 상태 분할 위젯이 닫혀 있어도 홈 차량 카드(StockVehicle)가 가솔린 평균연비·DTE 를
+     * tm_hscan_service 에서 바로 갱신할 수 있도록 가벼운 정적 폴링 헬퍼를 제공한다.
+     */
+    private static volatile Object quickHscan;
+    private static volatile IBinder quickBinder;
+    private static volatile Method quickOdo, quickStartOdo, quickNow, quick10s, quickDte;
+
+    static void refreshIceFuelQuick() {
+        try {
+            if (quickBinder == null || !quickBinder.isBinderAlive() || quickHscan == null) {
+                IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "tm_hscan_service");
+                if (binder == null) return;
+                String name = "com.hkmc.telematics.hscan.tm_interface.ITM_HSCANService";
+                Class<?> api = Class.forName(name);
+                quickHscan = Class.forName(name + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
+                try { quickOdo = api.getMethod("getOdometer", byte.class); } catch (NoSuchMethodException ignored) { quickOdo = null; }
+                try { quickStartOdo = api.getMethod("getStartOdometer", byte.class); } catch (NoSuchMethodException ignored) { quickStartOdo = null; }
+                try { quickNow = api.getMethod("getCurrentFuelEconomy", byte.class); } catch (NoSuchMethodException ignored) { quickNow = null; }
+                try { quick10s = api.getMethod("get10sFuelEconomy", byte.class); } catch (NoSuchMethodException ignored) { quick10s = null; }
+                quickDte = getter(api, "getDistanceEmptyInfo");
+                quickBinder = binder;
+            }
+            Object svc = quickHscan;
+            if (svc == null) return;
+            double km = -1, startKm = -1, now = -1, e10 = -1;
+            int dteVal = -1;
+            if (quickOdo != null) try { km = ((Number) quickOdo.invoke(svc, (byte) 0)).doubleValue(); } catch (Exception ignored) { }
+            if (quickStartOdo != null) try { startKm = ((Number) quickStartOdo.invoke(svc, (byte) 0)).doubleValue(); } catch (Exception ignored) { }
+            if (quickNow != null) try { now = ((Number) quickNow.invoke(svc, (byte) 0)).doubleValue(); } catch (Exception ignored) { }
+            if (quick10s != null) try { e10 = ((Number) quick10s.invoke(svc, (byte) 0)).doubleValue(); } catch (Exception ignored) { }
+            if (quickDte != null) try { dteVal = ((Number) quickDte.invoke(svc)).intValue(); } catch (Exception ignored) { }
+            IceFuelTracker.sample(startKm, km, e10, now, dteVal, android.os.SystemClock.elapsedRealtime());
+        } catch (Throwable ignored) { }
     }
 
     private void readSlow() { readSlow(false); }
@@ -685,11 +732,25 @@ final class StockBody {
             try { runSec = ((Number) engineRunTime.invoke(hscan)).longValue(); }
             catch (Exception ignored) { }
         }
-        double now = -1;
-        if (!tripOnly && hscan != null && instantEconomy != null) {
+        double now = -1, e10 = -1;
+        int dteVal = -1;
+        if (hscan != null && instantEconomy != null) {
             try { now = ((Number) instantEconomy.invoke(hscan, (byte) 0)).doubleValue(); }   // 0 = km/L
             catch (Exception ignored) { }
         }
+        if (hscan != null && economy10s != null) {
+            try { e10 = ((Number) economy10s.invoke(hscan, (byte) 0)).doubleValue(); }   // 0 = km/L (10초 FCO 평균)
+            catch (Exception ignored) { }
+        }
+        if (hscan != null && distanceEmpty != null) {
+            try { dteVal = ((Number) distanceEmpty.invoke(hscan)).intValue(); }
+            catch (Exception ignored) { }
+        }
+        long sampleMs = android.os.SystemClock.elapsedRealtime();
+        IceFuelTracker.sample(startKm, km, e10, now, dteVal, sampleMs);
+        double tripAvg = IceFuelTracker.tripAvgKmL();
+        double recent10s = IceFuelTracker.recent10sKmL(sampleMs);
+        int validDte = IceFuelTracker.dteKm();
         double tripDelta = (km > 0 && startKm > 0 && km >= startKm && (km - startKm) < 100000)
                 ? Math.round((km - startKm) * 10.0) / 10.0 : -1;
         int runMin = (runSec >= 0 && runSec < 360000) ? (int) (runSec / 60L) : -1;
@@ -718,7 +779,10 @@ final class StockBody {
             trip = tripKm;
             tmin = runMin;
             econ = economy;
+            econTrip = tripAvg;
+            econ10s = recent10s;
             econNow = now > 0 && now < 100 ? Math.round(now * 10.0) / 10.0 : -1;
+            dte = validDte;
         }
         readTire();
         if (tripOnly) return;
