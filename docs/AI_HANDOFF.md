@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 1.0.192 (versionCode 421 · 분할 모듈 1.0.83 · CustomSplit 1.0.7-k8): 분할화면 차량 상태·마이 드라이브 위 쏠림 해결 · 분할 위·아래 스와이프 최적화 · 홈 좌우 스와이프 끊김(뚝뚝 점프) 해소 (클로드·지피티 위원회 합동 합의, 2026-12-28)
+- **1) 분할화면 차량 상태·마이 드라이브·하이브리드 상단 쏠림/하단 여백 깨짐 수정 (`assets/split_panel.html`)**:
+  - **원인**: 세로 공조바 ON(546px 폭) 또는 8인치에서 `fit()`이 카드 논리 높이를 `710~1,077px`로 늘리는데 `#page-vehicle`/`#page-mydrive`가 `783×765` 고정 `scale(0.7867)`로 상단 고정돼 아래에 `92~270px`의 큰 빈 공간이 남던 문제(실차 동일 발생).
+  - **수정**: `fitExtraSplitPages(cardW, cardH)`를 추가해 HMG 네이티브 `VehicleRenderer`/`MyDriveRenderer`와 동일한 남는 높이 배분 공식(차량 상태 중앙 `+0.5E`·도크 `+E`·8인치 도크 높이 보강, 마이 드라이브 횡G `+0.25E`·속도계 `+0.375E`·엑셀 `+0.5E`·버튼 `+0.75E`·안내 `+E`, 하이브리드·날씨 중앙/하단 분배)을 동적 `<style id="split-extra-fit">`로 `body:not(.widget)`에만 적용(`renderVehicle()` `innerHTML` 갱신에도 유지).
+- **2) 분할화면 위·아래 스와이프 랙 근본 최적화 (`assets/split_panel.html`, `assets/marquee.js`)**:
+  - 급격한 `0.17s` 커브를 `0.26s cubic-bezier(0.25, 0.58, 0.32, 1)`로 완화하고 `webkitTransitionEnd`/`transitionend` + `410ms` 여유 폴백으로 마지막 프레임 절단 제거.
+  - `flushDragTransform()`으로 손 떼는 순간 마지막 드래그 좌표 누락 점프 방지, 첫 이동 즉시 반영, 끝↔처음 드래그 중 `wrapPrep()` `top` 재배치 제거(고무줄 0.28x).
+  - `.art-skel:after`/`.skel-line:after` 쉬머 정적화, `body.is-swiping` 동안 하이브리드 파티클·마키·진행 막대 및 `vehicle`/`mydrive`/`hybrid`/`weather` 갱신 보류 후 전환 완료 시 1회 반영.
+- **3) 홈 좌우 스와이프 "프레임 뚝뚝 끊겨 보이는 부자연스러움" 개선 (`assets/index.html`)**:
+  - **원인**: `150~220ms` + 극단 초반 가속 `cubic-bezier(.18,.88,.28,1)`이 24~30fps 환경에서 첫 프레임에 전체 이동 거리의 약 80%(~1,557px)를 건너뛰고 `ms+32` 타이머가 마지막 프레임을 조기 절단.
+  - **수정**: 손가락 터치 인식·1:1 드래그 추종은 그대로 유지하고, 손을 뗀 뒤 `settleSlide()`를 **`240~330ms` (원위치 `190~240ms`) + 완만한 감속 커브 `cubic-bezier(0.22, 0.61, 0.36, 1)`** + `webkitTransitionEnd`/`transitionend` (`ms+150` 폴백)으로 교체. `1.0.191`에서 빠졌던 `.deck.is-sliding` 애니메이션 정지 규칙 복구.
+- **검증 결과 (PC 전체 + 고속 x86 에뮬레이터 `emulator-5580` 실측 통과 · 실차 미확인)**:
+  - **에뮬레이터 실측**: 분할화면 위·아래 스와이프 4회 **`N=46 (회당 11.5프레임), p50=42.3ms, p90=50.5ms, max=57.7ms`**(스파이크 0건), 홈 드래그 2회 **`N=27 (회당 13.5프레임), max=80.5ms`**, 홈 빠른 플릭 2회 **`N=21 (회당 10.5프레임)`** (기존 4~5프레임 점프 → 10.5~13.5프레임 균등 감속).
+  - **에뮬레이터 화면 눈 검수**: 세로 공조바 ON/OFF 상태에서 차량 상태 카드가 위 쏠림·하단 빈 공간 없이 상단 헤더·중앙 차량/게이지·하단 이번 주행 도크까지 균형 있게 채워짐 확인.
+  - **PC 검증**: `test_v192_fixes`, `test_v189_fixes`, `test_v188_fixes`, `test_static_safety`, `ar169_scale` (`276 규칙`), `c30_check` **0곳**, `legacy_clamp` **0건**. `bar_baseline.json` 미수정 유지.
+  - **USB `E:\` 배포**: `E:\packages\k8home.install-1.0.192.zip` SHA-256 일치 검증 및 `E:\NEMESIS.data` `[package.0]` 갱신(`Korea Projection 1.8.2` + `K8 Ambient Relay 0.4.7` 보존). GitHub 테스트 프리릴리스 미업로드.
+  - **미확인 사항**: 실차(ARM KitKat Mali-G51) 주행 중 분할화면 차량 상태(세로 공조바 ON/OFF)·위아래 스와이프·홈 좌우 스와이프 체감은 실차 확인 필요.
+
 ## 1.0.191 (versionCode 420 · 분할 모듈 1.0.83 · CustomSplit 1.0.7-k8): 좌우 스와이프·하단바·공조 팝업 랙 근본 최적화 (클로드·지피티 위원회 합동 분석 + 에뮬레이터 4차 반복 실측, 2026-12-27)
 - **위원회 합동 분석으로 확정한 `1.0.190` 회귀 결함 3종 수정 (`assets/index.html`)**:
   - **① `touchcancel` 이중 리스너 버그 제거**: 새 `touchcancel` 정산 리스너 직후 기존 `cancelGestureAndFling` 리스너가 같은 이벤트에서 `clearPageSlide()`로 애니메이션을 취소하던 문제를 단일 `handleTouchCancelOrBlur`로 통합.

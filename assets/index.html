@@ -560,7 +560,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .shell.is-hidden *, .shell.is-hidden *:after, .split-widget.is-closed *,
 #view-ccnc[hidden] *, #view-ccnc[hidden] *:after,
 #view-detail[hidden] *, #view-detail[hidden] *:after,
-.shell.is-sliding .eq-bars i, .shell.is-sliding .k8-shimmer:after, .shell.is-sliding .k8-skel-line:after, .shell.is-sliding .k8-progress:after {
+.deck.is-sliding .eq-bars i, .deck.is-sliding .k8-shimmer:after, .deck.is-sliding .k8-skel-line:after, .deck.is-sliding .k8-progress:after {
   -webkit-animation-play-state: paused !important; animation-play-state: paused !important;
 }
 /* 1.0.175/1.0.191: .is-sliding * 전체 DOM 스타일 재계산 폭탄 제거 + Chrome 30(.legacy) 무한 쉬머는
@@ -19449,6 +19449,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     window.clearTimeout(slide.timer);
     window.cancelAnimationFrame(slide.frame);
     if (slide.moveFrame) { window.cancelAnimationFrame(slide.moveFrame); slide.moveFrame = 0; }
+    if (slide.endHandler && slide.current) {
+      slide.current.removeEventListener('webkitTransitionEnd', slide.endHandler, false);
+      slide.current.removeEventListener('transitionend', slide.endHandler, false);
+      slide.endHandler = null;
+    }
     // 1.0.191: showPage(next) 에서 state.page 갱신 전에 불릴 때도 도착 페이지(targetPage)를 활성으로 인식해
     // 도착 페이지를 hidden=true 했다가 다시 켜는 불필요한 DOM·레이어 왕복을 없앤다.
     var endPage = targetPage || (slide.committing ? slide.next : state.page);
@@ -19613,29 +19618,43 @@ button.detail-settings-row.switch-row .stock-row-note {
     var startOffset = pending.offset;
     var end = commit ? -pending.direction * pending.width : 0;
     var remaining = Math.abs(end - startOffset);
-    var ms = Math.round(Math.max(150, Math.min(220, remaining / Math.max(2.0, Math.abs(velocity) * 1.5))));
+    var remRatio = pending.width > 0 ? Math.min(1, remaining / pending.width) : 1;
+    var speed = Math.abs(velocity) || 0;
+    // 1.0.192: 24~30fps 환경에서 150ms+급가속(.18,.88,.28,1)은 첫 프레임에 전체 거리의 80%를 순간이동해
+    // 뚝뚝 끊겨 보였다. 완만한 감속 커브(.22,.61,.36,1) + 250~330ms(원위치 190~240ms)로 각 프레임 이동량을 고르게 배분한다.
+    var ms;
+    if (commit) {
+      var baseMs = 240 + Math.round(remRatio * 90) - Math.round(Math.min(1.8, speed) * 28);
+      ms = Math.round(Math.max(240, Math.min(330, baseMs)));
+    } else {
+      ms = Math.round(Math.max(190, Math.min(240, 185 + remRatio * 60)));
+    }
     if (reducedMotion || !remaining) {
       if (commit) { pending.committing = true; showPage(pending.next); }
       else { clearPageSlide(); syncNativeMapSlot(); }
       if (typeof onComplete === 'function') onComplete();
       return;
     }
-    // 1.0.191: KitKat Chromium 30 에서 JS rAF 루프로 매 프레임 transform 을 바꾸면 Blink 메인스레드 커밋+DrawFunctor 왕복이
-    // 매 프레임 발생해 70ms+ 끊김이 생긴다. CSS -webkit-transition 은 GPU 컴포지터(Impl 스레드)만으로 60fps 주행한다.
     pending.settling = true;
     pending.commitTarget = commit ? pending.next : '';
     var finish = function () {
       if (slide !== pending) return;
       if (pending.timer) { window.clearTimeout(pending.timer); pending.timer = 0; }
       if (pending.frame) { window.cancelAnimationFrame(pending.frame); pending.frame = 0; }
+      if (pending.endHandler && pending.current) {
+        pending.current.removeEventListener('webkitTransitionEnd', pending.endHandler, false);
+        pending.current.removeEventListener('transitionend', pending.endHandler, false);
+        pending.endHandler = null;
+      }
       if (commit) { pending.committing = true; showPage(pending.next); }
       else { clearPageSlide(); syncNativeMapSlot(); }
       if (typeof onComplete === 'function') onComplete();
     };
     var kickTransition = function () {
       if (slide !== pending) return;
-      var trW = '-webkit-transform ' + ms + 'ms cubic-bezier(.18,.88,.28,1)';
-      var trS = 'transform ' + ms + 'ms cubic-bezier(.18,.88,.28,1)';
+      var ease = 'cubic-bezier(0.22, 0.61, 0.36, 1)';
+      var trW = '-webkit-transform ' + ms + 'ms ' + ease;
+      var trS = 'transform ' + ms + 'ms ' + ease;
       pending.current.style.webkitTransition = trW;
       pending.current.style.transition = trS;
       pending.preview.style.webkitTransition = trW;
@@ -19644,8 +19663,16 @@ button.detail-settings-row.switch-row .stock-row-note {
         pending.xmasArt.style.webkitTransition = trW;
         pending.xmasArt.style.transition = trS;
       }
+      pending.endHandler = function (ev) {
+        if (ev && ev.target !== pending.current) return;
+        if (ev && ev.propertyName && ev.propertyName.indexOf('transform') < 0) return;
+        finish();
+      };
+      pending.current.addEventListener('webkitTransitionEnd', pending.endHandler, false);
+      pending.current.addEventListener('transitionend', pending.endHandler, false);
       applySlidePosition(pending, end);
-      pending.timer = window.setTimeout(finish, ms + 32);
+      // 1.0.192: ms+32 는 42ms 프레임 환경에서 마지막 프레임을 조기 절단하므로 transitionend 우선 + ms+150ms 안전 폴백.
+      pending.timer = window.setTimeout(finish, ms + 150);
     };
     // 방금 display:none 이 풀린 빠른 플릭의 경우 1 rAF 뒤에 transition 을 걸어 Chrome 30 점프를 방지한다.
     if (Date.now() - (pending.startAt || 0) < 32) {

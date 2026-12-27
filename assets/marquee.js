@@ -47,6 +47,7 @@
   }
   function isSliding() {
     if (Date.now() < touchQuietUntil) return true;
+    if (document.body && document.body.classList.contains('is-swiping')) return true;
     var dk = getDeck();
     return !!(dk && dk.classList.contains('is-sliding'));
   }
