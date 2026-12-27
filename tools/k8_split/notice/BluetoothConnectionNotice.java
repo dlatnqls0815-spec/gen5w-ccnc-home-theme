@@ -64,6 +64,14 @@ final class BluetoothConnectionNotice {
     private static int airReserveHeight;
     /** K8 1.0.66: the stock navigation is in front (no theme top bar over the right area). Set by K8NoticeBridge. */
     static volatile boolean overNavi;
+    /** K8 1.0.81: 홈/내비 주야간 상태 (0=주간, 1=야간, -1=미수신). Set by K8NoticeBridge. */
+    static volatile int homeNaviNight=-1;
+    static boolean isLightTheme(Context c){
+        int hn=homeNaviNight;
+        if(hn==0 || hn==1)return hn==0;
+        return c!=null && (c.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_NO;
+    }
     private int stackTop,stackHeight;
     static int nextStackY(int top){
         int y=top+airReserveHeight;

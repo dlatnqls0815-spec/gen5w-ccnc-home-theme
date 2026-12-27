@@ -209,14 +209,15 @@ final class StockNoticeRelay {
         long now=SystemClock.elapsedRealtime();
         if(kind==StockNoticeKind.CARPLAY_CONNECTED)maybeOpenCarPlay(now);
         CharSequence stockTitle=extra(stock,Notification.EXTRA_TITLE),stockText=extra(stock,Notification.EXTRA_TEXT);
-        // RemoteViews-only or tickerText-only OEM OSDs (Android Auto, SmartIMS, DVRS, Climate, framework air-block).
-        if(stockTitle==null && stockText==null)stockText=remoteText(stock);
-        if(stockTitle==null && stockText==null && stock!=null && stock.tickerText!=null)stockText=stock.tickerText;
+        // RemoteViews-only or tickerText-only OEM OSDs (Android Auto, SmartIMS, DVRS, Climate, Navi tunnel air-block, framework air-block).
+        if(isBlank(stockTitle) && isBlank(stockText))stockText=remoteText(stock);
+        if(isBlank(stockTitle) && isBlank(stockText) && stock!=null && !isBlank(stock.tickerText))stockText=stock.tickerText;
         String body=StockNoticeKind.body(kind,stockTitle,stockText);
-        // Strictly whitelist system_server air-circulation messages so unrelated system notifications stay untouched.
-        if(kind==StockNoticeKind.SYSTEM_AIR && !AirCirculationEvent.isAirNoticeText(body))return false;
+        // Strictly whitelist system_server & stock navi air-circulation messages so unrelated notifications stay untouched.
+        if((kind==StockNoticeKind.SYSTEM_AIR || kind==StockNoticeKind.NAVI_AIR) && !AirCirculationEvent.isAirNoticeText(body))return false;
         // For untagged/generic ClimateNotification posts, only capture air-circulation notices or non-empty climate OSDs.
         if(kind==StockNoticeKind.CLIMATE_OSD && postTag==null && !AirCirculationEvent.isAirNoticeText(body))return false;
+        if(kind==StockNoticeKind.NAVI_AIR)android.util.Log.i("CustomSplitNotice","navi air post id="+id+" len="+(body==null?0:body.length())+" host="+fresh(now));
         // "USB를 읽고 있습니다 / USB 연결 중" style projection OSDs are not shown at all (the user 2026-12-16).
         if((kind==StockNoticeKind.CARPLAY_STATUS || kind==StockNoticeKind.ANDROID_AUTO_OSD) && body!=null && body.contains("USB")){
             try{if(mod.enabled()){android.util.Log.i("CustomSplitNotice","usb osd hidden: "+body.replace('\n','|'));return true;}}catch(RuntimeException | LinkageError ignored){}
@@ -298,6 +299,9 @@ final class StockNoticeRelay {
             for(int i=0;i<g.getChildCount();i++)collect(g.getChildAt(i),out);
         }
     }
+    private static boolean isBlank(CharSequence v){
+        return v==null || v.toString().trim().isEmpty();
+    }
     private static CharSequence extra(Notification n,String key){
         Bundle extras=n==null?null:n.extras;
         return extras==null?null:extras.getCharSequence(key);
@@ -322,7 +326,8 @@ final class StockNoticeRelay {
             payload.putString("event",kind.name());payload.putString("text",text);
             payload.putLong("expires",p.expires);
             Notification shown=p.stock;
-            if(shown!=null && shown.icon!=0)payload.putInt("icon",shown.icon);payload.putByteArray("nonce",nonce.clone());
+            // Air notices always render the unified right-hand air icon (Navi uses android.R.color.transparent as TitleIcon).
+            if(!kind.isAir() && shown!=null && shown.icon!=0)payload.putInt("icon",shown.icon);payload.putByteArray("nonce",nonce.clone());
             payload.putBoolean("auto_open",kind==StockNoticeKind.CARPLAY_CONNECTED && autoOpen);
             if(kind==StockNoticeKind.BLUETOOTH && projectionRequestAt>0 && SystemClock.elapsedRealtime()-projectionRequestAt<=PROJECTION_REQUEST_MS)
                 payload.putBoolean("projection_requested",true);
@@ -342,6 +347,7 @@ final class StockNoticeRelay {
             if(keep){accepted=p;acceptedAt=SystemClock.elapsedRealtime();}
         }
         if(kind==StockNoticeKind.DRIVER_MEMORY)android.util.Log.i("CustomSplitNotice","seat outcome id="+p.id+" "+outcome+" keep="+keep+" restore="+restore);
+        if(kind==StockNoticeKind.NAVI_AIR)android.util.Log.i("CustomSplitNotice","navi air outcome id="+p.id+" "+outcome+" keep="+keep+" restore="+restore);
         Notification original=p.stock;p.stock=null;
         // Restore first: a stalled Binder cancel must not delay the OEM notice.
         if(restore && original!=null){

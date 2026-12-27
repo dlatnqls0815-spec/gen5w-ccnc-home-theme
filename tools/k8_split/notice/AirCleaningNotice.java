@@ -169,7 +169,7 @@ final class AirCleaningNotice {
         }
         if(lines.length()==0){clear();return;}
         String text=lines.toString();
-        boolean nextLight=(next.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_NO;
+        boolean nextLight=BluetoothConnectionNotice.isLightTheme(next.getContext());
         if(source==next && text.equals(message) && rightInset==inset
                 && requestedHeight==panelHeight && requestedRounded==rounded && nextLight==light){
             suppressIfDisplayed();return;
@@ -233,17 +233,14 @@ final class AirCleaningNotice {
         suppressIfDisplayed();
     }
 
-    /** Coordinates are relative to the observed 640×720 OSD host at screen x=1280. */
+    /** K8 1.0.81: accepts both K8 (640x720 at x=1280) and ECOUI (644x720 at x=1276) SS_OSD_Window. */
     private static boolean expectedHost(View window,ViewGroup host){
-        if(window==null || host==null || window.getWidth()!=644 || window.getHeight()!=720
-                || !(window.getLayoutParams() instanceof WindowManager.LayoutParams))return false;
+        if(window==null || host==null || !(window.getLayoutParams() instanceof WindowManager.LayoutParams))return false;
         WindowManager.LayoutParams p=(WindowManager.LayoutParams)window.getLayoutParams();
-        if(p.type!=2046 || p.x!=1276 || p.y!=0 || p.width!=644
-                || (p.height!=720 && p.height!=ViewGroup.LayoutParams.MATCH_PARENT))return false;
         Rect r=new Rect();
         if(!host.getGlobalVisibleRect(r))return false;
-        return r.top==0 && r.bottom==720 && ((r.left==4 && r.right==644)
-                || (r.left==1280 && r.right==1920));
+        return ErgoSeatNotice.isExpectedOsdHost(window.getWidth(),window.getHeight(),p.type,p.x,p.y,p.width,p.height,
+                r.left,r.top,r.right,r.bottom);
     }
     static int[] panelGeometry(int hostWidth,int hostHeight,int railWidth,int height,boolean rounded){
         if(hostWidth!=640 || hostHeight!=720 || (railWidth!=0 && railWidth!=76 && railWidth!=94)
@@ -274,7 +271,17 @@ final class AirCleaningNotice {
         // The card is in its own window, so the whole stock OSD window goes transparent.
         // Only when this window shows nothing but the air-cleaning OSD: another OSD sharing it stays visible.
         int osdId=host.getResources().getIdentifier("osd_view","id","com.mobis.splitscreen.right");
-        boolean dedicated=host==source || (osdId!=0 && host.getId()==osdId && host.getChildCount()==1 && host.getChildAt(0)==source);
+        boolean dedicated=host==source;
+        if(!dedicated && osdId!=0 && host.getId()==osdId){
+            dedicated=true;
+            boolean found=false;
+            for(int i=0;i<host.getChildCount();i++){
+                View ch=host.getChildAt(i);
+                if(ch==source)found=true;
+                else if(ch.getVisibility()==View.VISIBLE){dedicated=false;break;}
+            }
+            if(!found)dedicated=false;
+        }
         if(stockRoot==null || !dedicated){FrameLayout unsupported=source;clear();blockedSource=unsupported;return;}
         hide(stockRoot);
         stockSuppressed=true;

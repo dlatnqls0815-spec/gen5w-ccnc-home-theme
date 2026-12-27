@@ -34,6 +34,8 @@ enum StockNoticeKind {
     CLIMATE_OSD("com.hkmc.telematics.service.apps.climate","ClimateNotification",-1,"notice-smartvent"),
     /** K8 1.0.80: framework-res system air-block / tunnel / washer banners (strictly whitelisted by AirCirculationEvent). */
     SYSTEM_AIR("android",null,-1,"notice-smartvent"),
+    /** K8 1.0.81: Stock navigation tunnel / pleasant-air outside-air-block OSD (com.mnsoft.navi tag Java_Layer, strictly whitelisted by AirCirculationEvent). */
+    NAVI_AIR("com.mnsoft.navi","Java_Layer",-1,"notice-smartvent"),
     /** Vehicle settings driver position memory (IMS) messages. */
     DRIVER_MEMORY("com.android.vehiclesettings","SmartIMSService",-1,"notice-ims"), // id differs per message (4472, 2579 seen in the car)
     /** Bluetooth settings connect/disconnect OSD; the id is a resource id that differs per message. */
@@ -59,13 +61,14 @@ enum StockNoticeKind {
     }
 
     boolean isAir(){
-        return this==SMART_VENT || this==CLIMATE_OSD || this==SYSTEM_AIR;
+        return this==SMART_VENT || this==CLIMATE_OSD || this==SYSTEM_AIR || this==NAVI_AIR;
     }
 
     static StockNoticeKind match(String packageName,Object tag,Object id){
         if(packageName==null || !(id instanceof Integer))return null;
         if(tag==null){
             if("android".equals(packageName))return SYSTEM_AIR;
+            if("com.mnsoft.navi".equals(packageName))return NAVI_AIR;
             if("com.daudio.app.dvrs".equals(packageName))return BUILTIN_CAM;
             if("com.hkmc.telematics.service.apps.climate".equals(packageName))return CLIMATE_OSD;
             return null;
@@ -140,7 +143,7 @@ enum StockNoticeKind {
             case VOICE_GUIDE:return "음성인식";
             case CARPLAY_STATUS:case CARPLAY_VR_GUIDE:return "Apple CarPlay";
             case PHONE:return "전화";
-            case SMART_VENT:case CLIMATE_OSD:case SYSTEM_AIR:return "공조";
+            case SMART_VENT:case CLIMATE_OSD:case SYSTEM_AIR:case NAVI_AIR:return "공조";
             case BLUETOOTH:return "블루투스";
             case BUILTIN_CAM:return "빌트인 캠";
             default:return "운전자 위치 기억";

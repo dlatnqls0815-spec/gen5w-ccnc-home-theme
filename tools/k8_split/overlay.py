@@ -276,6 +276,7 @@ def entry(folder):
         if("com.daudio.app.dipo".equals(app.packageName)||"com.hkmc.telematics.service.apps.climate".equals(app.packageName)
                 ||"com.android.vehiclesettings".equals(app.packageName)||"com.android.btsettings".equals(app.packageName)
                 ||"com.daudio.app.dvrs".equals(app.packageName)||"com.google.android.projection.sink".equals(app.packageName)
+                ||"com.mnsoft.navi".equals(app.packageName)
                 ||VoiceSkin.PACKAGE.equals(app.packageName)||"com.hkmc.bluetooth".equals(app.packageName))
             K8NoticeBridge.relay(m,app);
         if(VoiceSkin.PACKAGE.equals(app.packageName)){

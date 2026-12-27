@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 1.0.187 (versionCode 416 · 분할 모듈 1.0.81 · CustomSplit 1.0.7-k8): 에르고 모션 시트·터널 외부 공기 차단 팝업 순정 억제 및 HMG 우측 상단 배너 통일 (실차 로그 `180518`/`180544` 분석 수정, 2026-12-27)
+- **1) 에르고 모션 시트 안내 팝업 — K8(`640×720`) `SS_OSD_Window` 좌표 불일치 수정 및 우측 상단 배너 통일**:
+  - **원인 (실차 로그 `K8-ccNC-log-20261227-180518.zip` + 순정 `RightScreenHome.dex` `SplitScreenBase.ik()` 디컴파일 확정)**:
+    - 실차 `18:04:17.560`에 `SplitScreenViewErgoSeat`가 `SS_OSD_Window (type=2046)`에 에르고 OSD를 표시했으나, 순정 `SplitScreenBase.ik()`는 ECOUI(EV6/IONIQ)에서 `width=644, x=1276`, **K8(GL3HEV, non-ECOUI)에서는 `width=640, x=1280`** (`mFrame=[1280,0][1920,720]`)으로 창을 만듦.
+    - 기존 `ErgoSeatNotice.expectedHost()` 및 `AirCleaningNotice.expectedHost()`가 ECOUI 좌표(`644`, `x=1276`, `r=[4..644]`)만 허용해 K8에서 항상 `false`를 반환하며 단 한 번도 동작하지 못함. 또한 `osd_view`에 `GONE` 형제 뷰가 남으면 `childCount == 1` 조건으로 억제가 실패할 수 있었음.
+  - **수정**: `ErgoSeatNotice.isExpectedOsdHost()`를 추가해 K8(`640×720, x=1280, r=[0..640]`)과 ECOUI(`644×720, x=1276, r=[4..644]`)를 모두 엄격 검증(`AirCleaningNotice`에도 동일 적용), `isDedicatedHost()`로 다른 `VISIBLE` 형제가 없을 때만 안전 억제(fail-closed). 카드 외형을 기존 우측 상단 팝업(`BluetoothConnectionNotice` 디자인 C)과 동일하게 좌측 52px 시트 아이콘 + 우측 소제목("에르고 모션 시트") + 4모드 필(`골반·허리·전신·꺼짐`) + 안내 문구 + 하단 5초 타이머 바 + 홈/내비 주야간 테마 동기화(`BluetoothConnectionNotice.homeNaviNight`)로 통일.
+- **2) 터널 외부 공기 차단 팝업 — 순정 내비(`com.mnsoft.navi` `Java_Layer`) 알림 가로채기 및 우측 상단 공조 배너 통일**:
+  - **원인 (실차 로그 `K8-ccNC-log-20261227-180544.zip` `18:05:21.500` + 순정 `NativeCall.smali` 확정)**:
+    - 터널 진입 시 "쾌적한 실내 환경을 위해 외부 공기를 차단합니다" 등 팝업은 `com.hkmc.telematics.service.apps.climate`나 `system_server`가 아니라 **순정 내비(`com.mnsoft.navi`)의 `NaviDrivingAssistManager` → `NativeCall.showOsd()`가 `NotificationManager.notify("Java_Layer", 1, n)`** 으로 상단 헤즈업 알림을 띄우고 있었음.
+    - 기존 `StockPanelEntry.appLoaded()`, `StockNoticeKind`, `CallPopupHost.NOTICE_SENDERS`에 `com.mnsoft.navi`가 빠져 있어 가로채기가 전혀 걸리지 않았음.
+  - **수정**: `StockNoticeKind.NAVI_AIR("com.mnsoft.navi", "Java_Layer", -1, "notice-smartvent")` 추가, `overlay.py` `StockPanelEntry.appLoaded()`에 `com.mnsoft.navi` 릴레이 연결, `CallPopupHost.NOTICE_SENDERS`에 `"com.mnsoft.navi"` 추가. `StockNoticeRelay.onPost()`에서 `AirCirculationEvent.isAirNoticeText()` 화이트리스트(터널/쾌적한 공기/외부 공기 차단/내기 순환 한·영 변형)를 통과한 공조 알림만 가로채고 무관한 내비 알림은 100% 순정 유지. 공조 알림은 `TitleIcon=transparent` 대신 기존 우측 상단 공조 배너의 3원 공기 아이콘·제목("공조")·타이머 바로 통일 표시.
+- **검증 결과 (PC + `D:\AVN5W` `ArmCheck` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 검증**: `tools/test_v187_ergo_tunnel_notice.py` (`ALL_V187_TESTS_PASSED`), `test_v178_fixes` (`ALL_V178_TESTS_PASSED`), `test_v186_home_button` (`11/11`), `test_v184_nav_ev_guard` (`23/23`), `test_v183_carplay_dmb`, `tools/k8_split/verify.py --self-test`, `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` (`276 규칙`), `test_static_safety` (`104파일 0위반`), `test_i18n_and_sheets` (`894건`), `test_blackbox` (`19/19, 67태그`). `bar_baseline.json` 미수정 유지.
+  - **분할 모듈 빌드·서명**: `tools/k8_split/build.py` → `custom-split-main 1.0.81` 서명·검증 통과, `Gen5W-ccNC-Home-NEMESIS-1.0.187-USB.zip` 내부 `hmg/split.zip` `1.0.81` 탑재 확인(`PACKAGE_INTERNAL_VERIFY_OK`).
+  - **5W ARM 에뮬레이터 (`ArmCheck`, `1.0.186` vs `1.0.187`)**: 기동 `+1s477ms → +1s409ms`(-68ms), PSS `102,843 KB → 93,852 KB`(-8,991 KB), `CallPopupHost`·`HOME_BLOCK(200)` 홈 복귀 정상, `FATAL/ANR 0`, `QEMU_LEFT: 0`.
+  - **배포 범위**: 사용자 지시에 따라 GitHub 테스트 프리릴리스 미업로드, `claude/integrate-151` 커밋 및 USB `E:\` 다중 패키지(`Korea Projection 1.8.2` 유지 + `k8home.install-1.0.187.zip` 갱신) 배포 완료.
+  - **실차 미확인**: K8 HEV 실차 시동 재시작 후 에르고 모션 시트 버튼 작동 시 우측 상단 배너 전환·순정 억제, 터널 진입 시 `com.mnsoft.navi` 외기 차단 팝업 우측 상단 전환·순정 헤즈업 억제는 실차 확인 필요.
+
 ## 1.0.186 (versionCode 415 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 순정 앱 홈 버튼(`HOME_BLOCK`) 먹통 복구 · 하단바 버튼 터치 증발 수정 · HEV 하단바 배터리 숨김 · 하단바 글자 잉크 픽셀 정렬 · 이슈 #36(TPMS 모달 겹침/멈춤·24시간제 시계·QX23 TPMS 진단·후방카메라 플래그 복구) (2026-12-27)
 - **1) 어디서든 홈 버튼 무반응 수정 (실차 진단 로그 `K8-ccNC-log-20261227-171638.zip` 확정)**:
   - **원인 A (주원인, 실차 10회 확인)**: Android Auto(`com.google.android.projection.sink`) 연결 중 순정 `ModeManagerService.getHomeKeyControlPriority()`가 `200`(connectivity priority)으로 설정되어 있어, 순정 내비(`com.mnsoft.navi`)·설정·라디오·DMB 등 순정 앱 좌상단 `⌂`(홈) 버튼을 누르면 `CATEGORY_HOME` 대신 `com.hkmc.mobis.action.HOME_BLOCK (PRIORITY=200)`만 송신됨(`17:15:36~40` 9회, `17:16:21` 1회). 기본 런처가 ccNC 테마일 때 `GalReceiverService`가 화면 전환 없이 넘겨버려 좌상단 홈 버튼이 먹통이 됨.

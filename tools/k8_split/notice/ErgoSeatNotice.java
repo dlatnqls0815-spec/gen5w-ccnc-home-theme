@@ -29,6 +29,7 @@ import android.widget.TextView;
  */
 final class ErgoSeatNotice {
     private static final String SPLIT_PKG = "com.mobis.splitscreen.right";
+    private static final long ERGO_DISPLAY_MS = 5000L;
     private static final String[] ITEM_IDS = { "tv_pelvic", "tv_lumbar", "tv_whole_body", "tv_ergo_off" };
     private static final String[] DEFAULT_LABELS = { "골반", "허리", "전신", "꺼짐" };
 
@@ -47,6 +48,8 @@ final class ErgoSeatNotice {
     private boolean stockSuppressed;
     private boolean rendered;
     private long lastDrawAt;
+    private volatile long timerStart;
+    private int timerColor, timerRadius;
     private boolean exiting;
     private boolean topOwned;
     private String lastSignature = "";
@@ -91,10 +94,11 @@ final class ErgoSeatNotice {
             return;
         }
         if (next == blockedSource) return;
-        ViewGroup parent = next.getParent() instanceof ViewGroup ? (ViewGroup) next.getParent() : next;
+        ViewGroup parent = findOsdHost(window, next);
         if (!expectedHost(window, parent)) { clear(); return; }
+        boolean nextLight = resolveLight(next.getContext());
         int[] geometry = BluetoothConnectionNotice.bannerGeometry(
-            new BluetoothConnectionNotice.Layout(rightInset, requestedHeight, requestedRounded, false));
+            new BluetoothConnectionNotice.Layout(rightInset, requestedHeight, requestedRounded, nextLight));
         if (geometry == null) { clear(); return; }
 
         String titleText = readText(next, "ergo_title");
@@ -108,8 +112,6 @@ final class ErgoSeatNotice {
             labels[i] = txt.isEmpty() ? DEFAULT_LABELS[i] : txt;
         }
         int activeIdx = detectSelectedIndex(tvs, guideText);
-        boolean nextLight = (next.getResources().getConfiguration().uiMode
-            & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO;
         String sig = titleText + "|" + activeIdx + "|" + guideText + "|"
             + labels[0] + "," + labels[1] + "," + labels[2] + "," + labels[3];
         if (source == next && sig.equals(lastSignature) && rightInset == lastInset && nextLight == lastLight) {
@@ -119,11 +121,13 @@ final class ErgoSeatNotice {
         // In-place highlight update when user cycles Ergo modes (골반 -> 허리 -> 전신 -> 꺼짐) without window flicker.
         if (source == next && card != null && pillViews != null && rightInset == lastInset && nextLight == lastLight && !exiting) {
             lastSignature = sig;
+            timerStart = SystemClock.elapsedRealtime();
             applyPills(pillViews, labels, activeIdx, nextLight);
             if (guideView != null) {
                 guideView.setText(guideText);
                 guideView.setVisibility(guideText.isEmpty() ? View.GONE : View.VISIBLE);
             }
+            card.invalidate();
             suppressIfDisplayed();
             return;
         }
@@ -136,6 +140,9 @@ final class ErgoSeatNotice {
         lastLight = nextLight;
         rendered = false;
         lastDrawAt = 0;
+        timerColor = BluetoothConnectionNotice.timerColor(nextLight);
+        timerRadius = requestedRounded ? BluetoothConnectionNotice.CORNER : 0;
+        timerStart = SystemClock.elapsedRealtime();
 
         int width = geometry[2] - geometry[0];
         Context c = next.getContext();
@@ -164,16 +171,19 @@ final class ErgoSeatNotice {
         }
         port = new BluetoothNoticeWindow(c);
         if (!port.attachPassive(shell, 1280 + geometry[0], attachY, width, height)) {
+            android.util.Log.i("CustomSplitNotice", "ergo osd attach failed");
             ViewGroup failed = source;
             clear();
             blockedSource = failed;
             return;
         }
+        android.util.Log.i("CustomSplitNotice", "ergo osd attached mode=" + activeIdx + " y=" + attachY + " w=" + width + " h=" + height);
         card.setTranslationY(-height);
-        card.animate().translationY(0).setDuration(220).start();
+        card.animate().translationY(0).setDuration(240).start();
         final ViewGroup candidate = source;
         visibilityDeadline = () -> {
             if (source == candidate && !stockSuppressed) {
+                android.util.Log.i("CustomSplitNotice", "ergo osd visibility deadline expired");
                 blockedSource = candidate;
                 clear();
             }
@@ -215,14 +225,18 @@ final class ErgoSeatNotice {
     private LinearLayout buildCard(Context c, String titleText, String[] labels, int activeIdx,
             String guideText, boolean light, boolean rounded) {
         LinearLayout box = new LinearLayout(c) {
+            final Paint timerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
+                BluetoothConnectionNotice.drawTimer(this, canvas, timerPaint, timerStart, ERGO_DISPLAY_MS, timerColor, timerRadius);
                 rendered = true;
                 lastDrawAt = SystemClock.elapsedRealtime();
             }
         };
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(24, 18, 24, 18);
+        // Same Design C horizontal banner shell as BluetoothConnectionNotice (52px accent icon + right column).
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(26, 20, 26, 20);
         GradientDrawable bg = new GradientDrawable();
         UiColors.card(bg, light);
         bg.setCornerRadius(rounded ? BluetoothConnectionNotice.CORNER : 0);
@@ -232,10 +246,6 @@ final class ErgoSeatNotice {
         try { tf = Typeface.createFromFile("/system/fonts/Mobis-Regular.ttf"); }
         catch (RuntimeException e) { tf = Typeface.create("devicedefault", Typeface.NORMAL); }
 
-        // Row 1: Seat icon + Title
-        LinearLayout head = new LinearLayout(c);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
         final int accent = UiColors.accent(light);
         View seatIcon = new View(c) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -245,65 +255,70 @@ final class ErgoSeatNotice {
                 float w = getWidth(), h = getHeight();
                 p.setColor(accent);
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Math.max(2.5f, w * 0.085f));
+                p.setStrokeWidth(Math.max(2.5f, w * 0.08f));
                 p.setStrokeCap(Paint.Cap.ROUND);
                 p.setStrokeJoin(Paint.Join.ROUND);
                 path.reset();
-                // Simple seat backrest + cushion silhouette
-                path.moveTo(w * 0.30f, h * 0.20f);
-                path.lineTo(w * 0.38f, h * 0.64f);
+                // Clean seat backrest + cushion silhouette
+                path.moveTo(w * 0.28f, h * 0.22f);
+                path.lineTo(w * 0.36f, h * 0.64f);
                 path.lineTo(w * 0.78f, h * 0.64f);
                 path.lineTo(w * 0.84f, h * 0.82f);
                 canvas.drawPath(path, p);
-                canvas.drawCircle(w * 0.28f, h * 0.14f, w * 0.07f, p);
+                canvas.drawCircle(w * 0.26f, h * 0.14f, w * 0.065f, p);
             }
         };
-        head.addView(seatIcon, new LinearLayout.LayoutParams(38, 38));
+        box.addView(seatIcon, new LinearLayout.LayoutParams(52, 52));
+
+        LinearLayout column = new LinearLayout(c);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.leftMargin = 22;
+        box.addView(column, colLp);
+
+        // Row 1: Small heading matching BluetoothConnectionNotice (23px UiColors.sub)
         TextView title = new TextView(c);
         title.setText(titleText);
-        title.setTextColor(UiColors.text(light));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 26f);
-        title.setTypeface(tf, Typeface.BOLD);
+        title.setTextColor(UiColors.sub(light));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 23f);
         title.setSingleLine(true);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.leftMargin = 14;
-        head.addView(title, tlp);
-        box.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Row 2: All 4 modes visible simultaneously; selected mode vividly highlighted in color
+        // Row 2: All 4 modes visible simultaneously; selected mode vividly highlighted in accent color
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = 14;
+        rlp.topMargin = 10;
         TextView[] pills = new TextView[4];
         for (int i = 0; i < 4; i++) {
             TextView pill = new TextView(c);
             pill.setGravity(Gravity.CENTER);
             pill.setSingleLine(true);
-            pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 23f);
             pill.setTag(tf);
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, 56, 1f);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, 50, 1f);
             if (i > 0) plp.leftMargin = 8;
             row.addView(pill, plp);
             pills[i] = pill;
         }
         pillViews = pills;
         applyPills(pills, labels, activeIdx, light);
-        box.addView(row, rlp);
+        column.addView(row, rlp);
 
         // Row 3: Guide text
         TextView guide = new TextView(c);
         guide.setText(guideText == null ? "" : guideText);
-        guide.setTextColor(UiColors.sub(light));
-        guide.setTextSize(TypedValue.COMPLEX_UNIT_PX, 21f);
+        guide.setTextColor(UiColors.text(light));
+        guide.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f);
         guide.setTypeface(tf);
         guide.setSingleLine(true);
         guide.setEllipsize(android.text.TextUtils.TruncateAt.END);
         guide.setVisibility(guideText == null || guideText.isEmpty() ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        glp.topMargin = 12;
-        box.addView(guide, glp);
+        glp.topMargin = 10;
+        column.addView(guide, glp);
         guideView = guide;
         return box;
     }
@@ -364,16 +379,70 @@ final class ErgoSeatNotice {
         return tv.getText().toString().trim();
     }
 
+    private static boolean resolveLight(Context c) {
+        return BluetoothConnectionNotice.isLightTheme(c);
+    }
+
+    private static ViewGroup findOsdHost(View window, ViewGroup ergoRoot) {
+        int osdId = window.getResources().getIdentifier("osd_view", "id", SPLIT_PKG);
+        android.view.ViewParent cur = ergoRoot.getParent();
+        while (cur instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) cur;
+            if (osdId != 0 && vg.getId() == osdId) return vg;
+            if (vg == window) break;
+            cur = vg.getParent();
+        }
+        return ergoRoot.getParent() instanceof ViewGroup ? (ViewGroup) ergoRoot.getParent() : ergoRoot;
+    }
+
+    /**
+     * K8 1.0.81: Stock SplitScreenBase.ik() sets SS_OSD_Window width=640, x=1280 on non-ECOUI vehicles (K8 GL3HEV)
+     * and width=644, x=1276 on ECOUI vehicles (EV6/IONIQ). Accept both exact geometries and reject anything else.
+     */
+    static boolean isExpectedOsdHost(int winW, int winH, int lpType, int lpX, int lpY, int lpW, int lpH,
+            int rLeft, int rTop, int rRight, int rBottom) {
+        if (winH != 720 || lpType != 2046 || lpY != 0) return false;
+        if (lpH != 720 && lpH != ViewGroup.LayoutParams.MATCH_PARENT) return false;
+        boolean k8 = (winW == 640 && lpX == 1280 && (lpW == 640 || lpW == ViewGroup.LayoutParams.MATCH_PARENT));
+        boolean ecoui = (winW == 644 && lpX == 1276 && (lpW == 644 || lpW == ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!k8 && !ecoui) return false;
+        if (rTop != 0 || rBottom != 720) return false;
+        if (rLeft == 1280 && rRight == 1920) return true;
+        return k8 ? (rLeft == 0 && rRight == 640) : (rLeft == 4 && rRight == 644);
+    }
+
     private static boolean expectedHost(View window, ViewGroup host) {
-        if (window == null || host == null || window.getWidth() != 644 || window.getHeight() != 720
-                || !(window.getLayoutParams() instanceof WindowManager.LayoutParams)) return false;
+        if (window == null || host == null || !(window.getLayoutParams() instanceof WindowManager.LayoutParams)) return false;
         WindowManager.LayoutParams p = (WindowManager.LayoutParams) window.getLayoutParams();
-        if (p.type != 2046 || p.x != 1276 || p.y != 0 || p.width != 644
-                || (p.height != 720 && p.height != ViewGroup.LayoutParams.MATCH_PARENT)) return false;
         Rect r = new Rect();
         if (!host.getGlobalVisibleRect(r)) return false;
-        return r.top == 0 && r.bottom == 720 && ((r.left == 4 && r.right == 644)
-            || (r.left == 1280 && r.right == 1920));
+        return isExpectedOsdHost(window.getWidth(), window.getHeight(), p.type, p.x, p.y, p.width, p.height,
+            r.left, r.top, r.right, r.bottom);
+    }
+
+    private static boolean isDedicatedHost(ViewGroup host, View source) {
+        if (host == source) return true;
+        int osdId = host.getResources().getIdentifier("osd_view", "id", SPLIT_PKG);
+        if (osdId == 0 || host.getId() != osdId) return false;
+        boolean foundSource = false;
+        for (int i = 0; i < host.getChildCount(); i++) {
+            View ch = host.getChildAt(i);
+            if (ch == source || (ch instanceof ViewGroup && isDescendant((ViewGroup) ch, source))) {
+                foundSource = true;
+            } else if (ch.getVisibility() == View.VISIBLE) {
+                return false;
+            }
+        }
+        return foundSource;
+    }
+
+    private static boolean isDescendant(ViewGroup parent, View target) {
+        android.view.ViewParent p = target.getParent();
+        while (p instanceof ViewGroup) {
+            if (p == parent) return true;
+            p = p.getParent();
+        }
+        return false;
     }
 
     private void suppressIfDisplayed() {
@@ -390,9 +459,7 @@ final class ErgoSeatNotice {
             else restoreStock();
             return;
         }
-        int osdId = host.getResources().getIdentifier("osd_view", "id", SPLIT_PKG);
-        boolean dedicated = host == source || (osdId != 0 && host.getId() == osdId && host.getChildCount() == 1 && host.getChildAt(0) == source);
-        if (stockRoot == null || !dedicated) { ViewGroup unsupported = source; clear(); blockedSource = unsupported; return; }
+        if (stockRoot == null || !isDedicatedHost(host, source)) { ViewGroup unsupported = source; clear(); blockedSource = unsupported; return; }
         hide(stockRoot);
         stockSuppressed = true;
     }
@@ -445,6 +512,7 @@ final class ErgoSeatNotice {
         lastSignature = "";
         rendered = false;
         lastDrawAt = 0;
+        timerStart = 0;
         exiting = false;
         visibilityDeadline = null;
     }

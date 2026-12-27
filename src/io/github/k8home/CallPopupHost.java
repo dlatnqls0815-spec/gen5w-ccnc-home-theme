@@ -94,7 +94,7 @@ public final class CallPopupHost extends ContentProvider {
     private static final String[] NOTICE_SENDERS = {
         "com.daudio.app.dipo", "com.google.android.projection.sink", "com.hkmc.telematics.service.apps.climate",
         "com.android.vehiclesettings", "com.mobis.voicehandler", "com.android.btsettings", "com.hkmc.bluetooth",
-        "com.daudio.app.dvrs", "system_server", "android" };
+        "com.daudio.app.dvrs", "com.mnsoft.navi", "system_server", "android" };
     private static android.os.ResultReceiver noticeHost;
     private static long noticeHostAt = -1L;
 

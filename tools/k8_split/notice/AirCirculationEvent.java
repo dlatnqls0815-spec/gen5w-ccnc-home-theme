@@ -20,15 +20,24 @@ enum AirCirculationEvent {
         try{return valueOf(value);}catch(IllegalArgumentException ignored){return null;}
     }
 
-    /** K8 1.0.80: matches known OEM external-air / tunnel / washer / smart-vent banner messages. */
+    /** K8 1.0.81: matches known OEM external-air / tunnel / washer / smart-vent banner messages (ko/en). */
     static boolean isAirNoticeText(String text){
         if(text==null)return false;
         String s=text.trim();
         if(s.isEmpty() || s.length()>StockNoticeKind.MAX_TEXT)return false;
         for(AirCirculationEvent e:values())if(e.message.equals(s))return true;
-        return s.contains("외부 공기를 차단합니다")
-            || s.contains("내부 공기 순환 모드로 전환합니다")
-            || s.contains("지능형 공기 순환이 시작됩니다")
-            || s.contains("외부 공기 차단을 해제합니다");
+        if(s.contains("외부 공기를 차단")
+            || s.contains("외부 공기 차단")
+            || s.contains("외부공기 차단")
+            || s.contains("외부 공기가 차단")
+            || s.contains("내부 공기 순환")
+            || s.contains("내기 순환")
+            || s.contains("내기순환")
+            || s.contains("지능형 공기 순환"))return true;
+        String low=s.toLowerCase(java.util.Locale.ROOT);
+        if(low.contains("outside air") && (low.contains("block") || low.contains("shut")
+                || low.contains("recircul") || low.contains("cancel") || low.contains("off") || low.contains("stop")))
+            return true;
+        return low.contains("recirculation mode") || low.contains("smart ventilation");
     }
 }

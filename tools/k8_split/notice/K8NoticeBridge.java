@@ -99,6 +99,10 @@ final class K8NoticeBridge {
                             if (reply.containsKey("safety_blocked")) safetyBlocked = reply.getBoolean("safety_blocked", false);
                             if (reply.containsKey("call_active")) callActive = reply.getBoolean("call_active", false);
                             if (reply.containsKey("navi_call_ui")) naviCallUi = reply.getBoolean("navi_call_ui", false);
+                            if (reply.containsKey("navi_night")) {
+                                int hn = reply.getInt("navi_night", -1);
+                                if (hn == 0 || hn == 1) BluetoothConnectionNotice.homeNaviNight = hn;
+                            }
                         }
                         BluetoothConnectionNotice.overNavi = naviInFront(context);
                         BluetoothNoticeHost.State s = on ? evidence(mod, context) : null;
@@ -239,8 +243,7 @@ final class K8NoticeBridge {
     private static BluetoothNoticeHost.State evidence(ModContext mod, Context context) {
         boolean on;
         try { on = mod.enabled(); } catch (RuntimeException | LinkageError e) { on = false; }
-        boolean light = (context.getResources().getConfiguration().uiMode
-            & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_NO;
+        boolean light = BluetoothConnectionNotice.isLightTheme(context);
         int r = rail;
         if (r != 0 && r != 76 && r != 94) r = 0;
         boolean rear = K8PopupGuard.rearView(context.getClassLoader());
