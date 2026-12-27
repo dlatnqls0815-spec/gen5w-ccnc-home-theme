@@ -284,23 +284,29 @@ class K8DualSimPanel:
             self._set_log(f"스크린샷 저장 완료: {dst}")
         self._bg(work)
 
+    def _is_stock5w(self):
+        return self.mode.get() == "stock5w"
+
     def send_ergo(self, mode: int):
         if not self._ensure_connected():
             return
         names = {1: "골반", 2: "허리", 3: "전신", 4: "꺼짐"}
+        inj = " --ez stock_inject true" if self._is_stock5w() else ""
+        tag = "순정 신호" if self._is_stock5w() else "고속 시뮬"
         self._bg(lambda: (
-            self.shell_cmd(f"am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind ergo --ei mode {mode}"),
-            self._set_log(f"에르고 모션 시트 [{names.get(mode, mode)}] 전송 완료"),
+            self.shell_cmd(f"am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind ergo --ei mode {mode}{inj}"),
+            self._set_log(f"에르고 모션 시트 [{names.get(mode, mode)}] ({tag}) 전송 완료"),
         ))
 
     def cycle_ergo(self):
         if not self._ensure_connected():
             return
+        inj = " --ez stock_inject true" if self._is_stock5w() else ""
         def work():
             for m, name in [(1, "골반"), (2, "허리"), (3, "전신"), (4, "꺼짐")]:
-                self.shell_cmd(f"am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind ergo --ei mode {m}")
+                self.shell_cmd(f"am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind ergo --ei mode {m}{inj}")
                 self._set_log(f"에르고 연속 시험: [{name}] 전송")
-                time.sleep(1.2)
+                time.sleep(1.3)
         self._bg(work)
 
     def send_seat(self, side: str, action: str):
@@ -308,29 +314,47 @@ class K8DualSimPanel:
             return
         side_ko = "운전석" if side == "driver" else "조수석"
         act_ko = {"relax": "무중력 시트 작동", "return": "원위치 복귀", "warn": "안전 확인 안내"}.get(action, action)
+        inj = " --ez stock_inject true" if self._is_stock5w() else ""
+        tag = "순정 신호" if self._is_stock5w() else "고속 시뮬"
         self._bg(lambda: (
-            self.shell_cmd(f"am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind seat --es side {side} --es action {action}"),
-            self._set_log(f"무중력 시트 [{side_ko} · {act_ko}] 전송 완료"),
+            self.shell_cmd(f"am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind seat --es side {side} --es action {action}{inj}"),
+            self._set_log(f"무중력 시트 [{side_ko} · {act_ko}] ({tag}) 전송 완료"),
         ))
 
     def send_air(self, state: int):
         if not self._ensure_connected():
             return
         labels = {1: "공기청정 켜기", 2: "공기청정 끄기", 3: "미세먼지 자동 실행"}
-        self._bg(lambda: (
-            self.shell_cmd(f"am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind air --ei state {state}"),
-            self._set_log(f"공기청정 [{labels.get(state, state)}] 전송 완료"),
-        ))
+        def work():
+            if self._is_stock5w():
+                # Real K8 stock broadcast observed in 203937 car log!
+                chg_val = 1 if state in (1, 3) else 0
+                self.shell_cmd(f"am broadcast -a com.hkmc.intent.action.CLIMATE_CHANGE --ei OSD_FLAG 12 --ei VALUE {chg_val}")
+                self.shell_cmd(f"am broadcast -a com.hkmc.intent.action.CLIMATE_OSD --ei OSD_FLAG 15 --ei VALUE {state}")
+                self._set_log(f"공기청정 [{labels.get(state, state)}] 순정 CLIMATE_OSD(15/{state}) 발사 완료")
+            else:
+                self.shell_cmd(f"am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind air --ei state {state}")
+                self._set_log(f"공기청정 [{labels.get(state, state)}] 전송 완료")
+        self._bg(work)
 
     def toggle_air_twice(self):
         if not self._ensure_connected():
             return
         def work():
-            self.shell_cmd("am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind air --ei state 1")
-            self._set_log("공기청정 연타 시험: 켜기 전송")
-            time.sleep(1.2)
-            self.shell_cmd("am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind air --ei state 2")
-            self._set_log("공기청정 연타 시험: 끄기 전송")
+            if self._is_stock5w():
+                self.shell_cmd("am broadcast -a com.hkmc.intent.action.CLIMATE_CHANGE --ei OSD_FLAG 12 --ei VALUE 1")
+                self.shell_cmd("am broadcast -a com.hkmc.intent.action.CLIMATE_OSD --ei OSD_FLAG 15 --ei VALUE 1")
+                self._set_log("공기청정 순정 연타 시험: 켜기(15/1) 발사")
+                time.sleep(1.3)
+                self.shell_cmd("am broadcast -a com.hkmc.intent.action.CLIMATE_CHANGE --ei OSD_FLAG 12 --ei VALUE 0")
+                self.shell_cmd("am broadcast -a com.hkmc.intent.action.CLIMATE_OSD --ei OSD_FLAG 15 --ei VALUE 2")
+                self._set_log("공기청정 순정 연타 시험: 끄기(15/2) 발사")
+            else:
+                self.shell_cmd("am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind air --ei state 1")
+                self._set_log("공기청정 연타 시험: 켜기 전송")
+                time.sleep(1.3)
+                self.shell_cmd("am broadcast -a io.github.k8home.EMU_SIM_EVENT --es kind air --ei state 2")
+                self._set_log("공기청정 연타 시험: 끄기 전송")
         self._bg(work)
 
     def _push_climate(self, note: str):

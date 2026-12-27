@@ -99,13 +99,32 @@ final class EmuSimOverlay {
     private void handleIntent(final Intent intent) {
         final String kind = intent.getStringExtra("kind");
         if (kind == null) return;
+        if ("ergo".equals(kind)) {
+            final int mode = intent.getIntExtra("mode", 1);
+            if (intent.getBooleanExtra("stock_inject", false) && tryInjectStockSeatStatus(21, mode)) {
+                return;
+            }
+            ui.post(new Runnable() {
+                @Override public void run() {
+                    showErgoBanner(Math.max(0, Math.min(3, mode - 1)));
+                }
+            });
+            return;
+        }
+        if ("seat".equals(kind) && intent.getBooleanExtra("stock_inject", false)) {
+            String side = intent.getStringExtra("side");
+            String action = intent.getStringExtra("action");
+            if (!"warn".equals(action)) {
+                // SeatPositionSplitStatus: mIsSeatOsdDisplay=20 -> SplitScreenViewSeatPosition
+                // mSeatPosition: relaxation / seat position code (13=relax up, 14=relax down; passenger/driver)
+                int posCode = "return".equals(action) ? 14 : 13;
+                if ("passenger".equals(side)) posCode = "return".equals(action) ? 16 : 15;
+                if (tryInjectStockSeatStatus(20, posCode)) return;
+            }
+        }
         ui.post(new Runnable() {
             @Override public void run() {
-                if ("ergo".equals(kind)) {
-                    int mode = intent.getIntExtra("mode", 1);
-                    int idx = Math.max(0, Math.min(3, mode - 1));
-                    showErgoBanner(idx);
-                } else if ("seat".equals(kind)) {
+                if ("seat".equals(kind)) {
                     String side = intent.getStringExtra("side");
                     String action = intent.getStringExtra("action");
                     String title = "passenger".equals(side) ? "동승석" : "운전석";
@@ -135,6 +154,36 @@ final class EmuSimOverlay {
                 }
             }
         });
+    }
+
+    /**
+     * Emulator-only (ro.kernel.qemu=1): injects SeatPositionSplitStatus directly into stock
+     * RightScreenHome via SplitScreenManager.updateSeatPositionSplitStatus() so real stock
+     * Ergo/Relaxation OSD can be triggered and tested on D:\AVN5W.
+     */
+    private boolean tryInjectStockSeatStatus(int osdDisplay, int seatPosition) {
+        if (!isQemuEmulator()) return false;
+        try {
+            Class<?> spsCls = Class.forName("com.hkmc.splitaidl.SeatPositionSplitStatus");
+            Object status = spsCls.getDeclaredConstructor().newInstance();
+            try { java.lang.reflect.Field f = spsCls.getField("mIsSeatOsdDisplay"); f.setInt(status, osdDisplay); }
+            catch (Throwable ignored) {
+                java.lang.reflect.Field f = spsCls.getDeclaredField("mIsSeatOsdDisplay"); f.setAccessible(true); f.setInt(status, osdDisplay);
+            }
+            try { java.lang.reflect.Field f = spsCls.getField("mSeatPosition"); f.setInt(status, seatPosition); }
+            catch (Throwable ignored) {
+                java.lang.reflect.Field f = spsCls.getDeclaredField("mSeatPosition"); f.setAccessible(true); f.setInt(status, seatPosition);
+            }
+            Object mgr = MediaKeys.splitScreenManager(activity);
+            if (mgr == null) return false;
+            java.lang.reflect.Method m = mgr.getClass().getMethod("updateSeatPositionSplitStatus", spsCls);
+            m.invoke(mgr, status);
+            android.util.Log.i("K8EmuSim", "Injected stock SeatPositionSplitStatus display=" + osdDisplay + " pos=" + seatPosition);
+            return true;
+        } catch (Throwable t) {
+            android.util.Log.w("K8EmuSim", "Stock SeatPositionSplitStatus inject fallback: " + t);
+            return false;
+        }
     }
 
     private LinearLayout createCardShell() {
