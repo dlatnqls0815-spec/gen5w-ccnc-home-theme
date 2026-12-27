@@ -10,7 +10,7 @@
   "#top-bar .top-left": [
    28,
    5,
-   147,
+   137,
    45
   ],
   "#top-bar .top-right": [
@@ -22,13 +22,13 @@
   "#profile-btn": [
    23,
    8,
-   153,
+   142,
    45
   ],
   "#driver-name": [
    72,
    14,
-   94,
+   83,
    33
   ],
   "#qc-open-btn": [
@@ -61,7 +61,7 @@
   "#top-bar .top-left": [
    28,
    5,
-   147,
+   137,
    45
   ],
   "#top-bar .top-right": [
@@ -73,13 +73,13 @@
   "#profile-btn": [
    23,
    8,
-   153,
+   142,
    45
   ],
   "#driver-name": [
    72,
    13,
-   94,
+   83,
    33
   ],
   "#qc-open-btn": [
@@ -112,7 +112,7 @@
   "#top-bar .top-left": [
    28,
    5,
-   147,
+   137,
    45
   ],
   "#top-bar .top-right": [
@@ -124,13 +124,13 @@
   "#profile-btn": [
    23,
    8,
-   153,
+   142,
    45
   ],
   "#driver-name": [
    72,
    14,
-   94,
+   83,
    33
   ],
   "#qc-open-btn": [
@@ -163,7 +163,7 @@
   "#top-bar .top-left": [
    28,
    5,
-   147,
+   137,
    45
   ],
   "#top-bar .top-right": [
@@ -175,13 +175,13 @@
   "#profile-btn": [
    23,
    8,
-   153,
+   142,
    45
   ],
   "#driver-name": [
    72,
    13,
-   94,
+   83,
    33
   ],
   "#qc-open-btn": [
@@ -214,7 +214,7 @@
   "#top-bar .top-left": [
    28,
    5,
-   147,
+   137,
    45
   ],
   "#top-bar .top-right": [
@@ -226,13 +226,13 @@
   "#profile-btn": [
    23,
    8,
-   153,
+   142,
    45
   ],
   "#driver-name": [
    72,
    14,
-   94,
+   83,
    33
   ],
   "#qc-open-btn": [
@@ -265,7 +265,7 @@
   "#top-bar .top-left": [
    28,
    5,
-   147,
+   137,
    45
   ],
   "#top-bar .top-right": [
@@ -277,13 +277,13 @@
   "#profile-btn": [
    23,
    8,
-   153,
+   142,
    45
   ],
   "#driver-name": [
    72,
    13,
-   94,
+   83,
    33
   ],
   "#qc-open-btn": [
@@ -315,9 +315,9 @@
   "#top-bar 바탕": "rgba(0, 0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   223,
-   54
+   -1,
+   200,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -327,20 +327,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   234,
-   50
+   4,
+   211,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   167,
+   144,
    31
   ],
   "#top-bar .top-right > *[3]": [
@@ -418,9 +418,9 @@
   "#top-bar 바탕": "rgba(0, 0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   223,
-   53
+   2,
+   200,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -430,20 +430,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   234,
-   48
+   7,
+   211,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   167,
+   144,
    31
   ],
   "#top-bar .top-right > *[3]": [
@@ -521,9 +521,9 @@
   "#top-bar 바탕": "rgba(0, 0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   174,
-   54
+   -1,
+   165,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -533,20 +533,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   185,
-   50
+   4,
+   176,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   117,
+   109,
    31
   ],
   "#top-bar .top-right > *[3]": [
@@ -624,9 +624,9 @@
   "#top-bar 바탕": "rgba(0, 0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   174,
-   53
+   2,
+   165,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -636,20 +636,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   185,
-   48
+   7,
+   176,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   117,
+   109,
    31
   ],
   "#top-bar .top-right > *[3]": [
@@ -728,7 +728,7 @@
   "#top-bar .top-left": [
    28,
    -1,
-   145,
+   140,
    57
   ],
   "#top-bar .top-right": [
@@ -740,19 +740,19 @@
   "#detail-top-title": [
    17,
    4,
-   156,
+   150,
    52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   45,
+   40,
    31
   ],
   "#qc-open-btn": [
@@ -837,7 +837,7 @@
   "#top-bar .top-left": [
    28,
    -1,
-   145,
+   140,
    57
   ],
   "#top-bar .top-right": [
@@ -849,19 +849,19 @@
   "#detail-top-title": [
    17,
    4,
-   156,
+   150,
    52
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   45,
+   40,
    31
   ],
   "#qc-open-btn": [
@@ -945,9 +945,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   102,
-   54
+   -1,
+   96,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -957,20 +957,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   113,
-   50
+   4,
+   107,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   45,
+   40,
    31
   ],
   "#qc-open-btn": [
@@ -1054,9 +1054,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   102,
-   53
+   2,
+   96,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -1066,20 +1066,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   113,
-   48
+   7,
+   107,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   45,
+   40,
    31
   ],
   "#qc-open-btn": [
@@ -1163,9 +1163,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   216,
-   54
+   -1,
+   200,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -1175,20 +1175,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   227,
-   50
+   4,
+   211,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -1272,9 +1272,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   216,
-   53
+   2,
+   200,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -1284,20 +1284,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   227,
-   48
+   7,
+   211,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -1551,9 +1551,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   216,
-   54
+   -1,
+   200,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -1563,20 +1563,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   227,
-   50
+   4,
+   211,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -1660,9 +1660,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   216,
-   53
+   2,
+   200,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -1672,20 +1672,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   227,
-   48
+   7,
+   211,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -1769,9 +1769,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   216,
-   54
+   -1,
+   200,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -1781,20 +1781,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   227,
-   50
+   4,
+   211,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -1878,9 +1878,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   216,
-   53
+   2,
+   200,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -1890,20 +1890,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   227,
-   48
+   7,
+   211,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -1987,9 +1987,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   216,
-   54
+   -1,
+   200,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -1999,20 +1999,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   227,
-   50
+   4,
+   211,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -2096,9 +2096,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   216,
-   53
+   2,
+   200,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -2108,20 +2108,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   227,
-   48
+   7,
+   211,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -2205,9 +2205,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   216,
-   54
+   -1,
+   200,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -2217,20 +2217,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   227,
-   50
+   4,
+   211,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -2314,9 +2314,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   216,
-   53
+   2,
+   200,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -2326,20 +2326,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   227,
-   48
+   7,
+   211,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -2423,9 +2423,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   0,
-   216,
-   54
+   -1,
+   200,
+   56
   ],
   "#top-bar .top-right": [
    1147,
@@ -2435,20 +2435,20 @@
   ],
   "#detail-top-title": [
    17,
-   5,
-   227,
-   50
+   4,
+   211,
+   52
   ],
   "#detail-search-btn": [
    25,
-   11,
+   10,
    41,
-   38
+   40
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
@@ -2532,9 +2532,9 @@
   "#top-bar 바탕": "rgb(0, 0, 0)",
   "#top-bar .top-left": [
    28,
-   1,
-   216,
-   53
+   2,
+   200,
+   51
   ],
   "#top-bar .top-right": [
    1147,
@@ -2544,20 +2544,20 @@
   ],
   "#detail-top-title": [
    17,
-   6,
-   227,
-   48
+   7,
+   211,
+   47
   ],
   "#detail-search-btn": [
    25,
-   12,
+   13,
    41,
-   36
+   35
   ],
   "#detail-heading-text": [
    75,
    14,
-   160,
+   143,
    31
   ],
   "#qc-open-btn": [
