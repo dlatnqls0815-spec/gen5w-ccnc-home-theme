@@ -19850,16 +19850,16 @@ button.detail-settings-row.switch-row .stock-row-note {
       g.samples.push({ x: ev.clientX, t: now });
       while (g.samples.length > 2 && now - g.samples[0].t > 100) g.samples.shift();
     }
-    // 누른 직후(300ms 이내) 가로로 7px 넘게 분명히 밀면 꾹 누르기 대신 즉시 페이지 넘김으로 전환한다.
-    // 300ms 넘게 가만히 대고 있으면 꾹 누르기 손떨림 허용(24px)을 유지한다.
-    var quickSwipe = canSwipe && (now - g.startAt < 300) && absX > 7 && absX > 1.2 * absY;
+    // 1.0.188: 홈 지도/카드 위에서 가로로 밀 때 300ms 제한이나 24px 지연 없이 즉시 페이지 넘김으로 전환한다.
+    var quickSwipe = canSwipe && ((now - g.startAt < 450 && absX > 7 && absX > 1.05 * absY)
+      || (absX > 12 && absX > 1.15 * absY));
     if (g.holdTimer && (quickSwipe || absX > HOLD_SLOP || absY > HOLD_SLOP)) {
       clearGestureHold(g);
     }
     if (g.holdTimer) return false;
     if (!canSwipe) return false;
-    var swipeMin = quickSwipe ? 7 : (g.card ? HOLD_SLOP : 6);
-    if (!g.horizontal && absX > swipeMin && absX > 1.15 * absY) {
+    var swipeMin = quickSwipe ? 7 : (g.card ? 12 : 6);
+    if (!g.horizontal && absX > swipeMin && absX > 1.05 * absY) {
       g.horizontal = true;
       g.dragStartX = g.x + (dx > 0 ? swipeMin : -swipeMin);
     }

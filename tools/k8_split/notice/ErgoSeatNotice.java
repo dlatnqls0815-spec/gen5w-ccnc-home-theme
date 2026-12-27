@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
@@ -21,15 +20,20 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * K8 1.0.80: Read-only, fail-closed right-hand popup restyle for the stock Ergo-Motion Seat OSD
+ * K8 1.0.82: Zero-peek, fail-closed right-top banner restyle for the stock Ergo-Motion Seat OSD
  * (RightScreenHome SS_OSD_Window -> id/ergoseat_osd / id/ergoseat_osd_navi).
  *
- * Shows all 4 functions simultaneously (골반 · 허리 · 전신 · 꺼짐) and highlights the currently
- * selected function in vivid accent color while keeping the stock owner's timing & dismissal.
+ * - Pre-hides SS_OSD_Window synchronously before SplitScreenViewErgoSeat.aa() shows it (0ms peek),
+ *   with a fail-closed 750ms deadline that restores stock if our card somehow fails to draw.
+ * - Keeps SS_OSD_Window hidden through RightSideOsd's 200ms exit animation so stock never flashes on exit.
+ * - Matches BluetoothConnectionNotice (Design C) right-top styling, 52px seat icon, heading, 4 mode pills
+ *   (골반 · 허리 · 전신 · 꺼짐), and bottom 5s timer bar. Bottom guide line removed per user request (1.0.188).
  */
 final class ErgoSeatNotice {
     private static final String SPLIT_PKG = "com.mobis.splitscreen.right";
     private static final long ERGO_DISPLAY_MS = 5000L;
+    private static final long PREHIDE_DEADLINE_MS = 750L;
+    private static final long EXIT_RESTORE_DELAY_MS = 320L;
     private static final String[] ITEM_IDS = { "tv_pelvic", "tv_lumbar", "tv_whole_body", "tv_ergo_off" };
     private static final String[] DEFAULT_LABELS = { "골반", "허리", "전신", "꺼짐" };
 
@@ -37,7 +41,6 @@ final class ErgoSeatNotice {
     private ViewGroup host;
     private LinearLayout card;
     private TextView[] pillViews;
-    private TextView guideView;
     private FrameLayout shell;
     private BluetoothNoticeWindow port;
     private View stockRoot;
@@ -45,6 +48,9 @@ final class ErgoSeatNotice {
     private final java.util.ArrayList<Float> childAlphas = new java.util.ArrayList<Float>();
     private ViewGroup blockedSource;
     private Runnable visibilityDeadline;
+    private Runnable preHideRestore;
+    private Runnable delayedRestore;
+    private View preHiddenWindow;
     private boolean stockSuppressed;
     private boolean rendered;
     private long lastDrawAt;
@@ -52,12 +58,53 @@ final class ErgoSeatNotice {
     private int timerColor, timerRadius;
     private boolean exiting;
     private boolean topOwned;
+    private int lastDirectSeatPos = -1;
+    private long lastDirectSeatAt;
     private String lastSignature = "";
     private int lastInset = -1;
     private boolean lastLight;
 
-    void update(View window, int rightInset) {
+    /**
+     * K8 1.0.82: Called synchronously from SplitScreenViewErgoSeat.aa() BEFORE RightSideOsd.handleShow()
+     * so SS_OSD_Window is already transparent (alpha=0) before the very first frame renders (0ms peek).
+     * Fail-closed: if update() does not take ownership within 750ms, restores alpha automatically.
+     */
+    void preHide(final View window) {
+        if (window == null) return;
         try {
+            cancelPreHideRestore();
+            cancelDelayedRestore();
+            hide(window);
+            preHiddenWindow = window;
+            preHideRestore = () -> {
+                preHideRestore = null;
+                if (source == null && preHiddenWindow == window) {
+                    preHiddenWindow = null;
+                    restoreStock();
+                }
+            };
+            window.postDelayed(preHideRestore, PREHIDE_DEADLINE_MS);
+        } catch (RuntimeException | LinkageError ignored) { }
+    }
+
+    /** K8 1.0.82: Immediately release any pending preHide/delayedRestore when an unrelated stock OSD shows. */
+    void restoreStockNow() {
+        if (source != null) return;
+        cancelPreHideRestore();
+        cancelDelayedRestore();
+        restoreStock();
+    }
+
+    void update(View window, int rightInset) {
+        update(window, rightInset, -1);
+    }
+
+    void update(View window, int rightInset, int directSeatPos) {
+        try {
+            if (directSeatPos >= 1 && directSeatPos <= 4) {
+                lastDirectSeatPos = directSeatPos;
+                lastDirectSeatAt = SystemClock.elapsedRealtime();
+            }
             updateChecked(window, rightInset, 635, true);
         } catch (RuntimeException | LinkageError failure) {
             failClosed();
@@ -80,20 +127,26 @@ final class ErgoSeatNotice {
         if (next == null || !next.isShown()) {
             blockedSource = null;
             if (source != null && card != null) {
-                restoreStock();
+                // Keep SS_OSD_Window hidden until RightSideOsd's ~200ms exit animation finishes so it never flashes on exit.
+                final View restoreTarget = stockRoot;
                 source = null;
                 lastSignature = "";
                 exiting = true;
                 final LinearLayout completed = card;
                 completed.animate().translationY(-(completed.getBottom() + 24)).setDuration(220)
-                    .withEndAction(() -> { if (card == completed && exiting) clear(); }).start();
-                completed.postDelayed(() -> { if (card == completed && exiting) clear(); }, 350);
+                    .withEndAction(() -> { if (card == completed && exiting) finishExit(restoreTarget); }).start();
+                completed.postDelayed(() -> { if (card == completed && exiting) finishExit(restoreTarget); }, 340);
             } else if (!exiting) {
-                clear();
+                // If preHide() was triggered right before RightSideOsd attached the view, keep it briefly until deadline.
+                if (preHideRestore == null && delayedRestore == null) clear();
             }
             return;
         }
-        if (next == blockedSource) return;
+        if (next == blockedSource) {
+            cancelPreHideRestore();
+            restoreStock();
+            return;
+        }
         ViewGroup parent = findOsdHost(window, next);
         if (!expectedHost(window, parent)) { clear(); return; }
         boolean nextLight = resolveLight(next.getContext());
@@ -111,8 +164,9 @@ final class ErgoSeatNotice {
             String txt = tvs[i] == null || tvs[i].getText() == null ? "" : tvs[i].getText().toString().trim();
             labels[i] = txt.isEmpty() ? DEFAULT_LABELS[i] : txt;
         }
-        int activeIdx = detectSelectedIndex(tvs, guideText);
-        String sig = titleText + "|" + activeIdx + "|" + guideText + "|"
+        int seatIdx = recentDirectSeatIndex(SystemClock.elapsedRealtime());
+        int activeIdx = seatIdx >= 0 ? seatIdx : detectSelectedIndex(tvs, guideText);
+        String sig = titleText + "|" + activeIdx + "|"
             + labels[0] + "," + labels[1] + "," + labels[2] + "," + labels[3];
         if (source == next && sig.equals(lastSignature) && rightInset == lastInset && nextLight == lastLight) {
             suppressIfDisplayed();
@@ -123,15 +177,13 @@ final class ErgoSeatNotice {
             lastSignature = sig;
             timerStart = SystemClock.elapsedRealtime();
             applyPills(pillViews, labels, activeIdx, nextLight);
-            if (guideView != null) {
-                guideView.setText(guideText);
-                guideView.setVisibility(guideText.isEmpty() ? View.GONE : View.VISIBLE);
-            }
             card.invalidate();
             suppressIfDisplayed();
             return;
         }
-        clear();
+        cancelPreHideRestore();
+        cancelDelayedRestore();
+        clearWithoutRestore();
         source = next;
         host = parent;
         stockRoot = window;
@@ -146,7 +198,7 @@ final class ErgoSeatNotice {
 
         int width = geometry[2] - geometry[0];
         Context c = next.getContext();
-        card = buildCard(c, titleText, labels, activeIdx, guideText, nextLight, requestedRounded);
+        card = buildCard(c, titleText, labels, activeIdx, nextLight, requestedRounded);
         int height = measureHeight(card, width);
         shell = new FrameLayout(c);
         shell.addView(card, new FrameLayout.LayoutParams(width, height));
@@ -177,19 +229,43 @@ final class ErgoSeatNotice {
             blockedSource = failed;
             return;
         }
+        // Immediately keep stock hidden (0ms peek) once our card window is attached and dedicated;
+        // visibilityDeadline (750ms) guarantees fail-closed restoration if our card never draws.
+        if (isDedicatedHost(host, source)) {
+            hide(window);
+            stockSuppressed = true;
+        } else {
+            restoreStock();
+        }
         android.util.Log.i("CustomSplitNotice", "ergo osd attached mode=" + activeIdx + " y=" + attachY + " w=" + width + " h=" + height);
         card.setTranslationY(-height);
-        card.animate().translationY(0).setDuration(240).start();
+        card.animate().translationY(0).setDuration(220).start();
         final ViewGroup candidate = source;
         visibilityDeadline = () -> {
-            if (source == candidate && !stockSuppressed) {
+            if (source == candidate && (!rendered || !stockSuppressed)) {
                 android.util.Log.i("CustomSplitNotice", "ergo osd visibility deadline expired");
                 blockedSource = candidate;
                 clear();
             }
         };
-        card.postDelayed(visibilityDeadline, 750);
-        suppressIfDisplayed();
+        card.postDelayed(visibilityDeadline, PREHIDE_DEADLINE_MS);
+    }
+
+    private int recentDirectSeatIndex(long now) {
+        if (lastDirectSeatPos < 1 || lastDirectSeatPos > 4) return -1;
+        if (now < lastDirectSeatAt || now - lastDirectSeatAt > 6000L) return -1;
+        return seatPositionToIndex(lastDirectSeatPos);
+    }
+
+    /** Maps stock SplitScreenViewErgoSeat.mSeatPosition (1..4) -> pill index (0..3). */
+    static int seatPositionToIndex(int mSeatPosition) {
+        switch (mSeatPosition) {
+            case 1: return 0; // 골반
+            case 2: return 1; // 허리
+            case 3: return 2; // 전신
+            case 4: return 3; // 꺼짐
+            default: return -1;
+        }
     }
 
     static int detectSelectedIndex(TextView[] items, String guide) {
@@ -200,10 +276,13 @@ final class ErgoSeatNotice {
         }
         if (guide != null && !guide.isEmpty()) {
             String g = guide.toLowerCase(java.util.Locale.ROOT);
-            if (g.contains("골반") || g.contains("pelvic") || g.contains("pélv")) return 0;
-            if (g.contains("허리") || g.contains("lumbar") || g.contains("lombar")) return 1;
-            if (g.contains("전신") || g.contains("whole") || g.contains("cuerpo") || g.contains("corpo")) return 2;
-            if (g.contains("종료") || g.contains("꺼") || g.contains("stop") || g.contains("off") || g.contains("deten")) return 3;
+            // Ignore generic bottom button guide ("버튼을 눌러 원하는 모드를 선택할 수 있으며 기능을 끌 수 있습니다.")
+            if (!g.contains("원하는 모드를 선택")) {
+                if (g.contains("골반") || g.contains("pelvic") || g.contains("pélv")) return 0;
+                if (g.contains("허리") || g.contains("lumbar") || g.contains("lombar")) return 1;
+                if (g.contains("전신") || g.contains("whole") || g.contains("cuerpo") || g.contains("corpo")) return 2;
+                if (g.contains("종료") || g.contains("꺼짐") || g.contains("stop") || g.contains("off") || g.contains("deten")) return 3;
+            }
         }
         if (items != null) {
             int bestIdx = -1;
@@ -223,7 +302,7 @@ final class ErgoSeatNotice {
     }
 
     private LinearLayout buildCard(Context c, String titleText, String[] labels, int activeIdx,
-            String guideText, boolean light, boolean rounded) {
+            boolean light, boolean rounded) {
         LinearLayout box = new LinearLayout(c) {
             final Paint timerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void dispatchDraw(Canvas canvas) {
@@ -234,9 +313,10 @@ final class ErgoSeatNotice {
             }
         };
         // Same Design C horizontal banner shell as BluetoothConnectionNotice (52px accent icon + right column).
+        // Bottom padding 26px clears the 6px shrinking timer bar cleanly. Bottom guide text removed (1.0.188).
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(26, 20, 26, 20);
+        box.setPadding(26, 20, 26, 26);
         GradientDrawable bg = new GradientDrawable();
         UiColors.card(bg, light);
         bg.setCornerRadius(rounded ? BluetoothConnectionNotice.CORNER : 0);
@@ -296,9 +376,9 @@ final class ErgoSeatNotice {
             TextView pill = new TextView(c);
             pill.setGravity(Gravity.CENTER);
             pill.setSingleLine(true);
-            pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 23f);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f);
             pill.setTag(tf);
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, 50, 1f);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, 52, 1f);
             if (i > 0) plp.leftMargin = 8;
             row.addView(pill, plp);
             pills[i] = pill;
@@ -306,20 +386,6 @@ final class ErgoSeatNotice {
         pillViews = pills;
         applyPills(pills, labels, activeIdx, light);
         column.addView(row, rlp);
-
-        // Row 3: Guide text
-        TextView guide = new TextView(c);
-        guide.setText(guideText == null ? "" : guideText);
-        guide.setTextColor(UiColors.text(light));
-        guide.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f);
-        guide.setTypeface(tf);
-        guide.setSingleLine(true);
-        guide.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        guide.setVisibility(guideText == null || guideText.isEmpty() ? View.GONE : View.VISIBLE);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        glp.topMargin = 10;
-        column.addView(guide, glp);
-        guideView = guide;
         return box;
     }
 
@@ -351,9 +417,9 @@ final class ErgoSeatNotice {
             card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             int h = card.getMeasuredHeight();
-            return h <= 0 ? 186 : Math.max(140, Math.min(240, h));
+            return h <= 0 ? 136 : Math.max(118, Math.min(180, h));
         } catch (RuntimeException | LinkageError e) {
-            return 186;
+            return 136;
         }
     }
 
@@ -449,12 +515,15 @@ final class ErgoSeatNotice {
         Rect bounds = new Rect();
         long now = SystemClock.elapsedRealtime();
         if (card != null && rendered) card.invalidate();
-        if (card == null || host == null || source == null || !rendered || !host.isShown()
-                || now < lastDrawAt || now - lastDrawAt > 1200
-                || !card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f
+        if (card == null || host == null || source == null || !host.isShown()
+                || !card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) {
+            if (stockSuppressed) { ViewGroup failed = source; clear(); blockedSource = failed; }
+            else restoreStock();
+            return;
+        }
+        if (rendered && (now < lastDrawAt || now - lastDrawAt > 1200
                 || !card.getGlobalVisibleRect(bounds) || bounds.isEmpty()
-                || bounds.right - bounds.left < Math.min(card.getWidth(), 120)
-                || Math.abs(card.getTranslationY()) > card.getHeight() - 60) {
+                || bounds.right - bounds.left < Math.min(card.getWidth(), 120))) {
             if (stockSuppressed) { ViewGroup failed = source; clear(); blockedSource = failed; }
             else restoreStock();
             return;
@@ -488,7 +557,36 @@ final class ErgoSeatNotice {
         childAlphas.clear();
     }
 
-    void clear() {
+    private void cancelPreHideRestore() {
+        if (preHideRestore != null && preHiddenWindow != null) {
+            try { preHiddenWindow.removeCallbacks(preHideRestore); } catch (RuntimeException | LinkageError ignored) { }
+        }
+        preHideRestore = null;
+        preHiddenWindow = null;
+    }
+
+    private void cancelDelayedRestore() {
+        if (delayedRestore != null && stockRoot != null) {
+            try { stockRoot.removeCallbacks(delayedRestore); } catch (RuntimeException | LinkageError ignored) { }
+        }
+        delayedRestore = null;
+    }
+
+    private void finishExit(final View restoreTarget) {
+        clearWithoutRestore();
+        if (restoreTarget != null) {
+            delayedRestore = () -> {
+                delayedRestore = null;
+                if (source == null) restoreStock();
+            };
+            try { restoreTarget.postDelayed(delayedRestore, EXIT_RESTORE_DELAY_MS); }
+            catch (RuntimeException | LinkageError ignored) { restoreStock(); }
+        } else {
+            restoreStock();
+        }
+    }
+
+    private void clearWithoutRestore() {
         if (card != null) {
             try { if (visibilityDeadline != null) card.removeCallbacks(visibilityDeadline); } catch (RuntimeException | LinkageError ignored) { }
             try { card.animate().cancel(); } catch (RuntimeException | LinkageError ignored) { }
@@ -502,18 +600,23 @@ final class ErgoSeatNotice {
         }
         shell = null;
         port = null;
-        restoreStock();
-        stockRoot = null;
         host = null;
         source = null;
         card = null;
         pillViews = null;
-        guideView = null;
         lastSignature = "";
         rendered = false;
         lastDrawAt = 0;
         timerStart = 0;
         exiting = false;
         visibilityDeadline = null;
+    }
+
+    void clear() {
+        cancelPreHideRestore();
+        cancelDelayedRestore();
+        clearWithoutRestore();
+        restoreStock();
+        stockRoot = null;
     }
 }

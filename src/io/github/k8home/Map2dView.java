@@ -106,6 +106,18 @@ final class Map2dView extends View {
     private boolean day;
     private int speed = -1;
     private boolean active;
+    /** 1.0.188: 홈 좌우 스와이프 중에는 30fps invalidate·타일 렌더 예약을 잠시 멈춰 WebView 넘김 버벅임을 없앤다. */
+    private boolean swipePaused;
+
+    void setSwipePaused(boolean paused) {
+        if (swipePaused == paused) return;
+        swipePaused = paused;
+        if (paused) {
+            removeCallbacks(frameTick);
+        } else if (active) {
+            invalidate();
+        }
+    }
 
     // 위치(단위 좌표)·방향 보간
     private boolean hasFix;
@@ -1157,7 +1169,7 @@ final class Map2dView extends View {
         // 1.0.63: 주행 중 다시 그리기를 초당 30번(시속 20km 이하 20번)으로 줄인다. 예전엔 화면 주기(60번)마다.
         // 지도는 1초에 몇 m 만 움직여 눈으로는 차이가 거의 없고, KitKat 은 한 칸만 바뀌어도 창 전체를 다시 그려 비싸다.
         removeCallbacks(frameTick);
-        if (active && moving) {
+        if (active && !swipePaused && moving) {
             long gap = speed >= 0 && speed <= 20 ? 50 : 33;
             long wait = gap - (SystemClock.uptimeMillis() - now);
             postOnAnimationDelayed(frameTick, wait > 0 ? wait : 0);
@@ -1267,7 +1279,7 @@ final class Map2dView extends View {
         // 1.0.66 지도 오른쪽 아래 "© OpenStreetMap" 글자는 사용자 요청으로 뺌(개인 차량용).
         if (b.tiles == 0) note(canvas, pal, w, h, "이 지역 지도 자료 없음");
 
-        if (live) {
+        if (live && !swipePaused) {
             float rx = Math.max(carX, w - carX), ry = Math.max(carY, h - carY);
             float reach = (float) Math.sqrt(rx * rx + ry * ry);
             double ux = pos[0] - b.ax, uy = pos[1] - b.ay;
@@ -1314,10 +1326,23 @@ final class Map2dView extends View {
             float k = r / 100f;
             carRect.set(x - 100f * k, y - 200f * k, x + 100f * k, y + 120f * k);
         } else {
-            float k = r / 98f;
+            // 1.0.188: 모든 테마 차량 아이콘을 순정 ccNC 홈 지도 원형 외경(80px, CAR_R=40)과 같은 시각 크기로 통일.
+            float refR = carSolidRadius(kind);
+            float k = r / refR;
             carRect.set(x - 120f * k, y - 120f * k, x + 120f * k, y + 120f * k);
         }
         canvas.drawBitmap(bm, null, carRect, bmpPaint);
+    }
+
+    /** 1.0.188: 각 240x240 차량 PNG 내부 실제 본체 반지름(px) — 모든 테마가 순정 ccNC(80px)과 동일한 체감 크기로 그려진다. */
+    static float carSolidRadius(int kind) {
+        switch (kind) {
+            case TH_CITY: return 88f;     // k8_car_city solid 176x176 -> 80px
+            case TH_CAT: return 92f;      // k8_car_cat solid 176x191 -> ~80px
+            case TH_INITIALD: return 96f; // k8_car_initiald solid 192x192 -> 80px
+            case TH_CAPY: return 98f;     // k8_car_capy solid 140x216 -> ~88px tall
+            default: return 98f;          // k8_car_none solid 196x196 -> 80.0px (순정 ccNC 79.3~81.3px 일치)
+        }
     }
 
     // 1.0.121 목적지(도착) 표시: tools/dest_markers/*.svg → res/drawable-nodpi/k8_dest_*.png(160×200, 핀 끝 = 아래 가운데 y 180).
@@ -1356,8 +1381,8 @@ final class Map2dView extends View {
         canvas.drawBitmap(bm, null, destRect, bmpPaint);
     }
 
-    // 1.0.66 차 표시 반지름(dp 비슷한 단위). 17 → 30 으로 키움(사용자 요청)
-    private static final float CAR_R = 30f;
+    // 1.0.188: 순정 ccNC 홈 화면 지도 차량 아이콘 실측 외경(80px @ 1920x720)에 맞춰 반지름 30 -> 40 통일.
+    static final float CAR_R = 40f;
     private final RectF carRect = new RectF();
 
     private void drawRoute(Canvas canvas, Base b, float ratio) {

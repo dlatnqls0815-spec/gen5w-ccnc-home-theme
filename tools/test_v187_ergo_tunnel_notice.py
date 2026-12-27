@@ -99,7 +99,9 @@ def main():
     assert "!kind.isAir() && shown!=null && shown.icon!=0" in relay, "StockNoticeRelay should use unified air icon"
 
     bld = (ROOT / "tools/k8_split/build.py").read_text(encoding="utf-8")
-    assert "PACK_VERSION = '1.0.81'" in bld, "tools/k8_split/build.py PACK_VERSION not bumped to 1.0.81"
+    import re as _re
+    _m = _re.search(r"PACK_VERSION\s*=\s*'1\.0\.(\d+)'", bld)
+    assert _m and int(_m.group(1)) >= 81, f"tools/k8_split/build.py PACK_VERSION must be >= 1.0.81"
 
     ergo = (ROOT / "tools/k8_split/notice/ErgoSeatNotice.java").read_text(encoding="utf-8")
     assert "BluetoothConnectionNotice.drawTimer(" in ergo, "ErgoSeatNotice missing unified timer bar"

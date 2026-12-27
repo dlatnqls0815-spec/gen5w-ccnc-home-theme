@@ -1,5 +1,26 @@
 # K8 Gen5W 홈
 
+## 1.0.188 (versionCode 417 · 분할 모듈 1.0.82 · CustomSplit 1.0.7-k8): 에르고·공기청정 순정 팝업 0ms 완전 억제 · 에르고 하단 문구 제거 · 홈 지도 좌우 스와이프 개선 · 6종 테마 홈 2D 차량 아이콘 순정 ccNC(80px) 통일 · 5W 에뮬레이터 복구 (실차 로그 `183812` 분석 수정, 2026-12-27)
+- **1) 에르고 모션 시트·공기청정 순정 팝업 0ms 완전 억제 (실차 로그 `K8-ccNC-log-20261227-183812.zip` + 순정 `RightScreenHome.dex` `RightSideOsd` 확정)**:
+  - **원인**: 기존 `ErgoSeatNotice`·`AirCleaningNotice`가 250ms 폴링(`K8NoticeBridge`) + 첫 draw 이후 다음 폴링 틱에서야 `SS_OSD_Window.setAlpha(0f)`를 적용해 진입 시 250~500ms 동안 순정 팝업이 튀어나왔고, 종료 시에도 `RightSideOsd`의 200ms 퇴장 애니메이션 중 즉시 `restoreStock()`을 호출해 퇴장 깜빡임이 발생함. 또한 에르고 기본 안내 문구(`"원하는 모드를 선택"`)가 `꺼짐(3)`으로 오탐됨.
+  - **수정**: `K8NoticeBridge.installRightSideOsdHook()` 추가 — `com.mobis.splitscreen.right.r.i` (`RightSideOsd`)의 `handleShow()` 및 `W(View)` (`changeCurrentOSD`) 진입 직전(`before`) 공기청정(`ui_climate_aircleaning_osd_system_ly`)·에르고(`ergoseat_osd`/`ergoseat_osd_navi`)를 판별해 `air.preHide(osdWin)` / `ergo.preHide(osdWin)`으로 `SS_OSD_Window.setAlpha(0f)` 동기 선차단(0ms peek, 750ms fail-closed 자동 복원 워치독). 무관한 일반 순정 OSD 표시 시에는 `restoreStockNow()`로 즉시 해제. `K8NoticeBridge.installErgoHook()`(`SplitScreenViewErgoSeat.aa()`)로 `mSeatPosition (1..4)` 직접 매핑(`1→골반, 2→허리, 3→전신, 4→꺼짐`). 두 배너 모두 카드 부착 직후 전용 호스트(`isDedicatedHost`) 확인 시 즉시 억제하고, 종료 시 `finishExit()`로 320ms 지연 복원해 퇴장 깜빡임 차단.
+- **2) 에르고 팝업 하단 글자 잘림 → 하단 안내 문구 완전 제거 + 하단 패딩 여유 확보**:
+  - **수정**: `ErgoSeatNotice.java`의 3번째 줄(`guideView`) 완전 제거, 카드 하단 패딩 `26px` 적용(하단 6px 타이머 바 간섭 제거). `BluetoothConnectionNotice.java`의 `nextCard`/`fillBanner` 하단 패딩도 `20px → 26px`로 상향(공기청정·터널 공조 배너 포함).
+- **3) 홈 화면 지도 위 좌우 스와이프 반응 안 됨·버벅임 수정**:
+  - **원인**: 지도 위 오버레이 `MapMotionView.onTouchEvent()`가 터치를 가로채고, 스와이프 중에도 `Map2dView` 30fps `frameTick` `invalidate()`가 계속 돌아 KitKat WebView 합성을 막았으며, 숨김 상태에서도 `mapSlot`이 `VISIBLE` + `alpha=0`으로 남아 전체 창 재합성을 유발함.
+  - **수정**: `MapMotionView.onTouchEvent()`가 항상 `false`를 반환해 WebView로 모든 스와이프 통과 + 짧은 탭(`<16px`)은 `handlePassiveTap()`으로 축척/`(i)` 유지. `HomeActivity.dispatchTouchEvent()`에서 지도 위 가로 10px 이동 즉시 `map2dView.setSwipePaused(true)`, `applyMapLiveVisibility()` 숨김 시 `View.INVISIBLE` + 일시정지 적용. `assets/index.html` `moveGesture()`의 `quickSwipe` 창 `450ms` 확장 및 `absX > 12 && absX > 1.15 * absY` 즉시 스와이프 전환.
+- **4) 홈 화면 2D 지도 차량 아이콘 크기 순정 ccNC 홈 지도(80px) 기준 6종 테마 전체 통일**:
+  - **계측**: 순정 ccNC 홈 지도(`docs/ccnc-manual-images/ccNC_D-systemoverview_home_main.png`, 1920×720 환산, 지도 높이 `370px` 동일) 차량 아이콘 외경 실측 `79.3~81.3px` ≈ `80px`. 기존 우리 테마(`CAR_R = 30f`)는 `60px`로 25% 작았음.
+  - **수정**: `Map2dView.java` `CAR_R = 30f → 40f`(외경 `80px`) 및 `carSolidRadius(int kind)` 추가해 6종 전체 테마(`none`, `initiald`, `citypop`, `cheesecat`, `capybara`, `christmas`)의 차량 아이콘 크기를 순정 ccNC 80px 기준으로 통일.
+- **5) 5W 에뮬레이터(`D:\AVN5W`) 실행 오류 수정**:
+  - **원인**: `Gen5W.avd/emulator-user.ini`(`window.x = 76439888`)·`ArmCheck.avd/emulator-user.ini`(`window.x = 72445200`) 창 좌표가 화면 밖으로 오염되어 창이 보이지 않았고, `start-k8-navi.ps1`이 `-gpu host`·`-WindowStyle Hidden` 사용 및 잔류 `*.lock` 미정리.
+  - **수정**: 두 `emulator-user.ini` `window.x/y = 40` 복구, `start-k8-navi.ps1` 기본 `-Gpu swiftshader`·`-Headless` 옵션·`-WindowStyle Normal`·시작 전 오염 좌표/잠금 파일 자동 정리 적용, `open-arm.ps1` 동일 보강, `check-k8.py` `system.img` `2147483648 B` 허용.
+- **검증 결과 (PC 전체 통과 · 5W 에뮬레이터 1.0.187 vs 1.0.188 비교 및 실차 미확인)**:
+  - **PC 검증**: `tools/test_v188_fixes.py` (`ALL_V188_TESTS_PASSED`), `test_v187_ergo_tunnel_notice.py` (`ALL_V187_TESTS_PASSED`), `test_v178_fixes`, `test_v186_home_button`, `test_v184_nav_ev_guard`, `test_v183_carplay_dmb`, `k8_split/verify.py --self-test`, `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` (`276 규칙`), `test_static_safety` (`104파일 0위반`), `test_i18n_and_sheets`, `test_blackbox`. `bar_baseline.json` 미수정 유지.
+  - **분할 모듈 & 패키지 검증**: `custom-split-main 1.0.82` 서명·검증 통과, `Gen5W-ccNC-Home-NEMESIS-1.0.188-USB.zip` (`9,414,304 B`) 내부 `hmg/split.zip` `1.0.82` `hooks.jar/classes.dex`에 `RightSideOsd`·`air`·`ergo` 0ms 훅 탑재 바이트 검증 통과(`SPLIT_1082_AIR_ERGO_DEX_VERIFIED_OK`).
+  - **USB `E:\` 배포**: `E:\packages\k8home.install-1.0.188.zip` (`9,413,886 B`, SHA-256 `81ddba4011688231d1b29b948b8e4aea7b109098cabd83a402d9fcca5b5b5fdf`) 일치 검증, `E:\NEMESIS.data` `[package.0]`만 갱신(`Korea Projection 1.8.2` 유지). GitHub 프리릴리스 미업로드(사용자 지시).
+  - **미확인 사항**: 사용자 USB 즉시 확인 요청으로 **5W ARM 에뮬레이터 `1.0.187` vs `1.0.188` 성능 비교 실행은 미완료(미확인)**이며, **실차 시동 재시작 후** 에르고·공기청정·터널 순정 팝업 0ms 억제, 에르고 카드 하단 여백, 홈 지도 좌우 스와이프 체감, 6종 테마 홈 2D 차량 아이콘 크기는 실차 확인 필요.
+
 ## 1.0.187 (versionCode 416 · 분할 모듈 1.0.81 · CustomSplit 1.0.7-k8): 에르고 모션 시트·터널 외부 공기 차단 팝업 순정 억제 및 HMG 우측 상단 배너 통일 (실차 로그 `180518`/`180544` 분석 수정, 2026-12-27)
 - **1) 에르고 모션 시트 안내 팝업 — K8(`640×720`) `SS_OSD_Window` 좌표 불일치 수정 및 우측 상단 배너 통일**:
   - **원인 (실차 로그 `K8-ccNC-log-20261227-180518.zip` + 순정 `RightScreenHome.dex` `SplitScreenBase.ik()` 디컴파일 확정)**:

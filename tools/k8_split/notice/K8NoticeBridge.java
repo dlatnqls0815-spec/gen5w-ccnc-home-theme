@@ -87,6 +87,8 @@ final class K8NoticeBridge {
             final AirCleaningNotice air = new AirCleaningNotice();
             final ErgoSeatNotice ergo = new ErgoSeatNotice();
             watchPriority(context, ui, h, air, ergo);
+            installRightSideOsdHook(mod, app, ui, air, ergo);
+            installErgoHook(mod, app, ui, ergo);
             final ResultReceiver remote = remote(h);
             worker.post(new Runnable() {
                 @Override public void run() {
@@ -158,6 +160,173 @@ final class K8NoticeBridge {
         } catch (Exception | LinkageError failure) {
             host = null;
             Log.w(TAG, "stock notice host unavailable: " + failure);
+        }
+    }
+
+    /**
+     * K8 1.0.82: Hook RightSideOsd.handleShow() and W(View) (changeCurrentOSD) so BOTH stock air-cleaning OSD
+     * and Ergo-Motion Seat OSD are pre-hidden synchronously BEFORE frame 1 renders (0ms peek), and unrelated
+     * stock OSDs immediately release any delayed exit-restore hold.
+     */
+    private static void installRightSideOsdHook(final ModContext mod, final LoadedApp app, final Handler ui,
+            final AirCleaningNotice air, final ErgoSeatNotice ergo) {
+        if (app == null || app.classLoader == null) return;
+        try {
+            Class<?> cls = Class.forName("com.mobis.splitscreen.right.r.i", false, app.classLoader);
+            java.lang.reflect.Field fNext = null, fCur = null;
+            try { fNext = cls.getDeclaredField("mNextView"); fNext.setAccessible(true); } catch (NoSuchFieldException ignored) { }
+            try { fCur = cls.getDeclaredField("mView"); fCur.setAccessible(true); } catch (NoSuchFieldException ignored) { }
+            final java.lang.reflect.Field nextField = fNext;
+            final java.lang.reflect.Field curField = fCur;
+            hmgapi.hook.MethodHook osdHook = new hmgapi.hook.MethodHook() {
+                private int classify(android.view.View candidate) {
+                    if (candidate == null || candidate.getResources() == null) return 0;
+                    int airId = candidate.getResources().getIdentifier("ui_climate_aircleaning_osd_system_ly", "id", "com.mobis.splitscreen.right");
+                    if (airId != 0 && (candidate.getId() == airId || candidate.findViewById(airId) != null)) return 1;
+                    int ergoId = candidate.getResources().getIdentifier("ergoseat_osd", "id", "com.mobis.splitscreen.right");
+                    if (ergoId != 0 && (candidate.getId() == ergoId || candidate.findViewById(ergoId) != null)) return 2;
+                    int ergoNaviId = candidate.getResources().getIdentifier("ergoseat_osd_navi", "id", "com.mobis.splitscreen.right");
+                    if (ergoNaviId != 0 && (candidate.getId() == ergoNaviId || candidate.findViewById(ergoNaviId) != null)) return 2;
+                    return 0;
+                }
+                private android.view.View resolveCandidate(Param p) {
+                    if (p.args != null && p.args.length > 0 && p.args[0] instanceof android.view.View) {
+                        return (android.view.View) p.args[0];
+                    }
+                    try {
+                        if (nextField != null && p.thisObject != null) {
+                            Object v = nextField.get(p.thisObject);
+                            if (v instanceof android.view.View) return (android.view.View) v;
+                        }
+                        if (curField != null && p.thisObject != null) {
+                            Object v = curField.get(p.thisObject);
+                            if (v instanceof android.view.View) return (android.view.View) v;
+                        }
+                    } catch (Throwable ignored) { }
+                    return null;
+                }
+                @Override protected void beforeHookedMethod(Param p) {
+                    try {
+                        int kind = classify(resolveCandidate(p));
+                        if (!airAllowed || !mod.enabled()) {
+                            air.restoreStockNow();
+                            ergo.restoreStockNow();
+                            return;
+                        }
+                        android.view.View osdWin = window("SS_OSD_Window", 2046);
+                        if (kind == 1) {
+                            ergo.restoreStockNow();
+                            if (osdWin != null) air.preHide(osdWin);
+                        } else if (kind == 2) {
+                            air.restoreStockNow();
+                            if (osdWin != null) ergo.preHide(osdWin);
+                        } else {
+                            // Unrelated stock OSD: ensure SS_OSD_Window is never held transparent by a delayed exit restore.
+                            air.restoreStockNow();
+                            ergo.restoreStockNow();
+                        }
+                    } catch (Throwable ignored) { }
+                }
+                @Override protected void afterHookedMethod(Param p) {
+                    try {
+                        if (!airAllowed || !mod.enabled()) return;
+                        final int kind = classify(resolveCandidate(p));
+                        if (kind == 0) return;
+                        int r = rail;
+                        if (r != 76 && r != 94) r = 0;
+                        android.view.View osdWin = window("SS_OSD_Window", 2046);
+                        if (osdWin != null) {
+                            if (kind == 1) air.update(osdWin, r);
+                            else if (kind == 2) ergo.update(osdWin, r);
+                        }
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    if (!airAllowed) return;
+                                    int rr = rail;
+                                    if (rr != 76 && rr != 94) rr = 0;
+                                    android.view.View w = window("SS_OSD_Window", 2046);
+                                    if (w != null) {
+                                        if (kind == 1) air.update(w, rr);
+                                        else if (kind == 2) ergo.update(w, rr);
+                                    }
+                                } catch (Throwable ignored) { }
+                            }
+                        });
+                    } catch (Throwable ignored) { }
+                }
+            };
+            java.lang.reflect.Method handleShow = cls.getDeclaredMethod("handleShow");
+            handleShow.setAccessible(true);
+            hmgapi.hook.Bridge.hookMethod(handleShow, osdHook);
+            try {
+                java.lang.reflect.Method changeOsd = cls.getDeclaredMethod("W", android.view.View.class);
+                changeOsd.setAccessible(true);
+                hmgapi.hook.Bridge.hookMethod(changeOsd, osdHook);
+            } catch (NoSuchMethodException ignored) { }
+            Log.i(TAG, "RightSideOsd zero-peek hook installed (air+ergo)");
+        } catch (Throwable ignored) {
+            Log.i(TAG, "RightSideOsd zero-peek hook fallback to poll");
+        }
+    }
+
+    /**
+     * K8 1.0.82: Hook SplitScreenViewErgoSeat.aa() (showOsdView) so SS_OSD_Window is pre-hidden BEFORE
+     * RightSideOsd.handleShow() renders frame 1 (0ms peek) and mSeatPosition (1..4) is read directly.
+     */
+    private static void installErgoHook(final ModContext mod, final LoadedApp app, final Handler ui, final ErgoSeatNotice ergo) {
+        if (app == null || app.classLoader == null) return;
+        try {
+            Class<?> cls = Class.forName("com.mobis.splitscreen.right.a.d", false, app.classLoader);
+            java.lang.reflect.Method showMethod = cls.getDeclaredMethod("aa");
+            showMethod.setAccessible(true);
+            java.lang.reflect.Field posField = null;
+            try {
+                posField = cls.getDeclaredField("mSeatPosition");
+                posField.setAccessible(true);
+            } catch (NoSuchFieldException ignored) { }
+            final java.lang.reflect.Field fSeatPos = posField;
+            hmgapi.hook.Bridge.hookMethod(showMethod, new hmgapi.hook.MethodHook() {
+                @Override protected void beforeHookedMethod(Param p) {
+                    try {
+                        if (!airAllowed || !mod.enabled()) return;
+                        android.view.View osdWin = window("SS_OSD_Window", 2046);
+                        if (osdWin != null) ergo.preHide(osdWin);
+                    } catch (Throwable ignored) { }
+                }
+                @Override protected void afterHookedMethod(Param p) {
+                    try {
+                        if (!airAllowed || !mod.enabled()) return;
+                        int seatPos = -1;
+                        if (fSeatPos != null && p.thisObject != null) {
+                            Object v = fSeatPos.get(p.thisObject);
+                            if (v instanceof Integer) seatPos = ((Integer) v).intValue();
+                        }
+                        final int directPos = seatPos;
+                        int r = rail;
+                        if (r != 76 && r != 94) r = 0;
+                        android.view.View osdWin = window("SS_OSD_Window", 2046);
+                        if (osdWin != null) {
+                            ergo.update(osdWin, r, directPos);
+                        }
+                        // Post once on next frame too in case RightSideOsd attaches the child view via Handler message.
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    if (!airAllowed) return;
+                                    int rr = rail;
+                                    if (rr != 76 && rr != 94) rr = 0;
+                                    android.view.View w = window("SS_OSD_Window", 2046);
+                                    if (w != null) ergo.update(w, rr, directPos);
+                                } catch (Throwable ignored) { }
+                            }
+                        });
+                    } catch (Throwable ignored) { }
+                }
+            });
+            Log.i(TAG, "ergo zero-peek hook installed");
+        } catch (Throwable ignored) {
+            Log.i(TAG, "ergo zero-peek hook fallback to poll");
         }
     }
 

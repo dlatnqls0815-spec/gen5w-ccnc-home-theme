@@ -209,7 +209,8 @@ final class BluetoothConnectionNotice {
             }
         };
         // Top banner (design C, 2026-12-15): icon, heading over text, optional pill button on the right.
-        nextCard.setOrientation(LinearLayout.HORIZONTAL);nextCard.setGravity(Gravity.CENTER_VERTICAL);nextCard.setPadding(26,20,26,20);
+        // K8 1.0.82: extra bottom padding (26px) clears the 6px bottom timer bar so bottom text never clips.
+        nextCard.setOrientation(LinearLayout.HORIZONTAL);nextCard.setGravity(Gravity.CENTER_VERTICAL);nextCard.setPadding(26,20,26,26);
         GradientDrawable background=new GradientDrawable();UiColors.card(background,requested.light);
         background.setCornerRadius(requested.rounded?CORNER:0);nextCard.setBackground(background);
         final int iconColor=UiColors.accent(requested.light);
@@ -396,7 +397,7 @@ final class BluetoothConnectionNotice {
     /** Design C content for the air notices drawn in other hosts: icon, small heading, text. */
     static void fillBanner(LinearLayout card,View icon,String heading,String message,boolean light,boolean rounded){
         Context c=card.getContext();
-        card.setOrientation(LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(26,20,26,20);
+        card.setOrientation(LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(26,20,26,26);
         GradientDrawable bg=new GradientDrawable();UiColors.card(bg,light);bg.setCornerRadius(rounded?CORNER:0);card.setBackground(bg);
         card.addView(icon,new LinearLayout.LayoutParams(52,52));
         LinearLayout column=new LinearLayout(c);column.setOrientation(LinearLayout.VERTICAL);column.setGravity(Gravity.CENTER_VERTICAL);

@@ -506,49 +506,31 @@ final class MapMotionView extends View {
         invalidate();
     }
 
+    /**
+     * 1.0.188: 지도 위 어디에서 좌우 스와이프를 시작해도 축척/(i) 영역이 터치를 가로채지 않도록
+     * onTouchEvent는 항상 false를 반환해 WebView로 100% 통과시키고,
+     * 짧은 탭(<16px)만 HomeActivity.dispatchTouchEvent -> handlePassiveTap()으로 처리한다.
+     */
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (infoTouch(event)) return true;
-        if (!scaleVisible || scaleHit.isEmpty() || getVisibility() != VISIBLE || getAlpha() < 0.5f) {
-            return false;
-        }
+        return false;
+    }
+
+    boolean handlePassiveTap(float viewX, float viewY) {
+        if (getVisibility() != VISIBLE || getAlpha() < 0.5f) return false;
         android.view.ViewParent parent = getParent();
         if (parent instanceof View && (((View) parent).getVisibility() != VISIBLE || ((View) parent).getAlpha() < 0.5f)) {
             return false;
         }
-        int action = event.getActionMasked();
-        float x = event.getX(), y = event.getY();
-        if (action == MotionEvent.ACTION_DOWN) {
-            if (!scaleHit.contains(x, y)) return false;
-            scaleTracking = true;
-            scalePressed = true;
+        if (scaleVisible && !infoHit.isEmpty() && infoHit.contains(viewX, viewY)) {
+            removeCallbacks(infoClose);
+            infoOpen = !infoOpen;
+            if (infoOpen) postDelayed(infoClose, 4000);
             invalidate();
             return true;
         }
-        if (!scaleTracking) return false;
-        if (action == MotionEvent.ACTION_MOVE) {
-            boolean inside = scaleHit.contains(x, y);
-            if (inside != scalePressed) {
-                scalePressed = inside;
-                invalidate();
-            }
-            return true;
-        }
-        if (action == MotionEvent.ACTION_UP) {
-            boolean fire = scalePressed && scaleHit.contains(x, y);
-            scaleTracking = false;
-            if (scalePressed) {
-                scalePressed = false;
-                invalidate();
-            }
-            if (fire && scaleTapListener != null) scaleTapListener.run();
-            return true;
-        }
-        if (action == MotionEvent.ACTION_CANCEL) {
-            scaleTracking = false;
-            if (scalePressed) {
-                scalePressed = false;
-                invalidate();
-            }
+        if (scaleVisible && !scaleHit.isEmpty() && scaleHit.contains(viewX, viewY)) {
+            if (scaleTapListener != null) scaleTapListener.run();
+            invalidate();
             return true;
         }
         return false;

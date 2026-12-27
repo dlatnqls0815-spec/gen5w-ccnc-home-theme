@@ -46,10 +46,15 @@ final class AirCleaningNotice {
     private boolean hostBackgroundOwned;
     private FrameLayout blockedSource;
     private Runnable visibilityDeadline;
+    private Runnable preHideRestore;
+    private Runnable delayedRestore;
+    private View preHiddenWindow;
     private boolean stockSuppressed;
     private boolean rendered;
     private long lastDrawAt;
     private boolean exiting;
+    private static final long PREHIDE_DEADLINE_MS = 750L;
+    private static final long EXIT_RESTORE_DELAY_MS = 320L;
     private String message;
     private int inset;
     private int panelHeight;
@@ -88,6 +93,35 @@ final class AirCleaningNotice {
             }catch(Exception ignored){}catch(LinkageError ignored){}
             geometryConfig=fresh;configPending=false;
         });}catch(RuntimeException ignored){geometryConfig=null;configPending=false;}
+    }
+    /**
+     * K8 1.0.82: Called synchronously from RightSideOsd.handleShow()/W() BEFORE frame 1 renders
+     * so SS_OSD_Window is already transparent (alpha=0) with 0ms peek.
+     * Fail-closed: restores stock automatically if update() does not take ownership within 750ms.
+     */
+    void preHide(final View window){
+        if(window==null)return;
+        try{
+            cancelPreHideRestore();
+            cancelDelayedRestore();
+            hide(window);
+            preHiddenWindow=window;
+            preHideRestore=()->{
+                preHideRestore=null;
+                if(source==null && preHiddenWindow==window){
+                    preHiddenWindow=null;
+                    restoreStock();
+                }
+            };
+            window.postDelayed(preHideRestore,PREHIDE_DEADLINE_MS);
+        }catch(RuntimeException ignored){}catch(LinkageError ignored){}
+    }
+    /** K8 1.0.82: Immediately release any pending preHide/delayedRestore when an unrelated stock OSD shows. */
+    void restoreStockNow(){
+        if(source!=null)return;
+        cancelPreHideRestore();
+        cancelDelayedRestore();
+        restoreStock();
     }
     /** Existing hook entry point; all provider and file access stays on the worker. */
     void update(View window,int rightInset){
@@ -139,20 +173,23 @@ final class AirCleaningNotice {
         if(!(view instanceof FrameLayout) || !view.isShown()){
             blockedSource=null;
             if(source!=null && card!=null){
-                // The OEM OSD has ended: restore its alpha while hidden, then animate
-                // our card away. Keep the card alive across subsequent scans.
-                restoreStock();source=null;message=null;exiting=true;
+                // K8 1.0.82: Keep SS_OSD_Window hidden through RightSideOsd's ~200ms exit animation
+                // so the stock air-cleaning OSD never flashes while disappearing.
+                final View restoreTarget=stockRoot;
+                source=null;message=null;exiting=true;
                 final LinearLayout completed=card;
                 completed.animate().translationY(-(completed.getBottom()+24)).setDuration(220)
-                        .withEndAction(()->{if(card==completed && exiting)clear();}).start();
-                completed.postDelayed(()->{if(card==completed && exiting)clear();},350);
-            }else if(!exiting)clear();
+                        .withEndAction(()->{if(card==completed && exiting)finishExit(restoreTarget);}).start();
+                completed.postDelayed(()->{if(card==completed && exiting)finishExit(restoreTarget);},340);
+            }else if(!exiting){
+                if(preHideRestore==null && delayedRestore==null)clear();
+            }
             return;
         }
         FrameLayout next=(FrameLayout)view;
         // If the host cannot be safely hidden, keep only the OEM notice until
         // this OSD disappears; do not repeatedly create duplicate cards.
-        if(next==blockedSource)return;
+        if(next==blockedSource){cancelPreHideRestore();restoreStock();return;}
         ViewGroup parent=next.getParent() instanceof ViewGroup?(ViewGroup)next.getParent():next;
         if(!expectedHost(window,parent)){clear();return;}
         if(panelGeometry(parent.getWidth(),parent.getHeight(),rightInset,requestedHeight,requestedRounded)==null){clear();return;}
@@ -174,7 +211,9 @@ final class AirCleaningNotice {
                 && requestedHeight==panelHeight && requestedRounded==rounded && nextLight==light){
             suppressIfDisplayed();return;
         }
-        clear();
+        cancelPreHideRestore();
+        cancelDelayedRestore();
+        clearWithoutRestore();
         int width=geometry[2]-geometry[0],height=geometry[3]-geometry[1];
         source=next;host=parent;inset=rightInset;panelHeight=requestedHeight;rounded=requestedRounded;light=nextLight;message=text;
         rendered=false;lastDrawAt=0;
@@ -221,16 +260,22 @@ final class AirCleaningNotice {
         if(!port.attachPassive(shell,1280+geometry[0],attachY,width,height)){
             FrameLayout failed=source;clear();blockedSource=failed;return;
         }
+        // K8 1.0.82: Keep stock hidden immediately (0ms peek) once our card window is attached on a dedicated host;
+        // visibilityDeadline (750ms) guarantees fail-closed restoration if our card never draws.
+        if(isDedicatedHost(host,source)){
+            hide(window);
+            stockSuppressed=true;
+        }else{
+            restoreStock();
+        }
+        android.util.Log.i("CustomSplitNotice","air osd attached y="+attachY+" w="+width+" h="+height);
         card.setTranslationY(-height);
         card.animate().translationY(0).setDuration(240).start();
         final FrameLayout candidate=source;
         visibilityDeadline=()->{
-            if(source==candidate && !stockSuppressed){blockedSource=candidate;clear();}
+            if(source==candidate && (!rendered || !stockSuppressed)){blockedSource=candidate;clear();}
         };
-        card.postDelayed(visibilityDeadline,750);
-        // Do not hide the stock OSD until our replacement has a visible on-screen area.
-        // The next scan retries this if the overlay is not yet attached.
-        suppressIfDisplayed();
+        card.postDelayed(visibilityDeadline,PREHIDE_DEADLINE_MS);
     }
 
     /** K8 1.0.81: accepts both K8 (640x720 at x=1280) and ECOUI (644x720 at x=1276) SS_OSD_Window. */
@@ -252,37 +297,40 @@ final class AirCleaningNotice {
         return !themeKnown?-1:(themeEnabled&&mediaBottom?635:720);
     }
 
+    private static boolean isDedicatedHost(ViewGroup host,FrameLayout source){
+        if(host==null || source==null)return false;
+        if(host==source)return true;
+        int osdId=host.getResources().getIdentifier("osd_view","id","com.mobis.splitscreen.right");
+        if(osdId==0 || host.getId()!=osdId)return false;
+        boolean found=false;
+        for(int i=0;i<host.getChildCount();i++){
+            View ch=host.getChildAt(i);
+            if(ch==source)found=true;
+            else if(ch.getVisibility()==View.VISIBLE)return false;
+        }
+        return found;
+    }
+
     private void suppressIfDisplayed(){
         Rect bounds=new Rect();
         long now=SystemClock.elapsedRealtime();
         // Keep the overlay participating in drawing while it replaces OEM
         // content. A stale first draw must not hide stock indefinitely.
         if(card!=null && rendered)card.invalidate();
-        if(card==null || host==null || source==null || !rendered || !host.isShown()
-                || now<lastDrawAt || now-lastDrawAt>1200
-                || !card.isAttachedToWindow() || card.getVisibility()!=View.VISIBLE || card.getAlpha()<=0f
-                || !card.getGlobalVisibleRect(bounds) || bounds.isEmpty()
-                || bounds.right-bounds.left<Math.min(card.getWidth(),120)
-                || Math.abs(card.getTranslationY())>card.getHeight()-60){
+        if(card==null || host==null || source==null || !host.isShown()
+                || !card.isAttachedToWindow() || card.getVisibility()!=View.VISIBLE || card.getAlpha()<=0f){
             if(stockSuppressed){FrameLayout failed=source;clear();blockedSource=failed;}
             else restoreStock();
             return;
         }
-        // The card is in its own window, so the whole stock OSD window goes transparent.
-        // Only when this window shows nothing but the air-cleaning OSD: another OSD sharing it stays visible.
-        int osdId=host.getResources().getIdentifier("osd_view","id","com.mobis.splitscreen.right");
-        boolean dedicated=host==source;
-        if(!dedicated && osdId!=0 && host.getId()==osdId){
-            dedicated=true;
-            boolean found=false;
-            for(int i=0;i<host.getChildCount();i++){
-                View ch=host.getChildAt(i);
-                if(ch==source)found=true;
-                else if(ch.getVisibility()==View.VISIBLE){dedicated=false;break;}
-            }
-            if(!found)dedicated=false;
+        if(rendered && (now<lastDrawAt || now-lastDrawAt>1200
+                || !card.getGlobalVisibleRect(bounds) || bounds.isEmpty()
+                || bounds.right-bounds.left<Math.min(card.getWidth(),120))){
+            if(stockSuppressed){FrameLayout failed=source;clear();blockedSource=failed;}
+            else restoreStock();
+            return;
         }
-        if(stockRoot==null || !dedicated){FrameLayout unsupported=source;clear();blockedSource=unsupported;return;}
+        if(stockRoot==null || !isDedicatedHost(host,source)){FrameLayout unsupported=source;clear();blockedSource=unsupported;return;}
         hide(stockRoot);
         stockSuppressed=true;
     }
@@ -353,7 +401,36 @@ final class AirCleaningNotice {
             for(int i=0;i<group.getChildCount();i++)collect(group.getChildAt(i),lines);
         }
     }
-    void clear(){
+    private void cancelPreHideRestore(){
+        if(preHideRestore!=null && preHiddenWindow!=null){
+            try{preHiddenWindow.removeCallbacks(preHideRestore);}catch(RuntimeException ignored){}catch(LinkageError ignored){}
+        }
+        preHideRestore=null;preHiddenWindow=null;
+    }
+
+    private void cancelDelayedRestore(){
+        if(delayedRestore!=null && stockRoot!=null){
+            try{stockRoot.removeCallbacks(delayedRestore);}catch(RuntimeException ignored){}catch(LinkageError ignored){}
+        }
+        delayedRestore=null;
+    }
+
+    private void finishExit(final View restoreTarget){
+        clearWithoutRestore();
+        if(restoreTarget!=null){
+            delayedRestore=()->{
+                delayedRestore=null;
+                if(source==null)restoreStock();
+            };
+            try{restoreTarget.postDelayed(delayedRestore,EXIT_RESTORE_DELAY_MS);}
+            catch(RuntimeException ignored){restoreStock();}
+            catch(LinkageError ignored){restoreStock();}
+        }else{
+            restoreStock();
+        }
+    }
+
+    private void clearWithoutRestore(){
         if(card!=null){
             try { if(visibilityDeadline!=null)card.removeCallbacks(visibilityDeadline); } catch(RuntimeException ignored) { } catch(LinkageError ignored) { }
             try { card.animate().cancel(); } catch(RuntimeException ignored) { } catch(LinkageError ignored) { }
@@ -364,8 +441,14 @@ final class AirCleaningNotice {
         }
         if(port!=null && shell!=null){try{port.remove(shell);}catch(RuntimeException ignored){}catch(LinkageError ignored){}}
         shell=null;port=null;
+        host=null;source=null;card=null;body=null;message=null;rendered=false;lastDrawAt=0;exiting=false;visibilityDeadline=null;
+    }
+
+    void clear(){
+        cancelPreHideRestore();
+        cancelDelayedRestore();
+        clearWithoutRestore();
         restoreStock();
         stockRoot=null;
-        host=null;source=null;card=null;body=null;message=null;rendered=false;lastDrawAt=0;exiting=false;visibilityDeadline=null;
     }
 }

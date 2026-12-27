@@ -699,14 +699,58 @@ public class HomeActivity extends Activity {
         uiHandler.postDelayed(warmBarWhenIdle, Math.max(850L, barWarmupAfter - SystemClock.uptimeMillis()));
     }
 
+    private float homeTouchDownX, homeTouchDownY;
+    private boolean homeTouchOnMap, homeTouchDragged;
+    private final int[] mapLocBuf = new int[2];
+
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         int action = event.getActionMasked();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             touchingHome = true;
+            homeTouchDownX = event.getRawX();
+            homeTouchDownY = event.getRawY();
+            homeTouchDragged = false;
+            homeTouchOnMap = false;
+            if (mapSlot != null && mapSlot.getVisibility() == View.VISIBLE && mapSlot.getAlpha() > 0.5f
+                    && mapSlot.getWidth() > 0 && mapSlot.getHeight() > 0) {
+                mapSlot.getLocationOnScreen(mapLocBuf);
+                float rx = homeTouchDownX - mapLocBuf[0], ry = homeTouchDownY - mapLocBuf[1];
+                if (rx >= 0 && rx <= mapSlot.getWidth() && ry >= 0 && ry <= mapSlot.getHeight()) {
+                    homeTouchOnMap = true;
+                }
+            }
             if (barWarmupAfter != 0) uiHandler.removeCallbacks(warmBarWhenIdle);
+        } else if (action == android.view.MotionEvent.ACTION_MOVE) {
+            float dx = Math.abs(event.getRawX() - homeTouchDownX);
+            float dy = Math.abs(event.getRawY() - homeTouchDownY);
+            if (!homeTouchDragged && (dx > 10f || dy > 10f)) {
+                homeTouchDragged = true;
+                // 1.0.188: 지도 위 가로 스와이프 시작 즉시 2D 지도 30fps invalidate를 멈춰 KitKat 전체 창 재그리기 버벅임 차단.
+                if (homeTouchOnMap && dx >= dy && map2dView != null) {
+                    map2dView.setSwipePaused(true);
+                }
+            }
         } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+            boolean wasMapTap = action == android.view.MotionEvent.ACTION_UP && homeTouchOnMap && !homeTouchDragged
+                && Math.abs(event.getRawX() - homeTouchDownX) < 16f && Math.abs(event.getRawY() - homeTouchDownY) < 16f;
             touchingHome = false;
+            homeTouchOnMap = false;
+            homeTouchDragged = false;
             if (barWarmupAfter != 0) scheduleBarWarmup();
+            if (map2dView != null && mapLiveVisible && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE) {
+                map2dView.setSwipePaused(false);
+            }
+            if (wasMapTap && mapMotion != null && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE) {
+                mapSlot.getLocationOnScreen(mapLocBuf);
+                float mx = event.getRawX() - mapLocBuf[0], my = event.getRawY() - mapLocBuf[1];
+                if (mapMotion.handlePassiveTap(mx, my)) {
+                    // Cancel WebView tap so tapping scale/(i) does not also open Navi.
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
+                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                    try { super.dispatchTouchEvent(cancel); } finally { cancel.recycle(); }
+                    return true;
+                }
+            }
         }
         return super.dispatchTouchEvent(event);
     }
@@ -3793,18 +3837,24 @@ public class HomeActivity extends Activity {
         }
 
         private void applyMapLiveVisibility() {
-            if (mapSlot.getVisibility() != View.VISIBLE) return;
+            if (mapSlot.getVisibility() == View.GONE) return;
             if (mapFade != null && mapFade.isRunning() && mapLiveVisible && !mapRevealWait) {
+                if (mapSlot.getVisibility() != View.VISIBLE) mapSlot.setVisibility(View.VISIBLE);
                 mapSlot.setTranslationX(mapTranslationX);   // 경계만 다시 온 것: 나타나는 페이드를 끊지 않는다
                 return;
             }
             cancelMapFade();
             if (mapLiveVisible) {
+                if (mapSlot.getVisibility() != View.VISIBLE) mapSlot.setVisibility(View.VISIBLE);
                 mapSlot.setTranslationX(mapTranslationX);
                 mapSlot.setAlpha(mapRevealWait ? 0f : 1f);
+                if (map2dView != null) map2dView.setSwipePaused(false);
             } else {
+                // 1.0.188: 스와이프·전환 중 INVISIBLE + swipePaused=true로 2D 지도 30fps 재그리기를 완전히 정지시킨다.
+                if (map2dView != null) map2dView.setSwipePaused(true);
                 mapSlot.setAlpha(0f);
                 mapSlot.setTranslationX(-(web.getWidth() + 200f));
+                mapSlot.setVisibility(View.INVISIBLE);
             }
             if (mapOverspeed != null) {
                 mapOverspeed.setHostActive(activityResumed && hasWindowFocus()
