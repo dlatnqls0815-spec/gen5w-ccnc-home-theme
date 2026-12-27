@@ -25,11 +25,15 @@ SIM_HTML = r"""<!DOCTYPE html>
   .stage-wrap {
     position: relative; width: 1280px; height: 480px; border-radius: 12px; overflow: hidden;
     border: 2px solid #293245; box-shadow: 0 18px 42px rgba(0,0,0,0.65); background: #000;
+    transition: width 0.2s ease;
   }
+  .stage-wrap.screen-8in { width: 853px; height: 480px; }
   .stage-scale {
     width: 1920px; height: 720px; transform: scale(0.6666667); transform-origin: top left; position: relative;
   }
+  .stage-wrap.screen-8in .stage-scale { width: 1280px; height: 720px; }
   #theme-frame { width: 1920px; height: 720px; border: 0; display: block; background: #000; }
+  .stage-wrap.screen-8in #theme-frame { width: 1280px; height: 720px; }
   /* 우측 상단 팝업 오버레이 (1920x720 실차 좌표 동일: x=1304, y=95, w=592) */
   #notice-stack {
     position: absolute; top: 95px; right: 24px; width: 592px; display: flex; flex-direction: column; gap: 10px;
@@ -136,6 +140,7 @@ SIM_HTML = r"""<!DOCTYPE html>
         <button class="teal" onclick="toggleRecirc()">내기/외기</button>
         <button class="warm" onclick="toggleDayNight()">주간/야간</button>
         <button onclick="nextSkin()">테마 변경</button>
+        <button class="sky" id="size-btn" onclick="toggleScreenSize()">8인치 보기</button>
       </div>
     </div>
   </div>
@@ -252,6 +257,13 @@ SIM_HTML = r"""<!DOCTYPE html>
       else if (w && w.localStorage) { w.localStorage.setItem('k8_art_skin', sk); w.location.reload(); }
     } catch (e) {}
     document.getElementById('cli-st').textContent = `테마: ${skinNames[state.skinIdx]}`;
+  }
+  function toggleScreenSize() {
+    state.is8in = !state.is8in;
+    const wrap = document.querySelector('.stage-wrap');
+    wrap.classList.toggle('screen-8in', state.is8in);
+    document.getElementById('size-btn').textContent = state.is8in ? '12.3인치 보기' : '8인치 보기';
+    document.getElementById('cli-st').textContent = state.is8in ? '8인치 (1280×720, 16:9)' : '12.3인치 (1920×720)';
   }
 </script>
 </body>

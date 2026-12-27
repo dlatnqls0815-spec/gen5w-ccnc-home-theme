@@ -227,7 +227,9 @@ class K8DualSimPanel:
         mr3 = tk.Frame(f_map, bg="#1c222e")
         mr3.pack(fill="x")
         for label, key in [("기본", "none"), ("이니셜D", "initiald"), ("시티팝", "citypop"), ("치즈냥", "cheesecat"), ("카피바라", "capybara"), ("크리스마스", "christmas")]:
-            self._mk_btn(mr3, label, lambda k=key, lb=label: self.set_theme(k, lb), bg="#334155", w=10).pack(side="left", padx=3)
+            self._mk_btn(mr3, label, lambda k=key, lb=label: self.set_theme(k, lb), bg="#334155", w=9).pack(side="left", padx=2)
+        self._mk_btn(mr3, "12.3인치", lambda: self.set_screen_size(1920, 720, "12.3인치 (1920×720)"), bg="#0f766e", w=9).pack(side="left", padx=3)
+        self._mk_btn(mr3, "8인치(16:9)", lambda: self.set_screen_size(1280, 720, "8인치 (1280×720)"), bg="#0284c7", w=11).pack(side="left", padx=2)
 
         self.log_var = tk.StringVar(value="준비됨 — 기본은 고속 x86 모드입니다. 순정 앱 확인이 필요하면 위에서 [순정 5W 펌웨어]를 선택하세요.")
         tk.Label(
@@ -525,18 +527,48 @@ class K8DualSimPanel:
             cmd = (
                 "mkdir -p /data/data/io.github.k8home/files/map2d && "
                 "mv /data/local/tmp/k8map2d.pack /data/data/io.github.k8home/files/map2d/k8map2d.pack && "
-                "chmod 700 /data/data/io.github.k8home/files/map2d && "
-                "chmod 600 /data/data/io.github.k8home/files/map2d/k8map2d.pack"
+                "chmod 755 /data/data/io.github.k8home/files /data/data/io.github.k8home/files/map2d && "
+                "chmod 644 /data/data/io.github.k8home/files/map2d/k8map2d.pack"
             )
             if uid:
-                cmd += f" && chown -R {uid}:{uid} /data/data/io.github.k8home/files"
+                cmd += f" && chown {uid}.{uid} /data/data/io.github.k8home/files /data/data/io.github.k8home/files/map2d /data/data/io.github.k8home/files/map2d/k8map2d.pack"
             self.shell_cmd(cmd, timeout=20)
+            self._enable_map2d_pref(uid)
             self.shell_cmd("am force-stop io.github.k8home")
             time.sleep(0.5)
             self.shell_cmd("am start -n io.github.k8home/com.android.launcher3.view.Launcher")
             time.sleep(1.5)
             self._send_gps(37.56493, 126.97721, 0)
-            self._set_log("2D 지도 팩 설치 완료! 홈 화면에 실제 한국 지도가 표시됩니다.")
+            self._set_log("2D 지도 팩 설치 및 2D 지도 켜기 완료! 홈 화면에 실제 한국 지도가 표시됩니다.")
+        self._bg(work)
+
+    def _enable_map2d_pref(self, uid: str):
+        _, cur = self.shell_cmd("cat /data/data/io.github.k8home/shared_prefs/theme.xml 2>/dev/null")
+        if 'name="home_map_2d"' in cur and 'value="true"' in cur:
+            return
+        if "</map>" in cur:
+            nxt = re.sub(r'<boolean name="home_map_2d"[^/]*/>', "", cur).replace("</map>", '<boolean name="home_map_2d" value="true" /></map>')
+        else:
+            nxt = '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="home_map_2d" value="true" /></map>'
+        tmp = Path(tempfile.gettempdir()) / "k8_theme_panel.xml"
+        tmp.write_text(nxt.strip(), encoding="utf-8")
+        self.run_adb("push", str(tmp), "/data/local/tmp/theme.xml", timeout=15)
+        c = "mkdir -p /data/data/io.github.k8home/shared_prefs && mv /data/local/tmp/theme.xml /data/data/io.github.k8home/shared_prefs/theme.xml && chmod 660 /data/data/io.github.k8home/shared_prefs/theme.xml"
+        if uid:
+            c += f" && chown {uid}.{uid} /data/data/io.github.k8home/shared_prefs /data/data/io.github.k8home/shared_prefs/theme.xml"
+        self.shell_cmd(c, timeout=15)
+
+    def set_screen_size(self, w: int, h: int, label: str):
+        if not self._ensure_connected():
+            return
+        def work():
+            self.shell_cmd(f"wm size {w}x{h}")
+            self.shell_cmd("am force-stop io.github.k8home")
+            time.sleep(0.6)
+            self.shell_cmd("am start -n io.github.k8home/com.android.launcher3.view.Launcher")
+            time.sleep(1.2)
+            self._send_gps(37.56880, 126.97721, 0)
+            self._set_log(f"화면 크기 전환 완료: {label}")
         self._bg(work)
 
     def toggle_drive(self):

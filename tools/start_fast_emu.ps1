@@ -101,10 +101,34 @@ if (-not ($hasPack -match 'k8map2d\.pack')) {
         & $adb -s $serial push $tmpPack /data/local/tmp/k8map2d.pack 2>$null | Out-Null
         $uidLine = (& $adb -s $serial shell "dumpsys package io.github.k8home" 2>$null | Out-String)
         $uid = if ($uidLine -match 'userId=(\d+)') { $Matches[1] } else { '' }
-        $copyCmd = "mkdir -p /data/data/io.github.k8home/files/map2d && mv /data/local/tmp/k8map2d.pack /data/data/io.github.k8home/files/map2d/k8map2d.pack && chmod 700 /data/data/io.github.k8home/files/map2d && chmod 600 /data/data/io.github.k8home/files/map2d/k8map2d.pack"
-        if ($uid) { $copyCmd += " && chown -R ${uid}:${uid} /data/data/io.github.k8home/files" }
+        $copyCmd = "mkdir -p /data/data/io.github.k8home/files/map2d && mv /data/local/tmp/k8map2d.pack /data/data/io.github.k8home/files/map2d/k8map2d.pack && chmod 755 /data/data/io.github.k8home/files /data/data/io.github.k8home/files/map2d && chmod 644 /data/data/io.github.k8home/files/map2d/k8map2d.pack"
+        if ($uid) { $copyCmd += " && chown ${uid}.${uid} /data/data/io.github.k8home/files /data/data/io.github.k8home/files/map2d /data/data/io.github.k8home/files/map2d/k8map2d.pack" }
         & $adb -s $serial shell $copyCmd 2>$null | Out-Null
         Write-Host '2D 지도 팩 설치 완료!'
+    }
+}
+
+# Ensure theme.xml enables home_map_2d=true when k8map2d.pack is present
+$hasPackNow = (& $adb -s $serial shell "ls /data/data/io.github.k8home/files/map2d/k8map2d.pack 2>/dev/null" 2>$null | Out-String).Trim()
+if ($hasPackNow -match 'k8map2d\.pack') {
+    $themeXml = (& $adb -s $serial shell "cat /data/data/io.github.k8home/shared_prefs/theme.xml 2>/dev/null" 2>$null | Out-String)
+    if ($themeXml -notmatch 'name="home_map_2d"\s+value="true"') {
+        & $adb -s $serial root 2>$null | Out-Null
+        $uidLine2 = (& $adb -s $serial shell "dumpsys package io.github.k8home" 2>$null | Out-String)
+        $uid2 = if ($uidLine2 -match 'userId=(\d+)') { $Matches[1] } else { '' }
+        & $adb -s $serial shell "am force-stop io.github.k8home" 2>$null | Out-Null
+        if ($themeXml -match '</map>') {
+            $newXml = $themeXml -replace '<boolean name="home_map_2d"[^/]*/>', ''
+            $newXml = $newXml -replace '</map>', '    <boolean name="home_map_2d" value="true" /></map>'
+        } else {
+            $newXml = '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="home_map_2d" value="true" /></map>'
+        }
+        $tmpXml = Join-Path $env:TEMP 'k8_theme_map2d.xml'
+        [IO.File]::WriteAllText($tmpXml, $newXml.Trim(), [Text.Encoding]::UTF8)
+        & $adb -s $serial push $tmpXml /data/local/tmp/theme.xml 2>$null | Out-Null
+        $xmlCmd = "mkdir -p /data/data/io.github.k8home/shared_prefs && mv /data/local/tmp/theme.xml /data/data/io.github.k8home/shared_prefs/theme.xml && chmod 660 /data/data/io.github.k8home/shared_prefs/theme.xml"
+        if ($uid2) { $xmlCmd += " && chown ${uid2}.${uid2} /data/data/io.github.k8home/shared_prefs /data/data/io.github.k8home/shared_prefs/theme.xml" }
+        & $adb -s $serial shell $xmlCmd 2>$null | Out-Null
     }
 }
 
