@@ -81,8 +81,36 @@ if ($Apk -and (Test-Path $Apk)) {
     }
 }
 
-# Disable animations for snappy response & inject initial Seoul GPS fix
+# Ensure 2D map pack (k8map2d.pack) is installed in emulator app storage so Home 2D map renders immediately
+$hasPack = (& $adb -s $serial shell "ls /data/data/io.github.k8home/files/map2d/k8map2d.pack 2>/dev/null" 2>$null | Out-String).Trim()
+if (-not ($hasPack -match 'k8map2d\.pack')) {
+    $packCandidates = @(
+        'D:\AI 통합\네메시스\research\k8-ccnc-home-theme\deliverables\검수전\지도자료-USB\K8Home\map2d\k8map2d.pack',
+        'E:\K8Home\map2d\k8map2d.pack',
+        'D:\AI 통합\네메시스\research\k8-ccnc-home-theme\private\map4\k8map2d.pack'
+    )
+    $srcPack = $packCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($srcPack) {
+        Write-Host "2D 지도 팩(172MB) 복사 중: $srcPack ..."
+        & $adb -s $serial root 2>$null | Out-Null
+        Start-Sleep -Seconds 1
+        $tmpPack = Join-Path $env:TEMP 'k8map2d_fast.pack'
+        if (-not (Test-Path $tmpPack) -or (Get-Item $tmpPack).Length -ne (Get-Item $srcPack).Length) {
+            Copy-Item -LiteralPath $srcPack -Destination $tmpPack -Force
+        }
+        & $adb -s $serial push $tmpPack /data/local/tmp/k8map2d.pack 2>$null | Out-Null
+        $uidLine = (& $adb -s $serial shell "dumpsys package io.github.k8home" 2>$null | Out-String)
+        $uid = if ($uidLine -match 'userId=(\d+)') { $Matches[1] } else { '' }
+        $copyCmd = "mkdir -p /data/data/io.github.k8home/files/map2d && mv /data/local/tmp/k8map2d.pack /data/data/io.github.k8home/files/map2d/k8map2d.pack && chmod 700 /data/data/io.github.k8home/files/map2d && chmod 600 /data/data/io.github.k8home/files/map2d/k8map2d.pack"
+        if ($uid) { $copyCmd += " && chown -R ${uid}:${uid} /data/data/io.github.k8home/files" }
+        & $adb -s $serial shell $copyCmd 2>$null | Out-Null
+        Write-Host '2D 지도 팩 설치 완료!'
+    }
+}
+
+# Disable animations for snappy response & inject initial Seoul Sejong-daero GPS fix
 & $adb -s $serial shell "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0" 2>$null | Out-Null
-& $adb -s $serial shell "am broadcast -a com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED --ef com.hkmc.telematics.gis.extra.LAT 37.5665 --ef com.hkmc.telematics.gis.extra.LON 126.9780 --ei com.hkmc.telematics.gis.extra.HEADING 15 >/dev/null 2>&1" 2>$null | Out-Null
-& $adb -s $serial shell am start -n io.github.k8home/com.android.launcher3.view.Launcher 2>$null | Out-Null
+& $adb -s $serial shell "am start -n io.github.k8home/com.android.launcher3.view.Launcher" 2>$null | Out-Null
+Start-Sleep -Seconds 1
+& $adb -s $serial shell "am broadcast -a com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED --es com.hkmc.telematics.gis.extra.LAT 37.564930 --es com.hkmc.telematics.gis.extra.LON 126.977210 --ei com.hkmc.telematics.gis.extra.HEADING 0 >/dev/null 2>&1" 2>$null | Out-Null
 Write-Host 'K8 ccNC 홈 실행 완료!'

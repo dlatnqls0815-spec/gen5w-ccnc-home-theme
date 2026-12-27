@@ -5,12 +5,60 @@
 에르고 모션 시트, 무중력 시트(운전석·조수석), 공기청정, 공조 버튼을 직접 눌러 시험할 수 있습니다.
 """
 import datetime
+import math
 import os
+import re
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import tkinter as tk
 from pathlib import Path
+
+# 실제 서울 세종대로(북향) -> 세종로 사거리 우회전 -> 종로(동향) OSM 실도로 좌표 (emu_map2d.cjs 동일)
+SIM_ROUTE_PATH = [
+    (37.56104, 126.97588), (37.56376, 126.97690), (37.56398, 126.97698), (37.56493, 126.97721),
+    (37.56725, 126.97724), (37.56961, 126.97721), (37.56982, 126.97721), (37.57014, 126.97721),
+    (37.57014, 126.97755), (37.57013, 126.98121), (37.57013, 126.98224),
+]
+SIM_TURN_IDX = 7
+SIM_LEFT_AFTER = 507
+MAP_PACK_CANDIDATES = [
+    Path(r"D:\AI 통합\네메시스\research\k8-ccnc-home-theme\deliverables\검수전\지도자료-USB\K8Home\map2d\k8map2d.pack"),
+    Path(r"E:\K8Home\map2d\k8map2d.pack"),
+    Path(r"D:\AI 통합\네메시스\research\k8-ccnc-home-theme\private\map4\k8map2d.pack"),
+]
+
+
+def _seg_meters(a, b):
+    k = math.pi / 180.0
+    x = (b[1] - a[1]) * k * math.cos((a[0] + b[0]) * 0.5 * k)
+    y = (b[0] - a[0]) * k
+    return math.hypot(x, y) * 6371000.0
+
+
+def _seg_bearing(a, b):
+    k = math.pi / 180.0
+    x = (b[1] - a[1]) * math.cos((a[0] + b[0]) * 0.5 * k)
+    y = b[0] - a[0]
+    return int(round((math.degrees(math.atan2(x, y)) + 360.0) % 360.0)) % 360
+
+
+SIM_CUM = [0.0]
+for _i in range(1, len(SIM_ROUTE_PATH)):
+    SIM_CUM.append(SIM_CUM[-1] + _seg_meters(SIM_ROUTE_PATH[_i - 1], SIM_ROUTE_PATH[_i]))
+
+
+def _route_point(dist_m):
+    for i in range(1, len(SIM_ROUTE_PATH)):
+        if dist_m <= SIM_CUM[i]:
+            span = max(0.001, SIM_CUM[i] - SIM_CUM[i - 1])
+            t = (dist_m - SIM_CUM[i - 1]) / span
+            a, b = SIM_ROUTE_PATH[i - 1], SIM_ROUTE_PATH[i]
+            return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, _seg_bearing(a, b)
+    a, b = SIM_ROUTE_PATH[-2], SIM_ROUTE_PATH[-1]
+    return b[0], b[1], _seg_bearing(a, b)
 
 REPO = Path(__file__).resolve().parents[1]
 FAST_PS1 = REPO / "tools" / "start_fast_emu.ps1"
@@ -26,7 +74,7 @@ class K8DualSimPanel:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("K8 5W 시뮬레이터 컨트롤러 (고속 x86 + 순정 5W 겸용)")
-        self.root.geometry("860x555+40+490")
+        self.root.geometry("880x710+40+340")
         self.root.configure(bg="#141820")
         self.root.resizable(False, False)
 
@@ -40,6 +88,11 @@ class K8DualSimPanel:
         self.blower = 3
         self.auto_on = True
         self.recirc_on = False
+        self.driving = False
+        self.drive_kmh = 45
+        self.guiding = True
+        self.day_mode = False
+        self.cur_theme = "citypop"
 
         self._build_ui()
         self._poll_status()
@@ -147,6 +200,34 @@ class K8DualSimPanel:
         self._mk_btn(row3, "내기 / 외기 전환", self.toggle_recirc, bg="#0f766e", w=15).pack(side="left", padx=3)
         self._mk_btn(row3, "터널 외부공기 차단 팝업", self.send_tunnel, bg="#0369a1", w=21).pack(side="left", padx=3)
         self._mk_btn(row3, "공조 팝업 열기", self.open_climate_bar, bg="#475569", w=15).pack(side="left", padx=3)
+
+        # 5. 2D 지도 주행 시뮬레이션 & 테마 6종
+        f_map = self._section(body, "5. 2D 지도 주행 시뮬레이션 (실도로 주행 · 경로선 · 속도 축척 · 테마 6종)")
+        mr1 = tk.Frame(f_map, bg="#1c222e")
+        mr1.pack(fill="x", pady=(0, 6))
+        self.drive_btn = self._mk_btn(mr1, "▶ 주행 시작", self.toggle_drive, bg="#15803d", w=13)
+        self.drive_btn.pack(side="left", padx=3)
+        self._mk_btn(mr1, "경로선 ON/OFF", self.toggle_guiding, bg="#0369a1", w=13).pack(side="left", padx=3)
+        self._mk_btn(mr1, "정차(0)", lambda: self.set_speed(0), bg="#475569", w=7).pack(side="left", padx=2)
+        self._mk_btn(mr1, "시내(45)", lambda: self.set_speed(45), bg="#334155", w=8).pack(side="left", padx=2)
+        self._mk_btn(mr1, "간선(65)", lambda: self.set_speed(65), bg="#334155", w=8).pack(side="left", padx=2)
+        self._mk_btn(mr1, "고속(100)", lambda: self.set_speed(100), bg="#334155", w=9).pack(side="left", padx=2)
+        self._mk_btn(mr1, "지도 팩 넣기", self.install_map_pack, bg="#b45309", w=12).pack(side="left", padx=3)
+
+        mr2 = tk.Frame(f_map, bg="#1c222e")
+        mr2.pack(fill="x", pady=(0, 6))
+        self._mk_btn(mr2, "서울시청", lambda: self.jump_spot("서울 시청", 37.56493, 126.97721, 0), bg="#1e3a8a", w=9).pack(side="left", padx=3)
+        self._mk_btn(mr2, "강남역", lambda: self.jump_spot("강남역", 37.49790, 127.02760, 0), bg="#1e3a8a", w=8).pack(side="left", padx=3)
+        self._mk_btn(mr2, "부산서면", lambda: self.jump_spot("부산 서면", 35.15770, 129.05960, 30), bg="#1e3a8a", w=9).pack(side="left", padx=3)
+        self._mk_btn(mr2, "포항", lambda: self.jump_spot("포항", 36.03990, 129.36400, 20), bg="#1e3a8a", w=7).pack(side="left", padx=3)
+        self._mk_btn(mr2, "주간 / 야간", self.toggle_day_night, bg="#7c3aed", w=11).pack(side="left", padx=4)
+        self.map_lbl = tk.Label(mr2, text="대기 (속도 45km/h · 경로선 ON)", fg="#38bdf8", bg="#1c222e", font=("맑은 고딕", 9, "bold"))
+        self.map_lbl.pack(side="left", padx=6)
+
+        mr3 = tk.Frame(f_map, bg="#1c222e")
+        mr3.pack(fill="x")
+        for label, key in [("기본", "none"), ("이니셜D", "initiald"), ("시티팝", "citypop"), ("치즈냥", "cheesecat"), ("카피바라", "capybara"), ("크리스마스", "christmas")]:
+            self._mk_btn(mr3, label, lambda k=key, lb=label: self.set_theme(k, lb), bg="#334155", w=10).pack(side="left", padx=3)
 
         self.log_var = tk.StringVar(value="준비됨 — 기본은 고속 x86 모드입니다. 순정 앱 확인이 필요하면 위에서 [순정 5W 펌웨어]를 선택하세요.")
         tk.Label(
@@ -407,6 +488,162 @@ class K8DualSimPanel:
         self._bg(lambda: (
             self.shell_cmd("input swipe 960 705 960 500 180"),
             self._set_log("하단 공조 팝업 열기 스와이프 전송 완료"),
+        ))
+
+    # ── 5. 2D 지도 주행 시뮬레이션 ──
+    def _send_gps(self, lat: float, lon: float, hd: int):
+        gis = "com.hkmc.telematics.gis.extra."
+        self.shell_cmd(
+            f"am broadcast -a com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED "
+            f"--es {gis}LAT {lat:.6f} --es {gis}LON {lon:.6f} --ei {gis}HEADING {int(hd) % 360}"
+        )
+
+    def _update_map_status(self):
+        st = "주행 중" if self.driving else "대기"
+        g = "ON" if self.guiding else "OFF"
+        dn = "주간" if self.day_mode else "야간"
+        self.root.after(0, lambda: self.map_lbl.config(text=f"{st} ({self.drive_kmh}km/h · 경로선 {g} · {dn})"))
+
+    def install_map_pack(self):
+        if not self._ensure_connected():
+            return
+        src = next((p for p in MAP_PACK_CANDIDATES if p.is_file()), None)
+        if not src:
+            self._set_log("PC에서 k8map2d.pack(172MB) 파일을 찾지 못했습니다.")
+            return
+        def work():
+            self._set_log(f"2D 지도 팩(172MB) 복사 중... ({src.name})")
+            self.run_adb("root", timeout=10)
+            time.sleep(0.8)
+            tmp = Path(tempfile.gettempdir()) / "k8map2d_panel.pack"
+            if not tmp.is_file() or tmp.stat().st_size != src.stat().st_size:
+                shutil.copyfile(src, tmp)
+            self.run_adb("push", str(tmp), "/data/local/tmp/k8map2d.pack", timeout=90)
+            _, pkg_dump = self.shell_cmd("dumpsys package io.github.k8home", timeout=15)
+            m = re.search(r"userId=(\d+)", pkg_dump)
+            uid = m.group(1) if m else ""
+            cmd = (
+                "mkdir -p /data/data/io.github.k8home/files/map2d && "
+                "mv /data/local/tmp/k8map2d.pack /data/data/io.github.k8home/files/map2d/k8map2d.pack && "
+                "chmod 700 /data/data/io.github.k8home/files/map2d && "
+                "chmod 600 /data/data/io.github.k8home/files/map2d/k8map2d.pack"
+            )
+            if uid:
+                cmd += f" && chown -R {uid}:{uid} /data/data/io.github.k8home/files"
+            self.shell_cmd(cmd, timeout=20)
+            self.shell_cmd("am force-stop io.github.k8home")
+            time.sleep(0.5)
+            self.shell_cmd("am start -n io.github.k8home/com.android.launcher3.view.Launcher")
+            time.sleep(1.5)
+            self._send_gps(37.56493, 126.97721, 0)
+            self._set_log("2D 지도 팩 설치 완료! 홈 화면에 실제 한국 지도가 표시됩니다.")
+        self._bg(work)
+
+    def toggle_drive(self):
+        if self.driving:
+            self.driving = False
+            self.drive_btn.config(text="▶ 주행 시작", bg="#15803d")
+            self._update_map_status()
+            self._set_log("지도 주행 시뮬레이션을 멈췄습니다.")
+            return
+        if not self._ensure_connected():
+            return
+        self.driving = True
+        self.drive_btn.config(text="■ 주행 정지", bg="#b91c1c")
+        self._update_map_status()
+        self._set_log("서울 세종대로 → 세종로사거리 우회전 → 종로 실도로 주행 시뮬레이션 시작!")
+        self._bg(self._drive_loop)
+
+    def _drive_loop(self):
+        total = SIM_CUM[-1]
+        turn_d = SIM_CUM[SIM_TURN_IDX]
+        dist = 0.0
+        step = 0
+        self.shell_cmd(f"am start -n io.github.k8home/.HomeActivity --ei emu_fake_speed {self.drive_kmh} --ez emu_map2d_snap true")
+        while self.driving and self.connected:
+            lat, lon, hd = _route_point(dist)
+            self._send_gps(lat, lon, hd)
+            if self.guiding:
+                left = int(round(turn_d - dist))
+                if step % 3 == 0:
+                    if left > 0:
+                        tlist = f"L 3;2,0,180,종로;1,{SIM_LEFT_AFTER},270,우정국로;115,150,-1,"
+                        self.shell_cmd(f"am start -n io.github.k8home/.HomeActivity --ei emu_turn_ico 2 --ei emu_turn_m {left} --es emu_turn_list '{tlist}'")
+                    else:
+                        rem = max(30, SIM_LEFT_AFTER + left)
+                        tlist = "L 2;1,0,270,우정국로;115,150,-1,"
+                        self.shell_cmd(f"am start -n io.github.k8home/.HomeActivity --ei emu_turn_ico 1 --ei emu_turn_m {rem} --es emu_turn_list '{tlist}'")
+            step += 1
+            step_m = max(0.0, self.drive_kmh / 3.6) * 0.65
+            dist += step_m
+            if dist >= total - 15.0:
+                dist = 0.0
+                step = 0
+            time.sleep(0.65)
+        self.driving = False
+        self.root.after(0, lambda: self.drive_btn.config(text="▶ 주행 시작", bg="#15803d"))
+        self._update_map_status()
+
+    def set_speed(self, kmh: int):
+        self.drive_kmh = kmh
+        self._update_map_status()
+        if not self._ensure_connected():
+            return
+        self._bg(lambda: (
+            self.shell_cmd(f"am start -n io.github.k8home/.HomeActivity --ei emu_fake_speed {kmh}"),
+            self._set_log(f"시뮬레이션 속도 {kmh} km/h 설정 완료"),
+        ))
+
+    def toggle_guiding(self):
+        self.guiding = not self.guiding
+        self._update_map_status()
+        if not self._ensure_connected():
+            return
+        if not self.guiding:
+            self._bg(lambda: (
+                self.shell_cmd("am start -n io.github.k8home/.HomeActivity --ei emu_turn_ico -1 --ez emu_guiding false"),
+                self._set_log("경로선 · 회전 안내 끔"),
+            ))
+        else:
+            tlist = f"L 3;2,150,180,종로;1,{SIM_LEFT_AFTER},270,우정국로;115,150,-1,"
+            self._bg(lambda: (
+                self.shell_cmd(f"am start -n io.github.k8home/.HomeActivity --ez emu_guiding true --ei emu_turn_ico 2 --ei emu_turn_m 150 --es emu_turn_list '{tlist}'"),
+                self._set_log("경로선 · 회전 안내 켬"),
+            ))
+
+    def jump_spot(self, name: str, lat: float, lon: float, hd: int):
+        if not self._ensure_connected():
+            return
+        self.driving = False
+        self.drive_btn.config(text="▶ 주행 시작", bg="#15803d")
+        self._update_map_status()
+        def work():
+            self.shell_cmd("am start -n io.github.k8home/.HomeActivity --ei emu_fake_speed 0 --ei emu_turn_ico -1")
+            for _ in range(2):
+                self._send_gps(lat, lon, hd)
+                time.sleep(0.4)
+            self._set_log(f"위치 이동 완료: {name} ({lat:.4f}, {lon:.4f})")
+        self._bg(work)
+
+    def set_theme(self, key: str, label: str):
+        self.cur_theme = key
+        if not self._ensure_connected():
+            return
+        day = "true" if self.day_mode else "false"
+        self._bg(lambda: (
+            self.shell_cmd(f"am start -n io.github.k8home/.HomeActivity --es emu_theme {key} --ez emu_day {day}"),
+            self._set_log(f"테마 전환: {label} ({'주간' if self.day_mode else '야간'})"),
+        ))
+
+    def toggle_day_night(self):
+        self.day_mode = not self.day_mode
+        self._update_map_status()
+        if not self._ensure_connected():
+            return
+        day = "true" if self.day_mode else "false"
+        self._bg(lambda: (
+            self.shell_cmd(f"am start -n io.github.k8home/.HomeActivity --es emu_theme {self.cur_theme} --ez emu_day {day}"),
+            self._set_log(f"화면 모드 전환: {'주간' if self.day_mode else '야간'}"),
         ))
 
 
