@@ -40,12 +40,21 @@
 > - **HMG-API 차량은 이제 `88_ccNC_Theme` 하나만 설치하면 됩니다.** HMG 분할 위젯(`1.0.75`) 설치와 차종별 훅 지도 구성까지 자동으로 함께 처리됩니다(HMG-API가 없는 차·261103/V040 차량도 홈 테마와 자체 분할 화면을 그대로 쓸 수 있습니다).
 > - **업데이트 시 2D 지도 유지 + 권한 누락 자동 복구(`1.0.167`)**: 이미 2D 지도가 차에 저장되어 있다면 `Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`만 설치해도 지도가 유지되며, 설치 직후 저장소 권한이 누락되어 지도가 안 뜨던 문제를 자동 방지합니다.
 
-### 👍 방법 1. 한방 도구로 자동 만들기 (초보자 추천 · 제일 쉬움)
+> [!NOTE]
+> ### ✅ 설치 전 준비물 (꼭 먼저 확인하세요)
+> - **필수**: **`NEMESIS`가 설치된 현대·기아 Gen5W 차량** 전용입니다.
+> - **USB**: **32GB 이하 FAT32 USB**를 권장합니다 *(64GB 이상 USB는 Windows 기본 포맷에 FAT32가 보이지 않습니다)*.
+> - **버전 선택**: GitHub 오른쪽 `Releases` 목록 맨 위에는 실험용 `Pre-release(테스트)`가 보일 수 있습니다. 일반 사용자는 아래 **정식 최신 버전(`v1.0.167`)** 링크로 받으세요.
+
+### 👍 방법 1. 한방 도구로 자동 만들기 (Windows PC 전용 · 초보자 추천)
+*(Mac · 스마트폰 OTG 사용자는 아래 **방법 2**의 `AllInOne` ZIP을 직접 풀어 주세요)*
+
 1. 👉 [**`Make-K8-USB.bat` 바로 내려받기**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
-2. 빈 공간 **400MB 이상 FAT32 USB**를 PC에 꽂고 `Make-K8-USB.bat` **더블클릭** → **`Y`** 입력 *(약 178MB 자동 다운로드 후 USB 구성, 기존 `NEMESIS.data` 자동 백업)*
-   - *"Windows의 PC 보호" 파란 창이 뜨면 **추가 정보 → 실행***
-3. 차를 **P단**에 두고 USB 연결 → **NEMESIS → `Package Store` → `USB`** → **`88_ccNC_Theme`** 설치 → **시동 껐다 켜기**!
-   - 홈 2D 지도는 `설정 › ccNC 테마 설정 › 홈·대기 화면 › 홈 카드 › 홈 지도 직접 그리기`를 한 번 켜면 1~2분 복사 후 완료!
+   - *브라우저에서 "위험한 파일" 경고가 뜨면 **유지** → 실행 시 "Windows의 PC 보호" 파란 창이 뜨면 **추가 정보 → 실행***
+2. 빈 공간 **400MB 이상 FAT32 USB**를 PC에 꽂고 `Make-K8-USB.bat` **더블클릭** → **`Y`** 입력 *(약 179MB 자동 다운로드 + 진행률 표시 후 USB 구성, 기존 `NEMESIS.data` 자동 백업)*
+3. 차를 **P단**에 두고 USB 연결 → **NEMESIS → `Package Store` → `USB`** → **`88_ccNC_Theme` 하나만** 설치
+4. **[중요] USB를 꽂아 둔 채로 시동 껐다 켜기** *(시동 끄고 문 열기 등 화면이 완전히 꺼진 뒤 재시동)*
+5. 홈 2D 지도는 `설정 › ccNC 테마 설정 › 홈·대기 화면 › 홈 카드 › 홈 지도 직접 그리기`를 한 번 켜고 **`공용 저장 완료`**가 뜬 뒤에 USB를 빼세요!
 
 > 📖 **처음 설치하신다면 사진 설명서를 보세요**: [**📸 한방 설치 사진 설명서 (`docs/한방설치.md`)**](docs/한방설치.md)
 
@@ -53,12 +62,22 @@
 
 | 파일 | 추천 대상 | 바로 받기 |
 |---|---|---|
-| **`Make-K8-USB.bat`** | **초보자 원클릭** (더블클릭으로 한방 USB 자동 생성) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat) |
-| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip`** | **한방 묶음** (테마 `1.0.167` + HMG 분할 `1.0.75` + 전국 2D 지도 + 주차장, 약 179MB — USB 맨 바깥에 풀기) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`** | **테마만 업데이트** (HMG 분할 `1.0.75` 내장 · 이미 지도가 저장된 차 또는 2D 지도 미사용 시) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip`** | **HMG 분할 위젯만 별도** (수동 설치용, HMG-API 1.0.2+ 필요) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip) |
-| **`k8home-1.0.167.apk`** | 테마 앱 단독 APK (`versionCode 396`) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/k8home-1.0.167.apk) |
-| **최신 정식 릴리스 페이지** | 공유용 주소 (항상 최신 정식 버전으로 연결) | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
+| **`Make-K8-USB.bat`** | **Windows 초보자 원클릭** (더블클릭으로 한방 USB 자동 생성) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip`** | **처음 설치 · Mac/수동 설치용 한방 묶음** (테마 `1.0.167` + HMG 분할 `1.0.75` + 전국 2D 지도 + 주차장, 약 179MB — **USB 맨 바깥에 풀기, 폴더 안 폴더 ❌**) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip) |
+| **`Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`** | **이미 2D 지도가 저장된 차 업데이트용** (HMG 분할 `1.0.75` 내장 · 기존 지도 유지) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip) |
+| **최신 정식 릴리스 페이지 (`Latest`)** | 공유용 주소 (항상 최신 정식 버전으로 연결) | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
+
+<details>
+<summary>🔧 고급 · 수동 설치용 파일 (일반 사용자는 위 한방 파일만 받으세요)</summary>
+
+> ⚠️ **`k8home-*.apk`만 단독 설치하면** 곡 넘기기·경로 선택 도우미(`k8home.keys`), HMG 분할 자동 설치, 2D 지도 데이터가 빠집니다. 일반 사용자는 반드시 위 `AllInOne` 또는 `Home` USB 묶음으로 설치하세요.
+
+| 파일 | 용도 | 바로 받기 |
+|---|---|---|
+| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip`** | HMG 분할 위젯만 별도 수동 설치 (HMG-API 1.0.2+ 필요) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip) |
+| **`k8home-1.0.167.apk`** | 개발자·ADB 테스트용 단독 APK (`versionCode 396`) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/k8home-1.0.167.apk) |
+
+</details>
 
 > **업데이트해도 설정 유지**: 홈 배치·선택한 테마·주/야간·언어·옵션 스위치 등은 앱 외부에 자동 백업되어 NEMESIS 업데이트 후에도 그대로 복원됩니다.
 

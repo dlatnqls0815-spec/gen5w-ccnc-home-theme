@@ -34,10 +34,18 @@
 
 Instala el tema de inicio + widgets divididos HMG integrados (`1.0.75`) + mapa 2D y aparcamientos de Corea **todo a la vez desde una sola memoria USB**.
 
-### 👍 Opción 1. Creador USB en 1 clic (Recomendado · Lo más fácil)
+> [!NOTE]
+> ### ✅ Requisitos previos
+> - **Necesario**: Vehículo Hyundai / Kia Gen5W con **`NEMESIS`** ya instalado.
+> - **USB**: Memoria **FAT32 de 32GB o menos** recomendada *(el formateador de Windows no muestra FAT32 en memorias de 64GB+)*.
+> - **Versión**: En `Releases` pueden aparecer versiones de prueba (`Pre-release`) arriba. Usa siempre los enlaces oficiales **`Latest` (`v1.0.167`)** de abajo.
+
+### 👍 Opción 1. Creador USB en 1 clic (Solo Windows · Recomendado)
+*(Usuarios de Mac / móvil OTG: descomprime directamente el ZIP `AllInOne` de la **Opción 2** en la raíz del USB.)*
+
 1. 👉 [**Descargar `Make-K8-USB.bat`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
 2. Conecta una memoria **USB FAT32 (400MB+ libres)** a tu PC con Windows, haz **doble clic en `Make-K8-USB.bat`** y pulsa **`Y`**.
-3. Con el coche en **P (Parking)**, conecta el USB → **NEMESIS → `Package Store` → `USB`** → instala **`88_ccNC_Theme`** → **apaga y vuelve a encender el vehículo**!
+3. Con el coche en **P (Parking)**, conecta el USB → **NEMESIS → `Package Store` → `USB`** → instala **`88_ccNC_Theme`** → **apaga y vuelve a encender el vehículo (mantén el USB conectado si vas a copiar el mapa 2D)**!
 
 > 📖 **¿Es tu primera instalación? Sigue la guía paso a paso con capturas**: [**📸 Guía de instalación con fotos (`docs/INSTALL_ES.md`)**](docs/INSTALL_ES.md)
 
@@ -45,12 +53,22 @@ Instala el tema de inicio + widgets divididos HMG integrados (`1.0.75`) + mapa 2
 
 | Archivo | Ideal para | Enlace directo |
 |---|---|---|
-| **`Make-K8-USB.bat`** | **Creador USB en 1 clic** | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat) |
-| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip`** | **Paquete Todo en Uno** (Tema `1.0.167` + HMG Split `1.0.75` + Mapa 2D y aparcamientos, ~179MB) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip) |
+| **`Make-K8-USB.bat`** | **Creador USB en 1 clic (Windows)** | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip`** | **Paquete Todo en Uno (Primera vez / Mac / Manual)** (Tema `1.0.167` + HMG Split `1.0.75` + Mapa 2D y aparcamientos, ~179MB — **extraer en la raíz del USB**) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip) |
 | **`Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`** | **Solo actualización del tema** (incluye HMG Split `1.0.75`; conserva el mapa guardado) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip`** | **Solo widgets divididos HMG** (complemento opcional, HMG-API 1.0.2+) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip) |
-| **`k8home-1.0.167.apk`** | APK independiente del tema (`versionCode 396`) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/k8home-1.0.167.apk) |
-| **Última versión oficial** | Enlace permanente | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
+| **Última versión oficial (`Latest`)** | Enlace permanente | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
+
+<details>
+<summary>🔧 Archivos avanzados / manuales (La mayoría solo necesita los paquetes de arriba)</summary>
+
+> ⚠️ Instalar solo **`k8home-*.apk`** omite el servicio auxiliar (`k8home.keys`), la instalación automática de HMG Split y los datos del mapa 2D.
+
+| Archivo | Uso | Enlace directo |
+|---|---|---|
+| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip`** | Solo widgets divididos HMG (complemento opcional, HMG-API 1.0.2+) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip) |
+| **`k8home-1.0.167.apk`** | APK independiente para desarrolladores / pruebas ADB (`versionCode 396`) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/k8home-1.0.167.apk) |
+
+</details>
 
 ---
 
