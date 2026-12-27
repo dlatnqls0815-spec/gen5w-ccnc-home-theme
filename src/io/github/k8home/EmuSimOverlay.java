@@ -143,14 +143,8 @@ final class EmuSimOverlay {
                 } else if ("tunnel".equals(kind)) {
                     showTextBanner("공조", "쾌적한 실내 환경을 위해 외부 공기를 차단합니다.", false);
                 } else if ("climate".equals(kind)) {
-                    float drv = intent.getFloatExtra("drv_temp", 22.0f);
-                    float psg = intent.getFloatExtra("psg_temp", 22.0f);
-                    int blower = intent.getIntExtra("blower", 3);
-                    boolean auto = intent.getIntExtra("auto", 1) != 0;
-                    boolean recirc = intent.getIntExtra("recirc", 0) != 0;
-                    String body = String.format(java.util.Locale.US, "운전석 %.1f° · 조수석 %.1f° · 풍량 %d단 · %s · %s",
-                        drv, psg, blower, auto ? "AUTO" : "수동", recirc ? "내기" : "외기");
-                    showTextBanner("공조", body, false);
+                    // 공조 온도·풍량·AUTO·내기/외기 변경은 우측 상단 팝업을 띄우지 않음(하단/분할 공조바만 반영).
+                    android.util.Log.i("K8EmuSim", "climate state updated (no popup)");
                 }
             }
         });

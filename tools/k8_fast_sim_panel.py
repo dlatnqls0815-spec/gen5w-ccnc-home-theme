@@ -219,10 +219,10 @@ class K8DualSimPanel:
                 )
             self._bg(work)
         else:
-            self._set_log("순정 5W 펌웨어 에뮬레이터(D:\\AVN5W, GPU host)를 켜는 중... (약 40~60초)")
+            self._set_log("순정 5W 펌웨어 에뮬레이터(D:\\AVN5W)를 켜는 중... (약 40~60초)")
             def work():
                 subprocess.Popen(
-                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(AVN_PS1), "-Gpu", "host"],
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(AVN_PS1)],
                     cwd=str(AVN_ROOT),
                 )
             self._bg(work)

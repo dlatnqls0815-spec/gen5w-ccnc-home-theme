@@ -219,23 +219,19 @@ SIM_HTML = r"""<!DOCTYPE html>
   function adjTemp(who, d) {
     state[who] = Math.max(17, Math.min(27, Math.round((state[who] + d) * 10) / 10));
     syncClimate();
-    showAir(`${who === 'drv' ? '운전석' : '조수석'} 희망 온도를 ${state[who].toFixed(1)}°C로 설정했습니다.`, '온도');
   }
   function adjBlower(d) {
     state.blower = Math.max(0, Math.min(8, state.blower + d));
     state.auto = false;
     syncClimate();
-    showAir(`풍량을 ${state.blower}단으로 설정했습니다.`, '풍량');
   }
   function toggleAuto() {
     state.auto = !state.auto;
     syncClimate();
-    showAir(`AUTO 공조를 ${state.auto ? '켰습니다' : '껐습니다'}.`, state.auto ? 'AUTO' : '수동');
   }
   function toggleRecirc() {
     state.recirc = !state.recirc;
     syncClimate();
-    showAir(state.recirc ? '실내 공기 순환 모드로 전환했습니다.' : '외부 공기 유입 모드로 전환했습니다.', state.recirc ? '내기' : '외기');
   }
   function toggleDayNight() {
     state.light = !state.light;
