@@ -657,6 +657,7 @@ final class StockRadio {
         {"JTV", "img_radio_logo_0x16"},
         {"UBC", "img_radio_logo_0x13"},
         {"JIBS", "img_radio_logo_0x17"},
+        {"OBS", "img_radio_logo_0x26"},
     };
 
     static String dmbLogoDrawable(String channelName) {

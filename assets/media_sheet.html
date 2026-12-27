@@ -5,10 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>재생 상세</title>
 <style>
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 700; font-style: normal; }
 /* test83: 멜론 화면처럼 오른쪽 열·배지
    0.5.0-test57: 순정 내비 지도 위로 밑에서 올라오는 ccNC 재생 상세(차 사진). NavBarService 가 위 62px 를 비운 창에 띄운다.
    도판은 1920x658(화면 1920x720 의 62px 아래), 자리는 테마 재생 상세와 같다. */
-html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; font-family: sans-serif; -webkit-user-select: none; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; font-family: "K8UiSans", sans-serif; -webkit-user-select: none; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 658px; -webkit-transform-origin: 0 0; transform-origin: 0 0; }

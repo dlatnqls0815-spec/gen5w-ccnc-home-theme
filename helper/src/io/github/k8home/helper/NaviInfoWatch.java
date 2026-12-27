@@ -42,6 +42,9 @@ final class NaviInfoWatch {
     private static int routeRemainMeters = -1, routeCalcMeters = -1;
     private static int routeEpoch;
     private static long routeDestAt, routeRemainAt, routeCalcAt, routeEpochAt;
+    // 1.0.182: 타차종 진단용 내비·연료 로그 수신 통계(원문·좌표 미저장).
+    private static int cntDayNight, cntTbt, cntCluster, cntLane, cntCam, cntSafe, cntTrap, cntDest, cntRemain, cntReroute, cntFuel, cntCurLink;
+    private static long lastAnyNaviAt;
     static final long ROUTE_DEST_TTL_MS = 6L * 3600L * 1000L;
     static final long ROUTE_REMAIN_FRESH_MS = 15000L;
     // 1.0.144: 순정 맵매칭 현재 영구 도로 번호(CoNA "[RG][MM] P_id[<id>], P_dir[<0|1>]"). 약 3.5초마다 출력.
@@ -844,8 +847,12 @@ final class NaviInfoWatch {
                 if (changed) {
                     routeEpoch++;
                     routeEpochAt = t;
-                    KeyHelper.log("navinfo dest=" + dm[0] + ":" + dm[1] + " wp=" + dm[2] + " ep=" + routeEpoch);
+                    // 1.0.182: 목적지 좌표 원문은 로그에 남기지 않는다(개인정보 보호).
+                    KeyHelper.log("navinfo dest=" + ((dm[0] != 0 || dm[1] != 0) ? "set" : "clear")
+                        + " wp=" + dm[2] + " ep=" + routeEpoch);
                 }
+                cntDest++;
+                lastAnyNaviAt = t;
             }
             return true;
         }
@@ -857,6 +864,8 @@ final class NaviInfoWatch {
                 if (at > 0 && at < routeRemainAt) return true;
                 routeRemainMeters = rem;
                 routeRemainAt = t;
+                cntRemain++;
+                lastAnyNaviAt = t;
             }
             return true;
         }
@@ -876,6 +885,8 @@ final class NaviInfoWatch {
                 if (rr && (routeEpochAt == 0 || t - routeEpochAt >= 2500L)) {
                     routeEpoch++;
                     routeEpochAt = t;
+                    cntReroute++;
+                    lastAnyNaviAt = t;
                     KeyHelper.log("navinfo reroute ep=" + routeEpoch + " total=" + routeCalcMeters);
                 }
             }
@@ -895,6 +906,8 @@ final class NaviInfoWatch {
                     curLinkId = cl[0];
                     curLinkDir = cl[1];
                     curLinkAt = t;
+                    cntCurLink++;
+                    lastAnyNaviAt = t;
                 }
             }
             return;
@@ -905,12 +918,18 @@ final class NaviInfoWatch {
             synchronized (LOCK) {
                 if (mapNight != dn) KeyHelper.log("navinfo map day/night -> " + (dn == 1 ? "night" : "day"));
                 mapNight = dn;
+                cntDayNight++;
+                lastAnyNaviAt = now;
             }
             return;
         }
         if (line != null && line.indexOf("[NEngRG]") >= 0 && line.indexOf("[Lane]") >= 0) {
             long at = lineWall(line, now);
-            synchronized (LOCK) { readLanes(line.trim(), at > 0 ? at : now); }
+            synchronized (LOCK) {
+                readLanes(line.trim(), at > 0 ? at : now);
+                cntLane++;
+                lastAnyNaviAt = now;
+            }
             return;  // 차선 안내 종료는 회전 안내 종료와 별개
         }
         if (line != null && line.indexOf("uide end") >= 0 && line.indexOf("NEngRG") >= 0
@@ -967,6 +986,8 @@ final class NaviInfoWatch {
                     tbtDn = (String) turn[3];
                     tbtTn = (String) turn[4];
                     tbtAt = at > 0 ? at : now;
+                    cntTbt++;
+                    lastAnyNaviAt = now;
                 }
             }
             if (line.indexOf("ico:103") < 0) return;
@@ -1032,6 +1053,8 @@ final class NaviInfoWatch {
             }
             clAt = at > 0 ? at : now;
             clGen = gen;
+            cntCluster++;
+            lastAnyNaviAt = now;
         }
         return true;
     }
@@ -1093,6 +1116,8 @@ final class NaviInfoWatch {
                 camLimit = cam[1];
                 camDist = cam[2];
                 camAt = t;
+                cntCam++;
+                lastAnyNaviAt = now;
             }
             return true;
         }
@@ -1108,6 +1133,8 @@ final class NaviInfoWatch {
                 safeKind = safe[0];
                 safeDist = safe[1];
                 safeAt = t;
+                cntSafe++;
+                lastAnyNaviAt = now;
             }
             return true;
         }
@@ -1125,6 +1152,8 @@ final class NaviInfoWatch {
                 trapOver = trap[2];
                 trapAt = t;
                 trapGen = gen;
+                cntTrap++;
+                lastAnyNaviAt = now;
                 if (trapKind == ALERT_NONE) warnDist = -1;
             }
             return true;
@@ -1174,6 +1203,22 @@ final class NaviInfoWatch {
             camDist = safeDist = warnDist = -1;
             camAt = safeAt = trapAt = warnDistAt = 0;
             trapGen = -1;
+            cntDayNight = cntTbt = cntCluster = cntLane = cntCam = cntSafe = cntTrap = cntDest = cntRemain = cntReroute = cntFuel = cntCurLink = 0;
+            lastAnyNaviAt = 0;
+        }
+    }
+
+    /** 1.0.182: 타차종 진단 보고서(0-vehicle.txt)용 내비·연료 로그 수신 통계(원문·좌표 없음). */
+    static String diagSummary(long now) {
+        synchronized (LOCK) {
+            long ageSec = lastAnyNaviAt > 0 && now >= lastAnyNaviAt ? (now - lastAnyNaviAt) / 1000L : -1L;
+            return "running=" + running + " mapNight=" + mapNight + " fuel=" + fuelLevel
+                + " destSet=" + (routeDestLon360k > 0 && routeDestLat360k > 0) + " wp=" + routeWaypoints + " ep=" + routeEpoch
+                + " lastAgeSec=" + ageSec + "\n"
+                + "counts: daynight=" + cntDayNight + " tbt=" + cntTbt + " cluster=" + cntCluster
+                + " lane=" + cntLane + " cam=" + cntCam + " safe=" + cntSafe + " trap=" + cntTrap
+                + " dest=" + cntDest + " remain=" + cntRemain + " reroute=" + cntReroute
+                + " fuel=" + cntFuel + " curLink=" + cntCurLink;
         }
     }
 
@@ -1194,6 +1239,7 @@ final class NaviInfoWatch {
             if (fuelAt <= now && at < fuelAt) return;
             fuelAt = at;
             fuelLevel = value <= 100 ? value : -1;
+            cntFuel++;
         }
     }
 

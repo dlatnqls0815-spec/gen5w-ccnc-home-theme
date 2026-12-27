@@ -18,8 +18,8 @@ import java.util.Locale;
  * split_panel.html 의 renderVehicle()(제미나이 B2 디자인)을 WebView·SVG 없이 1:1 충실히 그린다.
  */
 final class VehicleRenderer {
-    private static final Typeface SANS = Typeface.create("sans-serif", Typeface.NORMAL);
-    private static final Typeface SANS_BOLD = Typeface.create("sans-serif", Typeface.BOLD);
+    private static Typeface sans() { return UiFonts.regular(); }
+    private static Typeface sansBold() { return UiFonts.medium(); }
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -164,13 +164,13 @@ final class VehicleRenderer {
         int openCount = doorOpens + winOpens + (trunk ? 1 : 0) + (roof ? 1 : 0) + (hood ? 1 : 0);
 
         // 1. 상단 헤더
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(22f);
         text.setColor(night ? 0xff9c9a95 : 0xffd6d4d0);
         c.drawText(t("차량 상태", "Vehicle", "Vehículo"), 36f, baseline(text, 36f, 28f), text);
 
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextSize(32f);
         text.setColor(openCount > 0 ? (night ? 0xffff9c73 : 0xffffab88) : (night ? 0xff6de5d1 : 0xff9cf0df));
         String sumTxt = openCount > 0 ? (t("열림 (", "Open (", "Abierto (") + openCount + ")") : allKnown ? t("모두 닫힘", "All closed", "Cerrado") : t("확인 중", "Checking", "Verificando");
@@ -207,7 +207,7 @@ final class VehicleRenderer {
     }
 
     private void drawParkChip(Canvas c, boolean night) {
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextSize(22f);
         String label = t("주차 브레이크 걸림", "Parking brake on", "Freno de mano");
         float tw = text.measureText(label);
@@ -234,13 +234,13 @@ final class VehicleRenderer {
         stroke.setStrokeWidth(2.0f);
         c.drawArc(rf, 145f, 70f, false, stroke);
         c.drawArc(rf, -35f, 70f, false, stroke);
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextSize(16f);
         text.setTextAlign(Paint.Align.CENTER);
         text.setColor(0xffffab88);
         c.drawText("P", ix, baseline(text, iy - 10f, 20f), text);
 
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextSize(22f);
         text.setTextAlign(Paint.Align.LEFT);
         text.setColor(0xfff4f2ef);
@@ -640,7 +640,7 @@ final class VehicleRenderer {
 
     private void drawWingHead(Canvas c, float lx, float rx, float y, String title, String tag,
             boolean night, String stat, boolean warn, int okCol, int warnCol) {
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(24f);
         float space = rx - lx - text.measureText(title) - 10f;
@@ -649,12 +649,12 @@ final class VehicleRenderer {
         c.drawText(title, lx, baseline(text, y, 30f), text);
         if (tag != null) {
             float tw = text.measureText(title);
-            text.setTypeface(SANS);
+            text.setTypeface(sans());
             text.setTextSize(21f);
             text.setColor(night ? 0xff9c9a95 : 0xffcbc9c4);
             c.drawText(tag, lx + tw + 6f, baseline(text, y, 30f), text);
         }
-        text.setTypeface(warn ? SANS_BOLD : SANS);
+        text.setTypeface(warn ? sansBold() : sans());
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTextSize(22f);
         text.setColor(warn ? warnCol : okCol);
@@ -666,7 +666,7 @@ final class VehicleRenderer {
     private void drawDoorRow(Canvas c, float lx, float rx, float y, String label, int state, String sub, boolean night) {
         boolean open = state == 1;
         String val = open ? (sub != null ? sub : t("열림", "Open", "Abierto")) : state == 0 ? t("닫힘", "Closed", "Cerrado") : "–";
-        text.setTypeface(open ? SANS_BOLD : SANS);
+        text.setTypeface(open ? sansBold() : sans());
         text.setTextSize(21f);
         text.setTextAlign(Paint.Align.LEFT);
         text.setColor(open ? 0xffffffff : (night ? 0xffa9a7a4 : 0xffd6d4d0));
@@ -684,14 +684,14 @@ final class VehicleRenderer {
             fill.setShader(null);
             fill.setColor(night ? 0xff22554c : 0xff87efd2);
             c.drawRoundRect(rf, 14f, 14f, fill);
-            text.setTypeface(SANS_BOLD);
+            text.setTypeface(sansBold());
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(20f);
             text.setColor(night ? 0xff94f8df : 0xff12382f);
             c.drawText("EV", cx, baseline(text, 90f, 28f), text);
         }
 
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(22f);
         text.setColor(night ? 0xff9c9a95 : 0xffd6d4d0);
@@ -729,7 +729,7 @@ final class VehicleRenderer {
 
         // 다이얼 숫자 + %
         if (fuel < 0) {
-            text.setTypeface(SANS_BOLD);
+            text.setTypeface(sansBold());
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(46f);
             text.setColor(0xffffffff);
@@ -739,7 +739,7 @@ final class VehicleRenderer {
                     0xffffffff, night ? 0xffa9a7a4 : 0xffd6d4d0, 2f);
         }
 
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(21f);
         text.setColor(night ? 0xff9c9a95 : 0xffcbc9c4);
@@ -749,7 +749,7 @@ final class VehicleRenderer {
         drawHLine(c, 554f, 721f, 362f, night ? 0x1cffffff : 0x29ffffff);
 
         // 주행 가능 거리
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(21f);
         text.setColor(night ? 0xff9c9a95 : 0xffd6d4d0);
@@ -757,7 +757,7 @@ final class VehicleRenderer {
 
         int rngCol = night ? 0xff6de5d1 : 0xff9cf0df;
         if (range < 0) {
-            text.setTypeface(SANS_BOLD);
+            text.setTypeface(sansBold());
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(46f);
             text.setColor(rngCol);
@@ -784,7 +784,7 @@ final class VehicleRenderer {
 
         String[] num = new String[4];
         float numSize = 36f;
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextSize(36f);
         for (int i = 0; i < 4; i++) {
             if (tire[i] <= 0) continue;
@@ -809,20 +809,20 @@ final class VehicleRenderer {
 
             float mid = l + TIRE_W * 0.5f;
             if (num[i] != null) {
-                text.setTypeface(SANS_BOLD);
+                text.setTypeface(sansBold());
                 text.setTextSize(numSize);
                 text.setColor(hot ? hotInk : 0xffffffff);
                 // 숫자 높이(대문자 높이)는 글자 크기의 약 0.71
                 c.drawText(num[i], mid, hasUnit ? top + 33f : cy + numSize * 0.355f, text);
                 if (hasUnit) {
-                    text.setTypeface(hot ? SANS_BOLD : SANS);
+                    text.setTypeface(hot ? sansBold() : sans());
                     text.setTextSize(17f);
                     text.setColor(hot ? hotInk : unitCol);
                     c.drawText(unit, mid, top + 52f, text);
                 }
             } else {
                 String label = hot ? t("저압", "LOW", "BAJA") : "–";
-                text.setTypeface(hot ? SANS_BOLD : SANS);
+                text.setTypeface(hot ? sansBold() : sans());
                 text.setTextSize(30f);
                 float tw = text.measureText(label);
                 if (tw > inner) text.setTextSize(30f * inner / tw);
@@ -846,13 +846,13 @@ final class VehicleRenderer {
         // 도크 헤더
         fill.setColor(0xff2fae9c);
         c.drawCircle(36f + 29f, 530f + 27f, 5f, fill);
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(23f);
         text.setColor(0xffffffff);
         c.drawText(t("이번 주행", "This trip", "Viaje"), 36f + 44f, baseline(text, 542f, 30f), text);
 
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTextSize(21f);
         text.setColor(night ? 0xff9c9a95 : 0xffcbc9c4);
@@ -874,14 +874,14 @@ final class VehicleRenderer {
                 c.drawLine(colX[i], 598f, colX[i], 714f, stroke);
             }
             float ccx = colX[i] + colW[i] * 0.5f;
-            text.setTypeface(SANS);
+            text.setTypeface(sans());
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(22f);
             text.setColor(night ? 0xff9c9a95 : 0xffcbc9c4);
             c.drawText(lbls[i], ccx, baseline(text, 608f, 28f), text);
 
             if (vals[i].isEmpty()) {
-                text.setTypeface(SANS_BOLD);
+                text.setTypeface(sansBold());
                 text.setTextAlign(Paint.Align.CENTER);
                 text.setTextSize(36f);
                 text.setColor(0xffffffff);
@@ -894,24 +894,24 @@ final class VehicleRenderer {
 
     private void drawNumUnitCenter(Canvas c, float cx, float top, float lineH,
             String num, String unit, float numSize, float unitSize, int numCol, int unitCol, float gap) {
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextSize(numSize);
         float nw = text.measureText(num);
         float uw = 0f;
         if (unit != null && !unit.isEmpty()) {
-            text.setTypeface(SANS);
+            text.setTypeface(sans());
             text.setTextSize(unitSize);
             uw = gap + text.measureText(unit);
         }
         float startX = cx - (nw + uw) * 0.5f;
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextSize(numSize);
         text.setColor(numCol);
         float base = baseline(text, top, lineH);
         c.drawText(num, startX, base, text);
         if (uw > 0f) {
-            text.setTypeface(SANS);
+            text.setTypeface(sans());
             text.setTextSize(unitSize);
             text.setColor(unitCol);
             c.drawText(unit, startX + nw + gap, base, text);

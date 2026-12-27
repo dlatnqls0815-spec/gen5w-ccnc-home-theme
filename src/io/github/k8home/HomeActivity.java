@@ -2592,6 +2592,7 @@ public class HomeActivity extends Activity {
         lastControlsScript = lastPairedScript = lastPhoneScript = "";
         lastSavedPlacesScript = lastSystemSettingsScript = lastProjectionScript = "";
         syncProjection();
+        probeStockCarPlayAsync();
         syncMapContent();
         syncRoute();
         syncMedia();
@@ -4084,6 +4085,7 @@ public class HomeActivity extends Activity {
             sendBroadcast(new Intent(StockMedia.REQUEST));
         } else if ("media-player".equals(action)) {
             if ("aa".equals(media.source)) openProjectionScreen("aa");   // AA 음악은 AA 화면에서 연다
+            else if ("carplay".equals(media.source)) openProjectionScreen("carplay");   // CarPlay 음악은 CarPlay 화면에서 연다
             else if (!StockApps.openPlayer(this, media.source)) toast("순정 플레이어를 열 수 없습니다.");
         } else if ("nav-home".equals(action) || "nav-work".equals(action)) {
             savedPlace("nav-home".equals(action) ? "home" : "work", false);
@@ -4395,6 +4397,15 @@ public class HomeActivity extends Activity {
                         Trace.dump();
                         NavBarService.logBarEventsForDiagnostics();
                         logThemeStateForDiagnostics();
+                        try {
+                            int ww = web != null ? web.getWidth() : 0;
+                            int wh = web != null ? web.getHeight() : 0;
+                            String vehReport = VehicleDiagReport.collect(
+                                HomeActivity.this, homeBody, hybrid, vehicle, climate, vehicleSpeed, ww, wh);
+                            MediaKeys.pushVehicleReport(vehReport);
+                        } catch (Throwable t) {
+                            Log.w("K8Diag", "vehicle report failed", t);
+                        }
                         said = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     } finally { savingLog.set(false); }
                     final String reply = said;
@@ -4577,37 +4588,34 @@ public class HomeActivity extends Activity {
      * the activities are not exported), otherwise the stock phone projection settings.
      */
     private void openConnectedProjection() {
-        String pkg = getSharedPreferences("projection", MODE_PRIVATE).getString("package", "");
-        final String which = "com.google.android.projection.sink".equals(pkg) ? "aa"
-            : "com.daudio.app.dipo".equals(pkg) ? "carplay" : "";
+        ProjectionState.Snapshot snap = ProjectionState.read(getSharedPreferences(ProjectionState.PREFS, MODE_PRIVATE));
+        String which = "";
+        if (snap.isConnectedWithMedia(media.source)) {
+            which = snap.displayKind(media.source);
+        }
         if (which.isEmpty()) {
-            if (!open(StockApps.PROJECTION)) openPackage("com.daudio.app.dipo");
+            if (!open(StockApps.PROJECTION)) openPackage(ProjectionState.PKG_CARPLAY);
             return;
         }
         openProjectionScreen(which);
     }
 
-    /** 지금 연결된(없으면 마지막으로 연결했던) 폰 프로젝션: CarPlay 면 "carplay", 아니면 "aa". */
+    /** 지금 연결된 폰 프로젝션(동시/교차 연결 시 최신 활성 쪽 우선, 모두 해제되면 기본 "aa" 원복). */
     private String projectionKind() {
-        SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
-        String pkg = prefs.getString("package", "");
-        if (pkg.isEmpty()) pkg = prefs.getString("last", "");
-        return "com.daudio.app.dipo".equals(pkg) ? "carplay" : "aa";
+        ProjectionState.Snapshot snap = ProjectionState.read(getSharedPreferences(ProjectionState.PREFS, MODE_PRIVATE));
+        return snap.displayKind(media.source);
     }
 
-    /** 지금 연결된 폰 프로젝션 여부(무선 AA 동시 실행 시 홈·앱스 시각 효과 자동 완화 판단용). */
+    /** 지금 연결된 폰 프로젝션 여부(무선 AA 시각 효과 완화 및 홈/앱스 카드 연결 상태 표시용). */
     private boolean isProjectionConnected() {
-        SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
-        String pkg = prefs.getString("package", "");
-        return !pkg.isEmpty() || StockMedia.isProjection(media.source);
+        ProjectionState.Snapshot snap = ProjectionState.read(getSharedPreferences(ProjectionState.PREFS, MODE_PRIVATE));
+        return snap.isConnectedWithMedia(media.source);
     }
 
     private String lastProjectionScript = "";
     private void syncProjection() {
-        if (!pageReady) return;
+        if (!pageReady || isDestroyed() || web == null) return;
         String kind = projectionKind();
-        if ("aa".equals(media.source)) kind = "aa";
-        else if ("carplay".equals(media.source)) kind = "carplay";
         boolean connected = isProjectionConnected();
         String script = "window.K8Home && window.K8Home.projectionChanged && window.K8Home.projectionChanged('"
             + kind + "'," + connected + ")";
@@ -4616,26 +4624,67 @@ public class HomeActivity extends Activity {
         web.evaluateJavascript(script, null);
     }
 
+    /** 부팅 전 이미 연결된 CarPlay 를 놓치지 않도록 백그라운드에서 DiPOManager.isDiPOActivated() 를 1회 보조 확인한다. */
+    private void probeStockCarPlayAsync() {
+        Handler worker = controlsWorker();
+        if (worker == null) return;
+        worker.post(new Runnable() {
+            @Override public void run() {
+                Boolean active = ProjectionState.queryStockCarPlayActivated(HomeActivity.this);
+                if (Boolean.TRUE.equals(active)) {
+                    ProjectionState.Snapshot cur = ProjectionState.read(getSharedPreferences(ProjectionState.PREFS, MODE_PRIVATE));
+                    if (!cur.carplayConnected) {
+                        ProjectionState.recordConnectionEvent(HomeActivity.this, ProjectionState.KIND_CARPLAY, true);
+                    }
+                }
+            }
+        });
+    }
+
     // PopupGuardService(같은 프로세스)가 연결 방송을 받아 저장하면 타일을 바로 바꾼다.
     private final SharedPreferences.OnSharedPreferenceChangeListener projectionListener =
         new SharedPreferences.OnSharedPreferenceChangeListener() {
-            @Override public void onSharedPreferenceChanged(SharedPreferences prefs, String key) { syncProjection(); }
+            @Override public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+                uiHandler.post(new Runnable() {
+                    @Override public void run() { syncProjection(); }
+                });
+            }
         };
 
     /** "aa" / "carplay" through the system-uid helper; the stock projection settings when the helper is missing. */
     private void openProjectionScreen(final String which) {
         new Thread(new Runnable() {
             @Override public void run() {
-                SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
+                SharedPreferences prefs = getSharedPreferences(ProjectionState.PREFS, MODE_PRIVATE);
                 String reply = MediaKeys.openProjection(which);
                 // test141: CarPlay 카드 실패 제보 → 어떤 화면을 어떤 근거로 열었는지 남긴다(차 진단 로그에 포함).
                 Log.i("K8Home", "projection open " + which + " package=" + prefs.getString("package", "")
-                    + " last=" + prefs.getString("last", "") + " helper=" + (reply.isEmpty() ? "none" : reply));
+                    + " active=" + prefs.getString(ProjectionState.KEY_ACTIVE_KIND, "")
+                    + " aa=" + prefs.getBoolean(ProjectionState.KEY_AA_CONNECTED, false)
+                    + " cp=" + prefs.getBoolean(ProjectionState.KEY_CARPLAY_CONNECTED, false)
+                    + " helper=" + (reply.isEmpty() ? "none" : reply));
                 if ("ok".equals(reply)) {
-                    // 폰이 연결돼 있지 않으면 AA 화면이 바로 닫혀 테마로 돌아온다(실차): 그땐 순정 연결 설정을 연다.
+                    // 폰이 연결돼 있지 않으면 AA/CarPlay 화면이 바로 닫혀 테마로 돌아온다(실차): 그땐 순정 연결 설정을 연다.
                     try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
                     if (!activityResumed) {
                         Log.i("K8Home", "projection open " + which + ": screen stayed");
+                        return;
+                    }
+                } else if (ProjectionState.KIND_CARPLAY.equals(which)) {
+                    // 도우미 미응답 시 순정 CarPlay 단축 인텐트로 1회 직접 진입 시도
+                    final boolean[] directOk = new boolean[1];
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (!activityResumed || isFinishing() || isDestroyed()) return;
+                            Intent sc = new Intent("com.hkmc.intent.action.DIPO_CUSTOM_SHORTCUT")
+                                .setPackage(ProjectionState.PKG_CARPLAY)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            directOk[0] = open(sc) || openPackage(ProjectionState.PKG_CARPLAY);
+                        }
+                    });
+                    try { Thread.sleep(800); } catch (InterruptedException ignored) { }
+                    if (directOk[0] && !activityResumed) {
+                        Log.i("K8Home", "projection open carplay: direct shortcut stayed");
                         return;
                     }
                 }
@@ -4644,7 +4693,7 @@ public class HomeActivity extends Activity {
                     @Override public void run() {
                         // 1.0.11: 도우미 답을 기다리는 사이 다른 화면(내비 등)으로 갔으면 연결 설정을 덮어 띄우지 않는다
                         if (!activityResumed || isFinishing() || isDestroyed()) return;
-                        if (!open(StockApps.PROJECTION)) openPackage("com.daudio.app.dipo");
+                        if (!open(StockApps.PROJECTION)) openPackage(ProjectionState.PKG_CARPLAY);
                     }
                 });
             }

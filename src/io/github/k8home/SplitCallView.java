@@ -57,6 +57,7 @@ final class SplitCallView extends FrameLayout {
         topRow.setGravity(Gravity.CENTER_VERTICAL);
         stateView = new TextView(context);
         stateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f * s);
+        stateView.setTypeface(UiFonts.medium(context));
         stateView.setSingleLine(true);
         stateView.setEllipsize(TextUtils.TruncateAt.END);
         topRow.addView(stateView, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
@@ -96,6 +97,7 @@ final class SplitCallView extends FrameLayout {
 
         callerView = new TextView(context);
         callerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 36f * s);
+        callerView.setTypeface(UiFonts.medium(context));
         callerView.setGravity(Gravity.CENTER);
         callerView.setSingleLine(true);
         callerView.setEllipsize(TextUtils.TruncateAt.END);

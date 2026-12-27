@@ -471,7 +471,7 @@ final class Map2dView extends View {
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
-        measureBold.setTypeface(Typeface.DEFAULT_BOLD);
+        measureBold.setTypeface(UiFonts.medium(context));
         for (int i = 0; i < placed.length; i++) placed[i] = new RectF();   // 글자 자리 상자는 미리(그리는 중엔 안 만듦)
         for (int i = 0; i < 8; i++) { roadPaths[i] = new Path(); tunnelPaths[i] = new Path(); }
         StockCenterRoute.addListener(centerRouteListener);
@@ -1282,7 +1282,7 @@ final class Map2dView extends View {
     }
 
     private void note(Canvas canvas, Pal pal, int w, int h, String msg) {
-        text.setTypeface(Typeface.DEFAULT);
+        text.setTypeface(UiFonts.regular());
         text.setTextSize(18f * unit());
         text.setColor(pal.note);
         text.setTextAlign(Paint.Align.CENTER);
@@ -1779,7 +1779,7 @@ final class Map2dView extends View {
                 curLN++;
             }
             boolean bold = l.prio >= 6;
-            text.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            text.setTypeface(bold ? UiFonts.medium() : UiFonts.regular());
             halo.setTypeface(text.getTypeface());
             text.setTextSize(size);
             halo.setTextSize(size);
@@ -1797,8 +1797,8 @@ final class Map2dView extends View {
         if (b.roads == null) return 0;
         int usedN = 0;
         limit = Math.min(limit, usedRoads.length);
-        text.setTypeface(Typeface.DEFAULT);
-        halo.setTypeface(Typeface.DEFAULT);
+        text.setTypeface(UiFonts.regular());
+        halo.setTypeface(UiFonts.regular());
         text.setTextSize(size);
         halo.setTextSize(size);
         text.setColor(pal.roadInk);
@@ -1965,8 +1965,8 @@ final class Map2dView extends View {
                 named++;
                 text.setTextAlign(Paint.Align.LEFT);
                 halo.setTextAlign(Paint.Align.LEFT);
-                text.setTypeface(Typeface.DEFAULT);
-                halo.setTypeface(Typeface.DEFAULT);
+                text.setTypeface(UiFonts.regular());
+                halo.setTypeface(UiFonts.regular());
                 text.setTextSize(nameSize);
                 halo.setTextSize(nameSize);
                 text.setColor(pal.ink);
@@ -1995,7 +1995,7 @@ final class Map2dView extends View {
         canvas.drawRoundRect(parkRect, r, r, fill);
         fill.setStyle(Paint.Style.FILL);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setTypeface(UiFonts.medium());
         text.setTextSize(s * 0.72f);
         text.setColor(entr ? PARK_BLUE : 0xFFFFFFFF);
         canvas.drawText("P", cx, cy + s * 0.26f, text);

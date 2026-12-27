@@ -72,7 +72,7 @@ final class TrackBannerView extends LinearLayout {
         badgeView = new TextView(context);
         badgeView.setSingleLine(true);
         badgeView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * scale);
-        badgeView.setTypeface(Typeface.DEFAULT_BOLD);
+        badgeView.setTypeface(UiFonts.medium(context));
         badgeView.setPadding(dp(7), dp(2), dp(7), dp(2));
         badgeView.setBackground(badgeBg);
         LayoutParams badgeLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -83,13 +83,14 @@ final class TrackBannerView extends LinearLayout {
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 23f * scale);
-        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setTypeface(UiFonts.medium(context));
         topRow.addView(titleView, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
         subView = new TextView(context);
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f * scale);
+        subView.setTypeface(UiFonts.regular(context));
         LayoutParams subLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         subLp.topMargin = dp(2);
         textCol.addView(subView, subLp);

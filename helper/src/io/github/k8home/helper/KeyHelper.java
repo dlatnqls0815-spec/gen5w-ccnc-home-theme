@@ -299,6 +299,9 @@ public final class KeyHelper {
         if (trimmed.startsWith("drivelog ")) {
             return startDriveLog(client, out, trimmed);
         }
+        if (trimmed.startsWith("vehdiag ")) {
+            return receiveVehicleDiag(client, out, trimmed);
+        }
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
         }
@@ -557,6 +560,48 @@ public final class KeyHelper {
         java.util.concurrent.Executors.newFixedThreadPool(2);
     private static final java.util.concurrent.atomic.AtomicBoolean saveLogBusy =
         new java.util.concurrent.atomic.AtomicBoolean(false);
+    // 1.0.182: 앱이 진단 로그 저장 직전에 소켓으로 전달한 타차종 호환성 보고서(최대 128KB, 2분 보관).
+    private static final Object VEH_DIAG_LOCK = new Object();
+    private static final int MAX_VEH_DIAG_BYTES = 128 * 1024;
+    private static final long VEH_DIAG_TTL_MS = 120_000L;
+    private static String lastVehDiagText = "";
+    private static long lastVehDiagAt;
+
+    /** "vehdiag <bytes>\n<utf8>" — 앱이 생성한 타차종 호환성 보고서를 받아 메모리에 잠시 보관한다. */
+    private static boolean receiveVehicleDiag(LocalSocket client, OutputStream out, String header) throws IOException {
+        int size;
+        try {
+            size = Integer.parseInt(header.substring("vehdiag ".length()).trim());
+        } catch (NumberFormatException bad) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            return false;
+        }
+        if (size <= 0 || size > MAX_VEH_DIAG_BYTES) {
+            out.write("bad\n".getBytes("US-ASCII"));
+            return false;
+        }
+        client.setSoTimeout(5000);
+        InputStream in = client.getInputStream();
+        byte[] buf = new byte[size];
+        int got = 0;
+        while (got < size) {
+            int n = in.read(buf, got, size - got);
+            if (n < 0) break;
+            got += n;
+        }
+        if (got != size) {
+            out.write("short\n".getBytes("US-ASCII"));
+            return false;
+        }
+        String text = new String(buf, "UTF-8");
+        synchronized (VEH_DIAG_LOCK) {
+            lastVehDiagText = text;
+            lastVehDiagAt = SystemClock.elapsedRealtime();
+        }
+        log("vehdiag received " + size + " bytes");
+        out.write("ok\n".getBytes("US-ASCII"));
+        return false;
+    }
 
     private static boolean startStreamCover(final LocalSocket client, final OutputStream out, final String line) {
         streamCoverPool.execute(new Runnable() {
@@ -3571,6 +3616,23 @@ public final class KeyHelper {
             zip.setLevel(java.util.zip.Deflater.BEST_SPEED);
             // 작은 쓰기마다 압축기를 부르지 않게 모아 넣는다. 항목이 끝날 때마다 비운다.
             OutputStream out = new java.io.BufferedOutputStream(zip, 32768);
+            // 1.0.182: 타차종 호환성 진단 보고서(0-vehicle.txt, 개인정보 0%)를 맨 앞에 포함한다.
+            String appVehReport;
+            long appVehAge;
+            synchronized (VEH_DIAG_LOCK) {
+                long age = lastVehDiagAt > 0 ? SystemClock.elapsedRealtime() - lastVehDiagAt : Long.MAX_VALUE;
+                if (age >= 0 && age <= VEH_DIAG_TTL_MS && !lastVehDiagText.isEmpty()) {
+                    appVehReport = lastVehDiagText;
+                    appVehAge = age;
+                } else {
+                    appVehReport = "";
+                    appVehAge = -1L;
+                }
+            }
+            zip.putNextEntry(new java.util.zip.ZipEntry("0-vehicle.txt"));
+            HelperDiag.write(out, stamp, appVehReport, appVehAge);
+            out.flush();
+            zip.closeEntry();
             zip.putNextEntry(new java.util.zip.ZipEntry("2-blackbox.txt"));
             LogSummary sum = BlackBox.export(out);
             out.flush();
@@ -3693,17 +3755,50 @@ public final class KeyHelper {
         return true;
     }
 
-    /** 명령 출력을 쓴다. grep 이 있으면 그 글자가 든 줄만. */
+    private static final long SECTION_TIMEOUT_MS = 2500L;
+
+    /** 명령 출력을 쓴다. grep 이 있으면 그 글자가 든 줄만. Android 4.4 행 걸림 방지를 위해 타임아웃을 둔다. */
     static void section(OutputStream out, String title, String[] cmd, String grep) throws Exception {
+        sectionTimeout(out, title, cmd, grep, SECTION_TIMEOUT_MS);
+    }
+
+    static void sectionTimeout(OutputStream out, String title, String[] cmd, final String grep, long timeoutMs) throws Exception {
         out.write(("\n===== " + title + " =====\n").getBytes("UTF-8"));
-        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        final Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        try { p.getOutputStream().close(); } catch (IOException ignored) { }
+        final boolean[] timedOut = new boolean[1];
+        final Object doneLock = new Object();
+        final boolean[] finished = new boolean[1];
+        Thread watchdog = new Thread(new Runnable() {
+            @Override public void run() {
+                synchronized (doneLock) {
+                    if (!finished[0]) {
+                        try { doneLock.wait(timeoutMs); } catch (InterruptedException ignored) { }
+                    }
+                    if (!finished[0]) {
+                        timedOut[0] = true;
+                        closeProcess(p);
+                    }
+                }
+            }
+        }, "k8home-sec-wd");
+        watchdog.setDaemon(true);
+        watchdog.start();
         InputStream in = p.getInputStream();
         try {
-            copyMasked(in, out, grep, Long.MAX_VALUE);
+            copyMasked(in, out, grep, SystemClock.elapsedRealtime() + timeoutMs);
+        } catch (IOException e) {
+            if (!timedOut[0]) throw e;
         } finally {
-            in.close();
-            p.waitFor();
+            synchronized (doneLock) {
+                finished[0] = true;
+                doneLock.notifyAll();
+            }
+            try { in.close(); } catch (IOException ignored) { }
             closeProcess(p);
+        }
+        if (timedOut[0]) {
+            out.write(("(시간 초과: " + timeoutMs + "ms)\n").getBytes("UTF-8"));
         }
     }
 

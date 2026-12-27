@@ -78,9 +78,9 @@ final class ClimateRailView extends View {
     }
     private float[][] zones = ZONE_Y;
 
-    private static final Typeface SANS = Typeface.create("sans-serif", Typeface.NORMAL);
-    private static final Typeface SANS_MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-    private static final Typeface SANS_BOLD = Typeface.create("sans-serif", Typeface.BOLD);
+    private static Typeface sans() { return UiFonts.regular(); }
+    private static Typeface sansMed() { return UiFonts.medium(); }
+    private static Typeface sansBold() { return UiFonts.medium(); }
 
     private final Listener listener;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -345,13 +345,13 @@ final class ClimateRailView extends View {
         String drvLbl = "en".equals(language) ? "DRV" : "es".equals(language) ? "COND" : "운전석";
         String psLbl = "en".equals(language) ? "PAS" : "es".equals(language) ? "ACOM" : "조수석";
         zoom(c, cx, 22f);
-        drawCenteredText(c, drvLbl, cx, 22f, 13.5f, fgMuted, SANS);
+        drawCenteredText(c, drvLbl, cx, 22f, 13.5f, fgMuted, sans());
         c.restore();
         zoom(c, cx, 51f);
         drawChevron(c, cx, 51f, true, climChev);
         c.restore();
         zoom(c, cx, 76f);
-        drawCenteredText(c, drvTempText, cx + 1f, 76f, 21.5f, climFg, SANS_MED);
+        drawCenteredText(c, drvTempText, cx + 1f, 76f, 21.5f, climFg, sansMed());
         c.restore();
         zoom(c, cx, 101f);
         drawChevron(c, cx, 101f, false, climChev);
@@ -410,7 +410,7 @@ final class ClimateRailView extends View {
         if (wheel) c.translate(0f, -PASSENGER_SHIFT);
         // 6. 조수석 라벨 + 시트 아이콘 + 2·3칸 막대
         zoom(c, cx, 538f);
-        drawCenteredText(c, psLbl, cx, 538f, 13.5f, fgMuted, SANS);
+        drawCenteredText(c, psLbl, cx, 538f, 13.5f, fgMuted, sans());
         c.restore();
         zoom(c, cx, 581f);
         drawSeatIcon(c, cx, 581f, psSeatEnabled ? fgMain : dimFg);
@@ -425,7 +425,7 @@ final class ClimateRailView extends View {
         drawChevron(c, cx, 636f, true, climChev);
         c.restore();
         zoom(c, cx, 661f);
-        drawCenteredText(c, psTempText, cx + 1f, 661f, 21.5f, climFg, SANS_MED);
+        drawCenteredText(c, psTempText, cx + 1f, 661f, 21.5f, climFg, sansMed());
         c.restore();
         zoom(c, cx, 687f);
         drawChevron(c, cx, 687f, false, climChev);
@@ -552,7 +552,7 @@ final class ClimateRailView extends View {
         String val = off ? "-" : (curBlower > 0 ? String.valueOf(curBlower) : "-");
         float fanX = cx - 11.5f;
         drawFanIcon(c, fanX, cy, off ? fgMuted : fgMain);
-        text.setTypeface(SANS_MED);
+        text.setTypeface(sansMed());
         text.setTextSize(21f);
         text.setColor(off ? fgMuted : fgMain);
         text.setTextAlign(Paint.Align.LEFT);
@@ -642,7 +642,7 @@ final class ClimateRailView extends View {
 
     private void drawToggleRow(Canvas c, float cx, float textY, float barY, String label,
                                float px, int textCol, int barCol) {
-        drawCenteredText(c, label, cx, textY, px, textCol, SANS_MED);
+        drawCenteredText(c, label, cx, textY, px, textCol, sansMed());
         fill.setColor(barCol);
         float bw = 34f;
         rf.set(cx - bw * 0.5f, barY - 1.3f, cx + bw * 0.5f, barY + 1.3f);
@@ -652,7 +652,7 @@ final class ClimateRailView extends View {
     /** 1.0.91: 순정처럼 AUTO 밑 막대를 3칸으로 나눠 단계만큼 켠다(켜짐인데 단계를 모르면 3칸 다). */
     private void drawAutoRow(Canvas c, float cx, float textY, float barY, int textCol, boolean on, int step,
                              int onCol, int offCol) {
-        drawCenteredText(c, "AUTO", cx, textY, 14.5f, textCol, SANS_MED);
+        drawCenteredText(c, "AUTO", cx, textY, 14.5f, textCol, sansMed());
         int lit = !on ? 0 : step > 0 ? step : 3;
         float seg = 10f, gap = 2f, start = cx - (3 * seg + 2 * gap) * 0.5f;
         for (int i = 0; i < 3; i++) {

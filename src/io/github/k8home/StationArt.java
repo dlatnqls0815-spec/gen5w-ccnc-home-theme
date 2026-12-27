@@ -39,14 +39,37 @@ final class StationArt {
 
     static boolean isRadio(String source) { return "fm".equals(source) || "am".equals(source) || "radio".equals(source); }
 
-    /** "TBC 드림FM [대구]" → "TBC 드림FM". 주파수만 있으면 "". */
+    static boolean isDmb(String source) { return "dmb".equals(source); }
+
+    /** 방송국 로고/이름 커버 생성 대상: FM·AM 라디오 및 지상파 DMB. */
+    static boolean isStationSource(String source) { return isRadio(source) || isDmb(source); }
+
+    /** 라디오: "TBC 드림FM [대구]" → "TBC 드림FM". DMB: 채널명("TBCu", "KBS STAR" 등). 플레이스홀더·빈 값은 "". */
     static String nameOf(StockMedia media) {
+        if (media == null) return "";
+        if (isDmb(media.source)) {
+            if (media.placeholderTitle) return "";
+            String t = media.title == null ? "" : media.title.trim();
+            if (t.isEmpty()) return "";
+            String up = t.toUpperCase(java.util.Locale.ROOT);
+            if ("DMB".equals(up) || "T-DMB".equals(up) || "TDMB".equals(up)
+                    || "지상파 DMB".equals(up) || "미디어 정보 대기".equals(t)) {
+                return "";
+            }
+            return t;
+        }
         String s = RadioSchedule.stationNameOf(media);
         if (s.isEmpty() || !RadioSchedule.isStationName(s)) return "";
         return s.replaceAll("\\s*\\[[^\\]]*\\]\\s*$", "").trim();
     }
 
+    static String cacheKey(String source, String name) {
+        return isDmb(source) ? ("dmb:" + name) : name;
+    }
+
     static synchronized String peek(String name) { return CACHE.get(name); }
+
+    static synchronized String peek(String source, String name) { return CACHE.get(cacheKey(source, name)); }
 
     static synchronized void trimMemory(int level) {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) CACHE.clear();
@@ -58,7 +81,12 @@ final class StationArt {
     }
 
     static synchronized void load(Context context, final String name, final Callback callback) {
+        load(context, "radio", name, callback);
+    }
+
+    static synchronized void load(Context context, final String source, final String name, final Callback callback) {
         final Context app = context.getApplicationContext();
+        final String key = cacheKey(source, name);
         if (worker == null) {
             HandlerThread t = new HandlerThread("k8home-station-art", Process.THREAD_PRIORITY_BACKGROUND);
             t.start();
@@ -66,20 +94,22 @@ final class StationArt {
         }
         worker.post(new Runnable() {
             @Override public void run() {
-                String image = peek(name);
+                String image = peek(source, name);
                 if (image == null) {
-                    try { image = draw(app, name); } catch (RuntimeException | OutOfMemoryError e) { Log.w(TAG, "station art: " + e); }
+                    try { image = draw(app, source, name); } catch (RuntimeException | OutOfMemoryError e) { Log.w(TAG, "station art: " + e); }
                     if (image == null) return;
-                    synchronized (StationArt.class) { CACHE.put(name, image); }
+                    synchronized (StationArt.class) { CACHE.put(key, image); }
                 }
                 callback.done(image);
             }
         });
     }
 
-    private static String draw(Context app, String name) {
+    private static String draw(Context app, String source, String name) {
         if (radio == null) radio = new StockRadio(app);
-        byte[] png = radio.logoBytes(radio.logo(name));
+        String logoUrl = isDmb(source) ? radio.dmbLogo(name) : radio.logo(name);
+        if (logoUrl.isEmpty() && isDmb(source)) logoUrl = radio.logo(name);
+        byte[] png = radio.logoBytes(logoUrl);
         Bitmap logo = png == null ? null : BitmapFactory.decodeByteArray(png, 0, png.length);
         Bitmap out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
@@ -98,7 +128,7 @@ final class StationArt {
         ByteArrayOutputStream jpg = new ByteArrayOutputStream(16384);
         out.compress(Bitmap.CompressFormat.JPEG, 88, jpg);
         out.recycle();
-        Log.i(TAG, "station art '" + name + "' " + (logo != null ? "stock logo" : "name") + " " + jpg.size() / 1024 + "KB");
+        Log.i(TAG, "station art [" + source + "] '" + name + "' " + (logo != null ? "stock logo" : "name") + " " + jpg.size() / 1024 + "KB");
         return PREFIX + Base64.encodeToString(jpg.toByteArray(), Base64.NO_WRAP);
     }
 
@@ -118,7 +148,7 @@ final class StationArt {
         c.drawCircle(160, 86, 11, p);
         p.setColor(Color.WHITE);
         p.setTextAlign(Paint.Align.CENTER);
-        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setTypeface(UiFonts.medium());
         int gap = name.indexOf(' ');
         String first = gap > 0 ? name.substring(0, gap) : name, rest = gap > 0 ? name.substring(gap + 1).trim() : "";
         fit(p, first, rest.isEmpty() ? 74f : 80f);

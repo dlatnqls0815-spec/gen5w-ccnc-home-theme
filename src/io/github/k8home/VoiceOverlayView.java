@@ -71,6 +71,7 @@ final class VoiceOverlayView extends LinearLayout {
 
         textView = new TextView(context);
         textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 26f * s);
+        textView.setTypeface(UiFonts.medium(context));
         textView.setSingleLine(true);
         textView.setEllipsize(TextUtils.TruncateAt.END);
         textView.setText(UiText.t(context, "말씀해 주세요"));

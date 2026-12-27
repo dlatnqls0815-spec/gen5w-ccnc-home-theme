@@ -5,12 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Gen5W ccNC 홈</title>
 <style>
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 700; font-style: normal; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body {
   margin: 0; width: 100%; height: 100%; overflow: hidden;
   background: #000000; color: #f4f7fb;
-  font: 500 16px/1.38 "Malgun Gothic", "Apple SD Gothic Neo", Roboto, sans-serif;
+  font: 500 16px/1.38 "K8UiSans", "Malgun Gothic", "Apple SD Gothic Neo", Roboto, sans-serif;
   user-select: none; -webkit-user-select: none;
 }
 button, input { border: 0; color: inherit; background: none; font: inherit; cursor: pointer; }
@@ -2950,12 +2954,12 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .mbe-slot.on .ico-cut { stroke: #19312e; }
 .mbe-slot.on .ico-cut-fill { fill: #19312e; }
 .mbe-div { left: 148px; top: 322px; width: 1624px; height: 1px; background: rgba(255, 255, 255, .12); pointer-events: none; }
-.mbe-pick { width: 386px; height: 108px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 12px; background: #1e2126; color: #d8dde3; padding: 0; cursor: pointer; text-align: left; }
+.mbe-pick { width: 312px; height: 108px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 12px; background: #1e2126; color: #d8dde3; padding: 0; cursor: pointer; text-align: left; }
 .mbe-pick.used { border-color: rgba(47, 174, 156, .48); background: #1a2625; }
 .mbe-pick:active { background: rgba(47, 174, 156, .28); }
-.mbe-pick svg { position: absolute; left: 26px; top: 27px; width: 54px; height: 54px; }
-.mbe-pick .mbe-plbl { position: absolute; left: 98px; top: 34px; width: 214px; font-size: 28px; color: #eff2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mbe-pick .mbe-badge { position: absolute; right: 20px; top: 36px; width: 36px; height: 36px; border-radius: 18px; background: #1e8a79; color: #ffffff; font-size: 20px; font-weight: 600; line-height: 36px; text-align: center; }
+.mbe-pick svg { position: absolute; left: 20px; top: 31px; width: 46px; height: 46px; }
+.mbe-pick .mbe-plbl { position: absolute; left: 76px; top: 36px; width: 174px; font-size: 25px; color: #eff2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mbe-pick .mbe-badge { position: absolute; right: 16px; top: 36px; width: 36px; height: 36px; border-radius: 18px; background: #1e8a79; color: #ffffff; font-size: 20px; font-weight: 600; line-height: 36px; text-align: center; }
 .mbe-pick .mbe-badge[hidden] { display: none; }
 .mbe-pick .ico-cut { stroke: #1e2126; }
 .mbe-pick .ico-cut-fill { fill: #1e2126; }
@@ -5504,7 +5508,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-theme-tone="day"] .map-scale-tag {
   color: #102235; text-shadow: 0 1px 2px #fff; background: rgba(255,255,255,.82); border-radius: 6px; padding: 2px 5px;
 }
-#standby-clock.slim-clock { font-family: sans-serif-light, "Segoe UI Light", sans-serif; font-weight: 300; font-size: 10vw; letter-spacing: .28vw; }
+#standby-clock.slim-clock { font-family: "K8UiSans", sans-serif-light, "Segoe UI Light", sans-serif; font-weight: 400; font-size: 10vw; letter-spacing: .28vw; }
 #standby-clock.slim-clock span { color: #37b7ae; padding: 0 .4vw; }
 .split-fav[aria-pressed="true"] { color: #f3be58; }
 .sl-main .card-order button, .sl-main .split-fav { width: 4.6vw; height: 4.6vw; font-size: 2vw; }
@@ -7080,7 +7084,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   syncAspectClass();
   tilesPerPage = isAr169() ? 4 : 6;
   /* 숨긴 앱 타일(id). state.appTiles 는 늘 "보이는 것 → 숨긴 것" 순서라 보이는 타일의 번호(data-idx)가 그대로 맞다. */
-  var hiddenTiles = ['dmb', 'climate', 'theme', 'rearcare', 'usbvideo', 'hev', 'mydrive', 'connect', 'media', 'alerts', 'mods'];
+  var hiddenTiles = ['climate', 'theme', 'rearcare', 'usbvideo', 'hev', 'mydrive', 'connect', 'media', 'alerts', 'mods'];
   function tileHidden(tile) { return hiddenTiles.indexOf(tile.id) >= 0; }
   function sortHiddenLast() {
     state.appTiles = state.appTiles.filter(function (t) { return !tileHidden(t); })
@@ -7511,7 +7515,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function serializeDisplay() {
     return JSON.stringify({
-      design: 2, tiles109: true, bgMode: state.bgMode, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode, cardStyle: state.cardStyle,
+      design: 2, tiles109: true, tiles183: true, bgMode: state.bgMode, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode, cardStyle: state.cardStyle,
       lang: state.lang || 'ko',
       standbyMode: state.standbyMode, settingsGrid6x1: state.settingsGrid6x1, clock24: state.clock24,
       standbyClock:state.standbyClock, warmth:state.warmth,
@@ -7674,6 +7678,10 @@ button.detail-settings-row.switch-row .stock-row-note {
           hiddenTiles = hiddenTiles.filter(function (id) { return id !== 'weather'; });
           if (hiddenTiles.indexOf('mydrive') < 0) hiddenTiles.push('mydrive');
         }
+        // 1.0.183(한 번만, 이슈 #35/#36): 바탕메뉴에 독립 DMB 타일 기본 표시. 이후 사용자가 직접 숨기면 존중한다.
+        if (!data.tiles183) {
+          hiddenTiles = hiddenTiles.filter(function (id) { return id !== 'dmb'; });
+        }
       }
       sortHiddenLast();
       state.splitWidgets = order(state.splitWidgets, data.widgets, function (item) { return item && item.id; });
@@ -7778,7 +7786,8 @@ button.detail-settings-row.switch-row .stock-row-note {
   function isValidCoverUri(uri) {
     return !!uri && (uri.indexOf('data:image/jpeg;base64,') === 0
       || uri.indexOf('data:image/png;base64,') === 0
-      || uri.indexOf('file:///android_asset/k8cover/') === 0);
+      || uri.indexOf('file:///android_asset/k8cover/') === 0
+      || uri.indexOf('file:///android_asset/k8radio/') === 0);
   }
   function markSwipeQuiet(ms) {
     var until = Date.now() + (ms || 120);
@@ -8660,7 +8669,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
 
     ctx.fillStyle = dayM ? '#56667a' : '#8b9bb0';
-    ctx.font = (isDetail ? '600 13px' : '600 11px') + ' "Malgun Gothic", sans-serif';
+    ctx.font = (isDetail ? '600 13px' : '600 11px') + ' "K8UiSans", "Malgun Gothic", sans-serif';
     ctx.fillText('현대차·기아', w * 0.28, h * 0.36);
     ctx.fillText('한국연구재단', w * 0.66, h * 0.46);
     ctx.fillText('이디야', w * 0.53, h * 0.86);
@@ -9530,7 +9539,13 @@ button.detail-settings-row.switch-row .stock-row-note {
     var titleEl = document.getElementById('home-phone-title');
     setTextIfChanged(titleEl, tile ? tile.label : '전화');
     var summary = document.getElementById('home-call-state');
-    setHidden(summary, tileId !== 'phone' || !phoneData.state);
+    if (tileId === 'aa') {
+      var connText = state.projectionConnected ? i18nT('연결됨') : '';
+      if (connText) setTextIfChanged(summary, connText);
+      setHidden(summary, !connText);
+    } else {
+      setHidden(summary, tileId !== 'phone' || !phoneData.state);
+    }
     drawPhoneCardCanvas();
   }
 
@@ -9591,7 +9606,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var xmas = hasSeasonTheme();
     var artIdx = xmas ? xmasArtIndexForTile(tileId, 3) : -1;
     var xmasImg = xmas ? getXmasTileImg(artIdx) : null;
-    var fastKey = tileId + ':' + cut + ':' + state.seasonTheme + ':' + currentThemeTone() + ':' + state.cardStyle + (xmas ? ':' + artIdx + ':' + (xmasImg ? '1' : '0') : '');
+    var fastKey = tileId + (tileId === 'aa' ? ':' + state.projection : '') + ':' + cut + ':' + state.seasonTheme + ':' + currentThemeTone() + ':' + state.cardStyle + (xmas ? ':' + artIdx + ':' + (xmasImg ? '1' : '0') : '');
     if (lastPhoneCardKey && fastKey === lastPhoneCardFastKey) return;
     var cw = canvas.clientWidth, ch = canvas.clientHeight;
     var key = cw + 'x' + ch + ':' + fastKey;
@@ -10289,7 +10304,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       var tile = slice[localIdx];
       var globalIdx = startIdx + localIdx;
       var isHid = tileHidden(tile);
-      var badgeHtml = tile.badge ? '<span class="app-badge">' + tile.badge + '</span>' : '';
+      var badgeText = tile.id === 'aa' ? (state.projectionConnected ? i18nT('연결됨') : (!inVehicle ? i18nT('연결됨') : '')) : (tile.badge ? i18nT(tile.badge) : '');
+      var badgeHtml = badgeText ? '<span class="app-badge">' + escapeText(badgeText) + '</span>' : '';
       var hideBtnHtml = tile.user ? '<button type="button" class="reorder-btn" data-hide="1" data-del="1" title="삭제" aria-label="삭제">삭제</button>' :
         tile.id === 'ccnctheme' ? '' :   // 설정으로 돌아갈 길이라 숨기지 않는다
         '<button type="button" class="reorder-btn" data-hide="1" title="' + (isHid ? '보이기' : '숨기기') + '" aria-label="' + (isHid ? '보이기' : '숨기기') + '">' +
@@ -15676,7 +15692,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     { id: 'genie',   label: '지니 뮤직',     trackIdx: 5, kind: 'source',
       svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5h-8.5v3.2h4.9a5.2 5.2 0 1 1-1.5-6.9l2.4-2.3A8.4 8.4 0 0 0 12 3.5z"/></svg>' },
     { id: 'youtube', label: '유튜브',       trackIdx: 0, kind: 'link',
-      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><rect x="2.4" y="5.6" width="19.2" height="12.8" rx="3.4"/><path class="ico-cut-fill" d="M10.2 9.2l5.4 2.8-5.4 2.8z"/></svg>' }
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><rect x="2.4" y="5.6" width="19.2" height="12.8" rx="3.4"/><path class="ico-cut-fill" d="M10.2 9.2l5.4 2.8-5.4 2.8z"/></svg>' },
+    { id: 'dmb',     label: 'DMB',          trackIdx: 0, kind: 'link',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M8.5 3.6 12 7.2l3.5-3.6" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"/><rect x="3" y="7.5" width="18" height="12.5" rx="2"/><text class="ico-cut-fill" x="12" y="16.4" text-anchor="middle" font-size="6.4" font-weight="bold">DMB</text></svg>' }
   ];
   var MEDIA_SRC_MAP = {};
   for (var msi = 0; msi < MEDIA_SRC_LIST.length; msi++) MEDIA_SRC_MAP[MEDIA_SRC_LIST[msi].id] = MEDIA_SRC_LIST[msi];
@@ -15926,9 +15944,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     h += '<span class="ccnc-pos mbe-div"></span>';
     for (var j = 0; j < MEDIA_SRC_LIST.length; j++) {
       var src = MEDIA_SRC_LIST[j];
-      var col = j % 4;
-      var row = Math.floor(j / 4);
-      var pLeft = 148 + col * 412;
+      var col = j % 5;
+      var row = Math.floor(j / 5);
+      var pLeft = 148 + col * 328;
       var pTop = 348 + row * 124;
       h += '<button type="button" class="ccnc-pos mbe-pick" style="left:' + pLeft + 'px;top:' + pTop + 'px" data-mbe-pick="' + src.id + '">' +
         src.svg + '<span class="mbe-plbl">' + escapeText(i18nT(src.label)) + (src.kind === 'link' ? ' ↗' : '') + '</span>' +
@@ -16188,6 +16206,11 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (!id || !MEDIA_SRC_MAP[id]) return;
       if (id === 'youtube') {
         host('nemesis-youtube');
+        return;
+      }
+      if (id === 'dmb') {
+        if (inVehicle) host('pkg:com.daudio.av.app.dmb');
+        else showNotice(i18nT('DMB') + ' · ' + i18nT('차에서 순정 연동을 엽니다'));
         return;
       }
       if (isNaN(trackIdx)) trackIdx = MEDIA_SRC_MAP[id].trackIdx;
@@ -17631,20 +17654,41 @@ button.detail-settings-row.switch-row .stock-row-note {
     projectionChanged: function (which, connected) {
       var next = which === 'carplay' ? 'carplay' : 'aa';
       var kindChanged = state.projection !== next;
+      var nextConn = typeof connected === 'boolean' ? connected : state.projectionConnected;
+      var connChanged = state.projectionConnected !== nextConn;
       state.projection = next;
-      if (typeof connected === 'boolean') state.projectionConnected = connected;
+      state.projectionConnected = nextConn;
       syncAaLiteMode();
-      if (!kindChanged) return;
-      clearTileBitmapCache();
+      if (!kindChanged && !connChanged) return;
       var tile = findAppTile('aa');
-      if (tile && tile.id === 'aa') tile.label = next === 'carplay' ? 'Apple CarPlay' : 'Android Auto';
-      // 앱 목록 전체를 다시 만들지 않고 그 타일 하나의 이름·아이콘만 고친다(랙 검토 2026-11-30).
+      if (tile && tile.id === 'aa') {
+        tile.label = next === 'carplay' ? 'Apple CarPlay' : 'Android Auto';
+        tile.badge = nextConn ? i18nT('연결됨') : (!inVehicle ? i18nT('연결됨') : '');
+      }
+      if (kindChanged) clearTileBitmapCache();
+      // 앱 목록 전체를 다시 만들지 않고 그 타일 하나의 이름·배지·아이콘만 고친다(랙 검토 2026-11-30).
       Array.prototype.forEach.call(document.querySelectorAll('canvas[data-tile-id="aa"]'), function (c) {
         var art = c.parentNode, card = art && art.parentNode;
-        var label = card && card.querySelector('.app-tile-caption strong');
-        if (label) label.textContent = tile.label;
-        var launch = card && card.querySelector('.app-tile-launch');
-        if (launch) launch.setAttribute('aria-label', tile.label);
+        if (tile) {
+          var label = card && card.querySelector('.app-tile-caption strong');
+          if (label) label.textContent = tile.label;
+          var launch = card && card.querySelector('.app-tile-launch');
+          if (launch) launch.setAttribute('aria-label', tile.label);
+          if (art) {
+            var badge = art.querySelector('.app-badge');
+            if (tile.badge) {
+              if (!badge) {
+                badge = document.createElement('span');
+                badge.className = 'app-badge';
+                art.insertBefore(badge, c);
+              }
+              badge.textContent = tile.badge;
+            } else if (badge) {
+              badge.parentNode.removeChild(badge);
+            }
+          }
+        }
+        if (!kindChanged) return;
         if (c.clientWidth > 0 && c.clientHeight > 0) { paintTileCanvas(c); return; }
         // 안 보이는 쪽: 그 쪽이 보일 때 다시 그리도록 첫 칸의 그린 크기 표시를 지운다(appsCanvasesNeedPaint)
         for (var i = 0; i < appPages.length; i++) {
@@ -17657,7 +17701,10 @@ button.detail-settings-row.switch-row .stock-row-note {
           }
         }
       });
-      if (state.homeThirdTile === 'aa') { lastPhoneCardKey = ''; renderHomeThirdCard(); }
+      if (state.homeThirdTile === 'aa') {
+        if (kindChanged) { lastPhoneCardKey = ''; lastPhoneCardFastKey = ''; }
+        renderHomeThirdCard();
+      }
     },
     resumed: function () {
       lastClockKey = '';

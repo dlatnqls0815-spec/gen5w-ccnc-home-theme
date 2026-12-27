@@ -292,6 +292,35 @@ final class MediaKeys {
     }
 
     /**
+     * 1.0.182: 타차종 호환성 보고서(0-vehicle.txt 앱 측 본문)를 도우미 소켓으로 보낸다.
+     * 구버전 도우미는 "vehdiag" 명령을 몰라 "bad"를 돌려주므로 조용히 무시하고 기존 로그 저장을 계속한다.
+     */
+    static boolean pushVehicleReport(String report) {
+        if (report == null || report.isEmpty()) return false;
+        LocalSocket socket = new LocalSocket();
+        try {
+            byte[] payload = report.getBytes("UTF-8");
+            if (payload.length == 0 || payload.length > 128 * 1024) return false;
+            socket.connect(new LocalSocketAddress(SOCKET));
+            socket.setSoTimeout(5000);
+            java.io.OutputStream out = socket.getOutputStream();
+            out.write(("vehdiag " + payload.length + "\n").getBytes("US-ASCII"));
+            out.write(payload);
+            out.flush();
+            byte[] buf = new byte[64];
+            int n = socket.getInputStream().read(buf);
+            String reply = n > 0 ? new String(buf, 0, n, "US-ASCII").trim() : "";
+            Log.i(TAG, "helper vehdiag (" + payload.length + "B) -> " + reply);
+            return "ok".equals(reply);
+        } catch (Exception e) {
+            Log.w(TAG, "helper vehdiag failed: " + e);
+            return false;
+        } finally {
+            try { socket.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    /**
      * 1.0.156: 주행 기록 zip 을 USB 에 따로 저장한다(배경 스레드에서). 도우미가 USB 에 쓰고, 안 되면 앱이 직접 쓴다.
      * 위치가 들어 있어 진단 로그와 섞지 않고, USB 가 없으면 다른 곳에 두지 않는다. "ok usb0 이름" / "none" / "fail ..."
      */

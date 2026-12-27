@@ -92,11 +92,13 @@ final class CallBannerView extends LinearLayout {
         meta.setOrientation(VERTICAL);
         subView = new TextView(context);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * s);
+        subView.setTypeface(UiFonts.medium(context));
         subView.setTextColor(0xff7ee2b0);
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
         whoView = new TextView(context);
         whoView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 29f * s);
+        whoView.setTypeface(UiFonts.medium(context));
         whoView.setTextColor(0xffffffff);
         whoView.setSingleLine(true);
         whoView.setEllipsize(TextUtils.TruncateAt.END);
@@ -111,6 +113,7 @@ final class CallBannerView extends LinearLayout {
             answerBtn = new TextView(context);
             answerBtn.setText(UiText.t(context, "받기"));
             answerBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * s);
+            answerBtn.setTypeface(UiFonts.medium(context));
             answerBtn.setTextColor(0xffffffff);
             answerBtn.setGravity(Gravity.CENTER);
             GradientDrawable ansBg = new GradientDrawable();
@@ -125,6 +128,7 @@ final class CallBannerView extends LinearLayout {
             rejectBtn = new TextView(context);
             rejectBtn.setText(UiText.t(context, "끊기"));
             rejectBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * s);
+            rejectBtn.setTypeface(UiFonts.medium(context));
             rejectBtn.setTextColor(0xffffffff);
             rejectBtn.setGravity(Gravity.CENTER);
             GradientDrawable rejBg = new GradientDrawable();

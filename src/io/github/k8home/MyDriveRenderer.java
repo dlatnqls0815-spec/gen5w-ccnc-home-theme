@@ -15,8 +15,8 @@ import java.util.Locale;
  * split_panel.html 의 renderMyDrive()(클로드 A 디자인)와 터치 칸 좌표를 1:1 충실히 그린다.
  */
 final class MyDriveRenderer {
-    private static final Typeface SANS = Typeface.create("sans-serif", Typeface.NORMAL);
-    private static final Typeface SANS_BOLD = Typeface.create("sans-serif", Typeface.BOLD);
+    private static Typeface sans() { return UiFonts.regular(); }
+    private static Typeface sansBold() { return UiFonts.medium(); }
 
     // 속도계: .md-spd left=20, top=126 + SVG 내부 중심 (180, 196), r=132, -128°..+128° (0°=위)
     private static final float SPD_CX = 20f + 180f;
@@ -83,7 +83,7 @@ final class MyDriveRenderer {
         int subCol = night ? 0xffa9a7a4 : 0xfff4f2ef;
 
         // 1. 상단 타이틀 + 드라이브 모드 칩
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(26f);
         text.setColor(night ? 0xffbdbab6 : 0xffffffff);
@@ -105,7 +105,7 @@ final class MyDriveRenderer {
                 modeName = t("커스텀 ", "Custom ", "Personal ") + mode;
             }
         }
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextSize(22f);
         float chipW = text.measureText(modeName) + 32f;
         rf.set(36f, 68f, 36f + chipW, 108f);
@@ -195,7 +195,7 @@ final class MyDriveRenderer {
             c.drawRoundRect(rf, 46f, 46f, stroke);
         }
 
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(26f);
         text.setColor(0xffffffff);
@@ -282,7 +282,7 @@ final class MyDriveRenderer {
             stroke.setStrokeWidth(5f);
             c.drawLine(SPD_CX + (SPD_R - 20f) * cos, SPD_CY + (SPD_R - 20f) * sin,
                     SPD_CX + (SPD_R + 20f) * cos, SPD_CY + (SPD_R + 20f) * sin, stroke);
-            text.setTypeface(SANS_BOLD);
+            text.setTypeface(sansBold());
             text.setTextSize(22f);
             text.setColor(0xffffffff);
             text.setTextAlign(ta > 20f ? Paint.Align.LEFT : ta < -20f ? Paint.Align.RIGHT : Paint.Align.CENTER);
@@ -291,13 +291,13 @@ final class MyDriveRenderer {
 
         // 중앙 속도 숫자 + km/h + 힌트 (left=40, w=320 → cx=200)
         float cx = 200f;
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(104f);
         text.setColor(hot ? 0xffff8a5c : 0xffffffff);
         c.drawText(hasKmh ? String.valueOf(kmh) : "–", cx, baseline(text, 250f, 110f), text);
 
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextSize(26f);
         text.setColor(subCol);
         c.drawText("km/h", cx, baseline(text, 360f, 32f), text);
@@ -319,15 +319,15 @@ final class MyDriveRenderer {
             int normCol, int boldCol) {
         text.setTextSize(textSize);
         float w1 = 0f, wb = 0f, w2 = 0f;
-        if (p1 != null) { text.setTypeface(SANS); w1 = text.measureText(p1); }
-        if (bold != null) { text.setTypeface(SANS_BOLD); wb = text.measureText(bold); }
-        if (p2 != null) { text.setTypeface(SANS); w2 = text.measureText(p2); }
+        if (p1 != null) { text.setTypeface(sans()); w1 = text.measureText(p1); }
+        if (bold != null) { text.setTypeface(sansBold()); wb = text.measureText(bold); }
+        if (p2 != null) { text.setTypeface(sans()); w2 = text.measureText(p2); }
         float x = cx - (w1 + wb + w2) * 0.5f;
         float base = baseline(text, top, 30f);
         text.setTextAlign(Paint.Align.LEFT);
-        if (p1 != null) { text.setTypeface(SANS); text.setColor(normCol); c.drawText(p1, x, base, text); x += w1; }
-        if (bold != null) { text.setTypeface(SANS_BOLD); text.setColor(boldCol); c.drawText(bold, x, base, text); x += wb; }
-        if (p2 != null) { text.setTypeface(SANS); text.setColor(normCol); c.drawText(p2, x, base, text); }
+        if (p1 != null) { text.setTypeface(sans()); text.setColor(normCol); c.drawText(p1, x, base, text); x += w1; }
+        if (bold != null) { text.setTypeface(sansBold()); text.setColor(boldCol); c.drawText(bold, x, base, text); x += wb; }
+        if (p2 != null) { text.setTypeface(sans()); text.setColor(normCol); c.drawText(p2, x, base, text); }
     }
 
     private void drawLatCard(Canvas c, boolean night, int lat, int peak, int thr, String dir,
@@ -336,7 +336,7 @@ final class MyDriveRenderer {
         drawCardBg(c, night, x, y, w, h);
 
         boolean hot = conn && thr > 0 && lat >= thr;
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(25f);
         text.setColor(0xffffffff);
@@ -347,7 +347,7 @@ final class MyDriveRenderer {
                 ? ("L".equals(dir) && lat >= 30 ? t("◀ 왼쪽", "◀ L", "◀ Izq") : "R".equals(dir) && lat >= 30 ? t("오른쪽 ▶", "R ▶", "Der ▶") : "")
                 : (t("최고 ", "Max ", "Máx ") + fmtG(peak));
         if (!pkTxt.isEmpty()) {
-            text.setTypeface(SANS);
+            text.setTypeface(sans());
             text.setTextSize(22f);
             text.setColor(!dir.isEmpty() ? 0xffffc3a8 : 0xfff2c14e);
             c.drawText(pkTxt, x + 84f, baseline(text, y + 19f, 30f), text);
@@ -408,7 +408,7 @@ final class MyDriveRenderer {
 
         // 하단 안내 (top=118)
         float ey = y + 118f;
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextSize(21f);
         text.setColor(subCol);
         if (!dir.isEmpty()) {
@@ -432,7 +432,7 @@ final class MyDriveRenderer {
         drawCardBg(c, night, x, y, w, h);
 
         boolean hot = hasPedal && thr > 0 && pedal >= thr;
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(25f);
         text.setColor(0xffffffff);
@@ -461,7 +461,7 @@ final class MyDriveRenderer {
         if (hasPedal && thr > 0) drawMarker(c, tx + clamp01(thr / 100f) * tw, ty);
 
         if (conn) {
-            text.setTypeface(SANS);
+            text.setTypeface(sans());
             text.setTextAlign(Paint.Align.LEFT);
             text.setTextSize(21f);
             text.setColor(subCol);
@@ -478,18 +478,18 @@ final class MyDriveRenderer {
 
     private void drawCardRightVal(Canvas c, float rightX, float topY, String val, String unit,
             boolean hot, int subCol) {
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextSize(24f);
         float uw = text.measureText(unit);
 
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextSize(54f);
         float base = baseline(text, topY, 60f);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setColor(hot ? 0xffff8a5c : 0xffffffff);
         c.drawText(val, rightX - uw - 6f, base, text);
 
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextSize(24f);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setColor(subCol);
@@ -544,7 +544,7 @@ final class MyDriveRenderer {
         drawTileIcon(c, idx, x + 18f, y + 18f, off ? 0x80ffffff : 0xffffffff);
 
         // 항목명
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(23f);
         text.setColor(0xffffffff);
@@ -553,7 +553,7 @@ final class MyDriveRenderer {
         c.drawText(name, x + 70f, baseline(text, y + 22f, 36f), text);
 
         // 상태 큰 글자
-        text.setTypeface(SANS_BOLD);
+        text.setTypeface(sansBold());
         text.setTextSize(46f);
         text.setColor(sport ? 0xffff8a5c : off ? (night ? 0xff77746f : 0xffdcdad6) : 0xffffffff);
         c.drawText(conn ? state : "–", x + 20f, baseline(text, y + 70f, 54f), text);
@@ -562,7 +562,7 @@ final class MyDriveRenderer {
         boolean showCorner = conn && corner && !isPend && !stop;
         String bt = !loaded ? "" : isPend ? t("저장 대기", "Pending", "Pendiente") : stop ? t("자동 멈춤", "Paused", "En pausa")
                 : showCorner ? (cornerTxt + t(" 중", "", "")) : isOn ? t("자동 켬", "Auto on", "Auto sí") : t("자동 꺼짐", "Auto off", "Auto no");
-        text.setTypeface(showCorner ? SANS_BOLD : SANS);
+        text.setTypeface(showCorner ? sansBold() : sans());
         text.setTextSize(21f);
         text.setColor(isPend ? 0xff7fe0cf : stop ? 0xffffb07a : showCorner ? 0xffff8a5c : subCol);
         float labelWidth = text.measureText(bt);
@@ -647,7 +647,7 @@ final class MyDriveRenderer {
         fill.setColor(dotCol);
         c.drawCircle(36f + 5f, 704f + 20f, 5f, fill);
 
-        text.setTypeface(SANS);
+        text.setTypeface(sans());
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(23f);
         text.setColor(txtCol);

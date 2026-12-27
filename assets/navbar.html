@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>K8 ccNC 하단바</title>
 <style>
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "K8UiSans"; src: url("fonts/K8Ui-Medium.ttf") format("truetype"); font-weight: 700; font-style: normal; }
 /* ccNC 길안내 하단바. 1920×720에서 왼쪽 세 키의 피치는 152px이다. */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
@@ -16,7 +20,7 @@ html, body {
   background: #686765; color: #f4f2ef;
   /* 차(Gen5W Android 4.4)에서 Roboto 는 div(NanumGothic)와 button(Roboto)이 서로 다른 글꼴로 그려졌다(실측).
      차량 순정 시스템 글꼴 devicedefault(Mobis-Regular.ttf)를 쓰면 div·button·숫자·영문·한글이 모두 한 글꼴·한 굵기로 맞는다. */
-  font: 400 26px/1.2 devicedefault, Roboto, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font: 400 26px/1.2 "K8UiSans", devicedefault, Roboto, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
   user-select: none; -webkit-user-select: none;
 }
 button { border: 0; color: inherit; background: none; font: inherit; cursor: pointer; }
@@ -136,7 +140,7 @@ img { -webkit-user-drag: none; user-select: none; }
 .bb-pick { position: absolute; left: 526px; top: 10px; width: 862px; height: 68px; }
 .bb-pick[hidden] { display: none; }
 .bb-pick-btn { position: absolute; top: 0; height: 68px; border-radius: 999px; background: #525150; color: #f4f2ef;
-  font-family: devicedefault, sans-serif; font-size: 29px; font-weight: 400; white-space: nowrap; padding: 0; }
+  font-family: "K8UiSans", devicedefault, sans-serif; font-size: 29px; font-weight: 400; white-space: nowrap; padding: 0; }
 .bb-pick-btn.is-main { background: #1e8a79; }
 .bb-pick-btn:active { background: #6a6968; }
 .bb-pick-btn.is-main:active { background: #26a08d; }

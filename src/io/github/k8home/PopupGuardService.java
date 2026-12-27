@@ -651,15 +651,25 @@ public final class PopupGuardService extends Service {
                 }
                 Log.i(TAG, "projection status " + all + "package=" + pkg);
                 if ("null".equals(pkg)) pkg = "";
-                SharedPreferences prefs = getSharedPreferences("projection", MODE_PRIVATE);
-                String last = pkg.isEmpty() ? prefs.getString("last", "") : pkg;
-                if (last.isEmpty()) last = prefs.getString("package", "");   // test69 이하에서 연결된 채 업데이트한 경우
-                // 연결이 끊겨도 Android Auto 타일은 마지막으로 연결했던 쪽(AA·CarPlay)을 보여 준다.
-                SharedPreferences.Editor edit = prefs.edit().putString("package", pkg).putString("last", last);
-                edit.apply();
-                if (pkg.isEmpty()) {
+                ProjectionState.Snapshot snap = ProjectionState.recordStatusBroadcast(PopupGuardService.this, pkg);
+                if (!snap.carplayConnected) {
                     applyCallState("Apple CarPlay", 0, "", "");
                 }
+                return;
+            }
+            if (ProjectionState.ACTION_CARPLAY_USB_ATTACHED.equals(action)
+                    || ProjectionState.ACTION_CARPLAY_BT_ATTACHED.equals(action)
+                    || ProjectionState.ACTION_DIPO_START.equals(action)) {
+                Log.i(TAG, "carplay connected via " + action);
+                ProjectionState.recordConnectionEvent(PopupGuardService.this, ProjectionState.KIND_CARPLAY, true);
+                return;
+            }
+            if (ProjectionState.ACTION_CARPLAY_USB_DETACHED.equals(action)
+                    || ProjectionState.ACTION_CARPLAY_BT_DETACHED.equals(action)
+                    || ProjectionState.ACTION_DIPO_CLOSE.equals(action)) {
+                Log.i(TAG, "carplay disconnected via " + action);
+                ProjectionState.recordConnectionEvent(PopupGuardService.this, ProjectionState.KIND_CARPLAY, false);
+                applyCallState("Apple CarPlay", 0, "", "");
                 return;
             }
             if (CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT.equals(action)) {
@@ -940,6 +950,12 @@ public final class PopupGuardService extends Service {
         filter.addAction("com.hkmc.carplay.call.widgetupdate");
         filter.addAction("com.hkmc.bluelink.call.widgetupdate");
         filter.addAction(PROJECTION_STATUS);
+        filter.addAction(ProjectionState.ACTION_CARPLAY_USB_ATTACHED);
+        filter.addAction(ProjectionState.ACTION_CARPLAY_USB_DETACHED);
+        filter.addAction(ProjectionState.ACTION_CARPLAY_BT_ATTACHED);
+        filter.addAction(ProjectionState.ACTION_CARPLAY_BT_DETACHED);
+        filter.addAction(ProjectionState.ACTION_DIPO_START);
+        filter.addAction(ProjectionState.ACTION_DIPO_CLOSE);
         filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(StockNavigation.REARVIEW_ON);
         filter.addAction(VOICE_STOCK_SCENE);

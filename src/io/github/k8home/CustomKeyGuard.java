@@ -55,6 +55,45 @@ final class CustomKeyGuard {
     private static final KeySlot CUSTOM_SLOT = new KeySlot(KEYCODE_SHORTCUT_CUSTOM, "custom");
     private static final KeySlot MEDIA_SLOT = new KeySlot(KEYCODE_SHORTCUT_MEDIA, "media");
     private static final KeySlot SETUP_SLOT = new KeySlot(KEYCODE_SHORTCUT_SETUP, "setup");
+    // 1.0.182: 타차종 물리 버튼 진단용 링버퍼(차량 전용 키코드만 최근 20개, 문자·숫자·통화 입력 제외).
+    private static final int KEY_RING_CAP = 20;
+    private static final String[] KEY_RING = new String[KEY_RING_CAP];
+    private static int keyRingPos;
+    private static int keyRingCount;
+
+    static boolean isVehicleDiagKey(int keyCode) {
+        if (keyCode == KeyEvent.KEYCODE_CALL || keyCode == KeyEvent.KEYCODE_ENDCALL) return false;
+        if (keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9) return false;
+        if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z) return false;
+        return keyCode >= 180
+            || (keyCode >= KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && keyCode <= KeyEvent.KEYCODE_MEDIA_REWIND)
+            || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE
+            || keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+            || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE;
+    }
+
+    static void recordVehicleKey(int keyCode, int scanCode, String source, boolean longPress) {
+        if (!isVehicleDiagKey(keyCode)) return;
+        String row = "key=" + keyCode + " scan=" + scanCode + " long=" + longPress + " src=" + source;
+        synchronized (KEY_RING) {
+            KEY_RING[keyRingPos] = row;
+            keyRingPos = (keyRingPos + 1) % KEY_RING_CAP;
+            if (keyRingCount < KEY_RING_CAP) keyRingCount++;
+        }
+    }
+
+    static String recentKeysSummary() {
+        synchronized (KEY_RING) {
+            if (keyRingCount == 0) return "(최근 차량 버튼 입력 없음)";
+            StringBuilder sb = new StringBuilder();
+            int start = (keyRingPos - keyRingCount + KEY_RING_CAP) % KEY_RING_CAP;
+            for (int i = 0; i < keyRingCount; i++) {
+                if (i > 0) sb.append('\n');
+                sb.append("  ").append(KEY_RING[(start + i) % KEY_RING_CAP]);
+            }
+            return sb.toString();
+        }
+    }
 
     private static final class KeySlot {
         final int keyCode;
@@ -109,6 +148,13 @@ final class CustomKeyGuard {
     static boolean handleActivityKey(Context context, KeyEvent event) {
         if (event == null || context == null) return false;
         int code = event.getKeyCode();
+        if ((event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                || (event.getFlags() & KeyEvent.FLAG_LONG_PRESS) != 0) {
+            if (!isUnsafeToInterrupt(context)) {
+                recordVehicleKey(code, event.getScanCode(), "activity",
+                    (event.getFlags() & KeyEvent.FLAG_LONG_PRESS) != 0);
+            }
+        }
         KeySlot slot = slotFor(code);
         if (slot == null) return false;
         if (!isEnabled(context, slot)) return false;
@@ -485,6 +531,12 @@ final class CustomKeyGuard {
 
         @Override public void onAllKeyForService(int action, int flags, int deviceId, int keyCode,
                 int scanCode, int metaState, int repeatCount, boolean isViewHandled) {
+            if ((action == KeyEvent.ACTION_DOWN && repeatCount == 0)
+                    || (flags & KeyEvent.FLAG_LONG_PRESS) != 0) {
+                if (!isUnsafeToInterrupt(owner.app)) {
+                    recordVehicleKey(keyCode, scanCode, "mode", (flags & KeyEvent.FLAG_LONG_PRESS) != 0);
+                }
+            }
             KeySlot slot = slotFor(keyCode);
             if (slot == null) return;
             processKey(owner.app, slot, "onAllKeyForService", action, flags, repeatCount);

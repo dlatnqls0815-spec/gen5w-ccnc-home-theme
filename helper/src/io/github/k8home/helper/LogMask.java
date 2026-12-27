@@ -15,7 +15,12 @@ final class LogMask {
     private static final Pattern IP = Pattern.compile("(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\d.])");
     // 대한민국 위도 33~39·경도 124~132. 소수 한 자리(약 10km)만 남긴다.
     private static final Pattern PLACE = Pattern.compile("(?<![\\d.])(3[3-9]|12[4-9]|13[0-2])\\.(\\d)\\d{3,}");
-    private static final Pattern VIN = Pattern.compile("(?<![A-Z0-9])K[MN][A-HJ-NPR-Z0-9]{15}(?![A-Z0-9])");
+    // 1.0.182: 순정 내비 360000-unit 정수 좌표 쌍(경도 43920000..48060000, 위도 11340000..14580000).
+    private static final Pattern COORD360K = Pattern.compile(
+        "(?<![\\d.])(?:4[3-8]\\d{6}[: ,]+1[1-4]\\d{6}|1[1-4]\\d{6}[: ,]+4[3-8]\\d{6})(?![\\d.])");
+    // 현대·기아 국내(KM/KN) 및 주요 해외공장(5XY/5NP/3KP/TMA/U5Y) 17자리 차대번호.
+    private static final Pattern VIN = Pattern.compile(
+        "(?<![A-Z0-9])(?:K[MN][A-HJ-NPR-Z0-9]{15}|(?:5[XN][YP]|3KP|TMA|U5Y)[A-HJ-NPR-Z0-9]{14})(?![A-Z0-9])");
     private static final Pattern MAIL = Pattern.compile("[\\w.+-]+@[\\w-]+\\.[\\w.]+");
     private static final Pattern HANGUL = Pattern.compile("[가-힣]+(?:[ ]?[가-힣0-9]+)*");
 
@@ -60,9 +65,12 @@ final class LogMask {
                 s = IP.matcher(s).replaceAll("<ip>");
                 s = PLACE.matcher(s).replaceAll("$1.$2<위치>");
             }
+            if (digits >= 16) s = COORD360K.matcher(s).replaceAll("<좌표>");
             if (colons >= 5) s = MAC.matcher(s).replaceAll("<mac>");
             if (digits >= 9) s = PHONE.matcher(s).replaceAll("<전화>");
-            if (s.indexOf('K') >= 0) s = VIN.matcher(s).replaceAll("<차대번호>");
+            if (s.indexOf('K') >= 0 || s.indexOf('5') >= 0 || s.indexOf('3') >= 0 || s.indexOf('T') >= 0 || s.indexOf('U') >= 0) {
+                s = VIN.matcher(s).replaceAll("<차대번호>");
+            }
         } else if (colons >= 5) {
             s = MAC.matcher(s).replaceAll("<mac>");
         }

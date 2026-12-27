@@ -88,6 +88,10 @@ def build(sdk, jdk, output):
             apk.write(ROOT / "assets" / "quick_sheet.html", "assets/quick_sheet.html")   # 1.0.16 지도 위 퀵 컨트롤(1.0.16 APK 에 빠져 있었음)
             apk.write(ROOT / "assets" / "licenses" / "MDI-LICENSE.txt", "assets/licenses/MDI-LICENSE.txt")   # 팝업 아이콘 라이선스
             apk.write(ROOT / "assets" / "licenses" / "MATERIAL-SYMBOLS-LICENSE.txt", "assets/licenses/MATERIAL-SYMBOLS-LICENSE.txt")   # 내기·외기 아이콘(구글) 라이선스
+            apk.write(ROOT / "assets" / "licenses" / "SUIT-OFL-LICENSE.txt", "assets/licenses/SUIT-OFL-LICENSE.txt")   # UI 글자 폰트(SUIT, SIL OFL 1.1)
+            apk.write(ROOT / "assets" / "licenses" / "IBM-PLEX-OFL-LICENSE.txt", "assets/licenses/IBM-PLEX-OFL-LICENSE.txt")   # UI 숫자·유럽어 폰트(IBM Plex, SIL OFL 1.1)
+            apk.write(ROOT / "assets" / "fonts" / "K8Ui-Regular.ttf", "assets/fonts/K8Ui-Regular.ttf")   # 경량 결합 UI 폰트 Regular
+            apk.write(ROOT / "assets" / "fonts" / "K8Ui-Medium.ttf", "assets/fonts/K8Ui-Medium.ttf")   # 경량 결합 UI 폰트 Medium
             apk.write(ROOT / "assets" / "radio_logos.tsv", "assets/radio_logos.tsv")
             xmas_dir = ROOT / "assets" / "xmas"
             for i in range(9):

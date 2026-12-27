@@ -719,6 +719,15 @@ final class StockBody {
         return o;
     }
 
+    /** 1.0.182: 타차종 진단 보고서(0-vehicle.txt)용 TPMS 메타 한 줄(살아있는 인스턴스 기준, 읽기 전용). */
+    String diagTpmsMeta() {
+        synchronized (lock) {
+            return "fromSvc=" + tireFromService + " mux=0x" + Integer.toHexString(muxTpms & 0xffff)
+                + " unitRaw=" + tireUnitRaw + " known=" + tire.known()
+                + " raw=" + (tireLogged == null || tireLogged.isEmpty() ? "(none)" : tireLogged);
+        }
+    }
+
     /**
      * 1.0.180: 차량 상태 분할 위젯이 닫혀 있어도 홈 차량 카드(StockVehicle)가 가솔린 평균연비·DTE 를
      * tm_hscan_service 에서 바로 갱신할 수 있도록 가벼운 정적 폴링 헬퍼를 제공한다.

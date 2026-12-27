@@ -1,5 +1,29 @@
 # K8 Gen5W 홈
 
+## 1.0.183 (versionCode 412 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): Apple CarPlay 홈 카드 전환/바로 진입 + DMB 방송국 로고·바로가기·독립 타일 + K8UiSans 경량 폰트 (2026-12-27)
+- **1) 홈 화면 AA(안드로이드 오토) 카드 → Apple CarPlay 전환 및 바로 진입**:
+  - **원인**: `PopupGuardService`가 `com_phoneprojection_status_change` 1종만 수신해 유선/무선 CarPlay 전용 방송·동시/교차 연결·해제 원복이 누락되어 있었고, `HomeActivity`의 `media-player` 액션에 `"carplay"` 분기가 빠져 있었으며, `assets/index.html`의 `projectionChanged`가 연결 상태 변화 시 UI를 갱신하지 않고 `drawPhoneCardCanvas` 캐시 키에도 `state.projection`이 빠져 있었음.
+  - **수정**:
+    - `src/io/github/k8home/ProjectionState.java` (신규): AA·CarPlay 독립 연결 상태·타임스탬프·우선순위(동시 연결 시 최신 활성 우선, 한쪽 해제 시 남은 쪽 유지, 모두 해제 시 기본 AA 원복) 관리 및 `DiPOManager.isDiPOActivated()` 보조 조회.
+    - `src/io/github/k8home/PopupGuardService.java`: 순정 5W 유선/무선 CarPlay 방송 6종(`CARPLAY_DEVICE_ATTACHED/DETACHED`, `CARPLAY_CLIENT_DEVICE_ATTACHED/DETACHED`, `com.daudio.app.dipo.start/close`) 수신 등록 및 `ProjectionState` 연동.
+    - `src/io/github/k8home/HomeActivity.java`: `projectionKind`/`isProjectionConnected`/`openConnectedProjection`/`openProjectionScreen`을 `ProjectionState` 기반으로 통합, `"media-player"`에 `"carplay"` 진입 추가, 도우미 미응답 시 순정 `DIPO_CUSTOM_SHORTCUT` 1회 시도 후 설정 폴백, `pushAllToPage()`에서 1회 비동기 `DiPOManager` 보조 확인.
+    - `assets/index.html`: `projectionChanged(which, connected)`가 연결 상태 변화에도 홈 3번째 카드(`#home-phone-title`, `#home-call-state` 다국어 `연결됨`/`Connected`/`Conectado`)·앱 타일을 즉시 갱신하고 `drawPhoneCardCanvas` 캐시 키에 `state.projection` 반영.
+- **2) DMB 앨범아트(방송국 이미지) 표시 + 하단 미디어 바로가기·바탕메뉴 DMB 추가 (이슈 #34, #35, #36)**:
+  - **원인 (순정 5W `HKMC_DMB.apk/.odex`, `Launcher_WP3.apk`, `HKMC_RadioGE.apk` 실측)**: 순정 DMB 앱에는 방송국 로고 이미지가 없고(`mb_channel_name`·`mb_channel_preset_number`만 송신), 순정 기기 내 공식 방송국 로고 PNG는 `HKMC_RadioGE.apk`에 내장됨. 기존 테마는 ① `MediaCoverController`가 `dmb`를 표지/방송국 대상으로 보지 않아 `syncCover` 콜백 자체가 호출되지 않았고, ② `index.html` `isValidCoverUri()`가 `file:///android_asset/k8radio/`를 차단해 표지를 버렸으며, ③ `SplitMediaBridge`도 `file://` URL을 디코딩하지 못했음. 또한 `MEDIA_SRC_LIST`에 `dmb`가 없고 `hiddenTiles` 기본 목록에 `'dmb'`가 숨겨져 있었음.
+  - **수정**:
+    - `src/io/github/k8home/StationArt.java`, `src/io/github/k8home/MediaCoverController.java`: `StationArt`를 DMB까지 확장(`isDmb`, `isStationSource`, `dmbLogo` 우선 → `logo` → 방송국 이름 카드 폴백, 320px JPEG LRU 캐시)해 홈·하단바·기본분할·HMG분할 4군데에 순정 `HKMC_RadioGE` 로고가 일괄 표시되도록 통일.
+    - `src/io/github/k8home/StockRadio.java`, `src/io/github/k8home/SplitMediaBridge.java`: `DMB_STATION_LOGOS`에 `OBS(0x26)` 보강, `SplitMediaBridge.sourceForMode`에 DMB 모드 `22/23(0x16/0x17)` 추가.
+    - `assets/index.html`: `isValidCoverUri`에 `k8radio/` 허용 추가, `MEDIA_SRC_LIST`에 `DMB ↗`(`pkg:com.daudio.av.app.dmb`) 추가 및 하단 미디어 바로가기 편집기 5열 2행 정렬(넘침·겹침 0건), `hiddenTiles` 기본값에서 `'dmb'` 제거 + `tiles183` 1회성 마이그레이션으로 바탕메뉴 독립 DMB 타일 기본 표시.
+- **3) 1.0.182 미커밋분 통합 포함**:
+  - 경량 결합 UI 폰트 `K8UiSans` (`SUIT` 글자 + `IBM Plex Sans KR` 숫자 + 유럽어, SIL OFL 1.1, `UiFonts.java` 단일 캐시 로더 — `test_blackbox` 통과를 위해 로그 태그 `K8Home` 통일) + 타차종 진단 보고서(`VehicleDiagReport.java`, `HelperDiag.java`, `test_v182_vehicle_diag.py`).
+  - **상단바·하단바 `bar_guard` 안내**: `K8UiSans` 글자폭 슬림화로 기존 `tools/bar_baseline.json` 대비 텍스트 폭 차이(88곳)가 있으나, 사용자 승인 전 임의 기준값 갱신을 금지해 `bar_baseline.json`은 수정하지 않았음.
+- **검증 결과 (PC + `D:\AVN5W` `ArmCheck` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 검증**: `test_v183_carplay_dmb.py` (`ALL_V183_TESTS_PASSED`), `test_blackbox.py` (`BLACKBOX_OK 19`, 67개 태그 통과), `c30_check.py` **0곳**, `legacy_clamp.py` **0건**, `ar169_scale.py` (`AR169_SCALE_OK`, 276 규칙), `test_static_safety.py` (`104 Java files, 0 violations`), `test_i18n_and_sheets.py` (`en=894, es=894`), `test_v182_vehicle_diag.py` (`V182_ALL_DIAG_TESTS_OK`).
+  - **Playwright UI 검수 (PC 1920×720)**: 홈 AA→Apple CarPlay 전환(`연결됨`)·해제 원복, DMB(`TBCu`, `CH 6`) 방송국 로고 카드, 하단 미디어 바로가기 편집기 5열 2행(`DMB ↗` 포함 9항목, 넘침 0·겹침 0) 사진 확인.
+  - **5W ARM 에뮬레이터 (`D:\AVN5W` `ArmCheck`)**: `1.0.182` vs `1.0.183` 동일 조건 비교 — 기동 `Displayed +1s798ms`, PSS 평균 `99,324.0 KB` → **`96,815.7 KB` (`-2,508.3 KB`, 메모리 증가 없음)**, CarPlay 유선 연결·해제 방송 수신 및 `projection.xml` 원복 확인, `FATAL EXCEPTION`/`ANR` **0건**, **`QEMU_LEFT: 0`**.
+  - **산출물**: `dist/k8home-1.0.183.apk` (`9,021,319 B`, v1+v2+v3 서명), `dist/nemesis-1.0.183/Gen5W-ccNC-Home-NEMESIS-1.0.183-USB.zip` (HMG 분할 모듈 `1.0.80` 포함, SHA-256 `cf2bf2a6a48d55d79d2ed4875f5321e15f2a512e9f552228b174a1dae6aa5efb`).
+  - **실차 미확인**: 실차 Apple CarPlay 유선/무선 연결·카드 터치 진입, 실차 `HKMC_RadioGE` DMB 방송국 로고 실제 렌더링 및 HMG 분할 표시, 하단 미디어 바로가기 DMB 실행은 실차 확인 필요.
+
 ## 1.0.181 (versionCode 410 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 카페 미해결 제보 4건 수정 + 하단 위로 스와이프 공조 팝업 ON/OFF 토글 (2026-12-26)
 - **1) Apple CarPlay 연결 시 화면 상단에 '전화 통화' 배너 오표시 수정 (부산ll꼴데레 제보)**:
   - **원인 (순정 `HKMC_DiPO.odex` `com.daudio.app.dipo.g.b` 디컴파일 실측)**: 순정 `HKMC_DiPO`는 CarPlay 연결·대기 시 `com.hkmc.carplay.call.widgetupdate`에 `phone_call_state=8`(dX=8) 또는 `-1`(aJ=-1)을 송신하나, 기존 `PopupGuardService.java`가 `c != 0 && c != 3`을 모두 활성 통화로 취급해 빈 발신자(`""`)가 `CallBannerView`의 `"전화 통화"` 기본 문구로 상단에 표시되었음.

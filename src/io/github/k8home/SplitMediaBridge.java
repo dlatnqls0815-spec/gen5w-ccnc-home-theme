@@ -208,6 +208,7 @@ final class SplitMediaBridge {
         switch (mode) {
             case 2: case 3: return "fm";
             case 4: return "am";
+            case 22: case 23: return "dmb";
             case 33: case 49: return "usb";
             case 54: return "bt";
             case 115: return "carplay";
