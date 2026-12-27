@@ -235,8 +235,8 @@ final class Map2dView extends View {
     static final class Pal {
         int land, forest, park, water, bldg, bldgEdge, rail, ink, haloC, roadInk, hospital, parkInk, station, note;
         final int[] casing = new int[8], fill = new int[8];
-        /** 1.0.66: 경로선(테두리·안)·진행 꺾쇠·회전 화살표(테두리·안)·차 표시 모양(테마 번호). */
-        int routeCase = 0xFF267880, routeFill = 0xFF38A3AD, chevron = 0xFFFFFFFF, arrowCase = 0xFF354550, arrowFill = 0xFFFFFFFF;
+        /** 1.0.66/1.0.190: 경로선(테두리·안)·진행 화살촉·회전 화살표(테두리·안)·차 표시 모양(테마 번호). 기본 ccNC 는 순정 매뉴얼 에메랄드 그린(#1CA075/#0F6B4E). */
+        int routeCase = 0xFF0F6B4E, routeFill = 0xFF1CA075, chevron = 0xFFFFFFFF, arrowCase = 0xFF23323C, arrowFill = 0xFFFFFFFF;
         int car;
     }
 
@@ -362,6 +362,7 @@ final class Map2dView extends View {
             System.arraycopy(fil, 0, p.fill, 0, 8);
             p.ink = 0xFFE5ECFB; p.haloC = 0xFF1A2433; p.roadInk = 0xFFD2DBEA; p.hospital = 0xFFFFADA9;
             p.parkInk = 0xFFA6E4CB; p.station = 0xFF9CC4FF; p.note = 0xFF9AA8BA;
+            p.routeCase = 0xFF0B523B; p.routeFill = 0xFF1FB584;
         }
         return p;
     }
@@ -1406,24 +1407,23 @@ final class Map2dView extends View {
         }
         if (hasConfirmedRoute) {
             stroke.setColor(pal.routeCase);
-            stroke.setStrokeWidth(wpx + 4f);
+            stroke.setStrokeWidth(wpx + 4.8f);
             canvas.drawPath(routePath, stroke);
             stroke.setColor(pal.routeFill);
             stroke.setStrokeWidth(wpx);
             canvas.drawPath(routePath, stroke);
-            // 진행 방향 작은 흰 화살표(꺾쇠): 1.0.58 Path 하나로 한 번에(예전엔 꺾쇠마다 save·rotate·선 2개)
+            // 1.0.190: 순정 ccNC 와 같은 속이 꽉 찬 날렵한 진행 화살촉(Path 하나로 한 번에 채움)
             if (hasChevrons) {
-                stroke.setColor(pal.chevron);
-                stroke.setStrokeWidth(Math.max(1.6f, wpx * 0.2f));
-                canvas.drawPath(chevronPath, stroke);
+                fill.setColor(pal.chevron);
+                canvas.drawPath(chevronPath, fill);
             }
         }
         if (hasTurnArrow) {
             stroke.setColor(pal.arrowCase);
-            stroke.setStrokeWidth(wpx * 0.62f + 3f);
+            stroke.setStrokeWidth(wpx * 0.54f + 3.4f);
             canvas.drawPath(turnArrow, stroke);
             stroke.setColor(pal.arrowFill);
-            stroke.setStrokeWidth(wpx * 0.62f);
+            stroke.setStrokeWidth(wpx * 0.54f);
             canvas.drawPath(turnArrow, stroke);
         }
     }
@@ -1457,7 +1457,7 @@ final class Map2dView extends View {
     }
 
     private static float routeWidth(Base b) {
-        return Math.max(7f, Math.min(16f, 9f * b.ppm));
+        return Math.max(10f, Math.min(20f, 11.5f * b.ppm));
     }
 
     /** 경로선·꺾쇠·첫 회전 화살표를 base 좌표 Path 로(경로나 base 가 바뀔 때만, 1초에 한 번쯤). 필드 Path·배열을 다시 쓴다. */
@@ -1600,23 +1600,30 @@ final class Map2dView extends View {
         }
         routeReady = hasConfirmedRoute || hasPredRoute;
 
-        // 꺾쇠: 검증된 구간(confRel)에만 70px 마다. 진행 방향(ux,uy) 기준 (-s,-s) → 끝 → (-s,s)
+        // 1.0.190: 순정 ccNC 매뉴얼과 동일한 채워진 날렵한 화살촉(뒤가 살짝 오목한 4점 다각형)을 102px 간격으로 배치.
         if (hasConfirmedRoute) {
-            float s = routeWidth(b) * 0.3f;
+            float rw = routeWidth(b);
+            float tip = rw * 0.42f;
+            float tail = rw * 0.34f;
+            float wing = rw * 0.28f;
+            float notch = rw * 0.14f;
             Path ch = chevronPath;
             ch.rewind();
-            float step = 70f, acc = 40f;
+            float step = 102f, acc = 52f;
             for (int i = 1; i < confRel; i++) {
                 float x0 = bp[i * 2 - 2], y0 = bp[i * 2 - 1], x1 = bp[i * 2], y1 = bp[i * 2 + 1];
                 float seg = (float) Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
                 if (seg <= 0) continue;
                 float ux = (x1 - x0) / seg, uy = (y1 - y0) / seg;
+                float px = -uy, py = ux;
                 while (acc <= seg) {
                     float t = acc / seg;
                     float x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
-                    ch.moveTo(x - s * ux + s * uy, y - s * uy - s * ux);
-                    ch.lineTo(x, y);
-                    ch.lineTo(x - s * ux - s * uy, y - s * uy + s * ux);
+                    ch.moveTo(x + tip * ux, y + tip * uy);
+                    ch.lineTo(x - tail * ux + wing * px, y - tail * uy + wing * py);
+                    ch.lineTo(x - notch * ux, y - notch * uy);
+                    ch.lineTo(x - tail * ux - wing * px, y - tail * uy - wing * py);
+                    ch.close();
                     hasChevrons = true;
                     acc += step;
                 }
@@ -1715,10 +1722,10 @@ final class Map2dView extends View {
             float lw = lg + Math.min(h * mk * 0.11f, (w * 0.8f - lg) / laneCount) * laneCount;
             place((w - lw) / 2f - 8f * u, h - h * mk * 0.035f - lh - 6f * u, (w + lw) / 2f + 8f * u, h);
         }
-        // 1.0.68/1.0.142: 왼쪽 아래 축척 버튼 자리(MapMotionView.drawScale 과 같은 크기 0.300h + 여유)
-        place(0, h - h * mk * 0.175f, h * mk * 0.315f, h);
-        // 1.0.135: 오른쪽 아래 (i) 출처 버튼 자리(MapMotionView.drawInfo)
-        place(w - h * mk * 0.06f, h - h * mk * 0.06f, w, h);
+        // 1.0.190: 오른쪽 아래 축척 버튼 자리(MapMotionView.drawScale 과 같은 크기 0.300h + 여유)
+        place(w - h * mk * 0.315f, h - h * mk * 0.175f, w, h);
+        // 1.0.190: 왼쪽 아래 (i) 출처 버튼 자리(MapMotionView.drawInfo)
+        place(0, h - h * mk * 0.06f, h * mk * 0.06f, h);
         double a = Math.toRadians(-hd);
         float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
         shownNameN = 0;

@@ -1,5 +1,28 @@
 # K8 Gen5W 홈
 
+## 1.0.190 (versionCode 419 · 분할 모듈 1.0.83 · CustomSplit 1.0.7-k8): 2D 주행라인 순정 ccNC 일치 · 지도 축척 오른쪽 아래 이동 · 좌우 스와이프/음악 로딩 쉬머 랙 및 터치 씹힘 제거 · 공조 팝업 사전 워밍업 가속 · 8인치 설정 글자 깨짐 수정 (2026-12-27)
+- **1) 2D 지도 주행라인(경로선) 순정 ccNC 매뉴얼 일치 (`src/io/github/k8home/Map2dView.java`)**:
+  - 순정 ccNC 매뉴얼(`ccNC_D-map_guidance.png`, `ccNC_D-map_guideinfo_screen.png`) 실제 RGB 샘플링(`#1CA075` / `#1DA176`) 기준 기본 ccNC 경로선 주간 `#1CA075`/`#0F6B4E`, 야간 `#1FB584`/`#0B523B`로 맞추고, 선 굵기(`11.5 * ppm`, 10~20px)와 외곽선(`+4.8px`)을 순정 비율로 상향.
+  - 기존 얇은 `>` 꺾쇠 선을 순정과 동일한 **속이 꽉 찬 날렵한 흰색 4점 화살촉 다각형(`Paint.Style.FILL`, 102px 간격)**으로 교체(6종 테마 공통 모양).
+- **2) 지도 축척(`AUTO 50m`) 버튼을 왼쪽 아래 → 오른쪽 아래로 이동 (`MapMotionView.java`, `Map2dView.java`, `tools/emu_map2d.cjs`)**:
+  - 순정 ccNC 홈 지도(`ccNC_D-systemoverview_home_main.png`)와 동일하게 `drawScale()`을 오른쪽 아래(`w - marginR - btnW`)로 이동하고, `(i)` 출처 버튼(`drawInfo`)은 왼쪽 아래로 배치해 겹침 제거. `Map2dView.drawLabels()`의 라벨 회피 영역도 오른쪽 아래 축척·왼쪽 아래 `(i)`에 맞춰 건물명 겹침 제거.
+- **3) 좌우 스와이프 느림·터치 씹힘 + 4) 음악 앨범 로딩 중 좌우 스와이프 랙 제거 (`assets/index.html`, `HomeActivity.java`)**:
+  - KitKat Chrome 30에서 `overflow:hidden + border-radius` 내부 `translate3d` 무한 쉬머(`.k8-shimmer:after`, `.k8-skel-line:after`, `.k8-progress:after`)가 `animation-play-state: paused` 상태에서도 슬라이드 중 소프트웨어 재래스터라이징을 일으키던 문제를 `.is-sliding` 동안 `display: none !important; animation: none !important`로 완전 차단.
+  - 스와이프 중 도착하는 커버/쉬머 갱신을 `deferredMediaRefreshAfterSlide`로 슬라이드 종료 직후로 지연하고, `createSlide` 첫 프레임의 불필요한 `drawMediaCardCanvas()`/`syncCoverSkel()` 강제 리플로우 제거.
+  - `moveSlide` 첫 이동 rAF 대기 제거, `moveGesture` `dragDx === 0` 슬라이드 누락 수정, 빠른 플릭 임계치(`absX > 18`)·커밋 기준(`0.08w` / `-0.12`)·`touchcancel` 안전 정산 추가.
+  - `HomeActivity.dispatchTouchEvent()`에서 지도 위뿐 아니라 홈 전체 어디서든 가로 스와이프 시 즉시 `map2dView.setSwipePaused(true)`를 걸고, 손을 뗀 뒤 `settleSlide` 동안(`240ms` 유예, `setMapLiveVisible(true)` 시 즉시 해제) 2D 지도가 끼어들지 않게 수정.
+- **5) 하단 공조 위로 올리기 팝업(스와이프 업) 가속 (`ClimateSheetService.java`, `assets/climate_sheet.html`, `HomeActivity.java`)**:
+  - 매번 열 때 `new WebView()` + 52KB HTML/폰트/SVG 콜드 로드하던 구조를 홈 유휴 시 `ClimateSheetService.prewarm()` 사전 워밍업 + 닫기 후 220ms 백그라운드 자동 재워밍업(`destroy` 후 새 WebView 준비로 KitKat Surface 재부착 먹통 방지) + `K8Sheet.reopen()` 즉시 표시로 교체.
+  - **고속 x86 에뮬레이터 실측**: 공조 시트 오픈 `1.0.189` **`1,091ms / 1,173ms`** → `1.0.190` 워밍업 **`335~479ms`**(adb 왕복 ~280ms 포함, 앱 내부 ~50~150ms).
+- **6) 8인치 설정 화면(`내비·분할` 등) 설명 글자 세로 깨짐 수정 (`assets/index.html`, `tools/ar169_scale.py`)**:
+  - **원인**: `.legacy .screenlayout-stage button.detail-settings-row ... > span:first-child`의 `max-width: 68%`와 `.ar169.legacy button.detail-settings-row.has-out > span:first-child`의 `padding-right: 37.333vh`(269px)가 중복 적용되어 8인치에서 설명 영역이 3~4글자 폭으로 찌그러짐.
+  - **수정**: `.legacy button.detail-settings-row.has-out > span:first-child`를 `max-width: 68%; padding-right: 0; word-break: keep-all`, `output`을 `max-width: 28%`로 정리하고 `ar169_scale.py --apply` 재적용(`276 규칙`).
+- **검증 결과 (PC 전체 + 고속 x86 에뮬레이터 통과 · 실차 미확인)**:
+  - **PC 검증**: `test_v190_fixes`, `test_v189_fixes`, `test_v188_fixes`, `test_static_safety` (`105 Java files, 0 violations`), `ar169_scale` (`276 규칙`), `c30_check` **0곳**, `legacy_clamp` **0건**. `bar_baseline.json` 미수정 유지.
+  - **고속 x86 에뮬레이터(`emulator-5580`)**: 12.3인치 기본 ccNC 주행라인(에메랄드 그린 + 채워진 흰 화살촉)·오른쪽 아래 축척(라벨 겹침 0)·공조 팝업 1·2회차 워밍업 오픈·8인치 화면 전환 및 설정 화면·`FATAL/ANR 0건` 확인.
+  - **패키지 & USB `E:\` 배포**: `dist/k8home-1.0.190.apk` (`versionCode=419`), `dist/nemesis-1.0.190/Gen5W-ccNC-Home-NEMESIS-1.0.190-USB.zip` (SHA-256 `54b49f81e0f4b8219f053e75625847fac24f96aacb278a4e9c3fd5bd1faf3cbe`), `E:\packages\k8home.install-1.0.190.zip` 복사·SHA-256 일치 검증 및 `E:\NEMESIS.data` `[package.0]` 갱신(`Korea Projection 1.8.2` + `K8 Ambient Relay 0.4.7` 보존). GitHub 프리릴리스 미업로드.
+  - **미확인 사항**: 실제 차량(ARM KitKat) 주행 중 경로선·스와이프 체감·공조 팝업·8인치 실차 화면은 실차 확인 필요.
+
 ## 1.0.189 (versionCode 418 · 분할 모듈 1.0.83 · CustomSplit 1.0.7-k8): 에르고·공기청정 2회차 순정 팝업 회귀 수정 · 무중력 시트(운전석·조수석) 우측 상단 배너 전환 · 5W/테마 시뮬레이터 버튼 패널 & 바탕화면 바로가기 (실차 로그 `203937` 분석 수정, 2026-12-27)
 - **1) 에르고·공기청정 "1회차만 차단되고 2회차부터 순정 팝업이 온전히 뜨는" 버그 수정 (실차 로그 `K8-ccNC-log-20261227-203937.zip` 확정)**:
   - **원인 A**: `ErgoSeatNotice`·`AirCleaningNotice`의 `suppressIfDisplayed()`에 남아 있던 `now - lastDrawAt > 1200` 정적 카드 만료 체크가 1회차 표시 약 1.2초 뒤 2회차 버튼 입력(`20:38:44.600 → 45.830`, `20:39:01.030 → 02.050`) 순간 발동해 `clear(); blockedSource = source;`로 카드를 지우고 같은 View 인스턴스를 영구 블랙리스트에 올려 2회차·3회차 순정 팝업이 온전히 뜨게 만듦. 또한 공기청정 켜기→끄기 전환 시 `AirCleaningNotice`가 윈도우를 매번 파기·재생성하고 `isDedicatedHost()`가 관리 대상 OSD 형제 겹침을 거부해 자폭함.

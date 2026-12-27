@@ -688,9 +688,19 @@ public class HomeActivity extends Activity {
     private final Runnable warmBarWhenIdle = new Runnable() {
         @Override public void run() {
             if (!activityResumed || !pageReady || isDestroyed() || isFinishing()
-                    || !hasWindowFocus() || touchingHome || SplitExtension.hasBar()) return;
-            NavBarService.prewarm(getApplicationContext());
+                    || !hasWindowFocus() || touchingHome) return;
+            if (!SplitExtension.hasBar()) NavBarService.prewarm(getApplicationContext());
+            ClimateSheetService.prewarm(getApplicationContext());
             barWarmupAfter = 0;
+        }
+    };
+
+    private final Runnable resumeMapAfterSwipe = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed() || touchingHome) return;
+            if (map2dView != null && mapLiveVisible && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE) {
+                map2dView.setSwipePaused(false);
+            }
         }
     };
 
@@ -708,6 +718,7 @@ public class HomeActivity extends Activity {
         int action = event.getActionMasked();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             touchingHome = true;
+            uiHandler.removeCallbacks(resumeMapAfterSwipe);
             homeTouchDownX = event.getRawX();
             homeTouchDownY = event.getRawY();
             homeTouchDragged = false;
@@ -724,22 +735,29 @@ public class HomeActivity extends Activity {
         } else if (action == android.view.MotionEvent.ACTION_MOVE) {
             float dx = Math.abs(event.getRawX() - homeTouchDownX);
             float dy = Math.abs(event.getRawY() - homeTouchDownY);
-            if (!homeTouchDragged && (dx > 10f || dy > 10f)) {
+            if (!homeTouchDragged && (dx > 8f || dy > 8f)) {
                 homeTouchDragged = true;
-                // 1.0.188: 지도 위 가로 스와이프 시작 즉시 2D 지도 30fps invalidate를 멈춰 KitKat 전체 창 재그리기 버벅임 차단.
-                if (homeTouchOnMap && dx >= dy && map2dView != null) {
+                // 1.0.188/1.0.190: 홈 어디서든 가로 스와이프 시작 즉시 2D 지도 30fps invalidate를 멈춰 KitKat 전체 창 재그리기 버벅임 차단.
+                if (dx >= dy && map2dView != null) {
                     map2dView.setSwipePaused(true);
                 }
             }
         } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
             boolean wasMapTap = action == android.view.MotionEvent.ACTION_UP && homeTouchOnMap && !homeTouchDragged
                 && Math.abs(event.getRawX() - homeTouchDownX) < 16f && Math.abs(event.getRawY() - homeTouchDownY) < 16f;
+            boolean wasDragged = homeTouchDragged;
             touchingHome = false;
             homeTouchOnMap = false;
             homeTouchDragged = false;
             if (barWarmupAfter != 0) scheduleBarWarmup();
             if (map2dView != null && mapLiveVisible && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE) {
-                map2dView.setSwipePaused(false);
+                if (wasDragged) {
+                    // 1.0.190: settleSlide 애니메이션(110~185ms)이 끝날 때까지 2D 지도 재개를 유예해 스와이프 끝 끊김을 막는다.
+                    uiHandler.removeCallbacks(resumeMapAfterSwipe);
+                    uiHandler.postDelayed(resumeMapAfterSwipe, 240L);
+                } else {
+                    map2dView.setSwipePaused(false);
+                }
             }
             if (wasMapTap && mapMotion != null && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE) {
                 mapSlot.getLocationOnScreen(mapLocBuf);
@@ -3847,11 +3865,13 @@ public class HomeActivity extends Activity {
             }
             cancelMapFade();
             if (mapLiveVisible) {
+                uiHandler.removeCallbacks(resumeMapAfterSwipe);
                 if (mapSlot.getVisibility() != View.VISIBLE) mapSlot.setVisibility(View.VISIBLE);
                 mapSlot.setTranslationX(mapTranslationX);
                 mapSlot.setAlpha(mapRevealWait ? 0f : 1f);
                 if (map2dView != null) map2dView.setSwipePaused(false);
             } else {
+                uiHandler.removeCallbacks(resumeMapAfterSwipe);
                 // 1.0.188: 스와이프·전환 중 INVISIBLE + swipePaused=true로 2D 지도 30fps 재그리기를 완전히 정지시킨다.
                 if (map2dView != null) map2dView.setSwipePaused(true);
                 mapSlot.setAlpha(0f);

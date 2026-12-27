@@ -637,9 +637,10 @@ final class MapMotionView extends View {
         if (w <= 0 || hh <= 0) return;
         float h = sizeUnit(w, hh);
         float r = h * 0.017f, margin = h * 0.016f;   // 아주 작게: 지름 약 3.4% 높이
-        float cx = w - margin - r, cy = hh - margin - r;
+        // 1.0.190: 순정 ccNC 처럼 축척 버튼이 오른쪽 아래로 이동함에 따라 (i) 출처 버튼은 왼쪽 아래로 배치해 겹침 방지
+        float cx = margin + r, cy = hh - margin - r;
         float pad = h * 0.03f;   // 누르는 자리는 그림보다 넉넉히
-        infoHit.set(cx - r - pad, cy - r - pad, w, hh);
+        infoHit.set(0f, cy - r - pad, cx + r + pad, hh);
         boolean isDefault = "none".equals(themeSeason);
         boolean lightTone = isDefault ? dark : themeDay;
         int ink = isDefault ? (lightTone ? 0xFF16202C : 0xFFFFFFFF) : palText;
@@ -647,14 +648,14 @@ final class MapMotionView extends View {
         infoPaint.setStyle(Paint.Style.FILL);
         if (infoOpen) {
             infoPaint.setTextSize(h * 0.034f);
-            infoPaint.setTextAlign(Paint.Align.RIGHT);
+            infoPaint.setTextAlign(Paint.Align.LEFT);
             float tw = infoPaint.measureText(TXT_OSM), ph = h * 0.058f;
-            infoPill.set(cx - r - h * 0.02f - tw - h * 0.024f, cy - ph / 2f, cx + r, cy + ph / 2f);
+            infoPill.set(cx - r, cy - ph / 2f, cx + r + h * 0.02f + tw + h * 0.024f, cy + ph / 2f);
             infoPaint.setColor((bg & 0x00FFFFFF) | 0xE0000000);
             canvas.drawRoundRect(infoPill, ph / 2f, ph / 2f, infoPaint);
             infoPaint.setColor(ink);
             infoPaint.getFontMetrics(scaleFm);
-            canvas.drawText(TXT_OSM, cx - r - h * 0.02f, cy - (scaleFm.ascent + scaleFm.descent) / 2f, infoPaint);
+            canvas.drawText(TXT_OSM, cx + r + h * 0.02f, cy - (scaleFm.ascent + scaleFm.descent) / 2f, infoPaint);
         }
         infoPaint.setColor((bg & 0x00FFFFFF) | 0x8C000000);
         canvas.drawCircle(cx, cy, r, infoPaint);
@@ -668,15 +669,16 @@ final class MapMotionView extends View {
     }
 
     /**
-     * 1.0.68: 홈 2D 지도 왼쪽 아래 순정 ccNC 축척 버튼(단일 버튼 순환: AUTO -> 50m -> 100m -> AUTO).
-     * 아래 가운데 차선 막대(drawLanes)와 하단 기준선·높이(0.130h)를 맞추고, 5개 테마 × 주/야간 색상을 따른다.
+     * 1.0.68/1.0.190: 홈 2D 지도 오른쪽 아래 순정 ccNC 축척 버튼(단일 버튼 순환: AUTO -> 50m -> 100m -> AUTO).
+     * 순정 ccNC 홈 지도(ccNC_D-systemoverview_home_main.png)와 동일하게 오른쪽 아래에 배치하고 6개 테마 × 주/야간 색상을 따른다.
      */
     private void drawScale(Canvas canvas, int w, int hh) {
         if (w <= 0 || hh <= 0) return;
         float h = sizeUnit(w, hh);   // 1.0.126: 크기만 줄이고 자리는 실제 지도 칸 아래 기준
         float marginB = h * 0.035f;
+        float marginR = h * EDGE_MARGIN_RATIO;
         float btnH = h * 0.130f, btnW = leftColumnWidth(h), radius = h * 0.028f;
-        float left = leftColumnLeft(h), top = hh - marginB - btnH;
+        float left = Math.max(marginR, w - marginR - btnW), top = hh - marginB - btnH;
         scaleBox.set(left, top, left + btnW, top + btnH);
         float hitPad = h * 0.022f;
         scaleHit.set(Math.max(0f, scaleBox.left - hitPad), Math.max(0f, scaleBox.top - hitPad),

@@ -13,12 +13,12 @@
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: "K8UiSans", sans-serif; color: #eef1f4; -webkit-user-select: none; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); opacity: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transition: opacity .2s; transition: opacity .2s; }
+#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); opacity: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transition: opacity .15s ease-out; transition: opacity .15s ease-out; }
 #dim.on { opacity: 1; }
 #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 720px; -webkit-transform-origin: 0 0; transform-origin: 0 0; pointer-events: none; }
 #sheet { position: absolute; left: 72px; width: 1776px; bottom: 0; height: 612px; background: #262626; border-radius: 24px 24px 0 0; pointer-events: auto; opacity: 0;
-  -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transform: translate3d(0,32px,0); transform: translate3d(0,32px,0);
-  -webkit-transition: opacity .16s ease, -webkit-transform .21s cubic-bezier(.18,.88,.25,1); transition: opacity .16s ease, transform .21s cubic-bezier(.18,.88,.25,1); }
+  -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transform: translate3d(0,28px,0); transform: translate3d(0,28px,0);
+  -webkit-transition: opacity .13s ease-out, -webkit-transform .17s cubic-bezier(.16,.88,.24,1); transition: opacity .13s ease-out, transform .17s cubic-bezier(.16,.88,.24,1); }
 #sheet.open { opacity: 1; -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
 html.no-seats #sheet { height: 342px; }
 html.no-seats .hr { display: none; }
@@ -201,6 +201,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   'use strict';
   var stage = document.getElementById('stage'), sheet = document.getElementById('sheet'), dim = document.getElementById('dim');
   var SIDE = /[?&]side=1/.test(location.search), REF_W = SIDE ? 546 : 1920, REF_H = SIDE ? 626 : 720;   // 1.0.88 오른쪽 카드
+  var PREWARM = !SIDE && /[?&]prewarm=1/.test(location.search);
   var INIT_NAVI_DAY = SIDE && /[?&]nd=1/.test(location.search);
   var INIT_DAY = !SIDE && /[?&]day=1/.test(location.search);
   var INIT_LANG_M = /[?&]lang=([a-zA-Z_-]+)/.exec(location.search);
@@ -307,7 +308,8 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   function send(action, value) { if (window.K8Climate) window.K8Climate.action(action, value || 0); }
   var lastFitSig = '';
   function fit() {
-    var w = window.innerWidth || REF_W, h = window.innerHeight || REF_H;
+    var w = window.innerWidth, h = window.innerHeight;
+    if (!w || !h || w < 200 || h < 200) return;
     var sig = w + 'x' + h;
     if (sig === lastFitSig) return;
     lastFitSig = sig;
@@ -396,7 +398,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     sheet.style.webkitTransform = sheet.style.transform = '';
     sheet.className = '';
     dim.className = '';
-    setTimeout(function () { send('close'); }, 220);
+    setTimeout(function () { send('close'); }, 175);
   }
   // 옵션: 0 없음, 1 열선 2단계(HEATER_ONLY_2STEP), 2 열선 3단계(HEATER_ONLY_3STEP), 3·4 통풍(2·3단계), 5·6 둘 다.
   function hasHeat(o) { return o === 1 || o === 2 || o === 5 || o === 6; }
@@ -624,7 +626,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   if (closeBtn) closeBtn.onclick = close;
   // 아래로 끌어 닫기: 손가락을 따라 내려가고 90px 이상 또는 빠른 플릭(28px+ & 0.35px/ms+)이면 닫힘
   var y0 = null, dy = 0, dragSamples = [], dragBlockUntil = 0;
-  var SLIDE_W = 'opacity .16s ease, -webkit-transform .21s cubic-bezier(.18,.88,.25,1)', SLIDE_S = 'opacity .16s ease, transform .21s cubic-bezier(.18,.88,.25,1)';
+  var SLIDE_W = 'opacity .13s ease-out, -webkit-transform .17s cubic-bezier(.16,.88,.24,1)', SLIDE_S = 'opacity .13s ease-out, transform .17s cubic-bezier(.16,.88,.24,1)';
   function move(y) { sheet.style.webkitTransform = sheet.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
   function pushSample(y, now) {
     dragSamples.push({ y: y, t: now });
@@ -680,6 +682,33 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
     // 0.7초마다 같은 값이 오면 다시 그리지 않는다(구형 WebView 에서 매번 다시 배치·그리기를 막는다)
     state: function (json) { if (json === lastJson) return; lastJson = json; try { st = JSON.parse(json) || {}; } catch (e) { st = {}; } render(); },
     close: close,
+    // 1.0.190: 사전 워밍업된 공조 시트 WebView 를 0ms 지연으로 즉시 재오픈/초기화한다.
+    reopen: function (day, lang, json) {
+      closing = false;
+      y0 = null;
+      lastFitSig = '';
+      sheet.style.webkitTransition = sheet.style.transition = 'none';
+      sheet.style.webkitTransform = sheet.style.transform = '';
+      sheet.className = '';
+      dim.className = '';
+      if (!SIDE) window.K8Sheet.day(day === true);
+      if (lang && window.K8I18N) window.K8I18N.setLang(lang);
+      if (json) window.K8Sheet.state(json);
+      fit();
+      void sheet.offsetWidth;
+      sheet.style.webkitTransition = sheet.style.transition = '';
+      sheet.className = 'open';
+      dim.className = 'on';
+      setTimeout(function () { if (!closing) { fit(); sheet.className = 'open'; dim.className = 'on'; } }, 32);
+    },
+    reset: function () {
+      closing = false;
+      y0 = null;
+      sheet.style.webkitTransition = sheet.style.transition = 'none';
+      sheet.style.webkitTransform = sheet.style.transform = '';
+      sheet.className = '';
+      dim.className = '';
+    },
     // 1.0.13: 테마 주간 톤(자바 ClimateSheetService.setThemeDay). 사이드 카드는 내비 주·야간(naviDay)만 따른다.
     day: function (on) {
       if (SIDE) return;
@@ -703,9 +732,11 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   fit();
   window.addEventListener('resize', fit);
   render();
-  requestAnimationFrame(function () {
-    setTimeout(function () { if (!closing) { sheet.className = 'open'; dim.className = 'on'; } }, 16);
-  });
+  if (!PREWARM) {
+    requestAnimationFrame(function () {
+      if (!closing) { sheet.className = 'open'; dim.className = 'on'; }
+    });
+  }
 })();
 </script>
 </body>

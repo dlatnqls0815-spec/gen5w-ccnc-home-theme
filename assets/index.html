@@ -567,6 +567,12 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .shell.is-sliding .app-tile, .shell.is-sliding .hcard, .shell.is-sliding .circle-btn {
   -webkit-transition: none !important; transition: none !important;
 }
+/* 1.0.190: KitKat Chrome 30에서 overflow:hidden+border-radius 내부 translate3d 쉬머(:after)는
+   paused 상태에서도 슬라이드 중 소프트웨어 클리핑 재래스터라이징을 일으키므로 슬라이드 동안 완전히 끈다. */
+.shell.is-sliding .k8-shimmer:after, .shell.is-sliding .k8-skel-line:after, .shell.is-sliding .k8-progress:after,
+.deck.is-sliding .k8-shimmer:after, .deck.is-sliding .k8-skel-line:after, .deck.is-sliding .k8-progress:after {
+  display: none !important; -webkit-animation: none !important; animation: none !important;
+}
 .shell.aa-lite .hcard, .shell.aa-lite .app-tile, .shell.aa-lite .set-card,
 .shell.aa-lite .circle-btn, .shell.aa-lite .pager-bar[aria-current="true"] {
   box-shadow: none !important;
@@ -2330,8 +2336,8 @@ button.detail-settings-row.switch-row:hover, button.detail-settings-row.switch-r
 button.detail-settings-row.has-out > span:first-child { -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; padding-right: 14px; }
 button.detail-settings-row.has-out > output { -webkit-flex-shrink: 0; flex-shrink: 0; white-space: nowrap; text-align: right; }
 .legacy button.detail-settings-row.has-out { position: relative; display: block; padding-right: 1.8vw; }
-.legacy button.detail-settings-row.has-out > span:first-child { display: block; padding-right: 14vw; }
-.legacy button.detail-settings-row.has-out > output { float: none; position: absolute; right: 1.8vw; top: 50%; margin-top: -0.9vw; max-width: 13.5vw; font-size: 1.2vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; margin-right: 0; }
+.legacy button.detail-settings-row.has-out > span:first-child { display: block; max-width: 68%; padding-right: 0; word-break: keep-all; }
+.legacy button.detail-settings-row.has-out > output { float: none; position: absolute; right: 1.8vw; top: 50%; margin-top: -0.9vw; max-width: 28%; font-size: 1.2vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 0; margin-right: 0; }
 .legacy button.detail-settings-row.has-out:after { position: absolute; right: 0.2vw; top: 50%; margin-top: -0.9vw; padding-left: 0; }
 .legacy button.detail-settings-row.switch-row::before { display: inline-block; vertical-align: middle; }
 .legacy button.detail-settings-row.switch-row > span { vertical-align: middle; }
@@ -2724,7 +2730,7 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .legacy .screenlayout-stage button.detail-settings-row:after { position: absolute; right: 1vw; top: 50%; margin: -1vw 0 0; line-height: 2vw; padding: 0; }
 .legacy .screenlayout-stage button.detail-settings-row.sl-theme-toggle[aria-expanded="true"]:after { margin: -1vw 0 0; }
 .legacy .screenlayout-stage button.detail-settings-row > output { float: none; position: absolute; right: 2.6vw; top: 50%; margin: -1vw 0 0; line-height: 2vw; white-space: nowrap; }
-.legacy .screenlayout-stage button.detail-settings-row:not(.switch-row):not(.sl-profile-row) > span:first-child { display: inline-block; max-width: 68%; }
+.legacy .screenlayout-stage button.detail-settings-row:not(.switch-row):not(.sl-profile-row) > span:first-child { display: block; max-width: 68%; padding-right: 0; word-break: keep-all; }
 .legacy .screenlayout-stage button.detail-settings-row.switch-row:after { content: none; }
 /* 0.5.0-test5 ccNC 오른쪽 그림: 설명서 칸 (690,28)~(945,304)/945 = 1920 기준 x1402 y57 폭518 높이561
    → CSS 1280 기준 left 73.02vw, top 2.96vw(설정 칸 위쪽 68px 기준 -2.35vw), 26.98vw × 29.2vw. */
@@ -5739,8 +5745,8 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169.legacy .set-card-icon { right: 3.467vh; bottom: 3.467vh; }
 .ar169 button.detail-settings-row.has-out > span:first-child { min-width: 0; padding-right: 14px; }
 .ar169.legacy button.detail-settings-row.has-out { padding-right: 4.8vh; }
-.ar169.legacy button.detail-settings-row.has-out > span:first-child { padding-right: 37.333vh; }
-.ar169.legacy button.detail-settings-row.has-out > output { right: 4.8vh; top: 50%; margin-top: -2.4vh; max-width: 36vh; font-size: 3.2vh; margin-left: 0; margin-right: 0; }
+.ar169.legacy button.detail-settings-row.has-out > span:first-child { max-width: 68%; padding-right: 0; }
+.ar169.legacy button.detail-settings-row.has-out > output { right: 4.8vh; top: 50%; margin-top: -2.4vh; max-width: 28%; font-size: 3.2vh; margin-left: 0; margin-right: 0; }
 .ar169.legacy .hcard-caption { padding: 0; }
 .ar169.legacy .hcard-caption-main { left: 4.133vh; right: 38.667vh; top: 0; bottom: 0; height: auto; }
 .ar169.legacy .hcard-phone .hcard-caption-main { right: 4.133vh; }
@@ -5827,7 +5833,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169.legacy .stock-settings-layout button.detail-settings-row { padding-right: 6.933vh; }
 .ar169.legacy .screenlayout-stage button.detail-settings-row { padding-right: 7.733vh; }
 .ar169.legacy .screenlayout-stage button.detail-settings-row > output { right: 6.933vh; top: 50%; margin: -2.667vh 0 0; line-height: 5.333vh; }
-.ar169.legacy .screenlayout-stage button.detail-settings-row:not(.switch-row):not(.sl-profile-row) > span:first-child { max-width: 68%; }
+.ar169.legacy .screenlayout-stage button.detail-settings-row:not(.switch-row):not(.sl-profile-row) > span:first-child { max-width: 68%; padding-right: 0; }
 .ar169 .detail-settings-layout.stock-settings-layout .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; max-width: 101.333vh; }
 .ar169 .ccnc-switch-row .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; }
 .ar169 button.detail-settings-row.switch-row .stock-row-note { margin-top: 1.067vh; font-size: 3.093vh; line-height: 1.35; }
@@ -9367,7 +9373,21 @@ button.detail-settings-row.switch-row .stock-row-note {
   function skelLineHtml(width) {
     return '<i class="k8-skel-line" style="width:' + width + '"></i>';
   }
+  var deferredMediaRefreshAfterSlide = false;
+  function flushDeferredMediaAfterSlide() {
+    if (!deferredMediaRefreshAfterSlide || slide) return;
+    deferredMediaRefreshAfterSlide = false;
+    window.requestAnimationFrame(function () {
+      if (slide) { deferredMediaRefreshAfterSlide = true; return; }
+      refreshMediaShimmerViews();
+      redrawMediaCover();
+    });
+  }
   function refreshMediaShimmerViews() {
+    if (slide || (gesture && gesture.horizontal)) {
+      deferredMediaRefreshAfterSlide = true;
+      return;
+    }
     syncCoverSkel();
     updateHomeMediaText();
     if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
@@ -9525,6 +9545,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function redrawMediaCover() {
+    if (slide || (gesture && gesture.horizontal)) {
+      deferredMediaRefreshAfterSlide = true;
+      return;
+    }
     syncCoverSkel();   // 미디어 화면 표지 칸용(홈 카드는 아래 drawMediaCardCanvas 가 키가 같으면 바로 끝난다)
     if (state.page === 'music' || state.page === 'mediahub') renderCcncScreen();
     if (sheetOpen) renderSheet();
@@ -19433,6 +19457,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     markSwipeQuiet(120);
     releaseInactiveAppsLayers();
     if (seasonArtFlushAfterSlide) scheduleSeasonArtFlush();
+    if (deferredMediaRefreshAfterSlide) flushDeferredMediaAfterSlide();
     if (hadMap) {
       if (endPage === 'home' && mapAlive && document.getElementById('qc-drawer').hidden) {
         // 웹 화면이 홈 첫 프레임을 먼저 그린 뒤 순정 지도를 다시 보인다(같은 프레임에 겹치면 120ms 끊김, 실차)
@@ -19494,7 +19519,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     // 반드시 hidden=false 로 먼저 보이게 한 뒤 캔버스를 그려야 clientWidth/Height 가 실제 크기로 측정되어 아이콘 비율이 안 깨진다.
     preview.hidden = false;
     if (window.K8I18N && window.K8I18N.ensureTranslated) window.K8I18N.ensureTranslated(preview);
-    if (next === 'home') drawMediaCardCanvas();
+    if (next === 'home') {
+      // 1.0.190: 이미 그려진 홈 미디어 카드를 스와이프 첫 프레임에 다시 그려 syncCoverSkel 강제 리플로우를 유발하지 않는다.
+      if (!lastMediaCardKey) drawMediaCardCanvas();
+      else deferredMediaRefreshAfterSlide = true;
+    }
     else if (isAppsPage(next)) {
       if (!appsPageRendered[next]) renderAppTilesPage(next);
       else if (preview.__k8PaintSig !== appsContainerSig(width) && appsCanvasesNeedPaint(preview)) paintAppTiles(preview);
@@ -19507,7 +19536,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var mapHome = state.page === 'home' ? 'current' : (next === 'home' ? 'preview' : '');
     slide = { next: next, direction: direction, width: width, current: current, preview: preview,
       xmasArt: xmasRole ? xmasArt : null, xmasRole: xmasRole, shellW: shellW,
-      offset: 0, mapHome: mapHome, startAt: Date.now() };
+      offset: 0, hasMoved: false, mapHome: mapHome, startAt: Date.now() };
     if (mapHome) {
       // 넘김 동안 네이티브 지도는 끄지 않고 표시만 숨긴다 → 웹뷰 카드 안의 최신 지도 스냅샷이 카드와 100% 칼싱크로 움직인다.
       setMapLiveVisible(false);
@@ -19526,10 +19555,16 @@ button.detail-settings-row.switch-row .stock-row-note {
     s.offset = x;
   }
 
-  // 1.0.175: touchmove 1프레임당 최대 1회만 translate3d 를 갱신하도록 rAF 통합(무선 AA 동시 실행 시 GPU 큐 정체 방지).
+  // 1.0.175/1.0.190: 첫 이동은 rAF 대기 없이 즉시 반영해 반응 지연을 없애고, 연속 이동은 1프레임당 최대 1회만 갱신한다.
   function moveSlide(x) {
     if (!slide || slide.settling) return;
     var rx = Math.round(x);
+    if (!slide.hasMoved) {
+      slide.hasMoved = true;
+      slide.pendingX = rx;
+      applySlidePosition(slide, rx);
+      return;
+    }
     if (rx === slide.offset && !slide.moveFrame) return;
     slide.pendingX = rx;
     if (slide.moveFrame) return;
@@ -19558,7 +19593,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var startOffset = pending.offset;
     var end = commit ? -pending.direction * pending.width : 0;
     var remaining = Math.abs(end - startOffset);
-    var ms = Math.round(Math.max(130, Math.min(220, remaining / Math.max(2.0, Math.abs(velocity) * 1.6))));
+    var ms = Math.round(Math.max(110, Math.min(185, remaining / Math.max(2.3, Math.abs(velocity) * 1.7))));
     if (reducedMotion || !remaining) {
       if (commit) { pending.committing = true; showPage(pending.next); }
       else { clearPageSlide(); syncNativeMapSlot(); }
@@ -19867,8 +19902,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     var dragDx = ev.clientX - g.dragStartX;
     var dir = dragDx < 0 ? 1 : (dragDx > 0 ? -1 : (dx < 0 ? 1 : -1));
     var next = deckPage(idx + dir);
-    if (!next || !dragDx) {
-      if (slide && !next) { clearPageSlide(); syncNativeMapSlot(); }
+    if (!next) {
+      if (slide) { clearPageSlide(); syncNativeMapSlot(); }
       return true;
     }
     if (!slide || slide.next !== next) createSlide(next, dir);
@@ -19906,21 +19941,21 @@ button.detail-settings-row.switch-row .stock-row-note {
       var velocity = flickVelocity(g, now);
       if (slide) {
         var distance = Math.abs(slide.offset);
-        var commit = distance >= slide.width * .10 ||
-          (distance > 16 && velocity * slide.direction < -.15);
+        var commit = distance >= slide.width * .08 ||
+          (distance > 10 && velocity * slide.direction < -.12);
         settleSlide(commit, velocity);
       }
       return true;
     }
     // 빠른 플릭이 touchmove 0~1회만 전달됐을 때도(구형 WebView 터치 병합) 놓치지 않고 바로 넘긴다.
     var idx = homeOrder.indexOf(state.page);
-    if (g.deck && idx >= 0 && qcDrawer.hidden && absX > 24 && absX > 1.2 * absY) {
+    if (g.deck && idx >= 0 && qcDrawer.hidden && absX > 18 && absX > 1.1 * absY) {
       var fDir = dx < 0 ? 1 : -1;
       var fNext = deckPage(idx + fDir);
       if (fNext) {
         createSlide(fNext, fDir);
         moveSlide(Math.max(-slide.width, Math.min(slide.width, dx)));
-        settleSlide(true, Math.max(2.5, absX / Math.max(16, now - g.startAt)));
+        settleSlide(true, Math.max(2.6, absX / Math.max(16, now - g.startAt)));
         return true;
       }
     }
@@ -20104,7 +20139,21 @@ button.detail-settings-row.switch-row .stock-row-note {
     else cancelGesture();
   });
   document.addEventListener('touchend', clearHolding);
-  document.addEventListener('touchcancel', clearHolding);
+  document.addEventListener('touchcancel', function () {
+    clearHolding();
+    if (gesture && gesture.horizontal && slide) {
+      flushSlideMove();
+      var v = flickVelocity(gesture, Date.now());
+      var d = Math.abs(slide.offset);
+      var c = d >= slide.width * .08 || (d > 10 && v * slide.direction < -.12);
+      window.clearTimeout(gesture.holdTimer);
+      window.clearTimeout(gesture.edgeTimer);
+      gesture = null;
+      settleSlide(c, v);
+    } else if (gesture || slide) {
+      cancelGesture();
+    }
+  }, false);
   document.addEventListener('touchmove', function (ev) {
     lastTouchAt = Date.now();
     var noScroll = gesture && gesture.noScroll;

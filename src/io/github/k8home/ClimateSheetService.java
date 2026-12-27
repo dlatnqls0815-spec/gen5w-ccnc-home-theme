@@ -26,6 +26,8 @@ public final class ClimateSheetService extends Service {
     private static final String TAG = "K8ClimateSheet";
     private static final String PAGE = "file:///android_asset/climate_sheet.html";
     static final String OPEN = "io.github.k8home.action.OPEN_CLIMATE_SHEET";
+    /** 1.0.190: 홈 유휴 시 풀 공조 시트 WebView 를 사전 워밍업해 스와이프 업 즉시(0ms 로드) 연다. */
+    static final String PREWARM = "io.github.k8home.action.PREWARM_CLIMATE_SHEET";
     /** 1.0.88: 사이드 공조바 WAM → 오른쪽(분할 자리 1280..공조바 앞) 열선·통풍 카드. 다시 누르면 닫는다. */
     static final String OPEN_SIDE = "io.github.k8home.action.OPEN_CLIMATE_SIDE";
     private boolean side;
@@ -34,6 +36,9 @@ public final class ClimateSheetService extends Service {
     private WindowManager windows;
     private WebView web;
     private boolean ready;
+    private WebView warmWeb;
+    private boolean warmReady;
+    private boolean destroying;
     private ClimateController controller;
     private boolean subscribed;
     private WindowManager.LayoutParams sheetParams;
@@ -76,6 +81,15 @@ public final class ClimateSheetService extends Service {
         }
     }
 
+    /** 1.0.190: 홈 유휴 시점에 풀 공조 시트 WebView 를 백그라운드로 미리 로드해 둔다. */
+    static void prewarm(Context context) {
+        try {
+            context.startService(new Intent(context, ClimateSheetService.class).setAction(PREWARM));
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "prewarm failed", failure);
+        }
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -84,7 +98,9 @@ public final class ClimateSheetService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String act = intent == null ? null : intent.getAction();
-        if (OPEN_SIDE.equals(act)) {
+        if (PREWARM.equals(act)) {
+            if (web == null && warmWeb == null) startPrewarm();
+        } else if (OPEN_SIDE.equals(act)) {
             if (web != null) { if (side) close(); return START_NOT_STICKY; }
             side = true;
             show();
@@ -95,32 +111,32 @@ public final class ClimateSheetService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void show() {
-        if (!OverlayCoordinator.canShowUserModal(this)) {
-            stopSelf();
-            return;
-        }
-        QuickSheetService.closeIfShown();
-        closing = false;
-        web = new WebView(this);
-        WebSettings settings = web.getSettings();
+    private WebView createConfiguredWebView() {
+        WebView view = new WebView(this);
+        WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setTextZoom(100);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setBlockNetworkLoads(true);
-        web.setVerticalScrollBarEnabled(false);
-        web.setHorizontalScrollBarEnabled(false);
-        web.setBackgroundColor(0);
-        web.addJavascriptInterface(new Bridge(), "K8Climate");
-        web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return true; }
-            @Override public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+        view.setVerticalScrollBarEnabled(false);
+        view.setHorizontalScrollBarEnabled(false);
+        view.setBackgroundColor(0);
+        view.addJavascriptInterface(new Bridge(), "K8Climate");
+        view.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; }
+            @Override public void onReceivedError(WebView v, int errorCode, String description, String failingUrl) {
                 Log.w(TAG, "climate sheet page failed: " + errorCode + " " + description);
-                if (view == web) handler.post(new Runnable() { @Override public void run() { close(); } });
+                if (v == web) handler.post(new Runnable() { @Override public void run() { close(); } });
+                else if (v == warmWeb) handler.post(new Runnable() { @Override public void run() { destroyWarmWeb(); } });
             }
-            @Override public void onPageFinished(WebView view, String url) {
-                if (view != web) return;
+            @Override public void onPageFinished(WebView v, String url) {
+                if (v == warmWeb) {
+                    warmReady = true;
+                    Log.i(TAG, "climate sheet prewarm ready");
+                    return;
+                }
+                if (v != web) return;
                 lastState = "";
                 ready = true;
                 String lang = ThemePrefs.language(ClimateSheetService.this);
@@ -132,10 +148,56 @@ public final class ClimateSheetService extends Service {
                 } else {
                     initJs.append(dayScript()).append(";");
                 }
-                view.evaluateJavascript(initJs.toString(), null);
+                v.evaluateJavascript(initJs.toString(), null);
                 if (controller != null) pushState(controller.latest());
             }
         });
+        return view;
+    }
+
+    private void startPrewarm() {
+        if (warmWeb != null || windows == null) return;
+        try {
+            // 1.0.190: NavBarService.prewarm 과 동일하게 WindowManager 에 붙이지 않고(1x1 축소 방지) 백그라운드 로드 후 onPause() 보관.
+            warmWeb = createConfiguredWebView();
+            warmReady = false;
+            String initLang = ThemePrefs.language(this);
+            warmWeb.loadUrl(PAGE + "?prewarm=1&day=" + (themeDay ? "1" : "0") + "&lang=" + initLang);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "climate prewarm failed", failure);
+            destroyWarmWeb();
+        }
+    }
+
+    private void destroyWarmWeb() {
+        if (warmWeb != null) {
+            WebView v = warmWeb;
+            warmWeb = null;
+            warmReady = false;
+            v.removeJavascriptInterface("K8Climate");
+            v.destroy();
+        }
+    }
+
+    private void show() {
+        if (!OverlayCoordinator.canShowUserModal(this)) {
+            if (warmWeb == null) stopSelf();
+            return;
+        }
+        QuickSheetService.closeIfShown();
+        closing = false;
+        boolean reusedWarm = false;
+        if (!side && warmWeb != null && warmReady) {
+            web = warmWeb;
+            warmWeb = null;
+            warmReady = false;
+            ready = true;
+            reusedWarm = true;
+            web.setVisibility(android.view.View.VISIBLE);
+        } else {
+            web = createConfiguredWebView();
+            ready = false;
+        }
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             // 순정 분할 창(층 211000)·분할 중 우리 하단바·분할 칸(TYPE_SYSTEM_ERROR)보다 위여야 해서 같은 종류로 맨 나중에 붙인다.
@@ -165,11 +227,26 @@ public final class ClimateSheetService extends Service {
                 subscribed = true;
                 controller.subscribe(ClimateController.SCOPE_FULL, climateListener);
             }
-            String initLang = ThemePrefs.language(this);
-            boolean initNaviDay = side && StockRoute.peekNight(this) != 1;
-            web.loadUrl(side
-                ? PAGE + "?side=1&nd=" + (initNaviDay ? "1" : "0") + "&lang=" + initLang
-                : PAGE + "?day=" + (themeDay ? "1" : "0") + "&lang=" + initLang);
+            final String initLang = ThemePrefs.language(this);
+            if (reusedWarm) {
+                ClimateState latest = controller != null ? controller.latest() : null;
+                String json = latest != null ? latest.toCabinJson().toString() : "";
+                lastState = json;
+                final String argJson = json.isEmpty() ? "null" : WebJs.quote(json);
+                final WebView target = web;
+                final String js = "window.K8Sheet&&window.K8Sheet.reopen&&window.K8Sheet.reopen("
+                    + themeDay + "," + WebJs.quote(initLang) + "," + argJson + ")";
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (web == target && !closing) WebJs.eval(target, js);
+                    }
+                }, 16L);
+            } else {
+                boolean initNaviDay = side && StockRoute.peekNight(this) != 1;
+                web.loadUrl(side
+                    ? PAGE + "?side=1&nd=" + (initNaviDay ? "1" : "0") + "&lang=" + initLang
+                    : PAGE + "?day=" + (themeDay ? "1" : "0") + "&lang=" + initLang);
+            }
         } catch (RuntimeException failure) {
             Log.w(TAG, "sheet window unavailable", failure);
             close();
@@ -279,6 +356,7 @@ public final class ClimateSheetService extends Service {
             subscribed = false;
             controller.unsubscribe(climateListener);
         }
+        boolean rewarmAfter = !destroying && !side && web != null;
         if (web != null) {
             WebView view = web;
             web = null;
@@ -288,7 +366,25 @@ public final class ClimateSheetService extends Service {
             view.destroy();
         }
         if (side) NavBarService.notifyOverlayPrefsChanged();
-        stopSelf();
+        if (rewarmAfter && warmWeb == null) {
+            // 1.0.190: KitKat WebView 는 removeView->addView 재부착 시 EGL Surface 가 멈출 수 있으므로
+            // 닫을 때 안전하게 destroy 한 뒤 백그라운드에서 새 사전 워밍업 WebView 를 준비해 매번 0ms 로 연다.
+            handler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!destroying && web == null && warmWeb == null) startPrewarm();
+                }
+            }, 220L);
+        } else if (warmWeb == null) {
+            stopSelf();
+        }
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW && web == null && warmWeb != null) {
+            destroyWarmWeb();
+            stopSelf();
+        }
     }
 
     private void handle(final String action, final int value) {
@@ -307,7 +403,9 @@ public final class ClimateSheetService extends Service {
     }
 
     @Override public void onDestroy() {
+        destroying = true;
         close();
+        destroyWarmWeb();
         super.onDestroy();
     }
 

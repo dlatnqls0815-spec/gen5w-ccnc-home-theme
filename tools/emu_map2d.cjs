@@ -184,7 +184,7 @@ function shot(name) {
       return { pss: tot[0] || 0, native: nat[nat.length - 2] || 0, java: dal[dal.length - 2] || 0, pid: p };
     };
     const tap = (x, y) => sh(`input tap ${x} ${y}`);
-    const SCALE_BTN = [100, 426], MAP_CARD = [420, 250];
+    const SCALE_BTN = [865, 426], MAP_CARD = [420, 250];
     const rows = [];
     const t0 = Date.now();
     home('--ez emu_map2d_stats true');
