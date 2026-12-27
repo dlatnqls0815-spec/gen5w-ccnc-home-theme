@@ -1921,7 +1921,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       ? Math.floor(info.socPercent) : -1;
     var mode = typeof info.mode === 'number' ? info.mode : -1;
     var row = HY_FLOW[mode] || HY_FLOW[1];
-    var seg = isEv && socPct >= 0 ? Math.max(0, Math.min(8, Math.round(socPct / 12.5))) : hySegments(info.soc);
+    var seg = socPct >= 0 ? Math.max(0, Math.min(8, Math.round(socPct / 12.5))) : hySegments(info.soc);
     var fuelRaw = typeof info.avgFuel === 'number' && info.avgFuel > 0 && info.avgFuel < 1023 ? info.avgFuel : -1;
     var fuelLabel = '평균 연비';
     var motor = typeof info.motorUse === 'number' && info.motorUse >= 0 && info.motorUse < 255 ? info.motorUse : -1;
@@ -1988,20 +1988,24 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       hyLabel(hyStatEls.lMotor, motorC);
       hyLabel(hyStatEls.lBatt, battC);
     }
+    // 1.0.185: '급속 충전 중'·플러그 충전 상태는 순수 EV/PHEV(isEv)에서만 표시(실충전 코드 1/2·플래그 1만 인정).
+    // 일반 하이브리드(HEV)는 예전처럼 HY_NAMES[mode](정지/전기 모터 주행/엔진으로 충전/회생 제동 충전 등)를 그대로 쓰고,
+    // 배터리 잔량 표시는 socPct(%)가 있으면 EV·PHEV·HEV 모두 %로 유지(가솔린은 socPct/seg 미수신으로 숨김).
+    var evCharging = isEv && (chargeState === 1 || chargeState === 2 || info.fastCharging === 1 || info.stdCharging === 1);
     var evTitle = isEv
-      ? (chargeState > 0 || info.fastCharging > 0 || info.stdCharging > 0
-          ? (info.fastCharging > 0 ? '급속 충전 중' : '충전 중') + (chargeRem > 0 ? ' · ' + chargeRem + '분' : '')
+      ? (evCharging
+          ? (info.fastCharging === 1 ? '급속 충전 중' : '충전 중') + (chargeRem > 0 ? ' · ' + chargeRem + '분' : '')
           : (socPct >= 0 ? '전기차 배터리' : '전기차 정보 대기'))
       : (mode >= 0 ? (HY_NAMES[mode] || '하이브리드') : '하이브리드 정보 대기');
     setTextInPlace(hyStatEls.mode, splitT(evTitle));
-    var socVis = (isEv && socPct >= 0) || seg >= 0;
+    var socVis = socPct >= 0 || seg >= 0;
     if (hySocVis !== socVis) {
       hySocVis = socVis;
       hyStatEls.soc.style.display = socVis ? '' : 'none';
       hyStatEls.socLbl.style.display = socVis ? '' : 'none';
     }
-    setTextInPlace(hyStatEls.socN, isEv && socPct >= 0 ? String(socPct) : (socVis ? String(seg) : '-'));
-    if (hyStatEls.socUnit) setTextInPlace(hyStatEls.socUnit, isEv && socPct >= 0 ? '%' : '/ 8');
+    setTextInPlace(hyStatEls.socN, socPct >= 0 ? String(socPct) : (socVis ? String(seg) : '-'));
+    if (hyStatEls.socUnit) setTextInPlace(hyStatEls.socUnit, socPct >= 0 ? '%' : '/ 8');
     setTextInPlace(hyStatEls.fuelL, splitT(fuelLabel));
     setTextInPlace(hyStatEls.fuel, fuelRaw > 0 ? (fuelRaw / 10).toFixed(1) : '-');
     setTextInPlace(hyStatEls.motor, motor >= 0 ? String(motor) : '-');

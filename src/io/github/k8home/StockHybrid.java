@@ -192,14 +192,22 @@ final class StockHybrid {
     }
 
     /**
-     * 내비 하단바 등에서 EV 배터리(%) 표시를 허용할 차종인지 판별한다(EV·PHEV 전용, ICE·HEV 차단).
-     * - 순정 하드웨어 피처가 EV/PHEV이면 즉시 허용, HEV이면 즉시 차단.
-     * - 피처가 없는 실차에서 HEVManager가 미지원(가솔린/디젤 ICE)이거나 HEV 전용 데이터만 있으면 차단.
+     * 1.0.185: 내비 하단바 등에서 배터리 잔량(SOC%) 표시를 허용할 차종인지 판별한다.
+     * - EV · PHEV · 하이브리드(HEV, K8 하이브리드) 모두 배터리 잔량(%) 표시 허용.
+     * - 가솔린/디젤(ICE: HEVManager 미지원 failure 존재, 피처 없음)은 배터리 표시 차단.
      */
-    static boolean allowsEvBattery(Context context, StockHybrid hybrid) {
-        return allowsEvBattery(context, hybrid, -1);
+    static boolean allowsBatteryDisplay(Context context, StockHybrid hybrid, int routeEvSoc) {
+        int hw = hardwarePowertrain(context);
+        if (hw == HW_EV || hw == HW_PHEV || hw == HW_HEV) return true;
+        JSONObject snap = hybrid != null ? hybrid.snapshot() : null;
+        if (snap != null) {
+            if (snap.optBoolean("isEv", false) || snap.optInt("socPercent", -1) >= 0) return true;
+            if (!snap.optString("failure", "").isEmpty() && !NavBarService.isEmulator()) return false;
+        }
+        return NavBarService.isEmulator() || (routeEvSoc > 0 && routeEvSoc <= 100);
     }
 
+    /** 하위 호환: 순수 EV/PHEV 전용 판별(가솔린·HEV 제외). */
     static boolean allowsEvBattery(Context context, StockHybrid hybrid, int routeEvSoc) {
         int hw = hardwarePowertrain(context);
         if (hw == HW_EV || hw == HW_PHEV) return true;
@@ -216,13 +224,43 @@ final class StockHybrid {
         return NavBarService.isEmulator() || (routeEvSoc > 0 && routeEvSoc <= 100);
     }
 
-    /** EV/PHEV 차량의 현재 배터리 잔량(0..100 정수 %), 비EV/미수신이면 -1. */
+    /** EV·PHEV·HEV(하이브리드 포함)의 현재 배터리 잔량(0..100 정수 %), 가솔린(ICE)/미수신이면 -1. */
+    static int batteryDisplaySoc(JSONObject info) {
+        if (info == null || !info.optString("failure", "").isEmpty()) return -1;
+        int pct = info.optInt("socPercent", -1);
+        return (pct >= 0 && pct <= 100) ? pct : -1;
+    }
+
+    /** EV/PHEV 전용 배터리 잔량(0..100 정수 %), 비EV/미수신이면 -1. */
     static int evDisplaySoc(JSONObject info) {
         if (info == null) return -1;
         boolean ev = info.has("isEv") ? info.optBoolean("isEv", false) : isEvVehicle(info);
         if (!ev) return -1;
         int pct = info.optInt("socPercent", -1);
         return (pct >= 0 && pct <= 100) ? pct : -1;
+    }
+
+    /**
+     * 1.0.185: 충전 상태 플래그 정규화(HEV '급속 충전 중' 오표시 및 EV 비충전 대기/센티넬 오탐 차단).
+     * - 일반 HEV·가솔린(isEv=false)에서는 플러그인 충전 관련 키(chargeState/fastCharging/stdCharging 등)를 모두 제거한다.
+     * - 순수 EV/PHEV(isEv=true)에서도 실제 충전 코드(chargeState 1/2, fastCharging==1, stdCharging==1)만 남기고
+     *   비충전 대기(9)나 미지원 센티넬(255 등)은 0으로 정리한다.
+     */
+    static void sanitizeChargeFields(JSONObject info, boolean isEv) throws JSONException {
+        if (info == null) return;
+        if (!isEv) {
+            info.remove("chargeState");
+            info.remove("chargeRemMin");
+            info.remove("fastCharging");
+            info.remove("stdCharging");
+            info.remove("targetSocSlow");
+            info.remove("targetSocQuick");
+            return;
+        }
+        int cs = info.optInt("chargeState", 0);
+        info.put("chargeState", (cs == 1 || cs == 2) ? cs : 0);
+        info.put("fastCharging", info.optInt("fastCharging", 0) == 1 ? 1 : 0);
+        info.put("stdCharging", info.optInt("stdCharging", 0) == 1 ? 1 : 0);
     }
 
     /** 순정 원값(x10)과 단위 → km/L x10. 값이 없으면 0. */
@@ -371,7 +409,9 @@ final class StockHybrid {
                 info.remove("batteryCapRaw");
                 if (capWh > 0) info.put("batteryCapWh", capWh);
                 info.put("rangeUnit", info.optInt("tripUnit", 0) == 2 ? "mi" : "km");
-                info.put("isEv", isEvVehicle(info, hardwarePowertrain(app)));
+                boolean evFlag = isEvVehicle(info, hardwarePowertrain(app));
+                info.put("isEv", evFlag);
+                sanitizeChargeFields(info, evFlag);
                 // 1.0.163: 예전엔 단위(늘 0)를 평균 연비로, 진짜 평균 연비를 '순간 연비'로 잘못 읽었다. 화면은 km/L x10 만 받는다.
                 int fuel = info.optInt("avgFuel", -1);
                 if (fuel >= 0) info.put("avgFuel", kmPerLiterX10(fuel, info.optInt("fuelUnit", 0)));

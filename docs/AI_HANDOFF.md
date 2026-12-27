@@ -1,5 +1,18 @@
 # K8 Gen5W 홈
 
+## 1.0.185 (versionCode 414 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 하이브리드(HEV) '급속 충전 중' 오표시 제거 + 배터리 잔량(SOC%) 유지 (실차 정정 피드백, 2026-12-27)
+- **원인**: K8 하이브리드(HEV)에서 `HEVManager`의 미지원 플래그(`FLAG_FAST_CHARGING=255`, `FLAG_CHARGE_STATE=9/255`) 때문에 `isEv` 오판 시 `assets/split_panel.html` 분할화면 상단에 `'급속 충전 중'`이 표시되었음. 사용자(K8 HEV)는 하이브리드 상태 제목·흐름은 예전처럼(`정지`, `전기 모터 주행`, `엔진으로 충전`, `회생 제동 충전` 등) 유지하고, **배터리 잔량 표시(`SOC %` + 게이지)** 는 하이브리드에서도 그대로 유지(가솔린은 미표시 유지)하기를 요청함.
+- **수정**:
+  - `src/io/github/k8home/StockHybrid.java`: `sanitizeChargeFields(info, isEv)` 추가 — HEV·가솔린(`isEv=false`)에서 플러그인 충전 키(`chargeState`/`fastCharging`/`stdCharging`/`chargeRemMin`/`targetSocSlow`/`targetSocQuick`) 전부 제거, EV·PHEV(`isEv=true`)에서도 실제 충전 코드(`chargeState` `1/2`, `fastCharging==1`, `stdCharging==1`)만 남기고 비충전 대기(`9`)·센티넬(`255`)을 `0`으로 정규화. `allowsBatteryDisplay()` / `batteryDisplaySoc()`로 EV·PHEV·HEV 모두 배터리 잔량(`SOC%`) 표시 허용, 가솔린(ICE)은 차단 유지.
+  - `src/io/github/k8home/NavBarService.java`: `effectiveEvSoc()` / `currentHybridEvSoc()`가 `allowsBatteryDisplay()` + `batteryDisplaySoc()`를 사용해 K8 HEV·EV·PHEV 내비 하단바 배터리 잔량 표시 유지, 가솔린 차단 유지.
+  - `assets/split_panel.html`, `assets/index.html`: `split_panel.html` 분할 하이브리드 제목은 EV/PHEV에서만 `'급속 충전 중'`/`'충전 중'`/`'전기차 배터리'`를 쓰고 HEV는 예전 `HY_NAMES[mode]` 그대로 복원하되, 배터리 잔량은 `socPct >= 0`이면 HEV에서도 `SOC %` + 8칸 게이지로 유지. `1.0.184`의 내비 하단바 남은 시간·km 세로 비율·기준선 수정은 그대로 유지.
+- **검증 결과 (PC + `D:\AVN5W` `ArmCheck` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 검증**: `tools/test_v184_nav_ev_guard.py` (`V184_EV_GUARD_OK 23`, `ALL_V184_TESTS_PASSED`), `test_v183_carplay_dmb`, `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` (`276 규칙`), `test_static_safety` (`104파일 0위반`), `test_i18n_and_sheets` (`894건`), `test_blackbox` (`19/19, 67태그`). `bar_baseline.json` 미수정 유지.
+  - **Playwright UI 검수 (PC)**: 분할화면 `HEV 정차(fastCharging=255 노이즈 포함) → '정지' + 54%`, `HEV 엔진 충전 → '엔진으로 충전' + 62%`, `EV 급속충전 → '급속 충전 중 · 18분' + 72%` (`SPLIT_HYBRID_V185_OK`) 및 내비 하단바 정렬(`NAVBAR_ALIGN_V184_OK`) 확인.
+  - **5W ARM 에뮬레이터 (`ArmCheck`, `1.0.184` vs `1.0.185`)**: 기동 `+1s515ms → +1s624ms`, PSS `98,298 KB → 100,943 KB` (APK 크기 동일 `9,021,319 B`), `FATAL/ANR 0`, `QEMU_LEFT: 0`.
+  - **산출물**: `dist/k8home-1.0.185.apk` (`9,021,319 B`, v1+v2+v3 서명), `dist/nemesis-1.0.185/Gen5W-ccNC-Home-NEMESIS-1.0.185-USB.zip` (HMG 분할 모듈 `1.0.80` 포함, SHA-256 `39183cc9867695022087c3c7a9964727adc17ae74c9a91604da13294a32a4527`).
+  - **실차 미확인**: K8 하이브리드 실차 분할화면('정지'/'엔진으로 충전' + SOC%) 및 내비 하단바 배터리 잔량·정렬 체감, 가솔린·EV 실차 동작은 실차 확인 필요.
+
 ## 1.0.184 (versionCode 413 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 내비 하단바 남은 시간·km 세로 비율/기준선 정렬 + 가솔린·HEV 배터리 표시 차단 (2026-12-27)
 - **1) 내비 하단바 '남은 시간'·'남은 km' 위아래 비율·기준선 정렬 수정**:
   - **원인 (`K8Ui-Regular.ttf` 글리프 실측 + Playwright 픽셀 계측)**: 이전 `Mobis-Regular`(숫자 높이 68%)용 `38px` + `top: -5px` 보정값이 `K8UiSans`(SUIT 한글 86.3% + IBM Plex 숫자 72.2%) 적용 후 숫자를 목적지(`29px`, 실측 25.0px)보다 크게(27.4px) 만들고 위로 5px 들뜨게 함(`cy=39` vs 목적지 `cy=44`).

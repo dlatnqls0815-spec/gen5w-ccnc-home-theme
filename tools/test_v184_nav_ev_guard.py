@@ -118,6 +118,33 @@ public class V184EvGuardTest {
         check(StockHybrid.isEvVehicle(new JSONObject().put("socPercent", 40).put("batteryCapWh", 77400)), "EV 77.4kWh -> EV");
         check(StockHybrid.isEvVehicle(new JSONObject().put("socPercent", 40).put("fastCharging", 1)), "EV fastCharging=1 -> EV");
 
+        // 9. 1.0.185 정정: HEV 배터리 잔량(%) 표시 유지 + 가솔린(ICE) 배터리 차단 + HEV '급속 충전 중' 센티넬 제거
+        check(StockHybrid.batteryDisplaySoc(k8HevNoGas) == 54, "K8 HEV 배터리 잔량 54% 유지");
+        check(StockHybrid.batteryDisplaySoc(ice) == -1, "가솔린 ICE 배터리 잔량 표시 차단(-1)");
+        check(StockHybrid.batteryDisplaySoc(realEv) == 89, "EV 배터리 잔량 89% 유지");
+        check(StockHybrid.batteryDisplaySoc(phev) == 62, "PHEV 배터리 잔량 62% 유지");
+
+        try {
+            JSONObject hevDirty = new JSONObject()
+                .put("socPercent", 54).put("mode", 1).put("chargeState", 9).put("fastCharging", 255).put("stdCharging", 1).put("chargeRemMin", 30);
+            StockHybrid.sanitizeChargeFields(hevDirty, false);
+            check(!hevDirty.has("chargeState") && !hevDirty.has("fastCharging") && !hevDirty.has("stdCharging") && !hevDirty.has("chargeRemMin"),
+                "HEV 충전/급속충전 센티넬 전부 제거");
+            check(hevDirty.optInt("socPercent", -1) == 54, "HEV socPercent(54%)는 그대로 유지");
+
+            JSONObject evIdle = new JSONObject().put("socPercent", 89).put("chargeState", 9).put("fastCharging", 255).put("stdCharging", 0);
+            StockHybrid.sanitizeChargeFields(evIdle, true);
+            check(evIdle.optInt("chargeState", -1) == 0 && evIdle.optInt("fastCharging", -1) == 0,
+                "EV 비충전 대기(chargeState=9, fastCharging=255) -> 0 정규화");
+
+            JSONObject evFast = new JSONObject().put("socPercent", 72).put("chargeState", 1).put("fastCharging", 1).put("stdCharging", 0);
+            StockHybrid.sanitizeChargeFields(evFast, true);
+            check(evFast.optInt("chargeState", -1) == 1 && evFast.optInt("fastCharging", -1) == 1,
+                "EV 실제 급속 충전(1) 유지");
+        } catch (Exception e) {
+            throw new AssertionError("sanitizeChargeFields 예외: " + e);
+        }
+
         System.out.println("V184_EV_GUARD_OK " + n);
     }
 }
@@ -172,8 +199,15 @@ def test_navbar_and_static():
     assert ".bb-route-metric strong { display: inline; font-size: 20.5px;" in idx, "index.html 상세 내비 숫자 비율 미반영"
 
     nbs = (SRC / "NavBarService.java").read_text(encoding="utf-8")
-    assert "StockHybrid.allowsEvBattery(this, h, routeSoc)" in nbs, "NavBarService effectiveEvSoc EV 가드 미반영"
-    print("  OK navbar/index 정렬 CSS 및 NavBarService EV 가드 정적 확인")
+    assert "StockHybrid.allowsBatteryDisplay(this, h, routeSoc)" in nbs, "NavBarService effectiveEvSoc 배터리 표시 가드 미반영"
+    assert "StockHybrid.batteryDisplaySoc(" in nbs, "NavBarService HEV+EV 배터리 잔량 표시 미반영"
+
+    sp = (ROOT / "assets" / "split_panel.html").read_text(encoding="utf-8")
+    assert "var evCharging = isEv && (chargeState === 1 || chargeState === 2 || info.fastCharging === 1 || info.stdCharging === 1);" in sp, \
+        "split_panel.html EV 전용 실충전 판별 누락"
+    assert "setTextInPlace(hyStatEls.socN, socPct >= 0 ? String(socPct)" in sp, \
+        "split_panel.html HEV 배터리 잔량(%) 유지 누락"
+    print("  OK navbar/index/split_panel 정렬·HEV 충전·SOC% 정적 확인")
 
 
 if __name__ == "__main__":

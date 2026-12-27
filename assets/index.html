@@ -15579,7 +15579,9 @@ button.detail-settings-row.switch-row .stock-row-note {
           : (hasMode ? (HYBRID_MODE_NAMES[hybridInfo.mode] || '상태 ' + hybridInfo.mode) : '에너지 흐름 대기');
         var enSub = isEvCar
           ? [evRng > 0 ? ('주행 가능 ' + evRng + evU) : '', hybridInfo.chargeRemMin > 0 ? ('충전 남은 시간 ' + hybridInfo.chargeRemMin + '분') : ''].filter(Boolean).join(' · ')
-          : (hasMode ? vehicleLabels(vehicleInfo).carDriveMode && '주행 모드 ' + vehicleLabels(vehicleInfo).carDriveMode || '' : '순정 하이브리드 정보를 받으면 표시합니다.');
+          : (hasMode
+              ? [evPct >= 0 ? ('배터리 ' + evPct + '%') : '', vehicleLabels(vehicleInfo).carDriveMode ? ('주행 모드 ' + vehicleLabels(vehicleInfo).carDriveMode) : ''].filter(Boolean).join(' · ')
+              : '순정 하이브리드 정보를 받으면 표시합니다.');
         var energyCard = statusCard(box, 'energy', enTitle, enSub, '차량 정보', function () { openStockSetting('settings-car', '차량'); });
         energyCard.classList.add('split-live-state');
         var flow = document.createElement('div');

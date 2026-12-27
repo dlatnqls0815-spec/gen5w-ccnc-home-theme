@@ -4238,13 +4238,13 @@ public final class NavBarService extends Service {
 
     private int currentHybridEvSoc() {
         StockHybrid h = navHybrid != null ? navHybrid : splitHybrid;
-        return h == null ? -1 : StockHybrid.evDisplaySoc(h.snapshot());
+        return h == null ? -1 : StockHybrid.batteryDisplaySoc(h.snapshot());
     }
 
     private int effectiveEvSoc(StockRoute.Snapshot data) {
         StockHybrid h = navHybrid != null ? navHybrid : splitHybrid;
         int routeSoc = data != null ? data.evSoc : -1;
-        if (!StockHybrid.allowsEvBattery(this, h, routeSoc)) return -1;
+        if (!StockHybrid.allowsBatteryDisplay(this, h, routeSoc)) return -1;
         if (routeSoc >= 0 && routeSoc <= 100) return routeSoc;
         return currentHybridEvSoc();
     }
