@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 1.0.189 (versionCode 418 · 분할 모듈 1.0.83 · CustomSplit 1.0.7-k8): 에르고·공기청정 2회차 순정 팝업 회귀 수정 · 무중력 시트(운전석·조수석) 우측 상단 배너 전환 · 5W/테마 시뮬레이터 버튼 패널 & 바탕화면 바로가기 (실차 로그 `203937` 분석 수정, 2026-12-27)
+- **1) 에르고·공기청정 "1회차만 차단되고 2회차부터 순정 팝업이 온전히 뜨는" 버그 수정 (실차 로그 `K8-ccNC-log-20261227-203937.zip` 확정)**:
+  - **원인 A**: `ErgoSeatNotice`·`AirCleaningNotice`의 `suppressIfDisplayed()`에 남아 있던 `now - lastDrawAt > 1200` 정적 카드 만료 체크가 1회차 표시 약 1.2초 뒤 2회차 버튼 입력(`20:38:44.600 → 45.830`, `20:39:01.030 → 02.050`) 순간 발동해 `clear(); blockedSource = source;`로 카드를 지우고 같은 View 인스턴스를 영구 블랙리스트에 올려 2회차·3회차 순정 팝업이 온전히 뜨게 만듦. 또한 공기청정 켜기→끄기 전환 시 `AirCleaningNotice`가 윈도우를 매번 파기·재생성하고 `isDedicatedHost()`가 관리 대상 OSD 형제 겹침을 거부해 자폭함.
+  - **원인 B**: `RightSideOsd.handleShow()`는 `private`(`access=2`, `invoke-direct`) 메서드여서 1.0.82 훅이 공기청정에 0ms로 걸리지 않고 250ms 폴링(`+220ms`)으로 밀림.
+  - **수정**: `ErgoSeatNotice`·`AirCleaningNotice`·`SeatPositionNotice`에서 `1200ms` 자폭 조건 및 일시 전환 블랙리스트 제거, `dispatchDraw()` 60ms 타이머 바 자가 갱신, `AirCleaningNotice` 켜기↔끄기 `in-place` 본문·타이머 교체, `ErgoSeatNotice.isDedicatedHost()`에 관리 대상 OSD 형제(`isManagedOsdChild`) 허용. `K8NoticeBridge.installRightSideOsdHook()`이 `RightSideOsd`의 **`public d(int,int,boolean)` · `public show(int,int)` · `public W(View)`** (전부 `access=1`)에 훅을 걸어 공기청정·에르고·무중력 3종 모두 0ms `preHide(osdWin)` + 즉시 `update()` 실행.
+- **2) 무중력 시트 (릴렉션 컴포트 — 운전석·조수석) 우측 상단 배너 전환 (`SeatPositionNotice.java` 신규)**:
+  - **분석**: 순정 `RightScreenHome`의 `SplitScreenViewSeatPosition` (`id/seatposition_osd`, `id/seatpositionosd_navi`, `id/sp_title`, `id/relaxation_tilt_up_arrow` 등)이 `SS_OSD_Window`로 무중력·시트 조절 OSD를 띄움(안전 확인 안내 알림 `"뒷좌석에 공간이 충분한지 확인 후 스위치를 다시 누르십시오."`는 기존 `StockNoticeKind.DRIVER_MEMORY`로 이미 우측 상단 배너 전환 중).
+  - **수정**: `SeatPositionNotice.java` 추가 + `build.py` 허용 목록 반영. 운전석/동승석 제목 정규화(`운전자 → 운전석`), 보이는 화살표 ID로 무중력 작동·원위치 복귀·등받이·앞뒤 등 상태 텍스트 표시, 0ms 선차단 + 320ms 퇴장 지연 복원 + 5초 타이머 바 통일.
+- **3) 5W 시뮬레이터 차량 버튼 패널 & PC ccNC 테마 시뮬레이터 + 바탕화면 바로가기 2개**:
+  - `D:\AVN5W\k8-sim-panel.py` + `D:\AVN5W\start-5w-sim.cmd`: 5W 에뮬레이터에서 에르고(골반/허리/전신/꺼짐/연타)·무중력(운전석/조수석/원위치/안전 안내)·공기청정(켜기/끄기/자동/연타)·공조(운전석·조수석 온도/풍량/AUTO/내기·외기/터널 외기차단) 버튼 GUI. `src/io/github/k8home/EmuSimOverlay.java`는 `ro.kernel.qemu=1` 에뮬레이터 전용(실차 완전 비활성)으로 브로드캐스트 수신.
+  - `tools/ccnc_theme_sim.py` + `tools/ccnc_theme_sim.cmd`: PC에서 0.5초 만에 실제 `assets/index.html` 1920×720 비율 화면과 차량 버튼 리모컨 실행.
+  - 바탕화면(`C:\Users\dlatn\OneDrive\Desktop`) 바로가기: `5W 시뮬레이터.lnk`, `ccNC 테마 시뮬레이터.lnk`.
+- **검증 결과 (PC 전체 통과 · 5W 에뮬레이터 실행 비교 및 실차 미확인)**:
+  - **PC 검증**: `test_v189_fixes` (`ALL_V189_TESTS_PASSED`), `test_v188_fixes` (`ALL_V188_TESTS_PASSED`), `test_v187_ergo_tunnel_notice` (`ALL_V187_TESTS_PASSED`), `test_static_safety` (`105 Java files, 0 violations`), `k8_split/verify.py --self-test`, `c30_check` **0곳**, `ar169_scale` (`276 규칙`). `bar_baseline.json` 미수정 유지.
+  - **패키지 & USB `E:\` 배포**: `custom-split-main 1.0.83` 서명·DEX 바이트 검증 통과(`SPLIT_1083_DEX_VERIFIED_OK`), `dist/k8home-1.0.189.apk` (`versionCode=418`, v1+v2+v3 서명), `E:\packages\k8home.install-1.0.189.zip` (`9,423,183 B`, SHA-256 `b62917020906b31252261b3019a09059050f1c7ebc81a0fafbf3e52428aa13b6`) 일치 검증, `E:\NEMESIS.data` `[package.0]`만 갱신(`Korea Projection 1.8.2` + `K8 Ambient Relay 0.4.7` 보존). GitHub 프리릴리스 미업로드.
+  - **미확인 사항**: 5W 에뮬레이터 `1.0.188` vs `1.0.189` 실행 성능 비교 및 **실차 시동 재시작 후** 에르고·공기청정 2~4회 연속 누르기, 운전석·조수석 무중력 시트 작동 시 우측 상단 배너 전환은 실차 확인 필요.
+
 ## 1.0.188 (versionCode 417 · 분할 모듈 1.0.82 · CustomSplit 1.0.7-k8): 에르고·공기청정 순정 팝업 0ms 완전 억제 · 에르고 하단 문구 제거 · 홈 지도 좌우 스와이프 개선 · 6종 테마 홈 2D 차량 아이콘 순정 ccNC(80px) 통일 · 5W 에뮬레이터 복구 (실차 로그 `183812` 분석 수정, 2026-12-27)
 - **1) 에르고 모션 시트·공기청정 순정 팝업 0ms 완전 억제 (실차 로그 `K8-ccNC-log-20261227-183812.zip` + 순정 `RightScreenHome.dex` `RightSideOsd` 확정)**:
   - **원인**: 기존 `ErgoSeatNotice`·`AirCleaningNotice`가 250ms 폴링(`K8NoticeBridge`) + 첫 draw 이후 다음 폴링 틱에서야 `SS_OSD_Window.setAlpha(0f)`를 적용해 진입 시 250~500ms 동안 순정 팝업이 튀어나왔고, 종료 시에도 `RightSideOsd`의 200ms 퇴장 애니메이션 중 즉시 `restoreStock()`을 호출해 퇴장 깜빡임이 발생함. 또한 에르고 기본 안내 문구(`"원하는 모드를 선택"`)가 `꺼짐(3)`으로 오탐됨.

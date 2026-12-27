@@ -86,8 +86,9 @@ final class K8NoticeBridge {
             host = h;
             final AirCleaningNotice air = new AirCleaningNotice();
             final ErgoSeatNotice ergo = new ErgoSeatNotice();
-            watchPriority(context, ui, h, air, ergo);
-            installRightSideOsdHook(mod, app, ui, air, ergo);
+            final SeatPositionNotice seatPos = new SeatPositionNotice();
+            watchPriority(context, ui, h, air, ergo, seatPos);
+            installRightSideOsdHook(mod, app, ui, air, ergo, seatPos);
             installErgoHook(mod, app, ui, ergo);
             final ResultReceiver remote = remote(h);
             worker.post(new Runnable() {
@@ -132,7 +133,7 @@ final class K8NoticeBridge {
                     if ((type == ConnectedOsdHook.CARPLAY || type == ConnectedOsdHook.ANDROID_AUTO) && cur != null) cur.clearLocal();
                 }
             });
-            // 1.0.59: stock air-cleaning OSD + 1.0.80: Ergo-Motion Seat 4-mode popup + reverse BT cover push.
+            // 1.0.59: stock air-cleaning OSD + 1.0.80: Ergo-Motion Seat + 1.0.83: SeatPosition/Zero-Gravity OSD + reverse BT cover push.
             ui.post(new Runnable() {
                 private int btPollTick;
                 @Override public void run() {
@@ -146,12 +147,14 @@ final class K8NoticeBridge {
                         android.view.View osdWin = airAllowed ? window("SS_OSD_Window", 2046) : null;
                         air.update(osdWin, r);
                         ergo.update(osdWin, r);
+                        seatPos.update(osdWin, r);
                         if ((++btPollTick & 7) == 1) {
                             tryPushStockBtCover(context, app.classLoader, worker);
                         }
                     } catch (Exception | LinkageError failure) {
                         try { air.clear(); } catch (RuntimeException | LinkageError ignored) { }
                         try { ergo.clear(); } catch (RuntimeException | LinkageError ignored) { }
+                        try { seatPos.clear(); } catch (RuntimeException | LinkageError ignored) { }
                     }
                     ui.postDelayed(this, 250L);
                 }
@@ -164,15 +167,17 @@ final class K8NoticeBridge {
     }
 
     /**
-     * K8 1.0.82: Hook RightSideOsd.handleShow() and W(View) (changeCurrentOSD) so BOTH stock air-cleaning OSD
-     * and Ergo-Motion Seat OSD are pre-hidden synchronously BEFORE frame 1 renders (0ms peek), and unrelated
-     * stock OSDs immediately release any delayed exit-restore hold.
+     * K8 1.0.83: Hook PUBLIC RightSideOsd.d(int,int,boolean), show(int,int), W(View) (plus handleShow fallback)
+     * so stock air-cleaning OSD, Ergo-Motion Seat OSD, and Zero-Gravity / Seat Position OSD are ALL pre-hidden
+     * synchronously BEFORE frame 1 renders (0ms peek), and unrelated stock OSDs immediately release any delayed hold.
      */
     private static void installRightSideOsdHook(final ModContext mod, final LoadedApp app, final Handler ui,
-            final AirCleaningNotice air, final ErgoSeatNotice ergo) {
+            final AirCleaningNotice air, final ErgoSeatNotice ergo, final SeatPositionNotice seatPos) {
         if (app == null || app.classLoader == null) return;
         try {
-            Class<?> cls = Class.forName("com.mobis.splitscreen.right.r.i", false, app.classLoader);
+            ClassLoader loader = app.context != null && app.context.getClassLoader() != null
+                ? app.context.getClassLoader() : app.classLoader;
+            Class<?> cls = Class.forName("com.mobis.splitscreen.right.r.i", false, loader);
             java.lang.reflect.Field fNext = null, fCur = null;
             try { fNext = cls.getDeclaredField("mNextView"); fNext.setAccessible(true); } catch (NoSuchFieldException ignored) { }
             try { fCur = cls.getDeclaredField("mView"); fCur.setAccessible(true); } catch (NoSuchFieldException ignored) { }
@@ -187,6 +192,10 @@ final class K8NoticeBridge {
                     if (ergoId != 0 && (candidate.getId() == ergoId || candidate.findViewById(ergoId) != null)) return 2;
                     int ergoNaviId = candidate.getResources().getIdentifier("ergoseat_osd_navi", "id", "com.mobis.splitscreen.right");
                     if (ergoNaviId != 0 && (candidate.getId() == ergoNaviId || candidate.findViewById(ergoNaviId) != null)) return 2;
+                    int spId = candidate.getResources().getIdentifier("seatposition_osd", "id", "com.mobis.splitscreen.right");
+                    if (spId != 0 && (candidate.getId() == spId || candidate.findViewById(spId) != null)) return 3;
+                    int spNaviId = candidate.getResources().getIdentifier("seatpositionosd_navi", "id", "com.mobis.splitscreen.right");
+                    if (spNaviId != 0 && (candidate.getId() == spNaviId || candidate.findViewById(spNaviId) != null)) return 3;
                     return 0;
                 }
                 private android.view.View resolveCandidate(Param p) {
@@ -211,19 +220,27 @@ final class K8NoticeBridge {
                         if (!airAllowed || !mod.enabled()) {
                             air.restoreStockNow();
                             ergo.restoreStockNow();
+                            seatPos.restoreStockNow();
                             return;
                         }
                         android.view.View osdWin = window("SS_OSD_Window", 2046);
                         if (kind == 1) {
                             ergo.restoreStockNow();
+                            seatPos.restoreStockNow();
                             if (osdWin != null) air.preHide(osdWin);
                         } else if (kind == 2) {
                             air.restoreStockNow();
+                            seatPos.restoreStockNow();
                             if (osdWin != null) ergo.preHide(osdWin);
+                        } else if (kind == 3) {
+                            air.restoreStockNow();
+                            ergo.restoreStockNow();
+                            if (osdWin != null) seatPos.preHide(osdWin);
                         } else {
                             // Unrelated stock OSD: ensure SS_OSD_Window is never held transparent by a delayed exit restore.
                             air.restoreStockNow();
                             ergo.restoreStockNow();
+                            seatPos.restoreStockNow();
                         }
                     } catch (Throwable ignored) { }
                 }
@@ -238,6 +255,7 @@ final class K8NoticeBridge {
                         if (osdWin != null) {
                             if (kind == 1) air.update(osdWin, r);
                             else if (kind == 2) ergo.update(osdWin, r);
+                            else if (kind == 3) seatPos.update(osdWin, r);
                         }
                         ui.post(new Runnable() {
                             @Override public void run() {
@@ -249,6 +267,7 @@ final class K8NoticeBridge {
                                     if (w != null) {
                                         if (kind == 1) air.update(w, rr);
                                         else if (kind == 2) ergo.update(w, rr);
+                                        else if (kind == 3) seatPos.update(w, rr);
                                     }
                                 } catch (Throwable ignored) { }
                             }
@@ -256,15 +275,32 @@ final class K8NoticeBridge {
                     } catch (Throwable ignored) { }
                 }
             };
-            java.lang.reflect.Method handleShow = cls.getDeclaredMethod("handleShow");
-            handleShow.setAccessible(true);
-            hmgapi.hook.Bridge.hookMethod(handleShow, osdHook);
+            int hooked = 0;
+            try {
+                java.lang.reflect.Method show3 = cls.getDeclaredMethod("d", int.class, int.class, boolean.class);
+                show3.setAccessible(true);
+                hmgapi.hook.Bridge.hookMethod(show3, osdHook);
+                hooked++;
+            } catch (NoSuchMethodException ignored) { }
+            try {
+                java.lang.reflect.Method show2 = cls.getDeclaredMethod("show", int.class, int.class);
+                show2.setAccessible(true);
+                hmgapi.hook.Bridge.hookMethod(show2, osdHook);
+                hooked++;
+            } catch (NoSuchMethodException ignored) { }
             try {
                 java.lang.reflect.Method changeOsd = cls.getDeclaredMethod("W", android.view.View.class);
                 changeOsd.setAccessible(true);
                 hmgapi.hook.Bridge.hookMethod(changeOsd, osdHook);
+                hooked++;
             } catch (NoSuchMethodException ignored) { }
-            Log.i(TAG, "RightSideOsd zero-peek hook installed (air+ergo)");
+            try {
+                java.lang.reflect.Method handleShow = cls.getDeclaredMethod("handleShow");
+                handleShow.setAccessible(true);
+                hmgapi.hook.Bridge.hookMethod(handleShow, osdHook);
+                hooked++;
+            } catch (NoSuchMethodException ignored) { }
+            Log.i(TAG, "RightSideOsd zero-peek hook installed (air+ergo+seatpos, methods=" + hooked + ")");
         } catch (Throwable ignored) {
             Log.i(TAG, "RightSideOsd zero-peek hook fallback to poll");
         }
@@ -421,9 +457,9 @@ final class K8NoticeBridge {
             new BluetoothConnectionNotice.Layout(r, 635, true, light));
     }
 
-    /** K8 1.0.62: 후방카메라·화면꺼짐·통화 진입 방송을 직접 받아 500ms 폴링 지연 없이 즉시 알림·공기청정·에르고 배너를 정리한다. */
+    /** K8 1.0.62: 후방카메라·화면꺼짐·통화 진입 방송을 직접 받아 500ms 폴링 지연 없이 즉시 알림·공기청정·에르고·무중력 배너를 정리한다. */
     private static void watchPriority(Context context, final Handler ui, final StockNoticeHost h,
-            final AirCleaningNotice air, final ErgoSeatNotice ergo) {
+            final AirCleaningNotice air, final ErgoSeatNotice ergo, final SeatPositionNotice seatPos) {
         try {
             IntentFilter f = new IntentFilter();
             f.addAction(REARVIEW_ACTION);
@@ -460,6 +496,7 @@ final class K8NoticeBridge {
                                     h.clear();
                                     air.clear();
                                     ergo.clear();
+                                    seatPos.clear();
                                 } catch (RuntimeException | LinkageError ignored) { }
                             }
                         });

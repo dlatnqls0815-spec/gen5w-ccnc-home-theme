@@ -132,6 +132,7 @@ public class HomeActivity extends Activity {
     private MapMotionView mapMotion;
     /** 1.0.142: 홈 지도 카드 내부 전용 과속 빨간색 깜빡임 오버레이(지도 위·MapMotionView 아래). */
     private MapOverspeedView mapOverspeed;
+    private EmuSimOverlay emuSimOverlay;
     private VehicleSpeed vehicleSpeed;
     private boolean speedPending;
     private long lastNonZeroSpeedAt;
@@ -1402,6 +1403,7 @@ public class HomeActivity extends Activity {
         splitSlot.setAlpha(0f);
         splitSlot.setVisibility(View.GONE);
         root.addView(splitSlot, new FrameLayout.LayoutParams(0, 0));
+        emuSimOverlay = EmuSimOverlay.attachIfEmulator(this, root);
         // 1.0.44: 홈 라이브 지도(mapClip)보다 위 레이어에 네이티브 통화 정보 배너를 올려 지도에 가리지 않게 한다.
         android.graphics.Point realSz = new android.graphics.Point();
         getWindowManager().getDefaultDisplay().getRealSize(realSz);
@@ -5270,6 +5272,7 @@ public class HomeActivity extends Activity {
         if (tbtThread != null) { tbtThread.quit(); tbtThread = null; tbtWorker = null; }
         setHomeMapActive(false);
         if (mapOverspeed != null) mapOverspeed.stopAndRelease();
+        if (emuSimOverlay != null) { emuSimOverlay.release(); emuSimOverlay = null; }
         if (StockRoute.gpsListener == map2dGps) StockRoute.gpsListener = null;
         if (map2dView != null) map2dView.release();
         detachSplitMap();

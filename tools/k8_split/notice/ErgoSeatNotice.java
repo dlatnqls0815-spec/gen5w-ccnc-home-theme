@@ -310,6 +310,9 @@ final class ErgoSeatNotice {
                 BluetoothConnectionNotice.drawTimer(this, canvas, timerPaint, timerStart, ERGO_DISPLAY_MS, timerColor, timerRadius);
                 rendered = true;
                 lastDrawAt = SystemClock.elapsedRealtime();
+                if (timerStart > 0 && lastDrawAt - timerStart < ERGO_DISPLAY_MS + 120L) {
+                    postInvalidateDelayed(60L);
+                }
             }
         };
         // Same Design C horizontal banner shell as BluetoothConnectionNotice (52px accent icon + right column).
@@ -449,7 +452,7 @@ final class ErgoSeatNotice {
         return BluetoothConnectionNotice.isLightTheme(c);
     }
 
-    private static ViewGroup findOsdHost(View window, ViewGroup ergoRoot) {
+    static ViewGroup findOsdHost(View window, ViewGroup ergoRoot) {
         int osdId = window.getResources().getIdentifier("osd_view", "id", SPLIT_PKG);
         android.view.ViewParent cur = ergoRoot.getParent();
         while (cur instanceof ViewGroup) {
@@ -477,7 +480,7 @@ final class ErgoSeatNotice {
         return k8 ? (rLeft == 0 && rRight == 640) : (rLeft == 4 && rRight == 644);
     }
 
-    private static boolean expectedHost(View window, ViewGroup host) {
+    static boolean expectedHost(View window, ViewGroup host) {
         if (window == null || host == null || !(window.getLayoutParams() instanceof WindowManager.LayoutParams)) return false;
         WindowManager.LayoutParams p = (WindowManager.LayoutParams) window.getLayoutParams();
         Rect r = new Rect();
@@ -486,7 +489,23 @@ final class ErgoSeatNotice {
             r.left, r.top, r.right, r.bottom);
     }
 
-    private static boolean isDedicatedHost(ViewGroup host, View source) {
+    /** K8 1.0.83: Checks whether a sibling child in osd_view is one of our managed OSDs (ergo/air/seatpos). */
+    static boolean isManagedOsdChild(View ch) {
+        if (ch == null || ch.getResources() == null) return false;
+        String[] ids = {
+            "ergoseat_osd", "ergoseat_osd_navi",
+            "ui_climate_aircleaning_osd_system_ly",
+            "seatposition_osd", "seatpositionosd_navi"
+        };
+        for (String name : ids) {
+            int id = ch.getResources().getIdentifier(name, "id", SPLIT_PKG);
+            if (id != 0 && (ch.getId() == id || ch.findViewById(id) != null)) return true;
+        }
+        return false;
+    }
+
+    static boolean isDedicatedHost(ViewGroup host, View source) {
+        if (host == null || source == null) return false;
         if (host == source) return true;
         int osdId = host.getResources().getIdentifier("osd_view", "id", SPLIT_PKG);
         if (osdId == 0 || host.getId() != osdId) return false;
@@ -495,7 +514,7 @@ final class ErgoSeatNotice {
             View ch = host.getChildAt(i);
             if (ch == source || (ch instanceof ViewGroup && isDescendant((ViewGroup) ch, source))) {
                 foundSource = true;
-            } else if (ch.getVisibility() == View.VISIBLE) {
+            } else if (ch.getVisibility() == View.VISIBLE && !isManagedOsdChild(ch)) {
                 return false;
             }
         }
@@ -511,24 +530,22 @@ final class ErgoSeatNotice {
         return false;
     }
 
+    /**
+     * K8 1.0.83: Do NOT self-destruct and permanently blacklist source after 1200ms on static cards.
+     * Initial draw is already fail-closed via visibilityDeadline (750ms); afterwards keep suppressing
+     * as long as our window stays attached and visible on a dedicated host.
+     */
     private void suppressIfDisplayed() {
-        Rect bounds = new Rect();
-        long now = SystemClock.elapsedRealtime();
-        if (card != null && rendered) card.invalidate();
         if (card == null || host == null || source == null || !host.isShown()
                 || !card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) {
-            if (stockSuppressed) { ViewGroup failed = source; clear(); blockedSource = failed; }
+            if (stockSuppressed) clear();
             else restoreStock();
             return;
         }
-        if (rendered && (now < lastDrawAt || now - lastDrawAt > 1200
-                || !card.getGlobalVisibleRect(bounds) || bounds.isEmpty()
-                || bounds.right - bounds.left < Math.min(card.getWidth(), 120))) {
-            if (stockSuppressed) { ViewGroup failed = source; clear(); blockedSource = failed; }
-            else restoreStock();
+        if (stockRoot == null || !isDedicatedHost(host, source)) {
+            clear();
             return;
         }
-        if (stockRoot == null || !isDedicatedHost(host, source)) { ViewGroup unsupported = source; clear(); blockedSource = unsupported; return; }
         hide(stockRoot);
         stockSuppressed = true;
     }

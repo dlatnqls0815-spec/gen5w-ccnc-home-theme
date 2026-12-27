@@ -52,7 +52,10 @@ final class AirCleaningNotice {
     private boolean stockSuppressed;
     private boolean rendered;
     private long lastDrawAt;
+    private volatile long timerStart;
+    private int timerColor, timerRadius;
     private boolean exiting;
+    private static final long AIR_DISPLAY_MS = 5000L;
     private static final long PREHIDE_DEADLINE_MS = 750L;
     private static final long EXIT_RESTORE_DELAY_MS = 320L;
     private String message;
@@ -207,9 +210,17 @@ final class AirCleaningNotice {
         if(lines.length()==0){clear();return;}
         String text=lines.toString();
         boolean nextLight=BluetoothConnectionNotice.isLightTheme(next.getContext());
-        if(source==next && text.equals(message) && rightInset==inset
+        if(source==next && card!=null && !exiting && rightInset==inset
                 && requestedHeight==panelHeight && requestedRounded==rounded && nextLight==light){
-            suppressIfDisplayed();return;
+            // K8 1.0.83: In-place update on ON->OFF toggle without tearing down the overlay window or tripping blockedSource.
+            if(!text.equals(message)){
+                message=text;
+                if(body!=null)body.setText(text);
+                timerStart=SystemClock.elapsedRealtime();
+                card.invalidate();
+            }
+            suppressIfDisplayed();
+            return;
         }
         cancelPreHideRestore();
         cancelDelayedRestore();
@@ -217,8 +228,19 @@ final class AirCleaningNotice {
         int width=geometry[2]-geometry[0],height=geometry[3]-geometry[1];
         source=next;host=parent;inset=rightInset;panelHeight=requestedHeight;rounded=requestedRounded;light=nextLight;message=text;
         rendered=false;lastDrawAt=0;
+        timerColor=BluetoothConnectionNotice.timerColor(nextLight);
+        timerRadius=requestedRounded?BluetoothConnectionNotice.CORNER:0;
+        timerStart=SystemClock.elapsedRealtime();
         card=new LinearLayout(next.getContext()){
-            @Override protected void dispatchDraw(Canvas canvas){super.dispatchDraw(canvas);rendered=true;lastDrawAt=SystemClock.elapsedRealtime();}
+            final Paint timerPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void dispatchDraw(Canvas canvas){
+                super.dispatchDraw(canvas);
+                BluetoothConnectionNotice.drawTimer(this,canvas,timerPaint,timerStart,AIR_DISPLAY_MS,timerColor,timerRadius);
+                rendered=true;lastDrawAt=SystemClock.elapsedRealtime();
+                if(timerStart>0 && lastDrawAt-timerStart<AIR_DISPLAY_MS+120L){
+                    postInvalidateDelayed(60L);
+                }
+            }
         };
         final int iconColor=UiColors.accent(light);
         View icon=new View(next.getContext()){
@@ -232,7 +254,7 @@ final class AirCleaningNotice {
             }
         };
         BluetoothConnectionNotice.fillBanner(card,icon,"공조",text,light,rounded);
-        body=null;
+        body=findLastTextView(card);
         height=BluetoothConnectionNotice.fitHeight(card,width);
         stockRoot=window;
         shell=new FrameLayout(next.getContext());
@@ -297,40 +319,38 @@ final class AirCleaningNotice {
         return !themeKnown?-1:(themeEnabled&&mediaBottom?635:720);
     }
 
-    private static boolean isDedicatedHost(ViewGroup host,FrameLayout source){
-        if(host==null || source==null)return false;
-        if(host==source)return true;
-        int osdId=host.getResources().getIdentifier("osd_view","id","com.mobis.splitscreen.right");
-        if(osdId==0 || host.getId()!=osdId)return false;
-        boolean found=false;
-        for(int i=0;i<host.getChildCount();i++){
-            View ch=host.getChildAt(i);
-            if(ch==source)found=true;
-            else if(ch.getVisibility()==View.VISIBLE)return false;
+    private static TextView findLastTextView(View v){
+        if(v instanceof TextView)return (TextView)v;
+        if(v instanceof ViewGroup){
+            ViewGroup g=(ViewGroup)v;
+            for(int i=g.getChildCount()-1;i>=0;i--){
+                TextView tv=findLastTextView(g.getChildAt(i));
+                if(tv!=null)return tv;
+            }
         }
-        return found;
+        return null;
     }
 
+    private static boolean isDedicatedHost(ViewGroup host,FrameLayout source){
+        return ErgoSeatNotice.isDedicatedHost(host,source);
+    }
+
+    /**
+     * K8 1.0.83: Do NOT self-destruct and permanently blacklist source after 1200ms on static cards.
+     * Initial draw is fail-closed via visibilityDeadline (750ms); afterwards keep suppressing
+     * as long as our window stays attached and visible on a dedicated host.
+     */
     private void suppressIfDisplayed(){
-        Rect bounds=new Rect();
-        long now=SystemClock.elapsedRealtime();
-        // Keep the overlay participating in drawing while it replaces OEM
-        // content. A stale first draw must not hide stock indefinitely.
-        if(card!=null && rendered)card.invalidate();
         if(card==null || host==null || source==null || !host.isShown()
                 || !card.isAttachedToWindow() || card.getVisibility()!=View.VISIBLE || card.getAlpha()<=0f){
-            if(stockSuppressed){FrameLayout failed=source;clear();blockedSource=failed;}
+            if(stockSuppressed)clear();
             else restoreStock();
             return;
         }
-        if(rendered && (now<lastDrawAt || now-lastDrawAt>1200
-                || !card.getGlobalVisibleRect(bounds) || bounds.isEmpty()
-                || bounds.right-bounds.left<Math.min(card.getWidth(),120))){
-            if(stockSuppressed){FrameLayout failed=source;clear();blockedSource=failed;}
-            else restoreStock();
+        if(stockRoot==null || !isDedicatedHost(host,source)){
+            clear();
             return;
         }
-        if(stockRoot==null || !isDedicatedHost(host,source)){FrameLayout unsupported=source;clear();blockedSource=unsupported;return;}
         hide(stockRoot);
         stockSuppressed=true;
     }
