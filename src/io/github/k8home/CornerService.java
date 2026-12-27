@@ -220,6 +220,10 @@ public final class CornerService extends Service {
 
     private void applyPollResult(boolean cornersOn, boolean navBarOn, ComponentName top, boolean screen) {
         if (!running) return;
+        // 1.0.186: REARVIEW_OFF 방송이 누락되어 rearView 플래그가 고착된 경우 실제 ModeManager 상태로 자동 복구한다.
+        if (rearView && !StockRadio.rearViewOn(this)) {
+            rearView = false;
+        }
         // test65: ccNC 하단바는 테마에서 지도를 열 때만 켜져, MAP·NAV 버튼이나 공조 화면에서 내비로 돌아오면 없었다(실차).
         // 순정 지도가 앞인데 하단바가 꺼져 있으면 여기서 켠다.
         long nowMs = android.os.SystemClock.elapsedRealtime();

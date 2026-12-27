@@ -449,7 +449,9 @@ final class StockBody {
         try {
             byte[] all = (byte[]) serviceData.invoke(hscan);
             int at = TirePressure.find(all);
-            String raw = at < 0 ? "none size=" + (all == null ? -1 : all.length) : HscanLampParser.hex(all, at);
+            String raw = at < 0 ? "none size=" + (all == null ? -1 : all.length)
+                + (all != null && all.length > 0 && all.length <= 256 ? " hex=" + HscanLampParser.hex(all, 0, all.length) : "")
+                : HscanLampParser.hex(all, at);
             if (at >= 0) {
                 if (TirePressure.hasPressure(all, at)) setTire(all, at, true);
             } else {

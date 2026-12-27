@@ -7388,7 +7388,10 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function clockUses24Hours() {
-    return state.clock24 === null ? systemSettings.clock24 === true : state.clock24;
+    if (state.clock24 !== null) return state.clock24 === true;
+    if (systemSettings.clock24 === true) return true;
+    if (vehicleSettings && (vehicleSettings.timeFormat === '24시간' || String(vehicleSettings.timeFormat12) === '24')) return true;
+    return false;
   }
 
   // Gen5W 커스텀 타임존(Mobis/UTC+09:00)에서 Chrome 30 번들 ICU 가 toLocaleDateString/toLocaleString 을 UTC(-9h)로
@@ -10445,6 +10448,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (!modal) return;
     if (typeof closeAllModals === 'function') try { closeAllModals('tpms'); } catch (ignored) {}
     tpmsModalOpen = true;
+    // 1.0.186 (이슈 #36): 네이티브 2D/3D 홈 지도(mapSlot)가 TPMS 모달 위로 겹치지 않게 즉시 숨긴다.
+    if (typeof hideNativeMapSlot === 'function') hideNativeMapSlot();
     if (inVehicle && window.K8Host && window.K8Host.setVehicleBodyActive) {
       try { window.K8Host.setVehicleBodyActive(true); } catch (ignored) {}
     } else if (!inVehicle) {
@@ -10453,12 +10458,20 @@ button.detail-settings-row.switch-row .stock-row-note {
     renderTpmsModal();
     modal.hidden = false;
   }
+  function isTpmsModalOpen() {
+    var modal = document.getElementById('tpms-modal');
+    return tpmsModalOpen || !!(modal && !modal.hidden);
+  }
   function closeTpmsModal() {
+    var wasOpen = isTpmsModalOpen();
     var modal = document.getElementById('tpms-modal');
     tpmsModalOpen = false;
     if (modal) modal.hidden = true;
     if (inVehicle && window.K8Host && window.K8Host.setVehicleBodyActive) {
       try { window.K8Host.setVehicleBodyActive(false); } catch (ignored) {}
+    }
+    if (wasOpen && state.page === 'home' && typeof scheduleMapSlotCheck === 'function') {
+      scheduleMapSlotCheck(40);
     }
   }
   (function bindTpmsModal() {
@@ -14313,7 +14326,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     buttonSeek: { '0': '프리셋 채널 변경' },
     bluelightMode: { '0': '자동' },
     voiceType: { '85': '밝은 여성 음성' },
-    timeFormat12: { '12': '12시간' },
+    timeFormat12: { '12': '12시간', '24': '24시간' },
     // 순정 화면에서 체크박스 켬 = 1 로 확인된 켬/끔 항목은 0 = 꺼짐으로 본다.
     navGuideMute: { '1': '켜짐', '0': '꺼짐' },
     welcomeSound: { '1': '켜짐', '0': '꺼짐' },
@@ -15003,6 +15016,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           pickThemeLanguage(b.getAttribute('data-lang-pick'));
         } else if (b.getAttribute('data-clock')) {
           state.clock24 = b.getAttribute('data-clock') === '24';
+          lastClockKey = '';
           saveDisplay(); updateClock(); renderScreenLayoutStage();
         } else if (local === 'toggle-warmth') {
           state.warmth.enabled = !state.warmth.enabled;
@@ -16566,6 +16580,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     clearMediaBarHold();
     if (mediaBarEditorOpen) closeMediaBarEditor();
     if (sheetOpen) closeSheet();
+    if (isTpmsModalOpen()) closeTpmsModal();
     if (typeof qcDraft !== 'undefined' && qcDraft) closeQuickEditor();
     if (typeof hideQuickDrawerNow === 'function' && qcDrawer && !qcDrawer.hidden) { qcFromMap = false; hideQuickDrawerNow(); }
     var fromCommittedSlide = !!(slide && slide.committing);
@@ -17171,7 +17186,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       setMapLiveVisible(false);
       return;
     }
-    if (!slot || !qcHidden || !inDeck) {
+    if (!slot || !qcHidden || !inDeck || tpmsModalOpen) {
       hideNativeMapSlot();
       return;
     }
@@ -17212,7 +17227,7 @@ button.detail-settings-row.switch-row .stock-row-note {
             var revealHomeMap = function () {
               if (revealSeq !== mapLiveShowSeq) return;
               var qEl = document.getElementById('qc-drawer');
-              if (state.page !== 'home' || !qEl || !qEl.hidden || slide || (gesture && gesture.held)
+              if (state.page !== 'home' || !qEl || !qEl.hidden || tpmsModalOpen || slide || (gesture && gesture.held)
                   || (viewAnim && (state.page === 'home' || viewAnim.to === 'home'))) return;
               mapLiveShown = true;
               if (window.K8Host && window.K8Host.setMapLiveVisible) window.K8Host.setMapLiveVisible(true);
@@ -17303,6 +17318,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       qcFromMap = false;
       if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();
+      if (isTpmsModalOpen()) closeTpmsModal();
       if (qcDraft) closeQuickEditor();
       hideQuickDrawerNow();
       state.history.length = 0;
@@ -17312,6 +17328,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     openMediaHub: function () {
       if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();
+      if (isTpmsModalOpen()) closeTpmsModal();
       if (qcDraft) closeQuickEditor();
       hideQuickDrawerNow();
       mediaHubPage = 0;
@@ -17324,6 +17341,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     openSettings: function () {
       if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();
+      if (isTpmsModalOpen()) closeTpmsModal();
       if (qcDraft) closeQuickEditor();
       hideQuickDrawerNow();
       settingsSection = '';
@@ -17336,6 +17354,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     openUsbAlbum: function (key, name) {
       if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();
+      if (isTpmsModalOpen()) closeTpmsModal();
       hideQuickDrawerNow();
       openUsbAlbumView(key ? String(key) : '', name ? String(name) : '');
       if (state.page !== 'music') navigateTo('music');
@@ -17361,6 +17380,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       // 홈을 먼저 열면(showPage('home')) 지도·카드까지 켜졌다가 넘어가 두 번 보였다: 서랍만 닫고 바로 간다.
       if (mediaBarEditorOpen) closeMediaBarEditor();
       if (sheetOpen) closeSheet();   // 1.0.11: 다른 open* 처럼 재생 시트도 닫는다(열린 채 새 화면을 가렸다)
+      if (isTpmsModalOpen()) closeTpmsModal();
       if (qcDraft) closeQuickEditor();
       hideQuickDrawerNow();
       navigateTo('media');
@@ -17368,6 +17388,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.history.push('home');
     },
     back: function () {
+      if (isTpmsModalOpen()) { closeTpmsModal(); return; }
       if (shortcutManagerOpen()) { closeShortcutManager(); return; }
       if (mediaBarEditorOpen) { closeMediaBarEditor(); return; }
       if (sheetOpen) { closeSheet(); return; }
@@ -19097,6 +19118,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   document.getElementById('bb-home-btn').addEventListener('click', function () {
     if (mediaBarEditorOpen) closeMediaBarEditor();
     if (sheetOpen) closeSheet();
+    if (isTpmsModalOpen()) closeTpmsModal();
     state.history.length = 0;
     showPage('home');
   });

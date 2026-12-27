@@ -191,23 +191,25 @@ public class V184EvGuardTest {
 def test_navbar_and_static():
     nav = (ROOT / "assets" / "navbar.html").read_text(encoding="utf-8")
     assert ".bb-route-info .bb-route-value { font-size: 35px;" in nav, "navbar.html 숫자 35px 미반영"
-    assert ".bb-route-info #bb-distance-metric, .bb-route-info .bb-time { position: absolute; top: -1px; }" in nav, \
-        "navbar.html top:-1px 기준선 보정 미반영"
-    assert ".bb-route-info .bb-time.is-hm-long { top: 0; }" in nav, "navbar.html is-hm-long top:0 미반영"
+    assert ".bb-route-info #bb-distance-metric, .bb-route-info .bb-time { position: absolute; top: 2px; }" in nav, \
+        "navbar.html top:2px 잉크 기준선 보정 미반영"
+    assert ".bb-route-info .bb-time.is-hm-long { top: 2px; }" in nav, "navbar.html is-hm-long top:2px 미반영"
+    assert ".bb-route-info .bb-route-unit.is-ko { font-size: 22px; margin-left: 3px; position: relative; top: -1px; }" in nav, \
+        "navbar.html 한글 단위 기준선 보정 미반영"
 
     idx = (ROOT / "assets" / "index.html").read_text(encoding="utf-8")
     assert ".bb-route-metric strong { display: inline; font-size: 20.5px;" in idx, "index.html 상세 내비 숫자 비율 미반영"
 
     nbs = (SRC / "NavBarService.java").read_text(encoding="utf-8")
-    assert "StockHybrid.allowsBatteryDisplay(this, h, routeSoc)" in nbs, "NavBarService effectiveEvSoc 배터리 표시 가드 미반영"
-    assert "StockHybrid.batteryDisplaySoc(" in nbs, "NavBarService HEV+EV 배터리 잔량 표시 미반영"
+    assert "StockHybrid.allowsEvBattery(this, h, routeSoc)" in nbs, "NavBarService 내비 하단바 EV·PHEV 전용 가드 미반영"
+    assert "StockHybrid.evDisplaySoc(" in nbs, "NavBarService 내비 하단바 EV·PHEV 전용 SOC 미반영"
 
     sp = (ROOT / "assets" / "split_panel.html").read_text(encoding="utf-8")
     assert "var evCharging = isEv && (chargeState === 1 || chargeState === 2 || info.fastCharging === 1 || info.stdCharging === 1);" in sp, \
         "split_panel.html EV 전용 실충전 판별 누락"
     assert "setTextInPlace(hyStatEls.socN, socPct >= 0 ? String(socPct)" in sp, \
         "split_panel.html HEV 배터리 잔량(%) 유지 누락"
-    print("  OK navbar/index/split_panel 정렬·HEV 충전·SOC% 정적 확인")
+    print("  OK navbar/index/split_panel 정렬·HEV 충전·하단바 EV전용·분할 SOC% 정적 확인")
 
 
 if __name__ == "__main__":

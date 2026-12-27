@@ -680,6 +680,10 @@ public final class PopupGuardService extends Service {
                 CustomKeyGuard.handleSetupShortcutBroadcast(PopupGuardService.this, intent);
                 return;
             }
+            if (CustomKeyGuard.ACTION_HOME_BLOCK.equals(action)) {
+                CustomKeyGuard.handleHomeBlockBroadcast(PopupGuardService.this, intent);
+                return;
+            }
             if (BT_CALL_STATE_CHANGED.equals(action)) {
                 int setup = intent.getIntExtra("android.bluetooth.profile.extra.STATE", -1);
                 boolean activeHold = intent.getBooleanExtra("ACTIVEHOLD", false);
@@ -946,6 +950,7 @@ public final class PopupGuardService extends Service {
         filter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
         filter.addAction(CustomKeyGuard.ACTION_MEDIAGATE_SHORTCUT);
         filter.addAction(CustomKeyGuard.ACTION_SETUP_SHORTCUT);
+        filter.addAction(CustomKeyGuard.ACTION_HOME_BLOCK);
         filter.addAction("com.hkmc.phone.widgetupdate");
         filter.addAction("com.hkmc.carplay.call.widgetupdate");
         filter.addAction("com.hkmc.bluelink.call.widgetupdate");

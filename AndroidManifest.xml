@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.k8home"
-    android:versionCode="414"
-    android:versionName="1.0.185">
+    android:versionCode="415"
+    android:versionName="1.0.186">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_STATE" />
@@ -110,6 +110,9 @@
         <receiver android:name=".CustomShortcutReceiver" android:exported="true">
             <intent-filter android:priority="999">
                 <action android:name="com.mobis.intent.action.CUSTOM_SHORTCUT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.hkmc.mobis.action.HOME_BLOCK" />
             </intent-filter>
         </receiver>
         <receiver android:name=".BootReceiver" android:exported="false">

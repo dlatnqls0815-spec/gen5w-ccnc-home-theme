@@ -14,7 +14,14 @@ import android.content.Intent;
 public final class CustomShortcutReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         if (context == null || intent == null) return;
-        if (!CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(intent.getAction())) return;
+        String action = intent.getAction();
+        if (CustomKeyGuard.ACTION_HOME_BLOCK.equals(action)) {
+            if (CustomKeyGuard.isUnsafeToInterrupt(context)) return;
+            PopupGuardService.start(context);
+            CustomKeyGuard.handleHomeBlockBroadcast(context, intent);
+            return;
+        }
+        if (!CustomKeyGuard.ACTION_CUSTOM_SHORTCUT.equals(action)) return;
         if (!ThemePrefs.customKeyHome(context) || CustomKeyGuard.isUnsafeToInterrupt(context)) return;
         PopupGuardService.start(context);
         CustomKeyGuard.handleCustomShortcutBroadcast(context, intent, this);

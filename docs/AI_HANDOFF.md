@@ -1,5 +1,26 @@
 # K8 Gen5W 홈
 
+## 1.0.186 (versionCode 415 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 순정 앱 홈 버튼(`HOME_BLOCK`) 먹통 복구 · 하단바 버튼 터치 증발 수정 · HEV 하단바 배터리 숨김 · 하단바 글자 잉크 픽셀 정렬 · 이슈 #36(TPMS 모달 겹침/멈춤·24시간제 시계·QX23 TPMS 진단·후방카메라 플래그 복구) (2026-12-27)
+- **1) 어디서든 홈 버튼 무반응 수정 (실차 진단 로그 `K8-ccNC-log-20261227-171638.zip` 확정)**:
+  - **원인 A (주원인, 실차 10회 확인)**: Android Auto(`com.google.android.projection.sink`) 연결 중 순정 `ModeManagerService.getHomeKeyControlPriority()`가 `200`(connectivity priority)으로 설정되어 있어, 순정 내비(`com.mnsoft.navi`)·설정·라디오·DMB 등 순정 앱 좌상단 `⌂`(홈) 버튼을 누르면 `CATEGORY_HOME` 대신 `com.hkmc.mobis.action.HOME_BLOCK (PRIORITY=200)`만 송신됨(`17:15:36~40` 9회, `17:16:21` 1회). 기본 런처가 ccNC 테마일 때 `GalReceiverService`가 화면 전환 없이 넘겨버려 좌상단 홈 버튼이 먹통이 됨.
+  - **원인 B (`assets/navbar.html` 하단바 버튼 터치 증발)**: `1.0.181` 하단 공조 스와이프 코드 `checkBarUp()`이 `touchend`에서도 `Math.abs(dx) > 6 || Math.abs(dy) > 6`일 때 `event.preventDefault()`를 호출해, 주행 중 7px 흔들림만 있어도 Chrome 30이 `click` 이벤트를 취소시켜 하단바 `⌂`/`<`/`≡` 버튼이 씹힐 수 있었음.
+  - **수정**: `CustomKeyGuard.handleHomeBlockBroadcast()` / `shouldRecoverHomeBlock()` + `PopupGuardService`·`CustomShortcutReceiver`·`AndroidManifest.xml`에 `HOME_BLOCK` 수신 추가. `0 <= priority <= 200` & `!isUnsafeToInterrupt`(후방카메라·통화 미개입) & 180ms(프로젝션 260ms) 대기 후에도 순정이 화면을 바꾸지 않아 같은 순정 앱에 그대로 멈춰 있을 때만 `openCcncHome()` 실행(`priority > 200` 잠금/안전 락 절대 미개입). `assets/navbar.html`의 `checkBarUp(point, event, isEnd)`는 확실한 상향 스와이프(`dy < -12`)에서만 `touchmove` 차단, `touchend`는 공조 팝업 성립(`dy < -28`) 시에만 차단하도록 수정.
+- **2) 하이브리드(K8 HEV) 내비 하단바 배터리 표시 숨김 (분할화면 배터리 잔량은 유지)**:
+  - **수정**: `NavBarService.effectiveEvSoc()` / `currentHybridEvSoc()`를 `StockHybrid.allowsEvBattery()` + `StockHybrid.evDisplaySoc()`(EV·PHEV 전용)로 복구해 하이브리드·가솔린 내비 하단바에서 배터리 아이콘/`%`를 숨기고 원래 남은 거리(`km`)만 표시. 분할화면(`HybridWidget`/`split_panel.html`)의 하이브리드 배터리 잔량(`SOC%` + 게이지)과 급속 충전 오표시 제거는 `1.0.185` 그대로 유지.
+- **3) 내비 하단바 목적지 ↔ 남은 거리·시간 세로 위치 잉크 픽셀 정밀 정렬**:
+  - **실차 스크린샷(`screen-1227-171614.png`, 1920×720) 계측**: 목적지 `우리집`(29px) 잉크 `y=660..684(cy=672.0)`, 알약 정중앙 `673.0`, 숫자(35px, `top:-1px`)는 descent가 없어 `y=657..681(cy=669.0)`로 3.0px 위로 들떠 있었음.
+  - **수정**: `assets/navbar.html`의 `.bb-route-info #bb-distance-metric, .bb-route-info .bb-time` 및 `.is-hm-long`을 `top: 2px`로 내려 숫자 잉크 중심을 목적지와 일치시키고, 한글 단위(`.is-ko`) `position: relative; top: -1px`, `.bb-soc-ico` `margin: -7px 12px 0 0`으로 조정. Playwright 4종(`121 km | 2시간 49분`, `384 km | 12시간 59분`, `12.4 km | 5:16 PM`, `EV 84%`) 잉크 중심 오차 ≤1.0px 확인.
+- **4) GitHub 이슈 #36 댓글 3건 원인 분석 및 수정**:
+  - **타이어 공기압 메뉴 후 홈 복귀 시 화면 겹침·멈춤(수정)**: `#tpms-modal`(z-index 95 풀스크린)이 `openHome`/`showPage`/`back`/`#bb-home-btn`에서 닫히지 않고 홈 라이브 지도(`mapSlot`)가 위로 겹치던 버그 수정(`isTpmsModalOpen()`, `closeTpmsModal()` 일괄 호출, `openTpmsModal()` 시 `hideNativeMapSlot()` 및 `syncNativeMapSlot` 가드 추가).
+  - **24시간제 시계 미적용(수정)**: `HeadUnitInfo.readStockTimeFormat()` / `isStock24Hour()`가 5W 운전자별 `time_12_24_dr1/dr2`(System/Global/Secure)를 함께 읽도록 보강하고, `assets/index.html` `clockUses24Hours()`가 `vehicleSettings.timeFormat === '24시간'` 및 `timeFormat12 === '24'`도 반영하도록 수정(`STOCK_VALUE_MEANING.timeFormat12` `'24'` 추가, 수동 전환 시 `lastClockKey = ''` 초기화).
+  - **베뉴(QX23) 타이어 공기압 미표시(진단 보강)**: 로그(`K8-ccNC-log-20261227-115605.zip`)상 `getOneTimeServiceData()`가 `size=86` 반환(`none size=86`). `StockBody.readTire()`에 ≤256B 비표준 패킷 원시 hex 기록을 추가해 다음 로그 1회로 포맷 해독 가능하게 보강.
+  - **후방카메라 D단 고정 · 볼륨 18 커짐(사실 확인 + 안전 보강)**: 로그상 베뉴 차량의 `fitcamx-gen5w/rearcam` 모듈 및 `com.digilog.gearvoice`·순정 `MicomAudioService` 동작이며 우리 테마에는 후방카메라 유지·자동 볼륨 변경 코드가 없음. `CornerService.applyPollResult()`에 `REARVIEW_OFF` 누락 시 `StockRadio.rearViewOn()` 기준 자동 해제 가드 보강.
+- **검증 결과 (PC + `D:\AVN5W` `ArmCheck` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 검증**: `test_v186_home_button` (`V186_HOME_BLOCK_OK 11`), `test_v184_nav_ev_guard` (`V184_EV_GUARD_OK 23`), `test_v183_carplay_dmb`, `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` (`276 규칙`), `test_static_safety` (`104파일 0위반`), `test_i18n_and_sheets` (`894건`), `test_blackbox` (`19/19, 67태그`). `bar_baseline.json` 미수정 유지(`K8UiSans` 글자폭 차이는 승인 전 미갱신).
+  - **Playwright UI 검수 (PC)**: 하단바 일반 탭 + 15px 흔들림 터치 + 위로 스와이프 공조 팝업, 테마 모던/`.legacy` 양쪽에서 모든 상세 화면→홈 버튼·TPMS 모달 닫기·24시간제 시계 전환(`17:35` vs `5:35 PM`), 내비 하단바 4종 잉크 픽셀 계측(≤1.0px) 통과(`PW_V186_ALL_OK`).
+  - **5W ARM 에뮬레이터 (`ArmCheck`, `1.0.185` vs `1.0.186`)**: 기동 `+1s518ms → +1s549ms`(+31ms), PSS `97,091 KB → 101,737 KB`, `HOME_BLOCK(PRIORITY=500)` 설정 유지(미개입), `HOME_BLOCK(PRIORITY=200)` 180ms 후 `io.github.k8home/com.android.launcher3.view.Launcher` 자동 복귀, 내비 하단바 `⌂` 탭 홈 복귀, `FATAL/ANR 0`, `QEMU_LEFT: 0`.
+  - **실차 미확인**: K8 HEV 실차 AA 연결 상태 좌상단 홈 버튼(`HOME_BLOCK=200`) 복귀, 하단바 HEV 배터리 미표시·잉크 정렬 체감, 베뉴 QX23 TPMS 모달 복귀·24시간제·86B TPMS hex 수집은 실차 확인 필요.
+
 ## 1.0.185 (versionCode 414 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 하이브리드(HEV) '급속 충전 중' 오표시 제거 + 배터리 잔량(SOC%) 유지 (실차 정정 피드백, 2026-12-27)
 - **원인**: K8 하이브리드(HEV)에서 `HEVManager`의 미지원 플래그(`FLAG_FAST_CHARGING=255`, `FLAG_CHARGE_STATE=9/255`) 때문에 `isEv` 오판 시 `assets/split_panel.html` 분할화면 상단에 `'급속 충전 중'`이 표시되었음. 사용자(K8 HEV)는 하이브리드 상태 제목·흐름은 예전처럼(`정지`, `전기 모터 주행`, `엔진으로 충전`, `회생 제동 충전` 등) 유지하고, **배터리 잔량 표시(`SOC %` + 게이지)** 는 하이브리드에서도 그대로 유지(가솔린은 미표시 유지)하기를 요청함.
 - **수정**:

@@ -37,6 +37,12 @@ final class CustomKeyGuard {
     static final String ACTION_CUSTOM_SHORTCUT = "com.mobis.intent.action.CUSTOM_SHORTCUT";
     static final String ACTION_MEDIAGATE_SHORTCUT = "com.mobis.intent.action.MEDIAGATE_SHORTCUT";
     static final String ACTION_SETUP_SHORTCUT = "com.hkmc.intent.action.SETUP_SHORTCUT";
+    /** 순정 앱 좌상단 홈(⌂) 버튼이 HomeKeyControlPriority>0일 때 보내는 브로드캐스트(AA/CarPlay 연결 시 priority=200). */
+    static final String ACTION_HOME_BLOCK = "com.hkmc.mobis.action.HOME_BLOCK";
+    static final int HOME_BLOCK_MAX_PRIORITY = 200;
+    private static final long HOME_BLOCK_CHECK_DELAY_MS = 180L;
+    private static final long HOME_BLOCK_PROJ_DELAY_MS = 260L;
+    private static final long HOME_BLOCK_COOLDOWN_MS = 350L;
     /** ModeConstants$ModeType.ALLKEY (0x79, automotive.dex 확인). */
     private static final int MODE_ALLKEY = 121;
     private static final ComponentName STOCK_5W_HOME =
@@ -55,6 +61,9 @@ final class CustomKeyGuard {
     private static final KeySlot CUSTOM_SLOT = new KeySlot(KEYCODE_SHORTCUT_CUSTOM, "custom");
     private static final KeySlot MEDIA_SLOT = new KeySlot(KEYCODE_SHORTCUT_MEDIA, "media");
     private static final KeySlot SETUP_SLOT = new KeySlot(KEYCODE_SHORTCUT_SETUP, "setup");
+    private static final Object HOME_BLOCK_LOCK = new Object();
+    private static Runnable pendingHomeBlock;
+    private static long lastHomeBlockLaunchAt;
     // 1.0.182: 타차종 물리 버튼 진단용 링버퍼(차량 전용 키코드만 최근 20개, 문자·숫자·통화 입력 제외).
     private static final int KEY_RING_CAP = 20;
     private static final String[] KEY_RING = new String[KEY_RING_CAP];
@@ -342,6 +351,71 @@ final class CustomKeyGuard {
         }
         Log.i(TAG, "broadcast SETUP_SHORTCUT backup -> open ccNC settings");
         launchTargetWithGuard(app, SETUP_SLOT, false);
+    }
+
+    /**
+     * 1.0.186: 순정 앱 좌상단 홈(⌂) 버튼의 HOME_BLOCK(priority<=200) 먹통 구제 여부 판별(단위 테스트 공용).
+     * - priority > 200 (프로필 비밀번호 잠금, 안전/시스템 락) 또는 음수면 절대 개입하지 않는다.
+     * - 후방카메라·통화 중(unsafe)이면 절대 개입하지 않는다.
+     * - 이미 테마 홈이 앞이거나, 대기 시간 동안 순정(AA/CarPlay 등)이 다른 화면으로 전환했다면 개입하지 않는다.
+     * - 대기 후에도 여전히 같은 순정 앱 화면에 멈춰 있으면(먹통) ccNC 테마 홈으로 복귀한다.
+     */
+    static boolean shouldRecoverHomeBlock(int priority, boolean unsafe, String beforePkg, String afterPkg, String myPkg) {
+        if (priority < 0 || priority > HOME_BLOCK_MAX_PRIORITY) return false;
+        if (unsafe) return false;
+        String me = myPkg == null ? "" : myPkg;
+        String before = beforePkg == null ? "" : beforePkg;
+        String after = afterPkg == null ? "" : afterPkg;
+        if (!me.isEmpty() && (me.equals(before) || me.equals(after))) return false;
+        if (!before.isEmpty() && !after.isEmpty() && !before.equals(after)) return false;
+        return !before.isEmpty() || !after.isEmpty();
+    }
+
+    /**
+     * 1.0.186 (실차 로그 K8-ccNC-log-20261227-171638.zip):
+     * Android Auto/CarPlay 연결 중 ModeManagerService.getHomeKeyControlPriority()==200 상태에서는
+     * 순정 내비·설정·라디오 등 순정 앱의 좌상단 홈(⌂) 버튼이 CATEGORY_HOME 대신 HOME_BLOCK(PRIORITY=200)만 쏜다.
+     * 기본 런처가 ccNC 테마일 때 GalReceiverService가 화면 전환 없이 이를 넘겨버리면 홈 버튼이 완전 먹통이 된다.
+     * 순정 리시버의 정상 처리를 방해하지 않도록 180ms(프로젝션 260ms) 대기 후 여전히 같은 순정 앱에 멈춰 있을 때만
+     * ccNC 테마 홈을 연다.
+     */
+    static void handleHomeBlockBroadcast(Context context, Intent intent) {
+        if (context == null || intent == null) return;
+        int priority = intent.getIntExtra("PRIORITY", 0);
+        if (priority < 0 || priority > HOME_BLOCK_MAX_PRIORITY) return;
+        final Context app = context.getApplicationContext();
+        if (isUnsafeToInterrupt(app)) return;
+        final String myPkg = app.getPackageName();
+        ComponentName topBefore = StockNavigation.foregroundFresh(app);
+        final String beforePkg = topBefore == null ? "" : topBefore.getPackageName();
+        if (myPkg.equals(beforePkg)) return;
+        long now = SystemClock.uptimeMillis();
+        long delayMs = isProjectionPackage(beforePkg) ? HOME_BLOCK_PROJ_DELAY_MS : HOME_BLOCK_CHECK_DELAY_MS;
+        synchronized (HOME_BLOCK_LOCK) {
+            if (now - lastHomeBlockLaunchAt < HOME_BLOCK_COOLDOWN_MS) return;
+            if (pendingHomeBlock != null) MAIN.removeCallbacks(pendingHomeBlock);
+            final Runnable task = new Runnable() {
+                @Override public void run() {
+                    synchronized (HOME_BLOCK_LOCK) {
+                        if (pendingHomeBlock != this) return;
+                        pendingHomeBlock = null;
+                    }
+                    boolean unsafe = isUnsafeToInterrupt(app);
+                    ComponentName topAfter = StockNavigation.foregroundFresh(app);
+                    String afterPkg = topAfter == null ? "" : topAfter.getPackageName();
+                    if (!shouldRecoverHomeBlock(priority, unsafe, beforePkg, afterPkg, myPkg)) return;
+                    synchronized (HOME_BLOCK_LOCK) {
+                        long t = SystemClock.uptimeMillis();
+                        if (t - lastHomeBlockLaunchAt < HOME_BLOCK_COOLDOWN_MS) return;
+                        lastHomeBlockLaunchAt = t;
+                    }
+                    Log.i(TAG, "HOME_BLOCK(priority=" + priority + ") unhandled on " + afterPkg + " -> open ccNC theme home");
+                    openCcncHome(app);
+                }
+            };
+            pendingHomeBlock = task;
+            MAIN.postDelayed(task, delayMs);
+        }
     }
 
     private static void cancelOtherGuards(KeySlot active) {

@@ -258,10 +258,10 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 .bb-route-info .bb-route-divider { position: absolute; left: 293px; top: 10px; margin: 0; }
 .bb-route-info .bb-location { position: absolute; left: 326px; top: 9px; margin: 0; }
 .bb-route-info .bb-dest { position: absolute; left: 380px; top: 0; height: 48px; line-height: 48px; margin: 0; }
-/* 1.0.184: K8UiSans(SUIT 한글 86.3% + IBM Plex 숫자 72.2%) 기준 세로 중앙·높이 비율 1:1 정렬.
-   이전 Mobis-Regular(숫자 68%)용 38px + top:-5px 보정 때문에 K8UiSans에서 남은 시간·km 숫자가
-   목적지(29px, 실측 25.0px)보다 크고 위로 들떠 보이던 문제를 숫자 35px(실측 25.3px) + top:-1px로 맞춰
-   목적지 텍스트와 상단·하단·기준선·세로 중심을 1px 이내로 일치시켰다. */
+/* 1.0.184/1.0.186: K8UiSans(SUIT 한글 + IBM Plex 숫자) 실차 렌더링 픽셀 기준 세로 중앙·기준선 1:1 정렬.
+   실차 스크린샷(1920x720) 잉크 실측에서 목적지 한글(29px)은 y=660..684(cy=672.0), 숫자(35px, top:-1px)는
+   descent가 없어 y=657..681(cy=669.0)로 3px 들떠 보였다. metric top:+2px로 내려 숫자·목적지 잉크 상/하단과
+   중심을 일치시키고, 한글 단위(.is-ko)는 top:-1px로 숫자 하단 기준선에 맞춘다. */
 .bb-route-value, .bb-route-unit, .bb-dest, .bb-dest-text, .bb-media-meta strong, .bb-media-meta span,
 #bb-idle-label, .bb-media-off { font-weight: 400; font-family: inherit; }
 .bb-route-info .bb-time { min-width: 0; }
@@ -269,7 +269,7 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 .bb-route-info { left: 112px; }
 .bb-route-info .bb-route-value { font-size: 35px; color: #f4f2ef; }
 .bb-route-info .bb-route-unit { font-size: 24px; color: #f4f2ef; }
-.bb-route-info .bb-route-unit.is-ko { font-size: 22px; margin-left: 3px; }
+.bb-route-info .bb-route-unit.is-ko { font-size: 22px; margin-left: 3px; position: relative; top: -1px; }
 .bb-route-info .bb-route-unit.is-lower { font-size: 24px; margin-left: 4px; }
 .bb-route-info .bb-route-unit.is-upper { font-size: 24px; margin-left: 6px; }
 .bb-route-info .bb-time.is-hm-long .bb-route-value { font-size: 31px; }
@@ -278,10 +278,10 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 #bb-route-time2:not(:empty), .bb-time > span:nth-child(3):not(:empty) { margin-left: 7px; }
 .bb-route-info .bb-dest { font-size: 29px; color: #f4f2ef; max-width: none; top: 0; }
 .bb-route-info .bb-dest-text { font-size: 29px; color: #f4f2ef; }
-.bb-route-info #bb-distance-metric, .bb-route-info .bb-time { position: absolute; top: -1px; }
-.bb-route-info .bb-time.is-hm-long { top: 0; }
+.bb-route-info #bb-distance-metric, .bb-route-info .bb-time { position: absolute; top: 2px; }
+.bb-route-info .bb-time.is-hm-long { top: 2px; }
 /* 1.0.7: 전기차 도착 배터리(남은 시간 차례에 거리 대신). 순정 글자색과 같은 선 그림, 15% 이하면 주황. */
-.bb-soc-ico { position: relative; display: inline-block; vertical-align: middle; width: 30px; height: 18px; margin: -4px 12px 0 0;
+.bb-soc-ico { position: relative; display: inline-block; vertical-align: middle; width: 30px; height: 18px; margin: -7px 12px 0 0;
   border: 3px solid #f4f2ef; border-radius: 3px; box-sizing: border-box; }
 .bb-soc-ico:after { content: ''; position: absolute; right: -7px; top: 3px; width: 3px; height: 6px; background: #f4f2ef; border-radius: 0 1px 1px 0; }
 .bb-soc-ico i { position: absolute; left: 2px; top: 2px; bottom: 2px; width: 0; background: #f4f2ef; }
@@ -945,13 +945,19 @@ body.side-climate-anim .bb-media-zone {
     upStart = climateSwipeEnabled && event.touches.length === 1 && !mediaZone.contains(event.target)
       ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
   }, false);
-  function checkBarUp(point, event) {
+  function checkBarUp(point, event, isEnd) {
     if (!climateSwipeEnabled || !upStart || !point) return false;
     var dx = point.clientX - upStart.x, dy = point.clientY - upStart.y;
-    if (event && (Math.abs(dx) > 6 || Math.abs(dy) > 6) && event.preventDefault) event.preventDefault();   // Chrome 30: 막지 않으면 터치를 가져간다
+    // 1.0.186: Chrome 30에서 touchend의 preventDefault()는 click 이벤트를 취소시킨다.
+    // 주행 중 하단바 버튼(홈·뒤로·메뉴) 탭 시 7px 흔들림으로 클릭이 증발하지 않도록,
+    // touchmove는 확실한 상향 스와이프(-12px 초과·세로 우세)에서만, touchend는 공조 팝업 성립 시에만 막는다.
+    if (!isEnd && event && dy < -12 && Math.abs(dy) > Math.abs(dx) * 1.2 && event.preventDefault) {
+      event.preventDefault();
+    }
     if (dy < -28 && Math.abs(dy) > Math.abs(dx) * 1.35) {
       upStart = null;
       upBlockUntil = Date.now() + 500;
+      if (event && event.preventDefault) event.preventDefault();
       send('climate-sheet');
       return true;
     }
@@ -959,10 +965,10 @@ body.side-climate-anim .bb-media-zone {
   }
   barEl.addEventListener('touchmove', function (event) {
     if (!upStart || !event.touches || !event.touches.length) return;
-    checkBarUp(event.touches[0], event);
+    checkBarUp(event.touches[0], event, false);
   }, false);
   barEl.addEventListener('touchend', function (event) {
-    if (upStart && event.changedTouches && event.changedTouches[0]) checkBarUp(event.changedTouches[0], event);
+    if (upStart && event.changedTouches && event.changedTouches[0]) checkBarUp(event.changedTouches[0], event, true);
     upStart = null;
   }, false);
   barEl.addEventListener('touchcancel', function () { upStart = null; }, false);

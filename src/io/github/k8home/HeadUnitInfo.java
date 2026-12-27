@@ -30,7 +30,8 @@ final class HeadUnitInfo {
             int brightness = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1);
             int mode = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, -1);
             int night = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-            info.put("clock24", DateFormat.is24HourFormat(context));
+            boolean clock24 = DateFormat.is24HourFormat(context) || isStock24Hour(resolver, context);
+            info.put("clock24", clock24);
             info.put("language", context.getResources().getConfiguration().locale.getDisplayName());
             info.put("build", Build.DISPLAY);
             info.put("release", Build.VERSION.RELEASE);
@@ -157,15 +158,39 @@ final class HeadUnitInfo {
             readStockInt(resolver, info, "buttonSeek", "button_settings_seek", driver);
             readStockInt(resolver, info, "tuneKnob", "tune_knob_function", driver);
             readStockInt(resolver, info, "autoTime", Settings.System.AUTO_TIME, driver);
-            String clock = null;
-            try {
-                clock = Settings.System.getString(resolver, Settings.System.TIME_12_24);
-            } catch (Exception ignored) { }
+            String clock = readStockTimeFormat(resolver, driver);
             if (clock != null && !clock.isEmpty()) {
                 info.put("timeFormat", "24".equals(clock) ? "24시간" : "12시간");
             }
         } catch (Exception ignored) { }
         return info;
+    }
+
+    /** 1.0.186 (이슈 #36): 5W 순정 24시간제 설정은 time_12_24_dr1/dr2 또는 System/Global/Secure에 저장된다. */
+    private static String readStockTimeFormat(ContentResolver resolver, int driver) {
+        if (resolver == null) return null;
+        String[] keys = driver > 0
+            ? new String[] { Settings.System.TIME_12_24 + "_dr" + driver, Settings.System.TIME_12_24 }
+            : new String[] { Settings.System.TIME_12_24, Settings.System.TIME_12_24 + "_dr1", Settings.System.TIME_12_24 + "_dr2" };
+        for (String key : keys) {
+            for (int space = 0; space < 3; space++) {
+                try {
+                    String v = space == 0 ? Settings.System.getString(resolver, key)
+                        : (space == 1 ? Settings.Global.getString(resolver, key) : Settings.Secure.getString(resolver, key));
+                    if ("24".equals(v) || "12".equals(v)) return v;
+                } catch (Exception ignored) { }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isStock24Hour(ContentResolver resolver, Context context) {
+        int driver = 0;
+        try {
+            JSONObject tmp = new JSONObject();
+            driver = profile(context, tmp);
+        } catch (Exception ignored) { }
+        return "24".equals(readStockTimeFormat(resolver, driver));
     }
 
     private static void readStockInt(ContentResolver resolver, JSONObject info, String field, String key,

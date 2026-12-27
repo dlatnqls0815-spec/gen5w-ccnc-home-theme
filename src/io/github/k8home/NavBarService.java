@@ -4238,13 +4238,15 @@ public final class NavBarService extends Service {
 
     private int currentHybridEvSoc() {
         StockHybrid h = navHybrid != null ? navHybrid : splitHybrid;
-        return h == null ? -1 : StockHybrid.batteryDisplaySoc(h.snapshot());
+        return h == null ? -1 : StockHybrid.evDisplaySoc(h.snapshot());
     }
 
     private int effectiveEvSoc(StockRoute.Snapshot data) {
         StockHybrid h = navHybrid != null ? navHybrid : splitHybrid;
         int routeSoc = data != null ? data.evSoc : -1;
-        if (!StockHybrid.allowsBatteryDisplay(this, h, routeSoc)) return -1;
+        // 1.0.186: 내비 하단바의 배터리 잔량 표시(%)는 순수 EV·PHEV 전용(하이브리드 HEV·가솔린 ICE는 숨김).
+        // 분할화면의 하이브리드 배터리 잔량(SOC% + 게이지)은 HybridWidget/split_panel.html에서 그대로 유지한다.
+        if (!StockHybrid.allowsEvBattery(this, h, routeSoc)) return -1;
         if (routeSoc >= 0 && routeSoc <= 100) return routeSoc;
         return currentHybridEvSoc();
     }
