@@ -106,8 +106,25 @@ final class Map2dView extends View {
     private boolean day;
     private int speed = -1;
     private boolean active;
-    /** 1.0.188: 홈 좌우 스와이프 중에는 30fps invalidate·타일 렌더 예약을 잠시 멈춰 WebView 넘김 버벅임을 없앤다. */
+    /** 1.0.188/1.0.191: 홈 좌우 스와이프 중에는 frameTick 뿐 아니라 GPS·경로·타일 invalidate()도 전부 유예해 WebView 넘김 끊김을 막는다. */
     private boolean swipePaused;
+    private boolean pendingRedrawWhilePaused;
+
+    @Override public void invalidate() {
+        if (swipePaused) {
+            pendingRedrawWhilePaused = true;
+            return;
+        }
+        super.invalidate();
+    }
+
+    @Override public void postInvalidate() {
+        if (swipePaused) {
+            pendingRedrawWhilePaused = true;
+            return;
+        }
+        super.postInvalidate();
+    }
 
     void setSwipePaused(boolean paused) {
         if (swipePaused == paused) return;
@@ -115,7 +132,10 @@ final class Map2dView extends View {
         if (paused) {
             removeCallbacks(frameTick);
         } else if (active) {
-            invalidate();
+            boolean need = pendingRedrawWhilePaused;
+            pendingRedrawWhilePaused = false;
+            if (need) super.invalidate();
+            else super.invalidate();
         }
     }
 

@@ -688,9 +688,8 @@ public class HomeActivity extends Activity {
     private final Runnable warmBarWhenIdle = new Runnable() {
         @Override public void run() {
             if (!activityResumed || !pageReady || isDestroyed() || isFinishing()
-                    || !hasWindowFocus() || touchingHome) return;
-            if (!SplitExtension.hasBar()) NavBarService.prewarm(getApplicationContext());
-            ClimateSheetService.prewarm(getApplicationContext());
+                    || !hasWindowFocus() || touchingHome || SplitExtension.hasBar()) return;
+            NavBarService.prewarm(getApplicationContext());
             barWarmupAfter = 0;
         }
     };
@@ -3872,11 +3871,11 @@ public class HomeActivity extends Activity {
                 if (map2dView != null) map2dView.setSwipePaused(false);
             } else {
                 uiHandler.removeCallbacks(resumeMapAfterSwipe);
-                // 1.0.188: 스와이프·전환 중 INVISIBLE + swipePaused=true로 2D 지도 30fps 재그리기를 완전히 정지시킨다.
+                // 1.0.191: 스와이프 숨김 시 INVISIBLE + swipePaused=true 로 Android HWUI 가 투명 mapSlot 을 WebView 위에 알파 합성하지 않게 한다.
                 if (map2dView != null) map2dView.setSwipePaused(true);
                 mapSlot.setAlpha(0f);
                 mapSlot.setTranslationX(-(web.getWidth() + 200f));
-                mapSlot.setVisibility(View.INVISIBLE);
+                if (mapSlot.getVisibility() != View.INVISIBLE) mapSlot.setVisibility(View.INVISIBLE);
             }
             if (mapOverspeed != null) {
                 mapOverspeed.setHostActive(activityResumed && hasWindowFocus()
@@ -4006,7 +4005,7 @@ public class HomeActivity extends Activity {
                     }
                     mapAbsX = x; mapAbsY = y; mapW = w; mapH = h;
                     applyMapSlotLayout();
-                    if (mapSlot.getVisibility() != View.VISIBLE) {
+                    if (mapSlot.getVisibility() == View.GONE) {
                         mapSlot.setVisibility(View.VISIBLE);
                     }
                     applyMapLiveVisibility();

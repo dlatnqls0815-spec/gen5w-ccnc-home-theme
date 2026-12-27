@@ -1,5 +1,34 @@
 # K8 Gen5W 홈
 
+## 1.0.191 (versionCode 420 · 분할 모듈 1.0.83 · CustomSplit 1.0.7-k8): 좌우 스와이프·하단바·공조 팝업 랙 근본 최적화 (클로드·지피티 위원회 합동 분석 + 에뮬레이터 4차 반복 실측, 2026-12-27)
+- **위원회 합동 분석으로 확정한 `1.0.190` 회귀 결함 3종 수정 (`assets/index.html`)**:
+  - **① `touchcancel` 이중 리스너 버그 제거**: 새 `touchcancel` 정산 리스너 직후 기존 `cancelGestureAndFling` 리스너가 같은 이벤트에서 `clearPageSlide()`로 애니메이션을 취소하던 문제를 단일 `handleTouchCancelOrBlur`로 통합.
+  - **② `flushSlideMove()` 마지막 좌표 누락 수정**: `if (slide.moveFrame)` 내부에 갇혀 첫 이동 직후 손을 뗄 때 마지막 `pendingX`가 버려지던 결함을 조건 밖으로 분리.
+  - **③ `showPage(next)` 도착 페이지 역전 수정**: `clearPageSlide(next)`에 도착 페이지를 전달해 `state.page` 갱신 전 도착 페이지를 `hidden=true`/레이어 해제했다가 다시 켜는 왕복 제거.
+- **좌우 스와이프 GPU·DOM 근본 최적화 (`assets/index.html`, `assets/marquee.js`, `src/io/github/k8home/Map2dView.java`, `src/io/github/k8home/HomeActivity.java`)**:
+  - `settleSlide()`를 JS `requestAnimationFrame` 루프에서 순수 GPU CSS `-webkit-transition`으로 전환.
+  - `.shell.is-sliding *` 유니버설 셀렉터 및 `createSlide`/`clearPageSlide`의 최상위 `shell.classList` 토글 제거(`deck.classList`만 사용해 5,939개 CSS 규칙 전체 재매칭 차단).
+  - `.deck { overflow: hidden; }` 상시 고정 + `.legacy` 다크 단색 배경 시 숨은 풀스크린 `.wallpaper` `display: none` + `livePreview` 시 가려진 `#home-map-canvas` 숨김.
+  - `.legacy` 기본 카드/타일의 `border-radius: 4px → 0` (Chromium 30 9개 GPU 클립 마스크 레이어 제거, `card-hyundai`는 12px 유지) + `.legacy` 덱 캔버스 1x DPR 고정(텍스처 픽셀 56% 절감) + `.legacy` 무한 쉬머 정적화(유휴·로딩 중 44~55ms `DrawFunctor` 제거).
+  - `deckToDeck && fromCommittedSlide` 완료 프레임의 무거운 `updateAllStatuses()`·`ensureTranslated()` 호출을 60ms 유휴로 분리.
+  - `Map2dView.invalidate()`/`postInvalidate()` 스와이프 정지(`swipePaused`) 중 완전 차단 + `marquee.js` 터치 즉시 450ms 정지.
+- **하단 공조 팝업 순수 Android 네이티브 60fps 뷰 교체 (`src/io/github/k8home/ClimateNativeSheetView.java` 신규, `ClimateSheetService.java`, `HomeActivity.java`, `assets/climate_sheet.html`)**:
+  - 기존 두 번째 `WebView` 생성(1.1초) 및 상주 시 KitKat GL 컨텍스트 경합(실측 시 홈 스와이프 `72ms → 167~430ms` 악화 확인) 문제를 근본 해결하기 위해 풀 공조·시트 팝업을 순수 Android 네이티브 뷰로 구현(평소 `Total ViewRootImpl: 1` 유지, 차량 제어 `ClimateController.dispatch()` 100% 동일).
+  - `assets/fonts/K8Ui-Medium.ttf` 적용(한글 선명 표시), 좌석 열선·통풍·핸들 벡터 심볼, `sheetBox.post()` 첫 레이아웃 직후 60fps 하드웨어 레이어 슬라이드 업·드래그 닫기 구현.
+- **하단바 즉시 반응 최적화 (`assets/navbar.html`)**:
+  - `body.side-climate-anim`의 `left`/`width` 리플로우 트랜지션 제거.
+  - 하단바 버튼에 `touchend` 즉시 클릭 가속(KitKat WebView 300ms 클릭 지연 제거, 스와이프와 100% 충돌 방지) 및 상향 공조 스와이프 `-6px`부터 `preventDefault()`, `-16px` 즉시 오픈 적용.
+- **고속 x86 에뮬레이터(`emulator-5580`, 1920×720) 실측 비교 (KitKat WebView 빈 2-DIV HTML 바닥선 `p50=39.4ms, p90=46.3ms, max=52.3ms`)**:
+  - **빠른 플릭 (`HOME↔APPS1`, 60ms)**: `1.0.189/190` `~72~136ms` → **`1.0.191` `p50=41.7ms, p90=50.8ms, max=65.2ms`** (빈 HTML 바닥선과 +2.3ms 차이).
+  - **일반 왕복 (`HOME↔APPS1`, 4회)**: `1.0.189` `p50=72.2ms, p90=136.3ms, max=671.8ms` → **`1.0.191` `p50=43.6ms, p90=63.9ms` (2~4회차 `max=61.3ms`, `p50 -40% / p90 -53%`)**.
+  - **앱스 왕복 (`APPS1↔APPS2`)**: `1.0.191 R2` `p50=68.3ms, p90=96.4ms` → **`1.0.191 R4` `p50=44.6ms, p90=54.3ms, max=101.3ms` (`p50 -35% / p90 -44%`)**.
+  - **하단바 → 홈 복귀**: **`p50=37.0ms, p90=64.0ms, max=97.9ms`**.
+  - **하단 공조 팝업 오픈**: `1.0.189` `~1,100ms` → **`1.0.191` 네이티브 `13.3~19.4ms`** (약 60~80배 개선, 평소 `Total ViewRootImpl: 1`).
+- **검증 및 배포 (`claude/integrate-151` · GitHub 프리릴리스 미업로드 · 실차 미확인)**:
+  - **PC 검증**: `test_v191_fixes` (`ALL_V191_TESTS_PASSED`), `test_v189_fixes`, `test_v188_fixes`, `test_static_safety` (`106 Java files, 0 violations`), `ar169_scale` (`276 규칙`), `c30_check` **0곳**, `legacy_clamp` **0건**. `bar_baseline.json` 승인 전 미수정 유지.
+  - **USB `E:\` 배포**: `E:\packages\k8home.install-1.0.191.zip` SHA-256 일치 검증 및 `E:\NEMESIS.data` `[package.0]` 갱신(`Korea Projection 1.8.2` + `K8 Ambient Relay 0.4.7` 보존).
+  - **미확인 사항**: 실제 차량(ARM KitKat) 주행 중 좌우 스와이프·하단바·네이티브 공조 시트(좌석 열선/통풍·온도·풍량 제어) 체감 및 동작은 실차 확인 필요.
+
 ## 1.0.190 (versionCode 419 · 분할 모듈 1.0.83 · CustomSplit 1.0.7-k8): 2D 주행라인 순정 ccNC 일치 · 지도 축척 오른쪽 아래 이동 · 좌우 스와이프/음악 로딩 쉬머 랙 및 터치 씹힘 제거 · 공조 팝업 사전 워밍업 가속 · 8인치 설정 글자 깨짐 수정 (2026-12-27)
 - **1) 2D 지도 주행라인(경로선) 순정 ccNC 매뉴얼 일치 (`src/io/github/k8home/Map2dView.java`)**:
   - 순정 ccNC 매뉴얼(`ccNC_D-map_guidance.png`, `ccNC_D-map_guideinfo_screen.png`) 실제 RGB 샘플링(`#1CA075` / `#1DA176`) 기준 기본 ccNC 경로선 주간 `#1CA075`/`#0F6B4E`, 야간 `#1FB584`/`#0B523B`로 맞추고, 선 굵기(`11.5 * ppm`, 10~20px)와 외곽선(`+4.8px`)을 순정 비율로 상향.

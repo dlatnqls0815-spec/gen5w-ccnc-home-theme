@@ -36,15 +36,17 @@
   // 점유하고 덱 스와이프·목록 스크롤과 충돌했다. 초당 ~22프레임(45ms 간격, 0.5px 스냅)으로 페이싱하고, 덱 넘김(.is-sliding)
   // 중에는 갱신을 멈추며, innerHTML 로 DOM 에서 떨어진 요소는 즉시 정리해 CPU·타이머 누수를 막는다.
   var FRAME_MS = 45;
-  var moving = [], frame = 0, frameTimer = 0, paused = false, deckCache = null;
+  var moving = [], frame = 0, frameTimer = 0, paused = false, deckCache = null, touchQuietUntil = 0;
   var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame ||
     function (fn) { return window.setTimeout(function () { fn(Date.now()); }, 16); };
   var caf = window.cancelAnimationFrame || window.webkitCancelAnimationFrame || window.clearTimeout;
+  document.addEventListener('touchstart', function () { touchQuietUntil = Date.now() + 450; }, true);
   function getDeck() {
     if (!deckCache || !document.documentElement.contains(deckCache)) deckCache = document.getElementById('deck');
     return deckCache;
   }
   function isSliding() {
+    if (Date.now() < touchQuietUntil) return true;
     var dk = getDeck();
     return !!(dk && dk.classList.contains('is-sliding'));
   }

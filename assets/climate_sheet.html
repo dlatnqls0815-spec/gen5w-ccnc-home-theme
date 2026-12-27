@@ -13,13 +13,15 @@
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: "K8UiSans", sans-serif; color: #eef1f4; -webkit-user-select: none; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); opacity: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transition: opacity .15s ease-out; transition: opacity .15s ease-out; }
+#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.58); opacity: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transition: opacity .14s ease-out; transition: opacity .14s ease-out; }
 #dim.on { opacity: 1; }
 #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 720px; -webkit-transform-origin: 0 0; transform-origin: 0 0; pointer-events: none; }
-#sheet { position: absolute; left: 72px; width: 1776px; bottom: 0; height: 612px; background: #262626; border-radius: 24px 24px 0 0; pointer-events: auto; opacity: 0;
-  -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transform: translate3d(0,28px,0); transform: translate3d(0,28px,0);
-  -webkit-transition: opacity .13s ease-out, -webkit-transform .17s cubic-bezier(.16,.88,.24,1); transition: opacity .13s ease-out, transform .17s cubic-bezier(.16,.88,.24,1); }
-#sheet.open { opacity: 1; -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
+/* 1.0.191: KitKat 투명 WebView에서 opacity+transform 동시 전환은 매 프레임 전체 시트 알파 블렌딩을 유발하므로
+   불투명 translate3d 전용 이동으로 60fps 부드러운 슬라이드 업 구현. */
+#sheet { position: absolute; left: 72px; width: 1776px; bottom: 0; height: 612px; background: #262626; border-radius: 24px 24px 0 0; pointer-events: auto;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden; -webkit-transform: translate3d(0,104%,0); transform: translate3d(0,104%,0);
+  -webkit-transition: -webkit-transform .18s cubic-bezier(.18,.88,.26,1); transition: transform .18s cubic-bezier(.18,.88,.26,1); }
+#sheet.open { -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); }
 html.no-seats #sheet { height: 342px; }
 html.no-seats .hr { display: none; }
 html.no-seats .temp { top: 44px; }
@@ -626,7 +628,7 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
   if (closeBtn) closeBtn.onclick = close;
   // 아래로 끌어 닫기: 손가락을 따라 내려가고 90px 이상 또는 빠른 플릭(28px+ & 0.35px/ms+)이면 닫힘
   var y0 = null, dy = 0, dragSamples = [], dragBlockUntil = 0;
-  var SLIDE_W = 'opacity .13s ease-out, -webkit-transform .17s cubic-bezier(.16,.88,.24,1)', SLIDE_S = 'opacity .13s ease-out, transform .17s cubic-bezier(.16,.88,.24,1)';
+  var SLIDE_W = '-webkit-transform .18s cubic-bezier(.18,.88,.26,1)', SLIDE_S = 'transform .18s cubic-bezier(.18,.88,.26,1)';
   function move(y) { sheet.style.webkitTransform = sheet.style.transform = y === null ? '' : 'translate3d(0,' + y + 'px,0)'; }
   function pushSample(y, now) {
     dragSamples.push({ y: y, t: now });
@@ -697,9 +699,11 @@ html.day svg [stroke="#eef1f4"] { stroke: #1e2a3b; }
       fit();
       void sheet.offsetWidth;
       sheet.style.webkitTransition = sheet.style.transition = '';
-      sheet.className = 'open';
-      dim.className = 'on';
-      setTimeout(function () { if (!closing) { fit(); sheet.className = 'open'; dim.className = 'on'; } }, 32);
+      requestAnimationFrame(function () {
+        if (closing) return;
+        sheet.className = 'open';
+        dim.className = 'on';
+      });
     },
     reset: function () {
       closing = false;

@@ -131,6 +131,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 }
 .wallpaper canvas { width: 100%; height: 100%; display: block; }
 .shell[data-bg="dark"] .wallpaper { opacity: 0; }
+.legacy .shell[data-bg="dark"][data-season="none"]:not(.standby-frame) .wallpaper { display: none !important; }
 .shell[data-bg="blue"] .wallpaper { opacity: 1; }
 /* 디지털 액자 배경: 화면구성 › 디지털 액자의 대기 화면 이미지(테마에서 고른 사진, 없으면 순정 디지털 액자 사진).
    글자가 묻히지 않게 위·아래를 살짝 어둡게. */
@@ -282,7 +283,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 
 /* Main deck area */
 .deck {
-  position: absolute; z-index: 5;
+  position: absolute; z-index: 5; overflow: hidden;
   top: 11.5%; left: 2.2%; right: 2.2%; bottom: 9.5%;
 }
 .shell.in-detail .deck {
@@ -557,20 +558,17 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   width: 0 !important; min-width: 0 !important; padding: 0 !important; opacity: 0; overflow: hidden;
 }
 .shell.is-hidden *, .shell.is-hidden *:after, .split-widget.is-closed *,
-.shell.is-sliding *, .shell.is-sliding *:before, .shell.is-sliding *:after,
-.deck.is-sliding *, .deck.is-sliding *:after,
 #view-ccnc[hidden] *, #view-ccnc[hidden] *:after,
-#view-detail[hidden] *, #view-detail[hidden] *:after {
+#view-detail[hidden] *, #view-detail[hidden] *:after,
+.shell.is-sliding .eq-bars i, .shell.is-sliding .k8-shimmer:after, .shell.is-sliding .k8-skel-line:after, .shell.is-sliding .k8-progress:after {
   -webkit-animation-play-state: paused !important; animation-play-state: paused !important;
 }
-/* 1.0.175: 무선 AA 연결 시(.aa-lite) 앱스·홈 스터터링 방지 — 상단바·하단바 비율/색상은 건드리지 않고 카드 글로우·그림자·장식 애니메이션만 완화 */
+/* 1.0.175/1.0.191: .is-sliding * 전체 DOM 스타일 재계산 폭탄 제거 + Chrome 30(.legacy) 무한 쉬머는
+   유휴 상태에서도 매 프레임 44~55ms DrawFunctor 를 유발하므로 정적 스켈레톤 박스로 유지해 GPU 를 비워 둔다. */
 .shell.is-sliding .app-tile, .shell.is-sliding .hcard, .shell.is-sliding .circle-btn {
   -webkit-transition: none !important; transition: none !important;
 }
-/* 1.0.190: KitKat Chrome 30에서 overflow:hidden+border-radius 내부 translate3d 쉬머(:after)는
-   paused 상태에서도 슬라이드 중 소프트웨어 클리핑 재래스터라이징을 일으키므로 슬라이드 동안 완전히 끈다. */
-.shell.is-sliding .k8-shimmer:after, .shell.is-sliding .k8-skel-line:after, .shell.is-sliding .k8-progress:after,
-.deck.is-sliding .k8-shimmer:after, .deck.is-sliding .k8-skel-line:after, .deck.is-sliding .k8-progress:after {
+.legacy .k8-shimmer:after, .legacy .k8-skel-line:after {
   display: none !important; -webkit-animation: none !important; animation: none !important;
 }
 .shell.aa-lite .hcard, .shell.aa-lite .app-tile, .shell.aa-lite .set-card,
@@ -1545,14 +1543,14 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .legacy .screenlayout-stage > .sl-main, .legacy .bb-center { width: 50.8%; }
 .legacy .screenlayout-stage > .sl-preview, .legacy .bb-media-box { width: 24.8%; }
 .legacy .sl-main, #theme-settings-detail { overflow: auto; }
-.legacy .hcard, .legacy .set-card, .legacy .app-tile { border-radius: 4px; box-shadow: none; }
+.legacy .hcard, .legacy .set-card, .legacy .app-tile { border-radius: 0; box-shadow: none; }
+.legacy .hcard, .legacy .app-tile, .legacy .circle-btn { -webkit-transition: none; transition: none; }
 .legacy .standby-view, .legacy .standby-clock, .legacy .standby-date { text-shadow: none; }
 .deck { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 /* 홈·대기화면은 늘 덱을 채우는 absolute 상자(크기는 relative 일 때와 같다). 넘김 끝에 pager-preview 가 빠지며 relative 로
    돌아가면 홈을 통째로 다시 배치·다시 그려 확정 직후 프레임이 120~150ms 걸렸다(2026-11-24 실차). 앱 격자는 오히려 느려져 제외. */
 .home-view, .standby-view { position: absolute; top: 0; left: 0; }
 .home-view, .apps-view, .standby-view { touch-action: none; -webkit-transform: translateZ(0); transform: translateZ(0); -webkit-backface-visibility: hidden; backface-visibility: hidden; }
-.deck.is-sliding { overflow: hidden; }
 .deck.is-sliding > * { pointer-events: none; }
 .deck.is-sliding .app-tile, .deck.is-sliding .circle-btn { -webkit-transition: none !important; transition: none !important; }
 .deck > .pager-preview { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
@@ -1980,6 +1978,7 @@ button.detail-settings-row[data-driver][aria-pressed=true]:after { content: '✓
 /* ccNC colours sampled from the manual screens: black screen, home floor fading to #111,
    neutral card caption #1d1e20, card edge #1e2228, brown lists #1f1f20. */
 .shell[data-bg="dark"] { background: linear-gradient(180deg, #000 0%, #000 45%, #111 100%); }
+.legacy .shell[data-bg="dark"] { background: #050607; }
 .hcard { border-color: #1e2228; }
 .circle-btn.warm-ring { border-color: #8a7360; }
 .circle-btn { border-color: #3a3c40; }
@@ -5651,7 +5650,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 .ar169.legacy .settings-grid .set-card:nth-child(n + 5) { top: calc(50% + 5px); }
 .ar169.legacy .screenlayout-stage > .sl-nav { width: 24.4%; }
 .ar169.legacy .screenlayout-stage > .sl-main { width: 50.8%; }
-.ar169.legacy .set-card { border-radius: 4px; }
+.ar169.legacy .set-card { border-radius: 0; }
 .ar169 .bb-icon-tabs .tab-name { font-size: 12px; margin-left: 5px; }
 .ar169 .detail-settings-layout .sl-tab { min-height: 48px; }
 .ar169 .detail-settings-row { width: 100%; min-height: 60px; padding: 12px 10px; font-size: 16px; font-size: 16px; }
@@ -7956,8 +7955,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (cw > 0) { canvas.k8W = cw; canvas.k8H = ch; }
     var w = cw || canvas.k8W || canvas.k8Base[0];
     var h = ch || canvas.k8H || canvas.k8Base[1];
-    // 1.0.175: 무선 AA 활성(.aa-lite) 중 앱스 타일 캔버스는 1x DPR로 그려 GPU 텍스처 메모리·합성 부하를 절반 이하로 줄인다.
-    var capDpr = (shell && shell.classList.contains('aa-lite') && canvas.hasAttribute('data-tile-id')) ? 1 : 2;
+    // 1.0.175/1.0.191: Chrome 30(.legacy) 홈·앱스 캔버스는 1x DPR로 그려 GPU 텍스처 메모리·업로드·합성 부하를 56% 절감한다.
+    var isLegacyDeckCanvas = !!(document.documentElement.classList.contains('legacy') &&
+      (canvas.hasAttribute('data-tile-id') || canvas.id === 'home-media-canvas' || canvas.id === 'home-phone-canvas'));
+    var capDpr = (isLegacyDeckCanvas || (shell && shell.classList.contains('aa-lite') && canvas.hasAttribute('data-tile-id'))) ? 1 : 2;
     var dpr = Math.min(window.devicePixelRatio || 1, capDpr);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -16345,7 +16346,13 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (bgBtn.getAttribute('aria-pressed') !== wantBgPressed) bgBtn.setAttribute('aria-pressed', wantBgPressed);
 
     if (state.page === 'home') {
-      if (!livePreview) drawMapCanvas(document.getElementById('home-map-canvas'), false);
+      var homeMapCanvas = document.getElementById('home-map-canvas');
+      if (livePreview) {
+        if (homeMapCanvas && !homeMapCanvas.hidden) homeMapCanvas.hidden = true;
+      } else {
+        if (homeMapCanvas && homeMapCanvas.hidden) homeMapCanvas.hidden = false;
+        drawMapCanvas(homeMapCanvas, false);
+      }
       drawMediaCardCanvas();
       renderHomeThirdCard();
     } else if (isAppsPage(state.page)) {
@@ -16608,7 +16615,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (typeof qcDraft !== 'undefined' && qcDraft) closeQuickEditor();
     if (typeof hideQuickDrawerNow === 'function' && qcDrawer && !qcDrawer.hidden) { qcFromMap = false; hideQuickDrawerNow(); }
     var fromCommittedSlide = !!(slide && slide.committing);
-    clearPageSlide();
+    clearPageSlide(next);
     finishViewAnim(true);
     if (gesture && !(gesture.held && (isAppsPage(next) || next === 'home'))) {
       window.clearTimeout(gesture.holdTimer);
@@ -16794,12 +16801,23 @@ button.detail-settings-row.switch-row .stock-row-note {
       i18nT(!isAppsPage(next) ? '전체 메뉴 ›' : next === lastAppsPage() ? '‹ 홈 화면' : '다음 페이지 ›'));
 
     if (window.K8I18N && window.K8I18N.ensureTranslated) {
-      var shownPanel = ccnc ? document.getElementById('view-ccnc') : (detail ? document.getElementById('view-detail') : panelFor(next));
-      if (shownPanel) window.K8I18N.ensureTranslated(shownPanel);
+      if (!(deckToDeck && fromCommittedSlide)) {
+        var shownPanel = ccnc ? document.getElementById('view-ccnc') : (detail ? document.getElementById('view-detail') : panelFor(next));
+        if (shownPanel) window.K8I18N.ensureTranslated(shownPanel);
+      }
       if (detail || ccnc) window.K8I18N.ensureTranslated(document.getElementById('detail-bottom-bar'));
-      else window.K8I18N.ensureTranslated(document.getElementById('home-pager'));
+      else if (!deckToDeck) window.K8I18N.ensureTranslated(document.getElementById('home-pager'));
     }
-    updateAllStatuses();
+    if (deckToDeck && fromCommittedSlide) {
+      // 1.0.191: 덱↔덱 스와이프 완료 프레임에서는 도착 페이지가 이미 준비되어 있으므로
+      // 무거운 updateAllStatuses() 전체 호출을 다음 유휴 프레임으로 미뤄 600ms 끝 스파이크를 제거한다.
+      syncNativeMapSlot();
+      window.setTimeout(function () {
+        if (!slide && !viewAnim) updateAllStatuses();
+      }, 60);
+    } else {
+      updateAllStatuses();
+    }
     if (next === 'music' && isPlaylistSource(state.mediaSource)) ensureMusicPlaylist(state.mediaSource, false);
     if (next === 'music' && state.mediaSource === 'usb') { resetUsbLike(); ensureUsbView(false); }
   }
@@ -19169,7 +19187,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     return (!!slide && now - (slide.startAt || 0) < 3000)
       || (!!viewAnim && perfNow() - viewAnim.startAt < 1000)
       || (!!gesture && now - gesture.startAt < 8000)
-      || (shell.classList.contains('is-sliding') && (!slide || now - (slide.startAt || 0) < 3000))
+      || (deck && deck.classList.contains('is-sliding') && (!slide || now - (slide.startAt || 0) < 3000))
       || now < swipeQuietUntil;
   }
   var homeOrder = ['standby', 'home'].concat(appPages);
@@ -19426,32 +19444,35 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
   }
 
-  function clearPageSlide() {
+  function clearPageSlide(targetPage) {
     if (!slide) return;
     window.clearTimeout(slide.timer);
     window.cancelAnimationFrame(slide.frame);
     if (slide.moveFrame) { window.cancelAnimationFrame(slide.moveFrame); slide.moveFrame = 0; }
-    // 넘김이 끝나도 활성 패널과 홈은 GPU 층(translate3d)을 남겨 확정 직후 재그리기를 막고,
-    // 화면 밖으로 숨겨지는 비활성 앱스 패널은 GPU 텍스처를 즉시 해제해 무선 AA 동시 실행 시 VRAM 경합을 줄인다(1.0.175).
-    var activeEl = panelFor(state.page);
-    if (slide.current === activeEl || slide.current.id === 'view-home') offsetPanel(slide.current, 0);
-    else releasePanelLayer(slide.current);
+    // 1.0.191: showPage(next) 에서 state.page 갱신 전에 불릴 때도 도착 페이지(targetPage)를 활성으로 인식해
+    // 도착 페이지를 hidden=true 했다가 다시 켜는 불필요한 DOM·레이어 왕복을 없앤다.
+    var endPage = targetPage || (slide.committing ? slide.next : state.page);
+    var activeEl = panelFor(endPage);
     if (slide.current.style.transition || slide.current.style.webkitTransition) slide.current.style.transition = slide.current.style.webkitTransition = '';
+    if (slide.preview.style.transition || slide.preview.style.webkitTransition) slide.preview.style.transition = slide.preview.style.webkitTransition = '';
+    if (slide.xmasArt && (slide.xmasArt.style.transition || slide.xmasArt.style.webkitTransition)) slide.xmasArt.style.transition = slide.xmasArt.style.webkitTransition = '';
+    if (slide.current === activeEl || slide.current.id === 'view-home') {
+      offsetPanel(slide.current, 0);
+    } else {
+      releasePanelLayer(slide.current);
+    }
     slide.preview.classList.remove('pager-preview');
-    if (slide.preview !== activeEl) {
+    if (slide.preview === activeEl) {
+      offsetPanel(slide.preview, 0);
+    } else {
       slide.preview.hidden = true;
       releasePanelLayer(slide.preview);
-    } else {
-      offsetPanel(slide.preview, 0);
     }
-    if (slide.preview.style.transition || slide.preview.style.webkitTransition) slide.preview.style.transition = slide.preview.style.webkitTransition = '';
     if (slide.xmasArt) {
       offsetPanel(slide.xmasArt, 0);
-      slide.xmasArt.hidden = state.page !== 'standby';
+      slide.xmasArt.hidden = endPage !== 'standby';
     }
     deck.classList.remove('is-sliding');
-    shell.classList.remove('is-sliding');
-    var endPage = slide.committing ? slide.next : state.page;
     var hadMap = !!slide.mapHome;
     slide = null;
     markSwipeQuiet(120);
@@ -19460,9 +19481,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (deferredMediaRefreshAfterSlide) flushDeferredMediaAfterSlide();
     if (hadMap) {
       if (endPage === 'home' && mapAlive && document.getElementById('qc-drawer').hidden) {
-        // 웹 화면이 홈 첫 프레임을 먼저 그린 뒤 순정 지도를 다시 보인다(같은 프레임에 겹치면 120ms 끊김, 실차)
         window.requestAnimationFrame(function () {
-          if (state.page === 'home' && !slide && mapAlive) setMapLiveVisible(true);
+          window.requestAnimationFrame(function () {
+            if (state.page === 'home' && !slide && mapAlive) setMapLiveVisible(true);
+          });
         });
       } else if (homeOrder.indexOf(endPage) >= 0 && mapAlive) {
         setMapLiveVisible(false);
@@ -19511,18 +19533,15 @@ button.detail-settings-row.switch-row .stock-row-note {
       ? (state.page === 'standby' ? 'current' : (next === 'standby' ? 'preview' : ''))
       : '';
     var shellW = xmasRole ? (shell.clientWidth || width) : width;
-    // is-sliding 을 먼저 붙여 preview 표시 직후 marquee.js·장식 애니메이션이 넘김 중 틱을 시작하지 않게 한다.
+    // 1.0.191: 최상위 shell 대신 deck 에만 is-sliding 을 붙여 5,939개 CSS 규칙 전체 재계산을 없앤다.
     deck.classList.add('is-sliding');
-    shell.classList.add('is-sliding');
     preview.classList.add('pager-preview');
     offsetPanel(preview, direction * width);
     // 반드시 hidden=false 로 먼저 보이게 한 뒤 캔버스를 그려야 clientWidth/Height 가 실제 크기로 측정되어 아이콘 비율이 안 깨진다.
     preview.hidden = false;
     if (window.K8I18N && window.K8I18N.ensureTranslated) window.K8I18N.ensureTranslated(preview);
     if (next === 'home') {
-      // 1.0.190: 이미 그려진 홈 미디어 카드를 스와이프 첫 프레임에 다시 그려 syncCoverSkel 강제 리플로우를 유발하지 않는다.
       if (!lastMediaCardKey) drawMediaCardCanvas();
-      else deferredMediaRefreshAfterSlide = true;
     }
     else if (isAppsPage(next)) {
       if (!appsPageRendered[next]) renderAppTilesPage(next);
@@ -19581,9 +19600,10 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (slide.moveFrame) {
       window.cancelAnimationFrame(slide.moveFrame);
       slide.moveFrame = 0;
-      if (typeof slide.pendingX === 'number' && slide.pendingX !== slide.offset) {
-        applySlidePosition(slide, slide.pendingX);
-      }
+    }
+    // 1.0.191: moveFrame 이 없는 상태(첫 이동 즉시 반영 후 손을 뗀 경우 등)에서도 pendingX 를 반드시 반영한다.
+    if (typeof slide.pendingX === 'number' && slide.pendingX !== slide.offset) {
+      applySlidePosition(slide, slide.pendingX);
     }
   }
 
@@ -19593,41 +19613,47 @@ button.detail-settings-row.switch-row .stock-row-note {
     var startOffset = pending.offset;
     var end = commit ? -pending.direction * pending.width : 0;
     var remaining = Math.abs(end - startOffset);
-    var ms = Math.round(Math.max(110, Math.min(185, remaining / Math.max(2.3, Math.abs(velocity) * 1.7))));
+    var ms = Math.round(Math.max(150, Math.min(220, remaining / Math.max(2.0, Math.abs(velocity) * 1.5))));
     if (reducedMotion || !remaining) {
       if (commit) { pending.committing = true; showPage(pending.next); }
       else { clearPageSlide(); syncNativeMapSlot(); }
       if (typeof onComplete === 'function') onComplete();
       return;
     }
-    // Chrome 30은 display:none 해제 직후 요소의 CSS transition을 무시하고 끝 위치로 뚝 점프할 수 있으므로
-    // requestAnimationFrame으로 매 프레임 ease-out 보간해 중간 프레임 끊김·점프를 원천 차단한다.
+    // 1.0.191: KitKat Chromium 30 에서 JS rAF 루프로 매 프레임 transform 을 바꾸면 Blink 메인스레드 커밋+DrawFunctor 왕복이
+    // 매 프레임 발생해 70ms+ 끊김이 생긴다. CSS -webkit-transition 은 GPU 컴포지터(Impl 스레드)만으로 60fps 주행한다.
     pending.settling = true;
     pending.commitTarget = commit ? pending.next : '';
-    var kickAt = perfNow();
-    var startTime = 0;
-    function step() {
+    var finish = function () {
       if (slide !== pending) return;
-      var nowMs = perfNow();
-      if (!startTime) {
-        var maxLead = Math.min(64, Math.round(ms * 0.4));
-        startTime = Math.max(kickAt, nowMs - maxLead);
+      if (pending.timer) { window.clearTimeout(pending.timer); pending.timer = 0; }
+      if (pending.frame) { window.cancelAnimationFrame(pending.frame); pending.frame = 0; }
+      if (commit) { pending.committing = true; showPage(pending.next); }
+      else { clearPageSlide(); syncNativeMapSlot(); }
+      if (typeof onComplete === 'function') onComplete();
+    };
+    var kickTransition = function () {
+      if (slide !== pending) return;
+      var trW = '-webkit-transform ' + ms + 'ms cubic-bezier(.18,.88,.28,1)';
+      var trS = 'transform ' + ms + 'ms cubic-bezier(.18,.88,.28,1)';
+      pending.current.style.webkitTransition = trW;
+      pending.current.style.transition = trS;
+      pending.preview.style.webkitTransition = trW;
+      pending.preview.style.transition = trS;
+      if (pending.xmasArt) {
+        pending.xmasArt.style.webkitTransition = trW;
+        pending.xmasArt.style.transition = trS;
       }
-      var t = Math.min(1, (nowMs - startTime) / ms);
-      var ease = 1 - Math.pow(1 - t, 3);
-      var pos = startOffset + (end - startOffset) * ease;
-      if (t >= 1 || Math.abs(end - pos) < 1.2) {
-        applySlidePosition(pending, end);
-        pending.frame = 0;
-        if (commit) { pending.committing = true; showPage(pending.next); }
-        else { clearPageSlide(); syncNativeMapSlot(); }
-        if (typeof onComplete === 'function') onComplete();
-      } else {
-        applySlidePosition(pending, pos);
-        pending.frame = window.requestAnimationFrame(step);
-      }
+      applySlidePosition(pending, end);
+      pending.timer = window.setTimeout(finish, ms + 32);
+    };
+    // 방금 display:none 이 풀린 빠른 플릭의 경우 1 rAF 뒤에 transition 을 걸어 Chrome 30 점프를 방지한다.
+    if (Date.now() - (pending.startAt || 0) < 32) {
+      void pending.preview.offsetWidth;
+      pending.frame = window.requestAnimationFrame(kickTransition);
+    } else {
+      kickTransition();
     }
-    pending.frame = window.requestAnimationFrame(step);
   }
 
   function flickVelocity(g, now) {
@@ -19841,7 +19867,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       closeQuickDrawer();
       return true;
     }
-    if (g.fromBottom && flags.climateSwipe !== false && qcDrawer.hidden && dy < -28 && absY > absX * 1.35) {
+    if (g.fromBottom && flags.climateSwipe !== false && qcDrawer.hidden && dy < -18 && absY > absX * 1.25) {
       clearGestureHold(g);
       g.swipeFired = true;
       g.fromBottom = false;
@@ -19941,8 +19967,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       var velocity = flickVelocity(g, now);
       if (slide) {
         var distance = Math.abs(slide.offset);
-        var commit = distance >= slide.width * .08 ||
-          (distance > 10 && velocity * slide.direction < -.12);
+        var commit = distance >= slide.width * .12 ||
+          (distance > 14 && velocity * slide.direction < -.15);
         settleSlide(commit, velocity);
       }
       return true;
@@ -19955,12 +19981,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (fNext) {
         createSlide(fNext, fDir);
         moveSlide(Math.max(-slide.width, Math.min(slide.width, dx)));
-        settleSlide(true, Math.max(2.6, absX / Math.max(16, now - g.startAt)));
+        settleSlide(true, Math.max(2.2, absX / Math.max(16, now - g.startAt)));
         return true;
       }
     }
 
-    if (g.fromBottom && flags.climateSwipe !== false && qcDrawer.hidden && dy < -30 && absY > absX * 1.35) {
+    if (g.fromBottom && flags.climateSwipe !== false && qcDrawer.hidden && dy < -18 && absY > absX * 1.25) {
       g.fromBottom = false;   // 한 번만
       host('climate-sheet');
       return true;
@@ -20139,13 +20165,14 @@ button.detail-settings-row.switch-row .stock-row-note {
     else cancelGesture();
   });
   document.addEventListener('touchend', clearHolding);
-  document.addEventListener('touchcancel', function () {
+  function handleTouchCancelOrBlur() {
     clearHolding();
+    stopScrollFling();
     if (gesture && gesture.horizontal && slide) {
       flushSlideMove();
       var v = flickVelocity(gesture, Date.now());
       var d = Math.abs(slide.offset);
-      var c = d >= slide.width * .08 || (d > 10 && v * slide.direction < -.12);
+      var c = d >= slide.width * .12 || (d > 14 && v * slide.direction < -.15);
       window.clearTimeout(gesture.holdTimer);
       window.clearTimeout(gesture.edgeTimer);
       gesture = null;
@@ -20153,7 +20180,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     } else if (gesture || slide) {
       cancelGesture();
     }
-  }, false);
+  }
+  document.addEventListener('touchcancel', handleTouchCancelOrBlur, false);
   document.addEventListener('touchmove', function (ev) {
     lastTouchAt = Date.now();
     var noScroll = gesture && gesture.noScroll;
@@ -20199,12 +20227,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     clearPageSlide();
     syncNativeMapSlot();
   }
-  function cancelGestureAndFling() {
-    stopScrollFling();
-    cancelGesture();
-  }
-  document.addEventListener('touchcancel', cancelGestureAndFling);
-  window.addEventListener('blur', cancelGestureAndFling);
+  // 1.0.191: 중복 touchcancel 리스너(이중 clearPageSlide 취소 버그) 제거 — 단일 handleTouchCancelOrBlur 로 통합.
+  window.addEventListener('blur', handleTouchCancelOrBlur);
   document.addEventListener('visibilitychange', function () {
     setClass(shell, 'is-hidden', !!document.hidden);
     queueAppsWarmup(1200);

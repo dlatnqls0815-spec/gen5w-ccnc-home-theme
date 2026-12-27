@@ -74,7 +74,7 @@ class K8DualSimPanel:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("K8 5W 시뮬레이터 컨트롤러 (고속 x86 + 순정 5W 겸용)")
-        self.root.geometry("880x710+40+340")
+        self.root.geometry("880x815+40+120")
         self.root.configure(bg="#141820")
         self.root.resizable(False, False)
 
@@ -94,8 +94,32 @@ class K8DualSimPanel:
         self.day_mode = False
         self.cur_theme = "citypop"
 
+        self.proj_kind = None
+        self.media_src = "bt"
+        self.media_playing = False
+        self.media_idx = 0
+        self.media_pos = 0
+        self.media_tracks = {
+            "aa": [
+                ("Running in the 90s", "Max Coveri", 282000),
+                ("Deja Vu (Initial D Eurobeat Mix)", "Dave Rodgers", 264000),
+                ("밤양갱", "비비 (BIBI)", 146000),
+            ],
+            "carplay": [
+                ("Blinding Lights", "The Weeknd", 200000),
+                ("Space Boy (Extended Eurobeat)", "Dave Rodgers", 312000),
+                ("Hype Boy", "NewJeans", 179000),
+            ],
+            "bt": [
+                ("Gas Gas Gas", "Manuel", 271000),
+                ("좋은 날 (Good Day)", "아이유 (IU)", 233000),
+                ("Night of Fire (Super Eurobeat Extended)", "Niko", 305000),
+            ],
+        }
+
         self._build_ui()
         self._poll_status()
+        self._tick_media()
 
     def _adb_cfg(self):
         if self.mode.get() == "stock5w":
@@ -230,6 +254,24 @@ class K8DualSimPanel:
             self._mk_btn(mr3, label, lambda k=key, lb=label: self.set_theme(k, lb), bg="#334155", w=9).pack(side="left", padx=2)
         self._mk_btn(mr3, "12.3인치", lambda: self.set_screen_size(1920, 720, "12.3인치 (1920×720)"), bg="#0f766e", w=9).pack(side="left", padx=3)
         self._mk_btn(mr3, "8인치(16:9)", lambda: self.set_screen_size(1280, 720, "8인치 (1280×720)"), bg="#0284c7", w=11).pack(side="left", padx=2)
+
+        # 6. 폰 프로젝션 (Android Auto · Apple CarPlay) · 블루투스 음악
+        f_med = self._section(body, "6. 폰 프로젝션 (Android Auto · Apple CarPlay) · 블루투스 음악")
+        pr1 = tk.Frame(f_med, bg="#1c222e")
+        pr1.pack(fill="x", pady=(0, 6))
+        self._mk_btn(pr1, "AA 연결", lambda: self.connect_media("aa"), bg="#0f766e", w=11).pack(side="left", padx=3)
+        self._mk_btn(pr1, "CarPlay 연결", lambda: self.connect_media("carplay"), bg="#4f46e5", w=13).pack(side="left", padx=3)
+        self._mk_btn(pr1, "BT 음악", lambda: self.connect_media("bt"), bg="#2563eb", w=10).pack(side="left", padx=3)
+        self._mk_btn(pr1, "연결 해제", self.disconnect_projection, bg="#475569", w=10).pack(side="left", padx=3)
+        self.media_lbl = tk.Label(pr1, text="미연결", fg="#38bdf8", bg="#1c222e", font=("맑은 고딕", 9, "bold"))
+        self.media_lbl.pack(side="left", padx=8)
+
+        pr2 = tk.Frame(f_med, bg="#1c222e")
+        pr2.pack(fill="x")
+        self._mk_btn(pr2, "◀ 이전 곡", lambda: self.step_media(-1), bg="#334155", w=11).pack(side="left", padx=3)
+        self.play_btn = self._mk_btn(pr2, "▶ / ❚❚ 재생·정지", self.toggle_media_play, bg="#15803d", w=16)
+        self.play_btn.pack(side="left", padx=3)
+        self._mk_btn(pr2, "다음 곡 ▶", lambda: self.step_media(1), bg="#334155", w=11).pack(side="left", padx=3)
 
         self.log_var = tk.StringVar(value="준비됨 — 기본은 고속 x86 모드입니다. 순정 앱 확인이 필요하면 위에서 [순정 5W 펌웨어]를 선택하세요.")
         tk.Label(
@@ -677,6 +719,119 @@ class K8DualSimPanel:
             self.shell_cmd(f"am start -n io.github.k8home/.HomeActivity --es emu_theme {self.cur_theme} --ez emu_day {day}"),
             self._set_log(f"화면 모드 전환: {'주간' if self.day_mode else '야간'}"),
         ))
+
+    # ── 6. 폰 프로젝션 (Android Auto · Apple CarPlay) · 블루투스 음악 ──
+    @staticmethod
+    def _sh_quote(s: str) -> str:
+        return "'" + str(s).replace("'", "'\\''") + "'"
+
+    def _update_media_label(self):
+        title, artist, _ = self.media_tracks[self.media_src][self.media_idx]
+        tag = {"aa": "Android Auto", "carplay": "Apple CarPlay", "bt": "BT 오디오"}[self.media_src]
+        icon = "▶" if self.media_playing else "❚❚"
+        short = title if len(title) <= 22 else title[:21] + "…"
+        self.root.after(0, lambda: self.media_lbl.config(text=f"{tag} · {icon} {short} ({artist})"))
+
+    def _send_media_broadcast(self, src: str, switch_mode: bool):
+        title, artist, dur = self.media_tracks[src][self.media_idx]
+        mode = 0x73 if src == "carplay" else (0x74 if src == "aa" else 0x36)
+        act = (
+            "com.hkmc.dipoaudio.widgetupdate" if src == "carplay"
+            else "com.hkmc.gpmaudio.widgetupdate" if src == "aa"
+            else "com.hkmc.audio.btaudio.widgetupdate"
+        )
+        if switch_mode:
+            self.shell_cmd(f"am broadcast -a com.hkmc.intent.action.MODE_CHANGED --ei com.hkmc.mode.EXTRA_MODE_TYPE {mode}")
+        cmd = (
+            f"am broadcast -a {act}"
+            f" --es filename {self._sh_quote(title)}"
+            f" --es artist_name {self._sh_quote(artist)}"
+            f" --el audio_current_time {int(self.media_pos)}"
+            f" --el audio_total_time {int(dur)}"
+            f" --ez valid_media true --ez invisible false"
+        )
+        if src == "bt":
+            cmd += f" --ez playstate {'true' if self.media_playing else 'false'}"
+        else:
+            cmd += f" --ei playstate {1 if self.media_playing else 0} --ei update_key 8735"
+        self.shell_cmd(cmd)
+
+    def connect_media(self, src: str):
+        if not self._ensure_connected():
+            return
+        self.media_src = src
+        self.media_idx = 0
+        self.media_pos = 12000
+        self.media_playing = True
+        if src in ("aa", "carplay"):
+            self.proj_kind = src
+        self._update_media_label()
+        tag = {"aa": "Android Auto", "carplay": "Apple CarPlay", "bt": "블루투스 오디오"}[src]
+
+        def work():
+            if src in ("aa", "carplay"):
+                pkg = "com.daudio.app.dipo" if src == "carplay" else "com.google.android.projection.sink"
+                self.shell_cmd(f"am broadcast -a com_phoneprojection_status_change --es PhoneProjection_PackageName {self._sh_quote(pkg)}")
+                if src == "carplay":
+                    self.shell_cmd("am broadcast -a com.daudio.app.dipo.START")
+            self._send_media_broadcast(src, switch_mode=True)
+            self._set_log(f"{tag} 연결 및 음악 재생 시뮬레이션 전송 완료")
+        self._bg(work)
+
+    def disconnect_projection(self):
+        if not self._ensure_connected():
+            return
+        kind = self.proj_kind
+        self.proj_kind = None
+        self.media_playing = False
+        self.root.after(0, lambda: self.media_lbl.config(text="연결 해제됨"))
+
+        def work():
+            self.shell_cmd("am broadcast -a com_phoneprojection_status_change --es PhoneProjection_PackageName ''")
+            if kind == "carplay":
+                self.shell_cmd("am broadcast -a com.daudio.app.dipo.CLOSE")
+            self._send_media_broadcast(self.media_src, switch_mode=False)
+            self._set_log("폰 프로젝션 연결 해제 및 재생 정지 전송 완료")
+        self._bg(work)
+
+    def toggle_media_play(self):
+        if not self._ensure_connected():
+            return
+        self.media_playing = not self.media_playing
+        self._update_media_label()
+        src = self.media_src
+        st = "재생" if self.media_playing else "일시정지"
+        self._bg(lambda: (
+            self._send_media_broadcast(src, switch_mode=False),
+            self._set_log(f"미디어 {st} 전송 완료"),
+        ))
+
+    def step_media(self, delta: int):
+        if not self._ensure_connected():
+            return
+        tracks = self.media_tracks[self.media_src]
+        self.media_idx = (self.media_idx + delta) % len(tracks)
+        self.media_pos = 0
+        self.media_playing = True
+        self._update_media_label()
+        title, artist, _ = tracks[self.media_idx]
+        src = self.media_src
+        self._bg(lambda: (
+            self._send_media_broadcast(src, switch_mode=False),
+            self._set_log(f"곡 변경: {title} — {artist}"),
+        ))
+
+    def _tick_media(self):
+        if self.media_playing and self.connected:
+            _, _, dur = self.media_tracks[self.media_src][self.media_idx]
+            self.media_pos += 1000
+            src = self.media_src
+            if self.media_pos >= dur:
+                self.media_idx = (self.media_idx + 1) % len(self.media_tracks[src])
+                self.media_pos = 0
+                self._update_media_label()
+            self._bg(lambda s=src: self._send_media_broadcast(s, switch_mode=False))
+        self.root.after(1000, self._tick_media)
 
 
 def main():

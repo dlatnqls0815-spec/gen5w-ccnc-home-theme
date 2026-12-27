@@ -311,18 +311,7 @@ body.side-climate #bb-idle-label { max-width: 660px; }
 /* 1.0.87: 우리 공조바는 94px(하단바 높이와 같은 두께) → 하단바 0..1826, 나우플레이바 1292..1826. HMG 공조바(76)는 위 값 그대로. */
 body.side-climate.rail94 .bottom-bar { width: 1826px; }
 body.side-climate.rail94 .bb-media-zone { width: 534px; }
-/* 1.0.117: 분할화면 열기/닫기 시 전체 폭(1920px) ↔ 공조바 정렬(1826/1844px) 비율 전환 애니메이션.
-   전환 중에만 body.side-climate-anim 클래스를 붙여 정지 상태·bar_guard 기준값에는 0px 영향. */
-body.side-climate-anim .bottom-bar,
-body.side-climate-anim .bb-nav-keys,
-body.side-climate-anim .bb-key,
-body.side-climate-anim .bb-center,
-body.side-climate-anim .bb-pill,
-body.side-climate-anim .bb-pick,
-body.side-climate-anim .bb-media-zone {
-  -webkit-transition: left .16s cubic-bezier(.22, 1, .36, 1), width .16s cubic-bezier(.22, 1, .36, 1);
-  transition: left .16s cubic-bezier(.22, 1, .36, 1), width .16s cubic-bezier(.22, 1, .36, 1);
-}
+/* 1.0.191: Chrome 30에서 left/width 트랜지션은 매 프레임 리플로우를 유발하므로 즉시 전환한다(정지 상태·bar_guard 기준값 0px 영향). */
 </style>
 <script src="motion.js"></script>
 </head>
@@ -939,24 +928,34 @@ body.side-climate-anim .bb-media-zone {
   mediaZone.addEventListener('touchend', function (event) { finishSwipe(event.changedTouches && event.changedTouches[0], event); });
   mediaZone.addEventListener('touchcancel', function () { swipeStart = null; });
   // test66/1.0.181: 미디어 칸 밖(뒤로·홈·메뉴·길안내 알약)에서 위로 쓸면 시트·공조 팝업(설정 토글로 끄기 가능). 쓴 뒤의 단추 누름은 막는다.
+  // 1.0.191: KitKat WebView 하단바 버튼의 300ms 클릭 지연 제거 — 짧은 탭(<14px)은 touchend 에서 즉시 실행한다.
   var climateSwipeEnabled = true;
-  var upStart = null, upBlockUntil = 0, barEl = document.getElementById('detail-bottom-bar');
+  var upStart = null, upBlockUntil = 0, barTapStart = null, barEl = document.getElementById('detail-bottom-bar');
+  function findBarButton(node) {
+    for (; node && node.nodeType === 1 && node !== barEl; node = node.parentNode) {
+      if (node.tagName === 'BUTTON' && !node.disabled && !node.hidden) return node;
+    }
+    return null;
+  }
   barEl.addEventListener('touchstart', function (event) {
-    upStart = climateSwipeEnabled && event.touches.length === 1 && !mediaZone.contains(event.target)
-      ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    var t = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+    upStart = climateSwipeEnabled && t && !mediaZone.contains(event.target)
+      ? { x: t.clientX, y: t.clientY } : null;
+    var btn = t ? findBarButton(event.target) : null;
+    barTapStart = btn ? { x: t.clientX, y: t.clientY, btn: btn } : null;
   }, false);
   function checkBarUp(point, event, isEnd) {
     if (!climateSwipeEnabled || !upStart || !point) return false;
     var dx = point.clientX - upStart.x, dy = point.clientY - upStart.y;
-    // 1.0.186: Chrome 30에서 touchend의 preventDefault()는 click 이벤트를 취소시킨다.
-    // 주행 중 하단바 버튼(홈·뒤로·메뉴) 탭 시 7px 흔들림으로 클릭이 증발하지 않도록,
-    // touchmove는 확실한 상향 스와이프(-12px 초과·세로 우세)에서만, touchend는 공조 팝업 성립 시에만 막는다.
-    if (!isEnd && event && dy < -12 && Math.abs(dy) > Math.abs(dx) * 1.2 && event.preventDefault) {
+    // 1.0.186/1.0.191: 하단바 버튼(홈·뒤로·메뉴) 탭 보호는 유지하되, 상향 스와이프(-6px 초과·세로 우세)는
+    // 첫 움직임부터 Chrome 30 스크롤을 막고 -16px 에서 즉시 공조 팝업을 띄워 씹힘·지연을 없앤다.
+    if (!isEnd && event && dy < -6 && Math.abs(dy) > Math.abs(dx) * 1.1 && event.preventDefault) {
       event.preventDefault();
     }
-    if (dy < -28 && Math.abs(dy) > Math.abs(dx) * 1.35) {
+    if (dy < -16 && Math.abs(dy) > Math.abs(dx) * 1.25) {
       upStart = null;
-      upBlockUntil = Date.now() + 500;
+      barTapStart = null;
+      upBlockUntil = Date.now() + 450;
       if (event && event.preventDefault) event.preventDefault();
       send('climate-sheet');
       return true;
@@ -964,14 +963,28 @@ body.side-climate-anim .bb-media-zone {
     return false;
   }
   barEl.addEventListener('touchmove', function (event) {
-    if (!upStart || !event.touches || !event.touches.length) return;
-    checkBarUp(event.touches[0], event, false);
+    if (!event.touches || !event.touches.length) return;
+    var t = event.touches[0];
+    if (barTapStart && (Math.abs(t.clientX - barTapStart.x) >= 14 || Math.abs(t.clientY - barTapStart.y) >= 14)) {
+      barTapStart = null;
+    }
+    if (!upStart) return;
+    checkBarUp(t, event, false);
   }, false);
   barEl.addEventListener('touchend', function (event) {
-    if (upStart && event.changedTouches && event.changedTouches[0]) checkBarUp(event.changedTouches[0], event, true);
+    var t = event.changedTouches && event.changedTouches[0];
+    var tap = barTapStart;
+    barTapStart = null;
+    var firedUp = !!(upStart && t && checkBarUp(t, event, true));
     upStart = null;
+    if (!firedUp && tap && t && Date.now() >= upBlockUntil && Date.now() >= ignoreClickUntil) {
+      if (Math.abs(t.clientX - tap.x) < 14 && Math.abs(t.clientY - tap.y) < 14) {
+        if (event && event.preventDefault) event.preventDefault();
+        tap.btn.click();
+      }
+    }
   }, false);
-  barEl.addEventListener('touchcancel', function () { upStart = null; }, false);
+  barEl.addEventListener('touchcancel', function () { upStart = null; barTapStart = null; }, false);
   barEl.addEventListener('click', function (event) {
     if (Date.now() >= upBlockUntil) return;
     event.stopImmediatePropagation();
