@@ -1,5 +1,19 @@
 # K8 Gen5W 홈
 
+## 1.0.184 (versionCode 413 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): 내비 하단바 남은 시간·km 세로 비율/기준선 정렬 + 가솔린·HEV 배터리 표시 차단 (2026-12-27)
+- **1) 내비 하단바 '남은 시간'·'남은 km' 위아래 비율·기준선 정렬 수정**:
+  - **원인 (`K8Ui-Regular.ttf` 글리프 실측 + Playwright 픽셀 계측)**: 이전 `Mobis-Regular`(숫자 높이 68%)용 `38px` + `top: -5px` 보정값이 `K8UiSans`(SUIT 한글 86.3% + IBM Plex 숫자 72.2%) 적용 후 숫자를 목적지(`29px`, 실측 25.0px)보다 크게(27.4px) 만들고 위로 5px 들뜨게 함(`cy=39` vs 목적지 `cy=44`).
+  - **수정**: [assets/navbar.html](file:///D:/AI%20통합/네메시스/research/wt/integrate-151/assets/navbar.html) 숫자를 `35px`(실측 25.3px) + `top: -1px`, 단위 `24px`, `is-hm-long` `31px` + `top: 0`, `.bb-soc-ico` `margin-top: -4px`로 맞춰 목적지 텍스트(`29px`, `cy=44`)와 1px 이내(`cy=43`)로 1:1 정렬. [assets/index.html](file:///D:/AI%20통합/네메시스/research/wt/integrate-151/assets/index.html) 상세 내비 하단바 `.bb-route-metric strong`도 `22px → 20.5px` 및 `vertical-align: middle` 정렬(홈 지도·경로 요약·분할 전수 확인 완료).
+- **2) 가솔린(ICE)·일반 하이브리드(HEV, K8 하이브리드)에서 EV 배터리(%) 표시 차단**:
+  - **원인**: ① `StockHybrid.isEvVehicle()` 마지막 줄(`socPct >= 0 && gas <= 0 && total > 0`)이 `GAS_DTE` 미수신·`TOTAL_DTE` 수신 패턴의 K8 HEV를 EV로 오판했고, `chargeState > 0`이 비충전/센티넬 값(`9`, `255`)에도 `true`를 반환함. ② `NavBarService.effectiveEvSoc()`에 차종 가드가 없어 HEV/ICE 오탐 값이 내비 하단바로 그대로 전달됨.
+  - **수정**: `StockHybrid.java`에 순정 5W 공식 하드웨어 피처(`com.hkmc.hardware.ev` / `phev` / `hev`) 1회 캐시 판별(`hardwarePowertrain`) 및 `allowsEvBattery()` 추가. `isEvVehicle()`에서 `gas <= 0 && total > 0` 추론과 센티넬 통과(`chargeState` `1/2`만, `fastCharging/stdCharging == 1`, `evRange` `511/1022/1023` 제외) 제거해 순수 EV·PHEV만 배터리 표시(#30 유지), 가솔린·일반 HEV는 원천 차단. `NavBarService.effectiveEvSoc()`에 `StockHybrid.allowsEvBattery()` 적용.
+- **검증 결과 (PC + `D:\AVN5W` `ArmCheck` 5W ARM 에뮬레이터, 실차 미확인)**:
+  - **PC 검증**: `tools/test_v184_nav_ev_guard.py` (`V184_EV_GUARD_OK 15`, `ALL_V184_TESTS_PASSED`), `test_v183_carplay_dmb` (`PASS`), `c30_check` **0곳**, `legacy_clamp` **0건**, `ar169_scale` (`276 규칙`), `test_static_safety` (`104파일 0위반`), `test_i18n_and_sheets` (`894건`), `test_blackbox` (`19/19, 67태그`). `bar_baseline.json` 미수정 유지.
+  - **Playwright UI 검수 (PC 1920×88)**: 수정 후 `14.5 km · 28분 · 집`, `오후 5:12`, `12시간 35분`, `EV 72%` 4종 모두 세로 중심 1px 이내(`cy=43 vs 44`) 확인(`NAVBAR_ALIGN_V184_OK`).
+  - **5W ARM 에뮬레이터 (`ArmCheck`, `1.0.183` vs `1.0.184`)**: 기동 `+1s635ms → +1s460ms`, PSS 평균 `94,014.0 KB → 93,712.7 KB` (`-301.3 KB`), APK 크기 동일(`9,021,319 B`), `FATAL/ANR 0`, `QEMU_LEFT: 0`.
+  - **산출물**: `dist/k8home-1.0.184.apk` (`9,021,319 B`, v1+v2+v3 서명), `dist/nemesis-1.0.184/Gen5W-ccNC-Home-NEMESIS-1.0.184-USB.zip` (HMG 분할 모듈 `1.0.80` 포함, SHA-256 `65687b7cbb54656e106798b271b7f0a5d56d4f5090f3c226d37d6633db96500d`).
+  - **실차 미확인**: K8 하이브리드(HEV)·가솔린·전기차(EV/PHEV) 실차 내비 하단바 세로 정렬 체감 및 `com.hkmc.hardware.*` 피처 실차 반응은 실차 확인 필요.
+
 ## 1.0.183 (versionCode 412 · 분할 모듈 1.0.80 · CustomSplit 1.0.7-k8): Apple CarPlay 홈 카드 전환/바로 진입 + DMB 방송국 로고·바로가기·독립 타일 + K8UiSans 경량 폰트 (2026-12-27)
 - **1) 홈 화면 AA(안드로이드 오토) 카드 → Apple CarPlay 전환 및 바로 진입**:
   - **원인**: `PopupGuardService`가 `com_phoneprojection_status_change` 1종만 수신해 유선/무선 CarPlay 전용 방송·동시/교차 연결·해제 원복이 누락되어 있었고, `HomeActivity`의 `media-player` 액션에 `"carplay"` 분기가 빠져 있었으며, `assets/index.html`의 `projectionChanged`가 연결 상태 변화 시 UI를 갱신하지 않고 `drawPhoneCardCanvas` 캐시 키에도 `state.projection`이 빠져 있었음.

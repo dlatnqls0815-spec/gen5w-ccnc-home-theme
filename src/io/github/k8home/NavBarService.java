@@ -4242,7 +4242,10 @@ public final class NavBarService extends Service {
     }
 
     private int effectiveEvSoc(StockRoute.Snapshot data) {
-        if (data != null && data.evSoc >= 0 && data.evSoc <= 100) return data.evSoc;
+        StockHybrid h = navHybrid != null ? navHybrid : splitHybrid;
+        int routeSoc = data != null ? data.evSoc : -1;
+        if (!StockHybrid.allowsEvBattery(this, h, routeSoc)) return -1;
+        if (routeSoc >= 0 && routeSoc <= 100) return routeSoc;
         return currentHybridEvSoc();
     }
 

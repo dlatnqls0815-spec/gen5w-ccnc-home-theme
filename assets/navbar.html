@@ -258,29 +258,30 @@ button.bb-idle { padding: 0; white-space: nowrap; }
 .bb-route-info .bb-route-divider { position: absolute; left: 293px; top: 10px; margin: 0; }
 .bb-route-info .bb-location { position: absolute; left: 326px; top: 9px; margin: 0; }
 .bb-route-info .bb-dest { position: absolute; left: 380px; top: 0; height: 48px; line-height: 48px; margin: 0; }
-/* 2026-11-27 실차 정리: 차량 순정 글꼴(devicedefault = Mobis-Regular) · 굵기 400 · 색 #f4f2ef 통일.
-   Mobis-Regular 에서 숫자(0~9)는 글자 크기의 68%, 한글은 89% 높이로 그려지므로
-   숫자 38px(실측 27px) · 목적지/대기 주소 한글 29px(실측 26px) 로 화면상 실제 높이를 1:1 로 맞췄다. */
+/* 1.0.184: K8UiSans(SUIT 한글 86.3% + IBM Plex 숫자 72.2%) 기준 세로 중앙·높이 비율 1:1 정렬.
+   이전 Mobis-Regular(숫자 68%)용 38px + top:-5px 보정 때문에 K8UiSans에서 남은 시간·km 숫자가
+   목적지(29px, 실측 25.0px)보다 크고 위로 들떠 보이던 문제를 숫자 35px(실측 25.3px) + top:-1px로 맞춰
+   목적지 텍스트와 상단·하단·기준선·세로 중심을 1px 이내로 일치시켰다. */
 .bb-route-value, .bb-route-unit, .bb-dest, .bb-dest-text, .bb-media-meta strong, .bb-media-meta span,
 #bb-idle-label, .bb-media-off { font-weight: 400; font-family: inherit; }
 .bb-route-info .bb-time { min-width: 0; }
 /* X 원(지름 76) 오른쪽 끝에서 거리 글자까지도 같은 간격(34)이 되게 글자 칸을 당긴다(전 136 → 112). */
 .bb-route-info { left: 112px; }
-.bb-route-info .bb-route-value { font-size: 38px; color: #f4f2ef; }
-.bb-route-info .bb-route-unit { font-size: 25px; color: #f4f2ef; }
+.bb-route-info .bb-route-value { font-size: 35px; color: #f4f2ef; }
+.bb-route-info .bb-route-unit { font-size: 24px; color: #f4f2ef; }
 .bb-route-info .bb-route-unit.is-ko { font-size: 22px; margin-left: 3px; }
-.bb-route-info .bb-route-unit.is-lower { font-size: 25px; margin-left: 4px; }
-.bb-route-info .bb-route-unit.is-upper { font-size: 25px; margin-left: 6px; }
-.bb-route-info .bb-time.is-hm-long .bb-route-value { font-size: 33px; }
-.bb-route-info .bb-time.is-hm-long .bb-route-unit { font-size: 22px; }
+.bb-route-info .bb-route-unit.is-lower { font-size: 24px; margin-left: 4px; }
+.bb-route-info .bb-route-unit.is-upper { font-size: 24px; margin-left: 6px; }
+.bb-route-info .bb-time.is-hm-long .bb-route-value { font-size: 31px; }
+.bb-route-info .bb-time.is-hm-long .bb-route-unit { font-size: 21px; }
 .bb-route-info .bb-time.is-hm-long .bb-route-unit.is-ko { font-size: 19px; }
 #bb-route-time2:not(:empty), .bb-time > span:nth-child(3):not(:empty) { margin-left: 7px; }
 .bb-route-info .bb-dest { font-size: 29px; color: #f4f2ef; max-width: none; top: 0; }
 .bb-route-info .bb-dest-text { font-size: 29px; color: #f4f2ef; }
-.bb-route-info #bb-distance-metric, .bb-route-info .bb-time { position: absolute; top: -5px; }
-.bb-route-info .bb-time.is-hm-long { top: -1px; }
+.bb-route-info #bb-distance-metric, .bb-route-info .bb-time { position: absolute; top: -1px; }
+.bb-route-info .bb-time.is-hm-long { top: 0; }
 /* 1.0.7: 전기차 도착 배터리(남은 시간 차례에 거리 대신). 순정 글자색과 같은 선 그림, 15% 이하면 주황. */
-.bb-soc-ico { position: relative; display: inline-block; vertical-align: middle; width: 30px; height: 18px; margin: -6px 12px 0 0;
+.bb-soc-ico { position: relative; display: inline-block; vertical-align: middle; width: 30px; height: 18px; margin: -4px 12px 0 0;
   border: 3px solid #f4f2ef; border-radius: 3px; box-sizing: border-box; }
 .bb-soc-ico:after { content: ''; position: absolute; right: -7px; top: 3px; width: 3px; height: 6px; background: #f4f2ef; border-radius: 0 1px 1px 0; }
 .bb-soc-ico i { position: absolute; left: 2px; top: 2px; bottom: 2px; width: 0; background: #f4f2ef; }

@@ -131,28 +131,96 @@ final class StockHybrid {
         return (raw >= 500 && raw <= 100000) ? (raw * 2) : -1;
     }
 
+    // 순정 5W 하드웨어 피처(PackageManager.hasSystemFeature) 기반 파워트레인 판별 캐시:
+    // EV(com.hkmc.hardware.ev), PHEV(com.hkmc.hardware.phev), HEV(com.hkmc.hardware.hev).
+    static final int HW_UNKNOWN = 0;
+    static final int HW_HEV = 1;
+    static final int HW_PHEV = 2;
+    static final int HW_EV = 3;
+    private static volatile int cachedHwPowertrain = -1;
+
+    static int hardwarePowertrain(Context context) {
+        int cached = cachedHwPowertrain;
+        if (cached >= 0) return cached;
+        int detected = HW_UNKNOWN;
+        if (context != null) {
+            try {
+                android.content.pm.PackageManager pm = context.getApplicationContext().getPackageManager();
+                if (pm != null) {
+                    boolean ev = pm.hasSystemFeature("com.hkmc.hardware.ev");
+                    boolean phev = pm.hasSystemFeature("com.hkmc.hardware.phev");
+                    boolean hev = pm.hasSystemFeature("com.hkmc.hardware.hev");
+                    if (ev) detected = HW_EV;
+                    else if (phev) detected = HW_PHEV;
+                    else if (hev) detected = HW_HEV;
+                }
+            } catch (Throwable ignored) { }
+        }
+        cachedHwPowertrain = detected;
+        return detected;
+    }
+
+    /** 유효한 전기 주행 가능 거리(km/mi): 1..1999 이고 9/10비트 무효 센티넬(511/1022/1023) 제외. */
+    private static boolean validEvRange(int r) {
+        return r > 0 && r < 2000 && r != 511 && r != 1022 && r != 1023;
+    }
+
     /**
-     * EV/PHEV 판별 가드(하이브리드·내연기관 차종 오판 방지).
-     * - HEV(K8 등)는 DISPLAY_SOC(0x19)가 있더라도 ELECTRIC_DTE=0, GAS_DTE>0, 충전/목표SOC/대용량(>15kWh) 신호가 없다.
+     * 1.0.184: EV/PHEV 전용 판별 가드(가솔린·일반 하이브리드 HEV 오판 원천 차단).
+     * - 순정 K8 하이브리드(HEV)는 HEVManager에서 DISPLAY_SOC(0x19)와 TOTAL_DTE(0xb)가 오면서
+     *   GAS_DTE(0xa)가 0/미수신(-1)이거나 CHARGE_STATE(0x7)가 비충전/센티넬(9, 255)을 반환한다.
+     * - 따라서 gas<=0 && total>0 추론과 chargeState>0 광범위 허용을 제거하고,
+     *   실제 EV/PHEV 전용 플러그인 신호(유효 ELECTRIC_DTE, 충전 남은시간, 목표 충전량, 대용량>=15kWh,
+     *   실충전 상태 1/2 또는 급속/완속 충전 플래그==1)만 인정한다.
      */
     static boolean isEvVehicle(JSONObject info) {
+        return isEvVehicle(info, HW_UNKNOWN);
+    }
+
+    static boolean isEvVehicle(JSONObject info, int hwPowertrain) {
+        if (hwPowertrain == HW_HEV) return false;
+        if (hwPowertrain == HW_EV || hwPowertrain == HW_PHEV) return true;
         if (info == null) return false;
-        int evRange = info.optInt("evRange", -1);
-        if (evRange > 0 && evRange < 2000) return true;
-        if (info.optInt("chargeState", 0) > 0) return true;
+        if (validEvRange(info.optInt("evRange", -1))) return true;
         if (info.optInt("chargeRemMin", -1) > 0) return true;
         if (info.optInt("targetSocSlow", -1) > 0 || info.optInt("targetSocQuick", -1) > 0) return true;
-        if (info.optInt("fastCharging", 0) > 0 || info.optInt("stdCharging", 0) > 0) return true;
         if (info.optInt("batteryCapWh", -1) >= 15000) return true;
-        int socPct = info.optInt("socPercent", -1);
-        int gas = info.optInt("gasRange", -1);
-        int total = info.optInt("totalRange", -1);
-        return socPct >= 0 && socPct <= 100 && gas <= 0 && total > 0 && total < 2000;
+        int cs = info.optInt("chargeState", 0);
+        if (cs == 1 || cs == 2) return true;
+        if (info.optInt("fastCharging", 0) == 1 || info.optInt("stdCharging", 0) == 1) return true;
+        return false;
+    }
+
+    /**
+     * 내비 하단바 등에서 EV 배터리(%) 표시를 허용할 차종인지 판별한다(EV·PHEV 전용, ICE·HEV 차단).
+     * - 순정 하드웨어 피처가 EV/PHEV이면 즉시 허용, HEV이면 즉시 차단.
+     * - 피처가 없는 실차에서 HEVManager가 미지원(가솔린/디젤 ICE)이거나 HEV 전용 데이터만 있으면 차단.
+     */
+    static boolean allowsEvBattery(Context context, StockHybrid hybrid) {
+        return allowsEvBattery(context, hybrid, -1);
+    }
+
+    static boolean allowsEvBattery(Context context, StockHybrid hybrid, int routeEvSoc) {
+        int hw = hardwarePowertrain(context);
+        if (hw == HW_EV || hw == HW_PHEV) return true;
+        if (hw == HW_HEV) return false;
+        JSONObject snap = hybrid != null ? hybrid.snapshot() : null;
+        if (snap != null) {
+            if (snap.optBoolean("isEv", false)) return true;
+            if (!snap.optString("failure", "").isEmpty() && !NavBarService.isEmulator()) return false;
+            int mode = snap.optInt("mode", -1);
+            int ready = snap.optInt("ready", -1);
+            if ((mode >= 0 && mode <= 11) || ready == 0 || ready == 1) return false;
+            if (snap.optInt("avgFuel", 0) > 0) return false;
+        }
+        return NavBarService.isEmulator() || (routeEvSoc > 0 && routeEvSoc <= 100);
     }
 
     /** EV/PHEV 차량의 현재 배터리 잔량(0..100 정수 %), 비EV/미수신이면 -1. */
     static int evDisplaySoc(JSONObject info) {
-        if (!isEvVehicle(info)) return -1;
+        if (info == null) return -1;
+        boolean ev = info.has("isEv") ? info.optBoolean("isEv", false) : isEvVehicle(info);
+        if (!ev) return -1;
         int pct = info.optInt("socPercent", -1);
         return (pct >= 0 && pct <= 100) ? pct : -1;
     }
@@ -303,7 +371,7 @@ final class StockHybrid {
                 info.remove("batteryCapRaw");
                 if (capWh > 0) info.put("batteryCapWh", capWh);
                 info.put("rangeUnit", info.optInt("tripUnit", 0) == 2 ? "mi" : "km");
-                info.put("isEv", isEvVehicle(info));
+                info.put("isEv", isEvVehicle(info, hardwarePowertrain(app)));
                 // 1.0.163: 예전엔 단위(늘 0)를 평균 연비로, 진짜 평균 연비를 '순간 연비'로 잘못 읽었다. 화면은 km/L x10 만 받는다.
                 int fuel = info.optInt("avgFuel", -1);
                 if (fuel >= 0) info.put("avgFuel", kmPerLiterX10(fuel, info.optInt("fuelUnit", 0)));
