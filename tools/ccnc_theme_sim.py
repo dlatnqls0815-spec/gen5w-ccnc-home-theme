@@ -302,14 +302,26 @@ def main():
     url = f"http://127.0.0.1:{port}/sim"
     browser = find_browser()
     if browser:
+        prof = Path(os.environ.get("TEMP", ".")) / f"k8-ccnc-sim-{os.getpid()}"
+        t0 = time.time()
         proc = subprocess.Popen([
             browser,
             f"--app={url}",
+            "--new-window",
+            "--no-first-run",
+            "--no-default-browser-check",
             "--window-size=1330,780",
             "--window-position=80,60",
-            f"--user-data-dir={Path(os.environ.get('TEMP', '.')) / 'k8-ccnc-sim-profile'}",
+            f"--user-data-dir={prof}",
         ])
         proc.wait()
+        # If Edge handed off to an existing process and returned immediately, keep server alive
+        if time.time() - t0 < 4.0:
+            try:
+                time.sleep(3600)
+            except KeyboardInterrupt:
+                pass
+        shutil.rmtree(prof, ignore_errors=True)
     else:
         import webbrowser
         webbrowser.open(url)

@@ -387,8 +387,11 @@ class K8DualSimPanel:
 
 
 def main():
+    import sys
     root = tk.Tk()
-    K8DualSimPanel(root)
+    app = K8DualSimPanel(root)
+    if "--autostart" in sys.argv:
+        root.after(600, app.start_emu)
     root.mainloop()
 
 
