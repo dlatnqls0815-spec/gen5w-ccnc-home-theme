@@ -1214,22 +1214,39 @@ def media_state(folder):
     ])
 
 
+def bluetooth_panel(folder):
+    return edited(SPLIT/'hook/src/kr/blackr/split/media/BluetoothPanelState.java', folder, [
+        ('String callbackTitle) throws', 'String callbackTitle, StockMetadataFeed metadata) throws'),
+        ('listener.onMedia(state);', 'metadata.noteStock(state);\n        listener.onMedia(state);'),
+    ])
+
+
 def metadata_feed(folder):
     # 1.0.71: Support direct artwork_uri loading (USB content:///file://) + K8 Home cover & playback bridge
     # (content://io.github.k8home.callhost "k8_media_state"), version-gated for 0-byte steady-state polls.
     return edited(SPLIT/'hook/src/kr/blackr/split/media/StockMetadataFeed.java', folder, [
+        ('listener.onMedia(snapshot);', 'noteStock(snapshot);listener.onMedia(snapshot);'),
         ('private final StationArtworkFeed station;',
          '''private final StationArtworkFeed station;
     private final android.os.Handler uiHandler, workerHandler;
     private static final android.net.Uri K8_HOME_HOST=android.net.Uri.parse("content://io.github.k8home.callhost");
     private volatile long homeCoverVersion=-1L;
     private volatile String lastLoadedUri="";
-    private String lastDisplayedTitle="";
+    private String stockTitle="";
+    void noteStock(MediaSnapshot value){
+        if(value.mode==mode && value.title!=null && !value.title.equals(stockTitle)){
+            stockTitle=value.title;
+            homeCoverVersion=-1L;
+        }
+    }
+    static boolean matchesStock(String stock,String title,String raw){
+        return stock.isEmpty() || stock.equals(title) || (!raw.isEmpty() && stock.equals(raw));
+    }
     private volatile long feedSession;'''),
         ('this.context = context;\n        this.listener = listener;',
          'this.context = context;\n        this.listener = listener;\n        this.uiHandler = ui;\n        this.workerHandler = worker;'),
         ('mode = next;\n        streaming.select(mode);station.select(mode);',
-         'mode = next;\n        feedSession++;\n        homeCoverVersion=-1L;\n        lastLoadedUri="";\n        lastDisplayedTitle="";\n        streaming.select(mode);station.select(mode);'),
+         'mode = next;\n        feedSession++;\n        homeCoverVersion=-1L;\n        lastLoadedUri="";\n        stockTitle="";\n        streaming.select(mode);station.select(mode);'),
         ('context.sendBroadcast(new Intent("com.hkmc.request.widgetupdate").setPackage(pkg));',
          'context.sendBroadcast(new Intent("com.hkmc.request.widgetupdate").setPackage(pkg));\n            syncHome(mode);'),
         ('''            listener.onMedia(value);
@@ -1239,7 +1256,7 @@ def metadata_feed(folder):
                 byte[] bytes=intent.getByteArrayExtra("artwork_raw_image");
                 if(bytes!=null && bytes.length<=524288) listener.onArtwork(value.title,bytes);
             } catch(RuntimeException ignoredMalformedArt) {}''',
-         '''            if(value.title!=null && !value.title.isEmpty())lastDisplayedTitle=value.title;
+         '''            noteStock(value);
             listener.onMedia(value);
             if(mode==2||mode==3||mode==4)station.requestStationLogo(mode,value.title,value.artist);
             try {
@@ -1274,25 +1291,22 @@ def metadata_feed(folder):
             final long hPos=res.getLong("position",-1L);
             final long hDur=res.getLong("duration",-1L);
             final long hVer=res.getLong("cover_version",-1L);
+            final String hCoverTitle=res.getString("cover_title","");
+            final String hCoverRaw=res.getString("cover_raw_filename","");
             final byte[] hBytes=res.getByteArray("cover_bytes");
             uiHandler.post(new Runnable(){public void run(){
                 if(sess!=feedSession || targetMode!=mode)return;
-                boolean needMeta=!hTitle.isEmpty() && (lastDisplayedTitle.isEmpty()
-                    || (!hRaw.isEmpty() && hRaw.equals(lastDisplayedTitle))
-                    || lastDisplayedTitle.endsWith(".mp3") || lastDisplayedTitle.endsWith(".flac")
-                    || lastDisplayedTitle.endsWith(".m4a") || lastDisplayedTitle.endsWith(".wav"));
-                if(needMeta || hPlay==0 || hPlay==1 || (lastDisplayedTitle.isEmpty() && !hTitle.isEmpty())){
-                    String useTitle=needMeta?hTitle:(!lastDisplayedTitle.isEmpty()?lastDisplayedTitle:hTitle);
-                    if(!useTitle.isEmpty()){
-                        lastDisplayedTitle=useTitle;
-                        MediaSnapshot snap=adapter.streaming(targetMode,useTitle,hArtist,hPlay,hPos,hDur);
-                        listener.onMedia(snap);
-                    }
+                // BT callback/panel and widget titles are authoritative, including while a poll is in flight.
+                // Never relabel an old cover or merge another track's time/artist into this one.
+                // Do not transfer the same rejected image every 900 ms. A new stock title resets the key.
+                if(hVer>=0L && hBytes!=null)homeCoverVersion=hVer;
+                if(!matchesStock(stockTitle,hTitle,hRaw))return;
+                if(!hTitle.isEmpty() && (stockTitle.isEmpty() || stockTitle.equals(hRaw) || hPlay==0 || hPlay==1)){
+                    listener.onMedia(adapter.streaming(targetMode,hTitle,hArtist,hPlay,hPos,hDur));
                 }
                 if(hVer>=0L && hBytes!=null && hBytes.length>0){
-                    homeCoverVersion=hVer;
-                    String coverSong=!lastDisplayedTitle.isEmpty()?lastDisplayedTitle:hTitle;
-                    listener.onArtwork(coverSong,hBytes);
+                    if(!hTitle.isEmpty() && (hTitle.equals(hCoverTitle) || (!hRaw.isEmpty() && hRaw.equals(hCoverRaw))))
+                        listener.onArtwork(hTitle,hBytes);
                 }
             }});
         }});
@@ -1392,9 +1406,9 @@ def media_controller(folder):
   thread=new HandlerThread("split-media-probe");thread.start();worker=new Handler(thread.getLooper());
   metadata=new StockMetadataFeed(context,bridgeListener,ui,worker);'''),
         ('new StockBluetoothFeed.Listener(){public void onSnapshot(MediaSnapshot value){callbackTitle=value.title;listener.onMedia(value);}}',
-         'new StockBluetoothFeed.Listener(){public void onSnapshot(MediaSnapshot value){callbackTitle=value.title;bridgeListener.onMedia(value);}}'),
+         'new StockBluetoothFeed.Listener(){public void onSnapshot(MediaSnapshot value){callbackTitle=value.title;metadata.noteStock(value);bridgeListener.onMedia(value);}}'),
         ('if(displayMode==54 && panelState!=null){try{panelState.read(listener,callbackTitle);}catch(RuntimeException|IllegalAccessException ignored){}}else callbackTitle=null;',
-         'if(displayMode==54 && panelState!=null){try{panelState.read(bridgeListener,callbackTitle);}catch(RuntimeException|IllegalAccessException ignored){}}else callbackTitle=null;\n  if(displayMode>0){long nowSync=SystemClock.elapsedRealtime();if(nowSync-lastHomeSyncAt>=900L){lastHomeSyncAt=nowSync;metadata.syncHome(displayMode);}}'),
+         'if(displayMode==54 && panelState!=null){try{panelState.read(bridgeListener,callbackTitle,metadata);}catch(RuntimeException|IllegalAccessException ignored){}}else callbackTitle=null;\n  if(displayMode>0){long nowSync=SystemClock.elapsedRealtime();if(nowSync-lastHomeSyncAt>=900L){lastHomeSyncAt=nowSync;metadata.syncHome(displayMode);}}'),
         ('lastCommand=now;\n  worker.post(new Runnable(){public void run(){',
          '''lastCommand=now;
   if(toggle && lastSnapshot!=null && lastSnapshot.mode==source){
@@ -1441,6 +1455,6 @@ def sources(dump, folder):
     digest = hashlib.sha256(b''.join(p.read_bytes().replace(b'\r\n',b'\n') for p in paths))
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
-    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
+    replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), bluetooth_panel(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
     return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',
         *sorted((HERE/'notice').glob('*.java'))]

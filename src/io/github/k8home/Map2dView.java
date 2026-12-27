@@ -1269,7 +1269,7 @@ final class Map2dView extends View {
         canvas.scale(ratio, ratio);
         canvas.translate(-bx, -by);
         canvas.drawBitmap(b.bmp, 0, 0, bmpPaint);
-        drawRoute(canvas, b, ratio);
+        drawRoute(canvas, b, pos, scaleNow);
         canvas.restore();
 
         if (stats) statMark[1] = Debug.getThreadAllocCount();
@@ -1386,10 +1386,13 @@ final class Map2dView extends View {
     static final float CAR_R = 40f;
     private final RectF carRect = new RectF();
 
-    private void drawRoute(Canvas canvas, Base b, float ratio) {
+    private void drawRoute(Canvas canvas, Base b, double[] pos, double scaleNow) {
         boolean useDest = hasActiveDestPlan();
         if (!useDest && route == null) return;
-        if (routeBase != b || !routeReady) buildRoutePaths(b);
+        // GPS 목표점 대신 화면의 보간 위치에서 자른다. 마커 안에서는 Path를 재사용한다.
+        if (routeBase != b || !routeReady || routePathWidth != routeWidth(b)
+                || Map2dRoute.hyp(pos[0] - routeBuiltAtX, pos[1] - routeBuiltAtY) * scaleNow >= 14.0)
+            buildRoutePaths(b, pos);
         if (!routeReady) return;
         float wpx = routeWidth(b);
         stroke.setStyle(Paint.Style.STROKE);
@@ -1456,12 +1459,20 @@ final class Map2dView extends View {
         return joinedPts;
     }
 
-    private static float routeWidth(Base b) {
-        return Math.max(10f, Math.min(20f, 11.5f * b.ppm));
+    private float routePathWidth;
+
+    private float routeWidth(Base b) {
+        float normal = Math.max(10f, Math.min(20f, 11.5f * b.ppm));
+        int meters = turns == null ? -1 : turns[0].meters;
+        if (meters < 0 || meters >= 300) return normal;
+        // 안내 300m부터 점차 확대. 200m +30%, 100m 이내 +50%.
+        return normal * (meters > 200 ? 1f + (300 - meters) * .003f
+                : 1.3f + (200 - Math.max(100, meters)) * .002f);
     }
 
     /** 경로선·꺾쇠·첫 회전 화살표를 base 좌표 Path 로(경로나 base 가 바뀔 때만, 1초에 한 번쯤). 필드 Path·배열을 다시 쓴다. */
-    private void buildRoutePaths(Base b) {
+    private void buildRoutePaths(Base b, double[] pos) {
+        routePathWidth = routeWidth(b);
         routeBase = b;
         routeReady = hasConfirmedRoute = hasPredRoute = hasTurnArrow = hasChevrons = false;
         routeBpN = 0;
@@ -1502,49 +1513,45 @@ final class Map2dView extends View {
         boolean snapStartToCar = false;
         double snapRelX = 0, snapRelY = 0;
         if (hasFix) {
-            double relCarX = navX - origX, relCarY = navY - origY;
+            double relCarX = pos[0] - origX, relCarY = pos[1] - origY;
+            // 긴 직선과 회전 구간에서도 꼭짓점 대신 선분까지의 거리를 사용한다.
             double bestD2 = Double.MAX_VALUE;
             int nearest = 0;
-            for (int i = 0; i < totalN; i++) {
-                double dx = p[i * 2] - relCarX, dy = p[i * 2 + 1] - relCarY;
+            boolean passedEnd = false;
+            double x = p[0], y = p[1];
+            for (int i = 1; i < totalN; i++) {
+                double ax = x, ay = y;
+                x = p[i * 2];
+                y = p[i * 2 + 1];
+                double dx = relCarX - ax, dy = relCarY - ay;
+                double vx = x - ax, vy = y - ay;
+                double len2 = vx * vx + vy * vy;
+                if (len2 <= 1e-12) continue;
+                double t = Math.max(0, Math.min(1, (dx * vx + dy * vy) / len2));
+                dx -= t * vx;
+                dy -= t * vy;
                 double d2 = dx * dx + dy * dy;
-                if (d2 < bestD2) { bestD2 = d2; nearest = i; }
-            }
-            double bestDistM = Math.sqrt(bestD2) * b.mpu;
-            if (bestDistM <= 45.0 && nearest < totalN - 1) {
-                // 가장 가까운 점과 다음 점 사이에 차가 있으면 차 위치로 시작점을 당겨 뒤쪽 꼬리를 제거한다
-                double sx = p[nearest * 2], sy = p[nearest * 2 + 1];
-                double nx = p[(nearest + 1) * 2], ny = p[(nearest + 1) * 2 + 1];
-                double vx = nx - sx, vy = ny - sy;
-                double seg2 = vx * vx + vy * vy;
-                double dot = (relCarX - sx) * vx + (relCarY - sy) * vy;
-                if (seg2 > 1e-12 && dot >= 0) {
-                    double t = Math.min(1.0, dot / seg2);
-                    snapStartToCar = true;
-                    snapRelX = sx + vx * t;
-                    snapRelY = sy + vy * t;
-                    startIdx = nearest;
-                } else if (nearest > 0) {
-                    double px = p[(nearest - 1) * 2], py = p[(nearest - 1) * 2 + 1];
-                    double pvx = sx - px, pvy = sy - py;
-                    double pseg2 = pvx * pvx + pvy * pvy;
-                    double pdot = (relCarX - px) * pvx + (relCarY - py) * pvy;
-                    if (pseg2 > 1e-12 && pdot >= 0) {
-                        double t = Math.min(1.0, pdot / pseg2);
-                        snapStartToCar = true;
-                        snapRelX = px + pvx * t;
-                        snapRelY = py + pvy * t;
-                        startIdx = nearest - 1;
-                    } else {
-                        startIdx = nearest;
-                    }
-                } else {
-                    startIdx = nearest;
+                if (d2 < bestD2) {
+                    bestD2 = d2;
+                    nearest = i - 1;
+                    passedEnd = i == totalN - 1 && t >= 1.0;
                 }
+            }
+            if (Math.sqrt(bestD2) * b.mpu <= 45.0) {
+                if (passedEnd) {
+                    // 마지막 선분을 지나면 차량 뒤로 선을 되긋지 않는다.
+                    routeBuiltAtX = pos[0];
+                    routeBuiltAtY = pos[1];
+                    routeReady = true;
+                    return;
+                }
+                startIdx = nearest;
+                snapStartToCar = true;
+                snapRelX = relCarX;
+                snapRelY = relCarY;
             } else {
-                // 경로 끝점에 닿았거나 경로에서 45m 넘게 떨어짐: 목적지 경로는 예전(1.0.111)처럼 가까운 점 한 칸 앞부터,
-                // 일반 경로는 잘라내지 않는다(멀리 벗어난 채로 경로가 되돌아오는 곳의 점을 '가장 가까운 점'으로 잡아 앞길을 지우는 것 방지).
-                startIdx = useDest || bestDistM <= 45.0 ? Math.max(0, nearest - 1) : 0;
+                // 멀리 벗어난 길과 차량을 잇지 않는다.
+                startIdx = useDest ? Math.max(0, nearest - 1) : 0;
             }
             if (useDest) {
                 // 차 속도에 따른 전방 우선 구간 거리(최소 450m, 고속 2500m) + Base 반경
@@ -1562,8 +1569,8 @@ final class Map2dView extends View {
                     if (accM >= maxDrawM) break;
                 }
             }
-            routeBuiltAtX = toX;
-            routeBuiltAtY = toY;
+            routeBuiltAtX = pos[0];
+            routeBuiltAtY = pos[1];
         }
 
         int n = endIdx - startIdx;
