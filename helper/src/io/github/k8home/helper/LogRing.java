@@ -85,11 +85,30 @@ final class LogRing {
         return true;
     }
 
+    private static boolean ourDump, frameDump;   // 읽는 스레드 하나에서만 쓴다
+
     /** 1.0.157(이슈 #21): 순정이 끝없이 되풀이하는 뜻 없는 줄. 블랙박스 4.2MB 중 절반 넘게 차지했다. */
     static boolean noise(String raw) {
         if (raw.startsWith("E/CarPlay_", 19)) return raw.contains("LAUNCHER_PAGE_CHANGED");
         // 1.0.159(이슈 #24): 무선 안드로이드 오토가 안 붙을 때 누가 Wi-Fi·핫스팟을 켜고 껐는지만 남긴다(모듈 버전 줄은 1초마다 온다)
         if (raw.startsWith("D/WifiService", 19)) return !raw.contains("setWifi") && !raw.contains("persistWifi");
+        // 1.0.193: 네이티브 종료 기록의 레지스터·메모리 덤프(실차 블랙박스의 12~32%). 프로세스·신호·코드 위치는 남긴다
+        if (raw.startsWith("I/DEBUG", 19)) {
+            int at = raw.indexOf("): ") + 3;
+            if (at < 3) return false;
+            if (raw.startsWith("pid: ", at)) {
+                int a = raw.indexOf(">>> ", at), b = raw.indexOf(" <<<", at);
+                ourDump = a > 0 && b > a + 4 && !FaultWatch.source(raw.substring(a + 4, b)).isEmpty();
+                frameDump = false;
+            } else if (raw.startsWith("memory near ", at)) {
+                frameDump = ourDump && raw.startsWith("r5", at + 12);
+                return !frameDump;
+            }
+            // 테마·분할 프로세스는 r0~pc 와 r5(달빅 변수 칸) 둘레만 남긴다. 2026-12-26 분할 종료의 원인을 이 값으로 찾았다
+            if (raw.startsWith("    ", at)) return !raw.contains("  pc ") && !frameDump && !(ourDump && raw.startsWith("    ", at)
+                && (raw.startsWith("r0 ", at + 4) || raw.startsWith("r4 ", at + 4) || raw.startsWith("r8 ", at + 4) || raw.startsWith("ip ", at + 4)));
+            return raw.startsWith("***", at);
+        }
         return raw.startsWith("W/ActivityManager", 19) && raw.contains("REMOTE.SPLIT.SERVICE") && raw.endsWith("not found");
     }
 

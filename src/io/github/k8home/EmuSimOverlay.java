@@ -144,7 +144,7 @@ final class EmuSimOverlay {
                     showTextBanner("공조", "쾌적한 실내 환경을 위해 외부 공기를 차단합니다.", false);
                 } else if ("climate".equals(kind)) {
                     // 공조 온도·풍량·AUTO·내기/외기 변경은 우측 상단 팝업을 띄우지 않음(하단/분할 공조바만 반영).
-                    android.util.Log.i("K8EmuSim", "climate state updated (no popup)");
+                    android.util.Log.i("K8Emu", "[Sim] climate state updated (no popup)");
                 }
             }
         });
@@ -172,10 +172,10 @@ final class EmuSimOverlay {
             if (mgr == null) return false;
             java.lang.reflect.Method m = mgr.getClass().getMethod("updateSeatPositionSplitStatus", spsCls);
             m.invoke(mgr, status);
-            android.util.Log.i("K8EmuSim", "Injected stock SeatPositionSplitStatus display=" + osdDisplay + " pos=" + seatPosition);
+            android.util.Log.i("K8Emu", "[Sim] Injected stock SeatPositionSplitStatus display=" + osdDisplay + " pos=" + seatPosition);
             return true;
         } catch (Throwable t) {
-            android.util.Log.w("K8EmuSim", "Stock SeatPositionSplitStatus inject fallback: " + t);
+            android.util.Log.w("K8Emu", "[Sim] Stock SeatPositionSplitStatus inject fallback: " + t);
             return false;
         }
     }

@@ -99,6 +99,7 @@ final class OverlayCoordinator {
         Runnable task = new Runnable() {
             @Override public void run() {
                 Log.i(TAG, "P1 safety cutoff (" + reason + "): closing all overlays");
+                DriveReports.dismissConsent();
                 ClimateSheetService.closeIfShown();
                 QuickSheetService.closeIfShown();
                 NavBarService.onSafetyCutoff(reason);
@@ -126,6 +127,7 @@ final class OverlayCoordinator {
         if (!active) return;
         Runnable task = new Runnable() {
             @Override public void run() {
+                DriveReports.dismissConsent();
                 ClimateSheetService.closeIfShown();
                 QuickSheetService.closeIfShown();
                 NavBarService.onCallModalYield();

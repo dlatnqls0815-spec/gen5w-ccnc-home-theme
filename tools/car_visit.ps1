@@ -15,6 +15,8 @@
 param(
   [string]$Serial = '',
   [string]$Version = '',
+  # -Package: 설치할 묶음을 직접 지정(내 차 전용 진단 묶음 private/drive-reports/owner-car 용)
+  [string]$Package = '',
   [switch]$Force,
   [switch]$Watch,
   # -Collect: 시스템 파일·설정·상태 전체를 읽어 온다(tools/car_collect.ps1, 읽기 전용, 수 분~수십 분)
@@ -56,6 +58,8 @@ foreach ($d in @((Join-Path $root 'deliverables\검수전'), (Join-Path (Split-P
   }
 }
 if (-not $usbZip) { $usbZip = Join-Path $root "deliverables\검수전\Gen5W-ccNC-Home-NEMESIS-$Version-USB.zip" }
+
+if ($Package) { $usbZip = (Resolve-Path -LiteralPath $Package -ErrorAction Stop).Path }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $root "private\vehicle\visit-$stamp"

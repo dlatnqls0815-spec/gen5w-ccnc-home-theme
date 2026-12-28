@@ -20,6 +20,7 @@ final class LogSummary {
     void see(String s) {
         lines++;
         if (s.startsWith("★★★")) { keep(marks, s); return; }
+        if (s.startsWith("◆")) { keep(crashes, s); return; }
         if (s.startsWith("=====")) { boots++; return; }
         if (s.startsWith("(기록 멈춤")) { stalls++; return; }
         String tag = LogMask.tagOf(s);

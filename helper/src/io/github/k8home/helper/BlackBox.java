@@ -60,6 +60,9 @@ final class BlackBox {
         "AvrcpControllerService:I", "MobisAvrcpControllerService:I", "BluetoothAvrcpCT:I",
     };
 
+    /** 앱 멈춤·분할 화면·도우미 오류 감지. 앱이 "faults <받은 번호>" 로 가져간다. */
+    static final FaultWatch FAULTS = new FaultWatch(new File("/data/nemesis/logs/k8home.keys/faults.txt"), new File("/data/anr/traces.txt"));
+
     private static LogRing ring;
     private static volatile boolean on;
     private static Thread reader;
@@ -172,11 +175,16 @@ final class BlackBox {
                         String s = trimEnd(line);
                         line.reset();
                         if (s.contains(TICK)) back |= s.contains(tick);
-                        else if (room && !LogRing.noise(s)) box.add(redactMac(s), now);
+                        else if (!LogRing.noise(s)) {
+                            String clean = redactMac(s);
+                            if (room && box.add(clean, now)) FAULTS.see(clean, System.currentTimeMillis(), now / 1000);
+                        }
                     } else if (line.size() < 2000) line.write(buf[i]);
                 }
             }
             signal(SIGSTOP);
+            FAULTS.endTurn();
+            for (String note : FAULTS.takeNotes()) box.mark(note, now);
             if (box.due(SystemClock.elapsedRealtime())) save(box, false);
             synchronized (LOCK) {
                 served = Math.max(served, serving);
@@ -270,18 +278,26 @@ final class BlackBox {
 
     // ── "지금 이상해요" ─────────────────────────────────────────────
 
+    /** 마지막 화면 저장 결과 "wait" / "ok" / "fail" / "none". 앱이 "markshot" 으로 묻는다. */
+    private static volatile String shotState = "none";
+
+    static String shotState() { return shotState; }
+
     /** 시각을 표시하고 화면을 찍는다. 답은 바로 하고 화면은 배경에서 저장한다. */
     static synchronized String mark(final String where) {
         long now = SystemClock.elapsedRealtime();
         if (now - lastMarkAt < 3000L) return "busy";
         lastMarkAt = now;
+        shotState = "wait";
         String at = stamp();
         final String name = "screen-" + new SimpleDateFormat("MMdd-HHmmss", Locale.US).format(new Date()) + ".png";
         final LogRing box = ring();
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); } catch (RuntimeException ignored) { }
-                shoot(new File(DIR, name));
+                File shot = new File(DIR, name);
+                shoot(shot);
+                shotState = shot.length() >= 100L ? "ok" : "fail";
                 pump();   // 그 순간까지의 줄을 먼저 넣고 표시한다
                 box.mark("★★★ 지금 이상해요 " + at + " (" + where + ") " + name, SystemClock.elapsedRealtime());
                 save(box, true);

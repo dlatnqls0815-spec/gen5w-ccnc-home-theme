@@ -286,7 +286,7 @@ def entry(folder):
         // K8 1.0.57: stock popups held back at the source (K8PopupGuard, upstream UniversalEntry hooks).
         if("com.daudio.app.dipo".equals(app.packageName)){K8PopupGuard.dipo(m,app);return;}
         if("com.android.systemui".equals(app.packageName)){K8PopupGuard.systemUi(m,app);return;}
-        if("com.mobis.splitscreen.right".equals(app.packageName)){VoiceSplitGate.install(m);VoiceSplitGate.setHold(m.enabled());K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
+        if("com.mobis.splitscreen.right".equals(app.packageName)){StockHookPrimer.install(app.classLoader);VoiceSplitGate.install(m);VoiceSplitGate.setHold(m.enabled());K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
         ('private View reservedRoot;', '''private View reservedRoot;
     private View rejectedRoot;
     private int leaseFailCount;
@@ -1456,5 +1456,5 @@ def sources(dump, folder):
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
     replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), bluetooth_panel(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
-    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',
+    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',HERE/'StockHookPrimer.java',
         *sorted((HERE/'notice').glob('*.java'))]

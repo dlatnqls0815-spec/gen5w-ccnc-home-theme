@@ -16,6 +16,9 @@
 # Only for the first 8 minutes after boot; afterwards Wi-Fi is left to the ambient relay (ignition off also
 # switches Wi-Fi off and we must not fight the power-down).
 #
+# 0.1.2 (2026-12-28): only hostapd_running() changed (ps is read to the end, no more SIGPIPE dumps every 5 s).
+# The Wi-Fi on/off decisions are the same as 0.1.1.
+#
 # Never touches persist.service.adb.tcp.enable (wireless Android Auto clash). Only the per-boot
 # service.adb.tcp.port is set, and adbd is restarted only when nothing listens on 5555.
 # Yields to wireless AA: no Wi-Fi action while hostapd runs.
@@ -44,7 +47,10 @@ adb_listening() {
 }
 
 hostapd_running() {
-    ps | grep -q '[h]ostapd'
+    # Read ps to the end: "grep -q" quits early and Android 4.4 ps then dies with SIGPIPE, which debuggerd dumps
+    # (~50 log lines every 5 s while the hotspot is up; seen on the car 2026-12-26/27).
+    hp=$(ps | grep '[h]ostapd')
+    [ -n "$hp" ]
 }
 
 # Sets W_ON (enabled|disabled|enabling|disabling|unknown), W_SUP (COMPLETED|...), W_SCAN (result count)
@@ -79,7 +85,7 @@ toggles=0
 adb_restarts=0
 stuck_since=0
 last=
-say "start 0.1.1 uptime=$(uptime_s)s"
+say "start 0.1.2 uptime=$(uptime_s)s"
 
 while [ "$(getprop sys.boot_completed)" != 1 ]; do
     sleep 2

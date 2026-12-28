@@ -8,6 +8,7 @@ import android.util.Log;
 public final class K8App extends Application {
     @Override public void onCreate() {
         super.onCreate();
+        DriveReports.start(this);
         UiFonts.init(this);
         SettingsBackup.start(this);
         SplitExtension.start(this);

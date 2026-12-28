@@ -4410,7 +4410,7 @@ public class HomeActivity extends Activity {
             if (quickControl != null) quickControl.toggleWifi();
         } else if ("qc-wifi-settings".equals(action)) {
             openWifiSettings();
-        } else if ("bug-mark".equals(action)) {   // 1.0.151: 퀵 컨트롤 "지금 이상해요"
+        } else if ("bug-mark".equals(action)) {   // 1.0.151: 상단 "버그 기록"
             BugMark.report(this, "home", new Runnable() {
                 @Override public void run() { logThemeStateForDiagnostics(); }
             });

@@ -219,7 +219,7 @@ def main():
             ok("블랙박스 시작 줄", "블랙박스 시작" in t)
             ok("테마 기록 담김", "K8" in t, f"{len(t.splitlines())}줄")
             ok("오류 담김", "bbtest" in t)
-            ok("개인정보 가림", not re.search(r"010-1234|37\.5665|AA:BB:CC", t) and "<전화>" in t and "<mac>" in t)
+            ok("개인정보 가림", not re.search(r"010-1234|37\.5665|AA:BB:CC", t) and "<전화>" in t and ("<mac>" in t or "XX:XX:XX:XX:XX:XX" in t))   # 1.0.192~ BlackBox.redactMac
             ls = adb.sh(f"ls -ld {BOX}")
             ok("확인용 표시 줄은 안 남김", "tick#" not in t)
             ok("다른 앱이 못 읽는 폴더", ls.startswith("drwx------"), ls.split()[0])

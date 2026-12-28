@@ -1,5 +1,47 @@
 # K8 Gen5W 홈
 
+## 1.0.193 진단 6단계: 분할 종료 원인 확정·수정(분할 1.0.85), Net Keep 0.1.2 (2026-12-28, 미커밋, PC·가상 기기만, 실차·외부 전송 안 함)
+
+- **분할 종료(실차 12-26 11:27:22) 원인**: 순정 `k.w.updateBtAudioSplitStatus` 를 우리 `StockBluetoothFeed` 가 음악 칸을 처음 열 때에야 가로챔. HMG-API 1.0.2 `n_hookMethod` 는 Method 의 레지스터 수를 인자 수로 줄이지만 JIT 코드를 비우지 않아, 이미 번역된 코드가 4칸 대신 2칸만 잡힌 자리에서 돌다 종료. 근거: 종료 기록의 r5 둘레(v2·v3 자리에 앞 함수의 저장값 `784ccf90`·`6ed95f5a`), 부팅 때부터 돌던 pid 1131 의 첫 `feed_started` 3.5초 뒤 종료, 새 프로세스에서는 재발 없음.
+- **재현**: `tools/k8_split/lab/jit/run_jit.py --engine <hmgapi-1.0.2-adb.zip>`(ARM 4.4 가상 기기 + 실제 엔진 .so). 늦게 걸기 5/5 종료(JIT 영역 SIGSEGV), 미리 걸기 5/5 정상.
+- **수정**: `StockHookPrimer`(신규). 순정 분할 앱이 뜨자마자 나중에 가로챌 5곳(블루투스·스트리밍·라디오·자연의 소리·전화)에 빈 후크를 건다. 나중 후크는 목록에 더해지기만 한다. 순정 K8 파일에 5곳이 같은 이름·인자로 있음을 확인. **돌고 있는 프로세스에 바로 적용하면 효과가 없으니 재시동 필요.** 근본은 엔진 문제라 다른 HMG 모듈도 늦게 가로채면 같은 일이 날 수 있음(상류 제보는 안 함).
+- **Net Keep 0.1.2**: `hostapd_running()` 만 바뀜. 가상 기기에서 가짜 hostapd + 프로세스 130개: 옛것 20번 중 20번 `ps` 종료, 새것 0번. 꺼짐·먹통·정상·핫스팟 4상황의 Wi-Fi·adb 조작은 0.1.1 과 같음. 묶음 `private/nemesis/`.
+- **블랙박스**: 우리 프로세스(테마·분할)의 네이티브 종료는 r0~pc 와 r5 둘레를 남김(이번 원인을 이 값으로 찾음). 나머지는 계속 버림.
+- **검사**: `test_primer.py`(신규), `test_faults.py` 17, `test_blackbox.py` 19, `test_hmg_split.py` 58, `helper_exsl_emu.py --package`, 정적 안전, v187~189, bar_guard 32, c30 0. v191·192 는 옛 버전 번호 고정으로 실패(전부터). 묶음 두 개를 동시에 빌드하면 bar_guard 임시 파일이 겹쳐 실패하니 하나씩.
+- **산출물**: 내 차용 `private/drive-reports/owner-car/`(분할 1.0.85, sha256 `15a99ffdcddd`…, 5단계 것은 `owner-car-step5/`), 전송 뺀 것 `private/k8-1.0.193-step6/`. 순서 `docs/실차확인-진단전송.md`.
+- **미확인**: 실차 전부. 분할 모듈 전체를 실제 엔진·순정 분할 앱에 올린 시험은 못 함(가로채기 방식만 재현).
+
+## 1.0.193 진단 전송 5단계: 앱 멈춤·분할·도우미 오류 자동 요약, 텔레그램 알림 설계 (2026-12-28, 미커밋, PC·Android 4.4 에뮬레이터만, 실차·외부 전송 안 함)
+
+- **`FaultWatch`(신규, 도우미)**: 블랙박스가 이미 읽는 줄에서 테마 멈춤(ANR)·네이티브 종료, 분할(`kr.blackr.customsplit`, `com.mobis.splitscreen.*`), 도우미 오류를 알아본다. 새 logcat·주기 검사 없음. 멈춤은 `/data/anr/traces.txt` 의 메인 스레드 위치까지(순정이 겹쳐 써 머리말이 깨지면 끝줄 번호로 찾음). 원문·경로는 안 담고 종류+`클래스.메서드:줄` 만. `faults.txt` 최근 8건.
+- **전달**: 앱(owner 만)이 켜진 지 1분 뒤, 그다음 10분마다 도우미에 `faults <받은 번호>` 로 가져와 기존 `ReportQueue` 로 보냄(켠 지 3분·하루 20건·합치기 그대로). 종류 이름은 `ThemeAnrInputError`, `SplitHostNativeSIGSEGVError`, `HelperNullPointerException` 처럼 기존 수신기 규칙에 맞춰 **배포된 수신기를 바꾸지 않아도 된다**. 이 기록의 '앱 실행 시간'은 차를 켠 뒤 초, 메모리는 0. 블랙박스 꺼짐이면 감지도 꺼짐. 도우미 자신의 네이티브 종료는 구분할 수 없어 뺌.
+- **블랙박스 절약**: 네이티브 종료의 레지스터·메모리 덤프를 뺌(실차 로그 6개 기준 10~28% 감소). 요약에 `◆ 자동 감지` 줄.
+- **실차 로그에서 찾은 것(12-26~27 USB 로그 6개)**: ① `com.mobis.splitscreen.right` SIGSEGV 1회(12-26 11:27:22, dalvik JIT 영역, 원인 미상) ② `ps` SIGPIPE 종료 204회, 5초마다. `nemesis-netkeep/svc/keep.sh` 의 `ps | grep -q` 와 방식·주기·시간대가 맞음(핫스팟이 켜진 동안·시동 뒤 8분). 소스만 고침, 버전·묶음은 안 만듦, 차에는 그대로.
+- **텔레그램(선택, 배포 안 함)**: `Alert.gs`+`appsscript.telegram.json`. 차가 아니라 앱스 스크립트가 10분마다 모아 한 통(하루 12통). 차 응답은 늦추지 않음. 켜려면 봇·추가 권한(`script.external_request`)·시간 트리거가 필요. 저장소 `Code.gs` 에 `note_` 호출 한 줄이 늘었고(Alert.gs 없으면 아무 일도 안 함) 배포본은 버전 1 그대로.
+- **검사**: `test_faults.py` 16(+실차 로그 대입), `emu_faults.py`(진짜 ANR → 가짜 서버 저장), `emu_blackbox.py`, `test_blackbox.py`, `test_alert.cjs`, `test.cjs`, `test_queue.py`, 정적 안전·bar_guard 32·c30 0.
+- **산출물**: 내 차용 `private/drive-reports/owner-car/`(다시 만듦, 3단계 것은 `owner-car-step3/`), 전송 뺀 묶음 `private/k8-1.0.193-step5/`.
+- **미확인**: 실차에서 감지·전송, 실차 ANR 기록 파일 읽기 권한, 무선 AA 중 전송, 실제 텔레그램.
+
+## 1.0.193 진단 전송 3단계: 실제 구글 드라이브 연결 (2026-12-28, 미커밋, PC·Android 4.4 에뮬레이터 → 실제 드라이브, 실차 안 함)
+
+- **수신기**: 사용자 드라이브에 이미 있던 'ccNC 테마 진단센터 수신기'의 옛 코드를 2단계 코드로 바꾸고 사용자가 권한(`drive.file`)을 승인. 웹앱 버전 1, 실행=소유자, 접근=모든 사용자(차는 로그인할 수 없음, 열쇠 없으면 `reject`). 옛 코드 백업 `private/drive-reports/backup-remote/`, 주소 `private/drive-reports/url.txt`. **`Code.gs` 를 고치면 배포 관리에서 같은 배포를 새 버전으로 수정**해야 주소가 유지된다.
+- **결과**: `check_receiver.py` 역할별 2번 전송 → 1건씩. 신규 `emu_live.py`(실제 주소, 가짜 기록) 내 차용 1건 저장 뒤 대기열 비움, 다른 차주용 동의=1건, 거절·60초 시간 초과=0건. 드라이브에 폴더별 2건, 모두 비공개.
+- **실차용**: `build_nemesis.py --private-owner`(private/drive-reports 안에만 생성, 공개 묶음 차단은 그대로), `car_visit.ps1 -Package`. 묶음 `private/drive-reports/owner-car/`(sha256 `54f7e0fcc2bc`…), 되돌리기용 `private/k8-1.0.193-plain/`. 순서 `docs/실차확인-진단전송.md`. 도우미 검사·서명(1.0.192 와 같음) 통과.
+- **미확인**: 실차 전체, 차 내장 통신으로 전송, 무선 AA 중 전송.
+
+## 1.0.193 (versionCode 422) 진단 전송 시제품 보강 (2026-12-28, 미커밋, PC·Android 4.4 에뮬레이터만, 실차·실제 구글 전송 안 함)
+
+- **대기열 `ReportQueue`(신규, 안드로이드 의존 없음)**: 차 시계 대신 저장 번호로 정렬, 같은 앱 오류는 한 건 + 횟수, 32건이 차면 오래된 앱 오류 → 오래된 버그 기록 순으로 지움. 7일 기한은 두 시각이 맞고 서버 응답까지 받은 뒤에만 적용. 하루 30건(앱 오류 20건).
+- **`DriveReports`**: 켠 지 3분 뒤·인터넷 연결·차 시계 정상일 때만 전송. 연결·시각 변경 알림으로 다시 봄(보낼 것이 있을 때만 등록). 쉬는 동안 전송 스레드 없음. Wi-Fi·핫스팟은 안 건드림. 자동 재시도 실패 안내는 없앰.
+- **버그 기록**: 도우미 `markshot` 명령 추가. 화면 사진 저장이 실패하면 안내(ko·en·es). 도우미가 답하지 않아도 전송 여부와 상관없이 안내.
+- **묶음 차단**: `build_nemesis.py`·`build_allinone.py` 가 `drive-reports` 설정이 든 APK 를 거절. APK 를 직접 올리는 경우는 막지 못함.
+- **`Code.gs`**: `count`·`clock` 항목 추가(앱과 같이 바꿔야 함), 같은 번호 재전송은 하루 상한보다 먼저 확인. `private/drive-reports/Code.gs` 다시 만듦(열쇠 그대로).
+- **검사**: `drive_reports/test.cjs`, `test_queue.py` 16+묶음 차단, `emu_reports.py`(가짜 서버에서 실제 Code.gs 실행) 시동 3분·반복 오류·끊김·응답 유실·서버 멈춤·시계 오류, `helper_exsl_emu.py`, `emu_blackbox.py`, `test_blackbox.py`, bar_guard 32, c30 0, ar169 276. 전송 포함/일반 APK 의 홈 대기 CPU 6.4~6.5% / 6.1~6.5%, 메모리 73~75MB / 75~78MB(에뮬레이터 2회씩).
+- **알려진 실패**: `test_v190/191/192_fixes.py` 는 옛 버전 번호를 고정해 실패(번호를 빼면 191·192 통과). 190 은 이번에 안 바꾼 `index.html` 의 쉬머 규칙 검사에서 실패. `emu_blackbox.py` 의 `<mac>` 기대값은 지금 가림 형식(XX:XX)도 인정하게 고침.
+- **에뮬레이터 주의**: 홈 고르기 창이 떠 있던 새 AVD 에서 `sys.boot_completed` 가 비어 `keys.sh` 가 끝없이 기다렸다. 시험 전 값을 확인하고 비어 있으면 `setprop sys.boot_completed 1`.
+- **산출물**: `private/k8-1.0.193-step2/`(APK `893a4b325e1e8e90…`, 홈 묶음 `7a3e06b39dd94c89…`, 분할 모듈 미포함이라 배포용 아님). 이전 상태 백업 `private/drive-reports/backup-before-step2/`.
+- **미확인**: 실제 구글 전송, 실차 전체, 무선 AA 중 전송, 손님용 동의창(이번에 다시 시험 안 함).
+
 ## 1.0.192 (versionCode 421 · 분할 모듈 1.0.83 · CustomSplit 1.0.7-k8): 분할화면 차량 상태·마이 드라이브 위 쏠림 해결 · 분할 위·아래 스와이프 최적화 · 홈 좌우 스와이프 끊김(뚝뚝 점프) 해소 (클로드·지피티 위원회 합동 합의, 2026-12-28)
 - **1) 분할화면 차량 상태·마이 드라이브·하이브리드 상단 쏠림/하단 여백 깨짐 수정 (`assets/split_panel.html`)**:
   - **원인**: 세로 공조바 ON(546px 폭) 또는 8인치에서 `fit()`이 카드 논리 높이를 `710~1,077px`로 늘리는데 `#page-vehicle`/`#page-mydrive`가 `783×765` 고정 `scale(0.7867)`로 상단 고정돼 아래에 `92~270px`의 큰 빈 공간이 남던 문제(실차 동일 발생).

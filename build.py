@@ -29,7 +29,7 @@ def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
 
 
-def build(sdk, jdk, output):
+def build(sdk, jdk, output, drive_profile=None, drive_offline=False):
     exe = ".exe" if os.name == "nt" else ""
     tools = sdk / "build-tools" / "35.0.1"
     android = sdk / "platforms" / "android-19" / "android.jar"
@@ -72,6 +72,12 @@ def build(sdk, jdk, output):
         unsigned = stage / "unsigned.apk"
         run(aapt2, "link", "-o", unsigned, "--manifest", manifest, "-I", jar, resources)
         with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as apk:
+            if drive_profile:
+                import json
+                cfg = ROOT / "private" / "drive-reports" / ("offline-only" if drive_offline else "") / (drive_profile + ".json")
+                if json.loads(cfg.read_text(encoding="utf8"))["role"] != drive_profile:
+                    raise ValueError("Wrong report profile")
+                apk.write(cfg, "assets/drive-reports.json")
             apk.write(stage / "classes.dex", "classes.dex")
             apk.write(ROOT / "assets" / "index.html", "assets/index.html")
             apk.write(ROOT / "assets" / "navbar.html", "assets/navbar.html")
@@ -167,6 +173,8 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument("--jdk", type=Path, required=True)
     parser.add_argument("--output", type=Path, help="Output APK path (default: build/k8home-<versionName>.apk)")
+    parser.add_argument("--drive-profile", choices=("owner", "guest"), help="Opt-in diagnostic build in private/ only")
+    parser.add_argument("--drive-offline", action="store_true", help="With --drive-profile: LOCALTEST config that can never send")
     args = parser.parse_args()
     version_name, version_code = read_manifest_version()
     output = args.output or (ROOT / "build" / f"k8home-{version_name}.apk")
@@ -175,4 +183,9 @@ if __name__ == "__main__":
         sys.stderr.write(
             f"주의: 출력 파일명 버전({m.group(1)})이 AndroidManifest.xml({version_name}, code={version_code})과 다릅니다.\n"
         )
-    build(args.sdk, args.jdk, output)
+    if args.drive_profile:
+        if args.output:
+            parser.error("Report builds use isolated private/<role>/ outputs")
+        folder = ROOT / "private" / "drive-reports"
+        output = folder / "offline-only" / f"{args.drive_profile}-offline.apk" if args.drive_offline else folder / args.drive_profile / output.name
+    build(args.sdk, args.jdk, output, args.drive_profile, args.drive_offline)

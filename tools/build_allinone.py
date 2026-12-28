@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_nemesis import entry  # 같은 고정 시각·권한으로 묶는다
+from build_nemesis import entry, check_no_drive_profile  # 같은 고정 시각·권한으로 묶는다
 
 MAP_PATH = 'K8Home/map2d/k8map2d.pack'
 # 1.0.135: 지도 자료(OpenStreetMap 가공 데이터베이스)를 나눠 줄 때 함께 두는 출처·라이선스 안내(ODbL 4.3·4.6).
@@ -124,6 +124,7 @@ def main():
                 seen.add(path)
                 raw = zf.read(path)
                 check_inner(raw, path)
+                check_no_drive_profile(raw, path)
                 if label == '홈 테마' and not a.split and 'hmg/split.zip' not in zipfile.ZipFile(io.BytesIO(raw)).namelist():
                     raise SystemExit('테마 묶음에 HMG 분할 모듈이 없음: build_nemesis.py --split 으로 다시 만들 것')
                 files.append((path, raw))

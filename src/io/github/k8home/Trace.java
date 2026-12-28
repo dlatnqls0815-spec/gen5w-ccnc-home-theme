@@ -35,6 +35,7 @@ final class Trace {
     /** 누른 것(이름만. 저장한 장소 이름처럼 한글이 든 뒷부분은 남기지 않는다). */
     static void act(String where, String action) {
         if (action == null) return;
+        DriveReports.action(action);
         int n = 0;
         while (n < action.length() && n < 48 && action.charAt(n) > ' ' && action.charAt(n) < 127) n++;
         Log.i(TAG, "누름 " + where + " " + action.substring(0, n));

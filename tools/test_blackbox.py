@@ -88,7 +88,7 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         t = Path(t); (t / "BlackBoxTest.java").write_text(TEST, encoding="utf8")
         subprocess.run([str(java / "javac"), "-encoding", "UTF-8", "-d", str(t / "o"), str(t / "BlackBoxTest.java"),
-                        *[str(H / f) for f in ("LogMask.java", "LogRing.java", "LogSummary.java")]], check=True)
+                        *[str(H / f) for f in ("LogMask.java", "LogRing.java", "FaultWatch.java", "LogSummary.java")]], check=True)
         subprocess.run([str(java / "java"), "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", str(t / "o"), "io.github.k8home.helper.BlackBoxTest", str(t / "box")]
                        + ([a.speed] if a.speed else []), check=True)
 

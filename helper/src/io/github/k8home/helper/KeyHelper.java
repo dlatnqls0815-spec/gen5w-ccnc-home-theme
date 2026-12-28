@@ -291,6 +291,14 @@ public final class KeyHelper {
             out.write((BlackBox.mark(where.length() > 24 ? where.substring(0, 24) : where) + "\n").getBytes("US-ASCII"));
             return false;
         }
+        if (trimmed.equals("markshot")) {   // 방금 표시한 순간의 화면 사진이 저장됐는지
+            out.write((BlackBox.shotState() + "\n").getBytes("US-ASCII"));
+            return false;
+        }
+        if (trimmed.matches("faults \\d{1,18}")) {   // 앱이 스스로 남길 수 없는 이상(FaultWatch) 한 건씩
+            out.write((BlackBox.FAULTS.next(Long.parseLong(trimmed.substring(7))) + "\n").getBytes("US-ASCII"));
+            return false;
+        }
         if (trimmed.startsWith("blackbox ")) {
             String want = trimmed.substring(9);
             out.write((("on".equals(want) || "off".equals(want) ? BlackBox.set("on".equals(want)) : BlackBox.state()) + "\n").getBytes("US-ASCII"));

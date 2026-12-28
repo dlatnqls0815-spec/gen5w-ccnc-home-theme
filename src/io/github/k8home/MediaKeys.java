@@ -224,6 +224,12 @@ final class MediaKeys {
     /** 1.0.151: 블랙박스에 "지금 이상해요" 표시(배경 스레드에서). "ok HH:mm" / "busy" / "" */
     static String markBug(String where) { return askHelper("mark " + where, 4000); }
 
+    /** 방금 표시한 화면 사진 저장 결과 "wait" / "ok" / "fail" / "none", 예전 도우미는 "bad", 없으면 "". */
+    static String markShot() { return askHelper("markshot", 2000); }
+
+    /** 도우미가 알아본 이상 한 건 "번호|시각|켜진 초|종류|위치,…" / "none", 예전 도우미는 "bad", 없으면 "". */
+    static String nextFault(long done) { return askHelper("faults " + done, 2000, true, 2048, "US-ASCII"); }
+
     /** 1.0.151: 블랙박스 켜기·끄기(배경 스레드에서). "on" / "off" / "" */
     static String setBlackBox(boolean on) { return askHelper("blackbox " + (on ? "on" : "off"), 4000); }
 

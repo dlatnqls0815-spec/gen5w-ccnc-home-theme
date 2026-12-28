@@ -7,8 +7,8 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 PACKAGE_ID = "k8net.keep"
-VERSION = "0.1.1"
-ZIP_TIME = (2026, 12, 13, 0, 0, 0)
+VERSION = "0.1.2"
+ZIP_TIME = (2026, 12, 28, 0, 0, 0)
 
 
 def entry(name, mode=0o644, compress=zipfile.ZIP_DEFLATED):
@@ -72,7 +72,7 @@ def main():
         z.writestr(entry("NEMESIS.data"), "\n".join([
             "[nemesis]", "version=1.1", "type=list", "",
             "[package.0]", f"path=packages/{name}", "name=K8 Net Keep",
-            "short-desc=Wi-Fi on + wireless adb 5555 right after boot", "published=2026-12-13", "",
+            "short-desc=Wi-Fi on + wireless adb 5555 right after boot", "published=2026-12-28", "",
         ]))
         z.writestr(entry(f"packages/{name}", compress=zipfile.ZIP_STORED), pkg.getvalue())
     print(out / name)

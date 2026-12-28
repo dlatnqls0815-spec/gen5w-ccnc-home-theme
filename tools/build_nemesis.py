@@ -274,7 +274,32 @@ def read_split(path):
     return raw, meta["version"]
 
 
-def build_home(out, apk, helper_dex, version=None, split=None):
+def check_no_drive_profile(archive, label):
+    """전송 열쇠가 든 진단용 APK 가 공개 묶음에 섞이지 않게 막는다(안에 든 zip·apk 까지 본다)."""
+    raw = archive if isinstance(archive, bytes) else Path(archive).read_bytes()
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        for name in z.namelist():
+            if "drive-reports" in name.lower():
+                raise SystemExit(f"빌드를 멈춘다: {label} 안에 진단 전송 설정({name})이 들어 있다. 일반 APK 로 다시 묶을 것")
+            if name.lower().endswith((".apk", ".zip")):
+                check_no_drive_profile(z.read(name), f"{label} > {name}")
+
+
+def check_private_owner(apk, out):
+    """내 차 전용 묶음(--private-owner): 소유자용 진단 APK 만, 커밋되지 않는 private/drive-reports 안에만 만든다."""
+    if (ROOT / "private/drive-reports").resolve() not in (Path(out) / "x").resolve().parents:
+        raise SystemExit("빌드를 멈춘다: --private-owner 결과는 private/drive-reports 안에만 만들 수 있다")
+    with zipfile.ZipFile(apk) as z:
+        config = json.loads(z.read("assets/drive-reports.json")) if "assets/drive-reports.json" in z.namelist() else {}
+    if config.get("role") != "owner" or "LOCALTEST" in config.get("url", ""):
+        raise SystemExit("빌드를 멈춘다: --private-owner 는 실제 주소가 든 소유자용 APK 만 받는다")
+
+
+def build_home(out, apk, helper_dex, version=None, split=None, private_owner=False):
+    if private_owner:
+        check_private_owner(apk, out)
+    else:
+        check_no_drive_profile(apk, Path(apk).name)
     apk_version, apk_code, apk_pkg = read_apk_version(apk)
     if apk_pkg and apk_pkg != HOME_APP_ID:
         raise ValueError(f"{apk}: 예상 패키지({HOME_APP_ID})가 아닙니다: {apk_pkg}")
@@ -383,6 +408,7 @@ def main():
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--home-apk", type=Path, help="Signed K8 Home APK to package instead of shortcuts")
     parser.add_argument("--split", type=Path, help="서명된 분할 모듈 zip (HMG-API 차에서 테마와 함께 설치)")
+    parser.add_argument("--private-owner", action="store_true", help="내 차 전용 진단 묶음. private/drive-reports 안에만 만들고 절대 나누지 않는다")
     parser.add_argument("--jdk", default=os.environ.get("JAVA_HOME"), help="JDK for the key helper DEX")
     parser.add_argument("--d8", type=Path, default=DEFAULT_D8)
     parser.add_argument("--android-jar", type=Path, default=DEFAULT_ANDROID_JAR)
@@ -442,7 +468,7 @@ def main():
             parser.error("--jdk (or JAVA_HOME) is needed to build the key helper")
         apk_version, apk_code, _ = read_apk_version(args.home_apk)
         usb = build_home(args.out, args.home_apk, compile_helper(args.jdk, args.d8, args.android_jar),
-                         split=read_split(args.split) if args.split else None)
+                         split=read_split(args.split) if args.split else None, private_owner=args.private_owner)
         print(f"version={apk_version} (code={apk_code})")
     else:
         usb = build_shortcuts(args.out)

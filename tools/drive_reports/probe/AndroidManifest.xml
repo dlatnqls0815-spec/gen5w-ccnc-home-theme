@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.k8driveprobe"><uses-sdk android:minSdkVersion="19"/><application/><instrumentation android:name="io.github.k8home.DriveProbe" android:targetPackage="io.github.k8home"/></manifest>
