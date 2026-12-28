@@ -202,6 +202,8 @@ public final class PopupGuardService extends Service {
         return false;
     }
 
+    static boolean isRunning() { return liveInstance != null; }
+
     private void notifyCallStateUpdated() {
         if (callActive) dismissVoiceOverlay();
         OverlayCoordinator.onCallStateChanged(callActive);
@@ -226,6 +228,8 @@ public final class PopupGuardService extends Service {
                         btResolvedNumber = number;
                         btResolvedName = found;
                         if (!found.equals(callCaller)) {
+                            CallTracker.Call c = calls.get("블루투스");
+                            if (c != null) c.who = found;
                             callCaller = found;
                             notifyCallStateUpdated();
                         }
@@ -235,37 +239,29 @@ public final class PopupGuardService extends Service {
         });
     }
 
-    private synchronized void applyCallState(String src, int codeVal, String rawName, String rawNumber) {
-        boolean was = callActive;
-        int prevCode = callStateCode;
-        String prevCaller = callCaller;
-        String prevSource = callSource;
-        long prevStartedAt = callStartedAt;
+    private final CallTracker calls = new CallTracker();
 
+    /** 순정 DiPO 의 통화 상태(0 끝남 · 1 울림/거는 중 · 2 통화). 위젯 방송과 달리 블루투스 상태와 상관없이 항상 나온다. */
+    static final String CARPLAY_CALL_STATUS = "com.daudio.app.dipo.callstatus";
+
+    private synchronized void applyCallState(String src, int codeVal, String rawName, String rawNumber) {
+        long now = SystemClock.elapsedRealtime();
         if (codeVal == 0) {
-            // 다른 출처(CarPlay/Kia Connect 등)의 대기·숨김 방송은 현재 진행 중인 통화를 끄지 않는다.
-            if (was && !callSource.isEmpty() && !callSource.equals(src)) return;
-            callStateCode = 0;
-            callStateLabel = "";
-            callCaller = "";
-            callSource = "";
-            callStartedAt = 0L;
-            callActive = false;
-            if ("블루투스".equals(src) || src.isEmpty()) {
+            // 끝난 출처만 지운다. 다른 출처의 통화가 남아 있으면 그 통화를 계속 보여 준다.
+            calls.end(src);
+            if (CallTracker.BLUETOOTH.equals(src) || src.isEmpty()) {
                 btLastSetupState = 6;
                 btLastNumber = "";
                 btLookupRequested = "";
                 btResolvedNumber = "";
                 btResolvedName = "";
             }
-            if (was) {
-                Log.i(TAG, "call state ended src=" + src);
-                notifyCallStateUpdated();
-            }
+            publishCall("src=" + src);
             return;
         }
+        if (CallTracker.CARPLAY.equals(src) && calls.lateCarplayTick(codeVal, now)) return;
 
-        boolean connected = codeVal != 1 && codeVal != 6 && codeVal != 9;
+        CallTracker.Call prev = calls.get(src);
         String name = StockMedia.text(rawName);
         String num = StockMedia.text(rawNumber);
         String who;
@@ -282,41 +278,113 @@ public final class PopupGuardService extends Service {
             } else {
                 who = StockPhoneBook.formatPhoneNumber(num);
             }
-        } else if (was && src.equals(callSource) && !callCaller.isEmpty()) {
-            who = callCaller;
+        } else if (prev != null && !prev.who.isEmpty()) {
+            who = prev.who;
         } else if ("블루투스".equals(src) && !btLastNumber.isEmpty()) {
             who = btLastNumber.equals(btResolvedNumber) && !btResolvedName.isEmpty()
                 ? btResolvedName : StockPhoneBook.formatPhoneNumber(btLastNumber);
         } else {
             who = "";
         }
-
-        String label = callLabelFor(codeVal);
-        callStateCode = codeVal;
-        callStateLabel = label.isEmpty() ? "통화 진행 중" : label;
-        callCaller = who;
-        callSource = src;
-        if (!was) {
-            callSessionSeq++;
-            callStartedAt = connected ? SystemClock.elapsedRealtime() : 0L;
-        } else if (!connected) {
-            callStartedAt = 0L;
-        } else if (callStartedAt == 0L) {
-            callStartedAt = SystemClock.elapsedRealtime();
-        }
-        callActive = true;
-        if (!was) MediaKeys.stopPopupCancel();
-
+        calls.update(src, codeVal, who, now);
+        publishCall("src=" + src);
         if ("블루투스".equals(src) && name.isEmpty() && !num.isEmpty()) {
             scheduleContactLookup(callSessionSeq, num);
         }
-
-        if (!was || prevCode != callStateCode || !prevCaller.equals(callCaller)
-                || !prevSource.equals(callSource) || prevStartedAt != callStartedAt) {
-            Log.i(TAG, "call state src=" + src + " code=" + callStateCode + " seq=" + callSessionSeq);
-            notifyCallStateUpdated();
-        }
     }
+
+    /** calls 의 현재 통화를 화면들이 읽는 값으로 옮기고, 바뀌었을 때만 알린다. */
+    private void publishCall(String why) {
+        boolean was = callActive;
+        CallTracker.Call c = calls.current();
+        if (c == null) {
+            mainHandler.removeCallbacks(callVerify);
+            callStateCode = 0;
+            callStateLabel = "";
+            callCaller = "";
+            callSource = "";
+            callStartedAt = 0L;
+            callActive = false;
+            if (was) {
+                Log.i(TAG, "call state ended " + why);
+                notifyCallStateUpdated();
+            }
+            return;
+        }
+        boolean changed = !was || callStateCode != c.code || !callCaller.equals(c.who)
+            || !callSource.equals(c.source) || callStartedAt != c.startedAt;
+        if (!changed) return;
+        String label = callLabelFor(c.code);
+        callStateCode = c.code;
+        callStateLabel = label.isEmpty() ? "통화 진행 중" : label;
+        callCaller = c.who;
+        callSource = c.source;
+        callStartedAt = c.startedAt;
+        if (!was) callSessionSeq++;
+        callActive = true;
+        if (!was) {
+            MediaKeys.stopPopupCancel();
+            mainHandler.removeCallbacks(callVerify);
+            mainHandler.postDelayed(callVerify, CALL_VERIFY_MS);
+        }
+        Log.i(TAG, "call state src=" + callSource + " code=" + callStateCode + " seq=" + callSessionSeq);
+        notifyCallStateUpdated();
+    }
+
+    private void onCarplayCallStatus(int status) {
+        if (status == 1 || status == 2) {
+            calls.carplayStarted();
+            return;
+        }
+        if (status != 0) return;
+        boolean ended;
+        synchronized (this) {
+            ended = calls.carplayFinished(SystemClock.elapsedRealtime());
+            if (ended) publishCall("src=Apple CarPlay via callstatus");
+        }
+        if (ended && callActive) mainHandler.postDelayed(dropStaleBluetoothCall, 2000L);
+    }
+
+    /** 카플레이 통화가 끝났는데 블루투스 통화만 남으면, 정말 통화 중인지 순정에 묻고 아니면 지운다. */
+    private final Runnable dropStaleBluetoothCall = new Runnable() {
+        @Override public void run() {
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() {
+                    if (destroyed || queryMobisCallCode() > 0 || isAudioModeInCall(PopupGuardService.this)) return;
+                    mainHandler.post(new Runnable() {
+                        @Override public void run() {
+                            if (!destroyed && "블루투스".equals(callSource)) applyCallState("블루투스", 0, "", "");
+                        }
+                    });
+                }
+            });
+        }
+    };
+
+    private static final long CALL_VERIFY_MS = 2500L;
+    /** 종료 방송을 놓쳐도 배너가 남지 않게 통화 중에만 확인한다(순정 조회는 작업 스레드에서). */
+    private final Runnable callVerify = new Runnable() {
+        @Override public void run() {
+            if (destroyed || !callActive) return;
+            MediaWork.HANDLER.post(new Runnable() {
+                @Override public void run() {
+                    final int bt = queryMobisCallCode();
+                    mainHandler.post(new Runnable() {
+                        @Override public void run() {
+                            if (destroyed || !callActive) return;
+                            synchronized (PopupGuardService.this) {
+                                if (calls.expireSilentCarplay(SystemClock.elapsedRealtime())) {
+                                    publishCall("src=Apple CarPlay via silence");
+                                }
+                                if (calls.bluetoothRead(bt)) publishCall("src=블루투스 via check");
+                            }
+                            if (callActive) mainHandler.postDelayed(callVerify, CALL_VERIFY_MS);
+                        }
+                    });
+                }
+            });
+        }
+    };
 
     private void handleHfpCallSetup(int setup, int numActive, int numHeld, String number, boolean activeHold) {
         if (setup >= 0) btLastSetupState = setup;
@@ -684,6 +752,12 @@ public final class PopupGuardService extends Service {
                 CustomKeyGuard.handleHomeBlockBroadcast(PopupGuardService.this, intent);
                 return;
             }
+            if (CARPLAY_CALL_STATUS.equals(action)) {
+                int status = intent.getIntExtra("status", -1);
+                Log.i(TAG, "carplay callstatus=" + status);
+                onCarplayCallStatus(status);
+                return;
+            }
             if (BT_CALL_STATE_CHANGED.equals(action)) {
                 int setup = intent.getIntExtra("android.bluetooth.profile.extra.STATE", -1);
                 boolean activeHold = intent.getBooleanExtra("ACTIVEHOLD", false);
@@ -954,6 +1028,7 @@ public final class PopupGuardService extends Service {
         filter.addAction("com.hkmc.phone.widgetupdate");
         filter.addAction("com.hkmc.carplay.call.widgetupdate");
         filter.addAction("com.hkmc.bluelink.call.widgetupdate");
+        filter.addAction(CARPLAY_CALL_STATUS);
         filter.addAction(PROJECTION_STATUS);
         filter.addAction(ProjectionState.ACTION_CARPLAY_USB_ATTACHED);
         filter.addAction(ProjectionState.ACTION_CARPLAY_USB_DETACHED);
@@ -967,6 +1042,7 @@ public final class PopupGuardService extends Service {
         for (String a : VOICE_START_ACTIONS) filter.addAction(a);
         for (String a : VOICE_END_ACTIONS) filter.addAction(a);
         liveInstance = this;
+        publishCall("service restart");   // 같은 프로세스에서 다시 켜졌으면 지난 통화 값을 비운다
         registerReceiver(receiver, filter);
         IntentFilter customFilter = new IntentFilter(CustomKeyGuard.ACTION_CUSTOM_SHORTCUT);
         customFilter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY - 1);

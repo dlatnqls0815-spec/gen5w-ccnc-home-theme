@@ -2408,7 +2408,8 @@ public class HomeActivity extends Activity {
     }
 
     private String buildPhoneScript() {
-        boolean guardActive = PopupGuardService.callActive;
+        // 감시 서비스가 켜져 있으면 그 값만 쓴다. 끝난 통화가 StockPhone 의 옛 값으로 되살아나지 않게.
+        boolean guardActive = PopupGuardService.isRunning() || PopupGuardService.callActive;
         String callState = guardActive ? PopupGuardService.callStateLabel : phone.callState();
         String caller = guardActive ? PopupGuardService.callCaller : phone.caller();
         String callSource = guardActive ? PopupGuardService.callSource : phone.callSource();
