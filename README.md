@@ -10,8 +10,8 @@
 *Next-gen ccNC Home Theme for Hyundai · Kia Gen5W — All Models Supported*
 
 [![카카오페이 후원하기](https://img.shields.io/badge/%E2%98%95_%EC%B9%B4%EC%B9%B4%EC%98%A4%ED%8E%98%EC%9D%B4_%ED%9B%84%EC%9B%90%ED%95%98%EA%B8%B0-KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.167-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
-[![한방 USB 받기](https://img.shields.io/badge/%F0%9F%8E%81_%ED%95%9C%EB%B0%A9_USB_%EB%B0%94%EB%A1%9C_%EB%B0%9B%EA%B8%B0-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.207-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![한방 USB 받기](https://img.shields.io/badge/%F0%9F%8E%81_%ED%95%9C%EB%B0%A9_USB_%EB%B0%94%EB%A1%9C_%EB%B0%9B%EA%B8%B0-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat)
 [![사진 설치 설명서](https://img.shields.io/badge/%F0%9F%93%B8_%EC%82%AC%EC%A7%84_%EC%84%A4%EC%B9%98_%EC%84%A4%EB%AA%85%EC%84%9C-%ED%95%9C%EB%B0%A9%EC%84%A4%EC%B9%98.md-0969da?style=for-the-badge)](docs/한방설치.md)
 
 </div>
@@ -31,18 +31,20 @@
 
 ---
 
-## ⬇️ 제일 쉬운 내려받기 & 한방 설치 (`v1.0.167` · 분할 모듈 `1.0.75`)
+## ⬇️ 제일 쉬운 내려받기 & 한방 설치 (`v1.0.207` · 분할 모듈 `1.0.91`)
 
-테마 + HMG 분할 위젯(자동 포함) + 전국 2D 홈 지도팩 + 전국 주차장 자료를 **USB 1개로 한 번에** 설치할 수 있습니다.
+테마 + HMG 분할 위젯(`1.0.91` 자동 포함) + 전국 2D 홈 지도팩 + 전국 주차장 자료를 **USB 1개로 한 번에** 설치할 수 있습니다.
 
-> **✨ `1.0.155~1.0.167` 설치가 더 쉬워졌어요!**
+> **✨ `1.0.167 → 1.0.207` 핵심 개선 한눈에 보기!**
 >
-> - **HMG-API 차량은 이제 `88_ccNC_Theme` 하나만 설치하면 됩니다.** HMG 분할 위젯(`1.0.75`) 설치와 차종별 훅 지도 구성까지 자동으로 함께 처리됩니다(HMG-API가 없는 차·261103/V040 차량도 홈 테마와 자체 분할 화면을 그대로 쓸 수 있습니다).
-> - **업데이트 시 2D 지도 유지 + 권한 누락 자동 복구(`1.0.167`)**: 이미 2D 지도가 차에 저장되어 있다면 `Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`만 설치해도 지도가 유지되며, 설치 직후 저장소 권한이 누락되어 지도가 안 뜨던 문제를 자동 방지합니다.
+> - **홈 좌우 스와이프 · 상세 전환 · 홈/내비 진입 60fps 초고속 최적화 (`1.0.191~1.0.206`)**: 홈 화면 스와이프·공조 팝업·미디어/설정 전환을 순수 네이티브 60fps로 바꾸고, 홈 복귀·내비 진입 시간과 분할화면 잔류를 대폭 줄였습니다.
+> - **에르고 모션 시트 · 공기청정 · 무중력 시트 순정 팝업 우측 상단 배너 통일 (`1.0.178~1.0.200`)**
+> - **Apple CarPlay · Android Auto 대폭 강화 (`1.0.179~1.0.198`)**: CarPlay 홈 카드 연동, 상단 곡 바뀜 팝업·바로 진입, 통화 배너 잔류 해결.
+> - **전기차(EV) 배터리 · 가솔린(ICE) 평균연비 · HEV 회생제동 브레이크등 즉시 점등 (`1.0.179~1.0.207`)**
 
 ### 👍 방법 1. 한방 도구로 자동 만들기 (초보자 추천 · 제일 쉬움)
-1. 👉 [**`Make-K8-USB.bat` 바로 내려받기**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
-2. 빈 공간 **400MB 이상 FAT32 USB**를 PC에 꽂고 `Make-K8-USB.bat` **더블클릭** → **`Y`** 입력 *(약 178MB 자동 다운로드 후 USB 구성, 기존 `NEMESIS.data` 자동 백업)*
+1. 👉 [**`Make-K8-USB.bat` 바로 내려받기**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat)
+2. 빈 공간 **400MB 이상 FAT32 USB**를 PC에 꽂고 `Make-K8-USB.bat` **더블클릭** → **`Y`** 입력 *(약 180MB 자동 다운로드 후 USB 구성, 기존 `NEMESIS.data` 자동 백업)*
    - *"Windows의 PC 보호" 파란 창이 뜨면 **추가 정보 → 실행***
 3. 차를 **P단**에 두고 USB 연결 → **NEMESIS → `Package Store` → `USB`** → **`88_ccNC_Theme`** 설치 → **시동 껐다 켜기**!
    - 홈 2D 지도는 `설정 › ccNC 테마 설정 › 홈·대기 화면 › 홈 카드 › 홈 지도 직접 그리기`를 한 번 켜면 1~2분 복사 후 완료!
@@ -53,18 +55,51 @@
 
 | 파일 | 추천 대상 | 바로 받기 |
 |---|---|---|
-| **`Make-K8-USB.bat`** | **초보자 원클릭** (더블클릭으로 한방 USB 자동 생성) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat) |
-| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip`** | **한방 묶음** (테마 `1.0.167` + HMG 분할 `1.0.75` + 전국 2D 지도 + 주차장, 약 179MB — USB 맨 바깥에 풀기) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`** | **테마만 업데이트** (HMG 분할 `1.0.75` 내장 · 이미 지도가 저장된 차 또는 2D 지도 미사용 시) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip`** | **HMG 분할 위젯만 별도** (수동 설치용, HMG-API 1.0.2+ 필요) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip) |
-| **`k8home-1.0.167.apk`** | 테마 앱 단독 APK (`versionCode 396`) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/k8home-1.0.167.apk) |
+| **`Make-K8-USB.bat`** | **초보자 원클릭** (더블클릭으로 한방 USB 자동 생성) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.207-USB.zip`** | **한방 묶음** (테마 `1.0.207` + HMG 분할 `1.0.91` + 전국 2D 지도 + 주차장, 약 180MB — USB 맨 바깥에 풀기) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Gen5W-ccNC-AllInOne-NEMESIS-1.0.207-USB.zip) |
+| **`Gen5W-ccNC-Home-NEMESIS-1.0.207-USB.zip`** | **테마만 업데이트** (HMG 분할 `1.0.91` 내장 · 이미 지도가 저장된 차 또는 2D 지도 미사용 시) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Gen5W-ccNC-Home-NEMESIS-1.0.207-USB.zip) |
+| **`k8home-1.0.207.apk`** | 테마 앱 단독 APK (`versionCode 436`) | [**다운로드**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/k8home-1.0.207.apk) |
 | **최신 정식 릴리스 페이지** | 공유용 주소 (항상 최신 정식 버전으로 연결) | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
 
 > **업데이트해도 설정 유지**: 홈 배치·선택한 테마·주/야간·언어·옵션 스위치 등은 앱 외부에 자동 백업되어 NEMESIS 업데이트 후에도 그대로 복원됩니다.
 
 ---
 
-## 🆕 이전 메인(`v1.0.141`)에서 크게 바뀐 점 (`v1.0.167` · 쉬운 요약)
+## 🆕 이전 메인(`v1.0.167`)에서 크게 바뀐 점 (`v1.0.207` · 쉬운 요약)
+
+### 1. 🚀 홈 좌우 스와이프 · 공조 팝업 · 홈↔내비/상세 전환 60fps 초고속 최적화 (`1.0.191~1.0.206`)
+- **부드러운 60fps 홈 스와이프 (`1.0.204~1.0.205`)**: 홈↔앱스↔대기화면 좌우 스와이프를 순수 Android 네이티브 60fps로 전환해 버벅임을 대폭 줄였습니다. 연속 스와이프와 착지 직후 바로 타일을 눌러도 입력이 씹히지 않습니다.
+- **미디어·설정↔홈 60fps 페이드 전환 & 네이티브 공조 창 (`1.0.191 · 1.0.205`)**: 화면 아래에서 위로 쓸어올리는 공조 팝업을 순수 네이티브 뷰로 바꿔 렉 없이 즉시 열리며, 미디어·설정에서 홈으로 나올 때의 끊김도 크게 줄었습니다.
+- **홈 진입·내비 진입 2~4배 단축 & 분할화면 잔류 해결 (`1.0.203 · 1.0.206`, 분할 `1.0.91`)**: 내비에서 홈으로 돌아올 때 분할화면이 남던 현상을 0.18초 이내로 잡았고, 홈/내비 왕복 시 15초 웜 스탠바이로 하단바·분할이 훨씬 빠르게 뜹니다.
+
+| 60fps 네이티브 홈 스와이프 & 2D 지도 (시티팝) | 앱스 화면 (전용 `K8UiSans` 글꼴 · 1px 테두리 정렬) |
+| :---: | :---: |
+| ![홈 2D 지도와 60fps 스와이프](demo/v207_home_citypop.png) | ![앱스 화면](demo/v207_apps1.png) |
+
+| 네이티브 HWUI 공조 팝업 (`1.0.191+`) | 분할 차량 상태 — 브레이크등 · 공기압 · EV/HEV (`1.0.207`) |
+| :---: | :---: |
+| ![네이티브 공조 팝업](demo/v207_climate_native.png) | ![분할 차량 상태 브레이크등](demo/v207_vehicle_brake.png) |
+
+### 2. 🛡️ 순정 팝업(에르고 시트 · 공기청정 · 터널 공조 · 무중력 시트) 우측 상단 배너 통일 (`1.0.178 · 1.0.187~1.0.200`)
+- 내비·홈 화면을 크게 가리던 에르고 모션 시트, 공기청정, 터널 외부 공기 차단, 릴렉션/무중력 시트 순정 팝업을 0ms로 가리고 깔끔한 ccNC 우측 상단 배너로 통일했습니다.
+
+### 3. 🍎 Apple CarPlay · Android Auto 연동 대폭 강화 (`1.0.178~1.0.198`)
+- **Apple CarPlay 홈 카드 전환·진입 지원 (`1.0.183`)** 및 상단 고정, 곡 바뀜 시 우측 상단 팝업 알림과 바로 진입 기능 추가(`1.0.179 · 1.0.194`).
+- **내비 화면 AA/분할 동작 선택 (`1.0.179`)**: 안드로이드 오토 사용 시 분할화면을 유지할지 닫을지 설정에서 고를 수 있습니다.
+- **CarPlay 통화 배너 오표시·통화 종료 후 배너 잔류 해결 (`1.0.181 · 1.0.198`)**.
+
+### 4. ⚡ 전기차(EV) · 가솔린(ICE) · 하이브리드(HEV) 전차종 차량 정보 완성 (`1.0.179~1.0.207`)
+- **분할화면 브레이크등 HEV 회생제동 즉시 점등 (`1.0.207`)**: 기존 실린더 유압 센서만 쓰던 방식에 CAN-FD 페달 스위치(`ESC_03 DriverBraking`)를 읽기 전용으로 결합해, 하이브리드 회생제동·가벼운 제동에서도 브레이크등이 바로 켜지고 오토홀드·P단 오점등 차단(`1.0.181`)까지 함께 유지합니다.
+- **전기차(EV) 배터리 잔량(SOC%)·주행가능거리 표시 (`1.0.179 · 1.0.185`)** 및 **가솔린/디젤(ICE) 평균연비·주행가능거리 복구 (`1.0.180`)**.
+- **타이어 공기압 정차 중 유지 & 미지원 차종 칸 자동 숨김 (`1.0.195 · 1.0.201`)** 및 공기압 겹침 수정(`1.0.186`).
+- **DMB 방송국 로고·바로가기·타일 (`1.0.183`)**, **차량 내장 사진 선택기 (`1.0.179`)**, **하단 위로 스와이프 공조 팝업 ON/OFF 설정 (`1.0.181`)**, **순정 홈 버튼 먹통 복구 (`1.0.186`)**, **NEMESIS 1.18 HMG-API 자동 복구 (`1.0.181`)**.
+
+### 5. 🗺️ 홈 2D 지도 주행라인 · 축척 · 시인성 보강 (`1.0.190~1.0.196`)
+- 순정 ccNC 스타일 주행라인과 오른쪽 축척 배치, 교차로 근거리 확대, 긴 안내 문구 연속 흐름을 적용했습니다.
+
+---
+
+## 📌 이전 메인(`v1.0.141` → `v1.0.167`) 주요 변경점
 
 ### 1. 🛞 분할화면 차량정보 — 타이어 공기압 1.8배 확대 & 평균 연비 정확도 수정 (`1.0.163` · `1.0.167`)
 - **공기압 표시 대폭 확대**: 주행 중 한눈에 읽히도록 타이어 공기압 숫자를 약 **1.8배** 키웠고(배지 `50×38 → 66×58`, 글자 `20 → 36`), 저압 경고 바퀴는 칸 전체를 주황색으로 강조합니다(한/영/스페인어·주야간·문 11곳 열림 조합 540건 겹침 0건).

@@ -9,8 +9,8 @@
 **Tema de inicio ccNC de nueva generación para Hyundai · Kia Gen5W (1920×720 y 8 pulgadas 1280×720) — Todos los modelos compatibles**
 
 [![Apoyar con KakaoPay](https://img.shields.io/badge/%E2%98%95_Apoyar_con_KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.167-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
-[![USB Todo en Uno](https://img.shields.io/badge/%F0%9F%8E%81_USB_Todo_en_Uno-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.207-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![USB Todo en Uno](https://img.shields.io/badge/%F0%9F%8E%81_USB_Todo_en_Uno-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat)
 [![Guía con fotos](https://img.shields.io/badge/%F0%9F%93%B8_Gu%C3%ADa_con_fotos-INSTALL__ES.md-0969da?style=for-the-badge)](docs/INSTALL_ES.md)
 
 </div>
@@ -30,12 +30,12 @@
 
 ---
 
-## ⬇️ Descarga más fácil e instalación Todo en Uno (`v1.0.167` · Módulo dividido `1.0.75`)
+## ⬇️ Descarga más fácil e instalación Todo en Uno (`v1.0.207` · Módulo dividido `1.0.91`)
 
-Instala el tema de inicio + widgets divididos HMG integrados (`1.0.75`) + mapa 2D y aparcamientos de Corea **todo a la vez desde una sola memoria USB**.
+Instala el tema de inicio + widgets divididos HMG integrados (`1.0.91`) + mapa 2D y aparcamientos de Corea **todo a la vez desde una sola memoria USB**.
 
 ### 👍 Opción 1. Creador USB en 1 clic (Recomendado · Lo más fácil)
-1. 👉 [**Descargar `Make-K8-USB.bat`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
+1. 👉 [**Descargar `Make-K8-USB.bat`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat)
 2. Conecta una memoria **USB FAT32 (400MB+ libres)** a tu PC con Windows, haz **doble clic en `Make-K8-USB.bat`** y pulsa **`Y`**.
 3. Con el coche en **P (Parking)**, conecta el USB → **NEMESIS → `Package Store` → `USB`** → instala **`88_ccNC_Theme`** → **apaga y vuelve a encender el vehículo**!
 
@@ -45,16 +45,22 @@ Instala el tema de inicio + widgets divididos HMG integrados (`1.0.75`) + mapa 2
 
 | Archivo | Ideal para | Enlace directo |
 |---|---|---|
-| **`Make-K8-USB.bat`** | **Creador USB en 1 clic** | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat) |
-| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip`** | **Paquete Todo en Uno** (Tema `1.0.167` + HMG Split `1.0.75` + Mapa 2D y aparcamientos, ~179MB) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`** | **Solo actualización del tema** (incluye HMG Split `1.0.75`; conserva el mapa guardado) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip`** | **Solo widgets divididos HMG** (complemento opcional, HMG-API 1.0.2+) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip) |
-| **`k8home-1.0.167.apk`** | APK independiente del tema (`versionCode 396`) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/k8home-1.0.167.apk) |
+| **`Make-K8-USB.bat`** | **Creador USB en 1 clic** | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.207-USB.zip`** | **Paquete Todo en Uno** (Tema `1.0.207` + HMG Split `1.0.91` + Mapa 2D y aparcamientos, ~180MB) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Gen5W-ccNC-AllInOne-NEMESIS-1.0.207-USB.zip) |
+| **`Gen5W-ccNC-Home-NEMESIS-1.0.207-USB.zip`** | **Solo actualización del tema** (incluye HMG Split `1.0.91`; conserva el mapa guardado) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Gen5W-ccNC-Home-NEMESIS-1.0.207-USB.zip) |
+| **`k8home-1.0.207.apk`** | APK independiente del tema (`versionCode 436`) | [**Descargar**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/k8home-1.0.207.apk) |
 | **Última versión oficial** | Enlace permanente | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
 
 ---
 
-## 🆕 Novedades desde `v1.0.141` (`v1.0.167`)
+## 🆕 Novedades desde `v1.0.167` (`v1.0.207` · Split `1.0.91`)
+
+- **Deslizamiento 60fps nativo, panel de clima HWUI y transición rápida Inicio↔Navegación (`1.0.191~1.0.206`)**: Fluidez 60fps real, cero toques perdidos, retorno al inicio 2–4× más rápido y sin residuos de pantalla dividida (`Split 1.0.91`).
+- **Banners ccNC superiores para avisos nativos (`1.0.178 · 1.0.187~1.0.200`)**: Asiento Ergo Motion, purificador de aire, túnel y asiento relajación unificados en banners superiores.
+- **Mejoras en Apple CarPlay y Android Auto (`1.0.179~1.0.198`)**: Tarjeta CarPlay en inicio, avisos de canción en la parte superior y corrección de banners de llamada (`#38`).
+- **Estado del vehículo EV/ICE/HEV (`1.0.179~1.0.207`)**: Batería EV (SOC%), consumo medio ICE, luz de freno instantánea en frenado regenerativo HEV (`ESC_03 DriverBraking` + presión hidráulica, `1.0.207`) y filtro de ruido en P (`1.0.181`).
+
+## 📌 Novedades anteriores (`v1.0.141` → `v1.0.167`)
 
 - **Presión de neumáticos 1.8× más grande y consumo medio corregido (`1.0.163` · `1.0.167`)**: Insignias ampliadas (`50×38 → 66×58`, números `20 → 36`), alerta naranja completa por baja presión y lectura TPMS/consumo híbrido corregida.
 - **Nuevo tema `Initial D Manga` (`1.0.161`)**: Tema nocturno con tacómetro 4A-GE y marcador AE86.

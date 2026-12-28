@@ -9,8 +9,8 @@
 **Next-gen ccNC Home Theme for Hyundai · Kia Gen5W (1920×720 & 8-inch 1280×720) — All Models Supported**
 
 [![Support via KakaoPay](https://img.shields.io/badge/%E2%98%95_Support_via_KakaoPay-FFCD00?style=for-the-badge&logoColor=191919)](https://qr.kakaopay.com/FMm9YAeVZ)
-[![Latest Release](https://img.shields.io/badge/Release-v1.0.167-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
-[![One-Shot USB](https://img.shields.io/badge/%F0%9F%8E%81_One--Shot_USB-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
+[![Latest Release](https://img.shields.io/badge/Release-v1.0.207-2fae9c?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest)
+[![One-Shot USB](https://img.shields.io/badge/%F0%9F%8E%81_One--Shot_USB-Make--K8--USB.bat-1f6feb?style=for-the-badge)](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat)
 [![Photo Install Guide](https://img.shields.io/badge/%F0%9F%93%B8_Photo_Install_Guide-INSTALL__EN.md-0969da?style=for-the-badge)](docs/INSTALL_EN.md)
 
 </div>
@@ -30,18 +30,13 @@
 
 ---
 
-## ⬇️ Easiest Download & One-Shot USB Install (`v1.0.167` · Split Module `1.0.75`)
+## ⬇️ Easiest Download & One-Shot USB Install (`v1.0.207` · Split Module `1.0.91`)
 
-Install the Home Theme + bundled HMG Split Widgets (`1.0.75`) + Korea offline 2D Home Map & Parking Pack **all at once using a single USB drive**.
-
-> **What's easier in `1.0.167`**
->
-> - **Single-package install for HMG-API cars**: Installing `88_ccNC_Theme` automatically installs and maps the HMG Split Widgets (`1.0.75`). Cars without HMG-API (or on 261103/V040) automatically use the theme's built-in split panel.
-> - **Update-safe 2D map storage**: Fixed the Android 4.4 post-update storage permission race (`postinstall` cleanup + `StorageGuard` one-time recovery) so shared maps and USB map updates load reliably right after installing.
+Install the Home Theme + bundled HMG Split Widgets (`1.0.91`) + Korea offline 2D Home Map & Parking Pack **all at once using a single USB drive**.
 
 ### 👍 Option 1. One-Click USB Maker (Recommended · Easiest)
-1. 👉 [**Download `Make-K8-USB.bat`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat)
-2. Plug a **FAT32 USB drive (400MB+ free)** into a Windows PC, **double-click `Make-K8-USB.bat`**, and press **`Y`** *(downloads ~179MB automatically, sets up the USB, and backs up any existing `NEMESIS.data`)*.
+1. 👉 [**Download `Make-K8-USB.bat`**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat)
+2. Plug a **FAT32 USB drive (400MB+ free)** into a Windows PC, **double-click `Make-K8-USB.bat`**, and press **`Y`** *(downloads ~180MB automatically, sets up the USB, and backs up any existing `NEMESIS.data`)*.
    - *If Windows SmartScreen pops up, click **More info → Run anyway**.*
 3. With the car in **P (Park)**, plug in the USB → **NEMESIS → `Package Store` → `USB`** → install **`88_ccNC_Theme`** → **restart the vehicle ignition**!
    - *(Korea only)* Enable the offline 2D map once via `Settings › ccNC Theme Settings › Home Card › Draw 2D Home Map` (1–2 min one-time copy).
@@ -52,18 +47,24 @@ Install the Home Theme + bundled HMG Split Widgets (`1.0.75`) + Korea offline 2D
 
 | File | Best For | Direct Link |
 |---|---|---|
-| **`Make-K8-USB.bat`** | **Easiest 1-click USB creator** (auto-downloads & prepares the All-in-One USB) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Make-K8-USB.bat) |
-| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip`** | **All-in-One Bundle** (Theme `1.0.167` + HMG Split `1.0.75` + Korea 2D Map & Parking, ~179MB — extract to USB root) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-AllInOne-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip`** | **Home Theme Update Only** (includes HMG Split `1.0.75`; keeps saved 2D map) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Home-NEMESIS-1.0.167-USB.zip) |
-| **`Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip`** | **HMG Split Widgets Only** (standalone optional add-on, requires HMG-API 1.0.2+) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/Gen5W-ccNC-Split-Optional-NEMESIS-1.0.75-USB.zip) |
-| **`k8home-1.0.167.apk`** | Standalone Theme APK (`versionCode 396`) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.167/k8home-1.0.167.apk) |
+| **`Make-K8-USB.bat`** | **Easiest 1-click USB creator** (auto-downloads & prepares the All-in-One USB) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Make-K8-USB.bat) |
+| **`Gen5W-ccNC-AllInOne-NEMESIS-1.0.207-USB.zip`** | **All-in-One Bundle** (Theme `1.0.207` + HMG Split `1.0.91` + Korea 2D Map & Parking, ~180MB — extract to USB root) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Gen5W-ccNC-AllInOne-NEMESIS-1.0.207-USB.zip) |
+| **`Gen5W-ccNC-Home-NEMESIS-1.0.207-USB.zip`** | **Home Theme Update Only** (includes HMG Split `1.0.91`; keeps saved 2D map) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/Gen5W-ccNC-Home-NEMESIS-1.0.207-USB.zip) |
+| **`k8home-1.0.207.apk`** | Standalone Theme APK (`versionCode 436`) | [**Download**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/download/v1.0.207/k8home-1.0.207.apk) |
 | **Latest Official Release** | Permanent share link (always points to the newest official release) | [**Releases · Latest**](https://github.com/dlatnqls0815-spec/gen5w-ccnc-home-theme/releases/latest) |
 
 > **Settings Preserved Across Updates**: Home layout, selected theme, Day/Night mode, language, and option toggles are automatically backed up outside the app and restored after every NEMESIS update.
 
 ---
 
-## 🆕 What's New Since `v1.0.141` (`v1.0.167`)
+## 🆕 What's New Since `v1.0.167` (`v1.0.207` · Split `1.0.91`)
+
+- **Native 60fps Home Swipe, Climate Sheet & Detail Transitions (`1.0.191~1.0.206`)**: Replaced sluggish WebView swipes/sheets with pure Android HWUI 60fps overlays (`HomeSwipeOverlay`, `DetailTransitionCover`, `ClimateNativeSheetView`), zero tap loss during landing, 2–4× faster Home↔Navigation entry with 15s warm standby, and zero split-screen leftovers on Home return (`Split 1.0.91`).
+- **Unified Top-Right ccNC Banners for Stock Popups (`1.0.178 · 1.0.187~1.0.200`)**: Replaces intrusive Ergo Motion Seat, Air Purifier, Tunnel Recirculation, and Relaxation Seat stock popups at 0ms with clean top-right ccNC banners.
+- **Apple CarPlay & Android Auto Enhancements (`1.0.179~1.0.198`)**: CarPlay home card support, track-change top popups with direct launch, configurable Navi/AA split behavior, and fixed stale CarPlay call banners (`#38`).
+- **EV / ICE / HEV Full Vehicle Status (`1.0.179~1.0.207`)**: EV battery SOC% & range, ICE average fuel economy & DTE, HEV regenerative braking lamp fix via read-only CAN-FD `ESC_03 DriverBraking` + hydraulic pressure (`1.0.207`) with P-gear noise rejection (`1.0.181`), persistent parked TPMS / auto-hide for non-TPMS cars, DMB logos, built-in photo picker, and `K8UiSans` font.
+
+## 📌 Earlier Changes (`v1.0.141` → `v1.0.167`)
 
 - **1.8× Larger Split Tire Pressure & Fixed Fuel Economy (`1.0.163` · `1.0.167`)**: Enlarged all four tire pressure badges (`50×38 → 66×58`, digits `20 → 36`) with full-orange low-pressure highlights (540 combinations, 0 overlaps), plus fixed CAN-FD/TPMS11 tire pressure reading and hybrid average fuel economy.
 - **New `Initial D Manga` Theme (`1.0.161`)**: Night-only manga theme with 4A-GE tachometer and AE86 map marker.

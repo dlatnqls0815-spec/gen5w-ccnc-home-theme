@@ -16,6 +16,7 @@ package io.github.k8home;
 final class TirePressure {
     static final int CAN_ID = 0x03A1;
     static final int CAN_ID_OLD = 0x0593;
+    static final int CAN_ID_ESC03_2 = 0x0177;          // CAN-FD ESC_03_20ms_2 (BO_ 373 TCS bytes 8..15)
     private static final int OLD_LEN = 6;
     private static final int OLD_NORMAL_MIN = 28;      // 경고도 없는데 네 바퀴가 모두 이보다 낮으면 psi 가 아니다(예: bar x10)
     private static final int RECORD = 10;              // getOneTimeServiceData: [ID 상위][ID 하위][데이터 8]
@@ -119,6 +120,29 @@ final class TirePressure {
             case 303: return 0x0118;   // 플러그인 하이브리드
             case 307: return 0x00de;   // 전기차
             default: return 0x00fc;    // 268 = 하이브리드
+        }
+    }
+
+    /**
+     * 1.0.207: 순정 묶음에서 CAN-FD ESC_03_20ms_2(0x0177)가 확인된 차종에 한해
+     * @hscan_mux 의 fn 번호를 돌려준다(펌웨어 CanGEN3*Message 변환표). 확인되지 않은 차종은 -1.
+     */
+    static int tcsMuxCode(byte[] all) {
+        if (all == null || all.length == 0 || all.length % RECORD != 0) return -1;
+        boolean hasEsc03 = false;
+        for (int i = 0; i < all.length; i += RECORD) {
+            if ((((all[i] & 0xff) << 8) | (all[i + 1] & 0xff)) == CAN_ID_ESC03_2) {
+                hasEsc03 = true;
+                break;
+            }
+        }
+        if (!hasEsc03) return -1;
+        switch (all.length / RECORD) {
+            case 211: return 0x0077;   // CanGEN3General (휘발유·디젤·LPG)
+            case 268: return 0x0084;   // CanGEN3Hev (하이브리드)
+            case 303: return 0x0098;   // CanGEN3Phev (플러그인 하이브리드)
+            case 307: return 0x0089;   // CanGEN3Ev (전기차)
+            default: return -1;
         }
     }
 

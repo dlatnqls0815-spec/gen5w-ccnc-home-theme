@@ -118,6 +118,45 @@ public final class TpmsParserTest {
         check(StockHybrid.kmPerLiterX10(158, 0) == 158 && StockHybrid.kmPerLiterX10(63, 1) == 159
                 && StockHybrid.kmPerLiterX10(370, 2) == 157 && StockHybrid.kmPerLiterX10(446, 3) == 158, "economy units");
         check(StockHybrid.kmPerLiterX10(1023, 0) == 0 && StockHybrid.kmPerLiterX10(0, 0) == 0 && StockHybrid.kmPerLiterX10(158, 9) == 0, "economy none");
+
+        // 1.0.207: CAN-FD ESC_03_20ms_2(0x0177) DriverBraking(bit 81 = byte2 & 0x02) 판정 및 유압 결합
+        byte[] hev268 = new byte[2680]; hev268[0] = 0x01; hev268[1] = 0x77;
+        byte[] ice211 = new byte[2110]; ice211[10] = 0x01; ice211[11] = 0x77;
+        byte[] phev303 = new byte[3030]; phev303[20] = 0x01; phev303[21] = 0x77;
+        byte[] ev307 = new byte[3070]; ev307[30] = 0x01; ev307[31] = 0x77;
+        check(TirePressure.tcsMuxCode(hev268) == 0x0084, "tcs mux hev");
+        check(TirePressure.tcsMuxCode(ice211) == 0x0077, "tcs mux ice");
+        check(TirePressure.tcsMuxCode(phev303) == 0x0098, "tcs mux phev");
+        check(TirePressure.tcsMuxCode(ev307) == 0x0089, "tcs mux ev");
+        check(TirePressure.tcsMuxCode(new byte[2680]) == -1, "tcs mux requires 0x0177");
+        check(TirePressure.tcsMuxCode(new byte[613]) == -1 && TirePressure.tcsMuxCode(null) == -1, "tcs mux legacy/null");
+
+        StockBody.HscanLampParser bp = new StockBody.HscanLampParser();
+        f = frame(new int[][] {{0x84, 0x01, 0x05, 0x16, 0, 1, 0, 0, 0}});
+        bp.feed(f, f.length);
+        check(!bp.tcsSeen && bp.tcsBrake == -1, "tcs ignored when tcsCode=-1");
+        bp.tcsCode = 0x0084;
+        // K8 HEV 실차 4-can.txt 값: 01 05 16 00 01 00 00 00 (DriverBraking=1, DriverBrakingLowSens=1)
+        bp.feed(f, f.length);
+        check(bp.tcsSeen && bp.brakeDirty && bp.tcsBrake == 1 && bp.tcsByte2 == 0x16, "k8 real brake ON");
+        bp.tcsSeen = false; bp.brakeDirty = false;
+        // 페달 뗌(bit1=0): 01 05 04 00 01 00 00 00
+        f = frame(new int[][] {{0x84, 0x01, 0x05, 0x04, 0, 1, 0, 0, 0}});
+        bp.feed(f, f.length);
+        check(bp.tcsSeen && bp.brakeDirty && bp.tcsBrake == 0 && bp.tcsByte2 == 0x04, "brake OFF");
+        bp.tcsSeen = false; bp.brakeDirty = false;
+        // 같은 값 반복 시 brakeDirty=false, tcsSeen=true (staleness 갱신용)
+        bp.feed(f, f.length);
+        check(bp.tcsSeen && !bp.brakeDirty && bp.tcsBrake == 0, "brake steady touch");
+
+        // combineBrakeState: 회생제동(press=0,tcs=1->1), 오토홀드(press=1,tcs=0->1), P단 대기(press=0,tcs=0->0), 구형차(tcs=-1)
+        check(StockBody.combineBrakeState(0, 1) == 1, "hev regen brake ON");
+        check(StockBody.combineBrakeState(1, 0) == 1, "autohold brake ON");
+        check(StockBody.combineBrakeState(1, 1) == 1, "both ON");
+        check(StockBody.combineBrakeState(0, 0) == 0, "both OFF");
+        check(StockBody.combineBrakeState(0, -1) == 0 && StockBody.combineBrakeState(1, -1) == 1, "legacy fallback");
+        check(StockBody.combineBrakeState(-1, 1) == 1 && StockBody.combineBrakeState(-1, 0) == 0, "tcs-only");
+        check(StockBody.combineBrakeState(-1, -1) == -1, "both unknown");
         System.out.println("TPMS_PARSER_OK " + checks);
     }
 }

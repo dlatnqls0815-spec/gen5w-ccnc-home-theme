@@ -76,6 +76,7 @@ final class StockBody {
     private volatile boolean tireFromService;
     private Method serviceData, instantEconomy, economy10s, distanceEmpty;
     private volatile int muxTpms = -1;   // 차종을 확인하기 전에는 mux 공기압을 쓰지 않는다
+    private volatile int muxTcs = -1;    // 1.0.207: CAN-FD ESC_03_20ms_2(0x0177) 확인 시 @hscan_mux fn 번호
     private String tireLogged = "";
     /** 1.0.195: 이 차에서 공기압을 실제로 받은 적이 있는지. 센서가 자는 시동 직후에도 분할화면 공기압 칸이 나왔다 사라지지 않게 저장한다. */
     private static final String CAPS_PREFS = "vehicle_caps";
@@ -93,6 +94,11 @@ final class StockBody {
     private volatile Object hscan;
     private Method fuelLevel, odometer, startOdometer, engineRunTime;
     private volatile Method cylinderPressure;
+    private int pressureBrake = -1;
+    private int hscanBrake = -1;
+    private long hscanBrakeAt;
+    private int tcsByte2 = -1;
+    private float lastPressure = -1f;
     private int brake = -1;
     private boolean hscanWarned;
     private double odo = -1, trip = -1, hscanTrip = -1, econ = -1, econNow = -1, econ10s = -1, econTrip = -1;
@@ -177,6 +183,20 @@ final class StockBody {
     static final float BRAKE_ON_PARK_BAR = 3.5f;
     static final float BRAKE_OFF_PARK_BAR = 1.5f;
     static final int BRAKE_DEBOUNCE_PARK = 3;
+    static final long HSCAN_BRAKE_STALE_MS = 1500L;
+
+    /**
+     * 1.0.207: CAN-FD 페달 스위치(ESC_03_20ms_2 DriverBraking)와 마스터 실린더 유압(filterBrakePressure)을 결합한다.
+     * - HEV/EV 회생제동 구간: 유압이 0~1.4 bar 여도 페달 스위치(canSwitchState==1)로 즉시 점등
+     * - 오토홀드(정차 중 발 뗌): 페달 스위치는 0 이지만 유압 유지(pressureState==1)로 계속 점등
+     * - 주차 P단 노이즈: 페달 스위치는 0, 유압은 3.5 bar 미만 필터링 → 오점등 차단
+     * - 구형 CAN 차종(canSwitchState==-1): 기존 유압 판정만 사용
+     */
+    static int combineBrakeState(int pressureState, int canSwitchState) {
+        if (canSwitchState == 1 || pressureState == 1) return 1;
+        if (canSwitchState == 0 || pressureState == 0) return 0;
+        return -1;
+    }
 
     static int filterBrakePressure(float pressure, boolean parked, int prevState, int[] onStreak) {
         if (Float.isNaN(pressure) || Float.isInfinite(pressure) || pressure < 0f || pressure > 300f) {
@@ -220,13 +240,24 @@ final class StockBody {
                         try { pressure = ((Number) m.invoke(h)).floatValue(); }
                         catch (Exception ignored) { }
                     }
+                    long now = android.os.SystemClock.elapsedRealtime();
                     boolean diff;
+                    String logLine = null;
                     synchronized (lock) {
                         boolean parked = park == 1 || gearP == 1;
-                        int state = filterBrakePressure(pressure, parked, brake, onStreak);
+                        pressureBrake = filterBrakePressure(pressure, parked, pressureBrake, onStreak);
+                        lastPressure = pressure;
+                        if (hscanBrake >= 0 && now - hscanBrakeAt > HSCAN_BRAKE_STALE_MS) {
+                            hscanBrake = -1;
+                        }
+                        int state = combineBrakeState(pressureBrake, hscanBrake);
                         diff = brake != state;
-                        brake = state;
+                        if (diff) {
+                            brake = state;
+                            logLine = formatBrakeDiag(brake, pressureBrake, pressure, hscanBrake, tcsByte2, parked);
+                        }
                     }
+                    if (logLine != null) Log.i(TAG, logLine);
                     if (diff && active) notifyIfChanged();
                     if (!active) break;
                     try { Thread.sleep(brakeSleepMs(ready)); } catch (InterruptedException ignored) { break; }
@@ -363,7 +394,8 @@ final class StockBody {
                 if (tire.known()) o.put("tireUnit", "psi");
                 if (tireSeen) o.put("tireSeen", true);
                 o.put("tireUnitRaw", tireUnitRaw);
-                o.put("brake", brake); // 실린더 압력 유무. 주차 브레이크·제동등 전구 상태와 별개.
+                o.put("brake", brake); // 1.0.207: CAN-FD 페달 스위치(ESC_03 DriverBraking) + 유압 실린더(getCylPrsrVal) 결합.
+                o.put("hscanBrake", hscanBrake);
                 o.put("tmuRatio", tmuRatio);
                 o.put("nodeFuel", nodeFuel);
                 o.put("clusterFuel", clusterFuel);
@@ -448,6 +480,53 @@ final class StockBody {
         if (diff) kick();
     }
 
+    private static String formatBrakeDiag(int combined, int pressState, float pressure, int tcsState, int b2, boolean parked) {
+        String bar = (pressure >= 0f && pressure <= 300f && !Float.isNaN(pressure) && !Float.isInfinite(pressure))
+                ? String.valueOf(Math.round(pressure * 10f) / 10f) : "-1";
+        String b2Hex = b2 >= 0 ? ("(0x" + Integer.toHexString(b2) + ")") : "";
+        return "brake=" + combined + " press=" + pressState + "(" + bar + "bar) tcs=" + tcsState + b2Hex
+                + " parked=" + (parked ? 1 : 0);
+    }
+
+    void setHscanBrake(int state, int b2, long now) {
+        boolean diff;
+        String logLine = null;
+        synchronized (lock) {
+            boolean tcsChanged = hscanBrake != state;
+            hscanBrake = state;
+            hscanBrakeAt = now;
+            tcsByte2 = b2;
+            int next = combineBrakeState(pressureBrake, hscanBrake);
+            diff = brake != next;
+            if (diff || tcsChanged) {
+                brake = next;
+                boolean parked = park == 1 || gearP == 1;
+                logLine = formatBrakeDiag(brake, pressureBrake, lastPressure, hscanBrake, tcsByte2, parked);
+            }
+        }
+        if (logLine != null) Log.i(TAG, logLine);
+        if (diff) kick();
+    }
+
+    private void clearHscanBrake() {
+        boolean diff = false;
+        String logLine = null;
+        synchronized (lock) {
+            if (hscanBrake != -1) {
+                hscanBrake = -1;
+                int next = combineBrakeState(pressureBrake, hscanBrake);
+                diff = brake != next;
+                if (diff) {
+                    brake = next;
+                    boolean parked = park == 1 || gearP == 1;
+                    logLine = formatBrakeDiag(brake, pressureBrake, lastPressure, hscanBrake, tcsByte2, parked);
+                }
+            }
+        }
+        if (logLine != null) Log.i(TAG, logLine);
+        if (diff) kick();
+    }
+
     /** 데이터 8바이트(0x03A1). 순정 서비스 묶음에서 한 번이라도 받았으면 @hscan_mux 쪽은 쓰지 않는다. */
     private void setTire(byte[] data, int at, boolean service) {
         if (!service && tireFromService) return;
@@ -466,7 +545,7 @@ final class StockBody {
 
     /** 순정 서비스가 저장해 둔 CAN 묶음을 읽는다(요청·송신 없음). */
     private void readTire() {
-        if (hscan == null || serviceData == null) { muxTpms = HscanLampParser.FN_TPMS_1; return; }
+        if (hscan == null || serviceData == null) { muxTpms = HscanLampParser.FN_TPMS_1; muxTcs = -1; return; }
         try {
             byte[] all = (byte[]) serviceData.invoke(hscan);
             int at = TirePressure.find(all);
@@ -496,11 +575,13 @@ final class StockBody {
                 }
             }
             muxTpms = TirePressure.muxCode(all);
+            muxTcs = TirePressure.tcsMuxCode(all);
             if (!raw.equals(tireLogged)) { tireLogged = raw; Log.i(TAG, "tpms service " + raw); }
         } catch (Exception error) {
             if (!"error".equals(tireLogged)) Log.w(TAG, "tpms service unavailable: " + error.getClass().getSimpleName());
             tireLogged = "error";
             muxTpms = HscanLampParser.FN_TPMS_1;
+            muxTcs = -1;
         }
     }
 
@@ -552,6 +633,8 @@ final class StockBody {
                         if (!active) break;
                         String msg = timeoutOrErr.getMessage();
                         if (msg != null && (msg.contains("Try again") || msg.contains("timed out") || msg.contains("EAGAIN"))) {
+                            clearHscanBrake();
+                            parser.tcsBrake = -1;
                             continue;
                         }
                         throw timeoutOrErr;
@@ -561,6 +644,7 @@ final class StockBody {
                     System.arraycopy(rbuf, 0, acc, accLen, n);
                     accLen += n;
                     parser.tpmsCode = muxTpms;
+                    parser.tcsCode = muxTcs;
                     int consumed = parser.feed(acc, accLen);
                     if (consumed > 0) {
                         System.arraycopy(acc, consumed, acc, 0, accLen - consumed);
@@ -569,6 +653,11 @@ final class StockBody {
                     if (parser.dirty) {
                         parser.dirty = false;
                         setHscanLamp(parser.head, parser.tail);
+                    }
+                    if (parser.tcsSeen) {
+                        parser.tcsSeen = false;
+                        parser.brakeDirty = false;
+                        setHscanBrake(parser.tcsBrake, parser.tcsByte2, android.os.SystemClock.elapsedRealtime());
                     }
                     if (parser.tpmsDirty) {
                         parser.tpmsDirty = false;
@@ -584,6 +673,8 @@ final class StockBody {
                 }
             } finally {
                 hscanSock = null;
+                clearHscanBrake();
+                parser.tcsBrake = -1;
                 if (s != null) {
                     try { s.close(); } catch (IOException ignored) { }
                 }
@@ -610,11 +701,16 @@ final class StockBody {
         private static final long TPMS_LOG_MS = 5000;
 
         int tpmsCode = FN_TPMS_1;   // 차종별 번호(TirePressure.muxCode), -1 = 모름
+        int tcsCode = -1;           // 1.0.207: 차종별 ESC_03_20ms_2 번호(TirePressure.tcsMuxCode), -1 = 미사용
         boolean seenGen3;
         boolean seenBcm07;
         int head = -1;
         int tail = -1;
+        int tcsBrake = -1;
+        int tcsByte2 = -1;
         boolean dirty;
+        boolean tcsSeen;
+        boolean brakeDirty;
         boolean tpmsDirty;
         final byte[] tpms1 = new byte[8], tpms2 = new byte[8];
         boolean seenTpms1, seenTpms2, tpmsRawChanged;
@@ -701,6 +797,15 @@ final class StockBody {
                     head = h;
                     tail = t;
                     dirty = true;
+                }
+            } else if (tcsCode > 0 && fn == tcsCode) {
+                int b2 = buf[p + 2] & 0xff;
+                int brk = (b2 & 0x02) != 0 ? 1 : 0;   // CAN-FD BO_ 373 TCS DriverBraking (bit 81)
+                tcsByte2 = b2;
+                tcsSeen = true;
+                if (brk != tcsBrake) {
+                    tcsBrake = brk;
+                    brakeDirty = true;
                 }
             }
         }

@@ -1,5 +1,22 @@
 # K8 Gen5W 홈
 
+## 1.0.207 (versionCode 436 · 분할 1.0.91 유지) 분할화면 차량 상태 브레이크등 HEV 회생제동 미점등 수정 (2026-12-29, main 정식 배포, PC·Android 4.4 x86 에뮬레이터 검수, 실차 미확인)
+
+- **원인 (실차 `E:\K8-ccNC-log-20261229-030307.zip` · K8 GL3 HEV `1.0.206` · 순정 `com.infobank.odex` 대조)**:
+  - `2-blackbox.txt` 시내 주행 구간(`12-29 02:48:46~02:51:28`, `trip 0.7→1.5km`)에서 브레이크 감속 시 `brake=1` 이 `02:49:10`(70ms)·`02:49:20`(320ms)만 깜빡였고, `02:50:01.8~02:50:10.3` 8.5초간 회생제동(`K8StockHybrid flag=0x6 value=6`) 감속 중에는 내내 `brake=0` 이다가 0 km/h 완전 정차 후 유압이 올라간 `02:50:10.320` 에야 비로소 점등(직후 `02:50:16` `"지금 이상해요"` 기록).
+  - 기존 `StockBody` 는 `ITM_HSCANService.getCylPrsrVal()`(`com.infobank.odex` `CanGEN3CsmHEV_PHEV.parseESC_01_10ms_3`, CAN `0x0063` 마스터 실린더 유압 bar) 단독에 의존했고, `1.0.181` P단 오점등 방지 임계치(`>=1.5 bar × 2` 주행 / `>=3.5 bar × 3` 주차)와 맞물려 **IEB 회생제동 구간(유압 0~1.4 bar)과 가벼운 제동**에서 제동등이 거의 켜지지 않음.
+  - 반면 순정 `com.infobank.odex`(`can_tables.json` `CanGEN3*`)와 공개 `hyundai_canfd.dbc`(`BO_ 373 TCS`, `0x175` → 청크 2 `ESC_03_20ms_2` `0x0177`)·실차 `4-can.txt`(`0177 = 01 05 16 00 01 00 00 00`, `aBasis=-0.08m/s²`, `0063 CYL_PRES=13.0 bar` 동시 확인)에서 페달 위치 기반 스위치 **`DriverBraking`(bit 81 = `buf[2] & 0x02`)** 이 읽기 전용 `@hscan_mux` 로 수신됨을 확인.
+- **수정 (`TirePressure.java`, `StockBody.java`, `tools/widget_test/TpmsParserTest.java`)**:
+  - `TirePressure.tcsMuxCode(all)`: `getOneTimeServiceData()` 10바이트 CAN-FD 묶음에 `0x0177`(`ESC_03_20ms_2`)이 존재하고 차종 레코드 수가 정확히 일치할 때만 `@hscan_mux` fn 번호를 활성화(`268 HEV → 0x0084`, `211 ICE → 0x0077`, `303 PHEV → 0x0098`, `307 EV → 0x0089`, 구형/미확인 차종 `-1`).
+  - `StockBody.HscanLampParser`: 읽기 전용 `@hscan_mux` 수신 루프에서 `fn == tcsCode` 의 `buf[2] & 0x02`(`DriverBraking`)를 10Hz 실시간 파싱(소켓 끊김·1.5초 무응답 시 `-1` 자동 만료로 고착 방지).
+  - `StockBody.combineBrakeState(pressureBrake, hscanBrake)`: `pressureBrake`(기존 `filterBrakePressure` 히스테리시스 독립 유지)와 `hscanBrake`(페달 스위치)를 결합 — **회생제동/가벼운 밟음 즉시 점등**, **오토홀드 발 뗌 시 유압 유지로 계속 점등**, **P단 미조작 시 `DriverBraking=0` + 유압 `3.5 bar` 차단으로 오점등 0건**, **구형 CAN 차종(`muxTcs=-1`) 기존 유압 경로 유지**. 상태 전환 시 1줄 진단 로그(`brake=... press=...(bar) tcs=...(0x..) parked=...`) 기록.
+- **검증 (PC 단위·정적·UI 가드 + Android 4.4 x86 에뮬레이터 설치)**:
+  - `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 276규칙 일치, `bar_guard` 32화면 기준값 일치, `test_static_safety` 112파일 0위반, `test_blackbox` 19/19 통과, `test_v181_fixes` 37/37 통과, `test_tire_pressure`/`TpmsParserTest` 66/66 통과(신규 `tcsMuxCode`·`ESC_03_20ms_2`·`combineBrakeState` 포함), `test_vehicle_polling`·`test_v195_tires`·`test_v196_can`·`test_v182_vehicle_diag`·`test_build_version`·`widget_test/vehicle.cjs` 전부 통과.
+- **산출물 (`wt/integrate-151/deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.207-USB.zip` (sha256 `16d8e9476c17131185b405288ea2573da28ea773fe167c5af4221bb54a2a4718`, 분할 `1.0.91` 내장, `svc/keys.sh uid=root`, `drive-reports` 없음)
+  - `k8home-1.0.207.apk` (versionCode `436`, sha256 `163d31724bcbaa0e15ef413da89571305bd0173e6ee970c46448aae45048c7a0`)
+- **미확인**: 실차 전부(K8 GL3 HEV 주행 중 `@hscan_mux` `fn=0x0084` 실시간 수신 여부, 회생제동·가벼운 브레이크·오토홀드·P단 대기 시 `brake=... press=... tcs=...` 실차 로그 대조, 타 CAN-FD 차종 ICE/PHEV/EV 실차 확인).
+
 ## 1.0.206 (versionCode 435 · 분할 1.0.91 유지) 홈 진입 · 내비 진입 전환 속도 최적화 (2026-12-29, 커밋, USB 복사, PC·Android 4.4 x86 에뮬레이터 실측, 실차 안 함)
 
 - **원인 (`1.0.205` 에뮬레이터 3회 왕복 실측 & 코드 분석)**:
