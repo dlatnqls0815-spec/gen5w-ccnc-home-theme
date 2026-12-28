@@ -6,7 +6,11 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Resources;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -14,6 +18,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -21,14 +26,22 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ProgressBar;
 import android.widget.RemoteViews;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Non-HMG split-panel host for external WidgetProtocol v1 providers (specifically ccNC Media Bridge:
  * io.github.k8mediabridge/.split.MediaSplitWidgetService).
  *
- * Only attaches when NavBarService's own non-HMG split panel is active AND on the "mediabridge" page.
- * Zero windows / zero bindings / zero CPU overhead when ccNC Media Bridge is absent or another page is active.
+ * Uses in-place RemoteViews.reapply() + local 60ms (16fps) pixel-accurate karaoke Canvas overlay so
+ * split-screen lyrics flow smoothly with zero Binder IPC stutter and zero swallowed control taps.
  */
 final class ExternalSplitHost {
     interface Callbacks {
@@ -50,6 +63,8 @@ final class ExternalSplitHost {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private SwipeHostFrame root;
+    private View currentView;
+    private int currentLayoutId;
     private WindowManager.LayoutParams params;
     private boolean attached;
     private boolean hidden;
@@ -58,6 +73,35 @@ final class ExternalSplitHost {
     private Messenger service;
     private boolean bound;
 
+    // Local 60ms (16fps) native pixel karaoke overlay state
+    private KaraokeCanvas nativeMiniKaraoke;
+    private KaraokeCanvas nativeMainKaraoke;
+    private TextView rawMiniLyric;
+    private TextView rawMainLyric;
+    private ProgressBar rawProgress;
+    private TextView rawPos;
+    private final TextView[] rawLyricLines = new TextView[5];
+    private List<LrcLine> localLines = Collections.emptyList();
+    private int localLyricsRev = -1;
+    private long localBasePos;
+    private long localDurMs;
+    private long localAnchor;
+    private boolean localPlaying;
+    private int localOffsetMs;
+    private int localMode;
+    private boolean localDark = true;
+    private int localActiveIdx = -2;
+    private long localDrawnSec = -1L;
+
+    private final Runnable karaokeTick = new Runnable() {
+        @Override public void run() {
+            updateLocalKaraoke(false);
+            if (attached && !hidden && localPlaying && localMode != 0) {
+                ui.postDelayed(this, !localLines.isEmpty() ? 60L : 500L);
+            }
+        }
+    };
+
     private final Messenger replyMessenger = new Messenger(new Handler(Looper.getMainLooper()) {
         @Override public void handleMessage(Message msg) {
             if (msg.what != MSG_FRAME || !attached || root == null) return;
@@ -65,14 +109,31 @@ final class ExternalSplitHost {
             if (b == null || !INSTANCE_ID.equals(b.getString("instance"))) return;
             RemoteViews rv = b.getParcelable("remote_views");
             if (rv == null) return;
-            try {
-                View inflated = rv.apply(ctx, root);
-                root.removeAllViews();
-                root.addView(inflated, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            } catch (RuntimeException e) {
-                Log.w(TAG, "RemoteViews apply failed", e);
+            boolean isDelta = b.getBoolean("delta", false);
+            int layoutId = rv.getLayoutId();
+            if (isDelta) {
+                if (currentView == null || currentLayoutId != layoutId) {
+                    sendSubscribe();
+                    return;
+                }
+                // Delta frames are applied locally in-place via applyKaraokeBundle() so cross-package KitKat reapply never blanks the card.
+            } else {
+                try {
+                    if (currentView != null && currentLayoutId == layoutId) {
+                        rv.reapply(ctx, currentView);
+                    } else {
+                        inflateHostView(rv, layoutId);
+                    }
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "reapply failed on full frame; inflating fresh view", e);
+                    try {
+                        inflateHostView(rv, layoutId);
+                    } catch (RuntimeException e2) {
+                        Log.w(TAG, "RemoteViews apply failed", e2);
+                    }
+                }
             }
+            applyKaraokeBundle(b);
         }
     });
 
@@ -143,14 +204,23 @@ final class ExternalSplitHost {
         if (hidden == hide) return;
         hidden = hide;
         params.alpha = hide ? 0f : 1f;
-        if (hide) params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        else params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        if (hide) {
+            params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            ui.removeCallbacks(karaokeTick);
+        } else {
+            params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            if (localPlaying && localMode != 0) {
+                ui.removeCallbacks(karaokeTick);
+                ui.postDelayed(karaokeTick, !localLines.isEmpty() ? 60L : 500L);
+            }
+        }
         try {
             windows.updateViewLayout(root, params);
         } catch (RuntimeException ignored) { }
     }
 
     void hide() {
+        ui.removeCallbacks(karaokeTick);
         if (!attached && !bound) return;
         sendUnsubscribe();
         unbindExternal();
@@ -160,7 +230,174 @@ final class ExternalSplitHost {
         attached = false;
         hidden = false;
         root = null;
+        currentView = null;
+        currentLayoutId = 0;
+        nativeMiniKaraoke = null;
+        nativeMainKaraoke = null;
+        rawMiniLyric = null;
+        rawMainLyric = null;
+        rawProgress = null;
+        rawPos = null;
+        for (int i = 0; i < rawLyricLines.length; i++) rawLyricLines[i] = null;
+        localLyricsRev = -1;
+        localActiveIdx = -2;
+        localDrawnSec = -1L;
         params = null;
+    }
+
+    private void inflateHostView(RemoteViews rv, int layoutId) {
+        View inflated = rv.apply(ctx, root);
+        root.removeAllViews();
+        root.addView(inflated, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        currentView = inflated;
+        currentLayoutId = layoutId;
+        nativeMiniKaraoke = null;
+        nativeMainKaraoke = null;
+        rawMiniLyric = null;
+        rawMainLyric = null;
+        rawProgress = null;
+        rawPos = null;
+        for (int i = 0; i < rawLyricLines.length; i++) rawLyricLines[i] = null;
+        localActiveIdx = -2;
+        localDrawnSec = -1L;
+        try {
+            Resources extRes = ctx.getPackageManager().getResourcesForApplication(PKG);
+            int progId = extRes.getIdentifier("sw_p_progress", "id", PKG);
+            if (progId != 0) {
+                View v = inflated.findViewById(progId);
+                if (v instanceof ProgressBar) rawProgress = (ProgressBar) v;
+            }
+            int posId = extRes.getIdentifier("sw_p_pos", "id", PKG);
+            if (posId != 0) {
+                View v = inflated.findViewById(posId);
+                if (v instanceof TextView) rawPos = (TextView) v;
+            }
+            for (int i = 0; i < rawLyricLines.length; i++) {
+                int lid = extRes.getIdentifier("sw_p_lyr_" + i, "id", PKG);
+                if (lid != 0) {
+                    View v = inflated.findViewById(lid);
+                    if (v instanceof TextView) rawLyricLines[i] = (TextView) v;
+                }
+            }
+            int miniId = extRes.getIdentifier("sw_p_mini_lyric", "id", PKG);
+            if (miniId != 0) {
+                View v = inflated.findViewById(miniId);
+                if (v instanceof TextView) {
+                    rawMiniLyric = (TextView) v;
+                    nativeMiniKaraoke = wrapWithKaraoke(rawMiniLyric);
+                }
+            }
+            if (rawLyricLines[1] != null) {
+                rawMainLyric = rawLyricLines[1];
+                nativeMainKaraoke = wrapWithKaraoke(rawMainLyric);
+            }
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) { }
+    }
+
+    private KaraokeCanvas wrapWithKaraoke(final TextView orig) {
+        ViewGroup parent = (ViewGroup) orig.getParent();
+        if (parent == null) return null;
+        int idx = parent.indexOfChild(orig);
+        ViewGroup.LayoutParams lp = orig.getLayoutParams();
+        FrameLayout box = new FrameLayout(ctx);
+        parent.removeViewAt(idx);
+        parent.addView(box, idx, lp);
+        box.addView(orig, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        KaraokeCanvas kv = new KaraokeCanvas(ctx);
+        kv.setVisibility(View.GONE);
+        kv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { orig.performClick(); }
+        });
+        box.addView(kv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return kv;
+    }
+
+    private void applyKaraokeBundle(Bundle b) {
+        localMode = b.getInt("karaoke_mode", 0);
+        localDark = b.getBoolean("karaoke_dark", darkTheme);
+        if (localMode == 0) {
+            ui.removeCallbacks(karaokeTick);
+            return;
+        }
+        int rev = b.getInt("karaoke_rev", -1);
+        if (rev != localLyricsRev && b.containsKey("karaoke_lrc")) {
+            localLyricsRev = rev;
+            localLines = parseLrc(b.getString("karaoke_lrc", ""));
+            localActiveIdx = -2;
+        }
+        localBasePos = b.getLong("karaoke_pos", 0L);
+        localDurMs = b.getLong("karaoke_dur", 0L);
+        localAnchor = b.getLong("karaoke_anchor", SystemClock.elapsedRealtime());
+        localPlaying = b.getBoolean("karaoke_playing", false);
+        localOffsetMs = b.getInt("karaoke_offset", 0);
+        updateLocalKaraoke(true);
+        ui.removeCallbacks(karaokeTick);
+        if (attached && !hidden && localPlaying) {
+            ui.postDelayed(karaokeTick, !localLines.isEmpty() ? 60L : 500L);
+        }
+    }
+
+    private void updateLocalKaraoke(boolean forceBind) {
+        if (localMode == 0) return;
+        long rawPosMs = localBasePos + (localPlaying ? Math.max(0L, SystemClock.elapsedRealtime() - localAnchor) : 0L);
+        if (localDurMs > 0L && rawPosMs > localDurMs) rawPosMs = localDurMs;
+        long posSec = rawPosMs / 1000L;
+        if (forceBind || posSec != localDrawnSec) {
+            localDrawnSec = posSec;
+            if (rawProgress != null) {
+                rawProgress.setMax(1000);
+                rawProgress.setProgress(localDurMs > 0L ? (int) (rawPosMs * 1000.0 / localDurMs) : 0);
+            }
+            if (rawPos != null) {
+                rawPos.setText(rawPosMs > 0L ? formatMs(rawPosMs) : "0:00");
+            }
+        }
+        boolean hasLyrics = !localLines.isEmpty();
+        if (nativeMiniKaraoke != null && rawMiniLyric != null) {
+            if (hasLyrics && localMode == 1) {
+                rawMiniLyric.setVisibility(View.INVISIBLE);
+                nativeMiniKaraoke.setVisibility(View.VISIBLE);
+            } else {
+                rawMiniLyric.setVisibility(View.VISIBLE);
+                nativeMiniKaraoke.setVisibility(View.GONE);
+            }
+        }
+        if (nativeMainKaraoke != null && rawMainLyric != null) {
+            if (hasLyrics && localMode == 2) {
+                rawMainLyric.setVisibility(View.INVISIBLE);
+                nativeMainKaraoke.setVisibility(View.VISIBLE);
+            } else {
+                rawMainLyric.setVisibility(View.VISIBLE);
+                nativeMainKaraoke.setVisibility(View.GONE);
+            }
+        }
+        if (!hasLyrics) return;
+        long pos = rawPosMs + localOffsetMs;
+        int idx = Math.max(0, activeIndex(localLines, pos));
+        int sungColor = localDark ? 0xFF6EC49C : 0xFF7FE0CF;
+        int unsungColor = localDark ? 0xFF939599 : 0xFFC4C1BC;
+        int activeWordColor = localDark ? 0xFFF2FFF9 : 0xFFFFFFFF;
+        KaraokeCanvas target = localMode == 1 ? nativeMiniKaraoke : nativeMainKaraoke;
+        if (target == null) return;
+        if (forceBind || idx != localActiveIdx) {
+            localActiveIdx = idx;
+            target.bindLine(localLines.get(idx), localMode == 1 ? 22f : 28f, unsungColor, sungColor, activeWordColor, pos);
+            if (localMode == 2) {
+                for (int i = 0; i < rawLyricLines.length; i++) {
+                    if (i == 1 || rawLyricLines[i] == null) continue;
+                    int lineIdx = idx + i - 1;
+                    rawLyricLines[i].setText(lineIdx >= 0 && lineIdx < localLines.size() ? localLines.get(lineIdx).text : "");
+                }
+            }
+        } else {
+            target.updateTime(pos);
+        }
+    }
+
+    private static String formatMs(long ms) {
+        long sec = Math.max(0L, ms / 1000L);
+        return (sec / 60L) + ":" + ((sec % 60L) < 10L ? "0" : "") + (sec % 60L);
     }
 
     private void updateGeometry(int x, int y, int width, int height, boolean startHidden) {
@@ -224,6 +461,8 @@ final class ExternalSplitHost {
         b.putString("instance", INSTANCE_ID);
         b.putInt("version", 1);
         b.putString("theme", darkTheme ? "dark" : "light");
+        b.putBoolean("supports_reapply", true);
+        b.putBoolean("supports_native_karaoke", true);
         msg.setData(b);
         try { service.send(msg); } catch (RemoteException ignored) { }
     }
@@ -235,6 +474,279 @@ final class ExternalSplitHost {
         b.putString("instance", INSTANCE_ID);
         msg.setData(b);
         try { service.send(msg); } catch (RemoteException ignored) { }
+    }
+
+    // ── Lightweight local Enhanced-LRC parser + 16fps pixel karaoke Canvas ─────
+
+    private static final Pattern LINE_TAG = Pattern.compile("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]");
+    private static final Pattern WORD_TAG = Pattern.compile("<(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?>");
+
+    private static final class LrcWord {
+        final long startMs, endMs;
+        final int charStart, charEnd;
+        LrcWord(long s, long e, int cs, int ce) { startMs = s; endMs = e; charStart = cs; charEnd = ce; }
+    }
+
+    private static final class LrcLine {
+        final long timeMs;
+        final String text;
+        final List<LrcWord> words;
+        LrcLine(long t, String txt, List<LrcWord> w) { timeMs = t; text = txt; words = w; }
+    }
+
+    private static List<LrcLine> parseLrc(String lrc) {
+        if (lrc == null || lrc.trim().isEmpty()) return Collections.emptyList();
+        List<LrcLine> out = new ArrayList<LrcLine>();
+        for (String raw : lrc.split("\\r?\\n")) {
+            if (raw == null || raw.isEmpty()) continue;
+            Matcher m = LINE_TAG.matcher(raw);
+            List<Long> times = new ArrayList<Long>(2);
+            int lastEnd = 0;
+            while (m.find()) { times.add(parseStamp(m.group(1), m.group(2), m.group(3))); lastEnd = m.end(); }
+            if (times.isEmpty()) continue;
+            String body = raw.substring(lastEnd).trim();
+            if (body.isEmpty()) continue;
+            for (Long t : times) {
+                long ls = t.longValue();
+                if (body.indexOf('<') >= 0 && WORD_TAG.matcher(body).find()) {
+                    LrcLine ln = parseEnhanced(ls, body);
+                    if (ln != null) out.add(ln);
+                } else {
+                    out.add(new LrcLine(ls, body, Collections.<LrcWord>emptyList()));
+                }
+            }
+        }
+        Collections.sort(out, new Comparator<LrcLine>() {
+            @Override public int compare(LrcLine a, LrcLine b) {
+                return a.timeMs < b.timeMs ? -1 : (a.timeMs > b.timeMs ? 1 : 0);
+            }
+        });
+        return out;
+    }
+
+    private static LrcLine parseEnhanced(long lineStart, String body) {
+        Matcher wm = WORD_TAG.matcher(body);
+        StringBuilder clean = new StringBuilder(body.length());
+        List<Long> starts = new ArrayList<Long>(), ends = new ArrayList<Long>();
+        List<Integer> cStarts = new ArrayList<Integer>(), cEnds = new ArrayList<Integer>();
+        int cursor = 0;
+        long cur = lineStart;
+        while (wm.find()) {
+            String chunk = body.substring(cursor, wm.start());
+            long st = parseStamp(wm.group(1), wm.group(2), wm.group(3));
+            if (!chunk.isEmpty()) {
+                int cs = clean.length();
+                clean.append(chunk);
+                int ce = clean.length();
+                if (!chunk.trim().isEmpty()) {
+                    starts.add(cur); ends.add(st > cur ? st : 0L); cStarts.add(cs); cEnds.add(ce);
+                }
+            }
+            cur = st; cursor = wm.end();
+        }
+        if (cursor < body.length()) {
+            String tail = body.substring(cursor);
+            if (!tail.isEmpty()) {
+                int cs = clean.length(); clean.append(tail); int ce = clean.length();
+                if (!tail.trim().isEmpty()) { starts.add(cur); ends.add(0L); cStarts.add(cs); cEnds.add(ce); }
+            }
+        }
+        String text = clean.toString().trim();
+        if (text.isEmpty()) return null;
+        int lead = 0;
+        while (lead < clean.length() && clean.charAt(lead) <= ' ') lead++;
+        int maxLen = text.length();
+        List<LrcWord> words = new ArrayList<LrcWord>(starts.size());
+        for (int i = 0; i < starts.size(); i++) {
+            long ws = starts.get(i).longValue(), ex = ends.get(i).longValue();
+            long we = ex > ws ? ex : (i + 1 < starts.size() && starts.get(i + 1).longValue() > ws
+                ? starts.get(i + 1).longValue() : ws + 360L);
+            int cs = Math.max(0, Math.min(maxLen, cStarts.get(i).intValue() - lead));
+            int ce = Math.max(cs, Math.min(maxLen, cEnds.get(i).intValue() - lead));
+            if (ce > cs) words.add(new LrcWord(ws, we, cs, ce));
+        }
+        return new LrcLine(lineStart, text, words);
+    }
+
+    private static int activeIndex(List<LrcLine> lines, long posMs) {
+        int lo = 0, hi = lines.size() - 1, ans = -1;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            if (lines.get(mid).timeMs <= posMs) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+        }
+        return ans;
+    }
+
+    private static long parseStamp(String minS, String secS, String fracS) {
+        try {
+            long min = Long.parseLong(minS), sec = Long.parseLong(secS), ms = 0L;
+            if (fracS != null && !fracS.isEmpty()) {
+                if (fracS.length() == 1) ms = Long.parseLong(fracS) * 100L;
+                else if (fracS.length() == 2) ms = Long.parseLong(fracS) * 10L;
+                else ms = Long.parseLong(fracS.substring(0, 3));
+            }
+            return min * 60000L + sec * 1000L + ms;
+        } catch (NumberFormatException e) { return 0L; }
+    }
+
+    private static final class KaraokeCanvas extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final List<String> rows = new ArrayList<String>(2);
+        private final List<Float> rowWidths = new ArrayList<Float>(2);
+        private final List<Integer> rowStarts = new ArrayList<Integer>(2);
+        private final List<Integer> rowEnds = new ArrayList<Integer>(2);
+        private LrcLine line;
+        private long posMs;
+        private float lastCharProg = -1f;
+        private int lastWord = -2;
+        private int unsungColor = 0xFF939599, sungColor = 0xFF6EC49C, activeWordColor = 0xFFF2FFF9;
+        private int lastW = -1;
+
+        KaraokeCanvas(Context c) {
+            super(c);
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextAlign(Paint.Align.LEFT);
+        }
+
+        void bindLine(LrcLine ln, float textSizePx, int unsung, int sung, int activeWord, long nowMs) {
+            boolean changed = (this.line != ln) || Math.abs(paint.getTextSize() - textSizePx) > 0.5f;
+            this.line = ln;
+            this.unsungColor = unsung;
+            this.sungColor = sung;
+            this.activeWordColor = activeWord;
+            this.posMs = nowMs;
+            if (changed) {
+                paint.setTextSize(textSizePx);
+                lastW = -1;
+            }
+            compute(nowMs);
+            invalidate();
+        }
+
+        void updateTime(long nowMs) {
+            if (line == null || line.words.isEmpty()) return;
+            float prevChar = lastCharProg;
+            int prevWord = lastWord;
+            compute(nowMs);
+            if (Math.abs(lastCharProg - prevChar) < 0.02f && lastWord == prevWord) return;
+            this.posMs = nowMs;
+            invalidate();
+        }
+
+        private void compute(long nowMs) {
+            if (line == null || line.words.isEmpty()) { lastCharProg = 0f; lastWord = -1; return; }
+            float cp = 0f;
+            int aw = -1;
+            for (int i = 0; i < line.words.size(); i++) {
+                LrcWord w = line.words.get(i);
+                if (nowMs >= w.endMs) { cp = w.charEnd; }
+                else if (nowMs >= w.startMs) {
+                    float f = (float) (nowMs - w.startMs) / (float) Math.max(1L, w.endMs - w.startMs);
+                    cp = w.charStart + (w.charEnd - w.charStart) * Math.max(0f, Math.min(1f, f));
+                    aw = i;
+                    break;
+                } else break;
+            }
+            lastCharProg = cp;
+            lastWord = aw;
+        }
+
+        private void wrap(int availW) {
+            if (availW <= 0) availW = 480;
+            if (availW == lastW) return;
+            lastW = availW;
+            rows.clear(); rowWidths.clear(); rowStarts.clear(); rowEnds.clear();
+            if (line == null || line.text.isEmpty()) return;
+            String text = line.text;
+            int start = 0, len = text.length();
+            while (start < len) {
+                int count = paint.breakText(text, start, len, true, availW, null);
+                if (count <= 0) count = 1;
+                int end = start + count;
+                if (end < len) { int sp = text.lastIndexOf(' ', end); if (sp > start) end = sp + 1; }
+                int ts = start, te = end;
+                while (ts < te && text.charAt(ts) == ' ') ts++;
+                while (te > ts && text.charAt(te - 1) == ' ') te--;
+                if (te > ts) {
+                    if (rows.size() == 1 && end < len) {
+                        String rest = text.substring(ts).trim();
+                        int fit = paint.breakText(rest, true, Math.max(40, availW - paint.measureText("…")), null);
+                        String ell = (fit > 0 ? rest.substring(0, fit).trim() : "") + "…";
+                        rows.add(ell); rowWidths.add(paint.measureText(ell)); rowStarts.add(ts); rowEnds.add(Math.min(len, ts + ell.length()));
+                        break;
+                    }
+                    String seg = text.substring(ts, te);
+                    rows.add(seg); rowWidths.add(paint.measureText(seg)); rowStarts.add(ts); rowEnds.add(te);
+                }
+                start = end;
+                while (start < len && text.charAt(start) == ' ') start++;
+            }
+        }
+
+        private float measureChar(String r, float lc) {
+            int len = r.length();
+            if (lc <= 0f || len == 0) return 0f;
+            if (lc >= len) return paint.measureText(r);
+            int whole = (int) lc;
+            float base = whole > 0 ? paint.measureText(r, 0, whole) : 0f;
+            float frac = lc - whole;
+            return (frac <= 0.001f || whole >= len) ? base : base + paint.measureText(r, whole, whole + 1) * frac;
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth();
+            if (w <= 0 || line == null || line.text.isEmpty()) return;
+            wrap(w - 12);
+            if (rows.isEmpty()) return;
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            float lineH = (fm.descent - fm.ascent) * 1.24f;
+            float totalH = rows.size() * lineH;
+            float yTop = Math.max(2f, (getHeight() - totalH) * 0.5f);
+            LrcWord activeW = (lastWord >= 0 && lastWord < line.words.size()) ? line.words.get(lastWord) : null;
+
+            for (int i = 0; i < rows.size(); i++) {
+                String r = rows.get(i);
+                float rw = rowWidths.get(i).floatValue();
+                int rS = rowStarts.get(i).intValue(), rE = rowEnds.get(i).intValue();
+                float x = (w - rw) * 0.5f, base = yTop - fm.ascent;
+                if (line.words.isEmpty()) {
+                    paint.setColor(sungColor);
+                    c.drawText(r, x, base, paint);
+                } else if (activeW != null && activeW.charEnd > rS && activeW.charStart < rE) {
+                    int ws = Math.max(0, activeW.charStart - rS), we = Math.min(rE - rS, activeW.charEnd - rS);
+                    float localEnd = Math.max(0f, Math.min((float) (rE - rS), lastCharProg - rS));
+                    float wL = measureChar(r, ws), wR = measureChar(r, we), wF = measureChar(r, Math.min((float) we, localEnd));
+                    float lift = 2f * Math.min(1f, Math.max(0f, (float) (posMs - activeW.startMs) / 140f));
+                    if (wL > 0.5f) {
+                        c.save(); c.clipRect(x, yTop, x + wL, yTop + lineH);
+                        paint.setColor(sungColor); c.drawText(r, x, base, paint); c.restore();
+                    }
+                    if (wR > wF + 0.5f) {
+                        c.save(); c.clipRect(x + Math.max(wL, wF), yTop - 4f, x + wR, yTop + lineH);
+                        paint.setColor(unsungColor); c.drawText(r, x, base - lift, paint); c.restore();
+                    }
+                    if (wF > wL + 0.5f) {
+                        c.save(); c.clipRect(x + wL, yTop - 4f, x + wF, yTop + lineH);
+                        paint.setColor(activeWordColor); c.drawText(r, x, base - lift, paint); c.restore();
+                    }
+                    if (rw > wR + 0.5f) {
+                        c.save(); c.clipRect(x + wR, yTop, x + rw, yTop + lineH);
+                        paint.setColor(unsungColor); c.drawText(r, x, base, paint); c.restore();
+                    }
+                } else {
+                    paint.setColor(unsungColor);
+                    c.drawText(r, x, base, paint);
+                    if (lastCharProg > rS) {
+                        float fill = measureChar(r, Math.min((float) (rE - rS), lastCharProg - rS));
+                        if (fill > 0.5f) {
+                            c.save(); c.clipRect(x, yTop, x + fill, yTop + lineH);
+                            paint.setColor(sungColor); c.drawText(r, x, base, paint); c.restore();
+                        }
+                    }
+                }
+                yTop += lineH;
+            }
+        }
     }
 
     /**
