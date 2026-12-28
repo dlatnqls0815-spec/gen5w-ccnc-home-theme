@@ -235,7 +235,7 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
         if(BluetoothConnectionNotice.stacked()==0){
             attachY=geometry[1];
             airTopOwned=true;
-            BluetoothConnectionNotice.setAirReserve(height+BluetoothConnectionNotice.STACK_GAP);
+            BluetoothConnectionNotice.setAirReserve(StockOsdVeil.AIR,height+BluetoothConnectionNotice.STACK_GAP);
         }else{
             while(BluetoothConnectionNotice.stacked()>0
                     && BluetoothConnectionNotice.nextStackY(geometry[1])+height>maxBottom){
@@ -243,7 +243,7 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
             }
             attachY=BluetoothConnectionNotice.nextStackY(geometry[1]);
             airTopOwned=(BluetoothConnectionNotice.stacked()==0);
-            if(airTopOwned)BluetoothConnectionNotice.setAirReserve(height+BluetoothConnectionNotice.STACK_GAP);
+            if(airTopOwned)BluetoothConnectionNotice.setAirReserve(StockOsdVeil.AIR,height+BluetoothConnectionNotice.STACK_GAP);
         }
         port=new BluetoothNoticeWindow(next.getContext());
         if(!port.attachPassive(shell,1280+geometry[0],attachY,width,height)){
@@ -324,7 +324,7 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
 
     private void reject(ViewGroup view, String reason) {
         dropCard();
-        veil.fail(veilGen, view, reason);
+        veil.fail(this, veilGen, view, reason);
     }
 
     private void dropCard() {
@@ -333,7 +333,7 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
         }
         if (airTopOwned) {
             airTopOwned = false;
-            BluetoothConnectionNotice.setAirReserve(0);
+            BluetoothConnectionNotice.setAirReserve(StockOsdVeil.AIR,0);
         }
         if (port != null && shell != null) {
             try { port.remove(shell); } catch (RuntimeException | LinkageError ignored) { }

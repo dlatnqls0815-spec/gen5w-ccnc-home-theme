@@ -44,6 +44,8 @@ def popups(group, n, hold, gap):
     return rows
 
 BAD = []
+# After the last popup is hidden: check (0.25s) + stock exit (0.2s) + LEAVE_MS (0.54s), and room for a busy PC.
+GAP = 1600
 def report(name, rows, cards=None, exposed=0, extra=None):
     """cards = banners per group, exposed = allowed stock frames (None = not checked)."""
     off = [v for r in rows for v in r['veil'] if ' off ' in v]
@@ -62,30 +64,30 @@ def report(name, rows, cards=None, exposed=0, extra=None):
 ENDED = lambda rows: all(r['endAlpha'] == 1 and r['card'] == 'false' for r in rows)
 def shown(n): return lambda rows: ENDED(rows) and all(r['on'] == n and r['off'] == n for r in rows)
 
-def part_ergo(n): report('에르고 단독', popups('ergo', n, 500, 1100), 1, extra=shown(1))
-def part_air(n): report('공기청정 단독', popups('air', n, 500, 1100), 1, extra=shown(1))
+def part_ergo(n): report('에르고 단독', popups('ergo', n, 500, GAP), 1, extra=shown(1))
+def part_air(n): report('공기청정 단독', popups('air', n, 500, GAP), 1, extra=shown(1))
 def part_mix(n):
-    report('에르고→공기청정', popups('ergo+air', n // 2, 500, 1100), 2, extra=shown(2))
-    report('공기청정→에르고', popups('air+ergo', n - n // 2, 500, 1100), 2, extra=shown(2))
+    report('에르고→공기청정', popups('ergo+air', n // 2, 500, GAP), 2, extra=shown(2))
+    report('공기청정→에르고', popups('air+ergo', n - n // 2, 500, GAP), 2, extra=shown(2))
 def part_safety(n):
-    report('무중력 시트', popups('seat', 5, 500, 1100), 1, extra=shown(1))
-    report('에르고 연타 5번', popups('ergo+ergo+ergo+ergo+ergo', 3, 160, 1100), 1, extra=ENDED)
-    report('공기청정 켬↔끔', popups('air+air', 3, 400, 1100), 1, extra=ENDED)
+    report('무중력 시트', popups('seat', 5, 500, GAP), 1, extra=shown(1))
+    report('에르고 연타 5번', popups('ergo+ergo+ergo+ergo+ergo', 3, 160, GAP), 1, extra=ENDED)
+    report('공기청정 켬↔끔', popups('air+air', 3, 400, GAP), 1, extra=ENDED)
     report('사라지는 중 다시', popups('ergo', 8, 300, 260))
     report('사라지는 중 교대', popups('air+ergo+seat', 4, 260, 260))
-    r = report('다른 순정 안내', popups('ergo+other', 3, 500, 1100), 1, extra=ENDED)
+    r = report('다른 순정 안내', popups('ergo+other', 3, 500, GAP), 1, extra=ENDED)
     print('     다른 안내 첫 화면까지 ms', [int(x['otherMs']) for x in r])
-    report('같은 창에서 바뀜(W)', popups('ergo+swap', 3, 500, 1100), 1, extra=ENDED)
+    report('같은 창에서 바뀜(W)', popups('ergo+swap', 3, 500, GAP), 1, extra=ENDED)
     report('요청만 하고 안 뜸', popups('skip', 2, 200, 1300), 0, None, ENDED)
-    report('안전·통화 화면', popups('ergo+prio', 1, 500, 1100), 1, None, lambda rows: rows[0]['exposed'] > 0 and ENDED(rows))
+    report('안전·통화 화면', popups('ergo+prio', 1, 500, GAP), 1, None, lambda rows: rows[0]['exposed'] > 0 and ENDED(rows))
     cmd('prio off'); time.sleep(1.5)
     cmd('nohook handleShow,d,show,W,aa')
-    report('후크가 하나도 안 걸림', popups('ergo+air', 2, 500, 1100), 2, extra=shown(2)); cmd('nohook')
+    report('후크가 하나도 안 걸림', popups('ergo+air', 2, 500, GAP), 2, extra=shown(2)); cmd('nohook')
     cmd('fault 1')
     for k in ('ergo', 'air', 'seat'):
-        r = report(f'카드가 안 그려짐({k})', popups(k, 1, 1300, 1100), 1, None, lambda rows: 700 <= rows[0]["exposedMs"] <= 800 and ENDED(rows))
+        r = report(f'카드가 안 그려짐({k})', popups(k, 1, 1300, GAP), 1, None, lambda rows: 700 <= rows[0]["exposedMs"] <= 800 and ENDED(rows))
         print('     순정 복구까지 ms', int(r[0]['exposedMs']))
-    cmd('fault 2'); report('카드 창 거부', popups('ergo', 1, 500, 1100), 0, None, lambda rows: 0 <= rows[0]['exposedMs'] <= 100 and ENDED(rows)); cmd('fault 0')
+    cmd('fault 2'); report('카드 창 거부', popups('ergo', 1, 500, GAP), 0, None, lambda rows: 0 <= rows[0]['exposedMs'] <= 100 and ENDED(rows)); cmd('fault 0')
 
 def main():
     global SERIAL

@@ -173,8 +173,12 @@ final class StockOsdVeil {
         if (owner != null) drop(reason);
     }
 
-    /** Give this popup back to the stock app and leave it alone until it is off the screen. */
-    void fail(int gen, View source, String reason) {
+    /**
+     * Give this popup back to the stock app and leave it alone until it is off the screen. Only the banner that holds the
+     * window may say so: a late failure of a replaced one must not block (or uncover) the popup shown now.
+     */
+    void fail(Owner who, int gen, View source, String reason) {
+        if (owner != who || !owns(gen)) return;
         failed = source != null ? source : shownView(window);
         release(gen, reason);
     }

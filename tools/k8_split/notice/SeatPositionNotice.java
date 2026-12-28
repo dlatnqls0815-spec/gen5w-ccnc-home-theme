@@ -52,6 +52,13 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
         if (window == null) return;
         int gen = veil.take(this, StockOsdVeil.SEAT, window, from, showing);
         if (gen != 0) veilGen = gen;
+        // The stock popup restarts its own 5s only when it is shown again (seat still moving), so the bar does too.
+        if (showing && card != null && !exiting && ("handleShow".equals(from) || "W".equals(from))) restartTimer();
+    }
+
+    private void restartTimer() {
+        timerStart = SystemClock.elapsedRealtime();
+        card.invalidate();
     }
 
     /** Another stock popup, a priority screen or module off: no banner, stock window visible, now. */
@@ -104,9 +111,8 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
                 lastSignature = sig;
                 if (titleView != null) titleView.setText(titleText);
                 if (bodyView != null) bodyView.setText(bodyText);
+                restartTimer(); // only for a new state: the 0.25s checks used to restart it, so the bar never moved
             }
-            timerStart = SystemClock.elapsedRealtime();
-            card.invalidate();
             suppressIfDisplayed();
             return;
         }
@@ -140,7 +146,7 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
         if (BluetoothConnectionNotice.stacked() == 0) {
             attachY = geometry[1];
             topOwned = true;
-            BluetoothConnectionNotice.setAirReserve(height + BluetoothConnectionNotice.STACK_GAP);
+            BluetoothConnectionNotice.setAirReserve(StockOsdVeil.SEAT, height + BluetoothConnectionNotice.STACK_GAP);
         } else {
             while (BluetoothConnectionNotice.stacked() > 0
                     && BluetoothConnectionNotice.nextStackY(geometry[1]) + height > maxBottom) {
@@ -148,7 +154,7 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
             }
             attachY = BluetoothConnectionNotice.nextStackY(geometry[1]);
             topOwned = (BluetoothConnectionNotice.stacked() == 0);
-            if (topOwned) BluetoothConnectionNotice.setAirReserve(height + BluetoothConnectionNotice.STACK_GAP);
+            if (topOwned) BluetoothConnectionNotice.setAirReserve(StockOsdVeil.SEAT, height + BluetoothConnectionNotice.STACK_GAP);
         }
         port = new BluetoothNoticeWindow(c);
         if (!port.attachPassive(shell, 1280 + geometry[0], attachY, width, height)) {
@@ -347,7 +353,7 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
 
     private void reject(ViewGroup view, String reason) {
         dropCard();
-        veil.fail(veilGen, view, reason);
+        veil.fail(this, veilGen, view, reason);
     }
 
     private void dropCard() {
@@ -356,7 +362,7 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
         }
         if (topOwned) {
             topOwned = false;
-            BluetoothConnectionNotice.setAirReserve(0);
+            BluetoothConnectionNotice.setAirReserve(StockOsdVeil.SEAT, 0);
         }
         if (port != null && shell != null) {
             try { port.remove(shell); } catch (RuntimeException | LinkageError ignored) { }

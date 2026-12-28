@@ -165,7 +165,7 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
         if (BluetoothConnectionNotice.stacked() == 0) {
             attachY = geometry[1];
             topOwned = true;
-            BluetoothConnectionNotice.setAirReserve(height + BluetoothConnectionNotice.STACK_GAP);
+            BluetoothConnectionNotice.setAirReserve(StockOsdVeil.ERGO, height + BluetoothConnectionNotice.STACK_GAP);
         } else {
             while (BluetoothConnectionNotice.stacked() > 0
                     && BluetoothConnectionNotice.nextStackY(geometry[1]) + height > maxBottom) {
@@ -173,7 +173,7 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
             }
             attachY = BluetoothConnectionNotice.nextStackY(geometry[1]);
             topOwned = (BluetoothConnectionNotice.stacked() == 0);
-            if (topOwned) BluetoothConnectionNotice.setAirReserve(height + BluetoothConnectionNotice.STACK_GAP);
+            if (topOwned) BluetoothConnectionNotice.setAirReserve(StockOsdVeil.ERGO, height + BluetoothConnectionNotice.STACK_GAP);
         }
         port = new BluetoothNoticeWindow(c);
         if (!port.attachPassive(shell, 1280 + geometry[0], attachY, width, height)) {
@@ -485,7 +485,7 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
 
     private void reject(ViewGroup view, String reason) {
         dropCard();
-        veil.fail(veilGen, view, reason);
+        veil.fail(this, veilGen, view, reason);
     }
 
     private void dropCard() {
@@ -494,7 +494,7 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
         }
         if (topOwned) {
             topOwned = false;
-            BluetoothConnectionNotice.setAirReserve(0);
+            BluetoothConnectionNotice.setAirReserve(StockOsdVeil.ERGO, 0);
         }
         if (port != null && shell != null) {
             try { port.remove(shell); } catch (RuntimeException | LinkageError ignored) { }

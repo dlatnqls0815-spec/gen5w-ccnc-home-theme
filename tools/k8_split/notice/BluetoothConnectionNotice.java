@@ -62,6 +62,8 @@ final class BluetoothConnectionNotice {
     static final int MAX_STACK=3,STACK_GAP=12;
     /** K8 1.0.62: 공기청정 배너(AirCleaningNotice)가 상단 y=95 를 점유 중일 때 일반 알림 스택이 그 아래로 내려오도록 예약하는 높이(px). */
     private static int airReserveHeight;
+    /** K8 1.0.87: one reserve per popup (StockOsdVeil.AIR/ERGO/SEAT). A leaving banner must not wipe the next one's. */
+    private static final int[] RESERVES=new int[4];
     /** K8 1.0.66: the stock navigation is in front (no theme top bar over the right area). Set by K8NoticeBridge. */
     static volatile boolean overNavi;
     /** K8 1.0.81: 홈/내비 주야간 상태 (0=주간, 1=야간, -1=미수신). Set by K8NoticeBridge. */
@@ -79,8 +81,10 @@ final class BluetoothConnectionNotice {
         return y;
     }
     /** K8 1.0.62: 공기청정 배너의 상단 점유 높이를 알린다(0 = 해제). 변경 시 스택 카드를 즉시 재배치한다. */
-    static void setAirReserve(int reservePx){
-        int next=Math.max(0,reservePx);
+    static void setAirReserve(int kind,int reservePx){
+        RESERVES[kind]=Math.max(0,reservePx);
+        int next=0;
+        for(int r:RESERVES)next=Math.max(next,r);
         if(next==airReserveHeight)return;
         airReserveHeight=next;
         restack();
