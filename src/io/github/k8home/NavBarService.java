@@ -169,6 +169,7 @@ public final class NavBarService extends Service {
     private WebView panel;
     private WebView sheet;
     private WebView splitPanel;
+    private ExternalSplitHost externalSplit;
     private boolean splitReady, splitPanelFailed;
     private int viewFalseStreak, otherNaviStreak;   // 하단바 떼기 전 두 번 연속 확인
     // 상태는 작업 스레드에서 따로 샘플링한다: 새 샘플이 왔을 때만 연속 횟수를 센다(늦은 샘플 하나를 두 번 세면 한 번 흔들림에 떼짐, 검수 test97)
@@ -2160,7 +2161,7 @@ public final class NavBarService extends Service {
                     if (action.startsWith("split-pagename:")) {   // 1.0.24: 손으로 넘긴 마지막 페이지(이름)를 기억
                         if (source != null && source == splitPanel && !sessionEnded) {
                             String name = action.substring("split-pagename:".length());
-                            if (name.matches("album|lyrics|hybrid|weather|mydrive|vehicle")) {
+                            if (name.matches("album|lyrics|hybrid|weather|mydrive|vehicle|mediabridge")) {
                                 ThemePrefs.of(NavBarService.this).edit().putString("split-page-name", name).apply();
                             }
                         }
@@ -2175,7 +2176,7 @@ public final class NavBarService extends Service {
                     if ("split-ready".equals(action) || action.startsWith("split-page:")) {
                         // split-ready 는 한 번만 오므로 앞 화면 조건으로 버리면 칸이 영영 빈 채로 남는다(검수 2026-12-01)
                         if (source == null || source != splitPanel || sessionEnded) return;
-                        if (!"split-ready".equals(action) && (!attached || !mapInFront())) return;
+                        if (!"split-ready".equals(action) && !emuSplitPinned && (!attached || !mapInFront())) return;
                         if ("split-ready".equals(action)) {
                             if (splitReady) return;
                             sendSplitInitial();
@@ -2605,6 +2606,7 @@ public final class NavBarService extends Service {
             return;
         }
         try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+        if (externalSplit != null) externalSplit.setHidden(hide || chromeHiddenForVoice || sheet != null);
     }
 
     private void openSplitPanel() {
@@ -2722,6 +2724,7 @@ public final class NavBarService extends Service {
         stopSplitWeather();
         stopSplitVehicle();
         stopSplitMyDrive();
+        if (externalSplit != null) externalSplit.hide();
         if (!sheetLyricsOpen) albumKey = "";
         // 세션이 이어지거나 홈 복귀 웜 스탠바이(15초)면 페이지를 버리지 않고 보관한다(재진입 시 0ms 복원). 오류·하드 종료는 버린다.
         boolean keep = (!sessionEnded || "warm standby".equals(reason)) && wasReady && !reason.startsWith("page load failed")
@@ -2959,6 +2962,7 @@ public final class NavBarService extends Service {
         lastSplitVehicleSig = null;
         startSplitHybrid();
         startSplitWeather();
+        evalSplit("mediaBridgeAvailable(" + ExternalSplitHost.isInstalled(this) + ")");
         pushSplitPages();
         // 1.0.24: 순정 분할을 열 때마다 앨범으로 돌아가지 않고 마지막에 본 페이지로(사용자 요청)
         String lastPage = ThemePrefs.of(this).getString("split-page-name", "album");
@@ -2969,6 +2973,7 @@ public final class NavBarService extends Service {
             if (!favorite.isEmpty()) lastPage = favorite;
         } catch (org.json.JSONException ignored) { }
         if (!HeadUnitInfo.isK8Vehicle(this) && "mydrive".equals(lastPage)) lastPage = "album";
+        if (!ExternalSplitHost.isInstalled(this) && "mediabridge".equals(lastPage)) lastPage = "album";
         splitCurrentPage = lastPage;
         syncSplitExtraSources();
         evalSplit("wantPage(" + quote(lastPage) + ")");
@@ -3042,6 +3047,43 @@ public final class NavBarService extends Service {
         } else {
             stopSplitMyDrive();
         }
+        syncExternalSplit();
+    }
+
+    /** 1.0.208: 논-HMG 자체 분할화면에서 ccNC Media Bridge(스마트폰 음악) 페이지를 네이티브 WidgetProtocol v1로 호스팅한다. */
+    private void syncExternalSplit() {
+        boolean want = ownSplitPanel() && "mediabridge".equals(splitCurrentPage)
+            && splitPanel != null && splitReady && !sessionEnded && !exitingToHome
+            && ExternalSplitHost.isInstalled(this);
+        if (!want) {
+            if (externalSplit != null) externalSplit.hide();
+            return;
+        }
+        if (externalSplit == null) {
+            externalSplit = new ExternalSplitHost(this, windows, new ExternalSplitHost.Callbacks() {
+                @Override public void onStepPage(int delta) {
+                    if (splitPanel != null && splitReady) evalSplit("stepPage(" + delta + ")");
+                }
+                @Override public void onCloseSplit() {
+                    if (splitPanel != null && !splitClosePending) changeSplitScreen(false);
+                }
+            });
+        }
+        Point size = new Point();
+        realDisplaySize(size);
+        float sx = size.x / (float) REFERENCE_WIDTH;
+        float sy = size.y / (float) REFERENCE_HEIGHT;
+        int panelLeft = splitLeftPx(size.x);
+        int panelW = splitPanelWidthPx(size.x);
+        int panelH = Math.round(size.y * (REFERENCE_HEIGHT - ROW_HEIGHT) / (float) REFERENCE_HEIGHT);
+        int padL = Math.round(10f * sx);
+        int padR = Math.round(14f * sx);
+        int padT = Math.round(14f * sy);
+        int padB = Math.round(10f * sy);
+        boolean startHidden = chromeHiddenForVoice || sheet != null;
+        externalSplit.show(panelLeft + padL, padT,
+            Math.max(1, panelW - padL - padR), Math.max(1, panelH - padT - padB),
+            barNight == 1, startHidden);
     }
 
     private void startSplitVehicle() {
@@ -4253,6 +4295,7 @@ public final class NavBarService extends Service {
         if (nightChanged && splitReady) {
             if (splitPanel != null) splitPanel.setBackgroundColor(barNight == 1 ? 0xff1b1a1b : 0xff686765);
             evalSplit("night(" + (barNight == 1) + ")");
+            syncExternalSplit();
         }
         if (nightChanged) {
             int barBg = barNight == 1 ? 0xff1b1a1b : 0xff686765;
@@ -4425,7 +4468,7 @@ public final class NavBarService extends Service {
         WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
         if (freeze) sp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         else sp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        try { windows.updateViewLayout(splitPanel, sp); return true; }
+        try { windows.updateViewLayout(splitPanel, sp); if (externalSplit != null) externalSplit.setHidden(freeze); return true; }
         catch (RuntimeException ignored) { return false; }
     }
 
@@ -4532,6 +4575,7 @@ public final class NavBarService extends Service {
         handler.removeCallbacks(standbyStopTask);
         standbyMode = false;
         cancelHomeHandoff(false);
+        if (externalSplit != null) { externalSplit.hide(); externalSplit = null; }
         if (navHybrid != null) { navHybrid.stop(); navHybrid = null; }
         sessionEnded = true;
         sessionActive = false;
@@ -4805,6 +4849,7 @@ public final class NavBarService extends Service {
         if (activeService == this) activeService = null;
         getSharedPreferences("display", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(displayListener);
         cancelHomeHandoff(false);
+        if (externalSplit != null) { externalSplit.hide(); externalSplit = null; }
         if (navHybrid != null) { navHybrid.stop(); navHybrid = null; }
         sessionEnded = true;
         sessionActive = false;
@@ -4813,6 +4858,7 @@ public final class NavBarService extends Service {
         stopSplitWeather();
         stopSplitVehicle();
         stopSplitMyDrive();
+        if (externalSplit != null) externalSplit.hide();
         boolean wasReady = pageReady;
         pageReady = false;
         stopNaviStateMonitor();
@@ -5134,6 +5180,7 @@ public final class NavBarService extends Service {
                     sp.x = splitLeftPx(size.x);
                     sp.width = sw;
                     try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+                    syncExternalSplit();
                 }
             }
             syncNavBarSideClimate(false);
@@ -5849,6 +5896,7 @@ public final class NavBarService extends Service {
         Log.i(TAG, line);
         noteBarEvent(line);
         setChromeTouchable(!hidden);
+        if (externalSplit != null) externalSplit.setHidden(hidden || sheet != null);
         if (hidden) {
             splitPhase(OFF, 0f, 0L);
             cancelEntryFade();

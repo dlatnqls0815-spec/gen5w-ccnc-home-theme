@@ -999,6 +999,9 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
       <section class="page" id="page-vehicle" aria-label="차량 상태" hidden>
         <div id="vs-in"></div>
       </section>
+      <section class="page" id="page-mediabridge" aria-label="스마트폰 음악" hidden>
+        <div style="position:absolute;left:0;top:0;right:0;bottom:0;text-align:center;padding-top:270px;font-size:24px;color:rgba(255,255,255,0.6);">스마트폰 음악 연결 중…</div>
+      </section>
     </div>
 
     <div class="dots" id="dots" aria-hidden="true"><i class="on"></i><i></i></div>
@@ -2100,7 +2103,8 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
   var wxKeyLast = '';
   // 1.0.25: 페이지 순서·켬/끔은 테마 설정 › 분할 화면(navSplit)을 따른다. 하이브리드는 하이브리드 차에서만.
   // 1.0.174: HMG 분할 위젯(mydrive·vehicle)을 기본 분할 화면에도 전부 개방해 리스트를 일치시킨다.
-  var PAGE_NAMES = ['album', 'lyrics', 'hybrid', 'weather', 'mydrive', 'vehicle'];
+  var PAGE_NAMES = ['album', 'lyrics', 'hybrid', 'weather', 'mydrive', 'vehicle', 'mediabridge'];
+  var mbAvailable = false;
   var WIDGET_ONLY = {};
   var pageOrder = PAGE_NAMES.slice(), pageOff = {}, visiblePages = ['album', 'lyrics', 'weather', 'mydrive', 'vehicle'];
   // 1.0.42: 차량 상태(VehicleWidget, HMG 분할 위젯 전용) — 3AI 시안 중 제미나이 B 최종안(private/widget-test/vehicle/design-final/b2.html).
@@ -2810,6 +2814,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     for (var i = 0; i < pageOrder.length; i++) {
       var n = pageOrder[i];
       if (!pageOff[n] && (n !== 'hybrid' || hyAvailable || document.body.classList.contains('widget'))
+          && (n !== 'mediabridge' || (mbAvailable && !document.body.classList.contains('widget')))
           && (!WIDGET_ONLY[n] || document.body.classList.contains('widget'))) list.push(n);
     }
     if (!list.length) list = ['album'];
@@ -3636,6 +3641,19 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     },
 
     reportPage: function () { send('split-page:' + currentPageName()); },
+
+    mediaBridgeAvailable: function (on) {
+      var next = on === true;
+      if (mbAvailable === next) return;
+      mbAvailable = next;
+      syncPageLayout();
+    },
+
+    stepPage: function (delta) {
+      if (PAGE_COUNT <= 1) return;
+      var next = (currentPage + (delta > 0 ? 1 : -1) + PAGE_COUNT) % PAGE_COUNT;
+      goToPage(next, true, false);
+    },
 
     // 1.0.25: [{id, enabled}] — 테마 설정 › 분할 화면 순서·켬/끔. 빈 값이면 기본(전부 켬).
     pages: function (json) {
