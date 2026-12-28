@@ -245,6 +245,7 @@ final class Map2dView extends View {
     private int placedN;
     private final RectF probe = new RectF();
     private final String[] usedRoads = new String[8];
+    private int usedRoadN;
     // 1.0.79: 한 화면에 같은 이름(예: OSM 윤곽 이름 + 상가정보 점 이름) 두 번 안 쓰기
     private final String[] shownNames = new String[64];
     private int shownNameN;
@@ -395,17 +396,43 @@ final class Map2dView extends View {
         int x, y, kind, prio;
         String text;
         float width;
-        /** 1.0.65: 이번 프레임에 이미 그렸으면 labelFrame. */
-        int stamp;
         /** 1.0.131: 건물 외곽 상자 가운데(bx,by)와 반폭·반높이(ex,ey), 단위 좌표. ex=ey=0 이면 점 이름표(장소). */
         int bx, by, ex, ey;
     }
 
-    // 1.0.65: 건물 이름이 나왔다 사라졌다 함(실차) — 프레임마다 처음부터 겹침을 다시 따져 비슷한 두 이름이 번갈아 이겼다.
-    // 지난 프레임에 보인 이름(지도 좌표로 기억, 큰 그림을 다시 만들어도 같음)을 같은 단계에서 먼저 놓는다.
-    private int labelFrame;
-    private int[] prevLX = new int[64], prevLY = new int[64], curLX = new int[64], curLY = new int[64];
-    private int prevLN, curLN;
+    // 1.0.197: 상호·건물 이름이 화면에 남아 있는데 사라졌다 다시 뜸(실차). 예전엔 프레임마다 자리를 처음부터 다시 정해,
+    // 글자 끝이 가장자리에 닿거나 새 역·도로·주차장 이름이 겹치면 떠 있던 이름이 바로 지워졌다.
+    // 이제 한 번 뜬 이름은 붙잡아 두고(Held) 글자가 화면을 완전히 벗어날 때 놓는다. 새 이름은 남는 자리에만 뜬다.
+    // 회전하다 이름끼리 정말 겹치면 덜 중요한 쪽만 서서히 지우고, 그 자리가 화면을 벗어날 때까지 다시 띄우지 않는다.
+    private static final class Held {
+        Label l;
+        RoadLabel r;
+        int rank;
+        /** 화면 가운데 자리와 글자만의 반폭·반높이(도로는 돌린 글자의 외곽 상자), 도로 글자 각도. */
+        float cx, cy, hw, hh, ang;
+        float alpha;
+        /** 가장자리 안쪽으로 밀어 둔 건물 이름을 원래 자리로 풀어 준 거리(px). 0 이면 아직 안 풀었음. */
+        float slide;
+        boolean shifted, sliding;
+        /** leaving: 겹쳐서 지우는 중. alpha 0 이 되면 화면을 벗어날 때까지 안 그리고 기억만 한다. */
+        boolean leaving, covered;
+        long badAt;
+    }
+    private static final int HELD_MAX = 96, RANK_ROAD = 11;
+    private static final float FADE_MS = 200f, SLIDE_PX_MS = 0.3f;
+    private static final long CLASH_MS = 600;
+    private final Held[] held = new Held[HELD_MAX];
+    private int heldN;
+    private long heldAt;
+    private boolean labelsMoving, hadRoute;
+    /** 놓을 자리 계산 결과(holdSpot, roadSpot). */
+    private float spotX, spotY, spotNX, spotNY, spotAng, spotEx, spotEy;
+    // 떠 있는 주차 아이콘(Map2dParking 번호)과 이름을 같이 쓰는지
+    private static final int PARK_HELD = 12;
+    private final int[] parkHeld = new int[PARK_HELD];
+    private final boolean[] parkHeldName = new boolean[PARK_HELD];
+    private int parkHeldN;
+    private Map2dParking parkHeldOf;
     private int laneCount;
 
     /** 1.0.65: 지도 아래 차선 막대 칸 수(0 = 없음). 그 자리에 이름표를 놓지 않는다. */
@@ -1293,7 +1320,7 @@ final class Map2dView extends View {
         canvas.restore();
 
         if (stats) statMark[1] = Debug.getThreadAllocCount();
-        drawLabels(canvas, b, pal, pos, hd, scaleNow, carX, carY, w, h);
+        drawLabels(canvas, b, pal, pos, hd, scaleNow, carX, carY, w, h, now);
         if (stats) statMark[2] = Debug.getThreadAllocCount();
         drawDest(canvas, pos, hd, scaleNow, carX, carY, w, h);
         drawCar(canvas, carX, carY, h);
@@ -1311,7 +1338,7 @@ final class Map2dView extends View {
                 || fromAnchor + reach > b.size / 2f * ratio - 24;
             if (stale) requestRender(now);
         }
-        return now < toT || now - zoomAt < ZOOM_MS;
+        return now < toT || now - zoomAt < ZOOM_MS || labelsMoving;
     }
 
     private void note(Canvas canvas, Pal pal, int w, int h, String msg) {
@@ -1733,10 +1760,8 @@ final class Map2dView extends View {
     }
 
     private void drawLabels(Canvas canvas, Base b, Pal pal, double[] pos, float hd, double scale,
-            float carX, float carY, int w, int h) {
+            float carX, float carY, int w, int h, long now) {
         placedN = 0;
-        labelFrame++;
-        curLN = 0;
         float u = unit(), mu = markUnit(), mk = mu / u;   // mk: 지도 안 표시 배수(K8 = 1)
         float cr = CAR_R * mu * 1.3f;
         // 크리스마스 썰매는 앞(위)으로 루돌프가 길게 나와서 위쪽을 더 비운다
@@ -1756,39 +1781,316 @@ final class Map2dView extends View {
         double a = Math.toRadians(-hd);
         float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
         shownNameN = 0;
+        usedRoadN = 0;
+        int fixedN = placedN;
         keepRouteClear(b, pos, scale, carX, carY, cos, sin, w, h);
+        boolean route = placedN > fixedN;
         float size = 15.5f * u, roadSize = 13.5f * u;
         float hw = Math.max(2.5f, size * 0.2f);
         halo.setStrokeWidth(hw);
         halo.setColor(pal.haloC);
         text.setTextAlign(Paint.Align.CENTER);
         float margin = size * 0.5f;
-        int shown = 0;
+        // 1.0.197: 0) 떠 있는 이름이 먼저 자리를 지킨다
+        long gone = now - heldAt;
+        float dt = gone < 0 || gone > 100 ? 100 : gone;
+        boolean fresh = heldN == 0 || gone < 0 || gone > 1500;   // 지도가 처음 나올 때는 서서히 나타나지 않게
+        heldAt = now;
+        labelsMoving = false;
+        speedBox.set(0, 20f * mu, 108f * mu, 92f * mu);
+        updateHeld(pos, scale, carX, carY, cos, sin, w, h, size, roadSize, margin, dt, now,
+            route && !hadRoute ? fixedN : -1, placedN);
+        hadRoute = route;
+        placeHeldParks(canvas, pal, pos, scale, b.mpu, carX, carY, cos, sin, w, h, size);
+        int top = 0, roads = 0, mid = 0, low = 0, area = 0;
+        for (int k = 0; k < heldN; k++) {
+            Held x = held[k];
+            if (x.leaving) continue;
+            if (x.r != null) roads++;
+            else if (x.l.prio >= 6) top++;
+            else if (x.l.prio >= 4) mid++;
+            else if (x.l.prio == 3) low++;
+            else area++;
+        }
+        int shown = top + roads + mid + low;
         // 1) 중요 장소(역·병원·학교·공원·관공서)
-        shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6, 15, 12);
+        shown += placeLabels(b, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6, 15, 12 - top, fresh);
         // 2) 도로 이름
-        shown += placeRoads(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, roadSize, 6);
+        shown += placeRoads(b, pos, scale, carX, carY, cos, sin, w, h, roadSize, 6 - roads, fresh);
         // 1.0.144: 주차장(P) — 50·100 m 축척에서만, 가까운 순으로 6개까지. 건물·가게 이름보다 먼저 자리 잡는다
         // (아이콘은 작아서 이름표를 거의 안 밀어냄, 주차장 이름은 자리가 남을 때만).
-        placeParking(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6);
+        placeParking(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 6 - parkHeldN);
         // 3) 아파트·이름 있는 건물(1.0.59~ 이름 없는 건물은 안의 가게·사무실 이름을 지도 자료에서 올려 둠)
         // 1.0.77: 상가정보로 건물 이름이 늘어 18 → 22개, 가게 7 → 10개(겹치면 원래대로 안 그림)
-        shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 4, 5, 22 - shown);
+        shown += placeLabels(b, pos, scale, carX, carY, cos, sin, w, h, size, margin, 4, 5, 22 - shown, fresh);
         // 4) 작은 가게·시설(1.0.58 까지 동네 이름과 합쳐 4개 → 7개 → 1.0.77 10개), 5) 동네 이름은 따로 2개까지(가게에 밀리지 않게)
-        shown += placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 3, 3, Math.min(10, 30 - shown));
-        placeLabels(canvas, b, pal, pos, scale, carX, carY, cos, sin, w, h, size, margin, 0, 2, Math.min(2, 32 - shown));
-        int[] t = prevLX; prevLX = curLX; curLX = t;
-        t = prevLY; prevLY = curLY; curLY = t;
-        prevLN = curLN;
+        shown += placeLabels(b, pos, scale, carX, carY, cos, sin, w, h, size, margin, 3, 3, Math.min(10 - low, 30 - shown), fresh);
+        placeLabels(b, pos, scale, carX, carY, cos, sin, w, h, size, margin, 0, 2, Math.min(2 - area, 32 - shown), fresh);
+        drawHeld(canvas, pal, size, roadSize);
+        if (labelTrace) traceEnd(w, h, hd, SystemClock.uptimeMillis(), pos, scale, carX, carY, cos, sin);
     }
 
-    private boolean wasShown(Label l) {
-        for (int i = 0; i < prevLN; i++) if (prevLX[i] == l.x && prevLY[i] == l.y) return true;
+    private final RectF speedBox = new RectF();
+
+    /**
+     * 이름표 글자의 화면 자리. 건물 이름은 건물이 화면에 걸쳐 있는 동안 안쪽으로 밀어 둔다(1.0.131).
+     * 1.0.197: 밀어 둔 글자 가운데가 건물 외곽을 벗어나지 않게 해, 건물이 나갈 때 이름도 같이 미끄러져 나간다(예전엔 그 자리에서 사라짐).
+     */
+    private void holdSpot(Label l, double[] pos, double scale, float carX, float carY, float cos, float sin,
+            float lo, float hi, float top, float bot) {
+        float dx = (float) ((l.x - pos[0]) * scale), dy = (float) ((l.y - pos[1]) * scale);
+        float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
+        spotNX = spotX = sx;
+        spotNY = spotY = sy;
+        if ((l.ex | l.ey) == 0 || lo > hi || top > bot || (sx >= lo && sx <= hi && sy >= top && sy <= bot)) return;
+        float bdx = (float) ((l.bx - pos[0]) * scale), bdy = (float) ((l.by - pos[1]) * scale);
+        float bsx = carX + bdx * cos - bdy * sin, bsy = carY + bdx * sin + bdy * cos;
+        float ex = (float) (l.ex * scale), ey = (float) (l.ey * scale);
+        float mx = Math.max(Math.abs(ex * cos) + Math.abs(ey * sin), Math.abs(sx - bsx));
+        float my = Math.max(Math.abs(ex * sin) + Math.abs(ey * cos), Math.abs(sy - bsy));
+        spotX = Math.max(bsx - mx, Math.min(bsx + mx, Math.max(lo, Math.min(hi, sx))));
+        spotY = Math.max(bsy - my, Math.min(bsy + my, Math.max(top, Math.min(bot, sy))));
+    }
+
+    /** 도로 이름의 화면 자리·각도·외곽 상자. 구간이 글자보다 짧으면 false. */
+    private boolean roadSpot(RoadLabel rl, double[] pos, double scale, float carX, float carY, float cos, float sin, float size) {
+        // 가장 긴 구간은 작업 스레드에서 골라 둠(화면 길이 = 단위 길이 × scale)
+        if (rl.ulen <= 0 || rl.ulen * scale < rl.width + size * 2) return false;
+        float dx0 = (float) ((rl.ax - pos[0]) * scale), dy0 = (float) ((rl.ay - pos[1]) * scale);
+        float dx1 = (float) ((rl.bx - pos[0]) * scale), dy1 = (float) ((rl.by - pos[1]) * scale);
+        float bsx0 = carX + dx0 * cos - dy0 * sin, bsy0 = carY + dx0 * sin + dy0 * cos;
+        float bsx1 = carX + dx1 * cos - dy1 * sin, bsy1 = carY + dx1 * sin + dy1 * cos;
+        spotX = spotNX = (bsx0 + bsx1) / 2;
+        spotY = spotNY = (bsy0 + bsy1) / 2;
+        float ang = (float) Math.toDegrees(Math.atan2(bsy1 - bsy0, bsx1 - bsx0));
+        if (ang > 90) ang -= 180;
+        if (ang < -90) ang += 180;
+        double ra = Math.toRadians(ang);
+        spotAng = ang;
+        spotEx = (float) (Math.abs(Math.cos(ra)) * rl.width / 2 + Math.abs(Math.sin(ra)) * size / 2);
+        spotEy = (float) (Math.abs(Math.sin(ra)) * rl.width / 2 + Math.abs(Math.cos(ra)) * size / 2);
+        return true;
+    }
+
+    /** 떠 있는 이름들의 새 자리. routeFrom >= 0: 경로선이 방금 생김 → 그 선(placed[routeFrom..routeTo))에 걸친 이름은 한 번 비킨다. */
+    private void updateHeld(double[] pos, double scale, float carX, float carY, float cos, float sin, int w, int h,
+            float size, float roadSize, float margin, float dt, long now, int routeFrom, int routeTo) {
+        int n = 0;
+        for (int i = 0; i < heldN; i++) {
+            Held x = held[i];
+            boolean fits = true;
+            if (x.r != null) {
+                fits = roadSpot(x.r, pos, scale, carX, carY, cos, sin, roadSize);
+                if (fits) { x.hw = spotEx; x.hh = spotEy; x.ang = spotAng; }
+                x.shifted = false;
+            } else {
+                float half = x.l.width * 0.5f + 4;
+                holdSpot(x.l, pos, scale, carX, carY, cos, sin, margin + half, w - margin - half, margin + size, h - margin - size);
+                float mx = spotX - spotNX, my = spotY - spotNY, d = (float) Math.sqrt(mx * mx + my * my);
+                if (x.sliding) {
+                    x.slide += dt * SLIDE_PX_MS;
+                    float k = d <= x.slide ? 0 : 1f - x.slide / d;
+                    spotX = spotNX + mx * k;
+                    spotY = spotNY + my * k;
+                    d *= k;
+                }
+                x.shifted = d > 0.5f;
+            }
+            if (fits) { x.cx = spotX; x.cy = spotY; }
+            // 글자가 화면을 완전히 벗어났을 때만 놓는다
+            if (x.cx + x.hw <= 0 || x.cx - x.hw >= w || x.cy + x.hh <= 0 || x.cy - x.hh >= h) {
+                held[i] = null;
+                recycle(x);
+                continue;
+            }
+            if (!fits && !x.leaving) { x.leaving = true; }
+            held[i] = null;
+            held[n++] = x;
+        }
+        heldN = n;
+        for (int i = 0; i < heldN; i++) {
+            Held x = held[i];
+            if (!x.leaving && routeFrom >= 0) {
+                for (int k = routeFrom; k < routeTo; k++) {
+                    RectF p = placed[k];
+                    if (p.left < x.cx + x.hw && p.right > x.cx - x.hw && p.top < x.cy + x.hh && p.bottom > x.cy - x.hh) { x.leaving = true; break; }
+                }
+            }
+            if (!x.leaving) {
+                boolean clash = false;
+                for (int j = 0; j < i && !clash; j++) {
+                    Held y = held[j];
+                    if (y.leaving || !clash(x, y, size)) continue;
+                    // 가장자리에 밀어 둔 건물 이름과 부딪히면 지우지 않고 밀어 둔 쪽을 풀어 화면 밖으로 미끄러지게 한다
+                    if (x.shifted) x.sliding = true;
+                    else if (y.shifted) y.sliding = true;
+                    else clash = true;
+                }
+                if (!clash) x.badAt = 0;
+                else if (x.badAt == 0) { x.badAt = now; labelsMoving = true; }
+                else if (now - x.badAt >= CLASH_MS) x.leaving = true;
+                else labelsMoving = true;
+            }
+            if (x.sliding && x.shifted) labelsMoving = true;
+            // 배경 없는 속도 숫자 밑을 지날 때만 잠깐 흐리게(이름은 붙잡아 둠). 회전 안내·차선·축척 칸은 배경이 있어 위에 덮인다.
+            x.covered = x.cx - x.hw < speedBox.right && x.cy + x.hh > speedBox.top && x.cy - x.hh < speedBox.bottom;
+            float want = x.leaving || x.covered ? 0f : 1f;
+            if (x.alpha != want) {
+                float step = dt / FADE_MS;
+                x.alpha = want > x.alpha ? Math.min(want, x.alpha + step) : Math.max(want, x.alpha - step);
+                if (x.alpha != want) labelsMoving = true;
+            }
+            if (x.leaving) continue;
+            if (x.r != null) {
+                place(x.cx - x.hw, x.cy - x.hh, x.cx + x.hw, x.cy + x.hh);
+                if (usedRoadN < usedRoads.length) usedRoads[usedRoadN++] = x.r.text;
+            } else {
+                place(x.cx - x.hw - 10, x.cy - size * 0.75f, x.cx + x.hw + 10, x.cy + size * 0.75f);
+                if (shownNameN < shownNames.length) shownNames[shownNameN++] = x.l.text;
+            }
+        }
+    }
+
+    /** 두 글자가 읽기 어려울 만큼 겹쳤나(살짝 닿는 것은 봐준다). 비스듬한 도로 이름은 외곽 상자가 글자보다 커서 줄여 본다. */
+    private static boolean clash(Held a, Held b, float size) {
+        float ka = a.r != null ? 0.7f : 1f, kb = b.r != null ? 0.7f : 1f;
+        float ox = a.hw * ka + b.hw * kb - Math.abs(a.cx - b.cx), oy = a.hh * ka + b.hh * kb - Math.abs(a.cy - b.cy);
+        return ox > Math.min(size, 0.3f * Math.min(a.hw, b.hw)) && oy > size * 0.35f;
+    }
+
+    private final Held[] heldFree = new Held[HELD_MAX];
+    private int heldFreeN;
+    private void recycle(Held x) {
+        x.l = null;
+        x.r = null;
+        if (heldFreeN < heldFree.length) heldFree[heldFreeN++] = x;
+    }
+
+    /** 새 이름을 중요도 순서 자리에 넣는다(같은 중요도면 먼저 뜬 것이 앞). */
+    private void hold(Label l, RoadLabel r, int rank, float hw, float hh, boolean fresh) {
+        Held x = heldFreeN > 0 ? heldFree[--heldFreeN] : new Held();
+        x.l = l;
+        x.r = r;
+        x.rank = rank;
+        x.cx = spotX;
+        x.cy = spotY;
+        x.hw = hw;
+        x.hh = hh;
+        x.ang = spotAng;
+        x.alpha = fresh ? 1f : 0f;
+        x.slide = 0;
+        x.shifted = x.sliding = x.leaving = x.covered = false;
+        x.badAt = 0;
+        if (!fresh) labelsMoving = true;
+        int i = heldN++;
+        while (i > 0 && held[i - 1].rank < rank) { held[i] = held[i - 1]; i--; }
+        held[i] = x;
+    }
+
+    private boolean isHeld(Label l) {
+        for (int i = 0; i < heldN; i++) { Label o = held[i].l; if (o != null && o.x == l.x && o.y == l.y) return true; }
         return false;
     }
 
-    private int placeLabels(Canvas canvas, Base b, Pal pal, double[] pos, double scale, float carX, float carY,
-            float cos, float sin, int w, int h, float size, float margin, int minPrio, int maxPrio, int limit) {
+    private boolean isHeld(RoadLabel r) {
+        for (int i = 0; i < heldN; i++) { RoadLabel o = held[i].r; if (o != null && o.ax == r.ax && o.ay == r.ay && o.text.equals(r.text)) return true; }
+        return false;
+    }
+
+    private void drawHeld(Canvas canvas, Pal pal, float size, float roadSize) {
+        halo.setColor(pal.haloC);
+        for (int i = heldN - 1; i >= 0; i--) {
+            Held x = held[i];
+            if (labelTrace && !(x.leaving && x.alpha <= 0f)) {
+                if (x.r != null) traceLabel("road", x.r.ax, x.r.ay, x.r.text, x.cx, x.cy, x.hw, x.hh, x.alpha);
+                else traceLabel("poi" + x.l.prio, x.l.x, x.l.y, x.l.text, x.cx, x.cy, x.hw, x.hh, x.alpha);
+            }
+            int a = Math.round(x.alpha * 255f);
+            if (a <= 0) continue;
+            float ts = x.r != null ? roadSize : size;
+            text.setTypeface(x.r == null && x.l.prio >= 6 ? UiFonts.medium() : UiFonts.regular());
+            halo.setTypeface(text.getTypeface());
+            text.setTextSize(ts);
+            halo.setTextSize(ts);
+            int k = x.r != null ? -1 : x.l.kind;
+            text.setColor(k < 0 ? pal.roadInk : k == 1 ? pal.hospital : k == 3 ? pal.parkInk : k == 5 ? pal.station : pal.ink);
+            text.setAlpha(a);
+            halo.setAlpha(a);
+            if (x.r != null) {
+                canvas.save();
+                canvas.translate(x.cx, x.cy);
+                canvas.rotate(x.ang);
+                canvas.drawText(x.r.text, 0, ts * 0.36f, halo);
+                canvas.drawText(x.r.text, 0, ts * 0.36f, text);
+                canvas.restore();
+            } else {
+                canvas.drawText(x.l.text, x.cx, x.cy + ts * 0.36f, halo);
+                canvas.drawText(x.l.text, x.cx, x.cy + ts * 0.36f, text);
+            }
+        }
+        text.setAlpha(255);
+        halo.setAlpha(255);
+    }
+
+    // ---------------------------------------------------------------- 1.0.197 이름표 기록(에뮬레이터 시험 전용, tools/emu_map2d_labels.cjs)
+    /** 켜면 이름표가 사라질 때마다 '그 순간 글자가 화면 안에 몇 % 남아 있나(마지막 자리 + 그동안 지도가 움직인 만큼)', 다시 뜨면 '몇 ms 만인가'를 로그로 남긴다. */
+    private static boolean labelTrace;
+    static void setLabelTrace(boolean on) { labelTrace = on; Log.i(TAG, "labeltrace " + (on ? "on" : "off")); }
+    private static final class Seen { String key; int x, y; float l, t, r, b, alpha, sx, sy; long at; }
+    private final java.util.HashMap<String, Seen> traceNow = new java.util.HashMap<String, Seen>(), traceWas = new java.util.HashMap<String, Seen>();
+    private final java.util.HashMap<String, Long> traceGone = new java.util.HashMap<String, Long>();
+    private long traceFrames, traceDrawn;
+
+    private void traceLabel(String kind, int x, int y, String name, float cx, float cy, float halfW, float halfH, float alpha) {
+        Seen s = new Seen();
+        s.x = x;
+        s.y = y;
+        s.key = kind + "|" + name + "|" + x + "," + y;
+        s.l = cx - halfW; s.r = cx + halfW; s.t = cy - halfH; s.b = cy + halfH; s.alpha = alpha;
+        traceNow.put(s.key, s);
+    }
+
+    private void traceEnd(int w, int h, float hd, long now, double[] pos, double scale, float carX, float carY, float cos, float sin) {
+        for (int pass = 0; pass < 2; pass++) {
+            for (Seen s : (pass == 0 ? traceNow : traceWas).values()) {
+                float dx = (float) ((s.x - pos[0]) * scale), dy = (float) ((s.y - pos[1]) * scale);
+                float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
+                if (pass == 1 && !traceNow.containsKey(s.key)) { s.l += sx - s.sx; s.r += sx - s.sx; s.t += sy - s.sy; s.b += sy - s.sy; }
+                s.sx = sx;
+                s.sy = sy;
+            }
+        }
+        traceFrames++;
+        traceDrawn += traceNow.size();
+        for (Seen s : traceWas.values()) {
+            if (traceNow.containsKey(s.key)) continue;
+            float vw = Math.min(w, s.r) - Math.max(0, s.l), vh = Math.min(h, s.b) - Math.max(0, s.t);
+            int vis = vw <= 0 || vh <= 0 ? 0 : Math.round(100f * vw * vh / ((s.r - s.l) * (s.b - s.t)));
+            traceGone.put(s.key, now);
+            Log.i(TAG, "lt gone vis=" + vis + " life=" + (now - s.at) + " at=" + Math.round((s.l + s.r) / 2) + "," + Math.round((s.t + s.b) / 2)
+                + " hd=" + Math.round(hd) + " a=" + Math.round(s.alpha * 100) + " " + s.key);
+        }
+        for (Seen s : traceNow.values()) {
+            Seen o = traceWas.get(s.key);
+            if (o != null) {
+                s.at = o.at;
+                float jump = Math.max(Math.abs(s.l - o.l), Math.abs(s.t - o.t));
+                if (jump > 40) Log.i(TAG, "lt jump px=" + Math.round(jump) + " " + s.key);
+                continue;
+            }
+            s.at = now;
+            Long g = traceGone.get(s.key);
+            if (g != null) Log.i(TAG, "lt back gap=" + (now - g) + " " + s.key);
+        }
+        traceWas.clear();
+        traceWas.putAll(traceNow);
+        traceNow.clear();
+        if (traceFrames % 50 == 0) Log.i(TAG, "lt frames=" + traceFrames + " drawn=" + traceDrawn + " view=" + w + "x" + h);
+    }
+
+    /** 새 이름을 남는 자리에 띄운다(떠 있는 이름은 updateHeld 가 먼저 자리를 잡았다). 돌려줌: 새로 띄운 수. */
+    private int placeLabels(Base b, double[] pos, double scale, float carX, float carY, float cos, float sin, int w, int h,
+            float size, float margin, int minPrio, int maxPrio, int limit, boolean fresh) {
         if (b.labels == null || limit <= 0) return 0;
         int n = 0;
         // 화면 안에 들 수 있는 거리(단위 좌표): 이보다 먼 이름은 돌려 보지도 않는다
@@ -1796,105 +2098,51 @@ final class Map2dView extends View {
         double reachU = Math.sqrt(rx * rx + ry * ry) / scale;
         double px = pos[0], py = pos[1];
         Label[] labels = b.labels;
-        // 1.0.131: 0) 지난 프레임에 보인 이름, 1) 화면 안쪽 이름, 2) 가장자리로 밀어야 하는 건물 이름(남는 자리만)
-        for (int pass = 0; pass < 3 && n < limit; pass++)
+        // 1.0.131: 0) 화면 안쪽 이름, 1) 가장자리로 밀어야 하는 건물 이름(남는 자리만)
+        for (int pass = 0; pass < 2 && n < limit; pass++)
         for (int li = b.labelFrom[Math.min(maxPrio, 16)]; li < labels.length; li++) {
             Label l = labels[li];
             if (l.prio > maxPrio) continue;
             if (l.prio < minPrio) break;   // 우선순위 높은 순으로 정렬돼 있음
-            if (l.stamp == labelFrame) continue;
-            if (pass == 0 ? !wasShown(l) : false) continue;
+            if (pass == 1 && (l.ex | l.ey) == 0) continue;
             double ux = l.x - px, uy = l.y - py;
             double reach = reachU + Math.max(l.ex, l.ey);
             if (ux > reach || ux < -reach || uy > reach || uy < -reach) continue;
-            float dx = (float) (ux * scale), dy = (float) (uy * scale);
-            float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
             float half = l.width * 0.5f + 4;
             float lo = margin + half, hi = w - margin - half, top = margin + size, bot = h - margin - size;
-            if (sx < lo || sx > hi || sy < top || sy > bot) {
-                if (pass == 1) continue;
-                // 1.0.131: 건물은 아직 화면에 걸쳐 있는데 이름 글자가 가장자리에 닿자마자 통째로 사라지던 문제 —
-                // 건물이 화면에 남아 있는 동안은 이름을 화면 안쪽으로 밀어 두고, 건물이 다 빠져나가면 지운다.
-                if ((l.ex | l.ey) == 0 || lo > hi || top > bot) continue;
-                float bdx = (float) ((l.bx - px) * scale), bdy = (float) ((l.by - py) * scale);
-                float bsx = carX + bdx * cos - bdy * sin, bsy = carY + bdx * sin + bdy * cos;
-                float ex = (float) (l.ex * scale), ey = (float) (l.ey * scale);
-                float rx2 = Math.abs(ex * cos) + Math.abs(ey * sin), ry2 = Math.abs(ex * sin) + Math.abs(ey * cos);
-                float cx = Math.max(lo, Math.min(hi, sx)), cy = Math.max(top, Math.min(bot, sy));
-                // 밀어 놓은 글자가 여전히 건물(화면 위 외곽 상자)에 닿아 있어야 한다
-                if (Math.abs(cx - bsx) > rx2 + half || Math.abs(cy - bsy) > ry2 + size * 0.75f) continue;
-                sx = cx;
-                sy = cy;
-            } else if (pass == 2) continue;
-            probe.set(sx - half - 6, sy - size * 0.75f, sx + half + 6, sy + size * 0.75f);
-            if (overlaps(probe)) continue;
-            if (nameShown(l.text)) continue;
+            holdSpot(l, pos, scale, carX, carY, cos, sin, lo, hi, top, bot);
+            boolean inside = spotNX >= lo && spotNX <= hi && spotNY >= top && spotNY <= bot;
+            if (inside != (pass == 0)) continue;
+            if (spotX < lo - 0.5f || spotX > hi + 0.5f || spotY < top - 0.5f || spotY > bot + 0.5f) continue;
+            probe.set(spotX - half - 6, spotY - size * 0.75f, spotX + half + 6, spotY + size * 0.75f);
+            if (overlaps(probe) || nameShown(l.text) || isHeld(l)) continue;
+            if (heldN >= HELD_MAX) return n;
             place(probe.left, probe.top, probe.right, probe.bottom);
-            l.stamp = labelFrame;
             if (shownNameN < shownNames.length) shownNames[shownNameN++] = l.text;
-            if (curLN < curLX.length) {
-                curLX[curLN] = l.x;
-                curLY[curLN] = l.y;
-                curLN++;
-            }
-            boolean bold = l.prio >= 6;
-            text.setTypeface(bold ? UiFonts.medium() : UiFonts.regular());
-            halo.setTypeface(text.getTypeface());
-            text.setTextSize(size);
-            halo.setTextSize(size);
-            text.setColor(l.kind == 1 ? pal.hospital : l.kind == 3 ? pal.parkInk : l.kind == 5 ? pal.station : pal.ink);
-            float base = sy + size * 0.36f;
-            canvas.drawText(l.text, sx, base, halo);
-            canvas.drawText(l.text, sx, base, text);
+            hold(l, null, l.prio * 2, l.width * 0.5f, size * 0.5f, fresh);
             if (++n >= limit) break;
         }
         return n;
     }
 
-    private int placeRoads(Canvas canvas, Base b, Pal pal, double[] pos, double scale, float carX, float carY,
-            float cos, float sin, int w, int h, float size, int limit) {
-        if (b.roads == null) return 0;
-        int usedN = 0;
-        limit = Math.min(limit, usedRoads.length);
-        text.setTypeface(UiFonts.regular());
-        halo.setTypeface(UiFonts.regular());
-        text.setTextSize(size);
-        halo.setTextSize(size);
-        text.setColor(pal.roadInk);
+    private int placeRoads(Base b, double[] pos, double scale, float carX, float carY, float cos, float sin, int w, int h,
+            float size, int limit, boolean fresh) {
+        if (b.roads == null || limit <= 0) return 0;
         int n = 0;
         RoadLabel[] roads = b.roads;
-        double px = pos[0], py = pos[1];
         for (int ri = 0; ri < roads.length; ri++) {
             RoadLabel rl = roads[ri];
-            // 가장 긴 구간은 작업 스레드에서 골라 둠(화면 길이 = 단위 길이 × scale)
-            if (rl.ulen <= 0 || rl.ulen * scale < rl.width + size * 2) continue;
-            if (isUsed(rl.text, usedN)) continue;
-            float dx0 = (float) ((rl.ax - px) * scale), dy0 = (float) ((rl.ay - py) * scale);
-            float dx1 = (float) ((rl.bx - px) * scale), dy1 = (float) ((rl.by - py) * scale);
-            float bsx0 = carX + dx0 * cos - dy0 * sin, bsy0 = carY + dx0 * sin + dy0 * cos;
-            float bsx1 = carX + dx1 * cos - dy1 * sin, bsy1 = carY + dx1 * sin + dy1 * cos;
-            float mx = (bsx0 + bsx1) / 2, my = (bsy0 + bsy1) / 2;
-            float edge = size * 1.5f;
+            if (usedRoadN >= usedRoads.length || heldN >= HELD_MAX) break;
+            if (isUsed(rl.text, usedRoadN) || !roadSpot(rl, pos, scale, carX, carY, cos, sin, size)) continue;
+            // 1.0.79: 가운데만 보던 것을 글자 상자 전체가 화면 안에 들 때만 새로 띄운다(가장자리에서 잘린 도로 이름 막기)
+            float pad = size * 0.4f, edge = size * 1.5f, mx = spotX, my = spotY, ex = spotEx, ey = spotEy;
             if (mx < edge || mx > w - edge || my < edge || my > h - edge) continue;
-            float ang = (float) Math.toDegrees(Math.atan2(bsy1 - bsy0, bsx1 - bsx0));
-            if (ang > 90) ang -= 180;
-            if (ang < -90) ang += 180;
-            double ra = Math.toRadians(ang);
-            float ex = (float) (Math.abs(Math.cos(ra)) * rl.width / 2 + Math.abs(Math.sin(ra)) * size / 2);
-            float ey = (float) (Math.abs(Math.sin(ra)) * rl.width / 2 + Math.abs(Math.cos(ra)) * size / 2);
-            // 1.0.79: 가운데만 보던 것을 글자 상자 전체가 화면 안에 들 때만(가장자리에서 잘린 도로 이름 막기)
-            float pad = size * 0.4f;
             if (mx - ex < pad || mx + ex > w - pad || my - ey < pad || my + ey > h - pad) continue;
             probe.set(mx - ex, my - ey, mx + ex, my + ey);
-            if (overlaps(probe)) continue;
+            if (overlaps(probe) || isHeld(rl)) continue;
             place(probe.left, probe.top, probe.right, probe.bottom);
-            usedRoads[usedN++] = rl.text;
-            canvas.save();
-            canvas.translate(mx, my);
-            canvas.rotate(ang);
-            canvas.drawText(rl.text, 0, size * 0.36f, halo);
-            canvas.drawText(rl.text, 0, size * 0.36f, text);
-            canvas.restore();
+            usedRoads[usedRoadN++] = rl.text;
+            hold(null, rl, RANK_ROAD, ex, ey, fresh);
             if (++n >= limit) break;
         }
         return n;
@@ -1952,6 +2200,56 @@ final class Map2dView extends View {
     private final RectF parkRect = new RectF();
     private static final int PARK_BLUE = 0xFF2F6BD8;
 
+    /** 1.0.197: 떠 있는 주차 아이콘은 화면을 벗어날 때까지 그대로 둔다(예전엔 가까운 6곳을 프레임마다 다시 골라 깜빡였다). */
+    private void placeHeldParks(Canvas canvas, Pal pal, double[] pos, double scale, double mpu, float carX, float carY,
+            float cos, float sin, int w, int h, float size) {
+        Map2dData d = data;
+        Map2dParking pk = d == null ? null : d.parking;
+        double ppm = scale / mpu;
+        if (pk == null || pk != parkHeldOf || ppm < 0.9) { parkHeldN = 0; parkHeldOf = pk; return; }
+        float icon = size * 1.45f, half = icon * 0.5f, nameSize = size * 0.9f;
+        int n = 0;
+        for (int k = 0; k < parkHeldN; k++) {
+            int i = parkHeld[k];
+            boolean named = parkHeldName[k];
+            if (pk.type(i) == Map2dParking.ENTR && ppm < 1.5) continue;
+            float dx = (float) ((pk.x[i] - pos[0]) * scale), dy = (float) ((pk.y[i] - pos[1]) * scale);
+            float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
+            float nw = 0;
+            if (named) { text.setTypeface(UiFonts.regular()); text.setTextSize(nameSize); nw = text.measureText(pk.label(i)) + 8; }
+            if (sx + half + nw <= 0 || sx - half >= w || sy + half <= 0 || sy - half >= h) continue;
+            for (int j = 0; named && j < heldN; j++) {   // 회전하다 이름끼리 겹치면 주차장 이름만 뺀다(아이콘은 둠)
+                Held x = held[j];
+                if (!x.leaving && x.cx - x.hw < sx + half + nw && x.cx + x.hw > sx + half + 4
+                    && Math.abs(x.cy - sy) < x.hh + nameSize * 0.2f) named = false;
+            }
+            place(sx - half - 2, sy - half - 2, sx + half + 2 + (named ? nw : 0), sy + half + 2);
+            drawPark(canvas, pk, i, sx, sy, icon, nameSize, named, pal);
+            parkHeld[n] = i;
+            parkHeldName[n++] = named;
+        }
+        parkHeldN = n;
+    }
+
+    private void drawPark(Canvas canvas, Map2dParking pk, int i, float sx, float sy, float icon, float nameSize, boolean withName, Pal pal) {
+        drawParkIcon(canvas, pk.type(i), sx, sy, icon, pal);
+        if (labelTrace) traceLabel("park", (int) pk.x[i], (int) pk.y[i], pk.label(i), sx, sy, icon * 0.5f, icon * 0.5f, 1f);
+        if (!withName) return;
+        String name = pk.label(i);
+        text.setTextAlign(Paint.Align.LEFT);
+        halo.setTextAlign(Paint.Align.LEFT);
+        text.setTypeface(UiFonts.regular());
+        halo.setTypeface(UiFonts.regular());
+        text.setTextSize(nameSize);
+        halo.setTextSize(nameSize);
+        text.setColor(pal.ink);
+        float tx = sx + icon * 0.5f + 4, base = sy + nameSize * 0.36f;
+        canvas.drawText(name, tx, base, halo);
+        canvas.drawText(name, tx, base, text);
+        text.setTextAlign(Paint.Align.CENTER);
+        halo.setTextAlign(Paint.Align.CENTER);
+    }
+
     private int placeParking(Canvas canvas, Base b, Pal pal, double[] pos, double scale, float carX, float carY,
             float cos, float sin, int w, int h, float size, float margin, int limit) {
         Map2dData d = data;
@@ -1972,6 +2270,9 @@ final class Map2dView extends View {
             if (uy > reachU || uy < -reachU) continue;
             int t = pk.type(i);
             if (t == Map2dParking.ENTR && !near) continue;
+            boolean up = false;
+            for (int k = 0; k < parkHeldN && !up; k++) up = parkHeld[k] == i;
+            if (up) continue;   // 이미 떠 있음(placeHeldParks)
             float dx = (float) ((pk.x[i] - px) * scale), dy = (float) (uy * scale);
             float sx = carX + dx * cos - dy * sin, sy = carY + dx * sin + dy * cos;
             if (sx < margin + icon || sx > w - margin - icon || sy < margin + icon || sy > h - margin - icon) continue;
@@ -1999,7 +2300,8 @@ final class Map2dView extends View {
             parkIx[k + 1] = ix; parkD[k + 1] = dv; parkSX[k + 1] = xv; parkSY[k + 1] = yv;
         }
         float nameSize = size * 0.9f;
-        int shown = 0, named = 0;   // 주차장 이름은 3개까지(건물 이름 자리를 너무 뺏지 않게)
+        int shown = 0, named = 0, before = parkHeldN;
+        for (int k = 0; k < before; k++) if (parkHeldName[k]) named++;   // 주차장 이름은 3개까지(건물 이름 자리를 너무 뺏지 않게)
         for (int c = 0; c < cn && shown < limit; c++) {
             int i = parkIx[c];
             float sx = parkSX[c], sy = parkSY[c];
@@ -2019,22 +2321,9 @@ final class Map2dView extends View {
                 if (!withName) probe.set(sx - half - 2, sy - half - 2, sx + half + 2, sy + half + 2);
             }
             place(probe.left, probe.top, probe.right, probe.bottom);
-            drawParkIcon(canvas, pk.type(i), sx, sy, icon, pal);
-            if (withName) {
-                named++;
-                text.setTextAlign(Paint.Align.LEFT);
-                halo.setTextAlign(Paint.Align.LEFT);
-                text.setTypeface(UiFonts.regular());
-                halo.setTypeface(UiFonts.regular());
-                text.setTextSize(nameSize);
-                halo.setTextSize(nameSize);
-                text.setColor(pal.ink);
-                float tx = sx + half + 4, base = sy + nameSize * 0.36f;
-                canvas.drawText(name, tx, base, halo);
-                canvas.drawText(name, tx, base, text);
-                text.setTextAlign(Paint.Align.CENTER);
-                halo.setTextAlign(Paint.Align.CENTER);
-            }
+            if (withName) named++;
+            drawPark(canvas, pk, i, sx, sy, icon, nameSize, withName, pal);
+            if (parkHeldN < PARK_HELD) { parkHeld[parkHeldN] = i; parkHeldName[parkHeldN++] = withName; }
             shown++;
         }
         return shown;

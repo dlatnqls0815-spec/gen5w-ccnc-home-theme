@@ -522,6 +522,8 @@ public class HomeActivity extends Activity {
         }
         // 1.0.58: 홈 2D 지도 성능 기록(tools/emu_map2d.cjs --stats). 그리기 시간·UI 스레드 객체 생성 수를 K8Map2d 로그로.
         if (intent.hasExtra("emu_map2d_stats")) Map2dView.setStats(intent.getBooleanExtra("emu_map2d_stats", false));
+        // 1.0.197: 이름표가 화면에 남아 있는데 사라지는지 세기(tools/emu_map2d_labels.cjs)
+        if (intent.hasExtra("emu_map2d_labels") && EmuStock.on()) Map2dView.setLabelTrace(intent.getBooleanExtra("emu_map2d_labels", false));
         // 1.0.60: 도로 자석 켜고 끄기 비교(tools/emu_map2d.cjs --nosnap). 차에서는 늘 켜짐.
         if (intent.hasExtra("emu_map2d_snap")) Map2dView.setSnap(intent.getBooleanExtra("emu_map2d_snap", true));
         // 1.0.68: 홈 2D 지도 축척 모드 시험(auto / 50 / 100)
