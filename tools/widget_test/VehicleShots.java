@@ -33,6 +33,9 @@ public final class VehicleShots {
             {"tire-bar", "{tire:[2.4,2.5,2.4,2.4],tireUnit:'bar',tpmsWarn:[0,0,0,0]}"},
             {"tire-psi-warn", "{tire:[36,36,28,35],tireUnit:'psi',tpmsWarn:[0,0,1,0]}"},
             {"tire-low-only", "{tpmsWarn:[1,0,0,1]}"},
+            // 1.0.195: 베뉴 로그 값(공기압 없는 가솔린) / 공기압 받은 적 있는 차의 센서 대기
+            {"venue-gasoline", "{econ:-1,econTrip:7.8,econNow:7.7,dte:227,fuel:44,hy:{failure:'IllegalArgumentException'}}"},
+            {"tire-asleep-seen", "{tireSeen:true}"},
             {"tire-part", "{tire:[36,-1,35,-1],tireUnit:'psi',tpmsWarn:[0,1,0,-1]}"},
             {"worst-psi", "{door:[1,1,1,1],win:[1,1,1,1],trunk:1,hood:1,sunroof:1,park:1,lamp:[1,0,2],tail:1,brake:1,tire:[36,28,28,35],tireUnit:'psi',tpmsWarn:[0,1,1,0]}"},
             {"worst-kpa", "{door:[1,1,1,1],win:[1,1,1,1],trunk:1,hood:1,sunroof:1,park:1,lamp:[1,0,2],tail:1,brake:1,tire:[240,248,180,246],tireUnit:'kPa',tpmsWarn:[0,0,1,0]}"},
@@ -43,6 +46,12 @@ public final class VehicleShots {
         };
         String dir = args.length > 0 ? args[0] : "/data/local/tmp/k8-vshots";
         new java.io.File(dir).mkdirs();
+        // 앱 자산이 없는 시험이라 글꼴을 파일에서 넣는다(에뮬레이터 기본 글꼴에는 한글이 없다).
+        for (String[] f : new String[][]{{"cachedRegular", "K8Ui-Regular.ttf"}, {"cachedMedium", "K8Ui-Medium.ttf"}}) {
+            java.lang.reflect.Field field = UiFonts.class.getDeclaredField(f[0]);
+            field.setAccessible(true);
+            field.set(null, android.graphics.Typeface.createFromFile("/data/local/tmp/" + f[1]));
+        }
         VehicleRenderer r = new VehicleRenderer();
         for (int width : new int[]{616, 540, 522}) {
             Bitmap frame = Bitmap.createBitmap(width, 602, Bitmap.Config.RGB_565);

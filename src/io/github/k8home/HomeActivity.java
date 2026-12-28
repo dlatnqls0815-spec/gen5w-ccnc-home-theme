@@ -457,7 +457,8 @@ public class HomeActivity extends Activity {
             int ico2 = intent.getIntExtra("emu_turn2_ico", -1), m2 = intent.getIntExtra("emu_turn2_m", -1);
             emuTurns = ico < 0 ? null : new int[] {ico, m, ico2, m2};
             if (mapMotion != null) {
-                mapMotion.setTurn(ico, m, ico == 1 ? "좌회전" : ico == 2 ? "우회전" : "", "", "");
+                String emuName = intent.getStringExtra("emu_turn_name");   // 1.0.196: 긴 이름 흐름 시험
+                mapMotion.setTurn(ico, m, emuName != null ? emuName : ico == 1 ? "좌회전" : ico == 2 ? "우회전" : "", "", "");
                 mapMotion.setNextTurn(ico2, m2);
             }
             if (map2dView != null) {
@@ -4563,6 +4564,8 @@ public class HomeActivity extends Activity {
                         } catch (Throwable t) {
                             Log.w("K8Diag", "vehicle report failed", t);
                         }
+                        try { MediaKeys.pushCanDump(CanDump.collect()); }   // 1.0.196: 다른 차와 비교할 CAN 기록(약 6초, 읽기만)
+                        catch (Throwable t) { Log.w("K8Diag", "can dump failed", t); }
                         said = MediaKeys.saveDiagnosticLog(HomeActivity.this);
                     } finally { savingLog.set(false); }
                     final String reply = said;

@@ -13,7 +13,7 @@ if subprocess.check_output(adb + ['getprop', 'ro.hardware']).strip() not in (b'g
 src = root/'src/io/github/k8home'
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['javac', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath',
-                    jar, '-d', tmp, src/'VehicleRenderer.java', src/'MyDriveRenderer.java',
+                    jar, '-d', tmp, src/'VehicleRenderer.java', src/'MyDriveRenderer.java', src/'UiFonts.java',
                     Path(__file__).with_name('RenderCheck.java')], check=True)
     subprocess.run(['java', '-cp', sdk/'build-tools/35.0.1/lib/d8.jar', 'com.android.tools.r8.D8',
                     '--min-api', '19', '--lib', jar, '--output', tmp, *Path(tmp).rglob('*.class')], check=True)

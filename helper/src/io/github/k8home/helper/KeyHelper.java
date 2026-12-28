@@ -310,6 +310,9 @@ public final class KeyHelper {
         if (trimmed.startsWith("vehdiag ")) {
             return receiveVehicleDiag(client, out, trimmed);
         }
+        if (trimmed.startsWith("candump ")) {   // 1.0.196: 다른 차와 비교할 CAN 기록(앱이 읽고 가려서 보낸 글)
+            return receiveVehicleDiag(client, out, trimmed);
+        }
         if (trimmed.startsWith("logpull ")) {
             return startLogPull(client, out, trimmed);
         }
@@ -574,12 +577,14 @@ public final class KeyHelper {
     private static final long VEH_DIAG_TTL_MS = 120_000L;
     private static String lastVehDiagText = "";
     private static long lastVehDiagAt;
+    private static String lastCanDump = "";
+    private static long lastCanDumpAt;
 
-    /** "vehdiag <bytes>\n<utf8>" — 앱이 생성한 타차종 호환성 보고서를 받아 메모리에 잠시 보관한다. */
+    /** "vehdiag <bytes>\n<utf8>"(또는 "candump …") — 앱이 생성한 타차종 호환성 보고서를 받아 메모리에 잠시 보관한다. */
     private static boolean receiveVehicleDiag(LocalSocket client, OutputStream out, String header) throws IOException {
         int size;
         try {
-            size = Integer.parseInt(header.substring("vehdiag ".length()).trim());
+            size = Integer.parseInt(header.substring(header.indexOf(' ') + 1).trim());
         } catch (NumberFormatException bad) {
             out.write("bad\n".getBytes("US-ASCII"));
             return false;
@@ -603,10 +608,15 @@ public final class KeyHelper {
         }
         String text = new String(buf, "UTF-8");
         synchronized (VEH_DIAG_LOCK) {
-            lastVehDiagText = text;
-            lastVehDiagAt = SystemClock.elapsedRealtime();
+            if (header.startsWith("candump ")) {
+                lastCanDump = text;
+                lastCanDumpAt = SystemClock.elapsedRealtime();
+            } else {
+                lastVehDiagText = text;
+                lastVehDiagAt = SystemClock.elapsedRealtime();
+            }
         }
-        log("vehdiag received " + size + " bytes");
+        log(header.substring(0, 7) + " received " + size + " bytes");
         out.write("ok\n".getBytes("US-ASCII"));
         return false;
     }
@@ -3641,6 +3651,16 @@ public final class KeyHelper {
             HelperDiag.write(out, stamp, appVehReport, appVehAge);
             out.flush();
             zip.closeEntry();
+            String can;
+            synchronized (VEH_DIAG_LOCK) {
+                can = lastCanDumpAt > 0 && SystemClock.elapsedRealtime() - lastCanDumpAt <= VEH_DIAG_TTL_MS ? lastCanDump : "";
+            }
+            if (!can.isEmpty()) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("4-can.txt"));
+                out.write(can.getBytes("UTF-8"));
+                out.flush();
+                zip.closeEntry();
+            }
             zip.putNextEntry(new java.util.zip.ZipEntry("2-blackbox.txt"));
             LogSummary sum = BlackBox.export(out);
             out.flush();

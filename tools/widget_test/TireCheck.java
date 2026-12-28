@@ -55,7 +55,7 @@ public final class TireCheck {
                 "door:[1,0,0,1],win:[0,1,0,0],trunk:1,lamp:[1,0,1]", "door:[0,1,1,0],win:[1,0,0,1],sunroof:1,brake:1"};
         String[] tires = {"tire:[36,36,35,35],tireUnit:psi,tpmsWarn:[0,0,1,0]", "tire:[240,248,180,246],tireUnit:kPa,tpmsWarn:[0,0,1,0]",
                 "tire:[2.4,2.5,1.8,2.4],tireUnit:bar,tpmsWarn:[0,0,1,0]", "tire:[36,888,35,-1],tpmsWarn:[0,1,0,1]",
-                "tpmsWarn:[1,1,1,1]", "tpmsWarn:[-1,-1,-1,-1]"};
+                "tpmsWarn:[1,1,1,1]", "tireSeen:true,tpmsWarn:[-1,-1,-1,-1]", "tpmsWarn:[-1,-1,-1,-1]", "tpmsWarn:[0,1,0,0]"};
         Bitmap a = Bitmap.createBitmap(width, 602, Bitmap.Config.ARGB_8888), b = a.copy(Bitmap.Config.ARGB_8888, true);
         Split ca = new Split(a), cb = new Split(b);
         ca.tires = true;
@@ -81,7 +81,8 @@ public final class TireCheck {
                 int hit = 0, first = -1;
                 for (int i = 0; i < pa.length; i++) if (pa[i] >>> 24 != 0 && pb[i] >>> 24 != 0) { hit++; if (first < 0) first = i; }
                 cases++;
-                if (ca.badges != 4) throw new AssertionError("badges " + ca.badges);
+                int want = tire.equals("tpmsWarn:[-1,-1,-1,-1]") ? 0 : tire.equals("tpmsWarn:[0,1,0,0]") ? 1 : 4;   // 1.0.195: 못 받는 차는 칸 없음
+                if (ca.badges != want) throw new AssertionError("badges " + ca.badges + " want " + want + " " + tire);
                 if (hit > 0 || ca.clipped > 0) {
                     bad++;
                     if (bad <= 8) System.out.println("BAD overlap=" + hit + " at " + (first % width) + "," + (first / width)

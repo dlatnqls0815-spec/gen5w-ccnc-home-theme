@@ -14,7 +14,7 @@ if subprocess.check_output(adb + ['shell', 'getprop', 'ro.hardware']).strip() no
 renderer = Path(sys.argv[1]) if len(sys.argv) > 1 else root/'src/io/github/k8home/VehicleRenderer.java'
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['javac', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath',
-                    jar, '-d', tmp, renderer, Path(__file__).with_name('TireCheck.java')], check=True)
+                    jar, '-d', tmp, renderer, root/'src/io/github/k8home/UiFonts.java', Path(__file__).with_name('TireCheck.java')], check=True)
     subprocess.run(['java', '-cp', sdk/'build-tools/35.0.1/lib/d8.jar', 'com.android.tools.r8.D8',
                     '--min-api', '19', '--lib', jar, '--output', tmp, *Path(tmp).rglob('*.class')], check=True)
     remote = '/data/local/tmp/k8-tire-check.dex'
@@ -26,5 +26,5 @@ with tempfile.TemporaryDirectory() as tmp:
     results += [j.communicate(timeout=120)[0] for j in jobs]
 text = b''.join(results).decode(errors='replace')
 print('\n'.join(l for l in text.splitlines() if 'WARNING: linker' not in l))
-if text.count('PASS cases=180') != 3:
+if text.count('PASS cases=240') != 3:
     raise SystemExit(1)

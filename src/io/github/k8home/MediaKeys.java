@@ -301,7 +301,12 @@ final class MediaKeys {
      * 1.0.182: 타차종 호환성 보고서(0-vehicle.txt 앱 측 본문)를 도우미 소켓으로 보낸다.
      * 구버전 도우미는 "vehdiag" 명령을 몰라 "bad"를 돌려주므로 조용히 무시하고 기존 로그 저장을 계속한다.
      */
-    static boolean pushVehicleReport(String report) {
+    static boolean pushVehicleReport(String report) { return pushDiagText("vehdiag", report); }
+
+    /** 1.0.196: CAN 기록(4-can.txt). 가릴 값은 {@link CanDump} 가 이미 가렸다. */
+    static boolean pushCanDump(String text) { return pushDiagText("candump", text); }
+
+    private static boolean pushDiagText(String command, String report) {
         if (report == null || report.isEmpty()) return false;
         LocalSocket socket = new LocalSocket();
         try {
@@ -310,16 +315,16 @@ final class MediaKeys {
             socket.connect(new LocalSocketAddress(SOCKET));
             socket.setSoTimeout(5000);
             java.io.OutputStream out = socket.getOutputStream();
-            out.write(("vehdiag " + payload.length + "\n").getBytes("US-ASCII"));
+            out.write((command + " " + payload.length + "\n").getBytes("US-ASCII"));
             out.write(payload);
             out.flush();
             byte[] buf = new byte[64];
             int n = socket.getInputStream().read(buf);
             String reply = n > 0 ? new String(buf, 0, n, "US-ASCII").trim() : "";
-            Log.i(TAG, "helper vehdiag (" + payload.length + "B) -> " + reply);
+            Log.i(TAG, "helper " + command + " (" + payload.length + "B) -> " + reply);
             return "ok".equals(reply);
         } catch (Exception e) {
-            Log.w(TAG, "helper vehdiag failed: " + e);
+            Log.w(TAG, "helper " + command + " failed: " + e);
             return false;
         } finally {
             try { socket.close(); } catch (Exception ignored) { }

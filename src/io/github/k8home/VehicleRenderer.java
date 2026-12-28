@@ -122,6 +122,14 @@ final class VehicleRenderer {
         String tireUnit = d.optString("tireUnit", "");
         if (!"psi".equals(tireUnit) && !"kPa".equals(tireUnit) && !"bar".equals(tireUnit)) tireUnit = "";
 
+        // 1.0.195(사용자 2026-12-28): 공기압을 한 번도 받은 적 없는 차(베뉴 등)는 칸을 아예 그리지 않고 차 그림도 예전 자리에 둔다.
+        // 받은 적 있는 차(tireSeen)는 센서가 자는 동안에도 칸을 그대로 둔다. 저압 경고만 오는 차는 경고 바퀴만 보인다.
+        boolean tireAny = d.optBoolean("tireSeen", false);
+        for (int i = 0; i < 4; i++) if (tire[i] > 0) tireAny = true;
+        boolean tireShown = tireAny;
+        for (int i = 0; i < 4; i++) if (tireWarn[i] == 1) tireShown = true;
+        float carDx = tireShown ? CAR_DX : 0f;
+
         int hyReady = hy.optInt("ready", -1), hyMode = hy.optInt("mode", -1);
         boolean evActive = hyReady == 1 && (hyMode == 1 || hyMode == 2 || hyMode == 6);
 
@@ -180,7 +188,7 @@ final class VehicleRenderer {
         // 1.0.148: 좁은 폭(522·540)의 남는 세로 여유를 머리글-본문, 본문-도크에 반씩(예전 .375/.375/.25 는 등화 줄 몫 포함).
         c.translate(0, extra * .5f);
         int heroSave = c.save();
-        c.translate(CAR_DX, CAR_DY);
+        c.translate(carDx, CAR_DY);
         drawHeroBackdrop(c, night, openCount > 0);
         drawCar(c, night, headOn, head == 2, tailOn, brakeOn,
                 flDoor, frDoor, rlDoor, rrDoor, flWin, frWin, rlWin, rrWin, roof, hood, trunk, tireWarn);
@@ -191,8 +199,8 @@ final class VehicleRenderer {
             drawParkChip(c, night);
             c.restoreToCount(chipSave);
         }
-        drawCallouts(c, night, doorOpens > 0, flDoor, winOpens > 0, roof, trunk);
-        drawTires(c, night, tire, tireWarn, tireUnit);
+        drawCallouts(c, night, doorOpens > 0, flDoor, winOpens > 0, roof, trunk, carDx);
+        if (tireShown) drawTires(c, night, tire, tireWarn, tireUnit, tireAny);
 
         // 3. 좌측 윙
         drawLeftWing(c, night, d0, d1, d2, d3, flDoor, frDoor, rlDoor, rrDoor, doorOpens, doorKnown,
@@ -555,11 +563,11 @@ final class VehicleRenderer {
     }
 
     private void drawCallouts(Canvas c, boolean night, boolean doorOpen, boolean flDoor,
-            boolean winOpen, boolean roofOpen, boolean trunkOpen) {
+            boolean winOpen, boolean roofOpen, boolean trunkOpen, float dx) {
         int save = c.save();
         c.translate(254f, 124f);
-        // 차 쪽 끝은 차 그림(CAR_DX·CAR_DY)을 따라간다. 문·트렁크 선은 공기압 칸을 피해 칸 아래로 지나간다.
-        float x0 = LEFT_RX + 8f - 254f, x1 = x0 + 18f, dx = CAR_DX, dy = CAR_DY;
+        // 차 쪽 끝은 차 그림(dx·CAR_DY)을 따라간다. 문·트렁크 선은 공기압 칸을 피해 칸 아래로 지나간다.
+        float x0 = LEFT_RX + 8f - 254f, x1 = x0 + 18f, dy = CAR_DY;
         drawCalloutLine(c, night, x0, 97f, x1, 97f, (flDoor ? 40f : 62f) + dx, (flDoor ? 122f : 132f) + dy, doorOpen);
         drawCalloutLine(c, night, x0, 192f, x1, 192f, 78f + dx, 154f + dy, winOpen);
         drawCalloutLine(c, night, x0, 260f, x1, 260f, 97f + dx, 212f + dy, roofOpen);
@@ -770,10 +778,10 @@ final class VehicleRenderer {
 
     /**
      * 1.0.148: 바퀴 옆 공기압 칸 4개(앞 왼쪽·앞 오른쪽·뒤 왼쪽·뒤 오른쪽). 숫자는 차에서 실제로 받은 값만 쓰고,
-     * 못 받으면 '–'. 순정 저압 경고만 있으면 '저압'.
+     * 못 받은 바퀴는 '–'. 순정 저압 경고만 오는 차(all=false)는 경고 바퀴에만 '저압'.
      * 1.0.167: 주행 중에도 읽히게 칸·글자를 키우고, 저압은 칸 전체를 주황으로 채운다. 네 칸의 크기와 숫자 크기는 늘 같다.
      */
-    private void drawTires(Canvas c, boolean night, double[] tire, int[] warn, String unit) {
+    private void drawTires(Canvas c, boolean night, double[] tire, int[] warn, String unit, boolean all) {
         int bg = night ? 0xff212021 : 0xff4a494a;
         int edge = night ? 0xff424142 : 0xff6a696a;
         int dim = night ? 0xff8c8a86 : 0xffcbc9c4;
@@ -797,6 +805,7 @@ final class VehicleRenderer {
             float l = (i & 1) == 0 ? TIRE_L - TIRE_W : TIRE_R;
             float cy = i < 2 ? TIRE_FY : TIRE_RY, top = cy - TIRE_H * 0.5f;
             boolean hot = warn[i] == 1;
+            if (!all && !hot) continue;
             rf.set(l, top, l + TIRE_W, top + TIRE_H);
             fill.setShader(null);
             fill.setColor(hot ? 0xffff8a5c : bg);

@@ -190,7 +190,7 @@ def test_wiring_and_navbar_touch():
     assert "readStockTimeFormat(" in hui and "isStock24Hour(" in hui, "HeadUnitInfo 5W 운전자별 24시간제 읽기 누락"
 
     sb = (SRC / "StockBody.java").read_text(encoding="utf-8")
-    assert 'hex=" + HscanLampParser.hex(all, 0, all.length)' in sb, "StockBody 비표준 TPMS hex 진단 누락"
+    assert 'hex=" + CanDump.hexMasked(all)' in sb, "StockBody 비표준 TPMS hex 진단 누락"   # 1.0.196: 누적 주행거리를 가리고 남긴다
 
     cs = (SRC / "CornerService.java").read_text(encoding="utf-8")
     assert "if (rearView && !StockRadio.rearViewOn(this))" in cs, "CornerService rearView 고착 복구 누락"

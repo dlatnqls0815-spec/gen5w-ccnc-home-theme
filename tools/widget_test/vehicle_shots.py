@@ -17,11 +17,13 @@ src = root/'src/io/github/k8home'
 remote_dir = '/data/local/tmp/k8-vshots'
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['javac', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath',
-                    jar, '-d', tmp, src/'VehicleRenderer.java', Path(__file__).with_name('VehicleShots.java')], check=True)
+                    jar, '-d', tmp, src/'VehicleRenderer.java', src/'UiFonts.java', Path(__file__).with_name('VehicleShots.java')], check=True)
     subprocess.run(['java', '-cp', sdk/'build-tools/35.0.1/lib/d8.jar', 'com.android.tools.r8.D8',
                     '--min-api', '19', '--lib', jar, '--output', tmp, *Path(tmp).rglob('*.class')], check=True)
     remote = '/data/local/tmp/k8-vshots.dex'
     subprocess.run(adb + ['push', str(Path(tmp)/'classes.dex'), remote], check=True, capture_output=True)
+    subprocess.run(adb + ['push', str(root/'assets/fonts/K8Ui-Regular.ttf'), '/data/local/tmp/K8Ui-Regular.ttf'], check=True, capture_output=True)
+    subprocess.run(adb + ['push', str(root/'assets/fonts/K8Ui-Medium.ttf'), '/data/local/tmp/K8Ui-Medium.ttf'], check=True, capture_output=True)
     subprocess.run(adb + ['shell', 'rm -rf ' + remote_dir], check=True)
     result = subprocess.check_output(adb + ['shell', 'CLASSPATH=' + remote, 'app_process', '/system/bin',
                                            'io.github.k8home.VehicleShots', remote_dir], timeout=60)

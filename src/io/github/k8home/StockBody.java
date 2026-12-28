@@ -77,6 +77,9 @@ final class StockBody {
     private Method serviceData, instantEconomy, economy10s, distanceEmpty;
     private volatile int muxTpms = -1;   // 차종을 확인하기 전에는 mux 공기압을 쓰지 않는다
     private String tireLogged = "";
+    /** 1.0.195: 이 차에서 공기압을 실제로 받은 적이 있는지. 센서가 자는 시동 직후에도 분할화면 공기압 칸이 나왔다 사라지지 않게 저장한다. */
+    private static final String CAPS_PREFS = "vehicle_caps";
+    private volatile boolean tireSeen;
     private int tireUnitRaw = -1;
     private Object usm;
     private Method usmTireUnit;
@@ -105,6 +108,14 @@ final class StockBody {
     StockBody(Context context, Runnable changed) {
         this.app = context.getApplicationContext();
         this.changed = changed;
+        this.tireSeen = app.getSharedPreferences(CAPS_PREFS, Context.MODE_PRIVATE).getBoolean("tire", false);
+    }
+
+    private void noteTireSeen() {
+        if (tireSeen) return;
+        synchronized (lock) { if (!tire.known()) return; }
+        tireSeen = true;
+        app.getSharedPreferences(CAPS_PREFS, Context.MODE_PRIVATE).edit().putBoolean("tire", true).apply();
     }
 
     void start() {
@@ -344,6 +355,7 @@ final class StockBody {
                 o.put("tpmsWarn", ints(tire.warn, 0, 4));
                 o.put("tire", ints(tire.psi, 0, 4));   // 받은 psi 만, 못 받은 바퀴는 -1
                 if (tire.known()) o.put("tireUnit", "psi");
+                if (tireSeen) o.put("tireSeen", true);
                 o.put("tireUnitRaw", tireUnitRaw);
                 o.put("brake", brake); // 실린더 압력 유무. 주차 브레이크·제동등 전구 상태와 별개.
                 o.put("tmuRatio", tmuRatio);
@@ -440,7 +452,7 @@ final class StockBody {
             diff = !java.util.Arrays.equals(psi, tire.psi) || !java.util.Arrays.equals(warn, tire.warn);
         }
         if (service) tireFromService = true;
-        if (diff) kick();
+        if (diff) { noteTireSeen(); kick(); }
     }
 
     /** 순정 서비스가 저장해 둔 CAN 묶음을 읽는다(요청·송신 없음). */
@@ -450,7 +462,7 @@ final class StockBody {
             byte[] all = (byte[]) serviceData.invoke(hscan);
             int at = TirePressure.find(all);
             String raw = at < 0 ? "none size=" + (all == null ? -1 : all.length)
-                + (all != null && all.length > 0 && all.length <= 256 ? " hex=" + HscanLampParser.hex(all, 0, all.length) : "")
+                + (all != null && all.length > 0 && all.length <= 256 ? " hex=" + CanDump.hexMasked(all) : "")
                 : HscanLampParser.hex(all, at);
             if (at >= 0) {
                 if (TirePressure.hasPressure(all, at)) setTire(all, at, true);
@@ -464,7 +476,7 @@ final class StockBody {
                         diff = tire.applyOld(all, at)
                                 && (!java.util.Arrays.equals(psi, tire.psi) || !java.util.Arrays.equals(warn, tire.warn));
                     }
-                    if (diff) kick();
+                    if (diff) { noteTireSeen(); kick(); }
                 }
             }
             muxTpms = TirePressure.muxCode(all);

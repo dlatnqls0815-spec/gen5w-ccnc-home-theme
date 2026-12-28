@@ -110,13 +110,19 @@ final class MapMotionView extends View {
     private final Paint namePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     /**
      * 1.0.131: 회전 카드 방면 이름이 칸보다 길면 "…" 대신 흐르게. 길 때만 움직이고(짧으면 다시 그리기 0번),
-     * 처음에 MARQ_HOLD_MS 멈춘 뒤 MARQ_FRAME_MS 간격으로 한 바퀴 흐르고 다시 멈추기를 MARQ_LOOPS 번, 그 뒤엔 처음 자리에 멈춤.
+     * 처음에 MARQ_HOLD_MS 멈춘 뒤 MARQ_FRAME_MS 간격으로 한 바퀴 흐르고 다시 멈추기를 되풀이한다.
+     * 1.0.196(사용자 2026-12-28): 달릴 때는 계속 흐른다(지도가 어차피 계속 다시 그려져 부하가 거의 같다: 에뮬레이터 32%/32%).
+     * 서 있을 때는 MARQ_LOOPS 번만 흐르고 "…"으로 잘라 멈춘다(계속 흐르면 4% → 22%).
      * KitKat 은 한 칸만 바뀌어도 창 전체를 다시 그려(Map2dView 1.0.63 참고) 초당 25번으로 묶고 바퀴 수도 묶는다.
      * 다음 프레임은 그릴 때만 예약해 홈이 안 보이면 저절로 멈춘다. 프레임마다 새 객체를 만들지 않는다.
      */
     private static final long MARQ_HOLD_MS = 2200, MARQ_FRAME_MS = 40, MARQ_RESET_MS = 1000;
     private static final int MARQ_LOOPS = 3;
+    private static final int MARQ_GO_KMH = 5;     // 이 속도부터 '달림', 0 이면 '정차'. 사이 값은 앞 상태 유지(기어가는 정체에서 되풀이 방지)
     private int marqLoops;
+    private boolean marqMoving, marqDone;
+    private String marqCut = "", marqCutFor = "";   // "…"으로 자른 이름(이름·칸 폭·글자 크기가 바뀔 때만 다시 만든다)
+    private float marqCutW, marqCutSize;
     private String marqName = "";
     private long marqStart, marqDueAt;
     private long marqNext = -1;   // 다음 다시 그리기까지 ms(-1 = 흐를 것 없음)
@@ -462,6 +468,7 @@ final class MapMotionView extends View {
     void setSpeed(int kmh) {
         if (kmh == this.kmh) return;
         this.kmh = kmh;
+        updateMarqueeMotion(kmh);
         this.speedText = kmh >= 0 ? String.valueOf(kmh) : "";
         invalidate();
     }
@@ -564,8 +571,9 @@ final class MapMotionView extends View {
             marqName = turnName;   // 새 이름 → 처음부터 MARQ_LOOPS 바퀴
             marqStart = now;
             marqLoops = 0;
-        } else if (marqLoops >= MARQ_LOOPS) {
-            marqNext = -1;   // 다 흘렀으면 처음 자리에 멈춤(다음 회전으로 이름이 바뀔 때까지 다시 그리기 없음)
+            marqDone = false;
+        } else if (marqDone) {
+            marqNext = -1;   // 서 있는 동안 다 흘렀으면 멈춤(다시 달리거나 이름이 바뀔 때까지 다시 그리기 없음)
             return 0f;
         } else if (now - marqDueAt > MARQ_RESET_MS) {
             marqStart = now;   // 예약보다 1초 넘게 늦음 = 홈이 가려졌다 돌아옴 → 이번 바퀴를 처음부터
@@ -579,7 +587,8 @@ final class MapMotionView extends View {
             if (off >= loop) {
                 off = 0f;
                 marqStart = now;
-                if (++marqLoops >= MARQ_LOOPS) {
+                if (!marqMoving && ++marqLoops >= MARQ_LOOPS) {
+                    marqDone = true;
                     marqNext = -1;
                     return 0f;
                 }
@@ -590,6 +599,31 @@ final class MapMotionView extends View {
         }
         marqDueAt = now + marqNext;
         return off;
+    }
+
+    /** 1.0.196: 달림/정차가 바뀌면 바퀴 수를 새로 센다. 멈춰 있던 이름은 처음 자리부터 다시 흐른다. */
+    private void updateMarqueeMotion(int kmh) {
+        boolean moving = kmh >= MARQ_GO_KMH || marqMoving && kmh > 0;
+        if (moving == marqMoving) return;
+        marqMoving = moving;
+        marqLoops = 0;
+        if (marqDone) {
+            marqDone = false;
+            marqStart = android.os.SystemClock.uptimeMillis();
+            marqDueAt = marqStart;
+        }
+    }
+
+    private String cutName(String name, float avail) {
+        float size = namePaint.getTextSize();
+        if (!name.equals(marqCutFor) || avail != marqCutW || size != marqCutSize) {
+            marqCut = android.text.TextUtils.ellipsize(name, new android.text.TextPaint(namePaint), avail,
+                android.text.TextUtils.TruncateAt.END).toString();
+            marqCutFor = name;
+            marqCutW = avail;
+            marqCutSize = size;
+        }
+        return marqCut;
     }
 
     /** 1.0.131: 흐르는 이름 칸 양 끝을 카드 바탕색으로 흐리게(그라데이션은 자리·색이 바뀔 때만 새로 만든다). */
@@ -855,6 +889,10 @@ final class MapMotionView extends View {
             } else {
                 float gap = h * 0.12f, loop = nameW + gap;
                 float off = marqueeOffset(loop, h * 0.15f);   // K8 약 55px/초
+                if (marqDone) {
+                    canvas.drawText(cutName(name, avail), tx, nameBase, namePaint);
+                    return;
+                }
                 float ny0 = nameBase + nm.ascent - h * 0.01f, ny1 = nameBase + nm.descent + h * 0.01f;
                 canvas.save();
                 canvas.clipRect(tx, ny0, tx + avail, ny1);
