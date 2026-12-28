@@ -64,7 +64,8 @@ public final class NavBarService extends Service {
     private static final int ROW_HEIGHT = 94;
     // 250ms 마다 메인 스레드에서 Binder IPC 3개를 돌리면 순정 내비 주행 중 버벅임이 생긴다 → 400ms + 버튼 재확인 간격 완화.
     private static final long POLL_MS = 400;
-    private static final long FAST_POLL_MS = 80, FAST_POLL_WINDOW_MS = 1500;
+    private static final long FAST_POLL_MS = 35, FAST_POLL_WINDOW_MS = 1500;
+    private static final long STANDBY_STOP_MS = 15000L;
     private static final long ENTRY_TIMEOUT_MS = 10000;
     // 2026-12-02(test103): 하단바 WebView 를 ApplicationContext + 정적 위임 브리지로 사전 예열·보관해
     // 내비 진입 시 WebView 콜드 부팅(350~600ms) 없이 즉시 띄운다.
@@ -198,7 +199,7 @@ public final class NavBarService extends Service {
     private float navFrom;
     private boolean entryRunning, exitRunning;
     private boolean entryFadePending;
-    private static final long ENTRY_FADE_MS = 160L;
+    private static final long ENTRY_FADE_MS = 110L;
     private int entryRevision;
     private boolean entryBarReady;
     private final Runnable entryFadeFailsafe = new Runnable() {
@@ -357,7 +358,7 @@ public final class NavBarService extends Service {
     private boolean pickUnsupported;
     private static final long NAVI_STATE_POLL_MS = 350;
     /** 1.0.81: 내비 하위 화면(목적지 설정 등)에서 서비스가 막 시작됐을 때 첫 ExSL 응답을 잠깐 기다려 오노출을 막는다. */
-    private static final long INITIAL_STATE_WAIT_MS = 450;
+    private static final long INITIAL_STATE_WAIT_MS = 120;
     private static final int MSG_NAVI_POLL = 1;
     private static final int MSG_NAVI_CHECK = 2;
     private HandlerThread naviStateThread;
@@ -1280,6 +1281,8 @@ public final class NavBarService extends Service {
             endSession();
             return START_NOT_STICKY;
         }
+        handler.removeCallbacks(standbyStopTask);
+        standbyMode = false;
         if (web == null) buildBar();
         sessionSeq++;
         sessionEnded = false;
@@ -1576,6 +1579,23 @@ public final class NavBarService extends Service {
         final int viewRev = mapViewRevision;
         stockStateHandler.post(new Runnable() {
             @Override public void run() {
+                final ComponentName foreground = StockNavigation.foreground(NavBarService.this);
+                final boolean map = StockNavigation.MAP.equals(foreground);
+                // 1.0.206: 내비 진입 직후 아직 앞 화면이 지도가 아니고 하단바도 안 붙었으면
+                // 불필요한 후방/화면/통화/지도상태 바인더 조회를 건너뛰어 35ms 뒤 다음 폴링이 지도를 즉시 잡게 한다.
+                if (!attached && !map) {
+                    handler.post(new Runnable() {
+                        @Override public void run() {
+                            if (mySession != sessionSeq) return;
+                            stateSamplePending = false;
+                            if (sessionEnded) return;
+                            cachedForeground = foreground;
+                            cachedMapView = null;
+                            stateSampleSeq++;
+                        }
+                    });
+                    return;
+                }
                 if (StockRadio.rearViewOn(NavBarService.this)) {
                     // 어라운드뷰·후방 카메라: 하단바(TYPE_SYSTEM_ERROR)가 카메라 화면 위에 남지 않게 후진 방송과 같이 끝낸다.
                     handler.post(new Runnable() {
@@ -1593,8 +1613,6 @@ public final class NavBarService extends Service {
                 sampledScreenOn = screenOn();
                 sampledScreenAt = SystemClock.elapsedRealtime();
                 PopupGuardService.isCallActive(NavBarService.this);
-                final ComponentName foreground = StockNavigation.foreground(NavBarService.this);
-                final boolean map = StockNavigation.MAP.equals(foreground);
                 final boolean splitOn = map && Boolean.TRUE.equals(
                     split("isSplitScreenOn", new Class<?>[] {boolean.class}, false));
                 // 앞 화면·분할은 먼저 알린다: 내비 지도 상태 조회(바인더)가 늦어도 다른 앱으로 넘어간 걸 바로 반영(검수 test97)
@@ -2705,8 +2723,8 @@ public final class NavBarService extends Service {
         stopSplitVehicle();
         stopSplitMyDrive();
         if (!sheetLyricsOpen) albumKey = "";
-        // 세션이 이어지면 페이지를 버리지 않고 보관한다(다음에 열 때 바로 그림). 오류·세션 끝은 버린다.
-        boolean keep = !sessionEnded && wasReady && !reason.startsWith("page load failed")
+        // 세션이 이어지거나 홈 복귀 웜 스탠바이(15초)면 페이지를 버리지 않고 보관한다(재진입 시 0ms 복원). 오류·하드 종료는 버린다.
+        boolean keep = (!sessionEnded || "warm standby".equals(reason)) && wasReady && !reason.startsWith("page load failed")
             && !"session ended".equals(reason) && !"service destroyed".equals(reason)
             && splitParked == null;
         // 1.0.119: 하단바가 붙어 있는 동안은 창을 떼지 않고 투명하게만 숨긴다(다시 열 때 첫 그리기 정지 방지).
@@ -4087,6 +4105,7 @@ public final class NavBarService extends Service {
             rowParams = params;
             rowHigh = true;
             attached = true;
+            Log.i(TAG, "bar attached ms=" + (SystemClock.elapsedRealtime() - sessionStartedAt) + " ready=" + pageReady);
             syncNaviCallPopupHide();
             lastBarRailRef = -1; lastToldWinRef = -1;
             cancelPendingShrink();
@@ -4104,7 +4123,7 @@ public final class NavBarService extends Service {
                     && !PopupGuardService.isCallActiveRecent(this, RECENT_STATE_MS)) {
                 openSplitPanel();
             }
-            handler.postDelayed(entryFadeFailsafe, pageReady ? 100L : 260L);
+            handler.postDelayed(entryFadeFailsafe, pageReady ? 45L : 220L);
             naviMenuOpenedAt = 0;   // 지도로 돌아와 하단바가 붙었으면 메뉴는 끝남
             UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
             if (!cachedSplit && ownSplitPanel()) setStockHandleHidden(true);
@@ -4450,6 +4469,39 @@ public final class NavBarService extends Service {
         if (svc != null && !svc.sessionEnded && svc.exitingToHome && svc.navPhase == HOLD) svc.splitPhase(LEAVE, svc.navFrom, HOME_SPLIT_FADE_MS);
     }
 
+    private boolean standbyMode;
+    private final Runnable standbyStopTask = new Runnable() {
+        @Override public void run() {
+            if (standbyMode) {
+                standbyMode = false;
+                endSession();
+            }
+        }
+    };
+
+    static boolean isInStandby() {
+        NavBarService s = activeService;
+        return s != null && s.standbyMode && !s.attached;
+    }
+
+    /** 1.0.206: 홈 복귀 직후 창만 즉시 떼고 서비스·분할 WebView 는 15초간 웜 스탠바이로 둔다(홈 UI 직격 0ms + 내비 재진입 0ms). */
+    private void enterWarmStandby() {
+        Log.i(TAG, "enter warm standby attached=" + attached + " ready=" + pageReady);
+        noteBarEvent("warm standby attached=" + attached);
+        cancelHomeHandoff(false);
+        sessionEnded = true;
+        sessionActive = false;
+        standbyMode = true;
+        CallPopupHost.setNaviWants(false);
+        stateSamplePending = false;
+        UsbMusicClient.get(this).setClientActive("navbar", false, false);
+        stopNaviStateMonitor();
+        handler.removeCallbacksAndMessages(null);
+        detach("warm standby");
+        listenStockSplit(false);
+        handler.postDelayed(standbyStopTask, STANDBY_STOP_MS);
+    }
+
     /** HomeActivity playResumeAnim(또는 onPause)에서 호출: 홈 페이드인과 함께 하단바를 크로스페이드 후 종료한다. */
     static void completeHomeHandoff(final long fadeMs) {
         final NavBarService svc = activeService;
@@ -4459,7 +4511,8 @@ public final class NavBarService extends Service {
                 if (svc.sessionEnded || !svc.exitingToHome) return;
                 svc.handler.removeCallbacks(svc.homeHandoffTimeout);
                 if (fadeMs <= 0L || !svc.attached || svc.web == null || svc.rowParams == null || svc.windows == null) {
-                    svc.endSession();
+                    if (ThemePrefs.navBar(svc) && !OverlayCoordinator.isSafetyBlocked()) svc.enterWarmStandby();
+                    else svc.endSession();
                     // 앞 화면이 이미 바뀌었으니 되살림 억제(1.5초)를 더 끌 까닭이 없다: 바로 내비로 돌아가면 하단바가 늦었다.
                     suppressRestartUntil = 0;
                     homeSuppressUntil = SystemClock.elapsedRealtime() + 300;
@@ -4476,6 +4529,8 @@ public final class NavBarService extends Service {
         // 1.0.166: 매 종료마다 Throwable 스택 생성 제거(ARMv7 랙 방지)
         Log.i(TAG, "end session attached=" + attached + " ready=" + pageReady + " search=" + searchSuspended);
         noteBarEvent("end session attached=" + attached);
+        handler.removeCallbacks(standbyStopTask);
+        standbyMode = false;
         cancelHomeHandoff(false);
         if (navHybrid != null) { navHybrid.stop(); navHybrid = null; }
         sessionEnded = true;
@@ -4727,6 +4782,10 @@ public final class NavBarService extends Service {
         }
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
                 || level == android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            if (standbyMode) {
+                endSession();
+                return;
+            }
             if (splitPanel == null && splitParked != null) dropParkedSplit();
             if (!attached && parkedBarWeb != null) {
                 WebView pb = parkedBarWeb;
@@ -5111,7 +5170,7 @@ public final class NavBarService extends Service {
     /** 1.0.112 (OverlayCoordinator): P1 안전(후방/AVM/화면꺼짐) 시 내비 오버레이 세션을 즉시 정리한다. */
     static void onSafetyCutoff(final String reason) {
         final NavBarService s = activeService;
-        if (s == null || s.sessionEnded) return;
+        if (s == null || (s.sessionEnded && !s.standbyMode)) return;
         s.emuSplitPinned = false;
         s.removeClimateRailImmediate(0);
         s.closeSplitPanel(reason);

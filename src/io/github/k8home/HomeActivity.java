@@ -714,9 +714,27 @@ public class HomeActivity extends Activity {
 
     private float homeTouchDownX, homeTouchDownY;
     private boolean homeTouchOnMap, homeTouchDragged;
+    private boolean replayingDeckTap;
     private final int[] mapLocBuf = new int[2];
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (detailCover != null && event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            detailCover.onUserTouch();
+        }
+        if (!replayingDeckTap && homeSwipe != null) {
+            boolean wasActive = homeSwipe.isActive();
+            if (homeSwipe.onTouchEvent(event)) {
+                if (!wasActive) {
+                    touchingHome = false;
+                    homeTouchOnMap = false;
+                    homeTouchDragged = false;
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
+                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                    try { super.dispatchTouchEvent(cancel); } finally { cancel.recycle(); }
+                }
+                return true;
+            }
+        }
         int action = event.getActionMasked();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             touchingHome = true;
@@ -1458,6 +1476,105 @@ public class HomeActivity extends Activity {
         callLp.topMargin = Math.round(84f * (dw / 1920f));
         root.addView(homeCallBanner, callLp);
         setContentView(root);
+        homeSwipe = new HomeSwipeOverlay(this, uiHandler, new HomeSwipeOverlay.Host() {
+            @Override public WebView webView() { return web; }
+            @Override public FrameLayout mapSlotView() { return mapSlot; }
+            @Override public boolean isMap2dVisible() {
+                return map2dShown() && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible;
+            }
+            @Override public int mapAbsX() { return mapAbsX; }
+            @Override public int mapAbsY() { return mapAbsY; }
+            @Override public boolean isActivityActive() {
+                return activityResumed && hasWindowFocus() && !isFinishing() && !isDestroyed()
+                        && (directCover == null || directCover.getVisibility() != View.VISIBLE);
+            }
+            @Override public boolean isTouching() { return touchingHome; }
+            @Override public void onNativeSwipeStarted() {
+                uiHandler.removeCallbacks(resumeMapAfterSwipe);
+                if (map2dView != null) map2dView.setSwipePaused(true);
+                if (pageReady && web != null && !isDestroyed()) {
+                    web.evaluateJavascript("window.K8Home && K8Home.setNativeSwipeActive && K8Home.setNativeSwipeActive(true)", null);
+                }
+            }
+            @Override public void onNativePagerDot(String page) {
+                if (pageReady && web != null && !isDestroyed()) {
+                    web.evaluateJavascript(
+                        "window.K8Home && K8Home.setPagerDot && K8Home.setPagerDot(" + javascriptString(page) + ")", null);
+                }
+            }
+            @Override public void onNativeSwipeSnap(String nextPage, int seq) {
+                if (pageReady && web != null && !isDestroyed()) {
+                    web.evaluateJavascript(
+                        "window.K8Home && K8Home.snapDeckPage && K8Home.snapDeckPage("
+                            + javascriptString(nextPage) + "," + seq + ")", null);
+                }
+            }
+            @Override public void onNativeSwipeFinished(String landedPage, boolean committed) {
+                if ("home".equals(landedPage) && mapLiveVisible && mapSlot != null && mapSlot.getChildCount() > 0) {
+                    if (mapSlot.getVisibility() != View.VISIBLE) mapSlot.setVisibility(View.VISIBLE);
+                    if (map2dView != null) map2dView.setSwipePaused(false);
+                }
+                if (pageReady && web != null && !isDestroyed()) {
+                    web.evaluateJavascript("window.K8Home && K8Home.onNativeIdle && K8Home.onNativeIdle()", null);
+                }
+            }
+            @Override public void onNativePeekRequest(String page, boolean show, int seq) {
+                if (pageReady && web != null && !isDestroyed()) {
+                    web.evaluateJavascript(
+                        "window.K8Home && K8Home.peekDeckPage && K8Home.peekDeckPage("
+                            + javascriptString(page) + "," + (show ? "true" : "false") + "," + seq + ")", null);
+                }
+            }
+            @Override public void replayDeckTap(final float rawX, final float rawY) {
+                if (isFinishing() || isDestroyed() || !activityResumed || !hasWindowFocus()) return;
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed() || !activityResumed || !hasWindowFocus()) return;
+                        long now = SystemClock.uptimeMillis();
+                        replayingDeckTap = true;
+                        android.view.MotionEvent down = android.view.MotionEvent.obtain(now, now,
+                            android.view.MotionEvent.ACTION_DOWN, rawX, rawY, 0);
+                        android.view.MotionEvent up = android.view.MotionEvent.obtain(now, now + 18L,
+                            android.view.MotionEvent.ACTION_UP, rawX, rawY, 0);
+                        try {
+                            HomeActivity.super.dispatchTouchEvent(down);
+                            HomeActivity.super.dispatchTouchEvent(up);
+                        } finally {
+                            down.recycle();
+                            up.recycle();
+                            replayingDeckTap = false;
+                        }
+                    }
+                });
+            }
+        });
+        detailCover = new DetailTransitionCover(this, uiHandler, new DetailTransitionCover.Host() {
+            @Override public WebView webView() { return web; }
+            @Override public FrameLayout mapSlotView() { return mapSlot; }
+            @Override public boolean isMap2dVisible() {
+                return map2dShown() && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible;
+            }
+            @Override public int mapAbsX() { return mapAbsX; }
+            @Override public int mapAbsY() { return mapAbsY; }
+            @Override public boolean isActivityActive() {
+                return activityResumed && hasWindowFocus() && !isFinishing() && !isDestroyed() && !directCovering();
+            }
+            @Override public void onDetailCommitJs(String nextPage, int seq) {
+                if (pageReady && web != null && !isDestroyed()) {
+                    web.evaluateJavascript(
+                        "window.K8Home && K8Home.commitDetailTransition && K8Home.commitDetailTransition("
+                            + javascriptString(nextPage) + "," + seq + ")", null);
+                }
+            }
+            @Override public void onDetailFadeFinished() {
+                if (map2dView != null && mapLiveVisible && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE) {
+                    map2dView.setSwipePaused(false);
+                }
+                if (pageReady && web != null && !isDestroyed()) {
+                    web.evaluateJavascript("window.K8Home && K8Home.onDetailTransitionDone && K8Home.onDetailTransitionDone()", null);
+                }
+            }
+        });
         mapOverspeed = new MapOverspeedView(this);
         mapOverspeed.setDayMode(homeThemeDay);
         mapMotion = new MapMotionView(this);
@@ -1543,14 +1660,70 @@ public class HomeActivity extends Activity {
         }
     }
 
+    private boolean deferredStartRan;
+    private boolean deferredResumeRan;
+
+    /** 1.0.206: 첫 홈 프레임 출력 뒤 비시각 순정 서비스·바인더를 시작해 홈 복귀 지연을 제거한다. */
+    private final Runnable startDeferredHomeServices = new Runnable() {
+        @Override public void run() {
+            if (deferredStartRan || isFinishing() || isDestroyed() || !activityResumed) return;
+            deferredStartRan = true;
+            PopupGuardService.start(HomeActivity.this);
+            phone.start();
+            climate.subscribe(ClimateController.SCOPE_WEATHER, climateListener);
+            hybrid.start();
+            weather.start();
+            vehicle.start();
+            if (quickControl != null) {
+                quickControl.start();
+                if (pageReady) quickControl.refresh();
+            }
+            CornerService.sync(HomeActivity.this);
+        }
+    };
+
+    /** 1.0.206: 첫 홈 프레임 출력 뒤 비필수 상태 동기화를 실행해 onDraw→homeShown 지연을 제거한다. */
+    private final Runnable runDeferredResumeSync = new Runnable() {
+        @Override public void run() {
+            if (deferredResumeRan || isFinishing() || isDestroyed() || !activityResumed) return;
+            deferredResumeRan = true;
+            SplitExtension.refreshAsync(HomeActivity.this);
+            syncLiveAudioModeAsync();
+            UsbMusicClient.get(HomeActivity.this).setClientActive("home", true, "usb".equals(media.source));
+            uiHandler.removeCallbacks(speedTick);
+            uiHandler.post(speedTick);
+            syncHomeCallBanner();
+            syncPhone();
+            if (pageReady) refreshStockProfilePhotos();
+            sendBroadcast(MediaKeys.homePageZero());
+            requestRadioProgram();
+            if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
+            syncStockSplit();
+            syncProjection();
+            if (media.source.isEmpty()) syncVehicle();
+            if (ThemePrefs.map2d(HomeActivity.this) && !map2dShown()) applyMap2dSetting();
+        }
+    };
+
+    /** 1.0.206: onPause 직후 비핵심 정리를 뒤로 밀어 순정 내비 Activity 전환 지연을 줄인다. */
+    private final Runnable postPauseCleanup = new Runnable() {
+        @Override public void run() {
+            if (activityResumed || isDestroyed()) return;
+            if (pageReady && web != null) web.evaluateJavascript("window.K8Home && window.K8Home.clearQuickFromMap && window.K8Home.clearQuickFromMap()", null);
+            CornerService.nudge();
+            UsbMusicClient.get(HomeActivity.this).setClientActive("home", false, "usb".equals(media.source));
+            memos.stop();
+        }
+    };
+
     @Override protected void onStart() {
         super.onStart();
         startedAt = SystemClock.elapsedRealtime();
+        deferredStartRan = false;
         needWideBtCover = true;
         needWideStreamCover = true;
         if (playlist != null) playlist.invalidate(null);
         getSharedPreferences("projection", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(projectionListener);
-        PopupGuardService.start(this); // 테마가 닫혀 있어도 곡이 바뀌면 순정 곡 팝업을 닫는다
         IntentFilter filter = new IntentFilter();
         StockMedia.addActions(filter);
         StockPhone.addActions(filter);
@@ -1568,15 +1741,6 @@ public class HomeActivity extends Activity {
         adoptLatestMedia();
         route = StockRoute.of(this);
         route.start(routeListener);
-        phone.start();
-        climate.subscribe(ClimateController.SCOPE_WEATHER, climateListener);
-        hybrid.start();
-        weather.start();
-        vehicle.start();
-        if (quickControl != null) {
-            quickControl.start();
-            if (pageReady) quickControl.refresh();
-        }
         final Context app = getApplicationContext();
         MediaWork.HANDLER.post(new Runnable() {
             @Override public void run() {
@@ -1587,8 +1751,9 @@ public class HomeActivity extends Activity {
         bootMediaRetryStep = 0;
         uiHandler.postDelayed(bootMediaRetry, BOOT_MEDIA_RETRY_MS[0]);
         syncControls();
-        if (!NavBarService.prepareHomeHandoff()) stopService(new Intent(this, NavBarService.class));
-        CornerService.sync(this);
+        if (!NavBarService.prepareHomeHandoff() && !NavBarService.isInStandby()) {
+            stopService(new Intent(this, NavBarService.class));
+        }
     }
 
     /**
@@ -1658,6 +1823,8 @@ public class HomeActivity extends Activity {
     // (에뮬레이터 1.1초, 실차 사용자 제보 "홈을 한번 거쳐 간다"). 바로가기로 들어올 때만 새 화면이 그려질 때까지 불투명한 막으로 가린다.
     private static final long DIRECT_COVER_MAX_MS = 3000L;
     private View directCover;
+    private HomeSwipeOverlay homeSwipe;
+    private DetailTransitionCover detailCover;
     private volatile int directSeq;
     private long directAt;
     private static volatile String webPage = "home";
@@ -1683,11 +1850,16 @@ public class HomeActivity extends Activity {
             Log.i("K8Perf", "home back: start->resume " + (resumedAt - startedAt) + "ms, ->drawn " + (homeDrawAt - resumedAt)
                 + "ms, ->bar off " + (SystemClock.elapsedRealtime() - homeDrawAt) + "ms");
             NavBarService.completeHomeHandoff(0L);
+            // 첫 프레임 + 하단바 핸드오프 완료 직후에 비시각 순정 서비스·상태 동기화를 순서대로 재개한다.
+            uiHandler.removeCallbacks(runDeferredResumeSync);
+            uiHandler.post(runDeferredResumeSync);
+            uiHandler.removeCallbacks(startDeferredHomeServices);
+            uiHandler.postDelayed(startDeferredHomeServices, 40L);
         }
     };
     private long resumedAt, homeDrawAt;
-    /** 홈 창은 다 그린 다음 화면 갱신에서 나타난다(전환 60ms). 그 전에 하단바를 떼면 순정 하단줄이 비친다. */
-    private static final long HOME_SHOWN_AFTER_DRAW_MS = 50L;
+    /** 1.0.206: homeShown 은 첫 프레임 draw 가 끝나 SurfaceFlinger 에 올라간 다음 VSync 이므로 16ms(1프레임)만 여유를 둔다. */
+    private static final long HOME_SHOWN_AFTER_DRAW_MS = 16L;
 
     /**
      * 1.0.201: 내비 → 홈. 전엔 stopService → onDestroy 를 기다려 하단바·분할이 홈보다 빨리(순정 화면이 비침) 또는 늦게(실차 0.2~1초
@@ -1729,6 +1901,8 @@ public class HomeActivity extends Activity {
     private boolean directCovering() { return directCover != null && directCover.getVisibility() == View.VISIBLE; }
 
     private void showDirectCover() {
+        if (homeSwipe != null) homeSwipe.onSafetyCutoff();
+        if (detailCover != null) detailCover.onSafetyCutoff();
         if (directCover == null) return;
         directSeq++;
         directAt = SystemClock.elapsedRealtime();
@@ -1783,19 +1957,20 @@ public class HomeActivity extends Activity {
         SplitExtension.forget(extensionChanged);
         activityResumed = false;
         sHomeResumed = false;
+        uiHandler.removeCallbacks(startDeferredHomeServices);
+        uiHandler.removeCallbacks(runDeferredResumeSync);
+        if (homeSwipe != null) homeSwipe.onPause();
+        if (detailCover != null) detailCover.onPause();
         hideDirectCover("paused");
         if (homeBody != null) homeBody.stop();
         Trace.put("홈 화면", "가려짐");
         touchingHome = false;
         uiHandler.removeCallbacks(warmBarWhenIdle);
         CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
-        if (pageReady && web != null) web.evaluateJavascript("window.K8Home && window.K8Home.clearQuickFromMap && window.K8Home.clearQuickFromMap()", null);
         stopHomeDrawWatch();
         NavBarService.completeHomeHandoff(0L);
         NavBarService.homeSuppressUntil = 0;
-        CornerService.nudge();
         cancelInFlightStreamJump();
-        UsbMusicClient.get(this).setClientActive("home", false, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
         uiHandler.removeCallbacks(tbtTick);
         uiHandler.removeCallbacks(homeCallBannerTick);
@@ -1806,9 +1981,8 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다.
-        // 1.0.168(경량화): 동일 정지 프레임(2D)이거나 최근 15초 내 찍은 순정 3D 스냅샷이 있으면 onPause UI 블록을 0ms 로 생략한다.
+        // 1.0.168/1.0.201: 순정 내비는 onPause 가 끝나야 뜨기 시작한다. 2D 지도 스냅샷과 비필수 정리는 바로 뒤로 민다.
         if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) {
-            // 1.0.201: 순정 내비는 이 onPause 가 끝나야 뜨기 시작한다. 2D 지도 스냅샷(실차 10~30ms)은 화면 창이 없어도 그릴 수 있어 바로 뒤로 민다.
             if (map2dShown()) uiHandler.post(pauseMapSnap);
             else pushMapSnapshot(true);
         }
@@ -1816,17 +1990,20 @@ public class HomeActivity extends Activity {
         splitFrameReady = false;
         if (splitSlot != null) splitSlot.setAlpha(0f);
         if (splitMapPreview != null) splitMapPreview.setActive(false);
-        memos.stop();
+        uiHandler.removeCallbacks(postPauseCleanup);
+        uiHandler.post(postPauseCleanup);
         super.onPause();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        uiHandler.removeCallbacks(postPauseCleanup);
         SplitExtension.listen(extensionChanged);
-        SplitExtension.refreshAsync(this);   // 1.0.142: 홈 복귀 프레임에서 파일·바인더 조회를 빼고 배경에서 확인
         activityResumed = true;
         sHomeResumed = true;
         wasStopped = false;
+        deferredResumeRan = false;
+        if (homeSwipe != null) homeSwipe.onResume();
         if (homeBodyActive && homeBody != null) homeBody.start();
         if (olderHome != null) {   // 첫 화면이 뜬 뒤 한가할 때 닫는다
             uiHandler.removeCallbacks(closeOlderHome);
@@ -1839,14 +2016,10 @@ public class HomeActivity extends Activity {
             if (barWarmupAfter == 0) barWarmupAfter = SystemClock.uptimeMillis();
             scheduleBarWarmup();
         }
-        syncLiveAudioModeAsync();
-        UsbMusicClient.get(this).setClientActive("home", true, "usb".equals(media.source));
-        uiHandler.removeCallbacks(speedTick);
-        uiHandler.post(speedTick);
         uiHandler.removeCallbacks(tbtTick);
         uiHandler.postDelayed(tbtTick, syncOnReturn ? 600 : 1200);
-        syncHomeCallBanner();
-        syncPhone();
+        // 통화 중이면 배너를 첫 프레임에 바로 보이고, 평시엔 첫 프레임 뒤로 미룬다.
+        if (PopupGuardService.isCallActiveRecent(this, 2000L)) syncHomeCallBanner();
         // 하단바 "목적지 검색" → 순정 통합 검색에서 순정 "<" 를 누르면 순정은 바로가기를 연 앱(테마 홈)으로 돌아온다.
         // 홈 키(홈 인텐트, onNewIntent)로 온 게 아니면 지도로 되돌린다(사용자 요청 2026-12-01). 순정 ⌂ 는 홈 인텐트라 그대로 홈.
         // onNewIntent 는 onResume 전에 오므로 여기서 본다.
@@ -1872,26 +2045,25 @@ public class HomeActivity extends Activity {
                 reopenedMapFromSearch = true;
             }
         }
+        boolean waitingHandoffDraw = false;
         if (!reopenedMapFromSearch) {
-            if (pageReady) refreshStockProfilePhotos();  // 첫 실행 때는 pushAllToPage에서 한 번만 읽는다.
             NavBarService.homeSuppressUntil = Math.max(NavBarService.homeSuppressUntil, SystemClock.elapsedRealtime() + 1000);
-            if (NavBarService.prepareHomeHandoff()) watchHomeDraw();
-            else stopService(new Intent(this, NavBarService.class));
+            if (NavBarService.prepareHomeHandoff()) {
+                watchHomeDraw();
+                waitingHandoffDraw = true;
+            } else if (!NavBarService.isInStandby()) {
+                stopService(new Intent(this, NavBarService.class));
+            }
         }
-        // 순정 라디오·자연의 소리는 "앞 화면이 순정 홈(com.android.launcher3.view.Launcher)이고 홈이 미디어 위젯 페이지(0)"면
-        // 오른쪽 팝업을 띄우지 않는다(위젯이 이미 보여 준다, RadioUtils.isDisabledAVWidget). 테마가 앞에 올 때 홈 0쪽이라고 알린다.
-        sendBroadcast(MediaKeys.homePageZero());
-        requestRadioProgram();
-        // 단추를 누르자마자 다른 화면(내비·플레이어)으로 가면 손 뗌이 안 와 눌림 색이 남았다: 돌아오면 지운다.
-        if (pageReady) web.evaluateJavascript("window.K8Home && window.K8Home.resumed && window.K8Home.resumed()", null);
-        syncStockSplit();   // 내비에서 분할을 켜고/끄고 왔으면 테마 분할 칸도 같게
-        syncProjection();
-        if (media.source.isEmpty()) syncVehicle();   // 비동기 조회 중에는 이미 수신한 모드만 반영한다.
-        // 홈 복귀 미세 슬라이드·긴 감속 애니메이션(340ms + 2프레임 대기) 직후에 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
-        // 첫 냉부팅(syncOnReturn=false)에서는 직후 터치와 겹치지 않도록 1.4초 뒤로 미룬다.
+        // 1.0.206: 비시각 순정 서비스·상태 동기화는 첫 홈 프레임 출력(homeDrawn) 직후 실행하고,
+        // 핸드오프가 없는 일반 복귀/냉부팅도 120~180ms 폴백으로 반드시 실행되게 보장한다.
+        uiHandler.removeCallbacks(runDeferredResumeSync);
+        uiHandler.postDelayed(runDeferredResumeSync, waitingHandoffDraw ? 140L : 80L);
+        uiHandler.removeCallbacks(startDeferredHomeServices);
+        uiHandler.postDelayed(startDeferredHomeServices, waitingHandoffDraw ? 180L : 120L);
+        // 홈 복귀 직후 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.postDelayed(resumeDeferredSync, syncOnReturn ? 420 : 1400);
-        if (ThemePrefs.map2d(this) && !map2dShown()) applyMap2dSetting();   // USB 로 자료를 넣고 돌아온 경우
         setHomeMapActive(hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE && splitMapPreview == null);
         if (splitMapPreview != null) {
             splitMapPreview.setActive(hasWindowFocus() && splitSlot.getVisibility() == View.VISIBLE);
@@ -1951,6 +2123,10 @@ public class HomeActivity extends Activity {
 
     @Override protected void onStop() {
         wasStopped = true;
+        uiHandler.removeCallbacks(startDeferredHomeServices);
+        uiHandler.removeCallbacks(runDeferredResumeSync);
+        deferredStartRan = false;
+        deferredResumeRan = false;
         getSharedPreferences("projection", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(projectionListener);
         try { unregisterReceiver(mediaReceiver); } catch (IllegalArgumentException ignored) { }
         route.stop(routeListener);
@@ -1963,15 +2139,20 @@ public class HomeActivity extends Activity {
         transport.close();
         syncPhone();
         stoppedAtWall = System.currentTimeMillis();
-        // 다음에 앞에 올 때 웹 화면이 다시 그려지기 전에는 라이브 지도를 숨겨 둔다(revealMap 이 보인다)
+        // 1.0.206: 순수 네이티브 2D 지도는 외부 Surface 재연결이 필요 없으므로 일반 홈 복귀 때 첫 프레임부터 즉시 보인다.
+        // (바로가기 진입은 onNewIntent 에서 즉시 숨김, 순정 3D 지도만 기존 mapRevealWait 유지.)
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
         uiHandler.removeCallbacks(bootMediaRetry);
         bootMediaRetryStep = -1;
-        mapRevealWait = true;
         cancelMapFade();
-        mapSlot.setAlpha(0f);
-        syncMapFrame();   // 돌아오면 지도가 다시 보일 때까지 로딩 표시
+        if (!map2dShown()) {
+            mapRevealWait = true;
+            mapSlot.setAlpha(0f);
+            syncMapFrame();
+        } else {
+            mapRevealWait = false;
+        }
         cancelResumeAnim();
         // 1.0.179 (이슈 #32 홈 복귀 배경 비침·버벅임/딜레이 수정):
         // 기존 web.setAlpha(0.01f) + 10px 슬라이드(340ms+480ms 폴백)는 홈 복귀 중 반투명 WebView 뒤로 배경이 비치고
@@ -2556,6 +2737,8 @@ public class HomeActivity extends Activity {
         if (splitMapPreview != null) splitMapPreview.setActive(hasFocus && activityResumed
             && splitSlot.getVisibility() == View.VISIBLE);
         if (!hasFocus) touchingHome = false;
+        if (homeSwipe != null) homeSwipe.onWindowFocusChanged(hasFocus);
+        if (detailCover != null) detailCover.onWindowFocusChanged(hasFocus);
         scheduleBarWarmup();
         if (hasFocus) syncControls();
     }
@@ -4036,6 +4219,82 @@ public class HomeActivity extends Activity {
         /** 1.0.194: 지금 보이는 웹 화면 이름(바로가기 때 막이 필요한지 판단). */
         @JavascriptInterface public void pageShown(String page) { webPage = page == null ? "" : page; }
 
+        /** 1.0.204: 네이티브 60fps 덱 스와이프 상태·좌표 동기화. */
+        @JavascriptInterface public void setDeckSwipeState(final int viewport, final float left, final float top,
+                                                           final float width, final float height, final String page,
+                                                           final String pagesCsv, final boolean canSwipe,
+                                                           final int bgColor) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed() || homeSwipe == null || web == null || viewport <= 0) return;
+                    float scale = web.getWidth() / (float) viewport;
+                    int l = Math.max(0, (int) Math.floor(left * scale));
+                    int t = Math.max(0, (int) Math.floor(top * scale));
+                    int r = Math.min(web.getWidth(), (int) Math.ceil((left + width) * scale));
+                    int b = Math.min(web.getHeight(), (int) Math.ceil((top + height) * scale));
+                    homeSwipe.updateDeckState(l, t, Math.max(0, r - l), Math.max(0, b - t), page, pagesCsv, canSwipe, bgColor);
+                }
+            });
+        }
+
+        @JavascriptInterface public void invalidateDeckCache(final String scope) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed() && homeSwipe != null) homeSwipe.invalidateCache(scope);
+                }
+            });
+        }
+
+        @JavascriptInterface public void deckPageSnapped(final int seq) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed() && homeSwipe != null) homeSwipe.onDeckPageSnapped(seq);
+                }
+            });
+        }
+
+        @JavascriptInterface public void deckPeekReady(final String page, final int seq) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed() && homeSwipe != null) homeSwipe.onDeckPeekReady(page, seq);
+                }
+            });
+        }
+
+        @JavascriptInterface public void deckPeekRestored(final int seq) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed() && homeSwipe != null) homeSwipe.onDeckPeekRestored(seq);
+                }
+            });
+        }
+
+        /** 1.0.205: 상세(미디어·설정·전화) ↔ 홈 네이티브 60fps 페이드 전환 준비. */
+        @JavascriptInterface public void prepareDetailTransition(final String nextPage, final int seq) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (homeSwipe != null && homeSwipe.isActive()) homeSwipe.onSafetyCutoff();
+                    if (map2dView != null) map2dView.setSwipePaused(true);
+                    if (detailCover != null) {
+                        detailCover.prepare(nextPage, seq);
+                    } else if (pageReady && web != null) {
+                        web.evaluateJavascript(
+                            "window.K8Home && K8Home.commitDetailTransition && K8Home.commitDetailTransition("
+                                + javascriptString(nextPage) + "," + seq + ")", null);
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface public void detailTransitionReady(final int seq) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed() && detailCover != null) detailCover.onReady(seq);
+                }
+            });
+        }
+
         /** 1.0.194: 바로가기로 연 화면이 그려졌다. */
         @JavascriptInterface public void directReady(final int seq) {
             runOnUiThread(new Runnable() {
@@ -4921,22 +5180,24 @@ public class HomeActivity extends Activity {
         }, "k8-projection").start();
     }
 
-    private boolean openNavigation(boolean withBar) {
-        boolean barStarted = false;
-        if (withBar && ThemePrefs.navBar(this)) {
-            try {
-                startService(new Intent(this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
-                barStarted = true;
-            } catch (RuntimeException e) {
-                toast("하단바를 시작할 수 없습니다. 순정 하단줄을 사용합니다.");
-            }
-        }
-        // 1.0.27: 에뮬레이터(순정 내비 없음)는 가짜 지도 화면을 열어 하단바·지도 분할 칸을 시험한다
+    private boolean openNavigation(final boolean withBar) {
+        // 1.0.206: 순정 내비 Activity 를 먼저 시작해 ActivityManager 전환과 onPause 가 NavBarService.onCreate 에 막히지 않게 한다.
         boolean opened = EmuStock.useFakeNavi(this) ? EmuStock.openNavi(this) : open(StockNavigation.MAP);
         if (!opened) {
-            if (barStarted) stopService(new Intent(this, NavBarService.class));
             toast("이 기기에서 순정 내비게이션을 열 수 없습니다.");
             return false;
+        }
+        if (withBar && ThemePrefs.navBar(this)) {
+            uiHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (isDestroyed()) return;
+                    try {
+                        startService(new Intent(HomeActivity.this, NavBarService.class).setAction(NavBarService.OPENED_MAP));
+                    } catch (RuntimeException e) {
+                        toast("하단바를 시작할 수 없습니다. 순정 하단줄을 사용합니다.");
+                    }
+                }
+            });
         }
         return true;
     }
@@ -5400,6 +5661,8 @@ public class HomeActivity extends Activity {
         if (level < TRIM_MEMORY_RUNNING_MODERATE) return;
         Log.i("K8Perf", "home onTrimMemory level=" + level + " resumed=" + activityResumed);
         if (map2dView != null) map2dView.trimMemory(level);
+        if (homeSwipe != null) homeSwipe.onTrimMemory(level);
+        if (detailCover != null) detailCover.onTrimMemory(level);
         if (radio != null) radio.trimMemory(level);
         CoverWork.trimCoverCache(level, activityResumed);
         if (pageReady && web != null && !isDestroyed()) {
@@ -5418,6 +5681,8 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy() {
         if (relaunching) { super.onDestroy(); return; }
         pageReady = false;
+        if (homeSwipe != null) homeSwipe.release();
+        if (detailCover != null) detailCover.release();
         mapSnapExecutor.shutdownNow();
         boolean replaced = replacedByNewer();   // 새 홈이 쓰고 있는 공용 기능은 끄지 않는다
         if (!replaced) UiBeep.release();

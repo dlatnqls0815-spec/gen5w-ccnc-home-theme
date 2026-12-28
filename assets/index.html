@@ -105,7 +105,7 @@ strong, b, h1, h2, h3 { font-weight: 500; }
   -webkit-animation: k8-exit-to-home .18s cubic-bezier(0.25, 0.8, 0.25, 1) both;
   animation: k8-exit-to-home .18s cubic-bezier(0.25, 0.8, 0.25, 1) both;
 }
-.k8-anim-bar-exit, .k8-anim-bar-exit * {
+.k8-anim-bar-exit {
   pointer-events: none !important;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   -webkit-animation: k8-bar-exit .15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
@@ -1526,6 +1526,12 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .legacy .bottom-bar, .legacy .qc-grid { display: flex; }
 .legacy .apps-view { gap: 0; }
 .legacy .apps-view > * { flex: none; width: 16%; margin-right: .65%; }
+/* 1.0.204: 1920x720(1.5x, CSS 1280x480)에서 .deck·앱 타일을 짝수 CSS px(정수 물리 화소)에 맞춰
+   Live GL 과 네이티브 60fps 스와이프 오버레이 사이의 1px 테두리 굵기 출렁임을 제거한다. */
+@media (min-width: 1240px) and (max-width: 1320px) and (min-height: 460px) and (max-height: 500px) {
+  .legacy:not(.ar169) .shell:not(.in-detail):not(.in-navi) .deck { top: 62px; bottom: 38px; left: 28px; right: 28px; }
+  .legacy:not(.ar169) .apps-view > * { width: 196px; margin-right: 8px; }
+}
 .legacy .settings-grid { display: block; position: relative; min-height: 0; }
 .legacy .settings-grid .set-card {
   position: absolute; top: 0; left: 0;
@@ -7010,6 +7016,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       releaseXmasTileImages();
       drawWallpaper();
       invalidateAppsCache();
+      if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('all');
       if (state.page === 'home') {
         if (!livePreview) drawMapCanvas(document.getElementById('home-map-canvas'), false);
         drawMediaCardCanvas();
@@ -7046,6 +7053,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (typeof syncNativeMapSlot === 'function') { try { syncNativeMapSlot(); } catch (ignoredSlot) {} }
     lastPhoneCardKey = '';
     invalidateAppsCache();
+    if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('all');
     if (state.page === 'home') renderHomeThirdCard();
     else if (isAppsPage(state.page)) {
       var curApps = appsPanelFor(state.page);
@@ -7067,6 +7075,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     applyWallpaperPhoto();
     drawWallpaper();
     invalidateAppsCache();
+    if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('all');
   }
   var frameTarget = 'standby';
   var saveKey = 'k8-theme-ui-v1';
@@ -7125,6 +7134,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     document.getElementById('reorder-toggle-btn').setAttribute('aria-pressed', String(on));
     document.getElementById('reorder-toggle-btn').textContent = on ? '✓ 저장' : '아이콘 재배치';
     invalidateAppsCache();   // 숨긴 타일을 보이거나 빼려면 다시 그린다
+    if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('apps');
     if (isAppsPage(state.page)) {
       if (!appsPageUsed(state.page)) showPage(lastAppsPage());
       else renderAppTilesPage(state.page);
@@ -7956,10 +7966,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     var w = cw || canvas.k8W || canvas.k8Base[0];
     var h = ch || canvas.k8H || canvas.k8Base[1];
     // 1.0.175/1.0.191: Chrome 30(.legacy) 홈·앱스 캔버스는 1x DPR로 그려 GPU 텍스처 메모리·업로드·합성 부하를 56% 절감한다.
-    var isLegacyDeckCanvas = !!(document.documentElement.classList.contains('legacy') &&
+    var isLegacy = document.documentElement.classList.contains('legacy');
+    var isLegacyDeckCanvas = !!(isLegacy &&
       (canvas.hasAttribute('data-tile-id') || canvas.id === 'home-media-canvas' || canvas.id === 'home-phone-canvas'));
-    var capDpr = (isLegacyDeckCanvas || (shell && shell.classList.contains('aa-lite') && canvas.hasAttribute('data-tile-id'))) ? 1 : 2;
-    var dpr = Math.min(window.devicePixelRatio || 1, capDpr);
+    var isLegacyWall = !!(isLegacy && canvas.id === 'wallpaper-canvas');
+    var capDpr = isLegacyWall ? 0.5 : ((isLegacyDeckCanvas || (shell && shell.classList.contains('aa-lite') && canvas.hasAttribute('data-tile-id'))) ? 1 : 2);
+    var dpr = isLegacyWall ? 0.5 : Math.min(window.devicePixelRatio || 1, capDpr);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     var ctx = canvas.getContext('2d');
@@ -8928,7 +8940,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (cw > 0 && key === lastMediaCardKey) { lastMediaCardFastKey = fastKey; return; }
     var info = setupCanvas(canvas);
     if (!info) return;
-    if (cw > 0) { lastMediaCardKey = key; lastMediaCardFastKey = fastKey; }
+    if (cw > 0) { lastMediaCardKey = key; lastMediaCardFastKey = fastKey; if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('home'); }
     var ctx = info.ctx, w = info.w, h = info.h;
 
     if (hasSeasonTheme()) {
@@ -9511,6 +9523,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (stTrack && (stTrack.__k8Skel || stTrack.textContent !== iTitle)) { stTrack.textContent = iTitle; stTrack.__k8Skel = false; }
       if (stArtist && (stArtist.__k8Skel || stArtist.textContent !== iStSub)) { stArtist.textContent = iStSub; stArtist.__k8Skel = false; }
     }
+    if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('home');
   }
   function coverLoadingActive() {
     if (mediaMetaLoading()) return true;
@@ -10054,6 +10067,13 @@ button.detail-settings-row.switch-row .stock-row-note {
       lastPhoneCardKey = '';
       drawPhoneCardCanvas();
       if (state.page === 'screenlayout' && (state.slTab === 'theme' || state.slTab === 'home')) { lastSlPreviewKey = ''; drawScreenLayoutPreview(); }
+      if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('home');
+    }
+    if (touchedPanels.length && typeof invalidateNativeDeckCache === 'function') {
+      for (var ip = 0; ip < touchedPanels.length; ip++) {
+        var pid = touchedPanels[ip].id === 'view-apps' ? 'apps1' : (touchedPanels[ip].id || '').replace(/^view-/, '');
+        if (pid) invalidateNativeDeckCache(pid);
+      }
     }
   }
   function scheduleSeasonArtFlush() {
@@ -10388,16 +10408,31 @@ button.detail-settings-row.switch-row .stock-row-note {
     var width = homeWidths();
     var left = 0;
     var changed = false;
-    state.homeCards.forEach(function (name) {
+    var snapLegacyPx = !stacked && !wide && document.documentElement.classList.contains('legacy')
+      && window.innerWidth >= 1240 && window.innerWidth <= 1320 && window.innerHeight >= 460 && window.innerHeight <= 500;
+    var deckPxW = snapLegacyPx ? 1224 : 0;
+    var leftPx = 0;
+    var gapPx = 8;
+    state.homeCards.forEach(function (name, idxCard) {
       var card = home.querySelector('[data-card="' + name + '"]');
       var off = wide && !width[name];   // 8인치: 빠진 카드는 숨김
       if (card.hidden !== off) { card.hidden = off; changed = true; }
       if (off) return;
-      var size = stacked || (state.homeSize === 'normal' && !wide) ? '' : width[name] + '%';
+      var size, want;
+      if (snapLegacyPx) {
+        var isLast = idxCard === state.homeCards.length - 1;
+        var wPx = isLast ? Math.max(2, Math.round((deckPxW - leftPx) / 2) * 2)
+          : Math.max(2, Math.round((deckPxW * width[name] / 100) / 2) * 2);
+        size = wPx + 'px';
+        want = leftPx + 'px';
+        leftPx += wPx + gapPx;
+      } else {
+        size = stacked || (state.homeSize === 'normal' && !wide) ? '' : width[name] + '%';
+        want = stacked ? '' : left + '%';
+        left += width[name] + .75;
+      }
       if (card.style.width !== size) { card.style.width = size; changed = true; }
-      var want = stacked ? '' : left + '%';
       if (card.style.left !== want) { card.style.left = want; changed = true; }   // 같은 값을 다시 넣으면 홈을 통째로 다시 배치한다
-      left += width[name] + .75;
     });
     if (changed) {
       lastMediaCardFastKey = '';
@@ -10481,6 +10516,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       tpmsBodyData = { tire: [36, 36, 35, 35], tpmsWarn: [0, 0, 0, 0], door: [0, 0, 0, 0], park: 1, hy: { isEv: true, socPercent: 78, evRange: 342, rangeUnit: 'km' } };
     }
     renderTpmsModal();
+    if (typeof syncNativeDeckState === 'function') syncNativeDeckState();
     modal.hidden = false;
   }
   function isTpmsModalOpen() {
@@ -10498,6 +10534,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (wasOpen && state.page === 'home' && typeof scheduleMapSlotCheck === 'function') {
       scheduleMapSlotCheck(40);
     }
+    if (typeof syncNativeDeckState === 'function') syncNativeDeckState();
   }
   (function bindTpmsModal() {
     var modal = document.getElementById('tpms-modal');
@@ -10511,6 +10548,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (t && t !== modal) {
         tpmsUnit = t.getAttribute('data-tpms-unit') || 'psi';
         renderTpmsModal();
+    if (typeof syncNativeDeckState === 'function') syncNativeDeckState();
       }
     };
   })();
@@ -12764,6 +12802,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     sheetEl.style.webkitTransition = sheetEl.style.transition = '';
     sheetEl.style.webkitTransform = sheetEl.style.transform = '';
     sheetEl.className = 'cc-sheet open';
+    if (typeof syncNativeDeckState === 'function') syncNativeDeckState();
   }
   function closeSheet() {
     sheetOpen = false;
@@ -12772,6 +12811,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     sheetEl.style.webkitTransition = sheetEl.style.transition = '';
     sheetEl.style.webkitTransform = sheetEl.style.transform = '';
     sheetEl.className = 'cc-sheet';
+    if (typeof syncNativeDeckState === 'function') syncNativeDeckState();
     if (sheetClearTimer) window.clearTimeout(sheetClearTimer);
     sheetClearTimer = window.setTimeout(function () {
       sheetClearTimer = 0;
@@ -15960,6 +16000,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (overlay) overlay.hidden = false;
     renderMediaBarEditor();
     resetMediaBarIdle();
+    if (typeof syncNativeDeckState === 'function') syncNativeDeckState();
   }
 
   function closeMediaBarEditor() {
@@ -15968,6 +16009,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (mediaBarIdleTimer) { window.clearTimeout(mediaBarIdleTimer); mediaBarIdleTimer = 0; }
     var overlay = document.getElementById('media-bar-editor');
     if (overlay) overlay.hidden = true;
+    if (typeof syncNativeDeckState === 'function') syncNativeDeckState();
   }
 
   function ensureMediaBarEditorDom(canvas) {
@@ -16604,8 +16646,35 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   var pagerBarsCache = null, standbyMediaCache = null, showPageInitialized = false;
-  function showPage(next) {
+  var nativeDetailCommit = false, nativeDetailBusy = false, nativeDetailSeq = 0, nativeDetailFallbackTimer = 0;
+  var nativeSwipeActive = false, pendingDeferredStatuses = false;
+  function showPage(next, allowDetailCover) {
     if (!isValidPage(next)) return;
+    if (allowDetailCover && !nativeDetailCommit && !reducedMotion && !wasBackgrounded && showPageInitialized
+        && next !== state.page && window.K8Host && window.K8Host.prepareDetailTransition) {
+      var curD = isDetailPage(state.page) || isCcncPage(state.page);
+      var curK = homeOrder.indexOf(state.page) >= 0;
+      var nxtD = isDetailPage(next) || isCcncPage(next);
+      var nxtK = homeOrder.indexOf(next) >= 0;
+      if ((curD && nxtK) || (curK && nxtD)) {
+        var reqSeq = ++nativeDetailSeq;
+        nativeDetailBusy = true;
+        if (nativeDetailFallbackTimer) window.clearTimeout(nativeDetailFallbackTimer);
+        nativeDetailFallbackTimer = window.setTimeout(function () {
+          nativeDetailFallbackTimer = 0;
+          if (nativeDetailBusy && nativeDetailSeq === reqSeq) {
+            window.K8Home.commitDetailTransition(next, reqSeq);
+          }
+        }, 280);
+        try {
+          window.K8Host.prepareDetailTransition(next, reqSeq);
+          return;
+        } catch (ignoredPrep) {
+          if (nativeDetailFallbackTimer) { window.clearTimeout(nativeDetailFallbackTimer); nativeDetailFallbackTimer = 0; }
+          nativeDetailBusy = false;
+        }
+      }
+    }
     stopScrollFling();
     closeShortcutManager();
     clearMediaBarHold();
@@ -16614,7 +16683,8 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (isTpmsModalOpen()) closeTpmsModal();
     if (typeof qcDraft !== 'undefined' && qcDraft) closeQuickEditor();
     if (typeof hideQuickDrawerNow === 'function' && qcDrawer && !qcDrawer.hidden) { qcFromMap = false; hideQuickDrawerNow(); }
-    var fromCommittedSlide = !!(slide && slide.committing);
+    var fromCommittedSlide = !!(slide && slide.committing) || !!nativeSnapCommit;
+    var suppressDetailCssAnim = !!nativeDetailCommit;
     clearPageSlide(next);
     finishViewAnim(true);
     if (gesture && !(gesture.held && (isAppsPage(next) || next === 'home'))) {
@@ -16630,9 +16700,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     var prevDetail = isDetailPage(prev), prevCcnc = isCcncPage(prev);
     var prevDeck = homeOrder.indexOf(prev) >= 0;
     // 2026-11-30: 전엔 홈으로 갈 때만 애니메이션이 있어 앱 목록에서 연 화면을 뒤로 닫으면 뚝 끊겼다 → 덱 페이지(대기·홈·앱 목록) 모두.
-    var animToHome = !reducedMotion && !wasBackgrounded && !fromCommittedSlide && (prevDetail || prevCcnc) && homeOrder.indexOf(next) >= 0;
+    var animToHome = !suppressDetailCssAnim && !reducedMotion && !wasBackgrounded && !fromCommittedSlide && (prevDetail || prevCcnc) && homeOrder.indexOf(next) >= 0;
     // 상세 → 다른 상세(음악 → 라디오, 설정 → 화면구성 등)도 들어오는 쪽만 나타나게(하단바는 이미 보여 다시 페이드하지 않는다).
-    var animToDetail = !reducedMotion && !wasBackgrounded && !fromCommittedSlide && (prevDeck || prevDetail || prevCcnc)
+    var animToDetail = !suppressDetailCssAnim && !reducedMotion && !wasBackgrounded && !fromCommittedSlide && (prevDeck || prevDetail || prevCcnc)
       && next !== prev && (isDetailPage(next) || isCcncPage(next));
     var outEl = null, outStage = null, outBar = null;
     if (animToHome) {
@@ -16763,7 +16833,6 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (outEl) { outEl.classList.add('k8-exiting'); outEl.classList.add('k8-anim-exit-home'); }
       if (outBar) outBar.classList.add('k8-anim-bar-exit');
       deck.classList.add('is-sliding');
-      shell.classList.add('is-sliding');
       viewAnim = {
         to: next, outEl: outEl, outStage: outStage, outBar: outBar,
         inEl: homeEl, pagerEl: pagerEl, inBar: null, markedSliding: true,
@@ -16809,21 +16878,28 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (detail || ccnc) window.K8I18N.ensureTranslated(document.getElementById('detail-bottom-bar'));
       else if (!deckToDeck) window.K8I18N.ensureTranslated(document.getElementById('home-pager'));
     }
-    if (deckToDeck && fromCommittedSlide) {
-      // 1.0.191: 덱↔덱 스와이프 완료 프레임에서는 도착 페이지가 이미 준비되어 있으므로
-      // 무거운 updateAllStatuses() 전체 호출을 다음 유휴 프레임으로 미뤄 600ms 끝 스파이크를 제거한다.
+    if ((deckToDeck && fromCommittedSlide) || (suppressDetailCssAnim && !detail && !ccnc)) {
+      // 1.0.191/1.0.205: 덱 스와이프 착지·상세→홈 복귀 프레임에서는 이미 그려진 홈/덱을 먼저 출력하고
+      // 무거운 updateAllStatuses() 는 네이티브 유휴(onNativeIdle / onDetailTransitionDone) 뒤로 미룬다.
+      // (상세 화면 진입 때는 renderSettingsStage/renderCcncScreen 이 필요하므로 즉시 실행한다.)
       syncNativeMapSlot();
+      pendingDeferredStatuses = true;
       window.setTimeout(function () {
-        if (!slide && !viewAnim) updateAllStatuses();
-      }, 60);
+        if (pendingDeferredStatuses && !slide && !viewAnim && !nativeSwipeActive && !nativeDetailBusy) {
+          pendingDeferredStatuses = false;
+          updateAllStatuses();
+        }
+      }, nativeSwipeActive || nativeDetailBusy ? 420 : 60);
     } else {
+      pendingDeferredStatuses = false;
       updateAllStatuses();
+      syncNativeDeckState();
     }
     if (next === 'music' && isPlaylistSource(state.mediaSource)) ensureMusicPlaylist(state.mediaSource, false);
     if (next === 'music' && state.mediaSource === 'usb') { resetUsbLike(); ensureUsbView(false); }
   }
 
-  function navigateTo(next) {
+  function navigateTo(next, skipCover) {
     if (next === 'navi' && inVehicle) { host('navi'); return; }
     if (next === 'nowplaying') {
       // test136(사용자 요청): 홈·대기 화면 미디어 카드는 미디어 허브를 거치지 않고 지금 나오는 소스의 재생 화면으로
@@ -16842,7 +16918,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     if (!isValidPage(next) || state.page === next) return;
     state.history.push(state.page);
-    showPage(next);
+    showPage(next, !skipCover);
   }
 
   function renderTopStatus() {
@@ -17155,6 +17231,18 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   var apps1WarmupTimer = 0;
+  var apps2WarmupTimer = 0;
+  function queueApps2Warmup(delay) {
+    window.clearTimeout(apps2WarmupTimer);
+    apps2WarmupTimer = 0;
+    if (document.hidden || appsPageRendered.apps2 || !appsPageUsed('apps2') || (shell && shell.classList.contains('aa-lite'))) return;
+    apps2WarmupTimer = window.setTimeout(function () {
+      apps2WarmupTimer = 0;
+      if (document.hidden || appsPageRendered.apps2 || !appsPageUsed('apps2') || (shell && shell.classList.contains('aa-lite'))) return;
+      if (touchBusy()) { queueApps2Warmup(500); return; }
+      warmupSingleAppsPage('apps2');
+    }, delay);
+  }
   function queueApps1Warmup(delay) {
     window.clearTimeout(apps1WarmupTimer);
     apps1WarmupTimer = 0;
@@ -17165,6 +17253,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (touchBusy()) { queueApps1Warmup(350); return; }
       if (hasSeasonTheme()) preloadApps1SeasonImgs();
       warmupSingleAppsPage('apps1');
+      queueApps2Warmup(1800);
     }, delay);
   }
 
@@ -17215,7 +17304,64 @@ button.detail-settings-row.switch-row .stock-row-note {
     queueApps1Warmup(500);
   }
 
+  var nativeSnapCommit = false;
+  var nativePeekEl = null;
+  var nativeDeckLastSig = '';
+  var nativeDeckHomeInvTimer = 0;
+  function deckBgColorInt() {
+    var st = state.seasonTheme;
+    if (isThemeDay()) {
+      if (st === 'capybara') return 0xfff5ede0 | 0;
+      if (st === 'cheesecat') return 0xfff1ebf8 | 0;
+      if (st === 'citypop') return 0xffe6f3fb | 0;
+      return 0xffeaf2fa | 0;
+    }
+    if (st === 'citypop') return 0xff090816 | 0;
+    if (st === 'cheesecat') return 0xff0e0b1c | 0;
+    if (st === 'capybara') return 0xff16100c | 0;
+    if (st === 'initiald') return 0xff0e0e12 | 0;
+    if (st === 'christmas') return 0xff0a1322 | 0;
+    return 0xff0c121b | 0;
+  }
+  function activeDeckPagesCsv() {
+    var list = [];
+    for (var i = 0; i < homeOrder.length; i++) {
+      var p = deckPage(i);
+      if (p) list.push(p);
+    }
+    return list.join(',');
+  }
+  function syncNativeDeckState() {
+    if (!window.K8Host || !window.K8Host.setDeckSwipeState || !deck) return;
+    var r = deck.getBoundingClientRect();
+    var vw = document.documentElement.clientWidth || window.innerWidth || 1280;
+    var csv = activeDeckPagesCsv();
+    var qcHidden = !!(qcDrawer && qcDrawer.hidden);
+    var inDeck = homeOrder.indexOf(state.page) >= 0;
+    var canSwipe = !!(inDeck && qcHidden && !state.reordering && !sheetOpen && !tpmsModalOpen && !mediaBarEditorOpen && !viewAnim && r.width > 0 && r.height > 0);
+    var bg = deckBgColorInt();
+    var sig = [vw, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), state.page, csv, canSwipe ? 1 : 0, bg].join('|');
+    if (sig === nativeDeckLastSig) return;
+    nativeDeckLastSig = sig;
+    try {
+      window.K8Host.setDeckSwipeState(vw, r.left, r.top, r.width, r.height, state.page, csv, canSwipe, bg);
+    } catch (ignoredDeck) {}
+  }
+  function invalidateNativeDeckCache(scope) {
+    if (!window.K8Host || !window.K8Host.invalidateDeckCache) return;
+    if (scope === 'home') {
+      if (nativeDeckHomeInvTimer) window.clearTimeout(nativeDeckHomeInvTimer);
+      nativeDeckHomeInvTimer = window.setTimeout(function () {
+        nativeDeckHomeInvTimer = 0;
+        try { window.K8Host.invalidateDeckCache('home'); } catch (ignoredInv) {}
+      }, 160);
+      return;
+    }
+    try { window.K8Host.invalidateDeckCache(scope || 'all'); } catch (ignoredInv2) {}
+  }
+
   function syncNativeMapSlot() {
+    syncNativeDeckState();
     syncNativeSplitMap();
     if (!window.K8Host) return;
     syncNativeMapClip();
@@ -17302,6 +17448,100 @@ button.detail-settings-row.switch-row .stock-row-note {
   var mapIdleTimer = 0;
 
   window.K8Home = {
+    setNativeSwipeActive: function (on) {
+      nativeSwipeActive = !!on;
+    },
+    onNativeIdle: function () {
+      nativeSwipeActive = false;
+      if (pendingDeferredStatuses && !slide && !viewAnim && !nativeDetailBusy) {
+        pendingDeferredStatuses = false;
+        updateAllStatuses();
+      }
+    },
+    commitDetailTransition: function (next, seq) {
+      if (seq !== nativeDetailSeq) return;
+      if (nativeDetailFallbackTimer) { window.clearTimeout(nativeDetailFallbackTimer); nativeDetailFallbackTimer = 0; }
+      nativeDetailCommit = true;
+      try { showPage(next, false); } finally { nativeDetailCommit = false; }
+      var done = function () {
+        if (window.K8Host && window.K8Host.detailTransitionReady) window.K8Host.detailTransitionReady(seq);
+      };
+      if (window.requestAnimationFrame) {
+        window.requestAnimationFrame(function () { window.requestAnimationFrame(done); });
+      } else {
+        window.setTimeout(done, 32);
+      }
+    },
+    onDetailTransitionDone: function () {
+      nativeDetailBusy = false;
+      if (pendingDeferredStatuses && !slide && !viewAnim && !nativeSwipeActive) {
+        pendingDeferredStatuses = false;
+        updateAllStatuses();
+      }
+    },
+    setPagerDot: function (page) {
+      if (!pagerBarsCache) pagerBarsCache = document.querySelectorAll('.home-pager [data-page]');
+      for (var i = 0; i < pagerBarsCache.length; i++) {
+        var barEl = pagerBarsCache[i];
+        var curStr = String(barEl.getAttribute('data-page') === page);
+        if (barEl.getAttribute('aria-current') !== curStr) barEl.setAttribute('aria-current', curStr);
+      }
+    },
+    snapDeckPage: function (next, seq) {
+      if (!isValidPage(next)) {
+        if (window.K8Host && window.K8Host.deckPageSnapped) window.K8Host.deckPageSnapped(seq);
+        return;
+      }
+      nativeSnapCommit = true;
+      try { showPage(next); } finally { nativeSnapCommit = false; }
+      var done = function () {
+        if (window.K8Host && window.K8Host.deckPageSnapped) window.K8Host.deckPageSnapped(seq);
+      };
+      window.requestAnimationFrame(function () { window.requestAnimationFrame(done); });
+    },
+    peekDeckPage: function (page, show, seq) {
+      var curEl = panelFor(state.page);
+      var targetEl = page ? panelFor(page) : null;
+      var xmasArt = document.getElementById('standby-xmas-art');
+      if (show) {
+        if (!targetEl || targetEl === curEl) {
+          if (window.K8Host && window.K8Host.deckPeekRestored) window.K8Host.deckPeekRestored(seq);
+          return;
+        }
+        var fresh = false;
+        if (nativePeekEl && nativePeekEl !== targetEl && nativePeekEl !== curEl) nativePeekEl.hidden = true;
+        if (curEl) curEl.hidden = true;
+        targetEl.hidden = false;
+        nativePeekEl = targetEl;
+        void targetEl.offsetWidth;
+        if (isAppsPage(page)) {
+          if (!appsPageRendered[page]) { renderAppTilesPage(page); fresh = true; }
+          else if (targetEl.__k8PaintSig !== appsContainerSig(getDeckWidth()) && appsCanvasesNeedPaint(targetEl)) { paintAppTiles(targetEl); fresh = true; }
+        } else if (page === 'home' && !lastMediaCardKey) {
+          drawMediaCardCanvas();
+        } else if (page === 'standby') {
+          updateClock();
+        }
+        if (window.K8I18N && window.K8I18N.ensureTranslated) window.K8I18N.ensureTranslated(targetEl);
+        if (xmasArt) xmasArt.hidden = !(page === 'standby' && hasSeasonTheme());
+        // KitKat Chromium 30: DemandDrawSw 가 새 DOM 을 반영하려면 최소 2 rAF + 컴포짓 커밋이 필요하다.
+        var ready = function () {
+          window.setTimeout(function () {
+            if (window.K8Host && window.K8Host.deckPeekReady) window.K8Host.deckPeekReady(page, seq);
+          }, fresh ? 120 : 40);
+        };
+        window.requestAnimationFrame(function () { window.requestAnimationFrame(ready); });
+      } else {
+        if (nativePeekEl && nativePeekEl !== curEl) nativePeekEl.hidden = true;
+        if (targetEl && targetEl !== curEl) targetEl.hidden = true;
+        nativePeekEl = null;
+        if (curEl) curEl.hidden = false;
+        if (xmasArt) xmasArt.hidden = !(state.page === 'standby' && hasSeasonTheme());
+        window.requestAnimationFrame(function () {
+          if (window.K8Host && window.K8Host.deckPeekRestored) window.K8Host.deckPeekRestored(seq);
+        });
+      }
+    },
     trimMemory: function (level) {
       var severe = typeof level === 'number' && level >= 15;
       clearTileBitmapCache();
@@ -17376,7 +17616,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       hideQuickDrawerNow();
       mediaHubPage = 0;
       if (state.page === 'mediahub') { refreshMediaHubStatus(); renderCcncScreen(); }
-      else navigateTo('mediahub');
+      else navigateTo('mediahub', true);
       state.history.length = 0;
       state.history.push('home');
     },
@@ -17395,7 +17635,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       hideQuickDrawerNow();
       settingsSection = '';
       if (state.page === 'settings') renderSettingsStage();
-      else navigateTo('settings');
+      else navigateTo('settings', true);
       state.history.length = 0;
       state.history.push('home');
     },
@@ -17406,7 +17646,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (isTpmsModalOpen()) closeTpmsModal();
       hideQuickDrawerNow();
       openUsbAlbumView(key ? String(key) : '', name ? String(name) : '');
-      if (state.page !== 'music') navigateTo('music');
+      if (state.page !== 'music') navigateTo('music', true);
       else renderCcncScreen();
       state.history.length = 0;
       state.history.push('home');
@@ -17432,7 +17672,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (isTpmsModalOpen()) closeTpmsModal();
       if (qcDraft) closeQuickEditor();
       hideQuickDrawerNow();
-      navigateTo('media');
+      navigateTo('media', true);
       state.history.length = 0;
       state.history.push('home');
     },
@@ -17456,10 +17696,10 @@ button.detail-settings-row.switch-row .stock-row-note {
       } else if (state.history.length) {
         var backTarget = state.history.pop();
         if (homeOrder.indexOf(state.page) >= 0 && homeOrder.indexOf(backTarget) >= 0) slideToDeckPage(backTarget);
-        else showPage(backTarget);
+        else showPage(backTarget, true);
       } else if (state.page !== 'home') {
         if (homeOrder.indexOf(state.page) >= 0) slideToDeckPage('home');
-        else showPage('home');
+        else showPage('home', true);
       } else if (window.K8Host) {
         window.K8Host.performAction('exit');
       }
@@ -19169,7 +19409,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (sheetOpen) closeSheet();
     if (isTpmsModalOpen()) closeTpmsModal();
     state.history.length = 0;
-    showPage('home');
+    showPage('home', true);
   });
   document.getElementById('bb-menu-btn').addEventListener('click', function () {
     navigateTo('apps1');

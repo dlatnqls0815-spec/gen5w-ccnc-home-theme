@@ -1,5 +1,66 @@
 # K8 Gen5W 홈
 
+## 1.0.206 (versionCode 435 · 분할 1.0.91 유지) 홈 진입 · 내비 진입 전환 속도 최적화 (2026-12-29, 커밋, USB 복사, PC·Android 4.4 x86 에뮬레이터 실측, 실차 안 함)
+
+- **원인 (`1.0.205` 에뮬레이터 3회 왕복 실측 & 코드 분석)**:
+  - **홈 → 내비**: `openNavigation()` 이 `startService(NavBarService)` 를 `startActivity(Navi)` 보다 먼저 실행해 `onPause()` 와 경합하고, `NavBarService` 가 `INITIAL_STATE_WAIT_MS=450ms` + `FAST_POLL_MS=80ms` 동안 공회전하며 매회 **510~530ms** 뒤 하단바·분할이 부착됨. 또한 `endSession()` 이 매번 `splitParked`(`split_panel.html`)를 파괴해 재진입마다 콜드 로드.
+  - **내비 → 홈**: `HomeActivity.onStart()`·`onResume()` 이 첫 홈 프레임 전에 15개 비시각 순정 서비스·바인더를 동기 실행해 `drawn→bar off` 가 **285~291ms**(+ `endSession/onDestroy` 60~80ms)로 늘어났고, `onStop()` 이 순수 네이티브 2D 지도까지 `alpha=0` 으로 숨겨 복귀 후 300~500ms 늦게 재등장.
+- **수정 (`HomeActivity.java`, `NavBarService.java`)**:
+  - **홈 진입 (`HomeActivity`)**: `onStart()`(`PopupGuardService`, `phone`, `climate`, `hybrid`, `weather`, `vehicle`, `quickControl`, `CornerService`)와 `onResume()`(비시각 상태 동기화·`K8Home.resumed`)을 첫 홈 프레임 출력 직후(`homeDrawn`, 폴백 80~180ms)로 2단계 분산(통화 배너는 통화 중 즉시 표시). `HOME_SHOWN_AFTER_DRAW_MS` 를 `50ms → 16ms` 로 단축. 라이브 2D 지도(`map2dShown()`)는 일반 홈 복귀 시 `onStop()` 에서 숨기지 않아 첫 프레임부터 0ms 즉시 표시(바로가기 진입은 `onNewIntent` 에서 기존대로 즉시 숨김, 순정 3D 지도는 기존 `mapRevealWait` 유지).
+  - **내비 진입 (`HomeActivity` + `NavBarService`)**: `openNavigation()` 에서 내비 `startActivity` 를 먼저 실행하고 `NavBarService` 를 이어 시작, `onPause()` 비핵심 정리를 `postPauseCleanup` 으로 분리. `NavBarService` 의 `INITIAL_STATE_WAIT_MS` `450 → 120ms`, `FAST_POLL_MS` `80 → 35ms`, `entryFadeFailsafe` `100 → 45ms`, `ENTRY_FADE_MS` `160 → 110ms` 로 단축하고 `sampleStockState()` 에서 `foreground` 조회를 최우선화.
+  - **15초 웜 스탠바이 (`NavBarService.enterWarmStandby`)**: 홈 복귀 시 모든 오버레이 창은 즉시 `detach()` 하되 서비스 본체와 `splitParked`(`split_panel.html`, 미부착 `onPause`)를 15초간 유지해 홈 UI 스레드 `onDestroy` 직격(60~80ms)과 내비 재진입 콜드 로드를 0ms 로 제거. `REARVIEW_ON`·`SCREEN_OFF`·`TRIM_MEMORY_RUNNING_LOW` 시 즉시 하드 종료(`endSession`).
+- **검증 (Android 4.4 x86 에뮬레이터 `emulator-5580`, 3회 왕복, 분할 켬)**:
+  - **홈 → 내비 하단바·분할 부착**: `510~530ms` → **`122~141ms`** (**4배 단축**, 2~3회차 `Split panel attached (kept page, ready=true)` 콜드 로드 0ms).
+  - **내비 → 홈 진입**: `start→resume` `5~9ms` → **`1~2ms`**, `resume→drawn` `42~75ms` → **`26~53ms`**, `drawn→bar off` `285~291ms` → **`124~155ms`** (총 `350~410ms → 178~210ms`, 약 2배 단축), 2D 지도 첫 프레임 0ms 즉시 표시.
+  - **안전 차단**: 웜 스탠바이 중 `SYSTEM_STATE_REARVIEW_ON` 방송 수신 시 0ms 즉시 `end session` 확인.
+- **PC 검수**: `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 276규칙 일치, `bar_guard` 32화면 기준값 일치, `test_static_safety` 112파일 0위반, `test_blackbox` 19/19 통과.
+- **산출물 (`wt/integrate-151/deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.206-USB.zip` (sha256 `9a092b203081807704bcae35c741bbc12d32a3e79f574f1b53609c7e382f67d9`, 분할 `1.0.91` 내장, `svc/keys.sh uid=root`, `drive-reports` 없음)
+  - `k8home-1.0.206.apk` (versionCode `435`, sha256 `594afe45fd17a7137900d11732bff666c2d84f1268dfc1a582031a6e17a2cb40`)
+- **미확인**: 실차 전부(실차 순정 내비 `com.mnsoft.navi`·HMG 분할 모듈·주변검색/하위화면 전환 시 120ms 초기 대기 적합성, 실차 후방카메라·어라운드뷰·시동 껐다 켠 뒤 ExSL 연동).
+
+## 1.0.205 (versionCode 434 · 분할 1.0.91 유지) 3-AI 합의 1차: 탭 유실 제거·280ms 연속유예·캐시 원자적 교체·창 상주·상세전환 60fps 페이드 막 (2026-12-29, 미커밋, USB 복사 안 함, PC·Android 4.4 x86 에뮬레이터 실측, 실차 안 함)
+
+- **배경(Claude Opus 5.6 · GPT `gpt-6.3-astra` · Gemini 3-AI 2라운드 합의)**: `1.0.204` 의 `K8HomeSwipe` 자체는 2~3ms(60fps)였으나, ① 착지 유예/커밋 대기 중 짧은 탭이 소비만 되고 재전달되지 않는 탭 유실 버그, ② `COMMIT_GRACE_MS=85ms` 로 100~250ms 재스와이프와 `showPage` 블로킹 충돌, ③ 무효화 시 기존 캐시 즉시 삭제에 따른 200ms 공백·`updateHomeMediaText` 무효화 누락·일부 모달(`openTpmsModal`/`openSheet`/`openMediaBarEditor`) 덱 동기화 누락, ④ 유휴 1.8초 창 해제 후 재부착 지연, ⑤ 미디어·설정↔홈 전환 시 Chrome 30 복합 CSS 애니메이션(`.k8-anim-bar-exit *` 자손 전체 레이어·`shell.is-sliding` 포함)을 1차로 일괄 해결.
+- **수정 (`DetailTransitionCover.java` 신규, `HomeSwipeOverlay.java`, `HomeActivity.java`, `assets/index.html`)**:
+  - **착지 중 탭 유실 0화(`HomeSwipeOverlay` + `HomeActivity.replayDeckTap`)**: 감속 중 터치(스크롤 정지)와 멈춘 상태(`graceWaiting`/`waitingSnap`)의 정지 탭을 구분해, 정지 탭이면 즉시 커밋 후 도착 페이지·650ms 이내 일치 시 1회 안전 재전달(`replayingDeckTap` 재진입 가드).
+  - **연속 스와이프 유예 확대(`85ms → 280ms`) & 유휴 창 유지**: 홈 활성 중 `K8HomeSwipe` 창을 `INVISIBLE` 로 상주시켜 유휴 후 첫 드래그 `wm.addView()` 제거(이탈·포커스 상실·안전 차단·`TRIM_MEMORY_UI_HIDDEN` 시 즉시 분리), `ACTION_DOWN` 단계에서 라이브 2D 지도 선합성.
+  - **캐시 원자적 교체 & 동기화 보강**: 단일 페이지 무효화 시 기존 비트맵을 삭제하지 않고 `dirtyPages` 로 표시한 뒤 새 비트맵 완성 후 한 번에 교체(`deferredRecycle` 로 표시 중 recycle 차단). `updateHomeMediaText()` 홈 무효화 및 `openTpmsModal`/`closeTpmsModal`/`openSheet`/`closeSheet`/`openMediaBarEditor`/`closeMediaBarEditor` `syncNativeDeckState()` 추가.
+  - **상세 ↔ 홈 60fps 네이티브 페이드 막(`DetailTransitionCover.java`)**: 사용자 진입/복귀(`navigateTo`, `goBack`, 하단 홈 버튼) 시 떠나는 화면 1장을 단일 재사용 `RGB_565` 비트맵으로 덮고 Chrome 30 복합 CSS 애니메이션 없이 1회 즉시 교체(상세 진입은 `updateAllStatuses()` 즉시 실행으로 빈 화면 차단, 상세→홈 복귀는 페이드 완료 뒤로 지연) → 2 rAF 후 HWUI 135ms 페이드아웃. 터치 유입·`directCover`·`onPause`·안전 차단 시 즉시 해제, 실패 시 즉시 전환 폴백. `.k8-anim-bar-exit *` 자손 규칙과 상세→홈 `shell.is-sliding` 제거, `updateAllStatuses()` 유휴 지연.
+- **검증 (Android 4.4 x86 에뮬레이터 `emulator-5580`, 하드웨어 GL, 시티팝 + 2D 지도)**:
+  - 6회 연속 왕복 스와이프(`home→apps1→apps2→apps1→home→standby→home`): **`K8HomeSwipe N=108 med=2.3ms p90=3.3ms max=10.6ms`**, 뒤 `Launcher` **`N=2` 프레임** (`1.0.204` `N=24` → **12배 감소**), 스와이프 후 peek 0회.
+  - 착지 유예(280ms) 중 즉시 설정 타일 탭: **1회 탭으로 설정 12개 카드 즉시 정상 표시**(`03-after-tap-during-grace.png`, 탭 유실 0건).
+  - 3초 유휴 뒤 첫 스와이프: **`K8HomeSwipe N=24 med=2.0ms p90=3.5ms max=11.0ms`**.
+  - 미디어 진입/복귀: `detailCover cap 16~26ms`, 미디어→홈 복귀 직후 스와이프 `K8HomeSwipe N=19 med=14.9ms p90=15.9ms max=16.9ms`.
+- **PC 검수**: `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 276규칙 일치, `bar_guard` 32화면 기준값 일치, `test_static_safety` 112파일 0위반, `test_blackbox` 19/19 통과.
+- **산출물 (`wt/integrate-151/deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.205-USB.zip` (sha256 `44072a516a71e80bc1fb33c390a9683c59e74975acff5ab68fad649110af6a9c`, 분할 `1.0.91` 내장, `svc/keys.sh uid=root`, `drive-reports` 없음)
+  - `k8home-1.0.205.apk` (versionCode `434`, sha256 `e6868454da106cbd9c8088cc48252b3ee728915ec81981d5aafcb9845c25ebd1`)
+- **미확인**: 실차 전부(실차 ARM Mali GPU 체감, 주행 중 2D/3D 지도 전환, 상세 전환 막 실차 지연, 장시간 주행 메모리·테마/주야간/8인치). 실차에서 앱스 연속 탐색 끊김이 남아 있을 경우에만 3-AI 합의 2차(`1.0.206` B-Apps 탐색 중 상주) 진행 예정.
+
+## 1.0.204 (versionCode 433 · 분할 1.0.91 유지) 홈 화면 좌우 스와이프 네이티브 60fps 연속 캐러셀(`HomeSwipeOverlay`) + 테두리·상세복귀 보정 (2026-12-29, 미커밋, USB 복사 안 함, PC·Android 4.4 x86 에뮬레이터 실측, 실차 안 함)
+
+- **원인(x86 Android 4.4 하드웨어 OpenGL 실측)**: `1.0.191~1.0.192` CSS·DOM 최적화 뒤에도 Chrome 30 WebView(`SynchronousCompositor`, `Async pixel transfers not supported`)는 좌우 스와이프 중 `DrawFunctor`(`Process`)가 프레임당 **다크 `65~168ms` / 시티팝 `82~202ms`(5~15fps)** 를 소비했다. 반면 순수 Android HWUI(`ClimateNativeSheetView`)는 같은 기기에서 `3.5ms/프레임`.
+- **수정 (`HomeSwipeOverlay.java` 신규, `HomeActivity.java`, `assets/index.html`)**:
+  - **순수 Android HWUI 60fps 연속 멀티페이지 덱 스와이프(`HomeSwipeOverlay`)**: `.deck` 영역만 별도 `TYPE_APPLICATION_PANEL` 창(`RGB_565`, `FLAG_NOT_TOUCHABLE`)으로 띄워 전체 덱 페이지(`standby, home, apps1, apps2, apps3`)를 단일 연속 좌표(`scrollX`)로 관리. `Choreographer` 기반 `cubic-bezier(0.22, 0.61, 0.36, 1)` 감속 중에도 다시 밀면 중간 `showPage()` 호출 없이 즉시 이어서 60fps 로 슬라이드하고, 완전히 멈춘 뒤 짧은 유예(`85ms`) 동안 추가 터치가 없을 때만 뒤의 WebView 를 `K8Home.snapDeckPage` 로 1회 교체.
+  - **부팅 1회 일괄 선행 캐시(`bootPrewarmTask`) & 스와이프 뒤 peek 제거**: 부팅·테마 변경 직후 1회만 모든 덱 페이지(5장, `1836×570` RGB_565, 약 2MB/장, 최대 6페이지)를 묶어 캡처(`PEEK_TIMEOUT_MS=2600ms`, 단일 페이지 무효화 시 일괄 수집 중단 방지)하고, 스와이프 착지 뒤에는 peek 커버를 다시 띄우지 않아 착지 후 깜빡임·연속 스와이프 멈춤 제거. 홈 출발 시 라이브 `Map2dView` 를 1~2ms 로 즉시 합성.
+  - **상세(미디어·설정 등) 진입 시 캐시 보존**: `canSwipe=false` 일 때 `.shell.in-detail .deck` 크기 변화로 `clearCache()` 를 부르지 않도록 차단하고, 상세→홈 복귀(`680ms`)·외부 앱 `onResume`(`750ms`) 직후에는 복귀 애니메이션 중 `web.draw()` 재캡처 간섭 방지. `TRIM_MEMORY_UI_HIDDEN` 에서 창만 분리하고 캐시 유지(`RUNNING_LOW` 에서만 해제).
+  - **1920×720(1.5x) 정수 물리 화소 정렬(`assets/index.html`)**: `.legacy:not(.ar169)` 1280×480 CSS 뷰포트에서 `.deck`(`top:62px; bottom:38px; left:28px; right:28px`), `.apps-view > *`(`width:196px; margin-right:8px`), 홈 3카드(`layoutHomeCards` 짝수 CSS px 스냅)를 정수 물리 화소에 맞춰 Live GL 과 `web.draw()` 스와이프 오버레이 사이의 1px 테두리 굵기 출렁임 제거.
+  - **WebView 폴백 경량화**: `.legacy` 의 `#wallpaper-canvas` 를 0.5x DPR 로 축소(픽셀 9분의 1), `apps2` 유휴 선행 준비, `flushPendingSeasonArt` 페이지별 부분 무효화.
+  - **에뮬레이터 참고**: `tools/start_fast_emu.ps1` 이 `emulator-5580` 의 `window/transition/animator_duration_scale` 을 `0` 으로 끄고 있어 상·하단바·공조 시트 네이티브 애니메이션이 생략됐던 것으로 확인되어 `1` 로 복원 검증.
+- **검증 (Android 4.4 x86 에뮬레이터 `emulator-5580`, 하드웨어 GL, 시티팝 + 2D 지도, 애니메이션 배율 1)**:
+  - 부팅 1회 일괄 캐시: `home(31ms)`·`apps1(26ms)`·`standby(19ms)`·`apps2(27ms)`·`apps3(30ms)` → `prewarmDone cached=5`.
+  - 6회 연속 왕복 스와이프(`home→apps1→apps2→apps1→home→standby→home`): **`K8HomeSwipe N=84 med=2.4ms p90=4.0ms max=12.6ms`** (전 프레임 16.6ms 이하, 스와이프 후 peek 0회).
+  - 단일 스와이프 6방향: **`K8HomeSwipe med=1.8~3.0ms p90=4.1~11.5ms max=8.5~16.2ms`** (기존 시티팝 `82~202ms` 대비 약 35배 개선), 스와이프 후 peek 0회.
+  - 미디어 → 홈 복귀 후 즉시 스와이프: 복귀 시 캐시 유실 0회·`deckCache` 0회, 복귀 직후 스와이프 **`K8HomeSwipe N=35 med=3.0ms p90=4.6ms`**.
+  - 테두리 픽셀 일치 확인: 홈·앱스 하단 테두리 Live GL `(75,182,196)` 1px = `K8HomeSwipe` `(74,182,198)` 1px, 앱스 세로 테두리 12개 전부 정확히 1px `(75,182,196)` 일치.
+  - 유휴 창 개수: `Total ViewRootImpl: 1`.
+- **PC 검수**: `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 276규칙 일치, `bar_guard` 32화면 기준값 일치, `test_static_safety` 111파일 0위반, `test_blackbox` 19/19 통과, `test_*.py` 36/39 통과(`test_v190/191/192` 는 옛 `versionCode` 고정으로 전부터 실패).
+- **산출물 (`wt/integrate-151/deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.204-USB.zip` (sha256 `3c682fb446524c64cbdbea61b84e926772e518b9eab1a07180b81d291f1b61e2`, 분할 `1.0.91` 내장, `svc/keys.sh uid=root`, `drive-reports` 없음)
+  - `k8home-1.0.204.apk` (versionCode `433`, sha256 `4dabf3605a5aa7a2484a553d7a81f7dbd67f65f48ec7f4a9901582dd1d288ec2`)
+- **미확인**: 실차 전부(실차 ARM Mali GPU에서의 60fps 체감, 주행 중 2D 지도·순정 3D 지도 스냅샷 전환, 장시간 주행 시 메모리·테마 변경/주야간 전환/8인치 비율).
+
 ## 1.0.203 (versionCode 432 · 분할 1.0.91) 내비 → 홈 전환 시 순정 분할 앱 지연 우회(`PanelQuickHide`) (2026-12-28, 커밋·푸시·테스트 프리릴리스 v1.0.203·USB 복사, PC·ARM 가상 차량 `D:\AVN5W-HMG` 검증, 실차 안 함)
 
 - **원인(ARM 가상 차량: 진짜 순정 분할 앱 + HMG-API 재현)**: `1.0.201` 은 홈에서 먼저 신호를 보냈지만, 분할 숨김(`updateViewLayout(alpha=0)`)이 여전히 `com.mobis.splitscreen.right` 메인 UI 스레드에서 돌았다. 홈 전환 직후 순정 분할 앱 메인 스레드가 `onActivityResume`·페이지 작업으로 바빠 숨김이 1.2~4.6초 늦게 화면에 닿았다.
