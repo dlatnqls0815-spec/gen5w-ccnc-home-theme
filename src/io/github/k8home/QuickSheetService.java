@@ -56,6 +56,11 @@ public final class QuickSheetService extends Service {
         }
     }
 
+    static boolean isShown() {
+        QuickSheetService s = shown;
+        return s != null && s.web != null;
+    }
+
     static void notifyThemeDay(final boolean day) {
         final QuickSheetService s = shown;
         if (s == null) return;
@@ -191,6 +196,7 @@ public final class QuickSheetService extends Service {
             windows.addView(web, params);
             sheetParams = params;
             shown = this;
+            NavBarService.syncPopupEdge();
             OverlayCoordinator.onWindowAttached(OverlayCoordinator.P3_USER_MODAL);
             if (quickControl != null) {
                 quickControl.start();
@@ -213,6 +219,7 @@ public final class QuickSheetService extends Service {
         lastState = "";
         handler.removeCallbacksAndMessages(null);
         if (shown == this) shown = null;
+        NavBarService.syncPopupEdge();
         if (quickControl != null) quickControl.stop();
         if (web != null) {
             WebView view = web;

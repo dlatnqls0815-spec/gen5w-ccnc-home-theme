@@ -102,6 +102,7 @@ final class OverlayCoordinator {
                 DriveReports.dismissConsent();
                 ClimateSheetService.closeIfShown();
                 QuickSheetService.closeIfShown();
+                PopupGuardService.dismissBanners();
                 NavBarService.onSafetyCutoff(reason);
             }
         };
@@ -130,6 +131,7 @@ final class OverlayCoordinator {
                 DriveReports.dismissConsent();
                 ClimateSheetService.closeIfShown();
                 QuickSheetService.closeIfShown();
+                PopupGuardService.dismissBanners();
                 NavBarService.onCallModalYield();
             }
         };
@@ -159,13 +161,19 @@ final class OverlayCoordinator {
     /**
      * TYPE_SYSTEM_ERROR(2010) 동일 층에 창을 새로 붙인 뒤 호출한다.
      * 더 높은 우선순위 창이 뒤에 깔리지 않도록 중앙 정책으로 Z-order 를 정렬한다:
-     *   P2 전화 배너 > P3 공조/퀵 시트 > P4 하단바·공조바 > P5 분할·미디어.
+     *   P2 전화 배너 > 음성·곡 알림 배너 > P3 공조/퀵 시트 > P3 재생 팝업 > P4 하단바·공조바 > P5 분할.
+     * 떠 있는 팝업이 없으면 아무 창도 건드리지 않는다.
      * 메인 스레드에서만 호출한다.
      */
     static void onWindowAttached(int attachedPriority) {
         if (attachedPriority > P3_USER_MODAL && !callActive) {
+            NavBarService.bringSheetToFront();
             ClimateSheetService.bringToFront();
             QuickSheetService.bringToFront();
+        }
+        if (attachedPriority > P2_CALL_CRITICAL && !callActive) {
+            PopupGuardService.bringBannersToFront();
+            NavBarService.bringVoiceToFront();
         }
         if (attachedPriority > P2_CALL_CRITICAL && callActive) {
             NavBarService.bringCallBannerToFront();

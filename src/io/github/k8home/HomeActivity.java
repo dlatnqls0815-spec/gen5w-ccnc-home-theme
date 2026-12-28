@@ -1443,6 +1443,10 @@ public class HomeActivity extends Activity {
                     syncHomeCallBanner();
                 }
             });
+        directCover = new View(this);
+        directCover.setClickable(true);   // 아직 안 보이는 화면이 눌리지 않게
+        directCover.setVisibility(View.GONE);
+        root.addView(directCover, new FrameLayout.LayoutParams(-1, -1));   // 지도보다 위, 통화 배너보다 아래
         homeCallBanner.setNight(!homeThemeDay);
         homeCallBanner.setVisibility(View.GONE);
         FrameLayout.LayoutParams callLp = new FrameLayout.LayoutParams(
@@ -1580,7 +1584,7 @@ public class HomeActivity extends Activity {
         bootMediaRetryStep = 0;
         uiHandler.postDelayed(bootMediaRetry, BOOT_MEDIA_RETRY_MS[0]);
         syncControls();
-        if (!resumeAnimArmed || !NavBarService.prepareHomeHandoff()) {
+        if (!(resumeAnimArmed || directCovering()) || !NavBarService.prepareHomeHandoff()) {
             stopService(new Intent(this, NavBarService.class));
         }
         CornerService.sync(this);
@@ -1643,7 +1647,49 @@ public class HomeActivity extends Activity {
         pendingMediaSource = "";
         pendingUsbAlbumKey = "";
         pendingUsbAlbumName = "";
+        if (directCover != null && directCover.getVisibility() == View.VISIBLE) {
+            script += ";window.K8Home.directOpened && window.K8Home.directOpened(" + directSeq + ")";
+        }
         web.evaluateJavascript(script, null);
+    }
+
+    // 1.0.194: 테마가 가려져 있는 동안 WebView 는 마지막 화면(대개 홈)을 들고 있다가, 앞에 오면 그것부터 보이고 미디어로 바뀌었다
+    // (에뮬레이터 1.1초, 실차 사용자 제보 "홈을 한번 거쳐 간다"). 바로가기로 들어올 때만 새 화면이 그려질 때까지 불투명한 막으로 가린다.
+    private static final long DIRECT_COVER_MAX_MS = 3000L;
+    private View directCover;
+    private volatile int directSeq;
+    private long directAt;
+    private static volatile String webPage = "home";
+    private final Runnable directFallback = new Runnable() {
+        @Override public void run() { hideDirectCover("timeout"); }
+    };
+
+    /** 지금 웹 화면이 가려는 곳과 같은 갈래면 막이 필요 없다(미디어 → 미디어). */
+    private boolean directTargetShown() {
+        if (pendingApps) return webPage.startsWith("apps");
+        if (pendingSettings) return "settings".equals(webPage);
+        return "mediahub".equals(webPage) || (!pendingMediaHub && ("music".equals(webPage) || "radio".equals(webPage) || "nature".equals(webPage)));
+    }
+
+    /** 막이 떠 있는 동안에는 지도 위 하단바도 그대로 둔다(먼저 떼면 순정 하단바가 잠깐 드러난다). */
+    private boolean directCovering() { return directCover != null && directCover.getVisibility() == View.VISIBLE; }
+
+    private void showDirectCover() {
+        if (directCover == null) return;
+        directSeq++;
+        directAt = SystemClock.elapsedRealtime();
+        directCover.setBackgroundColor(ClimateSheetService.themeDay() ? 0xFFE9EEF5 : 0xFF08080F);
+        directCover.setVisibility(View.VISIBLE);
+        uiHandler.removeCallbacks(directFallback);
+        uiHandler.postDelayed(directFallback, DIRECT_COVER_MAX_MS);
+    }
+
+    private void hideDirectCover(String why) {
+        uiHandler.removeCallbacks(directFallback);
+        if (directCover == null || directCover.getVisibility() != View.VISIBLE) return;
+        directCover.setVisibility(View.GONE);
+        NavBarService.completeHomeHandoff(0L);
+        Log.i("K8Home", "direct open shown (" + why + ") " + (SystemClock.elapsedRealtime() - directAt) + "ms page=" + webPage);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -1671,6 +1717,10 @@ public class HomeActivity extends Activity {
             mapSlot.setAlpha(0f);
             if (web != null && web.getWidth() > 0) mapSlot.setTranslationX(-(web.getWidth() + 200f));
         }
+        boolean direct = pendingMedia || pendingMediaHub || pendingSettings || pendingApps
+            || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty();
+        if (direct && pageReady && !sHomeResumed && wasStopped && !directTargetShown()) showDirectCover();
+        else hideDirectCover("not needed");
         openPendingHome();
     }
 
@@ -1678,6 +1728,7 @@ public class HomeActivity extends Activity {
         SplitExtension.forget(extensionChanged);
         activityResumed = false;
         sHomeResumed = false;
+        hideDirectCover("paused");
         if (homeBody != null) homeBody.stop();
         Trace.put("홈 화면", "가려짐");
         touchingHome = false;
@@ -1713,6 +1764,7 @@ public class HomeActivity extends Activity {
         SplitExtension.refreshAsync(this);   // 1.0.142: 홈 복귀 프레임에서 파일·바인더 조회를 빼고 배경에서 확인
         activityResumed = true;
         sHomeResumed = true;
+        wasStopped = false;
         if (homeBodyActive && homeBody != null) homeBody.start();
         if (olderHome != null) {   // 첫 화면이 뜬 뒤 한가할 때 닫는다
             uiHandler.removeCallbacks(closeOlderHome);
@@ -1761,7 +1813,7 @@ public class HomeActivity extends Activity {
         if (!reopenedMapFromSearch) {
             if (pageReady) refreshStockProfilePhotos();  // 첫 실행 때는 pushAllToPage에서 한 번만 읽는다.
             NavBarService.suppressRestartUntil = SystemClock.elapsedRealtime() + 1000;
-            if (!resumeAnimArmed || !NavBarService.prepareHomeHandoff()) {
+            if (!(resumeAnimArmed || directCovering()) || !NavBarService.prepareHomeHandoff()) {
                 stopService(new Intent(this, NavBarService.class));
             }
         }
@@ -1834,7 +1886,10 @@ public class HomeActivity extends Activity {
         state.putString("memo-export-id", memos.exportId());
     }
 
+    private static volatile boolean wasStopped;   // 살아 있는 테마가 다른 앱에 가려져 있음
+
     @Override protected void onStop() {
+        wasStopped = true;
         getSharedPreferences("projection", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(projectionListener);
         try { unregisterReceiver(mediaReceiver); } catch (IllegalArgumentException ignored) { }
         route.stop(routeListener);
@@ -1886,6 +1941,27 @@ public class HomeActivity extends Activity {
             }
         } catch (RuntimeException ignored) { }
         return null;
+    }
+
+    private static int directEnterAnimId = -1, directExitAnimId = -1;
+
+    /** 1.0.194: 미디어·설정으로 바로 들어갈 때의 전환. 테마가 다른 화면을 들고 가려져 있으면 준비되는 동안 이전 앱을 계속 보여 준다. */
+    static Bundle directTransitionOptions(Context context, boolean settings) {
+        String page = webPage;
+        boolean same = settings ? "settings".equals(page)
+            : "mediahub".equals(page) || "music".equals(page) || "radio".equals(page) || "nature".equals(page);
+        if (context == null || !wasStopped || same) return homeTransitionOptions(context);
+        try {
+            if (directEnterAnimId < 0) {
+                String pkg = context.getPackageName();
+                directEnterAnimId = context.getResources().getIdentifier("k8_direct_enter", "anim", pkg);
+                directExitAnimId = context.getResources().getIdentifier("k8_direct_exit", "anim", pkg);
+            }
+            if (directEnterAnimId != 0 && directExitAnimId != 0) {
+                return android.app.ActivityOptions.makeCustomAnimation(context, directEnterAnimId, directExitAnimId).toBundle();
+            }
+        } catch (RuntimeException ignored) { }
+        return homeTransitionOptions(context);
     }
 
     private static String javascriptString(String value) {
@@ -3892,6 +3968,16 @@ public class HomeActivity extends Activity {
                     mapLiveVisible = visible;
                     applyMapLiveVisibility();
                 }
+            });
+        }
+
+        /** 1.0.194: 지금 보이는 웹 화면 이름(바로가기 때 막이 필요한지 판단). */
+        @JavascriptInterface public void pageShown(String page) { webPage = page == null ? "" : page; }
+
+        /** 1.0.194: 바로가기로 연 화면이 그려졌다. */
+        @JavascriptInterface public void directReady(final int seq) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { if (seq == directSeq) hideDirectCover("ready"); }
             });
         }
 

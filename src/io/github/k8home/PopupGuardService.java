@@ -1103,7 +1103,8 @@ public final class PopupGuardService extends Service {
                 view.update(snap.source, snap.title, snap.artist, cachedCover);
                 android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
                     TrackBannerView.widthPx(dw), TrackBannerView.heightPx(dw),
-                    android.view.WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY,
+                    // 1.0.194: TYPE_SYSTEM_OVERLAY(층 18)는 하단바·분할·공조 팝업(층 21) 밑에 깔렸다. 터치는 계속 통과한다.
+                    android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
                     android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -1122,6 +1123,33 @@ public final class PopupGuardService extends Service {
         }
         trackBanner.setNight(night);
         trackBanner.update(snap.source, snap.title, snap.artist, cachedCover);
+    }
+
+    /** 1.0.194: 같은 층에 다른 창이 새로 붙은 뒤, 떠 있는 곡 알림·음성 배너를 다시 맨 위로. 메인 스레드에서만 부른다. */
+    static void bringBannersToFront() {
+        PopupGuardService svc = liveInstance;
+        if (svc == null || svc.voiceWindows == null) return;
+        svc.reattach(svc.trackBanner);
+        svc.reattach(svc.voiceOverlay);
+    }
+
+    private void reattach(android.view.View v) {
+        if (v == null || !(v.getLayoutParams() instanceof android.view.WindowManager.LayoutParams)) return;
+        android.view.WindowManager.LayoutParams lp = (android.view.WindowManager.LayoutParams) v.getLayoutParams();
+        try {
+            voiceWindows.removeViewImmediate(v);
+            voiceWindows.addView(v, lp);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "banner re-raise failed", failure);
+        }
+    }
+
+    /** 1.0.194: 후방카메라·화면 꺼짐·통화가 시작되면 배너를 바로 치운다(이제 카메라 화면보다 아래라고 장담할 수 없다). */
+    static void dismissBanners() {
+        PopupGuardService svc = liveInstance;
+        if (svc == null) return;
+        svc.removeTrackBanner();
+        svc.removeGuardVoiceOverlay();
     }
 
     private void removeTrackBanner() {

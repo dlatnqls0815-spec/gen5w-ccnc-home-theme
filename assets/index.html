@@ -16669,6 +16669,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (next !== state.page && state.reordering && !isAppsPage(next)) { state.reordering = false; setClass(shell, 'reordering-apps', false); invalidateAppsCache(); }
     if (next !== 'settings' && next !== 'search') settingsSection = '';
     state.page = next;
+    if (window.K8Host && window.K8Host.pageShown) window.K8Host.pageShown(next);
     if (prevDeck !== (homeOrder.indexOf(next) >= 0)) queueAppsWarmup(900);
     syncVisibleLyrics();
     if (next === 'home') layoutHomeCards();
@@ -17378,6 +17379,12 @@ button.detail-settings-row.switch-row .stock-row-note {
       else navigateTo('mediahub');
       state.history.length = 0;
       state.history.push('home');
+    },
+    // 1.0.194: 다른 앱에서 바로가기로 연 화면이 실제로 그려진 뒤(2프레임) 네이티브 막을 걷는다.
+    directOpened: function (seq) {
+      finishViewAnim(true);
+      var done = function () { if (window.K8Host && window.K8Host.directReady) window.K8Host.directReady(seq); };
+      window.requestAnimationFrame(function () { window.requestAnimationFrame(done); });
     },
     // 1.0.122: 차량 SETUP 버튼: ccNC 설정 화면으로 바로 이동. 뒤로는 홈.
     openSettings: function () {
@@ -19168,7 +19175,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     navigateTo('apps1');
   });
   document.getElementById('bb-media-btn').addEventListener('click', function () {
-    if (state.mediaSource === 'bt' || state.mediaSource === 'usb') {
+    if (/^(bt|usb|melon|genie|carplay|aa)$/.test(state.mediaSource)) {
       openSheet();   // ccNC: 오른쪽 아래 미니 플레이어 → 어느 화면에서든 재생 상세가 밑에서 올라옴
     } else if (state.mediaSource === 'dmb' || state.mediaSource === 'usbvideo') {
       navigateTo('mediahub');

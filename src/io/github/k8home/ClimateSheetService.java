@@ -119,6 +119,7 @@ public final class ClimateSheetService extends Service {
             sheetParams = params;
             ready = true;
             shown = this;
+            NavBarService.syncPopupEdge();
             OverlayCoordinator.onWindowAttached(OverlayCoordinator.P3_USER_MODAL);
             if (!subscribed && controller != null) {
                 subscribed = true;
@@ -231,6 +232,12 @@ public final class ClimateSheetService extends Service {
         QuickSheetService.notifyThemeDay(day);
     }
 
+    /** 화면 전체를 덮는 공조 팝업만. 옆 카드(1280~공조바)는 분할 버튼 자리와 겹치지 않는다. */
+    static boolean coversSplitButton() {
+        ClimateSheetService s = shown;
+        return s != null && !s.side && s.rootView != null;
+    }
+
     static boolean isSideOpen() {
         ClimateSheetService s = shown;
         return s != null && s.side && s.rootView != null;
@@ -294,6 +301,7 @@ public final class ClimateSheetService extends Service {
         closing = true;
         handler.removeCallbacksAndMessages(null);
         if (shown == this) shown = null;
+        NavBarService.syncPopupEdge();
         if (subscribed && controller != null) {
             subscribed = false;
             controller.unsubscribe(climateListener);

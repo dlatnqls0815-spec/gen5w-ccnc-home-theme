@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 1.0.194 (versionCode 423 · 분할 1.0.85) 미디어 팝업·바로 진입·팝업 맨 위 (2026-12-28, 커밋·테스트 프리릴리스 v1.0.194, PC·Android 4.4 에뮬레이터만, 실차 안 함)
+
+- **작업 자리**: `wt/popup-top-media`(`claude/popup-top-media-direct`). `wt/ccnc-drive-dev` 의 1.0.193 미커밋 상태(12-28 10:24)를 복사해 시작했다. 1.0.193 을 먼저, 1.0.194 를 그 위에 커밋해 `claude/integrate-151` 에 합쳤다. `wt/ccnc-drive-dev` 의 미커밋 변경은 모두 여기 들어 있다.
+- **미디어 팝업이 안 나옴**: 지도 하단바 미디어 칸이 bt·usb·melon·genie 일 때만 `media_sheet.html` 을 열고 aa·carplay 는 테마 창을 열었다. 실차 로그 12-27 의 누름 4번 중 3번이 aa(17:30:14, 18:03:34, 18:03:54), 1번(20:24:09)은 음원 정보가 비어 있던 때. `StockMedia.hasPlayerSheet()` 로 aa·carplay 포함, 테마 안 하단바(`bb-media-btn`)도 melon·genie·aa·carplay 포함(전에는 aa 재생 화면에서 누르면 재생/정지였다).
+- **홈을 거쳐 미디어로 감**: 가려진 WebView 가 마지막 화면(홈)을 들고 있다가 앞에 오면 먼저 보였다(에뮬레이터 약 1.1초). `onNewIntent` 에서 불투명 막(`directCover`)을 치고 새 화면이 2프레임 그려지면(`directOpened`→`directReady`) 걷는다. 최대 3초. `k8_direct_enter/exit` 로 그동안 이전 앱을 0.42초 더 보여 준다. 하단바는 막이 걷힐 때 뗀다. 미디어·설정 버튼, 팝업의 ≡ 에 적용. 같은 갈래 화면이면 막 없음.
+- **팝업 맨 위**: 곡 변경 상단 배너가 `TYPE_SYSTEM_OVERLAY`(층 18)라 하단바·분할(층 21) 밑이었다 → `TYPE_SYSTEM_ERROR`(터치 통과 유지). `OverlayCoordinator.onWindowAttached` 가 재생 팝업·곡/음성 배너도 다시 올린다. 순정 분할이 열린 뒤 0.3초에 한 번 더. 후방·화면 꺼짐·통화 때 배너를 바로 치운다. 내 차 설정은 `trackPopup=off`(12-27 로그)라 곡 배너는 켜야 보인다.
+- **팝업 위로 튀어나온 분할 아이콘(사용자 확정 12-28 10:47, 팝업 높이 62px 은 그대로)**: 순정 `SS_Button_Window` 가 층 241000, 앱이 띄울 수 있는 최고층은 221000(실차 dumpsys)이라 층으로는 못 이긴다. 재생 팝업·경로 창·공조 전체·퀵 시트가 떠 있는 동안 `popupOwnsEdge` 로 `requestSplitButton(false)`, 닫으면 0.18초 뒤 `true`(팝업을 갈아탈 때 깜빡임 방지). 후방·통화·지도 떠남은 바로 복원. 앱이 죽으면 `popup_hid_split_button` 기록으로 다음 지도 진입 때 복원. 분할 모듈은 안 바꿈. 에뮬레이터는 가짜 순정에 보낸 숨김/복원 신호만 확인(HMG 조건은 `hasPanel()` 을 임시로 true 로 한 시험 빌드). 실차에서 볼 것: 아이콘이 실제로 사라지는지, 되살아날 때 순정 ◀▶ 가 최대 0.25초 비치는지(HMG 모듈 검사 주기).
+- **측정(에뮬레이터)**: 바로 진입 준비 206~325ms, 테마를 켠 뒤 첫 진입만 696~1198ms(연속 촬영 부하 포함)로 짧은 어두운 화면이 보일 수 있다.
+- **검사**: `test_v194_fixes.py`(신규), bar_guard 32, c30 0, legacy_clamp 0. `test_v190/191/192` 는 옛 버전 번호 고정으로 실패(번호를 빼면 191·192 통과, 190 은 쉬머 규칙, 전부터).
+- **산출물**: `deliverables/검수전/k8home-1.0.194.apk`, `Gen5W-ccNC-Home-NEMESIS-1.0.194-USB.zip`(sha256 `bbebacceff32…`, 진단 전송 설정 없음). USB E:\ 에 복사하고 `NEMESIS.data` 를 1.0.194 로 바꿈(이전 것은 `private/usb-backup/`).
+- **미확인**: 실차 전부(속도, HMG 분할과 겹침, 순정 하단바 비침), 테마가 꺼져 있다가 미디어로 처음 켜질 때는 홈이 보일 수 있다.
+
 ## 1.0.193 진단 6단계: 분할 종료 원인 확정·수정(분할 1.0.85), Net Keep 0.1.2 (2026-12-28, 미커밋, PC·가상 기기만, 실차·외부 전송 안 함)
 
 - **분할 종료(실차 12-26 11:27:22) 원인**: 순정 `k.w.updateBtAudioSplitStatus` 를 우리 `StockBluetoothFeed` 가 음악 칸을 처음 열 때에야 가로챔. HMG-API 1.0.2 `n_hookMethod` 는 Method 의 레지스터 수를 인자 수로 줄이지만 JIT 코드를 비우지 않아, 이미 번역된 코드가 4칸 대신 2칸만 잡힌 자리에서 돌다 종료. 근거: 종료 기록의 r5 둘레(v2·v3 자리에 앞 함수의 저장값 `784ccf90`·`6ed95f5a`), 부팅 때부터 돌던 pid 1131 의 첫 `feed_started` 3.5초 뒤 종료, 새 프로세스에서는 재발 없음.

@@ -83,7 +83,7 @@ def test_home_block_java():
         )
         (td / "io" / "github" / "k8home" / "HomeActivity.java").write_text(
             "package io.github.k8home; import android.content.Context; import android.os.Bundle; "
-            "final class HomeActivity { static final String EXTRA_OPEN_APPS=\"a\", EXTRA_OPEN_MEDIA_HUB=\"b\", EXTRA_OPEN_SETTINGS=\"c\"; static Bundle homeTransitionOptions(Context c){return null;} }\n",
+            "final class HomeActivity { static final String EXTRA_OPEN_APPS=\"a\", EXTRA_OPEN_MEDIA_HUB=\"b\", EXTRA_OPEN_SETTINGS=\"c\"; static Bundle homeTransitionOptions(Context c){return null;} static Bundle directTransitionOptions(Context c, boolean s){return null;} }\n",
             encoding="utf-8",
         )
         test_java = td / "V186HomeBlockTest.java"

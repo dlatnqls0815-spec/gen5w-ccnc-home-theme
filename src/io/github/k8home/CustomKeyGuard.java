@@ -524,7 +524,7 @@ final class CustomKeyGuard {
             Intent intent = new Intent(app, com.android.launcher3.view.Launcher.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_HUB, true);
-            app.startActivity(intent, HomeActivity.homeTransitionOptions(app));
+            app.startActivity(intent, HomeActivity.directTransitionOptions(app, false));
             Log.i(TAG, "open ccNC media hub");
         } catch (RuntimeException failure) {
             Log.w(TAG, "openCcncMediaHub failed", failure);
@@ -561,7 +561,7 @@ final class CustomKeyGuard {
             Intent intent = new Intent(app, com.android.launcher3.view.Launcher.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 .putExtra(HomeActivity.EXTRA_OPEN_SETTINGS, true);
-            app.startActivity(intent, HomeActivity.homeTransitionOptions(app));
+            app.startActivity(intent, HomeActivity.directTransitionOptions(app, true));
             Log.i(TAG, "open ccNC settings");
         } catch (RuntimeException failure) {
             Log.w(TAG, "openCcncSettings failed", failure);

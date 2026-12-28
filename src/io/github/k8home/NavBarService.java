@@ -716,6 +716,8 @@ public final class NavBarService extends Service {
                 syncNavBarSideClimate(true);
                 syncCallBanner();
                 syncVoiceOverlay();
+                updatePopupEdge();
+                if (popupOwnsEdge) queueStockButtons();   // 순정이 분할 상태를 바꾸며 버튼을 다시 켜도 다시 숨긴다
                 if (split && splitPanel != null && attached && !callYield) syncSplitButton(true);   // 우리 칸 손잡이로 닫으니 순정 ▶ 숨김
             } else if (searchSuspended && navigationInFront() && !mapInFront()) {
                 sawOtherScreen = true;   // 순정 검색 화면 등
@@ -1283,6 +1285,7 @@ public final class NavBarService extends Service {
         callEndedAt = 0;
         handler.removeCallbacks(postCallResync);
         listenStockSplit(true);
+        recoverPopupEdge();
         syncLiveAudioModeAsync();
         if (!sessionActive) {
             sessionStartedAt = SystemClock.elapsedRealtime();
@@ -1736,9 +1739,50 @@ public final class NavBarService extends Service {
     /** 1.0.88: 공조바가 떠 있으면 순정 분할 버튼 창(SS_Button_Window, 닫힌 분할에선 x 1840..1920·y 264..456)이
      * 공조바 위층에서 풍량~AUTO 터치를 가로챈다(실차 2026-12-18 dumpsys) → 버튼을 숨기고 분할은 공조바 밀기로 연다. */
     private volatile boolean railOwnsEdge;
+    /**
+     * 1.0.194(사용자 2026-12-28): 분할 여는 아이콘(SS_Button_Window, 층 241000)은 앱이 띄울 수 있는 가장 높은 층(221000)보다 위라
+     * 팝업 위로 튀어나와 보였다. 층으로는 이길 수 없으니 팝업이 떠 있는 동안만 버튼을 숨기고 닫으면 바로 돌려놓는다.
+     */
+    private volatile boolean popupOwnsEdge;
+    private static final String POPUP_EDGE_PREF = "popup_hid_split_button";
+
+    /** 재생 팝업·경로 창·공조·퀵 시트가 열리거나 닫힐 때 부른다(메인 스레드). */
+    static void syncPopupEdge() {
+        NavBarService s = activeService;
+        if (s != null) s.updatePopupEdge();
+    }
+
+    private void updatePopupEdge() {
+        boolean own = !sessionEnded && attached && !PopupGuardService.callActive
+            && (sheet != null || panel != null || ClimateSheetService.coversSplitButton() || QuickSheetService.isShown());
+        if (own == popupOwnsEdge) return;
+        popupOwnsEdge = own;
+        Log.i(TAG, "popup owns split button=" + own);
+        // 앱이 팝업을 띄운 채 죽어도 다음 지도 진입에서 버튼을 되살리도록 적어 둔다.
+        if (own) getSharedPreferences(POPUP_EDGE_PREF, MODE_PRIVATE).edit().putBoolean("on", true).apply();
+        if (own || !attached || sessionEnded) {
+            queueStockButtons();
+        } else {   // 퀵 → 공조처럼 팝업을 갈아탈 때 버튼이 그 사이 깜빡이지 않게 잠깐 뒤에 돌려놓는다
+            stockStateHandler.removeCallbacks(syncStockButtons);
+            stockStateHandler.postDelayed(syncStockButtons, 180);
+        }
+    }
+
+    /** 지난번에 팝업을 띄운 채 앱이 죽었으면 숨긴 채 남은 순정 분할 버튼을 되살린다. */
+    private void recoverPopupEdge() {
+        if (popupOwnsEdge || !getSharedPreferences(POPUP_EDGE_PREF, MODE_PRIVATE).getBoolean("on", false)) return;
+        stockStateHandler.post(new Runnable() {
+            @Override public void run() {
+                if (!popupOwnsEdge) splitBtnOff = true;   // 아래 동기화가 다른 숨김 이유가 없을 때만 다시 켠다
+            }
+        });
+        queueStockButtons();
+    }
     private final Runnable syncStockButtons = new Runnable() {
         @Override public void run() {
-            final boolean hideBtn = hideStockSplitButton || railOwnsEdge;
+            // 닫힌 분할에서 이미 addBtnOffScreen 으로 숨겨 둔 동안엔 팝업 때문에 한 번 더 끄지 않는다(복원 짝이 어긋나지 않게)
+            final boolean closedHidden = hideStockHandle && !cachedSplit && splitOpenRequestedAt == 0;
+            final boolean hideBtn = hideStockSplitButton || railOwnsEdge || (popupOwnsEdge && !closedHidden);
             if (hideStockHandle && !cachedSplit && splitOpenRequestedAt == 0) {
                 if (!stockButtonHidden || (++splitBtnPollSkip >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
                     splitBtnPollSkip = 0;
@@ -1761,6 +1805,9 @@ public final class NavBarService extends Service {
                     splitBtnOff = false;
                     split("requestSplitButton", new Class<?>[] {boolean.class}, true);
                 }
+            }
+            if (!popupOwnsEdge && getSharedPreferences(POPUP_EDGE_PREF, MODE_PRIVATE).getBoolean("on", false)) {
+                getSharedPreferences(POPUP_EDGE_PREF, MODE_PRIVATE).edit().remove("on").apply();
             }
             if (hideBtn) {
                 if (!splitBtnOff || (++splitBtnCheck >= 3 && Boolean.TRUE.equals(split("isSplitButtonOn", new Class<?>[0])))) {
@@ -2258,8 +2305,8 @@ public final class NavBarService extends Service {
             }
         } else if ("media".equals(action)) {
             // 순정 멜론·지니도 같은 재생 팝업(test83, 사용자 요청: 멜론 화면처럼)
-            if ("bt".equals(media.source) || "usb".equals(media.source)
-                    || "melon".equals(media.source) || "genie".equals(media.source)) openSheet();
+            // 1.0.194: 안드로이드 오토·카플레이가 빠져 있어 팝업 대신 테마 홈 창이 열렸다(실차 12-27 로그 4번 중 3번이 aa).
+            if (StockMedia.hasPlayerSheet(media.source)) openSheet();
             else openThemeMedia();
         } else if ("sheet-close".equals(action)) {
             closeSheet();
@@ -2338,7 +2385,7 @@ public final class NavBarService extends Service {
             Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(HomeActivity.EXTRA_OPEN_MEDIA, true)
                 .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_SOURCE, media.source);
-            startActivity(go, HomeActivity.homeTransitionOptions(this));
+            startActivity(go, HomeActivity.directTransitionOptions(this, false));
             opened = true;
         } catch (RuntimeException failure) {
             Log.w(TAG, "Theme media screen unavailable", failure);
@@ -2362,7 +2409,7 @@ public final class NavBarService extends Service {
                 .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_SOURCE, "usb")
                 .putExtra(HomeActivity.EXTRA_OPEN_USB_ALBUM_KEY, media.usbAlbumId > 0 ? String.valueOf(media.usbAlbumId) : "")
                 .putExtra(HomeActivity.EXTRA_OPEN_USB_ALBUM_NAME, !media.usbAlbum.isEmpty() ? media.usbAlbum : sheetAlbum);
-            startActivity(go, HomeActivity.homeTransitionOptions(this));
+            startActivity(go, HomeActivity.directTransitionOptions(this, false));
             opened = true;
         } catch (RuntimeException failure) {
             Log.w(TAG, "Theme USB album screen unavailable", failure);
@@ -2408,6 +2455,7 @@ public final class NavBarService extends Service {
             OverlayCoordinator.onWindowAttached(OverlayCoordinator.P3_USER_MODAL);
             panel = view;
             panelPage = page;
+            updatePopupEdge();
             removeQcPull();
             removeSplitHandleViewOnly();
             view.loadUrl(page);
@@ -2423,7 +2471,11 @@ public final class NavBarService extends Service {
 
     /** ccNC 재생 상세를 지도 위로 밑에서 올린다(블루투스·USB). 위 62px 은 지도가 보이게 비운 투명 창. */
     private void openSheet() {
-        if (windows == null || !attached || sheet != null || sessionEnded || exitingToHome || !mapInFront()) return;
+        if (windows == null || !attached || sheet != null || sessionEnded || exitingToHome || !mapInFront()) {
+            Log.i(TAG, "media sheet skipped attached=" + attached + " open=" + (sheet != null) + " ended=" + sessionEnded
+                + " exiting=" + exitingToHome + " map=" + mapInFront());
+            return;
+        }
         dismissPanel();
         Point size = new Point();
         realDisplaySize(size);
@@ -2462,7 +2514,10 @@ public final class NavBarService extends Service {
             windows.addView(view, params);
             OverlayCoordinator.onWindowAttached(OverlayCoordinator.P4_CHROME_BAR);
             sheet = view;
+            sheetParams = params;
+            updatePopupEdge();
             sheetReady = false;
+            Log.i(TAG, "media sheet open src=" + media.source);
             setSplitHiddenForSheet(true);
             removeQcPull();
             removeSplitHandleViewOnly();
@@ -2494,6 +2549,7 @@ public final class NavBarService extends Service {
         WebView view = sheet;
         sheet = null;
         sheetReady = false;
+        updatePopupEdge();
         try {
             windows.removeViewImmediate(view);
         } catch (IllegalArgumentException ignored) { }
@@ -3135,6 +3191,8 @@ public final class NavBarService extends Service {
                 splitStateRevision++;
                 cachedSplit = splitOn;
                 if (splitOn) refreshHmgRail();
+                handler.removeCallbacks(raiseOverStockSplit);
+                if (splitOn) handler.postDelayed(raiseOverStockSplit, 300);
                 QuickSheetService.notifySplitChanged(splitOn);
                 Log.i(TAG, "stock split on=" + splitOn);
                 boolean callEndGrace = callEndedAt > 0 && SystemClock.elapsedRealtime() - callEndedAt < CALL_END_SPLIT_GRACE_MS;
@@ -3611,6 +3669,7 @@ public final class NavBarService extends Service {
         WebView view = panel;
         panel = null;
         panelPage = "";
+        updatePopupEdge();
         try {
             windows.removeViewImmediate(view);
         } catch (IllegalArgumentException ignored) { }
@@ -4617,6 +4676,8 @@ public final class NavBarService extends Service {
         }
         dismissPanel();
         closeSheet();
+        updatePopupEdge();   // 지도를 떠나면(후방 카메라·화면 꺼짐 포함) 팝업이 남아 있어도 버튼은 순정에 돌려준다
+        queueStockButtons();   // 위의 늦춘 복원이 서비스 종료로 버려지지 않게 바로 처리
         removeGuide();
         removeCallBanner();
         removeClimateRailImmediate(0);
@@ -5049,6 +5110,42 @@ public final class NavBarService extends Service {
         s.syncClimateRail();
         s.syncNavBarSideClimate(true);
     }
+
+    private WindowManager.LayoutParams sheetParams;
+
+    /** 1.0.194: 재생 팝업이 떠 있는데 같은 층에 하단바·공조바·분할 칸이 새로 붙으면 그 밑에 깔린다 → 팝업을 다시 위로. */
+    static void bringSheetToFront() {
+        final NavBarService s = activeService;
+        if (s == null || s.sessionEnded || s.windows == null || s.sheet == null || s.sheetParams == null) return;
+        try {
+            s.windows.removeViewImmediate(s.sheet);
+            s.windows.addView(s.sheet, s.sheetParams);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "media sheet re-raise failed", failure);
+        }
+    }
+
+    /** 1.0.194: 음성 표시줄도 나중에 붙은 창 밑에 깔리지 않게 다시 위로. */
+    static void bringVoiceToFront() {
+        final NavBarService s = activeService;
+        if (s == null || s.sessionEnded || s.windows == null || s.voiceOverlay == null
+                || !(s.voiceOverlay.getLayoutParams() instanceof WindowManager.LayoutParams)) return;
+        VoiceOverlayView v = s.voiceOverlay;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) v.getLayoutParams();
+        try {
+            s.windows.removeViewImmediate(v);
+            s.windows.addView(v, lp);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "voice overlay re-raise failed", failure);
+        }
+    }
+
+    /** 순정 분할 창(2045)은 우리 팝업과 같은 층이라 나중에 열리면 팝업을 덮는다. 열림 알림 뒤 한 번만 다시 올린다. */
+    private final Runnable raiseOverStockSplit = new Runnable() {
+        @Override public void run() {
+            if (!sessionEnded && cachedSplit) OverlayCoordinator.onWindowAttached(OverlayCoordinator.P5_CONTENT_SPLIT);
+        }
+    };
 
     /** 1.0.112 (OverlayCoordinator): TYPE_SYSTEM_ERROR(2010) 동일 층에서 P2 전화 배너·카드가 항상 P3~P5 위에 있도록 재정렬. */
     static void bringCallBannerToFront() {

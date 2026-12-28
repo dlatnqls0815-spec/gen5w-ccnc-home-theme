@@ -92,6 +92,11 @@ final class StockMedia {
         return "carplay".equals(source) || "aa".equals(source);
     }
 
+    /** 1.0.194: 하단바 미디어 칸을 누르면 재생 팝업(media_sheet.html)이 올라오는 음원. 라디오·자연의 소리·DMB 는 전용 화면으로 간다. */
+    static boolean hasPlayerSheet(String source) {
+        return "bt".equals(source) || "usb".equals(source) || isStreaming(source) || isProjection(source);
+    }
+
     /** 1.0.110: 스트리밍(멜론·지니)뿐 아니라 CarPlay/AA 도 곡 넘김·위치 리셋 뒤 위젯 재요청 대상(이슈 #11). */
     static boolean needsWidgetRefresh(String source) {
         return isStreaming(source) || isProjection(source);

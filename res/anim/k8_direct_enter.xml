@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.0.194: 미디어·설정 바로가기. 새 화면이 뒤에서 그려지는 동안 이전 화면(지도 등)을 그대로 보여 주고, 다 되면 짧게 넘긴다. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromAlpha="0.0"
+    android:toAlpha="1.0"
+    android:startOffset="420"
+    android:duration="70"
+    android:fillBefore="true"
+    android:fillAfter="true"
+    android:zAdjustment="top"
+    android:interpolator="@android:interpolator/linear" />
