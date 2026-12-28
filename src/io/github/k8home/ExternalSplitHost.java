@@ -8,8 +8,11 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Resources;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
@@ -97,7 +100,7 @@ final class ExternalSplitHost {
         @Override public void run() {
             updateLocalKaraoke(false);
             if (attached && !hidden && localPlaying && localMode != 0) {
-                ui.postDelayed(this, !localLines.isEmpty() ? 60L : 500L);
+                ui.postDelayed(this, !localLines.isEmpty() ? 33L : 500L);
             }
         }
     };
@@ -211,7 +214,7 @@ final class ExternalSplitHost {
             params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             if (localPlaying && localMode != 0) {
                 ui.removeCallbacks(karaokeTick);
-                ui.postDelayed(karaokeTick, !localLines.isEmpty() ? 60L : 500L);
+                ui.postDelayed(karaokeTick, !localLines.isEmpty() ? 33L : 500L);
             }
         }
         try {
@@ -334,7 +337,7 @@ final class ExternalSplitHost {
         updateLocalKaraoke(true);
         ui.removeCallbacks(karaokeTick);
         if (attached && !hidden && localPlaying) {
-            ui.postDelayed(karaokeTick, !localLines.isEmpty() ? 60L : 500L);
+            ui.postDelayed(karaokeTick, !localLines.isEmpty() ? 33L : 500L);
         }
     }
 
@@ -375,19 +378,22 @@ final class ExternalSplitHost {
         if (!hasLyrics) return;
         long pos = rawPosMs + localOffsetMs;
         int idx = Math.max(0, activeIndex(localLines, pos));
-        int sungColor = localDark ? 0xFF6EC49C : 0xFF7FE0CF;
-        int unsungColor = localDark ? 0xFF939599 : 0xFFC4C1BC;
-        int activeWordColor = localDark ? 0xFFF2FFF9 : 0xFFFFFFFF;
+        int sungColor = 0xFFFFFFFF;
+        int unsungColor = localDark ? 0x66FFFFFF : 0x78F4F2EF;
         KaraokeCanvas target = localMode == 1 ? nativeMiniKaraoke : nativeMainKaraoke;
         if (target == null) return;
         if (forceBind || idx != localActiveIdx) {
             localActiveIdx = idx;
-            target.bindLine(localLines.get(idx), localMode == 1 ? 22f : 28f, unsungColor, sungColor, activeWordColor, pos);
+            target.bindLine(localLines.get(idx), localMode == 1 ? 22f : 28f, unsungColor, sungColor, pos);
             if (localMode == 2) {
+                int[] lineColors = localDark
+                    ? new int[] { 0x45FFFFFF, 0xFFFFFFFF, 0x88FFFFFF, 0x58FFFFFF, 0x38FFFFFF }
+                    : new int[] { 0x58F4F2EF, 0xFFFFFFFF, 0xA8F4F2EF, 0x74F4F2EF, 0x50F4F2EF };
                 for (int i = 0; i < rawLyricLines.length; i++) {
                     if (i == 1 || rawLyricLines[i] == null) continue;
                     int lineIdx = idx + i - 1;
                     rawLyricLines[i].setText(lineIdx >= 0 && lineIdx < localLines.size() ? localLines.get(lineIdx).text : "");
+                    rawLyricLines[i].setTextColor(lineColors[i]);
                 }
             }
         } else {
@@ -590,7 +596,16 @@ final class ExternalSplitHost {
     }
 
     private static final class KaraokeCanvas extends View {
+        private static final float MAX_LIFT_PX = 2.4f;
+        private static final long RISE_MS = 140L;
+        private static final long SETTLE_MS = 260L;
+
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix waveMatrix = new Matrix();
+        private LinearGradient waveShader;
+        private float cachedFeather = -1f;
+        private int cachedSung, cachedUnsung;
+
         private final List<String> rows = new ArrayList<String>(2);
         private final List<Float> rowWidths = new ArrayList<Float>(2);
         private final List<Integer> rowStarts = new ArrayList<Integer>(2);
@@ -598,8 +613,7 @@ final class ExternalSplitHost {
         private LrcLine line;
         private long posMs;
         private float lastCharProg = -1f;
-        private int lastWord = -2;
-        private int unsungColor = 0xFF939599, sungColor = 0xFF6EC49C, activeWordColor = 0xFFF2FFF9;
+        private int unsungColor = 0x66FFFFFF, sungColor = 0xFFFFFFFF;
         private int lastW = -1;
 
         KaraokeCanvas(Context c) {
@@ -608,12 +622,11 @@ final class ExternalSplitHost {
             paint.setTextAlign(Paint.Align.LEFT);
         }
 
-        void bindLine(LrcLine ln, float textSizePx, int unsung, int sung, int activeWord, long nowMs) {
+        void bindLine(LrcLine ln, float textSizePx, int unsung, int sung, long nowMs) {
             boolean changed = (this.line != ln) || Math.abs(paint.getTextSize() - textSizePx) > 0.5f;
             this.line = ln;
             this.unsungColor = unsung;
             this.sungColor = sung;
-            this.activeWordColor = activeWord;
             this.posMs = nowMs;
             if (changed) {
                 paint.setTextSize(textSizePx);
@@ -626,29 +639,69 @@ final class ExternalSplitHost {
         void updateTime(long nowMs) {
             if (line == null || line.words.isEmpty()) return;
             float prevChar = lastCharProg;
-            int prevWord = lastWord;
+            boolean anim = hasAnimatingWord(line, nowMs) || hasAnimatingWord(line, this.posMs);
             compute(nowMs);
-            if (Math.abs(lastCharProg - prevChar) < 0.02f && lastWord == prevWord) return;
+            if (!anim && Math.abs(lastCharProg - prevChar) < 0.005f) return;
             this.posMs = nowMs;
             invalidate();
         }
 
+        private static boolean hasAnimatingWord(LrcLine ln, long nowMs) {
+            for (int i = 0; i < ln.words.size(); i++) {
+                LrcWord w = ln.words.get(i);
+                if (nowMs >= w.startMs && nowMs <= w.endMs + SETTLE_MS) return true;
+            }
+            return false;
+        }
+
+        private static float wordLiftPx(LrcWord w, long nowMs) {
+            if (nowMs <= w.startMs) return 0f;
+            if (nowMs < w.endMs) {
+                float p = Math.min(1f, (float) (nowMs - w.startMs) / (float) RISE_MS);
+                float inv = 1f - p;
+                return MAX_LIFT_PX * (1f - inv * inv * inv);
+            }
+            long after = nowMs - w.endMs;
+            if (after >= SETTLE_MS) return 0f;
+            float q = (float) after / (float) SETTLE_MS;
+            return MAX_LIFT_PX * (1f - q * q * (3f - 2f * q));
+        }
+
+        private static int blendArgb(int c0, int c1, float t) {
+            int a0 = (c0 >>> 24) & 0xFF, r0 = (c0 >>> 16) & 0xFF, g0 = (c0 >>> 8) & 0xFF, b0 = c0 & 0xFF;
+            int a1 = (c1 >>> 24) & 0xFF, r1 = (c1 >>> 16) & 0xFF, g1 = (c1 >>> 8) & 0xFF, b1 = c1 & 0xFF;
+            return (Math.round(a0 + (a1 - a0) * t) << 24)
+                | (Math.round(r0 + (r1 - r0) * t) << 16)
+                | (Math.round(g0 + (g1 - g0) * t) << 8)
+                | Math.round(b0 + (b1 - b0) * t);
+        }
+
+        private void ensureWaveShader(float feather) {
+            if (waveShader != null && Math.abs(cachedFeather - feather) < 0.5f
+                    && cachedSung == sungColor && cachedUnsung == unsungColor) return;
+            cachedFeather = feather;
+            cachedSung = sungColor;
+            cachedUnsung = unsungColor;
+            int mid = blendArgb(sungColor, unsungColor, 0.50f);
+            waveShader = new LinearGradient(0f, 0f, feather, 0f,
+                new int[] { sungColor, mid, unsungColor },
+                new float[] { 0f, 0.48f, 1f },
+                Shader.TileMode.CLAMP);
+        }
+
         private void compute(long nowMs) {
-            if (line == null || line.words.isEmpty()) { lastCharProg = 0f; lastWord = -1; return; }
+            if (line == null || line.words.isEmpty()) { lastCharProg = 0f; return; }
             float cp = 0f;
-            int aw = -1;
             for (int i = 0; i < line.words.size(); i++) {
                 LrcWord w = line.words.get(i);
                 if (nowMs >= w.endMs) { cp = w.charEnd; }
                 else if (nowMs >= w.startMs) {
                     float f = (float) (nowMs - w.startMs) / (float) Math.max(1L, w.endMs - w.startMs);
                     cp = w.charStart + (w.charEnd - w.charStart) * Math.max(0f, Math.min(1f, f));
-                    aw = i;
                     break;
                 } else break;
             }
             lastCharProg = cp;
-            lastWord = aw;
         }
 
         private void wrap(int availW) {
@@ -693,6 +746,28 @@ final class ExternalSplitHost {
             return (frac <= 0.001f || whole >= len) ? base : base + paint.measureText(r, whole, whole + 1) * frac;
         }
 
+        private void drawRowWithWordFloat(Canvas c, String r, int rS, int rE, float x, float base) {
+            int rLen = r.length(), cursor = 0;
+            for (int wi = 0; wi < line.words.size(); wi++) {
+                LrcWord w = line.words.get(wi);
+                if (w.charEnd <= rS) continue;
+                if (w.charStart >= rE) break;
+                float lift = wordLiftPx(w, posMs);
+                if (lift < 0.08f) continue;
+                int ws = Math.max(cursor, w.charStart - rS), we = Math.min(rLen, w.charEnd - rS);
+                if (we <= ws) continue;
+                if (ws > cursor) {
+                    float preX = cursor > 0 ? paint.measureText(r, 0, cursor) : 0f;
+                    c.drawText(r, cursor, ws, x + preX, base, paint);
+                }
+                float wX = ws > 0 ? paint.measureText(r, 0, ws) : 0f;
+                c.drawText(r, ws, we, x + wX, base - lift, paint);
+                cursor = we;
+            }
+            if (cursor == 0) c.drawText(r, x, base, paint);
+            else if (cursor < rLen) c.drawText(r, cursor, rLen, x + paint.measureText(r, 0, cursor), base, paint);
+        }
+
         @Override protected void onDraw(Canvas c) {
             int w = getWidth();
             if (w <= 0 || line == null || line.text.isEmpty()) return;
@@ -702,7 +777,7 @@ final class ExternalSplitHost {
             float lineH = (fm.descent - fm.ascent) * 1.24f;
             float totalH = rows.size() * lineH;
             float yTop = Math.max(2f, (getHeight() - totalH) * 0.5f);
-            LrcWord activeW = (lastWord >= 0 && lastWord < line.words.size()) ? line.words.get(lastWord) : null;
+            float feather = Math.max(18f, paint.getTextSize() * 1.15f);
 
             for (int i = 0; i < rows.size(); i++) {
                 String r = rows.get(i);
@@ -710,38 +785,31 @@ final class ExternalSplitHost {
                 int rS = rowStarts.get(i).intValue(), rE = rowEnds.get(i).intValue();
                 float x = (w - rw) * 0.5f, base = yTop - fm.ascent;
                 if (line.words.isEmpty()) {
+                    paint.setShader(null);
                     paint.setColor(sungColor);
                     c.drawText(r, x, base, paint);
-                } else if (activeW != null && activeW.charEnd > rS && activeW.charStart < rE) {
-                    int ws = Math.max(0, activeW.charStart - rS), we = Math.min(rE - rS, activeW.charEnd - rS);
-                    float localEnd = Math.max(0f, Math.min((float) (rE - rS), lastCharProg - rS));
-                    float wL = measureChar(r, ws), wR = measureChar(r, we), wF = measureChar(r, Math.min((float) we, localEnd));
-                    float lift = 2f * Math.min(1f, Math.max(0f, (float) (posMs - activeW.startMs) / 140f));
-                    if (wL > 0.5f) {
-                        c.save(); c.clipRect(x, yTop, x + wL, yTop + lineH);
-                        paint.setColor(sungColor); c.drawText(r, x, base, paint); c.restore();
-                    }
-                    if (wR > wF + 0.5f) {
-                        c.save(); c.clipRect(x + Math.max(wL, wF), yTop - 4f, x + wR, yTop + lineH);
-                        paint.setColor(unsungColor); c.drawText(r, x, base - lift, paint); c.restore();
-                    }
-                    if (wF > wL + 0.5f) {
-                        c.save(); c.clipRect(x + wL, yTop - 4f, x + wF, yTop + lineH);
-                        paint.setColor(activeWordColor); c.drawText(r, x, base - lift, paint); c.restore();
-                    }
-                    if (rw > wR + 0.5f) {
-                        c.save(); c.clipRect(x + wR, yTop, x + rw, yTop + lineH);
-                        paint.setColor(unsungColor); c.drawText(r, x, base, paint); c.restore();
-                    }
                 } else {
-                    paint.setColor(unsungColor);
-                    c.drawText(r, x, base, paint);
-                    if (lastCharProg > rS) {
-                        float fill = measureChar(r, Math.min((float) (rE - rS), lastCharProg - rS));
-                        if (fill > 0.5f) {
-                            c.save(); c.clipRect(x, yTop, x + fill, yTop + lineH);
-                            paint.setColor(sungColor); c.drawText(r, x, base, paint); c.restore();
-                        }
+                    float localProg = lastCharProg - rS;
+                    int rLen = r.length();
+                    if (localProg <= 0.001f) {
+                        paint.setShader(null);
+                        paint.setColor(unsungColor);
+                        drawRowWithWordFloat(c, r, rS, rE, x, base);
+                    } else if (localProg >= rLen - 0.001f) {
+                        paint.setShader(null);
+                        paint.setColor(sungColor);
+                        drawRowWithWordFloat(c, r, rS, rE, x, base);
+                    } else {
+                        float fillPx = measureChar(r, localProg);
+                        float ratio = rw > 0.5f ? Math.max(0f, Math.min(1f, fillPx / rw)) : 1f;
+                        float gradStart = x + fillPx - feather * (1f - ratio);
+                        ensureWaveShader(feather);
+                        waveMatrix.setTranslate(gradStart, 0f);
+                        waveShader.setLocalMatrix(waveMatrix);
+                        paint.setColor(0xFFFFFFFF);
+                        paint.setShader(waveShader);
+                        drawRowWithWordFloat(c, r, rS, rE, x, base);
+                        paint.setShader(null);
                     }
                 }
                 yTop += lineH;
