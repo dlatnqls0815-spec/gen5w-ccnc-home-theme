@@ -2951,6 +2951,7 @@ public final class NavBarService extends Service {
             splitPanel.evaluateJavascript(langScript(ThemePrefs.language(this)), null);
         }
         evalSplit("night(" + (barNight == 1) + ")");
+        syncExternalSplit();
         peekAlbumForOverlayIfNeeded();
         pushSplitMedia();
         evalSplit("reportPage()");

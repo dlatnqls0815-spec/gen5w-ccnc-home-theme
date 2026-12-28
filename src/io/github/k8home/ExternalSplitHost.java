@@ -198,7 +198,10 @@ final class ExternalSplitHost {
         } else {
             if (root != null) root.setBackgroundColor(dark ? 0xff2f2e2d : 0xff525150);
             updateGeometry(x, y, width, height, startHidden);
-            if (themeChanged && service != null) sendSubscribe();
+            if (themeChanged) {
+                currentLayoutId = 0;
+                if (service != null) sendSubscribe();
+            }
         }
     }
 
@@ -384,7 +387,7 @@ final class ExternalSplitHost {
         if (target == null) return;
         if (forceBind || idx != localActiveIdx) {
             localActiveIdx = idx;
-            target.bindLine(localLines.get(idx), localMode == 1 ? 22f : 28f, unsungColor, sungColor, pos);
+            target.bindLine(localLines.get(idx), localMode == 1 ? 26f : 32f, unsungColor, sungColor, pos);
             if (localMode == 2) {
                 int[] lineColors = localDark
                     ? new int[] { 0x45FFFFFF, 0xFFFFFFFF, 0x88FFFFFF, 0x58FFFFFF, 0x38FFFFFF }
