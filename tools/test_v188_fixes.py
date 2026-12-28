@@ -48,20 +48,20 @@ def main():
     # 1. Ergo & AirCleaning zero-peek & no bottom guide text
     ergo = (ROOT / "tools/k8_split/notice/ErgoSeatNotice.java").read_text(encoding="utf-8")
     assert "void preHide(" in ergo, "ErgoSeatNotice missing preHide()"
-    assert "void finishExit(" in ergo, "ErgoSeatNotice missing delayed exit restore"
+    assert "veil.leave(" in ergo, "ErgoSeatNotice missing delayed exit restore"
     assert "void restoreStockNow(" in ergo, "ErgoSeatNotice missing restoreStockNow()"
     assert "guideView" not in ergo, "ErgoSeatNotice bottom guideView should be completely removed"
     assert "box.setPadding(26, 20, 26, 26);" in ergo, "ErgoSeatNotice missing 26px bottom padding"
 
     air = (ROOT / "tools/k8_split/notice/AirCleaningNotice.java").read_text(encoding="utf-8")
     assert "void preHide(" in air, "AirCleaningNotice missing preHide()"
-    assert "void finishExit(" in air, "AirCleaningNotice missing delayed exit restore"
+    assert "veil.leave(" in air, "AirCleaningNotice missing delayed exit restore"
     assert "void restoreStockNow(" in air, "AirCleaningNotice missing restoreStockNow()"
-    assert "isDedicatedHost(host,source)" in air, "AirCleaningNotice missing immediate dedicated-host suppression"
+    assert "ErgoSeatNotice.hostState(" in air, "AirCleaningNotice missing dedicated-host check"
 
     bridge = (ROOT / "tools/k8_split/notice/K8NoticeBridge.java").read_text(encoding="utf-8")
-    assert "installErgoHook(" in bridge and "ergo.preHide(" in bridge, "K8NoticeBridge missing synchronous ergo preHide hook"
-    assert "installRightSideOsdHook(" in bridge and "air.preHide(" in bridge and "handleShow" in bridge, "K8NoticeBridge missing synchronous RightSideOsd zero-peek hook (air+ergo)"
+    assert "installErgoHook(" in bridge and "ergo.preHide(w, from, showing)" in bridge, "K8NoticeBridge missing synchronous ergo preHide hook"
+    assert "installRightSideOsdHook(" in bridge and "air.preHide(w, from, showing)" in bridge and "handleShow" in bridge, "K8NoticeBridge missing synchronous RightSideOsd zero-peek hook (air+ergo)"
 
     bcn = (ROOT / "tools/k8_split/notice/BluetoothConnectionNotice.java").read_text(encoding="utf-8")
     assert "setPadding(26,20,26,26);" in bcn, "BluetoothConnectionNotice missing 26px bottom padding"
@@ -102,6 +102,7 @@ def main():
             notice_dir / "BluetoothNoticeMessage.java",
             notice_dir / "BluetoothNoticeWindow.java",
             notice_dir / "BluetoothConnectionNotice.java",
+            notice_dir / "StockOsdVeil.java",
             notice_dir / "ErgoSeatNotice.java",
             test_java,
         ]

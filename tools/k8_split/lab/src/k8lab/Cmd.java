@@ -27,6 +27,7 @@ public final class Cmd extends BroadcastReceiver {
     static com.hkmc.micom.MicomVolumePanel volume;
     static com.mobis.splitscreen.right.k.w split;
     static AirOsd air;
+    static OsdLab osd;
     static final Handler UI = new Handler(Looper.getMainLooper());
     static final String[] POSTERS = {"com.daudio.app.dipo", "com.hkmc.telematics.service.apps.climate", "com.android.vehiclesettings",
         "com.android.btsettings", "com.daudio.app.dvrs", "com.google.android.projection.sink", "com.mobis.voicehandler", "com.hkmc.bluetooth"};
@@ -152,6 +153,16 @@ public final class Cmd extends BroadcastReceiver {
                 android.view.View root = cur == null ? null : cur.findViewById(LabRes.id("com.mobis.voicehandler", "id", "amoeba_full_frame_layout"));
                 Log.i(T, "RESULT voice stockVisible=" + (root != null && root.isShown() && root.getAlpha() > 0f) + " skin=" + windowShown("CustomSplitVoice"));
             } }, 900);
+            return;
+        }
+        if ("fault".equals(cmd)) { MappedWM.cardFault = Integer.parseInt(r[0]); return; }
+        if ("nohook".equals(cmd)) { Bridge.broken = r.length == 0 ? "" : r[0]; return; }
+        if ("prio".equals(cmd)) { c.sendBroadcast(new Intent("io.github.k8home.OVERLAY_PRIORITY").putExtra("safety_blocked", "on".equals(r[0]))); Log.i(T, "PRIO " + r[0]); return; }
+        if ("rear".equals(cmd)) { c.sendBroadcast(new Intent("dev.blackr.ccnc.shortcuts.CAMERA_VISIBILITY").putExtra("visible", "on".equals(r[0]))); Log.i(T, "PRIO " + r[0]); return; }
+        if ("slow".equals(cmd)) { MappedWM.slowMs = Integer.parseInt(r[0]); return; }
+        if ("osd".equals(cmd)) {
+            if (osd == null) osd = new OsdLab(ctx, UI);
+            if (r.length > 1) osd.run(r[0], Integer.parseInt(r[1]), Integer.parseInt(r[2]), Integer.parseInt(r[3]));
             return;
         }
         if ("clear".equals(cmd)) {

@@ -22,11 +22,9 @@ import android.widget.TextView;
  * Zero-Gravity (Relaxation Comfort) OSD (RightScreenHome SS_OSD_Window ->
  * id/seatposition_osd / id/seatpositionosd_navi).
  */
-final class SeatPositionNotice {
+final class SeatPositionNotice implements StockOsdVeil.Owner {
     private static final String SPLIT_PKG = "com.mobis.splitscreen.right";
     private static final long DISPLAY_MS = 5000L;
-    private static final long PREHIDE_DEADLINE_MS = 750L;
-    private static final long EXIT_RESTORE_DELAY_MS = 320L;
 
     private ViewGroup source;
     private ViewGroup host;
@@ -35,14 +33,6 @@ final class SeatPositionNotice {
     private TextView bodyView;
     private FrameLayout shell;
     private BluetoothNoticeWindow port;
-    private View stockRoot;
-    private final java.util.ArrayList<View> hiddenChildren = new java.util.ArrayList<View>();
-    private final java.util.ArrayList<Float> childAlphas = new java.util.ArrayList<Float>();
-    private Runnable visibilityDeadline;
-    private Runnable preHideRestore;
-    private Runnable delayedRestore;
-    private View preHiddenWindow;
-    private boolean stockSuppressed;
     private boolean rendered;
     private volatile long timerStart;
     private int timerColor, timerRadius;
@@ -52,66 +42,57 @@ final class SeatPositionNotice {
     private int lastInset = -1;
     private boolean lastLight;
 
-    void preHide(final View window) {
+    private final StockOsdVeil veil;
+    private int veilGen;
+
+    SeatPositionNotice(StockOsdVeil veil) { this.veil = veil; }
+
+    /** Before the stock popup is drawn: cover its window (see StockOsdVeil). */
+    void preHide(View window, String from, boolean showing) {
         if (window == null) return;
-        try {
-            cancelPreHideRestore();
-            cancelDelayedRestore();
-            hide(window);
-            preHiddenWindow = window;
-            preHideRestore = () -> {
-                preHideRestore = null;
-                if (source == null && preHiddenWindow == window) {
-                    preHiddenWindow = null;
-                    restoreStock();
-                }
-            };
-            window.postDelayed(preHideRestore, PREHIDE_DEADLINE_MS);
-        } catch (RuntimeException | LinkageError ignored) { }
+        int gen = veil.take(this, StockOsdVeil.SEAT, window, from, showing);
+        if (gen != 0) veilGen = gen;
     }
 
-    void restoreStockNow() {
-        if (source != null) return;
-        cancelPreHideRestore();
-        cancelDelayedRestore();
-        restoreStock();
+    /** Another stock popup, a priority screen or module off: no banner, stock window visible, now. */
+    void restoreStockNow(String reason) { clear(reason); }
+
+    @Override public void veilFailed() {
+        android.util.Log.i("CustomSplitNotice", "seatpos osd visibility deadline expired");
+        dropCard();
     }
 
     void update(View window, int rightInset) {
-        try {
-            updateChecked(window, rightInset, 635, true);
-        } catch (RuntimeException | LinkageError failure) {
-            clear();
-        }
+        try { updateChecked(window, rightInset, 635, true); }
+        catch (RuntimeException | LinkageError failure) { reject(source, "error"); }
     }
 
     private void updateChecked(View window, int rightInset, int requestedHeight, boolean requestedRounded) {
-        if (window == null) {
-            clear();
-            return;
-        }
+        if (window == null) { clear("off"); return; }
         ViewGroup next = findSeatPosRoot(window);
         if (next == null || !next.isShown()) {
             if (source != null && card != null) {
-                final View restoreTarget = stockRoot;
+                // The cover stays until RightSideOsd's ~200ms exit animation is over, unless a new popup takes it.
+                veil.leave(veilGen);
                 source = null;
                 lastSignature = "";
                 exiting = true;
                 final LinearLayout completed = card;
                 completed.animate().translationY(-(completed.getBottom() + 24)).setDuration(220)
-                    .withEndAction(() -> { if (card == completed && exiting) finishExit(restoreTarget); }).start();
-                completed.postDelayed(() -> { if (card == completed && exiting) finishExit(restoreTarget); }, 340);
-            } else if (!exiting) {
-                if (preHideRestore == null && delayedRestore == null) clear();
+                    .withEndAction(() -> { if (card == completed && exiting) dropCard(); }).start();
+                completed.postDelayed(() -> { if (card == completed && exiting) dropCard(); }, 340);
             }
             return;
         }
+        if (veil.isFailed(next)) return;
         ViewGroup parent = ErgoSeatNotice.findOsdHost(window, next);
-        if (!ErgoSeatNotice.expectedHost(window, parent)) { clear(); return; }
+        int ready = ErgoSeatNotice.hostState(window, parent);
+        if (ready < 0) { reject(next, "geometry"); return; }
+        if (ready == 0) return; // not laid out yet: stay covered, the 750ms deadline still applies
         boolean nextLight = resolveLight(next.getContext());
         int[] geometry = BluetoothConnectionNotice.bannerGeometry(
             new BluetoothConnectionNotice.Layout(rightInset, requestedHeight, requestedRounded, nextLight));
-        if (geometry == null) { clear(); return; }
+        if (geometry == null) { reject(next, "layout"); return; }
 
         String rawTitle = readText(next, "sp_title");
         String titleText = normalizeTitle(rawTitle);
@@ -130,12 +111,12 @@ final class SeatPositionNotice {
             return;
         }
 
-        cancelPreHideRestore();
-        cancelDelayedRestore();
-        clearWithoutRestore();
+        if (!ErgoSeatNotice.isDedicatedHost(parent, next)) { clear("sibling"); return; }
+        preHide(window, "attach", true);
+        if (!veil.owns(veilGen)) return;
+        dropCard();
         source = next;
         host = parent;
-        stockRoot = window;
         lastSignature = sig;
         lastInset = rightInset;
         lastLight = nextLight;
@@ -172,26 +153,13 @@ final class SeatPositionNotice {
         port = new BluetoothNoticeWindow(c);
         if (!port.attachPassive(shell, 1280 + geometry[0], attachY, width, height)) {
             android.util.Log.i("CustomSplitNotice", "seatpos osd attach failed");
-            clear();
+            reject(next, "attach-failed");
             return;
         }
-        if (ErgoSeatNotice.isDedicatedHost(host, source)) {
-            hide(window);
-            stockSuppressed = true;
-        } else {
-            restoreStock();
-        }
+        veil.attached(veilGen);
         android.util.Log.i("CustomSplitNotice", "seatpos osd attached title=" + titleText + " body=" + bodyText + " y=" + attachY + " w=" + width + " h=" + height);
         card.setTranslationY(-height);
         card.animate().translationY(0).setDuration(220).start();
-        final ViewGroup candidate = source;
-        visibilityDeadline = () -> {
-            if (source == candidate && (!rendered || !stockSuppressed)) {
-                android.util.Log.i("CustomSplitNotice", "seatpos osd visibility deadline expired");
-                clear();
-            }
-        };
-        card.postDelayed(visibilityDeadline, PREHIDE_DEADLINE_MS);
     }
 
     static String normalizeTitle(String raw) {
@@ -245,7 +213,7 @@ final class SeatPositionNotice {
             @Override protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
                 BluetoothConnectionNotice.drawTimer(this, canvas, timerPaint, timerStart, DISPLAY_MS, timerColor, timerRadius);
-                rendered = true;
+                if (card == this && !rendered) { rendered = true; veil.drawn(veilGen); }
                 if (timerStart > 0 && SystemClock.elapsedRealtime() - timerStart < DISPLAY_MS + 120L) {
                     postInvalidateDelayed(60L);
                 }
@@ -361,77 +329,29 @@ final class SeatPositionNotice {
         return child == root;
     }
 
+    /**
+     * K8 1.0.86: a card that has not drawn yet is not a failure. Its window attaches only at the next frame, and the checks
+     * the hooks queued earlier run before that; treating it as lost uncovered the stock popup again and again.
+     */
     private void suppressIfDisplayed() {
-        if (card == null || host == null || source == null || !host.isShown()
-                || !card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) {
-            if (stockSuppressed) clear();
-            else restoreStock();
+        if (card == null || host == null || source == null) return;
+        if (!ErgoSeatNotice.isDedicatedHost(host, source)) { clear("sibling"); return; }
+        if (!rendered) { veil.keep(veilGen); return; }
+        if (!card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) {
+            clear("card-lost");
             return;
         }
-        if (stockRoot == null || !ErgoSeatNotice.isDedicatedHost(host, source)) {
-            clear();
-            return;
-        }
-        hide(stockRoot);
-        stockSuppressed = true;
+        veil.keep(veilGen);
+        veil.drawn(veilGen);
     }
 
-    private void hide(View view) {
-        float alpha = view.getAlpha();
-        int index = hiddenChildren.indexOf(view);
-        if (index < 0) {
-            if (alpha == 0f) return;
-            hiddenChildren.add(view);
-            childAlphas.add(alpha);
-        } else if (alpha != 0f) {
-            childAlphas.set(index, alpha);
-        }
-        if (alpha != 0f) view.setAlpha(0f);
+    private void reject(ViewGroup view, String reason) {
+        dropCard();
+        veil.fail(veilGen, view, reason);
     }
 
-    private void restoreStock() {
-        stockSuppressed = false;
-        for (int i = 0; i < hiddenChildren.size(); i++) {
-            View child = hiddenChildren.get(i);
-            try { if (child.getAlpha() == 0f) child.setAlpha(childAlphas.get(i)); }
-            catch (RuntimeException | LinkageError ignored) { }
-        }
-        hiddenChildren.clear();
-        childAlphas.clear();
-    }
-
-    private void cancelPreHideRestore() {
-        if (preHideRestore != null && preHiddenWindow != null) {
-            try { preHiddenWindow.removeCallbacks(preHideRestore); } catch (RuntimeException | LinkageError ignored) { }
-        }
-        preHideRestore = null;
-        preHiddenWindow = null;
-    }
-
-    private void cancelDelayedRestore() {
-        if (delayedRestore != null && stockRoot != null) {
-            try { stockRoot.removeCallbacks(delayedRestore); } catch (RuntimeException | LinkageError ignored) { }
-        }
-        delayedRestore = null;
-    }
-
-    private void finishExit(final View restoreTarget) {
-        clearWithoutRestore();
-        if (restoreTarget != null) {
-            delayedRestore = () -> {
-                delayedRestore = null;
-                if (source == null) restoreStock();
-            };
-            try { restoreTarget.postDelayed(delayedRestore, EXIT_RESTORE_DELAY_MS); }
-            catch (RuntimeException | LinkageError ignored) { restoreStock(); }
-        } else {
-            restoreStock();
-        }
-    }
-
-    private void clearWithoutRestore() {
+    private void dropCard() {
         if (card != null) {
-            try { if (visibilityDeadline != null) card.removeCallbacks(visibilityDeadline); } catch (RuntimeException | LinkageError ignored) { }
             try { card.animate().cancel(); } catch (RuntimeException | LinkageError ignored) { }
         }
         if (topOwned) {
@@ -449,17 +369,13 @@ final class SeatPositionNotice {
         titleView = null;
         bodyView = null;
         lastSignature = "";
-        rendered = false;
         timerStart = 0;
+        rendered = false;
         exiting = false;
-        visibilityDeadline = null;
     }
 
-    void clear() {
-        cancelPreHideRestore();
-        cancelDelayedRestore();
-        clearWithoutRestore();
-        restoreStock();
-        stockRoot = null;
+    void clear(String reason) {
+        dropCard();
+        veil.release(veilGen, reason);
     }
 }

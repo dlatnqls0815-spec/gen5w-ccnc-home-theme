@@ -55,7 +55,7 @@ def main():
     assert 'getDeclaredMethod("d", int.class, int.class, boolean.class)' in bridge, "Missing public RightSideOsd.d(int,int,boolean) hook"
     assert 'getDeclaredMethod("show", int.class, int.class)' in bridge, "Missing public RightSideOsd.show(int,int) hook"
     assert 'getDeclaredMethod("W", android.view.View.class)' in bridge, "Missing public RightSideOsd.W(View) hook"
-    assert "seatposition_osd" in bridge and "seatPos.preHide(" in bridge, "Missing SeatPosition zero-peek hook"
+    assert "kind == StockOsdVeil.SEAT" in bridge and "seatPos.preHide(w, from, showing)" in bridge, "Missing SeatPosition zero-peek hook"
 
     # 3. Split version >= 1.0.83 & SeatPositionNotice in allowlist
     m = re.search(r"PACK_VERSION\s*=\s*'1\.0\.(\d+)'", bld)
@@ -78,6 +78,7 @@ def main():
             notice_dir / "BluetoothNoticeMessage.java",
             notice_dir / "BluetoothNoticeWindow.java",
             notice_dir / "BluetoothConnectionNotice.java",
+            notice_dir / "StockOsdVeil.java",
             notice_dir / "ErgoSeatNotice.java",
             notice_dir / "SeatPositionNotice.java",
             test_java,

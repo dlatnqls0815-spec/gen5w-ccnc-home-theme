@@ -1,5 +1,31 @@
 # K8 Gen5W 홈
 
+## 1.0.196 (versionCode 425 · 분할 1.0.86) 에르고·공기청정·무중력 순정 팝업이 살짝 보이던 문제, 글자 흐름, CAN 기록 (2026-12-28, 로컬 커밋만, 푸시·릴리스·USB 복사 안 함, PC·Android 4.4 에뮬레이터만, 실차 안 함)
+
+- **원인(3자 논의 합의, 에뮬레이터 재현)**: 후크(aa·show·d)가 미리 예약한 확인이 카드 창이 붙기 전에 돌았다(4.4 는 다음 프레임에 붙음). `suppressIfDisplayed()` 가 `isAttachedToWindow()==false` 를 실패로 보고 `clear()` → 순정 `SS_OSD_Window` 투명도 복원 → 다시 숨김을 반복. 실차 로그 `K8-ccNC-log-20261228-123735.zip` 에서 팝업 10번 모두 카드가 2~5번 다시 붙음. 1.0.189 에서 확인 횟수를 늘린 뒤 심해짐.
+- **`StockOsdVeil`(신규)**: 순정 창 투명도를 바꾸는 유일한 곳. 소유자 하나 + 세대 번호라 이전 팝업이 예약한 복구는 새 팝업이 뜨면 무효. 카드가 처음 그려질 때까지는 숨김을 유지하고, 750ms 안에 못 그리면 순정을 되살린다(자체 Handler, 실제 표시 때 한 번만 시작). 다른 순정 안내·후방·통화·끄기는 즉시 복구.
+- **확인 합치기**: 팝업 하나의 요청(aa·show·d·handleShow)은 예약 확인 하나를 같이 쓴다(`StockOsd.checkSoon`). 새 후크 없음.
+- **slide_in_right 는 `clearAnimation()` 대신 길이 0**: 4.4 는 시작 전에 지운 애니메이션의 끝 신호를 보내지 않아 순정 "표시됨" 상태가 안 켜진다(시험 앱 비교: clearAnimation 0/5, 길이 0 은 정상).
+- **로그(태그 CustomSplitNotice)**: `osd veil on gen= … from= after= windows=`, `osd card first-frame gen= +ms`, `osd veil off gen= … reason= held= drawn= caught=`. 다음 실차 로그에서 팝업 한 번에 on 1·first-frame 1·off(reason=exit) 1 이면 정상.
+- **측정(시험 앱 `tools/k8_split/lab`, `tools/emu_osd_peek.py`)**: 고치기 전 에르고 8회 중 7회 노출(110프레임), 카드 평균 3.9번. 고친 뒤 에르고 30·공기청정 30·교차 30(각 방향 15) 모두 카드 팝업당 1번, 노출 0, 도중 해제 0. 카드가 안 그려질 때 복구 754~762ms, 다른 순정 안내 첫 화면 22~23ms. 화면 캡처 40장씩: 순정 배경 5장 → 0장. 에르고 30회는 첫 실행(모듈 빌드와 겹침)에서 끝 상태 조건에 걸렸고(노출은 0) 이후 두 번은 통과, 첫 실패 원인은 확정 못 함.
+- **글자 흐름**: 안내 카드 긴 이름이 주행 중 계속, 정차 중 3번 흐른 뒤 "…" 로 멈춤(`MapMotionView`).
+- **CAN 기록**: 진단 로그 저장 때만 약 6초 읽어 `4-can.txt`(`CanDump`, 도우미 `candump`). 읽기 전용. 누적 주행거리·차대번호·스마트키 값은 가림. 두 로그 비교 `tools/can_compare.py`.
+- **검사**: `test_v196_osd_veil.py`·`test_v196_can.py`(신규), `emu_osd_peek.py`, `emu_can.py`, `helper_exsl_emu.py --package`, `test_hmg_split.py` 58/58, bar_guard 32, c30 0, legacy_clamp 0. 전체 `test_*.py` 는 v190·191·192(옛 버전 번호 고정, 전부터)만 실패. v178·187·188·189 는 새 구조에 맞게 문구·컴파일 목록을 고침.
+- **산출물**: `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.196-USB.zip`(sha256 `5a9b3492d345…`, 분할 1.0.86 포함, 진단 전송 설정 없음). USB 에는 1.0.195 가 들어 있음.
+- **미확인**: 실차 전부. 시험 앱은 순정 분할 앱의 순서를 흉내 낸 것이라 진짜 순정 앱·HMG 엔진 위 시험은 아니다. 차단 대상이 아닌 순정 `climate_popup_osd` 가 언제 뜨는지, 아래에서 올라오는 다른 창이 있는지. 적용하려면 설치 뒤 재시동.
+
+## 1.0.195 (versionCode 424 · 분할 1.0.85) 공기압을 못 받는 차는 분할화면 공기압 칸 숨김 (2026-12-28, 1.0.196 과 함께 로컬 커밋, PC·Android 4.4 에뮬레이터만, 실차 안 함)
+
+- **작업 자리**: `wt/popup-top-media`(1.0.194 = `claude/integrate-151` 위). 앱만 바뀜, 분할 모듈 1.0.85 그대로.
+- **숨김 조건**: 공기압을 한 번도 받은 적 없으면 `VehicleRenderer` 가 칸 4개를 그리지 않고 차 그림을 1.0.167 이전 가로 자리로 둔다. 받은 적 있으면 `vehicle_caps/tire` 에 저장해, 센서가 자는 시동 직후에도 칸(–)을 유지한다. 순정 저압 경고만 오는 차는 경고 바퀴만 '저압'.
+- **베뉴(이슈 #37, 1.0.186)**: 순정 CAN 묶음 86바이트를 끝까지 풀면 ID 9개뿐이고 0x593·0x3A1 이 없다. `@hscan_mux` 에 있는지는 미확인(형식이 달라 읽지 않음).
+- **가솔린 연비**: 1.0.180 부터 있음. 베뉴 로그 값 econTrip 7.8, econNow 7.7(계기판 대조 안 됨).
+- **검사 도구**: 1.0.183 에 `UiFonts` 가 생긴 뒤 `widget_test/*.py` 가 컴파일되지 않던 것을 고침. 사진에 앱 글꼴 사용.
+- **검사**: `tire_check.py` 240 x 3폭, `test_v195_tires.py`(신규).
+- 전체 `test_*.py` 35개 중 32 통과(v190·191·192 는 전부터 실패), 인자가 필요한 test_hmg_split·test_map2d_uninstall 은 안 돌림.
+- **산출물**: `deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.195-USB.zip`(sha256 `98ff5297b403…`, 진단 전송 설정 없음). USB E:\ 의 `NEMESIS.data` 를 1.0.195 로 바꿈(이전 것 `private/usb-backup/NEMESIS.data.1.0.194`).
+- **미확인**: 실차(K8 칸 유지, 베뉴 칸 숨김).
+
 ## 1.0.194 (versionCode 423 · 분할 1.0.85) 미디어 팝업·바로 진입·팝업 맨 위 (2026-12-28, 커밋·테스트 프리릴리스 v1.0.194, PC·Android 4.4 에뮬레이터만, 실차 안 함)
 
 - **작업 자리**: `wt/popup-top-media`(`claude/popup-top-media-direct`). `wt/ccnc-drive-dev` 의 1.0.193 미커밋 상태(12-28 10:24)를 복사해 시작했다. 1.0.193 을 먼저, 1.0.194 를 그 위에 커밋해 `claude/integrate-151` 에 합쳤다. `wt/ccnc-drive-dev` 의 미커밋 변경은 모두 여기 들어 있다.

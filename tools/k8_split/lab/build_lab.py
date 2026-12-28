@@ -32,7 +32,7 @@ def main(out):
         t = Path(t); src = t / 'src'; cls = t / 'classes'; cls.mkdir()
         shutil.copytree(HERE / 'src', src)
         mod = src / 'kr/blackr/split/hook'; mod.mkdir(parents=True)
-        files = sorted((SPLIT / 'notice').glob('*.java')) + [SPLIT / 'VoiceSkin.java', SPLIT / 'VoiceSceneGate.java', SPLIT / 'K8PopupGuard.java']
+        files = sorted(Path(os.environ.get('K8_NOTICE', SPLIT / 'notice')).glob('*.java')) + [SPLIT / 'VoiceSkin.java', SPLIT / 'VoiceSceneGate.java', SPLIT / 'K8PopupGuard.java']
         for f in files:
             (mod / f.name).write_text(patch(f.read_text(encoding='utf-8'), f.name), encoding='utf-8')
         run(JDK / 'bin' / ('javac' + EXE), '-encoding', 'UTF-8', '--release', '8', '-nowarn', '-cp', ANDROID, '-d', cls, *sorted(src.rglob('*.java')))

@@ -18,7 +18,11 @@ public class Bridge {
         android.util.Log.i("K8LAB", "hook [" + tag + "] " + m.getDeclaringClass().getName() + "." + m.getName());
     }
 
+    /** Method names whose hooks do not fire (a hook that never lands in the car). */
+    public static volatile String broken = "";
+
     private static boolean match(Entry e, String tagFilter, Class<?> cls, String name, int argc) {
+        if (("," + broken + ",").contains("," + name + ",")) return false;
         if (tagFilter != null && !tagFilter.equals(e.tag)) return false;
         if (!e.member.getName().equals(name) || e.member.getDeclaringClass() != cls) return false;
         Class<?>[] p = e.member instanceof java.lang.reflect.Method ? ((java.lang.reflect.Method) e.member).getParameterTypes()

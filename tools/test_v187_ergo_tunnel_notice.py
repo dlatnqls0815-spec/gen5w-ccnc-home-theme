@@ -108,7 +108,7 @@ def main():
     assert "isExpectedOsdHost(" in ergo and "isDedicatedHost(" in ergo, "ErgoSeatNotice missing K8 640x720 host/dedicated check"
 
     air = (ROOT / "tools/k8_split/notice/AirCleaningNotice.java").read_text(encoding="utf-8")
-    assert "ErgoSeatNotice.isExpectedOsdHost(" in air, "AirCleaningNotice missing K8 640x720 host check"
+    assert "ErgoSeatNotice.hostState(" in air and "isExpectedOsdHost(" in ergo, "AirCleaningNotice missing K8 640x720 host check"
 
     # 2. JVM test for split notice classes
     notice_dir = ROOT / "tools" / "k8_split" / "notice"
@@ -123,6 +123,7 @@ def main():
             notice_dir / "BluetoothNoticeMessage.java",
             notice_dir / "BluetoothNoticeWindow.java",
             notice_dir / "BluetoothConnectionNotice.java",
+            notice_dir / "StockOsdVeil.java",
             notice_dir / "ErgoSeatNotice.java",
             test_java,
         ]
