@@ -39,6 +39,15 @@ final class K8NoticeBridge {
     private static volatile long readyAt;
     /** 1.0.59: module on and no reverse camera (refreshed with the host registration). */
     private static volatile boolean airAllowed;
+    /**
+     * 1.0.89: module on and the theme home answering. Only this hides the three stock popups; airAllowed (call, reverse camera,
+     * not known yet) only holds back our banner. One failed provider call changes neither.
+     */
+    private static volatile boolean covering = true;
+    /** ~3s of failed calls: the theme home is gone, so the stock app gets everything back. */
+    private static final int MAX_MISSES = 6;
+    /** Counts call / reverse camera / screen-off broadcasts: an answer asked for before one of them is out of date. */
+    private static volatile int cutoffs;
     /** 1.0.62: 홈 OverlayCoordinator / CallPopupHost 가 알려 주는 안전(후방·화면꺼짐)·통화 차단 상태. */
     private static volatile boolean safetyBlocked;
     private static volatile boolean callActive;
@@ -84,19 +93,26 @@ final class K8NoticeBridge {
             try { h.setStore(context, context.getSharedPreferences("k8_split_notice", Context.MODE_PRIVATE)); }
             catch (RuntimeException ignored) { }
             host = h;
+            try { covering = mod.enabled(); } catch (RuntimeException | LinkageError unknown) { covering = true; }
             final StockOsd osd = new StockOsd(ui);
             watchPriority(context, ui, h, osd);
             installRightSideOsdHook(mod, app, osd);
             installErgoHook(mod, app, osd);
             final ResultReceiver remote = remote(h);
             worker.post(new Runnable() {
+                private int misses;
                 @Override public void run() {
                     try {
                         boolean on = mod.enabled();
+                        if (!on) { covering = false; airAllowed = false; } // switched off: at once, even without the home
+                        int asked = cutoffs;
                         Bundle b = new Bundle();
                         if (on) b.putParcelable("host", remote);
                         Bundle reply = context.getContentResolver().call(HOME, "notice_host_register", null, b);
-                        if (reply != null) {
+                        if (reply == null) throw new IllegalStateException("no answer"); // 4.4 returns null when the home dies meanwhile
+                        misses = 0; // the home answered; what follows cannot open the stock window
+                        covering = on;
+                        if (asked == cutoffs) {
                             if (reply.containsKey("safety_blocked")) safetyBlocked = reply.getBoolean("safety_blocked", false);
                             if (reply.containsKey("call_active")) callActive = reply.getBoolean("call_active", false);
                             if (reply.containsKey("navi_call_ui")) naviCallUi = reply.getBoolean("navi_call_ui", false);
@@ -107,9 +123,11 @@ final class K8NoticeBridge {
                         }
                         BluetoothConnectionNotice.overNavi = naviInFront(context);
                         BluetoothNoticeHost.State s = on ? evidence(mod, context) : null;
-                        readyAt = s != null && s.permitted && s.layout != null && s.layout.valid() ? SystemClock.elapsedRealtime() : 0;
-                        airAllowed = s != null && s.permitted;
-                    } catch (RuntimeException | LinkageError ignored) { readyAt = 0; airAllowed = false; }
+                        readyAt = asked == cutoffs && s != null && s.permitted && s.layout != null && s.layout.valid() ? SystemClock.elapsedRealtime() : 0;
+                        if (asked == cutoffs) airAllowed = s != null && s.permitted;
+                    } catch (RuntimeException | LinkageError ignored) {
+                        if (++misses >= MAX_MISSES) { readyAt = 0; airAllowed = false; covering = false; }
+                    }
                     worker.postDelayed(this, 500L);
                 }
             });
@@ -145,7 +163,7 @@ final class K8NoticeBridge {
                             tryPushStockBtCover(context, app.classLoader, worker);
                         }
                     } catch (Exception | LinkageError failure) {
-                        osd.restoreStock("error");
+                        osd.dropCards();
                     }
                     ui.postDelayed(this, 250L);
                 }
@@ -173,7 +191,7 @@ final class K8NoticeBridge {
 
         StockOsd(Handler ui) {
             this.ui = ui;
-            veil = new StockOsdVeil(ui);
+            veil = new StockOsdVeil(ui, this);
             air = new AirCleaningNotice(veil);
             ergo = new ErgoSeatNotice(veil);
             seatPos = new SeatPositionNotice(veil);
@@ -182,49 +200,58 @@ final class K8NoticeBridge {
         /** Every request of one popup (aa, show, d, handleShow) shares one queued check. */
         void checkSoon() { ui.removeCallbacks(check); ui.post(check); }
 
+        /** Decide what the stock window may show, whatever our banners are doing. Null = that window does not exist yet. */
+        android.view.View cover(String from) throws ReflectiveOperationException {
+            android.view.View osdWin = window("SS_OSD_Window", 2046);
+            if (osdWin != null) { veil.watch(osdWin); veil.apply(from); }
+            return osdWin;
+        }
+
         void refresh() throws ReflectiveOperationException {
+            android.view.View osdWin = cover("poll");
+            if (!airAllowed) osdWin = null;
             int r = rail;
             if (r != 76 && r != 94) r = 0;
-            android.view.View osdWin = airAllowed ? window("SS_OSD_Window", 2046) : null;
-            if (osdWin != null) veil.watch(osdWin, this);
             air.update(osdWin, r);
             ergo.update(osdWin, r);
             seatPos.update(osdWin, r);
         }
 
-        /** showing = handleShow / W, the call that really puts the view on screen. */
-        void cover(int kind, String from, boolean showing) throws ReflectiveOperationException {
-            android.view.View osdWin = window("SS_OSD_Window", 2046);
-            if (osdWin == null) return;
-            veil.watch(osdWin, this);
-            coverWindow(kind, osdWin, from, showing);
-        }
-        private void coverWindow(int kind, android.view.View w, String from, boolean showing) {
-            if (kind == StockOsdVeil.AIR) air.preHide(w, from, showing);
-            else if (kind == StockOsdVeil.ERGO) ergo.preHide(w, from, showing);
-            else if (kind == StockOsdVeil.SEAT) seatPos.preHide(w, from, showing);
+        /** The stock app has just put this popup on screen (handleShow / W). */
+        void shownAgain(int kind) {
+            veil.shownAgain(kind);
+            if (kind == StockOsdVeil.SEAT) seatPos.shownAgain();
         }
 
-        void restoreStock(String reason) {
-            try { air.restoreStockNow(reason); } catch (RuntimeException | LinkageError ignored) { }
-            try { ergo.restoreStockNow(reason); } catch (RuntimeException | LinkageError ignored) { }
-            try { seatPos.restoreStockNow(reason); } catch (RuntimeException | LinkageError ignored) { }
-            try { veil.releaseAll(reason); } catch (RuntimeException | LinkageError ignored) { }
+        /** Our banners go at once (call, reverse camera, another stock popup). The stock window is not touched. */
+        void dropCards() {
+            try { air.dropCard(); } catch (RuntimeException | LinkageError ignored) { }
+            try { ergo.dropCard(); } catch (RuntimeException | LinkageError ignored) { }
+            try { seatPos.dropCard(); } catch (RuntimeException | LinkageError ignored) { }
         }
 
-        @Override public void managed(int kind, android.view.View w) {
-            if (!airAllowed) return;
-            boolean held = veil.covers(kind);
-            coverWindow(kind, w, "frame", true);
-            if (!held) checkSoon();
+        @Override public boolean covering() { return covering; }
+        @Override public boolean cardAllowed() { return airAllowed; }
+        @Override public void managed(int kind) {
+            // Same place on the screen: the banner of the popup before must not leave under the new one.
+            if (kind != StockOsdVeil.AIR) air.dropCard();
+            if (kind != StockOsdVeil.ERGO) ergo.dropCard();
+            if (kind != StockOsdVeil.SEAT) seatPos.dropCard();
+            checkSoon();
         }
-        @Override public void other() { if (veil.held()) restoreStock("other-osd"); }
+        @Override public void other() { dropCards(); }
+        @Override public void cardLate(int kind) {
+            if (kind == StockOsdVeil.AIR) air.dropCard();
+            else if (kind == StockOsdVeil.ERGO) ergo.dropCard();
+            else if (kind == StockOsdVeil.SEAT) seatPos.dropCard();
+            checkSoon();
+        }
     }
 
     /**
-     * RightSideOsd.d(int,int,boolean), show(int,int), W(View) and handleShow: cover the window before the first frame of
-     * our three popups. Only handleShow / W put a view on screen, so only they hand the window over to another popup;
-     * any other stock popup gets it back there (and once more right before its first frame, StockOsdVeil.watch).
+     * RightSideOsd.d(int,int,boolean), show(int,int), W(View) and handleShow. The window is closed anyway; d and show only make
+     * sure it is being watched before a frame is drawn. After handleShow / W the real content decides at once: another stock
+     * popup opens it, one of ours gets its banner.
      */
     private static void installRightSideOsdHook(final ModContext mod, final LoadedApp app, final StockOsd osd) {
         if (app == null || app.classLoader == null) return;
@@ -258,23 +285,16 @@ final class K8NoticeBridge {
                     return null;
                 }
                 @Override protected void beforeHookedMethod(Param p) {
-                    try {
-                        if (!airAllowed || !mod.enabled()) { osd.restoreStock("off"); return; }
-                        android.view.View candidate = resolveCandidate(p);
-                        int kind = StockOsdVeil.kindOf(candidate);
-                        if (kind != StockOsdVeil.NONE) osd.cover(kind, from, showing);
-                        else if (showing && candidate != null) osd.restoreStock("other-osd");
-                    } catch (Throwable ignored) { }
+                    try { osd.cover(from); } catch (Throwable ignored) { }
                 }
                 @Override protected void afterHookedMethod(Param p) {
                     try {
-                        if (!airAllowed || !mod.enabled()) return;
+                        if (!showing) return;
+                        osd.cover(from);
                         int kind = StockOsdVeil.kindOf(resolveCandidate(p));
                         if (kind == StockOsdVeil.NONE) return;
-                        if (showing) {
-                            osd.veil.skipSlide(kind);
-                            osd.refresh();
-                        }
+                        osd.shownAgain(kind);
+                        osd.refresh();
                         osd.checkSoon();
                     } catch (Throwable ignored) { }
                 }
@@ -310,7 +330,7 @@ final class K8NoticeBridge {
         }
     }
 
-    /** SplitScreenViewErgoSeat.aa(): cover before the popup is requested and read its mode (mSeatPosition, 1..4). */
+    /** SplitScreenViewErgoSeat.aa(): the popup is being requested; read its mode (mSeatPosition, 1..4). */
     private static void installErgoHook(final ModContext mod, final LoadedApp app, final StockOsd osd) {
         if (app == null || app.classLoader == null) return;
         try {
@@ -324,15 +344,8 @@ final class K8NoticeBridge {
             } catch (NoSuchFieldException ignored) { }
             final java.lang.reflect.Field fSeatPos = posField;
             hmgapi.hook.Bridge.hookMethod(showMethod, new hmgapi.hook.MethodHook() {
-                @Override protected void beforeHookedMethod(Param p) {
-                    try {
-                        if (!airAllowed || !mod.enabled()) return;
-                        osd.cover(StockOsdVeil.ERGO, "aa", false);
-                    } catch (Throwable ignored) { }
-                }
                 @Override protected void afterHookedMethod(Param p) {
                     try {
-                        if (!airAllowed || !mod.enabled()) return;
                         Object v = fSeatPos == null || p.thisObject == null ? null : fSeatPos.get(p.thisObject);
                         if (v instanceof Integer) osd.ergo.notePosition((Integer) v);
                         osd.checkSoon();
@@ -465,6 +478,7 @@ final class K8NoticeBridge {
                         cutoff = safetyBlocked || callActive;
                     }
                     if (cutoff) {
+                        cutoffs++; // receivers run on the main thread only
                         airAllowed = false;
                         readyAt = 0;
                         ui.post(new Runnable() {
@@ -473,7 +487,7 @@ final class K8NoticeBridge {
                                     BluetoothConnectionNotice.validateAll(false, null);
                                     h.clear();
                                 } catch (RuntimeException | LinkageError ignored) { }
-                                osd.restoreStock("priority");
+                                osd.dropCards();
                             }
                         });
                     }

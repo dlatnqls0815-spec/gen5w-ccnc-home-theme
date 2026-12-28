@@ -114,6 +114,11 @@ final class StockBody {
     private void noteTireSeen() {
         if (tireSeen) return;
         synchronized (lock) { if (!tire.known()) return; }
+        markTireSeen();
+    }
+
+    private void markTireSeen() {
+        if (tireSeen) return;
         tireSeen = true;
         app.getSharedPreferences(CAPS_PREFS, Context.MODE_PRIVATE).edit().putBoolean("tire", true).apply();
     }
@@ -275,6 +280,7 @@ final class StockBody {
         for (int v : win) h = (h ^ v) * 0x100000001b3L;
         for (int v : tire.warn) h = (h ^ v) * 0x100000001b3L;
         for (int v : tire.psi) h = (h ^ v) * 0x100000001b3L;
+        h = (h ^ (tireSeen ? 1L : 0L)) * 0x100000001b3L;
         h = (h ^ (headSeenOn ? 1L : 0L)) * 0x100000001b3L;
         h = (h ^ headEvent) * 0x100000001b3L;
         h = (h ^ headCache) * 0x100000001b3L;
@@ -452,7 +458,10 @@ final class StockBody {
             diff = !java.util.Arrays.equals(psi, tire.psi) || !java.util.Arrays.equals(warn, tire.warn);
         }
         if (service) tireFromService = true;
+        boolean liveMarked = false;
+        if (!tireSeen && TirePressure.isLive(data, at)) { markTireSeen(); liveMarked = true; }
         if (diff) { noteTireSeen(); kick(); }
+        else if (liveMarked) kick();
     }
 
     /** 순정 서비스가 저장해 둔 CAN 묶음을 읽는다(요청·송신 없음). */
@@ -465,7 +474,14 @@ final class StockBody {
                 + (all != null && all.length > 0 && all.length <= 256 ? " hex=" + CanDump.hexMasked(all) : "")
                 : HscanLampParser.hex(all, at);
             if (at >= 0) {
-                if (TirePressure.hasPressure(all, at)) setTire(all, at, true);
+                if (TirePressure.hasPressure(all, at)) {
+                    setTire(all, at, true);
+                } else if (!tireSeen && TirePressure.isLive(all, at)) {
+                    // 정차 중 센서 잠듦(0xFF)이어도 살아 있는 0x03A1 TPMS ECU 가 확인되면 칸(–)을 유지한다.
+                    // tireFromService 는 실제 psi 를 받을 때만 세워 @hscan_mux 대체 경로를 막지 않는다.
+                    markTireSeen();
+                    kick();
+                }
             } else {
                 at = TirePressure.findOld(all);
                 if (at >= 0) {

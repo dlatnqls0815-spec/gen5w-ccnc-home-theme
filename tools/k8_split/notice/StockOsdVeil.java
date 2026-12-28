@@ -7,60 +7,68 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
-import android.view.animation.Animation;
 
 /**
- * K8 1.0.86: the only place that makes the stock right popup window (SS_OSD_Window) transparent.
+ * K8 1.0.89: the stock right popup window (SS_OSD_Window) is CLOSED by default and opened only for popups that are not ours.
  *
- * Until 1.0.85 the ergo, air-cleaning and seat banners each saved and restored the same window's alpha, and dropped the
- * cover while their own card was not attached yet (car log 2026-12-28: every popup was covered 2-5 times, the stock one
- * visible for up to 0.3s in between). Rules now:
- *  - one owner and one generation number; a new popup takes over and every release the previous one queued is void;
- *  - a card that has not drawn yet is "coming", not "failed": only the 750ms deadline gives the stock popup back;
- *  - before each frame of the stock window the content is looked at once more, so a missed call cannot show a stock frame
- *    and any other stock popup gets the window back at once.
- * Reads and changes only this process' own view (alpha, and the length of the stock slide-in). Main thread only.
+ * Until 1.0.88 it was the other way round: open by default, transparent while one of our three popups (ergo, air cleaning,
+ * seat position) was up AND everything else went well. Any exception to that - banners not allowed right now (call, reverse
+ * camera, first half second after start, one failed provider call), a card that drew late, a refused card window - gave the
+ * whole stock popup back, and that is what kept jumping out. Rules now:
+ *  - what is visible depends only on what the stock window contains, never on our card. A failed card means no banner;
+ *  - it is decided again right before every frame of that window (OnPreDraw), after every show call and every 0.25s;
+ *  - any other stock popup, and anything unknown, opens the window before its first frame;
+ *  - the stock popups come back only when the module is off, on an unknown window layout, or after three popups in a row
+ *    without any banner (then the information would be lost for good).
+ * Changes only the alpha of three views of this process: the window root, osd_parent and osd_view. The root alone is not
+ * enough: 4.4 ignores the alpha of a window root when that window is drawn in software. osd_parent also carries the 4px edge
+ * picture beside osd_view, the opaque background.
+ * The stock state machine, its timers and its slide keep running untouched. Main thread only.
  */
 final class StockOsdVeil {
     static final int OTHER = -1, NONE = 0, AIR = 1, ERGO = 2, SEAT = 3;
-    static final long DEADLINE_MS = 750L;
-    /** Card leaves in 220ms, stock slides out in 200ms; then the empty window becomes opaque again. */
-    static final long LEAVE_MS = 540L;
+    /** A card that has not drawn by then is thrown away and built once more. */
+    static final long DEADLINE_MS = 1500L;
+    static final int MAX_TRIES = 4, MAX_LOST = 3;
     private static final String TAG = "CustomSplitNotice";
     private static final String PKG = "com.mobis.splitscreen.right";
     private static final String[] NAMES = { "none", "air", "ergo", "seatpos" };
 
-    interface Owner {
-        /** The card did not appear in time: remove it, the stock popup is visible again. */
-        void veilFailed();
-    }
     interface Guard {
-        /** A managed popup is about to be drawn. */
-        void managed(int kind, View window);
-        /** Another stock popup is about to be drawn. */
+        /** Module on and the theme home answering: our three stock popups stay hidden. */
+        boolean covering();
+        /** Banners may be shown now (no call, no reverse camera …). Never decides what the stock window shows. */
+        boolean cardAllowed();
+        /** One of our popups came on screen: build its card soon. */
+        void managed(int kind);
+        /** Another stock popup came on screen: our cards go. */
         void other();
+        /** The card of this popup did not draw in time: remove it, it is built again. */
+        void cardLate(int kind);
     }
 
     private final Handler ui;
-    private Owner owner;
-    private int ownerKind;
-    private int generation;
-    private View window;
-    private float stockAlpha = 1f;
-    private boolean drawn, leaving;
-    /** The popup was put on screen (handleShow / W), not only requested. */
-    private boolean onScreen;
-    private long heldAt;
-    private int caught;
-    private View failed;
-    private Runnable deadline, release;
-    private View watched;
-    private ViewTreeObserver.OnPreDrawListener preDraw;
+    private final Guard guard;
+    private View window, slide, host;
+    private ViewTreeObserver observer;
+    private final ViewTreeObserver.OnPreDrawListener preDraw = new ViewTreeObserver.OnPreDrawListener() {
+        @Override public boolean onPreDraw() { apply("frame"); return true; }
+    };
 
-    StockOsdVeil(Handler ui) { this.ui = ui; }
+    /** The popup on screen now: NONE, OTHER or one of ours. */
+    private int now;
+    private int serial, tries, lost;
+    /** hidden = the stock window is really closed for the popup on screen; without that no card is built or counted. */
+    private boolean hidden, drawn, blocked, gaveUp;
+    /** One popup counts as lost once, however often it is shown again while it is up. */
+    private boolean counted;
+    private long since;
+    private Runnable deadline;
+
+    StockOsdVeil(Handler ui, Guard guard) { this.ui = ui; this.guard = guard; }
 
     // ── content of the stock window ──
-    private static int idAir, idErgo, idErgoNavi, idSeat, idSeatNavi, idHost, idSlide;
+    private static int idAir, idErgo, idErgoNavi, idSeat, idSeatNavi, idSlide, idHost;
     private static void ids(View v) {
         if (idHost != 0 || v.getResources() == null) return;
         idAir = id(v, "ui_climate_aircleaning_osd_system_ly");
@@ -72,7 +80,15 @@ final class StockOsdVeil {
         idHost = id(v, "osd_view");
     }
     private static int id(View v, String name) { return v.getResources().getIdentifier(name, "id", PKG); }
-    private static boolean has(View v, int id) { return id != 0 && v.findViewById(id) != null; }
+    /** Contains that popup and it is really showing: air cleaning shares its layout file with other climate notices. */
+    private static boolean has(View v, int id) {
+        View at = id == 0 ? null : v.findViewById(id);
+        while (at != null && at.getVisibility() == View.VISIBLE) {
+            if (at == v) return true;
+            at = at.getParent() instanceof View ? (View) at.getParent() : null;
+        }
+        return false;
+    }
 
     /** Which of our popups this stock view is (attached or not); NONE for any other. */
     static int kindOf(View v) {
@@ -84,12 +100,13 @@ final class StockOsdVeil {
         return NONE;
     }
 
-    /** What the stock window shows now. Any visible view that is not ours wins: it must never be hidden. */
+    /** What the stock window shows now. Anything visible that is not ours wins: it must never be hidden. */
     static int shown(View window) {
         if (window == null) return NONE;
         ids(window);
         View host = idHost == 0 ? null : window.findViewById(idHost);
-        if (!(host instanceof ViewGroup) || !host.isShown()) return NONE;
+        if (!(host instanceof ViewGroup)) return OTHER;
+        if (!host.isShown()) return NONE;
         int kind = NONE;
         ViewGroup g = (ViewGroup) host;
         for (int i = 0; i < g.getChildCount(); i++) {
@@ -102,188 +119,145 @@ final class StockOsdVeil {
         return kind;
     }
 
-    // ── cover ──
-    /**
-     * Cover the stock window for this owner. showing = the popup is being put on screen now (not just requested):
-     * only then may it take the window from another popup whose card is still up. Returns the generation, 0 = refused.
-     */
-    int take(Owner who, int kind, View w, String from, boolean showing) {
-        if (who == null || w == null || isFailedShown()) return 0;
-        if (owner == who && window == w && !leaving) {
-            keep(generation);
-            if (showing && !onScreen) { onScreen = true; if (!drawn) arm(); } // once: from the real show, never prolonged
-            return generation;
+    /** The popup window of the K8 (640 wide) or of ECOUI cars (644). Any other layout is left to the stock app. */
+    static boolean known(int type, int x, int y, int width, int height) {
+        if (type != 2046 || y != 0 || (height != 720 && height != ViewGroup.LayoutParams.MATCH_PARENT)) return false;
+        return (x == 1280 && (width == 640 || width == ViewGroup.LayoutParams.MATCH_PARENT))
+            || (x == 1276 && (width == 644 || width == ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+    private static boolean known(View w) {
+        if (!(w.getLayoutParams() instanceof WindowManager.LayoutParams)) return false;
+        WindowManager.LayoutParams p = (WindowManager.LayoutParams) w.getLayoutParams();
+        return known(p.type, p.x, p.y, p.width, p.height);
+    }
+
+    // ── the one decision ──
+    /** Follow this window. Cheap when nothing changed; called by every hook and every 0.25s. */
+    void watch(View w) {
+        if (w == null) return;
+        ViewTreeObserver live = w.getViewTreeObserver();
+        if (w == window && live == observer) return;
+        try { if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(preDraw); }
+        catch (RuntimeException ignored) { }
+        ids(w);
+        window = w;
+        slide = idSlide == 0 ? null : w.findViewById(idSlide);
+        host = idHost == 0 ? null : w.findViewById(idHost);
+        // A window that attaches later merges its listeners into the live observer: never leave two.
+        live.removeOnPreDrawListener(preDraw);
+        live.addOnPreDrawListener(preDraw);
+        observer = live;
+        Log.i(TAG, "osd cover watching known=" + known(w) + " covering=" + guard.covering());
+    }
+
+    void apply(String from) {
+        View w = window;
+        if (w == null) return;
+        int kind;
+        boolean hide;
+        try {
+            kind = shown(w);
+            hide = kind != OTHER && !gaveUp && guard.covering() && known(w);
+        } catch (RuntimeException | LinkageError unreadable) { kind = OTHER; hide = false; }
+        boolean leak = hide && kind != NONE && now == kind && (w.getAlpha() > 0f || slide != null && slide.getAlpha() > 0f);
+        set(w, hide);
+        set(slide, hide);
+        set(host, hide);
+        if (leak) Log.w(TAG, "osd cover restored #" + serial + " " + NAMES[kind] + " from=" + from);
+        boolean closedNow = hide && !hidden;
+        hidden = hide;
+        if (kind != now) changed(kind, from, hide);
+        else if (closedNow && kind > NONE) begin();
+    }
+
+    private static void set(View v, boolean hide) {
+        float a = hide ? 0f : 1f;
+        if (v != null && v.getAlpha() != a) v.setAlpha(a);
+    }
+
+    private void changed(int kind, String from, boolean hide) {
+        if (now > NONE) {
+            Log.i(TAG, "osd cover end #" + serial + " " + NAMES[now] + " " + (SystemClock.elapsedRealtime() - since) + "ms card="
+                + (drawn ? "drawn" : blocked ? "failed" : "none"));
+            disarm();
         }
-        if (owner != null && owner != who && !leaving && !showing) return 0;
-        boolean covered = owner != null && window == w;
-        if (owner != null && window != w) open();
-        cancel();
-        if (!covered) stockAlpha = w.getAlpha() > 0f ? w.getAlpha() : 1f;
-        generation++;
-        String before = owner == null ? "" : " after=" + NAMES[ownerKind];
-        owner = who; ownerKind = kind; window = w;
-        drawn = false; leaving = false; caught = 0; onScreen = showing;
-        heldAt = SystemClock.elapsedRealtime();
-        w.setAlpha(0f);
+        now = kind;
+        counted = false;
+        if (kind == OTHER) guard.other();
+        else if (kind != NONE) {
+            begin();
+            Log.i(TAG, "osd cover #" + serial + " " + NAMES[kind] + " from=" + from + " hidden=" + hide
+                + (hide ? "" : gaveUp ? " (no card 3 times)" : known(window) ? " (module off)" : " (unknown window)")
+                + " card=" + guard.cardAllowed());
+            guard.managed(kind);
+        }
+    }
+
+    // ── our card for the popup on screen ──
+    private void begin() {
+        serial++;
+        tries = 0; drawn = false; blocked = false;
+        since = SystemClock.elapsedRealtime();
         arm();
-        Log.i(TAG, "osd veil on gen=" + generation + " " + NAMES[kind] + " from=" + from + before + " windows=" + windows());
-        return generation;
     }
 
-    boolean owns(int gen) { return gen != 0 && gen == generation && owner != null; }
+    /** handleShow / W put this popup on screen (again). A card that failed gets a new chance. */
+    void shownAgain(int kind) { if (kind == now && blocked) begin(); }
 
-    boolean held() { return owner != null; }
-    boolean covers(int kind) { return owner != null && ownerKind == kind && !leaving; }
+    /** This popup is on screen and hidden, and its card has not failed for good. */
+    boolean cardWanted(int kind) { return kind == now && hidden && !blocked; }
 
-    void keep(int gen) {
-        if (!owns(gen) || window.getAlpha() == 0f) return;
-        caught++;
-        window.setAlpha(0f);
-    }
-
-    /** A card window was added. The deadline counts from the popup; only a second card for the same popup starts it anew. */
-    void attached(int gen) {
-        if (!owns(gen) || !drawn) return;
+    /** A card window was added: from here it has the whole deadline, however late it was built. */
+    void attached(int kind) {
+        if (kind != now) return;
         drawn = false;
         arm();
     }
 
-    void drawn(int gen) {
-        if (!owns(gen) || drawn) return;
-        drawn = true;
-        if (deadline != null) { ui.removeCallbacks(deadline); deadline = null; }
-        Log.i(TAG, "osd card first-frame gen=" + gen + " " + NAMES[ownerKind] + " +" + (SystemClock.elapsedRealtime() - heldAt) + "ms");
+    void drawn(int kind) {
+        if (kind != now || drawn) return;
+        drawn = true; lost = 0; tries = 0;
+        disarm();
+        Log.i(TAG, "osd card first-frame #" + serial + " " + NAMES[kind] + " +" + (SystemClock.elapsedRealtime() - since) + "ms");
     }
 
-    /** The stock popup is gone; open the window once both exit animations are over, unless a new popup took it. */
-    void leave(final int gen) {
-        if (!owns(gen)) return;
-        cancel();
-        leaving = true;
-        release = new Runnable() { @Override public void run() { release = null; release(gen, "exit"); } };
-        ui.postDelayed(release, LEAVE_MS);
+    /** The card could not be built. The stock popup stays hidden; the next check tries again. */
+    void failed(int kind, String reason) {
+        if (!cardWanted(kind)) return;
+        drawn = false;
+        if (++tries < MAX_TRIES) return;
+        blocked = true;
+        disarm();
+        if (!counted) { counted = true; lost++; }
+        gaveUp = lost >= MAX_LOST;
+        Log.w(TAG, "osd card failed #" + serial + " " + NAMES[kind] + " reason=" + reason + " lost=" + lost
+            + (gaveUp ? " -> stock popups are back until the next start" : ""));
+        apply("failed");
     }
 
-    void release(int gen, String reason) {
-        if (owns(gen)) drop(reason);
-    }
-
-    /** Priority screens, other stock popups, module off. */
-    void releaseAll(String reason) {
-        if (owner != null) drop(reason);
-    }
-
-    /**
-     * Give this popup back to the stock app and leave it alone until it is off the screen. Only the banner that holds the
-     * window may say so: a late failure of a replaced one must not block (or uncover) the popup shown now.
-     */
-    void fail(Owner who, int gen, View source, String reason) {
-        if (owner != who || !owns(gen)) return;
-        failed = source != null ? source : shownView(window);
-        release(gen, reason);
-    }
-
-    boolean isFailed(View source) { return isFailedShown() && failed == source; }
-
-    private boolean isFailedShown() {
-        if (failed != null && !failed.isShown()) failed = null;
-        return failed != null;
-    }
-
-    private void drop(String reason) {
-        cancel();
-        open();
-        Log.i(TAG, "osd veil off gen=" + generation + " " + NAMES[ownerKind] + " reason=" + reason
-            + " held=" + (SystemClock.elapsedRealtime() - heldAt) + "ms drawn=" + drawn + " caught=" + caught);
-        owner = null; window = null; leaving = false; drawn = false;
-    }
-
-    private void open() {
-        try { if (window != null && window.getAlpha() == 0f) window.setAlpha(stockAlpha); }
-        catch (RuntimeException | LinkageError ignored) { }
-    }
-
-    private void cancel() {
-        if (deadline != null) ui.removeCallbacks(deadline);
-        if (release != null) ui.removeCallbacks(release);
-        deadline = null; release = null;
-    }
-
-    /** On our own handler: View.postDelayed waits for the window to attach, which is exactly what may have failed. */
     private void arm() {
-        if (deadline != null) ui.removeCallbacks(deadline);
-        final int gen = generation;
+        disarm();
+        final int id = serial;
+        final boolean allowed = guard.cardAllowed();
         deadline = new Runnable() {
             @Override public void run() {
                 deadline = null;
-                if (!owns(gen) || drawn) return;
-                Owner late = owner;
-                failed = shownView(window);
-                drop("no-first-frame");
-                late.veilFailed();
+                if (id != serial || now <= NONE || drawn || blocked) return;
+                int kind = now;
+                if (hidden && allowed && guard.cardAllowed()) { // allowed only since a moment: a new deadline instead
+                    guard.cardLate(kind);
+                    tries++; // counts double: two late cards are enough
+                    failed(kind, "no-first-frame");
+                }
+                if (!blocked) arm();
             }
         };
         ui.postDelayed(deadline, DEADLINE_MS);
     }
 
-    private static View shownView(View w) {
-        int[] all = { idAir, idErgo, idErgoNavi, idSeat, idSeatNavi };
-        for (int id : all) {
-            View v = id == 0 || w == null ? null : w.findViewById(id);
-            if (v != null && v.isShown()) return v;
-        }
-        return null;
-    }
-
-    // ── last look before each stock frame ──
-    void watch(View w, final Guard guard) {
-        if (w == null || w == watched) return;
-        try {
-            if (watched != null && preDraw != null) watched.getViewTreeObserver().removeOnPreDrawListener(preDraw);
-        } catch (RuntimeException ignored) { }
-        watched = w;
-        preDraw = new ViewTreeObserver.OnPreDrawListener() {
-            @Override public boolean onPreDraw() {
-                try {
-                    int kind = shown(watched);
-                    if (kind == OTHER) guard.other();
-                    else if (kind != NONE) guard.managed(kind, watched);
-                } catch (RuntimeException | LinkageError ignored) { }
-                return true;
-            }
-        };
-        w.getViewTreeObserver().addOnPreDrawListener(preDraw);
-    }
-
-    /**
-     * The hidden stock popup need not slide in for 200ms. Its length becomes 0 instead of clearing it: an animation that
-     * is cleared before its first frame never reports its end, and the stock app marks the popup as shown only there.
-     */
-    void skipSlide(int kind) {
-        if (owner == null || ownerKind != kind || window == null) return;
-        View slide = idSlide == 0 ? null : window.findViewById(idSlide);
-        Animation a = slide == null ? null : slide.getAnimation();
-        if (a != null && !a.hasStarted()) a.setDuration(0L);
-    }
-
-    /** Titles of this process' visible windows, for the car log. */
-    private static String windows() {
-        StringBuilder out = new StringBuilder();
-        try {
-            Class<?> cls = Class.forName("android.view.WindowManagerGlobal");
-            java.lang.reflect.Field f = cls.getDeclaredField("mViews");
-            f.setAccessible(true);
-            Object views = f.get(cls.getMethod("getInstance").invoke(null));
-            int n = views instanceof java.util.List ? ((java.util.List<?>) views).size() : java.lang.reflect.Array.getLength(views);
-            for (int i = 0; i < n; i++) {
-                Object v = views instanceof java.util.List ? ((java.util.List<?>) views).get(i) : java.lang.reflect.Array.get(views, i);
-                if (!(v instanceof View) || !((View) v).isShown() || !(((View) v).getLayoutParams() instanceof WindowManager.LayoutParams)) continue;
-                CharSequence title = ((WindowManager.LayoutParams) ((View) v).getLayoutParams()).getTitle();
-                String t = String.valueOf(title);
-                if (out.length() > 0) out.append(',');
-                out.append(t.substring(t.lastIndexOf('.') + 1));
-            }
-        } catch (Exception | LinkageError ignored) { }
-        return out.toString();
+    /** On our own handler: View.postDelayed waits for the window to attach, which is exactly what may have failed. */
+    private void disarm() {
+        if (deadline != null) ui.removeCallbacks(deadline);
+        deadline = null;
     }
 }

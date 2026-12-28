@@ -17,8 +17,7 @@ ANDROID_JAR = SDK / "platforms/android-19/android.jar"
 JAVA = """
 package kr.blackr.split.hook;
 public final class V197Test {
-    static Object get(Object o, String f) throws Exception { java.lang.reflect.Field x = StockOsdVeil.class.getDeclaredField(f); x.setAccessible(true); return x.get(o); }
-    static void set(Object o, String f, Object v) throws Exception { java.lang.reflect.Field x = StockOsdVeil.class.getDeclaredField(f); x.setAccessible(true); x.set(o, v); }
+    static void yes(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
     static void eq(int want, int got, String what) { if (want != got) throw new AssertionError(what + ": want " + want + " got " + got); }
     public static void main(String[] a) throws Exception {
         // air banner leaves after the ergo banner took the top place: other cards must stay below ergo
@@ -28,14 +27,9 @@ public final class V197Test {
         eq(245, BluetoothConnectionNotice.nextStackY(95), "reserve of the banner still up");
         BluetoothConnectionNotice.setAirReserve(StockOsdVeil.ERGO, 0);
         eq(95, BluetoothConnectionNotice.nextStackY(95), "reserve gone");
-        // a replaced banner fails late: neither the owner nor the "leave it alone" mark may change
-        StockOsdVeil v = new StockOsdVeil(null);
-        StockOsdVeil.Owner now = new StockOsdVeil.Owner() { @Override public void veilFailed() { } }, old = new StockOsdVeil.Owner() { @Override public void veilFailed() { } };
-        set(v, "owner", now); set(v, "generation", 7);
-        v.fail(old, 6, null, "late");
-        v.fail(old, 7, null, "late");
-        v.fail(now, 6, null, "late");
-        if (get(v, "owner") != now || get(v, "failed") != null) throw new AssertionError("late failure touched the current popup");
+        // only the K8 / ECOUI popup window is ever hidden
+        yes(StockOsdVeil.known(2046, 1280, 0, 640, 720) && StockOsdVeil.known(2046, 1276, 0, 644, 720) && StockOsdVeil.known(2046, 1280, 0, -1, -1), "known window");
+        yes(!StockOsdVeil.known(2046, 640, 0, 640, 720) && !StockOsdVeil.known(2045, 1280, 0, 640, 720) && !StockOsdVeil.known(2046, 1280, 0, 640, 480), "other window");
         System.out.println("V197_JVM_OK");
     }
 }

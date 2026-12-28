@@ -1587,9 +1587,7 @@ public class HomeActivity extends Activity {
         bootMediaRetryStep = 0;
         uiHandler.postDelayed(bootMediaRetry, BOOT_MEDIA_RETRY_MS[0]);
         syncControls();
-        if (!(resumeAnimArmed || directCovering()) || !NavBarService.prepareHomeHandoff()) {
-            stopService(new Intent(this, NavBarService.class));
-        }
+        if (!NavBarService.prepareHomeHandoff()) stopService(new Intent(this, NavBarService.class));
         CornerService.sync(this);
     }
 
@@ -1674,6 +1672,59 @@ public class HomeActivity extends Activity {
         return "mediahub".equals(webPage) || (!pendingMediaHub && ("music".equals(webPage) || "radio".equals(webPage) || "nature".equals(webPage)));
     }
 
+    private final Runnable pauseMapSnap = new Runnable() {
+        @Override public void run() { if (!activityResumed && map2dShown()) pushMapSnapshot(true); }
+    };
+    private android.view.ViewTreeObserver.OnDrawListener homeDraw;
+    private final Runnable homeDrawn = new Runnable() {
+        @Override public void run() {
+            stopHomeDrawWatch();
+            if (!activityResumed || directCovering()) return;   // 막이 떠 있으면 hideDirectCover 가 끝낸다
+            Log.i("K8Perf", "home back: start->resume " + (resumedAt - startedAt) + "ms, ->drawn " + (homeDrawAt - resumedAt)
+                + "ms, ->bar off " + (SystemClock.elapsedRealtime() - homeDrawAt) + "ms");
+            NavBarService.completeHomeHandoff(0L);
+        }
+    };
+    private long resumedAt, homeDrawAt;
+    /** 홈 창은 다 그린 다음 화면 갱신에서 나타난다(전환 60ms). 그 전에 하단바를 떼면 순정 하단줄이 비친다. */
+    private static final long HOME_SHOWN_AFTER_DRAW_MS = 50L;
+
+    /**
+     * 1.0.201: 내비 → 홈. 전엔 stopService → onDestroy 를 기다려 하단바·분할이 홈보다 빨리(순정 화면이 비침) 또는 늦게(실차 0.2~1초
+     * 홈 위에 남음) 사라졌다. 홈이 실제로 그려지는 때를 기준으로 분할에 먼저 알리고 하단바를 바로 뗀다.
+     */
+    private void watchHomeDraw() {
+        if (homeDraw != null || web == null) return;
+        resumedAt = SystemClock.elapsedRealtime();
+        homeDrawAt = 0;
+        final android.view.View decor = getWindow().getDecorView();
+        homeDraw = new android.view.ViewTreeObserver.OnDrawListener() {
+            @Override public void onDraw() {
+                if (homeDrawAt != 0 || !activityResumed) return;
+                // 미디어·앱스로 바로 갈 때: 막이 이미 화면을 덮으니 분할은 지금 보내고, 하단바만 화면이 준비될 때까지 둔다.
+                if (directCovering()) { NavBarService.homeDrawing(); return; }
+                homeDrawAt = SystemClock.elapsedRealtime();
+                NavBarService.homeDrawing();
+                android.view.Choreographer.getInstance().postFrameCallback(homeShown);
+            }
+        };
+        decor.getViewTreeObserver().addOnDrawListener(homeDraw);
+        decor.invalidate();
+    }
+
+    private final android.view.Choreographer.FrameCallback homeShown = new android.view.Choreographer.FrameCallback() {
+        @Override public void doFrame(long nanos) { uiHandler.postDelayed(homeDrawn, HOME_SHOWN_AFTER_DRAW_MS); }
+    };
+
+    private void stopHomeDrawWatch() {
+        uiHandler.removeCallbacks(homeDrawn);
+        android.view.Choreographer.getInstance().removeFrameCallback(homeShown);
+        if (homeDraw == null) return;
+        android.view.ViewTreeObserver o = getWindow().getDecorView().getViewTreeObserver();
+        if (o.isAlive()) o.removeOnDrawListener(homeDraw);
+        homeDraw = null;
+    }
+
     /** 막이 떠 있는 동안에는 지도 위 하단바도 그대로 둔다(먼저 떼면 순정 하단바가 잠깐 드러난다). */
     private boolean directCovering() { return directCover != null && directCover.getVisibility() == View.VISIBLE; }
 
@@ -1691,7 +1742,8 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(directFallback);
         if (directCover == null || directCover.getVisibility() != View.VISIBLE) return;
         directCover.setVisibility(View.GONE);
-        NavBarService.completeHomeHandoff(0L);
+        // 1.0.201: 막을 걷은 화면이 실제로 그려진 다음 하단바·분할을 뗀다. 아직 앞에 오기 전이면 onResume 이 이어서 한다.
+        if (activityResumed) { watchHomeDraw(); getWindow().getDecorView().invalidate(); }
         Log.i("K8Home", "direct open shown (" + why + ") " + (SystemClock.elapsedRealtime() - directAt) + "ms page=" + webPage);
     }
 
@@ -1738,7 +1790,10 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(warmBarWhenIdle);
         CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
         if (pageReady && web != null) web.evaluateJavascript("window.K8Home && window.K8Home.clearQuickFromMap && window.K8Home.clearQuickFromMap()", null);
+        stopHomeDrawWatch();
         NavBarService.completeHomeHandoff(0L);
+        NavBarService.homeSuppressUntil = 0;
+        CornerService.nudge();
         cancelInFlightStreamJump();
         UsbMusicClient.get(this).setClientActive("home", false, "usb".equals(media.source));
         uiHandler.removeCallbacks(speedTick);
@@ -1752,7 +1807,11 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(resumeRevealFallback);
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다.
         // 1.0.168(경량화): 동일 정지 프레임(2D)이거나 최근 15초 내 찍은 순정 3D 스냅샷이 있으면 onPause UI 블록을 0ms 로 생략한다.
-        if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) pushMapSnapshot(true);
+        if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) {
+            // 1.0.201: 순정 내비는 이 onPause 가 끝나야 뜨기 시작한다. 2D 지도 스냅샷(실차 10~30ms)은 화면 창이 없어도 그릴 수 있어 바로 뒤로 민다.
+            if (map2dShown()) uiHandler.post(pauseMapSnap);
+            else pushMapSnapshot(true);
+        }
         setHomeMapActive(false);
         splitFrameReady = false;
         if (splitSlot != null) splitSlot.setAlpha(0f);
@@ -1815,10 +1874,9 @@ public class HomeActivity extends Activity {
         }
         if (!reopenedMapFromSearch) {
             if (pageReady) refreshStockProfilePhotos();  // 첫 실행 때는 pushAllToPage에서 한 번만 읽는다.
-            NavBarService.suppressRestartUntil = SystemClock.elapsedRealtime() + 1000;
-            if (!(resumeAnimArmed || directCovering()) || !NavBarService.prepareHomeHandoff()) {
-                stopService(new Intent(this, NavBarService.class));
-            }
+            NavBarService.homeSuppressUntil = Math.max(NavBarService.homeSuppressUntil, SystemClock.elapsedRealtime() + 1000);
+            if (NavBarService.prepareHomeHandoff()) watchHomeDraw();
+            else stopService(new Intent(this, NavBarService.class));
         }
         // 순정 라디오·자연의 소리는 "앞 화면이 순정 홈(com.android.launcher3.view.Launcher)이고 홈이 미디어 위젯 페이지(0)"면
         // 오른쪽 팝업을 띄우지 않는다(위젯이 이미 보여 준다, RadioUtils.isDisabledAVWidget). 테마가 앞에 올 때 홈 0쪽이라고 알린다.

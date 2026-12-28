@@ -1,7 +1,7 @@
 """Unit tests for 1.0.189 (HMG split 1.0.83):
 1. Ergo & AirCleaning 2nd-press regression fix: no 1200ms static-card self-destruct / blockedSource blacklist,
    in-place update on toggle/cycle, managed OSD sibling acceptance in isDedicatedHost().
-2. Public RightSideOsd hooks (d(int,int,boolean), show(int,int), W(View)) for 0ms preHide on air + ergo + seatpos.
+2. Public RightSideOsd hooks (d(int,int,boolean), show(int,int), W(View)) for air + ergo + seatpos.
 3. Zero-Gravity / Relaxation Comfort Seat (SeatPositionNotice) zero-peek suppression & right-top banner + title normalization.
 4. EmuSimOverlay strictly gated behind ro.kernel.qemu=1 (zero impact on real vehicles).
 """
@@ -28,8 +28,8 @@ public final class V189FixTest {
         check("동승석".equals(SeatPositionNotice.normalizeTitle("조수석")), "조수석 -> 동승석");
         check("동승석".equals(SeatPositionNotice.normalizeTitle("동승석")), "동승석 유지");
         check("무중력 · 시트".equals(SeatPositionNotice.normalizeTitle("")), "empty -> default");
-        check(ErgoSeatNotice.seatPositionToIndex(1) == 0, "ergo 1 -> 0");
-        check(ErgoSeatNotice.seatPositionToIndex(4) == 3, "ergo 4 -> 3");
+        check(ErgoSeatNotice.seatPositionToIndex(1) == 3, "ergo 1 -> 3 (off)");
+        check(ErgoSeatNotice.seatPositionToIndex(4) == 2, "ergo 4 -> 2 (whole body)");
         System.out.println("V189_NOTICE_JVM_OK");
     }
 }
@@ -55,7 +55,7 @@ def main():
     assert 'getDeclaredMethod("d", int.class, int.class, boolean.class)' in bridge, "Missing public RightSideOsd.d(int,int,boolean) hook"
     assert 'getDeclaredMethod("show", int.class, int.class)' in bridge, "Missing public RightSideOsd.show(int,int) hook"
     assert 'getDeclaredMethod("W", android.view.View.class)' in bridge, "Missing public RightSideOsd.W(View) hook"
-    assert "kind == StockOsdVeil.SEAT" in bridge and "seatPos.preHide(w, from, showing)" in bridge, "Missing SeatPosition zero-peek hook"
+    assert "kind == StockOsdVeil.SEAT" in bridge and "seatPos.shownAgain()" in bridge, "Missing SeatPosition zero-peek hook"
 
     # 3. Split version >= 1.0.83 & SeatPositionNotice in allowlist
     m = re.search(r"PACK_VERSION\s*=\s*'1\.0\.(\d+)'", bld)

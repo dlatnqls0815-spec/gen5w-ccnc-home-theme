@@ -25,7 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Restyles just the stock air-cleaning OSD. Its owner retains priority and dismissal. */
-final class AirCleaningNotice implements StockOsdVeil.Owner {
+final class AirCleaningNotice {
     private FrameLayout source;
     private ViewGroup host;
     private LinearLayout card;
@@ -82,24 +82,8 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
         });}catch(RuntimeException ignored){geometryConfig=null;configPending=false;}
     }
     private final StockOsdVeil veil;
-    private int veilGen;
 
     AirCleaningNotice(StockOsdVeil veil) { this.veil = veil; }
-
-    /** Before the stock popup is drawn: cover its window (see StockOsdVeil). */
-    void preHide(View window, String from, boolean showing) {
-        if (window == null) return;
-        int gen = veil.take(this, StockOsdVeil.AIR, window, from, showing);
-        if (gen != 0) veilGen = gen;
-    }
-
-    /** Another stock popup, a priority screen or module off: no banner, stock window visible, now. */
-    void restoreStockNow(String reason) { clear(reason); }
-
-    @Override public void veilFailed() {
-        android.util.Log.i("CustomSplitNotice", "air osd visibility deadline expired");
-        dropCard();
-    }
 
     /** Existing hook entry point; all provider and file access stays on the worker. */
     void update(View window,int rightInset){
@@ -135,19 +119,18 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
     }
     void update(View window,int rightInset,int requestedHeight,boolean requestedRounded){
         try { updateChecked(window,rightInset,requestedHeight,requestedRounded); }
-        catch(RuntimeException | LinkageError failure) { reject(source,"error"); }
+        catch(RuntimeException | LinkageError failure) { reject("error"); }
     }
 
     private void updateChecked(View window,int rightInset,int requestedHeight,boolean requestedRounded){
         // A null window means the feature is disabled or an OEM priority screen won.
         // In that case restore the stock view immediately, without an exit animation.
-        if(window==null){clear("off");return;}
+        if(window==null){dropCard();return;}
         int id=window.getResources().getIdentifier("ui_climate_aircleaning_osd_system_ly","id","com.mobis.splitscreen.right");
         View view=id==0?null:window.findViewById(id);
         if(!(view instanceof FrameLayout) || !view.isShown()){
             if(source!=null && card!=null){
-                // The cover stays until RightSideOsd's ~200ms exit animation is over, unless a new popup takes it.
-                veil.leave(veilGen);
+                if(!card.isAttachedToWindow()){dropCard();return;} // nothing would run its exit
                 source=null;message=null;exiting=true;
                 final LinearLayout completed=card;
                 completed.animate().translationY(-(completed.getBottom()+24)).setDuration(220)
@@ -157,15 +140,15 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
             return;
         }
         FrameLayout next=(FrameLayout)view;
-        if(veil.isFailed(next))return;
+        if(!veil.cardWanted(StockOsdVeil.AIR))return;
         ViewGroup parent=next.getParent() instanceof ViewGroup?(ViewGroup)next.getParent():next;
         int ready=ErgoSeatNotice.hostState(window,parent);
-        if(ready<0){reject(next,"geometry");return;}
-        if(ready==0)return; // not laid out yet: stay covered, the 750ms deadline still applies
-        if(panelGeometry(parent.getWidth(),parent.getHeight(),rightInset,requestedHeight,requestedRounded)==null){reject(next,"layout");return;}
+        if(ready<0){reject("geometry");return;}
+        if(ready==0)return; // not laid out yet, next check
+        if(panelGeometry(parent.getWidth(),parent.getHeight(),rightInset,requestedHeight,requestedRounded)==null){reject("layout");return;}
         // Design C: a banner at the top of the (smaller, centred) widget area.
         int[] geometry=BluetoothConnectionNotice.bannerGeometry(new BluetoothConnectionNotice.Layout(rightInset,requestedHeight,requestedRounded,false));
-        if(geometry==null){reject(next,"layout");return;}
+        if(geometry==null){reject("layout");return;}
         StringBuilder lines=new StringBuilder();
         collect(next,lines);
         if(lines.length()==0){
@@ -174,7 +157,7 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
             else if(visibleChild(next,"air_clean_wood"))
                 lines.append("공기청정 모드를 켰습니다.");
         }
-        if(lines.length()==0)return; // text not set yet: same rule
+        if(lines.length()==0)return; // text not set yet, next check
         String text=lines.toString();
         boolean nextLight=BluetoothConnectionNotice.isLightTheme(next.getContext());
         if(source==next && card!=null && !exiting && rightInset==inset
@@ -189,9 +172,7 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
             suppressIfDisplayed();
             return;
         }
-        if(!isDedicatedHost(parent,next)){clear("sibling");return;}
-        preHide(window,"attach",true);
-        if(!veil.owns(veilGen))return;
+        if(!isDedicatedHost(parent,next)){dropCard();return;}
         dropCard();
         int width=geometry[2]-geometry[0],height=geometry[3]-geometry[1];
         source=next;host=parent;inset=rightInset;panelHeight=requestedHeight;rounded=requestedRounded;light=nextLight;message=text;
@@ -204,7 +185,7 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
             @Override protected void dispatchDraw(Canvas canvas){
                 super.dispatchDraw(canvas);
                 BluetoothConnectionNotice.drawTimer(this,canvas,timerPaint,timerStart,AIR_DISPLAY_MS,timerColor,timerRadius);
-                if(card==this && !rendered){rendered=true;veil.drawn(veilGen);}
+                if(card==this && !rendered){rendered=true;veil.drawn(StockOsdVeil.AIR);}
                 if(timerStart>0 && SystemClock.elapsedRealtime()-timerStart<AIR_DISPLAY_MS+120L){
                     postInvalidateDelayed(60L);
                 }
@@ -247,16 +228,16 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
         }
         port=new BluetoothNoticeWindow(next.getContext());
         if(!port.attachPassive(shell,1280+geometry[0],attachY,width,height)){
-            reject(next,"attach-failed");return;
+            reject("attach-failed");return;
         }
-        veil.attached(veilGen);
+        veil.attached(StockOsdVeil.AIR);
         android.util.Log.i("CustomSplitNotice","air osd attached y="+attachY+" w="+width+" h="+height);
         card.setTranslationY(-height);
         card.animate().translationY(0).setDuration(240).start();
     }
 
     static int[] panelGeometry(int hostWidth,int hostHeight,int railWidth,int height,boolean rounded){
-        if(hostWidth!=640 || hostHeight!=720 || (railWidth!=0 && railWidth!=76 && railWidth!=94)
+        if((hostWidth!=640 && hostWidth!=644) || hostHeight!=720 || (railWidth!=0 && railWidth!=76 && railWidth!=94)
                 || (height!=635 && height!=720))return null;
         int padding=rounded?12:0;
         return new int[]{padding,padding,hostWidth-railWidth-padding,height-padding};
@@ -306,28 +287,22 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
         }
     }
 
-    /**
-     * K8 1.0.86: a card that has not drawn yet is not a failure. Its window attaches only at the next frame, and the checks
-     * the hooks queued earlier run before that; treating it as lost uncovered the stock popup again and again.
-     */
+    /** A card that has not drawn yet is not lost: its window attaches only at the next frame (StockOsdVeil has the deadline). */
     private void suppressIfDisplayed() {
         if (card == null || host == null || source == null) return;
-        if (!ErgoSeatNotice.isDedicatedHost(host, source)) { clear("sibling"); return; }
-        if (!rendered) { veil.keep(veilGen); return; }
-        if (!card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) {
-            clear("card-lost");
-            return;
-        }
-        veil.keep(veilGen);
-        veil.drawn(veilGen);
+        if (!ErgoSeatNotice.isDedicatedHost(host, source)) { dropCard(); return; }
+        if (!rendered) return;
+        if (!card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) dropCard(); // built again
+        else veil.drawn(StockOsdVeil.AIR); // shown again before this card had left: it is reused
     }
 
-    private void reject(ViewGroup view, String reason) {
+    /** No banner this time. The stock popup stays hidden: whether it shows is never decided here. */
+    private void reject(String reason) {
         dropCard();
-        veil.fail(this, veilGen, view, reason);
+        veil.failed(StockOsdVeil.AIR, reason);
     }
 
-    private void dropCard() {
+    void dropCard() {
         if (card != null) {
             try { card.animate().cancel(); } catch (RuntimeException | LinkageError ignored) { }
         }
@@ -348,10 +323,5 @@ final class AirCleaningNotice implements StockOsdVeil.Owner {
         timerStart = 0;
         rendered = false;
         exiting = false;
-    }
-
-    void clear(String reason) {
-        dropCard();
-        veil.release(veilGen, reason);
     }
 }

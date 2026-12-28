@@ -346,7 +346,42 @@ def entry(folder):
         homeNavAliveAt=SystemClock.uptimeMillis();
         homePhase=phase;homeStart=start;homeDuration=duration;homeFrom=from;
         if(changed)awaySince=0;
+        edgeHandle.quick.applied(i);
+        // 1.0.90: a HOLD/LEAVE ends exactly on time, not at the next 250 ms scan.
+        if(ui!=null){
+            ui.removeCallbacks(phaseEnd);
+            if(phase==PanelEdgeHandle.HOLD || phase==PanelEdgeHandle.LEAVE)ui.postAtTime(phaseEnd,start+duration);
+        }
         return changed;
+    }
+    private final Runnable phaseEnd=new Runnable(){public void run(){syncHomeTransition();}};
+    // 1.0.90: the window alpha of updateViewLayout only reaches the screen on this thread's next frame. Releasing the widgets
+    // right after it (car: 0.5-1.1 s on this thread) kept the panel, with its stock content switched back on, over the home.
+    // Hide first, release once the home is up. Coming back earlier simply finds the widgets still in place.
+    private static final long RELEASE_AFTER_MS=300L;
+    private long hiddenSince;
+    private boolean releaseDue(boolean hidden){
+        if(!hidden){hiddenSince=0;return false;}
+        long now=SystemClock.uptimeMillis();
+        if(hiddenSince==0)hiddenSince=now;
+        return now-hiddenSince>=RELEASE_AFTER_MS;
+    }
+    // Rear camera / screen off: same order, without the wait.
+    private final Runnable frameDetach=new Runnable(){public void run(){
+        ui.removeCallbacks(this);
+        if(restore.blocked() && cover!=null && cover.attached())detach();
+    }};
+    private void detachAfterFrame(){
+        ui.removeCallbacks(openingScan);
+        android.view.Choreographer.getInstance().postFrameCallback(new android.view.Choreographer.FrameCallback(){
+            public void doFrame(long nanos){ui.post(frameDetach);}
+        });
+        ui.postDelayed(frameDetach,100L);   // no frames while the screen is off
+    }
+    // 1.0.91: between leaving navi and the home being up nothing is attached or released any more. A late settings reply used to
+    // drop the widgets there and put an empty panel back, which then stayed over the home.
+    private boolean leavingHome(){
+        return homePhase==PanelEdgeHandle.HOLD || homePhase==PanelEdgeHandle.LEAVE;
     }
     private boolean homeOwnsPanel(){
         return homePhase>PanelEdgeHandle.OFF;
@@ -365,6 +400,7 @@ def entry(folder):
             if(!new java.io.File("/proc/"+homeNavPid).isDirectory())updateHomeNavFromIntent(null);
         }
         boolean blocked=restore.blocked();
+        edgeHandle.quick.allow(mod!=null && mod.enabled() && !priority);
         int phase=PanelEdgeHandle.resolvePhase(homePhase,blocked,priority,navFg,
                 awaySince==0?0:now-awaySince,now-homeStart,homeDuration);
         boolean maskButtonOnly=phase==PanelEdgeHandle.SHOWN
@@ -376,9 +412,10 @@ def entry(folder):
     }
     private void syncHomeTransition(){
         if(ui==null || mod==null || !mod.enabled())return;
-        if(syncPanel(navigationForeground,priorityPopup())){
+        boolean hide=syncPanel(navigationForeground,priorityPopup()), release=releaseDue(hide);
+        if(hide){
             ui.removeCallbacks(openingScan);
-            if(cover.attached())detach();
+            if(release && cover.attached())detach();
         }else if(homePhase!=PanelEdgeHandle.HOLD && homePhase!=PanelEdgeHandle.LEAVE){
             if(!cover.attached() || reservedRoot==null){
                 ui.removeCallbacks(scan);scan.run();
@@ -511,7 +548,7 @@ def entry(folder):
             if(HOME_PRIORITY.equals(i.getAction())){
                 if(restore.safety(i.getBooleanExtra("safety_blocked",false))){
                     firstLayoutCheck=requestedLayout=confirmedLayout=0;
-                    syncPanel(navigationForeground,false);detach();
+                    syncPanel(navigationForeground,false);detachAfterFrame();
                 }else{
                     syncHomeTransition();
                 }
@@ -545,7 +582,7 @@ def entry(folder):
             if(restore.camera(SystemClock.elapsedRealtime(),i.getLongExtra("time",SystemClock.elapsedRealtime()),
                     camKnown,camVisible)){
                 firstLayoutCheck=requestedLayout=confirmedLayout=0;
-                syncPanel(navigationForeground,false);detach();
+                syncPanel(navigationForeground,false);detachAfterFrame();
             }
         }
     };
@@ -592,7 +629,7 @@ def entry(folder):
          'if(splitState==0 && stockClose()){climateOpenedPanel=true;android.util.Log.i("K8Split","open: climate popup");}'),
         ('&&Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1)stockClose();\n        }};',
          '&&Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1&&stockClose())android.util.Log.i("K8Split","close: climate popup ended");\n        }};'),
-        ('if(pickerHost==null)pickerHost=', '''edgeHandle.start(m);setCameraReceiver(m.enabled());
+        ('if(pickerHost==null)pickerHost=', '''edgeHandle.start(m);edgeHandle.startQuickHide(context,HOME_RAIL_ACTION);setCameraReceiver(m.enabled());
         if(splitStateObserver==null){
             splitStateObserver=new android.database.ContentObserver(ui){@Override public void onChange(boolean selfChange){
                 try{
@@ -684,14 +721,14 @@ def entry(folder):
             if(restore.manager(top==null?null:top.getPackageName())){
                 if(restore.inManager()){
                     phoneHostWilling=false;climateHostReady=false;
-                    syncPanel(navForeground,false);detach();
+                    syncPanel(navForeground,false);detachAfterFrame();
                 }
             }
             warmerShowing=warmer;
             if(!Boolean.FALSE.equals(navForeground))awaySince=0;
             else if(awaySince==0)awaySince=SystemClock.uptimeMillis();
             boolean hideNonMap=syncPanel(navForeground,priorityPopup());
-            if(hideNonMap && cover!=null && cover.attached())detach();'''),
+            if(releaseDue(hideNonMap) && cover!=null && cover.attached())detach();'''),
         ('isNewBoot=newBoot.booleanValue();','''isNewBoot=newBoot.booleanValue();
                 restore.begin(isNewBoot,pages().getBoolean("k8_open",false));'''),
         ('boolean incoming=phoneState.kind==kr.blackr.split.core.PhoneState.Kind.INCOMING && (phoneCapabilities&3)==3;\n            boolean activePhone=phoneState.kind==kr.blackr.split.core.PhoneState.Kind.ACTIVE&&phoneEndControl!=null&&phoneEndControl.canEnd();',
@@ -704,12 +741,17 @@ def entry(folder):
             else if(callGraceSince==0){callGraceSince=SystemClock.elapsedRealtime();}
             boolean callMustYield=stockCall && !callOwned && (phoneState.kind!=kr.blackr.split.core.PhoneState.Kind.INCOMING && phoneState.kind!=kr.blackr.split.core.PhoneState.Kind.ACTIVE) && (SystemClock.elapsedRealtime()-callGraceSince>=2500L);'''),
         ('if (mod == null || !mod.enabled() || !active || callGuard == null || (callGuard.stockRequired()&&!incoming&&!activePhone) || SystemClock.elapsedRealtime()-lastConfig > 3500) {',
-         'boolean hideNonMap=syncPanel(navigationForeground,warmerShowing || climateRequest!=0 || incoming || activePhone); if (restore.blocked() || hideNonMap || mod == null || !mod.enabled() || !active || callGuard == null || callMustYield || SystemClock.elapsedRealtime()-lastConfig > 3500) {'),
+         'boolean hideNonMap=syncPanel(navigationForeground,warmerShowing || climateRequest!=0 || incoming || activePhone), release=releaseDue(hideNonMap); if(hideNonMap && !release && mod!=null && mod.enabled() && cover.attached()){if(!incoming && phonePanelReady){phonePanelReady=false;postPhoneHeartbeat();}ui.postDelayed(this,250);return;} if(!hideNonMap && leavingHome() && !callMustYield && !restore.blocked() && mod!=null && mod.enabled() && !incoming && !activePhone && climateRequest==0 && !warmerShowing){ui.postDelayed(this,250);return;} if (restore.blocked() || hideNonMap || mod == null || !mod.enabled() || !active || callGuard == null || callMustYield || SystemClock.elapsedRealtime()-lastConfig > (cover.attached()?15000L:3500L)) {'),
         ('if(wanted && climateHostReady', 'if(!restore.blocked() && wanted && climateHostReady'),
         ('if(Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1)==1)stockClose();',
          'manualClose();'),
         ('public void close() { stockClose(); }','public void close() { manualClose(); }'),
         ('if(incoming&&state==0', '''boolean priority=incoming || activePhone || climateRequest!=0 || warmerShowing;
+                // 1.0.90: stock may close its split by itself while the home is coming up. That is not the user's choice, and the
+                // cover must not be torn down before it is hidden (HOLD/LEAVE end on time through phaseEnd).
+                if(!priority && state==0 && cover.attached() && (homePhase==PanelEdgeHandle.HOLD || homePhase==PanelEdgeHandle.LEAVE)){
+                    ui.postDelayed(this,250);return;
+                }
                 if(restore.sample(SystemClock.elapsedRealtime(),state,
                     mapLayoutReady(state,priority),priority)){
                     // The stock handle toggles. Never toggle an already-open panel.
@@ -772,6 +814,7 @@ def entry(folder):
         if(safe){parent.getLocationOnScreen(location);safe=location[0]==1280 && location[1]==0;}
         if(safe!=geometrySafe)gate("geometry safe="+safe+" parent="+(parent==null?"null":parent.getWidth()+"x"+parent.getHeight())+" root="+leaseInfo(root));
         if(safe!=geometrySafe)'''),
+        # 1.0.91: a slow settings reply alone must not swap working widgets for the stock page (attached: 15 s, new: 3.5 s).
         # K8 diagnostics: log once per change which condition keeps the stock panel.
         ('private final PanelRestore restore=new PanelRestore();', '''private final PanelRestore restore=new PanelRestore();
     private final PanelEdgeHandle edgeHandle=new PanelEdgeHandle();
@@ -787,7 +830,7 @@ def entry(folder):
         ('ui.removeCallbacks(scan); ui.post(scan);', 'gate("loaded");ui.removeCallbacks(scan); ui.post(scan);'),
         ('''                detach();
             } else {
-                View root = window(''', '''                gate(restore.inManager()?"nemesis":restore.blocked()?"camera":mod==null?"no-mod":!mod.enabled()?"mod-off":!active?"inactive"
+                View root = window(''', '''                gate(restore.inManager()?"nemesis":restore.blocked()?"camera":hideNonMap?"home":mod==null?"no-mod":!mod.enabled()?"mod-off":!active?"inactive"
                     :callGuard==null?"no-guard":callMustYield?"call":"stale-config");
                 detach();
             } else {
@@ -1456,5 +1499,5 @@ def sources(dump, folder):
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
     replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), bluetooth_panel(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
-    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',HERE/'StockHookPrimer.java',
+    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelQuickHide.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',HERE/'StockHookPrimer.java',
         *sorted((HERE/'notice').glob('*.java'))]

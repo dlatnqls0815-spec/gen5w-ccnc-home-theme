@@ -160,6 +160,7 @@ public final class Cmd extends BroadcastReceiver {
         if ("prio".equals(cmd)) { c.sendBroadcast(new Intent("io.github.k8home.OVERLAY_PRIORITY").putExtra("safety_blocked", "on".equals(r[0]))); Log.i(T, "PRIO " + r[0]); return; }
         if ("rear".equals(cmd)) { c.sendBroadcast(new Intent("dev.blackr.ccnc.shortcuts.CAMERA_VISIBILITY").putExtra("visible", "on".equals(r[0]))); Log.i(T, "PRIO " + r[0]); return; }
         if ("slow".equals(cmd)) { MappedWM.slowMs = Integer.parseInt(r[0]); return; }
+        if ("osdsw".equals(cmd)) { com.mobis.splitscreen.right.r.i.software = true; return; }
         if ("osd".equals(cmd)) {
             if (osd == null) osd = new OsdLab(ctx, UI);
             if (r.length > 1) osd.run(r[0], Integer.parseInt(r[1]), Integer.parseInt(r[2]), Integer.parseInt(r[3]));

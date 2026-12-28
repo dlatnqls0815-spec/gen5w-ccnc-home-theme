@@ -79,6 +79,15 @@ public final class TpmsParserTest {
         // 1.0.163: 순정이 아직 못 받은 0 레코드는 '받은 값'이 아니다(예전엔 여기서 mux 가 영영 막혔다)
         check(!TirePressure.hasPressure(new byte[8], 0) && !TirePressure.hasPressure(bytes(1, 2, 3, 0x55, 0, 0, 0xff, 0), 0), "empty record");
         check(TirePressure.hasPressure(bytes(0, 0, 0, 0, 0, 35, 0, 0), 0), "one wheel");
+        // 1.0.201: 정차 중 센서 잠듦(0xFF) + 살아 있는 CRC/카운터는 TPMS 지원 차로 인식(K8 실차 로그), 빈 슬롯/쓰레기는 거부
+        check(TirePressure.isLive(bytes(0xad, 0xff, 0xed, 0x00, 0xff, 0xff, 0xff, 0xff), 0), "k8 parked asleep live");
+        check(TirePressure.isLive(bytes(0x34, 0x4a, 0x53, 0x00, 0x23, 0x23, 0x23, 0x23), 0), "k8 driving live");
+        check(!TirePressure.isLive(new byte[8], 0), "empty zero slot not live");
+        check(!TirePressure.isLive(bytes(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff), 0), "all-ff garbage not live");
+        check(!TirePressure.isLive(bytes(0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff), 0), "zero crc not live");
+        check(!TirePressure.isLive(bytes(0x11, 0x22, 0x33, 0x00, 0x00, 0x00, 0x00, 0x00), 0), "all-zero pressure not live");
+        check(!TirePressure.isLive(bytes(0x11, 0x22, 0x33, 0x00, 0x24, 0xc8, 0xff, 0xff), 0), "out-of-range byte not live");
+        check(!TirePressure.isLive(null, 0) && !TirePressure.isLive(bytes(1, 2, 3), 0), "short not live");
         // 차종별 mux 번호
         check(TirePressure.muxCode(new byte[2680]) == 0xfc && TirePressure.muxCode(new byte[2110]) == 0xc0
                 && TirePressure.muxCode(new byte[3030]) == 0x118 && TirePressure.muxCode(new byte[3070]) == 0xde

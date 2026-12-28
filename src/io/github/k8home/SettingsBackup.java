@@ -36,7 +36,7 @@ import java.util.Set;
  */
 final class SettingsBackup {
     private static final String TAG = "K8SettingsBackup";
-    private static final String[] FILES = {ThemePrefs.FILE, "display", "shortcuts", "projection"};
+    private static final String[] FILES = {ThemePrefs.FILE, "display", "shortcuts", "projection", "vehicle_caps"};
     private static final String STATE = "backup_state";
     private static final String NAME = "theme-settings.json";
     private static final File NEMESIS_DIR = new File("/data/nemesis/logs/k8home.keys");

@@ -23,11 +23,11 @@ import android.widget.TextView;
  * K8 1.0.82: Zero-peek, fail-closed right-top banner restyle for the stock Ergo-Motion Seat OSD
  * (RightScreenHome SS_OSD_Window -> id/ergoseat_osd / id/ergoseat_osd_navi).
  *
- * - The stock window is covered by StockOsdVeil from before its first frame until its exit animation is over.
+ * - The stock window is kept hidden by StockOsdVeil, whether this banner works or not.
  * - Matches BluetoothConnectionNotice (Design C) right-top styling, 52px seat icon, heading, 4 mode pills
  *   (골반 · 허리 · 전신 · 꺼짐), and bottom 5s timer bar. Bottom guide line removed per user request (1.0.188).
  */
-final class ErgoSeatNotice implements StockOsdVeil.Owner {
+final class ErgoSeatNotice {
     private static final String SPLIT_PKG = "com.mobis.splitscreen.right";
     private static final long ERGO_DISPLAY_MS = 5000L;
     private static final String[] ITEM_IDS = { "tv_pelvic", "tv_lumbar", "tv_whole_body", "tv_ergo_off" };
@@ -51,24 +51,8 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
     private boolean lastLight;
 
     private final StockOsdVeil veil;
-    private int veilGen;
 
     ErgoSeatNotice(StockOsdVeil veil) { this.veil = veil; }
-
-    /** Before the stock popup is drawn: cover its window (see StockOsdVeil). */
-    void preHide(View window, String from, boolean showing) {
-        if (window == null) return;
-        int gen = veil.take(this, StockOsdVeil.ERGO, window, from, showing);
-        if (gen != 0) veilGen = gen;
-    }
-
-    /** Another stock popup, a priority screen or module off: no banner, stock window visible, now. */
-    void restoreStockNow(String reason) { clear(reason); }
-
-    @Override public void veilFailed() {
-        android.util.Log.i("CustomSplitNotice", "ergo osd visibility deadline expired");
-        dropCard();
-    }
 
     /** The mode SplitScreenViewErgoSeat.aa() is about to show (1..4). */
     void notePosition(int directSeatPos) {
@@ -79,16 +63,15 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
 
     void update(View window, int rightInset) {
         try { updateChecked(window, rightInset, 635, true); }
-        catch (RuntimeException | LinkageError failure) { reject(source, "error"); }
+        catch (RuntimeException | LinkageError failure) { reject("error"); }
     }
 
     private void updateChecked(View window, int rightInset, int requestedHeight, boolean requestedRounded) {
-        if (window == null) { clear("off"); return; }
+        if (window == null) { dropCard(); return; }
         ViewGroup next = findErgoRoot(window);
         if (next == null || !next.isShown()) {
             if (source != null && card != null) {
-                // The cover stays until RightSideOsd's ~200ms exit animation is over, unless a new popup takes it.
-                veil.leave(veilGen);
+                if (!card.isAttachedToWindow()) { dropCard(); return; } // nothing would run its exit
                 source = null;
                 lastSignature = "";
                 exiting = true;
@@ -99,15 +82,15 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
             }
             return;
         }
-        if (veil.isFailed(next)) return;
+        if (!veil.cardWanted(StockOsdVeil.ERGO)) return;
         ViewGroup parent = findOsdHost(window, next);
         int ready = hostState(window, parent);
-        if (ready < 0) { reject(next, "geometry"); return; }
-        if (ready == 0) return; // not laid out yet: stay covered, the 750ms deadline still applies
+        if (ready < 0) { reject("geometry"); return; }
+        if (ready == 0) return; // not laid out yet, next check
         boolean nextLight = resolveLight(next.getContext());
         int[] geometry = BluetoothConnectionNotice.bannerGeometry(
             new BluetoothConnectionNotice.Layout(rightInset, requestedHeight, requestedRounded, nextLight));
-        if (geometry == null) { reject(next, "layout"); return; }
+        if (geometry == null) { reject("layout"); return; }
 
         String titleText = readText(next, "ergo_title");
         if (titleText.isEmpty()) titleText = "에르고 모션 시트";
@@ -132,13 +115,12 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
             lastSignature = sig;
             timerStart = SystemClock.elapsedRealtime();
             applyPills(pillViews, labels, activeIdx, nextLight);
+            android.util.Log.i("CustomSplitNotice", "ergo osd changed mode=" + activeIdx + " pos=" + lastDirectSeatPos);
             card.invalidate();
             suppressIfDisplayed();
             return;
         }
-        if (!isDedicatedHost(parent, next)) { clear("sibling"); return; }
-        preHide(window, "attach", true);
-        if (!veil.owns(veilGen)) return;
+        if (!isDedicatedHost(parent, next)) { dropCard(); return; }
         dropCard();
         source = next;
         host = parent;
@@ -178,11 +160,11 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
         port = new BluetoothNoticeWindow(c);
         if (!port.attachPassive(shell, 1280 + geometry[0], attachY, width, height)) {
             android.util.Log.i("CustomSplitNotice", "ergo osd attach failed");
-            reject(next, "attach-failed");
+            reject("attach-failed");
             return;
         }
-        veil.attached(veilGen);
-        android.util.Log.i("CustomSplitNotice", "ergo osd attached mode=" + activeIdx + " y=" + attachY + " w=" + width + " h=" + height);
+        veil.attached(StockOsdVeil.ERGO);
+        android.util.Log.i("CustomSplitNotice", "ergo osd attached mode=" + activeIdx + " y=" + attachY + " w=" + width + " h=" + height + " pos=" + lastDirectSeatPos);
         card.setTranslationY(-height);
         card.animate().translationY(0).setDuration(220).start();
     }
@@ -193,13 +175,16 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
         return seatPositionToIndex(lastDirectSeatPos);
     }
 
-    /** Maps stock SplitScreenViewErgoSeat.mSeatPosition (1..4) -> pill index (0..3). */
+    /**
+     * Stock SplitScreenViewErgoSeat.mSeatPosition -> pill index. 1.0.88: stock gc() selects tv_ergo_off for 1, tv_pelvic for 2,
+     * tv_lumbar for 3 and tv_whole_body for 4 (RightScreenHome.odex); off is first, although it is the last label on screen.
+     */
     static int seatPositionToIndex(int mSeatPosition) {
         switch (mSeatPosition) {
-            case 1: return 0; // 골반
-            case 2: return 1; // 허리
-            case 3: return 2; // 전신
-            case 4: return 3; // 꺼짐
+            case 1: return 3; // 꺼짐
+            case 2: return 0; // 골반
+            case 3: return 1; // 허리
+            case 4: return 2; // 전신
             default: return -1;
         }
     }
@@ -244,7 +229,7 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
             @Override protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
                 BluetoothConnectionNotice.drawTimer(this, canvas, timerPaint, timerStart, ERGO_DISPLAY_MS, timerColor, timerRadius);
-                if (card == this && !rendered) { rendered = true; veil.drawn(veilGen); }
+                if (card == this && !rendered) { rendered = true; veil.drawn(StockOsdVeil.ERGO); }
                 if (timerStart > 0 && SystemClock.elapsedRealtime() - timerStart < ERGO_DISPLAY_MS + 120L) {
                     postInvalidateDelayed(60L);
                 }
@@ -467,28 +452,22 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
         return false;
     }
 
-    /**
-     * K8 1.0.86: a card that has not drawn yet is not a failure. Its window attaches only at the next frame, and the checks
-     * the hooks queued earlier run before that; treating it as lost uncovered the stock popup again and again.
-     */
+    /** A card that has not drawn yet is not lost: its window attaches only at the next frame (StockOsdVeil has the deadline). */
     private void suppressIfDisplayed() {
         if (card == null || host == null || source == null) return;
-        if (!isDedicatedHost(host, source)) { clear("sibling"); return; }
-        if (!rendered) { veil.keep(veilGen); return; }
-        if (!card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) {
-            clear("card-lost");
-            return;
-        }
-        veil.keep(veilGen);
-        veil.drawn(veilGen);
+        if (!isDedicatedHost(host, source)) { dropCard(); return; }
+        if (!rendered) return;
+        if (!card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) dropCard(); // built again
+        else veil.drawn(StockOsdVeil.ERGO); // shown again before this card had left: it is reused
     }
 
-    private void reject(ViewGroup view, String reason) {
+    /** No banner this time. The stock popup stays hidden: whether it shows is never decided here. */
+    private void reject(String reason) {
         dropCard();
-        veil.fail(this, veilGen, view, reason);
+        veil.failed(StockOsdVeil.ERGO, reason);
     }
 
-    private void dropCard() {
+    void dropCard() {
         if (card != null) {
             try { card.animate().cancel(); } catch (RuntimeException | LinkageError ignored) { }
         }
@@ -509,10 +488,5 @@ final class ErgoSeatNotice implements StockOsdVeil.Owner {
         timerStart = 0;
         rendered = false;
         exiting = false;
-    }
-
-    void clear(String reason) {
-        dropCard();
-        veil.release(veilGen, reason);
     }
 }

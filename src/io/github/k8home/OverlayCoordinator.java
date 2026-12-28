@@ -85,7 +85,14 @@ final class OverlayCoordinator {
         }
     };
 
+    private static volatile int cutoffSeq;
+    private static volatile long cutoffAt;
+
     static boolean isSafetyBlocked() { return safetyBlocked; }
+
+    /** 차단이 걸릴 때마다 바뀐다: 그 전에 읽은 "카메라 꺼짐"으로 새 차단을 풀지 않게 비교한다. */
+    static int cutoffSeq() { return cutoffSeq; }
+    static long cutoffAt() { return cutoffAt; }
 
     static boolean isCallActive() { return callActive; }
 
@@ -94,6 +101,8 @@ final class OverlayCoordinator {
      * 어떤 스레드에서 불러도 메인 스레드에서 실행된다.
      */
     static void onSafetyCutoff(final String reason) {
+        cutoffAt = android.os.SystemClock.elapsedRealtime();
+        cutoffSeq++;
         safetyBlocked = true;
         publishPriority(reason);
         Runnable task = new Runnable() {

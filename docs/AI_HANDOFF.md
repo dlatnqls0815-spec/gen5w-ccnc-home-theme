@@ -1,5 +1,63 @@
 # K8 Gen5W 홈
 
+## 1.0.203 (versionCode 432 · 분할 1.0.91) 내비 → 홈 전환 시 순정 분할 앱 지연 우회(`PanelQuickHide`) (2026-12-28, 커밋·푸시·테스트 프리릴리스 v1.0.203·USB 복사, PC·ARM 가상 차량 `D:\AVN5W-HMG` 검증, 실차 안 함)
+
+- **원인(ARM 가상 차량: 진짜 순정 분할 앱 + HMG-API 재현)**: `1.0.201` 은 홈에서 먼저 신호를 보냈지만, 분할 숨김(`updateViewLayout(alpha=0)`)이 여전히 `com.mobis.splitscreen.right` 메인 UI 스레드에서 돌았다. 홈 전환 직후 순정 분할 앱 메인 스레드가 `onActivityResume`·페이지 작업으로 바빠 숨김이 1.2~4.6초 늦게 화면에 닿았다.
+- **수정(분할 `PanelQuickHide.java` 신규, `PanelEdgeHandle.java`, `overlay.py`)**:
+  - `PanelQuickHide`: 전용 백그라운드 스레드(`k8-split-hide`, `THREAD_PRIORITY_URGENT_DISPLAY`)가 `io.github.k8home.SIDE_CLIMATE_RAIL` 을 직접 받아 `HOLD`/`LEAVE` 만료 또는 `OFF` 시점에 같은 프로세스의 `IWindowSession.relayout` 으로 분할·손잡이 창을 즉시 `alpha=0` + `FLAG_NOT_TOUCHABLE` 처리.
+  - 순정 메인 스레드가 직전에 시작한 프레임이 `alpha=1` 을 한 번 더 보낼 수 있으므로, UI 스레드가 해당 신호를 처리할 때까지(`applied.equals(received)`) `150ms` 간격(최대 24회) 재숨김.
+  - 복원 안전장치: 다시 보일 때(`a>0f`) `takeForced()` 로 `resend()`, 모듈 끄기 시 `unmask()` → `quick.release()` 로 즉시 원상 복구, `afterQuickHide` 로 경합 해소. `overlay.py` 에 `leavingHome()` 보호 및 이미 붙은 분할의 설정 응답 대기 `15초` 완화(`cover.attached()?15000L:3500L`) 추가.
+- **ARM 가상 차량(`D:\AVN5W-HMG`, 진짜 순정 분할 + HMG-API) 실측**:
+  - 내비 → 홈 잔류 시간(분할): 고치기 전(`1.0.200` 하단바) 중앙 `3300ms`·최대 `4614ms`, `1.0.201` 홈키 중앙 `1206ms`·최대 `1511ms`(하단바 최대 `1905ms`) → **`1.0.203` 홈키 6회 중앙 `0ms`·최대 `0ms`**, **하단바 유효 5회 중앙 `0ms`·최대 `183ms`(화면 한 장)**(첫 회차 `bar-0` 은 콜드스타트 지연으로 촬영 먼저 종료, 버튼 정상 확인). 전후 비교 사진 `D:\AVN5W-HMG\logs\cmp.png`.
+  - 되돌아오기 시험(`tools/hmg5w/check.py` `CHECK_OK`): 홈→내비 `0.4초`/`1.5초`/`3초` 빠른 복귀, 전환 중 홈 앱 `force-stop` 후 복귀, 밀어서 닫기, 밀어서 열기 모두 정상.
+  - 모듈 끄기/다시 켜기(`hmgapid disable/enable custom-split-main`): 끄면 순정 분할 창·손잡이 즉시 복구(`modoff-disabled.png`), 다시 켜면 커스텀 분할·하단바·공조바 정상 복귀(`modoff-reenabled3.png`).
+  - 비정상 종료 기록 1건(`1.0.203-home-0.txt`)은 가상 차량 통신 장치 부재로 인한 순정 `com.hkmc.system.app.OTAClient` 크래시(테마·분할 무관).
+- **1.0.202 포함 변경 (`TirePressure.java`, `StockBody.java`, `SettingsBackup.java`, `TpmsParserTest.java`, `test_v195_tires.py`)**:
+  - 정차 중 센서 잠듦(`0xFF`) 상태라도 살아 있는 `0x03A1` TPMS ECU(`TirePressure.isLive`)가 확인되면 공기압 칸(`–`)을 유지하고, `vehicle_caps` 설정을 `SettingsBackup` 백업 목록에 포함.
+- **PC 검수**: `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 276규칙 일치, `bar_guard` 32화면 기준값 일치, `k8_split/check_upstream` 16 + `K8_RESTORE_OK`, `k8_split/verify --self-test` 통과, `test_hmg_split` 58/58 통과, `test_*.py` 36/39 통과(`test_v190/191/192` 는 옛 `versionCode` 고정으로 전부터 실패), APK 서명 `1.0.202` 와 동일(`9B:C2:43:EC…A8:4C`), `drive-reports` 설정 없음 확인.
+- **산출물 (`wt/integrate-151/deliverables/검수전/`, 실차 미설치)**:
+  - `Gen5W-ccNC-Home-NEMESIS-1.0.203-USB.zip` (sha256 `7db90b36f7ac7108bc7411550cd149dcb00c1f88e618435df90f0a2ee53b75a4`, 분할 `1.0.91` 내장)
+  - `k8home-1.0.203.apk` (versionCode `432`, sha256 `c40cb2565625743918706412fbd6dd507391fe2ee1ca61eefae60d279b3a22ee`)
+  - 분할 모듈 `widgets-bench.zip` (`1.0.91`, sha256 `3f8692b45eeeb30df0a3cd961f2f34a03670af4df93aed9eda100242f451fa8c`)
+- **미확인**: 실차 전부(실제 주행 중 내비↔홈 전환·빠른 재진입·후방카메라·어라운드뷰·통화·공조 팝업·모듈 끄기·정차 중 TPMS 칸 유지). 설치 뒤 시동을 껐다 켜야 분할 `1.0.91` 이 적용된다.
+
+## 1.0.201 (versionCode 430 · 분할 1.0.90) 순정 내비 ↔ 홈 전환: 분할·하단바가 홈 위에 늦게까지 남던 문제 (2026-12-28, 미커밋, USB 복사 안 함, PC·Android 4.4 에뮬레이터만, 실차 안 함)
+
+- **실차 로그(1.0.195 까지, 내비→홈 54회)**: 홈이 앞에 온 뒤 하단바 +221ms(최대 770), 분할 +440ms(90% 750, 최대 1060) 남음. 홈→내비 65회: 하단바 서비스 시작 90% 370ms, 분할 칸 809ms(90% 1220).
+- **원인(분할)**: `updateViewLayout(alpha=0)` 은 다음 프레임에야 화면에 가는데, 같은 메시지에서 무거운 `detach()`(실차 0.5~1.1초)를 이어서 했다. 홈 쪽도 `stopService→onDestroy` 를 기다렸다.
+- **수정(분할 `overlay.py`)**: 먼저 투명, 300ms 뒤 정리(`releaseDue`). 카메라·화면 꺼짐·NEMESIS 관리자는 한 프레임 뒤 정리(`detachAfterFrame`, vsync 없으면 100ms). HOLD/LEAVE 는 정확한 시각에 끝냄(`phaseEnd`). 그 사이 순정이 스스로 닫아도 사용자 닫기로 저장하지 않음.
+- **수정(홈)**: `watchHomeDraw` — 홈 첫 그리기에 분할 LEAVE(90ms), 다음 프레임+50ms 에 하단바 종료. 미디어·앱스 바로가기는 막이 덮는 순간 분할을 보내고 하단바는 화면 준비까지 둔다. 방송은 `FLAG_RECEIVER_FOREGROUND`.
+- **수정(들어갈 때)**: 홈 `onPause` 에서 `CornerService.nudge()`(130ms), 홈 전용 억제 `homeSuppressUntil` 분리(홈을 떠나면 해제), 2D 지도 스냅샷은 onPause 뒤로, ⌂ 직후 재진입은 1초 동안 하단바 유지(`REENTRY_SETTLE_MS`).
+- **함께 고침**: 어라운드뷰 중 하단바를 0.8초마다 켜고 끄던 헛돌이(실차 25초에 약 30회). 어라운드뷰가 끝나도 안전 차단이 남아 분할이 순정으로 있을 수 있던 문제(`onSafetyCleared("camera-off")`, 방송·차단 직후 1.5초는 믿지 않음, 낡은 조회 결과는 버림).
+- **에뮬레이터 실측(중앙/최대, 분할 정리 0.8초 멈춤 흉내)**: 홈 뒤 분할 잔류 673/705 → 0/17ms, 바쁜 조건(신호 150ms 지연+부하 2) 928/946 → 93/106ms, 순정 하단줄 비침 6~8장 → 0장. 미디어 바로가기는 분할이 약 0.13초에 흐려짐. 물리 MAP → 하단바 1020/1182 → 944/979ms, 분할 1262/1434 → 1050/1084ms. 지도 카드 누름 → 내비는 977 → 927ms 로 큰 차이 없음(내비 앱이 뜨는 시간이 대부분).
+- **시험 도구**: `tools/emu_navi_home.py`(전환 실측), `tools/emu_navi_edge.py`(map·quick·media), `tools/k8_split/lab/nav/`(가짜 분할 + 진짜 `PanelEdgeHandle`). 사진 `private/emu/navi201/`. `overlay.py` 의 순서는 가짜 분할에 옮겨 시험한 것이고, 생성된 `StockPanelEntry` 자체는 순정 앱이 없어 에뮬레이터에서 못 돌린다.
+- **검사**: test_*.py 39개 중 36 통과(190·191·192 는 옛 버전 번호 고정으로 전부터 실패), bar_guard·c30·legacy_clamp·PanelRestore·PanelTransition 통과. `emu_osd_peek` 전 항목 통과(`다른 안내만` 은 첫 회 1번 실패 뒤 두 번 재실행 통과, 팝업 코드는 그대로). GPT 2회·제미나이 2회 검토 지적을 코드로 확인해 반영, 마지막 제미나이 검토 "없음". bar_guard 와 build_nemesis 를 동시에 돌리면 임시 파일이 겹쳐 실패한다.
+- **차 로그**: `K8Perf home back: start->resume …, ->drawn …, ->bar off …`.
+- **산출물**: `wt/integrate-151/deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.201-USB.zip`(sha256 `2c0c02891e10…`, 1.0.199·1.0.200 포함, 진단 전송 설정 없음).
+- **미확인**: 실차 전부(실제 순정 분할 창, 후방카메라·어라운드뷰 뒤 복귀). 설치 뒤 시동을 껐다 켜야 분할 수정이 적용된다.
+
+## 1.0.200 (versionCode 429 · 분할 1.0.89) 순정 팝업(에르고·공기청정·무중력)이 잠깐 튀어나오던 문제: 가림 구조를 '평소 닫힘'으로 뒤집음 (2026-12-28, 미커밋, USB 복사함(목록의 홈 테마 줄만 바꿈), PC·Android 4.4 에뮬레이터만, 실차 안 함)
+
+- **계속 재발한 이유**: `SS_OSD_Window` 를 평소 열어 두고 "우리 팝업 + 카드 정상 + 배너 허용" 일 때만 투명하게 했다. 하나만 어긋나도 순정이 통째로 보였다: ① `airAllowed=false`(통화·후방·시작 직후·홈 조회 1번 실패) ② 카드 첫 그림 750ms 초과 ③ 카드 창 거부·위치 불일치 ④ 창이 소프트웨어로 그려질 때(4.4 는 창 루트의 alpha 를 무시). GPT-6.3-Astra·Gemini 4 Neon 과 각각 두 번 의논했고 결론이 같았다.
+- **시험이 못 잡은 이유**: 옛 `emu_osd_peek.py` 는 alpha 숫자만 셌고 실제 화면을 보지 않았다. ④에서 숫자는 0/44 인데 화면에는 163장 나왔다. 시험 앱에 순정 배치(`split_osd_layout`: `osd_view` layerType=software, 옆 4px 그림)도 빠져 있었다.
+- **새 규칙(`StockOsdVeil`)**: 보일지는 창 내용만으로 정한다. 다른 순정 팝업일 때만 첫 프레임 전에 열고, 비었거나 우리 3종이면 닫는다. `osd_root`·`osd_parent`·`osd_view` 세 곳을 함께 투명하게. 매 프레임 직전 + handleShow/W 직후 + 0.25초마다 다시 정한다. 배너 코드는 결과만 알리고 창을 열 수 없다(`test_v196_osd_veil.py` 가 강제).
+- **순정으로 돌아가는 경우(이것뿐)**: 모듈 끔, 테마 홈 무응답 6번(약 3초), 모르는 창 배치, 서로 다른 팝업에서 카드가 3번 연속 실패(다음 시작 때까지).
+- **동작 변화**: 통화·후방카메라 중에는 배너도 순정 3종도 안 나온다(전에는 순정이 나왔음).
+- **함께 고침**: 바로 다시 뜬 팝업의 카드가 1.5초 뒤 한 번 더 만들어짐, 3종끼리 바뀔 때 카드 겹침, 차단 방송과 홈 조회가 겹치면 배너가 잠깐 다시 뜸, 붙기 전에 닫힌 카드가 남음, 644 폭 차량에서 공기청정 카드 거부. 공기청정 배치(`climate_osd`)는 다른 공조 문구도 담으므로 그 부분이 실제로 보일 때만 우리 것으로 본다.
+- **검사**: `emu_osd_peek.py` 새로 씀 — `lab/cam/PeekCam` 이 합성된 실제 화면을 8~15ms(최대 114ms)마다 읽는다. 27가지 상황 중 25가지에서 순정 0장(나머지 2가지는 모듈 끔·카드 3번 실패로 일부러 순정 복귀), 다른 순정 안내는 24~43ms 안에 보임. 1.0.88 이전 코드는 통화·후방 177장, 카드 지연 434장, 카드 거부 191장, 가속 없음 163장. 인자 없는 `test_*.py` 39개 중 36 통과(v190·191·192 는 전부터), bar_guard 32.
+- **차 로그**: `osd cover #N 종류 hidden= card=`, `osd cover end #N … card=drawn|none|failed`, `osd card first-frame`, `osd card failed`, `osd cover restored`. 순정이 보였다면 `hidden=false (이유)` 로 남는다.
+- **산출물**: `wt/integrate-151/deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.200-USB.zip`(sha256 `043d69ebeaf9…`, 1.0.199 에르고 단계 수정 포함, 진단 전송 설정 없음).
+- **미확인**: 실차 전부. 갖고 있는 마지막 차 로그는 테마 1.0.195(분할 1.0.85)라, 1.0.196 이후 버전이 차에서 어떻게 보였는지와 실차에서 ①~④ 중 무엇이 일어났는지는 모른다. 시험 앱은 순정을 흉내 낸 것이다. 설치 뒤 재시동 필요.
+
+## 1.0.199 (versionCode 428 · 분할 1.0.88) 에르고 모션 시트 알림이 한 단계씩 밀리던 문제 (2026-12-28, 미커밋, USB 복사 안 함, PC·Android 4.4 에뮬레이터만, 실차 안 함)
+
+- **증상(사용자, 실차)**: 끌 때 '꺼짐' 대신 '골반', 다시 누르면 하나씩 밀려 표시.
+- **원인**: `ErgoSeatNotice.seatPositionToIndex` 가 순정 `mSeatPosition` 을 1 골반·2 허리·3 전신·4 꺼짐으로 읽음. 순정 `a.d.gc()`(RightScreenHome.odex)는 **1 꺼짐·2 골반·3 허리·4 전신**(id 0x7f090219·216·217·218)을 켠다. `test_v188_fixes.py`·`test_v189_fixes.py` 와 시뮬레이터도 틀린 순서를 정답으로 두고 있었다.
+- **수정**: 짝을 순정대로. 로그에 `ergo osd attached … pos=N`, 떠 있는 채 바뀔 때 `ergo osd changed mode= pos=` 추가. 시험 앱(`OsdLab`)이 순정 표로 칸을 켜고 `ergo stock=` 을 남겨 비교할 수 있음. `EmuSimOverlay` 순정 주입 값도 맞춤.
+- **검사**: 시험 앱에서 새 팝업 8번·떠 있는 채 변경 4번 모두 순정과 같음(사진 `private/emu/ergo199/`), `emu_osd_peek.py` ergo 10·mix 10 노출 0(빌드와 겹친 첫 실행 1건은 끝 상태 시간 때문에 실패, 단독 재실행 통과), bar_guard 32, 서명 1.0.198 과 같음.
+- **산출물**: `wt/integrate-151/deliverables/검수전/Gen5W-ccNC-Home-NEMESIS-1.0.199-USB.zip`(sha256 `892cd5fc00ad…`, 진단 전송 설정 없음).
+- **미확인**: 실차. 설치 뒤 재시동 필요.
+
 ## 1.0.198 (versionCode 427 · 분할 1.0.87 그대로) 카플레이 통화가 끝난 뒤 '통화 중' 배너가 남던 문제(#38) (2026-12-28, 로컬 커밋만, 푸시·릴리스·USB 복사 안 함, PC·Android 4.4 에뮬레이터만, 실차 안 함)
 
 - **원인 1(순정, `HKMC_DiPO.odex` 디컴파일)**: `service.ar.a()`(updateCarPlayCallWidgetStatus)는 `i.f.a()`(블루투스 통화 중이고 카플레이 `getPhoneCall()!=1`)면 `com.hkmc.carplay.call.widgetupdate` 를 보내지 않고 "Not Send Call widget" 만 남긴다. 끊는 순간 HFP 통화가 덜 정리돼 있으면 종료 값 `3` 이 안 나온다. `callstatus` 방송은 이 조건과 무관하다: `com.daudio.app.dipo.callstatus` `status` 0(끝, `endCallProcess()` 에서만)·1·2.

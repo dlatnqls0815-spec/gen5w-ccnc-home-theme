@@ -57,7 +57,12 @@ public final class CornerService extends Service {
     private final Set<String> launchers = new HashSet<String>();
     private WindowManager windows;
     private WebView keys, mediaBox;
-    private boolean keysReady, mediaReady, attached, rearView;
+    private boolean keysReady, mediaReady, attached;
+    private volatile boolean rearView;
+    private volatile long rearAt;
+    /** 후진 방송이 실제 상태보다 먼저 올 수 있어, 방송 직후의 "카메라 꺼짐"은 믿지 않는다. */
+    private static final long REAR_SETTLE_MS = 1500L;
+    private volatile int rearSeq;   // 방송이 올 때마다 +1: 그 전에 시작한 조회 결과가 새 상태를 지우지 못하게 한다
     private volatile boolean running;
     private HandlerThread pollThread;
     private Handler pollWorker;
@@ -116,7 +121,10 @@ public final class CornerService extends Service {
             if (intent == null) return;
             String action = intent.getAction();
             if (StockNavigation.REARVIEW_ON.equals(action) || StockNavigation.REARVIEW_OFF.equals(action)) {
+                rearSeq++;
                 rearView = StockNavigation.REARVIEW_ON.equals(action);
+                if (rearView) rearAt = android.os.SystemClock.elapsedRealtime();
+                else scheduleSample(0L);   // 꺼지면 바로 확인해 하단바·분할을 되돌린다
                 if (rearView) detach();
                 return;
             }
@@ -207,9 +215,25 @@ public final class CornerService extends Service {
             } else {
                 steadyHomePolls = 0;
             }
+            // 1.0.201: 어라운드뷰는 REARVIEW_ON 방송 없이 지도 위에 뜬다. 모르고 하단바를 켜면 하단바가 바로 스스로 끝나 0.8초마다
+            // 켜고 끄기를 되풀이했다(실차 25초 동안 약 30회). 켜기 직전에만 실제 상태를 여기(배경)에서 본다.
+            final int rear = rearSeq;
+            final int cutoff = OverlayCoordinator.cutoffSeq();
+            final boolean rearSettled = android.os.SystemClock.elapsedRealtime()
+                - Math.max(rearAt, OverlayCoordinator.cutoffAt()) >= REAR_SETTLE_MS;
+            final boolean wasRear = rearView;
+            final boolean blocked = screen && OverlayCoordinator.isSafetyBlocked();
+            final boolean camera = (wasRear || blocked || (navBarOn && screen && !NavBarService.sessionActive && StockNavigation.MAP.equals(top)))
+                && StockRadio.rearViewOn(CornerService.this);
             handler.post(new Runnable() {
                 @Override public void run() {
-                    applyPollResult(cornersOn, navBarOn, top, screen);
+                    // 조회하는 사이 카메라·화면 꺼짐이 왔으면 이 결과는 낡았다(하단바를 카메라 위에 다시 띄울 수 있다).
+                    if (!running || rear != rearSeq || cutoff != OverlayCoordinator.cutoffSeq()) return;
+                    // 카메라가 꺼졌는데 안전 차단이 남으면 분할이 순정 화면으로 남는다(어라운드뷰는 끝났다는 방송이 없다).
+                    if (blocked && !camera && rearSettled) {
+                        OverlayCoordinator.onSafetyCleared("camera-off");
+                    }
+                    applyPollResult(cornersOn, navBarOn, top, screen, wasRear && rearSettled, camera);
                 }
             });
             long nextDelay = (NavBarService.sessionActive && !cornersOn) ? POLL_IDLE_MS
@@ -218,18 +242,30 @@ public final class CornerService extends Service {
         }
     };
 
-    private void applyPollResult(boolean cornersOn, boolean navBarOn, ComponentName top, boolean screen) {
+    /** 1.0.201: 홈을 떠나는 순간. 홈에서는 0.93초마다만 보므로 물리 MAP 버튼으로 내비를 열면 하단바가 늦었다. */
+    static void nudge() {
+        final CornerService svc = activeService;
+        if (svc == null || !svc.running || NavBarService.sessionActive) return;
+        svc.steadyHomePolls = 0;
+        svc.scheduleSample(130L);
+    }
+
+    private void applyPollResult(boolean cornersOn, boolean navBarOn, ComponentName top, boolean screen, boolean wasRear, boolean camera) {
         if (!running) return;
         // 1.0.186: REARVIEW_OFF 방송이 누락되어 rearView 플래그가 고착된 경우 실제 ModeManager 상태로 자동 복구한다.
-        if (rearView && !StockRadio.rearViewOn(this)) {
+        if (rearView && wasRear && !camera) {
             rearView = false;
+        }
+        if (camera || OverlayCoordinator.isSafetyBlocked()) {
+            if (attached) detach();
+            return;
         }
         // test65: ccNC 하단바는 테마에서 지도를 열 때만 켜져, MAP·NAV 버튼이나 공조 화면에서 내비로 돌아오면 없었다(실차).
         // 순정 지도가 앞인데 하단바가 꺼져 있으면 여기서 켠다.
         long nowMs = android.os.SystemClock.elapsedRealtime();
-        if (StockNavigation.MAP.equals(top) && !rearView && !NavBarService.sessionActive && screen
+        if (StockNavigation.MAP.equals(top) && !rearView && !camera && !NavBarService.sessionActive && screen
                 && navBarOn && nowMs >= navBarRetryAt
-                && nowMs >= NavBarService.suppressRestartUntil) {   // 일부러 끈 직후·붙이기 실패 반복이면 쉰다
+                && nowMs >= Math.max(NavBarService.suppressRestartUntil, NavBarService.homeSuppressUntil)) {   // 일부러 끈 직후·붙이기 실패 반복이면 쉰다
             navBarRetryAt = nowMs + NAV_BAR_RETRY_MS;
             Log.i(TAG, "map in front without nav bar: start it");
             try {

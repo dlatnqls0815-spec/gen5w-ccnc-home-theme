@@ -86,6 +86,28 @@ final class TirePressure {
     }
 
     /**
+     * 1.0.201: 순정 0x03A1 레코드에 실제 TPMS ECU 가 살아 있는지(주행 중 숫자이거나,
+     * 정차 중 센서 잠듦 0xFF + 살아 있는 CRC/카운터 + 정상 경고 바이트).
+     * 미장착 빈 슬롯(전부 0x00)이나 쓰레기(전부 0xFF·범위 밖 바이트)는 false.
+     */
+    static boolean isLive(byte[] b, int p) {
+        if (b == null || p < 0 || p + 8 > b.length) return false;
+        boolean hasPsi = false, hasFf = false;
+        for (int i = 0; i < 4; i++) {
+            int v = b[p + 4 + i] & 0xff;
+            if (v == 0xff) hasFf = true;
+            else if (v != 0) {
+                if (v < MIN_PSI || v > MAX_PSI) return false;
+                hasPsi = true;
+            }
+        }
+        if (hasPsi) return true;
+        if (!hasFf) return false;
+        if ((b[p + 3] & 0xff) == 0xff) return false;
+        return ((b[p] | b[p + 1] | b[p + 2]) & 0xff) != 0;
+    }
+
+    /**
      * 순정 묶음의 레코드 수로 차종을 가려 @hscan_mux 의 TPMS_01_200ms_1 번호를 고른다(펌웨어 CanGEN3*Message 변환표).
      * 표에 없는 10바이트 묶음은 예전처럼 하이브리드 번호, 이전 세대 묶음은 -1(mux 형식이 다르다).
      */

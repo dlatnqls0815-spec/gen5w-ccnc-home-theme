@@ -45,6 +45,7 @@ final class PanelEdgeHandle {
     private long start,duration;
     private float from;
     private boolean framePending, revealHandle, forceMaskButton;
+    final PanelQuickHide quick=new PanelQuickHide();
     static int resolvePhase(int phase,boolean blocked,boolean priority,Boolean navFg,
                             long awayMs,long elapsed,long duration){
         if(blocked)return OFF;
@@ -140,6 +141,7 @@ final class PanelEdgeHandle {
         if(forceMaskButton)buttonMasks.mask(scannedButtons,0f,true);
         else buttonMasks.mask(restore?null:scannedButtons,a,block);
         panelMasks.mask(restore?null:scannedPanels,a,block);
+        if(a>0f && quick.takeForced()){resend(scannedPanels);resend(scannedButtons);}
         if(!framePending && (phase==ENTER || phase==LEAVE) && elapsed<duration){
             framePending=true;
             android.view.Choreographer.getInstance().postFrameCallback(frame);
@@ -156,6 +158,20 @@ final class PanelEdgeHandle {
             applyFrame(nanos/1000000L);
         }
     };
+    private final Runnable afterQuickHide=new Runnable(){public void run(){
+        if(mod==null || !mod.enabled())unmask();
+        else applyFrame(SystemClock.uptimeMillis());
+    }};
+    void startQuickHide(Context c,String action){quick.start(c,action,ui,afterQuickHide);}
+    // The window manager still has alpha 0 from the direct hide while this side's copy never changed: send it once more.
+    private static void resend(List<View> list){
+        for(int i=0;i<list.size();i++){
+            View v=list.get(i);
+            if(v.getWindowToken()==null || !(v.getLayoutParams() instanceof WindowManager.LayoutParams))continue;
+            try{((WindowManager)v.getContext().getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(v,v.getLayoutParams());}
+            catch(RuntimeException ignored){}
+        }
+    }
     private static boolean needsRescan(List<View> list){
         if(list.isEmpty())return true;
         for(int i=0;i<list.size();i++)if(list.get(i).getWindowToken()==null)return true;
@@ -182,6 +198,10 @@ final class PanelEdgeHandle {
     }
     private void unmask(){
         cancelFrame();
+        if(quick.release()){
+            try{scanWindows(scannedButtons,scannedPanels);}catch(Exception ignored){}
+            resend(scannedPanels);resend(scannedButtons);
+        }
         phase=SHOWN;start=duration=0;from=0;revealHandle=false;forceMaskButton=false;
         scannedButtons.clear();scannedPanels.clear();
         buttonMasks.mask(null,1f,false);
@@ -202,6 +222,7 @@ final class PanelEdgeHandle {
                 View firstBtn = scannedButtons.isEmpty() ? null : scannedButtons.get(0);
                 FrameLayout current = firstBtn instanceof FrameLayout ? (FrameLayout) firstBtn : null;
                 View panel = scannedPanels.isEmpty() ? null : scannedPanels.get(0);
+                quick.publish(scannedPanels, scannedButtons);
                 applyFrame(SystemClock.uptimeMillis());
                 if (current != root) {
                     remove();

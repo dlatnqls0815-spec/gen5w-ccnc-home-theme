@@ -28,6 +28,8 @@ import k8lab.LabRes;
 public class i {
     private static final String P = "com.mobis.splitscreen.right";
     public static FrameLayout VM, VN, VO;
+    /** Lab: draw the window in software, where 4.4 ignores the alpha of the window root. */
+    public static boolean software;
     private static i current;
     private static Handler H;
     private static Context app;
@@ -49,12 +51,15 @@ public class i {
         VN = new FrameLayout(c); VN.setId(LabRes.id(P, "id", "osd_parent"));
         VO = new FrameLayout(c); VO.setId(LabRes.id(P, "id", "osd_view")); VO.setBackgroundColor(0xffcc2030); // stock: opaque 640x720 picture
         VM.addView(VN, new FrameLayout.LayoutParams(-1, -1));
+        VO.setLayerType(View.LAYER_TYPE_SOFTWARE, null); // split_osd_layout.xml: osd_view layerType=software
         VN.addView(VO, new FrameLayout.LayoutParams(640, -1));
+        View line = new View(c); line.setBackgroundColor(0xffcc2030); // stock: 4px edge picture beside osd_view
+        VN.addView(line, new FrameLayout.LayoutParams(4, -1));
         VM.setVisibility(View.GONE); VN.setVisibility(View.GONE); VO.setVisibility(View.GONE);
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(640, 720, 2046,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
+                | (software ? 0 : WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED), PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT; p.x = 1280; p.y = 0; p.setTitle("SS_OSD_Window");
         ((WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).addView(VM, p);
         VM.setVisibility(View.VISIBLE);

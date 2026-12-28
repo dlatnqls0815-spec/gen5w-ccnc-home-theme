@@ -205,7 +205,11 @@ public final class NavBarService extends Service {
         @Override public void run() { startEntryFadeIn(); }
     };
     private android.database.ContentObserver splitStatusObserver;
-    private static final long HOME_HANDOFF_MAX_MS = 550L;
+    /** 1.0.201: 정상 전환은 홈이 그려진 직후 끝난다(HomeActivity.watchHomeDraw). 이 값은 홈이 못 뜰 때의 상한이다(실차 홈 onResume 최대 0.9초). */
+    private static final long HOME_HANDOFF_MAX_MS = 1200L;
+    /** 홈을 그리기 시작해 화면에 나타날 때까지 분할이 흐려지는 시간. 신호가 이보다 늦게 가면 분할은 바로 숨는다(공유 시계). */
+    private static final long REENTRY_SETTLE_MS = 1000L;
+    private static final long HOME_SPLIT_FADE_MS = 90L;
     private final Runnable homeHandoffTimeout = new Runnable() {
         @Override public void run() {
             if (exitingToHome && !sessionEnded) {
@@ -332,6 +336,8 @@ public final class NavBarService extends Service {
     private boolean leftForOtherNaviActivity;   // 내비 안 다른 화면에 갔다가 지도로 돌아오는지
     /** CornerService 가 하단바를 다시 켜지 않을 때까지(일부러 끈 직후·붙이기 실패 반복). elapsedRealtime. */
     static volatile long suppressRestartUntil;
+    /** 1.0.201: 홈으로 돌아가는 중에만 거는 억제. 홈을 다시 떠나면(물리 MAP 버튼 등) 바로 풀어 하단바가 늦지 않게 한다. */
+    static volatile long homeSuppressUntil;
     private static int attachFailStreak;
     private int naviScreen = -1;
     private long searchSince;
@@ -727,6 +733,13 @@ public final class NavBarService extends Service {
                 detach("other navi activity");
                 leftForOtherNaviActivity = true;
             } else {
+                // 1.0.201: ⌂ 직후 다시 지도를 누르면 하단바가 붙은 채 새로 시작한다. 앞 화면을 아직 모르거나 떠나는 중인 홈이 보이는
+                // 동안 "내비를 떠났다"고 떼면 하단바가 깜빡였다 → 잠깐은 그대로 둔다(진짜 홈 복귀는 HomeActivity 가 알린다).
+                if (attached && now - searchSince < REENTRY_SETTLE_MS && (cachedForeground == null
+                        || getPackageName().equals(cachedForeground.getPackageName()))) {
+                    handler.postDelayed(this, FAST_POLL_MS);
+                    return;
+                }
                 // 물리 홈 버튼 등으로 테마 홈으로 바로 나가는 경우: 하단바가 홈 등장보다 먼저 사라지지 않도록 핸드오프(test165).
                 if (attached && cachedForeground != null && getPackageName().equals(cachedForeground.getPackageName())) {
                     beginExitToHome(HOME_HANDOFF_MAX_MS);
@@ -4364,7 +4377,7 @@ public final class NavBarService extends Service {
         cancelEntryFade();
         splitPhase(HOLD, rowParams == null ? 0f : rowParams.alpha, Math.max(150L, maxHoldMs));
         sessionActive = false;
-        suppressRestartUntil = Math.max(suppressRestartUntil, SystemClock.elapsedRealtime() + 1500);
+        homeSuppressUntil = Math.max(homeSuppressUntil, SystemClock.elapsedRealtime() + 1500);
         handler.removeCallbacks(poll);
         handler.removeCallbacks(deferredSplitClose);
         splitClosePending = false;
@@ -4431,6 +4444,12 @@ public final class NavBarService extends Service {
         return true;
     }
 
+    /** 1.0.201: 홈 첫 화면을 그리기 시작했다. 다른 프로세스인 분할은 신호가 가는 동안 홈이 다 그려지므로 지금 알린다(하단바는 아직 둔다). */
+    static void homeDrawing() {
+        NavBarService svc = activeService;
+        if (svc != null && !svc.sessionEnded && svc.exitingToHome && svc.navPhase == HOLD) svc.splitPhase(LEAVE, svc.navFrom, HOME_SPLIT_FADE_MS);
+    }
+
     /** HomeActivity playResumeAnim(또는 onPause)에서 호출: 홈 페이드인과 함께 하단바를 크로스페이드 후 종료한다. */
     static void completeHomeHandoff(final long fadeMs) {
         final NavBarService svc = activeService;
@@ -4441,6 +4460,9 @@ public final class NavBarService extends Service {
                 svc.handler.removeCallbacks(svc.homeHandoffTimeout);
                 if (fadeMs <= 0L || !svc.attached || svc.web == null || svc.rowParams == null || svc.windows == null) {
                     svc.endSession();
+                    // 앞 화면이 이미 바뀌었으니 되살림 억제(1.5초)를 더 끌 까닭이 없다: 바로 내비로 돌아가면 하단바가 늦었다.
+                    suppressRestartUntil = 0;
+                    homeSuppressUntil = SystemClock.elapsedRealtime() + 300;
                     return;
                 }
                 if (!svc.exitRunning) svc.startNavFade(true, fadeMs);
@@ -5023,6 +5045,7 @@ public final class NavBarService extends Service {
                     // Keep the cold-start gate closed while the navbar is enabled.
                     boolean managed = ThemePrefs.navBar(ctx);
                     ctx.getApplicationContext().sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL")
+                        .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                         .putExtra("rail", 0)
                         .putExtra("split_rail", cfgRail)
                         .putExtra("nav_phase", managed ? OFF : -1)
@@ -5530,6 +5553,7 @@ public final class NavBarService extends Service {
         if (rail == toldSplitRail && cfgRail == toldSplitConfigRail && phase == toldPhase && night == toldNight && start == toldStart) return;
         try {
             sendStickyBroadcast(new Intent("io.github.k8home.SIDE_CLIMATE_RAIL")
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("rail", rail)
                 .putExtra("split_rail", cfgRail)
                 .putExtra("nav_visible", phase != OFF && phase != PREPARE && phase != LEAVE)

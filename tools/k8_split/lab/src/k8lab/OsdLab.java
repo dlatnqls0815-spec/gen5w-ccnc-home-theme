@@ -18,8 +18,9 @@ final class OsdLab {
     private final LabContext c;
     private final Handler ui;
     private final com.mobis.splitscreen.right.a.d ergo = new com.mobis.splitscreen.right.a.d();
-    private final i air = new i(), seat = new i(), other = new i();
+    private final i air = new i(), seat = new i(), other = new i(), shared = new i();
     private final TextView airText;
+    private final TextView[] ergoItems = new TextView[4];   // 골반, 허리, 전신, 꺼짐
     static volatile int attached;
 
     OsdLab(LabContext c, Handler ui) {
@@ -30,13 +31,18 @@ final class OsdLab {
         air.setView(av);
         LinearLayout ev = new LinearLayout(c); ev.setOrientation(LinearLayout.VERTICAL); ev.setId(id("ergoseat_osd")); ev.setTag("managed");
         String[] ids = {"ergo_title", "tv_pelvic", "tv_lumbar", "tv_whole_body", "tv_ergo_off"}, ts = {"에르고 모션 시트", "골반", "허리", "전신", "꺼짐"};
-        for (int k = 0; k < ids.length; k++) { TextView t = text(ts[k]); t.setId(id(ids[k])); ev.addView(t, new LinearLayout.LayoutParams(-1, 90)); }
+        for (int k = 0; k < ids.length; k++) { TextView t = text(ts[k]); t.setId(id(ids[k])); if (k > 0) ergoItems[k - 1] = t; ev.addView(t, new LinearLayout.LayoutParams(-1, 90)); }
         ergo.osd.setView(ev);
         LinearLayout sv = new LinearLayout(c); sv.setId(id("seatposition_osd")); sv.setTag("managed");
         TextView st = text("운전자"); st.setId(id("sp_title")); sv.addView(st);
         View arrow = new View(c); arrow.setId(id("relaxation_tilt_up_arrow")); sv.addView(arrow, new LinearLayout.LayoutParams(20, 20));
         seat.setView(sv);
-        other.setView(text("다른 순정 안내"));
+        TextView ot = text("다른 순정 안내"); ot.setBackgroundColor(0xff20a040); // PeekCam: red = one of ours leaked, green = another stock popup
+        other.setView(ot);
+        // Another climate notice that carries the hidden air-cleaning part in the same view: must stay visible.
+        FrameLayout sh = new FrameLayout(c); sh.setBackgroundColor(0xff20a040); sh.addView(text("다른 공조 안내"));
+        FrameLayout part = new FrameLayout(c); part.setId(id("ui_climate_aircleaning_osd_system_ly")); part.setVisibility(View.GONE); sh.addView(part);
+        shared.setView(sh);
     }
     private static int id(String n) { return LabRes.id(P, "id", n); }
     private TextView text(String s) {
@@ -44,16 +50,25 @@ final class OsdLab {
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 36); return t;
     }
     private void open(String kind, int n) {
-        if ("ergo".equals(kind)) { ergo.mSeatPosition = 1 + n % 4; ergo.aa(); }
+        if ("ergo".equals(kind)) { 
+            // 순정 gc(): 1 꺼짐, 2 골반, 3 허리, 4 전신
+            ergo.mSeatPosition = 1 + n % 4;
+            int on = new int[] { 3, 0, 1, 2 }[n % 4];
+            for (int k = 0; k < 4; k++) ergoItems[k].setSelected(k == on);
+            Log.i(Cmd.T, "ergo stock=" + on + " pos=" + ergo.mSeatPosition);
+            ergo.aa();
+        }
         else if ("air".equals(kind)) { airText.setText(n % 2 == 0 ? "공기청정 모드를 켰습니다." : "공기청정 모드를 껐습니다."); air.show(0, 5000); }
         else if ("seat".equals(kind)) seat.show(0, 5000);
         else if ("other".equals(kind)) other.show(0, 5000);
+        else if ("shared".equals(kind)) shared.show(0, 5000);
         else if ("swap".equals(kind)) ergo.osd.W(other.getView());
+        else if ("again".equals(kind)) { ergo.osd.hide(1); ergo.aa(); } // gone at once and back before our 0.25s check
         else if ("skip".equals(kind)) air.skipped();
         else if ("prio".equals(kind)) { try { Cmd.run(c, "prio", "on"); } catch (Exception e) { Log.w(Cmd.T, "FAIL", e); } }
         else if ("raw".equals(kind)) air.d(0, 5000, false);
     }
-    private i of(String kind) { return "ergo".equals(kind) || "swap".equals(kind) || "prio".equals(kind) ? ergo.osd : "seat".equals(kind) ? seat : "other".equals(kind) ? other : air; }
+    private i of(String kind) { return "ergo".equals(kind) || "swap".equals(kind) || "again".equals(kind) || "prio".equals(kind) ? ergo.osd : "seat".equals(kind) ? seat : "other".equals(kind) ? other : "shared".equals(kind) ? shared : air; }
 
     /**
      * osd <kinds, "+" = follow-up without waiting for the first to leave> <repeat> <hold ms> <gap ms>

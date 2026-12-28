@@ -1,5 +1,5 @@
 """Unit tests for 1.0.188 (HMG split 1.0.82):
-1. ErgoSeatNotice zero-peek preHide + delayed exit restore + mSeatPosition direct mapping + bottom guide text removed.
+1. ErgoSeatNotice stock popup hidden by StockOsdVeil + mSeatPosition direct mapping + bottom guide text removed.
 2. BluetoothConnectionNotice bottom padding clearance (26px) above 6px timer bar.
 3. Home map swipe responsiveness (Map2dView.setSwipePaused, MapMotionView passive tap passthrough, HomeActivity INVISIBLE + 0ms pause, index.html quickSwipe).
 4. Home 2D map car icon size unified to stock ccNC home map (80px @ 1920x720, CAR_R=40f) across all 6 themes.
@@ -22,11 +22,11 @@ public final class V188FixTest {
     }
 
     public static void main(String[] args) {
-        // 1. Direct mSeatPosition (1..4) -> pill index (0..3)
-        check(ErgoSeatNotice.seatPositionToIndex(1) == 0, "pos 1 -> pelvic(0)");
-        check(ErgoSeatNotice.seatPositionToIndex(2) == 1, "pos 2 -> lumbar(1)");
-        check(ErgoSeatNotice.seatPositionToIndex(3) == 2, "pos 3 -> whole(2)");
-        check(ErgoSeatNotice.seatPositionToIndex(4) == 3, "pos 4 -> off(3)");
+        // 1. Direct mSeatPosition -> pill index (stock gc(): 1 off, 2 pelvic, 3 lumbar, 4 whole body)
+        check(ErgoSeatNotice.seatPositionToIndex(1) == 3, "pos 1 -> off(3)");
+        check(ErgoSeatNotice.seatPositionToIndex(2) == 0, "pos 2 -> pelvic(0)");
+        check(ErgoSeatNotice.seatPositionToIndex(3) == 1, "pos 3 -> lumbar(1)");
+        check(ErgoSeatNotice.seatPositionToIndex(4) == 2, "pos 4 -> whole(2)");
         check(ErgoSeatNotice.seatPositionToIndex(0) == -1, "pos 0 -> unknown");
         check(ErgoSeatNotice.seatPositionToIndex(99) == -1, "pos 99 -> unknown");
 
@@ -47,21 +47,17 @@ public final class V188FixTest {
 def main():
     # 1. Ergo & AirCleaning zero-peek & no bottom guide text
     ergo = (ROOT / "tools/k8_split/notice/ErgoSeatNotice.java").read_text(encoding="utf-8")
-    assert "void preHide(" in ergo, "ErgoSeatNotice missing preHide()"
-    assert "veil.leave(" in ergo, "ErgoSeatNotice missing delayed exit restore"
-    assert "void restoreStockNow(" in ergo, "ErgoSeatNotice missing restoreStockNow()"
+    assert "veil.cardWanted(StockOsdVeil.ERGO)" in ergo and "setAlpha(0f)" not in ergo, "the stock window belongs to StockOsdVeil"
     assert "guideView" not in ergo, "ErgoSeatNotice bottom guideView should be completely removed"
     assert "box.setPadding(26, 20, 26, 26);" in ergo, "ErgoSeatNotice missing 26px bottom padding"
 
     air = (ROOT / "tools/k8_split/notice/AirCleaningNotice.java").read_text(encoding="utf-8")
-    assert "void preHide(" in air, "AirCleaningNotice missing preHide()"
-    assert "veil.leave(" in air, "AirCleaningNotice missing delayed exit restore"
-    assert "void restoreStockNow(" in air, "AirCleaningNotice missing restoreStockNow()"
+    assert "veil.cardWanted(StockOsdVeil.AIR)" in air and "setAlpha(0f)" not in air, "the stock window belongs to StockOsdVeil"
     assert "ErgoSeatNotice.hostState(" in air, "AirCleaningNotice missing dedicated-host check"
 
     bridge = (ROOT / "tools/k8_split/notice/K8NoticeBridge.java").read_text(encoding="utf-8")
-    assert "installErgoHook(" in bridge and "ergo.preHide(w, from, showing)" in bridge, "K8NoticeBridge missing synchronous ergo preHide hook"
-    assert "installRightSideOsdHook(" in bridge and "air.preHide(w, from, showing)" in bridge and "handleShow" in bridge, "K8NoticeBridge missing synchronous RightSideOsd zero-peek hook (air+ergo)"
+    assert "installErgoHook(" in bridge and "osd.ergo.notePosition(" in bridge, "K8NoticeBridge missing synchronous ergo preHide hook"
+    assert "installRightSideOsdHook(" in bridge and "osd.cover(from)" in bridge and "handleShow" in bridge, "K8NoticeBridge missing synchronous RightSideOsd zero-peek hook (air+ergo)"
 
     bcn = (ROOT / "tools/k8_split/notice/BluetoothConnectionNotice.java").read_text(encoding="utf-8")
     assert "setPadding(26,20,26,26);" in bcn, "BluetoothConnectionNotice missing 26px bottom padding"

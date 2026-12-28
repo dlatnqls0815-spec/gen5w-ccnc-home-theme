@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Emulator lab only (never shipped): the real PanelEdgeHandle on a stand-in split window, driven by the theme's own broadcast. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.k8navlab" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <application android:label="K8 Nav Lab">
+        <service android:name="navlab.SplitStandIn" android:exported="true" />
+    </application>
+</manifest>

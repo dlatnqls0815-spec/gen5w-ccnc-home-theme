@@ -193,7 +193,7 @@ def test_wiring_and_navbar_touch():
     assert 'hex=" + CanDump.hexMasked(all)' in sb, "StockBody 비표준 TPMS hex 진단 누락"   # 1.0.196: 누적 주행거리를 가리고 남긴다
 
     cs = (SRC / "CornerService.java").read_text(encoding="utf-8")
-    assert "if (rearView && !StockRadio.rearViewOn(this))" in cs, "CornerService rearView 고착 복구 누락"
+    assert "if (rearView && wasRear && !camera)" in cs and "StockRadio.rearViewOn(CornerService.this)" in cs, "CornerService rearView 고착 복구 누락"
     print("  OK Manifest/PopupGuard/CustomShortcutReceiver HOME_BLOCK, navbar 터치, TPMS 모달, 24시간제, rearView 복구 확인")
 
 

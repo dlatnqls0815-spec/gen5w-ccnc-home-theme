@@ -22,7 +22,7 @@ import android.widget.TextView;
  * Zero-Gravity (Relaxation Comfort) OSD (RightScreenHome SS_OSD_Window ->
  * id/seatposition_osd / id/seatpositionosd_navi).
  */
-final class SeatPositionNotice implements StockOsdVeil.Owner {
+final class SeatPositionNotice {
     private static final String SPLIT_PKG = "com.mobis.splitscreen.right";
     private static final long DISPLAY_MS = 5000L;
 
@@ -43,44 +43,28 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
     private boolean lastLight;
 
     private final StockOsdVeil veil;
-    private int veilGen;
 
     SeatPositionNotice(StockOsdVeil veil) { this.veil = veil; }
 
-    /** Before the stock popup is drawn: cover its window (see StockOsdVeil). */
-    void preHide(View window, String from, boolean showing) {
-        if (window == null) return;
-        int gen = veil.take(this, StockOsdVeil.SEAT, window, from, showing);
-        if (gen != 0) veilGen = gen;
-        // The stock popup restarts its own 5s only when it is shown again (seat still moving), so the bar does too.
-        if (showing && card != null && !exiting && ("handleShow".equals(from) || "W".equals(from))) restartTimer();
-    }
+    /** The stock popup restarts its own 5s only when it is shown again (seat still moving), so the bar does too. */
+    void shownAgain() { if (card != null && !exiting) restartTimer(); }
 
     private void restartTimer() {
         timerStart = SystemClock.elapsedRealtime();
         card.invalidate();
     }
 
-    /** Another stock popup, a priority screen or module off: no banner, stock window visible, now. */
-    void restoreStockNow(String reason) { clear(reason); }
-
-    @Override public void veilFailed() {
-        android.util.Log.i("CustomSplitNotice", "seatpos osd visibility deadline expired");
-        dropCard();
-    }
-
     void update(View window, int rightInset) {
         try { updateChecked(window, rightInset, 635, true); }
-        catch (RuntimeException | LinkageError failure) { reject(source, "error"); }
+        catch (RuntimeException | LinkageError failure) { reject("error"); }
     }
 
     private void updateChecked(View window, int rightInset, int requestedHeight, boolean requestedRounded) {
-        if (window == null) { clear("off"); return; }
+        if (window == null) { dropCard(); return; }
         ViewGroup next = findSeatPosRoot(window);
         if (next == null || !next.isShown()) {
             if (source != null && card != null) {
-                // The cover stays until RightSideOsd's ~200ms exit animation is over, unless a new popup takes it.
-                veil.leave(veilGen);
+                if (!card.isAttachedToWindow()) { dropCard(); return; } // nothing would run its exit
                 source = null;
                 lastSignature = "";
                 exiting = true;
@@ -91,15 +75,15 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
             }
             return;
         }
-        if (veil.isFailed(next)) return;
+        if (!veil.cardWanted(StockOsdVeil.SEAT)) return;
         ViewGroup parent = ErgoSeatNotice.findOsdHost(window, next);
         int ready = ErgoSeatNotice.hostState(window, parent);
-        if (ready < 0) { reject(next, "geometry"); return; }
-        if (ready == 0) return; // not laid out yet: stay covered, the 750ms deadline still applies
+        if (ready < 0) { reject("geometry"); return; }
+        if (ready == 0) return; // not laid out yet, next check
         boolean nextLight = resolveLight(next.getContext());
         int[] geometry = BluetoothConnectionNotice.bannerGeometry(
             new BluetoothConnectionNotice.Layout(rightInset, requestedHeight, requestedRounded, nextLight));
-        if (geometry == null) { reject(next, "layout"); return; }
+        if (geometry == null) { reject("layout"); return; }
 
         String rawTitle = readText(next, "sp_title");
         String titleText = normalizeTitle(rawTitle);
@@ -117,9 +101,7 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
             return;
         }
 
-        if (!ErgoSeatNotice.isDedicatedHost(parent, next)) { clear("sibling"); return; }
-        preHide(window, "attach", true);
-        if (!veil.owns(veilGen)) return;
+        if (!ErgoSeatNotice.isDedicatedHost(parent, next)) { dropCard(); return; }
         dropCard();
         source = next;
         host = parent;
@@ -159,10 +141,10 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
         port = new BluetoothNoticeWindow(c);
         if (!port.attachPassive(shell, 1280 + geometry[0], attachY, width, height)) {
             android.util.Log.i("CustomSplitNotice", "seatpos osd attach failed");
-            reject(next, "attach-failed");
+            reject("attach-failed");
             return;
         }
-        veil.attached(veilGen);
+        veil.attached(StockOsdVeil.SEAT);
         android.util.Log.i("CustomSplitNotice", "seatpos osd attached title=" + titleText + " body=" + bodyText + " y=" + attachY + " w=" + width + " h=" + height);
         card.setTranslationY(-height);
         card.animate().translationY(0).setDuration(220).start();
@@ -219,7 +201,7 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
             @Override protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
                 BluetoothConnectionNotice.drawTimer(this, canvas, timerPaint, timerStart, DISPLAY_MS, timerColor, timerRadius);
-                if (card == this && !rendered) { rendered = true; veil.drawn(veilGen); }
+                if (card == this && !rendered) { rendered = true; veil.drawn(StockOsdVeil.SEAT); }
                 if (timerStart > 0 && SystemClock.elapsedRealtime() - timerStart < DISPLAY_MS + 120L) {
                     postInvalidateDelayed(60L);
                 }
@@ -335,28 +317,22 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
         return child == root;
     }
 
-    /**
-     * K8 1.0.86: a card that has not drawn yet is not a failure. Its window attaches only at the next frame, and the checks
-     * the hooks queued earlier run before that; treating it as lost uncovered the stock popup again and again.
-     */
+    /** A card that has not drawn yet is not lost: its window attaches only at the next frame (StockOsdVeil has the deadline). */
     private void suppressIfDisplayed() {
         if (card == null || host == null || source == null) return;
-        if (!ErgoSeatNotice.isDedicatedHost(host, source)) { clear("sibling"); return; }
-        if (!rendered) { veil.keep(veilGen); return; }
-        if (!card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) {
-            clear("card-lost");
-            return;
-        }
-        veil.keep(veilGen);
-        veil.drawn(veilGen);
+        if (!ErgoSeatNotice.isDedicatedHost(host, source)) { dropCard(); return; }
+        if (!rendered) return;
+        if (!card.isAttachedToWindow() || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0f) dropCard(); // built again
+        else veil.drawn(StockOsdVeil.SEAT); // shown again before this card had left: it is reused
     }
 
-    private void reject(ViewGroup view, String reason) {
+    /** No banner this time. The stock popup stays hidden: whether it shows is never decided here. */
+    private void reject(String reason) {
         dropCard();
-        veil.fail(this, veilGen, view, reason);
+        veil.failed(StockOsdVeil.SEAT, reason);
     }
 
-    private void dropCard() {
+    void dropCard() {
         if (card != null) {
             try { card.animate().cancel(); } catch (RuntimeException | LinkageError ignored) { }
         }
@@ -378,10 +354,5 @@ final class SeatPositionNotice implements StockOsdVeil.Owner {
         timerStart = 0;
         rendered = false;
         exiting = false;
-    }
-
-    void clear(String reason) {
-        dropCard();
-        veil.release(veilGen, reason);
     }
 }

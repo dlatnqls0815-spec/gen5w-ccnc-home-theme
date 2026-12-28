@@ -101,7 +101,7 @@ final class EmuSimOverlay {
         if (kind == null) return;
         if ("ergo".equals(kind)) {
             final int mode = intent.getIntExtra("mode", 1);
-            if (intent.getBooleanExtra("stock_inject", false) && tryInjectStockSeatStatus(21, mode)) {
+            if (intent.getBooleanExtra("stock_inject", false) && tryInjectStockSeatStatus(21, mode % 4 + 1)   /* 순정 값: 1 꺼짐, 2 골반, 3 허리, 4 전신 */) {
                 return;
             }
             ui.post(new Runnable() {
