@@ -20,6 +20,7 @@ Say ''
 Say '  =============================================' 'Cyan'
 Say "   K8 ccNC 홈 테마 한방 USB 만들기 ($Version)" 'Cyan'
 Say '   테마 + 분할 + 홈 지도를 USB 하나에 넣어요' 'Cyan'
+Say '   (NEMESIS 설치 차량 전용 · Windows PC용)' 'DarkCyan'
 Say '  =============================================' 'Cyan'
 Say ''
 
@@ -31,10 +32,16 @@ try {
     Say "  1/4  같은 폴더의 파일을 써요: $($zip.Name)" 'Green'
     $zipPath = $zip.FullName
   } else {
-    Say '  1/4  한방 파일을 인터넷에서 받는 중이에요 (약 170MB, 몇 분 걸려요)...' 'Yellow'
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Say '  1/4  한방 파일을 인터넷에서 받는 중이에요 (약 179MB, 진행률이 표시돼요)...' 'Yellow'
     $zipPath = Join-Path $env:TEMP $ZipName
-    Invoke-WebRequest -Uri $Url -OutFile $zipPath -UseBasicParsing
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curl) {
+      & $curl.Source -L --fail --progress-bar -o $zipPath $Url
+      if ($LASTEXITCODE -ne 0) { throw '다운로드에 실패했어요. 인터넷 연결을 확인한 뒤 다시 실행해 주세요.' }
+    } else {
+      [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+      Invoke-WebRequest -Uri $Url -OutFile $zipPath -UseBasicParsing
+    }
     Say '       받기 끝!' 'Green'
   }
 
@@ -56,7 +63,7 @@ try {
     Say ("  2/4  USB: {0}  {1}  {2}  남은 공간 {3:N0}MB" -f $d.DeviceID, $d.VolumeName, $fs, ($free / 1MB)) 'Green'
   }
   if ($fs -ne 'FAT32') {
-    Fail "이 USB 는 $fs 형식이에요. 차는 FAT32 만 읽어요. 탐색기에서 USB 오른쪽 클릭 → 포맷 → 파일 시스템 'FAT32' 로 포맷한 뒤 다시 실행하세요. (포맷하면 USB 안의 파일이 지워져요)"
+    Fail "이 USB 는 $fs 형식이에요. 차는 FAT32 만 읽어요. 32GB 이하 USB 를 쓰시거나(64GB 이상은 Windows 기본 포맷에 FAT32 가 안 떠요), 탐색기 포맷 또는 Rufus 같은 FAT32 포맷 도구로 포맷한 뒤 다시 실행하세요. (포맷하면 USB 안의 파일이 지워져요)"
     return
   }
   if ($free -lt 400MB) { Fail 'USB 남은 공간이 400MB 보다 적어요. 공간을 비우고 다시 실행하세요.'; return }
@@ -96,9 +103,9 @@ try {
   Say '   1. 차를 P 단에 두고 USB 를 꽂아요'
   Say '   2. NEMESIS → Package Store → USB'
   Say '   3. 88_ccNC_Theme 하나만 설치 (HMG-API 있는 차는 분할 위젯까지 자동, 1~2분)'
-  Say '   4. 시동을 껐다가 다시 켜요'
+  Say '   4. [USB 꽂은 채로] 시동을 껐다가 완전히 꺼진 뒤 다시 켜요' 'Yellow'
   Say '   5. 설정 → ccNC 테마 설정 → 홈·대기 화면 → 홈 카드 → 홈 지도 직접 그리기 켜기'
-  Say '      (공용 저장 완료가 표시될 때까지 USB를 꽂아 두세요)'
+  Say '   ★ "공용 저장 완료"가 뜰 때까지 USB 를 빼지 마세요! 완료 후 빼면 돼요.' 'Yellow'
   Say '  ---------------------------------------------' 'Cyan'
   Say '  PC 에서 USB 를 "안전하게 제거" 한 뒤 빼세요.' 'Yellow'
 } catch {
