@@ -54,6 +54,7 @@ public class HomeActivity extends Activity {
     static final String EXTRA_OPEN_APPS = "io.github.k8home.extra.OPEN_APPS";
     static final String EXTRA_OPEN_MEDIA = "io.github.k8home.extra.OPEN_MEDIA";
     static final String EXTRA_OPEN_MEDIA_HUB = "io.github.k8home.extra.OPEN_MEDIA_HUB";
+    static final String EXTRA_OPEN_MEDIA_BRIDGE = "io.github.k8home.extra.OPEN_MEDIA_BRIDGE";
     static final String EXTRA_OPEN_SETTINGS = "io.github.k8home.extra.OPEN_SETTINGS";
     /** 1.0.15: 순정 지도 위 퀵 컨트롤 손잡이(NavBarService). 홈을 퀵 컨트롤이 열린 채 띄우고, 닫으면 지도로 돌아간다. */
     static final String EXTRA_OPEN_QUICK = "io.github.k8home.extra.OPEN_QUICK";
@@ -177,6 +178,13 @@ public class HomeActivity extends Activity {
     private String tbtLogged = "";
     /** 1.0.66: 지금 시즌 테마(홈 2D 지도 색·차 표시). */
     private String homeSeason = "none";
+    private String homeBgMode = "dark";
+    /** 1.0.220: 내장 미디어 브리지 스테이지 뷰 (top-bar 와 detail-bottom-bar 사이). */
+    private io.github.k8home.bridge.ui.BridgeStageView bridgeStage;
+    private boolean bridgeStageInPage;
+    private boolean bridgeStageVisible;
+    private float bridgeTopFrac = 62f / 720f;
+    private float bridgeBottomFrac = 626f / 720f;
     private String alertLogged = "";
     private boolean emuFakeMap;
     private int[] emuTurns;
@@ -654,7 +662,7 @@ public class HomeActivity extends Activity {
     private VoiceMemos memos;
     private int unmutedVolume = -1;
     private boolean pendingHome;
-    private boolean pendingApps, pendingMedia, pendingMediaHub, pendingQuick, pendingSettings;
+    private boolean pendingApps, pendingMedia, pendingMediaHub, pendingMediaBridge, pendingQuick, pendingSettings;
     private String pendingMediaSource = "";
     private String pendingUsbAlbumKey = "", pendingUsbAlbumName = "";
     private final UsbMusicClient.StateListener usbClientListener = new UsbMusicClient.StateListener() {
@@ -1276,6 +1284,7 @@ public class HomeActivity extends Activity {
         pendingQuick = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaHub = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA_HUB, false);
+        pendingMediaBridge = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA_BRIDGE, false);
         pendingSettings = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_SETTINGS, false);
         pendingMediaSource = getIntent() != null ? getIntent().getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
@@ -1283,7 +1292,7 @@ public class HomeActivity extends Activity {
         if (pendingUsbAlbumKey == null) pendingUsbAlbumKey = "";
         pendingUsbAlbumName = getIntent() != null ? getIntent().getStringExtra(EXTRA_OPEN_USB_ALBUM_NAME) : null;
         if (pendingUsbAlbumName == null) pendingUsbAlbumName = "";
-        pendingHome = pendingApps || pendingQuick || pendingMedia || pendingMediaHub || pendingSettings
+        pendingHome = pendingApps || pendingQuick || pendingMedia || pendingMediaHub || pendingMediaBridge || pendingSettings
             || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty();
         shortcuts = getSharedPreferences("shortcuts", MODE_PRIVATE);
         MediaWork.HANDLER.post(new Runnable() {
@@ -1823,6 +1832,8 @@ public class HomeActivity extends Activity {
                 + javascriptString(pendingUsbAlbumKey) + "," + javascriptString(pendingUsbAlbumName) + ")";
         } else if (pendingSettings) {
             script = "window.K8Home.openSettings ? window.K8Home.openSettings() : window.K8Home.showPage('settings')";
+        } else if (pendingMediaBridge) {
+            script = "window.K8Home.openMediaBridge ? window.K8Home.openMediaBridge() : window.K8Home.openMediaHub()";
         } else if (pendingMediaHub) {
             script = "window.K8Home.openMediaHub ? window.K8Home.openMediaHub() : window.K8Home.openMedia()";
         } else if (pendingMedia) {
@@ -1835,6 +1846,7 @@ public class HomeActivity extends Activity {
         pendingQuick = false;
         pendingMedia = false;
         pendingMediaHub = false;
+        pendingMediaBridge = false;
         pendingSettings = false;
         pendingMediaSource = "";
         pendingUsbAlbumKey = "";
@@ -1862,6 +1874,7 @@ public class HomeActivity extends Activity {
     private boolean directTargetShown() {
         if (pendingApps) return webPage.startsWith("apps");
         if (pendingSettings) return "settings".equals(webPage);
+        if (pendingMediaBridge) return "mediabridge".equals(webPage);
         return "mediahub".equals(webPage) || (!pendingMediaHub && ("music".equals(webPage) || "radio".equals(webPage) || "nature".equals(webPage)));
     }
 
@@ -1957,6 +1970,7 @@ public class HomeActivity extends Activity {
         pendingQuick = intent != null && intent.getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaHub = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA_HUB, false);
+        pendingMediaBridge = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA_BRIDGE, false);
         pendingSettings = intent != null && intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false);
         pendingMediaSource = intent != null ? intent.getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
@@ -1965,14 +1979,14 @@ public class HomeActivity extends Activity {
         pendingUsbAlbumName = intent != null ? intent.getStringExtra(EXTRA_OPEN_USB_ALBUM_NAME) : null;
         if (pendingUsbAlbumName == null) pendingUsbAlbumName = "";
         // 미디어·앱스·설정으로 바로 갈 때: 지난번 홈의 지도가 먼저 비쳐 두 번 넘어가 보였다. 웹이 홈으로 돌아오면 다시 켠다(setMapLiveVisible).
-        if ((pendingMedia || pendingMediaHub || pendingSettings || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps
+        if ((pendingMedia || pendingMediaHub || pendingMediaBridge || pendingSettings || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty() || pendingApps
                 || pendingQuick) && mapSlot.getVisibility() == View.VISIBLE) {
             mapLiveVisible = false;
             cancelMapFade();
             mapSlot.setAlpha(0f);
             if (web != null && web.getWidth() > 0) mapSlot.setTranslationX(-(web.getWidth() + 200f));
         }
-        boolean direct = pendingMedia || pendingMediaHub || pendingSettings || pendingApps
+        boolean direct = pendingMedia || pendingMediaHub || pendingMediaBridge || pendingSettings || pendingApps
             || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty();
         if (direct && pageReady && !sHomeResumed && wasStopped && !directTargetShown()) showDirectCover();
         else hideDirectCover("not needed");
@@ -1987,6 +2001,7 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(runDeferredResumeSync);
         if (homeSwipe != null) homeSwipe.onPause();
         if (detailCover != null) detailCover.onPause();
+        if (bridgeStage != null) bridgeStage.onHostPause();
         hideDirectCover("paused");
         if (homeBody != null) homeBody.stop();
         Trace.put("홈 화면", "가려짐");
@@ -2030,6 +2045,7 @@ public class HomeActivity extends Activity {
         wasStopped = false;
         deferredResumeRan = false;
         if (homeSwipe != null) homeSwipe.onResume();
+        if (bridgeStage != null) bridgeStage.onHostResume();
         if (homeBodyActive && homeBody != null) homeBody.start();
         if (olderHome != null) {   // 첫 화면이 뜬 뒤 한가할 때 닫는다
             uiHandler.removeCallbacks(closeOlderHome);
@@ -4119,16 +4135,50 @@ public class HomeActivity extends Activity {
             setHomeMapLightMode(on, on);
         }
 
-        /** 1.0.46: 현재 시즌 테마(none/christmas/capybara/cheesecat/citypop)와 주간 톤을 홈 지도 오버레이에 연동한다. */
+        /** 1.0.46: 현재 시즌 테마(none/christmas/capybara/cheesecat/citypop/initiald)와 주간 톤을 홈 지도·미디어 브리지에 연동한다. */
         @JavascriptInterface public void setHomeThemeStyle(final String season, final boolean dayTone) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     if (isFinishing() || isDestroyed()) return;
                     if (mapMotion != null) mapMotion.setThemeStyle(season, dayTone);
                     homeSeason = season == null ? "none" : season;
+                    homeThemeDay = dayTone;
                     if (map2dView != null) map2dView.setTheme(homeSeason);
+                    if (bridgeStage != null) bridgeStage.applyTheme(homeSeason, homeThemeDay, homeBgMode);
                 }
             });
+        }
+
+        /** 1.0.220: 내장 미디어 브리지 스테이지 표시·위치·테마를 동기화한다. */
+        @JavascriptInterface public void setBridgeStageState(final boolean inPage, final boolean visible,
+                final String season, final boolean dayTone, final String bgMode,
+                final float topFrac, final float bottomFrac) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    homeSeason = season == null ? "none" : season;
+                    homeThemeDay = dayTone;
+                    homeBgMode = bgMode == null ? "dark" : bgMode;
+                    if (topFrac > 0.02f && topFrac < 0.30f) bridgeTopFrac = topFrac;
+                    if (bottomFrac > 0.65f && bottomFrac <= 1.0f) bridgeBottomFrac = bottomFrac;
+                    updateBridgeStage(inPage, visible);
+                }
+            });
+        }
+
+        /** 1.0.220: 미디어 브리지 내부 뒤로가기(폴더·검색)를 우선 처리한다. */
+        @JavascriptInterface public boolean bridgeStageBack() {
+            if (bridgeStage == null || !bridgeStageVisible) return false;
+            final boolean[] handled = { false };
+            final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (bridgeStage != null && bridgeStageVisible) handled[0] = bridgeStage.handleBack();
+                    latch.countDown();
+                }
+            });
+            try { latch.await(250L, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) { }
+            return handled[0];
         }
 
         /** test154: Chrome 30 WebView 오버로드 충돌을 피하기 위해 2인자 메서드를 분리한다. */
@@ -4147,6 +4197,7 @@ public class HomeActivity extends Activity {
                     }
                     if (map2dView != null) map2dView.setDay(wantLight);
                     if (mapOverspeed != null) mapOverspeed.setDayMode(wantLight);
+                    if (bridgeStage != null) bridgeStage.applyTheme(homeSeason, homeThemeDay, homeBgMode);
                     if (map2dShown()) syncHomeMapLight();
                 }
             });
@@ -5700,7 +5751,69 @@ public class HomeActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    private void ensureBridgeStage() {
+        if (bridgeStage != null || root == null) return;
+        bridgeStage = new io.github.k8home.bridge.ui.BridgeStageView(this,
+            new io.github.k8home.bridge.ui.BridgeStageView.HostCallbacks() {
+                @Override public void onToast(String msg) { toast(msg); }
+                @Override public void onOpenSplitSettings() {
+                    if (pageReady && web != null) {
+                        web.evaluateJavascript("window.K8Home && K8Home.showPage && K8Home.showPage('screenlayout')", null);
+                    }
+                }
+                @Override public void onExitToHub() {
+                    if (pageReady && web != null) {
+                        web.evaluateJavascript("window.K8Home && K8Home.openMediaHub && K8Home.openMediaHub()", null);
+                    }
+                }
+            });
+        bridgeStage.setVisibility(View.GONE);
+        int insertIdx = directCover != null ? root.indexOfChild(directCover) : -1;
+        FrameLayout.LayoutParams lp = computeBridgeStageParams();
+        if (insertIdx >= 0) root.addView(bridgeStage, insertIdx, lp);
+        else root.addView(bridgeStage, lp);
+        bridgeStage.applyTheme(homeSeason, homeThemeDay, homeBgMode);
+        if (activityResumed) bridgeStage.onHostResume();
+    }
+
+    private FrameLayout.LayoutParams computeBridgeStageParams() {
+        int rw = root != null && root.getWidth() > 0 ? root.getWidth() : 0;
+        int rh = root != null && root.getHeight() > 0 ? root.getHeight() : 0;
+        if (rw <= 0 || rh <= 0) {
+            android.graphics.Point sz = new android.graphics.Point();
+            getWindowManager().getDefaultDisplay().getRealSize(sz);
+            rw = sz.x > 0 ? sz.x : 1920;
+            rh = sz.y > 0 ? sz.y : 720;
+        }
+        int topPx = Math.round(rh * bridgeTopFrac);
+        int bottomPx = Math.round(rh * bridgeBottomFrac);
+        int h = Math.max(120, bottomPx - topPx);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(rw, h, android.view.Gravity.TOP | android.view.Gravity.LEFT);
+        lp.topMargin = topPx;
+        return lp;
+    }
+
+    private void updateBridgeStage(boolean inPage, boolean visible) {
+        bridgeStageInPage = inPage;
+        bridgeStageVisible = inPage && visible;
+        if (!inPage && bridgeStage == null) return;
+        if (inPage) ensureBridgeStage();
+        if (bridgeStage == null) return;
+        FrameLayout.LayoutParams target = computeBridgeStageParams();
+        android.view.ViewGroup.LayoutParams cur = bridgeStage.getLayoutParams();
+        if (!(cur instanceof FrameLayout.LayoutParams)
+                || cur.width != target.width || cur.height != target.height
+                || ((FrameLayout.LayoutParams) cur).topMargin != target.topMargin) {
+            bridgeStage.setLayoutParams(target);
+            bridgeStage.onStageResize(target.width, target.height);
+        }
+        bridgeStage.applyTheme(homeSeason, homeThemeDay, homeBgMode);
+        bridgeStage.setVisibility(bridgeStageVisible ? View.VISIBLE : View.GONE);
+        bridgeStage.setStageActive(bridgeStageVisible);
+    }
+
     @Override public void onBackPressed() {
+        if (bridgeStage != null && bridgeStageVisible && bridgeStage.handleBack()) return;
         if (pageReady) web.evaluateJavascript("window.K8Home.back()", null);
         else finish();
     }
@@ -5758,6 +5871,11 @@ public class HomeActivity extends Activity {
         if (emuSimOverlay != null) { emuSimOverlay.release(); emuSimOverlay = null; }
         if (StockRoute.gpsListener == map2dGps) StockRoute.gpsListener = null;
         if (map2dView != null) map2dView.release();
+        if (bridgeStage != null) {
+            bridgeStage.onHostDestroy();
+            root.removeView(bridgeStage);
+            bridgeStage = null;
+        }
         detachSplitMap();
         mapSlot.removeAllViews();
         splitSlot.removeAllViews();

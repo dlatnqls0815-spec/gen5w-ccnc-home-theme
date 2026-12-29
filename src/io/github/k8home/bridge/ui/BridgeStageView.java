@@ -1,0 +1,2947 @@
+package io.github.k8home.bridge.ui;
+
+import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.AdapterView;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import io.github.k8home.R;
+import io.github.k8home.bridge.core.ArtDecodePool;
+import io.github.k8home.bridge.core.BridgeModels;
+import io.github.k8home.bridge.core.K8LocalLyricsStore;
+import io.github.k8home.bridge.core.LrcParser;
+import io.github.k8home.bridge.net.CarBridgeContract;
+import io.github.k8home.bridge.net.CarBridgeService;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Embedded 3-pane ccNC Media Bridge stage hosted directly inside HomeActivity (no Activity launch,
+ * transparent root so index.html theme wallpaper shines through translucent themed surfaces).
+ *
+ * Java 8 / Android API 19 (KitKat) compatible, zero external dependencies.
+ */
+public final class BridgeStageView extends FrameLayout implements CarBridgeContract.Listener {
+    public interface HostCallbacks {
+        void onToast(String msg);
+        void onOpenSplitSettings();
+        void onExitToHub();
+    }
+
+    private static final int TAB_BROWSE = 0;
+    private static final int TAB_QUEUE = 1;
+    private static final int TAB_LYRICS = 2;
+    private static final int TAB_SEARCH = 3;
+
+    private static final String PREFS = "k8_bridge_stage_ui";
+    private static final String KEY_RECENT_SEARCH = "recent_searches";
+    private static final String STANDALONE_PKG = "io.github.k8mediabridge";
+    private static final String[] QUICK_QUERIES = {
+        "드라이브 팝송", "신나는 댄스", "최신 가요 TOP 100",
+        "재즈 카페", "비 오는 날 발라드", "90년대 명곡"
+    };
+
+    private final Context ctx;
+    private final HostCallbacks host;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private ArtDecodePool artPool;
+    private K8LocalLyricsStore localLyrics;
+
+    private CarBridgeContract.Actions service;
+    private boolean bound;
+    private boolean destroyed;
+    private boolean stageActive;
+    private boolean hostResumed = true;
+
+    private BridgeThemePalette palette;
+    private boolean compact8in;
+    private int stageWidth;
+    private int stageHeight;
+    private int currentTab = TAB_BROWSE;
+
+    private final List<BridgeModels.AppEntry> apps = new ArrayList<BridgeModels.AppEntry>();
+    private String selectedPkg = "";
+    private String lastAppsRailSig = "";
+    private String connectedDeviceName = "";
+
+    private final List<NavCrumb> browseStack = new ArrayList<NavCrumb>();
+    private final List<BridgeModels.BrowseItem> browseItems = new ArrayList<BridgeModels.BrowseItem>();
+    private final List<BridgeModels.BrowseFilter> browseFilters = new ArrayList<BridgeModels.BrowseFilter>();
+    private final List<BridgeModels.BrowseSection> browseSections = new ArrayList<BridgeModels.BrowseSection>();
+    private final List<ArtTarget> sectionArtTargets = new ArrayList<ArtTarget>();
+    private final List<TrackRowTarget> sectionTrackTargets = new ArrayList<TrackRowTarget>();
+    private boolean browseLoading;
+    private String browseError = "";
+
+    private BridgeModels.QueueList queueList =
+        new BridgeModels.QueueList("", -1L, Collections.<BridgeModels.QueueEntry>emptyList());
+    private BridgeModels.NowPlaying nowPlaying;
+    private long nowPlayingAnchorElapsed;
+    private boolean userSeeking;
+    private long pendingSeekTargetMs = -1L;
+    private long pendingSeekAnchorElapsed;
+    private long pendingSeekUntilElapsed;
+    private String pendingSeekTrackKey = "";
+
+    // Lyrics state
+    private String lyricsTrackKey = "";
+    private BridgeModels.LyricsResp currentLyrics;
+    private List<LrcParser.Line> parsedLrc = Collections.emptyList();
+    private boolean hasWordTimings;
+    private int activeLrcIdx = -1;
+    private BridgeKaraokeView activeKaraokeView;
+    private boolean lyricsLoading;
+    private int currentLyricsOffsetMs;
+    private boolean globalSyncMode = true;
+    private final Set<String> lyricsUpgradeTried = new HashSet<String>();
+
+    // Search state
+    private final List<BridgeModels.BrowseItem> searchResults = new ArrayList<BridgeModels.BrowseItem>();
+    private String lastSearchQuery = "";
+    private boolean searchLoading;
+    private String searchError = "";
+
+    // Layout root containers
+    private LinearLayout leftPane, centerPane, rightPane;
+    private View vDivider1, vDivider2, leftBottomDivider, centerTopDivider;
+
+    // Left rail views
+    private TextView brandLabel, connBadge, btnSettings;
+    private LinearLayout appListBox;
+
+    // Center pane views
+    private TextView tabBrowseLbl, tabQueueLbl, tabLyricsLbl, tabSearchLbl;
+    private View tabBrowseLine, tabQueueLine, tabLyricsLine, tabSearchLine;
+    private TextView btnRefresh;
+    private LinearLayout crumbBar;
+    private TextView btnBack, crumbTitle, crumbCount;
+    private HorizontalScrollView filterBar;
+    private LinearLayout filterChipBox;
+    private FrameLayout listContainer;
+    private ListView mainList;
+    private CenterListAdapter listAdapter;
+    private ScrollView sectionsScroll;
+    private LinearLayout sectionsBox;
+    private TextView emptyView;
+
+    // Lyrics tab views
+    private LinearLayout lyricsPane;
+    private FrameLayout lyricsStageBox;
+    private TextView lyricsSongTitle, lyricsSourceBadge, lyricsEmptyView, lyricsOffsetLbl;
+    private TextView btnSyncScope, btnSyncMinus, btnSyncPlus;
+    private ListView lyricsList;
+    private LyricsAdapter lyricsAdapter;
+    private ScrollView lyricsPlainScroll;
+    private TextView lyricsPlainText;
+
+    // Search tab views
+    private LinearLayout searchPane;
+    private EditText searchInput;
+    private TextView btnClearSearch, btnSearchGo, quickSearchHeader, recentSearchHeader;
+    private final List<TextView> quickChips = new ArrayList<TextView>();
+    private LinearLayout searchSuggestBox;
+    private FrameLayout searchResultsBox;
+    private ListView searchList;
+    private SearchResultsAdapter searchAdapter;
+    private TextView searchEmptyView;
+    private LinearLayout recentSearchBox;
+
+    // Right Now Playing views
+    private BridgeThemePalette.SlashView npSrcSlash;
+    private TextView npAppLabel, npDeviceLabel;
+    private FrameLayout heroArtFrame;
+    private ImageView heroArtImg;
+    private BridgeThemePalette.FallbackGlyphView heroArtFallback;
+    private BridgeThemePalette.CornerNotchView heroArtNotch;
+    private TextView npTitle, npArtist, npPos, npDur;
+    private BridgeKaraokeView npMiniLyric;
+    private SeekBar npSeek;
+    private ImageView btnPrev, btnPlay, btnNext;
+    private ImageView btnLike, btnShuffle, btnRepeat;
+    private TextView toastBanner;
+
+    private long lastDrawnPosSec = -1L;
+    private long lastDrawnDurSec = -1L;
+    private int lastDrawnSeekProg = -1;
+
+    private static final class NavCrumb {
+        final String parentId;
+        final String title;
+        NavCrumb(String parentId, String title) { this.parentId = parentId; this.title = title; }
+    }
+
+    private static final class ArtTarget {
+        final String hash;
+        final ImageView img;
+        final View fallback;
+        ArtTarget(String hash, ImageView img, View fallback) {
+            this.hash = hash;
+            this.img = img;
+            this.fallback = fallback;
+        }
+    }
+
+    private static final class TrackRowTarget {
+        final BridgeModels.BrowseItem item;
+        final View root;
+        final TextView title;
+        final TextView sub;
+        final TextView trailing;
+        final BridgeThemePalette.EqBarsView eq;
+        final String defaultTrailing;
+        TrackRowTarget(BridgeModels.BrowseItem item, View root, TextView title, TextView sub,
+                TextView trailing, BridgeThemePalette.EqBarsView eq, String defaultTrailing) {
+            this.item = item;
+            this.root = root;
+            this.title = title;
+            this.sub = sub;
+            this.trailing = trailing;
+            this.eq = eq;
+            this.defaultTrailing = defaultTrailing;
+        }
+    }
+
+    private final ArtDecodePool.Callback artDecodedCb = new ArtDecodePool.Callback() {
+        @Override public void onDecoded(String hash, Bitmap bmp) {
+            if (destroyed || bmp == null) return;
+            applyDecodedArt(hash, bmp);
+        }
+    };
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener offsetListener =
+        new SharedPreferences.OnSharedPreferenceChangeListener() {
+            @Override public void onSharedPreferenceChanged(SharedPreferences sp, String key) {
+                if (destroyed || localLyrics == null) return;
+                currentLyricsOffsetMs = localLyrics.getOffsetMs(lyricsTrackKey);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (destroyed) return;
+                        updateLyricsOffsetLabel();
+                        updateActiveLyricLine(true);
+                    }
+                });
+            }
+        };
+
+    private final ServiceConnection conn = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (destroyed) return;
+            if (binder instanceof CarBridgeContract.Actions) {
+                service = (CarBridgeContract.Actions) binder;
+                service.addListener(BridgeStageView.this);
+                syncFromService();
+                if (isActivelyVisible() && service.isConnected()) {
+                    service.sendControl("syncPos", "", 0L);
+                }
+            }
+        }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            service = null;
+            if (!destroyed) onConnectionChanged(false, CarBridgeContract.TRANSPORT_NONE, "");
+        }
+    };
+
+    private final Runnable progressTick = new Runnable() {
+        @Override public void run() {
+            if (!isActivelyVisible()) return;
+            updateSeekProgress();
+            updateActiveLyricLine(false);
+            if (nowPlaying != null && nowPlaying.playing) {
+                long delay;
+                if (hasWordTimings && !parsedLrc.isEmpty()) {
+                    long pos = currentPlaybackPosMs() + currentLyricsOffsetMs;
+                    boolean activeAnim = (currentTab == TAB_LYRICS && activeKaraokeView != null && activeKaraokeView.isAnimatingAt(pos))
+                        || (npMiniLyric != null && npMiniLyric.getVisibility() == View.VISIBLE && npMiniLyric.isAnimatingAt(pos));
+                    delay = activeAnim ? 33L : 120L;
+                } else if (currentTab == TAB_LYRICS && !parsedLrc.isEmpty()) {
+                    delay = 150L;
+                } else if (!parsedLrc.isEmpty()) {
+                    delay = 250L;
+                } else {
+                    delay = 1000L;
+                }
+                ui.postDelayed(this, delay);
+            }
+        }
+    };
+
+    private final Runnable hideToast = new Runnable() {
+        @Override public void run() {
+            if (toastBanner != null) toastBanner.setVisibility(View.GONE);
+        }
+    };
+
+    public BridgeStageView(Context ctx, HostCallbacks host) {
+        super(ctx);
+        this.ctx = ctx;
+        this.host = host;
+        this.palette = BridgeThemePalette.of("none", false, "");
+        this.artPool = new ArtDecodePool(4 * 1024 * 1024);
+        this.localLyrics = new K8LocalLyricsStore(ctx);
+        this.localLyrics.registerOffsetListener(offsetListener);
+
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        this.stageWidth = dm.widthPixels;
+        this.stageHeight = 564;
+        this.compact8in = dm.widthPixels < 1500;
+
+        setBackgroundColor(Color.TRANSPARENT);
+        buildHierarchy();
+        applyPaletteToViews();
+        startAndBindService();
+    }
+
+    // ── Public Host Lifecycle & Control API ───────────────────────────────────
+
+    public void setStageActive(boolean active) {
+        if (destroyed) return;
+        this.stageActive = active;
+        CarBridgeService.stageVisible = active && hostResumed;
+        if (active) {
+            startAndBindService();
+            if (service != null) {
+                syncFromService();
+                if (service.isConnected()) service.sendControl("syncPos", "", 0L);
+            }
+            scheduleProgressTick();
+        } else {
+            ui.removeCallbacks(progressTick);
+            hideKeyboard();
+        }
+    }
+
+    public void onHostResume() {
+        if (destroyed) return;
+        hostResumed = true;
+        CarBridgeService.stageVisible = stageActive;
+        if (stageActive) {
+            startAndBindService();
+            if (service != null) {
+                syncFromService();
+                if (service.isConnected()) service.sendControl("syncPos", "", 0L);
+            }
+            scheduleProgressTick();
+        }
+    }
+
+    public void onHostPause() {
+        hostResumed = false;
+        CarBridgeService.stageVisible = false;
+        ui.removeCallbacks(progressTick);
+        hideKeyboard();
+    }
+
+    public void onHostDestroy() {
+        if (destroyed) return;
+        destroyed = true;
+        stageActive = false;
+        hostResumed = false;
+        CarBridgeService.stageVisible = false;
+        ui.removeCallbacks(progressTick);
+        ui.removeCallbacks(hideToast);
+        if (service != null) {
+            service.removeListener(this);
+            service = null;
+        }
+        if (bound) {
+            try { ctx.unbindService(conn); } catch (RuntimeException ignored) { }
+            bound = false;
+        }
+        if (artPool != null) {
+            artPool.shutdown();
+            artPool = null;
+        }
+        if (localLyrics != null) {
+            localLyrics.unregisterOffsetListener(offsetListener);
+            localLyrics.shutdown();
+            localLyrics = null;
+        }
+    }
+
+    public boolean handleBack() {
+        if (currentTab == TAB_SEARCH && !lastSearchQuery.isEmpty()) {
+            clearSearchResults();
+            return true;
+        }
+        if (currentTab != TAB_BROWSE) {
+            switchTab(TAB_BROWSE);
+            return true;
+        }
+        if (browseStack.size() > 1) {
+            navigateUp();
+            return true;
+        }
+        if (!browseStack.isEmpty() && !browseStack.get(0).parentId.isEmpty()) {
+            openRootFor(selectedPkg);
+            return true;
+        }
+        return false;
+    }
+
+    public void applyTheme(String season, boolean dayTone, String bgMode) {
+        if (destroyed) return;
+        BridgeThemePalette next = BridgeThemePalette.of(season, dayTone, bgMode);
+        if (palette != null && palette.dayTone == next.dayTone
+                && palette.season.equals(next.season)
+                && palette.bgMode.equals(next.bgMode)) {
+            return;
+        }
+        this.palette = next;
+        applyPaletteToViews();
+    }
+
+    public void onStageResize(int w, int h) {
+        if (destroyed || w <= 0 || h <= 0) return;
+        boolean nextCompact = w < 1500;
+        boolean changed = (nextCompact != compact8in)
+            || Math.abs(w - stageWidth) >= 16
+            || Math.abs(h - stageHeight) >= 16;
+        stageWidth = w;
+        stageHeight = h;
+        compact8in = nextCompact;
+        if (!changed) return;
+
+        int leftW = compact8in ? 204 : 264;
+        int rightW = compact8in ? 360 : 488;
+        if (leftPane != null) {
+            ViewGroup.LayoutParams lp = leftPane.getLayoutParams();
+            if (lp != null) { lp.width = leftW; leftPane.setLayoutParams(lp); }
+        }
+        if (rightPane != null) {
+            ViewGroup.LayoutParams lp = rightPane.getLayoutParams();
+            if (lp != null) { lp.width = rightW; rightPane.setLayoutParams(lp); }
+            int hPad = compact8in ? 18 : 28;
+            int vPad = h <= 590 ? 10 : 18;
+            rightPane.setPadding(hPad, vPad, hPad, vPad);
+        }
+        if (centerPane != null) {
+            int cPadH = compact8in ? 16 : 26;
+            int cPadV = h <= 590 ? 10 : 16;
+            centerPane.setPadding(cPadH, cPadV, cPadH, cPadV);
+        }
+
+        boolean shortStage = h <= 590;
+        int artSize = shortStage ? (compact8in ? 102 : 118) : (compact8in ? 132 : 156);
+        if (heroArtFrame != null) {
+            ViewGroup.LayoutParams lp = heroArtFrame.getLayoutParams();
+            if (lp != null) { lp.width = artSize; lp.height = artSize; heroArtFrame.setLayoutParams(lp); }
+        }
+        if (npTitle != null) {
+            npTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact8in ? 21 : (shortStage ? 25 : 29));
+            ViewGroup.LayoutParams lp = npTitle.getLayoutParams();
+            if (lp != null) { lp.height = shortStage ? (compact8in ? 52 : 60) : (compact8in ? 62 : 76); npTitle.setLayoutParams(lp); }
+        }
+        if (npArtist != null) {
+            npArtist.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact8in ? 17 : 20);
+        }
+        if (npMiniLyric != null) {
+            ViewGroup.LayoutParams lp = npMiniLyric.getLayoutParams();
+            if (lp != null) { lp.height = shortStage ? (compact8in ? 52 : 58) : (compact8in ? 60 : 70); npMiniLyric.setLayoutParams(lp); }
+        }
+        int sideBtn = shortStage ? (compact8in ? 56 : 64) : (compact8in ? 62 : 72);
+        int mainBtn = shortStage ? (compact8in ? 68 : 78) : (compact8in ? 76 : 90);
+        resizeCircleBtn(btnPrev, sideBtn, shortStage ? 14 : 16);
+        resizeCircleBtn(btnPlay, mainBtn, shortStage ? 16 : 19);
+        resizeCircleBtn(btnNext, sideBtn, shortStage ? 14 : 16);
+
+        lastAppsRailSig = "";
+        renderAppsRail();
+        if (currentTab == TAB_BROWSE) refreshCenterList();
+        updateActiveLyricLine(true);
+    }
+
+    private void resizeCircleBtn(ImageView btn, int size, int pad) {
+        if (btn == null) return;
+        ViewGroup.LayoutParams lp = btn.getLayoutParams();
+        if (lp != null) {
+            lp.width = size;
+            lp.height = size;
+            btn.setLayoutParams(lp);
+        }
+        btn.setPadding(pad, pad, pad, pad);
+    }
+
+    private boolean isActivelyVisible() {
+        return !destroyed && stageActive && hostResumed;
+    }
+
+    // ── Service Binding ───────────────────────────────────────────────────────
+
+    private void startAndBindService() {
+        if (bound || destroyed) return;
+        Intent svc = new Intent(ctx, CarBridgeService.class);
+        try { ctx.startService(svc); } catch (RuntimeException ignored) { }
+        try {
+            bound = ctx.bindService(svc, conn, Context.BIND_AUTO_CREATE);
+        } catch (RuntimeException ignored) {
+            bound = false;
+        }
+    }
+
+    private void syncFromService() {
+        if (service == null) return;
+        onConnectionChanged(service.isConnected(), service.getTransport(), service.getDeviceName());
+        List<BridgeModels.AppEntry> a = service.getApps();
+        if (a != null && !a.isEmpty()) onAppsUpdated(a);
+        BridgeModels.NowPlaying np = service.getNowPlaying();
+        if (np != null) onNowPlaying(np);
+        BridgeModels.QueueList q = service.getQueue();
+        if (q != null) onQueueUpdated(q);
+    }
+
+    // ── View Hierarchy Construction ───────────────────────────────────────────
+
+    private void buildHierarchy() {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackgroundColor(Color.TRANSPARENT);
+
+        int leftW = compact8in ? 204 : 264;
+        int rightW = compact8in ? 360 : 488;
+
+        leftPane = buildLeftRail();
+        vDivider1 = new View(ctx);
+        centerPane = buildCenterPane();
+        vDivider2 = new View(ctx);
+        rightPane = buildRightPane();
+
+        row.addView(leftPane, new LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(vDivider1, new LinearLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(centerPane, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        row.addView(vDivider2, new LinearLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(rightPane, new LinearLayout.LayoutParams(rightW, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        toastBanner = makeText("", compact8in ? 18 : 20, palette.textPrimary, true);
+        toastBanner.setPadding(24, 12, 24, 12);
+        toastBanner.setVisibility(View.GONE);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        tlp.bottomMargin = 18;
+        addView(toastBanner, tlp);
+    }
+
+    private LinearLayout buildLeftRail() {
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, compact8in ? 14 : 18, 0, 0);
+
+        LinearLayout head = new LinearLayout(ctx);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(compact8in ? 20 : 28, 0, compact8in ? 14 : 18, compact8in ? 10 : 14);
+
+        brandLabel = makeText("미디어", compact8in ? 22 : 26, palette.textPrimary, true);
+        head.addView(brandLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        connBadge = makeText("● 대기", compact8in ? 14 : 17, palette.textMuted, true);
+        head.addView(connBadge);
+        col.addView(head, lpMatchWrap(0, 0, 0, 0));
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(false);
+        appListBox = new LinearLayout(ctx);
+        appListBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(appListBox, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        leftBottomDivider = new View(ctx);
+        col.addView(leftBottomDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        btnSettings = makeText("⚙  설정", compact8in ? 18 : 21, palette.textSecondary, true);
+        btnSettings.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        btnSettings.setPadding(compact8in ? 24 : 32, 0, compact8in ? 16 : 20, 0);
+        btnSettings.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { openSettingsDialog(); }
+        });
+        col.addView(btnSettings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, compact8in ? 58 : 66));
+
+        renderAppsRail();
+        return col;
+    }
+
+    private LinearLayout buildCenterPane() {
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int hPad = compact8in ? 16 : 26;
+        int vPad = stageHeight <= 590 ? 10 : 16;
+        col.setPadding(hPad, vPad, hPad, vPad);
+
+        LinearLayout topBar = new LinearLayout(ctx);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+
+        int tabH = compact8in ? 46 : 52;
+        topBar.addView(makeUnderlineTab("탐색", TAB_BROWSE, tabH), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
+        topBar.addView(makeUnderlineTab("대기열", TAB_QUEUE, tabH), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
+        topBar.addView(makeUnderlineTab("가사", TAB_LYRICS, tabH), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
+        topBar.addView(makeUnderlineTab("검색", TAB_SEARCH, tabH), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
+
+        topBar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        btnRefresh = makeText("↻ 새로고침", compact8in ? 16 : 19, palette.textSecondary, true);
+        btnRefresh.setGravity(Gravity.CENTER);
+        btnRefresh.setPadding(compact8in ? 14 : 18, 0, compact8in ? 14 : 18, 0);
+        btnRefresh.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { refreshCurrentView(); }
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, compact8in ? 40 : 44);
+        rlp.bottomMargin = 3;
+        topBar.addView(btnRefresh, rlp);
+
+        col.addView(topBar, lpMatchWrap(0, 0, 0, 0));
+
+        centerTopDivider = new View(ctx);
+        col.addView(centerTopDivider, lpMatchPx(1, 0, 0, 0, compact8in ? 8 : 12));
+
+        // Breadcrumb bar
+        crumbBar = new LinearLayout(ctx);
+        crumbBar.setOrientation(LinearLayout.HORIZONTAL);
+        crumbBar.setGravity(Gravity.CENTER_VERTICAL);
+        crumbBar.setVisibility(View.GONE);
+
+        btnBack = makeText("‹ 뒤로", compact8in ? 18 : 21, palette.textPrimary, true);
+        btnBack.setGravity(Gravity.CENTER);
+        btnBack.setPadding(16, 0, 18, 0);
+        btnBack.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { navigateUp(); }
+        });
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, compact8in ? 42 : 46);
+        blp.rightMargin = 12;
+        crumbBar.addView(btnBack, blp);
+
+        crumbTitle = makeText("", compact8in ? 20 : 23, palette.textPrimary, true);
+        crumbTitle.setSingleLine(true);
+        crumbTitle.setEllipsize(TextUtils.TruncateAt.END);
+        crumbBar.addView(crumbTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        crumbCount = makeText("", compact8in ? 16 : 19, palette.textMuted, false);
+        crumbBar.addView(crumbCount);
+        col.addView(crumbBar, lpMatchWrap(0, 0, 0, compact8in ? 8 : 10));
+
+        // Filter chips bar
+        filterBar = new HorizontalScrollView(ctx);
+        filterBar.setHorizontalScrollBarEnabled(false);
+        filterBar.setVisibility(View.GONE);
+        filterChipBox = new LinearLayout(ctx);
+        filterChipBox.setOrientation(LinearLayout.HORIZONTAL);
+        filterChipBox.setGravity(Gravity.CENTER_VERTICAL);
+        filterBar.addView(filterChipBox, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        col.addView(filterBar, lpMatchWrap(0, 0, 0, compact8in ? 10 : 12));
+
+        // Body stack
+        FrameLayout body = new FrameLayout(ctx);
+
+        listContainer = new FrameLayout(ctx);
+        listContainer.setPadding(1, 1, 1, 1);
+        mainList = new ListView(ctx);
+        mainList.setDividerHeight(1);
+        mainList.setSelector(android.R.color.transparent);
+        mainList.setCacheColorHint(0);
+        listAdapter = new CenterListAdapter();
+        mainList.setAdapter(listAdapter);
+        mainList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
+                onListItemClicked(pos);
+            }
+        });
+        listContainer.addView(mainList, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        body.addView(listContainer, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        sectionsScroll = new ScrollView(ctx);
+        sectionsScroll.setVerticalScrollBarEnabled(false);
+        sectionsScroll.setVisibility(View.GONE);
+        sectionsBox = new LinearLayout(ctx);
+        sectionsBox.setOrientation(LinearLayout.VERTICAL);
+        sectionsScroll.addView(sectionsBox, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.addView(sectionsScroll, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        emptyView = makeText("스마트폰에서 ccNC 미디어 브리지 앱을 켜면\n음악 목록과 대기열이 자동으로 나타납니다.",
+            compact8in ? 18 : 20, palette.textMuted, false);
+        emptyView.setGravity(Gravity.CENTER);
+        emptyView.setLineSpacing(6f, 1.15f);
+        emptyView.setPadding(24, 24, 24, 24);
+        body.addView(emptyView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        lyricsPane = buildLyricsPane();
+        lyricsPane.setVisibility(View.GONE);
+        body.addView(lyricsPane, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        searchPane = buildSearchPane();
+        searchPane.setVisibility(View.GONE);
+        body.addView(searchPane, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        col.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        updateTabStyles();
+        return col;
+    }
+
+    private View makeUnderlineTab(String label, final int tab, int height) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        int tabW = compact8in ? 92 : 116;
+
+        TextView tv = makeText(label, compact8in ? 20 : 24, palette.textMuted, false);
+        tv.setGravity(Gravity.CENTER);
+        box.addView(tv, new LinearLayout.LayoutParams(tabW, height - 3));
+
+        View line = new View(ctx);
+        box.addView(line, new LinearLayout.LayoutParams(tabW - 22, 3));
+
+        if (tab == TAB_BROWSE) { tabBrowseLbl = tv; tabBrowseLine = line; }
+        else if (tab == TAB_QUEUE) { tabQueueLbl = tv; tabQueueLine = line; }
+        else if (tab == TAB_LYRICS) { tabLyricsLbl = tv; tabLyricsLine = line; }
+        else { tabSearchLbl = tv; tabSearchLine = line; }
+
+        box.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { switchTab(tab); }
+        });
+        return box;
+    }
+
+    private LinearLayout buildLyricsPane() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        lyricsSongTitle = makeText("재생 중인 곡의 가사가 여기에 표시됩니다", compact8in ? 18 : 20, palette.textPrimary, true);
+        lyricsSongTitle.setSingleLine(true);
+        lyricsSongTitle.setEllipsize(TextUtils.TruncateAt.END);
+        hdr.addView(lyricsSongTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        lyricsSourceBadge = makeText("", compact8in ? 13 : 15, palette.accentText, false);
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sblp.leftMargin = 12;
+        hdr.addView(lyricsSourceBadge, sblp);
+        box.addView(hdr, lpMatchWrap(2, 0, 2, 8));
+
+        lyricsStageBox = new FrameLayout(ctx);
+        lyricsStageBox.setPadding(1, 1, 1, 1);
+
+        lyricsList = new ListView(ctx);
+        lyricsList.setDivider(null);
+        lyricsList.setSelector(android.R.color.transparent);
+        lyricsList.setCacheColorHint(0);
+        lyricsList.setPadding(20, 18, 20, 18);
+        lyricsList.setClipToPadding(false);
+        lyricsAdapter = new LyricsAdapter();
+        lyricsList.setAdapter(lyricsAdapter);
+        lyricsList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
+                if (pos < 0 || pos >= parsedLrc.size() || nowPlaying == null) return;
+                long target = Math.max(0L, parsedLrc.get(pos).timeMs - currentLyricsOffsetMs);
+                beginOptimisticSeek(target);
+                sendCtrl("seekTo", target);
+                showToast("가사 위치로 이동: " + BridgeThemePalette.formatDuration(target));
+            }
+        });
+        lyricsStageBox.addView(lyricsList, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        lyricsPlainScroll = new ScrollView(ctx);
+        lyricsPlainScroll.setVisibility(View.GONE);
+        lyricsPlainText = makeText("", compact8in ? 20 : 23, palette.textPrimary, false);
+        lyricsPlainText.setLineSpacing(10f, 1.25f);
+        lyricsPlainText.setPadding(26, 20, 26, 24);
+        lyricsPlainScroll.addView(lyricsPlainText, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        lyricsStageBox.addView(lyricsPlainScroll, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        lyricsEmptyView = makeText("재생 중인 곡이 없습니다.\n곡이 재생되면 K8 가사 캐시와 스마트폰에서 자동으로 가사를 불러옵니다.",
+            compact8in ? 18 : 20, palette.textMuted, false);
+        lyricsEmptyView.setGravity(Gravity.CENTER);
+        lyricsEmptyView.setLineSpacing(6f, 1.15f);
+        lyricsEmptyView.setPadding(24, 24, 24, 24);
+        lyricsStageBox.addView(lyricsEmptyView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        box.addView(lyricsStageBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Sync bar: [공통 싱크 / 이 곡만]  [-0.1초]  label(tap reset)  [+0.1초]
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+
+        btnSyncScope = makeText("공통 싱크", compact8in ? 16 : 18, palette.accentText, true);
+        btnSyncScope.setGravity(Gravity.CENTER);
+        btnSyncScope.setPadding(16, 0, 16, 0);
+        btnSyncScope.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                globalSyncMode = !globalSyncMode;
+                updateLyricsOffsetLabel();
+            }
+        });
+
+        btnSyncMinus = makeText("-0.1초", compact8in ? 16 : 18, palette.textPrimary, true);
+        btnSyncMinus.setGravity(Gravity.CENTER);
+        btnSyncMinus.setPadding(20, 0, 20, 0);
+        btnSyncMinus.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { shiftLyricsOffset(-100); }
+        });
+
+        lyricsOffsetLbl = makeText("공통 싱크: 0.0초 (누르면 초기화)", compact8in ? 15 : 17, palette.textMuted, false);
+        lyricsOffsetLbl.setGravity(Gravity.CENTER);
+        lyricsOffsetLbl.setSingleLine(true);
+        lyricsOffsetLbl.setEllipsize(TextUtils.TruncateAt.END);
+        lyricsOffsetLbl.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (localLyrics == null) return;
+                if (globalSyncMode) {
+                    localLyrics.setGlobalOffsetMs(0);
+                } else if (!lyricsTrackKey.isEmpty()) {
+                    localLyrics.setOffsetMs(lyricsTrackKey, 0);
+                }
+                currentLyricsOffsetMs = localLyrics.getOffsetMs(lyricsTrackKey);
+                updateLyricsOffsetLabel();
+                updateActiveLyricLine(true);
+            }
+        });
+
+        btnSyncPlus = makeText("+0.1초", compact8in ? 16 : 18, palette.textPrimary, true);
+        btnSyncPlus.setGravity(Gravity.CENTER);
+        btnSyncPlus.setPadding(20, 0, 20, 0);
+        btnSyncPlus.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { shiftLyricsOffset(100); }
+        });
+
+        int bh = compact8in ? 42 : 46;
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bh);
+        scLp.rightMargin = 8;
+        bar.addView(btnSyncScope, scLp);
+        bar.addView(btnSyncMinus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bh));
+        bar.addView(lyricsOffsetLbl, new LinearLayout.LayoutParams(0, bh, 1f));
+        bar.addView(btnSyncPlus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bh));
+        box.addView(bar, lpMatchWrap(0, 8, 0, 0));
+        updateLyricsOffsetLabel();
+        return box;
+    }
+
+    private LinearLayout buildSearchPane() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+
+        searchInput = new EditText(ctx);
+        searchInput.setTypeface(BridgeThemePalette.font(ctx, false));
+        searchInput.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact8in ? 19 : 22);
+        searchInput.setHint("가수명이나 곡명을 검색해 목록에서 고르세요");
+        searchInput.setSingleLine(true);
+        searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        searchInput.setPadding(16, 10, 16, 10);
+        searchInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_UP)) {
+                    submitSearch(searchInput.getText().toString());
+                    return true;
+                }
+                return false;
+            }
+        });
+        int barH = compact8in ? 50 : 56;
+        bar.addView(searchInput, new LinearLayout.LayoutParams(0, barH, 1f));
+
+        btnClearSearch = makeText("✕", compact8in ? 18 : 20, palette.textMuted, true);
+        btnClearSearch.setGravity(Gravity.CENTER);
+        btnClearSearch.setVisibility(View.GONE);
+        btnClearSearch.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { clearSearchResults(); }
+        });
+        LinearLayout.LayoutParams clrLp = new LinearLayout.LayoutParams(compact8in ? 48 : 54, barH);
+        clrLp.leftMargin = 8;
+        bar.addView(btnClearSearch, clrLp);
+
+        btnSearchGo = makeText("검색", compact8in ? 18 : 20, palette.accentText, true);
+        btnSearchGo.setGravity(Gravity.CENTER);
+        btnSearchGo.setPadding(24, 0, 24, 0);
+        btnSearchGo.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { submitSearch(searchInput.getText().toString()); }
+        });
+        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, barH);
+        goLp.leftMargin = 8;
+        bar.addView(btnSearchGo, goLp);
+        box.addView(bar, lpMatchWrap(0, 2, 0, 12));
+
+        FrameLayout searchBody = new FrameLayout(ctx);
+
+        searchSuggestBox = new LinearLayout(ctx);
+        searchSuggestBox.setOrientation(LinearLayout.VERTICAL);
+        quickSearchHeader = makeText("빠른 검색", compact8in ? 16 : 18, palette.textMuted, false);
+        searchSuggestBox.addView(quickSearchHeader, lpMatchWrap(2, 0, 0, 8));
+
+        LinearLayout quickRow1 = new LinearLayout(ctx);
+        quickRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout quickRow2 = new LinearLayout(ctx);
+        quickRow2.setOrientation(LinearLayout.HORIZONTAL);
+        quickChips.clear();
+        for (int i = 0; i < QUICK_QUERIES.length; i++) {
+            final String q = QUICK_QUERIES[i];
+            TextView chip = makeText(q, compact8in ? 16 : 19, palette.textPrimary, false);
+            chip.setGravity(Gravity.CENTER);
+            chip.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    searchInput.setText(q);
+                    submitSearch(q);
+                }
+            });
+            quickChips.add(chip);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, compact8in ? 46 : 52, 1f);
+            if (i % 3 != 0) clp.leftMargin = 10;
+            (i < 3 ? quickRow1 : quickRow2).addView(chip, clp);
+        }
+        searchSuggestBox.addView(quickRow1, lpMatchWrap(0, 0, 0, 8));
+        searchSuggestBox.addView(quickRow2, lpMatchWrap(0, 0, 0, 14));
+
+        recentSearchHeader = makeText("최근 검색", compact8in ? 16 : 18, palette.textMuted, false);
+        searchSuggestBox.addView(recentSearchHeader, lpMatchWrap(2, 0, 0, 8));
+        recentSearchBox = new LinearLayout(ctx);
+        recentSearchBox.setOrientation(LinearLayout.VERTICAL);
+        searchSuggestBox.addView(recentSearchBox, lpMatchWrap(0, 0, 0, 0));
+        searchBody.addView(searchSuggestBox, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        searchResultsBox = new FrameLayout(ctx);
+        searchResultsBox.setPadding(1, 1, 1, 1);
+        searchResultsBox.setVisibility(View.GONE);
+
+        searchList = new ListView(ctx);
+        searchList.setDividerHeight(1);
+        searchList.setSelector(android.R.color.transparent);
+        searchList.setCacheColorHint(0);
+        searchAdapter = new SearchResultsAdapter();
+        searchList.setAdapter(searchAdapter);
+        searchList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
+                if (pos < 0 || pos >= searchResults.size()) return;
+                BridgeModels.BrowseItem item = searchResults.get(pos);
+                if (item.browsable && !item.playable) {
+                    currentTab = TAB_BROWSE;
+                    updateTabStyles();
+                    searchPane.setVisibility(View.GONE);
+                    navigateInto(item);
+                } else {
+                    onBrowseItemTapped(item);
+                }
+            }
+        });
+        searchResultsBox.addView(searchList, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        searchEmptyView = makeText("", compact8in ? 18 : 20, palette.textMuted, false);
+        searchEmptyView.setGravity(Gravity.CENTER);
+        searchEmptyView.setPadding(24, 24, 24, 24);
+        searchEmptyView.setVisibility(View.GONE);
+        searchResultsBox.addView(searchEmptyView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        searchBody.addView(searchResultsBox, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        box.addView(searchBody, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        renderRecentSearches();
+        return box;
+    }
+
+    private LinearLayout buildRightPane() {
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        boolean shortStage = stageHeight <= 590;
+        int hPad = compact8in ? 18 : 28;
+        int vPad = shortStage ? 10 : 18;
+        col.setPadding(hPad, vPad, hPad, vPad);
+
+        // Source header: / 앱 이름 ... 기기명
+        LinearLayout top = new LinearLayout(ctx);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        npSrcSlash = new BridgeThemePalette.SlashView(ctx, palette.accent);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(9, 16);
+        slp.rightMargin = 8;
+        top.addView(npSrcSlash, slp);
+
+        npAppLabel = makeText("현재 재생 없음", compact8in ? 16 : 19, palette.accentMuted, true);
+        npAppLabel.setSingleLine(true);
+        npAppLabel.setEllipsize(TextUtils.TruncateAt.END);
+        top.addView(npAppLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        npDeviceLabel = makeText("", compact8in ? 14 : 16, palette.textMuted, false);
+        npDeviceLabel.setSingleLine(true);
+        npDeviceLabel.setEllipsize(TextUtils.TruncateAt.END);
+        top.addView(npDeviceLabel);
+        col.addView(top, lpMatchWrap(0, 0, 0, 6));
+
+        // Hero album art
+        int artSize = shortStage ? (compact8in ? 102 : 118) : (compact8in ? 132 : 156);
+        heroArtFrame = new FrameLayout(ctx);
+        heroArtFrame.setPadding(1, 1, 1, 1);
+
+        heroArtFallback = new BridgeThemePalette.FallbackGlyphView(
+            ctx, BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC, palette.textDim);
+        heroArtFrame.addView(heroArtFallback, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        heroArtImg = new ImageView(ctx);
+        heroArtImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        heroArtImg.setVisibility(View.GONE);
+        heroArtFrame.addView(heroArtImg, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        heroArtNotch = new BridgeThemePalette.CornerNotchView(ctx, palette.accent);
+        heroArtFrame.addView(heroArtNotch, new FrameLayout.LayoutParams(
+            compact8in ? 16 : 20, compact8in ? 24 : 30, Gravity.TOP | Gravity.LEFT));
+        col.addView(heroArtFrame, new LinearLayout.LayoutParams(artSize, artSize));
+
+        // Flexible spacer
+        col.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+
+        // Track title (fixed 2-line box)
+        npTitle = makeText("재생 중인 곡이 없습니다", compact8in ? 21 : 25, palette.textPrimary, true);
+        npTitle.setGravity(Gravity.CENTER);
+        npTitle.setMaxLines(2);
+        npTitle.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(npTitle, lpMatchPx(shortStage ? (compact8in ? 52 : 60) : (compact8in ? 62 : 76), 0, 2, 0, 2));
+
+        npArtist = makeText("왼쪽에서 음악을 선택해 주세요", compact8in ? 17 : 20, palette.textSecondary, false);
+        npArtist.setGravity(Gravity.CENTER);
+        npArtist.setSingleLine(true);
+        npArtist.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(npArtist, lpMatchWrap(0, 0, 0, 4));
+
+        // Fixed 2-row BridgeKaraokeView mini lyric
+        npMiniLyric = new BridgeKaraokeView(ctx);
+        npMiniLyric.setPaddingPx(6, 2);
+        npMiniLyric.setMaxRows(2);
+        npMiniLyric.setVisibility(View.INVISIBLE);
+        npMiniLyric.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { switchTab(TAB_LYRICS); }
+        });
+        col.addView(npMiniLyric, lpMatchPx(shortStage ? (compact8in ? 52 : 58) : (compact8in ? 60 : 70), 2, 0, 2, 4));
+
+        // Custom SeekBar with 2.2s optimistic seek hold
+        npSeek = new SeekBar(ctx);
+        npSeek.setMax(1000);
+        npSeek.setPadding(10, 10, 10, 10);
+        npSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser && nowPlaying != null && nowPlaying.durMs > 0L) {
+                    long target = (nowPlaying.durMs * progress) / 1000L;
+                    npPos.setText(BridgeThemePalette.formatDuration(target));
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { userSeeking = true; }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                userSeeking = false;
+                if (service != null && nowPlaying != null && nowPlaying.durMs > 0L) {
+                    long target = (nowPlaying.durMs * seekBar.getProgress()) / 1000L;
+                    beginOptimisticSeek(target);
+                    service.sendControl("seekTo", nowPlaying.pkg, target);
+                }
+            }
+        });
+        col.addView(npSeek, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 36));
+
+        LinearLayout times = new LinearLayout(ctx);
+        times.setOrientation(LinearLayout.HORIZONTAL);
+        npPos = makeText("0:00", compact8in ? 15 : 17, palette.textMuted, false);
+        npDur = makeText("0:00", compact8in ? 15 : 17, palette.textMuted, false);
+        npDur.setGravity(Gravity.RIGHT);
+        times.addView(npPos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        times.addView(npDur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(times, lpMatchWrap(4, 0, 4, 8));
+
+        // Circular transport buttons (mb_ic_ctrl_prev / play / pause / next)
+        LinearLayout ctrls = new LinearLayout(ctx);
+        ctrls.setOrientation(LinearLayout.HORIZONTAL);
+        ctrls.setGravity(Gravity.CENTER);
+
+        int sideBtn = shortStage ? (compact8in ? 56 : 64) : (compact8in ? 62 : 72);
+        int mainBtn = shortStage ? (compact8in ? 68 : 78) : (compact8in ? 76 : 90);
+        int sidePad = shortStage ? 14 : 16;
+        int mainPad = shortStage ? 16 : 19;
+
+        btnPrev = makeCircleCtrlBtn(R.drawable.mb_ic_ctrl_prev, sidePad, "이전 곡", new OnClickListener() {
+            @Override public void onClick(View v) { sendCtrl("prev", 0L); }
+        });
+        btnPlay = makeCircleCtrlBtn(R.drawable.mb_ic_ctrl_play, mainPad, "재생 또는 일시정지", new OnClickListener() {
+            @Override public void onClick(View v) { sendCtrl("toggle", 0L); }
+        });
+        btnNext = makeCircleCtrlBtn(R.drawable.mb_ic_ctrl_next, sidePad, "다음 곡", new OnClickListener() {
+            @Override public void onClick(View v) { sendCtrl("next", 0L); }
+        });
+
+        ctrls.addView(btnPrev, new LinearLayout.LayoutParams(sideBtn, sideBtn));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(mainBtn, mainBtn);
+        plp.leftMargin = compact8in ? 18 : 24;
+        plp.rightMargin = compact8in ? 18 : 24;
+        ctrls.addView(btnPlay, plp);
+        ctrls.addView(btnNext, new LinearLayout.LayoutParams(sideBtn, sideBtn));
+        col.addView(ctrls, lpMatchWrap(0, 0, 0, 10));
+
+        // Icon-only ★/♥ · shuffle · repeat row
+        LinearLayout extras = new LinearLayout(ctx);
+        extras.setOrientation(LinearLayout.HORIZONTAL);
+
+        int exPad = compact8in ? 7 : 9;
+        btnLike = makeExtraToggleBtn(R.drawable.mb_ic_ctrl_star, exPad, "좋아요", new OnClickListener() {
+            @Override public void onClick(View v) { sendCtrl("like", 0L); }
+        });
+        btnShuffle = makeExtraToggleBtn(R.drawable.mb_ic_ctrl_shuffle, exPad, "랜덤", new OnClickListener() {
+            @Override public void onClick(View v) {
+                int next = (nowPlaying != null && nowPlaying.shuffle != 0) ? 0 : 1;
+                sendCtrl("shuffle", next);
+            }
+        });
+        btnRepeat = makeExtraToggleBtn(R.drawable.mb_ic_ctrl_repeat, exPad, "반복", new OnClickListener() {
+            @Override public void onClick(View v) {
+                int cur = nowPlaying == null ? 0 : nowPlaying.repeat;
+                int next = cur == 0 ? 2 : (cur == 2 ? 1 : 0);
+                sendCtrl("repeat", next);
+            }
+        });
+
+        int exh = shortStage ? 44 : 50;
+        extras.addView(btnLike, new LinearLayout.LayoutParams(0, exh, 1f));
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(0, exh, 1f);
+        shLp.leftMargin = 8;
+        extras.addView(btnShuffle, shLp);
+        LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(0, exh, 1f);
+        rpLp.leftMargin = 8;
+        extras.addView(btnRepeat, rpLp);
+        col.addView(extras, lpMatchWrap(0, 0, 0, 0));
+
+        return col;
+    }
+
+    private ImageView makeCircleCtrlBtn(int resId, int pad, String desc, OnClickListener onClick) {
+        ImageView iv = new ImageView(ctx);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(pad, pad, pad, pad);
+        iv.setImageResource(resId);
+        iv.setContentDescription(desc);
+        iv.setOnClickListener(onClick);
+        return iv;
+    }
+
+    private ImageView makeExtraToggleBtn(int resId, int pad, String desc, OnClickListener onClick) {
+        ImageView iv = new ImageView(ctx);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(0, pad, 0, pad);
+        iv.setImageResource(resId);
+        iv.setContentDescription(desc);
+        iv.setOnClickListener(onClick);
+        return iv;
+    }
+
+    // ── Theme Application (Full Live Re-Skin) ─────────────────────────────────
+
+    private void applyPaletteToViews() {
+        BridgeThemePalette p = palette;
+        setBackgroundColor(Color.TRANSPARENT);
+
+        if (leftPane != null) leftPane.setBackgroundColor(p.railBg);
+        if (centerPane != null) centerPane.setBackgroundColor(p.panelBg);
+        if (rightPane != null) rightPane.setBackgroundColor(p.panelBg);
+        if (vDivider1 != null) vDivider1.setBackgroundColor(p.hairline);
+        if (vDivider2 != null) vDivider2.setBackgroundColor(p.hairline);
+        if (leftBottomDivider != null) leftBottomDivider.setBackgroundColor(p.hairline);
+        if (centerTopDivider != null) centerTopDivider.setBackgroundColor(p.hairline);
+
+        if (brandLabel != null) brandLabel.setTextColor(p.textPrimary);
+        boolean connected = service != null && service.isConnected();
+        if (connBadge != null) connBadge.setTextColor(connected ? p.accentText : p.textMuted);
+        if (btnSettings != null) {
+            btnSettings.setTextColor(p.textSecondary);
+            btnSettings.setBackground(BridgeThemePalette.touchRow(0x00000000, p.btnPressedBg));
+        }
+
+        updateTabStyles();
+        if (tabBrowseLine != null) tabBrowseLine.setBackgroundColor(p.accent);
+        if (tabQueueLine != null) tabQueueLine.setBackgroundColor(p.accent);
+        if (tabLyricsLine != null) tabLyricsLine.setBackgroundColor(p.accent);
+        if (tabSearchLine != null) tabSearchLine.setBackgroundColor(p.accent);
+
+        if (btnRefresh != null) {
+            btnRefresh.setTextColor(p.textSecondary);
+            btnRefresh.setBackground(BridgeThemePalette.touchCard(p.btnBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (btnBack != null) {
+            btnBack.setTextColor(p.textPrimary);
+            btnBack.setBackground(BridgeThemePalette.touchCard(p.btnBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (crumbTitle != null) crumbTitle.setTextColor(p.textPrimary);
+        if (crumbCount != null) crumbCount.setTextColor(p.textMuted);
+
+        if (listContainer != null) {
+            listContainer.setBackground(BridgeThemePalette.roundRect(p.rowBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (mainList != null) {
+            mainList.setDivider(BridgeThemePalette.roundRect(p.hairline, 0, 0, 0f));
+            mainList.setDividerHeight(1);
+        }
+        if (emptyView != null) emptyView.setTextColor(p.textMuted);
+
+        // Lyrics pane
+        if (lyricsSongTitle != null) lyricsSongTitle.setTextColor(p.textPrimary);
+        if (lyricsSourceBadge != null) lyricsSourceBadge.setTextColor(p.accentText);
+        if (lyricsStageBox != null) {
+            lyricsStageBox.setBackground(BridgeThemePalette.roundRect(p.rowBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (lyricsPlainText != null) lyricsPlainText.setTextColor(p.textPrimary);
+        if (lyricsEmptyView != null) lyricsEmptyView.setTextColor(p.textMuted);
+        if (btnSyncMinus != null) {
+            btnSyncMinus.setTextColor(p.textPrimary);
+            btnSyncMinus.setBackground(BridgeThemePalette.touchCard(p.btnBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (btnSyncPlus != null) {
+            btnSyncPlus.setTextColor(p.textPrimary);
+            btnSyncPlus.setBackground(BridgeThemePalette.touchCard(p.btnBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (lyricsOffsetLbl != null) lyricsOffsetLbl.setTextColor(p.textMuted);
+        updateLyricsOffsetLabel();
+
+        // Search pane
+        if (searchInput != null) {
+            searchInput.setTextColor(p.textPrimary);
+            searchInput.setHintTextColor(p.textDim);
+            searchInput.setBackground(BridgeThemePalette.roundRect(p.cardBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (btnClearSearch != null) {
+            btnClearSearch.setTextColor(p.textMuted);
+            btnClearSearch.setBackground(BridgeThemePalette.touchCard(p.btnBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (btnSearchGo != null) {
+            btnSearchGo.setTextColor(p.accentText);
+            btnSearchGo.setBackground(BridgeThemePalette.touchCard(p.chipActiveBg, p.btnPressedBg, p.accent, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (quickSearchHeader != null) quickSearchHeader.setTextColor(p.textMuted);
+        if (recentSearchHeader != null) recentSearchHeader.setTextColor(p.textMuted);
+        for (int i = 0; i < quickChips.size(); i++) {
+            TextView chip = quickChips.get(i);
+            chip.setTextColor(p.textPrimary);
+            chip.setBackground(BridgeThemePalette.touchCard(p.cardBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (searchResultsBox != null) {
+            searchResultsBox.setBackground(BridgeThemePalette.roundRect(p.rowBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (searchList != null) {
+            searchList.setDivider(BridgeThemePalette.roundRect(p.hairline, 0, 0, 0f));
+            searchList.setDividerHeight(1);
+        }
+        if (searchEmptyView != null) searchEmptyView.setTextColor(p.textMuted);
+        renderRecentSearches();
+
+        // Right Now Playing pane
+        if (npSrcSlash != null) npSrcSlash.setColor(p.accent);
+        if (npAppLabel != null) npAppLabel.setTextColor(p.accentMuted);
+        if (npDeviceLabel != null) npDeviceLabel.setTextColor(p.textMuted);
+        if (heroArtFrame != null) {
+            heroArtFrame.setBackground(BridgeThemePalette.roundRect(p.cardBg, p.border, 1, BridgeThemePalette.RADIUS_ART));
+        }
+        if (heroArtFallback != null) heroArtFallback.setColor(p.textDim);
+        if (heroArtNotch != null) heroArtNotch.setColor(p.accent);
+        if (npTitle != null) npTitle.setTextColor(p.textPrimary);
+        if (npArtist != null) npArtist.setTextColor(p.textSecondary);
+        if (npSeek != null) {
+            npSeek.setProgressDrawable(BridgeThemePalette.seekProgressDrawable(p.progressBg, p.progressFill));
+            npSeek.setThumb(BridgeThemePalette.seekThumbDrawable(p.textPrimary, compact8in ? 15 : 17));
+        }
+        if (npPos != null) npPos.setTextColor(p.textMuted);
+        if (npDur != null) npDur.setTextColor(p.textMuted);
+
+        if (btnPrev != null) {
+            btnPrev.setBackground(BridgeThemePalette.touchCircle(p.btnBg, p.btnPressedBg, p.ringNeutral, 2));
+            btnPrev.setColorFilter(BridgeThemePalette.tintColorFilter(p.textPrimary));
+        }
+        if (btnPlay != null) {
+            btnPlay.setBackground(BridgeThemePalette.touchCircle(p.btnBg, p.btnPressedBg, p.ringBorder, 2));
+            btnPlay.setColorFilter(BridgeThemePalette.tintColorFilter(p.textPrimary));
+        }
+        if (btnNext != null) {
+            btnNext.setBackground(BridgeThemePalette.touchCircle(p.btnBg, p.btnPressedBg, p.ringNeutral, 2));
+            btnNext.setColorFilter(BridgeThemePalette.tintColorFilter(p.textPrimary));
+        }
+        updateExtraToggleButtons();
+
+        if (toastBanner != null) {
+            toastBanner.setTextColor(p.textPrimary);
+            toastBanner.setBackground(BridgeThemePalette.roundRect(p.cardBg, p.accent, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+
+        // Refresh dynamic lists & active karaoke colors
+        lastAppsRailSig = "";
+        renderAppsRail();
+        renderFilterChips();
+        if (sectionsScroll != null && sectionsScroll.getVisibility() == View.VISIBLE && !browseSections.isEmpty()) {
+            renderSectionsFeed();
+        }
+        if (listAdapter != null) listAdapter.notifyDataSetChanged();
+        if (searchAdapter != null) searchAdapter.notifyDataSetChanged();
+        if (lyricsAdapter != null) lyricsAdapter.notifyDataSetChanged();
+        updateActiveLyricLine(true);
+    }
+
+    private void updateExtraToggleButtons() {
+        if (btnLike == null || btnShuffle == null || btnRepeat == null) return;
+        BridgeThemePalette p = palette;
+        BridgeModels.NowPlaying np = nowPlaying;
+
+        boolean lkOn = np != null && np.liked;
+        String lkLbl = (np == null || np.likeLabel.isEmpty())
+            ? ((np != null && BridgeModels.PKG_APPLE_MUSIC.equals(np.pkg)) ? "별표" : "좋아요")
+            : np.likeLabel;
+        boolean star = "별표".equals(lkLbl) || "즐겨찾기".equals(lkLbl);
+        int likeIcon = star
+            ? (lkOn ? R.drawable.mb_ic_ctrl_star_on : R.drawable.mb_ic_ctrl_star)
+            : (lkOn ? R.drawable.mb_ic_ctrl_heart_on : R.drawable.mb_ic_ctrl_heart);
+        styleToggleBtn(btnLike, likeIcon, lkOn, p);
+
+        boolean shOn = np != null && np.shuffle != 0;
+        styleToggleBtn(btnShuffle, shOn ? R.drawable.mb_ic_ctrl_shuffle_on : R.drawable.mb_ic_ctrl_shuffle, shOn, p);
+
+        int rep = np == null ? 0 : np.repeat;
+        boolean rpOn = rep != 0;
+        int repIcon = rep == 1 ? R.drawable.mb_ic_ctrl_repeat_one
+            : (rep == 2 ? R.drawable.mb_ic_ctrl_repeat_on : R.drawable.mb_ic_ctrl_repeat);
+        styleToggleBtn(btnRepeat, repIcon, rpOn, p);
+    }
+
+    private static void styleToggleBtn(ImageView iv, int iconRes, boolean on, BridgeThemePalette p) {
+        iv.setImageResource(iconRes);
+        iv.setColorFilter(BridgeThemePalette.tintColorFilter(on ? p.accentText : p.textMuted));
+        iv.setBackground(BridgeThemePalette.touchCard(
+            on ? p.rowActiveBg : p.cardBg,
+            p.btnPressedBg,
+            on ? p.accent : p.border,
+            1, BridgeThemePalette.RADIUS_SHARP));
+    }
+
+    // ── Settings Dialog (Standalone App Notice + Split Guide) ─────────────────
+
+    private void openSettingsDialog() {
+        final List<String> labels = new ArrayList<String>();
+        final List<Runnable> actions = new ArrayList<Runnable>();
+
+        final boolean standaloneInstalled = CarBridgeService.isStandaloneInstalled(ctx);
+        if (standaloneInstalled) {
+            labels.add("⚠ 구 별도 앱(ccNC Media Bridge) 제거 안내");
+            actions.add(new Runnable() {
+                @Override public void run() { showStandaloneUninstallDialog(); }
+            });
+        }
+
+        labels.add("분할화면 설정 열기");
+        actions.add(new Runnable() {
+            @Override public void run() {
+                if (host != null) {
+                    host.onOpenSplitSettings();
+                } else {
+                    showToast("홈 설정에서 분할화면 설정을 열어 주세요");
+                }
+            }
+        });
+
+        labels.add("분할화면 미디어 사용 안내");
+        actions.add(new Runnable() {
+            @Override public void run() { showSplitGuideDialog(); }
+        });
+
+        labels.add("현재 목록 새로고침");
+        actions.add(new Runnable() {
+            @Override public void run() { refreshCurrentView(); }
+        });
+
+        if (host != null) {
+            labels.add("미디어 허브로 돌아가기");
+            actions.add(new Runnable() {
+                @Override public void run() { host.onExitToHub(); }
+            });
+        }
+
+        int themeId = palette.dayTone
+            ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT
+            : AlertDialog.THEME_DEVICE_DEFAULT_DARK;
+        AlertDialog.Builder b = new AlertDialog.Builder(ctx, themeId)
+            .setTitle("미디어 브리지 설정")
+            .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    if (which >= 0 && which < actions.size()) actions.get(which).run();
+                }
+            })
+            .setNegativeButton("닫기", null);
+        try { b.show(); } catch (RuntimeException ignored) { }
+    }
+
+    private void showStandaloneUninstallDialog() {
+        int themeId = palette.dayTone
+            ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT
+            : AlertDialog.THEME_DEVICE_DEFAULT_DARK;
+        try {
+            new AlertDialog.Builder(ctx, themeId)
+                .setTitle("구 별도 앱 제거 안내")
+                .setMessage("ccNC Media Bridge 기능이 이제 K8 ccNC 홈 테마에 완전 통합되었습니다.\n\n"
+                    + "기존 별도 앱(" + STANDALONE_PKG + ")이 함께 설치되어 있으면 블루투스·Wi-Fi 연결이 "
+                    + "겹칠 수 있으므로 제거를 권장합니다.")
+                .setPositiveButton("앱 정보 열기", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        try {
+                            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + STANDALONE_PKG));
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            ctx.startActivity(i);
+                        } catch (RuntimeException e) {
+                            showToast("설정에서 ccNC Media Bridge 앱을 제거해 주세요");
+                        }
+                    }
+                })
+                .setNegativeButton("닫기", null)
+                .show();
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void showSplitGuideDialog() {
+        int themeId = palette.dayTone
+            ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT
+            : AlertDialog.THEME_DEVICE_DEFAULT_DARK;
+        try {
+            new AlertDialog.Builder(ctx, themeId)
+                .setTitle("분할화면 미디어 안내")
+                .setMessage("내비게이션 분할화면에서도 별도 앱 없이 동일 프로세스(0-IPC)로 빠르게 동작합니다.\n\n"
+                    + "• 상단 탭으로 [목록] · [앨범] · [가사] 모드를 전환합니다.\n"
+                    + "• 앨범 표지 또는 가사를 누르면 앨범↔가사 화면이 바로 바뀝니다.\n"
+                    + "• 재생바를 터치·드래그해 원하는 구간으로 바로 이동할 수 있습니다.\n"
+                    + "• 위/아래 스와이프로 분할 페이지 전환, 왼쪽 가장자리 스와이프로 닫기, ↗ 버튼으로 전체 화면을 엽니다.")
+                .setPositiveButton("확인", null)
+                .show();
+        } catch (RuntimeException ignored) { }
+    }
+
+    // ── Navigation & Actions ──────────────────────────────────────────────────
+
+    private void switchTab(int tab) {
+        currentTab = tab;
+        updateTabStyles();
+        if (tab == TAB_SEARCH) {
+            crumbBar.setVisibility(View.GONE);
+            filterBar.setVisibility(View.GONE);
+            listContainer.setVisibility(View.GONE);
+            sectionsScroll.setVisibility(View.GONE);
+            emptyView.setVisibility(View.GONE);
+            lyricsPane.setVisibility(View.GONE);
+            searchPane.setVisibility(View.VISIBLE);
+            renderRecentSearches();
+            renderSearchState();
+        } else if (tab == TAB_LYRICS) {
+            crumbBar.setVisibility(View.GONE);
+            filterBar.setVisibility(View.GONE);
+            listContainer.setVisibility(View.GONE);
+            sectionsScroll.setVisibility(View.GONE);
+            emptyView.setVisibility(View.GONE);
+            searchPane.setVisibility(View.GONE);
+            hideKeyboard();
+            lyricsPane.setVisibility(View.VISIBLE);
+            renderLyricsView();
+            updateActiveLyricLine(true);
+            scheduleProgressTick();
+        } else {
+            searchPane.setVisibility(View.GONE);
+            lyricsPane.setVisibility(View.GONE);
+            hideKeyboard();
+            if (tab == TAB_BROWSE && browseItems.isEmpty() && browseSections.isEmpty()
+                    && !browseLoading && !selectedPkg.isEmpty()) {
+                openRootFor(selectedPkg);
+            }
+            refreshCenterList();
+        }
+    }
+
+    private void updateTabStyles() {
+        styleUnderlineTab(tabBrowseLbl, tabBrowseLine, currentTab == TAB_BROWSE);
+        styleUnderlineTab(tabQueueLbl, tabQueueLine, currentTab == TAB_QUEUE);
+        styleUnderlineTab(tabLyricsLbl, tabLyricsLine, currentTab == TAB_LYRICS);
+        styleUnderlineTab(tabSearchLbl, tabSearchLine, currentTab == TAB_SEARCH);
+    }
+
+    private void styleUnderlineTab(TextView tv, View line, boolean active) {
+        if (tv == null || line == null) return;
+        tv.setTextColor(active ? palette.textPrimary : palette.textMuted);
+        tv.setTypeface(BridgeThemePalette.font(ctx, active), Typeface.NORMAL);
+        line.setBackgroundColor(palette.accent);
+        line.setVisibility(active ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    private void selectApp(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        selectedPkg = pkg;
+        lastAppsRailSig = "";
+        renderAppsRail();
+        if (service != null) service.sendControl("selectApp", pkg, 0L);
+        BridgeModels.AppEntry entry = findApp(pkg);
+        if (entry != null && !entry.canBrowse && entry.hasQueue) {
+            switchTab(TAB_QUEUE);
+            return;
+        }
+        if (currentTab != TAB_BROWSE) {
+            browseItems.clear();
+            browseSections.clear();
+            browseLoading = false;
+            switchTab(TAB_BROWSE);
+        } else {
+            openRootFor(pkg);
+        }
+    }
+
+    private void openRootFor(String pkg) {
+        browseStack.clear();
+        browseStack.add(new NavCrumb("", BridgeModels.defaultAppLabel(pkg)));
+        requestCurrentFolder();
+    }
+
+    private void navigateInto(BridgeModels.BrowseItem folder) {
+        browseStack.add(new NavCrumb(folder.mediaId, folder.title));
+        requestCurrentFolder();
+    }
+
+    private void navigateUp() {
+        if (browseStack.size() <= 1) return;
+        browseStack.remove(browseStack.size() - 1);
+        requestCurrentFolder();
+    }
+
+    private void selectFilter(BridgeModels.BrowseFilter filter) {
+        if (filter == null) return;
+        browseStack.clear();
+        browseStack.add(new NavCrumb(filter.id, filter.id.isEmpty() ? selectedAppLabel() : filter.label));
+        requestCurrentFolder();
+    }
+
+    private void requestCurrentFolder() {
+        if (service == null || !service.isConnected() || selectedPkg.isEmpty()) {
+            refreshCenterList();
+            return;
+        }
+        NavCrumb top = browseStack.isEmpty() ? new NavCrumb("", selectedAppLabel()) : browseStack.get(browseStack.size() - 1);
+        browseLoading = true;
+        browseError = "";
+        browseItems.clear();
+        browseSections.clear();
+        refreshCenterList();
+        service.requestBrowse(selectedPkg, top.parentId, 0, 80);
+    }
+
+    private void refreshCurrentView() {
+        if (service == null || !service.isConnected()) {
+            showToast("스마트폰과 연결되지 않았습니다");
+            return;
+        }
+        if (currentTab == TAB_BROWSE) {
+            if (browseStack.isEmpty() && !selectedPkg.isEmpty()) openRootFor(selectedPkg);
+            else requestCurrentFolder();
+        } else if (currentTab == TAB_LYRICS) {
+            if (nowPlaying != null && !nowPlaying.title.isEmpty()) {
+                lyricsTrackKey = "";
+                requestLyricsForCurrent(true);
+            }
+        } else if (currentTab == TAB_SEARCH) {
+            if (!lastSearchQuery.isEmpty()) submitSearch(lastSearchQuery);
+        } else {
+            service.sendControl("refresh", selectedPkg, 0L);
+        }
+    }
+
+    private void onListItemClicked(int pos) {
+        if (service == null || !service.isConnected()) {
+            showToast("스마트폰 연결 후 이용해 주세요");
+            return;
+        }
+        if (currentTab == TAB_BROWSE) {
+            if (pos < 0 || pos >= browseItems.size()) return;
+            onBrowseItemTapped(browseItems.get(pos));
+        } else if (currentTab == TAB_QUEUE) {
+            if (queueList == null || pos < 0 || pos >= queueList.items.size()) return;
+            BridgeModels.QueueEntry qe = queueList.items.get(pos);
+            String pkg = !queueList.pkg.isEmpty() ? queueList.pkg : selectedPkg;
+            service.playItem(pkg, qe.mediaId, qe.queueId);
+            showToast("대기열 선택: " + qe.title);
+        }
+    }
+
+    private void submitSearch(String raw) {
+        String q = raw == null ? "" : raw.trim();
+        if (q.isEmpty()) return;
+        hideKeyboard();
+        saveRecentSearch(q);
+        renderRecentSearches();
+        if (service == null || !service.isConnected()) {
+            showToast("스마트폰 연결 후 검색할 수 있습니다");
+            return;
+        }
+        String pkg = !selectedPkg.isEmpty() ? selectedPkg
+            : (nowPlaying != null ? nowPlaying.pkg : BridgeModels.PKG_YT_MUSIC);
+        lastSearchQuery = q;
+        searchLoading = true;
+        searchError = "";
+        searchResults.clear();
+        renderSearchState();
+        service.requestBrowse(pkg, BridgeModels.PREFIX_SEARCH_BROWSE + q, 0, 30);
+    }
+
+    private void clearSearchResults() {
+        lastSearchQuery = "";
+        searchLoading = false;
+        searchError = "";
+        searchResults.clear();
+        if (searchInput != null) searchInput.setText("");
+        renderSearchState();
+    }
+
+    private void renderSearchState() {
+        if (searchSuggestBox == null || searchResultsBox == null) return;
+        boolean showResults = !lastSearchQuery.isEmpty();
+        btnClearSearch.setVisibility(showResults ? View.VISIBLE : View.GONE);
+        searchSuggestBox.setVisibility(showResults ? View.GONE : View.VISIBLE);
+        searchResultsBox.setVisibility(showResults ? View.VISIBLE : View.GONE);
+        if (!showResults) return;
+
+        if (searchLoading) {
+            searchList.setVisibility(View.GONE);
+            searchEmptyView.setText("\"" + lastSearchQuery + "\" 검색 중입니다...");
+            searchEmptyView.setVisibility(View.VISIBLE);
+        } else if (!searchError.isEmpty()) {
+            searchList.setVisibility(View.GONE);
+            searchEmptyView.setText(searchError);
+            searchEmptyView.setVisibility(View.VISIBLE);
+        } else if (searchResults.isEmpty()) {
+            searchList.setVisibility(View.GONE);
+            searchEmptyView.setText("\"" + lastSearchQuery + "\"에 대한 검색 결과가 없습니다.");
+            searchEmptyView.setVisibility(View.VISIBLE);
+        } else {
+            searchEmptyView.setVisibility(View.GONE);
+            searchList.setVisibility(View.VISIBLE);
+        }
+        searchAdapter.notifyDataSetChanged();
+    }
+
+    private void sendCtrl(String action, long val) {
+        if (service == null || !service.isConnected()) {
+            showToast("스마트폰 연결 대기 중입니다");
+            return;
+        }
+        String pkg = nowPlaying != null && !nowPlaying.pkg.isEmpty() ? nowPlaying.pkg : selectedPkg;
+        service.sendControl(action, pkg, val);
+    }
+
+    private void hideKeyboard() {
+        try {
+            InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null && searchInput != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        } catch (RuntimeException ignored) { }
+    }
+
+    // ── CarBridgeContract.Listener ────────────────────────────────────────────
+
+    @Override public void onConnectionChanged(boolean connected, String transport, String deviceName) {
+        if (destroyed) return;
+        connectedDeviceName = connected && deviceName != null ? deviceName : "";
+        if (connected) {
+            boolean wifi = CarBridgeContract.TRANSPORT_WIFI.equals(transport);
+            connBadge.setText(wifi ? "● Wi-Fi" : "● BT");
+            connBadge.setTextColor(palette.accentText);
+            npDeviceLabel.setText(connectedDeviceName.isEmpty() ? "스마트폰" : connectedDeviceName);
+        } else {
+            connBadge.setText("● 대기");
+            connBadge.setTextColor(palette.textMuted);
+            npDeviceLabel.setText("");
+            nowPlaying = null;
+            clearPendingSeek();
+            ui.removeCallbacks(progressTick);
+            npAppLabel.setText("현재 재생 없음");
+            npTitle.setText("재생 중인 곡이 없습니다");
+            npArtist.setText("스마트폰 연결을 기다리는 중");
+            btnPlay.setImageResource(R.drawable.mb_ic_ctrl_play);
+            heroArtImg.setVisibility(View.GONE);
+            heroArtFallback.setVisibility(View.VISIBLE);
+            if (npMiniLyric != null) npMiniLyric.setVisibility(View.INVISIBLE);
+            updateExtraToggleButtons();
+            updateSeekProgress();
+            requestLyricsForCurrent(false);
+            lastAppsRailSig = "";
+            renderAppsRail();
+        }
+        refreshCenterList();
+    }
+
+    @Override public void onAppsUpdated(List<BridgeModels.AppEntry> updated) {
+        if (destroyed) return;
+        apps.clear();
+        if (updated != null) apps.addAll(updated);
+        Collections.sort(apps, new Comparator<BridgeModels.AppEntry>() {
+            @Override public int compare(BridgeModels.AppEntry a, BridgeModels.AppEntry b) {
+                int r = BridgeModels.priorityRank(a.pkg) - BridgeModels.priorityRank(b.pkg);
+                return r != 0 ? r : a.label.compareToIgnoreCase(b.label);
+            }
+        });
+        if (selectedPkg.isEmpty() && !apps.isEmpty()) {
+            String activePkg = "";
+            for (int i = 0; i < apps.size(); i++) {
+                if (apps.get(i).active) { activePkg = apps.get(i).pkg; break; }
+            }
+            selectedPkg = activePkg.isEmpty() ? apps.get(0).pkg : activePkg;
+            if (currentTab == TAB_BROWSE) openRootFor(selectedPkg);
+        }
+        renderAppsRail();
+    }
+
+    private static boolean sameTrackAndControls(BridgeModels.NowPlaying a, BridgeModels.NowPlaying b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return a.pkg.equals(b.pkg) && a.appLabel.equals(b.appLabel) && a.title.equals(b.title)
+            && a.artist.equals(b.artist) && a.artHash.equals(b.artHash) && a.playing == b.playing
+            && a.durMs == b.durMs && a.liked == b.liked && a.canLike == b.canLike
+            && a.likeLabel.equals(b.likeLabel) && a.shuffle == b.shuffle && a.repeat == b.repeat;
+    }
+
+    @Override public void onNowPlaying(BridgeModels.NowPlaying np) {
+        if (destroyed) return;
+        BridgeModels.NowPlaying prev = nowPlaying;
+        long prevEstPos = currentPlaybackPosMs();
+        long nowElapsed = SystemClock.elapsedRealtime();
+        if (np == null) {
+            nowPlaying = null;
+            clearPendingSeek();
+            updateExtraToggleButtons();
+            return;
+        }
+        if (pendingSeekTargetMs >= 0L) {
+            String key = trackKey(np);
+            if (!key.equals(pendingSeekTrackKey) || nowElapsed >= pendingSeekUntilElapsed) {
+                clearPendingSeek();
+            } else {
+                long expectedPending = pendingSeekTargetMs
+                    + (np.playing ? Math.max(0L, nowElapsed - pendingSeekAnchorElapsed) : 0L);
+                if (Math.abs(np.posMs - expectedPending) <= 2500L) {
+                    clearPendingSeek();
+                }
+            }
+        }
+        nowPlaying = np;
+        nowPlayingAnchorElapsed = nowElapsed;
+        long curEstPos = currentPlaybackPosMs();
+        boolean stateOrJump = prev == null || prev.playing != np.playing || !prev.title.equals(np.title)
+            || Math.abs(curEstPos - prevEstPos) > 700L;
+        if (sameTrackAndControls(prev, np)) {
+            updateSeekProgress();
+            updateActiveLyricLine(stateOrJump);
+            scheduleProgressTick();
+            return;
+        }
+        if (selectedPkg.isEmpty() && !np.pkg.isEmpty()) selectedPkg = np.pkg;
+        String src = np.appLabel.isEmpty() ? BridgeModels.defaultAppLabel(np.pkg) : np.appLabel;
+        npAppLabel.setText(src.isEmpty() ? "스마트폰 미디어" : src);
+        npTitle.setText(np.title.isEmpty() ? "제목 없음" : np.title);
+        npArtist.setText(np.artist.isEmpty() ? "아티스트 정보 없음" : np.artist);
+        btnPlay.setImageResource(np.playing ? R.drawable.mb_ic_ctrl_pause : R.drawable.mb_ic_ctrl_play);
+        updateExtraToggleButtons();
+
+        updateSeekProgress();
+        updateActiveLyricLine(stateOrJump);
+        scheduleProgressTick();
+        bindHeroArt(np.artHash);
+        requestLyricsForCurrent(false);
+        renderAppsRail();
+        listAdapter.notifyDataSetChanged();
+        searchAdapter.notifyDataSetChanged();
+        refreshSectionPlayingHighlights();
+    }
+
+    @Override public void onQueueUpdated(BridgeModels.QueueList queue) {
+        if (destroyed) return;
+        queueList = queue == null
+            ? new BridgeModels.QueueList("", -1L, Collections.<BridgeModels.QueueEntry>emptyList())
+            : queue;
+        if (currentTab == TAB_QUEUE) refreshCenterList();
+    }
+
+    @Override public void onBrowseResult(BridgeModels.BrowseResp resp) {
+        if (destroyed || resp == null) return;
+        if (resp.parentId.startsWith(BridgeModels.PREFIX_SEARCH_BROWSE)) {
+            String q = resp.parentId.substring(BridgeModels.PREFIX_SEARCH_BROWSE.length());
+            if (!lastSearchQuery.isEmpty() && !q.equals(lastSearchQuery)) return;
+            searchLoading = false;
+            searchResults.clear();
+            if (resp.ok) {
+                searchError = "";
+                searchResults.addAll(resp.items);
+            } else {
+                searchError = resp.error.isEmpty() ? "검색 결과를 불러오지 못했습니다." : resp.error;
+            }
+            renderSearchState();
+            return;
+        }
+        if (!selectedPkg.isEmpty() && !resp.pkg.equals(selectedPkg)) return;
+        browseLoading = false;
+        browseItems.clear();
+        browseFilters.clear();
+        browseSections.clear();
+        if (resp.ok) {
+            browseError = "";
+            browseItems.addAll(resp.items);
+            browseFilters.addAll(resp.filters);
+            browseSections.addAll(resp.sections);
+            if (!resp.error.isEmpty()) showToast(resp.error);
+            if (!resp.parentTitle.isEmpty() && !browseStack.isEmpty()) {
+                NavCrumb top = browseStack.get(browseStack.size() - 1);
+                if (top.parentId.equals(resp.parentId)) {
+                    browseStack.set(browseStack.size() - 1, new NavCrumb(top.parentId, resp.parentTitle));
+                }
+            }
+        } else {
+            browseError = resp.error.isEmpty()
+                ? "이 앱은 외부 목록 탐색을 제한합니다.\n[대기열] 또는 [검색] 탭을 이용해 주세요." : resp.error;
+        }
+        if (currentTab == TAB_BROWSE) refreshCenterList();
+    }
+
+    @Override public void onArtLoaded(String artHash, byte[] jpeg) {
+        if (destroyed || artHash == null || artHash.isEmpty() || jpeg == null || jpeg.length == 0 || artPool == null) return;
+        artPool.decodeAsync(artHash, jpeg, artDecodedCb);
+    }
+
+    @Override public void onLyricsLoaded(BridgeModels.LyricsResp resp) {
+        if (destroyed || resp == null) return;
+        String respKey = resp.key.isEmpty() ? K8LocalLyricsStore.keyFor(resp.title, resp.artist) : resp.key;
+        if (!respKey.equals(lyricsTrackKey)) return;
+        lyricsLoading = false;
+        if (currentLyrics != null && currentLyrics.found) {
+            if (!resp.found) return;
+            if (LrcParser.hasWordTimings(currentLyrics.syncedLrc) && !LrcParser.hasWordTimings(resp.syncedLrc)) return;
+        }
+        currentLyrics = resp;
+        if (resp.found && localLyrics != null) localLyrics.saveAsync(resp);
+        applyCurrentLyrics();
+    }
+
+    @Override public void onError(String message) {
+        if (destroyed || message == null || message.isEmpty() || message.contains("syncPos")) return;
+        if (isActivelyVisible()) showToast(message);
+    }
+
+    // ── Lyrics Pipeline & 2.2s Optimistic Seek ────────────────────────────────
+
+    private void requestLyricsForCurrent(boolean forceRemote) {
+        if (nowPlaying == null || nowPlaying.title.isEmpty()) {
+            lyricsTrackKey = "";
+            currentLyrics = null;
+            parsedLrc = Collections.emptyList();
+            activeLrcIdx = -1;
+            lyricsLoading = false;
+            if (npMiniLyric != null) npMiniLyric.setVisibility(View.INVISIBLE);
+            renderLyricsView();
+            return;
+        }
+        final String key = K8LocalLyricsStore.keyFor(nowPlaying.title, nowPlaying.artist);
+        if (!forceRemote && key.equals(lyricsTrackKey)) return;
+        lyricsTrackKey = key;
+        currentLyrics = null;
+        parsedLrc = Collections.emptyList();
+        activeLrcIdx = -1;
+        lyricsLoading = true;
+        currentLyricsOffsetMs = localLyrics == null ? 0 : localLyrics.getOffsetMs(key);
+        if (npMiniLyric != null) npMiniLyric.setVisibility(View.INVISIBLE);
+        renderLyricsView();
+
+        final String title = nowPlaying.title;
+        final String artist = nowPlaying.artist;
+        final long durMs = nowPlaying.durMs;
+
+        if (!forceRemote && service != null) {
+            BridgeModels.LyricsResp mem = service.getCachedLyrics(key);
+            if (mem != null && mem.found) {
+                lyricsLoading = false;
+                currentLyrics = mem;
+                applyCurrentLyrics();
+                maybeUpgradeToWordLyrics(key, title, artist, durMs, mem);
+                return;
+            }
+        }
+        if (!forceRemote && localLyrics != null) {
+            localLyrics.lookupAsync(title, artist, new K8LocalLyricsStore.LookupCallback() {
+                @Override public void onResult(String doneKey, BridgeModels.LyricsResp hit) {
+                    if (destroyed || !doneKey.equals(lyricsTrackKey)) return;
+                    if (hit != null && hit.found) {
+                        lyricsLoading = false;
+                        currentLyrics = hit;
+                        applyCurrentLyrics();
+                        maybeUpgradeToWordLyrics(doneKey, title, artist, durMs, hit);
+                    } else if (service != null && service.isConnected()) {
+                        service.requestLyrics(title, artist, durMs, false);
+                    } else {
+                        lyricsLoading = false;
+                        renderLyricsView();
+                    }
+                }
+            });
+        } else if (service != null && service.isConnected()) {
+            lyricsUpgradeTried.add(key);
+            service.requestLyrics(title, artist, durMs, true);
+        } else {
+            lyricsLoading = false;
+            renderLyricsView();
+        }
+    }
+
+    private void maybeUpgradeToWordLyrics(String key, String title, String artist, long durMs,
+            BridgeModels.LyricsResp current) {
+        if (service == null || !service.isConnected() || current == null) return;
+        if (LrcParser.hasWordTimings(current.syncedLrc)) return;
+        if (lyricsUpgradeTried.add(key)) {
+            service.requestLyrics(title, artist, durMs, true);
+        }
+    }
+
+    private void applyCurrentLyrics() {
+        parsedLrc = (currentLyrics != null && currentLyrics.found)
+            ? LrcParser.parse(currentLyrics.syncedLrc) : Collections.<LrcParser.Line>emptyList();
+        hasWordTimings = false;
+        for (int i = 0; i < parsedLrc.size(); i++) {
+            if (!parsedLrc.get(i).words.isEmpty()) { hasWordTimings = true; break; }
+        }
+        activeLrcIdx = -1;
+        activeKaraokeView = null;
+        renderLyricsView();
+        updateActiveLyricLine(true);
+        scheduleProgressTick();
+    }
+
+    private void renderLyricsView() {
+        if (lyricsPane == null) return;
+        if (nowPlaying == null || nowPlaying.title.isEmpty()) {
+            lyricsSongTitle.setText("재생 중인 곡 없음");
+            lyricsSourceBadge.setText("");
+            lyricsList.setVisibility(View.GONE);
+            lyricsPlainScroll.setVisibility(View.GONE);
+            lyricsEmptyView.setText("재생 중인 곡이 없습니다.\n곡이 재생되면 K8 가사 캐시와 스마트폰에서 자동으로 가사를 불러옵니다.");
+            lyricsEmptyView.setVisibility(View.VISIBLE);
+            updateLyricsOffsetLabel();
+            return;
+        }
+        String hdr = nowPlaying.artist.isEmpty() ? nowPlaying.title : nowPlaying.title + " — " + nowPlaying.artist;
+        lyricsSongTitle.setText(hdr);
+        updateLyricsOffsetLabel();
+
+        if (lyricsLoading) {
+            lyricsSourceBadge.setText("불러오는 중");
+            lyricsList.setVisibility(View.GONE);
+            lyricsPlainScroll.setVisibility(View.GONE);
+            lyricsEmptyView.setText("가사를 불러오는 중입니다...");
+            lyricsEmptyView.setVisibility(View.VISIBLE);
+        } else if (!parsedLrc.isEmpty()) {
+            String src = (currentLyrics != null && !currentLyrics.source.isEmpty()) ? currentLyrics.source : "싱크 가사";
+            lyricsSourceBadge.setText(src + (hasWordTimings ? " · 음절 노래방" : " · 싱크 가사") + " · 터치로 이동");
+            lyricsEmptyView.setVisibility(View.GONE);
+            lyricsPlainScroll.setVisibility(View.GONE);
+            lyricsList.setVisibility(View.VISIBLE);
+            lyricsAdapter.notifyDataSetChanged();
+        } else if (currentLyrics != null && currentLyrics.found && !currentLyrics.plain.isEmpty()) {
+            lyricsSourceBadge.setText(currentLyrics.source.isEmpty() ? "일반 가사" : currentLyrics.source + " · 일반");
+            lyricsEmptyView.setVisibility(View.GONE);
+            lyricsList.setVisibility(View.GONE);
+            lyricsPlainText.setText(currentLyrics.plain);
+            lyricsPlainScroll.scrollTo(0, 0);
+            lyricsPlainScroll.setVisibility(View.VISIBLE);
+        } else {
+            lyricsSourceBadge.setText("가사 없음");
+            lyricsList.setVisibility(View.GONE);
+            lyricsPlainScroll.setVisibility(View.GONE);
+            lyricsEmptyView.setText("이 곡의 가사를 찾지 못했습니다.");
+            lyricsEmptyView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void shiftLyricsOffset(int deltaMs) {
+        if (localLyrics == null) return;
+        if (globalSyncMode) {
+            localLyrics.adjustGlobalOffsetMs(deltaMs);
+        } else {
+            if (lyricsTrackKey.isEmpty()) return;
+            localLyrics.adjustOffsetMs(lyricsTrackKey, deltaMs);
+        }
+        currentLyricsOffsetMs = localLyrics.getOffsetMs(lyricsTrackKey);
+        updateLyricsOffsetLabel();
+        updateActiveLyricLine(true);
+    }
+
+    private void updateLyricsOffsetLabel() {
+        if (lyricsOffsetLbl == null) return;
+        int globalMs = localLyrics == null ? 0 : localLyrics.getGlobalOffsetMs();
+        int songMs = (localLyrics == null || lyricsTrackKey.isEmpty()) ? 0 : localLyrics.getSongOffsetMs(lyricsTrackKey);
+        if (btnSyncScope != null) {
+            btnSyncScope.setText(globalSyncMode ? "공통 싱크" : "이 곡만");
+            btnSyncScope.setTextColor(globalSyncMode ? palette.accentText : palette.textPrimary);
+            btnSyncScope.setBackground(BridgeThemePalette.touchCard(
+                globalSyncMode ? palette.chipActiveBg : palette.btnBg,
+                palette.btnPressedBg,
+                globalSyncMode ? palette.accent : palette.border,
+                1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        double gSec = globalMs / 1000.0;
+        double sSec = songMs / 1000.0;
+        String gSign = gSec > 0 ? "+" : "";
+        String sSign = sSec > 0 ? "+" : "";
+        if (globalSyncMode) {
+            lyricsOffsetLbl.setText(String.format(Locale.US,
+                "공통(BT): %s%.1f초 · 이 곡 %s%.1f초 (초기화)", gSign, gSec, sSign, sSec));
+        } else {
+            lyricsOffsetLbl.setText(String.format(Locale.US,
+                "이 곡: %s%.1f초 · 공통 %s%.1f초 (초기화)", sSign, sSec, gSign, gSec));
+        }
+    }
+
+    private static String trackKey(BridgeModels.NowPlaying np) {
+        return np == null ? "" : (np.pkg + "\n" + np.title + "\n" + np.artist);
+    }
+
+    private void clearPendingSeek() {
+        pendingSeekTargetMs = -1L;
+        pendingSeekUntilElapsed = 0L;
+        pendingSeekTrackKey = "";
+    }
+
+    private void beginOptimisticSeek(long targetMs) {
+        if (nowPlaying == null || nowPlaying.durMs <= 0L) return;
+        long clamped = Math.max(0L, Math.min(nowPlaying.durMs, targetMs));
+        long now = SystemClock.elapsedRealtime();
+        pendingSeekTargetMs = clamped;
+        pendingSeekAnchorElapsed = now;
+        pendingSeekUntilElapsed = now + 2200L;
+        pendingSeekTrackKey = trackKey(nowPlaying);
+        updateSeekProgress();
+        updateActiveLyricLine(true);
+    }
+
+    private long currentPlaybackPosMs() {
+        if (nowPlaying == null) return 0L;
+        long now = SystemClock.elapsedRealtime();
+        long pos;
+        if (pendingSeekTargetMs >= 0L) {
+            if (now < pendingSeekUntilElapsed && trackKey(nowPlaying).equals(pendingSeekTrackKey)) {
+                pos = pendingSeekTargetMs + (nowPlaying.playing ? Math.max(0L, now - pendingSeekAnchorElapsed) : 0L);
+            } else {
+                clearPendingSeek();
+                pos = nowPlaying.posMs + (nowPlaying.playing ? Math.max(0L, now - nowPlayingAnchorElapsed) : 0L);
+            }
+        } else {
+            pos = nowPlaying.posMs;
+            if (nowPlaying.playing) pos += Math.max(0L, now - nowPlayingAnchorElapsed);
+        }
+        if (nowPlaying.durMs > 0L && pos > nowPlaying.durMs) pos = nowPlaying.durMs;
+        return Math.max(0L, pos);
+    }
+
+    private long lineEndFor(int idx) {
+        if (idx < 0 || idx >= parsedLrc.size()) return 0L;
+        if (idx + 1 < parsedLrc.size()) return parsedLrc.get(idx + 1).timeMs;
+        LrcParser.Line ln = parsedLrc.get(idx);
+        if (ln.endMs > ln.timeMs) return ln.endMs;
+        return nowPlaying != null && nowPlaying.durMs > ln.timeMs ? nowPlaying.durMs : ln.timeMs + 4000L;
+    }
+
+    private void updateActiveLyricLine(boolean forceScroll) {
+        if (parsedLrc.isEmpty()) {
+            if (npMiniLyric != null) npMiniLyric.setVisibility(View.INVISIBLE);
+            return;
+        }
+        long pos = currentPlaybackPosMs() + currentLyricsOffsetMs;
+        int idx = LrcParser.activeIndex(parsedLrc, pos);
+        if (idx != activeLrcIdx || forceScroll) {
+            activeLrcIdx = idx;
+            activeKaraokeView = null;
+            if (npMiniLyric != null) {
+                if (idx >= 0 && idx < parsedLrc.size()) {
+                    float basePx = stageHeight <= 590 ? (compact8in ? 19f : 22f) : (compact8in ? 21f : 25f);
+                    npMiniLyric.bindLine(parsedLrc.get(idx), lineEndFor(idx), basePx,
+                        palette.unsungText, palette.sungText, pos, false, true);
+                    npMiniLyric.setVisibility(View.VISIBLE);
+                } else {
+                    npMiniLyric.setVisibility(View.INVISIBLE);
+                }
+            }
+            if (currentTab == TAB_LYRICS && lyricsList != null && lyricsList.getVisibility() == View.VISIBLE) {
+                lyricsAdapter.notifyDataSetChanged();
+                if (idx >= 0) {
+                    int h = lyricsList.getHeight();
+                    int offset = h > 0 ? h / 4 : 84;
+                    if (forceScroll) lyricsList.setSelectionFromTop(idx, offset);
+                    else lyricsList.smoothScrollToPositionFromTop(idx, offset, 340);
+                }
+            }
+        } else if (idx >= 0) {
+            if (currentTab == TAB_LYRICS && activeKaraokeView != null) {
+                activeKaraokeView.updateTime(pos);
+            }
+            if (npMiniLyric != null && npMiniLyric.getVisibility() == View.VISIBLE) {
+                npMiniLyric.updateTime(pos);
+            }
+        }
+    }
+
+    // ── Rendering Helpers ─────────────────────────────────────────────────────
+
+    private void renderAppsRail() {
+        if (appListBox == null) return;
+        String playingPkg = (nowPlaying != null && nowPlaying.playing) ? nowPlaying.pkg : "";
+        StringBuilder sig = new StringBuilder();
+        sig.append(selectedPkg).append('|').append(playingPkg).append('|').append(apps.size())
+            .append('|').append(palette.accent).append('|').append(palette.dayTone ? 'D' : 'N')
+            .append('|').append(compact8in ? 'C' : 'W');
+        for (int i = 0; i < apps.size(); i++) {
+            BridgeModels.AppEntry a = apps.get(i);
+            sig.append(';').append(a.pkg).append(':').append(a.label).append(':').append(a.active ? '1' : '0');
+        }
+        String nextSig = sig.toString();
+        if (nextSig.equals(lastAppsRailSig) && appListBox.getChildCount() > 0) return;
+        lastAppsRailSig = nextSig;
+
+        appListBox.removeAllViews();
+        if (apps.isEmpty()) {
+            String[] defaults = {
+                BridgeModels.PKG_YT_MUSIC, BridgeModels.PKG_APPLE_MUSIC, BridgeModels.PKG_MELON, BridgeModels.PKG_SPOTIFY
+            };
+            for (int i = 0; i < defaults.length; i++) {
+                String pkg = defaults[i];
+                appListBox.addView(buildAppRow(
+                    new BridgeModels.AppEntry(pkg, BridgeModels.defaultAppLabel(pkg), true, true, false, BridgeModels.MODE_BROWSE),
+                    true));
+            }
+            return;
+        }
+        for (int i = 0; i < apps.size(); i++) {
+            appListBox.addView(buildAppRow(apps.get(i), false));
+        }
+    }
+
+    private View buildAppRow(final BridgeModels.AppEntry a, final boolean placeholder) {
+        boolean sel = a.pkg.equals(selectedPkg);
+        boolean playingApp = nowPlaying != null && nowPlaying.playing && a.pkg.equals(nowPlaying.pkg);
+
+        FrameLayout frame = new FrameLayout(ctx);
+        int rowH = compact8in ? 56 : 66;
+        frame.setBackground(BridgeThemePalette.touchRow(sel ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
+        frame.setAlpha(placeholder ? 0.50f : 1f);
+
+        if (sel) {
+            BridgeThemePalette.SlashView slash = new BridgeThemePalette.SlashView(ctx, palette.accent);
+            FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(
+                compact8in ? 12 : 16, compact8in ? 24 : 30, Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            slp.leftMargin = compact8in ? 6 : 8;
+            frame.addView(slash, slp);
+        }
+
+        LinearLayout inner = new LinearLayout(ctx);
+        inner.setOrientation(LinearLayout.HORIZONTAL);
+        inner.setGravity(Gravity.CENTER_VERTICAL);
+        inner.setPadding(compact8in ? 22 : 34, 0, compact8in ? 14 : 18, 0);
+
+        TextView name = makeText(a.label, compact8in ? 19 : 23,
+            sel ? palette.accentText : palette.textMuted, sel);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        inner.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (playingApp || (a.active && !placeholder)) {
+            BridgeThemePalette.EqBarsView eq = new BridgeThemePalette.EqBarsView(ctx, palette.accent);
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(compact8in ? 15 : 18, compact8in ? 14 : 17);
+            elp.leftMargin = 8;
+            inner.addView(eq, elp);
+        }
+
+        frame.addView(inner, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        frame.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (placeholder) {
+                    showToast("스마트폰 앱을 먼저 연결해 주세요");
+                    return;
+                }
+                selectApp(a.pkg);
+            }
+        });
+        frame.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowH));
+        return frame;
+    }
+
+    private void refreshCenterList() {
+        if (currentTab == TAB_SEARCH || currentTab == TAB_LYRICS) return;
+        boolean connected = service != null && service.isConnected();
+        if (currentTab == TAB_BROWSE) {
+            renderFilterChips();
+            boolean inSub = browseStack.size() > 1;
+            crumbBar.setVisibility(inSub ? View.VISIBLE : View.GONE);
+            if (inSub) {
+                NavCrumb top = browseStack.get(browseStack.size() - 1);
+                crumbTitle.setText(top.title.isEmpty() ? selectedAppLabel() : top.title);
+                int totalCount = countBrowseItems();
+                crumbCount.setText(totalCount > 0 ? totalCount + "개" : "");
+            }
+            if (!connected) {
+                showEmpty("스마트폰에서 ccNC 미디어 브리지 앱을 켜면\n블루투스·Wi-Fi로 자동 연결되어 음악 목록이 표시됩니다.");
+            } else if (browseLoading) {
+                showEmpty("목록을 불러오는 중입니다...");
+            } else if (!browseError.isEmpty()) {
+                showEmpty(browseError);
+            } else if (!browseSections.isEmpty()) {
+                boolean singleLongTracks = browseSections.size() == 1
+                    && BridgeModels.LAYOUT_TRACKS.equals(browseSections.get(0).layout)
+                    && browseSections.get(0).items.size() > 12;
+                if (singleLongTracks && !browseItems.isEmpty()) {
+                    showList();
+                } else {
+                    renderSectionsFeed();
+                    showSections();
+                }
+            } else if (browseItems.isEmpty()) {
+                showEmpty("표시할 항목이 없습니다.\n[대기열] 또는 [검색] 탭을 이용해 보세요.");
+            } else {
+                showList();
+            }
+        } else if (currentTab == TAB_QUEUE) {
+            filterBar.setVisibility(View.GONE);
+            int n = queueList == null ? 0 : queueList.items.size();
+            crumbBar.setVisibility(View.VISIBLE);
+            btnBack.setVisibility(View.GONE);
+            String qLabel = queueList != null && !queueList.pkg.isEmpty()
+                ? BridgeModels.defaultAppLabel(queueList.pkg) + " 재생 대기열" : "현재 재생 대기열";
+            crumbTitle.setText(qLabel);
+            crumbCount.setText(n > 0 ? n + "곡" : "");
+            if (!connected) {
+                showEmpty("스마트폰과 연결되면 현재 재생 대기열이 표시됩니다.");
+            } else if (n == 0) {
+                showEmpty("현재 앱에서 제공하는 재생 대기열이 없습니다.\n[탐색] 또는 [검색] 탭을 이용해 주세요.");
+            } else {
+                showList();
+            }
+        }
+        if (currentTab == TAB_BROWSE) btnBack.setVisibility(View.VISIBLE);
+        listAdapter.notifyDataSetChanged();
+        searchAdapter.notifyDataSetChanged();
+    }
+
+    private int countBrowseItems() {
+        if (!browseSections.isEmpty()) {
+            int n = 0;
+            for (int i = 0; i < browseSections.size(); i++) n += browseSections.get(i).items.size();
+            return n;
+        }
+        return browseItems.size();
+    }
+
+    private void showEmpty(String msg) {
+        listContainer.setVisibility(View.GONE);
+        sectionsScroll.setVisibility(View.GONE);
+        emptyView.setText(msg);
+        emptyView.setVisibility(View.VISIBLE);
+    }
+
+    private void showList() {
+        emptyView.setVisibility(View.GONE);
+        sectionsScroll.setVisibility(View.GONE);
+        listContainer.setVisibility(View.VISIBLE);
+    }
+
+    private void showSections() {
+        emptyView.setVisibility(View.GONE);
+        listContainer.setVisibility(View.GONE);
+        sectionsScroll.setVisibility(View.VISIBLE);
+    }
+
+    private void renderFilterChips() {
+        if (filterChipBox == null) return;
+        filterChipBox.removeAllViews();
+        if (currentTab != TAB_BROWSE || browseFilters.isEmpty() || browseStack.size() > 1) {
+            filterBar.setVisibility(View.GONE);
+            return;
+        }
+        filterBar.setVisibility(View.VISIBLE);
+        int h = compact8in ? 40 : 44;
+        for (int i = 0; i < browseFilters.size(); i++) {
+            final BridgeModels.BrowseFilter f = browseFilters.get(i);
+            TextView chip = makeText(f.label, compact8in ? 17 : 19,
+                f.active ? palette.accentText : palette.textMuted, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(compact8in ? 14 : 18, 0, compact8in ? 14 : 18, 0);
+            chip.setBackground(BridgeThemePalette.touchCard(
+                f.active ? palette.chipActiveBg : palette.cardBg,
+                palette.btnPressedBg,
+                f.active ? palette.accent : palette.border,
+                1, h * 0.5f));
+            chip.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) { selectFilter(f); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h);
+            if (i > 0) lp.leftMargin = 10;
+            filterChipBox.addView(chip, lp);
+        }
+    }
+
+    private void renderSectionsFeed() {
+        sectionsBox.removeAllViews();
+        sectionArtTargets.clear();
+        sectionTrackTargets.clear();
+        sectionsScroll.scrollTo(0, 0);
+
+        for (int si = 0; si < browseSections.size(); si++) {
+            BridgeModels.BrowseSection sec = browseSections.get(si);
+            if (sec.items.isEmpty()) continue;
+
+            if (!sec.title.isEmpty()) {
+                TextView heading = makeText(sec.title, compact8in ? 18 : 20, palette.textMuted, true);
+                heading.setSingleLine(true);
+                heading.setEllipsize(TextUtils.TruncateAt.END);
+                sectionsBox.addView(heading, lpMatchWrap(2, si == 0 ? 0 : 14, 2, 8));
+            }
+
+            if (BridgeModels.LAYOUT_CARDS.equals(sec.layout)) {
+                HorizontalScrollView hScroll = new HorizontalScrollView(ctx);
+                hScroll.setHorizontalScrollBarEnabled(false);
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                int cardW = compact8in ? 160 : 192;
+                int artH = compact8in ? 120 : 144;
+                for (int i = 0; i < sec.items.size(); i++) {
+                    View card = buildVisualCard(sec.items.get(i), cardW, artH, i == 0);
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (i > 0) clp.leftMargin = compact8in ? 10 : 12;
+                    row.addView(card, clp);
+                }
+                hScroll.addView(row, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                sectionsBox.addView(hScroll, lpMatchWrap(0, 0, 0, 4));
+            } else {
+                LinearLayout box = new LinearLayout(ctx);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setBackground(BridgeThemePalette.roundRect(palette.rowBg, palette.border, 1, BridgeThemePalette.RADIUS_SHARP));
+                box.setPadding(1, 1, 1, 1);
+                for (int i = 0; i < sec.items.size(); i++) {
+                    if (i > 0) {
+                        View div = new View(ctx);
+                        div.setBackgroundColor(palette.hairline);
+                        box.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                    }
+                    box.addView(buildSectionTrackRow(sec.items.get(i)));
+                }
+                sectionsBox.addView(box, lpMatchWrap(0, 0, 0, 8));
+            }
+        }
+    }
+
+    private View buildVisualCard(final BridgeModels.BrowseItem item, int cardW, int artH, boolean showNotch) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(BridgeThemePalette.touchCard(
+            palette.cardBg, palette.btnPressedBg, palette.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        card.setPadding(1, 1, 1, 1);
+
+        FrameLayout artBox = new FrameLayout(ctx);
+        artBox.setBackgroundColor(palette.btnBg);
+        boolean folder = item.browsable && !item.playable;
+        BridgeThemePalette.FallbackGlyphView glyph = new BridgeThemePalette.FallbackGlyphView(
+            ctx,
+            folder ? BridgeThemePalette.FallbackGlyphView.GLYPH_FOLDER : BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC,
+            folder ? palette.accent : palette.textDim);
+        artBox.addView(glyph, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        ImageView img = new ImageView(ctx);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap bmp = lookupOrRequestArt(item.artHash);
+        if (bmp != null) {
+            img.setImageBitmap(bmp);
+            img.setVisibility(View.VISIBLE);
+            glyph.setVisibility(View.GONE);
+        } else {
+            img.setVisibility(View.GONE);
+            if (!item.artHash.isEmpty()) sectionArtTargets.add(new ArtTarget(item.artHash, img, glyph));
+        }
+        artBox.addView(img, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (showNotch) {
+            artBox.addView(new BridgeThemePalette.CornerNotchView(ctx, palette.accent),
+                new FrameLayout.LayoutParams(15, 22, Gravity.TOP | Gravity.LEFT));
+        }
+        card.addView(artBox, new LinearLayout.LayoutParams(cardW - 2, artH));
+
+        LinearLayout cap = new LinearLayout(ctx);
+        cap.setOrientation(LinearLayout.VERTICAL);
+        cap.setBackgroundColor(palette.cardCaptionBg);
+        cap.setPadding(10, 8, 10, 10);
+
+        TextView title = makeText(item.title.isEmpty() ? "(이름 없음)" : item.title, compact8in ? 17 : 19, palette.textPrimary, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        cap.addView(title);
+
+        TextView sub = makeText(item.subtitle.isEmpty() ? (folder ? "플레이리스트" : "") : item.subtitle,
+            compact8in ? 14 : 16, palette.textMuted, false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        cap.addView(sub, lpMatchWrap(0, 2, 0, 0));
+
+        card.addView(cap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { onBrowseItemTapped(item); }
+        });
+        return card;
+    }
+
+    private View buildSectionTrackRow(final BridgeModels.BrowseItem item) {
+        boolean folder = item.browsable && !item.playable;
+        boolean active = isItemPlaying(item);
+
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(compact8in ? 12 : 16, 0, compact8in ? 12 : 16, 0);
+        row.setMinimumHeight(compact8in ? 68 : 76);
+        row.setBackground(BridgeThemePalette.touchRow(active ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
+
+        int thumb = compact8in ? 46 : 52;
+        FrameLayout artBox = new FrameLayout(ctx);
+        artBox.setBackground(BridgeThemePalette.roundRect(palette.btnBg, palette.border, 1, 3f));
+        BridgeThemePalette.FallbackGlyphView glyph = new BridgeThemePalette.FallbackGlyphView(
+            ctx,
+            folder ? BridgeThemePalette.FallbackGlyphView.GLYPH_FOLDER : BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC,
+            folder ? palette.accent : palette.textDim);
+        artBox.addView(glyph, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        ImageView img = new ImageView(ctx);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap bmp = lookupOrRequestArt(item.artHash);
+        if (bmp != null) {
+            img.setImageBitmap(bmp);
+            img.setVisibility(View.VISIBLE);
+            glyph.setVisibility(View.GONE);
+        } else {
+            img.setVisibility(View.GONE);
+            if (!item.artHash.isEmpty()) sectionArtTargets.add(new ArtTarget(item.artHash, img, glyph));
+        }
+        artBox.addView(img, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(thumb, thumb);
+        alp.rightMargin = 14;
+        row.addView(artBox, alp);
+
+        TextView title = makeText(item.title.isEmpty() ? "(이름 없음)" : item.title, compact8in ? 20 : 23,
+            active ? palette.accentText : palette.textPrimary, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView sub = null;
+        if (!item.subtitle.isEmpty()) {
+            sub = makeText(item.subtitle, compact8in ? 16 : 18, palette.textMuted, false);
+            sub.setSingleLine(true);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setMaxWidth(compact8in ? 160 : 280);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.leftMargin = 12;
+            row.addView(sub, slp);
+        }
+
+        String defTrail = folder ? "›" : (item.durationMs > 0 ? BridgeThemePalette.formatDuration(item.durationMs) : "");
+        TextView trail = makeText(defTrail, compact8in ? 16 : 18, palette.textDim, false);
+        trail.setVisibility(active ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trLp.leftMargin = 14;
+        row.addView(trail, trLp);
+
+        BridgeThemePalette.EqBarsView eq = new BridgeThemePalette.EqBarsView(ctx, palette.accent);
+        eq.setVisibility(active ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(18, 17);
+        elp.leftMargin = 14;
+        row.addView(eq, elp);
+
+        sectionTrackTargets.add(new TrackRowTarget(item, row, title, sub, trail, eq, defTrail));
+        row.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { onBrowseItemTapped(item); }
+        });
+        return row;
+    }
+
+    private void onBrowseItemTapped(BridgeModels.BrowseItem item) {
+        if (service == null || !service.isConnected()) {
+            showToast("스마트폰 연결 후 이용해 주세요");
+            return;
+        }
+        if (item.browsable && !item.playable) {
+            navigateInto(item);
+        } else if (item.playable) {
+            service.playItem(selectedPkg, item.mediaId, -1L);
+            showToast("재생 요청: " + item.title);
+        } else if (item.browsable) {
+            navigateInto(item);
+        }
+    }
+
+    private boolean isItemPlaying(BridgeModels.BrowseItem item) {
+        if (nowPlaying == null || !item.playable || item.title.isEmpty()) return false;
+        if (!item.title.equals(nowPlaying.title)) return false;
+        if (nowPlaying.artist.isEmpty() || item.subtitle.isEmpty()) return true;
+        return item.subtitle.contains(nowPlaying.artist) || nowPlaying.artist.contains(item.subtitle);
+    }
+
+    private boolean isQueueEntryPlaying(BridgeModels.QueueEntry qe) {
+        if (queueList != null && queueList.activeQueueId >= 0 && qe.queueId == queueList.activeQueueId) return true;
+        if (nowPlaying == null || qe.title.isEmpty() || !qe.title.equals(nowPlaying.title)) return false;
+        if (nowPlaying.artist.isEmpty() || qe.artist.isEmpty()) return true;
+        return qe.artist.contains(nowPlaying.artist) || nowPlaying.artist.contains(qe.artist);
+    }
+
+    private void refreshSectionPlayingHighlights() {
+        for (int i = 0; i < sectionTrackTargets.size(); i++) {
+            TrackRowTarget t = sectionTrackTargets.get(i);
+            boolean active = isItemPlaying(t.item);
+            t.root.setBackground(BridgeThemePalette.touchRow(active ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
+            t.title.setTextColor(active ? palette.accentText : palette.textPrimary);
+            t.title.setTypeface(BridgeThemePalette.font(ctx, active), Typeface.NORMAL);
+            if (t.sub != null) t.sub.setTextColor(palette.textMuted);
+            t.trailing.setText(t.defaultTrailing);
+            t.trailing.setTextColor(palette.textDim);
+            t.trailing.setVisibility(active ? View.GONE : View.VISIBLE);
+            t.eq.setColor(palette.accent);
+            t.eq.setVisibility(active ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void bindHeroArt(String hash) {
+        Bitmap bmp = lookupOrRequestArt(hash);
+        if (bmp != null) {
+            heroArtImg.setImageBitmap(bmp);
+            heroArtImg.setVisibility(View.VISIBLE);
+            heroArtFallback.setVisibility(View.GONE);
+        } else {
+            heroArtImg.setVisibility(View.GONE);
+            heroArtFallback.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private Bitmap lookupOrRequestArt(String hash) {
+        if (hash == null || hash.isEmpty() || artPool == null) return null;
+        Bitmap cached = artPool.getCached(hash);
+        if (cached != null) return cached;
+        if (service != null) {
+            byte[] raw = service.getCachedArt(hash);
+            if (raw != null && raw.length > 0) {
+                artPool.decodeAsync(hash, raw, artDecodedCb);
+            } else {
+                service.requestArt(hash);
+            }
+        }
+        return null;
+    }
+
+    private void applyDecodedArt(String artHash, Bitmap bmp) {
+        if (nowPlaying != null && artHash.equals(nowPlaying.artHash)) {
+            heroArtImg.setImageBitmap(bmp);
+            heroArtImg.setVisibility(View.VISIBLE);
+            heroArtFallback.setVisibility(View.GONE);
+        }
+        for (int i = 0; i < sectionArtTargets.size(); i++) {
+            ArtTarget t = sectionArtTargets.get(i);
+            if (artHash.equals(t.hash)) {
+                t.img.setImageBitmap(bmp);
+                t.img.setVisibility(View.VISIBLE);
+                t.fallback.setVisibility(View.GONE);
+            }
+        }
+        listAdapter.notifyDataSetChanged();
+        searchAdapter.notifyDataSetChanged();
+    }
+
+    private void updateSeekProgress() {
+        if (userSeeking) return;
+        if (nowPlaying == null || nowPlaying.durMs <= 0L) {
+            if (lastDrawnSeekProg != 0) { npSeek.setProgress(0); lastDrawnSeekProg = 0; }
+            if (lastDrawnPosSec != 0L) { npPos.setText("0:00"); lastDrawnPosSec = 0L; }
+            if (lastDrawnDurSec != 0L) { npDur.setText("0:00"); lastDrawnDurSec = 0L; }
+            return;
+        }
+        long pos = currentPlaybackPosMs();
+        long posSec = pos / 1000L;
+        long durSec = nowPlaying.durMs / 1000L;
+        int prog = (int) ((pos * 1000L) / nowPlaying.durMs);
+        if (posSec != lastDrawnPosSec) {
+            lastDrawnPosSec = posSec;
+            npPos.setText(BridgeThemePalette.formatDuration(pos));
+        }
+        if (durSec != lastDrawnDurSec) {
+            lastDrawnDurSec = durSec;
+            npDur.setText(BridgeThemePalette.formatDuration(nowPlaying.durMs));
+        }
+        if (prog != lastDrawnSeekProg) {
+            lastDrawnSeekProg = prog;
+            npSeek.setProgress(prog);
+        }
+    }
+
+    private void scheduleProgressTick() {
+        ui.removeCallbacks(progressTick);
+        if (!isActivelyVisible()) return;
+        if (nowPlaying != null && nowPlaying.playing) {
+            long delay;
+            if (hasWordTimings && !parsedLrc.isEmpty()) delay = 33L;
+            else if (!parsedLrc.isEmpty()) delay = 250L;
+            else delay = 1000L;
+            ui.postDelayed(progressTick, delay);
+        }
+    }
+
+    private void showToast(String msg) {
+        if (msg == null || msg.isEmpty()) return;
+        if (host != null) {
+            host.onToast(msg);
+            return;
+        }
+        if (toastBanner != null) {
+            toastBanner.setText(msg);
+            toastBanner.setVisibility(View.VISIBLE);
+            ui.removeCallbacks(hideToast);
+            ui.postDelayed(hideToast, 2400L);
+        }
+    }
+
+    private BridgeModels.AppEntry findApp(String pkg) {
+        for (int i = 0; i < apps.size(); i++) {
+            if (apps.get(i).pkg.equals(pkg)) return apps.get(i);
+        }
+        return null;
+    }
+
+    private String selectedAppLabel() {
+        BridgeModels.AppEntry a = findApp(selectedPkg);
+        if (a != null) return a.label;
+        return selectedPkg.isEmpty() ? "보관함" : BridgeModels.defaultAppLabel(selectedPkg);
+    }
+
+    private void saveRecentSearch(String q) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String cur = sp.getString(KEY_RECENT_SEARCH, "");
+        List<String> list = new ArrayList<String>();
+        list.add(q);
+        for (String part : cur.split("\n")) {
+            String t = part.trim();
+            if (!t.isEmpty() && !t.equals(q) && list.size() < 5) list.add(t);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(list.get(i));
+        }
+        sp.edit().putString(KEY_RECENT_SEARCH, sb.toString()).apply();
+    }
+
+    private void renderRecentSearches() {
+        if (recentSearchBox == null) return;
+        recentSearchBox.removeAllViews();
+        String cur = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RECENT_SEARCH, "");
+        boolean any = false;
+        for (String part : cur.split("\n")) {
+            final String t = part.trim();
+            if (t.isEmpty()) continue;
+            any = true;
+            TextView row = makeText("⌕  " + t, compact8in ? 16 : 18, palette.textSecondary, false);
+            row.setPadding(16, 10, 16, 10);
+            row.setBackground(BridgeThemePalette.touchCard(
+                palette.cardBg, palette.btnPressedBg, palette.border, 1, BridgeThemePalette.RADIUS_SHARP));
+            row.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    searchInput.setText(t);
+                    submitSearch(t);
+                }
+            });
+            recentSearchBox.addView(row, lpMatchWrap(0, 0, 0, 8));
+        }
+        if (!any) {
+            recentSearchBox.addView(makeText("최근 검색 기록이 없습니다.", compact8in ? 15 : 17, palette.textDim, false));
+        }
+    }
+
+    private TextView makeText(String s, int px, int color, boolean bold) {
+        TextView tv = new TextView(ctx);
+        tv.setText(s);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+        tv.setTextColor(color);
+        tv.setTypeface(BridgeThemePalette.font(ctx, bold), Typeface.NORMAL);
+        return tv;
+    }
+
+    private static LinearLayout.LayoutParams lpMatchWrap(int l, int t, int r, int b) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(l, t, r, b);
+        return lp;
+    }
+
+    private static LinearLayout.LayoutParams lpMatchPx(int heightPx, int l, int t, int r, int b) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, heightPx);
+        lp.setMargins(l, t, r, b);
+        return lp;
+    }
+
+    // ── Adapters ──────────────────────────────────────────────────────────────
+
+    private static final class RowHolder {
+        LinearLayout root;
+        FrameLayout artBox;
+        ImageView art;
+        BridgeThemePalette.FallbackGlyphView glyph;
+        TextView title;
+        TextView sub;
+        TextView trailing;
+        BridgeThemePalette.EqBarsView eq;
+    }
+
+    private final class CenterListAdapter extends BaseAdapter {
+        @Override public int getCount() {
+            if (currentTab == TAB_BROWSE) return browseItems.size();
+            if (currentTab == TAB_QUEUE) return queueList == null ? 0 : queueList.items.size();
+            return 0;
+        }
+
+        @Override public Object getItem(int position) {
+            return currentTab == TAB_BROWSE ? browseItems.get(position) : queueList.items.get(position);
+        }
+
+        @Override public long getItemId(int position) { return position; }
+
+        @Override public View getView(int position, View convertView, ViewGroup parent) {
+            RowHolder h;
+            if (convertView == null) {
+                h = createRow();
+                convertView = h.root;
+                convertView.setTag(h);
+            } else {
+                h = (RowHolder) convertView.getTag();
+            }
+
+            if (currentTab == TAB_BROWSE) {
+                BridgeModels.BrowseItem item = browseItems.get(position);
+                boolean folder = item.browsable && !item.playable;
+                bindRow(h, item.title, item.subtitle, item.artHash, folder,
+                    folder ? "›" : (item.durationMs > 0 ? BridgeThemePalette.formatDuration(item.durationMs) : ""),
+                    isItemPlaying(item));
+            } else {
+                BridgeModels.QueueEntry qe = queueList.items.get(position);
+                bindRow(h, qe.title, qe.artist, qe.artHash, false,
+                    qe.durationMs > 0 ? BridgeThemePalette.formatDuration(qe.durationMs) : "",
+                    isQueueEntryPlaying(qe));
+            }
+            return convertView;
+        }
+
+        private RowHolder createRow() {
+            RowHolder h = new RowHolder();
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(compact8in ? 12 : 16, 0, compact8in ? 12 : 16, 0);
+            row.setMinimumHeight(compact8in ? 68 : 76);
+
+            int thumb = compact8in ? 46 : 52;
+            h.artBox = new FrameLayout(ctx);
+            h.glyph = new BridgeThemePalette.FallbackGlyphView(
+                ctx, BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC, palette.textDim);
+            h.artBox.addView(h.glyph, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            h.art = new ImageView(ctx);
+            h.art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            h.art.setVisibility(View.GONE);
+            h.artBox.addView(h.art, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(thumb, thumb);
+            alp.rightMargin = 14;
+            row.addView(h.artBox, alp);
+
+            LinearLayout texts = new LinearLayout(ctx);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            h.title = makeText("", compact8in ? 20 : 23, palette.textPrimary, true);
+            h.title.setSingleLine(true);
+            h.title.setEllipsize(TextUtils.TruncateAt.END);
+            h.sub = makeText("", compact8in ? 15 : 18, palette.textMuted, false);
+            h.sub.setSingleLine(true);
+            h.sub.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(h.title);
+            texts.addView(h.sub, lpMatchWrap(0, 2, 0, 0));
+            row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            h.trailing = makeText("", compact8in ? 16 : 18, palette.textDim, false);
+            LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            trLp.leftMargin = 12;
+            row.addView(h.trailing, trLp);
+
+            h.eq = new BridgeThemePalette.EqBarsView(ctx, palette.accent);
+            h.eq.setVisibility(View.GONE);
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(18, 17);
+            elp.leftMargin = 12;
+            row.addView(h.eq, elp);
+
+            h.root = row;
+            return h;
+        }
+
+        private void bindRow(RowHolder h, String title, String sub, String artHash,
+                boolean folder, String trailing, boolean active) {
+            h.root.setBackground(BridgeThemePalette.touchRow(active ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
+            h.artBox.setBackground(BridgeThemePalette.roundRect(palette.btnBg, palette.border, 1, 3f));
+            h.title.setText(title.isEmpty() ? "(이름 없음)" : title);
+            h.title.setTextColor(active ? palette.accentText : palette.textPrimary);
+            h.title.setTypeface(BridgeThemePalette.font(ctx, active), Typeface.NORMAL);
+            h.sub.setText(sub);
+            h.sub.setTextColor(palette.textMuted);
+            h.sub.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
+            h.trailing.setText(trailing);
+            h.trailing.setTextColor(palette.textDim);
+            h.trailing.setVisibility(active ? View.GONE : View.VISIBLE);
+            h.eq.setColor(palette.accent);
+            h.eq.setVisibility(active ? View.VISIBLE : View.GONE);
+
+            Bitmap bmp = lookupOrRequestArt(artHash);
+            if (bmp != null) {
+                h.art.setImageBitmap(bmp);
+                h.art.setVisibility(View.VISIBLE);
+                h.glyph.setVisibility(View.GONE);
+            } else {
+                h.art.setVisibility(View.GONE);
+                h.glyph.setGlyph(
+                    folder ? BridgeThemePalette.FallbackGlyphView.GLYPH_FOLDER : BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC,
+                    folder ? palette.accent : palette.textDim);
+                h.glyph.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    private final class LyricsAdapter extends BaseAdapter {
+        @Override public int getCount() { return parsedLrc.size(); }
+        @Override public Object getItem(int position) { return parsedLrc.get(position); }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override public View getView(int position, View convertView, ViewGroup parent) {
+            BridgeKaraokeView kv;
+            if (convertView instanceof BridgeKaraokeView) {
+                kv = (BridgeKaraokeView) convertView;
+            } else {
+                kv = new BridgeKaraokeView(ctx);
+            }
+            boolean active = position == activeLrcIdx;
+            int delta = activeLrcIdx >= 0 ? (position - activeLrcIdx) : position;
+            long pos = currentPlaybackPosMs() + currentLyricsOffsetMs;
+            int rgb = palette.sungText & 0x00FFFFFF;
+            int baseColor;
+            if (active) {
+                baseColor = palette.unsungText;
+            } else if (delta < 0) {
+                baseColor = 0x48000000 | rgb;
+            } else if (delta == 1) {
+                baseColor = 0x88000000 | rgb;
+            } else if (delta == 2) {
+                baseColor = 0x62000000 | rgb;
+            } else if (delta == 3) {
+                baseColor = 0x44000000 | rgb;
+            } else {
+                baseColor = 0x30000000 | rgb;
+            }
+            kv.setMaxRows(0);
+            kv.setPaddingPx(compact8in ? 20 : 30, active ? 15 : 11);
+            kv.bindLine(parsedLrc.get(position), lineEndFor(position),
+                active ? (compact8in ? 26f : 33f) : (compact8in ? 20f : 25f),
+                baseColor, palette.sungText, pos, true, active);
+            kv.setBackground(null);
+            if (active) activeKaraokeView = kv;
+            else if (activeKaraokeView == kv) activeKaraokeView = null;
+            return kv;
+        }
+    }
+
+    private final class SearchResultsAdapter extends BaseAdapter {
+        @Override public int getCount() { return searchResults.size(); }
+        @Override public Object getItem(int position) { return searchResults.get(position); }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override public View getView(int position, View convertView, ViewGroup parent) {
+            RowHolder h;
+            if (convertView == null) {
+                h = listAdapter.createRow();
+                convertView = h.root;
+                convertView.setTag(h);
+            } else {
+                h = (RowHolder) convertView.getTag();
+            }
+            BridgeModels.BrowseItem item = searchResults.get(position);
+            boolean folder = item.browsable && !item.playable;
+            String trail = folder ? "›" : (item.durationMs > 0 ? BridgeThemePalette.formatDuration(item.durationMs) : "");
+            listAdapter.bindRow(h, item.title, item.subtitle, item.artHash, folder, trail, isItemPlaying(item));
+            return convertView;
+        }
+    }
+}

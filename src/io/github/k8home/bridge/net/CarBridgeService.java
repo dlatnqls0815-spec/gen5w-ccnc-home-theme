@@ -1,0 +1,590 @@
+package io.github.k8home.bridge.net;
+
+import android.app.Service;
+import android.bluetooth.*;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.*;
+import android.util.LruCache;
+import io.github.k8home.bridge.net.CarBridgeContract;
+import io.github.k8home.bridge.core.*;
+import io.github.k8home.bridge.core.BridgeModels.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import static io.github.k8home.bridge.net.CarBridgeContract.*;
+import static io.github.k8home.bridge.core.BridgeProtocol.*;
+import static io.github.k8home.bridge.net.WifiTcpServer.closeQuietly;
+
+public final class CarBridgeService extends Service {
+    /** The former separate app. It uses the same Bluetooth UUID and TCP port. */
+    private static final String STANDALONE_PKG = "io.github.k8mediabridge";
+    /** True while the full-screen media stage is on screen. Written by bridge.ui, read by the split widget. */
+    public static volatile boolean stageVisible;
+    private static volatile CarBridgeService instance;
+
+    /** Called from K8App.onTrimMemory. Covers and lyrics come back from the phone or the local store. */
+    public static void trimMemory(int level) {
+        CarBridgeService service = instance;
+        if (service == null || level < TRIM_MEMORY_RUNNING_MODERATE) return;
+        service.art.clear();
+        service.lyrics.evictAll();
+    }
+
+    public static boolean isStandaloneInstalled(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            ctx.getPackageManager().getPackageInfo(STANDALONE_PKG, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException | RuntimeException absent) {
+            return false;
+        }
+    }
+
+    /** Socket taken (old separate app) or adapter busy: 3, 4, then every 5 seconds. */
+    static long backoffMs(int failures) { return Math.min(5000L, 2000L + 1000L * Math.max(1, failures)); }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final LocalBinder binder = new LocalBinder();
+    private final ArtCache art = new ArtCache();
+    private final LruCache<String, LyricsResp> lyrics = new LruCache<>(24);
+    // The activity and the split widget can browse different folders at the same time.
+    private final Map<Integer, BrowseReq> pendingBrowses = new LinkedHashMap<>();
+    private final Map<String, PendingLyrics> pendingLyricsReqs = new LinkedHashMap<>();
+    private static final class PendingLyrics {
+        final int id;
+        final LyricsReq req;
+        PendingLyrics(int id, LyricsReq req) { this.id = id; this.req = req; }
+    }
+    private final AtomicInteger ids = new AtomicInteger();
+    private final ScheduledExecutorService clock = Executors.newScheduledThreadPool(2);
+    private volatile Listener primaryListener;
+    private final CopyOnWriteArraySet<Listener> listeners = new CopyOnWriteArraySet<Listener>();
+    private volatile List<AppEntry> apps = Collections.emptyList();
+    private volatile NowPlaying now;
+    private volatile long nowReceivedElapsed;
+    private volatile QueueList queue;
+    private volatile Link active;
+    private Link bt;
+    /** Address of the last phone on Bluetooth. While Wi-Fi is in use only this phone may come back as the spare link. */
+    private String btPeer = "";
+    private WifiTcpServer offer;
+    private ScheduledFuture<?> wifiRetry;
+    private volatile int wifiFailures;
+    static long wifiRetryMs = 15000L;
+    interface WifiListenerFactory {
+        WifiTcpServer open(ScheduledExecutorService timer) throws IOException;
+    }
+    private final WifiListenerFactory wifiFactory;
+
+    public CarBridgeService() {
+        this(new WifiListenerFactory() {
+            public WifiTcpServer open(ScheduledExecutorService timer) throws IOException {
+                String host = WifiAddressFinder.find();
+                return host == null ? null : new WifiTcpServer(host, DEFAULT_TCP_PORT, timer);
+            }
+        });
+    }
+
+    CarBridgeService(WifiListenerFactory wifiFactory) { this.wifiFactory = wifiFactory; }
+    private volatile BluetoothServerSocket radio;
+    private volatile ServerSocket dev;
+    private volatile boolean stopped;
+    private boolean emulator;
+    private int devPort;
+
+    public final class LocalBinder extends Binder implements CarBridgeContract.Actions {
+        public boolean isConnected() { return active != null; }
+        public String getTransport() { Link l = active; return l == null ? TRANSPORT_NONE : l.kind; }
+        public String getDeviceName() { Link l = active; return l == null ? "" : l.name; }
+        public List<AppEntry> getApps() { return apps; }
+        public NowPlaying getNowPlaying() {
+            NowPlaying snap;
+            long anchor;
+            synchronized (CarBridgeService.this) {
+                snap = now;
+                anchor = nowReceivedElapsed;
+            }
+            if (snap == null || !snap.playing || anchor <= 0L) return snap;
+            long elapsed = Math.max(0L, SystemClock.elapsedRealtime() - anchor);
+            long adjusted = snap.posMs + elapsed;
+            if (snap.durMs > 0L && adjusted > snap.durMs) adjusted = snap.durMs;
+            return new NowPlaying(snap.pkg, snap.appLabel, snap.title, snap.artist, snap.album, snap.artHash,
+                    adjusted, snap.durMs, snap.playing, System.currentTimeMillis(), snap.shuffle, snap.repeat,
+                    snap.browseMode, snap.liked, snap.canLike, snap.likeLabel);
+        }
+        public QueueList getQueue() { return queue; }
+        public byte[] getCachedArt(String h) { return art.get(h); }
+        public void setListener(Listener l) {
+            Listener prev = primaryListener;
+            if (prev != null) listeners.remove(prev);
+            primaryListener = l;
+            if (l != null) listeners.add(l);
+        }
+        public void addListener(Listener l) { if (l != null) listeners.add(l); }
+        public void removeListener(Listener l) {
+            if (l == null) return;
+            listeners.remove(l);
+            if (primaryListener == l) primaryListener = null;
+        }
+        public void requestArt(String h) {
+            if (art.markInFlight(h) && !send(TYPE_ART_REQ, BridgeModels.artReqJson(h))) art.complete(h);
+        }
+        public LyricsResp getCachedLyrics(String key) {
+            return key == null ? null : lyrics.get(key);
+        }
+        public void requestLyrics(String title, String artist, long durationMs) {
+            requestLyrics(title, artist, durationMs, false);
+        }
+        public void requestLyrics(String title, String artist, long durationMs, boolean forceRefresh) {
+            LyricsReq req = new LyricsReq(title, artist, durationMs);
+            LyricsResp hit = lookupOrRequestLyrics(req, forceRefresh);
+            if (hit != null) deliverLyrics(hit);
+        }
+        public void requestBrowse(String p, String parent, int offset, int limit) {
+            startBrowse(new BrowseReq(p, parent, offset, limit));
+        }
+        public void playItem(String p, String id, long q) {
+            send(TYPE_PLAY_ITEM, new PlayItem(p, id, q).toJson());
+        }
+        public void searchPlay(String p, String query) {
+            send(TYPE_SEARCH_PLAY, new SearchPlay(p, query).toJson());
+        }
+        public void sendControl(String action, String p, long value) {
+            send(TYPE_CONTROL, new ControlCmd(action, p, value).toJson());
+        }
+        private boolean send(int type, String json) {
+            Link l = active;
+            return l != null && l.send(type, ids.incrementAndGet(), json);
+        }
+    }
+
+    private void browseFailure(BrowseReq req, String message) {
+        final BrowseResp result = new BrowseResp(req.pkg, req.parentId, "", false, message, 0, req.offset, null);
+        post(new Event() { public void deliver(Listener l) { l.onBrowseResult(result); } });
+    }
+
+    private synchronized void startBrowse(BrowseReq req) {
+        if (stopped) return;
+        // Only the last request for a given page may finish or time out.
+        Iterator<BrowseReq> it = pendingBrowses.values().iterator();
+        while (it.hasNext()) {
+            BrowseReq old = it.next();
+            if (old.pkg.equals(req.pkg) && old.parentId.equals(req.parentId) && old.offset == req.offset)
+                it.remove();
+        }
+        final int id = ids.incrementAndGet();
+        if (active == null || !active.send(TYPE_BROWSE_REQ, id, req.toJson())) {
+            browseFailure(req, "목록을 요청할 수 없습니다. 연결을 확인해 주세요");
+            return;
+        }
+        pendingBrowses.put(id, req);
+        clock.schedule(new Runnable() {
+            public void run() {
+                synchronized (CarBridgeService.this) {
+                    BrowseReq pending = pendingBrowses.remove(id);
+                    if (pending != null)
+                        browseFailure(pending, "응답 시간이 초과되었습니다. 새로고침을 눌러 주세요");
+                }
+            }
+        }, 10, TimeUnit.SECONDS);
+    }
+
+    private synchronized LyricsResp lookupOrRequestLyrics(LyricsReq req, boolean forceRefresh) {
+        final String key = req.cacheKey();
+        if (forceRefresh) lyrics.remove(key);
+        LyricsResp hit = lyrics.get(key);
+        if (hit != null || stopped || active == null || req.title.trim().isEmpty()
+                || pendingLyricsReqs.containsKey(key)) return hit;
+        final int id = ids.incrementAndGet();
+        if (active.send(TYPE_LYRICS_REQ, id, req.toJson())) {
+            final PendingLyrics pending = new PendingLyrics(id, req);
+            pendingLyricsReqs.put(key, pending);
+            // Allow retry when the peer never replies. Never expire a newer request.
+            clock.schedule(new Runnable() {
+                public void run() {
+                    synchronized (CarBridgeService.this) {
+                        if (pendingLyricsReqs.get(key) == pending) pendingLyricsReqs.remove(key);
+                    }
+                }
+            }, 20, TimeUnit.SECONDS);
+        }
+        return null;
+    }
+
+    private void deliverLyrics(final LyricsResp resp) {
+        if (stopped) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            for (Listener listener : listeners) listener.onLyricsLoaded(resp);
+        } else {
+            post(new Event() { public void deliver(Listener l) { l.onLyricsLoaded(resp); } });
+        }
+    }
+
+    private interface Event { void deliver(Listener l); }
+    private void post(Event event) {
+        main.post(new Runnable() { public void run() {
+            if (stopped) return;
+            for (Listener l : listeners) event.deliver(l);
+        } });
+    }
+
+    private void broadcast() {
+        Intent state = new Intent(ACTION_STATE)
+            .putExtra(EXTRA_CONNECTED, binder.isConnected())
+            .putExtra(EXTRA_TRANSPORT, binder.getTransport())
+            .putExtra(EXTRA_DEVICE, binder.getDeviceName())
+            .putExtra(EXTRA_APPS_JSON, AppEntry.listToJson(apps))
+            .putExtra(EXTRA_NOW_PLAYING_JSON, now == null ? "" : now.toJson());
+        main.post(new Runnable() { public void run() { if (!stopped) sendBroadcast(state); } });
+    }
+
+    private void select(Link link) {
+        Link previous = active;
+        active = link;
+        if (previous != link) {
+            art.resetPending();
+            if (link == null) {
+                for (BrowseReq req : pendingBrowses.values()) browseFailure(req, "연결이 끊겼습니다");
+                pendingBrowses.clear();
+                pendingLyricsReqs.clear();
+            } else if (previous != null && !stopped) {
+                // Retain the original IDs and deadlines. Only these two reads are safe to replay.
+                for (Map.Entry<Integer, BrowseReq> entry : pendingBrowses.entrySet())
+                    link.send(TYPE_BROWSE_REQ, entry.getKey(), entry.getValue().toJson());
+                for (PendingLyrics pending : pendingLyricsReqs.values())
+                    link.send(TYPE_LYRICS_REQ, pending.id, pending.req.toJson());
+            }
+        }
+        if (link == null) {
+            apps = Collections.emptyList();
+            now = null;
+            nowReceivedElapsed = 0L;
+            queue = null;
+        }
+        String transport = binder.getTransport(), name = binder.getDeviceName();
+        post(new Event() { public void deliver(Listener l) { l.onConnectionChanged(link != null, transport, name); } });
+        broadcast();
+    }
+
+    public IBinder onBind(Intent intent) { return binder; }
+
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        try {
+            emulator = DevTcp.allowed(BluetoothAdapter.getDefaultAdapter() == null,
+                    Build.FINGERPRINT, Build.PRODUCT);
+        } catch (SecurityException denied) {
+            emulator = false;
+        }
+        startDev(DEFAULT_TCP_PORT);
+        new Thread(new Runnable() { public void run() { bluetooth(); } }, "bridge-bt").start();
+    }
+
+    static final class DevTcp {
+        static boolean allowed(boolean noAdapter, String fingerprint, String product) {
+            String fp = String.valueOf(fingerprint).toLowerCase(Locale.US);
+            return noAdapter || fp.contains("generic") || fp.contains("sdk")
+                    || String.valueOf(product).toLowerCase(Locale.US).contains("sdk");
+        }
+
+        static ServerSocket listen(int port) throws IOException {
+            return new ServerSocket(port, 1, InetAddress.getByName("127.0.0.1"));
+        }
+    }
+
+    public int onStartCommand(Intent intent, int flags, int id) {
+        if (intent != null && ACTION_START_DEV_TCP.equals(intent.getAction()))
+            startDev(intent.getIntExtra(EXTRA_DEV_TCP_PORT, DEFAULT_TCP_PORT));
+        return START_NOT_STICKY;
+    }
+
+    private synchronized void startDev(final int port) {
+        if (!emulator || stopped || port < 1 || port > 65535 || devPort == port) return;
+        devPort = port;
+        closeQuietly(dev);
+        new Thread(new Runnable() { public void run() { loopback(port); } }, "bridge-local").start();
+    }
+
+    private void loopback(int port) {
+        int failures = 0;
+        while (true) {
+            synchronized (this) { if (stopped || devPort != port) return; }
+            try (ServerSocket server = DevTcp.listen(port)) {
+                synchronized (this) {
+                    if (stopped || devPort != port) return;
+                    dev = server;
+                }
+                failures = 0;
+                while (!stopped && !server.isClosed()) {
+                    try (Socket s = server.accept()) {
+                        serveLoopback(s);
+                    } catch (IOException e) {
+                        // A lost peer is normal; a failing accept must not spin.
+                        if (!server.isClosed()) SystemClock.sleep(200);
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                if (failures++ == 0)
+                    post(new Event() { public void deliver(Listener l) { l.onError("개발용 포트를 열 수 없습니다."); } });
+            }
+            SystemClock.sleep(backoffMs(failures));
+        }
+    }
+
+    void serveLoopback(Socket s) throws IOException {
+        new Link(s, TRANSPORT_WIFI, "").run(s.getInputStream(), s.getOutputStream(), null);
+    }
+
+    private void bluetooth() {
+        int failures = 0;
+        while (!stopped) {
+            BluetoothServerSocket server = null;
+            try {
+                BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                if (adapter == null) return;
+                if (adapter.isEnabled()) {
+                    server = adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID);
+                    radio = server;
+                    while (!stopped) {
+                        try (BluetoothSocket s = server.accept()) {
+                            failures = 0;
+                            BluetoothDevice device = s.getRemoteDevice();
+                            serveBluetooth(s, s.getInputStream(), s.getOutputStream(),
+                                    device == null ? "" : device.getAddress());
+                        }
+                    }
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // Socket in use, adapter switched off or its service gone (KitKat throws NPE): try again later.
+                failures++;
+            } finally { closeQuietly(server); }
+            if (!stopped) SystemClock.sleep(backoffMs(failures));
+        }
+    }
+
+    void serveBluetooth(Closeable socket, InputStream input, OutputStream output, String peer) {
+        Link link = new Link(socket, TRANSPORT_BT, "");
+        link.peer = peer == null ? "" : peer;
+        link.run(input, output, null);
+    }
+
+    private void startUpgrade(final Link owner) {
+        new Thread(new Runnable() { public void run() { upgrade(owner); } }, "bridge-wifi").start();
+    }
+
+    private synchronized void retryUpgrade(final Link owner, long delayMs) {
+        if (stopped || owner == null || active != owner || bt != owner || offer != null || wifiRetry != null) return;
+        wifiRetry = clock.schedule(new Runnable() {
+            public void run() {
+                synchronized (CarBridgeService.this) {
+                    if (stopped || bt != owner) return;
+                    wifiRetry = null;
+                    if (active == owner && offer == null) startUpgrade(owner);
+                }
+            }
+        }, delayMs, TimeUnit.MILLISECONDS);
+    }
+
+    private void upgrade(Link owner) {
+        long retry = wifiRetryMs;
+        try {
+            WifiTcpServer opened;
+            try {
+                opened = wifiFactory.open(clock);
+                wifiFailures = 0;
+            } catch (IOException | RuntimeException taken) {
+                retry = backoffMs(++wifiFailures);
+                return;
+            }
+            try (WifiTcpServer server = opened) {
+                if (server == null) return;
+                synchronized (this) {
+                    if (stopped || bt != owner || active != owner || offer != null) return;
+                    offer = server;
+                    owner.send(TYPE_WIFI_OFFER, 0, server.offer.toJson());
+                }
+                try (Socket s = server.authenticate()) {
+                    if (s == null) return;
+                    server.close();
+                    synchronized (this) { if (offer == server) offer = null; }
+                    new Link(s, TRANSPORT_WIFI, server.device).run(s.getInputStream(), s.getOutputStream(), owner);
+                } finally {
+                    synchronized (this) { if (offer == server) offer = null; }
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // BT stays available when Wi-Fi is unavailable.
+        } finally {
+            // Also covers an offer nobody took and a port that was in use.
+            retryUpgrade(owner, retry);
+        }
+    }
+
+    private final class Link {
+        final Closeable socket;
+        final String kind;
+        volatile String name;
+        String peer = "";
+        volatile long last = SystemClock.elapsedRealtime();
+        long ping = last;
+        final ExecutorService writer = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<Runnable>(128));
+        OutputStream out;
+
+        Link(Closeable socket, String kind, String name) {
+            this.socket = socket;
+            this.kind = kind;
+            this.name = name;
+        }
+
+        boolean send(int type, int id, String json) {
+            try {
+                writer.execute(new Runnable() { public void run() {
+                    try { writeFrame(out, Frame.ofJson(type, id, json)); }
+                    catch (IOException | RuntimeException e) { closeQuietly(socket); }
+                } });
+                return true;
+            } catch (RejectedExecutionException e) { return false; }
+        }
+
+        void tick() {
+            long t = SystemClock.elapsedRealtime();
+            if (t - last >= LINK_TIMEOUT_MS) closeQuietly(socket);
+            else if (t - ping >= HEARTBEAT_MS) {
+                ping = t;
+                if (!send(TYPE_PING, ids.incrementAndGet(), "{}")) closeQuietly(socket);
+            }
+        }
+
+        void run(InputStream in, OutputStream output, Link owner) {
+            ScheduledFuture<?> heartbeat;
+            synchronized (CarBridgeService.this) {
+                // Bluetooth coming back while Wi-Fi is in use is kept as the spare link. Refusing it made the phone
+                // reconnect every three seconds without end.
+                boolean spare = owner == null && TRANSPORT_BT.equals(kind) && bt == null && active != null
+                        && TRANSPORT_WIFI.equals(active.kind) && !peer.isEmpty() && peer.equals(btPeer);
+                if (stopped || (active != owner && !spare)) return;
+                out = output;
+                if (owner == null) send(TYPE_HELLO, 0, new Hello("car", Build.MODEL, VERSION,
+                        CAP_BROWSE | CAP_QUEUE | CAP_SEARCH | CAP_WIFI_TCP | CAP_LYRICS, "1").toJson());
+                heartbeat = clock.scheduleAtFixedRate(new Runnable() { public void run() { tick(); } }, 1, 1, TimeUnit.SECONDS);
+                if (TRANSPORT_BT.equals(kind)) {
+                    bt = this;
+                    btPeer = peer;
+                    if (!spare) startUpgrade(this);
+                }
+                if (!spare) select(this);
+                // Initial BT state may still be in transit when authentication completes.
+                if (owner != null) binder.sendControl("refresh", "", 0);
+            }
+            try {
+                Frame f;
+                while (!stopped && (f = readFrame(in)) != null) {
+                    last = SystemClock.elapsedRealtime();
+                    if (f.type == TYPE_PING) send(TYPE_PONG, f.reqId, "{}");
+                    else receive(this, f);
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // EOF, malformed frame or watchdog shutdown. This runs inside the home app: never let it crash.
+            } finally {
+                heartbeat.cancel(false);
+                writer.shutdownNow();
+                synchronized (CarBridgeService.this) {
+                    if (bt == this) {
+                        bt = null;
+                        if (wifiRetry != null) wifiRetry.cancel(false);
+                        wifiRetry = null;
+                        closeQuietly(offer);
+                        offer = null;
+                    }
+                    if (active == this) {
+                        select(bt);
+                        if (bt != null && !stopped) {
+                            binder.sendControl("refresh", "", 0);
+                            retryUpgrade(bt, wifiRetryMs);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private synchronized void receive(Link src, Frame f) throws IOException {
+        if (f.type == TYPE_HELLO) {
+            src.name = Hello.fromJson(f.payloadString()).deviceName;
+            if (active == src) select(src);
+            return;
+        }
+        if (active != src) return;
+        switch (f.type) {
+            case TYPE_APPS_LIST:
+                List<AppEntry> list = Collections.unmodifiableList(AppEntry.listFromJson(f.payloadString()));
+                apps = list;
+                post(new Event() { public void deliver(Listener l) { l.onAppsUpdated(list); } });
+                broadcast();
+                break;
+            case TYPE_NOW_PLAYING:
+                NowPlaying np = NowPlaying.fromJson(f.payloadString());
+                now = np;
+                nowReceivedElapsed = src.last;
+                post(new Event() { public void deliver(Listener l) { l.onNowPlaying(np); } });
+                broadcast();
+                break;
+            case TYPE_QUEUE_LIST:
+                QueueList q = QueueList.fromJson(f.payloadString());
+                queue = q;
+                post(new Event() { public void deliver(Listener l) { l.onQueueUpdated(q); } });
+                break;
+            case TYPE_BROWSE_RESP:
+                if (!pendingBrowses.containsKey(f.reqId)) break;
+                BrowseResp r = BrowseResp.fromJson(f.payloadString());
+                pendingBrowses.remove(f.reqId);
+                post(new Event() { public void deliver(Listener l) { l.onBrowseResult(r); } });
+                break;
+            case TYPE_LYRICS_RESP:
+                LyricsResp resp = LyricsResp.fromJson(f.payloadString());
+                String key = resp.key.isEmpty() ? new LyricsReq(resp.title, resp.artist, 0).cacheKey() : resp.key;
+                PendingLyrics pending = pendingLyricsReqs.get(key);
+                if (pending == null || pending.id != f.reqId) break;
+                pendingLyricsReqs.remove(key);
+                if (resp.found || !"offline".equals(resp.source)) lyrics.put(key, resp);
+                deliverLyrics(resp);
+                break;
+            case TYPE_ART_RESP:
+                ArtPacket a = ArtPacket.decode(f.payload);
+                // "No cover" stays marked, so it is not asked again for 15 seconds. put() clears the mark.
+                if (a.jpeg.length > 0 && a.jpeg.length <= 15 * 1024) {
+                    art.put(a.hash, a.jpeg);
+                    post(new Event() { public void deliver(Listener l) { l.onArtLoaded(a.hash, a.jpeg); } });
+                }
+                break;
+            case TYPE_ERROR:
+                String message = MiniJson.str(MiniJson.parseObject(f.payloadString()), "message", "");
+                BrowseReq failed = pendingBrowses.remove(f.reqId);
+                if (failed != null) browseFailure(failed, message);
+                Iterator<PendingLyrics> it = pendingLyricsReqs.values().iterator();
+                while (it.hasNext()) if (it.next().id == f.reqId) { it.remove(); break; }
+                post(new Event() { public void deliver(Listener l) { l.onError(message); } });
+                break;
+        }
+    }
+
+    public synchronized void onDestroy() {
+        stopped = true;
+        if (instance == this) instance = null;
+        primaryListener = null;
+        listeners.clear();
+        closeQuietly(radio);
+        closeQuietly(dev);
+        closeQuietly(offer);
+        if (active != null) closeQuietly(active.socket);
+        if (bt != null) closeQuietly(bt.socket);
+        clock.shutdownNow();
+        super.onDestroy();
+    }
+}

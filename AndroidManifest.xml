@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.k8home"
-    android:versionCode="448"
-    android:versionName="1.0.219">
+    android:versionCode="449"
+    android:versionName="1.0.220">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_STATE" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -107,6 +108,18 @@
         <service android:name=".PopupGuardService" android:exported="false" />
         <service android:name=".ClimateSheetService" android:exported="false" />
         <service android:name=".QuickSheetService" android:exported="false" />
+        <!-- 1.0.220: 내장 ccNC Media Bridge 서비스 및 HMG 분할 위젯 프로바이더 -->
+        <service android:name=".bridge.net.CarBridgeService" android:exported="false" />
+        <service android:name=".bridge.split.MediaSplitWidgetService" android:exported="true">
+            <intent-filter>
+                <action android:name="kr.blackr.customsplit.action.WIDGET_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="kr.blackr.customsplit.widget.ID" android:value="k8.mediabridge" />
+            <meta-data android:name="kr.blackr.customsplit.widget.TITLE" android:value="스마트폰 음악 선택" />
+            <meta-data android:name="kr.blackr.customsplit.widget.VERSION" android:value="1" />
+            <meta-data android:name="kr.blackr.customsplit.widget.SHOW_TITLE" android:value="false" />
+        </service>
+        <receiver android:name=".bridge.split.SplitWidgetReceiver" android:exported="false" />
         <receiver android:name=".CustomShortcutReceiver" android:exported="true">
             <intent-filter android:priority="999">
                 <action android:name="com.mobis.intent.action.CUSTOM_SHORTCUT" />

@@ -169,7 +169,7 @@ public final class NavBarService extends Service {
     private WebView panel;
     private WebView sheet;
     private WebView splitPanel;
-    private ExternalSplitHost externalSplit;
+    private io.github.k8home.bridge.ui.BridgeSplitHost externalSplit;
     private boolean splitReady, splitPanelFailed;
     private int viewFalseStreak, otherNaviStreak;   // 하단바 떼기 전 두 번 연속 확인
     // 상태는 작업 스레드에서 따로 샘플링한다: 새 샘플이 왔을 때만 연속 횟수를 센다(늦은 샘플 하나를 두 번 세면 한 번 흔들림에 떼짐, 검수 test97)
@@ -2951,7 +2951,6 @@ public final class NavBarService extends Service {
             splitPanel.evaluateJavascript(langScript(ThemePrefs.language(this)), null);
         }
         evalSplit("night(" + (barNight == 1) + ")");
-        syncExternalSplit();
         peekAlbumForOverlayIfNeeded();
         pushSplitMedia();
         evalSplit("reportPage()");
@@ -2963,7 +2962,7 @@ public final class NavBarService extends Service {
         lastSplitVehicleSig = null;
         startSplitHybrid();
         startSplitWeather();
-        evalSplit("mediaBridgeAvailable(" + ExternalSplitHost.isInstalled(this) + ")");
+        evalSplit("mediaBridgeAvailable(true)");
         pushSplitPages();
         // 1.0.24: 순정 분할을 열 때마다 앨범으로 돌아가지 않고 마지막에 본 페이지로(사용자 요청)
         String lastPage = ThemePrefs.of(this).getString("split-page-name", "album");
@@ -2974,7 +2973,6 @@ public final class NavBarService extends Service {
             if (!favorite.isEmpty()) lastPage = favorite;
         } catch (org.json.JSONException ignored) { }
         if (!HeadUnitInfo.isK8Vehicle(this) && "mydrive".equals(lastPage)) lastPage = "album";
-        if (!ExternalSplitHost.isInstalled(this) && "mediabridge".equals(lastPage)) lastPage = "album";
         splitCurrentPage = lastPage;
         syncSplitExtraSources();
         evalSplit("wantPage(" + quote(lastPage) + ")");
@@ -3051,24 +3049,30 @@ public final class NavBarService extends Service {
         syncExternalSplit();
     }
 
-    /** 1.0.208: 논-HMG 자체 분할화면에서 ccNC Media Bridge(스마트폰 음악) 페이지를 네이티브 WidgetProtocol v1로 호스팅한다. */
+    /** 1.0.220: 논-HMG 자체 분할화면에서 내장 미디어 브리지(스마트폰 음악) 페이지를 동일 프로세스 0-IPC 네이티브 호스트로 표시한다. */
     private void syncExternalSplit() {
         boolean want = ownSplitPanel() && "mediabridge".equals(splitCurrentPage)
-            && splitPanel != null && splitReady && !sessionEnded && !exitingToHome
-            && ExternalSplitHost.isInstalled(this);
+            && splitPanel != null && splitReady && !sessionEnded && !exitingToHome;
         if (!want) {
             if (externalSplit != null) externalSplit.hide();
             return;
         }
         if (externalSplit == null) {
-            externalSplit = new ExternalSplitHost(this, windows, new ExternalSplitHost.Callbacks() {
-                @Override public void onStepPage(int delta) {
-                    if (splitPanel != null && splitReady) evalSplit("stepPage(" + delta + ")");
-                }
-                @Override public void onCloseSplit() {
-                    if (splitPanel != null && !splitClosePending) changeSplitScreen(false);
-                }
-            });
+            externalSplit = new io.github.k8home.bridge.ui.BridgeSplitHost(this, windows,
+                new io.github.k8home.bridge.ui.BridgeSplitHost.Callbacks() {
+                    @Override public void onStepPage(int delta) {
+                        if (splitPanel != null && splitReady) evalSplit("stepPage(" + delta + ")");
+                    }
+                    @Override public void onCloseSplit() {
+                        if (splitPanel != null && !splitClosePending) beginOwnSplitClose();
+                    }
+                    @Override public void onOpenFullBridge() {
+                        Intent open = new Intent(NavBarService.this, com.android.launcher3.view.Launcher.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_BRIDGE, true);
+                        try { startActivity(open); } catch (RuntimeException ignored) { }
+                    }
+                });
         }
         Point size = new Point();
         realDisplaySize(size);
@@ -3085,6 +3089,9 @@ public final class NavBarService extends Service {
         externalSplit.show(panelLeft + padL, padT,
             Math.max(1, panelW - padL - padR), Math.max(1, panelH - padT - padB),
             barNight == 1, startHidden);
+        if (!startHidden && (entryFadePending || entryRunning) && rowParams != null) {
+            externalSplit.setAlpha(rowParams.alpha);
+        }
     }
 
     private void startSplitVehicle() {
@@ -4059,6 +4066,9 @@ public final class NavBarService extends Service {
         if (climateRailHost != null && climateRailParams != null && climateRailParams.alpha != a) {
             climateRailParams.alpha = a;
             try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+        }
+        if (externalSplit != null && sheet == null && !chromeHiddenForVoice) {
+            externalSplit.setAlpha(a);
         }
     }
 

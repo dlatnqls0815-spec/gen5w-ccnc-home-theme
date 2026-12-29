@@ -2968,6 +2968,7 @@ html:not(.legacy) #media-single-pane .media-transport-btns { position: relative;
 .mbe-slot.on .ico-cut-fill { fill: #19312e; }
 .mbe-div { left: 148px; top: 322px; width: 1624px; height: 1px; background: rgba(255, 255, 255, .12); pointer-events: none; }
 .mbe-pick { width: 312px; height: 108px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 12px; background: #1e2126; color: #d8dde3; padding: 0; cursor: pointer; text-align: left; }
+.mbe-pick[data-mbe-pick="bridge"] .mbe-plbl { font-size: 21px; top: 40px; }
 .mbe-pick.used { border-color: rgba(47, 174, 156, .48); background: #1a2625; }
 .mbe-pick:active { background: rgba(47, 174, 156, .28); }
 .mbe-pick svg { position: absolute; left: 20px; top: 31px; width: 46px; height: 46px; }
@@ -6621,6 +6622,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     navSplit: [
       { id: 'album', label: '미디어', enabled: true },
       { id: 'lyrics', label: '가사', enabled: true },
+      { id: 'mediabridge', label: '스마트폰 음악', enabled: true },
       { id: 'hybrid', label: '하이브리드', enabled: true },
       { id: 'weather', label: '날씨', enabled: true },
       { id: 'mydrive', label: '마이 드라이브', enabled: true },
@@ -6923,6 +6925,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     applyWallpaperPhoto();
     drawWallpaper();
+    if (typeof syncBridgeStage === 'function') syncBridgeStage();
   }
   function nextBgMode() {
     return BG_MODES[(BG_MODES.indexOf(state.bgMode) + 1) % BG_MODES.length];
@@ -7020,6 +7023,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var want = currentThemeTone();
     syncHomeMapLight(want);
     syncHomeThemeStyle(state.seasonTheme, want === 'day');
+    if (typeof syncBridgeStage === 'function') syncBridgeStage();
     var cur = shell.getAttribute('data-theme-tone') || '';
     if (cur !== want) {
       if (want) shell.setAttribute('data-theme-tone', want);
@@ -7672,7 +7676,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
       }
       if (Array.isArray(data.mediaShortcuts) && (data.mediaShortcuts.length === 4 || data.mediaShortcuts.length === 5)) {
-        var validBar = ['bt', 'fm', 'am', 'usb', 'nature', 'melon', 'genie', 'youtube'];
+        var validBar = ['bt', 'fm', 'am', 'usb', 'nature', 'melon', 'genie', 'youtube', 'dmb', 'bridge'];
         var defBar = ['bt', 'fm', 'am', 'usb'];
         var cleanBar = [];
         for (var mb = 0; mb < data.mediaShortcuts.length; mb++) {
@@ -11029,7 +11033,7 @@ button.detail-settings-row.switch-row .stock-row-note {
      - 날씨: Kia Connect 오늘 날씨(StockWeather)와 공조 바깥 기온. 예보는 받을 길이 없어 그리지 않는다.
      - 하이브리드: 에너지 흐름·배터리(StockHybrid), 평균 연비(차량 서비스, km/L), 모터 사용 값(단위 확인 전).
        그래프는 설명서처럼 2분 30초마다 한 칸, 최근 40분. 테마가 켜진 동안 받은 값만 그린다. */
-  var CCNC_PAGES = ['radio', 'nature', 'music', 'mediahub'];   // 1.0.9: 날씨·하이브리드 테마 화면 삭제(순정 앱으로)
+  var CCNC_PAGES = ['radio', 'nature', 'music', 'mediahub', 'mediabridge'];   // 1.0.9: 날씨·하이브리드 테마 화면 삭제(순정 앱으로) · 1.0.220: 내장 미디어 브리지 추가
 
   function isCcncPage(page) { return CCNC_PAGES.indexOf(page) >= 0; }
 
@@ -11557,7 +11561,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   var mediaHubPage = 0;
   /* 순정 ccNC 미디어 홈: "최근 재생한 미디어 순으로 아이콘이 표시됩니다"(매뉴얼). 쓴 음원이 맨 앞, 나머지는 한 칸씩 뒤로. */
   function noteHubRecent(id) {
-    if (!id || !/^(fm|am|dmb|bt|usb|usbvideo|melon|genie|nature|carplay|aa)$/.test(id)) return;
+    if (!id || !/^(fm|am|dmb|bt|usb|usbvideo|melon|genie|nature|bridge|carplay|aa)$/.test(id)) return;
     if (hubRecent[0] === id) return;
     var i = hubRecent.indexOf(id);
     if (i >= 0) hubRecent.splice(i, 1);
@@ -11567,6 +11571,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   var mediaHubAvail = { usb: true, usbVideo: true, bt: true, dmb: true };
   var HUB_BASE_SOURCES = [
+    { id: 'bridge',   name: '미디어 브리지',   kind: 'bridge' },
     { id: 'fm',       name: 'FM',             kind: 'source' },
     { id: 'am',       name: 'AM',             kind: 'source' },
     { id: 'dmb',      name: 'DMB',            kind: 'pkg', pkg: 'pkg:com.daudio.av.app.dmb' },
@@ -11591,6 +11596,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   function hubCardArt(id) {
     var gid = 'hubG_' + id;
     var bgMap = {
+      bridge:   ['#101f37', '#1a4d56', '#101728', '#53d5c2'],
       fm:       ['#1e231c', '#3c3820', '#121519', '#8a7a3a'],
       am:       ['#1a222b', '#273847', '#101419', '#4a6b84'],
       dmb:      ['#151c24', '#1f2e3a', '#0e1217', '#35546a'],
@@ -11605,7 +11611,28 @@ button.detail-settings-row.switch-row .stock-row-note {
     };
     var p = bgMap[id] || bgMap.bt;
     var icon = '';
-    if (id === 'fm' || id === 'am') {
+    if (id === 'bridge') {
+      var bSeason = state.seasonTheme || 'none';
+      var bDay = isThemeDay() && bSeason !== 'initiald';
+      var bPal = {
+        christmas: bDay ? ['#dce9f8', '#eef4fc', '#cfe0f4', '#967840', '#5b451c'] : ['#0b1324', '#162440', '#0a101d', '#dec084', '#f6f0e2'],
+        capybara:  bDay ? ['#f5ebd8', '#fdf8ee', '#ede0c8', '#a6762c', '#4a341c'] : ['#18100c', '#2b1d14', '#140d09', '#f0c46c', '#faf0dc'],
+        cheesecat: bDay ? ['#efe8fa', '#f9f5fe', '#e5daf6', '#9a7422', '#3c2e58'] : ['#141026', '#251c42', '#100c1e', '#f5d278', '#f7f4ff'],
+        citypop:   bDay ? ['#dff2f6', '#f2fafc', '#d2ebf0', '#11727a', '#172235'] : ['#100d24', '#261844', '#0d0b1e', '#5ce1e6', '#f4f7ff'],
+        initiald:  ['#0e0e12', '#202028', '#0a0a0e', '#e62438', '#f5f5f2'],
+        none:      bDay ? ['#e2ecf5', '#f3f7fc', '#d6e3f0', '#1e8a79', '#1b2432'] : ['#101f37', '#1a4d56', '#101728', '#53d5c2', '#eef2f6']
+      };
+      var bp = bPal[bSeason] || bPal.none;
+      var bDiagOp = bDay ? '.22' : '.26';
+      var bShade = bDay ? 'rgba(24,34,52,.07)' : '#000';
+      var bShadeOp = bDay ? '1' : '.28';
+      return '<svg viewBox="0 0 282 282"><defs><linearGradient id="' + gid + '_' + bSeason + (bDay ? 'd' : 'n') + '" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="' + bp[0] + '"/><stop offset=".55" stop-color="' + bp[1] + '"/><stop offset="1" stop-color="' + bp[2] + '"/></linearGradient></defs>' +
+        '<rect width="282" height="282" fill="url(#' + gid + '_' + bSeason + (bDay ? 'd' : 'n') + ')"/>' +
+        '<path d="M0 196L282 26v64L0 260z" fill="' + bp[3] + '" opacity="' + bDiagOp + '"/>' +
+        '<path d="M96 282L282 140v142z" fill="' + bShade + '" opacity="' + bShadeOp + '"/>' +
+        '<g transform="translate(69 69) scale(6)" style="color:' + bp[4] + '" fill="' + bp[4] + '">' + BRIDGE_SYMBOL + '</g></svg>';
+    } else if (id === 'fm' || id === 'am') {
       icon = '<path d="M96 116l88-26" style="fill:none;stroke:#eef2f6;stroke-width:8;stroke-linecap:round"/>' +
         '<path d="M84 118h114v76l-18 16H84z" style="fill:none;stroke:#eef2f6;stroke-width:8;stroke-linejoin:round"/>' +
         '<text x="141" y="176" text-anchor="middle" font-size="38" font-weight="600" fill="#eef2f6">' + (id === 'fm' ? 'FM' : 'AM') + '</text>';
@@ -11709,6 +11736,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (inVehicle && !mediaHubAvail.usbVideo) return 'USB 연결 없음';
       return '';
     }
+    if (id === 'bridge') return '스마트폰 음악';
     if (id === 'melon' || id === 'genie') return '차량 스트리밍';
     if (id === 'nature') return '사운드 스케이프';
     return '';
@@ -15779,6 +15807,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     for (var j = 0; j < DEFAULT_MEDIA_BAR.length && out.length < 4; j++) if (out.indexOf(DEFAULT_MEDIA_BAR[j]) < 0) out.push(DEFAULT_MEDIA_BAR[j]);
     return out.slice(0, 4);
   }
+  var BRIDGE_SYMBOL = '<rect x="2" y="2" width="12" height="20" rx="2.5" style="fill:none;stroke:currentColor;stroke-width:1.9"/><rect x="6" y="18" width="4" height="1.5" rx=".75"/><path d="M19 5l4 1v3l-3-1v8a3 3 0 1 1-2-2.83V5z"/><path d="M6 7l5 3-5 3z"/>';
   var MEDIA_SRC_LIST = [
     { id: 'bt',      label: '블루투스',     trackIdx: 0, kind: 'source',
       svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M10.5 2.5a6.5 6.5 0 0 1 6.5 6.5v5.4a6.5 6.5 0 0 1-13 0V9a6.5 6.5 0 0 1 6.5-6.5z"/><path class="ico-cut" d="m7.6 8.4 5.6 5.4-2.7 2.6V5.6l2.7 2.6-5.6 5.4"/><path d="M19 13.5v5.7a1.6 1.6 0 1 1-1.1-1.5M19 13.5l2.2 1.2" style="fill:none;stroke:currentColor;stroke-width:1.5"/></svg>' },
@@ -15797,7 +15826,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     { id: 'youtube', label: '유튜브',       trackIdx: 0, kind: 'link',
       svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><rect x="2.4" y="5.6" width="19.2" height="12.8" rx="3.4"/><path class="ico-cut-fill" d="M10.2 9.2l5.4 2.8-5.4 2.8z"/></svg>' },
     { id: 'dmb',     label: 'DMB',          trackIdx: 0, kind: 'link',
-      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M8.5 3.6 12 7.2l3.5-3.6" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"/><rect x="3" y="7.5" width="18" height="12.5" rx="2"/><text class="ico-cut-fill" x="12" y="16.4" text-anchor="middle" font-size="6.4" font-weight="bold">DMB</text></svg>' }
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M8.5 3.6 12 7.2l3.5-3.6" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"/><rect x="3" y="7.5" width="18" height="12.5" rx="2"/><text class="ico-cut-fill" x="12" y="16.4" text-anchor="middle" font-size="6.4" font-weight="bold">DMB</text></svg>' },
+    { id: 'bridge',  label: '미디어 브리지', trackIdx: 0, kind: 'bridge',
+      svg: '<svg class="ico ico-fill" viewBox="0 0 24 24">' + BRIDGE_SYMBOL + '</svg>' }
   ];
   var MEDIA_SRC_MAP = {};
   for (var msi = 0; msi < MEDIA_SRC_LIST.length; msi++) MEDIA_SRC_MAP[MEDIA_SRC_LIST[msi].id] = MEDIA_SRC_LIST[msi];
@@ -15903,14 +15934,18 @@ button.detail-settings-row.switch-row .stock-row-note {
       // 0.5.0-test124: 1번은 미디어 허브 고정(순정 5W 미디어 안 엶), 구분선 뒤 2~5번 4칸은 꾹 눌러 편집.
       ensureMediaBarDelegate(slot);
       var onHub = state.page === 'mediahub';
-      var current = onHub ? '' : state.page === 'radio' ? (state.radioBand === 'am' ? 'am' : 'fm') : state.page === 'nature' ? 'nature' : state.mediaSource;
+      var onBridge = state.page === 'mediabridge';
+      var current = (onHub || onBridge) ? '' : state.page === 'radio' ? (state.radioBand === 'am' ? 'am' : 'fm') : state.page === 'nature' ? 'nature' : state.mediaSource;
       var ids = mediaBarIds();
       var idsKey = ids.join(',') + '|' + (state.lang || 'ko');
       if (slot.k8BarMode === 'media' && slot.k8BarIds === idsKey && slot.firstChild) {
         var mBtns = slot.querySelectorAll('.bb-tab-btn');
         for (var bi = 0; bi < mBtns.length; bi++) {
           var mb = mBtns[bi];
-          var wantSel = mb.hasAttribute('data-mhub') ? String(onHub) : String(mb.getAttribute('data-msrc') === current && (MEDIA_SRC_MAP[mb.getAttribute('data-msrc')] || {}).kind !== 'link');
+          var msid = mb.getAttribute('data-msrc');
+          var wantSel = mb.hasAttribute('data-mhub') ? String(onHub)
+            : msid === 'bridge' ? String(onBridge)
+            : String(msid === current && (MEDIA_SRC_MAP[msid] || {}).kind !== 'link');
           if (mb.getAttribute('aria-selected') !== wantSel) mb.setAttribute('aria-selected', wantSel);
         }
       } else {
@@ -15920,7 +15955,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           '<span class="bb-tab-sep" aria-hidden="true"></span>';
         for (var mi = 0; mi < ids.length; mi++) {
           var s = MEDIA_SRC_MAP[ids[mi]] || MEDIA_SRC_MAP[DEFAULT_MEDIA_BAR[mi]];
-          var sel = s.kind === 'link' ? false : (current === s.id);
+          var sel = s.id === 'bridge' ? onBridge : (s.kind === 'link' ? false : (current === s.id));
           shtml += '<button type="button" class="bb-tab-btn" data-msrc="' + s.id + '" data-tidx="' + s.trackIdx + '" aria-label="' + s.label + '" aria-selected="' + sel + '">' + s.svg + '<span class="tab-name">' + s.label + '</span></button>';
         }
         shtml += '</div>';
@@ -16232,7 +16267,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
 
   function isMediaBarPage() {
-    return state.page === 'media' || state.page === 'radio' || state.page === 'nature' || state.page === 'music' || state.page === 'mediahub';
+    return state.page === 'media' || state.page === 'radio' || state.page === 'nature' || state.page === 'music' || state.page === 'mediahub' || state.page === 'mediabridge';
   }
 
   function startMediaBarHold(btn, x, y) {
@@ -16309,6 +16344,11 @@ button.detail-settings-row.switch-row .stock-row-note {
   function selectMediaSourceFromUi(id, trackIdx) {
     {
       if (!id || !MEDIA_SRC_MAP[id]) return;
+      if (id === 'bridge') {
+        noteHubRecent('bridge');
+        if (state.page !== 'mediabridge') navigateTo('mediabridge');
+        return;
+      }
       if (id === 'youtube') {
         host('nemesis-youtube');
         return;
@@ -16567,6 +16607,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       anim.inBar.classList.remove('k8-anim-bar-in');
     }
     if (anim.markedSliding && !slide) { deck.classList.remove('is-sliding'); shell.classList.remove('is-sliding'); }
+    if (typeof syncBridgeStage === 'function') syncBridgeStage();
     if (!skipMapSync) {
       window.requestAnimationFrame(function () {
         if (!viewAnim && !slide) {
@@ -16841,6 +16882,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         weather: '날씨',
         hybrid: '하이브리드',
         mediahub: '미디어',
+        mediabridge: '미디어 브리지',
         music: (/^(bt|usb|melon|genie|carplay|aa)$/.test(state.mediaSource) && sourceLabel(state.mediaSource)) || '블루투스 오디오'
       };
       if (titles[next]) {
@@ -17359,7 +17401,32 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     return list.join(',');
   }
+  var bridgeStageLastSig = '';
+  function syncBridgeStage() {
+    if (!inVehicle || !window.K8Host || !window.K8Host.setBridgeStageState) return;
+    var inPage = state.page === 'mediabridge';
+    var qcHidden = !!(qcDrawer && qcDrawer.hidden);
+    var scOpen = typeof shortcutManagerOpen === 'function' && shortcutManagerOpen();
+    var visible = !!(inPage && qcHidden && !sheetOpen && !tpmsModalOpen && !mediaBarEditorOpen && !viewAnim && !scOpen);
+    var season = state.seasonTheme || 'none';
+    var dayTone = currentThemeTone() === 'day';
+    var bgMode = state.bgMode || 'dark';
+    var vh = document.documentElement.clientHeight || window.innerHeight || 720;
+    var topEl = document.getElementById('top-bar');
+    var botEl = document.getElementById('detail-bottom-bar');
+    var topF = (topEl && vh > 0) ? (topEl.getBoundingClientRect().bottom / vh) : (62 / 720);
+    var botF = (botEl && !botEl.hidden && vh > 0) ? (botEl.getBoundingClientRect().top / vh) : (626 / 720);
+    if (!(topF > 0.02 && topF < 0.30)) topF = 62 / 720;
+    if (!(botF > 0.65 && botF <= 1.0)) botF = 626 / 720;
+    var sig = (inPage ? '1' : '0') + '|' + (visible ? '1' : '0') + '|' + season + '|' + (dayTone ? '1' : '0') + '|' + bgMode + '|' + Math.round(topF * 1000) + '|' + Math.round(botF * 1000);
+    if (sig === bridgeStageLastSig) return;
+    bridgeStageLastSig = sig;
+    try {
+      window.K8Host.setBridgeStageState(inPage, visible, season, dayTone, bgMode, topF, botF);
+    } catch (ignoredBridgeStage) {}
+  }
   function syncNativeDeckState() {
+    syncBridgeStage();
     if (!window.K8Host || !window.K8Host.setDeckSwipeState || !deck) return;
     var r = deck.getBoundingClientRect();
     var vw = document.documentElement.clientWidth || window.innerWidth || 1280;
@@ -17727,6 +17794,19 @@ button.detail-settings-row.switch-row .stock-row-note {
       state.history.length = 0;
       state.history.push('home');
     },
+    // 1.0.220: 분할화면 ↗ 버튼 등에서 내장 미디어 브리지 화면으로 직행. 뒤로는 홈.
+    openMediaBridge: function () {
+      if (mediaBarEditorOpen) closeMediaBarEditor();
+      if (sheetOpen) closeSheet();
+      if (isTpmsModalOpen()) closeTpmsModal();
+      if (qcDraft) closeQuickEditor();
+      hideQuickDrawerNow();
+      noteHubRecent('bridge');
+      if (state.page !== 'mediabridge') navigateTo('mediabridge', true);
+      else syncBridgeStage();
+      state.history.length = 0;
+      state.history.push('home');
+    },
     // 1.0.194: 다른 앱에서 바로가기로 연 화면이 실제로 그려진 뒤(2프레임) 네이티브 막을 걷는다.
     directOpened: function (seq) {
       finishViewAnim(true);
@@ -17793,6 +17873,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (qcDraft) { closeQuickEditor(); return; }
         if (leaveQuickToMap()) { closeQuickDrawer(); return; }
         hideQuickDrawerNow();
+        return;
+      }
+      if (state.page === 'mediabridge' && window.K8Host && window.K8Host.bridgeStageBack && window.K8Host.bridgeStageBack()) {
         return;
       }
       if (state.page === 'settings' && settingsSection) {
@@ -18873,6 +18956,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     // 닫혀 있으면 클래스를 건드리지 않는다(없는 클래스를 지워도 속성 변경으로 잡혀 흐르는 글자 감시 등이 깨어난다)
     if (qcCloseTimer || qcDrawer.classList.contains('qc-closing')) stopQuickDrawerClosing();
     qcDrawer.hidden = true;
+    syncBridgeStage();
   }
   function stopQuickDrawerClosing() {
     if (qcCloseTimer) { window.clearTimeout(qcCloseTimer); qcCloseTimer = 0; }
@@ -18904,6 +18988,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (window.K8I18N && window.K8I18N.ensureTranslated) window.K8I18N.ensureTranslated(qcDrawer);
     renderQuickControlState();
     syncNativeMapSlot();
+    syncBridgeStage();
     if (window.K8Host && window.K8Host.refreshQuickControl) {
       try { window.K8Host.refreshQuickControl(); } catch (ignoredQcRefresh) {}
     }
@@ -18935,6 +19020,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     qcDrawer.hidden = true;
     if (shell) { shell.scrollTop = 0; shell.scrollLeft = 0; }
     syncNativeMapSlot();
+    syncBridgeStage();
   }
   function showQuickEditor() {
     qcDraft = { order:qcOrder.slice(), hidden:qcHidden.slice() };

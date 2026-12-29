@@ -184,6 +184,8 @@
     "사운드 스케이프": "Soundscape",
     "기아 사운드 스케이프": "Kia Soundscape",
     "차량 스트리밍": "Car Streaming",
+    "미디어 브리지": "Media Bridge",
+    "스마트폰 음악": "Phone Music",
     "음악 스트리밍": "Music Streaming",
     "검색/경로": "Search/Route",
     "K8 마이드라이브": "K8 MyDrive",

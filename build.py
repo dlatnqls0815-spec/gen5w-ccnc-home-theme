@@ -51,26 +51,29 @@ def build(sdk, jdk, output, drive_profile=None, drive_offline=False):
         classes.mkdir()
         jar = stage / "android.jar"
         shutil.copyfile(android, jar)
+        manifest = stage / "AndroidManifest.xml"
+        shutil.copyfile(ROOT / "AndroidManifest.xml", manifest)
+        resources = stage / "resources.zip"
+        shutil.copytree(ROOT / "res", stage / "res")
+        gen = stage / "gen"
+        gen.mkdir()
+        run(aapt2, "compile", "--dir", stage / "res", "-o", resources)
+        unsigned = stage / "unsigned.apk"
+        run(aapt2, "link", "-o", unsigned, "--manifest", manifest, "-I", jar, "--java", gen, resources)
         # Compile-only copies of the firmware's optional automotive library; never packaged.
         stubs = stage / "stubs"
         stubs.mkdir()
         run(javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options",
             "-bootclasspath", jar, "-d", stubs, *sorted((ROOT / "stubs").rglob("*.java")))
         run(javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options",
-            "-bootclasspath", jar, "-classpath", stubs, "-d", classes, *sorted((ROOT / "src").rglob("*.java")))
+            "-bootclasspath", jar, "-classpath", stubs, "-d", classes,
+            *sorted(gen.rglob("*.java")), *sorted((ROOT / "src").rglob("*.java")))
         classes_jar = stage / "classes.jar"
         with zipfile.ZipFile(classes_jar, "w", zipfile.ZIP_STORED) as cj:
             for cls in sorted(classes.rglob("*.class")):
                 cj.write(cls, cls.relative_to(classes).as_posix())
         run(java, "-cp", d8, "com.android.tools.r8.D8", "--min-api", "19", "--lib", jar,
             "--output", stage, classes_jar)
-        manifest = stage / "AndroidManifest.xml"
-        shutil.copyfile(ROOT / "AndroidManifest.xml", manifest)
-        resources = stage / "resources.zip"
-        shutil.copytree(ROOT / "res", stage / "res")
-        run(aapt2, "compile", "--dir", stage / "res", "-o", resources)
-        unsigned = stage / "unsigned.apk"
-        run(aapt2, "link", "-o", unsigned, "--manifest", manifest, "-I", jar, resources)
         with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as apk:
             if drive_profile:
                 import json
