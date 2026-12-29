@@ -891,4 +891,97 @@ public final class BridgeModels {
             );
         }
     }
+
+    public static final class PhoneNotification {
+        public final String key;
+        public final String pkg;
+        public final String appLabel;
+        public final String title;
+        public final String text;
+        public final long timeMs;
+        public final boolean privateMode;
+        public final int accentColor;
+
+        public PhoneNotification(String key, String pkg, String appLabel, String title, String text,
+                long timeMs, boolean privateMode, int accentColor) {
+            this.key = nn(key);
+            this.pkg = nn(pkg);
+            this.appLabel = nn(appLabel);
+            this.title = nn(title);
+            this.text = nn(text);
+            this.timeMs = Math.max(0L, timeMs);
+            this.privateMode = privateMode;
+            this.accentColor = accentColor;
+        }
+
+        public String toJson() {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("key", key);
+            m.put("pkg", pkg);
+            if (!appLabel.isEmpty()) m.put("appLabel", appLabel);
+            if (!title.isEmpty()) m.put("title", title);
+            if (!text.isEmpty()) m.put("text", text);
+            m.put("timeMs", timeMs);
+            m.put("privateMode", privateMode);
+            if (accentColor != 0) m.put("accentColor", accentColor);
+            return MiniJson.stringify(m);
+        }
+
+        public static PhoneNotification fromJson(String json) {
+            Map<String, Object> m = MiniJson.parseObject(json);
+            return new PhoneNotification(
+                MiniJson.str(m, "key", ""),
+                MiniJson.str(m, "pkg", ""),
+                MiniJson.str(m, "appLabel", ""),
+                MiniJson.str(m, "title", ""),
+                MiniJson.str(m, "text", ""),
+                MiniJson.numLong(m, "timeMs", 0L),
+                MiniJson.bool(m, "privateMode", false),
+                MiniJson.numInt(m, "accentColor", 0)
+            );
+        }
+    }
+
+    public static String notifDismissJson(String key) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("key", nn(key));
+        return MiniJson.stringify(m);
+    }
+
+    public static String parseNotifDismissKey(String json) {
+        return MiniJson.str(MiniJson.parseObject(json), "key", "");
+    }
+
+    public static final class NotifConfig {
+        public final boolean enabled;
+        public final boolean privacyMode;
+        public final boolean hideAppName;
+        public final int durationSec;
+
+        public NotifConfig(boolean enabled, boolean privacyMode, boolean hideAppName, int durationSec) {
+            this.enabled = enabled;
+            this.privacyMode = privacyMode;
+            this.hideAppName = hideAppName;
+            this.durationSec = Math.max(2, Math.min(15, durationSec <= 0 ? 5 : durationSec));
+        }
+
+        public String toJson() {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("enabled", enabled);
+            m.put("privacyMode", privacyMode);
+            m.put("hideAppName", hideAppName);
+            m.put("durationSec", durationSec);
+            return MiniJson.stringify(m);
+        }
+
+        public static NotifConfig fromJson(String json) {
+            Map<String, Object> m = MiniJson.parseObject(json);
+            return new NotifConfig(
+                MiniJson.bool(m, "enabled", true),
+                MiniJson.bool(m, "privacyMode", false),
+                MiniJson.bool(m, "hideAppName", false),
+                MiniJson.numInt(m, "durationSec", 5)
+            );
+        }
+    }
 }

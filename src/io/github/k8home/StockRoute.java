@@ -16,7 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** One foreground subscription for the same OEM route on the home screen and map overlay. */
-final class StockRoute {
+public final class StockRoute {
     private static final String ROUTE_STATUS = "com.mnsoft.navi.action.Route_Guide_Status";
     private static final String DESTINATION_INFO = "com.mnsoft.navi.action.DestinationInfo";
     private static final String DEST = "com.mnsoft.navi.action.extra.";
@@ -278,7 +278,7 @@ final class StockRoute {
      * 첫 화면을 칠하기 전에 쓰는 지금 주야간(1 야간, 0 주간, -1 모름). 화면 스크립트가 동기로 묻는다(test152:
      * 밤에 켜도 로딩 중 주간 테마가 잠깐 보였다). 실시간 신호를 이미 받았으면 그 값, 아니면 순정 sticky → 조도 센서 → 마지막 값.
      */
-    static int peekNight(Context context) {
+    public static int peekNight(Context context) {
         Context app = context.getApplicationContext();
         StockRoute inst = instance;
         if (inst != null && inst.registered && inst.nightLive && inst.night >= 0) return inst.night;

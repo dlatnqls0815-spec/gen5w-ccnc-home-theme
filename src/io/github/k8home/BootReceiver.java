@@ -22,6 +22,7 @@ public final class BootReceiver extends BroadcastReceiver {
         HeadUnitInfo.syncK8OnlyComponents(context);
         CornerService.sync(context);
         PopupGuardService.start(context);
+        io.github.k8home.bridge.net.CarBridgeService.ensureStarted(context);
         if (!ThemePrefs.autoStart(context)) return;
         String action = intent.getAction();
         if (OPEN_HOME.equals(action)) {

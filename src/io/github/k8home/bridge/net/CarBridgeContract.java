@@ -19,6 +19,14 @@ public interface CarBridgeContract {
     public static final String EXTRA_NOW_PLAYING_JSON = "now_playing_json";
     public static final String EXTRA_APPS_JSON = "apps_json";
 
+    /** Broadcast sent by CarBridgeService on phone notification post/dismiss or config change. */
+    public static final String ACTION_NOTIFICATION = "io.github.k8home.bridge.NOTIFICATION";
+    public static final String ACTION_NOTIF_STATE = "io.github.k8home.bridge.NOTIF_STATE";
+    public static final String EXTRA_NOTIF_EVENT = "event";
+    public static final String EXTRA_NOTIF_KEY = "key";
+    public static final String EXTRA_NOTIF_JSON = "notif_json";
+    public static final String EXTRA_NOTIF_CONFIG_JSON = "notif_config_json";
+
     /** Emulator/dev-only intent extra to open a loopback TCP listener without Bluetooth hardware. */
     public static final String ACTION_START_DEV_TCP = "io.github.k8home.bridge.DEV_TCP";
     public static final String EXTRA_DEV_TCP_PORT = "port";
@@ -52,6 +60,12 @@ public interface CarBridgeContract {
         void playItem(String pkg, String mediaId, long queueId);
         void searchPlay(String pkg, String query);
         void sendControl(String action, String pkg, long value);
+        BridgeModels.NotifConfig getNotifConfig();
+        void updateNotifConfig(BridgeModels.NotifConfig config);
+        boolean isFollowStockPrivacy();
+        void setFollowStockPrivacy(boolean follow);
+        boolean isStockPrivacyActive();
+        void showTestNotification();
         void setListener(Listener listener);
         void addListener(Listener listener);
         void removeListener(Listener listener);

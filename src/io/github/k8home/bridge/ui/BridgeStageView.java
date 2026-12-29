@@ -1398,6 +1398,52 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             });
         }
 
+        if (service != null) {
+            final BridgeModels.NotifConfig ncfg = service.getNotifConfig();
+            labels.add("차량 알림 팝업: " + (ncfg.enabled ? "켜짐" : "꺼짐"));
+            actions.add(new Runnable() {
+                @Override public void run() {
+                    BridgeModels.NotifConfig next = new BridgeModels.NotifConfig(
+                            !ncfg.enabled, ncfg.privacyMode, ncfg.hideAppName, ncfg.durationSec);
+                    service.updateNotifConfig(next);
+                    showToast(next.enabled ? "차량 알림 팝업을 켰습니다" : "차량 알림 팝업을 껐습니다");
+                }
+            });
+            labels.add("알림 프라이버시 모드: " + (ncfg.privacyMode ? "켜짐 (내용 숨김)" : "꺼짐"));
+            actions.add(new Runnable() {
+                @Override public void run() {
+                    BridgeModels.NotifConfig next = new BridgeModels.NotifConfig(
+                            ncfg.enabled, !ncfg.privacyMode, ncfg.hideAppName, ncfg.durationSec);
+                    service.updateNotifConfig(next);
+                    showToast(next.privacyMode ? "프라이버시 모드 켜짐 (알림만 표시)" : "프라이버시 모드 꺼짐");
+                }
+            });
+            labels.add("알림 앱 이름까지 숨김: " + (ncfg.hideAppName ? "켜짐" : "꺼짐"));
+            actions.add(new Runnable() {
+                @Override public void run() {
+                    BridgeModels.NotifConfig next = new BridgeModels.NotifConfig(
+                            ncfg.enabled, ncfg.privacyMode, !ncfg.hideAppName, ncfg.durationSec);
+                    service.updateNotifConfig(next);
+                    showToast(next.hideAppName ? "프라이버시 시 앱 이름도 숨깁니다" : "프라이버시 시 앱 이름은 표시합니다");
+                }
+            });
+            final boolean followStock = service.isFollowStockPrivacy();
+            final boolean stockNow = service.isStockPrivacyActive();
+            labels.add("순정 프라이버시 자동 연동: " + (followStock ? "켜짐" : "꺼짐")
+                    + (stockNow ? " (차량 감지됨)" : ""));
+            actions.add(new Runnable() {
+                @Override public void run() {
+                    service.setFollowStockPrivacy(!followStock);
+                    showToast(!followStock ? "차량 순정 프라이버시(조수석 착석)와 자동 연동합니다"
+                            : "순정 프라이버시 자동 연동을 껐습니다");
+                }
+            });
+            labels.add("알림 팝업 미리보기");
+            actions.add(new Runnable() {
+                @Override public void run() { service.showTestNotification(); }
+            });
+        }
+
         labels.add("분할화면 설정 열기");
         actions.add(new Runnable() {
             @Override public void run() {

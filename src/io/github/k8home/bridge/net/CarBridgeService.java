@@ -4,12 +4,16 @@ import android.app.Service;
 import android.bluetooth.*;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.*;
 import android.util.LruCache;
+import io.github.k8home.OverlayCoordinator;
+import io.github.k8home.StockRoute;
 import io.github.k8home.bridge.net.CarBridgeContract;
 import io.github.k8home.bridge.core.*;
 import io.github.k8home.bridge.core.BridgeModels.*;
+import io.github.k8home.bridge.ui.BridgeNotifOverlay;
 import java.io.*;
 import java.net.*;
 import java.util.*;
@@ -22,9 +26,53 @@ import static io.github.k8home.bridge.net.WifiTcpServer.closeQuietly;
 public final class CarBridgeService extends Service {
     /** The former separate app. It uses the same Bluetooth UUID and TCP port. */
     private static final String STANDALONE_PKG = "io.github.k8mediabridge";
+    private static final String NOTIF_PREFS = "k8home_bridge_notif_cfg";
+    /** Emulator-only internal action to preview the phone notification banner. */
+    public static final String ACTION_TEST_NOTIF = "io.github.k8home.bridge.TEST_NOTIF";
     /** True while the full-screen media stage is on screen. Written by bridge.ui, read by the split widget. */
     public static volatile boolean stageVisible;
     private static volatile CarBridgeService instance;
+    private static volatile Boolean dayToneHint;
+
+    /** Starts the embedded bridge in the background (boot / home launch) when notifications are enabled and standalone is absent. */
+    public static void ensureStarted(Context ctx) {
+        if (ctx == null) return;
+        Context app = ctx.getApplicationContext();
+        if (isStandaloneInstalled(app)) return;
+        boolean enabled = true;
+        try {
+            enabled = app.getSharedPreferences(NOTIF_PREFS, MODE_PRIVATE).getBoolean("enabled", true);
+        } catch (RuntimeException ignored) { }
+        if (!enabled) return;
+        try {
+            app.startService(new Intent(app, CarBridgeService.class));
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** Updates day/night tone from HomeActivity; falls back to StockRoute.peekNight when null. */
+    public static void setDayTone(boolean dayTone) {
+        dayToneHint = Boolean.valueOf(dayTone);
+        CarBridgeService service = instance;
+        if (service != null && service.notifOverlay != null) {
+            service.notifOverlay.setDayTone(dayTone);
+        }
+    }
+
+    /** Called by OverlayCoordinator on rearview camera / AVM / screen-off / active call. */
+    public static void dismissNotifOverlay() {
+        CarBridgeService service = instance;
+        if (service != null && service.notifOverlay != null) {
+            service.notifOverlay.dismissImmediate();
+        }
+    }
+
+    /** Called by OverlayCoordinator to keep the notification banner above lower system-error windows. */
+    public static void bringNotifOverlayToFront() {
+        CarBridgeService service = instance;
+        if (service != null && service.notifOverlay != null) {
+            service.notifOverlay.bringToFront();
+        }
+    }
 
     /** Called from K8App.onTrimMemory. Covers and lyrics come back from the phone or the local store. */
     public static void trimMemory(int level) {
@@ -95,6 +143,12 @@ public final class CarBridgeService extends Service {
     private volatile boolean stopped;
     private boolean emulator;
     private int devPort;
+    private volatile NotifConfig notifConfig = new NotifConfig(true, false, false, 5);
+    private volatile boolean followStockPrivacy = true;
+    private volatile boolean stockPrivacyActive = false;
+    private volatile boolean stockOverrideOff = false;
+    private StockPrivacyMonitor stockPrivacy;
+    private BridgeNotifOverlay notifOverlay;
 
     public final class LocalBinder extends Binder implements CarBridgeContract.Actions {
         public boolean isConnected() { return active != null; }
@@ -155,6 +209,34 @@ public final class CarBridgeService extends Service {
         }
         public void sendControl(String action, String p, long value) {
             send(TYPE_CONTROL, new ControlCmd(action, p, value).toJson());
+        }
+        public NotifConfig getNotifConfig() {
+            return effectiveNotifConfig();
+        }
+        public void updateNotifConfig(NotifConfig config) {
+            if (config == null) return;
+            stockOverrideOff = !config.privacyMode && followStockPrivacy && stockPrivacyActive;
+            applyNotifConfig(config, true);
+        }
+        public boolean isFollowStockPrivacy() {
+            return followStockPrivacy;
+        }
+        public void setFollowStockPrivacy(boolean follow) {
+            followStockPrivacy = follow;
+            stockOverrideOff = false;
+            try {
+                getSharedPreferences(NOTIF_PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("followStockPrivacy", follow).apply();
+            } catch (RuntimeException ignored) { }
+            if (follow && stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+            syncEffectiveNotifConfig(true);
+        }
+        public boolean isStockPrivacyActive() {
+            if (stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+            return stockPrivacyActive;
+        }
+        public void showTestNotification() {
+            triggerTestNotification(isDayToneNow());
         }
         private boolean send(int type, String json) {
             Link l = active;
@@ -258,6 +340,10 @@ public final class CarBridgeService extends Service {
                 for (PendingLyrics pending : pendingLyricsReqs.values())
                     link.send(TYPE_LYRICS_REQ, pending.id, pending.req.toJson());
             }
+            if (link != null && !stopped) {
+                if (stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+                syncEffectiveNotifConfig(true);
+            }
         }
         if (link == null) {
             apps = Collections.emptyList();
@@ -275,6 +361,29 @@ public final class CarBridgeService extends Service {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        loadNotifConfig();
+        try {
+            stockPrivacy = new StockPrivacyMonitor(this, new StockPrivacyMonitor.Listener() {
+                @Override public void onStockPrivacyChanged(boolean active) {
+                    stockPrivacyActive = active;
+                    stockOverrideOff = false;
+                    if (followStockPrivacy) syncEffectiveNotifConfig(true);
+                }
+            });
+            stockPrivacy.start();
+            stockPrivacyActive = stockPrivacy.isActive();
+        } catch (RuntimeException ignored) { }
+        try {
+            notifOverlay = new BridgeNotifOverlay(this, new BridgeNotifOverlay.Callback() {
+                @Override public void onTogglePrivacyRequested() {
+                    NotifConfig cur = notifConfig;
+                    boolean currentlyPrivate = effectiveNotifConfig().privacyMode;
+                    boolean nextPrivacy = !currentlyPrivate;
+                    stockOverrideOff = !nextPrivacy && followStockPrivacy && stockPrivacyActive;
+                    applyNotifConfig(new NotifConfig(cur.enabled, nextPrivacy, cur.hideAppName, cur.durationSec), true);
+                }
+            });
+        } catch (RuntimeException ignored) { }
         try {
             emulator = DevTcp.allowed(BluetoothAdapter.getDefaultAdapter() == null,
                     Build.FINGERPRINT, Build.PRODUCT);
@@ -298,8 +407,15 @@ public final class CarBridgeService extends Service {
     }
 
     public int onStartCommand(Intent intent, int flags, int id) {
-        if (intent != null && ACTION_START_DEV_TCP.equals(intent.getAction()))
+        if (intent != null && ACTION_START_DEV_TCP.equals(intent.getAction())) {
             startDev(intent.getIntExtra(EXTRA_DEV_TCP_PORT, DEFAULT_TCP_PORT));
+        } else if (emulator && intent != null && ACTION_TEST_NOTIF.equals(intent.getAction())) {
+            boolean day = intent.hasExtra("day_tone")
+                    ? intent.getBooleanExtra("day_tone", false)
+                    : isDayToneNow();
+            if (intent.hasExtra("day_tone")) dayToneHint = Boolean.valueOf(day);
+            triggerTestNotification(day);
+        }
         return START_NOT_STICKY;
     }
 
@@ -471,7 +587,7 @@ public final class CarBridgeService extends Service {
                 if (stopped || (active != owner && !spare)) return;
                 out = output;
                 if (owner == null) send(TYPE_HELLO, 0, new Hello("car", Build.MODEL, VERSION,
-                        CAP_BROWSE | CAP_QUEUE | CAP_SEARCH | CAP_WIFI_TCP | CAP_LYRICS, "1").toJson());
+                        CAP_BROWSE | CAP_QUEUE | CAP_SEARCH | CAP_WIFI_TCP | CAP_LYRICS | CAP_NOTIFICATIONS, "1").toJson());
                 heartbeat = clock.scheduleAtFixedRate(new Runnable() { public void run() { tick(); } }, 1, 1, TimeUnit.SECONDS);
                 if (TRANSPORT_BT.equals(kind)) {
                     bt = this;
@@ -571,12 +687,119 @@ public final class CarBridgeService extends Service {
                 while (it.hasNext()) if (it.next().id == f.reqId) { it.remove(); break; }
                 post(new Event() { public void deliver(Listener l) { l.onError(message); } });
                 break;
+            case TYPE_NOTIF_POST:
+                if (stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+                PhoneNotification pn = PhoneNotification.fromJson(f.payloadString());
+                NotifConfig cfg = effectiveNotifConfig();
+                broadcastNotif("post", pn.key, pn.toJson(), cfg.toJson());
+                if (cfg.enabled && notifOverlay != null
+                        && !OverlayCoordinator.isSafetyBlocked() && !OverlayCoordinator.isCallActive()) {
+                    notifOverlay.show(pn, cfg, isDayToneNow());
+                }
+                break;
+            case TYPE_NOTIF_DISMISS:
+                String dKey = BridgeModels.parseNotifDismissKey(f.payloadString());
+                broadcastNotif("dismiss", dKey, "", effectiveNotifConfig().toJson());
+                if (notifOverlay != null) notifOverlay.dismissIfKey(dKey);
+                break;
+            case TYPE_NOTIF_CONFIG:
+                NotifConfig incoming = NotifConfig.fromJson(f.payloadString());
+                if (incoming.privacyMode) stockOverrideOff = false;
+                applyNotifConfig(incoming, false);
+                if (followStockPrivacy && stockPrivacyActive && !stockOverrideOff && !incoming.privacyMode) {
+                    syncEffectiveNotifConfig(true);
+                }
+                break;
         }
+    }
+
+    private boolean isDayToneNow() {
+        Boolean hint = dayToneHint;
+        if (hint != null) return hint.booleanValue();
+        try {
+            int night = StockRoute.peekNight(this);
+            if (night == 0) return true;
+            if (night == 1) return false;
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
+
+    private NotifConfig effectiveNotifConfig() {
+        NotifConfig base = notifConfig;
+        boolean stockEnforced = followStockPrivacy && stockPrivacyActive && !stockOverrideOff;
+        boolean effectivePrivacy = base.privacyMode || stockEnforced;
+        if (effectivePrivacy == base.privacyMode) return base;
+        return new NotifConfig(base.enabled, true, base.hideAppName, base.durationSec);
+    }
+
+    private void loadNotifConfig() {
+        try {
+            SharedPreferences sp = getSharedPreferences(NOTIF_PREFS, MODE_PRIVATE);
+            notifConfig = new NotifConfig(
+                    sp.getBoolean("enabled", true),
+                    sp.getBoolean("privacyMode", false),
+                    sp.getBoolean("hideAppName", false),
+                    sp.getInt("durationSec", 5));
+            followStockPrivacy = sp.getBoolean("followStockPrivacy", true);
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void applyNotifConfig(NotifConfig cfg, boolean pushToPhone) {
+        notifConfig = cfg;
+        try {
+            getSharedPreferences(NOTIF_PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("enabled", cfg.enabled)
+                    .putBoolean("privacyMode", cfg.privacyMode)
+                    .putBoolean("hideAppName", cfg.hideAppName)
+                    .putInt("durationSec", cfg.durationSec)
+                    .apply();
+        } catch (RuntimeException ignored) { }
+        syncEffectiveNotifConfig(pushToPhone);
+    }
+
+    private void syncEffectiveNotifConfig(boolean pushToPhone) {
+        NotifConfig eff = effectiveNotifConfig();
+        if (notifOverlay != null) notifOverlay.updatePrivacyVisual(eff.privacyMode);
+        if (pushToPhone) {
+            Link l = active;
+            if (l != null) l.send(TYPE_NOTIF_CONFIG, ids.incrementAndGet(), eff.toJson());
+        }
+        final Intent state = new Intent(ACTION_NOTIF_STATE)
+                .putExtra(EXTRA_NOTIF_CONFIG_JSON, eff.toJson());
+        main.post(new Runnable() { public void run() { if (!stopped) sendBroadcast(state); } });
+    }
+
+    private void broadcastNotif(String event, String key, String notifJson, String cfgJson) {
+        final Intent i = new Intent(ACTION_NOTIFICATION)
+                .putExtra(EXTRA_NOTIF_EVENT, event)
+                .putExtra(EXTRA_NOTIF_KEY, key == null ? "" : key)
+                .putExtra(EXTRA_NOTIF_JSON, notifJson == null ? "" : notifJson)
+                .putExtra(EXTRA_NOTIF_CONFIG_JSON, cfgJson == null ? "" : cfgJson);
+        main.post(new Runnable() { public void run() { if (!stopped) sendBroadcast(i); } });
+    }
+
+    private void triggerTestNotification(boolean dayTone) {
+        if (stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+        NotifConfig cfg = effectiveNotifConfig();
+        boolean privacy = cfg.privacyMode;
+        boolean hideApp = privacy && cfg.hideAppName;
+        PhoneNotification sample = new PhoneNotification(
+                "car_test:" + System.currentTimeMillis(),
+                "com.kakao.talk",
+                hideApp ? "" : "카카오톡",
+                privacy ? "" : "김민수",
+                privacy ? "" : "지금 출발했어요! 10분 뒤 도착 예정입니다.",
+                System.currentTimeMillis(),
+                privacy,
+                hideApp ? 0xFF2BB79B : 0xFFFEE500);
+        if (notifOverlay != null) notifOverlay.show(sample, cfg, dayTone);
     }
 
     public synchronized void onDestroy() {
         stopped = true;
         if (instance == this) instance = null;
+        if (stockPrivacy != null) stockPrivacy.stop();
+        if (notifOverlay != null) notifOverlay.destroy();
         primaryListener = null;
         listeners.clear();
         closeQuietly(radio);

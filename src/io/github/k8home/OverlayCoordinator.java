@@ -25,7 +25,7 @@ import android.util.Log;
  *  - 통화 시작 시 P3 사용자 모달·P5 분할을 자동 양보시키고, 통화 중에는 공조/퀵 시트가 전화 배너 위로 올라오지 못하게 막는다.
  *  - 분할 모듈(K8NoticeBridge·VoiceSkin)에도 ACTION_PRIORITY_CHANGED 를 즉시 방송해 500ms 폴링 지연 없이 양보시킨다.
  */
-final class OverlayCoordinator {
+public final class OverlayCoordinator {
     private static final String TAG = "K8Overlay";
 
     static final int P1_SAFETY = 1;
@@ -88,13 +88,13 @@ final class OverlayCoordinator {
     private static volatile int cutoffSeq;
     private static volatile long cutoffAt;
 
-    static boolean isSafetyBlocked() { return safetyBlocked; }
+    public static boolean isSafetyBlocked() { return safetyBlocked; }
 
     /** 차단이 걸릴 때마다 바뀐다: 그 전에 읽은 "카메라 꺼짐"으로 새 차단을 풀지 않게 비교한다. */
     static int cutoffSeq() { return cutoffSeq; }
     static long cutoffAt() { return cutoffAt; }
 
-    static boolean isCallActive() { return callActive; }
+    public static boolean isCallActive() { return callActive; }
 
     /**
      * P1 안전(후방카메라/AVM/화면꺼짐) 진입 시 홈·내비 구분 없이 모든 P2~P5 오버레이를 원자적으로 닫는다.
@@ -112,6 +112,7 @@ final class OverlayCoordinator {
                 ClimateSheetService.closeIfShown();
                 QuickSheetService.closeIfShown();
                 PopupGuardService.dismissBanners();
+                io.github.k8home.bridge.net.CarBridgeService.dismissNotifOverlay();
                 NavBarService.onSafetyCutoff(reason);
             }
         };
@@ -141,6 +142,7 @@ final class OverlayCoordinator {
                 ClimateSheetService.closeIfShown();
                 QuickSheetService.closeIfShown();
                 PopupGuardService.dismissBanners();
+                io.github.k8home.bridge.net.CarBridgeService.dismissNotifOverlay();
                 NavBarService.onCallModalYield();
             }
         };
@@ -182,6 +184,7 @@ final class OverlayCoordinator {
         }
         if (attachedPriority > P2_CALL_CRITICAL && !callActive) {
             PopupGuardService.bringBannersToFront();
+            io.github.k8home.bridge.net.CarBridgeService.bringNotifOverlayToFront();
             NavBarService.bringVoiceToFront();
         }
         if (attachedPriority > P2_CALL_CRITICAL && callActive) {

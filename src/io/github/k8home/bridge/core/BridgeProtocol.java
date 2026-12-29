@@ -64,6 +64,10 @@ public final class BridgeProtocol {
     public static final int TYPE_MIRROR_TOUCH = 0x53;
     public static final int TYPE_MIRROR_STATUS = 0x54;
 
+    public static final int TYPE_NOTIF_POST = 0x60;
+    public static final int TYPE_NOTIF_DISMISS = 0x61;
+    public static final int TYPE_NOTIF_CONFIG = 0x62;
+
     public static final int CAP_BROWSE = 1 << 0;
     public static final int CAP_QUEUE = 1 << 1;
     public static final int CAP_SEARCH = 1 << 2;
@@ -73,6 +77,7 @@ public final class BridgeProtocol {
     /** Phase 2 adaptive JPEG screen mirroring + remote touch control over Wi-Fi TCP. */
     public static final int CAP_MIRROR_JPEG = 1 << 5;
     public static final int CAP_LYRICS = 1 << 6;
+    public static final int CAP_NOTIFICATIONS = 1 << 7;
 
     public static final Charset UTF_8 = Charset.forName("UTF-8");
 

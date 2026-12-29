@@ -1280,6 +1280,7 @@ public class HomeActivity extends Activity {
             @Override public void onFallback(String feature, String reason) { handleQuickControlFallback(feature, reason); }
         });
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
+        io.github.k8home.bridge.net.CarBridgeService.ensureStarted(this);
         pendingApps = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_APPS, false);
         pendingQuick = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA, false);
@@ -4143,6 +4144,7 @@ public class HomeActivity extends Activity {
                     if (mapMotion != null) mapMotion.setThemeStyle(season, dayTone);
                     homeSeason = season == null ? "none" : season;
                     homeThemeDay = dayTone;
+                    io.github.k8home.bridge.net.CarBridgeService.setDayTone(homeThemeDay);
                     if (map2dView != null) map2dView.setTheme(homeSeason);
                     if (bridgeStage != null) bridgeStage.applyTheme(homeSeason, homeThemeDay, homeBgMode);
                 }
@@ -4158,6 +4160,7 @@ public class HomeActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     homeSeason = season == null ? "none" : season;
                     homeThemeDay = dayTone;
+                    io.github.k8home.bridge.net.CarBridgeService.setDayTone(homeThemeDay);
                     homeBgMode = bgMode == null ? "dark" : bgMode;
                     if (topFrac > 0.02f && topFrac < 0.30f) bridgeTopFrac = topFrac;
                     if (bottomFrac > 0.65f && bottomFrac <= 1.0f) bridgeBottomFrac = bottomFrac;
