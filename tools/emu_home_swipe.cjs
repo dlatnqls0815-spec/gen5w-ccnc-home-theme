@@ -80,12 +80,29 @@ async function shots(name, dir, ms, n) {
   console.log(name + ': 도착=' + await page());
 }
 
+// --early : 켠 지 얼마 안 돼(그림 준비 전) 내비로 가거나 화면을 누른 뒤에도 넘김이 부드러운 방식으로 되는지 본다.
+async function early() {
+  const L = 'am start -n ' + PKG + '/com.android.launcher3.view.Launcher >/dev/null 2>&1';
+  const N = 'am start -n ' + PKG + '/.EmuNaviActivity >/dev/null 2>&1';
+  let ok = 0, n = 0;
+  for (const [name, act] of [['1초 뒤 내비', `sleep 1; ${N}; sleep 2; ${L}`], ['2초 뒤 내비', `sleep 2; ${N}; sleep 2; ${L}`], ['3초 뒤 내비', `sleep 3; ${N}; sleep 2; ${L}`],
+    ['4초 뒤 내비', `sleep 4; ${N}; sleep 2; ${L}`], ['2·3초에 누르기', `sleep 2; input tap 960 400; sleep 1; input tap 960 400; sleep 1; ${L}`]]) {
+    sh(`am force-stop ${PKG}; logcat -c; ${L}; ${act}; sleep 5; ${swipe(-1, 120)}; sleep 1.6`);
+    const m = /swipe to=apps1.*/.exec(sh('logcat -d -s K8Perf:I'));
+    n++; if (m) ok++;
+    console.log(`  ${name}: ${m ? m[0] : '느린 웹 방식으로 넘어감'}`);
+  }
+  console.log(`EARLY ${ok}/${n}`);
+  return ok === n;
+}
+
 (async () => {
   const apk = opt('--apk', '');
   if (apk) {
     adb(['push', apk, '/data/local/tmp/k8home.apk']);
-    console.log('설치: ' + sh('pm install -r /data/local/tmp/k8home.apk; rm /data/local/tmp/k8home.apk').split('\n').pop());
+    console.log('설치: ' + sh('pm install -r -d /data/local/tmp/k8home.apk; rm /data/local/tmp/k8home.apk').split('\n').pop());
   }
+  if (has('--early')) process.exit(await early() ? 0 : 1);
   const PREF = '/data/data/' + PKG + '/shared_prefs/shortcuts.xml';
   const photo = opt('--photo', '');
   let restore = null;
@@ -166,6 +183,16 @@ async function shots(name, dir, ms, n) {
       const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
       let stuck = 0, dead = 0, crashes = 0;
       const seen = [], at = {};
+      // --popups : 통화 배너·라디오 알림·지도 분할 칸(+ --lab 이면 분할 모듈 시험 앱의 에르고·공기청정)을 밀기와 겹친다.
+      const CALL = 'am broadcast -a com.hkmc.carplay.call.widgetupdate --ei phone_call_direction 2 --es phone_call_name Kim --ei phone_call_state ';
+      const SPLIT = 'am startservice -n ' + PKG + '/.NavBarService -a ' + PKG + '.action.EMU_SPLIT --es op ';
+      const pops = !has('--popups') ? [] : [
+        CALL + '2', CALL + '3',
+        "am broadcast -a com.hkmc.radio.widgetupdate --es radio_mode FM --ef frq_total 91.9 --es broad_name 'MBC' --ez radio_sound_off false",
+        'am startservice -n ' + PKG + '/.NavBarService -a ' + PKG + '.action.EMU_MEDIA --es stock com.hkmc.dipoaudio.widgetupdate --es title T' + '$RANDOM' + ' --es artist A',
+        SPLIT + 'open', SPLIT + 'close',
+      ].concat(has('--lab') ? ["am broadcast -a io.github.k8lab.CMD -n io.github.k8lab/k8lab.Cmd --es c 'osd ergo 1 900 0'",
+        "am broadcast -a io.github.k8lab.CMD -n io.github.k8lab/k8lab.Cmd --es c 'osd air 1 900 0'"] : []);
       for (let r = 0; r < mix; r++) {
         const acts = [];
         for (let k = 0; k < 5; k++) {
@@ -175,15 +202,21 @@ async function shots(name, dir, ms, n) {
           else if (c === 4) acts.push('input tap ' + [895, 939, 985, 1025][rnd(4)] + ' 708');
           else acts.push('am start -n ' + PKG + '/com.android.launcher3.view.Launcher >/dev/null 2>&1');
           if (rnd(3) === 0) acts.push('sleep 0.' + (1 + rnd(4)));
+          if (pops.length && rnd(2)) acts.push(pops[rnd(pops.length)] + ' >/dev/null 2>&1');
         }
         const cmd = acts.map(a => '{ ' + a + '; }').join(rnd(2) ? '; ' : ' & ') + '; wait';
         sh(cmd + '; sleep 1; am start -n ' + PKG + '/com.android.launcher3.view.Launcher >/dev/null 2>&1');
+        if (pops.length) sh(CALL + '3 >/dev/null; ' + SPLIT + 'close >/dev/null');
         await sleep(1500);
         const covers = () => sh('dumpsys window windows').split(/(?=  Window #)/).filter(v => /K8HomeSwipe/.test(v.split('\n')[0]) && /mViewVisibility=0x0 /.test(v)).length;
         let shown = covers();
         for (let i = 0; i < 6 && shown; i++) { await sleep(500); shown = covers(); }   // 다음 넘김용 그림을 찍는 동안은 잠깐 켜져 있다
         for (const l of sh('logcat -d -s K8Perf:I').match(/swipe to=.*/g) || []) seen.push(+(/maxMs=([\d.]+)/.exec(l)[1]));
         crashes += (sh('logcat -d -v brief').match(/FATAL EXCEPTION|ANR in io\.github\.k8home/g) || []).length;
+        if (has('--slow')) {
+          const L = (sh('logcat -d -v time -s K8Perf:I').match(/(SLOW|STACK|swipe to=).*/g) || []);
+          fs.appendFileSync(path.join(out, 'slow.txt'), `#${r} ${cmd}\n` + L.join('\n') + '\n');
+        }
         sh('logcat -c');
         const p = await page() || await evaluate('(function(){var s=document.querySelector(".shell");return s?"다른 화면:"+(s.getAttribute("data-page")||s.className).slice(0,60):"";})()');
         if (shown) { stuck++; console.log(`  #${r} 덮개가 남음(${p}): ${cmd}`); }

@@ -290,9 +290,17 @@ final class HomeSwipeOverlay {
     };
 
     void onResume() {
-        if (canSwipe && !isActive() && !peeking && !cache.containsKey(currentPage)) {
-            scheduleCapture(currentPage, 750L, !bootPrewarmDone);
-        }
+        ensureReady(750L);
+    }
+
+    /**
+     * 넘김용 그림이 덜 준비됐으면 이어서 준비한다. 준비 중에 내비로 가거나 손을 대면 예약이 취소되는데,
+     * 전에는 다시 시작하지 않아 돌아온 뒤 모든 넘김이 느린 웹 방식(한 장 약 55ms)으로 돌았다.
+     */
+    private void ensureReady(long delayMs) {
+        if (!canSwipe || isActive() || peeking) return;
+        if (!cache.containsKey(currentPage)) scheduleCapture(currentPage, delayMs, !bootPrewarmDone);
+        else if (!bootPrewarmDone) scheduleBootPrewarm(delayMs);
     }
 
     void onPause() {
@@ -303,6 +311,7 @@ final class HomeSwipeOverlay {
     }
 
     void onWindowFocusChanged(boolean hasFocus) {
+        if (hasFocus) ensureReady(750L);
         if (!hasFocus) {
             cancelScheduledCapture();
             if (peeking) abortPeek("focus-lost");
@@ -357,6 +366,7 @@ final class HomeSwipeOverlay {
 
         if (action == MotionEvent.ACTION_DOWN) {
             cancelScheduledCapture();
+            ui.postDelayed(prewarmAgain, 2000L);   // 누르기만 하고 떼도 취소한 준비를 이어 간다(다 됐으면 아무 일도 안 한다)
             clearPendingTap();
             mapBlittedForDown = false;
             if (blending) endBlend();   // 화면은 이미 도착했으니 마무리만 끝내고 새 손길을 그대로 받는다
@@ -403,6 +413,7 @@ final class HomeSwipeOverlay {
             Bitmap curBmp = getValidBitmap(currentPage);
             if (curBmp == null) {
                 tracking = false;
+                Log.i(TAG, "deck not ready page=" + currentPage + " prewarm=" + bootPrewarmDone);
                 return false;
             }
             // 첫 ACTION_MOVE 지연을 없애기 위해 ACTION_DOWN 단계에서 라이브 2D 지도를 미리 합성한다.
@@ -470,6 +481,7 @@ final class HomeSwipeOverlay {
                     Bitmap nBmp = getValidBitmap(pages.get(nextIdx));
                     if (cBmp == null || nBmp == null) {
                         tracking = false;
+                        Log.i(TAG, "deck not ready next=" + pages.get(nextIdx) + " prewarm=" + bootPrewarmDone);
                         recycleVelocity();
                         return false;
                     }
@@ -493,6 +505,15 @@ final class HomeSwipeOverlay {
             scrollX = clampScrollX(dragStartScrollX - (x - dragStartX));
             redraw();
             return true;
+        }
+
+        // 아주 빨리 튕기면(또는 손 댄 순간 화면을 찍느라 바쁘면) 움직임 소식 없이 떼는 소식만 온다.
+        // 전에는 그 손짓이 느린 웹 방식으로 넘어갔다. 뗀 자리까지 움직인 것으로 보고 부드러운 넘김을 시작한다.
+        if (action == MotionEvent.ACTION_UP && !dragging && !grabbedFromActive && Math.abs(ev.getRawX() - downX) > slopPx) {
+            MotionEvent move = MotionEvent.obtain(ev);
+            move.setAction(MotionEvent.ACTION_MOVE);
+            try { onTouchEvent(move); } finally { move.recycle(); }
+            if (!tracking) return false;
         }
 
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -607,6 +628,7 @@ final class HomeSwipeOverlay {
         }
 
         settling = true;
+        frameLastNs = 0L;   // 앞 넘김의 시각이 남으면 쉬던 시간이 한 장 그린 시간으로 잡힌다
         animFrom = scrollX;
         animTo = endX;
         animStartMs = SystemClock.uptimeMillis();
@@ -647,6 +669,7 @@ final class HomeSwipeOverlay {
         targetIdx = to;
         currentPage = page;
         settling = true;
+        frameLastNs = 0L;   // 앞 넘김의 시각이 남으면 쉬던 시간이 한 장 그린 시간으로 잡힌다
         if (inCoverZone() || STANDBY.equals(page)) showCover(); else showOverlay();
         redraw();
         animFrom = scrollX;
@@ -775,10 +798,14 @@ final class HomeSwipeOverlay {
         }
         if (canSwipe && bootPrewarmDone && !STANDBY.equals(landed) && pages.contains(STANDBY) && !cache.containsKey(STANDBY_CLEAN)) {
             bootPrewarmDone = false;
-            scheduleBootPrewarm(1400L);
         }
+        if (!bootPrewarmDone) ui.postDelayed(prewarmAgain, 1400L);
         scheduleHomeRefresh();
     }
+
+    private final Runnable prewarmAgain = new Runnable() {
+        @Override public void run() { if (host.isActivityActive()) ensureReady(0L); }
+    };
 
     private void clearPendingTap() {
         pendingTapValid = false;
@@ -870,8 +897,9 @@ final class HomeSwipeOverlay {
     private final Runnable captureTask = new Runnable() {
         @Override public void run() {
             if (pendingCaptureGen != captureGen) return;
-            if (!canSwipe || isActive() || peeking || !host.isActivityActive() || host.isTouching()) return;
+            if (!canSwipe || isActive() || peeking || !host.isActivityActive()) return;
             if (!pendingCapturePage.equals(currentPage)) return;
+            if (host.isTouching()) { ui.postDelayed(this, 650L); return; }   // 손을 떼면 찍는다
             if (capturePageNow(currentPage) && pendingStartBootPrewarm && !bootPrewarmDone) {
                 scheduleBootPrewarm(650L);
             }
@@ -887,6 +915,7 @@ final class HomeSwipeOverlay {
     }
 
     private void cancelScheduledCapture() {
+        ui.removeCallbacks(prewarmAgain);
         ui.removeCallbacks(captureTask);
         ui.removeCallbacks(bootPrewarmTask);
     }
@@ -959,7 +988,8 @@ final class HomeSwipeOverlay {
 
     private final Runnable bootPrewarmTask = new Runnable() {
         @Override public void run() {
-            if (bootPrewarmDone || !canSwipe || isActive() || peeking || !host.isActivityActive() || host.isTouching()) return;
+            if (bootPrewarmDone || !canSwipe || isActive() || peeking || !host.isActivityActive()) return;
+            if (host.isTouching()) { ui.postDelayed(this, 650L); return; }
             // 화면 전체를 덮으므로 상단 시계까지 지금 모습이어야 한다.
             if (!capturePageNow(currentPage)) return;
             Bitmap c = cache.get(currentPage);
