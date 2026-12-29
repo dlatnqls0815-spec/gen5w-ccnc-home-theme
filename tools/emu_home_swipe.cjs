@@ -287,7 +287,7 @@ async function early() {
       const mem = () => Number((/TOTAL\s+(\d+)/.exec(sh('dumpsys meminfo ' + PKG)) || [, 0])[1]);
       const m0 = mem();
       const gaps = [];      // 한 장 그리는 데 든 시간
-      let lost = 0, moves = 0;
+      let lost = 0, late = 0, moves = 0;
       // --load N : 바쁜 일을 N개 돌려 화면을 느리게 만든다. 손짓이 '댐 → 뗌'만 한꺼번에 오는 상황이 자주 생긴다(1.0.213 은 16개에서 72번 중 6번 놓침).
       const busy = [];
       for (let i = 0; i < Number(opt('--load', '0')); i++) busy.push(cp.spawn(ADB, ['-s', SERIAL, 'shell', 'while true; do :; done']));
@@ -304,7 +304,9 @@ async function early() {
             if (m) { if (mine) gaps.push(+m[1] + +m[2] + +m[3]); }
             else if (/ViewRootImpl|\/android\.view/.test(l)) mine = /K8HomeSwipe/.test(l);
           }
-          const now = await page();
+          let now = await page();
+          // 바쁘면 웹이 1초 넘게 뒤따라온다(그동안 덮개엔 이미 새 쪽이 보인다) → 4초까지 기다려 '늦음'과 '안 넘어감'을 가른다.
+          for (let k = 0; k < 8 && now !== want; k++) { await sleep(500); now = await page(); if (now === want) late++; }
           if (now !== want) { lost++; console.log(`  #${r} ${ms}ms 기대=${want} 실제=${now}`); await evaluate('K8Home.showPage(' + JSON.stringify(want) + '),1'); await sleep(900); }
         }
       }
@@ -318,7 +320,7 @@ async function early() {
       const err = await evaluate('window.__emuErr');
       const crash = (log.match(/FATAL EXCEPTION|ANR in io\.github\.k8home/g) || []).length;
       const alive = sh('ps').split('\n').some(l => l.trim().endsWith(PKG) && l.trim().split(/\s+/)[1] === pid);
-      console.log('SWIPE_SOAK ' + JSON.stringify({ moves, lost, drawn: gaps.length, p50: q(.5), p95: q(.95), max: q(1), over16: gaps.filter(v => v > 16.7).length, settle, pssKb: [m0, mem()], jsErr: err, crash, alive }));
+      console.log('SWIPE_SOAK ' + JSON.stringify({ moves, lost, late, drawn: gaps.length, p50: q(.5), p95: q(.95), max: q(1), over16: gaps.filter(v => v > 16.7).length, settle, pssKb: [m0, mem()], jsErr: err, crash, alive }));
       if (lost || crash || !alive || err.length) bad = 1;
     }
   } finally { if (restore) restore(); }

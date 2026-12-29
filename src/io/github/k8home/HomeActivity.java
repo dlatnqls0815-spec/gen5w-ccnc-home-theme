@@ -588,6 +588,8 @@ public class HomeActivity extends Activity {
     }
 
     private int mapAbsX = -1, mapAbsY = -1, mapW = -1, mapH = -1;
+    /** 마지막으로 홈에 보였던 지도 칸 자리(숨으면 위 값은 -1 이 된다). */
+    private int idleMapX = -1, idleMapY = -1;
     private int clipX = 0, clipY = 0, clipW = -1, clipH = -1;
     private int appliedRelX = Integer.MIN_VALUE, appliedRelY = Integer.MIN_VALUE, appliedW = -1, appliedH = -1;
     private float mapTranslationX = 0f;
@@ -1486,6 +1488,16 @@ public class HomeActivity extends Activity {
             @Override public boolean isMap2dVisible() {
                 return map2dShown() && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible;
             }
+            @Override public boolean drawIdleMap(android.graphics.Canvas canvas, boolean capture) {
+                if (!map2dShown() || mapSlot == null || idleMapX < 0 || mapSlot.getWidth() <= 0 || mapSlot.getHeight() <= 0
+                        || !map2dView.idleDrawable(capture)) return false;
+                canvas.save();
+                canvas.translate(idleMapX, idleMapY);
+                canvas.clipRect(0, 0, mapSlot.getWidth(), mapSlot.getHeight());
+                mapSlot.draw(canvas);
+                canvas.restore();
+                return true;
+            }
             @Override public int mapAbsX() { return mapAbsX; }
             @Override public int mapAbsY() { return mapAbsY; }
             @Override public boolean isActivityActive() {
@@ -1511,6 +1523,12 @@ public class HomeActivity extends Activity {
                     web.evaluateJavascript(
                         "window.K8Home && K8Home.snapDeckPage && K8Home.snapDeckPage("
                             + javascriptString(nextPage) + "," + seq + ")", null);
+                }
+            }
+            @Override public void onEnsureDeckPage(String from, String to) {
+                if (pageReady && web != null && !isDestroyed()) {
+                    web.evaluateJavascript("window.K8Home && K8Home.ensureDeckPage && K8Home.ensureDeckPage("
+                        + javascriptString(from) + "," + javascriptString(to) + ")", null);
                 }
             }
             @Override public void onNativeSwipeFinished(String landedPage, boolean committed) {
@@ -3286,7 +3304,10 @@ public class HomeActivity extends Activity {
     private long map2dSavedAt;
     private final StockRoute.GpsListener map2dGps = new StockRoute.GpsListener() {
         @Override public void gps(double lat, double lon, int heading) {
-            if (map2dView != null) map2dView.setFix(lat, lon, heading);
+            if (map2dView != null) {
+                map2dView.setFix(lat, lon, heading);
+                if (homeSwipe != null && homeSwipe.wantsIdleMap()) map2dView.idleDrawable(true);
+            }
             long now = SystemClock.elapsedRealtime();
             if (now - map2dSavedAt > 30000) {   // 테마가 다시 켜질 때 첫 GPS(약 1초) 전에도 지도를 바로 보이게
                 map2dSavedAt = now;
@@ -3339,6 +3360,7 @@ public class HomeActivity extends Activity {
         if (map2dView == null) {
             DriveLog.init(this);
             map2dView = new Map2dView(this, new Map2dView.Listener() {
+                @Override public void idleReady() { if (homeSwipe != null) homeSwipe.refreshIdleMap(); }
                 @Override public void readyChanged(boolean ready) {
                     if (!map2dShown()) return;
                     mapFrameReady = ready;
@@ -4247,6 +4269,12 @@ public class HomeActivity extends Activity {
             });
         }
 
+        /** 웹 구석 표식의 지금 번호(0 = 없음). 화면 바꿈과 같은 때 부르므로 바로 적어 둔다. */
+        @JavascriptInterface public void deckInk(int n) {
+            HomeSwipeOverlay h = homeSwipe;
+            if (h != null) h.deckInk = n;
+        }
+
         @JavascriptInterface public void invalidateDeckCache(final String scope) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
@@ -4431,7 +4459,7 @@ public class HomeActivity extends Activity {
                         appliedRelX = appliedRelY = Integer.MIN_VALUE; appliedW = appliedH = -1;
                         return;
                     }
-                    mapAbsX = x; mapAbsY = y; mapW = w; mapH = h;
+                    mapAbsX = idleMapX = x; mapAbsY = idleMapY = y; mapW = w; mapH = h;
                     applyMapSlotLayout();
                     if (mapSlot.getVisibility() == View.GONE) {
                         mapSlot.setVisibility(View.VISIBLE);

@@ -17375,8 +17375,34 @@ button.detail-settings-row.switch-row .stock-row-note {
       window.K8Host.setDeckSwipeState(vw, r.left, r.top, r.width, r.height, state.page, csv, canSwipe, bg);
     } catch (ignoredDeck) {}
   }
+  /* 넘김용 그림은 앱이 웹 화면을 찍어 만든다. 바쁠 때는 옛 화면이 찍히므로, 쪽·테마를 바꾸는 순간 구석 표식의 번호(1~7)를 색으로 적어
+     앱이 새 화면인지 확인하고 찍거나 덮개를 걷게 한다. 바탕과 비슷한 색의 5px 이고 곧 치운다. */
+  var deckInkEl = null, deckInkNo = 0, deckInkTimer = 0;
+  if (window.K8Host && window.K8Host.deckInk) { try { window.K8Host.deckInk(0); } catch (ignoredInk0) {} }
+  function markDeckInk(keepMs) {
+    if (!window.K8Host || !window.K8Host.deckInk || !document.body) return;
+    if (!deckInkEl) {
+      deckInkEl = document.createElement('div');
+      deckInkEl.style.cssText = 'position:fixed;left:0;top:0;width:5px;height:5px;z-index:2147483647;pointer-events:none';
+      document.body.appendChild(deckInkEl);
+    }
+    deckInkNo = deckInkNo % 7 + 1;
+    var bg = deckBgColorInt();
+    var light = ((bg >> 16 & 255) + (bg >> 8 & 255) + (bg & 255)) > 384;
+    var zero = light ? 255 : 0, one = light ? 231 : 24;
+    deckInkEl.style.backgroundColor = 'rgb(' + [deckInkNo & 1 ? one : zero, deckInkNo & 2 ? one : zero, deckInkNo & 4 ? one : zero].join(',') + ')';
+    deckInkEl.style.display = 'block';
+    try { window.K8Host.deckInk(deckInkNo); } catch (ignoredInk1) {}
+    if (deckInkTimer) window.clearTimeout(deckInkTimer);
+    deckInkTimer = window.setTimeout(function () {
+      deckInkTimer = 0;
+      try { window.K8Host.deckInk(0); } catch (ignoredInk2) {}
+      deckInkEl.style.display = 'none';
+    }, keepMs || 4000);
+  }
   function invalidateNativeDeckCache(scope) {
     if (!window.K8Host || !window.K8Host.invalidateDeckCache) return;
+    if (!scope || scope === 'all') markDeckInk();
     if (scope === 'home') {
       if (nativeDeckHomeInvTimer) window.clearTimeout(nativeDeckHomeInvTimer);
       nativeDeckHomeInvTimer = window.setTimeout(function () {
@@ -17543,6 +17569,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (window.K8Host && window.K8Host.deckPageSnapped) window.K8Host.deckPageSnapped(seq);
         return;
       }
+      markDeckInk(1500);
       nativeSnapCommit = true;
       try { showPage(next); } finally { nativeSnapCommit = false; }
       var done = function () {
@@ -17551,6 +17578,16 @@ button.detail-settings-row.switch-row .stock-row-note {
       whenWallpaperReady(function () {
         window.requestAnimationFrame(function () { window.requestAnimationFrame(done); });
       });
+    },
+    /* 1.0.217: 웹에 맡긴 넘김이 끝났는데 아직 떠난 쪽이면 가려던 쪽으로 넘긴다(바쁠 때 조금 밀다 되돌아오던 것). */
+    ensureDeckPage: function (from, to) {
+      var tries = 0;
+      (function check() {
+        if (state.page !== from || !isValidPage(to) || state.reordering || sheetOpen) return;
+        if (slide && slide.settling && slide.commitTarget === to) return;
+        if (slide || gesture) { if (tries++ < 25) window.setTimeout(check, 50); return; }
+        slideToDeckPage(to);
+      })();
     },
     peekDeckPage: function (page, show, seq) {
       var curEl = panelFor(state.page);
@@ -17562,6 +17599,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           return;
         }
         var fresh = false;
+        markDeckInk();
         if (nativePeekEl && nativePeekEl !== targetEl && nativePeekEl !== curEl) nativePeekEl.hidden = true;
         if (curEl) curEl.hidden = true;
         targetEl.hidden = false;
@@ -17570,8 +17608,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (isAppsPage(page)) {
           if (!appsPageRendered[page]) { renderAppTilesPage(page); fresh = true; }
           else if (targetEl.__k8PaintSig !== appsContainerSig(getDeckWidth()) && appsCanvasesNeedPaint(targetEl)) { paintAppTiles(targetEl); fresh = true; }
-        } else if (page === 'home' && !lastMediaCardKey) {
-          drawMediaCardCanvas();
+        } else if (page === 'home') {
+          if (!lastMediaCardKey) drawMediaCardCanvas();
+          if (!lastPhoneCardKey) drawPhoneCardCanvas();   // 다른 쪽에서 테마가 바뀌면 셋째 카드만 옛 그림으로 남았다
         } else if (page === 'standby') {
           updateClock();
         }
@@ -17591,6 +17630,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           window.requestAnimationFrame(function () { window.requestAnimationFrame(ready); });
         });
       } else {
+        markDeckInk();
         if (nativePeekEl && nativePeekEl !== curEl) nativePeekEl.hidden = true;
         if (targetEl && targetEl !== curEl) targetEl.hidden = true;
         nativePeekEl = null;

@@ -45,6 +45,8 @@ final class Map2dView extends View {
     interface Listener {
         void readyChanged(boolean ready);
         void scaleChanged(int mode, int meters);
+        /** 홈이 안 보이는 동안 부탁한 바탕이 새로 준비됐다. */
+        void idleReady();
     }
 
     static final int SCALE_AUTO = 0, SCALE_50 = 1, SCALE_100 = 2;
@@ -596,6 +598,46 @@ final class Map2dView extends View {
         if (day == d) return;
         day = d;
         invalidate();
+        refreshIdleSoon();
+    }
+
+    /** 홈이 안 보이면 onDraw 가 없어 새 색 바탕이 안 만들어진다 → 한꺼번에 바뀐 주야간·테마를 모아 한 번 부탁한다. */
+    private void refreshIdleSoon() {
+        if (active) return;
+        ui.removeCallbacks(idleRefresh);
+        ui.postDelayed(idleRefresh, 60L);
+    }
+
+    private final Runnable idleRefresh = new Runnable() {
+        @Override public void run() { if (!active) idleDrawable(true); }
+    };
+
+    private boolean idleWanted;
+
+    /**
+     * 홈이 안 보이는 동안(넘김용 그림을 찍거나 손을 댈 때) 지금 색·위치로 그릴 만한지. 바탕 끝이 조금 모자란 정도면 그린다
+     * (빈칸이나 옛 자리보다 낫다). request 면 색이 다르거나 곧 벗어날 때 새 바탕을 부탁하고, 다 되면 listener.idleReady() 로 알린다.
+     */
+    boolean idleDrawable(boolean request) {
+        int w = getWidth(), h = getHeight();
+        if (data == null || !hasFix || w <= 0 || h <= 0) return false;
+        long now = SystemClock.uptimeMillis();
+        Base b = base;
+        double room = -1e9, reach = 0;
+        if (b != null && b.day == day && b.theme == theme) {
+            float carX = w * 0.5f, carY = h * CAR_Y;
+            reach = Math.hypot(Math.max(carX, w - carX), Math.max(carY, h - carY));
+            double scaleNow = shownPpm(now) * b.mpu;
+            double[] pos = shownPos(now, posBuf);
+            double away = Math.hypot(pos[0] - b.ax, pos[1] - b.ay);
+            away = Math.max(away, Math.hypot(toX - b.ax, toY - b.ay));   // 1초 뒤 가 있을 자리까지 덮어야 한다
+            room = b.size / 2.0 * (scaleNow / b.scale) - away * scaleNow - reach;
+        }
+        if (request && room < 24) {
+            idleWanted = true;
+            requestRender(now);
+        }
+        return room > -reach * 0.5;
     }
 
     private int theme = TH_NONE;
@@ -615,6 +657,7 @@ final class Map2dView extends View {
             destBmpTried[oldKind] = false;
         }
         invalidate();
+        refreshIdleSoon();
     }
 
     static int scaleModeOf(String pref) {
@@ -2847,6 +2890,12 @@ final class Map2dView extends View {
                     && (!readySent || old == null || old.day != nb.day || old.theme != nb.theme)) {
                 readySent = true;
                 listener.readyChanged(true);
+            }
+            if (idleWanted && nb.day == day && nb.theme == theme) {
+                idleWanted = false;
+                if (!active) listener.idleReady();
+            } else if (idleWanted && !active) {
+                refreshIdleSoon();   // 만드는 사이 색이 또 바뀜
             }
             invalidate();
         }
