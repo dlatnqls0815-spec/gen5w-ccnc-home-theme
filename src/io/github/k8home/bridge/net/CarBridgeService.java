@@ -263,9 +263,6 @@ public final class CarBridgeService extends Service {
             refreshStockPrivacy();
             return stockPrivacyActive;
         }
-        public void showTestNotification() {
-            triggerTestNotification(isDayToneNow(), null, null, null, null, true);
-        }
         public void sendNotifReply(String key, String text) {
             if (key == null || key.isEmpty() || text == null || text.trim().isEmpty()) return;
             send(TYPE_NOTIF_REPLY, new NotifReply(key, text.trim()).toJson());

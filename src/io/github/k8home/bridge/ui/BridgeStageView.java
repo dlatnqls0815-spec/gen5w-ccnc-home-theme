@@ -1492,10 +1492,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                             : "순정 프라이버시 자동 연동을 껐습니다");
                 }
             });
-            labels.add("알림 팝업 미리보기");
-            actions.add(new Runnable() {
-                @Override public void run() { service.showTestNotification(); }
-            });
         }
 
         labels.add("분할화면 설정 열기");
@@ -1512,11 +1508,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         labels.add("분할화면 미디어 사용 안내");
         actions.add(new Runnable() {
             @Override public void run() { showSplitGuideDialog(); }
-        });
-
-        labels.add("현재 목록 새로고침");
-        actions.add(new Runnable() {
-            @Override public void run() { refreshCurrentView(); }
         });
 
         if (host != null) {

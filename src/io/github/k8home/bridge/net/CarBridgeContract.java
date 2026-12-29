@@ -66,7 +66,6 @@ public interface CarBridgeContract {
         boolean isFollowStockPrivacy();
         void setFollowStockPrivacy(boolean follow);
         boolean isStockPrivacyActive();
-        void showTestNotification();
         List<BridgeModels.PhoneNotification> getNotificationHistory();
         int getUnreadNotifCount();
         void markNotificationsRead();
