@@ -22,6 +22,7 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 import android.widget.Toast;
@@ -32,6 +33,7 @@ import io.github.k8home.bridge.net.CarBridgeService;
 import io.github.k8home.bridge.core.ArtDecodePool;
 import io.github.k8home.bridge.core.K8LocalLyricsStore;
 import io.github.k8home.bridge.core.LrcParser;
+import io.github.k8home.bridge.core.LyricRows;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -148,9 +150,14 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         }
 
         static CharSequence karaoke(List<LrcParser.Line> lines, int index, long time, boolean dark, boolean wholeLine) {
+            return karaoke(lines, index, time, dark, wholeLine, null);
+        }
+
+        /** shown: the same letters with line breaks in place of spaces, or null. */
+        static CharSequence karaoke(List<LrcParser.Line> lines, int index, long time, boolean dark, boolean wholeLine, String shown) {
             if (index < 0 || index >= lines.size()) return "";
             LrcParser.Line line = lines.get(index);
-            String text = line.text;
+            String text = shown != null && shown.length() == line.text.length() ? shown : line.text;
             int sungColor = dark ? 0xFF6EC49C : 0xFF7FE0CF;
             int activeWordColor = dark ? 0xFFF2FFF9 : 0xFFFFFFFF;
             int unsungColor = dark ? 0xFF939599 : 0xFFC4C1BC;
@@ -278,6 +285,8 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private static final int[] TRAIL_IDS = { R.id.sw_trail_0, R.id.sw_trail_1, R.id.sw_trail_2, R.id.sw_trail_3 };
     private static final int[] LYRIC_IDS = { R.id.sw_p_lyr_0, R.id.sw_p_lyr_1, R.id.sw_p_lyr_2,
             R.id.sw_p_lyr_3, R.id.sw_p_lyr_4 };
+    /** Room under cover, title and artist on the album tab. */
+    private static final int MINI_LYRIC_PX = 96;
     private static final int[] SEEK_IDS = {
         R.id.sw_p_seek_0, R.id.sw_p_seek_1, R.id.sw_p_seek_2, R.id.sw_p_seek_3,
         R.id.sw_p_seek_4, R.id.sw_p_seek_5, R.id.sw_p_seek_6, R.id.sw_p_seek_7,
@@ -954,17 +963,10 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
 
         RemoteViews rv = new RemoteViews(getPackageName(), layout);
         if (!lines.isEmpty() && newLetter && !hostSupportsNativeKaraoke) {
-            if (viewMode == MODE_PLAYER)
-                rv.setTextViewText(R.id.sw_p_mini_lyric, Player.karaoke(lines, Math.max(0, active), time, dark, wholeLines));
-            else rv.setTextViewText(LYRIC_IDS[1], Player.karaoke(lines, active, time, dark, wholeLines));
+            if (viewMode == MODE_PLAYER) putMiniLyric(rv, active, time, newLine);
+            else rv.setTextViewText(LYRIC_IDS[1], Player.karaoke(lines, active, time, dark, wholeLines, rowsFor(active).text[1]));
         }
-        if (!lines.isEmpty() && newLine && viewMode == MODE_LYRICS) {
-            for (int i = 0; i < LYRIC_IDS.length; i++) {
-                if (i == 1) continue;
-                int index = active + i - 1;
-                rv.setTextViewText(LYRIC_IDS[i], index >= 0 && index < lines.size() ? lines.get(index).text : "");
-            }
-        }
+        if (!lines.isEmpty() && newLine && viewMode == MODE_LYRICS) putLyricRows(rv, active);
         if (newSecond) {
             rv.setProgressBar(R.id.sw_p_progress, 1000, dur > 0 ? (int) (pos * 1000.0 / dur) : 0, false);
             rv.setTextViewText(R.id.sw_p_pos, pos > 0 ? formatMs(pos) : "0:00");
@@ -981,6 +983,38 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             target.send(msg);
         } catch (RemoteException e) {
             closeClient();
+        }
+    }
+
+    private LyricRows rows;
+    private int rowsActive, rowsRev = -1, rowsMode = -1;
+
+    /** Measured once per line, not per letter. */
+    private LyricRows rowsFor(int active) {
+        if (rows == null || rowsActive != active || rowsRev != lyricsRev || rowsMode != viewMode) {
+            rows = viewMode == MODE_PLAYER ? LyricRows.single(lines.get(Math.max(0, active)).text, 26f, MINI_LYRIC_PX)
+                    : LyricRows.plan(lines, active);
+            rowsActive = active;
+            rowsRev = lyricsRev;
+            rowsMode = viewMode;
+        }
+        return rows;
+    }
+
+    private void putMiniLyric(RemoteViews rv, int active, long time, boolean resize) {
+        LyricRows r = rowsFor(active);
+        if (resize) rv.setTextViewTextSize(R.id.sw_p_mini_lyric, TypedValue.COMPLEX_UNIT_PX, r.size[1]);
+        rv.setTextViewText(R.id.sw_p_mini_lyric, Player.karaoke(lines, Math.max(0, active), time, dark, wholeLines, r.text[1]));
+    }
+
+    /** Sizes, room and neighbouring lines; the current line's text is sent by the caller. */
+    private void putLyricRows(RemoteViews rv, int active) {
+        LyricRows r = rowsFor(active);
+        for (int i = 0; i < LYRIC_IDS.length; i++) {
+            rv.setViewVisibility(LYRIC_IDS[i], r.shown[i] ? View.VISIBLE : View.GONE);
+            rv.setTextViewTextSize(LYRIC_IDS[i], TypedValue.COMPLEX_UNIT_PX, r.size[i]);
+            rv.setViewPadding(LYRIC_IDS[i], LyricRows.SIDE_PX, r.padY[i], LyricRows.SIDE_PX, r.padY[i]);
+            if (i != LyricRows.CURRENT) rv.setTextViewText(LYRIC_IDS[i], r.text[i]);
         }
     }
 
@@ -1206,9 +1240,10 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             rv.setTextViewText(R.id.sw_p_artist, artist);
             if (lines.isEmpty()) {
                 int newline = lyricMessage.indexOf('\n');
+                rv.setTextViewTextSize(R.id.sw_p_mini_lyric, TypedValue.COMPLEX_UNIT_PX, 26f);
                 rv.setTextViewText(R.id.sw_p_mini_lyric, newline < 0 ? lyricMessage : lyricMessage.substring(0, newline));
             } else {
-                rv.setTextViewText(R.id.sw_p_mini_lyric, Player.karaoke(lines, Math.max(0, active), time, dark, wholeLines));
+                putMiniLyric(rv, active, time, true);
             }
         } else {
             rv.setTextViewText(R.id.sw_p_lyr_song, artist.isEmpty() ? title : title + " · " + artist);
@@ -1218,13 +1253,8 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
                 // Do not parcel an entire unsynced song on every tick.
                 rv.setTextViewText(R.id.sw_p_lyr_empty, lyricMessage.substring(0, Math.min(400, lyricMessage.length())));
             } else {
-                for (int i = 0; i < LYRIC_IDS.length; i++) {
-                    int index = active + i - 1;
-                    CharSequence text = "";
-                    if (index >= 0 && index < lines.size())
-                        text = i == 1 ? Player.karaoke(lines, index, time, dark, wholeLines) : lines.get(index).text;
-                    rv.setTextViewText(LYRIC_IDS[i], text);
-                }
+                putLyricRows(rv, active);
+                rv.setTextViewText(LYRIC_IDS[1], Player.karaoke(lines, active, time, dark, wholeLines, rowsFor(active).text[1]));
             }
         }
 

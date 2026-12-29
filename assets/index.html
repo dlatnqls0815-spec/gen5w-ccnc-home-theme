@@ -16860,7 +16860,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       setHidden(standbyXmasArt, next !== 'standby');
       if (next === 'standby' || prev === 'standby') offsetPanel(standbyXmasArt, 0);
     }
-    setHidden(document.getElementById('view-home'), next !== 'home');
+    var homePanel = document.getElementById('view-home');
+    setHidden(homePanel, next !== 'home');
+    if (next === 'home') offsetPanel(homePanel, 0);   // 1.0.229: 어떤 길로 와도 홈은 제자리에서 보인다
     if (isAppsPage(next)) appsPanelFor(next);
     for (var ai = 0; ai < appPages.length; ai++) {
       var ap = appPages[ai];
@@ -17689,6 +17691,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           if (!appsPageRendered[page]) { renderAppTilesPage(page); fresh = true; }
           else if (targetEl.__k8PaintSig !== appsContainerSig(getDeckWidth()) && appsCanvasesNeedPaint(targetEl)) { paintAppTiles(targetEl); fresh = true; }
         } else if (page === 'home') {
+          offsetPanel(targetEl, 0);   // 1.0.229: 넘김용 그림도 제자리의 홈을 찍는다
           if (!lastMediaCardKey) drawMediaCardCanvas();
           if (!lastPhoneCardKey) drawPhoneCardCanvas();   // 다른 쪽에서 테마가 바뀌면 셋째 카드만 옛 그림으로 남았다
         } else if (page === 'standby') {
@@ -19925,7 +19928,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       offsetPanel(slide.preview, 0);
     } else {
       slide.preview.hidden = true;
-      releasePanelLayer(slide.preview);
+      // 1.0.229: releasePanelLayer 는 홈을 건너뛴다. 살짝 밀다 만 뒤 홈이 화면 밖(한 화면 옆)에 남아, 다음에 홈으로 오면 카드가 하나도 안 보였다.
+      if (slide.preview.id === 'view-home') offsetPanel(slide.preview, 0);
+      else releasePanelLayer(slide.preview);
     }
     if (slide.xmasArt) {
       offsetPanel(slide.xmasArt, 0);

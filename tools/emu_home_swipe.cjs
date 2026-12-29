@@ -3,6 +3,7 @@
 //            액자 사진을 시험 사진(--photo 파일의 data URL)으로 바꾸고 끝나면 원래 설정으로 되돌린다.
 //  --soak N: 홈↔대기화면↔앱 목록을 여러 속도로 N바퀴 넘기며 프레임 간격·오류·메모리·죽음을 센다.
 // --soak 에 --load 16 을 붙이면 화면이 바쁠 때의 놓침을 본다. --mix N --seed S [--popups --lab --slow], --early, --tap, --navi N
+//  --nudge : 대기 화면·앱 목록에서 살짝 밀다 만 뒤 홈으로 가면 홈 카드가 화면 안에 있는지 본다(1.0.229~, 빈 홈 버그).
 //  --fresh : 대기 화면·앱 목록에 있을 때 곡·표지가 바뀐 뒤 홈으로 넘기면 도착 순간 새 내용이 보이는지 본다(1.0.216~).
 // 사용: K8_EMU_SERIAL=emulator-5584 K8_EMU_CDP_PORT=9344 node tools/emu_home_swipe.cjs [--apk <apk>] [--photo <txt>] [--shots] [--soak 5] [--out <폴더>]
 'use strict';
@@ -250,6 +251,24 @@ async function early() {
         console.log(`${name}: 도착=${now} 웹 화면 간격 최대 ${Math.max(0, ...gap)}ms, ${gap.length}장`);
       }
       console.log((sh('logcat -d -s K8Perf:I').match(/swipe to=.*/g) || []).slice(-4).join('\n'));
+    }
+    if (has('--nudge')) {
+      // 쪽 표시와 hidden 만 보면 정상인데 홈이 한 화면 옆에 밀려나 있던 적이 있다 → 실제 자리를 잰다.
+      const where = () => evaluate('(function(){var h=document.getElementById("view-home"),r=h.getBoundingClientRect(),d=document.querySelector(".home-pager [aria-current=\\"true\\"]");return {dot:d&&d.getAttribute("data-page"),hidden:h.hidden,left:Math.round(r.left),w:Math.round(r.width)};})()');
+      let n = 0, blank = 0;
+      for (const [from, dxs, dys] of [['standby', [14, 18, 24], [0, 14, 30]], ['apps1', [18, 24], [0]]]) {
+        for (const dx of dxs) for (const dy of dys) {
+          await evaluate('K8Home.showPage("' + from + '"),1'); await sleep(900);
+          const s = from === 'standby' ? -1 : 1;
+          sh(`input swipe 960 330 ${960 + s * dx} ${330 + dy} 350`); await sleep(700);
+          sh(swipe(s, 150)); await sleep(1900);
+          const e = await where();
+          n++;
+          if (e.dot !== 'home' || e.hidden || Math.abs(e.left) > 80 || !e.w) { blank++; console.log(`  빈 홈: ${from} ${dx},${dy} ${JSON.stringify(e)}`); }
+        }
+      }
+      console.log(`NUDGE 빈 홈 ${blank}/${n}`);
+      if (blank) bad = 1;
     }
     if (has('--fresh')) {
       // 표지를 단색으로 바꿔, 도착한 장(지도 카드 아래 글자 자리가 마지막 모습과 같은 장)의 표지 색을 본다.

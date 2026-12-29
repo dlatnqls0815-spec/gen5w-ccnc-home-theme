@@ -1,5 +1,16 @@
 # K8 Gen5W 홈
 
+## 1.0.229 (versionCode 458 · 분할 1.0.91 유지) 홈 카드가 통째로 안 보이던 버그, HMG 분할 가사 잘림 (2026-12-30, 로컬 커밋, USB 에 넣음, 에뮬레이터 확인, 실차 미확인)
+
+- **빈 홈(실차 05:46 로그·사진)**: 대기 화면·앱 목록에서 살짝 밀다 만 뒤 홈으로 오면 배경·상단바만 남음. 웹이 넘김을 시작했다 취소할 때 `clearPageSlide` 가 홈을 한 화면 옆(`translate3d(±1224px)`)에 둔 채 숨겼다(`releasePanelLayer` 는 `view-home` 을 건너뜀). 그 뒤 네이티브 넘김은 `showPage('home')` 만 불러 자리를 되돌리지 않음. 쪽 표시·`hidden` 은 정상이라 기존 시험이 못 잡았다.
+  - 수정: 취소 때 홈을 0 으로, `showPage('home')`·`peekDeckPage('home')` 에서도 항상 0 으로.
+  - 회귀 시험: `node tools/emu_home_swipe.cjs --nudge`(실제 자리를 잰다). 수정 전 다수 재현 → 수정 후 0/11.
+- **HMG 분할 가사**: 분할 앱은 순정 글꼴 `devicedefault`(Mobis Bold, 줄 높이 1.69배)로 그려 32px 두 줄에 108px 이 필요한데 칸이 88px 고정이라 둘째 줄이 반 잘림. 앞뒤 줄은 한 줄 고정이라 "…", 왼쪽 점과도 겹침.
+  - 수정: `LyricRows` 가 차 글꼴로 높이를 재서 크기·줄바꿈·표시할 줄 수를 정함(긴 줄은 두세 줄로, 자리가 모자라면 먼 줄부터 뺌), 좌우 28px. 앨범 탭 가사도 같음.
+  - 에뮬레이터 기본 글꼴(Roboto)로는 재현되지 않는다. 시험 호스트가 `devicedefault` 를 써야 한다(`private/lyrtest`).
+- **1.0.228 `private/nemesis/` USB 묶음은 `--split` 없이 만들어져 분할 위젯이 빠져 있음. 쓰지 말 것**(`private/nemesis-1.0.228/` 에 다시 만든 것이 있음).
+- **남은 것**: 단독 앱 `gen5w-media-bridge` 0.9.13 에도 같은 가사 칸 고정 높이가 남아 있음.
+
 ## 1.0.227 (versionCode 456 · 분할 1.0.91 유지 · 휴대폰 브리지 0.9.12) 미디어 브리지 완전 통합 · 3-AI 랙 제거 · 우측 알림 배너(빠른 답장/스와이프/모아보기/AA·CarPlay 숨김) · YTM 브랜드 계정 · 애플 250곡 페이징 (2026-12-30, 로컬 커밋 `claude/integrate-151`, Android 4.4 에뮬레이터·무선 ADB 실폰 설치 확인, 실차 미확인)
 
 - **미디어 브리지 완전 통합 (`1.0.220~1.0.221`)**: 기존 별도 앱(`io.github.k8mediabridge`)의 `core`/`net`/`split`/`ui`를 `io.github.k8home.bridge.*`로 내장. 6개 계절 테마(주/야간) 자동 동기화, 0-IPC `BridgeSplitHost` + HMG 위젯(`MediaSplitWidgetService`) 동시 지원, 3열 경계선(24.4%/75.2%) 하단바 정렬.

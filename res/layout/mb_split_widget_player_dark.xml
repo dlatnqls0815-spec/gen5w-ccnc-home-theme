@@ -75,17 +75,17 @@
         <LinearLayout android:id="@+id/sw_p_art_box"
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:gravity="center" android:orientation="vertical">
-            <ImageView android:id="@+id/sw_p_art" android:layout_width="172px" android:layout_height="172px"
+            <ImageView android:id="@+id/sw_p_art" android:layout_width="160px" android:layout_height="160px"
                 android:background="#242322" android:scaleType="centerCrop" android:contentDescription="가사 보기" />
-            <TextView android:id="@+id/sw_p_title" android:layout_width="match_parent" android:layout_height="42px"
+            <TextView android:id="@+id/sw_p_title" android:layout_width="match_parent" android:layout_height="50px" android:includeFontPadding="false"
                 android:gravity="center" android:singleLine="true" android:ellipsize="end"
                 android:textSize="30px" android:textColor="#F5F5F5" android:textStyle="bold" />
-            <TextView android:id="@+id/sw_p_artist" android:layout_width="match_parent" android:layout_height="30px"
+            <TextView android:id="@+id/sw_p_artist" android:layout_width="match_parent" android:layout_height="34px" android:includeFontPadding="false"
                 android:gravity="center" android:singleLine="true" android:ellipsize="end"
                 android:textSize="22px" android:textColor="#BCBEC0" />
-            <TextView android:id="@+id/sw_p_mini_lyric" android:layout_width="match_parent" android:layout_height="76px"
-                android:gravity="center" android:maxLines="2" android:ellipsize="end"
-                android:paddingLeft="8px" android:paddingRight="8px"
+            <TextView android:id="@+id/sw_p_mini_lyric" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="96px"
+                android:gravity="center" android:includeFontPadding="false"
+                android:paddingLeft="28px" android:paddingRight="28px"
                 android:textSize="26px" android:textColor="#FFFFFF" android:textStyle="bold" />
         </LinearLayout>
         <LinearLayout android:id="@+id/sw_p_lyrics_box" android:visibility="gone"
@@ -94,25 +94,25 @@
             <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
                 <LinearLayout android:id="@+id/sw_p_lines" android:layout_width="match_parent"
                     android:layout_height="match_parent" android:gravity="center" android:orientation="vertical">
-                    <TextView android:id="@+id/sw_p_lyr_0" android:layout_width="match_parent" android:layout_height="44px"
-                        android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                        android:paddingLeft="6px" android:paddingRight="6px"
+                    <TextView android:id="@+id/sw_p_lyr_0" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:gravity="center" android:includeFontPadding="false"
+                        android:paddingLeft="28px" android:paddingRight="28px"
                         android:textSize="22px" android:textColor="#8D9095" />
-                    <TextView android:id="@+id/sw_p_lyr_1" android:layout_width="match_parent" android:layout_height="88px"
-                        android:gravity="center" android:maxLines="2" android:ellipsize="end"
-                        android:paddingLeft="6px" android:paddingRight="6px"
+                    <TextView android:id="@+id/sw_p_lyr_1" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:gravity="center" android:includeFontPadding="false"
+                        android:paddingLeft="28px" android:paddingRight="28px"
                         android:textSize="32px" android:textColor="#FFFFFF" android:textStyle="bold" />
-                    <TextView android:id="@+id/sw_p_lyr_2" android:layout_width="match_parent" android:layout_height="48px"
-                        android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                        android:paddingLeft="6px" android:paddingRight="6px"
+                    <TextView android:id="@+id/sw_p_lyr_2" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:gravity="center" android:includeFontPadding="false"
+                        android:paddingLeft="28px" android:paddingRight="28px"
                         android:textSize="24px" android:textColor="#BCBEC0" />
-                    <TextView android:id="@+id/sw_p_lyr_3" android:layout_width="match_parent" android:layout_height="44px"
-                        android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                        android:paddingLeft="6px" android:paddingRight="6px"
+                    <TextView android:id="@+id/sw_p_lyr_3" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:gravity="center" android:includeFontPadding="false"
+                        android:paddingLeft="28px" android:paddingRight="28px"
                         android:textSize="22px" android:textColor="#9A9DA2" />
-                    <TextView android:id="@+id/sw_p_lyr_4" android:layout_width="match_parent" android:layout_height="42px"
-                        android:gravity="center" android:singleLine="true" android:ellipsize="end"
-                        android:paddingLeft="6px" android:paddingRight="6px"
+                    <TextView android:id="@+id/sw_p_lyr_4" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:gravity="center" android:includeFontPadding="false"
+                        android:paddingLeft="28px" android:paddingRight="28px"
                         android:textSize="21px" android:textColor="#8D9095" />
                 </LinearLayout>
                 <TextView android:id="@+id/sw_p_lyr_empty" android:gravity="center"
