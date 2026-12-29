@@ -85,6 +85,7 @@ final class ExternalSplitHost {
     private TextView rawPos;
     private final TextView[] rawLyricLines = new TextView[5];
     private List<LrcLine> localLines = Collections.emptyList();
+    private String localLyricsKey = "";
     private int localLyricsRev = -1;
     private long localBasePos;
     private long localDurMs;
@@ -147,6 +148,8 @@ final class ExternalSplitHost {
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             service = null;
+            localPlaying = false;
+            ui.removeCallbacks(karaokeTick);
         }
     };
 
@@ -245,6 +248,7 @@ final class ExternalSplitHost {
         rawProgress = null;
         rawPos = null;
         for (int i = 0; i < rawLyricLines.length; i++) rawLyricLines[i] = null;
+        localLyricsKey = "";
         localLyricsRev = -1;
         localActiveIdx = -2;
         localDrawnSec = -1L;
@@ -313,7 +317,15 @@ final class ExternalSplitHost {
         KaraokeCanvas kv = new KaraokeCanvas(ctx);
         kv.setVisibility(View.GONE);
         kv.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { orig.performClick(); }
+            @Override public void onClick(View v) {
+                View cur = orig;
+                while (cur != null) {
+                    if (cur.isClickable()) { cur.performClick(); return; }
+                    if (!(cur.getParent() instanceof View)) break;
+                    cur = (View) cur.getParent();
+                }
+                orig.performClick();
+            }
         });
         box.addView(kv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return kv;
@@ -326,10 +338,18 @@ final class ExternalSplitHost {
             ui.removeCallbacks(karaokeTick);
             return;
         }
+        String key = b.getString("karaoke_key", "");
+        if (key == null) key = "";
         int rev = b.getInt("karaoke_rev", -1);
-        if (rev != localLyricsRev && b.containsKey("karaoke_lrc")) {
+        if ((!key.equals(localLyricsKey) || rev != localLyricsRev) && b.containsKey("karaoke_lrc")) {
+            localLyricsKey = key;
             localLyricsRev = rev;
             localLines = parseLrc(b.getString("karaoke_lrc", ""));
+            localActiveIdx = -2;
+        } else if (key.isEmpty() && !localLyricsKey.isEmpty()) {
+            localLyricsKey = "";
+            localLyricsRev = rev;
+            localLines = Collections.emptyList();
             localActiveIdx = -2;
         }
         localBasePos = b.getLong("karaoke_pos", 0L);
@@ -613,6 +633,7 @@ final class ExternalSplitHost {
         private final List<Float> rowWidths = new ArrayList<Float>(2);
         private final List<Integer> rowStarts = new ArrayList<Integer>(2);
         private final List<Integer> rowEnds = new ArrayList<Integer>(2);
+        private final List<float[]> rowCharX = new ArrayList<float[]>(2);
         private LrcLine line;
         private long posMs;
         private float lastCharProg = -1f;
@@ -711,7 +732,7 @@ final class ExternalSplitHost {
             if (availW <= 0) availW = 480;
             if (availW == lastW) return;
             lastW = availW;
-            rows.clear(); rowWidths.clear(); rowStarts.clear(); rowEnds.clear();
+            rows.clear(); rowWidths.clear(); rowStarts.clear(); rowEnds.clear(); rowCharX.clear();
             if (line == null || line.text.isEmpty()) return;
             String text = line.text;
             int start = 0, len = text.length();
@@ -728,28 +749,39 @@ final class ExternalSplitHost {
                         String rest = text.substring(ts).trim();
                         int fit = paint.breakText(rest, true, Math.max(40, availW - paint.measureText("…")), null);
                         String ell = (fit > 0 ? rest.substring(0, fit).trim() : "") + "…";
-                        rows.add(ell); rowWidths.add(paint.measureText(ell)); rowStarts.add(ts); rowEnds.add(Math.min(len, ts + ell.length()));
+                        float[] cx = buildCharX(ell);
+                        rows.add(ell); rowWidths.add(cx[ell.length()]); rowStarts.add(ts); rowEnds.add(Math.min(len, ts + ell.length())); rowCharX.add(cx);
                         break;
                     }
                     String seg = text.substring(ts, te);
-                    rows.add(seg); rowWidths.add(paint.measureText(seg)); rowStarts.add(ts); rowEnds.add(te);
+                    float[] cx = buildCharX(seg);
+                    rows.add(seg); rowWidths.add(cx[seg.length()]); rowStarts.add(ts); rowEnds.add(te); rowCharX.add(cx);
                 }
                 start = end;
                 while (start < len && text.charAt(start) == ' ') start++;
             }
         }
 
-        private float measureChar(String r, float lc) {
-            int len = r.length();
-            if (lc <= 0f || len == 0) return 0f;
-            if (lc >= len) return paint.measureText(r);
-            int whole = (int) lc;
-            float base = whole > 0 ? paint.measureText(r, 0, whole) : 0f;
-            float frac = lc - whole;
-            return (frac <= 0.001f || whole >= len) ? base : base + paint.measureText(r, whole, whole + 1) * frac;
+        private float[] buildCharX(String seg) {
+            int n = seg.length();
+            float[] widths = new float[n];
+            paint.getTextWidths(seg, widths);
+            float[] cum = new float[n + 1];
+            float acc = 0f;
+            for (int i = 0; i < n; i++) { acc += widths[i]; cum[i + 1] = acc; }
+            return cum;
         }
 
-        private void drawRowWithWordFloat(Canvas c, String r, int rS, int rE, float x, float base) {
+        private static float charXAt(float[] cum, float lc) {
+            int len = cum.length - 1;
+            if (lc <= 0f || len <= 0) return 0f;
+            if (lc >= len) return cum[len];
+            int whole = (int) lc;
+            float frac = lc - whole;
+            return (frac <= 0.001f || whole >= len) ? cum[whole] : cum[whole] + (cum[whole + 1] - cum[whole]) * frac;
+        }
+
+        private void drawRowWithWordFloat(Canvas c, String r, float[] cum, int rS, int rE, float x, float base) {
             int rLen = r.length(), cursor = 0;
             for (int wi = 0; wi < line.words.size(); wi++) {
                 LrcWord w = line.words.get(wi);
@@ -759,16 +791,12 @@ final class ExternalSplitHost {
                 if (lift < 0.08f) continue;
                 int ws = Math.max(cursor, w.charStart - rS), we = Math.min(rLen, w.charEnd - rS);
                 if (we <= ws) continue;
-                if (ws > cursor) {
-                    float preX = cursor > 0 ? paint.measureText(r, 0, cursor) : 0f;
-                    c.drawText(r, cursor, ws, x + preX, base, paint);
-                }
-                float wX = ws > 0 ? paint.measureText(r, 0, ws) : 0f;
-                c.drawText(r, ws, we, x + wX, base - lift, paint);
+                if (ws > cursor) c.drawText(r, cursor, ws, x + cum[cursor], base, paint);
+                c.drawText(r, ws, we, x + cum[ws], base - lift, paint);
                 cursor = we;
             }
             if (cursor == 0) c.drawText(r, x, base, paint);
-            else if (cursor < rLen) c.drawText(r, cursor, rLen, x + paint.measureText(r, 0, cursor), base, paint);
+            else if (cursor < rLen) c.drawText(r, cursor, rLen, x + cum[cursor], base, paint);
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -786,6 +814,7 @@ final class ExternalSplitHost {
                 String r = rows.get(i);
                 float rw = rowWidths.get(i).floatValue();
                 int rS = rowStarts.get(i).intValue(), rE = rowEnds.get(i).intValue();
+                float[] cum = rowCharX.get(i);
                 float x = (w - rw) * 0.5f, base = yTop - fm.ascent;
                 if (line.words.isEmpty()) {
                     paint.setShader(null);
@@ -797,13 +826,13 @@ final class ExternalSplitHost {
                     if (localProg <= 0.001f) {
                         paint.setShader(null);
                         paint.setColor(unsungColor);
-                        drawRowWithWordFloat(c, r, rS, rE, x, base);
+                        drawRowWithWordFloat(c, r, cum, rS, rE, x, base);
                     } else if (localProg >= rLen - 0.001f) {
                         paint.setShader(null);
                         paint.setColor(sungColor);
-                        drawRowWithWordFloat(c, r, rS, rE, x, base);
+                        drawRowWithWordFloat(c, r, cum, rS, rE, x, base);
                     } else {
-                        float fillPx = measureChar(r, localProg);
+                        float fillPx = charXAt(cum, localProg);
                         float ratio = rw > 0.5f ? Math.max(0f, Math.min(1f, fillPx / rw)) : 1f;
                         float gradStart = x + fillPx - feather * (1f - ratio);
                         ensureWaveShader(feather);
@@ -811,7 +840,7 @@ final class ExternalSplitHost {
                         waveShader.setLocalMatrix(waveMatrix);
                         paint.setColor(0xFFFFFFFF);
                         paint.setShader(waveShader);
-                        drawRowWithWordFloat(c, r, rS, rE, x, base);
+                        drawRowWithWordFloat(c, r, cum, rS, rE, x, base);
                         paint.setShader(null);
                     }
                 }
