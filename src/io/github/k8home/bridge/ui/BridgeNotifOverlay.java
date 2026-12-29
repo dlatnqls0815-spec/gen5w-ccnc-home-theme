@@ -86,6 +86,8 @@ public final class BridgeNotifOverlay {
     private boolean attached;
     private boolean privacyActive;
     private boolean dayTone;
+    private int currentBannerW = 600;
+    private int attachedY = -1;
 
     private final Runnable autoHide = new Runnable() {
         @Override public void run() { hide(); }
@@ -161,7 +163,8 @@ public final class BridgeNotifOverlay {
     /** Called by OverlayCoordinator when another TYPE_SYSTEM_ERROR window attaches below banner layer. */
     public void bringToFront() {
         if (!attached || wm == null || host == null) return;
-        if (OverlayCoordinator.isSafetyBlocked() || OverlayCoordinator.isCallActive()) {
+        if (OverlayCoordinator.isSafetyBlocked() || OverlayCoordinator.isCallActive()
+                || OverlayCoordinator.isProjectionActive()) {
             main.removeCallbacks(autoHide);
             detachNow();
             return;
@@ -185,7 +188,8 @@ public final class BridgeNotifOverlay {
 
     private void showOnMain(BridgeModels.PhoneNotification notif, BridgeModels.NotifConfig cfg, boolean isDayTone) {
         if (wm == null) return;
-        if (OverlayCoordinator.isSafetyBlocked() || OverlayCoordinator.isCallActive()) {
+        if (OverlayCoordinator.isSafetyBlocked() || OverlayCoordinator.isCallActive()
+                || OverlayCoordinator.isProjectionActive()) {
             main.removeCallbacks(autoHide);
             detachNow();
             return;
@@ -208,6 +212,14 @@ public final class BridgeNotifOverlay {
         boolean wasAttached = attached;
         if (!attached) {
             if (!attachNow()) return;
+        } else {
+            int wantY = computeTargetY();
+            if (wantY != attachedY && host.getLayoutParams() instanceof WindowManager.LayoutParams) {
+                WindowManager.LayoutParams lp = (WindowManager.LayoutParams) host.getLayoutParams();
+                lp.y = wantY;
+                attachedY = wantY;
+                try { wm.updateViewLayout(host, lp); } catch (RuntimeException ignored) { }
+            }
         }
 
         main.removeCallbacks(autoHide);
@@ -224,16 +236,18 @@ public final class BridgeNotifOverlay {
                 .start();
 
         if (!wasAttached) {
-            card.setTranslationY(-112f);
+            card.setTranslationY(0f);
+            card.setTranslationX(currentBannerW + 32f);
             card.setAlpha(0f);
             card.animate()
-                    .translationY(0f)
+                    .translationX(0f)
                     .alpha(1f)
-                    .setDuration(220L)
+                    .setDuration(240L)
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
         } else {
             card.animate().cancel();
+            card.setTranslationX(0f);
             card.setTranslationY(0f);
             card.setAlpha(1f);
         }
@@ -348,9 +362,9 @@ public final class BridgeNotifOverlay {
         if (bottomAccent != null) bottomAccent.animate().cancel();
         if (!attached || card == null) return;
         card.animate()
-                .translationY(-96f)
+                .translationX(currentBannerW + 32f)
                 .alpha(0f)
-                .setDuration(180L)
+                .setDuration(200L)
                 .withEndAction(new Runnable() {
                     @Override public void run() { detachNow(); }
                 })
@@ -365,17 +379,28 @@ public final class BridgeNotifOverlay {
             wm.removeViewImmediate(host);
         } catch (RuntimeException ignored) { }
         attached = false;
+        attachedY = -1;
         currentKey = "";
         currentNotif = null;
+    }
+
+    private int computeTargetY() {
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        int screenW = dm != null ? dm.widthPixels : 1920;
+        if (OverlayCoordinator.isHomeTop()) {
+            return screenW >= 1600 ? 92 : 76;
+        }
+        return 18;
     }
 
     private WindowManager.LayoutParams buildParams(int windowType) {
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         int screenW = dm != null ? dm.widthPixels : 1920;
-        int bannerW = screenW >= 1600 ? 860 : Math.min(660, Math.max(460, screenW - 60));
+        currentBannerW = screenW >= 1600 ? 600 : Math.min(520, Math.max(400, screenW - 40));
+        attachedY = computeTargetY();
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                bannerW,
+                currentBannerW,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 windowType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -383,9 +408,9 @@ public final class BridgeNotifOverlay {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.x = 0;
-        lp.y = 16;
+        lp.gravity = Gravity.TOP | Gravity.RIGHT;
+        lp.x = 18;
+        lp.y = attachedY;
         lp.setTitle("K8HomePhoneNotif");
         return lp;
     }
@@ -409,12 +434,12 @@ public final class BridgeNotifOverlay {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(compact ? 22 : 28, compact ? 16 : 20, compact ? 18 : 22, compact ? 16 : 20);
+        row.setPadding(compact ? 18 : 22, compact ? 15 : 18, compact ? 16 : 20, compact ? 15 : 18);
 
         // Kia K8 signature diagonal slash
         slash = new SlashView(ctx);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(compact ? 16 : 18, compact ? 48 : 58);
-        slp.rightMargin = compact ? 14 : 18;
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(compact ? 14 : 16, compact ? 46 : 54);
+        slp.rightMargin = compact ? 12 : 16;
         row.addView(slash, slp);
 
         // Text column
@@ -423,28 +448,28 @@ public final class BridgeNotifOverlay {
 
         headerView = new TextView(ctx);
         headerView.setTypeface(BridgeThemePalette.font(ctx, true));
-        headerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact ? 23f : 28f);
+        headerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact ? 22f : 26f);
         headerView.setSingleLine(true);
         headerView.setEllipsize(TextUtils.TruncateAt.END);
         textCol.addView(headerView);
 
         bodyView = new TextView(ctx);
         bodyView.setTypeface(BridgeThemePalette.font(ctx, false));
-        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact ? 20f : 24f);
+        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact ? 19f : 22f);
         bodyView.setEllipsize(TextUtils.TruncateAt.END);
         bodyView.setMaxLines(2);
-        bodyView.setLineSpacing(3f, 1.05f);
+        bodyView.setLineSpacing(2f, 1.05f);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = compact ? 4 : 6;
+        blp.topMargin = compact ? 4 : 5;
         textCol.addView(bodyView, blp);
 
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.rightMargin = compact ? 14 : 18;
+        tlp.rightMargin = compact ? 12 : 14;
         row.addView(textCol, tlp);
 
         // Right controls: privacy toggle ring + close ring
-        int btnSize = compact ? 48 : 56;
+        int btnSize = compact ? 44 : 50;
         privacyBtn = new LockIconView(ctx);
         privacyBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {

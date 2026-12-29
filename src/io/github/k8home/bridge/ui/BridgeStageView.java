@@ -179,6 +179,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     private LinearLayout notifPane;
     private HorizontalScrollView notifAppBar;
     private LinearLayout notifAppChipBox;
+    private TextView btnNotifPrivacy;
     private TextView btnClearNotif;
     private FrameLayout notifListBox;
     private ListView notifList;
@@ -636,17 +637,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         scroll.addView(appListBox, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        leftBottomDivider = new View(ctx);
-        col.addView(leftBottomDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-
-        btnSettings = makeText("⚙  설정", compact8in ? 22 : 26, palette.textSecondary, true);
-        btnSettings.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
-        btnSettings.setPadding(compact8in ? 24 : 34, 0, compact8in ? 16 : 22, 0);
-        btnSettings.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View v) { openSettingsDialog(); }
-        });
-        col.addView(btnSettings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, compact8in ? 60 : 68));
 
         renderAppsRail();
         return col;
@@ -1301,6 +1291,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         if (emptyView != null) emptyView.setTextColor(p.textMuted);
 
         // Notifications inbox pane
+        updateNotifPrivacyBtn();
         if (btnClearNotif != null) {
             btnClearNotif.setTextColor(p.textSecondary);
             btnClearNotif.setBackground(BridgeThemePalette.touchCard(p.btnBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
@@ -2551,6 +2542,26 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         header.addView(notifAppBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        btnNotifPrivacy = makeText("프라이버시", compact8in ? 16 : 18, palette.textSecondary, true);
+        btnNotifPrivacy.setGravity(Gravity.CENTER);
+        btnNotifPrivacy.setPadding(compact8in ? 14 : 18, 0, compact8in ? 14 : 18, 0);
+        btnNotifPrivacy.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (service == null) return;
+                BridgeModels.NotifConfig cur = service.getNotifConfig();
+                BridgeModels.NotifConfig next = new BridgeModels.NotifConfig(
+                        cur.enabled, !cur.privacyMode, cur.hideAppName, cur.durationSec);
+                service.updateNotifConfig(next);
+                showToast(next.privacyMode ? "프라이버시 모드 켜짐 (알림 내용 숨김)" : "프라이버시 모드 꺼짐");
+                updateNotifPrivacyBtn();
+                renderNotifPane();
+            }
+        });
+        LinearLayout.LayoutParams prvLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, compact8in ? 40 : 44);
+        prvLp.leftMargin = 10;
+        header.addView(btnNotifPrivacy, prvLp);
+
         btnClearNotif = makeText("비우기", compact8in ? 16 : 18, palette.textSecondary, true);
         btnClearNotif.setGravity(Gravity.CENTER);
         btnClearNotif.setPadding(compact8in ? 14 : 18, 0, compact8in ? 14 : 18, 0);
@@ -2601,8 +2612,26 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         tabNotifLbl.setText(unread > 0 ? ("알림 " + unread) : "알림");
     }
 
+    private void updateNotifPrivacyBtn() {
+        if (btnNotifPrivacy == null) return;
+        boolean on = service != null && service.getNotifConfig().privacyMode;
+        btnNotifPrivacy.setText(on ? "프라이버시 켜짐" : "프라이버시");
+        if (on) {
+            int copper = palette.dayTone ? 0xFFB8652E : 0xFFC77B48;
+            int fill = palette.dayTone ? 0x26B8652E : 0x33C77B48;
+            btnNotifPrivacy.setTextColor(copper);
+            btnNotifPrivacy.setBackground(BridgeThemePalette.touchCard(
+                    fill, palette.btnPressedBg, copper, 1, BridgeThemePalette.RADIUS_SHARP));
+        } else {
+            btnNotifPrivacy.setTextColor(palette.textSecondary);
+            btnNotifPrivacy.setBackground(BridgeThemePalette.touchCard(
+                    palette.btnBg, palette.btnPressedBg, palette.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+    }
+
     private void renderNotifPane() {
         if (notifAppChipBox == null || notifAdapter == null) return;
+        updateNotifPrivacyBtn();
         List<BridgeModels.PhoneNotification> all = service == null
             ? Collections.<BridgeModels.PhoneNotification>emptyList()
             : service.getNotificationHistory();

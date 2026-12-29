@@ -1,6 +1,7 @@
 package io.github.k8home;
 
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -44,6 +45,12 @@ public final class OverlayCoordinator {
     private static boolean initialized;
     private static volatile boolean safetyBlocked;
     private static volatile boolean callActive;
+    private static volatile boolean projectionActive;
+
+    private static final String[] PROJECTION_PARTS = {
+        "com.google.android.projection", "com.daudio.app.dipo",
+        "phoneprojection", "carplay", "androidauto", "carlife", "mirrorlink"
+    };
 
     private OverlayCoordinator() { }
 
@@ -95,6 +102,41 @@ public final class OverlayCoordinator {
     static long cutoffAt() { return cutoffAt; }
 
     public static boolean isCallActive() { return callActive; }
+
+    public static boolean isProjectionActive() { return projectionActive; }
+
+    public static boolean isHomeTop() { return HomeActivity.isHomeResumed(); }
+
+    public static boolean isProjectionComponent(ComponentName top) {
+        if (top == null) return false;
+        String pkg = top.getPackageName();
+        String cls = top.getClassName();
+        String combined = ((pkg == null ? "" : pkg) + "/" + (cls == null ? "" : cls)).toLowerCase(java.util.Locale.US);
+        for (int i = 0; i < PROJECTION_PARTS.length; i++) {
+            if (combined.contains(PROJECTION_PARTS[i])) return true;
+        }
+        return false;
+    }
+
+    /** Background-thread safe check for Android Auto / Apple CarPlay foreground. */
+    public static boolean checkProjectionForeground(Context context) {
+        if (projectionActive) return true;
+        if (context == null) return false;
+        try {
+            return isProjectionComponent(StockNavigation.foreground(context));
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    static void onProjectionStateChanged(boolean active) {
+        if (projectionActive == active) return;
+        projectionActive = active;
+        if (active) {
+            Log.i(TAG, "projection foreground active (AA/CarPlay): dismissing phone notif banner");
+            io.github.k8home.bridge.net.CarBridgeService.dismissNotifOverlay();
+        }
+    }
 
     /**
      * P1 안전(후방카메라/AVM/화면꺼짐) 진입 시 홈·내비 구분 없이 모든 P2~P5 오버레이를 원자적으로 닫는다.

@@ -206,6 +206,7 @@ public final class CornerService extends Service {
             }
             final ComponentName top = StockNavigation.foreground(CornerService.this);
             final boolean screen = screenOn();
+            OverlayCoordinator.onProjectionStateChanged(screen && OverlayCoordinator.isProjectionComponent(top));
             if (screen && !rearView && !"keep".equals(splitMode) && top != null) {
                 syncNavAaSplitOffUi(splitMode, top);
             }

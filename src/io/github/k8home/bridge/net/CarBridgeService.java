@@ -775,12 +775,13 @@ public final class CarBridgeService extends Service {
                 PhoneNotification pn = PhoneNotification.fromJson(f.payloadString());
                 String pnJson = pn.toJson();
                 boolean dayTone = isDayToneNow();
+                boolean projectionTop = OverlayCoordinator.checkProjectionForeground(this);
                 synchronized (this) {
                     if (stopped || active != src) return;
                     NotifConfig cfg = effectiveNotifConfig();
                     recordNotificationLocked(pn);
                     broadcastNotif("post", pn.key, pnJson, cfg.toJson());
-                    if (cfg.enabled && notifOverlay != null
+                    if (cfg.enabled && notifOverlay != null && !projectionTop
                             && !OverlayCoordinator.isSafetyBlocked() && !OverlayCoordinator.isCallActive()) {
                         notifOverlay.show(pn, cfg, dayTone);
                     }
