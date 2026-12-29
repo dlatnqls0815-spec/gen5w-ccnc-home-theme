@@ -30,6 +30,34 @@
 
 ---
 
+## 🆕 Novedad: música y notificaciones del móvil en la pantalla del coche (`1.0.229`)
+
+> [!IMPORTANT]
+> Es el **código fuente más reciente de `main`**. Los enlaces de descarga de abajo siguen siendo la versión oficial **`v1.0.207`** y todavía no lo incluyen. Saldrá junto con la app del móvil en la próxima versión oficial.
+
+| 🎵 Música del móvil | 🎤 Letras sincronizadas |
+| :---: | :---: |
+| ![Media Bridge](demo/v229_bridge_browse.png) | ![Letras](demo/v229_bridge_lyrics.png) |
+| **🗺️ Junto al navegador** | **💬 Notificaciones y respuesta rápida** |
+| ![Letras en pantalla dividida](demo/v229_split_lyrics.png) | ![Respuesta rápida](demo/v229_notif_popup.png) |
+
+- **Música del móvil**: elige y reproduce YouTube Music, Apple Music, Spotify, Melon, Genie y otras desde el coche, sin pasar a Android Auto.
+- **Letras**: se colorean al ritmo de la canción. Toca una línea para ir a ese punto; usa `-0.1초 / +0.1초` si no van sincronizadas.
+- **Pantalla dividida**: lista, álbum y letras junto al navegador original.
+- **Notificaciones**: solo de las apps que elijas, con respuestas de un toque y modo privado. Las respuestas se envían en coreano.
+- **Inicio más fluido**: corregidos los tirones al deslizar, las tarjetas que desaparecían, los huecos en el mapa y los datos de canción antiguos.
+
+**Inicio rápido** *(solo móviles Android)*
+1. Abre la app `ccNC 미디어 브리지` en el móvil y permite todo lo que aparece en `필수 설정` (Ajustes necesarios).
+2. Pulsa `차량 선택` (Elegir coche) y después `연결 시작` (Conectar).
+3. En el coche, pulsa `MEDIA` y elige `Media Bridge`.
+
+> Estas pantallas y la [guía con fotos](docs/스마트폰미디어.md) están por ahora solo en coreano.
+>
+> ⚠️ Si instalaste la antigua app independiente `ccNC Media Bridge` en el coche, **elimínala primero**. Mientras siga instalada, el móvil no se conectará al tema.
+
+---
+
 ## ⬇️ Descarga más fácil e instalación Todo en Uno (`v1.0.207` · Módulo dividido `1.0.91`)
 
 Instala el tema de inicio + widgets divididos HMG integrados (`1.0.91`) + mapa 2D y aparcamientos de Corea **todo a la vez desde una sola memoria USB**.
