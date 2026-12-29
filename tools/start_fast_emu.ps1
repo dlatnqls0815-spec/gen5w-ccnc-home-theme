@@ -137,4 +137,15 @@ if ($hasPackNow -match 'k8map2d\.pack') {
 & $adb -s $serial shell "am start -n io.github.k8home/com.android.launcher3.view.Launcher" 2>$null | Out-Null
 Start-Sleep -Seconds 1
 & $adb -s $serial shell "am broadcast -a com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED --es com.hkmc.telematics.gis.extra.LAT 37.564930 --es com.hkmc.telematics.gis.extra.LON 126.977210 --ei com.hkmc.telematics.gis.extra.HEADING 0 >/dev/null 2>&1" 2>$null | Out-Null
+
+# Ensure always-on Bluetooth phone <-> emulator bridge is running (single-instance mutex inside)
+$btBridge = Join-Path $PSScriptRoot 'bt_car_bridge.py'
+if (Test-Path $btBridge) {
+    $pyw = (Get-Command pythonw.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+    if (-not $pyw) { $pyw = (Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1) }
+    if ($pyw) {
+        Start-Process -FilePath $pyw -ArgumentList "`"$btBridge`" --serial $serial --target auto" -WorkingDirectory $repo -WindowStyle Hidden
+        Write-Host '스마트폰 ↔ 에뮬레이터 블루투스 브리지 자동 기동 완료!'
+    }
+}
 Write-Host 'K8 ccNC 홈 실행 완료!'

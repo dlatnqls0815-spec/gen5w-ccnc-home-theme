@@ -4,12 +4,15 @@
 - 전환 가능: 순정 5W 펌웨어 에뮬레이터(D:/AVN5W Gen5W, 순정 내비·순정 앱 확인용)
 에르고 모션 시트, 무중력 시트(운전석·조수석), 공기청정, 공조 버튼을 직접 눌러 시험할 수 있습니다.
 """
+import ctypes
 import datetime
+import json
 import math
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -62,6 +65,8 @@ def _route_point(dist_m):
 
 REPO = Path(__file__).resolve().parents[1]
 FAST_PS1 = REPO / "tools" / "start_fast_emu.ps1"
+BT_BRIDGE_PY = REPO / "tools" / "bt_car_bridge.py"
+BT_STATUS_FILE = Path(tempfile.gettempdir()) / "bt_car_bridge_status.json"
 SDK_ADB = Path.home() / ".local" / "share" / "android-sdk" / "platform-tools" / "adb.exe"
 
 AVN_ROOT = Path(r"D:\AVN5W")
@@ -74,9 +79,10 @@ class K8DualSimPanel:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("K8 5W 시뮬레이터 컨트롤러 (고속 x86 + 순정 5W 겸용)")
-        self.root.geometry("880x815+40+120")
+        self.root.geometry("880x860+40+100")
         self.root.configure(bg="#141820")
         self.root.resizable(False, False)
+        self._last_bt_autostart = 0.0
 
         # 'fast' = k8-ccnc x86 (port 5580, default adb 5037)
         # 'stock5w' = D:\AVN5W Gen5W ARM (port 5592, adb 5061)
@@ -175,6 +181,18 @@ class K8DualSimPanel:
         self._mk_btn(btn_bar, "홈으로", self.go_home, bg="#334155", w=7).pack(side="left", padx=3)
         self._mk_btn(btn_bar, "화면 저장", self.save_shot, bg="#334155", w=9).pack(side="left", padx=3)
         self._mk_btn(btn_bar, "에뮬 끄기", self.stop_emu, bg="#991b1b", w=9).pack(side="left", padx=3)
+
+        # 스마트폰 ↔ 에뮬레이터 블루투스 브리지 상시 상태 바
+        bt_bar = tk.Frame(self.root, bg="#161c26", padx=14, pady=6)
+        bt_bar.pack(fill="x")
+        self.bt_lbl = tk.Label(
+            bt_bar, text="● 폰 브리지: 상태 확인 중...", fg="#fbbf24", bg="#161c26", font=("맑은 고딕", 9, "bold"),
+        )
+        self.bt_lbl.pack(side="left")
+        bt_btns = tk.Frame(bt_bar, bg="#161c26")
+        bt_btns.pack(side="right")
+        self._mk_btn(bt_btns, "미디어 브리지 열기", self.open_media_bridge, bg="#0f766e", w=15).pack(side="left", padx=3)
+        self._mk_btn(bt_btns, "폰 브리지 재시작", self.restart_bt_bridge, bg="#1d4ed8", w=14).pack(side="left", padx=3)
 
         body = tk.Frame(self.root, bg="#141820", padx=14, pady=8)
         body.pack(fill="both", expand=True)
@@ -311,6 +329,105 @@ class K8DualSimPanel:
         m = "고속 x86 (k8-ccnc)" if self.mode.get() == "fast" else "순정 5W 펌웨어 (D:\\AVN5W)"
         self._set_log(f"대상 전환: {m}")
 
+    @staticmethod
+    def _is_pid_alive(pid: int) -> bool:
+        if not pid or pid <= 0:
+            return False
+        try:
+            k32 = ctypes.windll.kernel32
+            h = k32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return False
+            try:
+                code = ctypes.c_ulong(0)
+                ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+                return bool(ok and code.value == 259)  # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(h)
+        except Exception:
+            return False
+
+    def _start_bt_bridge_bg(self):
+        if not BT_BRIDGE_PY.is_file():
+            return
+        pyw = shutil.which("pythonw.exe") or sys.executable
+        try:
+            subprocess.Popen(
+                [pyw, str(BT_BRIDGE_PY), "--serial", "emulator-5580", "--target", "auto"],
+                cwd=str(REPO),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except Exception as e:
+            self._set_log(f"폰 브리지 시작 실패: {e}")
+
+    def restart_bt_bridge(self):
+        self._set_log("폰 블루투스 브리지를 재시작하고 에뮬레이터 포트를 복구하는 중...")
+        def work():
+            try:
+                if BT_STATUS_FILE.is_file():
+                    data = json.loads(BT_STATUS_FILE.read_text(encoding="utf-8"))
+                    pid = int(data.get("pid") or 0)
+                    if self._is_pid_alive(pid):
+                        subprocess.run(
+                            ["taskkill", "/F", "/PID", str(pid)],
+                            capture_output=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                        time.sleep(0.6)
+            except Exception:
+                pass
+            self._last_bt_autostart = time.time()
+            self._start_bt_bridge_bg()
+            self._set_log("폰 블루투스 브리지 재시작 완료 (휴대폰이 자동 재연결됩니다)")
+        self._bg(work)
+
+    def open_media_bridge(self):
+        if not self._ensure_connected():
+            return
+        self._bg(lambda: (
+            self.shell_cmd("am force-stop io.github.k8mediabridge"),
+            self.shell_cmd("am start -n io.github.k8home/.HomeActivity --ez io.github.k8home.extra.OPEN_MEDIA_BRIDGE true"),
+            self._set_log("테마 내장 미디어 브리지 화면을 열었습니다."),
+        ))
+
+    def _poll_bt_bridge(self, emu_booted: bool):
+        alive = False
+        state = "off"
+        detail = ""
+        try:
+            if BT_STATUS_FILE.is_file():
+                data = json.loads(BT_STATUS_FILE.read_text(encoding="utf-8"))
+                pid = int(data.get("pid") or 0)
+                if self._is_pid_alive(pid):
+                    alive = True
+                    state = str(data.get("state") or "waiting")
+                    detail = str(data.get("detail") or "")
+        except Exception:
+            pass
+
+        if not alive:
+            now = time.time()
+            if emu_booted and self.mode.get() == "fast" and (now - self._last_bt_autostart) > 10.0:
+                self._last_bt_autostart = now
+                self._start_bt_bridge_bg()
+                self.root.after(0, lambda: self.bt_lbl.config(text="● 폰 브리지: 자동 시작 중...", fg="#fbbf24"))
+            else:
+                self.root.after(0, lambda: self.bt_lbl.config(text="● 폰 브리지: 꺼짐 ('폰 브리지 재시작'을 누르세요)", fg="#f87171"))
+            return
+
+        if state == "connected":
+            msg = f"● 폰 브리지: {detail or '휴대폰 연결됨'}"
+            self.root.after(0, lambda m=msg: self.bt_lbl.config(text=m, fg="#4ade80"))
+        elif state == "waiting":
+            msg = f"● 폰 브리지: {detail or '휴대폰 연결 대기 중'}"
+            self.root.after(0, lambda m=msg: self.bt_lbl.config(text=m, fg="#fbbf24"))
+        elif state == "emu_off":
+            msg = f"● 폰 브리지: {detail or '에뮬레이터 대기 중'}"
+            self.root.after(0, lambda m=msg: self.bt_lbl.config(text=m, fg="#94a3b8"))
+        else:
+            msg = f"● 폰 브리지: {detail or state}"
+            self.root.after(0, lambda m=msg: self.bt_lbl.config(text=m, fg="#f87171"))
+
     def _poll_status(self):
         def check():
             m = self.mode.get()
@@ -325,6 +442,7 @@ class K8DualSimPanel:
                 self.root.after(0, lambda: self.status_lbl.config(text=f"● {label} 연결됨", fg="#4ade80"))
             else:
                 self.root.after(0, lambda: self.status_lbl.config(text=f"● {label} 꺼짐 ('에뮬 켜기'를 누르세요)", fg="#f87171"))
+            self._poll_bt_bridge(booted)
             self.root.after(3000, self._poll_status)
         self._bg(check)
 
