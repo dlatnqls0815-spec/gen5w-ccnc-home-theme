@@ -35,7 +35,9 @@ import io.github.k8home.bridge.core.LrcParser;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * HMG Custom Split external widget provider (Blackr WidgetProtocol v1: SUBSCRIBE=1, UNSUBSCRIBE=2, FRAME=3).
@@ -75,7 +77,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private int lateTicks;
     /** The car is too busy for letter by letter: whole lines until the next song. */
     private boolean wholeLines;
-    private static final long LOOK_STEP_MS = 16L, MIN_TICK_MS = 50L, LATE_MS = 150L, LATE_WINDOW_MS = 10000L;
+    private static final long MIN_TICK_MS = 50L, LATE_MS = 150L, LATE_WINDOW_MS = 10000L;
     private final java.util.Set<String> upgradeTried = new java.util.HashSet<String>();
     private final SharedPreferences.OnSharedPreferenceChangeListener offsetListener =
             new SharedPreferences.OnSharedPreferenceChangeListener() {
@@ -115,13 +117,30 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         /** Time until the picture changes: the next letter, line or second. Nothing is sent in between. */
         static long untilChange(List<LrcParser.Line> lines, long pos, long offset, boolean wholeLines) {
             int active = LrcParser.activeIndex(lines, pos + offset);
-            int lit = wholeLines ? 0 : LrcParser.highlightCharCount(lines, active, pos + offset);
-            long end = 1000L - pos % 1000L;
-            for (long d = LOOK_STEP_MS; d < end; d += LOOK_STEP_MS) {
-                int at = LrcParser.activeIndex(lines, pos + offset + d);
-                if (at != active || (!wholeLines && LrcParser.highlightCharCount(lines, at, pos + offset + d) != lit)) return d;
+            long time = pos + offset;
+            long wait = 1000L - pos % 1000L;
+            if (active + 1 < lines.size()) wait = Math.min(wait, lines.get(active + 1).timeMs - time);
+            // Lines without word times are painted whole, see karaoke().
+            if (!wholeLines && active >= 0 && !lines.get(active).words.isEmpty())
+                wait = Math.min(wait, nextLetterAt(lines.get(active).words,
+                        LrcParser.highlightCharCount(lines, active, time), time) - time);
+            return Math.max(1L, wait);
+        }
+
+        /** When letter lit + 1 lights up: LrcParser.charProgress() reaches lit + 0.5 and is rounded up. */
+        private static long nextLetterAt(List<LrcParser.Word> words, int lit, long time) {
+            long from = time;
+            for (int i = 0; i < words.size(); i++) {
+                LrcParser.Word w = words.get(i);
+                if (time >= w.endMs) continue;
+                if (w.charStart > lit) return Math.max(from, w.startMs);
+                if (w.charEnd > lit) {
+                    double part = (lit + 0.5 - w.charStart) / (w.charEnd - w.charStart);
+                    return Math.max(from, w.startMs + (long) (part * (w.endMs - w.startMs)) + 1L);
+                }
+                from = Math.max(from, w.endMs);
             }
-            return end;
+            return Long.MAX_VALUE;
         }
 
         static CharSequence karaoke(List<LrcParser.Line> lines, int index, long time, boolean dark) {
@@ -166,9 +185,25 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private static volatile MediaSplitWidgetService activeInstance;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ArtDecodePool thumbs = new ArtDecodePool(1024 * 1024);
+    private final ArtDecodePool thumbs = ArtDecodePool.shared();
     private final ArtDecodePool.Callback thumbReady = new ArtDecodePool.Callback() {
         public void onDecoded(String hash, Bitmap bitmap) { schedulePush(); }
+    };
+
+    /** Buttons never change what they do, and every new PendingIntent is a call to the system server. */
+    private static final int MAX_CLICKS = 96;
+    private final Map<String, PendingIntent> clicks = new LinkedHashMap<String, PendingIntent>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, PendingIntent> eldest) {
+            return size() > MAX_CLICKS;
+        }
+    };
+
+    private final CarBridgeService.StageVisibilityListener stageListener = new CarBridgeService.StageVisibilityListener() {
+        @Override public void onStageVisibilityChanged(boolean visible) {
+            if (!visible) forgetSentFrame();   // send everything once, whatever changed underneath
+            syncTimer();
+            schedulePush();
+        }
     };
 
     private CarBridgeContract.Actions bridge;
@@ -294,12 +329,8 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             token = id;
             dark = !"light".equals(b.getString("theme"));
             hostSupportsNativeKaraoke = b.getBoolean("supports_native_karaoke", false);
-            lastFullLayout = 0;
-            lastFullToken = "";
-            lastSentLyricsRev = -1;
-            lastTickActive = -2;
-            lastTickSplit = -2;
-            lastTickSec = -1L;
+            forgetSentFrame();
+            clicks.clear();
             ensureBridgeBound();
             if (bridge != null && bridge.isConnected()) {
                 BridgeModels.NowPlaying fresh = bridge.getNowPlaying();
@@ -317,14 +348,14 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private final Runnable pushTask = new Runnable() {
         @Override public void run() {
             pushScheduled = false;
-            pushFrameNow();
+            if (!covered()) pushFrameNow();
         }
     };
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             ticking = false;
-            if (!Player.shouldTick(client != null, viewMode, nowPlaying)) return;
+            if (covered() || !Player.shouldTick(client != null, viewMode, nowPlaying)) return;
             noteLateness(SystemClock.elapsedRealtime() - tickDue);
             if (!pushScheduled) pushTickFrame();
             syncTimer();
@@ -342,10 +373,27 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         }
     }
 
+    /**
+     * The full-screen stage hides the split: nothing is sent until it goes away. A new host still gets its first
+     * frame, otherwise it reports the widget as not answering.
+     */
+    private boolean covered() {
+        return CarBridgeService.stageVisible && token != null && token.equals(lastFullToken);
+    }
+
+    private void forgetSentFrame() {
+        lastFullLayout = 0;
+        lastFullToken = "";
+        lastSentLyricsRev = -1;
+        lastTickActive = -2;
+        lastTickSplit = -2;
+        lastTickSec = -1L;
+    }
+
     /** One tick exactly when something visible changes; hosts with their own lyrics view only need the seconds. */
     private void syncTimer() {
         ui.removeCallbacks(tick);
-        ticking = Player.shouldTick(client != null, viewMode, nowPlaying);
+        ticking = !covered() && Player.shouldTick(client != null, viewMode, nowPlaying);
         if (!ticking) return;
         long pos = currentPositionMs();
         long wait = Math.max(MIN_TICK_MS, Player.untilChange(hostSupportsNativeKaraoke
@@ -357,11 +405,12 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
 
     @Override public void onCreate() {
         super.onCreate();
-        lyricsStore = new K8LocalLyricsStore(this);
+        lyricsStore = K8LocalLyricsStore.shared(this);
         lyricsStore.registerOffsetListener(offsetListener);
         viewMode = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("mode", MODE_LIST);
         if (viewMode < MODE_LIST || viewMode > MODE_LYRICS) viewMode = MODE_LIST;
         activeInstance = this;
+        CarBridgeService.addStageVisibilityListener(stageListener);
         ensureBridgeBound();
     }
 
@@ -371,6 +420,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
 
     @Override public void onDestroy() {
         if (activeInstance == this) activeInstance = null;
+        CarBridgeService.removeStageVisibilityListener(stageListener);
         ui.removeCallbacks(browseTimeout);
         closeClient();
         if (bridge != null) {
@@ -381,10 +431,10 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             try { unbindService(bridgeConn); } catch (RuntimeException ignored) { }
             bridgeBound = false;
         }
-        thumbs.shutdown();
+        // Cover pool and lyrics store belong to the whole process: only let go of our callbacks.
+        thumbs.cancelCallback(thumbReady);
         if (lyricsStore != null) {
             lyricsStore.unregisterOffsetListener(offsetListener);
-            lyricsStore.shutdown();
             lyricsStore = null;
         }
         super.onDestroy();
@@ -600,7 +650,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             upgradeTried.clear();
             syncTimer();
             queueList = null;
-            thumbs.clear();
+            thumbs.cancelCallback(thumbReady);
             ui.removeCallbacks(browseTimeout);
         } else if (browseLoading) {
             // 블루투스→와이파이로 길이 바뀌면 옛 길로 오던 답은 버려진다: 다시 청한다.
@@ -640,7 +690,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private static boolean sameTrackUi(BridgeModels.NowPlaying a, BridgeModels.NowPlaying b) {
         if (a == b) return true;
         if (a == null || b == null) return false;
-        return a.pkg.equals(b.pkg) && a.title.equals(b.title) && a.artist.equals(b.artist)
+        return a.pkg.equals(b.pkg) && a.appLabel.equals(b.appLabel) && a.title.equals(b.title) && a.artist.equals(b.artist)
             && a.artHash.equals(b.artHash) && a.playing == b.playing && a.durMs == b.durMs
             && a.liked == b.liked && a.canLike == b.canLike && a.likeLabel.equals(b.likeLabel)
             && a.shuffle == b.shuffle && a.repeat == b.repeat;
@@ -721,8 +771,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         }
         nowPlaying = np;
         positionAnchor = nowElapsed;
-        boolean posOnly = viewMode != MODE_LIST && np != null
-                && sameTrackUi(prev, np);
+        boolean posOnly = np != null && sameTrackUi(prev, np);
         String key = np == null || np.title.trim().isEmpty() ? "" : K8LocalLyricsStore.keyFor(np.title, np.artist);
         if (!key.equals(lyricsKey)) {
             resetLyrics(key);
@@ -730,7 +779,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             posOnly = false;
         }
         if (!posOnly) schedulePush();
-        else if (!pushScheduled) pushTickFrame();
+        else if (viewMode != MODE_LIST && !pushScheduled) pushTickFrame();   // the list shows no position
         syncTimer();
     }
 
@@ -767,7 +816,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private void applyLyrics(BridgeModels.LyricsResp resp) {
         lookupPending = false;
         rawSyncedLrc = (resp != null && resp.found) ? resp.syncedLrc : "";
-        lines = LrcParser.parse(rawSyncedLrc);
+        lines = LrcParser.parseCached(rawSyncedLrc);
         hasWordTimings = false;
         for (int i = 0; i < lines.size(); i++) {
             if (!lines.get(i).words.isEmpty()) { hasWordTimings = true; break; }
@@ -829,7 +878,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
 
     @Override public void onArtLoaded(String artHash, byte[] jpeg) {
         if (artHash == null || artHash.isEmpty() || jpeg == null || jpeg.length == 0) return;
-        if (client != null && visibleArt.contains(artHash))
+        if (client != null && !covered() && visibleArt.contains(artHash))
             thumbs.decodeAsync(artHash, jpeg, thumbReady);
     }
 
@@ -847,7 +896,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     // ── RemoteViews rendering & IPC push ───────────────────────────────────────
 
     private void schedulePush() {
-        if (client == null || pushScheduled) return;
+        if (client == null || pushScheduled || covered()) return;
         pushScheduled = true;
         ui.postDelayed(pushTask, 60L);
     }
@@ -879,7 +928,7 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private void pushTickFrame() {
         Messenger target = client;
         String id = token;
-        if (target == null || id == null) return;
+        if (target == null || id == null || covered()) return;
         int layout = dark ? R.layout.mb_split_widget_player_dark : R.layout.mb_split_widget_player_light;
         BridgeModels.NowPlaying np = nowPlaying;
         String artHash = np == null ? "" : np.artHash;
@@ -892,7 +941,8 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
         long dur = np == null ? 0 : np.durMs;
         long time = pos + lyricsStore.getOffsetMs(lyricsKey);
         int active = LrcParser.activeIndex(lines, time);
-        int split = hostSupportsNativeKaraoke || wholeLines || active < 0 ? -1 : LrcParser.highlightCharCount(lines, active, time);
+        int split = hostSupportsNativeKaraoke || wholeLines || active < 0
+                || lines.get(active).words.isEmpty() ? -1 : LrcParser.highlightCharCount(lines, active, time);
         long posSec = pos / 1000L;
         boolean newLine = active != lastTickActive, newLetter = newLine || split != lastTickSplit, newSecond = posSec != lastTickSec;
         if (!newLetter && !newSecond) return;
@@ -1203,12 +1253,18 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     }
 
     private PendingIntent clickIntent(String cmd, int reqCode) {
+        // cmd carries the app or seek slot, so two different targets never share an entry.
+        String key = reqCode + "|" + cmd;
+        PendingIntent known = clicks.get(key);
+        if (known != null) return known;
         Intent i = new Intent(this, SplitWidgetReceiver.class);
         i.setAction(ACTION_CLICK);
         // An old row intent must never be retargeted to a different app.
         i.setData(Uri.fromParts("k8media", cmd, null));
         i.putExtra(EXTRA_CMD, cmd);
-        return PendingIntent.getBroadcast(this, reqCode, i, PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent made = PendingIntent.getBroadcast(this, reqCode, i, PendingIntent.FLAG_UPDATE_CURRENT);
+        clicks.put(key, made);
+        return made;
     }
 
     private int currentItemCount() {

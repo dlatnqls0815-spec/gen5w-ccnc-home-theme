@@ -29,6 +29,7 @@ public final class K8App extends Application {
         RadioSchedule.trimMemory(level);
         StockWeather.trimMemory(level);
         SplitWidget.trimWarmPool(level);
+        io.github.k8home.bridge.core.ArtDecodePool.trimShared(level);
         io.github.k8home.bridge.net.CarBridgeService.trimMemory(level);
     }
 

@@ -321,8 +321,16 @@ public final class BridgeThemePalette {
         return s;
     }
 
-    public static ColorFilter tintColorFilter(int color) {
-        return new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
+    private static final android.util.SparseArray<ColorFilter> TINTS = new android.util.SparseArray<>(32);
+
+    public static synchronized ColorFilter tintColorFilter(int color) {
+        ColorFilter tint = TINTS.get(color);
+        if (tint == null) {
+            if (TINTS.size() >= 32) TINTS.removeAt(0);
+            tint = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
+            TINTS.put(color, tint);
+        }
+        return tint;
     }
 
     public static Drawable seekProgressDrawable(int bgColor, int fillColor) {

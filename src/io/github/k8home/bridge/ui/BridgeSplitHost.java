@@ -77,7 +77,36 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     private SwipeHostFrame root;
     private WindowManager.LayoutParams params;
     private boolean attached;
-    private boolean hidden;
+    private boolean hidden, dirty, themeDirty, deferredLyrics, deferredBrowse;
+    private final String[] rowArtHashes = new String[PAGE_SIZE];
+    private String miniArtHash, heroArtHash;
+    private final int[] rowStyles = new int[PAGE_SIZE];
+    private static final int[] NIGHT_LINES = { 0x45FFFFFF, 0xFFFFFFFF, 0x88FFFFFF, 0x58FFFFFF, 0x38FFFFFF };
+    private static final int[] DAY_LINES = { 0x58F4F2EF, 0xFFFFFFFF, 0xA8F4F2EF, 0x74F4F2EF, 0x50F4F2EF };
+    private String lastMiniMessage, lastFullMessage;
+
+    private boolean deferRender() {
+        if (hidden) dirty = true;
+        return hidden;
+    }
+
+    private void resumePanel() {
+        if (themeDirty) {
+            applyThemeColors();
+            themeDirty = false;
+            dirty = true;
+        }
+        if (deferredBrowse && connected && bridge != null && !stack.isEmpty()) {
+            deferredBrowse = false;
+            bridge.requestBrowse(selectedPkg, stack.get(stack.size() - 1).id, 0, 80);
+        }
+        if (dirty) renderAll();
+        else updateDynamicPlayback(false);
+        if (deferredLyrics && lookupPending && nowPlaying != null) {
+            deferredLyrics = false;
+            loadLyrics(nowPlaying);
+        }
+    }
     private boolean darkTheme = true;
     private float overlayAlpha = 1f;
     private int panelWidth;
@@ -232,18 +261,22 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         }
         boolean themeChanged = (darkTheme != dark);
         darkTheme = dark;
-        hidden = startHidden;
+        boolean wasHidden = hidden;
         panelWidth = Math.max(1, width);
         panelHeight = Math.max(1, height);
 
         if (!attached) {
-            thumbs = new ArtDecodePool(1024 * 1024);
-            lyricsStore = new K8LocalLyricsStore(ctx);
+            hidden = startHidden;
+            java.util.Arrays.fill(rowStyles, 0);
+            lastMiniMessage = lastFullMessage = null;
+            thumbs = ArtDecodePool.shared();
+            lyricsStore = K8LocalLyricsStore.shared(ctx);
             lyricsStore.registerOffsetListener(offsetListener);
 
             root = new SwipeHostFrame(ctx);
             buildViews();
-            applyThemeColors();
+            themeDirty = hidden;
+            if (!hidden) applyThemeColors();
             params = buildParams(x, y, panelWidth, panelHeight, startHidden);
             try {
                 windows.addView(root, params);
@@ -259,10 +292,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             renderAll();
         } else {
             updateGeometry(x, y, panelWidth, panelHeight, startHidden);
-            if (themeChanged) {
-                applyThemeColors();
-                renderAll();
-            }
+            if (themeChanged) themeDirty = true;
+            if (!hidden && (wasHidden || themeDirty)) resumePanel();
             if (!hidden && bridge != null && bridge.isConnected()) {
                 bridge.sendControl("syncPos", "", 0L);
             }
@@ -280,8 +311,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             ui.removeCallbacks(karaokeTick);
         } else {
             params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            activeLyricIdx = -2;
-            updateDynamicPlayback(true);
+            resumePanel();
             syncTimer();
         }
         try {
@@ -317,17 +347,19 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         lastDrawnDurSec = -1L;
         lastDrawnSeekProg = -1;
         visibleArt.clear();
+        deferredBrowse = deferredLyrics = false;
+        resetLyrics("");
+        nowPlaying = null;
         cleanupLocalResources();
     }
 
     private void cleanupLocalResources() {
         if (thumbs != null) {
-            thumbs.shutdown();
+            thumbs.cancelCallback(thumbReady);
             thumbs = null;
         }
         if (lyricsStore != null) {
             lyricsStore.unregisterOffsetListener(offsetListener);
-            lyricsStore.shutdown();
             lyricsStore = null;
         }
     }
@@ -1155,6 +1187,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         browseItems.clear();
         browseLoading = false;
         browseError = "";
+        deferredBrowse = false;
         showQueue = !app.canBrowse && app.hasQueue;
         if (notifyPhone && bridge != null && connected) {
             bridge.sendControl("selectApp", selectedPkg, 0L);
@@ -1180,7 +1213,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         browseError = "";
         browseItems.clear();
         renderListMode();
-        bridge.requestBrowse(selectedPkg, top.id, 0, 80);
+        deferredBrowse = hidden;
+        if (!hidden) bridge.requestBrowse(selectedPkg, top.id, 0, 80);
     }
 
     private void movePage(int delta) {
@@ -1228,6 +1262,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
 
     private void renderAll() {
         if (!attached || root == null) return;
+        if (deferRender()) return;
+        dirty = false;
         visibleArt.clear();
         if (viewMode == MODE_LIST) {
             listShell.setVisibility(View.VISIBLE);
@@ -1242,6 +1278,9 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
 
     private void renderListMode() {
         if (!attached || listShell == null) return;
+        if (deferRender()) return;
+        java.util.Arrays.fill(rowArtHashes, null);
+        miniArtHash = null;
         visibleArt.clear();
         int accent = cAccentText();
         int primary = cTextPrimary();
@@ -1325,7 +1364,12 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
                     rTrail = playingRow ? "재생 중" : (folder ? "›" : formatMsShort(bi.durationMs));
                 }
 
-                rowBoxes[i].setBackground(BridgeThemePalette.touchRow(playingRow ? cRowActive() : cSurface(), cPressed()));
+                int style = (darkTheme ? 3 : 1) + (playingRow ? 1 : 0);
+                if (rowStyles[i] != style) {
+                    rowStyles[i] = style;
+                    rowBoxes[i].setBackground(BridgeThemePalette.touchRow(
+                            playingRow ? cRowActive() : cSurface(), cPressed()));
+                }
                 rowTitles[i].setText(rTitle.isEmpty() ? "(이름 없음)" : rTitle);
                 rowTitles[i].setTextColor(playingRow ? accent : primary);
                 rowSubs[i].setText(rSub);
@@ -1334,11 +1378,13 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
                 rowTrails[i].setText(rTrail);
                 rowTrails[i].setTextColor(playingRow ? accent : sub);
 
+                rowArtHashes[i] = rArt;
                 Bitmap thumb = thumbFor(rArt);
                 if (thumb != null) {
                     rowArts[i].setImageBitmap(thumb);
                     rowArts[i].setVisibility(View.VISIBLE);
                 } else {
+                    rowArts[i].setImageDrawable(null);
                     rowArts[i].setVisibility(View.GONE);
                 }
             }
@@ -1350,7 +1396,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             miniTitle.setText(nowPlaying.title);
             miniSub.setText(nowPlaying.artist.isEmpty() ? appLabel(nowPlaying.pkg) : nowPlaying.artist);
             miniPlay.setImageResource(nowPlaying.playing ? R.drawable.mb_ic_ctrl_pause : R.drawable.mb_ic_ctrl_play);
-            Bitmap npThumb = thumbFor(nowPlaying.artHash);
+            miniArtHash = nowPlaying.artHash;
+            Bitmap npThumb = thumbFor(miniArtHash);
             if (npThumb != null) {
                 miniArt.setImageBitmap(npThumb);
                 miniArt.setVisibility(View.VISIBLE);
@@ -1367,6 +1414,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
 
     private void renderPlayerMode() {
         if (!attached || playerShell == null) return;
+        if (deferRender()) return;
+        heroArtHash = null;
         visibleArt.clear();
         BridgeModels.NowPlaying np = nowPlaying;
         String pkg = (np == null || np.pkg.isEmpty()) ? selectedPkg : np.pkg;
@@ -1384,7 +1433,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         lyricsBox.setVisibility(album ? View.GONE : View.VISIBLE);
 
         if (album) {
-            Bitmap bmp = np == null ? null : thumbFor(np.artHash);
+            heroArtHash = np == null ? null : np.artHash;
+            Bitmap bmp = thumbFor(heroArtHash);
             if (bmp != null) {
                 pArtImg.setImageBitmap(bmp);
                 pArtImg.setVisibility(View.VISIBLE);
@@ -1429,7 +1479,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     }
 
     private void updateDynamicPlayback(boolean forceBind) {
-        if (!attached || viewMode == MODE_LIST) return;
+        if (!attached || viewMode == MODE_LIST || deferRender()) return;
         BridgeModels.NowPlaying np = nowPlaying;
         long rawPos = currentPositionMs();
         long dur = np == null ? 0L : np.durMs;
@@ -1457,8 +1507,11 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             if (!hasLyrics) {
                 pMiniKaraoke.setVisibility(View.GONE);
                 pMiniFallback.setVisibility(View.VISIBLE);
-                int nl = lyricMessage.indexOf('\n');
-                pMiniFallback.setText(nl < 0 ? lyricMessage : lyricMessage.substring(0, nl));
+                if (!lyricMessage.equals(lastMiniMessage)) {
+                    lastMiniMessage = lyricMessage;
+                    int nl = lyricMessage.indexOf('\n');
+                    pMiniFallback.setText(nl < 0 ? lyricMessage : lyricMessage.substring(0, nl));
+                }
                 return;
             }
             pMiniFallback.setVisibility(View.GONE);
@@ -1476,7 +1529,10 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             if (!hasLyrics) {
                 lyricsLinesBox.setVisibility(View.GONE);
                 pLyrEmpty.setVisibility(View.VISIBLE);
-                pLyrEmpty.setText(lyricMessage.substring(0, Math.min(400, lyricMessage.length())));
+                if (!lyricMessage.equals(lastFullMessage)) {
+                    lastFullMessage = lyricMessage;
+                    pLyrEmpty.setText(lyricMessage.substring(0, Math.min(400, lyricMessage.length())));
+                }
                 return;
             }
             pLyrEmpty.setVisibility(View.GONE);
@@ -1487,9 +1543,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             if (forceBind || idx != activeLyricIdx) {
                 activeLyricIdx = idx;
                 pMainKaraoke.bindLine(lines.get(idx), lineEndFor(idx), 30f, cUnsung(), cSung(), pos, false, true);
-                int[] lineColors = darkTheme
-                    ? new int[] { 0x45FFFFFF, 0xFFFFFFFF, 0x88FFFFFF, 0x58FFFFFF, 0x38FFFFFF }
-                    : new int[] { 0x58F4F2EF, 0xFFFFFFFF, 0xA8F4F2EF, 0x74F4F2EF, 0x50F4F2EF };
+                int[] lineColors = darkTheme ? NIGHT_LINES : DAY_LINES;
                 for (int i = 0; i < 5; i++) {
                     if (i == 1 || pLyrLines[i] == null) continue;
                     int li = idx + i - 1;
@@ -1619,6 +1673,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     // ── Lyrics Loading Pipeline ───────────────────────────────────────────────
 
     private void resetLyrics(String key) {
+        deferredLyrics = false;
         lyricsKey = key;
         lines = Collections.emptyList();
         wholeLines = false;
@@ -1669,7 +1724,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     private void applyLyrics(BridgeModels.LyricsResp resp) {
         lookupPending = false;
         String synced = (resp != null && resp.found) ? resp.syncedLrc : "";
-        lines = LrcParser.parse(synced);
+        lines = LrcParser.parseCached(synced);
         lyricMessage = (resp != null && resp.found && !resp.plain.trim().isEmpty())
             ? resp.plain.trim() : "표시할 가사가 없습니다";
         activeLyricIdx = -2;
@@ -1684,6 +1739,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         connected = c;
         transport = t == null ? CarBridgeContract.TRANSPORT_NONE : t;
         if (!c) {
+            deferredBrowse = false;
             showAppPicker = false;
             musicPage = 0;
             appPage = 0;
@@ -1698,7 +1754,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             resetLyrics("");
             upgradeTried.clear();
             queueList = new BridgeModels.QueueList("", -1L, Collections.<BridgeModels.QueueEntry>emptyList());
-            if (thumbs != null) thumbs.clear();
+            if (thumbs != null) thumbs.cancelCallback(thumbReady);
             syncTimer();
         }
         renderAll();
@@ -1764,11 +1820,13 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         nowPlaying = np;
         positionAnchor = nowElapsed;
 
-        boolean posOnly = viewMode != MODE_LIST && np != null && sameTrackUi(prev, np);
+        boolean posOnly = sameTrackUi(prev, np);
+        if (viewMode == MODE_LIST && posOnly) return;
         String key = (np == null || np.title.trim().isEmpty()) ? "" : K8LocalLyricsStore.keyFor(np.title, np.artist);
         if (!key.equals(lyricsKey)) {
             resetLyrics(key);
-            if (lookupPending) loadLyrics(np);
+            deferredLyrics = hidden && lookupPending;
+            if (!hidden && lookupPending) loadLyrics(np);
             posOnly = false;
         }
         if (posOnly) {
@@ -1819,7 +1877,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     @Override public void onArtLoaded(String artHash, byte[] jpeg) {
         if (!attached || thumbs == null || artHash == null || artHash.isEmpty()
                 || jpeg == null || jpeg.length == 0) return;
-        if (visibleArt.contains(artHash)) {
+        if (visibleArt.contains(artHash) && !deferRender()) {
             thumbs.decodeAsync(artHash, jpeg, thumbReady);
         }
     }
@@ -1839,7 +1897,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     }
 
     @Override public void onError(String message) {
-        if (!attached || message == null || message.isEmpty() || CarBridgeService.stageVisible
+        if (!attached || hidden || message == null || message.isEmpty() || CarBridgeService.stageVisible
                 || SystemClock.elapsedRealtime() - toggledAt > TOGGLE_ANSWER_MS) return;
         toggledAt = -TOGGLE_ANSWER_MS;
         Toast.makeText(ctx, message, Toast.LENGTH_LONG).show();
@@ -1884,9 +1942,18 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
     }
 
     private void applyDecodedThumb(String hash, Bitmap bmp) {
+        if (!visibleArt.contains(hash) || deferRender()) return;
         if (viewMode == MODE_LIST) {
-            renderListMode();
-        } else if (viewMode == MODE_PLAYER && nowPlaying != null && hash.equals(nowPlaying.artHash)) {
+            for (int i = 0; i < PAGE_SIZE; i++) {
+                if (!hash.equals(rowArtHashes[i])) continue;
+                rowArts[i].setImageBitmap(bmp);
+                rowArts[i].setVisibility(View.VISIBLE);
+            }
+            if (hash.equals(miniArtHash)) {
+                miniArt.setImageBitmap(bmp);
+                miniArt.setVisibility(View.VISIBLE);
+            }
+        } else if (viewMode == MODE_PLAYER && hash.equals(heroArtHash)) {
             pArtImg.setImageBitmap(bmp);
             pArtImg.setVisibility(View.VISIBLE);
             pArtFallback.setVisibility(View.GONE);

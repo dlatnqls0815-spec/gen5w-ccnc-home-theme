@@ -1,11 +1,14 @@
 package io.github.k8home.bridge.core;
 
+import android.content.ComponentCallbacks2;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.util.LruCache;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -14,19 +17,70 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Decode once per cover. Views may still own evicted bitmaps, so never recycle them here. */
+/**
+ * Decode once per cover on a background-priority thread.
+ * Views may still own evicted bitmaps, so never recycle them here.
+ * Use {@link #shared()} inside k8home so Stage, SplitHost, and HMG widget share one 4 MiB cache.
+ */
 public final class ArtDecodePool {
     public interface Callback { void onDecoded(String hash, Bitmap bitmap); }
 
+    private static final int SHARED_MAX_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_QUEUED_JOBS = 40;
+    private static volatile ArtDecodePool sharedInstance;
+
+    public static ArtDecodePool shared() {
+        ArtDecodePool inst = sharedInstance;
+        if (inst != null) return inst;
+        synchronized (ArtDecodePool.class) {
+            if (sharedInstance == null) {
+                sharedInstance = new ArtDecodePool(SHARED_MAX_BYTES, true);
+            }
+            return sharedInstance;
+        }
+    }
+
+    /** Called from K8App.onTrimMemory(). Clears cached bitmaps under memory pressure. */
+    public static void trimShared(int level) {
+        ArtDecodePool inst = sharedInstance;
+        if (inst == null || level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) return;
+        inst.trim();
+    }
+
+    private final boolean shared;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final LruCache<String, Bitmap> cache;
-    private final Map<String, Set<Callback>> pending = new HashMap<>();
+    private final Map<String, Set<Callback>> pending = new HashMap<String, Set<Callback>>();
+    private final LinkedBlockingQueue<Runnable> queue = new LinkedBlockingQueue<Runnable>();
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS,
-            new LinkedBlockingQueue<Runnable>(), new ThreadFactory() {
-                public Thread newThread(Runnable task) { return new Thread(task, "art-decode"); }
+            queue, new ThreadFactory() {
+                public Thread newThread(final Runnable task) {
+                    return new Thread(new Runnable() {
+                        @Override public void run() {
+                            try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); }
+                            catch (RuntimeException ignored) { }
+                            task.run();
+                        }
+                    }, "art-decode");
+                }
             });
 
+    private static final class DecodeJob implements Runnable {
+        final String hash;
+        final Runnable action;
+        DecodeJob(String hash, Runnable action) {
+            this.hash = hash;
+            this.action = action;
+        }
+        @Override public void run() { action.run(); }
+    }
+
     public ArtDecodePool(int maxBytes) {
+        this(maxBytes, false);
+    }
+
+    private ArtDecodePool(int maxBytes, boolean shared) {
+        this.shared = shared;
         cache = new LruCache<String, Bitmap>(maxBytes) {
             @Override protected int sizeOf(String hash, Bitmap bitmap) {
                 return bitmap.getByteCount();
@@ -45,20 +99,26 @@ public final class ArtDecodePool {
             if (callback != null) existing.add(callback);
             return;
         }
-        final Set<Callback> targets = new LinkedHashSet<>();
-        if (callback != null) targets.add(callback);
         Bitmap hit = cache.get(hash);
         if (hit == null && (jpeg == null || jpeg.length == 0)) return;
+        final Set<Callback> targets = new LinkedHashSet<Callback>();
+        if (callback != null) targets.add(callback);
         pending.put(hash, targets);
         if (hit != null) {
             deliver(hash, targets, hit);
             return;
         }
-        worker.execute(new Runnable() {
+        // Keep queue bounded so visible covers never stall behind off-screen backlog.
+        while (queue.size() >= MAX_QUEUED_JOBS) {
+            Runnable dropped = queue.poll();
+            if (dropped instanceof DecodeJob) {
+                pending.remove(((DecodeJob) dropped).hash);
+            }
+        }
+        worker.execute(new DecodeJob(hash, new Runnable() {
             public void run() {
                 Bitmap bitmap = decode(jpeg);
                 synchronized (ArtDecodePool.this) {
-                    // clear() may have been followed by a fresh request for the same hash.
                     if (pending.get(hash) != targets) return;
                     if (bitmap == null) {
                         pending.remove(hash);
@@ -68,17 +128,29 @@ public final class ArtDecodePool {
                     deliver(hash, targets, bitmap);
                 }
             }
-        });
+        }));
+    }
+
+    /** Detaches a single view's callback without disturbing other views sharing this pool. */
+    public synchronized void cancelCallback(Callback callback) {
+        if (callback == null) return;
+        Iterator<Map.Entry<String, Set<Callback>>> it = pending.entrySet().iterator();
+        while (it.hasNext()) {
+            Set<Callback> set = it.next().getValue();
+            set.remove(callback);
+        }
     }
 
     private void deliver(final String hash, final Set<Callback> targets, final Bitmap bitmap) {
         main.post(new Runnable() {
             public void run() {
+                Set<Callback> snapshot;
                 synchronized (ArtDecodePool.this) {
                     if (pending.get(hash) != targets) return;
                     pending.remove(hash);
+                    snapshot = new LinkedHashSet<Callback>(targets);
                 }
-                for (Callback callback : targets) callback.onDecoded(hash, bitmap);
+                for (Callback callback : snapshot) callback.onDecoded(hash, bitmap);
             }
         });
     }
@@ -104,13 +176,18 @@ public final class ArtDecodePool {
     public void trim() { cache.evictAll(); }
 
     public synchronized void clear() {
+        if (shared) {
+            cache.evictAll();
+            return;
+        }
         pending.clear();
-        worker.getQueue().clear();
+        queue.clear();
         main.removeCallbacksAndMessages(null);
         cache.evictAll();
     }
 
     public synchronized void shutdown() {
+        if (shared) return;
         worker.shutdownNow();
         clear();
     }

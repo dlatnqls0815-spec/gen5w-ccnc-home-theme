@@ -29,8 +29,31 @@ public final class CarBridgeService extends Service {
     private static final String NOTIF_PREFS = "k8home_bridge_notif_cfg";
     /** Emulator-only internal action to preview the phone notification banner. */
     public static final String ACTION_TEST_NOTIF = "io.github.k8home.bridge.TEST_NOTIF";
-    /** True while the full-screen media stage is on screen. Written by bridge.ui, read by the split widget. */
+    /** Told on the main thread when the full-screen media stage appears or goes away. */
+    public interface StageVisibilityListener { void onStageVisibilityChanged(boolean visible); }
+
+    /** True while the full-screen media stage is on screen. Change it with {@link #setStageVisible} only. */
     public static volatile boolean stageVisible;
+    private static final CopyOnWriteArraySet<StageVisibilityListener> stageListeners =
+            new CopyOnWriteArraySet<StageVisibilityListener>();
+
+    public static void addStageVisibilityListener(StageVisibilityListener l) { if (l != null) stageListeners.add(l); }
+    public static void removeStageVisibilityListener(StageVisibilityListener l) { if (l != null) stageListeners.remove(l); }
+
+    public static void setStageVisible(final boolean visible) {
+        synchronized (stageListeners) {
+            if (stageVisible == visible) return;
+            stageVisible = visible;
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            for (StageVisibilityListener l : stageListeners) l.onStageVisibilityChanged(visible);
+            return;
+        }
+        new Handler(Looper.getMainLooper()).post(new Runnable() { public void run() {
+            for (StageVisibilityListener l : stageListeners) l.onStageVisibilityChanged(visible);
+        } });
+    }
+
     private static volatile CarBridgeService instance;
     private static volatile Boolean dayToneHint;
 
@@ -147,8 +170,8 @@ public final class CarBridgeService extends Service {
     private volatile boolean followStockPrivacy = true;
     private volatile boolean stockPrivacyActive = false;
     private volatile boolean stockOverrideOff = false;
-    private StockPrivacyMonitor stockPrivacy;
-    private BridgeNotifOverlay notifOverlay;
+    private volatile StockPrivacyMonitor stockPrivacy;
+    private volatile BridgeNotifOverlay notifOverlay;
 
     public final class LocalBinder extends Binder implements CarBridgeContract.Actions {
         public boolean isConnected() { return active != null; }
@@ -228,11 +251,11 @@ public final class CarBridgeService extends Service {
                 getSharedPreferences(NOTIF_PREFS, MODE_PRIVATE).edit()
                         .putBoolean("followStockPrivacy", follow).apply();
             } catch (RuntimeException ignored) { }
-            if (follow && stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+            if (follow) refreshStockPrivacy();
             syncEffectiveNotifConfig(true);
         }
         public boolean isStockPrivacyActive() {
-            if (stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+            refreshStockPrivacy();
             return stockPrivacyActive;
         }
         public void showTestNotification() {
@@ -314,16 +337,6 @@ public final class CarBridgeService extends Service {
         } });
     }
 
-    private void broadcast() {
-        Intent state = new Intent(ACTION_STATE)
-            .putExtra(EXTRA_CONNECTED, binder.isConnected())
-            .putExtra(EXTRA_TRANSPORT, binder.getTransport())
-            .putExtra(EXTRA_DEVICE, binder.getDeviceName())
-            .putExtra(EXTRA_APPS_JSON, AppEntry.listToJson(apps))
-            .putExtra(EXTRA_NOW_PLAYING_JSON, now == null ? "" : now.toJson());
-        main.post(new Runnable() { public void run() { if (!stopped) sendBroadcast(state); } });
-    }
-
     private void select(Link link) {
         Link previous = active;
         active = link;
@@ -341,7 +354,7 @@ public final class CarBridgeService extends Service {
                     link.send(TYPE_LYRICS_REQ, pending.id, pending.req.toJson());
             }
             if (link != null && !stopped) {
-                if (stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+                refreshStockPrivacy();
                 syncEffectiveNotifConfig(true);
             }
         }
@@ -353,7 +366,6 @@ public final class CarBridgeService extends Service {
         }
         String transport = binder.getTransport(), name = binder.getDeviceName();
         post(new Event() { public void deliver(Listener l) { l.onConnectionChanged(link != null, transport, name); } });
-        broadcast();
     }
 
     public IBinder onBind(Intent intent) { return binder; }
@@ -370,8 +382,8 @@ public final class CarBridgeService extends Service {
                     if (followStockPrivacy) syncEffectiveNotifConfig(true);
                 }
             });
+            // The first answer comes from the background through the listener above.
             stockPrivacy.start();
-            stockPrivacyActive = stockPrivacy.isActive();
         } catch (RuntimeException ignored) { }
         try {
             notifOverlay = new BridgeNotifOverlay(this, new BridgeNotifOverlay.Callback() {
@@ -630,87 +642,133 @@ public final class CarBridgeService extends Service {
         }
     }
 
-    private synchronized void receive(Link src, Frame f) throws IOException {
+    /** Reads the message without the lock; the lock is only held to swap state, so the UI never waits for JSON. */
+    private void receive(Link src, Frame f) throws IOException {
         if (f.type == TYPE_HELLO) {
-            src.name = Hello.fromJson(f.payloadString()).deviceName;
-            if (active == src) select(src);
+            String deviceName = Hello.fromJson(f.payloadString()).deviceName;
+            synchronized (this) {
+                src.name = deviceName;
+                if (active == src) select(src);
+            }
             return;
         }
         if (active != src) return;
         switch (f.type) {
             case TYPE_APPS_LIST:
                 List<AppEntry> list = Collections.unmodifiableList(AppEntry.listFromJson(f.payloadString()));
-                apps = list;
-                post(new Event() { public void deliver(Listener l) { l.onAppsUpdated(list); } });
-                broadcast();
+                synchronized (this) {
+                    if (active != src) return;
+                    apps = list;
+                    post(new Event() { public void deliver(Listener l) { l.onAppsUpdated(list); } });
+                }
                 break;
             case TYPE_NOW_PLAYING:
                 NowPlaying np = NowPlaying.fromJson(f.payloadString());
-                now = np;
-                nowReceivedElapsed = src.last;
-                post(new Event() { public void deliver(Listener l) { l.onNowPlaying(np); } });
-                broadcast();
+                synchronized (this) {
+                    if (active != src) return;
+                    now = np;
+                    nowReceivedElapsed = src.last;
+                    post(new Event() { public void deliver(Listener l) { l.onNowPlaying(np); } });
+                }
                 break;
             case TYPE_QUEUE_LIST:
                 QueueList q = QueueList.fromJson(f.payloadString());
-                queue = q;
-                post(new Event() { public void deliver(Listener l) { l.onQueueUpdated(q); } });
+                synchronized (this) {
+                    if (active != src) return;
+                    queue = q;
+                    post(new Event() { public void deliver(Listener l) { l.onQueueUpdated(q); } });
+                }
                 break;
             case TYPE_BROWSE_RESP:
-                if (!pendingBrowses.containsKey(f.reqId)) break;
+                synchronized (this) { if (!pendingBrowses.containsKey(f.reqId)) break; }
                 BrowseResp r = BrowseResp.fromJson(f.payloadString());
-                pendingBrowses.remove(f.reqId);
-                post(new Event() { public void deliver(Listener l) { l.onBrowseResult(r); } });
+                synchronized (this) {
+                    // Timed out or replaced while it was being read.
+                    if (active != src || pendingBrowses.remove(f.reqId) == null) break;
+                    post(new Event() { public void deliver(Listener l) { l.onBrowseResult(r); } });
+                }
                 break;
             case TYPE_LYRICS_RESP:
                 LyricsResp resp = LyricsResp.fromJson(f.payloadString());
                 String key = resp.key.isEmpty() ? new LyricsReq(resp.title, resp.artist, 0).cacheKey() : resp.key;
-                PendingLyrics pending = pendingLyricsReqs.get(key);
-                if (pending == null || pending.id != f.reqId) break;
-                pendingLyricsReqs.remove(key);
-                if (resp.found || !"offline".equals(resp.source)) lyrics.put(key, resp);
-                deliverLyrics(resp);
+                synchronized (this) {
+                    PendingLyrics asked = pendingLyricsReqs.get(key);
+                    if (asked == null || asked.id != f.reqId) break;
+                }
+                // Every screen shows these lines: split them here once, not on the main thread.
+                if (resp.found && !resp.syncedLrc.isEmpty()) LrcParser.parseCached(resp.syncedLrc);
+                synchronized (this) {
+                    PendingLyrics pending = pendingLyricsReqs.get(key);
+                    if (active != src || pending == null || pending.id != f.reqId) break;
+                    pendingLyricsReqs.remove(key);
+                    if (resp.found || !"offline".equals(resp.source)) lyrics.put(key, resp);
+                    deliverLyrics(resp);
+                }
                 break;
             case TYPE_ART_RESP:
                 ArtPacket a = ArtPacket.decode(f.payload);
                 // "No cover" stays marked, so it is not asked again for 15 seconds. put() clears the mark.
                 if (a.jpeg.length > 0 && a.jpeg.length <= 15 * 1024) {
-                    art.put(a.hash, a.jpeg);
-                    post(new Event() { public void deliver(Listener l) { l.onArtLoaded(a.hash, a.jpeg); } });
+                    synchronized (this) {
+                        if (active != src) return;
+                        art.put(a.hash, a.jpeg);
+                        post(new Event() { public void deliver(Listener l) { l.onArtLoaded(a.hash, a.jpeg); } });
+                    }
                 }
                 break;
             case TYPE_ERROR:
                 String message = MiniJson.str(MiniJson.parseObject(f.payloadString()), "message", "");
-                BrowseReq failed = pendingBrowses.remove(f.reqId);
-                if (failed != null) browseFailure(failed, message);
-                Iterator<PendingLyrics> it = pendingLyricsReqs.values().iterator();
-                while (it.hasNext()) if (it.next().id == f.reqId) { it.remove(); break; }
-                post(new Event() { public void deliver(Listener l) { l.onError(message); } });
+                synchronized (this) {
+                    if (active != src) return;
+                    BrowseReq failed = pendingBrowses.remove(f.reqId);
+                    if (failed != null) browseFailure(failed, message);
+                    Iterator<PendingLyrics> it = pendingLyricsReqs.values().iterator();
+                    while (it.hasNext()) if (it.next().id == f.reqId) { it.remove(); break; }
+                    post(new Event() { public void deliver(Listener l) { l.onError(message); } });
+                }
                 break;
             case TYPE_NOTIF_POST:
-                if (stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
                 PhoneNotification pn = PhoneNotification.fromJson(f.payloadString());
-                NotifConfig cfg = effectiveNotifConfig();
-                broadcastNotif("post", pn.key, pn.toJson(), cfg.toJson());
-                if (cfg.enabled && notifOverlay != null
-                        && !OverlayCoordinator.isSafetyBlocked() && !OverlayCoordinator.isCallActive()) {
-                    notifOverlay.show(pn, cfg, isDayToneNow());
+                String pnJson = pn.toJson();
+                boolean dayTone = isDayToneNow();
+                synchronized (this) {
+                    if (stopped || active != src) return;
+                    NotifConfig cfg = effectiveNotifConfig();
+                    broadcastNotif("post", pn.key, pnJson, cfg.toJson());
+                    if (cfg.enabled && notifOverlay != null
+                            && !OverlayCoordinator.isSafetyBlocked() && !OverlayCoordinator.isCallActive()) {
+                        notifOverlay.show(pn, cfg, dayTone);
+                    }
                 }
+                // After show(): a changed answer then also hides the text of this banner.
+                refreshStockPrivacy();
                 break;
             case TYPE_NOTIF_DISMISS:
                 String dKey = BridgeModels.parseNotifDismissKey(f.payloadString());
-                broadcastNotif("dismiss", dKey, "", effectiveNotifConfig().toJson());
-                if (notifOverlay != null) notifOverlay.dismissIfKey(dKey);
+                synchronized (this) {
+                    if (stopped || active != src) return;
+                    broadcastNotif("dismiss", dKey, "", effectiveNotifConfig().toJson());
+                    if (notifOverlay != null) notifOverlay.dismissIfKey(dKey);
+                }
                 break;
             case TYPE_NOTIF_CONFIG:
                 NotifConfig incoming = NotifConfig.fromJson(f.payloadString());
-                if (incoming.privacyMode) stockOverrideOff = false;
-                applyNotifConfig(incoming, false);
-                if (followStockPrivacy && stockPrivacyActive && !stockOverrideOff && !incoming.privacyMode) {
-                    syncEffectiveNotifConfig(true);
+                synchronized (this) {
+                    if (stopped || active != src) return;
+                    if (incoming.privacyMode) stockOverrideOff = false;
+                    applyNotifConfig(incoming, false);
+                    if (followStockPrivacy && stockPrivacyActive && !stockOverrideOff && !incoming.privacyMode) {
+                        syncEffectiveNotifConfig(true);
+                    }
                 }
                 break;
         }
+    }
+
+    /** The last known answer is used right away; a different one arrives through the monitor's listener. */
+    private void refreshStockPrivacy() {
+        StockPrivacyMonitor monitor = stockPrivacy;
+        if (monitor != null) monitor.refreshAsync();
     }
 
     private boolean isDayToneNow() {
@@ -779,7 +837,7 @@ public final class CarBridgeService extends Service {
     }
 
     private void triggerTestNotification(boolean dayTone) {
-        if (stockPrivacy != null) stockPrivacyActive = stockPrivacy.refresh();
+        refreshStockPrivacy();
         NotifConfig cfg = effectiveNotifConfig();
         boolean privacy = cfg.privacyMode;
         boolean hideApp = privacy && cfg.hideAppName;

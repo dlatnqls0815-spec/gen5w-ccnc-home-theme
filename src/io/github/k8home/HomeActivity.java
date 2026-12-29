@@ -183,6 +183,8 @@ public class HomeActivity extends Activity {
     private io.github.k8home.bridge.ui.BridgeStageView bridgeStage;
     private boolean bridgeStageInPage;
     private boolean bridgeStageVisible;
+    /** 1.0.223: 스테이지에 마지막으로 전한 표시 상태(-1 = 아직 없음). 같은 값은 다시 보내지 않는다. */
+    private int bridgeStageApplied = -1;
     private float bridgeTopFrac = 62f / 720f;
     private float bridgeBottomFrac = 626f / 720f;
     private String alertLogged = "";
@@ -5770,6 +5772,7 @@ public class HomeActivity extends Activity {
                     }
                 }
             });
+        bridgeStageApplied = -1;
         bridgeStage.setVisibility(View.GONE);
         int insertIdx = directCover != null ? root.indexOfChild(directCover) : -1;
         FrameLayout.LayoutParams lp = computeBridgeStageParams();
@@ -5811,6 +5814,9 @@ public class HomeActivity extends Activity {
             bridgeStage.onStageResize(target.width, target.height);
         }
         bridgeStage.applyTheme(homeSeason, homeThemeDay, homeBgMode);
+        int apply = bridgeStageVisible ? 1 : 0;
+        if (bridgeStageApplied == apply) return;
+        bridgeStageApplied = apply;
         bridgeStage.setVisibility(bridgeStageVisible ? View.VISIBLE : View.GONE);
         bridgeStage.setStageActive(bridgeStageVisible);
     }
@@ -5878,6 +5884,7 @@ public class HomeActivity extends Activity {
             bridgeStage.onHostDestroy();
             root.removeView(bridgeStage);
             bridgeStage = null;
+            bridgeStageApplied = -1;
         }
         detachSplitMap();
         mapSlot.removeAllViews();

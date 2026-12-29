@@ -30,6 +30,9 @@ public final class BridgeKaraokeView extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix waveMatrix = new Matrix();
+    private final Paint.FontMetrics fm = new Paint.FontMetrics();
+    private int progressWord, animationWord;
+    private long progressTime = Long.MIN_VALUE, animationTime = Long.MIN_VALUE;
     private LinearGradient waveShader;
     private float cachedFeather = -1f;
     private int cachedSung;
@@ -116,6 +119,15 @@ public final class BridgeKaraokeView extends View {
         boolean layoutChanged = !safe.equals(this.text)
             || Math.abs(this.baseSize - basePx) > 0.5f;
 
+        boolean changed = layoutChanged || line != currentLine || lineEndMs != this.lineEndMs
+                || unsung != unsungColor || sung != sungColor || active != karaokeActive
+                || leftAlign != alignLeft;
+        if (line != currentLine) {
+            progressWord = animationWord = 0;
+            progressTime = animationTime = Long.MIN_VALUE;
+        }
+        float oldProgress = lastCharProg;
+        long oldTime = posMs;
         this.currentLine = line;
         this.lineEndMs = lineEndMs;
         this.text = safe;
@@ -132,7 +144,9 @@ public final class BridgeKaraokeView extends View {
             this.lastMeasuredWidth = -1;
             requestLayout();
         }
-        invalidate();
+        if (changed || oldProgress != lastCharProg || (active && oldTime != nowMs
+                && (hasActiveWords() ? hasAnimatingWord(line, oldTime) || hasAnimatingWord(line, nowMs)
+                                     : page() != drawnPage))) invalidate();
     }
 
     public void updateTime(long nowMs) {
@@ -143,8 +157,12 @@ public final class BridgeKaraokeView extends View {
             return;
         }
         float nextChar = computeCharProgress(currentLine, nowMs);
-        boolean animating = hasAnimatingWord(currentLine, nowMs) || hasAnimatingWord(currentLine, this.posMs);
-        if (!animating && Math.abs(nextChar - lastCharProg) < 0.005f) return;
+        boolean wasAnimating = hasAnimatingWord(currentLine, this.posMs);
+        boolean animating = hasAnimatingWord(currentLine, nowMs) || wasAnimating;
+        if (!animating && Math.abs(nextChar - lastCharProg) < 0.005f) {
+            this.posMs = nowMs;
+            return;
+        }
         this.posMs = nowMs;
         this.lastCharProg = nextChar;
         invalidate();
@@ -159,14 +177,17 @@ public final class BridgeKaraokeView extends View {
         return !wholeLines && currentLine != null && !currentLine.words.isEmpty();
     }
 
-    private static float computeCharProgress(LrcParser.Line line, long nowMs) {
+    private float computeCharProgress(LrcParser.Line line, long nowMs) {
         if (line == null || line.words.isEmpty()) return 0f;
-        float cp = 0f;
         List<LrcParser.Word> words = line.words;
-        for (int i = 0; i < words.size(); i++) {
+        if (nowMs < progressTime) progressWord = 0;
+        progressTime = nowMs;
+        float cp = progressWord == 0 ? 0f : words.get(progressWord - 1).charEnd;
+        for (int i = progressWord; i < words.size(); i++) {
             LrcParser.Word w = words.get(i);
             if (nowMs >= w.endMs) {
                 cp = w.charEnd;
+                progressWord = i + 1;
             } else if (nowMs >= w.startMs) {
                 float f = (float) (nowMs - w.startMs) / (float) Math.max(1L, w.endMs - w.startMs);
                 if (f < 0f) f = 0f; else if (f > 1f) f = 1f;
@@ -180,11 +201,14 @@ public final class BridgeKaraokeView extends View {
         return Math.max(0f, Math.min((float) len, cp));
     }
 
-    private static boolean hasAnimatingWord(LrcParser.Line line, long nowMs) {
+    private boolean hasAnimatingWord(LrcParser.Line line, long nowMs) {
         List<LrcParser.Word> words = line.words;
-        for (int i = 0; i < words.size(); i++) {
-            LrcParser.Word w = words.get(i);
-            if (nowMs >= w.startMs && nowMs <= w.endMs + SETTLE_MS) return true;
+        if (nowMs < animationTime) animationWord = 0;
+        animationTime = nowMs;
+        while (animationWord < words.size()) {
+            LrcParser.Word w = words.get(animationWord);
+            if (nowMs <= w.endMs + SETTLE_MS) return nowMs >= w.startMs;
+            animationWord++;
         }
         return false;
     }
@@ -251,9 +275,9 @@ public final class BridgeKaraokeView extends View {
             LyricFit fit = LyricFit.fit(text, baseSize, availW, paint);
             for (int i = 0; i < fit.starts.length; i++) {
                 String seg = text.substring(fit.starts[i], fit.ends[i]);
-                float[] cx = buildCharX(seg);
+                float[] cx = karaokeActive && hasActiveWords() ? buildCharX(seg) : null;
                 rows.add(seg);
-                rowWidths.add(cx[seg.length()]);
+                rowWidths.add(cx == null ? paint.measureText(seg) : cx[seg.length()]);
                 rowStarts.add(fit.starts[i]);
                 rowEnds.add(fit.ends[i]);
                 rowCharX.add(cx);
@@ -278,9 +302,9 @@ public final class BridgeKaraokeView extends View {
             while (trimEnd > trimStart && text.charAt(trimEnd - 1) == ' ') trimEnd--;
             if (trimEnd > trimStart) {
                 String seg = text.substring(trimStart, trimEnd);
-                float[] cx = buildCharX(seg);
+                float[] cx = karaokeActive && hasActiveWords() ? buildCharX(seg) : null;
                 rows.add(seg);
-                rowWidths.add(cx[seg.length()]);
+                rowWidths.add(cx == null ? paint.measureText(seg) : cx[seg.length()]);
                 rowStarts.add(trimStart);
                 rowEnds.add(trimEnd);
                 rowCharX.add(cx);
@@ -343,7 +367,7 @@ public final class BridgeKaraokeView extends View {
         int w = MeasureSpec.getSize(widthMeasureSpec);
         if (w <= 0) w = 600;
         wrapForWidth(w - padH * 2);
-        Paint.FontMetrics fm = paint.getFontMetrics();
+        paint.getFontMetrics(fm);
         float lineH = (fm.descent - fm.ascent) * 1.26f;
         int rowCount = Math.max(1, maxRows > 0 ? Math.min(maxRows, rows.size()) : rows.size());
         int contentH = Math.round(rowCount * lineH) + padV * 2;
@@ -359,7 +383,7 @@ public final class BridgeKaraokeView extends View {
         wrapForWidth(w - padH * 2);
         if (rows.isEmpty()) return;
 
-        Paint.FontMetrics fm = paint.getFontMetrics();
+        paint.getFontMetrics(fm);
         float natural = fm.descent - fm.ascent;
         float lineH = natural * 1.26f;
         boolean wordsActive = karaokeActive && hasActiveWords();
@@ -387,6 +411,10 @@ public final class BridgeKaraokeView extends View {
             int rStart = rowStarts.get(i).intValue();
             int rEnd = rowEnds.get(i).intValue();
             float[] cum = rowCharX.get(i);
+            if (wordsActive && cum == null) {
+                cum = buildCharX(r);
+                rowCharX.set(i, cum);
+            }
             float x = alignLeft ? padH : (w - rw) * 0.5f;
             float baseline = yTop - fm.ascent;
 

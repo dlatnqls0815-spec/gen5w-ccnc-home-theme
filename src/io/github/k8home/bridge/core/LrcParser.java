@@ -3,7 +3,9 @@ package io.github.k8home.bridge.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,6 +20,13 @@ import java.util.regex.Pattern;
 public final class LrcParser {
     private static final Pattern LINE_TAG = Pattern.compile("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]");
     private static final Pattern WORD_TAG = Pattern.compile("<(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?>");
+    private static final int PARSE_CACHE_SIZE = 12;
+    private static final Map<String, List<Line>> PARSE_CACHE =
+        new LinkedHashMap<String, List<Line>>(PARSE_CACHE_SIZE + 2, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, List<Line>> eldest) {
+                return size() > PARSE_CACHE_SIZE;
+            }
+        };
 
     public static final class Word {
         public final long startMs;
@@ -51,6 +60,26 @@ public final class LrcParser {
 
     public static boolean hasWordTimings(String lrc) {
         return lrc != null && lrc.indexOf('<') >= 0 && WORD_TAG.matcher(lrc).find();
+    }
+
+    /** Parses LRC once and shares the immutable line list across Stage, SplitHost, and HMG widget. */
+    public static List<Line> parseCached(String lrc) {
+        if (lrc == null || lrc.trim().isEmpty()) return Collections.emptyList();
+        synchronized (PARSE_CACHE) {
+            List<Line> hit = PARSE_CACHE.get(lrc);
+            if (hit != null) return hit;
+        }
+        List<Line> parsed = Collections.unmodifiableList(parse(lrc));
+        synchronized (PARSE_CACHE) {
+            PARSE_CACHE.put(lrc, parsed);
+        }
+        return parsed;
+    }
+
+    public static void clearCache() {
+        synchronized (PARSE_CACHE) {
+            PARSE_CACHE.clear();
+        }
     }
 
     public static List<Line> parse(String lrc) {

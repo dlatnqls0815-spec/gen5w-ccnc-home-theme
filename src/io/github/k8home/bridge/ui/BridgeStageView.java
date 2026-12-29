@@ -104,8 +104,17 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     private final List<BridgeModels.BrowseItem> browseItems = new ArrayList<BridgeModels.BrowseItem>();
     private final List<BridgeModels.BrowseFilter> browseFilters = new ArrayList<BridgeModels.BrowseFilter>();
     private final List<BridgeModels.BrowseSection> browseSections = new ArrayList<BridgeModels.BrowseSection>();
-    private final List<ArtTarget> sectionArtTargets = new ArrayList<ArtTarget>();
-    private final List<TrackRowTarget> sectionTrackTargets = new ArrayList<TrackRowTarget>();
+    private int themeRev, dirty;
+    private static final int DIRTY_APPS = 1, DIRTY_PLAY = 2, DIRTY_QUEUE = 4,
+            DIRTY_BROWSE = 8, DIRTY_SEARCH = 16, DIRTY_ART = 32, DIRTY_CONNECTION = 64,
+            DIRTY_LYRICS = 128, DIRTY_OFFSET = 256;
+    private BridgeModels.BrowseResp pendingBrowse, pendingSearch;
+    private BridgeModels.NowPlaying pendingPlaying;
+    private long pendingPlayingAt;
+    private boolean pendingConnected;
+    private String pendingTransport, pendingDevice;
+    private boolean flushing;
+    private boolean centerPending;
     private boolean browseLoading;
     private String browseError = "";
 
@@ -156,8 +165,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     private FrameLayout listContainer;
     private ListView mainList;
     private CenterListAdapter listAdapter;
-    private ScrollView sectionsScroll;
-    private LinearLayout sectionsBox;
     private TextView emptyView;
 
     // Lyrics tab views
@@ -217,29 +224,49 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         }
     }
 
-    private static final class TrackRowTarget {
-        final BridgeModels.BrowseItem item;
-        final View root;
-        final TextView title;
-        final TextView sub;
-        final TextView trailing;
-        final BridgeThemePalette.EqBarsView eq;
-        final String defaultTrailing;
-        TrackRowTarget(BridgeModels.BrowseItem item, View root, TextView title, TextView sub,
-                TextView trailing, BridgeThemePalette.EqBarsView eq, String defaultTrailing) {
-            this.item = item;
-            this.root = root;
-            this.title = title;
-            this.sub = sub;
-            this.trailing = trailing;
-            this.eq = eq;
-            this.defaultTrailing = defaultTrailing;
+    private void resumeChanges() {
+        if (!isActivelyVisible()) return;
+        int changes = dirty;
+        dirty = 0;
+        flushing = true;
+        try {
+            if ((changes & DIRTY_CONNECTION) != 0)
+                onConnectionChanged(pendingConnected, pendingTransport, pendingDevice);
+            if ((changes & DIRTY_APPS) != 0) applyApps();
+            if ((changes & DIRTY_PLAY) != 0) {
+                applyPlaying(pendingPlaying, pendingPlayingAt);
+                pendingPlaying = null;
+            }
+            if ((changes & DIRTY_BROWSE) != 0) {
+                onBrowseResult(pendingBrowse);
+                pendingBrowse = null;
+            }
+            if ((changes & DIRTY_SEARCH) != 0) {
+                onBrowseResult(pendingSearch);
+                pendingSearch = null;
+            }
+            if ((changes & DIRTY_QUEUE) != 0 && currentTab == TAB_QUEUE) centerPending = true;
+            if ((changes & DIRTY_LYRICS) != 0) applyCurrentLyrics();
+            if ((changes & DIRTY_OFFSET) != 0) updateLyricsOffsetLabel();
+        } finally {
+            flushing = false;
         }
+        if (centerPending) {
+            centerPending = false;
+            refreshCenterList();
+        }
+        if ((changes & DIRTY_ART) != 0) {
+            if (nowPlaying != null && heroArtImg.getVisibility() != View.VISIBLE) bindHeroArt(nowPlaying.artHash);
+            visitArt(null, null);
+        }
+        updateSeekProgress();
+        updateActiveLyricLine((changes & DIRTY_OFFSET) != 0);
     }
 
     private final ArtDecodePool.Callback artDecodedCb = new ArtDecodePool.Callback() {
         @Override public void onDecoded(String hash, Bitmap bmp) {
             if (destroyed || bmp == null) return;
+            if (!isActivelyVisible()) { dirty |= DIRTY_ART; return; }
             applyDecodedArt(hash, bmp);
         }
     };
@@ -252,8 +279,10 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 ui.post(new Runnable() {
                     @Override public void run() {
                         if (destroyed) return;
+                        if (!isActivelyVisible()) { dirty |= DIRTY_OFFSET; return; }
                         updateLyricsOffsetLabel();
                         updateActiveLyricLine(true);
+                        scheduleProgressTick();
                     }
                 });
             }
@@ -282,22 +311,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             if (!isActivelyVisible()) return;
             updateSeekProgress();
             updateActiveLyricLine(false);
-            if (nowPlaying != null && nowPlaying.playing) {
-                long delay;
-                if (hasWordTimings && !parsedLrc.isEmpty()) {
-                    long pos = currentPlaybackPosMs() + currentLyricsOffsetMs;
-                    boolean activeAnim = (currentTab == TAB_LYRICS && activeKaraokeView != null && activeKaraokeView.isAnimatingAt(pos))
-                        || (npMiniLyric != null && npMiniLyric.getVisibility() == View.VISIBLE && npMiniLyric.isAnimatingAt(pos));
-                    delay = activeAnim ? 33L : 120L;
-                } else if (currentTab == TAB_LYRICS && !parsedLrc.isEmpty()) {
-                    delay = 150L;
-                } else if (!parsedLrc.isEmpty()) {
-                    delay = 250L;
-                } else {
-                    delay = 1000L;
-                }
-                ui.postDelayed(this, delay);
-            }
+            scheduleProgressTick();
         }
     };
 
@@ -312,8 +326,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         this.ctx = ctx;
         this.host = host;
         this.palette = BridgeThemePalette.of("none", false, "");
-        this.artPool = new ArtDecodePool(4 * 1024 * 1024);
-        this.localLyrics = new K8LocalLyricsStore(ctx);
+        this.artPool = ArtDecodePool.shared();
+        this.localLyrics = K8LocalLyricsStore.shared(ctx);
         this.localLyrics.registerOffsetListener(offsetListener);
 
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
@@ -332,11 +346,11 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     public void setStageActive(boolean active) {
         if (destroyed) return;
         this.stageActive = active;
-        CarBridgeService.stageVisible = active && hostResumed;
+        CarBridgeService.setStageVisible(isActivelyVisible());
         if (active) {
             startAndBindService();
-            if (service != null) {
-                syncFromService();
+            resumeChanges();
+            if (service != null && hostResumed) {
                 if (service.isConnected()) service.sendControl("syncPos", "", 0L);
             }
             scheduleProgressTick();
@@ -349,11 +363,11 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     public void onHostResume() {
         if (destroyed) return;
         hostResumed = true;
-        CarBridgeService.stageVisible = stageActive;
+        CarBridgeService.setStageVisible(stageActive);
         if (stageActive) {
             startAndBindService();
+            resumeChanges();
             if (service != null) {
-                syncFromService();
                 if (service.isConnected()) service.sendControl("syncPos", "", 0L);
             }
             scheduleProgressTick();
@@ -362,7 +376,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
     public void onHostPause() {
         hostResumed = false;
-        CarBridgeService.stageVisible = false;
+        CarBridgeService.setStageVisible(false);
         ui.removeCallbacks(progressTick);
         hideKeyboard();
     }
@@ -372,7 +386,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         destroyed = true;
         stageActive = false;
         hostResumed = false;
-        CarBridgeService.stageVisible = false;
+        CarBridgeService.setStageVisible(false);
         ui.removeCallbacks(progressTick);
         ui.removeCallbacks(hideToast);
         if (service != null) {
@@ -384,12 +398,11 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             bound = false;
         }
         if (artPool != null) {
-            artPool.shutdown();
+            artPool.cancelCallback(artDecodedCb);
             artPool = null;
         }
         if (localLyrics != null) {
             localLyrics.unregisterOffsetListener(offsetListener);
-            localLyrics.shutdown();
             localLyrics = null;
         }
     }
@@ -423,6 +436,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             return;
         }
         this.palette = next;
+        themeRev++;
         applyPaletteToViews();
     }
 
@@ -693,6 +707,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         mainList.setCacheColorHint(0);
         listAdapter = new CenterListAdapter();
         mainList.setAdapter(listAdapter);
+        mainList.setRecyclerListener(coverRecycler);
         mainList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
                 onListItemClicked(pos);
@@ -703,15 +718,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         body.addView(listContainer, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        sectionsScroll = new ScrollView(ctx);
-        sectionsScroll.setVerticalScrollBarEnabled(false);
-        sectionsScroll.setVisibility(View.GONE);
-        sectionsBox = new LinearLayout(ctx);
-        sectionsBox.setOrientation(LinearLayout.VERTICAL);
-        sectionsScroll.addView(sectionsBox, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        body.addView(sectionsScroll, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         emptyView = makeText("스마트폰에서 ccNC 미디어 브리지 앱을 켜면\n음악 목록과 대기열이 자동으로 나타납니다.",
             compact8in ? 18 : 20, palette.textMuted, false);
@@ -978,6 +984,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         searchList.setCacheColorHint(0);
         searchAdapter = new SearchResultsAdapter();
         searchList.setAdapter(searchAdapter);
+        searchList.setRecyclerListener(coverRecycler);
         searchList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
                 if (pos < 0 || pos >= searchResults.size()) return;
@@ -1340,9 +1347,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         lastAppsRailSig = "";
         renderAppsRail();
         renderFilterChips();
-        if (sectionsScroll != null && sectionsScroll.getVisibility() == View.VISIBLE && !browseSections.isEmpty()) {
-            renderSectionsFeed();
-        }
         if (listAdapter != null) listAdapter.notifyDataSetChanged();
         if (searchAdapter != null) searchAdapter.notifyDataSetChanged();
         if (lyricsAdapter != null) lyricsAdapter.notifyDataSetChanged();
@@ -1539,7 +1543,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             crumbBar.setVisibility(View.GONE);
             filterBar.setVisibility(View.GONE);
             listContainer.setVisibility(View.GONE);
-            sectionsScroll.setVisibility(View.GONE);
             emptyView.setVisibility(View.GONE);
             lyricsPane.setVisibility(View.GONE);
             searchPane.setVisibility(View.VISIBLE);
@@ -1549,7 +1552,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             crumbBar.setVisibility(View.GONE);
             filterBar.setVisibility(View.GONE);
             listContainer.setVisibility(View.GONE);
-            sectionsScroll.setVisibility(View.GONE);
             emptyView.setVisibility(View.GONE);
             searchPane.setVisibility(View.GONE);
             hideKeyboard();
@@ -1669,8 +1671,9 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             return;
         }
         if (currentTab == TAB_BROWSE) {
-            if (pos < 0 || pos >= browseItems.size()) return;
-            onBrowseItemTapped(browseItems.get(pos));
+            if (pos < 0 || pos >= listAdapter.getCount()) return;
+            Object entry = listAdapter.getItem(pos);
+            if (entry instanceof BridgeModels.BrowseItem) onBrowseItemTapped((BridgeModels.BrowseItem) entry);
         } else if (currentTab == TAB_QUEUE) {
             if (queueList == null || pos < 0 || pos >= queueList.items.size()) return;
             BridgeModels.QueueEntry qe = queueList.items.get(pos);
@@ -1756,6 +1759,18 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
     @Override public void onConnectionChanged(boolean connected, String transport, String deviceName) {
         if (destroyed) return;
+        if (!isActivelyVisible()) {
+            pendingConnected = connected;
+            pendingTransport = transport;
+            pendingDevice = deviceName;
+            dirty |= DIRTY_CONNECTION;
+            if (!connected) {
+                dirty &= ~(DIRTY_PLAY | DIRTY_BROWSE | DIRTY_SEARCH);
+                pendingPlaying = null;
+                pendingBrowse = pendingSearch = null;
+            }
+            return;
+        }
         connectedDeviceName = connected && deviceName != null ? deviceName : "";
         if (connected) {
             boolean wifi = CarBridgeContract.TRANSPORT_WIFI.equals(transport);
@@ -1795,6 +1810,11 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 return r != 0 ? r : a.label.compareToIgnoreCase(b.label);
             }
         });
+        if (!isActivelyVisible()) { dirty |= DIRTY_APPS; return; }
+        applyApps();
+    }
+
+    private void applyApps() {
         if (selectedPkg.isEmpty() && !apps.isEmpty()) {
             String activePkg = "";
             for (int i = 0; i < apps.size(); i++) {
@@ -1817,6 +1837,17 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
     @Override public void onNowPlaying(BridgeModels.NowPlaying np) {
         if (destroyed) return;
+        long received = SystemClock.elapsedRealtime();
+        if (!isActivelyVisible()) {
+            pendingPlaying = np;
+            pendingPlayingAt = received;
+            dirty |= DIRTY_PLAY;
+            return;
+        }
+        applyPlaying(np, received);
+    }
+
+    private void applyPlaying(BridgeModels.NowPlaying np, long received) {
         BridgeModels.NowPlaying prev = nowPlaying;
         long prevEstPos = currentPlaybackPosMs();
         long nowElapsed = SystemClock.elapsedRealtime();
@@ -1824,6 +1855,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             nowPlaying = null;
             clearPendingSeek();
             updateExtraToggleButtons();
+            refreshHighlights();
+            requestLyricsForCurrent(false);
             return;
         }
         if (pendingSeekTargetMs >= 0L) {
@@ -1839,7 +1872,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             }
         }
         nowPlaying = np;
-        nowPlayingAnchorElapsed = nowElapsed;
+        nowPlayingAnchorElapsed = received;
         long curEstPos = currentPlaybackPosMs();
         boolean stateOrJump = prev == null || prev.playing != np.playing || !prev.title.equals(np.title)
             || Math.abs(curEstPos - prevEstPos) > 700L;
@@ -1863,9 +1896,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         bindHeroArt(np.artHash);
         requestLyricsForCurrent(false);
         renderAppsRail();
-        listAdapter.notifyDataSetChanged();
-        searchAdapter.notifyDataSetChanged();
-        refreshSectionPlayingHighlights();
+        refreshHighlights();
     }
 
     @Override public void onQueueUpdated(BridgeModels.QueueList queue) {
@@ -1873,11 +1904,24 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         queueList = queue == null
             ? new BridgeModels.QueueList("", -1L, Collections.<BridgeModels.QueueEntry>emptyList())
             : queue;
+        if (!isActivelyVisible()) { dirty |= DIRTY_QUEUE; return; }
         if (currentTab == TAB_QUEUE) refreshCenterList();
     }
 
     @Override public void onBrowseResult(BridgeModels.BrowseResp resp) {
         if (destroyed || resp == null) return;
+        if (!isActivelyVisible()) {
+            if (resp.parentId.startsWith(BridgeModels.PREFIX_SEARCH_BROWSE)) {
+                if (!lastSearchQuery.isEmpty() && !resp.parentId.equals(
+                        BridgeModels.PREFIX_SEARCH_BROWSE + lastSearchQuery)) return;
+                pendingSearch = resp;
+                dirty |= DIRTY_SEARCH;
+            } else if (selectedPkg.isEmpty() || resp.pkg.equals(selectedPkg)) {
+                pendingBrowse = resp;
+                dirty |= DIRTY_BROWSE;
+            }
+            return;
+        }
         if (resp.parentId.startsWith(BridgeModels.PREFIX_SEARCH_BROWSE)) {
             String q = resp.parentId.substring(BridgeModels.PREFIX_SEARCH_BROWSE.length());
             if (!lastSearchQuery.isEmpty() && !q.equals(lastSearchQuery)) return;
@@ -1918,7 +1962,9 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
     @Override public void onArtLoaded(String artHash, byte[] jpeg) {
         if (destroyed || artHash == null || artHash.isEmpty() || jpeg == null || jpeg.length == 0 || artPool == null) return;
-        artPool.decodeAsync(artHash, jpeg, artDecodedCb);
+        if (!isActivelyVisible()) { dirty |= DIRTY_ART; return; }
+        if ((nowPlaying != null && artHash.equals(nowPlaying.artHash)) || visitArt(artHash, null))
+            artPool.decodeAsync(artHash, jpeg, artDecodedCb);
     }
 
     @Override public void onLyricsLoaded(BridgeModels.LyricsResp resp) {
@@ -2014,8 +2060,9 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     }
 
     private void applyCurrentLyrics() {
+        if (!isActivelyVisible()) { dirty |= DIRTY_LYRICS; return; }
         parsedLrc = (currentLyrics != null && currentLyrics.found)
-            ? LrcParser.parse(currentLyrics.syncedLrc) : Collections.<LrcParser.Line>emptyList();
+                ? LrcParser.parseCached(currentLyrics.syncedLrc) : Collections.<LrcParser.Line>emptyList();
         hasWordTimings = false;
         for (int i = 0; i < parsedLrc.size(); i++) {
             if (!parsedLrc.get(i).words.isEmpty()) { hasWordTimings = true; break; }
@@ -2168,6 +2215,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         long pos = currentPlaybackPosMs() + currentLyricsOffsetMs;
         int idx = LrcParser.activeIndex(parsedLrc, pos);
         if (idx != activeLrcIdx || forceScroll) {
+            int previous = activeLrcIdx;
             activeLrcIdx = idx;
             activeKaraokeView = null;
             if (npMiniLyric != null) {
@@ -2181,12 +2229,21 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 }
             }
             if (currentTab == TAB_LYRICS && lyricsList != null && lyricsList.getVisibility() == View.VISIBLE) {
-                lyricsAdapter.notifyDataSetChanged();
+                int first = lyricsList.getFirstVisiblePosition();
+                for (int i = 0; i < lyricsList.getChildCount(); i++) {
+                    int line = first + i;
+                    if (line >= parsedLrc.size()) break;
+                    if (line >= Math.min(previous, idx) && line <= Math.max(previous, idx) + 3)
+                        lyricsAdapter.getView(line, lyricsList.getChildAt(i), lyricsList);
+                }
                 if (idx >= 0) {
                     int h = lyricsList.getHeight();
                     int offset = h > 0 ? h / 4 : 84;
-                    if (forceScroll) lyricsList.setSelectionFromTop(idx, offset);
-                    else lyricsList.smoothScrollToPositionFromTop(idx, offset, 340);
+                    View target = lyricsList.getChildAt(idx - first);
+                    if (target == null || Math.abs(target.getTop() - offset) > Math.max(12, h / 12)) {
+                        if (forceScroll) lyricsList.setSelectionFromTop(idx, offset);
+                        else lyricsList.smoothScrollToPositionFromTop(idx, offset, 240);
+                    }
                 }
             }
         } else if (idx >= 0) {
@@ -2287,6 +2344,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
     private void refreshCenterList() {
         if (currentTab == TAB_SEARCH || currentTab == TAB_LYRICS) return;
+        if (flushing) { centerPending = true; return; }
+        if (!isActivelyVisible()) { centerPending = true; return; }
         boolean connected = service != null && service.isConnected();
         if (currentTab == TAB_BROWSE) {
             renderFilterChips();
@@ -2305,15 +2364,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             } else if (!browseError.isEmpty()) {
                 showEmpty(browseError);
             } else if (!browseSections.isEmpty()) {
-                boolean singleLongTracks = browseSections.size() == 1
-                    && BridgeModels.LAYOUT_TRACKS.equals(browseSections.get(0).layout)
-                    && browseSections.get(0).items.size() > 12;
-                if (singleLongTracks && !browseItems.isEmpty()) {
-                    showList();
-                } else {
-                    renderSectionsFeed();
-                    showSections();
-                }
+                showList();
             } else if (browseItems.isEmpty()) {
                 showEmpty("표시할 항목이 없습니다.\n[대기열] 또는 [검색] 탭을 이용해 보세요.");
             } else {
@@ -2337,8 +2388,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             }
         }
         if (currentTab == TAB_BROWSE) btnBack.setVisibility(View.VISIBLE);
-        listAdapter.notifyDataSetChanged();
-        searchAdapter.notifyDataSetChanged();
+        listAdapter.submit();
     }
 
     private int countBrowseItems() {
@@ -2352,22 +2402,15 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
     private void showEmpty(String msg) {
         listContainer.setVisibility(View.GONE);
-        sectionsScroll.setVisibility(View.GONE);
         emptyView.setText(msg);
         emptyView.setVisibility(View.VISIBLE);
     }
 
     private void showList() {
         emptyView.setVisibility(View.GONE);
-        sectionsScroll.setVisibility(View.GONE);
         listContainer.setVisibility(View.VISIBLE);
     }
 
-    private void showSections() {
-        emptyView.setVisibility(View.GONE);
-        listContainer.setVisibility(View.GONE);
-        sectionsScroll.setVisibility(View.VISIBLE);
-    }
 
     private void renderFilterChips() {
         if (filterChipBox == null) return;
@@ -2398,54 +2441,68 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         }
     }
 
-    private void renderSectionsFeed() {
-        sectionsBox.removeAllViews();
-        sectionArtTargets.clear();
-        sectionTrackTargets.clear();
-        sectionsScroll.scrollTo(0, 0);
+    // The strip keeps its full scroll range, but owns only intersecting cards.
+    private final class CardsRow extends HorizontalScrollView {
+        final FrameLayout strip;
+        BridgeModels.BrowseSection section;
+        int cardW, stride, revision = -1, first = -1, last = -1;
 
-        for (int si = 0; si < browseSections.size(); si++) {
-            BridgeModels.BrowseSection sec = browseSections.get(si);
-            if (sec.items.isEmpty()) continue;
+        CardsRow() {
+            super(BridgeStageView.this.ctx);
+            strip = new FrameLayout(ctx);
+            setHorizontalScrollBarEnabled(false);
+            setPadding(0, 0, 0, 4);
+            addView(strip, new FrameLayout.LayoutParams(1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
-            if (!sec.title.isEmpty()) {
-                TextView heading = makeText(sec.title, compact8in ? 18 : 20, palette.textMuted, true);
-                heading.setSingleLine(true);
-                heading.setEllipsize(TextUtils.TruncateAt.END);
-                sectionsBox.addView(heading, lpMatchWrap(2, si == 0 ? 0 : 14, 2, 8));
+        void bind(BridgeModels.BrowseSection next) {
+            int width = compact8in ? 160 : 192;
+            if (section != next || revision != themeRev || width != cardW) {
+                boolean reset = section != next;
+                section = next;
+                revision = themeRev;
+                cardW = width;
+                stride = cardW + (compact8in ? 10 : 12);
+                first = last = -1;
+                strip.removeAllViews();
+                ViewGroup.LayoutParams lp = strip.getLayoutParams();
+                lp.width = (next.items.size() - 1) * stride + cardW;
+                // KitKat measures horizontal children with an unspecified width.
+                strip.setMinimumWidth(lp.width);
+                strip.setLayoutParams(lp);
+                if (reset) scrollTo(0, 0);
             }
+            syncCards(getScrollX(), getWidth());
+        }
 
-            if (BridgeModels.LAYOUT_CARDS.equals(sec.layout)) {
-                HorizontalScrollView hScroll = new HorizontalScrollView(ctx);
-                hScroll.setHorizontalScrollBarEnabled(false);
-                LinearLayout row = new LinearLayout(ctx);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                int cardW = compact8in ? 160 : 192;
-                int artH = compact8in ? 120 : 144;
-                for (int i = 0; i < sec.items.size(); i++) {
-                    View card = buildVisualCard(sec.items.get(i), cardW, artH, i == 0);
-                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (i > 0) clp.leftMargin = compact8in ? 10 : 12;
-                    row.addView(card, clp);
-                }
-                hScroll.addView(row, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                sectionsBox.addView(hScroll, lpMatchWrap(0, 0, 0, 4));
-            } else {
-                LinearLayout box = new LinearLayout(ctx);
-                box.setOrientation(LinearLayout.VERTICAL);
-                box.setBackground(BridgeThemePalette.roundRect(palette.rowBg, palette.border, 1, BridgeThemePalette.RADIUS_SHARP));
-                box.setPadding(1, 1, 1, 1);
-                for (int i = 0; i < sec.items.size(); i++) {
-                    if (i > 0) {
-                        View div = new View(ctx);
-                        div.setBackgroundColor(palette.hairline);
-                        box.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-                    }
-                    box.addView(buildSectionTrackRow(sec.items.get(i)));
-                }
-                sectionsBox.addView(box, lpMatchWrap(0, 0, 0, 8));
+        @Override protected void onMeasure(int w, int h) {
+            syncCards(getScrollX(), MeasureSpec.getSize(w));
+            super.onMeasure(w, h);
+        }
+
+        @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
+            super.onScrollChanged(x, y, oldX, oldY);
+            syncCards(x, getWidth());
+        }
+
+        void syncCards(int x, int width) {
+            if (section == null || width <= 0) return;
+            int start = Math.max(0, x / stride);
+            int end = Math.min(section.items.size() - 1, (x + width - 1) / stride);
+            if (start == first && end == last) return;
+            for (int i = strip.getChildCount() - 1; i >= 0; i--) {
+                int index = ((FrameLayout.LayoutParams) strip.getChildAt(i).getLayoutParams()).leftMargin / stride;
+                if (index < start || index > end) strip.removeViewAt(i);
             }
+            for (int i = start; i <= end; i++) {
+                if (i >= first && i <= last) continue;
+                View card = buildVisualCard(section.items.get(i), cardW, compact8in ? 120 : 144, i == 0);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.leftMargin = i * stride;
+                strip.addView(card, i - start, lp);
+            }
+            first = start;
+            last = end;
         }
     }
 
@@ -2475,8 +2532,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             glyph.setVisibility(View.GONE);
         } else {
             img.setVisibility(View.GONE);
-            if (!item.artHash.isEmpty()) sectionArtTargets.add(new ArtTarget(item.artHash, img, glyph));
         }
+        card.setTag(new ArtTarget(item.artHash, img, glyph));
         artBox.addView(img, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -2509,82 +2566,6 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         return card;
     }
 
-    private View buildSectionTrackRow(final BridgeModels.BrowseItem item) {
-        boolean folder = item.browsable && !item.playable;
-        boolean active = isItemPlaying(item);
-
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(compact8in ? 12 : 16, 0, compact8in ? 12 : 16, 0);
-        row.setMinimumHeight(compact8in ? 68 : 76);
-        row.setBackground(BridgeThemePalette.touchRow(active ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
-
-        int thumb = compact8in ? 46 : 52;
-        FrameLayout artBox = new FrameLayout(ctx);
-        artBox.setBackground(BridgeThemePalette.roundRect(palette.btnBg, palette.border, 1, 3f));
-        BridgeThemePalette.FallbackGlyphView glyph = new BridgeThemePalette.FallbackGlyphView(
-            ctx,
-            folder ? BridgeThemePalette.FallbackGlyphView.GLYPH_FOLDER : BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC,
-            folder ? palette.accent : palette.textDim);
-        artBox.addView(glyph, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        ImageView img = new ImageView(ctx);
-        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap bmp = lookupOrRequestArt(item.artHash);
-        if (bmp != null) {
-            img.setImageBitmap(bmp);
-            img.setVisibility(View.VISIBLE);
-            glyph.setVisibility(View.GONE);
-        } else {
-            img.setVisibility(View.GONE);
-            if (!item.artHash.isEmpty()) sectionArtTargets.add(new ArtTarget(item.artHash, img, glyph));
-        }
-        artBox.addView(img, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(thumb, thumb);
-        alp.rightMargin = 14;
-        row.addView(artBox, alp);
-
-        TextView title = makeText(item.title.isEmpty() ? "(이름 없음)" : item.title, compact8in ? 20 : 23,
-            active ? palette.accentText : palette.textPrimary, true);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView sub = null;
-        if (!item.subtitle.isEmpty()) {
-            sub = makeText(item.subtitle, compact8in ? 16 : 18, palette.textMuted, false);
-            sub.setSingleLine(true);
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            sub.setMaxWidth(compact8in ? 160 : 280);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            slp.leftMargin = 12;
-            row.addView(sub, slp);
-        }
-
-        String defTrail = folder ? "›" : (item.durationMs > 0 ? BridgeThemePalette.formatDuration(item.durationMs) : "");
-        TextView trail = makeText(defTrail, compact8in ? 16 : 18, palette.textDim, false);
-        trail.setVisibility(active ? View.GONE : View.VISIBLE);
-        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trLp.leftMargin = 14;
-        row.addView(trail, trLp);
-
-        BridgeThemePalette.EqBarsView eq = new BridgeThemePalette.EqBarsView(ctx, palette.accent);
-        eq.setVisibility(active ? View.VISIBLE : View.GONE);
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(18, 17);
-        elp.leftMargin = 14;
-        row.addView(eq, elp);
-
-        sectionTrackTargets.add(new TrackRowTarget(item, row, title, sub, trail, eq, defTrail));
-        row.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View v) { onBrowseItemTapped(item); }
-        });
-        return row;
-    }
 
     private void onBrowseItemTapped(BridgeModels.BrowseItem item) {
         if (service == null || !service.isConnected()) {
@@ -2615,20 +2596,72 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         return qe.artist.contains(nowPlaying.artist) || nowPlaying.artist.contains(qe.artist);
     }
 
-    private void refreshSectionPlayingHighlights() {
-        for (int i = 0; i < sectionTrackTargets.size(); i++) {
-            TrackRowTarget t = sectionTrackTargets.get(i);
-            boolean active = isItemPlaying(t.item);
-            t.root.setBackground(BridgeThemePalette.touchRow(active ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
-            t.title.setTextColor(active ? palette.accentText : palette.textPrimary);
-            t.title.setTypeface(BridgeThemePalette.font(ctx, active), Typeface.NORMAL);
-            if (t.sub != null) t.sub.setTextColor(palette.textMuted);
-            t.trailing.setText(t.defaultTrailing);
-            t.trailing.setTextColor(palette.textDim);
-            t.trailing.setVisibility(active ? View.GONE : View.VISIBLE);
-            t.eq.setColor(palette.accent);
-            t.eq.setVisibility(active ? View.VISIBLE : View.GONE);
+    private final android.widget.AbsListView.RecyclerListener coverRecycler =
+            new android.widget.AbsListView.RecyclerListener() {
+        @Override public void onMovedToScrapHeap(View view) {
+            if (view.getTag() instanceof RowHolder) {
+                RowHolder h = (RowHolder) view.getTag();
+                h.art.setImageDrawable(null);
+                h.boundArtHash = null;
+            } else if (view instanceof CardsRow) {
+                CardsRow row = (CardsRow) view;
+                row.strip.removeAllViews();
+                row.first = row.last = -1;
+            }
         }
+    };
+
+    private ListView visibleRows() {
+        if (currentTab == TAB_SEARCH) return searchList;
+        return currentTab == TAB_LYRICS || listContainer.getVisibility() != View.VISIBLE ? null : mainList;
+    }
+
+    private void refreshHighlights() {
+        ListView list = visibleRows();
+        if (list == null) return;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            Object tag = list.getChildAt(i).getTag();
+            if (!(tag instanceof RowHolder)) continue;
+            RowHolder h = (RowHolder) tag;
+            boolean active = h.item instanceof BridgeModels.BrowseItem
+                    ? isItemPlaying((BridgeModels.BrowseItem) h.item)
+                    : isQueueEntryPlaying((BridgeModels.QueueEntry) h.item);
+            listAdapter.styleRow(h, active);
+        }
+    }
+
+    // Null hash retries missing covers after resume. Null bitmap probes a received hash.
+    private boolean visitArt(String hash, Bitmap bmp) {
+        ListView list = visibleRows();
+        if (list == null || list.getVisibility() != View.VISIBLE) return false;
+        boolean found = false;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (child instanceof CardsRow) {
+                FrameLayout strip = ((CardsRow) child).strip;
+                for (int j = 0; j < strip.getChildCount(); j++) {
+                    ArtTarget t = (ArtTarget) strip.getChildAt(j).getTag();
+                    found |= updateCover(t.hash, t.img, t.fallback, hash, bmp);
+                }
+            } else if (child.getTag() instanceof RowHolder) {
+                RowHolder h = (RowHolder) child.getTag();
+                found |= updateCover(h.boundArtHash, h.art, h.glyph, hash, bmp);
+            }
+        }
+        return found;
+    }
+
+    private boolean updateCover(String boundHash, ImageView img, View fallback, String hash, Bitmap bmp) {
+        if (hash == null) {
+            if (img.getVisibility() == View.VISIBLE) return false;
+            bmp = lookupOrRequestArt(boundHash);
+        } else if (!hash.equals(boundHash)) return false;
+        if (bmp != null) {
+            img.setImageBitmap(bmp);
+            img.setVisibility(View.VISIBLE);
+            fallback.setVisibility(View.GONE);
+        }
+        return true;
     }
 
     private void bindHeroArt(String hash) {
@@ -2638,6 +2671,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             heroArtImg.setVisibility(View.VISIBLE);
             heroArtFallback.setVisibility(View.GONE);
         } else {
+            heroArtImg.setImageDrawable(null);
             heroArtImg.setVisibility(View.GONE);
             heroArtFallback.setVisibility(View.VISIBLE);
         }
@@ -2645,6 +2679,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
     private Bitmap lookupOrRequestArt(String hash) {
         if (hash == null || hash.isEmpty() || artPool == null) return null;
+        if (!isActivelyVisible()) { dirty |= DIRTY_ART; return null; }
         Bitmap cached = artPool.getCached(hash);
         if (cached != null) return cached;
         if (service != null) {
@@ -2664,16 +2699,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             heroArtImg.setVisibility(View.VISIBLE);
             heroArtFallback.setVisibility(View.GONE);
         }
-        for (int i = 0; i < sectionArtTargets.size(); i++) {
-            ArtTarget t = sectionArtTargets.get(i);
-            if (artHash.equals(t.hash)) {
-                t.img.setImageBitmap(bmp);
-                t.img.setVisibility(View.VISIBLE);
-                t.fallback.setVisibility(View.GONE);
-            }
-        }
-        listAdapter.notifyDataSetChanged();
-        searchAdapter.notifyDataSetChanged();
+        visitArt(artHash, bmp);
     }
 
     private void updateSeekProgress() {
@@ -2705,13 +2731,25 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     private void scheduleProgressTick() {
         ui.removeCallbacks(progressTick);
         if (!isActivelyVisible()) return;
-        if (nowPlaying != null && nowPlaying.playing) {
-            long delay;
-            if (hasWordTimings && !parsedLrc.isEmpty()) delay = 33L;
-            else if (!parsedLrc.isEmpty()) delay = 250L;
-            else delay = 1000L;
-            ui.postDelayed(progressTick, delay);
+        if (nowPlaying == null || !nowPlaying.playing) return;
+        long raw = currentPlaybackPosMs();
+        long delay = 1000L - raw % 1000L;
+        if (!parsedLrc.isEmpty()) {
+            long pos = raw + currentLyricsOffsetMs;
+            int idx = LrcParser.activeIndex(parsedLrc, pos);
+            if (idx + 1 < parsedLrc.size())
+                delay = Math.min(delay, parsedLrc.get(idx + 1).timeMs - pos);
+            if (idx >= 0 && hasWordTimings) {
+                List<LrcParser.Word> words = parsedLrc.get(idx).words;
+                for (int i = 0; i < words.size(); i++) {
+                    LrcParser.Word word = words.get(i);
+                    if (pos > word.endMs + BridgeKaraokeView.SETTLE_MS) continue;
+                    delay = Math.min(delay, pos >= word.startMs ? 33L : word.startMs - pos);
+                    break;
+                }
+            }
         }
+        ui.postDelayed(progressTick, Math.max(16L, delay));
     }
 
     private void showToast(String msg) {
@@ -2810,6 +2848,10 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     // ── Adapters ──────────────────────────────────────────────────────────────
 
     private static final class RowHolder {
+        Object item;
+        String boundArtHash;
+        boolean cachedBgActive;
+        int cachedThemeRev = -1;
         LinearLayout root;
         FrameLayout artBox;
         ImageView art;
@@ -2821,19 +2863,58 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     }
 
     private final class CenterListAdapter extends BaseAdapter {
-        @Override public int getCount() {
-            if (currentTab == TAB_BROWSE) return browseItems.size();
-            if (currentTab == TAB_QUEUE) return queueList == null ? 0 : queueList.items.size();
-            return 0;
+        private static final int TYPE_SECTION_HEADER = 0, TYPE_CARDS_ROW = 1, TYPE_TRACK_ROW = 2;
+        // Stable snapshot while hidden callbacks update the source models.
+        private final ArrayList<Object> rows = new ArrayList<>();
+
+        void submit() {
+            rows.clear();
+            if (currentTab == TAB_QUEUE) {
+                if (queueList != null) rows.addAll(queueList.items);
+            } else if (browseSections.isEmpty()) {
+                rows.addAll(browseItems);
+            } else {
+                for (BridgeModels.BrowseSection section : browseSections) {
+                    if (section.items.isEmpty()) continue;
+                    if (!section.title.isEmpty()) rows.add(section.title);
+                    if (BridgeModels.LAYOUT_CARDS.equals(section.layout)) rows.add(section);
+                    else rows.addAll(section.items);
+                }
+            }
+            notifyDataSetChanged();
         }
 
-        @Override public Object getItem(int position) {
-            return currentTab == TAB_BROWSE ? browseItems.get(position) : queueList.items.get(position);
+        @Override public int getCount() { return rows.size(); }
+        @Override public Object getItem(int position) { return rows.get(position); }
+        @Override public int getViewTypeCount() { return 3; }
+        @Override public int getItemViewType(int position) {
+            Object item = getItem(position);
+            if (item instanceof String) return TYPE_SECTION_HEADER;
+            return item instanceof BridgeModels.BrowseSection ? TYPE_CARDS_ROW : TYPE_TRACK_ROW;
         }
+        @Override public boolean areAllItemsEnabled() { return false; }
+        @Override public boolean isEnabled(int position) { return getItemViewType(position) == TYPE_TRACK_ROW; }
 
         @Override public long getItemId(int position) { return position; }
 
         @Override public View getView(int position, View convertView, ViewGroup parent) {
+            Object entry = getItem(position);
+            int type = getItemViewType(position);
+            if (type == TYPE_SECTION_HEADER) {
+                TextView heading = convertView == null
+                        ? makeText("", compact8in ? 18 : 20, palette.textMuted, true) : (TextView) convertView;
+                heading.setText((String) entry);
+                heading.setTextColor(palette.textMuted);
+                heading.setSingleLine(true);
+                heading.setEllipsize(TextUtils.TruncateAt.END);
+                heading.setPadding(2, position == 0 ? 0 : 14, 2, 8);
+                return heading;
+            }
+            if (type == TYPE_CARDS_ROW) {
+                CardsRow cards = convertView == null ? new CardsRow() : (CardsRow) convertView;
+                cards.bind((BridgeModels.BrowseSection) entry);
+                return cards;
+            }
             RowHolder h;
             if (convertView == null) {
                 h = createRow();
@@ -2843,14 +2924,15 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 h = (RowHolder) convertView.getTag();
             }
 
-            if (currentTab == TAB_BROWSE) {
-                BridgeModels.BrowseItem item = browseItems.get(position);
+            h.item = entry;
+            if (entry instanceof BridgeModels.BrowseItem) {
+                BridgeModels.BrowseItem item = (BridgeModels.BrowseItem) entry;
                 boolean folder = item.browsable && !item.playable;
                 bindRow(h, item.title, item.subtitle, item.artHash, folder,
                     folder ? "›" : (item.durationMs > 0 ? BridgeThemePalette.formatDuration(item.durationMs) : ""),
                     isItemPlaying(item));
             } else {
-                BridgeModels.QueueEntry qe = queueList.items.get(position);
+                BridgeModels.QueueEntry qe = (BridgeModels.QueueEntry) entry;
                 bindRow(h, qe.title, qe.artist, qe.artHash, false,
                     qe.durationMs > 0 ? BridgeThemePalette.formatDuration(qe.durationMs) : "",
                     isQueueEntryPlaying(qe));
@@ -2911,19 +2993,12 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
         private void bindRow(RowHolder h, String title, String sub, String artHash,
                 boolean folder, String trailing, boolean active) {
-            h.root.setBackground(BridgeThemePalette.touchRow(active ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
-            h.artBox.setBackground(BridgeThemePalette.roundRect(palette.btnBg, palette.border, 1, 3f));
+            h.boundArtHash = artHash;
+            styleRow(h, active);
             h.title.setText(title.isEmpty() ? "(이름 없음)" : title);
-            h.title.setTextColor(active ? palette.accentText : palette.textPrimary);
-            h.title.setTypeface(BridgeThemePalette.font(ctx, active), Typeface.NORMAL);
             h.sub.setText(sub);
-            h.sub.setTextColor(palette.textMuted);
             h.sub.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
             h.trailing.setText(trailing);
-            h.trailing.setTextColor(palette.textDim);
-            h.trailing.setVisibility(active ? View.GONE : View.VISIBLE);
-            h.eq.setColor(palette.accent);
-            h.eq.setVisibility(active ? View.VISIBLE : View.GONE);
 
             Bitmap bmp = lookupOrRequestArt(artHash);
             if (bmp != null) {
@@ -2931,12 +3006,30 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 h.art.setVisibility(View.VISIBLE);
                 h.glyph.setVisibility(View.GONE);
             } else {
+                h.art.setImageDrawable(null);
                 h.art.setVisibility(View.GONE);
                 h.glyph.setGlyph(
                     folder ? BridgeThemePalette.FallbackGlyphView.GLYPH_FOLDER : BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC,
                     folder ? palette.accent : palette.textDim);
                 h.glyph.setVisibility(View.VISIBLE);
             }
+        }
+
+        private void styleRow(RowHolder h, boolean active) {
+            if (h.cachedThemeRev == themeRev && h.cachedBgActive == active) return;
+            if (h.cachedThemeRev != themeRev) {
+                h.artBox.setBackground(BridgeThemePalette.roundRect(palette.btnBg, palette.border, 1, 3f));
+                h.sub.setTextColor(palette.textMuted);
+                h.trailing.setTextColor(palette.textDim);
+                h.eq.setColor(palette.accent);
+            }
+            h.cachedThemeRev = themeRev;
+            h.cachedBgActive = active;
+            h.root.setBackground(BridgeThemePalette.touchRow(active ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
+            h.title.setTextColor(active ? palette.accentText : palette.textPrimary);
+            h.title.setTypeface(BridgeThemePalette.font(ctx, active), Typeface.NORMAL);
+            h.trailing.setVisibility(active ? View.GONE : View.VISIBLE);
+            h.eq.setVisibility(active ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -2997,6 +3090,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 h = (RowHolder) convertView.getTag();
             }
             BridgeModels.BrowseItem item = searchResults.get(position);
+            h.item = item;
             boolean folder = item.browsable && !item.playable;
             String trail = folder ? "›" : (item.durationMs > 0 ? BridgeThemePalette.formatDuration(item.durationMs) : "");
             listAdapter.bindRow(h, item.title, item.subtitle, item.artHash, folder, trail, isItemPlaying(item));

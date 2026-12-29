@@ -17401,10 +17401,11 @@ button.detail-settings-row.switch-row .stock-row-note {
     }
     return list.join(',');
   }
-  var bridgeStageLastSig = '';
+  var bridgeStageLastSig = '', lastBridgeStageInPage = true;   // 처음 한 번은 꼭 보낸다(웹만 다시 뜨면 네이티브 화면이 남아 있을 수 있음)
   function syncBridgeStage() {
     if (!inVehicle || !window.K8Host || !window.K8Host.setBridgeStageState) return;
     var inPage = state.page === 'mediabridge';
+    if (!inPage && !lastBridgeStageInPage) return;   // 1.0.223: 다른 페이지에서는 크기 측정도 하지 않는다
     var qcHidden = !!(qcDrawer && qcDrawer.hidden);
     var scOpen = typeof shortcutManagerOpen === 'function' && shortcutManagerOpen();
     var visible = !!(inPage && qcHidden && !sheetOpen && !tpmsModalOpen && !mediaBarEditorOpen && !viewAnim && !scOpen);
@@ -17423,6 +17424,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     bridgeStageLastSig = sig;
     try {
       window.K8Host.setBridgeStageState(inPage, visible, season, dayTone, bgMode, topF, botF);
+      lastBridgeStageInPage = inPage;
     } catch (ignoredBridgeStage) {}
   }
   function syncNativeDeckState() {
