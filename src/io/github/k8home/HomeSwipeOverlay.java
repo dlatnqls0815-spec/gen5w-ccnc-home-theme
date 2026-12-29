@@ -46,6 +46,9 @@ final class HomeSwipeOverlay {
     private static final long BLEND_MS = 170L;
     private static final long HOME_REFRESH_IDLE_MS = 1500L;
     private static final long HOME_REFRESH_GAP_MS = 15000L;
+    /** 곡·표지처럼 내용이 바뀐 때의 대기·간격(분만 바뀐 때보다 짧게: 옛 곡이 보이다 바뀌지 않게). */
+    private static final long HOME_CONTENT_IDLE_MS = 1000L;
+    private static final long HOME_CONTENT_GAP_MS = 2500L;
     private static final long TAP_REPLAY_MAX_MS = 650L;
     private static final float SLOP_DP = 7f;
     private static final float COMMIT_RATIO = 0.14f;
@@ -101,6 +104,7 @@ final class HomeSwipeOverlay {
     private long blendStartMs;
     private Bitmap blendFrom;
     private boolean homeStale;
+    private boolean homeContentStale;
     private long lastHomeRefreshAt;
 
     // Continuous carousel state: scrollX = pageIndex * deckW
@@ -257,6 +261,10 @@ final class HomeSwipeOverlay {
                 if (pages.contains(scope) && !peekQueue.contains(scope)) {
                     peekQueue.add(scope);
                 }
+            } else {
+                // 바로 그 쪽을 찍는 중에 바뀜: 버리면 옛 곡이 다음 변화 때까지 남는다 → 끝나고 한 번 더 찍는다.
+                dirtyPages.add(scope);
+                if ("home".equals(scope)) homeStale = homeContentStale = true;
             }
             return;
         }
@@ -264,7 +272,7 @@ final class HomeSwipeOverlay {
         if (canSwipe && !isActive() && host.isActivityActive() && scope.equals(currentPage)) {
             scheduleCapture(currentPage, 200L, !bootPrewarmDone);
         } else if ("home".equals(scope)) {
-            homeStale = true;
+            homeStale = homeContentStale = true;
             scheduleHomeRefresh();
         }
     }
@@ -273,14 +281,18 @@ final class HomeSwipeOverlay {
     private void scheduleHomeRefresh() {
         ui.removeCallbacks(homeRefreshTask);
         if (!homeStale || !canSwipe || !bootPrewarmDone || "home".equals(currentPage)) return;
-        long wait = lastHomeRefreshAt + HOME_REFRESH_GAP_MS - SystemClock.uptimeMillis();
-        ui.postDelayed(homeRefreshTask, Math.max(HOME_REFRESH_IDLE_MS, wait));
+        long wait = lastHomeRefreshAt + (homeContentStale ? HOME_CONTENT_GAP_MS : HOME_REFRESH_GAP_MS) - SystemClock.uptimeMillis();
+        ui.postDelayed(homeRefreshTask, Math.max(homeContentStale ? HOME_CONTENT_IDLE_MS : HOME_REFRESH_IDLE_MS, wait));
     }
 
     private final Runnable homeRefreshTask = new Runnable() {
         @Override public void run() {
             if (!homeStale || !canSwipe || !bootPrewarmDone || "home".equals(currentPage) || !pages.contains("home")
-                    || isActive() || peeking || !host.isActivityActive() || host.isTouching()) return;
+                    || isActive() || peeking || !host.isActivityActive()) return;
+            if (host.isTouching()) {   // 손을 뗀 뒤 다시
+                ui.postDelayed(this, HOME_REFRESH_IDLE_MS);
+                return;
+            }
             if (!capturePageNow(currentPage)) return;
             Bitmap c = cache.get(currentPage);
             if (c == null) return;
@@ -293,6 +305,7 @@ final class HomeSwipeOverlay {
 
     void onResume() {
         ensureReady(750L);
+        scheduleHomeRefresh();   // 내비 등에 가 있는 동안 바뀐 것
     }
 
     /**
@@ -946,7 +959,7 @@ final class HomeSwipeOverlay {
             }
             cache.put(key, bmp);
             dirtyPages.remove(page);
-            if ("home".equals(page)) homeStale = false;
+            if ("home".equals(page)) homeStale = homeContentStale = false;
             if (prev != null && prev != bmp) {
                 if (isActive() || peeking) deferredRecycle.add(prev);
                 else keepSpare(prev);
@@ -1102,6 +1115,7 @@ final class HomeSwipeOverlay {
                 scheduleCapture(currentPage, 180L, false);
             }
         }
+        scheduleHomeRefresh();
     }
 
     private final Runnable peekTimeout = new Runnable() {

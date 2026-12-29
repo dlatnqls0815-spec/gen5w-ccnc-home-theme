@@ -3,6 +3,7 @@
 //            액자 사진을 시험 사진(--photo 파일의 data URL)으로 바꾸고 끝나면 원래 설정으로 되돌린다.
 //  --soak N: 홈↔대기화면↔앱 목록을 여러 속도로 N바퀴 넘기며 프레임 간격·오류·메모리·죽음을 센다.
 // --soak 에 --load 16 을 붙이면 화면이 바쁠 때의 놓침을 본다. --mix N --seed S [--popups --lab --slow], --early, --tap, --navi N
+//  --fresh : 대기 화면·앱 목록에 있을 때 곡·표지가 바뀐 뒤 홈으로 넘기면 도착 순간 새 내용이 보이는지 본다(1.0.216~).
 // 사용: K8_EMU_SERIAL=emulator-5584 K8_EMU_CDP_PORT=9344 node tools/emu_home_swipe.cjs [--apk <apk>] [--photo <txt>] [--shots] [--soak 5] [--out <폴더>]
 'use strict';
 const fs = require('fs');
@@ -249,6 +250,31 @@ async function early() {
         console.log(`${name}: 도착=${now} 웹 화면 간격 최대 ${Math.max(0, ...gap)}ms, ${gap.length}장`);
       }
       console.log((sh('logcat -d -s K8Perf:I').match(/swipe to=.*/g) || []).slice(-4).join('\n'));
+    }
+    if (has('--fresh')) {
+      // 표지를 단색으로 바꿔, 도착한 장(지도 카드 아래 글자 자리가 마지막 모습과 같은 장)의 표지 색을 본다.
+      const px = (b, x, y) => { const o = 12 + (y * 1920 + x) * 4; return [b[o], b[o + 1], b[o + 2]]; };
+      const near = (a, b, d) => a.every((v, i) => Math.abs(v - b[i]) <= d);
+      for (const [name, pg, dir, color, rgb] of [['f1-대기화면', 'standby', -1, '#e02020', [224, 32, 32]], ['f2-앱목록', 'apps1', 1, '#2040ff', [32, 64, 255]], ['f3-대기화면', 'standby', -1, '#20c040', [32, 192, 64]]]) {
+        await evaluate('K8Home.showPage("' + pg + '"),1'); await sleep(4500);
+        sh('am startservice -n ' + PKG + '/.NavBarService -a ' + PKG + '.action.EMU_MEDIA --es stock com.hkmc.dipoaudio.widgetupdate --es title ' + pg + Date.now() % 1000 + ' --es artist A');
+        await evaluate('(function(){var c=document.createElement("canvas");c.width=c.height=300;var x=c.getContext("2d");x.fillStyle="' + color + '";x.fillRect(0,0,300,300);K8Home.coverArtChanged(c.toDataURL("image/png"));return 1;})()');
+        await sleep(3500);
+        await shots(name, dir, 200, 14);
+        const read = i => fs.readFileSync(path.join(out, name, 'sw_' + i + '.raw'));
+        const end = read(99);
+        let land = 0, old = 0;
+        for (let i = 10; i < 24; i++) {
+          const b = read(i);
+          let same = true;
+          for (let x = 60; x < 140 && same; x += 3) for (let y = 495; y < 535 && same; y += 4) same = near(px(b, x, y), px(end, x, y), 40);
+          if (!same) continue;
+          land++;
+          if (!near(px(b, 1150, 280), rgb, 30)) old++;
+        }
+        console.log(`${name}: 도착한 장 ${land}, 옛 표지 ${old}, 마지막 표지 ${px(end, 1150, 280)}`);
+        if (!land || old || !near(px(end, 1150, 280), rgb, 30)) bad = 1;
+      }
     }
     if (has('--shots')) {
       await shots('1-홈에서-대기화면', 1, 1600, 16);

@@ -9584,6 +9584,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (sheetOpen) renderSheet();
     lastMediaCardKey = '';
     if (state.page === 'home') drawMediaCardCanvas();
+    else if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('home');   // 다른 쪽에 있을 때 온 표지도 넘김용 그림에 담는다
     if (state.page === 'media') drawAlbumArt(document.getElementById('detail-album-canvas'));
     if (isDetailPage(state.page) || isCcncPage(state.page)) drawAlbumArt(document.getElementById('bb-thumb-canvas'));
   }
@@ -12463,9 +12464,12 @@ button.detail-settings-row.switch-row .stock-row-note {
     while (src && src.firstChild) svg.appendChild(src.firstChild);
   }
   function renderHomePlayButton() {
-    setSvgShapes(document.getElementById('home-play-ico'), state.playing
+    var ico = document.getElementById('home-play-ico');
+    var before = ico && ico.__k8Shapes;
+    setSvgShapes(ico, state.playing
       ? '<rect x="5.15" y="3.7" width="3.4" height="16.6" rx=".6"/><rect x="15.45" y="3.7" width="3.4" height="16.6" rx=".6"/>'
       : '<path d="M8 5.2 19 12 8 18.8z"/>');
+    if (before && before !== ico.__k8Shapes && typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('home');
   }
 
   function renderMediaPlayButtons() {
@@ -18290,9 +18294,9 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (state.page === 'settings' && settingsSection === 'devices') updateControlLabels();
       } else if (state.page === 'music' || state.page === 'mediahub') {
         renderBottomBar(); renderCcncScreen();
-      } else if (!isAppsPage(state.page)) {
-        updateHomeMediaText();
-        statusesWhenIdle();
+      } else {
+        updateHomeMediaText();   // 앱 목록에서도: 안 고치면 홈으로 넘길 때 옛 곡이 보이다 바뀐다
+        if (!isAppsPage(state.page)) statusesWhenIdle();
       }
     },
     controlsChanged: function (volume, maxVolume, bluetooth) {
