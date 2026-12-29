@@ -614,6 +614,49 @@ final class HomeSwipeOverlay {
         scheduleAnimFrame();
     }
 
+    /**
+     * 점·버튼·홈 키로 넘길 때도 손으로 밀 때와 같은 그림으로 넘긴다(웹 화면이 직접 밀면 한 장에 0.3~0.4초씩 걸렸다).
+     * 준비된 그림이 없으면 false: 부른 쪽이 예전 방식으로 넘긴다.
+     */
+    boolean slideTo(String page) {
+        if (dragging || tracking || !canSwipe || deckW <= 64 || deckH <= 64 || !host.isActivityActive()) return false;
+        if (blending) endBlend();
+        int to = pages.indexOf(page);
+        boolean running = settling || graceWaiting || waitingSnap;
+        int from = running ? clampIdx(Math.round(scrollX / (float) deckW)) : pages.indexOf(currentPage);
+        if (to < 0 || from < 0 || (!running && to == from)) return false;
+        if (peeking) abortPeek("slide");
+        cancelScheduledCapture();
+        for (int i = Math.min(from, to); i <= Math.max(from, to); i++) if (getValidBitmap(pages.get(i)) == null) return false;
+        if (!running) {
+            if (dirtyPages.contains(currentPage) || ("home".equals(currentPage) && homeStale)) capturePageNow(currentPage);
+            Bitmap cur = getValidBitmap(currentPage);
+            if (cur == null) return false;
+            if ("home".equals(currentPage)) blitLiveMap2dInto(cur);
+            scrollX = from * (float) deckW;
+            enterClean = !STANDBY.equals(currentPage);
+            host.onNativeSwipeStarted();
+        }
+        stopAnimation();
+        ui.removeCallbacks(commitGraceTask);
+        ui.removeCallbacks(snapFallback);
+        clearPendingTap();
+        graceWaiting = false;
+        waitingSnap = false;
+        dragAnchorIdx = from;
+        targetIdx = to;
+        currentPage = page;
+        settling = true;
+        if (inCoverZone() || STANDBY.equals(page)) showCover(); else showOverlay();
+        redraw();
+        animFrom = scrollX;
+        animTo = to * (float) deckW;
+        animStartMs = SystemClock.uptimeMillis();
+        animDurationMs = Math.min(420L, 300L + 60L * Math.max(0, Math.abs(to - from) - 1));
+        scheduleAnimFrame();
+        return true;
+    }
+
     private void onSettleAnimEnd() {
         settling = false;
         if (currentPage.equals(webCommittedPage)) {

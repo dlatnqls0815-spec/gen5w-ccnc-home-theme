@@ -159,6 +159,61 @@ async function shots(name, dir, ms, n) {
       console.log('NAVI ' + JSON.stringify({ rounds: navi, lost: lostN, backMs: [back[0], back[back.length >> 1], back[back.length - 1]], jsErr: err, crash, alive }));
       if (lostN || crash || !alive || err.length) bad = 1;
     }
+    // --mix N : 밀기·점 누르기·내비 왕복·홈 키를 쉬지 않고 섞는다(홈에서 뒤로 키는 테마가 닫히는 원래 동작이라 뺀다). 묶음마다 덮개가 남았는지, 화면이 살아 있는지 본다.
+    const mix = Number(opt('--mix', '0'));
+    if (mix) {
+      let seed = Number(opt('--seed', '7'));
+      const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+      let stuck = 0, dead = 0, crashes = 0;
+      const seen = [], at = {};
+      for (let r = 0; r < mix; r++) {
+        const acts = [];
+        for (let k = 0; k < 5; k++) {
+          const c = rnd(6);
+          if (c < 3) acts.push(swipe(rnd(2) ? 1 : -1, [60, 120, 250, 500][rnd(4)]));
+          else if (c === 3) acts.push('am start -n ' + PKG + '/.EmuNaviActivity >/dev/null 2>&1; sleep 0.' + rnd(8) + '; input swipe 1300 300 700 300 120; am start -n ' + PKG + '/com.android.launcher3.view.Launcher >/dev/null 2>&1');
+          else if (c === 4) acts.push('input tap ' + [895, 939, 985, 1025][rnd(4)] + ' 708');
+          else acts.push('am start -n ' + PKG + '/com.android.launcher3.view.Launcher >/dev/null 2>&1');
+          if (rnd(3) === 0) acts.push('sleep 0.' + (1 + rnd(4)));
+        }
+        const cmd = acts.map(a => '{ ' + a + '; }').join(rnd(2) ? '; ' : ' & ') + '; wait';
+        sh(cmd + '; sleep 1; am start -n ' + PKG + '/com.android.launcher3.view.Launcher >/dev/null 2>&1');
+        await sleep(1500);
+        const covers = () => sh('dumpsys window windows').split(/(?=  Window #)/).filter(v => /K8HomeSwipe/.test(v.split('\n')[0]) && /mViewVisibility=0x0 /.test(v)).length;
+        let shown = covers();
+        for (let i = 0; i < 6 && shown; i++) { await sleep(500); shown = covers(); }   // 다음 넘김용 그림을 찍는 동안은 잠깐 켜져 있다
+        for (const l of sh('logcat -d -s K8Perf:I').match(/swipe to=.*/g) || []) seen.push(+(/maxMs=([\d.]+)/.exec(l)[1]));
+        crashes += (sh('logcat -d -v brief').match(/FATAL EXCEPTION|ANR in io\.github\.k8home/g) || []).length;
+        sh('logcat -c');
+        const p = await page() || await evaluate('(function(){var s=document.querySelector(".shell");return s?"다른 화면:"+(s.getAttribute("data-page")||s.className).slice(0,60):"";})()');
+        if (shown) { stuck++; console.log(`  #${r} 덮개가 남음(${p}): ${cmd}`); }
+        at[p] = (at[p] || 0) + 1;
+        if (!p) dead++;
+        if (!/^(home|standby|apps\d)$/.test(p)) { await evaluate('K8Home.showPage("home"),1'); await sleep(500); }
+      }
+      const err = await evaluate('window.__emuErr') || ['웹 화면이 새로 만들어짐'];
+      seen.sort((x, y) => x - y);
+      console.log('MIX ' + JSON.stringify({ rounds: mix, stuck, unknown: dead, landed: at, swipes: seen.length, medianMax: seen[seen.length >> 1], worst: seen[seen.length - 1], jsErr: err, crash: crashes }));
+      if (stuck || dead || crashes || err.length) bad = 1;
+    }
+    // --tap : 쪽 표시(점)를 눌러 넘길 때를 연속으로 찍고, 화면 스레드가 그린 간격을 잰다.
+    if (has('--tap')) {
+      for (const [name, to] of [['t1-점-대기화면', 'standby'], ['t2-점-홈', 'home'], ['t3-점-앱2', 'apps2'], ['t4-점-홈', 'home']]) {
+        sh('rm -f /data/local/tmp/sw_*');
+        const cap = cp.spawn(ADB, ['-s', SERIAL, 'shell', 'i=10; while [ $i -lt 26 ]; do screencap /data/local/tmp/sw_$i; i=$((i+1)); done']);
+        const done = new Promise(ok => cap.on('close', ok));
+        await sleep(150);
+        await evaluate(`(function(){var a=window.__gap=[],l=0,e=Date.now()+900;(function f(){var n=Date.now();if(l)a.push(n-l);l=n;if(n<e)requestAnimationFrame(f);})();document.querySelector('.home-pager [data-page="${to}"]').click();return 1;})()`);
+        await done; await sleep(900);
+        sh('screencap /data/local/tmp/sw_99');
+        pull(name);
+        const now = await page();
+        const gap = await evaluate('window.__gap');
+        if (now !== to) bad = 1;
+        console.log(`${name}: 도착=${now} 웹 화면 간격 최대 ${Math.max(0, ...gap)}ms, ${gap.length}장`);
+      }
+      console.log((sh('logcat -d -s K8Perf:I').match(/swipe to=.*/g) || []).slice(-4).join('\n'));
+    }
     if (has('--shots')) {
       await shots('1-홈에서-대기화면', 1, 1600, 16);
       await shots('2-대기화면에서-홈', -1, 1600, 16);

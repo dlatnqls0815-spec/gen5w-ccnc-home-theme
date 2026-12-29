@@ -4245,6 +4245,17 @@ public class HomeActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void slideDeckPage(final String page) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed() || web == null) return;
+                    if (homeSwipe != null && homeSwipe.slideTo(page)) return;
+                    web.evaluateJavascript("window.K8Home && K8Home.slideDeckInWeb && K8Home.slideDeckInWeb("
+                        + javascriptString(page) + ")", null);
+                }
+            });
+        }
+
         @JavascriptInterface public void deckPageSnapped(final int seq) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {

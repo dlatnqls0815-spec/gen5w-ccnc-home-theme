@@ -16647,8 +16647,14 @@ button.detail-settings-row.switch-row .stock-row-note {
   function isValidPage(p) {
     return typeof p === 'string' && (homeOrder.indexOf(p) >= 0 || isDetailPage(p) || isCcncPage(p));
   }
-  function slideToDeckPage(next) {
+  function slideToDeckPage(next, inWeb) {
     if (!next || next === state.page || !isValidPage(next)) return;
+    // 1.0.213: 점·버튼으로 넘길 때도 네이티브 그림으로 민다. 그림이 없으면 slideDeckInWeb 로 되돌아온다.
+    if (!inWeb && !slide && !reducedMotion && !wasBackgrounded && homeOrder.indexOf(state.page) >= 0
+        && homeOrder.indexOf(next) >= 0 && window.K8Host && window.K8Host.slideDeckPage) {
+      window.K8Host.slideDeckPage(next);
+      return;
+    }
     if (slide && slide.settling) {
       if (slide.commitTarget === next) return;
       showPage(next);
@@ -17527,6 +17533,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (barEl.getAttribute('aria-current') !== curStr) barEl.setAttribute('aria-current', curStr);
       }
     },
+    slideDeckInWeb: function (next) { slideToDeckPage(next, true); },
     snapDeckPage: function (next, seq) {
       if (!isValidPage(next)) {
         if (window.K8Host && window.K8Host.deckPageSnapped) window.K8Host.deckPageSnapped(seq);
