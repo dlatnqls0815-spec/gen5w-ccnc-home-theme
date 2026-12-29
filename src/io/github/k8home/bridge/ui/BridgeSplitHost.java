@@ -868,7 +868,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         lyricsLinesBox.setGravity(Gravity.CENTER);
 
         int[] lyrHeights = { 42, 86, 46, 42, 40 };
-        int[] lyrSizes = { 21, 30, 23, 21, 20 };
+        int[] lyrSizes = { 17, 30, 18, 17, 16 };
         for (int i = 0; i < 5; i++) {
             if (i == 1) {
                 pMainKaraoke = new BridgeKaraokeView(ctx);
@@ -882,7 +882,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             } else {
                 TextView tv = makeText("", lyrSizes[i], cTextSub(), false);
                 tv.setGravity(Gravity.CENTER);
-                tv.setSingleLine(true);
+                tv.setIncludeFontPadding(false);
+                tv.setMaxLines(2);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 tv.setPadding(6, 0, 6, 0);
                 pLyrLines[i] = tv;

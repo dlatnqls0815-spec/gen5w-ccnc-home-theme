@@ -14,6 +14,7 @@ import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -34,6 +35,8 @@ import io.github.k8home.bridge.core.BridgeModels;
 public final class BridgeNotifOverlay {
     public interface Callback {
         void onTogglePrivacyRequested();
+        void onBannerClicked(String pkg);
+        void onQuickReplyRequested(String key, String text);
     }
 
     // Night palette (matches K8 ccNC dark banner & TrackBannerView night)
@@ -78,6 +81,8 @@ public final class BridgeNotifOverlay {
     private LockIconView privacyBtn;
     private CloseIconView closeBtn;
     private FrameLayout bottomTrack;
+    private LinearLayout replyRow;
+    private boolean dismissing;
     private View bottomAccent;
 
     private String currentKey = "";
@@ -200,6 +205,7 @@ public final class BridgeNotifOverlay {
         int durationSec = cfg == null ? 5 : Math.max(2, cfg.durationSec);
         long durationMs = durationSec * 1000L;
 
+        dismissing = false;
         currentKey = notif.key;
         currentNotif = notif;
         currentCfg = cfg;
@@ -263,6 +269,12 @@ public final class BridgeNotifOverlay {
         if (bottomTrack != null) bottomTrack.setBackgroundColor(day ? DAY_TRACK : NIGHT_TRACK);
         if (privacyBtn != null) privacyBtn.setState(privacyActive, day);
         if (closeBtn != null) closeBtn.setDayTone(day);
+        for (int i = 0; i < replyRow.getChildCount(); i++) {
+            TextView button = (TextView) replyRow.getChildAt(i);
+            button.setTextColor(day ? DAY_TITLE : NIGHT_TITLE);
+            button.setBackground(BridgeThemePalette.roundRect(day ? DAY_BTN_FILL : NIGHT_BTN_FILL,
+                    day ? DAY_BTN_RING : NIGHT_BTN_RING, 1, 9f));
+        }
     }
 
     /**
@@ -303,6 +315,7 @@ public final class BridgeNotifOverlay {
 
     private void applyContent(BridgeModels.PhoneNotification notif, BridgeModels.NotifConfig cfg,
             boolean privacy, boolean day) {
+        replyRow.setVisibility(notif.canReply && !privacy ? View.VISIBLE : View.GONE);
         boolean hideApp = privacy && cfg != null && cfg.hideAppName;
 
         // Left slash: toned-down app brand color (or copper in privacy mode).
@@ -357,10 +370,28 @@ public final class BridgeNotifOverlay {
         }
     }
 
+    private void addReply(String label, final String replyText, boolean compact) {
+        TextView button = new TextView(replyRow.getContext());
+        button.setText(label);
+        button.setGravity(Gravity.CENTER);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact ? 18f : 20f);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dismissing || privacyActive || currentNotif == null || !currentNotif.canReply) return;
+                if (callback != null) callback.onQuickReplyRequested(currentKey, replyText);
+                hide();
+            }
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, compact ? 44 : 48, 1f);
+        params.leftMargin = params.rightMargin = 4;
+        replyRow.addView(button, params);
+    }
+
     private void hide() {
         main.removeCallbacks(autoHide);
         if (bottomAccent != null) bottomAccent.animate().cancel();
-        if (!attached || card == null) return;
+        if (!attached || card == null || dismissing) return;
+        dismissing = true;
         card.animate()
                 .translationX(currentBannerW + 32f)
                 .alpha(0f)
@@ -428,7 +459,46 @@ public final class BridgeNotifOverlay {
         cardBg = BridgeThemePalette.roundRect(NIGHT_CARD_BG, NIGHT_BORDER, 1, 12f);
         card.setBackground(cardBg);
         card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { hide(); }
+            @Override public void onClick(View v) {
+                if (dismissing) return;
+                if (callback != null) callback.onBannerClicked(currentNotif != null ? currentNotif.pkg : "");
+                hide();
+            }
+        });
+        // Clickable children receive their own gestures before the card.
+        card.setOnTouchListener(new View.OnTouchListener() {
+            private float startX, startY;
+            private boolean moved;
+            private BridgeModels.PhoneNotification pressed;
+
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                if (dismissing) return true;
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    pressed = currentNotif;
+                    startX = event.getRawX();
+                    startY = event.getRawY();
+                    moved = false;
+                    card.animate().cancel();
+                    card.setAlpha(1f);
+                    card.setTranslationX(0f);
+                    return true;
+                }
+                if (pressed != currentNotif) return true;
+                float dx = event.getRawX() - startX;
+                float dy = event.getRawY() - startY;
+                moved |= Math.abs(dx) >= 18f || Math.abs(dy) >= 18f;
+                if (action == MotionEvent.ACTION_MOVE) {
+                    card.setTranslationX(Math.max(0f, dx));
+                } else if (action == MotionEvent.ACTION_UP && dx >= 80f) {
+                    hide();
+                } else if (action == MotionEvent.ACTION_UP && !moved) {
+                    v.performClick();
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    card.animate().translationX(0f).setDuration(160L).start();
+                }
+                return true;
+            }
         });
 
         LinearLayout row = new LinearLayout(ctx);
@@ -487,6 +557,15 @@ public final class BridgeNotifOverlay {
         row.addView(closeBtn, new LinearLayout.LayoutParams(btnSize, btnSize));
 
         card.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        replyRow = new LinearLayout(ctx);
+        replyRow.setVisibility(View.GONE);
+        replyRow.setPadding(14, 0, 14, 10);
+        addReply("운전 중", "운전 중이라 나중에 연락할게요", compact);
+        addReply("곧 도착", "곧 도착해요!", compact);
+        addReply("확인", "확인했어요!", compact);
+        card.addView(replyRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 4px countdown track + GPU-scaled accent bar inset inside the rounded corners

@@ -71,6 +71,7 @@ public interface CarBridgeContract {
         int getUnreadNotifCount();
         void markNotificationsRead();
         void clearNotificationHistory(String pkgFilter);
+        void sendNotifReply(String key, String text);
         void setListener(Listener listener);
         void addListener(Listener listener);
         void removeListener(Listener listener);

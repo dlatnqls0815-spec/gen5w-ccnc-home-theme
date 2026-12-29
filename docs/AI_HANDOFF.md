@@ -1,5 +1,20 @@
 # K8 Gen5W 홈
 
+## 1.0.227 (versionCode 456 · 분할 1.0.91 유지 · 휴대폰 브리지 0.9.12) 미디어 브리지 완전 통합 · 3-AI 랙 제거 · 우측 알림 배너(빠른 답장/스와이프/모아보기/AA·CarPlay 숨김) · YTM 브랜드 계정 · 애플 250곡 페이징 (2026-12-30, 로컬 커밋 `claude/integrate-151`, Android 4.4 에뮬레이터·무선 ADB 실폰 설치 확인, 실차 미확인)
+
+- **미디어 브리지 완전 통합 (`1.0.220~1.0.221`)**: 기존 별도 앱(`io.github.k8mediabridge`)의 `core`/`net`/`split`/`ui`를 `io.github.k8home.bridge.*`로 내장. 6개 계절 테마(주/야간) 자동 동기화, 0-IPC `BridgeSplitHost` + HMG 위젯(`MediaSplitWidgetService`) 동시 지원, 3열 경계선(24.4%/75.2%) 하단바 정렬.
+- **3-AI 미디어·분할 랙 제거 (`1.0.223~1.0.224`)**: 공용 `ArtDecodePool.shared()`(4MiB, 배경 스레드)·`K8LocalLyricsStore.shared()`·`LrcParser.parseCached()` 통합, `StockPrivacyMonitor` 백그라운드화, `CarBridgeService` 락-프리 JSON 디코드, `NavBarService` 분할 호스트 30초 웜 재사용, `BridgeStageView` 다중 뷰타입 재활용 `ListView` + `FLING` 중 썸네일 지연 로드 + `CardsRow` 카드 뷰 풀 재활용 + 고정 행 높이 + 고불투명 리스트 배경. 에뮬레이터 실측 `Views: 497→220 (-55.7%)`, `TOTAL PSS: 155→119.5MB (-35.5MB)`.
+- **스마트폰 알림 배너 + 모아보기 + 빠른 답장 (`1.0.222, 1.0.224~1.0.227`)**:
+  - `BridgeNotifOverlay`: 오른쪽 배치(`w=600px`, 홈 `y=92px` / 순정 내비 `y=18px`, 우측 슬라이드 인/아웃), 좌측 사선 슬래시·알림함 바에 **톤다운 앱 대표색**(카카오톡 앰버 골드·당근 코랄 등) + 하단 **무랙 GPU `scaleX` ccNC 민트 카운트다운 바**(프라이버시 시 코퍼).
+  - **오른쪽 스와이프 닫기**, **본문 탭 → 미디어 브리지 `알림` 탭(해당 앱 필터) 바로 열기**, **원터치 빠른 답장 3버튼**(`운전 중` / `곧 도착` / `확인`, `TYPE_NOTIF_REPLY = 0x63` + 폰 `RemoteInput` 인라인 답장 + 10초 자가 에코 차단).
+  - `OverlayCoordinator`: P1 안전(후방/AVM/화면꺼짐)·P2 통화·**Android Auto / Apple CarPlay 포그라운드** 시 상단 팝업 자동 억제(`알림` 모아보기 기록은 유지). 순정 조수석 프라이버시(`StockPrivacyMonitor`) 읽기 전용 자동 연동.
+  - 좌측 미디어 레일 하단 `설정` 삭제 → `알림` 탭 우측 상단에 원터치 `프라이버시` 토글 배치.
+- **분할 편집·가사·휴대폰 앱 (`1.0.224, 1.0.227` / `phone-app 0.9.11~0.9.12`)**:
+  - `navSplit224` 1회 마이그레이션으로 업그레이드 시 맨 아래로 밀렸던 `스마트폰 음악(mediabridge)`을 `가사` 바로 아래(3번째)로 자동 배치.
+  - 가사 탭·분할 가사 앞뒤 흐린 가사 최대 2줄 허용(`…` 잘림 완화).
+  - `phone-app`: 유튜브 뮤직 공식 `account/accounts_list` 기반 **네이티브 브랜드 계정 선택기** + 세션 갱신 시 `pageId`/`authUser` 보존; 애플 뮤직 플레이리스트 50곡 제한 해제(`ApplePager`, 100곡씩 최대 250곡 페이징 + 256KB 프레임 상한 보호).
+- **검증**: `c30_check` 0곳, `bar_guard` 32개 화면 일치, `AR169_SCALE_OK`, `test_protocol.py` 전체 통과, `apksigner` 양쪽 통과, 에뮬레이터 크래시 0건. **실차 미확인**(시동 재기동 후 BT→Wi-Fi·AA/CarPlay 팝업 억제·조수석 착석 프라이버시·실폰 카톡 빠른 답장·애플 250곡 페이징 실계정 확인 필요).
+
 ## 1.0.219 (versionCode 448 · 분할 1.0.91 유지 · 미디어 0.9.9) 분할 화면 가사 멈칫 정리, 목록 곡이 바로 안 나오던 문제 (2026-12-29, 로컬 커밋만, Android 4.4·16 에뮬레이터 확인, 실차·실폰 미확인)
 
 - **HMG 분할(실차 경로)의 가사 렉은 미디어 앱 쪽**: `MediaSplitWidgetService`가 0.5초마다 앨범 표지·단추까지 화면 전체를 다시 보냈다. 0.9.9는 글자·줄·초가 바뀌는 바로 그때 바뀐 글자만 보낸다. 시험 `media-check/tools/emu_split_lyrics.py`(분할 모듈 AddonSession 과 같은 방식의 호스트): 글자 색 늦음 중간 260→10ms(95% 484→19), 한 번에 건너뛰는 글자 2.7→1.0, 한 번 붙이는 시간 1.6→0.4ms.

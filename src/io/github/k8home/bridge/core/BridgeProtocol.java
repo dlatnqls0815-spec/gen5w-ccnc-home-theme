@@ -67,6 +67,7 @@ public final class BridgeProtocol {
     public static final int TYPE_NOTIF_POST = 0x60;
     public static final int TYPE_NOTIF_DISMISS = 0x61;
     public static final int TYPE_NOTIF_CONFIG = 0x62;
+    public static final int TYPE_NOTIF_REPLY = 0x63;
 
     public static final int CAP_BROWSE = 1 << 0;
     public static final int CAP_QUEUE = 1 << 1;

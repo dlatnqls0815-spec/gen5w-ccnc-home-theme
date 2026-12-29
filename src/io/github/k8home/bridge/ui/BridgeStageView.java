@@ -2629,6 +2629,12 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         }
     }
 
+    public void openNotificationInbox(String pkgFilter) {
+        notifSelectedPkg = pkgFilter == null ? "" : pkgFilter;
+        switchTab(TAB_NOTIF);
+        renderNotifPane();
+    }
+
     private void renderNotifPane() {
         if (notifAppChipBox == null || notifAdapter == null) return;
         updateNotifPrivacyBtn();
@@ -2650,7 +2656,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             Integer prev = appCounts.get(pkg);
             appCounts.put(pkg, prev == null ? 1 : prev + 1);
         }
-        if (!notifSelectedPkg.isEmpty() && !appCounts.containsKey(notifSelectedPkg)) {
+        if (service != null && !notifSelectedPkg.isEmpty() && !appCounts.containsKey(notifSelectedPkg)) {
             notifSelectedPkg = "";
         }
 
@@ -3415,7 +3421,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             } else {
                 baseColor = 0x30000000 | rgb;
             }
-            kv.setMaxRows(0);
+            kv.setMaxRows(active ? 0 : 2);
             kv.setPaddingPx(compact8in ? 20 : 30, active ? 15 : 11);
             kv.bindLine(parsedLrc.get(position), lineEndFor(position),
                 active ? (compact8in ? 26f : 33f) : (compact8in ? 20f : 25f),

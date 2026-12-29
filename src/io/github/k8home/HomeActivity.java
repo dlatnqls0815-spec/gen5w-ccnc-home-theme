@@ -3,6 +3,7 @@ package io.github.k8home;
 import android.animation.ObjectAnimator;
 import android.animation.TimeInterpolator;
 import android.app.Activity;
+import io.github.k8home.bridge.net.CarBridgeService;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
@@ -183,6 +184,7 @@ public class HomeActivity extends Activity {
     private io.github.k8home.bridge.ui.BridgeStageView bridgeStage;
     private boolean bridgeStageInPage;
     private boolean bridgeStageVisible;
+    private String pendingNotifInboxPkg;
     /** 1.0.223: 스테이지에 마지막으로 전한 표시 상태(-1 = 아직 없음). 같은 값은 다시 보내지 않는다. */
     private int bridgeStageApplied = -1;
     private float bridgeTopFrac = 62f / 720f;
@@ -1287,7 +1289,7 @@ public class HomeActivity extends Activity {
         pendingQuick = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaHub = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA_HUB, false);
-        pendingMediaBridge = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_MEDIA_BRIDGE, false);
+        readBridgeTarget(getIntent());
         pendingSettings = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_SETTINGS, false);
         pendingMediaSource = getIntent() != null ? getIntent().getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
@@ -1973,7 +1975,7 @@ public class HomeActivity extends Activity {
         pendingQuick = intent != null && intent.getBooleanExtra(EXTRA_OPEN_QUICK, false);
         pendingMedia = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA, false);
         pendingMediaHub = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA_HUB, false);
-        pendingMediaBridge = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA_BRIDGE, false);
+        readBridgeTarget(intent);
         pendingSettings = intent != null && intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false);
         pendingMediaSource = intent != null ? intent.getStringExtra(EXTRA_OPEN_MEDIA_SOURCE) : null;
         if (pendingMediaSource == null) pendingMediaSource = "";
@@ -5756,6 +5758,23 @@ public class HomeActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    private void readBridgeTarget(Intent intent) {
+        pendingNotifInboxPkg = null;
+        pendingMediaBridge = intent != null && intent.getBooleanExtra(EXTRA_OPEN_MEDIA_BRIDGE, false);
+        if (intent != null && intent.hasExtra(CarBridgeService.EXTRA_OPEN_NOTIF_PKG)) {
+            String pkg = intent.getStringExtra(CarBridgeService.EXTRA_OPEN_NOTIF_PKG);
+            pendingNotifInboxPkg = pkg == null ? "" : pkg;
+            pendingMediaBridge = true;
+            openPendingNotifInbox();
+        }
+    }
+
+    private void openPendingNotifInbox() {
+        if (pendingNotifInboxPkg == null || bridgeStage == null || !bridgeStageVisible) return;
+        bridgeStage.openNotificationInbox(pendingNotifInboxPkg);
+        pendingNotifInboxPkg = null;
+    }
+
     private void ensureBridgeStage() {
         if (bridgeStage != null || root == null) return;
         bridgeStage = new io.github.k8home.bridge.ui.BridgeStageView(this,
@@ -5815,10 +5834,14 @@ public class HomeActivity extends Activity {
         }
         bridgeStage.applyTheme(homeSeason, homeThemeDay, homeBgMode);
         int apply = bridgeStageVisible ? 1 : 0;
-        if (bridgeStageApplied == apply) return;
+        if (bridgeStageApplied == apply) {
+            openPendingNotifInbox();
+            return;
+        }
         bridgeStageApplied = apply;
         bridgeStage.setVisibility(bridgeStageVisible ? View.VISIBLE : View.GONE);
         bridgeStage.setStageActive(bridgeStageVisible);
+        openPendingNotifInbox();
     }
 
     @Override public void onBackPressed() {

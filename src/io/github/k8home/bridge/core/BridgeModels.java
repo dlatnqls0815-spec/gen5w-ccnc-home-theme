@@ -901,9 +901,15 @@ public final class BridgeModels {
         public final long timeMs;
         public final boolean privateMode;
         public final int accentColor;
+        public final boolean canReply;
 
         public PhoneNotification(String key, String pkg, String appLabel, String title, String text,
                 long timeMs, boolean privateMode, int accentColor) {
+            this(key, pkg, appLabel, title, text, timeMs, privateMode, accentColor, false);
+        }
+
+        public PhoneNotification(String key, String pkg, String appLabel, String title, String text,
+                long timeMs, boolean privateMode, int accentColor, boolean canReply) {
             this.key = nn(key);
             this.pkg = nn(pkg);
             this.appLabel = nn(appLabel);
@@ -912,6 +918,7 @@ public final class BridgeModels {
             this.timeMs = Math.max(0L, timeMs);
             this.privateMode = privateMode;
             this.accentColor = accentColor;
+            this.canReply = canReply;
         }
 
         public String toJson() {
@@ -924,6 +931,7 @@ public final class BridgeModels {
             m.put("timeMs", timeMs);
             m.put("privateMode", privateMode);
             if (accentColor != 0) m.put("accentColor", accentColor);
+            if (canReply) m.put("canReply", true);
             return MiniJson.stringify(m);
         }
 
@@ -937,8 +945,31 @@ public final class BridgeModels {
                 MiniJson.str(m, "text", ""),
                 MiniJson.numLong(m, "timeMs", 0L),
                 MiniJson.bool(m, "privateMode", false),
-                MiniJson.numInt(m, "accentColor", 0)
+                MiniJson.numInt(m, "accentColor", 0),
+                MiniJson.bool(m, "canReply", false)
             );
+        }
+    }
+
+    public static final class NotifReply {
+        public final String key;
+        public final String text;
+
+        public NotifReply(String key, String text) {
+            this.key = nn(key);
+            this.text = nn(text);
+        }
+
+        public String toJson() {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("key", key);
+            m.put("text", text);
+            return MiniJson.stringify(m);
+        }
+
+        public static NotifReply fromJson(String json) {
+            Map<String, Object> m = MiniJson.parseObject(json);
+            return new NotifReply(MiniJson.str(m, "key", ""), MiniJson.str(m, "text", ""));
         }
     }
 

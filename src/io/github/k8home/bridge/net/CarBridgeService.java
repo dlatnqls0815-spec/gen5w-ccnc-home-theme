@@ -29,6 +29,8 @@ public final class CarBridgeService extends Service {
     private static final String NOTIF_PREFS = "k8home_bridge_notif_cfg";
     /** Emulator-only internal action to preview the phone notification banner. */
     public static final String ACTION_TEST_NOTIF = "io.github.k8home.bridge.TEST_NOTIF";
+    /** Intent extra used when tapping a phone notification banner to open the inbox tab directly. */
+    public static final String EXTRA_OPEN_NOTIF_PKG = "k8_open_notif_pkg";
     /** Told on the main thread when the full-screen media stage appears or goes away. */
     public interface StageVisibilityListener { void onStageVisibilityChanged(boolean visible); }
 
@@ -262,7 +264,11 @@ public final class CarBridgeService extends Service {
             return stockPrivacyActive;
         }
         public void showTestNotification() {
-            triggerTestNotification(isDayToneNow(), null, null, null, null);
+            triggerTestNotification(isDayToneNow(), null, null, null, null, true);
+        }
+        public void sendNotifReply(String key, String text) {
+            if (key == null || key.isEmpty() || text == null || text.trim().isEmpty()) return;
+            send(TYPE_NOTIF_REPLY, new NotifReply(key, text.trim()).toJson());
         }
         public List<PhoneNotification> getNotificationHistory() {
             synchronized (CarBridgeService.this) {
@@ -434,6 +440,25 @@ public final class CarBridgeService extends Service {
                     stockOverrideOff = !nextPrivacy && followStockPrivacy && stockPrivacyActive;
                     applyNotifConfig(new NotifConfig(cur.enabled, nextPrivacy, cur.hideAppName, cur.durationSec), true);
                 }
+                @Override public void onBannerClicked(String pkg) {
+                    try {
+                        Intent launch = new Intent();
+                        launch.setClassName(CarBridgeService.this, "io.github.k8home.HomeActivity");
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                        launch.putExtra(EXTRA_OPEN_NOTIF_PKG, pkg == null ? "" : pkg);
+                        startActivity(launch);
+                    } catch (RuntimeException ignored) { }
+                }
+                @Override public void onQuickReplyRequested(String key, String text) {
+                    if (key == null || key.isEmpty() || text == null || text.trim().isEmpty()) return;
+                    Link l = active;
+                    if (l != null) {
+                        l.send(TYPE_NOTIF_REPLY, ids.incrementAndGet(), new NotifReply(key, text.trim()).toJson());
+                    }
+                    final String sentMsg = "빠른 답장 전송: " + text.trim();
+                    post(new Event() { public void deliver(Listener l) { l.onError(sentMsg); } });
+                }
             });
         } catch (RuntimeException ignored) { }
         try {
@@ -470,7 +495,8 @@ public final class CarBridgeService extends Service {
                     intent.getStringExtra("pkg"),
                     intent.getStringExtra("app"),
                     intent.getStringExtra("title"),
-                    intent.getStringExtra("text"));
+                    intent.getStringExtra("text"),
+                    intent.getBooleanExtra("can_reply", true));
         }
         return START_NOT_STICKY;
     }
@@ -904,7 +930,7 @@ public final class CarBridgeService extends Service {
         main.post(new Runnable() { public void run() { if (!stopped) sendBroadcast(i); } });
     }
 
-    private void triggerTestNotification(boolean dayTone, String pkg, String app, String title, String text) {
+    private void triggerTestNotification(boolean dayTone, String pkg, String app, String title, String text, boolean canReply) {
         refreshStockPrivacy();
         NotifConfig cfg = effectiveNotifConfig();
         boolean privacy = cfg.privacyMode;
@@ -925,7 +951,8 @@ public final class CarBridgeService extends Service {
                 privacy ? "" : safeText,
                 System.currentTimeMillis(),
                 privacy,
-                hideApp ? 0xFF2BB79B : sampleAccent);
+                hideApp ? 0xFF2BB79B : sampleAccent,
+                !privacy && canReply);
         synchronized (this) {
             recordNotificationLocked(sample);
         }
