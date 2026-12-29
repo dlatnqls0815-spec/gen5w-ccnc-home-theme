@@ -99,12 +99,52 @@ final class ExternalSplitHost {
 
     private final Runnable karaokeTick = new Runnable() {
         @Override public void run() {
+            noteLateness(SystemClock.elapsedRealtime() - tickDue);
             updateLocalKaraoke(false);
-            if (attached && !hidden && localPlaying && localMode != 0) {
-                ui.postDelayed(this, !localLines.isEmpty() ? 33L : 500L);
-            }
+            if (attached && !hidden && localPlaying && localMode != 0) scheduleKaraoke();
         }
     };
+    private long tickDue;
+    /** 밀린 때 다섯 번의 시각(돌려 씀). */
+    private final long[] lateAt = new long[5];
+    private int lateTicks;
+    /** 1.0.219: 차가 바빠 글자 흐름이 자꾸 밀리면 이 곡은 한 문장씩 통째로 보인다. */
+    private boolean wholeLines;
+
+    private void scheduleKaraoke() {
+        long wait = nextKaraokeDelay();
+        tickDue = SystemClock.elapsedRealtime() + wait;
+        ui.removeCallbacks(karaokeTick);
+        ui.postDelayed(karaokeTick, wait);
+    }
+
+    private void noteLateness(long late) {
+        if (wholeLines || localLines.isEmpty() || late <= 150L) return;
+        long now = SystemClock.elapsedRealtime();
+        lateAt[lateTicks++ % lateAt.length] = now;
+        // 10초 안에 다섯 번 밀렸을 때만. 가끔 한 번은 괜찮다.
+        if (lateTicks < lateAt.length || now - lateAt[lateTicks % lateAt.length] > 10000L) return;
+        Log.i(TAG, "lyrics: car is busy, whole lines for this song");
+        wholeLines = true;
+        localActiveIdx = -2;
+    }
+
+    /** 1.0.219: 글자가 흐르는 동안만 33ms, 쉬는 동안은 다음 낱말·줄·초까지 잔다(전에는 쉬는 동안에도 초당 30번 깨어났다). */
+    private long nextKaraokeDelay() {
+        long pos = localBasePos + Math.max(0L, SystemClock.elapsedRealtime() - localAnchor);
+        long wait = 1000L - pos % 1000L;
+        if (localLines.isEmpty()) return wait;
+        pos += localOffsetMs;
+        int idx = activeIndex(localLines, pos);
+        if (idx + 1 < localLines.size()) wait = Math.min(wait, localLines.get(idx + 1).timeMs - pos);
+        if (idx >= 0 && !wholeLines) {
+            for (LrcWord w : localLines.get(idx).words) {
+                if (pos >= w.startMs && pos <= w.endMs + KaraokeCanvas.SETTLE_MS) return 33L;
+                if (w.startMs > pos) { wait = Math.min(wait, w.startMs - pos); break; }
+            }
+        }
+        return Math.max(16L, wait);
+    }
 
     private final Messenger replyMessenger = new Messenger(new Handler(Looper.getMainLooper()) {
         @Override public void handleMessage(Message msg) {
@@ -137,7 +177,7 @@ final class ExternalSplitHost {
                     }
                 }
             }
-            applyKaraokeBundle(b);
+            applyKaraokeBundle(b, !isDelta);
         }
     });
 
@@ -220,7 +260,7 @@ final class ExternalSplitHost {
             params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             if (localPlaying && localMode != 0) {
                 ui.removeCallbacks(karaokeTick);
-                ui.postDelayed(karaokeTick, !localLines.isEmpty() ? 33L : 500L);
+                scheduleKaraoke();
             }
         }
         try {
@@ -331,7 +371,12 @@ final class ExternalSplitHost {
         return kv;
     }
 
-    private void applyKaraokeBundle(Bundle b) {
+    private void applyKaraokeBundle(Bundle b, boolean fullFrame) {
+        int oldMode = localMode, oldOffset = localOffsetMs;
+        boolean oldDark = localDark, oldPlaying = localPlaying;
+        List<LrcLine> oldLines = localLines;
+        long now = SystemClock.elapsedRealtime();
+        long shown = localBasePos + (localPlaying ? Math.max(0L, now - localAnchor) : 0L);
         localMode = b.getInt("karaoke_mode", 0);
         localDark = b.getBoolean("karaoke_dark", darkTheme);
         if (localMode == 0) {
@@ -342,6 +387,7 @@ final class ExternalSplitHost {
         if (key == null) key = "";
         int rev = b.getInt("karaoke_rev", -1);
         if ((!key.equals(localLyricsKey) || rev != localLyricsRev) && b.containsKey("karaoke_lrc")) {
+            if (!key.equals(localLyricsKey)) { wholeLines = false; lateTicks = 0; }
             localLyricsKey = key;
             localLyricsRev = rev;
             localLines = parseLrc(b.getString("karaoke_lrc", ""));
@@ -352,16 +398,20 @@ final class ExternalSplitHost {
             localLines = Collections.emptyList();
             localActiveIdx = -2;
         }
-        localBasePos = b.getLong("karaoke_pos", 0L);
+        long basePos = b.getLong("karaoke_pos", 0L);
+        long anchor = b.getLong("karaoke_anchor", now);
         localDurMs = b.getLong("karaoke_dur", 0L);
-        localAnchor = b.getLong("karaoke_anchor", SystemClock.elapsedRealtime());
         localPlaying = b.getBoolean("karaoke_playing", false);
         localOffsetMs = b.getInt("karaoke_offset", 0);
-        updateLocalKaraoke(true);
+        // 1.0.219: 초마다 오는 위치 소식에 다섯 줄을 모두 다시 붙이느라 1초에 한 번씩 멈칫했다. 달라진 게 없으면 흐르던 대로 둔다.
+        boolean same = !fullFrame && localMode == oldMode && localDark == oldDark && localPlaying == oldPlaying
+            && localOffsetMs == oldOffset && localLines == oldLines;
+        if (same && Math.abs(basePos + (localPlaying ? Math.max(0L, now - anchor) : 0L) - shown) <= 80L) return;
+        localBasePos = basePos;
+        localAnchor = anchor;
+        updateLocalKaraoke(!same);
         ui.removeCallbacks(karaokeTick);
-        if (attached && !hidden && localPlaying) {
-            ui.postDelayed(karaokeTick, !localLines.isEmpty() ? 33L : 500L);
-        }
+        if (attached && !hidden && localPlaying) scheduleKaraoke();
     }
 
     private void updateLocalKaraoke(boolean forceBind) {
@@ -407,7 +457,9 @@ final class ExternalSplitHost {
         if (target == null) return;
         if (forceBind || idx != localActiveIdx) {
             localActiveIdx = idx;
-            target.bindLine(localLines.get(idx), localMode == 1 ? 26f : 32f, unsungColor, sungColor, pos);
+            LrcLine line = localLines.get(idx);
+            if (wholeLines && !line.words.isEmpty()) line = new LrcLine(line.timeMs, line.text, Collections.<LrcWord>emptyList());
+            target.bindLine(line, localMode == 1 ? 26f : 32f, unsungColor, sungColor, pos);
             if (localMode == 2) {
                 int[] lineColors = localDark
                     ? new int[] { 0x45FFFFFF, 0xFFFFFFFF, 0x88FFFFFF, 0x58FFFFFF, 0x38FFFFFF }
