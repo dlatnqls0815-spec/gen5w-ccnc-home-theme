@@ -426,6 +426,16 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         applyPaletteToViews();
     }
 
+    private int computeLeftW() {
+        int w = stageWidth > 0 ? stageWidth : (compact8in ? 1280 : 1920);
+        return Math.round(w * 0.244f);
+    }
+
+    private int computeRightW() {
+        int w = stageWidth > 0 ? stageWidth : (compact8in ? 1280 : 1920);
+        return Math.round(w * 0.248f);
+    }
+
     public void onStageResize(int w, int h) {
         if (destroyed || w <= 0 || h <= 0) return;
         boolean nextCompact = w < 1500;
@@ -437,12 +447,15 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         compact8in = nextCompact;
         if (!changed) return;
 
-        int leftW = compact8in ? 204 : 264;
-        int rightW = compact8in ? 360 : 488;
+        int leftW = computeLeftW();
+        int rightW = computeRightW();
         if (leftPane != null) {
             ViewGroup.LayoutParams lp = leftPane.getLayoutParams();
             if (lp != null) { lp.width = leftW; leftPane.setLayoutParams(lp); }
         }
+        if (brandLabel != null) brandLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact8in ? 27 : 34);
+        if (connBadge != null) connBadge.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact8in ? 18 : 22);
+        if (btnSettings != null) btnSettings.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact8in ? 22 : 26);
         if (rightPane != null) {
             ViewGroup.LayoutParams lp = rightPane.getLayoutParams();
             if (lp != null) { lp.width = rightW; rightPane.setLayoutParams(lp); }
@@ -532,8 +545,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setBackgroundColor(Color.TRANSPARENT);
 
-        int leftW = compact8in ? 204 : 264;
-        int rightW = compact8in ? 360 : 488;
+        int leftW = computeLeftW();
+        int rightW = computeRightW();
 
         leftPane = buildLeftRail();
         vDivider1 = new View(ctx);
@@ -569,10 +582,10 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(compact8in ? 20 : 28, 0, compact8in ? 14 : 18, compact8in ? 10 : 14);
 
-        brandLabel = makeText("미디어", compact8in ? 22 : 26, palette.textPrimary, true);
+        brandLabel = makeText("미디어", compact8in ? 27 : 34, palette.textPrimary, true);
         head.addView(brandLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        connBadge = makeText("● 대기", compact8in ? 14 : 17, palette.textMuted, true);
+        connBadge = makeText("● 대기", compact8in ? 18 : 22, palette.textMuted, true);
         head.addView(connBadge);
         col.addView(head, lpMatchWrap(0, 0, 0, 0));
 
@@ -587,13 +600,13 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         leftBottomDivider = new View(ctx);
         col.addView(leftBottomDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
-        btnSettings = makeText("⚙  설정", compact8in ? 18 : 21, palette.textSecondary, true);
+        btnSettings = makeText("⚙  설정", compact8in ? 22 : 26, palette.textSecondary, true);
         btnSettings.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
-        btnSettings.setPadding(compact8in ? 24 : 32, 0, compact8in ? 16 : 20, 0);
+        btnSettings.setPadding(compact8in ? 24 : 34, 0, compact8in ? 16 : 22, 0);
         btnSettings.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) { openSettingsDialog(); }
         });
-        col.addView(btnSettings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, compact8in ? 58 : 66));
+        col.addView(btnSettings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, compact8in ? 60 : 68));
 
         renderAppsRail();
         return col;
@@ -2180,24 +2193,24 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         boolean playingApp = nowPlaying != null && nowPlaying.playing && a.pkg.equals(nowPlaying.pkg);
 
         FrameLayout frame = new FrameLayout(ctx);
-        int rowH = compact8in ? 56 : 66;
+        int rowH = compact8in ? 64 : 74;
         frame.setBackground(BridgeThemePalette.touchRow(sel ? palette.rowActiveBg : 0x00000000, palette.btnPressedBg));
         frame.setAlpha(placeholder ? 0.50f : 1f);
 
         if (sel) {
             BridgeThemePalette.SlashView slash = new BridgeThemePalette.SlashView(ctx, palette.accent);
             FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(
-                compact8in ? 12 : 16, compact8in ? 24 : 30, Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            slp.leftMargin = compact8in ? 6 : 8;
+                compact8in ? 14 : 18, compact8in ? 28 : 34, Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            slp.leftMargin = compact8in ? 8 : 12;
             frame.addView(slash, slp);
         }
 
         LinearLayout inner = new LinearLayout(ctx);
         inner.setOrientation(LinearLayout.HORIZONTAL);
         inner.setGravity(Gravity.CENTER_VERTICAL);
-        inner.setPadding(compact8in ? 22 : 34, 0, compact8in ? 14 : 18, 0);
+        inner.setPadding(compact8in ? 26 : 42, 0, compact8in ? 16 : 24, 0);
 
-        TextView name = makeText(a.label, compact8in ? 19 : 23,
+        TextView name = makeText(a.label, compact8in ? 24 : 31,
             sel ? palette.accentText : palette.textMuted, sel);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -2205,8 +2218,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
         if (playingApp || (a.active && !placeholder)) {
             BridgeThemePalette.EqBarsView eq = new BridgeThemePalette.EqBarsView(ctx, palette.accent);
-            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(compact8in ? 15 : 18, compact8in ? 14 : 17);
-            elp.leftMargin = 8;
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(compact8in ? 18 : 22, compact8in ? 16 : 20);
+            elp.leftMargin = 10;
             inner.addView(eq, elp);
         }
 
