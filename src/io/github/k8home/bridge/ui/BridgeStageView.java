@@ -3465,7 +3465,9 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             }
             BridgeModels.PhoneNotification pn = items.get(position);
             boolean masked = privacy || pn.privateMode;
-            h.bar.setBackgroundColor(masked ? 0xFFC77B48 : palette.accent);
+            h.bar.setBackgroundColor(masked
+                    ? (palette.dayTone ? 0xFFB8652E : 0xFFC77B48)
+                    : BridgeNotifOverlay.tonedAppAccent(pn.accentColor, pn.pkg, palette.dayTone));
 
             String app = (masked && hideApp) ? "" : (!pn.appLabel.isEmpty() ? pn.appLabel : BridgeModels.defaultAppLabel(pn.pkg));
             if (masked) {

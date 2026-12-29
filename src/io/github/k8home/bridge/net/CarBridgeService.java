@@ -912,6 +912,10 @@ public final class CarBridgeService extends Service {
         String safeApp = app == null || app.isEmpty() ? "카카오톡" : app;
         String safeTitle = title == null || title.isEmpty() ? "김민수" : title;
         String safeText = text == null || text.isEmpty() ? "지금 출발했어요! 10분 뒤 도착 예정입니다." : text;
+        int sampleAccent = 0xFF2BB79B;
+        if ("com.kakao.talk".equals(safePkg)) sampleAccent = 0xFFFEE500;
+        else if ("com.samsung.android.messaging".equals(safePkg) || "com.google.android.apps.messaging".equals(safePkg)) sampleAccent = 0xFF3A8BFF;
+        else if ("com.towneers.www".equals(safePkg)) sampleAccent = 0xFFFF6F0F;
         PhoneNotification sample = new PhoneNotification(
                 "car_test:" + System.currentTimeMillis(),
                 safePkg,
@@ -920,7 +924,7 @@ public final class CarBridgeService extends Service {
                 privacy ? "" : safeText,
                 System.currentTimeMillis(),
                 privacy,
-                0xFF2BB79B);
+                hideApp ? 0xFF2BB79B : sampleAccent);
         synchronized (this) {
             recordNotificationLocked(sample);
         }

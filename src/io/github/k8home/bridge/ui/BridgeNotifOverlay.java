@@ -2,6 +2,7 @@ package io.github.k8home.bridge.ui;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -250,16 +251,56 @@ public final class BridgeNotifOverlay {
         if (closeBtn != null) closeBtn.setDayTone(day);
     }
 
+    /**
+     * Returns a dashboard-harmonious (toned-down) app brand accent for the left slash & inbox bar.
+     * Neon brand primaries (e.g. Kakao #FEE500) are refined into warm amber gold / soft brand tones
+     * tailored for night & day ccNC surfaces.
+     */
+    public static int tonedAppAccent(int rawColor, String pkg, boolean day) {
+        if (pkg != null) {
+            if ("com.kakao.talk".equals(pkg)) return day ? 0xFFB5891E : 0xFFD9B24C;
+            if ("com.samsung.android.messaging".equals(pkg) || "com.google.android.apps.messaging".equals(pkg))
+                return day ? 0xFF2B6CB8 : 0xFF5596E6;
+            if ("org.telegram.messenger".equals(pkg) || "org.telegram.messenger.web".equals(pkg))
+                return day ? 0xFF237CA8 : 0xFF4DAAD8;
+            if ("com.instagram.android".equals(pkg)) return day ? 0xFFB53864 : 0xFFD45B84;
+            if ("jp.naver.line.android".equals(pkg)) return day ? 0xFF1D8A50 : 0xFF3AB874;
+            if ("com.nhn.android.band".equals(pkg)) return day ? 0xFF258C42 : 0xFF45B863;
+            if ("com.towneers.www".equals(pkg)) return day ? 0xFFBE5E22 : 0xFFDE8042;
+            if ("com.sampleapp".equals(pkg)) return day ? 0xFF1C8E89 : 0xFF3DBBB6;
+            if ("com.coupang.mobile.eats".equals(pkg)) return day ? 0xFF1A7CA8 : 0xFF3DA8D6;
+            if ("com.Slack".equals(pkg)) return day ? 0xFF6E3B73 : 0xFF9D66A1;
+            if ("com.discord".equals(pkg)) return day ? 0xFF4E59BA : 0xFF7883E0;
+            if ("com.google.android.gm".equals(pkg)) return day ? 0xFFB53E34 : 0xFFD66358;
+        }
+        if (rawColor == 0) return day ? DAY_ACCENT : NIGHT_ACCENT;
+        float[] hsv = new float[3];
+        Color.colorToHSV(rawColor, hsv);
+        if (hsv[1] > 0.62f) hsv[1] = 0.62f;
+        if (day) {
+            if (hsv[2] > 0.68f) hsv[2] = 0.68f;
+            if (hsv[2] < 0.42f) hsv[2] = 0.42f;
+        } else {
+            if (hsv[2] > 0.85f) hsv[2] = 0.85f;
+            if (hsv[2] < 0.55f) hsv[2] = 0.55f;
+        }
+        return Color.HSVToColor(0xFF, hsv);
+    }
+
     private void applyContent(BridgeModels.PhoneNotification notif, BridgeModels.NotifConfig cfg,
             boolean privacy, boolean day) {
         boolean hideApp = privacy && cfg != null && cfg.hideAppName;
 
-        // Harmonious K8 ccNC signature color: mint for normal, copper for privacy (no neon app overrides).
-        int accent = privacy
+        // Left slash: toned-down app brand color (or copper in privacy mode).
+        // Bottom countdown bar: unified K8 ccNC mint (or copper in privacy mode).
+        int barAccent = privacy
                 ? (day ? DAY_COPPER : NIGHT_COPPER)
                 : (day ? DAY_ACCENT : NIGHT_ACCENT);
-        slash.setColor(accent);
-        bottomAccent.setBackgroundColor(accent);
+        int slashAccent = privacy
+                ? (day ? DAY_COPPER : NIGHT_COPPER)
+                : tonedAppAccent(notif.accentColor, notif.pkg, day);
+        slash.setColor(slashAccent);
+        bottomAccent.setBackgroundColor(barAccent);
         privacyBtn.setState(privacy, day);
 
         String app = hideApp ? "" : notif.appLabel;
