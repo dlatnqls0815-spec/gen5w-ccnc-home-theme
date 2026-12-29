@@ -145,6 +145,8 @@ strong, b, h1, h2, h3 { font-weight: 500; }
 .shell.standby-frame .wallpaper { opacity: 1; }
 .shell.standby-frame .wallpaper canvas { display: none; }
 .shell.standby-frame .wallpaper-photo { display: block; }
+/* 1.0.211: 넘김용 대기 화면 그림을 미리 찍을 때만 켠다. 시계·곡명은 바뀌므로 빼고 찍고, 도착한 뒤 겹쳐 나타나게 한다. */
+.shell.peek-clean .standby-view > *, .shell.peek-clean #clock-text { visibility: hidden !important; }
 /* Detail pages use pure dark ccNC header/background when no season theme is active (or in native navi);
    settings/under-bar screens stay solid #000 so standby/digital-frame photos never bleed behind settings text (1.0.177). */
 .shell.in-detail[data-bg="dark"][data-season="none"] .wallpaper,
@@ -6878,9 +6880,22 @@ button.detail-settings-row.switch-row .stock-row-note {
     try { window.K8Host.performAction(force ? 'stock-frame-reload' : 'stock-frame'); } catch (ignored) {}
   }
   var wallpaperPhotoSrc = null;
+  var nativePeekPage = '';   // 넘김용 그림을 찍느라 잠깐 띄운 페이지(사용자에게는 덮개에 가려 안 보인다)
+  /* 배경 사진을 다 읽은 뒤 이어 간다(안 기다리면 도착 순간 검은 화면이 비친다). */
+  function whenWallpaperReady(done) {
+    var src = wallpaperPhotoSrc;
+    if (!src) { done(); return; }
+    var called = false;
+    var once = function () { if (called) return; called = true; window.clearTimeout(timer); done(); };
+    var timer = window.setTimeout(once, 450);
+    var probe = new Image();
+    probe.onload = probe.onerror = once;
+    probe.src = src;
+    if (probe.complete) once();
+  }
   function applyWallpaperPhoto() {
     if (shell) {
-      setClass(shell, 'standby-frame', state.page === 'standby' && state.standbyMode === 'frame' && !hasSeasonTheme());
+      setClass(shell, 'standby-frame', (nativePeekPage || state.page) === 'standby' && state.standbyMode === 'frame' && !hasSeasonTheme());
     }
     var useFrame = !hasSeasonTheme() &&
       (state.bgMode === 'frame' || (shell && shell.className.indexOf('standby-frame') >= 0));
@@ -9524,6 +9539,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (stArtist && (stArtist.__k8Skel || stArtist.textContent !== iStSub)) { stArtist.textContent = iStSub; stArtist.__k8Skel = false; }
     }
     if (typeof invalidateNativeDeckCache === 'function') invalidateNativeDeckCache('home');
+    if (state.page === 'standby') invalidateNativeDeckCache('standby');
   }
   function coverLoadingActive() {
     if (mediaMetaLoading()) return true;
@@ -14901,6 +14917,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       Array.prototype.forEach.call(panel.querySelectorAll('[data-sopt]'), function (b) {
         b.addEventListener('click', function () {
           state.standbyMode = b.getAttribute('data-sopt');
+          invalidateNativeDeckCache('all');
           renderScreenLayoutStage();
           saveDisplay();
         });
@@ -14915,6 +14932,7 @@ button.detail-settings-row.switch-row .stock-row-note {
           state.standbyClock = b.getAttribute('data-clock-face');
           state.standbyMode = 'clock';
           updateClock();
+          invalidateNativeDeckCache('all');
           saveDisplay();
           renderScreenLayoutStage();
         };
@@ -17360,6 +17378,28 @@ button.detail-settings-row.switch-row .stock-row-note {
     try { window.K8Host.invalidateDeckCache(scope || 'all'); } catch (ignoredInv2) {}
   }
 
+  /* 글꼴을 다 읽기 전에 찍은 넘김용 그림에는 글자가 없다(Chrome 30 은 그동안 글자를 비운다) → 읽히면 다시 찍는다. */
+  (function watchUiFont() {
+    if (!window.K8Host || !window.K8Host.invalidateDeckCache || !document.body) return;
+    var probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;left:-9999px;top:0;font-size:80px;white-space:nowrap;visibility:hidden';
+    probe.textContent = '지도 내비게이션 mmmWWWiii 0123';
+    document.body.appendChild(probe);
+    var widthOf = function (family, weight) {
+      probe.style.fontFamily = family; probe.style.fontWeight = weight;
+      return probe.offsetWidth;
+    };
+    var tries = 0;
+    var waited = false;
+    (function tick() {
+      var ok = widthOf('K8UiSans, monospace', '400') !== widthOf('monospace', '400')
+        && widthOf('K8UiSans, monospace', '500') !== widthOf('monospace', '500');
+      if (!ok && tries++ < 60) { waited = true; window.setTimeout(tick, 250); return; }
+      document.body.removeChild(probe);
+      if (waited) invalidateNativeDeckCache('all');
+    })();
+  })();
+
   function syncNativeMapSlot() {
     syncNativeDeckState();
     syncNativeSplitMap();
@@ -17497,7 +17537,9 @@ button.detail-settings-row.switch-row .stock-row-note {
       var done = function () {
         if (window.K8Host && window.K8Host.deckPageSnapped) window.K8Host.deckPageSnapped(seq);
       };
-      window.requestAnimationFrame(function () { window.requestAnimationFrame(done); });
+      whenWallpaperReady(function () {
+        window.requestAnimationFrame(function () { window.requestAnimationFrame(done); });
+      });
     },
     peekDeckPage: function (page, show, seq) {
       var curEl = panelFor(state.page);
@@ -17524,21 +17566,35 @@ button.detail-settings-row.switch-row .stock-row-note {
         }
         if (window.K8I18N && window.K8I18N.ensureTranslated) window.K8I18N.ensureTranslated(targetEl);
         if (xmasArt) xmasArt.hidden = !(page === 'standby' && hasSeasonTheme());
+        nativePeekPage = page;
+        setClass(shell, 'peek-clean', page === 'standby');
+        applyWallpaperPhoto();
+        if (page === 'standby' && wallpaperPhotoSrc) fresh = true;
         // KitKat Chromium 30: DemandDrawSw 가 새 DOM 을 반영하려면 최소 2 rAF + 컴포짓 커밋이 필요하다.
         var ready = function () {
           window.setTimeout(function () {
             if (window.K8Host && window.K8Host.deckPeekReady) window.K8Host.deckPeekReady(page, seq);
           }, fresh ? 120 : 40);
         };
-        window.requestAnimationFrame(function () { window.requestAnimationFrame(ready); });
+        whenWallpaperReady(function () {
+          window.requestAnimationFrame(function () { window.requestAnimationFrame(ready); });
+        });
       } else {
         if (nativePeekEl && nativePeekEl !== curEl) nativePeekEl.hidden = true;
         if (targetEl && targetEl !== curEl) targetEl.hidden = true;
         nativePeekEl = null;
         if (curEl) curEl.hidden = false;
         if (xmasArt) xmasArt.hidden = !(state.page === 'standby' && hasSeasonTheme());
-        window.requestAnimationFrame(function () {
-          if (window.K8Host && window.K8Host.deckPeekRestored) window.K8Host.deckPeekRestored(seq);
+        nativePeekPage = '';
+        setClass(shell, 'peek-clean', false);
+        applyWallpaperPhoto();
+        whenWallpaperReady(function () {
+          // 덮개를 걷기 전에 원래 화면이 다시 그려질 시간을 준다.
+          window.requestAnimationFrame(function () { window.requestAnimationFrame(function () {
+            window.setTimeout(function () {
+              if (window.K8Host && window.K8Host.deckPeekRestored) window.K8Host.deckPeekRestored(seq);
+            }, 60);
+          }); });
         });
       }
     },
@@ -18426,6 +18482,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (target === 'stockframe' && nextPhoto === photo.stockframe) return;   // 같은 순정 사진이면 다시 그리지 않는다
       photo[target] = nextPhoto;
       applyWallpaperPhoto();
+      if ((target === 'standby' || target === 'stockframe') && !hasSeasonTheme()) invalidateNativeDeckCache('all');
       if (state.page === 'standby') showPage('standby');
       if (state.page === 'screenlayout' && (state.slTab === 'frame' || state.slTab === 'profile')) renderScreenLayoutStage();
       updateProfileButton();
@@ -20541,6 +20598,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var clockKey = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate() + '|' + h24 + ':' + minNum + '|' + (is24Hour ? '24' : '12') + '|' + warmthKey + '|' + (detail ? '1' : '0') + '|' + langKey + '|' + state.standbyMode + '|' + state.standbyClock;
     if (clockKey === lastClockKey) return;
     lastClockKey = clockKey;
+    invalidateNativeDeckCache('clock');
     var dn = document.getElementById('driver-name');   // 이름 칸이 글자보다 좁게 남았으면 다시 맞춘다
     if (dn && (!dn.k8Fit || dn.scrollWidth > dn.clientWidth + 1 || driverNameClipped(dn))) fitDriverName();
     var ampm = h24 >= 12 ? 'PM' : 'AM';

@@ -1,0 +1,205 @@
+// 홈 좌우 넘김 시험(에뮬레이터 전용, 차 설정 쓰기 없음).
+//  --shots : 천천히 밀면서 화면을 연속으로 찍어, 넘기는 동안·멈춘 직후·확정 뒤 그림이 같은지(사진이 갑자기 튀어나오는지) 본다.
+//            액자 사진을 시험 사진(--photo 파일의 data URL)으로 바꾸고 끝나면 원래 설정으로 되돌린다.
+//  --soak N: 홈↔대기화면↔앱 목록을 여러 속도로 N바퀴 넘기며 프레임 간격·오류·메모리·죽음을 센다.
+// 사용: K8_EMU_SERIAL=emulator-5584 K8_EMU_CDP_PORT=9344 node tools/emu_home_swipe.cjs [--apk <apk>] [--photo <txt>] [--shots] [--soak 5] [--out <폴더>]
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const cp = require('child_process');
+const ROOT = path.resolve(__dirname, '..');
+const SDK = process.env.ANDROID_SDK_ROOT || path.join(process.env.USERPROFILE || process.env.HOME, '.local', 'share', 'android-sdk');
+const ADB = path.join(SDK, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
+const SERIAL = process.env.K8_EMU_SERIAL || 'emulator-5580';
+const PORT = Number(process.env.K8_EMU_CDP_PORT || 9333);
+if (!/^emulator-/.test(SERIAL)) { console.error('에뮬레이터에서만 돌린다'); process.exit(2); }
+process.env.K8_CDP_PORT = String(PORT);
+if (!process.env.K8_PLAYWRIGHT && process.env.LOCALAPPDATA) {
+  process.env.K8_PLAYWRIGHT = path.join(process.env.LOCALAPPDATA, 'k8-tools', 'pw', 'node_modules', 'playwright-core');
+}
+const { evaluate } = require('./car_cdp.cjs');
+const args = process.argv.slice(2);
+const has = n => args.includes(n);
+const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 && i + 1 < args.length ? args[i + 1] : d; };
+const PKG = 'io.github.k8home';
+const out = path.resolve(ROOT, opt('--out', path.join('private', 'emu', 'swipe-' + Date.now())));
+fs.mkdirSync(out, { recursive: true });
+const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+const adb = (a, enc) => {
+  const r = cp.spawnSync(ADB, ['-s', SERIAL, ...a], { encoding: enc === undefined ? 'utf8' : enc, timeout: 60000, maxBuffer: 1 << 28 });
+  if (enc === null) return r.stdout;
+  return ((r.stdout || '') + (r.stderr || '')).replace(/\r/g, '').split('\n').filter(l => !/libdvm/.test(l)).join('\n').trim();
+};
+const sh = c => adb(['shell', c]);
+const JS_ERR = '(function(){if(!window.__emuErr){window.__emuErr=[];window.addEventListener("error",function(e){window.__emuErr.push(String(e.message)+" @"+e.lineno);});}return 1;})()';
+
+async function start() {
+  sh('am force-stop ' + PKG);
+  sh('logcat -c; setprop debug.hwui.profile true');
+  sh('am start -n ' + PKG + '/.HomeActivity');
+  let pid = '';
+  for (let i = 0; i < 30 && !pid; i++) {
+    await sleep(700);
+    const m = /webview_devtools_remote_(\d+)/.exec(sh('cat /proc/net/unix'));
+    if (m) pid = m[1];
+  }
+  if (!pid) throw new Error('테마 WebView 없음');
+  adb(['forward', 'tcp:' + PORT, 'localabstract:webview_devtools_remote_' + pid]);
+  // 넘김용 그림을 다 찍을 때까지 기다린다.
+  for (let i = 0; i < 40; i++) {
+    await sleep(500);
+    if (/prewarmDone/.test(sh('logcat -d -s K8Perf:I'))) break;
+  }
+  await evaluate(JS_ERR);
+  return pid;
+}
+const swipe = (dir, ms, y) => `input swipe ${dir > 0 ? '560' : '1360'} ${y || 330} ${dir > 0 ? '1360' : '560'} ${y || 330} ${ms}`;
+// 넘기는 중 화면 이름은 쪽 표시로 읽는다
+const page = () => evaluate('(function(){var p=document.querySelector(".home-pager [aria-current=\\"true\\"]");return p?p.getAttribute("data-page"):"";})()');
+
+function pull(name) {
+  const dirp = path.join(out, name);
+  fs.mkdirSync(dirp, { recursive: true });
+  // adb pull 은 한글 경로에 못 쓰므로 임시 폴더로 받아 옮긴다.
+  const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'k8sw-'));
+  for (const f of sh('ls /data/local/tmp').split(/\s+/).filter(v => /^sw_\d+$/.test(v))) {
+    adb(['pull', '/data/local/tmp/' + f, path.join(tmp, f)]);
+    fs.copyFileSync(path.join(tmp, f), path.join(dirp, f + '.raw'));
+    fs.unlinkSync(path.join(tmp, f));
+  }
+  fs.rmdirSync(tmp);
+}
+
+async function shots(name, dir, ms, n) {
+  sh('rm -f /data/local/tmp/sw_*');
+  sh(`(${swipe(dir, ms)}) & i=10; while [ $i -lt ${10 + n} ]; do screencap /data/local/tmp/sw_$i; i=$((i+1)); done; wait`);
+  await sleep(1200);
+  sh('screencap /data/local/tmp/sw_99');
+  pull(name);
+  sh('rm -f /data/local/tmp/sw_*');
+  console.log(name + ': 도착=' + await page());
+}
+
+(async () => {
+  const apk = opt('--apk', '');
+  if (apk) {
+    adb(['push', apk, '/data/local/tmp/k8home.apk']);
+    console.log('설치: ' + sh('pm install -r /data/local/tmp/k8home.apk; rm /data/local/tmp/k8home.apk').split('\n').pop());
+  }
+  const PREF = '/data/data/' + PKG + '/shared_prefs/shortcuts.xml';
+  const photo = opt('--photo', '');
+  let restore = null;
+  if (photo) {
+    sh('am force-stop ' + PKG);
+    const old = sh(`cat ${PREF} 2>/dev/null`);
+    const uid = (/u0_a\d+/.exec(sh('ls -l /data/data/' + PKG + '/shared_prefs/')) || ['root'])[0];
+    const put = xml => {
+      const f = path.join(out, 'shortcuts.xml');
+      fs.writeFileSync(f, xml);
+      adb(['push', f, PREF]);
+      sh(`chown ${uid}.${uid} ${PREF}; chmod 660 ${PREF}`);
+      fs.unlinkSync(f);
+    };
+    const entry = '<string name="photo-standby">' + fs.readFileSync(photo, 'utf8').trim() + '</string>';
+    const base = /<map/.test(old) ? old.replace(/<string name="photo-standby">[\s\S]*?<\/string>/, '').replace(/<map\s*\/>/, '<map></map>')
+      : "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map></map>";
+    put(base.replace('</map>', entry + '</map>'));
+    restore = () => { sh('am force-stop ' + PKG); if (/<map/.test(old)) put(old + '\n'); else sh('rm ' + PREF); };
+  }
+  let bad = 0;
+  try {
+    const pid = await start();
+    const season = opt('--season', '');
+    if (season) {
+      sh('logcat -c');
+      await evaluate('K8Home.setSeasonTheme(' + JSON.stringify(season) + '),1');
+      for (let i = 0; i < 30 && !/prewarmDone/.test(sh('logcat -d -s K8Perf:I')); i++) await sleep(400);
+    }
+    if (has('--chain')) {
+      // 멈추기 전에 이어서 민다: 앱2 → 앱1 → 홈 → 대기 화면, 다시 끝까지
+      await evaluate('K8Home.showPage("apps2"),1'); await sleep(1200);
+      for (const [name, dir, want] of [['5-연속-대기화면까지', 1, 'standby'], ['6-연속-앱목록까지', -1, 'apps2']]) {
+        const one = swipe(dir, 120);
+        sh('rm -f /data/local/tmp/sw_*');
+        sh(`(${one}; ${one}; ${one}) & i=10; while [ $i -lt 40 ]; do screencap /data/local/tmp/sw_$i; i=$((i+1)); done; wait`);
+        await sleep(1200);
+        sh('screencap /data/local/tmp/sw_99');
+        pull(name);
+        const now = await page();
+        if (now !== want) bad = 1;
+        console.log(name + ': 기대=' + want + ' 도착=' + now);
+      }
+    }
+    // --navi N : 홈 → 가짜 내비 → 홈을 N번 오가며 내비 안에서 지도를 좌우로 끈다.
+    const navi = Number(opt('--navi', '0'));
+    if (navi) {
+      let lostN = 0;
+      const back = [];
+      for (let r = 0; r < navi; r++) {
+        sh('am startservice -n ' + PKG + '/.NavBarService -a ' + PKG + '.action.OPENED_MAP; am start -n ' + PKG + '/.EmuNaviActivity');
+        await sleep(900);
+        sh('input swipe 700 300 1300 300 150; input swipe 1300 300 700 300 400; input swipe 1300 300 700 300 80');
+        const t0 = Date.now();
+        sh('am start -n ' + PKG + '/.HomeActivity');
+        let ok = false;
+        for (let i = 0; i < 20 && !ok; i++) { ok = /HomeActivity/.test(sh('dumpsys window windows | grep mCurrentFocus')); if (!ok) await sleep(60); }
+        back.push(Date.now() - t0);
+        // 돌아오자마자 미는 손길이 먹는지
+        const dir = r % 2 ? -1 : 1, want = r % 2 ? 'apps1' : 'standby';
+        sh(swipe(dir, 150)); await sleep(900);
+        const now = await page();
+        if (now !== want) { lostN++; console.log(`  내비 #${r} 기대=${want} 실제=${now}`); }
+        await evaluate('K8Home.showPage("home"),1'); await sleep(500);
+      }
+      back.sort((a, b) => a - b);
+      const log = sh('logcat -d -v brief');
+      const err = await evaluate('window.__emuErr');
+      const crash = (log.match(/FATAL EXCEPTION|ANR in io\.github\.k8home/g) || []).length;
+      const alive = sh('ps').split('\n').some(l => l.trim().endsWith(PKG) && l.trim().split(/\s+/)[1] === pid);
+      console.log('NAVI ' + JSON.stringify({ rounds: navi, lost: lostN, backMs: [back[0], back[back.length >> 1], back[back.length - 1]], jsErr: err, crash, alive }));
+      if (lostN || crash || !alive || err.length) bad = 1;
+    }
+    if (has('--shots')) {
+      await shots('1-홈에서-대기화면', 1, 1600, 16);
+      await shots('2-대기화면에서-홈', -1, 1600, 16);
+      await shots('3-홈에서-앱목록', -1, 1600, 16);
+      await shots('4-앱목록에서-홈', 1, 1600, 16);
+    }
+    const rounds = Number(opt('--soak', '0'));
+    if (rounds) {
+      const mem = () => Number((/TOTAL\s+(\d+)/.exec(sh('dumpsys meminfo ' + PKG)) || [, 0])[1]);
+      const m0 = mem();
+      const gaps = [];      // 한 장 그리는 데 든 시간
+      let lost = 0, moves = 0;
+      for (let r = 0; r < rounds; r++) {
+        for (const [dir, want] of [[1, 'standby'], [-1, 'home'], [-1, 'apps1'], [-1, 'apps2'], [1, 'apps1'], [1, 'home']]) {
+          const ms = [80, 160, 300, 600][(moves++) % 4];
+          sh('dumpsys gfxinfo ' + PKG + ' >/dev/null');
+          sh(swipe(dir, ms, [200, 330, 460][moves % 3]) + '; sleep 1');
+          const g = sh('dumpsys gfxinfo ' + PKG);
+          let mine = false;
+          for (const l of g.split('\n')) {
+            const m = /^\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*$/.exec(l);
+            if (m) { if (mine) gaps.push(+m[1] + +m[2] + +m[3]); }
+            else if (/ViewRootImpl|\/android\.view/.test(l)) mine = /K8HomeSwipe/.test(l);
+          }
+          const now = await page();
+          if (now !== want) { lost++; console.log(`  #${r} ${ms}ms 기대=${want} 실제=${now}`); await evaluate('K8Home.showPage(' + JSON.stringify(want) + '),1'); await sleep(900); }
+        }
+      }
+      gaps.sort((a, b) => a - b);
+      const at = (arr, p) => arr.length ? +arr[Math.min(arr.length - 1, Math.floor(arr.length * p))].toFixed(1) : 0;
+      const q = p => at(gaps, p);
+      const log = sh('logcat -d -v brief');
+      // 앱이 남기는 '손을 뗀 뒤 그린 간격'(1.0.212~)
+      const sw = (log.match(/swipe to=\S+ frames=.*/g) || []).map(l => ({ avg: +(/avgMs=([\d.]+)/.exec(l)[1]), max: +(/maxMs=([\d.]+)/.exec(l)[1]), drop: +(/drop=(\d+)/.exec(l)[1]) }));
+      const settle = { n: sw.length, avg: at(sw.map(v => v.avg).sort((a, b) => a - b), .5), max: Math.max(0, ...sw.map(v => v.max)), drop: sw.reduce((a, v) => a + v.drop, 0) };
+      const err = await evaluate('window.__emuErr');
+      const crash = (log.match(/FATAL EXCEPTION|ANR in io\.github\.k8home/g) || []).length;
+      const alive = sh('ps').split('\n').some(l => l.trim().endsWith(PKG) && l.trim().split(/\s+/)[1] === pid);
+      console.log('SWIPE_SOAK ' + JSON.stringify({ moves, lost, drawn: gaps.length, p50: q(.5), p95: q(.95), max: q(1), over16: gaps.filter(v => v > 16.7).length, settle, pssKb: [m0, mem()], jsErr: err, crash, alive }));
+      if (lost || crash || !alive || err.length) bad = 1;
+    }
+  } finally { if (restore) restore(); }
+  process.exit(bad);
+})().catch(e => { console.error('SWIPE_FAIL', e && e.stack || e); process.exit(1); });
