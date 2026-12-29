@@ -158,8 +158,8 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             if (index < 0 || index >= lines.size()) return "";
             LrcParser.Line line = lines.get(index);
             String text = shown != null && shown.length() == line.text.length() ? shown : line.text;
-            int sungColor = dark ? 0xFF6EC49C : 0xFF7FE0CF;
-            int activeWordColor = dark ? 0xFFF2FFF9 : 0xFFFFFFFF;
+            // White only, like the full-screen lyrics and the theme's own split: sung white, the rest grey.
+            int sungColor = 0xFFFFFFFF;
             int unsungColor = dark ? 0xFF939599 : 0xFFC4C1BC;
             SpannableStringBuilder result = new SpannableStringBuilder(text);
             // Option A: line-only lyrics without word timestamps -> clean full-line highlight
@@ -170,17 +170,6 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
             }
             int split = LrcParser.highlightCharCount(lines, index, time);
             if (split < text.length() && Character.isLowSurrogate(text.charAt(split)) && split > 0) split--;
-            int wIdx = LrcParser.activeWordIndex(line, time);
-            if (wIdx >= 0 && wIdx < line.words.size()) {
-                LrcParser.Word w = line.words.get(wIdx);
-                int ws = Math.max(0, Math.min(text.length(), w.charStart));
-                int we = Math.max(ws, Math.min(text.length(), w.charEnd));
-                int fillEnd = Math.max(ws, Math.min(we, split));
-                if (ws > 0) result.setSpan(new ForegroundColorSpan(sungColor), 0, ws, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                if (fillEnd > ws) result.setSpan(new ForegroundColorSpan(activeWordColor), ws, fillEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                if (fillEnd < text.length()) result.setSpan(new ForegroundColorSpan(unsungColor), fillEnd, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                return result;
-            }
             if (split > 0) result.setSpan(new ForegroundColorSpan(sungColor),
                     0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (split < text.length()) result.setSpan(new ForegroundColorSpan(unsungColor),

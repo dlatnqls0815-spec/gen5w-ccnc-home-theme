@@ -36,7 +36,9 @@ import java.util.Set;
  */
 final class SettingsBackup {
     private static final String TAG = "K8SettingsBackup";
-    private static final String[] FILES = {ThemePrefs.FILE, "display", "shortcuts", "projection", "vehicle_caps"};
+    // 1.0.230: 가사 싱크(공통·곡별, K8LocalLyricsStore)와 알림 설정(CarBridgeService)도 업데이트 뒤에 남긴다.
+    private static final String[] FILES = {ThemePrefs.FILE, "display", "shortcuts", "projection", "vehicle_caps",
+        "ccnc_lyrics_offset", "k8home_bridge_notif_cfg"};
     private static final String STATE = "backup_state";
     private static final String NAME = "theme-settings.json";
     private static final File NEMESIS_DIR = new File("/data/nemesis/logs/k8home.keys");
