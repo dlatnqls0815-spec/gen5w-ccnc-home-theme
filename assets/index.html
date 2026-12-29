@@ -7552,7 +7552,7 @@ button.detail-settings-row.switch-row .stock-row-note {
   }
   function serializeDisplay() {
     return JSON.stringify({
-      design: 2, tiles109: true, tiles183: true, bgMode: state.bgMode, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode, cardStyle: state.cardStyle,
+      design: 2, tiles109: true, tiles183: true, navSplit224: true, bgMode: state.bgMode, seasonTheme: state.seasonTheme, themeLightMode: state.themeLightMode, cardStyle: state.cardStyle,
       lang: state.lang || 'ko',
       standbyMode: state.standbyMode, settingsGrid6x1: state.settingsGrid6x1, clock24: state.clock24,
       standbyClock:state.standbyClock, warmth:state.warmth,
@@ -7723,6 +7723,17 @@ button.detail-settings-row.switch-row .stock-row-note {
       sortHiddenLast();
       state.splitWidgets = order(state.splitWidgets, data.widgets, function (item) { return item && item.id; });
       state.navSplit = order(state.navSplit, data.navSplit, function (item) { return item && item.id; });
+      // 1.0.224(한 번만): 업그레이드 기기에서 새로 추가된 '스마트폰 음악(mediabridge)'이 맨 끝으로 밀려
+      // 화면 아래에 숨어 있던 문제를 고쳐 '가사' 바로 아래(3번째)로 끌어올린다. 이후 사용자 변경은 존중한다.
+      if (!data.navSplit224) {
+        var mbIdx = -1;
+        for (var mi = 0; mi < state.navSplit.length; mi++) {
+          if (state.navSplit[mi] && state.navSplit[mi].id === 'mediabridge') { mbIdx = mi; break; }
+        }
+        if (mbIdx > 2 && state.navSplit[0].id !== 'mediabridge') {
+          state.navSplit.splice(2, 0, state.navSplit.splice(mbIdx, 1)[0]);
+        }
+      }
       if (state.navSplit[0].enabled && data.favoriteSplit === state.navSplit[0].id) state.favoriteSplit = data.favoriteSplit;
     } catch (ignored) {}
     try {

@@ -886,6 +886,8 @@ public final class MediaSplitWidgetService extends Service implements CarBridgeC
     private long toggledAt = -TOGGLE_ANSWER_MS;
     private static final long TOGGLE_ANSWER_MS = 4000L;
 
+    @Override public void onNotificationsChanged() { }
+
     @Override public void onError(String message) {
         if (message == null || message.isEmpty() || CarBridgeService.stageVisible
                 || SystemClock.elapsedRealtime() - toggledAt > TOGGLE_ANSWER_MS) return;

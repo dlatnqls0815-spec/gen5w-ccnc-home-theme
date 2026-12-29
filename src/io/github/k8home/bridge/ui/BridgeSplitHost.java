@@ -1896,6 +1896,8 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         }
     }
 
+    @Override public void onNotificationsChanged() { }
+
     @Override public void onError(String message) {
         if (!attached || hidden || message == null || message.isEmpty() || CarBridgeService.stageVisible
                 || SystemClock.elapsedRealtime() - toggledAt > TOGGLE_ANSWER_MS) return;

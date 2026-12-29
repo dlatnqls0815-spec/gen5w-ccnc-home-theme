@@ -166,12 +166,15 @@ public final class CarBridgeService extends Service {
     private volatile boolean stopped;
     private boolean emulator;
     private int devPort;
+    private static final int MAX_NOTIF_HISTORY = 50;
     private volatile NotifConfig notifConfig = new NotifConfig(true, false, false, 5);
     private volatile boolean followStockPrivacy = true;
     private volatile boolean stockPrivacyActive = false;
     private volatile boolean stockOverrideOff = false;
     private volatile StockPrivacyMonitor stockPrivacy;
     private volatile BridgeNotifOverlay notifOverlay;
+    private final ArrayDeque<PhoneNotification> notifHistory = new ArrayDeque<PhoneNotification>();
+    private int unreadNotifCount;
 
     public final class LocalBinder extends Binder implements CarBridgeContract.Actions {
         public boolean isConnected() { return active != null; }
@@ -259,7 +262,44 @@ public final class CarBridgeService extends Service {
             return stockPrivacyActive;
         }
         public void showTestNotification() {
-            triggerTestNotification(isDayToneNow());
+            triggerTestNotification(isDayToneNow(), null, null, null, null);
+        }
+        public List<PhoneNotification> getNotificationHistory() {
+            synchronized (CarBridgeService.this) {
+                return new ArrayList<PhoneNotification>(notifHistory);
+            }
+        }
+        public int getUnreadNotifCount() {
+            synchronized (CarBridgeService.this) {
+                return unreadNotifCount;
+            }
+        }
+        public void markNotificationsRead() {
+            boolean changed;
+            synchronized (CarBridgeService.this) {
+                changed = unreadNotifCount != 0;
+                unreadNotifCount = 0;
+            }
+            if (changed) notifyNotificationsChanged();
+        }
+        public void clearNotificationHistory(String pkgFilter) {
+            boolean changed;
+            synchronized (CarBridgeService.this) {
+                if (pkgFilter == null || pkgFilter.isEmpty()) {
+                    changed = !notifHistory.isEmpty() || unreadNotifCount != 0;
+                    notifHistory.clear();
+                    unreadNotifCount = 0;
+                } else {
+                    int before = notifHistory.size();
+                    Iterator<PhoneNotification> it = notifHistory.iterator();
+                    while (it.hasNext()) {
+                        if (pkgFilter.equals(it.next().pkg)) it.remove();
+                    }
+                    changed = notifHistory.size() != before;
+                    if (unreadNotifCount > notifHistory.size()) unreadNotifCount = notifHistory.size();
+                }
+            }
+            if (changed) notifyNotificationsChanged();
         }
         private boolean send(int type, String json) {
             Link l = active;
@@ -426,7 +466,11 @@ public final class CarBridgeService extends Service {
                     ? intent.getBooleanExtra("day_tone", false)
                     : isDayToneNow();
             if (intent.hasExtra("day_tone")) dayToneHint = Boolean.valueOf(day);
-            triggerTestNotification(day);
+            triggerTestNotification(day,
+                    intent.getStringExtra("pkg"),
+                    intent.getStringExtra("app"),
+                    intent.getStringExtra("title"),
+                    intent.getStringExtra("text"));
         }
         return START_NOT_STICKY;
     }
@@ -734,12 +778,14 @@ public final class CarBridgeService extends Service {
                 synchronized (this) {
                     if (stopped || active != src) return;
                     NotifConfig cfg = effectiveNotifConfig();
+                    recordNotificationLocked(pn);
                     broadcastNotif("post", pn.key, pnJson, cfg.toJson());
                     if (cfg.enabled && notifOverlay != null
                             && !OverlayCoordinator.isSafetyBlocked() && !OverlayCoordinator.isCallActive()) {
                         notifOverlay.show(pn, cfg, dayTone);
                     }
                 }
+                notifyNotificationsChanged();
                 // After show(): a changed answer then also hides the text of this banner.
                 refreshStockPrivacy();
                 break;
@@ -825,6 +871,27 @@ public final class CarBridgeService extends Service {
         final Intent state = new Intent(ACTION_NOTIF_STATE)
                 .putExtra(EXTRA_NOTIF_CONFIG_JSON, eff.toJson());
         main.post(new Runnable() { public void run() { if (!stopped) sendBroadcast(state); } });
+        notifyNotificationsChanged();
+    }
+
+    private void recordNotificationLocked(PhoneNotification pn) {
+        if (pn == null) return;
+        if (!pn.key.isEmpty()) {
+            Iterator<PhoneNotification> it = notifHistory.iterator();
+            while (it.hasNext()) {
+                if (pn.key.equals(it.next().key)) {
+                    it.remove();
+                    break;
+                }
+            }
+        }
+        notifHistory.addFirst(pn);
+        while (notifHistory.size() > MAX_NOTIF_HISTORY) notifHistory.removeLast();
+        if (unreadNotifCount < MAX_NOTIF_HISTORY) unreadNotifCount++;
+    }
+
+    private void notifyNotificationsChanged() {
+        post(new Event() { public void deliver(Listener l) { l.onNotificationsChanged(); } });
     }
 
     private void broadcastNotif(String event, String key, String notifJson, String cfgJson) {
@@ -836,20 +903,28 @@ public final class CarBridgeService extends Service {
         main.post(new Runnable() { public void run() { if (!stopped) sendBroadcast(i); } });
     }
 
-    private void triggerTestNotification(boolean dayTone) {
+    private void triggerTestNotification(boolean dayTone, String pkg, String app, String title, String text) {
         refreshStockPrivacy();
         NotifConfig cfg = effectiveNotifConfig();
         boolean privacy = cfg.privacyMode;
         boolean hideApp = privacy && cfg.hideAppName;
+        String safePkg = pkg == null || pkg.isEmpty() ? "com.kakao.talk" : pkg;
+        String safeApp = app == null || app.isEmpty() ? "카카오톡" : app;
+        String safeTitle = title == null || title.isEmpty() ? "김민수" : title;
+        String safeText = text == null || text.isEmpty() ? "지금 출발했어요! 10분 뒤 도착 예정입니다." : text;
         PhoneNotification sample = new PhoneNotification(
                 "car_test:" + System.currentTimeMillis(),
-                "com.kakao.talk",
-                hideApp ? "" : "카카오톡",
-                privacy ? "" : "김민수",
-                privacy ? "" : "지금 출발했어요! 10분 뒤 도착 예정입니다.",
+                safePkg,
+                hideApp ? "" : safeApp,
+                privacy ? "" : safeTitle,
+                privacy ? "" : safeText,
                 System.currentTimeMillis(),
                 privacy,
-                hideApp ? 0xFF2BB79B : 0xFFFEE500);
+                0xFF2BB79B);
+        synchronized (this) {
+            recordNotificationLocked(sample);
+        }
+        notifyNotificationsChanged();
         if (notifOverlay != null) notifOverlay.show(sample, cfg, dayTone);
     }
 

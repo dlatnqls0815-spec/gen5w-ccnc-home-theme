@@ -40,6 +40,7 @@ public interface CarBridgeContract {
         void onBrowseResult(BridgeModels.BrowseResp resp);
         void onArtLoaded(String artHash, byte[] jpeg);
         void onLyricsLoaded(BridgeModels.LyricsResp resp);
+        void onNotificationsChanged();
         void onError(String message);
     }
 
@@ -66,6 +67,10 @@ public interface CarBridgeContract {
         void setFollowStockPrivacy(boolean follow);
         boolean isStockPrivacyActive();
         void showTestNotification();
+        List<BridgeModels.PhoneNotification> getNotificationHistory();
+        int getUnreadNotifCount();
+        void markNotificationsRead();
+        void clearNotificationHistory(String pkgFilter);
         void setListener(Listener listener);
         void addListener(Listener listener);
         void removeListener(Listener listener);

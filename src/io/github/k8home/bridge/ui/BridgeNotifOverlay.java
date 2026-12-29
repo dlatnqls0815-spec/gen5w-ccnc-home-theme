@@ -2,7 +2,6 @@ package io.github.k8home.bridge.ui;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -18,6 +17,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -26,23 +26,24 @@ import io.github.k8home.bridge.core.BridgeModels;
 
 /**
  * Kia K8 ccNC-styled top overlay phone notification banner embedded inside k8home (API 19).
- * Uses a crisp 2-tone day/night palette aligned with TrackBannerView (no 6-season branching),
- * renders at TYPE_SYSTEM_ERROR above stock Navi/split, and yields immediately to OverlayCoordinator
- * P1 safety events (rearview camera, AVM, screen off) and P2 active calls.
+ * Uses a crisp 2-tone day/night palette aligned with TrackBannerView (ccNC mint normal / copper privacy),
+ * large legible typography for 12.3" car screens, a zero-lag GPU scaleX countdown bar,
+ * and yields immediately to OverlayCoordinator P1 safety events and P2 active calls.
  */
 public final class BridgeNotifOverlay {
     public interface Callback {
         void onTogglePrivacyRequested();
     }
 
-    // Night palette (matches standalone ccNC dark banner & TrackBannerView night)
+    // Night palette (matches K8 ccNC dark banner & TrackBannerView night)
     private static final int NIGHT_CARD_BG = 0xFC17181A;
     private static final int NIGHT_BORDER = 0x44FFFFFF;
     private static final int NIGHT_TITLE = 0xFFF6F7F9;
-    private static final int NIGHT_BODY = 0xFFB5BDC8;
+    private static final int NIGHT_BODY = 0xFFC5CCD6;
     private static final int NIGHT_BTN_FILL = 0xFF232529;
     private static final int NIGHT_BTN_RING = 0x48FFFFFF;
     private static final int NIGHT_BTN_ICON = 0xFFB5BDC8;
+    private static final int NIGHT_TRACK = 0x26FFFFFF;
     private static final int NIGHT_ACCENT = 0xFF2BB79B;
     private static final int NIGHT_COPPER = 0xFFC77B48;
     private static final int NIGHT_COPPER_FILL = 0x33C77B48;
@@ -51,13 +52,16 @@ public final class BridgeNotifOverlay {
     private static final int DAY_CARD_BG = 0xFCF3F4F6;
     private static final int DAY_BORDER = 0x331B2430;
     private static final int DAY_TITLE = 0xFF14181F;
-    private static final int DAY_BODY = 0xFF4F5A68;
+    private static final int DAY_BODY = 0xFF3E4856;
     private static final int DAY_BTN_FILL = 0xFFE4E7EC;
     private static final int DAY_BTN_RING = 0x381B2430;
     private static final int DAY_BTN_ICON = 0xFF4F5A68;
+    private static final int DAY_TRACK = 0x1F1B2430;
     private static final int DAY_ACCENT = 0xFF128576;
     private static final int DAY_COPPER = 0xFFB8652E;
     private static final int DAY_COPPER_FILL = 0x26B8652E;
+
+    private static final LinearInterpolator LINEAR = new LinearInterpolator();
 
     private final Context ctx;
     private final WindowManager wm;
@@ -72,6 +76,7 @@ public final class BridgeNotifOverlay {
     private TextView bodyView;
     private LockIconView privacyBtn;
     private CloseIconView closeBtn;
+    private FrameLayout bottomTrack;
     private View bottomAccent;
 
     private String currentKey = "";
@@ -187,7 +192,8 @@ public final class BridgeNotifOverlay {
         ensureViews();
 
         boolean privacy = notif.privateMode || (cfg != null && cfg.privacyMode);
-        int durationSec = cfg == null ? 5 : cfg.durationSec;
+        int durationSec = cfg == null ? 5 : Math.max(2, cfg.durationSec);
+        long durationMs = durationSec * 1000L;
 
         currentKey = notif.key;
         currentNotif = notif;
@@ -204,10 +210,20 @@ public final class BridgeNotifOverlay {
         }
 
         main.removeCallbacks(autoHide);
-        main.postDelayed(autoHide, durationSec * 1000L);
+        main.postDelayed(autoHide, durationMs);
+
+        // Zero-lag GPU countdown bar: pure matrix scaleX from left edge (0 CPU timers, 0 relayouts).
+        bottomAccent.animate().cancel();
+        bottomAccent.setPivotX(0f);
+        bottomAccent.setScaleX(1f);
+        bottomAccent.animate()
+                .scaleX(0f)
+                .setDuration(durationMs)
+                .setInterpolator(LINEAR)
+                .start();
 
         if (!wasAttached) {
-            card.setTranslationY(-96f);
+            card.setTranslationY(-112f);
             card.setAlpha(0f);
             card.animate()
                     .translationY(0f)
@@ -229,6 +245,7 @@ public final class BridgeNotifOverlay {
         }
         if (headerView != null) headerView.setTextColor(day ? DAY_TITLE : NIGHT_TITLE);
         if (bodyView != null) bodyView.setTextColor(day ? DAY_BODY : NIGHT_BODY);
+        if (bottomTrack != null) bottomTrack.setBackgroundColor(day ? DAY_TRACK : NIGHT_TRACK);
         if (privacyBtn != null) privacyBtn.setState(privacyActive, day);
         if (closeBtn != null) closeBtn.setDayTone(day);
     }
@@ -237,14 +254,10 @@ public final class BridgeNotifOverlay {
             boolean privacy, boolean day) {
         boolean hideApp = privacy && cfg != null && cfg.hideAppName;
 
-        int accent;
-        if (privacy) {
-            accent = day ? DAY_COPPER : NIGHT_COPPER;
-        } else if (notif.accentColor != 0) {
-            accent = adjustAccentForTone(notif.accentColor, day);
-        } else {
-            accent = day ? DAY_ACCENT : NIGHT_ACCENT;
-        }
+        // Harmonious K8 ccNC signature color: mint for normal, copper for privacy (no neon app overrides).
+        int accent = privacy
+                ? (day ? DAY_COPPER : NIGHT_COPPER)
+                : (day ? DAY_ACCENT : NIGHT_ACCENT);
         slash.setColor(accent);
         bottomAccent.setBackgroundColor(accent);
         privacyBtn.setState(privacy, day);
@@ -272,15 +285,6 @@ public final class BridgeNotifOverlay {
         }
     }
 
-    /** Darkens ultra-bright app accents (e.g. Kakao yellow #FEE500) slightly on light day cards. */
-    private static int adjustAccentForTone(int color, boolean day) {
-        if (!day) return color;
-        int r = Color.red(color), g = Color.green(color), b = Color.blue(color);
-        int lum = (r * 299 + g * 587 + b * 114) / 1000;
-        if (lum <= 185) return color;
-        return Color.argb(0xFF, (r * 78) / 100, (g * 74) / 100, (b * 68) / 100);
-    }
-
     private boolean attachNow() {
         WindowManager.LayoutParams lp = buildParams(WindowManager.LayoutParams.TYPE_SYSTEM_ERROR);
         try {
@@ -300,9 +304,10 @@ public final class BridgeNotifOverlay {
 
     private void hide() {
         main.removeCallbacks(autoHide);
+        if (bottomAccent != null) bottomAccent.animate().cancel();
         if (!attached || card == null) return;
         card.animate()
-                .translationY(-84f)
+                .translationY(-96f)
                 .alpha(0f)
                 .setDuration(180L)
                 .withEndAction(new Runnable() {
@@ -314,6 +319,7 @@ public final class BridgeNotifOverlay {
     private void detachNow() {
         if (!attached || wm == null || host == null) return;
         try {
+            if (bottomAccent != null) bottomAccent.animate().cancel();
             if (card != null) card.animate().cancel();
             wm.removeViewImmediate(host);
         } catch (RuntimeException ignored) { }
@@ -325,7 +331,7 @@ public final class BridgeNotifOverlay {
     private WindowManager.LayoutParams buildParams(int windowType) {
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         int screenW = dm != null ? dm.widthPixels : 1920;
-        int bannerW = screenW >= 1600 ? 700 : Math.min(580, Math.max(420, screenW - 80));
+        int bannerW = screenW >= 1600 ? 860 : Math.min(660, Math.max(460, screenW - 60));
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 bannerW,
@@ -338,7 +344,7 @@ public final class BridgeNotifOverlay {
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         lp.x = 0;
-        lp.y = 18;
+        lp.y = 16;
         lp.setTitle("K8HomePhoneNotif");
         return lp;
     }
@@ -346,11 +352,14 @@ public final class BridgeNotifOverlay {
     private void ensureViews() {
         if (host != null) return;
 
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        boolean compact = dm != null && dm.widthPixels < 1400;
+
         host = new FrameLayout(ctx);
 
         card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        cardBg = BridgeThemePalette.roundRect(NIGHT_CARD_BG, NIGHT_BORDER, 1, 10f);
+        cardBg = BridgeThemePalette.roundRect(NIGHT_CARD_BG, NIGHT_BORDER, 1, 12f);
         card.setBackground(cardBg);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); }
@@ -359,12 +368,12 @@ public final class BridgeNotifOverlay {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(22, 16, 18, 16);
+        row.setPadding(compact ? 22 : 28, compact ? 16 : 20, compact ? 18 : 22, compact ? 16 : 20);
 
         // Kia K8 signature diagonal slash
         slash = new SlashView(ctx);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(16, 46);
-        slp.rightMargin = 16;
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(compact ? 16 : 18, compact ? 48 : 58);
+        slp.rightMargin = compact ? 14 : 18;
         row.addView(slash, slp);
 
         // Text column
@@ -373,52 +382,60 @@ public final class BridgeNotifOverlay {
 
         headerView = new TextView(ctx);
         headerView.setTypeface(BridgeThemePalette.font(ctx, true));
-        headerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 21f);
+        headerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact ? 23f : 28f);
         headerView.setSingleLine(true);
         headerView.setEllipsize(TextUtils.TruncateAt.END);
         textCol.addView(headerView);
 
         bodyView = new TextView(ctx);
         bodyView.setTypeface(BridgeThemePalette.font(ctx, false));
-        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f);
+        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_PX, compact ? 20f : 24f);
         bodyView.setEllipsize(TextUtils.TruncateAt.END);
         bodyView.setMaxLines(2);
+        bodyView.setLineSpacing(3f, 1.05f);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = 4;
+        blp.topMargin = compact ? 4 : 6;
         textCol.addView(bodyView, blp);
 
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.rightMargin = 14;
+        tlp.rightMargin = compact ? 14 : 18;
         row.addView(textCol, tlp);
 
         // Right controls: privacy toggle ring + close ring
+        int btnSize = compact ? 48 : 56;
         privacyBtn = new LockIconView(ctx);
         privacyBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (callback != null) callback.onTogglePrivacyRequested();
             }
         });
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(48, 48);
-        plp.rightMargin = 10;
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(btnSize, btnSize);
+        plp.rightMargin = compact ? 10 : 12;
         row.addView(privacyBtn, plp);
 
         closeBtn = new CloseIconView(ctx);
         closeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hide(); }
         });
-        row.addView(closeBtn, new LinearLayout.LayoutParams(48, 48));
+        row.addView(closeBtn, new LinearLayout.LayoutParams(btnSize, btnSize));
 
         card.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Slim 2px bottom accent hairline inset cleanly inside the rounded corners
+        // 4px countdown track + GPU-scaled accent bar inset inside the rounded corners
+        bottomTrack = new FrameLayout(ctx);
+        bottomTrack.setBackgroundColor(NIGHT_TRACK);
         bottomAccent = new View(ctx);
         bottomAccent.setBackgroundColor(NIGHT_ACCENT);
-        LinearLayout.LayoutParams balp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 2);
+        bottomTrack.addView(bottomAccent, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout.LayoutParams balp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 4);
         balp.leftMargin = 10;
         balp.rightMargin = 10;
-        card.addView(bottomAccent, balp);
+        balp.bottomMargin = 2;
+        card.addView(bottomTrack, balp);
 
         host.addView(card, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -442,7 +459,7 @@ public final class BridgeNotifOverlay {
 
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
-            float thick = 4.5f;
+            float thick = Math.max(4.5f, w * 0.30f);
             path.reset();
             path.moveTo(w - thick, 2f);
             path.lineTo(w, 2f);
@@ -466,10 +483,10 @@ public final class BridgeNotifOverlay {
             super(c);
             setClickable(true);
             ring.setStyle(Paint.Style.STROKE);
-            ring.setStrokeWidth(1.8f);
+            ring.setStrokeWidth(2.0f);
             fill.setStyle(Paint.Style.FILL);
             icon.setStyle(Paint.Style.STROKE);
-            icon.setStrokeWidth(2.2f);
+            icon.setStrokeWidth(2.5f);
             icon.setStrokeCap(Paint.Cap.ROUND);
             icon.setStrokeJoin(Paint.Join.ROUND);
             setState(false, false);
@@ -493,14 +510,15 @@ public final class BridgeNotifOverlay {
         @Override protected void onDraw(Canvas canvas) {
             float cx = getWidth() * 0.5f, cy = getHeight() * 0.5f;
             float r = Math.min(cx, cy) - 2f;
+            float s = r / 22f;
             canvas.drawCircle(cx, cy, r, fill);
             canvas.drawCircle(cx, cy, r, ring);
 
             // Padlock body
-            box.set(cx - 7.5f, cy - 1f, cx + 7.5f, cy + 9.5f);
-            canvas.drawRoundRect(box, 2f, 2f, icon);
+            box.set(cx - 7.5f * s, cy - 1f * s, cx + 7.5f * s, cy + 9.5f * s);
+            canvas.drawRoundRect(box, 2.2f * s, 2.2f * s, icon);
             // Shackle (closed when active, lifted when open)
-            arc.set(cx - 4.5f, cy - 9.5f, cx + 4.5f, cy + 0.5f);
+            arc.set(cx - 4.5f * s, cy - 9.5f * s, cx + 4.5f * s, cy + 0.5f * s);
             canvas.drawArc(arc, 180f, active ? 180f : 145f, false, icon);
         }
     }
@@ -515,10 +533,10 @@ public final class BridgeNotifOverlay {
             super(c);
             setClickable(true);
             ring.setStyle(Paint.Style.STROKE);
-            ring.setStrokeWidth(1.8f);
+            ring.setStrokeWidth(2.0f);
             fill.setStyle(Paint.Style.FILL);
             cross.setStyle(Paint.Style.STROKE);
-            cross.setStrokeWidth(2.2f);
+            cross.setStrokeWidth(2.5f);
             cross.setStrokeCap(Paint.Cap.ROUND);
             setDayTone(false);
         }
@@ -533,9 +551,9 @@ public final class BridgeNotifOverlay {
         @Override protected void onDraw(Canvas canvas) {
             float cx = getWidth() * 0.5f, cy = getHeight() * 0.5f;
             float r = Math.min(cx, cy) - 2f;
+            float d = 7.5f * (r / 22f);
             canvas.drawCircle(cx, cy, r, fill);
             canvas.drawCircle(cx, cy, r, ring);
-            float d = 6.5f;
             canvas.drawLine(cx - d, cy - d, cx + d, cy + d, cross);
             canvas.drawLine(cx + d, cy - d, cx - d, cy + d, cross);
         }

@@ -25,6 +25,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
@@ -43,12 +44,17 @@ import io.github.k8home.bridge.core.K8LocalLyricsStore;
 import io.github.k8home.bridge.core.LrcParser;
 import io.github.k8home.bridge.net.CarBridgeContract;
 import io.github.k8home.bridge.net.CarBridgeService;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -68,6 +74,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     private static final int TAB_QUEUE = 1;
     private static final int TAB_LYRICS = 2;
     private static final int TAB_SEARCH = 3;
+    private static final int TAB_NOTIF = 4;
 
     private static final String PREFS = "k8_bridge_stage_ui";
     private static final String KEY_RECENT_SEARCH = "recent_searches";
@@ -107,7 +114,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     private int themeRev, dirty;
     private static final int DIRTY_APPS = 1, DIRTY_PLAY = 2, DIRTY_QUEUE = 4,
             DIRTY_BROWSE = 8, DIRTY_SEARCH = 16, DIRTY_ART = 32, DIRTY_CONNECTION = 64,
-            DIRTY_LYRICS = 128, DIRTY_OFFSET = 256;
+            DIRTY_LYRICS = 128, DIRTY_OFFSET = 256, DIRTY_NOTIF = 512;
     private BridgeModels.BrowseResp pendingBrowse, pendingSearch;
     private BridgeModels.NowPlaying pendingPlaying;
     private long pendingPlayingAt;
@@ -155,8 +162,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     private LinearLayout appListBox;
 
     // Center pane views
-    private TextView tabBrowseLbl, tabQueueLbl, tabLyricsLbl, tabSearchLbl;
-    private View tabBrowseLine, tabQueueLine, tabLyricsLine, tabSearchLine;
+    private TextView tabBrowseLbl, tabQueueLbl, tabLyricsLbl, tabSearchLbl, tabNotifLbl;
+    private View tabBrowseLine, tabQueueLine, tabLyricsLine, tabSearchLine, tabNotifLine;
     private TextView btnRefresh;
     private LinearLayout crumbBar;
     private TextView btnBack, crumbTitle, crumbCount;
@@ -166,6 +173,19 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     private ListView mainList;
     private CenterListAdapter listAdapter;
     private TextView emptyView;
+    private boolean listFlinging;
+
+    // Notifications inbox tab views
+    private LinearLayout notifPane;
+    private HorizontalScrollView notifAppBar;
+    private LinearLayout notifAppChipBox;
+    private TextView btnClearNotif;
+    private FrameLayout notifListBox;
+    private ListView notifList;
+    private NotifListAdapter notifAdapter;
+    private TextView notifEmptyView;
+    private String notifSelectedPkg = "";
+    private final SimpleDateFormat notifTimeFmt = new SimpleDateFormat("a h:mm", Locale.KOREA);
 
     // Lyrics tab views
     private LinearLayout lyricsPane;
@@ -214,7 +234,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     }
 
     private static final class ArtTarget {
-        final String hash;
+        String hash;
         final ImageView img;
         final View fallback;
         ArtTarget(String hash, ImageView img, View fallback) {
@@ -248,6 +268,10 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             if ((changes & DIRTY_QUEUE) != 0 && currentTab == TAB_QUEUE) centerPending = true;
             if ((changes & DIRTY_LYRICS) != 0) applyCurrentLyrics();
             if ((changes & DIRTY_OFFSET) != 0) updateLyricsOffsetLabel();
+            if ((changes & DIRTY_NOTIF) != 0) {
+                updateNotifTabBadge();
+                if (currentTab == TAB_NOTIF) renderNotifPane();
+            }
         } finally {
             flushing = false;
         }
@@ -550,6 +574,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         if (np != null) onNowPlaying(np);
         BridgeModels.QueueList q = service.getQueue();
         if (q != null) onQueueUpdated(q);
+        updateNotifTabBadge();
+        if (currentTab == TAB_NOTIF) renderNotifPane();
     }
 
     // ── View Hierarchy Construction ───────────────────────────────────────────
@@ -642,6 +668,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         topBar.addView(makeUnderlineTab("대기열", TAB_QUEUE, tabH), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
         topBar.addView(makeUnderlineTab("가사", TAB_LYRICS, tabH), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
         topBar.addView(makeUnderlineTab("검색", TAB_SEARCH, tabH), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
+        topBar.addView(makeUnderlineTab("알림", TAB_NOTIF, tabH), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
 
         topBar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 
@@ -705,9 +732,13 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         mainList.setDividerHeight(1);
         mainList.setSelector(android.R.color.transparent);
         mainList.setCacheColorHint(0);
+        mainList.setScrollingCacheEnabled(false);
+        mainList.setAnimationCacheEnabled(false);
+        mainList.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listAdapter = new CenterListAdapter();
         mainList.setAdapter(listAdapter);
         mainList.setRecyclerListener(coverRecycler);
+        mainList.setOnScrollListener(flingArtDeferrer);
         mainList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
                 onListItemClicked(pos);
@@ -737,6 +768,11 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         body.addView(searchPane, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        notifPane = buildNotifPane();
+        notifPane.setVisibility(View.GONE);
+        body.addView(notifPane, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         col.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         updateTabStyles();
         return col;
@@ -746,19 +782,21 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        int tabW = compact8in ? 92 : 116;
+        int tabW = compact8in ? 82 : 106;
 
-        TextView tv = makeText(label, compact8in ? 20 : 24, palette.textMuted, false);
+        TextView tv = makeText(label, compact8in ? 19 : 23, palette.textMuted, false);
         tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
         box.addView(tv, new LinearLayout.LayoutParams(tabW, height - 3));
 
         View line = new View(ctx);
-        box.addView(line, new LinearLayout.LayoutParams(tabW - 22, 3));
+        box.addView(line, new LinearLayout.LayoutParams(tabW - 18, 3));
 
         if (tab == TAB_BROWSE) { tabBrowseLbl = tv; tabBrowseLine = line; }
         else if (tab == TAB_QUEUE) { tabQueueLbl = tv; tabQueueLine = line; }
         else if (tab == TAB_LYRICS) { tabLyricsLbl = tv; tabLyricsLine = line; }
-        else { tabSearchLbl = tv; tabSearchLine = line; }
+        else if (tab == TAB_SEARCH) { tabSearchLbl = tv; tabSearchLine = line; }
+        else { tabNotifLbl = tv; tabNotifLine = line; }
 
         box.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) { switchTab(tab); }
@@ -982,9 +1020,13 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         searchList.setDividerHeight(1);
         searchList.setSelector(android.R.color.transparent);
         searchList.setCacheColorHint(0);
+        searchList.setScrollingCacheEnabled(false);
+        searchList.setAnimationCacheEnabled(false);
+        searchList.setOverScrollMode(View.OVER_SCROLL_NEVER);
         searchAdapter = new SearchResultsAdapter();
         searchList.setAdapter(searchAdapter);
         searchList.setRecyclerListener(coverRecycler);
+        searchList.setOnScrollListener(flingArtDeferrer);
         searchList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
                 if (pos < 0 || pos >= searchResults.size()) return;
@@ -1235,6 +1277,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         if (tabQueueLine != null) tabQueueLine.setBackgroundColor(p.accent);
         if (tabLyricsLine != null) tabLyricsLine.setBackgroundColor(p.accent);
         if (tabSearchLine != null) tabSearchLine.setBackgroundColor(p.accent);
+        if (tabNotifLine != null) tabNotifLine.setBackgroundColor(p.accent);
 
         if (btnRefresh != null) {
             btnRefresh.setTextColor(p.textSecondary);
@@ -1247,14 +1290,30 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         if (crumbTitle != null) crumbTitle.setTextColor(p.textPrimary);
         if (crumbCount != null) crumbCount.setTextColor(p.textMuted);
 
+        int solidListBg = solidListSurface(p.rowBg);
         if (listContainer != null) {
-            listContainer.setBackground(BridgeThemePalette.roundRect(p.rowBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+            listContainer.setBackground(BridgeThemePalette.roundRect(solidListBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
         }
         if (mainList != null) {
             mainList.setDivider(BridgeThemePalette.roundRect(p.hairline, 0, 0, 0f));
             mainList.setDividerHeight(1);
         }
         if (emptyView != null) emptyView.setTextColor(p.textMuted);
+
+        // Notifications inbox pane
+        if (btnClearNotif != null) {
+            btnClearNotif.setTextColor(p.textSecondary);
+            btnClearNotif.setBackground(BridgeThemePalette.touchCard(p.btnBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (notifListBox != null) {
+            notifListBox.setBackground(BridgeThemePalette.roundRect(solidListBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+        }
+        if (notifList != null) {
+            notifList.setDivider(BridgeThemePalette.roundRect(p.hairline, 0, 0, 0f));
+            notifList.setDividerHeight(1);
+        }
+        if (notifEmptyView != null) notifEmptyView.setTextColor(p.textMuted);
+        if (currentTab == TAB_NOTIF) renderNotifPane();
 
         // Lyrics pane
         if (lyricsSongTitle != null) lyricsSongTitle.setTextColor(p.textPrimary);
@@ -1297,7 +1356,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             chip.setBackground(BridgeThemePalette.touchCard(p.cardBg, p.btnPressedBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
         }
         if (searchResultsBox != null) {
-            searchResultsBox.setBackground(BridgeThemePalette.roundRect(p.rowBg, p.border, 1, BridgeThemePalette.RADIUS_SHARP));
+            searchResultsBox.setBackground(BridgeThemePalette.roundRect(solidListSurface(p.rowBg), p.border, 1, BridgeThemePalette.RADIUS_SHARP));
         }
         if (searchList != null) {
             searchList.setDivider(BridgeThemePalette.roundRect(p.hairline, 0, 0, 0f));
@@ -1545,6 +1604,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             listContainer.setVisibility(View.GONE);
             emptyView.setVisibility(View.GONE);
             lyricsPane.setVisibility(View.GONE);
+            notifPane.setVisibility(View.GONE);
             searchPane.setVisibility(View.VISIBLE);
             renderRecentSearches();
             renderSearchState();
@@ -1554,14 +1614,28 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             listContainer.setVisibility(View.GONE);
             emptyView.setVisibility(View.GONE);
             searchPane.setVisibility(View.GONE);
+            notifPane.setVisibility(View.GONE);
             hideKeyboard();
             lyricsPane.setVisibility(View.VISIBLE);
             renderLyricsView();
             updateActiveLyricLine(true);
             scheduleProgressTick();
+        } else if (tab == TAB_NOTIF) {
+            crumbBar.setVisibility(View.GONE);
+            filterBar.setVisibility(View.GONE);
+            listContainer.setVisibility(View.GONE);
+            emptyView.setVisibility(View.GONE);
+            searchPane.setVisibility(View.GONE);
+            lyricsPane.setVisibility(View.GONE);
+            hideKeyboard();
+            notifPane.setVisibility(View.VISIBLE);
+            if (service != null) service.markNotificationsRead();
+            updateNotifTabBadge();
+            renderNotifPane();
         } else {
             searchPane.setVisibility(View.GONE);
             lyricsPane.setVisibility(View.GONE);
+            notifPane.setVisibility(View.GONE);
             hideKeyboard();
             if (tab == TAB_BROWSE && browseItems.isEmpty() && browseSections.isEmpty()
                     && !browseLoading && !selectedPkg.isEmpty()) {
@@ -1576,6 +1650,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         styleUnderlineTab(tabQueueLbl, tabQueueLine, currentTab == TAB_QUEUE);
         styleUnderlineTab(tabLyricsLbl, tabLyricsLine, currentTab == TAB_LYRICS);
         styleUnderlineTab(tabSearchLbl, tabSearchLine, currentTab == TAB_SEARCH);
+        styleUnderlineTab(tabNotifLbl, tabNotifLine, currentTab == TAB_NOTIF);
     }
 
     private void styleUnderlineTab(TextView tv, View line, boolean active) {
@@ -1660,6 +1735,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             }
         } else if (currentTab == TAB_SEARCH) {
             if (!lastSearchQuery.isEmpty()) submitSearch(lastSearchQuery);
+        } else if (currentTab == TAB_NOTIF) {
+            renderNotifPane();
         } else {
             service.sendControl("refresh", selectedPkg, 0L);
         }
@@ -1979,6 +2056,16 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         currentLyrics = resp;
         if (resp.found && localLyrics != null) localLyrics.saveAsync(resp);
         applyCurrentLyrics();
+    }
+
+    @Override public void onNotificationsChanged() {
+        if (destroyed) return;
+        if (!isActivelyVisible()) { dirty |= DIRTY_NOTIF; return; }
+        if (currentTab == TAB_NOTIF && service != null && service.getUnreadNotifCount() > 0) {
+            service.markNotificationsRead();
+        }
+        updateNotifTabBadge();
+        if (currentTab == TAB_NOTIF) renderNotifPane();
     }
 
     @Override public void onError(String message) {
@@ -2343,7 +2430,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
     }
 
     private void refreshCenterList() {
-        if (currentTab == TAB_SEARCH || currentTab == TAB_LYRICS) return;
+        if (currentTab == TAB_SEARCH || currentTab == TAB_LYRICS || currentTab == TAB_NOTIF) return;
         if (flushing) { centerPending = true; return; }
         if (!isActivelyVisible()) { centerPending = true; return; }
         boolean connected = service != null && service.isConnected();
@@ -2441,9 +2528,168 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         }
     }
 
-    // The strip keeps its full scroll range, but owns only intersecting cards.
+    private static int solidListSurface(int color) {
+        int alpha = Color.alpha(color);
+        return alpha >= 0xF2 ? color : ((color & 0x00FFFFFF) | 0xF2000000);
+    }
+
+    private LinearLayout buildNotifPane() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        notifAppBar = new HorizontalScrollView(ctx);
+        notifAppBar.setHorizontalScrollBarEnabled(false);
+        notifAppBar.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        notifAppChipBox = new LinearLayout(ctx);
+        notifAppChipBox.setOrientation(LinearLayout.HORIZONTAL);
+        notifAppChipBox.setGravity(Gravity.CENTER_VERTICAL);
+        notifAppBar.addView(notifAppChipBox, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        header.addView(notifAppBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        btnClearNotif = makeText("비우기", compact8in ? 16 : 18, palette.textSecondary, true);
+        btnClearNotif.setGravity(Gravity.CENTER);
+        btnClearNotif.setPadding(compact8in ? 14 : 18, 0, compact8in ? 14 : 18, 0);
+        btnClearNotif.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (service == null) return;
+                service.clearNotificationHistory(notifSelectedPkg);
+                showToast(notifSelectedPkg.isEmpty() ? "모든 알림을 비웠습니다" : "선택한 앱 알림을 비웠습니다");
+                renderNotifPane();
+            }
+        });
+        LinearLayout.LayoutParams clrLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, compact8in ? 40 : 44);
+        clrLp.leftMargin = 10;
+        header.addView(btnClearNotif, clrLp);
+        box.addView(header, lpMatchWrap(0, 0, 0, compact8in ? 10 : 12));
+
+        notifListBox = new FrameLayout(ctx);
+        notifListBox.setPadding(1, 1, 1, 1);
+
+        notifList = new ListView(ctx);
+        notifList.setDividerHeight(1);
+        notifList.setSelector(android.R.color.transparent);
+        notifList.setCacheColorHint(0);
+        notifList.setScrollingCacheEnabled(false);
+        notifList.setAnimationCacheEnabled(false);
+        notifList.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        notifAdapter = new NotifListAdapter();
+        notifList.setAdapter(notifAdapter);
+        notifListBox.addView(notifList, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        notifEmptyView = makeText("아직 도착한 스마트폰 알림이 없습니다.\n휴대폰 앱 설정에서 알림 받을 앱을 선택해 주세요.",
+            compact8in ? 18 : 20, palette.textMuted, false);
+        notifEmptyView.setGravity(Gravity.CENTER);
+        notifEmptyView.setLineSpacing(6f, 1.15f);
+        notifEmptyView.setPadding(24, 24, 24, 24);
+        notifListBox.addView(notifEmptyView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        box.addView(notifListBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return box;
+    }
+
+    private void updateNotifTabBadge() {
+        if (tabNotifLbl == null) return;
+        int unread = service == null ? 0 : service.getUnreadNotifCount();
+        tabNotifLbl.setText(unread > 0 ? ("알림 " + unread) : "알림");
+    }
+
+    private void renderNotifPane() {
+        if (notifAppChipBox == null || notifAdapter == null) return;
+        List<BridgeModels.PhoneNotification> all = service == null
+            ? Collections.<BridgeModels.PhoneNotification>emptyList()
+            : service.getNotificationHistory();
+        BridgeModels.NotifConfig cfg = service == null ? null : service.getNotifConfig();
+        boolean privacy = cfg != null && cfg.privacyMode;
+        boolean hideApp = privacy && cfg.hideAppName;
+
+        // Group counts by app package (ordered by latest arrival)
+        LinkedHashMap<String, String> appLabels = new LinkedHashMap<String, String>();
+        LinkedHashMap<String, Integer> appCounts = new LinkedHashMap<String, Integer>();
+        for (int i = 0; i < all.size(); i++) {
+            BridgeModels.PhoneNotification pn = all.get(i);
+            String pkg = pn.pkg == null || pn.pkg.isEmpty() ? "_other" : pn.pkg;
+            String lbl = hideApp ? "비공개" : (!pn.appLabel.isEmpty() ? pn.appLabel : BridgeModels.defaultAppLabel(pkg));
+            if (!appLabels.containsKey(pkg)) appLabels.put(pkg, lbl);
+            Integer prev = appCounts.get(pkg);
+            appCounts.put(pkg, prev == null ? 1 : prev + 1);
+        }
+        if (!notifSelectedPkg.isEmpty() && !appCounts.containsKey(notifSelectedPkg)) {
+            notifSelectedPkg = "";
+        }
+
+        notifAppChipBox.removeAllViews();
+        int chipH = compact8in ? 40 : 44;
+        addNotifFilterChip("", "전체 (" + all.size() + ")", notifSelectedPkg.isEmpty(), chipH, true);
+        if (!hideApp) {
+            for (Map.Entry<String, Integer> entry : appCounts.entrySet()) {
+                String pkg = entry.getKey();
+                String label = appLabels.get(pkg) + " (" + entry.getValue() + ")";
+                addNotifFilterChip(pkg, label, pkg.equals(notifSelectedPkg), chipH, false);
+            }
+        }
+
+        List<BridgeModels.PhoneNotification> filtered = new ArrayList<BridgeModels.PhoneNotification>();
+        for (int i = 0; i < all.size(); i++) {
+            BridgeModels.PhoneNotification pn = all.get(i);
+            String pkg = pn.pkg == null || pn.pkg.isEmpty() ? "_other" : pn.pkg;
+            if (notifSelectedPkg.isEmpty() || notifSelectedPkg.equals(pkg)) filtered.add(pn);
+        }
+        if (btnClearNotif != null) btnClearNotif.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
+        notifAdapter.submit(filtered, privacy, hideApp);
+        boolean empty = filtered.isEmpty();
+        notifList.setVisibility(empty ? View.GONE : View.VISIBLE);
+        notifEmptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+    }
+
+    private void addNotifFilterChip(final String pkg, String label, boolean active, int h, boolean first) {
+        TextView chip = makeText(label, compact8in ? 17 : 19,
+            active ? palette.accentText : palette.textMuted, true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(compact8in ? 14 : 18, 0, compact8in ? 14 : 18, 0);
+        chip.setBackground(BridgeThemePalette.touchCard(
+            active ? palette.chipActiveBg : palette.cardBg,
+            palette.btnPressedBg,
+            active ? palette.accent : palette.border,
+            1, h * 0.5f));
+        chip.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (pkg.equals(notifSelectedPkg)) return;
+                notifSelectedPkg = pkg;
+                renderNotifPane();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h);
+        if (!first) lp.leftMargin = 10;
+        notifAppChipBox.addView(chip, lp);
+    }
+
+    private static final class CardHolder {
+        LinearLayout root;
+        FrameLayout artBox;
+        BridgeThemePalette.FallbackGlyphView glyph;
+        ImageView img;
+        BridgeThemePalette.CornerNotchView notch;
+        LinearLayout cap;
+        TextView title;
+        TextView sub;
+        ArtTarget artTarget;
+        BridgeModels.BrowseItem item;
+        int cachedRev = -1;
+        int cachedW = -1;
+    }
+
+    // The strip keeps its full scroll range and recycles off-screen cards in a small pool (0 allocs during scroll).
     private final class CardsRow extends HorizontalScrollView {
         final FrameLayout strip;
+        final ArrayDeque<CardHolder> pool = new ArrayDeque<CardHolder>();
         BridgeModels.BrowseSection section;
         int cardW, stride, revision = -1, first = -1, last = -1;
 
@@ -2451,8 +2697,28 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             super(BridgeStageView.this.ctx);
             strip = new FrameLayout(ctx);
             setHorizontalScrollBarEnabled(false);
+            setOverScrollMode(View.OVER_SCROLL_NEVER);
             setPadding(0, 0, 0, 4);
             addView(strip, new FrameLayout.LayoutParams(1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        void recycleAll() {
+            for (int i = strip.getChildCount() - 1; i >= 0; i--) {
+                View child = strip.getChildAt(i);
+                strip.removeViewAt(i);
+                recycleChild(child);
+            }
+            first = last = -1;
+        }
+
+        private void recycleChild(View child) {
+            if (child.getTag() instanceof CardHolder) {
+                CardHolder ch = (CardHolder) child.getTag();
+                ch.img.setImageDrawable(null);
+                ch.artTarget.hash = "";
+                ch.item = null;
+                if (pool.size() < 8) pool.addLast(ch);
+            }
         }
 
         void bind(BridgeModels.BrowseSection next) {
@@ -2463,8 +2729,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 revision = themeRev;
                 cardW = width;
                 stride = cardW + (compact8in ? 10 : 12);
-                first = last = -1;
-                strip.removeAllViews();
+                recycleAll();
                 ViewGroup.LayoutParams lp = strip.getLayoutParams();
                 lp.width = (next.items.size() - 1) * stride + cardW;
                 // KitKat measures horizontal children with an unspecified width.
@@ -2491,79 +2756,118 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             int end = Math.min(section.items.size() - 1, (x + width - 1) / stride);
             if (start == first && end == last) return;
             for (int i = strip.getChildCount() - 1; i >= 0; i--) {
-                int index = ((FrameLayout.LayoutParams) strip.getChildAt(i).getLayoutParams()).leftMargin / stride;
-                if (index < start || index > end) strip.removeViewAt(i);
+                View child = strip.getChildAt(i);
+                int index = ((FrameLayout.LayoutParams) child.getLayoutParams()).leftMargin / stride;
+                if (index < start || index > end) {
+                    strip.removeViewAt(i);
+                    recycleChild(child);
+                }
             }
+            int artH = compact8in ? 120 : 144;
             for (int i = start; i <= end; i++) {
                 if (i >= first && i <= last) continue;
-                View card = buildVisualCard(section.items.get(i), cardW, compact8in ? 120 : 144, i == 0);
+                CardHolder ch = pool.isEmpty() ? createVisualCard(cardW, artH) : pool.removeFirst();
+                bindVisualCard(ch, section.items.get(i), cardW, artH, i == 0);
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
                 lp.leftMargin = i * stride;
-                strip.addView(card, i - start, lp);
+                strip.addView(ch.root, Math.min(i - start, strip.getChildCount()), lp);
             }
             first = start;
             last = end;
         }
     }
 
-    private View buildVisualCard(final BridgeModels.BrowseItem item, int cardW, int artH, boolean showNotch) {
+    private CardHolder createVisualCard(int cardW, int artH) {
+        final CardHolder ch = new CardHolder();
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(BridgeThemePalette.touchCard(
-            palette.cardBg, palette.btnPressedBg, palette.border, 1, BridgeThemePalette.RADIUS_SHARP));
         card.setPadding(1, 1, 1, 1);
 
         FrameLayout artBox = new FrameLayout(ctx);
-        artBox.setBackgroundColor(palette.btnBg);
-        boolean folder = item.browsable && !item.playable;
         BridgeThemePalette.FallbackGlyphView glyph = new BridgeThemePalette.FallbackGlyphView(
-            ctx,
-            folder ? BridgeThemePalette.FallbackGlyphView.GLYPH_FOLDER : BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC,
-            folder ? palette.accent : palette.textDim);
+            ctx, BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC, palette.textDim);
         artBox.addView(glyph, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         ImageView img = new ImageView(ctx);
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap bmp = lookupOrRequestArt(item.artHash);
-        if (bmp != null) {
-            img.setImageBitmap(bmp);
-            img.setVisibility(View.VISIBLE);
-            glyph.setVisibility(View.GONE);
-        } else {
-            img.setVisibility(View.GONE);
-        }
-        card.setTag(new ArtTarget(item.artHash, img, glyph));
+        img.setVisibility(View.GONE);
         artBox.addView(img, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (showNotch) {
-            artBox.addView(new BridgeThemePalette.CornerNotchView(ctx, palette.accent),
-                new FrameLayout.LayoutParams(15, 22, Gravity.TOP | Gravity.LEFT));
-        }
+        BridgeThemePalette.CornerNotchView notch = new BridgeThemePalette.CornerNotchView(ctx, palette.accent);
+        notch.setVisibility(View.GONE);
+        artBox.addView(notch, new FrameLayout.LayoutParams(15, 22, Gravity.TOP | Gravity.LEFT));
         card.addView(artBox, new LinearLayout.LayoutParams(cardW - 2, artH));
 
         LinearLayout cap = new LinearLayout(ctx);
         cap.setOrientation(LinearLayout.VERTICAL);
-        cap.setBackgroundColor(palette.cardCaptionBg);
         cap.setPadding(10, 8, 10, 10);
 
-        TextView title = makeText(item.title.isEmpty() ? "(이름 없음)" : item.title, compact8in ? 17 : 19, palette.textPrimary, true);
+        TextView title = makeText("", compact8in ? 17 : 19, palette.textPrimary, true);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         cap.addView(title);
 
-        TextView sub = makeText(item.subtitle.isEmpty() ? (folder ? "플레이리스트" : "") : item.subtitle,
-            compact8in ? 14 : 16, palette.textMuted, false);
+        TextView sub = makeText("", compact8in ? 14 : 16, palette.textMuted, false);
         sub.setSingleLine(true);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         cap.addView(sub, lpMatchWrap(0, 2, 0, 0));
 
         card.addView(cap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View v) { onBrowseItemTapped(item); }
+            @Override public void onClick(View v) {
+                if (ch.item != null) onBrowseItemTapped(ch.item);
+            }
         });
-        return card;
+
+        ch.root = card;
+        ch.artBox = artBox;
+        ch.glyph = glyph;
+        ch.img = img;
+        ch.notch = notch;
+        ch.cap = cap;
+        ch.title = title;
+        ch.sub = sub;
+        ch.artTarget = new ArtTarget("", img, glyph);
+        card.setTag(ch);
+        return ch;
+    }
+
+    private void bindVisualCard(CardHolder ch, BridgeModels.BrowseItem item, int cardW, int artH, boolean showNotch) {
+        ch.item = item;
+        ch.artTarget.hash = item.artHash;
+        if (ch.cachedRev != themeRev || ch.cachedW != cardW) {
+            ch.cachedRev = themeRev;
+            ch.cachedW = cardW;
+            ch.root.setBackground(BridgeThemePalette.touchCard(
+                palette.cardBg, palette.btnPressedBg, palette.border, 1, BridgeThemePalette.RADIUS_SHARP));
+            ch.artBox.setBackgroundColor(palette.btnBg);
+            ViewGroup.LayoutParams abLp = ch.artBox.getLayoutParams();
+            if (abLp != null) { abLp.width = cardW - 2; abLp.height = artH; ch.artBox.setLayoutParams(abLp); }
+            ch.notch.setColor(palette.accent);
+            ch.cap.setBackgroundColor(palette.cardCaptionBg);
+            ch.title.setTextColor(palette.textPrimary);
+            ch.sub.setTextColor(palette.textMuted);
+        }
+        boolean folder = item.browsable && !item.playable;
+        ch.notch.setVisibility(showNotch ? View.VISIBLE : View.GONE);
+        ch.title.setText(item.title.isEmpty() ? "(이름 없음)" : item.title);
+        ch.sub.setText(item.subtitle.isEmpty() ? (folder ? "플레이리스트" : "") : item.subtitle);
+
+        Bitmap bmp = lookupArtForScroll(item.artHash);
+        if (bmp != null) {
+            ch.img.setImageBitmap(bmp);
+            ch.img.setVisibility(View.VISIBLE);
+            ch.glyph.setVisibility(View.GONE);
+        } else {
+            ch.img.setImageDrawable(null);
+            ch.img.setVisibility(View.GONE);
+            ch.glyph.setGlyph(
+                folder ? BridgeThemePalette.FallbackGlyphView.GLYPH_FOLDER : BridgeThemePalette.FallbackGlyphView.GLYPH_MUSIC,
+                folder ? palette.accent : palette.textDim);
+            ch.glyph.setVisibility(View.VISIBLE);
+        }
     }
 
 
@@ -2596,6 +2900,17 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         return qe.artist.contains(nowPlaying.artist) || nowPlaying.artist.contains(qe.artist);
     }
 
+    private final AbsListView.OnScrollListener flingArtDeferrer = new AbsListView.OnScrollListener() {
+        @Override public void onScrollStateChanged(AbsListView view, int scrollState) {
+            boolean was = listFlinging;
+            listFlinging = (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_FLING);
+            if (was && !listFlinging) {
+                visitArt(null, null);
+            }
+        }
+        @Override public void onScroll(AbsListView view, int first, int visible, int total) { }
+    };
+
     private final android.widget.AbsListView.RecyclerListener coverRecycler =
             new android.widget.AbsListView.RecyclerListener() {
         @Override public void onMovedToScrapHeap(View view) {
@@ -2604,16 +2919,15 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 h.art.setImageDrawable(null);
                 h.boundArtHash = null;
             } else if (view instanceof CardsRow) {
-                CardsRow row = (CardsRow) view;
-                row.strip.removeAllViews();
-                row.first = row.last = -1;
+                ((CardsRow) view).recycleAll();
             }
         }
     };
 
     private ListView visibleRows() {
         if (currentTab == TAB_SEARCH) return searchList;
-        return currentTab == TAB_LYRICS || listContainer.getVisibility() != View.VISIBLE ? null : mainList;
+        return currentTab == TAB_LYRICS || currentTab == TAB_NOTIF || listContainer.getVisibility() != View.VISIBLE
+            ? null : mainList;
     }
 
     private void refreshHighlights() {
@@ -2640,8 +2954,9 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             if (child instanceof CardsRow) {
                 FrameLayout strip = ((CardsRow) child).strip;
                 for (int j = 0; j < strip.getChildCount(); j++) {
-                    ArtTarget t = (ArtTarget) strip.getChildAt(j).getTag();
-                    found |= updateCover(t.hash, t.img, t.fallback, hash, bmp);
+                    Object tag = strip.getChildAt(j).getTag();
+                    ArtTarget t = tag instanceof CardHolder ? ((CardHolder) tag).artTarget : (ArtTarget) tag;
+                    if (t != null) found |= updateCover(t.hash, t.img, t.fallback, hash, bmp);
                 }
             } else if (child.getTag() instanceof RowHolder) {
                 RowHolder h = (RowHolder) child.getTag();
@@ -2675,6 +2990,12 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             heroArtImg.setVisibility(View.GONE);
             heroArtFallback.setVisibility(View.VISIBLE);
         }
+    }
+
+    private Bitmap lookupArtForScroll(String hash) {
+        if (hash == null || hash.isEmpty() || artPool == null) return null;
+        if (listFlinging) return artPool.getCached(hash);
+        return lookupOrRequestArt(hash);
     }
 
     private Bitmap lookupOrRequestArt(String hash) {
@@ -2942,11 +3263,13 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
         private RowHolder createRow() {
             RowHolder h = new RowHolder();
+            int rowH = compact8in ? 68 : 76;
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(compact8in ? 12 : 16, 0, compact8in ? 12 : 16, 0);
-            row.setMinimumHeight(compact8in ? 68 : 76);
+            row.setMinimumHeight(rowH);
+            row.setLayoutParams(new AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowH));
 
             int thumb = compact8in ? 46 : 52;
             h.artBox = new FrameLayout(ctx);
@@ -3000,7 +3323,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             h.sub.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
             h.trailing.setText(trailing);
 
-            Bitmap bmp = lookupOrRequestArt(artHash);
+            Bitmap bmp = lookupArtForScroll(artHash);
             if (bmp != null) {
                 h.art.setImageBitmap(bmp);
                 h.art.setVisibility(View.VISIBLE);
@@ -3095,6 +3418,114 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             String trail = folder ? "›" : (item.durationMs > 0 ? BridgeThemePalette.formatDuration(item.durationMs) : "");
             listAdapter.bindRow(h, item.title, item.subtitle, item.artHash, folder, trail, isItemPlaying(item));
             return convertView;
+        }
+    }
+
+    private static final class NotifRowHolder {
+        LinearLayout root;
+        View bar;
+        TextView header;
+        TextView time;
+        TextView body;
+        int cachedRev = -1;
+    }
+
+    private final class NotifListAdapter extends BaseAdapter {
+        private final ArrayList<BridgeModels.PhoneNotification> items = new ArrayList<BridgeModels.PhoneNotification>();
+        private boolean privacy;
+        private boolean hideApp;
+
+        void submit(List<BridgeModels.PhoneNotification> list, boolean privacyMode, boolean hideAppName) {
+            items.clear();
+            if (list != null) items.addAll(list);
+            privacy = privacyMode;
+            hideApp = hideAppName;
+            notifyDataSetChanged();
+        }
+
+        @Override public int getCount() { return items.size(); }
+        @Override public BridgeModels.PhoneNotification getItem(int position) { return items.get(position); }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override public View getView(int position, View convertView, ViewGroup parent) {
+            NotifRowHolder h;
+            if (convertView == null) {
+                h = createNotifRow();
+                convertView = h.root;
+                convertView.setTag(h);
+            } else {
+                h = (NotifRowHolder) convertView.getTag();
+            }
+            if (h.cachedRev != themeRev) {
+                h.cachedRev = themeRev;
+                h.root.setBackground(BridgeThemePalette.touchRow(0x00000000, palette.btnPressedBg));
+                h.header.setTextColor(palette.textPrimary);
+                h.time.setTextColor(palette.textDim);
+                h.body.setTextColor(palette.textSecondary);
+            }
+            BridgeModels.PhoneNotification pn = items.get(position);
+            boolean masked = privacy || pn.privateMode;
+            h.bar.setBackgroundColor(masked ? 0xFFC77B48 : palette.accent);
+
+            String app = (masked && hideApp) ? "" : (!pn.appLabel.isEmpty() ? pn.appLabel : BridgeModels.defaultAppLabel(pn.pkg));
+            if (masked) {
+                h.header.setText(app.isEmpty() ? "비공개 알림" : app);
+                h.body.setText("새 알림이 도착했습니다");
+                h.body.setMaxLines(1);
+            } else {
+                String hdr;
+                if (!app.isEmpty() && !pn.title.isEmpty() && !app.equals(pn.title)) hdr = app + "  ·  " + pn.title;
+                else if (!pn.title.isEmpty()) hdr = pn.title;
+                else if (!app.isEmpty()) hdr = app;
+                else hdr = "알림";
+                h.header.setText(hdr);
+                h.body.setText(pn.text.isEmpty() ? "새 알림이 도착했습니다" : pn.text);
+                h.body.setMaxLines(3);
+            }
+            h.time.setText(pn.timeMs > 0L ? notifTimeFmt.format(new Date(pn.timeMs)) : "");
+            return convertView;
+        }
+
+        private NotifRowHolder createNotifRow() {
+            NotifRowHolder h = new NotifRowHolder();
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(compact8in ? 14 : 18, compact8in ? 12 : 14, compact8in ? 14 : 18, compact8in ? 12 : 14);
+
+            h.bar = new View(ctx);
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(4, compact8in ? 44 : 52);
+            barLp.rightMargin = 14;
+            row.addView(h.bar, barLp);
+
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout top = new LinearLayout(ctx);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            h.header = makeText("", compact8in ? 19 : 22, palette.textPrimary, true);
+            h.header.setSingleLine(true);
+            h.header.setEllipsize(TextUtils.TruncateAt.END);
+            top.addView(h.header, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            h.time = makeText("", compact8in ? 15 : 17, palette.textDim, false);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tLp.leftMargin = 12;
+            top.addView(h.time, tLp);
+            col.addView(top, lpMatchWrap(0, 0, 0, 4));
+
+            h.body = makeText("", compact8in ? 17 : 20, palette.textSecondary, false);
+            h.body.setEllipsize(TextUtils.TruncateAt.END);
+            h.body.setMaxLines(3);
+            h.body.setLineSpacing(2f, 1.08f);
+            col.addView(h.body, lpMatchWrap(0, 0, 0, 0));
+
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            h.root = row;
+            return h;
         }
     }
 }
