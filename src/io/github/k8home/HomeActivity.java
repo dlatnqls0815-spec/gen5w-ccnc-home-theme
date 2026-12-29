@@ -114,6 +114,7 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (homeCallBanner == null || homeCallBanner.getVisibility() != View.VISIBLE) return;
             homeCallBanner.updateText();
+            if (homeSwipe != null) homeSwipe.onCallBannerChanged();
             if (PopupGuardService.callStartedAt > 0L) {
                 uiHandler.postDelayed(this, 1000L);
             }
@@ -1479,6 +1480,9 @@ public class HomeActivity extends Activity {
         homeSwipe = new HomeSwipeOverlay(this, uiHandler, new HomeSwipeOverlay.Host() {
             @Override public WebView webView() { return web; }
             @Override public FrameLayout mapSlotView() { return mapSlot; }
+            @Override public View callBanner() {
+                return homeCallBanner != null && homeCallBanner.getVisibility() == View.VISIBLE ? homeCallBanner : null;
+            }
             @Override public boolean isMap2dVisible() {
                 return map2dShown() && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible;
             }
@@ -1551,6 +1555,10 @@ public class HomeActivity extends Activity {
         detailCover = new DetailTransitionCover(this, uiHandler, new DetailTransitionCover.Host() {
             @Override public WebView webView() { return web; }
             @Override public FrameLayout mapSlotView() { return mapSlot; }
+            @Override public android.graphics.Bitmap scratch(int w, int h) { return homeSwipe.scratch(w, h); }
+            @Override public View callBanner() {
+                return homeCallBanner != null && homeCallBanner.getVisibility() == View.VISIBLE ? homeCallBanner : null;
+            }
             @Override public boolean isMap2dVisible() {
                 return map2dShown() && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible;
             }
@@ -2636,11 +2644,13 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(homeCallBannerTick);
         if (!show) {
             homeCallBanner.setVisibility(View.GONE);
+            if (homeSwipe != null) homeSwipe.onCallBannerChanged();
             return;
         }
         homeCallBanner.setNight(!homeThemeDay);
         homeCallBanner.updateText();
         homeCallBanner.setVisibility(View.VISIBLE);
+        if (homeSwipe != null) homeSwipe.onCallBannerChanged();
         if (PopupGuardService.callStartedAt > 0L) {
             uiHandler.postDelayed(homeCallBannerTick, 1000L);
         }

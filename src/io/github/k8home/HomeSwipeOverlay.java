@@ -54,6 +54,8 @@ final class HomeSwipeOverlay {
     interface Host {
         WebView webView();
         FrameLayout mapSlotView();
+        /** 홈 화면 창 안의 통화 배너(안 떠 있으면 null). */
+        View callBanner();
         boolean isMap2dVisible();
         int mapAbsX();
         int mapAbsY();
@@ -935,13 +937,7 @@ final class HomeSwipeOverlay {
         if (bmp == null) return false;
         try {
             // 바로 565 로 그리면 색이 깎여(29→24) 손을 대는 순간 카드가 어두워지고 사진에 띠가 진다 → 원색으로 그린 뒤 디더링해 옮긴다.
-            if (scratch == null || scratch.isRecycled() || scratch.getWidth() != capW || scratch.getHeight() != capH) {
-                safeRecycle(scratch);
-                scratch = null;
-                scratch = Bitmap.createBitmap(capW, capH, Bitmap.Config.ARGB_8888);
-                scratch.setHasAlpha(false);
-            }
-            Canvas c = new Canvas(scratch);
+            Canvas c = new Canvas(scratch(capW, capH));
             c.drawColor(bgColor);
             w.draw(c);
             new Canvas(bmp).drawBitmap(scratch, 0f, 0f, ditherPaint);
@@ -964,6 +960,17 @@ final class HomeSwipeOverlay {
             Log.w(TAG, "capture failed page=" + page + ": " + e);
             return false;
         }
+    }
+
+    /** 원색으로 먼저 그려 보는 자리. 상세 화면 전환 덮개도 같은 자리를 빌려 쓴다(메모리를 더 잡지 않게). */
+    Bitmap scratch(int w, int h) {
+        if (scratch == null || scratch.isRecycled() || scratch.getWidth() != w || scratch.getHeight() != h) {
+            safeRecycle(scratch);
+            scratch = null;
+            scratch = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            scratch.setHasAlpha(false);
+        }
+        return scratch;
     }
 
     private void blitLiveMap2dInto(Bitmap homeBmp) {
@@ -1405,9 +1412,11 @@ final class HomeSwipeOverlay {
             if (inCoverZone()) {
                 canvas.translate(-deckL, -deckT);
                 drawCoverZone(canvas, capW, capH, paint);
+                drawCallBanner(canvas, 0, 0);
                 return;
             }
             drawSlidingDeck(canvas, 0, 0, paint);
+            drawCallBanner(canvas, deckL, deckT);
         }
     }
 
@@ -1435,6 +1444,37 @@ final class HomeSwipeOverlay {
         }
         frameN = frameDrop = 0;
         frameLastNs = frameMaxNs = frameSumNs = 0L;
+    }
+
+    private Bitmap bannerBmp;
+    private boolean bannerDirty = true;
+
+    /** 통화 배너는 홈 화면 창 안에 있어 덮개가 가렸다(통화 중에 밀거나 그림을 준비하는 동안 배너가 사라졌다 나타남) → 제자리에 다시 그린다. */
+    private void drawCallBanner(Canvas canvas, int ox, int oy) {
+        View b = host.callBanner();
+        if (b == null || b.getWidth() <= 0 || b.getHeight() <= 0) return;
+        if (bannerDirty || bannerBmp == null || bannerBmp.getWidth() != b.getWidth() || bannerBmp.getHeight() != b.getHeight()) {
+            try {
+                if (bannerBmp == null || bannerBmp.getWidth() != b.getWidth() || bannerBmp.getHeight() != b.getHeight()) {
+                    bannerBmp = Bitmap.createBitmap(b.getWidth(), b.getHeight(), Bitmap.Config.ARGB_8888);
+                } else {
+                    bannerBmp.eraseColor(0);
+                }
+                b.draw(new Canvas(bannerBmp));
+                bannerDirty = false;
+            } catch (OutOfMemoryError e) {
+                bannerBmp = null;
+                return;
+            }
+        }
+        canvas.drawBitmap(bannerBmp, b.getLeft() - ox, b.getTop() - oy, null);
+    }
+
+    /** 배너가 뜨거나 내려가거나 통화 시간이 바뀌었다. */
+    void onCallBannerChanged() {
+        bannerDirty = true;
+        if (host.callBanner() == null) bannerBmp = null;
+        if (coverVisible || winVisible) redraw();
     }
 
     private final Rect srcRect = new Rect();
@@ -1486,6 +1526,11 @@ final class HomeSwipeOverlay {
         }
 
         @Override protected void onDraw(Canvas canvas) {
+            paintCover(canvas);
+            drawCallBanner(canvas, 0, 0);
+        }
+
+        private void paintCover(Canvas canvas) {
             if (peeking || (lingering && !isActive())) {
                 if (peekCoverBmp != null && !peekCoverBmp.isRecycled()) canvas.drawBitmap(peekCoverBmp, 0f, 0f, paint);
                 else canvas.drawColor(bgColor);

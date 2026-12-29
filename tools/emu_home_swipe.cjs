@@ -2,6 +2,7 @@
 //  --shots : 천천히 밀면서 화면을 연속으로 찍어, 넘기는 동안·멈춘 직후·확정 뒤 그림이 같은지(사진이 갑자기 튀어나오는지) 본다.
 //            액자 사진을 시험 사진(--photo 파일의 data URL)으로 바꾸고 끝나면 원래 설정으로 되돌린다.
 //  --soak N: 홈↔대기화면↔앱 목록을 여러 속도로 N바퀴 넘기며 프레임 간격·오류·메모리·죽음을 센다.
+// --soak 에 --load 16 을 붙이면 화면이 바쁠 때의 놓침을 본다. --mix N --seed S [--popups --lab --slow], --early, --tap, --navi N
 // 사용: K8_EMU_SERIAL=emulator-5584 K8_EMU_CDP_PORT=9344 node tools/emu_home_swipe.cjs [--apk <apk>] [--photo <txt>] [--shots] [--soak 5] [--out <폴더>]
 'use strict';
 const fs = require('fs');
@@ -181,7 +182,7 @@ async function early() {
     if (mix) {
       let seed = Number(opt('--seed', '7'));
       const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
-      let stuck = 0, dead = 0, crashes = 0;
+      let stuck = 0, dead = 0, crashes = 0, webWay = 0;
       const seen = [], at = {};
       // --popups : 통화 배너·라디오 알림·지도 분할 칸(+ --lab 이면 분할 모듈 시험 앱의 에르고·공기청정)을 밀기와 겹친다.
       const CALL = 'am broadcast -a com.hkmc.carplay.call.widgetupdate --ei phone_call_direction 2 --es phone_call_name Kim --ei phone_call_state ';
@@ -211,10 +212,12 @@ async function early() {
         const covers = () => sh('dumpsys window windows').split(/(?=  Window #)/).filter(v => /K8HomeSwipe/.test(v.split('\n')[0]) && /mViewVisibility=0x0 /.test(v)).length;
         let shown = covers();
         for (let i = 0; i < 6 && shown; i++) { await sleep(500); shown = covers(); }   // 다음 넘김용 그림을 찍는 동안은 잠깐 켜져 있다
-        for (const l of sh('logcat -d -s K8Perf:I').match(/swipe to=.*/g) || []) seen.push(+(/maxMs=([\d.]+)/.exec(l)[1]));
+        const perf = sh('logcat -d -s K8Perf:I');
+        for (const l of perf.match(/swipe to=.*/g) || []) seen.push(+(/maxMs=([\d.]+)/.exec(l)[1]));
+        webWay += (perf.match(/deck not ready/g) || []).length;   // 그림이 없어 느린 웹 방식으로 빠진 손짓
         crashes += (sh('logcat -d -v brief').match(/FATAL EXCEPTION|ANR in io\.github\.k8home/g) || []).length;
         if (has('--slow')) {
-          const L = (sh('logcat -d -v time -s K8Perf:I').match(/(SLOW|STACK|swipe to=).*/g) || []);
+          const L = (sh('logcat -d -v time -s K8Perf:I').match(/(SLOW|STACK|deck not ready|swipe to=).*/g) || []);
           fs.appendFileSync(path.join(out, 'slow.txt'), `#${r} ${cmd}\n` + L.join('\n') + '\n');
         }
         sh('logcat -c');
@@ -226,7 +229,7 @@ async function early() {
       }
       const err = await evaluate('window.__emuErr') || ['웹 화면이 새로 만들어짐'];
       seen.sort((x, y) => x - y);
-      console.log('MIX ' + JSON.stringify({ rounds: mix, stuck, unknown: dead, landed: at, swipes: seen.length, medianMax: seen[seen.length >> 1], worst: seen[seen.length - 1], jsErr: err, crash: crashes }));
+      console.log('MIX ' + JSON.stringify({ rounds: mix, stuck, unknown: dead, landed: at, swipes: seen.length, webWay, medianMax: seen[seen.length >> 1], worst: seen[seen.length - 1], jsErr: err, crash: crashes }));
       if (stuck || dead || crashes || err.length) bad = 1;
     }
     // --tap : 쪽 표시(점)를 눌러 넘길 때를 연속으로 찍고, 화면 스레드가 그린 간격을 잰다.
@@ -259,6 +262,10 @@ async function early() {
       const m0 = mem();
       const gaps = [];      // 한 장 그리는 데 든 시간
       let lost = 0, moves = 0;
+      // --load N : 바쁜 일을 N개 돌려 화면을 느리게 만든다. 손짓이 '댐 → 뗌'만 한꺼번에 오는 상황이 자주 생긴다(1.0.213 은 16개에서 72번 중 6번 놓침).
+      const busy = [];
+      for (let i = 0; i < Number(opt('--load', '0')); i++) busy.push(cp.spawn(ADB, ['-s', SERIAL, 'shell', 'while true; do :; done']));
+      if (busy.length) process.on('exit', () => busy.forEach(b => b.kill()));
       for (let r = 0; r < rounds; r++) {
         for (const [dir, want] of [[1, 'standby'], [-1, 'home'], [-1, 'apps1'], [-1, 'apps2'], [1, 'apps1'], [1, 'home']]) {
           const ms = [80, 160, 300, 600][(moves++) % 4];

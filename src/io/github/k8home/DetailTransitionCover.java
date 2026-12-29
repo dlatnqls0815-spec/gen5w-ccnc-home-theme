@@ -33,6 +33,10 @@ final class DetailTransitionCover {
     interface Host {
         WebView webView();
         FrameLayout mapSlotView();
+        /** 홈 화면 창 안의 통화 배너(안 떠 있으면 null). */
+        View callBanner();
+        /** 원색으로 먼저 그려 볼 자리. */
+        Bitmap scratch(int w, int h);
         boolean isMap2dVisible();
         int mapAbsX();
         int mapAbsY();
@@ -47,6 +51,7 @@ final class DetailTransitionCover {
     private final Host host;
 
     private Bitmap snapBmp;
+    private final android.graphics.Paint ditherPaint = new android.graphics.Paint(android.graphics.Paint.DITHER_FLAG);
     private CoverView view;
     private WindowManager.LayoutParams winParams;
     private boolean winAdded;
@@ -250,7 +255,9 @@ final class DetailTransitionCover {
         }
         long t0 = SystemClock.uptimeMillis();
         try {
-            Canvas c = new Canvas(snapBmp);
+            // 바로 565 로 그리면 색이 깎여 들어가는 순간 화면이 어두워지고 배경이 초록빛이 됐다 → 원색으로 그린 뒤 디더링해 옮긴다.
+            Bitmap full = host.scratch(bw, bh);
+            Canvas c = new Canvas(full);
             c.drawColor(0xff000000);
             w.draw(c);
             if (!targetIsHome && host.isMap2dVisible()) {
@@ -263,6 +270,14 @@ final class DetailTransitionCover {
                     c.restore();
                 }
             }
+            View banner = host.callBanner();
+            if (banner != null && banner.getWidth() > 0) {   // 막이 배너를 가려 깜빡이지 않게 같은 자리에 함께 찍는다
+                c.save();
+                c.translate(banner.getLeft(), banner.getTop());
+                banner.draw(c);
+                c.restore();
+            }
+            new Canvas(snapBmp).drawBitmap(full, 0f, 0f, ditherPaint);
             long dt = SystemClock.uptimeMillis() - t0;
             Log.i(TAG, "detailCover cap ms=" + dt + " size=" + bw + "x" + bh + " toHome=" + targetIsHome);
             return true;
