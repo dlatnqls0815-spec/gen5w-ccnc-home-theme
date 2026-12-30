@@ -688,7 +688,6 @@ public final class CarBridgeService extends Service {
                 // EOF, malformed frame or watchdog shutdown. This runs inside the home app: never let it crash.
             } finally {
                 heartbeat.cancel(false);
-                writer.shutdownNow();
                 synchronized (CarBridgeService.this) {
                     if (bt == this) {
                         bt = null;
@@ -705,6 +704,9 @@ public final class CarBridgeService extends Service {
                         }
                     }
                 }
+                // Only after the other link took over: a list or lyrics asked in between was refused here ("목록을 요청할 수
+                // 없습니다") although Bluetooth was still there. Now it waits in the pending maps and select() sends it again.
+                writer.shutdownNow();
             }
         }
     }

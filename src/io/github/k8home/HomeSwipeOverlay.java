@@ -43,6 +43,8 @@ final class HomeSwipeOverlay {
     private static final String STANDBY = "standby";
     /** 대기 화면에서 시계·곡명만 숨긴 그림. 들어올 때 쓰므로 옛 시각이 보였다 바뀌지 않는다. */
     private static final String STANDBY_CLEAN = "standby#clean";
+    private static final long PREWARM_AFTER_MS = 250L;   // 지금 쪽을 찍은 뒤 옆 쪽을 찍기까지. 0.65초는 켜자마자 넘기면 끝내 시작하지 못했다
+    private static final long WEB_SLIDE_MS = 700L;
     private static final long BLEND_MS = 170L;
     private static final long HOME_REFRESH_IDLE_MS = 1500L;
     private static final long HOME_REFRESH_GAP_MS = 15000L;
@@ -193,6 +195,8 @@ final class HomeSwipeOverlay {
         deckH = h;
         bgColor = bg | 0xff000000;
         canSwipe = true;
+        boolean webLanded = page != null && !page.isEmpty() && webSliding() && !page.equals(currentPage);
+        if (webLanded) webSlideUntil = 0L;
         if (page != null && !page.isEmpty()) {
             webCommittedPage = page;
             if (!isActive()) currentPage = page;
@@ -213,11 +217,12 @@ final class HomeSwipeOverlay {
             updateWindowBounds();
         }
         if (!isActive() && !peeking) {
-            long delay = !wasCanSwipe ? 680L : 220L;
+            // 느린 웹 방식으로 넘어왔으면 다음 손짓이 오기 전에 바로 찍는다.
+            long delay = webLanded ? 40L : !wasCanSwipe ? 680L : 220L;
             if (!cache.containsKey(currentPage)) {
                 scheduleCapture(currentPage, delay, !bootPrewarmDone);
             } else if (!bootPrewarmDone) {
-                scheduleBootPrewarm(650L);
+                scheduleBootPrewarm(PREWARM_AFTER_MS);
             }
         }
     }
@@ -386,6 +391,12 @@ final class HomeSwipeOverlay {
     private String webSwipeFrom = "", ensureFrom = "", ensureTo = "";
     private float watchX, watchY;
     private long watchAt;
+    /** 웹이 손짓을 받아 미끄러지는 중일 수 있는 때(도착 소식이 오면 0). 이때 찍으면 밀리다 만 그림이 그 쪽 그림으로 남는다. */
+    private long webSlideUntil;
+
+    private boolean webSliding() {
+        return !webSwipeFrom.isEmpty() || SystemClock.uptimeMillis() < webSlideUntil;
+    }
 
     private final Runnable ensureWebSwipe = new Runnable() {
         @Override public void run() {
@@ -417,6 +428,7 @@ final class HomeSwipeOverlay {
                 @Override public void run() {
                     String from = webSwipeFrom;
                     webSwipeFrom = "";
+                    if (!from.isEmpty() && Math.abs(dx) > slopPx) webSlideUntil = SystemClock.uptimeMillis() + WEB_SLIDE_MS;
                     int i = pages.indexOf(from);
                     if (from.isEmpty() || i < 0 || ms > 700L || Math.abs(dx) <= slopPx || Math.abs(dx) <= 1.15f * Math.abs(dy)) return;
                     if (Math.abs(dx) < deckW * COMMIT_RATIO && Math.abs(dx) * 1000f / ms < COMMIT_VELOCITY_PX_S) return;
@@ -492,6 +504,8 @@ final class HomeSwipeOverlay {
             // 바뀐 뒤 아직 못 찍었으면 지금 찍는다(옛 시각·곡명으로 잠깐 돌아가지 않게).
             if ((dirtyPages.contains(currentPage) || ("home".equals(currentPage) && homeStale))
                     && getValidBitmap(currentPage) != null) capturePageNow(currentPage);
+            // 준비 전에 손을 댔다: 이번은 웹이 넘기더라도 돌아올 때는 부드럽게 넘어가도록 떠나는 쪽을 찍어 둔다.
+            else if (getValidBitmap(currentPage) == null && inkDrawn()) capturePageNow(currentPage);
             Bitmap curBmp = getValidBitmap(currentPage);
             if (curBmp == null) {
                 tracking = false;
@@ -920,7 +934,7 @@ final class HomeSwipeOverlay {
         if (canSwipe && bootPrewarmDone && !STANDBY.equals(landed) && pages.contains(STANDBY) && !cache.containsKey(STANDBY_CLEAN)) {
             bootPrewarmDone = false;
         }
-        if (!bootPrewarmDone) ui.postDelayed(prewarmAgain, 1400L);
+        if (!bootPrewarmDone) ui.postDelayed(prewarmAgain, 700L);
         scheduleHomeRefresh();
     }
 
@@ -1022,10 +1036,10 @@ final class HomeSwipeOverlay {
             if (!canSwipe || isActive() || peeking || !host.isActivityActive()) return;
             if (!pendingCapturePage.equals(currentPage)) return;
             if (lingering) { ui.postDelayed(this, 120L); return; }           // 원래 화면이 돌아오면 찍는다
-            if (host.isTouching()) { ui.postDelayed(this, 650L); return; }   // 손을 떼면 찍는다
+            if (host.isTouching() || webSliding()) { ui.postDelayed(this, 120L); return; }   // 손을 떼고 웹이 멈추면 찍는다
             if (waitInk(this)) return;
             if (capturePageNow(currentPage) && pendingStartBootPrewarm && !bootPrewarmDone) {
-                scheduleBootPrewarm(650L);
+                scheduleBootPrewarm(PREWARM_AFTER_MS);
             }
         }
     };
@@ -1087,7 +1101,7 @@ final class HomeSwipeOverlay {
     private boolean capturePageNow(String page) {
         WebView w = host.webView();
         if (w == null || deckW <= 64 || deckH <= 64 || w.getWidth() <= 0 || w.getHeight() <= 0) return false;
-        if (lingering) return false;   // 웹에는 아직 다른 쪽이 떠 있다: 지금 찍으면 그 그림이 이 쪽 그림으로 남는다
+        if (lingering || (webSliding() && !peeking)) return false;   // 웹에는 아직 다른 쪽이 떠 있다: 지금 찍으면 그 그림이 이 쪽 그림으로 남는다
         long t0 = SystemClock.uptimeMillis();
         if (capW != w.getWidth() || capH != w.getHeight()) {
             capW = w.getWidth();
@@ -1171,7 +1185,7 @@ final class HomeSwipeOverlay {
         @Override public void run() {
             if (bootPrewarmDone || !canSwipe || isActive() || peeking || !host.isActivityActive()) return;
             if (lingering) { ui.postDelayed(this, 120L); return; }
-            if (host.isTouching()) { ui.postDelayed(this, 650L); return; }
+            if (host.isTouching() || webSliding()) { ui.postDelayed(this, 200L); return; }
             if (waitInk(this)) return;
             // 화면 전체를 덮으므로 상단 시계까지 지금 모습이어야 한다.
             if (!capturePageNow(currentPage)) return;
@@ -1317,7 +1331,7 @@ final class HomeSwipeOverlay {
         }
         if (!bootPrewarmDone && canSwipe && host.isActivityActive()
                 && ("touch".equals(why) || "timeout".equals(why))) {
-            scheduleBootPrewarm(1400L);
+            scheduleBootPrewarm(700L);
         }
     }
 

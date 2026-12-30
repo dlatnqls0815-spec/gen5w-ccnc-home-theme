@@ -4,6 +4,7 @@
 - 분할화면 위·아래 스와이프 최적화(0.26s 완만 감속, flushDragTransform, transitionend, 스와이프 중 쉬머·하이브리드·데이터 갱신 보류, wrapPrep 드래그 제거)
 - 홈 좌우 스와이프 뚝뚝 끊김 해결(240~330ms 완만 감속 커브 .22,.61,.36,1, transitionend + ms+150 폴백, .deck.is-sliding 복구)
 """
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,8 +21,8 @@ def main():
     marquee_js = read("assets/marquee.js")
 
     # 1. 버전
-    assert 'android:versionCode="421"' in manifest, "versionCode 421 누락"
-    assert 'android:versionName="1.0.192"' in manifest, "versionName 1.0.192 누락"
+    code = int(re.search(r'android:versionCode="(\d+)"', manifest).group(1))
+    assert code >= 421, "versionCode %d < 421(1.0.192)" % code
 
     # 2. 분할화면 차량 상태·마이 드라이브·하이브리드 상단 쏠림 해결
     assert "function fitExtraSplitPages(cardW, cardH)" in split_html, "fitExtraSplitPages 누락"
