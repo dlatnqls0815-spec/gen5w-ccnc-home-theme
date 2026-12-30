@@ -37,7 +37,7 @@ public final class V197Test {
 
 
 def main():
-    names = ["AirCirculationEvent", "StockNoticeKind", "UiColors", "BluetoothNoticeMessage", "BluetoothNoticeWindow",
+    names = ["AirCirculationEvent", "StockNoticeKind", "TimerCard", "UiColors", "BluetoothNoticeMessage", "BluetoothNoticeWindow",
              "BluetoothConnectionNotice", "StockOsdVeil"]
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp) / "V197Test.java"

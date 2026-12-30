@@ -6,6 +6,7 @@
 - 하단바(navbar.html) 300ms 클릭 지연 제거 및 상향 공조 스와이프 즉시 반응
 - v1.0.190 핵심 회귀(순정 주행라인, 오른쪽 아래 축척, 8인치 설정 깨짐 방지) 유지
 """
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,8 +29,8 @@ def main():
     native_sheet = read("src/io/github/k8home/ClimateNativeSheetView.java")
 
     # 1. 버전 확인
-    assert 'android:versionCode="420"' in manifest, "versionCode 420 누락"
-    assert 'android:versionName="1.0.191"' in manifest, "versionName 1.0.191 누락"
+    code = int(re.search(r'android:versionCode="(\d+)"', manifest).group(1))
+    assert code >= 420, "versionCode %d < 420(1.0.191)" % code
 
     # 2. v1.0.190 확정 결함 3종 제거 검증
     assert index_html.count("document.addEventListener('touchcancel'") == 2, "중복 document touchcancel 리스너 잔존"
@@ -45,7 +46,7 @@ def main():
     assert ".legacy .k8-shimmer:after, .legacy .k8-skel-line:after {" in index_html, ".legacy 무한 쉬머 정적화 누락"
     assert ".legacy .shell[data-bg=\"dark\"][data-season=\"none\"]:not(.standby-frame) .wallpaper { display: none !important; }" in index_html, "다크 배경 숨김 캔버스 display:none 누락"
     assert "var isLegacyDeckCanvas" in index_html, ".legacy 덱 캔버스 1x DPR 고정 누락"
-    assert "if (deckToDeck && fromCommittedSlide)" in index_html, "스와이프 완료 프레임 updateAllStatuses 지연 누락"
+    assert "if ((deckToDeck && fromCommittedSlide) || (suppressDetailCssAnim" in index_html and "pendingDeferredStatuses = true;" in index_html, "스와이프 완료 프레임 updateAllStatuses 지연 누락"
     assert "pending.current.style.webkitTransition = trW;" in index_html, "settleSlide CSS GPU transition 전환 누락"
     assert "touchQuietUntil" in marquee_js, "marquee.js 터치 즉시 정지 누락"
 

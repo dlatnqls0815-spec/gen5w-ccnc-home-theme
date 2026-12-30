@@ -32,17 +32,20 @@ const C={
 };
 const px=(b,x,y)=>{const o=12+(y*1920+x)*4;return [b[o],b[o+1],b[o+2]];};
 const diff=(a,b,x0,y0,x1,y1)=>{let s=0,n=0;for(let y=y0;y<y1;y+=6)for(let x=x0;x<x1;x+=6){const p=px(a,x,y),q=px(b,x,y);if(Math.max(Math.abs(p[0]-q[0]),Math.abs(p[1]-q[1]),Math.abs(p[2]-q[2]))>24)s++;n++;}return s/n*100;};
+const cur=()=>evaluate('(function(){var p=document.querySelector(".home-pager [aria-current=\\"true\\"]");return p?p.getAttribute("data-page"):"";})()');
 let bad=0;
 (async()=>{const m=/webview_devtools_remote_(\d+)/.exec(sh('cat /proc/net/unix'));adb(['forward','tcp:'+P,'localabstract:webview_devtools_remote_'+m[1]]);
- for(const n of (NAMES?NAMES.split(','):Object.keys(C))){const [pg,pre,js,shc,d,sw]=C[n];
-  await evaluate(pre);await evaluate('K8Home.showPage("'+pg+'"),1');await sleep(5000);sh('logcat -c; rm -f /data/local/tmp/eg_*');await evaluate(js);
+ for(const n of (NAMES?NAMES.split(','):Object.keys(C))){const [pg,pre,js,shc,d0,sw]=C[n];const d=process.env.K8_EDGE_WAIT||d0;   // K8_EDGE_WAIT: 손대는 시점 바꾸기
+  await evaluate(pre);
+  for(let k=0;k<4;k++){await evaluate('K8Home.showPage("'+pg+'"),1');await sleep(k?1500:5000);if(await cur()===pg)break;}   // 넘어가던 중이면 showPage 가 무시된다
+  const from=await cur();sh('logcat -c; rm -f /data/local/tmp/eg_*');await evaluate(js);
   sh((shc?shc+'; ':'')+`sleep ${d}; (input swipe ${sw} 200)& i=10; while [ $i -lt 46 ]; do screencap /data/local/tmp/eg_$i; i=$((i+1)); done; wait; sleep 2.5; screencap /data/local/tmp/eg_99`);
   for(const f of sh('ls /data/local/tmp').split(/\s+/).filter(v=>/^eg_\d+$/.test(v)))adb(['pull','/data/local/tmp/'+f,path.join(TMP,f)]);
   const rd=i=>fs.readFileSync(path.join(TMP,'eg_'+i));const e=rd(99);const v=[];for(let i=10;i<46;i++)v.push(Math.round(diff(rd(i),e,40,70,1880,650)));
   const lg=(sh('logcat -d -s K8Perf:I').match(/deck not ready.*|swipe to=.*|abortPeek.*/g)||[]);
-  const now=await evaluate('(function(){var p=document.querySelector(".home-pager [aria-current=\\"true\\"]");return p?p.getAttribute("data-page"):"";})()');
+  const now=await cur();
   const slowWay=/not ready/.test(lg.join());const at=v.findIndex(x=>x<=5),still=at<0||v.slice(at).some(x=>x>5);   // 도착한 뒤 한 장이라도 마지막 모습과 다르면 무언가 튄다(느린 방식은 촬영이 먼저 끝날 수 있어 빼고 본다)
-  const ok=now===C[n][6]&&(slowWay||!still);if(!ok)bad++;
-  console.log((ok?'통과 ':'실패 ')+n,pg+'→'+now,'마지막과 다른 %:',v.join(' '),lg.join(' / ').slice(0,160));
+  const ok=now===C[n][6]&&(slowWay||!still);if(!ok){bad++;for(let i=10;i<100;i++)if(fs.existsSync(path.join(TMP,'eg_'+i)))fs.copyFileSync(path.join(TMP,'eg_'+i),path.join(TMP,n+'_'+i));}
+  console.log((ok?'통과 ':'실패 ')+n,from+'→'+now,'마지막과 다른 %:',v.join(' '),lg.join(' / ').slice(0,160));
   sh(SPLIT('close'));}
  await evaluate("(K8Home.setSeasonTheme('none'),K8Home.setThemeLightMode('auto'),1)");sh('rm -f /data/local/tmp/eg_*');if(!bad){for(const x of fs.readdirSync(TMP))fs.unlinkSync(path.join(TMP,x));fs.rmdirSync(TMP);}else console.log('사진: '+TMP);console.log(bad?'EDGE_FAIL '+bad:'EDGE_OK');process.exit(bad?1:0);})();

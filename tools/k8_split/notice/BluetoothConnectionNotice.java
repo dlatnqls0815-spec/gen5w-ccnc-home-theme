@@ -146,7 +146,7 @@ final class BluetoothConnectionNotice {
         try{return showCard(permitted,requested,heading,message,air,buttonLabel,buttonAction,callback);}
         finally{stockIcon=null;projectionGlyph=0;pinTopRequest=false;}
     }
-    private volatile long timerStart,timerLength;private int timerColor,timerRadius;
+    private long drawnId;
     private android.graphics.drawable.Drawable stockIcon;
     private int projectionGlyph;
     private boolean pinTopRequest;
@@ -183,29 +183,10 @@ final class BluetoothConnectionNotice {
         final long id=++generation;
         layout=requested;listener=callback;
         final FrameLayout nextRoot=new FrameLayout(context);
-        final LinearLayout nextCard=new LinearLayout(context){
-            final Paint timerPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final TimerCard nextCard=new TimerCard(context){
             @Override protected void dispatchDraw(Canvas canvas){
                 super.dispatchDraw(canvas);
-                // Time left until the banner goes away, as a shrinking bar along the bottom.
-                long started=timerStart,length=timerLength;
-                if(id==generation && started>0 && length>0){
-                    float left=1f-(float)(android.os.SystemClock.elapsedRealtime()-started)/length;
-                    if(left>0f){
-                        // Corner to corner along the bottom edge, clipped to the rounded card.
-                        int w=getWidth(),h=getHeight();
-                        int save=canvas.save();
-                        if(timerRadius>0){
-                            android.graphics.Path edge=new android.graphics.Path();
-                            edge.addRoundRect(new android.graphics.RectF(0,0,w,h),timerRadius,timerRadius,android.graphics.Path.Direction.CW);
-                            canvas.clipPath(edge);
-                        }
-                        timerPaint.setColor(timerColor);
-                        canvas.drawRect(0,h-6,w*Math.min(1f,left),h,timerPaint);
-                        canvas.restoreToCount(save);
-                        postInvalidateDelayed(33);
-                    }
-                }
+                drawnId=id;
                 if(id==generation && !visible && !renderQueued){
                     renderQueued=true;
                     ui.post(()->{if(id!=generation)return;renderQueued=false;confirm(id);});
@@ -321,33 +302,19 @@ final class BluetoothConnectionNotice {
             }).start();
             ui.postDelayed(()->{if(id==generation && !visible)unavailable();},READY_MS);
             final long display=actionable?ACTION_DISPLAY_MS:DISPLAY_MS;
-            timerColor=UiColors.timer(requested.light);timerRadius=requested.rounded?CORNER:0;timerLength=display;timerStart=android.os.SystemClock.elapsedRealtime();
+            nextCard.startTimer(android.os.SystemClock.elapsedRealtime(),display,UiColors.timer(requested.light),requested.rounded?CORNER:0);
+            // The bar no longer repaints the card, so ask again until the drawn card has finished sliding in.
+            ui.postDelayed(new Runnable(){public void run(){
+                if(id!=generation || visible)return;
+                if(drawnId==id)confirm(id);
+                if(!visible && id==generation)ui.postDelayed(this,60);
+            }},60);
             ui.postDelayed(()->{if(id==generation && visible)exit(id);},display);
             return true;
         }catch(RuntimeException | LinkageError failure){clear();return false;}
     }
     /** Bar color for the time-left bar on every banner. */
     static int timerColor(boolean light){return UiColors.timer(light);}
-    /**
-     * Draws the shrinking time-left bar along the bottom of a banner card and keeps it moving.
-     * Shared by every banner that closes on its own (the user 2026-12-16: all banners show it).
-     */
-    static void drawTimer(View card,Canvas canvas,Paint paint,long started,long length,int color,int radius){
-        if(started<=0 || length<=0)return;
-        float left=1f-(float)(android.os.SystemClock.elapsedRealtime()-started)/length;
-        if(left<=0f)return;
-        int w=card.getWidth(),h=card.getHeight();
-        int save=canvas.save();
-        if(radius>0){
-            android.graphics.Path edge=new android.graphics.Path();
-            edge.addRoundRect(new android.graphics.RectF(0,0,w,h),radius,radius,android.graphics.Path.Direction.CW);
-            canvas.clipPath(edge);
-        }
-        paint.setColor(color);
-        canvas.drawRect(0,h-6,w*Math.min(1f,left),h,paint);
-        canvas.restoreToCount(save);
-        card.postInvalidateDelayed(33);
-    }
     /** Banner bounds in the 640x720 right area: top of the panel, left of the climate rail. */
     static int[] bannerGeometry(Layout requested){
         return bannerGeometry(requested,false);
@@ -439,7 +406,7 @@ final class BluetoothConnectionNotice {
         layout=current;
     }
     void clear(){
-        generation++;timerStart=0;FrameLayout old=root;LinearLayout oldCard=card;
+        generation++;FrameLayout old=root;LinearLayout oldCard=card;
         root=null;card=null;layout=null;listener=null;visible=false;renderQueued=false;
         if(oldCard!=null)try{oldCard.animate().cancel();}catch(RuntimeException ignored){}
         if(old!=null)try{windows.remove(old);}catch(RuntimeException | LinkageError ignored){}

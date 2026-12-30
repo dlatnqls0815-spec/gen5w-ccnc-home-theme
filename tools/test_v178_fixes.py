@@ -123,6 +123,7 @@ def main():
             notice_dir / "BluetoothNoticeWindow.java",
             notice_dir / "BluetoothConnectionNotice.java",
             notice_dir / "StockOsdVeil.java",
+            notice_dir / "TimerCard.java",
             notice_dir / "ErgoSeatNotice.java",
             test_java,
         ]

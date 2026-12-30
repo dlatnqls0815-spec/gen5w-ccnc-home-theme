@@ -43,8 +43,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 }
 #stage.is-reveal .card {
   opacity: 1;
-  -webkit-transition: opacity .16s ease-out, -webkit-transform .16s cubic-bezier(.22,1,.36,1);
-  transition: opacity .16s ease-out, transform .16s cubic-bezier(.22,1,.36,1);
+  -webkit-transition: opacity .16s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .16s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity .16s cubic-bezier(0.22, 0.61, 0.36, 1), transform .16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 @media (prefers-reduced-motion: reduce) {
   #stage.is-reveal .card { -webkit-transition: none; transition: none; }
@@ -56,8 +56,8 @@ img { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
 }
 .card.anim {
-  -webkit-transition: -webkit-transform 0.25s cubic-bezier(0.25, 0.58, 0.32, 1);
-  transition: transform 0.25s cubic-bezier(0.25, 0.58, 0.32, 1);
+  -webkit-transition: -webkit-transform 0.25s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform 0.25s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .pages {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%;
@@ -236,8 +236,8 @@ body.is-swiping .hy-p, body.is-swiping .hy-parts *,
   -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
 }
 .lyr-track.anim {
-  -webkit-transition: -webkit-transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-transition: -webkit-transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .lyr-track p {
   margin: 0; font-size: 27px; line-height: 58px; color: rgba(244,242,239,0.68);
@@ -1528,7 +1528,7 @@ body.is-night .vs-dcol-v span { color: #5fd2be; }
     clearTimeout(revealCleanTimer);
     revealCleanTimer = setTimeout(function () {
       stage.classList.remove('is-reveal');
-    }, 300);
+    }, 220);
   }
 
   function scheduleReveal() {

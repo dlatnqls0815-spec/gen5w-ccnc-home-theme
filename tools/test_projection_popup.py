@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """PC JVM unit tests for 1.0.160 Android Auto / CarPlay right-side media OSD popup cancel."""
+import fake_r
 from pathlib import Path
 import os
 import shutil
@@ -260,7 +261,7 @@ def main():
                         *[str(p) for p in sorted((ROOT / "stubs").rglob("*.java"))]], check=True)
         subprocess.run([str(javac), "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options",
                         "-bootclasspath", str(sdk_jar), "-classpath", str(app_stubs), "-d", str(app_cls),
-                        *[str(p) for p in sorted((ROOT / "src").rglob("*.java"))]], check=True)
+                        *[str(p) for p in sorted((ROOT / "src").rglob("*.java"))], str(fake_r.write(ROOT, stage / "gen"))], check=True)
 
         # Compile and run unit test with shims first on classpath, then app classes, then android.jar
         test_file = stage / "io/github/k8home/ProjectionPopupUnitTest.java"

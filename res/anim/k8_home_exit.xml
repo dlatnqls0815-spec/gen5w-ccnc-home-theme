@@ -6,5 +6,5 @@
     <alpha
         android:fromAlpha="1.0"
         android:toAlpha="0.78"
-        android:duration="160" />
+        android:duration="140" />
 </set>

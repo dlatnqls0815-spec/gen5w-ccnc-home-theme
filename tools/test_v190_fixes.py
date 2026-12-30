@@ -21,8 +21,8 @@ def main():
     manifest = read("AndroidManifest.xml")
 
     # 1. 버전 확인
-    assert 'android:versionCode="419"' in manifest, "versionCode 419 누락"
-    assert 'android:versionName="1.0.190"' in manifest, "versionName 1.0.190 누락"
+    code = int(re.search(r'android:versionCode="(\d+)"', manifest).group(1))
+    assert code >= 419, "versionCode %d < 419(1.0.190)" % code
 
     # 2. 주행라인 순정 ccNC 일치 (에메랄드 그린 + 채워진 화살촉 + 굵기)
     assert "routeCase = 0xFF0F6B4E, routeFill = 0xFF1CA075" in map2d, "기본 ccNC 순정 경로선 주간 색 누락"
@@ -38,7 +38,7 @@ def main():
     assert "place(0, h - h * mk * 0.06f, h * mk * 0.06f, h);" in map2d, "왼쪽 아래 (i) 라벨 회피 누락"
 
     # 4. 좌우 스와이프 + 음악 앨범 로딩 쉬머 랙 제거 + 터치 씹힘 방지
-    assert ".shell.is-sliding .k8-shimmer:after" in index_html, "슬라이드 중 쉬머 숨김 규칙 누락"
+    assert ".deck.is-sliding .k8-shimmer:after" in index_html, "슬라이드 중 쉬머 숨김 규칙 누락"
     assert "display: none !important; -webkit-animation: none !important; animation: none !important;" in index_html, "쉬머 완전 정지 누락"
     assert "deferredMediaRefreshAfterSlide" in index_html, "스와이프 중 미디어/커버 리페인트 지연 누락"
     assert "if (!slide.hasMoved)" in index_html, "첫 스와이프 이동 즉시 반영 누락"
@@ -46,10 +46,9 @@ def main():
     assert "resumeMapAfterSwipe" in home, "HomeActivity 스와이프 끝 2D 지도 재개 유예 누락"
     assert "if (dx >= dy && map2dView != null)" in home, "홈 전영역 가로 스와이프 시 2D 지도 즉시 정지 누락"
 
-    # 5. 공조 팝업 사전 워밍업 및 재워밍업
-    assert "ClimateSheetService.prewarm(getApplicationContext());" in home, "HomeActivity 공조 시트 사전 워밍업 누락"
-    assert 'PREWARM = "io.github.k8home.action.PREWARM_CLIMATE_SHEET"' in climate_svc, "ClimateSheetService PREWARM 액션 누락"
-    assert "boolean rewarmAfter = !destroying && !side && web != null;" in climate_svc, "닫기 후 자동 재워밍업 누락"
+    # 5. 공조 팝업이 바로 뜸
+    # 1.0.191: 웹 시트 미리 띄우기 대신 바로 뜨는 네이티브 시트로 바뀜
+    assert "ClimateNativeSheetView nativeSheet;" in climate_svc, "네이티브 공조 시트 누락"
     assert "reopen: function (day, lang, json)" in climate_html, "climate_sheet.html reopen 함수 누락"
     assert "if (!w || !h || w < 200 || h < 200) return;" in climate_html, "climate_sheet.html 비정상 크기 가드 누락"
 

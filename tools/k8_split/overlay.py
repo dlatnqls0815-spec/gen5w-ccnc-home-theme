@@ -260,6 +260,7 @@ def entry(folder):
     # Acknowledgement from the original bar requires a preserved 1920 viewport.
     # Give it time to arrive, then restore the original window on mismatch.
     return edited(HOOK/'StockPanelEntry.java', folder, [
+        ('pager.setLightTheme(lightTheme);','pager.setLightTheme(lightTheme);gesture.setStage(pager);'),  # 1.0.93: strip of pages
         # K8 1.0.56: stock voice recognition restyled (VoiceSkin from new-gen-theme-for-5w, author's permission).
         # Hooked in the zygote like upstream (the voice app's own appLoaded sometimes came too late).
         ('''    @Override public void appLoaded(ModContext m, LoadedApp app) {
@@ -286,7 +287,7 @@ def entry(folder):
         // K8 1.0.57: stock popups held back at the source (K8PopupGuard, upstream UniversalEntry hooks).
         if("com.daudio.app.dipo".equals(app.packageName)){K8PopupGuard.dipo(m,app);return;}
         if("com.android.systemui".equals(app.packageName)){K8PopupGuard.systemUi(m,app);return;}
-        if("com.mobis.splitscreen.right".equals(app.packageName)){StockHookPrimer.install(app.classLoader);VoiceSplitGate.install(m);VoiceSplitGate.setHold(m.enabled());K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
+        if("com.mobis.splitscreen.right".equals(app.packageName)){StockHookPrimer.install(app.classLoader);BootWatch.start();VoiceSplitGate.install(m);VoiceSplitGate.setHold(m.enabled());K8PopupGuard.split(m,app);K8NoticeBridge.split(m,app);}'''),
         ('private View reservedRoot;', '''private View reservedRoot;
     private View rejectedRoot;
     private int leaseFailCount;
@@ -644,6 +645,56 @@ def entry(folder):
         if(pickerHost==null)pickerHost='''),
         ('void onEnabled(ModContext m, boolean enabled) {',
          'void onEnabled(ModContext m, boolean enabled) { VoiceSplitGate.setHold(enabled); edgeHandle.setEnabled(m, enabled); setCameraReceiver(enabled); if(!enabled && ui!=null)ui.removeCallbacks(openingScan);'),
+        # Keep the upstream worker and retry cadence. Warm the preferences on that
+        # worker but read the current value at restore.begin (a close can race it).
+        ('final Boolean newBoot=readNewBoot();', '''final Boolean newBoot=readNewBoot();
+        if(newBoot!=null){
+            try{pages().contains("k8_open");}catch(RuntimeException ignored){}
+        }'''),
+        # Only the climate opening branch consumes this setting. Keep the live
+        # check on the UI thread immediately before a possible toggle.
+        ('int splitState=Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1);',
+         '''int splitState=(!restore.blocked() && wanted && climateHostReady && climateSession>0)
+                    ? Settings.System.getInt(context.getContentResolver(),"split_screen_status",-1) : -1;'''),
+        # Separate worker IPC, remaining poll work, main queue delay and UI work.
+        # No new thread or timer. Only the first 15 seconds, no settings logged.
+        ('workerThread = new HandlerThread("custom-split-config");',
+         '''bootStart=SystemClock.uptimeMillis();
+            workerThread = new HandlerThread("custom-split-config");'''),
+        ('        Bundle snapshot = null;', '''        final long started=SystemClock.uptimeMillis();
+        final boolean trace=started-bootStart<15000L;
+        Bundle snapshot = null;'''),
+        ('        try {\n            Bundle host=new Bundle();', '''        final long answered=trace?SystemClock.uptimeMillis():0;
+        if(trace)android.util.Log.i("K8Split","boot snapshot start="+(started-bootStart)
+                +" ms="+(answered-started)+" ok="+(snapshot!=null)
+                +" main="+(Looper.myLooper()==Looper.getMainLooper()));
+        try {
+            Bundle host=new Bundle();'''),
+        ('        ui.post(new Runnable() { public void run() {\n            warmerShowing=warmer;',
+         '''        final long posted=trace?SystemClock.uptimeMillis():0;
+        ui.post(new Runnable() { public void run() {
+            long entered=trace?SystemClock.uptimeMillis():0;
+            warmerShowing=warmer;'''),
+        ('        }});\n        if (worker != null) worker.postDelayed(this, 1000);',
+         '''            if(trace)android.util.Log.i("K8Split","boot poll start="+(started-bootStart)
+                    +" rest="+(posted-answered)+" queue="+(entered-posted)
+                    +" apply="+(SystemClock.uptimeMillis()-entered));
+        }});
+        if (worker != null) worker.postDelayed(this, 1000);'''),
+        ('    private final Runnable scan = new Runnable() { public void run() {',
+         '''    private long bootStart;
+    private boolean firstScan=true;
+    private final Runnable scan = new Runnable() { public void run() {
+        long scanStart=SystemClock.uptimeMillis();'''),
+        ('        ui.postDelayed(this, 250);', '''          finally {
+            if(scanStart-bootStart<15000L){
+                long duration=SystemClock.uptimeMillis()-scanStart;
+                if(firstScan || duration>=100L)
+                    android.util.Log.i("K8Split","boot scan start="+(scanStart-bootStart)+" ms="+duration);
+                firstScan=false;
+            }
+        }
+        ui.postDelayed(this, 250);'''),
         ('final boolean barVisible=observedVisible;',
          '''final boolean barVisible=observedVisible;
         long nowAddon=SystemClock.elapsedRealtime();
@@ -1074,99 +1125,327 @@ def cards(folder):
 
 
 def addon_session(folder):
+    # K8 1.0.93: the pager keeps the last picture of a page when its session ends (closeKeep) and holds frames back while
+    # the pages move (hold): decoding a full-page picture between two animation frames was what made paging stutter.
     base = SPLIT/'app/src/kr/blackr/split'
     return edited(base/'addons/AddonSession.java', folder, [
-        ('''            if(!context.getPackageName().equals(views.getPackage()) && !"kr.blackr.customsplit".equals(views.getPackage())){
+        ('private Messenger provider;private boolean bound,closed,received;private int layoutId=-1;',
+         '''private Messenger provider;private boolean bound,closed,received,hold,hadPicture,keep;private int layoutId=-1;private long firstAt;
+    private final java.util.ArrayList<RemoteViews> held=new java.util.ArrayList<RemoteViews>();
+    private static final int MAX_HELD=12;
+    /** A provider may send its first page in several parts, so a page that was empty takes everything for a moment. */
+    private static final long FIRST_PARTS_MS=250L;
+    boolean ready(){return received&&!closed;}
+    boolean isClosed(){return closed;}
+    long firstAt(){return firstAt;}
+    void hold(boolean on){
+        if(hold==on)return;hold=on;
+        if(!on)flush();
+    }
+    private void flush(){
+        if(closed||held.isEmpty())return;
+        java.util.ArrayList<RemoteViews> all=new java.util.ArrayList<RemoteViews>(held);held.clear();
+        try{for(RemoteViews v:all)display(v);}catch(RuntimeException e){listener.onStatus("위젯 표시 오류");close();}
+    }
+    private boolean holding(){return hold&&(hadPicture||(firstAt>0&&android.os.SystemClock.uptimeMillis()-firstAt>FIRST_PARTS_MS));}
+    private void display(RemoteViews views){
+        if(host.getChildCount()==1 && layoutId==views.getLayoutId()) views.reapply(context,host.getChildAt(0));
+        else { View result=views.apply(context,host);host.removeAllViews();host.addView(result,new FrameLayout.LayoutParams(-1,-1));layoutId=views.getLayoutId();host.setTag(Integer.valueOf(layoutId)); }
+        if(!context.getPackageName().equals(views.getPackage())){
+            View page=host.getChildAt(0);
+            page.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            if(!"kr.blackr.customsplit".equals(views.getPackage())) page.setPadding(0,0,0,0);
+        }
+    }
+    /** End the subscription but leave the last picture on its page. */
+    void closeKeep(){if(closed)return;flush();keep=true;close();}'''),
+        ('''            if(host.getChildCount()==1 && layoutId==views.getLayoutId()) views.reapply(context,host.getChildAt(0));
+            else { View result=views.apply(context,host);host.removeAllViews();host.addView(result,new FrameLayout.LayoutParams(-1,-1));layoutId=views.getLayoutId(); }
+            if(!context.getPackageName().equals(views.getPackage()) && !"kr.blackr.customsplit".equals(views.getPackage())){
                 View page=host.getChildAt(0);
                 page.setBackgroundColor(android.graphics.Color.TRANSPARENT);
                 // The parent already measures to the visible panel bounds.
                 page.setPadding(0,0,0,0);
-            }''',
-         '''            if(!context.getPackageName().equals(views.getPackage())){
-                View page=host.getChildAt(0);
-                page.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-                if(!"kr.blackr.customsplit".equals(views.getPackage())) page.setPadding(0,0,0,0);
-            }'''),
+            }
+            received=true;ui.removeCallbacks(timeout);listener.onStatus("");''',
+         '''            if(holding()){held.add(views);if(held.size()>MAX_HELD)flush();}
+            else{if(!held.isEmpty())flush();if(closed)return;display(views);}
+            if(firstAt==0)firstAt=android.os.SystemClock.uptimeMillis();
+            received=true;ui.removeCallbacks(timeout);listener.onStatus("");'''),
+        ('if(closed||bound)throw new IllegalStateException();',
+         'if(closed||bound)throw new IllegalStateException();\n        hadPicture=host.getChildCount()==1&&host.getTag() instanceof Integer;if(hadPicture)layoutId=(Integer)host.getTag();'),
+        ('host.removeAllViews();provider=null;', 'held.clear();if(!keep){host.removeAllViews();host.setTag(null);}provider=null;'),
     ])
 
 
 def page_swipe(folder):
-    # 1.0.52: 드래그·전환 중 하드웨어 레이어(GPU 텍스처 이동) + DecelerateInterpolator(180ms)로 부드러운 전환.
+    # K8 1.0.93: the finger moves the whole strip (this page + the page next to it, already drawn) and the release carries on
+    # from where the finger was. Before, there was nothing next to the page and the new one jumped in from 55%.
     base = SPLIT/'app/src/kr/blackr/split'
     return edited(base/'addons/PageSwipeFrame.java', folder, [
         ('private final float slop; private OnPage listener;private float x,y;private int pointer=-1;private boolean intercept;',
-         '''private final float slop; private OnPage listener;private float x,y;private int pointer=-1;private boolean intercept;
-    private final android.view.animation.DecelerateInterpolator decel=new android.view.animation.DecelerateInterpolator(1.5f);
-    private void setDragLayer(android.view.View v,boolean on){
-        if(v==null)return;
-        int want=(on && isHardwareAccelerated())?android.view.View.LAYER_TYPE_HARDWARE:android.view.View.LAYER_TYPE_NONE;
-        if(v.getLayerType()!=want)v.setLayerType(want,null);
+         '''/** The strip of pages inside child 0. */
+    public interface Stage { void begin(); boolean toward(int delta); void settled(); }
+    private static final int TURN_MS=250,BACK_MS=200;
+    private final float slop; private OnPage listener;private Stage stage;private float x,y,base;private int pointer=-1;private boolean intercept,moving;
+    private final android.view.animation.Interpolator settle=new android.view.animation.DecelerateInterpolator(2f);
+    public void setStage(Stage value){stage=value;}
+    private android.view.View strip(){return getChildCount()>0?getChildAt(0):null;}
+    /** dy: how far the finger already is from where it went down; the strip starts from where it is, without that jump. */
+    private void begin(float dy){
+        android.view.View child=strip();if(child==null)return;
+        child.animate().setListener(null).cancel();base=child.getTranslationY()-dy;moving=true;
+        if(stage!=null){stage.begin();stage.toward(dy<0?1:-1);}
+    }
+    private void settle(int ms){
+        final android.view.View child=strip();if(child==null){finish();return;}
+        child.animate().setListener(null).cancel();
+        child.animate().translationY(0f).setDuration(ms).setInterpolator(settle).setListener(new android.animation.AnimatorListenerAdapter(){
+            private boolean stopped;
+            @Override public void onAnimationCancel(android.animation.Animator a){stopped=true;}
+            @Override public void onAnimationEnd(android.animation.Animator a){child.animate().setListener(null);if(!stopped)finish();}
+        }).start();
+    }
+    private void finish(){if(!moving||intercept)return;moving=false;if(stage!=null)stage.settled();}
+    private void release(float dy,boolean cancelled){
+        android.view.View child=strip();int h=getHeight();
+        boolean changed=!cancelled&&listener!=null&&Math.abs(dy)>=slop&&listener.onMove(dy<0?1:-1);
+        intercept=false;pointer=-1;
+        if(child!=null&&changed)child.setTranslationY(Math.max(-h,Math.min(h,child.getTranslationY()+(dy<0?h:-h))));
+        settle(changed?TURN_MS:BACK_MS);
     }'''),
+        ('*2f);}\n    public void setOnPage', '*2f);setClipChildren(false);} // the pages next to this one lie outside child 0; the parent still clips to this frame\n    public void setOnPage'),
         ('private void drag(float dy){if(getChildCount()>0){android.view.View child=getChildAt(0);child.animate().cancel();child.setTranslationY(Math.max(-getHeight(),Math.min(getHeight(),dy)));}}',
-         '''private void drag(float dy){if(getChildCount()>0){android.view.View child=getChildAt(0);child.animate().cancel();setDragLayer(child,true);child.setTranslationY(Math.max(-getHeight(),Math.min(getHeight(),dy)));}}'''),
+         '''private void drag(float dy){
+        android.view.View child=strip();if(child==null)return;
+        float to=base+dy;boolean next=stage==null||to==0f||stage.toward(to<0?1:-1);
+        if(!next)to*=0.3f; // first / last page: a short pull that comes back
+        child.setTranslationY(Math.max(-getHeight(),Math.min(getHeight(),to)));
+    }'''),
+        ('{intercept=true;drag(dy);return true;}return false;', '{intercept=true;begin(dy);return true;}return false;'),
+        ('float dx=e.getX(i)-x,dy=e.getY(i)-y;intercept=Math.abs(dy)>=slop&&Math.abs(dy)>Math.abs(dx)*1.5f;}return true;}',
+         'float dx=e.getX(i)-x,dy=e.getY(i)-y;intercept=Math.abs(dy)>=slop&&Math.abs(dy)>Math.abs(dx)*1.5f;if(intercept)begin(dy);}return true;}'),
         ('if(e.getActionMasked()==MotionEvent.ACTION_UP){int i=e.findPointerIndex(pointer);float dy=i>=0?e.getY(i)-y:0;boolean changed=listener!=null&&Math.abs(dy)>=slop&&listener.onMove(dy<0?1:-1);android.view.View child=getChildCount()>0?getChildAt(0):null;if(child!=null){child.animate().cancel();if(changed)child.setTranslationY(dy<0?Math.max(1,getHeight()) : -Math.max(1,getHeight()));child.animate().translationY(0).setDuration(220).start();}pointer=-1;intercept=false;return true;}',
-         '''if(e.getActionMasked()==MotionEvent.ACTION_UP){int i=e.findPointerIndex(pointer);float dy=i>=0?e.getY(i)-y:0;boolean changed=listener!=null&&Math.abs(dy)>=slop&&listener.onMove(dy<0?1:-1);final android.view.View child=getChildCount()>0?getChildAt(0):null;if(child!=null){child.animate().cancel();setDragLayer(child,true);if(changed){float startY=Math.max(1f,getHeight()*0.55f);child.setTranslationY(dy<0?startY:-startY);}child.animate().translationY(0f).setDuration(180).setInterpolator(decel).withEndAction(new Runnable(){public void run(){setDragLayer(child,false);}}).start();}pointer=-1;intercept=false;return true;}'''),
+         'if(e.getActionMasked()==MotionEvent.ACTION_UP){int i=e.findPointerIndex(pointer);release(i>=0?e.getY(i)-y:0,false);return true;}'),
         ('if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_POINTER_DOWN){if(getChildCount()>0)getChildAt(0).animate().translationY(0).setDuration(160).start();pointer=-1;intercept=false;return true;}',
-         '''if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_POINTER_DOWN){if(getChildCount()>0){final android.view.View child=getChildAt(0);child.animate().translationY(0f).setDuration(150).setInterpolator(decel).withEndAction(new Runnable(){public void run(){setDragLayer(child,false);}}).start();}pointer=-1;intercept=false;return true;}'''),
+         'if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_POINTER_DOWN){release(0,true);return true;}'),
     ])
+
+
+def between(code, first, last, new):
+    # Replace from the line of <first> up to (not including) <last>; both must be there once.
+    if code.count(first) != 1 or code.count(last) != 1 or code.index(first) > code.index(last):
+        raise ValueError('unrecognized block: ' + first)
+    return code[:code.index(first)] + new + code[code.index(last):]
 
 
 def addon_pager(folder):
-    # 1.0.52: PageSwipeFrame 이중 애니메이션 충돌 제거 + "연결 중" 350ms 유예로 빠른 위젯 전환 시 깜빡임·레이아웃 점프 제거.
-    # Reuse new-gen ordering, keeping the 1.0.3 session API and bounded swipes.
+    # 1.0.52: "연결 중" 350ms 유예로 빠른 위젯 전환 시 깜빡임 제거.
+    # K8 1.0.93: every page has its own box in one strip. The pages above and below are fetched while nothing moves and kept
+    # as pictures (their sessions end at once: no steady cost), refreshed the moment a drag heads for them, and simply become
+    # the current page when the drag lands. Reuse new-gen ordering, keeping the 1.0.3 session API and bounded swipes.
     files = [ORDER_SRC/name for name in ('AddonPager.java','PageOrdering.java')]
     if hashlib.sha256(b''.join(p.read_text(encoding='utf8').encode() for p in files)).hexdigest()!=ORDER_SHA:
         raise ValueError('unexpected page ordering sources')
-    return edited(files[0], folder, [
-        ('if(panelColor!=null)session.setPanelColor(panelColor);session.setStyle(uiStyle);',''),
-        ('int next=PageOrdering.next(index,pageCount(),delta);',
-         'if(index<0||delta==0)return false;int next=index+(delta<0?-1:1);if(next>=pageCount())return false;'),
+    path = edited(files[0], folder, [
+        ('public final class AddonPager {','public final class AddonPager implements PageSwipeFrame.Stage {'),
         ('orderKeys=translateOrder(keys);setPages(requested);',
          'if(!visible && orderKeys==null)index=-1;orderKeys=translateOrder(keys);setPages(requested);'),
-        ('활성화한 외부 위젯이 없습니다','분할화면 설정에서 위젯을 추가해 주세요'),
+        ('private int index=-1; private AddonSession session; private boolean visible;',
+         'private int index=-1; private boolean visible;'),
         ('private Runnable retry;private int generation,retries;',
          'private Runnable retry,connectingStatus;private int generation,retries;'),
-        ('''        retries=0;
-        index=next;
-        show();
-        int height=host.getHeight();
-        if(height>0){
-            host.setTranslationY(delta>0 ? height : -height);
-            host.animate().translationY(0f).setDuration(220).start();
-        }''',
-         '''        boolean fromDrag=host.getTranslationY()!=0f;
-        retries=0;
-        index=next;
-        show();
-        if(!fromDrag){
-            int height=host.getHeight();
-            if(height>0){
-                host.setTranslationY(delta>0 ? height*0.55f : -height*0.55f);
-                host.animate().translationY(0f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
-            }
-        }'''),
-        ('''        AddonDiscovery.Addon a=pages.get(position);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("연결 중");
-        final int attempt=generation;
-        session=new AddonSession(context,a,host,new AddonSession.Listener(){public void onStatus(String value){
-            if(!visible||attempt!=generation)return;
-            listener.onStatus(value);
-            if(value.isEmpty()){retries=0;cancelRetry();}
-            else if(!"연결 중".equals(value))scheduleRetry(attempt);
-        }});''',
-         '''        AddonDiscovery.Addon a=pages.get(position);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("");
-        final int attempt=generation;
-        connectingStatus=new Runnable(){public void run(){connectingStatus=null;if(visible&&attempt==generation&&session!=null)listener.onStatus("연결 중");}};
-        ui.postDelayed(connectingStatus,350L);
-        session=new AddonSession(context,a,host,new AddonSession.Listener(){public void onStatus(String value){
-            if(!visible||attempt!=generation)return;
-            if(connectingStatus!=null){ui.removeCallbacks(connectingStatus);connectingStatus=null;}
-            listener.onStatus(value);
-            if(value.isEmpty()){retries=0;cancelRetry();}
-            else if(!"연결 중".equals(value))scheduleRetry(attempt);
-        }});'''),
-        ('private void closeSession(){host.animate().cancel();host.setTranslationY(0f);generation++;cancelRetry();',
-         'private void closeSession(){if(connectingStatus!=null){ui.removeCallbacks(connectingStatus);connectingStatus=null;}host.animate().cancel();host.setTranslationY(0f);generation++;cancelRetry();'),
     ])
+    code = path.read_text(encoding='utf8')
+    code = between(code, '    public boolean move(int delta){', '    /** Select a built-in page', PAGER_MOVE)
+    code = between(code, '    private void show(){', '    private void scheduleRetry(', PAGER_SHOW)
+    code = between(code, '    private void closeSession(){', '    public void close(){', PAGER_CLOSE)
+    path.write_text(code, encoding='utf8')
+    return path
+
+
+PAGER_MOVE = '''    public boolean move(int delta){
+        if(!visible||index<0||delta==0)return false;
+        int step=delta<0?-1:1,next=index+step;if(next<0||next>=pageCount())return false;
+        Slot from=cur,to=near(step);
+        cancelRetry();cancelConnecting();retries=0;generation++;
+        if(from!=null&&from.session!=null){from.session.closeKeep();from.session=null;}
+        if(from!=null)from.at=from.empty()?0:android.os.SystemClock.uptimeMillis();
+        index=next;cur=to;
+        // Only the two pages next to the new one stay.
+        for(Slot s:new ArrayList<Slot>(slots))if(s!=to&&s!=from)drop(s);
+        place();
+        activate(to);
+        if(!moving){settled();}
+        return true;
+    }
+    /** One page: its own box in the strip, with the session that is feeding it (none for a kept picture). */
+    private static final class Slot {
+        final String key;final FrameLayout box;AddonSession session;long at;boolean failed;int fetch;
+        Slot(String key,FrameLayout box){this.key=key;this.box=box;}
+        boolean empty(){return box.getChildCount()==0;}
+    }
+    private final List<Slot> slots=new ArrayList<Slot>();
+    private Slot cur;private boolean moving;
+    /** Wait this long after the page has settled before fetching the ones next to it. */
+    private static final long IDLE_MS=700L;
+    /** A kept picture older than this is fetched again (one page at a time, nothing moving). */
+    private static final long STALE_MS=120000L;
+    /** Providers send a page in parts and web widgets fill in a little later. */
+    private static final long FETCH_TAIL_MS=700L;
+    private final Runnable fetchTick=new Runnable(){public void run(){fetchNext();}};
+    private AddonDiscovery.Addon addonAt(int i){int p=positions.get(i);return p<pages.size()?pages.get(p):null;}
+    private Slot find(String key){for(Slot s:slots)if(key!=null&&key.equals(s.key))return s;return null;}
+    private String slotKey(int i){String k=pageKey(i);return k!=null?k:"extra:"+positions.get(i);}
+    private Slot slot(int i){
+        String key=slotKey(i);Slot s=find(key);
+        if(s==null){
+            s=new Slot(key,new FrameLayout(context));slots.add(s);
+            host.addView(s.box,new FrameLayout.LayoutParams(-1,-1));
+            int p=positions.get(i);
+            if(p>=pages.size()){
+                View extra=extraPages.get(p-pages.size());
+                if(extra.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)extra.getParent()).removeView(extra);
+                s.box.addView(extra,new FrameLayout.LayoutParams(-1,-1));
+            }
+            place(); // never over the page in view
+        }
+        return s;
+    }
+    private Slot near(int step){Slot s=slot(index+step);return s;}
+    /** Boxes lie above and below the current page; the gesture moves the host that holds them. */
+    private void place(){
+        int h=host.getHeight();
+        for(Slot s:slots){int at=-1;for(int i=0;i<pageCount();i++)if(s.key.equals(slotKey(i))){at=i;break;}
+            s.box.setTranslationY(at<0?0:(at-index)*(float)h);}
+    }
+    private void layer(View v,boolean on){
+        int want=on&&v.isHardwareAccelerated()?View.LAYER_TYPE_HARDWARE:View.LAYER_TYPE_NONE;
+        if(v.getLayerType()!=want)v.setLayerType(want,null);
+    }
+    private void drop(Slot s){
+        if(s.session!=null){s.session.close();s.session=null;}
+        layer(s.box,false);s.box.removeAllViews();host.removeView(s.box);slots.remove(s);
+    }
+    /** A drag has begun: keep every page still inside while the strip moves. */
+    @Override public void begin(){
+        ui.removeCallbacks(fetchTick);moving=true;
+        for(Slot s:slots)if(s.session!=null)s.session.hold(true);
+        place();
+    }
+    /** The drag heads for this side: show that page and start feeding it now. False = no page there. */
+    @Override public boolean toward(int delta){
+        if(!visible||cur==null)return false;
+        int to=index+(delta<0?-1:1);if(to<0||to>=pageCount())return false;
+        Slot s=slot(to);
+        if(s.session==null&&!s.failed)feed(s,to,false);
+        return true;
+    }
+    /** Everything stands still again. */
+    @Override public void settled(){
+        moving=false;if(!visible)return;
+        for(Slot s:new ArrayList<Slot>(slots)){
+            if(s!=cur){
+                if(s.session!=null){s.session.closeKeep();s.session=null;if(!s.empty())s.at=android.os.SystemClock.uptimeMillis();}
+                s.failed=false;
+            }else{layer(s.box,false);if(s.session!=null)s.session.hold(false);}
+        }
+        fetchSoon(IDLE_MS);
+    }
+    private void fetchSoon(long ms){ui.removeCallbacks(fetchTick);if(visible)ui.postDelayed(fetchTick,ms);}
+    /**
+     * A kept picture goes to the GPU while nothing moves; doing that in the first frame of a drag dropped that frame.
+     * Built-in pages keep changing by themselves, so they get no layer.
+     */
+    private boolean upload(){
+        for(Slot s:slots){
+            if(s==cur||s.session!=null||s.empty()||s.key.startsWith("builtin:")||s.key.startsWith("extra:")||s.box.getLayerType()==View.LAYER_TYPE_HARDWARE)continue;
+            layer(s.box,true);
+            if(s.box.getLayerType()!=View.LAYER_TYPE_HARDWARE)return false;
+            s.box.buildLayer();return true;
+        }
+        return false;
+    }
+    private void fetchNext(){
+        if(!visible||moving||cur==null||index<0)return;
+        if(host.getHeight()<=0){fetchSoon(IDLE_MS);return;}
+        if(upload()){fetchSoon(100L);return;} // one at a time
+        AddonDiscovery.Addon now=addonAt(index);
+        if(now!=null&&(cur.session==null||!cur.session.ready())){fetchSoon(IDLE_MS);return;} // the page in view comes first
+        long t=android.os.SystemClock.uptimeMillis(),wait=STALE_MS;
+        for(int step=1;step>=-1;step-=2){
+            int i=index+step;if(i<0||i>=pageCount())continue;
+            Slot s=slot(i);place();
+            AddonDiscovery.Addon a=addonAt(i);
+            if(a==null||s.session!=null)continue;                                              // a built-in page is always there
+            if(now!=null&&now.component.equals(a.component))continue;                          // one client per service
+            long age=t-s.at;
+            if(s.at!=0&&age<STALE_MS){wait=Math.min(wait,STALE_MS-age);continue;}
+            s.at=t;feed(s,i,true);
+            return; // one at a time; the end of this fetch looks again
+        }
+        fetchSoon(Math.max(1000L,wait));
+    }
+    /** Subscribe a page that is not the current one. fetch = only for its picture, end again once it is complete. */
+    private void feed(final Slot s,int i,final boolean fetch){
+        AddonDiscovery.Addon a=addonAt(i);if(a==null)return;
+        final AddonSession[] own=new AddonSession[1];
+        own[0]=new AddonSession(context,a,s.box,new AddonSession.Listener(){public void onStatus(String value){slotStatus(s,own[0],value,fetch);}});
+        s.session=own[0];
+        own[0].setTheme(lightTheme ? kr.blackr.split.sdk.WidgetProtocol.THEME_LIGHT : kr.blackr.split.sdk.WidgetProtocol.THEME_DARK);
+        own[0].hold(moving);
+        own[0].start();
+    }
+    private void slotStatus(final Slot s,final AddonSession from,String value,boolean fetch){
+        if(!visible||from==null||s.session!=from)return;
+        if(s==cur){currentStatus(value);return;}
+        if(value.isEmpty()){
+            if(fetch&&s.fetch==0){s.fetch=1;ui.postDelayed(new Runnable(){public void run(){
+                s.fetch=0;
+                if(s.session!=from||s==cur||moving)return; // taken over by a drag
+                from.closeKeep();s.session=null;s.at=android.os.SystemClock.uptimeMillis();fetchSoon(300L);
+            }},FETCH_TAIL_MS);}
+        }else{ // no answer: leave that page empty, it is asked again when it is really opened
+            s.session=null;s.failed=moving;if(!moving)fetchSoon(IDLE_MS);
+        }
+    }
+'''
+
+PAGER_SHOW = '''    private void show(){
+        closeSession();
+        if(index<0){listener.onPage(0,0,"");listener.onStatus("분할화면 설정에서 위젯을 추가해 주세요");return;}
+        cur=slot(index);place();activate(cur);
+        fetchSoon(IDLE_MS);
+    }
+    /** Make this box the page in view. A session a drag already started simply goes on. */
+    private void activate(Slot s){
+        int position=positions.get(index);
+        if(position>=pages.size()){listener.onPage(index+1,pageCount(),extraTitles.get(position-pages.size()));listener.onStatus("");return;}
+        AddonDiscovery.Addon a=pages.get(position);listener.onPage(index+1,pageCount(),a.showTitle ? a.title : "");listener.onStatus("");
+        s.failed=false;
+        if(s.session!=null&&s.session.ready())return;
+        final int attempt=generation;
+        connectingStatus=new Runnable(){public void run(){connectingStatus=null;if(visible&&attempt==generation&&cur!=null&&cur.session!=null&&cur.empty())listener.onStatus("연결 중");}};
+        ui.postDelayed(connectingStatus,350L);
+        if(s.session==null)feed(s,index,false);
+    }
+    private void currentStatus(String value){
+        cancelConnecting();
+        listener.onStatus(value);
+        if(value.isEmpty()){retries=0;cancelRetry();}
+        else if(!"연결 중".equals(value))scheduleRetry(generation);
+    }
+    private void cancelConnecting(){if(connectingStatus!=null){ui.removeCallbacks(connectingStatus);connectingStatus=null;}}
+'''
+
+PAGER_CLOSE = '''    private void closeSession(){
+        cancelConnecting();ui.removeCallbacks(fetchTick);
+        host.animate().setListener(null).cancel();host.setTranslationY(0f);moving=false;
+        generation++;cancelRetry();
+        for(Slot s:new ArrayList<Slot>(slots))drop(s);
+        slots.clear();cur=null;host.removeAllViews();
+    }
+'''
 
 
 def phone_probe(folder):
@@ -1499,5 +1778,5 @@ def sources(dump, folder):
     if digest.hexdigest()!=SOURCE_HASH:
         raise ValueError('unexpected widget hook sources')
     replacements = {p.name:p for p in [cover(folder), lease(folder), entry(folder), addon_session(folder), page_swipe(folder), addon_pager(folder), phone_probe(folder), media_adapter(folder), media_state(folder), bluetooth_panel(folder), metadata_feed(folder), media_controller(folder), *cards(folder)]}
-    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelQuickHide.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',HERE/'StockHookPrimer.java',
+    return [replacements.get(p.name,p) for p in paths] + [ORDER_SRC/'PageOrdering.java',HERE/'PanelEdgeHandle.java',HERE/'PanelQuickHide.java',HERE/'PanelRestore.java',HERE/'VoiceSkin.java',HERE/'VoiceSceneGate.java',HERE/'VoiceSplitGate.java',HERE/'K8PopupGuard.java',HERE/'StockHookPrimer.java',HERE/'BootWatch.java',
         *sorted((HERE/'notice').glob('*.java'))]

@@ -35,7 +35,7 @@ final class ErgoSeatNotice {
 
     private ViewGroup source;
     private ViewGroup host;
-    private LinearLayout card;
+    private TimerCard card;
     private TextView[] pillViews;
     private FrameLayout shell;
     private BluetoothNoticeWindow port;
@@ -116,7 +116,7 @@ final class ErgoSeatNotice {
             timerStart = SystemClock.elapsedRealtime();
             applyPills(pillViews, labels, activeIdx, nextLight);
             android.util.Log.i("CustomSplitNotice", "ergo osd changed mode=" + activeIdx + " pos=" + lastDirectSeatPos);
-            card.invalidate();
+            card.startTimer(timerStart, ERGO_DISPLAY_MS, timerColor, timerRadius);
             suppressIfDisplayed();
             return;
         }
@@ -135,6 +135,7 @@ final class ErgoSeatNotice {
         int width = geometry[2] - geometry[0];
         Context c = next.getContext();
         card = buildCard(c, titleText, labels, activeIdx, nextLight, requestedRounded);
+        card.startTimer(timerStart, ERGO_DISPLAY_MS, timerColor, timerRadius);
         int height = measureHeight(card, width);
         shell = new FrameLayout(c);
         shell.addView(card, new FrameLayout.LayoutParams(width, height));
@@ -222,17 +223,12 @@ final class ErgoSeatNotice {
         return -1;
     }
 
-    private LinearLayout buildCard(Context c, String titleText, String[] labels, int activeIdx,
+    private TimerCard buildCard(Context c, String titleText, String[] labels, int activeIdx,
             boolean light, boolean rounded) {
-        LinearLayout box = new LinearLayout(c) {
-            final Paint timerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        TimerCard box = new TimerCard(c) {
             @Override protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
-                BluetoothConnectionNotice.drawTimer(this, canvas, timerPaint, timerStart, ERGO_DISPLAY_MS, timerColor, timerRadius);
                 if (card == this && !rendered) { rendered = true; veil.drawn(StockOsdVeil.ERGO); }
-                if (timerStart > 0 && SystemClock.elapsedRealtime() - timerStart < ERGO_DISPLAY_MS + 120L) {
-                    postInvalidateDelayed(60L);
-                }
             }
         };
         // Same Design C horizontal banner shell as BluetoothConnectionNotice (52px accent icon + right column).

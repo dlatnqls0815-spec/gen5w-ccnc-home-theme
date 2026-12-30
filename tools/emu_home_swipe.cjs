@@ -168,8 +168,14 @@ async function early() {
         const dir = r % 2 ? -1 : 1, want = r % 2 ? 'apps1' : 'standby';
         sh(swipe(dir, 150)); await sleep(900);
         const now = await page();
-        if (now !== want) { lostN++; console.log(`  내비 #${r} 기대=${want} 실제=${now}`); }
-        await evaluate('K8Home.showPage("home"),1'); await sleep(500);
+        if (now !== want) {
+          const seen = sh('logcat -d -v time -s K8Perf:I').split('\n').slice(-7).map(l => l.slice(6, 170)).join('\n     ');
+          await sleep(1500);
+          const later = await page();   // 늦게라도 넘어갔으면 놓친 것이 아니라 느린 것이다
+          lostN++; console.log(`  내비 #${r} 기대=${want} 실제=${now} 1.5초 뒤=${later}\n     ${seen}`);
+        }
+        await sleep(700);   // 쪽 표시는 도착 전에 먼저 바뀐다. 그때 보낸 '홈으로'는 무시돼 다음 바퀴 출발이 어긋난다
+        await evaluate('K8Home.showPage("home"),1'); await sleep(900);
       }
       back.sort((a, b) => a - b);
       const log = sh('logcat -d -v brief');

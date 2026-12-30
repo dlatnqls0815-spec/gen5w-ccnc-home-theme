@@ -69,7 +69,7 @@ def main():
     climate, quick = java("ClimateSheetService"), java("QuickSheetService")
     assert "!s.side" in body(climate, "static boolean coversSplitButton()")
     for text, heads in ((climate, ("private void showNative()", "private void close()")),
-                        (quick, ("private void show()", "private void close()"))):
+                        (quick, ("private void attachWindow()", "private void close()"))):
         for head in heads:
             assert "NavBarService.syncPopupEdge();" in body(text, head), head
 

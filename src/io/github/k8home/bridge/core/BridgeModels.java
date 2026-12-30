@@ -549,11 +549,15 @@ public final class BridgeModels {
         public final String pkg;
         public final String mediaId;
         public final long queueId; // >=0 means queue item
+        public final String once;  // one ticket per tap; "" from older cars
 
-        public PlayItem(String pkg, String mediaId, long queueId) {
+        public PlayItem(String pkg, String mediaId, long queueId) { this(pkg, mediaId, queueId, ""); }
+
+        public PlayItem(String pkg, String mediaId, long queueId, String once) {
             this.pkg = nn(pkg);
             this.mediaId = nn(mediaId);
             this.queueId = queueId;
+            this.once = nn(once);
         }
 
         public String toJson() {
@@ -561,6 +565,7 @@ public final class BridgeModels {
             m.put("pkg", pkg);
             m.put("mediaId", mediaId);
             m.put("queueId", queueId);
+            if (!once.isEmpty()) m.put("once", once);
             return MiniJson.stringify(m);
         }
 
@@ -569,7 +574,8 @@ public final class BridgeModels {
             return new PlayItem(
                 MiniJson.str(m, "pkg", ""),
                 MiniJson.str(m, "mediaId", ""),
-                MiniJson.numLong(m, "queueId", -1L)
+                MiniJson.numLong(m, "queueId", -1L),
+                MiniJson.str(m, "once", "")
             );
         }
     }

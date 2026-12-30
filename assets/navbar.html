@@ -149,8 +149,8 @@ body.is-picking .bb-center.bb-xfade-out { visibility: visible; }
 /* 가운데 알약(#bb-idle-pill ↔ #bb-route-pill)과 좌표 찍기 줄(#bb-pick ↔ .bb-center) 0.15초 교차 페이드.
    transform/opacity 만 쓰고 끝나면 클래스를 떼어 정지 상태 레이아웃·좌표·글자 선명도를 유지한다. */
 .bottom-bar .bb-xfade {
-  -webkit-transition: opacity .15s ease-out, -webkit-transform .15s ease-out;
-  transition: opacity .15s ease-out, transform .15s ease-out;
+  -webkit-transition: opacity .15s cubic-bezier(0.22, 0.61, 0.36, 1), -webkit-transform .15s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: opacity .15s cubic-bezier(0.22, 0.61, 0.36, 1), transform .15s cubic-bezier(0.22, 0.61, 0.36, 1);
   -webkit-transform: translate3d(0, 0, 0);
   transform: translate3d(0, 0, 0);
 }

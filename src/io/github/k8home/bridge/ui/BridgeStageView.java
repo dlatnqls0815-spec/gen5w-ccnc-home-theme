@@ -263,7 +263,8 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 pendingBrowse = null;
             }
             if ((changes & DIRTY_SEARCH) != 0) {
-                onBrowseResult(pendingSearch);
+                if (pendingSearch != null) onBrowseResult(pendingSearch);
+                else renderSearchState();
                 pendingSearch = null;
             }
             if ((changes & DIRTY_QUEUE) != 0 && currentTab == TAB_QUEUE) centerPending = true;
@@ -1818,13 +1819,23 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
 
     @Override public void onConnectionChanged(boolean connected, String transport, String deviceName) {
         if (destroyed) return;
+        if (!connected) {
+            // No answer is coming any more, also when the screen is hidden and the failure is dropped below.
+            browseLoading = false;
+            if (searchLoading) {
+                searchLoading = false;
+                searchError = "연결이 끊겼습니다. 다시 검색해 주세요.";
+                if (isActivelyVisible()) renderSearchState();
+                else dirty |= DIRTY_SEARCH;
+            }
+        }
         if (!isActivelyVisible()) {
             pendingConnected = connected;
             pendingTransport = transport;
             pendingDevice = deviceName;
             dirty |= DIRTY_CONNECTION;
             if (!connected) {
-                dirty &= ~(DIRTY_PLAY | DIRTY_BROWSE | DIRTY_SEARCH);
+                dirty &= ~(DIRTY_PLAY | DIRTY_BROWSE);
                 pendingPlaying = null;
                 pendingBrowse = pendingSearch = null;
             }
@@ -1836,6 +1847,15 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             connBadge.setText(wifi ? "● Wi-Fi" : "● BT");
             connBadge.setTextColor(palette.accentText);
             npDeviceLabel.setText(connectedDeviceName.isEmpty() ? "스마트폰" : connectedDeviceName);
+            artRetryAt = 0L;
+            retryMissingArt();
+            // The list was lost with the old connection. A list still on its way is asked again by the service.
+            if (currentTab == TAB_BROWSE && !browseLoading && !selectedPkg.isEmpty()
+                    && browseItems.isEmpty() && browseSections.isEmpty()) {
+                if (browseStack.isEmpty()) openRootFor(selectedPkg);
+                else requestCurrentFolder();
+                return;
+            }
         } else {
             connBadge.setText("● 대기");
             connBadge.setTextColor(palette.textMuted);
@@ -1936,6 +1956,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
         boolean stateOrJump = prev == null || prev.playing != np.playing || !prev.title.equals(np.title)
             || Math.abs(curEstPos - prevEstPos) > 700L;
         if (sameTrackAndControls(prev, np)) {
+            retryMissingArt();
             updateSeekProgress();
             updateActiveLyricLine(stateOrJump);
             scheduleProgressTick();
@@ -1975,7 +1996,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                         BridgeModels.PREFIX_SEARCH_BROWSE + lastSearchQuery)) return;
                 pendingSearch = resp;
                 dirty |= DIRTY_SEARCH;
-            } else if (selectedPkg.isEmpty() || resp.pkg.equals(selectedPkg)) {
+            } else if (isCurrentFolder(resp)) {
                 pendingBrowse = resp;
                 dirty |= DIRTY_BROWSE;
             }
@@ -1995,7 +2016,7 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             renderSearchState();
             return;
         }
-        if (!selectedPkg.isEmpty() && !resp.pkg.equals(selectedPkg)) return;
+        if (!isCurrentFolder(resp)) return;
         browseLoading = false;
         browseItems.clear();
         browseFilters.clear();
@@ -2017,6 +2038,12 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
                 ? "이 앱은 외부 목록 탐색을 제한합니다.\n[대기열] 또는 [검색] 탭을 이용해 주세요." : resp.error;
         }
         if (currentTab == TAB_BROWSE) refreshCenterList();
+    }
+
+    /** A late answer for a folder the user already left must not replace the list on screen. */
+    private boolean isCurrentFolder(BridgeModels.BrowseResp resp) {
+        if (!selectedPkg.isEmpty() && !resp.pkg.equals(selectedPkg)) return false;
+        return browseStack.isEmpty() || browseStack.get(browseStack.size() - 1).parentId.equals(resp.parentId);
     }
 
     @Override public void onArtLoaded(String artHash, byte[] jpeg) {
@@ -3003,6 +3030,17 @@ public final class BridgeStageView extends FrameLayout implements CarBridgeContr
             fallback.setVisibility(View.GONE);
         }
         return true;
+    }
+
+    private long artRetryAt;
+
+    /** A cover answer can get lost with the connection. ArtCache limits each cover to one request in 15 seconds. */
+    private void retryMissingArt() {
+        long now = SystemClock.elapsedRealtime();
+        if (now < artRetryAt || listFlinging) return;
+        artRetryAt = now + 2000L;
+        if (nowPlaying != null && heroArtImg.getVisibility() != View.VISIBLE) bindHeroArt(nowPlaying.artHash);
+        visitArt(null, null);
     }
 
     private void bindHeroArt(String hash) {

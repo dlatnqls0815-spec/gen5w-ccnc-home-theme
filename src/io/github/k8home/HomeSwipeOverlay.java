@@ -37,12 +37,18 @@ import java.util.Map;
 final class HomeSwipeOverlay {
     private static final String TAG = "K8Perf";
     private static final int MAX_CACHED_PAGES = 7;   // 대기 화면은 글자 있는·없는 두 장
-    private static final long COMMIT_GRACE_MS = 280L;
+    /** 손을 떼거나 점·버튼을 눌렀을 때 남은 거리를 가는 시간. 거리·속도와 상관없이 늘 같다(순정 ccNC 홈과 같은 0.4초). */
+    private static final long SETTLE_MS = 400L;
+    private static final long COMMIT_GRACE_MS = 160L;    // 멈춘 뒤 이어 밀기를 기다리는 시간. SETTLE_MS 와 더해 웹 확정까지 예전과 같다
+    /** 이만큼 남았으면 다 온 것으로 본다: 끝의 느린 구간에서 누른 것이 버려지지 않게. */
+    private static final float ARRIVED_PX = 12f;
     private static final long SNAP_FALLBACK_MS = 4000L;   // 웹이 답하지 않을 때만. 0.65초는 켠 직후·바쁠 때 정상 답보다 빨라 떠난 쪽이 비쳤다
     private static final long PEEK_TIMEOUT_MS = 2600L;
     private static final String STANDBY = "standby";
     /** 대기 화면에서 시계·곡명만 숨긴 그림. 들어올 때 쓰므로 옛 시각이 보였다 바뀌지 않는다. */
     private static final String STANDBY_CLEAN = "standby#clean";
+    private static final long PREWARM_AFTER_MS = 250L;   // 지금 쪽을 찍은 뒤 옆 쪽을 찍기까지. 0.65초는 켜자마자 넘기면 끝내 시작하지 못했다
+    private static final long WEB_SLIDE_MS = 700L;
     private static final long BLEND_MS = 170L;
     private static final long HOME_REFRESH_IDLE_MS = 1500L;
     private static final long HOME_REFRESH_GAP_MS = 15000L;
@@ -65,6 +71,8 @@ final class HomeSwipeOverlay {
         int mapAbsX();
         int mapAbsY();
         boolean isActivityActive();
+        /** 웹이 다 떠서 쪽 바꾸기 부탁을 받을 수 있는지. 그 전의 부탁은 버려진다. */
+        boolean isPageReady();
         boolean isTouching();
         void onNativeSwipeStarted();
         void onNativePagerDot(String page);
@@ -74,6 +82,12 @@ final class HomeSwipeOverlay {
         void onNativeSwipeFinished(String landedPage, boolean committed);
         void onNativePeekRequest(String page, boolean show, int seq);
         void replayDeckTap(float rawX, float rawY);
+        /** 켜질 때 덮은 뼈대 뒤가 아직 준비 중이면 true(기다렸다 찍는다). urgent = 이미 손을 댔다. */
+        boolean bootCoverBusy(boolean urgent);
+        /** 뼈대만 보이고 웹은 아직 손짓을 못 받는 때. */
+        boolean bootCovering();
+        /** 지금 홈을 찍어 덮는 창에 올렸다: 뼈대를 걷어도 된다(걷히는 동안 옆 쪽 준비를 이어 간다). */
+        void bootCaptured();
     }
 
     private final Activity activity;
@@ -184,6 +198,7 @@ final class HomeSwipeOverlay {
             cancelScheduledCapture();
             if (peeking) abortPeek("not-deck");
             if (isActive()) cancelAll("not-deck");
+            clearHeld();
             return;
         }
         boolean geomChanged = (l != deckL || t != deckT || w != deckW || h != deckH);
@@ -193,6 +208,9 @@ final class HomeSwipeOverlay {
         deckH = h;
         bgColor = bg | 0xff000000;
         canSwipe = true;
+        boolean webLanded = page != null && !page.isEmpty() && webSliding() && !page.equals(currentPage);
+        if (webLanded) webSlideUntil = 0L;
+        if (page != null && !page.isEmpty() && !page.equals(currentPage)) webOwedUntil = 0L;
         if (page != null && !page.isEmpty()) {
             webCommittedPage = page;
             if (!isActive()) currentPage = page;
@@ -213,13 +231,23 @@ final class HomeSwipeOverlay {
             updateWindowBounds();
         }
         if (!isActive() && !peeking) {
-            long delay = !wasCanSwipe ? 680L : 220L;
+            // 느린 웹 방식으로 넘어왔으면 다음 손짓이 오기 전에 바로 찍는다.
+            long delay = webLanded ? 40L : !wasCanSwipe ? 680L : 220L;
             if (!cache.containsKey(currentPage)) {
                 scheduleCapture(currentPage, delay, !bootPrewarmDone);
             } else if (!bootPrewarmDone) {
-                scheduleBootPrewarm(650L);
+                scheduleBootPrewarm(PREWARM_AFTER_MS);
             }
         }
+        useEarlySteps();
+    }
+
+    /** 켠 직후 웹이 첫 값을 다 받음: 정해 둔 시간을 기다리지 않고 지금 쪽부터 찍는다. */
+    void onWebBootReady() {
+        if (bootPrewarmDone || !canSwipe || isActive() || peeking || !host.isActivityActive()) return;
+        if (useEarlyTap()) return;
+        cancelScheduledCapture();
+        scheduleBootPrewarm(0L);
     }
 
     void invalidateCache(String scope) {
@@ -235,7 +263,10 @@ final class HomeSwipeOverlay {
         }
         if ("all".equals(scope) || scope == null || scope.isEmpty()) {
             captureGen++;
-            if (peeking) abortPeek("invalidate-all");
+            if (peeking) {
+                cache.values().remove(peekCoverBmp);   // 덮고 있는 그림은 원래 화면이 돌아올 때까지 버리지 않는다
+                abortPeek("invalidate-all");
+            }
             clearCache();
             bootPrewarmDone = false;
             if (canSwipe && !isActive() && host.isActivityActive()) {
@@ -247,7 +278,10 @@ final class HomeSwipeOverlay {
         }
         if ("apps".equals(scope)) {
             captureGen++;
-            if (peeking) abortPeek("invalidate-apps");
+            if (peeking) {
+                if (currentPage.startsWith("apps")) cache.values().remove(peekCoverBmp);
+                abortPeek("invalidate-apps");
+            }
             Iterator<Map.Entry<String, Bitmap>> it = cache.entrySet().iterator();
             while (it.hasNext()) {
                 Map.Entry<String, Bitmap> e = it.next();
@@ -300,7 +334,7 @@ final class HomeSwipeOverlay {
         @Override public void run() {
             if (!homeStale || !canSwipe || !bootPrewarmDone || "home".equals(currentPage) || !pages.contains("home")
                     || isActive() || peeking || !host.isActivityActive()) return;
-            if (host.isTouching()) {   // 손을 뗀 뒤 다시
+            if (lingering || host.isTouching()) {   // 원래 화면이 돌아온 뒤, 손을 뗀 뒤 다시
                 ui.postDelayed(this, HOME_REFRESH_IDLE_MS);
                 return;
             }
@@ -330,6 +364,7 @@ final class HomeSwipeOverlay {
     }
 
     void onPause() {
+        clearEarly();
         cancelScheduledCapture();
         if (peeking) abortPeek("pause");
         cancelAll("pause");
@@ -380,6 +415,16 @@ final class HomeSwipeOverlay {
     private String webSwipeFrom = "", ensureFrom = "", ensureTo = "";
     private float watchX, watchY;
     private long watchAt;
+    /** 웹이 손짓을 받아 미끄러지는 중일 수 있는 때(도착 소식이 오면 0). 이때 찍으면 밀리다 만 그림이 그 쪽 그림으로 남는다. */
+    private long webSlideUntil;
+
+    /** 웹에 맡긴 넘김이 아직 끝나지 않았을 수 있는 때. 켠 직후에는 1초 넘게 밀리기도 해, 그동안 끼어들면 두 손짓이 엇갈린다. */
+    private static final long WEB_OWED_MS = 2500L;
+    private long webOwedUntil;
+
+    private boolean webSliding() {
+        return !webSwipeFrom.isEmpty() || SystemClock.uptimeMillis() < webSlideUntil;
+    }
 
     private final Runnable ensureWebSwipe = new Runnable() {
         @Override public void run() {
@@ -411,11 +456,13 @@ final class HomeSwipeOverlay {
                 @Override public void run() {
                     String from = webSwipeFrom;
                     webSwipeFrom = "";
+                    if (!from.isEmpty() && Math.abs(dx) > slopPx) webSlideUntil = SystemClock.uptimeMillis() + WEB_SLIDE_MS;
                     int i = pages.indexOf(from);
                     if (from.isEmpty() || i < 0 || ms > 700L || Math.abs(dx) <= slopPx || Math.abs(dx) <= 1.15f * Math.abs(dy)) return;
                     if (Math.abs(dx) < deckW * COMMIT_RATIO && Math.abs(dx) * 1000f / ms < COMMIT_VELOCITY_PX_S) return;
                     int to = i + (dx < 0f ? 1 : -1);
                     if (to < 0 || to >= pages.size()) return;
+                    webOwedUntil = SystemClock.uptimeMillis() + WEB_OWED_MS;
                     ensureFrom = from;
                     ensureTo = pages.get(to);
                     ui.removeCallbacks(ensureWebSwipe);
@@ -425,13 +472,278 @@ final class HomeSwipeOverlay {
         }
     }
 
+    // ---- 준비 중에 온 손짓 붙들어 두기 ----
+    // 옆 쪽 그림을 만드는 중에 손을 대면 준비를 버리고 느린 웹 방식으로 넘겼고, 이어 미는 동안 준비가 끝내 다시 시작하지 못했다.
+    // 이제 손짓을 기억해 두고 가려는 쪽을 먼저 찍은 뒤 그 그림으로 넘긴다(덮개가 떠 있는 동안이라 웹에는 손짓을 주지 않는다).
+
+    private static final long HOLD_MAX_MS = 2500L;
+    private boolean held;            // 손이 아직 닿아 있다
+    private int heldTo = -1;         // 뗀 손짓이 가려는 쪽
+    private int heldDir;             // 닿아 있는 손이 미는 쪽(0 = 아직 모름)
+    private float heldX, heldY;
+    private long heldAt;
+    private boolean heldTapValid;
+    private MotionEvent heldLast;
+
+    private final Runnable holdGiveUp = new Runnable() {
+        @Override public void run() {
+            if (!held && heldTo < 0) return;
+            if (peeking) { abortPeek("held-late"); return; }
+            String to = heldTo >= 0 && heldTo < pages.size() ? pages.get(heldTo) : null;
+            clearHeld();
+            Log.i(TAG, "deckCache held-late to=" + to);
+            if (to != null && canSwipe && host.isActivityActive()) host.onEnsureDeckPage(currentPage, to);
+        }
+    };
+
+    private boolean canHold(MotionEvent ev) {
+        float x = ev.getRawX(), y = ev.getRawY();
+        if (!peeking && heldTo < 0) {
+            // 아직 지금 쪽도 못 찍은 때(켠 직후·테마 바뀐 직후): 웹은 바빠서 손짓을 자주 놓친다.
+            if (bootPrewarmDone || isActive() || heldTapValid || !(lingering || getValidBitmap(currentPage) == null)) return false;
+        }
+        return canSwipe && pages.size() > 1 && host.isActivityActive() && (!peeking || getValidBitmap(currentPage) != null)
+            && SystemClock.uptimeMillis() >= webOwedUntil
+            && x >= deckL && x <= deckL + deckW && y >= deckT && y <= deckT + deckH;
+    }
+
+    private boolean holdGesture(MotionEvent ev, int action) {
+        if (action == MotionEvent.ACTION_DOWN) {
+            held = true;
+            heldDir = 0;
+            heldTapValid = false;
+            heldX = ev.getRawX();
+            heldY = ev.getRawY();
+            heldAt = ev.getEventTime();
+            ui.removeCallbacks(holdGiveUp);
+            ui.postDelayed(holdGiveUp, HOLD_MAX_MS);
+            if (!peeking) scheduleBootPrewarm(0L);
+            return true;
+        }
+        float dx = ev.getRawX() - heldX, dy = ev.getRawY() - heldY;
+        if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+            held = false;
+            heldDir = 0;
+            useHeld();
+            return true;
+        }
+        if (Math.abs(dx) > slopPx && Math.abs(dx) > 1.15f * Math.abs(dy)) heldDir = dx < 0f ? 1 : -1;
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (heldLast != null) heldLast.recycle();
+            heldLast = MotionEvent.obtain(ev);
+            if (heldDir != 0) useHeld();
+            return true;
+        }
+        if (action != MotionEvent.ACTION_UP) return true;
+        held = false;
+        int dir = heldDir;
+        heldDir = 0;
+        long ms = Math.max(1L, ev.getEventTime() - heldAt);
+        if (dir != 0) {
+            if (Math.abs(dx) >= deckW * COMMIT_RATIO || Math.abs(dx) * 1000f / ms >= COMMIT_VELOCITY_PX_S) {
+                int to = clampIdx((heldTo >= 0 ? heldTo : pages.indexOf(currentPage)) + dir);
+                heldTo = to == pages.indexOf(currentPage) ? -1 : to;
+                Log.i(TAG, "deckCache held from=" + currentPage + " to=" + pages.get(to));
+            }
+        } else if (heldTo < 0 && Math.abs(dx) <= slopPx && Math.abs(dy) <= slopPx) {
+            if (peeking || lingering) heldTapValid = true;     // 원래 화면이 돌아오면 그 자리를 눌러 준다(lingerEnd)
+            else replayHeldTap();
+            if (peeking) abortPeek("touch");
+            else clearHeld();
+            return true;
+        }
+        useHeld();
+        return true;
+    }
+
+    /** 가려는 쪽 그림이 없을 때: 웹에 맡기지 않고 그 쪽부터 찍어 부드럽게 넘긴다. */
+    private boolean peekForGesture(MotionEvent ev, int dir, Bitmap cover) {
+        if (webSliding() || SystemClock.uptimeMillis() < webOwedUntil) return false;   // 웹이 앞 손짓을 처리하는 중
+        boolean now = cover != null && canPeekNow() && inkDrawn();   // 손을 댄 뒤 글꼴·테마 소식으로 그림이 버려졌으면 다시 찍힐 때까지 붙든다
+        cancelScheduledCapture();
+        held = true;
+        heldTo = -1;
+        heldTapValid = false;
+        heldDir = dir;
+        heldX = downX;
+        heldY = downY;
+        heldAt = watchAt;
+        if (heldLast != null) heldLast.recycle();
+        heldLast = MotionEvent.obtain(ev);
+        recycleVelocity();
+        if (now) return startHeldPeek(cover);
+        // 웹이 아직 덜 떴다: 뜨는 대로 준비 작업이 이 손짓부터 처리한다.
+        bootPrewarmDone = false;
+        ui.removeCallbacks(holdGiveUp);
+        ui.postDelayed(holdGiveUp, HOLD_MAX_MS);
+        scheduleBootPrewarm(0L);
+        return true;
+    }
+
+    /** 손을 뗀 뒤 남은 목적지(to)로 간다. */
+    private boolean peekFor(int to) {
+        Bitmap cover = getValidBitmap(currentPage);
+        if (cover == null || !canSwipe || isActive() || peeking || !canPeekNow()) return false;
+        cancelScheduledCapture();
+        held = false;
+        heldDir = 0;
+        heldTo = to;
+        if (getValidBitmap(pages.get(to)) != null) {
+            heldTo = -1;
+            return slideTo(pages.get(to));
+        }
+        return startHeldPeek(cover);
+    }
+
+    private boolean canPeekNow() {
+        return host.isPageReady() && !lingering && !webSliding() && SystemClock.uptimeMillis() >= webOwedUntil;
+    }
+
+    private boolean startHeldPeek(Bitmap cover) {
+        fillPeekQueue();
+        if (!peekQueue.isEmpty()) beginPeek(cover);
+        if (!peeking) { clearHeld(); return false; }
+        ui.removeCallbacks(holdGiveUp);
+        ui.postDelayed(holdGiveUp, HOLD_MAX_MS);
+        useHeld();
+        return true;
+    }
+
+    /** 붙들어 둔 손짓이 가려는 쪽 그림이 있으면 넘기고, 없으면 그 쪽을 먼저 찍게 한다. */
+    private boolean useHeld() {
+        int cur = pages.indexOf(currentPage);
+        int to = heldTo >= 0 ? heldTo : held && heldDir != 0 ? cur + heldDir : -1;
+        if (cur < 0 || to < 0 || to >= pages.size() || to == cur) {
+            if (!held) ui.removeCallbacks(holdGiveUp);
+            return false;
+        }
+        int step = to > cur ? 1 : -1;
+        for (int i = to; i != cur; i -= step) {      // 가까운 쪽이 맨 앞에 오게 먼 쪽부터 올린다
+            String p = pages.get(i);
+            if (getValidBitmap(p) != null || p.equals(peekPage)) continue;
+            peekQueue.remove(p);
+            peekQueue.add(0, p);
+        }
+        for (int i = cur; i != to + step; i += step) {
+            if (getValidBitmap(pages.get(i)) != null) continue;
+            if (!peeking) scheduleBootPrewarm(0L);
+            return false;
+        }
+        if (lingering) return false;                 // 덮개가 걷히면 lingerEnd 가 다시 부른다
+        if (heldTo >= 0) {
+            if (held) return false;                  // 이어 미는 손을 뗀 뒤 한 번에
+            Log.i(TAG, "deckCache held slide to=" + pages.get(to));
+            heldTo = -1;
+            return slideTo(pages.get(to));
+        }
+        MotionEvent last = heldLast;
+        heldLast = null;
+        if (last == null) return false;
+        Log.i(TAG, "deckCache held drag to=" + pages.get(to));
+        boolean fromCover = peeking && coverVisible;
+        abortPeek("slide");
+        slideOnCover = fromCover;
+        clearHeld();
+        grabbedFromActive = false;
+        grabTarget = -1;
+        tapCandidate = false;
+        tracking = true;
+        dragging = false;
+        mapBlittedForDown = false;
+        downX = heldX;
+        downY = heldY;
+        resetVelocity();
+        try { onTouchEvent(last); } finally { last.recycle(); }
+        return true;
+    }
+
+    /** 붙들어 둔 누르기를 웹에 넘긴다. 바로 이어 옆 쪽을 찍으면 누른 카드가 숨어 눌림이 사라지므로 준비는 조금 뒤로 미룬다. */
+    private void replayHeldTap() {
+        cancelScheduledCapture();
+        host.replayDeckTap(heldX, heldY);
+        ui.postDelayed(prewarmAgain, 800L);
+    }
+
+    // ── 뼈대만 보일 때(웹 준비 전)의 손짓: 예전엔 그냥 사라졌다. 적어 두었다가 준비되면 이어 준다(1.0.234) ──
+    private boolean early, earlyTap;
+    private float earlyX, earlyY;
+    private long earlyAt;
+    private String earlySteps = "";      // 민 방향을 순서대로('+' 다음 쪽, '-' 앞쪽)
+
+    private boolean earlyGesture(MotionEvent ev, int action) {
+        if (action == MotionEvent.ACTION_DOWN) {
+            early = true;
+            earlyX = ev.getRawX();
+            earlyY = ev.getRawY();
+            earlyAt = ev.getEventTime();
+        } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+            early = false;
+        } else if (action == MotionEvent.ACTION_UP) {
+            early = false;
+            WebView w = host.webView();
+            float dx = ev.getRawX() - earlyX, dy = ev.getRawY() - earlyY;
+            long ms = Math.max(1L, ev.getEventTime() - earlyAt);
+            if (Math.abs(dx) > slopPx && Math.abs(dx) > 1.15f * Math.abs(dy)) {
+                if (w != null && (Math.abs(dx) >= w.getWidth() * COMMIT_RATIO || Math.abs(dx) * 1000f / ms >= COMMIT_VELOCITY_PX_S)
+                        && earlySteps.length() < 8) earlySteps += dx < 0f ? "+" : "-";
+                earlyTap = false;
+            } else if (Math.abs(dx) <= slopPx && Math.abs(dy) <= slopPx && ms < 500L) {
+                earlyTap = earlySteps.isEmpty();
+            }
+            useEarlySteps();
+            if (earlyTap && canSwipe && host.isPageReady()) useEarlyTap();
+        }
+        return true;
+    }
+
+    private void useEarlySteps() {
+        if (early || earlySteps.isEmpty() || !canSwipe || pages.size() < 2) return;
+        int cur = pages.indexOf(currentPage), to = cur;
+        for (int i = 0; i < earlySteps.length() && cur >= 0; i++) to = clampIdx(to + (earlySteps.charAt(i) == '+' ? 1 : -1));
+        Log.i(TAG, "deckCache early " + earlySteps + " from=" + currentPage + " to=" + (to < 0 ? "-" : pages.get(to)));
+        earlySteps = "";
+        if (to < 0 || to == cur) return;
+        heldTo = to;
+        ui.removeCallbacks(holdGiveUp);
+        ui.postDelayed(holdGiveUp, HOLD_MAX_MS);
+        cancelScheduledCapture();
+        scheduleBootPrewarm(0L);
+    }
+
+    private boolean useEarlyTap() {
+        if (!earlyTap) return false;
+        earlyTap = false;
+        heldX = earlyX;
+        heldY = earlyY;
+        Log.i(TAG, "deckCache early tap");
+        replayHeldTap();
+        ui.postDelayed(new Runnable() { @Override public void run() { host.bootCoverBusy(true); } }, 150L);   // 누른 화면이 열리기 시작하면 걷는다
+        return true;
+    }
+
+    private void clearEarly() {
+        early = earlyTap = false;
+        earlySteps = "";
+    }
+
+    private void clearHeld() {
+        ui.removeCallbacks(holdGiveUp);
+        held = false;
+        heldDir = 0;
+        heldTo = -1;
+        if (heldLast != null) heldLast.recycle();
+        heldLast = null;
+    }
+
     /**
      * HomeActivity.dispatchTouchEvent 에서 호출.
      * true 반환 시 이 터치는 네이티브 60fps 연속 캐러셀이 소비한다.
      */
     boolean onTouchEvent(MotionEvent ev) {
         int action = ev.getActionMasked();
+        if (early || (action == MotionEvent.ACTION_DOWN && !canSwipe && host.bootCovering())) return earlyGesture(ev, action);
         watchWebSwipe(ev, action);
+        if (held || (action == MotionEvent.ACTION_DOWN && canHold(ev))) return holdGesture(ev, action);
         if (peeking) {
             if (action == MotionEvent.ACTION_DOWN) {
                 abortPeek("touch");
@@ -462,7 +774,8 @@ final class HomeSwipeOverlay {
             if (settling || graceWaiting || waitingSnap) {
                 // 연속 스와이프! 현재 scrollX 위치에서 그대로 이어 잡는다(점프 0, WebView 간섭 0).
                 // 이미 멈춘 상태(graceWaiting/waitingSnap)에서의 정지 탭은 커밋 완료 후 1회 재전달 후보로 기록한다.
-                boolean wasStopped = !settling;
+                boolean wasStopped = !settling || Math.abs(animTo - scrollX) < ARRIVED_PX;
+                grabTarget = pages.indexOf(currentPage);
                 stopAnimation();
                 ui.removeCallbacks(commitGraceTask);
                 ui.removeCallbacks(snapFallback);
@@ -486,6 +799,8 @@ final class HomeSwipeOverlay {
             // 바뀐 뒤 아직 못 찍었으면 지금 찍는다(옛 시각·곡명으로 잠깐 돌아가지 않게).
             if ((dirtyPages.contains(currentPage) || ("home".equals(currentPage) && homeStale))
                     && getValidBitmap(currentPage) != null) capturePageNow(currentPage);
+            // 준비 전에 손을 댔다: 이번은 웹이 넘기더라도 돌아올 때는 부드럽게 넘어가도록 떠나는 쪽을 찍어 둔다.
+            else if (getValidBitmap(currentPage) == null && inkDrawn()) capturePageNow(currentPage);
             Bitmap curBmp = getValidBitmap(currentPage);
             if (curBmp == null) {
                 tracking = false;
@@ -501,6 +816,7 @@ final class HomeSwipeOverlay {
                 refreshIdleMap();   // 홈에 도착했을 때 차가 옛 자리에 있다가 튀지 않게
             }
             grabbedFromActive = false;
+            grabTarget = -1;
             tapCandidate = false;
             tracking = true;
             dragging = false;
@@ -560,6 +876,7 @@ final class HomeSwipeOverlay {
                     Bitmap nBmp = getValidBitmap(pages.get(nextIdx));
                     if (cBmp == null || nBmp == null) {
                         tracking = false;
+                        if (peekForGesture(ev, dir, cBmp)) return true;
                         Log.i(TAG, "deck not ready next=" + pages.get(nextIdx) + " prewarm=" + bootPrewarmDone);
                         webSwipeFrom = currentPage;
                         recycleVelocity();
@@ -575,7 +892,7 @@ final class HomeSwipeOverlay {
                     dragging = true;
                     enterClean = !STANDBY.equals(currentPage);
                     host.onNativeSwipeStarted();
-                    if (inCoverZone()) showCover(); else showOverlay();
+                    if (slideOnCover || inCoverZone()) showCover(); else showOverlay();
                     redraw();
                     return true;
                 }
@@ -593,6 +910,7 @@ final class HomeSwipeOverlay {
             MotionEvent move = MotionEvent.obtain(ev);
             move.setAction(MotionEvent.ACTION_MOVE);
             try { onTouchEvent(move); } finally { move.recycle(); }
+            if (held) return holdGesture(ev, action);
             if (!tracking) return false;
         }
 
@@ -620,7 +938,7 @@ final class HomeSwipeOverlay {
                 float x = ev.getRawX();
                 float y = ev.getRawY();
                 float snappedX = clampIdx(Math.round(scrollX / (float) deckW)) * (float) deckW;
-                if (Math.abs(scrollX - snappedX) < 2f) {
+                if (Math.abs(scrollX - snappedX) < ARRIVED_PX) {
                     scrollX = snappedX;
                     currentPage = pages.get(clampIdx(Math.round(scrollX / (float) deckW)));
                     if (action == MotionEvent.ACTION_UP && wasTapCand
@@ -660,6 +978,11 @@ final class HomeSwipeOverlay {
         return Math.max(lo, Math.min(hi, sx));
     }
 
+    /** 옆 쪽을 찍던 덮개 그대로 넘기는 중. 창을 갈아 끼우면 그 틈에 찍던 쪽이 한 장 비칠 수 있다. */
+    private boolean slideOnCover;
+    private int grabTarget = -1;     // 넘어가는 중에 다시 잡았을 때 가려던 쪽
+    private int afterTo = -1;        // 그림이 없어 못 간 이어 밀기의 목적지
+
     private void finishDrag(MotionEvent ev, boolean cancelled) {
         dragging = false;
         tracking = false;
@@ -685,20 +1008,38 @@ final class HomeSwipeOverlay {
                 destIdx = clampIdx(dragAnchorIdx + (deltaFromAnchor > 0f ? 1 : -1));
             }
         }
+        // 넘어가는 중에 또 튕기면 지나가던 자리가 아니라 가려던 쪽에서부터 센다(빨리 두 번 튕겨도 한 칸만 가거나 반대로 두 칸 가던 것).
+        // 그 쪽 그림이 아직 없으면(켠 직후) 기억해 두었다가 멈춘 뒤 찍어서 넘긴다. 전에는 손짓이 사라졌다.
+        int rest = grabTarget >= 0 ? clampIdx(grabTarget) : dragAnchorIdx;
+        boolean regrabbed = grabTarget >= 0;
+        grabTarget = -1;
+        float rawDx = ev.getRawX() - downX;
+        // 화면이 바쁘면 움직임 소식이 몰려 와 순간 속도가 0 으로 나온다 → 손짓 전체의 빠르기로도 본다.
+        boolean flick = Math.abs(vx) >= COMMIT_VELOCITY_PX_S
+            || Math.abs(rawDx) * 1000f / Math.max(1L, ev.getEventTime() - watchAt) >= 4f * COMMIT_VELOCITY_PX_S;
+        if (!cancelled && Math.abs(rawDx) > slopPx && (flick || Math.abs(rawDx) >= deckW * COMMIT_RATIO)) {
+            int want = clampIdx((afterTo >= 0 ? afterTo : rest) + (rawDx < 0f ? 1 : -1));
+            boolean ready = getValidBitmap(pages.get(want)) != null;
+            if (afterTo >= 0 || (regrabbed && flick)) {
+                destIdx = ready && Math.abs(want - rest) <= 1 ? want : rest;
+                afterTo = destIdx == want ? -1 : want;
+            } else if (!ready) {
+                afterTo = want;
+            }
+        }
+        if (afterTo >= 0) Log.i(TAG, "deckCache after want=" + pages.get(afterTo) + " anchor=" + pages.get(dragAnchorIdx));
         // 목적 페이지 비트맵이 캐시되어 있는지 확인(없으면 가장 가까운 캐시 페이지로)
         if (destIdx >= 0 && destIdx < pages.size() && getValidBitmap(pages.get(destIdx)) == null) {
-            destIdx = dragAnchorIdx;
+            destIdx = rest;
         }
         targetIdx = clampIdx(destIdx);
+        Log.i(TAG, "deck drag rest=" + pages.get(rest) + (regrabbed ? " regrab" : "") + " dx=" + Math.round(rawDx) + " vx=" + Math.round(vx)
+            + " dest=" + pages.get(targetIdx) + (cancelled ? " cancelled" : ""));
         String destPage = pages.get(targetIdx);
         currentPage = destPage;
 
         float endX = targetIdx * (float) deckW;
         float remaining = Math.abs(endX - scrollX);
-        float remRatio = deckW > 0 ? Math.min(1f, remaining / (float) deckW) : 1f;
-        float speedPxMs = Math.abs(vx) / 1000f;
-        int baseMs = 225 + Math.round(remRatio * 80f) - Math.round(Math.min(2.2f, speedPxMs) * 24f);
-        long ms = Math.max(185, Math.min(300, baseMs));
 
         if (remaining < 1f) {
             scrollX = endX;
@@ -712,7 +1053,7 @@ final class HomeSwipeOverlay {
         animFrom = scrollX;
         animTo = endX;
         animStartMs = SystemClock.uptimeMillis();
-        animDurationMs = ms;
+        animDurationMs = SETTLE_MS;
         scheduleAnimFrame();
     }
 
@@ -727,11 +1068,13 @@ final class HomeSwipeOverlay {
         boolean running = settling || graceWaiting || waitingSnap;
         int from = running ? clampIdx(Math.round(scrollX / (float) deckW)) : pages.indexOf(currentPage);
         if (to < 0 || from < 0 || (!running && to == from)) return false;
+        boolean wasPeeking = peeking, fromCover = peeking && coverVisible;
         if (peeking) abortPeek("slide");
         cancelScheduledCapture();
         for (int i = Math.min(from, to); i <= Math.max(from, to); i++) if (getValidBitmap(pages.get(i)) == null) return false;
         if (!running) {
-            if (dirtyPages.contains(currentPage) || ("home".equals(currentPage) && homeStale)) capturePageNow(currentPage);
+            // 옆 쪽을 찍던 중이면 웹에는 아직 그 쪽이 떠 있다: 지금 찍으면 홈 자리에 앱 목록이 남는다.
+            if (!wasPeeking && (dirtyPages.contains(currentPage) || ("home".equals(currentPage) && homeStale))) capturePageNow(currentPage);
             Bitmap cur = getValidBitmap(currentPage);
             if (cur == null) return false;
             if ("home".equals(currentPage)) blitLiveMap2dInto(cur);
@@ -751,12 +1094,13 @@ final class HomeSwipeOverlay {
         currentPage = page;
         settling = true;
         frameLastNs = 0L;   // 앞 넘김의 시각이 남으면 쉬던 시간이 한 장 그린 시간으로 잡힌다
-        if (inCoverZone() || STANDBY.equals(page)) showCover(); else showOverlay();
+        slideOnCover = fromCover || (running && slideOnCover);
+        if (slideOnCover || inCoverZone() || STANDBY.equals(page)) showCover(); else showOverlay();
         redraw();
         animFrom = scrollX;
         animTo = to * (float) deckW;
         animStartMs = SystemClock.uptimeMillis();
-        animDurationMs = Math.min(420L, 300L + 60L * Math.max(0, Math.abs(to - from) - 1));
+        animDurationMs = SETTLE_MS;
         scheduleAnimFrame();
         return true;
     }
@@ -772,7 +1116,7 @@ final class HomeSwipeOverlay {
         graceWaiting = true;
         ui.removeCallbacks(commitGraceTask);
         // 대기 화면은 끝 쪽이라 더 이어 밀 곳이 없다 → 시계가 빨리 나타나게 짧게 기다린다.
-        ui.postDelayed(commitGraceTask, STANDBY.equals(currentPage) ? 90L : COMMIT_GRACE_MS);
+        ui.postDelayed(commitGraceTask, afterTo >= 0 ? 0L : STANDBY.equals(currentPage) ? 90L : COMMIT_GRACE_MS);
     }
 
     private final Runnable commitGraceTask = new Runnable() {
@@ -890,6 +1234,7 @@ final class HomeSwipeOverlay {
 
     private void finishOverlayAndNotify(boolean committed) {
         String landed = currentPage;
+        slideOnCover = false;
         enterClean = false;
         logFrames(landed);
         hideOverlayKeepWarm();
@@ -902,6 +1247,13 @@ final class HomeSwipeOverlay {
         float ry = pendingTapY;
         clearPendingTap();
         host.onNativeSwipeFinished(landed, committed);
+        int next = afterTo;
+        afterTo = -1;
+        if (next >= 0 && next < pages.size() && !pages.get(next).equals(landed) && host.isActivityActive()) {
+            Log.i(TAG, "deckCache after to=" + pages.get(next));
+            if (!peekFor(next)) host.onEnsureDeckPage(landed, pages.get(next));
+            return;
+        }
         if (replay) {
             host.replayDeckTap(rx, ry);
             return;
@@ -914,7 +1266,7 @@ final class HomeSwipeOverlay {
         if (canSwipe && bootPrewarmDone && !STANDBY.equals(landed) && pages.contains(STANDBY) && !cache.containsKey(STANDBY_CLEAN)) {
             bootPrewarmDone = false;
         }
-        if (!bootPrewarmDone) ui.postDelayed(prewarmAgain, 1400L);
+        if (!bootPrewarmDone) ui.postDelayed(prewarmAgain, 700L);
         scheduleHomeRefresh();
     }
 
@@ -944,22 +1296,12 @@ final class HomeSwipeOverlay {
         }
     };
 
-    /** cubic-bezier(0.22, 0.61, 0.36, 1.0) 정확 평가(4회 뉴턴 보간, 할당 0). */
+    /** 빠르게 나가 길게 감속(OutQuint): 0.15초에 90%를 가고 나머지는 거의 멈춘 듯 붙는다. 할당 0. */
     private static float easeOutDeck(float x) {
         if (x <= 0f) return 0f;
         if (x >= 1f) return 1f;
-        float t = x;
-        for (int i = 0; i < 4; i++) {
-            float u = 1f - t;
-            float bx = 3f * u * u * t * 0.22f + 3f * u * t * t * 0.36f + t * t * t;
-            float dbx = 3f * u * u * 0.22f + 6f * u * t * (0.36f - 0.22f) + 3f * t * t * (1f - 0.36f);
-            if (Math.abs(dbx) < 1e-5f) break;
-            t -= (bx - x) / dbx;
-            if (t < 0f) t = 0f;
-            else if (t > 1f) t = 1f;
-        }
-        float u = 1f - t;
-        return 3f * u * u * t * 0.61f + 3f * u * t * t * 1.0f + t * t * t;
+        float u = 1f - x, u2 = u * u;
+        return 1f - u2 * u2 * u;
     }
 
     private void scheduleAnimFrame() {
@@ -977,6 +1319,9 @@ final class HomeSwipeOverlay {
 
     private void cancelAll(String reason) {
         stopAnimation();
+        afterTo = -1;
+        slideOnCover = false;
+        clearHeld();
         ui.removeCallbacks(commitGraceTask);
         ui.removeCallbacks(snapFallback);
         clearPendingTap();
@@ -1015,10 +1360,11 @@ final class HomeSwipeOverlay {
             if (pendingCaptureGen != captureGen) return;
             if (!canSwipe || isActive() || peeking || !host.isActivityActive()) return;
             if (!pendingCapturePage.equals(currentPage)) return;
-            if (host.isTouching()) { ui.postDelayed(this, 650L); return; }   // 손을 떼면 찍는다
+            if (lingering) { ui.postDelayed(this, 120L); return; }           // 원래 화면이 돌아오면 찍는다
+            if (host.isTouching() || webSliding()) { ui.postDelayed(this, 120L); return; }   // 손을 떼고 웹이 멈추면 찍는다
             if (waitInk(this)) return;
             if (capturePageNow(currentPage) && pendingStartBootPrewarm && !bootPrewarmDone) {
-                scheduleBootPrewarm(650L);
+                scheduleBootPrewarm(PREWARM_AFTER_MS);
             }
         }
     };
@@ -1057,6 +1403,34 @@ final class HomeSwipeOverlay {
         return (inkBit(p >> 16 & 255) | inkBit(p >> 8 & 255) << 1 | inkBit(p & 255) << 2) == want;
     }
 
+    /** 앱 목록 카드 그림의 확인 점(HomeActivity.deckArt). 바쁘면 표식은 나왔는데 카드 그림만 빈 채 찍혀, 다음에 넘길 때도 빈 카드가 보였다. */
+    volatile String deckArt = "";
+    private int artTries;
+
+    private boolean artDrawn() {
+        String art = deckArt;
+        WebView w = host.webView();
+        if (art.length() == 0 || w == null) return true;
+        try {
+            String[] p = art.split(";");
+            float k = w.getWidth() / Float.parseFloat(p[0]);
+            if (inkProbe == null) inkProbe = Bitmap.createBitmap(INK_PX, INK_PX, Bitmap.Config.ARGB_8888);
+            for (int i = 1; i < p.length; i++) {
+                String[] v = p[i].split(",");
+                Canvas c = new Canvas(inkProbe);
+                c.translate(INK_PX / 2 - Math.round(Integer.parseInt(v[0]) * k), INK_PX / 2 - Math.round(Integer.parseInt(v[1]) * k));
+                w.draw(c);
+                int got = inkProbe.getPixel(INK_PX / 2, INK_PX / 2), want = Integer.parseInt(v[2]);
+                for (int s = 0; s <= 16; s += 8) {
+                    if (Math.abs((got >> s & 255) - (want >> s & 255)) > 14) return false;
+                }
+            }
+        } catch (NumberFormatException e) {
+            Log.w(TAG, "deckArt " + art);
+        }
+        return true;
+    }
+
     private static int inkBit(int v) {
         return v <= 6 || v >= 249 ? 0 : v >= 18 && v <= 30 || v >= 225 && v <= 237 ? 1 : 8;   // 어두운 바탕 0/24, 밝은 바탕 255/231
     }
@@ -1080,6 +1454,7 @@ final class HomeSwipeOverlay {
     private boolean capturePageNow(String page) {
         WebView w = host.webView();
         if (w == null || deckW <= 64 || deckH <= 64 || w.getWidth() <= 0 || w.getHeight() <= 0) return false;
+        if (lingering || (webSliding() && !peeking)) return false;   // 웹에는 아직 다른 쪽이 떠 있다: 지금 찍으면 그 그림이 이 쪽 그림으로 남는다
         long t0 = SystemClock.uptimeMillis();
         if (capW != w.getWidth() || capH != w.getHeight()) {
             capW = w.getWidth();
@@ -1116,6 +1491,25 @@ final class HomeSwipeOverlay {
             safeRecycle(bmp);
             Log.w(TAG, "capture failed page=" + page + ": " + e);
             return false;
+        }
+    }
+
+    /** 켜질 때 덮을 뼈대용으로 지금 홈을 한 장 새로 그린다(부른 쪽이 지운다). 바쁘면 null. */
+    Bitmap captureForBoot() {
+        WebView w = host.webView();
+        if (w == null || w.getWidth() <= 0 || w.getHeight() <= 0 || !canSwipe || !bootPrewarmDone || isActive() || peeking || lingering
+                || held || heldTo >= 0 || webSliding() || !"home".equals(currentPage) || !"home".equals(webCommittedPage)) return null;
+        try {
+            Bitmap b = Bitmap.createBitmap(w.getWidth(), w.getHeight(), Bitmap.Config.ARGB_8888);
+            b.setHasAlpha(false);
+            Canvas c = new Canvas(b);
+            c.drawColor(bgColor);
+            w.draw(c);
+            if (deckInk != 0) c.drawBitmap(Bitmap.createBitmap(b, INK_PX + 2, 0, INK_PX + 2, INK_PX + 2), 0f, 0f, null);
+            return b;
+        } catch (RuntimeException | OutOfMemoryError e) {
+            Log.w(TAG, "boot capture failed: " + e);
+            return null;
         }
     }
 
@@ -1162,30 +1556,41 @@ final class HomeSwipeOverlay {
     private final Runnable bootPrewarmTask = new Runnable() {
         @Override public void run() {
             if (bootPrewarmDone || !canSwipe || isActive() || peeking || !host.isActivityActive()) return;
-            if (host.isTouching()) { ui.postDelayed(this, 650L); return; }
+            if (lingering) { ui.postDelayed(this, 120L); return; }
+            if (host.isTouching() || webSliding()) { ui.postDelayed(this, 200L); return; }
+            if (!host.isPageReady()) { ui.postDelayed(this, 40L); return; }
             if (waitInk(this)) return;
+            if (host.bootCoverBusy(held || heldTo >= 0)) { ui.postDelayed(this, 40L); return; }
             // 화면 전체를 덮으므로 상단 시계까지 지금 모습이어야 한다.
             if (!capturePageNow(currentPage)) return;
             Bitmap c = cache.get(currentPage);
-            peekQueue.clear();
-            // 현재 페이지 양옆부터 우선순위로 1회 일괄 수집(같은 거리면 홈 쪽을 먼저: 가장 자주 돌아가는 쪽)
-            int curIdx = pages.indexOf(currentPage);
-            int toHome = pages.indexOf("home") < curIdx ? -1 : 1;
-            for (int dist = 1; dist < pages.size(); dist++) {
-                for (int side = 0; side < 2; side++) {
-                    int i = curIdx + (side == 0 ? toHome : -toHome) * dist;
-                    if (i < 0 || i >= pages.size()) continue;
-                    String p = pages.get(i);
-                    if (needsPeek(p) && peekQueue.size() < MAX_CACHED_PAGES - 1) peekQueue.add(p);
-                }
-            }
+            fillPeekQueue();
             if (peekQueue.isEmpty() || c == null) {
                 bootPrewarmDone = true;
+                host.bootCaptured();
+                if (held || heldTo >= 0) useHeld();
                 return;
             }
             beginPeek(c);
+            host.bootCaptured();
+            if (held || heldTo >= 0) useHeld();
         }
     };
+
+    private void fillPeekQueue() {
+        peekQueue.clear();
+        // 현재 페이지 양옆부터 우선순위로 1회 일괄 수집(같은 거리면 홈 쪽을 먼저: 가장 자주 돌아가는 쪽)
+        int curIdx = pages.indexOf(currentPage);
+        int toHome = pages.indexOf("home") < curIdx ? -1 : 1;
+        for (int dist = 1; dist < pages.size(); dist++) {
+            for (int side = 0; side < 2; side++) {
+                int i = curIdx + (side == 0 ? toHome : -toHome) * dist;
+                if (i < 0 || i >= pages.size()) continue;
+                String p = pages.get(i);
+                if (needsPeek(p) && peekQueue.size() < MAX_CACHED_PAGES - 1) peekQueue.add(p);
+            }
+        }
+    }
 
     private boolean needsPeek(String page) {
         return STANDBY.equals(page) ? !cache.containsKey(STANDBY_CLEAN) : getValidBitmap(page) == null;
@@ -1220,7 +1625,8 @@ final class HomeSwipeOverlay {
             return;
         }
         peekPage = peekQueue.remove(0);
-        inkTries = 0;
+        inkTries = artTries = 0;
+        deckArt = "";
         peekSeq++;
         ui.removeCallbacks(peekTimeout);
         ui.postDelayed(peekTimeout, PEEK_TIMEOUT_MS);
@@ -1232,7 +1638,20 @@ final class HomeSwipeOverlay {
         if (waitInk(new Runnable() {
             @Override public void run() { onDeckPeekReady(page, seq); }
         })) return;
+        if (!artDrawn()) {
+            Log.i(TAG, "deckCache artMiss=" + ++artTries + " page=" + page);
+            if (artTries == 1) {          // 한 박자 늦은 것일 수 있다
+                ui.postDelayed(new Runnable() { @Override public void run() { onDeckPeekReady(page, seq); } }, 80L);
+                return;
+            }
+            if (artTries == 2) {          // 카드 그림을 다시 그리게 한다
+                host.onNativePeekRequest(page, true, seq);
+                return;
+            }
+        }
         capturePageNow(page);
+        if (artTries > 2) dirtyPages.add(page);   // 끝내 못 봤으면 일단 쓰고, 그 쪽에 도착했을 때 다시 찍는다
+        if ((held || heldTo >= 0) && useHeld()) return;
         if (!peekQueue.isEmpty()) {
             startNextQueuedPeek();
         } else {
@@ -1248,7 +1667,10 @@ final class HomeSwipeOverlay {
             if (!isActive() && !peeking) {
                 peekCoverBmp = null;
                 hideOverlayKeepWarm();
+                if (heldTapValid && canSwipe && host.isActivityActive()) replayHeldTap();
+                else if (held || heldTo >= 0) useHeld();
             }
+            heldTapValid = false;
         }
     };
 
@@ -1289,24 +1711,33 @@ final class HomeSwipeOverlay {
         ui.removeCallbacks(peekTimeout);
         String pg = peekPage;
         int seq = peekSeq;
+        // 글꼴·테마 때문에 그림을 다시 찍는 것이면 손짓은 그대로 붙들고 새 그림을 기다린다.
+        boolean keepHeld = why.startsWith("invalidate") && (held || heldTo >= 0);
+        final String heldPage = !keepHeld && heldTo >= 0 && heldTo < pages.size() && !"slide".equals(why) ? pages.get(heldTo) : null;
+        if (!keepHeld) clearHeld();
+        if (!"touch".equals(why)) heldTapValid = false;
         peeking = false;
         peekPage = "";
         peekQueue.clear();
         currentDirtyDuringPeek = false;
         Log.i(TAG, "deckCache abortPeek why=" + why + " page=" + pg);
         host.onNativePeekRequest(pg, false, seq);
-        if ("touch".equals(why) || "timeout".equals(why) || "trim".equals(why)) {
+        // 그림을 끝내 못 얻었으면 예전처럼 웹이 넘긴다(손짓이 사라지지 않게).
+        if (heldPage != null && canSwipe && host.isActivityActive()) host.onEnsureDeckPage(currentPage, heldPage);
+        if ("touch".equals(why) || "held-late".equals(why) || "timeout".equals(why) || "trim".equals(why) || why.startsWith("invalidate")) {
             // 바로 걷으면 찍던 중인 화면(사진 등)이 한순간 비친다.
             lingering = true;
             ui.removeCallbacks(lingerEnd);
-            ui.postDelayed(lingerEnd, 450L);
+            // 원래 화면이 돌아오면 onDeckPeekRestored 가 바로 걷는다. 이 시간은 그 소식이 끝내 안 올 때만 쓴다
+            // (0.45초로는 웹이 바쁠 때 모자라 찍던 홈이 번쩍 보인 뒤 다시 대기 화면이 나왔다).
+            ui.postDelayed(lingerEnd, 1600L);
         } else {
             peekCoverBmp = null;
             hideOverlayKeepWarm();
         }
         if (!bootPrewarmDone && canSwipe && host.isActivityActive()
-                && ("touch".equals(why) || "timeout".equals(why))) {
-            scheduleBootPrewarm(1400L);
+                && ("touch".equals(why) || "timeout".equals(why) || "held-late".equals(why))) {
+            scheduleBootPrewarm(700L);
         }
     }
 

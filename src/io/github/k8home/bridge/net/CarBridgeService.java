@@ -144,6 +144,12 @@ public final class CarBridgeService extends Service {
     private final CopyOnWriteArraySet<Listener> listeners = new CopyOnWriteArraySet<Listener>();
     private volatile List<AppEntry> apps = Collections.emptyList();
     private volatile NowPlaying now;
+    /** The last tapped song, kept a moment in case the link changes before it arrives. */
+    private static final long PLAY_AGAIN_MS = 5000L;
+    private static final String TICKETS = Long.toHexString(System.nanoTime() ^ System.currentTimeMillis()) + "-";
+    private volatile String lastPlay;
+    private long lastPlayAt;
+    private int phoneCaps;
     private volatile long nowReceivedElapsed;
     private volatile QueueList queue;
     private volatile Link active;
@@ -236,12 +242,20 @@ public final class CarBridgeService extends Service {
             startBrowse(new BrowseReq(p, parent, offset, limit));
         }
         public void playItem(String p, String id, long q) {
-            send(TYPE_PLAY_ITEM, new PlayItem(p, id, q).toJson());
+            synchronized (CarBridgeService.this) {
+                int n = ids.incrementAndGet();
+                lastPlay = new PlayItem(p, id, q, TICKETS + n).toJson();
+                lastPlayAt = SystemClock.elapsedRealtime();
+                Link l = active;
+                if (l != null) l.send(TYPE_PLAY_ITEM, n, lastPlay); else lastPlay = null;
+            }
         }
         public void searchPlay(String p, String query) {
+            lastPlay = null;
             send(TYPE_SEARCH_PLAY, new SearchPlay(p, query).toJson());
         }
         public void sendControl(String action, String p, long value) {
+            if (!"refresh".equals(action)) lastPlay = null;   // the driver already asked for something else
             send(TYPE_CONTROL, new ControlCmd(action, p, value).toJson());
         }
         public NotifConfig getNotifConfig() {
@@ -401,6 +415,10 @@ public final class CarBridgeService extends Service {
                     link.send(TYPE_BROWSE_REQ, entry.getKey(), entry.getValue().toJson());
                 for (PendingLyrics pending : pendingLyricsReqs.values())
                     link.send(TYPE_LYRICS_REQ, pending.id, pending.req.toJson());
+                // A song tapped just as the link broke was lost. The ticket keeps the phone from playing it twice.
+                if (lastPlay != null && (phoneCaps & CAP_PLAY_ONCE) != 0
+                        && SystemClock.elapsedRealtime() - lastPlayAt <= PLAY_AGAIN_MS)
+                    link.send(TYPE_PLAY_ITEM, ids.incrementAndGet(), lastPlay);
             }
             if (link != null && !stopped) {
                 refreshStockPrivacy();
@@ -408,6 +426,8 @@ public final class CarBridgeService extends Service {
             }
         }
         if (link == null) {
+            lastPlay = null;
+            phoneCaps = 0;
             apps = Collections.emptyList();
             now = null;
             nowReceivedElapsed = 0L;
@@ -694,7 +714,6 @@ public final class CarBridgeService extends Service {
                 // EOF, malformed frame or watchdog shutdown. This runs inside the home app: never let it crash.
             } finally {
                 heartbeat.cancel(false);
-                writer.shutdownNow();
                 synchronized (CarBridgeService.this) {
                     if (bt == this) {
                         bt = null;
@@ -711,6 +730,9 @@ public final class CarBridgeService extends Service {
                         }
                     }
                 }
+                // Only after the other link took over: a list or lyrics asked in between was refused here ("목록을 요청할 수
+                // 없습니다") although Bluetooth was still there. Now it waits in the pending maps and select() sends it again.
+                writer.shutdownNow();
             }
         }
     }
@@ -718,8 +740,10 @@ public final class CarBridgeService extends Service {
     /** Reads the message without the lock; the lock is only held to swap state, so the UI never waits for JSON. */
     private void receive(Link src, Frame f) throws IOException {
         if (f.type == TYPE_HELLO) {
-            String deviceName = Hello.fromJson(f.payloadString()).deviceName;
+            Hello hello = Hello.fromJson(f.payloadString());
+            String deviceName = hello.deviceName;
             synchronized (this) {
+                phoneCaps = hello.capabilities;
                 src.name = deviceName;
                 if (active == src) select(src);
             }

@@ -32,7 +32,8 @@ final class BluetoothNoticeWindow implements BluetoothConnectionNotice.WindowPor
         if(manager==null || root==null || owned!=null)return false;
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(640,720,VEHICLE_OSD_TYPE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.LEFT;p.x=1280;p.y=0;p.setTitle("CustomSplitBluetoothNotice");
         try{manager.addView(root,p);owned=root;return true;}
@@ -47,7 +48,8 @@ final class BluetoothNoticeWindow implements BluetoothConnectionNotice.WindowPor
                 || x<1280 || x+width>1920 || y<0 || y+height>720)return false;
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,height,VEHICLE_OSD_TYPE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.LEFT;p.x=x;p.y=y;p.setTitle("CustomSplitStockNotice");
         try{manager.addView(root,p);owned=root;return true;}
@@ -62,7 +64,8 @@ final class BluetoothNoticeWindow implements BluetoothConnectionNotice.WindowPor
                 || x<1280 || x+width>1920 || y<0 || y+height>720)return false;
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,height,VEHICLE_OSD_TYPE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.LEFT;p.x=x;p.y=y;p.setTitle("CustomSplitAirNotice");
         try{manager.addView(root,p);owned=root;return true;}

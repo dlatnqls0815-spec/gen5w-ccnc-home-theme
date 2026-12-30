@@ -79,6 +79,8 @@ public final class BridgeProtocol {
     public static final int CAP_MIRROR_JPEG = 1 << 5;
     public static final int CAP_LYRICS = 1 << 6;
     public static final int CAP_NOTIFICATIONS = 1 << 7;
+    /** The phone ignores a PLAY_ITEM whose "once" ticket it already ran, so the car may send it again on another link. */
+    public static final int CAP_PLAY_ONCE = 1 << 8;
 
     public static final Charset UTF_8 = Charset.forName("UTF-8");
 

@@ -2025,6 +2025,7 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
         positionAnchor = nowElapsed;
 
         boolean posOnly = sameTrackUi(prev, np);
+        if (posOnly) retryMissingArt();
         if (viewMode == MODE_LIST && posOnly) return;
         String key = (np == null || np.title.trim().isEmpty()) ? "" : K8LocalLyricsStore.keyFor(np.title, np.artist);
         if (!key.equals(lyricsKey)) {
@@ -2145,6 +2146,18 @@ public final class BridgeSplitHost implements CarBridgeContract.Listener {
             else bridge.requestArt(hash);
         }
         return null;
+    }
+
+    private long artRetryAt;
+
+    /** A cover answer can get lost with the connection. ArtCache limits each cover to one request in 15 seconds. */
+    private void retryMissingArt() {
+        long now = SystemClock.elapsedRealtime();
+        if (now < artRetryAt || hidden) return;
+        artRetryAt = now + 2000L;
+        for (String hash : new java.util.ArrayList<String>(visibleArt)) {
+            if (thumbs != null && thumbs.getCached(hash) == null) thumbFor(hash);
+        }
     }
 
     private void applyDecodedThumb(String hash, Bitmap bmp) {

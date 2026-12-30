@@ -934,6 +934,8 @@
   };
 
   var ES = {
+    "미디어 브리지": "Media Bridge",
+    "스마트폰 음악": "Música del teléfono",
     // 1.0.168: 공조 시트·분할 마이드라이브·안내 토스트 EN/ES 누락 보완
     "열선 · 통풍": "Calef. · Vent.",
     "K8 마이 드라이브": "K8 My Drive",

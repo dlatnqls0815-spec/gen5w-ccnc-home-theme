@@ -653,6 +653,7 @@ public class HomeActivity extends Activity {
     private WebView web;
     private SharedPreferences shortcuts;
     private boolean pageReady;
+    private boolean pushedEarly;   // 이번에 연 페이지에 첫 값을 이미 넣었는지
     private static java.lang.ref.WeakReference<HomeActivity> widgetSource;
     static StockMedia widgetMedia() {
         HomeActivity home = widgetSource == null ? null : widgetSource.get();
@@ -702,7 +703,7 @@ public class HomeActivity extends Activity {
     // 첫 홈 화면이 준비된 뒤에만 다음 내비 진입용 WebView를 만든다.
     // 실제 내비 실행은 이 예약과 무관하게 NavBarService에서 바로 처리한다.
     private long barWarmupAfter;
-    private boolean touchingHome;
+    private volatile boolean touchingHome;
     private final Runnable warmBarWhenIdle = new Runnable() {
         @Override public void run() {
             if (!activityResumed || !pageReady || isDestroyed() || isFinishing()
@@ -719,6 +720,23 @@ public class HomeActivity extends Activity {
                 map2dView.setSwipePaused(false);
             }
         }
+    };
+
+    // 1.0.237: 상단바 창도 한가할 때 한 번 만들어 둔다(당기면 바로 내려오게).
+    private final Runnable warmQuickWhenIdle = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || !pageReady || isDestroyed() || isFinishing()) return;
+            if (touchingHome || !hasWindowFocus()) { uiHandler.postDelayed(this, 2000L); return; }
+            QuickSheetService.warm(getApplicationContext());
+        }
+    };
+    private final QuickSheetService.Home quickHome = new QuickSheetService.Home() {
+        private void js(String call) {
+            if (pageReady && web != null && !isDestroyed()) web.evaluateJavascript("window.K8Home && K8Home." + call + " && K8Home." + call + "()", null);
+        }
+        @Override public void quickSheetClosed() { js("quickSheetClosed"); }
+        @Override public void quickSheetSplit() { js("quickSheetSplit"); }
+        @Override public void quickSheetEdit() { js("quickSheetEdit"); }
     };
 
     private void scheduleBarWarmup() {
@@ -787,9 +805,9 @@ public class HomeActivity extends Activity {
             if (barWarmupAfter != 0) scheduleBarWarmup();
             if (map2dView != null && mapLiveVisible && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE) {
                 if (wasDragged) {
-                    // 1.0.190: settleSlide 애니메이션(110~185ms)이 끝날 때까지 2D 지도 재개를 유예해 스와이프 끝 끊김을 막는다.
+                    // 1.0.190: 넘김(0.4초)이 끝날 때까지 2D 지도 재개를 유예해 스와이프 끝 끊김을 막는다.
                     uiHandler.removeCallbacks(resumeMapAfterSwipe);
-                    uiHandler.postDelayed(resumeMapAfterSwipe, 240L);
+                    uiHandler.postDelayed(resumeMapAfterSwipe, 440L);
                 } else {
                     map2dView.setSwipePaused(false);
                 }
@@ -1419,12 +1437,12 @@ public class HomeActivity extends Activity {
 
             @Override public void onPageFinished(WebView view, String url) {
                 if (PAGE.equals(url)) {
-                    pageReady = true;
                     barWarmupAfter = SystemClock.uptimeMillis() + 3200L;
+                    uiHandler.removeCallbacks(warmQuickWhenIdle);
+                    uiHandler.postDelayed(warmQuickWhenIdle, 6000L);
                     scheduleBarWarmup();
-                    pushAllToPage();
-                    syncStockSplit();
-                    openPendingHome();
+                    if (pushedEarly) pushedEarly = false;
+                    else pushFirstValues();
                 }
             }
         });
@@ -1485,6 +1503,12 @@ public class HomeActivity extends Activity {
         directCover.setClickable(true);   // 아직 안 보이는 화면이 눌리지 않게
         directCover.setVisibility(View.GONE);
         root.addView(directCover, new FrameLayout.LayoutParams(-1, -1));   // 지도보다 위, 통화 배너보다 아래
+        if (!(pendingApps || pendingQuick || pendingMedia || pendingMediaHub || pendingMediaBridge || pendingSettings
+                || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty())) {
+            bootCover = new BootCover(this, homeThemeDay);
+            root.addView(bootCover, new FrameLayout.LayoutParams(-1, -1));
+            uiHandler.postDelayed(bootGiveUp, BOOT_COVER_MAX_MS);
+        }
         homeCallBanner.setNight(!homeThemeDay);
         homeCallBanner.setVisibility(View.GONE);
         FrameLayout.LayoutParams callLp = new FrameLayout.LayoutParams(
@@ -1514,6 +1538,7 @@ public class HomeActivity extends Activity {
             }
             @Override public int mapAbsX() { return mapAbsX; }
             @Override public int mapAbsY() { return mapAbsY; }
+            @Override public boolean isPageReady() { return pageReady; }
             @Override public boolean isActivityActive() {
                 return activityResumed && hasWindowFocus() && !isFinishing() && !isDestroyed()
                         && (directCover == null || directCover.getVisibility() != View.VISIBLE);
@@ -1561,6 +1586,9 @@ public class HomeActivity extends Activity {
                             + javascriptString(page) + "," + (show ? "true" : "false") + "," + seq + ")", null);
                 }
             }
+            @Override public boolean bootCoverBusy(boolean urgent) { return HomeActivity.this.bootCoverBusy(urgent); }
+            @Override public boolean bootCovering() { return HomeActivity.this.bootCovering(); }
+            @Override public void bootCaptured() { revealBoot("ready"); }
             @Override public void replayDeckTap(final float rawX, final float rawY) {
                 if (isFinishing() || isDestroyed() || !activityResumed || !hasWindowFocus()) return;
                 uiHandler.post(new Runnable() {
@@ -1902,6 +1930,101 @@ public class HomeActivity extends Activity {
         }
     };
     private long resumedAt, homeDrawAt;
+
+    // ── 켜질 때 뼈대 한 장 → 완성 화면 한 번(BootCover) ──
+    private static final long BOOT_COVER_MAX_MS = 9000L;      // 웹이 끝내 준비되지 않아도 여기서는 걷는다
+    private static final long BOOT_READY_MAX_MS = 3500L;      // 웹은 됐는데 지도·포커스가 늦을 때
+    private static final long BOOT_MAP_SETTLE_MS = 180L;      // 지도가 붙은 뒤 카드 글자까지 바뀌어 그려지는 시간
+    private static final long BOOT_SHOT_IDLE_MS = 6000L;
+    private BootCover bootCover;
+    private long bootWebAt, bootMapAt;
+    private int bootShotTries;
+    private boolean bootAwayOnce;                             // 켜지는 중 한 번 가려졌다 돌아왔다
+    private static final long BOOT_AWAY_MAX_MS = 20000L;
+    private final Runnable bootAway = new Runnable() {
+        @Override public void run() { dropBootCover("away"); }
+    };
+    private final Runnable bootGiveUp = new Runnable() {
+        @Override public void run() { revealBoot("late"); }
+    };
+
+    private boolean bootCovering() { return bootCover != null && bootCover.covering(); }
+
+    private boolean bootCoverBusy(boolean urgent) {
+        if (!bootCovering()) return false;
+        if (urgent) { dropBootCover("touch"); return false; }
+        return !bootCover.fading() && (bootMapAt == 0 || SystemClock.elapsedRealtime() - bootMapAt < BOOT_MAP_SETTLE_MS);
+    }
+
+    private void revealBoot(String why) {
+        uiHandler.removeCallbacks(bootGiveUp);
+        if (!bootCovering()) return;
+        long now = SystemClock.elapsedRealtime();
+        bootCover.reveal(why + " web=" + (bootWebAt == 0 ? "-" : (now - bootWebAt) + "ms") + " map=" + (bootMapAt == 0 ? "-" : (now - bootMapAt) + "ms"),
+            new Runnable() {
+                @Override public void run() { bootCover = null; scheduleBootShot(); }
+            });
+    }
+
+    private void dropBootCover(String why) {
+        uiHandler.removeCallbacks(bootGiveUp);
+        uiHandler.removeCallbacks(bootAway);
+        if (bootCover == null) return;
+        bootCover.drop(why);
+        bootCover = null;
+    }
+
+    /** 배치·테마가 바뀌었으면 홈이 한가할 때 뼈대 사진을 다시 만든다. 같으면 글자 비교 한 번으로 끝난다. */
+    private void scheduleBootShot() {
+        bootShotTries = 0;
+        uiHandler.removeCallbacks(bootShot);
+        uiHandler.postDelayed(bootShot, BOOT_SHOT_IDLE_MS);
+    }
+
+    private final Runnable bootShot = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || !pageReady || web == null || isFinishing() || isDestroyed() || bootCovering()) return;
+            if (!hasWindowFocus() || touchingHome) { bootShotAgain(); return; }
+            web.evaluateJavascript("window.K8Home && K8Home.bootShot ? K8Home.bootShot() : ''", new android.webkit.ValueCallback<String>() {
+                @Override public void onReceiveValue(String value) { takeBootShot(value); }
+            });
+        }
+    };
+
+    private void bootShotAgain() {
+        if (++bootShotTries <= 5) uiHandler.postDelayed(bootShot, 3000L);
+    }
+
+    private void takeBootShot(String value) {
+        if (!activityResumed || web == null || isFinishing() || isDestroyed() || touchingHome) return;
+        try {
+            Object text = new org.json.JSONTokener(value == null ? "\"\"" : value).nextValue();
+            if (!(text instanceof String) || ((String) text).isEmpty()) { bootShotAgain(); return; }   // 다른 쪽·팝업이 떠 있다
+            JSONObject shot = new JSONObject((String) text);
+            boolean day = StockRoute.peekNight(this) == 0;     // 켤 때 고르는 기준과 같게
+            String key = shot.getString("key") + "|" + web.getWidth() + "x" + web.getHeight();
+            if (BootCover.fresh(this, day, key)) return;
+            long t0 = SystemClock.uptimeMillis();
+            Bitmap full = homeSwipe == null ? null : homeSwipe.captureForBoot();
+            if (full == null) { bootShotAgain(); return; }
+            float scale = web.getWidth() / (float) shot.getInt("vw");
+            org.json.JSONArray masks = shot.getJSONArray("masks");
+            for (int i = 0; i < masks.length(); i++) {
+                JSONObject m = masks.getJSONObject(i);
+                boolean box = m.has("color");       // 칸은 안쪽으로, 글자는 넉넉히
+                m.put("l", box ? Math.round(m.getDouble("l") * scale) : (int) Math.floor(m.getDouble("l") * scale) - 2);
+                m.put("t", box ? Math.round(m.getDouble("t") * scale) : (int) Math.floor(m.getDouble("t") * scale) - 2);
+                m.put("r", box ? Math.round(m.getDouble("r") * scale) : (int) Math.ceil(m.getDouble("r") * scale) + 2);
+                m.put("b", box ? Math.round(m.getDouble("b") * scale) : (int) Math.ceil(m.getDouble("b") * scale) + 2);
+                if (m.optBoolean("map")) m.put("radius", mapCornerPx);
+            }
+            Log.i("K8Boot", "skeleton capture " + (SystemClock.uptimeMillis() - t0) + "ms");
+            BootCover.save(this, day, key, full, masks);
+        } catch (JSONException e) {
+            Log.w("K8Boot", "skeleton: " + e);
+        }
+    }
+
     /** 1.0.206: homeShown 은 첫 프레임 draw 가 끝나 SurfaceFlinger 에 올라간 다음 VSync 이므로 16ms(1프레임)만 여유를 둔다. */
     private static final long HOME_SHOWN_AFTER_DRAW_MS = 16L;
 
@@ -1993,6 +2116,7 @@ public class HomeActivity extends Activity {
         }
         boolean direct = pendingMedia || pendingMediaHub || pendingMediaBridge || pendingSettings || pendingApps
             || !pendingUsbAlbumKey.isEmpty() || !pendingUsbAlbumName.isEmpty();
+        if (direct) dropBootCover("direct");
         if (direct && pageReady && !sHomeResumed && wasStopped && !directTargetShown()) showDirectCover();
         else hideDirectCover("not needed");
         openPendingHome();
@@ -2008,10 +2132,19 @@ public class HomeActivity extends Activity {
         if (detailCover != null) detailCover.onPause();
         if (bridgeStage != null) bridgeStage.onHostPause();
         hideDirectCover("paused");
+        if (bootCovering()) {
+            // 켜지는 중 다른 화면이 끼어든 것(안내 창·바로가기): 돌아왔을 때 그리다 만 홈이 보이지 않게 뼈대를 잠깐 남겨 둔다.
+            uiHandler.removeCallbacks(bootGiveUp);
+            if (bootCover.fading()) dropBootCover("paused");
+            else { bootAwayOnce = true; uiHandler.postDelayed(bootAway, BOOT_AWAY_MAX_MS); }
+        }
+        uiHandler.removeCallbacks(bootShot);
         if (homeBody != null) homeBody.stop();
         Trace.put("홈 화면", "가려짐");
         touchingHome = false;
         uiHandler.removeCallbacks(warmBarWhenIdle);
+        uiHandler.removeCallbacks(warmQuickWhenIdle);
+        QuickSheetService.closeHomeSheet();
         CallPopupHost.setHomeWants(false);   // 1.0.101: 홈을 떠나면 순정 수신 팝업을 바로 되돌린다
         stopHomeDrawWatch();
         NavBarService.completeHomeHandoff(0L);
@@ -2057,11 +2190,16 @@ public class HomeActivity extends Activity {
             uiHandler.postDelayed(closeOlderHome, 2500);
         }
         claimMapFixes();
+        uiHandler.removeCallbacks(bootAway);
+        if (!bootCovering()) scheduleBootShot();
+        else if (bootAwayOnce) uiHandler.postDelayed(bootGiveUp, BOOT_READY_MAX_MS);
         Trace.put("홈 화면", "보임");
         syncOnReturn = pageReady;
         if (pageReady) {
             if (barWarmupAfter == 0) barWarmupAfter = SystemClock.uptimeMillis();
             scheduleBarWarmup();
+            uiHandler.removeCallbacks(warmQuickWhenIdle);
+            uiHandler.postDelayed(warmQuickWhenIdle, 4000L);
         }
         uiHandler.removeCallbacks(tbtTick);
         uiHandler.postDelayed(tbtTick, syncOnReturn ? 600 : 1200);
@@ -2688,6 +2826,7 @@ public class HomeActivity extends Activity {
         }
         homeCallBanner.setNight(!homeThemeDay);
         homeCallBanner.updateText();
+        dropBootCover("call");      // 켜지는 중 전화: 뼈대가 통화 배너를 가리지 않게
         homeCallBanner.setVisibility(View.VISIBLE);
         if (homeSwipe != null) homeSwipe.onCallBannerChanged();
         if (PopupGuardService.callStartedAt > 0L) {
@@ -3019,6 +3158,18 @@ public class HomeActivity extends Activity {
     private static String lastOverlayLanguage;
 
     /** 페이지가 뜰 때 보내는 현재 상태 묶음. "k8-resync" 동작(녹화 도구 tools/k8_replay.cjs)도 이것으로 다시 보낸다(읽기만). */
+    /**
+     * 페이지에 첫 값을 넣는다. '다 읽음'(onPageFinished)은 첫 화면을 다 그린 뒤에야 와서(가상 기기 0.6~0.9초 늦음) 화면을 두 번 통째로 그리고
+     * 넘김용 그림도 그만큼 늦었다 → 화면 코드가 준비되면(pageScriptsReady) 바로 넣고, 그 신호가 없을 때만 onPageFinished 에서 넣는다.
+     */
+    private void pushFirstValues() {
+        pageReady = true;
+        pushAllToPage();
+        web.evaluateJavascript("window.K8Home && K8Home.deckBoot && K8Home.deckBoot()", null);
+        syncStockSplit();
+        openPendingHome();
+    }
+
     private void pushAllToPage() {
         if (!pageReady) return;
         rendererPingAt = 0;
@@ -3302,6 +3453,11 @@ public class HomeActivity extends Activity {
         }
         cancelMapFade();
         mapSlot.setTranslationX(mapTranslationX);
+        if (bootCovering()) {          // 뼈대 뒤에서는 바로 켜 두고, 드러낼 때 카드와 함께 한 번에 나타난다
+            mapSlot.setAlpha(1f);
+            syncMapFrame();
+            return;
+        }
         mapFade = ObjectAnimator.ofFloat(mapSlot, View.ALPHA, mapSlot.getAlpha(), 1f);
         mapFade.setDuration(160);
         mapFade.setInterpolator(MAP_EASE_OUT);
@@ -3551,6 +3707,8 @@ public class HomeActivity extends Activity {
         // 지도가 투명(돌아온 직후 숨김·페이드 전)인 동안은 "준비됨"을 알리지 않는다: 전엔 첫 프레임만 오면 로딩 표시를 꺼
         // 빈 칸이 보였다(실차 2026-12-01). 페이드가 끝나면 다시 알린다(revealMap).
         boolean shown = mapFrameReady && !mapRevealWait;
+        if (!shown) bootMapAt = 0;
+        else if (bootMapAt == 0) bootMapAt = SystemClock.elapsedRealtime();
         if (pageReady) web.evaluateJavascript("window.K8Home.mapFrameChanged(" + shown + ")", null);
     }
 
@@ -3587,6 +3745,22 @@ public class HomeActivity extends Activity {
         }
 
         /** Home layout (cards, tile order, hidden tiles…) written at once, so an update right after a change keeps it. */
+        /** 홈 위쪽을 내렸을 때: 만들어 둔 상단바 창이 있으면 그것을 내린다. false 면 웹이 예전 서랍을 연다. */
+        @JavascriptInterface public boolean openQuickSheet(final String layout, final boolean split) {
+            if (!QuickSheetService.readyForHome() || (layout != null && layout.length() > 4000)) return false;
+            uiHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (!activityResumed || isDestroyed()) { quickHome.quickSheetClosed(); return; }
+                    if (!QuickSheetService.openFromHome(quickHome, layout, split) && pageReady && web != null)
+                        web.evaluateJavascript("window.K8Home && K8Home.quickSheetFailed && K8Home.quickSheetFailed()", null);
+                }
+            });
+            return true;
+        }
+        @JavascriptInterface public void closeQuickSheet() {
+            uiHandler.post(new Runnable() { @Override public void run() { QuickSheetService.closeHomeSheet(); } });
+        }
+
         @JavascriptInterface public boolean saveDisplay(String json) {
             if (json == null || json.length() >= 200000) return false;
             getSharedPreferences("display", MODE_PRIVATE).edit().putString("layout", json).apply();
@@ -4312,7 +4486,12 @@ public class HomeActivity extends Activity {
         }
 
         /** 1.0.194: 지금 보이는 웹 화면 이름(바로가기 때 막이 필요한지 판단). */
-        @JavascriptInterface public void pageShown(String page) { webPage = page == null ? "" : page; }
+        @JavascriptInterface public void pageShown(String page) {
+            webPage = page == null ? "" : page;
+            if ("home".equals(webPage)) uiHandler.post(new Runnable() {
+                @Override public void run() { if (activityResumed && !bootCovering()) scheduleBootShot(); }
+            });
+        }
 
         /** 1.0.204: 네이티브 60fps 덱 스와이프 상태·좌표 동기화. */
         @JavascriptInterface public void setDeckSwipeState(final int viewport, final float left, final float top,
@@ -4338,6 +4517,37 @@ public class HomeActivity extends Activity {
             if (h != null) h.deckInk = n;
         }
 
+        /** 찍을 앱 목록 쪽의 확인 점 "웹 너비;x,y,색;…"(빈 글자 = 확인할 것 없음). deckPeekReady 바로 앞에 온다. */
+        @JavascriptInterface public void deckArt(String points) {
+            HomeSwipeOverlay h = homeSwipe;
+            if (h != null) h.deckArt = points == null ? "" : points;
+        }
+
+        /** 길게 누름 타이머가 울릴 때 손가락이 아직 웹에 닿아 있는지(넘김이 가져갔거나 뗐으면 false). */
+        @JavascriptInterface public boolean fingerDown() { return touchingHome; }
+
+        @JavascriptInterface public void pageScriptsReady() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed() || web == null) return;
+                    pushedEarly = true;
+                    pushFirstValues();
+                }
+            });
+        }
+        @JavascriptInterface public void deckBootReady() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (bootWebAt == 0 && bootCovering()) {
+                        bootWebAt = SystemClock.elapsedRealtime();
+                        uiHandler.removeCallbacks(bootGiveUp);
+                        uiHandler.postDelayed(bootGiveUp, Math.min(BOOT_READY_MAX_MS, Math.max(0L, BOOT_COVER_MAX_MS - bootCover.ageMs())));
+                    }
+                    if (homeSwipe != null) homeSwipe.onWebBootReady();
+                }
+            });
+        }
         @JavascriptInterface public void invalidateDeckCache(final String scope) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
@@ -5879,6 +6089,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (relaunching) { super.onDestroy(); return; }
+        dropBootCover("destroyed");
         pageReady = false;
         if (homeSwipe != null) homeSwipe.release();
         if (detailCover != null) detailCover.release();
@@ -5918,6 +6129,7 @@ public class HomeActivity extends Activity {
         mapSlot.removeAllViews();
         splitSlot.removeAllViews();
         root.removeView(web);
+        QuickSheetService.forgetHome(quickHome);
         web.removeJavascriptInterface("K8Host");
         web.destroy();
         super.onDestroy();

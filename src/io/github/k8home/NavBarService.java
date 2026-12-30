@@ -697,6 +697,9 @@ public final class NavBarService extends Service {
                         return;
                     }
                     attachFailStreak = 0;
+                    handler.postDelayed(new Runnable() { @Override public void run() {   // 위쪽을 당기면 바로 내려오게
+                        if (attached && !sessionEnded) QuickSheetService.warm(NavBarService.this);
+                    } }, 4000L);
                     // attach()가 순정 설정을 다시 읽었다. 같은 프레임의 분할도 갱신된 값으로 판단한다.
                     split = !closingSplit && splitScreenOn();
                     splitSoon = !closingSplit && (split || now - splitOpenRequestedAt < SPLIT_OPEN_GRACE_MS);

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """1.0.179 단위·정적 검증: EV 배터리(HEVManager), CarPlay #11, DMB 로고 #34, BuiltInPhotoPicker #30, AA/내비 분할 #30, #32."""
+import fake_r
 import os
 import subprocess
 import sys
@@ -172,6 +173,7 @@ def main():
         all_java = [str(p) for p in (ROOT / "src").rglob("*.java")]
         if stubs_dir.is_dir():
             all_java += [str(p) for p in stubs_dir.rglob("*.java")]
+        all_java.append(str(fake_r.write(ROOT, td / "gen")))
         test_java = td / "V179Test.java"
         test_java.write_text(JAVA_TEST, encoding="utf-8")
         subprocess.run([javac, "-encoding", "UTF-8", "-cp", str(android_jar), "-d", str(out), *all_java, str(test_java)], check=True)
