@@ -69,6 +69,13 @@ public final class BridgeProtocol {
     public static final int TYPE_NOTIF_CONFIG = 0x62;
     public static final int TYPE_NOTIF_REPLY = 0x63;
 
+    /** Phone to car, Wi-Fi only: a run of 48 kHz 16-bit little-endian stereo PCM starts, continues, ends. */
+    public static final int TYPE_AUDIO_START = 0x70;
+    public static final int TYPE_AUDIO_DATA = 0x71;
+    public static final int TYPE_AUDIO_STOP = 0x72;
+    /** Car to phone: {"state","delayMs","gaps","droppedMs"}. */
+    public static final int TYPE_AUDIO_STATE = 0x73;
+
     public static final int CAP_BROWSE = 1 << 0;
     public static final int CAP_QUEUE = 1 << 1;
     public static final int CAP_SEARCH = 1 << 2;
@@ -81,6 +88,8 @@ public final class BridgeProtocol {
     public static final int CAP_NOTIFICATIONS = 1 << 7;
     /** The phone ignores a PLAY_ITEM whose "once" ticket it already ran, so the car may send it again on another link. */
     public static final int CAP_PLAY_ONCE = 1 << 8;
+    /** The car can play TYPE_AUDIO_* frames. */
+    public static final int CAP_AUDIO_PCM = 1 << 9;
 
     public static final Charset UTF_8 = Charset.forName("UTF-8");
 

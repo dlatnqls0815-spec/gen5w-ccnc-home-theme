@@ -664,6 +664,7 @@ public class HomeActivity extends Activity {
     private MediaCoverController coverArt;
     private String coverImage = "";
     private boolean coverSearching;
+    private AudioProbe audioProbe;
     private VoiceMemos memos;
     private int unmutedVolume = -1;
     private boolean pendingHome;
@@ -2123,6 +2124,7 @@ public class HomeActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        if (audioProbe != null) { audioProbe.dismiss(); audioProbe = null; }
         SplitExtension.forget(extensionChanged);
         activityResumed = false;
         sHomeResumed = false;
@@ -3139,7 +3141,7 @@ public class HomeActivity extends Activity {
             + ThemePrefs.driveLog(this) + ","
             + javascriptString(ThemePrefs.navAaSplitMode(this)) + ","
             + javascriptString(ThemePrefs.trackPopupMode(this)) + ","
-            + ThemePrefs.climateSwipe(this) + ");"
+            + ThemePrefs.climateSwipe(this) + "," + SplitExtension.embedded() + ");"
             + "window.K8Home && window.K8Home.languageChanged && window.K8Home.languageChanged("
             + javascriptString(ThemePrefs.language(this)) + "," + javascriptString(ThemePrefs.languageSetting(this)) + ");"
             + "window.K8Home && window.K8Home.map2dChanged && window.K8Home.map2dChanged("
@@ -5189,6 +5191,11 @@ public class HomeActivity extends Activity {
                     });
                 }
             }, "k8-save-drive").start();
+        } else if ("audio-probe".equals(action)) {
+            if (activityResumed && hasWindowFocus() && !isFinishing()) {
+                if (audioProbe == null) audioProbe = new AudioProbe(this);
+                audioProbe.show();
+            }
         } else if ("save-log".equals(action)) {
             if (!savingLog.compareAndSet(false, true)) {
                 toast("아직 저장하고 있습니다. USB를 빼지 말고 기다려 주세요.");

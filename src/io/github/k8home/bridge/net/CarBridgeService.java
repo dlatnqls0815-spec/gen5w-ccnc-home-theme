@@ -212,9 +212,9 @@ public final class CarBridgeService extends Service {
             long elapsed = Math.max(0L, SystemClock.elapsedRealtime() - anchor);
             long adjusted = snap.posMs + elapsed;
             if (snap.durMs > 0L && adjusted > snap.durMs) adjusted = snap.durMs;
-            return new NowPlaying(snap.pkg, snap.appLabel, snap.title, snap.artist, snap.album, snap.artHash,
+            return heard(new NowPlaying(snap.pkg, snap.appLabel, snap.title, snap.artist, snap.album, snap.artHash,
                     adjusted, snap.durMs, snap.playing, System.currentTimeMillis(), snap.shuffle, snap.repeat,
-                    snap.browseMode, snap.liked, snap.canLike, snap.likeLabel);
+                    snap.browseMode, snap.liked, snap.canLike, snap.likeLabel));
         }
         public QueueList getQueue() { return queue; }
         public byte[] getCachedArt(String h) { return art.get(h); }
@@ -698,7 +698,7 @@ public final class CarBridgeService extends Service {
                 if (stopped || (active != owner && !spare)) return;
                 out = output;
                 if (owner == null) send(TYPE_HELLO, 0, new Hello("car", Build.MODEL, VERSION,
-                        CAP_BROWSE | CAP_QUEUE | CAP_SEARCH | CAP_WIFI_TCP | CAP_LYRICS | CAP_NOTIFICATIONS, "1").toJson());
+                        CAP_BROWSE | CAP_QUEUE | CAP_SEARCH | CAP_WIFI_TCP | CAP_LYRICS | CAP_NOTIFICATIONS | CAP_AUDIO_PCM, "1").toJson());
                 heartbeat = clock.scheduleAtFixedRate(new Runnable() { public void run() { tick(); } }, 1, 1, TimeUnit.SECONDS);
                 if (TRANSPORT_BT.equals(kind)) {
                     bt = this;
@@ -720,6 +720,7 @@ public final class CarBridgeService extends Service {
                 // EOF, malformed frame or watchdog shutdown. This runs inside the home app: never let it crash.
             } finally {
                 heartbeat.cancel(false);
+                closeAudio(this);
                 synchronized (CarBridgeService.this) {
                     if (bt == this) {
                         bt = null;
@@ -741,6 +742,54 @@ public final class CarBridgeService extends Service {
                 writer.shutdownNow();
             }
         }
+    }
+
+    /** The link that is sending sound, and its player. Changed only while holding this service's lock. */
+    private Link audioLink;
+    private volatile WifiAudioPlayer player;
+
+    private synchronized void openAudio(final Link src) {
+        closeAudio(audioLink);
+        if (stopped || !TRANSPORT_WIFI.equals(src.kind)) return;
+        audioLink = src;
+        player = new WifiAudioPlayer(this, new WifiAudioPlayer.Host() {
+            public boolean busy() { return audioBusy(); }
+            public void onAudioState(String state, int delayMs, int gaps, long dropped) {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("state", state);
+                m.put("delayMs", delayMs);
+                m.put("gaps", gaps);
+                m.put("droppedMs", WifiAudioPlayer.ms(dropped));
+                src.send(TYPE_AUDIO_STATE, 0, MiniJson.stringify(m));
+                // Lyrics and the progress bar follow what is heard in the car, not what the phone plays.
+                final NowPlaying np = binder.getNowPlaying();
+                if (np != null) post(new Event() { public void deliver(Listener l) { l.onNowPlaying(np); } });
+            }
+        });
+    }
+
+    private synchronized void closeAudio(Link owner) {
+        if (owner == null || audioLink != owner) return;
+        audioLink = null;
+        WifiAudioPlayer old = player;
+        player = null;
+        if (old != null) old.close();
+    }
+
+    private boolean audioBusy() {
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        return OverlayCoordinator.isCallActive()
+                || am.getMode() != android.media.AudioManager.MODE_NORMAL;
+    }
+
+    /** Wi-Fi sound is heard later than the phone plays it. */
+    private NowPlaying heard(NowPlaying np) {
+        WifiAudioPlayer p = player;
+        int late = p == null ? 0 : p.delayMs();
+        if (np == null || late == 0 || !np.playing) return np;
+        return new NowPlaying(np.pkg, np.appLabel, np.title, np.artist, np.album, np.artHash,
+                Math.max(0L, np.posMs - late), np.durMs, np.playing, np.updatedAtMs, np.shuffle, np.repeat,
+                np.browseMode, np.liked, np.canLike, np.likeLabel);
     }
 
     /** Reads the message without the lock; the lock is only held to swap state, so the UI never waits for JSON. */
@@ -771,7 +820,8 @@ public final class CarBridgeService extends Service {
                     if (active != src) return;
                     now = np;
                     nowReceivedElapsed = src.last;
-                    post(new Event() { public void deliver(Listener l) { l.onNowPlaying(np); } });
+                    final NowPlaying shown = heard(np);
+                    post(new Event() { public void deliver(Listener l) { l.onNowPlaying(shown); } });
                 }
                 break;
             case TYPE_QUEUE_LIST:
@@ -830,6 +880,12 @@ public final class CarBridgeService extends Service {
                     post(new Event() { public void deliver(Listener l) { l.onError(message); } });
                 }
                 break;
+            case TYPE_AUDIO_START: openAudio(src); break;
+            case TYPE_AUDIO_DATA:
+                WifiAudioPlayer sink = player;
+                if (sink != null) sink.data(f.payload);
+                break;
+            case TYPE_AUDIO_STOP: closeAudio(src); break;
             case TYPE_NOTIF_POST:
                 PhoneNotification pn = PhoneNotification.fromJson(f.payloadString());
                 String pnJson = pn.toJson();
@@ -995,6 +1051,7 @@ public final class CarBridgeService extends Service {
 
     public synchronized void onDestroy() {
         stopped = true;
+        closeAudio(audioLink);
         if (instance == this) instance = null;
         if (stockPrivacy != null) stockPrivacy.stop();
         if (notifOverlay != null) notifOverlay.destroy();

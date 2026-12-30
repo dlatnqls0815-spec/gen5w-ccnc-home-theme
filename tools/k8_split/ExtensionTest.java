@@ -55,6 +55,8 @@ public final class ExtensionTest extends MockContext {
     }
     void exercise(String file, String version) throws Exception {
         SplitExtension.start(this);
+        if (SplitExtension.embedded() != file.contains("/ngcore/")) throw new AssertionError("engine selection");
+        if (SplitExtension.problem() != 1) throw new AssertionError("missing state");
         SplitExtension.listen(new Runnable() { public void run() { ++changes; } });
         check(0);
         bar = widgets = true;
@@ -102,3 +104,8 @@ public final class ExtensionTest extends MockContext {
 }
 final class NavBarService { static void dropPrewarmed() {} static boolean isEmulator() { return true; } }
 final class CornerService { static int count; static void sync(Context c) { ++count; } }
+final class CallPopupHost {
+    static boolean splitModuleLive() { return false; }
+    static boolean hookSeen() { return false; }
+    static int osdGuardMask() { return 0; }
+}

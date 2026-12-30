@@ -1,5 +1,42 @@
 # K8 Gen5W 홈
 
+## 1.0.245 (versionCode 474) 미디어 브리지 `차로 소리 보내기`(Wi-Fi) 받는 쪽 합침 (2026-12-31, 에뮬레이터 확인, 실폰·실차 미확인)
+
+- 사용자 결정: 기능은 테마 전용이 아니라 **미디어 브리지**에 둔다. 보내기=휴대폰 앱, 받기=차량 단독 앱(`car-app`)과 테마 내장 브리지 양쪽. `WifiAudioPlayer.java` 는 두 곳이 패키지 이름만 다르고 같으니 함께 고칠 것.
+- 테마 변경: `bridge/net/WifiAudioPlayer.java`(신규), `CarBridgeService.java`, `BridgeProtocol.java`(`TYPE_AUDIO_*` 0x70~0x73, `CAP_AUDIO_PCM`). 새 포트 없이 기존 인증된 Wi-Fi 연결만 쓴다. 48 kHz/16 bit/스테레오 비압축, 0.4초 모아 재생. 내비 안내 때 줄임, 통화 중 멈춤, 다른 음원 선택 시 휴대폰 음악도 멈춤. 가사·재생 막대는 지연만큼 늦춘다. 휴대폰 재표본화가 있을 수 있어 "무손실"이라고 쓰지 않는다.
+- 확인: 순정 5W 이미지 + Android 17 에뮬레이터에서 재생, 받은 표본 오차 0. 1.0.244 작업본과 합친 뒤 빌드·`bar_guard`·`c30_check`·`legacy_clamp`·static_safety·chrome_transition·motion_unification·split_boot 통과. 잠금 화면 지속·재연결·단독 앱은 합치기 전 빌드로 확인. 재생 코드 시험은 브리지 저장소 `tests/test_audio.py`.
+- **휴대폰 앱 0.9.20 / 차량 단독 앱 0.9.16 빌드됨**(2026-12-31): 사용자가 윈도우 `gen5w-media-bridge`를 맥 `research/gen5w-media-bridge` 로 옮김. 최신 소스는 0.9.19(미커밋)였고 브랜치 `claude/wifi-audio` 에서 합침(미커밋). 원래 키 `85420fac…`(휴대폰)·`a66f6b3c…`(차)로 서명. 0.9.19→0.9.20 업데이트 설치, 잠금 중 전달, 재연결, 양보, 표본 오차 0, 중지·강제 종료 뒤 휴대폰 음량 복구 확인(Android 17 에뮬레이터 + 테마 1.0.245). `test_protocol.py`·`test_audio.py` 통과. `research/88_Media_Bridge_for_Android` 는 공개본 0.9.14 기준 옛 작업본이니 여기서 이어 고치지 말 것.
+- 노트북 설치 묶음(2026-12-31): `deliverables/검수전/노트북-설치-1.0.245/K8-setup-1.0.245.zip`. 윈도우에서 압축을 풀고 `1-차USB-만들기.bat`(FAT32 확인, 기존 NEMESIS.data 백업, 쓴 파일 대조, 포맷·삭제 없음)과 `2-휴대폰-업데이트.bat`(adb install -r 0.9.20)을 더블클릭. 맥의 PowerShell 7에서 가짜 USB·가짜 adb로만 시험했고 실제 윈도우·USB·폴드 8 실행은 미확인. 만드는 스크립트는 저장소 밖 `~/k8-tools/win-adb/make.py`.
+- 미확인: 실제 스피커 소리, 차 Wi-Fi 끊김, 폴드 8 잠금·접힘, 순정 블루투스 오디오와 겹침. 미구현: 오른쪽 아래 미디어 칸이 이 소리를 몰라 `Off` 로 나온다. 산출물(미설치): `deliverables/검수전/ng-home-1.0.245/`(NEMESIS·NoHMG USB, APK), `deliverables/검수전/media-bridge-0.9.20/`(휴대폰·차 앱). NoHMG USB SHA-256 `aff75d92e210ed8c2e55747723b3e044a6807ac8f0680893f9b081324b1edea9`.
+
+## 1.0.244 (versionCode 473) 내장 엔진·HMG 분할 환경 웜 스탠바이 복원 후 하단바·공조바 터치 통과(`FLAG_NOT_TOUCHABLE`) 고정 수정 (2026-12-31, K8 에뮬레이터 검증, 실차 미설치)
+
+- **원인 (`NavBarService.java`)**: 내비 → 홈 전환 시 `beginExitToHome()`·`enterWarmStandby()`(`hideAllMountedOverlaysImmediate`)가 `K8HomeNavBar`·`K8HomeClimateRail`·`K8HomeSplitPanel`·`skin`에 `FLAG_NOT_TOUCHABLE`을 걸어 투명 숨김한다. 15초 내 내비 복귀(`resumeFromStandby`) 시 자체 분할(`ownSplitPanel`)만 `showMountedOverlaysImmediate()`로 플래그를 풀었고, **내장 엔진 / HMG 분할(`!ownSplitPanel()`) 또는 신규 분할 부착(`freshlyAddedSplit`)** 경로는 `startEntryFadeIn()`이 `alpha=1.0`만 복원하고 `FLAG_NOT_TOUCHABLE`을 해제하지 않아(`fl=#40138`·`#338`) 보이는 하단바 터치가 전부 뒤 순정 내비 버튼으로 통과되었다. `cancelHomeHandoff(true)`도 `chromeHiddenForVoice==false`일 때 `rowParams` 터치 복원이 누락되어 있었다.
+- **수정 (`NavBarService.java`, `AndroidManifest.xml` `1.0.244`/`473`)**:
+  - `restoreOverlayTouchability()` 추가 및 `startEntryFadeIn()`·`cancelHomeHandoff(true)`에서 하단바(`!guideBusy && !pickBusy`)·사이드 공조바·분할 패널·스킨·브리지 오버레이 터치 복원.
+  - `showMountedOverlaysImmediate()`·`setChromeTouchable()`도 `skin` 터치 복원을 함께 처리.
+- **검증 (PC · K8 NoHMG 에뮬레이터)**:
+  - PC: `build.py` + `build_nemesis.py` + `build_nohmg.py` 통과, `bar_guard` 32화면 일치, `c30_check` 0곳, `legacy_clamp` 0건, `AR169_SCALE_OK` 276규칙, `test_static_safety.py` 114파일 0위반, `test_chrome_transition.py`, `test_motion_unification.py`, `test_split_boot.py` 통과.
+  - 에뮬레이터(`k8home.splitengine 1.0.0`, HMG-API 제거 상태): 내비 → 홈 → 2초 내 내비 복귀(웜 스탠바이 동일 창 ID `96a345a0`·`974038e0`) 직후 `K8HomeNavBar fl=#40128`, `K8HomeClimateRail fl=#328` 확인 및 `<`·`⌂`·`≡`·목적지 검색 알약·미디어 버튼 전 항목 정상 인식 확인(`captures/audio-probe/v244-warm-*.png`).
+- **산출물 (실차 미설치)**: `deliverables/검수전/ng-home-1.0.244/` (`Gen5W-ccNC-AllInOne-NoHMG-1.0.244-USB.zip` SHA-256 `4e1c88f73a30910906fa7a200a6c364fcabc34b5ee9dbce60071d6630235b6e2`, `Gen5W-ccNC-Home-NEMESIS-1.0.244-USB.zip`, `k8home-1.0.244.apk`).
+
+## 1.0.243 (versionCode 472) NoHMG 1.0.232 통합본 홈 갱신 (2026-12-31, Mac K8 에뮬레이터)
+
+- SplitExtension에서 hmgapid가 있으면 HMG 경로를 우선하고, 없을 때 libdvm_ngcore.so가 있으면 /data/ngcore 아래 상태와 설명서를 함께 읽는다. 원본 ngcore.jar는 기존 hmgapi.hook.Live와 같은 상태 방송을 사용한다. 내장 엔진의 분할 오류 안내는 별도 표시한다.
+- tools/build_nohmg.py --base <제공받은 1.0.232 NoHMG ZIP> --home <분할 없는 홈 USB> --out <출력 폴더>. 원본 SHA 검사 후 홈만 교체. k8home.splitengine 1.0.0(위젯 1.0.91, CustomSplit 1.0.7-k8, 소스·라이선스 포함) 바이트 동일. 작업 공간 deliverables/검수전/ng-home-1.0.243/ NoHMG ZIP SHA-256 ced38c066e047e713f658e0883822c6556d6a611a6085b9b8c7f5cc5a8db18a8. 1.0.94 분할 재빌드는 private/new-gen-theme 소스 부재로 미포함.
+- k8emu에서 기존 1.0.242에 홈 APK 업데이트, captures/audio-probe/home243.png. 원본 엔진 독립 test 18 PASS, try-fit 344/344. ANDROID_ADB_SERVER_PORT=5061 K8_EMU=emulator-5592 K8_NOHMG_USB=<통합 ZIP> python tools/k8_split/check_extension.py 로 격리된 HMG/내장 상태 전환 시험 통과. 내장 위젯은 ZIP의 실제 mod.json, HMG는 합성 데이터. bar_guard 32화면 일치, c30_check 0곳, AR169 276개.
+- 기존 K8 에뮬레이터(`~/AVN5W/k8emu`)에서 HMG-API를 제거하고(백업 `private/emu-ng243/system-hmg.img`, `Gen5W.original`, `k8emu-before`), `/data`를 576MB→2GB로 확장 및 `init.rc`에 `/oem_data` private bind 마운트(`ramdisk-ng243.img`, `ramdisk-log-ng243.img`)를 적용해 `Gen5W-ccNC-AllInOne-NoHMG-1.0.243-USB.zip`의 홈 1.0.243 + 내장 엔진 `k8home.splitengine 1.0.0`을 실제 설치·재부팅 검증함.
+- 에뮬레이터 실구동 확인: `/system/bin/hmgapid` 없음, LivePatch(`/system/lib/libnativehelper.so`) 마운트, `NGCORE` zygote 기동(`core: ready in 429~656 ms`, `custom-split-main 1.0.91`), `K8SplitExt hooks=1 mode=130 HMG widgets problem=0`, `K8Split` `gate geometry safe=true 640x626`, `K8PopupGuard split popup hooks mask=63`, `K8NoticeBridge RightSideOsd/ergo zero-peek` 및 `stock notice host ready`, `CustomSplitNotice osd cover watching known=true covering=true`. 순정 내비에서 시계·미디어·하이브리드 분할 위젯 스와이프, `⇄` 순정 분할 전환, `ccNC 테마 설정 → 내비·분할 → 분할 화면 → 분할 위젯 설정`, `고급 → 오디오 출력 시험` 진입 확인(`captures/audio-probe/ng243-*.png`). `/oem_data` bind 마운트의 `shared` 피어 그룹 전파로 마운트가 4,095개까지 늘던 에뮬레이터 문제를 `mount none none /oem_data private`로 수정(마운트 1개 유지 확인).
+- 미확인: 1.0.243 실차 설치·부팅·주행 환경 확인, `SystemUI` USB 안내·`dipo` CarPlay 팝업 실발생 차단(에뮬레이터에 해당 입력 없음).
+- **실차·실폰 확인(2026-12-31, 사용자 보고, 로그·측정값 없음)**: 차량에서 무손실 음원 정상 재생, 오디오 출력 시험음 44.1/48 kHz 스피커 출력, 재생 중 내비 안내·전화 시 음악 동작 정상. 폴드 8 진단 앱에서 Apple Music 캡처 정상. 이 항목들은 다시 요청하지 않는다.
+- 남은 것: 폴드 8 Spotify 캡처는 확인 항목에서 선택되지 않아 미확인(실패 보고도 아님). 차에 설치된 홈 버전, 화면 잠금·접힘·30분 연속 캡처 여부는 보고에 없음. 휴대폰→차량 Wi-Fi 전송은 미구현.
+
+## 1.0.242 (versionCode 471) 홈 내장 오디오 출력 시험 (2026-12-31, K8 에뮬레이터 확인, 실차 미설치)
+
+- ccNC 테마 설정 → 고급 → 오디오 출력 시험. AudioProbe에서 정차 안내 후 직접 누른 경우에만 STREAM_MUSIC, 440 Hz, PCM16 스테레오 5초를 재생한다. 기본 출력·미디어 음량·처리 프레임·중지 이유는 기존 K8Diag 태그로 기록한다. 차량 설정 쓰기·볼륨 변경·Wi-Fi 송수신 없음.
+- k8emu 1.0.241 위에 업데이트. 고정 타이머 조기 종료를 재생 위치 기준으로 수정(12초 제한). 44100 Hz 220500/220500, 48000 Hz 240000/240000, 직접 중지·순정 내비 전환 중지 확인. 기본 출력 44100 Hz. captures/audio-probe/probe242.png, probe441.png, probe480.png. bar_guard 32화면 일치, c30_check 0곳, 버전·USB 내부 APK 일치 확인.
+- 작업 공간 deliverables/검수전/audio-home-1.0.242/에 USB와 APK. 서명된 별도 HMG 분할 모듈 미포함. 실차에서 두 주파수의 실제 스피커 소리·음량·내비 안내·통화 시 동작을 확인해야 한다. 프레임 수로 가청 출력이나 무손실을 판정하지 않는다.
+
 ## 1.0.241 (versionCode 470 · 분할 1.0.94) EV6(CVEV) 실차 호환성 전면 보강 + 내비↔홈 웜 스탠바이 1프레임 동시 복원 + 미디어 브리지 분할 세로 슬라이드 (2026-12-31, PC·`k8emu` 검증, 실차 미확인)
 
 - **EV6(CVEV) 실차 진단 로그(`1.0.239` + 구 분할 `1.0.7-k8`) 분석 및 수정**:

@@ -14867,7 +14867,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (tab === 'media') return ['media', langK, flags.lyrics ? 1 : 0, lyrPreNoteText(), lyrPreButton('short')].join('|');
     if (tab === 'profile') return ['profile', langK, langPickerOpen ? 1 : 0, clockUses24Hours() ? 1 : 0, photo.profile0 || '', photo.profile1 || '', state.drivers[0] || '', state.drivers[1] || ''].join('|');
     if (tab === 'advanced') return ['advanced', langK, flags.quickWrite ? 1 : 0, flags.soundWrite ? 1 : 0, flags.blackBox !== false ? 1 : 0, flags.driveLog ? 1 : 0].join('|');
-    if (tab === 'split') return ['split', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.splitProblem || 0, state.favoriteSplit || '', state.navSplit.map(function (w) { return w.id + ':' + (w.enabled ? 1 : 0) + ':' + (navSplitShown(w) ? 1 : 0); }).join(',')].join('|');
+    if (tab === 'split') return ['split', langK, flags.extensionBar ? 1 : 0, flags.extensionPanel ? 1 : 0, flags.splitProblem || 0, flags.embeddedSplit ? 1 : 0, state.favoriteSplit || '', state.navSplit.map(function (w) { return w.id + ':' + (w.enabled ? 1 : 0) + ':' + (navSplitShown(w) ? 1 : 0); }).join(',')].join('|');
     return '';
   }
   function animatePicker(panel, key, open) {
@@ -15131,6 +15131,7 @@ button.detail-settings-row.switch-row .stock-row-note {
             '퀵 컨트롤의 화면 끄기·밝기·안내 음량·음성 메모·후석 취침 모드를 5W 순정 기능으로 직접 제어합니다. 끄면 해당 순정 화면을 엽니다.') +
           switchRow('data-host="sound-write-toggle"', 'theme-sound-write', '퀵 컨트롤 안내 음량 직접 변경', flags.soundWrite,
             '퀵 컨트롤의 내비 안내 음량·효과음 음량을 순정 설정을 열지 않고 바로 바꿉니다.') +
+          '<button type="button" class="detail-settings-row" data-host="audio-probe"><span>오디오 출력 시험<small class="stock-row-note">정차 후 낮은 음량에서 44.1 kHz 또는 48 kHz 시험음을 재생합니다.</small></span></button>' +
           switchRow('data-host="blackbox-toggle"', 'theme-blackbox', '로그 블랙박스', flags.blackBox !== false,
             '테마가 한 일을 차 안에 계속 기록해 둡니다(최대 8MB, 오래된 것부터 지움). 버그를 나중에 저장해도 찾을 수 있습니다.') +
           // 테스터: 도우미가 블랙박스·차 로그·표시한 화면을 USB 에 K8-ccNC-log-날짜.zip 한 파일로 저장한다.
@@ -15232,7 +15233,16 @@ button.detail-settings-row.switch-row .stock-row-note {
         if (navSplitShown(list[vi])) visibleIdx.push(vi);
       }
       // 1.0.151: 분할 모듈을 깔았는데 못 쓰는 차 → 테마 분할로 대신 띄우고 이유를 알려 준다
-      var shtml = (isAr169() ? SMALL_SCREEN_NOTE() : flags.splitProblem === 1 ?
+      var shtml = (isAr169() ? SMALL_SCREEN_NOTE() :
+          flags.embeddedSplit && flags.splitProblem ?
+          '<p class="sl-desc" id="split-problem">' + ([
+            '', '내장 분할 엔진이 실행되지 않아 테마 분할을 표시합니다. 재부팅 후 엔진 상태를 확인하세요.',
+            '다른 분할 모듈이 감지되어 테마 분할을 표시합니다.',
+            '이 화면 크기에서는 테마 분할을 사용합니다.',
+            '내장 엔진에 분할 위젯이 등록되지 않았습니다.',
+            '내장 분할 위젯이 꺼져 있거나 CustomSplit 앱을 사용할 수 없습니다.'
+          ][flags.splitProblem] || '') + '</p>' :
+          flags.splitProblem === 1 ?
           '<p class="sl-desc" id="split-problem">HMG 분할 모듈이 이 차에서 꺼져 있거나 HMG-API가 중지(stop) 상태라 테마 분할로 표시합니다. 네메시스 1.18 업그레이드 직후라면 HMG-API 또는 테마를 다시 설치한 뒤 재부팅해 주세요.</p>' :
           flags.splitProblem === 2 ?
           '<p class="sl-desc" id="split-problem">다른 분할 모듈이 설치되어 있습니다. HMG-API 앱에서 제거한 뒤 네메시스에서 테마를 다시 설치하세요.</p>' :
@@ -18062,8 +18072,8 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (wasShown !== map2dState.shown) discardOldMapSnapshot();
       syncMap2dRow();
     },
-    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem, driveLog, navAaSplitMode, trackPopupMode, climateSwipe) {
-      var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel, oldProblem = flags.splitProblem;
+    systemFlagsChanged: function (autoStart, navBar, corners, naviSkin, stockWrite, soundWrite, customKeyHome, navBarAlways, lyricsEnabled, mediaKeyHub, quickWrite, extensionBar, extensionPanel, sideClimateMode, callPopupMode, voiceOverlay, setupKeySettings, blackBox, splitProblem, driveLog, navAaSplitMode, trackPopupMode, climateSwipe, embeddedSplit) {
+      var oldBar = flags.extensionBar, oldPanel = flags.extensionPanel, oldProblem = flags.splitProblem, oldEmbedded = flags.embeddedSplit;
       var scMode = sideClimateMode === 'rail' || sideClimateMode === true ? 'rail' : sideClimateMode === 'align' ? 'align' : 'off';
       var cpMode = callPopupMode === 'split' ? 'split' : callPopupMode === 'off' ? 'off' : 'banner';
       var naMode = navAaSplitMode === 'navi-full-aa-split' || navAaSplitMode === 'remember' ? navAaSplitMode : 'keep';
@@ -18073,7 +18083,7 @@ button.detail-settings-row.switch-row .stock-row-note {
         customKeyHome:customKeyHome === true, navBarAlways:navBarAlways !== false, lyrics:lyricsEnabled !== false,
         mediaKeyHub:mediaKeyHub !== false, setupKeySettings:setupKeySettings !== false, extensionBar:extensionBar === true,
         extensionPanel:extensionPanel === true, sideClimateMode:scMode,
-        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false, splitProblem:splitProblem || 0, driveLog:driveLog === true,
+        callPopupMode:cpMode, voiceOverlay:voiceOverlay !== false, blackBox:blackBox !== false, splitProblem:splitProblem || 0, embeddedSplit:embeddedSplit === true, driveLog:driveLog === true,
         navAaSplitMode:naMode, trackPopupMode:tpMode, climateSwipe:climateSwipe !== false };
       var naOut = document.getElementById('theme-nav-aa-split');
       if (naOut) naOut.textContent = i18nT(naMode === 'navi-full-aa-split' ? '내비 전체 · AA 분할' : naMode === 'remember' ? '각각 기억' : '유지 (기본)');
@@ -18126,7 +18136,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       if (climSwipeOut) climSwipeOut.textContent = i18nT(flags.climateSwipe !== false ? '켜짐' : '꺼짐');
       if (state.page === 'settings' && settingsSection === 'general') renderSettingsControls();
       if (state.page === 'screenlayout' && (THEME_SET_TABS.indexOf(state.slTab) >= 0 ||
-          (state.slTab === 'split' && (oldBar !== flags.extensionBar || oldPanel !== flags.extensionPanel || oldProblem !== flags.splitProblem)))) renderScreenLayoutStage();
+          (state.slTab === 'split' && (oldBar !== flags.extensionBar || oldPanel !== flags.extensionPanel || oldProblem !== flags.splitProblem || oldEmbedded !== flags.embeddedSplit)))) renderScreenLayoutStage();
     },
     mapAttached: function (attached) {
       if (!attached) window.K8Home.mapFrameChanged(false);

@@ -4356,7 +4356,40 @@ public final class NavBarService extends Service {
         if (!entryFadePending || sessionEnded || exitingToHome || !attached) return;
         entryFadePending = false;
         handler.removeCallbacks(entryFadeFailsafe);
+        restoreOverlayTouchability();
         startNavFade(false, ENTRY_FADE_MS);
+    }
+
+    /** 1.0.244: 웜 스탠바이·홈 복귀 취소·페이드인 진입 시 숨길 때 걸어 둔 터치 통과 플래그를 복원한다. */
+    private void restoreOverlayTouchability() {
+        if (windows == null || chromeHiddenForVoice || exitingToHome || !attached) return;
+        if (web != null && rowParams != null && !guideBusy && !pickBusy
+                && (rowParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+            rowParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
+        }
+        if (climateRailHost != null && climateRailParams != null
+                && (climateRailParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+            climateRailParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+        }
+        if (splitPanel != null && sheet == null && splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
+            if ((sp.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+                sp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+            }
+        }
+        if (skinAttached && skin != null && skin.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sk = (WindowManager.LayoutParams) skin.getLayoutParams();
+            if ((sk.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+                sk.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windows.updateViewLayout(skin, sk); } catch (RuntimeException ignored) { }
+            }
+        }
+        if (splitPanel != null && externalSplit != null && externalSplit.isShowing() && !externalSplitWarm && sheet == null) {
+            externalSplit.setHidden(false);
+        }
     }
 
     private boolean attach() {
@@ -4880,13 +4913,19 @@ public final class NavBarService extends Service {
         if (windows == null) return;
         if (web != null && rowParams != null) {
             rowParams.alpha = 1f;
-            rowParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            if (!guideBusy && !pickBusy) rowParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
         }
         if (showRail && climateRailHost != null && climateRailParams != null) {
             climateRailParams.alpha = 1f;
             climateRailParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+        }
+        if (skinAttached && skin != null && skin.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sk = (WindowManager.LayoutParams) skin.getLayoutParams();
+            sk.alpha = 1f;
+            sk.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(skin, sk); } catch (RuntimeException ignored) { }
         }
         if (showSplit && splitPanel != null && splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams) {
             WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
@@ -4931,10 +4970,8 @@ public final class NavBarService extends Service {
         }
         if (attached) {
             applyOverlayAlpha(1f);
-            if (chromeHiddenForVoice) {
-                chromeHiddenForVoice = false;
-                setChromeTouchable(true);
-            }
+            if (chromeHiddenForVoice) chromeHiddenForVoice = false;
+            restoreOverlayTouchability();
             splitPhase(SHOWN, 1f, 0L);
         }
     }
@@ -6449,6 +6486,12 @@ public final class NavBarService extends Service {
             if (touchable) sp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             else sp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
+        }
+        if (skinAttached && skin != null && skin.getLayoutParams() instanceof WindowManager.LayoutParams) {
+            WindowManager.LayoutParams sk = (WindowManager.LayoutParams) skin.getLayoutParams();
+            if (touchable) sk.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else sk.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(skin, sk); } catch (RuntimeException ignored) { }
         }
     }
 

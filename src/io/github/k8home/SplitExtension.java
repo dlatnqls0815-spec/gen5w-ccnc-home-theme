@@ -14,8 +14,13 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 
-/** Optional integration. Only read HMG's public registry, never edit the owner's switches. */
+/** Optional integration. Only read the selected engine's public registry, never edit the owner's switches. */
 final class SplitExtension extends BroadcastReceiver {
+    private static final String HMG = "/data/hmgapi";
+    private static final String NG = "/data/ngcore";
+    private static final int EMBEDDED = 128;
+    static boolean embedded() { return (mode & EMBEDDED) != 0; }
+
     private static final String THEME = "blackr-ccnc-theme-for-5w";
     private static final String WIDGETS = "custom-split-main";
     private static final ComponentName BAR = new ComponentName(
@@ -105,6 +110,7 @@ final class SplitExtension extends BroadcastReceiver {
 
     static void start(Context app) {
         SplitExtension receiver = new SplitExtension();
+        // Both engines use hmgapi.hook.Live and the same broadcast, including ngcore 1.0.0.
         app.registerReceiver(receiver, new IntentFilter("hmgapi.intent.action.STATE_CHANGED"));
         IntentFilter packages = new IntentFilter();
         packages.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -233,11 +239,10 @@ final class SplitExtension extends BroadcastReceiver {
         return new java.io.File("/system/bin/hmgapid").exists();
     }
 
-    private static boolean enabled(Context context, JSONObject mods, String id) {
+    private static boolean enabled(Context context, JSONObject mods, String id, JSONObject descriptor) {
         JSONObject mod = mods.optJSONObject(id);
         if (mod == null || !Boolean.TRUE.equals(mod.opt("enabled"))) return false;
         // The unmodified upstream packages share the IDs and settings activities.
-        JSONObject descriptor = read("/data/hmgapi/mods/" + id + "/mod.json");
         if (descriptor != null) {
             if (!id.equals(descriptor.optString("id")) || !descriptor.optString("name").startsWith("K8 ccNC ")) {
                 return false;
@@ -255,15 +260,21 @@ final class SplitExtension extends BroadcastReceiver {
         return mod != null && Boolean.TRUE.equals(mod.opt("enabled"));
     }
 
-    private static boolean isOther(String id) {
-        JSONObject descriptor = read("/data/hmgapi/mods/" + id + "/mod.json");
+    private static boolean isOther(JSONObject descriptor) {
         return descriptor != null && !descriptor.optString("name").startsWith("K8 ccNC ");
     }
 
     private static int detect(Context context) {
         boolean liveSpoke = CallPopupHost.splitModuleLive() || CallPopupHost.hookSeen() || CallPopupHost.osdGuardMask() != 0;
         if (liveSpoke && hooks != 1) hooks = 1;
-        JSONObject state = read("/data/hmgapi/public/state.json");
+        // Select one registry per read. A stale descriptor from the other engine must not win.
+        boolean hmg = hasHmgApiInstalled();
+        boolean ng = !hmg && new java.io.File(NG + "/lib/libdvm_ngcore.so").isFile();
+        return (ng ? EMBEDDED : 0) | detectRegistry(context, ng ? NG : HMG, hmg || ng, liveSpoke);
+    }
+
+    private static int detectRegistry(Context context, String root, boolean installed, boolean liveSpoke) {
+        JSONObject state = read(root + "/public/state.json");
         JSONObject mods = state == null ? null : state.optJSONObject("mods");
         if (mods == null) {
             // 1.0.181: state.json 이 아직 없어도 우리 분할 모듈이 직접 통신 중이고 CustomSplit-k8 이 살아 있으면 HMG 분할을 활성화한다.
@@ -271,7 +282,7 @@ final class SplitExtension extends BroadcastReceiver {
                 return moduleScreen(context) ? 2 : OTHER_SCREEN;
             }
             // HMG-API 바이너리는 설치돼 있는데 state.json 이 없거나 데몬이 중지(stop)된 경우 원인을 설정에 알린다.
-            if (hasHmgApiInstalled() && moduleScreen(context)) {
+            if (installed && moduleScreen(context)) {
                 return HOOKS_OFF;
             }
             return 0;
@@ -279,15 +290,16 @@ final class SplitExtension extends BroadcastReceiver {
         int found = 0;
         // 에뮬레이터에는 HMG-API 를 올릴 수 없다 → 시험용 state.json 의 emu_hooks 로 "켜진 차"를 흉내 낸다.
         boolean emuOn = state.optBoolean("emu_hooks") && NavBarService.isEmulator();
-        if (available(context, BAR) && enabled(context, mods, THEME)) found |= 1;
+        if (available(context, BAR) && enabled(context, mods, THEME, read(root + "/mods/" + THEME + "/mod.json"))) found |= 1;
         boolean panelAvail = available(context, PANEL);
-        boolean panelModOn = enabled(context, mods, WIDGETS);
+        JSONObject widget = mods.has(WIDGETS) ? read(root + "/mods/" + WIDGETS + "/mod.json") : null;
+        boolean panelModOn = enabled(context, mods, WIDGETS, widget);
         if (panelAvail && panelModOn) found |= 2;
-        else if (isOn(mods, WIDGETS) && isOther(WIDGETS)) found |= OTHER_MODULE;
+        else if (isOn(mods, WIDGETS) && isOther(widget)) found |= OTHER_MODULE;
         // 1.0.159: 위젯이 빠진 채 테마 분할만 나오는데 이유를 알 수 없었다. 훅이 켜진 차에서만 알린다(꺼진 차·HMG 를 안 쓰는 차는 해당 없음).
         else if ((hooks == 1 || emuOn) && !mods.has(WIDGETS) && moduleScreen(context)) found |= NO_MODULE;
         // 1.0.181: 모듈은 설치돼 있으나 꺼져 있거나 CustomSplit 앱이 미설치/비활성화되어 예전 테마 분할로 빠진 경우 원인을 알린다.
-        else if ((hooks == 1 || emuOn) && mods.has(WIDGETS) && !isOther(WIDGETS) && moduleScreen(context)) found |= APP_OR_MOD_OFF;
+        else if ((hooks == 1 || emuOn) && mods.has(WIDGETS) && !isOther(widget) && moduleScreen(context)) found |= APP_OR_MOD_OFF;
         boolean off = hooks == -1 && !emuOn && !liveSpoke;
         if (off && (found & 3) != 0) found = (found & 2) != 0 ? HOOKS_OFF : 0;
         // 1.0.152: 분할 모듈은 1920x720·240dpi 에서만 위젯을 올린다(tools/k8_split/overlay.py 의 PanelHeightLease).
