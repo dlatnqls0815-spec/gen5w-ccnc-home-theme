@@ -12,6 +12,7 @@
 - 진단 로그 목록(`BlackBox.TAGS`)에 `K8BridgeSplitHost`·`MediaBridge` 가 빠져 음악 기록이 차 로그에 안 남던 것, 스페인어 번역 2개 추가.
 - PC 시험 5개(cover_store·projection_popup·tire_pressure·v179·v181)가 `R` 을 못 찾아 컴파일 실패하던 것: `tools/fake_r.py`.
 - 새 시험: `tools/emu_bridge_stress.py`(전체 화면), `tools/emu_bridge_split.py`(자체 분할). 에뮬레이터에 옛 단독 앱 `io.github.k8mediabridge` 가 있으면 서비스가 안 켜지니 먼저 지울 것.
+- **`tools/emu_osd_peek.py` 는 배경에 초록(표지·배경 그림)이 있으면 순정 팝업을 세지 않았음**(초록이 있는 장은 빨강 판정을 건너뜀 → 거짓 "순정 0장"). 이제 단색 화면을 먼저 띄우고 배경에 색이 있으면 멈춤. 30번을 한 번에 재면 4.4 의 256KB 기록에서 첫 카드 줄이 밀려 "카드 0" 으로 보이던 것도 15번씩 나눠 잼. 고친 도구로 1.0.91 소스: 에르고·공기청정 각 30회, 교대 30회 순정 0장, 모듈을 끄면 순정이 잡힘.
 - **못 본 것**: 블루투스→와이파이로 길이 바뀌는 순간(가짜 블루투스가 없음. 받던 요청을 새 길로 다시 보내는 코드는 `CarBridgeService.select` 에 있음).
 
 ## 1.0.230 (versionCode 459 · 분할 1.0.91 유지) HMG 분할 가사 민트색 → 흰색 강조 (2026-12-30, 미커밋, 에뮬레이터 확인, 실차 미확인)

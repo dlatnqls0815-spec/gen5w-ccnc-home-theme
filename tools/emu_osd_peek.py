@@ -67,7 +67,11 @@ def popups(group, n, hold, gap):
 
 def report(name, group, n, hold=500, gap=GAP, cards=None, leak=False, other=False, on=None, end=0, built=None):
     """cards = banners per group, leak = the stock popup must be back, other = another stock popup must be seen."""
-    rows, cam = popups(group, n, hold, gap)
+    # 15 at a time: Android 4.4 keeps 256KB of log, 30 popups push out the first card's lines ("카드 0")
+    rows, cam = [], dict(frames=0, red=0, green=0, gap=0)
+    for i in range(0, n, 15):
+        r, c = popups(group, min(15, n - i), hold, gap); rows += r
+        cam = {k: max(cam[k], c[k]) if k == 'gap' else cam[k] + c[k] for k in cam}
     why = []
     if len(rows) != n: why.append('빠진 결과')
     if leak != (cam['red'] > 0): why.append('화면')
@@ -138,6 +142,14 @@ def part_soft(n):
     report('가속 없이 다른 안내', 'other', 2, cards=0, other=True, on=1)
     start()
 
+def backdrop():
+    """A plain screen behind the popups: a green cover or wallpaper there counts as "another popup" and HIDES the red count."""
+    adb('shell', 'am', 'start', '-a', 'android.settings.SETTINGS'); time.sleep(3)
+    seen = adb('shell', 'CLASSPATH=/data/local/tmp/peekcam.jar app_process / PeekCam 2')
+    m = re.search(r'CAM done frames=(\d+) red=(\d+) green=(\d+)', seen)
+    if not m or int(m.group(1)) < 5 or int(m.group(2)) or int(m.group(3)):
+        raise SystemExit('배경에 빨강·초록이 있어 판정할 수 없습니다: ' + seen[-200:])
+
 def main():
     global SERIAL
     ap = argparse.ArgumentParser()
@@ -149,7 +161,7 @@ def main():
     if not SERIAL.startswith('emulator-'): raise SystemExit('emulator only')
     camera()
     if 'Success' not in adb('install', '-r', a.lab): raise SystemExit('install failed')
-    start()
+    backdrop(); start()
     for name, f in parts.items():
         if a.part == 'all' or name in a.part.split(','): f(a.repeat)
     if BAD: raise SystemExit('EMU_OSD_PEEK_FAILED ' + ', '.join(BAD))
