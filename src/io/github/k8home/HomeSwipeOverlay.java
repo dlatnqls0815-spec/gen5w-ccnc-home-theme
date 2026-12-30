@@ -799,8 +799,10 @@ final class HomeSwipeOverlay {
                 return true;
             }
 
-            // 바뀐 뒤 아직 못 찍었으면 지금 찍는다(옛 시각·곡명으로 잠깐 돌아가지 않게).
-            if ((dirtyPages.contains(currentPage) || ("home".equals(currentPage) && homeStale))
+            // 바뀐 뒤 아직 못 찍었으면 지금 찍는다(옛 곡명·내용으로 잠깐 돌아가지 않게).
+            // 1.0.247: 시계 분만 바뀐 경우(homeStale && !homeContentStale)는 ACTION_DOWN 251ms 멈춤을 막는다
+            // (홈↔앱스 SwipeView 는 상단바를 덮지 않으며, 대기 화면 진입은 도착 직후 라이브 시계로 블렌드).
+            if ((dirtyPages.contains(currentPage) || ("home".equals(currentPage) && homeContentStale))
                     && getValidBitmap(currentPage) != null) capturePageNow(currentPage);
             // 준비 전에 손을 댔다: 이번은 웹이 넘기더라도 돌아올 때는 부드럽게 넘어가도록 떠나는 쪽을 찍어 둔다.
             else if (getValidBitmap(currentPage) == null && inkDrawn()) capturePageNow(currentPage);
@@ -1077,7 +1079,8 @@ final class HomeSwipeOverlay {
         for (int i = Math.min(from, to); i <= Math.max(from, to); i++) if (getValidBitmap(pages.get(i)) == null) return false;
         if (!running) {
             // 옆 쪽을 찍던 중이면 웹에는 아직 그 쪽이 떠 있다: 지금 찍으면 홈 자리에 앱 목록이 남는다.
-            if (!wasPeeking && (dirtyPages.contains(currentPage) || ("home".equals(currentPage) && homeStale))) capturePageNow(currentPage);
+            boolean needHomeCap = "home".equals(currentPage) && (homeContentStale || (STANDBY.equals(page) && homeStale));
+            if (!wasPeeking && (dirtyPages.contains(currentPage) || needHomeCap)) capturePageNow(currentPage);
             Bitmap cur = getValidBitmap(currentPage);
             if (cur == null) return false;
             if ("home".equals(currentPage)) blitLiveMap2dInto(cur);
@@ -1523,6 +1526,15 @@ final class HomeSwipeOverlay {
         }
     }
 
+    /** 1.0.247: 상세 화면 진입 덮개(DetailTransitionCover)가 재사용할 수 있는 깨끗한 현재 덱 페이지 비트맵. */
+    Bitmap cachedBitmapForDetail(String fromPage) {
+        if (fromPage == null || fromPage.isEmpty() || !fromPage.equals(currentPage)) return null;
+        if (isActive() || peeking || lingering || webSliding()) return null;
+        if (dirtyPages.contains(fromPage)) return null;
+        if ("home".equals(fromPage) && homeStale) return null;
+        return getValidBitmap(fromPage);
+    }
+
     /** 원색으로 먼저 그려 보는 자리. 상세 화면 전환 덮개도 같은 자리를 빌려 쓴다(메모리를 더 잡지 않게). */
     Bitmap scratch(int w, int h) {
         if (scratch == null || scratch.isRecycled() || scratch.getWidth() != w || scratch.getHeight() != h) {
@@ -1569,8 +1581,8 @@ final class HomeSwipeOverlay {
             if (lingering) { ui.postDelayed(this, 120L); return; }
             if (host.isTouching() || webSliding()) { ui.postDelayed(this, 200L); return; }
             if (!host.isPageReady()) { ui.postDelayed(this, 40L); return; }
-            if (waitInk(this)) return;
             if (host.bootCoverBusy(held || heldTo >= 0)) { ui.postDelayed(this, 40L); return; }
+            if (waitInk(this)) return;
             // 화면 전체를 덮으므로 상단 시계까지 지금 모습이어야 한다. 방금 깨끗하게 찍어 둔 그림이 있으면 재사용한다.
             Bitmap c = (!dirtyPages.contains(currentPage) && !("home".equals(currentPage) && homeStale))
                 ? getValidBitmap(currentPage) : null;

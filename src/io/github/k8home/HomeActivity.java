@@ -1617,6 +1617,9 @@ public class HomeActivity extends Activity {
             @Override public WebView webView() { return web; }
             @Override public FrameLayout mapSlotView() { return mapSlot; }
             @Override public android.graphics.Bitmap scratch(int w, int h) { return homeSwipe.scratch(w, h); }
+            @Override public android.graphics.Bitmap cachedDeckBitmap(String fromPage) {
+                return homeSwipe == null ? null : homeSwipe.cachedBitmapForDetail(fromPage);
+            }
             @Override public View callBanner() {
                 return homeCallBanner != null && homeCallBanner.getVisibility() == View.VISIBLE ? homeCallBanner : null;
             }
@@ -4605,7 +4608,7 @@ public class HomeActivity extends Activity {
                     if (homeSwipe != null && homeSwipe.isActive()) homeSwipe.onSafetyCutoff();
                     if (map2dView != null) map2dView.setSwipePaused(true);
                     if (detailCover != null) {
-                        detailCover.prepare(nextPage, seq);
+                        detailCover.prepare(webPage, nextPage, seq);
                     } else if (pageReady && web != null) {
                         web.evaluateJavascript(
                             "window.K8Home && K8Home.commitDetailTransition && K8Home.commitDetailTransition("

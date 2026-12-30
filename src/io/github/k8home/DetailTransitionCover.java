@@ -37,6 +37,8 @@ final class DetailTransitionCover {
         View callBanner();
         /** 원색으로 먼저 그려 볼 자리. */
         Bitmap scratch(int w, int h);
+        /** 1.0.247: 홈·앱 목록 캐시 비트맵이 깨끗하면 상세 진입 캡처(250ms)를 건너뛰고 재사용한다. */
+        Bitmap cachedDeckBitmap(String fromPage);
         boolean isMap2dVisible();
         int mapAbsX();
         int mapAbsY();
@@ -78,7 +80,7 @@ final class DetailTransitionCover {
     }
 
     /** JS showPage() 직전에 호출: 현재 화면 1장을 덮고 뒤에서 즉시 교체하도록 커밋 신호를 보낸다. */
-    void prepare(final String nextPage, final int reqSeq) {
+    void prepare(final String fromPage, final String nextPage, final int reqSeq) {
         stopAll("reprepare");
         seq = reqSeq;
         targetIsHome = "home".equals(nextPage);
@@ -87,7 +89,7 @@ final class DetailTransitionCover {
             host.onDetailCommitJs(nextPage, reqSeq);
             return;
         }
-        if (!captureFullScreen(w)) {
+        if (!captureFullScreen(w, fromPage)) {
             host.onDetailCommitJs(nextPage, reqSeq);
             return;
         }
@@ -240,7 +242,7 @@ final class DetailTransitionCover {
         hideCover();
     }
 
-    private boolean captureFullScreen(WebView w) {
+    private boolean captureFullScreen(WebView w, String fromPage) {
         int bw = w.getWidth();
         int bh = w.getHeight();
         if (bw <= 64 || bh <= 64) return false;
@@ -255,6 +257,31 @@ final class DetailTransitionCover {
         }
         long t0 = SystemClock.uptimeMillis();
         try {
+            Bitmap cached = !targetIsHome ? host.cachedDeckBitmap(fromPage) : null;
+            if (cached != null && !cached.isRecycled() && cached.getWidth() == bw && cached.getHeight() == bh) {
+                Canvas dst = new Canvas(snapBmp);
+                dst.drawBitmap(cached, 0f, 0f, null);
+                if ("home".equals(fromPage) && host.isMap2dVisible()) {
+                    FrameLayout slot = host.mapSlotView();
+                    if (slot != null && slot.getVisibility() == View.VISIBLE && slot.getWidth() > 0 && slot.getHeight() > 0) {
+                        dst.save();
+                        dst.translate(host.mapAbsX(), host.mapAbsY());
+                        dst.clipRect(0, 0, slot.getWidth(), slot.getHeight());
+                        slot.draw(dst);
+                        dst.restore();
+                    }
+                }
+                View banner = host.callBanner();
+                if (banner != null && banner.getWidth() > 0) {
+                    dst.save();
+                    dst.translate(banner.getLeft(), banner.getTop());
+                    banner.draw(dst);
+                    dst.restore();
+                }
+                long dt = SystemClock.uptimeMillis() - t0;
+                Log.i(TAG, "detailCover cap ms=" + dt + " size=" + bw + "x" + bh + " toHome=false cached=true");
+                return true;
+            }
             // 바로 565 로 그리면 색이 깎여 들어가는 순간 화면이 어두워지고 배경이 초록빛이 됐다 → 원색으로 그린 뒤 디더링해 옮긴다.
             Bitmap full = host.scratch(bw, bh);
             Canvas c = new Canvas(full);
@@ -279,7 +306,7 @@ final class DetailTransitionCover {
             }
             new Canvas(snapBmp).drawBitmap(full, 0f, 0f, ditherPaint);
             long dt = SystemClock.uptimeMillis() - t0;
-            Log.i(TAG, "detailCover cap ms=" + dt + " size=" + bw + "x" + bh + " toHome=" + targetIsHome);
+            Log.i(TAG, "detailCover cap ms=" + dt + " size=" + bw + "x" + bh + " toHome=" + targetIsHome + " cached=false");
             return true;
         } catch (RuntimeException | OutOfMemoryError e) {
             Log.w(TAG, "detailCover cap failed: " + e);
@@ -353,6 +380,8 @@ final class DetailTransitionCover {
             paint.setFilterBitmap(false);
             paint.setDither(false);
         }
+
+        @Override public boolean hasOverlappingRendering() { return false; }
 
         @Override protected void onDraw(Canvas canvas) {
             if (snapBmp != null && !snapBmp.isRecycled()) {

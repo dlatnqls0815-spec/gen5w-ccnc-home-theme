@@ -4836,6 +4836,7 @@ public final class NavBarService extends Service {
             int latestNight = route.snapshot().night;
             if (latestNight == 0 || latestNight == 1) barNight = latestNight;
         }
+        boolean waitExternalSplit = !ownSplitPanel() && (cachedSplit || wantRail);
         resumingStandby = true;
         try {
             if (wantOwnSplit && splitPanel != null && !freshlyAddedSplit) {
@@ -4859,15 +4860,15 @@ public final class NavBarService extends Service {
                 railOwnsEdge = ownSplitPanel();
                 startClimateRailFeed();
             }
-            if (!ownSplitPanel() || freshlyAddedSplit) entryFadePending = true;
+            if (waitExternalSplit || freshlyAddedSplit) entryFadePending = true;
             syncNavBarSideClimate(false);
         } finally {
             resumingStandby = false;
         }
 
-        // 3) 동시 표시: ownSplitPanel(기존 마운트 완료)은 1프레임에 4개 창을 한 번에 켜고,
-        // HMG 분할 모듈(!ownSplitPanel)이나 신규 분할 부착은 기존 PREPARE→ENTER 동기화를 유지한다.
-        if (!ownSplitPanel() || freshlyAddedSplit) {
+        // 3) 동시 표시: ownSplitPanel 또는 분할 OFF(!cachedSplit && !wantRail)는 1프레임에 즉시 복원하고,
+        // HMG/내장 분할이 켜진 경우(waitExternalSplit)나 신규 분할 부착만 기존 PREPARE→ENTER 동기화를 유지한다.
+        if (waitExternalSplit || freshlyAddedSplit) {
             splitPhase(PREPARE, 0f, 0L);
             handler.postDelayed(entryFadeFailsafe, pageReady ? 45L : 220L);
         } else {

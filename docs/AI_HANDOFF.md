@@ -1,5 +1,27 @@
 # K8 Gen5W 홈
 
+## 1.0.247 (versionCode 476) 상세 화면 전환 캐시 재사용(6~21ms)·시계 분 갱신 터치 멈춤 제거·부팅 `inkWait` 경합 완화 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`k8emu` `1.0.246` 실측)**:
+  1. **상세 화면 진입 시 매번 `248~297ms` UI 스레드 멈춤 및 JS 280ms 폴백 경합**: `DetailTransitionCover`가 홈·앱 목록(`home`/`apps1`)에서 설정·미디어로 진입할 때마다 `HomeSwipeOverlay`에 이미 캐시된 깨끗한 `1920x720 RGB_565` 비트맵을 두고도 매번 `w.draw()` + `ARGB_8888 → RGB_565` 디더링을 다시 수행했다(`248~297ms`). `index.html`의 `nativeDetailFallbackTimer`(280ms)보다 길어져 커밋 경합도 발생했고, `CoverView`가 `hasOverlappingRendering()`을 오버라이드하지 않아 KitKat HWUI가 페이드 프레임마다 5.5MB 오프스크린 레이어를 생성했다.
+  2. **홈 시계 분 갱신 직후 첫 터치(`ACTION_DOWN`) `251ms` 멈춤(`vx=0`)**: 매분 `invalidateCache("clock")`가 `homeStale=true`를 세우고 홈에서는 갱신하지 않아, 다음 스와이프 `ACTION_DOWN`에서 전체 홈을 동기 재캡처(`251ms`)하며 플릭 속도(`vx=0`)가 소실됐다.
+  3. **콜드 부팅 `bootPrewarmTask`의 `waitInk` 선행 폴링**: `bootCoverBusy`보다 `waitInk()`를 먼저 호출해 2D 지도 첫 프레임 대기 중 소프트웨어 `w.draw(inkProbe)`를 14~17회 반복 호출했고, 부팅 중 터치 해제도 `waitInk` 뒤에 밀렸다.
+  4. **분할 OFF 웜 스탠바이 불필요 지연**: 내장 엔진/HMG 분할(`!ownSplitPanel()`) 환경에서 분할이 꺼져 있을 때도(`!cachedSplit && !wantRail`) `PREPARE` + 45ms + 110ms 페이드를 거쳤다.
+- **수정 (`DetailTransitionCover.java`, `HomeSwipeOverlay.java`, `HomeActivity.java`, `NavBarService.java`, `assets/index.html`, `AndroidManifest.xml` `1.0.247`/`476`)**:
+  - `HomeSwipeOverlay.cachedBitmapForDetail(fromPage)` 추가 및 `DetailTransitionCover.captureFullScreen()`에서 깨끗한 덱 캐시 재사용(`home`은 라이브 2D 지도·통화 배너만 합성), `CoverView.hasOverlappingRendering() = false`, `index.html` `nativeDetailFallbackTimer` `280ms → 420ms`.
+  - `HomeSwipeOverlay.onTouchEvent(ACTION_DOWN)`에서 시계 분만 바뀐 `homeStale && !homeContentStale` 동기 캡처 제거(`slideTo`도 대기 화면 진입 외 동일 적용).
+  - `HomeSwipeOverlay.bootPrewarmTask`에서 `host.bootCoverBusy(...)`를 `waitInk(this)`보다 먼저 검사.
+  - `NavBarService.resumeFromStandby()`에서 분할 OFF(`!cachedSplit && !wantRail`) 시 1프레임 즉시 복원(`showMountedOverlaysImmediate`).
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check` 0곳, `test_static_safety.py` 114파일 0위반, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `bar_guard.cjs` 32화면 일치, `build/k8home-1.0.247.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 전후 비교(`1.0.246` → `1.0.247`):
+    - 앱 목록 → 설정 `detailCover cap`: `248ms` → **`6ms` (`cached=true`, 41배 단축)**.
+    - 홈 → 미디어 허브 `detailCover cap` (라이브 2D 지도 합성 포함): `265ms` → **`21ms` (`cached=true`, 12.6배 단축)**.
+    - 홈 분 갱신 직후 `ACTION_DOWN` 멈춤: `251ms (vx=0)` → **`0ms (vx=6111)`**.
+    - 콜드 부팅 `inkWait` / `web ready→reveal`: `14~17회 / web=1972~2264ms` → **`11회 / web=1495ms`**, `apps2` 캡처 `988ms (Skipped 64 frames)` → **`232ms (Skipped 0)`**.
+    - 내비↔홈 왕복 회귀: `home back ->bar off 259ms`, `K8Split quick hide` 시차 `90ms`, `home handoff timeout 0건`, `k8home` 스킵 프레임 `0건`, 퀵/공조 시트·공조바 `WAM` 터치 정상.
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행, 분할 OFF 실토글 왕복 실측, 상세→홈 복귀(`toHome=true`) 캡처 시간(`274ms`) 추가 단축, 콜드 부팅 `BootCover` 잔여 `inkWait=11` 및 `apps3` 470ms, `NGCORE` PID 1395 측 스킵 프레임, Wi-Fi 오디오 시 우하단 미디어 칸 `Off` 표기. `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.246 (versionCode 475) 내비↔홈 전환 지연·스킵 프레임 제거 및 부팅·복귀 덱 캐시 중복 캡처 정리 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`k8emu` `1.0.245` 실측)**:
