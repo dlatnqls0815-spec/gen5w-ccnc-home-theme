@@ -26,6 +26,9 @@ public final class FlipTest {
     static final BlockingQueue<WifiOffer> offers = new LinkedBlockingQueue<WifiOffer>();
     static final Random rnd = new Random(7);
     static volatile String lastError = "";
+    static boolean old;
+    static final ConcurrentMap<String, Boolean> tickets = new ConcurrentHashMap<String, Boolean>();
+    static final AtomicInteger again = new AtomicInteger();
 
     static void count(ConcurrentMap<String, AtomicInteger> m, String k) { m.putIfAbsent(k, new AtomicInteger()); m.get(k).incrementAndGet(); }
 
@@ -38,7 +41,12 @@ public final class FlipTest {
                 while ((f = readFrame(s.getInputStream())) != null) {
                     final Frame q = f;
                     if (f.type == TYPE_WIFI_OFFER) offers.add(WifiOffer.fromJson(f.payloadString()));
-                    if (f.type == TYPE_PLAY_ITEM) count(played, String.valueOf(PlayItem.fromJson(f.payloadString()).mediaId));
+                    if (f.type == TYPE_PLAY_ITEM) {
+                        PlayItem p = PlayItem.fromJson(f.payloadString());
+                        // 0.9.18 부터의 휴대폰처럼 같은 번호표는 한 번만 튼다. old 면 예전 휴대폰(번호표 모름, 온 대로 다 튼다).
+                        if (!old && !p.once.isEmpty() && tickets.putIfAbsent(p.once, true) != null) again.incrementAndGet();
+                        else count(played, p.mediaId);
+                    }
                     final Frame a;
                     if (f.type == TYPE_PING) a = new Frame(TYPE_PONG, f.reqId, null);
                     else if (f.type == TYPE_BROWSE_REQ) {
@@ -65,6 +73,7 @@ public final class FlipTest {
 
     public static void main(String[] args) throws Exception {
         final int rounds = args.length > 0 ? Integer.parseInt(args[0]) : 40;
+        old = args.length > 1 && args[1].equals("old");
         Looper.prepareMainLooper();
         CarBridgeService.wifiRetryMs = 150L;
         final CarBridgeService service = new CarBridgeService(new CarBridgeService.WifiListenerFactory() {
@@ -100,6 +109,8 @@ public final class FlipTest {
         pool.execute(new Runnable() { public void run() {
             try { service.serveBluetooth(car, car.getInputStream(), car.getOutputStream(), "AA"); car.close(); } catch (IOException gone) { }
         } });
+        writeFrame(phone.getOutputStream(), Frame.ofJson(TYPE_HELLO, 0, new Hello("phone", "시험", VERSION,
+            old ? CAP_BROWSE : CAP_BROWSE | CAP_PLAY_ONCE, "1").toJson()));
         phone(phone);
         return phone;
     }
@@ -147,7 +158,7 @@ public final class FlipTest {
         for (AtomicInteger v : played.values()) if (v.get() != 1) playTwice++;
         System.out.println("전환 " + (toWifi + toBt) + "번(와이파이로 " + toWifi + ", 블루투스로 " + toBt + ", 예비로 복귀 " + spare + ")");
         System.out.println("목록 " + pages.size() + "/" + want + " 도착, 두 번 온 것 " + twice + ", 실패 안내 " + failed.get() + " " + lastError);
-        System.out.println("가사 " + words.size() + "/" + want + ", 재생 명령 " + played.size() + "/" + want + "개 도착, 두 번 간 것 " + playTwice);
+        System.out.println("가사 " + words.size() + "/" + want + ", 재생 명령 " + played.size() + "/" + want + "개 도착, 두 번 틀어진 것 " + playTwice + ", 다시 와서 무시한 것 " + again);
         System.out.println("스레드 10번째 " + base + " → 끝 " + threads());
         boolean ok = pages.size() == want && twice == 0 && failed.get() == 0 && playTwice == 0 && words.size() == want && threads() <= base + 6;
         System.out.println(ok ? "FLIP_OK" : "FLIP_FAIL");

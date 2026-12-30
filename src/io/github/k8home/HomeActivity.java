@@ -653,6 +653,7 @@ public class HomeActivity extends Activity {
     private WebView web;
     private SharedPreferences shortcuts;
     private boolean pageReady;
+    private boolean pushedEarly;   // 이번에 연 페이지에 첫 값을 이미 넣었는지
     private static java.lang.ref.WeakReference<HomeActivity> widgetSource;
     static StockMedia widgetMedia() {
         HomeActivity home = widgetSource == null ? null : widgetSource.get();
@@ -702,7 +703,7 @@ public class HomeActivity extends Activity {
     // 첫 홈 화면이 준비된 뒤에만 다음 내비 진입용 WebView를 만든다.
     // 실제 내비 실행은 이 예약과 무관하게 NavBarService에서 바로 처리한다.
     private long barWarmupAfter;
-    private boolean touchingHome;
+    private volatile boolean touchingHome;
     private final Runnable warmBarWhenIdle = new Runnable() {
         @Override public void run() {
             if (!activityResumed || !pageReady || isDestroyed() || isFinishing()
@@ -1419,12 +1420,10 @@ public class HomeActivity extends Activity {
 
             @Override public void onPageFinished(WebView view, String url) {
                 if (PAGE.equals(url)) {
-                    pageReady = true;
                     barWarmupAfter = SystemClock.uptimeMillis() + 3200L;
                     scheduleBarWarmup();
-                    pushAllToPage();
-                    syncStockSplit();
-                    openPendingHome();
+                    if (pushedEarly) pushedEarly = false;
+                    else pushFirstValues();
                 }
             }
         });
@@ -1514,6 +1513,7 @@ public class HomeActivity extends Activity {
             }
             @Override public int mapAbsX() { return mapAbsX; }
             @Override public int mapAbsY() { return mapAbsY; }
+            @Override public boolean isPageReady() { return pageReady; }
             @Override public boolean isActivityActive() {
                 return activityResumed && hasWindowFocus() && !isFinishing() && !isDestroyed()
                         && (directCover == null || directCover.getVisibility() != View.VISIBLE);
@@ -3019,6 +3019,18 @@ public class HomeActivity extends Activity {
     private static String lastOverlayLanguage;
 
     /** 페이지가 뜰 때 보내는 현재 상태 묶음. "k8-resync" 동작(녹화 도구 tools/k8_replay.cjs)도 이것으로 다시 보낸다(읽기만). */
+    /**
+     * 페이지에 첫 값을 넣는다. '다 읽음'(onPageFinished)은 첫 화면을 다 그린 뒤에야 와서(가상 기기 0.6~0.9초 늦음) 화면을 두 번 통째로 그리고
+     * 넘김용 그림도 그만큼 늦었다 → 화면 코드가 준비되면(pageScriptsReady) 바로 넣고, 그 신호가 없을 때만 onPageFinished 에서 넣는다.
+     */
+    private void pushFirstValues() {
+        pageReady = true;
+        pushAllToPage();
+        web.evaluateJavascript("window.K8Home && K8Home.deckBoot && K8Home.deckBoot()", null);
+        syncStockSplit();
+        openPendingHome();
+    }
+
     private void pushAllToPage() {
         if (!pageReady) return;
         rendererPingAt = 0;
@@ -4333,6 +4345,31 @@ public class HomeActivity extends Activity {
             if (h != null) h.deckInk = n;
         }
 
+        /** 찍을 앱 목록 쪽의 확인 점 "웹 너비;x,y,색;…"(빈 글자 = 확인할 것 없음). deckPeekReady 바로 앞에 온다. */
+        @JavascriptInterface public void deckArt(String points) {
+            HomeSwipeOverlay h = homeSwipe;
+            if (h != null) h.deckArt = points == null ? "" : points;
+        }
+
+        /** 길게 누름 타이머가 울릴 때 손가락이 아직 웹에 닿아 있는지(넘김이 가져갔거나 뗐으면 false). */
+        @JavascriptInterface public boolean fingerDown() { return touchingHome; }
+
+        @JavascriptInterface public void pageScriptsReady() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed() || web == null) return;
+                    pushedEarly = true;
+                    pushFirstValues();
+                }
+            });
+        }
+        @JavascriptInterface public void deckBootReady() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isFinishing() && !isDestroyed() && homeSwipe != null) homeSwipe.onWebBootReady();
+                }
+            });
+        }
         @JavascriptInterface public void invalidateDeckCache(final String scope) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
