@@ -314,10 +314,13 @@ final class HomeSwipeOverlay {
             return;
         }
         dirtyPages.add(scope);
+        if ("home".equals(scope)) homeStale = homeContentStale = true;
+        if (host.bootCovering() && !bootPrewarmDone && scope.equals(currentPage)) {
+            return;
+        }
         if (canSwipe && !isActive() && host.isActivityActive() && scope.equals(currentPage)) {
-            scheduleCapture(currentPage, 200L, !bootPrewarmDone);
+            scheduleCapture(currentPage, bootPrewarmDone ? 650L : 200L, !bootPrewarmDone);
         } else if ("home".equals(scope)) {
-            homeStale = homeContentStale = true;
             scheduleHomeRefresh();
         }
     }
@@ -1362,9 +1365,10 @@ final class HomeSwipeOverlay {
             if (!pendingCapturePage.equals(currentPage)) return;
             if (lingering) { ui.postDelayed(this, 120L); return; }           // 원래 화면이 돌아오면 찍는다
             if (host.isTouching() || webSliding()) { ui.postDelayed(this, 120L); return; }   // 손을 떼고 웹이 멈추면 찍는다
+            if (host.bootCoverBusy(held || heldTo >= 0)) { ui.postDelayed(this, 80L); return; }
             if (waitInk(this)) return;
             if (capturePageNow(currentPage) && pendingStartBootPrewarm && !bootPrewarmDone) {
-                scheduleBootPrewarm(PREWARM_AFTER_MS);
+                scheduleBootPrewarm(host.bootCovering() ? 0L : PREWARM_AFTER_MS);
             }
         }
     };
@@ -1390,6 +1394,8 @@ final class HomeSwipeOverlay {
      */
     volatile int deckInk;
     private static final int INK_PX = 6, INK_TRIES = 20;
+    private final Rect inkSrc = new Rect(INK_PX + 2, 0, (INK_PX + 2) * 2, INK_PX + 2);
+    private final Rect inkDst = new Rect(0, 0, INK_PX + 2, INK_PX + 2);
     private Bitmap inkProbe;
     private int inkTries;
 
@@ -1447,6 +1453,10 @@ final class HomeSwipeOverlay {
             inkTries = 0;
             return false;
         }
+        if (inkTries == 1 || (inkTries & 3) == 0) {
+            WebView w = host.webView();
+            if (w != null) w.invalidate();
+        }
         ui.postDelayed(again, 60L);
         return true;
     }
@@ -1470,7 +1480,7 @@ final class HomeSwipeOverlay {
             Canvas c = new Canvas(scratch(capW, capH));
             c.drawColor(bgColor);
             w.draw(c);
-            if (deckInk != 0) c.drawBitmap(Bitmap.createBitmap(scratch, INK_PX + 2, 0, INK_PX + 2, INK_PX + 2), 0f, 0f, null);   // 표식은 옆 색으로 덮는다
+            if (deckInk != 0) c.drawBitmap(scratch, inkSrc, inkDst, null);   // 표식은 옆 색으로 덮는다
             new Canvas(bmp).drawBitmap(scratch, 0f, 0f, ditherPaint);
             if ("home".equals(page)) {
                 if (peeking) host.drawIdleMap(new Canvas(bmp), true);   // 다른 쪽에 있어 지도가 숨은 채 찍는다
@@ -1505,7 +1515,7 @@ final class HomeSwipeOverlay {
             Canvas c = new Canvas(b);
             c.drawColor(bgColor);
             w.draw(c);
-            if (deckInk != 0) c.drawBitmap(Bitmap.createBitmap(b, INK_PX + 2, 0, INK_PX + 2, INK_PX + 2), 0f, 0f, null);
+            if (deckInk != 0) c.drawBitmap(b, inkSrc, inkDst, null);
             return b;
         } catch (RuntimeException | OutOfMemoryError e) {
             Log.w(TAG, "boot capture failed: " + e);
@@ -1561,9 +1571,13 @@ final class HomeSwipeOverlay {
             if (!host.isPageReady()) { ui.postDelayed(this, 40L); return; }
             if (waitInk(this)) return;
             if (host.bootCoverBusy(held || heldTo >= 0)) { ui.postDelayed(this, 40L); return; }
-            // 화면 전체를 덮으므로 상단 시계까지 지금 모습이어야 한다.
-            if (!capturePageNow(currentPage)) return;
-            Bitmap c = cache.get(currentPage);
+            // 화면 전체를 덮으므로 상단 시계까지 지금 모습이어야 한다. 방금 깨끗하게 찍어 둔 그림이 있으면 재사용한다.
+            Bitmap c = (!dirtyPages.contains(currentPage) && !("home".equals(currentPage) && homeStale))
+                ? getValidBitmap(currentPage) : null;
+            if (c == null) {
+                if (!capturePageNow(currentPage)) return;
+                c = cache.get(currentPage);
+            }
             fillPeekQueue();
             if (peekQueue.isEmpty() || c == null) {
                 bootPrewarmDone = true;

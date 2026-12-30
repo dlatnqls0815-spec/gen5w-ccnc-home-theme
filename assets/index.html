@@ -17589,9 +17589,12 @@ button.detail-settings-row.switch-row .stock-row-note {
         && widthOf('K8UiSans, monospace', '500') !== widthOf('monospace', '500');
       if (!ok && tries++ < 100) { waited = true; window.setTimeout(tick, tries < 50 ? 50 : 250); return; }   // 켠 직후 2.5초는 촘촘히
       document.body.removeChild(probe);
-      if (waited) invalidateNativeDeckCache('all');
       uiFontReady = true;
-      announceDeckBoot();
+      if (deckBootAsked) {
+        announceDeckBoot();
+      } else if (waited) {
+        invalidateNativeDeckCache('all');
+      }
     })();
   })();
 

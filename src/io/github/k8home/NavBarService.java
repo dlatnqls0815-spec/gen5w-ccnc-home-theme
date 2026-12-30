@@ -1316,7 +1316,8 @@ public final class NavBarService extends Service {
         handler.removeCallbacks(standbyPauseWork);
         standbyMode = false;
         if (web == null) buildBar();
-        if (standbyMounted && !searching) {
+        if (standbyMounted && !searching && standbyWebPaused) {
+            standbyWebPaused = false;
             if (web != null) web.onResume();
             if (splitPanel != null) splitPanel.onResume();
         }
@@ -4274,29 +4275,46 @@ public final class NavBarService extends Service {
     private void applyOverlayAlpha(float alpha) {
         float a = Math.max(0f, Math.min(1f, alpha));
         if (windows == null) return;
-        if (web != null && rowParams != null && rowParams.alpha != a) {
-            rowParams.alpha = a;
-            try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
+        boolean wantTouch = a > 0f && !exitingToHome && !chromeHiddenForVoice && attached;
+        if (web != null && rowParams != null) {
+            boolean clearNt = wantTouch && !guideBusy && !pickBusy
+                && (rowParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
+            if (rowParams.alpha != a || clearNt) {
+                rowParams.alpha = a;
+                if (clearNt) rowParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windows.updateViewLayout(web, rowParams); } catch (RuntimeException ignored) { }
+            }
         }
         if (splitPanel != null && sheet == null && splitPanel.getLayoutParams() instanceof WindowManager.LayoutParams) {
             WindowManager.LayoutParams sp = (WindowManager.LayoutParams) splitPanel.getLayoutParams();
-            if (sp.alpha != a) {
+            boolean clearNt = wantTouch && (sp.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
+            if (sp.alpha != a || clearNt) {
                 sp.alpha = a;
+                if (clearNt) sp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                 try { windows.updateViewLayout(splitPanel, sp); } catch (RuntimeException ignored) { }
             }
         }
         if (skinAttached && skin != null && skin.getLayoutParams() instanceof WindowManager.LayoutParams) {
             WindowManager.LayoutParams sk = (WindowManager.LayoutParams) skin.getLayoutParams();
-            if (sk.alpha != a) {
+            boolean clearNt = wantTouch && (sk.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
+            if (sk.alpha != a || clearNt) {
                 sk.alpha = a;
+                if (clearNt) sk.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                 try { windows.updateViewLayout(skin, sk); } catch (RuntimeException ignored) { }
             }
         }
-        if (climateRailHost != null && climateRailParams != null && climateRailParams.alpha != a) {
-            climateRailParams.alpha = a;
-            try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+        if (climateRailHost != null && climateRailParams != null) {
+            boolean clearNt = wantTouch && (climateRailParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
+            if (climateRailParams.alpha != a || clearNt) {
+                climateRailParams.alpha = a;
+                if (clearNt) climateRailParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windows.updateViewLayout(climateRailHost, climateRailParams); } catch (RuntimeException ignored) { }
+            }
         }
         if (externalSplit != null && sheet == null && !chromeHiddenForVoice) {
+            if (wantTouch && splitPanel != null && externalSplit.isShowing() && !externalSplitWarm) {
+                externalSplit.setHidden(false);
+            }
             externalSplit.setAlpha(a);
         }
     }
@@ -4331,7 +4349,10 @@ public final class NavBarService extends Service {
             else if (exitRunning) {
                 exitRunning = false;
                 endSession();
-            } else entryRunning = false;
+            } else {
+                entryRunning = false;
+                restoreOverlayTouchability();
+            }
         }
     };
 
@@ -4356,7 +4377,6 @@ public final class NavBarService extends Service {
         if (!entryFadePending || sessionEnded || exitingToHome || !attached) return;
         entryFadePending = false;
         handler.removeCallbacks(entryFadeFailsafe);
-        restoreOverlayTouchability();
         startNavFade(false, ENTRY_FADE_MS);
     }
 
@@ -4763,8 +4783,11 @@ public final class NavBarService extends Service {
             && panel == null && sheet == null && !searchSuspended && !callEndGrace && !callActive;
         boolean wantRail = sideClimateRailOn() && isSplitOpenForRail();
 
-        web.onResume();
-        if (splitPanel != null) splitPanel.onResume();
+        if (standbyWebPaused) {
+            standbyWebPaused = false;
+            web.onResume();
+            if (splitPanel != null) splitPanel.onResume();
+        }
         attached = true;
         rowHigh = true;
         OverlayCoordinator.onWindowAttached(OverlayCoordinator.P4_CHROME_BAR);
@@ -4857,7 +4880,6 @@ public final class NavBarService extends Service {
             + " bridge=" + (externalSplit != null && externalSplit.isShowing() && !externalSplitWarm)
             + " rail=" + (climateRailHost != null));
         naviMenuOpenedAt = 0;
-        UsbMusicClient.get(this).setClientActive("navbar", true, "usb".equals(media.source));
         if (!cachedSplit && ownSplitPanel()) setStockHandleHidden(true);
         if (cachedSplit && ownSplitPanel() && splitPanel != null && !callActive) syncSplitButton(true);
         showPick("");
@@ -4866,7 +4888,14 @@ public final class NavBarService extends Service {
         pushRoute();
         pushMedia();
         pushCover();
-        sendBroadcast(new Intent(StockMedia.REQUEST));
+        final int resumeSeq = sessionSeq;
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (sessionEnded || !attached || resumeSeq != sessionSeq) return;
+                UsbMusicClient.get(NavBarService.this).setClientActive("navbar", true, "usb".equals(media.source));
+                sendBroadcast(new Intent(StockMedia.REQUEST));
+            }
+        }, 48L);
         return true;
     }
 
@@ -4992,6 +5021,7 @@ public final class NavBarService extends Service {
 
     private boolean standbyMode;
     private boolean standbyMounted;
+    private boolean standbyWebPaused;
     private boolean resumingStandby;
     private boolean splitInstantReveal;
     private final Runnable standbyStopTask = new Runnable() {
@@ -5032,6 +5062,7 @@ public final class NavBarService extends Service {
                 railOwnsEdge = false;
                 queueStockButtons();
             }
+            standbyWebPaused = true;
             if (splitPanel != null) {
                 splitPanel.evaluateJavascript("window.K8Split && K8Split.standbyPause && K8Split.standbyPause()", null);
                 splitPanel.onPause();
@@ -5075,12 +5106,13 @@ public final class NavBarService extends Service {
         }
         attached = false;
         standbyMounted = true;
+        standbyWebPaused = false;
         splitPhase(OFF, 0f, 0L);
         cancelEntryFade();
         cancelPendingShrink();
         chromeHiddenForVoice = false;
         hideAllMountedOverlaysImmediate();
-        handler.post(standbyPauseWork);
+        handler.postDelayed(standbyPauseWork, 60L);
         handler.postDelayed(standbyStopTask, STANDBY_STOP_MS);
     }
 

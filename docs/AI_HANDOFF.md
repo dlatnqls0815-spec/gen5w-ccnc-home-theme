@@ -1,5 +1,24 @@
 # K8 Gen5W 홈
 
+## 1.0.246 (versionCode 475) 내비↔홈 전환 지연·스킵 프레임 제거 및 부팅·복귀 덱 캐시 중복 캡처 정리 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`k8emu` `1.0.245` 실측)**:
+  1. **내비 → 홈 하단바·공조바 지연 해제 (`->bar off 834~899ms`, `Skipped 42 frames`, `home handoff timeout`)**: `HomeActivity.onResume()`가 핸드오프 대기 중(`waitingHandoffDraw=true`)에도 `runDeferredResumeSync`/`startDeferredHomeServices` 폴백을 `140/180ms`로 걸어, 첫 프레임(`onDraw`) 직전·도중에 15개 순정 서비스 시작·동기화가 메인 스레드를 점유했다. 결과적으로 `K8Split`은 `+78~163ms`에 먼저 사라지는데 `K8HomeNavBar`·`K8HomeClimateRail`만 `0.6~1.2초` 홈 위에 남아 따로 꺼져 보였다.
+  2. **홈 → 내비 웜 스탠바이 복원 중 메인 스레드 경합**: `HomeActivity.onPause()` 직후 `pauseMapSnap`(69ms)·`postPauseCleanup`이 즉시 실행되고, `NavBarService`도 `OPENED_MAP`과 `resumeFromStandby()`에서 `web.onResume()`을 중복 호출하며 `startEntryFadeIn()`이 `restoreOverlayTouchability()` + `startNavFade()`로 `updateViewLayout` IPC를 이중 발행했다.
+  3. **콜드 부팅·복귀 직후 `deckCache cap page=home` 3회 중복 캡처(580ms)**: `BootCover`가 덮인 상태에서 `captureTask`가 조기 실행되고 `watchUiFont()`가 `invalidateNativeDeckCache('all')` + `announceDeckBoot()`로 `markDeckInk()`를 이중 호출했으며, `bootPrewarmTask`가 깨끗한 `home` 캐시를 재사용하지 않고 다시 캡처했다.
+- **수정 (`HomeActivity.java`, `NavBarService.java`, `HomeSwipeOverlay.java`, `assets/index.html`, `AndroidManifest.xml` `1.0.246`/`475`)**:
+  - `HomeActivity.onResume()`: 핸드오프 대기 시 비시각 서비스 폴백을 `1250/1320ms`로 이동하고, `homeDrawn`에서 `completeHomeHandoff(0L)` 직후 `48/110ms` 여유를 두고 단계 재개. `onPause()`의 `pauseMapSnap`(180ms)·`postPauseCleanup`(220ms)을 전환 직후로 지연(`onResume()`에서 취소).
+  - `NavBarService`: `enterWarmStandby()`의 `standbyPauseWork`를 `60ms` 뒤로 미뤄 숨김 프레임 커밋과 분리, `standbyWebPaused` 플래그로 `web.onResume()` 중복 호출 차단, `applyOverlayAlpha()`가 페이드인 첫 프레임에서 `alpha`와 `FLAG_NOT_TOUCHABLE` 해제를 단일 `updateViewLayout` IPC로 병합(완료 시 `restoreOverlayTouchability()` 안전망 유지), `resumeFromStandby()`의 비시각 방송·USB 활성 통지를 `48ms` 지연.
+  - `HomeSwipeOverlay` + `index.html`: `bootCoverBusy` 중 조기 `captureTask`와 `bootCovering()` 중 중복 `invalidateCache` 억제, `bootPrewarmTask`에서 clean `currentPage` 비트맵 재사용, `waitInk` 재시도 시 `web.invalidate()` 넛지, 잉크 패치 임시 `Bitmap.createBitmap` 할당 제거(`Rect` 재사용), 복귀 후 단일 페이지 캐시 디바운스 `200ms → 650ms`, `watchUiFont()`의 이중 `markDeckInk` 제거.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check` 0곳, `test_static_safety.py` 114파일 0위반, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `bar_guard.cjs` 32화면 일치, `build/k8home-1.0.246.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 전후 비교(`1.0.245` → `1.0.246`):
+    - 내비 → 홈 `->bar off`: `834~899ms`(최소 `580ms`, `home handoff timeout` 발생, `Skipped 42 frames`) → **`172~301ms`**(`timeout 0건`, `k8home` `Skipped frames 0`, `K8Split quick hide`와 60~140ms 내 동기 소거).
+    - 홈 ↔ 앱 목록 스와이프: `avgMs=28.5 / maxMs=42.4 / drop=5` → **`apps1` `avgMs=24.5 / drop=1`, `home` `avgMs=21.0 / maxMs=32.5 / drop=0`**.
+    - 콜드 부팅 `home` 캡처 횟수: `3회(232+200+148ms)` → **`1회(274~319ms)`** (단, 2D 지도 첫 타일+`inkWait` 대기로 전체 `BootCover` 공개 시간은 에뮬레이터 기준 `7.8~8.2s` 유지).
+    - 웜 스탠바이 복원 후 터치(공조바 `WAM` 토글·하단바 홈 버튼), 하단 공조 시트(`ClimateSheetService`), `SYSTEM_STATE_REARVIEW_ON` 수신 후 120ms 내 `NavBarService` 즉시 종료·분리 확인.
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·실제 HMG 분할 모듈 및 자체 분할(`ownSplitPanel`) 실차 체감, 콜드 부팅 시 `inkWait=14~17`(800~1000ms) 추가 단축, 내장 분할 엔진(`PID 1395`) 자체의 `Skipped 61 frames` 및 2D 지도 정차 중 15초 주기 `dest-route` GC 부하. `git push`·릴리스·USB 배포 미수행(로컬 커밋 + `build/k8home-1.0.246.apk`까지).
+
 ## 1.0.245 (versionCode 474) 미디어 브리지 `차로 소리 보내기`(Wi-Fi) 받는 쪽 합침 (2026-12-31, 에뮬레이터 확인, 실폰·실차 미확인)
 
 - 사용자 결정: 기능은 테마 전용이 아니라 **미디어 브리지**에 둔다. 보내기=휴대폰 앱, 받기=차량 단독 앱(`car-app`)과 테마 내장 브리지 양쪽. `WifiAudioPlayer.java` 는 두 곳이 패키지 이름만 다르고 같으니 함께 고칠 것.

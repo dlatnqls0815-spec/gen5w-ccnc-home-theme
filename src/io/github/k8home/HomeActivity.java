@@ -1923,11 +1923,11 @@ public class HomeActivity extends Activity {
             Log.i("K8Perf", "home back: start->resume " + (resumedAt - startedAt) + "ms, ->drawn " + (homeDrawAt - resumedAt)
                 + "ms, ->bar off " + (SystemClock.elapsedRealtime() - homeDrawAt) + "ms");
             NavBarService.completeHomeHandoff(0L);
-            // 첫 프레임 + 하단바 핸드오프 완료 직후에 비시각 순정 서비스·상태 동기화를 순서대로 재개한다.
+            // 1.0.246: 하단바·공조바 숨김 프레임이 SurfaceFlinger 에 반영된 뒤 비시각 순정 서비스·상태 동기화를 단계적으로 재개한다.
             uiHandler.removeCallbacks(runDeferredResumeSync);
-            uiHandler.post(runDeferredResumeSync);
+            uiHandler.postDelayed(runDeferredResumeSync, 48L);
             uiHandler.removeCallbacks(startDeferredHomeServices);
-            uiHandler.postDelayed(startDeferredHomeServices, 40L);
+            uiHandler.postDelayed(startDeferredHomeServices, 110L);
         }
     };
     private long resumedAt, homeDrawAt;
@@ -2162,9 +2162,10 @@ public class HomeActivity extends Activity {
         uiHandler.removeCallbacks(mapRevealFallback);
         uiHandler.removeCallbacks(resumeRevealFallback);
         // 떠나기 직전 지도를 스냅샷으로 남겨 돌아올 때 웹 화면과 함께 바로 보이게 한다.
-        // 1.0.168/1.0.201: 순정 내비는 onPause 가 끝나야 뜨기 시작한다. 2D 지도 스냅샷과 비필수 정리는 바로 뒤로 민다.
+        // 1.0.168/1.0.201/1.0.246: 순정 내비는 onPause 가 끝나야 뜨기 시작하며, 직후 NavBarService 복원 프레임과 겹치지 않게 미룬다.
+        uiHandler.removeCallbacks(pauseMapSnap);
         if (mapSlot.getVisibility() == View.VISIBLE && mapLiveVisible && mapSlot.getAlpha() > 0f) {
-            if (map2dShown()) uiHandler.post(pauseMapSnap);
+            if (map2dShown()) uiHandler.postDelayed(pauseMapSnap, 180L);
             else pushMapSnapshot(true);
         }
         setHomeMapActive(false);
@@ -2172,12 +2173,13 @@ public class HomeActivity extends Activity {
         if (splitSlot != null) splitSlot.setAlpha(0f);
         if (splitMapPreview != null) splitMapPreview.setActive(false);
         uiHandler.removeCallbacks(postPauseCleanup);
-        uiHandler.post(postPauseCleanup);
+        uiHandler.postDelayed(postPauseCleanup, 220L);
         super.onPause();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        uiHandler.removeCallbacks(pauseMapSnap);
         uiHandler.removeCallbacks(postPauseCleanup);
         SplitExtension.listen(extensionChanged);
         activityResumed = true;
@@ -2242,12 +2244,13 @@ public class HomeActivity extends Activity {
                 stopService(new Intent(this, NavBarService.class));
             }
         }
-        // 1.0.206: 비시각 순정 서비스·상태 동기화는 첫 홈 프레임 출력(homeDrawn) 직후 실행하고,
-        // 핸드오프가 없는 일반 복귀/냉부팅도 120~180ms 폴백으로 반드시 실행되게 보장한다.
+        // 1.0.206/1.0.246: 비시각 순정 서비스·상태 동기화는 첫 홈 프레임 출력(homeDrawn) 직후 실행한다.
+        // 핸드오프 대기 중에는 첫 프레임 완료 전에 15개 서비스가 메인 스레드를 막아 하단바 해제가 0.6~0.9초 밀리지 않도록
+        // 안전 폴백을 핸드오프 한도 뒤(1250/1320ms)로 두고, 핸드오프 없는 일반 복귀/냉부팅만 기존 80/120ms 를 유지한다.
         uiHandler.removeCallbacks(runDeferredResumeSync);
-        uiHandler.postDelayed(runDeferredResumeSync, waitingHandoffDraw ? 140L : 80L);
+        uiHandler.postDelayed(runDeferredResumeSync, waitingHandoffDraw ? 1250L : 80L);
         uiHandler.removeCallbacks(startDeferredHomeServices);
-        uiHandler.postDelayed(startDeferredHomeServices, waitingHandoffDraw ? 180L : 120L);
+        uiHandler.postDelayed(startDeferredHomeServices, waitingHandoffDraw ? 1320L : 120L);
         // 홈 복귀 직후 설정·저장장소 동기화를 실행해 전환 프레임 끊김을 막는다.
         uiHandler.removeCallbacks(resumeDeferredSync);
         uiHandler.postDelayed(resumeDeferredSync, syncOnReturn ? 420 : 1400);
