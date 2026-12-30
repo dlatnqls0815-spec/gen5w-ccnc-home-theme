@@ -37,7 +37,11 @@ import java.util.Map;
 final class HomeSwipeOverlay {
     private static final String TAG = "K8Perf";
     private static final int MAX_CACHED_PAGES = 7;   // 대기 화면은 글자 있는·없는 두 장
-    private static final long COMMIT_GRACE_MS = 280L;
+    /** 손을 떼거나 점·버튼을 눌렀을 때 남은 거리를 가는 시간. 거리·속도와 상관없이 늘 같다(순정 ccNC 홈과 같은 0.4초). */
+    private static final long SETTLE_MS = 400L;
+    private static final long COMMIT_GRACE_MS = 160L;    // 멈춘 뒤 이어 밀기를 기다리는 시간. SETTLE_MS 와 더해 웹 확정까지 예전과 같다
+    /** 이만큼 남았으면 다 온 것으로 본다: 끝의 느린 구간에서 누른 것이 버려지지 않게. */
+    private static final float ARRIVED_PX = 12f;
     private static final long SNAP_FALLBACK_MS = 4000L;   // 웹이 답하지 않을 때만. 0.65초는 켠 직후·바쁠 때 정상 답보다 빨라 떠난 쪽이 비쳤다
     private static final long PEEK_TIMEOUT_MS = 2600L;
     private static final String STANDBY = "standby";
@@ -770,7 +774,7 @@ final class HomeSwipeOverlay {
             if (settling || graceWaiting || waitingSnap) {
                 // 연속 스와이프! 현재 scrollX 위치에서 그대로 이어 잡는다(점프 0, WebView 간섭 0).
                 // 이미 멈춘 상태(graceWaiting/waitingSnap)에서의 정지 탭은 커밋 완료 후 1회 재전달 후보로 기록한다.
-                boolean wasStopped = !settling;
+                boolean wasStopped = !settling || Math.abs(animTo - scrollX) < ARRIVED_PX;
                 grabTarget = pages.indexOf(currentPage);
                 stopAnimation();
                 ui.removeCallbacks(commitGraceTask);
@@ -934,7 +938,7 @@ final class HomeSwipeOverlay {
                 float x = ev.getRawX();
                 float y = ev.getRawY();
                 float snappedX = clampIdx(Math.round(scrollX / (float) deckW)) * (float) deckW;
-                if (Math.abs(scrollX - snappedX) < 2f) {
+                if (Math.abs(scrollX - snappedX) < ARRIVED_PX) {
                     scrollX = snappedX;
                     currentPage = pages.get(clampIdx(Math.round(scrollX / (float) deckW)));
                     if (action == MotionEvent.ACTION_UP && wasTapCand
@@ -1036,10 +1040,6 @@ final class HomeSwipeOverlay {
 
         float endX = targetIdx * (float) deckW;
         float remaining = Math.abs(endX - scrollX);
-        float remRatio = deckW > 0 ? Math.min(1f, remaining / (float) deckW) : 1f;
-        float speedPxMs = Math.abs(vx) / 1000f;
-        int baseMs = 225 + Math.round(remRatio * 80f) - Math.round(Math.min(2.2f, speedPxMs) * 24f);
-        long ms = Math.max(185, Math.min(300, baseMs));
 
         if (remaining < 1f) {
             scrollX = endX;
@@ -1053,7 +1053,7 @@ final class HomeSwipeOverlay {
         animFrom = scrollX;
         animTo = endX;
         animStartMs = SystemClock.uptimeMillis();
-        animDurationMs = ms;
+        animDurationMs = SETTLE_MS;
         scheduleAnimFrame();
     }
 
@@ -1100,7 +1100,7 @@ final class HomeSwipeOverlay {
         animFrom = scrollX;
         animTo = to * (float) deckW;
         animStartMs = SystemClock.uptimeMillis();
-        animDurationMs = Math.min(420L, 300L + 60L * Math.max(0, Math.abs(to - from) - 1));
+        animDurationMs = SETTLE_MS;
         scheduleAnimFrame();
         return true;
     }
@@ -1296,22 +1296,12 @@ final class HomeSwipeOverlay {
         }
     };
 
-    /** cubic-bezier(0.22, 0.61, 0.36, 1.0) 정확 평가(4회 뉴턴 보간, 할당 0). */
+    /** 빠르게 나가 길게 감속(OutQuint): 0.15초에 90%를 가고 나머지는 거의 멈춘 듯 붙는다. 할당 0. */
     private static float easeOutDeck(float x) {
         if (x <= 0f) return 0f;
         if (x >= 1f) return 1f;
-        float t = x;
-        for (int i = 0; i < 4; i++) {
-            float u = 1f - t;
-            float bx = 3f * u * u * t * 0.22f + 3f * u * t * t * 0.36f + t * t * t;
-            float dbx = 3f * u * u * 0.22f + 6f * u * t * (0.36f - 0.22f) + 3f * t * t * (1f - 0.36f);
-            if (Math.abs(dbx) < 1e-5f) break;
-            t -= (bx - x) / dbx;
-            if (t < 0f) t = 0f;
-            else if (t > 1f) t = 1f;
-        }
-        float u = 1f - t;
-        return 3f * u * u * t * 0.61f + 3f * u * t * t * 1.0f + t * t * t;
+        float u = 1f - x, u2 = u * u;
+        return 1f - u2 * u2 * u;
     }
 
     private void scheduleAnimFrame() {

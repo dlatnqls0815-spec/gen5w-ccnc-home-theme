@@ -788,9 +788,9 @@ public class HomeActivity extends Activity {
             if (barWarmupAfter != 0) scheduleBarWarmup();
             if (map2dView != null && mapLiveVisible && mapSlot != null && mapSlot.getVisibility() == View.VISIBLE) {
                 if (wasDragged) {
-                    // 1.0.190: settleSlide 애니메이션(110~185ms)이 끝날 때까지 2D 지도 재개를 유예해 스와이프 끝 끊김을 막는다.
+                    // 1.0.190: 넘김(0.4초)이 끝날 때까지 2D 지도 재개를 유예해 스와이프 끝 끊김을 막는다.
                     uiHandler.removeCallbacks(resumeMapAfterSwipe);
-                    uiHandler.postDelayed(resumeMapAfterSwipe, 240L);
+                    uiHandler.postDelayed(resumeMapAfterSwipe, 440L);
                 } else {
                     map2dView.setSwipePaused(false);
                 }
