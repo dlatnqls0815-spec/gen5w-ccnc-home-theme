@@ -46,13 +46,13 @@
 - **EV6 (CVEV) compatibility & clean uninstall (`1.0.239~1.0.241`, split `1.0.94`)**: Supports EV6 644px split window, obfuscated-field fallbacks, read-only climate/outside-temp binder fallback, CAN-FD detailed window state, EV efficiency (`km/kWh`) & TPMS, and reliable `journal.json` cleanup when uninstalling HMG split.
 
 **Quick start for Media Bridge** *(Android phones only)*
-1. Pair your phone with the car via Bluetooth, open `ccNC 미디어 브리지`, and grant all 4 items under `필수 설정` (Required setup).
+1. Pair your phone with the car via Bluetooth, open `88 미디어 브리지`, and grant all 4 items under `필수 설정` (Required setup).
 2. Tap `차량 선택` (Choose car) → `연결 시작` (Connect). Next time it reconnects automatically.
 3. In the car, tap the **Home media card** directly (or press `MEDIA` → `Media Bridge`).
 
 > These screens and the [full photo guide](docs/스마트폰미디어.md) are currently in Korean only.
 >
-> ⚠️ If you installed the old separate `ccNC Media Bridge` car app, **remove it first**. The phone will not connect to the theme while it is installed.
+> ⚠️ If you installed the old separate `88 Media Bridge` (formerly `ccNC Media Bridge`) car app, **remove it first**. The phone will not connect to the theme while it is installed.
 
 ---
 

@@ -46,13 +46,13 @@
 - **Compatibilidad EV6 (CVEV) y desinstalación limpia (`1.0.239~1.0.241`, dividido `1.0.94`)**: soporte de ventana dividida EV6 de 644 px, respaldo de lectura de clima/temperatura exterior, ventanas CAN-FD, eficiencia EV (`km/kWh`) y TPMS, y limpieza fiable de `journal.json` al desinstalar.
 
 **Inicio rápido de Media Bridge** *(solo móviles Android)*
-1. Empareja el móvil por Bluetooth con el coche, abre `ccNC 미디어 브리지` y permite los 4 elementos de `필수 설정` (Ajustes necesarios).
+1. Empareja el móvil por Bluetooth con el coche, abre `88 미디어 브리지` y permite los 4 elementos de `필수 설정` (Ajustes necesarios).
 2. Pulsa `차량 선택` (Elegir coche) → `연결 시작` (Conectar). La próxima vez se conectará automáticamente.
 3. En el coche, toca directamente la **tarjeta de medios del inicio** (o pulsa `MEDIA` → `Media Bridge`).
 
 > Estas pantallas y la [guía con fotos](docs/스마트폰미디어.md) están por ahora solo en coreano.
 >
-> ⚠️ Si instalaste la antigua app independiente `ccNC Media Bridge` en el coche, **elimínala primero**. Mientras siga instalada, el móvil no se conectará al tema.
+> ⚠️ Si instalaste la antigua app independiente `88 Media Bridge` (antes `ccNC Media Bridge`) en el coche, **elimínala primero**. Mientras siga instalada, el móvil no se conectará al tema.
 
 ---
 
