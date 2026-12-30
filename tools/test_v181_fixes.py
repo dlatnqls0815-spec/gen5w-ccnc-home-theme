@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """1.0.181 카페 제보 4건 + 공조 하단 스와이프 토글 단위·정적 검증."""
+import fake_r
 import os
 import subprocess
 import tempfile
@@ -131,7 +132,7 @@ def main():
                         "-bootclasspath", str(android_jar), "-d", str(stubs_out), *[str(s) for s in stubs]], check=True)
         subprocess.run([javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options",
                         "-bootclasspath", str(android_jar), "-cp", str(stubs_out), "-d", str(out),
-                        *[str(s) for s in srcs], str(test_java)], check=True)
+                        *[str(s) for s in srcs], str(fake_r.write(ROOT, td / "gen")), str(test_java)], check=True)
         subprocess.run([java, "-Dfile.encoding=UTF-8", "-cp", f"{out}{os.pathsep}{android_jar}{os.pathsep}{stubs_out}", "V181FixesTest"], check=True)
     print("ALL_V181_TESTS_PASSED")
 

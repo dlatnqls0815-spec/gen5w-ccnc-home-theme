@@ -1,5 +1,17 @@
 # K8 Gen5W 홈
 
+## 1.0.231 (versionCode 460 · 분할 1.0.91 유지) 스마트폰 음악 화면 직접 조작 점검 (2026-12-30, `claude/popup-top-media-direct` 로컬 커밋, 에뮬레이터 확인, 실차 미확인)
+
+- 기준: `claude/integrate-151` 폴더의 1.0.230 미커밋 변경과 휴대폰 앱 0.9.16 을 그대로 스냅샷해(`a03fab1`, 미디어 `claude/media-check` `325ef74`) 그 위에서 작업. 원래 폴더 두 곳은 건드리지 않음.
+- **단독 앱(0.9.7~0.9.9)에서 고쳤던 것이 홈으로 합칠 때 빠져 되살아난 결함 3건** (`BridgeStageView`):
+  - 폴더를 누르고 바로 나오면 늦게 온 폴더 답이 첫 화면을 덮음 → 지금 폴더의 답만 받음(`isCurrentFolder`).
+  - 목록을 받다 끊기면 다시 붙어도 목록이 빈 채 → 끊기면 '불러오는 중'을 풀고, 붙으면 비어 있을 때 다시 청함.
+  - 표지 답을 잃으면 빈 음표로 남음 → 재생 소식 때 비어 있는 표지만 다시 청함(2초에 한 번, 같은 표지는 15초에 한 번). 자체 분할 `BridgeSplitHost` 도 같음.
+- 진단 로그 목록(`BlackBox.TAGS`)에 `K8BridgeSplitHost`·`MediaBridge` 가 빠져 음악 기록이 차 로그에 안 남던 것, 스페인어 번역 2개 추가.
+- PC 시험 5개(cover_store·projection_popup·tire_pressure·v179·v181)가 `R` 을 못 찾아 컴파일 실패하던 것: `tools/fake_r.py`.
+- 새 시험: `tools/emu_bridge_stress.py`(전체 화면), `tools/emu_bridge_split.py`(자체 분할). 에뮬레이터에 옛 단독 앱 `io.github.k8mediabridge` 가 있으면 서비스가 안 켜지니 먼저 지울 것.
+- **못 본 것**: 블루투스→와이파이로 길이 바뀌는 순간(가짜 블루투스가 없음. 받던 요청을 새 길로 다시 보내는 코드는 `CarBridgeService.select` 에 있음).
+
 ## 1.0.230 (versionCode 459 · 분할 1.0.91 유지) HMG 분할 가사 민트색 → 흰색 강조 (2026-12-30, 미커밋, 에뮬레이터 확인, 실차 미확인)
 
 - `MediaSplitWidgetService.Player.karaoke`: 부른 글자 흰색, 남은 글자 회색(사용자 요청). 전체 화면 가사·자체 분할은 원래 흰색이라 그대로.

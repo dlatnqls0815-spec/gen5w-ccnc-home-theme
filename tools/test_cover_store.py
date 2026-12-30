@@ -7,6 +7,7 @@
   ④ 홈·하단바·감시 서비스가 같은 방송을 각자 받아도 같은 결과
 사용: python tools/test_cover_store.py [--sdk <Android SDK>]
 """
+import fake_r
 import argparse
 import os
 import subprocess
@@ -189,7 +190,7 @@ def main():
         probe.parent.mkdir(parents=True)
         probe.write_text(PROBE, encoding='utf-8')
         run([str(JAVA / 'javac'), '-encoding', 'UTF-8', '-nowarn', '-source', '8', '-target', '8', '-Xlint:-options',
-             '-cp', str(android_jar), '-sourcepath', os.pathsep.join([str(ROOT / 'src'), str(ROOT / 'stubs')]), '-d', str(t / 'out'),
+             '-cp', str(android_jar), '-sourcepath', os.pathsep.join([str(ROOT / 'src'), str(ROOT / 'stubs'), str(fake_r.write(ROOT, t / 'gen').parents[3])]), '-d', str(t / 'out'),
              str(ROOT / 'src/io/github/k8home/CoverIndex.java'), str(ROOT / 'src/io/github/k8home/StockMedia.java'), str(probe)], t)
         cp = os.pathsep.join([str(t / 'stub-out'), str(t / 'out'), str(android_jar)])
         run([str(JAVA / 'java'), '-Dsun.stdout.encoding=UTF-8', '-Dfile.encoding=UTF-8', '-cp', cp, 'io.github.k8home.CoverProbe'], t)
