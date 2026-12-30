@@ -24,7 +24,7 @@ ID = 'custom-split-main'
 HMGAPID = r'''#!/bin/sh
 echo "$*" >> "$T/calls"
 case $1 in
-    ping|daemon) exit 0 ;;
+    ping|daemon|boot) [ -f "$T/ping-fails" ] && exit 1; exit 0 ;;
     engine) shift ;;
     *) exit 2 ;;
 esac
@@ -43,6 +43,7 @@ case $1 in
         [ -f "$T/verify-fails" ] && { echo "the map doesn't fit this car; hooks stay off"; exit 1; }
         echo on > "$T/map"; echo "map checked on this car"; exit 0 ;;
     apply) [ -f "$T/apply-fails" ] && { echo "plan has problems: nothing changed"; exit 1; } ;;
+    remove) [ -f "$T/remove-fails" ] && { echo "remove failed (simulated)"; exit 1; } ;;
     install) p=$2; command -v cygpath >/dev/null && p=$(cygpath -m "$2"); shift 2; set -- install "$p" "$@" ;;
 esac
 if [ -f "$T/cut-$1" ]; then   # 시동 꺼짐 흉내: 부른 스크립트까지 한꺼번에 끊는다(install 은 $(...) 안이라 한 단계 위)
@@ -90,7 +91,7 @@ class Car:
         (self.t / 'toasts').write_bytes(b'')
         r = subprocess.run([self.env.sh, script, *command.split()[2:]], cwd=self.pkg, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.out = r.stdout.decode('utf8', 'replace')
-        self.calls = [c for c in (self.t / 'calls').read_text(encoding='utf8').splitlines() if c not in ('ping', 'daemon')]
+        self.calls = [c for c in (self.t / 'calls').read_text(encoding='utf8').splitlines() if c not in ('ping', 'daemon', 'boot')]
         self.toast = (self.t / 'toasts').read_text(encoding='utf8').strip()
         return r.returncode
 
@@ -106,6 +107,7 @@ class Car:
         (self.pkg / 'scripts').mkdir(parents=True)
         (self.pkg / 'hmg').mkdir()
         shutil.copy(SCRIPTS / 'hmg_split.sh', self.pkg / 'scripts')
+        shutil.copy(SCRIPTS / 'preuninstall.sh', self.pkg / 'scripts')
         post = (SCRIPTS / 'postinstall.sh').read_text(encoding='utf8')
         assert post.count('/data/nemesis/logs/k8home.keys') == 1
         post = post.replace('/data/nemesis/logs/k8home.keys', self.posix(self.root) + '/data/nemesis/logs/k8home.keys')
@@ -119,6 +121,28 @@ class Car:
 
     def uninstall(self):
         return self._run('scripts/hmg_split.sh', 'nemesis x uninstall')
+
+    def preuninstall(self, caller_args=('uninstall', 'k8home.install'), stage=False):
+        """네메시스가 preuninstall.sh 를 부르는 단계(부모 cmdline·스테이지 포함)."""
+        st_dir = self.root / 'data/local/tmp/nemesis/stage/k8home.install'
+        shutil.rmtree(st_dir, ignore_errors=True)
+        if stage:
+            st_dir.mkdir(parents=True, exist_ok=True)
+            (st_dir / 'NEMESIS.data').write_bytes(b'[nemesis]\nid=k8home.install\n')
+        env = dict(os.environ, ROOT=self.posix(self.root), RW=self.root.as_posix(), T=self.posix(self.t), PRODUCT=self.product,
+                   CLASSES=self.env.classes.as_posix(), PATH=str(self.t / 'bin') + os.pathsep + self.env.path)
+        (self.t / 'calls').write_bytes(b'')
+        (self.t / 'toasts').write_bytes(b'')
+        # Parent shell holds caller_args in /proc/$PPID/cmdline (just like nemesis / nemesisd).
+        sh_cmd = self.posix(Path(self.env.sh))
+        r = subprocess.run(
+            [self.env.sh, '-c', f'"{sh_cmd}" scripts/preuninstall.sh; rc=$?; exit $rc', 'nemesis', *caller_args],
+            cwd=self.pkg, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        self.out = r.stdout.decode('utf8', 'replace')
+        self.calls = [c for c in (self.t / 'calls').read_text(encoding='utf8').splitlines() if c not in ('ping', 'daemon', 'boot')]
+        self.toast = (self.t / 'toasts').read_text(encoding='utf8').strip()
+        return r.returncode
 
     def mod(self):
         p = self.root / 'data/hmgapi/mods' / ID / 'mod.json'
@@ -283,12 +307,11 @@ def case_original(env, tmp, check, v, v1, v2, orig, real):
 
 
 def case_had(env, tmp, check, v, v1, v2, orig, real):
-    c = Car(env, tmp, 'had', 'on')   # 예전 방식(별도 분할 패키지)으로 이미 쓰던 차
+    c = Car(env, tmp, 'had', 'on')   # 예전 방식(별도 분할 패키지)으로 이미 쓰던 차(우리 K8 모듈)
     shutil.copytree(v1.with_suffix(''), c.root / 'data/hmgapi/mods' / ID)
     check('이미 쓰던 차: 성공', 0, c.install(v2))
     check('이미 쓰던 차: 업데이트됨', ('1.0.2', 'had 1.0.2'), (c.mod(), c.mark()))
-    c.uninstall()
-    check('이미 쓰던 차: 테마 제거해도 모듈 유지', '1.0.2', c.mod())
+    check('이미 쓰던 차: 테마 제거 시 K8 분할도 함께 정리', (0, None, None), (c.uninstall(), c.mod(), c.mark()))
 
 
 def case_skip(env, tmp, check, v, v1, v2, orig, real):
@@ -379,6 +402,52 @@ def case_stale_journal(env, tmp, check, v, v1, v2, orig, real):
     j.write_text('{"trial":false,"committed":false,"entries":[],"state":{"files":{},"settings":{}}}', encoding='utf8')
     check('저널 잠금(테마 삭제): 성공', 0, c.uninstall())
     check('저널 잠금(테마 삭제): journal.json 제거 + 모듈 삭제', (False, None), (j.exists(), c.mod()))
+
+
+def case_uninstall_paths(env, tmp, check, v, v1, v2, orig, real):
+    """1.0.239: preuninstall.sh 경유 삭제(CLI·데몬/UI·업데이트 구분), MARK 선삭제 방지, 실패 안내."""
+    # 1) 업데이트 호출(CLI --update / 데몬+스테이지)과 다른 패키지 삭제는 K8 분할을 유지
+    c = Car(env, tmp, 'pre-keep', 'on')
+    c.install(v2, '1.0.239')
+    check('preuninstall CLI 업데이트: 모듈 유지', (0, '1.0.2'),
+          (c.preuninstall(('install', '--update', '/tmp/uninstall.zip'), stage=False), c.mod()))
+    check('preuninstall 데몬 업데이트(stage 있음): 모듈 유지', (0, '1.0.2'),
+          (c.preuninstall(('daemon',), stage=True), c.mod()))
+    check('preuninstall 다른 패키지 삭제: 모듈 유지', (0, '1.0.2'),
+          (c.preuninstall(('uninstall', 'other.app'), stage=False), c.mod()))
+
+    # 2) 명시적 CLI 삭제는 이전 중단으로 스테이지가 남아 있어도 K8 분할을 삭제
+    check('preuninstall CLI 삭제(잔여 stage 무시): 모듈 삭제', (0, None, None),
+          (c.preuninstall(('uninstall', 'k8home.install'), stage=True), c.mod(), c.mark()))
+    ulog = c.root / 'data/nemesis/logs/k8home.keys/hmg-split-uninstall.txt'
+    check('preuninstall 삭제 로그 저장', True, ulog.is_file() and '삭제했습니다' in ulog.read_text(encoding='utf8'))
+
+    # 3) NEMESIS 1.18 데몬/앱 경유 삭제(cmdline 에 uninstall 없음, stage 없음)에서도 K8 분할 삭제
+    c = Car(env, tmp, 'pre-daemon', 'on')
+    c.install(v2, '1.0.239')
+    check('preuninstall 데몬/UI 삭제(stage 없음): 모듈 삭제', (0, None, None),
+          (c.preuninstall(('daemon',), stage=False), c.mod(), c.mark()))
+
+    # 4) 삭제 중 hmgapid 중지·remove 실패 시 MARK 를 지우지 않고 안내 토스트 출력
+    c = Car(env, tmp, 'uninst-fail', 'on')
+    c.install(v2, '1.0.239')
+    (c.t / 'ping-fails').write_bytes(b'')
+    check('삭제 중 hmgapid 중지: MARK 유지·안내', (0, '1.0.2', 'new 1.0.2 1.0.239', True),
+          (c.uninstall(), c.mod(), c.mark(), '중지(stop)' in c.toast))
+    (c.t / 'ping-fails').unlink()
+    (c.t / 'remove-fails').write_bytes(b'')
+    check('삭제 중 engine remove 실패: MARK 유지·안내', (0, '1.0.2', 'new 1.0.2 1.0.239', True),
+          (c.uninstall(), c.mod(), c.mark(), '삭제하지 못했습니다' in c.toast))
+    (c.t / 'remove-fails').unlink()
+    check('원인 해소 후 재삭제: 정상 삭제·MARK 정리', (0, None, None), (c.uninstall(), c.mod(), c.mark()))
+
+    # 5) 구버전 실패로 MARK 만 사라진 상태에서 1.0.239 설치 후 삭제해도 정상 삭제
+    c = Car(env, tmp, 'lost-mark', 'on')
+    c.install(v2, '1.0.231')
+    (c.root / 'data/nemesis/logs/k8home.hmg-split').unlink()
+    c.install(v2, '1.0.239')
+    check('MARK 유실 후 1.0.239 설치·삭제: 정상 삭제', (0, None, None),
+          (c.preuninstall(('uninstall', 'k8home.install')), c.mod(), c.mark()))
 
 
 if __name__ == '__main__':

@@ -1,5 +1,15 @@
 # K8 Gen5W 홈
 
+## 1.0.239 (versionCode 468 · 분할 1.0.93 유지) HMG 분할화면 삭제 누락·잠금 수정 (2026-12-31, PC·Android 4.4 에뮬레이터 `mksh` 검증, 실차 미확인)
+
+- **원인**: ① `hmg_split.sh uninstall`이 `engine remove` 성공 전에 `k8home.hmg-split` 표시를 먼저 지워 구버전 삭제 실패 후 재설치 시 `had`로 고정되어 이후 삭제를 영구 건너뜀 ② `preuninstall.sh`가 `/proc/$PPID/cmdline`에 `uninstall k8home.install`이 정확히 있을 때만 실행되어 NEMESIS 1.18 데몬/UI 경유 삭제 시 건너뛸 수 있음 ③ 삭제 구간에 `repair_hmg_boot`·`wake`/실패 토스트·로그·`engine apps`·지연 `nemesis-sync` 정리 누락.
+- **수정 (`nemesis/scripts/preuninstall.sh`, `nemesis/scripts/hmg_split.sh`, `tools/test_hmg_split.py`)**:
+  - `preuninstall.sh`: CLI `install`/`--update`, 다른 패키지 삭제, 데몬/래퍼 업데이트(`/data/local/tmp/nemesis/stage/k8home.install/NEMESIS.data`)는 건너뛰고, CLI 삭제 및 스테이지 없는 데몬/UI 삭제 모두에서 `hmg_split.sh uninstall`을 실행하며 `k8home.keys/hmg-split-uninstall.txt`에 로그를 남긴다(공용 2D 지도 삭제는 명시적 `uninstall k8home.install` 유지).
+  - `hmg_split.sh`: 원작 분할 모듈(비-K8)은 그대로 보존하고, K8 ccNC 서명 분할 모듈이면 `had`/표시 유실 여부와 무관하게 `repair_hmg_boot` → `wake` → `clear_stale_journal` → `engine remove --from-nemesis` → (성공 후에만 `$MARK` 삭제) → `engine apply` → `engine apps` → 백그라운드 `nemesis-sync`(실차 전용) 및 결과 토스트까지 처리한다.
+- **검증**: `test_hmg_split.py` **80/80 통과**(원작 보존, `had`/표시 유실 복구, `preuninstall.sh` CLI·데몬·스테이지 5종, `hmgapid` 중지/`remove` 실패 시 `$MARK` 보존), `test_v181_fixes.py` 37/37, `bar_guard` 32화면 일치, `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 276규칙, Android 4.4 에뮬레이터(`emulator-5580`) `test_map2d_uninstall.py` 5/5 + `mksh` `preuninstall.sh` 5/5 통과.
+- **산출물 (실차 미설치)**: `build/k8home-1.0.239.apk`(동일 서명 `9bc243ec…18a84c`), `private/nemesis-1.0.239/Gen5W-ccNC-Home-NEMESIS-1.0.239-USB.zip`(SHA-256 `33782921…7dda589`).
+- **실차 미확인**: 실차 NEMESIS Manager에서 `88_ccNC_Theme` 삭제 후 재시동 시 분할 모듈·`분할화면 커스텀` 앱·NEMESIS 목록(`hmgapi.custom-split-main`) 정리 확인 필요.
+
 ## 1.0.238 (versionCode 467 · 분할 1.0.93) 1.0.237 + 미디어 브리지 LP 분할화면(1.0.232) + 홈 미디어 브리지 바로 열기(1.0.231) 전체 통합 (2026-12-30, 에뮬레이터 확인, 실차 미확인)
 
 - `claude/popup-top-media-direct` (`44691eb`, `1.0.237`, 분할 `1.0.93`)과 `codex/bridge-vinyl` (`6cbd1fe`, `1.0.231~1.0.232`) 두 갈래를 하나로 병합했다.

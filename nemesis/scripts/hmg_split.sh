@@ -65,14 +65,48 @@ clear_stale_journal() {
 }
 
 if [ "$1" = uninstall ]; then
-    was=$(cat "$MARK" 2>/dev/null)
+    if ! have_hmg || [ ! -d "$M" ]; then
+        rm -f "$MARK"
+        exit 0
+    fi
+    # Never touch the original (non-K8) custom-split-main module.
+    if ! grep -q '"name": "K8 ccNC ' "$M/mod.json" 2>/dev/null; then
+        echo "K8 HMG split: non-K8 split module kept"
+        rm -f "$MARK"
+        exit 0
+    fi
+    # 1.0.239: Remove our K8 ccNC split module even if MARK was lost by an earlier failed
+    # uninstall or marked "had" from a separate pre-1.0.155 install, and only clear MARK
+    # after engine remove actually succeeds.
+    repair_hmg_boot
+    if ! wake; then
+        done_with "HMG-API가 중지(stop) 상태라 분할화면을 삭제하지 못했습니다. 재부팅 후 HMG-API 앱에서 삭제해 주세요."
+    fi
+    if [ -f "$J" ] && ! clear_stale_journal; then
+        done_with "HMG-API 적용 기록 정리에 실패해 분할화면을 삭제하지 못했습니다. 재부팅 후 HMG-API 앱에서 삭제해 주세요."
+    fi
+    r=$("$H" engine remove "$ID" --from-nemesis 2>&1)
+    rc=$?
+    echo "$r"
+    if [ $rc != 0 ]; then
+        done_with "HMG 분할화면을 삭제하지 못했습니다. 재부팅 후 HMG-API 앱에서 제거해 주세요."
+    fi
     rm -f "$MARK"
-    case "$was" in new*) ;; *) exit 0 ;; esac
-    have_hmg && [ -d "$M" ] || exit 0
-    wake
-    clear_stale_journal || true
-    "$H" engine remove "$ID" --from-nemesis && "$H" engine apply
-    exit 0
+    ar=$("$H" engine apply 2>&1)
+    arc=$?
+    echo "$ar"
+    if [ "$(getprop sys.boot_completed)" = 1 ]; then
+        "$H" engine apps >/dev/null 2>&1 || true
+    fi
+    # Unlist hmgapi.custom-split-main from NEMESIS Manager shortly after this uninstall finishes
+    # (never invoke nemesis synchronously from inside a NEMESIS hook).
+    if [ -z "$R" ] && [ -d "/data/nemesis/apps/hmgapi.$ID" ]; then
+        (sleep 5; "$H" engine nemesis-sync >/dev/null 2>&1) </dev/null >/dev/null 2>&1 &
+    fi
+    if [ $arc != 0 ]; then
+        done_with "HMG 분할화면 모듈을 제거했으나 적용에 실패했습니다. HMG-API 앱에서 Apply changes를 눌러 주세요."
+    fi
+    done_with "HMG 분할화면을 삭제했습니다. 시동을 껐다가 다시 켜 주세요."
 fi
 [ "$1" = install ] || exit 0
 
