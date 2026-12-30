@@ -30,10 +30,10 @@
 
 ---
 
-## 🆕 Novedad: música y notificaciones del móvil en la pantalla del coche (`1.0.229`)
+## 🆕 Novedades recientes en `main` (`1.0.229 → 1.0.241` · Dividido `1.0.94`)
 
 > [!IMPORTANT]
-> Es el **código fuente más reciente de `main`**. Los enlaces de descarga de abajo siguen siendo la versión oficial **`v1.0.207`** y todavía no lo incluyen. Saldrá junto con la app del móvil en la próxima versión oficial.
+> Es el **código fuente más reciente de `main`** (`1.0.241` · módulo dividido `1.0.94`). Los enlaces de descarga de abajo siguen siendo la versión oficial **`v1.0.207`** y se actualizarán junto con la app del móvil en la próxima versión oficial.
 
 | 🎵 Música del móvil | 🎤 Letras sincronizadas |
 | :---: | :---: |
@@ -41,16 +41,14 @@
 | **🗺️ Junto al navegador** | **💬 Notificaciones y respuesta rápida** |
 | ![Letras en pantalla dividida](demo/v229_split_lyrics.png) | ![Respuesta rápida](demo/v229_notif_popup.png) |
 
-- **Música del móvil**: elige y reproduce YouTube Music, Apple Music, Spotify, Melon, Genie y otras desde el coche, sin pasar a Android Auto.
-- **Letras**: se colorean al ritmo de la canción. Toca una línea para ir a ese punto; usa `-0.1초 / +0.1초` si no van sincronizadas.
-- **Pantalla dividida**: lista, álbum y letras junto al navegador original.
-- **Notificaciones**: solo de las apps que elijas, con respuestas de un toque y modo privado. Las respuestas se envían en coreano.
-- **Inicio más fluido**: corregidos los tirones al deslizar, las tarjetas que desaparecían, los huecos en el mapa y los datos de canción antiguos.
+- **Mejoras de Media Bridge (`1.0.230~1.0.241`)**: diseño vinilo LP en pantalla dividida con 9 colores automáticos según la portada, salto `±10 s`, animación vertical fluida al cambiar de página en pantalla dividida, apertura directa desde la tarjeta de medios del inicio y cambio estable BT↔Wi-Fi sin perder listas ni letras.
+- **Transiciones y arranque más fluidos (`1.0.231~1.0.241`)**: restauración en 1 fotograma entre navegador con pantalla dividida e inicio, transición suave de arranque (`0.4 s`), deslizamiento unificado del inicio (`0.4 s`), precarga de widgets vecinos en HMG y panel rápido superior en ventana dedicada.
+- **Compatibilidad EV6 (CVEV) y desinstalación limpia (`1.0.239~1.0.241`, dividido `1.0.94`)**: soporte de ventana dividida EV6 de 644 px, respaldo de lectura de clima/temperatura exterior, ventanas CAN-FD, eficiencia EV (`km/kWh`) y TPMS, y limpieza fiable de `journal.json` al desinstalar.
 
-**Inicio rápido** *(solo móviles Android)*
-1. Abre la app `ccNC 미디어 브리지` en el móvil y permite todo lo que aparece en `필수 설정` (Ajustes necesarios).
-2. Pulsa `차량 선택` (Elegir coche) y después `연결 시작` (Conectar).
-3. En el coche, pulsa `MEDIA` y elige `Media Bridge`.
+**Inicio rápido de Media Bridge** *(solo móviles Android)*
+1. Empareja el móvil por Bluetooth con el coche, abre `ccNC 미디어 브리지` y permite los 4 elementos de `필수 설정` (Ajustes necesarios).
+2. Pulsa `차량 선택` (Elegir coche) → `연결 시작` (Conectar). La próxima vez se conectará automáticamente.
+3. En el coche, toca directamente la **tarjeta de medios del inicio** (o pulsa `MEDIA` → `Media Bridge`).
 
 > Estas pantallas y la [guía con fotos](docs/스마트폰미디어.md) están por ahora solo en coreano.
 >

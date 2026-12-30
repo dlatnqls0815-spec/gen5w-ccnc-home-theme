@@ -30,10 +30,10 @@
 
 ---
 
-## 🆕 New: Phone Music & Notifications on the Car Screen (`1.0.229`)
+## 🆕 Latest Updates on `main` (`1.0.229 → 1.0.241` · Split `1.0.94`)
 
 > [!IMPORTANT]
-> This is the newest **source code on `main`**. The download links below are still the official **`v1.0.207`** and do not include it yet. It will ship together with the phone app in the next official release.
+> This is the newest **source code on `main`** (`1.0.241` · split module `1.0.94`). The download links below are still the official **`v1.0.207`** release and will be updated together with the phone companion app in the next official release.
 
 | 🎵 Browse phone music | 🎤 Sing-along lyrics |
 | :---: | :---: |
@@ -41,16 +41,14 @@
 | **🗺️ Next to navigation** | **💬 Notifications & quick reply** |
 | ![Split lyrics](demo/v229_split_lyrics.png) | ![Quick reply](demo/v229_notif_popup.png) |
 
-- **Phone music**: browse and play YouTube Music, Apple Music, Spotify, Melon, Genie and more from the car screen, without switching to Android Auto.
-- **Lyrics**: highlighted as they are sung. Tap a line to jump there; use `-0.1초 / +0.1초` if the timing is off.
-- **Split screen**: list, album and lyrics next to the stock navigation.
-- **Notifications**: only from the apps you choose, with one-tap replies and a privacy mode. Replies are sent in Korean.
-- **Smoother home screen**: fixes for swipe stutter, disappearing cards, empty map tiles and outdated track info.
+- **Media Bridge upgrades (`1.0.230~1.0.241`)**: LP vinyl split-screen design with 9-colour cover-matched palettes, `±10s` seek, smooth vertical slide transition when flipping Media Bridge pages in split screen, one-tap open from the Home media card when connected, and rock-solid BT↔Wi-Fi handoff without losing queues/lyrics.
+- **Smoother transitions & faster boot (`1.0.231~1.0.241`)**: Single-frame warm-standby restore when switching between split-screen Navigation and Home, skeleton-to-live boot cover (`0.4s`), unified `0.4s` ccNC home swipe & motion presets, pre-warmed HMG split neighbour widgets, and dedicated smooth Quick Sheet window.
+- **EV6 (CVEV) compatibility & clean uninstall (`1.0.239~1.0.241`, split `1.0.94`)**: Supports EV6 644px split window, obfuscated-field fallbacks, read-only climate/outside-temp binder fallback, CAN-FD detailed window state, EV efficiency (`km/kWh`) & TPMS, and reliable `journal.json` cleanup when uninstalling HMG split.
 
-**Quick start** *(Android phones only)*
-1. Open the `ccNC 미디어 브리지` phone app and allow every item under `필수 설정` (Required setup).
-2. Tap `차량 선택` (Choose car), then `연결 시작` (Connect).
-3. In the car, press `MEDIA` and choose `Media Bridge`.
+**Quick start for Media Bridge** *(Android phones only)*
+1. Pair your phone with the car via Bluetooth, open `ccNC 미디어 브리지`, and grant all 4 items under `필수 설정` (Required setup).
+2. Tap `차량 선택` (Choose car) → `연결 시작` (Connect). Next time it reconnects automatically.
+3. In the car, tap the **Home media card** directly (or press `MEDIA` → `Media Bridge`).
 
 > These screens and the [full photo guide](docs/스마트폰미디어.md) are currently in Korean only.
 >
