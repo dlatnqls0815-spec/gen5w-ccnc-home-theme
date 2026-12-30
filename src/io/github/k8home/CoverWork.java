@@ -155,6 +155,26 @@ final class CoverWork {
         });
     }
 
+    /** 1.0.249: 메모리 상의 JPEG/PNG 바이트(예: Wi-Fi 오디오 브리지 앨범아트)를 base64 없이 k8cover URL 로 등록한다. */
+    static String registerCoverBytes(String cacheKey, byte[] bytes) {
+        if (cacheKey == null || cacheKey.isEmpty() || bytes == null || bytes.length == 0) return "";
+        boolean png = bytes.length > 3 && (bytes[0] & 0xff) == 0x89 && bytes[1] == 0x50;
+        String mime = png ? "image/png" : "image/jpeg";
+        String ext = png ? ".png" : ".jpg";
+        synchronized (COVER_LOCK) {
+            for (CoverEntry e : coverByUrl.values()) {
+                if (cacheKey.equals(e.dataUrl) && e.bytes != null && e.bytes.length == bytes.length) {
+                    coverByUrl.get(e.url);
+                    return e.url;
+                }
+            }
+            String url = COVER_URL + "c-" + (++coverSeq) + ext;
+            coverByUrl.put(url, new CoverEntry(url, cacheKey, mime, bytes));
+            trimLocked(COVER_CACHE_MAX);
+            return url;
+        }
+    }
+
     /** WebView shouldInterceptRequest 워커 스레드에서 k8cover URL 을 바이너리 스트림으로 응답한다. */
     static WebResourceResponse serveCover(String url) {
         if (url == null || !url.startsWith(COVER_URL)) return null;

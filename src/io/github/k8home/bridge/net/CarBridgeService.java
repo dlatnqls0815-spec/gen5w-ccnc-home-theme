@@ -87,6 +87,76 @@ public final class CarBridgeService extends Service {
         return service == null ? null : service.binder;
     }
 
+    /** 1.0.249: Read-only snapshot of active Wi-Fi audio playback for Home/NavBar bottom-right media tile. */
+    public static final class WifiAudioMedia {
+        public final String pkg, title, artist, album, appLabel, artHash;
+        public final boolean playing;
+        public final long posMs, durMs;
+        public final byte[] artBytes;
+
+        WifiAudioMedia(String pkg, String title, String artist, String album, String appLabel, String artHash,
+                boolean playing, long posMs, long durMs, byte[] artBytes) {
+            this.pkg = pkg == null ? "" : pkg;
+            this.title = title == null ? "" : title;
+            this.artist = artist == null ? "" : artist;
+            this.album = album == null ? "" : album;
+            this.appLabel = appLabel == null ? "" : appLabel;
+            this.artHash = artHash == null ? "" : artHash;
+            this.playing = playing;
+            this.posMs = posMs;
+            this.durMs = durMs;
+            this.artBytes = artBytes;
+        }
+    }
+
+    public interface WifiAudioListener { void onWifiAudioChanged(WifiAudioMedia media); }
+
+    private static final CopyOnWriteArraySet<WifiAudioListener> wifiAudioListeners =
+            new CopyOnWriteArraySet<WifiAudioListener>();
+    private static volatile String lastWifiAudioSig = "";
+
+    public static void addWifiAudioListener(WifiAudioListener l) {
+        if (l != null) wifiAudioListeners.add(l);
+    }
+
+    public static void removeWifiAudioListener(WifiAudioListener l) {
+        if (l != null) wifiAudioListeners.remove(l);
+    }
+
+    /** Returns an active Wi-Fi audio media snapshot while WifiAudioPlayer is playing, or null otherwise. */
+    public static WifiAudioMedia currentWifiAudio() {
+        CarBridgeService service = instance;
+        if (service == null) return null;
+        WifiAudioPlayer p = service.player;
+        if (p == null || !p.isPlaying()) return null;
+        NowPlaying np = service.heard(service.now);
+        String pkg = np != null && np.pkg != null ? np.pkg : "";
+        String title = (np != null && np.title != null && !np.title.isEmpty()) ? np.title : "스마트폰 음악";
+        String artist = (np != null && np.artist != null && !np.artist.isEmpty())
+                ? np.artist : (np != null && np.appLabel != null && !np.appLabel.isEmpty() ? np.appLabel : "Wi-Fi 오디오");
+        String album = np != null && np.album != null ? np.album : "";
+        String appLabel = np != null && np.appLabel != null ? np.appLabel : "Wi-Fi 오디오";
+        String artHash = np != null && np.artHash != null ? np.artHash : "";
+        byte[] artBytes = !artHash.isEmpty() ? service.art.get(artHash) : null;
+        long pos = np != null ? Math.max(0L, np.posMs) : 0L;
+        long dur = np != null ? Math.max(0L, np.durMs) : 0L;
+        return new WifiAudioMedia(pkg, title, artist, album, appLabel, artHash, true, pos, dur, artBytes);
+    }
+
+    private void notifyWifiAudioChanged() {
+        final WifiAudioMedia snap = currentWifiAudio();
+        String sig = snap == null ? "" : (snap.title + "\n" + snap.artist + "\n" + snap.artHash + "\n"
+                + (snap.artBytes != null ? snap.artBytes.length : 0) + "\n" + (snap.posMs / 1000L) + "\n" + snap.durMs);
+        if (sig.equals(lastWifiAudioSig)) return;
+        lastWifiAudioSig = sig;
+        if (wifiAudioListeners.isEmpty()) return;
+        main.post(new Runnable() {
+            public void run() {
+                for (WifiAudioListener l : wifiAudioListeners) l.onWifiAudioChanged(snap);
+            }
+        });
+    }
+
     public static void setDayTone(boolean dayTone) {
         dayToneHint = Boolean.valueOf(dayTone);
         CarBridgeService service = instance;
@@ -764,6 +834,7 @@ public final class CarBridgeService extends Service {
                 // Lyrics and the progress bar follow what is heard in the car, not what the phone plays.
                 final NowPlaying np = binder.getNowPlaying();
                 if (np != null) post(new Event() { public void deliver(Listener l) { l.onNowPlaying(np); } });
+                notifyWifiAudioChanged();
             }
         });
     }
@@ -774,6 +845,7 @@ public final class CarBridgeService extends Service {
         WifiAudioPlayer old = player;
         player = null;
         if (old != null) old.close();
+        notifyWifiAudioChanged();
     }
 
     private boolean audioBusy() {
@@ -823,6 +895,7 @@ public final class CarBridgeService extends Service {
                     final NowPlaying shown = heard(np);
                     post(new Event() { public void deliver(Listener l) { l.onNowPlaying(shown); } });
                 }
+                if (player != null && player.isPlaying()) notifyWifiAudioChanged();
                 break;
             case TYPE_QUEUE_LIST:
                 QueueList q = QueueList.fromJson(f.payloadString());
@@ -867,6 +940,7 @@ public final class CarBridgeService extends Service {
                         art.put(a.hash, a.jpeg);
                         post(new Event() { public void deliver(Listener l) { l.onArtLoaded(a.hash, a.jpeg); } });
                     }
+                    if (player != null && player.isPlaying()) notifyWifiAudioChanged();
                 }
                 break;
             case TYPE_ERROR:

@@ -52,6 +52,9 @@ final class WifiAudioPlayer implements AudioManager.OnAudioFocusChangeListener {
     /** How far the sound in the car runs behind the phone. Zero when nothing is heard. */
     int delayMs() { return PLAYING.equals(state) ? delayMs : 0; }
 
+    /** True while Wi-Fi audio is actively playing through AudioTrack. */
+    boolean isPlaying() { return PLAYING.equals(state); }
+
     /** Called on the link's read thread. Never blocks. An empty block means the phone's music went silent. */
     void data(byte[] pcm) {
         if (pcm.length % FRAME_BYTES != 0) return;

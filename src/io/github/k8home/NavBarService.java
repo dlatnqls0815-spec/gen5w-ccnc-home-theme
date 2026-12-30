@@ -1090,9 +1090,20 @@ public final class NavBarService extends Service {
         }
     };
 
+    /** 1.0.249: Wi-Fi 오디오 재생 중 내비 하단바 우측 미디어 칸 표시용 읽기 전용 리스너. */
+    private final io.github.k8home.bridge.net.CarBridgeService.WifiAudioListener wifiAudioListener =
+        new io.github.k8home.bridge.net.CarBridgeService.WifiAudioListener() {
+            @Override public void onWifiAudioChanged(io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa) {
+                if (sessionEnded || !attached) return;
+                pushMedia();
+                pushCover();
+            }
+        };
+
     @Override public void onCreate() {
         super.onCreate();
         activeService = this;
+        io.github.k8home.bridge.net.CarBridgeService.addWifiAudioListener(wifiAudioListener);
         getSharedPreferences("display", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(displayListener);
         StockMedia.syncModeOwnerFromMode(StockRadio.currentMode(this));
         stockStateThread = new HandlerThread("k8home-stock-state");
@@ -2397,10 +2408,13 @@ public final class NavBarService extends Service {
                 endSession();
             }
         } else if ("media".equals(action)) {
-            // 순정 멜론·지니도 같은 재생 팝업(test83, 사용자 요청: 멜론 화면처럼)
-            // 1.0.194: 안드로이드 오토·카플레이가 빠져 있어 팝업 대신 테마 홈 창이 열렸다(실차 12-27 로그 4번 중 3번이 aa).
-            if (StockMedia.hasPlayerSheet(media.source)) openSheet();
-            else openThemeMedia();
+            if (io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio() != null) {
+                openThemeMediaBridge();
+            } else if (StockMedia.hasPlayerSheet(media.source)) {
+                openSheet();
+            } else {
+                openThemeMedia();
+            }
         } else if ("sheet-close".equals(action)) {
             closeSheet();
         } else if ("media-page".equals(action)) {   // 시트의 ≡: 테마 미디어 화면으로
@@ -2447,6 +2461,22 @@ public final class NavBarService extends Service {
                 endSession();
             } else toast("순정 미디어 화면을 열 수 없습니다.");
         } else if ("play".equals(action) || "previous".equals(action) || "next".equals(action)) {
+            io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
+                io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+            io.github.k8home.bridge.net.CarBridgeContract.Actions ba =
+                wa != null ? io.github.k8home.bridge.net.CarBridgeService.getLocalActions() : null;
+            if (ba != null) {
+                if ("previous".equals(action)) {
+                    if (pageReady && attached) web.evaluateJavascript("window.K8Motion && K8Motion.hint(true)", null);
+                    ba.sendControl("prev", wa.pkg, 0L);
+                } else if ("next".equals(action)) {
+                    if (pageReady && attached) web.evaluateJavascript("window.K8Motion && K8Motion.hint(false)", null);
+                    ba.sendControl("next", wa.pkg, 0L);
+                } else {
+                    ba.sendControl("toggle", wa.pkg, 0L);
+                }
+                return;
+            }
             int key = "previous".equals(action) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 : "next".equals(action) ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
             // 분할 칸·재생 시트의 곡 넘김도 지도 하단바와 같은 방향으로.
@@ -2471,6 +2501,20 @@ public final class NavBarService extends Service {
     }
 
     /** Opens the theme media screen for the source that is playing. Falls back to the stock player. */
+    private void openThemeMediaBridge() {
+        suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
+        boolean opened = false;
+        try {
+            Intent go = new Intent(this, com.android.launcher3.view.Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(HomeActivity.EXTRA_OPEN_MEDIA_BRIDGE, true);
+            startActivity(go, HomeActivity.directTransitionOptions(this, false));
+            opened = true;
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Theme media bridge unavailable", failure);
+        }
+        if (opened) beginExitToHome(HOME_HANDOFF_MAX_MS);
+    }
+
     private void openThemeMedia() {
         suppressRestartUntil = SystemClock.elapsedRealtime() + 1500;
         boolean opened = false;
@@ -4656,6 +4700,13 @@ public final class NavBarService extends Service {
     }
 
     private void pushMedia() {
+        io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
+            io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+        if (wa != null) {
+            if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.media(" + quote(wa.title) + ","
+                + quote(wa.artist) + "," + wa.playing + "," + wa.posMs + "," + wa.durMs + ",'bridge')", null);
+            return;
+        }
         SplitMediaBridge.updateMedia(media);
         invalidateLyricsForNewTrack();
         peekAlbumForOverlayIfNeeded();
@@ -4711,6 +4762,15 @@ public final class NavBarService extends Service {
     }
 
     private void pushCover() {
+        io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
+            io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+        if (wa != null) {
+            String url = (wa.artBytes != null && wa.artBytes.length > 0)
+                ? CoverWork.registerCoverBytes("wifi:" + wa.artHash, wa.artBytes) : "";
+            if (pageReady && attached) web.evaluateJavascript("window.K8NavBarView.cover(" + quote(url)
+                + ");window.K8NavBarView.coverSearching(false)", null);
+            return;
+        }
         String img = effectiveCoverImage();
         SplitMediaBridge.updateCover(media, img);
         pushSheet();
@@ -5431,6 +5491,7 @@ public final class NavBarService extends Service {
     }
 
     @Override public void onDestroy() {
+        io.github.k8home.bridge.net.CarBridgeService.removeWifiAudioListener(wifiAudioListener);
         if (activeService == this) activeService = null;
         getSharedPreferences("display", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(displayListener);
         cancelHomeHandoff(false);

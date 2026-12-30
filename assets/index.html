@@ -9412,7 +9412,7 @@ button.detail-settings-row.switch-row .stock-row-note {
       || title === '지니 뮤직' || title === 'CarPlay' || title === 'Android Auto';
   }
   function isTrackMediaSource(src) {
-    return !src || src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie' || src === 'carplay' || src === 'aa';
+    return !src || src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie' || src === 'carplay' || src === 'aa' || src === 'bridge';
   }
   function currentTrackMetaKey() {
     var tr = state.tracks[state.trackIndex] || {};
@@ -9566,7 +9566,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     var tr = state.tracks[state.trackIndex] || {};
     var known = !!(tr.title && !isMediaPlaceholderTitle(tr.title, tr.artist));
     var src = state.mediaSource;
-    var okSrc = src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie' || src === 'carplay' || src === 'aa';
+    var okSrc = src === 'bt' || src === 'usb' || src === 'melon' || src === 'genie' || src === 'carplay' || src === 'aa' || src === 'bridge';
     return !mediaCover && known && okSrc && (coverSearching || !!requestedCover || !!(pendingCover && isValidCoverUri(pendingCover.uri)));
   }
   function syncCoverSkel() {
@@ -12436,6 +12436,7 @@ button.detail-settings-row.switch-row .stock-row-note {
     if (src === 'genie') return '지니 뮤직';
     if (src === 'carplay') return 'CarPlay';
     if (src === 'aa') return 'Android Auto';
+    if (src === 'bridge') return '스마트폰 음악';
     return phoneData.audio.join(', ') || '블루투스 기기';
   }
 
@@ -19788,7 +19789,9 @@ button.detail-settings-row.switch-row .stock-row-note {
     navigateTo('apps1');
   });
   document.getElementById('bb-media-btn').addEventListener('click', function () {
-    if (/^(bt|usb|melon|genie|carplay|aa)$/.test(state.mediaSource)) {
+    if (state.mediaSource === 'bridge') {
+      navigateTo('mediabridge');
+    } else if (/^(bt|usb|melon|genie|carplay|aa)$/.test(state.mediaSource)) {
       openSheet();   // ccNC: 오른쪽 아래 미니 플레이어 → 어느 화면에서든 재생 상세가 밑에서 올라옴
     } else if (state.mediaSource === 'dmb' || state.mediaSource === 'usbvideo') {
       navigateTo('mediahub');

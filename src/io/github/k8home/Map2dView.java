@@ -2784,6 +2784,18 @@ final class Map2dView extends View {
 
     // ---------------------------------------------------------------- 큰 그림(작업 스레드)
 
+    private int hintW, hintH;
+
+    /** 1.0.249: 콜드 부팅 중 웹뷰가 지도 크기를 보내기 전 저장된 크기로 2D 지도 바탕을 병렬 선행 렌더링한다. */
+    void prewarmSize(int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        hintW = w;
+        hintH = h;
+        if (base == null && data != null && hasFix) {
+            requestRender(SystemClock.uptimeMillis());
+        }
+    }
+
     private void requestRender(long now) {
         if (rendering) {
             if (now - renderStartedAt < 8000) return;
@@ -2791,7 +2803,8 @@ final class Map2dView extends View {
         }
         final Map2dData d = data;
         if (d == null || !hasFix) return;
-        int w = getWidth(), h = getHeight();
+        int w = getWidth() > 0 ? getWidth() : hintW;
+        int h = getHeight() > 0 ? getHeight() : hintH;
         if (w <= 0 || h <= 0) return;
         float carX = w * 0.5f, carY = h * CAR_Y;
         float reach = (float) Math.hypot(Math.max(carX, w - carX), Math.max(carY, h - carY));

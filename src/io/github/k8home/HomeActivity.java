@@ -177,6 +177,16 @@ public class HomeActivity extends Activity {
     private boolean tbtPending;
     private long tbtRestUntil;
     private String tbtLogged = "";
+    /** 1.0.249: Wi-Fi 오디오 재생 중 홈·하단바 미디어 칸에 현재 곡 정보를 표시하기 위한 읽기 전용 리스너. */
+    private final io.github.k8home.bridge.net.CarBridgeService.WifiAudioListener wifiAudioListener =
+        new io.github.k8home.bridge.net.CarBridgeService.WifiAudioListener() {
+            @Override public void onWifiAudioChanged(io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa) {
+                if (isFinishing() || isDestroyed() || !pageReady) return;
+                syncMedia();
+                syncCover();
+            }
+        };
+
     /** 1.0.66: 지금 시즌 테마(홈 2D 지도 색·차 표시). */
     private String homeSeason = "none";
     private String homeBgMode = "dark";
@@ -1484,6 +1494,10 @@ public class HomeActivity extends Activity {
         getWindowManager().getDefaultDisplay().getRealSize(realSz);
         int dw = realSz.x > 0 ? realSz.x : 1920;
         homeThemeDay = StockRoute.peekNight(this) == 0;
+        if (!emuThemeSet) {
+            String savedSeason = getSharedPreferences("map2d", MODE_PRIVATE).getString("season", "none");
+            if (savedSeason != null && !savedSeason.isEmpty()) homeSeason = savedSeason;
+        }
         // 1.0.101: 홈에선 순정 수신 팝업을 숨기므로(CallPopupHost) 배너에 받기·거절·끊기를 둔다.
         homeCallBanner = new CallBannerView(this, dw,
             new View.OnClickListener() {
@@ -1812,6 +1826,7 @@ public class HomeActivity extends Activity {
         filter.addAction(Intent.ACTION_TIME_CHANGED);
         filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(mediaReceiver, filter);
+        io.github.k8home.bridge.net.CarBridgeService.addWifiAudioListener(wifiAudioListener);
         adoptLatestMedia();
         route = StockRoute.of(this);
         route.start(routeListener);
@@ -2325,6 +2340,7 @@ public class HomeActivity extends Activity {
         deferredResumeRan = false;
         getSharedPreferences("projection", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(projectionListener);
         try { unregisterReceiver(mediaReceiver); } catch (IllegalArgumentException ignored) { }
+        io.github.k8home.bridge.net.CarBridgeService.removeWifiAudioListener(wifiAudioListener);
         route.stop(routeListener);
         phone.stop();
         climate.unsubscribe(climateListener);
@@ -2407,6 +2423,16 @@ public class HomeActivity extends Activity {
     }
 
     private void syncMedia() {
+        io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
+            io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+        if (wa != null) {
+            if (!pageReady) return;
+            String js = "window.K8Home.mediaChanged(" + javascriptString(wa.title) + ","
+                + javascriptString(wa.artist) + "," + wa.playing + ","
+                + wa.posMs + "," + wa.durMs + ",'bridge'," + javascriptString(wa.appLabel) + ")";
+            web.evaluateJavascript(js, null);
+            return;
+        }
         SplitMediaBridge.updateMedia(media);
         if (!pageReady) return;
         Trace.media("홈 곡", media);
@@ -2635,6 +2661,15 @@ public class HomeActivity extends Activity {
         @Override public void run() {
             if (!pageReady || isDestroyed() || web == null) return;
             final int seq = ++coverSyncSeq;
+            io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
+                io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+            if (wa != null) {
+                String url = (wa.artBytes != null && wa.artBytes.length > 0)
+                    ? CoverWork.registerCoverBytes("wifi:" + wa.artHash, wa.artBytes) : "";
+                web.evaluateJavascript("window.K8Home.coverArtChanged("
+                    + javascriptString(url) + ",false);window.K8Home.coverSearching(false)", null);
+                return;
+            }
             final String rawImg = coverImage == null ? "" : coverImage;
             final boolean isRadio = StationArt.isRadio(media.source);
             final boolean searching = coverSearching;
@@ -3602,6 +3637,14 @@ public class HomeActivity extends Activity {
         StockRoute.Snapshot rs0 = route == null ? null : route.snapshot();
         map2dView.setGuiding(emuGuiding || rs0 != null && rs0.active);
         Log.i("K8Map2d", "home 2D map on: " + d.file + " tiles=" + d.tileCount() + " " + d.meta);
+        if (mapSlot.getWidth() <= 0 && fix != null) {
+            String[] slot = getSharedPreferences("map2d", MODE_PRIVATE).getString("slot", "").split(",");
+            if (slot.length == 2) {
+                try {
+                    map2dView.prewarmSize(Integer.parseInt(slot[0]), Integer.parseInt(slot[1]));
+                } catch (NumberFormatException ignored) { }
+            }
+        }
         setHomeMapActive(activityResumed && hasWindowFocus() && mapSlot.getVisibility() == View.VISIBLE);
     }
 
@@ -4343,6 +4386,10 @@ public class HomeActivity extends Activity {
                     homeSeason = season == null ? "none" : season;
                     homeThemeDay = dayTone;
                     io.github.k8home.bridge.net.CarBridgeService.setDayTone(homeThemeDay);
+                    if (!emuThemeSet) {
+                        android.content.SharedPreferences mp = getSharedPreferences("map2d", MODE_PRIVATE);
+                        if (!homeSeason.equals(mp.getString("season", ""))) mp.edit().putString("season", homeSeason).apply();
+                    }
                     if (map2dView != null) map2dView.setTheme(homeSeason);
                     if (bridgeStage != null) bridgeStage.applyTheme(homeSeason, homeThemeDay, homeBgMode);
                 }
@@ -4463,6 +4510,11 @@ public class HomeActivity extends Activity {
             bounds.topMargin = relY;
             mapSlot.setLayoutParams(bounds);
             appliedRelX = relX; appliedRelY = relY; appliedW = mapW; appliedH = mapH;
+            if (mapW > 120 && mapH > 120) {
+                String slotSig = mapW + "," + mapH;
+                android.content.SharedPreferences mp = getSharedPreferences("map2d", MODE_PRIVATE);
+                if (!slotSig.equals(mp.getString("slot", ""))) mp.edit().putString("slot", slotSig).apply();
+            }
         }
 
         private void applyMapLiveVisibility() {
@@ -4912,13 +4964,31 @@ public class HomeActivity extends Activity {
         } else if ("nav-home-edit".equals(action) || "nav-work-edit".equals(action)) {
             savedPlace("nav-home-edit".equals(action) ? "home" : "work", true);
         } else if ("media-prev".equals(action)) {
-            sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+            io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
+                io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+            io.github.k8home.bridge.net.CarBridgeContract.Actions ba =
+                wa != null ? io.github.k8home.bridge.net.CarBridgeService.getLocalActions() : null;
+            if (ba != null) ba.sendControl("prev", wa.pkg, 0L);
+            else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
         } else if ("media-next".equals(action)) {
-            sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT);
+            io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
+                io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+            io.github.k8home.bridge.net.CarBridgeContract.Actions ba =
+                wa != null ? io.github.k8home.bridge.net.CarBridgeService.getLocalActions() : null;
+            if (ba != null) ba.sendControl("next", wa.pkg, 0L);
+            else sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT);
         } else if ("media-toggle".equals(action) || "media-play".equals(action) || "media-pause".equals(action)) {
-            int key = "media-play".equals(action) ? KeyEvent.KEYCODE_MEDIA_PLAY
-                : "media-pause".equals(action) ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
-            sendMediaKey(key);
+            io.github.k8home.bridge.net.CarBridgeService.WifiAudioMedia wa =
+                io.github.k8home.bridge.net.CarBridgeService.currentWifiAudio();
+            io.github.k8home.bridge.net.CarBridgeContract.Actions ba =
+                wa != null ? io.github.k8home.bridge.net.CarBridgeService.getLocalActions() : null;
+            if (ba != null) {
+                ba.sendControl("toggle", wa.pkg, 0L);
+            } else {
+                int key = "media-play".equals(action) ? KeyEvent.KEYCODE_MEDIA_PLAY
+                    : "media-pause".equals(action) ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+                sendMediaKey(key);
+            }
         } else if ("volume-up".equals(action) || "volume-down".equals(action) || "volume-mute".equals(action)) {
             adjustVolume(action);
         } else if ("bluetooth-enable".equals(action)) {

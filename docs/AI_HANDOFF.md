@@ -1,5 +1,23 @@
 # K8 Gen5W 홈
 
+## 1.0.249 (versionCode 478) 콜드 부팅 2D 지도 병렬 프리워밍(-1.09초) + Wi-Fi 오디오 재생 중 홈·내비 우하단 미디어 칸 연동 (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
+
+- **원인 분석 (`k8emu` `1.0.248` 실측)**:
+  1. **콜드 부팅 2D 지도 직렬 지연**: `k8map2d.pack`이 `+0.9s`에 열려도 `homeSeason`이 JS 로드 전까지 `"none"`이고 `mapSlot` 크기가 `0x0`이라, 웹 로딩이 끝난 뒤에야 2D 지도가 첫 타일 렌더링(`~1.5s`)을 시작해 `BootCover` 공개가 늦어졌다.
+  2. **Wi-Fi 오디오 재생 중 우하단 미디어 칸 `Off` 표기 (`1.0.245` 미구현)**: `CarBridgeService`의 `WifiAudioPlayer`가 `AudioTrack`으로 재생할 때 순정 `StockMedia` 방송이 비어 홈 중앙 카드·설정/상세 우하단 미디어 칸·내비 하단바 우측 미디어 칸이 `Off`/`Media Off`로 남았다.
+  3. **내장 분할 엔진(`com.mobis.splitscreen.right`, PID 1395) 스킵 프레임 점검**: `NavBarService.tellSplitRail()`은 동일 상태 중복 방송을 이미 차단하고 있으며, `1.0.249` 왕복 실측 중 `io.github.k8home`·PID 1395 양쪽 모두 스킵 프레임 0건을 확인(초기 냉기동 1회 `Skipped 61 frames`는 순정 분할 프로세스 내부 위젯 초기화 구간).
+- **수정 (`Map2dView.java`, `HomeActivity.java`, `NavBarService.java`, `CoverWork.java`, `CarBridgeService.java`, `WifiAudioPlayer.java`, `assets/index.html`, `AndroidManifest.xml` `1.0.249`/`478`)**:
+  - **2D 지도 병렬 프리워밍**: `HomeActivity`가 마지막 `homeSeason`과 지도 슬롯 크기(`slot`)를 `SharedPreferences("map2d")`에 보관하고, 콜드 부팅 `useMap2d()`에서 `Map2dView.prewarmSize(w, h)`를 호출해 WebView가 `index.html`을 파싱하는 동안 `k8-map2d` 스레드에서 동일 시즌 테마 2D 지도 바탕을 병렬 선행 렌더링.
+  - **Wi-Fi 오디오 우하단 미디어 칸 연동(읽기 전용)**: `WifiAudioPlayer.isPlaying()`, `CarBridgeService.WifiAudioMedia`/`currentWifiAudio()`/`WifiAudioListener`, `CoverWork.registerCoverBytes()` 추가. Wi-Fi 오디오 재생 중에만 홈 중앙 카드·상세 우하단(`#bb-media-btn`)·내비 하단바(`navbar.html`)에 실제 곡명·아티스트·진행 막대·앨범아트를 표시하고, 탭 시 미디어 브리지(`mediabridge`) 직행, 재생/이전/다음 조작을 브리지 `sendControl("toggle"/"prev"/"next")`로 라우팅. 오디오 중지·포커스 양보 시 즉시 순정 `StockMedia`(`Off` 또는 순정 음원)로 자동 복귀.
+- **검증 (PC · K8 NoHMG 에뮬레이터 `k8emu`, `NGCORE` 분할 활성)**:
+  - PC: `c30_check` 0곳, `test_static_safety.py` 114파일 0위반, `test_motion_unification.py`, `test_chrome_transition.py`, `test_v233_early_swipe.py`, `test_v234_boot_cover.py`, `bar_guard.cjs` 32화면 일치, `build/k8home-1.0.249.apk`(v1/v2/v3 서명) 빌드 통과.
+  - `k8emu` 전후 비교(`1.0.248` → `1.0.249`):
+    - 콜드 부팅(뼈대+2D 지도 병렬 프리워밍): `BootCover reveal 6,378ms` → **`5,293ms` (-1.09초; `1.0.245` 8,212ms 대비 -2.92초)**, `Map2d` 1,567ms 렌더링이 `BootCover` 해제 `2.36초` 전에 사전 완료, `inkWait 0회`, `skeleton read 315ms`.
+    - 내비 → 홈 왕복: `home back ->bar off 114ms`, `K8Split quick hide` 시차 `30ms`, `io.github.k8home`·PID 1395 스킵 프레임 `0건`, `home handoff timeout 0건`.
+    - 상세 화면 전환: 앱 목록→설정 **`0ms` (`cached=direct`)**, 미디어→홈 **`136ms`**.
+    - Wi-Fi 오디오 실구동(`DEV_TCP` 48kHz PCM 송출): 홈 중앙 카드·설정 우하단·내비 하단바에 `"Nightcall / Kavinsky"` 표시, 우하단 탭 → 미디어 브리지 직행, `TYPE_AUDIO_STOP` 후 `Media Off` 복귀 확인(`captures/c4_after_01..04_*.png`).
+- **미확인 / 남은 항목**: 실차(K8·EV6) 설치·주행·실폰 Wi-Fi 오디오(앨범아트 포함)·실제 HMG 분할·자체 분할(`ownSplitPanel`) 실차 확인, `index.html`(1.2MB) 자체의 초기 파싱 시간(`~3.5s`) 근본 축소. `git push`·릴리스·USB 배포 미수행.
+
 ## 1.0.248 (versionCode 477) 콜드 부팅 1.5초 단축(서비스·GC 경합 제거) 및 상세 화면 복귀 캡처 2배 단축(1280×480 직접 렌더·0ms 직통) (2026-12-31, K8 NoHMG 에뮬레이터 검증, 로컬 커밋 전용 · 실차 미확인)
 
 - **원인 분석 (`k8emu` `1.0.247` 실측)**:
