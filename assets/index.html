@@ -4884,6 +4884,7 @@ button.detail-settings-row.switch-row .stock-row-note {
 .shell[data-theme-tone="day"] .map-art-status p { color: #36455a; }
 .shell[data-theme-tone="day"] .k8-shimmer { background: rgba(255, 255, 255, 0.64); }
 .shell[data-theme-tone="day"] .k8-skel-line { background: rgba(24, 36, 56, 0.15); }
+.shell[data-season][data-theme-tone="day"] .hcard-media .k8-shimmer { background: #dde4ee; }
 
 /* 크리스마스 주간(화이트 크리스마스 겨울 아침) */
 .shell[data-season="christmas"][data-theme-tone="day"] { background: #d4e6f7; }
@@ -17707,6 +17708,43 @@ button.detail-settings-row.switch-row .stock-row-note {
       })();
     },
     deckBoot: function () { deckBootAsked = true; announceDeckBoot(); },
+    /* 다음에 켤 때 먼저 보일 뼈대(BootCover): 배치·테마를 가리키는 열쇠와, 지워야 할 바뀌는 값의 자리. 홈이 아니거나 무언가 떠 있으면 ''. */
+    bootShot: function () {
+      if (state.page !== 'home' || slide || viewAnim || (gesture && gesture.held) || tpmsModalOpen ||
+          !document.getElementById('qc-drawer').hidden || !document.getElementById('fuel-notice').hidden) return '';
+      var vw = document.documentElement.clientWidth, masks = [];
+      var color = function (cls) {
+        var el = document.createElement('div');
+        el.className = cls;
+        el.style.visibility = 'hidden';
+        shell.appendChild(el);
+        var m = /(\d+)\D+(\d+)\D+(\d+)/.exec(window.getComputedStyle(el).backgroundColor) || [0, 38, 44, 51];
+        shell.removeChild(el);
+        return (+m[1] << 16) | (+m[2] << 8) | +m[3];
+      };
+      var add = function (id, fill) {
+        var el = document.getElementById(id);
+        if (!el || el.hidden) return;
+        var r = el.getBoundingClientRect();
+        if (!(r.width > 0 && r.height > 0)) return;
+        var m = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+        if (fill !== undefined) { m.color = fill; m.l += 1; m.t += 1; m.r -= 1; }      // 카드 테두리 선은 남긴다
+        masks.push(m);
+      };
+      ['clock', 'top-date', 'top-status', 'bt-status-badge', 'home-media-badge', 'home-media-title', 'home-media-sub',
+        'home-media-album', 'home-map-addr', 'home-call-state'].forEach(function (id) { add(id); });
+      if (routeData.active) add('home-map-title');
+      var blank = color('map-loading no-snap');      // 로딩용 칸 색은 밝은 테마에서도 어두워 지도 칸 색으로 맞춘다
+      add('home-media-canvas', blank);
+      if (homeMapRect) masks.push({ l: homeMapRect.l, t: homeMapRect.t, r: homeMapRect.l + homeMapRect.w, b: homeMapRect.t + homeMapRect.h,
+        color: blank, map: true });
+      var third = document.getElementById('home-phone-title'), who = document.getElementById('driver-name');
+      var avatar = document.getElementById('profile-avatar');
+      var face = avatar ? avatar.style.backgroundImage + avatar.innerHTML.length : '';
+      return JSON.stringify({ vw: vw, masks: masks, key: [state.seasonTheme, currentThemeTone(), shell.getAttribute('data-daynight') || '',
+        state.bgMode, state.cardStyle, state.homeSize, state.homeCards.join(','), state.homeThirdTile, third ? third.textContent : '',
+        who ? who.textContent : '', face.length, face.slice(-40), (wallpaperPhotoSrc || '').slice(-40), state.lang || 'ko'].join('|') });
+    },
     peekDeckPage: function (page, show, seq) {
       var curEl = panelFor(state.page);
       var targetEl = page ? panelFor(page) : null;

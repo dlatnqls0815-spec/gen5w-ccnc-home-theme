@@ -16,4 +16,8 @@
         <item name="android:windowBackground">@color/k8_home_bg</item>
         <item name="android:windowAnimationStyle">@style/K8HomeWindowAnimation</item>
     </style>
+
+    <style name="K8BootCover">
+        <item name="android:windowExitAnimation">@anim/k8_boot_exit</item>
+    </style>
 </resources>
