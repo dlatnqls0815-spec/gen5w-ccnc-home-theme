@@ -25,8 +25,20 @@ HMGAPID = r'''#!/bin/sh
 echo "$*" >> "$T/calls"
 case $1 in
     ping|daemon|boot) [ -f "$T/ping-fails" ] && exit 1; exit 0 ;;
+    sh)
+        shift
+        case "$1" in
+            *"hmgapi.engine.Engine firmware-reset"*)
+                HMGAPI_ROOT="$RW" HMGAPI_HOST=1 HMGAPI_PRODUCT="$PRODUCT" HMGAPI_LOCK_WAIT=5 exec java -Xshare:auto -cp "$CLASSES" hmgapi.engine.Engine firmware-reset ;;
+            *) echo "hmgapid stub sh: $1"; exit 2 ;;
+        esac ;;
     engine) shift ;;
     *) exit 2 ;;
+esac
+# Mirror real hmgapid.c ENGINE_OPS[] allowlist (notably, "firmware-reset" is NOT allowed via `hmgapid engine`!)
+case $1 in
+    plan|apply|keep|restore|status|recover|install|remove|nemesis-sync|map|map-car|verify-map|report|problem|usb-scan|update-hmgapi|apps|probe) ;;
+    *) echo "usage: engine plan | apply | keep | restore | status | recover | install | remove | ..."; exit 2 ;;
 esac
 case $1 in
     map)
@@ -380,9 +392,36 @@ def case_stale_journal(env, tmp, check, v, v1, v2, orig, real):
     )
     check('저널 잠금(recover 실패→firmware-reset): 테마 성공', 0, c.install(v2, '1.0.231'))
     check('저널 잠금(firmware-reset): journal.json 제거', False, j.exists())
-    check('저널 잠금(firmware-reset): recover 후 firmware-reset 호출', True,
-          'engine recover' in c.calls and 'engine firmware-reset' in c.calls)
+    check('저널 잠금(firmware-reset): recover 후 hmgapid sh firmware-reset 호출', True,
+          'engine recover' in c.calls and any(x.startswith('sh ') and 'firmware-reset' in x for x in c.calls))
     check('저널 잠금(firmware-reset): 새 분할 버전 설치', ('1.0.2', 'new 1.0.2 1.0.231'), (c.mod(), c.mark()))
+
+    # 2b) 삭제 시에도 recover 실패(깨진 prev) -> hmgapid sh firmware-reset 으로 journal.json 해제 후 모듈 삭제
+    c = Car(env, tmp, 'j-fwreset-uninst', 'on')
+    c.install(v2, '1.0.240')
+    j = c.root / 'data/hmgapi/state/journal.json'
+    j.parent.mkdir(parents=True, exist_ok=True)
+    j.write_text(
+        '{"trial":false,"committed":false,"entries":[{"path":"/system/etc/missing.cfg","prev":"/nonexistent/prev_file","mode":"644"}],'
+        '"state":{"files":{},"settings":{}}}',
+        encoding='utf8',
+    )
+    check('저널 잠금(recover 실패→삭제): 성공', 0, c.preuninstall(('uninstall', 'k8home.install')))
+    check('저널 잠금(recover 실패→삭제): journal.json 제거 + 모듈 삭제', (False, None, None), (j.exists(), c.mod(), c.mark()))
+
+    # 2c) trial apply 저널이 남아 있을 때는 engine keep 으로 해제 후 모듈 삭제
+    c = Car(env, tmp, 'j-trial-uninst', 'on')
+    c.install(v2, '1.0.240')
+    j = c.root / 'data/hmgapi/state/journal.json'
+    j.parent.mkdir(parents=True, exist_ok=True)
+    j.write_text(
+        '{"trial":true,"committed":true,"entries":[{"path":"/system/etc/missing.cfg","prev":"/nonexistent/prev_file","mode":"644"}],'
+        '"state":{"files":{},"settings":{}}}',
+        encoding='utf8',
+    )
+    check('저널 잠금(trial→keep→삭제): 성공', 0, c.preuninstall(('uninstall', 'k8home.install')))
+    check('저널 잠금(trial→keep→삭제): engine keep + 모듈 삭제', (True, False, None),
+          ('engine keep' in c.calls, j.exists(), c.mod()))
 
     # 3) 같은 버전 재설치 시 journal.json 만 남아 있을 때도 해제 + engine apply 재실행
     c = Car(env, tmp, 'j-samever', 'on')

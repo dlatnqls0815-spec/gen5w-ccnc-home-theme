@@ -49,17 +49,27 @@ wake() {
     "$H" daemon >/dev/null 2>&1
     "$H" ping >/dev/null 2>&1
 }
-# 1.0.231: 이전 적용 중단(시동 OFF·v040 펌웨어 업데이트 등)으로 state/journal.json 이 남아 있으면
-# HMG-API 엔진이 install·remove·apply 를 모두 거부한다. 공식 recover -> firmware-reset 순으로
-# 잠금을 안전하게 해제한 뒤 진행한다(시스템 파일은 건드리지 않고 미완료 저널과 구버전 백업만 정리).
+# 1.0.231 / 1.0.240: 이전 적용 중단(시동 OFF·v040 펌웨어 업데이트 등)으로 state/journal.json 이 남아 있으면
+# HMG-API 엔진이 install·remove·apply 를 모두 거부한다.
+# 주의: hmgapid.c 의 ENGINE_OPS[] 에는 "firmware-reset" 이 없어 `hmgapid engine firmware-reset` 은 실차에서
+# 항상 exit 2(usage) 로 거절된다. recover -> keep(trial) -> hmgapid sh 로 HMG-API 공식 install.sh 와 동일하게
+# `app_process ... hmgapi.engine.Engine firmware-reset` 을 실행해 미완료 저널과 구버전 백업만 안전하게 정리한다.
 clear_stale_journal() {
     [ -f "$J" ] || return 0
     echo "K8 HMG split: unfinished journal.json found, running engine recover"
     "$H" engine recover 2>&1 || true
     [ -f "$J" ] || return 0
-    echo "K8 HMG split: engine recover left journal.json, trying engine firmware-reset"
-    "$H" engine firmware-reset 2>&1 || true
+    echo "K8 HMG split: engine recover left journal.json, trying engine keep"
+    "$H" engine keep 2>&1 || true
     [ -f "$J" ] || return 0
+    echo "K8 HMG split: running Engine firmware-reset via hmgapid sh"
+    "$H" sh 'CLASSPATH=/system/framework/hmgapi-hook.jar ANDROID_ROOT=/system ANDROID_DATA=/data /system/bin/app_process /system/bin hmgapi.engine.Engine firmware-reset' 2>&1 || true
+    [ -f "$J" ] || return 0
+    if [ -z "$R" ] && [ -f /system/framework/hmgapi-hook.jar ]; then
+        echo "K8 HMG split: trying direct Engine firmware-reset"
+        CLASSPATH=/system/framework/hmgapi-hook.jar ANDROID_ROOT=/system ANDROID_DATA=/data /system/bin/app_process /system/bin hmgapi.engine.Engine firmware-reset 2>&1 || true
+        [ -f "$J" ] || return 0
+    fi
     echo "K8 HMG split: journal.json still present after recovery"
     return 1
 }

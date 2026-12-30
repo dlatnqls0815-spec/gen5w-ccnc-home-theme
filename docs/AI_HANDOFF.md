@@ -1,5 +1,15 @@
 # K8 Gen5W 홈
 
+## 1.0.240 (versionCode 469 · 분할 1.0.93 유지) 실차 `journal.json` 정리 실패(`hmgapid engine firmware-reset` 거절) 수정 (2026-12-31, PC 검증, 실차 미확인)
+
+- **실차 제보(`1.0.239` 삭제 화면 사진)**: `HMG-API 적용 기록 정리에 실패해 분할화면을 삭제하지 못했습니다` 토스트 발생. `preuninstall.sh` → `hmg_split.sh uninstall`은 정상 진입했으나 `clear_stale_journal()`이 실패함.
+- **확정 원인(`private/hmg-k8-ref/core/hmgapid/hmgapid.c:638-659`)**: `hmgapid`의 `ENGINE_OPS[]` 허용 목록에 `"firmware-reset"`이 없어 `hmgapid engine firmware-reset` 호출은 실차에서 항상 `exit 2(usage)`로 거절된다(HMG-API 공식 `install.sh:207`도 `app_process ... hmgapi.engine.Engine firmware-reset`으로 직접 실행). 기존 `test_hmg_split.py` 스텁이 허용 목록을 검사하지 않아 PC 시험에서 걸러지지 않았다.
+- **수정 (`nemesis/scripts/hmg_split.sh`, `tools/test_hmg_split.py`)**:
+  - `clear_stale_journal()` 순서를 `hmgapid engine recover` → `hmgapid engine keep`(trial 저널 대응) → `hmgapid sh 'CLASSPATH=/system/framework/hmgapi-hook.jar ... hmgapi.engine.Engine firmware-reset'`(HMG-API 공식 `install.sh:207` 방식, 데몬 `BOOTCLASSPATH`·full root 사용) → 직접 실행 폴백으로 수정.
+  - `test_hmg_split.py` 스텁이 실제 `hmgapid.c`의 `ENGINE_OPS[]` 허용 목록을 강제하도록 수정하고, `recover` 실패(`prev` 손상)·`trial` 저널 삭제 회귀 테스트 4건을 추가.
+- **검증**: `test_hmg_split.py` **84/84 통과**, `bar_guard.cjs` 32개 화면 기준 일치, `c30_check` 0곳, `legacy_clamp` 0건, `ar169_scale` 276규칙, 기존 릴리스 동일 서명 키 확인(`9bc243ec…18a84c`). `preuninstall.sh`는 `1.0.239`와 동일(에뮬레이터 종료로 `test_map2d_uninstall.py` 재실행 생략).
+- **실차 미확인**: 실차 `journal.json` 잠금 차량에서 `v1.0.240` 설치·삭제 후 재시동 시 분할 모듈 완전 제거 확인 필요.
+
 ## 1.0.239 (versionCode 468 · 분할 1.0.93 유지) HMG 분할화면 삭제 누락·잠금 수정 (2026-12-31, PC·Android 4.4 에뮬레이터 `mksh` 검증, 실차 미확인)
 
 - **원인**: ① `hmg_split.sh uninstall`이 `engine remove` 성공 전에 `k8home.hmg-split` 표시를 먼저 지워 구버전 삭제 실패 후 재설치 시 `had`로 고정되어 이후 삭제를 영구 건너뜀 ② `preuninstall.sh`가 `/proc/$PPID/cmdline`에 `uninstall k8home.install`이 정확히 있을 때만 실행되어 NEMESIS 1.18 데몬/UI 경유 삭제 시 건너뛸 수 있음 ③ 삭제 구간에 `repair_hmg_boot`·`wake`/실패 토스트·로그·`engine apps`·지연 `nemesis-sync` 정리 누락.
